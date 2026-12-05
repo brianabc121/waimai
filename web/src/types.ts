@@ -272,9 +272,6 @@ export interface Order {
   acceptance_status: string; packing_status: string; fulfillment_status: string; payment_status: string
   display_status: string; close_reason: string; bags: number | null; version: number; manifest_version: number
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
-  // who put the pin there; unsure: staff were not sure of the place, the rider calls first;
-  // moved: when the rider's drop put it right (docs/MANUAL_ADDRESS_DESIGN.md §10, §11)
-  pin_source?: string; pin_unsure?: boolean; pin_moved_at?: string | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
   relay_id?: number; relay_title?: string

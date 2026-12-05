@@ -91,9 +91,8 @@ type MemberInput struct {
 // (docs/MANUAL_ADDRESS_DESIGN.md 14.1): an address this phone had before, a
 // place of the address book, one the store delivered to before, a Google
 // suggestion, a location the customer sent (pasted in, or a card in the
-// chat), one the customer confirmed on a location link, staff on the map,
-// and where the rider was at the door.
-var PinSources = []string{"mine", "book", "store", "google", "paste", "chat", "link", "staff", "rider"}
+// chat), staff on the map, and where the rider was at the door.
+var PinSources = []string{"mine", "book", "store", "google", "paste", "chat", "staff", "rider"}
 
 const memberCols = `id, brand_id, member_no, status, phone, name, source, contact, address_line, address_unit, address_note,
 	lat, lng, note, expires_at, created_at, place_name, place_id, pin_source`
@@ -388,10 +387,6 @@ type StaffOrderInput struct {
 	// ExpectedTotal is the amount the staff member saw; another amount means
 	// prices or the discount changed meanwhile.
 	ExpectedTotal *int64 `json:"expected_total"`
-	// PinUnsure: staff were not sure of the place; the rider calls first,
-	// and where the rider delivers puts the pin right
-	// (docs/MANUAL_ADDRESS_DESIGN.md §10). Deliveries with a pin only.
-	PinUnsure bool `json:"pin_unsure"`
 }
 
 // HasAdjust says whether the order comes with a discount at checkout.
@@ -588,11 +583,11 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		addrLine, addrUnit, addrNote := m.AddressLine, m.AddressUnit, m.AddressNote
 		placeName, placeID := m.PlaceName, m.PlaceID
 		var lat, lng *float64
-		pinSource, pinUnsure := "", false
+		pinSource := ""
 		if cur.ServiceType == "delivery" {
 			lat, lng = m.Lat, m.Lng
 			if lat != nil {
-				pinSource, pinUnsure = m.PinSource, in.PinUnsure
+				pinSource = m.PinSource
 			}
 		} else {
 			addrLine, addrUnit, addrNote, placeName, placeID = "", "", "", "", ""
@@ -607,11 +602,11 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			service_charge, tax_amount, tax_inclusive, tax_rate_bp, discount, total, payment_method, accept_deadline,
 			promotion_id, promotion_name, promotion_name_en, scheduled_for, release_at, dest_lat, dest_lng,
 			zone_distance_m, contact_phone, contact_wechat, contact_line, contact_whatsapp,
-			member_id, order_source, placed_by, staff_note, brand_id, brand_name, place_name, place_id, pin_source, pin_unsure)
+			member_id, order_source, placed_by, staff_note, brand_id, brand_name, place_name, place_id, pin_source)
 			VALUES ($1,$2,$3,$4,$5,$6,'staff',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
 				now() + make_interval(mins => $27), NULLIF($28, 0), $29, $30,
 				$31::timestamptz, $31::timestamptz - make_interval(mins => $32), $33, $34, $35, $36, $37, $38, $39,
-				$40, $41, NULLIF($42, 0), $43, $44, $45, $46, $47, $48, $49)
+				$40, $41, NULLIF($42, 0), $43, $44, $45, $46, $47, $48)
 			RETURNING id`,
 			b.MerchantID, b.ID, publicNo, pickupCode, hashToken(token), nonce, cur.ServiceType, m.Name, phone,
 			cur.ZoneID, cur.ZoneName, addrLine, addrUnit, addrNote, strings.TrimSpace(in.Note), b.Currency,
@@ -619,7 +614,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,
 			t.PromotionNameEn, cur.ScheduledFor, b.PrepMinutes, lat, lng, cur.ZoneDistanceM,
 			phone, wechat, line, whatsapp, m.ID, m.Source, actor.ID, strings.TrimSpace(in.StaffNote), brand.ID, brand.Name,
-			placeName, placeID, pinSource, pinUnsure).Scan(&orderID)
+			placeName, placeID, pinSource).Scan(&orderID)
 		if err != nil {
 			return wrap("insert order", err)
 		}

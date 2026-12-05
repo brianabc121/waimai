@@ -27,7 +27,6 @@ import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
 import { fmtDist, type LatLng } from '../geo'
 import AddrText from './AddrText.vue'
-import AddrCheck from './manual/AddrCheck.vue'
 import './manualStrings'
 import './manual/strings'
 import './dine/strings'
@@ -337,7 +336,6 @@ function clearMember() {
   Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '', pin: '' })
   stats.value = null; memberQ.value = ''; memberMsg.value = ''
   wrongAddr.value = false; chatLoc.value = null
-  unsure.value = false
 }
 const now = ref(Date.now())
 const clock = window.setInterval(() => (now.value = Date.now()), 20000)
@@ -468,7 +466,6 @@ function addrKey(e: KeyboardEvent) {
 // needs the tower, floor and unit. Staff are reminded, never stopped: some
 // customers do meet the rider in the lobby.
 const askUnit = computed(() => service.value === 'delivery' && !!f.placeName && !f.unit.trim())
-const placeStreet = computed(() => addrParts({ address_line: f.line, place_name: f.placeName }).street)
 const hintParts = (h: AddressHint) => addrParts({ address_line: h.line, place_name: h.place_name })
 const viewLink = (lat: number | null, lng: number | null, placeId = '') => lat != null && lng != null ? googleMapsLink(lat, lng, placeId) : ''
 const later = (fn: () => void) => setTimeout(fn, 150)
@@ -494,9 +491,6 @@ const deskZones = ref<Zone[]>([])
 const shopAt = computed<LatLng | null>(() => store.value?.branch.lat != null && store.value.branch.lng != null ? [store.value.branch.lat, store.value.branch.lng] : null)
 // hintsFor: the words the list was last asked for; wrongAddr: staff said none of it is right
 const hintsFor = ref(''), wrongAddr = ref(false)
-// §10: staff were not sure of the place (the customer did not answer the
-// picture sent in WeChat); the rider calls before going in. Staff tick it.
-const unsure = ref(false)
 // §4: four letters typed, and nothing of ours knows them; or staff said so
 const newAddr = computed(() => service.value === 'delivery' && !appendId && !listMode.value && f.lat == null && (wrongAddr.value || !!chatLoc.value ||
   ([...f.line.trim()].length >= 4 && hintsFor.value === f.line && !hints.value.length)))
@@ -547,7 +541,6 @@ async function pinTo(at: LatLng, pin: PinSource, name = '') {
   }
 }
 
-const canUnsure = computed(() => f.lat != null && f.pin !== 'rider')
 // "改用送达点": the place where the rider handed the last order over (§11.2)
 function useDrop(h: AddressHint) {
   useHint(h)
@@ -598,13 +591,14 @@ async function addrPaste(e: ClipboardEvent) {
   if (got.length) flash(t('mad.got', { s: got.join(t('mad.sep')) }))
 }
 
-// What the check card says (§9): how far, which area, whether it looks like the wrong town.
+// One line under the address (§9): placed, or what is wrong with the pin (the wrong town, no area).
 const pinZone = computed(() => f.lat != null && f.lng != null && !listMode.value ? zoneAt(deskZones.value, [f.lat, f.lng]) : null)
 const fromShop = computed(() => f.lat != null && f.lng != null && shopAt.value ? metres(shopAt.value, [f.lat, f.lng]) : null)
 const tooFar = computed(() => {
   const lim = shopAt.value && !listMode.value ? farLimit(deskZones.value, shopAt.value) : null
   return lim != null && fromShop.value != null && fromShop.value > lim
 })
+const outZone = computed(() => f.lat != null && !listMode.value && feeOverride.value == null && deskZones.value.length > 0 && !pinZone.value)
 const hintOut = (h: AddressHint) => h.lat != null && !h.zone_name && !listMode.value
 // "距店 1.2 公里 · B 区 · 送过 3 次", or "不在配送区" where no area takes it
 function hintFacts(h: AddressHint): { text: string; id?: string }[] {
@@ -812,8 +806,7 @@ async function place() {
   try {
     // a discount or a payment taken now is checked against the amount the staff saw
     if ((adjust.value || payChannel.value) && !await freshQuote()) return
-    const body = { ...orderBody(), expected_total: adjust.value || payChannel.value ? totals.value!.total : null,
-      pin_unsure: service.value === 'delivery' && canUnsure.value && unsure.value }
+    const body = { ...orderBody(), expected_total: adjust.value || payChannel.value ? totals.value!.total : null }
     const r = await post<{ order: Order; member: StoreMember; access_token: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
@@ -1113,11 +1106,11 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   </div>
                   <div class="small nc-hint">{{ t('mad.paste_hint') }}</div>
                 </div>
-                <AddrCheck v-else-if="f.lat != null && f.lng != null" :at="[f.lat, f.lng]" :shop="shopAt" :map-key="mapKey"
-                  :place-name="f.placeName" :title="addrParts({ address_line: f.line, place_name: f.placeName }).name || f.line" :street="placeStreet"
-                  :unit="f.unit" :from-shop="fromShop" :zone-name="listMode ? '' : quote?.zone_name || pinZone?.name || ''" :fee="quote ? feeText : pinZone ? m(pinZone.fee) : ''"
-                  :out="!listMode && feeOverride == null && deskZones.length > 0 && !pinZone" :far="tooFar" :pin="f.pin"
-                  :view="viewLink(f.lat, f.lng, f.placeId)" :unsure="canUnsure && service === 'delivery' ? unsure : null" @unsure="v => (unsure = v)" @move="openMap" />
+                <div v-else-if="f.lat != null && f.lng != null" class="small pinline" :class="tooFar || outZone ? 'red' : 'okc'" data-testid="mo-pinned" :data-pin="f.pin">
+                  <template v-if="tooFar && fromShop != null">⚠ {{ t('mad.far', { d: fmtDist(fromShop) }) }}</template>
+                  <template v-else-if="outZone">⚠ {{ t('mad.out_fee') }}</template>
+                  <template v-else>📍 {{ t('vo.pinned') }}</template>
+                </div>
                 <input v-model="f.unit" class="inp" :class="{ ask: askUnit }" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" />
                 <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
                 <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>

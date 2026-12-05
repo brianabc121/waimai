@@ -19,8 +19,6 @@ interface Addr {
   created_at: string; updated_at: string; last_used_at: string
   // customers had orders delivered here; held after three reports; reports not checked; public: offered to customers
   customers: number; google_at: string | null; held: boolean; reports: number; public: boolean
-  // a rider found the place there, and how often a rider handed food over there (docs/MANUAL_ADDRESS_DESIGN.md §11.3)
-  confirmed?: '' | 'rider'; drops?: number
 }
 interface Report { id: number; reason: string; note: string; lat: number | null; lng: number | null; status: 'open' | 'done'; created_at: string }
 const SIZE = 20
@@ -217,7 +215,6 @@ async function remove(a: Addr) {
                 <td class="ab-line"><AddrText :o="{ address_line: a.line, place_name: a.place_name }" />
                   <div class="ab-flags">
                     <span v-if="a.held" class="tag bad" data-testid="ab-held">{{ t('ab.held') }}</span>
-                    <span v-if="a.confirmed" class="tag ok" data-testid="ab-confirmed">✓ {{ t('ab.confirmed.' + a.confirmed) }}</span>
                     <button v-if="a.reports || a.held" type="button" class="tag warn ab-rep" data-testid="ab-reports" @click="openReports(a)">{{ t('ab.reports', { n: a.reports }) }}</button>
                     <span v-if="!a.public && !a.held" class="tag" data-testid="ab-private">{{ t('ab.private') }}</span>
                     <span v-if="stale(a) && a.source !== 'admin' && a.source !== 'import'" class="tag">{{ t('ab.stale') }}</span>

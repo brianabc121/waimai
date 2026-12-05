@@ -340,8 +340,7 @@ func keepMemberAddress(ctx context.Context, q Querier, m *Member, used bool) err
 			uses = store_member_addresses.uses + EXCLUDED.uses, last_used_at = now(),
 			pin_source = CASE WHEN EXCLUDED.lat IS NULL THEN store_member_addresses.pin_source
 				ELSE `+keptPin("store_member_addresses")+` END,
-			-- a pin put somewhere else is no longer the one confirmed, nor the one a rider's drop was far from
-			pin_confirmed_at = CASE WHEN `+pinMoved+` THEN NULL ELSE store_member_addresses.pin_confirmed_at END,
+			-- a pin put somewhere else is no longer the one a rider's drop was far from
 			drop_lat = CASE WHEN `+pinMoved+` THEN NULL ELSE store_member_addresses.drop_lat END,
 			drop_lng = CASE WHEN `+pinMoved+` THEN NULL ELSE store_member_addresses.drop_lng END,
 			drop_at = CASE WHEN `+pinMoved+` THEN NULL ELSE store_member_addresses.drop_at END`,

@@ -20,7 +20,6 @@ import { duty, flush, loadDuty, openAppSettings, setDuty, track } from './duty'
 import { native } from './native'
 import { askNotifications } from './push'
 import '../../riderChat'
-import '../manual/strings'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
@@ -238,12 +237,9 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
                 <span class="small muted">{{ cur.zone_name }}</span>
                 <span v-if="cur.zone_distance_m" class="tag warn">{{ t('outside_zone', { n: cur.zone_distance_m }) }}</span></div>
               <div v-if="cur.address_note" class="banner warn small" style="margin-top:6px">{{ t('wk.customer_note') }}：{{ cur.address_note }}</div></div>
-            <!-- staff could not ask where (docs/MANUAL_ADDRESS_DESIGN.md §10): call first -->
-            <div v-if="cur.pin_unsure" class="banner warn small" data-testid="rider-unsure">⚠ {{ t('mad.rider_unsure') }}</div>
-            <a v-if="cur.pin_unsure" class="btn primary block big" data-testid="rider-call-first" :href="'tel:' + contactPhone(cur)">{{ t('call') }}<template v-if="contactName(cur)"> · {{ contactName(cur) }}</template></a>
             <div class="row">
               <a class="btn grow" :href="mapUrl(cur)" target="_blank" rel="noopener" data-act="navigate">{{ t('navigate') }}</a>
-              <a v-if="!cur.pin_unsure" class="btn grow" :href="'tel:' + contactPhone(cur)">{{ t('call') }}</a>
+              <a class="btn grow" :href="'tel:' + contactPhone(cur)">{{ t('call') }}</a>
             </div>
             <div v-if="contactApps(cur).length || cur.address_photo" class="small" data-testid="rider-contact">
               <span v-for="c in contactApps(cur)" :key="c.field">{{ c.label }} <b>{{ c.value }}</b>　</span>
@@ -291,7 +287,6 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             </div>
             <button class="btn primary block big" :disabled="busy || (due(cur) && door.online && !door.channel)" data-act="deliver" @click="deliver(cur)">
               {{ due(cur) && door.online ? t('wk.confirm_deliver') : due(cur) ? t('wk.confirm_deliver_cash', { amt: money(collect(cur), cur.currency) }) : t('wk.confirm_deliver') }}</button>
-            <div v-if="cur.pin_unsure" class="small muted" style="text-align:center" data-testid="rider-drop-hint">{{ t('mad.rider_drop') }}</div>
           </template>
           <button class="btn link block" style="color:var(--bad)" data-act="problem" @click="prob.open = true">{{ t('wk.cannot_deliver') }}</button>
         </template>
@@ -330,8 +325,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="!current.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
         <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' }" :data-delivery="o.public_no">
           <div class="row between"><b class="no">{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
-            <span v-if="addons(o).length" class="tag addon">{{ t('ao.tag') }}</span>
-            <span v-if="o.pin_unsure" class="tag warn" data-testid="rider-unsure-tag">{{ t('mad.unsure') }}</span></b>
+            <span v-if="addons(o).length" class="tag addon">{{ t('ao.tag') }}</span></b>
             <span class="tag" :class="st(o) === 'assigned' ? 'brand' : 'info'">{{ st(o) === 'assigned' ? t('wk.to_pickup') : t('f.' + o.fulfillment_status) }}</span></div>
           <div v-if="st(o) === 'assigned'" class="line"><span class="pt s"></span><span>{{ branchName }} ·
             <b :style="{ color: o.packing_status === 'packed' ? 'var(--ok)' : 'var(--warn)' }">{{ o.packing_status === 'packed' ? `${t('p.packed')} ${o.bags ?? ''} ${t('bags')}` : t('not_packed') }}</b></span></div>

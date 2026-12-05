@@ -214,12 +214,6 @@ type Order struct {
 	DestLat       *float64 `json:"dest_lat"`
 	DestLng       *float64 `json:"dest_lng"`
 	ZoneDistanceM *int     `json:"zone_distance_m"`
-	// Who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md §9);
-	// PinUnsure: staff were not sure of the place, the rider calls first (§10);
-	// PinMovedAt: when the rider's drop moved it (§11.2).
-	PinSource  string     `json:"pin_source"`
-	PinUnsure  bool       `json:"pin_unsure"`
-	PinMovedAt *time.Time `json:"pin_moved_at"`
 	// Who the rider calls and how else to reach them; from the saved address.
 	// ContactPhone may differ from CustomerPhone, the account that ordered.
 	ContactPhone    string `json:"contact_phone"`
@@ -418,7 +412,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.pin_source, o.pin_unsure, o.pin_moved_at`
+	o.class_session_id`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -444,7 +438,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.PinSource, &o.PinUnsure, &o.PinMovedAt)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID)
 	if err != nil {
 		return nil, err
 	}

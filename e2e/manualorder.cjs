@@ -89,7 +89,7 @@ expect(await page.locator(tid('pin-confirm')).isDisabled(), true, 'confirm while
 await page.locator(tid('pin-place')).nth(1).click()
 await page.waitForSelector(tid('pin-confirm') + ':not([disabled])')
 await page.click(tid('pin-confirm'))
-await page.waitForSelector(tid('mo-check'))
+await page.waitForSelector(tid('mo-pinned'))
 await page.fill(tid('mo-staff-note'), '老顾客介绍')
 await page.waitForFunction(() => !document.querySelector('[data-testid=mo-quote-error]'))
 await page.waitForFunction(() => /₱/.test(document.querySelector('[data-testid=mo-total]')?.textContent || ''))

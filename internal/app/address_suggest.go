@@ -238,12 +238,8 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 			}
 			seen[x.key] = true
 			lat, lng := x.Lat, x.Lng
-			pin := "book"
-			if x.Confirmed == "rider" {
-				pin = "rider"
-			}
 			out = append(out, AddressHint{Line: x.Line, Lat: &lat, Lng: &lng, Kind: "book", PlaceName: x.PlaceName, PlaceID: x.PlaceID,
-				BookID: x.ID, Uses: x.Uses, Pin: pin})
+				BookID: x.ID, Uses: x.Uses, Pin: "book"})
 			outKeys = append(outKeys, "")
 		}
 	}
