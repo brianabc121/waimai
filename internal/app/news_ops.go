@@ -398,6 +398,19 @@ func (a *App) ViewNews(ctx context.Context, id int64, r NewsReader, in NewsViewI
 				ON CONFLICT (article_id, day) DO UPDATE SET done = news_stats_daily.done + 1`, id, day)
 			return err
 		}
+		// the month's addresses, by where they are (§2.3): an address that
+		// reached us counts whether or not its reading was counted today
+		// (one address is one reader a day, review R26, but it may come from
+		// another country, as behind a VPN)
+		cc := strings.ToUpper(firstNonEmpty(r.IPCountry, r.Country))
+		if r.IP != "" && len(cc) == 2 {
+			month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+			ipWho := a.derive("news-ip:"+month.Format("2006-01"), []byte(r.IP))[:22]
+			if _, err := tx.Exec(ctx, `INSERT INTO news_ip_month (month, country, who) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+				month, cc, ipWho); err != nil {
+				return err
+			}
+		}
 		code := ""
 		if newsCodeRe.MatchString(in.S) {
 			var ok bool
@@ -447,16 +460,6 @@ func (a *App) ViewNews(ctx context.Context, id int64, r NewsReader, in NewsViewI
 		}
 		if _, err := tx.Exec(ctx, `UPDATE news_articles SET views = views + 1 WHERE id=$1`, id); err != nil {
 			return err
-		}
-		// the month's addresses, by where they are (§2.3)
-		cc := strings.ToUpper(firstNonEmpty(r.IPCountry, r.Country))
-		if r.IP != "" && len(cc) == 2 {
-			month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-			ipWho := a.derive("news-ip:"+month.Format("2006-01"), []byte(r.IP))[:22]
-			if _, err := tx.Exec(ctx, `INSERT INTO news_ip_month (month, country, who) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-				month, cc, ipWho); err != nil {
-				return err
-			}
 		}
 		return nil
 	})

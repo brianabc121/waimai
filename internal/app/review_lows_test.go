@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -108,6 +109,21 @@ func TestNewsReadsByAddress(t *testing.T) {
 	noErr(t, testApp.DB.QueryRow(ctx, `SELECT coalesce(sum(signups), 0) FROM news_share_daily WHERE code=$1`, code).Scan(&signups))
 	if signups != 1 {
 		t.Fatalf("the sign-up it brought: %d", signups)
+	}
+	// the address still counts for the country it comes from that month,
+	// though its reading was counted already (Singapore's licence, §2.3)
+	n := time.Now().UnixNano()
+	ip6 := "2001:db8:" + strconv.FormatInt(n>>32&0xffff, 16) + ":" + strconv.FormatInt(n>>16&0xffff, 16) + "::" + strconv.FormatInt(n&0xffff, 16)
+	sg := func() (c int) {
+		noErr(t, testApp.DB.QueryRow(ctx, `SELECT count(*) FROM news_ip_month WHERE country='SG' AND month=date_trunc('month', now() AT TIME ZONE 'UTC')`).Scan(&c))
+		return
+	}
+	before := sg()
+	noErr(t, testApp.ViewNews(ctx, id, app.NewsReader{IP: ip6, Agent: "Mozilla/5.0 a", IPCountry: "PH"}, app.NewsViewIn{}))
+	noErr(t, testApp.ViewNews(ctx, id, app.NewsReader{IP: ip6, Agent: "Mozilla/5.0 b", IPCountry: "SG"}, app.NewsViewIn{}))
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT views FROM news_articles WHERE id=$1`, id).Scan(&reads))
+	if after := sg(); reads != 2 || after != before+1 {
+		t.Fatalf("an address from the Philippines, then Singapore: %d reads, Singapore's addresses %d → %d", reads, before, after)
 	}
 }
 
