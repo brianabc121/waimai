@@ -22,6 +22,10 @@ services:
     environment: &env
       DATABASE_URL: ${DATABASE_URL:-postgres://waimai:waimai@postgres:5432/waimai?sslmode=disable}
       APP_SECRET: ${APP_SECRET:-dev-secret-change-me}
+      # The master key of the stored chats and other sensitive data
+      # (docs/DEPLOY.md §3): empty outside production.
+      DATA_KEY: ${DATA_KEY:-}
+      DATA_KEY_OLD: ${DATA_KEY_OLD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       OTP_DEV_ECHO: ${OTP_DEV_ECHO:-false}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}

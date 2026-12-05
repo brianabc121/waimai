@@ -49,8 +49,10 @@ func last4(s string) string {
 }
 
 type App struct {
-	DB         *pgxpool.Pool
-	Secret     []byte
+	DB     *pgxpool.Pool
+	Secret []byte
+	// vault seals the stored sensitive data with DATA_KEY (vault.go)
+	vault      *vault
 	SMS        SMSSender // read with smsSender()
 	OTPDevEcho bool
 	// Push delivers reminders to riders, by device platform (android, ios,
@@ -142,9 +144,13 @@ func (a *App) forCustomer(b *Branch) *Branch {
 	return b
 }
 
+// New makes the App; the stored data is sealed with a master key made from
+// the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	return &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{},
 		relayRT: newRelayRuntime()}
+	a.UseDataKey("", "")
+	return a
 }
 
 // Error is a business error with a stable code that the HTTP layer maps 1:1.

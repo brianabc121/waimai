@@ -25,6 +25,9 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 		log.Print("WARNING: NEWS_FETCH_LOCAL is on: the news's sources may be read from this network. For tests only.")
 	}
 	a.base = cfg
+	if err := a.startVault(context.Background(), cfg); err != nil {
+		return nil, err
+	}
 	if err := a.migrateRelaySettings(context.Background()); err != nil {
 		log.Printf("WARNING: relay pool: the relay set up on the keys page was not moved to the pool: %v", err)
 	}

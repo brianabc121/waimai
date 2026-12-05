@@ -21,8 +21,15 @@ type Config struct {
 	// finds a problem (Slack, Telegram bot, 企业微信 or any webhook).
 	WalletAlertWebhook string
 	AppSecret          string
-	CookieSecure       bool
-	OTPDevEcho         bool
+	// DataKey is the master key of the stored sensitive data (chats,
+	// assistant logs, forms, IDs, the keys saved in the back office;
+	// docs/SECURITY_DESIGN.md §6.2.3): it wraps a data key a purpose and
+	// month. Kept apart from APP_SECRET and from the backups. Empty outside
+	// production: one made from APP_SECRET. DataKeyOld is the one before it
+	// while it is changed: the data keys it wraps are wrapped again at start.
+	DataKey, DataKeyOld string
+	CookieSecure        bool
+	OTPDevEcho          bool
 	// GoogleMapsKey is the browser key for the delivery map. Empty turns the
 	// map features off; "stub" serves a tile-less map for tests and demos.
 	GoogleMapsKey string
@@ -193,6 +200,8 @@ func Load() Config {
 		Addr:        env("ADDR", ":8080"),
 		DatabaseURL: env("DATABASE_URL", "postgres://postgres@localhost:5432/waimai?sslmode=disable"),
 		AppSecret:   env("APP_SECRET", DevSecret),
+		DataKey:     env("DATA_KEY", ""),
+		DataKeyOld:  env("DATA_KEY_OLD", ""),
 		// an https site sends its cookies over https only (SEC-15)
 		CookieSecure:         envBool("COOKIE_SECURE", strings.HasPrefix(strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "https://")),
 		OTPDevEcho:           envBool("OTP_DEV_ECHO", false),

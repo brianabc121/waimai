@@ -2,12 +2,7 @@ package app
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -43,30 +38,19 @@ func (r *ReceiverID) clean() error {
 	return nil
 }
 
-func (a *App) receiverCipher() (cipher.AEAD, error) {
-	m := hmac.New(sha256.New, a.Secret)
-	m.Write([]byte("parcel-receiver-id-v1"))
-	block, err := aes.NewCipher(m.Sum(nil))
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
+func receiverWhat(orderID int64) string {
+	return "parcel_shipments.id_sealed:" + strconv.FormatInt(orderID, 10)
 }
 
-func receiverAAD(orderID int64) []byte {
-	return []byte("parcel_shipment:" + strconv.FormatInt(orderID, 10))
-}
-
-// sealReceiver keeps a shipment's receiver ID, sealed.
+// sealReceiver keeps a shipment's receiver ID, sealed with the IDs' data
+// key (vault.go).
 func (a *App) sealReceiver(ctx context.Context, tx pgx.Tx, orderID int64, r ReceiverID) error {
-	gcm, err := a.receiverCipher()
+	plain, _ := json.Marshal(r)
+	sealed, err := a.seal(ctx, "id", receiverWhat(orderID), plain)
 	if err != nil {
 		return err
 	}
-	plain, _ := json.Marshal(r)
-	nonce := randomBytes(gcm.NonceSize())
-	_, err = tx.Exec(ctx, `UPDATE parcel_shipments SET id_sealed=$2, id_deleted_at=NULL WHERE order_id=$1`, orderID,
-		gcm.Seal(nonce, nonce, plain, receiverAAD(orderID)))
+	_, err = tx.Exec(ctx, `UPDATE parcel_shipments SET id_sealed=$2, id_deleted_at=NULL WHERE order_id=$1`, orderID, sealed)
 	return err
 }
 
@@ -88,14 +72,7 @@ func (a *App) ReceiverIDOf(ctx context.Context, branchID, orderID int64, actor A
 	if len(sealed) == 0 {
 		return nil, Err(http.StatusNotFound, "NO_ID", "this shipment has no receiver's ID")
 	}
-	gcm, err := a.receiverCipher()
-	if err != nil {
-		return nil, err
-	}
-	if len(sealed) < gcm.NonceSize() {
-		return nil, errors.New("sealed ID too short")
-	}
-	plain, err := gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], receiverAAD(orderID))
+	plain, err := a.open(ctx, receiverWhat(orderID), sealed)
 	if err != nil {
 		return nil, err
 	}

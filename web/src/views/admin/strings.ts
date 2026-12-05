@@ -215,7 +215,7 @@ extend({
   'ad.st.how_4': ['把这几项填到左边，先“测试连接”，再“保存”，最后点“一键配置桶”。', 'Fill the form in, press Test, then Save, then "Set up the buckets".'],
 
   'ad.set.intro': ['地图、推送、短信这些外部服务的密钥都在这里填。保存后马上生效，不用重启服务器；密钥加密保存，这里只显示末尾几位。', 'Keys of the outside services (maps, push, SMS) are set here. A saved key is in use at once, with no restart. Keys are stored encrypted and shown masked.'],
-  'ad.set.weak_secret': ['服务器的 APP_SECRET 还是开发默认值，密钥的加密起不到保护作用。请先在服务器的 .env 里换成随机值再填密钥。', 'APP_SECRET on the server is still the development default, so the encryption protects nothing. Set a random one in the server .env first.'],
+  'ad.set.weak_secret': ['服务器没有设数据主密钥 DATA_KEY，密钥用的是演示用的钥匙加密，起不到保护作用。正式使用前请在服务器的 .env 里设好 DATA_KEY（部署教程第 3 节）。', 'No DATA_KEY is set on the server, so the keys are sealed with a demo key that protects nothing. Set DATA_KEY in the server .env before real use (deployment guide, section 3).'],
   'ad.set.not_here': ['数据库地址（DATABASE_URL）和 APP_SECRET 是服务器启动时就要用的，仍然只在服务器的 .env 里设置。', 'The database address (DATABASE_URL) and APP_SECRET are needed before the server can start, so they stay in the server .env.'],
   'ad.set.refused': ['没有保存，这组设置不完整或格式不对：', 'Not saved, these settings are incomplete or malformed: '],
   'ad.set.saved': ['已保存，已经生效。', 'Saved and in use.'],

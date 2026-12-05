@@ -32,6 +32,7 @@ func main() {
 	}
 	defer pool.Close()
 	a := app.New(pool, cfg.AppSecret)
+	a.UseDataKey(cfg.DataKey, cfg.DataKeyOld) // the demo admin's two-step secret is sealed with it
 
 	must(a.EnsurePlatformAdmin(ctx, "admin", demoPassword))
 	must(a.SetTwoStepSecret(ctx, "admin", demoTwoStep))

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/config"
 )
 
 // ReadImportImage lets the tests run the reading of one picture without the
@@ -115,7 +117,7 @@ func AICostOf(model string, in, out int64) (float64, bool) { return aiCost(model
 // SaveRawSetting saves a setting as an older version did, without the
 // checks of the keys page (the relay pool's move of the old settings).
 func (a *App) SaveRawSetting(ctx context.Context, key, value string) error {
-	sealed, err := a.sealSetting(key, value)
+	sealed, err := a.sealSetting(ctx, key, value)
 	if err != nil {
 		return err
 	}
@@ -275,3 +277,34 @@ func (a *App) RunParcelPush(ctx context.Context, customerID int64, since time.Ti
 
 // ForgetReceivers is the worker deleting the receivers' IDs kept long enough.
 func (a *App) ForgetReceivers(ctx context.Context) error { return a.forgetReceivers(ctx) }
+
+// The vault (vault.go), for its tests.
+func (a *App) Seal(ctx context.Context, purpose, what string, plain []byte) ([]byte, error) {
+	return a.seal(ctx, purpose, what, plain)
+}
+func (a *App) Open(ctx context.Context, what string, sealed []byte) ([]byte, error) {
+	return a.open(ctx, what, sealed)
+}
+func (a *App) StartVault(ctx context.Context, cfg config.Config) error { return a.startVault(ctx, cfg) }
+func (a *App) DestroyDataKeys(ctx context.Context, now time.Time) (int, error) {
+	return a.destroyDataKeys(ctx, now)
+}
+func SealedKey(sealed []byte) int32 { return sealedKey(sealed) }
+
+// VaultPurpose adds a purpose for a test; undo takes it away.
+func VaultPurpose(name string, monthly bool, keepDays int) (undo func()) {
+	vaultPurposes[name] = vaultPurpose{monthly: monthly, keepDays: keepDays}
+	return func() { delete(vaultPurposes, name) }
+}
+
+// SaveLegacySetting saves a key as it was sealed before DATA_KEY.
+func (a *App) SaveLegacySetting(ctx context.Context, key, value string) error {
+	gcm, err := a.legacyCipher()
+	if err != nil {
+		return err
+	}
+	nonce := randomBytes(gcm.NonceSize())
+	_, err = a.DB.Exec(ctx, `INSERT INTO platform_settings (key, value) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, key, gcm.Seal(nonce, nonce, []byte(value), []byte(key)))
+	return err
+}

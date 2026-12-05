@@ -22,7 +22,7 @@ func (c Config) Production() bool {
 
 // ProductionProblems lists what a real site must not run with
 // (docs/SECURITY_DESIGN.md Q16, SEC-3, SEC-10, SEC-13, SEC-15, SEC-16): a
-// guessable APP_SECRET, the tests' switches, a database reached over the
+// guessable APP_SECRET or DATA_KEY, the tests' switches, a database reached over the
 // internet without checking its certificate, plain-text addresses for
 // webhooks, relays, calls and the object store. api and worker refuse to
 // start with any of them. Nil when this is not Production.
@@ -33,6 +33,14 @@ func (c Config) ProductionProblems() []string {
 	var out []string
 	if weakSecret(c.AppSecret) {
 		out = append(out, "APP_SECRET must be at least 32 random characters (openssl rand -hex 32), not the default or the template's placeholder")
+	}
+	switch dk := strings.TrimSpace(c.DataKey); {
+	case weakSecret(dk):
+		out = append(out, "DATA_KEY must be at least 32 random characters (openssl rand -hex 32), not the template's placeholder")
+	case dk == strings.TrimSpace(c.AppSecret):
+		out = append(out, "DATA_KEY must not be APP_SECRET: the key of the stored data is kept apart")
+	case strings.TrimSpace(c.DataKeyOld) == dk:
+		out = append(out, "DATA_KEY_OLD is the same as DATA_KEY: leave it empty unless DATA_KEY is being changed")
 	}
 	if !c.CookieSecure {
 		out = append(out, "COOKIE_SECURE must not be false on an https site")

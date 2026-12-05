@@ -39,7 +39,8 @@ chmod 600 .env
 |---|---|
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` 生成。只在数据库第一次创建时生效 |
 | `DATABASE_URL` | 把里面的 `CHANGE` 换成同一个数据库密码 |
-| `APP_SECRET` | `openssl rand -hex 32` 生成。上线后不要再改，改了会让已发出的订单链接失效，后台“密钥设置”页保存的密钥也会读不出来，要重填。**存进密码管理器，不要和数据库备份放在一起**（见下面“启动检查”和第 8 节） |
+| `APP_SECRET` | `openssl rand -hex 32` 生成。上线后不要再改，改了会让已发出的订单链接失效。**存进密码管理器，不要和数据库备份放在一起**（见下面“启动检查”和第 8 节） |
+| `DATA_KEY` | 数据主密钥：聊天、消息助手日志、收件人证件、后台“密钥设置”页保存的密钥都用它加密（docs/SECURITY_DESIGN.md 第 6.2 节）。另用 `openssl rand -hex 32` 生成一个，**不能和 `APP_SECRET` 一样**。**存进密码管理器，不要和数据库备份放在一起**：备份里的聊天没有它读不出来，丢了它你自己也读不出来。要换的话见下面“换数据主密钥” |
 | `PUBLIC_BASE_URL` | 你的地址，例如 `https://order.example.com`，结尾不带斜杠。**不填的话整站不让搜索引擎收录**（当成测试站，第 24 节） |
 | `COOKIE_SECURE` | 保持 `true`（`PUBLIC_BASE_URL` 是 https 时不填也自动打开） |
 | `OTP_DEV_ECHO` | 保持 `false`。设成 `true` 会把验证码直接显示在页面上，只能用于演示 |
@@ -48,10 +49,19 @@ chmod 600 .env
 **启动检查**（docs/SECURITY_DESIGN.md Q16）：`PUBLIC_BASE_URL` 是 https 的正式地址时，`api` 和 `worker` 启动前会检查下面几条，任何一条不满足就**不启动**，日志里每条写一行 `REFUSED: …`（`docker compose logs api worker` 能看到）：
 
 - `APP_SECRET` 至少 32 个字符，不是开发默认值，也不带模板里的 `CHANGE`；
+- `DATA_KEY` 填了、至少 32 个字符、不带 `CHANGE`、和 `APP_SECRET` 不一样；它要能打开数据库里已有的数据钥匙（填错了会写 `REFUSED: DATA_KEY does not open …`）；
 - `COOKIE_SECURE` 没有被设成 `false`；
 - `OTP_DEV_ECHO`、`NEWS_FETCH_LOCAL` 不是 `true`，`GOOGLE_MAPS_API_KEY`、`GOOGLE_ROUTES_API_KEY`、`MENU_VISION_MODEL`、`TRACK17_KEY`、`ASSISTANT_MODEL`、`TRANSLATE_PROVIDER` 不是测试用的 `stub`；
 - 数据库不在本机或 Docker 内网时，连接串用 `sslmode=verify-full`（第 10 节）；
 - `SMS_WEBHOOK_URL`、`AI_ALERT_WEBHOOK`、`WALLET_ALERT_WEBHOOK`、`AI_RELAY_BASE_URL`、`S3_ENDPOINT`、`CDN_BASE_URL` 是 `https://`，`LIVEKIT_URL` 是 `wss://`（只有本机、Docker 内网服务名和内网地址可以用 http/ws）。后台“密钥设置”页和“模型接入”页保存这些地址时也照这条检查。
+
+**换数据主密钥**（怀疑 `DATA_KEY` 泄露了，或者定期轮换）：数据本身不用重新加密，只是把每月的数据钥匙重新包一遍，几秒钟。
+
+1. 生成新的：`openssl rand -hex 32`。
+2. `.env` 里把原来的值挪到 `DATA_KEY_OLD`，新的写进 `DATA_KEY`，`docker compose up -d api worker`。启动日志写 `vault: N data keys wrapped again with the new DATA_KEY` 就换好了。
+3. 删掉 `DATA_KEY_OLD` 那一行，再 `docker compose up -d api worker` 一次。旧的那个从此打不开任何东西，可以从密码管理器里删掉（之前的备份要用新的 `DATA_KEY` 读：备份里的数据钥匙还是旧的包法，所以恢复旧备份时要把旧的放回 `DATA_KEY_OLD` 启动一次）。
+
+**到期销毁**：每天的清理任务会销毁过了保留期的月份钥匙（聊天是那个月结束后 180 天），销毁以后那个月的聊天在所有备份里都读不出来了，页面显示“已过期”。
 
 地图、推送、短信这些外部服务的密钥不用写在 `.env` 里。系统跑起来以后，用平台管理员登录后台，在“密钥设置”页填写，保存后马上生效，见第 17 节。`.env` 里同名的变量仍然有效，作为后台没填时的兜底。
 
@@ -188,7 +198,7 @@ docker compose logs -f --tail=100 api worker
 docker compose exec -T postgres pg_dump -U waimai -Fc waimai | age -r age1你的公钥 > backup-$(date +%F).dump.age
 ```
 
-服务器上只有公钥，只能加密、解不开；备份文件泄露了也读不出来。`.env`（里面有 `APP_SECRET` 和数据库密码）同样不要跟备份放在一起。
+服务器上只有公钥，只能加密、解不开；备份文件泄露了也读不出来。`.env`（里面有 `APP_SECRET`、`DATA_KEY` 和数据库密码）同样不要跟备份放在一起。恢复到别的服务器时，`DATA_KEY` 要和备份时的一样，否则聊天、证件和后台保存的密钥都读不出来（api 也会拒绝启动）。
 
 **恢复**（会覆盖现有数据，先停掉接口和后台任务）。把私钥临时拷到服务器上解密，用完删掉：
 
@@ -237,10 +247,10 @@ DATABASE_URL=postgres://waimai_app:应用角色密码@postgres:5432/waimai?sslmo
 ## 9. 上线前检查
 
 - [ ] `https://你的域名/` 能打开，证书有效，浏览器开发者工具里协议显示为 h2。
-- [ ] `.env` 里 `OTP_DEV_ECHO=false`、`COOKIE_SECURE=true`，`APP_SECRET` 和数据库密码是随机值；`docker compose logs api worker` 里没有 `REFUSED`（第 3 节“启动检查”）。
+- [ ] `.env` 里 `OTP_DEV_ECHO=false`、`COOKIE_SECURE=true`，`APP_SECRET`、`DATA_KEY` 和数据库密码是随机值，`DATA_KEY` 和 `APP_SECRET` 不一样；`docker compose logs api worker` 里没有 `REFUSED`（第 3 节“启动检查”）。
 - [ ] `curl -sI https://你的域名/` 有 `Strict-Transport-Security`、`Content-Security-Policy` 等六个安全响应头，SSL Labs 测出 A 或 A+（第 5 节）。
 - [ ] 云服务器的系统盘和数据盘开了云厂商的磁盘加密；托管数据库开了存储加密。
-- [ ] 备份用 age 加密后再传走，私钥不在服务器上；`APP_SECRET` 存在密码管理器里，不和备份放在一起（第 8 节）。
+- [ ] 备份用 age 加密后再传走，私钥不在服务器上；`APP_SECRET`、`DATA_KEY` 存在密码管理器里，不和备份放在一起（第 8 节）。
 - [ ] 没有执行过 `seed`，或者演示账号已停用、`admin` 密码已重置。
 - [ ] 用真实手机号收到验证码，完成一单外卖：下单、接单、后厨备好、打包、骑手送达、核款。
 - [ ] 订单工作台和后厨屏在新订单进来时会自动刷新（说明实时推送穿过了代理）。
@@ -356,6 +366,7 @@ docker compose start api worker
 ```bash
 export DATABASE_URL='postgres://USER:PASS@localhost:5432/waimai?sslmode=disable'
 export APP_SECRET=$(openssl rand -hex 32)
+export DATA_KEY=$(openssl rand -hex 32)   # 和 APP_SECRET 一样记下来：聊天等数据用它加密
 make web build
 ./bin/migrate
 ADMIN_PASSWORD='换成你的强密码' ./bin/admin
@@ -622,12 +633,12 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 - 后台填了的以后台为准；后台没填的，用 `.env` 里同名变量的值；两边都没有就是未启用。页面上每一项都标着“后台设置”“来自服务器 .env”或“未设置”。
 - 已经写在 `.env` 里的密钥不用动，照常有效。想搬到后台，就在页面上重新粘贴一次，然后可以把 `.env` 里那一行删掉。
-- `DATABASE_URL`、`APP_SECRET`、`PUBLIC_BASE_URL` 这些是服务器启动时就要用的，仍然只在 `.env` 里设置。
+- `DATABASE_URL`、`APP_SECRET`、`DATA_KEY`、`PUBLIC_BASE_URL` 这些是服务器启动时就要用的，仍然只在 `.env` 里设置。
 
 **安全**
 
-- 密钥用 `APP_SECRET` 派生的密钥加密（AES-256-GCM）后存进数据库的 `platform_settings` 表，数据库备份里没有明文。所以 `APP_SECRET` 必须是随机值；它还是开发默认值时页面会有黄色提醒。
-- 换了 `APP_SECRET`，或者把数据库恢复到另一台 `APP_SECRET` 不同的服务器上，后台保存的密钥就读不出来了：服务器照常启动，改用 `.env` 里的值，页面上这些项会标“读不出来，请重新填写”，重填即可。所以 `APP_SECRET` 要存进密码管理器，换服务器时照抄；**但不要把 `.env` 和数据库备份放在一起**：钥匙和锁着的东西放在一个包里，备份一旦泄露，加密就白做了（第 8 节）。
+- 密钥用数据主密钥 `DATA_KEY` 包住的数据钥匙加密（AES-256-GCM）后存进数据库的 `platform_settings` 表，数据库备份里没有明文。以前用 `APP_SECRET` 加密保存的，升级后第一次启动会自动换成 `DATA_KEY`，不用重填。
+- 把数据库恢复到另一台服务器时，`DATA_KEY` 要照抄（第 3 节）；**但不要把 `.env` 和数据库备份放在一起**：钥匙和锁着的东西放在一个包里，备份一旦泄露，加密就白做了（第 8 节）。
 - 地图浏览器密钥本来就会出现在顾客的浏览器里，靠 Google 那边的网站限制保护（13.1 节）；其余密钥只在服务器上使用。
 - 平台管理员账号能改所有密钥，请用强密码，不要多人共用。
 
