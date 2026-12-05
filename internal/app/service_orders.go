@@ -448,10 +448,17 @@ func (a *App) StaffEstimate(ctx context.Context, branchID int64, in BookingInput
 // mustConfirm says a guest's online booking waits for the store: the store
 // confirms every booking, or the guest missed too many lately (§7.5).
 func mustConfirm(ctx context.Context, q Querier, b *Branch, phone string) (bool, error) {
-	set := b.booking()
-	if set.Confirm {
+	if b.booking().Confirm {
 		return true, nil
 	}
+	return missesOften(ctx, q, b, phone)
+}
+
+// missesOften is whether the guest missed as many bookings lately as the
+// store lets go before it confirms theirs (NoShows in 90 days, since the
+// store last trusted them).
+func missesOften(ctx context.Context, q Querier, b *Branch, phone string) (bool, error) {
+	set := b.booking()
 	var n int
 	err := q.QueryRow(ctx, `SELECT count(*) FROM orders WHERE branch_id=$1 AND customer_phone=$2 AND kind='service'
 		AND service_status='no_show' AND no_show_at > now() - interval '90 days'
@@ -666,6 +673,45 @@ type bookedRecord struct {
 
 var errTooManyBookings = Err(http.StatusConflict, "TOO_MANY_BOOKINGS", "you have as many bookings ahead at this store as it takes")
 
+// bookingScope is what a guest's own bookings at a store lock, one at a time,
+// so the limits on them hold: times and class seats alike (R8).
+func bookingScope(branchID int64, phone string) string {
+	return fmt.Sprintf("book:%d:%s", branchID, phone)
+}
+
+// bookingsAheadOK refuses a guest holding as many bookings ahead as the store
+// takes (MaxFuture): times, class seats and places on a class's waitlist.
+func bookingsAheadOK(ctx context.Context, q Querier, b *Branch, phone string) error {
+	var ahead int
+	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM orders WHERE branch_id=$1 AND customer_phone=$2 AND kind='service'
+			AND service_status IN ('pending', 'booked') AND starts_at > now())
+		+ (SELECT count(*) FROM class_seats x JOIN class_sessions c ON c.id = x.session_id
+			WHERE x.branch_id=$1 AND x.phone=$2 AND x.status='waitlist' AND c.starts_at > now())`, b.ID, phone).Scan(&ahead); err != nil {
+		return err
+	}
+	if ahead >= b.booking().MaxFuture {
+		return errTooManyBookings
+	}
+	return nil
+}
+
+// customerAheadOK refuses a phone holding more than customerAheadMinutes of
+// services ahead at a store, waiting to be confirmed or booked
+// (docs/SECURITY_REVIEW_NEW_MODULES.md R4).
+func customerAheadOK(ctx context.Context, q Querier, branchID int64, phone string) error {
+	var minutes float64
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(EXTRACT(EPOCH FROM (i.ends_at - i.starts_at))) / 60, 0)
+		FROM order_items i JOIN orders o ON o.id = i.order_id
+		WHERE o.branch_id=$1 AND o.customer_phone=$2 AND o.kind='service' AND o.service_status IN ('pending', 'booked')
+			AND i.line_kind='service' AND i.prep_status <> 'cancelled' AND i.ends_at > now()`, branchID, phone).Scan(&minutes); err != nil {
+		return err
+	}
+	if minutes > customerAheadMinutes {
+		return errTooManyBookings
+	}
+	return nil
+}
+
 // Book makes a guest's booking (§5.1): a service order, S-1532. phone comes
 // from the signed-in customer. A retry with the same key returns the same
 // order.
@@ -686,7 +732,7 @@ func (a *App) Book(ctx context.Context, slug, phone, idemKey string, in BookingI
 		if !b.SellsServices() {
 			return ErrNotFound
 		}
-		scope := fmt.Sprintf("book:%d:%s", b.ID, phone)
+		scope := bookingScope(b.ID, phone)
 		var rec bookedRecord
 		replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &rec)
 		if err != nil {
@@ -716,13 +762,8 @@ func (a *App) Book(ctx context.Context, slug, phone, idemKey string, in BookingI
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, scope); err != nil {
 			return err
 		}
-		var ahead int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM orders WHERE branch_id=$1 AND customer_phone=$2 AND kind='service'
-			AND service_status IN ('pending', 'booked') AND starts_at > now()`, b.ID, phone).Scan(&ahead); err != nil {
+		if err := bookingsAheadOK(ctx, tx, b, phone); err != nil {
 			return err
-		}
-		if ahead >= b.booking().MaxFuture {
-			return errTooManyBookings
 		}
 		status := SvcBooked
 		if pending, err := mustConfirm(ctx, tx, b, phone); err != nil {
@@ -736,6 +777,11 @@ func (a *App) Book(ctx context.Context, slug, phone, idemKey string, in BookingI
 		}
 		id, err := a.book(ctx, tx, b, br, &in, phone, typ, status, nil, Actor{Type: "customer"})
 		if err != nil {
+			return err
+		}
+		// the hours of service one phone holds ahead, this booking with
+		// them: waiting to be confirmed holds people and rooms too (R4)
+		if err := customerAheadOK(ctx, tx, b.ID, phone); err != nil {
 			return err
 		}
 		if err := idemSave(ctx, tx, scope, idemKey, bookedRecord{OrderID: id}); err != nil {

@@ -16,6 +16,8 @@ extend({
   'cl.err.CLASS_ALREADY': ['已经约过这节课了（或在候补里）', 'You have a seat or a waitlist place in this class already'],
   'cl.err.CLASS_WAIT_CLOSED': ['候补已截止', 'The waitlist is closed'],
   'cl.err.CLASS_FULL': ['这节课满了', 'This class is full'],
+  'cl.err.TOO_MANY_BOOKINGS': ['你在这家店已经约了好几个，先等前面的上完再约吧', 'You already have as many bookings here as the store takes'],
+  'cl.err.CLASS_ASK_STORE': ['请联系店里帮你约这节课', 'Please ask the store to book this class for you'],
   'cl.err.CLASS_SEATS': ['已约的人比这个名额多，不能改小', 'More seats are taken than that'],
   'cl.err.CLASS_BY_SESSION': ['课程请在课表里选场次约', 'Book a class from its timetable'],
   'cl.err.SLOT_TAKEN': ['老师或教室那时已有安排', 'The teacher or the room is taken then'],

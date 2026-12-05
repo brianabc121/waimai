@@ -83,3 +83,29 @@
 ## 4. 怎么验收
 
 每条修复都配一个测试，写法是“先按上面的利用步骤做一遍，确认被挡住”。第 1 批下和第 2 批的 PR 里按编号列出对应的测试。
+
+## 5. 修复情况
+
+### 第 1 批下（高、中危 17 条 + SEC-4，全部修完）
+
+| 编号 | 怎么修的 | 测试 |
+|---|---|---|
+| R1 | 员工估价和代客预约上门服务时不再接受 `address_id`，只能填地址（保存的地址只给顾客本人用） | `TestHomeStaffTypeTheAddress` |
+| R2 | 删除员工时同一事务里把该店的 `service_staff` 解绑（`user_id` 清空）并下线；`/work/*` 本来就按 `service_staff.user_id` 找人，解绑后什么都看不到、做不了 | `TestServiceStaffReachOnlyTheirOwn` |
+| R7 | 服务前后照片只给：这条记录是本人做的，或者这位顾客在未来 7 天内有本人的服务（服务前要看上次的照片） | `TestServiceStaffReachOnlyTheirOwn` |
+| R3 | 每项服务最多 40 个选项、40 个口味标签，选项必须属于这项服务（否则 `OPTIONS_INVALID`）；`service-wait` 走公开写入的限流 | `TestBookingFloodLimits` |
+| R4 | 顾客自己约：一单最多 4 位客人、8 项服务；同一号码在这家店未来的预约加起来最多 24 小时；顾客自己改约每单最多 3 次（`MOVED_ENOUGH`），店员改约不限 | `TestBookingFloodLimits` |
+| R8 | 网上约课和预约共用同一把锁（按门店和号码）、同一个“未来预约上限”（排队候补也算一个）；常爽约的人网上约课直接请他联系店家（`CLASS_ASK_STORE`），店员替他加名额照常 | `TestClassSeatsKeepBookingRules` |
+| R13 | 集运单“标记已付”“确认转账”只认后台的取件收款权限，“取消”只认打包权限，不再认仓库、自提点岗位；店员记到付也检查会员和门店有没有开到付（`NO_COD`） | `TestParcelMoneyIsTheBackOffices`（httpapi）、`TestParcelCashOnDelivery` |
+| R14 | 预报件入库时仓库要照着包裹上的唛头输入会员号；和预报人不一致时不归任何人，转问题件“唛头和预报不一致”；“单号已被预报”和“单号不是你的”合成一种错误；每人最多 200 个未到仓的预报 | `TestParcelForecastHijack` |
+| R15 | 合作方看到的集运单不带理赔和赔付信息 | `TestParcelPartnerNoClaims` |
+| R16 | 包裹到仓后顾客改不了货物类型（只有预报状态能改），改别的照常 | `TestParcelForecastHijack` |
+| R22 | 定时稿改稿和已发布稿一样判断要不要复核；复核过的定时稿一改（标题、正文、封面、频道、推送、敏感勾选）就退回草稿 | `TestNewsScheduledChangeGoesBack` |
+| R23 | 投诉列表只给复核编辑和管理员；普通编辑看授权列表时联系人和备注是空的；后台“投诉”菜单只给复核编辑 | `TestNewsComplaints`、`TestNewsRepostLicense` |
+| R24 | 普通编辑只能放行“先审文章”来的待审评论；被举报折叠、命中敏感词、新账号先审的评论只有管理员能放行（`NEWS_COMMENT_PLATFORM`） | `TestNewsEditorLetsOutOnlyReviewed`、`TestNewsComments` |
+| R30 | 模糊点按（发布人、真实点取 0.001° 格）用服务端密钥算出来，同一个人同一处地址永远是同一个点，离真实点 300–500 米；二手和广场顾客发言的模糊点一起改了 | `TestPersonHiringPauseHolds` |
+| R31 | 暂停只认平台人工结案的审核单（删掉自己的先审职位不再解除）；编辑、续期、重新开放都检查暂停；商家的“重新开放”也走发布检查 | `TestPersonHiringPauseHolds` |
+| R21 | 认领截图单独计数，每人每件只留最新一张，不占 8 张外观照片的位置 | `TestParcelUnknownNoPhotos` |
+| SEC-4 | 无主包裹列表不再带照片（顾客对着单号和外观描述认领）；顾客只能看自己名下包裹、箱子和自己认领的照片，而且只限这家店 | `TestParcelUnknownNoPhotos` |
+
+前端跟着改：入库台预报件多一个“包裹上的唛头”输入框，对不上时提示转了问题件；顾客端包裹到仓后货物类型不能改、无主列表不显示照片；新闻后台普通编辑看不到“投诉”菜单，不能放行的评论显示“需要平台管理员处理”；新错误码都有 12 种语言的提示。

@@ -246,13 +246,8 @@ func (a *App) PayParcel(ctx context.Context, token, phone string, in ParcelPayIn
 			}
 			event = "claimed"
 		case in.Way == "cod":
-			var ok bool
-			if err := tx.QueryRow(ctx, `SELECT m.parcel_cod AND COALESCE((b.parcel_settings->>'cod')::boolean, false)
-				FROM store_members m JOIN branches b ON b.id = m.branch_id WHERE m.id=$1`, s.MemberID).Scan(&ok); err != nil {
+			if err := codAllowed(ctx, tx, s); err != nil {
 				return err
-			}
-			if !ok {
-				return Err(http.StatusForbidden, "NO_COD", "the store has not let you pay when the boxes come")
 			}
 			if err := shipReady(ctx, tx, s, actor, "cod"); err != nil {
 				return err
@@ -395,6 +390,20 @@ func (a *App) ConfirmParcelPay(ctx context.Context, branchID, orderID int64, ok 
 	})
 }
 
+// codAllowed refuses paying when the boxes come (到付, Q9) unless the store
+// has it on and lets the shipment's member; a return is paid first.
+func codAllowed(ctx context.Context, q Querier, s *shipRow) error {
+	var ok bool
+	if err := q.QueryRow(ctx, `SELECT m.parcel_cod AND COALESCE((b.parcel_settings->>'cod')::boolean, false)
+		FROM store_members m JOIN branches b ON b.id = m.branch_id WHERE m.id=$1`, s.MemberID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok || s.Kind == shipReturn {
+		return Err(http.StatusForbidden, "NO_COD", "the store has not let you pay when the boxes come")
+	}
+	return nil
+}
+
 // ParcelStaffPay is the store recording a quote paid (cash, card or online:
 // the customer paid in the shop or on WeChat), or promised when the boxes
 // come ("cod").
@@ -436,6 +445,11 @@ func (a *App) RecordParcelPay(ctx context.Context, branchID, orderID int64, in P
 			}
 		}
 		if in.Type == "cod" {
+			// paying when the boxes come is only for the members the store
+			// lets, with it turned on, as the customer's own choice is (R13)
+			if err := codAllowed(ctx, tx, s); err != nil {
+				return err
+			}
 			if err := shipReady(ctx, tx, s, actor, "cod"); err != nil {
 				return err
 			}

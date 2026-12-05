@@ -228,6 +228,31 @@ func free(busy, more []busySpan, staff, res int64, from, to time.Time, trip ...b
 }
 
 // extraMin is the minutes a line's chosen options add.
+// maxLineOptions is the most options (and note tags) one service line names.
+const maxLineOptions = 40
+
+// What one guest books themselves (R4): people in one booking (the page
+// offers four), services in it, and the hours of service one phone holds
+// ahead at a store; groups larger than that ask the store.
+const (
+	customerMaxGuests     = 4
+	customerMaxLines      = 8
+	customerAheadMinutes  = 24 * 60
+	customerMovesPerOrder = 3
+)
+
+// hasOption is whether id is one of the item's options.
+func (it *Item) hasOption(id int64) bool {
+	for _, g := range it.Groups {
+		for _, o := range g.Options {
+			if o.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func extraMin(it *Item, optionIDs []int64) int {
 	n := 0
 	for _, g := range it.Groups {
@@ -255,6 +280,12 @@ func (bk *bookBook) checkLines(lines []ServiceLineInput) error {
 	if len(lines) == 0 || len(lines) > 20 {
 		return ErrValidation("book 1 to 20 services")
 	}
+	// A guest's own booking is for a few people with a few services each,
+	// as the booking page offers: one phone number does not fill a small
+	// store's days with one order (docs/SECURITY_REVIEW_NEW_MODULES.md R4).
+	if bk.customer && len(lines) > customerMaxLines {
+		return ErrValidation("book up to 8 services at a time; the store takes larger groups")
+	}
 	guests := map[int]bool{}
 	set := bk.b.booking()
 	for i := range lines {
@@ -275,6 +306,19 @@ func (bk *bookBook) checkLines(lines []ServiceLineInput) error {
 		it := bk.items[l.ItemID]
 		if it == nil || it.Kind != ItemService || !it.Published || it.SoldOut {
 			return errNoSuchService
+		}
+		// A line names a few of the service's own options: the free times
+		// are worked out for every start of the days asked, so a long list
+		// would take seconds of the server for one request
+		// (docs/SECURITY_REVIEW_NEW_MODULES.md R3).
+		if len(l.OptionIDs) > maxLineOptions || len(l.NoteTagIDs) > maxLineOptions {
+			return ErrValidation("too many options")
+		}
+		for _, id := range l.OptionIDs {
+			if !it.hasOption(id) {
+				return ErrD(http.StatusUnprocessableEntity, "OPTIONS_INVALID", "this option is not the service's",
+					map[string]any{"item_id": it.ID})
+			}
 		}
 		if it.Service.BookShape == ShapeClass {
 			return errClassBySession
@@ -330,6 +374,9 @@ func (bk *bookBook) checkLines(lines []ServiceLineInput) error {
 				return ErrValidation("this service does not use that room")
 			}
 		}
+	}
+	if bk.customer && len(guests) > customerMaxGuests {
+		return ErrValidation("book for up to 4 people at a time; the store takes larger groups")
 	}
 	for g := 1; g <= len(guests); g++ {
 		if !guests[g] {

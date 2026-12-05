@@ -10429,5 +10429,12 @@
  "adp.r.login": "Inicia sesión para avisarnos",
  "adp.r.limit": "Ya enviaste muchos avisos hoy. Inténtalo mañana.",
  "adp.r.gone_now": "Este lugar ya se está revisando",
- "adp.r.failed": "No se pudo enviar. Inténtalo de nuevo."
+ "adp.r.failed": "No se pudo enviar. Inténtalo de nuevo.",
+ "bk.c.moved_enough": "Esta reserva ya se cambió varias veces. Contacta con la tienda para cambiarla de nuevo.",
+ "cl.err.TOO_MANY_BOOKINGS": "Ya tienes tantas reservas aquí como acepta la tienda",
+ "cl.err.CLASS_ASK_STORE": "Pide a la tienda que te reserve esta clase",
+ "jy.d.check_mark": "Comprueba la marca de la etiqueta",
+ "jy.d.mark_differs": "La marca de la etiqueta no es del miembro que lo avisó: queda como incidencia hasta que lo compruebes y lo asignes",
+ "jy.err.TOO_MANY_FORECASTS": "Tienes demasiados paquetes avisados que aún no han llegado. Espera a que lleguen primero",
+ "jy.err.PARCEL_TAKEN": "Este número de seguimiento no se puede avisar. Si el paquete es tuyo y ya está en el almacén, reclámalo en «Reclamar un paquete»"
 }

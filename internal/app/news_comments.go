@@ -657,6 +657,9 @@ func (a *App) PickNewsComment(ctx context.Context, d NewsDesk, articleID, id int
 	})
 }
 
+var errNewsCommentPlatform = Err(http.StatusForbidden, "NEWS_COMMENT_PLATFORM",
+	"this comment waits for the platform's community team (reported, caught words or a new account)")
+
 // ApproveNewsComment lets out a comment that waits: its case is closed as "keep".
 func (a *App) ApproveNewsComment(ctx context.Context, d NewsDesk, articleID, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
@@ -666,6 +669,20 @@ func (a *App) ApproveNewsComment(ctx context.Context, d NewsDesk, articleID, id 
 		}
 		if t.Status != "pending" && t.Status != "checking" && t.Status != "folded" {
 			return errNewsState
+		}
+		// An editor lets out what waits because the news reviews its
+		// comments first; what readers reported, the words caught, a new
+		// account's first ones and the AI's are the platform's community
+		// team's (docs/SECURITY_REVIEW_NEW_MODULES.md R24).
+		if !d.Admin {
+			var others bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM moderation_cases WHERE target_kind='news_comment' AND target_id=$1
+				AND status='open' AND NOT (sources <@ ARRAY['news_review']::text[]))`, id).Scan(&others); err != nil {
+				return err
+			}
+			if t.Status != "pending" || others {
+				return errNewsCommentPlatform
+			}
 		}
 		wasFolded := t.Status == "folded"
 		if err := a.contentOut(ctx, tx, t); err != nil {

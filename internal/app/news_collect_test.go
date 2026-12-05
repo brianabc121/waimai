@@ -372,14 +372,22 @@ func TestNewsRepostLicense(t *testing.T) {
 	if _, err := a.SaveNewsLicense(ctx, plain, 0, app.NewsLicenseIn{SourceID: src, StartsOn: day(-10)}); codeOf(err) != "NEWS_REVIEWER_ONLY" {
 		t.Fatalf("a licence by an editor who may not review: %v", err)
 	}
-	full, err := a.SaveNewsLicense(ctx, d, 0, app.NewsLicenseIn{SourceID: src, Scope: "full", StartsOn: day(-10), EndsOn: day(5)})
+	full, err := a.SaveNewsLicense(ctx, d, 0, app.NewsLicenseIn{SourceID: src, Scope: "full", StartsOn: day(-10), EndsOn: day(5),
+		Contact: "授权方 王编辑 +63 917 000 0000"})
 	noErr(t, err)
 	summary, err := a.SaveNewsLicense(ctx, d, 0, app.NewsLicenseIn{SourceID: src, Scope: "summary", StartsOn: day(-10)})
 	noErr(t, err)
-	lics, err := a.NewsLicenses(ctx, src)
+	lics, err := a.NewsLicenses(ctx, d, src)
 	noErr(t, err)
 	if len(lics) != 2 || !slices.ContainsFunc(lics, func(l app.NewsLicense) bool { return l.ID == full && l.Usable && l.Ending && !l.Ended }) {
 		t.Fatalf("licences %+v", lics)
+	}
+	// an editor who may not review picks a licence without who to ask (R23)
+	seen, err := a.NewsLicenses(ctx, plain, src)
+	noErr(t, err)
+	if !slices.ContainsFunc(lics, func(l app.NewsLicense) bool { return l.Contact != "" }) ||
+		slices.ContainsFunc(seen, func(l app.NewsLicense) bool { return l.Contact != "" || l.Note != "" }) || len(seen) != 2 {
+		t.Fatalf("the contact to an editor: %+v", seen)
 	}
 	info, err := a.NewsDeskInfoOf(ctx, d)
 	noErr(t, err)
@@ -442,7 +450,7 @@ func TestNewsRepostLicense(t *testing.T) {
 	if _, err := a.NewsDetail(ctx, app.NewsViewer{Lang: "zh", Country: cc}, report); err != nil {
 		t.Fatalf("the report went too: %v", err)
 	}
-	if lics, _ := a.NewsLicenses(ctx, src); !slices.ContainsFunc(lics, func(l app.NewsLicense) bool { return l.ID == full && l.Ended && !l.Usable }) {
+	if lics, _ := a.NewsLicenses(ctx, d, src); !slices.ContainsFunc(lics, func(l app.NewsLicense) bool { return l.ID == full && l.Ended && !l.Usable }) {
 		t.Fatalf("the ended licence: %+v", lics)
 	}
 
@@ -626,7 +634,10 @@ func TestNewsComplaints(t *testing.T) {
 	_, err = testApp.AddNewsComplaint(ctx, news, 0, ip, in)
 	wantCode(t, err, "COMPLAINT_LIMIT")
 
-	list, _, err := testApp.NewsComplaints(ctx, "open", 1)
+	// the readers' emails are for the editors who may review (R23)
+	_, _, err = testApp.NewsComplaints(ctx, plain, "open", 1)
+	wantCode(t, err, "NEWS_REVIEWER_ONLY")
+	list, _, err := testApp.NewsComplaints(ctx, d, "open", 1)
 	noErr(t, err)
 	if !slices.ContainsFunc(list, func(c app.NewsComplaint) bool { return c.ID == first && !c.Overdue && c.Email == "reader@example.com" }) {
 		t.Fatalf("open complaints %+v", list)

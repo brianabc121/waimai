@@ -96,7 +96,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/news/sections" data-testid="nav-news-sections">{{ t('ad.nw.sections') }}</router-link>
       <router-link to="/admin/news/topics" data-testid="nav-news-topics">{{ t('ad.nw.topics') }}</router-link>
       <router-link v-if="deskCounts.lead" to="/admin/news/stats" data-testid="nav-news-stats">{{ t('ad.nw.stats') }}</router-link>
-      <router-link to="/admin/news/complaints" data-testid="nav-news-complaints">{{ t('ad.nw.complaints') }}<span v-if="deskCounts.complaints" class="badge" :class="{ soft: !deskCounts.late }" data-testid="news-complaints-badge">{{ deskCounts.complaints }}</span></router-link>
+      <router-link v-if="deskCounts.lead" to="/admin/news/complaints" data-testid="nav-news-complaints">{{ t('ad.nw.complaints') }}<span v-if="deskCounts.complaints" class="badge" :class="{ soft: !deskCounts.late }" data-testid="news-complaints-badge">{{ deskCounts.complaints }}</span></router-link>
       <router-link v-if="platform" to="/admin/news/editors" data-testid="nav-news-editors">{{ t('ad.nw.editors') }}</router-link>
       <template v-if="platform">
       <div class="grp">{{ t('ad.g_system') }}</div>

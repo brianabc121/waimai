@@ -10429,5 +10429,12 @@
  "adp.r.login": "Connectez-vous pour nous le signaler",
  "adp.r.limit": "Assez de signalements pour aujourd’hui. Réessayez demain.",
  "adp.r.gone_now": "Ce lieu est déjà en cours de vérification",
- "adp.r.failed": "Envoi impossible. Réessayez."
+ "adp.r.failed": "Envoi impossible. Réessayez.",
+ "bk.c.moved_enough": "Cette réservation a déjà été modifiée plusieurs fois. Contactez le magasin pour la modifier à nouveau.",
+ "cl.err.TOO_MANY_BOOKINGS": "Vous avez déjà autant de réservations ici que le magasin en accepte",
+ "cl.err.CLASS_ASK_STORE": "Demandez au magasin de réserver ce cours pour vous",
+ "jy.d.check_mark": "Vérifiez la marque sur l’étiquette",
+ "jy.d.mark_differs": "La marque de l’étiquette n’est pas celle du membre qui l’a annoncé : colis mis en problème jusqu’à vérification et attribution",
+ "jy.err.TOO_MANY_FORECASTS": "Trop de colis annoncés ne sont pas encore arrivés. Attendez-les d’abord",
+ "jy.err.PARCEL_TAKEN": "Ce numéro de suivi ne peut pas être annoncé. Si le colis est à vous et déjà à l’entrepôt, réclamez-le dans « Réclamer un colis »"
 }
