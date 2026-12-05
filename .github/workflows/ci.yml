@@ -32,7 +32,7 @@ jobs:
       # voice messages and videos of the rider chat are converted with ffmpeg
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       # MinIO publishes no ready-made server any more; it is built once and kept.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: minio
         with:
           path: ~/minio-bin
