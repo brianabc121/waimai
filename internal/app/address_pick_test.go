@@ -332,3 +332,20 @@ func TestAddressReport(t *testing.T) {
 	wantCode(t, testApp.ReportBookAddress(ctx, c1, x.ID, app.BookReportInput{Reason: "other"}), "REPORT_LIMIT")
 	noErr(t, testApp.ReportBookAddress(ctx, c2, x.ID, app.BookReportInput{Reason: "other"}))
 }
+
+// The label "父母家" (Q10) is one of the four; others are refused.
+func TestAddressParentsLabel(t *testing.T) {
+	ctx := context.Background()
+	id, phone := customer(t)
+	at := app.LatLng{14.55, 121.02}
+	in := app.AddressInput{ContactName: "陈志明", Title: "mr", Phone: phone, PlaceName: "Legaspi Park Tower", Lat: &at[0], Lng: &at[1],
+		Unit: "8F", Label: "parents"}
+	ad, err := testApp.SaveAddress(ctx, id, 0, in)
+	noErr(t, err)
+	if ad.Label != "parents" {
+		t.Fatalf("label %q", ad.Label)
+	}
+	in.Label = "uncle"
+	_, err = testApp.SaveAddress(ctx, id, ad.ID, in)
+	wantCode(t, err, "VALIDATION")
+}

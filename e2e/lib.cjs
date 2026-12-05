@@ -55,6 +55,7 @@ async function addAddress(page, { name = '李小红', unit = '12F', at, wechat, 
   else if (at || !(await page.locator(tid('af-place') + ' b').count())) await pinAddress(page, at)
   await page.fill(tid('af-name'), name)
   await page.fill(tid('af-unit'), unit)
+  if (wechat || photo) await openExtra(page)
   if (wechat) await page.fill(tid('af-wechat'), wechat)
   if (photo) {
     await page.setInputFiles(tid('af-photo') + ' input[type=file]', { name: 'door.png', mimeType: 'image/png', buffer: DOT })
@@ -62,6 +63,13 @@ async function addAddress(page, { name = '李小红', unit = '12F', at, wechat, 
   }
   await page.click(tid('af-save'))
   await page.waitForSelector(tid('address-form'), { state: 'detached' })
+}
+
+// openExtra unfolds "配送补充" (rider note, door photo, other contacts, default) on the form.
+async function openExtra(page) {
+  const head = page.locator('[data-testid=af-extra]')
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+  await page.waitForSelector('[data-testid=af-note]')
 }
 
 // pinAddress chooses the place of the address on the form's map: the map a
@@ -115,4 +123,4 @@ async function toPlaza(page) {
   await page.waitForSelector('[data-testid=plaza-channels]')
 }
 
-module.exports = { customerLogin, addAddress, pinAddress, pickZone, openAddressMap, toPlaza }
+module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza }

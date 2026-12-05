@@ -35,7 +35,7 @@ type Address struct {
 	Telegram string   `json:"telegram"`
 	Line     string   `json:"line"`
 	Whatsapp string   `json:"whatsapp"`
-	// Label is "", "home", "work" or "school".
+	// Label is "", "home", "work", "school" or "parents" (父母家).
 	Label      string     `json:"label"`
 	IsDefault  bool       `json:"is_default"`
 	LastUsedAt *time.Time `json:"last_used_at"`
@@ -184,8 +184,8 @@ func (in *AddressInput) check() error {
 		return ErrValidation("note is too long")
 	case n(in.Wechat) > 64 || n(in.Telegram) > 64 || n(in.Line) > 64 || n(in.Whatsapp) > 64:
 		return ErrValidation("wechat, telegram, line and whatsapp are at most 64 characters")
-	case in.Label != "" && in.Label != "home" && in.Label != "work" && in.Label != "school":
-		return ErrValidation("label must be home, work or school")
+	case in.Label != "" && in.Label != "home" && in.Label != "work" && in.Label != "school" && in.Label != "parents":
+		return ErrValidation("label must be home, work, school or parents")
 	case (in.Lat == nil) != (in.Lng == nil):
 		return ErrValidation("lat and lng go together")
 	case in.Lat != nil && !validLatLng(LatLng{*in.Lat, *in.Lng}):

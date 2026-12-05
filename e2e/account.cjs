@@ -4,7 +4,7 @@
 // Usage: BASE_URL=http://localhost:8080 node e2e/account.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
-const { addAddress, pinAddress, pickZone } = require('./lib.cjs')
+const { addAddress, pinAddress, openExtra, pickZone } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -102,11 +102,12 @@ if ((await page.inputValue(tid('af-phone'))) !== local) throw new Error('a new a
 // The telephone code is that of the store's country (the Philippines), and
 // only the contact names this store asks for are on the form.
 if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '63') throw new Error('the telephone code should follow the store\'s country')
+await pinAddress(page)
+await openExtra(page)
 await page.waitForSelector(tid('af-wechat'))
 await page.waitForSelector(tid('af-telegram'))
 if (await page.locator(`${tid('af-line')}, ${tid('af-whatsapp')}`).count()) throw new Error('LINE and WhatsApp are not asked for by this store')
-// a new address opens on its map: the place is chosen first, then the form asks for the rest
-await pinAddress(page)
+// a new address opened on its map: the place was chosen first, the form asks for the rest
 await page.click(tid('af-save'))
 await page.locator(`${tid('af-error')}:has-text("门牌号")`).waitFor()
 await shot('ac3-address-form')

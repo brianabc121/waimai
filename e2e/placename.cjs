@@ -182,7 +182,7 @@ async function ask(page, words) {
   await page.fill(tid('pin-search'), 'trump tower')
   const own = page.locator(`${tid('pin-results')} ${tid('pin-place')}[data-own]`).first()
   await own.waitFor()
-  expect(await own.locator('.n').innerText(), 'trump tower', 'the book\'s place, by name')
+  expect(await own.locator('.nm').innerText(), 'trump tower', 'the book\'s place, by name')
   // its street under the name, and how far it is from the pin
   const under = await own.locator('.d').innerText()
   if (!/^1 Kalayaan Ave, Poblacion, Makati \(en\)( · [\d.]+ (米|公里))?$/.test(under)) throw new Error('its street under the name: ' + under)
