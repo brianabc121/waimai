@@ -670,6 +670,9 @@ func (a *App) AssistCallLog(ctx context.Context, id int64) (input, output string
 	if err := a.DB.QueryRow(ctx, `SELECT sealed FROM assist_call_logs WHERE id=$1`, id).Scan(&sealed); err != nil {
 		return "", "", err
 	}
+	if sealed == nil {
+		return "", "", ErrSealedGone // past keeping (assistLogDays)
+	}
 	raw, err := a.open(ctx, msgWhat("assist_call_logs", id), sealed)
 	if err != nil {
 		return "", "", err

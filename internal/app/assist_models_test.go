@@ -76,7 +76,7 @@ func TestAssistantModelSteps(t *testing.T) {
 			anthropicStream(w, fmt.Sprintf("msg_%d", n), model, replyAnswer("请问您想问哪一家分店？", promiseFirst && replies == 1), 4200, 300, "end_turn")
 		}
 	})
-	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "sk-relay-test-123456"})
+	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "sk-relay-test-123456", AIRelayChatOK: true})
 
 	// before anything is saved: the default set, version 0
 	v, err := a.AdminAssistModels(ctx)
@@ -254,7 +254,7 @@ func TestAIBatch(t *testing.T) {
 			anthropicStream(w, fmt.Sprintf("msg_%d", n), "claude-haiku-5-5", "said one", 1000, 10, "end_turn")
 		}
 	})
-	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "sk-relay-test-123456"})
+	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "sk-relay-test-123456", AIRelayChatOK: true})
 
 	// the relay was never asked: one call at a time, at the full price
 	noErr(t, a.BatchEcho(ctx, "claude-haiku-5-5", true, "x"))

@@ -16,6 +16,8 @@ extend({
   'aa.tab.settings': ['设置', 'Settings'], 'aa.tab.faqs': ['平台问答', 'Platform FAQ'], 'aa.tab.quality': ['接待质量', 'Quality'],
   'aa.no_model': ['还没有接入模型服务，助手不会接待。先去“模型接入”填好中转站。', 'No model service is set up, so the assistant will not answer. Set up the relay first.'],
   'aa.to_model': ['去模型接入 →', 'Model service →'],
+  'aa.no_chat_line': ['没有勾“可处理顾客聊天”的线路，助手不会接待，顾客消息都交给店员。只给官方直连或书面承诺不保留数据的中转站勾上。', 'No line is marked to take customers\' chats, so the assistant will not answer and every message goes to the staff. Mark only the makers\' own services or relays that promised in writing to keep nothing.'],
+  'aa.to_relays': ['去中转站 →', 'Relays →'],
   'aa.store_on': ['店铺消息助手', 'Store message assistant'], 'aa.store_on_hint': ['打开后，所有门店默认开启（门店可以自己关）', 'When on, every store has it unless the store turns it off'],
   'aa.support_on': ['平台客服助手', 'Support assistant'], 'aa.support_on_hint': ['在平台客服会话里先接待顾客和商家', 'Answers customers and stores first in platform support'],
   'aa.model': ['模型', 'Model'], 'aa.models_moved': ['每一步用什么模型改到“模型分工”里选', 'The model of every step is chosen on the models tab'],
@@ -59,7 +61,7 @@ extend({
 export const supportIntent = (k: string) => (has('ast.si.' + k) ? t('ast.si.' + k) : intentName(k))
 
 export interface AdminAssistant {
-  settings: Record<string, string>; defaults: Record<string, string>; prompt_version: number; model_service: boolean
+  settings: Record<string, string>; defaults: Record<string, string>; prompt_version: number; model_service: boolean; chat_line: boolean
 }
 export interface CaseLine { id: number; sender: 'customer' | 'store' | 'platform' | 'assistant'; kind: string; body: string; order_no: string; sent_at: string }
 export interface AdminCase extends AssistCase { messages: CaseLine[] }

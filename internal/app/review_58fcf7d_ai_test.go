@@ -72,7 +72,7 @@ func TestReviewBatchReadOnce(t *testing.T) {
 	clearAssistModels(t)
 	ctx := context.Background()
 	relay, _ := batchRelay(t, "msgbatch_h6a")
-	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "sk-relay-test-123456"})
+	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "sk-relay-test-123456", AIRelayChatOK: true})
 	_, err := a.AdminReadServiceInfo(ctx)
 	noErr(t, err)
 	var before int64
@@ -119,7 +119,7 @@ func TestReviewBatchTakenNotRedone(t *testing.T) {
 	clearAssistModels(t)
 	ctx := context.Background()
 	relay, lg := batchRelay(t, "msgbatch_h6b")
-	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "sk-relay-test-123456"})
+	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "sk-relay-test-123456", AIRelayChatOK: true})
 	_, err := a.AdminReadServiceInfo(ctx)
 	noErr(t, err)
 	app.SetBatchSave(2, time.Millisecond)

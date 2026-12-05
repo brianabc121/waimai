@@ -375,6 +375,9 @@ func (a *App) debugAnswer(ctx context.Context, w *assistWorld, exp assistExpect)
 
 // debugAnswerAll answers one conversation under every configuration at once.
 func (a *App) debugAnswerAll(ctx context.Context, base *assistWorld, cfgs []AssistDebugConfig, exp assistExpect, use AIUse, detail string) []AssistDebugResult {
+	if base.c != nil {
+		ctx = withAIVeil(ctx, a.customerVeil(ctx, base.c.CustomerID))
+	}
 	out := make([]AssistDebugResult, len(cfgs))
 	var wg sync.WaitGroup
 	for i, c := range cfgs {

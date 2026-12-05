@@ -17,6 +17,7 @@ import (
 	"github.com/brianabc121/waimai/internal/config"
 	"github.com/brianabc121/waimai/internal/db"
 	"github.com/brianabc121/waimai/internal/httpapi"
+	"github.com/brianabc121/waimai/internal/storage"
 )
 
 var (
@@ -1166,6 +1167,25 @@ func TestMapZonesOverHTTP(t *testing.T) {
 	}
 	if st, _ := owner.do("GET", orderPath+"/address-photo", nil); st != 200 {
 		t.Fatalf("the store reads the photo: %d", st)
+	}
+	// kept sealed with the door key (docs/SECURITY_DESIGN.md §6.2.1), opened for those who may see it
+	var stored []byte
+	var object *string
+	err := a.DB.QueryRow(context.Background(), `SELECT image, object FROM customer_address_photos WHERE address_id=$1`, nearN).Scan(&stored, &object)
+	if err == nil && object != nil && objectsInUse != nil { // TestFilesInObjectStore: in the bucket
+		var key string
+		if err = a.DB.QueryRow(context.Background(), `SELECT key FROM uploads WHERE token=$1 AND bucket='private'`, *object).Scan(&key); err == nil {
+			stored, err = objectsInUse.Get(context.Background(), storage.Private, key, 1<<20, "")
+		}
+	}
+	if err != nil || len(stored) == 0 || stored[0] != 0x02 || bytes.Contains(stored, jpeg[:4]) {
+		t.Fatalf("the door photo is kept as it was sent: %v % x", err, stored[:min(len(stored), 8)])
+	}
+	if ph, err := a.OrderAddressPhoto(context.Background(), int64(placed["order_id"].(float64))); err != nil || !bytes.Equal(ph.Data, jpeg) {
+		t.Fatalf("the store's copy of the photo: %v", err)
+	}
+	if _, err := a.SaveAddressPhoto(context.Background(), owns, nearN, app.Upload{Token: "straight-to-the-bucket"}); err == nil {
+		t.Fatal("a door photo put in the bucket by the browser was taken")
 	}
 	withPhoto := false
 	for _, x := range cust.want(200, "", "GET", "/customer/addresses", nil)["addresses"].([]any) {

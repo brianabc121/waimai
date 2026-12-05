@@ -845,7 +845,8 @@ func (a *App) assistUse(ctx context.Context, c *assistCase, msgID int64, what st
 	if c.Kind == "support" {
 		u.Feature, u.RefKind = "support_assistant", "support_thread"
 	}
-	return withAIUse(ctx, u)
+	// the customer's own names, phones and addresses are hidden too (Q12)
+	return withAIVeil(withAIUse(ctx, u), a.customerVeil(ctx, c.CustomerID))
 }
 
 func mergeProducts(a, b []assistProductFact) []assistProductFact {

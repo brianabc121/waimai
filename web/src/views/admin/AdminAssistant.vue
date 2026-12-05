@@ -133,6 +133,7 @@ onMounted(loadSettings)
 
     <template v-if="tab === 'settings' && view">
       <div v-if="!view.model_service" class="banner warn">{{ t('aa.no_model') }} <router-link to="/admin/ai-usage">{{ t('aa.to_model') }}</router-link></div>
+      <div v-else-if="!view.chat_line" class="banner warn" data-testid="aa-no-chat-line">{{ t('aa.no_chat_line') }} <router-link to="/admin/ai-relays">{{ t('aa.to_relays') }}</router-link></div>
       <div class="card aa-set">
         <label class="aa-row"><span><b>{{ t('aa.store_on') }}</b><small>{{ t('aa.store_on_hint') }}</small></span>
           <input v-model="on.store" type="checkbox" class="as-switch" data-testid="aa-store-on" /></label>

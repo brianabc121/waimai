@@ -72,8 +72,9 @@ func TestAIErrorClasses(t *testing.T) {
 }
 
 func TestStickyLines(t *testing.T) {
-	g := testLines(t, lineSpec{RelayID: 1, KeyID: 11}, lineSpec{RelayID: 1, KeyID: 12}, lineSpec{RelayID: 2, KeyID: 21, Weight: 50},
-		lineSpec{RelayID: 3, KeyID: 31})
+	// customers' chats only go to relays marked to take them
+	g := testLines(t, lineSpec{RelayID: 1, KeyID: 11, ChatOK: true}, lineSpec{RelayID: 1, KeyID: 12, ChatOK: true},
+		lineSpec{RelayID: 2, KeyID: 21, Weight: 50, ChatOK: true}, lineSpec{RelayID: 3, KeyID: 31, ChatOK: true})
 	use := func(branch int64) AIUse { return AIUse{Feature: "chat_assistant", BranchID: branch} }
 	first := func(branch int64) int64 {
 		l, route, err := g.pick(use(branch), aiRequest{Model: "claude-sonnet-5-5"}, "realtime", 100, false, map[int]bool{}, map[int64]bool{})

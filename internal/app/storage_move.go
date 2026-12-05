@@ -48,7 +48,7 @@ var moveSources = []moveSource{
 	{"group", "chat_group_images", "token", "content", "object", "chat", "'" + sealedMime + "'", "(SELECT g.branch_id FROM chat_groups g WHERE g.id = t.group_id)"},
 	{"support", "support_images", "token", "content", "object", "support", "'" + sealedMime + "'", "0"},
 	{"proof", "delivery_proofs", "task_id", "image", "object", "proof", "'image/jpeg'", "branch_id"},
-	{"door", "customer_address_photos", "address_id", "image", "object", "door", "'image/jpeg'", "0"},
+	{"door", "customer_address_photos", "address_id", "image", "object", "door", "'" + sealedMime + "'", "0"},
 	{"avatar", "customer_avatars", "customer_id", "image", "object", "avatar", "'image/jpeg'", "0"},
 	{"post_photo", "post_photos", "token", "image", "object", "post_photo", "'image/jpeg'", "0"},
 	{"sticker", "sticker_files", "id", "data", "object", "sticker", "mime", "0"},

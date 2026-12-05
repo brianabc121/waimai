@@ -174,6 +174,7 @@ const onSaved = (p: Pool) => { take(p) }
                 <span v-if="r.mismatch != null && r.mismatch > pool.rules.mismatch" class="tag warn">{{ t('rpl.mismatch', { p: r.mismatch }) }}</span>
                 <span v-if="r.web_model" class="tag" :class="r.web_ok === false ? 'warn' : 'info'" :title="r.web_ok === false ? t('rpl.web.bad') : ''" data-testid="rp-web-tag">{{ t('rpl.web.tag', { m: r.web_model }) }}</span>
                 <span v-if="r.web_only" class="tag">{{ t('rpl.web.only') }}</span>
+                <span v-if="r.chat_ok" class="tag info" data-testid="rp-chat-tag">{{ t('rpl.chat.tag') }}</span>
               </div>
               <div class="rmeta small muted">
                 <span class="mono">{{ hostPath(r.base_url) }}</span><span>{{ t('rpl.weight', { n: r.weight }) }}</span><span>{{ t('rpl.ratio', { n: r.price_ratio }) }}</span>

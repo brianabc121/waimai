@@ -54,6 +54,17 @@ type Config struct {
 	AIRelayProtocol string
 	AIRelayBaseURL  string
 	AIRelayAPIKey   string
+	// AIRelayChatOK says the relay of AI_RELAY_BASE_URL may be sent customers'
+	// chats: it is the model maker's own service, or it promised in writing
+	// to keep nothing (docs/SECURITY_DESIGN.md Q13). Anthropic and OpenAI's
+	// own addresses need not say so.
+	AIRelayChatOK bool
+	// MediaURL is the media container (cmd/media) that runs ffmpeg and
+	// reads the spreadsheets people upload, apart from the database and the
+	// keys (docs/SECURITY_DESIGN.md Q18): http://media:8090. Empty does the
+	// work in this process (tests, a machine without containers); a real
+	// site must set it.
+	MediaURL string
 	// The pool's rules (§8.3), set on its page; "" is each one's default:
 	// smart, on, 3 lines, 30 s, 60 s, 20 %, 80 %, 30 %, 10 minutes, 20 %.
 	// AIAlertWebhook gets a JSON POST when a key is turned off.
@@ -215,6 +226,8 @@ func Load() Config {
 		AIRelayProtocol:      env("AI_RELAY_PROTOCOL", ""),
 		AIRelayBaseURL:       env("AI_RELAY_BASE_URL", ""),
 		AIRelayAPIKey:        env("AI_RELAY_API_KEY", ""),
+		AIRelayChatOK:        envBool("AI_RELAY_CHAT_OK", false),
+		MediaURL:             env("MEDIA_URL", ""),
 		AIRouteStrategy:      env("AI_ROUTE_STRATEGY", ""),
 		AIRouteSticky:        env("AI_ROUTE_STICKY", ""),
 		AIRouteMaxSwitch:     env("AI_ROUTE_MAX_SWITCH", ""),

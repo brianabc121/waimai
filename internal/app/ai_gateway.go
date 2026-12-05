@@ -331,6 +331,10 @@ type relayLine struct {
 	// those: no other call is sent to it.
 	webModel string
 	webOnly  bool
+	// chatOK: the line may be sent customers' chats and personal details
+	// (aiPrivate): Anthropic itself, or a relay the administrator marked as
+	// the model maker's own or as keeping nothing (docs/SECURITY_DESIGN.md Q13)
+	chatOK bool
 	// what the service turned down, shared by every line the App builds
 	// for the same service (see shareLearned)
 	*aiLearned
@@ -453,6 +457,8 @@ type lineSpec struct {
 	// the relay's web search model (docs/GEO_DESIGN.md §8.3)
 	WebModel string
 	WebOnly  bool
+	// ChatOK: the administrator's "may take customers' chats"
+	ChatOK bool
 }
 
 func newRelayLine(s lineSpec) (*relayLine, error) {
@@ -460,9 +466,12 @@ func newRelayLine(s lineSpec) (*relayLine, error) {
 		protocol: s.Protocol, key: strings.TrimSpace(s.Key), http: &http.Client{}, tier: s.Tier, weight: s.Weight, ratio: s.Ratio,
 		modelsAll: s.ModelsAll, models: map[string]bool{}, modelMap: map[string]string{}, canPDF: s.CanPDF, canBatch: s.CanBatch,
 		rpm: s.RPM, tpm: s.TPM, maxInflight: s.MaxInflight, dailyUSD: s.DailyUSD, relayOn: s.RelayOn, keyOn: s.KeyOn,
-		webModel: s.WebModel, webOnly: s.WebOnly && s.WebModel != "", aiLearned: newAILearned()}
+		webModel: s.WebModel, webOnly: s.WebOnly && s.WebModel != "", chatOK: s.ChatOK, aiLearned: newAILearned()}
 	if l.source == "" {
 		l.source = "relay"
+	}
+	if l.source == "anthropic" {
+		l.chatOK = true // the model maker itself
 	}
 	if l.tier < 1 || l.tier > 3 {
 		l.tier = 1
@@ -531,6 +540,7 @@ func envLineSpec(cfg config.Config) (lineSpec, bool, error) {
 			return s, false, errors.New("AI_RELAY_BASE_URL must be an http(s) address such as https://relay.example.com")
 		}
 		s.RelayName = "AI_RELAY_BASE_URL"
+		s.ChatOK = cfg.AIRelayChatOK || makerHost(base)
 	case key != "":
 		return s, false, errors.New("AI_RELAY_API_KEY is set but AI_RELAY_BASE_URL is missing")
 	case strings.TrimSpace(cfg.AnthropicAPIKey) != "":
@@ -540,6 +550,20 @@ func envLineSpec(cfg config.Config) (lineSpec, bool, error) {
 	}
 	s.Hint = keyHint(s.Key)
 	return s, true, nil
+}
+
+// makerHost says an address is a model maker's own service (Anthropic,
+// OpenAI), which may be sent customers' chats without being marked so.
+func makerHost(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "api.anthropic.com", "api.openai.com":
+		return true
+	}
+	return false
 }
 
 // keyHint is the part of a key that is shown: its last four characters.

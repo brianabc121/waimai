@@ -72,9 +72,11 @@ type AIRelayView struct {
 	TestedAt      *time.Time        `json:"tested_at"`
 	TestOK        *bool             `json:"test_ok"`
 	// the web search model and what its test found (docs/GEO_DESIGN.md §8.3)
-	WebModel  string    `json:"web_model"`
-	WebOnly   bool      `json:"web_only"`
-	WebOK     *bool     `json:"web_ok"`
+	WebModel string `json:"web_model"`
+	WebOnly  bool   `json:"web_only"`
+	WebOK    *bool  `json:"web_ok"`
+	// ChatOK: may be sent customers' chats (Q13); always for Anthropic itself
+	ChatOK    bool      `json:"chat_ok"`
 	Enabled   bool      `json:"enabled"`
 	Note      string    `json:"note"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -161,7 +163,7 @@ func (a *App) AIPool(ctx context.Context, tz string) (*AIPoolView, error) {
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.id, r.name, r.kind, r.protocol, r.base_url, r.tier, r.weight, r.models_mode, r.models,
 			r.model_map, r.fetched_models, r.fetched_at, r.price_ratio::float8, r.can_pdf, r.can_batch, r.tested_at, r.test_ok,
-			r.web_model, r.web_only, r.web_ok, r.enabled, r.note, r.updated_at, COALESCE(u.display_name, '')
+			r.web_model, r.web_only, r.web_ok, r.chat_ok OR r.kind = 'anthropic', r.enabled, r.note, r.updated_at, COALESCE(u.display_name, '')
 		FROM ai_relays r LEFT JOIN users u ON u.id = r.updated_by WHERE r.deleted_at IS NULL ORDER BY r.tier, r.id`)
 	if err != nil {
 		return nil, err
@@ -172,7 +174,7 @@ func (a *App) AIPool(ctx context.Context, tz string) (*AIPoolView, error) {
 		var mm []byte
 		if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Protocol, &r.BaseURL, &r.Tier, &r.Weight, &r.ModelsMode, &r.Models, &mm,
 			&r.FetchedModels, &r.FetchedAt, &r.PriceRatio, &r.CanPDF, &r.CanBatch, &r.TestedAt, &r.TestOK, &r.WebModel, &r.WebOnly, &r.WebOK,
-			&r.Enabled, &r.Note,
+			&r.ChatOK, &r.Enabled, &r.Note,
 			&r.UpdatedAt, &r.UpdatedBy); err != nil {
 			rows.Close()
 			return nil, err
