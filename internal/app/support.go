@@ -312,13 +312,21 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 		if m.brandID != 0 {
 			brand = &m.brandID
 		}
-		var msgID int64
-		err = tx.QueryRow(ctx, `INSERT INTO support_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act, ex, reply_to)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
-				(SELECT x.id FROM support_messages x WHERE x.thread_id=$1 AND $13 <> '' AND (x.client_msg_id=$13 OR x.im_msg_id=$13) LIMIT 1))
+		msgID, err := nextID(ctx, tx, "support_messages")
+		if err != nil {
+			return err
+		}
+		body, sealed, err := a.keptWords(ctx, "support_messages", msgID, m.msgKind, m.body)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO support_messages (id, thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
+				client_msg_id, assist_act, ex, reply_to, sealed, has_link)
+			VALUES ($14, $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
+				(SELECT x.id FROM support_messages x WHERE x.thread_id=$1 AND $13 <> '' AND (x.client_msg_id=$13 OR x.im_msg_id=$13) LIMIT 1), $15, $16)
 			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`,
-			threadID, m.sender, staff, m.msgKind, m.body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act, keptEx(h.Ex), m.replyTo).Scan(&msgID)
+			threadID, m.sender, staff, m.msgKind, body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act, keptEx(h.Ex), m.replyTo,
+			msgID, sealed, sealsWords(m.msgKind) && hasLink(m.body)).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}
@@ -353,9 +361,13 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 				platform_unread = 0, platform_read_at = GREATEST(platform_read_at, $5)`
 		}
 		var partyUnread int
-		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5,
+		keptText, lastSealed, err := a.keptLast(ctx, "support_threads", threadID, lastKind, lastText)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5, last_sealed=$6,
 			msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING party_unread`,
-			threadID, lastKind, lastText, m.sender, at).Scan(&partyUnread); err != nil {
+			threadID, lastKind, keptText, m.sender, at, lastSealed).Scan(&partyUnread); err != nil {
 			return err
 		}
 		if m.sender == "platform" && partyUnread == 1 {
@@ -618,17 +630,19 @@ const supportName = `CASE WHEN t.customer_id IS NOT NULL THEN COALESCE(NULLIF(c.
 const supportCols = `t.id, t.party, COALESCE(t.customer_id,0), COALESCE(t.branch_id,0), ` + supportName + `,
 	COALESCE(c.phone, b.phone, ''), COALESCE(m.name, ''), t.last_kind, t.last_text, t.last_sender, t.last_at,
 	t.platform_unread, t.msg_count, t.party_read_at, t.resolved_at, COALESCE(NULLIF(ru.display_name,''), ru.username, ''),
-	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,'')`
+	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,''), t.last_sealed`
 
 const supportFrom = ` FROM support_threads t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN branches b ON b.id=t.branch_id
 	LEFT JOIN merchants m ON m.id=b.merchant_id LEFT JOIN users ru ON ru.id=t.resolved_by
 	LEFT JOIN brands tb ON tb.id=t.brand_id LEFT JOIN branches tbb ON tbb.id=tb.branch_id`
 
-func scanSupport(row interface{ Scan(...any) error }) (SupportRow, error) {
+func (a *App) scanSupport(ctx context.Context, row interface{ Scan(...any) error }) (SupportRow, error) {
 	var r SupportRow
+	var sealed []byte
 	err := row.Scan(&r.ID, &r.Party, &r.CustomerID, &r.BranchID, &r.Name, &r.Phone, &r.Merchant, &r.LastKind, &r.LastText,
 		&r.LastSender, &r.LastAt, &r.Unread, &r.Count, &r.PeerReadAt, &r.ResolvedAt, &r.Resolver,
-		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName)
+		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed)
+	r.LastText = a.lastWords(ctx, "support_threads", r.ID, r.LastText, sealed)
 	r.Kind = "customer"
 	if r.BranchID != 0 {
 		r.Kind = "store"
@@ -659,9 +673,12 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	if q := strings.TrimSpace(f.Q); q != "" {
 		args = append(args, like(q))
 		n := len(args)
-		where += fmt.Sprintf(` AND (%s ILIKE $%d OR c.phone ILIKE $%d OR b.phone ILIKE $%d OR m.name ILIKE $%d
+		// people, phones, a store's address, orders: the words are kept
+		// sealed (chat_seal.go)
+		where += fmt.Sprintf(` AND (%s ILIKE $%d OR c.phone ILIKE $%d OR b.phone ILIKE $%d OR m.name ILIKE $%d OR b.slug ILIKE $%d
 			OR tb.name ILIKE $%d OR EXISTS (SELECT 1 FROM brands xb WHERE xb.branch_id=t.branch_id AND xb.name ILIKE $%d)
-			OR EXISTS (SELECT 1 FROM support_messages s WHERE s.thread_id=t.id AND s.body ILIKE $%d))`, supportName, n, n, n, n, n, n, n)
+			OR EXISTS (SELECT 1 FROM orders o WHERE o.public_no ILIKE $%d AND (o.customer_id=t.customer_id OR o.branch_id=t.branch_id)))`,
+			supportName, n, n, n, n, n, n, n, n)
 	}
 	out := &SupportList{Chats: []SupportRow{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+supportFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {
@@ -682,7 +699,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	}
 	defer rows.Close()
 	for rows.Next() {
-		r, err := scanSupport(rows)
+		r, err := a.scanSupport(ctx, rows)
 		if err != nil {
 			return nil, err
 		}
@@ -737,7 +754,7 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 		return nil, err
 	}
 	out := &SupportDetail{}
-	row, err := scanSupport(a.DB.QueryRow(ctx, `SELECT `+supportCols+supportFrom+` WHERE t.party=$1`, party))
+	row, err := a.scanSupport(ctx, a.DB.QueryRow(ctx, `SELECT `+supportCols+supportFrom+` WHERE t.party=$1`, party))
 	switch {
 	case err == nil:
 		out.SupportRow = row
@@ -807,12 +824,14 @@ var supportCleanup = []string{
 // the customer's message list, or nil when there is none yet.
 func (a *App) SupportThreadOf(ctx context.Context, party string) (*ChatThread, error) {
 	t := &ChatThread{Peer: platformIM}
+	var sealed []byte
 	err := a.DB.QueryRow(ctx, `SELECT id, last_kind, last_text, CASE WHEN last_sender='platform' THEN 'store' ELSE 'customer' END,
-			last_at, party_unread, msg_count, platform_read_at FROM support_threads WHERE party=$1`, party).
-		Scan(&t.ID, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt, &t.Unread, &t.Count, &t.PeerReadAt)
+			last_at, party_unread, msg_count, platform_read_at, last_sealed FROM support_threads WHERE party=$1`, party).
+		Scan(&t.ID, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt, &t.Unread, &t.Count, &t.PeerReadAt, &sealed)
 	if isNoRows(err) {
 		return nil, nil
 	}
+	t.LastText = a.lastWords(ctx, "support_threads", t.ID, t.LastText, sealed)
 	return t, err
 }
 

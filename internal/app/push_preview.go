@@ -49,14 +49,17 @@ func (a *App) pushPreview(ctx context.Context, customerID int64, table string, t
 	}
 	var kind, body string
 	var recalled bool
-	err := a.DB.QueryRow(ctx, `SELECT kind, body, recalled_at IS NOT NULL FROM `+table+`
-		WHERE thread_id=$1 AND sender IN (`+senders+`) ORDER BY id DESC LIMIT 1`, threadID).Scan(&kind, &body, &recalled)
+	var id int64
+	var sealed []byte
+	err := a.DB.QueryRow(ctx, `SELECT id, kind, body, recalled_at IS NOT NULL, sealed FROM `+table+`
+		WHERE thread_id=$1 AND sender IN (`+senders+`) ORDER BY id DESC LIMIT 1`, threadID).Scan(&id, &kind, &body, &recalled, &sealed)
 	if isNoRows(err) || recalled {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	body = a.words(ctx, table, id, body, sealed)
 	text, key := previewOf(kind, body)
 	switch {
 	case text != "":

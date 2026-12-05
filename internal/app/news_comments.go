@@ -401,7 +401,7 @@ func recountNewsComments(ctx context.Context, q Querier, articleID int64) error 
 // newsCommentOut is a comment going out straight away: counted, the one it
 // answers told, one in ten looked at afterwards.
 func (a *App) newsCommentOut(ctx context.Context, tx pgx.Tx, rules CommunityRules, id int64, sample bool) error {
-	t, err := loadTarget(ctx, tx, "news_comment", id, false)
+	t, err := a.loadTarget(ctx, tx, "news_comment", id, false)
 	if err != nil {
 		return err
 	}
@@ -451,7 +451,7 @@ func (a *App) newsCommentNotices(ctx context.Context, tx pgx.Tx, id int64) error
 // DeleteMyNewsComment takes down a customer's own comment, at any time.
 func (a *App) DeleteMyNewsComment(ctx context.Context, customerID, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := loadTarget(ctx, tx, "news_comment", id, true)
+		t, err := a.loadTarget(ctx, tx, "news_comment", id, true)
 		if err == ErrNotFound || err == nil && (t.CustomerID != customerID || t.Status == "deleted" || t.Status == "removed") {
 			return errNewsCommentNotFound
 		}
@@ -613,7 +613,7 @@ func (a *App) ReplyNews(ctx context.Context, d NewsDesk, articleID int64, in Rep
 
 // newsDeskComment locks a comment of a news for the editors.
 func newsDeskComment(ctx context.Context, tx pgx.Tx, articleID, id int64) (*modTarget, error) {
-	t, err := loadTarget(ctx, tx, "news_comment", id, true)
+	t, err := readTarget(ctx, tx, "news_comment", id, true)
 	if err == ErrNotFound || err == nil && t.PostID != articleID {
 		return nil, errNewsCommentNotFound
 	}

@@ -52,12 +52,14 @@ func loadJobTarget(ctx context.Context, q Querier, t *modTarget, forUpdate strin
 func loadDealTarget(ctx context.Context, q Querier, t *modTarget, forUpdate string) error {
 	var sender string
 	var customerID, branchID, sellerID int64
-	err := q.QueryRow(ctx, `SELECT m.status, m.sender, m.body, m.sent_at, t.customer_id, coalesce(t.branch_id, 0), coalesce(t.seller_id, 0), m.thread_id
+	err := q.QueryRow(ctx, `SELECT m.status, m.sender, m.body, m.sent_at, t.customer_id, coalesce(t.branch_id, 0), coalesce(t.seller_id, 0), m.thread_id,
+			m.sealed
 		FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`+forUpdate, t.ID).
-		Scan(&t.Status, &sender, &t.Body, &t.At, &customerID, &branchID, &sellerID, &t.PostID)
+		Scan(&t.Status, &sender, &t.Body, &t.At, &customerID, &branchID, &sellerID, &t.PostID, &t.sealed)
 	if err != nil {
 		return err
 	}
+	t.sealedTable = "deal_messages"
 	t.Market = sellerID != 0
 	switch {
 	case sender == "customer":
@@ -165,10 +167,11 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 		var thread, sellerID, listingID int64
 		var sender, kind string
 		var data []byte
+		var sealed []byte
 		err = a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.sent_at, m.thread_id, m.sender, m.kind, m.data, t.customer_id, coalesce(t.branch_id, 0),
-				coalesce(t.seller_id, 0), coalesce(t.listing_id, 0)
+				coalesce(t.seller_id, 0), coalesce(t.listing_id, 0), m.sealed
 			FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, id).
-			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &thread, &sender, &kind, &data, &customerID, &branchID, &sellerID, &listingID)
+			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &thread, &sender, &kind, &data, &customerID, &branchID, &sellerID, &listingID, &sealed)
 		if isNoRows(err) {
 			out.Gone = true
 			return 0, 0, 0, nil
@@ -176,8 +179,9 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 		if err != nil {
 			return
 		}
+		out.Body = a.words(ctx, "deal_messages", id, out.Body, sealed)
 		// the platform reads the conversation of a report (§8.4)
-		msgs, e := dealMessages(ctx, a.DB, thread, "platform", 0)
+		msgs, e := a.dealMessages(ctx, a.DB, thread, "platform", 0)
 		if e != nil {
 			return 0, 0, 0, e
 		}
@@ -241,7 +245,7 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := loadTarget(ctx, tx, in.Kind, in.ID, true)
+		t, err := a.loadTarget(ctx, tx, in.Kind, in.ID, true)
 		if err == ErrNotFound {
 			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 		}

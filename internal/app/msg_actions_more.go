@@ -26,7 +26,8 @@ type MsgQuote struct {
 
 // msgQuoteCol reads the quoted message of m (a row of table) as JSON.
 func msgQuoteCol(table string) string {
-	return `(SELECT json_build_object('id', r.id, 'sender', r.sender, 'kind', r.kind, 'body', r.body, 'recalled', r.recalled_at IS NOT NULL)
+	return `(SELECT json_build_object('id', r.id, 'sender', r.sender, 'kind', r.kind, 'body', r.body, 'recalled', r.recalled_at IS NOT NULL,
+			'sealed', encode(r.sealed, 'base64'))
 		FROM ` + table + ` r WHERE r.id = m.reply_to)`
 }
 
@@ -36,7 +37,8 @@ func msgReactsCol(kind string) string {
 		WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]')`
 }
 
-func readQuote(b []byte) *MsgQuote {
+// readQuote reads msgQuoteCol of a message of table.
+func (a *App) readQuote(ctx context.Context, table string, b []byte) *MsgQuote {
 	if len(b) == 0 {
 		return nil
 	}
@@ -46,13 +48,14 @@ func readQuote(b []byte) *MsgQuote {
 		Kind     string `json:"kind"`
 		Body     string `json:"body"`
 		Recalled bool   `json:"recalled"`
+		Sealed   []byte `json:"sealed"` // base64, as encode() gives it
 	}
 	if json.Unmarshal(b, &q) != nil || q.ID == 0 {
 		return nil
 	}
 	out := &MsgQuote{ID: q.ID, Sender: q.Sender, Kind: q.Kind, Recalled: q.Recalled}
 	if !q.Recalled && (q.Kind == "text" || q.Kind == "quick") {
-		out.Text = cutText(q.Body, 120)
+		out.Text = cutText(a.words(ctx, table, q.ID, q.Body, q.Sealed), 120)
 	}
 	return out
 }
@@ -131,7 +134,7 @@ func (a *App) RiderChatRecall(ctx context.Context, v RiderChatViewer, orderID, m
 			WHERE order_id=$1 AND `+other+`_read_id < $2`, orderID, msgID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE rider_threads SET last_kind='recalled', last_text='' WHERE order_id=$1
+		if _, err := tx.Exec(ctx, `UPDATE rider_threads SET last_kind='recalled', last_text='', last_sealed=NULL WHERE order_id=$1
 			AND NOT EXISTS (SELECT 1 FROM rider_messages x WHERE x.order_id=$1 AND x.id > $2)`, orderID, msgID); err != nil {
 			return err
 		}
@@ -207,7 +210,7 @@ func (a *App) DealRecall(ctx context.Context, p DealParty, threadID, msgID int64
 			return err
 		}
 		// the lists' last line: "[recalled]" when it was the last one both see
-		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET last_text='[recalled]' WHERE id=$1
+		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET last_text='[recalled]', last_sealed=NULL WHERE id=$1
 			AND NOT EXISTS (SELECT 1 FROM deal_messages x WHERE x.thread_id=$1 AND x.id > $2 AND x.for_side='' AND x.kind <> 'tip')`,
 			threadID, msgID); err != nil {
 			return err
@@ -339,7 +342,7 @@ func (a *App) GroupRecall(ctx context.Context, customerID, groupID, seq int64) e
 			WHERE id=$1`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET last_kind='recalled', last_text='' WHERE id=$1 AND last_seq=$2`, groupID, seq); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET last_kind='recalled', last_text='', last_sealed=NULL WHERE id=$1 AND last_seq=$2`, groupID, seq); err != nil {
 			return err
 		}
 		return groupNotify(ctx, tx, g)
@@ -388,7 +391,7 @@ func (a *App) GroupChanged(ctx context.Context, customerID, groupID, after int64
 	if err != nil {
 		return nil, err
 	}
-	ms, err := queryGroupMsgs(ctx, a.DB, customerSees(rules.HistoryDays)+` AND m.seq <= $3 AND m.changed_at > $4 ORDER BY m.seq LIMIT 100`,
+	ms, err := a.queryGroupMsgs(ctx, a.DB, customerSees(rules.HistoryDays)+` AND m.seq <= $3 AND m.changed_at > $4 ORDER BY m.seq LIMIT 100`,
 		groupID, customerID, after, since)
 	if err != nil {
 		return nil, err

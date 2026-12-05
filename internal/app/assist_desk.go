@@ -667,7 +667,7 @@ func (a *App) AdminAssistCase(ctx context.Context, actor AdminActor, id int64) (
 	}
 	out := &AdminAssistCase{AssistCaseView: vs[0], Messages: []ChatLine{}}
 	who := `CASE WHEN m.bot THEN 'assistant' ELSE m.sender END`
-	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT m.id, %s, m.kind, m.body, COALESCE(o.public_no,''), m.sent_at
+	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT m.id, %s, m.kind, m.body, COALESCE(o.public_no,''), m.sent_at, m.sealed
 		FROM %s m LEFT JOIN orders o ON o.id=m.order_id WHERE m.assist_case_id=$1 ORDER BY m.id LIMIT 200`, who, msgTable(out.Kind)), id)
 	if err != nil {
 		return nil, err
@@ -675,9 +675,11 @@ func (a *App) AdminAssistCase(ctx context.Context, actor AdminActor, id int64) (
 	defer rows.Close()
 	for rows.Next() {
 		var l ChatLine
-		if err := rows.Scan(&l.ID, &l.Sender, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&l.ID, &l.Sender, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &sealed); err != nil {
 			return nil, err
 		}
+		l.Body = a.words(ctx, msgTable(out.Kind), l.ID, l.Body, sealed)
 		switch l.Kind {
 		case "image":
 			l.Body = chatImagePath + l.Body

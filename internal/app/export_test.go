@@ -308,3 +308,46 @@ func (a *App) SaveLegacySetting(ctx context.Context, key, value string) error {
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, key, gcm.Seal(nonce, nonce, []byte(value), []byte(key)))
 	return err
 }
+
+// StoredWords is a message's words as the database keeps them: body, and
+// sealed opened (chat_seal.go); plain is what body holds as it is.
+func (a *App) StoredWords(ctx context.Context, table string, id int64) (words, plain string, err error) {
+	var sealed []byte
+	if err := a.DB.QueryRow(ctx, `SELECT body, sealed FROM `+table+` WHERE id=$1`, id).Scan(&plain, &sealed); err != nil {
+		return "", "", err
+	}
+	return a.words(ctx, table, id, plain, sealed), plain, nil
+}
+
+func (a *App) ClearRecalled(ctx context.Context) error { return a.clearRecalled(ctx) }
+
+// OldDataKey makes a purpose's data key of a past month (replacing one a run
+// before made), as that month would have; SealWith seals under it.
+func (a *App) OldDataKey(ctx context.Context, purpose string, month time.Time) (int32, error) {
+	if _, err := a.DB.Exec(ctx, `DELETE FROM data_keys WHERE purpose=$1 AND month=$2`, purpose, month); err != nil {
+		return 0, err
+	}
+	v := a.theVault()
+	var id int32
+	err := a.DB.QueryRow(ctx, `INSERT INTO data_keys (purpose, month, wrapped, master_id) VALUES ($1, $2, $3, $4) RETURNING id`,
+		purpose, month, v.wrap(purpose, month, randomBytes(32)), v.masterID).Scan(&id)
+	return id, err
+}
+
+func (a *App) SealWith(ctx context.Context, keyID int32, what string, plain []byte) ([]byte, error) {
+	aead, err := a.openKey(ctx, keyID)
+	if err != nil {
+		return nil, err
+	}
+	out := []byte{vaultV1, byte(keyID >> 24), byte(keyID >> 16), byte(keyID >> 8), byte(keyID)}
+	nonce := randomBytes(aead.NonceSize())
+	out = append(out, nonce...)
+	return aead.Seal(out, nonce, plain, sealAAD(what)), nil
+}
+
+func MsgWhat(table string, id int64) string  { return msgWhat(table, id) }
+func LastWhat(table string, id int64) string { return lastWhat(table, id) }
+
+func (a *App) Words(ctx context.Context, table string, id int64, body string, sealed []byte) string {
+	return a.words(ctx, table, id, body, sealed)
+}

@@ -50,6 +50,12 @@ var vaultPurposes = map[string]vaultPurpose{
 	"settings": {},
 	// receivers' IDs on parcels (docs/PARCEL_DESIGN.md)
 	"id": {},
+	// the words of conversations (chat_seal.go): a month's key goes once all
+	// that month's messages are past keeping (chatKeepDays after the month)
+	"chat": {monthly: true, keepDays: chatKeepDays},
+	// what outlives its month's key, kept for a report (keepSurvivors): sealed
+	// again with this month's evidence key each time its key goes
+	"evidence": {monthly: true, keepDays: chatReportKeepDays},
 }
 
 // noMonth is the month of a purpose's one key.
@@ -399,9 +405,25 @@ func (a *App) destroyDataKeys(ctx context.Context, now time.Time) (int, error) {
 			continue
 		}
 		// a month is past keeping keepDays after its last day
-		tag, err := a.DB.Exec(ctx, `UPDATE data_keys SET wrapped=NULL, destroyed_at=now()
+		rows, err := a.DB.Query(ctx, `SELECT id FROM data_keys
 			WHERE purpose=$1 AND wrapped IS NOT NULL AND (month + interval '1 month' + make_interval(days => $2)) < $3`,
 			purpose, p.keepDays, now)
+		if err != nil {
+			return n, err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int32])
+		if err != nil || len(ids) == 0 {
+			if err != nil {
+				return n, err
+			}
+			continue
+		}
+		// what is still kept under them (a reported conversation) is sealed
+		// again first, with a key that stays
+		if err := a.keepSurvivors(ctx, ids); err != nil {
+			return n, err
+		}
+		tag, err := a.DB.Exec(ctx, `UPDATE data_keys SET wrapped=NULL, destroyed_at=now() WHERE id = ANY($1) AND wrapped IS NOT NULL`, ids)
 		if err != nil {
 			return n, err
 		}

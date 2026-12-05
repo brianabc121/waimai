@@ -164,7 +164,7 @@ func (a *App) AdminGroupOf(ctx context.Context, id, before int64) (*AdminGroupVi
 		cond += ` AND m.seq < $2`
 		args = append(args, before)
 	}
-	ms, err := queryGroupMsgs(ctx, a.DB, cond+` ORDER BY m.seq DESC LIMIT `+fmt.Sprint(groupPageSize+1), args...)
+	ms, err := a.queryGroupMsgs(ctx, a.DB, cond+` ORDER BY m.seq DESC LIMIT `+fmt.Sprint(groupPageSize+1), args...)
 	if err != nil {
 		return nil, err
 	}

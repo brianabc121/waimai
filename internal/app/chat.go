@@ -192,7 +192,7 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.branch_id, CASE WHEN tb.is_main IS NOT FALSE THEN b.slug ELSE tb.slug END,
 			CASE WHEN tb.is_main IS NOT FALSE THEN b.name ELSE tb.name END, t.last_kind, t.last_text, t.last_sender, t.last_at,
 			t.customer_unread, t.msg_count, t.store_read_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status, COALESCE(tb.id, 0),
-			t.last_promo AND t.last_sender = 'store'
+			t.last_promo AND t.last_sender = 'store', t.last_sealed
 		FROM chat_threads t JOIN branches b ON b.id=t.branch_id `+threadBrand+` `+activeOrder+`
 		WHERE t.customer_id=$1 AND b.deleted_at IS NULL AND (t.customer_hidden_at IS NULL OR t.last_at > t.customer_hidden_at)
 		ORDER BY t.last_at DESC LIMIT 200`, customerID)
@@ -205,10 +205,12 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 		var t ChatThread
 		var oid *int64
 		var no, acc, ful *string
+		var sealed []byte
 		if err := rows.Scan(&t.ID, &t.BranchID, &t.Slug, &t.StoreName, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-			&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.Promo); err != nil {
+			&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.Promo, &sealed); err != nil {
 			return nil, err
 		}
+		t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
 		t.Peer, t.Order = branchIM(t.BranchID), orderTag(oid, no, acc, ful)
 		out = append(out, t)
 	}
@@ -251,19 +253,21 @@ type ChatFilter struct {
 	Page
 }
 
-func scanStoreThread(rows pgx.Rows) (ChatThread, error) {
+func (a *App) scanStoreThread(ctx context.Context, rows pgx.Rows) (ChatThread, error) {
 	var t ChatThread
 	var oid *int64
 	var no, acc, ful *string
+	var sealed []byte
 	err := rows.Scan(&t.ID, &t.BranchID, &t.CustomerID, &t.Customer, &t.PhoneTail, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-		&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor)
+		&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed)
+	t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
 	t.Peer, t.Order = customerIM(t.CustomerID), orderTag(oid, no, acc, ful)
 	return t, err
 }
 
 const storeThreadCols = `t.id, t.branch_id, t.customer_id, ` + customerName + `, right(c.phone, 4), t.last_kind, t.last_text,
 	t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
-	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, '')`
+	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed`
 
 // StoreChats lists a store's conversations: the ones with an open order
 // first, then the latest.
@@ -293,7 +297,7 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	defer rows.Close()
 	out := []ChatThread{}
 	for rows.Next() {
-		t, err := scanStoreThread(rows)
+		t, err := a.scanStoreThread(ctx, rows)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -473,14 +477,16 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64) (*S
 	}
 	out.BranchID, out.CustomerID, out.Peer = branchID, customerID, customerIM(customerID)
 	out.Phone, out.PhoneTail = "•••• "+last4(phone), last4(phone)
+	var lastSealed []byte
 	err = a.DB.QueryRow(ctx, `SELECT t.id, t.last_kind, t.last_text, t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_at,
-			COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, '')
+			COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed
 		FROM chat_threads t `+threadBrand+` WHERE t.branch_id=$1 AND t.customer_id=$2`, branchID, customerID).
 		Scan(&out.ID, &out.LastKind, &out.LastText, &out.LastSender, &out.LastAt, &out.Unread, &out.Count, &out.PeerReadAt,
-			&out.BrandID, &out.BrandName, &out.BrandColor)
+			&out.BrandID, &out.BrandName, &out.BrandColor, &lastSealed)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
+	out.LastText = a.lastWords(ctx, "chat_threads", out.ID, out.LastText, lastSealed)
 	if out.ID == 0 && out.Total == 0 {
 		return nil, ErrNotFound // neither talked nor ordered here: not this store's customer
 	}
@@ -906,13 +912,20 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 		if m.orderID != 0 {
 			order = &m.orderID
 		}
-		var msgID int64
-		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act, promo, ex, reply_to)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12, $13,
-				(SELECT x.id FROM chat_messages x WHERE x.thread_id=$1 AND $14 <> '' AND (x.client_msg_id=$14 OR x.im_msg_id=$14) LIMIT 1))
-			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, m.body, order, h.ServerMsgID, at, brand,
-			h.ClientMsgID, m.act, m.promo, keptEx(h.Ex), m.replyTo).Scan(&msgID)
+		msgID, err := nextID(ctx, tx, "chat_messages")
+		if err != nil {
+			return err
+		}
+		body, sealed, err := a.keptWords(ctx, "chat_messages", msgID, m.kind, m.body)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (id, thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
+				client_msg_id, assist_act, promo, ex, reply_to, sealed, has_link)
+			VALUES ($15, $1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12, $13,
+				(SELECT x.id FROM chat_messages x WHERE x.thread_id=$1 AND $14 <> '' AND (x.client_msg_id=$14 OR x.im_msg_id=$14) LIMIT 1), $16, $17)
+			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, body, order, h.ServerMsgID, at, brand,
+			h.ClientMsgID, m.act, m.promo, keptEx(h.Ex), m.replyTo, msgID, sealed, sealsWords(m.kind) && hasLink(m.body)).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}
@@ -976,9 +989,13 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 			unread += `, customer_said_at = GREATEST(COALESCE(customer_said_at, $5), $5)`
 		}
 		var storeUnread, customerUnread int
+		keptText, lastSealed, err := a.keptLast(ctx, "chat_threads", threadID, lastKind, lastText)
+		if err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5, last_promo=$6,
-			msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING store_unread, customer_unread`,
-			threadID, lastKind, lastText, m.sender, at, m.promo).Scan(&storeUnread, &customerUnread); err != nil {
+			last_sealed=$7, msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING store_unread, customer_unread`,
+			threadID, lastKind, keptText, m.sender, at, m.promo, lastSealed).Scan(&storeUnread, &customerUnread); err != nil {
 			return err
 		}
 		// the other side's first unread message: remind them in a while if it
@@ -1030,24 +1047,27 @@ const adminChatCols = `t.id, t.branch_id, b.slug, b.name, m.name, t.customer_id,
 	c.chat_muted_at IS NOT NULL, b.chat_enabled,
 	(SELECT count(*) FROM chat_reports r WHERE r.thread_id=t.id AND r.resolved_at IS NULL),
 	EXISTS (SELECT 1 FROM chat_blocks k WHERE k.branch_id=t.branch_id AND k.customer_id=t.customer_id),
-	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, '')`
+	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed`
 
 const adminChatFrom = ` FROM chat_threads t JOIN customers c ON c.id=t.customer_id JOIN branches b ON b.id=t.branch_id
 	JOIN merchants m ON m.id=b.merchant_id ` + threadBrand + ` ` + activeOrder
 
-func scanAdminChat(row interface{ Scan(...any) error }) (AdminChatRow, error) {
+func (a *App) scanAdminChat(ctx context.Context, row interface{ Scan(...any) error }) (AdminChatRow, error) {
 	var r AdminChatRow
 	var oid *int64
 	var no, acc, ful *string
+	var sealed []byte
 	err := row.Scan(&r.ID, &r.BranchID, &r.Slug, &r.StoreName, &r.Merchant, &r.CustomerID, &r.Customer, &r.Phone, &r.LastKind, &r.LastText,
 		&r.LastSender, &r.LastAt, &r.Count, &oid, &no, &acc, &ful, &r.Muted, &r.ChatEnabled, &r.Reports, &r.Blocked,
-		&r.BrandID, &r.BrandName, &r.BrandColor)
+		&r.BrandID, &r.BrandName, &r.BrandColor, &sealed)
+	r.LastText = a.lastWords(ctx, "chat_threads", r.ID, r.LastText, sealed)
 	r.PhoneTail, r.Order = last4(r.Phone), orderTag(oid, no, acc, ful)
 	return r, err
 }
 
 // AdminChats lists every conversation on the platform, latest first. q looks
-// in store names, customer phones, order numbers and the messages themselves.
+// in store and brand names, customers' names and phones, and order numbers:
+// the messages are sealed, so not in them (docs/SECURITY_DESIGN.md Q6).
 func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, error) {
 	where, args := `true`, []any{}
 	if f.BranchID != 0 {
@@ -1064,8 +1084,8 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 		args = append(args, like(q))
 		n := len(args)
 		where += fmt.Sprintf(` AND (b.name ILIKE $%d OR tb.name ILIKE $%d OR c.phone ILIKE $%d OR %s ILIKE $%d
-			OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.public_no ILIKE $%d)
-			OR EXISTS (SELECT 1 FROM chat_messages cm WHERE cm.thread_id=t.id AND cm.body ILIKE $%d))`, n, n, n, customerName, n, n, n)
+			OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.public_no ILIKE $%d))`,
+			n, n, n, customerName, n, n)
 	}
 	out := &AdminChatList{Chats: []AdminChatRow{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+adminChatFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {
@@ -1084,7 +1104,7 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		r, err := scanAdminChat(rows)
+		r, err := a.scanAdminChat(ctx, rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1140,7 +1160,7 @@ const adminChatPage = 200
 // AdminChat opens one conversation for the platform, read-only, and writes
 // down who looked. before pages back through older messages.
 func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64) (*AdminChat, error) {
-	row, err := scanAdminChat(a.DB.QueryRow(ctx, `SELECT `+adminChatCols+adminChatFrom+` WHERE t.id=$1`, id))
+	row, err := a.scanAdminChat(ctx, a.DB.QueryRow(ctx, `SELECT `+adminChatCols+adminChatFrom+` WHERE t.id=$1`, id))
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -1156,7 +1176,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.sender, COALESCE(NULLIF(u.display_name,''), u.username, ''), m.kind, m.body,
 			COALESCE(o.public_no, ''), m.sent_at, CASE WHEN m.sender = 'customer' THEN COALESCE(mb.name, '') ELSE '' END,
-			m.bot, COALESCE(m.assist_case_id, 0), COALESCE(m.client_msg_id, ''), m.recalled_at IS NOT NULL
+			m.bot, COALESCE(m.assist_case_id, 0), COALESCE(m.client_msg_id, ''), m.recalled_at IS NOT NULL, m.sealed
 		FROM chat_messages m LEFT JOIN users u ON u.id=m.staff_user_id LEFT JOIN orders o ON o.id=m.order_id
 			LEFT JOIN brands mb ON mb.id=m.brand_id
 		WHERE m.thread_id=$1 AND m.id < $2 ORDER BY m.id DESC LIMIT $3`, id, before, adminChatPage)
@@ -1166,9 +1186,11 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	defer rows.Close()
 	for rows.Next() {
 		var l ChatLine
-		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg, &l.Recalled); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg, &l.Recalled, &sealed); err != nil {
 			return nil, err
 		}
+		l.Body = a.words(ctx, "chat_messages", l.ID, l.Body, sealed)
 		switch l.Kind {
 		case "image":
 			l.Body = chatImagePath + l.Body

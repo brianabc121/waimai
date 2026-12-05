@@ -255,7 +255,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 	cols := `m.id, COALESCE(NULLIF(m.client_msg_id, ''), m.im_msg_id), m.sender, m.kind, m.body, COALESCE(m.order_id, 0), m.sent_at, m.bot,
 		COALESCE(m.ex::text, ''), m.recalled_at IS NOT NULL,
 		COALESCE(NULLIF(r.client_msg_id, ''), r.im_msg_id, ''), COALESCE(r.sender, ''), COALESCE(r.kind, ''), COALESCE(r.body, ''),
-		r.recalled_at IS NOT NULL,
+		r.recalled_at IS NOT NULL, m.sealed, COALESCE(r.id, 0), r.sealed,
 		COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who) ORDER BY x.at) FROM msg_reactions x
 			WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]'),
 		CASE WHEN m.kind IN ('voice','video') THEN COALESCE((SELECT f.sec FROM chat_media f WHERE f.token=m.body), -1) ELSE 0 END,
@@ -297,14 +297,22 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			reacts                         []byte
 			sec                            int
 			lang, tr                       string
+			sealed, reSealed               []byte
+			reRow                          int64
 		)
 		if err := rows.Scan(&w.Seq, &w.ClientMsgID, &sender, &kind, &body, &orderID, &at, &bot, &ex, &recalled,
-			&reID, &reSender, &reKind, &reBody, &reGone, &reacts, &sec, &lang, &tr); err != nil {
+			&reID, &reSender, &reKind, &reBody, &reGone, &sealed, &reRow, &reSealed, &reacts, &sec, &lang, &tr); err != nil {
 			return nil, false, err
+		}
+		body = a.words(ctx, msgs, w.Seq, body, sealed)
+		if reRow != 0 {
+			reBody = a.words(ctx, msgs, reRow, reBody, reSealed)
 		}
 		if q.Lang != "" {
 			r := trRow{at: len(out), id: w.Seq, lang: lang, body: body, other: c.account(sender) != c.self, text: kind == "text" && !recalled && !bot}
-			_ = json.Unmarshal([]byte(tr), &r.tr)
+			var kept map[string]string
+			_ = json.Unmarshal([]byte(tr), &kept)
+			r.tr = map[string]string{q.Lang: a.openTr(ctx, msgs, w.Seq, q.Lang, kept[q.Lang])}
 			trs = append(trs, r)
 		}
 		w.SendID = c.account(sender)

@@ -146,10 +146,8 @@ func TestDealQuoteReactRecall(t *testing.T) {
 	if last != "[recalled]" || unread != 0 {
 		t.Fatalf("the list's last line %q, unread %d", last, unread)
 	}
-	// the words stay for the platform
-	var kept string
-	noErr(t, testApp.DB.QueryRow(ctx, `SELECT body FROM deal_messages WHERE id=$1`, ans.ID).Scan(&kept))
-	if kept != "在的，周末可以看" {
+	// the words stay for the platform (sealed, chat_seal.go)
+	if kept := storedWords(t, "deal_messages", ans.ID); kept != "在的，周末可以看" {
 		t.Fatalf("kept: %q", kept)
 	}
 	_, err = testApp.DB.Exec(ctx, `UPDATE deal_messages SET sent_at = now() - interval '16 minutes' WHERE id=$1`, first)

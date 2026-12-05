@@ -118,11 +118,12 @@ await admin.locator(`${tid('as-row')}[data-party="${cparty}"]`, { hasText: answe
 await admin.click(tid('as-resolve'))
 await admin.waitForSelector(`${tid('as-row')}[data-party] .tag.ok`)
 await admin.click(tid('as-open'))
-await admin.fill(tid('as-search'), tail)
-await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('as-row'))   // only the store's is still open
+// the list is searched by people, phones and orders (the words are kept sealed)
+await admin.fill(tid('as-search'), local)
+await admin.waitForSelector(tid('as-empty'))   // the customer's is resolved: not open any more
 await page.fill(tid('chat-input'), '收到了，谢谢！')
 await page.click(tid('chat-send'))
-await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 2, tid('as-row'))
+await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, `${tid('as-row')}[data-party="${cparty}"]`)
 step('the platform marks a question resolved; the next message opens it again')
 
 // ---- the customer's message list keeps support on top ----

@@ -513,19 +513,21 @@ func (a *App) StoreCardPicks(ctx context.Context, branchID, brandID, customerID 
 		// what the customer named in their latest messages, matched by name in code
 		var said []string
 		if customerID != 0 {
-			rows, err := a.DB.Query(ctx, `SELECT m.body FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
+			rows, err := a.DB.Query(ctx, `SELECT m.id, m.body, m.sealed FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
 				WHERE t.branch_id=$1 AND t.customer_id=$2 AND m.sender='customer' AND m.kind='text' ORDER BY m.id DESC LIMIT $3`,
 				branchID, customerID, cardPickMentioned)
 			if err != nil {
 				return nil, err
 			}
 			for rows.Next() {
+				var id int64
 				var s string
-				if err := rows.Scan(&s); err != nil {
+				var sealed []byte
+				if err := rows.Scan(&id, &s, &sealed); err != nil {
 					rows.Close()
 					return nil, err
 				}
-				said = append(said, strings.ToLower(s))
+				said = append(said, strings.ToLower(a.words(ctx, "chat_messages", id, s, sealed)))
 			}
 			rows.Close()
 		}

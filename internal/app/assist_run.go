@@ -398,15 +398,28 @@ func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, e
 	nb := make([]byte, 8)
 	_, _ = rand.Read(nb)
 	id := "ast-" + hex.EncodeToString(nb)
-	pv := preview("text", text)
+	// the assistant's words are sealed like anybody's (chat_seal.go)
+	msgs, threads := msgTable(c.Kind), threadTable(c.Kind)
+	rowID, err := nextID(ctx, tx, msgs)
+	if err != nil {
+		return err
+	}
+	_, sealed, err := a.keptWords(ctx, msgs, rowID, "text", text)
+	if err != nil {
+		return err
+	}
+	_, pvSealed, err := a.keptLast(ctx, threads, c.ThreadID, "text", preview("text", text))
+	if err != nil {
+		return err
+	}
 	if c.Kind == "support" {
-		if _, err := tx.Exec(ctx, `INSERT INTO support_messages (thread_id, sender, kind, body, im_msg_id, sent_at, bot, assist_case_id, ex)
-			VALUES ($1,'platform','text',$2,$3, now(), true, $4, $5)`, c.ThreadID, text, id, c.ID, keptEx(ex)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO support_messages (id, thread_id, sender, kind, body, im_msg_id, sent_at, bot, assist_case_id, ex, sealed, has_link)
+			VALUES ($6, $1,'platform','text','',$2, now(), true, $3, $4, $5, $7)`, c.ThreadID, id, c.ID, keptEx(ex), sealed, rowID, hasLink(text)); err != nil {
 			return err
 		}
 		var unread int
-		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind='text', last_text=$2, last_sender='platform', last_at=now(),
-				msg_count = msg_count + 1, party_unread = party_unread + 1 WHERE id=$1 RETURNING party_unread`, c.ThreadID, pv).Scan(&unread); err != nil {
+		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind='text', last_text='', last_sealed=$2, last_sender='platform', last_at=now(),
+				msg_count = msg_count + 1, party_unread = party_unread + 1 WHERE id=$1 RETURNING party_unread`, c.ThreadID, pvSealed).Scan(&unread); err != nil {
 			return err
 		}
 		if unread == 1 {
@@ -419,13 +432,14 @@ func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, e
 		}
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO chat_messages (thread_id, sender, kind, body, im_msg_id, sent_at, brand_id, bot, assist_case_id, ex)
-		VALUES ($1,'store','text',$2,$3, now(), (SELECT brand_id FROM chat_threads WHERE id=$1), true, $4, $5)`, c.ThreadID, text, id, c.ID, keptEx(ex)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO chat_messages (id, thread_id, sender, kind, body, im_msg_id, sent_at, brand_id, bot, assist_case_id, ex, sealed, has_link)
+		VALUES ($6, $1,'store','text','',$2, now(), (SELECT brand_id FROM chat_threads WHERE id=$1), true, $3, $4, $5, $7)`,
+		c.ThreadID, id, c.ID, keptEx(ex), sealed, rowID, hasLink(text)); err != nil {
 		return err
 	}
 	var unread int
-	if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind='text', last_text=$2, last_sender='store', last_at=now(),
-			msg_count = msg_count + 1, customer_unread = customer_unread + 1 WHERE id=$1 RETURNING customer_unread`, c.ThreadID, pv).Scan(&unread); err != nil {
+	if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind='text', last_text='', last_sealed=$2, last_sender='store', last_at=now(),
+			msg_count = msg_count + 1, customer_unread = customer_unread + 1 WHERE id=$1 RETURNING customer_unread`, c.ThreadID, pvSealed).Scan(&unread); err != nil {
 		return err
 	}
 	if unread == 1 {

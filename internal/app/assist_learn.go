@@ -1086,7 +1086,7 @@ func (a *App) learnQuestions(ctx context.Context, c *assistCase, st *learnState,
 	if about == "" {
 		about = cand.Answer
 	}
-	rows, err := a.DB.Query(ctx, `SELECT m.body FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
+	rows, err := a.DB.Query(ctx, `SELECT m.id, m.body, m.sealed FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
 		WHERE t.branch_id=$1 AND m.sender='customer' AND m.kind='text' AND m.sent_at > now() - interval '30 days'
 		  AND m.assist_case_id IS DISTINCT FROM $2 ORDER BY m.id DESC LIMIT 400`, c.BranchID, c.ID)
 	if err != nil {
@@ -1094,11 +1094,13 @@ func (a *App) learnQuestions(ctx context.Context, c *assistCase, st *learnState,
 	}
 	defer rows.Close()
 	for rows.Next() && len(out) < learnTrials {
+		var id int64
 		var body string
-		if rows.Scan(&body) != nil {
+		var sealed []byte
+		if rows.Scan(&id, &body, &sealed) != nil {
 			break
 		}
-		body = strings.TrimSpace(body)
+		body = strings.TrimSpace(a.words(ctx, "chat_messages", id, body, sealed))
 		if body != "" && !slices.Contains(out, body) && faqScore(about, faqTokens(body)) >= 0.5 && utf8.RuneCountInString(body) <= 300 {
 			out = append(out, body)
 		}

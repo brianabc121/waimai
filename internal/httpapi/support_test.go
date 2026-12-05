@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -73,7 +74,16 @@ func TestPlatformSupport(t *testing.T) {
 
 	// the platform's inbox
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/support", nil)
-	l := admin.want(200, "", "GET", "/admin/support?q="+refund, nil)["list"].(map[string]any)
+	// by people, phones and orders: the words are kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	if rows := list(admin.want(200, "", "GET", "/admin/support?q="+refund, nil)["list"].(map[string]any), "chats"); len(rows) != 0 {
+		t.Fatalf("admin support search in words: %v", rows)
+	}
+	var phone string
+	if err := a.DB.QueryRow(context.Background(), `SELECT right(c.phone, 8) FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.id=$1`,
+		orderID).Scan(&phone); err != nil {
+		t.Fatal(err)
+	}
+	l := admin.want(200, "", "GET", "/admin/support?who=customer&q="+url.QueryEscape(phone), nil)["list"].(map[string]any)
 	rows := list(l, "chats")
 	if len(rows) != 1 {
 		t.Fatalf("admin support search: %v", l)
@@ -82,7 +92,7 @@ func TestPlatformSupport(t *testing.T) {
 	if row["party"] != cIM || row["kind"] != "customer" || row["unread"].(float64) != 1 || row["name"] != "Ann" || row["resolved_at"] != nil {
 		t.Fatalf("admin support row: %v", row)
 	}
-	if got := list(admin.want(200, "", "GET", "/admin/support?who=store&q="+menu, nil)["list"].(map[string]any), "chats"); len(got) != 1 ||
+	if got := list(admin.want(200, "", "GET", "/admin/support?who=store&q="+f.slug, nil)["list"].(map[string]any), "chats"); len(got) != 1 ||
 		got[0].(map[string]any)["name"] != "H" {
 		t.Fatalf("stores only: %v", got)
 	}
@@ -208,8 +218,9 @@ func TestSupportBrands(t *testing.T) {
 	ownerID := int64(owner.want(200, "", "GET", "/auth/me", nil)["id"].(float64))
 	cIM, bIM, pIM := fmt.Sprintf("c_%d", custID), "s_"+bid, "p_1"
 	code := fmt.Sprintf("SB%05d", time.Now().UnixNano()/1000%100000)
+	brandName := "好吃党" + code // the inbox is searched by names: this run's alone
 	br := owner.want(200, "", "POST", "/merchant/branches/"+bid+"/brands",
-		map[string]any{"name": "好吃党", "code": code, "delivery": true, "color": "#1d7a4f"})
+		map[string]any{"name": brandName, "code": code, "delivery": true, "color": "#1d7a4f"})
 	hcd := int64(br["id"].(float64))
 	ex := func(brand int64) string { return fmt.Sprintf(`{"uid":%d,"brand":%d}`, ownerID, brand) }
 	pic := uniq("pic") // a word only this run's message has
@@ -221,12 +232,12 @@ func TestSupportBrands(t *testing.T) {
 	if why := sayEx(t, bIM, pIM, "x", ex(999999999)); why != "VALIDATION" {
 		t.Fatalf("another store's brand: %q", why)
 	}
-	rows := list(admin.want(200, "", "GET", "/admin/support?who=store&q="+pic, nil)["list"].(map[string]any), "chats")
+	rows := list(admin.want(200, "", "GET", "/admin/support?who=store&q="+url.QueryEscape(brandName), nil)["list"].(map[string]any), "chats")
 	if len(rows) != 1 {
 		t.Fatalf("inbox: %v", rows)
 	}
 	if r := rows[0].(map[string]any); r["party"] != bIM || r["name"] != "H" || int64(r["brand_id"].(float64)) != hcd ||
-		r["brand_name"] != "好吃党" || r["brand_color"] != "#1d7a4f" {
+		r["brand_name"] != brandName || r["brand_color"] != "#1d7a4f" {
 		t.Fatalf("the inbox names the brand: %v", r)
 	}
 	// a search by a brand's name finds its store
@@ -241,7 +252,7 @@ func TestSupportBrands(t *testing.T) {
 	if why := sayEx(t, bIM, pIM, "还有一个问题", fmt.Sprintf(`{"uid":%d}`, ownerID)); why != "" {
 		t.Fatalf("store writes: %q", why)
 	}
-	if d := admin.want(200, "", "GET", "/admin/support/"+bIM, nil); d["brand_name"] != "好吃党" {
+	if d := admin.want(200, "", "GET", "/admin/support/"+bIM, nil); d["brand_name"] != brandName {
 		t.Fatalf("brand kept: %v", d)
 	}
 
@@ -253,14 +264,14 @@ func TestSupportBrands(t *testing.T) {
 		"customer_name": "Ann", "address_line": "1 Main"}, "Idempotency-Key", uniq("key"))
 	orderID := int64(o["order_id"].(float64))
 	s := cust.want(200, "", "GET", "/customer/support", nil)
-	if so := list(s, "orders")[0].(map[string]any); int64(so["brand_id"].(float64)) != hcd || so["brand_name"] != "好吃党" || so["store_name"] != "H" {
+	if so := list(s, "orders")[0].(map[string]any); int64(so["brand_id"].(float64)) != hcd || so["brand_name"] != brandName || so["store_name"] != "H" {
 		t.Fatalf("the customer's order names its brand: %v", so)
 	}
 	if why := card(t, cIM, pIM, map[string]any{"t": "order", "order": orderID}, 0); why != "" {
 		t.Fatalf("order card: %q", why)
 	}
 	d = admin.want(200, "", "GET", "/admin/support/"+cIM, nil)
-	if d["brand_name"] != "好吃党" || d["store_name"] != "H" || len(list(d, "brands")) != 1 {
+	if d["brand_name"] != brandName || d["store_name"] != "H" || len(list(d, "brands")) != 1 {
 		t.Fatalf("the customer's conversation is about 好吃党: %v", d)
 	}
 	var got int64

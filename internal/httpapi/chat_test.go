@@ -204,8 +204,17 @@ func TestChatOverHTTP(t *testing.T) {
 	if al["total"].(float64) != 2 || len(list(al, "chats")) != 2 {
 		t.Fatalf("admin chats: %v", al)
 	}
-	if got := list(admin.want(200, "", "GET", "/admin/chats?q=rider+is+late&branch_id="+bid, nil), "chats"); len(got) != 1 {
+	// by people, phones and orders: the words are kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	if got := list(admin.want(200, "", "GET", "/admin/chats?q=rider+is+late&branch_id="+bid, nil), "chats"); len(got) != 0 {
 		t.Fatalf("search in messages: %v", got)
+	}
+	var otherPhone string
+	if err := a.DB.QueryRow(context.Background(), `SELECT right(phone, 8) FROM customers WHERE id=$1`, otherID).Scan(&otherPhone); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(admin.want(200, "", "GET", "/admin/chats?q="+otherPhone+"&branch_id="+bid, nil), "chats"); len(got) != 1 ||
+		int64(got[0].(map[string]any)["customer_id"].(float64)) != otherID {
+		t.Fatalf("search by phone: %v", got)
 	}
 	threadID := int64(chat["thread_id"].(float64))
 	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", threadID), nil)

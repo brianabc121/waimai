@@ -202,7 +202,7 @@ func riderCallFinish(ctx context.Context, tx pgx.Tx, c *riderCall, result string
 	if result == "missed" || result == "cancelled" || result == "busy" {
 		unseen = 1
 	}
-	if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE rider_threads SET msg_count=msg_count+1, last_kind='call', last_text=$2, last_sender=$3, last_at=now(),
+	if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE rider_threads SET msg_count=msg_count+1, last_kind='call', last_text=$2, last_sealed=NULL, last_sender=$3, last_at=now(),
 		%[1]s_unread=%[1]s_unread+$4 WHERE order_id=$1`, callee), c.OrderID, result, c.Caller, unseen); err != nil {
 		return err
 	}

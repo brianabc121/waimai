@@ -18,9 +18,12 @@ export const FIND_TYPES: FindType[] = ['photo', 'link', 'card', 'voice']
 
 const qs = (q: string, type: string, before = '') =>
   `q=${encodeURIComponent(q)}&type=${type}${before ? '&before=' + encodeURIComponent(before) : ''}`
-export const searchInbox = (q: string, type: FindType = '') => get<{ hits: ConvHit[] }>(`/customer/inbox/search?${qs(q, type)}`)
+// partial: words were looked for in the latest 5,000 messages only (the
+// words are kept sealed, so the server opens them to look; there are older)
+export interface ConvFound { hits: ConvHit[]; partial?: boolean }
+export const searchInbox = (q: string, type: FindType = '') => get<ConvFound>(`/customer/inbox/search?${qs(q, type)}`)
 export const findInConv = (kind: string, id: number, q: string, type: FindType = '', before = '') =>
-  get<{ hits: ConvHit[] }>(`/customer/inbox/${kind}/${id}/find?${qs(q, type, before)}`)
+  get<ConvFound>(`/customer/inbox/${kind}/${id}/find?${qs(q, type, before)}`)
 export interface ConvMedia { count: { photos: number; links: number; cards: number }; latest: ConvHit[] }
 export const convMedia = (kind: string, id: number) => get<ConvMedia>(`/customer/inbox/${kind}/${id}/media`)
 
@@ -30,6 +33,7 @@ extend({
   'ix.find_chats': ['聊天', 'Chats'],
   'ix.find_msgs': ['消息 · {n} 条', 'Messages · {n}'],
   'ix.find_none': ['没有找到', 'Nothing found'],
+  'ix.find_partial': ['只搜了最近 5,000 条消息', 'Only your latest 5,000 messages were searched'],
   'ix.find_t_photo': ['照片', 'Photos'], 'ix.find_t_link': ['链接', 'Links'], 'ix.find_t_card': ['卡片', 'Cards'], 'ix.find_t_voice': ['语音', 'Voice'],
   'ix.find_photo': ['[图片]', '[Photo]'], 'ix.find_video': ['[视频]', '[Video]'], 'ix.find_voice': ['[语音]', '[Voice]'], 'ix.find_card': ['[卡片]', '[Card]'],
   'ix.find_in': ['搜索这个聊天', 'Search this chat'],

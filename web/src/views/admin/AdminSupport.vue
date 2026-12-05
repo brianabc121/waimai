@@ -23,7 +23,7 @@ import { useLive } from '../../live'
 import { typingAt, typingIn, typingOf, typingText } from '../../im/typing'
 
 extend({
-  'as.search': ['搜索顾客、门店、商户、手机号、消息内容', 'Search customer, store, merchant, phone or message text'],
+  'as.search': ['搜索顾客、门店、商户、手机号、订单号', 'Search customer, store, merchant, phone or order no.'],
   'as.all': ['全部', 'All'], 'as.unread': ['未读', 'Unread'], 'as.open': ['待处理', 'Open'],
   'as.customers': ['顾客', 'Customers'], 'as.stores': ['商家', 'Stores'],
   'as.none': ['还没有人联系平台客服', 'Nobody has contacted support yet'], 'as.pick': ['点左边的会话开始回复', 'Choose a conversation on the left to answer'],

@@ -957,16 +957,25 @@ func (a *App) withSources(ctx context.Context, kind string, list []AssistMemory)
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT id, client_msg_id, body, sent_at FROM %s WHERE id = ANY($1::bigint[])`, msgTable(kind)), ids)
+	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT id, client_msg_id, body, sent_at, sealed FROM %s WHERE id = ANY($1::bigint[])`, msgTable(kind)), ids)
 	if err != nil {
 		return err
 	}
-	src, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (MemorySrc, error) {
-		var s MemorySrc
-		return s, r.Scan(&s.ID, &s.Client, &s.Text, &s.At)
+	type srcRow struct {
+		MemorySrc
+		sealed []byte
+	}
+	rawSrc, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (srcRow, error) {
+		var s srcRow
+		return s, r.Scan(&s.ID, &s.Client, &s.Text, &s.At, &s.sealed)
 	})
 	if err != nil {
 		return err
+	}
+	src := make([]MemorySrc, len(rawSrc))
+	for i, s := range rawSrc {
+		s.Text = a.words(ctx, msgTable(kind), s.ID, s.Text, s.sealed)
+		src[i] = s.MemorySrc
 	}
 	for i := range list {
 		for _, s := range src {

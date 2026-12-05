@@ -402,10 +402,12 @@ func TestRiderChatDesk(t *testing.T) {
 
 	l, err := a.StoreRiderChats(ctx, app.RiderChatFilter{BranchID: s.branchID})
 	noErr(t, err)
-	if l.Total != 1 || l.Chats[0].OrderID != o.ID || l.Chats[0].State != "delivering" || l.Chats[0].LastText == "" || len(l.Riders) != 1 {
+	if l.Total != 1 || l.Chats[0].OrderID != o.ID || l.Chats[0].State != "delivering" || l.Chats[0].LastText != "门口有只黑狗，别怕" || len(l.Riders) != 1 {
 		t.Fatalf("the store's list: %+v", l)
 	}
-	for q, want := range map[string]int{"黑狗": 1, o.PublicNo: 1, "nothing like this": 0} {
+	// by the order and the people: the words are kept sealed, so they are not
+	// searched (docs/SECURITY_DESIGN.md §6.2.3)
+	for q, want := range map[string]int{"黑狗": 0, o.PublicNo: 1, "R1": 1, "nothing like this": 0} {
 		if l, err = a.StoreRiderChats(ctx, app.RiderChatFilter{BranchID: s.branchID, Q: q}); err != nil || l.Total != want {
 			t.Fatalf("search %q: %+v %v", q, l, err)
 		}

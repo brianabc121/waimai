@@ -136,7 +136,7 @@ watch(archived, () => { filter.value = 'all'; q.value = ''; opened.value = '' })
 // server; a kind (photos, links, cards, voice) lists those of every
 // conversation. A message found opens its conversation there.
 const ftype = ref<FindType>('')
-const hits = ref<ConvHit[] | null>(null), finding = ref(false)
+const hits = ref<ConvHit[] | null>(null), finding = ref(false), partial = ref(false)
 const byKey = computed(() => new Map(all.value.map(r => [convKey(r), r])))
 // only messages of conversations on the list: one deleted or left is not shown
 const hitRows = computed(() => (hits.value ?? []).map(h => ({ h, r: byKey.value.get(convKey(h as unknown as InboxRow)) })).filter((x): x is { h: ConvHit; r: InboxRow } => !!x.r))
@@ -147,8 +147,8 @@ watch([needle, ftype], ([w, ty]) => {
   finding.value = true
   findTimer = window.setTimeout(async () => {
     const mine = ++findSeq
-    try { const r = await searchInbox(w, ty); if (mine === findSeq) hits.value = r.hits }
-    catch { if (mine === findSeq) hits.value = [] }
+    try { const r = await searchInbox(w, ty); if (mine === findSeq) { hits.value = r.hits; partial.value = !!r.partial } }
+    catch { if (mine === findSeq) { hits.value = []; partial.value = false } }
     if (mine === findSeq) finding.value = false
   }, 300)
 })
@@ -404,6 +404,7 @@ function back() { void router.replace('/messages') }
           <span class="side"><span class="tm">{{ when(x.h.at) }}</span></span>
         </a>
         <div v-if="!finding && !hitRows.length && (ftype || !shown.length)" class="ib-empty" data-testid="find-none">{{ t('ix.find_none') }}</div>
+        <p v-if="!finding && partial && needle" class="ib-keep" data-testid="find-partial">{{ t('ix.find_partial') }}</p>
       </template>
       <div v-if="box && !shown.length && !fewChats && !(archivedCount && !archived && !needle && filter === 'all') && !(needle || ftype)" class="ib-empty" data-testid="chats-empty">
         {{ needle || filter !== 'all' ? t('ix.none_filter') : archived ? t('ix.none_archived') : t('ix.none') }}</div>

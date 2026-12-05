@@ -20,9 +20,9 @@ func TestFindInConvs(t *testing.T) {
 	stranger, _ := customer(t)
 	find := func(who int64, f app.ConvFind) []app.ConvHit {
 		t.Helper()
-		hits, err := a.FindInConvs(ctx, who, f)
+		found, err := a.FindInConvs(ctx, who, f)
 		noErr(t, err)
-		return hits
+		return found.Hits
 	}
 	one := func(hits []app.ConvHit, kind string) *app.ConvHit {
 		t.Helper()

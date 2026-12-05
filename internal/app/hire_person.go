@@ -788,7 +788,7 @@ type HiringConv struct {
 // those closed more than 30 days ago are left out.
 func (a *App) MyHiringConvs(ctx context.Context, customerID int64) ([]*HiringConv, error) {
 	rows, err := a.DB.Query(ctx, `SELECT x.id, x.status, x.post_id, p.title, coalesce(x.card->>'name', ''), t.id, t.other_unread, t.last_text, t.last_sender,
-			t.last_at, t.closes_at IS NULL OR t.closes_at > now()
+			t.last_at, t.closes_at IS NULL OR t.closes_at > now(), t.last_sealed
 		FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id JOIN deal_threads t ON t.application_id = x.id
 		WHERE x.poster_id=$1 AND (t.closes_at IS NULL OR t.closes_at > now() - interval '30 days')
 		ORDER BY t.last_at DESC LIMIT 200`, customerID)
@@ -797,7 +797,9 @@ func (a *App) MyHiringConvs(ctx context.Context, customerID int64) ([]*HiringCon
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*HiringConv, error) {
 		h := &HiringConv{}
-		err := r.Scan(&h.ID, &h.Status, &h.JobID, &h.JobTitle, &h.Name, &h.ThreadID, &h.Unread, &h.LastText, &h.LastSender, &h.LastAt, &h.Open)
+		var sealed []byte
+		err := r.Scan(&h.ID, &h.Status, &h.JobID, &h.JobTitle, &h.Name, &h.ThreadID, &h.Unread, &h.LastText, &h.LastSender, &h.LastAt, &h.Open, &sealed)
+		h.LastText = a.lastWords(ctx, "deal_threads", h.ThreadID, h.LastText, sealed)
 		h.LastSender = map[string]string{"customer": "them", "other": "me", "system": "system"}[h.LastSender]
 		return h, err
 	})
@@ -847,7 +849,7 @@ func (a *App) MyHiringHire(ctx context.Context, customerID, id int64) error {
 		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='hired', updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", Kind: "hired", Data: map[string]any{"person": true, "country": country, "live_in": liveIn}}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "other", Kind: "hired", Data: map[string]any{"person": true, "country": country, "live_in": liveIn}}); err != nil {
 			return err
 		}
 		if err := closeDeal(ctx, tx, id, rules.DealCloseDays); err != nil {

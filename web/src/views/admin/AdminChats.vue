@@ -19,7 +19,7 @@ import StickerMsg from '../chat/StickerMsg.vue'
 import { stickerLine } from '../../stickers'
 
 extend({
-  'ax.search': ['搜索店名、顾客手机号、订单号、聊天内容', 'Search store, customer phone, order no. or message text'],
+  'ax.search': ['搜索店名、顾客、手机号、订单号', 'Search store, customer, phone or order no.'],
   'ax.all': ['全部', 'All'], 'ax.today': ['今天', 'Today'], 'ax.all_stores': ['全部门店', 'All stores'],
   'ax.none': ['还没有会话', 'No conversations yet'], 'ax.pick': ['点左边的会话查看内容', 'Choose a conversation on the left'],
   'ax.n_msgs': ['{n} 条', '{n} messages'], 'ax.read_only': ['只读', 'Read-only'],

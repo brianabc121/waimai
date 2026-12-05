@@ -468,8 +468,10 @@ func (a *App) AdminDebugThreads(ctx context.Context, kind string, branchID int64
 		kind = "store"
 	}
 	rows, err := a.DB.Query(ctx, `SELECT c.id, c.thread_id, c.intent, c.status, c.rating, c.started_at, COALESCE(c.customer_id, 0),
-			COALESCE((SELECT m.body FROM `+msgTable(kind)+` m WHERE m.assist_case_id=c.id AND NOT m.bot AND m.kind='text' ORDER BY m.id LIMIT 1), '')
-		FROM assist_cases c WHERE c.kind=$1 AND ($1='support' OR c.branch_id=$2) AND c.started_at > now() - interval '30 days'
+			first.id, first.body, first.sealed
+		FROM assist_cases c LEFT JOIN LATERAL (SELECT m.id, m.body, m.sealed FROM `+msgTable(kind)+` m
+			WHERE m.assist_case_id=c.id AND NOT m.bot AND m.kind='text' ORDER BY m.id LIMIT 1) first ON true
+		WHERE c.kind=$1 AND ($1='support' OR c.branch_id=$2) AND c.started_at > now() - interval '30 days'
 		ORDER BY c.id DESC LIMIT 50`, kind, branchID)
 	if err != nil {
 		return nil, err
@@ -481,10 +483,16 @@ func (a *App) AdminDebugThreads(ctx context.Context, kind string, branchID int64
 	var list []row
 	for rows.Next() {
 		var r row
+		var first *int64
+		var body *string
+		var sealed []byte
 		r.t.Kind = kind
-		if err := rows.Scan(&r.t.CaseID, &r.t.ThreadID, &r.t.Intent, &r.t.Status, &r.t.Rating, &r.t.At, &r.cust, &r.t.Preview); err != nil {
+		if err := rows.Scan(&r.t.CaseID, &r.t.ThreadID, &r.t.Intent, &r.t.Status, &r.t.Rating, &r.t.At, &r.cust, &first, &body, &sealed); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if first != nil {
+			r.t.Preview = a.words(ctx, msgTable(kind), *first, *body, sealed)
 		}
 		list = append(list, r)
 	}
@@ -523,7 +531,7 @@ func (a *App) debugCaseLines(ctx context.Context, c *assistCase, upTo int64) ([]
 	}
 	// the last 30, oldest first: what came just before the message looked at
 	// (review 58fcf7d L51)
-	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT id, who, kind, body FROM (SELECT m.id, %s AS who, m.kind, m.body FROM %s m
+	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT id, who, kind, body, sealed FROM (SELECT m.id, %s AS who, m.kind, m.body, m.sealed FROM %s m
 		WHERE m.assist_case_id=$1 AND ($2 = 0 OR m.id <= $2) ORDER BY m.id DESC LIMIT 30) x ORDER BY id`, who, msgTable(c.Kind)), c.ID, upTo)
 	if err != nil {
 		return nil, err
@@ -532,10 +540,12 @@ func (a *App) debugCaseLines(ctx context.Context, c *assistCase, upTo int64) ([]
 	for rows.Next() {
 		var m AssistDebugMsg
 		var kind string
-		if err := rows.Scan(&m.ID, &m.From, &kind, &m.Text); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&m.ID, &m.From, &kind, &m.Text, &sealed); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		m.Text = a.words(ctx, msgTable(c.Kind), m.ID, m.Text, sealed)
 		switch kind {
 		case "image":
 			m.Text = "[photo]"

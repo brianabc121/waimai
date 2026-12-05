@@ -120,9 +120,10 @@ func lastBotText(t *testing.T, kind string, thread int64) string {
 	if kind == "support" {
 		table = "support_messages"
 	}
-	var body string
-	_ = a.DB.QueryRow(context.Background(), `SELECT body FROM `+table+` WHERE thread_id=$1 AND bot ORDER BY id DESC LIMIT 1`, thread).Scan(&body)
-	return body
+	var id int64
+	_ = a.DB.QueryRow(context.Background(), `SELECT id FROM `+table+` WHERE thread_id=$1 AND bot ORDER BY id DESC LIMIT 1`, thread).Scan(&id)
+	words, _ := a.MessageWords(context.Background(), table, id)
+	return words
 }
 
 func TestAssistantStore(t *testing.T) {
