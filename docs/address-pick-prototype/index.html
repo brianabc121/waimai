@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>新增收货地址改版和联系人推荐 · 效果图</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div id="root"></div>
+<script>
+// 效果图原型：?s=1..7 只显示一张，不带参数全部显示。图里的地名、人名、号码都是示意数据。
+const P = {
+  back: 'm15 5-7 7 7 7', chev: 'm9 6 6 6-6 6', chevd: 'm6 9 6 6 6-6', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+  pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  locate: 'M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3',
+  speaker: 'M4 9h3l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11', check: 'M5 12.5l4.5 4.5L19 7.5',
+  checkc: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6', x: 'M6 6l12 12M18 6 6 18', xc: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6',
+  phone: 'M7 3h3l1.5 4.5-2.2 1.3a11 11 0 0 0 4.9 4.9l1.3-2.2L20 13v3a2 2 0 0 1-2 2A15 15 0 0 1 5 5a2 2 0 0 1 2-2z',
+  user: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', clip: 'M9 3h6v3H9zM8 4.5H5V21h14V4.5h-3M8.5 11h7M8.5 15h5',
+  cam: 'M4 8h3l2-2.5h6L17 8h3v11H4zM12 16.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+  flag: 'M5 21V4M5 4h11l-2 4 2 4H5', map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', shield: 'M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM9 12l2 2 4-4',
+  lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', hand: 'M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.5-3.5L4 13.8a1.5 1.5 0 0 1 2.4-1.8L8 14',
+  store: 'M4 9l1.5-5h13L20 9M4 9h16v11H4zM4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M10 20v-5h4v5', book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
+  edit: 'M4 20h4L19 9l-4-4L4 16z', plus: 'M12 5v14M5 12h14', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  google: 'M20 12.2c0-.6-.1-1.2-.2-1.7H12v3.3h4.5a3.9 3.9 0 0 1-1.7 2.5v2h2.7c1.6-1.4 2.5-3.6 2.5-6.1zM12 20c2.3 0 4.2-.8 5.5-2.1l-2.7-2a4.9 4.9 0 0 1-7.3-2.6H4.7v2.1A8 8 0 0 0 12 20zM7.5 13.3a4.8 4.8 0 0 1 0-3.1V8.1H4.7a8 8 0 0 0 0 7.3zM12 6.9c1.2 0 2.3.4 3.2 1.2l2.4-2.4A8 8 0 0 0 4.7 8.1l2.8 2.1A4.8 4.8 0 0 1 12 6.9z',
+}
+const I = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24"><path d="${P[k] || k}"/></svg>`
+const SIG = `<svg width="17" height="11" viewBox="0 0 17 11"><g fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></g></svg>`
+const WIFI = `<svg width="15" height="11" viewBox="0 0 15 11"><path d="M7.5 10.5 5 7.8a3.6 3.6 0 0 1 5 0zM2.6 5.4a7 7 0 0 1 9.8 0l-1.3 1.3a5.2 5.2 0 0 0-7.2 0zM0 2.8a10.6 10.6 0 0 1 15 0l-1.3 1.3a8.8 8.8 0 0 0-12.4 0z" fill="currentColor"/></svg>`
+const SB = () => `<div class="sb"><span>9:41</span><span class="ic">${SIG}${WIFI}<i class="bat"></i></span></div>`
+const BAR = (t, r = '') => `<div class="bar"><span>${I('back', 'l')}</span><b>${t}</b><span class="r">${r}</span></div>`
+
+// ---- 一张示意地图（世界坐标，单位约等于像素），各屏按需要截取 ----
+const W = {
+  t1: [490, 199], t2: [637, 332], t3: [688, 202], yg: [265, 530], lp: [905, 250], park: [925, 585], street: [612, 440], hall: [265, 836], ayala: [640, 900],
+}
+function world() {
+  let s = `<rect x="-800" y="-800" width="3000" height="2600" fill="#f2eee6"/>`
+  const xs = [-800, 140, 400, 790, 1060, 1800], ys = [-800, 120, 440, 720, 1400]
+  const rw = { 140: 28, 400: 12, 790: 12, 1060: 22 }, rh = { 120: 14, 440: 16, 720: 30 }
+  let seed = 7
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
+  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+    const x0 = xs[i] + (rw[xs[i]] || 0) / 2 + 8, x1 = xs[i + 1] - (rw[xs[i + 1]] || 0) / 2 - 8
+    const y0 = ys[j] + (rh[ys[j]] || 0) / 2 + 8, y1 = ys[j + 1] - (rh[ys[j + 1]] || 0) / 2 - 8
+    const asten = i === 2 && j === 1, park = i === 3 && j === 2
+    s += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="6" fill="${asten ? '#e1e6ef' : park ? '#d3e6c4' : '#e9e3d7'}"/>`
+    if (!asten && !park) {
+      for (let k = 0; k < 7; k++) {
+        const w = 40 + rnd() * 70, h = 26 + rnd() * 44, x = x0 + 10 + rnd() * Math.max(10, x1 - x0 - w - 20), y = y0 + 10 + rnd() * Math.max(10, y1 - y0 - h - 20)
+        s += `<rect x="${x.toFixed(0)}" y="${y.toFixed(0)}" width="${w.toFixed(0)}" height="${h.toFixed(0)}" rx="3" fill="#ded6c8"/>`
+      }
+    }
+  }
+  // 小区里的路和楼
+  s += `<path d="M420 268H770M540 140V430" stroke="#f7f5f0" stroke-width="7" fill="none"/>`
+  s += `<rect x="440" y="168" width="100" height="62" rx="4" fill="#cfd6e3" stroke="#b9c2d2"/><rect x="585" y="296" width="104" height="72" rx="4" fill="#cfd6e3" stroke="#b9c2d2"/><rect x="642" y="172" width="92" height="60" rx="4" fill="#cfd6e3" stroke="#b9c2d2"/>`
+  s += `<rect x="430" y="300" width="80" height="60" rx="8" fill="#c9e3c0"/><rect x="700" y="380" width="60" height="40" rx="4" fill="#d6dbe5"/>`
+  // 公园的树
+  for (const [x, y] of [[830, 500], [860, 640], [1010, 520], [990, 670], [880, 700], [1030, 610], [840, 560]]) s += `<circle cx="${x}" cy="${y}" r="13" fill="#bcd9a8"/>`
+  // 路：先画边，再画路面
+  const H = [[120, 14, 0], [440, 16, 0], [720, 30, 1]], V = [[140, 28, 1], [400, 12, 0], [790, 12, 0], [1060, 22, 0]]
+  for (const [y, w, big] of H) s += `<path d="M-800 ${y}H1800" stroke="${big ? '#e7c46d' : '#ddd3c3'}" stroke-width="${w + 3}"/>`
+  for (const [x, w, big] of V) s += `<path d="M${x} -800V1400" stroke="${big ? '#e7c46d' : '#ddd3c3'}" stroke-width="${w + 3}"/>`
+  for (const [y, w, big] of H) s += `<path d="M-800 ${y}H1800" stroke="${big ? '#f9df9a' : '#fff'}" stroke-width="${w}"/>`
+  for (const [x, w, big] of V) s += `<path d="M${x} -800V1400" stroke="${big ? '#f9df9a' : '#fff'}" stroke-width="${w}"/>`
+  const lab = (x, y, t, o = {}) => `<text x="${x}" y="${y}" font-size="${o.fs || 11.5}" fill="${o.c || '#8c8577'}" font-weight="${o.fw || 400}" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke"${o.r ? ` transform="rotate(${o.r} ${x} ${y})"` : ''}>${t}</text>`
+  s += lab(300, 444, 'Yakal St') + lab(930, 444, 'Yakal St') + lab(600, 124, 'Malugay St') + lab(560, 725, 'Gil Puyat Ave', { fs: 12.5, c: '#94763a' })
+  s += lab(404, 600, 'Mayapis St', { r: -90 }) + lab(794, 230, 'Pasong Tirad St', { r: -90 }) + lab(1064, 560, 'Kalayaan Ave', { r: -90 }) + lab(144, 300, 'Ayala Ave Ext', { r: -90, c: '#94763a' })
+  s += lab(595, 152, 'Asten Residences', { fs: 13, c: '#5b6b8c', fw: 700 })
+  s += lab(490, 203, 'Tower 1', { fs: 10.5, c: '#66718a' }) + lab(637, 336, 'Tower 2', { fs: 10.5, c: '#66718a' }) + lab(688, 206, 'Tower 3', { fs: 10.5, c: '#66718a' })
+  s += lab(925, 600, 'San Antonio Park', { fs: 12, c: '#4d7a3d', fw: 600 })
+  const poi = (x, y, t, c) => `<circle cx="${x}" cy="${y}" r="7" fill="${c}" stroke="#fff" stroke-width="2"/>` + lab(x, y + 22, t, { c: '#6a5f52' })
+  s += poi(...W.yg, 'Yakal Garden Suites', '#8a7cc0') + poi(...W.lp, 'Legaspi Park Tower', '#7c8db5') + poi(...W.hall, 'San Antonio Village Hall', '#c08a4a') + poi(1210, 300, 'Mayapis Elementary', '#5f9a6b') + poi(260, 250, 'Malugay Mini Mart', '#d07a4a')
+  return s
+}
+const WORLD = world()
+// mapSvg：把世界坐标 (cx, cy) 放在屏幕 (px, py)
+const mapSvg = (w, h, [cx, cy], px, py, extra = '') => `<svg class="map" width="${w}" height="${h}" viewBox="${cx - px} ${cy - py} ${w} ${h}">${WORLD}${extra}</svg>`
+const PIN = (out) => `<svg width="34" height="44" viewBox="-17 -40 34 44"><ellipse cx="0" cy="1" rx="9" ry="3" fill="#000" opacity=".25"/><path d="M0 0C-4 -12 -15 -17 -15 -26A15 15 0 1 1 15 -26C15 -17 4 -12 0 0Z" fill="${out ? '#8c7b6e' : '#a02c20'}" stroke="#fff" stroke-width="2"/><circle cy="-26" r="5.5" fill="${out ? '#fff' : '#f4cf73'}"/></svg>`
+const pinAt = (x, y, bubble = '', out = false) => `<div class="pin" style="left:${x}px;top:${y + 4}px">${bubble ? `<div class="bubble${out ? ' out' : ''}">${bubble}</div>` : ''}${PIN(out)}</div>`
+const ghost = (from, to) => `<path d="M${from[0]} ${from[1]}L${to[0]} ${to[1]}" stroke="#a02c20" stroke-width="2.5" stroke-dasharray="6 5" fill="none" opacity=".75"/><g transform="translate(${from[0]} ${from[1]})" opacity=".35"><path d="M0 0C-4 -12 -15 -17 -15 -26A15 15 0 1 1 15 -26C15 -17 4 -12 0 0Z" fill="#a02c20" stroke="#fff" stroke-width="2"/></g>`
+
+// ---- 地点列表 ----
+const PL = {
+  t2: { n: 'Asten Residences · Tower 2', d: 'Yakal St, San Antonio, Makati', m: '60 米', pop: 1 },
+  t1: { n: 'Asten Residences · Tower 1', d: 'Malugay St, San Antonio, Makati', m: '190 米' },
+  t3: { n: 'Asten Residences · Tower 3', d: 'Malugay St, San Antonio, Makati', m: '150 米' },
+  yg: { n: 'Yakal Garden Suites', d: '45 Yakal St, San Antonio, Makati', m: '400 米', pop: 1 },
+  lp: { n: 'Legaspi Park Tower', d: 'Pasong Tirad St, San Antonio, Makati', m: '310 米' },
+}
+const pl = (x, on, extra = {}) => `<div class="pl${on ? ' on' : ''}${x.pinrow ? ' pinrow' : ''}">${I('pin', 'pi')}<div class="grow"><div class="t"><span class="nm">${x.n}</span>${x.pop ? '<span class="tg pop">常用</span>' : ''}${x.gg ? '<span class="tg gg">谷歌</span>' : ''}${extra.tag || ''}</div><div class="d ell">${x.d}${x.m ? ' · ' + x.m : ''}</div></div><span class="rd"></span></div>`
+const pinRow = (street, m) => pl({ n: '图钉所在位置', d: street, m, pinrow: 1 }, false)
+
+const TIP_MAP = `<div class="tip">${I('speaker', 's')}请选到具体哪栋楼，如 1 号楼、A 座</div>`
+const TERMS_IN = `<div class="terms in">${I('checkc', 's')}<span><b>可以配送</b> · 配送费 ₱49 · 起送 ₱200 · 约 35 分钟</span></div>`
+const TERMS_OUT = `<div class="terms out"><b>${I('info', 's')}这里不在本店配送范围</b><span>可以先保存这个地址，换一家店下单时用</span></div>`
+
+function mapPage(o) {
+  const H = o.H ?? 352, py = Math.round((H - 16 + 56) / 2) + 14
+  return `<div class="phone">${SB()}${BAR('新增收货地址')}
+  <div class="mapwrap" style="height:${H}px">${mapSvg(390, H, o.at, 195, py, o.extra)}
+    <div class="mapsearch"><span class="city">Makati ${I('chevd', 's')}</span><span class="q">${I('search', 's')}搜索小区、写字楼、学校</span></div>
+    ${pinAt(195, py, o.bubble, o.out)}
+    <div class="locate" style="bottom:30px">${I('locate')}</div>${o.note || ''}
+  </div>
+  <div class="sheet"><div class="grab"></div>${TIP_MAP}${o.terms ?? TERMS_IN}<div class="plist">${o.rows}</div></div>
+  <div class="foot"><div class="big">确认地址</div></div></div>`
+}
+
+// ---- 搜索页 ----
+const hl = (s, q) => s.replace(new RegExp('(' + q + ')', 'ig'), '<mark>$1</mark>')
+const sl = (n, d, o = {}) => `<div class="pl">${I('pin', 'pi')}<div class="grow"><div class="t"><span class="nm">${n}</span>${o.pop ? '<span class="tg pop">常用</span>' : ''}${o.tag ? `<span class="tg lab">${o.tag}</span>` : ''}</div><div class="d ell">${d}</div></div></div>`
+function searchPage(o) {
+  return `<div class="phone">${SB()}${BAR('搜索地址')}
+  <div style="background:var(--paper);flex:none;padding-bottom:10px">
+  <div class="mapsearch flat"><span class="city">Makati ${I('chevd', 's')}</span><span class="q${o.q ? ' typed' : ''}">${I('search', 's')}${o.q ? o.q + '<i class="caret"></i>' : '<i class="caret"></i>搜索小区、写字楼、学校'}</span>${o.q ? `<span class="x">${I('xc')}</span>` : ''}</div></div>
+  ${o.top || ''}<div class="tip">${I('speaker', 's')}${o.tip || '请选择精确的收货地址，如 1 号楼、A 座'}</div>
+  <div class="slist">${o.body}</div>${o.kb ? KBS : ''}</div>`
+}
+const kbd = (go) => `<div class="kb"><div>${'qwertyuiop'.split('').map(c => `<span>${c}</span>`).join('')}</div><div>${'asdfghjkl'.split('').map(c => `<span>${c}</span>`).join('')}</div><div><span class="w">⇧</span>${'zxcvbnm'.split('').map(c => `<span>${c}</span>`).join('')}<span class="w">⌫</span></div><div><span class="w">123</span><span class="w">🌐</span><span class="sp">空格</span><span class="w" style="flex-basis:70px">${go}</span></div></div>`
+const KB = kbd('下一项'), KBS = kbd('搜索')
+const KBN = `<div class="kb num">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '+ * #', '0', '⌫'].map(c => `<span>${c}</span>`).join('')}</div>`
+
+// ---- 填写页 ----
+const ADDR_ROW = (o = {}) => `<div class="fr addr"><span class="l">地址</span><div class="v"><b>${o.name || 'Asten Residences · Tower 2'}</b><span class="sub">距你 0.8 km | Yakal St, San Antonio, Makati City</span>${o.terms === false ? '' : `<span class="sub" style="color:var(--green)">✓ 可以配送 · 配送费 ₱49</span>`}</div>${I('chev', 'chev')}</div>`
+const UNIT_ROW = (v, o = {}) => `<div class="fr${o.err ? ' err' : ''}"><span class="l">门牌号</span><div class="v">${v ? v + (o.ok ? '<span class="ok">已识别</span>' : '') : `<span class="ph">楼层、房号，如 12 楼 1203 室</span>`}${v ? '' : `<span class="hint${o.err ? ' bad' : ''}">${o.err ? '请填写门牌号，骑手要知道送到哪一户' : '记得填门牌号，方便骑手准确送达'}</span>`}</div></div>`
+const NAME_ROW = (v, o = {}) => `<div class="fr"><span class="l">联系人</span><div class="v row" style="gap:6px">${v ? `<span class="grow">${o.caret ? '' : ''}${v}${o.caret ? '<i class="caret"></i>' : ''}${o.ok ? '<span class="ok">已识别</span>' : ''}</span>` : `<span class="grow">${o.caret ? '<i class="caret"></i>' : ''}<span class="ph">请输入收货人姓名</span></span>`}<span class="titles"><span class="${o.ms ? '' : 'on'}"><i></i>先生</span><span class="${o.ms ? 'on' : ''}"><i></i>女士</span></span></div>${o.dd || ''}</div>`
+const PHONE_ROW = (v, o = {}) => `<div class="fr"><span class="l">手机号</span><div class="v"><span class="row" style="gap:0"><span class="dial">+63 ${I('chevd', 's')}</span>${v ? `<span>${v}${o.caret ? '<i class="caret"></i>' : ''}${o.ok ? '<span class="ok">已识别</span>' : ''}</span>` : `<span>${o.caret ? '<i class="caret"></i>' : ''}<span class="ph">请输入收货人手机号</span></span>`}</span>${o.hint === false ? '' : `<span class="sub" style="font-size:12px">${o.hint || '默认用登录手机号，可以改'}</span>`}</div>${o.dd || ''}</div>`
+const LABEL_ROW = (on) => `<div class="fr"><span class="l">标签</span><div class="v chips">${['家', '公司', '学校', '父母家'].map(x => `<span class="${x === on ? 'on' : ''}">${x}</span>`).join('')}</div></div>`
+const FOLD = `<div class="card"><div class="fold"><b>配送补充</b><small>选填</small><span class="sum ell">骑手备注、门口照片、微信号、默认地址</span>${I('chevd', 's')}</div></div>`
+const PASTE = `<div class="card"><div class="paste">${I('clip', 'faint')}<span class="t">粘贴文本，自动识别联系人和地址</span><span class="hollow">粘贴</span></div></div>`
+function formPage(o) {
+  const map = o.noMap ? '' : `<div class="mapwrap" style="height:${o.mh || 176}px;margin:0 -12px">${mapSvg(390, o.mh || 176, o.at || W.t2, 195, 112)}${pinAt(195, 112, '<small style="color:var(--muted);font-weight:400">骑手将送到这里</small>' + (o.pname || 'Asten Residences · Tower 2'))}<div class="searchbtn">${I('search', 's')}搜索</div></div>`
+  return `<div class="phone">${SB()}${BAR(o.title || '新增收货地址')}
+  <div class="formscroll" style="${o.noMap ? 'padding-top:10px' : ''}"><div style="display:flex;flex-direction:column;gap:10px;margin-top:-${o.scroll || 0}px">${map}
+  <div class="card${o.noMap ? '' : ' lift'}">${o.rows}</div>${o.after ?? (FOLD + PASTE)}</div></div>
+  ${o.kb || `<div class="foot"><div class="big">保存地址</div></div>`}${o.toast || ''}</div>`
+}
+
+// ---- 联系人下拉 ----
+const ddName = (q = '') => {
+  const h = s => q ? hl(s, q) : s
+  const grp = (n, tt, phones) => `<div class="grp"><div class="who">${I('user', 's')}<span>${h(n)}</span><span class="tt">${tt}</span></div>${phones.map((p, i) => `<div class="ph${i === 0 && n.startsWith('陈') && q ? ' hl' : ''}">${I('phone')}<span style="white-space:nowrap">${p[0]}</span>${p[1] ? `<span class="tg me" style="margin-left:auto">${p[1]}</span>` : ''}</div>`).join('')}</div>`
+  const all = [['陈志明', '先生', [['+63 917 555 0123', '登录手机号'], ['+63 998 210 4567']]], ['Lisa Wong', '女士', [['+63 917 888 2468']]], ['林女士', '女士', [['+63 917 555 0123', '登录手机号']]]]
+  const list = q ? all.filter(x => x[0].includes(q)) : all
+  return `<div class="dd" style="top:44px"><div class="hd"><span>用过的联系人 · 点号码一起填好</span><span>${list.length} 个</span></div>${list.map(x => grp(...x)).join('')}</div>`
+}
+const ddPhone = `<div class="dd" style="top:46px"><div class="sub">陈志明 先生的号码</div>
+  <div class="ph2 hl" style="background:#fff3e6">${I('phone', 's')}<span style="white-space:nowrap">+63 917 555 0123</span><span class="own">陈志明、林女士 <span class="tg me">登录手机号</span></span></div>
+  <div class="ph2">${I('phone', 's')}<span style="white-space:nowrap">+63 998 210 4567</span><span class="own">陈志明</span></div>
+  <div class="sub">其他用过的号码</div>
+  <div class="ph2">${I('phone', 's')}<span style="white-space:nowrap">+63 917 888 2468</span><span class="own">Lisa Wong 女士</span></div></div>`
+
+// ---- 各张效果图 ----
+const boards = []
+// 01 地图选点
+boards.push(`<h2>01 · 地图选点页（参考图 1）</h2><p class="lead">点“新增收货地址”先到这一页：全屏地图，图钉固定在中间；下面先列<b>地址库里附近 1 公里内别人送达过的地点</b>（离得近的在前，常用的标“常用”），不够 5 条才补谷歌；最后一条永远是“图钉所在位置”。<b>点一条，地图带着图钉移到那一条的经纬度上。</b></p>
+<div class="phones">
+<div class="col">${mapPage({ at: W.t2, bubble: 'Asten Residences · Tower 2', rows: pl(PL.t2, 1) + pl(PL.t3, 0) + pl(PL.t1, 0) + pl(PL.lp, 0) })}<div class="caption"><span class="n">1</span><b>打开时</b>：图钉在你的位置（或店铺附近），默认选中离图钉最近的 Tower 2。从店铺打开时，绿色一行说能不能送、配送费多少，<b>不出现配送区</b>。</div></div>
+<div class="col">${mapPage({ at: W.t1, bubble: 'Asten Residences · Tower 1', extra: ghost(W.t2, W.t1), rows: pl(PL.t2, 0) + pl(PL.t3, 0) + pl(PL.t1, 1) + pl(PL.lp, 0), note: `<div class="note-arrow" style="left:178px;top:262px">点了 Tower 1，图钉跟过来</div>` })}<div class="caption"><span class="n">2</span><b>点列表里的 Tower 1</b>：地图平移，图钉正好落在 Tower 1 的经纬度上，气泡换名字，这一条打勾。<b>列表不重排</b>（不然点了就跳走），自己拖地图才重排。</div></div>
+<div class="col">${mapPage({ H: 150, at: W.t2, bubble: '', rows: pl(PL.t2, 1) + pl(PL.t3, 0) + pl(PL.t1, 0) + pl(PL.lp, 0) + pl(PL.yg, 0) + pinRow('128 Yakal St, San Antonio, Makati', '15 米') + `<div class="fb">${I('flag', 's')}地点位置不对？<u>告诉我们</u></div>` })}<div class="caption"><span class="n">3</span><b>列表往上拉高</b>看更多：地址库有 5 条，所以<b>没有调谷歌附近</b>（省钱）；最后是“图钉所在位置”，拖到列表里都没有的地方就选它；最下面可以反馈“地点位置不对”。</div></div>
+<div class="col">${mapPage({ at: W.park, out: true, bubble: 'San Antonio Park<small>不在本店配送范围</small>', terms: TERMS_OUT, rows: pl({ n: 'San Antonio Park', d: 'Kalayaan Ave, San Antonio, Makati', m: '20 米' }, 1) + pl(PL.lp, 0) + pinRow('Kalayaan Ave, San Antonio, Makati', '') })}<div class="caption"><span class="n">4</span><b>拖到店铺不送的地方</b>：图钉变灰，红色一行“不在本店配送范围”，<b>只说送不送，不说是哪个区、离区多远</b>。仍然可以确认保存，结算时这个地址选不了（和现在一样）。</div></div>
+</div>`)
+
+// 02 搜索页
+const G = `<div class="sec">更多地点</div>`
+boards.push(`<h2>02 · 搜索地址页（参考图 2）</h2><p class="lead">点地图页顶部的搜索框进这一页，进来就弹键盘。打字时<b>地址库匹配的排在前面</b>，<b>谷歌地址补全自动接在下面</b>（停顿 0.4 秒、至少 2 个字），匹配的字标深红；没有地图的页面显示谷歌结果要标出处“Google Maps”。选一条回到地图页，图钉落在那里，再确认一次。</p>
+<div class="phones">
+<div class="col">${searchPage({ body: `<div class="sec">我的地址</div>` + sl('Asten Residences · Tower 2', 'Yakal St, San Antonio, Makati', { tag: '家' }) + sl('Ayala Tower One', '6750 Ayala Ave, Makati', { tag: '公司' }) + `<div class="sec">附近常用</div>` + sl('Asten Residences · Tower 2', 'Yakal St, San Antonio, Makati · 60 米', { pop: 1 }) + sl('Yakal Garden Suites', '45 Yakal St, San Antonio, Makati · 400 米', { pop: 1 }) + sl('Legaspi Park Tower', 'Pasong Tirad St, San Antonio, Makati · 310 米'), kb: 1 })}<div class="caption"><span class="n">1</span><b>还没打字</b>：先列“我的地址”（自己地址簿里的地点，只显示地点和街道）和图钉附近“常用”的，点了直接定位。</div></div>
+<div class="col">${searchPage({ q: 'asten', body: sl(hl('Asten Residences · Tower 2', 'asten'), 'Yakal St, San Antonio, Makati · 0.8 km', { pop: 1 }) + sl(hl('Asten Residences · Tower 1', 'asten'), 'Malugay St, San Antonio, Makati · 0.9 km') + sl(hl('Asten Residences · Tower 3', 'asten'), 'Malugay St, San Antonio, Makati · 0.9 km') + G + sl(hl('Asten Hotel Makati', 'asten'), 'Kalayaan Ave, Poblacion, Makati') + sl(hl('Asten Place', 'asten'), 'Kapitolyo, Pasig, Metro Manila') + sl(hl('Asten Dental Clinic', 'asten'), 'Chino Roces Ave, Makati') + `<div class="attr">Google Maps</div>` })}<div class="caption"><span class="n">2</span><b>打了 asten</b>：上面 3 条来自地址库（别人送达过、可以公开的地点），“更多地点”下面是谷歌补全，和地址库重复的不再列。一次搜索算谷歌一个会话。</div></div>
+<div class="col">${searchPage({ q: 'asten tower 9', body: `<div class="empty"><div class="ico">${I('map', 'l')}</div><b>没有找到“asten tower 9”</b>换个说法试试，比如小区名、大楼名、街道名<div style="margin-top:16px"><span class="hollow">${I('hand', 's')}在地图上拖动选点</span></div></div>` + `<div class="attr">Google Maps</div>` })}<div class="caption"><span class="n">3</span><b>没找到</b>：地址库和谷歌都没有。提示换个说法，或者回地图页自己拖图钉（选“图钉所在位置”）。</div></div>
+</div>`)
+
+// 03 填写页
+boards.push(`<h2>03 · 填写页（参考图 3）</h2><p class="lead">在地图页点“确认地址”到这一页。上面一条小地图写“骑手将送到这里”，点地图回地图页、点“搜索”去搜索页，<b>已经填的内容不丢</b>。必填只有四项：地址、门牌号、联系人、手机号；骑手备注、门口照片、微信等收进“配送补充（选填）”。</p>
+<div class="phones">
+<div class="col">${formPage({ rows: ADDR_ROW() + UNIT_ROW('') + NAME_ROW('') + PHONE_ROW('917 555 0123') + LABEL_ROW('') })}<div class="caption"><span class="n">1</span><b>刚选好地点</b>：地址行显示地点名、“距你 0.8 km”（允许定位后才有）、能不能送；门牌号下面金色小字提醒；手机号默认填登录手机号。标签多了“父母家”。</div></div>
+<div class="col">${formPage({ scroll: 330, rows: ADDR_ROW() + UNIT_ROW('12 楼 1203 室') + NAME_ROW('陈志明') + PHONE_ROW('917 555 0123', { hint: false }) + LABEL_ROW('家'), after: `<div class="card"><div class="fold"><b>配送补充</b><small>选填</small><span class="sum"></span>${I('chevd', 's')}</div>
+  <div class="fr"><span class="l">骑手备注</span><div class="v">到楼下大堂打电话，保安登记</div></div>
+  <div class="fr"><span class="l">门口照片</span><div class="v row"><span class="photo"></span><span class="hollow">换一张</span></div></div>
+  <div class="fr"><span class="l">微信号</span><div class="v">chenzm88<span class="sub">店铺要求填的联系方式才出现</span></div></div>
+  <div class="fr" style="align-items:center"><span class="l" style="width:auto;flex:1">设为默认地址</span><span class="switch"></span></div></div>` + PASTE })}<div class="caption"><span class="n">2</span><b>往下滑、展开“配送补充”</b>：骑手备注、门口照片、店铺勾了的微信号等、设为默认地址。新增时收起，修改的地址里有内容就展开。</div></div>
+<div class="col">${formPage({ scroll: 150, rows: ADDR_ROW() + UNIT_ROW('', { err: 1 }) + NAME_ROW('陈志明') + PHONE_ROW('917 555 0123', { hint: false }) + LABEL_ROW('家'), toast: `<div class="toast" style="top:690px">还有 1 项没填：门牌号</div>` })}<div class="caption"><span class="n">3</span><b>没填门牌号就点“保存地址”</b>：按钮不做成灰色按不动，点了滚到第一个没填的地方，标红写清楚为什么要填。</div></div>
+</div>`)
+
+// 04 联系人推荐
+boards.push(`<h2>04 · 联系人推荐（参考图 4、图 5）</h2><p class="lead">联系人、手机号框一聚焦就下拉推荐<b>这个顾客自己地址簿里用过的联系人和号码</b>，去重后按最近用过排。<b>一个名字可以有几个号码</b>，按名字分组，点哪个号码就把名字、先生/女士、号码一起填好。全部在手机上算，不新开接口，别的顾客的联系人永远不会出现。</p>
+<div class="phones">
+<div class="col">${formPage({ noMap: 1, rows: ADDR_ROW() + UNIT_ROW('12 楼 1203 室') + NAME_ROW('', { caret: 1, dd: ddName() }) + PHONE_ROW('', { hint: false }), after: '', kb: KB })}<div class="caption"><span class="n">1</span><b>点联系人框</b>：页面往上滚，下拉列出 3 个用过的联系人；陈志明有两个号码，各占一行；登录手机号标出来。<b>点哪一行，名字、先生、号码一起填好。</b></div></div>
+<div class="col">${formPage({ noMap: 1, rows: ADDR_ROW() + UNIT_ROW('12 楼 1203 室') + NAME_ROW('陈', { caret: 1, dd: ddName('陈') }) + PHONE_ROW('', { hint: false }), after: '', kb: KB })}<div class="caption"><span class="n">2</span><b>边打边筛</b>：打“陈”只剩陈志明，匹配的字标深红。打的字和推荐都对不上，下拉就收起，照常手填。</div></div>
+<div class="col">${formPage({ noMap: 1, rows: ADDR_ROW() + UNIT_ROW('12 楼 1203 室') + NAME_ROW('陈志明') + PHONE_ROW('', { caret: 1, hint: false, dd: ddPhone }), after: '', kb: KBN })}<div class="caption"><span class="n">3</span><b>点手机号框</b>：列出用过的号码，后面写它属于谁。名字已经填了陈志明，他的号码排最前；点一个号码只填号码，不改名字。</div></div>
+<div class="panel"><h3>去重：地址簿 5 条地址 → 3 个联系人、3 个号码</h3><p>名字按显示出来的样子比（全角半角、空格、大小写、“先生/女士”尾巴都算同一个），号码按带区号的完整号码比。</p>
+<table><tr><th>地址簿里的地址</th><th>联系人</th><th>号码</th></tr>
+<tr><td>Asten Residences · Tower 2</td><td>陈志明 先生</td><td>+63 917 555 0123</td></tr>
+<tr><td>公司 · Ayala Tower One</td><td>陈志明 先生</td><td class="m">+63 917 555 0123（重复，合并）</td></tr>
+<tr><td>父母家 · Legaspi Park Tower</td><td>陈志明 先生</td><td>+63 998 210 4567（第二个号码）</td></tr>
+<tr><td>Yakal Garden Suites</td><td>Lisa Wong 女士</td><td>+63 917 888 2468</td></tr>
+<tr><td>朋友家 · San Antonio</td><td>林女士</td><td>+63 917 555 0123（和陈志明共用）</td></tr></table>
+<div class="res"><div class="box"><b>联系人下拉（3 个）</b>陈志明 先生：0123、4567<br>Lisa Wong 女士：2468<br>林女士：0123</div><div class="box"><b>号码下拉（3 个）</b>0123：陈志明、林女士 · 登录手机号<br>4567：陈志明<br>2468：Lisa Wong</div></div>
+<ul><li>只看<b>自己地址簿里现有的地址 + 登录手机号</b>；删掉的地址不再推荐。</li><li>最近用过的在前，最多 5 个名字，每个名字最多 3 个号码。</li><li>下拉出来时临时关掉浏览器自带的“自动填写”，不让两个下拉叠在一起。</li><li>电脑上 ↑↓ 选、回车填、Esc 关。</li></ul></div>
+</div>`)
+
+// 05 粘贴识别
+boards.push(`<h2>05 · 粘贴识别</h2><p class="lead">参考图 3 最下面的“粘贴文本，智能识别地址信息”。<b>用代码规则识别，不调大模型</b>：手机号、名字（带先生/女士的顺便选好）、门牌号直接填；<b>地址不自动定位</b>，把剩下的文字带进搜索页让顾客点选，再在地图上看一眼图钉，免得定错楼。</p>
+<div class="phones">
+<div class="col">${formPage({ scroll: 110, rows: ADDR_ROW({ name: 'Yakal Garden Suites', terms: false }) + UNIT_ROW('') + NAME_ROW('') + PHONE_ROW('') + LABEL_ROW(''), after: FOLD + `<div class="card"><div class="paste">${I('clip', 'faint')}<span class="t">粘贴文本，自动识别联系人和地址</span></div><div style="border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px 12px;font-size:14px;line-height:1.6;margin-bottom:10px">陈志明 0917 555 0123<br>Asten Residences Tower 2, 12楼1203室<br>到楼下打电话</div><div class="row" style="justify-content:flex-end;padding-bottom:12px"><span class="hollow" style="border-color:#cdbfac;color:var(--muted)">清空</span><span class="hollow" style="background:var(--red);color:#fff">识别</span></div></div>` })}<div class="caption"><span class="n">1</span><b>点“粘贴”</b>：浏览器问一次能不能读剪贴板；不允许就展开文本框自己粘贴。顾客常从微信、WhatsApp 复制这样一段。粘贴的地址和现在的地址不同，就带去搜索。</div></div>
+<div class="col">${searchPage({ q: 'Asten Residences Tower 2', tip: '从粘贴的文字里找到这个地址，请点选一条', top: `<div class="toast" style="top:640px">已识别：联系人、手机号、门牌号</div>`, body: sl(hl('Asten Residences · Tower 2', 'Asten Residences'), 'Yakal St, San Antonio, Makati · 0.8 km', { pop: 1 }) + sl(hl('Asten Residences · Tower 1', 'Asten Residences'), 'Malugay St, San Antonio, Makati · 0.9 km') + G + sl(hl('Asten Residences', 'Asten Residences'), 'Malugay St, San Antonio, Makati') + `<div class="attr">Google Maps</div>` })}<div class="caption"><span class="n">2</span><b>剩下的文字带进搜索页</b>：“到楼下打电话”这种认不出的放进骑手备注；地址让顾客自己点一条，回地图页确认图钉。</div></div>
+<div class="col">${formPage({ scroll: 0, rows: ADDR_ROW() + UNIT_ROW('12楼1203室', { ok: 1 }) + NAME_ROW('陈志明', { ok: 1 }) + PHONE_ROW('917 555 0123', { ok: 1, hint: false }) + LABEL_ROW('') })}<div class="caption"><span class="n">3</span><b>回到填写页</b>：联系人、手机号（0917 自动变成 +63 917）、门牌号已经填好，旁边标“已识别”。已经填了的不会被悄悄覆盖，会先问“要替换吗”。</div></div>
+</div>`)
+
+// 06 电脑版
+const pcList = pl(PL.t2, 1) + pl(PL.t3, 0) + pl(PL.t1, 0) + pl(PL.lp, 0) + pl(PL.yg, 0) + pinRow('128 Yakal St, San Antonio, Makati', '15 米')
+const pcFrame = (left, bubble) => `<div class="browser"><div class="chrome"><i></i><i></i><i></i><span>河马点餐 · 我的 · 收货地址</span></div><div class="pcpage"><div class="pctop">${I('back')}收货地址</div><div class="pcdim"></div>
+<div class="modal"><div class="left">${left}</div><div class="right">${mapSvg(760, 690, W.t2, 380, 330)}${pinAt(380, 330, bubble)}<div class="locate" style="bottom:22px;right:14px">${I('locate')}</div><div class="zoom"><span>+</span><span>−</span></div></div></div></div></div>`
+boards.push(`<h2>06 · 电脑版</h2><p class="lead">宽屏时<b>左边 420 宽的面板，右边一直是大地图</b>。左边先是选地点（搜索框下面直接出结果，不另开搜索页），点“确认地址”后左边换成填写表单，右边地图保留；点表单里的“地址”一行回到选地点。iPad 竖屏按手机做，横屏按电脑做。</p>
+${pcFrame(`<div class="lh">新增收货地址${I('x')}</div><div class="mapsearch flat" style="margin:12px 14px 0"><span class="city">Makati ${I('chevd', 's')}</span><span class="q">${I('search', 's')}搜索小区、写字楼、学校</span></div><div class="tip" style="margin:10px 14px 0;border-radius:9px">${I('speaker', 's')}请选到具体哪栋楼，如 1 号楼、A 座</div>${TERMS_IN.replace('class="terms in"', 'class="terms in" style="margin:8px 14px 0"')}<div class="plist" style="margin-top:6px">${pcList}<div class="fb">${I('flag', 's')}地点位置不对？<u>告诉我们</u></div></div><div class="foot"><div class="big">确认地址</div></div>`, 'Asten Residences · Tower 2')}
+<div style="height:18px"></div>
+${pcFrame(`<div class="lh">新增收货地址${I('x')}</div><div class="formscroll" style="padding-top:12px"><div class="card">${ADDR_ROW() + UNIT_ROW('12 楼 1203 室') + NAME_ROW('陈志明') + PHONE_ROW('917 555 0123', { hint: false }) + LABEL_ROW('家')}</div>${FOLD}${PASTE}</div><div class="foot"><div class="big">保存地址</div></div>`, '<small style="color:var(--muted);font-weight:400">骑手将送到这里</small>Asten Residences · Tower 2')}`)
+
+// 07 流程
+boards.push(`<h2>07 · 整个流程，和“谁的地点会推荐给别人”</h2><p class="lead">上面一行是顾客新增地址的四步；下面左边是地址库怎么攒地点、给别人看什么，右边是联系人推荐为什么不涉及别人的隐私。</p>
+<div class="flow">
+<div class="steps">
+<div class="step"><h4>${I('book', 's')}地址列表 / 结算页</h4><p>点“新增收货地址”。<br>修改已有地址直接到第 ③ 步。</p></div>
+<div class="arrow">→</div>
+<div class="step"><h4>① 地图选点</h4><p>附近地址库地点在前，不够 5 条补谷歌；点一条图钉跟过去；店铺里会说能不能送（不说配送区）。</p></div>
+<div class="arrow">⇄<small>点搜索框 / 选一条</small></div>
+<div class="step"><h4>② 搜索地址</h4><p>地址库匹配在前，谷歌补全接在后；选一条回 ①，再看一眼图钉。</p></div>
+<div class="arrow">→<small>确认地址</small></div>
+<div class="step"><h4>③ 填写</h4><p>门牌号、联系人（下拉推荐）、手机号（下拉推荐）、标签；配送补充选填；粘贴识别。</p></div>
+<div class="arrow">→</div>
+<div class="step"><h4>${I('check', 's')}保存</h4><p>回到原来的页面；从结算页来的自动选中这个地址。</p></div>
+</div>
+<div class="lanes">
+<div class="lane"><h3>地址库：顾客选的地点什么时候推荐给附近的人</h3>
+<div class="pipe"><div class="box"><b>订单“已送达”</b>只有送达的外卖单才算；只保存地址、取消、拒单都不算</div><span class="ar">→</span><div class="box"><b>进地址库</b>只存：地点名、街道、坐标、谷歌地点 ID、地区；同一地点只把次数和人数加一</div><span class="ar">→</span><div class="box"><b>够门槛才推荐</b>给别人的只有：地点名、街道、离图钉多远、是否常用</div></div>
+<table><tr><th>地点</th><th>什么时候推荐给别的顾客</th></tr>
+<tr><td>谷歌认识的（小区、写字楼、楼栋、商户，有地点 ID）</td><td>送达 1 次</td></tr>
+<tr><td>后台录入、导入的</td><td>马上</td></tr>
+<tr><td>没有地点 ID 的（拖图钉选的街道门牌，多半是一户人家）</td><td><b>至少 2 个不同顾客</b>送达过</td></tr>
+<tr><td>店员手打的一行地址</td><td>还是只给店员看（不变）</td></tr>
+<tr><td>被 3 个顾客反馈“位置不对”</td><td>先停推，等平台核对</td></tr>
+<tr><td>来自谷歌、30 天没人再选中（Q15）</td><td>不再推荐，只留地点 ID</td></tr></table>
+<div class="never">${I('lock', 's')}<span><b>永远不给别人：</b>门牌号、联系人姓名、电话、门口照片、骑手备注、是谁送的；配送区也不在顾客端出现。</span></div></div>
+<div class="lane"><h3>联系人推荐：只在你自己的手机上</h3>
+<div class="pipe"><div class="box"><b>你的地址簿</b>现有的地址（最多 20 条，删掉的不算）+ 登录手机号</div><span class="ar">→</span><div class="box"><b>在手机上去重</b>名字按显示的样子、号码按带区号的完整号码</div><span class="ar">→</span><div class="box"><b>下拉推荐</b>按名字分组，一个名字几个号码；最近用过的在前</div></div>
+<div class="lock">${I('shield', 'l')}<div>地址列表页本来就读了整个地址簿，推荐直接在手机上算：<b>不新开接口、不往服务器传任何东西</b>，别的顾客的联系人永远不会出现。不想再被推荐某个联系人，改掉或删掉用它的地址就行。</div></div>
+<table><tr><th>谷歌服务</th><th>什么时候调</th><th>每月免费 / 之后每千次</th></tr>
+<tr><td>Nearby Search Pro</td><td>附近地址库不到 5 条时</td><td>5,000 / 32 美元</td></tr>
+<tr><td>Autocomplete</td><td>搜索页打字（停 0.4 秒、至少 2 字）</td><td>10,000 / 2.83 美元</td></tr>
+<tr><td>Place Details Essentials</td><td>选中一条补全取坐标</td><td>10,000 / 5 美元</td></tr>
+<tr><td>Geocoding</td><td>图钉所在位置的街道</td><td>10,000 / 5 美元</td></tr></table></div>
+</div></div>`)
+
+const s = new URLSearchParams(location.search).get('s')
+document.body.dataset.s = s ? 'one' : 'all'
+document.getElementById('root').innerHTML = boards.map((b, i) => `<section class="board${s && Number(s) === i + 1 ? ' show' : ''}">${b}</section>`).join('')
+</script>
+</body>
+</html>
