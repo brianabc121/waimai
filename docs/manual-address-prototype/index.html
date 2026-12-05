@@ -107,12 +107,10 @@ function desk(o = {}) {
 const note = (x, y, html, w) => `<div class="note" style="left:${x}px;top:${y}px${w ? ';max-width:' + w + 'px' : ''}">${html}</div>`
 
 // ---- 新地址卡、等待卡、核对卡 ----
-const NEWCARD = (o = {}) => `<div class="newc"><h4>${I('warn', 's')}这是个新地址，先确定顾客的位置</h4>
-  ${o.chat ? `<div class="w"><span class="num">1</span><span>顾客 10 分钟前在聊天里发过定位 · 精度 15 米</span><span class="ob sm fill">用聊天里的定位</span></div>`
-    : `<div class="w"><span class="num">1</span><span>顾客发了定位或谷歌地图链接？<b>直接粘贴到地址框</b></span><span class="kbd">Ctrl+V</span></div>`}
-  <div class="w"><span class="num">2</span><span>让顾客在手机上确认位置</span><span class="ob sm${o.mapNow ? '' : ' fill'}">${I('link', 's')}发定位链接给顾客</span></div>
-  <div class="w"><span class="num">3</span><span class="ell" style="max-width:190px">从“Sampaguita St near blue gate”开始找</span><span class="ob sm${o.mapNow ? ' fill' : ''}">${I('map', 's')}${o.mapNow ? '正在地图上找…' : '在地图上找'}</span></div>
-  <div class="w"><span class="num">4</span><span class="muted">实在定不准：放个大概的点，下单时勾“位置待确认”</span></div></div>`
+const NEWCARD = (o = {}) => `<div class="newc"><h4>${I('warn', 's')}新地址，先定位置</h4>
+  ${o.chat ? `<span class="ob sm fill wide">${I('pin', 's')}用聊天里的定位（10 分钟前）</span>` : ''}
+  <div class="acts"><span class="ob sm${o.mapNow || o.chat ? '' : ' fill'}">${I('link', 's')}发定位链接给顾客</span><span class="ob sm${o.mapNow ? ' fill' : ''}">${I('map', 's')}${o.mapNow ? '正在地图上找…' : '在地图上找'}</span></div>
+  ${o.chat ? '' : `<div class="hint">顾客发了定位或谷歌地图链接？粘贴到地址框就行</div>`}</div>`
 const WAIT = `<div class="wait"><h4><span class="spin"></span>等顾客确认位置… 还剩 1:58:20</h4>
   <div class="small" style="color:#4a5d80">链接已复制，粘贴到微信发给顾客。可以先去点商品、填别的，顾客一确认这里会自动填好。</div>
   <div class="row"><span class="ob sm">${I('copy', 's')}再复制一次</span><span class="ob sm ghost">取消</span><span class="grow"></span><span class="small muted">也可以：</span><span class="ob sm ghost">在地图上找</span></div></div>`
@@ -151,9 +149,9 @@ S[1] = () => `<section><h2 class="cap">01 · 陌生地址怎么办：总流程</
 </div></div></section>`
 
 // 2. 新地址卡
-S[2] = () => `<section><h2 class="cap">02 · 认不出的地址：地址框下出现“新地址”卡</h2><p class="sub">本号码、地址库、本店都没匹配上时，替换原来那行灰字。按推荐顺序列出四条路，新店员一看就知道怎么办。</p>
+S[2] = () => `<section><h2 class="cap">02 · 认不出的地址：地址框下出现“新地址”卡</h2><p class="sub">本号码、地址库、本店都没匹配上时，替换原来那行灰字。只有两个按钮和一句提示；定不准时“位置待确认”在核对卡上勾（图 08）。</p>
 <div style="position:relative;width:1240px">${desk({ card: NEWCARD() })}
-${note(560, 540, '输入 4 个字以上停下来，<b>三类一条都没有</b>（或者只选了谷歌推荐）就显示 →', 240)}</div></section>`
+${note(560, 470, '输入 4 个字以上停下来，<b>三类一条都没有</b>（或者只选了谷歌推荐）就显示 →', 240)}</div></section>`
 
 // 3. 发定位链接
 S[3] = () => `<section><h2 class="cap">03 · 发定位链接给顾客：复制一段话，先去忙别的</h2><p class="sub">这段话是一条“话术”，店员可以改。等待时不挡别的操作，顾客一确认自动填好。</p>
