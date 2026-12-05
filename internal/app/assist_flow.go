@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"slices"
 	"sort"
 	"strconv"
@@ -453,8 +454,10 @@ func (a *App) assistRolling(ctx context.Context, w *assistWorld) []assistLine {
 	}
 	w.c.RollingSummary, w.c.RollingUpto = cutText(strings.TrimSpace(out.Summary), 2000), older[len(older)-1].msgID
 	if w.c.ID > 0 && !w.debug {
-		_, _ = a.DB.Exec(context.WithoutCancel(ctx), `UPDATE assist_cases SET rolling_summary=$2, rolling_upto=$3 WHERE id=$1`,
-			w.c.ID, w.c.RollingSummary, w.c.RollingUpto)
+		if sealed, err := a.sealCase(ctx, "rolling_summary", w.c.ID, w.c.RollingSummary); err == nil {
+			_, _ = a.DB.Exec(context.WithoutCancel(ctx), `UPDATE assist_cases SET rolling_summary=$2, rolling_upto=$3 WHERE id=$1`,
+				w.c.ID, sealed, w.c.RollingUpto)
+		}
 	}
 	return rest[len(rest)-assistKeepLines:]
 }
@@ -634,8 +637,46 @@ func (w *assistWorld) onlyPleasantries() bool {
 // assistGateLog puts down a message the code answered without a model, for
 // the share of messages that cost no tokens (§10.4).
 func (a *App) assistGateLog(ctx context.Context, caseID int64, why string) {
-	_, _ = a.DB.Exec(context.WithoutCancel(ctx), `INSERT INTO assist_call_logs (case_id, step, model, output) VALUES ($1,'gate','',$2)`,
-		nullID(caseID), why)
+	a.assistCallLog(context.WithoutCancel(ctx), caseID, "gate", "", "", "", why, "")
+}
+
+// assistCallLog puts down one step of an inquiry (assist_call_logs): what
+// went to the model and what came back are kept sealed with the month's log
+// key (docs/SECURITY_DESIGN.md §6.2.3), and go with it.
+func (a *App) assistCallLog(ctx context.Context, caseID int64, step, model, tier, input, output, errText string) {
+	id, err := nextID(ctx, a.DB, "assist_call_logs")
+	if err != nil {
+		return
+	}
+	raw, _ := json.Marshal(assistLogged{Input: input, Output: output})
+	sealed, err := a.seal(ctx, "assist_log", msgWhat("assist_call_logs", id), raw)
+	if err != nil {
+		log.Printf("assistant: a call not put down: %v", err)
+		return
+	}
+	_, _ = a.DB.Exec(ctx, `INSERT INTO assist_call_logs (id, case_id, step, model, sealed, error, tier) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		id, nullID(caseID), step, model, sealed, errText, tier)
+}
+
+// assistLogged is what a call log keeps sealed.
+type assistLogged struct {
+	Input  string `json:"input"`
+	Output string `json:"output"`
+}
+
+// AssistCallLog opens a call log (for the platform's tools and tests).
+func (a *App) AssistCallLog(ctx context.Context, id int64) (input, output string, err error) {
+	var sealed []byte
+	if err := a.DB.QueryRow(ctx, `SELECT sealed FROM assist_call_logs WHERE id=$1`, id).Scan(&sealed); err != nil {
+		return "", "", err
+	}
+	raw, err := a.open(ctx, msgWhat("assist_call_logs", id), sealed)
+	if err != nil {
+		return "", "", err
+	}
+	var l assistLogged
+	err = json.Unmarshal(raw, &l)
+	return l.Input, l.Output, err
 }
 
 // tierLabel is how a tier and its reason read in the usage detail.

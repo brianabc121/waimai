@@ -258,7 +258,7 @@ func (a *App) runAssistLearn(ctx context.Context, j assistJob) error {
 	if !a.learnOn() || !a.assistCfg().On {
 		return nil
 	}
-	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, j.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -584,7 +584,7 @@ func (a *App) learnAfter(ctx context.Context, workID int64, stage string) error 
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return err
 	}
-	c, err := loadAssistCase(ctx, a.DB, caseID, false)
+	c, err := a.loadAssistCase(ctx, a.DB, caseID, false)
 	if isNoRows(err) {
 		_, err = a.DB.Exec(ctx, `UPDATE assist_learn_work SET stage='failed' WHERE id=$1`, workID)
 		return err

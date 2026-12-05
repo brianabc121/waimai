@@ -28,6 +28,11 @@ import (
 // sealsWords: the kinds of message whose body is words people wrote.
 func sealsWords(kind string) bool { return kind == "text" }
 
+// sealsBody: the kinds of message (and of a list's last line) kept sealed:
+// words, and where someone was (a location message, the place a location
+// card names).
+func sealsBody(kind string) bool { return sealsWords(kind) || kind == "location" || kind == "card:loc" }
+
 // hasLink: the words carry a link (the page of a conversation's links),
 // as the page itself finds them (§6.17).
 func hasLink(words string) bool { return hasLinkRe.MatchString(words) }
@@ -54,10 +59,10 @@ func nextID(ctx context.Context, q Querier, table string) (int64, error) {
 	return id, err
 }
 
-// keptWords is how a new message keeps its body: a text's words go sealed
-// (body empty), anything else as it is.
+// keptWords is how a new message keeps its body: a text's words and a
+// location go sealed (body empty), anything else as it is.
 func (a *App) keptWords(ctx context.Context, table string, id int64, kind, body string) (string, []byte, error) {
-	if !sealsWords(kind) || body == "" {
+	if !sealsBody(kind) || body == "" {
 		return body, nil, nil
 	}
 	sealed, err := a.sealString(ctx, "chat", msgWhat(table, id), body)
@@ -102,9 +107,9 @@ func (a *App) openedOr(ctx context.Context, what string, sealed []byte) string {
 }
 
 // keptLast is how a conversation keeps the preview of its last message:
-// a text's sealed, anything else as it is.
+// a text's or a place's sealed, anything else as it is.
 func (a *App) keptLast(ctx context.Context, table string, id int64, kind, text string) (string, []byte, error) {
-	if !sealsWords(kind) || text == "" {
+	if !sealsBody(kind) || text == "" {
 		return text, nil, nil
 	}
 	sealed, err := a.sealString(ctx, "chat", lastWhat(table, id), text)

@@ -235,7 +235,7 @@ func (a *App) collectHardCases(ctx context.Context, since time.Time) (int, error
 		if have {
 			continue
 		}
-		c, err := loadAssistCase(ctx, a.DB, cand.caseID, false)
+		c, err := a.loadAssistCase(ctx, a.DB, cand.caseID, false)
 		if isNoRows(err) {
 			continue
 		}

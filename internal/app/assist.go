@@ -473,29 +473,34 @@ const assistCaseCols = `id, kind, thread_id, COALESCE(branch_id,0), COALESCE(bra
 	intent, urgent, lang, fields, answered, turns, waited, started_at, last_bot_at, summary, tier, tier_why, rolling_summary, rolling_upto,
 	promo_mentioned`
 
-func scanAssistCase(row pgx.Row) (*assistCase, error) {
+func (a *App) scanAssistCase(ctx context.Context, row pgx.Row) (*assistCase, error) {
 	c := &assistCase{}
-	var fields, answered []byte
+	var fields, answered, summary, rolling []byte
 	err := row.Scan(&c.ID, &c.Kind, &c.ThreadID, &c.BranchID, &c.BrandID, &c.CustomerID, &c.Party, &c.Status, &c.Intent, &c.Urgent,
-		&c.Lang, &fields, &answered, &c.Turns, &c.Waited, &c.StartedAt, &c.LastBotAt, &c.Summary, &c.Tier, &c.TierWhy, &c.RollingSummary, &c.RollingUpto,
+		&c.Lang, &fields, &answered, &c.Turns, &c.Waited, &c.StartedAt, &c.LastBotAt, &summary, &c.Tier, &c.TierWhy, &rolling, &c.RollingUpto,
 		&c.PromoMentioned)
 	if err != nil {
 		return nil, err
 	}
-	_ = json.Unmarshal(fields, &c.Fields)
-	_ = json.Unmarshal(answered, &c.Answered)
+	// sealed (assist_seal.go)
+	_ = json.Unmarshal(a.openCase(ctx, "fields", c.ID, fields), &c.Fields)
+	_ = json.Unmarshal(a.openCase(ctx, "answered", c.ID, answered), &c.Answered)
+	if s := a.openCase(ctx, "summary", c.ID, summary); len(s) > 0 {
+		c.Summary = s
+	}
+	c.RollingSummary = string(a.openCase(ctx, "rolling_summary", c.ID, rolling))
 	if c.Fields == nil {
 		c.Fields = []AssistField{}
 	}
 	return c, nil
 }
 
-func loadAssistCase(ctx context.Context, q Querier, id int64, lock bool) (*assistCase, error) {
+func (a *App) loadAssistCase(ctx context.Context, q Querier, id int64, lock bool) (*assistCase, error) {
 	sql := `SELECT ` + assistCaseCols + ` FROM assist_cases WHERE id=$1`
 	if lock {
 		sql += ` FOR UPDATE`
 	}
-	return scanAssistCase(q.QueryRow(ctx, sql, id))
+	return a.scanAssistCase(ctx, q.QueryRow(ctx, sql, id))
 }
 
 // open reports whether the assistant still talks in the inquiry.

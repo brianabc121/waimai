@@ -37,7 +37,7 @@ func customerSide(kind string) string {
 // runAssistReply answers the customer's latest message of an inquiry.
 func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 	a.freshSettings(ctx)
-	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, j.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -201,12 +201,21 @@ func (a *App) assistApply(ctx context.Context, w *assistWorld, upTo int64, out *
 	if utf8.RuneCountInString(reply) > 600 {
 		reply = string([]rune(reply)[:600]) + "…"
 	}
+	// sealed (assist_seal.go): what it gathered, and what it told the customer so far
+	fields, err := a.sealCase(ctx, "fields", c.ID, c.Fields)
+	if err != nil {
+		return err
+	}
+	answered, err := a.sealCase(ctx, "answered", c.ID, append(slices.Clone(c.Answered), cutText(reply, 400)))
+	if err != nil {
+		return err
+	}
 	return a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+reply, ex, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE assist_cases SET status=$2, intent=$3, urgent=$4, lang=$5, fields=$6,
-				answered = answered || $7::jsonb, done_at = CASE WHEN $2='answered' THEN now() END,
+				answered = $7, done_at = CASE WHEN $2='answered' THEN now() END,
 				promo_mentioned = CASE WHEN $8 <> '' AND promo_mentioned = '' THEN $8 ELSE promo_mentioned END,
 				promo_mentioned_at = CASE WHEN $8 <> '' AND promo_mentioned = '' THEN now() ELSE promo_mentioned_at END WHERE id=$1`,
-			c.ID, status, c.Intent, c.Urgent, c.Lang, jsonOf(c.Fields), jsonOf([]string{cutText(reply, 400)}), mentioned)
+			c.ID, status, c.Intent, c.Urgent, c.Lang, fields, answered, mentioned)
 		if err != nil || len(used) == 0 {
 			return err
 		}
@@ -283,9 +292,13 @@ func (a *App) assistHandOn(ctx context.Context, w *assistWorld, upTo int64, reas
 		no := false
 		confirmed = &no
 	}
-	err := a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+text, assistEx{}, func(ctx context.Context, tx pgx.Tx) error {
+	fields, err := a.sealCase(ctx, "fields", c.ID, c.Fields)
+	if err != nil {
+		return err
+	}
+	err = a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+text, assistEx{}, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE assist_cases SET status='pending', handoff_reason=$2, handed_at=now(), urgent=$3, confirmed=$4,
-				intent=$5, lang=$6, fields=$7 WHERE id=$1`, c.ID, reason, c.Urgent, confirmed, c.Intent, c.Lang, jsonOf(c.Fields)); err != nil {
+				intent=$5, lang=$6, fields=$7 WHERE id=$1`, c.ID, reason, c.Urgent, confirmed, c.Intent, c.Lang, fields); err != nil {
 			return err
 		}
 		if reason == handCustomer && c.Kind == "store" && a.learnOn() {
@@ -340,7 +353,7 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 	ex.Sig = a.assistSig(c.ID, ex.Nonce, ex.At, from, to, text, ex.C)
 	var status string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		cur, err := loadAssistCase(ctx, tx, c.ID, true)
+		cur, err := a.loadAssistCase(ctx, tx, c.ID, true)
 		if err != nil {
 			return err
 		}
@@ -456,7 +469,7 @@ func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, e
 // runAssistSummary writes the card of an inquiry that was handed on (§7.1).
 func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
 	a.freshSettings(ctx)
-	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, j.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -519,10 +532,14 @@ func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
 	if s.Fields == nil {
 		s.Fields = []AssistField{}
 	}
+	sealed, err := a.sealCase(ctx, "summary", c.ID, s)
+	if err != nil {
+		return err
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
 		if err := tx.QueryRow(ctx, `UPDATE assist_cases SET summary=$2, summary_lang=$3, intent=COALESCE(NULLIF($4,''), intent), urgent=$5,
-				updated_at=now() WHERE id=$1 RETURNING status`, c.ID, jsonOf(s), s.Lang, s.Intent, s.Urgent).Scan(&status); err != nil {
+				updated_at=now() WHERE id=$1 RETURNING status`, c.ID, sealed, s.Lang, s.Intent, s.Urgent).Scan(&status); err != nil {
 			return err
 		}
 		if c.Kind == "store" {
@@ -646,7 +663,7 @@ func (a *App) AssistSweep(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, id := range ids {
-		c, err := loadAssistCase(ctx, a.DB, id, false)
+		c, err := a.loadAssistCase(ctx, a.DB, id, false)
 		if err != nil {
 			return n, err
 		}

@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -81,7 +82,11 @@ func caseOf(t *testing.T, kind string, thread int64) *assistCaseRow {
 	if err != nil {
 		return nil
 	}
-	_ = json.Unmarshal(fields, &c.fields)
+	// kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	if bytes.Contains(fields, []byte(`"key"`)) {
+		t.Fatalf("the need of case %d is kept as it is: %s", c.id, fields)
+	}
+	_ = json.Unmarshal(a.OpenAssistCase(context.Background(), "fields", c.id, fields), &c.fields)
 	return c
 }
 

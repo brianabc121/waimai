@@ -39,7 +39,7 @@ type memRow struct {
 // memoriesOf is what a store (0: the platform's support) remembers of a customer.
 func memoriesOf(t *testing.T, branchID, customerID int64) []memRow {
 	t.Helper()
-	rows, err := a.DB.Query(context.Background(), `SELECT id, kind, text, status, brand_id, cardinality(src_msg_ids) FROM assist_memories
+	rows, err := a.DB.Query(context.Background(), `SELECT id, kind, sealed, status, brand_id, cardinality(src_msg_ids) FROM assist_memories
 		WHERE COALESCE(branch_id, 0)=$1 AND customer_id=$2 ORDER BY id`, branchID, customerID)
 	if err != nil {
 		t.Fatal(err)
@@ -48,8 +48,13 @@ func memoriesOf(t *testing.T, branchID, customerID int64) []memRow {
 	var out []memRow
 	for rows.Next() {
 		var m memRow
-		if err := rows.Scan(&m.id, &m.kind, &m.text, &m.status, &m.brand, &m.src); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&m.id, &m.kind, &sealed, &m.status, &m.brand, &m.src); err != nil {
 			t.Fatal(err)
+		}
+		// kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+		if m.text = a.MemoryWords(context.Background(), m.id, sealed); m.text == "" || strings.Contains(string(sealed), m.text) {
+			t.Fatalf("memory %d is not kept sealed", m.id)
 		}
 		out = append(out, m)
 	}
@@ -68,10 +73,15 @@ func memoryHas(ms []memRow, kind, text, status string) bool {
 // lastReplyInput is what the reply's model read last in an inquiry.
 func lastReplyInput(t *testing.T, caseID int64) string {
 	t.Helper()
-	var in string
-	if err := a.DB.QueryRow(context.Background(), `SELECT input FROM assist_call_logs WHERE case_id=$1 AND step='reply' ORDER BY id DESC LIMIT 1`,
-		caseID).Scan(&in); err != nil {
+	var id int64
+	if err := a.DB.QueryRow(context.Background(), `SELECT id FROM assist_call_logs WHERE case_id=$1 AND step='reply' ORDER BY id DESC LIMIT 1`,
+		caseID).Scan(&id); err != nil {
 		t.Fatalf("no reply in case %d: %v", caseID, err)
+	}
+	// kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	in, _, err := a.AssistCallLog(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return in
 }
@@ -199,10 +209,14 @@ func TestAssistantRemembers(t *testing.T) {
 	if ms = memoriesOf(t, f.branchID, custID); len(ms) != before+1 { // the inquiry's own line only
 		t.Fatalf("said again is no new memory: %d → %+v", before, ms)
 	}
-	var srcs int
-	if err := a.DB.QueryRow(ctx, `SELECT cardinality(src_msg_ids) FROM assist_memories WHERE customer_id=$1 AND text='不要香菜'`, custID).
-		Scan(&srcs); err != nil || srcs != 2 {
-		t.Fatalf("both times are its words: %d %v", srcs, err)
+	srcs := -1
+	for _, m := range ms {
+		if m.text == "不要香菜" {
+			srcs = m.src
+		}
+	}
+	if srcs != 2 {
+		t.Fatalf("both times are its words: %d", srcs)
 	}
 	c = say("现在可以吃香菜了")
 	done(c)
@@ -211,8 +225,7 @@ func TestAssistantRemembers(t *testing.T) {
 	}
 
 	// 6. a brand's memory stays with the brand; another store knows nothing
-	if _, err := a.DB.Exec(ctx, `INSERT INTO assist_memories (branch_id, brand_id, customer_id, kind, text) VALUES ($1, 987654, $2, 'diet', '不吃牛肉 stubbrand')`,
-		f.branchID, custID); err != nil {
+	if _, err := a.PutMemory(ctx, f.branchID, 987654, custID, "diet", "不吃牛肉 stubbrand", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c = say("tea 有大杯吗")
@@ -314,8 +327,7 @@ func TestAssistantRemembers(t *testing.T) {
 	// inquiry handed on (it stays with the staff) ...
 	remember := func() {
 		t.Helper()
-		if _, err := a.DB.Exec(ctx, `INSERT INTO assist_memories (branch_id, customer_id, kind, text) VALUES ($1,$2,'diet','不吃蒜')`,
-			f.branchID, custID); err != nil {
+		if _, err := a.PutMemory(ctx, f.branchID, 0, custID, "diet", "不吃蒜", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -454,8 +466,7 @@ func TestAssistantMemoryPeople(t *testing.T) {
 		t.Fatalf("two customers remembered: %v", p)
 	}
 	// a customer with memories under two brands is one customer
-	if _, err := a.DB.Exec(ctx, `INSERT INTO assist_memories (branch_id, brand_id, customer_id, kind, text) VALUES ($1, 987654, $2, 'diet', '不吃香菇')`,
-		f.branchID, c.id); err != nil {
+	if _, err := a.PutMemory(ctx, f.branchID, 987654, c.id, "diet", "不吃香菇", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// only ordering takes no place
@@ -523,11 +534,13 @@ func TestAssistantMemoryPeople(t *testing.T) {
 
 	// each customer keeps at most memory_items; the oldest inquiries fold into one summary
 	limits(5)
+	var dBrand int64
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT brand_id FROM assist_cases WHERE id=(SELECT max(id) FROM assist_cases WHERE thread_id=$1)), 0)`,
+		threadOf(t, f.branchID, d.id)).Scan(&dBrand); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 22; i++ {
-		if _, err := a.DB.Exec(ctx, `INSERT INTO assist_memories (branch_id, brand_id, customer_id, kind, text, said_at, case_id)
-			SELECT $1, COALESCE((SELECT brand_id FROM assist_cases WHERE id=(SELECT max(id) FROM assist_cases WHERE thread_id=$3)), 0), $2,
-				'episode', '旧的咨询 ' || $4::int, now() - make_interval(days => 30 - $4::int), NULL`,
-			f.branchID, d.id, threadOf(t, f.branchID, d.id), i); err != nil {
+		if _, err := a.PutMemory(ctx, f.branchID, dBrand, d.id, "episode", fmt.Sprintf("旧的咨询 %d", i), time.Now().AddDate(0, 0, i-30)); err != nil {
 			t.Fatal(err)
 		}
 	}

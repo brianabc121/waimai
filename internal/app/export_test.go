@@ -362,3 +362,8 @@ func (a *App) SealFileWith(ctx context.Context, keyID int32, what string, plain 
 	}
 	return fileKey{keyID, aead}.seal(what, plain), nil
 }
+
+// LastWords is a conversation list's last line as it reads (chat_seal.go).
+func (a *App) LastWords(ctx context.Context, table string, id int64, text string, sealed []byte) string {
+	return a.lastWords(ctx, table, id, text, sealed)
+}

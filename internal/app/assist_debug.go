@@ -507,7 +507,7 @@ func (a *App) AdminDebugThreads(ctx context.Context, kind string, branchID int64
 
 // AdminDebugCase is one inquiry's messages, masked, to pick where to try from.
 func (a *App) AdminDebugCase(ctx context.Context, caseID int64) ([]AssistDebugMsg, error) {
-	c, err := loadAssistCase(ctx, a.DB, caseID, false)
+	c, err := a.loadAssistCase(ctx, a.DB, caseID, false)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -614,7 +614,7 @@ func (a *App) AdminDebugOne(ctx context.Context, actor AdminActor, in AssistDebu
 	case "typed":
 		lines = in.Messages
 	case "thread":
-		c, err := loadAssistCase(ctx, a.DB, in.CaseID, false)
+		c, err := a.loadAssistCase(ctx, a.DB, in.CaseID, false)
 		if isNoRows(err) {
 			return nil, ErrNotFound
 		}
@@ -1114,7 +1114,7 @@ func (a *App) AdminDebugBatch(ctx context.Context, actor AdminActor, in AssistDe
 			return nil, err
 		}
 		for _, id := range ids {
-			c, err := loadAssistCase(ctx, a.DB, id, false)
+			c, err := a.loadAssistCase(ctx, a.DB, id, false)
 			if err != nil {
 				return nil, err
 			}

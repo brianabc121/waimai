@@ -827,10 +827,7 @@ func (a *App) assistCall(ctx context.Context, w *assistWorld, kind string, ms As
 	if w.debug {
 		return err
 	}
-	if _, e := a.DB.Exec(context.WithoutCancel(ctx), `INSERT INTO assist_call_logs (case_id, step, model, input, output, error, tier)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, nullID(w.c.ID), kind, ms.Model, cutText(in, 60000), cutText(text, 20000), cutText(msg, 500), tier); e != nil {
-		_ = e
-	}
+	a.assistCallLog(context.WithoutCancel(ctx), w.c.ID, kind, ms.Model, tier, cutText(in, 60000), cutText(text, 20000), cutText(msg, 500))
 	return err
 }
 

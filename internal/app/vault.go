@@ -50,6 +50,15 @@ var vaultPurposes = map[string]vaultPurpose{
 	"settings": {},
 	// receivers' IDs on parcels (docs/PARCEL_DESIGN.md)
 	"id": {},
+	// a guest's answers on a profile card (service_profiles.go): kept while
+	// the card is
+	"form": {},
+	// what the message assistant keeps of customers: its memories of them
+	// (assist_memory.go), kept while they are
+	"assist": {},
+	// what was sent to the assistant's models and what came back
+	// (assist_call_logs): a month's key goes once its logs are all gone
+	"assist_log": {monthly: true, keepDays: assistLogDays},
 	// the words of conversations (chat_seal.go): a month's key goes once all
 	// that month's messages are past keeping (chatKeepDays after the month)
 	"chat": {monthly: true, keepDays: chatKeepDays},
