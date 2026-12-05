@@ -9,7 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, t } from '../../i18n'
-import { can, currentRole, session } from '../../session'
+import { can, currentRole, isOwner, session } from '../../session'
 import { days, departText, extraName, goodsText, kg, lineName, parcelBase, parcelErr, perText, ruleName, ruleNote, tierText,
   type ParcelExtra, type ParcelLine, type ParcelPoint, type ParcelRuleSet, type ParcelSettings, type ParcelWarehouse, type StoreParcelRule } from '../../parcel'
 import ParcelLineForm from './ParcelLineForm.vue'
@@ -23,6 +23,8 @@ watch(tab, v => { void router.replace({ query: { ...route.query, tab: v } }) })
 const cur = computed(() => currentRole()?.currency ?? 'PHP')
 const m = (v: number) => money(v, cur.value)
 const mayEdit = computed(() => can('parcel.lines'))
+// the warehouses are the merchant's, for all its stores: its owners change them (review R19)
+const mayEditWarehouses = computed(() => mayEdit.value && isOwner())
 const lines = ref<ParcelLine[]>([]), warehouses = ref<ParcelWarehouse[]>([]), points = ref<ParcelPoint[]>([]), extras = ref<ParcelExtra[]>([])
 const settings = ref<ParcelSettings | null>(null)
 const error = ref(''), notice = ref(''), busy = ref(false)
@@ -153,9 +155,9 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
     <!-- warehouses and pickup points -->
     <section v-else-if="tab === 'places'" class="ox-split">
       <div class="ox-panel">
-        <div class="ox-panel-h"><h2>{{ t('jy.s.wh') }}</h2><span class="grow"></span><button v-if="mayEdit" class="btn small primary" data-testid="wh-new" @click="wForm = newWarehouse()">{{ t('jy.s.add') }}</button></div>
+        <div class="ox-panel-h"><h2>{{ t('jy.s.wh') }}</h2><span class="grow"></span><button v-if="mayEditWarehouses" class="btn small primary" data-testid="wh-new" @click="wForm = newWarehouse()">{{ t('jy.s.add') }}</button></div>
         <div v-for="w in warehouses" :key="w.id" class="item" data-testid="wh-row">
-          <div class="row between"><b>{{ w.name }}</b><button v-if="mayEdit" class="btn small" @click="wForm = { ...w }">{{ t('jy.s.edit') }}</button></div>
+          <div class="row between"><b>{{ w.name }}</b><button v-if="mayEditWarehouses" class="btn small" @click="wForm = { ...w }">{{ t('jy.s.edit') }}</button></div>
           <div class="small">{{ w.contact }} · {{ w.phone }}</div><div class="small muted">{{ w.region }} {{ w.address }} {{ w.postcode }}</div>
           <span v-if="!w.active" class="tag">{{ t('jy.s.off') }}</span>
         </div>

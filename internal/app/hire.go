@@ -439,7 +439,7 @@ func (a *App) checkJob(ctx context.Context, q Querier, st *hireStore, in *JobIn,
 			out.Flags = append(out.Flags, "person_new")
 			out.Held = true
 		}
-		if st.LiveIn {
+		if st.LiveIn || len(hc.LiveIn) > 0 {
 			out.Flags = append(out.Flags, "live_in")
 			out.Held = true
 		}
@@ -1684,8 +1684,13 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 	var langs []byte
 	var country string
 	err := a.DB.QueryRow(ctx, `SELECT `+jobCardCols+jobDetailCols+`, `+jobCountrySQL+`
-		`+jobFromSQL+`WHERE j.id=$1 AND (j.status = 'published' OR EXISTS (SELECT 1 FROM hire_applications x WHERE x.post_id = j.id AND x.customer_id = $2))
-			AND j.status <> 'deleted' AND (j.poster = 'person' OR b.deleted_at IS NULL)`, id, customerID).
+		`+jobFromSQL+`WHERE j.id=$1 AND j.status <> 'deleted' AND (j.poster = 'person' OR b.deleted_at IS NULL)
+			AND (EXISTS (SELECT 1 FROM hire_applications x WHERE x.post_id = j.id AND x.customer_id = $2)
+				OR j.status = 'published'
+					-- a poster the platform stopped, or a closed account: their jobs are gone
+					-- for all but who applied (docs/SECURITY_REVIEW_NEW_MODULES.md R33)
+					AND (j.poster = 'store' AND (b.hire_off_until IS NULL OR b.hire_off_until <= now())
+						OR j.poster = 'person' AND pc.closed_at IS NULL AND (pc.hire_off_until IS NULL OR pc.hire_off_until <= now())))`, id, customerID).
 		Scan(&d.ID, &d.branchID, &d.brandID, &d.Category, &d.Title, &d.Kind, &d.Headcount, &d.PayMin, &d.PayMax, &d.PayUnit, &d.Currency, &d.PayNote,
 			&d.Perks, &langs, &d.Experience, &d.Permit, &d.At, &d.Phase, &d.Status, &d.lat, &d.lng, &d.Store.Name, &d.Store.Address, &d.Store.District,
 			&d.Store.City, &gig, &d.GigHours, &d.Poster, &d.customerID, &d.LiveIn,

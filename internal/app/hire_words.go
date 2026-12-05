@@ -85,6 +85,14 @@ var hireHoldWords = []string{
 	"dailypay", "remotework", "remotejob", "gamingcompany", "model", "massage", "salesagent", "debtcollect", "loanofficer", "clinicaltrial",
 }
 
+// hireLiveInWords: a job where the worker lives in the employer's home. A
+// person's such job waits for the platform's look each time, whether or not
+// the box "住家" was ticked (docs/SECURITY_REVIEW_NEW_MODULES.md R35).
+var hireLiveInWords = []string{
+	"住家", "包住", "包吃住", "管吃住", "管住", "提供住宿", "住雇主家", "同吃同住", "吃住在家", "住在家里",
+	"livein", "liveinhelper", "liveinmaid", "liveinnanny", "staysin", "stayin", "accommodationprovided", "freeaccommodation", "boardandlodging",
+}
+
 // hireCheck is what the checks of a job found (§7.2: the list beside the form).
 type hireCheck struct {
 	Fee     []string
@@ -96,6 +104,8 @@ type hireCheck struct {
 	Banned []string
 	Rule   int
 	Hold   []string
+	// LiveIn: words of living in (a person's job is held for them)
+	LiveIn []string
 }
 
 func (c *hireCheck) blocked() bool {
@@ -137,6 +147,7 @@ func checkJobText(text string) *hireCheck {
 		}
 	}
 	out.Hold = wordsIn(n, hireHoldWords)
+	out.LiveIn = wordsIn(n, hireLiveInWords)
 	return out
 }
 

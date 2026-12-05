@@ -139,7 +139,16 @@ func (in *NewsEditorIn) clean() error {
 		return ErrValidation("the author page's address is 2 to 40 of a-z, 0-9 and -")
 	case utf8.RuneCountInString(in.Bio) > 300:
 		return ErrValidation("the introduction is at most 300 characters")
-	case in.Avatar != "" && !newsImageRe.MatchString(in.Avatar):
+	}
+	return nil
+}
+
+// cleanEditor is clean, and the picture is one of the news's own.
+func (a *App) cleanEditor(in *NewsEditorIn) error {
+	if err := in.clean(); err != nil {
+		return err
+	}
+	if in.Avatar != "" && a.newsImageToken(in.Avatar) == "" {
 		return ErrValidation("the picture is not one uploaded here")
 	}
 	return nil
@@ -173,7 +182,7 @@ func (a *App) NewsEditors(ctx context.Context) ([]NewsEditor, error) {
 // once and never kept in the clear. With Self, the administrator asking gets
 // a byline of their own instead.
 func (a *App) CreateNewsEditor(ctx context.Context, actor AdminActor, in NewsEditorIn) (*NewsEditor, string, error) {
-	if err := in.clean(); err != nil {
+	if err := a.cleanEditor(&in); err != nil {
 		return nil, "", err
 	}
 	pw := ""
@@ -229,7 +238,7 @@ func (a *App) CreateNewsEditor(ctx context.Context, actor AdminActor, in NewsEdi
 // SaveNewsEditor changes a byline, what it may do, or switches the editor
 // off: an editor switched off is signed out at once.
 func (a *App) SaveNewsEditor(ctx context.Context, actor AdminActor, userID int64, in NewsEditorIn) error {
-	if err := in.clean(); err != nil {
+	if err := a.cleanEditor(&in); err != nil {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
@@ -638,7 +647,25 @@ func newsSourceMap(ctx context.Context, q Querier, ids []int64) (map[int64]NewsS
 
 // newsImageRe is the address of a picture of the news: served at
 // /api/v1/images/<token>, or by the CDN under /p/<token>.jpg.
-var newsImageRe = regexp.MustCompile(`^(?:/api/v1/images/|https?://[^\s"'<>]+/p/)([0-9a-f]{16,64})(?:\.jpg)?$`)
+var newsImageRe = regexp.MustCompile(`^(?:/api/v1/images/|https://[^\s"'<>]+/p/)([0-9a-f]{16,64})(?:\.jpg)?$`)
+
+// newsImageToken answers the token of a picture address of the news's own,
+// "" for any other: /api/v1/images/<token>, or <token>.jpg under this site's
+// own CDN. An address on another site is not one, whatever it ends in
+// (docs/SECURITY_REVIEW_NEW_MODULES.md R25).
+func (a *App) newsImageToken(u string) string {
+	m := newsImageRe.FindStringSubmatch(u)
+	switch {
+	case m == nil:
+		return ""
+	case u == imagePath+m[1]:
+		return m[1]
+	}
+	if cdn := a.CDNImages(); cdn != "" && (u == cdn+m[1] || u == cdn+m[1]+".jpg") {
+		return m[1]
+	}
+	return ""
+}
 
 // NewsImage is a picture just uploaded.
 type NewsImage struct {
@@ -687,13 +714,13 @@ func (a *App) SaveNewsImage(ctx context.Context, d NewsDesk, up Upload, w, h int
 }
 
 // newsImageKnown says a picture's address is one of the news's own.
-func newsImageKnown(ctx context.Context, q Querier, u string) (bool, error) {
-	m := newsImageRe.FindStringSubmatch(u)
-	if m == nil {
+func (a *App) newsImageKnown(ctx context.Context, q Querier, u string) (bool, error) {
+	token := a.newsImageToken(u)
+	if token == "" {
 		return false, nil
 	}
 	var ok bool
-	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM news_images WHERE token=$1)`, m[1]).Scan(&ok)
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM news_images WHERE token=$1)`, token).Scan(&ok)
 	return ok, err
 }
 

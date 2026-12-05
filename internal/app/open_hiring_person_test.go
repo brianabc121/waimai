@@ -3,7 +3,9 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -176,6 +178,13 @@ func TestPersonJobPost(t *testing.T) {
 	if liveIn || tj.Status != "published" {
 		t.Fatalf("a tutor does not live in: %v %s", liveIn, tj.Status)
 	}
+	// R35: living in said in the words, the box not ticked, is looked at first too
+	words := m.homeJob("钟点工阿姨")
+	words.Body += "，包吃住，周末休息。"
+	wj := postHome(t, m, who, words)
+	if wj.Status != "pending" || !slices.Contains(wj.Flags, "live_in") {
+		t.Fatalf("live in in the words %+v", wj)
+	}
 
 	// a number not of the country: every job is looked at first where the country says so
 	_, err = testApp.SaveChannelCountry(ctx, adminActor(t), app.ChannelCountry{Code: m.p.cc, JobsOn: true, Market: "open", MarketAge: 16,
@@ -212,7 +221,7 @@ func TestPersonJobPost(t *testing.T) {
 	// "我的招聘" lists them, with the door for the person themself
 	mine, err := testApp.MyHiringJobs(ctx, who)
 	noErr(t, err)
-	if len(mine) != 5 {
+	if len(mine) != 6 {
 		t.Fatalf("mine %d", len(mine))
 	}
 	one, err := testApp.MyHiringJobOf(ctx, who, first.ID)
@@ -457,6 +466,15 @@ func TestPersonHiringStopsAndReports(t *testing.T) {
 	if form.Paused {
 		t.Fatalf("paused by one report after the look")
 	}
+	// R32: a second new account (never ordered) reporting weighs half too:
+	// two new accounts do not pause a person
+	other, _ := customer(t)
+	noErr(t, testApp.ReportHire(ctx, app.Reporter{CustomerID: other}, app.ReportIn{Kind: "job", ID: job.ID, Reason: "scam"}))
+	form, err = testApp.PersonHireFormOf(ctx, who, nil)
+	noErr(t, err)
+	if form.Paused {
+		t.Fatalf("paused by two new accounts' reports")
+	}
 
 	// the platform stops their hiring: the jobs leave, ordering goes on
 	err = testApp.StopPersonHiring(ctx, adminActor(t), who, app.MuteIn{Days: 7})
@@ -464,6 +482,14 @@ func TestPersonHiringStopsAndReports(t *testing.T) {
 	noErr(t, testApp.StopPersonHiring(ctx, adminActor(t), who, app.MuteIn{Days: 7, Rule: 1, Note: "冒充中介"}))
 	if shown() {
 		t.Fatalf("shown while stopped")
+	}
+	// R33: its page is gone too, and its page for search engines says 410
+	_, err = testApp.JobOf(ctx, job.ID, 0, nil, nil)
+	wantCode(t, err, "JOB_NOT_FOUND")
+	head, err := testApp.PageHead(ctx, "", "", fmt.Sprintf("/jobs/%d", job.ID), "zh")
+	noErr(t, err)
+	if head.Status != http.StatusGone {
+		t.Fatalf("search engines' page %d", head.Status)
 	}
 	late := seeker(t)
 	_, err = testApp.Apply(ctx, late, job.ID, app.ApplyIn{PermitOK: true}, uniq("k"))

@@ -10437,5 +10437,7 @@
  "ts.required": "Les administrateurs de la plateforme et les éditeurs d'actualités doivent la garder activée.",
  "ts.again": "Saisissez le code de l'application (ou un code de secours) et votre mot de passe",
  "ts.code_now": "Les 6 chiffres affichés par l'application",
- "ts.code_or_backup": "Code ou code de secours"
+ "ts.code_or_backup": "Code ou code de secours",
+ "sv.err.OTP_DAILY_LIMIT": "Ce numéro a reçu trop de codes aujourd'hui : réessayez demain",
+ "sv.err.OTP_STORE_LIMIT": "La boutique a envoyé trop de codes cette heure-ci : réessayez plus tard"
 }

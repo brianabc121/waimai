@@ -40,6 +40,7 @@ seed:
 # e2e/mapzones.cjs needs the API started with GOOGLE_MAPS_API_KEY=stub (a test map without Google).
 # e2e/seo.cjs needs SEO_NOINDEX=false (a local site keeps out of search engines otherwise).
 # e2e/news2.cjs needs NEWS_FETCH_LOCAL=true (its RSS feed is served on this machine; never on a live site).
+# e2e/geo.cjs needs GEO_TRUST_LOCAL=true (its "ChatGPT-User" reads come from this machine; never on a live site).
 # Single process for local use: API + worker + built frontend on :8080.
 run: build
 	STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true ./bin/api

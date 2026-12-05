@@ -301,7 +301,7 @@ func (a *App) SaveNewsTopic(ctx context.Context, d NewsDesk, id int64, in NewsTo
 			if u == "" {
 				continue
 			}
-			ok, err := newsImageKnown(ctx, a.DB, u)
+			ok, err := a.newsImageKnown(ctx, a.DB, u)
 			if err != nil {
 				return 0, err
 			}

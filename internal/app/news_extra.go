@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/singleflight"
 )
 
 // The rest of the second batch (docs/NEWS_DESIGN.md §13): complaints
@@ -281,6 +282,32 @@ func (a *App) TranslateNews(ctx context.Context, id int64, lang string) (*NewsTr
 	if sameReading(n.Lang, lang) {
 		return nil, ErrValidation("the news is in this language")
 	}
+	if t, err := a.keptNewsTranslation(ctx, id, lang); t != nil || err != nil {
+		return t, err
+	}
+	tr := a.translator()
+	if tr == nil {
+		return nil, Err(http.StatusServiceUnavailable, "TRANSLATE_OFF", "translation is not set up")
+	}
+	// readers who ask at once wait for one translation: only one goes to the
+	// model for a news and a language (docs/SECURITY_REVIEW_NEW_MODULES.md R29)
+	v, err, _ := newsTranslating.Do(fmt.Sprintf("%d/%s", id, lang), func() (any, error) {
+		ctx := context.WithoutCancel(ctx) // the others wait on it too
+		if t, err := a.keptNewsTranslation(ctx, id, lang); t != nil || err != nil {
+			return t, err
+		}
+		return a.translateNewsNow(ctx, tr, n, lang)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*NewsTranslation), nil
+}
+
+var newsTranslating singleflight.Group
+
+// keptNewsTranslation is the translation a reader asked for before, or nil.
+func (a *App) keptNewsTranslation(ctx context.Context, id int64, lang string) (*NewsTranslation, error) {
 	var kept []byte
 	if err := a.DB.QueryRow(ctx, `SELECT tr->$2 FROM news_articles WHERE id=$1`, id, lang).Scan(&kept); err != nil {
 		return nil, err
@@ -291,10 +318,12 @@ func (a *App) TranslateNews(ctx context.Context, id int64, lang string) (*NewsTr
 			return &t, nil
 		}
 	}
-	tr := a.translator()
-	if tr == nil {
-		return nil, Err(http.StatusServiceUnavailable, "TRANSLATE_OFF", "translation is not set up")
-	}
+	return nil, nil
+}
+
+// translateNewsNow asks the model for a news in lang, and keeps it.
+func (a *App) translateNewsNow(ctx context.Context, tr Translator, n *newsRow, lang string) (*NewsTranslation, error) {
+	id := n.ID
 	// what to translate, in order: the title, the lead, the text, the lines
 	texts := []string{n.Title, n.Dek}
 	for _, b := range n.Body {

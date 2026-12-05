@@ -146,7 +146,7 @@ defineExpose({ load })
       <div class="muted small">{{ chosenText(!!r.it.svc?.staff_chosen) }}<template v-if="r.it.svc?.resource_name"> · {{ r.it.svc.resource_name }}</template>
         <template v-if="r.it.svc?.wait_from"> · {{ t('bk.wait', { from: hm(r.it.svc.wait_from, r.o.timezone), to: hm(r.it.svc.wait_to, r.o.timezone) }) }}</template></div>
       <div v-if="isHome(r.o)" class="home small" data-testid="msd-home">
-        <b>{{ t('hv.at_home') }}</b> {{ r.o.address_line }}<template v-if="r.o.address_unit"> · {{ r.o.address_unit }}</template>
+        <b>{{ t('hv.at_home') }}</b> {{ r.o.address_line || '—' }}<template v-if="r.o.address_unit"> · {{ r.o.address_unit }}</template>
         <div v-if="r.o.address_note" class="muted">{{ r.o.address_note }}</div>
         <a v-if="mapLink(r.o.dest_lat, r.o.dest_lng, r.o.address_line)" :href="mapLink(r.o.dest_lat, r.o.dest_lng, r.o.address_line)" target="_blank" rel="noopener">{{ t('hv.navigate') }} ›</a>
       </div>

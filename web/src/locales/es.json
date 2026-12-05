@@ -10437,5 +10437,7 @@
  "ts.required": "Los administradores de la plataforma y los editores de noticias deben tenerlo siempre activado.",
  "ts.again": "Introduce el código de la app (o un código de respaldo) y tu contraseña",
  "ts.code_now": "Los 6 dígitos que muestra la app",
- "ts.code_or_backup": "Código o código de respaldo"
+ "ts.code_or_backup": "Código o código de respaldo",
+ "sv.err.OTP_DAILY_LIMIT": "Este número ya recibió demasiados códigos hoy: inténtalo mañana",
+ "sv.err.OTP_STORE_LIMIT": "La tienda ha enviado demasiados códigos esta hora: inténtalo más tarde"
 }

@@ -356,8 +356,15 @@ func checkCustomerTime(b *Branch, start time.Time, home bool) error {
 	return nil
 }
 
+// guest drops from a guest's own booking what only staff say (review R6):
+// their note, a walk-in, whom it is for, putting it in where it clashes.
+func (in *BookingInput) guest() {
+	in.StaffNote, in.WalkIn, in.Force, in.BrandID, in.Member = "", false, false, 0, MemberInput{}
+}
+
 // EstimateBooking is what a guest's booking would cost, on the store's page.
 func (a *App) EstimateBooking(ctx context.Context, slug, phone string, in BookingInput) (*BookingEstimate, error) {
+	in.guest()
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
 		return nil, err
@@ -716,6 +723,7 @@ func customerAheadOK(ctx context.Context, q Querier, branchID int64, phone strin
 // from the signed-in customer. A retry with the same key returns the same
 // order.
 func (a *App) Book(ctx context.Context, slug, phone, idemKey string, in BookingInput) (*BookedOrder, error) {
+	in.guest()
 	if idemKey == "" || len(idemKey) > 100 {
 		return nil, ErrValidation("Idempotency-Key header is required")
 	}

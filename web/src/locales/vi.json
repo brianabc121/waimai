@@ -10437,5 +10437,7 @@
  "ts.required": "Quản trị viên nền tảng và biên tập viên tin tức phải luôn bật.",
  "ts.again": "Nhập mã từ ứng dụng (hoặc mã dự phòng) và mật khẩu",
  "ts.code_now": "6 số ứng dụng hiển thị",
- "ts.code_or_backup": "Mã hoặc mã dự phòng"
+ "ts.code_or_backup": "Mã hoặc mã dự phòng",
+ "sv.err.OTP_DAILY_LIMIT": "Số này đã nhận quá nhiều mã hôm nay, hãy thử lại vào ngày mai",
+ "sv.err.OTP_STORE_LIMIT": "Cửa hàng đã gửi quá nhiều mã trong giờ này, hãy thử lại sau"
 }

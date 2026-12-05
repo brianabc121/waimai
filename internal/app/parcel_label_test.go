@@ -67,6 +67,16 @@ func TestParcelLabelRead(t *testing.T) {
 	if len(r.Matches) == 0 || r.Matches[0].Mark != c.mark || r.Matches[0].Name != "" || r.Matches[0].Phone4 != "" || r.Read.Phone != "" {
 		t.Fatalf("a partner: %+v %+v", r.Read, r.Matches)
 	}
+	// R20: and found by the mark only, never by a phone or a name written on a paper
+	if !slices.Equal(r.Matches[0].Why, []string{"mark"}) {
+		t.Fatalf("a partner's match by %v", r.Matches[0].Why)
+	}
+	partner := app.ParcelScope{Warehouse: true, WarehouseID: s.wh, Partner: true}
+	r, err = stub.ReadParcelLabel(ctx, s.branchID, nobody.ID, partner, jpeg("NAME=Ken PHONE=138****"+p4+" NO=ZT1"), s.staff)
+	noErr(t, err)
+	if len(r.Matches) != 0 {
+		t.Fatalf("a partner found members by a name and a phone: %+v", r.Matches)
+	}
 
 	// a name alone; a picture that is no label
 	r, err = stub.ReadParcelLabel(ctx, s.branchID, nobody.ID, app.ParcelScope{}, jpeg("NAME=Ken"), s.staff)

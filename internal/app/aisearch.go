@@ -3,14 +3,22 @@ package app
 // AI 搜索第一批“看得见” (docs/GEO_DESIGN.md §5): which AI assistant a
 // customer came from (the order's came_ai, the visits counted by the day),
 // which crawlers read the pages, and what the back offices show of it.
-// Only numbers by the day are kept: no address, no IP, nobody. The crawler
+// Only numbers by the day are kept: no address, no IP, nobody (the day's
+// addresses stay in memory, to count a visit to a store once each). The crawler
 // gets the same page as everybody else; knowing it is only for counting.
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -158,10 +166,161 @@ type GeoTally struct {
 	visits map[geoVisitKey]int64
 	bots   map[geoBotKey]*geoBotCell
 	now    func() time.Time
+	// trusted are the addresses each AI reading for someone publishes
+	// (geoBotLists); a store's count takes a read only from one of them
+	trusted map[string][]netip.Prefix
+	// local: this machine is trusted as every AI (the browser tests)
+	local bool
+	// the day's counting for stores: the addresses a visit came from, how
+	// many each store got (docs/SECURITY_REVIEW_NEW_MODULES.md R34)
+	day      string
+	seen     map[string]struct{}
+	brandDay map[string]int
 }
 
 func (a *App) NewGeoTally(logf func(string, ...any)) *GeoTally {
-	return &GeoTally{app: a, logf: logf, visits: map[geoVisitKey]int64{}, bots: map[geoBotKey]*geoBotCell{}, now: time.Now}
+	return &GeoTally{app: a, logf: logf, visits: map[geoVisitKey]int64{}, bots: map[geoBotKey]*geoBotCell{}, now: time.Now,
+		trusted: map[string][]netip.Prefix{}, seen: map[string]struct{}{}, brandDay: map[string]int{}}
+}
+
+// geoBotLists are where the AIs that read a page for someone publish the
+// addresses they read from. The name in a User-Agent is anyone's to write:
+// a store's "AI 助手来过" counts a read only from one of these addresses,
+// and an AI without a list is counted for the platform only (R34).
+var geoBotLists = map[string]string{
+	"ChatGPT-User":    "https://openai.com/chatgpt-user.json",
+	"Claude-User":     "https://claude.com/crawling/bots.json",
+	"Perplexity-User": "https://www.perplexity.ai/perplexity-user.json",
+	"DuckAssistBot":   "https://duckduckgo.com/duckassistbot.json",
+	"MistralAI-User":  "https://mistral.ai/mistralai-user-ips.json",
+}
+
+const (
+	// geoListsEvery: how often the lists are read again
+	geoListsEvery = 24 * time.Hour
+	// geoBrandDayMax: what a store's page counts a day at most, of reads and
+	// of visits each; geoSeenMax the addresses kept for the day
+	geoBrandDayMax = 500
+	geoSeenMax     = 200000
+)
+
+// Trust sets the addresses an AI reads from, as prefixes (203.0.113.0/24).
+func (g *GeoTally) Trust(bot string, prefixes ...string) error {
+	list := make([]netip.Prefix, 0, len(prefixes))
+	for _, p := range prefixes {
+		x, err := netip.ParsePrefix(strings.TrimSpace(p))
+		if err != nil {
+			return err
+		}
+		list = append(list, x.Masked())
+	}
+	g.mu.Lock()
+	g.trusted[bot] = list
+	g.mu.Unlock()
+	return nil
+}
+
+// TrustLocal takes this machine's requests named as an AI reader for the
+// AI's (GEO_TRUST_LOCAL, the browser tests only).
+func (g *GeoTally) TrustLocal() {
+	g.mu.Lock()
+	g.local = true
+	g.mu.Unlock()
+}
+
+// trustedIP says ip is one the bot publishes; under g.mu.
+func (g *GeoTally) trustedIP(bot, ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	if g.local && a.IsLoopback() {
+		return true
+	}
+	for _, p := range g.trusted[bot] {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// forBrand says a read or a visit counts for the store's page: under the
+// day's most, and, once, each address a day (once ""); under g.mu.
+func (g *GeoTally) forBrand(day, what string, brand int64, once string) bool {
+	if g.day != day {
+		g.day, g.seen, g.brandDay = day, map[string]struct{}{}, map[string]int{}
+	}
+	bk := what + "\x00" + strconv.FormatInt(brand, 10)
+	if g.brandDay[bk] >= geoBrandDayMax {
+		return false
+	}
+	if once != "" {
+		k := bk + "\x00" + once
+		if _, ok := g.seen[k]; ok || len(g.seen) >= geoSeenMax {
+			return false
+		}
+		g.seen[k] = struct{}{}
+	}
+	g.brandDay[bk]++
+	return true
+}
+
+// readLists reads the addresses the AIs publish; a list that cannot be read
+// keeps the one read before.
+func (g *GeoTally) readLists(ctx context.Context) {
+	// the addresses are ours, not anyone's to give: the ordinary client
+	c := &http.Client{Timeout: 20 * time.Second}
+	defer c.CloseIdleConnections()
+	for bot, u := range geoBotLists {
+		list, err := readGeoList(ctx, c, u)
+		if err == nil && len(list) == 0 {
+			err = errors.New("no addresses")
+		}
+		if err != nil {
+			g.logf("geo: the addresses of %s: %v", bot, err)
+			continue
+		}
+		if err := g.Trust(bot, list...); err != nil {
+			g.logf("geo: the addresses of %s: %v", bot, err)
+		}
+	}
+}
+
+// readGeoList reads a list in the form the search engines use:
+// {"prefixes": [{"ipv4Prefix": "…"}, {"ipv6Prefix": "…"}]}.
+func readGeoList(ctx context.Context, c *http.Client, u string) ([]string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
+	}
+	var doc struct {
+		Prefixes []struct {
+			V4 string `json:"ipv4Prefix"`
+			V6 string `json:"ipv6Prefix"`
+		} `json:"prefixes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&doc); err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, p := range doc.Prefixes {
+		for _, x := range []string{p.V4, p.V6} {
+			if _, err := netip.ParsePrefix(x); err == nil {
+				out = append(out, x)
+			}
+		}
+	}
+	return out, nil
 }
 
 // geoFlush is how often the counts are written.
@@ -170,8 +329,8 @@ const geoFlush = time.Minute
 // NotePage counts a public page answered with status: a crawler's read, or
 // a visit an AI assistant sent (a person's GET, not a crawler's). kind and
 // brandID are the page's (PageHead.Kind, BrandID); rawURI is the address
-// asked for, with its query.
-func (g *GeoTally) NotePage(method, kind string, brandID int64, status int, ua, referer, rawURI string) {
+// asked for, with its query; ip the address that asked.
+func (g *GeoTally) NotePage(method, kind string, brandID int64, status int, ua, referer, rawURI, ip string) {
 	if g == nil {
 		return
 	}
@@ -179,7 +338,7 @@ func (g *GeoTally) NotePage(method, kind string, brandID int64, status int, ua, 
 		kind = "other"
 	}
 	if bot := BotOf(ua); bot != nil {
-		g.noteBot(bot, kind, brandID, status)
+		g.noteBot(bot, kind, brandID, status, ip)
 		return
 	}
 	if method != "GET" || status != 200 {
@@ -195,8 +354,13 @@ func (g *GeoTally) NotePage(method, kind string, brandID int64, status int, ua, 
 	}
 	k := geoVisitKey{day: g.now().UTC().Format(time.DateOnly), ai: ai, kind: kind, brand: brandID}
 	g.mu.Lock()
+	defer g.mu.Unlock()
+	// a store's: once an address a day from each AI, so many a day at most;
+	// the link of an AI is anyone's to copy (R34)
+	if brandID != 0 && !g.forBrand(k.day, "visit", brandID, ai+"\x00"+ip) {
+		return
+	}
 	g.visits[k]++
-	g.mu.Unlock()
 }
 
 // NoteCrawl counts a crawler's read of robots.txt or a sitemap (kind).
@@ -205,18 +369,21 @@ func (g *GeoTally) NoteCrawl(kind string, status int, ua string) {
 		return
 	}
 	if bot := BotOf(ua); bot != nil {
-		g.noteBot(bot, kind, 0, status)
+		g.noteBot(bot, kind, 0, status, "")
 	}
 }
 
-func (g *GeoTally) noteBot(bot *GeoBot, kind string, brandID int64, status int) {
-	// the store is kept for the AIs reading for someone (the store's "AI 助手来过")
-	if bot.Class != "user" {
+func (g *GeoTally) noteBot(bot *GeoBot, kind string, brandID int64, status int, ip string) {
+	now := g.now()
+	day := now.UTC().Format(time.DateOnly)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	// the store is kept for the AIs reading for someone (the store's "AI 助手来过"),
+	// from the addresses the AI publishes and so many a day at most (R34)
+	if bot.Class != "user" || brandID != 0 && (!g.trustedIP(bot.Name, ip) || !g.forBrand(day, "read", brandID, "")) {
 		brandID = 0
 	}
-	now := g.now()
-	k := geoBotKey{day: now.UTC().Format(time.DateOnly), bot: bot.Name, class: bot.Class, kind: kind, brand: brandID, status: status}
-	g.mu.Lock()
+	k := geoBotKey{day: day, bot: bot.Name, class: bot.Class, kind: kind, brand: brandID, status: status}
 	c := g.bots[k]
 	if c == nil {
 		c = &geoBotCell{}
@@ -224,7 +391,6 @@ func (g *GeoTally) noteBot(bot *GeoBot, kind string, brandID int64, status int) 
 	}
 	c.n++
 	c.last = now
-	g.mu.Unlock()
 }
 
 // Flush writes what was counted since the last flush; a day's row gets the
@@ -261,8 +427,13 @@ func (g *GeoTally) Run(ctx context.Context) {
 	}
 	tick := time.NewTicker(geoFlush)
 	defer tick.Stop()
+	lists := time.NewTicker(geoListsEvery)
+	defer lists.Stop()
+	go g.readLists(ctx)
 	for {
 		select {
+		case <-lists.C:
+			go g.readLists(ctx)
 		case <-ctx.Done():
 			last, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			if err := g.Flush(last); err != nil {

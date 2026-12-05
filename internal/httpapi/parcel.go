@@ -79,7 +79,8 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		out, err := s.App.ParcelWarehouses(c, bid)
 		reply(c, gin.H{"warehouses": out}, err)
 	}))
-	auth.POST(b+"/warehouses", s.withBranch(pParcelLines, func(c *gin.Context, bid int64) {
+	// the warehouses are the merchant's, for all its stores: its owners change them (review R19)
+	auth.POST(b+"/warehouses", s.withBranch(pOwner, func(c *gin.Context, bid int64) {
 		var in app.ParcelWarehouse
 		if !bind(c, &in) {
 			return
@@ -87,7 +88,7 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		out, err := s.App.SaveParcelWarehouse(c, bid, 0, in, staffActor(c))
 		reply(c, out, err)
 	}))
-	auth.PUT(b+"/warehouses/:id", s.withBranch(pParcelLines, func(c *gin.Context, bid int64) {
+	auth.PUT(b+"/warehouses/:id", s.withBranch(pOwner, func(c *gin.Context, bid int64) {
 		var in app.ParcelWarehouse
 		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
 			out, err := s.App.SaveParcelWarehouse(c, bid, id, in, staffActor(c))
@@ -264,6 +265,15 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 	}))
 	auth.GET(b+"/photos/:id", s.withBranch(pParcelRead, func(c *gin.Context, bid int64) {
 		if id, ok := s.scopedID(c, bid, "id", "photo"); ok {
+			// a claim's photos are for who handles claims (review R17)
+			claim, err := s.App.ParcelPhotoOfClaim(c, bid, id)
+			if err != nil {
+				fail(c, err)
+				return
+			}
+			if claim && !allowed(c, bid, pParcelClaims) {
+				return
+			}
 			f, err := s.App.StoreParcelPhoto(c, bid, id)
 			sendFile(c, f, err, "private, max-age=300", "private, no-store")
 		}

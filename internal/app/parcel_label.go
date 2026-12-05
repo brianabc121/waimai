@@ -252,7 +252,10 @@ func (a *App) ReadParcelLabel(ctx context.Context, branchID, parcelID int64, sc 
 	}
 	out.Read = read
 	if read.Kind == "label" {
-		if out.Matches, err = a.labelMatches(ctx, branchID, read, about.MarkCodes); err != nil {
+		// a partner's warehouse finds a member by the mark only: by a phone or a
+		// name a photo of any paper with one on it would answer whose mark it
+		// is (docs/SECURITY_REVIEW_NEW_MODULES.md R20)
+		if out.Matches, err = a.labelMatches(ctx, branchID, read, about.MarkCodes, sc.Partner); err != nil {
 			return nil, err
 		}
 	}
@@ -276,8 +279,8 @@ func (a *App) ReadParcelLabel(ctx context.Context, branchID, parcelID int64, sc 
 // labelMatches are the store's members a label may be, best first: the
 // mark (on its own, or one of the store's mark codes and its number in the
 // receiver's name), the phone (the whole number, or its last four when the
-// rest is masked) and the name.
-func (a *App) labelMatches(ctx context.Context, branchID int64, read *LabelRead, codes []string) ([]LabelMatch, error) {
+// rest is masked) and the name; marksOnly, the mark only.
+func (a *App) labelMatches(ctx context.Context, branchID int64, read *LabelRead, codes []string, marksOnly bool) ([]LabelMatch, error) {
 	score := map[int64]int{}
 	why := map[int64][]string{}
 	add := func(id int64, w string, n int) {
@@ -321,6 +324,9 @@ func (a *App) labelMatches(ctx context.Context, branchID int64, read *LabelRead,
 			return nil, err
 		}
 		add(m.ID, "mark", 4)
+	}
+	if marksOnly {
+		read = &LabelRead{}
 	}
 	// the phone: digits only; a masked number keeps its last four
 	digits := strings.Map(func(r rune) rune {

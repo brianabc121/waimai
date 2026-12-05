@@ -78,7 +78,24 @@ CREATE TABLE admin_view_alerts (
     PRIMARY KEY (user_id, hour)
 );
 
+-- The codes stores text to sell a card or top up an account, per number
+-- (docs/SECURITY_REVIEW_NEW_MODULES.md R9: how often a store may text one).
+CREATE INDEX wallet_verifications_phone ON wallet_verifications (phone, created_at DESC);
+
+-- An address's readings of the day, when nobody signed in reads (R26: at
+-- most so many count).
+CREATE INDEX news_seen_who ON news_seen (who, day);
+-- a link passed on, opened: once a reader a day for each code, apart from
+-- the reading (one address is one reader, but each link was opened)
+ALTER TABLE news_seen DROP CONSTRAINT news_seen_kind_check,
+    ADD CONSTRAINT news_seen_kind_check CHECK (kind IN ('read', 'done', 'open'));
+
 -- +goose Down
+DELETE FROM news_seen WHERE kind = 'open';
+ALTER TABLE news_seen DROP CONSTRAINT news_seen_kind_check,
+    ADD CONSTRAINT news_seen_kind_check CHECK (kind IN ('read', 'done'));
+DROP INDEX news_seen_who;
+DROP INDEX wallet_verifications_phone;
 DROP TABLE admin_view_alerts;
 DROP TABLE admin_view_logs;
 ALTER TABLE sessions DROP COLUMN seen_at;

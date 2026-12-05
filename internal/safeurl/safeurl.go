@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 )
 
 // Local reports whether host (without a port) is this machine, a name on the
@@ -65,3 +66,59 @@ func hostOnly(hostport string) string {
 
 // LocalHostPort is Local for a host that may carry a port (host:5432).
 func LocalHostPort(hostport string) bool { return Local(hostOnly(hostport)) }
+
+// notPublic are the ranges that are not the internet (IANA special-purpose
+// registries): carrier-grade NAT (100.64.0.0/10, where some clouds keep
+// their metadata service), benchmarking, documentation, IPv4 inside IPv6
+// (NAT64, 6to4, Teredo) and the like, besides what net.IP already names.
+var notPublic = func() []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range []string{
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24",
+		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+		"::/128", "::1/128", "::/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64",
+		"2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10", "fec0::/10",
+	} {
+		out = append(out, netip.MustParsePrefix(s))
+	}
+	return out
+}()
+
+// Public reports whether ip is an address on the internet: not this
+// machine, a private or link-local network, multicast or a reserved range.
+// Servers that fetch an address someone else gave (news sources, push
+// endpoints) connect only to these.
+func Public(ip net.IP) bool {
+	a, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	a = a.Unmap()
+	if a.IsLoopback() || a.IsPrivate() || a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
+		a.IsMulticast() || a.IsInterfaceLocalMulticast() || a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+		return false
+	}
+	for _, p := range notPublic {
+		if p.Contains(a) {
+			return false
+		}
+	}
+	return true
+}
+
+// ErrNotPublic is what a guarded dialer answers for an address that is not
+// Public. Say only "cannot be reached" to whoever gave the address: the
+// address a name resolved to inside the network is not theirs to learn.
+var ErrNotPublic = fmt.Errorf("the address cannot be reached")
+
+// DialGuard is a net.Dialer Control that refuses addresses that are not Public.
+func DialGuard(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return ErrNotPublic
+	}
+	if ip := net.ParseIP(host); ip == nil || !Public(ip) {
+		return ErrNotPublic
+	}
+	return nil
+}

@@ -43,6 +43,9 @@ func (c Config) ProductionProblems() []string {
 	if c.NewsFetchLocal {
 		out = append(out, "NEWS_FETCH_LOCAL=true lets the news reader fetch from this server's own network: tests only")
 	}
+	if c.GeoTrustLocal {
+		out = append(out, "GEO_TRUST_LOCAL=true counts this machine's requests as the AIs' reads: tests only")
+	}
 	for _, s := range []struct{ key, v string }{
 		{"GOOGLE_MAPS_API_KEY", c.GoogleMapsKey}, {"GOOGLE_ROUTES_API_KEY", c.GoogleRoutesKey},
 		{"MENU_VISION_MODEL", c.MenuVisionModel}, {"TRACK17_KEY", c.Track17Key},

@@ -10437,5 +10437,7 @@
 "ts.required":"平台管理員和新聞編輯必須開啟，不能關閉。",
 "ts.again":"請輸入驗證器上的驗證碼（或一個備用碼）和密碼",
 "ts.code_now":"App 顯示的 6 位數字",
-"ts.code_or_backup":"驗證碼或備用碼"
+"ts.code_or_backup":"驗證碼或備用碼",
+"sv.err.OTP_DAILY_LIMIT":"這個號碼今天收到的驗證碼太多了，明天再試",
+"sv.err.OTP_STORE_LIMIT":"本店這一小時發的驗證碼太多了，請稍後再試"
 }
