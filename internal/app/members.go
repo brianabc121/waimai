@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,8 @@ type Member struct {
 	Note      string     `json:"note"`
 	ExpiresAt *time.Time `json:"expires_at"`
 	CreatedAt time.Time  `json:"created_at"`
+	// PinSource says who put the pin of the address where it is (see PinSources).
+	PinSource string `json:"pin_source"`
 	// Stats is only filled in when one member is looked up.
 	Stats *MemberStats `json:"stats,omitempty"`
 }
@@ -80,15 +83,25 @@ type MemberInput struct {
 	Lat         *float64 `json:"lat"`
 	Lng         *float64 `json:"lng"`
 	Note        string   `json:"note"`
+	// PinSource: who put the pin where it is (PinSources); '' without a pin.
+	PinSource string `json:"pin_source"`
 }
 
+// PinSources are who can have put an address's pin where it is
+// (docs/MANUAL_ADDRESS_DESIGN.md 14.1): an address this phone had before, a
+// place of the address book, one the store delivered to before, a Google
+// suggestion, a location the customer sent (pasted in, or a card in the
+// chat), one the customer confirmed on a location link, staff on the map,
+// and where the rider was at the door.
+var PinSources = []string{"mine", "book", "store", "google", "paste", "chat", "link", "staff", "rider"}
+
 const memberCols = `id, brand_id, member_no, status, phone, name, source, contact, address_line, address_unit, address_note,
-	lat, lng, note, expires_at, created_at, place_name, place_id`
+	lat, lng, note, expires_at, created_at, place_name, place_id, pin_source`
 
 func scanMember(row interface{ Scan(...any) error }) (*Member, error) {
 	m := &Member{}
 	err := row.Scan(&m.ID, &m.BrandID, &m.No, &m.Status, &m.Phone, &m.Name, &m.Source, &m.Contact, &m.AddressLine,
-		&m.AddressUnit, &m.AddressNote, &m.Lat, &m.Lng, &m.Note, &m.ExpiresAt, &m.CreatedAt, &m.PlaceName, &m.PlaceID)
+		&m.AddressUnit, &m.AddressNote, &m.Lat, &m.Lng, &m.Note, &m.ExpiresAt, &m.CreatedAt, &m.PlaceName, &m.PlaceID, &m.PinSource)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -127,6 +140,12 @@ func (in *MemberInput) clean(delivery bool) error {
 	if len([]rune(in.Name)) > 80 || len([]rune(in.Contact)) > 80 || len([]rune(in.AddressLine)) > 300 ||
 		len([]rune(in.AddressUnit)) > 100 || len([]rune(in.AddressNote)) > 300 || len([]rune(in.Note)) > 300 {
 		return ErrValidation("text too long")
+	}
+	if in.Lat == nil {
+		in.PinSource = ""
+	} else if !slices.Contains(PinSources, in.PinSource) {
+		// a pin from before anyone said who put it there: staff did
+		in.PinSource = "staff"
 	}
 	var err error
 	in.PlaceName, in.PlaceID, err = cleanPlace(in.AddressLine, in.PlaceName, in.PlaceID)
@@ -306,15 +325,16 @@ func upsertMember(ctx context.Context, tx pgx.Tx, branchID, brandID, staffID int
 		}
 	}
 	m, err := scanMember(tx.QueryRow(ctx, `INSERT INTO store_members (branch_id, member_no, status, phone, name, source,
-			contact, address_line, address_unit, address_note, lat, lng, note, created_by, brand_id, place_name, place_id)
-		VALUES ($1,$2,'active',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13, 0),$14,$15,$16)
+			contact, address_line, address_unit, address_note, lat, lng, note, created_by, brand_id, place_name, place_id, pin_source)
+		VALUES ($1,$2,'active',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13, 0),$14,$15,$16,$17)
 		ON CONFLICT (brand_id, member_no) DO UPDATE SET status='active', expires_at=NULL, phone=EXCLUDED.phone,
 			name=EXCLUDED.name, source=EXCLUDED.source, contact=EXCLUDED.contact,
 			address_line=EXCLUDED.address_line, address_unit=EXCLUDED.address_unit,
 			address_note=EXCLUDED.address_note, lat=EXCLUDED.lat, lng=EXCLUDED.lng, note=EXCLUDED.note,
-			place_name=EXCLUDED.place_name, place_id=EXCLUDED.place_id, updated_at=now()
+			place_name=EXCLUDED.place_name, place_id=EXCLUDED.place_id, updated_at=now(),
+			pin_source=`+keptPin("store_members")+`
 		RETURNING `+memberCols, branchID, in.No, in.Phone, in.Name, in.Source, in.Contact, in.AddressLine,
-		in.AddressUnit, in.AddressNote, in.Lat, in.Lng, in.Note, staffID, brandID, in.PlaceName, in.PlaceID))
+		in.AddressUnit, in.AddressNote, in.Lat, in.Lng, in.Note, staffID, brandID, in.PlaceName, in.PlaceID, in.PinSource))
 	if err != nil {
 		return nil, err
 	}
@@ -564,8 +584,12 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		addrLine, addrUnit, addrNote := m.AddressLine, m.AddressUnit, m.AddressNote
 		placeName, placeID := m.PlaceName, m.PlaceID
 		var lat, lng *float64
+		pinSource := ""
 		if cur.ServiceType == "delivery" {
 			lat, lng = m.Lat, m.Lng
+			if lat != nil {
+				pinSource = m.PinSource
+			}
 		} else {
 			addrLine, addrUnit, addrNote, placeName, placeID = "", "", "", "", ""
 		}
@@ -579,11 +603,11 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			service_charge, tax_amount, tax_inclusive, tax_rate_bp, discount, total, payment_method, accept_deadline,
 			promotion_id, promotion_name, promotion_name_en, scheduled_for, release_at, dest_lat, dest_lng,
 			zone_distance_m, contact_phone, contact_wechat, contact_line, contact_whatsapp,
-			member_id, order_source, placed_by, staff_note, brand_id, brand_name, place_name, place_id)
+			member_id, order_source, placed_by, staff_note, brand_id, brand_name, place_name, place_id, pin_source)
 			VALUES ($1,$2,$3,$4,$5,$6,'staff',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
 				now() + make_interval(mins => $27), NULLIF($28, 0), $29, $30,
 				$31::timestamptz, $31::timestamptz - make_interval(mins => $32), $33, $34, $35, $36, $37, $38, $39,
-				$40, $41, NULLIF($42, 0), $43, $44, $45, $46, $47)
+				$40, $41, NULLIF($42, 0), $43, $44, $45, $46, $47, $48)
 			RETURNING id`,
 			b.MerchantID, b.ID, publicNo, pickupCode, hashToken(token), nonce, cur.ServiceType, m.Name, phone,
 			cur.ZoneID, cur.ZoneName, addrLine, addrUnit, addrNote, strings.TrimSpace(in.Note), b.Currency,
@@ -591,7 +615,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,
 			t.PromotionNameEn, cur.ScheduledFor, b.PrepMinutes, lat, lng, cur.ZoneDistanceM,
 			phone, wechat, line, whatsapp, m.ID, m.Source, actor.ID, strings.TrimSpace(in.StaffNote), brand.ID, brand.Name,
-			placeName, placeID).Scan(&orderID)
+			placeName, placeID, pinSource).Scan(&orderID)
 		if err != nil {
 			return wrap("insert order", err)
 		}

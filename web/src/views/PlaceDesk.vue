@@ -15,9 +15,12 @@ import { money, t } from '../i18n'
 import { mapsKey, parseLatLng, storeScope, type Place } from '../maps'
 import { hintPlace, nearbyAddresses, ownAddresses } from '../addressSuggest'
 import { around as aroundList, chooseFirst, NEARBY_FEW } from '../placeList'
-import type { LatLng, View } from '../geo'
+import { fmtDist, plane, labelPoint, type LatLng, type View } from '../geo'
 import type { Picked } from '../picked'
+import type { Zone } from '../types'
+import { metres, zoneAt } from '../manualAddress'
 import MapCanvas from './MapCanvas.vue'
+import './manual/strings'
 
 const props = defineProps<{
   // the store whose delivery is asked about; without one nothing is said about delivery
@@ -30,6 +33,11 @@ const props = defineProps<{
   keepable?: boolean
   // region: also say which country and region the point is in
   region?: boolean
+  // The order desk (docs/MANUAL_ADDRESS_DESIGN.md §8): the words staff typed
+  // are searched at once; the store's delivery areas are drawn and the one
+  // the pin is in named (staff only); side: the map fills the space it is
+  // given, the search floats on it; firm: the pin cannot stay on the store.
+  query?: string; zones?: Zone[]; side?: boolean; firm?: boolean
 }>()
 const emit = defineEmits<{ done: [p: Picked, terms: DeliveryTerms | null]; close: []; pickup: [] }>()
 
@@ -50,13 +58,19 @@ const more = ref(false)
 let kept: Place | null = props.name ? { label: props.name } : null
 let settleTimer = 0, typeTimer = 0, seq = 0, listSeq = 0
 
-onMounted(async () => { key.value = await mapsKey() })
-onBeforeUnmount(() => { clearTimeout(settleTimer); clearTimeout(typeTimer) })
+const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
+onMounted(async () => {
+  if (props.side) window.addEventListener('keydown', esc)
+  key.value = await mapsKey()
+})
+onBeforeUnmount(() => { clearTimeout(settleTimer); clearTimeout(typeTimer); window.removeEventListener('keydown', esc) })
 
 // Searches stay in the store's country and look near the store first: nobody
 // orders from a store in Manila to an address in New York.
 async function mapReady() {
   moved()
+  // the words typed in the address box are looked up at once (§8)
+  if (props.query?.trim() && !q.value) { q.value = props.query.trim(); startAt = !props.start; onType() }
   if (!props.shop || !map.value) return
   const s = await storeScope(props.shop, p => map.value?.resolve(p) ?? Promise.resolve(null))
   map.value?.scope(s)
@@ -83,6 +97,8 @@ async function settled() {
   if (!typing.value) await around(p)
 }
 let following = false
+// startAt: the pin goes to the first of our places found for the typed words (§8), once
+let startAt = false
 async function check(p: LatLng) {
   if (!props.slug) return
   const n = ++seq
@@ -126,7 +142,13 @@ function onType() {
     // typed coordinates are a point, not words to look up
     const ours = parseLatLng(text) ? [] : (await ownAddresses({ q: text, slug: props.slug, near: at.value })).map(hintPlace).filter(p => p.at)
     if (n !== listSeq) return
-    if (ours.length) { looking.value = false; list.value = ours; chosen.value = null; more.value = true; return }
+    if (ours.length) {
+      looking.value = false; list.value = ours; chosen.value = null; more.value = true
+      if (startAt && ours[0].at) { following = true; map.value?.setView({ center: ours[0].at, zoom: Math.max(17, map.value.view.zoom) }) }
+      startAt = false
+      return
+    }
+    startAt = false
     const found = await map.value!.suggest(text).catch(() => [] as Place[])
     if (n !== listSeq) return
     looking.value = false
@@ -172,7 +194,17 @@ function locateMe() {
 }
 
 const blocked = computed(() => !!props.slug && !props.keepable && (!terms.value || !terms.value.deliverable))
-const ready = computed(() => !!at.value && !!chosen.value && !typing.value && !checking.value && !blocked.value)
+// Staff only: the area the pin is in, and how far it is from the store.
+const zoneHere = computed(() => props.zones && at.value ? zoneAt(props.zones, at.value) : null)
+const fromShop = computed(() => props.shop && at.value ? metres([props.shop.lat, props.shop.lng], at.value) : null)
+// still on the store: nobody has put the pin where the customer is yet (§8)
+const onShop = computed(() => !!props.firm && fromShop.value != null && fromShop.value < 30)
+const ready = computed(() => !!at.value && !!chosen.value && !typing.value && !checking.value && !blocked.value && !onShop.value)
+// the areas as drawn on the map, with their names where they read best
+const rings = computed(() => (props.zones ?? []).filter(z => z.active && z.polygon.length >= 3).map(z => {
+  const p = plane(z.polygon[0]), mid = p.from(labelPoint(p.ring(z.polygon)))
+  return { z, mid: mid as LatLng }
+}))
 const resolving = ref(false)
 async function done() {
   if (!ready.value || !at.value || !chosen.value || resolving.value) return
@@ -191,10 +223,16 @@ const state = computed(() => checking.value || !terms.value ? 'checking' : terms
 </script>
 
 <template>
-  <div class="ppick" :class="{ embedded }" data-testid="picker">
-    <div v-if="!embedded" class="pp-head"><button class="pp-back" :aria-label="t('back')" data-testid="pin-back" @click="emit('close')"><span class="rtl-flip">‹</span></button><b>{{ t('pp.title') }}</b></div>
+  <div class="ppick" :class="{ embedded, side }" data-testid="picker">
+    <div v-if="!embedded" class="pp-head"><button v-if="!side" class="pp-back" :aria-label="t('back')" data-testid="pin-back" @click="emit('close')"><span class="rtl-flip">‹</span></button><b>{{ t('pp.title') }}</b>
+      <button v-if="side" type="button" class="btn small pp-close" data-testid="pin-close" @click="emit('close')">{{ t('mad.back_items') }}</button></div>
     <MapCanvas v-if="key" ref="map" class="pp-map" :maps-key="key" :initial="initial" data-testid="pin-map" @ready="mapReady">
       <template #default="{ px }">
+        <g v-for="r in rings" :key="r.z.id" data-testid="pin-zone">
+          <polygon :points="r.z.polygon.map(c => { const p = px(c); return p.x + ',' + p.y }).join(' ')" :fill="r.z.color || '#2a78d6'" fill-opacity="0.06"
+            :stroke="r.z.color || '#2a78d6'" stroke-width="1.5" stroke-dasharray="6 4" />
+          <text :x="px(r.mid).x" :y="px(r.mid).y" text-anchor="middle" font-size="12" font-weight="700" :fill="r.z.color || '#2a78d6'" stroke="#fff" stroke-width="3" paint-order="stroke">{{ r.z.name }} · {{ money(r.z.fee, currency) }}</text>
+        </g>
         <g v-if="shop" :transform="`translate(${px([shop.lat, shop.lng]).x} ${px([shop.lat, shop.lng]).y})`">
           <path d="M0 0C-3 -9 -11 -13 -11 -22A11 11 0 1 1 11 -22C11 -13 3 -9 0 0Z" fill="#d9480f" stroke="#fff" stroke-width="2" />
           <text y="15" text-anchor="middle" font-size="11.5" font-weight="700" fill="#b93a08" stroke="#fff" stroke-width="3" paint-order="stroke">{{ shop.name }}</text>
@@ -205,7 +243,7 @@ const state = computed(() => checking.value || !terms.value ? 'checking' : terms
           <ellipse cx="0" cy="1" rx="9" ry="3" fill="#000" opacity="0.25" />
           <path d="M0 0C-4 -12 -15 -17 -15 -26A15 15 0 1 1 15 -26C15 -17 4 -12 0 0Z" :fill="state === 'out' ? '#b42318' : '#1d4ed8'" stroke="#fff" stroke-width="2" /><circle cy="-26" r="5" fill="#fff" />
         </svg>
-        <div class="pp-tip">{{ t('pp.drag') }}</div>
+        <div class="pp-tip" :class="{ warn: onShop }">{{ onShop ? t('mad.move_off') : t('pp.drag') }}</div>
         <button type="button" class="mapc-float pp-me" :title="t('pp.me')" :aria-label="t('pp.me')" @click="locateMe">◎</button>
       </template>
     </MapCanvas>
@@ -220,19 +258,22 @@ const state = computed(() => checking.value || !terms.value ? 'checking' : terms
       <template v-if="slug">
         <div v-if="failed" class="banner bad small">{{ t('pp.failed') }} <button class="btn link" @click="at && check(at)">{{ t('retry') }}</button></div>
         <div v-else-if="!terms" class="pp-terms muted">{{ t('pp.checking') }}</div>
+        <div v-else-if="terms.deliverable && zones" class="pp-terms in" :style="{ opacity: checking ? 0.55 : 1 }" data-testid="pin-result" :data-state="state">
+          <b data-testid="pin-zone-name">{{ zoneHere?.name ?? t('pp.can') }}</b> · {{ t('vo.delivery_fee') }} {{ money(terms.fee, currency) }}<template v-if="fromShop != null"> · {{ t('mad.from_store', { d: fmtDist(fromShop) }) }}</template>
+        </div>
         <div v-else-if="terms.deliverable" class="pp-terms in" :style="{ opacity: checking ? 0.55 : 1 }" data-testid="pin-result" :data-state="state">
           <b>{{ t('pp.can') }}</b>
           <div class="small muted">{{ t('pp.terms', { fee: money(terms.fee, currency), min: money(terms.min_order, currency) }) }}<template v-if="terms.eta_minutes">{{ t('pp.eta', { n: terms.eta_minutes }) }}</template></div>
         </div>
         <div v-else class="pp-terms out" :style="{ opacity: checking ? 0.55 : 1 }" data-testid="pin-result" :data-state="state">
-          <b>{{ t('pp.cannot') }}</b>
-          <div class="small">{{ t(keepable ? 'pp.cannot_keep' : 'pp.cannot_hint') }}</div>
+          <b>{{ t('pp.cannot') }}</b><template v-if="zones && fromShop != null"> · {{ t('mad.from_store', { d: fmtDist(fromShop) }) }}</template>
+          <div class="small">{{ t(zones ? 'mad.out_fee' : keepable ? 'pp.cannot_keep' : 'pp.cannot_hint') }}</div>
           <button v-if="pickup" type="button" class="btn small" style="margin-top:8px" data-testid="pin-pickup" @click="emit('pickup')">{{ t('pp.to_pickup') }}</button>
         </div>
       </template>
       <div class="pp-listhd">
         <span class="muted">📍 {{ t(typing ? 'pp.results' : 'pp.nearby') }}</span>
-        <button type="button" class="btn primary small" :disabled="!ready || resolving" data-testid="pin-confirm" @click="done">{{ t('pp.done') }}</button>
+        <button type="button" class="btn primary small" :disabled="!ready || resolving" data-testid="pin-confirm" @click="done">{{ t(firm ? 'mad.here' : 'pp.done') }}</button>
       </div>
       <div class="pp-list" data-testid="pin-list">
         <div v-if="looking && !list.length" class="muted pp-empty">{{ t('pp.looking') }}</div>
@@ -259,6 +300,7 @@ const state = computed(() => checking.value || !terms.value ? 'checking' : terms
 .pp-map { height: 38vh; min-height: 220px; max-height: 360px; flex: none; position: relative; }
 .ppick.embedded .pp-map { height: 300px; }
 .pp-tip { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: rgba(31, 35, 40, .88); color: #fff; font-size: 12.5px; padding: 5px 12px; border-radius: 16px; white-space: nowrap; pointer-events: none; z-index: 2; }
+.pp-tip.warn { background: #b42318; }
 .pp-me { inset-inline-end: 12px; bottom: 30px; width: 40px; height: 40px; border-radius: 50%; border: 0; cursor: pointer; font-size: 18px; color: var(--brand); }
 .pp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 0; }
 .pp-search { display: flex; align-items: center; gap: 8px; background: #f1f2f4; border-radius: 22px; height: 44px; padding: 0 14px; flex: none; }
@@ -279,4 +321,15 @@ const state = computed(() => checking.value || !terms.value ? 'checking' : terms
 .pp-place .tick { color: var(--brand); font-size: 18px; font-weight: 700; }
 .pp-place.on { background: var(--brand-soft); }
 .pp-more { color: var(--brand); font-weight: 600; font-size: 14.5px; }
+/* side: the map fills the space, the search and the list float on its left (§8) */
+/* the page places it (absolute, over the item list); its parts are placed inside it */
+.ppick.side .pp-head { padding-inline-start: 16px; }
+.ppick.side .pp-head b { margin-inline-end: 0; text-align: start; }
+/* the tip sits over the pin, clear of the floating list */
+.ppick.side .pp-tip { left: calc(50% + 22px); top: calc(50% - 52px); transform: none; }
+.pp-close { white-space: nowrap; }
+.ppick.side .pp-map { position: absolute; inset: 53px 0 0 0; height: auto; max-height: none; }
+.ppick.side .pp-body { position: absolute; inset-inline-start: 12px; top: 65px; width: 340px; max-width: calc(100% - 24px); max-height: calc(100% - 90px);
+  padding: 10px 10px 0; background: #fff; border-radius: 12px; box-shadow: 0 6px 22px rgba(60, 30, 10, .2); z-index: 3; }
+.ppick.side .pp-list { margin: 0 -10px; max-height: 50vh; }
 </style>

@@ -74,7 +74,7 @@ async function ask(page, words) {
   expect(g, 'en', 'the geocoder is asked in the language of the store\'s country')
   await page.screenshot({ path: `${SHOTS}/pn1-weak.png` })
   await page.click(`${tid('mo-google')} >> nth=0`)
-  await page.waitForSelector('.okc')
+  await page.waitForSelector(tid('mo-check'))
   expect((await addr.inputValue()).startsWith('trump tower, Makati Ave, Makati City'), true, 'the address keeps the typed name: ' + await addr.inputValue())
   step('with Places off the desk warns, and "trump tower" stays in front of the street the geocoder gives')
 
@@ -97,7 +97,7 @@ async function ask(page, words) {
   expect(q, 'en/ph', 'suggestions are asked in the country\'s language, though the browser is Chinese')
   await page.screenshot({ path: `${SHOTS}/pn2-places.png` })
   await page.click(`${tid('mo-google')} >> nth=0`)
-  await page.waitForSelector('.okc')
+  await page.waitForSelector(tid('mo-check'))
   expect(await addr.inputValue(), 'trump tower, 1 Kalayaan Ave, Poblacion, Makati (en)', 'name, then the full street address in the language asked for')
   const d = await page.evaluate(() => window.__fakeAsked.details.at(-1))
   expect(d.id + '/' + d.language + '/' + d.fields.join(), 'place-1/en/location,formattedAddress,types', 'what is read of the chosen place')

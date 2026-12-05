@@ -134,6 +134,13 @@ type AddressHint struct {
 	BookID    int64 `json:"book_id,omitempty"`
 	Popular   bool  `json:"popular,omitempty"`
 	DistanceM *int  `json:"distance_m,omitempty"`
+	// Staff only (docs/MANUAL_ADDRESS_DESIGN.md §12): how far the pin is from
+	// the store, how many orders went there (the store's own, or the
+	// region's for a place of the book), and who put the pin where it is
+	// (PinSources; '' when nobody said).
+	StoreM *int   `json:"store_m,omitempty"`
+	Uses   int    `json:"uses,omitempty"`
+	Pin    string `json:"pin,omitempty"`
 }
 
 // deskAddresses lists, for what staff typed: the phone's own addresses, then
@@ -154,42 +161,48 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT line, unit, note, lat, lng, mine, addr_key(line), pname, pid FROM (
-			SELECT DISTINCT ON (addr_key(line)) line, unit, note, lat, lng, mine, at, pname, pid FROM (
+	rows, err := a.DB.Query(ctx, `SELECT line, unit, note, lat, lng, mine, addr_key(line), pname, pid, pin FROM (
+			SELECT DISTINCT ON (addr_key(line)) line, unit, note, lat, lng, mine, at, pname, pid, pin FROM (
 				SELECT address_line AS line, address_unit AS unit, address_note AS note, dest_lat AS lat, dest_lng AS lng,
-					($3 <> '' AND customer_phone = $3 AND brand_id = $4) AS mine, created_at AS at, place_name AS pname, place_id AS pid
+					($3 <> '' AND customer_phone = $3 AND brand_id = $4) AS mine, created_at AS at, place_name AS pname, place_id AS pid,
+					pin_source AS pin
 				FROM orders WHERE branch_id=$1 AND service_type='delivery' AND address_line <> ''
 					AND ($2 = '' OR address_line ILIKE $5 OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
 				UNION ALL
-				SELECT address_line, address_unit, address_note, lat, lng, ($3 <> '' AND phone = $3), updated_at, place_name, place_id
+				SELECT address_line, address_unit, address_note, lat, lng, ($3 <> '' AND phone = $3), updated_at, place_name, place_id,
+					pin_source
 				FROM store_members WHERE brand_id=$4 AND address_line <> '' AND `+liveMember+`
 					AND ($2 = '' OR address_line ILIKE $5 OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
 				UNION ALL
 				SELECT a.address_line, a.address_unit, a.address_note, a.lat, a.lng, ($3 <> '' AND m.phone = $3), a.last_used_at,
-					a.place_name, a.place_id
+					a.place_name, a.place_id, a.pin_source
 				FROM store_member_addresses a JOIN store_members m ON m.id = a.member_id
 				WHERE m.brand_id=$4 AND `+liveMember+` AND ($2 = '' OR a.address_line ILIKE $5
 					OR addr_key(a.address_line) LIKE '%' || addr_key($2) || '%')
 			) x WHERE addr_key(line) <> '' AND ($2 <> '' OR mine)
-			ORDER BY addr_key(line), mine DESC, at DESC
+			ORDER BY addr_key(line), mine DESC, (lat IS NOT NULL) DESC, at DESC
 		) y ORDER BY mine DESC, at DESC LIMIT 12`, branchID, q, phone, brandID, like(q))
 	if err != nil {
 		return nil, err
 	}
 	var mine, store []AddressHint
 	seen := map[string]bool{}
-	var keys []string
+	var keys, mineKeys []string
 	for rows.Next() {
 		var h AddressHint
 		var key string
-		if err := rows.Scan(&h.Line, &h.Unit, &h.Note, &h.Lat, &h.Lng, &h.Mine, &key, &h.PlaceName, &h.PlaceID); err != nil {
+		if err := rows.Scan(&h.Line, &h.Unit, &h.Note, &h.Lat, &h.Lng, &h.Mine, &key, &h.PlaceName, &h.PlaceID, &h.Pin); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if h.Lat == nil {
+			h.Pin = ""
 		}
 		if h.Mine {
 			h.Kind = "mine"
 			seen[key] = true
 			mine = append(mine, h)
+			mineKeys = append(mineKeys, key)
 		} else {
 			h.Kind = "store"
 			keys = append(keys, key)
@@ -201,9 +214,10 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 		return nil, err
 	}
 	if len(mine) > 4 {
-		mine = mine[:4]
+		mine, mineKeys = mine[:4], mineKeys[:4]
 	}
 	out := mine
+	outKeys := append([]string{}, mineKeys...)
 	if q != "" {
 		r := branchRegion(b)
 		book, err := searchBook(ctx, a.DB, bookScope{Region: &r}, q, 6)
@@ -216,7 +230,9 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 			}
 			seen[x.key] = true
 			lat, lng := x.Lat, x.Lng
-			out = append(out, AddressHint{Line: x.Line, Lat: &lat, Lng: &lng, Kind: "book", PlaceName: x.PlaceName, PlaceID: x.PlaceID})
+			out = append(out, AddressHint{Line: x.Line, Lat: &lat, Lng: &lng, Kind: "book", PlaceName: x.PlaceName, PlaceID: x.PlaceID,
+				BookID: x.ID, Uses: x.Uses, Pin: "book"})
+			outKeys = append(outKeys, "")
 		}
 	}
 	for i, h := range store {
@@ -226,10 +242,14 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 		if !seen[keys[i]] {
 			seen[keys[i]] = true
 			out = append(out, h)
+			outKeys = append(outKeys, keys[i])
 		}
 	}
 	if out == nil {
 		out = []AddressHint{}
+	}
+	if err := a.deskUses(ctx, branchID, out, outKeys); err != nil {
+		return nil, err
 	}
 	zones, err := loadZones(ctx, a.DB, branchID, true)
 	if err != nil {
@@ -244,6 +264,51 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 			fee := hit.Zone.Fee
 			h.ZoneName, h.Fee = hit.Zone.Name, &fee
 		}
+		if b.Lat != nil && b.Lng != nil {
+			m := int(math.Round(metresBetween(LatLng{*b.Lat, *b.Lng}, LatLng{*h.Lat, *h.Lng})))
+			h.StoreM = &m
+		}
 	}
 	return out, nil
+}
+
+// deskUses counts, for the store's own addresses offered (keys, "" for a
+// place of the book, which has its own count), the orders the store took
+// to each that were not turned down.
+func (a *App) deskUses(ctx context.Context, branchID int64, out []AddressHint, keys []string) error {
+	ask := []string{}
+	for _, k := range keys {
+		if k != "" {
+			ask = append(ask, k)
+		}
+	}
+	if len(ask) == 0 {
+		return nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT addr_key(address_line), count(*) FROM orders
+		WHERE branch_id=$1 AND service_type='delivery' AND acceptance_status NOT IN ('rejected','cancelled')
+			AND addr_key(address_line) = ANY($2) GROUP BY 1`, branchID, ask)
+	if err != nil {
+		return err
+	}
+	n := map[string]int{}
+	for rows.Next() {
+		var k string
+		var c int
+		if err := rows.Scan(&k, &c); err != nil {
+			rows.Close()
+			return err
+		}
+		n[k] = c
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i, k := range keys {
+		if k != "" {
+			out[i].Uses = n[k]
+		}
+	}
+	return nil
 }

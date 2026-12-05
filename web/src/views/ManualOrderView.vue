@@ -11,18 +11,25 @@ import { latest, stableKey } from '../retry'
 import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { can, currentRole, session } from '../session'
 import { dialOf, e164, localDigits, splitPhone } from '../dial'
-import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, OptionGroup, Order, PayOptions, Quote, Storefront, StoreMember, Totals } from '../types'
+import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, OptionGroup, Order, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import ApproveDialog from './ApproveDialog.vue'
 import { channelName, pctText } from '../checkout'
 import { addonErr, addonNo, batchSource, batchTitle, itemsByBatch } from '../addon'
 import { presetList } from './dine/strings'
 import type { Picked } from '../picked'
-import { googleMapsLink, joined, mapsKey, suggestPlaces, type Place } from '../maps'
+import { googleMapsLink, joined, mapsKey, placeName as streetAt, suggestPlaces, type Place } from '../maps'
 import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
+import { findMapLink, readMapUrl } from '../mapLinks'
+import { asName, parsePaste } from '../pasteParse'
+import { titled } from '../addresses'
+import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
+import { fmtDist, type LatLng } from '../geo'
 import AddrText from './AddrText.vue'
+import AddrCheck from './manual/AddrCheck.vue'
 import './manualStrings'
+import './manual/strings'
 import './dine/strings'
 import NotePicker from './NotePicker.vue'
 import { cartTags, itemNote, presets, toggleTag } from '../notes'
@@ -74,6 +81,8 @@ onMounted(async () => {
   if (!appendId) await loadStore(brandPick.value)
   if (store.value && !store.value.branch.delivery_enabled && store.value.branch.pickup_enabled) service.value = 'pickup'
   try { payOpts.value = await get<PayOptions>(`${base}/pay-options`) } catch { /* only cash on delivery */ }
+  // the areas with their outlines, for the map and the check card (staff only)
+  if (!appendId) deskZones.value = await get<{ zones: Zone[] }>(`${base}/desk-zones`).then(r => r.zones).catch(() => [])
 })
 watch(brandPick, v => { if (!appendId) void loadStore(v) })
 
@@ -258,7 +267,9 @@ const f = reactive({ no: 0, status: '' as '' | 'temp' | 'active', expires: null 
   // The place the address is, when it is one known by name: the leading part of the line, and Google's id of it
   // ("View" opens that place). The id goes with the pin once the address is retyped; the name stays while the
   // line still starts with it.
-  placeName: '', placeId: '' })
+  placeName: '', placeId: '',
+  // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
+  pin: '' as PinSource })
 const stats = ref<StoreMember['stats'] | null>(null)
 const memberQ = ref(''), memberHits = ref<StoreMember[]>([]), memberAt = ref(0), memberOpen = ref(false)
 const memberMsg = ref<'' | 'found' | 'not_found'>('')
@@ -286,7 +297,9 @@ function fill(x: StoreMember) {
   const sp = splitPhone(x.phone)
   Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at, name: x.name, source: x.source, contact: x.contact,
     line: x.address_line, unit: x.address_unit, addrNote: x.address_note, lat: x.lat, lng: x.lng, note: x.note, placeName: x.place_name ?? '', placeId: x.place_id ?? '',
+    pin: x.lat != null ? (x.pin_source || 'mine') as PinSource : '',
     phone: sp && sp.dial === dial.value ? sp.local : x.phone })
+  wrongAddr.value = false
   stats.value = x.stats ?? null
   showNo(x.no)
   if (f.line) feeOverride.value = null
@@ -321,19 +334,20 @@ async function newMember() {
   } catch (e) { error.value = errText(e) }
 }
 function clearMember() {
-  Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '' })
+  Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '', pin: '' })
   stats.value = null; memberQ.value = ''; memberMsg.value = ''
+  wrongAddr.value = false; chatLoc.value = null
 }
 const now = ref(Date.now())
 const clock = window.setInterval(() => (now.value = Date.now()), 20000)
-onBeforeUnmount(() => { clearInterval(clock); clearTimeout(hintTimer); clearTimeout(autoTimer) })
+onBeforeUnmount(() => { clearInterval(clock); clearTimeout(hintTimer); clearTimeout(autoTimer); clearTimeout(chatTimer) })
 const minutesLeft = computed(() => f.expires ? Math.max(0, Math.ceil((new Date(f.expires).getTime() - now.value) / 60000)) : 0)
 
 const phoneE164 = computed(() => f.phone.trim().startsWith('+') ? '+' + f.phone.replace(/\D/g, '') : f.phone.trim() ? e164(dial.value, f.phone) : '')
 const memberBody = () => ({ no: f.no, phone: phoneE164.value, name: f.name, source: f.source, contact: f.contact,
   address_line: service.value === 'delivery' || f.line ? f.line : '', address_unit: f.unit, address_note: f.addrNote,
   place_name: f.placeName, place_id: f.placeId,
-  lat: f.lat, lng: f.lng, note: f.note })
+  lat: f.lat, lng: f.lng, note: f.note, pin_source: f.lat != null ? f.pin : '' })
 const saved = ref(false)
 async function saveMember() {
   error.value = ''
@@ -379,17 +393,17 @@ const rows = computed<Row[]>(() => {
 const hintAt = ref(-1)
 function lineInput() {
   // a typed address is no longer where the pin is
-  f.lat = f.lng = null; f.placeId = ''
+  f.lat = f.lng = null; f.placeId = ''; f.pin = ''
   if (!keepsName(f.line, f.placeName)) f.placeName = ''
   gq.list = []; gq.asked = ''; gq.weak = false; hintAt.value = -1
   clearTimeout(hintTimer); clearTimeout(autoTimer)
   hintTimer = window.setTimeout(loadHints, 250)
 }
 async function loadHints() {
-  const n = ++hintSeq
+  const n = ++hintSeq, asked = f.line
   const addresses = await ownAddresses({ q: f.line, desk: bid, brand: brandPick.value, phone: phoneE164.value })
   if (n !== hintSeq) return
-  hints.value = addresses
+  hints.value = addresses; hintsFor.value = asked
   // only while the address is still being typed in
   hintsOpen.value = document.activeElement?.getAttribute('data-testid') === 'mo-address'
   clearTimeout(autoTimer)
@@ -410,7 +424,7 @@ async function loadGoogle() {
 }
 function useHint(h: AddressHint) {
   Object.assign(f, { line: h.line, unit: h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
-    placeName: h.place_name ?? '', placeId: h.place_id ?? '' })
+    placeName: h.place_name ?? '', placeId: h.place_id ?? '', pin: h.lat != null ? (h.pin || h.kind || 'store') as PinSource : '' })
   hintsOpen.value = false
 }
 async function useGoogle(p: Place) {
@@ -423,6 +437,7 @@ async function useGoogle(p: Place) {
   f.line = joined(p.label, full?.address || p.detail || '').slice(0, 300)
   f.lat = at ? at[0] : null; f.lng = at ? at[1] : null
   f.placeId = at ? full?.id || p.id || '' : ''
+  f.pin = at ? 'google' : ''
   // a suggestion with a second line is a place by name; a bare street address is not
   f.placeName = (full?.address || p.detail) && keepsName(f.line, p.label) ? p.label : ''
   gq.list = []; gq.asked = ''; gq.weak = false
@@ -459,12 +474,135 @@ const later = (fn: () => void) => setTimeout(fn, 150)
 const closeHints = () => later(() => (hintsOpen.value = false))
 const origin = location.origin
 function picked(p: Picked) {
-  f.lat = p.lat; f.lng = p.lng; f.placeId = ''
+  // the map opened on the pin and was confirmed as it was: it is still whoever's it was
+  const same = f.lat != null && f.lng != null && !!f.pin && metres([f.lat, f.lng], [p.lat, p.lng]) < 3
+  if (!same) {
+    f.lat = p.lat; f.lng = p.lng; f.placeId = ''
+    // staff put it there; a place Google named is still Google's guess
+    f.pin = p.place_id ? 'google' : 'staff'
+  }
   if (!f.line.trim()) {
     f.line = joined(p.name, p.address)
     f.placeName = p.address && keepsName(f.line, p.name) ? p.name : ''
   }
   picking.value = false
+}
+
+// ---------- an address nobody here knows (docs/MANUAL_ADDRESS_DESIGN.md) ----------
+const deskZones = ref<Zone[]>([])
+const shopAt = computed<LatLng | null>(() => store.value?.branch.lat != null && store.value.branch.lng != null ? [store.value.branch.lat, store.value.branch.lng] : null)
+// hintsFor: the words the list was last asked for; wrongAddr: staff said none of it is right
+const hintsFor = ref(''), wrongAddr = ref(false)
+// §4: four letters typed, and nothing of ours knows them; or staff said so
+const newAddr = computed(() => service.value === 'delivery' && !appendId && !listMode.value && f.lat == null && (wrongAddr.value || !!chatLoc.value ||
+  ([...f.line.trim()].length >= 4 && hintsFor.value === f.line && !hints.value.length)))
+// The map opens where the pin is, else where this number had it last, else at the store.
+const mapStart = computed(() => {
+  if (f.lat != null && f.lng != null) return { lat: f.lat, lng: f.lng }
+  const h = hints.value.find(x => x.kind === 'mine' && x.lat != null && x.lng != null)
+  return h ? { lat: h.lat!, lng: h.lng! } : null
+})
+function notThese() { hintsOpen.value = false; wrongAddr.value = true }
+function openMap() { hintsOpen.value = false; picking.value = true }
+
+// The location the customer sent the store in its chat today (§6, Q6).
+interface ChatLoc { lat: number; lng: number; acc?: number; name?: string; addr?: string; note?: string; at: string }
+const chatLoc = ref<ChatLoc | null>(null)
+let chatTimer = 0
+watch(phoneE164, ph => {
+  clearTimeout(chatTimer)
+  chatLoc.value = null
+  if (appendId || ph.replace(/\D/g, '').length < 7) return
+  chatTimer = window.setTimeout(async () => {
+    const r = await get<{ location: ChatLoc | null }>(`${base}/chat-location?phone=${encodeURIComponent(ph)}`).catch(() => ({ location: null }))
+    if (phoneE164.value === ph) chatLoc.value = r.location
+  }, 400)
+})
+const chatAgo = computed(() => chatLoc.value ? Math.max(1, Math.round((now.value - new Date(chatLoc.value.at).getTime()) / 60000)) : 0)
+function useChat() {
+  const l = chatLoc.value
+  if (!l) return
+  void pinTo([l.lat, l.lng], 'chat', l.name || l.addr || '')
+  if (!f.addrNote && l.note) f.addrNote = l.note
+  chatLoc.value = null
+}
+
+// pinTo puts the pin where the customer said: the words typed stay; with
+// none, the place's name, else the street there (asked of Google once).
+async function pinTo(at: LatLng, pin: PinSource, name = '') {
+  // a list still on its way would open again over the check card
+  clearTimeout(hintTimer); clearTimeout(autoTimer); hintSeq++
+  hintsOpen.value = false; wrongAddr.value = false; picking.value = false
+  f.lat = at[0]; f.lng = at[1]; f.placeId = ''; f.pin = pin
+  if (!f.line.trim()) {
+    if (name) { f.line = name.slice(0, 300); f.placeName = keepsName(f.line, name) ? name : '' }
+    else {
+      const k = mapKey.value
+      f.line = (k ? await streetAt(k, at).catch(() => '') : '') || `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`
+    }
+  }
+}
+
+// §6: what staff paste into the address box. A location (a map link, coordinates, a
+// Plus Code) puts the pin there; a whole message also gives the name, number, unit and note.
+const pasting = ref(false)
+async function addrPaste(e: ClipboardEvent) {
+  if (service.value !== 'delivery') return
+  const text = e.clipboardData?.getData('text') ?? ''
+  const found = findMapLink(text, shopAt.value)
+  if (!found && !text.includes('\n')) return
+  e.preventDefault()
+  const got: string[] = []
+  const p = parsePaste(found ? found.rest : text, dial.value)
+  // the link says where: a lone line like "王小姐" is who, not the address
+  const who = found && p.address && !p.name ? asName(p.address) : null
+  if (who) Object.assign(p, who, { address: '' })
+  if (p.phone && !f.phone.trim()) { const sp = splitPhone(p.phone); f.phone = sp && sp.dial === dial.value ? sp.local : p.phone; got.push(t('mad.got.phone')) }
+  if (p.name && !f.name.trim()) { f.name = titled(p.name, p.title || undefined); got.push(t('mad.got.name')) }
+  if (p.unit && !f.unit.trim()) { f.unit = p.unit.slice(0, 100); got.push(t('mad.got.unit')) }
+  if (p.note && !f.addrNote.trim()) f.addrNote = p.note.slice(0, 300)
+  if (p.address) { f.line = p.address.slice(0, 300); f.placeName = ''; f.placeId = '' }
+  let at = found?.at, name = found?.name ?? ''
+  if (found?.short) {
+    pasting.value = true
+    try {
+      const r = await post<{ url: string }>(`${base}/map-link`, { url: found.short })
+      const g = readMapUrl(r.url)
+      at = g?.at; name = g?.name ?? ''
+    } catch { /* said below */ }
+    pasting.value = false
+  }
+  if (at) {
+    f.line = p.address ? f.line : ''
+    await pinTo(at, 'paste', name)
+    got.unshift(t(found?.plus ? 'mad.got.plus' : found?.link ? 'mad.got.link' : 'mad.got.point'))
+  } else if (found) {
+    // a link with only a name: look it up, for staff to choose (§6)
+    f.lat = f.lng = null; f.pin = ''
+    if (!p.address && name) f.line = name.slice(0, 300)
+    flash(t('mad.link_no_point'))
+    void nextTick(() => { document.querySelector<HTMLTextAreaElement>('[data-testid=mo-address]')?.focus(); lineInput() })
+    return
+  } else if (p.address) lineInput()
+  if (got.length) flash(t('mad.got', { s: got.join(t('mad.sep')) }))
+}
+
+// What the check card says (§9): how far, which area, whether it looks like the wrong town.
+const pinZone = computed(() => f.lat != null && f.lng != null && !listMode.value ? zoneAt(deskZones.value, [f.lat, f.lng]) : null)
+const fromShop = computed(() => f.lat != null && f.lng != null && shopAt.value ? metres(shopAt.value, [f.lat, f.lng]) : null)
+const tooFar = computed(() => {
+  const lim = shopAt.value && !listMode.value ? farLimit(deskZones.value, shopAt.value) : null
+  return lim != null && fromShop.value != null && fromShop.value > lim
+})
+const hintOut = (h: AddressHint) => h.lat != null && !h.zone_name && !listMode.value
+// "距店 1.2 公里 · B 区 · 送过 3 次", or "不在配送区" where no area takes it
+function hintFacts(h: AddressHint): { text: string; id?: string }[] {
+  const out: { text: string; id?: string }[] = []
+  if (h.store_m != null) out.push({ text: t('mad.from_store', { d: fmtDist(h.store_m) }) })
+  if (h.zone_name) out.push({ text: h.zone_name })
+  else if (hintOut(h)) out.push({ text: t('mad.out'), id: 'mo-hint-out' })
+  if (h.uses) out.push({ text: t('mad.uses', { n: h.uses }) })
+  return out
 }
 function adjustFee() {
   const v = prompt(t('vo.fee_prompt'), feeOverride.value != null ? String(feeOverride.value / 100) : '')
@@ -759,6 +897,10 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
         <div v-if="noteLine.note.trim() && !noteMatch(noteLine)" class="muted small np-foot">{{ t('nt.enter_note', { s: noteLine.note.trim() }) }}</div>
       </div>
       <section class="order">
+        <PlaceDesk v-if="picking && store" class="mo-picker" :slug="store.branch.slug" :currency="cur" :start="mapStart"
+          :name="f.lat != null ? f.line : ''" :query="f.lat == null ? f.line : ''" :zones="listMode ? undefined : deskZones" side firm
+          :shop="store.branch.lat != null && store.branch.lng != null ? { lat: store.branch.lat, lng: store.branch.lng, name: store.branch.name, country: store.branch.country_code } : null"
+          keepable @done="picked" @close="picking = false" />
         <div class="thead"><span>{{ t('vo.col.no') }}</span><span>{{ t('vo.col.item') }}</span><span class="c">{{ t('vo.col.qty') }}</span>
           <span class="r">{{ t('vo.col.price') }}</span><span class="r">{{ t('vo.col.sum') }}</span><span>{{ t('vo.col.note') }}</span><span></span></div>
         <div class="rows" data-testid="mo-lines">
@@ -910,7 +1052,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 
           <div class="sec"><span class="k">{{ t('vo.address') }} <i v-if="service === 'delivery'" class="req">*</i></span>
             <div class="btnrow rel">
-              <button class="btn blue" :disabled="service === 'pickup'" data-testid="mo-map" @click="picking = true">{{ t('vo.open_map') }}</button>
+              <button class="btn blue" :disabled="service === 'pickup'" data-testid="mo-map" @click="openMap">{{ t('mad.find_map') }}</button>
               <button class="btn blue" :class="{ on: feeOverride != null }" :disabled="service === 'pickup'" data-testid="mo-fee" @click="adjustFee">{{ t('vo.fee_adjust') }}</button>
               <button class="btn blue" :class="{ on: service === 'pickup' }" data-testid="mo-pickup"
                 @click="service = service === 'pickup' ? 'delivery' : 'pickup'">{{ service === 'pickup' ? t('vo.delivery') : t('vo.pickup') }}</button>
@@ -936,7 +1078,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   <option :value="null">{{ t('vo.unknown') }}</option>
                   <option v-for="z in store?.zones ?? []" :key="z.id" :value="z.id">{{ mn(z) }} · {{ m(z.fee) }}</option>
                 </select>
-                <span v-else class="tag" :class="{ bad: quote?.zone_name }">{{ quote?.zone_name || t('vo.unknown') }}</span>
+                <span v-else class="tag" :class="{ bad: quote?.zone_name }" data-testid="mo-zone">{{ quote?.zone_name || t('vo.unknown') }}</span>
                 {{ t('vo.delivery_fee') }} <span class="tag">{{ feeText }}<template v-if="feeOverride != null"> · {{ t('vo.fee_set') }}</template></span>
                 <template v-if="promo">{{ t('vo.promo') }} <span class="tag bad">{{ promo }}</span></template>
               </div>
@@ -945,26 +1087,44 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
               <div class="grow stack0">
                 <div class="addrbox">
                   <textarea v-model="f.line" class="inp ta" rows="2" data-testid="mo-address" maxlength="300" :placeholder="t('vo.addr_ph')"
-                    @input="lineInput" @focus="loadHints" @blur="closeHints" @keydown="addrKey"></textarea>
+                    @input="lineInput" @focus="loadHints" @blur="closeHints" @keydown="addrKey" @paste="addrPaste"></textarea>
                   <a class="btn blue addrview" :class="{ off: f.lat == null }" data-testid="mo-view" target="_blank" rel="noopener"
                     :href="viewLink(f.lat, f.lng, f.placeId) || undefined" :title="f.lat == null ? t('vo.view_none') : t('vo.view_hint')"
                     @mousedown.prevent @click="f.lat == null && $event.preventDefault()">{{ t('vo.view') }}</a>
                 </div>
-                <div v-if="f.placeName" class="placetag" data-testid="mo-place-name"><span class="tag">{{ t('vo.place_tag') }}</span><b>{{ f.placeName }}</b>
-                  <span v-if="placeStreet" class="muted small">{{ placeStreet }}</span></div>
+                <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.link_opening') }}</div>
+                <div v-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">
+                  <b class="nc-h">⚠ {{ t('mad.new_title') }}</b>
+                  <button v-if="chatLoc" type="button" class="btn primary small nc-chat" data-testid="mo-use-chat" @click="useChat">📍 {{ t('mad.use_chat', { n: chatAgo }) }}</button>
+                  <div class="nc-acts">
+                    <button type="button" class="btn small" :class="{ primary: !chatLoc }" data-testid="mo-new-map" @click="openMap">🗺 {{ t('mad.find_map') }}</button>
+                  </div>
+                  <div class="small nc-hint">{{ t('mad.paste_hint') }}</div>
+                </div>
+                <AddrCheck v-else-if="f.lat != null && f.lng != null" :at="[f.lat, f.lng]" :shop="shopAt" :map-key="mapKey"
+                  :place-name="f.placeName" :title="addrParts({ address_line: f.line, place_name: f.placeName }).name || f.line" :street="placeStreet"
+                  :from-shop="fromShop" :zone-name="listMode ? '' : quote?.zone_name || pinZone?.name || ''" :fee="quote ? feeText : pinZone ? m(pinZone.fee) : ''"
+                  :out="!listMode && feeOverride == null && deskZones.length > 0 && !pinZone" :far="tooFar" :pin="f.pin"
+                  :view="viewLink(f.lat, f.lng, f.placeId)" @move="openMap" />
                 <input v-model="f.unit" class="inp" :class="{ ask: askUnit }" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" />
                 <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
-                <div class="small" :class="f.lat != null ? 'okc' : 'muted'">{{ f.lat != null ? '📍 ' + t('vo.pinned') : t('vo.not_pinned') }}</div>
+                <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>
               </div>
               <div v-if="hintsOpen && rows.length" class="drop" style="left:80px;right:0;top:64px" data-testid="mo-hints">
                 <template v-for="(r, i) in rows" :key="i">
                   <div v-if="r.k !== 'more' && r.head" class="grp">{{ r.head }}</div>
-                  <div v-if="r.k === 'hint'" class="it" :class="{ on: i === hintAt }" :data-kind="r.h.kind" data-testid="mo-hint"
+                  <div v-if="r.k === 'hint'" class="it" :class="{ on: i === hintAt, off: hintOut(r.h) }" :data-kind="r.h.kind" data-testid="mo-hint"
                     @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
-                    <span v-if="r.h.place_name" class="grow gplace"><span><b>{{ hintParts(r.h).name }}</b><span v-if="r.h.unit" class="muted">，{{ r.h.unit }}</span></span>
-                      <span v-if="hintParts(r.h).street" class="muted small">{{ hintParts(r.h).street }}</span></span>
-                    <span v-else class="grow">{{ r.h.line }}<span v-if="r.h.unit" class="muted">，{{ r.h.unit }}</span></span>
-                    <span v-if="r.h.zone_name" class="tag bad">{{ r.h.zone_name }}</span>
+                    <span class="grow gplace">
+                      <span v-if="r.h.place_name"><b>{{ hintParts(r.h).name }}</b><span v-if="r.h.unit" class="muted">，{{ r.h.unit }}</span></span>
+                      <span v-else>{{ r.h.line }}<span v-if="r.h.unit" class="muted">，{{ r.h.unit }}</span></span>
+                      <span v-if="r.h.place_name && hintParts(r.h).street" class="muted small">{{ hintParts(r.h).street }}</span>
+                      <!-- how far, which area, how often, and who put the pin there (§10) -->
+                      <span class="hmeta" data-testid="mo-hint-meta">
+                        <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id">{{ x.text }}</span>
+                        <span v-if="pinTag(r.h.pin)" class="tag" :class="pinTag(r.h.pin)!.tone" data-testid="mo-hint-pin">{{ t(pinTag(r.h.pin)!.key) }}</span>
+                      </span>
+                    </span>
                     <a v-if="r.h.lat != null" class="look" :href="viewLink(r.h.lat, r.h.lng, r.h.place_id)" target="_blank" rel="noopener"
                       @mousedown.stop @click.stop>{{ t('vo.view_short') }}</a>
                   </div>
@@ -978,7 +1138,8 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   </div>
                   <div v-if="r.k === 'more' && gq.weak" class="weak" data-testid="mo-weak">⚠ {{ t('vo.more_weak') }}</div>
                 </template>
-                <div class="hint">{{ t('vo.hints_map') }}</div>
+                <div class="hint row between">{{ t('vo.hints_map') }}
+                  <button v-if="!listMode" type="button" class="btn link small" data-testid="mo-not-these" @mousedown.prevent="notThese">{{ t('mad.not_these') }}</button></div>
               </div>
             </div>
           </template>
@@ -1059,9 +1220,6 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
       </div>
     </div>
 
-    <PlaceDesk v-if="picking && store" class="mo-picker" :slug="store.branch.slug" :currency="cur" :start="f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : null"
-      :name="f.line" :shop="store.branch.lat != null && store.branch.lng != null ? { lat: store.branch.lat, lng: store.branch.lng, name: store.branch.name, country: store.branch.country_code } : null"
-      keepable @done="picked" @close="picking = false" />
 
     <AdjustSheet v-if="adjOpen" :currency="cur" :reasons="payOpts?.reasons" :initial="adjust" :bottom="isNarrow()" :preview="previewAdj"
       @close="adjOpen = false" @apply="setAdjust" />
@@ -1108,7 +1266,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 @media (max-width: 760px) { .mo-top { flex-wrap: wrap; } .mo-top .mo-brands { order: 9; width: 100%; } }
 .mo-top .store { color: var(--gold); }
 .mo-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 470px 190px; min-height: 0; }
-.c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; } .red { color: #b42318; } .okc { color: #18794e; }
+.c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; } .red { color: #b42318; }
 .small { font-size: 12.5px; } .grow { flex: 1; min-width: 0; } .wrap { flex-wrap: wrap; }
 .rel { position: relative; }
 .tstate { color: var(--gold-soft); font-size: 13px; }
@@ -1244,7 +1402,21 @@ a.btn.off { opacity: .45; cursor: not-allowed; }
 .modal h2 { margin: 0 0 4px; font-size: 19px; }
 .copytext { background: #fff; border: 1px solid var(--edge); border-radius: 10px; padding: 12px 14px; line-height: 1.7; font-size: 13.5px; margin: 12px 0 0; white-space: pre-wrap; font-family: inherit; max-height: 50vh; overflow: auto; }
 .toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: #18794e; color: #fff; padding: 8px 18px; border-radius: 999px; font-weight: 700; z-index: 60; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
-.mo-picker { position: fixed; inset: 0; z-index: 50; background: #fff; }
+/* the map opens over the items, the customer stays in sight (docs/MANUAL_ADDRESS_DESIGN.md §8) */
+.order { position: relative; }
+.mo-picker { position: absolute; inset: 0; z-index: 8; background: #fff; }
+@media (max-width: 1000px) { .mo-picker { position: fixed; z-index: 50; } }
+.newc { border: 1px solid #ecc96b; background: #fff8e6; border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; }
+.newc .nc-h { color: #7a4a00; font-size: 13.5px; }
+.newc .nc-acts { display: flex; gap: 8px; }
+.newc .nc-acts .btn { flex: 1; }
+.newc .nc-hint { color: #8a6d55; }
+.drop .it .hmeta { display: flex; align-items: center; gap: 2px 0; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.drop .it .hmeta > span:not(.tag) + span:not(.tag)::before { content: '·'; margin: 0 5px; }
+.drop .it .hmeta .tag { font-size: 11px; padding: 0 6px; margin-inline-start: 6px; }
+.drop .it .hmeta:empty { display: none; }
+.drop .it .hmeta .tag.ok { background: #dff3e7; color: #18794e; border-color: #b9dcc6; }
+.drop .it .hmeta .tag.warn { background: #fdecc8; color: #8a5a00; border-color: #ecc96b; }
 
 /* the column of waiting orders only where the dishes still have room */
 @media (max-width: 1700px) {

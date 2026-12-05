@@ -177,6 +177,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/flow.cjs
       - name: "A new address: the map first, places nearby, the search, a wrong place reported"
         run: node -r ./e2e/patient-login.cjs e2e/addresspick.cjs
+      - name: "An address nobody knows at the order desk: a pasted map link, the chat location, the map on the left"
+        run: node -r ./e2e/patient-login.cjs e2e/manualaddress.cjs
       - name: Order whose answer is lost
         run: node -r ./e2e/patient-login.cjs e2e/lostorder.cjs
       - name: Import from pictures of a price list

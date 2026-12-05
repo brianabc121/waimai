@@ -148,9 +148,11 @@ await desk.fill(tid('mo-address'), '2621 Zamora St, Pasay')
 await desk.click(tid('mo-name'))
 // the store delivers by map, so the typed address is placed with "Open map"
 await desk.click(tid('mo-map'))
+// the map opens on the store with the typed words looked up; the pin cannot be left on the store
+await desk.locator(tid('pin-place')).nth(1).click()
 await desk.waitForSelector(tid('pin-confirm') + ':not([disabled])')
 await desk.click(tid('pin-confirm'))
-await desk.waitForSelector('.okc')
+await desk.waitForSelector(tid('mo-check'))
 await desk.waitForFunction(() => /₱/.test(document.querySelector('[data-testid=mo-total]')?.textContent || ''))
 await desk.selectOption(tid('mo-pay'), { label: '已在线付款 · GCash' })
 await desk.click(tid('mo-adj'))

@@ -59,6 +59,9 @@ type Server struct {
 	ships *answerCache
 	// shareLimit: news passed on, per address (review R26)
 	shareLimit *limiter
+	// mapLinkLimit: short map links a store asks the server to open, per store
+	// (docs/MANUAL_ADDRESS_DESIGN.md 14.2)
+	mapLinkLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
 	pages    *pageCache
@@ -81,6 +84,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		heavyLimit:   newLimiter(30, 15),
 		ships:        newAnswerCache(cfg.PageCacheSeconds),
 		shareLimit:   newLimiter(10, 20),
+		mapLinkLimit: newLimiter(20, 20),
 		template:     &pageTemplate{},
 		pages:        newPageCache(cfg.PageCacheSeconds),
 	}

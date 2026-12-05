@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/http"
 	"strconv"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -18,6 +19,9 @@ func (s *Server) memberRoutes(auth *gin.RouterGroup) {
 	auth.DELETE("/merchant/branches/:bid/members/:no/addresses/:aid", s.deleteMemberAddress)
 	auth.PUT("/merchant/branches/:bid/members/:no", s.saveMember)
 	auth.GET("/merchant/branches/:bid/address-hints", s.addressHints)
+	auth.GET("/merchant/branches/:bid/chat-location", s.deskChatLocation)
+	auth.GET("/merchant/branches/:bid/desk-zones", s.deskZones)
+	auth.POST("/merchant/branches/:bid/map-link", s.mapLink)
 	auth.POST("/merchant/branches/:bid/staff-quotes", s.staffQuote)
 	auth.POST("/merchant/branches/:bid/staff-orders", s.staffOrder)
 }
@@ -81,6 +85,42 @@ func (s *Server) addressHints(c *gin.Context) {
 		hs, err := s.App.SuggestAddresses(c, app.AddressAsk{Q: c.Query("q"), Staff: true, BranchID: bid, BrandID: brand, Phone: c.Query("phone")})
 		reply(c, gin.H{"addresses": hs}, err)
 	}
+}
+
+// deskChatLocation: the location the customer with ?phone= sent this store
+// in its chat today (docs/MANUAL_ADDRESS_DESIGN.md §6); null when none.
+func (s *Server) deskChatLocation(c *gin.Context) {
+	if bid, ok := branchScope(c, pManual); ok {
+		l, err := s.App.DeskChatLocation(c, bid, c.Query("phone"))
+		reply(c, gin.H{"location": l}, err)
+	}
+}
+
+// deskZones: the store's delivery areas with their outlines, drawn on the
+// order desk's map (§8). Customers never get the outlines (storefront).
+func (s *Server) deskZones(c *gin.Context) {
+	if bid, ok := branchScope(c, pManual); ok {
+		z, err := s.App.DeskZones(c, bid)
+		reply(c, gin.H{"zones": z}, err)
+	}
+}
+
+// mapLink opens a short Google Maps link the customer sent and says the
+// link it stands for; the page reads the point from it.
+func (s *Server) mapLink(c *gin.Context) {
+	bid, ok := branchScope(c, pManual)
+	var in struct {
+		URL string `json:"url"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if !s.mapLinkLimit.allow(strconv.FormatInt(bid, 10)) {
+		fail(c, app.Err(http.StatusTooManyRequests, "RATE_LIMITED", "too many links, wait a moment"))
+		return
+	}
+	u, err := s.App.ExpandMapLink(c, in.URL)
+	reply(c, gin.H{"url": u}, err)
 }
 
 // addressSuggest is public: the book's public places for a store (slug), or

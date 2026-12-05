@@ -140,7 +140,8 @@ func (a *App) AddChatLocation(ctx context.Context, customerID int64, slug string
 	if err != nil {
 		return 0, err
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO chat_locations (id, customer_id, sealed) VALUES ($1,$2,$3)`, id, customerID, sealed)
+	// the store it is for: its order desk may use it (docs/MANUAL_ADDRESS_DESIGN.md §6)
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_locations (id, customer_id, sealed, branch_id) VALUES ($1,$2,$3,$4)`, id, customerID, sealed, bid)
 	return id, err
 }
 
