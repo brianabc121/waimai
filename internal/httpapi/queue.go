@@ -146,7 +146,7 @@ func (s *Server) pairScreen(c *gin.Context) {
 }
 
 func (s *Server) screenAccess(c *gin.Context) (*app.ScreenAccess, bool) {
-	token, _ := c.Cookie(screenCookie)
+	token, _ := readCookie(c, screenCookie)
 	acc, err := s.App.ScreenByToken(c, token)
 	if err != nil {
 		fail(c, err)

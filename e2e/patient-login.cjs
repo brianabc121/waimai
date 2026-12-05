@@ -11,6 +11,7 @@ const pw = require('playwright')
 const LIMITED = /\/api\/v1\/((admin\/)?auth\/login|auth\/(token|entry|approve-pin|password\/reset|phone\/bind)|signup|(table-devices|queue-screens)\/pair)$/
 const wait = (ms) => new Promise(r => setTimeout(r, ms))
 async function patient(ctx) {
+  watchCSP(ctx)
   await ctx.route(LIMITED, async route => {
     for (let i = 0; ; i++) {
       const res = await route.fetch()
@@ -20,6 +21,21 @@ async function patient(ctx) {
   })
   return ctx
 }
+
+// The Content Security Policy (docs/SECURITY_DESIGN.md SEC-5, Q17): whatever
+// a page of any test is stopped from loading or running fails that test, so
+// the whole run checks the policy against every page it opens.
+const blocked = new Set()
+function watchCSP(ctx) {
+  ctx.on('page', page => page.on('console', m => {
+    if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) blocked.add(new URL(page.url()).pathname + ': ' + m.text())
+  }))
+}
+process.on('exit', () => {
+  if (!blocked.size) return
+  console.error('✗ blocked by the Content Security Policy:\n  ' + [...blocked].join('\n  '))
+  process.exitCode = 1
+})
 
 const launch = pw.chromium.launch.bind(pw.chromium)
 pw.chromium.launch = async (...args) => {

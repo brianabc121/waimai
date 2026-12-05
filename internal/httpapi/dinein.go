@@ -289,10 +289,10 @@ func (s *Server) tableAccess(c *gin.Context) (*app.TableAccess, bool) {
 	var acc *app.TableAccess
 	var err error
 	if c.Query("via") == "device" {
-		token, _ := c.Cookie(deviceCookie)
+		token, _ := readCookie(c, deviceCookie)
 		acc, err = s.App.AccessByDevice(c, token)
 	} else {
-		token, cerr := c.Cookie(tableCookie)
+		token, cerr := readCookie(c, tableCookie)
 		if cerr != nil || token == "" {
 			err = app.ErrSessionClosed
 		} else {

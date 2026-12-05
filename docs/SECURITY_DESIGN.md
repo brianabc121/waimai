@@ -1,6 +1,6 @@
-# 全项目安全检查和聊天加密 · 优化方案 v0.1
+# 全项目安全检查和聊天加密 · 优化方案 v0.2
 
-2026-12-05 · 只有方案，没有改代码。brian 确认第 9 节的问题以后再分批写代码。
+2026-12-05 · v0.1 只有方案。**brian 2026-12-05 回“给我全面落实优化”：Q1–Q20 全按推荐**，按第 10 节分批落实，每批一个 PR、CI 过了合并。实施中和方案不一样的地方记在第 13 节。第 0 批审查的结果在 [SECURITY_REVIEW_NEW_MODULES.md](SECURITY_REVIEW_NEW_MODULES.md)。
 
 brian 的要求：
 
@@ -659,3 +659,26 @@ flowchart TB
 - 菲律宾 NPC 第 2023-06 号通告 FAQ：<https://privacy.gov.ph/wp-content/uploads/2024/12/v12-19-2024_FAQ-NPC-Circular-2023-06_NNJ_JDN.pdf>
 - Go 1.27 发布说明：<https://go.dev/doc/go1.27>；Go 版本支持策略：<https://go.dev/doc/devel/release#policy>
 - Go 漏洞库（本文的 GO-2026-xxxx 编号都能在这里查）：<https://pkg.go.dev/vuln/>
+
+## 13. 实施记录
+
+### 第 0 批（新模块安全专项审查）
+
+分六块审 2e50bcc 之后新加的代码，39 条（高 1、中 14、低 24），没有金额和余额问题，见 [SECURITY_REVIEW_NEW_MODULES.md](SECURITY_REVIEW_NEW_MODULES.md)。高、中危和 SEC-4 放进“第 1 批下”（紧跟第 1 批的单独 PR），低危并进第 2 批。
+
+### 第 1 批（紧急加固）
+
+和第 2 节写的不一样的地方：
+
+- **SEC-1 升到 Go 1.27.4，不是 1.26**：1.26 在 1.28 发布（2027 年 2 月）后就停止维护，只剩两个月；1.27 能用到 2027 年 8 月以后。`go.mod` 写 `go 1.27.4`，Docker 用 `golang:1.27.4-alpine3.24`、运行镜像 `alpine:3.24`（ffmpeg 跟着新），Nginx `1.30`（1.27 已停止维护）。依赖：excelize 2.11.1、pgx 5.13.0、x/net 0.63.0、x/crypto 0.60.0、x/text 0.44.0、minio-go 7.4.1（以前为了不升 Go 固定在 7.0.80）、opentelemetry 1.48.0。`govulncheck ./...`：代码走得到的漏洞 0 个。
+- **官网（site/）也有漏洞**：方案里只扫了点餐页面，官网的 Astro 5.18.2 有 1 个严重、3 个高危（构建时的 XSS、图片处理库 sharp、zod）。官网是静态页面，运行时不受影响，但构建会读这些库，一起升到 Astro 7.4.14，56 个页面构建和检查都通过。
+- **SEC-5 安全响应头**：接口（`internal/httpapi/security.go`，所有响应）和 Nginx 自己发的文件（`deploy/security-headers.conf`）用同一套，测试保证两边一样。和方案的差别：
+  - `frame-ancestors 'self'` 而不是 `'none'`：平台“语言适配”页要在框里预览本站页面；别的网站仍然套不了。
+  - 脚本：只许本站、谷歌地图、Cloudflare Turnstile，`index.html` 唯一的内联脚本按哈希放行（测试会提醒改了脚本要换哈希）。**多了 `'unsafe-eval'` 和 `blob:`**，因为谷歌地图官方的 CSP 说明要求这两个；内联脚本照样被挡，这是防 XSS 的主要一道。
+  - `connect-src`、`img-src`、`media-src` 允许任何 https：图片、视频在后台配置的 CDN 上，直传去后台配置的对象存储，地址不是固定的。
+  - 官网的策略只管“不许被套框、不许插件、不许改基础地址”，因为官网要跑 Astro 的内联脚本和访客统计脚本。
+- **SEC-13、SEC-17 http 的例外**：除了本机和 Docker 内网服务名，**内网地址**（10.x、172.16–31.x、192.168.x）也允许 http，比如同一个内网里自己搭的中转站：不经过公网。商品图片除了 https 外链，也认本机或内网的对象存储（测试用的 MinIO）。还没做“导入时把外链图片下载进我们的存储”，只是不再接受 http 外链。
+- **SEC-18 信任代理**：方案写“改成环境变量、默认只信 127.0.0.1”，实际不能这么做：本机 Caddy 转到 Docker 发布的端口时，Nginx 看到的来源是 Docker 网桥网关，只信 127.0.0.1 就拿不到顾客的真实地址，所有人共用一个限流。改成：`docker-compose.yml` 的 `HTTP_PORT`、`SITE_PORT` 默认只绑 `127.0.0.1`（以前默认绑所有网卡），DEPLOY 第 3 节写明不要开到公网；Nginx 照旧只信本机和内网转来的地址。
+- **SEC-15 Cookie**：`PUBLIC_BASE_URL` 是 https 时 `COOKIE_SECURE` 自动打开，六个 Cookie（`sid`、`sid_admin`、`cs`、`ts`、`td`、`qs`）带 `__Host-` 前缀；同名但没有前缀的 Cookie 不认（防别的子域名种 Cookie）。
+- **Q16 启动检查**：`config.ProductionProblems()`，`api` 和 `worker` 都检查；“正式环境”指 `PUBLIC_BASE_URL` 是 https 且不是本机。`DATA_KEY` 的检查等第 3 批加。后台“密钥设置”页没有加启动检查的状态：不满足时服务根本不启动，日志里每条一行 `REFUSED:`。
+- **SEC-14 CI**：新的 `security` 任务：govulncheck、gosec（只报高严重度高把握，现在 0 条）、gitleaks（文件和本 PR 的提交；`.gitleaks.toml` 列出测试里的假密钥）、点餐页面和官网的 `npm audit --omit=dev --audit-level=high`。Dependabot 每周一，同一类的小版本合成一个 PR。

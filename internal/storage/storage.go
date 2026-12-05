@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/brianabc121/waimai/internal/safeurl"
 )
 
 // Bucket names one of the two buckets.
@@ -143,6 +145,11 @@ func (c Config) Check() string {
 		u, err := url.Parse(a)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" {
 			return a + " is not an http(s) address"
+		}
+		// the keys and the private files go to it, the pages show its pictures:
+		// https unless it is on this machine or network (docs/SECURITY_DESIGN.md SEC-13)
+		if err := safeurl.HTTPS(a); err != nil {
+			return a + " " + err.Error()
 		}
 	}
 	return ""

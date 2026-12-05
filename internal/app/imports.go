@@ -15,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/xuri/excelize/v2"
+
+	"github.com/brianabc121/waimai/internal/safeurl"
 )
 
 const (
@@ -255,16 +257,18 @@ func parsePrice(s string) (int64, bool) {
 	return int64(cents), true
 }
 
-// validImageRef accepts a web link or a picture already on this site.
+// validImageRef accepts an https link or a picture already on this site. A
+// plain http picture can be read and swapped by anyone on the way and mixes
+// plain content into the https page (docs/SECURITY_DESIGN.md SEC-17); http
+// is kept for an object store on this machine or network (tests, one host).
 func validImageRef(s string) bool {
-	if len(s) > 1000 || strings.ContainsAny(s, " \t\r\n\"'<>") {
+	if len(s) > 1000 || strings.ContainsAny(s, " \t\r\n\"'<>\\") {
 		return false
 	}
-	l := strings.ToLower(s)
-	if strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://") {
-		return len(s) > len("https://")
+	if strings.HasPrefix(s, "/") {
+		return !strings.HasPrefix(s, "//")
 	}
-	return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//")
+	return len(s) > len("https://") && safeurl.HTTPS(s) == nil
 }
 
 // splitPhotos reads the "more pictures" cell: links one per line, or

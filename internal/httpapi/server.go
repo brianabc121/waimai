@@ -114,7 +114,7 @@ func idParam(c *gin.Context, name string) (int64, bool) {
 }
 
 func (s *Server) setCookie(c *gin.Context, name, value string, maxAge int) {
-	http.SetCookie(c.Writer, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: maxAge,
+	http.SetCookie(c.Writer, &http.Cookie{Name: cookieName(c, name), Value: value, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
 }
 
@@ -378,7 +378,7 @@ func sessionToken(c *gin.Context) string {
 	if h := c.GetHeader("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return strings.TrimSpace(h[len("Bearer "):])
 	}
-	token, _ := c.Cookie(staffCookie)
+	token, _ := readCookie(c, staffCookie)
 	return token
 }
 
@@ -388,13 +388,13 @@ func sessionToken(c *gin.Context) string {
 // updates cannot send headers). The stores' pages say "staff".
 func sessionFor(c *gin.Context) (token string, admin bool) {
 	if strings.HasPrefix(c.Request.URL.Path, "/api/v1/admin/") || c.GetHeader("X-Session") == "admin" || c.Query("as") == "admin" {
-		token, _ = c.Cookie(adminCookie)
+		token, _ = readCookie(c, adminCookie)
 		return token, true
 	}
 	if token = sessionToken(c); token != "" || c.GetHeader("X-Session") == "staff" {
 		return token, false
 	}
-	token, _ = c.Cookie(adminCookie)
+	token, _ = readCookie(c, adminCookie)
 	return token, true
 }
 
@@ -427,7 +427,7 @@ func (s *Server) Router() *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.ContextWithFallback = true // lets handlers pass *gin.Context as the request context
-	r.Use(gin.Recovery(), requestID, s.metrics, s.approvalBack)
+	r.Use(gin.Recovery(), requestID, s.securityHeaders, s.metrics, s.approvalBack)
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"})
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"ok": true}) })

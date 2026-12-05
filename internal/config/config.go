@@ -202,10 +202,11 @@ func envBool(key string, def bool) bool {
 
 func Load() Config {
 	c := Config{
-		Addr:                 env("ADDR", ":8080"),
-		DatabaseURL:          env("DATABASE_URL", "postgres://postgres@localhost:5432/waimai?sslmode=disable"),
-		AppSecret:            env("APP_SECRET", "dev-secret-change-me"),
-		CookieSecure:         envBool("COOKIE_SECURE", false),
+		Addr:        env("ADDR", ":8080"),
+		DatabaseURL: env("DATABASE_URL", "postgres://postgres@localhost:5432/waimai?sslmode=disable"),
+		AppSecret:   env("APP_SECRET", DevSecret),
+		// an https site sends its cookies over https only (SEC-15)
+		CookieSecure:         envBool("COOKIE_SECURE", strings.HasPrefix(strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "https://")),
 		OTPDevEcho:           envBool("OTP_DEV_ECHO", false),
 		EmbedWorker:          envBool("EMBED_WORKER", false),
 		StaticDir:            env("STATIC_DIR", ""),

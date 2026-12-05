@@ -39,11 +39,19 @@ chmod 600 .env
 |---|---|
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` 生成。只在数据库第一次创建时生效 |
 | `DATABASE_URL` | 把里面的 `CHANGE` 换成同一个数据库密码 |
-| `APP_SECRET` | `openssl rand -hex 32` 生成。上线后不要再改，改了会让已发出的订单链接失效，后台“密钥设置”页保存的密钥也会读不出来，要重填 |
+| `APP_SECRET` | `openssl rand -hex 32` 生成。上线后不要再改，改了会让已发出的订单链接失效，后台“密钥设置”页保存的密钥也会读不出来，要重填。**存进密码管理器，不要和数据库备份放在一起**（见下面“启动检查”和第 8 节） |
 | `PUBLIC_BASE_URL` | 你的地址，例如 `https://order.example.com`，结尾不带斜杠。**不填的话整站不让搜索引擎收录**（当成测试站，第 24 节） |
-| `COOKIE_SECURE` | 保持 `true` |
+| `COOKIE_SECURE` | 保持 `true`（`PUBLIC_BASE_URL` 是 https 时不填也自动打开） |
 | `OTP_DEV_ECHO` | 保持 `false`。设成 `true` 会把验证码直接显示在页面上，只能用于演示 |
-| `HTTP_PORT` | 保持 `127.0.0.1:8000`，只让本机的 Caddy 访问 |
+| `HTTP_PORT` | 保持 `127.0.0.1:8000`，只让本机的 Caddy 访问。**不要把 8000 端口开到公网**：Nginx 信任本机和 Docker 内网转来的顾客地址，直接开到公网的话别人能伪造地址绕过限流 |
+
+**启动检查**（docs/SECURITY_DESIGN.md Q16）：`PUBLIC_BASE_URL` 是 https 的正式地址时，`api` 和 `worker` 启动前会检查下面几条，任何一条不满足就**不启动**，日志里每条写一行 `REFUSED: …`（`docker compose logs api worker` 能看到）：
+
+- `APP_SECRET` 至少 32 个字符，不是开发默认值，也不带模板里的 `CHANGE`；
+- `COOKIE_SECURE` 没有被设成 `false`；
+- `OTP_DEV_ECHO`、`NEWS_FETCH_LOCAL` 不是 `true`，`GOOGLE_MAPS_API_KEY`、`GOOGLE_ROUTES_API_KEY`、`MENU_VISION_MODEL`、`TRACK17_KEY`、`ASSISTANT_MODEL`、`TRANSLATE_PROVIDER` 不是测试用的 `stub`；
+- 数据库不在本机或 Docker 内网时，连接串用 `sslmode=verify-full`（第 10 节）；
+- `SMS_WEBHOOK_URL`、`AI_ALERT_WEBHOOK`、`WALLET_ALERT_WEBHOOK`、`AI_RELAY_BASE_URL`、`S3_ENDPOINT`、`CDN_BASE_URL` 是 `https://`，`LIVEKIT_URL` 是 `wss://`（只有本机、Docker 内网服务名和内网地址可以用 http/ws）。后台“密钥设置”页和“模型接入”页保存这些地址时也照这条检查。
 
 地图、推送、短信这些外部服务的密钥不用写在 `.env` 里。系统跑起来以后，用平台管理员登录后台，在“密钥设置”页填写，保存后马上生效，见第 17 节。`.env` 里同名的变量仍然有效，作为后台没填时的兜底。
 
@@ -90,6 +98,14 @@ sudo systemctl reload caddy
 ```
 
 Caddy 会自动申请和续期证书，并启用 HTTP/2。HTTP/2 是必要的：每个打开的页面会保持一条实时推送连接，HTTP/1.1 下浏览器对同一域名最多 6 条连接，多开几个页面就会卡住。`flush_interval -1` 让推送不被缓冲。
+
+安全响应头（HSTS、内容安全策略 CSP、不许别的网站套框、`nosniff` 等）由容器里的 Nginx 和接口自己加，Caddy 原样转出，不用在 Caddyfile 里另写（docs/SECURITY_DESIGN.md SEC-5）。上线后检查一次：
+
+```bash
+curl -sI https://order.example.com/ | grep -iE 'strict-transport|content-security|x-frame|x-content-type|referrer-policy|permissions-policy'
+```
+
+六行都要有。再用 SSL Labs（https://www.ssllabs.com/ssltest/）测一下域名，应该是 A 或 A+。HSTS 生效以后浏览器一年内只走 https，所以域名和子域名（店铺专属页面）都要一直有证书。
 
 容器里的 Nginx 已配置为信任来自本机和内网代理的 `X-Forwarded-For`，所以限流看到的是顾客的真实地址。如果你用的是别的代理或云负载均衡，要确认它会带上这个请求头。
 
@@ -160,18 +176,21 @@ webhook 方式在容器环境里对着模拟网关实测过，Twilio 只做过�
 docker compose logs -f --tail=100 api worker
 ```
 
-**备份**（建议每天定时执行，并把文件传到另一台机器或对象存储）
+**备份**（建议每天定时执行，并把文件传到另一台机器或对象存储）。备份里有全部订单、手机号、地址和聊天，**一定要加密以后再传走**（docs/SECURITY_DESIGN.md SEC-10）。用 [age](https://github.com/FiloSottile/age)（`apt install age`）：在你自己的电脑上执行一次 `age-keygen -o backup-key.txt`，把私钥文件存进密码管理器，**不要放到服务器上**；把它打印的公钥（`age1…` 开头）写在服务器的备份命令里：
 
 ```bash
-docker compose exec -T postgres pg_dump -U waimai -Fc waimai > backup-$(date +%F).dump
+docker compose exec -T postgres pg_dump -U waimai -Fc waimai | age -r age1你的公钥 > backup-$(date +%F).dump.age
 ```
 
-**恢复**（会覆盖现有数据，先停掉接口和后台任务）
+服务器上只有公钥，只能加密、解不开；备份文件泄露了也读不出来。`.env`（里面有 `APP_SECRET` 和数据库密码）同样不要跟备份放在一起。
+
+**恢复**（会覆盖现有数据，先停掉接口和后台任务）。把私钥临时拷到服务器上解密，用完删掉：
 
 ```bash
 docker compose stop api worker
-docker compose exec -T postgres pg_restore -U waimai -d waimai --clean --if-exists < backup-2026-11-21.dump
+age -d -i backup-key.txt backup-2026-11-21.dump.age | docker compose exec -T postgres pg_restore -U waimai -d waimai --clean --if-exists
 docker compose start api worker
+shred -u backup-key.txt
 ```
 
 上线前请实际做一次恢复演练，确认备份文件可用。
@@ -212,7 +231,10 @@ DATABASE_URL=postgres://waimai_app:应用角色密码@postgres:5432/waimai?sslmo
 ## 9. 上线前检查
 
 - [ ] `https://你的域名/` 能打开，证书有效，浏览器开发者工具里协议显示为 h2。
-- [ ] `.env` 里 `OTP_DEV_ECHO=false`、`COOKIE_SECURE=true`，`APP_SECRET` 和数据库密码是随机值。
+- [ ] `.env` 里 `OTP_DEV_ECHO=false`、`COOKIE_SECURE=true`，`APP_SECRET` 和数据库密码是随机值；`docker compose logs api worker` 里没有 `REFUSED`（第 3 节“启动检查”）。
+- [ ] `curl -sI https://你的域名/` 有 `Strict-Transport-Security`、`Content-Security-Policy` 等六个安全响应头，SSL Labs 测出 A 或 A+（第 5 节）。
+- [ ] 云服务器的系统盘和数据盘开了云厂商的磁盘加密；托管数据库开了存储加密。
+- [ ] 备份用 age 加密后再传走，私钥不在服务器上；`APP_SECRET` 存在密码管理器里，不和备份放在一起（第 8 节）。
 - [ ] 没有执行过 `seed`，或者演示账号已停用、`admin` 密码已重置。
 - [ ] 用真实手机号收到验证码，完成一单外卖：下单、接单、后厨备好、打包、骑手送达、核款。
 - [ ] 订单工作台和后厨屏在新订单进来时会自动刷新（说明实时推送穿过了代理）。
@@ -239,8 +261,8 @@ DATABASE_URL=postgres://waimai_app:应用角色密码@postgres:5432/waimai?sslmo
 用连接池地址时，**必须同时提供直连地址**：
 
 ```
-DATABASE_URL=postgres://用户:密码@连接池地址:6432/waimai?sslmode=require
-DIRECT_DATABASE_URL=postgres://用户:密码@直连地址:5432/waimai?sslmode=require
+DATABASE_URL=postgres://用户:密码@连接池地址:6432/waimai?sslmode=verify-full
+DIRECT_DATABASE_URL=postgres://用户:密码@直连地址:5432/waimai?sslmode=verify-full
 ```
 
 原因有三个，系统在设置了 `DIRECT_DATABASE_URL` 后会自动处理：
@@ -251,7 +273,23 @@ DIRECT_DATABASE_URL=postgres://用户:密码@直连地址:5432/waimai?sslmode=re
 
 如果只填了连接池地址而没填 `DIRECT_DATABASE_URL`，现象是接口大量返回 500，日志里有 `prepared statement ... already exists` 或 `does not exist`，并且页面不会自动刷新。
 
-`sslmode=require` 会加密连接但不校验证书。云厂商使用公共 CA 签发证书时可以改成 `verify-full`，这一点没有实测。
+**连接串要用 `sslmode=verify-full`**：`require` 只加密、不校验对方是不是真的数据库，DNS 被劫持或云内网被渗透时可能连到冒充的服务器（docs/SECURITY_DESIGN.md SEC-10）。正式环境里数据库不在本机或 Docker 内网时，连接串不是 `verify-full` 的话 `api` 和 `worker` 不启动（第 3 节“启动检查”）。
+
+- 云厂商用公共 CA（Let's Encrypt 等）签发数据库证书时，直接写 `sslmode=verify-full` 就行，系统自带的根证书能校验。
+- 云厂商用自己的 CA（AWS RDS、阿里云 RDS、Google Cloud SQL 等）时，从控制台下载 CA 证书，放到 `deploy/db-ca.pem`，在 `docker-compose.override.yml` 里给 `api`、`worker`、`migrate` 挂进去，连接串加上 `sslrootcert`：
+
+```yaml
+services:
+  api:     { volumes: ["./deploy/db-ca.pem:/etc/db-ca.pem:ro"] }
+  worker:  { volumes: ["./deploy/db-ca.pem:/etc/db-ca.pem:ro"] }
+  migrate: { volumes: ["./deploy/db-ca.pem:/etc/db-ca.pem:ro"] }
+```
+
+```
+DATABASE_URL=postgres://用户:密码@连接池地址:6432/waimai?sslmode=verify-full&sslrootcert=/etc/db-ca.pem
+```
+
+连接地址要写证书上的域名，不能写 IP。
 
 迁移会装两个 PostgreSQL 自带的扩展：`pg_trgm`（地址库的模糊搜索）和 `btree_gist`（预约到店：同一位服务人员、同一个房间的时间不能重叠，由数据库挡住）。自己的 postgres 容器不用管；托管数据库要用有建扩展权限的账号跑迁移（`MIGRATE_DATABASE_URL` 或 `DIRECT_DATABASE_URL` 里的账号），主流云厂商的 PostgreSQL 16 都支持这两个扩展。迁移报 `permission denied to create extension` 时，先用管理员账号在库里执行一次 `CREATE EXTENSION IF NOT EXISTS btree_gist;`，再重新跑迁移。
 
@@ -274,10 +312,10 @@ services:
 托管数据库优先用云厂商自带的备份和时间点恢复。需要手工导出时，用直连地址：
 
 ```bash
-docker run --rm postgres:16-alpine pg_dump '直连地址' -Fc > backup-$(date +%F).dump
+docker run --rm postgres:16-alpine pg_dump '直连地址' -Fc | age -r age1你的公钥 > backup-$(date +%F).dump.age
 
 docker compose stop api worker
-docker run --rm -i postgres:16-alpine pg_restore -d '直连地址' --clean --if-exists --no-owner < backup-2026-11-21.dump
+age -d -i backup-key.txt backup-2026-11-21.dump.age | docker run --rm -i postgres:16-alpine pg_restore -d '直连地址' --clean --if-exists --no-owner
 docker compose start api worker
 ```
 
@@ -307,7 +345,7 @@ docker compose start api worker
 
 ## 12. 不用 Docker 的单机运行
 
-只想在一台机器上快速跑起来（例如内部演示），可以直接用二进制，需要 Go 1.25、Node 22 和 PostgreSQL 16：
+只想在一台机器上快速跑起来（例如内部演示），可以直接用二进制，需要 Go 1.27.4 以上、Node 22 和 PostgreSQL 16：
 
 ```bash
 export DATABASE_URL='postgres://USER:PASS@localhost:5432/waimai?sslmode=disable'
@@ -583,7 +621,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 **安全**
 
 - 密钥用 `APP_SECRET` 派生的密钥加密（AES-256-GCM）后存进数据库的 `platform_settings` 表，数据库备份里没有明文。所以 `APP_SECRET` 必须是随机值；它还是开发默认值时页面会有黄色提醒。
-- 换了 `APP_SECRET`，或者把数据库恢复到另一台 `APP_SECRET` 不同的服务器上，后台保存的密钥就读不出来了：服务器照常启动，改用 `.env` 里的值，页面上这些项会标“读不出来，请重新填写”，重填即可。备份数据库时请把 `.env` 一起妥善保存。
+- 换了 `APP_SECRET`，或者把数据库恢复到另一台 `APP_SECRET` 不同的服务器上，后台保存的密钥就读不出来了：服务器照常启动，改用 `.env` 里的值，页面上这些项会标“读不出来，请重新填写”，重填即可。所以 `APP_SECRET` 要存进密码管理器，换服务器时照抄；**但不要把 `.env` 和数据库备份放在一起**：钥匙和锁着的东西放在一个包里，备份一旦泄露，加密就白做了（第 8 节）。
 - 地图浏览器密钥本来就会出现在顾客的浏览器里，靠 Google 那边的网站限制保护（13.1 节）；其余密钥只在服务器上使用。
 - 平台管理员账号能改所有密钥，请用强密码，不要多人共用。
 

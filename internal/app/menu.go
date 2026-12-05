@@ -173,8 +173,9 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 	if in.StockQty != nil && *in.StockQty < 0 {
 		return 0, ErrValidation("stock_qty must not be negative")
 	}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(in.ImageURL)), "javascript:") {
-		return 0, ErrValidation("invalid image_url")
+	in.ImageURL = strings.TrimSpace(in.ImageURL)
+	if in.ImageURL != "" && !validImageRef(in.ImageURL) {
+		return 0, ErrValidation("image_url must be an https:// link or a picture uploaded here")
 	}
 	photos := []string{}
 	for _, p := range in.Photos {
@@ -182,8 +183,8 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 		if p == "" {
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(p), "javascript:") || len(p) > 1000 {
-			return 0, ErrValidation("invalid photo")
+		if !validImageRef(p) {
+			return 0, ErrValidation("a photo must be an https:// link or a picture uploaded here")
 		}
 		photos = append(photos, p)
 	}

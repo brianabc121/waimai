@@ -25,7 +25,8 @@ func TestRelayBase(t *testing.T) {
 			t.Errorf("relayBase(%s, %q) = %q, %v; want %q", c.protocol, c.in, got, err, c.want)
 		}
 	}
-	for _, bad := range []string{"", "relay.example.com", "ftp://relay.example.com", "https://user:pw@relay.example.com", "https://"} {
+	// plain http only on this machine or a private network (SEC-13)
+	for _, bad := range []string{"", "relay.example.com", "ftp://relay.example.com", "https://user:pw@relay.example.com", "https://", "http://relay.example.com", "http://8.8.8.8/v1"} {
 		if _, err := relayBase("openai", bad); err == nil {
 			t.Errorf("relayBase(%q) took it", bad)
 		}

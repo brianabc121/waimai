@@ -14,6 +14,13 @@ import (
 
 func main() {
 	cfg := config.Load()
+	// the same checks as the api (docs/SECURITY_DESIGN.md Q16)
+	if problems := cfg.ProductionProblems(); len(problems) > 0 {
+		for _, p := range problems {
+			log.Printf("REFUSED: %s", p)
+		}
+		log.Fatalf("not starting: %d setting(s) above are unsafe for %s (docs/DEPLOY.md §3)", len(problems), cfg.PublicBaseURL)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
