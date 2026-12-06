@@ -25,6 +25,8 @@ import type { LatLng, View } from '../geo'
 import type { Picked } from '../picked'
 import { ApiError } from '../api'
 import MapCanvas from './MapCanvas.vue'
+import UnitMark from './UnitMark.vue'
+import { inStreet, splitUnit } from '../unitSplit'
 
 
 const props = defineProps<{
@@ -204,6 +206,12 @@ function toCity(c: PlazaCity) {
 
 // ---- ② the search ----
 const searching = ref(false), q = ref('')
+// "4001 trump tower": the unit is marked in the box, looked up without, and
+// goes to the form's unit box with the place picked (docs/ADDRESS_UNIT_DESIGN.md §6)
+const qSkip = ref<string[]>([])
+const qspan = computed(() => kind.value === 'address' ? splitUnit(q.value, { places: [city.value], skip: qSkip.value }) : null)
+// the unit of the place picked in the search, given back with it
+let pickedUnit = ''
 const found = ref<Place[]>([]), moreAt = ref(0), finding = ref(false), searchedFor = ref('')
 const input = ref<HTMLInputElement>()
 // the customer's own saved places, offered before anything is typed (6.2)
@@ -221,7 +229,7 @@ function openSearch() {
   }
 }
 function closeSearch() {
-  searching.value = false; q.value = ''; found.value = []; searchedFor.value = ''; searchNote.value = ''
+  searching.value = false; q.value = ''; found.value = []; searchedFor.value = ''; searchNote.value = ''; qSkip.value = []
   clearTimeout(typeTimer); findSeq++
   input.value?.blur()
 }
@@ -230,7 +238,7 @@ const popular = computed(() => list.value.filter(p => p.popular).slice(0, 5))
 function onType() {
   openSearch()
   clearTimeout(typeTimer)
-  const text = q.value.trim()
+  const text = (qspan.value?.address ?? q.value).trim()
   const n = ++findSeq
   if ([...text].length < 2) { found.value = []; searchedFor.value = ''; finding.value = false; return }
   finding.value = true
@@ -263,9 +271,11 @@ async function openSearchWith(text: string, note = '') {
 defineExpose({ openSearchWith })
 // A place picked in the search: back to the map, the pin on it (6.4).
 async function pickFound(p: Place) {
+  const unit = qspan.value?.unit ?? ''
   const where = p.at ?? await p.locate?.() ?? null
   if (!where) return
   kept = { label: p.label, detail: p.detail, id: p.id, book: p.book, popular: p.popular }
+  pickedUnit = unit && !inStreet(unit, [p.label, p.detail].join(' ')) ? unit : ''
   closeSearch()
   const c = map.value?.view.center
   if (c && Math.abs(where[0] - c[0]) < 1e-7 && Math.abs(where[1] - c[1]) < 1e-7) { void around(where); return }
@@ -309,6 +319,7 @@ async function done() {
   const pinOnly = c === pin.value
   const out: Picked = { lat: p[0], lng: p[1], name: pinOnly ? (c.detail || c.label) : c.label, address: pinOnly ? '' : (c.detail ?? ''),
     place_id: pinOnly ? '' : c.id ?? '' }
+  if (pickedUnit) out.unit = pickedUnit
   if (props.region) {
     resolving.value = true
     out.region = await (map.value?.resolve(p) ?? Promise.resolve(null)).catch(() => null)
@@ -326,6 +337,7 @@ const distance = (m: number) => { const d = far(m); return t(d.km ? 'adp.km' : '
 extend({
   'adp.title': ['新增收货地址', 'Add an address'], 'adp.shop_title': ['店铺位置', 'Where your store is'], 'adp.search_title': ['搜索地址', 'Search'],
   'adp.search': ['搜索小区、写字楼、学校', 'Search a building, compound or school'],
+  'adp.unit_mark': ['门牌号，点一下取消', 'Unit number. Tap to undo'],
   'adp.tip': ['为了骑手准确送达，请选到具体哪栋楼，如 1 号楼、A 座', 'So the rider finds you, pick the very building, e.g. Tower 1'],
   'adp.pin': ['图钉所在位置', 'Where the pin is'], 'adp.popular': ['常用', 'Popular'],
   'adp.m': ['{n} 米', '{n} m'], 'adp.km': ['{n} 公里', '{n} km'],
@@ -361,6 +373,7 @@ extend({
         <span class="pk-q">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2" /><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
           <input ref="input" v-model="q" :placeholder="t('adp.search')" data-testid="pin-search" enterkeyhint="search" autocomplete="off" @focus="openSearch" @input="onType" />
+          <UnitMark v-if="qspan" :box="input" :text="q" :from="qspan.from" :to="qspan.to" :title="t('adp.unit_mark')" @cancel="qSkip = [...qSkip, qspan.unit.toLowerCase()]; onType()" />
         </span>
         <button v-if="q" type="button" class="pk-x" :aria-label="t('adp.cancel')" @click="q = ''; onType()">×</button>
         <button v-if="searching" type="button" class="pk-cancel" data-testid="pin-search-cancel" @click="closeSearch">{{ t('adp.cancel') }}</button>
@@ -520,7 +533,7 @@ extend({
 .pk-city { display: flex; align-items: center; gap: 3px; height: 22px; padding: 0 10px 0 16px; border: 0; border-inline-end: 1px solid var(--line); background: none;
   font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; max-width: 40%; }
 .pk-city span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pk-q { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 10px; color: #a8968a; }
+.pk-q { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 10px; color: #a8968a; }
 .pk-q input { flex: 1; min-width: 0; border: 0; outline: 0 !important; background: none; font-size: 15px; padding: 0; height: 40px; color: var(--ink); }
 .pk-q input::placeholder { color: #a8968a; }
 .pk-x { border: 0; background: none; color: #a8968a; font-size: 22px; cursor: pointer; padding: 0 8px; line-height: 1; }

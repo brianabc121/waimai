@@ -5,6 +5,7 @@
 // placed by itself) and, on the lines after it, a note for the rider.
 // Tested by itself (tests/pastetext.test.mjs).
 import { e164, phoneOk, splitPhone } from './dial.ts'
+import { splitUnit, unitMarks } from './unitSplit.ts'
 
 export interface Pasted {
   name: string; title: '' | 'mr' | 'ms'
@@ -18,11 +19,6 @@ const ADDRESS_LABEL = /^(?:收货地址|详细地址|地址|address|addr)\s*[:�
 const NOTE_LABEL = /^(?:备注|骑手备注|留言|note|remarks?)\s*[:：]\s*/i
 const PHONE_LABEL = /(?:电话|手机号?|联系电话|号码|phone|mobile|tel|whatsapp)\s*[:：]?\s*$/i
 
-// The unit: floors, rooms, blocks ("12楼1203室", "5栋2单元801", "Unit 1203",
-// "12F", "#12-03"). A building's own name ("Tower 2") stays in the address:
-// it is what the search finds.
-const CN_UNIT = /(?:[A-Za-z\d]+\s*(?:栋|幢|座|号楼)\s*)?(?:\d+\s*单元\s*)?(?:-?\d+\s*(?:楼|层)\s*)?(?:[A-Za-z]?\d+[A-Za-z]?\s*(?:室|号房|房))?/g
-const EN_UNIT = /(?:\b(?:unit|rm|room|flat|apt|apartment|suite)\.?\s*#?\s*[A-Za-z\d-]{1,8}\b|\b\d{1,3}\s*\/?\s*F\b|#\s*\d{1,3}-\d{1,5}\b)/gi
 
 const TITLE_END: [RegExp, 'mr' | 'ms'][] = [[/\s*先生$/, 'mr'], [/\s*(?:女士|小姐|太太)$/, 'ms'], [/\s*\(?mr\.?\)?$/i, 'mr'], [/\s*\(?(?:ms|mrs|miss)\.?\)?$/i, 'ms']]
 const TITLE_START: [RegExp, 'mr' | 'ms'][] = [[/^mr\.?\s+/i, 'mr'], [/^(?:ms|mrs|miss)\.?\s+/i, 'ms']]
@@ -99,16 +95,12 @@ export function parsePaste(text: string, dial: string): Pasted {
     s = s.replace(named[0], ' ')
   }
 
-  // the unit
-  const units: { at: number; s: string }[] = []
-  for (const re of [CN_UNIT, EN_UNIT]) {
-    for (const m of s.matchAll(re)) {
-      const u = m[0].trim()
-      if (u && /[楼层室房单元栋幢座\d]/.test(u) && (re === EN_UNIT || /[楼层室房单元栋幢座]/.test(u))) units.push({ at: m.index!, s: m[0] })
-    }
-  }
+  // the unit with a mark (floors, rooms, blocks: "12楼1203室", "Unit 1203", "12F",
+  // "#12-03"); a building's own name ("Tower 2") stays in the address: it is
+  // what the search finds. A bare number (4001) is looked for in the address
+  // only, below (docs/ADDRESS_UNIT_DESIGN.md).
+  const units = unitMarks(s)
   if (units.length) {
-    units.sort((a, b) => a.at - b.at)
     // the first run of unit pieces, next to each other
     const run = [units[0]]
     for (const u of units.slice(1)) {
@@ -139,6 +131,8 @@ export function parsePaste(text: string, dial: string): Pasted {
     rest[0] = notes.shift()!
   }
   out.address = rest[0] ?? ''
+  const bare = out.unit ? null : splitUnit(out.address)
+  if (bare) { out.unit = bare.unit; out.address = bare.address }
   out.note = notes.filter(Boolean).join('，')
   return out
 }

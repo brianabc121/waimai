@@ -68,3 +68,9 @@ test('a line that can only be a name (beside a pasted map link at the order desk
   assert.equal(asName('Blk 9 Lot 3 Sampaguita'), null)
   assert.equal(asName('Rose Garden'), null)
 })
+
+test('a bare unit in the address (docs/ADDRESS_UNIT_DESIGN.md)', () => {
+  const r = parsePaste('陈先生 0917 555 0123\n4001 Trump Tower Makati\n到了打电话', '63')
+  assert.equal(r.unit, '4001'); assert.equal(r.address, 'Trump Tower Makati'); assert.equal(r.note, '到了打电话')
+  assert.equal(parsePaste('6750 Ayala Ave, Makati', '63').unit, '', 'a street\'s house number stays')
+})

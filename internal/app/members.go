@@ -634,7 +634,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 				return err
 			}
 			// A new address with a pin goes into the platform's address book.
-			if err := rememberAddress(ctx, tx, b, m.AddressLine, m.PlaceName, m.PlaceID, lat, lng); err != nil {
+			if err := rememberAddress(ctx, tx, b, m.AddressLine, m.AddressUnit, m.PlaceName, m.PlaceID, lat, lng); err != nil {
 				return err
 			}
 		}
