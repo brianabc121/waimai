@@ -26,25 +26,43 @@ export interface UnitOpts {
 // characters too ("三樓"). A street's house number ("65号") is never one.
 const HAN_N = '一二三四五六七八九十两兩〇零'
 const NUM = `[\\d${HAN_N}]{1,3}`
-// a building or a block: "A座", "5栋", "3号楼" (not "65号楼下", downstairs of No. 65)
-const BLD = `(?:[A-Za-z\\d]{1,4}|[${HAN_N}]{1,3})\\s*(?:栋|棟|幢|座|[号號][楼樓](?![下上顶頂底]))`
+// a building or a block: "A座", "5栋", "3号楼" (not "65号楼下" or "12号楼前", by No. 65 or 12)
+const BLD = `(?:[A-Za-z\\d]{1,4}|[${HAN_N}]{1,3})\\s*(?:栋|棟|幢|座|[号號][楼樓](?![下上顶頂底前后後旁对對门門口边邊]))`
 const UNI = `${NUM}\\s*(?:单元|單元)`
 // a floor: "3楼", "三樓", "12层", "5F"; below the ground "地下室3楼", "地下一层", "负一楼", "-1楼", "B1层"
 const FLR = `(?:(?:地下室?|负|負)\\s*|[-－Bb])?${NUM}(?:\\s*(?:楼|层|樓|層)|[Ff](?![A-Za-z]))`
-const ROOM = `[A-Za-z]?\\d{1,5}[A-Za-z]?\\s*(?:室|[号號]房|房)`
-// the room right after a floor or a block: "301", "-2", "之2", "1201号"
-const AFTER = `(?:\\s*${ROOM}|(?:[-－之]\\s*)?[A-Za-z]?\\d{1,5}[A-Za-z]?(?:\\s*(?:室|[号號]房|房|[号號]))?)`
+// what a room, a shop or a bed is called after its number: "301室", "101号室", "1203号房", "301铺", "301號舖", "12床"
+const ROOM_END = '(?:[号號]?室|[号號]房|房|[号號]?[铺舖]|床位?)'
+const ROOM = `(?:[A-Za-z]?\\d{1,5}[A-Za-z]?|[A-Za-z])\\s*${ROOM_END}`
+// the room right after a floor or a block: "301", "-2", "之2", "之一", "1201号", "A室"
+const AFTER = `(?:\\s*${ROOM}|之[${HAN_N}]{1,3}|(?:[-－之]\\s*)?[A-Za-z]?\\d{1,5}[A-Za-z]?(?:\\s*(?:${ROOM_END}|[号號]))?)`
 // not inside a number or a word ("12345楼" is no floor), but right after one when the unit starts in Chinese ("Park 12地下室")
 export const CN_UNIT = new RegExp('(?:(?=[^\\dA-Za-z\\-－])|(?<![\\dA-Za-z]))(?:' + [
   `(?:${BLD}\\s*)?(?:${UNI}\\s*)?${FLR}${AFTER}?`,
   `(?:${BLD}\\s*)?${UNI}${AFTER}?`,
   `${BLD}${AFTER}?`,
   ROOM,
-  // the basement itself, and "B3" written by a Chinese address
+  // said what it is: "房号1203", "门牌 1203"
+  '(?:房[号號]|房[间間][号號]?|[门門]牌[号號]?|[单單]位)\\s*[:：]?\\s*[A-Za-z]?\\d{1,5}[A-Za-z]?(?:-\\d{1,5})?',
+  // the basement itself; "B3", "L3-12", "B1-05" written by a Chinese address (a basement, a mall's level)
   '地下室',
-  '(?<=\\p{Script=Han}\\s*)[Bb]\\d{1,2}(?![\\dA-Za-z])',
+  '(?<=\\p{Script=Han}\\s*)[BbLl]\\d{1,2}(?:-\\d{1,4})?(?![\\dA-Za-z])',
+  // building, unit and room with dashes by a Chinese address: "万科城5-1-302", "12号1-302"
+  // (not "12-14号", house numbers; not a phone number)
+  '(?<=\\p{Script=Han}\\s*)(?<!(?:电话|電話|手机|手機|[Tt][Ee][Ll])[:：]?\\s*)\\d{1,3}(?:-\\d{1,3})?-\\d{2,5}(?![\\d-]|\\s*[号號弄巷])',
 ].join('|') + ')', 'gu')
-export const EN_UNIT = /(?:\b(?:unit|rm|room|flat|apt|apartment|suite)\.?\s*#?\s*[A-Za-z\d-]{1,8}\b|\b\d{1,3}\s*\/?\s*F\b|#\s*\d{1,3}-\d{1,5}\b)/gi
+export const EN_UNIT = new RegExp([
+  '\\b(?:unit|rm|room|flat|apt|apartment|suite|shop|stall|kiosk)\\.?\\s*#?\\s*[A-Za-z\\d-]{1,8}\\b',
+  // floors: "12F", "12/F", "G/F", "UG/F", "20th floor", "3rd flr", "Level 3", "Fl. 12", "ground floor"
+  '\\b\\d{1,3}\\s*\\/?\\s*F\\b',
+  '\\b(?:G|UG|LG|M|B\\d{0,2})\\s*\\/\\s*F\\b',
+  '\\b\\d{1,3}(?:st|nd|rd|th)?\\s*(?:floor|flr|fl)\\b\\.?',
+  '\\b(?:level|lvl|floor|flr|fl)\\.?\\s*\\d{1,3}\\b',
+  '\\bground\\s*(?:floor|flr|fl)\\b',
+  // "#12-03", "#B1-05"; a mall's "L3-12", "B1-05"
+  '#\\s*[A-Za-z]?\\d{1,3}-\\d{1,5}\\b',
+  '\\b[LB]\\d{1,2}-\\d{1,4}\\b',
+].map(x => `(?:${x})`).join('|'), 'gi')
 
 // unitMarks: every unit with a mark in s, in order; pieces found by both kinds
 // of mark ("5F" in "5F-2") are one.
@@ -53,8 +71,9 @@ export function unitMarks(s: string): { at: number; s: string }[] {
   for (const re of [CN_UNIT, EN_UNIT]) {
     for (const m of s.matchAll(re)) {
       const u = m[0].trimEnd()
-      // a digit, or a Chinese mark with Chinese numerals ("负一楼"); "Suites" is a name
-      if (/\d/.test(u) || (re === CN_UNIT && /[楼层室房元栋棟幢座樓層]/.test(u))) all.push({ at: m.index!, to: m.index! + u.length })
+      // a digit, a Chinese mark with Chinese numerals ("负一楼"), or a floor said in words ("G/F",
+      // "ground floor"); "Suites" is a name
+      if (/\d/.test(u) || (re === CN_UNIT ? /[楼层室房元栋棟幢座樓層铺舖床]/.test(u) : /\/\s*F$|ground/i.test(u))) all.push({ at: m.index!, to: m.index! + u.length })
     }
   }
   all.sort((a, b) => a.at - b.at || b.to - a.to)
@@ -69,9 +88,10 @@ export function unitMarks(s: string): { at: number; s: string }[] {
 
 const words = (s: string) => new Set(s.split(' '))
 // a street's house number comes before these ("6750 Ayala Ave")
-const STREET = words('st street ave avenue av road rd blvd boulevard drive dr lane ln highway hwy ext extension')
+// (and in Malay, Indonesian, Thai, Spanish: "12 Jalan Ampang", "Soi 12", "Calle 5")
+const STREET = words('st street ave avenue av road rd blvd boulevard drive dr lane ln highway hwy ext extension jalan jln jl lorong lrg persiaran lebuh lebuhraya soi thanon calle kalye')
 // a building's own number comes after these ("Tower 2", "Phase 3"): a unit there has three digits or more
-const BUILDING = words('tower towers residences residence condo condominium building bldg place plaza suites center centre mall hotel court heights manor mansion gardens garden square park city phase wing')
+const BUILDING = words('tower towers residences residence condo condominium building bldg place plaza suites center centre mall hotel court heights manor mansion gardens garden square park city phase wing menara wisma')
 // numbers of a village, an area, a lot or a road's kilometre: never a unit
 const AREA = words('brgy barangay purok zone sitio blk block lot km sector district village subd subdivision')
 // names a postcode can sit by, beside the store's own
@@ -124,6 +144,9 @@ function bare(ts: Tok[], i: number, places: string[]): boolean {
     if (STREET.has(ts[j].w) || /^[路街道巷弄号號]/.test(ts[j].w)) return false
     if (ts[j].cut) break
   }
+  // five digits after a place's name or a comma: a postcode ("…, 55100 Kuala Lumpur", "Bangkok 10110");
+  // a unit has five only at the start or after a building's name
+  if (/^\d{5}$/.test(t.w) && i > 0 && !BUILDING.has(ts[i - 1].w)) return false
   const lead = i === 0 || ts[i - 1].cut
   // a postcode: four digits after the city ("Makati 1227"), or starting a part before it ("…, 1210 Metro Manila")
   if (/^\d{4}$/.test(t.w) && (placeBy(ts, i, -1, places) || (lead && placeBy(ts, i, 1, places)))) return false
@@ -131,6 +154,8 @@ function bare(ts: Tok[], i: number, places: string[]): boolean {
   const prev = ts[i - 1].w
   // after a street, also a Chinese one ("人民路 128", "忠孝东路四段 100"): its house number
   if (AREA.has(prev) || STREET.has(prev) || CN_STREET.test(prev)) return false
+  // after "电话", "Tel": a phone number ("电话 555-0123")
+  if (/(?:电话|電話|手机|手機|tel|phone|mobile|cp|cell)[:：]?$/i.test(prev)) return false
   // after a building's name or any other word: three digits or more ("Tower 2" is a name)
   return digits(t.w) >= 3
 }
@@ -194,6 +219,8 @@ export function keptUnit(text: string, span: UnitSpan | null, place: string): st
   const rest = tidy(inTail ? s.slice(at, span!.from) + ' ' + s.slice(span!.to) : s.slice(at))
   const said = bare_(place)
   if (!rest || rest.split(/[\s,，;；、]+/).every(w => !bare_(w) || said.includes(bare_(w)))) return unit
-  const tail = tidy(s.slice(at))
+  // the house number goes too when the place does not have it ("某某大学3号宿舍楼502" picked as "某某大学")
+  const num = house[0].match(/\d+/)![0]
+  const tail = tidy(s.slice(new RegExp(`(?<!\\d)${num}(?!\\d)`).test(plain(place)) ? at : house.index!))
   return (inTail || !unit ? tail : `${unit} ${tail}`).slice(0, 100)
 }

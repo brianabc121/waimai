@@ -126,3 +126,140 @@ test('what stays in front of the place chosen', () => {
   assert.equal(kept('4001 trump tower makati', 'Trump Tower Manila, Century City, Kalayaan Ave, Makati'), '4001')
   assert.equal(kept('6750 Ayala Ave', '6750 Ayala Avenue, Makati'), '')
 })
+
+// Section 15: ways of writing an address from the places our stores are in.
+const wide = { places: ['Makati', 'Metro Manila', 'Kuala Lumpur', 'Bangkok', 'Singapore', 'Quezon City'] }
+
+test('addresses as they are written in each place: the unit found', () => {
+  // [typed, the unit ('' none), where]
+  const cases = [
+  // 大陆
+  ['北京市朝阳区建国路88号SOHO现代城A座1201', 'A座1201', '大陆'],
+  ['上海市浦东新区世纪大道100号环球金融中心58楼', '58楼', '大陆'],
+  ['广州市天河区天河路208号天河城3楼301铺', '3楼301铺', '大陆'],
+  ['深圳市南山区高新南一道8号创维大厦A栋12层1201室', 'A栋12层1201室', '大陆'],
+  ['杭州市西湖区文三路90号东部软件园1号楼5楼', '1号楼5楼', '大陆'],
+  ['成都市锦江区春熙路1号负一层', '负一层', '大陆'],
+  ['阳光小区3栋2单元502', '3栋2单元502', '大陆'],
+  ['金色花园12幢301', '12幢301', '大陆'],
+  ['上海市黄浦区南京东路100弄5号301室', '301室', '大陆'],
+  ['北京市海淀区中关村大街123号院2号楼3单元401', '2号楼3单元401', '大陆'],
+  ['某某大厦18F', '18F', '大陆'],
+  ['某某大厦十八楼', '十八楼', '大陆'],
+  ['万科城5-1-302', '5-1-302', '大陆'],
+  ['万科城 5-1-302', '5-1-302', '大陆'],
+  ['人民路12号1-302', '1-302', '大陆'],
+  ['某某商场B2层', 'B2层', '大陆'],
+  ['某某商场地下二层', '地下二层', '大陆'],
+  ['某某公寓1203号房', '1203号房', '大陆'],
+  ['某某大学3号宿舍楼502', '', '大陆'],
+  ['人民医院住院部5楼12床', '5楼12床', '大陆'],
+  ['人民路12号二楼之一', '二楼之一', '大陆'],
+  ['人民路12号3楼东侧', '3楼', '大陆'],
+  ['人民路12-14号', '', '大陆'],
+  ['人民路12号之3', '', '大陆'],
+  ['人民路12号楼前', '', '大陆'],
+  ['人民路12号门口', '', '大陆'],
+  ['福原街65号，地下室3楼', '地下室3楼', '大陆'],
+  ['福原街六十五号三楼', '三楼', '大陆'],
+  ['3楼 福原街65号', '3楼', '大陆'],
+  ['福原街６５号３楼', '3楼', '大陆'],
+  ['某某大厦 3楼 309室', '3楼 309室', '大陆'],
+  ['某某大厦3楼309室，近地铁站', '3楼309室', '大陆'],
+  ['房号1203 某某公寓', '房号1203', '大陆'],
+  ['八一路12号', '', '大陆'],
+  ['鼓楼东大街12号', '', '大陆'],
+  ['三元里大道12号', '', '大陆'],
+  // 台湾
+  ['台北市中正區忠孝西路一段49號5樓之3', '5樓之3', '台湾'],
+  ['台北市信義區信義路五段7號89樓', '89樓', '台湾'],
+  ['新北市板橋區文化路一段188巷44號B1', 'B1', '台湾'],
+  ['台中市西屯區台灣大道三段99號12F-1', '12F-1', '台湾'],
+  ['高雄市前鎮區中山二路5號地下1樓', '地下1樓', '台湾'],
+  ['台北市大安區敦化南路二段76巷3弄5號2樓', '2樓', '台湾'],
+  ['新北市中和區中山路三段120號13樓之5', '13樓之5', '台湾'],
+  ['台北市中山區南京東路二段100號10樓1001室', '10樓1001室', '台湾'],
+  ['台北市大安區和平東路一段 162 號', '', '台湾'],
+  // 香港
+  ['香港中環皇后大道中99號中環中心30樓3001室', '30樓3001室', '香港'],
+  ['九龍旺角彌敦道688號旺角中心1期12樓1205室', '12樓1205室', '香港'],
+  ['沙田正街18號新城市廣場1期3樓301號舖', '3樓301號舖', '香港'],
+  ['觀塘道388號創紀之城1期12樓A室', '12樓A室', '香港'],
+  ['銅鑼灣軒尼詩道500號希慎廣場18/F', '18/F', '香港'],
+  ['Flat A, 12/F, Block 3, Taikoo Shing', '12/F', '香港'],
+  ['Shop 12, G/F, Times Square, 1 Matheson Street', 'Shop 12, G/F', '香港'],
+  ['Unit 1203, 12/F, Tower 2, Times Square, Causeway Bay', 'Unit 1203, 12/F', '香港'],
+  ['中環德輔道中12號地下', '', '香港'],
+  // 新加坡 马来西亚
+  ['Blk 123 Ang Mo Kio Ave 3 #05-123 Singapore 560123', '#05-123', '新马'],
+  ['No. 12, Jalan Bukit Bintang, 55100 Kuala Lumpur', '', '新马'],
+  ['12 Jalan Ampang, Kuala Lumpur', '', '新马'],
+  ['Unit 12-05, Menara Prestige, No. 1 Jalan Pinang', 'Unit 12-05', '新马'],
+  ['12-05 Menara Prestige', '12-05', '新马'],
+  ['Level 3, Menara Prestige', 'Level 3', '新马'],
+  ['L3-12 Pavilion KL', 'L3-12', '新马'],
+  ['吉隆坡金河广场L3-12', 'L3-12', '新马'],
+  ['Soi 12, Sukhumvit Road, Bangkok 10110', '', '泰国'],
+  // 菲律宾英文
+  ['Unit 2301 The Grand Midori Tower 1, Bolanos St, Legaspi Village, Makati', 'Unit 2301', '菲律宾'],
+  ['Rm 305 3/F Allied Bank Center, 6754 Ayala Ave', 'Rm 305 3/F', '菲律宾'],
+  ['Lot 3 Blk 5 Phase 2 Camella Homes', '', '菲律宾'],
+  ['123 Kalayaan Ave cor Salamanca St', '', '菲律宾'],
+  ['Tower 3 Unit 1508 SMDC Light Residences', 'Unit 1508', '菲律宾'],
+  ['1508 Light Residences Tower 3', '1508', '菲律宾'],
+  ['20th floor Trump Tower', '20th floor', '菲律宾'],
+  ['Trump Tower 20th flr', '20th flr', '菲律宾'],
+  ['Bldg 5 Rm 203 UP Diliman', 'Rm 203', '菲律宾'],
+  ['Trump Tower 40楼4001', '40楼4001', '混写'],
+  ['4001室 Trump Tower', '4001室', '混写'],
+  ['Makati Trump tower 40楼', '40楼', '混写'],
+  ['福原街65号3楼 13800138000', '3楼', '混写'],
+  ]
+  for (const [s, unit] of cases) {
+    const r = splitUnit(s, wide)
+    assert.equal(r ? r.unit : '', unit, s)
+  }
+})
+
+test('addresses as they are written in each place: nothing taken for a unit', () => {
+  for (const s of [
+  '6750 Ayala Ave, Makati', '12 Jupiter St, Bel-Air, Makati', 'Century City, Kalayaan Ave, Poblacion, Makati, 1210 Metro Manila, Philippines',
+  'Salcedo Village Makati 1227', 'Blk 5 Lot 12 Phase 3', 'Brgy 123 Zone 5', 'Km 21 Aguinaldo Hwy', 'near 7-11 Kalayaan', '0917 555 0123',
+  'SM Megamall, EDSA cor Julia Vargas Ave', 'Greenbelt 5', 'Tower 2 Avida', 'BGC 5th Ave cor 26th St', '26th Street BGC', '32nd St, Taguig',
+  'Fort Bonifacio', 'Floralis Residences', 'Level Up Gym', 'Shopwise Makati', 'Unit A Trump Tower',
+  '人民路12号', '人民路 12 号', '福原街 65 号', '中山北路二段 45 号', '南京西路1266号恒隆广场', '八一路100号', '十里堡', '三里屯', '五道口',
+  '天河路208号天河城', '鼓楼大街', '一号线地铁站', '2号线A出口', '万达广场', '3月5号', '电话 555-0123', '電話555-0123',
+  '人民路12-14号', '南京西路100-12弄', '中正路120-1號', '台北101', '信義路五段7號', '中山二路5號', 'No. 12, Jalan Bukit Bintang, 55100 Kuala Lumpur',
+  'Lot 5, Jalan Ampang', 'Jalan 12/3, Petaling Jaya', 'Soi Sukhumvit 11', 'Calle 5, Makati',
+  ]) assert.equal(splitUnit(s, wide), null, s)
+})
+
+test('a place chosen: what stays in front of it, in each place', () => {
+  // [typed, the place chosen, what stays in front]
+  const cases = [
+  ['福原街65号地下室3楼', '福原街65号, 中正区', '地下室3楼'],
+  ['广州市天河区天河路208号天河城3楼301铺', '天河城, 天河路208号', '3楼301铺'],
+  ['深圳市南山区高新南一道8号创维大厦A栋12层1201室', '创维大厦, 高新南一道8号', 'A栋12层1201室'],
+  ['阳光小区3栋2单元502', '阳光小区, 某某路1号', '3栋2单元502'],
+  ['万科城5-1-302', '万科城, 某某大道88号', '5-1-302'],
+  ['人民路12号1-302', '人民路12号, 黄浦区', '1-302'],
+  ['人民路12号3楼东侧', '人民路12号, 黄浦区', '3楼东侧'],
+  ['人民路12号门口', '人民路12号, 黄浦区', '门口'],
+  ['人民路12号后门二楼', '人民路12号', '后门二楼'],
+  ['人民路12号国贸大厦3楼', '国贸大厦, 人民路12号', '3楼'],
+  ['某某大学3号宿舍楼502', '某某大学', '3号宿舍楼502'],
+  ['台北市中正區忠孝西路一段49號5樓之3', '忠孝西路一段49號, 中正區, 台北市', '5樓之3'],
+  ['新北市板橋區文化路一段188巷44號B1', '文化路一段188巷44號', 'B1'],
+  ['觀塘道388號創紀之城1期12樓A室', '創紀之城1期, 觀塘道388號', '12樓A室'],
+  ['中環德輔道中12號地下', '德輔道中12號, 中環', '地下'],
+  ['吉隆坡金河广场L3-12', '金河广场, Jalan Bukit Bintang', 'L3-12'],
+  ['福原街65号', '福原街65号, 中正区', ''],
+  ['福原街', '福原街65号, 中正区', ''],
+  ['4001 trump tower makati', 'Trump Tower Manila, Century City, Kalayaan Ave, Makati', '4001'],
+  ['Shop 12, G/F, Times Square', 'Times Square, 1 Matheson St', 'Shop 12, G/F'],
+  ['20th floor Trump Tower', 'Trump Tower Manila, Kalayaan Ave', '20th floor'],
+  ['6750 Ayala Ave', '6750 Ayala Avenue, Makati', ''],
+  ['Rm 305 3/F Allied Bank Center', 'Allied Bank Center, 6754 Ayala Ave', 'Rm 305 3/F'],
+  ]
+  for (const [s, place, kept] of cases) assert.equal(keptUnit(s, splitUnit(s, wide), place), kept, s)
+})
