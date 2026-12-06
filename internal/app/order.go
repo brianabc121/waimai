@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -748,7 +749,9 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 	if len(in.CustomerName) > 80 {
 		return nil, ErrValidation("customer_name is too long")
 	}
-	if len(in.AddressLine) > 300 || len(in.AddressUnit) > 100 || len(in.AddressNote) > 300 || len(in.Note) > 300 {
+	// in characters, as the address book and the member's addresses count them: a Thai or Khmer
+	// unit of 40 characters is 120 bytes
+	if n := utf8.RuneCountInString; n(in.AddressLine) > 300 || n(in.AddressUnit) > 100 || n(in.AddressNote) > 300 || n(in.Note) > 300 {
 		return nil, ErrValidation("text too long")
 	}
 

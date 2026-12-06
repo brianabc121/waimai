@@ -271,3 +271,96 @@ test('the house number after "门牌" stays; the unit after it is found', () => 
   assert.deepEqual(split('深圳市南山区松枕路门牌228号（1梯22层2222室）')[0].startsWith('深圳市南山区松枕路门牌228号'), true)
   assert.deepEqual(split('臺中市西區白鷺橋路149F號，1406室'), ['臺中市西區白鷺橋路149F號', '1406室'])
 })
+
+// Section 16: the other languages of brian's test set (2026-12-07): the words for a
+// unit, a street's house number said as one, a number in front by the store's country.
+const in_ = (country) => (s) => { const r = splitUnit(s, { country }); return r ? r.unit : '' }
+
+test('a number in front: a unit in the Philippines, the house number elsewhere', () => {
+  assert.deepEqual(split('4001 trump tower makati'), ['trump tower makati', '4001'])
+  assert.equal(in_('PH')('4001 trump tower makati'), '4001')
+  assert.equal(in_('ph')('makati Trump tower 4001'), '4001')
+  for (const [country, s] of [['US', '297 Harbor Willow Way, Seattle, WA'], ['GB', '12 Oak Close, Manchester'],
+    ['FR', '165 place des Tilleuls Rouges, Nantes'], ['TH', '๒๗๒ ซอยร่มสน ๕ ต.สุเทพ อ.เมืองเชียงใหม่'],
+    ['US', '20-24 Orchard Bank Road, Portland, OR'], ['KH', '#256 ផ្លូវស្ពានចន្ទ ក្រុងកំពត'], ['US', 'Avida Tower 2 2905']]) {
+    assert.equal(in_(country)(s), '', s)
+  }
+  // a tower after it: a unit all the same
+  assert.equal(in_('US')('4001 Trump Tower, New York'), '4001')
+  assert.equal(in_('MY')('Trump Tower 4001, Kuala Lumpur'), '4001')
+})
+
+test('the units of the seven languages', () => {
+  const cases = [
+    // [country, typed, unit, address]
+    ['US', 'Flat 716, Block G ４６６ Foxglove Lane, Seattle, WA', 'Flat 716, Block G', '466 Foxglove Lane, Seattle, WA'],
+    ['US', 'No. 211/4 Lantern Bridge Road, Chicago, IL, Unit 2015/8, Level 20', 'Unit 2015/8, Level 20', 'No. 211/4 Lantern Bridge Road, Chicago, IL'],
+    ['US', '311 Millstone Crescent, Austin, TX (Tower D, 16F, # 1610)', 'Tower D, 16F, # 1610', '311 Millstone Crescent, Austin, TX'],
+    ['GB', '124 Alder Finch Lane, ManchesterBuilding C Room 1721', 'Building C Room 1721', '124 Alder Finch Lane, Manchester'],
+    ['US', '62 Elm Lantern Avenue, Austin, TXBuilding E Room 2502', 'Building E Room 2502', '62 Elm Lantern Avenue, Austin, TX'],
+    ['GB', '459 Blue Heron Court, FL 12 STE 1203, Bristol', 'FL 12 STE 1203', '459 Blue Heron Court, Bristol'],
+    ['GB', '302 Red Kite Avenue, Bristol；Dock 8 / Bay 28', 'Dock 8 / Bay 28', '302 Red Kite Avenue, Bristol'],
+    ['US', 'APT F１１ / 214 Red Kite Avenue, Portland, OR', 'APT F11', '214 Red Kite Avenue, Portland, OR'],
+    ['US', '４０１ Juniper Mill Road, Chicago, IL ６０６０１, B９, parking space ９２０', 'B9, parking space 920', '401 Juniper Mill Road, Chicago, IL 60601'],
+    ['US', 'Alder Court, Office 806, Seattle, WA', 'Office 806', 'Alder Court, Seattle, WA'],
+    ['US', 'Apt 2125, 188 Silver Birch Close, Seattle, WA', 'Apt 2125', '188 Silver Birch Close, Seattle, WA'],
+    ['FR', 'rue du Pont d’Argile, nº 38, 4e étage, porte 422, Lyon', '4e étage, porte 422', 'rue du Pont d’Argile, nº 38, Lyon'],
+    ['FR', 'bloc H, étage 27, appt 2720 ３６１ bd des Érables Noirs, Grenoble', 'bloc H, étage 27, appt 2720', '361 bd des Érables Noirs, Grenoble'],
+    ['FR', '164 bd du Verger Haut, Bordeauxbâtiment F appartement 114', 'bâtiment F appartement 114', '164 bd du Verger Haut, Bordeaux'],
+    ['FR', 'n° ２８５, avenue du Merle Blanc, ６３０００ Clermont-Ferrand, sous-sol ９, place １５１１', 'sous-sol 9, place 1511', 'n° 285, avenue du Merle Blanc, 63000 Clermont-Ferrand'],
+    ['FR', '375 allée des Vignes Claires, Lille, sous-sol −2', 'sous-sol −2', '375 allée des Vignes Claires, Lille'],
+    ['FR', 'appt E１０ / n° 173, avenue du Clos des Brumes, Strasbourg', 'appt E10', 'n° 173, avenue du Clos des Brumes, Strasbourg'],
+    ['TH', 'ถนนต้นโมก เลขที่ 369 ต.บางกระสอ อ.เมืองนนทบุรี จ.นนทบุรีตึก C ห้อง 1929', 'ตึก C ห้อง 1929', 'ถนนต้นโมก เลขที่ 369 ต.บางกระสอ อ.เมืองนนทบุรี จ.นนทบุรี'],
+    ['TH', 'ห้อง 410 486 ซ.ไทรคู่ แยก 17 ต.ช้างเผือก', 'ห้อง 410', '486 ซ.ไทรคู่ แยก 17 ต.ช้างเผือก'],
+    ['TH', '๔๗๙ ถนนธารคราม ช. ๑๙ ห้อง ๑๙๒๖ ต.วิชิต', 'ช. ๑๙ ห้อง ๑๙๒๖', '๔๗๙ ถนนธารคราม ต.วิชิต'],
+    ['TH', 'ถนนสายลมเหนือ เลขที่ 21 ศูนย์การค้ารวงทอง แขวงห้วยขวาง ร้านเลขที่ 222', 'ร้านเลขที่ 222', 'ถนนสายลมเหนือ เลขที่ 21 ศูนย์การค้ารวงทอง แขวงห้วยขวาง'],
+    ['TH', 'อาคาร G ชั้น 26 ห้อง 2609 ๑๒/๑๒ ซอยร่มสน ๗ ต.ปากเกร็ด', 'อาคาร G ชั้น 26 ห้อง 2609', '๑๒/๑๒ ซอยร่มสน ๗ ต.ปากเกร็ด'],
+    ['AE', 'رقم 13، شارع عين الورد، المعادي، القاهرة\nمبنى B، غرفة 1602', 'مبنى B، غرفة 1602', 'رقم 13، شارع عين الورد، المعادي، القاهرة'],
+    ['AE', 'شارع وادي التين، زقاق ٣، منزل ٢٤٢، حي السلامة، جدة، القبو ٢، موقف ٢٧٢١', 'القبو ٢، موقف ٢٧٢١', 'شارع وادي التين، زقاق ٣، منزل ٢٤٢، حي السلامة، جدة'],
+    ['AE', 'طريق زهرة الليل رقم ٤٠٧، البرشاء، دبيمبنى F غرفة ١٥١٥', 'مبنى F غرفة ١٥١٥', 'طريق زهرة الليل رقم ٤٠٧، البرشاء، دبي'],
+    ['AE', 'شقة E١٦ / البرشاء، دبي، 219 شارع جسر الفجر', 'شقة E١٦', 'البرشاء، دبي، 219 شارع جسر الفجر'],
+    ['MM', 'ငွေစမ်းလမ်း၊ လမ်းသွယ် 17 အမှတ် 195/17၊ တောင်ကြီးမြို့၊ 8 ထပ်၊ အခန်း 827/18', '8 ထပ်၊ အခန်း 827/18', 'ငွေစမ်းလမ်း၊ လမ်းသွယ် 17 အမှတ် 195/17၊ တောင်ကြီးမြို့'],
+    ['MM', 'အမှတ်(302E) ထန်းရိပ်လမ်း၊ ရန်ကုန်၊ အခန်း 509-E', 'အခန်း 509-E', 'အမှတ်(302E) ထန်းရိပ်လမ်း၊ ရန်ကုန်'],
+    ['MM', 'မြသီတာလမ်း အိမ်အမှတ် ၃၂၅၊ ၁၅ လွှာ အခန်း ၁၅၀၈၊ ရန်ကုန်', '၁၅ လွှာ အခန်း ၁၅၀၈', 'မြသီတာလမ်း အိမ်အမှတ် ၃၂၅၊ ရန်ကုန်'],
+    ['KH', 'បន្ទប់លេខ 2815 #467 ផ្លូវស្ពានចន្ទ ក្រុងកំពត ខេត្តកំពត', 'បន្ទប់លេខ 2815', '#467 ផ្លូវស្ពានចន្ទ ក្រុងកំពត ខេត្តកំពត'],
+    ['KH', '#429-434 ផ្លូវស្ពានចន្ទ សង្កាត់ស្លក្រាម ក្រុងសៀមរាប ជាន់ 23 ទ្វារលេខ 2323', 'ជាន់ 23 ទ្វារលេខ 2323', '#429-434 ផ្លូវស្ពានចន្ទ សង្កាត់ស្លក្រាម ក្រុងសៀមរាប'],
+    ['KH', 'ផ្ទះលេខ ២៤៩ ផ្លូវលេខ ១៣B ក្រុមទី ១៣ ខណ្ឌចំការមន ជាន់ក្រោមដីទី ៣ ចំណតលេខ ២៥១៩', 'ជាន់ក្រោមដីទី ៣ ចំណតលេខ ២៥១៩', 'ផ្ទះលេខ ២៤៩ ផ្លូវលេខ ១៣B ក្រុមទី ១៣ ខណ្ឌចំការមន'],
+    ['CN', '成都市武侯区松枕路门牌281/5号，B座10楼1012/6号房', 'B座10楼1012/6号房', '成都市武侯区松枕路门牌281/5号'],
+    ['TW', '臺中市西區雲岬街5巷255號（A梯11層1117室）', 'A梯11層1117室', '臺中市西區雲岬街5巷255號'],
+    ['TW', '臺北市中山區 １０４槐津路１６巷４８９號，地下９層２３０９號車位', '地下9層2309號車位', '臺北市中山區 104槐津路16巷489號'],
+    ['TW', '臺北市中山區，221號辦公室，棲風产業園', '221號辦公室', '臺北市中山區,棲風产業園'],
+    ['CN', '成都市武侯区青檐路348E号，2402室-E', '2402室-E', '成都市武侯区青檐路348E号'],
+    ['TW', '臺中市西區榆溪東路6段209號；卸貨區7號月臺', '卸貨區7號月臺', '臺中市西區榆溪東路6段209號'],
+    ['CN', '北京市朝阳区清杉街 0401号灯桥大厦，820号商铺', '820号商铺', '北京市朝阳区清杉街 0401号灯桥大厦'],
+    ['TW', '新北市板橋區榆溪東路12段249號映竹公馆，1916號店面', '1916號店面', '新北市板橋區榆溪東路12段249號映竹公馆'],
+    ['TW', '新北市板橋區溪槐路429號 | 3號門', '3號門', '新北市板橋區溪槐路429號'],
+  ]
+  for (const [country, s, unit, address] of cases) {
+    const r = splitUnit(s, { country })
+    assert.deepEqual(r && [r.unit, r.address], [unit, address], s)
+  }
+})
+
+test('the street\'s house number said as one, a building\'s name: not a unit', () => {
+  for (const [country, s] of [
+    ['US', 'West Fen Street No. 484, Denver, CO'], ['US', 'No. 311-315 Lantern Bridge Road, Bristol'],
+    ['FR', 'rue de l’Étang Vert, nº 458, Montpellier'], ['FR', 'n° 476-481, avenue du Clos des Brumes, Rennes'],
+    ['TH', 'ถนนสายลมเหนือ เลขที่ ๔๕๕ ต.สุเทพ อ.เมืองเชียงใหม่'], ['TH', 'อาคารลานโมก แขวงบางนาเหนือ เขตบางนา'],
+    ['TH', 'เลขที่ 94 หมู่ 18 ถนนศิลาเงิน ต.วิชิต'],
+    ['AE', 'شارع نجمة الوادي منزل رقم ٤٣٨، القصيص، دبي'], ['AE', 'شارع الشباب 5، دبي'], ['AE', 'مركز بوابة الرمل، صويلح، عمّان'],
+    ['MM', 'အမှတ်(၅၁) ထန်းရိပ်လမ်း၊ တောင်ကြီးမြို့'], ['MM', 'နေဝန်းအဆောက်အအုံ၊ တာမွေမြို့နယ်၊ ရန်ကုန်'],
+    ['KH', 'ផ្ទះលេខ 175 ផ្លូវលេខ 13A សង្កាត់ទួលទំពូងទី១'], ['KH', 'អគារកែវព្រឹក សង្កាត់ស្វាយដង្គំ ក្រុងសៀមរាប'],
+    ['KH', 'ផ្លូវវាលត្នោត លេខ 3 សង្កាត់បឹងកេងកងទី១'],
+    ['CN', '人民医院12号门诊楼'], ['CN', '杭州市拱墅区松枕路门牌120号'],
+    // the Philippines as before
+    ['PH', 'Ayala Place 2, Makati'], ['PH', 'Post Office 12, Makati'], ['PH', 'B2 L3 Phase 1, Camella Homes'], ['PH', 'Blk 5 Lot 12 Phase 3'],
+  ]) assert.equal(splitUnit(s, { country, places: ['Makati'] }), null, s)
+})
+
+test('digits of other scripts are read, and kept as typed', () => {
+  assert.deepEqual(unitMarks('ห้อง ๑๙๒๖'), [{ at: 0, s: 'ห้อง ๑๙๒๖' }])
+  assert.deepEqual(unitMarks('غرفة ١٥١٥'), [{ at: 0, s: 'غرفة ١٥١٥' }])
+  assert.deepEqual(unitMarks('အခန်း ၉၂၀/၁၅'), [{ at: 0, s: 'အခန်း ၉၂၀/၁၅' }])
+  assert.deepEqual(unitMarks('បន្ទប់ ៧១២'), [{ at: 0, s: 'បន្ទប់ ៧១២' }])
+  assert.equal(inStreet('๔๐๑', '401 Sukhumvit Road'), true)
+})

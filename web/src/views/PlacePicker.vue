@@ -209,7 +209,7 @@ const searching = ref(false), q = ref('')
 // "4001 trump tower": the unit is marked in the box, looked up without, and
 // goes to the form's unit box with the place picked (docs/ADDRESS_UNIT_DESIGN.md §6)
 const qSkip = ref<string[]>([])
-const qspan = computed(() => kind.value === 'address' ? splitUnit(q.value, { places: [city.value], skip: qSkip.value }) : null)
+const qspan = computed(() => kind.value === 'address' ? splitUnit(q.value, { places: [city.value], skip: qSkip.value, country: country.value }) : null)
 // the unit of the place picked in the search, given back with it
 let pickedUnit = ''
 const found = ref<Place[]>([]), moreAt = ref(0), finding = ref(false), searchedFor = ref('')

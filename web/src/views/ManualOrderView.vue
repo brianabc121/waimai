@@ -403,7 +403,7 @@ const unitKeep = ref('') // a unit put in front of a place chosen for it (Q10)
 const unitAuto = ref('') // the part of the unit box filled from the address
 const addrBox = ref<HTMLTextAreaElement>()
 const unitPlaces = computed(() => { const b = store.value?.branch; return b ? [b.city, b.province, b.district] : [] })
-const uspan = computed(() => service.value === 'delivery' ? splitUnit(f.line, { places: unitPlaces.value, skip: unitSkip.value, keep: unitKeep.value }) : null)
+const uspan = computed(() => service.value === 'delivery' ? splitUnit(f.line, { places: unitPlaces.value, skip: unitSkip.value, keep: unitKeep.value, country: store.value?.branch.country_code }) : null)
 // the address without the unit: what is looked up, shown beside the order and kept
 const lineFree = computed(() => uspan.value ? uspan.value.address : f.line)
 const unitGot = computed(() => !!unitAuto.value && hasUnit(f.unit, unitAuto.value))
