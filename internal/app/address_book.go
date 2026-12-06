@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -101,8 +102,10 @@ func rememberAddress(ctx context.Context, q Querier, b *Branch, line, unit, plac
 // with the unit 4001 is the place "Trump Tower". Only words of the unit
 // itself, with digits enough not to be a building's own number ("Avida
 // Tower 2" with unit 2 stays): two at the start, three at the end, as the
-// desk reads a unit. The desk sends the line without its unit already; this
-// is for a unit typed in both boxes, or sent by anything else.
+// desk reads a unit. A Chinese unit, with its own mark ("地下室3楼", "3楼301",
+// "A座1201"), goes from either end too, also written onto the address with no
+// space ("福原街65号地下室3楼", section 14). The desk sends the line without its
+// unit already; this is for a unit typed in both boxes, or sent by anything else.
 func dropUnit(line, unit string) string {
 	norm := func(w string) string { return strings.ToLower(strings.Trim(w, ".,;:()，；")) }
 	of := map[string]bool{}
@@ -129,7 +132,7 @@ func dropUnit(line, unit string) string {
 	// a run of the unit's words at the start ("4001", "Unit 4001"), with the number in it
 	n, num := 0, false
 	for n < len(words) && of[norm(words[n])] {
-		num = num || digits(words[n]) >= 2
+		num = num || digits(words[n]) >= 2 || cnUnitMark(words[n])
 		n++
 	}
 	if n > 0 && num && n < len(words) {
@@ -138,13 +141,81 @@ func dropUnit(line, unit string) string {
 		}
 		words = words[n:]
 	}
-	if k := len(words) - 1; k > 0 && of[norm(words[k])] && digits(words[k]) >= 3 {
+	if k := len(words) - 1; k > 0 && of[norm(words[k])] && (digits(words[k]) >= 3 || cnUnitMark(words[k])) {
 		out = strings.TrimRightFunc(strings.TrimSuffix(out, words[k]), sep)
+	}
+	// a Chinese unit written onto the address: "福原街65号地下室3楼", "国贸大厦B1"
+	if u := strings.Join(strings.Fields(unit), ""); u != "" {
+		if rest, ok := cutGlued(out, u, false); ok {
+			out = strings.TrimRightFunc(rest, sep)
+		} else if rest, ok := cutGlued(out, u, true); ok {
+			out = strings.TrimLeftFunc(rest, sep)
+		}
 	}
 	if !strings.ContainsFunc(out, unicode.IsLetter) {
 		return line
 	}
 	return out
+}
+
+// dashedUnit: building, unit and room written with dashes ("5-1-302", "1-302")
+var dashedUnit = regexp.MustCompile(`^\d{1,3}(?:-\d{1,3})?-\d{2,5}$`)
+
+// cnUnitMark: a unit word with a Chinese mark of a floor, a room or a block.
+func cnUnitMark(w string) bool {
+	return strings.ContainsAny(w, "楼层室房栋棟幢座樓層元铺舖床") || strings.Contains(w, "地下")
+}
+
+// cutGlued takes the unit u (no spaces) off the end of s (its start, when
+// front), the two written together with no space, spaces inside s skipped:
+// "福原街65号地下室3楼" less "地下室3楼". Only a unit with a Chinese mark, or
+// one with a letter or dashes glued to Chinese ("国贸大厦B1", "万科城5-1-302"):
+// never "人民路12号" less "12号", a street's house number.
+func cutGlued(s, u string, front bool) (string, bool) {
+	rs, ur := []rune(s), []rune(strings.ToLower(u))
+	at := func(i int) rune { return unicode.ToLower(rs[i]) }
+	i, j, step := len(rs)-1, len(ur)-1, -1
+	if front {
+		i, j, step = 0, 0, 1
+	}
+	for j >= 0 && j < len(ur) {
+		if i < 0 || i >= len(rs) {
+			return s, false
+		}
+		if unicode.IsSpace(rs[i]) {
+			i += step
+			continue
+		}
+		if at(i) != ur[j] {
+			return s, false
+		}
+		i += step
+		j += step
+	}
+	// i is now the rune next to the unit, in what is left
+	var next rune
+	var rest string
+	if front {
+		if i >= len(rs) {
+			return s, false
+		}
+		next, rest = rs[i], string(rs[i:])
+	} else {
+		if i < 0 {
+			return s, false
+		}
+		next, rest = rs[i], string(rs[:i+1])
+	}
+	han := unicode.Is(unicode.Han, next)
+	letter := strings.ContainsFunc(u, func(r rune) bool { return r < 128 && unicode.IsLetter(r) }) || dashedUnit.MatchString(u)
+	if !cnUnitMark(u) && !(han && letter) {
+		return s, false
+	}
+	// a word cut in two is not a unit: "Tower 2905" less "905"
+	if !han && !unicode.IsSpace(next) && !strings.ContainsRune(",;，；、", next) {
+		return s, false
+	}
+	return rest, true
 }
 
 // remember puts an address delivered to into the book, or counts one more

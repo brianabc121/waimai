@@ -23,7 +23,7 @@ import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
 import { findMapLink, readMapUrl } from '../mapLinks'
 import { asName, parsePaste } from '../pasteParse'
-import { inStreet, splitUnit } from '../unitSplit'
+import { inStreet, keptUnit, splitUnit, type UnitSpan } from '../unitSplit'
 import UnitMark from './UnitMark.vue'
 import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
@@ -431,12 +431,18 @@ function notUnit() {
 }
 function resetUnit() { unitSkip.value = []; unitKeep.value = ''; unitAuto.value = ''; ownUnit = false }
 // A place chosen for an address typed with its unit: the unit stays, in front,
-// unless it was the place's own house number ("6750 Ayala Avenue").
-function withUnit(typed: string, line: string): string {
-  if (!typed || inStreet(typed, line)) return line
-  unitKeep.value = typed
-  return `${typed} ${line}`.slice(0, 300)
+// unless it was the place's own house number ("6750 Ayala Avenue"); so does what
+// was typed after a Chinese house number that the place does not say (§14).
+function withUnit(kept: string, line: string): string {
+  if (!kept) return line
+  unitKeep.value = kept
+  return `${kept} ${line}`.slice(0, 300)
 }
+// chosenLine: the address box as the last place chosen left it. Only words staff
+// typed are kept after a house number; not what an earlier place said (§14).
+let chosenLine = ''
+const keptFor = (typed: string, span: UnitSpan | null, line: string) =>
+  typed === chosenLine ? (span && !inStreet(span.unit, line) ? span.unit : '') : keptUnit(typed, span, line)
 function lineInput() {
   // a typed address is no longer where the pin is
   f.lat = f.lng = null; f.placeId = ''; f.pin = ''
@@ -470,14 +476,15 @@ async function loadGoogle() {
 }
 function useHint(h: AddressHint) {
   // the unit typed now is the one the customer just said (Q4)
-  const typed = uspan.value?.unit ?? ''
-  Object.assign(f, { line: withUnit(typed, h.line), unit: typed ? f.unit : h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
+  const kept = keptFor(f.line, uspan.value, h.line)
+  Object.assign(f, { line: withUnit(kept, h.line), unit: kept ? f.unit : h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
     placeName: h.place_name ?? '', placeId: h.place_id ?? '', pin: h.lat != null ? (h.pin || h.kind || 'store') as PinSource : '' })
+  chosenLine = f.line
   hintsOpen.value = false
 }
 async function useGoogle(p: Place) {
   hintsOpen.value = false
-  const typed = uspan.value?.unit ?? ''
+  const typed = f.line, span = uspan.value
   // The place's name first, then its full street address (house number,
   // street, district), which only comes once it is chosen. What the list
   // showed beside the name is just enough to tell two places apart.
@@ -489,7 +496,7 @@ async function useGoogle(p: Place) {
   f.pin = at ? 'google' : ''
   // a suggestion with a second line is a place by name; a bare street address is not
   f.placeName = (full?.address || p.detail) && keepsName(line, p.label) ? p.label : ''
-  f.line = withUnit(typed, line)
+  f.line = chosenLine = withUnit(keptFor(typed, span, line), line)
   gq.list = []; gq.asked = ''; gq.weak = false
 }
 function pickRow(r: Row) {
@@ -618,7 +625,7 @@ async function addrPaste(e: ClipboardEvent) {
   const unitIn = !!p.unit && !!p.address
   if (p.unit && (unitIn || !f.unit.trim())) { if (!unitIn) f.unit = p.unit.slice(0, 100); got.push(t('mad.got.unit')) }
   if (p.note && !f.addrNote.trim()) f.addrNote = p.note.slice(0, 300)
-  if (p.address) { f.line = unitIn ? withUnit(p.unit, p.address) : p.address.slice(0, 300); f.placeName = ''; f.placeId = '' }
+  if (p.address) { f.line = unitIn ? withUnit(inStreet(p.unit, p.address) ? '' : p.unit, p.address) : p.address.slice(0, 300); f.placeName = ''; f.placeId = '' }
   let at = found?.at, name = found?.name ?? ''
   if (found?.short) {
     pasting.value = true
