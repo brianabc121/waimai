@@ -230,6 +230,8 @@ test('addresses as they are written in each place: nothing taken for a unit', ()
   '人民路12号', '人民路 12 号', '福原街 65 号', '中山北路二段 45 号', '南京西路1266号恒隆广场', '八一路100号', '十里堡', '三里屯', '五道口',
   '天河路208号天河城', '鼓楼大街', '一号线地铁站', '2号线A出口', '万达广场', '3月5号', '电话 555-0123', '電話555-0123',
   '人民路12-14号', '南京西路100-12弄', '中正路120-1號', '台北101', '信義路五段7號', '中山二路5號', 'No. 12, Jalan Bukit Bintang, 55100 Kuala Lumpur',
+  // "门牌281号" and "149F號" are the street's house numbers (brian's test set, 2026-12-07)
+  '杭州市拱墅区松枕路门牌120号', '臺北市中山區銅鈴巷門牌81B號', '臺中市西區白鷺橋路149F號',
   'Lot 5, Jalan Ampang', 'Jalan 12/3, Petaling Jaya', 'Soi Sukhumvit 11', 'Calle 5, Makati',
   ]) assert.equal(splitUnit(s, wide), null, s)
 })
@@ -262,4 +264,10 @@ test('a place chosen: what stays in front of it, in each place', () => {
   ['Rm 305 3/F Allied Bank Center', 'Allied Bank Center, 6754 Ayala Ave', 'Rm 305 3/F'],
   ]
   for (const [s, place, kept] of cases) assert.equal(keptUnit(s, splitUnit(s, wide), place), kept, s)
+})
+
+test('the house number after "门牌" stays; the unit after it is found', () => {
+  assert.deepEqual(split('臺北市中山區松枕路門牌154號3棟1304室'), ['臺北市中山區松枕路門牌154號', '3棟1304室'])
+  assert.deepEqual(split('深圳市南山区松枕路门牌228号（1梯22层2222室）')[0].startsWith('深圳市南山区松枕路门牌228号'), true)
+  assert.deepEqual(split('臺中市西區白鷺橋路149F號，1406室'), ['臺中市西區白鷺橋路149F號', '1406室'])
 })
