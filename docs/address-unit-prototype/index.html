@@ -151,7 +151,7 @@ S[1] = () => `${css}<section><h2 class="cap">00 · 现在：打了 4001，选了
 // 1. 规则
 const M = (t) => `<span class="um">${t}</span>`
 const R = (input, addr, unit, why, keep) => `<tr class="${keep ? 'keep' : ''}"><td class="in">${input}</td><td>${addr}</td><td>${unit ? `<span class="u">${unit}</span>` : '<span class="no">不认</span>'}</td><td class="why">${why}</td></tr>`
-S[2] = () => `${css}<section><h2 class="cap">01 · 哪些认成门牌：代码规则，不用大模型</h2><p class="sub">屏幕上地址框原样不动，只把门牌那段高亮；“地址”“门牌”两栏是下单保存时分开存的样子。只认一处，拿不准的宁可不认。选中地点时再核对：街道地址里本来就有这个数字（如 6750 Ayala Ave），就不认。</p>
+S[2] = () => `${css}<section><h2 class="cap">01 · 哪些认成门牌：代码规则，不用大模型</h2><p class="sub">屏幕上地址框原样不动，门牌那段高亮，门牌号栏同时填好；“存的地址”“存的门牌”是下单保存时分开存的样子，地址库只存“存的地址”。只认一处，拿不准的宁可不认。选中地点时再核对：街道地址里本来就有这个数字（如 6750 Ayala Ave），就不认。</p>
 <div class="rules"><table><tr><th style="width:300px">打的字（金色是高亮）</th><th style="width:250px">存的地址</th><th style="width:150px">存的门牌</th><th>为什么</th></tr>
 ${R(M('4001')+' trump tower makati', 'trump tower makati', '4001', '最前面的数字，后面跟的不是街道')}
 ${R('makati Trump tower '+M('4001'), 'makati Trump tower', '4001', '楼名后面 3 位以上的数字')}
@@ -175,15 +175,15 @@ const DROP = `<div class="drop" style="left:812px;right:14px;top:342px">
   <div class="it on"><span class="grow"><div class="n">Trump Tower Manila</div><div class="d">Century City, Kalayaan Ave, Makati</div><div class="m"><span>距店 1.1 公里 · 萨尔塞多村 · 送过 7 次</span><span class="tag ok">骑手确认</span></div></span><span class="look">查看</span></div>
   <div class="grp">谷歌推荐</div>
   <div class="it"><span class="grow"><div class="n">Trump Tower Manila Sales Office</div><div class="d">Kalayaan Ave, Makati</div></span><span class="look">查看</span></div></div>`
-S[3] = () => `${css}<section><h2 class="cap">02 · 代客下单：打字时 4001 马上高亮，字不挪</h2><p class="sub">地址框里的字原样不动，认出来的门牌那段高亮。地址库和谷歌用“trump tower makati”去找，找得到。下拉和现在一样。</p>
+S[3] = () => `${css}<section><h2 class="cap">02 · 代客下单：打字时 4001 马上高亮，门牌号栏同时填上</h2><p class="sub">地址框里的字原样不动，认出来的门牌那段高亮，门牌号栏同时填上 4001（这张图里被下拉挡住了，见 03）。地址库和谷歌用“trump tower makati”去找，找得到。下拉和现在一样。</p>
 <div style="position:relative;width:1240px">${desk({ addr: M('4001') + ' trump tower makati', focus: 1, over: DROP })}
-${note(470, 300, '<b>4001 高亮</b>，认出来是门牌 →', 230) + note(470, 420, '找的时候去掉 4001：<b>地址库也能比上</b>，“新地址”卡不会误出 →', 250)}</div></section>`
+${note(430, 300, '<b>4001 高亮</b>，门牌号栏同时填上 →', 260) + note(470, 420, '找的时候去掉 4001：<b>地址库也能比上</b>，“新地址”卡不会误出 →', 250)}</div></section>`
 
 // 3. 代客下单：选中以后
-S[4] = () => `${css}<section><h2 class="cap">03 · 选中以后：4001 留在地址框最前面，还是高亮</h2><p class="sub">选下拉里的一条、在地图上点“就是这里”、粘贴，地址框换成地点名和街道，4001 放在最前面。门牌栏不动。认错了点一下高亮的字就取消。下单时 4001 存进门牌，地址库只记地点。</p>
+S[4] = () => `${css}<section><h2 class="cap">03 · 选中以后：4001 留在地址框最前面高亮，门牌号栏也是 4001</h2><p class="sub">选下拉里的一条、在地图上点“就是这里”、粘贴，地址框换成地点名和街道，4001 放在最前面。高亮和门牌号栏连在一起：认错了点一下高亮的字，两边一起取消。下单时地址去掉 4001 再存，地址库只记地点。</p>
 <div style="position:relative;width:1240px">${desk({ addr: M('4001') + ' Trump Tower Manila, Century City, Kalayaan Ave, Makati', pinned: 1, fee: 69, zone: '萨尔塞多村',
-  card: `<div class="small" style="color:var(--green)">📍 已在地图上定位</div>`, sumAddr: 'Trump Tower Manila，门牌 4001' })}
-${note(560, 290, '<b>4001 没消失</b>，在最前面高亮；点一下可以取消 →', 250)}${note(600, 380, '门牌栏不动，店员还能补楼层 →', 250)}</div></section>`
+  card: `<div class="small" style="color:var(--green)">📍 已在地图上定位</div>`, unit: '<b>4001</b>', gotUnit: '已识别', sumAddr: 'Trump Tower Manila，门牌 4001' })}
+${note(560, 290, '<b>4001 没消失</b>，在最前面高亮；点一下可以取消 →', 250)}${note(470, 380, '门牌号栏也填好 4001；下单时地址库只记 <b>Trump Tower Manila</b> →', 300)}</div></section>`
 
 // 4. 顾客端
 const phoneSearch = `<div class="phone" style="height:600px">${SB(1)}<div class="pbar"><span>${I('back', 'l')}</span><b>选择收货地址</b></div><div class="cust">
@@ -196,7 +196,7 @@ const phoneForm = `<div class="phone" style="height:600px">${SB(1)}<div class="p
   <div class="row2" style="background:#f7fbf8"><span class="k">门牌号</span><span class="v"><b>4001</b></span><span class="got" style="margin:0">已识别</span></div>
   <div class="row2"><span class="k">联系人</span><span class="v muted">陈先生</span></div>
   <div class="row2"><span class="k">手机号</span><span class="v">+63 917 555 0123</span></div></div></div></div>`
-S[5] = () => `${css}<section><h2 class="cap">04 · 顾客端：搜索框里高亮，选了楼填进门牌号栏</h2><p class="sub">顾客在搜索框连门牌一起打，4001 高亮，搜的时候去掉门牌。顾客端填写页本来就有单独的“门牌号”栏，选了楼 4001 就填在那里（Q11）。“粘贴识别”也认光秃秃的门牌。</p>
+S[5] = () => `${css}<section><h2 class="cap">04 · 顾客端：搜索框里高亮，选了楼门牌号栏填好</h2><p class="sub">顾客在搜索框连门牌一起打，4001 高亮，搜的时候去掉门牌；选了楼到填写页，门牌号栏已经是 4001。“粘贴识别”也认光秃秃的门牌。</p>
 <div class="stage"><div>${phoneSearch}<div class="plab">搜索</div></div><div>${phoneForm}<div class="plab">填写页</div></div></div></section>`
 
 const only = Number(new URLSearchParams(location.search).get('s'))
