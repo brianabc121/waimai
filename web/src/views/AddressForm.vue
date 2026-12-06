@@ -88,6 +88,8 @@ function picked(p: Picked, d: DeliveryTerms | null) {
   terms.value = d
   picking.value = false
   miss.place = false
+  // the unit typed with the place in the search fills an empty unit box
+  if (p.unit && !f.unit.trim()) { f.unit = p.unit.slice(0, 100); got.unit = true; miss.unit = false }
 }
 // Leaving the map of a new address before any place was chosen leaves the new address.
 function unpick() {

@@ -23,6 +23,8 @@ import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
 import { findMapLink, readMapUrl } from '../mapLinks'
 import { asName, parsePaste } from '../pasteParse'
+import { inStreet, splitUnit } from '../unitSplit'
+import UnitMark from './UnitMark.vue'
 import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
 import { fmtDist, type LatLng } from '../geo'
@@ -294,6 +296,7 @@ function memberKey(e: KeyboardEvent) {
 }
 function fill(x: StoreMember) {
   const sp = splitPhone(x.phone)
+  resetUnit()
   Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at, name: x.name, source: x.source, contact: x.contact,
     line: x.address_line, unit: x.address_unit, addrNote: x.address_note, lat: x.lat, lng: x.lng, note: x.note, placeName: x.place_name ?? '', placeId: x.place_id ?? '',
     pin: x.lat != null ? (x.pin_source || 'mine') as PinSource : '',
@@ -333,6 +336,7 @@ async function newMember() {
   } catch (e) { error.value = errText(e) }
 }
 function clearMember() {
+  resetUnit()
   Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '', pin: '' })
   stats.value = null; memberQ.value = ''; memberMsg.value = ''
   wrongAddr.value = false; chatLoc.value = null
@@ -344,7 +348,8 @@ const minutesLeft = computed(() => f.expires ? Math.max(0, Math.ceil((new Date(f
 
 const phoneE164 = computed(() => f.phone.trim().startsWith('+') ? '+' + f.phone.replace(/\D/g, '') : f.phone.trim() ? e164(dial.value, f.phone) : '')
 const memberBody = () => ({ no: f.no, phone: phoneE164.value, name: f.name, source: f.source, contact: f.contact,
-  address_line: service.value === 'delivery' || f.line ? f.line : '', address_unit: f.unit, address_note: f.addrNote,
+  // the address without the unit typed in it: the unit is in its own box (docs/ADDRESS_UNIT_DESIGN.md §5)
+  address_line: service.value === 'delivery' || f.line ? lineFree.value : '', address_unit: f.unit.trim(), address_note: f.addrNote,
   place_name: f.placeName, place_id: f.placeId,
   lat: f.lat, lng: f.lng, note: f.note, pin_source: f.lat != null ? f.pin : '' })
 const saved = ref(false)
@@ -390,29 +395,71 @@ const rows = computed<Row[]>(() => {
   return out
 })
 const hintAt = ref(-1)
+// ---------- the unit typed in the address (docs/ADDRESS_UNIT_DESIGN.md §5) ----------
+// "4001 trump tower makati": 4001 is marked where it was typed and put in the unit
+// box too; the address is looked up, and kept, without it.
+const unitSkip = ref<string[]>([]) // units staff said are not (a click on the mark, or taken out of the unit box)
+const unitKeep = ref('') // a unit put in front of a place chosen for it (Q10)
+const unitAuto = ref('') // the part of the unit box filled from the address
+const addrBox = ref<HTMLTextAreaElement>()
+const unitPlaces = computed(() => { const b = store.value?.branch; return b ? [b.city, b.province, b.district] : [] })
+const uspan = computed(() => service.value === 'delivery' ? splitUnit(f.line, { places: unitPlaces.value, skip: unitSkip.value, keep: unitKeep.value }) : null)
+// the address without the unit: what is looked up, shown beside the order and kept
+const lineFree = computed(() => uspan.value ? uspan.value.address : f.line)
+const unitGot = computed(() => !!unitAuto.value && hasUnit(f.unit, unitAuto.value))
+const spaced = (s: string) => ' ' + s.toLowerCase().replace(/\s+/g, ' ').trim() + ' '
+const hasUnit = (box: string, u: string) => spaced(box).includes(spaced(u))
+let ownUnit = false
+// the unit box follows the address: what was filled from it changes with it (Q3: after what staff wrote)
+watch(() => uspan.value?.unit ?? '', u => {
+  const was = unitAuto.value
+  let box = f.unit
+  if (was && hasUnit(box, was)) box = spaced(box).replace(spaced(was), u ? ` ${u} ` : ' ').trim()
+  else if (u && !hasUnit(box, u)) box = [box.trim(), u].filter(Boolean).join(' ')
+  unitAuto.value = u
+  if (box !== f.unit) { ownUnit = true; f.unit = box.slice(0, 100) }
+})
+// staff took it out of the unit box: it is not a unit (Q8)
+watch(() => f.unit, v => {
+  if (ownUnit) { ownUnit = false; return }
+  if (unitAuto.value && !hasUnit(v, unitAuto.value)) notUnit()
+})
+function notUnit() {
+  const u = uspan.value?.unit || unitAuto.value
+  if (u) unitSkip.value = [...unitSkip.value, u.toLowerCase()]
+  unitKeep.value = ''
+}
+function resetUnit() { unitSkip.value = []; unitKeep.value = ''; unitAuto.value = ''; ownUnit = false }
+// A place chosen for an address typed with its unit: the unit stays, in front,
+// unless it was the place's own house number ("6750 Ayala Avenue").
+function withUnit(typed: string, line: string): string {
+  if (!typed || inStreet(typed, line)) return line
+  unitKeep.value = typed
+  return `${typed} ${line}`.slice(0, 300)
+}
 function lineInput() {
   // a typed address is no longer where the pin is
   f.lat = f.lng = null; f.placeId = ''; f.pin = ''
-  if (!keepsName(f.line, f.placeName)) f.placeName = ''
+  if (!keepsName(lineFree.value, f.placeName)) f.placeName = ''
   gq.list = []; gq.asked = ''; gq.weak = false; hintAt.value = -1
   clearTimeout(hintTimer); clearTimeout(autoTimer)
   hintTimer = window.setTimeout(loadHints, 250)
 }
 async function loadHints() {
   const n = ++hintSeq, asked = f.line
-  const addresses = await ownAddresses({ q: f.line, desk: bid, brand: brandPick.value, phone: phoneE164.value })
+  const addresses = await ownAddresses({ q: lineFree.value, desk: bid, brand: brandPick.value, phone: phoneE164.value })
   if (n !== hintSeq) return
   hints.value = addresses; hintsFor.value = asked
   // only while the address is still being typed in
   hintsOpen.value = document.activeElement?.getAttribute('data-testid') === 'mo-address'
   clearTimeout(autoTimer)
-  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, f.line)) {
+  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, lineFree.value)) {
     autoTimer = window.setTimeout(() => { if (n === hintSeq && hintsOpen.value) void loadGoogle() }, AUTO_WAIT)
   }
 }
 // "More" was reached: ask Google once for what is typed now.
 async function loadGoogle() {
-  const q = f.line.trim()
+  const q = lineFree.value.trim()
   if (!mapKey.value || !q || gq.asked === q) return
   gq.asked = q; gq.loading = true
   const b = store.value?.branch
@@ -422,23 +469,27 @@ async function loadGoogle() {
   gq.list = r.places; gq.weak = r.weak; gq.loading = false
 }
 function useHint(h: AddressHint) {
-  Object.assign(f, { line: h.line, unit: h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
+  // the unit typed now is the one the customer just said (Q4)
+  const typed = uspan.value?.unit ?? ''
+  Object.assign(f, { line: withUnit(typed, h.line), unit: typed ? f.unit : h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
     placeName: h.place_name ?? '', placeId: h.place_id ?? '', pin: h.lat != null ? (h.pin || h.kind || 'store') as PinSource : '' })
   hintsOpen.value = false
 }
 async function useGoogle(p: Place) {
   hintsOpen.value = false
+  const typed = uspan.value?.unit ?? ''
   // The place's name first, then its full street address (house number,
   // street, district), which only comes once it is chosen. What the list
   // showed beside the name is just enough to tell two places apart.
   const full = p.at ? null : await p.open?.() ?? null
   const at = p.at ?? full?.at ?? null
-  f.line = joined(p.label, full?.address || p.detail || '').slice(0, 300)
+  const line = joined(p.label, full?.address || p.detail || '').slice(0, 300)
   f.lat = at ? at[0] : null; f.lng = at ? at[1] : null
   f.placeId = at ? full?.id || p.id || '' : ''
   f.pin = at ? 'google' : ''
   // a suggestion with a second line is a place by name; a bare street address is not
-  f.placeName = (full?.address || p.detail) && keepsName(f.line, p.label) ? p.label : ''
+  f.placeName = (full?.address || p.detail) && keepsName(line, p.label) ? p.label : ''
+  f.line = withUnit(typed, line)
   gq.list = []; gq.asked = ''; gq.weak = false
 }
 function pickRow(r: Row) {
@@ -563,9 +614,11 @@ async function addrPaste(e: ClipboardEvent) {
   if (who) Object.assign(p, who, { address: '' })
   if (p.phone && !f.phone.trim()) { const sp = splitPhone(p.phone); f.phone = sp && sp.dial === dial.value ? sp.local : p.phone; got.push(t('mad.got.phone')) }
   if (p.name && !f.name.trim()) { f.name = titled(p.name, p.title || undefined); got.push(t('mad.got.name')) }
-  if (p.unit && !f.unit.trim()) { f.unit = p.unit.slice(0, 100); got.push(t('mad.got.unit')) }
+  // a unit with the address stays in it, marked, and goes into the unit box from there (§5)
+  const unitIn = !!p.unit && !!p.address
+  if (p.unit && (unitIn || !f.unit.trim())) { if (!unitIn) f.unit = p.unit.slice(0, 100); got.push(t('mad.got.unit')) }
   if (p.note && !f.addrNote.trim()) f.addrNote = p.note.slice(0, 300)
-  if (p.address) { f.line = p.address.slice(0, 300); f.placeName = ''; f.placeId = '' }
+  if (p.address) { f.line = unitIn ? withUnit(p.unit, p.address) : p.address.slice(0, 300); f.placeName = ''; f.placeId = '' }
   let at = found?.at, name = found?.name ?? ''
   if (found?.short) {
     pasting.value = true
@@ -779,7 +832,7 @@ function message(o?: Order, token?: string): string {
     else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
     if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
     if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
-  } else if (service.value === 'delivery' && f.line) out.push(t('vo.msg.addr', { s: addrText({ address_line: f.line, address_unit: f.unit, place_name: f.placeName }, '，') }))
+  } else if (service.value === 'delivery' && f.line) out.push(t('vo.msg.addr', { s: addrText({ address_line: lineFree.value, address_unit: f.unit, place_name: f.placeName }, '，') }))
   return out.join('\n')
 }
 async function copyDraft() { await copy(message()); flash(t('vo.copied')) }
@@ -905,7 +958,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
       </div>
       <section class="order">
         <PlaceDesk v-if="picking && store" class="mo-picker" :slug="store.branch.slug" :currency="cur" :start="mapStart"
-          :name="f.lat != null ? f.line : ''" :query="f.lat == null ? f.line : ''" :zones="listMode ? undefined : deskZones" side firm
+          :name="f.lat != null ? lineFree : ''" :query="f.lat == null ? lineFree : ''" :zones="listMode ? undefined : deskZones" side firm
           :shop="store.branch.lat != null && store.branch.lng != null ? { lat: store.branch.lat, lng: store.branch.lng, name: store.branch.name, country: store.branch.country_code } : null"
           keepable @done="picked" @close="picking = false" />
         <div class="thead"><span>{{ t('vo.col.no') }}</span><span>{{ t('vo.col.item') }}</span><span class="c">{{ t('vo.col.qty') }}</span>
@@ -995,7 +1048,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
             <span>{{ t('vo.f.name') }}</span><span>{{ f.name || '—' }}</span>
             <span>{{ t('vo.f.source') }}</span><span>{{ f.source ? srcText(f.source) : '—' }}</span>
             <span>{{ t('vo.f.phone') }}</span><span>{{ phoneE164 || '—' }}</span>
-            <span>{{ t('vo.f.address') }}</span><span>{{ service === 'pickup' ? t('vo.pickup') : [f.line, f.unit, quote?.zone_name].filter(Boolean).join(' · ') || '—' }}</span>
+            <span>{{ t('vo.f.address') }}</span><span>{{ service === 'pickup' ? t('vo.pickup') : [lineFree, f.unit, quote?.zone_name].filter(Boolean).join(' · ') || '—' }}</span>
           </div>
           <div v-if="quoteError" class="qerr" data-testid="mo-quote-error">{{ quoteError }}</div>
         </div>
@@ -1093,11 +1146,12 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
             <div class="sec rel"><span class="k kt"></span>
               <div class="grow stack0">
                 <div class="addrbox">
-                  <textarea v-model="f.line" class="inp ta" rows="2" data-testid="mo-address" maxlength="300" :placeholder="t('vo.addr_ph')"
+                  <textarea ref="addrBox" v-model="f.line" class="inp ta" rows="2" data-testid="mo-address" maxlength="300" :placeholder="t('vo.addr_ph')"
                     @input="lineInput" @focus="loadHints" @blur="closeHints" @keydown="addrKey" @paste="addrPaste"></textarea>
                   <a class="btn blue addrview" :class="{ off: f.lat == null }" data-testid="mo-view" target="_blank" rel="noopener"
                     :href="viewLink(f.lat, f.lng, f.placeId) || undefined" :title="f.lat == null ? t('vo.view_none') : t('vo.view_hint')"
                     @mousedown.prevent @click="f.lat == null && $event.preventDefault()">{{ t('vo.view') }}</a>
+                  <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :title="t('mad.unit_mark')" @cancel="notUnit" />
                 </div>
                 <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.link_opening') }}</div>
                 <div v-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">
@@ -1113,7 +1167,8 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   <template v-else-if="outZone">⚠ {{ t('mad.out_fee') }}</template>
                   <template v-else>📍 {{ t('vo.pinned') }}</template>
                 </div>
-                <input v-model="f.unit" class="inp" :class="{ ask: askUnit }" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" />
+                <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" />
+                  <i v-if="unitGot" class="got" data-testid="mo-unit-got">{{ t('mad.unit_got') }}</i></label>
                 <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
                 <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>
               </div>
@@ -1388,6 +1443,7 @@ a.btn.off { opacity: .45; cursor: not-allowed; }
 .drop .it .gplace { display: flex; flex-direction: column; min-width: 0; }
 .placetag { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13.5px; }
 .inp.ask { border-color: #d59a00; background: #fff4d6; }
+.inp .got { font-size: 11px; background: #e3f2e8; color: #2f7d4f; border-radius: 5px; padding: 0 6px; font-weight: 600; font-style: normal; white-space: nowrap; }
 .askc { color: #7a5200; }
 .drop .weak { padding: 6px 12px; font-size: 12px; color: #7a5200; background: #fff4d6; border-bottom: 1px solid var(--row); }
 .drop .hint { padding: 6px 12px; font-size: 12px; color: var(--muted); background: var(--paper); }

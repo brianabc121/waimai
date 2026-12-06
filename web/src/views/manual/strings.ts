@@ -24,6 +24,8 @@ extend({
   'mad.got.plus': ['Plus Code（已定位）', 'Plus Code (placed)'],
   'mad.got.point': ['坐标（已定位）', 'coordinates (placed)'],
   'mad.got.phone': ['电话', 'phone'], 'mad.got.name': ['称呼', 'name'], 'mad.got.unit': ['门牌号', 'unit'],
+  // the unit typed in the address (docs/ADDRESS_UNIT_DESIGN.md)
+  'mad.unit_got': ['已识别', 'Filled in'], 'mad.unit_mark': ['门牌，点一下取消', 'Unit number. Click to undo'],
   'mad.link_no_point': ['链接里没有坐标，请在下面的推荐里选', 'The link has no point: choose from the list below'],
   'mad.link_opening': ['正在打开链接…', 'Opening the link…'],
   // the rider's drop (§11)

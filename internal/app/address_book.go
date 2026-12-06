@@ -80,7 +80,9 @@ func scanBook(row interface{ Scan(...any) error }) (*BookAddress, error) {
 // bookUse is one delivery to an address, to be counted in the book.
 type bookUse struct {
 	Line, PlaceName, PlaceID string
-	Lat, Lng                 *float64
+	// Unit: the order's unit; never kept, only taken off the line (dropUnit)
+	Unit     string
+	Lat, Lng *float64
 	// Source: "staff" (a staff order, when it is placed) or "customer" (a
 	// customer's own order, once it was delivered).
 	Source string
@@ -90,8 +92,59 @@ type bookUse struct {
 
 // rememberAddress puts an address staff delivered to into the book, or counts
 // one more use of the one already there.
-func rememberAddress(ctx context.Context, q Querier, b *Branch, line, placeName, placeID string, lat, lng *float64) error {
-	return remember(ctx, q, b, bookUse{Line: line, PlaceName: placeName, PlaceID: placeID, Lat: lat, Lng: lng, Source: "staff"})
+func rememberAddress(ctx context.Context, q Querier, b *Branch, line, unit, placeName, placeID string, lat, lng *float64) error {
+	return remember(ctx, q, b, bookUse{Line: line, Unit: unit, PlaceName: placeName, PlaceID: placeID, Lat: lat, Lng: lng, Source: "staff"})
+}
+
+// dropUnit takes the unit off either end of an address line before it goes
+// into the book (docs/ADDRESS_UNIT_DESIGN.md section 7): "4001 Trump Tower"
+// with the unit 4001 is the place "Trump Tower". Only words of the unit
+// itself, with digits enough not to be a building's own number ("Avida
+// Tower 2" with unit 2 stays): two at the start, three at the end, as the
+// desk reads a unit. The desk sends the line without its unit already; this
+// is for a unit typed in both boxes, or sent by anything else.
+func dropUnit(line, unit string) string {
+	norm := func(w string) string { return strings.ToLower(strings.Trim(w, ".,;:()，；")) }
+	of := map[string]bool{}
+	for _, w := range strings.Fields(unit) {
+		if n := norm(w); n != "" {
+			of[n] = true
+		}
+	}
+	if len(of) == 0 {
+		return line
+	}
+	digits := func(w string) int {
+		n := 0
+		for _, r := range w {
+			if unicode.IsDigit(r) {
+				n++
+			}
+		}
+		return n
+	}
+	sep := func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(",;，；、", r) }
+	words := strings.FieldsFunc(line, sep)
+	out := strings.TrimFunc(line, sep)
+	// a run of the unit's words at the start ("4001", "Unit 4001"), with the number in it
+	n, num := 0, false
+	for n < len(words) && of[norm(words[n])] {
+		num = num || digits(words[n]) >= 2
+		n++
+	}
+	if n > 0 && num && n < len(words) {
+		for i := 0; i < n; i++ {
+			out = strings.TrimLeftFunc(strings.TrimPrefix(out, words[i]), sep)
+		}
+		words = words[n:]
+	}
+	if k := len(words) - 1; k > 0 && of[norm(words[k])] && digits(words[k]) >= 3 {
+		out = strings.TrimRightFunc(strings.TrimSuffix(out, words[k]), sep)
+	}
+	if !strings.ContainsFunc(out, unicode.IsLetter) {
+		return line
+	}
+	return out
 }
 
 // remember puts an address delivered to into the book, or counts one more
@@ -106,6 +159,7 @@ func rememberAddress(ctx context.Context, q Querier, b *Branch, line, placeName,
 // places were kept takes the name and id of the first order that brings them.
 // Every use renews google_at: somebody chose the place again (Q15).
 func remember(ctx context.Context, q Querier, b *Branch, u bookUse) error {
+	u.Line = dropUnit(u.Line, u.Unit)
 	if u.Lat == nil || u.Lng == nil || strings.TrimSpace(u.Line) == "" {
 		return nil
 	}
@@ -157,9 +211,9 @@ func remember(ctx context.Context, q Querier, b *Branch, u bookUse) error {
 func rememberDelivered(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	var u bookUse
 	var branchID int64
-	err := tx.QueryRow(ctx, `SELECT branch_id, customer_id, address_line, place_name, place_id, dest_lat, dest_lng FROM orders
+	err := tx.QueryRow(ctx, `SELECT branch_id, customer_id, address_line, address_unit, place_name, place_id, dest_lat, dest_lng FROM orders
 		WHERE id=$1 AND channel='web' AND service_type='delivery' AND customer_id IS NOT NULL AND dest_lat IS NOT NULL`,
-		orderID).Scan(&branchID, &u.CustomerID, &u.Line, &u.PlaceName, &u.PlaceID, &u.Lat, &u.Lng)
+		orderID).Scan(&branchID, &u.CustomerID, &u.Line, &u.Unit, &u.PlaceName, &u.PlaceID, &u.Lat, &u.Lng)
 	if isNoRows(err) {
 		return nil
 	}

@@ -216,3 +216,21 @@ brian 的要求（2026-12-06）：
 - Baymard：地址第二行的可用性问题：https://baymard.com/research-articles/address-line-2
 - 菲律宾房产地址写法（银行挂牌房产列表）：https://www.bpi.com.ph/group/buenamano/condos-for-sale/ncr 、https://www.psbank.com.ph/media/9757/properties-for-sale-list_052926.pdf
 - 现有设计：[MANUAL_ADDRESS_DESIGN.md](MANUAL_ADDRESS_DESIGN.md)（代客下单地址）、[ADDRESS_PICK_DESIGN.md](ADDRESS_PICK_DESIGN.md)（顾客端选点、粘贴识别）、[ADDRESS_PLACE_DESIGN.md](ADDRESS_PLACE_DESIGN.md)（地点名）、[ADDRESS_BOOK_DESIGN.md](ADDRESS_BOOK_DESIGN.md)（地址库）
+
+## 13. 实现记录（2026-12-06）
+
+brian 2026-12-06 回“给我按照这个方案 全面落实代码”：Q1–Q12 全按推荐，一个 PR。
+
+- 规则：`web/src/unitSplit.ts`（`splitUnit`、`inStreet`、`unitMarks`），`pasteParse.ts` 的带标记门牌正则挪进来共用，粘贴识别在地址那一行里也认光秃秃的门牌。单元测试 `web/tests/unitsplit.test.mjs`，粘贴的加在 `pastetext.test.mjs`。
+- 高亮：`web/src/views/UnitMark.vue`，盖在输入框上的一层，只有门牌那段有底色，点它就取消。代客下单地址框、顾客端地图搜索框共用。
+- 代客下单（`ManualOrderView.vue`）：`uspan` 认门牌，`lineFree` 是去掉门牌的地址（找地址库、谷歌、地图，左边汇总、复制订单文字、下单都用它），门牌号栏跟着同步、旁边“已识别”；选中地点 `withUnit` 把门牌放最前面。
+- 顾客端：`PlacePicker.vue` 搜索时去掉门牌、选中地点记下门牌，`Picked.unit` 带给 `AddressForm.vue`，门牌号栏空才填，标“已识别”。
+- 后端：`address_book.go` 的 `dropUnit` 在 `remember()` 里先去掉和门牌一样的首尾词（代客单和顾客单都走这里）。Go 测试 `TestDropUnit`、`TestBookDropsUnit`。
+- 浏览器测试：`e2e/manualaddress.cjs` 第 9 步、`e2e/addresspick.cjs` 搜索那一步。
+
+实现时我定的（brian 没单独说过）：
+
+- 点高亮取消、或者在门牌号栏里把自动填的删掉，这一单就不再认这个号（换会员或刷新页面才重新认）。
+- 认邮编改得更细：4 位数跟在城市名后面（`Makati 1227`），或者逗号后打头、后面跟城市名（`…, 1210 Metro Manila`，谷歌地址常这样写）才算邮编；`trump tower 4001 makati` 里楼名后面的 4001 照样认成门牌。
+- `7-11`、`711`（7-Eleven 便利店，常用来约地方）不认成门牌。
+- 后端兜底去掉门牌时，开头的号至少 2 位数、结尾的至少 3 位数才去掉，`Avida Tower 2` 加门牌 `2` 不会被改。

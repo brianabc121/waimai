@@ -105,8 +105,10 @@ await page.waitForSelector(tid('pin-confirm') + ':not([disabled])')
 await page.screenshot({ path: `${SHOTS}/ap2-chose-place.png` })
 step('tapping a place takes the pin to it, the list staying as it was')
 
-// ② the search: the book first, Google's after "更多地点"
-await page.fill(tid('pin-search'), `PK${run}`)
+// ② the search: the book first, Google's after "更多地点"; a unit typed with the
+// place is marked and left out of the search (docs/ADDRESS_UNIT_DESIGN.md §6)
+await page.fill(tid('pin-search'), `4001 PK${run}`)
+expect((await page.locator(tid('unit-mark')).innerText()).trim(), '4001', 'the unit marked in the search box')
 const results = page.locator(`${tid('pin-results')} ${tid('pin-place')}`)
 await page.waitForSelector(tid('pin-more-head'))
 await page.waitForSelector(tid('pin-google'))
@@ -118,7 +120,7 @@ if (firstGoogle < 2 || found.slice(0, firstGoogle).some(r => !r.name.startsWith(
 for (const n of [garden.name, court.name]) if (!found.slice(0, firstGoogle).some(r => r.name === n)) throw new Error(`${n} is not among the book's: ` + JSON.stringify(found))
 expect(await results.nth(firstGoogle).locator('mark').first().innerText(), `PK${run}`, 'the typed words are marked')
 await page.screenshot({ path: `${SHOTS}/ap3-search.png` })
-step('typing lists the book\'s places first and Google\'s after "更多地点", the typed words marked')
+step('typing lists the book\'s places first and Google\'s after "更多地点", the typed words marked; the unit typed is marked and not looked up')
 
 // one of Google's picked: back to the map, chosen and first
 const mall = `PK${run} Mall`
@@ -129,6 +131,8 @@ expect((await page.locator(`${tid('pin-list')} ${tid('pin-place')} .nm`).first()
 await page.click(tid('pin-confirm') + ':not([disabled])')
 await page.locator(`${tid('af-place')} b:has-text("${mall}")`).waitFor()
 expect(await page.locator(tid('pin-confirm')).isVisible(), false, 'the map closes once confirmed')
+expect(await page.inputValue(tid('af-unit')), '4001', 'the unit typed in the search is in the unit box')
+await page.waitForSelector(tid('af-got-unit'))
 await page.screenshot({ path: `${SHOTS}/ap4-form.png` })
 await addAddress(page, { name: '林小姐', unit: '18B' })
 await page.locator(`${tid('checkout-address')}:has-text("${mall}")`).waitFor()
