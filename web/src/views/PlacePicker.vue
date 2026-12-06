@@ -26,7 +26,7 @@ import type { Picked } from '../picked'
 import { ApiError } from '../api'
 import MapCanvas from './MapCanvas.vue'
 import UnitMark from './UnitMark.vue'
-import { inStreet, splitUnit } from '../unitSplit'
+import { keptUnit, splitUnit } from '../unitSplit'
 
 
 const props = defineProps<{
@@ -271,11 +271,12 @@ async function openSearchWith(text: string, note = '') {
 defineExpose({ openSearchWith })
 // A place picked in the search: back to the map, the pin on it (6.4).
 async function pickFound(p: Place) {
-  const unit = qspan.value?.unit ?? ''
+  const typed = q.value, span = qspan.value
   const where = p.at ?? await p.locate?.() ?? null
   if (!where) return
   kept = { label: p.label, detail: p.detail, id: p.id, book: p.book, popular: p.popular }
-  pickedUnit = unit && !inStreet(unit, [p.label, p.detail].join(' ')) ? unit : ''
+  // what was typed after a Chinese house number and the place does not say goes with it (§14)
+  pickedUnit = keptUnit(typed, span, [p.label, p.detail].join(' '))
   closeSearch()
   const c = map.value?.view.center
   if (c && Math.abs(where[0] - c[0]) < 1e-7 && Math.abs(where[1] - c[1]) < 1e-7) { void around(where); return }

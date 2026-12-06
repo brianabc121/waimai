@@ -74,3 +74,11 @@ test('a bare unit in the address (docs/ADDRESS_UNIT_DESIGN.md)', () => {
   assert.equal(r.unit, '4001'); assert.equal(r.address, 'Trump Tower Makati'); assert.equal(r.note, '到了打电话')
   assert.equal(parsePaste('6750 Ayala Ave, Makati', '63').unit, '', 'a street\'s house number stays')
 })
+
+test('Chinese floors and rooms taken whole (docs/ADDRESS_UNIT_DESIGN.md section 14)', () => {
+  const r = parsePaste('张三 13800138000\n福原街65号地下室3楼', '86')
+  assert.equal(r.unit, '地下室3楼'); assert.equal(r.address, '福原街65号')
+  assert.equal(parsePaste('李四 13800138000\n人民路12号3楼301', '86').unit, '3楼301')
+  assert.equal(parsePaste('李四 13800138000\n国贸大厦5F-2', '86').unit, '5F-2')
+  assert.equal(parsePaste('李四 13800138000\n中山路88号A座1201', '86').address, '中山路88号')
+})

@@ -19,6 +19,20 @@ func TestDropUnit(t *testing.T) {
 		{"4001", "4001", "4001"},
 		{"Trump Tower", "", "Trump Tower"},
 		{"Trump Tower 4001 Makati", "4001", "Trump Tower 4001 Makati"},
+		// Chinese units (section 14): with their mark, and written onto the address
+		{"福原街65号地下室3楼", "地下室3楼", "福原街65号"},
+		{"地下室3楼 福原街65号, 中正区", "地下室3楼", "福原街65号, 中正区"},
+		{"福原街65号 地下室3楼", "地下室3楼", "福原街65号"},
+		{"3楼 福原街65号", "3楼", "福原街65号"},
+		{"人民路12号3楼301", "3楼 301", "人民路12号"},
+		{"中山路88号A座1201", "A座1201", "中山路88号"},
+		{"国贸大厦B1", "B1", "国贸大厦"},
+		{"福原街65號地下室3樓", "地下室3樓", "福原街65號"},
+		// a street's house number, a word cut in two, the unit alone: as they were
+		{"人民路12号", "12号", "人民路12号"},
+		{"福原街65号", "5号", "福原街65号"},
+		{"Avida Tower 2905", "905", "Avida Tower 2905"},
+		{"地下室3楼", "地下室3楼", "地下室3楼"},
 	} {
 		if got := dropUnit(c.line, c.unit); got != c.want {
 			t.Errorf("dropUnit(%q, %q) = %q, want %q", c.line, c.unit, got, c.want)

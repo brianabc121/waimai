@@ -20,20 +20,51 @@ export interface UnitOpts {
 }
 
 // Units with a mark: floors, rooms, blocks ("12楼1203室", "5栋2单元801", "Unit 1203",
-// "12F", "#12-03"). Each must have a digit or a Chinese mark, see unitMarks.
-export const CN_UNIT = /(?:[A-Za-z\d]+\s*(?:栋|幢|座|号楼)\s*)?(?:\d+\s*单元\s*)?(?:-?\d+\s*(?:楼|层)\s*)?(?:[A-Za-z]?\d+[A-Za-z]?\s*(?:室|号房|房))?/g
+// "12F", "#12-03"). Chinese ones are taken whole, the floor with the room after
+// it (section 14): "地下室3楼", "B1层", "负一楼", "3楼301", "5F-2", "5楼之2",
+// "A座1201", "3号楼1205", "5栋2单元801"; Chinese numerals and traditional
+// characters too ("三樓"). A street's house number ("65号") is never one.
+const HAN_N = '一二三四五六七八九十两兩〇零'
+const NUM = `[\\d${HAN_N}]{1,3}`
+// a building or a block: "A座", "5栋", "3号楼" (not "65号楼下", downstairs of No. 65)
+const BLD = `(?:[A-Za-z\\d]{1,4}|[${HAN_N}]{1,3})\\s*(?:栋|棟|幢|座|[号號][楼樓](?![下上顶頂底]))`
+const UNI = `${NUM}\\s*(?:单元|單元)`
+// a floor: "3楼", "三樓", "12层", "5F"; below the ground "地下室3楼", "地下一层", "负一楼", "-1楼", "B1层"
+const FLR = `(?:(?:地下室?|负|負)\\s*|[-－Bb])?${NUM}(?:\\s*(?:楼|层|樓|層)|[Ff](?![A-Za-z]))`
+const ROOM = `[A-Za-z]?\\d{1,5}[A-Za-z]?\\s*(?:室|[号號]房|房)`
+// the room right after a floor or a block: "301", "-2", "之2", "1201号"
+const AFTER = `(?:\\s*${ROOM}|(?:[-－之]\\s*)?[A-Za-z]?\\d{1,5}[A-Za-z]?(?:\\s*(?:室|[号號]房|房|[号號]))?)`
+// not inside a number or a word ("12345楼" is no floor), but right after one when the unit starts in Chinese ("Park 12地下室")
+export const CN_UNIT = new RegExp('(?:(?=[^\\dA-Za-z\\-－])|(?<![\\dA-Za-z]))(?:' + [
+  `(?:${BLD}\\s*)?(?:${UNI}\\s*)?${FLR}${AFTER}?`,
+  `(?:${BLD}\\s*)?${UNI}${AFTER}?`,
+  `${BLD}${AFTER}?`,
+  ROOM,
+  // the basement itself, and "B3" written by a Chinese address
+  '地下室',
+  '(?<=\\p{Script=Han}\\s*)[Bb]\\d{1,2}(?![\\dA-Za-z])',
+].join('|') + ')', 'gu')
 export const EN_UNIT = /(?:\b(?:unit|rm|room|flat|apt|apartment|suite)\.?\s*#?\s*[A-Za-z\d-]{1,8}\b|\b\d{1,3}\s*\/?\s*F\b|#\s*\d{1,3}-\d{1,5}\b)/gi
 
-// unitMarks: every unit with a mark in s, in order.
+// unitMarks: every unit with a mark in s, in order; pieces found by both kinds
+// of mark ("5F" in "5F-2") are one.
 export function unitMarks(s: string): { at: number; s: string }[] {
-  const out: { at: number; s: string }[] = []
+  const all: { at: number; to: number }[] = []
   for (const re of [CN_UNIT, EN_UNIT]) {
     for (const m of s.matchAll(re)) {
-      const u = m[0].trim()
-      if (u && /[楼层室房单元栋幢座\d]/.test(u) && (re === EN_UNIT || /[楼层室房单元栋幢座]/.test(u))) out.push({ at: m.index!, s: m[0].trimEnd() })
+      const u = m[0].trimEnd()
+      // a digit, or a Chinese mark with Chinese numerals ("负一楼"); "Suites" is a name
+      if (/\d/.test(u) || (re === CN_UNIT && /[楼层室房元栋棟幢座樓層]/.test(u))) all.push({ at: m.index!, to: m.index! + u.length })
     }
   }
-  return out.sort((a, b) => a.at - b.at)
+  all.sort((a, b) => a.at - b.at || b.to - a.to)
+  const out: { at: number; to: number }[] = []
+  for (const p of all) {
+    const last = out[out.length - 1]
+    if (last && p.at < last.to) last.to = Math.max(last.to, p.to)
+    else out.push({ ...p })
+  }
+  return out.map(p => ({ at: p.at, s: s.slice(p.at, p.to) }))
 }
 
 const words = (s: string) => new Set(s.split(' '))
@@ -47,14 +78,17 @@ const AREA = words('brgy barangay purok zone sitio blk block lot km sector distr
 const PLACES = ['metro manila', 'manila', 'ncr', 'philippines']
 // a bare number written as a unit: 4001, 4001A, #4001, 40-01, L-1
 const BARE = /^#?(?:\d{2,5}[a-z]?|\d{1,3}-[a-z\d]{1,4}|[a-z]-\d{1,4})$/i
+// a Chinese street's name ends with these; a number after it is the house number
+const CN_STREET = /(?:[路街道巷弄段里鄰邻村]|大道)$/
 // 7-Eleven is where people meet, not a unit
 const SHOP = /^#?7-?11$/
 
 interface Tok { s: string; w: string; from: number; to: number; cut: boolean }
 const word = (s: string) => s.toLowerCase().replace(/^[("'[]+|[)"'\].:]+$/g, '')
 const digits = (s: string) => (s.match(/\d/g) ?? []).length
+// (a minus before a number stays: "-1楼" is below the ground)
 const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/\s+([,，;；])/g, '$1').replace(/([,，;；])(?:\s*[,，;；])+/g, '$1')
-  .replace(/^[\s,，;；、.。-]+|[\s,，;；、-]+$/g, '')
+  .replace(/^(?:[\s,，;；、.。]|-(?!\d))+|[\s,，;；、-]+$/g, '')
 // full-width letters and digits as plain ones, one for one, so places in the text stay
 const plain = (s: string) => s.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
 
@@ -87,7 +121,7 @@ function bare(ts: Tok[], i: number, places: string[]): boolean {
   // a house number: a street word comes before any building word, up to three words on
   for (let j = i + 1; j <= i + 3 && j < ts.length; j++) {
     if (BUILDING.has(ts[j].w)) break
-    if (STREET.has(ts[j].w) || /^[路街道巷弄号]/.test(ts[j].w)) return false
+    if (STREET.has(ts[j].w) || /^[路街道巷弄号號]/.test(ts[j].w)) return false
     if (ts[j].cut) break
   }
   const lead = i === 0 || ts[i - 1].cut
@@ -95,7 +129,8 @@ function bare(ts: Tok[], i: number, places: string[]): boolean {
   if (/^\d{4}$/.test(t.w) && (placeBy(ts, i, -1, places) || (lead && placeBy(ts, i, 1, places)))) return false
   if (lead) return true
   const prev = ts[i - 1].w
-  if (AREA.has(prev) || STREET.has(prev)) return false
+  // after a street, also a Chinese one ("人民路 128", "忠孝东路四段 100"): its house number
+  if (AREA.has(prev) || STREET.has(prev) || CN_STREET.test(prev)) return false
   // after a building's name or any other word: three digits or more ("Tower 2" is a name)
   return digits(t.w) >= 3
 }
@@ -136,4 +171,29 @@ export function splitUnit(text: string, o: UnitOpts = {}): UnitSpan | null {
 export function inStreet(unit: string, place: string): boolean {
   const n = plain(unit).replace(/^#/, '').toLowerCase()
   return !!n && tokens(plain(place)).some(t => t.w.replace(/^#/, '') === n)
+}
+
+// A Chinese house number: "65号", "100號", "5之1号" (not "3号楼", a building, or "12号房", a room)
+const HOUSE = /\d+[A-Za-z]?(?:之\d+)?\s*[号號](?![楼樓房])/g
+// the letters and digits of s, to tell whether a place says it
+const bare_ = (s: string) => plain(s).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
+
+// keptUnit: what of an address typed with its unit stays in front of the place
+// chosen for it (sections 5 and 14). The unit found, unless it is the place's
+// own house number ("6750 Ayala Avenue"). And what was typed after a Chinese
+// house number ("福原街65号后门二楼" → "后门二楼") that the place does not say:
+// rules miss some ways of writing it, and nothing typed is to be lost.
+export function keptUnit(text: string, span: UnitSpan | null, place: string): string {
+  const unit = span && !inStreet(span.unit, place) ? span.unit : ''
+  const s = plain(text)
+  const house = [...s.matchAll(HOUSE)].pop()
+  if (!house) return unit
+  const at = house.index! + house[0].length
+  // the words after the house number, without the unit found there
+  const inTail = !!span && span.from >= at
+  const rest = tidy(inTail ? s.slice(at, span!.from) + ' ' + s.slice(span!.to) : s.slice(at))
+  const said = bare_(place)
+  if (!rest || rest.split(/[\s,，;；、]+/).every(w => !bare_(w) || said.includes(bare_(w)))) return unit
+  const tail = tidy(s.slice(at))
+  return (inTail || !unit ? tail : `${unit} ${tail}`).slice(0, 100)
 }
