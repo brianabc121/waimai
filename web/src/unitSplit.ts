@@ -220,8 +220,9 @@ const digits = (s: string) => (s.match(/\d/g) ?? []).length
 const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/[(（]\s*[)）]/g, ' ').replace(/\s+([,，;；、،؛၊])/g, '$1')
   .replace(/([,，;；、،؛၊|])(?:\s*[,，;；、،؛၊|—–/／])+/g, '$1')
   .replace(/^(?:[\s,，;；、.。|/／—–،؛၊]|-(?!\d))+|[\s,，;；、\-|/／—–،؛၊(（]+$/g, '')
-// full-width letters and digits as plain ones, one for one, so places in the text stay
-const plain = (s: string) => s.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+// full-width letters and digits (and # - /) as plain ones, one for one, so places in the text stay;
+// Chinese punctuation stays as typed ("3號門，東側外送櫃")
+const plain = (s: string) => s.replace(/[０-９Ａ-Ｚａ-ｚ＃－／]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
 
 function tokens(s: string): Tok[] {
   const out: Tok[] = []
@@ -273,6 +274,95 @@ function bare(ts: Tok[], i: number, places: string[], ph: boolean): boolean {
   return digits(t.w) >= 3 && (ph || TOWER.has(prev))
 }
 
+// What the rider is told after the unit (section 16.4): "北侧服务台", "电梯旁置物架", "left of the
+// service lift", "porte marquée Livraisons", "ประตูข้างทางลาด", "المدخل المطل على المواقف",
+// "အနောက်ဘက် ကုန်ချနေရာ", "ទ្វារជិតផ្លាកពណ៌ខៀវ". It goes with the unit: highlighted, and into the unit
+// box. Only a whole part of the address, at the end of its part (after a comma, a dash, the unit or a
+// Chinese street's house number), that starts with a word for such a place and names no street or town.
+const CN_FAC = new RegExp(`(?:${L(`前[台臺] 服[务務][台臺] 收[货貨][台臺] [传傳][达達]室 [门門][卫衛]室? 保安(?:室|亭)? [岗崗]亭
+  (?:快[递遞]|外[卖賣]|外送|包裹|[储儲]物|寄存)[柜櫃] 置物架 [货貨]架 [门門]口 入口 出口 月[台臺] [电電]梯[口旁边邊]
+  [楼樓]梯口 大[堂厅廳] 信箱 [邮郵]箱 [驿驛]站 [东西南北后後侧側正小大边邊偏][门門]`)})$`, 'u')
+// a town, a street, a house number or a landmark: not a note ("深圳市罗湖区东门", "国贸地铁站A出口" are places)
+const CN_NOT = /[省市区區县縣镇鎮乡鄉路街巷弄号號]|站(?!$)|地[铁鐵]|[车車]站|[机機][场場]|[医醫]院|[学學]校|大[学學]|公[园園]|[广廣][场場]|大[厦廈]|中心|商[场場]|小[区區]|花[园園]/u
+const LAT_FAC = L(`doors? gate gatehouse lift elevator lobby reception concierge desk counter lockers? mailroom mailbox
+  bay dock ramp entrance entry exit car\\s*park carpark parking garage guard guardhouse security porch stairs?
+  staircase stairwell sign booth intercom porte portail entrée accueil loge consigne casier boîte quai ascenseur
+  monte-charge escalier rampe gardien conciergerie interphone digicode guichet comptoir réception hall`)
+const LAT_REL = L(`left right beside behind next near by facing opposite front back rear side marked north south east west
+  inside outside across under upstairs downstairs main service loading parcel delivery deliveries
+  côté près gauche droite derrière devant marquée marqué latérale latéral arrière face fond nord sud est ouest
+  livraisons livraison principale principal`)
+const word_ = (x: string) => new RegExp(`(?<![\\p{L}])(?:${x})(?![\\p{L}])`, 'iu')
+const LAT_HAS = word_(LAT_FAC), LAT_HOW = word_(LAT_REL)
+const LAT_HEAD = new RegExp(`^(?:${LAT_FAC}|${LAT_REL}|the|at|use|à|au)(?![\\p{L}])`, 'iu')
+const TH_HEAD = new RegExp(`^(?:${L('ประตู ทางเข้า ทางออก เคาน์เตอร์ ป้อมยาม ตู้ โต๊ะ จุดรับ จุดส่ง ล็อบบี้ ลิฟต์ ลานจอด ฝาก รปภ นิติ แผนกต้อนรับ')})`, 'u')
+const TH_NOT = /(?:^|\s)(?:ต\.|อ\.|จ\.|แขวง|เขต|ถ\.|ถนน|ซ\.|ซอย|หมู่|กรุงเทพ)/u
+// … and says where or what for ("ประตูน้ำ", Pratunam, is a place)
+const TH_HOW = /ข้าง|หน้า|หลัง|ติด|ฝั่ง|ด้าน|ใกล้|ตรงข้าม|ซ้าย|ขวา|รับ|ส่ง|ประชาสัมพันธ์/u
+const KM_HEAD = new RegExp(`^(?:${L('ច្រកចូល ច្រកចេញ ប៉ុស្តិ៍ ទ្វារ តុ ទូ ខាងឆ្វេង ខាងស្តាំ ខាងមុខ ខាងក្រោយ ជណ្តើរ កន្លែងទទួល កន្លែងដាក់ សន្តិសុខ បញ្ជរ')})`, 'u')
+const KM_NOT = /សង្កាត់|ខណ្ឌ|ក្រុង|ខេត្ត|រាជធានី|ស្រុក|ឃុំ|ភូមិ|បុរី|ផ្ទះលេខ/u
+const KM_HOW = /ក្បែរ|ជិត|ខាង|ទទួល|មុខ|ក្រោយ|ចំហៀង|សន្តិសុខ/u
+const MY_HEAD = new RegExp(`^(?:(?:အရှေ့|အနောက်|တောင်|မြောက်)ဘက်|${L('ကုန်တင် ကုန်ချ ဓာတ်လှေကား လျှောလမ်း ဆိုင်းဘုတ် ပစ္စည်းလက်ခံ ကားရပ်ကွင်း ပါဆယ် ဧည့်ကြို ကောင်တာ တံခါး ဂိတ် ဝင်ပေါက် လုံခြုံရေး')})`, 'u')
+const MY_NOT = /မြို့|ပြည်နယ်|တိုင်း|ရပ်ကွက်|လမ်းသွယ်|အမှတ်|ရွာ/u
+const MY_HOW = /ဘက်|ဘေး|လက်ခံ|ရှေ့|နောက်|စောင့်|အနီး/u
+const AR_HEAD = /^(?:على\s+(?:ال)?(?:يسار|يمين)|(?:ال)?(?:مدخل|باب|بوابة|استقبال|خزانة|منصة|مصعد|حارس|صندوق|درج)|مكتب\s+(?:ال)?(?:استقبال|حارس|أمن))(?![\p{L}])/u
+const AR_HOW = /بجوار|جهة|عند|يسار|يمين|المطل|خلف|أمام|قرب|بجانب|الخلفي|الأمامي|الجانبي|التسليم|الاستقبال|الحارس|الطرود|الخدمة|الشمالي|الجنوبي|الشرقي|الغربي|الرئيسي/u
+
+// isNote: t, a part's end, is said for the rider (no number in it: that is a unit)
+function isNote(t: string): boolean {
+  if (!t || /\d/.test(t) || [...t].length > 60) return false
+  const c = t[0], n = [...t].length
+  // "东门" alone is a place; "西门快递柜", "坡道旁小门", "门口" are not
+  if (/\p{Script=Han}/u.test(c)) return n <= 16 && CN_FAC.test(t) && !CN_NOT.test(t) && !(n < 3 && /[东西南北后後侧側正小大边邊偏][门門]$/.test(t))
+  if (/\p{Script=Thai}/u.test(c)) return TH_HEAD.test(t) && TH_HOW.test(t) && !TH_NOT.test(t)
+  if (/\p{Script=Khmer}/u.test(c)) return KM_HEAD.test(t) && KM_HOW.test(t) && !KM_NOT.test(t)
+  if (/\p{Script=Myanmar}/u.test(c)) return MY_HEAD.test(t) && MY_HOW.test(t) && !MY_NOT.test(t)
+  if (/\p{Script=Arabic}/u.test(c)) return AR_HEAD.test(t) && AR_HOW.test(t)
+  if (!/\p{Script=Latin}/u.test(c)) return false
+  // a name in capitals ("North Gate") is a place; a note says where and what ("north gate by the ramp")
+  const ws = t.split(/\s+/).filter(w => /\p{L}/u.test(w))
+  if (ws.length > 1 && ws.every(w => /^\p{Lu}/u.test(w))) return false
+  return LAT_HEAD.test(t) && LAT_HAS.test(t) && LAT_HOW.test(t)
+}
+
+// where parts of an address end: a comma or the like, a bar, a dash, brackets, a new line, two spaces, " / "
+const SEG = /[,，;；、|\n،؛၊()（）—–]|\s\/\s|\s{2,}/g
+// these write the words of one part with spaces between them
+const SPACED = /[\p{Script=Thai}\p{Script=Khmer}\p{Script=Myanmar}]/u
+
+// notesOf: the notes for the rider in m, by the unit pieces found
+function notesOf(m: string, pieces: Piece[]): Piece[] {
+  const out: Piece[] = []
+  const ends = [...[...m.matchAll(SEG)].map(x => [x.index!, x.index! + x[0].length]), [m.length, m.length]]
+  let a = 0
+  for (const [e, next] of ends) {
+    let x = a, y = e
+    a = next
+    while (x < y && /\s/.test(m[x])) x++
+    while (y > x && /\s/.test(m[y - 1])) y--
+    if (x >= y) continue
+    // a note starts the part, or follows a unit in it, or a word in the scripts written with
+    // spaces, or a Chinese street's house number ("人民路12号门口")
+    const starts = new Set([x])
+    for (const p of pieces) if (p.to > x && p.to <= y) starts.add(p.to)
+    for (const w of m.slice(x, y).matchAll(/\s+/g)) {
+      const at = x + w.index! + w[0].length
+      if (SPACED.test(m[at])) starts.add(at)
+    }
+    for (const h of m.slice(x, y).matchAll(/\d{1,5}[A-Za-z]?(?:[-之/]\d{1,5}[A-Za-z]?)?[号號]/g)) {
+      const at = x + h.index!
+      if (/[路街道巷弄]|[门門]牌/.test(m.slice(Math.max(x, at - 8), at))) starts.add(at + h[0].length)
+    }
+    for (const st of [...starts].sort((p, q) => p - q)) {
+      let b = st
+      while (b < y && /\s/.test(m[b])) b++
+      if (b >= y || pieces.some(p => p.from < y && b < p.to)) continue
+      if (isNote(m.slice(b, y))) { out.push({ from: b, to: y }); break }
+    }
+  }
+  return out
+}
+
 // what may stand between two pieces of one unit
 const GAP = /^[\s,，;；、|/／\-–—()（）:：،؛၊]*$/
 
@@ -304,6 +394,7 @@ export function splitUnit(text: string, o: UnitOpts = {}): UnitSpan | null {
     if (!near.length) found.push(p)
     else for (const f of near) f.weak = false
   })
+  found.push(...notesOf(m, found))
   const left = found.filter(p => !skip.has(tidy(s.slice(p.from, p.to)).toLowerCase())).sort((a, b) => a.from - b.from)
   const first = left.findIndex(p => !p.weak)
   if (first < 0) return null
