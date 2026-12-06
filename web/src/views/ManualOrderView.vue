@@ -417,13 +417,18 @@ const lineFree = computed(() => uspan.value ? uspan.value.address : f.line)
 const unitGot = computed(() => !!unitAuto.value && hasUnit(f.unit, unitAuto.value))
 const spaced = (s: string) => ' ' + s.toLowerCase().replace(/\s+/g, ' ').trim() + ' '
 const hasUnit = (box: string, u: string) => spaced(box).includes(spaced(u))
+// the unit box with `was` (a whole word, any case or spacing) changed for `now`; the rest as written
+const swapUnit = (box: string, was: string, now: string) => {
+  const w = was.trim().split(/\s+/).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')
+  return box.replace(new RegExp(`(^|\\s)${w}(?=\\s|$)`, 'i'), (_, a: string) => a + now).replace(/\s+/g, ' ').trim()
+}
 let ownUnit = false
 // the unit box follows the address: what was filled from it changes with it (Q3: after what staff wrote).
 // Only the rules' unit: what staff wrote is theirs, and never changed from here.
 watch(() => ruleSpan.value?.unit ?? '', u => {
   const was = unitAuto.value
   let box = f.unit
-  if (was && hasUnit(box, was)) box = spaced(box).replace(spaced(was), u ? ` ${u} ` : ' ').trim()
+  if (was && hasUnit(box, was)) box = swapUnit(box, was, u)
   else if (u && !hasUnit(box, u)) box = [box.trim(), u].filter(Boolean).join(' ')
   unitAuto.value = u
   if (box !== f.unit) { ownUnit = true; f.unit = box.slice(0, 100) }
