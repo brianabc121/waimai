@@ -598,7 +598,9 @@ const tooFar = computed(() => {
   const lim = shopAt.value && !listMode.value ? farLimit(deskZones.value, shopAt.value) : null
   return lim != null && fromShop.value != null && fromShop.value > lim
 })
-const outZone = computed(() => f.lat != null && !listMode.value && feeOverride.value == null && deskZones.value.length > 0 && !pinZone.value)
+// the server's price has the last word: it takes a pin just outside an area's
+// outline as that area's (the store's tolerance)
+const outZone = computed(() => f.lat != null && !listMode.value && feeOverride.value == null && deskZones.value.length > 0 && !pinZone.value && !quote.value?.zone_name)
 const hintOut = (h: AddressHint) => h.lat != null && !h.zone_name && !listMode.value
 // "距店 1.2 公里 · B 区 · 送过 3 次", or "不在配送区" where no area takes it
 function hintFacts(h: AddressHint): { text: string; id?: string }[] {
