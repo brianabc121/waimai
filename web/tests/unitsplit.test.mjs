@@ -409,3 +409,41 @@ test('a place chosen: the note stays in front of it', () => {
   const s = '436 Orchard Bank Road, Seattle, WA | Gate 17, locker beside the lift'
   assert.equal(keptUnit(s, splitUnit(s, { country: 'US' }), '436 Orchard Bank Road, Seattle'), 'Gate 17, locker beside the lift')
 })
+
+// 17. Staff correct it (docs/ADDRESS_UNIT_DESIGN.md section 17): what they write in the unit
+// box is marked where the address has it word for word; a mark taken as one is said not to be one as one.
+const typed = (country, s, t) => { const r = splitUnit(s, { country, typed: t }); return r && [r.address, r.unit] }
+
+test('what staff wrote in the unit box is the unit where the address has it', () => {
+  for (const [country, s, t, address, unit] of [
+    ['PH', 'Greenbelt Residences 33-B Makati', '33-B', 'Greenbelt Residences Makati', '33-B'],
+    ['PH', 'Greenbelt Residences 33-B Makati', 'Unit 33-B', 'Greenbelt Residences Makati', '33-B'],
+    ['PH', 'Salcedo Park Twin Tower penthouse A, Makati', 'Penthouse  a', 'Salcedo Park Twin Tower, Makati', 'penthouse A'],
+    ['ID', 'Jl. Sudirman Kav 52, lantai 8', 'lantai 8', 'Jl. Sudirman Kav 52', 'lantai 8'],
+    ['ES', 'Calle Mayor 5, 3º izda', '3º izda', 'Calle Mayor 5', '3º izda'],
+    // with the rules' piece right before it
+    ['CN', '人民路88号三楼尽头那间', '尽头那间', '人民路88号', '三楼尽头那间'],
+    ['CN', '人民路88号三楼尽头那间', '三楼 尽头那间', '人民路88号', '三楼尽头那间'],
+    // theirs first: "ave 1563" stays in the address when "4001" was written
+    ['PH', '4001 trump tower makati ave 1563', '4001', 'trump tower makati ave 1563', '4001'],
+  ]) assert.deepEqual(typed(country, s, t), [address, unit], `${s} / ${t}`)
+  // the rules missed nothing: as before
+  assert.deepEqual(typed('PH', '4001 trump tower makati', ''), ['trump tower makati', '4001'])
+})
+
+test('what staff wrote is not taken from a street\'s house number or the middle of a word', () => {
+  for (const [country, s, t] of [
+    ['CN', '福原街65号', '65'], ['US', 'No. 12 Oak Street', '12'], ['GB', '12 Oak Close, London', '12'],
+    ['PH', 'Tower 3 Rockwell', '3'], ['PH', 'Greenbelt Residences 33-B Makati', '33'],
+    ['PH', 'Greenbelt Residences 33-B Makati', '3-B'], ['PH', 'Greenbelt Residences 12/3 Makati', '12'],
+    ['PH', 'Penthouse Lane, Makati', 'pent'], ['PH', '2nd Ave, BGC, Taguig', '2nd floor'], ['PH', '2nd Ave, BGC, Taguig', '2nd'],
+  ]) assert.equal(typed(country, s, t), null, `${s} / ${t}`)
+})
+
+test('a mark said not to be a unit goes as a whole', () => {
+  assert.equal(splitUnit('40F 4001 trump tower makati', { ...at, skip: ['40f 4001'] }), null)
+  const r = splitUnit('40F 4001 trump tower makati', at)
+  assert.deepEqual(r.parts, ['40F', '4001'])
+  // what staff wrote, said not to be one: the rules' unit is still found
+  assert.deepEqual(splitUnit('4001 trump tower makati, penthouse A', { ...at, typed: 'penthouse A', skip: ['penthouse a'] }).unit, '4001')
+})

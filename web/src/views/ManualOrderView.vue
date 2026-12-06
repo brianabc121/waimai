@@ -301,6 +301,7 @@ function fill(x: StoreMember) {
     line: x.address_line, unit: x.address_unit, addrNote: x.address_note, lat: x.lat, lng: x.lng, note: x.note, placeName: x.place_name ?? '', placeId: x.place_id ?? '',
     pin: x.lat != null ? (x.pin_source || 'mine') as PinSource : '',
     phone: sp && sp.dial === dial.value ? sp.local : x.phone })
+  savedLine()
   wrongAddr.value = false
   stats.value = x.stats ?? null
   showNo(x.no)
@@ -403,15 +404,23 @@ const unitKeep = ref('') // a unit put in front of a place chosen for it (Q10)
 const unitAuto = ref('') // the part of the unit box filled from the address
 const addrBox = ref<HTMLTextAreaElement>()
 const unitPlaces = computed(() => { const b = store.value?.branch; return b ? [b.city, b.province, b.district] : [] })
-const uspan = computed(() => service.value === 'delivery' ? splitUnit(f.line, { places: unitPlaces.value, skip: unitSkip.value, keep: unitKeep.value, country: store.value?.branch.country_code }) : null)
+const unitOpts = computed(() => ({ places: unitPlaces.value, skip: unitSkip.value, keep: unitKeep.value, country: store.value?.branch.country_code }))
+// the unit the rules find: what is filled into the unit box
+const ruleSpan = computed(() => service.value === 'delivery' ? splitUnit(f.line, unitOpts.value) : null)
+// what staff wrote in the unit box themselves (not filled from the address)
+const unitOwn = computed(() => unitAuto.value && hasUnit(f.unit, unitAuto.value) ? spaced(f.unit).replace(spaced(unitAuto.value), ' ').trim() : f.unit.trim())
+// the unit marked in the address: the rules' one, or what staff wrote in the unit box
+// where the address has it word for word, when the rules missed it (§17)
+const uspan = computed(() => service.value === 'delivery' ? splitUnit(f.line, { ...unitOpts.value, typed: unitOwn.value }) : null)
 // the address without the unit: what is looked up, shown beside the order and kept
 const lineFree = computed(() => uspan.value ? uspan.value.address : f.line)
 const unitGot = computed(() => !!unitAuto.value && hasUnit(f.unit, unitAuto.value))
 const spaced = (s: string) => ' ' + s.toLowerCase().replace(/\s+/g, ' ').trim() + ' '
 const hasUnit = (box: string, u: string) => spaced(box).includes(spaced(u))
 let ownUnit = false
-// the unit box follows the address: what was filled from it changes with it (Q3: after what staff wrote)
-watch(() => uspan.value?.unit ?? '', u => {
+// the unit box follows the address: what was filled from it changes with it (Q3: after what staff wrote).
+// Only the rules' unit: what staff wrote is theirs, and never changed from here.
+watch(() => ruleSpan.value?.unit ?? '', u => {
   const was = unitAuto.value
   let box = f.unit
   if (was && hasUnit(box, was)) box = spaced(box).replace(spaced(was), u ? ` ${u} ` : ' ').trim()
@@ -422,12 +431,33 @@ watch(() => uspan.value?.unit ?? '', u => {
 // staff took it out of the unit box: it is not a unit (Q8)
 watch(() => f.unit, v => {
   if (ownUnit) { ownUnit = false; return }
-  if (unitAuto.value && !hasUnit(v, unitAuto.value)) notUnit()
+  if (unitAuto.value && !hasUnit(v, unitAuto.value)) notUnit(ruleSpan.value)
 })
-function notUnit() {
-  const u = uspan.value?.unit || unitAuto.value
-  if (u) unitSkip.value = [...unitSkip.value, u.toLowerCase()]
+// not a unit: the mark clicked (all of it, also what staff wrote, which stays in the
+// unit box), or the rules' unit taken out of the unit box (that alone)
+function notUnit(span = uspan.value) {
+  const said = [span?.unit || unitAuto.value, ...(span?.parts ?? [])].filter(Boolean).map(x => x.toLowerCase())
+  if (said.length) unitSkip.value = [...unitSkip.value, ...said]
   unitKeep.value = ''
+}
+// Staff wrote, in the unit box, another unit the address has ("4001" written, "ave 1563"
+// found): theirs is the unit, the rules' one goes back into the address and out of the
+// unit box. Once they are done writing, not at each key.
+function unitDone() {
+  for (let i = 0; i < 5; i++) {
+    const r = ruleSpan.value, u = uspan.value
+    if (!r || !u || (r.from < u.to && u.from < r.to)) return
+    notUnit(r)
+  }
+}
+// A saved address (a member's, or one from the address book) was kept without its unit:
+// what the rules find in it was left there on purpose ("4005" said not to be one), and stays.
+function savedLine() {
+  for (let i = 0; i < 5; i++) {
+    const r = ruleSpan.value
+    if (!r) return
+    notUnit(r)
+  }
 }
 function resetUnit() { unitSkip.value = []; unitKeep.value = ''; unitAuto.value = ''; ownUnit = false }
 // A place chosen for an address typed with its unit: the unit stays, in front,
@@ -479,6 +509,7 @@ function useHint(h: AddressHint) {
   const kept = keptFor(f.line, uspan.value, h.line)
   Object.assign(f, { line: withUnit(kept, h.line), unit: kept ? f.unit : h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
     placeName: h.place_name ?? '', placeId: h.place_id ?? '', pin: h.lat != null ? (h.pin || h.kind || 'store') as PinSource : '' })
+  if (!kept) savedLine()
   chosenLine = f.line
   hintsOpen.value = false
 }
@@ -1158,7 +1189,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   <a class="btn blue addrview" :class="{ off: f.lat == null }" data-testid="mo-view" target="_blank" rel="noopener"
                     :href="viewLink(f.lat, f.lng, f.placeId) || undefined" :title="f.lat == null ? t('vo.view_none') : t('vo.view_hint')"
                     @mousedown.prevent @click="f.lat == null && $event.preventDefault()">{{ t('vo.view') }}</a>
-                  <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :title="t('mad.unit_mark')" @cancel="notUnit" />
+                  <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :title="t('mad.unit_mark')" @cancel="notUnit()" />
                 </div>
                 <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.link_opening') }}</div>
                 <div v-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">
@@ -1174,7 +1205,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   <template v-else-if="outZone">⚠ {{ t('mad.out_fee') }}</template>
                   <template v-else>📍 {{ t('vo.pinned') }}</template>
                 </div>
-                <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" />
+                <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" @blur="unitDone" />
                   <i v-if="unitGot" class="got" data-testid="mo-unit-got">{{ t('mad.unit_got') }}</i></label>
                 <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
                 <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>
