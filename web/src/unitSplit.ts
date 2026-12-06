@@ -30,7 +30,8 @@ const NUM = `[\\d${HAN_N}]{1,3}`
 const BLD = `(?:[A-Za-z\\d]{1,4}|[${HAN_N}]{1,3})\\s*(?:栋|棟|幢|座|[号號][楼樓](?![下上顶頂底前后後旁对對门門口边邊]))`
 const UNI = `${NUM}\\s*(?:单元|單元)`
 // a floor: "3楼", "三樓", "12层", "5F"; below the ground "地下室3楼", "地下一层", "负一楼", "-1楼", "B1层"
-const FLR = `(?:(?:地下室?|负|負)\\s*|[-－Bb])?${NUM}(?:\\s*(?:楼|层|樓|層)|[Ff](?![A-Za-z]))`
+// ("149F号" is a house number with a letter, not the 149th floor)
+const FLR = `(?:(?:地下室?|负|負)\\s*|[-－Bb])?${NUM}(?:\\s*(?:楼|层|樓|層)|[Ff](?![A-Za-z号號]))`
 // what a room, a shop or a bed is called after its number: "301室", "101号室", "1203号房", "301铺", "301號舖", "12床"
 const ROOM_END = '(?:[号號]?室|[号號]房|房|[号號]?[铺舖]|床位?)'
 const ROOM = `(?:[A-Za-z]?\\d{1,5}[A-Za-z]?|[A-Za-z])\\s*${ROOM_END}`
@@ -42,8 +43,8 @@ export const CN_UNIT = new RegExp('(?:(?=[^\\dA-Za-z\\-－])|(?<![\\dA-Za-z]))(?
   `(?:${BLD}\\s*)?${UNI}${AFTER}?`,
   `${BLD}${AFTER}?`,
   ROOM,
-  // said what it is: "房号1203", "门牌 1203"
-  '(?:房[号號]|房[间間][号號]?|[门門]牌[号號]?|[单單]位)\\s*[:：]?\\s*[A-Za-z]?\\d{1,5}[A-Za-z]?(?:-\\d{1,5})?',
+  // said what it is: "房号1203", "单位 12" ("门牌281号" is the street's house number, not one)
+  '(?:房[号號]|房[间間][号號]?|[单單]位)\\s*[:：]?\\s*[A-Za-z]?\\d{1,5}[A-Za-z]?(?:-\\d{1,5})?',
   // the basement itself; "B3", "L3-12", "B1-05" written by a Chinese address (a basement, a mall's level)
   '地下室',
   '(?<=\\p{Script=Han}\\s*)[BbLl]\\d{1,2}(?:-\\d{1,4})?(?![\\dA-Za-z])',
@@ -54,7 +55,7 @@ export const CN_UNIT = new RegExp('(?:(?=[^\\dA-Za-z\\-－])|(?<![\\dA-Za-z]))(?
 export const EN_UNIT = new RegExp([
   '\\b(?:unit|rm|room|flat|apt|apartment|suite|shop|stall|kiosk)\\.?\\s*#?\\s*[A-Za-z\\d-]{1,8}\\b',
   // floors: "12F", "12/F", "G/F", "UG/F", "20th floor", "3rd flr", "Level 3", "Fl. 12", "ground floor"
-  '\\b\\d{1,3}\\s*\\/?\\s*F\\b',
+  '\\b\\d{1,3}\\s*\\/?\\s*F\\b(?![号號])',
   '\\b(?:G|UG|LG|M|B\\d{0,2})\\s*\\/\\s*F\\b',
   '\\b\\d{1,3}(?:st|nd|rd|th)?\\s*(?:floor|flr|fl)\\b\\.?',
   '\\b(?:level|lvl|floor|flr|fl)\\.?\\s*\\d{1,3}\\b',
