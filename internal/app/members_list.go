@@ -339,10 +339,18 @@ func keepMemberAddress(ctx context.Context, q Querier, m *Member, used bool) err
 			place_id = CASE WHEN EXCLUDED.place_id <> '' THEN EXCLUDED.place_id ELSE store_member_addresses.place_id END,
 			uses = store_member_addresses.uses + EXCLUDED.uses, last_used_at = now(),
 			pin_source = CASE WHEN EXCLUDED.lat IS NULL THEN store_member_addresses.pin_source
-				ELSE `+keptPin("store_member_addresses")+` END`,
+				ELSE `+keptPin("store_member_addresses")+` END,
+			-- a pin put somewhere else is no longer the one a rider's drop was far from
+			drop_lat = CASE WHEN `+pinMoved+` THEN NULL ELSE store_member_addresses.drop_lat END,
+			drop_lng = CASE WHEN `+pinMoved+` THEN NULL ELSE store_member_addresses.drop_lng END,
+			drop_at = CASE WHEN `+pinMoved+` THEN NULL ELSE store_member_addresses.drop_at END`,
 		m.ID, m.AddressLine, m.AddressUnit, m.AddressNote, m.Lat, m.Lng, uses, m.PlaceName, m.PlaceID, m.PinSource)
 	return err
 }
+
+// pinMoved: an upsert into store_member_addresses puts the pin somewhere else.
+const pinMoved = `(EXCLUDED.lat IS NOT NULL AND (store_member_addresses.lat IS DISTINCT FROM EXCLUDED.lat
+	OR store_member_addresses.lng IS DISTINCT FROM EXCLUDED.lng))`
 
 // keptPin is the pin_source an upsert into table leaves: the one given,
 // except where the pin did not move and the one kept is surer (a location

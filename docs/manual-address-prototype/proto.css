@@ -125,3 +125,4 @@ svg.i.s { width: 14px; height: 14px; } svg.i.l { width: 20px; height: 20px; }
 .box h5 { margin: 0 0 4px; font-size: 15px; } .box p { margin: 0; color: #6b5446; font-size: 13px; }
 .box.red { border-color: #e2a79f; background: #fff6f4; } .box.green { border-color: #9fd3b1; background: #f2fbf5; } .box.yellow { border-color: var(--yellow-line); background: #fffaeb; } .box.blue { border-color: #b8cdf3; background: #f3f7ff; }
 .arrow { color: #b69a80; font-size: 22px; text-align: center; line-height: 1; }
+.ob.okb { border-color: #9fd4b5; color: var(--green); background: #fff; }

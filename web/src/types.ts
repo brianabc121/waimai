@@ -369,7 +369,9 @@ export interface StoreMember {
 export interface AddressHint { line: string; unit: string; note: string; lat: number | null; lng: number | null; place_name?: string; place_id?: string; mine: boolean; kind?: 'mine' | 'book' | 'store'; zone_name: string; fee: number | null
   book_id?: number; popular?: boolean; distance_m?: number
   // staff only (docs/MANUAL_ADDRESS_DESIGN.md §12): metres from the store, orders that went there, who put the pin there
-  store_m?: number; uses?: number; pin?: string }
+  store_m?: number; uses?: number; pin?: string
+  // where a rider last handed this number's order over, when that was off the pin (§11.2)
+  drop_lat?: number; drop_lng?: number; drop_m?: number }
 export interface TableDevice { id: number; name: string; paired: boolean; paired_at: string | null }
 export interface TableSummary { id: number; order_id: number; public_no: string; guests: number; opened_at: string; total: number; item_count: number; unserved: number
   unserved_qty: number; rounds: number; tags: string[] }

@@ -27,7 +27,6 @@ import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
 import { fmtDist, type LatLng } from '../geo'
 import AddrText from './AddrText.vue'
-import AddrCheck from './manual/AddrCheck.vue'
 import './manualStrings'
 import './manual/strings'
 import './dine/strings'
@@ -467,7 +466,6 @@ function addrKey(e: KeyboardEvent) {
 // needs the tower, floor and unit. Staff are reminded, never stopped: some
 // customers do meet the rider in the lobby.
 const askUnit = computed(() => service.value === 'delivery' && !!f.placeName && !f.unit.trim())
-const placeStreet = computed(() => addrParts({ address_line: f.line, place_name: f.placeName }).street)
 const hintParts = (h: AddressHint) => addrParts({ address_line: h.line, place_name: h.place_name })
 const viewLink = (lat: number | null, lng: number | null, placeId = '') => lat != null && lng != null ? googleMapsLink(lat, lng, placeId) : ''
 const later = (fn: () => void) => setTimeout(fn, 150)
@@ -543,6 +541,12 @@ async function pinTo(at: LatLng, pin: PinSource, name = '') {
   }
 }
 
+// "改用送达点": the place where the rider handed the last order over (§11.2)
+function useDrop(h: AddressHint) {
+  useHint(h)
+  Object.assign(f, { lat: h.drop_lat ?? f.lat, lng: h.drop_lng ?? f.lng, placeId: '', pin: 'rider' })
+}
+
 // §6: what staff paste into the address box. A location (a map link, coordinates, a
 // Plus Code) puts the pin there; a whole message also gives the name, number, unit and note.
 const pasting = ref(false)
@@ -587,13 +591,16 @@ async function addrPaste(e: ClipboardEvent) {
   if (got.length) flash(t('mad.got', { s: got.join(t('mad.sep')) }))
 }
 
-// What the check card says (§9): how far, which area, whether it looks like the wrong town.
+// One line under the address (§9): placed, or what is wrong with the pin (the wrong town, no area).
 const pinZone = computed(() => f.lat != null && f.lng != null && !listMode.value ? zoneAt(deskZones.value, [f.lat, f.lng]) : null)
 const fromShop = computed(() => f.lat != null && f.lng != null && shopAt.value ? metres(shopAt.value, [f.lat, f.lng]) : null)
 const tooFar = computed(() => {
   const lim = shopAt.value && !listMode.value ? farLimit(deskZones.value, shopAt.value) : null
   return lim != null && fromShop.value != null && fromShop.value > lim
 })
+// the server's price has the last word: it takes a pin just outside an area's
+// outline as that area's (the store's tolerance)
+const outZone = computed(() => f.lat != null && !listMode.value && feeOverride.value == null && deskZones.value.length > 0 && !pinZone.value && !quote.value?.zone_name)
 const hintOut = (h: AddressHint) => h.lat != null && !h.zone_name && !listMode.value
 // "距店 1.2 公里 · B 区 · 送过 3 次", or "不在配送区" where no area takes it
 function hintFacts(h: AddressHint): { text: string; id?: string }[] {
@@ -1101,11 +1108,11 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   </div>
                   <div class="small nc-hint">{{ t('mad.paste_hint') }}</div>
                 </div>
-                <AddrCheck v-else-if="f.lat != null && f.lng != null" :at="[f.lat, f.lng]" :shop="shopAt" :map-key="mapKey"
-                  :place-name="f.placeName" :title="addrParts({ address_line: f.line, place_name: f.placeName }).name || f.line" :street="placeStreet"
-                  :from-shop="fromShop" :zone-name="listMode ? '' : quote?.zone_name || pinZone?.name || ''" :fee="quote ? feeText : pinZone ? m(pinZone.fee) : ''"
-                  :out="!listMode && feeOverride == null && deskZones.length > 0 && !pinZone" :far="tooFar" :pin="f.pin"
-                  :view="viewLink(f.lat, f.lng, f.placeId)" @move="openMap" />
+                <div v-else-if="f.lat != null && f.lng != null" class="small pinline" :class="tooFar || outZone ? 'red' : 'okc'" data-testid="mo-pinned" :data-pin="f.pin">
+                  <template v-if="tooFar && fromShop != null">⚠ {{ t('mad.far', { d: fmtDist(fromShop) }) }}</template>
+                  <template v-else-if="outZone">⚠ {{ t('mad.out_fee') }}</template>
+                  <template v-else>📍 {{ t('vo.pinned') }}</template>
+                </div>
                 <input v-model="f.unit" class="inp" :class="{ ask: askUnit }" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" />
                 <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
                 <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>
@@ -1124,6 +1131,8 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                         <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id">{{ x.text }}</span>
                         <span v-if="pinTag(r.h.pin)" class="tag" :class="pinTag(r.h.pin)!.tone" data-testid="mo-hint-pin">{{ t(pinTag(r.h.pin)!.key) }}</span>
                       </span>
+                      <span v-if="r.h.drop_m != null" class="hdrop" data-testid="mo-hint-drop">⚠ {{ t('mad.drop', { d: fmtDist(r.h.drop_m) }) }}
+                        <button type="button" class="btn link small" data-testid="mo-use-drop" @mousedown.prevent.stop="useDrop(r.h)">{{ t('mad.use_drop') }}</button></span>
                     </span>
                     <a v-if="r.h.lat != null" class="look" :href="viewLink(r.h.lat, r.h.lng, r.h.place_id)" target="_blank" rel="noopener"
                       @mousedown.stop @click.stop>{{ t('vo.view_short') }}</a>
@@ -1411,6 +1420,8 @@ a.btn.off { opacity: .45; cursor: not-allowed; }
 .newc .nc-acts { display: flex; gap: 8px; }
 .newc .nc-acts .btn { flex: 1; }
 .newc .nc-hint { color: #8a6d55; }
+.drop .it .hdrop { display: block; font-size: 12px; color: #8a5a00; margin-top: 2px; }
+.drop .it .hdrop .btn { padding: 0 4px; font-size: 12px; }
 .drop .it .hmeta { display: flex; align-items: center; gap: 2px 0; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .drop .it .hmeta > span:not(.tag) + span:not(.tag)::before { content: '·'; margin: 0 5px; }
 .drop .it .hmeta .tag { font-size: 11px; padding: 0 6px; margin-inline-start: 6px; }

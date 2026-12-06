@@ -35,6 +35,7 @@ extend({
   'vo.zone': ['区域', 'Area'], 'vo.promo': ['满减', 'Offer'], 'vo.fee_set': ['已调整', 'adjusted'],
   'vo.addr_ph': ['输入地址，会先联想地址库里的地址', 'Type the address; the address book is suggested first'],
   'vo.unit_ph': ['门牌、楼层（选填）', 'Unit, floor (optional)'],
+  'vo.pinned': ['已在地图上定位', 'Located on the map'],
   'vo.not_pinned': ['还没定位置，点“在地图上找”', 'Not placed yet: press "Find on the map"'],
   'vo.hints_mine': ['这个号码用过的地址', 'Used by this number'], 'vo.hints_store': ['本店送过的地址', 'Delivered to before'],
   'vo.hints_map': ['选中后自动定位，带出区域、配送费和满减标准', 'Picking one locates it and shows the area, fee and offer'],

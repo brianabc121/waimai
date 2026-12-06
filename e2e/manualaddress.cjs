@@ -2,8 +2,10 @@
 // first batch): the "new address" card, a whole message pasted with a Google Maps
 // link, the location the customer sent the store in its chat, the map on the left
 // (the typed words looked up, the areas drawn, the pin cannot stay on the store),
-// the check card (how far, which area, who put the pin there, the wrong town),
-// and the dropdown saying how far and how often, and who placed each pin.
+// one line under the address (only a warning when something is wrong: the wrong
+// town, outside every area), and the dropdown saying how far and how often, and
+// who placed each pin. Second batch (brian 2026-12-06): no check card; staff open
+// "查看" in Google Maps (street view there) and send the customer a screenshot.
 // Usage: BASE_URL=http://localhost:8080 node e2e/manualaddress.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -66,32 +68,32 @@ await page.waitForSelector(tid('mo-new-addr'))
 await page.click(tid('mo-name'))
 has(await text(page, tid('mo-new-addr')), '新地址', 'the new address card')
 expect(await page.locator(tid('mo-new-map')).isVisible(), true, 'the map button on the card')
-expect(await page.locator(tid('mo-check')).count(), 0, 'no check card without a pin')
+expect(await page.locator(`${tid('mo-new-addr')} button`).count(), 1, 'one button: staff find the place themselves')
+expect(await page.locator(tid('mo-pinned')).count(), 0, 'no pin line without a pin')
 await shot('ma1-new-card')
 step('an address nobody knows gets the "new address" card')
 
 // 2. A whole message pasted: the map link places the pin; the name and unit are read too.
 await addr.fill('')
 await paste(`王小姐\nhttps://www.google.com/maps/place/Salcedo+Park+${run}/@14.5600,121.0220,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d14.5601!4d121.0222\nUnit 1203, 12F`)
-await page.waitForSelector(`${tid('mo-check')}[data-pin=paste]`)
+await page.waitForSelector(`${tid('mo-pinned')}[data-pin=paste]`)
 expect(await addr.inputValue(), `Salcedo Park ${run}`, 'the place named by the link')
 expect(await page.locator(tid('mo-name')).inputValue(), '王女士', 'the name from the message, with its title')
 has(await page.locator(tid('mo-unit')).inputValue(), '1203', 'the unit from the message')
 expect(await page.locator(tid('mo-phone')).inputValue(), phoneA, 'the phone typed before stays')
 has(await text(page, '.toast'), '地图链接', 'what was read')
-has(await text(page, tid('mo-check-tag')), '顾客发的定位', 'the pin is the customer\'s')
-has(await text(page, tid('mo-check-meta')), '距店', 'how far from the store')
+has(await text(page, tid('mo-pinned')), '已在地图上定位', 'one quiet line when nothing is wrong')
 expect(await page.locator(tid('mo-new-addr')).count(), 0, 'no new address card once placed')
 await page.waitForSelector(`${tid('mo-zone')}.bad`) // priced for the area the pin is in
 await shot('ma2-pasted')
 step('a pasted message with a Google Maps link places the pin and fills the name and unit')
 
 // opened on the map and confirmed where it was: still the customer's
-await page.click(tid('mo-check-move'))
+await page.click(tid('mo-map'))
 await page.waitForSelector(tid('pin-confirm') + ':not([disabled])')
 await page.click(tid('pin-confirm'))
 await page.waitForSelector(tid('picker'), { state: 'detached' })
-expect(await page.locator(tid('mo-check')).getAttribute('data-pin'), 'paste', 'a pin confirmed unmoved keeps who placed it')
+expect(await page.locator(tid('mo-pinned')).getAttribute('data-pin'), 'paste', 'a pin confirmed unmoved keeps who placed it')
 
 await page.click(tid('mo-place'))
 await page.waitForSelector(tid('mo-done'))
@@ -103,7 +105,7 @@ await page.waitForSelector(tid('mo-done'), { state: 'detached' })
 await page.fill(tid('mo-member'), String(Number(memberA)))
 await page.click(tid('mo-find'))
 await page.waitForSelector(tid('mo-found'))
-await page.waitForSelector(`${tid('mo-check')}[data-pin=paste]`)
+await page.waitForSelector(`${tid('mo-pinned')}[data-pin=paste]`)
 await addr.fill('')
 await addr.pressSequentially(`Salcedo Park ${run}`.slice(0, 12), { delay: 15 })
 const mine = page.locator(`${tid('mo-hint')}[data-kind=mine]`).first()
@@ -137,7 +139,7 @@ await page.waitForSelector(tid('mo-use-chat'))
 has(await text(page, tid('mo-use-chat')), '聊天里的定位', 'the chat location button')
 await shot('ma5-chat')
 await page.click(tid('mo-use-chat'))
-await page.waitForSelector(`${tid('mo-check')}[data-pin=chat]`)
+await page.waitForSelector(`${tid('mo-pinned')}[data-pin=chat]`)
 expect(await addr.inputValue(), `Greenbelt ${run}`, 'the name of the place sent')
 step('the location the customer sent in the chat is one press away')
 
@@ -167,18 +169,29 @@ await page.locator(tid('pin-place')).nth(1).click()
 await page.waitForSelector(tid('pin-confirm') + ':not([disabled])')
 has(await text(page, tid('pin-result')), '距店', 'how far, on the map')
 await page.click(tid('pin-confirm'))
-await page.waitForSelector(`${tid('mo-check')}[data-pin=staff]`)
+await page.waitForSelector(`${tid('mo-pinned')}[data-pin=staff]`)
 expect(await addr.inputValue(), `Zamora ${run}`, 'the typed words stay')
-has(await text(page, tid('mo-check-tag')), '店员选的', 'a pin staff placed is to be checked')
-step('a pin staff place on the map is marked for checking')
+expect(await page.locator('.newc, [data-testid=mo-pic], [data-testid=mo-street], [data-testid=mo-unsure]').count(), 0, 'nothing more under the address')
+// "查看" opens Google Maps at the pin: staff look at the street view there and screenshot it
+const view = await page.locator(tid('mo-view')).getAttribute('href')
+has(view, 'google.com/maps', '"查看" opens Google Maps')
+await shot('ma6-pinned')
+step('a pin staff place on the map leaves one line under the address, and "查看" opens Google Maps')
 
 // 7. Coordinates far away: the wrong town is seen before the order goes.
 await addr.fill('')
 await paste('10.3157, 123.8854')
-await page.waitForSelector(tid('mo-check-far'))
-expect(await page.locator(tid('mo-check-out')).isVisible(), true, 'outside every area')
+await page.waitForSelector(`${tid('mo-pinned')}.red`)
+has(await text(page, tid('mo-pinned')), '是不是选错了城市', 'the wrong town')
 await shot('ma7-far')
 step('a pin far from the store asks whether it is the right town')
+
+// 8. Inside the town but outside every area: the line says the fee is set by hand.
+await addr.fill('')
+await paste('14.5750, 121.0200')
+await page.waitForSelector(`${tid('mo-pinned')}.red`)
+has(await text(page, tid('mo-pinned')), '不在配送区', 'outside every area')
+step('a pin outside every area says the delivery fee is set by hand')
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 await browser.close()

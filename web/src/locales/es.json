@@ -2118,6 +2118,7 @@
  "vo.fee_set": "ajustada",
  "vo.addr_ph": "Escribe la dirección; primero se sugiere la libreta de direcciones",
  "vo.unit_ph": "Piso, puerta (opcional)",
+ "vo.pinned": "Ubicado en el mapa",
  "vo.not_pinned": "Aún sin ubicar: pulsa «Buscar en el mapa»",
  "vo.hints_mine": "Usadas por este número",
  "vo.hints_store": "Entregadas antes",
@@ -10523,13 +10524,10 @@
  "mad.out": "Fuera de las zonas de reparto",
  "mad.far": "A {d} de la tienda: ¿es la ciudad correcta?",
  "mad.uses": "Entregado {n} veces",
- "mad.move": "Mover",
- "mad.pin.link": "Confirmado por el cliente",
  "mad.pin.rider": "Confirmado por el repartidor",
  "mad.pin.sent": "Enviado por el cliente",
  "mad.pin.google": "Encontrado por Google, revísalo",
  "mad.pin.staff": "Puesto por el personal, revísalo",
- "mad.pin.used": "Usada antes",
  "mad.got": "Reconocido: {s}",
  "mad.sep": ", ",
  "mad.got.link": "enlace de mapa (ubicado)",
@@ -10539,5 +10537,7 @@
  "mad.got.name": "nombre",
  "mad.got.unit": "unidad",
  "mad.link_no_point": "El enlace no tiene coordenadas: elige de la lista de abajo",
- "mad.link_opening": "Abriendo el enlace…"
+ "mad.link_opening": "Abriendo el enlace…",
+ "mad.drop": "La última vez el repartidor entregó a {d} del pin",
+ "mad.use_drop": "Usar ese punto"
 }

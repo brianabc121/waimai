@@ -74,7 +74,7 @@ async function ask(page, words) {
   expect(g, 'en', 'the geocoder is asked in the language of the store\'s country')
   await page.screenshot({ path: `${SHOTS}/pn1-weak.png` })
   await page.click(`${tid('mo-google')} >> nth=0`)
-  await page.waitForSelector(tid('mo-check'))
+  await page.waitForSelector(tid('mo-pinned'))
   expect((await addr.inputValue()).startsWith('trump tower, Makati Ave, Makati City'), true, 'the address keeps the typed name: ' + await addr.inputValue())
   step('with Places off the desk warns, and "trump tower" stays in front of the street the geocoder gives')
 
@@ -97,7 +97,7 @@ async function ask(page, words) {
   expect(q, 'en/ph', 'suggestions are asked in the country\'s language, though the browser is Chinese')
   await page.screenshot({ path: `${SHOTS}/pn2-places.png` })
   await page.click(`${tid('mo-google')} >> nth=0`)
-  await page.waitForSelector(tid('mo-check'))
+  await page.waitForSelector(tid('mo-pinned'))
   expect(await addr.inputValue(), 'trump tower, 1 Kalayaan Ave, Poblacion, Makati (en)', 'name, then the full street address in the language asked for')
   const d = await page.evaluate(() => window.__fakeAsked.details.at(-1))
   expect(d.id + '/' + d.language + '/' + d.fields.join(), 'place-1/en/location,formattedAddress,types', 'what is read of the chosen place')
@@ -105,13 +105,12 @@ async function ask(page, words) {
   if (!/^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=-?\d+\.\d+,-?\d+\.\d+&query_place_id=place-1$/.test(href || '')) throw new Error('view link: ' + href)
   step(`a chosen place brings its full address in English; "View" opens ${href}`)
 
-  // The name is kept beside the address, and a named place asks for the unit.
-  expect(await page.locator(`${tid('mo-place-name')} b`).innerText(), 'trump tower', 'the place name under the address')
+  // A named place asks for the unit (its name leads the address already).
   await page.waitForSelector(tid('mo-unit-ask'))
   await page.screenshot({ path: `${SHOTS}/pn4-unit-ask.png` })
   await page.fill(tid('mo-unit'), '32F Unit 3205')
   expect(await page.locator(tid('mo-unit-ask')).count(), 0, 'no reminder once a unit is typed')
-  step('a named place shows its name under the address and reminds staff to ask for the unit')
+  step('a named place reminds staff to ask for the unit')
 
   // The order carries the name: the done text, the order page and the ticket show name and unit first, the street after.
   const phone = '917' + String(Date.now()).slice(-7)
@@ -153,14 +152,13 @@ async function ask(page, words) {
   expect(await hint.locator('b').first().innerText(), 'trump tower', 'the address book offers the place by name')
   await page.screenshot({ path: `${SHOTS}/pn6-book.png` })
   await hint.click()
-  expect(await page.locator(`${tid('mo-place-name')} b`).innerText(), 'trump tower', 'a chosen book address brings its name')
+  expect((await addr.inputValue()).startsWith('trump tower'), true, 'a chosen book address brings its name: ' + await addr.inputValue())
   if (!/query_place_id=place-1$/.test(await page.locator(tid('mo-view')).getAttribute('href') || '')) throw new Error('view link of a book address')
   step('the address book offers the place by name on the next order, with its id')
 
   // typing something else forgets the place
   await addr.fill('somewhere else')
   expect(await page.locator(tid('mo-view')).getAttribute('href'), null, 'no view link once the address is retyped')
-  expect(await page.locator(tid('mo-place-name')).count(), 0, 'no place name once the address is retyped')
   await ctx.close()
 }
 

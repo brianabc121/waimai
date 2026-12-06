@@ -181,6 +181,9 @@ async function pick(p: Place) {
   kept = { label: p.label, detail: p.detail, id: p.id }
   typing.value = false; q.value = ''; more.value = false
   list.value = []; chosen.value = null
+  const c = map.value!.view.center
+  // already there (the map opened on this number's last pin): the map will not move, so list it now
+  if (Math.abs(where[0] - c[0]) < 1e-7 && Math.abs(where[1] - c[1]) < 1e-7) { void around(where); return }
   map.value!.setView({ center: where, zoom: Math.max(17, map.value!.view.zoom) })
 }
 function enter() { if (typing.value && list.value.length) void pick(list.value[0]) }

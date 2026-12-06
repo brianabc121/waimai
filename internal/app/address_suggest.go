@@ -141,6 +141,11 @@ type AddressHint struct {
 	StoreM *int   `json:"store_m,omitempty"`
 	Uses   int    `json:"uses,omitempty"`
 	Pin    string `json:"pin,omitempty"`
+	// Drop: where a rider last handed this number's order over, when that
+	// was off the pin; DropM how far (§11.2: staff decide, nothing moves).
+	DropLat *float64 `json:"drop_lat,omitempty"`
+	DropLng *float64 `json:"drop_lng,omitempty"`
+	DropM   *int     `json:"drop_m,omitempty"`
 }
 
 // deskAddresses lists, for what staff typed: the phone's own addresses, then
@@ -181,7 +186,7 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 					OR addr_key(a.address_line) LIKE '%' || addr_key($2) || '%')
 			) x WHERE addr_key(line) <> '' AND ($2 <> '' OR mine)
 			ORDER BY addr_key(line), mine DESC, (lat IS NOT NULL) DESC, at DESC
-		) y ORDER BY mine DESC, at DESC LIMIT 12`, branchID, q, phone, brandID, like(q))
+		) y ORDER BY mine DESC, pin = 'rider' DESC, at DESC LIMIT 12`, branchID, q, phone, brandID, like(q))
 	if err != nil {
 		return nil, err
 	}
@@ -215,6 +220,9 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 	}
 	if len(mine) > 4 {
 		mine, mineKeys = mine[:4], mineKeys[:4]
+	}
+	if err := a.deskDrops(ctx, brandID, phone, mine, mineKeys); err != nil {
+		return nil, err
 	}
 	out := mine
 	outKeys := append([]string{}, mineKeys...)
@@ -270,6 +278,41 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 		}
 	}
 	return out, nil
+}
+
+// deskDrops puts on the number's own addresses where a rider last handed
+// the order over, when it was off the pin.
+func (a *App) deskDrops(ctx context.Context, brandID int64, phone string, mine []AddressHint, keys []string) error {
+	if phone == "" || len(mine) == 0 {
+		return nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT addr_key(a.address_line), a.drop_lat, a.drop_lng FROM store_member_addresses a
+		JOIN store_members m ON m.id = a.member_id
+		WHERE m.brand_id=$1 AND m.phone=$2 AND a.drop_lat IS NOT NULL AND addr_key(a.address_line) = ANY($3)`, brandID, phone, keys)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		var at LatLng
+		if err := rows.Scan(&key, &at[0], &at[1]); err != nil {
+			return err
+		}
+		for i := range mine {
+			h := &mine[i]
+			if keys[i] != key || h.Lat == nil || h.Lng == nil || h.DropLat != nil {
+				continue
+			}
+			m := int(math.Round(metresBetween(LatLng{*h.Lat, *h.Lng}, at)))
+			if m <= dropMatches {
+				continue
+			}
+			lat, lng := at[0], at[1]
+			h.DropLat, h.DropLng, h.DropM = &lat, &lng, &m
+		}
+	}
+	return rows.Err()
 }
 
 // deskUses counts, for the store's own addresses offered (keys, "" for a

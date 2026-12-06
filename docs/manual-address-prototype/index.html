@@ -17,7 +17,7 @@ const P = {
   phone: 'M7 3h3l1.5 4.5-2.2 1.3a11 11 0 0 0 4.9 4.9l1.3-2.2L20 13v3a2 2 0 0 1-2 2A15 15 0 0 1 5 5a2 2 0 0 1 2-2z',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   clip: 'M9 3h6v3H9zM8 4.5H5V21h14V4.5h-3M8.5 11h7M8.5 15h5', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
-  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', copy: 'M8 8h11v12H8zM5 16V4h11', chat: 'M4 5h16v11H9l-5 4z',
+  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', img: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9.5h.01', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', copy: 'M8 8h11v12H8zM5 16V4h11', chat: 'M4 5h16v11H9l-5 4z',
   store: 'M4 9l1.5-5h13L20 9M4 9h16v11H4zM10 20v-5h4v5', bike: 'M5.5 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18.5 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM5.5 15l4-7h5l4 7M9.5 8 8 5H6M14 8l-2 7',
   nav: 'M12 3 20 20 12 16 4 20z', warn: 'M12 4 21 20H3zM12 10v4M12 17h.01', user: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
 }
@@ -62,15 +62,6 @@ const WORLD = world()
 const mapSvg = (w, h, c, px, py, extra = '', scale = 1) => `<svg class="map" width="${w}" height="${h}" viewBox="${c[0] - px / scale} ${c[1] - py / scale} ${w / scale} ${h / scale}">${WORLD}${extra}</svg>`
 const PINSVG = (c = '#a02c20') => `<svg width="34" height="44" viewBox="-17 -40 34 44"><ellipse cx="0" cy="1" rx="9" ry="3" fill="#000" opacity=".25"/><path d="M0 0C-4 -12 -15 -17 -15 -26A15 15 0 1 1 15 -26C15 -17 4 -12 0 0Z" fill="${c}" stroke="#fff" stroke-width="2"/><circle cy="-26" r="5.5" fill="#f4cf73"/></svg>`
 const pinAt = (x, y, bubble = '', c) => `<div class="pinw" style="left:${x}px;top:${y + 4}px">${bubble ? `<div class="bub">${bubble}</div>` : ''}${PINSVG(c)}</div>`
-// 核对卡里的小地图：门店和图钉都在图里
-function mini(to, o = {}) {
-  const cx = (STORE[0] + to[0]) / 2, cy = (STORE[1] + to[1]) / 2, sc = o.sc || 0.13
-  const line = `<path d="M${STORE[0]} ${STORE[1]}L${to[0]} ${to[1]}" stroke="#8f251b" stroke-width="10" stroke-dasharray="26 20" opacity=".55"/>`
-  const st = `<circle cx="${STORE[0]}" cy="${STORE[1]}" r="46" fill="#8f251b" stroke="#fff" stroke-width="14"/>`
-  const pn = `<g transform="translate(${to[0]} ${to[1]}) scale(6)"><path d="M0 0C-4 -12 -15 -17 -15 -26A15 15 0 1 1 15 -26C15 -17 4 -12 0 0Z" fill="${o.c || '#a02c20'}" stroke="#fff" stroke-width="2"/><circle cy="-26" r="5.5" fill="#f4cf73"/></g>`
-  return `<div class="mini">${mapSvg(128, 96, [cx, cy - 40], 64, 48, line + st + pn, sc)}</div>`
-}
-
 // ---- 后台页面 ----
 const ROWS = [['B1', '卤肉饭', 1, 159, ''], ['D3', '珍珠奶茶', 2, 90, '少冰']]
 function table(rows = ROWS) {
@@ -90,7 +81,7 @@ function rightPanel(o = {}) {
     ${fld('电话', `<div class="inp"><span class="cc">+63</span>${o.phone || '917 555 0123'}${o.gotPhone ? '<span class="got">已识别</span>' : ''}</div>`, { req: 1 })}
     ${fld('称呼', `<div class="inp">${o.name || '陈先生'}${o.gotName ? '<span class="got">已识别</span>' : ''}</div>`)}
     ${fld('客户来源', `<div class="srcs"><span class="on">微信</span><span>LINE</span><span>WhatsApp</span><span>电话</span><span>其他</span></div>`, { req: 1 })}
-    ${fld('地址', `<div class="btns"><span class="ob">${I('map', 's')}在地图上找</span><span class="ob">${I('link', 's')}发定位链接</span><span class="ob">配送费调整</span><span class="ob">到店自取</span><span class="ob">话术</span></div>`, { req: 1 })}
+    ${fld('地址', `<div class="btns"><span class="ob">${I('map', 's')}在地图上找</span><span class="ob">配送费调整</span><span class="ob">到店自取</span><span class="ob">话术</span></div>`, { req: 1 })}
     ${fld('', `<div class="chips">区域 <span class="tag ${fee ? 'ok' : ''}">${o.zone || '未知'}</span> 配送费 <span class="tag ${fee ? 'ok' : ''}">${fee ? '₱' + fee : '未知'}</span> 满减 <span class="tag red">满₱200减₱20</span></div>`)}
     ${fld('', `<div class="inp ta${o.focus ? ' focus' : ''}"><span class="grow" style="white-space:pre-wrap">${o.addr ?? 'Sampaguita St near blue gate'}${o.focus ? '<i class="caret"></i>' : ''}</span><span class="view${o.pinned ? '' : ' off'}">查看</span></div>`)}
     ${o.card ? fld('', o.card) : ''}
@@ -106,21 +97,13 @@ function desk(o = {}) {
 }
 const note = (x, y, html, w) => `<div class="note" style="left:${x}px;top:${y}px${w ? ';max-width:' + w + 'px' : ''}">${html}</div>`
 
-// ---- 新地址卡、等待卡、核对卡 ----
+// ---- 新地址卡 ----
 const NEWCARD = (o = {}) => `<div class="newc"><h4>${I('warn', 's')}新地址，先定位置</h4>
   ${o.chat ? `<span class="ob sm fill wide">${I('pin', 's')}用聊天里的定位（10 分钟前）</span>` : ''}
-  <div class="acts"><span class="ob sm${o.mapNow || o.chat ? '' : ' fill'}">${I('link', 's')}发定位链接给顾客</span><span class="ob sm${o.mapNow ? ' fill' : ''}">${I('map', 's')}${o.mapNow ? '正在地图上找…' : '在地图上找'}</span></div>
+  <div class="acts"><span class="ob sm${o.chat ? '' : ' fill'}">${I('map', 's')}${o.mapNow ? '正在地图上找…' : '在地图上找'}</span></div>
   ${o.chat ? '' : `<div class="hint">顾客发了定位或谷歌地图链接？粘贴到地址框就行</div>`}</div>`
-const WAIT = `<div class="wait"><h4><span class="spin"></span>等顾客确认位置… 还剩 1:58:20</h4>
-  <div class="small" style="color:#4a5d80">链接已复制，粘贴到微信发给顾客。可以先去点商品、填别的，顾客一确认这里会自动填好。</div>
-  <div class="row"><span class="ob sm">${I('copy', 's')}再复制一次</span><span class="ob sm ghost">取消</span><span class="grow"></span><span class="small muted">也可以：</span><span class="ob sm ghost">在地图上找</span></div></div>`
-function checkCard(o) {
-  return `<div class="check${o.warn ? ' warn' : ''}">${mini(o.at || GATE, { c: o.pinC })}<div class="col" style="min-width:0;justify-content:center">
-    <span class="t1 ell">${o.title}</span><span class="t2 ell">${o.street}</span>
-    <span class="t3">距店 <b>${o.km || '2.1 公里'}</b> · <b>${o.zone || 'B 区'}</b> · 配送费 <b>${o.fee || '₱69'}</b></span></div>
-    <div class="acts" style="grid-column:1/-1">${o.tag}<span class="grow"></span><span class="ob sm ghost">查看</span><span class="ob sm ghost">改位置</span></div>
-    ${o.extra ? `<div style="grid-column:1/-1">${o.extra}</div>` : ''}</div>`
-}
+// 地址框下只留一行字：没问题是绿字，有问题才是红字（v0.5）
+const PINLINE = (warn) => warn ? `<div class="small" style="color:var(--red,#b42318)">${I('warn', 's')} ${warn}</div>` : `<div class="small" style="color:var(--green)">📍 已在地图上定位</div>`
 
 // ---- 微信对话 ----
 function wechat(msgs, o = {}) {
@@ -131,74 +114,32 @@ const wmsg = (me, html, av) => `<div class="msg${me ? ' me' : ''}"><div class="a
 
 const S = []
 // 1. 总流程
-S[1] = () => `<section><h2 class="cap">01 · 陌生地址怎么办：总流程</h2><p class="sub">熟悉的地址和现在一样一点就好；认不出时按顺序走四条路，送完把确认过的位置记下来，下次就熟悉了。</p>
+S[1] = () => `<section><h2 class="cap">01 · 陌生地址怎么办：总流程</h2><p class="sub">熟悉的地址和现在一样一点就好；认不出时店员自己找到位置，用“查看”打开谷歌地图看街景，截图在微信里发给顾客看一眼；送完把骑手送到的位置记下来。</p>
 <div class="flow"><div class="fl">
-  <div class="box"><h5>店员输入地址</h5><p>下拉推荐：这个号码用过的 → 地址库 → 本店送过的 → 谷歌。每条写距店多远、哪个区、送过几次、有没有确认过。</p></div>
-  <div class="row" style="gap:14px"><span class="arrow">→</span><div class="box green grow"><h5>下拉里有 → 选一条</h5><p>带出坐标、区域、配送费。核对卡（小地图 + 距店 + 区 + 来源）看一眼 → 下单。<b>和现在一样快。</b></p></div></div>
+  <div class="box"><h5>店员输入地址</h5><p>下拉推荐：这个号码用过的 → 地址库 → 本店送过的 → 谷歌。每条写距店多远、哪个区、送过几次、谁定的位置。</p></div>
+  <div class="row" style="gap:14px"><span class="arrow">→</span><div class="box green grow"><h5>下拉里有 → 选一条</h5><p>带出坐标、区域、配送费，地址框下一行“已在地图上定位” → 下单。<b>和现在一样快。</b></p></div></div>
   <div class="box red"><h5>认不出</h5><p>本号码、地址库、本店都没匹配上，或者只有谷歌猜的。地址框下面出现黄色“新地址”卡。</p></div>
   <div class="col" style="gap:10px"><div class="row" style="gap:14px;align-items:stretch">
     <div class="box green grow"><h5><span class="num">1</span> 顾客发了定位</h5><p>谷歌地图链接、WhatsApp 位置、坐标、Plus Code，或者整段消息，<b>粘贴到地址框自动定位</b>。本系统聊天里发过定位卡的直接点“用聊天里的定位”。</p></div>
-    <div class="box blue grow"><h5><span class="num">2</span> 发定位链接给顾客</h5><p>一键复制一段话发到微信；顾客手机点开，“用我现在的位置”确认，<b>这边自动填好</b>，还能带回门牌号和给骑手的话。</p></div>
-    <div class="box grow"><h5><span class="num">3</span> 在地图上找</h5><p>地图在左边打开，右边表单不动；<b>从输入的字开始搜</b>，地址库在前、谷歌在后；画出配送区，随时显示区和配送费。</p></div>
-    <div class="box yellow grow"><h5><span class="num">4</span> 实在定不准</h5><p>放个大概的点，勾<b>“位置待确认”</b>先下单。配送费按这个点算，之后改位置不改钱。</p></div>
+    <div class="box grow"><h5><span class="num">2</span> 在地图上找</h5><p>地图在左边打开，右边表单不动；<b>从输入的字开始搜</b>，地址库在前、谷歌在后；画出配送区，随时显示区和配送费。</p></div>
+    <div class="box blue grow"><h5><span class="num">3</span> 截图发给顾客看</h5><p>点地址框的<b>“查看”</b>打开谷歌地图，要认门口就看街景，<b>自己截图</b>在微信里发给顾客。顾客说对就下单，系统里不用等确认。</p></div>
   </div></div>
-  <div class="box"><h5>下单后</h5><p>位置待确认的单：确认消息里带定位链接，骑手卡片提示“到附近先打电话”。</p></div>
-  <div class="row" style="gap:14px"><span class="arrow">→</span><div class="box yellow grow"><h5>顾客在骑手取餐前点了链接</h5><p>订单图钉改成顾客确认的位置，去掉“待确认”；配送费不变，换了区只提醒店员。</p></div><span class="arrow">→</span><div class="box yellow grow"><h5>骑手点“已送达”</h5><p>取骑手那一刻的位置（上班时本来就在报，2 分钟内、精度 50 米内）。待确认的单直接改正图钉。</p></div></div>
-  <div class="box green"><h5>学会这个地址</h5><p>下次就是熟悉的地址。</p></div>
-  <div class="row" style="gap:14px"><span class="arrow">→</span><div class="box green grow"><p>顾客确认、骑手送达的位置写回<b>会员地址</b>（下次这个号码第一条就是它，标“顾客确认 / 骑手确认”）和<b>地址库</b>（确认过的排在前面）。已确认的地址骑手送到的地方差 150 米以上，只进后台“待核对”，不自动改。</p></div></div>
+  <div class="box"><h5>出错时才提醒</h5><p>地址框下只一行字。离店太远（是不是选错了城市）、不在配送区（要手动定配送费）才变红。</p></div>
+  <div class="row" style="gap:14px"><span class="arrow">→</span><div class="box yellow grow"><h5>骑手点“已送达”</h5><p>取骑手那一刻的位置（上班时本来就在报，2 分钟内、精度 50 米内），记在订单上。<b>什么都不自动改。</b></p></div></div>
+  <div class="box green"><h5>下次更准</h5><p>离图钉 150 米内：地址库记“送对一次”。</p></div>
+  <div class="row" style="gap:14px"><span class="arrow">→</span><div class="box green grow"><p>离图钉 150 米以上：下次这个号码在下拉里提示“上次骑手送到的地方离图钉 230 米 <b>[改用送达点]</b>”，店员自己决定点不点；后台地址库“待核对”里也有一条。</p></div></div>
 </div></div></section>`
 
 // 2. 新地址卡
-S[2] = () => `<section><h2 class="cap">02 · 认不出的地址：地址框下出现“新地址”卡</h2><p class="sub">本号码、地址库、本店都没匹配上时，替换原来那行灰字。只有两个按钮和一句提示；定不准时“位置待确认”在核对卡上勾（图 08）。</p>
+S[2] = () => `<section><h2 class="cap">02 · 认不出的地址：地址框下出现“新地址”卡</h2><p class="sub">本号码、地址库、本店都没匹配上时，替换原来那行灰字。只有一个按钮和一句提示；找到位置后卡片收起，只剩一行“已在地图上定位”。</p>
 <div style="position:relative;width:1240px">${desk({ card: NEWCARD() })}
 ${note(560, 470, '输入 4 个字以上停下来，<b>这个号码用过的、地址库、本店送过的</b>一条都没匹配上，就显示 →', 240)}</div></section>`
-
-// 3. 发定位链接
-S[3] = () => `<section><h2 class="cap">03 · 发定位链接给顾客：复制一段话，先去忙别的</h2><p class="sub">这段话是一条“话术”，店员可以改。等待时不挡别的操作，顾客一确认自动填好。</p>
-<div class="stage"><div style="position:relative">${desk({ card: WAIT, over: `<div class="toast" style="right:24px;top:58px">${I('check', 's')}已复制，粘贴到微信发给顾客</div>` })}</div>
-${wechat(`<div class="time">10:38</div>${wmsg(0, '我在 Sampaguita St，蓝色铁门那里')}${wmsg(1, '【马卡蒂小馆】请点开链接，在地图上确认送餐位置（2 小时内有效）：<a>https://order.example.com/l/K7mQ2xVb9T</a>')}${wmsg(0, '好的')}`, { title: '陈先生' })}</div></section>`
-
-// 4. 顾客打开链接
-function custPhone(inner, foot) {
-  return `<div class="phone">${SB()}<div class="pbar" style="justify-content:center;gap:8px"><span style="width:28px;height:28px;border-radius:50%;background:#8f251b;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700">马</span><b style="flex:none;margin:0;font-size:15.5px">马卡蒂小馆 请你确认送餐位置</b></div>${inner}${foot}</div>`
-}
-S[4] = () => {
-  const map1 = `<div style="position:relative;height:330px;flex:none">${mapSvg(390, 330, [1100, 520], 195, 175)}${pinAt(195, 175, '<small>送餐位置</small>拖动地图，把图钉对准门口')}
-    <div style="position:absolute;left:12px;right:12px;top:12px;background:#fff;border-radius:22px;height:42px;display:flex;align-items:center;gap:8px;padding:0 14px;color:#b3a596;box-shadow:0 2px 8px rgba(0,0,0,.12)">${I('search', 's')}搜索小区、写字楼、街道</div></div>`
-  const list = `<div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;flex:1">
-    <div class="big" style="background:#fff;color:var(--red);border:1.5px solid var(--red);gap:8px">${I('locate')}用我现在的位置</div>
-    <div class="small muted" style="text-align:center">已用手机定位 · 精度 15 米</div>
-    ${[['图钉所在位置', 'Sampaguita St, San Antonio, Makati', 1], ['7-Eleven Sampaguita', 'Sampaguita St · 80 米', 0], ['San Antonio Church', 'Kalayaan Ave · 260 米', 0]].map(([n, d, on]) => `<div class="row" style="padding:8px 4px;border-bottom:1px solid var(--line)">${I('pin', 's')}<div class="grow"><div class="b" style="font-size:14px">${n}</div><div class="small muted">${d}</div></div><span style="width:18px;height:18px;border-radius:50%;border:2px solid ${on ? 'var(--red)' : '#d6c8b6'};display:inline-flex;align-items:center;justify-content:center">${on ? '<i style="width:9px;height:9px;border-radius:50%;background:var(--red)"></i>' : ''}</span></div>`).join('')}</div>`
-  const a = custPhone(map1 + list, `<div class="pfoot"><div class="big">确认位置</div></div>`)
-  const sheet = `<div style="position:relative;height:250px;flex:none">${mapSvg(390, 250, [1100, 540], 195, 150)}${pinAt(195, 150)}</div>
-    <div style="padding:14px;display:flex;flex-direction:column;gap:12px;flex:1">
-      <div><div class="b" style="font-size:15px">Sampaguita St, San Antonio</div><div class="small muted">Makati · 已用手机定位，精度 15 米</div></div>
-      <div><div class="small b" style="margin-bottom:4px">门牌号（选填）</div><div class="inp">蓝色铁门那栋 2 楼<i class="caret"></i></div></div>
-      <div><div class="small b" style="margin-bottom:4px">给骑手的话（选填）</div><div class="inp">到了按门铃</div></div>
-      <div class="small muted">只发给马卡蒂小馆，用来送这一单。</div></div>`
-  const b = custPhone(sheet, `<div class="pfoot"><div class="big">发给商家</div></div>`)
-  const done = `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:30px;text-align:center">
-    <div style="width:76px;height:76px;border-radius:50%;background:var(--green-soft);color:var(--green);display:flex;align-items:center;justify-content:center"><svg class="i" viewBox="0 0 24 24" style="width:44px;height:44px;stroke-width:2.4"><path d="${P.check}"/></svg></div>
-    <div class="b" style="font-size:19px">已发给 马卡蒂小馆</div><div class="muted">可以关掉这个页面了。<br>要改位置，2 小时内再点开链接就行。</div>
-    <div class="place" style="width:100%;text-align:left;padding:10px 12px;margin-top:10px"><div class="b">Sampaguita St, San Antonio</div><div class="small muted">蓝色铁门那栋 2 楼 · 到了按门铃</div></div></div>`
-  const c = custPhone(done, '')
-  return `<section><h2 class="cap">04 · 顾客点开链接：不用登录，在手机上确认位置</h2><p class="sub">用顾客端新的选点页（PR #303）。只显示店名，不显示订单、电话、金额；有效期内可以再改。</p>
-  <div class="stage" style="gap:40px;padding:10px 12px">${[a, b, c].map((x, i) => `<div>${x}<div class="plab">${['① 点开就定位，可以拖地图、选附近', '② 选填门牌号和给骑手的话', '③ 发出去了'][i]}</div></div>`).join('')}</div></section>`
-}
-
-// 5. 顾客确认后
-S[5] = () => `<section><h2 class="cap">05 · 顾客确认后，这边自动填好：核对卡</h2><p class="sub">坐标、区域、配送费自动带出；顾客填的门牌号和给骑手的话只填进还空着的框。核对卡上看一眼：离店多远、哪个区、位置是谁定的。</p>
-<div style="position:relative;width:1240px">${desk({ fee: 69, zone: 'B 区', pinned: 1, sumAddr: 'Sampaguita St near blue gate，蓝色铁门那栋 2 楼',
-  card: checkCard({ title: 'Sampaguita St near blue gate', street: 'Sampaguita St, San Antonio, Makati', tag: `<span class="tag ok">${I('checkc', 's')}顾客确认 · 10:42</span>` }),
-  unit: '蓝色铁门那栋 2 楼', gotUnit: '顾客填的', riderNote: '到了按门铃',
-  over: `<div class="toast ok" style="right:24px;top:58px">${I('checkc', 's')}顾客已确认位置</div>` })}
-${note(560, 440, '店员打的字保留；<b>坐标以顾客确认的为准</b>。店员之前放过点、相差 150 米以上会提示，可以改回', 230)}</div></section>`
 
 // 6. 粘贴
 S[6] = () => `<section><h2 class="cap">06 · 顾客发来了定位：粘贴到地址框就定位</h2><p class="sub">认得出坐标、谷歌地图长短链接、WhatsApp 位置、苹果地图、Waze、Plus Code；粘贴整段消息时还会拆出称呼、电话、门牌号。</p>
 <div class="stage">${wechat(`<div class="time">10:20</div>${wmsg(0, '老板，2 份珍珠奶茶少冰，1 份卤肉饭')}${wmsg(0, '陈志明 0917 555 0123<br>Asten Residences Tower 2, 12楼1203室<br><a>https://maps.app.goo.gl/AbC123xyz</a>')}<div class="toast" style="position:static;align-self:center;margin-top:6px">长按 → 复制</div>`, { title: '陈先生' })}
 <div style="position:relative">${desk({ fee: 69, zone: 'B 区', pinned: 1, addr: 'Asten Residences Tower 2', name: '陈志明', gotName: 1, gotPhone: 1, unit: '12楼1203室', gotUnit: '已识别', sumAddr: 'Asten Residences Tower 2，12楼1203室',
-  card: checkCard({ at: ASTEN, title: 'Asten Residences Tower 2', street: 'Yakal St, San Antonio, Makati', km: '2.4 公里', tag: `<span class="tag ok">${I('checkc', 's')}顾客发的定位 · 谷歌地图链接</span>` }),
+  card: PINLINE(),
   over: `<div class="toast ok" style="right:24px;top:58px">${I('checkc', 's')}认出了：谷歌地图链接（已定位）、称呼、电话、门牌号</div>` })}
 ${note(540, 470, '链接里的坐标直接用；<b>短链接由服务器展开一次</b>（只许谷歌的域名）→', 240)}</div></div></section>`
 
@@ -224,36 +165,30 @@ S[7] = () => {
   <div style="position:relative;width:1240px">${desk({ left, card: NEWCARD({ mapNow: 1 }) })}</div></section>`
 }
 
-// 8. 位置待确认 + 骑手
+// 8. 骑手送达点：下次在下拉里提示
 S[8] = () => {
-  const card = checkCard({ at: GUESS, pinC: '#a86b00', warn: 1, title: 'Sampaguita St near blue gate', street: 'Sampaguita St, San Antonio, Makati', tag: `<span class="tag warn">${I('warn', 's')}店员选的，请核对</span>`,
-    extra: `<span class="chk y on" style="margin-top:6px"><i></i><b>位置待确认</b>（让骑手到了先打电话）</span>` })
-  const log = `<div style="position:absolute;left:16px;top:330px;width:560px;background:#fff;border-radius:12px;box-shadow:0 6px 22px rgba(60,30,10,.22);padding:12px 14px;z-index:12">
-    <div class="b" style="margin-bottom:8px">订单记录（订单详情里）</div>
-    ${[['10:31', '下单 · <span class="tag warn">位置待确认</span> 店员选的大概位置，配送费按 B 区 ₱69'], ['10:31', '确认消息里带上了定位链接'], ['10:52', '顾客没有点链接；骑手 小张 取餐'], ['11:14', '骑手送达 · 送达点离原来的点 <b>180 米</b>，精度 12 米 → <b>图钉已改成送达点</b>，写回会员地址和地址库（骑手确认）']].map(([t, s]) => `<div class="row" style="align-items:flex-start;padding:4px 0;font-size:13px"><span class="muted" style="width:44px;flex:none">${t}</span><span>${s}</span></div>`).join('')}</div>`
-  const rider = `<div class="phone" style="background:#f3efe8">${SB()}<div class="pbar" style="background:#fff"><span>${I('back', 'l')}</span><b>配送中</b></div>
-    <div class="rcard"><div class="row"><span class="tag red">外卖</span><b>Hippo-1042</b><span class="grow"></span><span class="muted small">货到付款 ₱398</span></div>
-      <div style="background:var(--yellow-soft);border:1px solid var(--yellow-line);color:#7a4a00;border-radius:8px;padding:8px 10px;font-size:13.5px" class="row">${I('warn', 's')}<span><b>位置待确认</b> · 店员选的大概位置，到附近先打电话</span></div>
-      <div><div class="b">Sampaguita St near blue gate</div><div class="small muted">门牌：—　备注：蓝色铁门</div></div>
-      <div class="callbig">${I('phone')}打电话给 陈先生</div>
-      <div class="row"><span class="ob grow" style="justify-content:center">${I('nav', 's')}导航</span><span class="ob grow" style="justify-content:center">${I('chat', 's')}发消息</span></div></div>
-    <div class="rcard" style="gap:6px"><div class="big" style="background:var(--green)">已送达</div><div class="small muted" style="text-align:center">送达时会记下你这时的位置，用来改正这个地址</div></div></div>`
-  return `<section><h2 class="cap">08 · 实在定不准：放个大概的点，标“位置待确认”先下单</h2><p class="sub">配送费按这个点算，之后改位置不改钱。骑手卡片上提示先打电话；骑手点“已送达”时用骑手那一刻的位置改正图钉。</p>
-  <div class="stage"><div style="position:relative">${desk({ fee: 69, zone: 'B 区', pinned: 1, card, sumAddr: 'Sampaguita St near blue gate', leftOver: log })}</div><div><div style="height:10px"></div>${rider}<div class="plab">骑手端订单卡</div></div></div></section>`
+  const drop = `<div class="drop" style="left:812px;right:14px;top:378px">
+    <div class="grp">这个号码用过的</div><div class="it on"><span class="grow"><div class="n">Sampaguita St near blue gate，2 楼</div><div class="d">Sampaguita St, San Antonio, Makati</div>
+      <div class="m"><span>距店 2.1 公里 · B 区 · 送过 1 次</span><span class="tag warn">店员选的，请核对</span></div>
+      <div class="m" style="color:#8a5a00">${I('warn', 's')} 上次骑手送到的地方离图钉 230 米 <span style="color:var(--red,#b42318);font-weight:700;margin-left:6px">改用送达点</span></div></span><span class="look">查看</span></div>
+    <div class="grp">地址库</div><div class="it"><span class="grow"><div class="n">Sampaguita St 12, San Antonio</div><div class="m"><span>距店 2.0 公里 · B 区 · 送过 6 次</span><span class="tag ok">骑手确认</span></div></span><span class="look">查看</span></div></div>`
+  return `<section><h2 class="cap">08 · 骑手送达点：不自动改，下次提示店员</h2><p class="sub">骑手点“已送达”时记下骑手的位置。离图钉 150 米以上，下次这个号码在下拉里提示，店员点“改用送达点”图钉就挪过去（来源“骑手确认”）；不点就照旧。配送费不跟着变。</p>
+  <div style="position:relative;width:1240px">${desk({ addr: 'sampa', focus: 1, over: drop })}
+  ${note(520, 470, '店员自己决定：问一下顾客，或者看骑手送到的地方对不对 →', 250)}</div></section>`
 }
 
 // 9. 下拉
 S[9] = () => {
   const it = (n, d, m, o = {}) => `<div class="it${o.on ? ' on' : ''}${o.off ? ' off' : ''}"><span class="grow"><div class="n">${n}</div>${d ? `<div class="d">${d}</div>` : ''}<div class="m">${m}</div></span><span class="look">查看</span></div>`
   const drop = `<div class="drop" style="left:812px;right:14px;top:378px">
-    <div class="grp">这个号码用过的</div>${it('Asten Residences Tower 2，12楼1203室', 'Yakal St, San Antonio, Makati', `<span>距店 2.4 公里 · B 区</span><span class="tag ok">顾客确认</span>`, { on: 1 })}
+    <div class="grp">这个号码用过的</div>${it('Asten Residences Tower 2，12楼1203室', 'Yakal St, San Antonio, Makati', `<span>距店 2.4 公里 · B 区</span><span class="tag ok">顾客发的定位</span>`, { on: 1 })}
     <div class="grp">地址库</div>${it('Asten Residences · Tower 1', 'Malugay St, San Antonio, Makati', `<span>2.3 公里 · B 区 · 送过 31 次</span><span class="tag ok">骑手确认</span>`)}
     <div class="grp">本店送过的</div>${it('Asten Tower 2 lobby, beside guard house', '', `<span>2.4 公里 · B 区 · 送过 2 次</span><span class="tag warn">店员选的，未确认</span>`)}
     <div class="grp">谷歌</div>${it('Asten Residences, Kalayaan Ave', 'Kalayaan Ave, Makati', `<span>2.6 公里 · B 区 · 谷歌找到的</span>`)}
     ${it('Asten Place, Timog Ave', 'Quezon City', `<span>14 公里 · 不在配送区</span>`, { off: 1 })}</div>`
   return `<section><h2 class="cap">09 · 下拉推荐：每条写距店多远、哪个区、可不可靠</h2><p class="sub">排序不变（这个号码用过的 → 地址库 → 本店送过的 → 谷歌），同一类里确认过的在前；不在配送区的灰一点，仍然可以选。</p>
   <div style="position:relative;width:1240px">${desk({ addr: 'asten', focus: 1, over: drop })}
-  ${note(520, 700, '同名的别的城市一眼看出来：<b>14 公里 · 不在配送区</b> →', 250)}${note(520, 420, '“顾客确认 / 骑手确认”的最靠得住，<b>店员选的</b>标黄提醒核对 →', 250)}</div></section>`
+  ${note(520, 700, '同名的别的城市一眼看出来：<b>14 公里 · 不在配送区</b> →', 250)}${note(520, 420, '“顾客发的定位 / 骑手确认”的最靠得住，<b>店员选的</b>标黄提醒核对 →', 250)}</div></section>`
 }
 
 const only = Number(new URLSearchParams(location.search).get('s'))

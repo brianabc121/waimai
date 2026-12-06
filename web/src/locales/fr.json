@@ -2118,6 +2118,7 @@
  "vo.fee_set": "ajusté",
  "vo.addr_ph": "Saisissez l'adresse ; le carnet d'adresses est proposé en premier",
  "vo.unit_ph": "Appartement, étage (facultatif)",
+ "vo.pinned": "Situé sur la carte",
  "vo.not_pinned": "Pas encore placé : appuyez sur « Chercher sur la carte »",
  "vo.hints_mine": "Utilisées par ce numéro",
  "vo.hints_store": "Déjà livrées",
@@ -10523,13 +10524,10 @@
  "mad.out": "Hors des zones de livraison",
  "mad.far": "À {d} du magasin : est-ce la bonne ville ?",
  "mad.uses": "Livré {n} fois",
- "mad.move": "Déplacer",
- "mad.pin.link": "Confirmé par le client",
  "mad.pin.rider": "Confirmé par le livreur",
  "mad.pin.sent": "Envoyé par le client",
  "mad.pin.google": "Trouvé par Google, à vérifier",
  "mad.pin.staff": "Placé par l’équipe, à vérifier",
- "mad.pin.used": "Déjà utilisée",
  "mad.got": "Reconnu : {s}",
  "mad.sep": ", ",
  "mad.got.link": "lien de carte (placé)",
@@ -10539,5 +10537,7 @@
  "mad.got.name": "nom",
  "mad.got.unit": "appartement",
  "mad.link_no_point": "Le lien n’a pas de coordonnées : choisissez dans la liste ci-dessous",
- "mad.link_opening": "Ouverture du lien…"
+ "mad.link_opening": "Ouverture du lien…",
+ "mad.drop": "La dernière fois, le livreur a remis la commande à {d} de l’épingle",
+ "mad.use_drop": "Utiliser ce point"
 }

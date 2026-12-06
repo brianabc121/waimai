@@ -91,9 +91,8 @@ type MemberInput struct {
 // (docs/MANUAL_ADDRESS_DESIGN.md 14.1): an address this phone had before, a
 // place of the address book, one the store delivered to before, a Google
 // suggestion, a location the customer sent (pasted in, or a card in the
-// chat), one the customer confirmed on a location link, staff on the map,
-// and where the rider was at the door.
-var PinSources = []string{"mine", "book", "store", "google", "paste", "chat", "link", "staff", "rider"}
+// chat), staff on the map, and where the rider was at the door.
+var PinSources = []string{"mine", "book", "store", "google", "paste", "chat", "staff", "rider"}
 
 const memberCols = `id, brand_id, member_no, status, phone, name, source, contact, address_line, address_unit, address_note,
 	lat, lng, note, expires_at, created_at, place_name, place_id, pin_source`
