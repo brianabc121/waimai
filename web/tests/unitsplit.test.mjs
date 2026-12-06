@@ -159,7 +159,7 @@ test('addresses as they are written in each place: the unit found', () => {
   ['人民路12-14号', '', '大陆'],
   ['人民路12号之3', '', '大陆'],
   ['人民路12号楼前', '', '大陆'],
-  ['人民路12号门口', '', '大陆'],
+  ['人民路12号门口', '门口', '大陆'],
   ['福原街65号，地下室3楼', '地下室3楼', '大陆'],
   ['福原街六十五号三楼', '三楼', '大陆'],
   ['3楼 福原街65号', '3楼', '大陆'],
@@ -328,7 +328,7 @@ test('the units of the seven languages', () => {
     ['CN', '成都市武侯区松枕路门牌281/5号，B座10楼1012/6号房', 'B座10楼1012/6号房', '成都市武侯区松枕路门牌281/5号'],
     ['TW', '臺中市西區雲岬街5巷255號（A梯11層1117室）', 'A梯11層1117室', '臺中市西區雲岬街5巷255號'],
     ['TW', '臺北市中山區 １０４槐津路１６巷４８９號，地下９層２３０９號車位', '地下9層2309號車位', '臺北市中山區 104槐津路16巷489號'],
-    ['TW', '臺北市中山區，221號辦公室，棲風产業園', '221號辦公室', '臺北市中山區,棲風产業園'],
+    ['TW', '臺北市中山區，221號辦公室，棲風产業園', '221號辦公室', '臺北市中山區，棲風产業園'],
     ['CN', '成都市武侯区青檐路348E号，2402室-E', '2402室-E', '成都市武侯区青檐路348E号'],
     ['TW', '臺中市西區榆溪東路6段209號；卸貨區7號月臺', '卸貨區7號月臺', '臺中市西區榆溪東路6段209號'],
     ['CN', '北京市朝阳区清杉街 0401号灯桥大厦，820号商铺', '820号商铺', '北京市朝阳区清杉街 0401号灯桥大厦'],
@@ -363,4 +363,49 @@ test('digits of other scripts are read, and kept as typed', () => {
   assert.deepEqual(unitMarks('အခန်း ၉၂၀/၁၅'), [{ at: 0, s: 'အခန်း ၉၂၀/၁၅' }])
   assert.deepEqual(unitMarks('បន្ទប់ ៧១២'), [{ at: 0, s: 'បន្ទប់ ៧១២' }])
   assert.equal(inStreet('๔๐๑', '401 Sukhumvit Road'), true)
+})
+
+// Section 16.4: what the rider is told goes with the unit (highlighted, into the unit box).
+test('notes for the rider, after the unit or by themselves', () => {
+  const cases = [
+    ['CN', '杭州市拱墅区映竹公馆，北侧服务台', '北侧服务台'],
+    ['CN', '北京市朝阳区松砚路259号地下室2楼东侧外卖柜', '地下室2楼东侧外卖柜'],
+    ['TW', '新北市板橋區溪槐路429號 | 3號門，東側外送櫃', '3號門，東側外送櫃'],
+    ['CN', '上海市浦东新区枫塘东街312号 — 右手边传达室', '右手边传达室'],
+    ['CN', '人民路12号门口', '门口'],
+    ['US', 'No. 143 Copper Fern Drive, Leeds, B2 left of the service lift', 'B2 left of the service lift'],
+    ['US', '436 Orchard Bank Road, Seattle, WA | Gate 17, locker beside the lift', 'Gate 17, locker beside the lift'],
+    ['US', 'Orchard Gate, Edinburgh, door marked Deliveries', 'door marked Deliveries'],
+    ['PH', '12 Jupiter St, Bel-Air, Makati, beside the guardhouse', 'beside the guardhouse'],
+    ['FR', '12 impasse des Aulnes Gris, Montpellier — à gauche du monte-charge', 'à gauche du monte-charge'],
+    ['FR', '63 impasse des Aulnes Gris, Nantes, sous-sol −2, entrée côté parking', 'sous-sol −2, entrée côté parking'],
+    ['TH', '๒๗๒ ซอยร่มสน ๕ ต.สุเทพ อ.เมืองเชียงใหม่ จ.เชียงใหม่ ชั้นใต้ดิน B๒ ประตูข้างป้ายสีน้ำเงิน', 'ชั้นใต้ดิน B๒ ประตูข้างป้ายสีน้ำเงิน'],
+    ['TH', 'หมู่บ้านริมบัว แขวงสามเสนใน เขตพญาไท กรุงเทพฯ ประตูข้างทางลาด', 'ประตูข้างทางลาด'],
+    ['AE', 'صويلح، عمّان، رقم 122، شارع عين القمر | بوابة 3، المدخل المطل على المواقف', 'بوابة 3، المدخل المطل على المواقف'],
+    ['AE', 'مجمع روضة الزهر، الجبيهة، عمّان، باب التسليم', 'باب التسليم'],
+    ['MM', 'ပန်းလင်းရွာ၊ ပုသိမ်မြို့၊ ဧရာဝတီတိုင်း၊ အရှေ့ဘက် ပါဆယ်ပုံး', 'အရှေ့ဘက် ပါဆယ်ပုံး'],
+    ['KH', 'អគារកែវព្រឹក សង្កាត់ស្វាយដង្គំ ក្រុងសៀមរាប ខេត្តសៀមរាប ប៉ុស្តិ៍សន្តិសុខខាងជើង', 'ប៉ុស្តិ៍សន្តិសុខខាងជើង'],
+  ]
+  for (const [country, s, unit] of cases) assert.equal(in_(country)(s), unit, s)
+})
+
+test('a place\'s name that looks like a note stays in the address', () => {
+  for (const [country, s] of [
+    ['CN', '深圳市罗湖区东门'], ['CN', '深圳市罗湖区，东门'], ['CN', '北京市丰台区北京西站北出口'], ['CN', '国贸地铁站A出口，建外SOHO'],
+    ['CN', '中山公园北门，长宁区'], ['CN', '上海火车站南广场'],
+    ['PH', 'North Gate, Ayala Alabang Village'], ['PH', 'Back Gate, UP Diliman, Quezon City'], ['PH', 'West Gate Mall, Alabang'],
+    ['PH', 'Back Door Bar, Poblacion, Makati'], ['PH', '123 Rizal St, Brgy Poblacion, near the church'],
+    ['FR', 'Porte de Versailles, Paris'], ['FR', 'Quai de la Tournelle, Paris'], ['FR', 'Gare du Nord, Paris'], ['FR', '12 rue de la Porte, Lyon'],
+    ['AE', 'شارع بوابة الرمل، صويلح'], ['AE', 'بوابة الرمل، عمّان'], ['AE', 'باب الشمس، دبي'],
+    ['TH', 'ตลาดประตูน้ำ แขวงมักกะสัน'], ['TH', 'ประตูชัย อยุธยา'],
+    ['MM', 'ကုန်တင်ကားဂိတ် ရန်ကုန်'], ['KH', 'ផ្សារទួលទំពូង ភ្នំពេញ'],
+  ]) assert.equal(in_(country)(s), '', s)
+  // Pratunam stays when a room is before it
+  assert.equal(in_('TH')('ห้อง 12 ประตูน้ำ'), 'ห้อง 12')
+})
+
+test('a place chosen: the note stays in front of it', () => {
+  assert.equal(keptUnit('杭州市拱墅区映竹公馆，北侧服务台', splitUnit('杭州市拱墅区映竹公馆，北侧服务台', { country: 'CN' }), '映竹公馆, 拱墅区'), '北侧服务台')
+  const s = '436 Orchard Bank Road, Seattle, WA | Gate 17, locker beside the lift'
+  assert.equal(keptUnit(s, splitUnit(s, { country: 'US' }), '436 Orchard Bank Road, Seattle'), 'Gate 17, locker beside the lift')
 })
