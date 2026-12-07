@@ -10542,5 +10542,7 @@
  "mad.link_no_point": "Le lien n’a pas de coordonnées : choisissez dans la liste ci-dessous",
  "mad.link_opening": "Ouverture du lien…",
  "mad.drop": "La dernière fois, le livreur a remis la commande à {d} de l’épingle",
- "mad.use_drop": "Utiliser ce point"
+ "mad.use_drop": "Utiliser ce point",
+ "mad.pin.compound": "Emplacement de la résidence ; celui du bâtiment sera noté à la livraison",
+ "mad.pinned_compound": "Placé sur la résidence ; l’emplacement de {b} sera noté à la livraison"
 }

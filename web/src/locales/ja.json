@@ -10542,5 +10542,7 @@
  "mad.link_no_point": "リンクに座標がありません。下の候補から選んでください",
  "mad.link_opening": "リンクを開いています…",
  "mad.drop": "前回の配達場所はピンから {d}",
- "mad.use_drop": "配達場所を使う"
+ "mad.use_drop": "配達場所を使う",
+ "mad.pin.compound": "団地の位置。棟の位置は配達後に記録",
+ "mad.pinned_compound": "団地の位置に設定しました。{b}の位置は配達後に記録します"
 }

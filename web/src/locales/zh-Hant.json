@@ -10542,5 +10542,7 @@
 "mad.link_no_point":"連結裡沒有座標，請在下面的推薦裡選",
 "mad.link_opening":"正在開啟連結…",
 "mad.drop":"上次騎手送到的地方離圖釘 {d}",
-"mad.use_drop":"改用送達點"
+"mad.use_drop":"改用送達點",
+"mad.pin.compound":"社區位置，樓棟待送達後記下",
+"mad.pinned_compound":"已定位到社區，{b}的位置送到後記下"
 }

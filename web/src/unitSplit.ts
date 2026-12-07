@@ -14,7 +14,12 @@
 // parts: the pieces taken together into it ("40F", "4001"), to say each is not a unit.
 // spans: where each part of it is, when it is written in two places ("Room 2306 | … | rear
 // loading bay", section 18); from and to are the first.
-export interface UnitSpan { unit: string; address: string; from: number; to: number; parts?: string[]; spans?: { from: number; to: number }[] }
+// building: a building of a compound found with the unit ("5棟" in "111號5棟，1525室"), which is part of
+// the address, not the unit (section 20): left out of from, to and spans, and in address.
+export interface UnitSpan {
+  unit: string; address: string; from: number; to: number; parts?: string[]; spans?: { from: number; to: number }[]
+  building?: { s: string; from: number; to: number }
+}
 
 export interface UnitOpts {
   // places: the store's city, province and district, to tell a postcode ("Makati 1227")
@@ -184,6 +189,75 @@ const ascii = (s: string) => s.replace(NATIVE, c => {
   return n === 0x2212 ? '-' : String(n - ZEROS.find(z => n >= z && n <= z + 9)!)
 })
 
+// Section 20: a building of a compound, its word with a number or a letter ("5棟", "B座", "3号楼", "五栋",
+// "Building E", "Tower D", "Block G", "bât. F", "tour C", "อาคาร G", "ตึก C", "مبنى B", "البرج R", "بلوك G",
+// "တိုက် B", "အဆောက်အအုံ N", "អគារ F", "ប្លុក E"). Buildings of one compound can be hundreds of metres
+// apart: the building is where the order goes, part of the address; it is found, searched, kept with it
+// (in the address book one entry a building). A stairway (梯), a unit (单元), an entrance stay with the unit.
+const BID = '(?:[A-Za-z]|\\d{1,4})(?![\\p{L}\\p{N}])'
+const BLDG_WORD = `栋|棟|幢|座|[号號][楼樓](?![下上顶頂底前后後旁对對门門口边邊])`
+const BLDG = new RegExp([
+  `(?:[A-Za-z]?\\d{1,4}[A-Za-z]?|[A-Za-z]{1,2}|[${HAN_N}]{1,3})\\s*(?:${BLDG_WORD})`,
+  `(?<![\\p{L}])(?:building|block|tower|bâtiment|bloc|tour)\\s+${BID}`,
+  `(?<![\\p{L}])(?:bldg|blk|bât)(?:\\.\\s*|\\s+)${BID}`,
+  `(?:อาคาร|ตึก|مبنى|بلوك|البرج|برج|عمارة|တိုက်|အဆောက်အအုံ|អគារ|ប្លុក)\\s*${BID}`,
+].map(x => `(?:${x})`).join('|'), 'giu')
+// … glued to the word before it: "ManchesterBuilding P", "Strasbourgbâtiment S" (the unit's rules find these)
+const BLDG_GLUED = /(?<=\p{Ll})(?:Tower|Building|Bldg|Block|Bloc|bâtiment|bloc|tour)\.?\s*[A-Z](?![\p{L}\p{N}])/gu
+
+// the first building in m from `from` to `to`
+function buildingAt(m: string, from = 0, to = m.length): { from: number; to: number } | null {
+  const t = m.slice(from, to)
+  const hit = [...t.matchAll(BLDG), ...t.matchAll(BLDG_GLUED)].sort((a, b) => a.index! - b.index!)[0]
+  return hit ? { from: from + hit.index!, to: from + hit.index! + hit[0].trimEnd().length } : null
+}
+
+// buildingIn: the building said in an address (section 20), not one in a street's house number; null when none.
+export function buildingIn(text: string): { s: string; from: number; to: number } | null {
+  const s = plain(text), m = ascii(s)
+  const house = hits(HOUSE_MARK, m)
+  for (let k = 0; k < m.length;) {
+    const b = buildingAt(m, k)
+    if (!b) return null
+    if (!house.some(h => meets(b, h))) return { s: s.slice(b.from, b.to), from: b.from, to: b.to }
+    k = b.to
+  }
+  return null
+}
+
+const HAN_NUM: Record<string, number> = { 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 〇: 0, 零: 0 }
+// buildingKey: a building as its number or letter alone, the way the address book tells two apart:
+// "5棟", "5栋", "五栋", "5号楼", "Building 5", "อาคาร ๕" are all "5"; "B座", "Tower B" "b".
+export function buildingKey(b: string): string {
+  const t = ascii(plain(b)).normalize('NFKC').toLowerCase()
+    .replace(/栋|棟|幢|座|[号號][楼樓]|building|bldg\.?|block|blk\.?|tower|bâtiment|bât\.?|bloc|tour|อาคาร|ตึก|مبنى|بلوك|البرج|برج|عمارة|တိုက်|အဆောက်အအုံ|អគារ|ប្លុក|[\s.]/gu, '')
+  // Chinese numerals: "五" 5, "十二" 12, "二十" 20
+  if (/^[一二两兩三四五六七八九十〇零]+$/.test(t)) {
+    if (!t.includes('十')) return [...t].map(c => HAN_NUM[c]).join('')
+    const [a, b2] = t.split('十')
+    return String((a ? HAN_NUM[a] : 1) * 10 + (b2 ? HAN_NUM[b2] : 0))
+  }
+  return t
+}
+
+// withBuilding: a place chosen for an address typed with its building, with the building (section 20):
+// after it in Chinese ("…雨杉路111號5棟"), in front of it in the other languages ("Building E, 324 …").
+// The place says it already ("Avida Tower 2"): as it is.
+export function withBuilding(line: string, b: string | undefined | null): string {
+  if (!b) return line
+  const has = buildingIn(line)
+  if (has && buildingKey(has.s) === buildingKey(b)) return line
+  const l = line.trim()
+  if (/\p{Script=Han}/u.test(l)) return /[\p{Script=Han}\p{N}]$/u.test(l) ? l + b : `${l} ${b}`
+  return `${b}${joiner(l).replace('，', ', ')}${l}`
+}
+
+// withoutBuilding: the address without its building, to ask again when nothing was found with it.
+export function withoutBuilding(text: string): string {
+  const b = buildingIn(text)
+  return b ? tidy(joinCuts(plain(text).slice(0, b.from) + '\u0000' + plain(text).slice(b.to))) : text
+}
+
 interface Piece { from: number; to: number; weak?: boolean; note?: boolean }
 const hits = (re: RegExp, m: string): Piece[] => [...m.matchAll(re)].map(x => ({ from: x.index!, to: x.index! + x[0].trimEnd().length }))
 const meets = (a: Piece, b: Piece) => a.from < b.to && b.from < a.to
@@ -205,6 +279,9 @@ function marksOf(m: string): Piece[] {
   for (const p of all) {
     // a "#" written right before it is its own: "| #1514室"
     if (p.from > 0 && m[p.from - 1] === '#' && !/[\p{L}\p{N}]/u.test(m[p.from - 2] ?? '')) p.from--
+    // a building by itself goes with a unit next to it, never alone: it is part of the address (section 20)
+    const b = buildingAt(m, p.from, p.to)
+    if (b && b.from === p.from && b.to === p.to) p.weak = true
   }
   // "546F Osprey Bend": a house number with a letter; no building has 200 floors
   const tall = (p: Piece) => { const t = m.slice(p.from, p.to); return /^\d{3}\s*\/?\s*F$/i.test(t) && parseInt(t) >= 200 }
@@ -450,8 +527,20 @@ export function splitUnit(text: string, o: UnitOpts = {}): UnitSpan | null {
     for (const [a, b] of cut) { address += s.slice(k, a) + '\u0000'; k = b }
     address = tidy(joinCuts(address + s.slice(k)))
     if (!/\p{L}/u.test(address)) return null
-    const unit = spans.map(x => tidy(s.slice(x.from, x.to))).join(joiner(s))
-    return { unit, address, from: spans[0].from, to: spans[0].to, parts, spans }
+    let unit = spans.map(x => tidy(s.slice(x.from, x.to))).join(joiner(s))
+    // a building in it is the address's (section 20): out of the unit, into the address where it was
+    const bld = spans.map(x => buildingAt(m, x.from, x.to)).find(b => !!b)
+    if (!bld) return { unit, address, from: spans[0].from, to: spans[0].to, parts, spans }
+    const name = tidy(s.slice(bld.from, bld.to))
+    // what of the address is written before it (the unit's parts left out)
+    const before = s.slice(0, bld.from).split('').filter((_, i) => !spans.some(x => i >= x.from && i < x.to)).join('')
+    address = putBuilding(address, name, before)
+    unit = dropBuilding(unit, name)
+    const left = spans.flatMap(x => x.from < bld.to && bld.from < x.to ? [{ from: x.from, to: bld.from }, { from: bld.to, to: x.to }] : [x])
+      .map(x => trimmed(s, x)).filter(x => /[\p{L}\p{N}]/u.test(s.slice(x.from, x.to)))
+    if (!left.length || !unit) return null
+    parts = parts.filter(p => buildingKey(p) !== buildingKey(name) || !buildingAt(ascii(plain(p))))
+    return { unit, address, from: left[0].from, to: left[0].to, parts, spans: left, building: { s: name, from: bld.from, to: bld.to } }
   }
   const keep = o.keep?.trim()
   if (keep && !skip.has(keep.toLowerCase()) && s.toLowerCase().startsWith(keep.toLowerCase()) && /^[\s,，]/.test(s.slice(keep.length))) {
@@ -544,6 +633,40 @@ function joiner(s: string): string {
   if (/\p{Script=Myanmar}/u.test(s)) return '၊ '
   if (/[\p{Script=Thai}\p{Script=Khmer}]/u.test(s)) return ' '
   return ', '
+}
+
+// what a building is put into the address with, as the address writes its parts: Chinese ones together,
+// the others as joinCuts does
+const SEP_ENDS = /^[\s,，;；、|/／:：·•…—–\-،؛၊\u200b]+|[\s,，;；、|/／:：·•…—–\-،؛၊\u200b]+$/gu
+const loose = (t: string) => t.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}\u200b]+/gu, '')
+function putBuilding(address: string, b: string, before: string): string {
+  const j = /\p{Script=Arabic}/u.test(address) ? '، ' : /\p{Script=Myanmar}/u.test(address) ? '၊ '
+    : /[\p{Script=Thai}\p{Script=Khmer}]/u.test(address) ? ' ' : /\p{Script=Han}/u.test(address) ? '' : ', '
+  const a = address.replace(SEP_ENDS, '')
+  // how much of the address was written before it
+  const k = loose(before).length
+  // before all of it: in front; Chinese from the largest place to the smallest, after the house number
+  if (k === 0) return j === '' ? a + b : b + j + a
+  if (k >= loose(a).length) return a + j + b
+  let p = 0, n = 0
+  while (p < a.length && n < k) n += loose(a[p++]).length
+  while (p < a.length && /[)）\]】」』”’]/u.test(a[p])) p++
+  return a.slice(0, p).replace(SEP_ENDS, '') + j + b + j + a.slice(p).replace(SEP_ENDS, '')
+}
+// the unit without its building and the separator after it ("5棟，入口5" → "入口5", "Flat 716, Block G" → "Flat 716")
+function dropBuilding(unit: string, b: string): string {
+  const at = unit.indexOf(b)
+  if (at < 0) return unit
+  const head = unit.slice(0, at).replace(/[\s,，;；、،؛၊]*$/u, ''), tail = unit.slice(at + b.length)
+  const sep = head && tail.trim() ? tail.match(/^[\s,，;；、،؛၊]*/u)![0] : ''
+  return (head + sep + tail.replace(/^[\s,，;；、،؛၊]*/u, '')).replace(SEP_ENDS, '')
+}
+// a span without separators and spaces at its ends
+function trimmed(s: string, x: { from: number; to: number }): { from: number; to: number } {
+  let { from, to } = x
+  while (from < to && /[\s,，;；、|/／:：·•…—–\-،؛၊\u200b]/u.test(s[from])) from++
+  while (to > from && /[\s,，;；、|/／:：·•…—–\-،؛၊\u200b]/u.test(s[to - 1])) to--
+  return { from, to }
 }
 
 // joined: the piece to start from (what staff wrote, else the first sure piece), with the pieces right
@@ -651,10 +774,12 @@ export function keptUnit(text: string, span: UnitSpan | null, place: string): st
   const house = [...m.matchAll(HOUSE)].pop()
   if (!house) return unit
   const at = house.index! + house[0].length
-  // the words after the house number, without the unit found there (all its parts)
+  // the words after the house number, without the unit found there (all its parts) and the building,
+  // which is put with the place (withBuilding, section 20)
   const inTail = !!span && span.from >= at
+  const b = span ? span.building : buildingIn(text)
   let rest = '', k = at
-  for (const x of span?.spans ?? (span ? [span] : [])) {
+  for (const x of [...(span?.spans ?? (span ? [span] : [])), ...(b ? [b] : [])].sort((p, q) => p.from - q.from)) {
     if (x.to <= at) continue
     rest += s.slice(k, Math.max(k, x.from)) + ' '
     k = Math.max(k, x.to)
@@ -664,6 +789,7 @@ export function keptUnit(text: string, span: UnitSpan | null, place: string): st
   if (!rest || rest.split(/[\s,，;；、]+/).every(w => !bare_(w) || said.includes(bare_(w)))) return unit
   // the house number goes too when the place does not have it ("某某大学3号宿舍楼502" picked as "某某大学")
   const num = house[0].match(/\d+/)![0]
-  const tail = tidy(s.slice(new RegExp(`(?<!\\d)${num}(?!\\d)`).test(ascii(plain(place))) ? at : house.index!))
+  const from = new RegExp(`(?<!\\d)${num}(?!\\d)`).test(ascii(plain(place))) ? at : house.index!
+  const tail = tidy(b && b.from >= from ? joinCuts(s.slice(from, b.from) + '\u0000' + s.slice(b.to)) : s.slice(from))
   return (inTail || !unit ? tail : `${unit} ${tail}`).slice(0, 100)
 }

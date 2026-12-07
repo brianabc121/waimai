@@ -10542,5 +10542,7 @@
  "mad.link_no_point": "Link không có tọa độ, hãy chọn trong danh sách bên dưới",
  "mad.link_opening": "Đang mở link…",
  "mad.drop": "Lần trước shipper giao cách ghim {d}",
- "mad.use_drop": "Dùng điểm giao đó"
+ "mad.use_drop": "Dùng điểm giao đó",
+ "mad.pin.compound": "Vị trí khu chung cư; vị trí tòa nhà sẽ được lưu sau khi giao",
+ "mad.pinned_compound": "Đã định vị tới khu; vị trí của {b} sẽ được lưu sau khi giao"
 }

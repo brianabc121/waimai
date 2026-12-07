@@ -26,7 +26,7 @@ import type { Picked } from '../picked'
 import { ApiError } from '../api'
 import MapCanvas from './MapCanvas.vue'
 import UnitMark from './UnitMark.vue'
-import { keptUnit, splitUnit } from '../unitSplit'
+import { buildingIn, keptUnit, splitUnit, withBuilding, withoutBuilding } from '../unitSplit'
 
 
 const props = defineProps<{
@@ -250,7 +250,10 @@ function onType() {
     if (n !== findSeq) return
     found.value = ours; moreAt.value = ours.length; searchedFor.value = text
     // Google's suggestions follow by themselves, those already ours left out (Q5)
-    const google = await map.value!.suggest(text).catch(() => [] as Place[])
+    let google = await map.value!.suggest(text).catch(() => [] as Place[])
+    // Google seldom knows a compound's buildings: nothing with "5棟", ask again without it (§20, Q8)
+    const base = withoutBuilding(text)
+    if (!google.length && base !== text && [...base].length >= 2) google = await map.value!.suggest(base).catch(() => [] as Place[])
     if (n !== findSeq) return
     const r = searched(ours, google)
     found.value = r.list; moreAt.value = r.more; finding.value = false
@@ -274,7 +277,10 @@ async function pickFound(p: Place) {
   const typed = q.value, span = qspan.value
   const where = p.at ?? await p.locate?.() ?? null
   if (!where) return
-  kept = { label: p.label, detail: p.detail, id: p.id, book: p.book, popular: p.popular }
+  // the building typed is the address's: a place without it (the compound,
+  // Google's place) keeps it in its name, as the desk does (§20, Q6)
+  const bld = kind.value !== 'address' ? '' : (span ? span.building : buildingIn(typed))?.s ?? ''
+  kept = { label: bld ? withBuilding(p.label, bld) : p.label, detail: p.detail, id: p.id, book: p.book, popular: p.popular }
   // what was typed after a Chinese house number and the place does not say goes with it (§14)
   pickedUnit = keptUnit(typed, span, [p.label, p.detail].join(' '))
   closeSearch()

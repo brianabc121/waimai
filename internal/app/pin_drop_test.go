@@ -31,6 +31,36 @@ func (p *pickShop) staffOrder(t *testing.T, phone, line, pin string, at app.LatL
 	return out
 }
 
+// deliverAt takes a delivery order from accepted to delivered by rider1,
+// whose phone was at track (accuracy acc metres; nil: no position) when
+// "delivered" was pressed.
+func (p *pickShop) deliverAt(t *testing.T, o *app.Order, track *app.LatLng, acc int) {
+	t.Helper()
+	ctx, a := context.Background(), mapsOn()
+	o, err := a.Accept(ctx, o.ID, 0, p.staff)
+	noErr(t, err)
+	o, err = a.SetItemStatus(ctx, o.ID, o.Items[0].ID, "ready", app.Actor{Type: "system"})
+	noErr(t, err)
+	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, p.staff)
+	noErr(t, err)
+	o, err = a.AssignRider(ctx, o.ID, p.rider1, p.staff)
+	noErr(t, err)
+	_, err = a.RiderPickup(ctx, o.Delivery.ID, p.rider1)
+	noErr(t, err)
+	_, err = a.RiderArrive(ctx, o.Delivery.ID, p.rider1)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `DELETE FROM rider_tracks WHERE user_id=$1`, p.rider1)
+	noErr(t, err)
+	if track != nil {
+		_, err = a.DB.Exec(ctx, `INSERT INTO rider_tracks (user_id, lat, lng, accuracy, at) VALUES ($1,$2,$3,$4, now() - interval '20 seconds')`,
+			p.rider1, track[0], track[1], acc)
+		noErr(t, err)
+	}
+	o, err = a.RiderDeliver(ctx, o.Delivery.ID, p.rider1, o.Totals.Total)
+	noErr(t, err)
+	checked(t, "delivered", o.ID)
+}
+
 type pinRow struct {
 	lat, lng    float64
 	source      string
@@ -69,28 +99,7 @@ func TestRiderDrop(t *testing.T) {
 	_, phone := customer(t)
 	deliver := func(o *app.Order, track *app.LatLng, acc int) {
 		t.Helper()
-		o, err := a.Accept(ctx, o.ID, 0, p.staff)
-		noErr(t, err)
-		o, err = a.SetItemStatus(ctx, o.ID, o.Items[0].ID, "ready", app.Actor{Type: "system"})
-		noErr(t, err)
-		o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, p.staff)
-		noErr(t, err)
-		o, err = a.AssignRider(ctx, o.ID, p.rider1, p.staff)
-		noErr(t, err)
-		_, err = a.RiderPickup(ctx, o.Delivery.ID, p.rider1)
-		noErr(t, err)
-		_, err = a.RiderArrive(ctx, o.Delivery.ID, p.rider1)
-		noErr(t, err)
-		_, err = a.DB.Exec(ctx, `DELETE FROM rider_tracks WHERE user_id=$1`, p.rider1)
-		noErr(t, err)
-		if track != nil {
-			_, err = a.DB.Exec(ctx, `INSERT INTO rider_tracks (user_id, lat, lng, accuracy, at) VALUES ($1,$2,$3,$4, now() - interval '20 seconds')`,
-				p.rider1, track[0], track[1], acc)
-			noErr(t, err)
-		}
-		o, err = a.RiderDeliver(ctx, o.Delivery.ID, p.rider1, o.Totals.Total)
-		noErr(t, err)
-		checked(t, "delivered", o.ID)
+		p.deliverAt(t, o, track, acc)
 	}
 
 	// handed over at the pin: one more drop for the place

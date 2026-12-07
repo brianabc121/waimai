@@ -6,7 +6,9 @@
 // Every one is to come out as the set says, word for word: the unit, and the address left
 // without it, its parts joined again with no separator left over ("杭州市拱墅区 : : 松雪街41号"
 // went into the address book). Only the forms of letters and digits (NFKC: "５２０" is
-// "520") and the spaces are not compared.
+// "520") and the spaces are not compared. A building of a compound ("5棟", "Tower D", "مبنى B") is part
+// of the address, not the unit (section 20, 2026-12-07): 4590 of them were moved from Details
+// into Location, where they are written (Chinese after the house number), the rest as the set had it.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

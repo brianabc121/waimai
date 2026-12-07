@@ -10542,5 +10542,7 @@
  "mad.link_no_point": "El enlace no tiene coordenadas: elige de la lista de abajo",
  "mad.link_opening": "Abriendo el enlace…",
  "mad.drop": "La última vez el repartidor entregó a {d} del pin",
- "mad.use_drop": "Usar ese punto"
+ "mad.use_drop": "Usar ese punto",
+ "mad.pin.compound": "Ubicación del conjunto; la del edificio se guarda al entregar",
+ "mad.pinned_compound": "Ubicado en el conjunto; la ubicación de {b} se guardará al entregar"
 }

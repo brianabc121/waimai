@@ -23,7 +23,7 @@ import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
 import { findMapLink, readMapUrl } from '../mapLinks'
 import { asName, parsePaste } from '../pasteParse'
-import { inStreet, keptUnit, splitUnit, type UnitSpan } from '../unitSplit'
+import { buildingIn, inStreet, keptUnit, splitUnit, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
 import UnitMark from './UnitMark.vue'
 import { titled } from '../addresses'
 import { farLimit, metres, pinTag, zoneAt, type PinSource } from '../manualAddress'
@@ -414,6 +414,8 @@ const unitOwn = computed(() => unitAuto.value && hasUnit(f.unit, unitAuto.value)
 const uspan = computed(() => service.value === 'delivery' ? splitUnit(f.line, { ...unitOpts.value, typed: unitOwn.value }) : null)
 // the address without the unit: what is looked up, shown beside the order and kept
 const lineFree = computed(() => uspan.value ? uspan.value.address : f.line)
+// the building of a compound in the address ("5棟"): part of the address, kept with a place chosen for it (§20)
+const building = computed(() => service.value === 'delivery' ? (uspan.value?.building ?? buildingIn(f.line))?.s ?? '' : '')
 const unitGot = computed(() => !!unitAuto.value && hasUnit(f.unit, unitAuto.value))
 const spaced = (s: string) => ' ' + s.toLowerCase().replace(/\s+/g, ' ').trim() + ' '
 const hasUnit = (box: string, u: string) => spaced(box).includes(spaced(u))
@@ -505,31 +507,40 @@ async function loadGoogle() {
   gq.asked = q; gq.loading = true
   const b = store.value?.branch
   const near = b?.lat != null && b?.lng != null ? [b.lat, b.lng] as [number, number] : undefined
-  const r = await suggestPlaces(mapKey.value, q, { country: b?.country_code || undefined, near }).catch(() => ({ places: [] as Place[], weak: false }))
+  const ask = (x: string) => suggestPlaces(mapKey.value, x, { country: b?.country_code || undefined, near }).catch(() => ({ places: [] as Place[], weak: false }))
+  let r = await ask(q)
+  // Google seldom knows the buildings of a compound: nothing with it, the compound without it (§20, Q8)
+  const bare = withoutBuilding(q)
+  if (!r.places.length && bare !== q && gq.asked === q) r = await ask(bare)
   if (gq.asked !== q) return
   gq.list = r.places; gq.weak = r.weak; gq.loading = false
 }
 function useHint(h: AddressHint) {
+  // the building typed stays: an address without it is its compound, whose pin is not the building's (§20)
+  const line = withBuilding(h.line, building.value), compound = line !== h.line
   // the unit typed now is the one the customer just said (Q4)
-  const kept = keptFor(f.line, uspan.value, h.line)
-  Object.assign(f, { line: withUnit(kept, h.line), unit: kept ? f.unit : h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
-    placeName: h.place_name ?? '', placeId: h.place_id ?? '', pin: h.lat != null ? (h.pin || h.kind || 'store') as PinSource : '' })
+  const kept = keptFor(f.line, uspan.value, line)
+  Object.assign(f, { line: withUnit(kept, line), unit: kept ? f.unit : h.unit || f.unit, addrNote: h.note || f.addrNote, lat: h.lat, lng: h.lng,
+    placeName: h.place_name ?? '', placeId: h.place_id ?? '',
+    pin: h.lat != null ? (compound ? 'compound' : (h.pin || h.kind || 'store')) as PinSource : '' })
   if (!kept) savedLine()
   chosenLine = f.line
   hintsOpen.value = false
 }
 async function useGoogle(p: Place) {
   hintsOpen.value = false
-  const typed = f.line, span = uspan.value
+  const typed = f.line, span = uspan.value, bld = building.value
   // The place's name first, then its full street address (house number,
   // street, district), which only comes once it is chosen. What the list
   // showed beside the name is just enough to tell two places apart.
   const full = p.at ? null : await p.open?.() ?? null
   const at = p.at ?? full?.at ?? null
-  const line = joined(p.label, full?.address || p.detail || '').slice(0, 300)
+  const place = joined(p.label, full?.address || p.detail || '').slice(0, 300)
+  // the building typed stays with the place; the place's pin is then its compound's (§20)
+  const line = withBuilding(place, bld).slice(0, 300)
   f.lat = at ? at[0] : null; f.lng = at ? at[1] : null
   f.placeId = at ? full?.id || p.id || '' : ''
-  f.pin = at ? 'google' : ''
+  f.pin = at ? (line !== place ? 'compound' : 'google') : ''
   // a suggestion with a second line is a place by name; a bare street address is not
   f.placeName = (full?.address || p.detail) && keepsName(line, p.label) ? p.label : ''
   f.line = chosenLine = withUnit(keptFor(typed, span, line), line)
@@ -1208,6 +1219,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                 <div v-else-if="f.lat != null && f.lng != null" class="small pinline" :class="tooFar || outZone ? 'red' : 'okc'" data-testid="mo-pinned" :data-pin="f.pin">
                   <template v-if="tooFar && fromShop != null">⚠ {{ t('mad.far', { d: fmtDist(fromShop) }) }}</template>
                   <template v-else-if="outZone">⚠ {{ t('mad.out_fee') }}</template>
+                  <template v-else-if="f.pin === 'compound' && building">📍 {{ t('mad.pinned_compound', { b: building }) }}</template>
                   <template v-else>📍 {{ t('vo.pinned') }}</template>
                 </div>
                 <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" @blur="unitDone" />
