@@ -447,3 +447,60 @@ test('a mark said not to be a unit goes as a whole', () => {
   // what staff wrote, said not to be one: the rules' unit is still found
   assert.deepEqual(splitUnit('4001 trump tower makati, penthouse A', { ...at, typed: 'penthouse A', skip: ['penthouse a'] }).unit, '4001')
 })
+
+// 18. brian's second round (7000 addresses, docs/ADDRESS_UNIT_DESIGN.md section 18): one of each new way
+const pair = (country, s) => { const r = splitUnit(s, { country }); return r ? [r.unit, r.address] : null }
+
+test('second round: the ways of writing a unit added', () => {
+  for (const [country, s, unit] of [
+    ['US', '0011 Norwood Crescent, ManchesterFloor 6, Room 0011', 'Floor 6, Room 0011'],
+    ['US', 'Bracken Quay No. 887\nFloor 28, door 2802\nDenver, CO', 'Floor 28, door 2802'],
+    ['US', '832 West Ember Street, Leeds, B−11, parking space 416', 'B−11, parking space 416'],
+    ['CN', '深圳市南山区第14大街416号，23楼，2306-E室', '23楼，2306-E室'],
+    ['TW', '臺北市中山區石楸路門牌７７/１５號，3325/19單元', '3325/19單元'],
+    ['CN', '杭州市拱墅区丹芦街６０９／１６號；１楼，１１０／６室', '1楼，110/6室'],
+    ['CN', '北京市朝阳区枕河路18段670号，地下−5层2720号车位', '地下−5层2720号车位'],
+    ['TW', '新北市板橋區疊桂街0211號 1714號商鋪', '1714號商鋪'],
+    ['FR', 'rue des Bruyères Hautes, nº 0041, Rennes21e étage, porte 0041', '21e étage, porte 0041'],
+    ['FR', '0198 passage du Moulin Perdu, Strasbourg boutique 2528', 'boutique 2528'],
+    ['TH', 'เลขที่ ๖๗๖/๑๗ ซอยทับปูน ต.ปากเกร็ด อ.ปากเกร็ด จ.นนทบุรี ยูนิต 2201/8', 'ยูนิต 2201/8'],
+    ['AE', '0268 شارع نهر النرجس، حي المروة، جدةالطابق 33، غرفة 0268', 'الطابق 33، غرفة 0268'],
+    ['MM', 'အမှတ် ၈၇၃/၁၂၊ ဝါးရိပ်လမ်း၊ ပုသိမ်မြို့၊ ဧရာဝတီတိုင်း၊ အခန်းတွဲ 806/9', 'အခန်းတွဲ 806/9'],
+    ['MM', 'အမှတ်(၀၄၅၀) ရွှေအုန်းလမ်း၊ တာမွေမြို့နယ်၊ ရန်ကုန်၁၁ အထပ်၊ အခန်း ၀၄၅၀', '၁၁ အထပ်၊ အခန်း ၀၄၅၀'],
+    ['KH', 'ផ្ទះលេខ ៦១៥/១៦ ផ្លូវលេខ ១៦A សង្កាត់បឹងកេងកងទី១ ខណ្ឌបឹងកេងកង រាជធានីភ្នំពេញ យូនីត 2922/17', 'យូនីត 2922/17'],
+  ]) assert.equal(in_(country)(s), unit, s)
+  // the entrance in brackets after the room, and the brackets around both go
+  assert.deepEqual(pair('US', '720 Red Robin Road, Edinburgh [Room 1427 (Entrance 7)]'), ['Room 1427 (Entrance 7)', '720 Red Robin Road, Edinburgh'])
+  assert.deepEqual(pair('CN', '北京市朝阳区南汀街10段833号 [1722室 (入口9)]'), ['1722室 (入口9)', '北京市朝阳区南汀街10段833号'])
+})
+
+test('second round: a street\'s house number with a letter or # is not a unit', () => {
+  for (const [country, s, unit] of [
+    ['US', 'Flat 2814, Block T — #172 Sable Oak Way, Austin, TX', 'Flat 2814, Block T'],
+    ['US', 'Flat 3107, Block L — #97 Morning Mill Court, Denver, CO', 'Flat 3107, Block L'],
+    ['US', '214F Willow Glass Lane, Denver, CO, Suite 1624-F', 'Suite 1624-F'],
+    ['TH', 'อาคาร S ชั้น 22 ห้อง 2201 | 660 F ถ.ทุ่งธารา แขวงสามเสนใน เขตพญาไท กรุงเทพฯ', 'อาคาร S ชั้น 22 ห้อง 2201'],
+    ['FR', 'bloc T, étage 24, appt 2416 | 759 F place du Passage Vert, Lille', 'bloc T, étage 24, appt 2416'],
+    ['KH', 'ប្លុក M ជាន់ទី ១៤ បន្ទប់ ១៤០៧ | #២៥៤ B ផ្លូវទួលផ្កាឈូក សង្កាត់ស្វាយប៉ោ ក្រុងបាត់ដំបង', 'ប្លុក M ជាន់ទី ១៤ បន្ទប់ ១៤០៧'],
+  ]) assert.equal(in_(country)(s), unit, s)
+  // still floors and units: before a building, after a comma, in the Philippines' way
+  assert.equal(in_('HK')('5F Wing On House, 71 Des Voeux Road'), '5F')
+  assert.equal(in_('HK')('12F, 88 Queen\'s Road Central'), '12F')
+  assert.equal(in_('PH')('#4001 trump tower makati'), '#4001')
+  assert.equal(in_('CN')('地铁站入口4，人民路'), '')
+})
+
+test('second round: a unit and a note written apart are both marked', () => {
+  const r = splitUnit('Room 2306 | 419 Red Robin Road, Chicago, IL | rear loading bay', { country: 'US' })
+  assert.deepEqual([r.unit, r.address], ['Room 2306, rear loading bay', '419 Red Robin Road, Chicago, IL'])
+  assert.equal(r.spans.length, 2)
+  assert.deepEqual(r.spans.map(x => 'Room 2306 | 419 Red Robin Road, Chicago, IL | rear loading bay'.slice(x.from, x.to)), ['Room 2306', 'rear loading bay'])
+  // a click on either mark says both are not a unit (the box skips the unit and its parts)
+  assert.equal(splitUnit('Room 2306 | 419 Red Robin Road, Chicago, IL | rear loading bay', { country: 'US', skip: [r.unit, ...r.parts].map(x => x.toLowerCase()) }), null)
+  assert.deepEqual(pair('TW', '臺中市西區，615室，南汀街4段380號 | 東側外送櫃'), ['615室，東側外送櫃', '臺中市西區，南汀街4段380號'])
+  // next to each other: one
+  assert.equal(splitUnit('人民路12号3楼 | 门口', { country: 'CN' }).spans.length, 1)
+  // a place chosen: both stay in front of it
+  const s = 'Room 2306 | 419 Red Robin Road, Chicago | rear loading bay'
+  assert.equal(keptUnit(s, splitUnit(s, { country: 'US' }), '419 Red Robin Road, Chicago'), 'Room 2306, rear loading bay')
+})

@@ -299,6 +299,34 @@ expect(await page.locator(tid('mo-unit')).inputValue(), 'penthouse A', 'the unit
 expect(await page.locator(tid('unit-mark')).count(), 0, '4005 not taken for a unit again')
 step('the unit staff write is marked in the address, the wrong one goes back into it, and stays there next time')
 
+// 12. A unit written in two places (docs/ADDRESS_UNIT_DESIGN.md §18): the room before the
+// place and the note after it are both marked, go into the unit box together, stay in front
+// of the place picked, and are kept apart from it.
+const phoneF = phone('919')
+const memberF = await newOrder(phoneF)
+await addr.click()
+await addr.pressSequentially(`Room 2306 | Salcedo Park ${run} | rear loading bay`, { delay: 10 })
+await page.waitForFunction(() => document.querySelectorAll('[data-testid=unit-mark]').length === 2)
+expect(await page.locator(tid('unit-mark')).allInnerTexts(), ['Room 2306', 'rear loading bay'], 'both parts marked')
+expect(await page.locator(tid('mo-unit')).inputValue(), 'Room 2306, rear loading bay', 'both in the unit box')
+const bookF = page.locator(`${tid('mo-hint')}:has-text("Salcedo Park ${run}")`).first()
+await bookF.waitFor() // looked up without either
+await shot('ma12-unit-two-places')
+await bookF.click()
+await page.waitForSelector(tid('mo-pinned'))
+expect(await addr.inputValue(), `Room 2306, rear loading bay Salcedo Park ${run}`, 'both stay in front of the place picked')
+expect(await page.locator(tid('mo-unit')).inputValue(), 'Room 2306, rear loading bay', 'still in the unit box')
+await page.click(tid('mo-place'))
+await page.waitForSelector(tid('mo-done'))
+await page.keyboard.press('Enter')
+await page.waitForSelector(tid('mo-done'), { state: 'detached' })
+await page.fill(tid('mo-member'), String(Number(memberF)))
+await page.click(tid('mo-find'))
+await page.waitForSelector(tid('mo-found'))
+expect(await addr.inputValue(), `Salcedo Park ${run}`, 'kept without either')
+expect(await page.locator(tid('mo-unit')).inputValue(), 'Room 2306, rear loading bay', 'kept in its own box')
+step('a room and a note written apart are both marked, kept together in the unit box, and apart from the place')
+
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 await browser.close()
 console.log('manual address: all good')

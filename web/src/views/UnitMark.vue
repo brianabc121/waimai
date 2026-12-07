@@ -4,10 +4,12 @@
 // part of its own text, so a layer with the same text lies over the box, all of
 // it see-through but the unit. The box below is untouched: the caret, typing,
 // input methods and copying are its own. A click on the mark says "not a unit".
-// Put it right after the box, in the same positioned parent.
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+// Put it right after the box, in the same positioned parent. A unit written in two
+// places ("Room 2306 | … | rear loading bay", section 18) is marked in both (spans).
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
-const props = defineProps<{ box: HTMLTextAreaElement | HTMLInputElement | null | undefined; text: string; from: number; to: number; title: string }>()
+const props = defineProps<{ box: HTMLTextAreaElement | HTMLInputElement | null | undefined; text: string; from: number; to: number; title: string
+  spans?: { from: number; to: number }[] }>()
 const emit = defineEmits<{ cancel: [] }>()
 const layer = ref<HTMLDivElement>()
 const look = ref<Record<string, string>>({})
@@ -45,13 +47,25 @@ watch(() => props.box, (b, old) => {
   seen = new ResizeObserver(place); seen.observe(b)
   place()
 }, { immediate: true })
-watch(() => [props.text, props.from, props.to], () => void nextTick(scroll))
+watch(() => [props.text, props.from, props.to, props.spans], () => void nextTick(scroll))
+// the text in runs, marked or not
+const runs = computed(() => {
+  const out: { s: string; mark: boolean }[] = []
+  let k = 0
+  for (const x of props.spans?.length ? props.spans : [{ from: props.from, to: props.to }]) {
+    if (x.from < k) continue
+    out.push({ s: props.text.slice(k, x.from), mark: false }, { s: props.text.slice(x.from, x.to), mark: true })
+    k = x.to
+  }
+  out.push({ s: props.text.slice(k), mark: false })
+  return out
+})
 onBeforeUnmount(() => { props.box?.removeEventListener('scroll', scroll); props.box?.removeEventListener('input', scroll); seen?.disconnect() })
 </script>
 
 <template>
-  <div ref="layer" class="um-layer" :style="look" aria-hidden="true"><span class="um-run">{{ text.slice(0, from) }}<mark class="um-mark" data-testid="unit-mark" :title="title"
-    @mousedown.prevent @click="emit('cancel')">{{ text.slice(from, to) }}</mark>{{ text.slice(to) }}&#8203;</span></div>
+  <div ref="layer" class="um-layer" :style="look" aria-hidden="true"><span class="um-run"><template v-for="(r, i) in runs" :key="i"><mark v-if="r.mark" class="um-mark"
+    data-testid="unit-mark" :title="title" @mousedown.prevent @click="emit('cancel')">{{ r.s }}</mark><template v-else>{{ r.s }}</template></template>&#8203;</span></div>
 </template>
 
 <style scoped>
