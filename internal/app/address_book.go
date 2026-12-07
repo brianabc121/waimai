@@ -158,6 +158,31 @@ func dropUnit(line, unit string) string {
 	return out
 }
 
+// sepRun: separators one after another, with nothing between them but spaces
+var sepRun = regexp.MustCompile(`\s*([,;:|/·•…、，；：])(?:\s*[,;:|/·•…、，；：])+\s*`)
+
+// sepEnds: separators at either end of a line
+var sepEnds = regexp.MustCompile(`^[\s,;:|/·•…、，；：]+|[\s,;:|/·•…、，；：]+$`)
+
+// cleanLine: an address line with separators left over where something was
+// taken out of it ("杭州市拱墅区 : : 松雪街41号", a unit taken from between two
+// of its parts; docs/ADDRESS_UNIT_DESIGN.md section 19) keeps one of them, and
+// none at its ends. The desk sends the line clean already; this is for a line
+// sent by anything else. "12/3", "5-1-302", "#12" stay as they are.
+func cleanLine(s string) string {
+	s = sepRun.ReplaceAllStringFunc(s, func(run string) string {
+		sep := sepRun.FindStringSubmatch(run)[1]
+		switch sep {
+		case ",", ";", ":":
+			return sep + " "
+		case "、", "，", "；", "：":
+			return sep
+		}
+		return " " + sep + " "
+	})
+	return sepEnds.ReplaceAllString(s, "")
+}
+
 // dashedUnit: building, unit and room written with dashes ("5-1-302", "1-302")
 var dashedUnit = regexp.MustCompile(`^\d{1,3}(?:-\d{1,3})?-\d{2,5}$`)
 
@@ -230,7 +255,7 @@ func cutGlued(s, u string, front bool) (string, bool) {
 // places were kept takes the name and id of the first order that brings them.
 // Every use renews google_at: somebody chose the place again (Q15).
 func remember(ctx context.Context, q Querier, b *Branch, u bookUse) error {
-	u.Line = dropUnit(u.Line, u.Unit)
+	u.Line = cleanLine(dropUnit(u.Line, u.Unit))
 	if u.Lat == nil || u.Lng == nil || strings.TrimSpace(u.Line) == "" {
 		return nil
 	}
