@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>整段识别改由后端负责 · 效果图</title>
+<link rel="stylesheet" href="../address-pick-prototype/proto.css">
+<link rel="stylesheet" href="extra.css">
+</head>
+<body>
+<div id="root"></div>
+<script>
+// 效果图原型：?s=1..5 只显示一张，不带参数全部显示。图里的地名、人名、号码都是示意数据。
+// 地图、手机外框、填写页这些公用部件照抄 ../address-pick-prototype/index.html。
+const P = {
+  back: 'm15 5-7 7 7 7', chev: 'm9 6 6 6-6 6', chevd: 'm6 9 6 6 6-6', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+  pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  locate: 'M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3',
+  speaker: 'M4 9h3l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11', check: 'M5 12.5l4.5 4.5L19 7.5',
+  checkc: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6', x: 'M6 6l12 12M18 6 6 18', xc: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6',
+  phone: 'M7 3h3l1.5 4.5-2.2 1.3a11 11 0 0 0 4.9 4.9l1.3-2.2L20 13v3a2 2 0 0 1-2 2A15 15 0 0 1 5 5a2 2 0 0 1 2-2z',
+  user: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', clip: 'M9 3h6v3H9zM8 4.5H5V21h14V4.5h-3M8.5 11h7M8.5 15h5',
+  cam: 'M4 8h3l2-2.5h6L17 8h3v11H4zM12 16.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+  flag: 'M5 21V4M5 4h11l-2 4 2 4H5', map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', shield: 'M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM9 12l2 2 4-4',
+  lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', hand: 'M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.5-3.5L4 13.8a1.5 1.5 0 0 1 2.4-1.8L8 14',
+  store: 'M4 9l1.5-5h13L20 9M4 9h16v11H4zM4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M10 20v-5h4v5', book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
+  edit: 'M4 20h4L19 9l-4-4L4 16z', plus: 'M12 5v14M5 12h14', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  google: 'M20 12.2c0-.6-.1-1.2-.2-1.7H12v3.3h4.5a3.9 3.9 0 0 1-1.7 2.5v2h2.7c1.6-1.4 2.5-3.6 2.5-6.1zM12 20c2.3 0 4.2-.8 5.5-2.1l-2.7-2a4.9 4.9 0 0 1-7.3-2.6H4.7v2.1A8 8 0 0 0 12 20zM7.5 13.3a4.8 4.8 0 0 1 0-3.1V8.1H4.7a8 8 0 0 0 0 7.3zM12 6.9c1.2 0 2.3.4 3.2 1.2l2.4-2.4A8 8 0 0 0 4.7 8.1l2.8 2.1A4.8 4.8 0 0 1 12 6.9z',
+}
+const I = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24"><path d="${P[k] || k}"/></svg>`
+const SIG = `<svg width="17" height="11" viewBox="0 0 17 11"><g fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></g></svg>`
+const WIFI = `<svg width="15" height="11" viewBox="0 0 15 11"><path d="M7.5 10.5 5 7.8a3.6 3.6 0 0 1 5 0zM2.6 5.4a7 7 0 0 1 9.8 0l-1.3 1.3a5.2 5.2 0 0 0-7.2 0zM0 2.8a10.6 10.6 0 0 1 15 0l-1.3 1.3a8.8 8.8 0 0 0-12.4 0z" fill="currentColor"/></svg>`
+const SB = () => `<div class="sb"><span>9:41</span><span class="ic">${SIG}${WIFI}<i class="bat"></i></span></div>`
+const BAR = (t, r = '') => `<div class="bar"><span>${I('back', 'l')}</span><b>${t}</b><span class="r">${r}</span></div>`
+
+// ---- 一张示意地图（世界坐标，单位约等于像素），各屏按需要截取 ----
+const W = {
+  t1: [490, 199], t2: [637, 332], t3: [688, 202], yg: [265, 530], lp: [905, 250], park: [925, 585], street: [612, 440], hall: [265, 836], ayala: [640, 900],
+}
+function world() {
+  let s = `<rect x="-800" y="-800" width="3000" height="2600" fill="#f2eee6"/>`
+  const xs = [-800, 140, 400, 790, 1060, 1800], ys = [-800, 120, 440, 720, 1400]
+  const rw = { 140: 28, 400: 12, 790: 12, 1060: 22 }, rh = { 120: 14, 440: 16, 720: 30 }
+  let seed = 7
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
+  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+    const x0 = xs[i] + (rw[xs[i]] || 0) / 2 + 8, x1 = xs[i + 1] - (rw[xs[i + 1]] || 0) / 2 - 8
+    const y0 = ys[j] + (rh[ys[j]] || 0) / 2 + 8, y1 = ys[j + 1] - (rh[ys[j + 1]] || 0) / 2 - 8
+    const asten = i === 2 && j === 1, park = i === 3 && j === 2
+    s += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="6" fill="${asten ? '#e1e6ef' : park ? '#d3e6c4' : '#e9e3d7'}"/>`
+    if (!asten && !park) {
+      for (let k = 0; k < 7; k++) {
+        const w = 40 + rnd() * 70, h = 26 + rnd() * 44, x = x0 + 10 + rnd() * Math.max(10, x1 - x0 - w - 20), y = y0 + 10 + rnd() * Math.max(10, y1 - y0 - h - 20)
+        s += `<rect x="${x.toFixed(0)}" y="${y.toFixed(0)}" width="${w.toFixed(0)}" height="${h.toFixed(0)}" rx="3" fill="#ded6c8"/>`
+      }
+    }
+  }
+  // 小区里的路和楼
+  s += `<path d="M420 268H770M540 140V430" stroke="#f7f5f0" stroke-width="7" fill="none"/>`
+  s += `<rect x="440" y="168" width="100" height="62" rx="4" fill="#cfd6e3" stroke="#b9c2d2"/><rect x="585" y="296" width="104" height="72" rx="4" fill="#cfd6e3" stroke="#b9c2d2"/><rect x="642" y="172" width="92" height="60" rx="4" fill="#cfd6e3" stroke="#b9c2d2"/>`
+  s += `<rect x="430" y="300" width="80" height="60" rx="8" fill="#c9e3c0"/><rect x="700" y="380" width="60" height="40" rx="4" fill="#d6dbe5"/>`
+  // 公园的树
+  for (const [x, y] of [[830, 500], [860, 640], [1010, 520], [990, 670], [880, 700], [1030, 610], [840, 560]]) s += `<circle cx="${x}" cy="${y}" r="13" fill="#bcd9a8"/>`
+  // 路：先画边，再画路面
+  const H = [[120, 14, 0], [440, 16, 0], [720, 30, 1]], V = [[140, 28, 1], [400, 12, 0], [790, 12, 0], [1060, 22, 0]]
+  for (const [y, w, big] of H) s += `<path d="M-800 ${y}H1800" stroke="${big ? '#e7c46d' : '#ddd3c3'}" stroke-width="${w + 3}"/>`
+  for (const [x, w, big] of V) s += `<path d="M${x} -800V1400" stroke="${big ? '#e7c46d' : '#ddd3c3'}" stroke-width="${w + 3}"/>`
+  for (const [y, w, big] of H) s += `<path d="M-800 ${y}H1800" stroke="${big ? '#f9df9a' : '#fff'}" stroke-width="${w}"/>`
+  for (const [x, w, big] of V) s += `<path d="M${x} -800V1400" stroke="${big ? '#f9df9a' : '#fff'}" stroke-width="${w}"/>`
+  const lab = (x, y, t, o = {}) => `<text x="${x}" y="${y}" font-size="${o.fs || 11.5}" fill="${o.c || '#8c8577'}" font-weight="${o.fw || 400}" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke"${o.r ? ` transform="rotate(${o.r} ${x} ${y})"` : ''}>${t}</text>`
+  s += lab(300, 444, 'Yakal St') + lab(930, 444, 'Yakal St') + lab(600, 124, 'Malugay St') + lab(560, 725, 'Gil Puyat Ave', { fs: 12.5, c: '#94763a' })
+  s += lab(404, 600, 'Mayapis St', { r: -90 }) + lab(794, 230, 'Pasong Tirad St', { r: -90 }) + lab(1064, 560, 'Kalayaan Ave', { r: -90 }) + lab(144, 300, 'Ayala Ave Ext', { r: -90, c: '#94763a' })
+  s += lab(595, 152, 'Asten Residences', { fs: 13, c: '#5b6b8c', fw: 700 })
+  s += lab(490, 203, 'Tower 1', { fs: 10.5, c: '#66718a' }) + lab(637, 336, 'Tower 2', { fs: 10.5, c: '#66718a' }) + lab(688, 206, 'Tower 3', { fs: 10.5, c: '#66718a' })
+  s += lab(925, 600, 'San Antonio Park', { fs: 12, c: '#4d7a3d', fw: 600 })
+  const poi = (x, y, t, c) => `<circle cx="${x}" cy="${y}" r="7" fill="${c}" stroke="#fff" stroke-width="2"/>` + lab(x, y + 22, t, { c: '#6a5f52' })
+  s += poi(...W.yg, 'Yakal Garden Suites', '#8a7cc0') + poi(...W.lp, 'Legaspi Park Tower', '#7c8db5') + poi(...W.hall, 'San Antonio Village Hall', '#c08a4a') + poi(1210, 300, 'Mayapis Elementary', '#5f9a6b') + poi(260, 250, 'Malugay Mini Mart', '#d07a4a')
+  return s
+}
+const WORLD = world()
+// mapSvg：把世界坐标 (cx, cy) 放在屏幕 (px, py)
+const mapSvg = (w, h, [cx, cy], px, py, extra = '') => `<svg class="map" width="${w}" height="${h}" viewBox="${cx - px} ${cy - py} ${w} ${h}">${WORLD}${extra}</svg>`
+const PIN = (out) => `<svg width="34" height="44" viewBox="-17 -40 34 44"><ellipse cx="0" cy="1" rx="9" ry="3" fill="#000" opacity=".25"/><path d="M0 0C-4 -12 -15 -17 -15 -26A15 15 0 1 1 15 -26C15 -17 4 -12 0 0Z" fill="${out ? '#8c7b6e' : '#a02c20'}" stroke="#fff" stroke-width="2"/><circle cy="-26" r="5.5" fill="${out ? '#fff' : '#f4cf73'}"/></svg>`
+const pinAt = (x, y, bubble = '', out = false) => `<div class="pin" style="left:${x}px;top:${y + 4}px">${bubble ? `<div class="bubble${out ? ' out' : ''}">${bubble}</div>` : ''}${PIN(out)}</div>`
+const ghost = (from, to) => `<path d="M${from[0]} ${from[1]}L${to[0]} ${to[1]}" stroke="#a02c20" stroke-width="2.5" stroke-dasharray="6 5" fill="none" opacity=".75"/><g transform="translate(${from[0]} ${from[1]})" opacity=".35"><path d="M0 0C-4 -12 -15 -17 -15 -26A15 15 0 1 1 15 -26C15 -17 4 -12 0 0Z" fill="#a02c20" stroke="#fff" stroke-width="2"/></g>`
+
+// ---- 地点列表 ----
+const PL = {
+  t2: { n: 'Asten Residences · Tower 2', d: 'Yakal St, San Antonio, Makati', m: '60 米', pop: 1 },
+  t1: { n: 'Asten Residences · Tower 1', d: 'Malugay St, San Antonio, Makati', m: '190 米' },
+  t3: { n: 'Asten Residences · Tower 3', d: 'Malugay St, San Antonio, Makati', m: '150 米' },
+  yg: { n: 'Yakal Garden Suites', d: '45 Yakal St, San Antonio, Makati', m: '400 米', pop: 1 },
+  lp: { n: 'Legaspi Park Tower', d: 'Pasong Tirad St, San Antonio, Makati', m: '310 米' },
+}
+const pl = (x, on, extra = {}) => `<div class="pl${on ? ' on' : ''}${x.pinrow ? ' pinrow' : ''}">${I('pin', 'pi')}<div class="grow"><div class="t"><span class="nm">${x.n}</span>${x.pop ? '<span class="tg pop">常用</span>' : ''}${x.gg ? '<span class="tg gg">谷歌</span>' : ''}${extra.tag || ''}</div><div class="d ell">${x.d}${x.m ? ' · ' + x.m : ''}</div></div><span class="rd"></span></div>`
+const pinRow = (street, m) => pl({ n: '图钉所在位置', d: street, m, pinrow: 1 }, false)
+
+const TIP_MAP = `<div class="tip">${I('speaker', 's')}请选到具体哪栋楼，如 1 号楼、A 座</div>`
+const TERMS_IN = `<div class="terms in">${I('checkc', 's')}<span><b>可以配送</b> · 配送费 ₱49 · 起送 ₱200 · 约 35 分钟</span></div>`
+const TERMS_OUT = `<div class="terms out"><b>${I('info', 's')}这里不在本店配送范围</b><span>可以先保存这个地址，换一家店下单时用</span></div>`
+
+function mapPage(o) {
+  const H = o.H ?? 352, py = Math.round((H - 16 + 56) / 2) + 14
+  return `<div class="phone">${SB()}${BAR('新增收货地址')}
+  <div class="mapwrap" style="height:${H}px">${mapSvg(390, H, o.at, 195, py, o.extra)}
+    <div class="mapsearch"><span class="city">Makati ${I('chevd', 's')}</span><span class="q">${I('search', 's')}搜索小区、写字楼、学校</span></div>
+    ${pinAt(195, py, o.bubble, o.out)}
+    <div class="locate" style="bottom:30px">${I('locate')}</div>${o.note || ''}
+  </div>
+  <div class="sheet"><div class="grab"></div>${TIP_MAP}${o.terms ?? TERMS_IN}<div class="plist">${o.rows}</div></div>
+  <div class="foot"><div class="big">确认地址</div></div></div>`
+}
+
+// ---- 搜索页 ----
+const hl = (s, q) => s.replace(new RegExp('(' + q + ')', 'ig'), '<mark>$1</mark>')
+const sl = (n, d, o = {}) => `<div class="pl">${I('pin', 'pi')}<div class="grow"><div class="t"><span class="nm">${n}</span>${o.pop ? '<span class="tg pop">常用</span>' : ''}${o.tag ? `<span class="tg lab">${o.tag}</span>` : ''}</div><div class="d ell">${d}</div></div></div>`
+function searchPage(o) {
+  return `<div class="phone">${SB()}${BAR('搜索地址')}
+  <div style="background:var(--paper);flex:none;padding-bottom:10px">
+  <div class="mapsearch flat"><span class="city">Makati ${I('chevd', 's')}</span><span class="q${o.q ? ' typed' : ''}">${I('search', 's')}${o.q ? o.q + '<i class="caret"></i>' : '<i class="caret"></i>搜索小区、写字楼、学校'}</span>${o.q ? `<span class="x">${I('xc')}</span>` : ''}</div></div>
+  ${o.top || ''}<div class="tip">${I('speaker', 's')}${o.tip || '请选择精确的收货地址，如 1 号楼、A 座'}</div>
+  <div class="slist">${o.body}</div>${o.kb ? KBS : ''}</div>`
+}
+const kbd = (go) => `<div class="kb"><div>${'qwertyuiop'.split('').map(c => `<span>${c}</span>`).join('')}</div><div>${'asdfghjkl'.split('').map(c => `<span>${c}</span>`).join('')}</div><div><span class="w">⇧</span>${'zxcvbnm'.split('').map(c => `<span>${c}</span>`).join('')}<span class="w">⌫</span></div><div><span class="w">123</span><span class="w">🌐</span><span class="sp">空格</span><span class="w" style="flex-basis:70px">${go}</span></div></div>`
+const KB = kbd('下一项'), KBS = kbd('搜索')
+const KBN = `<div class="kb num">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '+ * #', '0', '⌫'].map(c => `<span>${c}</span>`).join('')}</div>`
+
+// ---- 填写页 ----
+const ADDR_ROW = (o = {}) => `<div class="fr addr"><span class="l">地址</span><div class="v"><b>${o.name || 'Asten Residences · Tower 2'}</b><span class="sub">距你 0.8 km | Yakal St, San Antonio, Makati City</span>${o.terms === false ? '' : `<span class="sub" style="color:var(--green)">✓ 可以配送 · 配送费 ₱49</span>`}</div>${I('chev', 'chev')}</div>`
+const UNIT_ROW = (v, o = {}) => `<div class="fr${o.err ? ' err' : ''}"><span class="l">门牌号</span><div class="v">${v ? v + (o.ok ? '<span class="ok">已识别</span>' : '') : `<span class="ph">楼层、房号，如 12 楼 1203 室</span>`}${v ? '' : `<span class="hint${o.err ? ' bad' : ''}">${o.err ? '请填写门牌号，骑手要知道送到哪一户' : '记得填门牌号，方便骑手准确送达'}</span>`}</div></div>`
+const NAME_ROW = (v, o = {}) => `<div class="fr"><span class="l">联系人</span><div class="v row" style="gap:6px">${v ? `<span class="grow">${o.caret ? '' : ''}${v}${o.caret ? '<i class="caret"></i>' : ''}${o.ok ? '<span class="ok">已识别</span>' : ''}</span>` : `<span class="grow">${o.caret ? '<i class="caret"></i>' : ''}<span class="ph">请输入收货人姓名</span></span>`}<span class="titles"><span class="${o.ms ? '' : 'on'}"><i></i>先生</span><span class="${o.ms ? 'on' : ''}"><i></i>女士</span></span></div>${o.dd || ''}</div>`
+const PHONE_ROW = (v, o = {}) => `<div class="fr"><span class="l">手机号</span><div class="v"><span class="row" style="gap:0"><span class="dial">+63 ${I('chevd', 's')}</span>${v ? `<span>${v}${o.caret ? '<i class="caret"></i>' : ''}${o.ok ? '<span class="ok">已识别</span>' : ''}</span>` : `<span>${o.caret ? '<i class="caret"></i>' : ''}<span class="ph">请输入收货人手机号</span></span>`}</span>${o.hint === false ? '' : `<span class="sub" style="font-size:12px">${o.hint || '默认用登录手机号，可以改'}</span>`}</div>${o.dd || ''}</div>`
+const LABEL_ROW = (on) => `<div class="fr"><span class="l">标签</span><div class="v chips">${['家', '公司', '学校', '父母家'].map(x => `<span class="${x === on ? 'on' : ''}">${x}</span>`).join('')}</div></div>`
+const FOLD = `<div class="card"><div class="fold"><b>配送补充</b><small>选填</small><span class="sum ell">骑手备注、门口照片、微信号、默认地址</span>${I('chevd', 's')}</div></div>`
+const PASTE = `<div class="card"><div class="paste">${I('clip', 'faint')}<span class="t">粘贴文本，自动识别联系人和地址</span><span class="hollow">粘贴</span></div></div>`
+function formPage(o) {
+  const map = o.noMap ? '' : `<div class="mapwrap" style="height:${o.mh || 176}px;margin:0 -12px">${mapSvg(390, o.mh || 176, o.at || W.t2, 195, 112)}${pinAt(195, 112, '<small style="color:var(--muted);font-weight:400">骑手将送到这里</small>' + (o.pname || 'Asten Residences · Tower 2'))}<div class="searchbtn">${I('search', 's')}搜索</div></div>`
+  return `<div class="phone">${SB()}${BAR(o.title || '新增收货地址')}
+  <div class="formscroll" style="${o.noMap ? 'padding-top:10px' : ''}"><div style="display:flex;flex-direction:column;gap:10px;margin-top:-${o.scroll || 0}px">${map}
+  <div class="card${o.noMap ? '' : ' lift'}">${o.rows}</div>${o.after ?? (FOLD + PASTE)}</div></div>
+  ${o.kb || `<div class="foot"><div class="big">保存地址</div></div>`}${o.toast || ''}</div>`
+}
+// ======== 整段识别改由后端负责（ADDRESS_PASTE_DESIGN.md）的效果图 ========
+const boards = []
+// 原文颜色标注：k = name 姓名 / phone 手机号 / addr 地址 / unit 门牌 / note 备注 / lab 标签 / un 没用上
+const seg = (k, t, o = {}) => `<span class="sg k-${k}${o.sel ? ' sel' : ''}${o.chk ? ' chk' : ''}">${t}</span>${o.chk ? '<span class="chkt">请核对</span>' : ''}`
+const LEG = `<div class="leg"><span class="sg k-name">姓名</span><span class="sg k-phone">手机号</span><span class="sg k-addr">地址</span><span class="sg k-unit">门牌</span><span class="sg k-note">备注</span><span class="sg k-un">没用上</span></div>`
+const chk = '<span class="chkt">请核对</span>'
+const cand = (n, d, o = {}) => `<div class="pl${o.on ? ' on' : ''}">${I('pin', 'pi')}<div class="grow"><div class="t"><span class="nm">${n}</span>${o.best ? '<span class="tg best">最可能</span>' : ''}${o.pop ? '<span class="tg pop">常用</span>' : ''}${o.mine ? `<span class="tg me">你存过 · ${o.mine}</span>` : ''}</div><div class="d ell">${d}</div>${o.sub ? `<div class="d" style="color:var(--gold-ink)">${o.sub}</div>` : ''}</div>${I('chev', 'faint')}</div>`
+const GO_SEARCH = `<div class="gosearch">${I('search', 's')}都不是？<b>去搜索</b>（带着识别出的地址）${I('chev', 's')}</div>`
+// 识别结果抽屉，盖在填写页上
+function resultPage(o) {
+  return `<div class="phone">${SB()}${BAR('新增收货地址')}
+  <div class="dim"></div>
+  <div class="rsheet"><div class="grab"></div>
+    <div class="rh"><b>识别结果</b><span class="muted" style="font-size:12.5px">${o.how || '点任何一段可以改'}</span><span class="x">${I('x', 's')}</span></div>
+    <div class="orig">${o.text}${o.pop || ''}</div>${LEG}
+    ${o.mid || ''}
+    <div class="sec2">${o.sec || '地址库里找到这些地点，点一个'}</div>
+    <div class="plist2">${o.places}</div>${o.go === false ? '' : GO_SEARCH}
+  </div></div>`
+}
+
+// ---- 01 顾客端 ----
+const TB = `${seg('lab', '收货人：')}${seg('name', '林美玲')}<br>${seg('lab', '手机号码：')}${seg('phone', '0917 555 0123')}<br>${seg('lab', '所在地区：')}${seg('addr', 'Makati City')}<br>${seg('lab', '详细地址：')}${seg('addr', 'Asten Residences Tower 2')}, ${seg('unit', 'Unit 1203')}<br>${seg('lab', '备注：')}${seg('note', '到楼下打电话')}`
+const PASTE_BOX = (txt, o = {}) => `<div class="card"><div class="paste">${I('clip', 'faint')}<span class="t">粘贴文本，自动识别联系人和地址</span></div><div class="pbox${o.warn ? ' warn' : ''}">${txt}</div>${o.msg || ''}<div class="row" style="justify-content:flex-end;padding-bottom:12px"><span class="hollow" style="border-color:#cdbfac;color:var(--muted)">清空</span><span class="hollow" style="background:var(--red);color:#fff">${o.busy ? '<i class="spin"></i>识别中' : '识别'}</span></div></div>`
+const RAW = '收货人：林美玲<br>手机号码：0917 555 0123<br>所在地区：Makati City<br>详细地址：Asten Residences Tower 2, Unit 1203<br>备注：到楼下打电话'
+const NAME_NONE = (v, ok) => `<div class="fr"><span class="l">联系人</span><div class="v row" style="gap:6px"><span class="grow">${v}${ok}</span><span class="titles"><span><i></i>先生</span><span><i></i>女士</span></span></div></div>`
+const FOLD_NOTE = `<div class="card"><div class="fold"><b>配送补充</b><small>选填</small><span class="sum ell">骑手备注：到楼下打电话</span><span class="ok">已识别</span>${I('chevd', 's')}</div></div>`
+boards.push(`<h2>01 · 顾客端：粘贴以后</h2><p class="lead">文字交给后端拆，一般半秒内回来。<b>原文按颜色标出每段拿去当了什么</b>（标签本身是灰的），顾客一眼看得出拆得对不对；下面直接列<b>地址库里对得上的地点</b>，点一条，图钉移过去，在地图上确认后回填写页。地址仍然要顾客点一下，不自动定位。</p>
+<div class="phones">
+<div class="col">${formPage({ scroll: 300, rows: ADDR_ROW({ name: 'Yakal Garden Suites', terms: false }) + UNIT_ROW('') + NAME_ROW('') + PHONE_ROW('') + LABEL_ROW(''), after: FOLD + PASTE_BOX(RAW, { busy: 1 }) })}<div class="caption"><span class="n">1</span><b>点“粘贴”或自己粘进来点“识别”</b>：这是淘宝/京东复制出来的四行格式，现在会把姓名认成“手机”。改成后端以后先认标签，再拆。</div></div>
+<div class="col">${resultPage({ text: TB, places: cand('Asten Residences · Tower 2', 'Yakal St, San Antonio, Makati · 0.8 km · 送达过 37 次', { best: 1 }) + cand('Asten Residences · Tower 1', 'Malugay St, San Antonio, Makati · 0.9 km') + cand('Asten Residences · Tower 3', 'Malugay St, San Antonio, Makati · 0.9 km') })}<div class="caption"><span class="n">2</span><b>识别结果</b>：“所在地区”和“详细地址”拼成一条地址去查；楼栋 Tower 2 留在地址里，门牌 Unit 1203 单拆。地址库候选按楼分开，对得最准的标“最可能”。</div></div>
+<div class="col">${formPage({ scroll: 0, rows: ADDR_ROW({}) + UNIT_ROW('Unit 1203', { ok: 1 }) + NAME_NONE('林美玲', '<span class="ok">已识别</span>') + PHONE_ROW('917 555 0123', { ok: 1, hint: false }) + LABEL_ROW(''), after: FOLD_NOTE, toast: '<div class="toast" style="bottom:96px">已识别：联系人、手机号、门牌号、骑手备注</div>' })}<div class="caption"><span class="n">3</span><b>在地图上确认后回到填写页</b>：联系人、手机号（0917 自动变 +63 917）、门牌号、骑手备注都填好，旁边标“已识别”。已经填过的栏结果不一样时，先问“要不要换”。</div></div>
+</div>`)
+
+// ---- 02 拿不准、拆不出来 ----
+const WA = `${seg('un', 'Hi po!', { sel: 1 })} ${seg('name', 'Kuya Ben', { chk: 1 })} ${seg('phone', '09175550123')}<br>${seg('addr', 'Blk 9 Lot 3 Sampaguita St, Brgy San Isidro')}<br>${seg('note', 'green gate, beside sari-sari store')}`
+const POP = `<div class="segmenu"><div class="mh">“Hi po!” 是：</div>${['姓名', '手机号', '地址', '门牌', '备注'].map(x => `<span>${x}</span>`).join('')}<span class="on">不要 ✓</span></div>`
+const CHEN = `${seg('name', '陈志明')} ${seg('phone', '0917 555 0123')}<br>${seg('addr', 'Asten Residences Tower 2')} ${seg('unit', '12楼1203室')}`
+function mapLink() {
+  const H = 470, py = 300
+  return `<div class="phone">${SB()}${BAR('新增收货地址')}
+  <div class="mapwrap" style="height:${H}px">${mapSvg(390, H, W.yg, 195, py)}
+    <div class="mapsearch"><span class="city">Makati ${I('chevd', 's')}</span><span class="q">${I('search', 's')}搜索小区、写字楼、学校</span></div>
+    ${pinAt(195, py, 'Yakal Garden Suites<small>位置来自你粘贴的地图链接</small>')}
+    <div class="locate" style="bottom:30px">${I('locate')}</div>
+  </div>
+  <div class="sheet"><div class="grab"></div><div class="tip">${I('speaker', 's')}图钉放在了你粘贴的地图链接的位置，请看一眼再确认</div>${TERMS_IN}<div class="plist">${pl(PL.yg, 1) + pl(PL.t2, 0)}</div></div>
+  <div class="foot"><div class="big">确认地址</div></div></div>`
+}
+const NOTHING = `<div class="pmsg">${I('info', 's')}没认出联系人、手机号和地址。可以改一改再点“识别”，或者直接在上面填。</div>`
+boards.push(`<h2>02 · 拿不准、拆不出来的时候</h2><p class="lead">规则拿不准的项标黄色“请核对”；没用上的字划虚线，<b>点任何一段都能改成别的</b>，改完马上重填。顾客存过一样的地址就直接用那条；粘贴里有地图链接，图钉直接放过去。什么都没认出时文字留在框里，不会丢。</p>
+<div class="phones">
+<div class="col">${resultPage({ text: WA, pop: POP, how: '黄色的请核对', places: cand('Sampaguita St', 'Brgy San Isidro, Makati · 2.1 km', { best: 1 }) })}<div class="caption"><span class="n">1</span><b>点一段改类型</b>：“Hi po!”（打招呼）没用上，划虚线；“Kuya Ben”像名字但没把握，标“请核对”。点任何一段弹出这个小菜单，改完立刻重新填表。</div></div>
+<div class="col">${resultPage({ text: CHEN, how: '点任何一段可以改', sec: '你存过一样的地址', places: cand('Asten Residences · Tower 2', '12楼1203室 · 陈志明 917 555 0123', { mine: '家', sub: '点了直接用这条，不再新建一条重复的' }) + `<div class="sec2" style="padding-top:10px">地址库里的其他地点</div>` + cand('Asten Residences · Tower 1', 'Malugay St, San Antonio, Makati · 0.9 km') })}<div class="caption"><span class="n">2</span><b>你存过一样的地址</b>：地址、楼栋、门牌都对上顾客自己地址簿里的一条，排最前面标“你存过 · 家”，点了直接用那条（Q5）。</div></div>
+<div class="col">${mapLink()}<div class="caption"><span class="n">3</span><b>粘贴里带地图链接</b>（WhatsApp 常见）：后端认出链接的位置，图钉直接放过去，顾客看一眼点“确认地址”。现在顾客端不认链接，只有外卖下单页认。</div></div>
+<div class="col">${formPage({ scroll: 300, rows: ADDR_ROW({ name: 'Yakal Garden Suites', terms: false }) + UNIT_ROW('') + NAME_ROW('') + PHONE_ROW('') + LABEL_ROW(''), after: FOLD + PASTE_BOX('明天中午12点前到<br>谢谢老板', { warn: 1, msg: NOTHING }) })}<div class="caption"><span class="n">4</span><b>什么都没认出</b>：文字留在框里，提示可以改一改再识别。后端连不上时提示“识别失败，请重试”，文字也留着；前端不再留一份旧规则。</div></div>
+</div>`)
+
+// ---- 03 外卖下单（店员） ----
+const deskMap = mapSvg(560, 560, W.t2, 280, 300)
+boards.push(`<h2>03 · 外卖下单页（店员）：粘贴会员的一整段</h2><p class="lead">店员把顾客微信发来的一段粘进地址框，调的是同一个后端接口。号码对上本品牌会员时，<b>会员存过一样的地址就直接选上那一条和它的图钉</b>（Q6）；地址框里的门牌照旧金色高亮、门牌号栏跟着填。店员不看颜色标注，顶部一行告诉他认出了什么。</p>
+<div class="browser"><div class="chrome"><i></i><i></i><i></i><span>order.example.com/merchant/order/delivery</span></div>
+<div class="desk"><div class="dtop"><b>外卖下单</b><span class="dbrand">品牌：河马小厨 HM</span><span class="dtoast">${I('checkc', 's')}已识别：手机号、联系人、门牌号、备注；会员 100023 存过这个地址，已选上</span></div>
+<div class="dbody"><div class="dform">
+  <div class="drow"><label>手机号</label><div class="din">+63 917 555 0123</div><span class="dmem">会员 100023 · 林美玲 · 下过 12 单</span></div>
+  <div class="drow"><label>联系人</label><div class="din">林美玲</div><span class="dsub">女士</span></div>
+  <div class="drow top"><label>地址</label><div class="din area">Asten Residences Tower 2, <span class="umark">Unit 1203</span>, Makati City<div class="dline">${I('book', 's')}会员 100023 存过这个地址 · 送过 9 次 · 图钉用上次送达点</div></div></div>
+  <div class="drow"><label>门牌号</label><div class="din">Unit 1203</div><span class="dgot">从地址里认出</span></div>
+  <div class="drow"><label>骑手备注</label><div class="din">到楼下打电话</div></div>
+  <div class="dnote">（示意）店员粘进地址框的原文：收货人：林美玲 / 手机号码：0917 555 0123 / 所在地区：Makati City / 详细地址：Asten Residences Tower 2, Unit 1203 / 备注：到楼下打电话</div>
+</div><div class="dmap">${deskMap}${pinAt(280, 300, 'Asten Residences · Tower 2<small>上次送达点</small>')}</div></div></div></div>`)
+
+// ---- 04 流程 ----
+const box = (n, t, d, o = {}) => `<div class="fbox${o.b2 ? ' b2' : ''}"><b><span class="fn">${n}</span>${t}${o.b2 ? '<span class="b2t">第二批</span>' : ''}</b>${d}</div>`
+boards.push(`<h2>04 · 新的流程：前端只交文字、显示结果，后端负责拆</h2><p class="lead">顾客端和外卖下单页调同一个后端接口。门牌和楼栋用和地址框同一套规则；拆文字和查地址库都<b>不调谷歌</b>；粘贴的原文<b>默认不存</b>。</p>
+<div class="flow2">
+<div class="fl-col"><div class="lanehd">浏览器（顾客端、外卖下单页）</div>${box('A', '拿到文字', '读剪贴板，或顾客自己粘贴；缅文 Zawgyi 先转好')}${box('B', '交给后端', '带上店铺（定国家、查附近）；店员还带品牌')}</div>
+<div class="fl-ar">→</div>
+<div class="fl-col wide"><div class="lanehd">后端 · 同一个接口</div><div class="fgrid">
+${box('1', '整理文字', '全角半角、泰文缅文阿拉伯文数字、零宽空格；记住每个字在原文的位置')}
+${box('2', '认标签、分段', '七种语言的标签词：收货人、手机号码、所在地区、详细地址、Name、Phone、ที่อยู่、العنوان…')}
+${box('3', '找手机号', '后端号码规则，按店铺国家补区号；一串数字里拆出号码和门牌；第二个号码进备注')}
+${box('4', '找姓名和称呼', '标签后、号码旁、单独一行；七种语言的称呼；地名词不当名字；核对用过的联系人、会员名')}
+${box('5', '地址、楼栋、门牌、备注', '和地址框同一套规则：楼栋留在地址，门牌单拆，开头数字按国家；“请勿送到”算备注；地图链接认成位置')}
+${box('6', '查地址库', '顾客：自己存过的 → 公开地点；店员：这个号码的会员地址 → 本店顾客 → 公开地点；用查到的地点核对门牌')}
+${box('7', '规则拿不准才问模型', '号码换占位符，只走可处理顾客聊天的线路；模型的答案必须是原文里原样的一段，再过一遍规则', { b2: 1 })}
+</div></div>
+<div class="fl-ar">→</div>
+<div class="fl-col"><div class="lanehd">回到浏览器</div>${box('C', '颜色标注', '每段拿去当了什么，点一段能改；把握不大的标“请核对”')}${box('D', '地址库候选', '点一条，图钉移过去，在地图上确认；都不是就去搜索（谷歌补全照旧在浏览器）')}${box('E', '填表', '已填的先问再换；标“已识别”')}</div>
+</div>
+<div class="flow-notes">
+<div class="fnote">${I('lock', 's')}<span><b>原文默认不存</b>：只记认出了哪几项、顾客又改了哪几项。顾客点“识别得不对”才加密存 7 天（Q8）。</span></div>
+<div class="fnote">${I('shield', 's')}<span><b>规则一份为准</b>：后端那份；地址框打字高亮暂留浏览器那份，CI 拿四轮 36400 条和粘贴测试集 1400 条逐条比对（Q1）。</span></div>
+<div class="fnote">${I('google', 's')}<span><b>谷歌费用不变</b>：拆文字、查地址库都不调谷歌；地址库没有时去搜索页，和现在一样。</span></div>
+</div>`)
+
+// ---- 05 平台后台 ----
+const tile = (n, t, s) => `<div class="tile"><span>${t}</span><b>${n}</b><small>${s}</small></div>`
+boards.push(`<h2>05 · 平台后台“粘贴识别”页（第二批）</h2><p class="lead">在“系统”分组下，和 Token 用量页放在一起。看准不准（顾客保存前又改了哪几项），看模型用了多少；顾客点“识别得不对”的原文加密存 7 天，可以一键加进测试集。图里的数字都是示意。</p>
+<div class="browser"><div class="chrome"><i></i><i></i><i></i><span>order.example.com/admin/address-paste</span></div>
+<div class="adm"><div class="ahd"><b>粘贴识别</b><span class="seg3"><span class="on">最近 7 天</span><span>30 天</span></span><span class="grow"></span><span class="aswitch">模型兜底 <i class="switch"></i> 每人每天 5 次 · 每店每天 200 次</span></div>
+<div class="tiles">${tile('3,482', '识别次数', '顾客 2,910 · 店员 572')}${tile('96.1%', '保存前没改', '至少一项被改：3.9%')}${tile('214', '用了模型', '占 6.1% · 花费见 Token 用量')}${tile('0.31 秒', '平均用时', '用模型的 1.6 秒')}${tile('17', '识别得不对', '原文加密，7 天后删')}</div>
+<div class="agrid"><div class="acard"><h4>保存前被改掉的比例（按语言）</h4><table><tr><th>语言</th><th>次数</th><th>姓名</th><th>手机号</th><th>门牌</th><th>地址（没选候选）</th></tr>
+<tr><td>中文</td><td>1,620</td><td>1.2%</td><td>0.1%</td><td>2.0%</td><td>8.4%</td></tr><tr><td>English</td><td>1,104</td><td>2.9%</td><td>0.3%</td><td>3.1%</td><td>11.0%</td></tr><tr><td>ไทย</td><td>402</td><td>4.5%</td><td>0.2%</td><td>2.7%</td><td>12.9%</td></tr><tr><td>မြန်မာ</td><td>188</td><td class="hi">7.4%</td><td>0.5%</td><td>4.3%</td><td>15.2%</td></tr><tr><td>其他</td><td>168</td><td>3.0%</td><td>0.0%</td><td>1.8%</td><td>9.5%</td></tr></table></div>
+<div class="acard"><h4>识别得不对（顾客反馈）</h4>
+<div class="rep"><div class="rt">12-08 10:21 · 顾客 ****0123 · Makati</div><div class="orig sm">${seg('name', 'Ate Joy')} ${seg('phone', '0917 555 0188')} ${seg('addr', 'Unit 5 Bldg C Mango Residences')}</div><div class="rf">顾客最后存的：门牌 <b>Unit 5</b>，地址 Mango Residences <b>Bldg C</b></div><div class="ra"><span class="hollow">加进测试集</span><span class="hollow" style="border-color:#cdbfac;color:var(--muted)">删掉</span></div></div>
+<div class="rep"><div class="rt">12-08 09:02 · 顾客 ****7781 · 曼谷</div><div class="orig sm">${seg('addr', 'คอนโด ลุมพินี อาคาร B')} ${seg('unit', 'ห้อง 1203')} ${seg('un', 'ฝากรปภ.')}</div><div class="rf">顾客把“ฝากรปภ.”（交给保安）改成了备注</div><div class="ra"><span class="hollow">加进测试集</span><span class="hollow" style="border-color:#cdbfac;color:var(--muted)">删掉</span></div></div>
+</div></div></div></div>`)
+
+const s = new URLSearchParams(location.search).get('s')
+document.body.dataset.s = s ? 'one' : 'all'
+document.getElementById('root').innerHTML = boards.map((b, i) => `<section class="board${s && Number(s) === i + 1 ? ' show' : ''}">${b}</section>`).join('')
+</script>
+</body>
+</html>

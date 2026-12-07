@@ -368,6 +368,8 @@ export interface StoreMember {
 }
 export interface AddressHint { line: string; unit: string; note: string; lat: number | null; lng: number | null; place_name?: string; place_id?: string; mine: boolean; kind?: 'mine' | 'book' | 'store'; zone_name: string; fee: number | null
   book_id?: number; popular?: boolean; distance_m?: number
+  // a pasted message's places (docs/ADDRESS_PASTE_DESIGN.md): the most likely one, and the customer's own saved address it is
+  best?: boolean; address_id?: number
   // staff only (docs/MANUAL_ADDRESS_DESIGN.md §12): metres from the store, orders that went there, who put the pin there
   store_m?: number; uses?: number; pin?: string
   // where a rider last handed this number's order over, when that was off the pin (§11.2)

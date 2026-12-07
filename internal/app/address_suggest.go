@@ -146,6 +146,11 @@ type AddressHint struct {
 	DropLat *float64 `json:"drop_lat,omitempty"`
 	DropLng *float64 `json:"drop_lng,omitempty"`
 	DropM   *int     `json:"drop_m,omitempty"`
+	// A pasted message (docs/ADDRESS_PASTE_DESIGN.md): Best is the place it
+	// most likely is (最可能); AddressID the customer's own saved address it
+	// is (你存过, Q5).
+	Best      bool  `json:"best,omitempty"`
+	AddressID int64 `json:"address_id,omitempty"`
 }
 
 // deskAddresses lists, for what staff typed: the phone's own addresses, then

@@ -122,6 +122,22 @@ await page.click(tid('mo-not-these'))
 await page.waitForSelector(tid('mo-new-addr'))
 step('"none of these" brings the new address card')
 
+// 4b. A member's number pasted with the address they saved (docs/ADDRESS_PASTE_DESIGN.md §7,
+// Q6): read by the server, that address is chosen with its pin, and the line says so.
+await page.goto(BASE + '/merchant/order/delivery')
+await page.waitForSelector(tid('manual-order'))
+await paste(`0${phoneA}\nSalcedo Park ${run}, Unit 1203, 12F`)
+await page.waitForSelector(tid('mo-member-saved'))
+has(await text(page, tid('mo-member-saved')), `会员 ${memberA}`, 'the member who saved it')
+has(await text(page, tid('mo-member-saved')), '存过这个地址', 'the member saved it')
+expect(await page.locator(tid('mo-pinned')).getAttribute('data-pin'), 'paste', 'the saved pin, who placed it kept')
+expect(await page.locator(tid('mo-phone')).inputValue(), phoneA, 'the number')
+expect(await page.locator(tid('mo-name')).inputValue(), '王女士', 'the member\'s name as the member has it')
+has(await addr.inputValue(), `Salcedo Park ${run}`, 'the saved address')
+has(await page.locator(tid('mo-unit')).inputValue(), '1203', 'the unit')
+await shot('ma4-member-saved')
+step('a member\'s number pasted with an address they saved chooses it with its pin')
+
 // 5. The location the customer sent the store in its chat is offered by phone.
 const phoneB = phone('918')
 const cust = await browser.newContext({ ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
