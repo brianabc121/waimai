@@ -251,8 +251,40 @@ var (
 	plusRe   = regexp.MustCompile(`(?i)[23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{2,3}`)
 	coordsRe = regexp.MustCompile(`(-?\d{1,2}\.\d{3,})\s*(?:,|，|\s)\s*(-?\d{1,3}\.\d{3,})`)
 	urlTail  = regexp.MustCompile(`[.,;:!?]+$`)
+	// degrees with N S E W, as Google Maps shows them (31°13'39.7"N
+	// 121°28'38.6"E) or as a decimal (31.2277° N, 121.4774° E)
+	dmsRe    = regexp.MustCompile(`(?i)` + dmsPart + `[\s,，;；/]*` + dmsPart)
 	schemeRe = regexp.MustCompile(`(?i)^https?://`)
 )
+
+const dmsPart = `(\d{1,3}(?:\.\d+)?)\s*°\s*(?:(\d{1,2}(?:\.\d+)?)\s*['′’]\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:"|″|”|''|′′)\s*)?([NSEW])\b`
+
+// dmsOf: the point of a dmsRe match
+func dmsOf(s string, m []int) *LatLng {
+	part := func(k int) (float64, byte) {
+		v := 0.0
+		for i, div := range []float64{1, 60, 3600} {
+			if a := m[2*(k+i)]; a >= 0 {
+				f, _ := strconv.ParseFloat(s[a:m[2*(k+i)+1]], 64)
+				v += f / div
+			}
+		}
+		h := s[m[2*(k+3)]] | 0x20
+		if h == 's' || h == 'w' {
+			v = -v
+		}
+		return v, h
+	}
+	a, ha := part(1)
+	b, hb := part(5)
+	if (ha == 'e' || ha == 'w') && (hb == 'n' || hb == 's') {
+		a, b, ha, hb = b, a, hb, ha
+	}
+	if !(ha == 'n' || ha == 's') || !(hb == 'e' || hb == 'w') {
+		return nil
+	}
+	return okPoint(math.Round(a*1e6)/1e6, math.Round(b*1e6)/1e6)
+}
 
 func wordByte(b byte) bool {
 	return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
@@ -271,6 +303,11 @@ func FindMapLink(s string, near *LatLng) (*MapFind, [2]int) {
 		if r := ReadMapURL(raw); r != nil {
 			r.Link = true
 			return r, [2]int{a, a + len(raw)}
+		}
+	}
+	for _, m := range dmsRe.FindAllStringSubmatchIndex(s, -1) {
+		if at := dmsOf(s, m); at != nil {
+			return &MapFind{At: at}, [2]int{m[0], m[1]}
 		}
 	}
 	for _, m := range coordsRe.FindAllStringSubmatchIndex(s, -1) {

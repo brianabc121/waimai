@@ -1,0 +1,177 @@
+[
+ {
+  "id": "W01",
+  "what": "标签四行（淘宝）：姓名、号码、地区、详细地址分行",
+  "family": "labels"
+ },
+ {
+  "id": "W02",
+  "what": "标签换说法（收件人/联系电话/送货地址…）",
+  "family": "labels"
+ },
+ {
+  "id": "W03",
+  "what": "标签全在一行",
+  "family": "labels"
+ },
+ {
+  "id": "W04",
+  "what": "标签顺序打乱：地址、号码、姓名",
+  "family": "labels"
+ },
+ {
+  "id": "W05",
+  "what": "表情当标签（👤📞📍）",
+  "family": "labels"
+ },
+ {
+  "id": "W06",
+  "what": "标签一行、内容在下一行",
+  "family": "labels"
+ },
+ {
+  "id": "W07",
+  "what": "标签加备注",
+  "family": "labels"
+ },
+ {
+  "id": "W08",
+  "what": "竖线分隔一行",
+  "family": "separators"
+ },
+ {
+  "id": "W09",
+  "what": "分号分隔一行",
+  "family": "separators"
+ },
+ {
+  "id": "W10",
+  "what": "制表符或几个空格分隔",
+  "family": "separators"
+ },
+ {
+  "id": "W11",
+  "what": "Windows 换行、空行、首尾空格",
+  "family": "separators"
+ },
+ {
+  "id": "W12",
+  "what": "号码 00 国家码开头",
+  "family": "phones"
+ },
+ {
+  "id": "W13",
+  "what": "号码全角数字或本地数字（泰、阿、缅、高棉）",
+  "family": "phones"
+ },
+ {
+  "id": "W14",
+  "what": "两个号码用“或”连起来",
+  "family": "phones"
+ },
+ {
+  "id": "W15",
+  "what": "号码紧贴姓名",
+  "family": "phones"
+ },
+ {
+  "id": "W16",
+  "what": "号码紧贴地址",
+  "family": "phones"
+ },
+ {
+  "id": "W17",
+  "what": "别国号码（带 +）",
+  "family": "phones"
+ },
+ {
+  "id": "W18",
+  "what": "号码写成 +国家码不空格",
+  "family": "phones"
+ },
+ {
+  "id": "W19",
+  "what": "姓名在最后一行",
+  "family": "names"
+ },
+ {
+  "id": "W20",
+  "what": "姓名在地址后、同一行",
+  "family": "names"
+ },
+ {
+  "id": "W21",
+  "what": "外文名（中文店写英文名、外国店写中文名）",
+  "family": "names"
+ },
+ {
+  "id": "W22",
+  "what": "没有姓名",
+  "family": "names"
+ },
+ {
+  "id": "W23",
+  "what": "地址分两行（地点一行、门牌一行）",
+  "family": "address"
+ },
+ {
+  "id": "W24",
+  "what": "无标签：地区一行、地址一行",
+  "family": "address"
+ },
+ {
+  "id": "W25",
+  "what": "地址后面逗号接备注",
+  "family": "address"
+ },
+ {
+  "id": "W26",
+  "what": "只有地址和备注",
+  "family": "address"
+ },
+ {
+  "id": "W27",
+  "what": "只有姓名和号码，没有地址",
+  "family": "address"
+ },
+ {
+  "id": "W28",
+  "what": "Waze 链接",
+  "family": "location"
+ },
+ {
+  "id": "W29",
+  "what": "Plus Code",
+  "family": "location"
+ },
+ {
+  "id": "W30",
+  "what": "度分秒坐标",
+  "family": "location"
+ },
+ {
+  "id": "W31",
+  "what": "只有链接，没写地址",
+  "family": "location"
+ },
+ {
+  "id": "W32",
+  "what": "开头问候、结尾道谢",
+  "family": "noise"
+ },
+ {
+  "id": "W33",
+  "what": "超过 1000 字（后面一长串分隔线）",
+  "family": "noise"
+ },
+ {
+  "id": "W34",
+  "what": "顾客把姓名那段改成“不要”",
+  "family": "kinds"
+ },
+ {
+  "id": "W35",
+  "what": "顾客把一段说成备注",
+  "family": "kinds"
+ }
+]

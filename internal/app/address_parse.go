@@ -161,6 +161,8 @@ func normRunes(rs []rune) []rune {
 			out[i] = ' '
 		case c == '\u2028' || c == '\u2029':
 			out[i] = '\n'
+		case emojiRune(c):
+			out[i] = ' '
 		case unicode.IsDigit(c) && (c < '0' || c > '9'):
 			out[i] = '0' + rune(digitValue(c))
 		default:
@@ -176,14 +178,28 @@ func normRunes(rs []rune) []rune {
 	return out
 }
 
-// digitValue: the value of a decimal digit of any script (they come in runs of ten)
+// emojiRune: a letter of an emoji ("🏠", "☎️", "🙋‍♀️"): read as a space,
+// one at the start of a line as a label (emojiLabels)
+func emojiRune(c rune) bool {
+	return (c >= 0x1F000 && c <= 0x1FAFF) || (c >= 0x2600 && c <= 0x27BF) || (c >= 0x2B00 && c <= 0x2BFF) ||
+		c == 0xFE0F || c == 0x200D || c == 0x20E3
+}
+
+// digitValue: the value of a decimal digit of any script. Each range of
+// unicode.Nd starts at a zero and its digits come in runs of ten ("９" 9,
+// "๙" 9, "٩" 9).
 func digitValue(c rune) int {
-	for z := c; z >= c-9; z-- {
-		if !unicode.IsDigit(z) {
-			return int(c - z - 1)
+	for _, r := range unicode.Nd.R16 {
+		if c >= rune(r.Lo) && c <= rune(r.Hi) {
+			return int(c-rune(r.Lo)) % 10
 		}
 	}
-	return int(c-'0') % 10
+	for _, r := range unicode.Nd.R32 {
+		if c >= rune(r.Lo) && c <= rune(r.Hi) {
+			return int(c-rune(r.Lo)) % 10
+		}
+	}
+	return 0
 }
 
 func parsePaste(in pasteIn) *PasteResult {
@@ -395,7 +411,7 @@ func (p *paster) phonesIn(a, b int, labelled bool) {
 			i++
 		}
 		j := i
-		for j < b && p.s[j] != ' ' && p.s[j] != '\t' {
+		for j < b && p.s[j] != ' ' && p.s[j] != '\t' && (j == i || !unicode.IsDigit(p.orig[j]) || !unicode.IsDigit(p.orig[j-1]) || p.digitsGoOn(j)) {
 			j++
 		}
 		if j > i {
@@ -411,11 +427,20 @@ func (p *paster) phonesIn(a, b int, labelled bool) {
 				if !p.free(x, y) {
 					break
 				}
-				// a number is not part of a word: "Room2306", "4001A"
-				if (x > 0 && (asciiAlnum(p.s[x-1]) || p.s[x-1] == '+')) || (y < len(p.s) && asciiAlnum(p.s[y])) {
+				// a number is not part of a word or of a longer number: "Room2306",
+				// "4001A"; a mobile number written onto a word is one
+				// ("David Nguyen8195552559", "4155562596Room 2410"), and digits of
+				// another script are another number ("0824728776๘๕๗")
+				if (x > 0 && (p.s[x-1] == '+' || (unicode.IsDigit(p.orig[x-1]) && p.digitsGoOn(x)))) || (y < len(p.s) && unicode.IsDigit(p.orig[y]) && p.digitsGoOn(y)) {
 					continue
 				}
+				stuck := (x > 0 && asciiAlnum(p.s[x-1]) && !unicode.IsDigit(p.s[x-1])) || (y < len(p.s) && asciiAlnum(p.s[y]) && !unicode.IsDigit(p.s[y]))
 				raw := string(p.s[x:y])
+				if stuck {
+					if _, ok := pastePhone(raw, p.in.Country, true); !ok || countDigits(raw) < 9 {
+						continue
+					}
+				}
 				if strings.ContainsRune(raw[1:], '+') {
 					continue
 				}
@@ -446,6 +471,12 @@ func (p *paster) phonesIn(a, b int, labelled bool) {
 			p.alts = append(p.alts, f)
 		}
 	}
+}
+
+// digitsGoOn: the letters at i-1 and i are digits of one script
+func (p *paster) digitsGoOn(i int) bool {
+	a, b := p.orig[i-1], p.orig[i]
+	return unicode.IsDigit(a) && unicode.IsDigit(b) && a-rune(digitValue(a)) == b-rune(digitValue(b))
 }
 
 func (p *paster) hasAlt(e string) bool {
@@ -575,6 +606,33 @@ func (p *paster) findLabels() {
 		}
 		p.labelHits = append(p.labelHits, labelHit{a: h.At, b: h.End, kind: k, vStart: h.End})
 	}
+	// an emoji at the start of a line ("👤 陈女士", "📱 +86…", "🏠 成都市…"),
+	// unless a label word follows it ("📞 电话：…")
+	for _, l := range p.lines {
+		i := l[0]
+		for i < l[1] && unicode.IsSpace(p.orig[i]) {
+			i++
+		}
+		if i >= l[1] {
+			continue
+		}
+		k, ok := emojiLabels[p.orig[i]]
+		if !ok || !p.free(i, i+1) {
+			continue
+		}
+		j := i + 1
+		for j < l[1] && (emojiRune(p.orig[j]) || unicode.IsSpace(p.orig[j]) || p.s[j] == ':' || (p.orig[j] >= 0x1F3FB && p.orig[j] <= 0x1F3FF)) {
+			j++
+		}
+		word := false
+		for _, h := range p.labelHits {
+			word = word || (h.a >= i && h.a <= j)
+		}
+		if !word {
+			p.labelHits = append(p.labelHits, labelHit{a: i, b: j, kind: k, vStart: j})
+		}
+	}
+	sort.Slice(p.labelHits, func(i, j int) bool { return p.labelHits[i].a < p.labelHits[j].a })
 	for i := range p.labelHits {
 		l := &p.labelHits[i]
 		n := p.lineOf(l.a)
@@ -591,7 +649,12 @@ func (p *paster) findLabels() {
 			}
 			x, y := p.trimSpan(p.lines[n+1][0], p.lines[n+1][1], pieceSeps)
 			t := p.text(x, y)
-			if y <= x || !p.free(x, y) || lineNote(t) || !addressy(t) {
+			if y <= x || !p.free(x, y) || lineNote(t) || noteLike(t) || notNameRe.Test(t) {
+				break
+			}
+			// a line with no number or word of a place ("Denver, CO", "Lyon")
+			// when a line after it says where too, or another label gives the name
+			if !addressy(t) && !p.placeAhead(n+2, next) && !p.nameLabel() {
 				break
 			}
 			n++
@@ -603,6 +666,26 @@ func (p *paster) findLabels() {
 		l.vEnd = end
 		p.mark(l.a, l.b, kLabel)
 	}
+}
+
+// placeAhead: a line from n on, before the next label at next, says where
+func (p *paster) placeAhead(n, next int) bool {
+	for ; n < len(p.lines) && p.lines[n][0] < next; n++ {
+		x, y := p.trimSpan(p.lines[n][0], p.lines[n][1], pieceSeps)
+		if y > x && p.free(x, y) && addressy(p.text(x, y)) && !lineNote(p.text(x, y)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *paster) nameLabel() bool {
+	for _, l := range p.labelHits {
+		if l.kind == kName {
+			return true
+		}
+	}
+	return false
 }
 
 // values of the labels: run after the numbers next to labels are found
@@ -817,6 +900,9 @@ func (p *paster) findName() {
 	segs := p.segments()
 	try := func(sg segment, sure bool, where int) bool {
 		n, title := splitTitle(p.text(sg.a, sg.b))
+		if title != "" {
+			where = nameLabelled // "Miss Olivia Hall": a title says it is a person
+		}
 		if n == "" || !nameLike(n, p.in.Places, where) {
 			return false
 		}
@@ -839,7 +925,11 @@ func (p *paster) findName() {
 	// alone on its line, before the address ("Juan dela Cruz\n0917…\nBlk 9 …")
 	firstPlace := len(p.lines)
 	for _, sg := range segs {
-		if addressy(p.text(sg.a, sg.b)) {
+		t := p.text(sg.a, sg.b)
+		if n, title := splitTitle(t); title != "" && nameLike(n, p.in.Places, nameLabelled) {
+			continue // "Miss Olivia Hall" is a person
+		}
+		if addressy(t) {
 			firstPlace = sg.line
 			break
 		}
@@ -861,6 +951,102 @@ func (p *paster) findName() {
 			return
 		}
 	}
+	if p.phone.v == "" {
+		return
+	}
+	// alone on the line before or after the number's, after the address
+	// ("…1487室\n188-6557-5542\n李娜", "123 Main St\nLisa Wong\n0917…")
+	pl := p.lineOf(p.phone.spans[0][0])
+	for i, sg := range segs {
+		alone := (i == 0 || segs[i-1].line != sg.line) && (i+1 == len(segs) || segs[i+1].line != sg.line)
+		if alone && sg.line > firstPlace && (sg.line == pl+1 || sg.line == pl-1) && try(sg, false, nameAlone) {
+			return
+		}
+	}
+	// at the end of the part right before the number, on its line or the
+	// line before it ("…5幢3001室 孙先生 138…", "…porte 321 Marie Martin\n+33…")
+	for i, sg := range segs {
+		next := p.beside(sg, kPhone, 1)
+		if !next && (i+1 == len(segs) || segs[i+1].line != sg.line) && sg.line+1 == pl {
+			next = p.lineStarts(pl, kPhone)
+		}
+		if next && p.tailName(sg) {
+			return
+		}
+	}
+}
+
+// lineStarts: the first thing on line n is of kind k
+func (p *paster) lineStarts(n int, k pasteKind) bool {
+	for i := p.lines[n][0]; i < p.lines[n][1]; i++ {
+		if p.kind[i] == k {
+			return true
+		}
+		if p.kind[i] != kNone || !(unicode.IsSpace(p.s[i]) || strings.ContainsRune(edgeSeps, p.s[i])) {
+			return false
+		}
+	}
+	return false
+}
+
+// common Chinese surnames, for a name after an address with no title
+const hanSurnames = "王李张張刘劉陈陳杨楊黄黃赵趙吴吳周徐孙孫马馬朱胡郭何林罗羅高郑鄭梁谢謝宋唐许許韩韓冯馮邓鄧曹彭曾肖萧蕭田董潘袁蔡蒋蔣余于杜叶葉程魏苏蘇吕呂丁任卢盧姚沈钟鍾姜崔谭譚陆陸范汪廖石金贾賈韦韋夏付方邹鄒熊白孟秦邱侯江尹薛闫閻段雷龙龍黎史陶贺賀毛郝顾顧龚龔邵万萬覃武钱錢戴严嚴欧歐莫孔向常汤湯康易乔喬赖賴文施洪辛柯庄莊"
+
+// tailName: a name at the end of a part, after what says where ("…3001室
+// 孙先生", "…porte 321 Marie Martin", "…กรุงเทพฯ ศิริพร วงศ์ใหญ่"). Only one
+// with a title, a known one, or one that cannot be a place's: two or three
+// Latin words with capitals, a common Chinese surname and one or two letters,
+// two words of Thai, Arabic or Khmer; and after a number or a word of a place.
+func (p *paster) tailName(sg segment) bool {
+	var ws [][2]int
+	for i := sg.a; i < sg.b; {
+		for i < sg.b && unicode.IsSpace(p.s[i]) {
+			i++
+		}
+		j := i
+		for j < sg.b && !unicode.IsSpace(p.s[j]) {
+			j++
+		}
+		if j > i {
+			ws = append(ws, [2]int{i, j})
+		}
+		i = j
+	}
+	for k := min(4, len(ws)-1); k >= 1; k-- {
+		a := ws[len(ws)-k][0]
+		n, title := splitTitle(p.text(a, sg.b))
+		if n == "" || !nameLike(n, p.in.Places, nameBeside) || (title == "" && placeWordRe.Test(n)) {
+			continue
+		}
+		rs, words := []rune(n), len(strings.Fields(n))
+		ok := title != "" || p.known(n)
+		prev := ws[len(ws)-k-1]
+		if !ok && !unicode.IsDigit(p.s[prev[1]-1]) && !addressy(p.text(prev[0], prev[1])) {
+			continue
+		}
+		long := false
+		for _, w := range strings.Fields(n) {
+			long = long || utf8.RuneCountInString(w) > 15
+		}
+		switch {
+		case ok:
+		case reHanName.TestR(rs):
+			ok = len(rs) >= 2 && len(rs) <= 3 && strings.ContainsRune(hanSurnames, rs[0])
+		case reThaiName.TestR(rs), reArabName.TestR(rs), reKmName.TestR(rs):
+			ok = words == 2 && !long
+		case reMyName.TestR(rs):
+			ok = false
+		default:
+			ok = words >= 2 && words <= 3
+		}
+		if !ok {
+			continue
+		}
+		p.name = field{spans: [][2]int{{a, sg.b}}, v: n, title: title, sure: title != "" || p.known(n), by: "rule"}
+		p.mark(a, sg.b, kName)
+		return true
+	}
+	return false
 }
 
 func (p *paster) known(n string) bool {
@@ -965,8 +1151,13 @@ func (p *paster) findRest() {
 				}
 				start, end = i, i+1
 				// the lines right after it, unless one is a note ("Portland, OR" is the address's)
-				for end < len(ls) && ls[end].n == ls[end-1].n+1 && !isNote(ls[end].t) && (addressy(ls[end].t) || !noteLike(ls[end].t)) {
+				for end < len(ls) && ls[end].n == ls[end-1].n+1 && !isNote(ls[end].t) && !notNameRe.Test(ls[end].t) && (addressy(ls[end].t) || !noteLike(ls[end].t)) {
 					end++
+				}
+				// the line right before it, when it can only be the city or the
+				// area ("Seattle, WA\nNorthbank Depot Court 67", "សៀមរាប\nផ្លូវ…")
+				if start > 0 && ls[start-1].n+1 == ls[start].n && p.areaLine(ls[start-1].n) {
+					start--
 				}
 				break
 			}
@@ -1024,6 +1215,26 @@ func (p *paster) findRest() {
 	}
 }
 
+// areaLine: line n is only a short text that is not a note, a greeting or
+// a name ("Seattle, WA", "Marseille 13001", "សៀមរាប")
+func (p *paster) areaLine(n int) bool {
+	l := p.lines[n]
+	x, y := p.trimSpan(l[0], l[1], edgeSeps)
+	if y <= x || !p.free(x, y) || y-x > 40 {
+		return false
+	}
+	t := p.text(x, y)
+	if strings.ContainsAny(t, "。！!?？") || lineNote(t) {
+		return false
+	}
+	for _, part := range strings.FieldsFunc(t, func(c rune) bool { return strings.ContainsRune(",，;；、|،؛၊", c) }) {
+		if noteLike(part) || notNameRe.Test(strings.TrimSpace(part)) {
+			return false
+		}
+	}
+	return p.name.v != "" || !nameLike(t, p.in.Places, nameAlone)
+}
+
 // lineNote: a whole line said to the rider ("到楼下打电话", "Please call when
 // you arrive"): one that starts so. Other lines with a note in them
 // ("成都市武侯区云岬广场，电梯左侧前台", "Orchard Gate, Edinburgh, door marked
@@ -1062,8 +1273,11 @@ func noteTail(t []rune) int {
 		if h.End == 0 || len(rest) == 0 || reHasDigit.TestR(rest) {
 			continue
 		}
-		// a sentence of where not to go is the unit's (the address box's rules)
-		if avoidHead.TestR(rest) || !(noteStartRe.TestR(rest) || notePhraseHead.TestR(rest)) {
+		// a sentence of where not to go is the unit's (the address box's
+		// rules: "တိုက် 48ကို မပို့ပါနဲ့"); one of its own after a comma that says
+		// no place ("…, Don't knock, baby sleeping") is said to the rider
+		said := h.At < len(t) && strings.ContainsRune(",，;；|。.!！", t[h.At]) && !addressy(string(rest))
+		if (avoidHead.TestR(rest) && !said) || !(noteStartRe.TestR(rest) || notePhraseHead.TestR(rest)) {
 			continue
 		}
 		// and only at the end: nothing that says where after it
