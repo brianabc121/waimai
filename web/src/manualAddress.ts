@@ -4,7 +4,8 @@ import { contains, dist, plane, type LatLng } from './geo'
 import type { Zone } from './types'
 
 // Who put the pin where it is (PinSources on the server).
-export type PinSource = '' | 'mine' | 'book' | 'store' | 'google' | 'paste' | 'chat' | 'staff' | 'rider'
+// compound: the pin of a compound, used for a building of it (docs/ADDRESS_UNIT_DESIGN.md §20)
+export type PinSource = '' | 'mine' | 'book' | 'store' | 'google' | 'paste' | 'chat' | 'staff' | 'rider' | 'compound'
 
 // pinTag: the mark a pin carries, and whether it is to be trusted (§9):
 // the customer sent it or the rider stood there (green); somebody's guess (yellow); an
@@ -15,6 +16,7 @@ export function pinTag(s: string | undefined): { key: string; tone: 'ok' | 'warn
     case 'paste': case 'chat': return { key: 'mad.pin.sent', tone: 'ok' }
     case 'google': return { key: 'mad.pin.google', tone: 'warn' }
     case 'staff': return { key: 'mad.pin.staff', tone: 'warn' }
+    case 'compound': return { key: 'mad.pin.compound', tone: 'warn' }
     default: return null
   }
 }

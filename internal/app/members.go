@@ -91,8 +91,9 @@ type MemberInput struct {
 // (docs/MANUAL_ADDRESS_DESIGN.md 14.1): an address this phone had before, a
 // place of the address book, one the store delivered to before, a Google
 // suggestion, a location the customer sent (pasted in, or a card in the
-// chat), staff on the map, and where the rider was at the door.
-var PinSources = []string{"mine", "book", "store", "google", "paste", "chat", "staff", "rider"}
+// chat), staff on the map, and where the rider was at the door; "compound":
+// the pin of a compound used for a building of it (ADDRESS_UNIT_DESIGN.md §20).
+var PinSources = []string{"mine", "book", "store", "google", "paste", "chat", "staff", "rider", "compound"}
 
 const memberCols = `id, brand_id, member_no, status, phone, name, source, contact, address_line, address_unit, address_note,
 	lat, lng, note, expires_at, created_at, place_name, place_id, pin_source`
@@ -634,7 +635,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 				return err
 			}
 			// A new address with a pin goes into the platform's address book.
-			if err := rememberAddress(ctx, tx, b, m.AddressLine, m.AddressUnit, m.PlaceName, m.PlaceID, lat, lng); err != nil {
+			if err := rememberAddress(ctx, tx, b, m.AddressLine, m.AddressUnit, m.PlaceName, m.PlaceID, m.PinSource, lat, lng); err != nil {
 				return err
 			}
 		}

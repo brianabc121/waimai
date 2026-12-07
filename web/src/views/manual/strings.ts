@@ -19,6 +19,9 @@ extend({
   'mad.pin.sent': ['顾客发的定位', 'Sent by the customer'],
   'mad.pin.google': ['谷歌找到的，请核对', 'Found by Google, check it'],
   'mad.pin.staff': ['店员选的，请核对', 'Placed by staff, check it'],
+  'mad.pin.compound': ['小区位置，楼栋待送达后记下', 'The compound’s location; the building’s is kept once delivered'],
+  // a building of a compound placed at its compound (docs/ADDRESS_UNIT_DESIGN.md §20)
+  'mad.pinned_compound': ['已定位到小区，{b}的位置送到后记下', 'Placed at the compound; where {b} is will be kept once delivered'],
   'mad.got': ['认出了：{s}', 'Read: {s}'], 'mad.sep': ['、', ', '],
   'mad.got.link': ['地图链接（已定位）', 'map link (placed)'],
   'mad.got.plus': ['Plus Code（已定位）', 'Plus Code (placed)'],

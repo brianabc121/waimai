@@ -23,35 +23,58 @@ const (
 	dropAccuracy = 50
 	// dropMatches: a pin and a drop this close agree (§11.2)
 	dropMatches = 150
+	// compoundReach: a building is this close to its compound's pin at most
+	// (docs/ADDRESS_UNIT_DESIGN.md section 20, Q5); a drop further off is not taken for it
+	compoundReach = 1000
 )
 
+// bookEntry is the address book's entry an order went to: its id (0 when
+// none), where its pin is, and whether that is still the compound's (section 20).
+type bookEntry struct {
+	ID       int64
+	Pin      LatLng
+	Compound bool
+}
+
 // bookEntryOf is the address book's entry of an address delivered to from
-// this store: by Google's id of the place, else by the line; 0 when none.
-func bookEntryOf(ctx context.Context, q Querier, branchID int64, line, placeID string) (int64, error) {
-	var id int64
-	err := q.QueryRow(ctx, `SELECT a.id FROM address_book a JOIN branches b ON b.id = $1
-		WHERE a.country_code = b.country_code AND a.province = b.province AND a.city = b.city
-		AND (($3 <> '' AND a.place_id = $3) OR a.line_key = addr_key($2))
-		ORDER BY ($3 <> '' AND a.place_id = $3) DESC, a.id LIMIT 1`, branchID, line, placeID).Scan(&id)
-	if isNoRows(err) {
-		return 0, nil
+// this store: by Google's id of the place, else by the line; the building's
+// own entry for a building of a compound (in the line, or said in the unit:
+// docs/ADDRESS_UNIT_DESIGN.md section 20).
+func bookEntryOf(ctx context.Context, q Querier, branchID int64, line, unit, placeID string) (bookEntry, error) {
+	bKey := ""
+	if b, ok := findBuilding(line); ok {
+		bKey, line = buildingKey(b.Text), withoutBuilding(line)
+	} else if b, ok := findBuilding(unit); ok {
+		bKey = buildingKey(b.Text)
 	}
-	return id, wrap("address book entry", err)
+	var e bookEntry
+	var from string
+	err := q.QueryRow(ctx, `SELECT a.id, a.lat, a.lng, a.pin_from FROM address_book a JOIN branches b ON b.id = $1
+		WHERE a.country_code = b.country_code AND a.province = b.province AND a.city = b.city AND a.building_key = $4
+		AND (($3 <> '' AND a.place_id = $3) OR a.base_key = addr_key($2))
+		ORDER BY ($3 <> '' AND a.place_id = $3) DESC, a.id LIMIT 1`, branchID, line, placeID, bKey).Scan(&e.ID, &e.Pin[0], &e.Pin[1], &from)
+	if isNoRows(err) {
+		return bookEntry{}, nil
+	}
+	e.Compound = from == "compound"
+	return e, wrap("address book entry", err)
 }
 
 // dropPin keeps where the rider was when the order was delivered, and learns
 // from it (§11.2): a drop at the pin counts one more for its place; one off
 // it is kept on the number's address for staff and reported for the
 // platform to check. A rider whose phone gave no exact position recently
-// leaves nothing.
+// leaves nothing. The one thing that moves by itself: a building of a
+// compound whose pin was still the compound's goes where the rider handed
+// the order over (docs/ADDRESS_UNIT_DESIGN.md section 20, Q5).
 func dropPin(ctx context.Context, tx pgx.Tx, orderID, riderID int64) error {
 	var branchID int64
 	var memberID *int64
 	var dest LatLng
-	var line, placeID string
-	err := tx.QueryRow(ctx, `SELECT branch_id, member_id, dest_lat, dest_lng, address_line, place_id FROM orders
+	var line, unit, placeID string
+	err := tx.QueryRow(ctx, `SELECT branch_id, member_id, dest_lat, dest_lng, address_line, address_unit, place_id FROM orders
 		WHERE id=$1 AND service_type='delivery' AND dest_lat IS NOT NULL AND drop_lat IS NULL`, orderID).
-		Scan(&branchID, &memberID, &dest[0], &dest[1], &line, &placeID)
+		Scan(&branchID, &memberID, &dest[0], &dest[1], &line, &unit, &placeID)
 	if isNoRows(err) {
 		return nil
 	}
@@ -73,9 +96,18 @@ func dropPin(ctx context.Context, tx pgx.Tx, orderID, riderID int64) error {
 		orderID, at[0], at[1], int(math.Round(acc))); err != nil {
 		return wrap("keep drop", err)
 	}
-	book, err := bookEntryOf(ctx, tx, branchID, line, placeID)
+	entry, err := bookEntryOf(ctx, tx, branchID, line, unit, placeID)
 	if err != nil {
 		return err
+	}
+	book := entry.ID
+	if book != 0 && entry.Compound && metresBetween(entry.Pin, at) <= compoundReach {
+		// the building is where the rider was: nothing more to count or report for it
+		if _, err := tx.Exec(ctx, `UPDATE address_book SET lat=$2, lng=$3, pin_from='', drops = drops + 1, updated_at=now()
+			WHERE id=$1 AND pin_from='compound'`, book, at[0], at[1]); err != nil {
+			return wrap("place building", err)
+		}
+		book = 0
 	}
 	if metresBetween(dest, at) <= dropMatches {
 		if book == 0 {

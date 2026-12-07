@@ -59,19 +59,24 @@ type BookAddress struct {
 	Reports int `json:"reports"`
 	// Public: what customers are offered (see publicBook).
 	Public bool `json:"public"`
-	key    string
+	// Building: the building of a compound the entry is ("5棟"), '' for the compound
+	// itself; PinFrom "compound": its pin is still the compound's (section 20).
+	Building string `json:"building"`
+	PinFrom  string `json:"pin_from"`
+	key      string
 }
 
 const bookCols = `a.id, a.country_code, a.country, a.province, a.city, a.line, a.lat, a.lng, a.source, a.branch_id,
 	COALESCE(b.name, ''), a.uses, a.created_at, a.updated_at, a.last_used_at, a.line_key, a.place_name, a.place_id,
 	a.customers, a.google_at, a.held,
-	(SELECT count(*) FROM address_book_reports r WHERE r.book_id = a.id AND r.status = 'open')::int, ` + publicBook
+	(SELECT count(*) FROM address_book_reports r WHERE r.book_id = a.id AND r.status = 'open')::int, ` + publicBook + `,
+	a.building, a.pin_from`
 
 func scanBook(row interface{ Scan(...any) error }) (*BookAddress, error) {
 	x := &BookAddress{}
 	err := row.Scan(&x.ID, &x.CountryCode, &x.Country, &x.Province, &x.City, &x.Line, &x.Lat, &x.Lng, &x.Source,
 		&x.BranchID, &x.BranchName, &x.Uses, &x.CreatedAt, &x.UpdatedAt, &x.LastUsedAt, &x.key, &x.PlaceName, &x.PlaceID,
-		&x.Customers, &x.GoogleAt, &x.Held, &x.Reports, &x.Public)
+		&x.Customers, &x.GoogleAt, &x.Held, &x.Reports, &x.Public, &x.Building, &x.PinFrom)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -81,9 +86,13 @@ func scanBook(row interface{ Scan(...any) error }) (*BookAddress, error) {
 // bookUse is one delivery to an address, to be counted in the book.
 type bookUse struct {
 	Line, PlaceName, PlaceID string
-	// Unit: the order's unit; never kept, only taken off the line (dropUnit)
-	Unit     string
-	Lat, Lng *float64
+	// Unit: the order's unit; never kept, only taken off the line (dropUnit).
+	// A building said in it ("5栋1525室") is the address's (section 20).
+	Unit string
+	// PinSource: who put the order's pin where it is (PinSources); "compound"
+	// when it is the compound's, for a building of it.
+	PinSource string
+	Lat, Lng  *float64
 	// Source: "staff" (a staff order, when it is placed) or "customer" (a
 	// customer's own order, once it was delivered).
 	Source string
@@ -93,8 +102,9 @@ type bookUse struct {
 
 // rememberAddress puts an address staff delivered to into the book, or counts
 // one more use of the one already there.
-func rememberAddress(ctx context.Context, q Querier, b *Branch, line, unit, placeName, placeID string, lat, lng *float64) error {
-	return remember(ctx, q, b, bookUse{Line: line, Unit: unit, PlaceName: placeName, PlaceID: placeID, Lat: lat, Lng: lng, Source: "staff"})
+func rememberAddress(ctx context.Context, q Querier, b *Branch, line, unit, placeName, placeID, pin string, lat, lng *float64) error {
+	return remember(ctx, q, b, bookUse{Line: line, Unit: unit, PlaceName: placeName, PlaceID: placeID, PinSource: pin, Lat: lat, Lng: lng,
+		Source: "staff"})
 }
 
 // dropUnit takes the unit off either end of an address line before it goes
@@ -186,9 +196,10 @@ func cleanLine(s string) string {
 // dashedUnit: building, unit and room written with dashes ("5-1-302", "1-302")
 var dashedUnit = regexp.MustCompile(`^\d{1,3}(?:-\d{1,3})?-\d{2,5}$`)
 
-// cnUnitMark: a unit word with a Chinese mark of a floor, a room or a block.
+// cnUnitMark: a unit word with a Chinese mark of a floor, a room or a unit of
+// a building. A building ("5栋", "A座") is not one: it is the address's (section 20).
 func cnUnitMark(w string) bool {
-	return strings.ContainsAny(w, "楼层室房栋棟幢座樓層元铺舖床") || strings.Contains(w, "地下")
+	return strings.ContainsAny(w, "楼层室房樓層元铺舖床") || strings.Contains(w, "地下")
 }
 
 // cutGlued takes the unit u (no spaces) off the end of s (its start, when
@@ -254,31 +265,52 @@ func cutGlued(s, u string, front bool) (string, bool) {
 // An entry already there keeps its name and its pin; one written before
 // places were kept takes the name and id of the first order that brings them.
 // Every use renews google_at: somebody chose the place again (Q15).
+//
+// A building of a compound (section 20, in the line or said in the unit:
+// "5栋1525室") is an entry of its own, beside the compound's: its pin is where
+// the building is. One whose pin is still the compound's (PinSource
+// "compound": a place without the building was chosen for it) is kept so,
+// and the first rider who hands an order over there puts it right (dropPin).
 func remember(ctx context.Context, q Querier, b *Branch, u bookUse) error {
+	unitBld, inUnit := findBuilding(u.Unit)
+	// a building cut with the unit ("A座1201" typed in both boxes) comes back from the unit below
 	u.Line = cleanLine(dropUnit(u.Line, u.Unit))
 	if u.Lat == nil || u.Lng == nil || strings.TrimSpace(u.Line) == "" {
 		return nil
 	}
+	bld, ok := findBuilding(u.Line)
+	if !ok && inUnit {
+		u.Line = joinBuilding(u.Line, unitBld.Text)
+		bld, ok = findBuilding(u.Line)
+	}
+	bText, bKey := "", ""
+	if ok {
+		bText, bKey = bld.Text, buildingKey(bld.Text)
+	}
+	compound := ok && u.PinSource == "compound"
 	r := branchRegion(b)
 	var id int64
 	if u.PlaceID != "" {
 		err := q.QueryRow(ctx, `UPDATE address_book SET uses = uses + 1, last_used_at = now(), google_at = now()
 			WHERE id = (SELECT id FROM address_book WHERE country_code=$1 AND province=$2 AND city=$3 AND place_id=$4
-				ORDER BY id LIMIT 1) RETURNING id`, r.CountryCode, r.Province, r.City, u.PlaceID).Scan(&id)
+				AND building_key=$5 ORDER BY id LIMIT 1) RETURNING id`, r.CountryCode, r.Province, r.City, u.PlaceID, bKey).Scan(&id)
 		if err != nil && !isNoRows(err) {
 			return wrap("remember place", err)
 		}
 	}
 	if id == 0 {
 		err := q.QueryRow(ctx, `INSERT INTO address_book (country_code, country, province, city, line, lat, lng, source, branch_id,
-				place_name, place_id, google_at)
-			SELECT $1, $2, $3, $4, left(addr_line($5), 300), $6, $7, $11, $8, $9, $10, now() WHERE addr_key($5) <> ''
-			ON CONFLICT (country_code, province, city, line_key) DO UPDATE SET uses = address_book.uses + 1, last_used_at = now(),
+				place_name, place_id, google_at, building, building_key, pin_from)
+			SELECT $1, $2, $3, $4, left(addr_line($5), 300), $6, $7, $11, $8, $9, $10, now(),
+				CASE WHEN $13 = '' THEN '' ELSE addr_line($12) END, $13, CASE WHEN $14 THEN 'compound' ELSE '' END
+			WHERE addr_key($5) <> ''
+			ON CONFLICT (country_code, province, city, base_key, building_key) DO UPDATE SET uses = address_book.uses + 1, last_used_at = now(),
 				google_at = now(),
 				place_name = CASE WHEN address_book.place_name = '' THEN EXCLUDED.place_name ELSE address_book.place_name END,
 				place_id = CASE WHEN address_book.place_id = '' THEN EXCLUDED.place_id ELSE address_book.place_id END
 			RETURNING id`,
-			r.CountryCode, r.Country, r.Province, r.City, u.Line, *u.Lat, *u.Lng, b.ID, u.PlaceName, u.PlaceID, u.Source).Scan(&id)
+			r.CountryCode, r.Country, r.Province, r.City, u.Line, *u.Lat, *u.Lng, b.ID, u.PlaceName, u.PlaceID, u.Source,
+			bText, bKey, compound).Scan(&id)
 		if isNoRows(err) {
 			return nil // the line says nothing once spaces and punctuation are gone
 		}
@@ -335,9 +367,13 @@ func searchTerms(q string) []string {
 
 // bookMatch is the WHERE part that finds q ($n) in the book: every word of it
 // somewhere in the address, or (for a typo) close enough by trigrams.
-func bookMatch(n string) string {
-	return `(NOT EXISTS (SELECT 1 FROM unnest(` + n + `::text[]) t WHERE a.line_key NOT LIKE '%' || addr_key(t) || '%')
-		OR (length(addr_key(array_to_string(` + n + `::text[], ''))) >= 4 AND addr_key(array_to_string(` + n + `::text[], '')) <% a.line_key))`
+func bookMatch(n string) string { return bookMatchOn("a.line_key", n) }
+
+// bookMatchOn is bookMatch on another key: a.base_key, the compound without
+// its building (section 20).
+func bookMatchOn(col, n string) string {
+	return `(NOT EXISTS (SELECT 1 FROM unnest(` + n + `::text[]) t WHERE ` + col + ` NOT LIKE '%' || addr_key(t) || '%')
+		OR (length(addr_key(array_to_string(` + n + `::text[], ''))) >= 4 AND addr_key(array_to_string(` + n + `::text[], '')) <% ` + col + `))`
 }
 
 // bookScope says which part of the book a search reads: one region (a
@@ -357,7 +393,10 @@ type bookScope struct {
 // house or a unit) stays with staff. What came from Google is offered for 30
 // days after somebody last chose it, not longer (Q15); and nothing three
 // customers reported until the platform checked it.
-const publicBook = `(NOT a.held AND (a.source IN ('admin', 'import')
+//
+// A building whose pin is still the compound's is not offered to customers:
+// it would show the building where it is not (section 20).
+const publicBook = `(NOT a.held AND a.pin_from = '' AND (a.source IN ('admin', 'import')
 	OR (a.google_at > now() - interval '30 days' AND (a.place_id <> '' OR a.customers >= 2))))`
 
 // nearDeg is how far around a point (in degrees, about 55 km of latitude)
@@ -365,14 +404,22 @@ const publicBook = `(NOT a.held AND (a.source IN ('admin', 'import')
 const nearDeg = 0.5
 
 // searchBook lists the book's addresses in scope matching text, the closest match first.
+// A building in text (section 20) is looked for by itself: the compound is matched
+// without it, then the building's own entry comes first, the compound's after it,
+// and other buildings of the compound not at all.
 func searchBook(ctx context.Context, q Querier, sc bookScope, text string, limit int) ([]BookAddress, error) {
-	terms := searchTerms(text)
+	terms, bKey := searchTerms(text), ""
+	if b, ok := findBuilding(text); ok {
+		if base := searchTerms(withoutBuilding(text)); len(base) > 0 {
+			terms, bKey = base, buildingKey(b.Text)
+		}
+	}
 	if len(terms) == 0 || (sc.Region == nil && sc.Near == nil) {
 		return []BookAddress{}, nil
 	}
-	args := []any{terms, limit}
+	args := []any{terms, limit, bKey}
 	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
-	where := bookMatch("$1")
+	where := bookMatchOn("a.base_key", "$1") + " AND ($3 = '' OR a.building_key IN ('', $3))"
 	if sc.Region != nil {
 		where += " AND a.country_code = " + arg(sc.Region.CountryCode) + " AND a.province = " + arg(sc.Region.Province) +
 			" AND a.city = " + arg(sc.Region.City)
@@ -388,8 +435,8 @@ func searchBook(ctx context.Context, q Querier, sc bookScope, text string, limit
 	}
 	rows, err := q.Query(ctx, `SELECT `+bookCols+` FROM address_book a LEFT JOIN branches b ON b.id = a.branch_id
 		WHERE `+where+`
-		ORDER BY (a.line_key LIKE addr_key(array_to_string($1::text[], '')) || '%') DESC,
-			similarity(a.line_key, addr_key(array_to_string($1::text[], ''))) DESC, a.uses DESC, a.last_used_at DESC
+		ORDER BY ($3 <> '' AND a.building_key = $3) DESC, (a.base_key LIKE addr_key(array_to_string($1::text[], '')) || '%') DESC,
+			similarity(a.base_key, addr_key(array_to_string($1::text[], ''))) DESC, a.building_key = '' DESC, a.uses DESC, a.last_used_at DESC
 		LIMIT $2`, args...)
 	if err != nil {
 		return nil, err
@@ -535,7 +582,8 @@ func (a *App) ListBook(ctx context.Context, f BookFilter) (*BookList, error) {
 	case "new":
 		order = "a.id DESC"
 	case "line":
-		order = "a.line_key, a.id"
+		// a compound and its buildings together (section 20)
+		order = "a.base_key, a.building_key, a.id"
 	}
 	if terms := searchTerms(f.Q); len(terms) > 0 {
 		n := arg(terms)
@@ -604,19 +652,28 @@ func (a *App) SaveBookAddress(ctx context.Context, actor AdminActor, id int64, i
 	if id == 0 {
 		action = "address.create"
 	}
+	// a building in the line is an entry of its own (section 20)
+	bText, bKey := "", ""
+	if b, ok := findBuilding(in.Line); ok {
+		bText, bKey = b.Text, buildingKey(b.Text)
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if id == 0 {
-			err = tx.QueryRow(ctx, `INSERT INTO address_book (country_code, country, province, city, line, lat, lng, source, uses, place_name)
-				VALUES ($1,$2,$3,$4,left(addr_line($5), 300),$6,$7,'admin',0,$8) RETURNING id`,
-				in.CountryCode, in.Country, in.Province, in.City, in.Line, in.Lat, in.Lng, in.PlaceName).Scan(&id)
+			err = tx.QueryRow(ctx, `INSERT INTO address_book (country_code, country, province, city, line, lat, lng, source, uses, place_name,
+					building, building_key)
+				VALUES ($1,$2,$3,$4,left(addr_line($5), 300),$6,$7,'admin',0,$8, CASE WHEN $10 = '' THEN '' ELSE addr_line($9) END, $10) RETURNING id`,
+				in.CountryCode, in.Country, in.Province, in.City, in.Line, in.Lat, in.Lng, in.PlaceName, bText, bKey).Scan(&id)
 		} else {
 			var tag interface{ RowsAffected() int64 }
 			tag, err = tx.Exec(ctx, `UPDATE address_book SET country_code=$2, country=$3, province=$4, city=$5,
 				line=left(addr_line($6), 300), lat=$7, lng=$8, updated_at=now(), place_name=$9,
+				building=CASE WHEN $11 = '' THEN '' ELSE addr_line($10) END, building_key=$11,
+				-- the platform put the pin: the building's own (section 20)
+				pin_from=CASE WHEN lat <> $7 OR lng <> $8 THEN '' ELSE pin_from END,
 				-- Google's id belongs to the place the entry was: gone with its name, or when the pin moved
 				place_id=CASE WHEN $9 = '' OR lat <> $7 OR lng <> $8 THEN '' ELSE place_id END WHERE id=$1`,
-				id, in.CountryCode, in.Country, in.Province, in.City, in.Line, in.Lat, in.Lng, in.PlaceName)
+				id, in.CountryCode, in.Country, in.Province, in.City, in.Line, in.Lat, in.Lng, in.PlaceName, bText, bKey)
 			if err == nil && tag.RowsAffected() == 0 {
 				return ErrNotFound
 			}

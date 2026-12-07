@@ -19,6 +19,8 @@ interface Addr {
   created_at: string; updated_at: string; last_used_at: string
   // customers had orders delivered here; held after three reports; reports not checked; public: offered to customers
   customers: number; google_at: string | null; held: boolean; reports: number; public: boolean
+  // a building of a compound ('' for the compound); pin_from 'compound': its pin is still the compound's (§20)
+  building: string; pin_from: '' | 'compound'
 }
 interface Report { id: number; reason: string; note: string; lat: number | null; lng: number | null; status: 'open' | 'done'; created_at: string }
 const SIZE = 20
@@ -207,7 +209,7 @@ async function remove(a: Addr) {
         <div class="card ab-table">
           <table class="data">
             <thead><tr>
-              <th>{{ t('ab.col.line') }}</th><th v-if="showRegion">{{ t('ab.col.region') }}</th><th>{{ t('ab.col.pin') }}</th>
+              <th>{{ t('ab.col.line') }}</th><th>{{ t('ab.col.building') }}</th><th v-if="showRegion">{{ t('ab.col.region') }}</th><th>{{ t('ab.col.pin') }}</th>
               <th>{{ t('ab.col.source') }}</th><th class="num">{{ t('ab.col.uses') }}</th><th class="num">{{ t('ab.col.customers') }}</th><th>{{ t('ab.col.last') }}</th><th></th>
             </tr></thead>
             <tbody>
@@ -219,6 +221,7 @@ async function remove(a: Addr) {
                     <span v-if="!a.public && !a.held" class="tag" data-testid="ab-private">{{ t('ab.private') }}</span>
                     <span v-if="stale(a) && a.source !== 'admin' && a.source !== 'import'" class="tag">{{ t('ab.stale') }}</span>
                   </div></td>
+                <td class="small nowrap" data-testid="ab-building">{{ a.building }}<span v-if="a.pin_from === 'compound'" class="tag warn ab-cpin">{{ t('ab.compound_pin') }}</span></td>
                 <td v-if="showRegion" class="small">{{ regionText(a) }}</td>
                 <td class="small mono nowrap">{{ a.lat.toFixed(5) }}, {{ a.lng.toFixed(5) }}</td>
                 <td class="small"><span class="tag" :class="{ info: a.source === 'admin', brand: a.source === 'staff', ok: a.source === 'customer' }">{{ t('ab.src.' + a.source) }}</span>
@@ -231,7 +234,7 @@ async function remove(a: Addr) {
                   <button class="btn small" data-testid="ab-edit" @click="edit(a)">{{ t('ab.edit') }}</button>
                   <button class="btn small danger" data-testid="ab-delete" @click="remove(a)">{{ t('ab.delete') }}</button></span></td>
               </tr>
-              <tr v-if="list.loaded && !list.items.length"><td :colspan="showRegion ? 8 : 7" class="muted ab-empty">{{ t('ab.empty') }}</td></tr>
+              <tr v-if="list.loaded && !list.items.length"><td :colspan="showRegion ? 9 : 8" class="muted ab-empty">{{ t('ab.empty') }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -315,6 +318,7 @@ async function remove(a: Addr) {
 .ab-filters .ab-q { flex: 1 1 240px; min-width: 0; max-width: 420px; }
 .ab-filters select { width: auto; }
 .ab-table { overflow-x: auto; padding: 0; }
+.ab-cpin { margin-inline-start: 5px; }
 .ab-line { min-width: 220px; overflow-wrap: anywhere; font-weight: 600; }
 .ab-empty { text-align: center; padding: 24px !important; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

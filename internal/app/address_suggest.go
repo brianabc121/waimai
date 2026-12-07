@@ -238,8 +238,13 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 			}
 			seen[x.key] = true
 			lat, lng := x.Lat, x.Lng
+			// a building whose pin is still its compound's says so (section 20)
+			pin := "book"
+			if x.PinFrom == "compound" {
+				pin = "compound"
+			}
 			out = append(out, AddressHint{Line: x.Line, Lat: &lat, Lng: &lng, Kind: "book", PlaceName: x.PlaceName, PlaceID: x.PlaceID,
-				BookID: x.ID, Uses: x.Uses, Pin: "book"})
+				BookID: x.ID, Uses: x.Uses, Pin: pin})
 			outKeys = append(outKeys, "")
 		}
 	}
