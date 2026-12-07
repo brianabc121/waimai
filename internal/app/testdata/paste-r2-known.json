@@ -1,0 +1,290 @@
+[
+ {
+  "id": "zh-0370",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "zh-0405",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "zh-0615",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "zh-0720",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "zh-0864",
+  "why": "region line, then a building written first"
+ },
+ {
+  "id": "zh-0930",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "en-0020",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "en-0265",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "en-0300",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "en-0405",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "en-0615",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0125",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0195",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0230",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0265",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0300",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0335",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0370",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0440",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0615",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0755",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0790",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0860",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-0895",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "th-1000",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "fr-0230",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "fr-0300",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "fr-0335",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "fr-0510",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "fr-0895",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "fr-0965",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "ar-0125",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "ar-0230",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "ar-0335",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "ar-0440",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "ar-0510",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "ar-0545",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "ar-0615",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "ar-1000",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0055",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0090",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0125",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0160",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0195",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0265",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0335",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0370",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0405",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0440",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0475",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0545",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0580",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0650",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0685",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0720",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0755",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0825",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0860",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-0930",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "my-1000",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0020",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0090",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0160",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0300",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0335",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0440",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0510",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0580",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0615",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0720",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0825",
+  "why": "name right after the address, one space apart, no title"
+ },
+ {
+  "id": "km-0895",
+  "why": "name right after the address, one space apart, no title"
+ }
+]

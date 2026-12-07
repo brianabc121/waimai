@@ -206,6 +206,18 @@ func TestPasteCases(t *testing.T) {
 		{"KH", "លោក សុខា 012 345 678\nផ្ទះលេខ 12 ផ្លូវ 271 សង្កាត់ទួលទំពូង ភ្នំពេញ", pasteWant{Name: "សុខា", Title: "mr", Phone: "+85512345678", Address: "ផ្ទះលេខ 12 ផ្លូវ 271 សង្កាត់ទួលទំពូង ភ្នំពេញ"}},
 		{"PH", "Grace Park 0917 555 0123\nGreenbelt Residences", pasteWant{Name: "Grace Park", Phone: "+639175550123", Address: "Greenbelt Residences"}},
 		{"US", "(415) 555-2671 Kevin\n1600 Amphitheatre Pkwy, Mountain View, CA 94043", pasteWant{Name: "Kevin", Phone: "+14155552671", Address: "1600 Amphitheatre Pkwy, Mountain View, CA 94043"}},
+		// the second set (section 19): a 9 of every script, emojis as labels, a
+		// name after the address, a title with a word of a place, thanks
+		{"CN", "林女士\n＋８６ １９７ ６５８０ ５１９３\n杭州市拱墅区木犀西路188号", pasteWant{Name: "林", Title: "ms", Phone: "+8619765805193", Address: "杭州市拱墅区木犀西路188号"}},
+		{"AE", "السيدة رنا\n+٩٧١ ٥٠ ٧٥٥ ٦٠٤٩\nشارع مرج الغزلان، دبي", pasteWant{Name: "رنا", Title: "ms", Phone: "+971507556049", Address: "شارع مرج الغزلان، دبي"}},
+		{"CN", "🙋 陈女士\n📱 13465464676\n🏠 成都市武侯区松檐街655号", pasteWant{Name: "陈", Title: "ms", Phone: "+8613465464676", Address: "成都市武侯区松檐街655号"}},
+		{"CN", "上海市浦东新区泊枫大道401号8栋，1487室\n188-6557-5542\n李娜", pasteWant{Name: "李娜", Phone: "+8618865575542", Address: "上海市浦东新区泊枫大道401号8栋", Unit: "1487室"}},
+		{"CN", "深圳市南山区科技园南区10栋 张三 13800138000", pasteWant{Name: "张三", Phone: "+8613800138000", Address: "深圳市南山区科技园南区10栋"}},
+		{"FR", "705 impasse des Amandiers, Montpellier, porte 321 Marie Martin\n+33746854462", pasteWant{Name: "Marie Martin", Phone: "+33746854462", Address: "705 impasse des Amandiers, Montpellier", Unit: "porte 321"}},
+		{"US", "Miss Olivia Hall\n+18195577184\nNo. 290 Harbour Steps, Boston, MA\nThank you so much", pasteWant{Name: "Olivia Hall", Title: "ms", Phone: "+18195577184", Address: "No. 290 Harbour Steps, Boston, MA"}},
+		{"KH", "ឈ្មោះ៖ បុប្ផា\nលេខទំនាក់ទំនង៖ 012 352 385\nខណ្ឌ៖ ភ្នំពេញ\nអាសយដ្ឋាន៖ ផ្ទះលេខ 891 ផ្លូវព្រែកនាគ",
+			pasteWant{Name: "បុប្ផា", Phone: "+85512352385", Address: "ភ្នំពេញ ផ្ទះលេខ 891 ផ្លូវព្រែកនាគ"}},
+		{"US", "David Nguyen8195552559\n777 Slatewater Close, Portland, OR", pasteWant{Name: "David Nguyen", Phone: "+18195552559", Address: "777 Slatewater Close, Portland, OR"}},
 		// a postcode or a house number is never a number to call
 		{"FR", "12 rue de la Paix 75002 Paris", pasteWant{Address: "12 rue de la Paix 75002 Paris"}},
 		{"TH", "99/1 ซอยสุขุมวิท 11 กรุงเทพ 10110", pasteWant{Address: "99/1 ซอยสุขุมวิท 11 กรุงเทพ 10110"}},

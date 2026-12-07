@@ -88,7 +88,14 @@ func TestFindMapLink(t *testing.T) {
 	near(t, "coords", r.At, 14.5547, 121.0244, 1e-4)
 	r, _ = FindMapLink("pin: 14.5547 121.0244 blue gate", nil)
 	near(t, "coords", r.At, 14.5547, 121.0244, 1e-4)
-	for _, s := range []string{"0917 555 0123", "Asten Residences Tower 2, 12楼1203室"} {
+	// degrees, minutes and seconds as Google Maps shows them, and degrees with N S E W
+	r, _ = FindMapLink(`陈女士\n31°13'39.7"N 121°28'38.6"E`, nil)
+	near(t, "dms", r.At, 31.227694, 121.477389, 1e-5)
+	r, _ = FindMapLink(`37°46'19.9"N 122°24'56.5"W`, nil)
+	near(t, "dms west", r.At, 37.772194, -122.415694, 1e-5)
+	r, _ = FindMapLink("33.8688° S, 151.2093° E", nil)
+	near(t, "degrees", r.At, -33.8688, 151.2093, 1e-5)
+	for _, s := range []string{"0917 555 0123", "Asten Residences Tower 2, 12楼1203室", "12° N"} {
 		if r, _ := FindMapLink(s, nil); r != nil {
 			t.Errorf("%s: %+v", s, r)
 		}

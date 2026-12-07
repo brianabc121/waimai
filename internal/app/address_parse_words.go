@@ -29,17 +29,17 @@ var pasteLabels = []struct {
 	{kPhone, `手机号码 手機號碼 联系电话 聯絡電話 联系方式 電話號碼 电话号码 手机号 手機號 手机 手機 电话 電話
 		phone\s*number mobile\s*number contact\s*number cell\s*phone telephone mobile phone cell tel\.? whatsapp viber
 		numéro\s+de\s+téléphone téléphone portable tél\.?
-		เบอร์โทรศัพท์ เบอร์โทร เบอร์มือถือ โทรศัพท์ มือถือ เบอร์ โทร
-		رقم\s+الهاتف رقم\s+الجوال الهاتف الجوال هاتف جوال موبايل
+		เบอร์โทรศัพท์ เบอร์ติดต่อ เบอร์โทร เบอร์มือถือ โทรศัพท์ มือถือ เบอร์ โทร
+		رقم\s+الهاتف رقم\s+الجوال رقم\s+الموبايل الهاتف الجوال الموبايل المحمول هاتف جوال موبايل
 		ဖုန်းနံပါတ် ဖုန်း ဆက်သွယ်ရန်
-		លេខទូរស័ព្ទ លេខទូរសព្ទ ទូរស័ព្ទ ទូរសព្ទ`},
+		លេខទំនាក់ទំនង លេខទូរស័ព្ទ លេខទូរសព្ទ ទូរស័ព្ទ ទូរសព្ទ`},
 	{kRegion, `所在地区 所在地區 收货地区 省市区 所在地 地区 地區
 		region province city district area
 		région ville
-		จังหวัด เขต/อำเภอ
+		จังหวัด เขต/อำเภอ เขต อำเภอ
 		المنطقة المدينة الإمارة
-		မြို့နယ် တိုင်း/ပြည်နယ်
-		ខេត្ត/ក្រុង ខណ្ឌ/ស្រុក`},
+		မြို့နယ် တိုင်း/ပြည်နယ် မြို့ တိုင်း ပြည်နယ်
+		ខេត្ត/ក្រុង ខណ្ឌ/ស្រុក ខេត្ត ខណ្ឌ ក្រុង ស្រុក`},
 	{kAddress, `详细地址 詳細地址 收货地址 收貨地址 送货地址 配送地址 收件地址 地址
 		delivery\s*address shipping\s*address full\s*address address addr\.? location
 		adresse\s+de\s+livraison adresse
@@ -57,7 +57,7 @@ var pasteLabels = []struct {
 	{kNote, `骑手备注 配送备注 买家留言 備註 备注 留言
 		delivery\s*instructions delivery\s*notes? instructions notes? remarks? comments?
 		remarque commentaire
-		หมายเหตุ
+		หมายเหตุ โน้ต โน๊ต
 		ملاحظات ملاحظة تعليمات
 		မှတ်ချက်
 		កំណត់សម្គាល់ ចំណាំ`},
@@ -70,13 +70,22 @@ var pasteLabels = []struct {
 		លេខកូដប្រៃសណីយ៍`},
 }
 
+// Emojis that start a line as its label ("👤 陈女士", "📱 +86…", "🏠 成都市…")
+var emojiLabels = map[rune]pasteKind{
+	'👤': kName, '👥': kName, '🙋': kName, '👩': kName, '👨': kName, '🧑': kName, '🙍': kName, '💁': kName, '🧍': kName,
+	'📞': kPhone, '📱': kPhone, '☎': kPhone, '📲': kPhone, '☏': kPhone, '📳': kPhone,
+	'📍': kAddress, '🏠': kAddress, '🏡': kAddress, '🏢': kAddress, '🏘': kAddress, '🏬': kAddress, '🏨': kAddress,
+	'📌': kAddress, '🗺': kAddress, '🚩': kAddress, '🏙': kAddress,
+	'📝': kNote, '💬': kNote, '🗒': kNote, '✏': kNote, '✍': kNote, '📋': kNote,
+}
+
 // labelRe finds a label with its colon; group 1 is the word
 var labelRe = func() addrtext.Re {
 	var all []string
 	for _, l := range pasteLabels {
 		all = append(all, alt(l.words))
 	}
-	return addrtext.JS(`(?<![\p{L}\p{M}\p{N}])(`+strings.Join(all, "|")+`)\s*[:：﹕]\s*`, "i")
+	return addrtext.JS(`(?<![\p{L}\p{M}\p{N}])(`+strings.Join(all, "|")+`)\s*[:：﹕៖]\s*`, "i")
 }()
 
 var labelKinds = func() []addrtext.Re {
@@ -108,8 +117,8 @@ var titleFront = []struct {
 	{addrtext.JS(`^(?:นางสาว|น\.ส\.|นาง)\s*`, ""), "ms"},
 	{addrtext.JS(`^นาย\s*`, ""), "mr"},
 	{addrtext.JS(`^คุณ\s*`, ""), ""},
-	{addrtext.JS(`^(?:السيدة|السيده|الآنسة|الانسة|سيدة)\s+`, ""), "ms"},
-	{addrtext.JS(`^(?:السيد|سيد)\s+`, ""), "mr"},
+	{addrtext.JS(`^(?:السيدة|السيده|الآنسة|الانسة|سيدة|الأستاذة|الاستاذة|أستاذة)\s+`, ""), "ms"},
+	{addrtext.JS(`^(?:السيد|سيد|الأستاذ|الاستاذ|أستاذ)\s+`, ""), "mr"},
 	{addrtext.JS(`^ဒေါ်\s*`, ""), "ms"},
 	{addrtext.JS(`^ဦး\s*`, ""), "mr"},
 	{addrtext.JS(`^(?:លោកស្រី|អ្នកស្រី|កញ្ញា)\s*`, ""), "ms"},
@@ -153,7 +162,7 @@ var placeStrongRe = addrtext.JS(`(?<![\p{L}])(?:`+alt(`
 var placeWordOther = addrtext.JS(alt(`
 	[省市区區县縣镇鎮乡鄉村街路巷弄号號楼樓栋棟幢座室层層]|小区|小區|花园|花園|大厦|大廈|广场|廣場|中心|公寓|大学|大學|医院|醫院|酒店|宾馆|賓館|商场|商場|单元|單元|门口|門口|楼下|樓下
 	ถนน ถ\. ซอย ซ\. หมู่ ม\. ตำบล ต\. แขวง เขต อำเภอ อ\. จังหวัด จ\. อาคาร ตึก คอนโด หมู่บ้าน ทาวเวอร์ ชั้น ห้อง บ้านเลขที่ เลขที่ กรุงเทพ กทม
-	လမ်း ရပ်ကွက် မြို့နယ် မြို့ တိုက် အခန်း အထပ် ထပ် ရန်ကုန် မန္တလေး နေပြည်တော် ကွန်ဒို အဆောက်အအုံ ဘလောက် တာဝါ ဟိုတယ် ဈေး အမှတ်
+	လမ်း ရပ်ကွက် မြို့နယ် မြို့ ပြည်နယ် တိုင်း တိုက် အခန်း အထပ် ထပ် ရန်ကုန် မန္တလေး နေပြည်တော် ကွန်ဒို အဆောက်အအုံ ဘလောက် တာဝါ ဟိုတယ် ဈေး အမှတ်
 	ផ្លូវ ផ្ទះ សង្កាត់ ខណ្ឌ ភូមិ ក្រុង ខេត្ត រាជធានី ភ្នំពេញ អគារ ជាន់ បន្ទប់ ឃុំ ស្រុក បុរី`)+
 	// Arabic words of places, as whole words (حي is in يحيى)
 	`|(?<![\p{Arabic}])(?:[وب]?(?:ال)?)(?:`+alt(`شارع طريق مبنى برج عمارة بناية شقة منزل حارة غرفة الطابق طابق فيلا حي منطقة مجمع
@@ -162,7 +171,7 @@ var placeWordOther = addrtext.JS(alt(`
 // Words said to the rider, or to the shop: never a name, and a line that
 // starts with one (and is not an address) is a note.
 var noteStartRe = addrtext.JS(`^(?:`+alt(`
-	请 請 麻烦 麻煩 到了 到楼下 到樓下 送到 送上 放在 放到 放门口 放門口 别 別 不要 勿 谢谢 謝謝 敲门 敲門 按门铃 按門鈴 打电话 打電話 电话联系 電話聯繫 尽快 盡快 帮忙 幫忙 等我 下楼 下樓
+	请 請 麻烦 麻煩 到了 到楼下 到樓下 送到 送上 放在 放到 放门口 放門口 放 别 別 不要 勿 谢谢 謝謝 敲门 敲門 按门铃 按門鈴 打电话 打電話 电话联系 電話聯繫 尽快 盡快 帮忙 幫忙 等我 下楼 下樓
 	please pls\.? plz kindly call text ring knock leave drop deliver hand bring don['’]?t do\s+not dont thanks thank no\s+need just wait meet
 	merci svp s'il appeler appelez appelle sonner sonnez frapper frappez laisser laissez déposer deposer déposez livrer ne\s+pas
 	กรุณา รบกวน โทร ฝาก วาง ถึงแล้ว มาถึง ขอบคุณ ไม่ต้อง อย่า ห้าม
@@ -202,7 +211,11 @@ var notNameRe = addrtext.JS(`^(?:`+alt(`
 	สวัสดี สวัสดีค่ะ สวัสดีครับ ขอบคุณ
 	مرحبا السلام\s+عليكم شكرا
 	မင်္ဂလာပါ ကျေးဇူးတင်ပါတယ်
-	សួស្តី អរគុណ`)+`)[\s!！.。,，~]*$`, "i")
+	សួស្តី ជម្រាបសួរ អរគុណ
+	辛苦了 辛苦 多谢 多謝 感谢 感謝 salamat bonsoir merci\s+beaucoup`)+`)`+
+	// and what goes with them ("谢谢老板！", "Thank you so much", "Hi po", "ขอบคุณครับ", "شكرا جزيلا")
+	`(?:\s*(?:`+alt(`老板 老闆 师傅 師傅 啦 了 呀 啊 哦 喔 哈 po so\s+much very\s+much a\s+lot beaucoup bien ครับ ค่ะ คะ นะ จ้า
+	جزيلا لك لكم ច្រើន ណាស់ ពេក ပါ နော် ရှင် ခင်ဗျာ`)+`))*[\s!！.。,，~]*$`, "i")
 
 // Latin words of a name that are written small ("Juan dela Cruz", "Ludwig van Beethoven")
 var nameSmall = map[string]bool{"de": true, "del": true, "dela": true, "della": true, "da": true, "das": true, "dos": true,
