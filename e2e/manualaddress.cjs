@@ -307,7 +307,7 @@ const memberF = await newOrder(phoneF)
 await addr.click()
 await addr.pressSequentially(`Room 2306 | Salcedo Park ${run} | rear loading bay`, { delay: 10 })
 await page.waitForFunction(() => document.querySelectorAll('[data-testid=unit-mark]').length === 2)
-expect(await page.locator(tid('unit-mark')).allInnerTexts(), ['Room 2306', 'rear loading bay'], 'both parts marked')
+expect((await page.locator(tid('unit-mark')).allInnerTexts()).join(' / '), 'Room 2306 / rear loading bay', 'both parts marked')
 expect(await page.locator(tid('mo-unit')).inputValue(), 'Room 2306, rear loading bay', 'both in the unit box')
 const bookF = page.locator(`${tid('mo-hint')}:has-text("Salcedo Park ${run}")`).first()
 await bookF.waitFor() // looked up without either
