@@ -11,7 +11,8 @@
 
 // from: where the unit starts in the text given, to: where it ends (for the mark
 // over the address box); address: the text without it.
-export interface UnitSpan { unit: string; address: string; from: number; to: number }
+// parts: the pieces taken together into it ("40F", "4001"), to say each is not a unit
+export interface UnitSpan { unit: string; address: string; from: number; to: number; parts?: string[] }
 
 export interface UnitOpts {
   // places: the store's city, province and district, to tell a postcode ("Makati 1227")
@@ -25,6 +26,9 @@ export interface UnitOpts {
   // ("12 Oak Close", "๒๗๒ ซอยร่มสน") unless a tower or the like follows it (section 16).
   // Not known: as in the Philippines.
   country?: string | null
+  // typed: what staff wrote in the unit box themselves. Where the address has it word
+  // for word, the rules missed it: it is the unit there too (section 17).
+  typed?: string
 }
 
 // Units with a mark: floors, rooms, blocks ("12楼1203室", "5栋2单元801", "Unit 1203",
@@ -395,17 +399,83 @@ export function splitUnit(text: string, o: UnitOpts = {}): UnitSpan | null {
     else for (const f of near) f.weak = false
   })
   found.push(...notesOf(m, found))
-  const left = found.filter(p => !skip.has(tidy(s.slice(p.from, p.to)).toLowerCase())).sort((a, b) => a.from - b.from)
-  const first = left.findIndex(p => !p.weak)
-  if (first < 0) return null
-  // the first, with the pieces right next to it ("40F 4001", "Unit 4001", "Flat 716, Block G")
-  let { from, to } = left[first]
-  for (const p of left.slice(first + 1)) {
-    if (p.from < to) { to = Math.max(to, p.to); continue }
-    if (GAP.test(s.slice(to, p.from))) to = p.to
-    else break
+  const said = (p: Piece) => skip.has(tidy(s.slice(p.from, p.to)).toLowerCase())
+  let left = found.filter(p => !said(p)).sort((a, b) => a.from - b.from)
+  let own = typedAt(m, ts, o.typed, house).filter(p => !said(p))
+  for (;;) {
+    const got = joined(s, left, own)
+    if (!got) return null
+    // said not to be a unit as a whole ("40F 4001"): none of its pieces is
+    if (!said(got)) {
+      const span = done(got.from, got.to)
+      return span && { ...span, parts: got.parts.map(p => tidy(s.slice(p.from, p.to))) }
+    }
+    left = left.filter(p => !meets(p, got))
+    own = own.filter(p => !meets(p, got))
   }
-  return done(from, to)
+}
+
+// joined: what staff wrote first, else the first sure piece, with the pieces right
+// next to it ("40F 4001", "Unit 4001", "Flat 716, Block G"; "三楼" before "尽头那间" written by staff)
+function joined(s: string, left: Piece[], own: Piece[]): (Piece & { parts: Piece[] }) | null {
+  const start = own[0] ?? left.find(p => !p.weak)
+  if (!start) return null
+  const all = [...left, ...own].filter(p => p !== start).sort((a, b) => a.from - b.from)
+  let { from, to } = start
+  const parts = [start]
+  for (const p of all.filter(p => p.from >= start.from)) {
+    if (p.from < to) { to = Math.max(to, p.to); parts.push(p); continue }
+    if (GAP.test(s.slice(to, p.from))) { to = p.to; parts.push(p) } else break
+  }
+  // before it only for what staff wrote: the rules start at the first sure piece
+  if (own.length) {
+    for (const p of all.filter(p => p.from < start.from).reverse()) {
+      if (p.to > from) { from = Math.min(from, p.from); parts.push(p); continue }
+      if (GAP.test(s.slice(p.to, from))) { from = p.from; parts.push(p) } else break
+    }
+  }
+  return { from, to, parts }
+}
+
+// Letters and digits that run on into a word (Han, Thai, Khmer and Myanmar are written without spaces)
+const RUNS = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{N}]/u
+const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// the word goes on past the edge: a letter or digit there, or one after - / . ("33" in "33-B", "12" in "12/3")
+const runs = (t: string, side: -1 | 1) => side < 0
+  ? RUNS.test(t.slice(-1)) || (/[-/.]/.test(t.slice(-1)) && RUNS.test(t.slice(-2, -1)))
+  : RUNS.test(t[0] ?? '') || (/[-/.]/.test(t[0] ?? '') && RUNS.test(t[1] ?? ''))
+
+// typedAt: where m has, word for word, what staff wrote in the unit box (section 17):
+// the whole of it, else its parts with a number ("Unit 33-B" for "Greenbelt Residences 33-B").
+// One word is not taken from a street's house number or name ("No. 12", "福原街65号", "12 Oak Close", "2nd Ave").
+function typedAt(m: string, ts: Tok[], typed: string | undefined, house: Piece[]): Piece[] {
+  const t = tidy(ascii(plain(typed ?? '')).trim())
+  if ([...t].length < 2) return []
+  const cn = hits(HOUSE, m)
+  const at = (w: string): Piece | null => {
+    const one = !/\s/.test(w)
+    const ok = [...m.matchAll(new RegExp(esc(w).replace(/\s+/g, '\\s*'), 'giu'))]
+      .map(x => ({ from: x.index!, to: x.index! + x[0].length }))
+      .filter(p => !(RUNS.test(m[p.from]) && runs(m.slice(Math.max(0, p.from - 2), p.from), -1)) && !(RUNS.test(m[p.to - 1]) && runs(m.slice(p.to, p.to + 2), 1)))
+      .filter(p => !one || (![...house, ...cn].some(h => meets(p, h)) && !ts.some((x, i) => x.from === p.from && streetNo(ts, i))))
+    // written twice ("12 Oak Close, flat 12"): the last
+    return ok.pop() ?? null
+  }
+  const whole = at(t)
+  if (whole) return [whole]
+  return t.split(/[\s,，;；、|]+/).filter(w => /\d/.test(w) && [...w].length >= 2).map(at).filter((p): p is Piece => !!p)
+}
+
+// streetNo: ts[i] is a street's house number: a street word follows it before any
+// building's name, or one is right before it ("Oak Close 12", "人民路 128")
+function streetNo(ts: Tok[], i: number): boolean {
+  for (let j = i + 1; j <= i + 3 && j < ts.length; j++) {
+    if (BUILDING.has(ts[j].w)) break
+    if (STREET.has(ts[j].w) || STREET_RE.test(ts[j].w) || /^[路街道巷弄号號]/.test(ts[j].w)) return true
+    if (ts[j].cut) break
+  }
+  const prev = i > 0 && !ts[i - 1].cut ? ts[i - 1].w : ''
+  return !!prev && (AREA.has(prev) || STREET.has(prev) || CN_STREET.test(prev))
 }
 
 // inStreet: the unit's number is in a place's own address ("6750 Ayala Avenue"):
