@@ -18,6 +18,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { buildingIn, buildingKey, splitUnit } from '../src/unitSplit.ts'
+import { golden, saved } from './unitgolden.mjs'
 
 const rows = JSON.parse(readFileSync(new URL('./fixtures/address-units-7lang.json', import.meta.url), 'utf8'))
 const gz = f => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/${f}`, import.meta.url))).toString('utf8'))
@@ -62,4 +63,12 @@ test('round 4: the building of each address, none in the units', () => {
   }
   assert.equal(buildingKey('Building E-23') === buildingKey('Building E-24'), false)
   assert.equal(buildingKey('Building 016'), buildingKey('16栋'))
+})
+
+// The back end's copy of the rules (internal/addrtext, docs/ADDRESS_PASTE_DESIGN.md Q1) is checked
+// against fixtures/unit-golden.json.gz; the browser still finds what is kept there. A rule changed:
+// change it in internal/addrtext/unit.go too, and write the file again (tests/unitgolden.mjs).
+test('the back end\'s copy finds what the browser finds', () => {
+  const was = saved()
+  assert.deepEqual(golden(was.calls.map(c => c.slice(0, -1))), was)
 })

@@ -4,7 +4,8 @@ package app
 // address (docs/MANUAL_ADDRESS_DESIGN.md): the location the customer sent
 // the store in its chat (§6, Q6), and a short Google Maps link the customer
 // pasted, opened on the server once (§6, Q5). Links of every other kind,
-// coordinates and Plus Codes are read in the browser (web/src/mapLinks.ts).
+// coordinates and Plus Codes are read with the pasted message (map_links.go,
+// docs/ADDRESS_PASTE_DESIGN.md).
 
 import (
 	"context"

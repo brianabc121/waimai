@@ -16,12 +16,17 @@ import { dialOf, e164, phoneOk as validPhone, prettyPhone, SAMPLE, splitPhone } 
 import { extend, t } from '../i18n'
 import { mallSpot } from '../mall'
 import { mapsKey, metresBetween } from '../maps'
-import { parsePaste } from '../pasteParse'
+import { nothing, noteWith, PASTE_MAX, pointOf, retype, unsure, type PasteForce, type PasteKind, type PasteResult } from '../paste'
+import { readPaste, unicode } from '../pasteAsk'
+import { hintPlace } from '../addressSuggest'
+import type { Place } from '../maps'
+import type { AddressHint } from '../types'
 import { shrink } from '../photo'
 import { far } from '../placeList'
 import { northOf, type LatLng } from '../geo'
 import DialPicker from './DialPicker.vue'
 import PlacePicker from './PlacePicker.vue'
+import PasteSheet from './PasteSheet.vue'
 import type { Picked } from '../picked'
 
 const props = defineProps<{
@@ -220,32 +225,116 @@ function removePhoto() {
 }
 onBeforeUnmount(() => { if (photo.fresh) URL.revokeObjectURL(photo.url) })
 
-// ---- paste a message (section 9) ----
+// ---- paste a message (section 9; docs/ADDRESS_PASTE_DESIGN.md section 5) ----
+// The server reads it (Q2: no rules of its own here); what it found fills the
+// form at once, and the sheet shows the message in colour, the parts to be
+// told what they are, and the places it may be.
 const pasteOpen = ref(false), pasteText = ref('')
-// got: what the last paste filled in, marked "已识别" until changed by hand
-const got = reactive({ name: false, phone: false, unit: false, note: false })
+// got: what the last paste filled in, marked "已识别" until changed by hand;
+// check: the ones the rules are not sure of ("请核对")
+const got = reactive({ place: false, name: false, phone: false, unit: false, note: false })
+const check = reactive({ place: false, name: false, phone: false, unit: false, note: false })
+// res: the last answer, for the text read (read); kinds: the parts the customer said the kind of
+const res = ref<PasteResult | null>(null), read = ref(''), kinds = ref<PasteForce[]>([])
+const sheet = ref(false), reading = ref(false), pasteMiss = ref(false)
+// the boxes the customer filled in and chose to keep over what was pasted
+let keep = new Set<string>()
+let readSeq = 0
 async function paste() {
   let text = ''
   try { text = await navigator.clipboard.readText() } catch { /* not allowed: the box instead */ }
-  if (text.trim()) { pasteText.value = text; readPaste() } else pasteOpen.value = true
+  if (text.trim()) { pasteText.value = text; void readPasted() } else pasteOpen.value = true
 }
-function readPaste() {
-  const r = parsePaste(pasteText.value, dial.value)
-  const now = { name: f.contact_name.trim(), phone: f.phone.trim() ? e164(dial.value, f.phone) : '', unit: f.unit.trim(), note: f.note.trim() }
-  const found = { name: r.name, phone: r.phone, unit: r.unit, note: r.note }
-  // what was filled in already is only replaced when the customer says so
-  const clash = (Object.keys(found) as (keyof typeof found)[]).filter(k => found[k] && now[k] && now[k] !== found[k])
-  const replace = !clash.length || confirm(t('af.p.replace', { what: clash.map(k => t('af.p.' + k)).join(t('af.c.and')) }))
-  const take = (k: keyof typeof found) => !!found[k] && (!now[k] || replace)
+// readPasted reads the box anew; again reads the same text with the kinds said.
+async function readPasted(again = false) {
+  if (reading.value) return
+  const text = again ? read.value : await unicode(pasteText.value)
+  if (!text.trim()) return
+  if (!again) { kinds.value = []; keep = new Set() }
+  const n = ++readSeq
+  reading.value = true; pasteMiss.value = false
+  try {
+    const at = f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : start.value ? { lat: start.value.lat, lng: start.value.lng } : {}
+    const r = await readPaste(text, { slug: props.slug, country: props.country, kinds: kinds.value, ...at })
+    if (n !== readSeq) return
+    read.value = text; res.value = r
+    fillFrom(r, again)
+  } catch (e) {
+    if (n !== readSeq) return
+    pasteOpen.value = true; pasteText.value = again ? read.value : pasteText.value
+    say(e instanceof ApiError && e.code === 'RATE_LIMITED' ? t('af.p.often') : t('af.p.failed'), true)
+  } finally { if (n === readSeq) reading.value = false }
+}
+function fillFrom(r: PasteResult, again: boolean) {
+  if (nothing(r)) {
+    // nothing found: the text stays in the box, to be changed and read again (section 6)
+    pasteOpen.value = true; pasteText.value = read.value; pasteMiss.value = true; sheet.value = false
+    return
+  }
+  const addr = r.fields.address?.v ?? ''
+  // no map: the address goes into the address box as it is (P9)
+  const found = { place: hasMap.value === false ? addr : '', name: r.fields.name?.v ?? '', phone: r.fields.phone?.v ?? '', unit: r.fields.unit?.v ?? '', note: noteWith(r, t('af.p.alt')) }
+  const now = { place: hasMap.value === false ? f.place_name.trim() : '', name: f.contact_name.trim(), phone: f.phone.trim() ? e164(dial.value, f.phone) : '', unit: f.unit.trim(), note: f.note.trim() }
+  const keys = Object.keys(found) as (keyof typeof found)[]
+  // what the customer filled in is only replaced when they say so, asked once a paste
+  if (!again) {
+    const clash = keys.filter(k => found[k] && now[k] && now[k] !== found[k] && !got[k])
+    if (clash.length && !confirm(t('af.p.replace', { what: clash.map(k => t('af.p.' + k)).join(t('af.c.and')) }))) keep = new Set(clash)
+  }
+  const doubt = unsure(r)
+  if (doubt.has('address')) doubt.add('place')
   const done: string[] = []
-  if (take('name')) { f.contact_name = r.name; if (r.title) f.title = r.title; got.name = true; miss.name = false; done.push(t('af.p.name')) }
-  if (take('phone')) { setPhone(r.phone); got.phone = true; done.push(t('af.p.phone')) }
-  if (take('unit')) { f.unit = r.unit; got.unit = true; miss.unit = false; done.push(t('af.p.unit')) }
-  if (take('note')) { f.note = r.note; got.note = true; extraOpen.value = true; done.push(t('af.p.note')) }
+  for (const k of keys) {
+    if (keep.has(k)) continue
+    if (!found[k]) {
+      // read again without it: what the paste had put there goes
+      if (got[k]) { if (k === 'place') f.place_name = ''; else if (k === 'name') f.contact_name = ''; else if (k === 'phone') f.phone = ''; else if (k === 'unit') f.unit = ''; else f.note = ''; got[k] = false; check[k] = false }
+      continue
+    }
+    if (k === 'place') { f.place_name = found.place.slice(0, 200); f.place_id = ''; miss.place = false }
+    else if (k === 'name') { f.contact_name = found.name.slice(0, 80); const ti = r.fields.name?.title; if (ti === 'mr' || ti === 'ms') f.title = ti; miss.name = false }
+    else if (k === 'phone') setPhone(found.phone)
+    else if (k === 'unit') { f.unit = found.unit.slice(0, 100); miss.unit = false }
+    else { f.note = found.note.slice(0, 300); extraOpen.value = true }
+    got[k] = true; check[k] = doubt.has(k)
+    done.push(t('af.p.' + k))
+  }
   pasteOpen.value = false; pasteText.value = ''
-  say(done.length ? t('af.p.done', { what: done.join(t('af.c.and')) }) : t('af.p.nothing'))
-  // the address is never placed by itself: it is looked up, and the customer picks
-  if (r.address && hasMap.value) void searchAgain(r.address, t('af.p.found'))
+  const told = [r.cut ? t('af.p.cut', { n: PASTE_MAX }) : '', again ? '' : done.length ? t('af.p.done', { what: done.join(t('af.c.and')) }) : t('af.p.no_fields')].filter(Boolean)
+  if (told.length) say(told.join(t('af.p.then')))
+  // a map link or coordinates: the pin is put there, to be confirmed (5.6)
+  const point = pointOf(r)
+  if (point && hasMap.value) {
+    sheet.value = false
+    void goTo({ label: r.fields.point?.name || addr || `${point[0].toFixed(5)}, ${point[1].toFixed(5)}`, at: point }, t('af.p.from_link'))
+    return
+  }
+  sheet.value = true
+}
+// a part said to be another kind: the whole message is read again
+function retyped(at: [number, number], k: PasteKind, asIs: boolean) {
+  kinds.value = retype(kinds.value, read.value, at, k, asIs)
+  void readPasted(true)
+}
+// the map, the pin on a place (a place of the book, the map link)
+async function goTo(p: Place, why = '') {
+  pick()
+  await nextTick()
+  picker.value?.goTo(p, why)
+}
+function pastePlace(h: AddressHint) {
+  sheet.value = false
+  const p = hintPlace(h)
+  if (p.at) void goTo(p, t('af.p.check_pin'))
+}
+// one of the customer's own addresses: that one is used, no second copy (Q5)
+function useSaved(x: Address) {
+  sheet.value = false
+  emit('saved', x)
+}
+function pasteSearch() {
+  sheet.value = false
+  void searchAgain(res.value?.fields.address?.v ?? '', t('af.p.found'))
 }
 
 // ---- saving ----
@@ -316,16 +405,23 @@ extend({
   'af.p.title': ['粘贴文本，自动识别联系人和地址', 'Paste a message: we fill in the name, number and address'],
   'af.p.paste': ['粘贴', 'Paste'], 'af.p.read': ['识别', 'Fill in'], 'af.p.clear': ['清空', 'Clear'],
   'af.p.ph': ['例如：陈志明 0917 555 0123\nAsten Residences Tower 2，12 楼 1203 室', 'e.g. Lisa Wong 0917 555 0123\nAsten Residences Tower 2, Unit 1203'],
-  'af.p.name': ['联系人', 'name'], 'af.p.phone': ['手机号', 'number'], 'af.p.unit': ['门牌号', 'unit'], 'af.p.note': ['骑手备注', 'rider note'],
-  'af.p.done': ['已识别：{what}', 'Filled in: {what}'], 'af.p.nothing': ['没有认出联系人、手机号或门牌号', 'No name, number or unit found in it'],
+  'af.p.place': ['地址', 'address'], 'af.p.name': ['联系人', 'name'], 'af.p.phone': ['手机号', 'number'], 'af.p.unit': ['门牌号', 'unit'], 'af.p.note': ['骑手备注', 'rider note'],
+  'af.p.done': ['已识别：{what}', 'Filled in: {what}'],
+  'af.p.nothing': ['没认出联系人、手机号和地址。可以改一改再点“识别”，或者直接在上面填', 'No name, number or address found. Change the text and read it again, or fill in the form above.'],
+  'af.p.no_fields': ['没认出联系人、手机号和门牌号', 'No name, number or unit found in it'],
+  'af.p.failed': ['识别失败，请重试', 'Could not read it. Please try again.'], 'af.p.often': ['识别得太频繁了，请稍等一下再试', 'Too many in a row. Wait a moment and try again.'],
+  'af.p.cut': ['只识别了前 {n} 个字', 'Only the first {n} characters were read'], 'af.p.then': ['；', '. '],
+  'af.p.alt': ['备用电话', 'Other number:'], 'af.p.reading': ['识别中', 'Reading'], 'af.p.again': ['查看识别结果', 'See what we found'],
+  'af.p.from_link': ['图钉放在了你粘贴的地图链接的位置，请看一眼再确认', 'The pin is where the map link you pasted says. Have a look, then confirm.'],
+  'af.p.check_pin': ['从粘贴的文字里找到这个地点，请看一眼再确认', 'Found from the pasted message. Have a look, then confirm.'],
   'af.p.replace': ['已经填了{what}，要换成粘贴里的吗？', 'Replace the {what} you filled in with the pasted one?'],
   'af.p.found': ['从粘贴的文字里找到这个地址，请点选一条', 'From the pasted message: pick the right place'],
-  'af.got': ['已识别', 'Filled in'],
+  'af.got': ['已识别', 'Filled in'], 'af.check': ['请核对', 'Check this'],
 })
 </script>
 
 <template>
-  <div class="aform" :class="{ picking, wide: !!hasMap }" data-testid="address-form">
+  <div class="aform" :class="{ picking, wide: !!hasMap, sheeted: sheet && !!res }" data-testid="address-form">
     <div class="af-main">
       <div class="af-head">
         <button class="af-back" :aria-label="t('back')" data-testid="address-back" @click="emit('close')">
@@ -364,14 +460,15 @@ extend({
           </button>
           <label v-else-if="hasMap === false" :ref="el => rowsEl.place = el as HTMLElement" class="af-row" :class="{ miss: miss.place }">
             <span class="l">{{ t('af.l.place') }}<i class="req">*</i></span>
-            <span class="v"><input v-model="f.place_name" maxlength="200" autocomplete="street-address" :placeholder="t('ad.f.street_ph')" data-testid="af-street" @input="f.place_id = ''; miss.place = false" />
+            <span class="v"><span class="line"><input v-model="f.place_name" maxlength="200" autocomplete="street-address" :placeholder="t('ad.f.street_ph')" data-testid="af-street" @input="f.place_id = ''; miss.place = false; got.place = false" />
+                <i v-if="got.place" class="got" :class="{ chk: check.place }" data-testid="af-got-place">{{ t(check.place ? 'af.check' : 'af.got') }}</i></span>
               <span v-if="miss.place" class="err">{{ t('af.e.place') }}</span></span>
           </label>
           <label :ref="el => rowsEl.unit = el as HTMLElement" class="af-row" :class="{ miss: miss.unit }">
             <span class="l">{{ t('af.l.unit') }}<i class="req">*</i></span>
             <span class="v">
               <span class="line"><input ref="unitInput" v-model="f.unit" maxlength="100" :placeholder="t('af.unit_ph')" data-testid="af-unit" @input="miss.unit = false; got.unit = false" />
-                <i v-if="got.unit" class="got" data-testid="af-got-unit">{{ t('af.got') }}</i></span>
+                <i v-if="got.unit" class="got" :class="{ chk: check.unit }" data-testid="af-got-unit">{{ t(check.unit ? 'af.check' : 'af.got') }}</i></span>
               <span v-if="miss.unit" class="err">{{ t('af.e.unit') }}</span>
               <span v-else-if="!f.unit.trim()" class="remind" data-testid="af-unit-remind">{{ t('af.unit_remind') }}</span>
             </span>
@@ -384,7 +481,7 @@ extend({
                 <input id="af-name" v-model="f.contact_name" maxlength="80" :autocomplete="peopleShown ? 'off' : 'name'" :placeholder="t('af.name_ph')" data-testid="af-name"
                   role="combobox" :aria-expanded="peopleShown" aria-controls="af-people"
                   @focus="focusOn('name')" @blur="focus = ''" @keydown="keys" @input="miss.name = false; got.name = false" />
-                <i v-if="got.name" class="got" data-testid="af-got-name">{{ t('af.got') }}</i>
+                <i v-if="got.name" class="got" :class="{ chk: check.name }" data-testid="af-got-name">{{ t(check.name ? 'af.check' : 'af.got') }}</i>
                 <span class="af-titles">
                   <label v-for="x in titles" :key="x" class="dot" :class="{ on: f.title === x }"><input v-model="f.title" type="radio" name="af-title" :value="x" /><i></i>{{ t('ad.' + x) }}</label>
                 </span>
@@ -413,7 +510,7 @@ extend({
                 <input id="af-phone" v-model="f.phone" type="tel" inputmode="tel" maxlength="18" :autocomplete="phonesShown ? 'off' : 'tel-national'" :placeholder="SAMPLE[dial] ?? t('af.phone_ph')" data-testid="af-phone"
                   role="combobox" :aria-expanded="phonesShown" aria-controls="af-phones"
                   @focus="focusOn('phone')" @blur="focus = ''" @keydown="keys" @input="miss.phone = false; got.phone = false" />
-                <i v-if="got.phone" class="got" data-testid="af-got-phone">{{ t('af.got') }}</i>
+                <i v-if="got.phone" class="got" :class="{ chk: check.phone }" data-testid="af-got-phone">{{ t(check.phone ? 'af.check' : 'af.got') }}</i>
               </span>
               <span v-if="miss.phone" class="err">{{ phoneError() }}</span>
               <span class="hint" v-else-if="prefilled && dial === had?.dial && f.phone === had?.local">{{ t('ad.f.phone_hint') }}</span>
@@ -452,7 +549,7 @@ extend({
             <label class="af-row">
               <span class="l">{{ t('ad.f.note') }}</span>
               <span class="v"><span class="line"><input v-model="f.note" maxlength="300" :placeholder="t('ad.f.note_ph')" data-testid="af-note" @input="got.note = false" />
-                <i v-if="got.note" class="got" data-testid="af-got-note">{{ t('af.got') }}</i></span></span>
+                <i v-if="got.note" class="got" :class="{ chk: check.note }" data-testid="af-got-note">{{ t(check.note ? 'af.check' : 'af.got') }}</i></span></span>
             </label>
             <div class="af-row">
               <span class="l">{{ t('ad.f.photo') }}</span>
@@ -482,21 +579,27 @@ extend({
           <div class="af-paste-hd">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 4h6v3H9zM7 5.5H5.5v15h13v-15H17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M8.5 11h7M8.5 14.5h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
             <span class="grow">{{ t('af.p.title') }}</span>
-            <button v-if="!pasteOpen" type="button" class="af-hollow" data-testid="af-paste-btn" @click="paste">{{ t('af.p.paste') }}</button>
+            <button v-if="!pasteOpen" type="button" class="af-hollow" :class="{ fill: reading }" :disabled="reading" data-testid="af-paste-btn" @click="paste">
+              <i v-if="reading" class="spin"></i>{{ t(reading ? 'af.p.reading' : 'af.p.paste') }}</button>
           </div>
           <template v-if="pasteOpen">
-            <textarea v-model="pasteText" rows="3" :placeholder="t('af.p.ph')" data-testid="af-paste-text"></textarea>
+            <textarea v-model="pasteText" rows="3" :placeholder="t('af.p.ph')" data-testid="af-paste-text" @input="pasteMiss = false"></textarea>
+            <div v-if="pasteMiss" class="af-paste-miss" role="status" data-testid="af-paste-miss">{{ t('af.p.nothing') }}</div>
             <div class="af-paste-acts">
-              <button type="button" class="af-hollow plain" @click="pasteText = ''">{{ t('af.p.clear') }}</button>
-              <button type="button" class="af-hollow fill" :disabled="!pasteText.trim()" data-testid="af-paste-go" @click="readPaste">{{ t('af.p.read') }}</button>
+              <button type="button" class="af-hollow plain" @click="pasteText = ''; pasteMiss = false">{{ t('af.p.clear') }}</button>
+              <button type="button" class="af-hollow fill" :disabled="!pasteText.trim() || reading" data-testid="af-paste-go" @click="readPasted()">
+                <i v-if="reading" class="spin"></i>{{ t(reading ? 'af.p.reading' : 'af.p.read') }}</button>
             </div>
           </template>
+          <button v-else-if="res && !nothing(res)" type="button" class="af-paste-again" data-testid="af-paste-again" @click="sheet = true">{{ t('af.p.again') }} ›</button>
         </div>
         <button v-if="a" type="button" class="btn link danger" :disabled="busy" data-testid="af-delete" @click="remove">{{ t('ad.delete') }}</button>
       </div>
       <div class="af-foot">
         <button type="button" class="af-save" :disabled="busy" data-testid="af-save" @click="save">{{ busy ? t('ad.saving') : t('ad.save') }}</button>
       </div>
+      <PasteSheet v-if="sheet && res" :text="read" :result="res" :kinds="kinds" :busy="reading" :map="!!hasMap" :saved="a ? [] : book" :editing="a?.id ?? null"
+        @kind="retyped" @place="pastePlace" @use="useSaved" @search="pasteSearch" @close="sheet = false" />
     </div>
     <div class="af-map" v-if="hasMap && (opened || wideNow)">
       <PlacePicker ref="picker" :slug="slug" :currency="currency" :start="start" :name="f.place_name" :shop="shop" keepable kind="address" :resting="!picking"
@@ -512,7 +615,7 @@ extend({
 .aform { --af-bg: #f7f4ef; --af-card: #fffdfa; --af-line: #e8e1d6; --af-ink: #33241a; --af-soft: #8a7b6d;
   --af-tint: color-mix(in srgb, var(--brand) 8%, #f9ecd6);
   display: flex; height: 100%; min-height: 0; position: relative; background: var(--af-bg); color: var(--af-ink); }
-.af-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--af-bg); }
+.af-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--af-bg); position: relative; }
 .af-head { display: flex; align-items: center; padding: 14px 12px 12px; margin: 0 4px; border-bottom: 1px solid var(--af-line); flex: none; }
 .af-head b { flex: 1; text-align: center; margin-inline-end: 40px; font-size: 19px; letter-spacing: .04em; }
 .af-back { border: 0; background: none; width: 40px; height: 36px; display: grid; place-items: center; cursor: pointer; color: var(--af-ink); padding: 0; border-radius: 8px; }
@@ -626,6 +729,13 @@ extend({
 .af-hollow.plain { border-color: #cfc4b6; color: var(--af-ink); font-weight: 400; }
 .af-hollow.fill { background: var(--brand); color: #fff; }
 .af-hollow:disabled { opacity: .5; cursor: not-allowed; }
+.af-hollow.fill:disabled { opacity: .8; }
+.af-hollow .spin { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .45); border-top-color: #fff; margin-inline-end: 6px;
+  vertical-align: -1px; animation: af-spin .8s linear infinite; }
+@keyframes af-spin { to { transform: rotate(360deg); } }
+.af-paste-miss { background: #fff6dc; color: #7a5200; border-radius: 9px; padding: 8px 10px; font-size: 12.5px; line-height: 1.5; }
+.af-paste-again { justify-self: start; border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--brand); cursor: pointer; }
+.got.chk { background: #fff1cc; color: #8a5a00; }
 
 .af-foot { flex: none; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); margin: 0 4px; }
 .af-save { width: 100%; min-height: 52px; border: 0; border-radius: 26px; background: var(--brand); color: #fff; font-size: 17px; font-weight: 700; letter-spacing: .12em; cursor: pointer;
@@ -638,6 +748,8 @@ extend({
 .af-toast { position: absolute; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9; max-width: calc(100% - 32px); width: max-content;
   background: rgba(31, 35, 40, .92); color: #fff; font-size: 14px; padding: 9px 16px; border-radius: 10px; text-align: center; pointer-events: none; }
 .af-toast.bad { background: rgba(120, 24, 16, .94); }
+/* over the paste's result sheet: at the top, the places stay in sight */
+.aform.sheeted .af-toast { bottom: auto; top: 64px; }
 
 /* the map: over the form on a phone; on a wide screen it fills the box, the form over its left column */
 .af-map { display: none; position: absolute; inset: 0; z-index: 3; background: #fff; }

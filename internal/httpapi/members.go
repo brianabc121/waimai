@@ -21,7 +21,7 @@ func (s *Server) memberRoutes(auth *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/address-hints", s.addressHints)
 	auth.GET("/merchant/branches/:bid/chat-location", s.deskChatLocation)
 	auth.GET("/merchant/branches/:bid/desk-zones", s.deskZones)
-	auth.POST("/merchant/branches/:bid/map-link", s.mapLink)
+	auth.POST("/merchant/branches/:bid/address-parse", s.deskAddressParse)
 	auth.POST("/merchant/branches/:bid/staff-quotes", s.staffQuote)
 	auth.POST("/merchant/branches/:bid/staff-orders", s.staffOrder)
 }
@@ -105,22 +105,43 @@ func (s *Server) deskZones(c *gin.Context) {
 	}
 }
 
-// mapLink opens a short Google Maps link the customer sent and says the
-// link it stands for; the page reads the point from it.
-func (s *Server) mapLink(c *gin.Context) {
+// deskAddressParse reads what staff pasted into the order desk's address box
+// (docs/ADDRESS_PASTE_DESIGN.md section 7).
+func (s *Server) deskAddressParse(c *gin.Context) {
 	bid, ok := branchScope(c, pManual)
-	var in struct {
-		URL string `json:"url"`
-	}
+	var in app.PasteAsk
 	if !ok || !bind(c, &in) {
 		return
 	}
-	if !s.mapLinkLimit.allow(strconv.FormatInt(bid, 10)) {
-		fail(c, app.Err(http.StatusTooManyRequests, "RATE_LIMITED", "too many links, wait a moment"))
+	if !s.mayUseBrand(c, bid, in.BrandID) {
 		return
 	}
-	u, err := s.App.ExpandMapLink(c, in.URL)
-	reply(c, gin.H{"url": u}, err)
+	if !s.deskPasteLimit.allow(strconv.FormatInt(bid, 10)) {
+		fail(c, app.Err(http.StatusTooManyRequests, "RATE_LIMITED", "too many pastes, wait a moment"))
+		return
+	}
+	r, err := s.App.DeskParsePaste(c, bid, in)
+	reply(c, r, err)
+}
+
+// addressParse reads what a customer pasted on the new-address page
+// (docs/ADDRESS_PASTE_DESIGN.md section 5): ten a minute each.
+func (s *Server) addressParse(c *gin.Context) {
+	cu, err := s.customer(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var in app.PasteAsk
+	if !bind(c, &in) {
+		return
+	}
+	if !s.pasteLimit.allow(strconv.FormatInt(cu.ID, 10)) {
+		fail(c, app.Err(http.StatusTooManyRequests, "RATE_LIMITED", "too many pastes, wait a moment"))
+		return
+	}
+	r, err := s.App.ParsePaste(c, cu.ID, in)
+	reply(c, r, err)
 }
 
 // addressSuggest is public: the book's public places for a store (slug), or

@@ -59,9 +59,9 @@ type Server struct {
 	ships *answerCache
 	// shareLimit: news passed on, per address (review R26)
 	shareLimit *limiter
-	// mapLinkLimit: short map links a store asks the server to open, per store
-	// (docs/MANUAL_ADDRESS_DESIGN.md 14.2)
-	mapLinkLimit *limiter
+	// pasteLimit: pasted messages read (docs/ADDRESS_PASTE_DESIGN.md section
+	// 14), per customer; deskPasteLimit per store
+	pasteLimit, deskPasteLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
 	pages    *pageCache
@@ -84,9 +84,11 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		heavyLimit:   newLimiter(30, 15),
 		ships:        newAnswerCache(cfg.PageCacheSeconds),
 		shareLimit:   newLimiter(10, 20),
-		mapLinkLimit: newLimiter(20, 20),
-		template:     &pageTemplate{},
-		pages:        newPageCache(cfg.PageCacheSeconds),
+		pasteLimit:   newLimiter(10, 10),
+		// a store's staff, together
+		deskPasteLimit: newLimiter(60, 30),
+		template:       &pageTemplate{},
+		pages:          newPageCache(cfg.PageCacheSeconds),
 	}
 }
 
@@ -470,6 +472,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/stores/:slug/locate", s.limit(s.publicWrites), s.locate)
 	api.GET("/address-suggest", s.limit(s.mallLimit), s.addressSuggest)
 	api.POST("/address-book/:id/report", s.limit(s.publicWrites), s.reportBookAddress)
+	api.POST("/address-parse", s.limit(s.publicWrites), s.addressParse)
 	api.POST("/otp/request", s.limit(s.otpLimit), s.otpRequest)
 	api.POST("/otp/verify", s.limit(s.otpLimit), s.otpVerify)
 	api.GET("/customer/session", s.customerSession)

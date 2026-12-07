@@ -30,7 +30,11 @@ extend({
   // the unit typed in the address (docs/ADDRESS_UNIT_DESIGN.md)
   'mad.unit_got': ['已识别', 'Filled in'], 'mad.unit_mark': ['门牌，点一下取消', 'Unit number. Click to undo'],
   'mad.link_no_point': ['链接里没有坐标，请在下面的推荐里选', 'The link has no point: choose from the list below'],
-  'mad.link_opening': ['正在打开链接…', 'Opening the link…'],
+  // the message pasted, read by the server (docs/ADDRESS_PASTE_DESIGN.md §7)
+  'mad.reading': ['正在识别…', 'Reading…'], 'mad.paste_failed': ['识别失败，请重新粘贴', 'Could not read it. Paste it again.'],
+  'mad.paste_often': ['粘贴识别太频繁了，请稍等一下', 'Too many pastes in a row. Wait a moment.'],
+  'mad.alt': ['备用电话', 'Other number:'], 'mad.got.saved': ['会员存过的地址', 'the member’s saved address'],
+  'mad.member_saved': ['会员 {no} 存过这个地址', 'Member {no} saved this address'],
   // the rider's drop (§11)
   'mad.drop': ['上次骑手送到的地方离图钉 {d}', 'Last time the rider handed it over {d} from the pin'],
   'mad.use_drop': ['改用送达点', 'Use that spot'],

@@ -1,8 +1,9 @@
-# 整段识别改由后端负责 · 方案 v0.1
+# 整段识别改由后端负责 · 方案 v0.2
 
 > 2026-12-08 brian：“这里改为由后端负责识别，看看怎么设计合理。”
 > 这里指顾客端“新增收货地址”页最下面的“粘贴文本，自动识别联系人和地址”（[ADDRESS_PICK_DESIGN.md](ADDRESS_PICK_DESIGN.md) 第 9 节，Q11），商家“外卖下单”页把一整段粘进地址框时也用同一套拆法。
-> 本文只是方案，**确认前不写代码**。效果图在 [address-paste-screens/](address-paste-screens/)，原型在 [address-paste-prototype/](address-paste-prototype/)，图里的人名、号码、地址都是示意数据。
+> 2026-12-08 03:29 brian 在决定卡上选“全按推荐落实（Q1–Q11）”：分两批，每批一个 PR、CI 过了合并。第一批已实现，记录在第 18 节。
+> 效果图在 [address-paste-screens/](address-paste-screens/)，原型在 [address-paste-prototype/](address-paste-prototype/)，图里的人名、号码、地址都是示意数据。
 
 | 效果图 | 内容 |
 |---|---|
@@ -149,8 +150,8 @@
 ## 14. 技术方案（给开发看）
 
 **接口**
-- 顾客：`POST /address-parse`，要登录。请求 `{ text, slug?, lat?, lng? }`（店铺或地图位置，用来定国家和查附近）。限速：每人每分钟 10 次。
-- 店员：`POST /merchant/branches/:bid/address-parse`，请求 `{ text, brand_id }`，要有外卖下单权限。
+- 顾客：`POST /address-parse`，要登录。请求 `{ text, slug?, lat?, lng?, country?, kinds? }`（店铺或地图位置，用来定国家和查附近；`kinds` 是顾客点一段改的类型，`[{ "at": [from, to], "kind": "name|phone|address|unit|note|none" }]`）。限速：每人每分钟 10 次。
+- 店员：`POST /merchant/branches/:bid/address-parse`，请求 `{ text, brand_id, kinds? }`，要有外卖下单权限。限速：每店每分钟 60 次。
 - 回复：
   ```json
   {
@@ -169,20 +170,20 @@
     "cut": false
   }
   ```
-  `at` 是在原文里的位置（按字符算，前端标颜色用，上面的数字只是示意）；`point` 是地图链接或坐标认出的位置；`member` 只有店员接口有。
+  `at` 是在原文里的位置（按 UTF-16 算，和浏览器 `String.slice` 一样，前端标颜色用，上面的数字只是示意）；`point` 是地图链接或坐标认出的位置；`member` 只有店员接口有；`alt` 是其余号码；`n` 是读了多少字。
 
 **后端**
-- `internal/app/address_parse.go`：六步流程和接口。
-- `internal/app/address_unit.go`：门牌规则的 Go 版，从 `web/src/unitSplit.ts` 搬过来，和已有的 `address_building.go`（楼栋）、`dropUnit`（保存时去门牌）合在一起。Go 的正则不支持前后查看，照 `address_building.go` 的做法改成手写判断。
+- `internal/app/address_parse.go`：六步流程；`address_parse_book.go`：查地址库、会员和两个接口用的入口。
+- `internal/addrtext/`：门牌规则的 Go 版（实现时改了做法，见第 18 节）。
 - `internal/app/address_parse_words.go`：七种语言的标签词和称呼。
 - 号码：`normalizeE164` 加一个按店铺国家的版本（现在默认菲律宾 +63）。
-- 地图链接：把 `web/src/mapLinks.ts` 的认法搬到后端，短链接继续用 `desk_place.go` 里已有的解析。
+- 地图链接：把 `web/src/mapLinks.ts` 的认法搬到后端（`map_links.go`），短链接继续用 `desk_place.go` 里已有的解析。
 - 第二批：模型兜底走 `ai_gateway.go`，用途 `address_parse` 加进 `aiPrivate`；统计表 `address_parse_stats`（不存原文），反馈表 `address_parse_reports`（原文加密、7 天清理）。
 
 **前端**
 - 删掉 `web/src/pasteParse.ts` 和 `tests/pastetext.test.mjs`（测试改到 Go）。
 - `AddressForm.vue` 的 readPaste、`ManualOrderView.vue` 的 addrPaste 改调接口。
-- 新组件 `PasteResult.vue`：原文颜色标注、点一段改类型、地址库候选。
+- 新组件 `PasteSheet.vue`：原文颜色标注、点一段改类型、地址库候选。
 - 新文案 12 种语言。
 
 **测试**
@@ -218,3 +219,37 @@
 - 行政区划库（七个国家没有统一来源，用地址库代替）。
 - 图片识别（截图里的地址），以后可以接价目表识别那套。
 - 聊天里顾客发的地址一键“用这个地址下单”：接口做好后很容易接，单独出方案。
+
+## 18. 第一批实现记录（2026-12-08）
+
+**做了什么**
+- 后端两个接口（第 14 节），六步都在后端：标签七语、号码按店铺国家（手机号格式按国家核对，只认手机号；其余号码进 `alt`，前端写进骑手备注“备用电话”）、姓名称呼七语、地址楼栋门牌备注、地图链接/坐标/Plus Code、查地址库。
+- 顾客端（`AddressForm.vue` + 新的 `PasteSheet.vue`）：
+  - 点“粘贴”或“识别”，按钮转圈，3 秒没回就提示“识别失败，请重试”，文字留在框里，前端不留旧规则（Q2）。
+  - 结果一回来就填进各栏（已填过且不一样的先问一次“要不要换”），把握不大的标黄色“请核对”。
+  - 识别结果面板：原文按颜色标出，点一段弹出“姓名 / 手机号 / 地址 / 门牌 / 备注 / 不要”，选了马上带着 `kinds` 重新识别、重填；之前由粘贴填的栏，重新识别后没有了就清掉。
+  - 面板下面：“你存过一样的地址”（点了直接用那条，表单关掉、选中那条，不新建，Q5）、“地址库找到这些地点”（第一条对得上的标“最可能”；点一条地图图钉移过去，上面写“从粘贴的文字里找到这个地点，请看一眼再确认”）、“都不是？去搜索”。
+  - 粘贴里有地图链接或坐标：不出面板，直接打开地图、图钉放过去，写“图钉放在了你粘贴的地图链接的位置，请看一眼再确认”。
+  - 没配地图密钥：地址填进地址栏（P9）。什么都没认出：文字留在框里，提示可以改一改再识别。超过 1000 字：提示“只识别了前 1000 个字”。
+  - 关掉面板后，粘贴框下面有“查看识别结果”可以再打开。
+- 外卖下单页（`ManualOrderView.vue`）：粘进地址框的是多行、链接、坐标、Plus Code 或带 7 位以上数字时才交给后端（一行普通地址照常粘贴）；号码对上本品牌会员时称呼用会员资料的；会员存过一样的地址就直接选上那条和它的图钉，地址框下写“会员 000001 存过这个地址”（Q6）。
+- 删掉前端旧规则 `pasteParse.ts`、`mapLinks.ts` 和它们的测试；`POST /merchant/branches/:bid/map-link` 也不用了，一并删掉（短链接改在识别接口里打开）。
+- 12 种语言文案。
+
+**门牌规则怎么做到一份为准（Q1）**
+- 没有照方案在 `internal/app` 里手写一份，而是新建 `internal/addrtext` 包：用 `github.com/dlclark/regexp2`（支持前后查看，和 JS 正则写法一样）把 `unitSplit.ts` 一行一行搬过来，`jsre.go` 把 JS 正则里含义不同的写法（`\d`、`\s`、`\b`、`$`、`\p{Script=Han}`）翻译成 regexp2 里同样意思的，每个正则限时 250 毫秒。这样规则改动时两边可以逐行对照。
+- 逐条比对：`cd web && node tests/unitgolden.mjs --write` 用浏览器那份 `unitSplit.ts` 跑一遍，把结果写进 `web/tests/fixtures/unit-golden.json.gz`（四轮 36400 条 + 额外的调用）。`npm test` 检查浏览器那份还和文件一致，Go 的 `TestSameAsBrowser` 检查 Go 那份也和文件一致，两边任何一边改了规则没同步，CI 就红。
+- 后端识别时用 Go 这份；地址框打字时的金色高亮仍用浏览器那份（不用等后端）。
+
+**测试**
+- Go：粘贴测试集 1400 条（七种语言各 200，`internal/app/testdata/paste-7lang.json.gz`，生成脚本同目录 `paste-7lang.mjs`）全对；P1–P10 和原来前端的粘贴、地图链接测试全部搬到 Go；四轮 36400 条地址单独粘贴，不会被认出号码或姓名；接口测试 `internal/httpapi/address_parse_test.go`。
+- 这些大测试在 `-race` 下跳过（太慢，会超过 CI 的 75 分钟），CI 另加一步不带 `-race` 单独跑（“Address rules, whole test sets”）。
+- 前端：`web/tests/paste.test.mjs`（颜色分段、改类型、备用电话）。
+- e2e：`addresspick.cjs`（颜色、改类型、地址库“最可能”、地图链接、去搜索、“你存过”）、`manualaddress.cjs` 第 4b 步（会员存过的地址）。
+
+**我定的几处（brian 可以再改）**
+- 结果一回来就填表，不等顾客在面板里点地点；面板只负责看颜色、改类型和选地址。
+- “你存过”那条在修改已有地址时不出现（不能“用”自己）。
+- 地址库里和“你存过”同名的地点不再重复列。
+- 外卖下单页只在像“一整段消息”时才交给后端，一行地址照常粘贴，不打扰店员打字。
+

@@ -21,8 +21,8 @@ import type { Picked } from '../picked'
 import { googleMapsLink, joined, mapsKey, placeName as streetAt, suggestPlaces, type Place } from '../maps'
 import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
-import { findMapLink, readMapUrl } from '../mapLinks'
-import { asName, parsePaste } from '../pasteParse'
+import { noteWith, pointOf, type PasteResult } from '../paste'
+import { deskPaste, unicode } from '../pasteAsk'
 import { buildingIn, inStreet, keptUnit, splitUnit, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
 import UnitMark from './UnitMark.vue'
 import { titled } from '../addresses'
@@ -340,7 +340,7 @@ function clearMember() {
   resetUnit()
   Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '', pin: '' })
   stats.value = null; memberQ.value = ''; memberMsg.value = ''
-  wrongAddr.value = false; chatLoc.value = null
+  wrongAddr.value = false; chatLoc.value = null; pastedMember.value = 0
 }
 const now = ref(Date.now())
 const clock = window.setInterval(() => (now.value = Date.now()), 20000)
@@ -482,7 +482,7 @@ const keptFor = (typed: string, span: UnitSpan | null, line: string) =>
   typed === chosenLine ? (span && !inStreet(span.unit, line) ? span.unit : '') : keptUnit(typed, span, line)
 function lineInput() {
   // a typed address is no longer where the pin is
-  f.lat = f.lng = null; f.placeId = ''; f.pin = ''
+  f.lat = f.lng = null; f.placeId = ''; f.pin = ''; pastedMember.value = 0
   if (!keepsName(lineFree.value, f.placeName)) f.placeName = ''
   gq.list = []; gq.asked = ''; gq.weak = false; hintAt.value = -1
   clearTimeout(hintTimer); clearTimeout(autoTimer)
@@ -652,49 +652,57 @@ function useDrop(h: AddressHint) {
   Object.assign(f, { lat: h.drop_lat ?? f.lat, lng: h.drop_lng ?? f.lng, placeId: '', pin: 'rider' })
 }
 
-// §6: what staff paste into the address box. A location (a map link, coordinates, a
-// Plus Code) puts the pin there; a whole message also gives the name, number, unit and note.
+// §6: what staff paste into the address box is read by the server, the same
+// reading as a customer's (docs/ADDRESS_PASTE_DESIGN.md §7): a location (a map
+// link, coordinates, a Plus Code) puts the pin there; a whole message also gives
+// the name, number, unit and note; a number of the brand's member gives the
+// member's name, and an address of theirs the same as the one pasted is chosen
+// with its pin (Q6). A plain line pasted is just the address, as typed.
 const pasting = ref(false)
+// pastedMember: the member whose saved address the paste chose ("会员 100023 存过这个地址")
+const pastedMember = ref(0)
+// a message, not an address: more than one line, a link, coordinates, a Plus Code or a number
+const aMessage = (s: string) => /\n|https?:\/\/|-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}|[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,}|(?:\d[\s.-]?){7,}/i.test(s.trim())
 async function addrPaste(e: ClipboardEvent) {
-  if (service.value !== 'delivery') return
+  if (service.value !== 'delivery' || pasting.value) return
   const text = e.clipboardData?.getData('text') ?? ''
-  const found = findMapLink(text, shopAt.value)
-  if (!found && !text.includes('\n')) return
+  if (!aMessage(text)) return
   e.preventDefault()
-  const got: string[] = []
-  const p = parsePaste(found ? found.rest : text, dial.value)
-  // the link says where: a lone line like "王小姐" is who, not the address
-  const who = found && p.address && !p.name ? asName(p.address) : null
-  if (who) Object.assign(p, who, { address: '' })
-  if (p.phone && !f.phone.trim()) { const sp = splitPhone(p.phone); f.phone = sp && sp.dial === dial.value ? sp.local : p.phone; got.push(t('mad.got.phone')) }
-  if (p.name && !f.name.trim()) { f.name = titled(p.name, p.title || undefined); got.push(t('mad.got.name')) }
-  // a unit with the address stays in it, marked, and goes into the unit box from there (§5)
-  const unitIn = !!p.unit && !!p.address
-  if (p.unit && (unitIn || !f.unit.trim())) { if (!unitIn) f.unit = p.unit.slice(0, 100); got.push(t('mad.got.unit')) }
-  if (p.note && !f.addrNote.trim()) f.addrNote = p.note.slice(0, 300)
-  if (p.address) { f.line = unitIn ? withUnit(inStreet(p.unit, p.address) ? '' : p.unit, p.address) : p.address.slice(0, 300); f.placeName = ''; f.placeId = '' }
-  let at = found?.at, name = found?.name ?? ''
-  if (found?.short) {
-    pasting.value = true
-    try {
-      const r = await post<{ url: string }>(`${base}/map-link`, { url: found.short })
-      const g = readMapUrl(r.url)
-      at = g?.at; name = g?.name ?? ''
-    } catch { /* said below */ }
+  pasting.value = true
+  let r: PasteResult
+  try { r = await deskPaste(bid, await unicode(text), brandPick.value) } catch (x) {
     pasting.value = false
-  }
-  if (at) {
-    f.line = p.address ? f.line : ''
-    await pinTo(at, 'paste', name)
-    got.unshift(t(found?.plus ? 'mad.got.plus' : found?.link ? 'mad.got.link' : 'mad.got.point'))
-  } else if (found) {
-    // a link with only a name: look it up, for staff to choose (§6)
-    f.lat = f.lng = null; f.pin = ''
-    if (!p.address && name) f.line = name.slice(0, 300)
-    flash(t('mad.link_no_point'))
-    void nextTick(() => { document.querySelector<HTMLTextAreaElement>('[data-testid=mo-address]')?.focus(); lineInput() })
+    flash(t(x instanceof ApiError && x.code === 'RATE_LIMITED' ? 'mad.paste_often' : 'mad.paste_failed'))
     return
-  } else if (p.address) lineInput()
+  }
+  pasting.value = false
+  const fl = r.fields, got: string[] = []
+  if (fl.phone?.v && !f.phone.trim()) { const sp = splitPhone(fl.phone.v); f.phone = sp && sp.dial === dial.value ? sp.local : fl.phone.v; got.push(t('mad.got.phone')) }
+  if (fl.name?.v && !f.name.trim()) { f.name = fl.name.by === 'member' && r.member?.name ? r.member.name : titled(fl.name.v, fl.name.title || undefined); got.push(t('mad.got.name')) }
+  const addr = fl.address?.v ?? '', unit = fl.unit?.v ?? ''
+  // a unit with the address stays in it, marked, and goes into the unit box from there (§5)
+  const unitIn = !!unit && !!addr
+  if (unit && (unitIn || !f.unit.trim())) { if (!unitIn) f.unit = unit.slice(0, 100); got.push(t('mad.got.unit')) }
+  const note = noteWith(r, t('mad.alt'))
+  if (note && !f.addrNote.trim()) f.addrNote = note.slice(0, 300)
+  if (addr) { resetUnit(); f.line = unitIn ? withUnit(inStreet(unit, addr) ? '' : unit, addr) : addr.slice(0, 300); f.placeName = ''; f.placeId = ''; f.lat = f.lng = null; f.pin = '' }
+  const at = pointOf(r), point = fl.point
+  if (at) {
+    f.line = addr ? f.line : ''
+    await pinTo(at, 'paste', point?.name ?? '')
+    got.unshift(t(point?.plus ? 'mad.got.plus' : point?.link ? 'mad.got.link' : 'mad.got.point'))
+  } else if (point) {
+    // a link with only a name, or one that could not be opened: look it up, for staff to choose (§6)
+    f.lat = f.lng = null; f.pin = ''
+    if (!addr && point.name) f.line = point.name.slice(0, 300)
+    flash(t('mad.link_no_point'))
+    void nextTick(() => { addrBox.value?.focus(); lineInput() })
+    return
+  } else if (r.member?.saved && r.places?.[0]) {
+    useHint(r.places[0])
+    pastedMember.value = r.member.no
+    got.push(t('mad.got.saved'))
+  } else if (addr) void nextTick(() => { addrBox.value?.focus(); lineInput() })
   if (got.length) flash(t('mad.got', { s: got.join(t('mad.sep')) }))
 }
 
@@ -1207,7 +1215,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                     @mousedown.prevent @click="f.lat == null && $event.preventDefault()">{{ t('vo.view') }}</a>
                   <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :spans="uspan.spans" :title="t('mad.unit_mark')" @cancel="notUnit()" />
                 </div>
-                <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.link_opening') }}</div>
+                <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.reading') }}</div>
                 <div v-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">
                   <b class="nc-h">⚠ {{ t('mad.new_title') }}</b>
                   <button v-if="chatLoc" type="button" class="btn primary small nc-chat" data-testid="mo-use-chat" @click="useChat">📍 {{ t('mad.use_chat', { n: chatAgo }) }}</button>
@@ -1220,6 +1228,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   <template v-if="tooFar && fromShop != null">⚠ {{ t('mad.far', { d: fmtDist(fromShop) }) }}</template>
                   <template v-else-if="outZone">⚠ {{ t('mad.out_fee') }}</template>
                   <template v-else-if="f.pin === 'compound' && building">📍 {{ t('mad.pinned_compound', { b: building }) }}</template>
+                  <span v-else-if="pastedMember" data-testid="mo-member-saved">📍 {{ t('mad.member_saved', { no: pad(pastedMember) }) }}</span>
                   <template v-else>📍 {{ t('vo.pinned') }}</template>
                 </div>
                 <label class="inp" :class="{ ask: askUnit }"><input v-model="f.unit" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" @blur="unitDone" />

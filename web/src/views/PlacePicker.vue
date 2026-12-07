@@ -83,6 +83,7 @@ onBeforeUnmount(() => { clearTimeout(settleTimer); clearTimeout(typeTimer) })
 // orders from a store in Manila to an address in New York.
 let scoped: Scope | null = null
 async function mapReady() {
+  if (waiting) { const w = waiting; waiting = null; map.value?.setView({ center: w, zoom: Math.max(17, map.value.view.zoom) }) }
   moved()
   if (!props.shop || !map.value) return
   scoped = await storeScope(props.shop, p => map.value?.resolve(p) ?? Promise.resolve(null))
@@ -220,6 +221,7 @@ let mineLoaded = false
 function openSearch() {
   if (searching.value) return
   searching.value = true
+  told.value = ''
   if (!mineLoaded && kind.value === 'address' && customer.phone) {
     mineLoaded = true
     listAddresses().then(r => {
@@ -271,7 +273,25 @@ async function openSearchWith(text: string, note = '') {
   input.value?.focus()
   onType()
 }
-defineExpose({ openSearchWith })
+// goTo takes the pin to a place found elsewhere (a pasted message: a place
+// of the book, a map link), listed first and chosen, to be looked at once and
+// confirmed (docs/ADDRESS_PASTE_DESIGN.md 5.4, 5.6); why is said over the list.
+let waiting: LatLng | null = null
+function goTo(p: Place, why = '') {
+  if (!p.at) return
+  if (searching.value) closeSearch()
+  kept = { label: p.label, detail: p.detail, id: p.id, book: p.book, popular: p.popular }
+  pickedUnit = ''
+  told.value = why
+  if (!map.value) { waiting = p.at; return }
+  const c = map.value.view.center
+  if (c && Math.abs(p.at[0] - c[0]) < 1e-7 && Math.abs(p.at[1] - c[1]) < 1e-7) { void around(p.at); return }
+  following = false
+  map.value.setView({ center: p.at, zoom: Math.max(17, map.value.view.zoom) })
+}
+// told: why the pin is where it is ("the map link you pasted"), until it is confirmed or searched
+const told = ref('')
+defineExpose({ openSearchWith, goTo })
 // A place picked in the search: back to the map, the pin on it (6.4).
 async function pickFound(p: Place) {
   const typed = q.value, span = qspan.value
@@ -332,6 +352,7 @@ async function done() {
     out.region = await (map.value?.resolve(p) ?? Promise.resolve(null)).catch(() => null)
     resolving.value = false
   }
+  told.value = ''
   emit('done', out, terms.value)
 }
 function back() { if (searching.value) closeSearch(); else emit('close') }
@@ -418,6 +439,7 @@ extend({
           <span>{{ t('adp.tip') }}</span>
         </div>
         <div v-if="note" class="banner warn small pk-note">{{ note }}</div>
+        <div v-if="told" class="pk-told" data-testid="pin-told">{{ told }}</div>
         <template v-if="slug">
           <div v-if="failed" class="pk-terms out">{{ t('pp.failed') }} <button class="btn link" @click="at && check(at)">{{ t('retry') }}</button></div>
           <div v-else-if="!terms" class="pk-terms muted">{{ t('pp.checking') }}</div>
@@ -569,6 +591,7 @@ extend({
   color: var(--red-deep); font-size: 12.5px; line-height: 1.4; }
 .pk-tip.flat { margin: 0; border-radius: 0; }
 .pk-note { margin: 6px 12px 0; }
+.pk-told { flex: none; margin: 6px 12px 0; padding: 7px 11px; border-radius: 9px; font-size: 12.5px; line-height: 1.4; background: #fff6dc; color: #7a5200; border: 1px solid #f0d58c; }
 .pk-terms { flex: none; margin: 6px 12px 0; padding: 7px 11px; border-radius: 9px; font-size: 12.5px; display: grid; gap: 2px; }
 .pk-terms.in { background: #e6f2ea; color: #2f7d4f; }
 .pk-terms.out { background: var(--bad-soft); color: var(--bad); }
