@@ -43,3 +43,24 @@ func TestDropUnit(t *testing.T) {
 		}
 	}
 }
+
+// docs/ADDRESS_UNIT_DESIGN.md section 19: separators left over where a unit was taken out do not go into the book.
+func TestCleanLine(t *testing.T) {
+	for _, c := range []struct{ line, want string }{
+		{"杭州市拱墅区 : : 松雪街41号", "杭州市拱墅区: 松雪街41号"},
+		{"越杉大道15巷202號 / / 臺中市西區", "越杉大道15巷202號 / 臺中市西區"},
+		{"臺中市西區，，南汀街4段380號", "臺中市西區，南汀街4段380號"},
+		{"123 Main St, , Springfield", "123 Main St, Springfield"},
+		{"… 臺北市中山區青鳶路 689號", "臺北市中山區青鳶路 689號"},
+		{"臺北市中山區雲舟南路（606號） |", "臺北市中山區雲舟南路（606號）"},
+		// one separator each: as they were
+		{"人民路12/3号", "人民路12/3号"},
+		{"万科城5-1-302", "万科城5-1-302"},
+		{"#172 Sable Oak Way, Austin, TX", "#172 Sable Oak Way, Austin, TX"},
+		{"Trump Tower, Kalayaan Ave", "Trump Tower, Kalayaan Ave"},
+	} {
+		if got := cleanLine(c.line); got != c.want {
+			t.Errorf("cleanLine(%q) = %q, want %q", c.line, got, c.want)
+		}
+	}
+}

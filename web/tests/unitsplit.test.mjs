@@ -328,7 +328,7 @@ test('the units of the seven languages', () => {
     ['CN', '成都市武侯区松枕路门牌281/5号，B座10楼1012/6号房', 'B座10楼1012/6号房', '成都市武侯区松枕路门牌281/5号'],
     ['TW', '臺中市西區雲岬街5巷255號（A梯11層1117室）', 'A梯11層1117室', '臺中市西區雲岬街5巷255號'],
     ['TW', '臺北市中山區 １０４槐津路１６巷４８９號，地下９層２３０９號車位', '地下9層2309號車位', '臺北市中山區 104槐津路16巷489號'],
-    ['TW', '臺北市中山區，221號辦公室，棲風产業園', '221號辦公室', '臺北市中山區，棲風产業園'],
+    ['TW', '臺北市中山區，221號辦公室，棲風产業園', '221號辦公室', '臺北市中山區棲風产業園'],
     ['CN', '成都市武侯区青檐路348E号，2402室-E', '2402室-E', '成都市武侯区青檐路348E号'],
     ['TW', '臺中市西區榆溪東路6段209號；卸貨區7號月臺', '卸貨區7號月臺', '臺中市西區榆溪東路6段209號'],
     ['CN', '北京市朝阳区清杉街 0401号灯桥大厦，820号商铺', '820号商铺', '北京市朝阳区清杉街 0401号灯桥大厦'],
@@ -497,10 +497,69 @@ test('second round: a unit and a note written apart are both marked', () => {
   assert.deepEqual(r.spans.map(x => 'Room 2306 | 419 Red Robin Road, Chicago, IL | rear loading bay'.slice(x.from, x.to)), ['Room 2306', 'rear loading bay'])
   // a click on either mark says both are not a unit (the box skips the unit and its parts)
   assert.equal(splitUnit('Room 2306 | 419 Red Robin Road, Chicago, IL | rear loading bay', { country: 'US', skip: [r.unit, ...r.parts].map(x => x.toLowerCase()) }), null)
-  assert.deepEqual(pair('TW', '臺中市西區，615室，南汀街4段380號 | 東側外送櫃'), ['615室，東側外送櫃', '臺中市西區，南汀街4段380號'])
+  assert.deepEqual(pair('TW', '臺中市西區，615室，南汀街4段380號 | 東側外送櫃'), ['615室，東側外送櫃', '臺中市西區南汀街4段380號'])
   // next to each other: one
   assert.equal(splitUnit('人民路12号3楼 | 门口', { country: 'CN' }).spans.length, 1)
   // a place chosen: both stay in front of it
   const s = 'Room 2306 | 419 Red Robin Road, Chicago | rear loading bay'
   assert.equal(keptUnit(s, splitUnit(s, { country: 'US' }), '419 Red Robin Road, Chicago'), 'Room 2306, rear loading bay')
+})
+
+// 19. brian's third round (14000 addresses, docs/ADDRESS_UNIT_DESIGN.md section 19)
+test('third round: a unit taken from between two parts leaves no separator behind', () => {
+  // what went into the address book as "杭州市拱墅区:: 松雪街41号"
+  assert.deepEqual(pair('CN', '杭州市拱墅区 : 3314号办公室 : 松雪街41号'), ['3314号办公室', '杭州市拱墅区松雪街41号'])
+  assert.deepEqual(pair('TW', '新北市 | 1780室 | 板橋區 / 西門快遞櫃 / 露梅西街458號'), ['1780室，西門快遞櫃', '新北市板橋區露梅西街458號'])
+  assert.deepEqual(pair('US', '123 Main St | Room 5 | Springfield'), ['Room 5', '123 Main St, Springfield'])
+  assert.deepEqual(pair('FR', '256 place du Clos des Genévriers | porte 730 | Strasbourg / loge côté nord / secteur 11'),
+    ['porte 730, loge côté nord', '256 place du Clos des Genévriers, Strasbourg, secteur 11'])
+  assert.deepEqual(pair('AE', 'شارع فناء الريحان، ممر 19، رقم 500 | غرفة 1154 | حي السلامة / مكتب الحارس عند المدخل الشمالي / جدة'),
+    ['غرفة 1154، مكتب الحارس عند المدخل الشمالي', 'شارع فناء الريحان، ممر 19، رقم 500، حي السلامة، جدة'])
+  // a separator on one side only stays; spaces only, one space
+  assert.deepEqual(pair('CN', '人民路12号3楼，靠近地铁'), ['3楼', '人民路12号，靠近地铁'])
+  assert.deepEqual(pair('PH', 'Salcedo Park 3F Makati'), ['3F', 'Salcedo Park Makati'])
+  // nothing left at the ends: "…", "#"
+  assert.deepEqual(pair('TW', '1786室 … 臺北市中山區青鳶路 689號'), ['1786室', '臺北市中山區青鳶路 689號'])
+  assert.deepEqual(pair('TW', '臺北市中山區雲舟南路（606號） | #1944室'), ['#1944室', '臺北市中山區雲舟南路（606號）'])
+  assert.deepEqual(pair('KH', '#៦១៨ ផ្លូវទួលស្វាយ ក្រុងបាត់ដំបង | បន្ទប់ 12'), ['បន្ទប់ 12', '#៦១៨ ផ្លូវទួលស្វាយ ក្រុងបាត់ដំបង'])
+})
+
+test('third round: the ways of writing a unit added', () => {
+  for (const [country, s, unit] of [
+    ['US', '764C Willow Furnace Road, Chicago, IL / Floor VII, Room 1439', 'Floor VII, Room 1439'],
+    ['TW', '新北市板橋區桐泉東路55F號 / VIII樓，1929室', 'VIII樓，1929室'],
+    ['TH', '56E ถ.ลานมะขาม ต.วิชิต อ.เมืองภูเก็ต จ.ภูเก็ต / ชั้น V ห้อง 2001', 'ชั้น V ห้อง 2001'],
+    ['AE', 'شارع زقاق العقيق رقم 739C، المعادي، القاهرة / الطابق II، غرفة 1551', 'الطابق II، غرفة 1551'],
+    ['MM', '638A မြရောင်လမ်း၊ စမ်းချောင်းမြို့နယ်၊ ရန်ကုန် / II ထပ်၊ အခန်း 1231', 'II ထပ်၊ အခန်း 1231'],
+    ['CN', '深圳市南山区云舟南路112号 | 地面层，014室', '地面层，014室'],
+    ['TH', '719 ถ.โค้งใบสน แขวงห้วยขวาง เขตห้วยขวาง กรุงเทพฯ | ชั้นล่าง ห้อง 094', 'ชั้นล่าง ห้อง 094'],
+    ['FR', '814 place du Pré des Grives, Clermont-Ferrand | rez-de-chaussée, porte 049', 'rez-de-chaussée, porte 049'],
+    ['US', '520 Crane Marsh Road, Edinburgh | Building 520, Room 520', 'Building 520, Room 520'],
+    ['KH', 'ផ្ទះលេខ ២៨៣ ផ្លូវដើមក្រឡាញ់ រាជធានីភ្នំពេញ | អគារ ２８３ បន្ទប់ 283', 'អគារ 283 បន្ទប់ 283'],
+    ['TW', '臺北市中山區青鳶路510號 | 2棟，入口2，右手邊傳達室', '2棟，入口2，右手邊傳達室'],
+    ['CN', '北京市朝阳区映竹公馆75期 | 入口13，坡道旁小门', '入口13，坡道旁小门'],
+    ['FR', '631 montée des Grands Cyprès, Nantes porte 1891', 'porte 1891'],
+    ['US', '329 West Sedge Drive, Seattle, WA / piso 10, unidad 1152', 'piso 10, unidad 1152'],
+    // what the rider is told, with the number of a gate or a door and a code in brackets
+    ['TW', '臺中市西區榆林東街549號，Leave at the parcel locker by Gate 19 (D-550)', 'Leave at the parcel locker by Gate 19 (D-550)'],
+    ['US', '473 Crane Marsh Road, Seattle, WA, dejar junto a la puerta 13 (A-1671)', 'dejar junto a la puerta 13 (A-1671)'],
+    ['TH', 'เลขที่ 258 ซอยปลายทุ่ง ต.ปากเกร็ด อ.ปากเกร็ด จ.นนทบุรี Leave at Gate 5, next to the guard desk (C-1161)', 'Leave at Gate 5, next to the guard desk (C-1161)'],
+    ['FR', '416 bd du Vieux Tisserand, Toulouse, Parcel locker by Entrance 4 (F-1801)', 'Parcel locker by Entrance 4 (F-1801)'],
+    ['AE', 'Leave at the side entrance, Gate 19 ; حارة طريق الروابي، منزل 360، حي النرجس، الرياض | غرفة 2089', 'Leave at the side entrance, Gate 19، غرفة 2089'],
+  ]) assert.equal(in_(country)(s), unit, s)
+})
+
+test('third round: what is not a unit, still', () => {
+  for (const [country, s] of [
+    ['US', 'Henry VIII Road, London'], ['FR', '12 rue Louis XIV, Paris'],
+    // a house number with a letter: no building has 546 floors
+    ['US', '546F Osprey Bend, Seattle'],
+    ['FR', '12 rue de la porte 5, Lyon'], ['FR', 'Post Office 2, Lyon'], ['US', '123 Main St, Springfield Post Office 2'],
+    ['US', '12 Oak Lane, Gate 5 Road'], ['US', 'Gate 15 Plaza, Leeds'], ['US', 'Call 0917 123 4567, 12 Oak Lane'], ['US', 'Drop Lane 12, Leeds'],
+    ['CN', '地铁站入口4，人民路'], ['CN', '人民路12号，入口4'], ['CN', '地面层停车场，人民路12号'],
+    ['US', '12 Oak Lane | Building 5'], ['US', 'Salcedo Park, Building 5, Makati'], ['US', 'Piso Street 12, Leeds'],
+  ]) assert.equal(in_(country)(s), '', s)
+  // a building's number first in the address, a tower's or a block's anywhere: the place's
+  assert.equal(in_('PH')('Bldg 5 Rm 203 UP Diliman'), 'Rm 203')
+  assert.equal(in_('HK')('Flat A, 12/F, Block 3, Taikoo Shing'), '12/F')
 })
