@@ -374,7 +374,7 @@ extend({
         <span class="pk-q">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2" /><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
           <input ref="input" v-model="q" :placeholder="t('adp.search')" data-testid="pin-search" enterkeyhint="search" autocomplete="off" @focus="openSearch" @input="onType" />
-          <UnitMark v-if="qspan" :box="input" :text="q" :from="qspan.from" :to="qspan.to" :title="t('adp.unit_mark')" @cancel="qSkip = [...qSkip, qspan.unit.toLowerCase()]; onType()" />
+          <UnitMark v-if="qspan" :box="input" :text="q" :from="qspan.from" :to="qspan.to" :spans="qspan.spans" :title="t('adp.unit_mark')" @cancel="qSkip = [...qSkip, ...[qspan.unit, ...(qspan.parts ?? [])].map(x => x.toLowerCase())]; onType()" />
         </span>
         <button v-if="q" type="button" class="pk-x" :aria-label="t('adp.cancel')" @click="q = ''; onType()">×</button>
         <button v-if="searching" type="button" class="pk-cancel" data-testid="pin-search-cancel" @click="closeSearch">{{ t('adp.cancel') }}</button>

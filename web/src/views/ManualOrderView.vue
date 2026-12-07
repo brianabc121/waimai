@@ -1194,7 +1194,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                   <a class="btn blue addrview" :class="{ off: f.lat == null }" data-testid="mo-view" target="_blank" rel="noopener"
                     :href="viewLink(f.lat, f.lng, f.placeId) || undefined" :title="f.lat == null ? t('vo.view_none') : t('vo.view_hint')"
                     @mousedown.prevent @click="f.lat == null && $event.preventDefault()">{{ t('vo.view') }}</a>
-                  <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :title="t('mad.unit_mark')" @cancel="notUnit()" />
+                  <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :spans="uspan.spans" :title="t('mad.unit_mark')" @cancel="notUnit()" />
                 </div>
                 <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.link_opening') }}</div>
                 <div v-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">

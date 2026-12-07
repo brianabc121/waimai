@@ -11,8 +11,10 @@
 
 // from: where the unit starts in the text given, to: where it ends (for the mark
 // over the address box); address: the text without it.
-// parts: the pieces taken together into it ("40F", "4001"), to say each is not a unit
-export interface UnitSpan { unit: string; address: string; from: number; to: number; parts?: string[] }
+// parts: the pieces taken together into it ("40F", "4001"), to say each is not a unit.
+// spans: where each part of it is, when it is written in two places ("Room 2306 | … | rear
+// loading bay", section 18); from and to are the first.
+export interface UnitSpan { unit: string; address: string; from: number; to: number; parts?: string[]; spans?: { from: number; to: number }[] }
 
 export interface UnitOpts {
   // places: the store's city, province and district, to tell a postcode ("Makati 1227")
@@ -40,16 +42,16 @@ const HAN_N = '一二三四五六七八九十两兩〇零'
 const NUM = `[\\d${HAN_N}]{1,3}`
 // a building, a block or a stairway: "A座", "5栋", "3号楼", "A梯" (not "65号楼下" or "12号楼前", by No. 65 or 12)
 const BLD = `(?:[A-Za-z\\d]{1,4}|[${HAN_N}]{1,3})\\s*(?:栋|棟|幢|座|梯|[号號][楼樓](?![下上顶頂底前后後旁对對门門口边邊]))`
-const UNI = `${NUM}\\s*(?:单元|單元)`
+const UNI = `(?:\\d{1,5}\\/\\d{1,3}|${NUM})\\s*(?:单元|單元)`
 // a floor: "3楼", "三樓", "12层", "5F"; below the ground "地下室3楼", "地下一层", "负一楼", "-1楼", "B1层"
 // ("149F号" is a house number with a letter, not the 149th floor)
-const FLR = `(?:(?:地下室?|负|負)\\s*|[-－Bb])?${NUM}(?:\\s*(?:楼|层|樓|層)|[Ff](?![A-Za-z号號]))`
+const FLR = `(?:(?:地下室?|负|負)\\s*[-－]?|[-－Bb])?${NUM}(?:\\s*(?:楼|层|樓|層)|[Ff](?![A-Za-z号號]))`
 // what a room, a shop, an office, a bed, a parking space or a gate is called after its number:
 // "301室", "101号室", "1203号房", "301铺", "301號舖", "12床", "221號辦公室", "820号商铺", "1916號店面",
 // "2309號車位", "3号门" (not "12号门口", "12号门市", "12号门诊": by No. 12)
-const ROOM_END = '(?:[号號]?室|[号號]房|房|[号號]?[铺舖]|床位?|[号號]?(?:[办辦]公室|商[铺舖]|店[铺舖面]|[车車]位|[门門](?![市口牌诊診店面])))'
+const ROOM_END = '(?:[号號]?室|[号號]房|房|[号號]?[铺舖鋪]|床位?|[号號]?(?:[办辦]公室|商[铺舖鋪]|店[铺舖面]|[车車]位|[门門](?![市口牌诊診店面])))'
 // a room's letter after it: "2402室-E"
-const ROOM = `(?:[A-Za-z]?\\d{1,5}[A-Za-z]?|[A-Za-z])\\s*${ROOM_END}(?:-[A-Za-z](?![A-Za-z]))?`
+const ROOM = `(?:[A-Za-z]?\\d{1,5}(?:\\/\\d{1,3})?(?:-?[A-Za-z])?|[A-Za-z])\\s*${ROOM_END}(?:-[A-Za-z](?![A-Za-z]))?`
 // the room right after a floor or a block: "301", "-2", "之2", "之一", "1201号", "A室", "1012/6号房"
 const AFTER = `(?:\\s*${ROOM}|之[${HAN_N}]{1,3}|(?:[-－之]\\s*)?[A-Za-z]?\\d{1,5}[A-Za-z]?(?:\\/\\d{1,3})?(?:\\s*(?:${ROOM_END}|[号號]))?)`
 // not inside a number or a word ("12345楼" is no floor), but right after one when the unit starts in Chinese ("Park 12地下室")
@@ -60,6 +62,8 @@ export const CN_UNIT = new RegExp('(?:(?=[^\\dA-Za-z\\-－])|(?<![\\dA-Za-z]))(?
   ROOM,
   // said what it is: "房号1203", "单位 12" ("门牌281号" is the street's house number, not one)
   '(?:房[号號]|房[间間][号號]?|[单單]位)\\s*[:：]?\\s*[A-Za-z]?\\d{1,5}[A-Za-z]?(?:-\\d{1,5})?',
+  // an entrance in brackets after the room: "2304室 (入口4)"
+  '(?<=[(（]\\s*)入口\\s*\\d{1,3}',
   // a loading bay: "卸货区7号月台"
   '卸[货貨][区區]\\s*\\d{1,3}\\s*[号號]?\\s*(?:月[台臺])?',
   // the basement itself; "B3", "L3-12", "B1-05" written by a Chinese address (a basement, a mall's level)
@@ -74,7 +78,7 @@ export const EN_UNIT = new RegExp([
   // floors: "12F", "12/F", "G/F", "UG/F", "20th floor", "3rd flr", "Level 3", "Fl. 12", "ground floor"
   '\\b\\d{1,3}\\s*\\/?\\s*F\\b(?![号號])',
   '\\b(?:G|UG|LG|M|B\\d{0,2})\\s*\\/\\s*F\\b',
-  '\\b\\d{1,3}(?:st|nd|rd|th)?\\s*(?:floor|flr|fl)\\b\\.?',
+  '\\b\\d{1,3}(?:st|nd|rd|th)?\\s*(?:floor|flr|fl)\\b\\.?(?!\\s*\\.?\\s*\\d)',
   '\\b(?:level|lvl|floor|flr|fl)\\.?\\s*\\d{1,3}\\b',
   '\\bground\\s*(?:floor|flr|fl)\\b',
   // "#12-03", "#B1-05"; a mall's "L3-12", "B1-05"
@@ -92,13 +96,13 @@ const ID = '#?\\s*(?:-(?=\\d))?[A-Za-z]?\\d{1,5}[A-Za-z]?(?:[/-](?:\\d{1,5}[A-Za
 // a building's letter: "Building E", "ตึก C", "مبنى B", "တိုက် D", "អគារ F" ("Tower 2" is a name)
 const LETTER = '[A-Za-z](?![\\p{L}\\p{N}])'
 // where a part of the address starts: the start, after a comma or the like, after two spaces
-const PART = '(?<=(?:^|[,，;；|/／(（\\n:：—–、،؛၊])\\s*|\\s{2})'
+const PART = '(?<=(?:^|[,，;；|/／(（[［\\n:：—–、،؛၊])\\s*|\\s{2})'
 // English and French words that are a unit only where a part starts ("…, Office 806", not "Post Office 2";
 // "…, place 1511" a parking space, not "Ayala Place 2")
-const LAT_PART = L(`office door gate dock bay bureau local boutique porte quai poste place chambre
+const LAT_PART = L(`office door gate dock bay bureau local porte quai poste place chambre entrance entry entrée entree
   parking\\s+(?:space|slot|bay|lot) parking car\\s*park`)
 // … and anywhere
-const LAT_ANY = L('ste appt appartement logt logement niveau étage etage sous-sol')
+const LAT_ANY = L('ste appt appartement logt logement niveau étage etage sous-sol boutique')
 const LAT_BLD = L('tower building bldg block bloc wing bâtiment bât bat tour')
 // what follows a building's letter when it is glued to the town before it ("Bordeauxbâtiment F appartement 114")
 const LAT_NEXT = L('room rm unit flat apt appt appartement suite ste office bureau floor level niveau étage fl')
@@ -108,29 +112,31 @@ export const INTL_UNIT = new RegExp([
   `${PART}(?:${LAT_BLD})(?:\\.\\s*|\\s+)${LETTER}`,
   `(?:${LAT_BLD})(?:\\.\\s*|\\s+)${LETTER}(?=\\s*,?\\s*(?:${LAT_NEXT})(?![\\p{L}]))`,
   // "9e étage", "1er étage"
-  `(?<![\\p{L}\\p{N}])\\d{1,3}\\s*(?:e|è|ème|eme|er|re)\\s+étage`,
+  `(?<!\\p{N})\\d{1,3}\\s*(?:e|è|ème|eme|er|re)\\s+étage`,
   // Thai: room, floor, basement, door, parking, shop, office, loading bay; "ช. 19" a floor
-  `(?:${L('ห้อง ชั้นใต้ดิน ชั้น ประตูห้อง ประตู ที่จอดรถ ร้านเลขที่ สำนักงาน ช่องขนถ่าย ล็อก ล็อค แผง บูธ')})\\s*${ID}`,
+  `(?:${L('ห้อง ชั้นใต้ดิน ชั้น ประตูห้อง ประตู ที่จอดรถ ร้านเลขที่ สำนักงาน ช่องขนถ่าย ล็อก ล็อค แผง บูธ ยูนิต ทางเข้า')})\\s*${ID}`,
   `(?<![\\p{L}\\p{M}])ช\\.\\s*${ID}`,
   `(?:ตึก|อาคาร)\\s*${LETTER}`,
   // Arabic: flat, room, floor, door, gate, basement, parking, unit, office, shop, loading dock
-  `(?<![\\p{L}\\p{M}])(?:ال)?(?:${L('شقة غرفة طابق دور باب بوابة قبو موقف وحدة مكتب محل معرض')})\\s*${ID}`,
+  `(?<![\\p{L}\\p{M}])(?:ال)?(?:${L('شقة غرفة طابق دور باب بوابة قبو موقف وحدة مكتب محل معرض مدخل')})\\s*${ID}`,
+  `(?<=\\p{Script=Arabic})ال(?:طابق|دور)\\s*${ID}`,
   `(?<![\\p{L}\\p{M}])رصيف(?:\\s+تحميل)?\\s*${ID}`,
   `(?<![\\p{L}\\p{M}])(?:ال)?(?:قبو|طابق|دور)\\s+(?:ال)?(?:${L('أول اول ثاني ثالث رابع خامس أرضي ارضي')})(?![\\p{L}])`,
   `(?:${L('مبنى عمارة برج البرج بلوك جناح')})\\s*${LETTER}`,
   // Burmese: room, office, shop, door, parking, unloading place, gate; "8 ထပ်", "26 လွှာ", "မြေအောက် ၅ ထပ်" floors
-  `(?:${L('အခန်း ရုံးခန်း ဆိုင်ခန်း တံခါး ကားရပ်ရန်အကွက် ကားရပ်နေရာ ကုန်ချနေရာ ဂိတ်')})\\s*${ID}`,
-  `(?<![\\p{L}\\p{M}\\p{N}])(?:မြေအောက်\\s*)?\\d{1,3}\\s*(?:ထပ်|လွှာ)`,
+  `(?:${L('အခန်းတွဲ အခန်း ရုံးခန်း ဆိုင်ခန်း တံခါး ကားရပ်ရန်အကွက် ကားရပ်နေရာ ကုန်ချနေရာ ဂိတ် ဝင်ပေါက်')})\\s*${ID}`,
+  `(?<!\\p{N})(?:မြေအောက်\\s*)?-?\\d{1,3}\\s*(?:အ?ထပ်|လွှာ)`,
   `(?:တိုက်|အဆောက်အအုံ)\\s*${LETTER}`,
   // Khmer: room, basement, floor, office, stall, parking, door, entrance, loading place, shop
-  `(?:${L('បន្ទប់ ជាន់ក្រោមដី ជាន់ ការិយាល័យ តូប ចំណត ទ្វារ ច្រកចូល កន្លែងដាក់ទំនិញ ហាង')})(?:ទី|លេខ)?\\s*${ID}`,
+  `(?:${L('បន្ទប់ ជាន់ក្រោមដី ជាន់ ការិយាល័យ តូប ចំណត ទ្វារ ច្រកចូល កន្លែងដាក់ទំនិញ ហាង យូនីត')})(?:ទី|លេខ)?\\s*${ID}`,
   `(?:អគារ|ប្លុក)\\s*${LETTER}`,
 ].map(x => `(?:${x})`).join('|'), 'giu')
 // Kept apart for their capitals: a basement standing by itself ("…, B2, parking space 9", "…, B2 door marked
 // Deliveries"; not "B2 L3", block 2 lot 3); a building glued to the town before it ("ManchesterBuilding C")
 const CASED = new RegExp([
-  `${PART}B\\d{1,2}(?=\\s*(?:$|[,;|)]|\\s+(?![Ll](?:ot)?\\.?\\s*\\d)\\p{Ll}))`,
+  `${PART}B-?\\d{1,2}(?=\\s*(?:$|[,;|)]|\\s+(?![Ll](?:ot)?\\.?\\s*\\d)\\p{Ll}))`,
   `(?<=\\p{Ll})(?:Tower|Building|Bldg|Block|Bloc|Wing)\\.?\\s*[A-Z](?![\\p{L}\\p{N}])`,
+  `(?<=\\p{L})(?:Floor|Level|Room|Unit|Flat|Suite|Apt)\\.?\\s*\\d{1,5}(?![\\p{L}\\p{N}])`,
 ].map(x => `(?:${x})`).join('|'), 'gu')
 // pieces that go with a unit next to them, never alone: "(Tower D, 16F, # 1610)", "quai 12 / poste 25",
 // "ช่องขนถ่าย 7 / จุด 26", "رصيف تحميل 14 / موقع 8", "ကုန်ချနေရာ 2 / အကွက် 28", "… / ច្រក 18"
@@ -158,7 +164,7 @@ const ascii = (s: string) => s.replace(NATIVE, c => {
   return n === 0x2212 ? '-' : String(n - ZEROS.find(z => n >= z && n <= z + 9)!)
 })
 
-interface Piece { from: number; to: number; weak?: boolean }
+interface Piece { from: number; to: number; weak?: boolean; note?: boolean }
 const hits = (re: RegExp, m: string): Piece[] => [...m.matchAll(re)].map(x => ({ from: x.index!, to: x.index! + x[0].trimEnd().length }))
 const meets = (a: Piece, b: Piece) => a.from < b.to && b.from < a.to
 
@@ -199,7 +205,8 @@ const words = (s: string) => new Set(s.trim().split(/\s+/))
 const STREET = words(`st street ave avenue av road rd blvd boulevard drive dr lane ln highway hwy ext extension
   close crescent mews way grove terrace
   jalan jln jl lorong lrg persiaran lebuh lebuhraya soi thanon calle kalye
-  rue chemin allée allee impasse passage montée montee route cours quai bd`)
+  rue chemin allée allee impasse passage montée montee route cours quai bd
+  row wharf quay`)
 // … or these, in their scripts ("๒๗๒ ซอยร่มสน", "#256 ផ្លូវ…", "١٨١ شارع…", "403 ကြာနီလမ်း")
 const STREET_RE = new RegExp(`^(?:${STREET_AHEAD})`)
 // a building's own number comes after these ("Tower 2", "Phase 3"): a unit there has three digits or more
@@ -221,7 +228,7 @@ interface Tok { s: string; w: string; from: number; to: number; cut: boolean }
 const word = (s: string) => s.toLowerCase().replace(/^[("'[]+|[)"'\].:]+$/g, '')
 const digits = (s: string) => (s.match(/\d/g) ?? []).length
 // (a minus before a number stays: "-1楼" is below the ground; brackets left empty go)
-const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/[(（]\s*[)）]/g, ' ').replace(/\s+([,，;；、،؛၊])/g, '$1')
+const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/[(（[［]\s*[)）\]］]/g, ' ').replace(/\s+([,，;；、،؛၊])/g, '$1')
   .replace(/([,，;；、،؛၊|])(?:\s*[,，;；、،؛၊|—–/／])+/g, '$1')
   .replace(/^(?:[\s,，;；、.。|/／—–،؛၊]|-(?!\d))+|[\s,，;；、\-|/／—–،؛၊(（]+$/g, '')
 // full-width letters and digits (and # - /) as plain ones, one for one, so places in the text stay;
@@ -361,7 +368,7 @@ function notesOf(m: string, pieces: Piece[]): Piece[] {
       let b = st
       while (b < y && /\s/.test(m[b])) b++
       if (b >= y || pieces.some(p => p.from < y && b < p.to)) continue
-      if (isNote(m.slice(b, y))) { out.push({ from: b, to: y }); break }
+      if (isNote(m.slice(b, y))) { out.push({ from: b, to: y, note: true }); break }
     }
   }
   return out
@@ -378,13 +385,28 @@ export function splitUnit(text: string, o: UnitOpts = {}): UnitSpan | null {
   const skip = new Set((o.skip ?? []).map(x => x.toLowerCase()))
   const places = [...PLACES, ...(o.places ?? []).filter((x): x is string => !!x).map(x => x.toLowerCase().trim())]
   const ph = !o.country || o.country.toUpperCase() === 'PH'
-  const done = (from: number, to: number): UnitSpan | null => {
-    const address = tidy(s.slice(0, from) + ' ' + s.slice(to))
-    return /\p{L}/u.test(address) ? { unit: tidy(s.slice(from, to)), address, from, to } : null
+  const done = (at: { from: number; to: number }[], parts: string[] = []): UnitSpan | null => {
+    const cut: [number, number][] = []
+    const spans = at.map(({ from, to }) => {
+      // a bracket opened in it is closed after it: "Room 1427 (Entrance 7)"
+      const open = (s.slice(from, to).match(/[(（]/g) ?? []).length - (s.slice(from, to).match(/[)）]/g) ?? []).length
+      const close = open > 0 && s.slice(to).match(/^\s*[)）]/)
+      if (close) to += close[0].length
+      // the brackets around all of it go with it: "… [Room 1427 (Entrance 7)]"
+      const before = s.slice(0, from).match(/[([（［]\s*$/), after = s.slice(to).match(/^\s*[)\]）］]/)
+      cut.push(before && after ? [from - before[0].length, to + after[0].length] : [from, to])
+      return { from, to }
+    })
+    let address = '', k = 0
+    for (const [a, b] of cut) { address += s.slice(k, a) + ' '; k = b }
+    address = tidy(address + s.slice(k))
+    if (!/\p{L}/u.test(address)) return null
+    const unit = spans.map(x => tidy(s.slice(x.from, x.to))).join(joiner(s))
+    return { unit, address, from: spans[0].from, to: spans[0].to, parts, spans }
   }
   const keep = o.keep?.trim()
   if (keep && !skip.has(keep.toLowerCase()) && s.toLowerCase().startsWith(keep.toLowerCase()) && /^[\s,，]/.test(s.slice(keep.length))) {
-    return done(0, keep.length)
+    return done([{ from: 0, to: keep.length }])
   }
   // every piece that reads as a unit, in order
   const found = marksOf(m)
@@ -398,28 +420,52 @@ export function splitUnit(text: string, o: UnitOpts = {}): UnitSpan | null {
     if (!near.length) found.push(p)
     else for (const f of near) f.weak = false
   })
+  // a number with a letter or # before a street's name is the street's house number
+  // ("214F Willow Glass Lane", "#172 Sable Oak Way", "660 F ถ.ทุ่งธารา"), not a floor or a unit;
+  // so is a "#97" read by no rule as a unit, before a name ("— #97 Morning Mill Court")
+  for (let i = found.length - 1; i >= 0; i--) {
+    const p = found[i], t = m.slice(p.from, p.to)
+    if ((HOUSE_NO.test(t) && streetNext(ts, p)) || (p.weak && t.startsWith('#') && /^\s*\p{L}/u.test(m.slice(p.to)))) found.splice(i, 1)
+  }
   found.push(...notesOf(m, found))
   const said = (p: Piece) => skip.has(tidy(s.slice(p.from, p.to)).toLowerCase())
   let left = found.filter(p => !said(p)).sort((a, b) => a.from - b.from)
   let own = typedAt(m, ts, o.typed, house).filter(p => !said(p))
   for (;;) {
-    const got = joined(s, left, own)
-    if (!got) return null
+    // the unit: what staff wrote, else the first sure piece; and a note written apart
+    // from it ("Room 2306 | 419 Red Robin Road | rear loading bay", section 18)
+    const one = own[0] ?? left.find(p => !p.weak && !p.note)
+    const a = one ? joined(s, left, own, one) : null
+    const note = left.find(p => p.note && !(a && meets(p, a)))
+    const b = note ? joined(s, left, [], note) : null
     // said not to be a unit as a whole ("40F 4001"): none of its pieces is
-    if (!said(got)) {
-      const span = done(got.from, got.to)
-      return span && { ...span, parts: got.parts.map(p => tidy(s.slice(p.from, p.to))) }
+    const no = [a, b].find(g => g && said(g))
+    if (no) { left = left.filter(p => !meets(p, no)); own = own.filter(p => !meets(p, no)); continue }
+    const gs = [a, b].filter((g): g is NonNullable<typeof g> => !!g).sort((x, y) => x.from - y.from)
+    if (!gs.length) return null
+    // one when they touch
+    const at: { from: number; to: number }[] = []
+    for (const g of gs) {
+      const last = at[at.length - 1]
+      if (last && (g.from <= last.to || GAP.test(s.slice(last.to, g.from)))) last.to = Math.max(last.to, g.to)
+      else at.push({ from: g.from, to: g.to })
     }
-    left = left.filter(p => !meets(p, got))
-    own = own.filter(p => !meets(p, got))
+    return done(at, gs.flatMap(g => g.parts).map(p => tidy(s.slice(p.from, p.to))))
   }
 }
 
-// joined: what staff wrote first, else the first sure piece, with the pieces right
+// how the parts of a unit written in two places are put together, as the address writes them
+function joiner(s: string): string {
+  if (/\p{Script=Han}/u.test(s)) return '，'
+  if (/\p{Script=Arabic}/u.test(s)) return '، '
+  if (/\p{Script=Myanmar}/u.test(s)) return '၊ '
+  if (/[\p{Script=Thai}\p{Script=Khmer}]/u.test(s)) return ' '
+  return ', '
+}
+
+// joined: the piece to start from (what staff wrote, else the first sure piece), with the pieces right
 // next to it ("40F 4001", "Unit 4001", "Flat 716, Block G"; "三楼" before "尽头那间" written by staff)
-function joined(s: string, left: Piece[], own: Piece[]): (Piece & { parts: Piece[] }) | null {
-  const start = own[0] ?? left.find(p => !p.weak)
-  if (!start) return null
+function joined(s: string, left: Piece[], own: Piece[], start: Piece): Piece & { parts: Piece[] } {
   const all = [...left, ...own].filter(p => p !== start).sort((a, b) => a.from - b.from)
   let { from, to } = start
   const parts = [start]
@@ -466,6 +512,20 @@ function typedAt(m: string, ts: Tok[], typed: string | undefined, house: Piece[]
   return t.split(/[\s,，;；、|]+/).filter(w => /\d/.test(w) && [...w].length >= 2).map(at).filter((p): p is Piece => !!p)
 }
 
+const HOUSE_NO = /^#?\s*\d{1,5}\s?[A-Za-z]?$/
+// streetNext: a street's name follows p, before any building's name ("place du …" is a square, a street)
+function streetNext(ts: Tok[], p: Piece): boolean {
+  let last = -1
+  ts.forEach((t, i) => { if (t.from < p.to) last = i })
+  if (last < 0 || ts[last].cut) return false
+  for (let j = last + 1; j <= last + 3 && j < ts.length; j++) {
+    const w = ts[j].w
+    if (STREET.has(w) || STREET_RE.test(w) || (w === 'place' && /^d/.test(ts[j + 1]?.w ?? ''))) return true
+    if (BUILDING.has(w) || ts[j].cut) return false
+  }
+  return false
+}
+
 // streetNo: ts[i] is a street's house number: a street word follows it before any
 // building's name, or one is right before it ("Oak Close 12", "人民路 128")
 function streetNo(ts: Tok[], i: number): boolean {
@@ -501,9 +561,15 @@ export function keptUnit(text: string, span: UnitSpan | null, place: string): st
   const house = [...m.matchAll(HOUSE)].pop()
   if (!house) return unit
   const at = house.index! + house[0].length
-  // the words after the house number, without the unit found there
+  // the words after the house number, without the unit found there (all its parts)
   const inTail = !!span && span.from >= at
-  const rest = tidy(inTail ? s.slice(at, span!.from) + ' ' + s.slice(span!.to) : s.slice(at))
+  let rest = '', k = at
+  for (const x of span?.spans ?? (span ? [span] : [])) {
+    if (x.to <= at) continue
+    rest += s.slice(k, Math.max(k, x.from)) + ' '
+    k = Math.max(k, x.to)
+  }
+  rest = tidy(rest + s.slice(k))
   const said = bare_(place)
   if (!rest || rest.split(/[\s,，;；、]+/).every(w => !bare_(w) || said.includes(bare_(w)))) return unit
   // the house number goes too when the place does not have it ("某某大学3号宿舍楼502" picked as "某某大学")
