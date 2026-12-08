@@ -447,7 +447,7 @@ func (a *App) TrainingProgressTable(ctx context.Context, u *User, branchID int64
 
 	// the manuals they have to learn, and how far each got
 	rows, err = a.DB.Query(ctx, `SELECT m.id, m.title, jsonb_array_length(coalesce(m.published->'steps', '[]')),
-			a.user_id, a.since, to_char(a.due_on, 'YYYY-MM-DD'), a.due_on < (now() AT TIME ZONE b.timezone)::date,
+			a.user_id, a.since, to_char(a.due_on, 'YYYY-MM-DD'), coalesce(a.due_on < (now() AT TIME ZONE b.timezone)::date, false),
 			a.nudged_on IS NOT DISTINCT FROM (now() AT TIME ZONE b.timezone)::date,
 			coalesce(cardinality(p.seen), 0), p.done_at, p.manual_id IS NOT NULL,
 			coalesce((SELECT sum(v.seconds) FROM training_views v WHERE v.user_id = a.user_id AND v.manual_id = a.manual_id), 0)
