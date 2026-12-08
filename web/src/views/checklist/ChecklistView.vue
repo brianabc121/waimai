@@ -1,19 +1,24 @@
 <script setup lang="ts">
 // The back office's daily checklists (docs/CHECKLIST_DESIGN.md §9): today's
-// board, the checklists and their editor, and the store's settings.
+// board, the checklists and their editor, the platform's templates (§5.5)
+// and the store's settings.
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { t } from '../../i18n'
 import { can, session } from '../../session'
-import { ckError, whenText, whoText, type Checklist, type CkPage, type PostName } from '../../checklist'
+import { blankItem, ckError, whenText, whoText, type Checklist, type CkPage, type CkSettings, type CkTemplate, type PostName } from '../../checklist'
 import ChecklistBoard from './ChecklistBoard.vue'
 import ChecklistEditor from './ChecklistEditor.vue'
 import '../../officeStrings'
 import './strings'
+import './strings2'
 
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
-const tab = ref<'today' | 'lists' | 'settings'>('today')
+const route = useRoute()
+type Tab = 'today' | 'lists' | 'templates' | 'settings'
+const tab = ref<Tab>('today')
 const page = ref<CkPage | null>(null)
 const error = ref('')
 const notice = ref('')
@@ -23,13 +28,17 @@ const manage = computed(() => !!page.value?.manage)
 async function load() {
   try { page.value = await get<CkPage>(`${base}/checklists`); error.value = '' } catch (e) { error.value = ckError(e) }
 }
-onMounted(load)
+onMounted(async () => {
+  await load()
+  const q = route.query.tab
+  if ((q === 'templates' || q === 'lists' || q === 'settings') && (q === 'lists' || manage.value)) open(q)
+})
 
 function blank(): Checklist {
   return { id: 0, branch_id: bid, name: '', icon: '', status: 'on', split: 'shared', days_kind: 'daily', weekdays: [], monthdays: [], once_day: '',
     start_anchor: 'fixed', start_at: '09:00', start_offset: 0, start_shift: '', times: [], every_min: 0, every_until: '', due_min: 30, due_anchor: false,
     close_min: 120, grace_min: 10, remind_start: false, remind_at: true, remind_before: 10, remind_late: true, escalate_min: 15,
-    branches: [bid], targets: [], items: [{ id: 0, name: '', note: '', at_min: null, method: 'tick', min_photos: 1, max_photos: 3, album: false, selfie: false, refs: [] }] }
+    branches: [bid], targets: [], items: [blankItem()] }
 }
 const edit = (c: Checklist | null) => { notice.value = ''; editing.value = c ? JSON.parse(JSON.stringify(c)) : blank() }
 async function saved(c: Checklist) {
@@ -45,14 +54,37 @@ async function remove(c: Checklist) {
 const lists = computed(() => page.value?.lists ?? [])
 const onCount = computed(() => lists.value.filter(c => c.status === 'on').length)
 
-// ---- settings: how long photos are kept, the store's other posts ----
-const photoDays = ref(90), objects = ref(true)
+// ---- templates: a starting point by the kind of store (§5.5) ----
+const templates = ref<CkTemplate[] | null>(null)
+async function loadTemplates() {
+  if (templates.value) return
+  try { templates.value = (await get<{ templates: CkTemplate[] }>(`${base}/checklist-templates`)).templates } catch (e) { error.value = ckError(e) }
+}
+const fitting = computed(() => (templates.value ?? []).filter(x => x.fits))
+const others = computed(() => (templates.value ?? []).filter(x => !x.fits))
+// a template copied: the store's own from then on, in this store
+function useTemplate(x: CkTemplate) {
+  notice.value = ''
+  const c: Checklist = JSON.parse(JSON.stringify(x.list))
+  editing.value = { ...c, id: 0, branch_id: bid, branches: [bid], status: 'on', items: c.items.map(it => ({ ...blankItem(), ...it, id: 0, refs: [] })) }
+}
+const tplWho = (x: CkTemplate) => whoText(x.list, page.value?.staff ?? []) || t('dk.who.all')
+
+// ---- settings: how long photos are kept, the kitchen bar, the evening summary, the store's other posts ----
+const photoDays = ref(90), objects = ref(true), kitchenBar = ref(true), summary = ref(true)
 async function loadSettings() {
-  try { const s = await get<{ photo_days: number; objects: boolean }>(`${base}/checklist-settings`); photoDays.value = s.photo_days; objects.value = s.objects } catch (e) { error.value = ckError(e) }
+  try {
+    const s = await get<CkSettings>(`${base}/checklist-settings`)
+    photoDays.value = s.photo_days; objects.value = s.objects; kitchenBar.value = s.kitchen_bar; summary.value = s.summary
+  } catch (e) { error.value = ckError(e) }
 }
-async function saveDays(d: number) {
-  try { await put(`${base}/checklist-settings`, { photo_days: d }); photoDays.value = d; notice.value = t('dk.set.saved') } catch (e) { error.value = ckError(e) }
+async function saveSettings(body: Partial<CkSettings>) {
+  try {
+    const s = await put<CkSettings>(`${base}/checklist-settings`, body)
+    photoDays.value = s.photo_days; kitchenBar.value = s.kitchen_bar; summary.value = s.summary; notice.value = t('dk.set.saved')
+  } catch (e) { error.value = ckError(e) }
 }
+const saveDays = (d: number) => saveSettings({ photo_days: d })
 const newPost = ref('')
 const posts = computed<PostName[]>(() => page.value?.custom_posts ?? [])
 async function addPost() {
@@ -68,7 +100,11 @@ async function dropPost(p: PostName) {
   if (!confirm(t('dk.post.delete_confirm', { name: p.name, n: p.people }))) return
   try { await del(`${base}/post-names/${p.id}`); await load() } catch (e) { error.value = ckError(e) }
 }
-function open(which: typeof tab.value) { tab.value = which; error.value = ''; notice.value = ''; if (which === 'settings') void loadSettings() }
+function open(which: Tab) {
+  tab.value = which; error.value = ''; notice.value = ''
+  if (which === 'settings') void loadSettings()
+  if (which === 'templates') void loadTemplates()
+}
 </script>
 
 <template>
@@ -78,17 +114,36 @@ function open(which: typeof tab.value) { tab.value = which; error.value = ''; no
       <template v-else>
         <div class="ox-head">
           <div><h1>{{ t('dk.nav') }}</h1><p class="ox-sub">{{ t('dk.sub') }}</p></div>
-          <div class="ox-acts"><button v-if="manage" class="btn primary" data-testid="ck-new" @click="edit(null)">＋ {{ t('dk.new') }}</button></div>
+          <div class="ox-acts"><button v-if="manage" class="btn" data-testid="ck-from-tpl" @click="open('templates')">{{ t('dk.tpl.from') }}</button>
+            <button v-if="manage" class="btn primary" data-testid="ck-new" @click="edit(null)">＋ {{ t('dk.new') }}</button></div>
         </div>
         <nav class="ox-tabs">
           <button :class="{ on: tab === 'today' }" data-tab="today" @click="open('today')">{{ t('dk.tab.today') }}</button>
           <button :class="{ on: tab === 'lists' }" data-tab="lists" @click="open('lists')">{{ t('dk.tab.lists') }} <span class="n muted">{{ lists.length }}</span></button>
+          <button v-if="manage" :class="{ on: tab === 'templates' }" data-tab="templates" @click="open('templates')">{{ t('dk.tab.templates') }}</button>
           <button v-if="manage" :class="{ on: tab === 'settings' }" data-tab="settings" @click="open('settings')">{{ t('dk.tab.settings') }}</button>
         </nav>
         <div v-if="error" class="banner bad" data-testid="ck-error">{{ error }}</div>
         <div v-if="notice" class="banner ok" data-testid="ck-notice">{{ notice }}</div>
 
-        <ChecklistBoard v-if="tab === 'today'" :staff="page?.staff ?? []" @new="edit(null)" />
+        <ChecklistBoard v-if="tab === 'today'" :staff="page?.staff ?? []" :manage="manage" @new="manage ? open('templates') : undefined" />
+
+        <section v-else-if="tab === 'templates'" class="stack tpls" data-testid="ck-templates">
+          <p class="small muted">{{ t('dk.tpl.hint') }}</p>
+          <template v-for="grp in [{ k: 'fit', xs: fitting }, { k: 'other', xs: others }]" :key="grp.k">
+            <h2 v-if="grp.xs.length" class="tplh">{{ t(grp.k === 'fit' ? 'dk.tpl.fit' : 'dk.tpl.other') }}</h2>
+            <div v-if="grp.xs.length" class="tplgrid">
+              <div v-for="x in grp.xs" :key="x.key" class="ox-panel tpl" :data-tpl="x.key">
+                <div class="row between"><b>{{ x.list.icon }} {{ x.list.name }}</b><span class="ox-pill plain">{{ t('dk.tpl.kind.' + x.kind) }}</span></div>
+                <div class="small muted">{{ whenText(x.list) }} · {{ tplWho(x) }} · {{ t('dk.split.' + x.list.split) }}</div>
+                <ul class="small"><li v-for="(it, i) in x.list.items.slice(0, 5)" :key="i">{{ it.name }} <span class="muted">· {{ t('dk.m.' + it.method) }}</span></li>
+                  <li v-if="x.list.items.length > 5" class="muted">{{ t('dk.tpl.more_n', { n: x.list.items.length - 5 }) }}</li></ul>
+                <button class="btn primary small" data-act="use" @click="useTemplate(x)">{{ t('dk.tpl.use') }}</button>
+              </div>
+            </div>
+          </template>
+          <p v-if="templates && !templates.length" class="ox-empty">{{ t('dk.tpl.none') }}</p>
+        </section>
 
         <section v-else-if="tab === 'lists'" class="ox-panel flush">
           <div class="ox-scroll">
@@ -124,6 +179,13 @@ function open(which: typeof tab.value) { tab.value = which; error.value = ''; no
             <p class="small muted">{{ t('dk.set.photos_hint') }}</p>
             <p v-if="!objects" class="small muted">{{ t('dk.set.no_objects') }}</p>
           </div>
+          <div class="ox-panel" data-testid="ck-more-settings">
+            <div class="ox-panel-h"><h2>{{ t('dk.set.more') }}</h2></div>
+            <label class="chk setrow"><input type="checkbox" :checked="kitchenBar" data-set="kitchen_bar" @change="saveSettings({ kitchen_bar: ($event.target as HTMLInputElement).checked })" />
+              <span><b>{{ t('dk.set.kitchen') }}</b><br /><span class="small muted">{{ t('dk.set.kitchen_hint') }}</span></span></label>
+            <label class="chk setrow"><input type="checkbox" :checked="summary" data-set="summary" @change="saveSettings({ summary: ($event.target as HTMLInputElement).checked })" />
+              <span><b>{{ t('dk.set.summary') }}</b><br /><span class="small muted">{{ t('dk.set.summary_hint') }}</span></span></label>
+          </div>
           <div class="ox-panel" data-testid="ck-posts">
             <div class="ox-panel-h"><h2>{{ t('dk.post.title') }}</h2></div>
             <p class="small muted">{{ t('dk.post.hint') }}</p>
@@ -150,4 +212,12 @@ function open(which: typeof tab.value) { tab.value = which; error.value = ''; no
 .ckpost { padding: 8px 0; border-bottom: 1px solid #f0e6d8; }
 .ckpostnew { margin-top: 10px; gap: 8px; }
 .ckpostnew input { flex: 1; }
+.tpls { display: grid; gap: 10px; }
+.tplh { font-size: 15px; margin: 6px 0 0; }
+.tplgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.tpl { display: grid; gap: 6px; align-content: start; }
+.tpl ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 2px; }
+.tpl .btn { justify-self: start; }
+.setrow { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid #f0e6d8; }
+.setrow input { margin-top: 3px; }
 </style>

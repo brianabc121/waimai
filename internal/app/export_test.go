@@ -381,3 +381,8 @@ func (a *App) CloseChecklistsAt(ctx context.Context, now time.Time) (int, error)
 func (a *App) RemindChecklistsAt(ctx context.Context, now time.Time) (int, error) {
 	return a.remindChecklists(ctx, now)
 }
+
+// SummarizeChecklistsAt is the owners' evening summaries as if it were then.
+func (a *App) SummarizeChecklistsAt(ctx context.Context, now time.Time) (int, error) {
+	return a.summarizeChecklists(ctx, now)
+}

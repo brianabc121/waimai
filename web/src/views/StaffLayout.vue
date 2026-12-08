@@ -7,7 +7,7 @@ import '../bills'
 import '../credit'
 import './members/memberStrings'
 import './addresses/deliveryStrings'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
 import { locale, setLocale, t } from '../i18n'
@@ -137,12 +137,27 @@ const inStore = computed(() => posts.value.some(p => p.kind !== 'rider'))
 // Clocking on and off from the back office: the same shift as in the workbench.
 const shift = ref<{ on_duty: boolean } | null>(null)
 onMounted(async () => { if (role.value) shift.value = await get<{ on_duty: boolean }>('/work/shift').catch(() => null) })
-// someone with no post who has daily checklists (sent to managers, say) does them on the workbench
-const ckMine = ref(false)
-onMounted(async () => {
-  if (!role.value || posts.value.length || session.user?.is_platform_admin || !session.branchId) return
-  ckMine.value = !!(await get<{ any: boolean }>(`/work/checklists?branch=${session.branchId}`).catch(() => null))?.any
-})
+// someone with no post who has daily checklists (sent to managers, say) does them on the workbench;
+// at the desk, "我的清单" opens them in a drawer (docs/CHECKLIST_DESIGN.md §7.5)
+const ckMine = ref(false), ckLeft = ref(0), ckLate = ref(0), ckOpen = ref(false)
+const WorkChecklist = defineAsyncComponent(() => import('./work/WorkChecklist.vue'))
+async function countMine() {
+  if (!role.value || session.user?.is_platform_admin || !session.branchId) return
+  const d = await get<{ any: boolean; left: number; late: number; runs: unknown[] }>(`/work/checklists?branch=${session.branchId}`).catch(() => null)
+  if (!d) return
+  ckMine.value = d.any || d.runs.length > 0; ckLeft.value = d.left; ckLate.value = d.late
+}
+// the number on "每日清单": items overdue and answers abnormal no manager looked at (§8.2)
+const ckBadge = ref(0)
+async function countChecklists() {
+  if (!session.branchId || !can('checklist.view')) return
+  const b = await get<{ overdue: number; unseen: number }>(`/merchant/branches/${session.branchId}/checklists/badge`).catch(() => null)
+  if (b) ckBadge.value = b.overdue + b.unseen
+}
+let ckTimer = 0
+onMounted(() => { void countMine(); void countChecklists(); ckTimer = window.setInterval(() => { void countMine(); void countChecklists() }, 60000) })
+onBeforeUnmount(() => clearInterval(ckTimer))
+function onCk(n: number, late: number) { ckLeft.value = n; ckLate.value = late }
 async function toggleShift() {
   if (!shift.value) return
   shift.value = await post<{ on_duty: boolean }>('/work/shift', { on_duty: !shift.value.on_duty, branch_id: session.branchId }).catch(() => shift.value)
@@ -282,9 +297,17 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
     <header class="shell-top no-print">
       <button class="shell-menu" data-testid="nav-open" :aria-label="t('nav_menu')" @click="shell.show()"><i></i><i></i><i></i></button>
       <b class="grow shell-name">{{ currentRole()?.branch_name }}</b>
+      <button v-if="ckMine" class="shiftbtn" @click="ckOpen = true">{{ t('dk.desk.mine') }}<template v-if="ckLeft"> {{ ckLeft }}</template></button>
       <button v-if="shift" class="shiftbtn" :class="{ on: shift.on_duty }" :title="t(shift.on_duty ? 'shift_end' : 'shift_start')" @click="toggleShift">
         <i></i>{{ t(shift.on_duty ? 'shift_on' : 'shift_start') }}</button>
     </header>
+    <div v-if="ckOpen" class="ckdesk-mask no-print" data-testid="desk-checklists" @click.self="ckOpen = false">
+      <aside class="ckdesk">
+        <div class="row between ckdesk-h"><b>{{ t('dk.desk.mine') }}</b><button class="btn link" :aria-label="t('close')" @click="ckOpen = false">×</button></div>
+        <p class="small muted ckdesk-s">{{ t('dk.desk.hint') }}</p>
+        <WorkChecklist desk :active="ckOpen" @count="onCk" />
+      </aside>
+    </div>
     <div class="shell-mask no-print" @click="shell.open.value = false"></div>
     <nav class="staffbar no-print">
       <div class="shell-brand">
@@ -416,13 +439,15 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         </template>
         <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
         <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" class="navsub" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
-        <router-link v-if="show('/merchant/checklists')" to="/merchant/checklists" class="navsub" data-testid="nav-checklists">{{ t('dk.nav') }}</router-link>
+        <router-link v-if="show('/merchant/checklists')" to="/merchant/checklists" class="navsub" data-testid="nav-checklists" @click="countChecklists">{{ t('dk.nav') }}<span v-if="ckBadge" class="navnum" data-testid="nav-checklists-n">{{ ckBadge > 99 ? '99+' : ckBadge }}</span></router-link>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}</router-link>
         <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
         <router-link v-if="show('/merchant/membership')" to="/merchant/membership" class="navsub" data-testid="nav-membership">{{ t('mbr.nav') }}</router-link>
         <router-link v-if="myGuide?.listed && !guidePinned" to="/merchant/start" class="navsub" data-testid="nav-start-under">{{ t('og.nav') }}</router-link>
         </template>
         <router-link v-if="posts.length || ckMine" to="/work">{{ t('my_workbench') }}</router-link>
+        <button v-if="ckMine" class="ckmine" :class="{ late: ckLate }" data-testid="my-checklists" @click="ckOpen = true; shell.open.value = false">
+          {{ t('dk.desk.mine') }}<span v-if="ckLeft" class="navnum">{{ ckLeft }}</span></button>
       </div>
       <div class="shell-foot">
         <button v-if="shift" class="shiftbtn" :class="{ on: shift.on_duty }" data-testid="office-shift" :data-on="shift.on_duty" :title="t(shift.on_duty ? 'shift_end' : 'shift_start')" @click="toggleShift">
@@ -491,4 +516,10 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
 .shiftbtn { background: none; border: 1px solid #8b949e; color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .shiftbtn i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #8b949e; margin-inline-end: 5px; }
 .shiftbtn.on { border-color: #3fb950; } .shiftbtn.on i { background: #3fb950; }
+.ckmine { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; color: #c9ced6; font: inherit; font-weight: 600; text-align: start; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.ckmine:hover { background: #262c34; }
+.ckmine.late .navnum { background: #d92d20; }
+.ckdesk-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 60; display: flex; justify-content: flex-end; }
+.ckdesk { width: min(440px, 100vw); height: 100%; overflow-y: auto; background: var(--bg, #faf6f0); box-shadow: -4px 0 18px rgba(0, 0, 0, .15); }
+.ckdesk-h { padding: 14px 16px 0; font-size: 17px; } .ckdesk-s { padding: 0 16px; margin: 4px 0 0; }
 </style>

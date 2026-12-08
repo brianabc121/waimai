@@ -23,6 +23,11 @@ type CkCounts struct {
 	Skipped  int `json:"skipped"`
 	Photos   int `json:"photos"`   // photos taken today
 	Upcoming int `json:"upcoming"` // items of times not started yet
+	// Abnormal: answers out of range or "abnormal"; Unseen: of them, not
+	// looked at; ToLook: items done with photos no manager looked at
+	Abnormal int `json:"abnormal"`
+	Unseen   int `json:"unseen"`
+	ToLook   int `json:"to_look"`
 }
 
 // CkPhotoRef is one photo in "just taken".
@@ -51,6 +56,8 @@ type ChecklistBoard struct {
 	Photos   []CkPhotoRef  `json:"photos"`
 	// Any: the store has a checklist at all (else the page shows how to start)
 	Any bool `json:"any"`
+	// DayOff: the store is shut that day (§6.3)
+	DayOff *CkDayOff `json:"day_off"`
 }
 
 type ckListRef struct {
@@ -111,13 +118,23 @@ func (a *App) ChecklistBoard(ctx context.Context, branchID int64, day string, no
 				continue
 			}
 			out.Counts.Total++
+			if m.Abnormal {
+				out.Counts.Abnormal++
+				if m.Review == "" {
+					out.Counts.Unseen++
+				}
+			}
+			if m.Status == "done" && m.Review == "" && len(m.Photos) > 0 {
+				out.Counts.ToLook++
+			}
 			switch m.State {
-			case "done":
+			case "done", "late_done", "abnormal", "returned":
 				out.Counts.Done++
-				out.Counts.OnTime++
-			case "late_done":
-				out.Counts.Done++
-				out.Counts.Late++
+				if m.LateMin > 0 {
+					out.Counts.Late++
+				} else {
+					out.Counts.OnTime++
+				}
 			case "late":
 				out.Counts.Overdue++
 			case "missed":
@@ -174,6 +191,13 @@ func (a *App) ChecklistBoard(ctx context.Context, branchID int64, day string, no
 	}
 	for _, r := range runs {
 		out.Counts.Photos += r.Photos
+	}
+	off, err := daysOff(ctx, a.DB, branchID, []string{day})
+	if err != nil {
+		return nil, err
+	}
+	if x, ok := off[day]; ok {
+		out.DayOff = &x
 	}
 	return out, nil
 }

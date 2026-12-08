@@ -31,6 +31,9 @@ type ckAlertMark struct {
 	name   string
 	at     *time.Time
 	due    time.Time
+	// retest: a number out of range checked again, reminded at its time
+	// whatever the checklist says; redo: sent back, told when it was
+	retest, redo bool
 }
 
 type ckAlertRun struct {
@@ -98,7 +101,7 @@ func (a *App) remindChecklists(ctx context.Context, now time.Time) (int, error) 
 			}
 			for i := range r.marks {
 				m := &r.marks[i]
-				if r.remindAt && m.at != nil && fresh(*m.at) && now.Before(m.due) {
+				if (r.remindAt || m.retest) && !m.redo && m.at != nil && fresh(*m.at) && now.Before(m.due) {
 					for _, u := range who {
 						alerts = append(alerts, ckAlert{run: r, mark: m, kind: "at", user: u})
 					}
@@ -166,11 +169,11 @@ func loadAlertRuns(ctx context.Context, q Querier, where string, args ...any) ([
 	for _, r := range runs {
 		ids = append(ids, r.id)
 	}
-	err = rowsEach(ctx, q, `SELECT run_id, id, item_id, name, at_time, due_at FROM checklist_marks
+	err = rowsEach(ctx, q, `SELECT run_id, id, item_id, name, at_time, due_at, retest_of IS NOT NULL, redo_of IS NOT NULL FROM checklist_marks
 		WHERE run_id = ANY($1) AND status IN ('todo', 'redo') ORDER BY run_id, sort, id`, []any{ids}, func(row pgx.Rows) error {
 		var runID int64
 		var m ckAlertMark
-		if err := row.Scan(&runID, &m.id, &m.itemID, &m.name, &m.at, &m.due); err != nil {
+		if err := row.Scan(&runID, &m.id, &m.itemID, &m.name, &m.at, &m.due, &m.retest, &m.redo); err != nil {
 			return err
 		}
 		byID[runID].marks = append(byID[runID].marks, m)
@@ -499,7 +502,7 @@ func (a *App) RemindChecklistRun(ctx context.Context, u *User, branchID, runID i
 
 // ChecklistClock is the worker's minute of the daily checklists: the times
 // made (and "each" ones for people who came to work), those past their
-// closing closed, and the reminders sent. It answers how many things it did.
+// closing closed, the reminders sent, and the owners' summaries. It answers how many things it did.
 func (a *App) ChecklistClock(ctx context.Context) (int, error) {
 	made, err := a.PlanChecklists(ctx)
 	if err != nil {
@@ -510,5 +513,9 @@ func (a *App) ChecklistClock(ctx context.Context) (int, error) {
 		return made + closed, err
 	}
 	reminded, err := a.RemindChecklists(ctx)
-	return made + closed + reminded, err
+	if err != nil {
+		return made + closed + reminded, err
+	}
+	summed, err := a.SummarizeChecklists(ctx)
+	return made + closed + reminded + summed, err
 }
