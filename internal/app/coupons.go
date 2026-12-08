@@ -199,6 +199,18 @@ func walletFor(ctx context.Context, q Querier, phone string, b *Branch, brandID 
 	return out, nil
 }
 
+// ownSiteOrder says the order was made on the store's own page (an Online-
+// order, order_type web): platform coupons are not for it (rule D12,
+// docs/ORDER_TYPES_DESIGN.md §9.4). A service order booked there and a
+// parcel order the customer asked for themselves are such orders too, so
+// their checkouts leave platform coupons out like the goods checkout does
+// (docs/PARCEL_DESIGN.md §21.2).
+func ownSiteOrder(ctx context.Context, q Querier, orderID int64) (bool, error) {
+	var own bool
+	err := q.QueryRow(ctx, `SELECT order_type = 'web' FROM orders WHERE id=$1`, orderID).Scan(&own)
+	return own, err
+}
+
 // couponPick is the outcome of choosing coupons for a cart.
 type couponPick struct {
 	choices  []CouponChoice

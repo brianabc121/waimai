@@ -859,3 +859,137 @@ func TestBalanceSampleParcelClaim(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S23 (also docs/PRICING_CHECK.md S60, docs/PARCEL_DESIGN.md §21): a
+// top-up's coupon used on a parcel order, the transfer for the rest not
+// seen by the store, the quote unpaid again with everything back, then paid
+// again. No new kind of entry: stored_spend, then stored_return.
+//
+//	the store sells goods and parcels; parcel offer 满 1,200 减 50
+//	top-up 1,000.00 + 200.00 with two no-minimum coupons of 50.00: for goods
+//	  and parcel orders (what the store sells, §21.3)
+//	the S54 shipment: 1,260.00 + 50.00 + 40.00 + 20.00 + 120.00 = 1,490.00,
+//	  the offer 50.00: quoted 1,440.00
+//	a coupon 50.00: 1,390.00; the balance 1,200.00 (bonus ⌊120,000 × 20,000
+//	  ÷ 120,000⌋ = 200.00, principal 1,000.00); 190.00 by transfer
+//	transfer not seen: stored_return 1,000.00 + 200.00, the coupon unused,
+//	  the offer's use given back, 1,440.00 to pay, nothing paid
+//	paid again the same way, the transfer seen: 190.00 received
+func TestBalanceSampleParcelTransferRefused(t *testing.T) {
+	s := newParcelShop(t)
+	ctx, a := context.Background(), testApp
+	c := s.join(t, "Cy")
+	promo := s.promo(t, app.PromotionInput{Name: "集运满1200减50", Scope: "parcel", Kind: "amount_off", Threshold: 120000, Value: 5000})
+	// the offer's uses, and its rows of uses (one per order, applied)
+	used := func() (n int, rows int) {
+		t.Helper()
+		noErr(t, a.DB.QueryRow(ctx, `SELECT used_count, (SELECT count(*) FROM promotion_redemptions WHERE promotion_id=$1 AND status='applied')
+			FROM promotions WHERE id=$1`, promo).Scan(&n, &rows))
+		return n, rows
+	}
+	s.topupPaid(t, c.id, s.big, "cash")
+	var gift int64
+	var kinds []string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id, order_kinds FROM customer_coupons WHERE customer_id=$1 AND topup_id IS NOT NULL
+		ORDER BY id LIMIT 1`, c.id).Scan(&gift, &kinds))
+	if !reflect.DeepEqual(kinds, []string{app.KindGoods, app.KindParcel}) {
+		t.Fatalf("the top-up's coupon is for %v; hand-worked goods and parcel orders", kinds)
+	}
+	pa := s.stored(t, c, 2000, 50000, 34)
+	pb := s.stored(t, c, 2320, 30000, 15)
+	placed, err := a.RequestPacking(ctx, s.slug, "", c.phone, uniq("k"), app.PackRequest{ParcelIDs: []int64{pa, pb}, LineID: s.air,
+		How: "pickup", PointID: s.point, ExtraIDs: []int64{s.reinforce, s.photo}, Insure: true})
+	noErr(t, err)
+	o, err := a.PackShipment(ctx, s.branchID, placed.OrderID, app.PackInput{Boxes: []pricing.Box{{WeightG: 4320, L: 40, W: 30, H: 25}},
+		Done: []int64{s.reinforce, s.photo}}, s.staff)
+	noErr(t, err)
+	wantTotal(t, "S60 quoted, 1,490.00 − 50.00", o, 144000)
+	if promoOf(t, o.ID) != promo {
+		t.Fatalf("quoted without the offer: %v", feeLines(o))
+	}
+	checked(t, "S60 quoted", o.ID)
+
+	pv, err := a.PreviewParcelPay(ctx, placed.AccessToken, c.phone, []int64{gift})
+	noErr(t, err)
+	if pv.Totals.Total != 139000 || len(pv.Applied) != 1 || pv.Applied[0].ID != gift || pv.Applied[0].Amount != 5000 {
+		t.Fatalf("the top-up's coupon on the parcel order: %+v %+v; hand-worked 1,390.00", pv.Totals, pv.Applied)
+	}
+	pay := app.ParcelPayInput{CouponIDs: []int64{gift}, UseBalance: true, Way: "transfer", ChannelID: gcash(t), Ref: "GC60"}
+	paid := func(step string) *app.Order {
+		t.Helper()
+		o, err := a.PayParcel(ctx, placed.AccessToken, c.phone, pay)
+		noErr(t, err)
+		wantTotal(t, step, o, 139000)
+		if o.CreditPaid != 120000 || o.StoredPrincipalPaid != 100000 || o.StoredBonusPaid != 20000 || o.Parcel.PayClaim == nil ||
+			o.Parcel.PayClaim.Amount != 19000 || o.DisplayStatus != "parcel_checking" {
+			t.Fatalf("%s: balance %d = %d + %d, claim %+v, %s; hand-worked 1,200.00 = 1,000.00 + 200.00, 190.00 by transfer",
+				step, o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Parcel.PayClaim, o.DisplayStatus)
+		}
+		shares := []int64{}
+		for _, it := range o.Items {
+			shares = append(shares, it.DiscountShare)
+		}
+		if !reflect.DeepEqual(shares, []int64{8456, 336, 268, 134, 806}) {
+			t.Fatalf("%s: shares %v, hand-worked 8,456 / 336 / 268 / 134 / 806", step, shares)
+		}
+		if st, on := couponStatus(t, gift); st != "used" || on == nil || *on != o.ID {
+			t.Fatalf("%s: the coupon is %s", step, st)
+		}
+		if n, rows := used(); n != 1 || rows != 1 {
+			t.Fatalf("%s: the offer used %d times (%d rows)", step, n, rows)
+		}
+		checked(t, step, o.ID)
+		if b := storedAt(t, c.id, s.branchID); b.Principal != 0 || b.Bonus != 0 {
+			t.Fatalf("%s: the customer holds %+v, hand-worked nothing", step, b)
+		}
+		wantBooks(t, step, storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+			"store_stored_sales": 120000})
+		return o
+	}
+	o = paid("S60 the coupon, the balance and a transfer")
+
+	// the store did not see the transfer: the quote is unpaid again
+	o, err = a.ConfirmParcelPay(ctx, s.branchID, o.ID, false, s.staff)
+	noErr(t, err)
+	wantTotal(t, "S60 transfer not seen, 1,490.00 − 50.00", o, 144000)
+	if o.CreditPaid != 0 || o.StoredPrincipalPaid != 0 || o.StoredBonusPaid != 0 || o.PaymentStatus != "unpaid" ||
+		o.Parcel.CommittedAt != nil || o.Parcel.PayClaim != nil || o.DisplayStatus != "parcel_quoted" || promoOf(t, o.ID) != promo {
+		t.Fatalf("not seen: balance %d (%d + %d), %s, committed %v, claim %+v, %s",
+			o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.PaymentStatus, o.Parcel.CommittedAt, o.Parcel.PayClaim, o.DisplayStatus)
+	}
+	for _, d := range o.Discounts {
+		if d.CouponID != nil {
+			t.Fatalf("not seen: a coupon still on the order %+v", o.Discounts)
+		}
+	}
+	if st, on := couponStatus(t, gift); st != "unused" || on != nil {
+		t.Fatalf("not seen: the coupon is %s", st)
+	}
+	if n, rows := used(); n != 0 || rows != 0 {
+		t.Fatalf("not seen: the offer used %d times (%d rows)", n, rows)
+	}
+	checked(t, "S60 transfer not seen", o.ID)
+	if b := storedAt(t, c.id, s.branchID); b.Principal != 100000 || b.Bonus != 20000 {
+		t.Fatalf("not seen: the customer holds %+v, hand-worked 1,000.00 + 200.00", b)
+	}
+	wantBooks(t, "S60 not seen", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+	// the store's counter may take the payment now (it could not before)
+	pv, err = a.PreviewParcelPay(ctx, placed.AccessToken, c.phone, []int64{gift})
+	noErr(t, err)
+	if pv.Totals.Total != 139000 {
+		t.Fatalf("the preview again %+v; hand-worked 1,390.00", pv.Totals)
+	}
+
+	// paid again the same way; this time the transfer is seen
+	o = paid("S60 paid again")
+	o, err = a.ConfirmParcelPay(ctx, s.branchID, o.ID, true, s.staff)
+	noErr(t, err)
+	if o.PaymentStatus != "paid" || o.Parcel.Status != "ready" || o.AmountReceived == nil || *o.AmountReceived != 19000 || o.Totals.Total != 139000 {
+		t.Fatalf("transfer seen: %s %s %v %d; hand-worked 190.00 received", o.PaymentStatus, o.Parcel.Status, o.AmountReceived, o.Totals.Total)
+	}
+	checked(t, "S60 transfer seen", o.ID)
+	if n, rows := used(); n != 1 || rows != 1 {
+		t.Fatalf("seen: the offer used %d times (%d rows)", n, rows)
+	}
+	walletClean(t)
+}

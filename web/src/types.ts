@@ -463,7 +463,7 @@ export interface CouponBatch {
   country_code: string; country: string; province: string; issued_count: number; status: 'active' | 'paused' | 'ended'
   brand_id?: number | null
   // which orders its coupons are for (docs/ORDER_KIND_DESIGN.md K3)
-  order_kinds?: ('goods' | 'service')[]
+  order_kinds?: ('goods' | 'service' | 'parcel')[]
   stats: { issued: number; used: number; open: number; spent: number }
 }
 export interface ClaimableCoupon { id: number; kind: CouponKind; name: string; name_en: string; name_tr?: string; value: number; threshold: number; valid_days: number; claimed: boolean; gone: boolean }

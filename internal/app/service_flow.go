@@ -1472,7 +1472,11 @@ func withCoupons(ctx context.Context, q Querier, b *Branch, orderID int64, ids [
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	wallet, err := walletFor(ctx, q, m.Phone, b, m.BrandID, false)
+	own, err := ownSiteOrder(ctx, q, orderID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	wallet, err := walletFor(ctx, q, m.Phone, b, m.BrandID, own)
 	if err != nil {
 		return nil, nil, nil, err
 	}

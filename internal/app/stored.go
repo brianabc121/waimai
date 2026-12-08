@@ -1212,13 +1212,16 @@ func giveTopupCoupons(ctx context.Context, tx pgx.Tx, b *Branch, brandID *int64,
 		brandID = &main.ID
 	}
 	zh, en := couponWords(kind, value, min, b.Currency)
+	// for every kind of order the store sells (docs/PARCEL_DESIGN.md §21.3)
+	kinds := storeKinds(b, kind)
 	var batch int64
 	err := tx.QueryRow(ctx, `SELECT id FROM coupon_batches WHERE branch_id=$1 AND brand_id=$2 AND source='topup' AND kind=$3
-		AND value=$4 AND threshold=$5 AND valid_days=$6 AND currency=$7 LIMIT 1`, b.ID, *brandID, kind, value, min, days, b.Currency).Scan(&batch)
+		AND value=$4 AND threshold=$5 AND valid_days=$6 AND currency=$7 AND order_kinds=$8 LIMIT 1`,
+		b.ID, *brandID, kind, value, min, days, b.Currency, kinds).Scan(&batch)
 	if isNoRows(err) {
 		err = tx.QueryRow(ctx, `INSERT INTO coupon_batches (issuer, branch_id, brand_id, kind, source, name, name_en, currency, value,
-			threshold, valid_days) VALUES ('store',$1,$2,$3,'topup',$4,$5,$6,$7,$8,$9) RETURNING id`,
-			b.ID, *brandID, kind, zh, en, b.Currency, value, min, days).Scan(&batch)
+			threshold, valid_days, order_kinds) VALUES ('store',$1,$2,$3,'topup',$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+			b.ID, *brandID, kind, zh, en, b.Currency, value, min, days, kinds).Scan(&batch)
 	}
 	if err != nil {
 		return err
