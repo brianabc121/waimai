@@ -13,11 +13,14 @@ import { t } from '../../i18n'
 import { session } from '../../session'
 import {
   clock, errText, fileUrl, kindOf, LIMITS, refuse, trainingBase, uploadFile,
-  type TLibrary, type TManual, type TRule, type TStep, type TTarget,
+  type TLibrary, type TManual, type TRule, type TStep, type TTable, type TTarget,
 } from '../../training'
 import LangsButton from '../LangsButton.vue'
 import '../../office.css'
 import './reader.css'
+import StepTable from './StepTable.vue'
+import StepPair from './StepPair.vue'
+import './itemStrings'
 import '../work/strings'
 import '../../parcel'
 
@@ -42,9 +45,13 @@ const payload = () => ({ title: d.title, category_id: d.category_id, steps: d.st
   see_all: d.see_all, rules: d.rules.map(r => ({ target: r.target, ref: r.ref, must: r.must, due_days: r.due_days })), owner_id: d.owner_id })
 let synced = ''
 const deleted = new Set<number>()
+// a step of the editor's own: its key points, table and picture copied
+const own = (s: TStep): TStep => ({ ...s, points: [...(s.points ?? [])], media: s.media ? { ...s.media } : s.media,
+  table: s.table ? { cols: [...s.table.cols], rows: s.table.rows.map(r => ({ name: r.name, qty: [...r.qty] })) } : s.table })
 function take(x: TManual) {
   m.value = x
-  Object.assign(d, { title: x.title, category_id: x.category_id, steps: x.steps.map(s => ({ ...s, points: [...(s.points ?? [])] })),
+  pairing.value = null
+  Object.assign(d, { title: x.title, category_id: x.category_id, steps: x.steps.map(own),
     all_branches: x.all_branches, branches: [...x.branches], see_all: x.see_all, rules: [...x.rules], owner_id: x.owner_id })
   synced = JSON.stringify(payload())
   deleted.clear()
@@ -101,8 +108,8 @@ async function rebase() {
   const expected = d.steps.some(s => s.media?.kind === 'pdf')
   const steps = x.steps.filter(s => !deleted.has(s.id)).map(s => {
     const l = mine.get(s.id)
-    if (!l) return { ...s, points: [...(s.points ?? [])] }
-    return { ...s, title: l.title, body: l.body, points: [...(l.points ?? [])], timer: l.timer, media: l.media?.kind === 'pdf' ? s.media : l.media }
+    if (!l) return own(s)
+    return { ...own(l), id: s.id, media: l.media?.kind === 'pdf' ? s.media : l.media }
   })
   const fresh = d.steps.filter(s => !s.id)
   const keep = { title: d.title, category_id: d.category_id, all_branches: d.all_branches, branches: d.branches, see_all: d.see_all, rules: d.rules }
@@ -140,7 +147,7 @@ function move(i: number, to: number) {
   if (to < 0 || to >= d.steps.length) return
   const [s] = d.steps.splice(i, 1); d.steps.splice(to, 0, s); cur.value = to
 }
-function dup(i: number) { const s = d.steps[i]; d.steps.splice(i + 1, 0, { ...s, id: 0, points: [...(s.points ?? [])] }); cur.value = i + 1 }
+function dup(i: number) { d.steps.splice(i + 1, 0, { ...own(d.steps[i]), id: 0 }); cur.value = i + 1 }
 function drop(i: number) {
   const s = d.steps[i]
   if (s.id) deleted.add(s.id)
@@ -152,6 +159,66 @@ let dragFrom = -1
 const onDrop = (i: number) => { if (dragFrom >= 0 && dragFrom !== i) move(dragFrom, i); dragFrom = -1 }
 const thumb = (s: TStep) => s.media && s.media.kind !== 'pdf' && m.value?.files[s.media.file]?.state === 'ready' ? fileUrl(s.media.file, s.media.kind === 'video') : ''
 const fileOf = (s: TStep | null) => (s?.media && m.value?.files[s.media.file]) || null
+watch(cur, () => { pairing.value = null })
+
+// ---- the right and wrong pictures (§5.2): both are chosen before the step shows them
+const pairing = ref<{ right: number; wrong: number } | null>(null)
+async function sendPair(e: Event, side: 'right' | 'wrong') {
+  const el = e.target as HTMLInputElement, f = el.files?.[0]
+  el.value = ''
+  if (!f || !step.value || readonly.value) return
+  if (kindOf(f) !== 'image') { error.value = t('trn.e.type'); return }
+  const why = refuse(f)
+  if (why) { error.value = why; return }
+  error.value = ''; sending.value = f.name
+  try {
+    const up = await uploadFile(bid, props.id, f)
+    m.value!.files = { ...m.value!.files, [up.file.id]: up.file }
+    const md = step.value.media
+    const p = pairing.value ?? (md?.kind === 'pair' ? { right: md.file, wrong: md.wrong ?? 0 } : { right: 0, wrong: 0 })
+    p[side] = up.file.id
+    if (p.right && p.wrong) { step.value.media = { file: p.right, kind: 'pair', wrong: p.wrong }; pairing.value = null }
+    else pairing.value = p
+  } catch (er) { error.value = errText(er) } finally { sending.value = '' }
+}
+function startPair() { const md = step.value?.media; pairing.value = { right: md && (md.kind === 'image' || md.kind === 'gif') ? md.file : 0, wrong: 0 } }
+
+// ---- a long video cut into steps (§5.3): a step plays a part of it
+const edVideo = ref<HTMLVideoElement | null>(null)
+const partOf = (s: TStep | null) => {
+  const md = s?.media, f = fileOf(s)
+  if (!md || md.kind !== 'video' || (!md.from && !md.to)) return null
+  return { from: (md.from ?? 0) / 1000, to: md.to ? md.to / 1000 : (f?.seconds ?? 0) }
+}
+function seekPart() { const p = partOf(step.value); if (edVideo.value && p) edVideo.value.currentTime = p.from }
+function split() {
+  const s = step.value, v = edVideo.value, f = fileOf(s)
+  if (!s?.media || s.media.kind !== 'video' || !v || !f?.seconds || readonly.value) return
+  const at = Math.round(v.currentTime * 10) * 100
+  const from = s.media.from ?? 0, to = s.media.to || f.seconds * 1000
+  if (at - from < 1000 || to - at < 1000) { error.value = t('trn.clip.too_near'); return }
+  error.value = ''
+  const next: TStep = { ...blank(), media: { file: s.media.file, kind: 'video', from: at, to: s.media.to ?? 0 } }
+  s.media = { ...s.media, to: at }
+  d.steps.splice(cur.value + 1, 0, next)
+  cur.value++
+}
+
+// ---- the ingredient table (§5.2)
+function addTable() { if (step.value) step.value.table = { cols: [t('trn.tbl.qty_ph')], rows: [0, 1, 2].map(() => ({ name: '', qty: [''] })) } }
+function addCol(tb: TTable) { if (tb.cols.length < 6) { tb.cols.push(''); tb.rows.forEach(r => r.qty.push('')) } }
+function dropCol(tb: TTable, i: number) { if (tb.cols.length > 1) { tb.cols.splice(i, 1); tb.rows.forEach(r => r.qty.splice(i, 1)) } }
+async function fromSizes(tb: TTable) {
+  const g = m.value?.goods[0]
+  if (!g) return
+  try {
+    const it = await get<{ sizes: string[] }>(`${trainingBase(g.branch_id)}/items/${g.item_id}`)
+    if (!it.sizes.length) return
+    const old = tb.cols
+    tb.rows.forEach(r => { r.qty = it.sizes.map(c => r.qty[old.indexOf(c)] ?? '') })
+    tb.cols = [...it.sizes]
+  } catch (e) { error.value = errText(e) }
+}
 
 // the step's timer as minutes and seconds
 const mins = computed({ get: () => Math.floor((step.value?.timer ?? 0) / 60), set: v => { if (step.value) step.value.timer = Math.min(14400, Math.max(0, Math.floor(+v || 0)) * 60 + secs.value) } })
@@ -288,20 +355,45 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
               <div v-if="step.media.kind === 'pdf' || fileOf(step)?.state === 'processing'" class="tre-wait" data-testid="ed-processing">
                 <i class="busy"></i>{{ step.media.kind === 'video' ? t('trn.ed.processing_video') : t('trn.ed.processing_pdf') }}</div>
               <div v-else-if="fileOf(step)?.state === 'failed'" class="banner bad">{{ t('trn.ed.failed') }}</div>
-              <video v-else-if="step.media.kind === 'video'" :key="step.media.file" :src="fileUrl(step.media.file)" controls preload="metadata"
-                :poster="fileOf(step)?.poster ? fileUrl(step.media.file, true) : undefined"></video>
+              <template v-else-if="pairing"></template>
+              <video v-else-if="step.media.kind === 'video'" :key="step.id + ':' + step.media.file" ref="edVideo" :src="fileUrl(step.media.file)" controls preload="metadata"
+                :poster="fileOf(step)?.poster && !partOf(step) ? fileUrl(step.media.file, true) : undefined" @loadedmetadata="seekPart"></video>
+              <StepPair v-else-if="step.media.kind === 'pair' && step.media.wrong" :right="step.media.file" :wrong="step.media.wrong" />
               <img v-else :src="fileUrl(step.media.file)" alt="" data-testid="ed-img" />
-              <div v-if="step.media.kind !== 'pdf'" class="row tre-media-ops">
-                <span v-if="fileOf(step)?.seconds" class="small muted">{{ clock(fileOf(step)!.seconds!) }}</span>
+              <template v-if="step.media.kind === 'video' && fileOf(step)?.state === 'ready'">
+                <div class="row tre-media-ops" data-testid="ed-clip">
+                  <span class="small muted">{{ partOf(step) ? t('trn.clip.part', { a: clock(partOf(step)!.from), b: clock(partOf(step)!.to) }) : clock(fileOf(step)!.seconds ?? 0) }}</span>
+                  <span class="grow"></span>
+                  <button v-if="!readonly" class="btn small" data-act="split" @click="split">✂ {{ t('trn.clip.split') }}</button></div>
+                <p class="small muted" style="margin: 0">{{ t('trn.clip.hint') }}</p>
+              </template>
+              <div v-if="step.media.kind !== 'pdf' && !pairing" class="row tre-media-ops">
                 <span class="grow"></span>
-                <label class="btn small">{{ t('trn.ed.replace') }}<input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm" @change="pickFile($event, 'media')" /></label>
-                <button class="btn small" @click="step.media = null">{{ t('trn.ed.remove_media') }}</button></div>
+                <button v-if="step.media.kind === 'image' || step.media.kind === 'gif'" class="btn small" data-act="make-pair" @click="startPair">{{ t('trn.pair.make') }}</button>
+                <template v-if="step.media.kind === 'pair'">
+                  <label class="btn small">{{ t('trn.pair.pick_right') }}<input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" @change="sendPair($event, 'right')" /></label>
+                  <label class="btn small">{{ t('trn.pair.pick_wrong') }}<input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" @change="sendPair($event, 'wrong')" /></label>
+                </template>
+                <label v-else class="btn small">{{ t('trn.ed.replace') }}<input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm" @change="pickFile($event, 'media')" /></label>
+                <button class="btn small" data-act="remove-media" @click="step.media = null">{{ t('trn.ed.remove_media') }}</button></div>
             </template>
-            <div v-else class="tre-drop">
+            <div v-if="pairing" class="tre-pair" data-testid="ed-pairing">
+              <span class="small muted">{{ t('trn.pair.hint') }}</span>
+              <div class="tre-pair-slots">
+                <label v-for="side in (['right', 'wrong'] as const)" :key="side" class="tre-slot" :class="side">
+                  <img v-if="pairing[side]" :src="fileUrl(pairing[side])" alt="" />
+                  <span v-else>＋ {{ t(side === 'right' ? 'trn.pair.pick_right' : 'trn.pair.pick_wrong') }}</span>
+                  <b>{{ side === 'right' ? '✓ ' + t('trn.pair.right') : '✗ ' + t('trn.pair.wrong') }}</b>
+                  <input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" :data-testid="'ed-pair-' + side" @change="sendPair($event, side)" /></label>
+              </div>
+              <button class="btn small link" @click="pairing = null">{{ t('cancel') }}</button>
+            </div>
+            <div v-else-if="!step.media" class="tre-drop">
               <span class="muted small">{{ t('trn.ed.drop') }}</span>
               <div class="row">
                 <label class="btn small" data-act="add-pic">{{ t('trn.ed.add_pic') }}<input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" data-testid="ed-pic" @change="pickFile($event, 'media')" /></label>
                 <label class="btn small" data-act="add-video">{{ t('trn.ed.add_video') }}<input type="file" hidden accept="video/mp4,video/quicktime,video/webm" data-testid="ed-video" @change="pickFile($event, 'media')" /></label>
+                <button class="btn small" data-act="add-pair" @click="startPair">{{ t('trn.pair.add') }}</button>
               </div>
             </div>
           </div>
@@ -317,6 +409,33 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
               <button class="btn small link" :aria-label="t('trn.ed.remove_media')" @click="step.points!.splice(i, 1)">×</button></div>
             <button v-if="(step.points?.length ?? 0) < LIMITS.points" class="btn small tre-addpt" data-act="add-point" @click="addPoint">＋ {{ t('trn.ed.add_point') }}</button>
           </div>
+          <div class="stack" data-testid="ed-table">
+            <span>{{ t('trn.tbl.title') }}</span>
+            <template v-if="step.table">
+              <div class="tre-tbl">
+                <table>
+                  <thead><tr><th>{{ t('trn.tbl.name') }}</th>
+                    <th v-for="(c, ci) in step.table.cols" :key="ci"><span class="row">
+                      <input v-model="step.table.cols[ci]" maxlength="20" :placeholder="t('trn.tbl.col_ph')" data-testid="ed-col" />
+                      <button v-if="step.table.cols.length > 1" class="btn small link" :aria-label="t('trn.ed.remove_media')" @click="dropCol(step.table, ci)">×</button></span></th>
+                    <th></th></tr></thead>
+                  <tbody><tr v-for="(r, ri) in step.table.rows" :key="ri">
+                    <td><input v-model="r.name" maxlength="30" :placeholder="t('trn.tbl.name_ph')" data-testid="ed-row-name" /></td>
+                    <td v-for="(c, ci) in step.table.cols" :key="ci"><input v-model="r.qty[ci]" maxlength="20" :placeholder="t('trn.tbl.qty_ph')" data-testid="ed-row-qty" /></td>
+                    <td><button class="btn small link" :aria-label="t('trn.ed.remove_media')" @click="step.table.rows.splice(ri, 1)">×</button></td></tr></tbody>
+                </table>
+              </div>
+              <div class="row" style="gap: 6px; flex-wrap: wrap">
+                <button class="btn small" :disabled="step.table.rows.length >= 30" data-act="add-row" @click="step.table.rows.push({ name: '', qty: step.table.cols.map(() => '') })">＋ {{ t('trn.tbl.add_row') }}</button>
+                <button class="btn small" :disabled="step.table.cols.length >= 6" data-act="add-col" @click="addCol(step.table)">＋ {{ t('trn.tbl.add_col') }}</button>
+                <button v-if="m?.goods.length" class="btn small" data-act="from-sizes" @click="fromSizes(step.table)">{{ t('trn.tbl.from_sizes') }}</button>
+                <span class="grow"></span>
+                <button class="btn small link" data-act="drop-table" @click="step.table = null">{{ t('trn.tbl.remove') }}</button>
+              </div>
+              <p class="small muted" style="margin: 0">{{ t('trn.tbl.hint') }}</p>
+            </template>
+            <button v-else class="btn small tre-addpt" data-act="add-table" @click="addTable">＋ {{ t('trn.tbl.add') }}</button>
+          </div>
           <div class="stack">
             <span>{{ t('trn.ed.f_timer') }} <span class="small muted">{{ t('trn.ed.timer_hint') }}</span></span>
             <div class="row tre-timer">
@@ -331,10 +450,12 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
           <span class="small muted">{{ t('trn.ed.preview') }}</span>
           <div class="tre-screen">
             <div class="trd-bar"><i :style="{ width: d.steps.length ? ((cur + 1) / d.steps.length * 100) + '%' : '0' }"></i></div>
-            <div v-if="step?.media && thumb(step)" class="trd-media" :class="step.media.kind"><img :src="step.media.kind === 'video' ? thumb(step) : fileUrl(step.media.file)" alt="" /></div>
+            <div v-if="step?.media?.kind === 'pair' && step.media.wrong" class="trd-media pair"><StepPair :right="step.media.file" :wrong="step.media.wrong" /></div>
+            <div v-else-if="step?.media && thumb(step)" class="trd-media" :class="step.media.kind"><img :src="step.media.kind === 'video' ? thumb(step) : fileUrl(step.media.file)" alt="" /></div>
             <div v-if="step" class="trd-text">
               <h2>{{ step.title || t('trn.ed.untitled') }}</h2>
               <p v-if="step.body" class="trd-p">{{ step.body }}</p>
+              <StepTable v-if="step.table" :table="step.table" />
               <ul v-if="step.points?.some(p => p.trim())" class="trd-points"><li v-for="(p, i) in step.points!.filter(p => p.trim())" :key="i">{{ p }}</li></ul>
               <span v-if="step.timer" class="btn small">⏱ {{ t('trn.r.timer', { time: clock(step.timer) }) }}</span>
             </div>
@@ -366,6 +487,11 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
               <label class="row"><input v-model="d.all_branches" type="checkbox" />{{ t('trn.ed.all_stores') }}</label>
               <template v-if="!d.all_branches">
                 <label v-for="s in stores" :key="s.id" class="row"><input type="checkbox" :checked="d.branches.includes(s.id)" @change="toggleStore(s.id)" />{{ s.name }}</label></template>
+            </div>
+            <div class="stack" data-testid="ed-goods">
+              <span>{{ t('trn.ed.goods') }}</span>
+              <div v-if="m.goods.length" class="ox-chips"><span v-for="g in m.goods" :key="g.item_id" class="ox-tag">{{ g.name }}</span></div>
+              <p v-else class="small muted" style="margin: 0">{{ t('trn.ed.goods_none') }}</p>
             </div>
             <p class="small muted">{{ t('trn.ed.owner') }}：{{ m.owner_name }}</p>
           </fieldset>
@@ -402,6 +528,16 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
 .tre-wait { display: flex; gap: 10px; align-items: center; padding: 18px 8px; color: #6b5a4e; }
 .tre-media-ops { gap: 8px; align-items: center; }
 .tre-point { gap: 6px; } .tre-addpt { justify-self: start; }
+.tre-pair { display: grid; gap: 8px; }
+.tre-pair-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tre-slot { display: grid; place-items: center; gap: 6px; border: 2px dashed var(--line); border-radius: 10px; padding: 8px; min-height: 140px; cursor: pointer; background: #fff; text-align: center; }
+.tre-slot.right { border-color: #9fd09c; } .tre-slot.wrong { border-color: #ec9d96; }
+.tre-slot img { width: 100%; max-height: 180px; object-fit: contain; background: #fff; }
+.tre-slot.right b { color: #2f7a2a; } .tre-slot.wrong b { color: #b3342a; }
+.tre-tbl { overflow-x: auto; }
+.tre-tbl table { border-collapse: collapse; width: 100%; }
+.tre-tbl th, .tre-tbl td { padding: 3px; text-align: start; font-weight: 500; font-size: 13px; }
+.tre-tbl input { width: 100%; min-width: 72px; }
 .tre-timer { gap: 6px; align-items: center; } .tre-timer input { width: 80px; }
 .tre-side { display: grid; gap: 14px; }
 .tre-phone { display: grid; gap: 6px; }

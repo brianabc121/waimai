@@ -88,6 +88,8 @@ type TrainingShelfItem struct {
 	Version     int               `json:"version"`
 	PublishedAt *time.Time        `json:"published_at"`
 	Progress    *TrainingProgress `json:"progress"`
+	Template    string            `json:"template"`
+	Goods       []string          `json:"goods"` // the goods it is on: staff look for a recipe by the good (§7.3)
 }
 
 // TrainingShelfCategory is a shelf, in the reader's language.
@@ -112,7 +114,7 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 		return out, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.branch_id, m.title, m.category_id, m.version, m.published_at, m.published,
-			p.version, p.seen, p.at_step, p.watched, p.started_at, p.done_at
+			p.version, p.seen, p.at_step, p.watched, p.started_at, p.done_at, m.template
 		FROM training_manuals m LEFT JOIN training_progress p ON p.manual_id = m.id AND p.user_id = $2
 		WHERE m.id = ANY($1) ORDER BY m.published_at DESC NULLS LAST, m.id DESC`, ids, u.ID)
 	if err != nil {
@@ -131,7 +133,7 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 		var started *time.Time
 		var done *time.Time
 		if err := rows.Scan(&it.ID, &branch, &it.Title, &it.CategoryID, &it.Version, &it.PublishedAt, &raw, &pv, &seen, &at, &watched,
-			&started, &done); err != nil {
+			&started, &done, &it.Template); err != nil {
 			return nil, err
 		}
 		var doc trainingDoc
@@ -150,6 +152,24 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// the goods of the person's stores each is on
+	goods, err := manualGoods(ctx, a.DB, ids)
+	if err != nil {
+		return nil, err
+	}
+	mine := map[int64]bool{}
+	for _, r := range u.Roles {
+		mine[r.BranchID] = true
+	}
+	for i, it := range out.Manuals {
+		gs := []TrainingGood{}
+		for _, g := range goods[it.ID] {
+			if mine[g.BranchID] {
+				gs = append(gs, g)
+			}
+		}
+		out.Manuals[i].Goods = goodsNames(gs)
 	}
 	// the titles in the reader's language, store by store
 	byBranch := map[int64][]int64{}
@@ -247,7 +267,7 @@ func (a *App) trainingTexts(ctx context.Context, branchID int64, lang string, te
 		ids = append(ids, k.id)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT entity, entity_id, field, lang, text, status, source_hash FROM content_translations
-		WHERE branch_id=$1 AND entity IN ('training', 'training_step', 'training_point', 'training_category')
+		WHERE branch_id=$1 AND entity IN ('training', 'training_step', 'training_point', 'training_row', 'training_col', 'training_category')
 			AND entity_id = ANY($2) AND lang IN ($3, 'en')`, branchID, ids, want)
 	if err != nil {
 		return nil, err
@@ -287,7 +307,8 @@ type TrainingRead struct {
 	PublishedAt *time.Time     `json:"published_at"`
 	Steps       []TrainingStep `json:"steps"`
 	// Tr holds the texts in the reader's language: "title", "<step>.title",
-	// "<step>.body", "<step>.p<n>" (a key point, from 0)
+	// "<step>.body", "<step>.p<n>" (a key point, from 0), "<step>.c<n>" and
+	// "<step>.r<n>" (a column and an ingredient of its table)
 	Tr        map[string]string          `json:"tr"`
 	Files     map[int64]TrainingFileInfo `json:"files"`
 	Progress  *TrainingProgress          `json:"progress"`
@@ -365,6 +386,14 @@ func (a *App) readerExtras(ctx context.Context, r *TrainingRead, branch, merchan
 		for i, p := range st.Points {
 			texts[trKey{"training_point", st.ID<<8 + int64(i), "text"}] = p
 		}
+		if st.Table != nil {
+			for i, c := range st.Table.Cols {
+				texts[trKey{"training_col", st.ID<<8 + int64(i), "text"}] = c
+			}
+			for i, r := range st.Table.Rows {
+				texts[trKey{"training_row", st.ID<<8 + int64(i), "text"}] = r.Name
+			}
+		}
 	}
 	tr, err := a.trainingTexts(ctx, branch, lang, texts)
 	if err != nil {
@@ -379,6 +408,10 @@ func (a *App) readerExtras(ctx context.Context, r *TrainingRead, branch, merchan
 			r.Tr[strconv.FormatInt(k.id, 10)+"."+k.field] = v
 		case "training_point":
 			r.Tr[strconv.FormatInt(k.id>>8, 10)+".p"+strconv.FormatInt(k.id&0xff, 10)] = v
+		case "training_col":
+			r.Tr[strconv.FormatInt(k.id>>8, 10)+".c"+strconv.FormatInt(k.id&0xff, 10)] = v
+		case "training_row":
+			r.Tr[strconv.FormatInt(k.id>>8, 10)+".r"+strconv.FormatInt(k.id&0xff, 10)] = v
 		}
 	}
 	r.Files, err = a.trainingFileInfos(ctx, a.DB, merchant, stepFiles(r.Steps))
@@ -537,12 +570,25 @@ func mergeRanges(in [][2]float64) [][2]float64 {
 	return out
 }
 
-func rangesLength(rs [][2]float64) float64 {
+// rangesWithin is how much of from to to the parts watched cover.
+func rangesWithin(rs [][2]float64, from, to float64) float64 {
 	t := 0.0
 	for _, r := range rs {
-		t += r[1] - r[0]
+		if a, b := math.Max(r[0], from), math.Min(r[1], to); b > a {
+			t += b - a
+		}
 	}
 	return t
+}
+
+// clipOf is the part of a video a step shows, in seconds: all of it, or
+// From to To (§5.3).
+func clipOf(m *TrainingMedia, secs int) (float64, float64) {
+	from, to := float64(m.From)/1000, float64(secs)
+	if m.To > 0 {
+		to = math.Min(to, float64(m.To)/1000)
+	}
+	return math.Min(from, to), to
 }
 
 // TrainingDone is "我学会了" (§8.2, Q9): every step seen, and 90% of every
@@ -590,10 +636,12 @@ func (a *App) TrainingDone(ctx context.Context, u *User, id int64) (*TrainingPro
 			if err := tx.QueryRow(ctx, `SELECT coalesce(seconds, 0) FROM training_files WHERE id=$1`, st.Media.File).Scan(&secs); err != nil {
 				return err
 			}
-			got := rangesLength(p.Watched[strconv.FormatInt(st.Media.File, 10)])
-			if secs > 0 && got < trainingVideoShare*float64(secs)-1 {
+			// a step that shows a part of a video asks for that part (§5.3)
+			from, to := clipOf(st.Media, secs)
+			got := rangesWithin(p.Watched[strconv.FormatInt(st.Media.File, 10)], from, to)
+			if to > from && got < trainingVideoShare*(to-from)-1 {
 				return ErrD(http.StatusConflict, "TRAINING_VIDEO", "watch the video of the step to the end first",
-					map[string]any{"step": i + 1, "watched": math.Round(got), "seconds": secs})
+					map[string]any{"step": i + 1, "watched": math.Round(got), "seconds": math.Round(to - from)})
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE training_progress SET done_at = coalesce(done_at, now()), done_version=$3, version=$3, updated_at=now()

@@ -161,6 +161,15 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 			FROM training_manuals m, jsonb_array_elements(m.published->'steps') st,
 				jsonb_array_elements_text(coalesce(st->'points', '[]'::jsonb)) WITH ORDINALITY p(v, i)
 			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_point.text"}},
+		// an ingredient table's columns (sizes) and ingredients (second batch, §5.2)
+		{`SELECT ((st->>'id')::bigint << 8) + (c.i - 1), '', 'training/' || m.id, c.v
+			FROM training_manuals m, jsonb_array_elements(m.published->'steps') st,
+				jsonb_array_elements_text(coalesce(st->'table'->'cols', '[]'::jsonb)) WITH ORDINALITY c(v, i)
+			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_col.text"}},
+		{`SELECT ((st->>'id')::bigint << 8) + (r.i - 1), '', 'training/' || m.id, coalesce(r.v->>'name', '')
+			FROM training_manuals m, jsonb_array_elements(m.published->'steps') st,
+				jsonb_array_elements(coalesce(st->'table'->'rows', '[]'::jsonb)) WITH ORDINALITY r(v, i)
+			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_row.text"}},
 		{`SELECT id, '', 'training_category/' || id, name FROM training_categories WHERE branch_id=$1 ORDER BY sort, id`, []string{"training_category.name"}},
 		// the daily checklists staff read on the workbench, in the store they
 		// were written in (docs/CHECKLIST_DESIGN.md §13)
