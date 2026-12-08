@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>员工申请和奖惩效果图</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="../checklist-prototype/checklist.css" />
+<link rel="stylesheet" href="request.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 员工申请和奖惩 · 效果图原型。?s=1..12 每一张图（docs/STAFF_REQUEST_DESIGN.md）。店名、人名、日期、金额都是示意数据。
+// 示意的门店：马卡蒂小馆（菲律宾，比索 ₱），营业 10:00–22:00；班次 早班 10:00–16:00、晚班 16:00–22:00；今天 12-08 周二。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.6),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  cam: (s = 14) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 2),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  bell: (s = 15) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>', s, 1.9),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2),
+  dl: (s = 15) => sv('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>', s, 2),
+  print: (s = 14) => sv('<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="1.5"/><path d="M7 14h10v6H7z"/>', s, 2),
+  doc: (s = 15) => sv('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>', s, 2),
+  cal: (s = 14) => sv('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', s, 2),
+  spark: (s = 14) => sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>', s, 2),
+  lock: (s = 13) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2),
+  globe: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>', s, 1.8),
+}
+const sb = (cls = '', t = '14:20') => `<div class="sb ${cls}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, st2 = '') => `<div class="phone" style="${st2}">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const board = (title, lead, inner, st2 = '') => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p><div class="frames" style="${st2}">${inner}</div></div>`
+const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`
+const cbx = (on) => `<span class="cbx ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span>`
+const rdo = (on) => `<span class="rdo ${on ? 'on' : ''}"></span>`
+const AV = { 林: '#c2410c', 梅: '#9d4edd', 王: '#4b5563', 成: '#a16207', J: '#0e7490', R: '#7c3aed', L: '#0f766e', A: '#be185d', M: '#1d4ed8', 郑: '#be123c', 店: '#7a1f16' }
+const av = (n, sm) => `<span class="av2 ${sm ? 'sm' : ''}" style="background:${AV[n] || '#888'}">${n}</span>`
+const qs = (c, t) => `<span class="qs ${c}">${t}</span>`
+const KIND = { lv: '🏖️', pu: '🕘', sw: '🔁', ot: '⏰', mn: '💵', ex: '🧾', cg: '🛒', rs: '🚪', other: '📝', wn: '⚠️', fn: '💸', rw: '🏅' }
+const K = (k, sm) => `<span class="q-k ${({ other: 'ot', sw: 'sh' })[k] || k} ${sm ? 'sm' : ''}">${KIND[k]}</span>`
+
+// 商家后台左侧导航（照 StaffLayout.vue 的顺序，节选）；“员工”下面加“排班”“申请审批”
+function side(on, o = {}) {
+  const nav = [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工', ['招聘', '培训手册', '每日清单', '排班', '申请审批']], ['品牌'], ['设置']]
+  let h = `<aside class="side"><div class="shop">马卡蒂小馆<small>餐饮 · Makati · ${o.role || '店主'}</small></div>`
+  for (const [g, subs] of nav) {
+    h += `<div class="it ${g === on ? 'on' : ''}">${g}</div>`
+    if (subs) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${s === '申请审批' ? `<span class="navn">${o.badge ?? 7}</span>` : ''}${s === '排班' || s === '申请审批' ? '<span style="font-size:9.5px;color:#f4cf73;margin-left:4px">新</span>' : ''}</div>`).join('')
+  }
+  h += `<div style="margin-top:auto;padding:8px 10px;font-size:12.5px;color:#cbd0d6;border-top:1px solid #333a43">我的清单 · <b style="color:#fff">我的申请</b></div>`
+  return h + `</aside>`
+}
+const pc = (on, inner, st2 = '', o = {}) => `<div class="pc" style="${st2}">${side(on, o)}<div class="main">${inner}</div></div>`
+const head = (t, sub, acts = '') => `<div class="ohd"><div><h1>${t}</h1><p>${sub}</p></div><span class="sp"></span>${acts}</div>`
+const tabs = (on) => `<div class="ox-tabs2">${[['待处理', '<span class="rd">7</span>'], ['全部申请', ''], ['奖惩', '<span class="rd">1</span>'], ['往来账', ''], ['假期', ''], ['设置', '']].map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n}</span>`).join('')}</div>`
+const storeSel = `<span class="pill">马卡蒂小馆 ${I.chev}</span>`
+const reqHead = () => head('申请审批', '员工找店里批的事（请假、借钱、报销、采购……）和店里发给员工的单子（警告信、罚款单、奖励单）都在这里。', `${storeSel}<span class="ob">${I.plus(14)}替员工记一张</span>`)
+
+// 员工工作台（手机）
+const wkh = (who, t = '早班 10:00–16:00') => `<div class="wkh"><div><b>员工工作台</b><small>${who} · 马卡蒂小馆 · ${t}</small></div><span class="idp">店内 ▾</span></div>`
+const wt = (on, c = {}) => `<div class="wtabs">${[['任务', c.task], ['清单', c.list], ['已完成'], ['学习', c.learn], ['我的', c.me]].map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n === 'dot' ? '<em class="r" style="padding:0;width:8px;height:8px;display:inline-block;border-radius:50%;vertical-align:4px"></em>' : n ? `<em>${n}</em>` : ''}</span>`).join('')}</div>`
+const rtop = (t, right = '') => `<div class="rtop"><div class="row"><span>${I.back}</span><b>${t}</b><span class="sp"></span>${right}</div></div>`
+const pho = (e, g = '', st2 = '', tag = '') => `<div class="pho ${g}" style="${st2}">${e}${tag}</div>`
+
+const S = {}
+
+// ===================== 01 待处理 + 请假单 =====================
+S[1] = () => {
+  const rail = `<div class="q-rail">
+    <div class="t">要我批</div>
+    <div class="c on">全部<span class="rd">7</span></div>
+    <div class="c">${K('lv', 1)}请假<span class="n">1</span></div>
+    <div class="c">${K('pu', 1)}补卡<span class="n">1</span></div>
+    <div class="c">${K('sw', 1)}换班<span class="n">1</span></div>
+    <div class="c">${K('mn', 1)}借钱<span class="n">1</span></div>
+    <div class="c">${K('ex', 1)}报销<span class="n">2</span></div>
+    <div class="c">${K('cg', 1)}采购<span class="n">1</span></div>
+    <div class="t">钱和奖惩</div>
+    <div class="c">等我付款<span class="n">2</span></div>
+    <div class="c">等员工确认收到<span class="n">1</span></div>
+    <div class="c">罚款等复核<span class="n">1</span></div>
+  </div>`
+  const it = (k, title, who, ds, rt, on) => `<div class="q-it ${on ? 'on' : ''}">${K(k)}<div class="ti"><span>${title}</span></div><div class="rt">${rt}</div><div class="ds">${who}<span>·</span>${ds}</div></div>`
+  const list = `<div class="q-list"><div class="bar0"><span class="osearch">${I.search(13)}找员工或单号</span><span class="sp"></span><span class="omuted">最早的在上</span></div>
+    ${it('lv', '请假 · 年假 2 天', `${av('梅', 1)} 阿梅 · 饮品台`, `12-12 周六 – 12-13 周日 <span class="otag bad">撞 2 个班</span>`, `${qs('wait', '待审批')}<small class="omuted">今天 14:02</small>`, 1)}
+    ${it('ex', '报销 · 抽油烟机维修和配件', `${av('成', 1)} 阿成 · 炒锅`, `3 张收据 <span class="q-dup">可能重复 1 张</span>`, `<b>₱1,800</b>${qs('owner', '超额，待店主批')}`)}
+    ${it('ex', '报销 · 市场买葱姜', `${av('林', 1)} 小林 · 炒锅`, `1 张收据 · 他欠店里 ₱1,000，默认冲借款`, `<b>₱150</b>${qs('wait', '待审批')}`)}
+    ${it('mn', '借钱 · 孩子学费', `${av('M', 1)} Mark · 骑手`, `每月从工资扣 ₱1,000 · 现在不欠`, `<b>₱2,000</b>${qs('owner', '只有店主批')}`)}
+    ${it('cg', '采购 · 一次性餐盒 500 个', `${av('梅', 1)} 阿梅 · 饮品台`, `店里直接付供应商 · 预计`, `<b>₱1,150</b>${qs('owner', '超额，待店主批')}`)}
+    ${it('sw', '换班 · 周六晚班 ↔ 周六早班', `${av('A', 1)} Ana · 服务员`, `Lorna 已同意 · 都是服务员`, `${qs('wait', '待审批')}`)}
+    ${it('pu', '补卡 · 12-07 忘了下班打卡', `${av('郑', 1)} 小郑 · 骑手`, `说 16:05 下班 · 本月第 2 次`, `${qs('wait', '待审批')}`)}
+  </div>`
+  const opt = (on, t) => `<div class="q-opt ${on ? 'on' : ''}">${rdo(on)}${t}</div>`
+  const det = `<div class="q-det">
+    <div class="row"><h3>${K('lv')}请假 · 年假 2 天</h3><span class="omuted">QJ-0031</span>${qs('wait', '待审批')}<span class="sp"></span><span class="ob sm">${I.print(13)}打印</span></div>
+    <div class="row" style="gap:10px">${av('梅')}<div><b style="font-size:15px">阿梅</b> <span class="ptag">饮品台</span> <span class="omuted">入职 2025-03-01 · 今天 14:02 在工作台提交</span></div></div>
+    <div class="q-meta">
+      <div><span>时间</span><b>12-12 周六 – 12-13 周日</b><em style="color:var(--o-muted);font-weight:500">整天 · 只算排了班的日子</em></div>
+      <div><span>年假（SIL）</span><b>剩 5 天 → 3 天</b><em>够用</em></div>
+      <div><span>提前</span><b>4 天</b><em>店里要求 3 天 ✓</em></div>
+      <div><span>最近 3 个月</span><b>请过 1 次</b><em style="color:var(--o-muted);font-weight:500">10-03 事假 1 天</em></div>
+    </div>
+    <div class="ta" style="background:#fffaf3">原因：表姐在宿务结婚，周五晚上坐船回去，周一早上回来。<span class="omuted" style="font-size:12px;margin-left:6px">${I.globe(12)} 翻译</span></div>
+    <div class="q-box"><h4>${I.warn(15)}这两天她排了 2 个班<span class="omuted" style="font-weight:500;font-size:12.5px">每个班选一种处理，点“批准”时一起生效</span></h4>
+      <div class="q-cf"><div class="w"><b>周六 12-12 晚班</b><small>16:00–22:00 · 饮品台</small></div>
+        <div class="q-opts">
+          <div class="hm">人手：排了 2 人（阿梅、Rico）→ 她走后剩 1 人，<b style="color:#b3261e">少于最少 2 人</b></div>
+          ${opt(1, `指定谁顶 <span class="oin">${av('J', 1)} Joy ${I.chev}</span><span class="omuted">饮品台 · 那天休息 · 本周排了 30 小时</span>`)}
+          ${opt(0, '空出来，发给饮品台那天没班的人认领')}
+          ${opt(0, '先批准，排班以后再改（格子标红）')}
+        </div></div>
+      <div class="q-cf"><div class="w"><b>周日 12-13 早班</b><small>10:00–16:00 · 饮品台</small></div>
+        <div class="q-opts">
+          <div class="hm">人手：排了 2 人（阿梅、Joy）→ 剩 1 人，最少 1 人 <span style="color:#1f7a35;font-weight:700">✓ 够</span></div>
+          ${opt(0, '指定谁顶')}
+          ${opt(1, '空出来，发给饮品台那天没班的人认领 <span class="omuted">会推给：Rico</span>')}
+          ${opt(0, '先批准，排班以后再改')}
+        </div></div>
+    </div>
+    <div class="q-steps"><span class="s done">${I.check(11)} 阿梅提交 14:02</span><span class="ar">›</span><span class="s now">等经理或店主批：老王、你</span><span class="ar">›</span><span class="s">批准后自动改排班、考勤、清单</span></div>
+    <div class="oin" style="min-height:36px">玩得开心！周六晚班 Joy 顶。</div>
+    <div class="q-acts"><span class="ob pri">${I.check(14)} 批准</span><span class="ob">驳回</span><span class="ob">退回补充</span><span class="ob">转给店主</span><span class="sp"></span></div>
+    <div class="q-hint">批准后：排班上那两天盖“请假 · 年假”，周六晚班换成 Joy，周日早班变成空班推给 Rico；考勤那两天显示请假；每日清单“每人一份”不发给她。阿梅、Joy、Rico 都收到通知。<br>服务店还会列出这段时间她已经被约的单（第 6.4 节）。第一批还没有排班表时，这一块只列服务预约。</div>
+  </div>`
+  const inner = `${reqHead()}${tabs('待处理')}<div class="q-3">${rail}${list}${det}</div>`
+  return board('01 · 商家后台“员工 → 申请审批 → 待处理”',
+    '左边按种类筛，中间是要我批的单（最早的在上），右边打开一张直接批。这张请假单撞了两个班：周六晚班她走了只剩 1 人、少于最少人数，选“指定 Joy 顶”；周日早班人够，选“空出来”让 Rico 认领。报销和采购超过 ₱1,000、借钱，都要店主批。',
+    pc('申请审批', inner, 'width:1660px;height:960px'))
+}
+
+// ===================== 02 排班 =====================
+S[2] = () => {
+  const days = [['一', '12-07'], ['二', '12-08'], ['三', '12-09'], ['四', '12-10'], ['五', '12-11'], ['六', '12-12'], ['日', '12-13']]
+  const T = 1 // 今天是周二
+  const cell = (c) => {
+    if (c === 'e') return `<div class="q-c e">早班<small>10–16</small></div>`
+    if (c === 'l') return `<div class="q-c l">晚班<small>16–22</small></div>`
+    if (c === 'a') return `<div class="q-c a">全天<small>10–22</small></div>`
+    if (c === 'o') return `<div class="q-c off">休</div>`
+    if (c === 'LV') return `<div class="q-c lv">请假<small>年假</small></div>`
+    if (c === 'CHG') return `<div class="q-c l chg">晚班<span class="tg">顶</span><small>顶阿梅</small></div>`
+    if (c === 'SWPl') return `<div class="q-c l pend">晚班<small>换班待批</small></div>`
+    if (c === 'SWPe') return `<div class="q-c e pend">早班<small>换班待批</small></div>`
+    if (c === 'OPEN') return `<div class="q-c open">空班 早班<small>Rico 想接</small></div>`
+    return ''
+  }
+  const G = [
+    ['经理', [['王', '老王', '经理', ['a', 'a', 'o', 'a', 'e', 'a', 'l'], 60]]],
+    ['饮品台 · 最少：平时 1 人，周六晚班 2 人', [['梅', '阿梅', '饮品台', ['e', 'e', 'l', 'o', 'e', 'LV', 'LV'], 24], ['R', 'Rico', '饮品台', ['l', 'l', 'e', 'l', 'l', 'l', 'o'], 36], ['J', 'Joy', '饮品台', ['o', 'l', 'e', 'e', 'o', 'CHG', 'e'], 30], ['', '空班', '发给大家认领', ['', '', '', '', '', '', 'OPEN'], 0]]],
+    ['炒锅', [['林', '小林', '炒锅', ['e', 'e', 'o', 'a', 'l', 'a', 'o'], 42], ['成', '阿成', '炒锅', ['l', 'l', 'l', 'o', 'a', 'l', 'e'], 42]]],
+    ['服务员 · 保洁', [['A', 'Ana', '服务员', ['e', 'o', 'l', 'e', 'e', 'SWPl', 'l'], 36], ['L', 'Lorna', '保洁', ['o', 'e', 'e', 'e', 'l', 'SWPe', 'o'], 30]]],
+    ['骑手', [['M', 'Mark', '骑手', ['l', 'l', 'o', 'l', 'l', 'a', 'a'], 48], ['郑', '小郑', '骑手', ['e', 'e', 'e', 'o', 'e', 'l', 'l'], 36]]],
+  ]
+  const isE = c => ['e', 'a', 'SWPe'].includes(c), isL = c => ['l', 'a', 'CHG', 'SWPl'].includes(c)
+  const cnt = days.map((_, i) => { let e = 0, l = 0; for (const [, ps] of G) for (const p of ps) { if (!p[0]) continue; const c = p[3][i]; if (isE(c)) e++; if (isL(c)) l++ } return [e, l] })
+  const hrs = (h) => h ? `<span class="q-hours ${h > 48 ? 'w' : ''}"><i style="width:${Math.round(h / 60 * 46)}px"></i>${h} 小时${h > 48 ? ' · 超过 48' : ''}</span>` : ''
+  let rows = ''
+  for (const [g, ps] of G) {
+    rows += `<tr class="g"><td colspan="8">${g}</td></tr>`
+    for (const [a, n, post, cs, h] of ps) {
+      rows += `<tr><td class="p"><div class="row">${a ? av(a, 1) : '<span class="q-k sm" style="background:#fdecea;color:#b3261e">!</span>'}<div><b>${n}</b><small>${post}${h ? ' · ' : ''}${hrs(h)}</small></div></div></td>${cs.map((c, i) => `<td class="${i === T ? 'today' : ''}">${cell(c)}</td>`).join('')}</tr>`
+    }
+  }
+  rows += `<tr><td class="p" style="font-size:12px;color:var(--o-muted)">人手（早 / 晚）</td>${cnt.map(([e, l], i) => `<td class="${i === T ? 'today' : ''}"><div class="q-cnt">早 ${e} · 晚 ${l}</div></td>`).join('')}</tr>`
+  const table = `<div class="q-rota"><div class="bar0" style="display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--o-line)">
+      <span class="omuted">班次（设置 → 班次）：</span><span class="q-c e" style="padding:2px 8px">早班 10:00–16:00</span><span class="q-c l" style="padding:2px 8px">晚班 16:00–22:00</span><span class="q-c a" style="padding:2px 8px">全天</span><span class="omuted">· 点格子选班，或写几点到几点</span>
+      <span class="sp"></span><span class="q-c lv" style="padding:2px 8px">请假</span><span class="q-c open" style="padding:2px 8px">空班</span><span class="q-c pend" style="padding:2px 8px;background:#fff">待批</span><span class="q-c chg" style="padding:2px 8px;background:#fff">没发布的改动</span></div>
+    <table><colgroup><col style="width:190px">${days.map(() => '<col>').join('')}</colgroup>
+      <tr><th style="text-align:left;padding-left:12px">员工 · 本周工时</th>${days.map(([w, d], i) => `<th class="${i === T ? 'today' : ''}">周${w}<b>${d}${i === T ? ' 今天' : ''}</b></th>`).join('')}</tr>
+      ${rows}
+    </table></div>`
+  const right = `<div style="display:grid;gap:12px;align-content:start;width:300px;flex:none">
+    <div class="q-rp"><h4>${I.bell(15)}本周要处理 <span class="rd" style="background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 6px">2</span></h4>
+      <div class="it"><b>${K('sw', 1)} 换班 HB-0006 · 周六</b><span class="a"><span class="ob sm pri">批准</span></span><small>Ana 晚班 ↔ Lorna 早班 · Lorna 已同意 · 都是服务员</small></div>
+      <div class="it"><b>空班 · 周日 10–16 饮品台</b><span class="a"><span class="ob sm">给 Rico</span></span><small>Rico 点了“我能上” · 他那天休息，本周 36 小时</small></div>
+      <div class="it"><b>${K('lv', 1)} 阿梅请假（已批准）</b><span class="a"></span><small>周六、周日已盖上；周六晚班 Joy 顶</small></div>
+    </div>
+    <div class="q-rp"><h4>${I.warn(14)}提醒</h4>
+      <div class="it"><b>老王本周 60 小时</b><span class="a"></span><small>超过店里设的 48 小时上限</small></div>
+      <div class="it"><b>人手都够</b><span class="a"></span><small>周六晚班饮品台：Rico + Joy = 2 人 ✓</small></div>
+    </div>
+    <div class="q-rp"><h4>发布</h4>
+      <div style="font-size:12.5px;color:#5b4b40;line-height:1.55">这周 12-04 已发布。有 3 处改动没发布（红框）：阿梅请假、Joy 顶班、周日空班。点“发布”只推给这 3 个人。<br>员工在工作台“我的 → 我的排班”看自己和全店的排班，别人的请假只显示“请假”。</div>
+    </div>
+  </div>`
+  const inner = `${head('排班', '一周一张。用班次一点就排；请假批了自动盖上；空出来的班推给同岗位的人认领。服务店的服务人员排班也在这里。',
+    `<span class="oseg"><span>‹</span><span class="on">12-07 – 12-13</span><span>›</span></span><span class="ob">复制上周</span><span class="ob">按每周模板排</span><span class="ob">最少人数</span><span class="ob pri">发布 3 处改动</span>`)}
+    <div style="display:flex;gap:12px;flex:1;min-height:0">${table}${right}</div>`
+  return board('02 · 新的“员工 → 排班”（第二批，Q4）',
+    '行是人（按岗位分组），列是一周七天。阿梅周六、周日盖着“请假”；周六晚班 Joy 顶（红框是还没发布的改动）；周日早班空出来，Rico 想接，经理点“给 Rico”。Ana 和 Lorna 的换班 Lorna 已同意，等经理批（黄框）。右边是这周要处理的事和工时。',
+    pc('排班', inner, 'width:1700px;height:900px'))
+}
+
+// ===================== 03 工作台：入口、选种类、请假单 =====================
+S[3] = () => {
+  const p1 = phone(`${sb('wkc', '15:20')}${wkh('阿梅 · 饮品台')}
+    <div class="wpb">
+      <div class="q-blk"><h5>${I.doc(16)} 申请<span class="sp"></span><span class="wbtn sm pri">${I.plus(13)} 新申请</span></h5>
+        <div class="q-row">我的申请<span class="r">1 张在批 ›</span></div>
+        <div class="q-row">奖惩<span class="r"><span class="dot"></span>1 张表扬 ›</span></div>
+        <div class="q-row">往来<span class="r">没有欠款 ›</span></div>
+        <div class="q-row">店规<span class="r"><span class="dot"></span>第 3 条改了，看一下 ›</span></div>
+      </div>
+      <div class="q-blk"><h5>${I.cal(15)} 我的排班 <span style="font-weight:500;font-size:12px;color:#78716c">本周 · 已发布</span><span class="sp"></span><span style="font-size:12.5px;color:#78716c;font-weight:500">全店 · 下周 ›</span></h5>
+        <div class="q-wk7">${[['一', 'e'], ['二', 'e'], ['三', 'l'], ['四', 'o'], ['五', 'e'], ['六', 'l'], ['日', 'e']].map(([w, c], i) => `<div><span style="${i === 1 ? 'color:var(--wk);font-weight:800' : ''}">${w}</span><span class="q-c ${c === 'o' ? 'off' : c}">${c === 'e' ? '早' : c === 'l' ? '晚' : '休'}</span></div>`).join('')}</div>
+        <div style="font-size:12px;color:#78716c">本周 36 小时 · 年假剩 5 天 · 调休 4 小时</div>
+      </div>
+      <div class="wcard" style="display:grid;gap:6px"><div class="row"><span style="color:#78716c">名字</span><span class="sp"></span><b>阿梅</b></div><div class="row"><span style="color:#78716c">岗位</span><span class="sp"></span><span class="tag" style="font-size:12px;background:#f3f2f0;border-radius:4px;padding:0 6px">饮品台</span></div></div>
+      <div class="wcard" style="display:grid;gap:4px"><b style="font-size:14px">我的考勤</b><span style="font-size:12.5px;color:#78716c">本月出勤 6 天 · 41 小时 ›</span></div>
+      <div style="font-size:12px;color:#a8a29e;text-align:center">（下面是原来的：语言、后厨大屏、推送、退出）</div>
+    </div>${wt('我的', { task: 2, learn: 1, me: 'dot' })}`)
+
+  const types = [['lv', '请假', '年假剩 5 天'], ['pu', '补卡', '忘了打卡'], ['sw', '换班', '和同事换'], ['ot', '加班', '记调休'], ['mn', '借钱', '店主批'], ['ex', '报销', '拍收据'], ['cg', '采购', '先批再买'], ['rs', '离职', '店主批'], ['other', '其他', '调岗、领东西…']]
+  const p2 = phone(`${sb('wkc', '15:21')}${wkh('阿梅 · 饮品台')}
+    <div class="wpb" style="opacity:.35"><div class="q-blk" style="height:120px"></div><div class="q-blk" style="height:110px"></div></div>
+    <div class="c-dim"></div>
+    <div class="c-sheet" style="padding-bottom:22px"><div class="grab"></div>
+      <h3>新申请<span class="sp"></span><span style="color:#a8a29e">${I.x(18)}</span></h3>
+      <div class="q-grid9">${types.map(([k, n, s]) => `<div>${K(k)}${n}<small>${s}</small></div>`).join('')}</div>
+      <div style="font-size:12px;color:#78716c;text-align:center">店里停用的种类不会出现</div>
+    </div>`)
+
+  const p3 = phone(`${sb('wht', '15:22')}${rtop('请假')}
+    <div class="wpb" style="gap:11px">
+      <div class="q-fl"><label>假期种类</label><div class="q-chips"><span class="on">年假<small>剩 5 天</small></span><span>病假<small>不限</small></span><span>事假<small>不带薪</small></span><span>调休<small>剩 4 小时</small></span></div></div>
+      <div class="q-fl"><label>时间</label><div class="segw"><span class="on">整天</span><span>半天</span><span>按小时</span></div>
+        <div class="q-dates"><span class="q-in">12-12 周六</span><span style="color:#a8a29e">到</span><span class="q-in">12-13 周日</span></div>
+        <div style="font-size:12.5px;color:#57534e">共 <b>2 天</b>（只算你排了班的日子）· 年假剩 5 → 3 天</div></div>
+      <div class="q-warnc"><b>${I.cal(14)} 这两天你有 2 个班</b><span>周六 晚班 16:00–22:00 · 饮品台</span><span>周日 早班 10:00–16:00 · 饮品台</span><span style="font-size:12px;color:#9a3412">经理批的时候会安排人顶，你也可以先问好同事</span></div>
+      <div class="q-fl"><label>请谁顶班（选填）</label><div class="q-in">${av('J', 1)} Joy <span class="sp"></span>${I.chev}</div></div>
+      <div class="q-fl"><label>原因</label><div class="q-in" style="min-height:58px;align-items:flex-start">表姐在宿务结婚，周五晚上坐船回去，周一早上回来。</div></div>
+      <div class="q-okc">${I.check(13)} 店里要求至少提前 3 天，你提前 4 天</div>
+    </div>
+    <div class="rfoot" style="flex-direction:column;gap:6px"><span class="wbtn pri" style="padding:11px">提交</span><span style="font-size:12px;color:#78716c;text-align:center">提交后给老王或店主批，批了会通知你</span></div>`)
+  return board('03 · 员工工作台：“我的”里提申请（Q1）',
+    '底部不加标签。“我的”最上面多一块“申请”：新申请、我的申请、奖惩、往来、店规，下面是我的排班（第二批）。“我的”标签上的红点表示有要你做的事。填请假单时自动显示还剩几天、这几天你有哪些班、店里要求提前几天。',
+    col(p1, '<b>“我的”最上面</b>：申请入口、我的排班；红点 = 有表扬没看、店规改了没读') + col(p2, '<b>新申请</b>：九种，店里停用的不出现') + col(p3, '<b>请假单</b>：额度、受影响的班、找谁顶、提前几天，一张页面看全'))
+}
+
+// ===================== 04 工作台：我的申请、确认收到、推送 =====================
+S[4] = () => {
+  const rc = (k, t, s, st2, more = '') => `<div class="rc"><div class="h">${K(k, 1)}<b>${t}</b><span class="sp"></span>${st2}</div><div class="m">${s}</div>${more}</div>`
+  const p1 = phone(`${sb('wht', '16:30')}${rtop('我的申请', `<span class="wbtn sm pri">${I.plus(12)} 新申请</span>`)}
+    <div class="wpb">
+      <div class="segw"><span class="on">进行中 3</span><span>已完成</span><span>全部</span></div>
+      ${rc('ex', '报销 ₱230', '洗洁精、垃圾袋 · BX-0020', qs('pay', '待你确认收到'), `<div class="banner soon" style="margin-top:4px;font-size:12.5px">老王 14:10 从钱箱付给你 ₱230<span class="go">去确认 ›</span></div>`)}
+      ${rc('sw', '换班 · 周六', '我晚班 ↔ Lorna 早班 · HB-0006', qs('wait', '等经理批'), `<div class="m">Lorna 已同意 15:02</div>`)}
+      ${rc('pu', '补卡 · 12-05 上班', 'BK-0011', qs('back', '退回补充'), `<div class="m" style="color:#b3261e">老王：那天你 10:20 才到，请写实际几点到的</div>`)}
+      <div class="wsec">已完成</div>
+      ${rc('lv', '事假 1 天 · 11-21', 'QJ-0024 · 用掉事假（不带薪）', qs('ok', '已批准'))}
+      ${rc('ex', '报销 ₱120', '打印菜单 · BX-0009 · 11-30 确认收到', qs('ok', '完成'))}
+    </div>${wt('我的', { task: 2, learn: 1, me: 'dot' })}`)
+
+  const p2 = phone(`${sb('wht', '16:31')}${rtop('报销 BX-0020', qs('pay', '待你确认'))}
+    <div class="wpb" style="gap:10px">
+      <div class="q-blk"><div class="row"><div><div style="font-size:12.5px;color:#78716c">报销金额</div><div class="q-amt">₱230<small>2 张收据</small></div></div><span class="sp"></span><span class="ptag">杂物</span></div>
+        <div class="q-rcs">${pho('🧾', 'g2')}${pho('🧾', 'g1')}</div>
+        <div style="font-size:12.5px;color:#57534e">SM Supermarket · 12-07 · 洗洁精 2 瓶、垃圾袋 1 包</div></div>
+      <div class="q-blk"><h5>进度</h5><div class="q-tl">
+        <div class="e d"><i></i><div><b>你提交</b><p>12-07 21:40</p></div></div>
+        <div class="e d"><i></i><div><b>老王批准</b><p>12-08 10:02 · ₱230 没超过 ₱1,000，不用店主批</p></div></div>
+        <div class="e d"><i></i><div><b>老王付款：钱箱现金 ₱230</b><p>12-08 14:10 · 早班</p></div></div>
+        <div class="e n"><i></i><div><b>等你确认收到</b><p>点“我收到了”这张单就完成；没收到点“没收到”，单子回到老王那里</p></div></div>
+      </div></div>
+    </div>
+    <div class="rfoot"><span class="wbtn">没收到</span><span class="wbtn ok" style="flex:2">${I.check(15)} 我收到了 ₱230</span></div>`)
+
+  const n = (cls, ap, t, b, p, acts = '') => `<div class="ntf ${cls}"><div class="ap"><i>W</i>员工工作台<span>${t}</span></div><b>${ap}</b><p>${b}</p>${p ? `<p style="font-size:12px;color:#57534e">${p}</p>` : ''}${acts}</div>`
+  const p3 = phone(`<div class="lock"><div class="clk">16:32</div><div class="dte">12月8日 星期二</div>
+    ${n('', '你的请假批准了 · QJ-0031', '刚刚', '老王：玩得开心！周六晚班 Joy 顶。', '年假剩 3 天')}
+    ${n('', '老王付给你 ₱230', '2 小时前', '报销 BX-0020 已从钱箱付出，收到了请确认。', '', '<div class="acts"><span>我收到了</span><span>打开</span></div>')}
+    ${n('red', '周日早班饮品台空了一个班', '5 分钟前', '12-13 10:00–16:00，你那天没班，能上吗？', '', '<div class="acts"><span>我能上</span><span>不了</span></div>')}
+    ${n('', 'Lorna 同意和你换班', '1 小时前', '周六你上早班、她上晚班，等经理批。', '')}
+  </div>`)
+  return board('04 · 员工看自己的申请、确认收到钱、手机推送',
+    '左：“我的申请”按进行中 / 已完成分开，被退回的写着经理的话。中：一张报销单的进度，钱付了以后员工点“我收到了”才算完成（防止“钱给了没给”说不清）。右：几种推送放在一起示意，点开直接到那张单；空班认领可以直接在推送上点“我能上”。',
+    col(p1, '<b>我的申请</b>：Ana 的报销待确认、换班等经理批、补卡被退回补充') + col(p2, '<b>确认收到</b>：付款方式和时间写清楚；没收到退回付款的人') + col(p3, '<b>推送</b>（示意，几个人的放在一起）'))
+}
+
+// ===================== 05 报销审批 + 付款 =====================
+S[5] = () => {
+  const rail = `<div class="q-rail"><div class="t">要我批</div>
+    <div class="c">全部<span class="n">7</span></div><div class="c">${K('lv', 1)}请假<span class="n">1</span></div><div class="c on">${K('ex', 1)}报销<span class="n">2</span></div><div class="c">${K('mn', 1)}借钱<span class="n">1</span></div><div class="c">${K('cg', 1)}采购<span class="n">1</span></div>
+    <div class="t">钱和奖惩</div><div class="c">等我付款<span class="n">2</span></div><div class="c">等员工确认收到<span class="n">1</span></div></div>`
+  const it = (k, title, who, ds, rt, on) => `<div class="q-it ${on ? 'on' : ''}">${K(k)}<div class="ti"><span>${title}</span></div><div class="rt">${rt}</div><div class="ds">${who}<span>·</span>${ds}</div></div>`
+  const list = `<div class="q-list"><div class="bar0"><span class="osearch">${I.search(13)}找员工或单号</span></div>
+    ${it('ex', '报销 · 抽油烟机维修和配件', `${av('成', 1)} 阿成`, `3 张收据 <span class="q-dup">可能重复 1 张</span>`, `<b>₱1,800</b>${qs('owner', '待店主批')}`, 1)}
+    ${it('ex', '报销 · 市场买葱姜', `${av('林', 1)} 小林`, `1 张 · 欠店里 ₱1,000 → 冲借款后 ₱850`, `<b>₱150</b>${qs('wait', '待审批')}`)}
+    <div style="padding:10px 12px;font-size:12px;color:var(--o-muted);line-height:1.6">报销 = 员工自己先垫钱买了店里的东西。<br>他欠着店里的钱时，默认<b>冲借款</b>（不付现金，欠款直接变少）；批的人可以改成付现金。</div>
+  </div>`
+  const R = (on, e, g, n, s, am, flag = '') => `<div class="q-rc ${on ? '' : 'no'}">${cbx(on)}${pho(e, g)}<div class="nm"><b>${n}</b><small>${s}</small>${flag}</div><div class="am">${am}</div></div>`
+  const det = `<div class="q-det">
+    <div class="row"><h3>${K('ex')}报销 · 抽油烟机维修和配件</h3><span class="omuted">BX-0019</span>${qs('owner', '待店主批')}</div>
+    <div class="row" style="gap:10px">${av('成')}<div><b style="font-size:15px">阿成</b> <span class="ptag">炒锅</span> <span class="omuted">12-07 22:15 提交 · 分类：维修 · 往来：不欠</span></div></div>
+    <div class="q-box"><h4>收据 3 张 <span class="omuted" style="font-weight:500;font-size:12.5px">可以只批一部分，没勾的写原因</span></h4>
+      ${R(1, '🧾', 'g2', 'Makati 五金 · 12-06', '抽油烟机电机维修（工钱 + 零件）', '₱1,200')}
+      ${R(1, '🧾', 'g1', 'Ace Hardware · 12-06', '螺丝、电工胶带', '₱50')}
+      ${R(0, '🧾', 'g4', 'Makati 五金 · 12-06', '风扇叶片', '₱550', `<span class="q-dup" style="margin-top:3px">${I.warn(11)} 和 11-28 的 BX-0011 照片几乎一样，金额、日期也一样</span><small style="color:#b3261e">老王没批：这张上个月已经报过</small>`)}
+    </div>
+    <div class="q-calc"><div class="r"><span>交了</span><b>₱1,800</b></div><div class="r"><span>没批（重复的那张）</span><b class="neg">−₱550</b></div><div class="r tot"><span>批准</span><b>₱1,250</b></div>
+      <div class="r"><span style="font-size:12px">超过金额线 ₱1,000，经理批了还要店主批</span><span></span></div></div>
+    <div class="q-steps"><span class="s done">${I.check(11)} 阿成提交</span><span class="ar">›</span><span class="s done">${I.check(11)} 老王批准 2 张 ₱1,250 · 08:40</span><span class="ar">›</span><span class="s now">等店主批（你）</span><span class="ar">›</span><span class="s">付款</span><span class="ar">›</span><span class="s">阿成确认收到</span></div>
+    <div class="q-acts"><span class="ob pri">${I.check(14)} 批准 ₱1,250</span><span class="ob">驳回</span><span class="ob">退回补充</span></div>
+    <div class="q-hint">批准后进阿成的往来账：店里欠他 ₱1,250，等有人付款。</div>
+    <div class="mask" style="background:rgba(20,16,12,.28)"></div>
+    <div class="q-dlg" style="right:18px;bottom:18px;width:470px">
+      <div class="hd"><h2>付款给阿成 · ₱1,250</h2><span class="sp"></span><span class="omuted">${I.x(16)}</span></div>
+      <div class="bd">
+        <div class="q-pay"><div class="on"><b>💵 钱箱现金</b><small>进对账钱箱和交班点钞</small></div><div><b>📱 转账</b><small>GCash、银行，填参考号</small></div><div><b>👜 店主自己付</b><small>不进钱箱，只记录</small></div></div>
+        <div class="ofield" style="grid-template-columns:80px 1fr;padding:0"><label>金额</label><div class="oin" style="font-weight:800">₱1,250</div></div>
+        <div class="oinfo">${I.info(14)}<span>记在<b>今天晚班（16:00–22:00）</b>的钱箱：交班点钞的应有会减掉 ₱1,250，对账“付给员工”多一笔。付完阿成会收到推送，请他点“我收到了”。</span></div>
+      </div>
+      <div class="ft"><span class="ob">取消</span><span class="ob pri">确认已付</span></div>
+    </div>
+  </div>`
+  const inner = `${reqHead()}${tabs('待处理')}<div class="q-3">${rail}${list}${det}</div>`
+  return board('05 · 批报销、付款（第三批，Q10、Q12）',
+    '每张收据都要拍照；照片、金额、日期和上个月的一张几乎一样，标“可能重复”给批的人看（不拦）。可以只批一部分。超过金额线 ₱1,000，经理批了还要店主批。批完点“付款”：钱箱现金 / 转账 / 店主自己付；从钱箱付的进对账和交班点钞，员工在手机上点“我收到了”。',
+    pc('申请审批', inner, 'width:1660px;height:930px'))
+}
+
+// ===================== 06 采购 =====================
+S[6] = () => {
+  const chain = `<div class="q-chain" style="justify-content:center">
+    <span class="n">① 提交<small>买什么、预计多少钱、怎么买</small></span><span class="ar">→</span>
+    <span class="n">② 批准<small>超 ₱1,000 店主再批</small></span><span class="ar">→</span>
+    <span class="n r">③ 采购中<small>按选的买法走</small></span><span class="ar">→</span>
+    <span class="n">④ 交收据和到货照片<small>超预算 10% 要再批</small></span><span class="ar">→</span>
+    <span class="n g">⑤ 结清<small>多的交回，不够的补给他</small></span></div>`
+  const way = (on, t, s) => `<div class="q-opt ${on ? 'on' : ''}" style="align-items:flex-start">${rdo(on)}<div><b>${t}</b><div class="q-hint">${s}</div></div></div>`
+  const card = `<div class="ocard" style="width:900px;display:grid;gap:10px">
+    <div class="row"><h3 style="font-size:18px;display:flex;gap:8px;align-items:center">${K('cg')}采购 · 油烟罩滤网 2 片</h3><span class="omuted">CG-0007</span>${qs('pay', '采购中')}<span class="sp"></span>${av('成', 1)} <span>阿成 · 炒锅</span></div>
+    <div class="q-meta"><div><span>预计</span><b>₱1,500</b><em style="color:var(--o-muted);font-weight:500">2 片 × ₱750</em></div><div><span>为什么</span><b>旧的破了</b><em style="color:var(--o-muted);font-weight:500">每日清单“清洁油烟罩”照片</em></div><div><span>批准</span><b>老王 + 你</b><em>超过 ₱1,000，两人都批了</em></div><div><span>买法</span><b>店里先给钱</b><em style="color:var(--o-muted);font-weight:500">12-08 11:30 钱箱付 ₱1,500</em></div></div>
+    <div class="q-box"><h4>三种买法（员工提交时选，批的人可以改）</h4>
+      ${way(1, '店里先给钱（预支）', '批准后从钱箱或转账给他，记往来账“欠店里”；买完交收据，按实际花的算，多的交回、不够的补给他')}
+      ${way(0, '员工先垫钱', '买完交收据，就变成一张报销单（第 05 张图）')}
+      ${way(0, '店里直接付给供应商', '不经过员工；有“付款”权限的人记一笔“付给供应商”，钱箱付的进对账；员工只交到货照片')}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="q-calc"><div class="r"><b>甲：收据 ₱1,180</b><span></span></div><div class="r"><span>预支（钱箱）</span><b>₱1,500</b></div><div class="r"><span>实际花的</span><b>₱1,180</b></div><div class="r tot"><span>阿成交回钱箱</span><b class="pos">₱320</b></div><div class="r"><span style="font-size:12px">钱箱净出 ₱1,180 = 实际花的 ✓</span><span></span></div></div>
+      <div class="q-calc"><div class="r"><b>乙：收据 ₱1,620（超 8%）</b><span></span></div><div class="r"><span>预支（钱箱）</span><b>₱1,500</b></div><div class="r"><span>实际花的</span><b>₱1,620</b></div><div class="r tot"><span>店里补给阿成</span><b class="neg">₱120</b></div><div class="r"><span style="font-size:12px">没超 10%，不用再批；超了要批的人再看</span><span></span></div></div>
+    </div>
+    <div class="q-hint">采购单只管“批钱和对账”，不做进销存（供应商、入库、库存以后再说）。</div>
+  </div>`
+  const p = phone(`${sb('wht', '17:05')}${rtop('交收据 · CG-0007', qs('pay', '采购中'))}
+    <div class="wpb" style="gap:10px">
+      <div class="q-blk"><div style="font-size:12.5px;color:#78716c">店里先给了你</div><div class="q-amt">₱1,500<small>12-08 11:30 · 钱箱</small></div></div>
+      <div class="q-fl"><label>收据（必须拍）</label><div class="q-rcs">${pho('🧾', 'g2')}<div class="pho" style="background:#fff;border:1.5px dashed #d6d3d1;color:#a8a29e;font-size:13px">${I.cam(18)}</div></div></div>
+      <div class="q-fl"><label>实际花了</label><div class="q-in" style="font-size:20px;font-weight:800">₱1,180</div></div>
+      <div class="q-fl"><label>到货照片</label><div class="q-rcs">${pho('🧽', 'g4')}</div></div>
+      <div class="q-warnc" style="background:#f0fdf4;border-color:#bbf7d0;color:#14532d"><b>还剩 ₱320，交回钱箱</b><span>交给当班的人（老王），他在后台点“收钱”后这张单结清</span></div>
+    </div>
+    <div class="rfoot"><span class="wbtn pri" style="padding:11px">交收据</span></div>`)
+  return `<div class="board"><h2>06 · 采购：先批再买，买完多退少补（第三批，Q11）</h2><p class="lead">上：一张采购单的五步。左：后台的采购单，阿成选了“店里先给钱”，上午从钱箱拿了 ₱1,500。右：他买回来在手机上交收据和到货照片；实际 ₱1,180，剩 ₱320 交回钱箱。要是花多了（乙），店里补给他。</p>
+    <div style="display:grid;justify-items:center;gap:18px;padding-top:14px">${chain}<div class="frames" style="padding-top:0">${col(card, '<b>后台采购单</b>：预计、为什么、谁批了、买法；两种结清的算法')}${col(p, '<b>员工交收据</b>：实际花了多少、剩多少交回')}</div></div></div>`
+}
+</script>
+<script src="screens2.js"></script>
+<script>
+const R = new URLSearchParams(location.search).get('s') || '1'
+document.getElementById('app').innerHTML = S[R] ? S[R]() : ''
+</script>
+</body>
+</html>
