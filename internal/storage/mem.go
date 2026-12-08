@@ -1,9 +1,12 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -156,6 +159,25 @@ func (m *Mem) Put(_ context.Context, b Bucket, key, mime, cacheControl string, b
 	defer m.mu.Unlock()
 	m.objs[id(b, key)] = memObj{body: append([]byte(nil), body...), mime: mime, cache: cacheControl, at: m.Now()}
 	return nil
+}
+
+func (m *Mem) Open(ctx context.Context, b Bucket, key string) (io.ReadCloser, error) {
+	body, err := m.Get(ctx, b, key, 0, "")
+	if err != nil {
+		return nil, err
+	}
+	return io.NopCloser(bytes.NewReader(body)), nil
+}
+
+func (m *Mem) PutReader(ctx context.Context, b Bucket, key, mime, cacheControl string, body io.Reader, size int64) error {
+	data, err := io.ReadAll(io.LimitReader(body, size+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(data)) != size {
+		return fmt.Errorf("storage: %d bytes said, %d sent", size, len(data))
+	}
+	return m.Put(ctx, b, key, mime, cacheControl, data)
 }
 
 func (m *Mem) Copy(_ context.Context, from Bucket, fromKey string, to Bucket, toKey, mime, cacheControl, match string) error {

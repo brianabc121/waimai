@@ -14,6 +14,7 @@ import MyShifts from './work/MyShifts.vue'
 import MyServiceDay from './work/MyServiceDay.vue'
 import MyCommission from './work/MyCommission.vue'
 import WorkChecklist from './work/WorkChecklist.vue'
+import MyLearning from './training/MyLearning.vue'
 import { get } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
@@ -38,8 +39,10 @@ const identity = ref<Identity>(saved && ids.value.includes(saved) ? saved : ids.
 watch(ids, v => { if (v.length && !v.includes(identity.value)) identity.value = v[0] })
 function become(i: Identity) { identity.value = i; localStorage.setItem(KEY.value, i); sheet.value = false; tab.value = 'tasks' }
 
-type Tab = 'tasks' | 'checklist' | 'done' | 'me'
-const tab = ref<Tab>(route.query.tab === 'checklist' ? 'checklist' : 'tasks')
+type Tab = 'tasks' | 'checklist' | 'done' | 'learn' | 'me'
+const tab = ref<Tab>(route.query.tab === 'checklist' ? 'checklist' : route.query.tab === 'learn' ? 'learn' : 'tasks')
+// "学习" holds the manuals the person may read (docs/TRAINING_DESIGN.md §8.1)
+watch(tab, (v, old) => { if (v === 'learn' || old === 'learn') router.replace({ query: v === 'learn' ? { tab: 'learn' } : {} }) })
 // the daily checklists (docs/CHECKLIST_DESIGN.md §7.1): their own tab, its
 // number the items to do now; someone with checklists and no post works here too
 const ck = reactive({ any: false, ready: false, left: 0, late: 0, next: null as string | null })
@@ -76,7 +79,7 @@ const storePosts = computed(() => posts.value.filter(p => p.kind === 'station' |
 const office = computed(() => ['owner', 'manager', 'cashier'].includes(role.value?.role ?? ''))
 // tasks of their own: a post, guests to serve, parcel pages
 const hasTasks = computed(() => ids.value.length > 0 || serves.value || parcelPages.value.length > 0)
-watch(() => [hasTasks.value, ck.any] as const, ([tasks, any]) => { if (!tasks && any && tab.value !== 'me') tab.value = 'checklist' }, { immediate: true })
+watch(() => [hasTasks.value, ck.any] as const, ([tasks, any]) => { if (!tasks && any && tab.value !== 'me' && tab.value !== 'learn') tab.value = 'checklist' }, { immediate: true })
 async function out() {
   if (!(await logout())) return
   await forgetPush()
@@ -112,9 +115,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
     <!-- mounted whatever the tab, so that its number and its reminders stay current -->
     <WorkChecklist v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" :open-mark="ckMark" :scan="ckScan" @count="onCk" @any="ck.any = $event; ck.ready = true" />
 
-    <div v-if="!hasTasks && !ck.any" v-show="ck.ready" class="section stack" data-testid="no-posts">
+    <div v-if="!hasTasks && !ck.any && tab !== 'learn'" v-show="ck.ready" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
+      <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
       <button class="btn block" @click="out">{{ t('sign_out') }}</button>
     </div>
@@ -136,6 +140,8 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         :rider-tasks="ids.includes('rider') ? counts.rider : 0" @count="counts.store = $event" @switch="become('rider')" />
       <WorkRider v-if="ids.includes('rider')" v-show="identity === 'rider' && (tab === 'tasks' || tab === 'done')" :tab="tab === 'done' ? 'done' : 'tasks'"
         :active="identity === 'rider'" @count="counts.rider = $event" />
+
+      <div v-if="tab === 'learn'" class="section" data-testid="learn"><MyLearning mode="work" /></div>
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <div class="card stack">
@@ -171,6 +177,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         <button v-if="hasTasks" :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft">{{ counts[identity] + svcLeft }}</em></button>
         <button v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
         <button v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
+        <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
         <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}</button>
       </nav>
     </template>

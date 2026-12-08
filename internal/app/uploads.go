@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/brianabc121/waimai/internal/media"
 	"github.com/brianabc121/waimai/internal/storage"
 )
 
@@ -86,6 +87,13 @@ var uploadKinds = map[string]uploadKind{
 	// through a ticket
 	"sticker":      {storage.Public, StickerGIFMaxBytes, []string{"image/webp", "image/gif"}, photoTTL, nil, false},
 	"sticker_orig": {storage.Private, StickerGIFMaxBytes, []string{"image/gif", "image/png", "image/apng", "image/jpeg", "image/webp", "video/mp4"}, photoTTL, nil, false},
+	// the pictures, videos and PDFs of training manuals (docs/TRAINING_DESIGN.md
+	// §12): the store's alone, read by those who may read the manual. A video
+	// or a PDF is turned by this server into what is shown (training_out).
+	"training_image": {storage.Private, TrainingImageMax, []string{"image/jpeg", "image/png", "image/webp", "image/gif"}, photoTTL, []string{"staff"}, true},
+	"training_video": {storage.Private, media.TrainingVideoMaxBytes, []string{"video/mp4", "video/webm", "video/quicktime"}, time.Hour, []string{"staff"}, true},
+	"training_doc":   {storage.Private, media.TrainingPDFMaxBytes, []string{"application/pdf"}, 30 * time.Minute, []string{"staff"}, true},
+	"training_out":   {storage.Private, 1 << 30, []string{"video/mp4", jpegOnly}, photoTTL, nil, false},
 }
 
 // maxOf is the largest file of a type the kind takes.
@@ -141,7 +149,7 @@ const (
 )
 
 var mimeExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/apng": ".png", "image/webp": ".webp", "image/gif": ".gif",
-	"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", sealedMime: ".bin"}
+	"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "application/pdf": ".pdf", sealedMime: ".bin"}
 
 // UploadActor is who uploads: staff (a merchant's user), admin, customer or rider.
 type UploadActor struct {
@@ -679,6 +687,8 @@ var objectRefs = [][2]string{
 	{"service_record_photos", "object"},
 	{"branch_licences", "photo_object"},
 	{"parcel_photos", "object"},
+	{"training_files", "object"},
+	{"training_files", "src_object"},
 	{"checklist_photos", "object"},
 	{"checklist_refs", "object"},
 }

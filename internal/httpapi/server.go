@@ -233,7 +233,7 @@ var (
 	pImage        = need(app.PermMenuEdit, app.PermStoreDesign, app.PermSettings, app.PermMall, app.PermPostWrite)
 	// a ticket to upload gives nothing by itself: what is done with the file is checked where it is used
 	pUpload = need(app.PermMenuEdit, app.PermStoreDesign, app.PermSettings, app.PermMall, app.PermChatReply, app.PermSupport, app.PermPostWrite,
-		app.PermParcelInbound, app.PermParcelPack, app.PermChecklistManage, needWarehouse)
+		app.PermParcelInbound, app.PermParcelPack, app.PermChecklistManage, needWarehouse, app.PermTrainingManage)
 	pPromo       = need(app.PermPromo)
 	pMall        = need(app.PermMall)
 	pCash        = need(app.PermCash)
@@ -696,6 +696,7 @@ func (s *Server) Router() *gin.Engine {
 	s.viewLogRoutes(admin)
 	s.parcelToolRoutes(auth)
 	s.permRoutes(auth)
+	s.trainingRoutes(auth)
 	s.queueRoutes(api, auth)
 	s.uiTextRoutes(api, admin)
 	s.chatAdminRoutes(auth, admin)

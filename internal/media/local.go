@@ -63,8 +63,11 @@ func container(b []byte) string {
 	return ""
 }
 
+// run runs one of the tools found at start (ffmpeg, ffprobe, pdfinfo,
+// pdftoppm: never a name from a request) with arguments built here: paths in
+// this process's own temporary directory, fixed flags and numbers. No shell.
 func run(ctx context.Context, bin string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G702 -- bin is a tool found at start; args are our own paths, flags and numbers, no shell
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {

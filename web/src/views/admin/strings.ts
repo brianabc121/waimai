@@ -350,6 +350,8 @@ extend({
   'ad.task.geo_check': ['AI 抽查（每周日）', 'AI check (Sundays)'], 'ad.count.geo_check': ['开始了 {n} 轮', '{n} runs started'],
   'ad.task.parcel_clock': ['集运问题件和久放包裹', 'Parcels: problems and parcels kept long'], 'ad.task.parcel_receivers': ['删除到期的收件人证件', 'Delete receivers\' IDs kept long enough'],
   'ad.task.parcel_track': ['集运快递轨迹（17TRACK）', 'Parcel last-mile tracking (17TRACK)'], 'ad.count.parcel_track': ['登记和查询 {n} 个单号', '{n} numbers registered or read'],
+  'ad.task.jobs_media': ['培训视频和文档转换', 'Training videos and documents'], 'ad.count.jobs_media': ['处理 {n} 个', '{n} done'],
+  'ad.task.training_clean': ['培训手册回收站和无用文件清理', 'Training trash and unused files'], 'ad.count.training_clean': ['清理 {n} 个', '{n} removed'],
   'ad.task.checklist_clock': ['每日清单：生成、关闭和提醒', 'Daily checklists: make, close and remind'], 'ad.count.checklist_clock': ['处理 {n} 项', '{n} handled'],
   'ad.task.checklist_purge': ['删除过了保留期的清单照片', 'Delete checklist photos kept long enough'], 'ad.count.checklist_purge': ['删除 {n} 张', '{n} deleted'],
   'ad.task.parcel_watch': ['平台集运监控提醒', 'Parcel store watch reminders'], 'ad.count.parcel_watch': ['提醒 {n} 家', '{n} reminded'],

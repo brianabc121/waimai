@@ -9,6 +9,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"io"
 	"net/url"
 	"regexp"
 	"strings"
@@ -72,6 +73,11 @@ type Store interface {
 	// piece of a sealed file of a conversation, read through this server.
 	GetRange(ctx context.Context, b Bucket, key string, off, n int64) ([]byte, error)
 	Put(ctx context.Context, b Bucket, key, mime, cacheControl string, body []byte) error
+	// Open reads a whole object as it comes, for files too large to hold in
+	// memory (the videos of training manuals, docs/TRAINING_DESIGN.md §12).
+	Open(ctx context.Context, b Bucket, key string) (io.ReadCloser, error)
+	// PutReader stores size bytes read from body, as they come.
+	PutReader(ctx context.Context, b Bucket, key, mime, cacheControl string, body io.Reader, size int64) error
 	// Copy copies inside the store, without the bytes passing through here,
 	// and sets the type and the caching of the copy. With match (an ETag
 	// from Head) it copies that version only, else ErrChanged.

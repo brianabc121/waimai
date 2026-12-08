@@ -217,6 +217,13 @@ export const router = createRouter({
         { path: 'staff/trips/:id', component: () => import('./views/staff/TripView.vue') },
         // hiring for the store (docs/SECONDHAND_JOBS_DESIGN.md §7.2, §7.5)
         { path: 'hiring', component: () => import('./views/hiring/HiringView.vue') },
+        // training manuals (docs/TRAINING_DESIGN.md §6, §8.4)
+        { path: 'training', component: () => import('./views/training/TrainingView.vue') },
+        { path: 'training/edit/:id(\\d+)', component: () => import('./views/training/ManualEditor.vue'), props: r => ({ id: Number(r.params.id) }) },
+        { path: 'training/preview/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'),
+          props: r => ({ id: Number(r.params.id), mode: 'preview', backTo: '/merchant/training' }) },
+        { path: 'training/read/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'),
+          props: r => ({ id: Number(r.params.id), mode: 'office', backTo: '/merchant/training?tab=mine' }) },
         // daily checklists (docs/CHECKLIST_DESIGN.md §9)
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
@@ -229,6 +236,8 @@ export const router = createRouter({
     { path: '/work', component: () => import('./views/WorkView.vue'), meta: { staff: true } },
     // the warehouse's and the pickup point's pages on the workbench (docs/PARCEL_DESIGN.md §5.9)
     { path: '/work/parcel/:page(desk|pack|batches|arrivals)', component: () => import('./views/parcel/WorkParcel.vue'), meta: { staff: true }, props: true },
+    { path: '/work/training/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'), meta: { staff: true },
+      props: r => ({ id: Number(r.params.id), mode: 'work', backTo: '/work?tab=learn' }) },
     { path: '/work/chat/:order', component: () => import('./views/chat/RiderChat.vue'), meta: { staff: true }, props: r => ({ order: String(r.params.order), side: 'rider' }) },
     { path: '/rider', redirect: '/work' },
     {

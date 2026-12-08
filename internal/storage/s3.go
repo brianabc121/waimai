@@ -143,6 +143,24 @@ func (s *S3) Put(ctx context.Context, b Bucket, key, mime, cacheControl string, 
 	return err
 }
 
+func (s *S3) Open(ctx context.Context, b Bucket, key string) (io.ReadCloser, error) {
+	o, err := s.c.GetObject(ctx, s.bucket(b), key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	// GetObject asks nothing until the first read: a missing object is found here
+	if _, err := o.Stat(); err != nil {
+		o.Close()
+		return nil, notFound(err)
+	}
+	return o, nil
+}
+
+func (s *S3) PutReader(ctx context.Context, b Bucket, key, mime, cacheControl string, body io.Reader, size int64) error {
+	_, err := s.c.PutObject(ctx, s.bucket(b), key, body, size, minio.PutObjectOptions{ContentType: mime, CacheControl: cacheControl})
+	return err
+}
+
 func (s *S3) Copy(ctx context.Context, from Bucket, fromKey string, to Bucket, toKey, mime, cacheControl, match string) error {
 	meta := map[string]string{"Content-Type": mime}
 	if cacheControl != "" {

@@ -101,6 +101,8 @@ func sniffMedia(b []byte) (kind, mime string) {
 		return "gif", "image/gif"
 	case bytes.HasPrefix(b, []byte{0x1A, 0x45, 0xDF, 0xA3}):
 		return "video", "video/webm"
+	case bytes.HasPrefix(b, []byte("%PDF-")):
+		return "doc", "application/pdf"
 	case len(b) > 12 && string(b[4:8]) == "ftyp":
 		if strings.HasPrefix(string(b[8:12]), "qt") {
 			return "video", "video/quicktime"
@@ -182,7 +184,7 @@ func (a *App) addMedia(ctx context.Context, branchID int64, up Upload, in MediaI
 	mime := ""
 	if up.Token == "" {
 		var kind string
-		if kind, mime = sniffMedia(up.Data); kind == "" || (purpose == "post" && kind != "video") {
+		if kind, mime = sniffMedia(up.Data); kind == "" || kind == "doc" || (purpose == "post" && kind != "video") {
 			if purpose == "post" {
 				return nil, ErrValidation("upload an MP4, MOV or WebM video")
 			}
