@@ -80,3 +80,77 @@ func TestAddressParseOverHTTP(t *testing.T) {
 		t.Fatalf("the member's address: %v", d["places"])
 	}
 }
+
+// The second batch over HTTP (docs/ADDRESS_PASTE_DESIGN.md sections 8, 9
+// and 12): the model asked with the platform's switch on, "识别得不对",
+// what was changed before saving, the platform's page.
+func TestAddressParseBatch2OverHTTP(t *testing.T) {
+	f := newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	owner := login(t, f.owner)
+	if err := a.EnsurePlatformAdmin(context.Background(), "admin-test", "password1"); err != nil {
+		t.Fatal(err)
+	}
+	admin := adminLogin(t, "admin-test")
+	cust := verifiedCustomer(t)
+	cust.want(404, "NOT_FOUND", "POST", "/address-parse/999999999/saved", map[string]any{"changed": []string{}})
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "POST", "/address-parse/1/report", map[string]any{"text": "x"})
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/address-parse", nil)
+
+	// the switch: on, with the tests' stand-in model
+	admin.want(422, "VALIDATION", "PUT", "/admin/address-parse/settings", map[string]any{"model_on": true, "model": "stub", "customer_day": 101, "store_day": 200})
+	set := admin.want(200, "", "PUT", "/admin/address-parse/settings", map[string]any{"model_on": true, "model": "stub", "customer_day": 5, "store_day": 200})
+	t.Cleanup(func() {
+		admin.want(200, "", "PUT", "/admin/address-parse/settings", map[string]any{"model_on": false, "model": "claude-haiku-5-5", "customer_day": 5, "store_day": 200})
+	})
+	if set["model_on"] != true || set["chat_line"] != true {
+		t.Fatalf("settings %v", set)
+	}
+	text := "Juan here\n0917 555 0123\n12 Mango Street, Makati"
+	r := cust.want(200, "", "POST", "/address-parse", map[string]any{"text": text, "country": "PH"})
+	id := r["parse_id"]
+	if r["more"] != true || id == nil {
+		t.Fatalf("first reading: %v", r)
+	}
+	r = cust.want(200, "", "POST", "/address-parse", map[string]any{"text": text, "country": "PH", "parse_id": id, "model": true})
+	name := r["fields"].(map[string]any)["name"].(map[string]any)
+	if r["model"] != "ok" || name["by"] != "model" || name["sure"] != false || len(r["said"].([]any)) == 0 {
+		t.Fatalf("the model's reading: %v", r)
+	}
+	p := fmt.Sprintf("/address-parse/%v", id)
+	cust.want(200, "", "POST", p+"/report", map[string]any{"text": text, "kinds": []any{}, "said": r["said"]})
+	cust.want(200, "", "POST", p+"/saved", map[string]any{"changed": []string{"name"}, "final": map[string]any{"name": "Juan Cruz", "place": "Mango"}})
+	verifiedCustomer(t).want(404, "NOT_FOUND", "POST", p+"/report", map[string]any{"text": text})
+
+	// the platform's page
+	st := admin.want(200, "", "GET", "/admin/address-parse?days=7", nil)
+	if st["total"].(float64) < 1 || st["reported"].(float64) < 1 || st["settings"].(map[string]any)["model_on"] != true {
+		t.Fatalf("stats %v", st)
+	}
+	reps := admin.want(200, "", "GET", "/admin/address-parse/reports", nil)["items"].([]any)
+	var rep map[string]any
+	for _, x := range reps {
+		if x.(map[string]any)["parse_id"] == id {
+			rep = x.(map[string]any)
+		}
+	}
+	if rep == nil || rep["text"] != text || rep["final"].(map[string]any)["name"] != "Juan Cruz" || len(rep["said"].([]any)) == 0 {
+		t.Fatalf("report %v", rep)
+	}
+	draft := rep["draft"].(map[string]any)
+	c := admin.want(200, "", "POST", "/admin/address-parse/cases", map[string]any{"from": rep["id"], "text": draft["text"], "country": "PH", "want": draft["want"]})
+	if c["id"] == nil || c["text"] != "Juan here\n0917 555 0123\n12 Mango Street, Makati" {
+		t.Fatalf("case %v", c)
+	}
+	cases := admin.want(200, "", "GET", "/admin/address-parse/cases", nil)["items"].([]any)
+	if len(cases) == 0 {
+		t.Fatal("no cases")
+	}
+	admin.want(404, "NOT_FOUND", "DELETE", fmt.Sprintf("/admin/address-parse/reports/%v", rep["id"]), nil)
+	admin.want(200, "", "DELETE", fmt.Sprintf("/admin/address-parse/cases/%v", c["id"]), nil)
+
+	// the order desk: what staff changed before placing the order
+	d := owner.want(200, "", "POST", "/merchant/branches/"+b+"/address-parse", map[string]any{"text": "0917 555 9999\n12 Mango Street, Makati"})
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%s/address-parse/%v/saved", b, d["parse_id"]), map[string]any{"changed": []string{"address"}})
+	owner.want(404, "NOT_FOUND", "POST", fmt.Sprintf("/merchant/branches/%s/address-parse/%v/saved", b, d["parse_id"]), map[string]any{"changed": []string{}})
+}

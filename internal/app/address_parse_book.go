@@ -26,6 +26,12 @@ type PasteAsk struct {
 	Kinds   []PasteForce `json:"kinds"`
 	// the order desk
 	BrandID int64 `json:"brand_id"`
+	// the second batch (address_parse_model.go): the paste's number from the
+	// first reading, the parts the model said the kind of then, and Model to
+	// ask the model now (the first reading said More)
+	ParseID int64        `json:"parse_id"`
+	Said    []PasteForce `json:"said"`
+	Model   bool         `json:"model"`
 }
 
 // pastePlaces: how many places of the book are offered
@@ -61,13 +67,13 @@ func (a *App) ParsePaste(ctx context.Context, customerID int64, ask PasteAsk) (*
 	if ask.Lat != nil && ask.Lng != nil && validLatLng(LatLng{*ask.Lat, *ask.Lng}) {
 		near = &LatLng{*ask.Lat, *ask.Lng}
 	}
-	slug := ""
+	slug, branchID := "", int64(0)
 	if ask.Slug != "" {
 		b, err := branchBySlug(ctx, a.DB, ask.Slug)
 		if err != nil {
 			return nil, err
 		}
-		slug = b.Slug
+		slug, branchID = b.Slug, b.ID
 		in.Country, in.Places = b.CountryCode, []string{b.City, b.Province, b.District}
 		if b.Lat != nil && b.Lng != nil {
 			near = &LatLng{*b.Lat, *b.Lng}
@@ -83,11 +89,25 @@ func (a *App) ParsePaste(ctx context.Context, customerID int64, ask PasteAsk) (*
 			in.Known = append(in.Known, m.ContactName)
 		}
 	}
-	r := parsePaste(in)
+	who := pasteWho{Source: "customer", CustomerID: customerID, BranchID: branchID}
+	r, run, err := a.readPaste(ctx, who, ask, in)
+	if err != nil {
+		return nil, err
+	}
 	a.pastePoint(ctx, r)
+	if err := a.customerPlaces(ctx, r, mine, slug, near); err != nil {
+		return nil, err
+	}
+	a.notePaste(ctx, run, r)
+	return r, nil
+}
+
+// customerPlaces offers the places of the address pasted: the customer's
+// own first (Q5), then the book's public ones near the store or the map.
+func (a *App) customerPlaces(ctx context.Context, r *PasteResult, mine []Address, slug string, near *LatLng) error {
 	addr := fv0(r.Fields.Address)
 	if addr == "" {
-		return r, nil
+		return nil
 	}
 	unit := fv0(r.Fields.Unit)
 	// the places of their own addresses are not offered again as the book's
@@ -108,7 +128,7 @@ func (a *App) ParsePaste(ctx context.Context, customerID int64, ask PasteAsk) (*
 	}
 	book, err := a.publicAddresses(ctx, bookQuery(addr), slug, near)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, h := range book {
 		if len(r.Places) >= pastePlaces {
@@ -120,14 +140,14 @@ func (a *App) ParsePaste(ctx context.Context, customerID int64, ask PasteAsk) (*
 		h.Best = len(r.Places) == 0 && sameAddress(addr, "", h.PlaceName, h.Line, "")
 		r.Places = append(r.Places, h)
 	}
-	return r, nil
+	return nil
 }
 
 // DeskParsePaste reads what staff pasted into the order desk's address box.
 // The number may be a member of the brand: their name is the member's, and
 // an address of theirs the same as the one pasted is chosen with its pin
 // (Q6).
-func (a *App) DeskParsePaste(ctx context.Context, branchID int64, ask PasteAsk) (*PasteResult, error) {
+func (a *App) DeskParsePaste(ctx context.Context, branchID, userID int64, ask PasteAsk) (*PasteResult, error) {
 	if err := ask.clean(); err != nil {
 		return nil, err
 	}
@@ -143,12 +163,27 @@ func (a *App) DeskParsePaste(ctx context.Context, branchID int64, ask PasteAsk) 
 	if b.Lat != nil && b.Lng != nil {
 		in.Near = &LatLng{*b.Lat, *b.Lng}
 	}
-	r := parsePaste(in)
+	r, run, err := a.readPaste(ctx, pasteWho{Source: "desk", BranchID: branchID, UserID: userID}, ask, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.deskPlaces(ctx, r, branchID, brandID); err != nil {
+		return nil, err
+	}
+	a.notePaste(ctx, run, r)
+	return r, nil
+}
+
+// deskPlaces: the member the number is, and the places of the address
+// pasted: the member's own that is the one pasted first and chosen (Q6),
+// then the store's book.
+func (a *App) deskPlaces(ctx context.Context, r *PasteResult, branchID, brandID int64) error {
 	phone := fv0(r.Fields.Phone)
 	var m *Member
+	var err error
 	if strings.HasPrefix(phone, "+") {
 		if m, err = a.memberByPhone(ctx, brandID, phone); err != nil {
-			return nil, err
+			return err
 		}
 		// the member's name is theirs; a name pasted with the number again is the same one
 		if m != nil && m.Name != "" && (r.Fields.Name == nil || r.Fields.Name.By != "you") {
@@ -166,7 +201,7 @@ func (a *App) DeskParsePaste(ctx context.Context, branchID int64, ask PasteAsk) 
 	a.pastePoint(ctx, r)
 	addr := fv0(r.Fields.Address)
 	if addr == "" {
-		return r, nil
+		return nil
 	}
 	unit := fv0(r.Fields.Unit)
 	var hints []AddressHint
@@ -174,7 +209,7 @@ func (a *App) DeskParsePaste(ctx context.Context, branchID int64, ask PasteAsk) 
 	if phone != "" {
 		own, err := a.deskAddresses(ctx, branchID, brandID, "", phone)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, h := range own {
 			if h.Kind == "mine" && h.Lat != nil && sameAddress(addr, unit, h.PlaceName, h.Line, h.Unit) {
@@ -189,7 +224,7 @@ func (a *App) DeskParsePaste(ctx context.Context, branchID int64, ask PasteAsk) 
 	}
 	more, err := a.deskAddresses(ctx, branchID, brandID, bookQuery(addr), phone)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, h := range more {
 		if len(hints) >= pastePlaces {
@@ -204,7 +239,7 @@ func (a *App) DeskParsePaste(ctx context.Context, branchID int64, ask PasteAsk) 
 		hints = append(hints, h)
 	}
 	r.Places = append(r.Places, hints...)
-	return r, nil
+	return nil
 }
 
 // pastePoint opens a short map link pasted (ExpandMapLink), for its point.
@@ -238,7 +273,8 @@ func (a *App) memberByPhone(ctx context.Context, brandID int64, phone string) (*
 	m, err := scanMember(a.DB.QueryRow(ctx, `SELECT `+memberCols+` FROM store_members
 		WHERE brand_id=$1 AND `+liveMember+` AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE '%' || $2
 		ORDER BY updated_at DESC LIMIT 1`, brandID, local))
-	if isNoRows(err) {
+	// a number that is no member's (scanMember says ErrNotFound)
+	if isNoRows(err) || err == ErrNotFound {
 		return nil, nil
 	}
 	return m, err

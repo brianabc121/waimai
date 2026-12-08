@@ -33,6 +33,8 @@ extend({
   'ai.f.news_tag': ['新闻采集整理', 'News inbox sorting'], 'ai.f.news_draft': ['新闻初稿', 'News first drafts'], 'ai.f.translate_news': ['新闻翻译', 'News translation'],
   'ai.r.post': ['动态 #{id}', 'Post #{id}'], 'ai.r.comment': ['评论 #{id}', 'Comment #{id}'],
   'ai.f.parcel_label': ['集运读面单', 'Parcel label reading'], 'ai.r.parcel': ['包裹 #{id}', 'Parcel #{id}'],
+  // a pasted address the rules were not sure of (docs/ADDRESS_PASTE_DESIGN.md section 8)
+  'ai.f.address_parse': ['整段识别', 'Paste reading'], 'ai.r.paste': ['粘贴 #{id}', 'Paste #{id}'], 'ai.d.open_paste': ['打开粘贴识别页 →', 'Open paste reading →'],
   'ai.f.geo_check': ['AI 抽查', 'AI check'], 'ai.r.geo_check': ['AI 抽查第 {id} 轮', 'AI check run #{id}'], 'ai.r.geo_answer': ['回答 #{id}', 'Answer #{id}'],
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
   'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
@@ -77,7 +79,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'address_parse', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')
@@ -143,6 +145,9 @@ export function refText(c: AICall): string {
     // the AI check's run, and the answer (docs/GEO_DESIGN.md §8.3)
     out.push(t('ai.r.geo_check', { id: c.ref_id }))
     if (c.ref_item_id) out.push(t('ai.r.geo_answer', { id: c.ref_item_id }))
+  } else if (c.ref_kind === 'paste' && c.ref_id) {
+    // a paste (address_parses, its words never kept); who: the detail
+    out.push(t('ai.r.paste', { id: c.ref_id }))
   } else if (c.ref_kind && c.ref_id) out.push(`${c.ref_kind} #${c.ref_id}`)
   if (c.step) out.push(label('ai.step.', c.step))
   return out.join(' · ')
@@ -162,6 +167,7 @@ export function refLink(c: AICall): string {
   if (c.ref_kind === 'assist_branch' && c.ref_id) return `/admin/assistant?tab=learning&branch=${c.ref_id}`
   // a sticker's suggestion: the sticker, opened
   if (c.ref_kind === 'sticker' && c.ref_id) return `/admin/stickers?edit=${c.ref_id}`
+  if (c.ref_kind === 'paste') return '/admin/address-paste'
   return ''
 }
 
@@ -169,7 +175,7 @@ export function refLink(c: AICall): string {
 export function refLinkText(c: AICall): string {
   return c.ref_kind === 'chat_thread' ? t('ai.d.open_chat') : c.ref_kind === 'support_thread' ? t('ai.d.open_support')
     : c.ref_kind === 'assist_debug_run' ? t('ai.d.open_debug') : c.ref_kind === 'assist_kb_run' ? t('ai.d.open_kb_run')
-    : c.ref_kind === 'assist_branch' ? t('ai.d.open_learning') : t('ai.d.open_items')
+    : c.ref_kind === 'assist_branch' ? t('ai.d.open_learning') : c.ref_kind === 'paste' ? t('ai.d.open_paste') : t('ai.d.open_items')
 }
 
 export const usd = (n: number | null | undefined) => (n == null ? '—' : '$' + (n === 0 ? '0' : n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(3) : n.toFixed(2)))

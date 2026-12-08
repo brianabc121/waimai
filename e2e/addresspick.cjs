@@ -9,6 +9,8 @@
 //     to the map with it chosen, and confirming fills in the form;
 //   - "地点位置不对？" sends a report, which the platform finds under
 //     "待核对" on its address page and marks checked;
+//   - a pasted message read by the server; "识别得不对" sends it to the
+//     platform, which makes it one of its cases on "粘贴识别";
 //   - on a computer the map stands beside the form.
 // Usage: BASE_URL=http://localhost:8080 node e2e/addresspick.cjs
 // (needs seed data and the API started with GOOGLE_MAPS_API_KEY=stub)
@@ -277,6 +279,11 @@ await part('name').waitFor()
 await page.waitForFunction(() => document.querySelector('[data-testid=af-name]').value === '王小虎')
 step('a part said to be nothing leaves the form, said to be the name again comes back')
 
+// "识别得不对？告诉我们": the text goes to the platform, sealed, for 7 days (section 11)
+await sheet.locator(tid('paste-wrong')).click()   // "send the text?" is accepted
+await sheet.locator(tid('paste-reported')).waitFor()
+step('"识别得不对" sends the pasted text to the platform once the customer says yes')
+
 // the book's place: the pin goes there, to be confirmed
 await sheet.locator(`${tid('paste-place')}:has-text("${garden.name}")`).click()
 await sheet.waitFor({ state: 'detached' })
@@ -296,6 +303,28 @@ await page.waitForSelector(tid('address-form'), { state: 'detached' })
 await page.click(tid('checkout-address'))
 await page.locator(`${tid('address-row')}:has-text("父母家"):has-text("${garden.name}")`).waitFor()
 step('the book\'s place picked: the pin goes there, confirmed the form has it all; "父母家" is kept')
+
+// ---- the platform's "粘贴识别" page: the report, made into one of its cases with the numbers made up ----
+await admin.goto(BASE + '/admin/address-paste')
+await admin.waitForSelector(tid('paste-admin'))
+const report = admin.locator(`${tid('paste-report')}:has-text("${garden.name}")`).first()
+await report.waitFor()
+const said = await report.innerText()
+if (!said.includes('0917 123 4567') || !said.includes('顾客最后存的') || !said.includes('12楼1203室')) throw new Error('the report: ' + said)
+await report.locator(tid('paste-to-case')).click()
+await admin.waitForSelector(tid('paste-draft'))
+const draftText = await admin.inputValue(tid('paste-draft-text'))
+if (draftText.includes('123 4567') || !draftText.includes(garden.name) || !draftText.includes('到楼下打电话')) throw new Error('the draft: ' + draftText)
+expect(await admin.inputValue(tid('paste-draft-name')), '王小虎', 'the name in the draft')
+await admin.screenshot({ path: `${SHOTS}/ap12b-paste-admin.png` })
+await admin.click(tid('paste-draft-save'))
+const kase = admin.locator(`${tid('paste-case')}:has-text("${garden.name}")`)
+await kase.waitFor()
+await kase.locator('.ok-t').waitFor()
+await admin.locator(`${tid('paste-report')}:has-text("${garden.name}")`).waitFor({ state: 'detached' })
+await kase.locator(tid('paste-case-delete')).click()
+await kase.waitFor({ state: 'detached' })
+step('the platform sees the report with what was saved, makes it a case with the number made up (the report goes), the rules read it right')
 
 // a new address: a map link pasted puts the pin where it says
 await page.click(tid('address-new'))

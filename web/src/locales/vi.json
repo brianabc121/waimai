@@ -10584,5 +10584,13 @@
  "mad.alt": "Số khác:",
  "mad.got.saved": "địa chỉ hội viên đã lưu",
  "mad.member_saved": "Hội viên {no} đã lưu địa chỉ này",
- "af.p.no_fields": "Không tìm thấy tên, số hay số phòng"
+ "af.p.no_fields": "Không tìm thấy tên, số hay số phòng",
+ "af.p.model_done": "AI đã xem giúp: hãy kiểm tra các mục màu vàng",
+ "af.p.report_q": "Gửi đoạn văn này cho chúng tôi để cải thiện việc nhận diện? Văn bản được mã hóa và tự xóa sau 7 ngày.",
+ "af.p.reported": "Đã gửi. Cảm ơn bạn",
+ "af.p.report_limit": "Hôm nay bạn đã gửi đủ rồi. Hãy thử lại vào ngày mai",
+ "af.r.looking": "AI đang xem giúp…",
+ "af.r.wrong": "Nhận diện sai? Báo cho chúng tôi",
+ "af.r.reported": "Đã gửi. Cảm ơn bạn",
+ "mad.model_done": "AI đã xem và cập nhật: hãy kiểm tra tên và địa chỉ"
 }

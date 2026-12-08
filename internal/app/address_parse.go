@@ -100,6 +100,18 @@ type PasteResult struct {
 	Member *PasteMember  `json:"member"`
 	Cut    bool          `json:"cut"`
 	N      int           `json:"n"`
+	// the second batch (address_parse_model.go): the paste's number on the
+	// platform's page (for "识别得不对" and what was changed before saving);
+	// More: the rules are not sure and the model may be asked (the page asks
+	// again with model); Said: the parts the model said the kind of (the page
+	// sends them back when it reads the paste again); Model: what came of
+	// asking it ("ok", "none", "failed", "limit")
+	ParseID int64        `json:"parse_id"`
+	More    bool         `json:"more"`
+	Said    []PasteForce `json:"said"`
+	Model   string       `json:"model"`
+	// doubt: why the rules are not sure ("" when they are)
+	doubt string
 }
 
 // PasteMember: the brand's member with the number pasted (order desk, Q6).
@@ -122,6 +134,9 @@ type pasteIn struct {
 	Near    *LatLng
 	Force   []PasteForce
 	Known   []string
+	// Said: the parts the model said the kind of (section 8), taken where
+	// the person and the numbers have not
+	Said []PasteForce
 }
 
 type field struct {
@@ -148,6 +163,8 @@ type paster struct {
 	notes                          []field
 	addrLabeled                    bool
 	labelHits                      []labelHit
+	// byModel: the model gave the address; the rules do not look for one
+	byModel bool
 }
 
 // normRunes: each letter as NFKC makes it where that is one letter ("５" 5,
@@ -215,10 +232,15 @@ func parsePaste(in pasteIn) *PasteResult {
 	p.findPhones(false)
 	p.findLabels()
 	p.findPhones(true)
+	if len(p.in.Said) > 0 {
+		p.labelled()
+		p.said()
+	}
 	p.findName()
 	p.findRest()
 	r := p.result()
 	r.Cut = cut
+	r.doubt = p.doubt(r)
 	return r
 }
 
@@ -1142,7 +1164,11 @@ func (p *paster) findRest() {
 	// with the lines right after it that say where too
 	start, end := -1, -1
 	isNote := lineNote
-	if len(p.region) == 0 {
+	if p.byModel {
+		// the model said what the address is: what it left is used for nothing
+		ls = nil
+	}
+	if len(p.region) == 0 && !p.byModel {
 		// the first line that says where; else the first that is not a note or a greeting
 		for pass := 0; pass < 2 && start < 0; pass++ {
 			for i, l := range ls {
@@ -1182,7 +1208,9 @@ func (p *paster) findRest() {
 			}
 		}
 	}
-	p.makeAddress(pieces)
+	if !p.byModel {
+		p.makeAddress(pieces)
+	}
 	// the other lines are for the rider; a line after the address the rules do
 	// not know goes there too, marked; one before it ("Hello po") is left, marked
 	for i, l := range ls {

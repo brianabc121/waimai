@@ -3,7 +3,7 @@
 // (docs/ADDRESS_PASTE_DESIGN.md 5.2). The reading itself is the server's.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { filled, noteWith, nothing, partKind, parts, pointOf, retype, unsure } from '../src/paste.ts'
+import { changedFields, filled, noteWith, nothing, partKind, parts, pointOf, retype, unsure } from '../src/paste.ts'
 
 const text = '收货人：林美玲\n手机号码：0917 555 0123\n详细地址：Asten Residences Tower 2, Unit 1203\n备注：到楼下打电话'
 const at = (s) => { const i = text.indexOf(s); return [i, i + s.length] }
@@ -77,4 +77,14 @@ test('what was found, what is not sure, and nothing at all', () => {
   const none = { ...result, fields: { name: null, phone: null, address: null, building: null, unit: null, note: null, point: null } }
   assert.equal(nothing(none), true)
   assert.equal(nothing({ ...none, fields: { ...none.fields, point: { lat: 1, lng: 2, at: null } } }), false)
+})
+
+// docs/ADDRESS_PASTE_DESIGN.md section 9: which fields were changed by hand
+// before saving (their names only go to the server)
+test('changedFields', () => {
+  const pasted = { name: 'Lisa', phone: '+639175550123', unit: 'Unit 5', note: '' }
+  assert.deepEqual(changedFields(pasted, { name: 'Lisa', phone: '+639175550123', unit: 'unit  5', note: '' }, ['name', 'phone', 'unit', 'note']), [])
+  assert.deepEqual(changedFields(pasted, { name: 'Lisa Tan', phone: '+639175550123', unit: 'Unit 5', note: 'gate 2' }, ['name', 'phone', 'unit', 'note']), ['name', 'note'])
+  // found nothing, typed in: changed too
+  assert.deepEqual(changedFields({ name: '' }, { name: 'Joy' }, ['name']), ['name'])
 })

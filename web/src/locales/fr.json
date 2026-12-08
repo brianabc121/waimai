@@ -10584,5 +10584,13 @@
  "mad.alt": "Autre numéro :",
  "mad.got.saved": "l’adresse enregistrée du membre",
  "mad.member_saved": "Le membre {no} a enregistré cette adresse",
- "af.p.no_fields": "Aucun nom, numéro ou appartement trouvé"
+ "af.p.no_fields": "Aucun nom, numéro ou appartement trouvé",
+ "af.p.model_done": "L’IA a vérifié : contrôlez ce qui est en jaune",
+ "af.p.report_q": "Nous envoyer ce texte pour améliorer la lecture ? Il est chiffré et supprimé après 7 jours.",
+ "af.p.reported": "Envoyé. Merci",
+ "af.p.report_limit": "Assez d’envois pour aujourd’hui. Réessayez demain",
+ "af.r.looking": "L’IA vérifie…",
+ "af.r.wrong": "Mal lu ? Dites-le-nous",
+ "af.r.reported": "Envoyé. Merci",
+ "mad.model_done": "L’IA a vérifié et mis à jour les champs : contrôlez le nom et l’adresse"
 }

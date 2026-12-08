@@ -446,11 +446,13 @@ func aiPriority(u AIUse) string {
 // aiPrivate are the uses whose requests carry what customers wrote or
 // their personal details: the message assistant and its learning, chats
 // translated, the debug page's real conversations, pictures of a fan
-// group, parcel labels (docs/SECURITY_DESIGN.md §6.4, Q12, Q13). They go
+// group, parcel labels, pasted addresses (docs/SECURITY_DESIGN.md §6.4, Q12, Q13). They go
 // only to lines marked for chats (chatOK), with the details hidden (aiVeil).
 func aiPrivate(u AIUse) bool {
 	switch u.Feature {
-	case "chat_assistant", "support_assistant", "assistant_debug", "chat_translate", "support_translate", "parcel_label":
+	case "chat_assistant", "support_assistant", "assistant_debug", "chat_translate", "support_translate", "parcel_label",
+		// a pasted address (docs/ADDRESS_PASTE_DESIGN.md section 8)
+		"address_parse":
 		return true
 	case "community_review":
 		return u.RefKind == "group"

@@ -21,8 +21,8 @@ import type { Picked } from '../picked'
 import { googleMapsLink, joined, mapsKey, placeName as streetAt, suggestPlaces, type Place } from '../maps'
 import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
-import { noteWith, pointOf, type PasteResult } from '../paste'
-import { deskPaste, unicode } from '../pasteAsk'
+import { changedFields, noteWith, pointOf, type PasteResult } from '../paste'
+import { deskPaste, deskPasteSaved, unicode, type Changed } from '../pasteAsk'
 import { buildingIn, inStreet, keptUnit, splitUnit, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
 import UnitMark from './UnitMark.vue'
 import { titled } from '../addresses'
@@ -526,6 +526,7 @@ function useHint(h: AddressHint) {
   if (!kept) savedLine()
   chosenLine = f.line
   hintsOpen.value = false
+  if (deskPasted) deskPasted.hinted = true
 }
 async function useGoogle(p: Place) {
   hintsOpen.value = false
@@ -663,29 +664,54 @@ const pasting = ref(false)
 const pastedMember = ref(0)
 // a message, not an address: more than one line, a link, coordinates, a Plus Code or a number
 const aMessage = (s: string) => /\n|https?:\/\/|-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}|[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,}|(?:\d[\s.-]?){7,}/i.test(s.trim())
+// deskPasted: what the last paste put in each box (its number, for what staff
+// changed before placing the order, docs/ADDRESS_PASTE_DESIGN.md section 9);
+// hinted: staff chose one of the places offered after it
+let deskPasted: { id: number; name: string; phone: string; unit: string; note: string; line: string; hinted: boolean } | null = null
+let pasteSeq = 0
 async function addrPaste(e: ClipboardEvent) {
   if (service.value !== 'delivery' || pasting.value) return
   const text = e.clipboardData?.getData('text') ?? ''
   if (!aMessage(text)) return
   e.preventDefault()
   pasting.value = true
+  const n = ++pasteSeq
   let r: PasteResult
-  try { r = await deskPaste(bid, await unicode(text), brandPick.value) } catch (x) {
+  const body = await unicode(text)
+  try { r = await deskPaste(bid, body, brandPick.value) } catch (x) {
     pasting.value = false
     flash(t(x instanceof ApiError && x.code === 'RATE_LIMITED' ? 'mad.paste_often' : 'mad.paste_failed'))
     return
   }
   pasting.value = false
+  deskPasted = null
+  await fillPaste(r, false)
+  // the rules are not sure: the model is asked; what it says fills in the boxes staff have not changed since (section 8)
+  if (r.more && r.parse_id) {
+    try {
+      const m = await deskPaste(bid, body, brandPick.value, [], { parse_id: r.parse_id, model: true })
+      if (n === pasteSeq && m.model === 'ok') { await fillPaste(m, true); flash(t('mad.model_done')) }
+    } catch { /* the rules' reading stands */ }
+  }
+}
+async function fillPaste(r: PasteResult, again: boolean) {
+  const was = deskPasted
+  // a box is filled when empty, and again (the model) when it still has what the paste put there
+  const free = (now: string, k: 'name' | 'phone' | 'unit' | 'note' | 'line') => !now.trim() || (again && !!was && now === was[k])
   const fl = r.fields, got: string[] = []
-  if (fl.phone?.v && !f.phone.trim()) { const sp = splitPhone(fl.phone.v); f.phone = sp && sp.dial === dial.value ? sp.local : fl.phone.v; got.push(t('mad.got.phone')) }
-  if (fl.name?.v && !f.name.trim()) { f.name = fl.name.by === 'member' && r.member?.name ? r.member.name : titled(fl.name.v, fl.name.title || undefined); got.push(t('mad.got.name')) }
+  if (fl.phone?.v && free(f.phone, 'phone')) { const sp = splitPhone(fl.phone.v); f.phone = sp && sp.dial === dial.value ? sp.local : fl.phone.v; got.push(t('mad.got.phone')) }
+  if (fl.name?.v && free(f.name, 'name')) { f.name = fl.name.by === 'member' && r.member?.name ? r.member.name : titled(fl.name.v, fl.name.title || undefined); got.push(t('mad.got.name')) }
   const addr = fl.address?.v ?? '', unit = fl.unit?.v ?? ''
   // a unit with the address stays in it, marked, and goes into the unit box from there (§5)
   const unitIn = !!unit && !!addr
-  if (unit && (unitIn || !f.unit.trim())) { if (!unitIn) f.unit = unit.slice(0, 100); got.push(t('mad.got.unit')) }
+  if (unit && (unitIn || free(f.unit, 'unit'))) { if (!unitIn) f.unit = unit.slice(0, 100); got.push(t('mad.got.unit')) }
   const note = noteWith(r, t('mad.alt'))
-  if (note && !f.addrNote.trim()) f.addrNote = note.slice(0, 300)
-  if (addr) { resetUnit(); f.line = unitIn ? withUnit(inStreet(unit, addr) ? '' : unit, addr) : addr.slice(0, 300); f.placeName = ''; f.placeId = ''; f.lat = f.lng = null; f.pin = '' }
+  if (note && free(f.addrNote, 'note')) f.addrNote = note.slice(0, 300)
+  if (addr && (!again || free(f.line, 'line'))) { resetUnit(); f.line = unitIn ? withUnit(inStreet(unit, addr) ? '' : unit, addr) : addr.slice(0, 300); f.placeName = ''; f.placeId = ''; f.lat = f.lng = null; f.pin = '' }
+  const remember = () => {
+    if (r.parse_id) deskPasted = { id: r.parse_id, name: f.name, phone: f.phone, unit: f.unit, note: f.addrNote, line: f.line, hinted: was?.hinted ?? false }
+  }
+  if (again) { remember(); if (addr && f.line === deskPasted?.line && f.lat == null) void nextTick(() => { addrBox.value?.focus(); lineInput() }); return }
   const at = pointOf(r), point = fl.point
   if (at) {
     f.line = addr ? f.line : ''
@@ -696,6 +722,7 @@ async function addrPaste(e: ClipboardEvent) {
     f.lat = f.lng = null; f.pin = ''
     if (!addr && point.name) f.line = point.name.slice(0, 300)
     flash(t('mad.link_no_point'))
+    remember()
     void nextTick(() => { addrBox.value?.focus(); lineInput() })
     return
   } else if (r.member?.saved && r.places?.[0]) {
@@ -703,7 +730,17 @@ async function addrPaste(e: ClipboardEvent) {
     pastedMember.value = r.member.no
     got.push(t('mad.got.saved'))
   } else if (addr) void nextTick(() => { addrBox.value?.focus(); lineInput() })
+  remember()
   if (got.length) flash(t('mad.got', { s: got.join(t('mad.sep')) }))
+}
+// the order placed after a paste: which boxes staff changed (their names only)
+function tellPasted() {
+  const p = deskPasted
+  if (!p) return
+  const changed: Changed = changedFields(p, { name: f.name, phone: f.phone, unit: f.unit, note: f.addrNote }, ['name', 'phone', 'unit', 'note'])
+  if (!p.hinted && changedFields(p, { line: f.line }, ['line']).length) changed.push('address')
+  void deskPasteSaved(bid, p.id, changed)
+  deskPasted = null
 }
 
 // One line under the address (§9): placed, or what is wrong with the pin (the wrong town, no area).
@@ -927,6 +964,7 @@ async function place() {
     const r = await post<{ order: Order; member: StoreMember; access_token: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
+    tellPasted()
     if (adjust.value) approval.value = ''
     const text = message(r.order, r.access_token)
     done.value = { order: r.order, token: r.access_token, text }

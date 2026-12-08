@@ -32,6 +32,7 @@ extend({
   'mad.link_no_point': ['链接里没有坐标，请在下面的推荐里选', 'The link has no point: choose from the list below'],
   // the message pasted, read by the server (docs/ADDRESS_PASTE_DESIGN.md §7)
   'mad.reading': ['正在识别…', 'Reading…'], 'mad.paste_failed': ['识别失败，请重新粘贴', 'Could not read it. Paste it again.'],
+  'mad.model_done': ['AI 帮忙看过了，已更新：请核对姓名和地址', 'AI had a look and updated the boxes: check the name and address'],
   'mad.paste_often': ['粘贴识别太频繁了，请稍等一下', 'Too many pastes in a row. Wait a moment.'],
   'mad.alt': ['备用电话', 'Other number:'], 'mad.got.saved': ['会员存过的地址', 'the member’s saved address'],
   'mad.member_saved': ['会员 {no} 存过这个地址', 'Member {no} saved this address'],
