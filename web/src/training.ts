@@ -5,9 +5,15 @@ import { ApiError } from './api'
 import { sendFile } from './directUpload'
 import { extend, t } from './i18n'
 
-export type MediaKind = 'image' | 'gif' | 'video' | 'page' | 'pdf'
-export interface TMedia { file: number; kind: MediaKind }
-export interface TStep { id: number; title: string; body?: string; points?: string[]; timer?: number; media?: TMedia | null }
+export type MediaKind = 'image' | 'gif' | 'video' | 'page' | 'pdf' | 'pair'
+// a pair: file is the right way, wrong the wrong one; a video may show a part
+// of itself, from to to in milliseconds (to 0: the end)
+export interface TMedia { file: number; kind: MediaKind; wrong?: number; from?: number; to?: number }
+// an ingredient table: a column a size, a row an ingredient with an amount a column
+export interface TTable { cols: string[]; rows: { name: string; qty: string[] }[] }
+export interface TStep { id: number; title: string; body?: string; points?: string[]; timer?: number; media?: TMedia | null; table?: TTable | null }
+export type TTemplate = 'none' | 'recipe' | 'goods' | 'service'
+export interface TGood { item_id: number; branch_id: number; name: string }
 export interface TRule { target: string; ref?: string; must?: boolean; due_days?: number; name?: string }
 export interface TTarget { target: string; ref: string; name: string }
 export interface TFile {
@@ -19,13 +25,15 @@ export interface TManual {
   template: string; status: 'draft' | 'published' | 'off'; version: number; rev: number; steps: TStep[]; files: Record<number, TFile>
   draft_changed: boolean; published_at: string | null; all_branches: boolean; branches: number[]; see_all: boolean; rules: TRule[]
   owner_id: number | null; owner_name: string; updated_at: string; deleted_at?: string; editable: boolean
+  goods: TGood[]
 }
 export interface TListItem {
   id: number; title: string; category_id: number | null; start: string; template: string; status: TManual['status']; version: number
   steps: number; kinds: string[]; cover: number | null; video: boolean; draft_changed: boolean; see_all: boolean; all_branches: boolean
   readers: number; done: number; updated_at: string; published_at: string | null; deleted_at?: string; owner_name: string; editable: boolean
+  goods: string[]
 }
-export interface TCategory { id: number; name: string; count: number }
+export interface TCategory { id: number; name: string; count: number; items: boolean }
 export interface TUsage { used: number; quota: number; db?: boolean }
 export interface TLibrary {
   manuals: TListItem[]; categories: TCategory[]; usage: TUsage; watermark: boolean; trash: number; targets: TTarget[]; owner: boolean
@@ -38,6 +46,7 @@ export interface TProgress {
 export interface TShelfItem {
   id: number; title: string; title_tr?: string; category_id: number | null; steps: number; kinds: string[]; cover: number | null
   video: boolean; version: number; published_at: string | null; progress: TProgress | null
+  template: TTemplate; goods: string[]
 }
 export interface TShelf { manuals: TShelfItem[]; categories: { id: number; name: string; name_tr?: string }[] }
 export interface TRead {

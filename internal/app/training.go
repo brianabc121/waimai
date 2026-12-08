@@ -31,15 +31,27 @@ const (
 	trainingTimerMax     = 4 * 3600
 	trainingRulesMax     = 50
 	trainingCategoryMax  = 30
+	// an ingredient table (§5.2)
+	trainingTableCols = 6
+	trainingTableRows = 30
+	trainingColMax    = 20
+	trainingRowMax    = 30
+	trainingQtyMax    = 20
 	// a manual deleted waits in the trash this long (§5.5)
 	trainingTrashDays = 30
 )
 
 // TrainingMedia is the main picture of a step: a file of the manual's
-// merchant, shown as a picture, a GIF, a video or a page of a PDF.
+// merchant, shown as a picture, a GIF, a video or a page of a PDF. A pair
+// shows two pictures, the right way (File) and the wrong one (Wrong); a video
+// may show a part of itself, From to To in milliseconds (§5.3; To 0 is the
+// end), one long video cut into steps.
 type TrainingMedia struct {
-	File int64  `json:"file"`
-	Kind string `json:"kind"` // image, gif, video, page, pdf (a PDF being turned into pages)
+	File  int64  `json:"file"`
+	Kind  string `json:"kind"` // image, gif, video, page, pdf (a PDF being turned into pages), pair
+	Wrong int64  `json:"wrong,omitempty"`
+	From  int    `json:"from,omitempty"`
+	To    int    `json:"to,omitempty"`
 }
 
 // TrainingStep is one page of a manual (§5.2).
@@ -50,6 +62,21 @@ type TrainingStep struct {
 	Points []string       `json:"points,omitempty"`
 	Timer  int            `json:"timer,omitempty"` // seconds of the countdown, 0 for none
 	Media  *TrainingMedia `json:"media,omitempty"`
+	Table  *TrainingTable `json:"table,omitempty"`
+}
+
+// TrainingTable is a step's ingredients (§5.2): a row an ingredient, a column
+// a size of the good (大杯 / 中杯, from its specs or written by hand); Qty
+// has one amount a column.
+type TrainingTable struct {
+	Cols []string      `json:"cols"`
+	Rows []TrainingRow `json:"rows"`
+}
+
+// TrainingRow is an ingredient and its amounts.
+type TrainingRow struct {
+	Name string   `json:"name"`
+	Qty  []string `json:"qty"`
 }
 
 type trainingDoc struct {
@@ -106,6 +133,7 @@ type TrainingManual struct {
 	OwnerName    string                     `json:"owner_name"`
 	UpdatedAt    time.Time                  `json:"updated_at"`
 	DeletedAt    *time.Time                 `json:"deleted_at,omitempty"`
+	Goods        []TrainingGood             `json:"goods"` // the goods it is on (§7.1)
 	// Editable: the person may change it (they manage every store it applies to, §10)
 	Editable bool `json:"editable"`
 }
@@ -167,6 +195,7 @@ type TrainingCategory struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Count int    `json:"count"`
+	Items bool   `json:"items"` // the shelf of the manuals on goods
 }
 
 // TrainingListItem is a manual in the library (§6.2).
@@ -192,6 +221,7 @@ type TrainingListItem struct {
 	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
 	OwnerName    string     `json:"owner_name"`
 	Editable     bool       `json:"editable"`
+	Goods        []string   `json:"goods"` // the goods it is on (§7.2)
 }
 
 // TrainingLibrary is the page "培训手册 → 手册库".
@@ -242,9 +272,10 @@ func (a *App) ensureTrainingCategories(ctx context.Context, s *trainingScope) er
 	if !ok {
 		names = defaultTrainingCategories["en"]
 	}
+	// the fifth is the shelf of the manuals on goods (§5.5)
 	for i, name := range names {
-		if _, err := a.DB.Exec(ctx, `INSERT INTO training_categories (merchant_id, branch_id, name, sort) VALUES ($1,$2,$3,$4)
-			ON CONFLICT DO NOTHING`, s.merchant, s.branch, name, i); err != nil {
+		if _, err := a.DB.Exec(ctx, `INSERT INTO training_categories (merchant_id, branch_id, name, sort, items) VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT DO NOTHING`, s.merchant, s.branch, name, i, i == 4); err != nil {
 			return err
 		}
 	}
@@ -299,7 +330,19 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	cats, err := a.DB.Query(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM training_manuals m WHERE m.category_id = c.id AND m.deleted_at IS NULL)
+	ids := []int64{}
+	for _, m := range out.Manuals {
+		ids = append(ids, m.ID)
+	}
+	goods, err := manualGoods(ctx, a.DB, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Manuals {
+		out.Manuals[i].Goods = goodsNames(goods[out.Manuals[i].ID])
+	}
+	cats, err := a.DB.Query(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM training_manuals m WHERE m.category_id = c.id AND m.deleted_at IS NULL),
+			c.items
 		FROM training_categories c WHERE c.merchant_id=$1 ORDER BY c.sort, c.id`, s.merchant)
 	if err != nil {
 		return nil, err
@@ -307,7 +350,7 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 	defer cats.Close()
 	for cats.Next() {
 		var c TrainingCategory
-		if err := cats.Scan(&c.ID, &c.Name, &c.Count); err != nil {
+		if err := cats.Scan(&c.ID, &c.Name, &c.Count, &c.Items); err != nil {
 			return nil, err
 		}
 		out.Categories = append(out.Categories, c)
@@ -347,7 +390,7 @@ func trainingKinds(steps []TrainingStep) []string {
 	has := map[string]bool{}
 	for _, st := range steps {
 		switch {
-		case st.Media == nil, st.Media.Kind == "image", st.Media.Kind == "gif":
+		case st.Media == nil, st.Media.Kind == "image", st.Media.Kind == "gif", st.Media.Kind == "pair":
 			has["steps"] = true
 		case st.Media.Kind == "video":
 			has["video"] = true
@@ -506,18 +549,20 @@ func (a *App) TrainingManual(ctx context.Context, u *User, branchID, id int64) (
 	if err != nil {
 		return nil, err
 	}
+	goods, err := manualGoods(ctx, a.DB, []int64{id})
+	if err != nil {
+		return nil, err
+	}
+	m.Goods = goods[id]
+	if m.Goods == nil {
+		m.Goods = []TrainingGood{}
+	}
 	return m, a.withTrainingFiles(ctx, s.merchant, m)
 }
 
 // withTrainingFiles adds what the steps' files are.
 func (a *App) withTrainingFiles(ctx context.Context, merchant int64, m *TrainingManual) error {
-	ids := []int64{}
-	for _, st := range m.Steps {
-		if st.Media != nil {
-			ids = append(ids, st.Media.File)
-		}
-	}
-	files, err := a.trainingFileInfos(ctx, a.DB, merchant, ids)
+	files, err := a.trainingFileInfos(ctx, a.DB, merchant, stepFiles(m.Steps))
 	m.Files = files
 	return err
 }
@@ -581,8 +626,15 @@ func (a *App) checkSteps(ctx context.Context, q Querier, steps []TrainingStep, k
 		if st.Timer < 0 || st.Timer > trainingTimerMax {
 			return nil, ErrValidation("the timer of " + at + " is at most 4 hours")
 		}
-		if st.Media != nil && !slices.Contains([]string{"image", "gif", "video", "page", "pdf"}, st.Media.Kind) {
-			return nil, ErrValidation("the picture of " + at + " is not one")
+		if st.Media != nil {
+			if err := checkStepMedia(st.Media, at); err != nil {
+				return nil, err
+			}
+		}
+		if st.Table != nil {
+			if st.Table, err = checkTable(st.Table, at); err != nil {
+				return nil, err
+			}
 		}
 		if st.ID != 0 && (!known[st.ID] || seen[st.ID]) {
 			st.ID = 0
@@ -598,15 +650,61 @@ func (a *App) checkSteps(ctx context.Context, q Querier, steps []TrainingStep, k
 	return out, nil
 }
 
+// checkStepMedia checks what a step shows says what it is: a pair has its
+// wrong picture, only a video has a part.
+func checkStepMedia(m *TrainingMedia, at string) error {
+	if !slices.Contains([]string{"image", "gif", "video", "page", "pdf", "pair"}, m.Kind) {
+		return ErrValidation("the picture of " + at + " is not one")
+	}
+	if (m.Kind == "pair") != (m.Wrong != 0) {
+		return ErrValidation("the right and wrong pictures of " + at + " are two pictures")
+	}
+	if m.Kind != "video" {
+		m.From, m.To = 0, 0
+	}
+	if m.From < 0 || m.To < 0 || (m.To != 0 && m.To <= m.From) {
+		return ErrValidation("the part of the video of " + at + " ends after it begins")
+	}
+	return nil
+}
+
+// checkTable cleans an ingredient table: every row has an amount a column; a
+// table with nothing in it is none.
+func checkTable(t *TrainingTable, at string) (*TrainingTable, error) {
+	if len(t.Cols) == 0 || len(t.Cols) > trainingTableCols {
+		return nil, ErrValidation("the ingredients of " + at + " have 1 to " + strconv.Itoa(trainingTableCols) + " columns")
+	}
+	if len(t.Rows) > trainingTableRows {
+		return nil, ErrValidation("the ingredients of " + at + " have at most " + strconv.Itoa(trainingTableRows) + " rows")
+	}
+	out := &TrainingTable{Cols: make([]string, len(t.Cols)), Rows: []TrainingRow{}}
+	var err error
+	for i, c := range t.Cols {
+		if out.Cols[i], err = cleanTrainingText(c, trainingColMax, "a column of the ingredients of "+at); err != nil {
+			return nil, err
+		}
+	}
+	for _, r := range t.Rows {
+		row := TrainingRow{Qty: make([]string, len(out.Cols))}
+		if row.Name, err = cleanTrainingText(r.Name, trainingRowMax, "an ingredient of "+at); err != nil {
+			return nil, err
+		}
+		for i := range row.Qty {
+			if i < len(r.Qty) {
+				if row.Qty[i], err = cleanTrainingText(r.Qty[i], trainingQtyMax, "an amount in the ingredients of "+at); err != nil {
+					return nil, err
+				}
+			}
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	return out, nil
+}
+
 // checkTrainingFiles makes sure every file a step shows is the merchant's,
 // and is of the kind the step says.
 func checkTrainingFiles(ctx context.Context, q Querier, merchant int64, steps []TrainingStep) error {
-	ids := []int64{}
-	for _, st := range steps {
-		if st.Media != nil {
-			ids = append(ids, st.Media.File)
-		}
-	}
+	ids := stepFiles(steps)
 	if len(ids) == 0 {
 		return nil
 	}
@@ -627,11 +725,18 @@ func checkTrainingFiles(ctx context.Context, q Querier, merchant int64, steps []
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	picture := func(id int64) bool { return kinds[id] == "image" || kinds[id] == "gif" }
 	for _, st := range steps {
 		if st.Media == nil {
 			continue
 		}
 		k, ok := kinds[st.Media.File]
+		if st.Media.Kind == "pair" {
+			if !picture(st.Media.File) || !picture(st.Media.Wrong) {
+				return ErrValidation("the right and wrong pictures are pictures of this manual")
+			}
+			continue
+		}
 		if !ok || k != st.Media.Kind {
 			return ErrValidation("a step shows a file that is not this manual's")
 		}
@@ -686,6 +791,8 @@ type NewTrainingInput struct {
 	Title      string `json:"title"`
 	Start      string `json:"start"` // doc, video, steps
 	CategoryID *int64 `json:"category_id"`
+	// steps may begin from a template's boxes (§5.2): recipe, goods, service
+	Template string `json:"template"`
 }
 
 // CreateTrainingManual begins a manual, a draft. It applies to every store of
@@ -708,6 +815,12 @@ func (a *App) CreateTrainingManual(ctx context.Context, u *User, branchID int64,
 	if !slices.Contains([]string{"doc", "video", "steps"}, in.Start) {
 		return nil, ErrValidation("a manual begins with a document, a video or steps")
 	}
+	if in.Template == "" || in.Start != "steps" {
+		in.Template = "none"
+	}
+	if !slices.Contains([]string{"none", "recipe", "goods", "service"}, in.Template) {
+		return nil, ErrValidation("unknown template")
+	}
 	if err := a.checkTrainingCategory(ctx, a.DB, s.merchant, in.CategoryID); err != nil {
 		return nil, err
 	}
@@ -715,7 +828,19 @@ func (a *App) CreateTrainingManual(ctx context.Context, u *User, branchID int64,
 	var id int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		draft := `{"steps": []}`
-		if in.Start == "steps" {
+		if in.Template != "none" {
+			// a template's boxes (§5.2)
+			var lang string
+			if err := tx.QueryRow(ctx, `SELECT menu_lang FROM branches WHERE id=$1`, branchID).Scan(&lang); err != nil {
+				return err
+			}
+			steps, err := templateSteps(ctx, tx, in.Template, lang, nil)
+			if err != nil {
+				return err
+			}
+			b, _ := json.Marshal(trainingDoc{Steps: steps})
+			draft = string(b)
+		} else if in.Start == "steps" {
 			// the first page's boxes are there to fill in (§5.1)
 			var sid int64
 			if err := tx.QueryRow(ctx, `SELECT nextval('training_step_ids')`).Scan(&sid); err != nil {
@@ -724,9 +849,9 @@ func (a *App) CreateTrainingManual(ctx context.Context, u *User, branchID int64,
 			b, _ := json.Marshal(trainingDoc{Steps: []TrainingStep{{ID: sid}}})
 			draft = string(b)
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO training_manuals (merchant_id, branch_id, category_id, title, start, draft, all_branches,
-				owner_id, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id`,
-			s.merchant, branchID, in.CategoryID, title, in.Start, draft, all, u.ID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO training_manuals (merchant_id, branch_id, category_id, title, start, template, draft, all_branches,
+				owner_id, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
+			s.merchant, branchID, in.CategoryID, title, in.Start, in.Template, draft, all, u.ID).Scan(&id); err != nil {
 			return err
 		}
 		if !all {
@@ -910,7 +1035,7 @@ func (a *App) PublishTrainingManual(ctx context.Context, u *User, branchID, id i
 			if st.Title == "" && st.Media == nil {
 				return ErrD(http.StatusUnprocessableEntity, "TRAINING_EMPTY_STEP", "a step has neither a title nor a picture", map[string]int{"step": i + 1})
 			}
-			if st.Media == nil {
+			if st.Media == nil || st.Media.Kind == "pair" {
 				continue
 			}
 			f := files[st.Media.File]
@@ -940,6 +1065,9 @@ func stepFiles(steps []TrainingStep) []int64 {
 	for _, st := range steps {
 		if st.Media != nil {
 			out = append(out, st.Media.File)
+			if st.Media.Wrong != 0 {
+				out = append(out, st.Media.Wrong)
+			}
 		}
 	}
 	return out
@@ -1201,12 +1329,15 @@ func (a *App) TrainingClean(ctx context.Context) (int, error) {
 	// a file is in use while a manual (its draft or what was published, in
 	// the trash too) shows it or one of its pages; a day's grace for one
 	// just uploaded and not saved yet
-	tag, err = a.DB.Exec(ctx, `WITH used AS (
-			SELECT (st->'media'->>'file')::bigint AS id FROM training_manuals m,
-				jsonb_array_elements(m.draft->'steps') st WHERE st->'media'->>'file' IS NOT NULL
+	// (the wrong picture of a pair too)
+	tag, err = a.DB.Exec(ctx, `WITH steps AS (
+			SELECT st FROM training_manuals m, jsonb_array_elements(m.draft->'steps') st
+			UNION ALL
+			SELECT st FROM training_manuals m, jsonb_array_elements(coalesce(m.published->'steps', '[]'::jsonb)) st),
+		used AS (
+			SELECT (st->'media'->>'file')::bigint AS id FROM steps WHERE st->'media'->>'file' IS NOT NULL
 			UNION
-			SELECT (st->'media'->>'file')::bigint FROM training_manuals m,
-				jsonb_array_elements(coalesce(m.published->'steps', '[]'::jsonb)) st WHERE st->'media'->>'file' IS NOT NULL)
+			SELECT (st->'media'->>'wrong')::bigint FROM steps WHERE st->'media'->>'wrong' IS NOT NULL)
 		DELETE FROM training_files f WHERE f.parent_id IS NULL AND f.created_at < now() - interval '1 day'
 			AND NOT EXISTS (SELECT 1 FROM used WHERE used.id = f.id)
 			AND NOT EXISTS (SELECT 1 FROM training_files c JOIN used ON used.id = c.id WHERE c.parent_id = f.id)`)

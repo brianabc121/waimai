@@ -465,7 +465,9 @@ func TestTrainingTranslated(t *testing.T) {
 	m, err := a.CreateTrainingManual(ctx, ts.owner, ts.branchID, app.NewTrainingInput{Title: "洗手", Start: "steps"})
 	noErr(t, err)
 	_, err = a.SaveTrainingManual(ctx, ts.owner, ts.branchID, m.ID, app.TrainingInput{Title: "洗手", AllBranches: true, SeeAll: true, Rev: m.Rev,
-		Steps: []app.TrainingStep{{ID: m.Steps[0].ID, Title: "打湿", Body: "用温水", Points: []string{"二十秒"}}}})
+		Steps: []app.TrainingStep{{ID: m.Steps[0].ID, Title: "打湿", Body: "用温水", Points: []string{"二十秒"},
+			// an ingredient table: its columns and ingredients too (second batch)
+			Table: &app.TrainingTable{Cols: []string{"大杯"}, Rows: []app.TrainingRow{{Name: "洗手液", Qty: []string{"2 ml"}}}}}}})
 	noErr(t, err)
 	_, err = a.PublishTrainingManual(ctx, ts.owner, ts.branchID, m.ID)
 	noErr(t, err)
@@ -473,7 +475,8 @@ func TestTrainingTranslated(t *testing.T) {
 	r, err := a.ReadTraining(ctx, ts.cook, m.ID, "th")
 	noErr(t, err)
 	sid := strconv.FormatInt(r.Steps[0].ID, 10)
-	if r.Tr["title"] != "th:洗手" || r.Tr[sid+".title"] != "th:打湿" || r.Tr[sid+".body"] != "th:用温水" || r.Tr[sid+".p0"] != "th:二十秒" {
+	if r.Tr["title"] != "th:洗手" || r.Tr[sid+".title"] != "th:打湿" || r.Tr[sid+".body"] != "th:用温水" || r.Tr[sid+".p0"] != "th:二十秒" ||
+		r.Tr[sid+".c0"] != "th:大杯" || r.Tr[sid+".r0"] != "th:洗手液" {
 		t.Fatalf("in Thai: %v", r.Tr)
 	}
 	sh, err := a.MyTraining(ctx, ts.cook, "th")

@@ -26,6 +26,8 @@
 .trd-media img, .trd-media video { display: block; width: 100%; max-height: 62vh; object-fit: contain; -webkit-user-drag: none; }
 .trd-media.page { background: #f4f1ec; } .trd-media.page img { max-height: none; }
 .trd-wait { color: #ddd; padding: 40px 16px; font-size: 14px; }
+.trd-media.pair { background: #f4f1ec; }
+.trd-clip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px; }
 .trd-text { padding: 0 16px; display: grid; gap: 10px; }
 .trd-text h2 { font-size: 20px; margin: 0; line-height: 1.35; }
 .trd-p { margin: 0; white-space: pre-line; line-height: 1.6; color: #3a2f28; }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Line icons of the menu page (MenuView, OptionTemplates).
-defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'eye' | 'trash' | 'plus' | 'info' | 'sliders'; size?: number }>()
+defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'eye' | 'trash' | 'plus' | 'info' | 'sliders' | 'book'; size?: number }>()
 </script>
 
 <template>
@@ -19,6 +19,7 @@ defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'e
     <path v-else-if="name === 'plus'" d="M12 5v14M5 12h14" />
     <template v-else-if="name === 'info'"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></template>
     <path v-else-if="name === 'sliders'" d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4" />
+    <path v-else-if="name === 'book'" d="M12 6.5C10.3 5.2 7.8 4.8 4 5v13c3.8-.2 6.3.2 8 1.5 1.7-1.3 4.2-1.7 8-1.5V5c-3.8-.2-6.3.2-8 1.5zM12 6.5v13" />
   </svg>
 </template>
 
