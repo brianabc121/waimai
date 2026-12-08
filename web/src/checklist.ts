@@ -13,7 +13,13 @@ export interface CkItem {
   skippable: boolean; skip_reasons: string[]
   // a scan item's code, made when it is saved
   scan_code?: string
+  // "怎么做" (§5.4): a training manual of the merchant's, or one of its steps
+  manual_id: number | null; manual_step: number | null
 }
+// a manual to hang on an item, on the editor
+export interface CkManualRef { id: number; title: string; status: 'draft' | 'published' | 'off'; see_all: boolean; steps: { id: number; title: string }[] }
+// an item's "怎么做" as the person doing it gets it (only where they may read the manual)
+export interface CkHow { manual_id: number; title: string; step?: number; step_no?: number; step_title?: string }
 export interface Checklist {
   id: number; branch_id: number; name: string; icon: string; status: 'on' | 'off'; split: 'shared' | 'each'
   days_kind: 'daily' | 'weekly' | 'monthly' | 'once'; weekdays: number[]; monthdays: number[]; once_day: string
@@ -41,6 +47,7 @@ export interface CkMark {
   review: '' | 'ok' | 'redo'; review_by: string; review_at: string | null; review_note: string
   // what looks wrong (managers only); the person sees "watched"; sent later from a phone without signal
   flags?: CkFlag[]; watched?: boolean; offline: boolean
+  how?: CkHow
 }
 export type CkFlag = 'away' | 'no_pos' | 'fast' | 'same_photo' | 'not_live' | 'same_number' | 'offline'
 // the flags that are more than "sent later"
@@ -132,7 +139,8 @@ export function ckAttention(runs: CkRun[]): CkAttention[] {
 
 // a blank item, as the editor adds one
 export const blankItem = (): CkItem => ({ id: 0, name: '', note: '', at_min: null, method: 'tick', min_photos: 1, max_photos: 3, album: false, selfie: false,
-  refs: [], unit: '', low: null, high: null, fixes: [], retest_min: 0, tell_boss: true, skippable: false, skip_reasons: [], scan_code: '' })
+  refs: [], unit: '', low: null, high: null, fixes: [], retest_min: 0, tell_boss: true, skippable: false, skip_reasons: [], scan_code: '',
+  manual_id: null, manual_step: null })
 
 // the link a scan item's code opens on the workbench
 export const scanURL = (code: string) => `${location.origin}/work?tab=checklist&scan=${code}`

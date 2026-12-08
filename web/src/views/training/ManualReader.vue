@@ -6,7 +6,7 @@
 // which parts of a video), and "我学会了" asks the server, which checks every
 // step was seen and 90% of each video watched.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { intlTag, locale, t } from '../../i18n'
 import { session } from '../../session'
@@ -18,7 +18,10 @@ import './itemStrings'
 
 const props = defineProps<{ id: number; mode: 'work' | 'office' | 'preview'; backTo: string }>()
 const router = useRouter()
+const route = useRoute()
 const bid = session.branchId
+// ?step=<id>: opened from a checklist item's "怎么做" (docs/CHECKLIST_DESIGN.md §5.4) at that step
+let askedStep = Number(route.query.step) || 0
 
 const r = ref<TRead | null>(null)
 const error = ref(''), notice = ref(''), busy = ref(false)
@@ -35,7 +38,9 @@ async function load() {
       ? await get<TRead>(`${trainingBase(bid!)}/manuals/${props.id}/preview?lang=${lang}`)
       : await get<TRead>(`/work/training/${props.id}?lang=${lang}`)
     const p = r.value.progress
-    const at = p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
+    const asked = askedStep ? r.value.steps.findIndex(s => s.id === askedStep) : -1
+    askedStep = 0 // only when it opens: a change of language stays where the person is
+    const at = asked >= 0 ? asked : p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
     idx.value = Math.max(0, at)
     enter()
   } catch (e) { error.value = errText(e) }

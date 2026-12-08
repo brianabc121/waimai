@@ -42,6 +42,7 @@ func (s *Server) checklistRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/checklist-runs/:id/skip", s.withBranch(pCkManage, s.skipChecklistRun))
 	auth.DELETE(b+"/checklist-runs/:id/skip", s.withBranch(pCkManage, s.unskipChecklistRun))
 	auth.GET(b+"/checklist-templates", s.withBranch(pCkManage, s.checklistTemplates))
+	auth.GET(b+"/checklist-manuals", s.withBranch(pCkManage, s.checklistManuals))
 	// the kitchen screen's line of items due (§7.6)
 	auth.GET("/kitchen/branches/:bid/checklists", s.kitchenChecklists)
 	// the store's "other posts" (Q6): on the staff page
@@ -518,6 +519,17 @@ func (s *Server) checklistTemplates(c *gin.Context, bid int64) {
 		return
 	}
 	c.JSON(200, gin.H{"templates": v})
+}
+
+// checklistManuals are the merchant's training manuals, for an item's
+// "怎么做" (docs/CHECKLIST_DESIGN.md §5.4): their titles and steps only.
+func (s *Server) checklistManuals(c *gin.Context, bid int64) {
+	v, err := s.App.ChecklistManuals(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"manuals": v})
 }
 
 func (s *Server) kitchenChecklists(c *gin.Context) {
