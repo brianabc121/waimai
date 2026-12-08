@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -497,6 +498,12 @@ type CkMark struct {
 	ReviewBy   string     `json:"review_by"`
 	ReviewAt   *time.Time `json:"review_at"`
 	ReviewNote string     `json:"review_note"`
+	// what looks wrong about it (§10): away, no_pos, fast, same_photo,
+	// not_live, same_number, offline. Only managers see them; the person
+	// sees Watched, "the manager will look at it", and Offline
+	Flags   []string `json:"flags,omitempty"`
+	Offline bool     `json:"offline"`
+	Watched bool     `json:"watched,omitempty"`
 }
 
 // CkRun is one time of a checklist.
@@ -652,7 +659,7 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			(SELECT count(*) FROM checklist_photos p WHERE p.mark_id = m.id AND p.purged_at IS NOT NULL),
 			ARRAY(SELECT f.id FROM checklist_refs f WHERE f.item_id = m.item_id ORDER BY f.sort, f.id),
 			m.unit, m.low, m.high, m.fixes, m.retest_min, m.skippable, m.skip_reasons, m.value, m.ok, m.abnormal, m.fix,
-			m.retest_of, m.redo_of, m.review, COALESCE(v.display_name, ''), m.review_at, m.review_note
+			m.retest_of, m.redo_of, m.review, COALESCE(v.display_name, ''), m.review_at, m.review_note, m.flags, m.offline
 		FROM checklist_marks m LEFT JOIN checklist_items i ON i.id = m.item_id LEFT JOIN users u ON u.id = m.done_by
 			LEFT JOIN users v ON v.id = m.review_by
 		WHERE m.run_id = ANY($1) ORDER BY m.run_id, m.sort, m.id`, []any{ids}, func(row pgx.Rows) error {
@@ -661,7 +668,8 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 		if err := row.Scan(&runID, &m.ID, &m.ItemID, &m.Name, &m.Note, &m.Method, &m.MinPhotos, &m.MaxPhotos, &m.Album, &m.Selfie,
 			&m.AtTime, &m.DueAt, &m.Status, &m.DoneBy, &m.DoneByName, &m.DoneAt, &m.LateMin, &m.Text, &m.Distance, &m.Via,
 			&m.Photos, &m.Purged, &m.Refs, &m.Unit, &m.Low, &m.High, &m.Fixes, &m.RetestMin, &m.Skippable, &m.SkipReasons,
-			&m.Value, &m.OK, &m.Abnormal, &m.Fix, &m.RetestOf, &m.RedoOf, &m.Review, &m.ReviewBy, &m.ReviewAt, &m.ReviewNote); err != nil {
+			&m.Value, &m.OK, &m.Abnormal, &m.Fix, &m.RetestOf, &m.RedoOf, &m.Review, &m.ReviewBy, &m.ReviewAt, &m.ReviewNote,
+			&m.Flags, &m.Offline); err != nil {
 			return err
 		}
 		r := byID[runID]
@@ -879,6 +887,7 @@ func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang 
 	if err := loadMarks(ctx, a.DB, now, u.ID, runs); err != nil {
 		return nil, err
 	}
+	hideFlags(u, branchID, runs)
 	if err := a.ckTranslate(ctx, lang, runs); err != nil {
 		return nil, err
 	}
@@ -959,6 +968,7 @@ func (a *App) WorkChecklistRun(ctx context.Context, u *User, runID int64, lang s
 	if err := loadMarks(ctx, a.DB, now, u.ID, runs); err != nil {
 		return nil, err
 	}
+	hideFlags(u, branchID, runs)
 	if err := a.ckTranslate(ctx, lang, runs); err != nil {
 		return nil, err
 	}
@@ -979,6 +989,12 @@ type CkMarkInput struct {
 	// Fix: what was done about an abnormal one, by its place among the
 	// item's choices (or written in Text)
 	Fix *int `json:"fix"`
+	// Offline: done on a phone without signal at At (the phone's clock),
+	// sent when the signal came back (§7.7)
+	Offline bool       `json:"offline"`
+	At      *time.Time `json:"at"`
+	// scanned: the code where it is done was scanned (ScanChecklist)
+	scanned bool
 }
 
 type ckMarkRow struct {
@@ -1059,6 +1075,17 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 	if in.Via != "desk" {
 		in.Via = "work"
 	}
+	// sent later from a phone without signal: done when the phone says,
+	// if that is not too long ago (§7.7)
+	when := now
+	if in.Offline {
+		if in.At == nil || in.Via != "work" || in.At.After(now.Add(ckClockSkew)) || now.Sub(*in.At) > ckOfflineMax {
+			return 0, errCkOffline
+		}
+		if in.At.Before(now) {
+			when = *in.At
+		}
+	}
 	var runID int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		m, err := lockMark(ctx, tx, markID)
@@ -1073,11 +1100,14 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 		if !ok {
 			return errCkNotYou
 		}
-		if err := m.open(now); err != nil {
-			return err
-		}
 		if m.status == "done" {
 			return nil // done twice (a second tap, a retry): the first stands
+		}
+		if err := m.open(when); err != nil {
+			if in.Offline && errors.Is(err, errCkNotYet) {
+				return errCkOffline // the phone's clock is off
+			}
+			return err
 		}
 		var photos int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM checklist_photos WHERE mark_id=$1 AND purged_at IS NULL`, markID).Scan(&photos); err != nil {
@@ -1106,6 +1136,10 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 			}
 			answer, abnormal = in.OK, !*in.OK
 		case "tick":
+		case "scan":
+			if !in.scanned {
+				return ErrValidation("scan the code where it is done")
+			}
 		default:
 			return ErrValidation("this item cannot be done here yet")
 		}
@@ -1129,8 +1163,11 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET status='done', done_by=$2, done_at=$3, late_min=$4, text=$5,
-			distance_m=$6, via=$7, value=$8, ok=$9, abnormal=$10, fix=$11 WHERE id=$1`, markID, u.ID, now, lateMinutes(now, m.due),
-			in.Text, dist, in.Via, value, answer, abnormal, fix); err != nil {
+			distance_m=$6, via=$7, value=$8, ok=$9, abnormal=$10, fix=$11, offline=$12 WHERE id=$1`, markID, u.ID, when,
+			lateMinutes(when, m.due), in.Text, dist, in.Via, value, answer, abnormal, fix, in.Offline); err != nil {
+			return err
+		}
+		if err := flagMark(ctx, tx, m, markID, u.ID, in, dist, value, when); err != nil {
 			return err
 		}
 		var retestAt *time.Time
@@ -1220,7 +1257,7 @@ func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now 
 			status = "redo"
 		}
 		if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET status=$2, done_by=NULL, done_at=NULL, late_min=0, text='',
-			distance_m=NULL, via='', value=NULL, ok=NULL, abnormal=false, fix='' WHERE id=$1`, markID, status); err != nil {
+			distance_m=NULL, via='', value=NULL, ok=NULL, abnormal=false, fix='', flags='{}', offline=false WHERE id=$1`, markID, status); err != nil {
 			return err
 		}
 		if err := settleRun(ctx, tx, m.runID); err != nil {
@@ -1234,6 +1271,23 @@ func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now 
 // AddChecklistPhoto keeps a photo of an item not yet done (§7.3). takenAt is
 // the phone's clock when it was taken.
 func (a *App) AddChecklistPhoto(ctx context.Context, u *User, markID int64, up Upload, takenAt *time.Time, album bool, now time.Time) (int64, error) {
+	return a.AddChecklistPhotoMeta(ctx, u, markID, up, CkPhotoMeta{TakenAt: takenAt, Album: album}, now)
+}
+
+// CkPhotoMeta is what the phone says about a photo: when it was taken (the
+// phone's clock when the button was pressed), whether it came from the
+// album, when the picture itself was shot (the file's time), and its
+// perceptual hash (§10).
+type CkPhotoMeta struct {
+	TakenAt *time.Time
+	ShotAt  *time.Time
+	Album   bool
+	PHash   *int64
+}
+
+// AddChecklistPhotoMeta keeps a photo with what the phone says about it.
+func (a *App) AddChecklistPhotoMeta(ctx context.Context, u *User, markID int64, up Upload, meta CkPhotoMeta, now time.Time) (int64, error) {
+	takenAt, album := meta.TakenAt, meta.Album
 	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return 0, ErrValidation("the photo must be a JPEG of at most 600 KB")
 	}
@@ -1294,8 +1348,13 @@ func (a *App) AddChecklistPhoto(ctx context.Context, u *User, markID int64, up U
 		if takenAt != nil && (takenAt.After(now.Add(5*time.Minute)) || takenAt.Before(now.Add(-24*time.Hour))) {
 			takenAt = nil // a phone's clock far off says nothing
 		}
-		return tx.QueryRow(ctx, `INSERT INTO checklist_photos (mark_id, branch_id, user_id, image, object, taken_at, album)
-			VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, markID, branchID, u.ID, f.Data, f.Object, takenAt, album).Scan(&id)
+		flags, err := photoFlags(ctx, tx, lm, markID, meta, albumOK, now)
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO checklist_photos (mark_id, branch_id, user_id, image, object, taken_at, album, shot_at, phash, flags)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, markID, branchID, u.ID, f.Data, f.Object, takenAt, album,
+			meta.ShotAt, meta.PHash, flags).Scan(&id)
 	})
 	return id, err
 }

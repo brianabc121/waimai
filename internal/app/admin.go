@@ -365,18 +365,27 @@ type AdminBranch struct {
 	DeletedAt   *time.Time `json:"deleted_at"`
 	OrdersToday int        `json:"orders_today"`
 	ItemsOnSale int        `json:"items_on_sale"`
+	// the daily checklists (docs/CHECKLIST_DESIGN.md §16): how many are on,
+	// and of the items whose time was over in the last 7 days, the per cent
+	// done (nil: none); no photos
+	Checklists    int  `json:"checklists"`
+	ChecklistRate *int `json:"checklist_rate"`
 }
 
 const adminBranchCols = `b.id, b.merchant_id, m.name, b.slug, b.name, b.name_en, b.timezone, b.currency, b.country_code, b.address, b.phone,
 	b.paused, b.open_time, b.close_time, b.deleted_at,
 	(SELECT count(*) FROM orders o WHERE o.branch_id = b.id AND o.created_at >= ` + localDayStart + `),
-	(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published)`
+	(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published),
+	(SELECT count(*) FROM checklist_branches cb JOIN checklists c ON c.id = cb.checklist_id WHERE cb.branch_id = b.id AND c.status = 'on'),
+	(SELECT round(100.0 * count(*) FILTER (WHERE m.status = 'done') / NULLIF(count(*), 0))::int
+		FROM checklist_runs r JOIN checklist_marks m ON m.run_id = r.id
+		WHERE r.branch_id = b.id AND r.day >= current_date - 7 AND r.status IN ('done', 'late', 'missed') AND m.status IN ('done', 'missed'))`
 
 func scanAdminBranch(row interface{ Scan(...any) error }) (*AdminBranch, error) {
 	var b AdminBranch
 	var open, closeAt string
 	err := row.Scan(&b.ID, &b.MerchantID, &b.MerchantName, &b.Slug, &b.Name, &b.NameEn, &b.Timezone, &b.Currency, &b.CountryCode,
-		&b.Address, &b.Phone, &b.Paused, &open, &closeAt, &b.DeletedAt, &b.OrdersToday, &b.ItemsOnSale)
+		&b.Address, &b.Phone, &b.Paused, &open, &closeAt, &b.DeletedAt, &b.OrdersToday, &b.ItemsOnSale, &b.Checklists, &b.ChecklistRate)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

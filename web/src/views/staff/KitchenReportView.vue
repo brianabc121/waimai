@@ -15,7 +15,9 @@ import './strings'
 import './report.css'
 
 interface Person { id: number; display_name: string; username: string; role: string; posts: Post[]; gone: boolean
-  qty: number; dishes: number; orders: number; packed: number; shift_minutes: number }
+  qty: number; dishes: number; orders: number; packed: number; shift_minutes: number
+  // the daily checklists of the same days (CHECKLIST_DESIGN §9.4)
+  ck_should: number; ck_on_time: number; ck_rate: number | null }
 interface Report { timezone: string; slow_minutes: number; total_qty: number; board_qty: number; people: Person[] }
 interface Day { day: string; qty: number; dishes: number; packed: number; worked: boolean }
 interface Count { id?: number; name: string; name_en?: string; qty: number }
@@ -149,7 +151,8 @@ const pages = computed(() => detail.value ? Math.max(1, Math.ceil(detail.value.i
             <span class="av" :style="{ background: p.id === 0 ? '#6b7280' : colors[p.id % colors.length] }">{{ p.id === 0 ? t('kr.board_av') : p.display_name.slice(0, 1) }}</span>
             <span class="grow"><b>{{ name(p) }}</b><br><span class="sub">{{ sub(p) }}</span></span>
             <span class="n"><b data-col="qty">{{ p.qty }}</b>
-              <span class="sub">{{ p.packed ? t('kr.qty_packed', { n: p.packed }) : p.qty || p.id === 0 || p.shift_minutes ? t('kr.qty_unit') : t('kr.not_in') }}</span></span>
+              <span class="sub">{{ p.packed ? t('kr.qty_packed', { n: p.packed }) : p.qty || p.id === 0 || p.shift_minutes ? t('kr.qty_unit') : t('kr.not_in') }}</span>
+              <span v-if="p.ck_rate !== null && p.id !== 0" class="sub" data-col="checklist">{{ t('kr.ck_rate', { p: p.ck_rate }) }}</span></span>
           </button>
           <div v-if="!report.people.length" class="empty">{{ t('kr.nobody') }}</div>
         </div>
@@ -170,6 +173,9 @@ const pages = computed(() => detail.value ? Math.max(1, Math.ceil(detail.value.i
           <div v-if="who !== 0" class="kpi" data-kpi="shift"><div class="l">{{ t('kr.k.shift') }}</div><div class="v">{{ hm(detail.shift_minutes) }}</div>
             <div class="d">{{ perHour === null ? t('kr.k.shift_none') : t('kr.k.per_hour', { n: perHour }) }}</div></div>
           <div v-if="detail.packed" class="kpi" data-kpi="packed"><div class="l">{{ t('kr.k.packed') }}</div><div class="v">{{ detail.packed }}<small>{{ t('kr.orders_unit') }}</small></div></div>
+          <div v-if="who !== 0 && selected.ck_rate !== null" class="kpi" :class="{ warn: selected.ck_rate < 80 }" data-kpi="checklist">
+            <div class="l">{{ t('kr.k.checklist') }}</div><div class="v">{{ selected.ck_rate }}<small>%</small></div>
+            <div class="d">{{ t('kr.k.checklist_d', { n: selected.ck_on_time, of: selected.ck_should }) }}</div></div>
         </div>
 
         <div class="two">

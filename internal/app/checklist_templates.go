@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -287,25 +288,48 @@ func (t tplList) build(b *Branch) Checklist {
 	return c
 }
 
-// ChecklistTemplates lists the templates, those that fit the store first.
+// ChecklistTemplates lists the templates, those that fit the store first:
+// the built-in ones as the platform changed them (not those it turned off),
+// then the ones it wrote.
 func (a *App) ChecklistTemplates(ctx context.Context, branchID int64) ([]CkTemplate, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
 	}
+	byKey, rows, err := loadTplRows(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	ids := []int64{}
+	for _, r := range rows {
+		ids = append(ids, r.id)
+	}
+	texts, err := templateTexts(ctx, a.DB, ids, b.MenuLang)
+	if err != nil {
+		return nil, err
+	}
 	kinds := templateKinds(b)
 	fit, other := []CkTemplate{}, []CkTemplate{}
-	for _, t := range ckTemplates {
-		x := CkTemplate{Key: t.key, Kind: t.kind, List: t.build(b)}
-		for _, k := range kinds {
-			if k == t.kind {
-				x.Fits = true
-			}
-		}
+	add := func(x CkTemplate) {
+		x.Fits = slices.Contains(kinds, x.Kind)
 		if x.Fits {
 			fit = append(fit, x)
 		} else {
 			other = append(other, x)
+		}
+	}
+	for _, t := range ckTemplates {
+		r := byKey[t.key]
+		switch {
+		case r == nil:
+			add(CkTemplate{Key: t.key, Kind: t.kind, List: t.build(b)})
+		case r.status == "on":
+			add(CkTemplate{Key: t.key, Kind: r.kind, List: localTemplate(r, b, texts[r.id])})
+		}
+	}
+	for _, r := range rows {
+		if _, builtin := builtinTemplate(r.key); !builtin && r.status == "on" {
+			add(CkTemplate{Key: r.key, Kind: r.kind, List: localTemplate(r, b, texts[r.id])})
 		}
 	}
 	return append(fit, other...), nil
