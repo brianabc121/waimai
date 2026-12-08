@@ -30,7 +30,7 @@ function apply(s: { on_duty: boolean; duty_since: string | null; located_at?: st
 export async function loadDuty() { try { apply(await get('/work/shift')) } catch { /* keep what we know */ } }
 // Where the switch was used, so the manager can tell it was at the store.
 // Best effort: no position is no reason to keep someone from clocking on.
-function here(): Promise<{ lat?: number; lng?: number }> {
+export function here(): Promise<{ lat?: number; lng?: number }> {
   if (last && Date.now() - Date.parse(last.at) < 2 * 60000) return Promise.resolve({ lat: last.lat, lng: last.lng })
   if (native || !('geolocation' in navigator)) return Promise.resolve({})
   return new Promise(done => {

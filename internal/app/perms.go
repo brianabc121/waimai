@@ -173,6 +173,8 @@ var PermCatalog = []PermDef{
 	{Code: PermHireManage, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermTrainingManage, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermTrainingSignoff, Group: "staff", Cashier: false, Manager: true},
+	{Code: PermChecklistView, Group: "staff", Cashier: false, Manager: true},
+	{Code: PermChecklistManage, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermChecklistView}},
 	{Code: PermSettings, Group: "branch", Cashier: false, Manager: true},
 	{Code: PermKitchenScreen, Group: "branch", Cashier: true, Manager: true},
 	{Code: PermBrandManage, Group: "branch", Cashier: false, Manager: false},

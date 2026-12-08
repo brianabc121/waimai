@@ -162,6 +162,11 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 				jsonb_array_elements_text(coalesce(st->'points', '[]'::jsonb)) WITH ORDINALITY p(v, i)
 			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_point.text"}},
 		{`SELECT id, '', 'training_category/' || id, name FROM training_categories WHERE branch_id=$1 ORDER BY sort, id`, []string{"training_category.name"}},
+		// the daily checklists staff read on the workbench, in the store they
+		// were written in (docs/CHECKLIST_DESIGN.md §13)
+		{`SELECT id, '', 'checklist/' || id, name FROM checklists WHERE branch_id=$1 ORDER BY id`, []string{"checklist.name"}},
+		{`SELECT i.id, '', 'checklist/' || c.id, i.name, i.note FROM checklist_items i JOIN checklists c ON c.id = i.checklist_id
+			WHERE c.branch_id=$1 AND i.deleted_at IS NULL ORDER BY c.id, i.sort, i.id`, []string{"checklist_item.name", "checklist_item.note"}},
 	}
 	for _, s := range steps {
 		if err := add(s.sql, s.fields...); err != nil {

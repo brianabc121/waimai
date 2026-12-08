@@ -13,6 +13,7 @@ import WorkStore from './work/WorkStore.vue'
 import MyShifts from './work/MyShifts.vue'
 import MyServiceDay from './work/MyServiceDay.vue'
 import MyCommission from './work/MyCommission.vue'
+import WorkChecklist from './work/WorkChecklist.vue'
 import MyLearning from './training/MyLearning.vue'
 import { get } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
@@ -21,6 +22,8 @@ import { openAppSettings } from './work/duty'
 import { dropQueue } from './work/offline'
 import './work/strings'
 import '../parcel'
+import '../checklist'
+import './checklist/strings'
 import { loadWorkShifts, workShifts } from '../workShifts'
 
 const router = useRouter()
@@ -35,16 +38,28 @@ const identity = ref<Identity>(saved && ids.value.includes(saved) ? saved : ids.
 watch(ids, v => { if (v.length && !v.includes(identity.value)) identity.value = v[0] })
 function become(i: Identity) { identity.value = i; localStorage.setItem(KEY.value, i); sheet.value = false; tab.value = 'tasks' }
 
+type Tab = 'tasks' | 'checklist' | 'done' | 'learn' | 'me'
+const tab = ref<Tab>(route.query.tab === 'checklist' ? 'checklist' : route.query.tab === 'learn' ? 'learn' : 'tasks')
 // "学习" holds the manuals the person may read (docs/TRAINING_DESIGN.md §8.1)
-const tab = ref<'tasks' | 'done' | 'learn' | 'me'>(route.query.tab === 'learn' ? 'learn' : 'tasks')
-watch(tab, v => router.replace({ query: v === 'learn' ? { tab: 'learn' } : {} }))
+watch(tab, (v, old) => { if (v === 'learn' || old === 'learn') router.replace({ query: v === 'learn' ? { tab: 'learn' } : {} }) })
+// the daily checklists (docs/CHECKLIST_DESIGN.md §7.1): their own tab, its
+// number the items to do now; someone with checklists and no post works here too
+const ck = reactive({ any: false, ready: false, left: 0, late: 0, next: null as string | null })
+// "no post" waits for the checklists to say whether there are any (or a few seconds)
+onMounted(() => window.setTimeout(() => { ck.ready = true }, 4000))
+const ckRun = ref<number | null>(Number(route.query.run) || null)
+// a reminder tapped while the workbench is open
+watch(() => route.query, q => {
+  if (q.tab === 'checklist') { tab.value = 'checklist'; ckRun.value = Number(q.run) || null }
+})
+function onCk(n: number, late: number, next: string | null) { ck.left = n; ck.late = late; ck.next = next }
 // someone who serves guests (docs/BOOKING_DESIGN.md §10.2) sees "我的今天" first
 const serves = ref(false), svcLeft = ref(0)
 onMounted(async () => { serves.value = !!(await get<{ staff_ids: number[] }>('/work/service-day').catch(() => null))?.staff_ids.length })
 const sheet = ref(false)
 const counts = reactive<Record<Identity, number>>({ store: 0, rider: 0 })
 const other = computed<Identity>(() => identity.value === 'store' ? 'rider' : 'store')
-const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing')
+const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing') : p.kind === 'custom' ? p.custom_name ?? ''
   : p.kind === 'warehouse' || p.kind === 'pickup_point' ? t('jy.post.' + p.kind) : t('rider')
 // the parcel posts open their pages (docs/PARCEL_DESIGN.md §5.9)
 const parcelPages = computed(() => [
@@ -54,6 +69,9 @@ const parcelPages = computed(() => [
 const parcelName: Record<string, string> = { desk: 'jy.n.desk', pack: 'jy.n.pack', batches: 'jy.n.batches', arrivals: 'jy.n.arrivals' }
 const storePosts = computed(() => posts.value.filter(p => p.kind === 'station' || p.kind === 'packing').map(postName).join('、'))
 const office = computed(() => ['owner', 'manager', 'cashier'].includes(role.value?.role ?? ''))
+// tasks of their own: a post, guests to serve, parcel pages
+const hasTasks = computed(() => ids.value.length > 0 || serves.value || parcelPages.value.length > 0)
+watch(() => [hasTasks.value, ck.any] as const, ([tasks, any]) => { if (!tasks && any && tab.value !== 'me' && tab.value !== 'learn') tab.value = 'checklist' }, { immediate: true })
 async function out() {
   if (!(await logout())) return
   await forgetPush()
@@ -85,7 +103,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <span v-else-if="ids.length" class="idsw solo" data-testid="identity">{{ t('wk.id.' + identity) }}</span>
     </div>
 
-    <div v-if="!ids.length && !serves && !parcelPages.length && tab !== 'learn'" class="section stack" data-testid="no-posts">
+    <!-- mounted whatever the tab, so that its number and its reminders stay current -->
+    <WorkChecklist v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" @count="onCk" @any="ck.any = $event; ck.ready = true" />
+
+    <div v-if="!hasTasks && !ck.any && tab !== 'learn'" v-show="ck.ready" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
       <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
@@ -94,6 +115,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
     </div>
 
     <template v-else>
+      <div v-if="ck.left && tab === 'tasks'" class="section" style="padding-bottom:0">
+        <button class="ckstrip" :class="{ late: ck.late }" data-testid="ck-strip" @click="tab = 'checklist'">
+          <span>{{ ck.late ? t('dk.w.banner_late', { n: ck.left, late: ck.late }) : t('dk.w.strip', { n: ck.left }) }}</span><span class="rtl-flip">›</span></button>
+      </div>
       <MyServiceDay v-if="serves" v-show="tab === 'tasks'" @count="svcLeft = $event" />
       <div v-if="parcelPages.length" v-show="tab === 'tasks'" class="section" data-testid="work-parcel-links">
         <div class="card parcel-links">
@@ -112,9 +137,9 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
-          <div class="row between"><span class="muted">{{ t('wk.identity') }}</span><b>{{ t('wk.id.' + identity + '_long') }}</b></div>
+          <div v-if="ids.length" class="row between"><span class="muted">{{ t('wk.identity') }}</span><b>{{ t('wk.id.' + identity + '_long') }}</b></div>
           <div class="row between" style="align-items:flex-start"><span class="muted">{{ t('wk.posts') }}</span>
-            <span style="text-align: end" data-testid="my-posts"><span v-for="p in posts" :key="p.kind + (p.station_id ?? '')" class="tag" style="margin:0 0 4px 4px">{{ postName(p) }}</span></span></div>
+            <span style="text-align: end" data-testid="my-posts"><span v-for="p in posts" :key="p.kind + (p.station_id ?? '') + (p.custom_post_id ?? '')" class="tag" style="margin:0 0 4px 4px">{{ postName(p) }}</span></span></div>
         </div>
         <MyShifts />
         <MyCommission v-if="serves" />
@@ -140,8 +165,9 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       </div>
 
       <nav class="wk-tabs">
-        <button :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft">{{ counts[identity] + svcLeft }}</em></button>
-        <button :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
+        <button v-if="hasTasks" :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft">{{ counts[identity] + svcLeft }}</em></button>
+        <button v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
+        <button v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
         <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
         <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}</button>
       </nav>
@@ -180,6 +206,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
   .wk { padding-bottom: 96px; }
 }
 .wk-tabs em { font-style: normal; background: var(--brand); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; margin-inline-start: 4px; }
+.wk-tabs em.late { background: var(--bad); }
+.wk .ckstrip { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 1px solid #f1c3a6; background: #fff4ec; color: #a23d0b; border-radius: 12px;
+  padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; text-align: start; }
+.wk .ckstrip.late { border-color: #efb4ab; background: #fdecea; color: #b42318; }
 .wk .idopt { display: grid; gap: 3px; width: 100%; text-align: start; border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px; background: #fff; cursor: pointer; }
 .wk .idopt.on { border-color: var(--brand); background: var(--brand-soft); } .wk .idopt b { font-size: 16px; }
 .wk .chips { display: flex; gap: 6px; flex-wrap: wrap; }

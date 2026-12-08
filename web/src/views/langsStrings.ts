@@ -30,6 +30,7 @@ extend({
   'lg.f.stored_campaign.name': ['充值活动名称', 'Top-up offer name'], 'lg.f.stored_campaign.note': ['活动说明', 'Offer notes'],
   'lg.f.stored_tier.label': ['档位角标', 'Tier badge'], 'lg.f.coupon_batch.name': ['领券活动名称', 'Coupon name'],
   'lg.f.media.title': ['物料标题', 'Picture title'], 'lg.f.queue_group.label': ['桌型名称', 'Table type'],
+  'lg.f.checklist.name': ['清单名称', 'Checklist name'], 'lg.f.checklist_item.name': ['清单事项', 'Checklist item'], 'lg.f.checklist_item.note': ['事项说明', 'Item notes'],
   'lg.set.title': ['多语言', 'Languages'],
   'lg.set.hint': ['平时只用一种语言填写，系统自动翻译成其他语言。发现译文不对，到那条内容旁边点“多语言”改。',
     'Write in one language; the system translates the rest. To correct a translation, click "Languages" next to that text.'],

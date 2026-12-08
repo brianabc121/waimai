@@ -71,6 +71,11 @@ var uploadKinds = map[string]uploadKind{
 	// §5.3), and the photo of an order a customer claims a parcel with (§4.9)
 	"parcel_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
 	"parcel_claim": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
+	// the photos staff take when they do a step of a daily checklist, the
+	// watermark burnt in by the phone (docs/CHECKLIST_DESIGN.md §8), and the
+	// owner's picture of how it should look (§6.3)
+	"checklist_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
+	"checklist_ref":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
 	// the pictures of the news: covers, pictures of the text, editors' own
 	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
 	// editors ("editor") put them
@@ -684,6 +689,8 @@ var objectRefs = [][2]string{
 	{"parcel_photos", "object"},
 	{"training_files", "object"},
 	{"training_files", "src_object"},
+	{"checklist_photos", "object"},
+	{"checklist_refs", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

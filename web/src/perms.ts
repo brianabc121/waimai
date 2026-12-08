@@ -69,6 +69,7 @@ const pages: [string, string[]][] = [
   // the library and "我的学习" are for everyone in the back office; writing and previewing need the permission
   ['/merchant/training/edit', ['training.manage']],
   ['/merchant/training/preview', ['training.manage']],
+  ['/merchant/checklists', ['checklist.view', 'checklist.manage']],
   ['/merchant/staff', ['staff.view']],
   ['/merchant/riders', ['rider.view']],
   ['/merchant/settings', ['settings', 'mall', 'menu.translate']],
@@ -196,6 +197,10 @@ extend({
   'rp.d.staff.manage': ['新增、修改、停用员工，重置密码，分配岗位。经理只能管接单员和普通员工', 'Add, edit, disable, reset passwords, assign posts. Managers manage order takers and staff only'],
   'rp.p.staff.attendance': ['考勤', 'Attendance'],
   'rp.d.staff.attendance': ['查看和修改考勤', 'See and correct attendance'],
+  'rp.p.checklist.view': ['看每日清单', 'See daily checklists'],
+  'rp.d.checklist.view': ['在“员工 → 每日清单”看今天谁做了、几点做的、留痕照片，催一下没做的人', 'See on Staff → Daily checklists who did what and when, the proof photos, and remind people'],
+  'rp.p.checklist.manage': ['管理每日清单', 'Manage daily checklists'],
+  'rp.d.checklist.manage': ['新建、修改、停用清单，设照片保存多久和其他岗位', 'Create, change and turn off checklists; set how long photos are kept and the other posts'],
   'rp.p.staff.reports': ['工作汇总', 'Work summaries'],
   'rp.d.staff.reports': ['店内和骑手工作汇总、路线、导出 Excel', 'Kitchen and rider summaries, routes, Excel export'],
   'rp.p.settings': ['门店设置', 'Store settings'],

@@ -372,3 +372,17 @@ func (a *App) SealFileWith(ctx context.Context, keyID int32, what string, plain 
 func (a *App) LastWords(ctx context.Context, table string, id int64, text string, sealed []byte) string {
 	return a.lastWords(ctx, table, id, text, sealed)
 }
+
+// PlanChecklistsAt, CloseChecklistsAt and RemindChecklistsAt are the worker's
+// minute of the daily checklists of a store as if it were then.
+func (a *App) PlanChecklistsAt(ctx context.Context, branchID int64, now time.Time) (int, error) {
+	return a.planBranch(ctx, branchID, now)
+}
+
+func (a *App) CloseChecklistsAt(ctx context.Context, now time.Time) (int, error) {
+	return a.closeChecklists(ctx, now)
+}
+
+func (a *App) RemindChecklistsAt(ctx context.Context, now time.Time) (int, error) {
+	return a.remindChecklists(ctx, now)
+}

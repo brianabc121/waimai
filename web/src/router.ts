@@ -224,6 +224,8 @@ export const router = createRouter({
           props: r => ({ id: Number(r.params.id), mode: 'preview', backTo: '/merchant/training' }) },
         { path: 'training/read/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'),
           props: r => ({ id: Number(r.params.id), mode: 'office', backTo: '/merchant/training?tab=mine' }) },
+        // daily checklists (docs/CHECKLIST_DESIGN.md §9)
+        { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
         { path: 'settings', component: () => import('./views/SettingsView.vue') },
         { path: 'membership', component: () => import('./views/MembershipView.vue') },
