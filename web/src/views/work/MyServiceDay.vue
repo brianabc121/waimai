@@ -17,6 +17,8 @@ import '../service/svcStrings2'
 import '../service/homeStrings'
 import { seatText, seatTone, type ClassSession, type Seat } from '../../classes'
 import RecordEditor from '../service/RecordEditor.vue'
+import RecipeCard from '../training/RecipeCard.vue'
+import '../training/itemStrings'
 
 const emit = defineEmits<{ count: [n: number] }>()
 const data = ref<MyServiceDay | null>(null), day = ref(''), today = ref(''), error = ref(''), busy = ref(0)
@@ -98,6 +100,20 @@ async function seatAct(c: ClassSession, x: Seat, a: 'arrive' | 'no_show' | 'undo
   catch (e) { error.value = e instanceof ApiError && e.code === 'TOO_EARLY' ? t('cl.w.too_early') : (e as Error).message }
   busy.value = 0
 }
+
+// ---- "流程" (docs/TRAINING_DESIGN.md §7.4): a service with a manual opens
+// its card here too, for each store the day's guests come from
+const manuals = ref<Record<number, { id: number; template: string }[]>>({})
+const asked = new Set<number>()
+watch(() => [...new Set((data.value?.orders ?? []).map(o => o.branch_id))], async bs => {
+  for (const b of bs) {
+    if (asked.has(b)) continue
+    asked.add(b)
+    try { Object.assign(manuals.value, (await get<{ items: typeof manuals.value }>(`/work/training-items?branch=${b}`)).items ?? {}) } catch { /* the day works without */ }
+  }
+})
+const howTo = (it: OrderItem) => manuals.value[it.item_id]?.[0]?.template
+const card = ref<OrderItem | null>(null)
 defineExpose({ load })
 </script>
 
@@ -142,7 +158,9 @@ defineExpose({ load })
       </div>
       <div><b>{{ r.o.customer_name || t('bk.walkin_guest') }}</b><template v-if="r.it.svc?.guest_name"> · {{ r.it.svc.guest_name }}</template>
         <span class="muted small"> · {{ r.o.public_no }}</span></div>
-      <div>{{ lineName(r.it) }}<span v-if="optText(r.it)" class="muted small"> · {{ optText(r.it) }}</span></div>
+      <div class="row between line">
+        <span>{{ lineName(r.it) }}<span v-if="optText(r.it)" class="muted small"> · {{ optText(r.it) }}</span></span>
+        <button v-if="howTo(r.it)" class="btn small" data-act="how-to" @click="card = r.it">📖 {{ t('trn.card.' + (howTo(r.it) === 'none' ? 'service' : howTo(r.it))) }}</button></div>
       <div class="muted small">{{ chosenText(!!r.it.svc?.staff_chosen) }}<template v-if="r.it.svc?.resource_name"> · {{ r.it.svc.resource_name }}</template>
         <template v-if="r.it.svc?.wait_from"> · {{ t('bk.wait', { from: hm(r.it.svc.wait_from, r.o.timezone), to: hm(r.it.svc.wait_to, r.o.timezone) }) }}</template></div>
       <div v-if="isHome(r.o)" class="home small" data-testid="msd-home">
@@ -171,6 +189,8 @@ defineExpose({ load })
         <RecordEditor :line-id="r.it.id" :record="recordOf(r.o, r.it)" base="" work @saved="load" />
       </details>
     </div>
+    <RecipeCard v-if="card" :item-id="card.item_id" :name="lineName(card)" :mark="card.options.map(o => o.name)" :extras="optText(card)"
+      :read-to="id => `/work/training/${id}`" @close="card = null" />
   </div>
 </template>
 
@@ -192,4 +212,5 @@ defineExpose({ load })
 .cls { border-inline-start: 3px solid #b8862b; }
 .seat { gap: 6px; flex-wrap: wrap; }
 .seat .acts .btn { flex: none; }
+.line { gap: 8px; } .line .btn { flex: none; }
 </style>

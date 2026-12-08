@@ -25,6 +25,7 @@ import SendTo from './chat/SendTo.vue'
 import type { CardRef } from '../cards'
 import '../cardSends'
 import { useRoute, useRouter } from 'vue-router'
+import '../views/training/itemStrings'
 
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
@@ -52,8 +53,31 @@ const error = ref('')
 async function load() {
   const m = await get(`${base}/menu`)
   cats.value = m.categories; stations.value = m.stations; platforms.value = m.platforms ?? []; loaded.value = true
+  void loadManuals()
 }
 onMounted(load)
+
+// The training manuals on each good (docs/TRAINING_DESIGN.md §7.2): a book
+// with how many, a filter to find the goods without, a recipe card for many
+// at once. Only for those who manage manuals.
+const trn = computed(() => can('training.manage'))
+const manualCount = ref<Record<number, number>>({})
+async function loadManuals() {
+  if (!trn.value) return
+  manualCount.value = (await get<{ counts: Record<number, number> }>(`${base}/training/items`).catch(() => ({ counts: {} }))).counts ?? {}
+}
+const books = (it: Item) => manualCount.value[it.id] ?? 0
+const manualsSel = ref<'' | 'has' | 'none'>('')
+const trnNote = ref('')
+async function bulkRecipes() {
+  const ids = [...picked.value]
+  trnNote.value = ''
+  const ok = await run(async () => {
+    const r = await post<{ made: number; full: number[] }>(`${base}/training/recipes`, { items: ids })
+    trnNote.value = [t('trn.mx.bulk_done', { n: r.made }), r.full.length ? t('trn.mx.bulk_full', { n: r.full.length }) : ''].filter(Boolean).join(' ')
+  })
+  if (ok) picked.value = new Set()
+}
 const stationOf = (it: Item) => stations.value.find(s => s.id === it.station_id)
 
 async function run(fn: () => Promise<unknown>) {
@@ -108,8 +132,8 @@ const view = ref<'list' | 'grid'>((() => { try { return localStorage.getItem(VIE
 watch(view, v => { try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } })
 const PAGE = 20
 const pageNo = ref(1)
-const filtering = computed(() => !!(q.value.trim() || status.value || station.value || kindSel.value))
-watch([catSel, q, status, station, view, kindSel], () => { pageNo.value = 1; picked.value = new Set() })
+const filtering = computed(() => !!(q.value.trim() || status.value || station.value || kindSel.value || manualsSel.value))
+watch([catSel, q, status, station, view, kindSel, manualsSel], () => { pageNo.value = 1; picked.value = new Set() })
 
 function matches(it: Item) {
   const s = q.value.trim().toLowerCase()
@@ -122,6 +146,8 @@ function matches(it: Item) {
   if (station.value === 'none' && it.needs_prep) return false
   if (station.value === 'unassigned' && !(it.needs_prep && !it.station_id)) return false
   if (/^\d+$/.test(station.value) && !(it.needs_prep && it.station_id === Number(station.value))) return false
+  if (manualsSel.value === 'has' && !books(it)) return false
+  if (manualsSel.value === 'none' && books(it)) return false
   return true
 }
 const shownCats = computed(() => cats.value.filter(c => !catSel.value || c.id === catSel.value)
@@ -148,7 +174,7 @@ const pageList = computed(() => {
   for (const x of [...set].sort((a, b) => a - b)) { if (x - last > 1) out.push(0); out.push(x); last = x }
   return out
 })
-function clearFilters() { q.value = ''; status.value = ''; station.value = ''; kindSel.value = '' }
+function clearFilters() { q.value = ''; status.value = ''; station.value = ''; kindSel.value = ''; manualsSel.value = '' }
 
 // ---- picking several dishes ----
 const picked = ref<Set<number>>(new Set())
@@ -250,6 +276,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
         <button v-if="manager" :class="{ on: tab === 'import' }" data-testid="tab-import" @click="setTab('import')">{{ t('bi.tab') }}</button>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
+      <div v-if="trnNote" class="banner ok" data-testid="menu-trn-note">{{ trnNote }} <router-link to="/merchant/training">{{ t('trn.nav') }} ›</router-link></div>
 
       <OptionTemplates v-if="tab === 'templates'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadTpls()" />
       <BulkImport v-else-if="tab === 'import' && manager" :base="base" :cur="cur" :cats="cats.map(c => c.name)" :can-edit="manager" @changed="load" />
@@ -294,6 +321,9 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
               <option value="none">{{ t('mx.stn_none') }}</option>
               <option v-if="stations.length" value="unassigned">{{ t('mx.stn_unassigned') }}</option>
             </select>
+            <select v-if="trn" v-model="manualsSel" data-testid="menu-manuals">
+              <option value="">{{ t('trn.mx.f_all') }}</option><option value="has">{{ t('trn.mx.f_has') }}</option><option value="none">{{ t('trn.mx.f_none') }}</option>
+            </select>
             <span class="grow"></span>
             <span class="mx-views">
               <button :class="{ on: view === 'list' }" :title="t('mx.view_list')" :aria-label="t('mx.view_list')" data-testid="view-list" @click="view = 'list'"><MxIcon name="list" :size="20" /></button>
@@ -311,6 +341,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
               <button class="btn small" data-act="sold" @click="bulk({ sold_out: true })">{{ t('mx.bulk_sold') }}</button>
               <button class="btn small" data-act="restore" @click="bulk({ sold_out: false })">{{ t('mx.bulk_restore') }}</button>
             </template>
+            <button v-if="trn" class="btn small" data-act="bulk-recipes" @click="bulkRecipes">📖 {{ t('trn.mx.bulk') }}</button>
             <button v-if="manager" class="btn small danger" @click="bulk({ archived: true })">{{ t('mx.bulk_archive') }}</button>
             <span class="grow"></span>
             <button class="btn link small" @click="picked = new Set()">{{ t('cancel') }}</button>
@@ -344,7 +375,8 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                 <td class="c-img"><img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
                 <td class="c-info">
                   <div class="mx-nm"><span v-if="it.code" class="code" data-testid="item-code-tag">{{ it.code }}</span><b>{{ it.name }}</b>
-                    <span v-if="it.kind === 'service'" class="svc" data-testid="item-svc-tag">{{ t('bk.it.service') }} · {{ t('bk.minutes', { n: svcMin(it) }) }}</span></div>
+                    <span v-if="it.kind === 'service'" class="svc" data-testid="item-svc-tag">{{ t('bk.it.service') }} · {{ t('bk.minutes', { n: svcMin(it) }) }}</span>
+                    <span v-if="books(it)" class="mx-book" :title="t('trn.mx.book', { n: books(it) })" data-testid="item-books"><MxIcon name="book" :size="15" />{{ books(it) }}</span></div>
                   <div class="mx-en">{{ it.code ? it.code + ' / ' : '' }}{{ it.name_en }}</div>
                   <div v-if="it.template_ids?.length" class="mx-tpls">
                     <span class="tag warn" data-testid="item-templates-tag">{{ t('ot.on', { names: it.template_ids.map(tplName).join('、') }) }}</span>
@@ -384,7 +416,8 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                     <span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('published') : t('draft') }}</span></div>
                   <div class="bd">
                     <div class="mx-nm"><span v-if="it.code" class="code">{{ it.code }}</span><b>{{ it.name }}</b>
-                      <span v-if="it.kind === 'service'" class="svc">{{ t('bk.it.service') }}</span></div>
+                      <span v-if="it.kind === 'service'" class="svc">{{ t('bk.it.service') }}</span>
+                      <span v-if="books(it)" class="mx-book" :title="t('trn.mx.book', { n: books(it) })"><MxIcon name="book" :size="15" />{{ books(it) }}</span></div>
                     <div class="mx-en">{{ it.name_en }}</div>
                     <div class="row between"><span class="price">{{ money(it.price, cur) }}</span>
                       <small :class="{ lim: it.stock_qty !== null && it.stock_qty > 0, none: it.stock_qty === 0 }">{{ stockText(it) }}</small></div>
@@ -441,11 +474,12 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
 
     <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
     <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
-      :platforms="platforms" :base="base" :services="sellsServices()" :kind="kindSel === 'service' || !sellsGoods() ? 'service' : 'goods'" @saved="saved" @close="form.open = false" @manage-templates="form.open = false; setTab('templates')" />
+      :platforms="platforms" :base="base" :services="sellsServices()" :kind="kindSel === 'service' || !sellsGoods() ? 'service' : 'goods'" @saved="saved" @close="form.open = false; loadManuals()" @manage-templates="form.open = false; setTab('templates')" />
   </div>
 </template>
 
 <style scoped>
+.mx-nm .mx-book { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: 6px; color: #8a6a12; font-size: 12px; font-weight: 600; vertical-align: middle; }
 .mx-nm .svc { font-size: 12px; color: var(--brand); border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; margin-inline-start: 6px; white-space: nowrap; font-weight: 500; }
 .mx { --pink: #fbeae3; --pink-line: #efb9a8; --card: #fffdf9; --line: #eadfce; --bg: #f7f1e7;
   min-height: 100%; background: var(--bg); }

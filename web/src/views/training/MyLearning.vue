@@ -7,13 +7,14 @@ import { useRouter } from 'vue-router'
 import { get } from '../../api'
 import { locale, t } from '../../i18n'
 import { errText, fileUrl, type TShelf, type TShelfItem } from '../../training'
+import './itemStrings'
 
 const props = defineProps<{ mode: 'work' | 'office' }>()
 const emit = defineEmits<{ count: [n: number] }>()
 const router = useRouter()
 const shelf = ref<TShelf | null>(null)
 const error = ref('')
-const q = ref(''), cat = ref<number | null>(null)
+const q = ref(''), cat = ref<number | 'goods' | null>(null)
 
 async function load() {
   try {
@@ -36,9 +37,12 @@ function state(m: TShelfItem): 'new' | 'at' | 'done' | 'updated' {
 }
 const list = computed(() => {
   const s = q.value.trim().toLowerCase()
-  return (shelf.value?.manuals ?? []).filter(m => (cat.value === null || m.category_id === cat.value)
-    && (!s || name(m).toLowerCase().includes(s) || m.title.toLowerCase().includes(s)))
+  return (shelf.value?.manuals ?? []).filter(m => (cat.value === null || (cat.value === 'goods' ? onGoods(m) : m.category_id === cat.value))
+    && (!s || name(m).toLowerCase().includes(s) || m.title.toLowerCase().includes(s) || (m.goods ?? []).some(g => g.toLowerCase().includes(s))))
 })
+// a manual on goods: hung on one, or made from a goods template (§7.6)
+const onGoods = (m: TShelfItem) => !!m.goods?.length || (!!m.template && m.template !== 'none')
+const goodsN = computed(() => (shelf.value?.manuals ?? []).filter(onGoods).length)
 const cats = computed(() => (shelf.value?.categories ?? []).filter(c => shelf.value!.manuals.some(m => m.category_id === c.id)))
 function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/training/${m.id}` : `/merchant/training/read/${m.id}`) }
 </script>
@@ -49,9 +53,10 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
     <template v-else-if="shelf">
       <div v-if="!shelf.manuals.length" class="trl-empty muted" data-testid="learning-empty">{{ t('trn.my.empty') }}</div>
       <template v-else>
-        <input v-if="shelf.manuals.length > 6" v-model="q" class="trl-q" type="search" :placeholder="t('trn.search')" />
-        <div v-if="cats.length > 1" class="trl-cats">
+        <input v-if="shelf.manuals.length > 6" v-model="q" class="trl-q" type="search" :placeholder="t('trn.my.search')" data-testid="learning-search" />
+        <div v-if="cats.length > 1 || goodsN" class="trl-cats">
           <button :class="{ on: cat === null }" @click="cat = null">{{ t('trn.all') }}</button>
+          <button v-if="goodsN" :class="{ on: cat === 'goods' }" data-testid="learning-goods" @click="cat = 'goods'">📖 {{ t('trn.my.goods') }}</button>
           <button v-for="c in cats" :key="c.id" :class="{ on: cat === c.id }" @click="cat = c.id">{{ catName(c) }}</button>
         </div>
         <button v-for="m in list" :key="m.id" class="trl-item" :data-id="m.id" :data-state="state(m)" @click="open(m)">
@@ -61,6 +66,7 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
           <span class="trl-main">
             <b>{{ name(m) }}</b>
             <span class="small muted">{{ t('trn.n_steps', { n: m.steps }) }}<template v-for="k in m.kinds" :key="k"> · {{ t('trn.kind.' + k) }}</template></span>
+            <span v-if="m.goods?.length" class="small muted trl-goods">📖 {{ m.goods.join('、') }}</span>
             <span class="trl-state" :class="state(m)">{{ state(m) === 'at' ? t('trn.p.at', { n: m.progress?.seen?.length ?? 0, m: m.steps })
               : t(state(m) === 'new' ? 'trn.p.new' : state(m) === 'done' ? 'trn.p.done' : 'trn.p.updated') }}</span>
           </span>
@@ -83,7 +89,7 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
 .trl-cover img { width: 100%; height: 100%; object-fit: cover; }
 .trl-cover .play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-style: normal; text-shadow: 0 1px 4px rgba(0,0,0,.5); }
 .trl-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.trl-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trl-main b, .trl-goods { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trl-state { font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .trl-state.new { color: var(--brand); } .trl-state.done { color: #2f7a2a; } .trl-state.updated { color: #a15c07; }
 .trl.office { max-width: 760px; }

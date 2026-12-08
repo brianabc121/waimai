@@ -114,7 +114,7 @@ if (video) {
   await owner.setInputFiles(tid('ed-video'), video)
   await owner.waitForSelector(tid('ed-processing'))
   await owner.waitForSelector(`${tid('ed-step')} video`, { timeout: 90000 })
-  await owner.click(`${tid('ed-step')} .tre-media-ops button.btn`)
+  await owner.click(`${tid('ed-step')} [data-act=remove-media]`)
   await owner.waitForSelector(tid('ed-pic'), { state: 'attached' })
   step('a video is turned into 720p by the media process, then taken off the step')
 }

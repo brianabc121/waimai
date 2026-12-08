@@ -37,12 +37,21 @@ func (s *Server) trainingRoutes(auth *gin.RouterGroup) {
 	auth.PUT(b+"/categories/:cid", h.saveCategory)
 	auth.DELETE(b+"/categories/:cid", h.deleteCategory)
 	auth.PUT(b+"/settings", h.settings)
+	// manuals on goods (§7, the second batch)
+	auth.GET(b+"/items", h.itemCounts)
+	auth.GET(b+"/items/:item", h.itemManuals)
+	auth.PUT(b+"/items/:item", h.setItemManuals)
+	auth.POST(b+"/items/:item/new", h.newItemManual)
+	auth.POST(b+"/recipes", h.newRecipes)
 
 	auth.GET("/work/training", h.mine)
 	auth.GET("/work/training/:id", h.read)
 	auth.POST("/work/training/:id/progress", h.note)
 	auth.POST("/work/training/:id/done", h.done)
 	auth.GET("/training/files/:fid", h.file)
+	// the recipe cards of the task cards and the kitchen screen (§7.3)
+	auth.GET("/work/training-items", h.cardItems)
+	auth.GET("/work/training-items/:item", h.card)
 }
 
 type trainingHandlers struct{ s *Server }
@@ -205,6 +214,91 @@ func (h trainingHandlers) settings(c *gin.Context) {
 	}
 	if bind(c, &in) {
 		reply(c, gin.H{"watermark": in.Watermark}, h.s.App.SetTrainingWatermark(c, currentUser(c), bid, in.Watermark))
+	}
+}
+
+// ---- manuals on goods ----
+
+func (h trainingHandlers) itemCounts(c *gin.Context) {
+	if bid, ok := h.scope(c, false); ok {
+		n, err := h.s.App.TrainingItemManuals(c, currentUser(c), bid)
+		reply(c, gin.H{"counts": n}, err)
+	}
+}
+
+func (h trainingHandlers) itemScope(c *gin.Context) (int64, int64, bool) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return 0, 0, false
+	}
+	item, ok := idParam(c, "item")
+	return bid, item, ok
+}
+
+func (h trainingHandlers) itemManuals(c *gin.Context) {
+	if bid, item, ok := h.itemScope(c); ok {
+		out, err := h.s.App.ItemTrainingManuals(c, currentUser(c), bid, item, c.Query("choices") == "1")
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) setItemManuals(c *gin.Context) {
+	bid, item, ok := h.itemScope(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Manuals []int64 `json:"manuals"`
+	}
+	if bind(c, &in) {
+		out, err := h.s.App.SetItemTrainingManuals(c, currentUser(c), bid, item, in.Manuals)
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) newItemManual(c *gin.Context) {
+	bid, item, ok := h.itemScope(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Template string `json:"template"`
+	}
+	if bind(c, &in) {
+		m, err := h.s.App.CreateItemTrainingManual(c, currentUser(c), bid, item, in.Template)
+		reply(c, m, err)
+	}
+}
+
+func (h trainingHandlers) newRecipes(c *gin.Context) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return
+	}
+	var in struct {
+		Items []int64 `json:"items"`
+	}
+	if bind(c, &in) {
+		out, err := h.s.App.CreateItemTrainingManuals(c, currentUser(c), bid, in.Items)
+		reply(c, out, err)
+	}
+}
+
+// cardItems: which goods of the store (?branch=) have a manual the person may read.
+func (h trainingHandlers) cardItems(c *gin.Context) {
+	bid, err := strconv.ParseInt(c.Query("branch"), 10, 64)
+	if err != nil || bid <= 0 {
+		fail(c, app.ErrValidation("which store?"))
+		return
+	}
+	out, err := h.s.App.TrainingItemsOf(c, currentUser(c), bid)
+	reply(c, gin.H{"items": out}, err)
+}
+
+func (h trainingHandlers) card(c *gin.Context) {
+	if item, ok := idParam(c, "item"); ok {
+		out, err := h.s.App.TrainingCardOf(c, currentUser(c), item, c.Query("lang"))
+		reply(c, out, err)
 	}
 }
 

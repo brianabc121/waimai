@@ -7,8 +7,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { intlTag, t } from '../../i18n'
 import { adminView, can, isOwner, session } from '../../session'
-import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, type TLibrary, type TListItem, type TManual, type TStep, type TView } from '../../training'
+import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, type TLibrary, type TListItem, type TManual, type TStep, type TTemplate, type TView } from '../../training'
 import MyLearning from './MyLearning.vue'
+import './itemStrings'
 import '../../office.css'
 
 const route = useRoute(), router = useRouter()
@@ -41,7 +42,7 @@ const q = ref(''), status = ref<'' | TListItem['status']>('')
 const list = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (lib.value?.manuals ?? []).filter(m => (cat.value === null || (cat.value === 0 ? m.category_id === null : m.category_id === cat.value))
-    && (!status.value || m.status === status.value) && (!s || m.title.toLowerCase().includes(s)))
+    && (!status.value || m.status === status.value) && (!s || m.title.toLowerCase().includes(s) || (m.goods ?? []).some(g => g.toLowerCase().includes(s))))
 })
 const counts = computed(() => {
   const ms = lib.value?.manuals ?? []
@@ -69,8 +70,9 @@ async function openViews(m: TListItem) {
 
 // ---- a new manual: a title, a shelf, where it starts (§5.1). A document or
 // a video is chosen here and sent before the editor opens.
-const make = reactive({ open: false, title: '', cat: null as number | null, start: 'steps' as TManual['start'], files: [] as File[], error: '', busy: false, sending: '' })
-function startNew() { Object.assign(make, { open: true, title: '', cat: cat.value || null, start: 'steps', files: [], error: '', busy: false, sending: '' }) }
+const make = reactive({ open: false, title: '', cat: null as number | null, start: 'steps' as TManual['start'], template: 'none' as TTemplate, files: [] as File[], error: '', busy: false, sending: '' })
+function startNew() { Object.assign(make, { open: true, title: '', cat: cat.value || null, start: 'steps', template: 'none', files: [], error: '', busy: false, sending: '' }) }
+const templates: TTemplate[] = ['none', 'recipe', 'goods', 'service']
 function pick(e: Event) {
   const fs = [...((e.target as HTMLInputElement).files ?? [])]
   ;(e.target as HTMLInputElement).value = ''
@@ -85,7 +87,8 @@ async function create() {
   if (!make.title.trim()) { make.error = t('trn.e.title'); return }
   make.error = ''; make.busy = true
   try {
-    let m = await post<TManual>(`${base}/manuals`, { title: make.title.trim(), start: make.start, category_id: make.cat })
+    let m = await post<TManual>(`${base}/manuals`, { title: make.title.trim(), start: make.start, category_id: make.cat,
+      template: make.start === 'steps' ? make.template : 'none' })
     if (make.files.length) {
       const steps: TStep[] = []
       for (const f of make.files) {
@@ -176,7 +179,8 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
                     <span class="trn-cover"><img v-if="m.cover && !viewing" :src="fileUrl(m.cover, m.video)" alt="" loading="lazy" /></span>
                     <span><b class="ox-strong">{{ m.title }}</b><br />
                       <span class="small muted">{{ t('trn.n_steps', { n: m.steps }) }}</span>
-                      <span v-for="k in m.kinds" :key="k" class="ox-tag">{{ t('trn.kind.' + k) }}</span></span></div></td>
+                      <span v-for="k in m.kinds" :key="k" class="ox-tag">{{ t('trn.kind.' + k) }}</span>
+                      <span v-if="m.goods?.length" class="trn-goods small muted" data-testid="row-goods">📖 {{ m.goods.slice(0, 3).join('、') }}{{ m.goods.length > 3 ? ' …' : '' }}</span></span></div></td>
                   <td class="nowrap">{{ m.see_all ? t('trn.who.all') : t('trn.who.some') }}</td>
                   <td class="nowrap">{{ t('trn.learn_n', { a: m.readers, b: m.done }) }}</td>
                   <td class="nowrap">{{ day(m.updated_at) }}<br /><span class="small muted">{{ m.owner_name }}</span></td>
@@ -257,6 +261,10 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
             <span class="ic">{{ s === 'doc' ? '📄' : s === 'video' ? '🎬' : '📝' }}</span><b>{{ t('trn.start.' + s) }}</b>
             <span class="small muted">{{ t('trn.start.' + s + '_s') }}</span></button>
         </div>
+        <label v-if="make.start === 'steps'" class="stack"><span>{{ t('trn.tpl.pick') }}</span>
+          <select v-model="make.template" data-testid="new-template">
+            <option v-for="x in templates" :key="x" :value="x">{{ t('trn.tpl.' + x) }}</option></select>
+          <span v-if="make.template !== 'none'" class="small muted">{{ t('trn.tpl.hint') }}</span></label>
         <div v-if="make.start !== 'steps'" class="row">
           <label class="btn" data-testid="new-file">{{ t('trn.pick_file') }}
             <input type="file" hidden :multiple="make.start === 'doc'" :accept="make.start === 'video' ? 'video/mp4,video/quicktime,video/webm,.mov,.mp4' : 'application/pdf,image/jpeg,image/png,image/webp,image/gif'" @change="pick" /></label>
@@ -297,6 +305,7 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
 .trn-name { display: flex; align-items: center; gap: 10px; min-width: 220px; }
 .trn-cover { width: 56px; height: 42px; border-radius: 6px; background: #f1ebe3; overflow: hidden; flex: none; }
 .trn-cover img { width: 100%; height: 100%; object-fit: cover; }
+.trn-goods { display: block; margin-top: 2px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trn-cat { gap: 8px; padding: 4px 0; border-bottom: 1px solid #f0e6d8; }
 .trn-switch { align-items: flex-start; gap: 10px; } .trn-switch input { margin-top: 3px; }
 .trn-starts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

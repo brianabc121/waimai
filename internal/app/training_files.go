@@ -263,7 +263,7 @@ func insertPDFStep(ctx context.Context, tx pgx.Tx, manualID, fileID, after int64
 }
 
 func emptyStep(st TrainingStep) bool {
-	return st.Title == "" && st.Body == "" && len(st.Points) == 0 && st.Timer == 0 && st.Media == nil
+	return st.Title == "" && st.Body == "" && len(st.Points) == 0 && st.Timer == 0 && st.Media == nil && st.Table == nil
 }
 
 type trainingFileJob struct {
@@ -603,6 +603,6 @@ func (a *App) mayReadTrainingFile(ctx context.Context, u *User, merchant, id, sh
 	}
 	var ok bool
 	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM training_manuals m, jsonb_array_elements(m.published->'steps') st
-		WHERE m.id = ANY($1) AND (st->'media'->>'file')::bigint IN ($2, $3))`, ids, id, shown).Scan(&ok)
+		WHERE m.id = ANY($1) AND ((st->'media'->>'file')::bigint IN ($2, $3) OR (st->'media'->>'wrong')::bigint = $2))`, ids, id, shown).Scan(&ok)
 	return ok, err
 }
