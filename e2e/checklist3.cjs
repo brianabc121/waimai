@@ -3,7 +3,8 @@
 // marked for the manager only; a tick done without signal, kept on the phone
 // and sent later; the records with their marks, the photo wall and the Excel
 // export; the numbers; the platform's templates (one written, a built-in one
-// turned off and restored).
+// turned off and restored); a training manual's step hung on an item as its
+// "怎么做", opened from the item at that step.
 // Usage: BASE_URL=http://localhost:8080 node e2e/checklist3.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -171,7 +172,44 @@ const after = (await api(owner, 'GET', `${base}/checklist-templates`)).body.temp
 if (!after.includes('food_weekly') || after.includes(key)) throw new Error('after restoring: ' + after.join(','))
 step('the built-in one restored, the new one deleted')
 
-// tidy up: the checklist stays, turned off
+// ---- "怎么做" (§5.4, Q20): a training manual's step hung on an item ----
+const begun = await api(owner, 'POST', `${base}/training/manuals`, { title: `E2E3 擦桌子 ${tag}`, start: 'steps' })
+expect(begun.status, 200, 'a training manual begun')
+const mn = begun.body
+const savedManual = await api(owner, 'PUT', `${base}/training/manuals/${mn.id}`, { title: mn.title, category_id: mn.category_id, all_branches: true,
+  branches: [], see_all: true, rules: [], owner_id: null, rev: mn.rev, steps: [{ id: mn.steps[0].id, title: '准备抹布' }, { id: 0, title: '从里往外擦' }] })
+expect(savedManual.status, 200, 'the manual saved')
+const wipeStep = savedManual.body.steps[1].id
+expect((await api(owner, 'POST', `${base}/training/manuals/${mn.id}/publish`)).status, 200, 'the manual published')
+// the owner hangs its second step on "擦桌子" in the editor
+await owner.goto(BASE + '/merchant/checklists?tab=lists')
+await owner.click(`[data-list="${NAME}"] [data-act=edit]`)
+await owner.click('[data-item="1"] .ops button[aria-label="更多设置"]')
+await owner.selectOption('[data-item="1"] [data-f=manual]', String(mn.id))
+await owner.selectOption('[data-item="1"] [data-f=manual-step]', String(wipeStep))
+await shot(owner, 'checklist3-how-editor')
+await owner.click('[data-testid=ck-save]')
+await owner.waitForSelector('[data-testid=ck-save]', { state: 'detached' })
+const hung = (await api(owner, 'GET', `${base}/checklists/${made.body.id}`)).body.items[1]
+expect(hung.manual_id, mn.id, 'the manual on the item')
+expect(hung.manual_step, wipeStep, 'its step')
+step('the owner hung a training manual\'s step on an item')
+// the cook opens the item: "怎么做" opens the manual at that step
+await cook.goto(BASE + '/work?tab=checklist')
+await cook.click(`[data-name="${NAME}"]`)
+await cook.waitForSelector('[data-mark="擦桌子"] [data-f=has-how]')
+await cook.click('[data-mark="擦桌子"] .nm')
+const how = await cook.locator('[data-testid=ck-how]').innerText()
+if (!how.includes('怎么做') || !how.includes('第 2 步：从里往外擦')) throw new Error('the item\'s 怎么做: ' + how)
+await shot(cook, 'checklist3-how-sheet')
+await cook.click('[data-testid=ck-how]')
+await cook.waitForURL(u => u.pathname === `/work/training/${mn.id}` && u.searchParams.get('step') === String(wipeStep))
+await cook.waitForSelector('[data-testid=manual-reader] article.trd-step[data-step="2"]')
+await shot(cook, 'checklist3-how-reader')
+step('the cook tapped "怎么做" and read the manual at its step')
+
+// tidy up: the checklist stays, turned off; the manual off
+await api(owner, 'POST', `${base}/training/manuals/${mn.id}/off`)
 await api(owner, 'POST', `${base}/checklists/${made.body.id}/status`, { on: false })
 
 await browser.close()

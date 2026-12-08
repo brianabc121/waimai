@@ -249,6 +249,11 @@ func TestChecklistChecksOverHTTP(t *testing.T) {
 	if tp := owner.want(200, "", "GET", base+"/checklist-templates", nil); len(tp["templates"].([]any)) < 15 {
 		t.Fatalf("templates: %v", tp)
 	}
+	// so are the training manuals to hang on an item (§5.4)
+	desk.want(403, "FORBIDDEN", "GET", base+"/checklist-manuals", nil)
+	if m := owner.want(200, "", "GET", base+"/checklist-manuals", nil); m["manuals"] == nil {
+		t.Fatalf("manuals: %v", m)
+	}
 	// the store's other settings
 	if s := owner.want(200, "", "PUT", base+"/checklist-settings", map[string]any{"kitchen_bar": false}); s["kitchen_bar"] != false || s["summary"] != true {
 		t.Fatalf("settings: %v", s)

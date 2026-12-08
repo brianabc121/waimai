@@ -504,6 +504,11 @@ type CkMark struct {
 	Flags   []string `json:"flags,omitempty"`
 	Offline bool     `json:"offline"`
 	Watched bool     `json:"watched,omitempty"`
+	// How: the training manual hung on the item ("怎么做", §5.4), on the
+	// workbench where the person may read it
+	How *CkHow `json:"how,omitempty"`
+
+	manualID, manualStep *int64
 }
 
 // CkRun is one time of a checklist.
@@ -659,7 +664,8 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			(SELECT count(*) FROM checklist_photos p WHERE p.mark_id = m.id AND p.purged_at IS NOT NULL),
 			ARRAY(SELECT f.id FROM checklist_refs f WHERE f.item_id = m.item_id ORDER BY f.sort, f.id),
 			m.unit, m.low, m.high, m.fixes, m.retest_min, m.skippable, m.skip_reasons, m.value, m.ok, m.abnormal, m.fix,
-			m.retest_of, m.redo_of, m.review, COALESCE(v.display_name, ''), m.review_at, m.review_note, m.flags, m.offline
+			m.retest_of, m.redo_of, m.review, COALESCE(v.display_name, ''), m.review_at, m.review_note, m.flags, m.offline,
+			i.manual_id, i.manual_step
 		FROM checklist_marks m LEFT JOIN checklist_items i ON i.id = m.item_id LEFT JOIN users u ON u.id = m.done_by
 			LEFT JOIN users v ON v.id = m.review_by
 		WHERE m.run_id = ANY($1) ORDER BY m.run_id, m.sort, m.id`, []any{ids}, func(row pgx.Rows) error {
@@ -669,7 +675,7 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			&m.AtTime, &m.DueAt, &m.Status, &m.DoneBy, &m.DoneByName, &m.DoneAt, &m.LateMin, &m.Text, &m.Distance, &m.Via,
 			&m.Photos, &m.Purged, &m.Refs, &m.Unit, &m.Low, &m.High, &m.Fixes, &m.RetestMin, &m.Skippable, &m.SkipReasons,
 			&m.Value, &m.OK, &m.Abnormal, &m.Fix, &m.RetestOf, &m.RedoOf, &m.Review, &m.ReviewBy, &m.ReviewAt, &m.ReviewNote,
-			&m.Flags, &m.Offline); err != nil {
+			&m.Flags, &m.Offline, &m.manualID, &m.manualStep); err != nil {
 			return err
 		}
 		r := byID[runID]
@@ -891,6 +897,9 @@ func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang 
 	if err := a.ckTranslate(ctx, lang, runs); err != nil {
 		return nil, err
 	}
+	if err := a.ckHow(ctx, u, lang, runs); err != nil {
+		return nil, err
+	}
 	for _, r := range runs {
 		if r.ID == 0 || r.Status != "open" || now.Before(r.StartsAt) {
 			continue
@@ -970,6 +979,9 @@ func (a *App) WorkChecklistRun(ctx context.Context, u *User, runID int64, lang s
 	}
 	hideFlags(u, branchID, runs)
 	if err := a.ckTranslate(ctx, lang, runs); err != nil {
+		return nil, err
+	}
+	if err := a.ckHow(ctx, u, lang, runs); err != nil {
 		return nil, err
 	}
 	return runs[0], nil
