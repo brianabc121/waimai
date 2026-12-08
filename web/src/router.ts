@@ -221,7 +221,7 @@ export const router = createRouter({
         { path: 'training', component: () => import('./views/training/TrainingView.vue') },
         { path: 'training/edit/:id(\\d+)', component: () => import('./views/training/ManualEditor.vue'), props: r => ({ id: Number(r.params.id) }) },
         { path: 'training/preview/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'),
-          props: r => ({ id: Number(r.params.id), mode: 'preview', backTo: '/merchant/training' }) },
+          props: r => ({ id: Number(r.params.id), mode: 'preview', backTo: '/merchant/training', version: Number(r.query.version) || 0 }) },
         { path: 'training/read/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'),
           props: r => ({ id: Number(r.params.id), mode: 'office', backTo: '/merchant/training?tab=mine' }) },
         // daily checklists (docs/CHECKLIST_DESIGN.md §9)

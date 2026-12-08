@@ -6354,5 +6354,61 @@
   "ja": "{title}（{due} まで）",
   "my": "{title}၊ {due} မတိုင်မီ",
   "km": "{title} មុន {due}"
+ },
+ "sys.push.trn.update": {
+  "zh": "手册有重要更新",
+  "en": "A manual changed",
+  "zh-Hant": "手冊有重要更新",
+  "th": "คู่มือมีการอัปเดตสำคัญ",
+  "vi": "Tài liệu có cập nhật quan trọng",
+  "fr": "Un manuel a changé",
+  "ar": "تحديث مهم في دليل",
+  "es": "Un manual cambió",
+  "ru": "Важное изменение в инструкции",
+  "ja": "マニュアルに重要な更新があります",
+  "my": "လက်စွဲတွင် အရေးကြီး ပြင်ဆင်ချက် ရှိသည်",
+  "km": "សៀវភៅមានការកែប្រែសំខាន់"
+ },
+ "sys.push.trn.changed": {
+  "zh": "{title}：{note}",
+  "en": "{title}: {note}",
+  "zh-Hant": "{title}：{note}",
+  "th": "{title}: {note}",
+  "vi": "{title}: {note}",
+  "fr": "{title} : {note}",
+  "ar": "{title}: {note}",
+  "es": "{title}: {note}",
+  "ru": "{title}: {note}",
+  "ja": "{title}：{note}",
+  "my": "{title}- {note}",
+  "km": "{title}៖ {note}"
+ },
+ "sys.push.trn.signed": {
+  "zh": "实操确认通过",
+  "en": "Checked: you can do it",
+  "zh-Hant": "實操確認通過",
+  "th": "ผ่านการตรวจภาคปฏิบัติแล้ว",
+  "vi": "Đã được xác nhận thực hành",
+  "fr": "Pratique validée",
+  "ar": "تم تأكيد التطبيق العملي",
+  "es": "Práctica confirmada",
+  "ru": "Практика подтверждена",
+  "ja": "実技の確認が完了しました",
+  "my": "လက်တွေ့ စစ်ဆေးမှု အောင်မြင်သည်",
+  "km": "បានបញ្ជាក់ការអនុវត្តជាក់ស្តែង"
+ },
+ "sys.push.trn.not_yet": {
+  "zh": "带教人说还要再练练",
+  "en": "Your trainer says: not yet",
+  "zh-Hant": "帶教人說還要再練練",
+  "th": "ผู้สอนบอกว่ายังต้องฝึกอีก",
+  "vi": "Người hướng dẫn nói cần luyện thêm",
+  "fr": "Votre formateur dit : pas encore",
+  "ar": "يقول المدرّب: ليس بعد",
+  "es": "Tu formador dice: todavía no",
+  "ru": "Наставник говорит: ещё не готово",
+  "ja": "トレーナーから：もう少し練習が必要です",
+  "my": "သင်တန်းဆရာက ထပ်လေ့ကျင့်ရန် ပြောသည်",
+  "km": "អ្នកណែនាំថា ត្រូវហាត់បន្ថែម"
  }
 }

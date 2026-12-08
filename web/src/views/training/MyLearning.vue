@@ -1,16 +1,21 @@
 <script setup lang="ts">
 // The manuals a person may read (docs/TRAINING_DESIGN.md §8.1, §8.4): the
 // workbench's "学习" tab and the back office's "我的学习". The musts come
-// first, the nearest due on top; each shows how far the person got; opening
-// one goes to the reader. On the workbench the list and the musts are kept
-// on the phone for when there is no signal (§8.5).
+// first, the nearest due on top; then, on the workbench, those waiting for
+// this person's check (a trainer's, §6.7); then the important updates to read
+// again (§6.8); then all. Each shows how far the person got; opening one goes
+// to the reader. On the workbench the list and the musts are kept on the
+// phone for when there is no signal (§8.5).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { get } from '../../api'
 import { locale, t } from '../../i18n'
+import { session } from '../../session'
 import { errText, fileUrl, type TShelf, type TShelfItem } from '../../training'
+import SignoffList from './SignoffList.vue'
 import './itemStrings'
 import './dueStrings'
+import './checkStrings'
 import { dropKept, gone, keepAhead, keepShelf, keptShelf, offline, sendOps } from './offline'
 
 const props = defineProps<{ mode: 'work' | 'office' }>()
@@ -40,16 +45,28 @@ async function load() {
 }
 onMounted(load)
 watch(locale, load)
-defineExpose({ load })
+const signoffs = ref<InstanceType<typeof SignoffList> | null>(null)
+defineExpose({ load: () => { void load(); void signoffs.value?.load() } })
 
 const name = (m: TShelfItem) => m.title_tr || m.title
 const catName = (c: TShelf['categories'][number]) => c.name_tr || c.name
-function state(m: TShelfItem): 'new' | 'at' | 'done' | 'updated' {
+type State = 'new' | 'at' | 'done' | 'updated' | 'wait' | 'not_yet'
+function state(m: TShelfItem): State {
   const p = m.progress
   if (!p) return 'new'
-  if (p.done) return p.version === m.version ? 'done' : 'updated'
+  if (p.again?.length) return 'updated'
+  if (p.done) return m.signoff && !p.signoff ? 'wait' : 'done'
+  if (p.signoff === 'not_yet') return 'not_yet'
   return 'at'
 }
+function stateText(m: TShelfItem) {
+  const s = state(m)
+  if (s === 'at') return t('trn.p.at', { n: m.progress?.seen?.length ?? 0, m: m.steps })
+  if (s === 'done' && m.progress?.signoff === 'ok') return t('trn.p.done') + ' · ' + t('trn.so.checked')
+  return t({ new: 'trn.p.new', done: 'trn.p.done', updated: 'trn.up.state', wait: 'trn.so.wait', not_yet: 'trn.so.not_yet_state' }[s])
+}
+// important updates to read again, not counting the musts above (§6.8)
+const updates = computed(() => (shelf.value?.manuals ?? []).filter(m => state(m) === 'updated' && !m.must))
 const list = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (shelf.value?.manuals ?? []).filter(m => (cat.value === null || (cat.value === 'goods' ? onGoods(m) : m.category_id === cat.value))
@@ -60,7 +77,7 @@ const onGoods = (m: TShelfItem) => !!m.goods?.length || (!!m.template && m.templ
 const goodsN = computed(() => (shelf.value?.manuals ?? []).filter(onGoods).length)
 const cats = computed(() => (shelf.value?.categories ?? []).filter(c => shelf.value!.manuals.some(m => m.category_id === c.id)))
 // the musts not learned yet, the nearest due first (§8.1)
-const musts = computed(() => (shelf.value?.manuals ?? []).filter(m => m.must && state(m) !== 'done')
+const musts = computed(() => (shelf.value?.manuals ?? []).filter(m => m.must && !['done', 'wait'].includes(state(m)))
   .sort((a, b) => (a.must!.due_on ?? '9999').localeCompare(b.must!.due_on ?? '9999')))
 const md = (d: string) => d.slice(5).replace('-', '/')
 // due tomorrow or sooner: red
@@ -83,13 +100,27 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
             <b>{{ name(m) }}</b>
             <span class="trl-due" :class="{ late: m.must!.overdue, soon: soon(m) }">{{ !m.must!.due_on ? t('trn.my.must')
               : m.must!.overdue ? t('trn.my.overdue', { day: md(m.must!.due_on) }) : t('trn.my.due', { day: md(m.must!.due_on) }) }}</span>
-            <span class="trl-state" :class="state(m)">{{ state(m) === 'at' ? t('trn.p.at', { n: m.progress?.seen?.length ?? 0, m: m.steps })
-              : t(state(m) === 'new' ? 'trn.p.new' : 'trn.p.updated') }}</span>
+            <span class="trl-state" :class="state(m)">{{ stateText(m) }}</span>
           </span>
           <span class="rtl-flip muted">›</span>
         </button>
-        <h3 class="trl-h">{{ t('trn.my.all') }}</h3>
       </template>
+      <SignoffList v-if="mode === 'work' && session.branchId && !kept" ref="signoffs" mode="work" :bid="session.branchId" />
+      <template v-if="updates.length">
+        <h3 class="trl-h">{{ t('trn.up.list') }}</h3>
+        <button v-for="m in updates" :key="'u' + m.id" class="trl-item" :data-id="m.id" data-testid="learning-update" data-state="updated" @click="open(m)">
+          <span class="trl-cover">
+            <img v-if="m.cover" :src="fileUrl(m.cover, m.video)" alt="" draggable="false" loading="lazy" />
+            <i v-if="m.video" class="play">▶</i></span>
+          <span class="trl-main">
+            <b>{{ name(m) }}</b>
+            <span v-if="m.progress?.again_note" class="small trl-note">{{ m.progress.again_note }}</span>
+            <span class="trl-state updated">{{ t('trn.up.reread', { n: m.progress?.again?.length ?? 0 }) }}</span>
+          </span>
+          <span class="rtl-flip muted">›</span>
+        </button>
+      </template>
+      <h3 v-if="musts.length || updates.length" class="trl-h">{{ t('trn.my.all') }}</h3>
       <div v-if="!shelf.manuals.length" class="trl-empty muted" data-testid="learning-empty">{{ t('trn.my.empty') }}</div>
       <template v-else>
         <input v-if="shelf.manuals.length > 6" v-model="q" class="trl-q" type="search" :placeholder="t('trn.my.search')" data-testid="learning-search" />
@@ -106,8 +137,7 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
             <b>{{ name(m) }}</b>
             <span class="small muted">{{ t('trn.n_steps', { n: m.steps }) }}<template v-for="k in m.kinds" :key="k"> · {{ t('trn.kind.' + k) }}</template></span>
             <span v-if="m.goods?.length" class="small muted trl-goods">📖 {{ m.goods.join('、') }}</span>
-            <span class="trl-state" :class="state(m)">{{ state(m) === 'at' ? t('trn.p.at', { n: m.progress?.seen?.length ?? 0, m: m.steps })
-              : t(state(m) === 'new' ? 'trn.p.new' : state(m) === 'done' ? 'trn.p.done' : 'trn.p.updated') }}</span>
+            <span class="trl-state" :class="state(m)">{{ stateText(m) }}</span>
           </span>
           <span class="rtl-flip muted">›</span>
         </button>
@@ -130,7 +160,9 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
 .trl-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .trl-main b, .trl-goods { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trl-state { font-size: 12.5px; font-weight: 600; color: var(--muted); }
-.trl-state.new { color: var(--brand); } .trl-state.done { color: #2f7a2a; } .trl-state.updated { color: #a15c07; }
+.trl-state.new { color: var(--brand); } .trl-state.done { color: #2f7a2a; } .trl-state.updated, .trl-state.wait { color: #a15c07; }
+.trl-state.not_yet { color: var(--bad); }
+.trl-note { color: #6b4a12; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trl.office { max-width: 760px; }
 .trl-h { margin: 6px 2px 0; font-size: 14px; color: var(--muted); }
 .trl-item.must { border-inline-start: 4px solid #d9a441; }

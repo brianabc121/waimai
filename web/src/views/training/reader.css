@@ -48,3 +48,22 @@
   .trd.office .trd-foot, .trd.preview .trd-foot { position: static; border: 0; padding: 12px 0; }
   .trd.office .trd-pad, .trd.preview .trd-pad { padding: 0; grid-column: 2; }
 }
+.trd-new { display: inline-block; font-style: normal; font-size: 11px; font-weight: 700; color: #fff; background: #d9822b; border-radius: 4px; padding: 1px 5px; margin-inline-end: 6px; vertical-align: 2px; }
+/* the quiz (QuizRun.vue) */
+.trq { flex: 1; display: flex; flex-direction: column; }
+.trq-body { flex: 1; display: grid; gap: 12px; align-content: start; padding: 14px 16px; }
+.trq-n { font-size: 13px; color: var(--muted); font-weight: 700; }
+.trq-body h2 { font-size: 19px; margin: 0; line-height: 1.4; }
+.trq-pic { width: 100%; max-height: 40vh; object-fit: contain; border-radius: 10px; background: #f4f1ec; }
+.trq-opts { display: grid; gap: 8px; }
+.trq-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; padding: 12px 14px; font: inherit; font-size: 16px; cursor: pointer; }
+.trq-opt .box { width: 22px; height: 22px; border: 2px solid #cdbfae; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 13px; color: #fff; }
+.trq-opt.many .box { border-radius: 6px; }
+.trq-opt.on { border-color: var(--brand); background: var(--brand-soft, #fbeae3); } .trq-opt.on .box { background: var(--brand); border-color: var(--brand); }
+.trq-opt.right { border-color: #6dbb67; background: #eef8ec; } .trq-opt.wrong { border-color: #e48a80; background: #fdeeec; }
+.trq-score { text-align: center; display: grid; gap: 6px; padding: 18px 12px; border-radius: 14px; }
+.trq-score.ok { background: #eef8ec; color: #2f7a2a; } .trq-score.bad { background: #fdeeec; color: #b42318; }
+.trq-score b { font-size: 40px; font-variant-numeric: tabular-nums; }
+.trq-review { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.trq-review.wrong { border-color: #f1b8b0; }
+.trq-review .ans { font-size: 13.5px; color: #2f7a2a; font-weight: 600; }
