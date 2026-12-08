@@ -23,6 +23,11 @@ export interface PasteResult {
   member: { no: number; name: string; saved: boolean } | null
   // cut: only the first n letters were read
   cut: boolean; n: number
+  // the second batch: the paste's number (for "识别得不对" and what was
+  // changed before saving); more: the rules are not sure and the model may be
+  // asked (ask again with model); said: what the model said, to be sent back
+  // when the paste is read again; model: how asking it went
+  parse_id?: number; more?: boolean; said?: PasteForce[] | null; model?: '' | 'ok' | 'none' | 'failed' | 'limit'
 }
 
 export const PASTE_MAX = 1000
@@ -104,4 +109,13 @@ export const nothing = (r: PasteResult) => !(['name', 'phone', 'address', 'unit'
 export function pointOf(r: PasteResult): [number, number] | null {
   const p = r.fields.point
   return p && !p.failed && p.lat != null && p.lng != null ? [p.lat, p.lng] : null
+}
+
+// changedFields says which of the fields the paste filled are not what it
+// filled them with (or were filled though the paste found nothing): what
+// the person changed by hand. now and pasted are the same fields, compared
+// without spaces and case.
+export function changedFields<K extends string>(pasted: Partial<Record<K, string>>, now: Partial<Record<K, string>>, keys: K[]): K[] {
+  const n = (s: string | undefined) => (s ?? '').replace(/\s+/g, '').toLowerCase()
+  return keys.filter(k => n(pasted[k]) !== n(now[k]))
 }

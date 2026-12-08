@@ -120,7 +120,7 @@ func (s *Server) deskAddressParse(c *gin.Context) {
 		fail(c, app.Err(http.StatusTooManyRequests, "RATE_LIMITED", "too many pastes, wait a moment"))
 		return
 	}
-	r, err := s.App.DeskParsePaste(c, bid, in)
+	r, err := s.App.DeskParsePaste(c, bid, currentUser(c).ID, in)
 	reply(c, r, err)
 }
 

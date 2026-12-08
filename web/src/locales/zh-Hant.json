@@ -10584,5 +10584,13 @@
 "mad.paste_often":"貼上識別太頻繁了，請稍等一下",
 "mad.alt":"備用電話",
 "mad.got.saved":"會員存過的地址",
-"mad.member_saved":"會員 {no} 存過這個地址"
+"mad.member_saved":"會員 {no} 存過這個地址",
+"af.p.model_done":"AI 幫忙看過了，標黃的請核對",
+"af.p.report_q":"把這段文字發給平台，幫我們改進識別？文字加密保存 7 天後自動刪除。",
+"af.p.reported":"已發送，謝謝",
+"af.p.report_limit":"今天發得太多了，明天再試",
+"af.r.looking":"AI 正在幫忙看…",
+"af.r.wrong":"識別得不對？告訴我們",
+"af.r.reported":"已告訴平台，謝謝",
+"mad.model_done":"AI 幫忙看過了，已更新：請核對姓名和地址"
 }

@@ -287,6 +287,7 @@ export const router = createRouter({
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },
         { path: 'ai-relays', component: () => import('./views/admin/AdminAIRelays.vue'), meta: { title: 'ad.ai_relays' } },
         { path: 'ai-usage', component: () => import('./views/admin/AdminAIUsage.vue'), meta: { title: 'ad.ai_usage' } },
+        { path: 'address-paste', component: () => import('./views/admin/AdminAddressPaste.vue'), meta: { title: 'ad.paste.nav' } },
         { path: 'assistant', component: () => import('./views/admin/AdminAssistant.vue'), meta: { title: 'ad.assistant' } },
         { path: 'storage', component: () => import('./views/admin/AdminStorage.vue'), meta: { title: 'ad.storage' } },
         { path: 'seo', component: () => import('./views/admin/AdminSEO.vue'), meta: { title: 'ad.seo.nav' } },

@@ -20,8 +20,11 @@ const props = defineProps<{
   saved?: Address[]
   // the address being changed, which is not offered as one to use instead
   editing?: number | null
+  // the second batch (docs/ADDRESS_PASTE_DESIGN.md sections 8 and 9): the
+  // model is having a look; the customer said it was read wrong already
+  looking?: boolean; reported?: boolean
 }>()
-const emit = defineEmits<{ kind: [at: [number, number], kind: PasteKind, asIs: boolean]; place: [h: AddressHint]; use: [a: Address]; search: []; close: [] }>()
+const emit = defineEmits<{ kind: [at: [number, number], kind: PasteKind, asIs: boolean]; place: [h: AddressHint]; use: [a: Address]; search: []; wrong: []; close: [] }>()
 
 const shown = computed(() => parts(props.text, props.result, props.kinds))
 const doubt = computed(() => shown.value.some(p => p.unsure))
@@ -56,7 +59,8 @@ extend({
   'af.r.book': ['地址库找到这些地点，点一个', 'Places we know: tap one'], 'af.r.book_more': ['地址库里的其他地点', 'Other places we know'],
   'af.r.best': ['最可能', 'Most likely'], 'af.r.search': ['都不是？', 'None of these?'], 'af.r.search_go': ['去搜索', 'Search'],
   'af.r.search_with': ['（带着识别出的地址）', '(with the address found)'], 'af.r.close': ['关闭识别结果', 'Close'],
-  'af.r.reading': ['正在重新识别…', 'Reading again…'],
+  'af.r.reading': ['正在重新识别…', 'Reading again…'], 'af.r.looking': ['AI 正在帮忙看…', 'AI is having a look…'],
+  'af.r.wrong': ['识别得不对？告诉我们', 'Read it wrong? Tell us'], 'af.r.reported': ['已告诉平台，谢谢', 'Sent to us. Thank you'],
   'af.k.name': ['姓名', 'Name'], 'af.k.phone': ['手机号', 'Phone'], 'af.k.address': ['地址', 'Address'], 'af.k.unit': ['门牌', 'Unit'],
   'af.k.note': ['备注', 'Note'], 'af.k.none': ['不要', 'Not needed'],
 })
@@ -87,7 +91,8 @@ extend({
           <span class="sg k-name">{{ label('name') }}</span><span class="sg k-phone">{{ label('phone') }}</span><span class="sg k-address">{{ label('address') }}</span>
           <span class="sg k-unit">{{ label('unit') }}</span><span class="sg k-note">{{ label('note') }}</span><span class="sg k-unused">{{ t('af.r.unused') }}</span>
         </div>
-        <div v-if="busy" class="ps-busy">{{ t('af.r.reading') }}</div>
+        <div v-if="looking" class="ps-busy" data-testid="paste-looking">{{ t('af.r.looking') }}</div>
+        <div v-else-if="busy" class="ps-busy">{{ t('af.r.reading') }}</div>
         <template v-if="map">
           <template v-if="mine.length">
             <div class="ps-sec">{{ t('af.r.mine') }}</div>
@@ -117,12 +122,18 @@ extend({
             {{ t('af.r.search') }}<b>{{ t('af.r.search_go') }}</b>{{ result.fields.address?.v ? t('af.r.search_with') : '' }}
           </button>
         </template>
+        <div v-if="result.parse_id" class="ps-wrong">
+          <span v-if="reported" data-testid="paste-reported">{{ t('af.r.reported') }}</span>
+          <button v-else type="button" :disabled="busy" data-testid="paste-wrong" @click="emit('wrong')">{{ t('af.r.wrong') }}</button>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.ps-wrong { text-align: center; padding: 10px 0 4px; font-size: 12px; color: #8a7b6d; }
+.ps-wrong button { background: none; border: 0; color: #8a7b6d; text-decoration: underline; font-size: 12px; padding: 4px 8px; cursor: pointer; }
 .ps-mask { position: absolute; inset: 0; z-index: 8; background: rgba(40, 20, 10, .38); display: flex; align-items: flex-end; }
 .ps { width: 100%; max-height: 82%; background: var(--af-bg, #f7f4ef); border-radius: 16px 16px 0 0; display: flex; flex-direction: column; box-shadow: 0 -6px 20px rgba(40, 20, 10, .2); }
 .ps-grab { width: 36px; height: 4px; border-radius: 2px; background: #e0d3c0; margin: 7px auto 0; flex: none; }

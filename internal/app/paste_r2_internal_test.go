@@ -24,7 +24,7 @@ type pasteR2Case struct {
 	Text    string       `json:"text"`
 	Kinds   []PasteForce `json:"kinds"`
 	Want    struct {
-		pasteWant
+		PasteWant
 		Cut bool `json:"cut"`
 	} `json:"want"`
 }
@@ -163,7 +163,7 @@ func TestPasteSetR2(t *testing.T) {
 	byWay, byLang, byWhy := map[string]int{}, map[string]int{}, map[string]int{}
 	wrong := 0
 	for _, c := range set {
-		r := parsePaste(pasteIn{Text: c.Text, Country: c.Country, Near: storeAt(c.Country), Force: c.Kinds})
+		r := parsePaste(pasteIn{Text: c.Text, Country: c.Country, Near: storeNear(c.Country), Force: c.Kinds})
 		bad := pasteR2Wrong(r, c)
 		switch {
 		case len(bad) > 0 && !known[c.ID]:
@@ -218,4 +218,67 @@ func TestPasteSetR2(t *testing.T) {
 		t.Logf("field %s: %d wrong", k, byWhy[k])
 	}
 	t.Logf("%d of %d wrong, %d of them known", wrong, len(set), len(known))
+}
+
+// The model asked when the rules are not sure (docs/ADDRESS_PASTE_DESIGN.md
+// section 8), on the 7000 messages: it is asked about few of them, and a
+// model that answers right fixes the names written right after the address
+// (paste-r2-known.json) and breaks none of the messages read right.
+func TestPasteModelR2(t *testing.T) {
+	if raceOn {
+		t.Skip("7000 messages: run without -race (ci.yml)")
+	}
+	fh, err := os.Open("testdata/paste-r2.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fh.Close()
+	z, err := gzip.NewReader(fh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set []pasteR2Case
+	if err := json.NewDecoder(z).Decode(&set); err != nil {
+		t.Fatal(err)
+	}
+	asked, fixed, wrong := 0, 0, 0
+	for _, c := range set {
+		in := pasteIn{Text: c.Text, Country: c.Country, Near: storeNear(c.Country), Force: c.Kinds}
+		r := parsePaste(in)
+		ok := len(pasteR2Wrong(r, c)) == 0
+		if !ok {
+			wrong++
+		}
+		d := pasteDoubt(r, pasteWho{Source: "customer"})
+		if d == "" {
+			continue
+		}
+		asked++
+		// a model that answers right: the pieces of the right reading
+		// (a name with a title is left out: the answer has it with its title)
+		s := pasteSaid{Address: []string{c.Want.Address}, Unit: []string{c.Want.Details, c.Want.Unit}, Note: []string{c.Want.Note}}
+		if c.Want.Title == "" {
+			s.Name = c.Want.Name
+		}
+		said := saidFor(d, saidSpans(c.Text, s))
+		if len(said) == 0 {
+			continue
+		}
+		in.Said = said
+		r2 := parsePaste(in)
+		bad := pasteR2Wrong(r2, c)
+		switch {
+		case ok && len(bad) > 0:
+			t.Errorf("%s read right, wrong with the model's %v: %v", c.ID, said, bad)
+		case !ok && len(bad) == 0:
+			fixed++
+		}
+	}
+	t.Logf("asked about %d of %d; %d of %d read wrong fixed", asked, len(set), fixed, wrong)
+	if asked > len(set)*8/100 {
+		t.Errorf("the model is asked about %d of %d", asked, len(set))
+	}
+	if fixed < 60 {
+		t.Errorf("only %d of %d fixed", fixed, wrong)
+	}
 }

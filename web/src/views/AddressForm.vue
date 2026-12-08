@@ -16,8 +16,8 @@ import { dialOf, e164, phoneOk as validPhone, prettyPhone, SAMPLE, splitPhone } 
 import { extend, t } from '../i18n'
 import { mallSpot } from '../mall'
 import { mapsKey, metresBetween } from '../maps'
-import { nothing, noteWith, PASTE_MAX, pointOf, retype, unsure, type PasteForce, type PasteKind, type PasteResult } from '../paste'
-import { readPaste, unicode } from '../pasteAsk'
+import { changedFields, nothing, noteWith, PASTE_MAX, pointOf, retype, unsure, type PasteForce, type PasteKind, type PasteResult } from '../paste'
+import { pasteSaved, readPaste, reportPaste, unicode, type Changed } from '../pasteAsk'
 import { hintPlace } from '../addressSuggest'
 import type { Place } from '../maps'
 import type { AddressHint } from '../types'
@@ -240,6 +240,14 @@ const sheet = ref(false), reading = ref(false), pasteMiss = ref(false)
 // the boxes the customer filled in and chose to keep over what was pasted
 let keep = new Set<string>()
 let readSeq = 0
+// the second batch (docs/ADDRESS_PASTE_DESIGN.md sections 8 and 9): the model
+// asked when the rules were not sure (looking: waiting for it); what the paste
+// filled in, to tell the platform which fields were changed before saving
+// (their names only); whether the customer said it was read wrong
+const looking = ref(false), reported = ref(false)
+let pasted: Record<'place' | 'name' | 'phone' | 'unit' | 'note', string> | null = null
+// fromPaste: the place came from the paste (a place offered, its map link)
+let fromPaste = false
 async function paste() {
   let text = ''
   try { text = await navigator.clipboard.readText() } catch { /* not allowed: the box instead */ }
@@ -250,22 +258,37 @@ async function readPasted(again = false) {
   if (reading.value) return
   const text = again ? read.value : await unicode(pasteText.value)
   if (!text.trim()) return
-  if (!again) { kinds.value = []; keep = new Set() }
+  if (!again) { kinds.value = []; keep = new Set(); reported.value = false; fromPaste = false }
   const n = ++readSeq
-  reading.value = true; pasteMiss.value = false
+  reading.value = true; pasteMiss.value = false; looking.value = false
   try {
     const at = f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : start.value ? { lat: start.value.lat, lng: start.value.lng } : {}
-    const r = await readPaste(text, { slug: props.slug, country: props.country, kinds: kinds.value, ...at })
+    const ask = { slug: props.slug, country: props.country, kinds: kinds.value, ...at }
+    const r = await readPaste(text, again ? { ...ask, parse_id: res.value?.parse_id, said: res.value?.said } : ask)
     if (n !== readSeq) return
     read.value = text; res.value = r
     fillFrom(r, again)
+    // the rules are not sure: the model is asked, what it says fills in after
+    if (r.more && !again) void askModel(n, text, ask)
   } catch (e) {
     if (n !== readSeq) return
     pasteOpen.value = true; pasteText.value = again ? read.value : pasteText.value
     say(e instanceof ApiError && e.code === 'RATE_LIMITED' ? t('af.p.often') : t('af.p.failed'), true)
   } finally { if (n === readSeq) reading.value = false }
 }
-function fillFrom(r: PasteResult, again: boolean) {
+async function askModel(n: number, text: string, ask: Parameters<typeof readPaste>[1]) {
+  looking.value = true
+  try {
+    const r = await readPaste(text, { ...ask, parse_id: res.value?.parse_id, model: true })
+    if (n !== readSeq || r.model !== 'ok') return
+    res.value = r
+    fillFrom(r, true, true)
+    say(t('af.p.model_done'))
+  } catch { /* the rules' reading stands */ } finally { if (n === readSeq) looking.value = false }
+}
+// fillFrom fills the form in; again: the same paste read again; quiet: what
+// the model said, which never replaces what the customer typed since
+function fillFrom(r: PasteResult, again: boolean, quiet = false) {
   if (nothing(r)) {
     // nothing found: the text stays in the box, to be changed and read again (section 6)
     pasteOpen.value = true; pasteText.value = read.value; pasteMiss.value = true; sheet.value = false
@@ -276,6 +299,7 @@ function fillFrom(r: PasteResult, again: boolean) {
   const found = { place: hasMap.value === false ? addr : '', name: r.fields.name?.v ?? '', phone: r.fields.phone?.v ?? '', unit: r.fields.unit?.v ?? '', note: noteWith(r, t('af.p.alt')) }
   const now = { place: hasMap.value === false ? f.place_name.trim() : '', name: f.contact_name.trim(), phone: f.phone.trim() ? e164(dial.value, f.phone) : '', unit: f.unit.trim(), note: f.note.trim() }
   const keys = Object.keys(found) as (keyof typeof found)[]
+  if (quiet) for (const k of keys) if (!got[k] && now[k] && found[k] !== now[k]) keep.add(k)
   // what the customer filled in is only replaced when they say so, asked once a paste
   if (!again) {
     const clash = keys.filter(k => found[k] && now[k] && now[k] !== found[k] && !got[k])
@@ -299,13 +323,16 @@ function fillFrom(r: PasteResult, again: boolean) {
     got[k] = true; check[k] = doubt.has(k)
     done.push(t('af.p.' + k))
   }
+  // what the paste filled in (the fields kept as the customer had them are not the paste's)
+  pasted = { place: '', name: '', phone: '', unit: '', note: '' }
+  for (const k of keys) pasted[k] = keep.has(k) ? now[k] : found[k]
   pasteOpen.value = false; pasteText.value = ''
   const told = [r.cut ? t('af.p.cut', { n: PASTE_MAX }) : '', again ? '' : done.length ? t('af.p.done', { what: done.join(t('af.c.and')) }) : t('af.p.no_fields')].filter(Boolean)
   if (told.length) say(told.join(t('af.p.then')))
   // a map link or coordinates: the pin is put there, to be confirmed (5.6)
   const point = pointOf(r)
   if (point && hasMap.value) {
-    sheet.value = false
+    sheet.value = false; fromPaste = true
     void goTo({ label: r.fields.point?.name || addr || `${point[0].toFixed(5)}, ${point[1].toFixed(5)}`, at: point }, t('af.p.from_link'))
     return
   }
@@ -323,14 +350,38 @@ async function goTo(p: Place, why = '') {
   picker.value?.goTo(p, why)
 }
 function pastePlace(h: AddressHint) {
-  sheet.value = false
+  sheet.value = false; fromPaste = true
   const p = hintPlace(h)
   if (p.at) void goTo(p, t('af.p.check_pin'))
 }
 // one of the customer's own addresses: that one is used, no second copy (Q5)
 function useSaved(x: Address) {
   sheet.value = false
+  if (res.value?.parse_id && pasted) { void pasteSaved(res.value.parse_id, []); pasted = null }
   emit('saved', x)
+}
+// "识别得不对" (section 9): the text goes to the platform, sealed for 7 days
+async function pasteWrong() {
+  const id = res.value?.parse_id
+  if (!id || reported.value || !confirm(t('af.p.report_q'))) return
+  try {
+    await reportPaste(id, read.value, kinds.value, res.value?.said)
+    reported.value = true
+    say(t('af.p.reported'))
+  } catch (e) { say(e instanceof ApiError && e.code === 'PASTE_REPORT_LIMIT' ? t('af.p.report_limit') : t('af.p.failed'), true) }
+}
+// the address saved after a paste: which fields were changed by hand (and
+// what was saved, when the customer said it was read wrong)
+function tellSaved() {
+  const id = res.value?.parse_id
+  if (!id || !pasted) return
+  const now = { name: f.contact_name.trim(), phone: f.phone.trim() ? e164(dial.value, f.phone) : '', unit: f.unit.trim(), note: f.note.trim() }
+  const changed: Changed = changedFields(pasted, now, ['name', 'phone', 'unit', 'note'])
+  // the address: a place the paste offered (or its map link), else the customer looked for another
+  const addr = res.value?.fields.address?.v || pointOf(res.value!)
+  if (addr && (hasMap.value === false ? changedFields(pasted, { place: f.place_name.trim() }, ['place']).length > 0 : !fromPaste)) changed.push('address')
+  void pasteSaved(id, changed, reported.value ? { ...now, place: f.place_name.trim() } : undefined)
+  pasted = null
 }
 function pasteSearch() {
   sheet.value = false
@@ -373,6 +424,7 @@ async function save() {
       if (photo.fresh) saved = { ...saved, ...(await savePhoto(saved.id, photo.fresh)) }
       else if (photo.removed && a?.photo_at) { await deletePhoto(saved.id); saved.photo_at = null }
     } catch { alert(t('ad.e.photo')) }
+    tellSaved()
     emit('saved', { ...saved, delivery: f.lat != null ? terms.value : saved.delivery })
   } catch (e) {
     error.value = e instanceof ApiError
@@ -411,6 +463,9 @@ extend({
   'af.p.no_fields': ['没认出联系人、手机号和门牌号', 'No name, number or unit found in it'],
   'af.p.failed': ['识别失败，请重试', 'Could not read it. Please try again.'], 'af.p.often': ['识别得太频繁了，请稍等一下再试', 'Too many in a row. Wait a moment and try again.'],
   'af.p.cut': ['只识别了前 {n} 个字', 'Only the first {n} characters were read'], 'af.p.then': ['；', '. '],
+  'af.p.model_done': ['AI 帮忙看过了，标黄的请核对', 'AI had a look: check the ones in yellow'],
+  'af.p.report_q': ['把这段文字发给平台，帮我们改进识别？文字加密保存 7 天后自动删除。', 'Send this text to us to improve reading? It is kept encrypted and deleted after 7 days.'],
+  'af.p.reported': ['已发送，谢谢', 'Sent. Thank you'], 'af.p.report_limit': ['今天发得太多了，明天再试', 'That is enough for today. Try tomorrow'],
   'af.p.alt': ['备用电话', 'Other number:'], 'af.p.reading': ['识别中', 'Reading'], 'af.p.again': ['查看识别结果', 'See what we found'],
   'af.p.from_link': ['图钉放在了你粘贴的地图链接的位置，请看一眼再确认', 'The pin is where the map link you pasted says. Have a look, then confirm.'],
   'af.p.check_pin': ['从粘贴的文字里找到这个地点，请看一眼再确认', 'Found from the pasted message. Have a look, then confirm.'],
@@ -598,8 +653,8 @@ extend({
       <div class="af-foot">
         <button type="button" class="af-save" :disabled="busy" data-testid="af-save" @click="save">{{ busy ? t('ad.saving') : t('ad.save') }}</button>
       </div>
-      <PasteSheet v-if="sheet && res" :text="read" :result="res" :kinds="kinds" :busy="reading" :map="!!hasMap" :saved="a ? [] : book" :editing="a?.id ?? null"
-        @kind="retyped" @place="pastePlace" @use="useSaved" @search="pasteSearch" @close="sheet = false" />
+      <PasteSheet v-if="sheet && res" :text="read" :result="res" :kinds="kinds" :busy="reading || looking" :looking="looking" :map="!!hasMap" :saved="a ? [] : book"
+        :editing="a?.id ?? null" :reported="reported" @kind="retyped" @place="pastePlace" @use="useSaved" @search="pasteSearch" @wrong="pasteWrong" @close="sheet = false" />
     </div>
     <div class="af-map" v-if="hasMap && (opened || wideNow)">
       <PlacePicker ref="picker" :slug="slug" :currency="currency" :start="start" :name="f.place_name" :shop="shop" keepable kind="address" :resting="!picking"

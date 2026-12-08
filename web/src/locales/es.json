@@ -10584,5 +10584,13 @@
  "mad.alt": "Otro número:",
  "mad.got.saved": "la dirección guardada del socio",
  "mad.member_saved": "El socio {no} guardó esta dirección",
- "af.p.no_fields": "No se encontró nombre, número ni puerta"
+ "af.p.no_fields": "No se encontró nombre, número ni puerta",
+ "af.p.model_done": "La IA lo revisó: comprueba lo marcado en amarillo",
+ "af.p.report_q": "¿Nos envías este texto para mejorar la lectura? Se guarda cifrado y se borra a los 7 días.",
+ "af.p.reported": "Enviado. Gracias",
+ "af.p.report_limit": "Ya enviaste bastantes hoy. Prueba mañana",
+ "af.r.looking": "La IA lo está revisando…",
+ "af.r.wrong": "¿Se leyó mal? Avísanos",
+ "af.r.reported": "Enviado. Gracias",
+ "mad.model_done": "La IA lo revisó y actualizó los campos: comprueba el nombre y la dirección"
 }

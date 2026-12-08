@@ -68,6 +68,11 @@ var vaultPurposes = map[string]vaultPurpose{
 	// what outlives its month's key, kept for a report (keepSurvivors): sealed
 	// again with this month's evidence key each time its key goes
 	"evidence": {monthly: true, keepDays: chatReportKeepDays},
+	// a pasted message a customer said was read wrong (address_parse_stats.go):
+	// a month's key goes once that month's are all past keeping (7 days)
+	"paste": {monthly: true, keepDays: pasteReportDays},
+	// the platform's cases made from them, numbers made up: kept while they are
+	"paste_case": {},
 }
 
 // noMonth is the month of a purpose's one key.
