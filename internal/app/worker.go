@@ -52,6 +52,8 @@ var workerTasks = []struct {
 	// class waitlists past the store's cut (docs/SERVICE_DESIGN.md §5.11)
 	{"class_waits", cleanupInterval},
 	{"jobs_long", workerTick},
+	// the training videos and documents, a lane of their own (docs/TRAINING_DESIGN.md §12.4)
+	{"jobs_media", workerTick},
 	{"publish_posts", workerTick},
 	{"post_orders", attributionInterval},
 	{"hire_sweep", cleanupInterval},
@@ -76,6 +78,8 @@ var workerTasks = []struct {
 	{"parcel_watch", parcelWatchInterval},
 	// the last mile's courier asked after (17TRACK, §20)
 	{"parcel_track", parcelWatchInterval},
+	// training manuals deleted 30 days ago and files no manual uses (docs/TRAINING_DESIGN.md §5.5)
+	{"training_clean", cleanupInterval},
 }
 
 // parcelWatchInterval is how often the platform's watch of the parcel
