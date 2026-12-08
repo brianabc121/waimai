@@ -47,7 +47,9 @@ func (a *App) readableManuals(ctx context.Context, u *User, only []int64) ([]int
 					OR EXISTS (SELECT 1 FROM training_rules r WHERE r.manual_id = m.id AND (r.target = 'all'
 						OR (r.target = 'user' AND r.ref = $1::text)
 						OR (r.target = 'role' AND r.ref = me.role)
-						OR (r.target = 'post' AND EXISTS (SELECT 1 FROM posts p WHERE p.branch_id = me.branch_id AND p.ref = r.ref))))))
+						OR (r.target = 'post' AND EXISTS (SELECT 1 FROM posts p WHERE p.branch_id = me.branch_id AND p.ref = r.ref))))
+					-- a must is theirs to read (new staff, §6.3)
+					OR EXISTS (SELECT 1 FROM training_assignments x WHERE x.manual_id = m.id AND x.user_id = $1)))
 		ORDER BY m.id`, u.ID, trainingManagesIn(u), only)
 	if err != nil {
 		return nil, err
@@ -90,6 +92,14 @@ type TrainingShelfItem struct {
 	Progress    *TrainingProgress `json:"progress"`
 	Template    string            `json:"template"`
 	Goods       []string          `json:"goods"` // the goods it is on: staff look for a recipe by the good (§7.3)
+	Must        *TrainingMust     `json:"must"`  // they have to learn it (§6.3)
+}
+
+// TrainingMust is a manual a person has to learn, and by when.
+type TrainingMust struct {
+	Since   time.Time `json:"since"`
+	DueOn   *string   `json:"due_on"`
+	Overdue bool      `json:"overdue"`
 }
 
 // TrainingShelfCategory is a shelf, in the reader's language.
@@ -103,19 +113,28 @@ type TrainingShelfCategory struct {
 type TrainingShelf struct {
 	Manuals    []TrainingShelfItem     `json:"manuals"`
 	Categories []TrainingShelfCategory `json:"categories"`
+	// the musts not learned yet and the first due of them: the number on
+	// the tab and the reminder on clocking in (§8.1)
+	MustLeft int     `json:"must_left"`
+	NextDue  *string `json:"next_due"`
 }
 
 // MyTraining lists the manuals the person may read, newest first, with what
 // they have read of each.
 func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingShelf, error) {
 	out := &TrainingShelf{Manuals: []TrainingShelfItem{}, Categories: []TrainingShelfCategory{}}
+	if err := a.syncTrainingFor(ctx, u); err != nil {
+		return nil, err
+	}
 	ids, err := a.readableManuals(ctx, u, nil)
 	if err != nil || len(ids) == 0 {
 		return out, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.branch_id, m.title, m.category_id, m.version, m.published_at, m.published,
-			p.version, p.seen, p.at_step, p.watched, p.started_at, p.done_at, m.template
+			p.version, p.seen, p.at_step, p.watched, p.started_at, p.done_at, m.template,
+			x.since, to_char(x.due_on, 'YYYY-MM-DD'), coalesce(x.due_on < (now() AT TIME ZONE xb.timezone)::date, false)
 		FROM training_manuals m LEFT JOIN training_progress p ON p.manual_id = m.id AND p.user_id = $2
+		LEFT JOIN training_assignments x ON x.manual_id = m.id AND x.user_id = $2 LEFT JOIN branches xb ON xb.id = x.branch_id
 		WHERE m.id = ANY($1) ORDER BY m.published_at DESC NULLS LAST, m.id DESC`, ids, u.ID)
 	if err != nil {
 		return nil, err
@@ -132,9 +151,21 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 		var at *int64
 		var started *time.Time
 		var done *time.Time
+		var since *time.Time
+		var due *string
+		var overdue bool
 		if err := rows.Scan(&it.ID, &branch, &it.Title, &it.CategoryID, &it.Version, &it.PublishedAt, &raw, &pv, &seen, &at, &watched,
-			&started, &done, &it.Template); err != nil {
+			&started, &done, &it.Template, &since, &due, &overdue); err != nil {
 			return nil, err
+		}
+		if since != nil {
+			it.Must = &TrainingMust{Since: *since, DueOn: due, Overdue: overdue && done == nil}
+			if done == nil {
+				out.MustLeft++
+				if due != nil && (out.NextDue == nil || *due < *out.NextDue) {
+					out.NextDue = due
+				}
+			}
 		}
 		var doc trainingDoc
 		_ = json.Unmarshal(raw, &doc)

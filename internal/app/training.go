@@ -89,8 +89,11 @@ type TrainingRule struct {
 	Target string `json:"target"` // all, post, role, user, new_hire
 	Ref    string `json:"ref,omitempty"`
 	Must   bool   `json:"must,omitempty"`
-	Due    *int   `json:"due_days,omitempty"`
-	Name   string `json:"name,omitempty"` // what Ref names, for the page
+	// a must is learned within days (from the day it was sent, or from
+	// joining for new staff) or by a day (YYYY-MM-DD), or has no due (§6.3)
+	Due     *int    `json:"due_days,omitempty"`
+	DueDate *string `json:"due_date,omitempty"`
+	Name    string  `json:"name,omitempty"` // what Ref names, for the page
 }
 
 // TrainingFileInfo is what the pages know of a file.
@@ -518,7 +521,7 @@ func (a *App) manualFor(ctx context.Context, q Querier, s *trainingScope, id int
 }
 
 func trainingRules(ctx context.Context, q Querier, manualID int64) ([]TrainingRule, error) {
-	rows, err := q.Query(ctx, `SELECT r.target, r.ref, r.must, r.due_days, CASE
+	rows, err := q.Query(ctx, `SELECT r.target, r.ref, r.must, r.due_days, to_char(r.due_date, 'YYYY-MM-DD'), CASE
 			WHEN r.target = 'user' THEN coalesce((SELECT display_name FROM users WHERE id::text = r.ref), '')
 			WHEN r.target = 'post' AND r.ref LIKE 'station:%' THEN coalesce((SELECT name FROM kitchen_stations
 				WHERE id::text = substr(r.ref, 9)), '')
@@ -531,7 +534,7 @@ func trainingRules(ctx context.Context, q Querier, manualID int64) ([]TrainingRu
 	out := []TrainingRule{}
 	for rows.Next() {
 		var r TrainingRule
-		if err := rows.Scan(&r.Target, &r.Ref, &r.Must, &r.Due, &r.Name); err != nil {
+		if err := rows.Scan(&r.Target, &r.Ref, &r.Must, &r.Due, &r.DueDate, &r.Name); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -772,6 +775,26 @@ func checkRules(in []TrainingRule) ([]TrainingRule, error) {
 		if r.Due != nil && (*r.Due < 1 || *r.Due > 365) {
 			return nil, ErrValidation("the due is 1 to 365 days")
 		}
+		if r.DueDate != nil && *r.DueDate == "" {
+			r.DueDate = nil
+		}
+		if r.DueDate != nil {
+			if _, err := time.Parse(time.DateOnly, *r.DueDate); err != nil {
+				return nil, ErrValidation("the due day is YYYY-MM-DD")
+			}
+			if r.Due != nil {
+				return nil, ErrValidation("a due is days or a day, not both")
+			}
+		}
+		if !r.Must {
+			r.Due, r.DueDate = nil, nil
+		} else if r.Target == "new_hire" && r.Due == nil {
+			return nil, ErrValidation("new staff learn it within days of joining")
+		}
+		// one rule a kind of person, a must or not
+		if slices.ContainsFunc(out, func(x TrainingRule) bool { return x.Target == r.Target && x.Ref == r.Ref && x.Must == r.Must }) {
+			continue
+		}
 		r.Name = ""
 		out = append(out, r)
 	}
@@ -986,16 +1009,14 @@ func (a *App) SaveTrainingManual(ctx context.Context, u *User, branchID, id int6
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM training_rules WHERE manual_id=$1`, id); err != nil {
+		if err := saveTrainingRules(ctx, tx, id, rules); err != nil {
 			return err
 		}
-		for _, r := range rules {
-			if _, err := tx.Exec(ctx, `INSERT INTO training_rules (manual_id, target, ref, must, due_days) VALUES ($1,$2,$3,$4,$5)`,
-				id, r.Target, r.Ref, r.Must, r.Due); err != nil {
-				return err
-			}
+		// who has to learn it may have changed (§6.3)
+		if m.Status == "published" {
+			_, err = a.syncTrainingDue(ctx, tx, s.merchant)
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -1009,6 +1030,18 @@ func (a *App) SaveTrainingManual(ctx context.Context, u *User, branchID, id int6
 // PublishTrainingManual makes the draft what staff read (§6.8): a new version
 // when it changed, or the manual back on when it was switched off.
 func (a *App) PublishTrainingManual(ctx context.Context, u *User, branchID, id int64) (*TrainingManual, error) {
+	return a.PublishTrainingManualWith(ctx, u, branchID, id, TrainingPublishInput{})
+}
+
+// TrainingPublishInput is what the publish window asks.
+type TrainingPublishInput struct {
+	// a manual on goods published for the first time becomes a must for
+	// those who make the goods, within a week (Q7), unless this is false
+	AutoMust *bool `json:"auto_must"`
+}
+
+// PublishTrainingManualWith publishes with the choices of the publish window.
+func (a *App) PublishTrainingManualWith(ctx context.Context, u *User, branchID, id int64, in TrainingPublishInput) (*TrainingManual, error) {
 	s, err := a.trainingScopeFor(ctx, u, branchID)
 	if err != nil {
 		return nil, err
@@ -1051,6 +1084,21 @@ func (a *App) PublishTrainingManual(ctx context.Context, u *User, branchID, id i
 				published = draft, draft_changed = false,
 				published_at = CASE WHEN version = 0 OR draft_changed THEN now() ELSE published_at END, updated_at=clock_timestamp()
 			WHERE id=$1`, id)
+		if err != nil {
+			return err
+		}
+		if m.Version == 0 && (in.AutoMust == nil || *in.AutoMust) && !slices.ContainsFunc(m.Rules, func(r TrainingRule) bool { return r.Must }) {
+			more, err := goodsMustRules(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if len(more) > 0 {
+				if err := saveTrainingRules(ctx, tx, id, append(m.Rules, more...)); err != nil {
+					return err
+				}
+			}
+		}
+		_, err = a.syncTrainingDue(ctx, tx, s.merchant)
 		return err
 	})
 	if err != nil {
@@ -1128,6 +1176,11 @@ func (a *App) SetTrainingManualState(ctx context.Context, u *User, branchID, id 
 		default:
 			return ErrNotFound
 		}
+		if err != nil {
+			return err
+		}
+		// a manual switched off is no one's must any more (§6.3)
+		_, err = a.syncTrainingDue(ctx, tx, s.merchant)
 		return err
 	})
 	if err != nil {
@@ -1186,8 +1239,8 @@ func (a *App) CopyTrainingManual(ctx context.Context, u *User, branchID, id int6
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO training_rules (manual_id, target, ref, must, due_days)
-			SELECT $2, target, ref, must, due_days FROM training_rules WHERE manual_id=$1 ORDER BY id`, id, nid)
+		_, err = tx.Exec(ctx, `INSERT INTO training_rules (manual_id, target, ref, must, due_days, due_date)
+			SELECT $2, target, ref, must, due_days, due_date FROM training_rules WHERE manual_id=$1 ORDER BY id`, id, nid)
 		return err
 	})
 	if err != nil {
@@ -1345,4 +1398,39 @@ func (a *App) TrainingClean(ctx context.Context) (int, error) {
 		return n, err
 	}
 	return n + int(tag.RowsAffected()), nil
+}
+
+// saveTrainingRules puts the rules in place of the manual's, each keeping
+// the day it was first set: new staff are those who join after it (§6.3).
+func saveTrainingRules(ctx context.Context, tx pgx.Tx, id int64, rules []TrainingRule) error {
+	rows, err := tx.Query(ctx, `DELETE FROM training_rules WHERE manual_id=$1 RETURNING target, ref, must, created_at`, id)
+	if err != nil {
+		return err
+	}
+	set := map[string]time.Time{}
+	for rows.Next() {
+		var target, ref string
+		var must bool
+		var at time.Time
+		if err := rows.Scan(&target, &ref, &must, &at); err != nil {
+			rows.Close()
+			return err
+		}
+		set[target+"|"+ref+"|"+strconv.FormatBool(must)] = at
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range rules {
+		var at *time.Time
+		if t, ok := set[r.Target+"|"+r.Ref+"|"+strconv.FormatBool(r.Must)]; ok {
+			at = &t
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO training_rules (manual_id, target, ref, must, due_days, due_date, created_at)
+			VALUES ($1,$2,$3,$4,$5,$6::date, coalesce($7, now()))`, id, r.Target, r.Ref, r.Must, r.Due, r.DueDate, at); err != nil {
+			return err
+		}
+	}
+	return nil
 }

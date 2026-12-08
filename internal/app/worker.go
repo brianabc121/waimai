@@ -331,6 +331,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "parcel_receivers", func(ctx context.Context) (int, error) { return 0, a.forgetReceivers(ctx) })
 		w.runTask(ctx, "training_clean", a.TrainingClean)
 		w.runTask(ctx, "checklist_purge", a.PurgeChecklistPhotos)
+		// who has to learn which manual, and the reminders before the due (docs/TRAINING_DESIGN.md §16.3)
+		w.runTask(ctx, "training_due", a.TrainingDueSweep)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

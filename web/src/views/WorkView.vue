@@ -18,7 +18,10 @@ import MyLearning from './training/MyLearning.vue'
 import { get } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
-import { openAppSettings } from './work/duty'
+import { duty, openAppSettings } from './work/duty'
+import { dropKept, keptShelf } from './training/offline'
+import type { TShelf } from '../training'
+import './training/dueStrings'
 import { dropQueue } from './work/offline'
 import { dropCkQueue } from './work/ckOffline'
 import './work/strings'
@@ -59,11 +62,27 @@ watch(() => route.query, q => {
     tab.value = 'checklist'; ckRun.value = Number(q.run) || null; ckMark.value = Number(q.mark) || null
     ckScan.value = typeof q.scan === 'string' ? q.scan : null
   }
+  else if (q.tab === 'learn') tab.value = 'learn'
 })
 function onCk(n: number, late: number, next: string | null) { ck.left = n; ck.late = late; ck.next = next }
 // someone who serves guests (docs/BOOKING_DESIGN.md §10.2) sees "我的今天" first
 const serves = ref(false), svcLeft = ref(0)
 onMounted(async () => { serves.value = !!(await get<{ staff_ids: number[] }>('/work/service-day').catch(() => null))?.staff_ids.length })
+// the musts not learned yet: a number on "学习", and on starting work a line
+// when one is due within three days (§8.1); it does not stand in the way
+const learn = reactive({ left: 0, next: null as string | null, shut: false })
+async function loadLearn() {
+  const s = await get<TShelf>(`/work/training?lang=${encodeURIComponent(locale.value)}`).catch(() => keptShelf())
+  if (s) { learn.left = s.must_left ?? 0; learn.next = s.next_due ?? null }
+}
+onMounted(loadLearn)
+watch(() => duty.on, (on, was) => { if (on && was === false && duty.loaded) { learn.shut = false; void loadLearn() } })
+const dueSoon = computed(() => {
+  if (!learn.next) return false
+  const [y, m, d] = learn.next.split('-').map(Number)
+  return new Date(y, m - 1, d).getTime() - Date.now() < 3 * 864e5
+})
+const learnDay = computed(() => learn.next ? learn.next.slice(5) : '')
 const sheet = ref(false)
 const counts = reactive<Record<Identity, number>>({ store: 0, rider: 0 })
 const other = computed<Identity>(() => identity.value === 'store' ? 'rider' : 'store')
@@ -81,7 +100,9 @@ const office = computed(() => ['owner', 'manager', 'cashier'].includes(role.valu
 const hasTasks = computed(() => ids.value.length > 0 || serves.value || parcelPages.value.length > 0)
 watch(() => [hasTasks.value, ck.any] as const, ([tasks, any]) => { if (!tasks && any && tab.value !== 'me' && tab.value !== 'learn') tab.value = 'checklist' }, { immediate: true })
 async function out() {
+  const user = session.user?.id
   if (!(await logout())) return
+  void dropKept(user)
   await forgetPush()
   // What this person left on the phone is not the next person's business.
   // Unsent delivery steps stay under their own account (opqueue.ts) and are
@@ -128,6 +149,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         <button class="ckstrip" :class="{ late: ck.late }" data-testid="ck-strip" @click="tab = 'checklist'">
           <span>{{ ck.late ? t('dk.w.banner_late', { n: ck.left, late: ck.late }) : t('dk.w.strip', { n: ck.left }) }}</span><span class="rtl-flip">›</span></button>
       </div>
+      <div v-if="tab === 'tasks' && duty.on && learn.left && dueSoon && !learn.shut" class="section" data-testid="must-banner">
+        <div class="banner warn row between wk-must"><button class="grow" @click="tab = 'learn'">📖 {{ t('trn.must.banner', { n: learn.left, day: learnDay }) }}</button>
+          <button class="x" :aria-label="t('close')" @click="learn.shut = true">×</button></div>
+      </div>
       <MyServiceDay v-if="serves" v-show="tab === 'tasks'" @count="svcLeft = $event" />
       <div v-if="parcelPages.length" v-show="tab === 'tasks'" class="section" data-testid="work-parcel-links">
         <div class="card parcel-links">
@@ -141,7 +166,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <WorkRider v-if="ids.includes('rider')" v-show="identity === 'rider' && (tab === 'tasks' || tab === 'done')" :tab="tab === 'done' ? 'done' : 'tasks'"
         :active="identity === 'rider'" @count="counts.rider = $event" />
 
-      <div v-if="tab === 'learn'" class="section" data-testid="learn"><MyLearning mode="work" /></div>
+      <div v-if="tab === 'learn'" class="section" data-testid="learn"><MyLearning mode="work" @count="learn.left = $event" /></div>
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <div class="card stack">
@@ -177,7 +202,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         <button v-if="hasTasks" :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft">{{ counts[identity] + svcLeft }}</em></button>
         <button v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
         <button v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
-        <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
+        <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}<em v-if="learn.left">{{ learn.left }}</em></button>
         <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}</button>
       </nav>
     </template>
@@ -240,6 +265,8 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 .wk .seg button { flex: 1; min-height: 40px; border: 0; background: #fff; font: inherit; cursor: pointer; }
 .wk .seg button + button { border-inline-start: 1px solid var(--line); }
 .wk .seg button.on { background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
+.wk-must { gap: 8px; align-items: center; } .wk-must button { border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; padding: 0; }
+.wk-must .x { font-size: 18px; padding: 0 4px; opacity: .7; }
 .wk .duty { display: grid; gap: 6px; border-inline-start: 4px solid var(--line); } .wk .duty.on { border-inline-start-color: var(--ok); }
 .wk .cash input { font-size: 26px; font-weight: 700; border: 2px solid var(--brand); }
 .parcel-links { display: grid; gap: 8px; }
