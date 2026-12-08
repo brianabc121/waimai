@@ -45,7 +45,9 @@ func newRqFixture(t *testing.T) *rqFixture {
 }
 
 // day is the store's day n days from today.
-func (f *rqFixture) day(n int) string { return time.Now().In(f.loc).AddDate(0, 0, n).Format("2006-01-02") }
+func (f *rqFixture) day(n int) string {
+	return time.Now().In(f.loc).AddDate(0, 0, n).Format("2006-01-02")
+}
 
 func (f *rqFixture) typeID(t *testing.T, code string) int64 {
 	t.Helper()
