@@ -283,6 +283,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/parcelmore.cjs
       - name: "Daily checklists (每日清单): the owner gives a cook an other post on the staff page and writes a checklist for it with a tick, a photo and a line; the cook does it on the workbench, the photo watermarked; the owner sees it on today with the photo; an order taker with no post does the one sent to order takers"
         run: node -r ./e2e/patient-login.cjs e2e/checklist.cjs
+      - name: "Daily checklists, second batch (每日清单 异常和检查): a template opens in the editor; the owner writes a fridge temperature 0–5 °C with what to do and a retest, a gas smell ok or not, a photo and an item that may be skipped; the cook enters 8.5 °C and picks what was done, and a retest is added; the owner passes the abnormal answer and sends the photo back, the cook retakes it; a day off and back; the order taker does the retest in the back office's drawer; the owner sees the whole store on the phone"
+        run: node -r ./e2e/patient-login.cjs e2e/checklist2.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

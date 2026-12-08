@@ -4,9 +4,9 @@ import { colorOf, typeLabel } from '../orderTypes'
 import './dine/strings'
 import '../officeStrings'
 import KitchenNote from './KitchenNote.vue'
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { ApiError, get, post } from '../api'
-import { both, minutesSince, t, whenText } from '../i18n'
+import { both, locale, minutesSince, t, whenText } from '../i18n'
 import { useLive } from '../live'
 import { parts, screenState } from '../retry'
 import { session } from '../session'
@@ -14,6 +14,7 @@ import type { Order, OrderItem, Station } from '../types'
 import { timerClass } from '../progress'
 import { addonNo, addons } from '../addon'
 import '../voids'
+import '../checklist'
 import { orderNoteText } from '../notes'
 
 // Voids (docs/VOID_ITEM_DESIGN.md §8.3): a dish already started stays on top
@@ -62,7 +63,20 @@ function check(o: Order) {
 // The board and the stations are read on their own: a failed stations read
 // must not keep new tickets off the screen, and a failed board read is shown,
 // never passed off as "no orders" (docs/CODE_REVIEW_FIX_PLAN.md M12).
+// the daily checklists' items for the kitchen, due soon or late (docs/CHECKLIST_DESIGN.md §7.6):
+// read on their own, a failure leaves the line as it was; nothing is done here
+interface KitchenCk { name: string; list: string; post: string; clock: string; state: 'soon' | 'late' }
+const ckItems = ref<KitchenCk[]>([])
+const ckTip = ref(false)
+async function readCk() {
+  const r = await get<{ items: KitchenCk[] }>(`/kitchen/branches/${bid}/checklists?lang=${locale.value}`).catch(() => null)
+  if (r) ckItems.value = r.items
+}
+// soon turns late with the clock, not with an event
+const ckTimer = window.setInterval(() => { void readCk() }, 60000)
+onBeforeUnmount(() => window.clearInterval(ckTimer))
 const { online, lastSync, error: syncError, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, async () => {
+  void readCk()
   const r = await parts({
     board: () => get<{ orders: Order[]; target_minutes?: number }>(`/kitchen/branches/${bid}/board`),
     stations: () => get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`),
@@ -156,6 +170,12 @@ const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
     </div>
     <div v-else-if="!online" class="banner warn">{{ t('offline') }}</div>
     <div v-if="error" class="banner bad">{{ error }}</div>
+    <button v-if="ckItems.length" class="kck" :class="{ late: ckItems.some(x => x.state === 'late') }" data-testid="k-checklist" @click="ckTip = !ckTip">
+      <span class="kck-i">⏰</span>
+      <span v-for="(x, i) in ckItems" :key="i" class="kck-x" :class="x.state" :data-state="x.state">
+        <template v-if="x.state === 'late'">{{ t('dk.k.late') }}：</template>{{ x.clock }} {{ x.name }}<span v-if="x.post" class="kck-p">（{{ x.post }}）</span></span>
+      <span v-if="ckTip" class="kck-tip">{{ t('dk.k.on_phone') }}</span>
+    </button>
 
     <div v-if="unacked.length" class="stack" data-testid="k-voids">
       <div v-for="x in unacked" :key="x.v.id" class="kvoidalert" data-testid="k-void-alert">
@@ -296,6 +316,11 @@ const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
 </template>
 
 <style scoped>
+.kck { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; width: 100%; margin: 0 0 10px; padding: 9px 14px; border-radius: 10px; border: 1px solid #f1c3a6;
+  background: #fff4ec; color: #a23d0b; font: inherit; font-weight: 700; text-align: start; cursor: pointer; }
+.kck.late { border-color: #efb4ab; background: #fdecea; }
+.kck-x.late { color: #b42318; } .kck-p { font-weight: 500; opacity: .8; }
+.kck-tip { flex-basis: 100%; font-weight: 500; color: #6f5a4b; font-size: 13px; }
 .kvoidalert { display: flex; align-items: center; gap: 10px; background: #fde8e6; color: #9b1c12; border: 2px solid #d92d20; border-radius: 10px; padding: 10px 12px; font-size: 16px; }
 .kvoidalert .btn { background: #d92d20; color: #fff; border-color: #d92d20; min-height: 44px; }
 .kvoid { border: 2px solid #d92d20 !important; }

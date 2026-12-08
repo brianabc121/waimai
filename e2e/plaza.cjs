@@ -143,13 +143,16 @@ expect(inPlaza === 'in' || inPlaza === 'out', `the store's post: ${inPlaza}`)
 step(`the owner posts #${storePost} "also to the plaza": ${inPlaza === 'in' ? 'in the plaza' : 'not today, one a day is in already'}`)
 
 // ---- a customer with a finished order ----
+// numbers start again each business day: a run past midnight (Manila) finds
+// yesterday's Hippo-1 too, so the newest one with the number is this one
 const deskOrder = async (no) => {
+  const all = []
   for (const scope of ['active', 'history']) {
     const l = await api(owner, 'GET', `/merchant/branches/${bid}/orders?scope=${scope}`)
-    const o = l.orders.find(x => x.public_no === no)
-    if (o) return o
+    all.push(...l.orders.filter(x => x.public_no === no))
   }
-  throw new Error(`order ${no} is not on the desk`)
+  if (!all.length) throw new Error(`order ${no} is not on the desk`)
+  return all.reduce((a, b) => (b.id > a.id ? b : a))
 }
 async function finish(no) {
   let o = await deskOrder(no)

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -31,9 +32,17 @@ const (
 	ckTargetsMax = 30
 )
 
-// Item methods: how an item is proven (§5.4). The first batch takes the
-// first three; the others come with their batches.
-var ckMethods = []string{"tick", "photo", "text"}
+// Item methods: how an item is proven (§5.4); scanning a code comes with the
+// third batch.
+var ckMethods = []string{"tick", "photo", "text", "number", "okfail"}
+
+// Limits of the second batch's item settings.
+const (
+	ckFixesMax  = 6
+	ckFixMax    = 30
+	ckUnitMax   = 10
+	ckRetestMax = 240
+)
 
 // ChecklistTarget is one "who does it" of a checklist.
 type ChecklistTarget struct {
@@ -54,6 +63,19 @@ type ChecklistItem struct {
 	Album     bool    `json:"album"`
 	Selfie    bool    `json:"selfie"`
 	Refs      []int64 `json:"refs"`
+	// a number: its unit and normal range (either end may be open); a
+	// number out of it or an "abnormal" answer needs one of Fixes or a
+	// line, is retested RetestMin minutes after (0: not), and the manager
+	// hears of it at once when TellBoss (§7.4)
+	Unit      string   `json:"unit"`
+	Low       *float64 `json:"low"`
+	High      *float64 `json:"high"`
+	Fixes     []string `json:"fixes"`
+	RetestMin int      `json:"retest_min"`
+	TellBoss  bool     `json:"tell_boss"`
+	// it may be skipped, for one of these reasons or one written (§5.4)
+	Skippable   bool     `json:"skippable"`
+	SkipReasons []string `json:"skip_reasons"`
 }
 
 // Checklist is what the owner writes.
@@ -151,13 +173,15 @@ func loadChecklists(ctx context.Context, q Querier, where string, args ...any) (
 		return nil, err
 	}
 	if err := rowsEach(ctx, q, `SELECT i.checklist_id, i.id, i.name, i.note, i.at_min, i.method, i.min_photos, i.max_photos,
-			i.album, i.selfie, ARRAY(SELECT r.id FROM checklist_refs r WHERE r.item_id = i.id ORDER BY r.sort, r.id)
+			i.album, i.selfie, ARRAY(SELECT r.id FROM checklist_refs r WHERE r.item_id = i.id ORDER BY r.sort, r.id),
+			i.unit, i.low, i.high, i.fixes, i.retest_min, i.tell_boss, i.skippable, i.skip_reasons
 		FROM checklist_items i WHERE i.checklist_id = ANY($1) AND i.deleted_at IS NULL ORDER BY i.checklist_id, i.sort, i.id`,
 		[]any{ids}, func(r pgx.Rows) error {
 			var id int64
 			var it ChecklistItem
 			if err := r.Scan(&id, &it.ID, &it.Name, &it.Note, &it.AtMin, &it.Method, &it.MinPhotos, &it.MaxPhotos,
-				&it.Album, &it.Selfie, &it.Refs); err != nil {
+				&it.Album, &it.Selfie, &it.Refs, &it.Unit, &it.Low, &it.High, &it.Fixes, &it.RetestMin, &it.TellBoss,
+				&it.Skippable, &it.SkipReasons); err != nil {
 				return err
 			}
 			byID[id].Items = append(byID[id].Items, it)
@@ -488,8 +512,71 @@ func cleanChecklist(c *Checklist, stores map[int64]ckStoreRef) error {
 		if it.Refs == nil {
 			it.Refs = []int64{}
 		}
+		if err := cleanItemChecks(it); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// cleanItemChecks tidies what a number, an ok / abnormal answer and
+// skipping take; other items keep none of it.
+func cleanItemChecks(it *ChecklistItem) error {
+	it.Unit = strings.TrimSpace(it.Unit)
+	if it.Method != "number" {
+		it.Unit, it.Low, it.High = "", nil, nil
+	}
+	if it.Method != "number" && it.Method != "okfail" {
+		it.Fixes, it.RetestMin, it.TellBoss = nil, 0, false
+	}
+	if utf8.RuneCountInString(it.Unit) > ckUnitMax {
+		return ErrValidation("a unit is at most 10 characters")
+	}
+	for _, v := range []*float64{it.Low, it.High} {
+		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || math.Abs(*v) > 1e9) {
+			return ErrValidation("the range is two numbers")
+		}
+	}
+	if it.Low != nil && it.High != nil && *it.Low > *it.High {
+		return ErrValidation("the low end of the range is above its high end")
+	}
+	if it.RetestMin < 0 || it.RetestMin > ckRetestMax {
+		return ErrValidation("a retest is 0 to 240 minutes after")
+	}
+	if it.Method == "number" && it.Low == nil && it.High == nil {
+		it.RetestMin = 0 // nothing is ever out of range
+	}
+	var err error
+	if it.Fixes, err = cleanWords(it.Fixes, "what can be done"); err != nil {
+		return err
+	}
+	if !it.Skippable {
+		it.SkipReasons = nil
+	}
+	if it.SkipReasons, err = cleanWords(it.SkipReasons, "the reasons"); err != nil {
+		return err
+	}
+	return nil
+}
+
+// cleanWords tidies a short list of choices: trimmed, no blanks, no
+// repeats, at most six of at most 30 characters.
+func cleanWords(in []string, what string) ([]string, error) {
+	out := []string{}
+	for _, w := range in {
+		w = strings.TrimSpace(w)
+		if w == "" || slices.Contains(out, w) {
+			continue
+		}
+		if utf8.RuneCountInString(w) > ckFixMax {
+			return nil, ErrValidation(what + ": each at most 30 characters")
+		}
+		out = append(out, w)
+	}
+	if len(out) > ckFixesMax {
+		return nil, ErrValidation(what + ": at most 6")
+	}
+	return out, nil
 }
 
 // SaveChecklist adds a checklist (id 0) or changes one. branchID is the store
@@ -647,14 +734,18 @@ func saveChecklistItems(ctx context.Context, tx pgx.Tx, id int64, branches []int
 		itemID := it.ID
 		if itemID != 0 && slices.Contains(cur, itemID) {
 			if _, err := tx.Exec(ctx, `UPDATE checklist_items SET sort=$2, name=$3, note=$4, at_min=$5, method=$6, min_photos=$7,
-				max_photos=$8, album=$9, selfie=$10 WHERE id=$1`, itemID, i, it.Name, it.Note, it.AtMin, it.Method, it.MinPhotos,
-				it.MaxPhotos, it.Album, it.Selfie); err != nil {
+				max_photos=$8, album=$9, selfie=$10, unit=$11, low=$12, high=$13, fixes=$14, retest_min=$15, tell_boss=$16,
+				skippable=$17, skip_reasons=$18 WHERE id=$1`, itemID, i, it.Name, it.Note, it.AtMin, it.Method, it.MinPhotos,
+				it.MaxPhotos, it.Album, it.Selfie, it.Unit, it.Low, it.High, it.Fixes, it.RetestMin, it.TellBoss, it.Skippable,
+				it.SkipReasons); err != nil {
 				return err
 			}
 		} else {
 			if err := tx.QueryRow(ctx, `INSERT INTO checklist_items (checklist_id, sort, name, note, at_min, method, min_photos,
-				max_photos, album, selfie) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, id, i, it.Name, it.Note, it.AtMin,
-				it.Method, it.MinPhotos, it.MaxPhotos, it.Album, it.Selfie).Scan(&itemID); err != nil {
+				max_photos, album, selfie, unit, low, high, fixes, retest_min, tell_boss, skippable, skip_reasons)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`, id, i, it.Name, it.Note, it.AtMin,
+				it.Method, it.MinPhotos, it.MaxPhotos, it.Album, it.Selfie, it.Unit, it.Low, it.High, it.Fixes, it.RetestMin,
+				it.TellBoss, it.Skippable, it.SkipReasons).Scan(&itemID); err != nil {
 				return err
 			}
 		}
@@ -775,6 +866,10 @@ type ChecklistSettings struct {
 	// Objects: photos go to the object store (else they are kept in the
 	// database, and 30 days is the default)
 	Objects bool `json:"objects"`
+	// KitchenBar: the kitchen screen shows its items due (§7.6); Summary:
+	// the owner gets the day's summary in the evening (§8.2)
+	KitchenBar *bool `json:"kitchen_bar"`
+	Summary    *bool `json:"summary"`
 }
 
 func (a *App) checklistPhotoDays(ctx context.Context, q Querier, branchID int64) (int, error) {
@@ -791,15 +886,40 @@ func (a *App) checklistPhotoDays(ctx context.Context, q Querier, branchID int64)
 
 func (a *App) ChecklistSettings(ctx context.Context, branchID int64) (*ChecklistSettings, error) {
 	days, err := a.checklistPhotoDays(ctx, a.DB, branchID)
-	return &ChecklistSettings{PhotoDays: days, Objects: a.uploadStore() != nil}, err
+	if err != nil {
+		return nil, err
+	}
+	out := &ChecklistSettings{PhotoDays: days, Objects: a.uploadStore() != nil}
+	bar, sum := true, true
+	err = a.DB.QueryRow(ctx, `SELECT kitchen_bar, summary FROM checklist_settings WHERE branch_id=$1`, branchID).Scan(&bar, &sum)
+	if err != nil && !isNoRows(err) {
+		return nil, err
+	}
+	out.KitchenBar, out.Summary = &bar, &sum
+	return out, nil
 }
 
+// SaveChecklistSettings changes what is sent; what is left out stays.
 func (a *App) SaveChecklistSettings(ctx context.Context, u *User, branchID int64, in ChecklistSettings) (*ChecklistSettings, error) {
+	cur, err := a.ChecklistSettings(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if in.PhotoDays == 0 {
+		in.PhotoDays = cur.PhotoDays
+	}
 	if !slices.Contains([]int{30, 90, 180, 365}, in.PhotoDays) {
 		return nil, ErrValidation("photos are kept 30, 90, 180 or 365 days")
 	}
-	if _, err := a.DB.Exec(ctx, `INSERT INTO checklist_settings (branch_id, photo_days, updated_by) VALUES ($1,$2,$3)
-		ON CONFLICT (branch_id) DO UPDATE SET photo_days=$2, updated_by=$3, updated_at=now()`, branchID, in.PhotoDays, u.ID); err != nil {
+	if in.KitchenBar == nil {
+		in.KitchenBar = cur.KitchenBar
+	}
+	if in.Summary == nil {
+		in.Summary = cur.Summary
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO checklist_settings (branch_id, photo_days, kitchen_bar, summary, updated_by) VALUES ($1,$2,$3,$4,$5)
+		ON CONFLICT (branch_id) DO UPDATE SET photo_days=$2, kitchen_bar=$3, summary=$4, updated_by=$5, updated_at=now()`,
+		branchID, in.PhotoDays, *in.KitchenBar, *in.Summary, u.ID); err != nil {
 		return nil, err
 	}
 	return a.ChecklistSettings(ctx, branchID)

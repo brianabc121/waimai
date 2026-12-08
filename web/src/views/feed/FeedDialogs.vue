@@ -40,11 +40,17 @@ async function sendComment(anyway = false) {
 }
 
 // the first time: what they said before, and the age the place asks (a country may ask more)
+// The sheet shows at once: what is ticked or typed while that loads is kept
+// (the age box only while the age asked stays the same).
 watch(() => fx.gate, async g => {
   if (!g) return
+  const guess = Math.max(g.age_min, 16)
+  Object.assign(gate, { age: false, rules: false, nickname: '', age_min: guess, error: '' })
   const me = await myCommunity().catch(() => null)
+  if (fx.gate !== g) return
   const need = Math.max(g.age_min, me?.age_min || 16)
-  Object.assign(gate, { age: !!me?.age_ok && (me?.age_said ?? 0) >= need, rules: !!me?.rules_ok, nickname: me?.nickname ?? '', age_min: need, error: '' })
+  Object.assign(gate, { age: (gate.age && need === guess) || (!!me?.age_ok && (me?.age_said ?? 0) >= need),
+    rules: gate.rules || !!me?.rules_ok, nickname: gate.nickname || (me?.nickname ?? ''), age_min: need })
 })
 async function join() {
   const g = fx.gate

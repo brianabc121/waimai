@@ -122,6 +122,8 @@ extend({
   'og.w.translate': ['商品自动翻译成 12 种语言，看一遍译文，不对的改一下。', 'Your items are translated into 12 languages. Look the translations over and correct any that are off.'],
   'og.s.kitchen': ['后厨工位和出餐', 'Kitchen stations'],
   'og.w.kitchen': ['按制作台分单（炒锅、饮品各看各的），设好出餐目标时间。', 'Split orders by station (wok, drinks…) and set the target time.'],
+  'og.s.checklist': ['设好开店和收店清单', 'Opening and closing checklists'],
+  'og.w.checklist': ['从模板开始，员工每天在工作台上一项项做、拍照留痕，到点提醒。', 'Start from a template: staff tick items off on the workbench every day, with photos, and are reminded on time.'],
   'og.s.tables_more': ['堂食桌台和桌码', 'Tables and table codes'],
 
   // the hiring guide of a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3)

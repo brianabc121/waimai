@@ -166,3 +166,88 @@ func TestChecklistsOverHTTP(t *testing.T) {
 		t.Fatalf("settings: %v", s)
 	}
 }
+
+// The second batch over HTTP: a number out of range needs what was done; an
+// item skipped for a reason; the manager's look, a time not done, a day
+// shut, the number on the side menu, the templates and the kitchen's line,
+// and who may do which.
+func TestChecklistChecksOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	list := map[string]any{"name": "温度检查", "status": "on", "split": "shared", "days_kind": "daily",
+		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 0, "grace_min": 10,
+		"branches": []int64{f.branchID}, "targets": []map[string]any{{"kind": "all"}},
+		"items": []map[string]any{
+			{"name": "冷藏柜", "method": "number", "unit": "°C", "low": 0, "high": 5, "fixes": []string{"调低温度"}, "tell_boss": true},
+			{"name": "烤箱", "method": "tick", "skippable": true, "skip_reasons": []string{"没用"}},
+		}}
+	c := owner.want(200, "", "POST", base+"/checklists", list)
+	item := c["items"].([]any)[0].(map[string]any)
+	if item["unit"] != "°C" || item["high"] != 5.0 || len(item["fixes"].([]any)) != 1 {
+		t.Fatalf("saved: %v", item)
+	}
+	day := kitchen.want(200, "", "GET", fmt.Sprintf("/work/checklists?branch=%d", f.branchID), nil)
+	runID := day["runs"].([]any)[0].(map[string]any)["id"]
+	run := kitchen.want(200, "", "GET", fmt.Sprintf("/work/checklist-runs/%v", runID), nil)
+	marks := run["marks"].([]any)
+	temp, oven := marks[0].(map[string]any)["id"], marks[1].(map[string]any)["id"]
+
+	kitchen.want(422, "NEED_FIX", "POST", fmt.Sprintf("/work/checklist-marks/%v", temp), map[string]any{"value": 8.5})
+	r := kitchen.want(200, "", "POST", fmt.Sprintf("/work/checklist-marks/%v", temp), map[string]any{"value": 8.5, "fix": 0})
+	if m := r["marks"].([]any)[0].(map[string]any); m["abnormal"] != true || m["fix"] != "调低温度" || m["state"] != "abnormal" {
+		t.Fatalf("abnormal: %v", m)
+	}
+	kitchen.want(422, "VALIDATION", "POST", fmt.Sprintf("/work/checklist-marks/%v/skip", temp), map[string]any{"text": "x"})
+	r = kitchen.want(200, "", "POST", fmt.Sprintf("/work/checklist-marks/%v/skip", oven), map[string]any{"reason": 0})
+	if m := r["marks"].([]any)[1].(map[string]any); m["status"] != "skipped" || m["text"] != "没用" || r["status"] != "done" {
+		t.Fatalf("skipped: %v", r)
+	}
+
+	// the number on the side menu; the manager's look is the owner's, not the order taker's
+	if b := owner.want(200, "", "GET", base+"/checklists/badge", nil); b["unseen"] != 1.0 {
+		t.Fatalf("badge: %v", b)
+	}
+	desk.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/checklist-marks/%v/review", base, temp), map[string]any{"ok": true})
+	owner.want(200, "", "POST", fmt.Sprintf("%s/checklist-marks/%v/review", base, temp), map[string]any{"ok": true})
+	if b := owner.want(200, "", "GET", base+"/checklists/badge", nil); b["unseen"] != 0.0 {
+		t.Fatalf("looked at: %v", b)
+	}
+	owner.want(409, "NOT_DONE", "POST", fmt.Sprintf("%s/checklist-marks/%v/review", base, oven), map[string]any{"ok": true})
+	owner.want(200, "", "POST", fmt.Sprintf("%s/checklist-marks/%v/review", base, temp), map[string]any{"redo": true, "reason": "再量一次", "minutes": 10})
+	run = kitchen.want(200, "", "GET", fmt.Sprintf("/work/checklist-runs/%v", runID), nil)
+	if run["status"] != "open" || len(run["marks"].([]any)) != 3 {
+		t.Fatalf("sent back: %v", run)
+	}
+
+	// this time not done, and back; the kitchen's line lists the item sent back
+	desk.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/checklist-runs/%v/skip", base, runID), map[string]any{"reason": "x"})
+	owner.want(422, "VALIDATION", "POST", fmt.Sprintf("%s/checklist-runs/%v/skip", base, runID), map[string]any{"reason": " "})
+	owner.want(204, "", "POST", fmt.Sprintf("%s/checklist-runs/%v/skip", base, runID), map[string]any{"reason": "停电"})
+	owner.want(204, "", "DELETE", fmt.Sprintf("%s/checklist-runs/%v/skip", base, runID), nil)
+	line := kitchen.want(200, "", "GET", fmt.Sprintf("/kitchen/branches/%d/checklists", f.branchID), nil)
+	if _, ok := line["items"].([]any); !ok {
+		t.Fatalf("the kitchen's line: %v", line)
+	}
+	login(t, f.rider).want(403, "FORBIDDEN", "GET", fmt.Sprintf("/kitchen/branches/%d/checklists", f.branchID), nil)
+
+	// a day shut, and open again
+	desk.want(403, "FORBIDDEN", "POST", base+"/checklists/day-off", map[string]any{})
+	owner.want(204, "", "POST", base+"/checklists/day-off", map[string]any{"reason": "装修"})
+	b := owner.want(200, "", "GET", base+"/checklists/today", nil)
+	if off, _ := b["day_off"].(map[string]any); off == nil || off["reason"] != "装修" {
+		t.Fatalf("day off: %v", b["day_off"])
+	}
+	owner.want(204, "", "DELETE", fmt.Sprintf("%s/checklists/day-off?day=%v", base, b["day"]), nil)
+	owner.want(404, "NOT_FOUND", "DELETE", fmt.Sprintf("%s/checklists/day-off?day=%v", base, b["day"]), nil)
+
+	// the templates are for who writes checklists
+	desk.want(403, "FORBIDDEN", "GET", base+"/checklist-templates", nil)
+	if tp := owner.want(200, "", "GET", base+"/checklist-templates", nil); len(tp["templates"].([]any)) < 15 {
+		t.Fatalf("templates: %v", tp)
+	}
+	// the store's other settings
+	if s := owner.want(200, "", "PUT", base+"/checklist-settings", map[string]any{"kitchen_bar": false}); s["kitchen_bar"] != false || s["summary"] != true {
+		t.Fatalf("settings: %v", s)
+	}
+}

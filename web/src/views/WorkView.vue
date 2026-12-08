@@ -48,9 +48,11 @@ const ck = reactive({ any: false, ready: false, left: 0, late: 0, next: null as 
 // "no post" waits for the checklists to say whether there are any (or a few seconds)
 onMounted(() => window.setTimeout(() => { ck.ready = true }, 4000))
 const ckRun = ref<number | null>(Number(route.query.run) || null)
+// the back office's code for a photo item opens that item (§7.5)
+const ckMark = ref<number | null>(Number(route.query.mark) || null)
 // a reminder tapped while the workbench is open
 watch(() => route.query, q => {
-  if (q.tab === 'checklist') { tab.value = 'checklist'; ckRun.value = Number(q.run) || null }
+  if (q.tab === 'checklist') { tab.value = 'checklist'; ckRun.value = Number(q.run) || null; ckMark.value = Number(q.mark) || null }
 })
 function onCk(n: number, late: number, next: string | null) { ck.left = n; ck.late = late; ck.next = next }
 // someone who serves guests (docs/BOOKING_DESIGN.md §10.2) sees "我的今天" first
@@ -104,7 +106,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
     </div>
 
     <!-- mounted whatever the tab, so that its number and its reminders stay current -->
-    <WorkChecklist v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" @count="onCk" @any="ck.any = $event; ck.ready = true" />
+    <WorkChecklist v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" :open-mark="ckMark" @count="onCk" @any="ck.any = $event; ck.ready = true" />
 
     <div v-if="!hasTasks && !ck.any && tab !== 'learn'" v-show="ck.ready" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">

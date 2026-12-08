@@ -55,6 +55,8 @@ const PLACES: Record<string, { path: string; query?: Record<string, string> }> =
   translate: { path: '/merchant/settings' },
   kitchen: { path: '/merchant/settings' },
   job: { path: '/merchant/hiring' },
+  // the opening and closing checklists, from a template (docs/CHECKLIST_DESIGN.md §5.5)
+  checklist: { path: '/merchant/checklists', query: { tab: 'templates' } },
   // a store that sells services (docs/BOOKING_DESIGN.md §4.1)
   rooms: { path: '/merchant/schedule', query: { tab: 'rooms' } },
   services: { path: '/merchant/menu', query: { kind: 'service' } },

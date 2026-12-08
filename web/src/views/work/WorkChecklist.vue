@@ -1,23 +1,29 @@
 <script setup lang="ts">
 // The workbench's "清单" (docs/CHECKLIST_DESIGN.md §7, mockup 05, 06): the
 // person's day in time order, one checklist with its items, and doing an
-// item: a tick, a line, or photos taken now with the store, the name and the
-// time burnt in.
+// item: a tick, a line, a number, ok or not, or photos taken now with the
+// store, the name and the time burnt in. A manager also sees the whole store
+// (mockup 09). The back office's "我的清单" drawer shows it too (desk: no
+// position, and photos are taken on the phone, §7.5).
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import QRCode from 'qrcode'
 import { blob, del, get, post } from '../../api'
 import { sendFile } from '../../directUpload'
 import { locale, t } from '../../i18n'
-import { session } from '../../session'
+import { can, session } from '../../session'
 import { useLive } from '../../live'
-import { ckError, hhmm, stateClass, type CkMark, type CkRun, type WorkDay } from '../../checklist'
+import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, withUnit, type CkBoard, type CkMark, type CkRun, type WorkDay } from '../../checklist'
 import { here } from './duty'
 import { watermark } from './proofPhoto'
 import { dayOf, weekday } from '../staff/time'
+import CkReview from '../checklist/CkReview.vue'
 import './strings'
 import '../checklist/strings'
+import '../checklist/strings2'
 
-const props = defineProps<{ active: boolean; openRun?: number | null }>()
+const props = defineProps<{ active: boolean; openRun?: number | null; openMark?: number | null; desk?: boolean }>()
 const emit = defineEmits<{ count: [n: number, late: number, next: string | null]; any: [yes: boolean] }>()
+const via = props.desk ? '&via=desk' : ''
 const bid = session.branchId!
 const day = ref<WorkDay | null>(null)
 const run = ref<CkRun | null>(null)
@@ -27,10 +33,17 @@ const busy = ref(false)
 const text = ref('')
 const tz = computed(() => day.value?.timezone ?? 'Asia/Manila')
 
+// a manager's "全店" (mockup 09): the store's day, what needs a look, photos to look at
+const boss = !props.desk && can('checklist.view')
+const manage = can('checklist.manage')
+const view = ref<'mine' | 'store'>('mine')
+const store = ref<CkBoard | null>(null)
+
 async function load() {
   const d = await get<WorkDay>(`/work/checklists?branch=${bid}&lang=${locale.value}`)
   day.value = d
-  emit('count', d.left, d.late, d.next_due); emit('any', d.any || d.runs.length > 0)
+  if (boss && (view.value === 'store' || !store.value)) store.value = await get<CkBoard>(`/merchant/branches/${bid}/checklists/today`).catch(() => store.value)
+  emit('count', d.left, d.late, d.next_due); emit('any', d.any || d.runs.length > 0 || !!store.value?.any)
   if (run.value) {
     const fresh = d.runs.find(r => r.id === run.value!.id)
     if (fresh) await openRun(fresh.id, true)
@@ -42,17 +55,19 @@ onBeforeUnmount(() => clearInterval(timer))
 watch(locale, () => { void refreshNow() })
 watch(() => props.active, on => { if (on) void refreshNow() })
 
-async function openRun(id: number, quiet = false) {
+async function openRun(id: number, quiet = false, mark: number | null = null) {
   if (!id) return
   try {
     const r = await get<CkRun>(`/work/checklist-runs/${id}?lang=${locale.value}`)
-    run.value = r
+    run.value = r; view.value = 'mine'
     if (sheet.value) sheet.value = r.marks?.find(m => m.id === sheet.value!.id) ?? null
+    const m = mark ? r.marks?.find(x => x.id === mark) : null
+    if (m) openSheet(m)
     if (!quiet) error.value = ''
   } catch (e) { if (!quiet) error.value = ckError(e) }
 }
-// a reminder opens the time it is about
-watch(() => props.openRun, id => { if (id) void openRun(id) }, { immediate: true })
+// a reminder opens the time it is about; the desk's code an item of it
+watch(() => [props.openRun, props.openMark] as const, ([id, mark]) => { if (id) void openRun(id, false, mark ?? null) }, { immediate: true })
 
 const progress = computed(() => {
   const runs = (day.value?.runs ?? []).filter(r => r.id)
@@ -80,29 +95,87 @@ const pill = (r: CkRun) => r.state === 'late' ? t('dk.overdue_n', { n: r.late_mi
 const marks = computed(() => [...(run.value?.marks ?? [])].sort((a, b) => (a.at_time ?? '~').localeCompare(b.at_time ?? '~')))
 const doable = (m: CkMark) => !!run.value && run.value.state !== 'upcoming' && ['todo', 'soon', 'late'].includes(m.state)
 const markSub = (m: CkMark) => {
-  if (m.done_at) return `${m.done_by_name} ${hhmm(m.done_at, tz.value)}${m.late_min ? ' · ' + t('dk.late_n', { n: m.late_min }) : ''}${m.photos.length ? ' · ' + t('dk.w.photos_n', { n: m.photos.length }) : ''}`
+  if (m.status === 'skipped') return m.text ? t('dk.skip_why', { why: m.text }) : t('dk.st.skipped')
+  if (m.done_at) {
+    const said = answerText(m)
+    return `${m.done_by_name} ${hhmm(m.done_at, tz.value)}${m.late_min ? ' · ' + t('dk.late_n', { n: m.late_min }) : ''}${m.photos.length ? ' · ' + t('dk.w.photos_n', { n: m.photos.length }) : ''}${said ? ' · ' + said : ''}`
+  }
   if (m.state === 'missed') return t('dk.st.missed')
-  const how = m.method === 'photo' ? `${t('dk.photos_n', { n: m.min_photos })} · ${t(m.album ? 'dk.album_ok' : 'dk.live_only')}` : m.method === 'text' ? t('dk.m.text') : t('dk.w.tap_circle')
+  const how = m.method === 'photo' ? `${t('dk.photos_n', { n: m.min_photos })} · ${t(m.album ? 'dk.album_ok' : 'dk.live_only')}`
+    : m.method === 'text' ? t('dk.m.text') : m.method === 'number' ? (rangeText(m.low, m.high, m.unit) ? t('dk.w.normal', { r: rangeText(m.low, m.high, m.unit) }) : t('dk.m.number'))
+      : m.method === 'okfail' ? t('dk.m.okfail') : t('dk.w.tap_circle')
   return m.state === 'late' ? `${t('dk.st.late')} · ${how}` : m.at_time && m.state === 'soon' ? `${t('dk.w.time_now')} · ${how}` : how
 }
+// an item sent back: who and why, and the redo waiting for it
+const returnedOf = (m: CkMark) => m.redo_of ? run.value?.marks?.find(x => x.id === m.redo_of) ?? null : null
+const returned = computed(() => (run.value?.marks ?? []).filter(m => m.redo_of && m.status !== 'done' && m.status !== 'skipped'))
+const actLabel = (m: CkMark) => m.method === 'photo' ? (m.redo_of ? t('dk.w.reshoot') : t('dk.w.shoot')) : m.method === 'number' ? t('dk.w.fill')
+  : m.method === 'okfail' ? t('dk.w.answer') : t('dk.w.write')
 async function act(fn: () => Promise<CkRun>) {
   busy.value = true; error.value = ''
   try { run.value = await fn(); if (sheet.value) sheet.value = run.value.marks?.find(m => m.id === sheet.value!.id) ?? null; void load() } catch (e) { error.value = ckError(e) }
   busy.value = false
 }
-async function done(m: CkMark, line = '') {
-  const pos = await here()
-  await act(() => post<CkRun>(`/work/checklist-marks/${m.id}?lang=${locale.value}`, { text: line, pos: pos.lat !== undefined ? [pos.lat, pos.lng] : null }))
+async function done(m: CkMark, line = '', extra: Record<string, unknown> = {}) {
+  const pos = props.desk ? {} as { lat?: number; lng?: number } : await here()
+  await act(() => post<CkRun>(`/work/checklist-marks/${m.id}?lang=${locale.value}${via}`, { text: line, pos: pos.lat !== undefined ? [pos.lat, pos.lng] : null, ...extra }))
   if (!error.value) { sheet.value = null; text.value = '' }
 }
 const undo = (m: CkMark) => act(() => del<CkRun>(`/work/checklist-marks/${m.id}?lang=${locale.value}`))
+
+// a number, ok or not (§7.4): out of range or "not ok" needs what was done about it
+// v-model on a number input gives a number, or '' when empty
+const num = ref<number | string>('')
+const answer = ref<boolean | null>(null)
+const fix = ref<number | null>(null)
+const numVal = computed(() => String(num.value).trim() === '' || isNaN(Number(num.value)) ? null : Number(num.value))
+const abnormalNow = computed(() => {
+  const m = sheet.value
+  if (!m) return false
+  if (m.method === 'number') return numVal.value !== null && outOfRange(numVal.value, m.low, m.high)
+  if (m.method === 'okfail') return answer.value === false
+  return false
+})
+const canFinish = computed(() => {
+  const m = sheet.value
+  if (!m || busy.value) return false
+  if (m.method === 'number' && numVal.value === null) return false
+  if (m.method === 'okfail' && answer.value === null) return false
+  if (abnormalNow.value) return fix.value !== null || !!text.value.trim() || (m.method === 'okfail' && m.photos.length > 0)
+  return true
+})
+function finish(m: CkMark) {
+  const extra: Record<string, unknown> = {}
+  if (m.method === 'number') extra.value = numVal.value
+  if (m.method === 'okfail') extra.ok = answer.value
+  if (abnormalNow.value && fix.value !== null) extra.fix = fix.value
+  return done(m, text.value.trim(), extra)
+}
+// an item that may be skipped: one of its reasons, or a line
+const skipping = ref(false)
+const skipText = ref('')
+async function skip(m: CkMark, reason: number | null) {
+  await act(() => post<CkRun>(`/work/checklist-marks/${m.id}/skip?lang=${locale.value}`, reason === null ? { text: skipText.value.trim() } : { reason }))
+  if (!error.value) { sheet.value = null; skipping.value = false; skipText.value = '' }
+}
+
+// on the desk, a photo is taken on the phone: a code to scan opens the item there
+const qr = ref('')
+watch(() => props.desk && sheet.value?.method === 'photo' ? sheet.value : null, async m => {
+  qr.value = m && run.value ? await QRCode.toDataURL(`${location.origin}/work?tab=checklist&run=${run.value.id}&mark=${m.id}`, { width: 220, margin: 1 }).catch(() => '') : ''
+})
 function tap(m: CkMark) {
   if (m.can_undo) return void undo(m)
   if (!doable(m)) return void openSheet(m)
   if (m.method === 'tick') return void done(m)
   openSheet(m)
 }
-function openSheet(m: CkMark) { sheet.value = m; text.value = m.text; error.value = ''; for (const id of [...m.refs, ...m.photos]) void loadPhoto(id, m.refs.includes(id) ? 'ref' : 'photo') }
+function openSheet(m: CkMark) {
+  sheet.value = m; text.value = m.status === 'done' ? m.text : ''; error.value = ''
+  num.value = ''; answer.value = null; fix.value = null; skipping.value = false; skipText.value = ''
+  for (const id of [...m.refs, ...m.photos]) void loadPhoto(id, m.refs.includes(id) ? 'ref' : 'photo')
+  for (const id of returnedOf(m)?.photos ?? []) void loadPhoto(id, 'photo')
+}
 
 // photos
 const urls = ref<Record<string, string>>({})
@@ -131,6 +204,40 @@ async function shoot(e: Event, album: boolean) {
   } catch (err) { error.value = ckError(err) }
   busy.value = false
 }
+// ---- the whole store (a manager) ----
+const storeLeft = computed(() => store.value ? store.value.counts.total - store.value.counts.done - store.value.counts.skipped : 0)
+const storeAtt = computed(() => ckAttention(store.value?.runs ?? []))
+const toLook = computed(() => (store.value?.photos ?? []).filter(p => {
+  const m = store.value?.runs.find(r => r.id === p.run_id)?.marks?.find(x => x.id === p.mark_id)
+  return m && m.status === 'done' && !m.review
+}).filter((p, i, a) => a.findIndex(x => x.mark_id === p.mark_id) === i))
+const notice = ref('')
+async function showStore() {
+  view.value = 'store'; run.value = null; sheet.value = null; notice.value = ''
+  store.value = await get<CkBoard>(`/merchant/branches/${bid}/checklists/today`).catch(e => { error.value = ckError(e); return store.value })
+  for (const p of toLook.value) void loadStorePhoto(p.id)
+}
+const storeUrls = ref<Record<number, string>>({})
+async function loadStorePhoto(id: number) {
+  if (storeUrls.value[id] !== undefined) return
+  storeUrls.value[id] = ''
+  try { storeUrls.value[id] = await blob(`/merchant/branches/${bid}/checklist-photos/${id}`) } catch { /* gone */ }
+}
+watch(toLook, ps => { for (const p of ps) void loadStorePhoto(p.id) })
+onBeforeUnmount(() => { for (const u of Object.values(storeUrls.value)) if (u) URL.revokeObjectURL(u) })
+async function remindRun(r: CkRun) {
+  error.value = ''; notice.value = ''
+  try { const x = await post<{ people: number }>(`/merchant/branches/${bid}/checklist-runs/${r.id}/remind`); notice.value = t('dk.reminded', { n: x.people }) } catch (e) { error.value = ckError(e) }
+}
+const looking = ref<{ run: CkRun; mark: CkMark } | null>(null)
+function lookAt(runID: number, markID: number) {
+  const r = store.value?.runs.find(x => x.id === runID)
+  const m = r?.marks?.find(x => x.id === markID)
+  if (r && m) looking.value = { run: r, mark: m }
+}
+async function looked(note: string) { looking.value = null; notice.value = note; await showStore() }
+const storeWho = (r: CkRun) => (r.user_id ? [r.user_id] : r.assignees).map(id => store.value?.people.find(p => p.id === id)?.name).filter(Boolean).join('、')
+
 async function dropPhoto(id: number) {
   if (!run.value) return
   try { await del(`/work/checklist-photos/${id}`); await openRun(run.value.id, true) } catch (e) { error.value = ckError(e) }
@@ -149,23 +256,65 @@ async function dropPhoto(id: number) {
       </div>
       <div class="section stack">
         <div v-if="run.state === 'upcoming'" class="banner info small">{{ t('dk.w.not_yet', { at: hhmm(run.starts_at, tz) }) }}</div>
+        <button v-for="m in returned" :key="'rb' + m.id" class="ckret" data-testid="ck-returned" @click="openSheet(m)">
+          <span>↺ {{ t('dk.sent_back', { who: returnedOf(m)?.review_by ?? '', why: m.name }) }}</span><b>{{ t('dk.w.before_at', { at: hhmm(m.due_at, tz) }) }}</b></button>
         <div v-if="error && !sheet" class="banner bad small" data-testid="ck-work-error">{{ error }}</div>
         <div class="card ckmarks">
           <div v-for="m in marks" :key="m.id" class="ckmark" :class="m.state" :data-mark="m.name" :data-state="m.state">
             <span class="tm" :class="{ none: !m.at_time }">{{ m.at_time ? hhmm(m.at_time, tz) : '—' }}</span>
             <button class="circle" :class="stateClass(m.state)" :disabled="busy" :aria-label="m.name" data-act="tap" @click="tap(m)">
-              <span v-if="m.status === 'done'">✓</span><span v-else-if="m.state === 'missed'">×</span></button>
-            <button class="nm" @click="openSheet(m)"><b>{{ m.name }}</b><small>{{ markSub(m) }}</small></button>
+              <span v-if="m.state === 'returned'">↺</span><span v-else-if="m.status === 'done'">✓</span><span v-else-if="m.state === 'missed'">×</span>
+              <span v-else-if="m.status === 'skipped'">–</span></button>
+            <button class="nm" @click="openSheet(m)"><b>{{ markName(m) }} <span v-if="m.state === 'returned'" class="tag bad">{{ t('dk.st.returned') }}</span>
+              <span v-else-if="m.abnormal" class="tag warn">{{ t('dk.st.abnormal') }}</span></b><small :class="{ abnt: m.abnormal }">{{ markSub(m) }}</small></button>
             <button v-if="m.can_undo" class="btn small" data-act="undo" @click="undo(m)">{{ t('dk.w.undo') }}</button>
-            <button v-else-if="doable(m) && m.method !== 'tick'" class="btn small go" :data-act="m.method" @click="openSheet(m)">{{ m.method === 'photo' ? t('dk.w.shoot') : t('dk.w.write') }}</button>
+            <button v-else-if="doable(m) && m.method !== 'tick'" class="btn small go" :data-act="m.method" @click="openSheet(m)">{{ actLabel(m) }}</button>
           </div>
         </div>
         <p class="small muted center">{{ t('dk.w.tip') }}</p>
       </div>
     </template>
 
+    <!-- the whole store: a manager's -->
+    <div v-else-if="view === 'store'" class="section stack" data-testid="ck-store">
+      <div class="seg2"><button data-view="mine" @click="view = 'mine'">{{ t('dk.w.mine') }}</button><button class="on" data-view="store">{{ t('dk.w.store') }}</button></div>
+      <div v-if="store" class="card ckday">
+        <div class="row between"><b>{{ t('dk.w.store_today') }}</b><span>{{ t('dk.w.store_done', { done: store.counts.done, total: store.counts.total + store.counts.upcoming }) }}</span></div>
+        <div class="bar"><i :style="{ width: (store.counts.total + store.counts.upcoming ? store.counts.done / (store.counts.total + store.counts.upcoming) * 100 : 0) + '%' }"></i></div>
+        <div class="chips2">
+          <span v-if="store.counts.overdue" class="tag bad">{{ t('dk.st.late') }} {{ store.counts.overdue }}</span>
+          <span v-if="store.counts.missed" class="tag dark">{{ t('dk.st.missed') }} {{ store.counts.missed }}</span>
+          <span v-if="store.counts.abnormal" class="tag warn">{{ t('dk.st.abnormal') }} {{ store.counts.abnormal }}</span>
+          <span class="tag">{{ t('dk.w.to_look', { n: store.counts.to_look }) }}</span>
+          <span v-if="storeLeft" class="tag">{{ t('dk.w.left_n', { n: storeLeft }) }}</span>
+        </div>
+      </div>
+      <div v-if="store?.day_off" class="banner warn small">{{ t('dk.off.banner', { reason: store.day_off.reason || '—', by: store.day_off.by }) }}</div>
+      <div v-if="error" class="banner bad small">{{ error }}</div>
+      <div v-if="notice" class="banner ok small" data-testid="ck-store-notice">{{ notice }}</div>
+      <b v-if="storeAtt.length" class="small muted">{{ t('dk.attention') }}</b>
+      <div v-for="a in storeAtt" :key="a.key" class="card ckatt" :class="a.kind" :data-kind="a.kind" :data-mark="a.mark?.name">
+        <div class="row between"><b>{{ a.run.icon }} {{ a.mark ? markName(a.mark) : a.run.name }} <template v-if="!a.mark">{{ hhmm(a.run.starts_at, tz) }}</template></b>
+          <button v-if="a.kind === 'late'" class="btn small" @click="remindRun(a.run)">{{ t('dk.remind_short') }}</button>
+          <button v-else-if="a.mark && (a.kind === 'abnormal' || manage)" class="btn small" data-act="look" @click="lookAt(a.run.id, a.mark.id)">{{ a.kind === 'missed' ? t('dk.rv.note_btn') : t('dk.look') }}</button></div>
+        <div class="small">
+          <span class="tag" :class="a.kind === 'abnormal' ? 'warn' : stateClass(a.kind)">{{ a.kind === 'late' ? t('dk.overdue_n', { n: a.run.late_min }) : t('dk.st.' + a.kind) }}</span>
+          <template v-if="a.kind === 'late'"> {{ a.run.done }}/{{ a.run.total }} · {{ storeWho(a.run) }}</template>
+          <template v-else-if="a.kind === 'abnormal' && a.mark"> {{ [a.mark.done_by_name, answerText(a.mark)].filter(Boolean).join(' · ') }}</template>
+          <template v-else-if="a.mark"> {{ a.run.name }} · {{ t('dk.due_at', { at: hhmm(a.mark.due_at, tz) }) }}</template></div>
+      </div>
+      <p v-if="store && !storeAtt.length" class="small muted center">{{ t('dk.attention_none') }}</p>
+      <b class="small muted">{{ t('dk.w.to_look', { n: toLook.length }) }}</b>
+      <div class="ckwall2">
+        <button v-for="p in toLook" :key="p.id" class="ckph2" :data-photo="p.id" @click="lookAt(p.run_id, p.mark_id)">
+          <img :src="storeUrls[p.id] || undefined" alt="" /><span>{{ p.by }} {{ hhmm(p.taken_at, tz) }}</span></button>
+      </div>
+      <p v-if="store && !toLook.length" class="small muted center">{{ t('dk.w.to_look_none') }}</p>
+    </div>
+
     <!-- the day -->
     <div v-else class="section stack">
+      <div v-if="boss" class="seg2"><button class="on" data-view="mine">{{ t('dk.w.mine') }}</button><button data-view="store" data-testid="ck-view-store" @click="showStore">{{ t('dk.w.store') }}</button></div>
       <div v-if="day" class="card ckday" data-testid="ck-day">
         <div class="row between"><b>{{ t('dk.w.today', { day: dayTitle }) }}</b><span>{{ t('dk.w.done_of', { done: progress.done, total: progress.total }) }}</span></div>
         <div class="bar"><i :style="{ width: (progress.total ? progress.done / progress.total * 100 : 0) + '%' }"></i></div>
@@ -193,8 +342,12 @@ async function dropPhoto(id: number) {
     <div v-if="sheet && run" class="sheet-mask" @click.self="sheet = null">
       <div class="sheet" data-testid="ck-sheet">
         <div class="sheet-body stack">
-          <div class="row between"><h2>{{ sheet.name }}</h2><span v-if="sheet.at_time" class="tag">{{ hhmm(sheet.at_time, tz) }}</span></div>
+          <div class="row between"><h2>{{ markName(sheet) }}</h2><span v-if="sheet.at_time" class="tag">{{ hhmm(sheet.at_time, tz) }}</span></div>
           <p v-if="sheet.note" class="note">{{ sheet.note }}</p>
+          <div v-if="returnedOf(sheet)" class="ckback small" data-testid="ck-sent-back">
+            <b>{{ t('dk.sent_back', { who: returnedOf(sheet)!.review_by, why: returnedOf(sheet)!.review_note }) }}</b>
+            <div v-if="returnedOf(sheet)!.photos.length" class="ph sm"><img v-for="id in returnedOf(sheet)!.photos" :key="id" :src="urls['photo' + id] || undefined" alt="" /></div>
+            <span class="muted">{{ t('dk.w.old_kept') }}</span></div>
           <div v-if="sheet.refs.length" class="stack0"><span class="small muted">{{ t('dk.w.refs') }}</span>
             <div class="ph"><img v-for="id in sheet.refs" :key="id" :src="urls['ref' + id] || undefined" alt="" /></div></div>
           <div v-if="sheet.photos.length" class="stack0"><span class="small muted">{{ t('dk.w.taken') }}</span>
@@ -203,7 +356,10 @@ async function dropPhoto(id: number) {
           <div v-if="sheet.purged" class="small muted">{{ t('dk.purged', { n: sheet.purged }) }}</div>
           <div v-if="error" class="banner bad small" data-testid="ck-sheet-error">{{ error }}</div>
           <template v-if="doable(sheet)">
-            <template v-if="sheet.method === 'photo'">
+            <template v-if="sheet.method === 'photo' && desk">
+              <div class="deskqr" data-testid="ck-desk-qr"><img v-if="qr" :src="qr" alt="" /><span>{{ t('dk.w.desk_photo') }}</span></div>
+            </template>
+            <template v-else-if="sheet.method === 'photo'">
               <label v-if="sheet.photos.length < sheet.max_photos" class="btn primary block big" :class="{ disabled: busy }" data-testid="ck-shoot">
                 {{ need ? t('dk.w.shoot_n', { n: need }) : t('dk.w.shoot_more') }}
                 <input type="file" accept="image/*" capture="environment" hidden :disabled="busy" @change="shoot($event, false)" /></label>
@@ -215,13 +371,48 @@ async function dropPhoto(id: number) {
               <textarea v-model="text" rows="3" maxlength="300" :placeholder="t('dk.w.text_ph')" data-testid="ck-text"></textarea>
               <button class="btn primary block big" :disabled="busy || !text.trim()" data-testid="ck-done" @click="done(sheet, text)">{{ t('dk.w.finish') }}</button>
             </template>
+            <template v-else-if="sheet.method === 'number' || sheet.method === 'okfail'">
+              <div v-if="sheet.method === 'number'" class="numrow">
+                <input v-model="num" type="number" step="any" inputmode="decimal" :class="{ out: abnormalNow }" :placeholder="t('dk.w.number_ph')" data-testid="ck-number" />
+                <span v-if="sheet.unit" class="unit">{{ sheet.unit }}</span></div>
+              <div v-if="sheet.method === 'number' && rangeText(sheet.low, sheet.high, sheet.unit)" class="small muted">{{ t('dk.w.normal', { r: rangeText(sheet.low, sheet.high, sheet.unit) }) }}</div>
+              <div v-if="sheet.method === 'okfail'" class="okrow">
+                <button :class="{ on: answer === true }" class="okb" data-ok="1" @click="answer = true">✓ {{ t('dk.ok') }}</button>
+                <button :class="{ on: answer === false }" class="abb" data-ok="0" @click="answer = false">! {{ t('dk.abn') }}</button></div>
+              <div v-if="abnormalNow" class="ckabn" data-testid="ck-abnormal">
+                <b>{{ sheet.method === 'number' ? t('dk.w.out', { v: withUnit(numVal, sheet.unit), r: rangeText(sheet.low, sheet.high, sheet.unit) }) : t('dk.w.abn_title') }}</b>
+                <span class="small">{{ t('dk.w.what_done') }}</span>
+                <div v-if="sheet.fixes.length" class="fixes"><button v-for="(f, i) in sheet.fixes" :key="i" :class="{ on: fix === i }" :data-fix="i" @click="fix = fix === i ? null : i">{{ f }}</button></div>
+                <textarea v-model="text" rows="2" maxlength="300" :placeholder="t('dk.w.abn_ph')" data-testid="ck-fix-text"></textarea>
+                <template v-if="sheet.method === 'okfail' && !desk">
+                  <div v-if="sheet.photos.length" class="ph sm"><span v-for="id in sheet.photos" :key="id" class="pp"><img :src="urls['photo' + id] || undefined" alt="" />
+                    <button :aria-label="t('dk.delete')" @click="dropPhoto(id)">×</button></span></div>
+                  <label v-if="sheet.photos.length < sheet.max_photos" class="btn block" :class="{ disabled: busy }">📷 {{ t('dk.w.abn_photo') }}
+                    <input type="file" accept="image/*" capture="environment" hidden :disabled="busy" @change="shoot($event, false)" /></label></template>
+                <span v-if="sheet.retest_min" class="small">{{ t('dk.w.retest_hint', { n: sheet.retest_min }) }}</span>
+                <span class="small muted">{{ t('dk.w.boss_hears') }}</span>
+              </div>
+              <button class="btn primary block big" :disabled="!canFinish" data-testid="ck-done" @click="finish(sheet)">{{ t('dk.w.finish') }}</button>
+            </template>
             <button v-else class="btn primary block big" :disabled="busy" data-testid="ck-done" @click="done(sheet)">{{ t('dk.w.finish') }}</button>
+            <template v-if="sheet.skippable">
+              <button v-if="!skipping" class="btn link small" data-testid="ck-skip" @click="skipping = true">{{ t('dk.w.skip') }}</button>
+              <div v-else class="ckskip" data-testid="ck-skip-box">
+                <span class="small muted">{{ t('dk.w.skip_why') }}</span>
+                <div class="fixes"><button v-for="(r, i) in sheet.skip_reasons" :key="i" :data-reason="i" :disabled="busy" @click="skip(sheet, i)">{{ r }}</button></div>
+                <div class="row gap"><input v-model="skipText" maxlength="100" :placeholder="t('dk.w.skip_ph')" data-testid="ck-skip-text" />
+                  <button class="btn" :disabled="busy || !skipText.trim()" @click="skip(sheet, null)">{{ t('dk.w.skip_ok') }}</button></div>
+              </div>
+            </template>
           </template>
-          <div v-else-if="sheet.done_at" class="small muted">{{ markSub(sheet) }}<template v-if="sheet.text"> · “{{ sheet.text }}”</template></div>
+          <div v-else-if="sheet.done_at || sheet.status === 'skipped'" class="small muted">{{ markSub(sheet) }}</div>
+          <div v-if="sheet.review === 'ok'" class="small okc">✓ {{ t('dk.looked_ok', { who: sheet.review_by }) }}</div>
           <p v-if="sheet.method === 'photo'" class="small muted">{{ t(sheet.album ? 'dk.w.photo_foot_album' : 'dk.w.photo_foot') }}</p>
         </div>
       </div>
     </div>
+    <CkReview v-if="looking" :key="looking.mark.id" :mark="looking.mark" :run="looking.run" :tz="tz" :branch="bid" :manage="manage"
+      @close="looking = null" @changed="looked" />
   </div>
 </template>
 
@@ -245,13 +436,16 @@ async function dropPhoto(id: number) {
 .tag.dark { background: #7a1f16; color: #fff; } .tag.brand, .tag.info { background: var(--brand-soft); color: var(--brand-dark); }
 .cknow { display: flex; align-items: center; gap: 8px; color: var(--bad); font-weight: 700; font-size: 12.5px; }
 .cknow i { flex: 1; height: 2px; background: var(--bad); }
-.ckw-head { display: grid; gap: 2px; }
+.ckw-head { display: grid; gap: 2px; background: #fff; border-bottom: 1px solid var(--line); padding: 10px 16px; }
+.back { border: 0; background: none; color: var(--ink); font-size: 17px; font-weight: 700; padding: 0; cursor: pointer; text-align: start; }
 .ckmarks { padding: 0; overflow: hidden; }
 .ckmark { display: grid; grid-template-columns: 46px 34px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .ckmark .tm { padding-top: 0; } .ckmark .tm.none { color: #c9b8a4; font-weight: 400; }
 .ckmark.soon { background: #fff4ec; box-shadow: inset 3px 0 0 var(--brand); } .ckmark.late { background: #fdecea; box-shadow: inset 3px 0 0 var(--bad); }
 .circle { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #c9b8a4; background: #fff; color: #fff; font-weight: 800; cursor: pointer; display: grid; place-items: center; padding: 0; }
-.circle.bad { border-color: var(--bad); }
+.circle.bad { border-color: var(--bad); } .ckmark.returned .circle { color: var(--bad); font-size: 16px; }
+.circle.abn { background: #e0a43a; border-color: #e0a43a; } .dot.abn { background: #e0a43a; }
+.circle.plain { color: #8a7563; } .ckmark.skipped .nm b { color: #8a7563; }
 .nm { border: 0; background: none; text-align: start; font: inherit; display: grid; gap: 2px; cursor: pointer; padding: 0; min-width: 0; }
 .nm small { color: var(--muted); }
 .go { border-color: var(--brand); color: var(--brand-dark); }
@@ -262,4 +456,34 @@ async function dropPhoto(id: number) {
 .ph img { width: 110px; height: 110px; object-fit: cover; border-radius: 10px; background: #f3ebdf; }
 .pp { position: relative; } .pp button { position: absolute; top: -6px; inset-inline-end: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: #2f1810; color: #fff; cursor: pointer; }
 label.btn { text-align: center; cursor: pointer; } label.btn.disabled { opacity: .5; pointer-events: none; }
+.seg2 { display: grid; grid-template-columns: 1fr 1fr; background: #efe7dc; border-radius: 10px; padding: 3px; }
+.seg2 button { border: 0; background: none; padding: 7px; border-radius: 8px; font: inherit; color: #6f5a4b; cursor: pointer; }
+.seg2 button.on { background: #fff; color: var(--brand-dark); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.chips2 { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ckatt { display: grid; gap: 6px; } .ckatt.late { border-inline-start: 4px solid var(--bad); } .ckatt.abnormal { border-inline-start: 4px solid #e0a43a; }
+.ckatt.missed { border-inline-start: 4px solid #7a1f16; }
+.ckwall2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ckph2 { border: 0; padding: 0; background: none; cursor: pointer; position: relative; }
+.ckph2 img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: #f3ebdf; display: block; }
+.ckph2 span { position: absolute; inset-inline-start: 6px; bottom: 6px; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; }
+.ckret { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 1px solid #efb4ab; background: #fdecea; color: #b42318; border-radius: 12px;
+  padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; text-align: start; }
+.ckback { display: grid; gap: 6px; border: 1px solid #efb4ab; background: #fdecea; color: #b42318; border-radius: 10px; padding: 10px; }
+.ph.sm img { width: 72px; height: 72px; }
+.numrow { display: flex; align-items: center; gap: 8px; }
+.numrow input { flex: 1; font-size: 24px; font-weight: 700; padding: 10px 12px; text-align: center; }
+.numrow input.out { border-color: var(--bad); color: var(--bad); background: #fdecea; }
+.numrow .unit { font-size: 18px; font-weight: 700; color: #6f5a4b; }
+.okrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.okrow button { padding: 14px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.okrow .okb.on { border-color: var(--ok); background: #e6f2e2; color: #2f7a2a; } .okrow .abb.on { border-color: #e0a43a; background: #fdf0d5; color: #a15c07; }
+.ckabn { display: grid; gap: 8px; border: 1px solid #e7c27a; background: #fff8e6; border-radius: 12px; padding: 12px; color: #6b3f05; }
+.fixes { display: flex; flex-wrap: wrap; gap: 6px; }
+.fixes button { padding: 7px 12px; border-radius: 999px; border: 1px solid #e6d9c7; background: #fff; font: inherit; cursor: pointer; }
+.fixes button.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 700; }
+.ckskip { display: grid; gap: 8px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.ckskip input { flex: 1; } .gap { gap: 8px; }
+.abnt { color: #a15c07; } .okc { color: #2f7a2a; }
+.deskqr { display: grid; justify-items: center; gap: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: 12px; text-align: center; }
+.deskqr img { width: 180px; height: 180px; }
 </style>

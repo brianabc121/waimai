@@ -165,8 +165,12 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 		// the daily checklists staff read on the workbench, in the store they
 		// were written in (docs/CHECKLIST_DESIGN.md §13)
 		{`SELECT id, '', 'checklist/' || id, name FROM checklists WHERE branch_id=$1 ORDER BY id`, []string{"checklist.name"}},
-		{`SELECT i.id, '', 'checklist/' || c.id, i.name, i.note FROM checklist_items i JOIN checklists c ON c.id = i.checklist_id
-			WHERE c.branch_id=$1 AND i.deleted_at IS NULL ORDER BY c.id, i.sort, i.id`, []string{"checklist_item.name", "checklist_item.note"}},
+		// an item's choices (what can be done about a number out of range,
+		// the reasons to skip it) go one a line
+		{`SELECT i.id, '', 'checklist/' || c.id, i.name, i.note, array_to_string(i.fixes, E'\n'), array_to_string(i.skip_reasons, E'\n')
+			FROM checklist_items i JOIN checklists c ON c.id = i.checklist_id
+			WHERE c.branch_id=$1 AND i.deleted_at IS NULL ORDER BY c.id, i.sort, i.id`,
+			[]string{"checklist_item.name", "checklist_item.note", "checklist_item.fixes", "checklist_item.skips"}},
 	}
 	for _, s := range steps {
 		if err := add(s.sql, s.fields...); err != nil {
