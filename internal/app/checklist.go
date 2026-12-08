@@ -34,7 +34,7 @@ const (
 
 // Item methods: how an item is proven (§5.4); scanning a code comes with the
 // third batch.
-var ckMethods = []string{"tick", "photo", "text", "number", "okfail"}
+var ckMethods = []string{"tick", "photo", "text", "number", "okfail", "scan"}
 
 // Limits of the second batch's item settings.
 const (
@@ -76,6 +76,9 @@ type ChecklistItem struct {
 	// it may be skipped, for one of these reasons or one written (§5.4)
 	Skippable   bool     `json:"skippable"`
 	SkipReasons []string `json:"skip_reasons"`
+	// ScanCode: a scan item's code, printed and stuck where it is done;
+	// made when it is saved (read only)
+	ScanCode string `json:"scan_code"`
 }
 
 // Checklist is what the owner writes.
@@ -174,14 +177,14 @@ func loadChecklists(ctx context.Context, q Querier, where string, args ...any) (
 	}
 	if err := rowsEach(ctx, q, `SELECT i.checklist_id, i.id, i.name, i.note, i.at_min, i.method, i.min_photos, i.max_photos,
 			i.album, i.selfie, ARRAY(SELECT r.id FROM checklist_refs r WHERE r.item_id = i.id ORDER BY r.sort, r.id),
-			i.unit, i.low, i.high, i.fixes, i.retest_min, i.tell_boss, i.skippable, i.skip_reasons
+			i.unit, i.low, i.high, i.fixes, i.retest_min, i.tell_boss, i.skippable, i.skip_reasons, COALESCE(i.scan_code, '')
 		FROM checklist_items i WHERE i.checklist_id = ANY($1) AND i.deleted_at IS NULL ORDER BY i.checklist_id, i.sort, i.id`,
 		[]any{ids}, func(r pgx.Rows) error {
 			var id int64
 			var it ChecklistItem
 			if err := r.Scan(&id, &it.ID, &it.Name, &it.Note, &it.AtMin, &it.Method, &it.MinPhotos, &it.MaxPhotos,
 				&it.Album, &it.Selfie, &it.Refs, &it.Unit, &it.Low, &it.High, &it.Fixes, &it.RetestMin, &it.TellBoss,
-				&it.Skippable, &it.SkipReasons); err != nil {
+				&it.Skippable, &it.SkipReasons, &it.ScanCode); err != nil {
 				return err
 			}
 			byID[id].Items = append(byID[id].Items, it)
@@ -750,6 +753,13 @@ func saveChecklistItems(ctx context.Context, tx pgx.Tx, id int64, branches []int
 			}
 		}
 		keep = append(keep, itemID)
+		// a scan item gets its code once; it keeps it when it changes, so
+		// that the code stuck on the wall still works if it comes back
+		if it.Method == "scan" {
+			if _, err := tx.Exec(ctx, `UPDATE checklist_items SET scan_code=$2 WHERE id=$1 AND scan_code IS NULL`, itemID, newScanCode()); err != nil {
+				return err
+			}
+		}
 		// the reference photos: uploaded to one of the checklist's stores,
 		// not yet on another item
 		if _, err := tx.Exec(ctx, `DELETE FROM checklist_refs WHERE item_id=$1 AND NOT (id = ANY($2))`, itemID, it.Refs); err != nil {
@@ -870,6 +880,8 @@ type ChecklistSettings struct {
 	// the owner gets the day's summary in the evening (§8.2)
 	KitchenBar *bool `json:"kitchen_bar"`
 	Summary    *bool `json:"summary"`
+	// AwayM: done farther than this from the store is "not in the store" (§10)
+	AwayM *int `json:"away_m"`
 }
 
 func (a *App) checklistPhotoDays(ctx context.Context, q Querier, branchID int64) (int, error) {
@@ -890,12 +902,12 @@ func (a *App) ChecklistSettings(ctx context.Context, branchID int64) (*Checklist
 		return nil, err
 	}
 	out := &ChecklistSettings{PhotoDays: days, Objects: a.uploadStore() != nil}
-	bar, sum := true, true
-	err = a.DB.QueryRow(ctx, `SELECT kitchen_bar, summary FROM checklist_settings WHERE branch_id=$1`, branchID).Scan(&bar, &sum)
+	bar, sum, away := true, true, ckAwayDefault
+	err = a.DB.QueryRow(ctx, `SELECT kitchen_bar, summary, away_m FROM checklist_settings WHERE branch_id=$1`, branchID).Scan(&bar, &sum, &away)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
-	out.KitchenBar, out.Summary = &bar, &sum
+	out.KitchenBar, out.Summary, out.AwayM = &bar, &sum, &away
 	return out, nil
 }
 
@@ -917,9 +929,15 @@ func (a *App) SaveChecklistSettings(ctx context.Context, u *User, branchID int64
 	if in.Summary == nil {
 		in.Summary = cur.Summary
 	}
-	if _, err := a.DB.Exec(ctx, `INSERT INTO checklist_settings (branch_id, photo_days, kitchen_bar, summary, updated_by) VALUES ($1,$2,$3,$4,$5)
-		ON CONFLICT (branch_id) DO UPDATE SET photo_days=$2, kitchen_bar=$3, summary=$4, updated_by=$5, updated_at=now()`,
-		branchID, in.PhotoDays, *in.KitchenBar, *in.Summary, u.ID); err != nil {
+	if in.AwayM == nil {
+		in.AwayM = cur.AwayM
+	}
+	if *in.AwayM < 50 || *in.AwayM > 5000 {
+		return nil, ErrValidation("50 to 5000 metres")
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO checklist_settings (branch_id, photo_days, kitchen_bar, summary, away_m, updated_by)
+		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (branch_id) DO UPDATE SET photo_days=$2, kitchen_bar=$3, summary=$4, away_m=$5,
+		updated_by=$6, updated_at=now()`, branchID, in.PhotoDays, *in.KitchenBar, *in.Summary, *in.AwayM, u.ID); err != nil {
 		return nil, err
 	}
 	return a.ChecklistSettings(ctx, branchID)

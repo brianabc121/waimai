@@ -8,14 +8,18 @@ import { sendFile } from '../../directUpload'
 import { t } from '../../i18n'
 import { shrink } from '../../photo'
 import { session } from '../../session'
-import { blankItem, ckError, hhmmToMin, minToHHMM, rangeText, whenText, type Checklist, type CkItem, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
+import QRCode from 'qrcode'
+import { blankItem, ckError, hhmmToMin, minToHHMM, rangeText, scanURL, whenText, type Checklist, type CkItem, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
 import LangsButton from '../LangsButton.vue'
 import './strings'
 import './strings2'
+import './strings3'
 
-const props = defineProps<{ list: Checklist; page: CkPage }>()
-const emit = defineEmits<{ close: []; saved: [c: Checklist]; changed: [] }>()
-const bid = session.branchId!
+// tpl: the platform's template editor (§16): no store, no person, no
+// reference photos; what is written goes back to the page as it is
+const props = defineProps<{ list: Checklist; page: CkPage; tpl?: boolean }>()
+const emit = defineEmits<{ close: []; saved: [c: Checklist]; changed: []; submit: [c: Checklist] }>()
+const bid = session.branchId ?? 0
 const base = `/merchant/branches/${bid}`
 const c = reactive<Checklist>(props.list)
 const error = ref('')
@@ -71,15 +75,34 @@ const itemClock = (it: CkItem) => it.at_min === null ? '' : minToHHMM(hhmmToMin(
 function setClock(it: CkItem, v: string) { it.at_min = v ? (hhmmToMin(v) - hhmmToMin(c.start_at) + 1440) % 1440 : null }
 function setAfter(it: CkItem, v: string) { it.at_min = v === '' ? null : Math.max(0, Math.min(1440, Number(v) || 0)) }
 const addItem = () => c.items.push(blankItem())
-const METHODS: CkMethod[] = ['tick', 'photo', 'text', 'number', 'okfail']
+const METHODS: CkMethod[] = ['tick', 'photo', 'text', 'number', 'okfail', 'scan']
 // the choices of an item, typed in one line: "调低温度、已报修"
 const words = (v: string) => [...new Set(v.split(/[,，、;；\n]+/).map(x => x.trim()).filter(Boolean))].slice(0, 6)
 function setNum(it: CkItem, end: 'low' | 'high', v: string) { it[end] = v.trim() === '' || isNaN(Number(v)) ? null : Number(v) }
 const hasRange = (it: CkItem) => it.low !== null || it.high !== null
-const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail'].includes(it.method) || !!it.note || it.skippable
+const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail', 'scan'].includes(it.method) || !!it.note || it.skippable
 const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= c.items.length) return; const [x] = c.items.splice(i, 1); c.items.splice(j, 0, x) }
 const dropItem = (i: number) => c.items.splice(i, 1)
 const open = ref<number | null>(null)
+// a scan item's code, printed and stuck where it is done (§5.4): scanned
+// with the phone's camera, it opens the workbench and does the item
+async function printScan(items: CkItem[]) {
+  const w = window.open('', '_blank')
+  if (!w) return
+  const cards = await Promise.all(items.filter(it => it.scan_code).map(async it => {
+    const img = await QRCode.toDataURL(scanURL(it.scan_code!), { width: 360, margin: 1 })
+    const esc = (x: string) => x.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!))
+    return `<div class="card"><h2>${esc(c.name)}</h2><img src="${img}" alt=""><h1>${esc(it.name)}</h1><p>${esc(t('dk.scan.print_hint'))}</p><code>${it.scan_code}</code></div>`
+  }))
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${t('dk.scan.print_title')}</title><style>
+    body{font-family:system-ui,-apple-system,"PingFang SC","Noto Sans",sans-serif;margin:0;padding:16px;display:flex;flex-wrap:wrap;gap:16px}
+    .card{width:300px;border:2px dashed #999;border-radius:12px;padding:16px;text-align:center;page-break-inside:avoid}
+    .card img{width:240px;height:240px}.card h1{font-size:22px;margin:6px 0}.card h2{font-size:14px;color:#666;margin:0 0 6px}
+    .card p{font-size:13px;color:#444;margin:4px 0}.card code{font-size:16px;letter-spacing:2px}</style></head><body>${cards.join('')}</body></html>`)
+  w.document.close()
+  setTimeout(() => w.print(), 300)
+}
+const scanItems = computed(() => c.items.filter(it => it.method === 'scan' && it.scan_code))
 function setMethod(it: CkItem, m: CkMethod) { it.method = m; if (m === 'photo') { it.min_photos ||= 1; it.max_photos = Math.max(it.max_photos || 1, it.min_photos) } if (m === 'number' || m === 'okfail') it.tell_boss = true }
 const order = computed(() => c.items.map((it, i) => ({ it, i })).sort((a, b) => (a.it.at_min ?? 9999) - (b.it.at_min ?? 9999) || a.i - b.i))
 
@@ -104,6 +127,7 @@ async function save() {
   error.value = ''; busy.value = true
   if (many.value === 'times') parseTimes()
   const body = { ...c, items: c.items.map(it => ({ ...it, name: it.name.trim() })).filter(it => it.name) }
+  if (props.tpl) { emit('submit', body); busy.value = false; return }
   try {
     const out = c.id ? await put<Checklist>(`${base}/checklists/${c.id}`, body) : await post<Checklist>(`${base}/checklists`, body)
     emit('saved', out)
@@ -122,8 +146,8 @@ async function remove() {
 <template>
   <div class="ckedit" data-testid="ck-editor">
     <div class="ox-head">
-      <div><p class="small muted crumb"><a href="#" @click.prevent="emit('close')">{{ t('dk.nav') }}</a> › {{ t('dk.tab.lists') }}</p>
-        <h1>{{ c.id ? t('dk.edit_title', { name: c.name }) : t('dk.new') }} <span v-if="c.id" class="ox-pill" :class="c.status === 'on' ? 'ok' : 'plain'">{{ t(c.status === 'on' ? 'dk.on' : 'dk.off') }}</span></h1></div>
+      <div><p class="small muted crumb"><a href="#" @click.prevent="emit('close')">{{ t(tpl ? 'ad.ckt.nav' : 'dk.nav') }}</a> › {{ t(tpl ? 'ad.ckt.edit' : 'dk.tab.lists') }}</p>
+        <h1>{{ tpl ? (list.name || t('ad.ckt.new')) : c.id ? t('dk.edit_title', { name: c.name }) : t('dk.new') }} <span v-if="c.id" class="ox-pill" :class="c.status === 'on' ? 'ok' : 'plain'">{{ t(c.status === 'on' ? 'dk.on' : 'dk.off') }}</span></h1></div>
       <div class="ox-acts">
         <button class="btn" @click="emit('close')">{{ t('cancel') }}</button>
         <button v-if="c.id" class="btn" data-act="toggle" @click="setOn(c.status !== 'on')">{{ t(c.status === 'on' ? 'dk.turn_off' : 'dk.turn_on') }}</button>
@@ -135,10 +159,11 @@ async function remove() {
 
     <div class="ckcols">
       <section class="ox-panel ckform">
+        <slot name="extra" />
         <div class="f"><span class="lb">{{ t('dk.f.name') }}</span>
           <div class="row nm"><select v-model="c.icon" class="ic" :aria-label="t('dk.f.icon')"><option value="">—</option><option v-for="i in ICONS" :key="i" :value="i">{{ i }}</option></select>
             <input v-model="c.name" maxlength="40" :placeholder="t('dk.f.name_ph')" data-testid="ck-name" />
-            <LangsButton v-if="c.name" small :base="base" :scope="c.id ? `checklist/${c.id}` : null" :name="c.name" /></div></div>
+            <LangsButton v-if="c.name && !tpl" small :base="base" :scope="c.id ? `checklist/${c.id}` : null" :name="c.name" /></div></div>
 
         <div class="f"><span class="lb">{{ t('dk.f.days') }}</span>
           <div class="ox-chips"><button v-for="d in ['daily', 'weekly', 'monthly', 'once']" :key="d" :class="{ on: c.days_kind === d }" :data-days="d"
@@ -178,7 +203,7 @@ async function remove() {
               <button :aria-label="t('dk.delete')" @click="c.targets.splice(i, 1)">×</button></span></div>
             <select v-model="adding" data-testid="ck-add-target"><option value="">＋ {{ t('dk.f.add_who') }}</option>
               <optgroup v-for="g in groups" :key="g" :label="t(g)"><option v-for="o in options.filter(x => x.group === g)" :key="o.key" :value="o.key">{{ o.label }}</option></optgroup></select>
-            <p class="small muted">{{ t('dk.f.who_hint') }}</p></div></div>
+            <p class="small muted">{{ t(tpl ? 'ad.ckt.who_hint' : 'dk.f.who_hint') }}</p></div></div>
 
         <div class="f"><span class="lb">{{ t('dk.f.split') }}</span>
           <div class="stack0">
@@ -202,7 +227,7 @@ async function remove() {
 
       <section class="ox-panel ckitems">
         <div class="ox-panel-h"><h2>{{ t('dk.f.items') }} <span class="n">{{ t('dk.items_sub', { n: c.items.length, p: photosNote }) }}</span></h2></div>
-        <div class="ithead small muted"><span>{{ fixedOnce ? t('dk.f.at') : t('dk.f.at_after') }}</span><span>{{ t('dk.f.method') }}</span><span>{{ t('dk.f.item') }}</span></div>
+        <div class="ithead small muted"><span>{{ fixedOnce ? t('dk.f.at') : t('dk.f.at_after') }}</span><span>{{ t('dk.f.item') }} · {{ t('dk.f.method') }}</span></div>
         <div v-for="(it, i) in c.items" :key="i" class="it" :class="{ on: open === i }" :data-item="i">
           <div class="itrow">
             <input v-if="fixedOnce" type="time" :value="itemClock(it)" class="at" :title="t('dk.f.at_hint')" @change="setClock(it, ($event.target as HTMLInputElement).value)" />
@@ -221,6 +246,12 @@ async function remove() {
               <select v-model.number="it.max_photos"><option v-for="n in [1, 2, 3].filter(n => n >= it.min_photos)" :key="n" :value="n">{{ n }}</option></select>
               <label class="chk"><input v-model="it.album" type="checkbox" /> {{ t('dk.album_ok') }}</label>
               <label class="chk"><input v-model="it.selfie" type="checkbox" /> {{ t('dk.f.selfie') }}</label>
+            </div>
+            <div v-if="it.method === 'scan'" class="row gap wrap small" data-testid="ck-scan">
+              <template v-if="it.scan_code"><span>{{ t('dk.scan.code_is') }} <code class="scode">{{ it.scan_code }}</code></span>
+                <button class="btn small" data-act="print-scan" @click="printScan([it])">{{ t('dk.scan.print') }}</button></template>
+              <span v-else-if="!tpl" class="muted">{{ t('dk.scan.after_save') }}</span>
+              <span class="muted">{{ t('dk.scan.hint') }}</span>
             </div>
             <div v-if="it.method === 'number'" class="row gap wrap small" data-testid="ck-range">
               <span>{{ t('dk.f.unit') }}</span><input v-model="it.unit" maxlength="10" class="num s" placeholder="°C" data-f="unit" />
@@ -243,7 +274,7 @@ async function remove() {
               <input v-if="it.skippable" :value="it.skip_reasons.join('、')" maxlength="200" class="grow" :placeholder="t('dk.f.skips_ph')" data-f="skips"
                 @change="it.skip_reasons = words(($event.target as HTMLInputElement).value)" />
             </div>
-            <div v-if="open === i || it.refs.length" class="refs">
+            <div v-if="!tpl && (open === i || it.refs.length)" class="refs">
               <span class="small muted">{{ t('dk.f.refs') }}</span>
               <span v-for="(r, k) in it.refs" :key="r" class="ref"><img :src="refs[r] || undefined" alt="" /><button :aria-label="t('dk.delete')" @click="it.refs.splice(k, 1)">×</button></span>
               <label v-if="it.refs.length < 3" class="btn small addref">＋<input type="file" accept="image/*" hidden @change="addRef(it, $event)" /></label>
@@ -251,6 +282,7 @@ async function remove() {
           </div>
         </div>
         <button class="btn block addit" data-testid="ck-add-item" @click="addItem">＋ {{ t('dk.f.add_item') }}</button>
+        <button v-if="scanItems.length > 1" class="btn block" @click="printScan(scanItems)">{{ t('dk.scan.print_all', { n: scanItems.length }) }}</button>
         <div class="ox-tip small">{{ t('dk.f.items_tip', { grace: c.grace_min }) }}</div>
       </section>
 
@@ -262,7 +294,7 @@ async function remove() {
             <span class="tm">{{ it.at_min === null ? '—' : fixedOnce ? itemClock(it) : '+' + it.at_min }}</span><i></i>
             <span class="grow">{{ it.name }}<small v-if="it.method !== 'tick'">{{ it.method === 'photo' ? t('dk.photos_n', { n: it.min_photos })
               : it.method === 'number' && hasRange(it) ? t('dk.f.range_is', { r: rangeText(it.low, it.high, it.unit) }) : t('dk.m.' + it.method) }}</small></span>
-            <span v-if="it.method !== 'tick'" class="act">{{ it.method === 'photo' ? t('dk.w.shoot') : it.method === 'text' ? t('dk.w.write') : it.method === 'number' ? t('dk.w.fill') : t('dk.w.answer') }}</span>
+            <span v-if="it.method !== 'tick'" class="act">{{ it.method === 'photo' ? t('dk.w.shoot') : it.method === 'text' ? t('dk.w.write') : it.method === 'number' ? t('dk.w.fill') : it.method === 'scan' ? t('dk.m.scan') : t('dk.w.answer') }}</span>
           </div>
         </div>
       </section>
@@ -290,19 +322,24 @@ async function remove() {
 .tgt button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 0 4px; font-weight: 700; }
 .wd { margin-top: 6px; }
 .bad { color: var(--bad); }
-.ithead { display: grid; grid-template-columns: 116px 230px 1fr; gap: 8px; padding: 0 4px 6px; }
+.ithead { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; padding: 0 4px 6px; }
 .it { border-bottom: 1px solid #f3ebdf; padding: 8px 4px; } .it.on { background: #fdf8f1; }
-.itrow { display: grid; grid-template-columns: 116px 230px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+/* the time, the name and its buttons on a line; the ways of proving it under the name */
+.itrow { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; grid-template-areas: "at name ops" ". meth meth"; gap: 6px 8px; align-items: center; }
+.itrow > .at { grid-area: at; } .itrow > .meth { grid-area: meth; } .itrow > .ops { grid-area: ops; }
+.itrow > input:not(.at) { grid-area: name; min-width: 0; }
 .at { width: 116px; }
-.meth { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--line); gap: 1px; }
-.meth button { flex: 1 0 auto; border: 0; background: #fff; font: inherit; font-size: 12.5px; padding: 5px 6px; cursor: pointer; color: #6f5a4b; white-space: nowrap; }
+.meth { display: flex; flex-wrap: wrap; justify-self: start; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--line); gap: 1px; }
+.meth button { flex: 0 0 auto; border: 0; background: #fff; font: inherit; font-size: 12.5px; padding: 5px 6px; cursor: pointer; color: #6f5a4b; white-space: nowrap; }
 .meth button.on.tick { background: #e6f2e2; color: #2f7a2a; font-weight: 700; } .meth button.on.photo { background: #fbe3df; color: #b42318; font-weight: 700; }
 .meth button.on.text { background: #efe9e1; color: #5b4636; font-weight: 700; }
 .meth button.on.number { background: #e4ecf8; color: #2556a8; font-weight: 700; } .meth button.on.okfail { background: #fdf0d5; color: #a15c07; font-weight: 700; }
+.meth button.on.scan { background: #e9e4f6; color: #5b3fa8; font-weight: 700; }
+.scode { font-size: 13px; letter-spacing: 1px; background: #f6f1ea; padding: 1px 6px; border-radius: 4px; }
 .stack1 { display: grid; gap: 4px; } .grow { flex: 1; min-width: 160px; }
 .ops { display: inline-flex; gap: 2px; } .ops button { border: 0; background: none; cursor: pointer; color: #8a7464; font-size: 15px; padding: 2px 5px; } .ops button.on { color: var(--brand); }
 .itmore { display: grid; gap: 8px; padding: 8px 0 0; padding-inline-start: 124px; }
-@media (max-width: 700px) { .itrow { grid-template-columns: 80px minmax(0, 1fr); } .itmore { padding-inline-start: 0; } .ithead { display: none; } }
+@media (max-width: 700px) { .itrow { grid-template-columns: 80px minmax(0, 1fr) auto; grid-template-areas: "at name ops" "meth meth meth"; } .at { width: 80px; } .itmore { padding-inline-start: 0; } .ithead { display: none; } }
 .refs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ref { position: relative; } .ref img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: #f3ebdf; display: block; }
 .ref button { position: absolute; top: -6px; inset-inline-end: -6px; border: 0; border-radius: 50%; width: 20px; height: 20px; background: #2f1810; color: #fff; cursor: pointer; line-height: 1; }

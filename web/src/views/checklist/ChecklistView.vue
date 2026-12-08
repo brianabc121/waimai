@@ -1,15 +1,20 @@
 <script setup lang="ts">
 // The back office's daily checklists (docs/CHECKLIST_DESIGN.md §9): today's
-// board, the checklists and their editor, the platform's templates (§5.5)
+// board, the checklists and their editor, the records and the numbers
+// (§9.3, §9.4), all stores at once (§9.5), the platform's templates (§5.5)
 // and the store's settings.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { t } from '../../i18n'
-import { can, session } from '../../session'
+import { can, officeRoles, session } from '../../session'
 import { blankItem, ckError, whenText, whoText, type Checklist, type CkPage, type CkSettings, type CkTemplate, type PostName } from '../../checklist'
 import ChecklistBoard from './ChecklistBoard.vue'
 import ChecklistEditor from './ChecklistEditor.vue'
+import CkRecords from './CkRecords.vue'
+import CkStats from './CkStats.vue'
+import CkStores from './CkStores.vue'
+import './strings3'
 import '../../officeStrings'
 import './strings'
 import './strings2'
@@ -17,7 +22,7 @@ import './strings2'
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 const route = useRoute()
-type Tab = 'today' | 'lists' | 'templates' | 'settings'
+type Tab = 'today' | 'lists' | 'records' | 'stats' | 'templates' | 'settings'
 const tab = ref<Tab>('today')
 const page = ref<CkPage | null>(null)
 const error = ref('')
@@ -32,7 +37,11 @@ onMounted(async () => {
   await load()
   const q = route.query.tab
   if ((q === 'templates' || q === 'lists' || q === 'settings') && (q === 'lists' || manage.value)) open(q)
+  if (q === 'records' || q === 'stats') open(q)
 })
+// several stores: "today" and the numbers of all of them in one table (§9.5)
+const multi = computed(() => officeRoles().length > 1)
+const allStores = ref(false)
 
 function blank(): Checklist {
   return { id: 0, branch_id: bid, name: '', icon: '', status: 'on', split: 'shared', days_kind: 'daily', weekdays: [], monthdays: [], once_day: '',
@@ -71,17 +80,17 @@ function useTemplate(x: CkTemplate) {
 const tplWho = (x: CkTemplate) => whoText(x.list, page.value?.staff ?? []) || t('dk.who.all')
 
 // ---- settings: how long photos are kept, the kitchen bar, the evening summary, the store's other posts ----
-const photoDays = ref(90), objects = ref(true), kitchenBar = ref(true), summary = ref(true)
+const photoDays = ref(90), objects = ref(true), kitchenBar = ref(true), summary = ref(true), awayM = ref(300)
 async function loadSettings() {
   try {
     const s = await get<CkSettings>(`${base}/checklist-settings`)
-    photoDays.value = s.photo_days; objects.value = s.objects; kitchenBar.value = s.kitchen_bar; summary.value = s.summary
+    photoDays.value = s.photo_days; objects.value = s.objects; kitchenBar.value = s.kitchen_bar; summary.value = s.summary; awayM.value = s.away_m
   } catch (e) { error.value = ckError(e) }
 }
 async function saveSettings(body: Partial<CkSettings>) {
   try {
     const s = await put<CkSettings>(`${base}/checklist-settings`, body)
-    photoDays.value = s.photo_days; kitchenBar.value = s.kitchen_bar; summary.value = s.summary; notice.value = t('dk.set.saved')
+    photoDays.value = s.photo_days; kitchenBar.value = s.kitchen_bar; summary.value = s.summary; awayM.value = s.away_m; notice.value = t('dk.set.saved')
   } catch (e) { error.value = ckError(e) }
 }
 const saveDays = (d: number) => saveSettings({ photo_days: d })
@@ -120,13 +129,21 @@ function open(which: Tab) {
         <nav class="ox-tabs">
           <button :class="{ on: tab === 'today' }" data-tab="today" @click="open('today')">{{ t('dk.tab.today') }}</button>
           <button :class="{ on: tab === 'lists' }" data-tab="lists" @click="open('lists')">{{ t('dk.tab.lists') }} <span class="n muted">{{ lists.length }}</span></button>
+          <button :class="{ on: tab === 'records' }" data-tab="records" @click="open('records')">{{ t('dk.tab.records') }}</button>
+          <button :class="{ on: tab === 'stats' }" data-tab="stats" @click="open('stats')">{{ t('dk.tab.stats') }}</button>
           <button v-if="manage" :class="{ on: tab === 'templates' }" data-tab="templates" @click="open('templates')">{{ t('dk.tab.templates') }}</button>
           <button v-if="manage" :class="{ on: tab === 'settings' }" data-tab="settings" @click="open('settings')">{{ t('dk.tab.settings') }}</button>
         </nav>
         <div v-if="error" class="banner bad" data-testid="ck-error">{{ error }}</div>
         <div v-if="notice" class="banner ok" data-testid="ck-notice">{{ notice }}</div>
 
-        <ChecklistBoard v-if="tab === 'today'" :staff="page?.staff ?? []" :manage="manage" @new="manage ? open('templates') : undefined" />
+        <div v-if="multi && (tab === 'today' || tab === 'stats')" class="ox-chips scope" data-testid="ck-scope">
+          <button :class="{ on: !allStores }" data-scope="here" @click="allStores = false">{{ t('dk.st2.here') }}</button>
+          <button :class="{ on: allStores }" data-scope="all" @click="allStores = true">{{ t('dk.st2.all') }}</button></div>
+        <CkStores v-if="allStores && multi && (tab === 'today' || tab === 'stats')" @here="allStores = false" />
+        <ChecklistBoard v-else-if="tab === 'today'" :staff="page?.staff ?? []" :manage="manage" @new="manage ? open('templates') : undefined" />
+        <CkRecords v-else-if="tab === 'records'" :manage="manage" />
+        <CkStats v-else-if="tab === 'stats'" />
 
         <section v-else-if="tab === 'templates'" class="stack tpls" data-testid="ck-templates">
           <p class="small muted">{{ t('dk.tpl.hint') }}</p>
@@ -185,6 +202,9 @@ function open(which: Tab) {
               <span><b>{{ t('dk.set.kitchen') }}</b><br /><span class="small muted">{{ t('dk.set.kitchen_hint') }}</span></span></label>
             <label class="chk setrow"><input type="checkbox" :checked="summary" data-set="summary" @change="saveSettings({ summary: ($event.target as HTMLInputElement).checked })" />
               <span><b>{{ t('dk.set.summary') }}</b><br /><span class="small muted">{{ t('dk.set.summary_hint') }}</span></span></label>
+            <label class="setrow away"><span><b>{{ t('dk.set.away') }}</b><br /><span class="small muted">{{ t('dk.set.away_hint') }}</span></span>
+              <span class="row gap"><input type="number" min="50" max="5000" step="50" :value="awayM" class="num" data-set="away_m"
+                @change="saveSettings({ away_m: Number(($event.target as HTMLInputElement).value) })" /> {{ t('dk.set.metres') }}</span></label>
           </div>
           <div class="ox-panel" data-testid="ck-posts">
             <div class="ox-panel-h"><h2>{{ t('dk.post.title') }}</h2></div>
@@ -220,4 +240,7 @@ function open(which: Tab) {
 .tpl .btn { justify-self: start; }
 .setrow { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid #f0e6d8; }
 .setrow input { margin-top: 3px; }
+.setrow.away { justify-content: space-between; align-items: center; }
+.setrow.away input { width: 90px; margin: 0; }
+.scope { margin: -4px 0 2px; }
 </style>

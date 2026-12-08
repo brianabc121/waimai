@@ -5,7 +5,7 @@
 // store, the name and the time burnt in. A manager also sees the whole store
 // (mockup 09). The back office's "我的清单" drawer shows it too (desk: no
 // position, and photos are taken on the phone, §7.5).
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import QRCode from 'qrcode'
 import { blob, del, get, post } from '../../api'
 import { sendFile } from '../../directUpload'
@@ -15,13 +15,15 @@ import { useLive } from '../../live'
 import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, withUnit, type CkBoard, type CkMark, type CkRun, type WorkDay } from '../../checklist'
 import { here } from './duty'
 import { watermark } from './proofPhoto'
+import { ckQueue, ownCkQueue, queueMark, queuedIn, sendCkQueue } from './ckOffline'
 import { dayOf, weekday } from '../staff/time'
 import CkReview from '../checklist/CkReview.vue'
 import './strings'
 import '../checklist/strings'
 import '../checklist/strings2'
+import '../checklist/strings3'
 
-const props = defineProps<{ active: boolean; openRun?: number | null; openMark?: number | null; desk?: boolean }>()
+const props = defineProps<{ active: boolean; openRun?: number | null; openMark?: number | null; desk?: boolean; scan?: string | null }>()
 const emit = defineEmits<{ count: [n: number, late: number, next: string | null]; any: [yes: boolean] }>()
 const via = props.desk ? '&via=desk' : ''
 const bid = session.branchId!
@@ -42,6 +44,7 @@ const store = ref<CkBoard | null>(null)
 async function load() {
   const d = await get<WorkDay>(`/work/checklists?branch=${bid}&lang=${locale.value}`)
   day.value = d
+  if (!props.desk && ckQueue.ops.length) void flush()
   if (boss && (view.value === 'store' || !store.value)) store.value = await get<CkBoard>(`/merchant/branches/${bid}/checklists/today`).catch(() => store.value)
   emit('count', d.left, d.late, d.next_due); emit('any', d.any || d.runs.length > 0 || !!store.value?.any)
   if (run.value) {
@@ -59,6 +62,7 @@ async function openRun(id: number, quiet = false, mark: number | null = null) {
   if (!id) return
   try {
     const r = await get<CkRun>(`/work/checklist-runs/${id}?lang=${locale.value}`)
+    overlayQueued(r)
     run.value = r; view.value = 'mine'
     if (sheet.value) sheet.value = r.marks?.find(m => m.id === sheet.value!.id) ?? null
     const m = mark ? r.marks?.find(x => x.id === mark) : null
@@ -98,19 +102,19 @@ const markSub = (m: CkMark) => {
   if (m.status === 'skipped') return m.text ? t('dk.skip_why', { why: m.text }) : t('dk.st.skipped')
   if (m.done_at) {
     const said = answerText(m)
-    return `${m.done_by_name} ${hhmm(m.done_at, tz.value)}${m.late_min ? ' · ' + t('dk.late_n', { n: m.late_min }) : ''}${m.photos.length ? ' · ' + t('dk.w.photos_n', { n: m.photos.length }) : ''}${said ? ' · ' + said : ''}`
+    return `${m.done_by_name} ${hhmm(m.done_at, tz.value)}${m.late_min ? ' · ' + t('dk.late_n', { n: m.late_min }) : ''}${m.photos.length ? ' · ' + t('dk.w.photos_n', { n: m.photos.length }) : ''}${said ? ' · ' + said : ''}${m.offline ? ' · ' + t('dk.flag.offline') : ''}${m.watched ? ' · ' + t('dk.watched') : ''}`
   }
   if (m.state === 'missed') return t('dk.st.missed')
   const how = m.method === 'photo' ? `${t('dk.photos_n', { n: m.min_photos })} · ${t(m.album ? 'dk.album_ok' : 'dk.live_only')}`
     : m.method === 'text' ? t('dk.m.text') : m.method === 'number' ? (rangeText(m.low, m.high, m.unit) ? t('dk.w.normal', { r: rangeText(m.low, m.high, m.unit) }) : t('dk.m.number'))
-      : m.method === 'okfail' ? t('dk.m.okfail') : t('dk.w.tap_circle')
+      : m.method === 'okfail' ? t('dk.m.okfail') : m.method === 'scan' ? t('dk.w.scan_sub') : t('dk.w.tap_circle')
   return m.state === 'late' ? `${t('dk.st.late')} · ${how}` : m.at_time && m.state === 'soon' ? `${t('dk.w.time_now')} · ${how}` : how
 }
 // an item sent back: who and why, and the redo waiting for it
 const returnedOf = (m: CkMark) => m.redo_of ? run.value?.marks?.find(x => x.id === m.redo_of) ?? null : null
 const returned = computed(() => (run.value?.marks ?? []).filter(m => m.redo_of && m.status !== 'done' && m.status !== 'skipped'))
 const actLabel = (m: CkMark) => m.method === 'photo' ? (m.redo_of ? t('dk.w.reshoot') : t('dk.w.shoot')) : m.method === 'number' ? t('dk.w.fill')
-  : m.method === 'okfail' ? t('dk.w.answer') : t('dk.w.write')
+  : m.method === 'okfail' ? t('dk.w.answer') : m.method === 'scan' ? t('dk.m.scan') : t('dk.w.write')
 async function act(fn: () => Promise<CkRun>) {
   busy.value = true; error.value = ''
   try { run.value = await fn(); if (sheet.value) sheet.value = run.value.marks?.find(m => m.id === sheet.value!.id) ?? null; void load() } catch (e) { error.value = ckError(e) }
@@ -118,9 +122,51 @@ async function act(fn: () => Promise<CkRun>) {
 }
 async function done(m: CkMark, line = '', extra: Record<string, unknown> = {}) {
   const pos = props.desk ? {} as { lat?: number; lng?: number } : await here()
-  await act(() => post<CkRun>(`/work/checklist-marks/${m.id}?lang=${locale.value}${via}`, { text: line, pos: pos.lat !== undefined ? [pos.lat, pos.lng] : null, ...extra }))
+  const body = { text: line, pos: pos.lat !== undefined ? [pos.lat, pos.lng] : null, ...extra }
+  busy.value = true; error.value = ''
+  try {
+    run.value = await post<CkRun>(`/work/checklist-marks/${m.id}?lang=${locale.value}${via}`, body)
+    if (sheet.value) sheet.value = run.value.marks?.find(x => x.id === sheet.value!.id) ?? null
+    void load()
+  } catch (e) {
+    // no signal: kept on the phone and sent later with this time (§7.7); photos need signal
+    if (!props.desk && (e as { code?: string }).code === 'NETWORK' && m.method !== 'photo' && m.method !== 'scan' && run.value) {
+      queueMark(run.value.id, m.id, markName(m), body)
+      overlayQueued(run.value)
+      offlineNote.value = t('dk.w.offline_kept')
+    } else error.value = ckError(e)
+  }
+  busy.value = false
   if (!error.value) { sheet.value = null; text.value = '' }
 }
+
+// ---- offline (§7.7) ----
+const offlineNote = ref('')
+if (!props.desk) ownCkQueue(session.user?.id ?? 0)
+// an item waiting to be sent shows as done on this phone
+function overlayQueued(r: CkRun) {
+  const q = queuedIn(r.id)
+  if (!q.size) return
+  for (const m of r.marks ?? []) {
+    if (!q.has(m.id) || m.status === 'done') continue
+    m.status = 'done'; m.state = 'done'; m.offline = true
+    m.done_by_name = session.user?.display_name ?? ''; m.done_at = new Date().toISOString()
+    r.done++
+  }
+}
+let flushing = false
+async function flush() {
+  if (flushing) return
+  flushing = true
+  try {
+    const rejected = await sendCkQueue()
+    if (rejected.length) error.value = t('dk.w.offline_refused', { name: rejected[0].no, why: ckError({ code: rejected[0].code, message: rejected[0].message }) })
+    if (!queuedIn(run.value?.id ?? 0).size) offlineNote.value = ''
+  } finally { flushing = false }
+}
+const onOnline = () => { void flush().then(() => refreshNow()) }
+window.addEventListener('online', onOnline)
+onBeforeUnmount(() => window.removeEventListener('online', onOnline))
 const undo = (m: CkMark) => act(() => del<CkRun>(`/work/checklist-marks/${m.id}?lang=${locale.value}`))
 
 // a number, ok or not (§7.4): out of range or "not ok" needs what was done about it
@@ -198,8 +244,10 @@ async function shoot(e: Event, album: boolean) {
   try {
     const taken = new Date()
     const stamp = `${dayOf(taken.getTime(), tz.value)} ${hhmm(taken.toISOString(), tz.value)}`
-    const photo = await watermark(f, [`${day.value.store} · ${session.user?.display_name ?? ''}`, `${stamp} · ${r.name} · ${m.name}`])
-    await sendFile(`/work/checklist-marks/${m.id}/photos?taken_at=${encodeURIComponent(taken.toISOString())}${album ? '&album=1' : ''}`, 'checklist_photo', photo)
+    const { photo, hash } = await watermark(f, [`${day.value.store} · ${session.user?.display_name ?? ''}`, `${stamp} · ${r.name} · ${m.name}`])
+    // when the picture itself was shot (an old one picked instead of taken now is flagged, §10)
+    const shot = (f as File).lastModified ? `&shot_at=${encodeURIComponent(new Date((f as File).lastModified).toISOString())}` : ''
+    await sendFile(`/work/checklist-marks/${m.id}/photos?taken_at=${encodeURIComponent(taken.toISOString())}${album ? '&album=1' : ''}${shot}&ph=${hash}`, 'checklist_photo', photo)
     await openRun(r.id, true)
   } catch (err) { error.value = ckError(err) }
   busy.value = false
@@ -238,6 +286,60 @@ function lookAt(runID: number, markID: number) {
 async function looked(note: string) { looking.value = null; notice.value = note; await showStore() }
 const storeWho = (r: CkRun) => (r.user_id ? [r.user_id] : r.assignees).map(id => store.value?.people.find(p => p.id === id)?.name).filter(Boolean).join('、')
 
+// ---- scanning the code where an item is done (§5.4) ----
+const scanNote = ref('')
+async function doScan(code: string) {
+  code = code.trim().toUpperCase()
+  if (!code || props.desk) return
+  busy.value = true; error.value = ''; scanNote.value = ''
+  try {
+    const pos = await here()
+    const x = await post<{ run_id: number; mark_id: number }>(`/work/checklist-scan?branch=${bid}`, { code, pos: pos.lat !== undefined ? [pos.lat, pos.lng] : null })
+    sheet.value = null
+    await openRun(x.run_id, true)
+    const m = run.value?.marks?.find(y => y.id === x.mark_id)
+    scanNote.value = t('dk.w.scanned', { name: m ? markName(m) : '' })
+    void load()
+  } catch (e) { error.value = ckError(e) }
+  busy.value = false
+  // the code was done: a reload does not do it again
+  if (location.search.includes('scan=')) history.replaceState(history.state, '', location.pathname + '?tab=checklist')
+}
+watch(() => props.scan, c => { if (c) void doScan(c) }, { immediate: true })
+const typed = ref('')
+// the phone's own reader where the browser has one; else the camera app opens the link
+const canDetect = typeof window !== 'undefined' && 'BarcodeDetector' in window
+const scanning = ref(false)
+const video = ref<HTMLVideoElement | null>(null)
+let stream: MediaStream | null = null
+let looking4 = false
+const codeOf = (raw: string) => { try { return new URL(raw).searchParams.get('scan') } catch { return /^[A-Z0-9]{8}$/i.test(raw.trim()) ? raw.trim() : null } }
+async function startScan() {
+  error.value = ''
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+    scanning.value = true
+    await nextTick()
+    if (!video.value) return stopScan()
+    video.value.srcObject = stream
+    await video.value.play()
+    const det = new (window as unknown as { BarcodeDetector: new (o: object) => { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> } }).BarcodeDetector({ formats: ['qr_code'] })
+    looking4 = true
+    while (looking4 && video.value) {
+      const found = await det.detect(video.value).catch(() => [])
+      const code = found.length ? codeOf(found[0].rawValue) : null
+      if (code) { stopScan(); await doScan(code); return }
+      await new Promise(r => setTimeout(r, 300))
+    }
+  } catch { error.value = t('dk.w.scan_no_camera'); stopScan() }
+}
+function stopScan() {
+  looking4 = false; scanning.value = false
+  for (const tr of stream?.getTracks() ?? []) tr.stop()
+  stream = null
+}
+onBeforeUnmount(stopScan)
+
 async function dropPhoto(id: number) {
   if (!run.value) return
   try { await del(`/work/checklist-photos/${id}`); await openRun(run.value.id, true) } catch (e) { error.value = ckError(e) }
@@ -259,6 +361,8 @@ async function dropPhoto(id: number) {
         <button v-for="m in returned" :key="'rb' + m.id" class="ckret" data-testid="ck-returned" @click="openSheet(m)">
           <span>↺ {{ t('dk.sent_back', { who: returnedOf(m)?.review_by ?? '', why: m.name }) }}</span><b>{{ t('dk.w.before_at', { at: hhmm(m.due_at, tz) }) }}</b></button>
         <div v-if="error && !sheet" class="banner bad small" data-testid="ck-work-error">{{ error }}</div>
+        <div v-if="scanNote" class="banner ok small" data-testid="ck-scanned">{{ scanNote }}</div>
+        <div v-if="offlineNote" class="banner warn small" data-testid="ck-offline">{{ offlineNote }}</div>
         <div class="card ckmarks">
           <div v-for="m in marks" :key="m.id" class="ckmark" :class="m.state" :data-mark="m.name" :data-state="m.state">
             <span class="tm" :class="{ none: !m.at_time }">{{ m.at_time ? hhmm(m.at_time, tz) : '—' }}</span>
@@ -323,6 +427,7 @@ async function dropPhoto(id: number) {
       <button v-if="day && day.left && firstOpen" class="ckbanner" :class="{ late: day.late }" data-testid="ck-banner" @click="openRun(firstOpen.id)">
         <span>{{ day.late ? t('dk.w.banner_late', { n: day.left, late: day.late }) : t('dk.w.banner', { n: day.left, at: hhmm(day.next_due, tz) }) }}</span><span>{{ t('dk.w.go') }} <span class="rtl-flip">›</span></span></button>
       <div v-if="error" class="banner bad small">{{ error }}</div>
+      <div v-if="ckQueue.ops.length && !desk" class="banner warn small" data-testid="ck-queued">{{ t('dk.w.queued_n', { n: ckQueue.ops.length }) }}</div>
       <div v-if="day && !day.runs.length" class="card center muted" data-testid="ck-none">{{ day.any ? t('dk.w.none_today') : t('dk.w.none') }}</div>
       <div v-if="day" class="cktl">
         <template v-for="(r, i) in day.runs" :key="r.id || 'p' + r.checklist_id + '-' + r.seq">
@@ -394,6 +499,16 @@ async function dropPhoto(id: number) {
               </div>
               <button class="btn primary block big" :disabled="!canFinish" data-testid="ck-done" @click="finish(sheet)">{{ t('dk.w.finish') }}</button>
             </template>
+            <template v-else-if="sheet.method === 'scan'">
+              <div class="ckscan small" data-testid="ck-scan-hint">▦ {{ t(desk ? 'dk.w.scan_desk' : 'dk.w.scan_hint') }}</div>
+              <template v-if="!desk">
+                <button v-if="canDetect && !scanning" class="btn primary block big" :disabled="busy" data-testid="ck-scan-now" @click="startScan">{{ t('dk.w.scan_now') }}</button>
+                <div v-if="scanning" class="scanbox"><video ref="video" playsinline muted></video>
+                  <button class="btn block" @click="stopScan">{{ t('dk.w.scan_stop') }}</button></div>
+                <form class="row gap" @submit.prevent="doScan(typed)"><input v-model="typed" maxlength="8" autocapitalize="characters" :placeholder="t('dk.w.scan_code_ph')" data-testid="ck-scan-code" />
+                  <button class="btn" :disabled="busy || typed.trim().length !== 8" data-testid="ck-scan-ok">{{ t('dk.w.scan_ok') }}</button></form>
+              </template>
+            </template>
             <button v-else class="btn primary block big" :disabled="busy" data-testid="ck-done" @click="done(sheet)">{{ t('dk.w.finish') }}</button>
             <template v-if="sheet.skippable">
               <button v-if="!skipping" class="btn link small" data-testid="ck-skip" @click="skipping = true">{{ t('dk.w.skip') }}</button>
@@ -417,6 +532,9 @@ async function dropPhoto(id: number) {
 </template>
 
 <style scoped>
+.ckscan { background: #f6f1ea; border-radius: 10px; padding: 10px 12px; color: #5b4636; }
+.scanbox { display: grid; gap: 8px; }
+.scanbox video { width: 100%; max-height: 50vh; border-radius: 10px; background: #000; object-fit: cover; }
 .ckw .bar { height: 6px; background: #efe7dc; border-radius: 99px; overflow: hidden; margin: 8px 0 4px; }
 .ckw .bar i { display: block; height: 100%; background: var(--ok); border-radius: 99px; }
 .ckday { display: grid; gap: 2px; }

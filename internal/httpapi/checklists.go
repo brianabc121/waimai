@@ -343,7 +343,8 @@ func (s *Server) undoChecklistMark(c *gin.Context) {
 
 // addChecklistPhoto takes one photo of an item: the JPEG as the body, or
 // ?upload= when it went straight to the object store. ?taken_at= is the
-// phone's clock when it was taken, ?album=1 that it came from the album.
+// phone's clock when it was taken, ?album=1 that it came from the album,
+// ?shot_at= the picture file's own time, ?ph= its perceptual hash.
 func (s *Server) addChecklistPhoto(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {
@@ -359,8 +360,22 @@ func (s *Server) addChecklistPhoto(c *gin.Context) {
 			taken = &t
 		}
 	}
-	album, _ := strconv.ParseBool(c.Query("album"))
-	pid, err := s.App.AddChecklistPhoto(c, currentUser(c), id, up, taken, album, time.Now())
+	meta := app.CkPhotoMeta{TakenAt: taken}
+	meta.Album, _ = strconv.ParseBool(c.Query("album"))
+	// when the picture itself was shot (the file's time), and its
+	// perceptual hash, 16 hex digits (docs/CHECKLIST_DESIGN.md §10)
+	if v := c.Query("shot_at"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			meta.ShotAt = &t
+		}
+	}
+	if v := c.Query("ph"); len(v) == 16 {
+		if h, err := strconv.ParseUint(v, 16, 64); err == nil {
+			x := int64(h)
+			meta.PHash = &x
+		}
+	}
+	pid, err := s.App.AddChecklistPhotoMeta(c, currentUser(c), id, up, meta, time.Now())
 	if err != nil {
 		fail(c, err)
 		return

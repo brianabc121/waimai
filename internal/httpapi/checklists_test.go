@@ -2,10 +2,13 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 )
 
 // The daily checklists over HTTP (docs/CHECKLIST_DESIGN.md §17.2): the owner
@@ -249,5 +252,102 @@ func TestChecklistChecksOverHTTP(t *testing.T) {
 	// the store's other settings
 	if s := owner.want(200, "", "PUT", base+"/checklist-settings", map[string]any{"kitchen_bar": false}); s["kitchen_bar"] != false || s["summary"] != true {
 		t.Fatalf("settings: %v", s)
+	}
+}
+
+func TestChecklistRecordsOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	list := map[string]any{"name": "后门巡查", "status": "on", "split": "shared", "days_kind": "daily",
+		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 0, "grace_min": 10,
+		"branches": []int64{f.branchID}, "targets": []map[string]any{{"kind": "all"}},
+		"items": []map[string]any{{"name": "后门锁好", "method": "scan"}, {"name": "关灯", "method": "tick"}}}
+	c := owner.want(200, "", "POST", base+"/checklists", list)
+	code := c["items"].([]any)[0].(map[string]any)["scan_code"].(string)
+	if len(code) != 8 {
+		t.Fatalf("scan code: %v", c["items"])
+	}
+	day := kitchen.want(200, "", "GET", fmt.Sprintf("/work/checklists?branch=%d", f.branchID), nil)
+	runID := day["runs"].([]any)[0].(map[string]any)["id"]
+	run := kitchen.want(200, "", "GET", fmt.Sprintf("/work/checklist-runs/%v", runID), nil)
+	tick := run["marks"].([]any)[1].(map[string]any)["id"]
+	// the scanned code does the item; a code of no store's item is not found
+	kitchen.want(422, "VALIDATION", "POST", "/work/checklist-scan", map[string]any{"code": code})
+	kitchen.want(404, "NOT_FOUND", "POST", fmt.Sprintf("/work/checklist-scan?branch=%d", f.branchID), map[string]any{"code": "ZZZZZZZZ"})
+	s := kitchen.want(200, "", "POST", fmt.Sprintf("/work/checklist-scan?branch=%d", f.branchID), map[string]any{"code": code, "pos": []float64{14.55, 121.02}})
+	if s["run_id"] != runID {
+		t.Fatalf("scanned: %v", s)
+	}
+	kitchen.want(404, "NOTHING_TO_SCAN", "POST", fmt.Sprintf("/work/checklist-scan?branch=%d", f.branchID), map[string]any{"code": code})
+	// done offline a minute ago, without a position: the person does not see the flags
+	at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	r := kitchen.want(200, "", "POST", fmt.Sprintf("/work/checklist-marks/%v", tick), map[string]any{"offline": true, "at": at})
+	m := r["marks"].([]any)[1].(map[string]any)
+	if m["offline"] != true || m["flags"] != nil || m["watched"] != true {
+		t.Fatalf("offline: %v", m)
+	}
+	kitchen.want(422, "OFFLINE_TOO_OLD", "POST", fmt.Sprintf("/work/checklist-marks/%v", tick), map[string]any{"offline": true,
+		"at": time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)})
+
+	// the records, one time, the photo wall, the numbers: for who sees the checklists
+	desk.want(403, "FORBIDDEN", "GET", base+"/checklists/records", nil)
+	desk.want(403, "FORBIDDEN", "GET", base+"/checklists/stats", nil)
+	desk.want(403, "FORBIDDEN", "GET", fmt.Sprintf("%s/checklist-runs/%v", base, runID), nil)
+	recs := owner.want(200, "", "GET", base+"/checklists/records?state=offline", nil)
+	if rs := recs["records"].([]any); len(rs) != 1 || rs[0].(map[string]any)["offline"] != 1.0 || rs[0].(map[string]any)["flagged"] != 1.0 {
+		t.Fatalf("records: %v", recs)
+	}
+	owner.want(422, "VALIDATION", "GET", base+"/checklists/records?state=nope", nil)
+	one := owner.want(200, "", "GET", fmt.Sprintf("%s/checklist-runs/%v", base, runID), nil)
+	if fl := one["marks"].([]any)[1].(map[string]any)["flags"].([]any); len(fl) != 2 || fl[0] != "no_pos" || fl[1] != "offline" {
+		t.Fatalf("the manager sees the flags: %v", fl)
+	}
+	if w := owner.want(200, "", "GET", base+"/checklists/wall", nil); len(w["photos"].([]any)) != 0 {
+		t.Fatalf("wall: %v", w)
+	}
+	if st := owner.want(200, "", "GET", base+"/checklists/stats", nil); len(st["days"].([]any)) != 7 {
+		t.Fatalf("stats: %v", st)
+	}
+	status, hdr, body := owner.raw(base + "/checklists/records?format=xlsx&lang=zh")
+	if status != 200 || !strings.Contains(hdr.Get("Content-Disposition"), ".xlsx") {
+		t.Fatalf("export: %d %v", status, hdr)
+	}
+	if _, sh := sheets(t, body); !strings.Contains(sh[0], "后门锁好") || !strings.Contains(sh[0], "离线补交") || !strings.Contains(sh[0], "照片链接") {
+		t.Fatalf("export: %s", sh[0])
+	}
+	// several stores
+	if st := owner.want(200, "", "GET", "/merchant/checklists/stores", nil); len(st["stores"].([]any)) != 1 {
+		t.Fatalf("stores: %v", st)
+	}
+	if st := desk.want(200, "", "GET", "/merchant/checklists/stores", nil); len(st["stores"].([]any)) != 0 {
+		t.Fatalf("an order taker's stores: %v", st)
+	}
+	// the store's setting of "not in the store"
+	owner.want(422, "VALIDATION", "PUT", base+"/checklist-settings", map[string]any{"away_m": 10})
+	if s := owner.want(200, "", "PUT", base+"/checklist-settings", map[string]any{"away_m": 500}); s["away_m"] != 500.0 {
+		t.Fatalf("away: %v", s)
+	}
+
+	// the platform's templates
+	admin := adminLogin(t, "admin-test")
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/checklist-templates", nil)
+	tpls := admin.want(200, "", "GET", "/admin/checklist-templates", nil)["templates"].([]any)
+	if len(tpls) < 15 {
+		t.Fatalf("templates: %d", len(tpls))
+	}
+	key := admin.want(200, "", "POST", "/admin/checklist-templates", map[string]any{"kind": "retail", "list": list})["key"].(string)
+	if tp := owner.want(200, "", "GET", base+"/checklist-templates", nil); !strings.Contains(fmt.Sprint(tp), key) {
+		t.Fatalf("offered: %v", key)
+	}
+	admin.want(200, "", "DELETE", "/admin/checklist-templates/"+key, nil)
+	admin.want(404, "NOT_FOUND", "PUT", "/admin/checklist-templates/"+key, map[string]any{"kind": "retail", "list": list})
+	// the store's line on the platform
+	var merchantID int64
+	if err := a.DB.QueryRow(context.Background(), `SELECT merchant_id FROM branches WHERE id=$1`, f.branchID).Scan(&merchantID); err != nil {
+		t.Fatal(err)
+	}
+	if b := admin.want(200, "", "GET", fmt.Sprintf("/admin/merchants/%d", merchantID), nil); !strings.Contains(fmt.Sprint(b["branches"]), "checklists:1") {
+		t.Fatalf("admin branch: %v", b["branches"])
 	}
 }

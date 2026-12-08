@@ -10,6 +10,8 @@ export interface MerchantRow {
 export interface AdminBranch {
   id: number; merchant_id: number; merchant_name: string; slug: string; name: string; name_en: string; timezone: string; currency: string; country_code: string
   address: string; phone: string; paused: boolean; open_now: boolean; orders_today: number; items_on_sale: number
+  // daily checklists on, and the per cent done of the last 7 days (no photos)
+  checklists?: number; checklist_rate?: number | null
 }
 export interface MerchantUser {
   id: number; username: string; display_name: string; phone: string; active: boolean; last_login_at: string | null

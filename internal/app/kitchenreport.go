@@ -38,6 +38,11 @@ type KitchenPerson struct {
 	// Packed is how many orders they packed.
 	Packed       int `json:"packed"`
 	ShiftMinutes int `json:"shift_minutes"`
+	// the daily checklists (docs/CHECKLIST_DESIGN.md §9.4): items they
+	// should have done, done on time, and the rate in per cent (nil: none)
+	CkShould int  `json:"ck_should"`
+	CkOnTime int  `json:"ck_on_time"`
+	CkRate   *int `json:"ck_rate"`
 }
 
 type KitchenReport struct {
@@ -149,6 +154,15 @@ func (a *App) KitchenReport(ctx context.Context, branchID int64, from, to, shift
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// the checklists of the same days (by the day they are of, whatever the shift)
+	ck, err := a.ChecklistStats(ctx, branchID, from, to, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range ck.People {
+		k := person(c.ID)
+		k.CkShould, k.CkOnTime, k.CkRate = c.Should, c.OnTime, c.Rate
 	}
 	minutes, err := shiftMinutesNamed(ctx, a.DB, p.branch, p.start, p.end, p.shiftName)
 	if err != nil {

@@ -143,7 +143,8 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
           <button v-if="live" class="btn small primary" data-testid="new-branch" @click="editBranch(null)">＋ {{ t('ad.new_branch') }}</button></div>
         <table class="data">
           <thead><tr><th>{{ t('ad.branch') }}</th><th>{{ t('ad.link') }}</th><th>{{ t('ad.tz_cur') }}</th><th>{{ t('ad.status') }}</th>
-            <th class="right">{{ t('ad.orders_today') }}</th><th class="right">{{ t('ad.items_on_sale') }}</th><th></th></tr></thead>
+            <th class="right">{{ t('ad.orders_today') }}</th><th class="right">{{ t('ad.items_on_sale') }}</th>
+            <th class="right">{{ t('ad.checklists') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="b in d.branches" :key="b.id" :data-branch="b.slug">
               <td class="bold">{{ b.name }}<div class="small muted" style="font-weight:400">{{ b.name_en }}</div></td>
@@ -151,6 +152,7 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
               <td>{{ b.timezone }} · {{ b.currency }}</td>
               <td><span class="tag" :class="branchState(b)[0]">{{ t(branchState(b)[1]) }}</span></td>
               <td class="right num">{{ b.orders_today }}</td><td class="right num">{{ b.items_on_sale }}</td>
+              <td class="right num" data-col="checklists">{{ b.checklists || '—' }}<div v-if="b.checklists" class="small muted">{{ b.checklist_rate === null || b.checklist_rate === undefined ? t('ad.ck_rate_none') : t('ad.ck_rate', { p: b.checklist_rate }) }}</div></td>
               <td><div class="acts" v-if="live">
                 <button class="btn small" @click="editBranch(b)">{{ t('edit') }}</button>
                 <router-link class="btn small" :to="{ path: '/admin/items', query: { merchant_id: b.merchant_id, branch_id: b.id } }">{{ t('ad.items') }}</router-link>
@@ -161,7 +163,7 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
                 <button class="btn small danger" @click="removeBranch(b)">{{ t('delete') }}</button>
               </div></td>
             </tr>
-            <tr v-if="d.branches.length === 0"><td colspan="7" class="muted">{{ t('ad.empty') }}</td></tr>
+            <tr v-if="d.branches.length === 0"><td colspan="8" class="muted">{{ t('ad.empty') }}</td></tr>
           </tbody>
         </table>
       </div>

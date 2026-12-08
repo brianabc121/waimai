@@ -12,6 +12,7 @@ import { useLive } from '../../live'
 import { answerText, ckAttention, ckError, hhmm, markName, stateClass, type CkBoard, type CkMark, type CkPerson, type CkRun } from '../../checklist'
 import { addDays, hoursInto } from '../staff/time'
 import CkReview from './CkReview.vue'
+import CkFlags from './CkFlags.vue'
 import './strings'
 import './strings2'
 
@@ -222,6 +223,7 @@ const bigPhoto = computed(() => board.value?.photos.find(p => p.id === big.value
             <span class="ckdot" :class="stateClass(m.state)"></span>
             <div class="grow"><div>{{ markName(m) }} <span v-if="m.at_time" class="small muted">{{ hhmm(m.at_time, tz) }}</span></div>
               <div v-if="markLine(m)" class="small" :class="{ abnt: m.abnormal }">{{ markLine(m) }}</div>
+              <CkFlags :flags="m.flags" :offline="m.offline" />
               <div v-if="m.photos.length" class="ckthumbs"><img v-for="id in m.photos" :key="id" :src="urls[id] || undefined" alt="" @click="look(sel, m)" /></div>
               <div v-if="m.purged" class="small muted">{{ t('dk.purged', { n: m.purged }) }}</div>
               <div v-if="m.review === 'redo'" class="small bad">{{ t('dk.sent_back', { who: m.review_by, why: m.review_note }) }}</div>
