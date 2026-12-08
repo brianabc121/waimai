@@ -20,6 +20,7 @@ import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './wor
 import { native, platform } from './work/native'
 import { openAppSettings } from './work/duty'
 import { dropQueue } from './work/offline'
+import { dropCkQueue } from './work/ckOffline'
 import './work/strings'
 import '../parcel'
 import '../checklist'
@@ -50,9 +51,14 @@ onMounted(() => window.setTimeout(() => { ck.ready = true }, 4000))
 const ckRun = ref<number | null>(Number(route.query.run) || null)
 // the back office's code for a photo item opens that item (§7.5)
 const ckMark = ref<number | null>(Number(route.query.mark) || null)
+// a code stuck where an item is done, scanned with the phone's camera (§5.4)
+const ckScan = ref<string | null>(typeof route.query.scan === 'string' ? route.query.scan : null)
 // a reminder tapped while the workbench is open
 watch(() => route.query, q => {
-  if (q.tab === 'checklist') { tab.value = 'checklist'; ckRun.value = Number(q.run) || null; ckMark.value = Number(q.mark) || null }
+  if (q.tab === 'checklist') {
+    tab.value = 'checklist'; ckRun.value = Number(q.run) || null; ckMark.value = Number(q.mark) || null
+    ckScan.value = typeof q.scan === 'string' ? q.scan : null
+  }
 })
 function onCk(n: number, late: number, next: string | null) { ck.left = n; ck.late = late; ck.next = next }
 // someone who serves guests (docs/BOOKING_DESIGN.md §10.2) sees "我的今天" first
@@ -81,6 +87,7 @@ async function out() {
   // Unsent delivery steps stay under their own account (opqueue.ts) and are
   // neither shown to nor sent by whoever signs in next.
   dropQueue()
+  dropCkQueue()
   for (const k of Object.keys(localStorage)) if (/^work-(points|tasks)/.test(k)) localStorage.removeItem(k)
   session.loaded = true; router.replace('/login')
 }
@@ -106,7 +113,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
     </div>
 
     <!-- mounted whatever the tab, so that its number and its reminders stay current -->
-    <WorkChecklist v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" :open-mark="ckMark" @count="onCk" @any="ck.any = $event; ck.ready = true" />
+    <WorkChecklist v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" :open-mark="ckMark" :scan="ckScan" @count="onCk" @any="ck.any = $event; ck.ready = true" />
 
     <div v-if="!hasTasks && !ck.any && tab !== 'learn'" v-show="ck.ready" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">

@@ -75,7 +75,17 @@ func platformFields(ctx context.Context, q Querier) ([]transField, error) {
 			add(entity, id, "meaning", meaning, "")
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	// the daily checklist templates written in the platform's back office
+	// (docs/CHECKLIST_DESIGN.md §16)
+	tpl, err := templateFields(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, tpl...), nil
 }
 
 func loadPlatformTranslations(ctx context.Context, q Querier, langs []string) (map[string]Translation, error) {
@@ -127,7 +137,8 @@ func (a *App) TranslatePlatform(ctx context.Context, force bool) error {
 		(t.entity = 'mall_banner' AND EXISTS (SELECT 1 FROM mall_banners b WHERE b.id = t.entity_id)) OR
 		(t.entity = 'sticker' AND EXISTS (SELECT 1 FROM stickers s WHERE s.id = t.entity_id AND s.status <> 'deleted')) OR
 		(t.entity = 'sticker_pack' AND EXISTS (SELECT 1 FROM sticker_packs p WHERE p.id = t.entity_id)) OR
-		(t.entity = 'sticker_cat' AND EXISTS (SELECT 1 FROM sticker_categories c WHERE c.id = t.entity_id)))`); err != nil {
+		(t.entity = 'sticker_cat' AND EXISTS (SELECT 1 FROM sticker_categories c WHERE c.id = t.entity_id)) OR
+		(t.entity = 'ck_template' AND EXISTS (SELECT 1 FROM checklist_platform_templates c WHERE c.id = t.entity_id AND c.status = 'on')))`); err != nil {
 		return err
 	}
 	skip := func(_ transField, l string) bool { return l == platformLang }

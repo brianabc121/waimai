@@ -4,13 +4,15 @@
 import { extend, t } from './i18n'
 import { clock } from './views/staff/time'
 
-export type CkMethod = 'tick' | 'photo' | 'text' | 'number' | 'okfail'
+export type CkMethod = 'tick' | 'photo' | 'text' | 'number' | 'okfail' | 'scan'
 export interface CkTarget { kind: string; user_id?: number | null; name?: string }
 export interface CkItem {
   id: number; name: string; note: string; at_min: number | null; method: CkMethod
   min_photos: number; max_photos: number; album: boolean; selfie: boolean; refs: number[]
   unit: string; low: number | null; high: number | null; fixes: string[]; retest_min: number; tell_boss: boolean
   skippable: boolean; skip_reasons: string[]
+  // a scan item's code, made when it is saved
+  scan_code?: string
 }
 export interface Checklist {
   id: number; branch_id: number; name: string; icon: string; status: 'on' | 'off'; split: 'shared' | 'each'
@@ -37,7 +39,12 @@ export interface CkMark {
   unit: string; low: number | null; high: number | null; fixes: string[]; retest_min: number; skippable: boolean; skip_reasons: string[]
   value: number | null; ok: boolean | null; abnormal: boolean; fix: string; retest_of: number | null; redo_of: number | null
   review: '' | 'ok' | 'redo'; review_by: string; review_at: string | null; review_note: string
+  // what looks wrong (managers only); the person sees "watched"; sent later from a phone without signal
+  flags?: CkFlag[]; watched?: boolean; offline: boolean
 }
+export type CkFlag = 'away' | 'no_pos' | 'fast' | 'same_photo' | 'not_live' | 'same_number' | 'offline'
+// the flags that are more than "sent later"
+export const suspectFlags = (fs: CkFlag[] | undefined) => (fs ?? []).filter(f => f !== 'offline')
 export interface CkRun {
   id: number; checklist_id: number; name: string; icon: string; day: string; seq: number; split: 'shared' | 'each'
   user_id: number | null; starts_at: string; due_at: string; closes_at: string; status: string; state: CkState
@@ -59,7 +66,24 @@ export interface CkBoard {
   day_off: { day: string; reason: string; by: string } | null
 }
 export interface CkTemplate { key: string; kind: string; fits: boolean; list: Checklist }
-export interface CkSettings { photo_days: number; objects: boolean; kitchen_bar: boolean; summary: boolean }
+export interface CkSettings { photo_days: number; objects: boolean; kitchen_bar: boolean; summary: boolean; away_m: number }
+
+// the records (§9.3), the photo wall, the numbers (§9.4), several stores (§9.5)
+export interface CkRecord extends CkRun { redo: number; flagged: number; offline: number; skipped: number }
+export interface CkRecords {
+  from: string; to: string; timezone: string; records: CkRecord[]; people: CkPerson[]; lists: { id: number; name: string; icon: string }[]; more: boolean
+}
+export interface CkWallPhoto extends CkPhotoRef { day: string; flags: CkFlag[]; review: string; status: string }
+export interface CkPersonStat {
+  id: number; name: string; should: number; done: number; on_time: number; late: number; late_avg: number; missed: number
+  abnormal: number; redo: number; flagged: number; rate: number | null
+}
+export interface CkStats {
+  from: string; to: string; days: string[]; timezone: string; totals: CkPersonStat; people: CkPersonStat[]
+  lists: { id: number; name: string; icon: string; rate: number | null; missed: number; days: { day: string; rate: number | null; missed: number; off: boolean }[] }[]
+  hours: { hour: number; due: number; late: number; missed: number }[]
+}
+export interface CkStoreRow { id: number; name: string; counts: CkCounts; rate: number | null; any: boolean; day_off: boolean; timezone: string }
 
 export const hhmm = (iso: string | null | undefined, tz: string) => iso ? clock(iso, tz) : ''
 export const minToHHMM = (m: number) => { const x = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}` }
@@ -108,7 +132,10 @@ export function ckAttention(runs: CkRun[]): CkAttention[] {
 
 // a blank item, as the editor adds one
 export const blankItem = (): CkItem => ({ id: 0, name: '', note: '', at_min: null, method: 'tick', min_photos: 1, max_photos: 3, album: false, selfie: false,
-  refs: [], unit: '', low: null, high: null, fixes: [], retest_min: 0, tell_boss: true, skippable: false, skip_reasons: [] })
+  refs: [], unit: '', low: null, high: null, fixes: [], retest_min: 0, tell_boss: true, skippable: false, skip_reasons: [], scan_code: '' })
+
+// the link a scan item's code opens on the workbench
+export const scanURL = (code: string) => `${location.origin}/work?tab=checklist&scan=${code}`
 
 // the words of "when": "每天 09:00 开始 · 30 分钟内做完"
 export function whenText(c: Checklist): string {
@@ -222,6 +249,18 @@ extend({
   'dk.e.POST_NAME_TAKEN': ['已经有这个岗位了', 'The store already has that post'],
   'dk.e.NEED_FIX': ['选一个处理办法，或写一句做了什么', 'Pick what was done about it, or write a line'],
   'dk.e.NOT_DONE': ['这一项还没做完，或者已经打回了', 'This item is not done, or it was sent back already'],
+  // the third batch: scanning, offline, what looks wrong (§10)
+  'dk.m.scan': ['扫码', 'Scan'],
+  'dk.e.OFFLINE_TOO_OLD': ['没网时做的太久以前了（或手机时间不对），请联网后重做', 'Done offline too long ago (or the phone\'s clock is off): do it again with signal'],
+  'dk.e.NOTHING_TO_SCAN': ['这个码现在没有要做的事项', 'Nothing of this code is to be done now'],
+  'dk.flag.away': ['不在店里', 'Away from the store'],
+  'dk.flag.no_pos': ['没有位置', 'No position'],
+  'dk.flag.fast': ['太快', 'Too fast'],
+  'dk.flag.same_photo': ['同一张照片', 'Same photo'],
+  'dk.flag.not_live': ['不是现拍', 'Not taken now'],
+  'dk.flag.same_number': ['数字一样', 'Same number'],
+  'dk.flag.offline': ['离线补交', 'Sent later (offline)'],
+  'dk.watched': ['经理会查看', 'The manager will look at it'],
 })
 
 // errText words an error of these pages.

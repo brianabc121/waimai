@@ -134,13 +134,17 @@ func kitchenXLSX(c *gin.Context, r *app.KitchenReport, dishes []app.KitchenDish)
 	w, loc := words(c), zone(r.Timezone)
 	board := w("后厨大屏", "Kitchen screen")
 	sums := [][]any{{w("员工", "Staff"), w("账号", "Username"), w("份数", "Portions"), w("道数", "Lines"), w("订单数", "Orders"),
-		w("打包单数", "Orders packed"), w("在岗（小时）", "Hours at work")}}
+		w("打包单数", "Orders packed"), w("在岗（小时）", "Hours at work"), w("清单准时率", "Checklists on time")}}
 	for _, p := range r.People {
 		name := p.DisplayName
 		if p.ID == 0 {
 			name = board
 		}
-		sums = append(sums, []any{name, p.Username, p.Qty, p.Dishes, p.Orders, p.Packed, hours(p.ShiftMinutes)})
+		var ck any
+		if p.CkRate != nil {
+			ck = fmt.Sprintf("%d%% (%d/%d)", *p.CkRate, p.CkOnTime, p.CkShould)
+		}
+		sums = append(sums, []any{name, p.Username, p.Qty, p.Dishes, p.Orders, p.Packed, hours(p.ShiftMinutes), ck})
 	}
 	via := map[string]string{"work": w("手机工作台", "own workbench"), "board": board, "": w("后台或来源不明", "back office or unknown")}
 	kind := map[string]string{"delivery": w("外卖", "delivery"), "pickup": w("自取", "pickup"), "dine_in": w("堂食", "dine-in")}
