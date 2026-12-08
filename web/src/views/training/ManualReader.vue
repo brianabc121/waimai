@@ -12,6 +12,9 @@ import { intlTag, locale, t } from '../../i18n'
 import { session } from '../../session'
 import './reader.css'
 import { clock, errText, fileUrl, trainingBase, trText, type TProgress, type TRead, type TStep } from '../../training'
+import StepTable from './StepTable.vue'
+import StepPair from './StepPair.vue'
+import './itemStrings'
 
 const props = defineProps<{ id: number; mode: 'work' | 'office' | 'preview'; backTo: string }>()
 const router = useRouter()
@@ -57,7 +60,7 @@ function note(stepId: number, seconds: number, video?: { file: number; from: num
   post<TProgress>(`/work/training/${props.id}/progress`, { step: stepId, seconds: Math.min(600, Math.round(seconds)), video: video ?? null })
     .then(p => { if (r.value) r.value.progress = p }).catch(() => { /* reading goes on; "我学会了" says what is missing */ })
 }
-function enter() { enteredAt = Date.now(); stopTimer(); ended.value = false; if (step.value && !seen.value.has(step.value.id)) note(step.value.id, 0) }
+function enter() { enteredAt = Date.now(); stopTimer(); ended.value = false; full.value = false; if (step.value && !seen.value.has(step.value.id)) note(step.value.id, 0) }
 function leave() {
   flushVideo()
   if (step.value) note(step.value.id, (Date.now() - enteredAt) / 1000)
@@ -85,14 +88,33 @@ function flushVideo() {
 function onPause() { flushVideo() }
 function onSeeking() { flushVideo() }
 function onSeeked() { if (video.value && !video.value.paused) segFrom = video.value.currentTime }
+
+// A step that shows a part of a long video (§5.3) plays that part over and
+// over, unless "看完整视频" is on.
+const full = ref(false)
+const clip = computed(() => {
+  const m = step.value?.media
+  if (!m || m.kind !== 'video' || (!m.from && !m.to)) return null
+  const secs = file(m.file)?.seconds ?? 0
+  return { from: (m.from ?? 0) / 1000, to: m.to ? m.to / 1000 : secs }
+})
+function onMeta() { if (video.value && clip.value && !full.value) video.value.currentTime = clip.value.from }
+function onTime() {
+  const v = video.value, c = clip.value
+  if (!v || !c || full.value || !c.to) return
+  if (v.currentTime >= c.to - 0.05 || v.currentTime < c.from - 0.5) v.currentTime = c.from
+}
+watch(full, on => { if (!on) onMeta() })
 const watchedPct = computed(() => {
   const m = step.value?.media, f = file(m?.file)
   if (!m || m.kind !== 'video' || !f?.seconds) return null
+  const lo = clip.value?.from ?? 0, hi = clip.value?.to || f.seconds
   const parts = [...(r.value?.progress?.watched?.[String(m.file)] ?? [])].sort((a, b) => a[0] - b[0])
-  let sum = 0, end = 0
-  for (const [a, b] of parts) { const from = Math.max(a, end); if (b > from) { sum += b - from; end = b } }
-  return Math.min(100, Math.round(sum / f.seconds * 100))
+  let sum = 0, end = lo
+  for (const [a, b] of parts) { const from = Math.max(a, end), to = Math.min(b, hi); if (to > from) { sum += to - from; end = to } }
+  return hi > lo ? Math.min(100, Math.round(sum / (hi - lo) * 100)) : null
 })
+const tt = (k: string, orig: string) => step.value ? tx(step.value.id + '.' + k, orig) : orig
 
 // ---- the timer of a step
 const left = ref<number | null>(null), ended = ref(false)
@@ -165,15 +187,22 @@ const back = () => (window.history.length > 1 ? router.back() : router.push(prop
         <div v-if="step.media" class="trd-media" :class="step.media.kind">
           <template v-if="step.media.kind === 'pdf' || file(step.media.file)?.state !== 'ready'">
             <div class="trd-wait">{{ t('trn.r.processing') }}</div></template>
-          <video v-else-if="step.media.kind === 'video'" :key="step.media.file" ref="video" :src="fileUrl(step.media.file)"
-            :poster="file(step.media.file)?.poster ? fileUrl(step.media.file, true) : undefined" controls playsinline preload="metadata"
-            controlslist="nodownload noplaybackrate" disablepictureinpicture data-testid="reader-video"
+          <video v-else-if="step.media.kind === 'video'" :key="step.id + ':' + step.media.file" ref="video" :src="fileUrl(step.media.file)"
+            :poster="file(step.media.file)?.poster && !clip ? fileUrl(step.media.file, true) : undefined" controls playsinline preload="metadata"
+            controlslist="nodownload noplaybackrate" disablepictureinpicture data-testid="reader-video" :data-from="clip?.from" :data-to="clip?.to"
+            @loadedmetadata="onMeta" @timeupdate="onTime"
             @play="onPlay" @pause="onPause" @ended="onPause" @seeking="onSeeking" @seeked="onSeeked"></video>
+          <StepPair v-else-if="step.media.kind === 'pair' && step.media.wrong" :right="step.media.file" :wrong="step.media.wrong" />
           <img v-else :src="fileUrl(step.media.file)" alt="" draggable="false" data-testid="reader-img" />
+        </div>
+        <div v-if="clip" class="trd-clip">
+          <span class="small muted">{{ t('trn.clip.part', { a: clock(clip.from), b: clock(clip.to) }) }}</span>
+          <button class="btn small" data-act="full" @click="full = !full">{{ full ? t('trn.clip.part_only') : t('trn.clip.full') }}</button>
         </div>
         <div class="trd-text">
           <h2>{{ tx(step.id + '.title', step.title) }}</h2>
           <p v-if="step.body" class="trd-p">{{ tx(step.id + '.body', step.body) }}</p>
+          <StepTable v-if="step.table" :table="step.table" :tx="tt" />
           <ul v-if="step.points?.length" class="trd-points">
             <li v-for="(p, i) in step.points" :key="i">{{ tx(step.id + '.p' + i, p) }}</li></ul>
           <div v-if="step.timer" class="trd-timer" :class="{ run: left !== null, end: ended }">

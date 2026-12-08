@@ -16,6 +16,8 @@ import { addonNo, addons } from '../addon'
 import '../voids'
 import '../checklist'
 import { orderNoteText } from '../notes'
+import RecipeCard from './training/RecipeCard.vue'
+import './training/itemStrings'
 
 // Voids (docs/VOID_ITEM_DESIGN.md §8.3): a dish already started stays on top
 // in red until a cook taps "got it"; one not started shows struck for a minute.
@@ -150,6 +152,14 @@ function tick(o: Order, it: OrderItem) {
   c.ticked.has(it.id) ? c.ticked.delete(it.id) : c.ticked.add(it.id)
 }
 const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
+
+// Tapping a good with a manual opens its recipe card in large type
+// (docs/TRAINING_DESIGN.md §7.3, Q19), the line's size marked.
+const manuals = ref<Record<number, { id: number; template: string }[]>>({})
+get<{ items: typeof manuals.value }>(`/work/training-items?branch=${bid}`).then(r => { manuals.value = r.items ?? {} }).catch(() => { /* the screen works without */ })
+const howTo = (it: OrderItem) => manuals.value[it.item_id]?.[0]?.template
+const card = ref<OrderItem | null>(null)
+const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_en)), ...(it.note_tags ?? []).map(x => x.name), it.note].filter(Boolean).join(' · ')
 </script>
 
 <template>
@@ -221,7 +231,7 @@ const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
           <div v-if="orderNoteText(o)" class="banner warn small" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) }}</div>
           <div v-for="it in lines(o)" :key="it.id" class="kline" :class="it.prep_status">
             <div class="grow">
-              <div class="kname"><span v-if="baskets(o)" class="tag info" style="margin-inline-end:4px;vertical-align:middle">{{ t('basket_short', { n: it.basket }) }}</span><span v-if="it.rush_at && it.prep_status !== 'ready'" class="tag bad krush" data-testid="k-rush">{{ t('dd.k.rush') }}</span>{{ it.qty }} × {{ both(it.name, it.name_en) }}<span v-if="it.base_name" class="small muted" style="font-weight:400" data-testid="k-base-name">（{{ it.base_name }}）</span><span v-if="dine(o)" class="small muted" style="font-weight:400"> · {{ t('batch_n', { n: it.batch_seq }) }}</span><span v-else-if="it.batch_seq > 1" class="small kadd" data-testid="k-addon-line"> · {{ t('ao.k', { n: addonNo(it.batch_seq) }) }}</span></div>
+              <div class="kname"><span v-if="baskets(o)" class="tag info" style="margin-inline-end:4px;vertical-align:middle">{{ t('basket_short', { n: it.basket }) }}</span><span v-if="it.rush_at && it.prep_status !== 'ready'" class="tag bad krush" data-testid="k-rush">{{ t('dd.k.rush') }}</span>{{ it.qty }} × {{ both(it.name, it.name_en) }}<span v-if="it.base_name" class="small muted" style="font-weight:400" data-testid="k-base-name">（{{ it.base_name }}）</span><button v-if="howTo(it)" class="khowto" data-act="how-to" @click="card = it">📖 {{ t('trn.card.' + (howTo(it) === 'none' ? 'recipe' : howTo(it))) }}</button><span v-if="dine(o)" class="small muted" style="font-weight:400"> · {{ t('batch_n', { n: it.batch_seq }) }}</span><span v-else-if="it.batch_seq > 1" class="small kadd" data-testid="k-addon-line"> · {{ t('ao.k', { n: addonNo(it.batch_seq) }) }}</span></div>
               <div v-if="it.round_tags?.length" class="small kround" data-testid="k-round">※ {{ it.round_tags.join(' · ') }}</div>
               <div class="small" v-if="stations.length && it.needs_prep">
                 <span class="tag" :class="it.station_id === null ? 'warn' : 'info'">{{ it.station_name || t('unassigned') }}</span>
@@ -311,6 +321,8 @@ const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
         </div>
       </div>
     </template>
+    <RecipeCard v-if="card" big :item-id="card.item_id" :name="both(card.name, card.name_en)" :mark="card.options.map(o => o.name)"
+      :extras="extrasOf(card)" :read-to="id => `/merchant/training/read/${id}`" @close="card = null" />
   </div>
   </div>
 </template>
@@ -321,6 +333,8 @@ const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
 .kck.late { border-color: #efb4ab; background: #fdecea; }
 .kck-x.late { color: #b42318; } .kck-p { font-weight: 500; opacity: .8; }
 .kck-tip { flex-basis: 100%; font-weight: 500; color: #6f5a4b; font-size: 13px; }
+.khowto { margin-inline-start: 8px; border: 1px solid var(--brand); color: var(--brand); background: #fff; border-radius: 999px; padding: 1px 10px;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; vertical-align: middle; }
 .kvoidalert { display: flex; align-items: center; gap: 10px; background: #fde8e6; color: #9b1c12; border: 2px solid #d92d20; border-radius: 10px; padding: 10px 12px; font-size: 16px; }
 .kvoidalert .btn { background: #d92d20; color: #fff; border-color: #d92d20; min-height: 44px; }
 .kvoid { border: 2px solid #d92d20 !important; }

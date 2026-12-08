@@ -219,6 +219,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/posts.cjs
       - name: "Training manuals: write step by step, a video, a PDF a page a step, publish, the cook learns it, switched off"
         run: node -r ./e2e/patient-login.cjs e2e/training.cjs
+      - name: "Training manuals on goods: a recipe card from the goods form, ingredients, right / wrong, 做法 on the task and the kitchen screen"
+        run: node -r ./e2e/patient-login.cjs e2e/training_items.cjs
       - name: "Jobs: post, apply, interview, hire"
         run: node -r ./e2e/patient-login.cjs e2e/jobs.cjs
       - name: "Jobs for every industry: sign up only to hire, a one-off job, the merchant's page, start selling"

@@ -5,7 +5,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post, put } from '../api'
 import { both, money, t, toMajor, toMinor } from '../i18n'
-import { currentRole } from '../session'
+import { can, currentRole } from '../session'
 import type { Item, OptionOverride, OptionTemplate, ServiceSpec, Station } from '../types'
 import { type BranchPlatform, platformName } from '../platforms'
 import '../optionTemplates'
@@ -18,6 +18,8 @@ import LangsButton from './LangsButton.vue'
 import './langsStrings'
 import ItemServiceFields from './service/ItemServiceFields.vue'
 import './service/svcStrings2'
+import ItemTraining from './training/ItemTraining.vue'
+import './training/itemStrings'
 
 // services: the store sells services, so a new item may be one; kind: what a new item is.
 const props = defineProps<{ item: Item | null; categoryId?: number; cats: { id: number; name: string }[]; stations: Station[]; cur: string; base: string; platforms?: BranchPlatform[]
@@ -51,6 +53,9 @@ const f = reactive<Form>(it ? {
 } : { ...blank(), category_id: props.categoryId || props.cats[0]?.id || 0 })
 const error = ref('')
 const busy = ref(false)
+// the manuals on the good (docs/TRAINING_DESIGN.md §7.1): the store's own back
+// office, for those who manage manuals
+const trainingBid = computed(() => { const m = /^\/merchant\/branches\/(\d+)$/.exec(props.base); return m && can('training.manage') ? Number(m[1]) : 0 })
 
 // A service (docs/BOOKING_DESIGN.md §5.1): stock, sold out, the kitchen and
 // delivery mean nothing to it, so the form leaves them out; it is sold only in
@@ -243,6 +248,10 @@ async function save() {
             </div>
           </div>
         </section>
+
+        <ItemTraining v-if="trainingBid && f.id" :bid="trainingBid" :item-id="f.id" />
+        <section v-else-if="trainingBid" class="notes" data-testid="item-training">
+          <h3>{{ t('trn.it.title') }}</h3><div class="muted small">{{ t('trn.it.save_first') }}</div></section>
 
         <h3 style="margin:14px 0 8px">{{ t('option_groups') }}</h3>
         <div v-for="(g, gi) in f.groups" :key="gi" class="card stack" style="margin-bottom:10px;background:#fafafa">

@@ -13,6 +13,8 @@ import type { Order, OrderItem } from '../../types'
 import { duty, loadDuty, setDuty } from './duty'
 import '../staff/strings'
 import { orderNoteText } from '../../notes'
+import RecipeCard from '../training/RecipeCard.vue'
+import '../training/itemStrings'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; riderTasks: number }>()
 const emit = defineEmits<{ count: [n: number]; switch: [] }>()
@@ -92,6 +94,17 @@ async function confirmPack() {
   if (!error.value) packId.value = 0
 }
 const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`))
+
+// ---- "做法" (docs/TRAINING_DESIGN.md §7.3): the goods with a manual this
+// person may read open its recipe card over the task list
+const manuals = ref<Record<number, { id: number; template: string }[]>>({})
+async function loadManuals() {
+  try { manuals.value = (await get<{ items: typeof manuals.value }>(`/work/training-items?branch=${bid}`)).items ?? {} } catch { /* the tasks work without */ }
+}
+void loadManuals()
+const howTo = (it: OrderItem) => manuals.value[it.item_id]?.[0]?.template
+const card = ref<{ it: OrderItem } | null>(null)
+const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_en)), ...(it.note_tags ?? []).map(x => x.name), it.note].filter(Boolean).join(' · ')
 </script>
 
 <template>
@@ -120,8 +133,11 @@ const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`)
           <div v-if="x.it.options.length" class="small">{{ x.it.options.map(o => both(o.name, o.name_en)).join(' · ') }}</div>
           <KitchenNote :it="x.it" />
           <div class="src">{{ x.it.station_name }} · {{ source(x.o) }} · <span :class="{ late: x.waited >= 8 }">{{ t('wk.waited', { n: x.waited }) }}</span></div></div>
-        <button v-if="x.it.prep_status === 'pending'" class="btn" data-act="start" @click="itemAction(x.it, 'start')">{{ t('wk.start') }}</button>
-        <button v-else class="btn ok" data-act="ready" @click="itemAction(x.it, 'ready')">{{ t('wk.done') }}</button>
+        <div class="task-acts">
+          <button v-if="howTo(x.it)" class="btn small howto" data-act="how-to" @click="card = { it: x.it }">📖 {{ t('trn.card.' + (howTo(x.it) === 'none' ? 'recipe' : howTo(x.it))) }}</button>
+          <button v-if="x.it.prep_status === 'pending'" class="btn" data-act="start" @click="itemAction(x.it, 'start')">{{ t('wk.start') }}</button>
+          <button v-else class="btn ok" data-act="ready" @click="itemAction(x.it, 'ready')">{{ t('wk.done') }}</button>
+        </div>
       </div>
 
       <template v-if="showPacking">
@@ -149,6 +165,9 @@ const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`)
       <div v-if="!ready.length" class="card muted">{{ t('wk.done_empty') }}</div>
     </template>
 
+    <RecipeCard v-if="card" :item-id="card.it.item_id" :name="both(card.it.name, card.it.name_en)" :mark="card.it.options.map(o => o.name)"
+      :extras="extrasOf(card.it)" :read-to="id => `/work/training/${id}`" @close="card = null" />
+
     <div v-if="packOrder" class="sheet-mask" @click.self="packId = 0">
       <div class="sheet" data-testid="pack-sheet">
         <div class="sheet-head row between"><h2>{{ packOrder.public_no }} <span class="tag brand">{{ t(packOrder.service_type) }}</span></h2>
@@ -169,3 +188,8 @@ const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`)
     </div>
   </div>
 </template>
+
+<style>
+.wk .task .task-acts { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.wk .task .howto { white-space: nowrap; }
+</style>
