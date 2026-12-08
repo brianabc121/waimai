@@ -117,6 +117,9 @@ type TrainingShelf struct {
 	// the tab and the reminder on clocking in (§8.1)
 	MustLeft int     `json:"must_left"`
 	NextDue  *string `json:"next_due"`
+	// a must not learned yet is due within three days of the store's today:
+	// the line on clocking in (the phone's own day may not be the store's)
+	DueSoon bool `json:"due_soon"`
 }
 
 // MyTraining lists the manuals the person may read, newest first, with what
@@ -132,7 +135,8 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.branch_id, m.title, m.category_id, m.version, m.published_at, m.published,
 			p.version, p.seen, p.at_step, p.watched, p.started_at, p.done_at, m.template,
-			x.since, to_char(x.due_on, 'YYYY-MM-DD'), coalesce(x.due_on < (now() AT TIME ZONE xb.timezone)::date, false)
+			x.since, to_char(x.due_on, 'YYYY-MM-DD'), coalesce(x.due_on < (now() AT TIME ZONE xb.timezone)::date, false),
+			coalesce(x.due_on <= (now() AT TIME ZONE xb.timezone)::date + 3, false)
 		FROM training_manuals m LEFT JOIN training_progress p ON p.manual_id = m.id AND p.user_id = $2
 		LEFT JOIN training_assignments x ON x.manual_id = m.id AND x.user_id = $2 LEFT JOIN branches xb ON xb.id = x.branch_id
 		WHERE m.id = ANY($1) ORDER BY m.published_at DESC NULLS LAST, m.id DESC`, ids, u.ID)
@@ -153,15 +157,16 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 		var done *time.Time
 		var since *time.Time
 		var due *string
-		var overdue bool
+		var overdue, soon bool
 		if err := rows.Scan(&it.ID, &branch, &it.Title, &it.CategoryID, &it.Version, &it.PublishedAt, &raw, &pv, &seen, &at, &watched,
-			&started, &done, &it.Template, &since, &due, &overdue); err != nil {
+			&started, &done, &it.Template, &since, &due, &overdue, &soon); err != nil {
 			return nil, err
 		}
 		if since != nil {
 			it.Must = &TrainingMust{Since: *since, DueOn: due, Overdue: overdue && done == nil}
 			if done == nil {
 				out.MustLeft++
+				out.DueSoon = out.DueSoon || soon
 				if due != nil && (out.NextDue == nil || *due < *out.NextDue) {
 					out.NextDue = due
 				}

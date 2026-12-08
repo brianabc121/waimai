@@ -119,8 +119,8 @@ func TestTrainingMust(t *testing.T) {
 	// the cook's list: a must, the number on the tab
 	sh, err := a.MyTraining(ctx, ts.cook, "zh")
 	noErr(t, err)
-	if sh.MustLeft != 1 || sh.NextDue == nil || *sh.NextDue != *cook.DueOn || sh.Manuals[0].Must == nil {
-		t.Fatalf("the cook's list: left %d, next %v", sh.MustLeft, sh.NextDue)
+	if sh.MustLeft != 1 || sh.NextDue == nil || *sh.NextDue != *cook.DueOn || sh.Manuals[0].Must == nil || !sh.DueSoon {
+		t.Fatalf("the cook's list: left %d, next %v, soon %v", sh.MustLeft, sh.NextDue, sh.DueSoon)
 	}
 	if sh, err := a.MyTraining(ctx, ts.packer, "zh"); err != nil || sh.MustLeft != 0 {
 		t.Fatalf("the packer has no must: %+v %v", sh, err)

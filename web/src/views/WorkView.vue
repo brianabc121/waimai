@@ -70,18 +70,15 @@ const serves = ref(false), svcLeft = ref(0)
 onMounted(async () => { serves.value = !!(await get<{ staff_ids: number[] }>('/work/service-day').catch(() => null))?.staff_ids.length })
 // the musts not learned yet: a number on "学习", and on starting work a line
 // when one is due within three days (§8.1); it does not stand in the way
-const learn = reactive({ left: 0, next: null as string | null, shut: false })
+const learn = reactive({ left: 0, next: null as string | null, soon: false, shut: false })
 async function loadLearn() {
   const s = await get<TShelf>(`/work/training?lang=${encodeURIComponent(locale.value)}`).catch(() => keptShelf())
-  if (s) { learn.left = s.must_left ?? 0; learn.next = s.next_due ?? null }
+  if (s) { learn.left = s.must_left ?? 0; learn.next = s.next_due ?? null; learn.soon = !!s.due_soon }
 }
 onMounted(loadLearn)
 watch(() => duty.on, (on, was) => { if (on && was === false && duty.loaded) { learn.shut = false; void loadLearn() } })
-const dueSoon = computed(() => {
-  if (!learn.next) return false
-  const [y, m, d] = learn.next.split('-').map(Number)
-  return new Date(y, m - 1, d).getTime() - Date.now() < 3 * 864e5
-})
+// within three days of the store's today: the server says, the phone's day may not be the store's
+const dueSoon = computed(() => learn.soon)
 const learnDay = computed(() => learn.next ? learn.next.slice(5) : '')
 const sheet = ref(false)
 const counts = reactive<Record<Identity, number>>({ store: 0, rider: 0 })

@@ -53,7 +53,7 @@ export interface TShelfItem {
 }
 export interface TShelf {
   manuals: TShelfItem[]; categories: { id: number; name: string; name_tr?: string }[]
-  must_left: number; next_due: string | null
+  must_left: number; next_due: string | null; due_soon?: boolean
 }
 // the store's "学习进度" (§6.4)
 export interface TCell { state: 'new' | 'at' | 'done'; seen: number; since: string; due_on: string | null; overdue: boolean; done_at: string | null; seconds: number; nudged: boolean }
