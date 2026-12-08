@@ -61,9 +61,14 @@ const (
 	// PermHireManage posts the store's jobs and handles the applications
 	// (docs/SECONDHAND_JOBS_DESIGN.md §7.2, Q33).
 	PermHireManage = "hire.manage"
-	PermCash       = "cash"
-	PermBills      = "bills"
-	PermReconcile  = "reconcile"
+	// Training manuals (docs/TRAINING_DESIGN.md §9, Q20): write, publish and
+	// switch off manuals and see who read them; and confirm that someone can
+	// do what a manual teaches (the fourth batch).
+	PermTrainingManage  = "training.manage"
+	PermTrainingSignoff = "training.signoff"
+	PermCash            = "cash"
+	PermBills           = "bills"
+	PermReconcile       = "reconcile"
 	// PermCashCount counts the drawer at the end of a shift
 	// (docs/SHIFT_DESIGN.md §8); who reconciles may do it anyway.
 	PermCashCount     = "cash.count"
@@ -166,6 +171,8 @@ var PermCatalog = []PermDef{
 	{Code: PermStaffAttend, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermStaffView}},
 	{Code: PermStaffReports, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermStaffView}},
 	{Code: PermHireManage, Group: "staff", Cashier: false, Manager: true},
+	{Code: PermTrainingManage, Group: "staff", Cashier: false, Manager: true},
+	{Code: PermTrainingSignoff, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermChecklistView, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermChecklistManage, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermChecklistView}},
 	{Code: PermRequestApprove, Group: "staff", Cashier: false, Manager: true},

@@ -1,0 +1,199 @@
+<script setup lang="ts">
+// Reading a training manual (docs/TRAINING_DESIGN.md §8.2): one step a
+// screen on a phone, the steps on the left and the step large on a computer.
+// The workbench's "学习", the back office's "我的学习" and the editor's
+// preview all show it. Reading is noted as it goes (which steps, how long,
+// which parts of a video), and "我学会了" asks the server, which checks every
+// step was seen and 90% of each video watched.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { get, post } from '../../api'
+import { intlTag, locale, t } from '../../i18n'
+import { session } from '../../session'
+import './reader.css'
+import { clock, errText, fileUrl, trainingBase, trText, type TProgress, type TRead, type TStep } from '../../training'
+
+const props = defineProps<{ id: number; mode: 'work' | 'office' | 'preview'; backTo: string }>()
+const router = useRouter()
+const bid = session.branchId
+
+const r = ref<TRead | null>(null)
+const error = ref(''), notice = ref(''), busy = ref(false)
+const idx = ref(0)
+const original = ref(false)
+const listOpen = ref(false)
+const preview = computed(() => props.mode === 'preview' || !!r.value?.preview)
+
+async function load() {
+  error.value = ''
+  try {
+    const lang = encodeURIComponent(locale.value)
+    r.value = props.mode === 'preview'
+      ? await get<TRead>(`${trainingBase(bid!)}/manuals/${props.id}/preview?lang=${lang}`)
+      : await get<TRead>(`/work/training/${props.id}?lang=${lang}`)
+    const p = r.value.progress
+    const at = p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
+    idx.value = Math.max(0, at)
+    enter()
+  } catch (e) { error.value = errText(e) }
+}
+onMounted(load)
+watch(locale, () => { if (r.value) void load() })
+
+const step = computed<TStep | null>(() => r.value?.steps[idx.value] ?? null)
+const total = computed(() => r.value?.steps.length ?? 0)
+const last = computed(() => idx.value === total.value - 1)
+const hasTr = computed(() => !!r.value && Object.keys(r.value.tr ?? {}).length > 0)
+const tx = (key: string, orig?: string) => r.value ? trText(r.value, key, orig, original.value) : orig ?? ''
+const title = computed(() => tx('title', r.value?.title))
+const seen = computed(() => new Set(r.value?.progress?.seen ?? []))
+const learned = computed(() => !!r.value?.progress?.done && r.value.progress.version === r.value.version)
+const file = (id?: number) => (id && r.value?.files[id]) || null
+
+// ---- what was read: a note when a step is left, and each part of a video watched
+let enteredAt = Date.now()
+function note(stepId: number, seconds: number, video?: { file: number; from: number; to: number }) {
+  if (preview.value || !r.value) return
+  post<TProgress>(`/work/training/${props.id}/progress`, { step: stepId, seconds: Math.min(600, Math.round(seconds)), video: video ?? null })
+    .then(p => { if (r.value) r.value.progress = p }).catch(() => { /* reading goes on; "我学会了" says what is missing */ })
+}
+function enter() { enteredAt = Date.now(); stopTimer(); ended.value = false; if (step.value && !seen.value.has(step.value.id)) note(step.value.id, 0) }
+function leave() {
+  flushVideo()
+  if (step.value) note(step.value.id, (Date.now() - enteredAt) / 1000)
+}
+function go(i: number) {
+  if (!r.value || i < 0 || i >= total.value || i === idx.value) return
+  leave(); idx.value = i; listOpen.value = false; enter()
+  window.scrollTo({ top: 0 })
+}
+const onHide = () => { if (document.visibilityState === 'hidden') { leave(); enteredAt = Date.now() } }
+onMounted(() => document.addEventListener('visibilitychange', onHide))
+onBeforeUnmount(() => { document.removeEventListener('visibilitychange', onHide); leave(); stopTimer() })
+
+// a video's watched parts: from where it started playing to where it stopped
+const video = ref<HTMLVideoElement | null>(null)
+let segFrom = -1
+function onPlay() { if (video.value) segFrom = video.value.currentTime }
+function flushVideo() {
+  const v = video.value, m = step.value?.media
+  if (!v || segFrom < 0 || !m || m.kind !== 'video' || !step.value) { segFrom = -1; return }
+  const to = v.currentTime
+  if (to - segFrom >= 0.5) note(step.value.id, 0, { file: m.file, from: segFrom, to })
+  segFrom = -1
+}
+function onPause() { flushVideo() }
+function onSeeking() { flushVideo() }
+function onSeeked() { if (video.value && !video.value.paused) segFrom = video.value.currentTime }
+const watchedPct = computed(() => {
+  const m = step.value?.media, f = file(m?.file)
+  if (!m || m.kind !== 'video' || !f?.seconds) return null
+  const parts = [...(r.value?.progress?.watched?.[String(m.file)] ?? [])].sort((a, b) => a[0] - b[0])
+  let sum = 0, end = 0
+  for (const [a, b] of parts) { const from = Math.max(a, end); if (b > from) { sum += b - from; end = b } }
+  return Math.min(100, Math.round(sum / f.seconds * 100))
+})
+
+// ---- the timer of a step
+const left = ref<number | null>(null), ended = ref(false)
+let tick: ReturnType<typeof setInterval> | null = null
+function startTimer() {
+  if (!step.value?.timer) return
+  stopTimer(); left.value = step.value.timer; ended.value = false
+  tick = setInterval(() => {
+    if (left.value === null) return
+    left.value--
+    if (left.value <= 0) { stopTimer(); ended.value = true; try { navigator.vibrate?.([300, 120, 300]) } catch { /* no vibration */ } }
+  }, 1000)
+}
+function stopTimer() { if (tick) clearInterval(tick); tick = null; left.value = null }
+
+// ---- swiping between steps on a phone
+let touchX = 0, touchY = 0
+function touchStart(e: TouchEvent) { touchX = e.touches[0].clientX; touchY = e.touches[0].clientY }
+function touchEnd(e: TouchEvent) {
+  const dx = e.changedTouches[0].clientX - touchX, dy = e.changedTouches[0].clientY - touchY
+  if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx)) return
+  const rtl = document.documentElement.dir === 'rtl'
+  go(idx.value + ((dx < 0) !== rtl ? 1 : -1))
+}
+
+// ---- "我学会了"
+async function done() {
+  if (!r.value || preview.value) return
+  error.value = ''; busy.value = true
+  leave(); enteredAt = Date.now()
+  try {
+    r.value.progress = await post<TProgress>(`/work/training/${props.id}/done`)
+    notice.value = t('trn.r.done_ok')
+  } catch (e) { error.value = errText(e) } finally { busy.value = false }
+}
+const doneAt = computed(() => r.value?.progress?.done_at ? new Date(r.value.progress.done_at).toLocaleDateString(intlTag()) : '')
+
+// The watermark: the reader's name and phone, and the day, faint across the page (§13).
+const wm = computed(() => {
+  if (!r.value?.watermark) return ''
+  const text = `${r.value.watermark} · ${new Date().toLocaleDateString(intlTag())}`
+    .replace(/[<&>"']/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="280" height="170"><text x="16" y="100" transform="rotate(-24 140 85)" fill="rgba(60,40,30,0.10)" font-size="15" font-family="sans-serif">${text}</text></svg>`
+  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`
+})
+const back = () => (window.history.length > 1 ? router.back() : router.push(props.backTo))
+</script>
+
+<template>
+  <div class="trd" :class="mode" data-testid="manual-reader" :data-id="id" @contextmenu.prevent>
+    <header class="trd-top">
+      <button class="trd-back" data-act="back" :aria-label="t('trn.r.back')" @click="back"><span class="rtl-flip">‹</span></button>
+      <b class="grow trd-title">{{ title }}</b>
+      <button v-if="hasTr" class="trd-orig" :class="{ on: original }" data-act="original" @click="original = !original">{{ t('trn.r.original') }}</button>
+      <button v-if="total > 1" class="trd-count" data-act="steps" :title="t('trn.r.all_steps')" @click="listOpen = !listOpen">{{ idx + 1 }} / {{ total }}</button>
+    </header>
+    <div class="trd-bar"><i :style="{ width: total ? ((idx + 1) / total * 100) + '%' : '0' }"></i></div>
+    <div v-if="preview" class="trd-note">{{ t('trn.r.preview_bar') }}</div>
+
+    <div v-if="error && !r" class="trd-pad"><div class="banner bad">{{ error }}</div></div>
+    <div v-else-if="r" class="trd-body">
+      <aside class="trd-list" :class="{ open: listOpen }">
+        <b class="trd-list-h">{{ t('trn.r.all_steps') }}</b>
+        <button v-for="(s, i) in r.steps" :key="s.id" :class="{ on: i === idx, seen: seen.has(s.id) }" :data-step="i + 1" @click="go(i)">
+          <span class="n">{{ i + 1 }}</span><span class="grow">{{ tx(s.id + '.title', s.title) || t('trn.ed.step_n', { n: i + 1 }) }}</span>
+          <i v-if="seen.has(s.id)" class="ok">✓</i></button>
+      </aside>
+
+      <article v-if="step" class="trd-step" :data-step="idx + 1" @touchstart.passive="touchStart" @touchend="touchEnd">
+        <div v-if="step.media" class="trd-media" :class="step.media.kind">
+          <template v-if="step.media.kind === 'pdf' || file(step.media.file)?.state !== 'ready'">
+            <div class="trd-wait">{{ t('trn.r.processing') }}</div></template>
+          <video v-else-if="step.media.kind === 'video'" :key="step.media.file" ref="video" :src="fileUrl(step.media.file)"
+            :poster="file(step.media.file)?.poster ? fileUrl(step.media.file, true) : undefined" controls playsinline preload="metadata"
+            controlslist="nodownload noplaybackrate" disablepictureinpicture data-testid="reader-video"
+            @play="onPlay" @pause="onPause" @ended="onPause" @seeking="onSeeking" @seeked="onSeeked"></video>
+          <img v-else :src="fileUrl(step.media.file)" alt="" draggable="false" data-testid="reader-img" />
+        </div>
+        <div class="trd-text">
+          <h2>{{ tx(step.id + '.title', step.title) }}</h2>
+          <p v-if="step.body" class="trd-p">{{ tx(step.id + '.body', step.body) }}</p>
+          <ul v-if="step.points?.length" class="trd-points">
+            <li v-for="(p, i) in step.points" :key="i">{{ tx(step.id + '.p' + i, p) }}</li></ul>
+          <div v-if="step.timer" class="trd-timer" :class="{ run: left !== null, end: ended }">
+            <button v-if="left === null" class="btn" data-act="timer" @click="startTimer">⏱ {{ t('trn.r.timer', { time: clock(step.timer) }) }}</button>
+            <template v-else><b class="big">{{ clock(left) }}</b><button class="btn small" @click="stopTimer">{{ t('trn.r.timer_stop') }}</button></template>
+            <b v-if="ended && left === null" class="end-t">{{ t('trn.r.timer_end') }}</b>
+          </div>
+          <p v-if="watchedPct !== null && !preview" class="small muted" data-testid="watched">{{ t('trn.r.watched', { p: watchedPct }) }}</p>
+        </div>
+      </article>
+
+      <footer class="trd-foot">
+        <button class="btn" :disabled="idx === 0" data-act="prev" @click="go(idx - 1)">{{ t('trn.r.prev') }}</button>
+        <button v-if="!last" class="btn primary grow" data-act="next" @click="go(idx + 1)">{{ t('trn.r.next') }}</button>
+        <span v-else-if="learned" class="grow trd-learned" data-testid="learned">✓ {{ t('trn.r.done_at', { at: doneAt }) }}</span>
+        <button v-else class="btn primary grow" :disabled="busy || preview" data-act="done" @click="done">{{ t('trn.r.done') }}</button>
+      </footer>
+      <div v-if="error" class="trd-pad"><div class="banner bad" data-testid="reader-error">{{ error }}</div></div>
+      <div v-if="notice" class="trd-pad"><div class="banner ok">{{ notice }}</div></div>
+    </div>
+    <div v-if="wm" class="trd-wm" :style="{ backgroundImage: wm }" data-testid="watermark"></div>
+  </div>
+</template>

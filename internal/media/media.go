@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 )
 
 // Worker does the work, here or in the media container.
@@ -28,6 +29,13 @@ type Worker interface {
 	Sticker(ctx context.Context, kind string, in []byte, stillMS int) (*StickerMedia, error)
 	// Recordings says whether ffmpeg is there.
 	Recordings(ctx context.Context) bool
+	// Video turns a training video of at most maxSec seconds into an MP4
+	// of at most 720p (docs/TRAINING_DESIGN.md §12); Done removes it.
+	Video(ctx context.Context, in io.Reader, maxSec int) (*Video, error)
+	// PDF draws the first maxPages pages of a PDF as JPEG pictures.
+	PDF(ctx context.Context, in io.Reader, maxPages int) (*Pages, error)
+	// Documents says whether PDFs can be drawn (poppler is there).
+	Documents(ctx context.Context) bool
 }
 
 // Recording is a transcoded recording: the file (M4A for a voice message,

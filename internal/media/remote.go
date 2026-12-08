@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,9 +23,12 @@ import (
 type Remote struct {
 	base string // scheme://host[:port], checked by NewRemote; "" when MEDIA_URL is not one
 	http *http.Client
+	// long carries the training videos and PDFs, which take minutes
+	long *http.Client
 
 	mu      sync.Mutex
 	ok      bool
+	docs    bool
 	checked time.Time
 }
 
@@ -33,7 +38,9 @@ type Remote struct {
 func NewRemote(base string) *Remote {
 	// never through a proxy of the environment: the container is on the inside
 	tr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 4, ResponseHeaderTimeout: 2 * time.Minute}
-	return &Remote{base: mediaBase(base), http: &http.Client{Transport: tr, Timeout: 3 * time.Minute}}
+	ltr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2, ResponseHeaderTimeout: videoTimeout + 5*time.Minute}
+	return &Remote{base: mediaBase(base), http: &http.Client{Transport: tr, Timeout: 3 * time.Minute},
+		long: &http.Client{Transport: ltr, Timeout: videoTimeout + 15*time.Minute}}
 }
 
 // mediaBase is MEDIA_URL as scheme://host[:port], or "" when it is not that.
@@ -52,6 +59,10 @@ var errNoBase = fmt.Errorf("media: MEDIA_URL is not an http address of the media
 // MEDIA_URL (checked by mediaBase) and a path of this package; nothing a
 // user sends picks where it goes.
 func (r *Remote) call(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
+	return r.callWith(ctx, r.http, method, path, body)
+}
+
+func (r *Remote) callWith(ctx context.Context, client *http.Client, method, path string, body io.Reader) (*http.Response, error) {
 	if r.base == "" {
 		return nil, errNoBase
 	}
@@ -62,14 +73,18 @@ func (r *Remote) call(ctx context.Context, method, path string, body io.Reader) 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/octet-stream")
 	}
-	return r.http.Do(req) // #nosec G704 -- MEDIA_URL, see call
+	return client.Do(req) // #nosec G704 -- MEDIA_URL, see call
 }
 
 // maxAnswer caps what is read back.
 const maxAnswer = 64 << 20
 
 func (r *Remote) post(ctx context.Context, path string, in []byte) (*http.Response, error) {
-	res, err := r.call(ctx, http.MethodPost, path, bytes.NewReader(in))
+	return r.postWith(ctx, r.http, path, bytes.NewReader(in))
+}
+
+func (r *Remote) postWith(ctx context.Context, client *http.Client, path string, in io.Reader) (*http.Response, error) {
+	res, err := r.callWith(ctx, client, http.MethodPost, path, in)
 	if err != nil {
 		return nil, fmt.Errorf("media: %w", err)
 	}
@@ -204,7 +219,92 @@ func (r *Remote) Recordings(ctx context.Context) bool {
 	defer res.Body.Close()
 	var h struct {
 		Recordings bool `json:"recordings"`
+		Documents  bool `json:"documents"`
 	}
-	r.ok = res.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(res.Body, 1<<10)).Decode(&h) == nil && h.Recordings
+	good := res.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(res.Body, 1<<10)).Decode(&h) == nil
+	r.ok, r.docs = good && h.Recordings, good && h.Documents
 	return r.ok
+}
+
+// Documents asks the container whether it can draw PDFs, with Recordings.
+func (r *Remote) Documents(ctx context.Context) bool {
+	r.Recordings(ctx)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.docs
+}
+
+func (r *Remote) Video(ctx context.Context, in io.Reader, maxSec int) (*Video, error) {
+	if maxSec <= 0 || maxSec > TrainingVideoMaxSec {
+		maxSec = TrainingVideoMaxSec
+	}
+	res, err := r.postWith(ctx, r.long, "/video?max="+strconv.Itoa(maxSec), in)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	dir, err := os.MkdirTemp("", "training-")
+	if err != nil {
+		return nil, err
+	}
+	v := &Video{dir: dir}
+	ok := false
+	defer func() {
+		if !ok {
+			v.Done()
+		}
+	}()
+	if v.File, err = os.Create(filepath.Join(dir, "out.mp4")); err != nil {
+		return nil, err
+	}
+	if v.Size, err = io.Copy(v.File, io.LimitReader(res.Body, videoOutMax+1)); err != nil {
+		return nil, fmt.Errorf("media: %w", err)
+	}
+	v.Seconds, _ = strconv.Atoi(res.Header.Get("X-Media-Seconds"))
+	v.Width, _ = strconv.Atoi(res.Header.Get("X-Media-Width"))
+	v.Height, _ = strconv.Atoi(res.Header.Get("X-Media-Height"))
+	if v.Poster, err = base64.StdEncoding.DecodeString(res.Header.Get("X-Media-Poster")); err != nil || len(v.Poster) > 1<<20 {
+		return nil, fmt.Errorf("media: a still that is not one")
+	}
+	head := make([]byte, 12)
+	if _, err := v.File.ReadAt(head, 0); err != nil {
+		return nil, fmt.Errorf("media: the video that came back is not one")
+	}
+	// an MP4 of the right length and size, with a JPEG still
+	still := len(v.Poster) >= 3 && v.Poster[0] == 0xFF && v.Poster[1] == 0xD8
+	if v.Size > videoOutMax || string(head[4:8]) != "ftyp" || !still || v.Seconds < 1 || v.Seconds > maxSec+2 ||
+		v.Width < 2 || v.Height < 2 || v.Width > 1280 || v.Height > 1280 {
+		return nil, fmt.Errorf("media: the video that came back is not one")
+	}
+	if _, err := v.File.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	ok = true
+	return v, nil
+}
+
+func (r *Remote) PDF(ctx context.Context, in io.Reader, maxPages int) (*Pages, error) {
+	if maxPages <= 0 || maxPages > TrainingPDFMaxPages {
+		maxPages = TrainingPDFMaxPages
+	}
+	res, err := r.postWith(ctx, r.long, "/pdf?max="+strconv.Itoa(maxPages), in)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	dir, err := os.MkdirTemp("", "pdf-")
+	if err != nil {
+		return nil, err
+	}
+	p := &Pages{Dir: dir}
+	p.Count, _ = strconv.Atoi(res.Header.Get("X-Media-Pages"))
+	if p.Files, err = readFrames(io.LimitReader(res.Body, int64(maxPages)*(pageOutMax+4)), dir, maxPages); err != nil {
+		p.Done()
+		return nil, fmt.Errorf("media: %w", err)
+	}
+	if len(p.Files) == 0 || p.Count < len(p.Files) || p.Count > 100000 || (p.Count > len(p.Files) && len(p.Files) < maxPages) {
+		p.Done()
+		return nil, fmt.Errorf("media: the pages that came back are not the PDF's")
+	}
+	return p, nil
 }

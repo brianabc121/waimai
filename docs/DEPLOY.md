@@ -916,3 +916,15 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 
 - `curl -s https://order.example.com/robots.txt | grep Content-Signal` 有一行。
 - `curl -s -A 'ChatGPT-User/1.0' https://order.example.com/mall/s/店铺 | grep canonical` 和不带 `-A` 的结果一样（给 AI 的页面和给人的一样）。过一分钟，平台后台“AI 搜索”页 `ChatGPT-User` 一行 7 天的次数加一。
+
+## 26. 培训手册（视频和 PDF）
+
+商家后台“员工 → 培训手册”可以上传图片、视频和 PDF（docs/TRAINING_DESIGN.md）。视频转 720p、PDF 每页转成图片，都在 media 容器里做（第 1 节）：
+
+- 镜像已经带了 ffmpeg 和 poppler（`pdftoppm`、`pdfinfo`）。不用 Docker 的单机运行（第 12 节）要自己装：`sudo apt install ffmpeg poppler-utils`。
+- 一个视频最大 500 MB、20 分钟，转码时原文件和结果都要写盘，tmpfs 放不下：Compose 给 media 挂了一个卷 `media-work` 到 `/work`，并设 `TMPDIR=/work`（容器其他地方仍是只读）。服务器磁盘至少留 2 GB 给它。
+- 转码由 worker 的“媒体”队列做，一次一个，不挡翻译、推送这些快任务；5 分钟的手机视频一般 1–3 分钟转完。
+- **没配对象存储时**（第 21 节），视频、PDF 存在 PostgreSQL 里：每个视频最大 50 MB，每个商户一共 1 GB；配了对象存储后每个商户 10 GB，视频走私有桶，员工看的时候拿 2 小时有效的签名地址。某个商户要加空间：`docker compose exec postgres psql -U waimai -d waimai -c "UPDATE merchants SET training_quota_bytes = 21474836480 WHERE id = 商户编号"`（20 GB）。
+- 删除的手册在回收站留 30 天，之后和没人用的文件一起由每天的清理任务删掉；对象存储里的文件按第 21 节的规则回收。
+
+检查：店主建一份手册上传一段手机视频，几分钟内编辑页的“视频转码中”变成可播放；上传一个两页的 PDF，变成两步。media 日志（`docker compose logs media`）里没有 `pdftoppm: not found`。

@@ -51,10 +51,10 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 		{"assist_sweep", 5}, {"ai_batch_poll", 300}, {"move_files", 5}, {"check_domains", 60}, {"cleanup", 600}, {"settlements", 600}, {"wallet_check", 3600},
 		{"opening_reminders", 600}, {"new_stores", 600}, {"ai_relay_check", 60}, {"assist_nightly", 600}, {"membership_reminders", 600}, {"comeback_reminders", 600},
 		{"class_waits", 600},
-		{"jobs_long", 5}, {"publish_posts", 5}, {"post_orders", 120}, {"hire_sweep", 600}, {"market_sweep", 600}, {"plaza_merge", 600}, {"group_clock", 5},
+		{"jobs_long", 5}, {"jobs_media", 5}, {"publish_posts", 5}, {"post_orders", 120}, {"hire_sweep", 600}, {"market_sweep", 600}, {"plaza_merge", 600}, {"group_clock", 5},
 		{"group_brake", 600}, {"seo_notify", 300}, {"news_fetch", 60}, {"news_sweep", 600}, {"news_push", 60},
 		{"geo_city", 600}, {"geo_check", 600}, {"parcel_clock", 600}, {"parcel_receivers", 600}, {"parcel_watch", 3600}, {"parcel_track", 3600},
-		{"checklist_clock", 60}, {"checklist_purge", 600}, {"request_remind", 600}, {"leave_grant", 600}}
+		{"training_clean", 600}, {"checklist_clock", 60}, {"checklist_purge", 600}, {"request_remind", 600}, {"leave_grant", 600}}
 	ok := len(st.Tasks) == len(want)
 	for i := 0; ok && i < len(want); i++ {
 		ok = st.Tasks[i].Task == want[i].task && st.Tasks[i].IntervalSeconds == want[i].secs

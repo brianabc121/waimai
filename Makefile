@@ -104,6 +104,7 @@ e2e:
 	$(E2E_NODE) e2e/me.cjs
 	$(E2E_NODE) e2e/signup.cjs
 	$(E2E_NODE) e2e/posts.cjs
+	$(E2E_NODE) e2e/training.cjs
 	$(E2E_NODE) e2e/jobs.cjs
 	$(E2E_NODE) e2e/plaza.cjs
 	$(E2E_NODE) e2e/plazapc.cjs

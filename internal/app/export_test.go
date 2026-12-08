@@ -139,7 +139,12 @@ func (a *App) StoreTextOK(ctx context.Context, branchID int64) (bool, error) {
 func (a *App) AssistEvalWeekly(ctx context.Context) error { return a.assistEvalWeekly(ctx) }
 
 // RunJobLane runs one turn of the quick lane of jobs, or of the long one.
-func (a *App) RunJobLane(ctx context.Context, long bool) (int, error) { return a.runLane(ctx, long) }
+func (a *App) RunJobLane(ctx context.Context, long bool) (int, error) {
+	if long {
+		return a.runLane(ctx, laneLong)
+	}
+	return a.runLane(ctx, laneQuick)
+}
 
 // SetMallCandidateCap changes how many stores one mall listing looks at.
 func SetMallCandidateCap(n int) (old int) { old, mallCandidateCap = mallCandidateCap, n; return }

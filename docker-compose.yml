@@ -175,6 +175,10 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=256m
+    # a training video of up to 500 MB and what it becomes do not fit in
+    # memory: they are turned on this disk (docs/TRAINING_DESIGN.md §12)
+    volumes:
+      - media-work:/work
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -182,6 +186,7 @@ services:
     mem_limit: 1g
     environment:
       GOMEMLIMIT: 768MiB
+      TMPDIR: /work
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/health"]
       interval: 10s
@@ -267,3 +272,4 @@ networks:
 
 volumes:
   pgdata:
+  media-work:
