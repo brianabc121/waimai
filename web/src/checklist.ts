@@ -4,11 +4,13 @@
 import { extend, t } from './i18n'
 import { clock } from './views/staff/time'
 
-export type CkMethod = 'tick' | 'photo' | 'text'
+export type CkMethod = 'tick' | 'photo' | 'text' | 'number' | 'okfail'
 export interface CkTarget { kind: string; user_id?: number | null; name?: string }
 export interface CkItem {
   id: number; name: string; note: string; at_min: number | null; method: CkMethod
   min_photos: number; max_photos: number; album: boolean; selfie: boolean; refs: number[]
+  unit: string; low: number | null; high: number | null; fixes: string[]; retest_min: number; tell_boss: boolean
+  skippable: boolean; skip_reasons: string[]
 }
 export interface Checklist {
   id: number; branch_id: number; name: string; icon: string; status: 'on' | 'off'; split: 'shared' | 'each'
@@ -26,35 +28,87 @@ export interface CkPage {
   lists: Checklist[]; stores: CkStore[]; stations: string[]; custom_posts: PostName[]; shifts: string[]; staff: CkPerson[]; manage: boolean
 }
 
-export type CkState = 'upcoming' | 'todo' | 'soon' | 'late' | 'done' | 'late_done' | 'missed' | 'skipped'
+export type CkState = 'upcoming' | 'todo' | 'soon' | 'late' | 'done' | 'late_done' | 'missed' | 'skipped' | 'abnormal' | 'returned'
 export interface CkMark {
   id: number; item_id: number | null; name: string; note: string; method: CkMethod; min_photos: number; max_photos: number
   album: boolean; selfie: boolean; at_time: string | null; due_at: string; status: string; state: CkState
   done_by: number | null; done_by_name: string; done_at: string | null; late_min: number; text: string
   distance_m: number | null; via: string; photos: number[]; purged: number; refs: number[]; can_undo: boolean
+  unit: string; low: number | null; high: number | null; fixes: string[]; retest_min: number; skippable: boolean; skip_reasons: string[]
+  value: number | null; ok: boolean | null; abnormal: boolean; fix: string; retest_of: number | null; redo_of: number | null
+  review: '' | 'ok' | 'redo'; review_by: string; review_at: string | null; review_note: string
 }
 export interface CkRun {
   id: number; checklist_id: number; name: string; icon: string; day: string; seq: number; split: 'shared' | 'each'
   user_id: number | null; starts_at: string; due_at: string; closes_at: string; status: string; state: CkState
   done: number; total: number; late_min: number; done_at: string | null; assignees: number[]; doers: number[]
   photos: number; next_at: string | null; marks?: CkMark[]
+  skip_kind: '' | 'run' | 'day'; skip_reason: string; abnormal: number; unseen: number
 }
 export interface WorkDay {
   now: string; day: string; timezone: string; store: string; runs: CkRun[]; left: number; late: number; next_due: string | null; any: boolean
 }
-export interface CkCounts { total: number; done: number; on_time: number; late: number; overdue: number; missed: number; skipped: number; photos: number; upcoming: number }
+export interface CkCounts {
+  total: number; done: number; on_time: number; late: number; overdue: number; missed: number; skipped: number; photos: number; upcoming: number
+  abnormal: number; unseen: number; to_look: number
+}
 export interface CkPhotoRef { id: number; run_id: number; mark_id: number; list: string; item: string; by: string; taken_at: string; distance_m: number | null }
 export interface CkBoard {
   now: string; day: string; timezone: string; open: string; close: string; counts: CkCounts; runs: CkRun[]
   lists: { id: number; name: string; icon: string }[]; people: CkPerson[]; photos: CkPhotoRef[]; any: boolean
+  day_off: { day: string; reason: string; by: string } | null
 }
+export interface CkTemplate { key: string; kind: string; fits: boolean; list: Checklist }
+export interface CkSettings { photo_days: number; objects: boolean; kitchen_bar: boolean; summary: boolean }
 
 export const hhmm = (iso: string | null | undefined, tz: string) => iso ? clock(iso, tz) : ''
 export const minToHHMM = (m: number) => { const x = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}` }
 export const hhmmToMin = (s: string) => { const [h, m] = s.split(':').map(Number); return (h || 0) * 60 + (m || 0) }
 
 // what colour a state wears: the same in the back office and on the phone
-export const stateClass = (s: CkState) => ({ done: 'ok', late_done: 'warn', late: 'bad', missed: 'dark', skipped: 'plain', soon: 'brand', todo: 'info', upcoming: 'plain' } as const)[s]
+export const stateClass = (s: CkState) => ({ done: 'ok', late_done: 'warn', late: 'bad', missed: 'dark', skipped: 'plain', soon: 'brand', todo: 'info', upcoming: 'plain', abnormal: 'abn', returned: 'bad' } as const)[s]
+
+// a number with its unit, and a normal range: "8.5 °C", "0–5 °C", "≤ -18 °C"
+export const withUnit = (v: number | null, unit: string) => v === null ? '' : unit ? `${v} ${unit}` : String(v)
+export function rangeText(low: number | null, high: number | null, unit: string): string {
+  const u = unit ? ' ' + unit : ''
+  if (low !== null && high !== null) return `${low}–${high}${u}`
+  if (low !== null) return `≥ ${low}${u}`
+  if (high !== null) return `≤ ${high}${u}`
+  return ''
+}
+export const outOfRange = (v: number, low: number | null, high: number | null) => (low !== null && v < low) || (high !== null && v > high)
+// what an item done says: "8.5 °C · 调低温度", "异常 · 有点味道", "“3℃”"
+export function answerText(m: CkMark): string {
+  const parts: string[] = []
+  if (m.method === 'number' && m.value !== null) parts.push(withUnit(m.value, m.unit))
+  if (m.method === 'okfail' && m.ok !== null) parts.push(t(m.ok ? 'dk.ok' : 'dk.abn'))
+  if (m.fix) parts.push(m.fix)
+  if (m.text) parts.push(m.status === 'skipped' ? t('dk.skip_why', { why: m.text }) : `“${m.text}”`)
+  return parts.join(' · ')
+}
+// a follow-up's name: "复测：冷藏柜温度", "重做：门口地面"
+export const markName = (m: CkMark) => m.retest_of ? t('dk.retest_of', { name: m.name }) : m.redo_of ? t('dk.redo_of', { name: m.name }) : m.name
+
+// what needs a manager's look (§9.1): times overdue (remind them), answers
+// abnormal not looked at, items missed with no line yet
+export interface CkAttention { key: string; kind: 'late' | 'abnormal' | 'missed'; run: CkRun; mark: CkMark | null }
+export function ckAttention(runs: CkRun[]): CkAttention[] {
+  const out: CkAttention[] = []
+  for (const r of runs) {
+    if (r.state === 'late') out.push({ key: 'r' + r.id, kind: 'late', run: r, mark: null })
+    for (const m of r.marks ?? []) {
+      if (m.abnormal && !m.review) out.push({ key: 'm' + m.id, kind: 'abnormal', run: r, mark: m })
+      else if (m.status === 'missed' && !m.review_note) out.push({ key: 'm' + m.id, kind: 'missed', run: r, mark: m })
+    }
+  }
+  const rank = { late: 0, abnormal: 1, missed: 2 }
+  return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.run.due_at.localeCompare(b.run.due_at))
+}
+
+// a blank item, as the editor adds one
+export const blankItem = (): CkItem => ({ id: 0, name: '', note: '', at_min: null, method: 'tick', min_photos: 1, max_photos: 3, album: false, selfie: false,
+  refs: [], unit: '', low: null, high: null, fixes: [], retest_min: 0, tell_boss: true, skippable: false, skip_reasons: [] })
 
 // the words of "when": "每天 09:00 开始 · 30 分钟内做完"
 export function whenText(c: Checklist): string {
@@ -93,12 +147,31 @@ extend({
   'dk.st.late_done': ['晚了完成', 'Done late'],
   'dk.st.missed': ['漏做', 'Missed'],
   'dk.st.skipped': ['跳过', 'Skipped'],
+  'dk.st.abnormal': ['异常', 'Abnormal'],
+  'dk.st.returned': ['打回', 'Sent back'],
   'dk.late_n': ['晚了 {n} 分钟', '{n} min late'],
   'dk.overdue_n': ['逾期 {n} 分钟', '{n} min overdue'],
   // ways of proving an item
   'dk.m.tick': ['打勾', 'Tick'],
   'dk.m.photo': ['拍照', 'Photo'],
   'dk.m.text': ['写一句', 'A line'],
+  'dk.m.number': ['填数字', 'A number'],
+  'dk.m.okfail': ['正常/异常', 'OK / not OK'],
+  'dk.ok': ['正常', 'OK'],
+  'dk.abn': ['异常', 'Not OK'],
+  'dk.skip_why': ['没做：{why}', 'Not done: {why}'],
+  'dk.retest': ['复测', 'Check again'],
+  'dk.redo': ['重做', 'Redo'],
+  'dk.retest_of': ['复测：{name}', 'Check again: {name}'],
+  'dk.redo_of': ['重做：{name}', 'Redo: {name}'],
+  'dk.sent_back': ['{who}打回：{why}', '{who} sent it back: {why}'],
+  'dk.looked_ok': ['{who}看过，合格', '{who}: fine'],
+  // the back office's "我的清单" drawer (§7.5)
+  'dk.desk.mine': ['我的清单', 'My checklist'],
+  'dk.desk.hint': ['发给你的清单在这里做；要拍照的项用手机扫码拍。', 'Do your checklists here; items with photos are taken on your phone by scanning the code.'],
+  // the kitchen screen's line (§7.6)
+  'dk.k.late': ['逾期', 'Overdue'],
+  'dk.k.on_phone': ['请在自己手机的工作台上做（大屏大家共用，不知道是谁做的）', 'Do it on your own phone\'s workbench (the screen is shared, so it cannot tell who did it)'],
   'dk.photos_n': ['拍 {n} 张', '{n} photo(s)'],
   'dk.photos_range': ['拍 {min}–{max} 张', '{min}–{max} photos'],
   'dk.live_only': ['只能现场拍', 'Taken on the spot'],
@@ -147,6 +220,8 @@ extend({
   'dk.e.CHECKLIST_STORES': ['你不能在这些门店放清单', 'You cannot put checklists in these stores'],
   'dk.e.REMINDED': ['几分钟前刚提醒过', 'They were reminded a few minutes ago'],
   'dk.e.POST_NAME_TAKEN': ['已经有这个岗位了', 'The store already has that post'],
+  'dk.e.NEED_FIX': ['选一个处理办法，或写一句做了什么', 'Pick what was done about it, or write a line'],
+  'dk.e.NOT_DONE': ['这一项还没做完，或者已经打回了', 'This item is not done, or it was sent back already'],
 })
 
 // errText words an error of these pages.

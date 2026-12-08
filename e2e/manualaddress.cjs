@@ -45,6 +45,8 @@ async function newOrder(ph) {
   await page.goto(BASE + '/merchant/order/delivery')
   await page.waitForSelector(tid('manual-order'))
   await page.fill(tid('mo-pick'), 'b1')
+  // the catalog loads after the page shows: Enter before it is in picks nothing
+  await page.waitForSelector(`${tid('mo-pick-drop')} .it.on:has-text("卤肉饭")`)
   await page.press(tid('mo-pick'), 'Enter')
   await page.waitForSelector(`${tid('mo-line')}:has-text("卤肉饭")`)
   await page.click(tid('mo-new-member'))

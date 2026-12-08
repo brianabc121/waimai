@@ -118,6 +118,8 @@ type guideData struct {
 	staff, rider, app, platforms, promoOn bool
 	posted, grouped                       bool
 	jobs                                  bool
+	// the store has a daily checklist (docs/CHECKLIST_DESIGN.md §5.5)
+	checklists bool
 	// a store that sells services: services on sale, people with hours,
 	// rooms, a service order (the try) and one waiting to be confirmed
 	services                             int
@@ -165,13 +167,14 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		EXISTS (SELECT 1 FROM licence_rules lr WHERE lr.industry = 'parcel' AND `+ruleForSQL+`),
 		`+parcelCheckedSQL+`,
 		EXISTS (SELECT 1 FROM licence_rules lr JOIN branch_licences bl ON bl.rule_id = lr.id AND bl.branch_id = b.id
-			WHERE lr.industry = 'parcel' AND bl.status = 'pending' AND `+ruleForSQL+`)
+			WHERE lr.industry = 'parcel' AND bl.status = 'pending' AND `+ruleForSQL+`),
+		EXISTS (SELECT 1 FROM checklist_branches cb WHERE cb.branch_id = b.id)
 		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
 			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs,
 			&d.services, &d.people, &d.rooms, &d.booked, &d.bookedWaiting,
-			&d.warehouse, &d.lines, &d.handover, &d.shipped, &d.checkAsked, &d.checked, &d.checkWaiting)
+			&d.warehouse, &d.lines, &d.handover, &d.shipped, &d.checkAsked, &d.checked, &d.checkWaiting, &d.checklists)
 	if isNoRows(err) {
 		return d, ErrNotFound
 	}
@@ -243,6 +246,8 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 	more = append(more, step("group", d.grouped, false))
 	more = append(more, step("translate", acked("translate"), false))
 	more = append(more, step("kitchen", acked("kitchen"), false))
+	// the opening and closing checklists, from a template (docs/CHECKLIST_DESIGN.md §5.5)
+	more = append(more, step("checklist", d.checklists, false))
 	if modes.Visit {
 		// a store that sells goods and services: the booking steps come after
 		more = append(more, step("services", d.services > 0, false), step("people", d.people, false),
@@ -306,7 +311,7 @@ func serviceGuide(b *Branch, d guideData, step func(string, bool, bool) GuideSte
 func serviceGuideMore(d guideData, step func(string, bool, bool) GuideStep, acked func(string) bool) []GuideStep {
 	return []GuideStep{step("profile", acked("profile"), false), step("payments", acked("payments"), false),
 		step("staff", d.staff, false), step("promo", d.promoOn, false), step("group", d.grouped, false),
-		step("translate", acked("translate"), false)}
+		step("translate", acked("translate"), false), step("checklist", d.checklists, false)}
 }
 
 // missingSteps are the required steps not done.

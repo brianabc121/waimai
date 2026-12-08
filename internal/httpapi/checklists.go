@@ -33,6 +33,17 @@ func (s *Server) checklistRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/checklist-refs/:rid", s.withBranch(pCkView, s.checklistRef))
 	auth.GET(b+"/checklist-settings", s.withBranch(pCkView, s.checklistSettings))
 	auth.PUT(b+"/checklist-settings", s.withBranch(pCkManage, s.saveChecklistSettings))
+	// the second batch: the manager's look, not done (an item, a time, a
+	// day), the number on the side menu, the templates
+	auth.GET(b+"/checklists/badge", s.withBranch(pCkView, s.checklistBadge))
+	auth.POST(b+"/checklists/day-off", s.withBranch(pCkManage, s.setChecklistDayOff))
+	auth.DELETE(b+"/checklists/day-off", s.withBranch(pCkManage, s.dropChecklistDayOff))
+	auth.POST(b+"/checklist-marks/:mid/review", s.withBranch(pCkManage, s.reviewChecklistMark))
+	auth.POST(b+"/checklist-runs/:id/skip", s.withBranch(pCkManage, s.skipChecklistRun))
+	auth.DELETE(b+"/checklist-runs/:id/skip", s.withBranch(pCkManage, s.unskipChecklistRun))
+	auth.GET(b+"/checklist-templates", s.withBranch(pCkManage, s.checklistTemplates))
+	// the kitchen screen's line of items due (§7.6)
+	auth.GET("/kitchen/branches/:bid/checklists", s.kitchenChecklists)
 	// the store's "other posts" (Q6): on the staff page
 	auth.GET(b+"/post-names", s.withBranch(need(app.PermStaffView, app.PermChecklistView, app.PermChecklistManage), s.postNames))
 	auth.POST(b+"/post-names", s.withBranch(need(app.PermStaffManage, app.PermChecklistManage), s.savePostName))
@@ -45,6 +56,7 @@ func (s *Server) checklistRoutes(auth *gin.RouterGroup) {
 	auth.GET("/work/checklist-runs/:id", s.workChecklistRun)
 	auth.POST("/work/checklist-marks/:id", s.doChecklistMark)
 	auth.DELETE("/work/checklist-marks/:id", s.undoChecklistMark)
+	auth.POST("/work/checklist-marks/:id/skip", s.skipChecklistMark)
 	auth.POST("/work/checklist-marks/:id/photos", s.addChecklistPhoto)
 	auth.DELETE("/work/checklist-photos/:id", s.deleteChecklistPhoto)
 	auth.GET("/work/checklist-photos/:id", s.workChecklistPhoto)
@@ -303,7 +315,11 @@ func (s *Server) doChecklistMark(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	// the back office's drawer ("我的清单") says so; it gives no position
 	in.Via = "work"
+	if c.Query("via") == "desk" {
+		in.Via, in.Pos = "desk", nil
+	}
 	runID, err := s.App.DoChecklistMark(c, currentUser(c), id, in, time.Now())
 	if err != nil {
 		fail(c, err)
@@ -380,4 +396,124 @@ func (s *Server) workChecklistRef(c *gin.Context) {
 	}
 	f, err := s.App.ChecklistRefFile(c, currentUser(c), id)
 	sendPhoto(c, f, err)
+}
+
+func (s *Server) skipChecklistMark(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.CkSkip
+	if !bind(c, &in) {
+		return
+	}
+	runID, err := s.App.SkipChecklistMark(c, currentUser(c), id, in, time.Now())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	s.sendWorkRun(c, runID)
+}
+
+// ---- the second batch's back office ----
+
+func (s *Server) checklistBadge(c *gin.Context, bid int64) {
+	v, err := s.App.ChecklistBadge(c, bid, time.Now())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, v)
+}
+
+func (s *Server) setChecklistDayOff(c *gin.Context, bid int64) {
+	var in struct {
+		Day    string `json:"day"`
+		Reason string `json:"reason"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.SetChecklistDayOff(c, currentUser(c), bid, in.Day, in.Reason, time.Now()); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) dropChecklistDayOff(c *gin.Context, bid int64) {
+	if err := s.App.DropChecklistDayOff(c, currentUser(c), bid, c.Query("day"), time.Now()); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) reviewChecklistMark(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	var in app.CkReview
+	if !bind(c, &in) {
+		return
+	}
+	runID, err := s.App.ReviewChecklistMark(c, currentUser(c), bid, id, in, time.Now())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"run_id": runID})
+}
+
+func (s *Server) skipChecklistRun(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.SkipChecklistRun(c, currentUser(c), bid, id, in.Reason); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) unskipChecklistRun(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	if err := s.App.UnskipChecklistRun(c, currentUser(c), bid, id, time.Now()); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) checklistTemplates(c *gin.Context, bid int64) {
+	v, err := s.App.ChecklistTemplates(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"templates": v})
+}
+
+func (s *Server) kitchenChecklists(c *gin.Context) {
+	bid, ok := branchScope(c, pKitchen)
+	if !ok {
+		return
+	}
+	v, err := s.App.KitchenChecklists(c, bid, c.Query("lang"), time.Now())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": v})
 }

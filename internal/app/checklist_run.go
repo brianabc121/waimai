@@ -232,6 +232,32 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 	}
 	today := b.today(now)
 	days := []time.Time{today.AddDate(0, 0, -1), today}
+	// no times for the days before a checklist was written: one written at
+	// 00:05 is not yesterday's, though yesterday's would be open till 02:00
+	born := map[int64]string{}
+	if len(lists) > 0 {
+		ids := make([]int64, len(lists))
+		for i, c := range lists {
+			ids[i] = c.ID
+		}
+		if err := rowsEach(ctx, a.DB, `SELECT id, created_at FROM checklists WHERE id = ANY($1) AND created_at <= $2`, []any{ids, now},
+			func(r pgx.Rows) error {
+				var id int64
+				var at time.Time
+				if err := r.Scan(&id, &at); err != nil {
+					return err
+				}
+				born[id] = b.today(at).Format("2006-01-02")
+				return nil
+			}); err != nil {
+			return 0, err
+		}
+	}
+	// a day the store is shut makes no times (§6.3)
+	off, err := daysOff(ctx, a.DB, branchID, []string{days[0].Format("2006-01-02"), days[1].Format("2006-01-02")})
+	if err != nil {
+		return 0, err
+	}
 	have := map[ckRunKey]ckRunRow{}
 	if err := rowsEach(ctx, a.DB, `SELECT id, checklist_id, to_char(day, 'YYYY-MM-DD'), seq, COALESCE(user_id, 0), starts_at, due_at,
 			closes_at, status FROM checklist_runs WHERE branch_id=$1 AND day >= $2::date`, []any{branchID, days[0].Format("2006-01-02")},
@@ -272,6 +298,9 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 		rule := c.rule()
 		for _, day := range days {
 			d := day.Format("2006-01-02")
+			if _, shut := off[d]; shut || d < born[c.ID] {
+				continue
+			}
 			for _, sl := range rule.slots(day, b.ckStore) {
 				if !sl.Close.After(now) {
 					continue
@@ -360,8 +389,10 @@ func (a *App) makeRun(ctx context.Context, c *Checklist, branchID int64, day str
 		for i, it := range c.Items {
 			at, due := itemTimes(sl, it.AtMin, c.GraceMin)
 			if _, err := tx.Exec(ctx, `INSERT INTO checklist_marks (run_id, item_id, sort, name, method, min_photos, max_photos, album,
-				selfie, at_time, due_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, id, it.ID, i, it.Name, it.Method, it.MinPhotos,
-				it.MaxPhotos, it.Album, it.Selfie, at, due); err != nil {
+				selfie, at_time, due_at, unit, low, high, fixes, retest_min, tell_boss, skippable, skip_reasons)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, id, it.ID, i, it.Name, it.Method,
+				it.MinPhotos, it.MaxPhotos, it.Album, it.Selfie, at, due, it.Unit, it.Low, it.High, it.Fixes, it.RetestMin, it.TellBoss,
+				it.Skippable, it.SkipReasons); err != nil {
 				return err
 			}
 		}
@@ -442,6 +473,30 @@ type CkMark struct {
 	Refs   []int64 `json:"refs"`
 	// CanUndo: the person did it within the last two minutes
 	CanUndo bool `json:"can_undo"`
+
+	// a number and its range, an ok / abnormal answer (§7.4)
+	Unit        string   `json:"unit"`
+	Low         *float64 `json:"low"`
+	High        *float64 `json:"high"`
+	Fixes       []string `json:"fixes"`
+	RetestMin   int      `json:"retest_min"`
+	Skippable   bool     `json:"skippable"`
+	SkipReasons []string `json:"skip_reasons"`
+	Value       *float64 `json:"value"`
+	OK          *bool    `json:"ok"`
+	// Abnormal: the number was out of range, or the answer was "abnormal";
+	// Fix is what was done about it
+	Abnormal bool   `json:"abnormal"`
+	Fix      string `json:"fix"`
+	// RetestOf: this item retests that one; RedoOf: it does that one again
+	// after the manager sent it back
+	RetestOf *int64 `json:"retest_of"`
+	RedoOf   *int64 `json:"redo_of"`
+	// the manager's look (§9.2): ok (fine) or redo (sent back), and a line
+	Review     string     `json:"review"`
+	ReviewBy   string     `json:"review_by"`
+	ReviewAt   *time.Time `json:"review_at"`
+	ReviewNote string     `json:"review_note"`
 }
 
 // CkRun is one time of a checklist.
@@ -472,6 +527,13 @@ type CkRun struct {
 	// NextAt is the next own time of an item not done
 	NextAt *time.Time `json:"next_at"`
 	Marks  []CkMark   `json:"marks,omitempty"`
+	// a time not done: this once (run) or the day the store was shut (day)
+	SkipKind   string `json:"skip_kind"`
+	SkipReason string `json:"skip_reason"`
+	// Abnormal: items with an abnormal answer; Unseen: of them, not yet
+	// looked at by a manager
+	Abnormal int `json:"abnormal"`
+	Unseen   int `json:"unseen"`
 }
 
 // runState is a time's state now.
@@ -497,11 +559,17 @@ func runState(now time.Time, status string, starts, due time.Time) string {
 	return "todo"
 }
 
-// markState is an item's state now.
+// markState is an item's state now: an abnormal answer and one the
+// manager sent back show as such (§6.2).
 func markState(now time.Time, m *CkMark, runStarts time.Time) string {
 	switch m.Status {
 	case "done":
-		if m.LateMin > 0 {
+		switch {
+		case m.Review == "redo":
+			return "returned"
+		case m.Abnormal:
+			return "abnormal"
+		case m.LateMin > 0:
 			return "late_done"
 		}
 		return "done"
@@ -533,7 +601,10 @@ const ckRunCols = `r.id, r.checklist_id, r.name, r.icon, to_char(r.day, 'YYYY-MM
 	(SELECT COALESCE(max(m.late_min), 0) FROM checklist_marks m WHERE m.run_id = r.id),
 	ARRAY(SELECT DISTINCT m.done_by FROM checklist_marks m WHERE m.run_id = r.id AND m.done_by IS NOT NULL),
 	(SELECT count(*) FROM checklist_photos p JOIN checklist_marks m ON m.id = p.mark_id WHERE m.run_id = r.id),
-	(SELECT min(m.at_time) FROM checklist_marks m WHERE m.run_id = r.id AND m.status IN ('todo', 'redo') AND m.at_time IS NOT NULL)`
+	(SELECT min(m.at_time) FROM checklist_marks m WHERE m.run_id = r.id AND m.status IN ('todo', 'redo') AND m.at_time IS NOT NULL),
+	r.skip_kind, r.skip_reason,
+	(SELECT count(*) FROM checklist_marks m WHERE m.run_id = r.id AND m.abnormal),
+	(SELECT count(*) FROM checklist_marks m WHERE m.run_id = r.id AND m.abnormal AND m.review = '')`
 
 func scanRuns(ctx context.Context, q Querier, now time.Time, where string, args ...any) ([]*CkRun, error) {
 	rows, err := q.Query(ctx, `SELECT `+ckRunCols+` FROM checklist_runs r JOIN checklists c ON c.id = r.checklist_id
@@ -545,7 +616,8 @@ func scanRuns(ctx context.Context, q Querier, now time.Time, where string, args 
 		r := &CkRun{}
 		var maxLate int
 		if err := row.Scan(&r.ID, &r.ChecklistID, &r.Name, &r.Icon, &r.Day, &r.Seq, &r.Split, &r.UserID, &r.StartsAt, &r.DueAt,
-			&r.ClosesAt, &r.Status, &r.DoneAt, &r.Assignees, &r.Done, &r.Total, &maxLate, &r.Doers, &r.Photos, &r.NextAt); err != nil {
+			&r.ClosesAt, &r.Status, &r.DoneAt, &r.Assignees, &r.Done, &r.Total, &maxLate, &r.Doers, &r.Photos, &r.NextAt,
+			&r.SkipKind, &r.SkipReason, &r.Abnormal, &r.Unseen); err != nil {
 			return nil, err
 		}
 		r.State = runState(now, r.Status, r.StartsAt, r.DueAt)
@@ -578,20 +650,24 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			m.text, m.distance_m, m.via,
 			ARRAY(SELECT p.id FROM checklist_photos p WHERE p.mark_id = m.id AND p.purged_at IS NULL ORDER BY p.id),
 			(SELECT count(*) FROM checklist_photos p WHERE p.mark_id = m.id AND p.purged_at IS NOT NULL),
-			ARRAY(SELECT f.id FROM checklist_refs f WHERE f.item_id = m.item_id ORDER BY f.sort, f.id)
+			ARRAY(SELECT f.id FROM checklist_refs f WHERE f.item_id = m.item_id ORDER BY f.sort, f.id),
+			m.unit, m.low, m.high, m.fixes, m.retest_min, m.skippable, m.skip_reasons, m.value, m.ok, m.abnormal, m.fix,
+			m.retest_of, m.redo_of, m.review, COALESCE(v.display_name, ''), m.review_at, m.review_note
 		FROM checklist_marks m LEFT JOIN checklist_items i ON i.id = m.item_id LEFT JOIN users u ON u.id = m.done_by
+			LEFT JOIN users v ON v.id = m.review_by
 		WHERE m.run_id = ANY($1) ORDER BY m.run_id, m.sort, m.id`, []any{ids}, func(row pgx.Rows) error {
 		var runID int64
 		var m CkMark
 		if err := row.Scan(&runID, &m.ID, &m.ItemID, &m.Name, &m.Note, &m.Method, &m.MinPhotos, &m.MaxPhotos, &m.Album, &m.Selfie,
 			&m.AtTime, &m.DueAt, &m.Status, &m.DoneBy, &m.DoneByName, &m.DoneAt, &m.LateMin, &m.Text, &m.Distance, &m.Via,
-			&m.Photos, &m.Purged, &m.Refs); err != nil {
+			&m.Photos, &m.Purged, &m.Refs, &m.Unit, &m.Low, &m.High, &m.Fixes, &m.RetestMin, &m.Skippable, &m.SkipReasons,
+			&m.Value, &m.OK, &m.Abnormal, &m.Fix, &m.RetestOf, &m.RedoOf, &m.Review, &m.ReviewBy, &m.ReviewAt, &m.ReviewNote); err != nil {
 			return err
 		}
 		r := byID[runID]
 		m.State = markState(now, &m, r.StartsAt)
-		m.CanUndo = m.Status == "done" && m.DoneBy != nil && *m.DoneBy == viewer && m.DoneAt != nil &&
-			now.Sub(*m.DoneAt) < ckUndoWindow && r.Status != "missed" && now.Before(r.ClosesAt)
+		m.CanUndo = (m.Status == "done" || m.Status == "skipped") && m.DoneBy != nil && *m.DoneBy == viewer && m.DoneAt != nil &&
+			now.Sub(*m.DoneAt) < ckUndoWindow && r.Status != "missed" && r.Status != "skipped" && now.Before(r.ClosesAt) && m.Review == ""
 		r.Marks = append(r.Marks, m)
 		return nil
 	})
@@ -627,7 +703,8 @@ func (a *App) ckTranslate(ctx context.Context, lang string, runs []*CkRun) error
 			JOIN checklist_items i ON i.id = t.entity_id AND t.entity = 'checklist_item' JOIN checklists c ON c.id = i.checklist_id
 			JOIN branches b ON b.id = c.branch_id
 			WHERE t.entity_id = ANY($2) AND t.lang = $3 AND b.menu_lang <> $3
-				AND `+transShownSQL("t", "CASE t.field WHEN 'name' THEN i.name ELSE i.note END", "b.menu_lang"),
+				AND `+transShownSQL("t", `CASE t.field WHEN 'name' THEN i.name WHEN 'note' THEN i.note
+					WHEN 'fixes' THEN array_to_string(i.fixes, E'\n') ELSE array_to_string(i.skip_reasons, E'\n') END`, "b.menu_lang"),
 		[]any{lists, items, lang}, func(r pgx.Rows) error {
 			var k key
 			var text string
@@ -670,6 +747,17 @@ func (a *App) ckTranslate(ctx context.Context, lang string, runs []*CkRun) error
 			}
 			if t, ok := tr[key{"checklist_item", *m.ItemID, "note"}]; ok && m.Note != "" {
 				m.Note = t
+			}
+			// the choices are shown translated, and sent back by their place
+			if t, ok := tr[key{"checklist_item", *m.ItemID, "fixes"}]; ok {
+				if l := strings.Split(t, "\n"); len(l) == len(m.Fixes) {
+					m.Fixes = l
+				}
+			}
+			if t, ok := tr[key{"checklist_item", *m.ItemID, "skips"}]; ok {
+				if l := strings.Split(t, "\n"); len(l) == len(m.SkipReasons) {
+					m.SkipReasons = l
+				}
 			}
 		}
 	}
@@ -758,7 +846,15 @@ func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang 
 	if err != nil {
 		return nil, err
 	}
-	// "each" times not made yet: the person's, later today
+	// "each" times not made yet: the person's, later today (none on a day
+	// the store is shut)
+	off, err := daysOff(ctx, a.DB, branchID, []string{out.Day})
+	if err != nil {
+		return nil, err
+	}
+	if _, shut := off[out.Day]; shut {
+		each = nil
+	}
 	madeEach := map[[2]int64]bool{}
 	for _, r := range runs {
 		if r.UserID != nil {
@@ -766,7 +862,7 @@ func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang 
 		}
 	}
 	for _, c := range mine {
-		if c.Split != "each" {
+		if c.Split != "each" || each == nil {
 			continue
 		}
 		for _, sl := range c.rule().slots(today, b.ckStore) {
@@ -869,7 +965,7 @@ func (a *App) WorkChecklistRun(ctx context.Context, u *User, runID int64, lang s
 	return runs[0], nil
 }
 
-// ---- doing an item (§7.2, §7.3) ----
+// ---- doing an item (§7.2, §7.3, §7.4) ----
 
 // CkMarkInput is what the person sends when an item is done.
 type CkMarkInput struct {
@@ -877,6 +973,12 @@ type CkMarkInput struct {
 	Pos  *LatLng `json:"pos"`
 	// Via: work (the workbench) or desk (the back office's drawer)
 	Via string `json:"via"`
+	// Value: a number item's number; OK: an ok / abnormal item's answer
+	Value *float64 `json:"value"`
+	OK    *bool    `json:"ok"`
+	// Fix: what was done about an abnormal one, by its place among the
+	// item's choices (or written in Text)
+	Fix *int `json:"fix"`
 }
 
 type ckMarkRow struct {
@@ -888,15 +990,34 @@ type ckMarkRow struct {
 	minPhotos, maxPhotos         int
 	doneBy                       *int64
 	doneAt                       *time.Time
+	// what a number, an answer and a retest need
+	itemID              *int64
+	sort                int
+	name, unit          string
+	low, high           *float64
+	fixes, skipReasons  []string
+	retestMin, grace    int
+	tellBoss, skippable bool
+	album, selfie       bool
+	retestOf, redoOf    *int64
+	review              string
+	runName             string
+	runDue              time.Time
+	tz                  string
 }
 
 func lockMark(ctx context.Context, tx pgx.Tx, markID int64) (*ckMarkRow, error) {
 	m := &ckMarkRow{}
 	err := tx.QueryRow(ctx, `SELECT r.id, r.branch_id, r.checklist_id, r.user_id, m.status, m.method, r.status, r.starts_at,
-			r.closes_at, m.due_at, m.min_photos, m.max_photos, m.done_by, m.done_at
-		FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id WHERE m.id=$1 FOR UPDATE OF m, r`, markID).
+			r.closes_at, m.due_at, m.min_photos, m.max_photos, m.done_by, m.done_at, m.item_id, m.sort, m.name, m.unit, m.low, m.high,
+			m.fixes, m.skip_reasons, m.retest_min, c.grace_min, m.tell_boss, m.skippable, m.album, m.selfie, m.retest_of, m.redo_of,
+			m.review, r.name, r.due_at, b.timezone
+		FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id JOIN checklists c ON c.id = r.checklist_id
+		JOIN branches b ON b.id = r.branch_id WHERE m.id=$1 FOR UPDATE OF m, r`, markID).
 		Scan(&m.runID, &m.branchID, &m.checklistID, &m.user, &m.status, &m.method, &m.runStatus, &m.starts, &m.closes, &m.due,
-			&m.minPhotos, &m.maxPhotos, &m.doneBy, &m.doneAt)
+			&m.minPhotos, &m.maxPhotos, &m.doneBy, &m.doneAt, &m.itemID, &m.sort, &m.name, &m.unit, &m.low, &m.high, &m.fixes,
+			&m.skipReasons, &m.retestMin, &m.grace, &m.tellBoss, &m.skippable, &m.album, &m.selfie, &m.retestOf, &m.redoOf,
+			&m.review, &m.runName, &m.runDue, &m.tz)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -917,7 +1038,16 @@ func (m *ckMarkRow) open(now time.Time) error {
 	return nil
 }
 
-// DoChecklistMark marks an item done.
+// outOfRange says whether a number is outside the item's normal range.
+func (m *ckMarkRow) outOfRange(v float64) bool {
+	return (m.low != nil && v < *m.low) || (m.high != nil && v > *m.high)
+}
+
+var errCkNeedFix = Err(http.StatusUnprocessableEntity, "NEED_FIX", "say what was done about it: pick one or write a line")
+
+// DoChecklistMark marks an item done. A number out of its range, or an
+// "abnormal" answer, needs what was done about it; it is retested when the
+// item says so, and the manager hears of it at once (§7.4).
 func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkMarkInput, now time.Time) (int64, error) {
 	if in.Pos != nil && !validLatLng(*in.Pos) {
 		in.Pos = nil
@@ -949,22 +1079,48 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 		if m.status == "done" {
 			return nil // done twice (a second tap, a retry): the first stands
 		}
+		var photos int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM checklist_photos WHERE mark_id=$1 AND purged_at IS NULL`, markID).Scan(&photos); err != nil {
+			return err
+		}
+		var value *float64
+		var answer *bool
+		abnormal := false
 		switch m.method {
 		case "text":
 			if in.Text == "" {
 				return ErrValidation("write a line")
 			}
 		case "photo":
-			var n int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM checklist_photos WHERE mark_id=$1 AND purged_at IS NULL`, markID).Scan(&n); err != nil {
-				return err
+			if photos < m.minPhotos {
+				return ErrD(http.StatusUnprocessableEntity, "NEED_PHOTOS", "take the photos first", map[string]any{"need": m.minPhotos, "have": photos})
 			}
-			if n < m.minPhotos {
-				return ErrD(http.StatusUnprocessableEntity, "NEED_PHOTOS", "take the photos first", map[string]any{"need": m.minPhotos, "have": n})
+		case "number":
+			if in.Value == nil || math.IsNaN(*in.Value) || math.IsInf(*in.Value, 0) || math.Abs(*in.Value) > 1e9 {
+				return ErrValidation("write the number")
 			}
+			value, abnormal = in.Value, m.outOfRange(*in.Value)
+		case "okfail":
+			if in.OK == nil {
+				return ErrValidation("normal or abnormal?")
+			}
+			answer, abnormal = in.OK, !*in.OK
 		case "tick":
 		default:
 			return ErrValidation("this item cannot be done here yet")
+		}
+		fix := ""
+		if abnormal {
+			if in.Fix != nil {
+				if *in.Fix < 0 || *in.Fix >= len(m.fixes) {
+					return ErrValidation("pick one of the choices")
+				}
+				fix = m.fixes[*in.Fix]
+			}
+			// what was done: a choice or a line; an "abnormal" answer may show it in a photo
+			if fix == "" && in.Text == "" && !(m.method == "okfail" && photos > 0) {
+				return errCkNeedFix
+			}
 		}
 		var dist *int
 		if in.Via == "work" {
@@ -973,11 +1129,25 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET status='done', done_by=$2, done_at=$3, late_min=$4, text=$5,
-			distance_m=$6, via=$7 WHERE id=$1`, markID, u.ID, now, lateMinutes(now, m.due), in.Text, dist, in.Via); err != nil {
+			distance_m=$6, via=$7, value=$8, ok=$9, abnormal=$10, fix=$11 WHERE id=$1`, markID, u.ID, now, lateMinutes(now, m.due),
+			in.Text, dist, in.Via, value, answer, abnormal, fix); err != nil {
 			return err
+		}
+		var retestAt *time.Time
+		if abnormal && m.retestMin > 0 && m.retestOf == nil {
+			at := now.Add(time.Duration(m.retestMin) * time.Minute)
+			if err := addFollowUp(ctx, tx, m, markID, "retest", at, at.Add(time.Duration(m.grace)*time.Minute)); err != nil {
+				return err
+			}
+			retestAt = &at
 		}
 		if err := settleRun(ctx, tx, m.runID); err != nil {
 			return err
+		}
+		if abnormal && m.tellBoss {
+			if err := a.tellAbnormal(ctx, tx, u, m, markID, value, fix, in.Text, retestAt, now); err != nil {
+				return err
+			}
 		}
 		// doing a checklist on one's own phone is working (STAFF_REPORT_DESIGN §3.3)
 		if in.Via == "work" {
@@ -990,10 +1160,36 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 	return runID, err
 }
 
+// addFollowUp adds to the time an item that follows one: a retest of a
+// number out of range, or doing it again after the manager sent it back. It
+// is the same item, due at its own time; the time stays open for it.
+func addFollowUp(ctx context.Context, tx pgx.Tx, m *ckMarkRow, of int64, kind string, at, due time.Time) error {
+	var retestOf, redoOf any
+	status := "todo"
+	if kind == "retest" {
+		retestOf = of
+	} else {
+		redoOf, status = of, "redo"
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO checklist_marks (run_id, item_id, sort, name, method, min_photos, max_photos, album, selfie,
+			at_time, due_at, status, unit, low, high, fixes, retest_min, tell_boss, skippable, skip_reasons, retest_of, redo_of)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,0,$17,false,'{}',$18,$19)`, m.runID, m.itemID, m.sort, m.name,
+		m.method, m.minPhotos, m.maxPhotos, m.album, m.selfie, at, due, status, m.unit, m.low, m.high, m.fixes, m.tellBoss,
+		retestOf, redoOf); err != nil {
+		return err
+	}
+	// it can be done late as long as the checklist lets an item be
+	slack := m.closes.Sub(m.runDue)
+	_, err := tx.Exec(ctx, `UPDATE checklist_runs SET closes_at = GREATEST(closes_at, $2::timestamptz),
+		status = CASE WHEN status IN ('done', 'late', 'missed') THEN 'open' ELSE status END, done_at = NULL WHERE id=$1`, m.runID, due.Add(slack))
+	return err
+}
+
 var errCkUndo = Err(http.StatusConflict, "TOO_LATE_TO_UNDO", "it can only be taken back within two minutes")
 
-// UndoChecklistMark takes back an item done by mistake (§7.2): by whoever
-// did it, within two minutes, while the time is open.
+// UndoChecklistMark takes back an item done (or skipped) by mistake (§7.2):
+// by whoever did it, within two minutes, while the time is open and no
+// manager has looked at it. Its retest not yet done goes with it.
 func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now time.Time) (int64, error) {
 	var runID int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
@@ -1002,14 +1198,29 @@ func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now 
 			return err
 		}
 		runID = m.runID
-		if m.status != "done" || m.doneBy == nil || *m.doneBy != u.ID {
+		if (m.status != "done" && m.status != "skipped") || m.doneBy == nil || *m.doneBy != u.ID || m.runStatus == "skipped" {
 			return ErrNotFound
 		}
-		if m.doneAt == nil || now.Sub(*m.doneAt) >= ckUndoWindow || !now.Before(m.closes) {
+		if m.doneAt == nil || now.Sub(*m.doneAt) >= ckUndoWindow || !now.Before(m.closes) || m.review != "" {
 			return errCkUndo
 		}
-		if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET status='todo', done_by=NULL, done_at=NULL, late_min=0, text='',
-			distance_m=NULL, via='' WHERE id=$1`, markID); err != nil {
+		var retestDone bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM checklist_marks WHERE retest_of=$1 AND status <> 'todo')`, markID).
+			Scan(&retestDone); err != nil {
+			return err
+		}
+		if retestDone {
+			return errCkUndo
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM checklist_marks WHERE retest_of=$1`, markID); err != nil {
+			return err
+		}
+		status := "todo"
+		if m.redoOf != nil {
+			status = "redo"
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET status=$2, done_by=NULL, done_at=NULL, late_min=0, text='',
+			distance_m=NULL, via='', value=NULL, ok=NULL, abnormal=false, fix='' WHERE id=$1`, markID, status); err != nil {
 			return err
 		}
 		if err := settleRun(ctx, tx, m.runID); err != nil {
@@ -1050,7 +1261,8 @@ func (a *App) AddChecklistPhoto(ctx context.Context, u *User, markID int64, up U
 	if err := m.open(now); err != nil {
 		return 0, err
 	}
-	if m.method != "photo" {
+	// a photo item; an ok / abnormal one may show what is wrong
+	if m.method != "photo" && m.method != "okfail" {
 		return 0, ErrValidation("this item takes no photo")
 	}
 	if m.status == "done" {

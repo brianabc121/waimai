@@ -32,6 +32,11 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	// inquiries other tests left open would be handed on by the sweep and queue jobs
 	_, err = a.DB.Exec(ctx, `UPDATE assist_cases SET status='done' WHERE status IN ('active','confirming','pending','handling')`)
 	noErr(t, err)
+	// the daily checklists other tests left on would remind and sum up by the real clock
+	_, err = a.DB.Exec(ctx, `UPDATE checklists SET status='off' WHERE status='on'`)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE checklist_runs SET status='skipped' WHERE status='open'`)
+	noErr(t, err)
 
 	// before the first run every task is listed and counts as fine
 	st, err := a.WorkerStatus(ctx)
