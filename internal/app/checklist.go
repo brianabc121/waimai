@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -79,6 +80,10 @@ type ChecklistItem struct {
 	// ScanCode: a scan item's code, printed and stuck where it is done;
 	// made when it is saved (read only)
 	ScanCode string `json:"scan_code"`
+	// "怎么做" (§5.4, Q20): a training manual of the merchant's, the whole
+	// of it or one of its steps
+	ManualID   *int64 `json:"manual_id"`
+	ManualStep *int64 `json:"manual_step"`
 }
 
 // Checklist is what the owner writes.
@@ -177,14 +182,15 @@ func loadChecklists(ctx context.Context, q Querier, where string, args ...any) (
 	}
 	if err := rowsEach(ctx, q, `SELECT i.checklist_id, i.id, i.name, i.note, i.at_min, i.method, i.min_photos, i.max_photos,
 			i.album, i.selfie, ARRAY(SELECT r.id FROM checklist_refs r WHERE r.item_id = i.id ORDER BY r.sort, r.id),
-			i.unit, i.low, i.high, i.fixes, i.retest_min, i.tell_boss, i.skippable, i.skip_reasons, COALESCE(i.scan_code, '')
+			i.unit, i.low, i.high, i.fixes, i.retest_min, i.tell_boss, i.skippable, i.skip_reasons, COALESCE(i.scan_code, ''),
+			i.manual_id, i.manual_step
 		FROM checklist_items i WHERE i.checklist_id = ANY($1) AND i.deleted_at IS NULL ORDER BY i.checklist_id, i.sort, i.id`,
 		[]any{ids}, func(r pgx.Rows) error {
 			var id int64
 			var it ChecklistItem
 			if err := r.Scan(&id, &it.ID, &it.Name, &it.Note, &it.AtMin, &it.Method, &it.MinPhotos, &it.MaxPhotos,
 				&it.Album, &it.Selfie, &it.Refs, &it.Unit, &it.Low, &it.High, &it.Fixes, &it.RetestMin, &it.TellBoss,
-				&it.Skippable, &it.SkipReasons, &it.ScanCode); err != nil {
+				&it.Skippable, &it.SkipReasons, &it.ScanCode, &it.ManualID, &it.ManualStep); err != nil {
 				return err
 			}
 			byID[id].Items = append(byID[id].Items, it)
@@ -515,6 +521,9 @@ func cleanChecklist(c *Checklist, stores map[int64]ckStoreRef) error {
 		if it.Refs == nil {
 			it.Refs = []int64{}
 		}
+		if it.ManualID == nil {
+			it.ManualStep = nil
+		}
 		if err := cleanItemChecks(it); err != nil {
 			return err
 		}
@@ -663,6 +672,9 @@ func (a *App) SaveChecklist(ctx context.Context, u *User, branchID int64, in Che
 				return err
 			}
 		}
+		if err := checkManuals(ctx, tx, id, in.Items); err != nil {
+			return err
+		}
 		if err := saveChecklistItems(ctx, tx, id, in.Branches, in.Items); err != nil {
 			return err
 		}
@@ -724,6 +736,41 @@ func checkTargets(ctx context.Context, tx pgx.Tx, branches []int64, targets []Ch
 	return nil
 }
 
+// checkManuals refuses a manual hung on an item that is not one of the
+// checklist's merchant's (or is in the trash), and a step not in it.
+func checkManuals(ctx context.Context, tx pgx.Tx, checklistID int64, items []ChecklistItem) error {
+	for _, it := range items {
+		if it.ManualID == nil {
+			continue
+		}
+		var draft, published []byte
+		if err := tx.QueryRow(ctx, `SELECT m.draft, m.published FROM training_manuals m JOIN checklists c ON c.merchant_id = m.merchant_id
+			WHERE m.id=$1 AND c.id=$2 AND m.deleted_at IS NULL`, *it.ManualID, checklistID).Scan(&draft, &published); err != nil {
+			if isNoRows(err) {
+				return ErrValidation("that training manual was not found")
+			}
+			return err
+		}
+		if it.ManualStep == nil {
+			continue
+		}
+		found := false
+		for _, raw := range [][]byte{draft, published} {
+			var doc trainingDoc
+			if len(raw) == 0 || json.Unmarshal(raw, &doc) != nil {
+				continue
+			}
+			for _, st := range doc.Steps {
+				found = found || st.ID == *it.ManualStep
+			}
+		}
+		if !found {
+			return ErrValidation("that step is not in the training manual")
+		}
+	}
+	return nil
+}
+
 // saveChecklistItems writes the items: those kept keep their ids (and the
 // records of them), those taken out are put aside, new ones are added.
 func saveChecklistItems(ctx context.Context, tx pgx.Tx, id int64, branches []int64, items []ChecklistItem) error {
@@ -738,17 +785,17 @@ func saveChecklistItems(ctx context.Context, tx pgx.Tx, id int64, branches []int
 		if itemID != 0 && slices.Contains(cur, itemID) {
 			if _, err := tx.Exec(ctx, `UPDATE checklist_items SET sort=$2, name=$3, note=$4, at_min=$5, method=$6, min_photos=$7,
 				max_photos=$8, album=$9, selfie=$10, unit=$11, low=$12, high=$13, fixes=$14, retest_min=$15, tell_boss=$16,
-				skippable=$17, skip_reasons=$18 WHERE id=$1`, itemID, i, it.Name, it.Note, it.AtMin, it.Method, it.MinPhotos,
-				it.MaxPhotos, it.Album, it.Selfie, it.Unit, it.Low, it.High, it.Fixes, it.RetestMin, it.TellBoss, it.Skippable,
-				it.SkipReasons); err != nil {
+				skippable=$17, skip_reasons=$18, manual_id=$19, manual_step=$20 WHERE id=$1`, itemID, i, it.Name, it.Note, it.AtMin,
+				it.Method, it.MinPhotos, it.MaxPhotos, it.Album, it.Selfie, it.Unit, it.Low, it.High, it.Fixes, it.RetestMin, it.TellBoss,
+				it.Skippable, it.SkipReasons, it.ManualID, it.ManualStep); err != nil {
 				return err
 			}
 		} else {
 			if err := tx.QueryRow(ctx, `INSERT INTO checklist_items (checklist_id, sort, name, note, at_min, method, min_photos,
-				max_photos, album, selfie, unit, low, high, fixes, retest_min, tell_boss, skippable, skip_reasons)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`, id, i, it.Name, it.Note, it.AtMin,
-				it.Method, it.MinPhotos, it.MaxPhotos, it.Album, it.Selfie, it.Unit, it.Low, it.High, it.Fixes, it.RetestMin,
-				it.TellBoss, it.Skippable, it.SkipReasons).Scan(&itemID); err != nil {
+				max_photos, album, selfie, unit, low, high, fixes, retest_min, tell_boss, skippable, skip_reasons, manual_id, manual_step)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`, id, i, it.Name, it.Note,
+				it.AtMin, it.Method, it.MinPhotos, it.MaxPhotos, it.Album, it.Selfie, it.Unit, it.Low, it.High, it.Fixes, it.RetestMin,
+				it.TellBoss, it.Skippable, it.SkipReasons, it.ManualID, it.ManualStep).Scan(&itemID); err != nil {
 				return err
 			}
 		}

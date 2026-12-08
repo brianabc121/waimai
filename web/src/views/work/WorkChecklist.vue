@@ -6,13 +6,14 @@
 // (mockup 09). The back office's "我的清单" drawer shows it too (desk: no
 // position, and photos are taken on the phone, §7.5).
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import { blob, del, get, post } from '../../api'
 import { sendFile } from '../../directUpload'
 import { locale, t } from '../../i18n'
 import { can, session } from '../../session'
 import { useLive } from '../../live'
-import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, withUnit, type CkBoard, type CkMark, type CkRun, type WorkDay } from '../../checklist'
+import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, withUnit, type CkBoard, type CkHow, type CkMark, type CkRun, type WorkDay } from '../../checklist'
 import { here } from './duty'
 import { watermark } from './proofPhoto'
 import { ckQueue, ownCkQueue, queueMark, queuedIn, sendCkQueue } from './ckOffline'
@@ -26,6 +27,13 @@ import '../checklist/strings3'
 const props = defineProps<{ active: boolean; openRun?: number | null; openMark?: number | null; desk?: boolean; scan?: string | null }>()
 const emit = defineEmits<{ count: [n: number, late: number, next: string | null]; any: [yes: boolean] }>()
 const via = props.desk ? '&via=desk' : ''
+const router = useRouter()
+// "怎么做" (§5.4): the training manual hung on the item, opened at its step
+// (the back office's reader from "我的清单", the workbench's on a phone)
+const howText = (h: CkHow) => h.step_no ? t('dk.how.step', { n: h.step_no, t: h.step_title ?? '' }) : h.title
+function openHow(h: CkHow) {
+  void router.push({ path: props.desk ? `/merchant/training/read/${h.manual_id}` : `/work/training/${h.manual_id}`, query: h.step ? { step: String(h.step) } : {} })
+}
 const bid = session.branchId!
 const day = ref<WorkDay | null>(null)
 const run = ref<CkRun | null>(null)
@@ -370,7 +378,8 @@ async function dropPhoto(id: number) {
               <span v-if="m.state === 'returned'">↺</span><span v-else-if="m.status === 'done'">✓</span><span v-else-if="m.state === 'missed'">×</span>
               <span v-else-if="m.status === 'skipped'">–</span></button>
             <button class="nm" @click="openSheet(m)"><b>{{ markName(m) }} <span v-if="m.state === 'returned'" class="tag bad">{{ t('dk.st.returned') }}</span>
-              <span v-else-if="m.abnormal" class="tag warn">{{ t('dk.st.abnormal') }}</span></b><small :class="{ abnt: m.abnormal }">{{ markSub(m) }}</small></button>
+              <span v-else-if="m.abnormal" class="tag warn">{{ t('dk.st.abnormal') }}</span>
+              <span v-if="m.how" class="hw" :title="t('dk.how')" data-f="has-how">📖</span></b><small :class="{ abnt: m.abnormal }">{{ markSub(m) }}</small></button>
             <button v-if="m.can_undo" class="btn small" data-act="undo" @click="undo(m)">{{ t('dk.w.undo') }}</button>
             <button v-else-if="doable(m) && m.method !== 'tick'" class="btn small go" :data-act="m.method" @click="openSheet(m)">{{ actLabel(m) }}</button>
           </div>
@@ -449,6 +458,8 @@ async function dropPhoto(id: number) {
         <div class="sheet-body stack">
           <div class="row between"><h2>{{ markName(sheet) }}</h2><span v-if="sheet.at_time" class="tag">{{ hhmm(sheet.at_time, tz) }}</span></div>
           <p v-if="sheet.note" class="note">{{ sheet.note }}</p>
+          <button v-if="sheet.how" class="howbtn" data-testid="ck-how" @click="openHow(sheet.how)">
+            <span>📖</span><span class="grow"><b>{{ t('dk.how') }}</b><small>{{ sheet.how.step_no ? sheet.how.title + ' · ' + howText(sheet.how) : sheet.how.title }}</small></span><span class="rtl-flip">›</span></button>
           <div v-if="returnedOf(sheet)" class="ckback small" data-testid="ck-sent-back">
             <b>{{ t('dk.sent_back', { who: returnedOf(sheet)!.review_by, why: returnedOf(sheet)!.review_note }) }}</b>
             <div v-if="returnedOf(sheet)!.photos.length" class="ph sm"><img v-for="id in returnedOf(sheet)!.photos" :key="id" :src="urls['photo' + id] || undefined" alt="" /></div>
@@ -569,6 +580,10 @@ async function dropPhoto(id: number) {
 .go { border-color: var(--brand); color: var(--brand-dark); }
 .center { text-align: center; }
 .note { white-space: pre-wrap; margin: 0; }
+.howbtn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; padding: 10px 12px; border: 1px solid #ead9c4; border-radius: 10px; background: #fbf6ee; color: inherit; font: inherit; cursor: pointer; }
+.howbtn .grow { flex: 1; min-width: 0; display: grid; }
+.howbtn small { color: #8a7560; overflow-wrap: anywhere; }
+.hw { font-size: 12px; margin-inline-start: 4px; }
 .stack0 { display: grid; gap: 6px; }
 .ph { display: flex; gap: 8px; flex-wrap: wrap; }
 .ph img { width: 110px; height: 110px; object-fit: cover; border-radius: 10px; background: #f3ebdf; }
