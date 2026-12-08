@@ -1,0 +1,1205 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The times of the checklists (docs/CHECKLIST_DESIGN.md §6, §7): made for
+// each store a day ahead of when they start, done item by item on the
+// workbench, closed when their time is over.
+
+const (
+	// an item done by mistake can be taken back this long after (§7.2)
+	ckUndoWindow = 2 * time.Minute
+	// "快到点": this long before an item or a time is due
+	ckSoon = 10 * time.Minute
+	// a store that has not used attendance this long reminds everyone, not
+	// only the people at work (§5.3)
+	ckAttendanceDays = 14
+	ckTextMax        = 300
+)
+
+var (
+	errCkNotYet = Err(http.StatusConflict, "NOT_YET", "this checklist has not started yet")
+	errCkClosed = Err(http.StatusConflict, "CLOSED", "this checklist is closed")
+	errCkNotYou = Err(http.StatusForbidden, "NOT_YOURS", "this checklist is not sent to you")
+)
+
+// ---- who does it ----
+
+// ckPerson is one person of a store, as the targets see them.
+type ckPerson struct {
+	ID    int64
+	Name  string
+	Role  string
+	Posts []Post
+}
+
+// ckPeople reads the active people of a store and their posts.
+func ckPeople(ctx context.Context, q Querier, branchID int64) ([]ckPerson, error) {
+	rows, err := q.Query(ctx, `SELECT u.id, u.display_name, r.role FROM user_branch_roles r JOIN users u ON u.id = r.user_id
+		WHERE r.branch_id=$1 AND u.active AND u.deleted_at IS NULL ORDER BY u.id`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	people, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ckPerson, error) {
+		var p ckPerson
+		return p, r.Scan(&p.ID, &p.Name, &p.Role)
+	})
+	if err != nil {
+		return nil, err
+	}
+	posts, err := loadPosts(ctx, q, `p.branch_id=$1`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range people {
+		people[i].Posts = posts[postKey{people[i].ID, branchID}]
+	}
+	return people, nil
+}
+
+// matches says whether the target takes in the person.
+func (t ChecklistTarget) matches(p ckPerson) bool {
+	switch t.Kind {
+	case "all":
+		return p.Role != "owner"
+	case "user":
+		return t.UserID != nil && *t.UserID == p.ID
+	case "manager", "cashier":
+		return p.Role == t.Kind
+	}
+	for _, x := range p.Posts {
+		switch {
+		case t.Kind == "station" && x.Kind == PostStation && strings.EqualFold(strings.TrimSpace(x.StationName), t.Name),
+			t.Kind == "custom" && x.Kind == PostCustom && strings.EqualFold(strings.TrimSpace(x.CustomName), t.Name),
+			t.Kind == x.Kind && t.Kind != "station" && t.Kind != "custom":
+			return true
+		}
+	}
+	return false
+}
+
+// ckAssigned is who of the people the checklist is sent to.
+func ckAssigned(targets []ChecklistTarget, people []ckPerson) []int64 {
+	out := []int64{}
+	for _, p := range people {
+		for _, t := range targets {
+			if t.matches(p) {
+				out = append(out, p.ID)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// ckDuty is who is at work in a store now; all is set when the store does
+// not use attendance, and everyone counts as at work.
+type ckDuty struct {
+	on  map[int64]bool
+	all bool
+}
+
+func (d ckDuty) at(id int64) bool { return d.all || d.on[id] }
+
+func ckOnDuty(ctx context.Context, q Querier, branchID int64) (ckDuty, error) {
+	d := ckDuty{on: map[int64]bool{}}
+	var used bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_shifts WHERE branch_id=$1 AND NOT voided
+		AND started_at > now() - make_interval(days => $2))`, branchID, ckAttendanceDays).Scan(&used); err != nil {
+		return d, err
+	}
+	d.all = !used
+	err := rowsEach(ctx, q, `SELECT user_id FROM staff_shifts WHERE branch_id=$1 AND ended_at IS NULL AND NOT voided
+		UNION SELECT rs.user_id FROM rider_status rs WHERE rs.on_duty AND EXISTS (SELECT 1 FROM staff_posts p
+			WHERE p.user_id = rs.user_id AND p.branch_id=$1 AND p.kind='rider')`, []any{branchID}, func(r pgx.Rows) error {
+		var id int64
+		if err := r.Scan(&id); err != nil {
+			return err
+		}
+		d.on[id] = true
+		return nil
+	})
+	return d, err
+}
+
+// ---- the store's clock ----
+
+type ckBranch struct {
+	ckStore
+	id        int64
+	name      string
+	preparing bool
+}
+
+func loadCkBranch(ctx context.Context, q Querier, branchID int64) (*ckBranch, error) {
+	b := &ckBranch{id: branchID}
+	var tz string
+	if err := q.QueryRow(ctx, `SELECT name, timezone, open_time, close_time, opened_at IS NULL FROM branches WHERE id=$1`, branchID).
+		Scan(&b.name, &tz, &b.open, &b.shut, &b.preparing); err != nil {
+		return nil, err
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		loc = time.UTC
+	}
+	b.loc = loc
+	if b.plans, err = workShiftPlans(ctx, q, branchID); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// today is the store's date now, at midnight.
+func (b *ckBranch) today(now time.Time) time.Time {
+	l := now.In(b.loc)
+	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, b.loc)
+}
+
+// ---- making the times ----
+
+type ckRunKey struct {
+	checklist int64
+	day       string
+	seq       int
+	user      int64
+}
+
+type ckRunRow struct {
+	id                  int64
+	starts, due, closes time.Time
+	status              string
+}
+
+// PlanChecklists makes the times of every store's checklists (the worker,
+// every minute). It answers how many were made.
+func (a *App) PlanChecklists(ctx context.Context) (int, error) {
+	var branches []int64
+	if err := a.DB.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT cb.branch_id FROM checklist_branches cb
+		JOIN checklists c ON c.id = cb.checklist_id WHERE c.status='on')`).Scan(&branches); err != nil {
+		return 0, err
+	}
+	n := 0
+	now := time.Now()
+	for _, b := range branches {
+		if ctx.Err() != nil {
+			break
+		}
+		m, err := a.planBranch(ctx, b, now)
+		if err != nil {
+			return n, fmt.Errorf("checklists of store %d: %w", b, err)
+		}
+		n += m
+	}
+	return n, nil
+}
+
+func (a *App) planChecklists(ctx context.Context, branchID int64, now time.Time) error {
+	_, err := a.planBranch(ctx, branchID, now)
+	return err
+}
+
+// planBranch makes yesterday's and today's times of a store's checklists
+// that are not over yet; a time not yet started that no longer fits the
+// checklist (it changed, or the opening hours did) is made again. A shared
+// time is made ahead for the day; an "each" one for every person sent it who
+// is at work while it is open.
+func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (int, error) {
+	b, err := loadCkBranch(ctx, a.DB, branchID)
+	if err != nil {
+		if isNoRows(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if b.preparing {
+		return 0, nil
+	}
+	lists, err := loadChecklists(ctx, a.DB, `c.status='on' AND EXISTS (SELECT 1 FROM checklist_branches cb
+		WHERE cb.checklist_id = c.id AND cb.branch_id=$1)`, branchID)
+	if err != nil {
+		return 0, err
+	}
+	today := b.today(now)
+	days := []time.Time{today.AddDate(0, 0, -1), today}
+	have := map[ckRunKey]ckRunRow{}
+	if err := rowsEach(ctx, a.DB, `SELECT id, checklist_id, to_char(day, 'YYYY-MM-DD'), seq, COALESCE(user_id, 0), starts_at, due_at,
+			closes_at, status FROM checklist_runs WHERE branch_id=$1 AND day >= $2::date`, []any{branchID, days[0].Format("2006-01-02")},
+		func(r pgx.Rows) error {
+			var k ckRunKey
+			var row ckRunRow
+			if err := r.Scan(&row.id, &k.checklist, &k.day, &k.seq, &k.user, &row.starts, &row.due, &row.closes, &row.status); err != nil {
+				return err
+			}
+			have[k] = row
+			return nil
+		}); err != nil {
+		return 0, err
+	}
+	var people []ckPerson
+	var duty ckDuty
+	loaded := false
+	load := func() error {
+		if loaded {
+			return nil
+		}
+		loaded = true
+		var err error
+		if people, err = ckPeople(ctx, a.DB, branchID); err != nil {
+			return err
+		}
+		duty, err = ckOnDuty(ctx, a.DB, branchID)
+		return err
+	}
+	made := 0
+	want := map[ckRunKey]bool{}
+	// a time not started yet is deleted, and made again when the checklist wants it
+	drop := func(id int64) error {
+		_, err := a.DB.Exec(ctx, `DELETE FROM checklist_runs WHERE id=$1 AND status='open' AND starts_at > $2`, id, now)
+		return err
+	}
+	for _, c := range lists {
+		rule := c.rule()
+		for _, day := range days {
+			d := day.Format("2006-01-02")
+			for _, sl := range rule.slots(day, b.ckStore) {
+				if !sl.Close.After(now) {
+					continue
+				}
+				if c.Split == "each" {
+					if sl.Start.After(now) {
+						continue
+					}
+					if err := load(); err != nil {
+						return made, err
+					}
+					for _, id := range ckAssigned(c.Targets, people) {
+						k := ckRunKey{c.ID, d, sl.Seq, id}
+						want[k] = true
+						if _, ok := have[k]; ok || !duty.at(id) {
+							continue
+						}
+						uid := id
+						ok, err := a.makeRun(ctx, c, branchID, d, sl, &uid, []int64{id})
+						if err != nil {
+							return made, err
+						}
+						if ok {
+							made++
+						}
+					}
+					continue
+				}
+				k := ckRunKey{c.ID, d, sl.Seq, 0}
+				want[k] = true
+				if row, ok := have[k]; ok {
+					if row.status != "open" || !row.starts.After(now) ||
+						(row.starts.Equal(sl.Start) && row.due.Equal(sl.Due) && row.closes.Equal(sl.Close)) {
+						continue
+					}
+					// not started, and the checklist or the opening hours changed
+					if err := drop(row.id); err != nil {
+						return made, err
+					}
+				}
+				if err := load(); err != nil {
+					return made, err
+				}
+				ok, err := a.makeRun(ctx, c, branchID, d, sl, nil, ckAssigned(c.Targets, people))
+				if err != nil {
+					return made, err
+				}
+				if ok {
+					made++
+				}
+			}
+		}
+	}
+	// times not yet started that no checklist wants any more (it was taken
+	// off this store, a day or a time was dropped)
+	for k, row := range have {
+		if !want[k] && row.status == "open" && row.starts.After(now) {
+			if err := drop(row.id); err != nil {
+				return made, err
+			}
+		}
+	}
+	if made > 0 {
+		_ = notify(ctx, a.DB, Event{BranchID: branchID})
+	}
+	return made, nil
+}
+
+// makeRun writes one time of a checklist with its items. It answers false
+// when another worker made it first.
+func (a *App) makeRun(ctx context.Context, c *Checklist, branchID int64, day string, sl ckSlot, user *int64, assignees []int64) (bool, error) {
+	made := false
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var id int64
+		err := tx.QueryRow(ctx, `INSERT INTO checklist_runs (checklist_id, branch_id, day, seq, user_id, name, icon, starts_at, due_at,
+				closes_at, assignees) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+			ON CONFLICT (checklist_id, branch_id, day, seq, COALESCE(user_id, 0)) DO NOTHING RETURNING id`,
+			c.ID, branchID, day, sl.Seq, user, c.Name, c.Icon, sl.Start, sl.Due, sl.Close, assignees).Scan(&id)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		made = true
+		for i, it := range c.Items {
+			at, due := itemTimes(sl, it.AtMin, c.GraceMin)
+			if _, err := tx.Exec(ctx, `INSERT INTO checklist_marks (run_id, item_id, sort, name, method, min_photos, max_photos, album,
+				selfie, at_time, due_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, id, it.ID, i, it.Name, it.Method, it.MinPhotos,
+				it.MaxPhotos, it.Album, it.Selfie, at, due); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return made, err
+}
+
+// CloseChecklists ends the times whose closing came: what is not done is
+// missed (§6.2). It answers how many were closed.
+func (a *App) CloseChecklists(ctx context.Context) (int, error) {
+	return a.closeChecklists(ctx, time.Now())
+}
+
+func (a *App) closeChecklists(ctx context.Context, now time.Time) (int, error) {
+	var branches []int64
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE checklist_marks m SET status='missed' FROM checklist_runs r
+			WHERE m.run_id = r.id AND r.status='open' AND r.closes_at <= $1 AND m.status IN ('todo', 'redo')`, now); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `WITH closed AS (UPDATE checklist_runs r SET
+				status = CASE WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.status='missed') THEN 'missed'
+					WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.late_min > 0) THEN 'late' ELSE 'done' END,
+				done_at = COALESCE(r.done_at, (SELECT max(m.done_at) FROM checklist_marks m WHERE m.run_id = r.id))
+			WHERE r.status='open' AND r.closes_at <= $1 RETURNING r.branch_id)
+			SELECT ARRAY(SELECT DISTINCT branch_id FROM closed)`, now).Scan(&branches)
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, b := range branches {
+		_ = notify(ctx, a.DB, Event{BranchID: b})
+	}
+	return len(branches), nil
+}
+
+// settleRun sets a time's status from its items: done when all are done,
+// late when one was late, open while one is left.
+func settleRun(ctx context.Context, tx pgx.Tx, runID int64) error {
+	_, err := tx.Exec(ctx, `UPDATE checklist_runs r SET
+			status = CASE WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.status IN ('todo', 'redo')) THEN 'open'
+				WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.status='missed') THEN 'missed'
+				WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.late_min > 0) THEN 'late' ELSE 'done' END,
+			done_at = CASE WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.status IN ('todo', 'redo')) THEN NULL
+				ELSE (SELECT max(m.done_at) FROM checklist_marks m WHERE m.run_id = r.id) END
+		WHERE r.id=$1 AND r.status IN ('open', 'done', 'late')`, runID)
+	return err
+}
+
+// ---- what is shown ----
+
+// CkMark is one item of a time, as the workbench and the back office show it.
+type CkMark struct {
+	ID         int64      `json:"id"`
+	ItemID     *int64     `json:"item_id"`
+	Name       string     `json:"name"`
+	Note       string     `json:"note"`
+	Method     string     `json:"method"`
+	MinPhotos  int        `json:"min_photos"`
+	MaxPhotos  int        `json:"max_photos"`
+	Album      bool       `json:"album"`
+	Selfie     bool       `json:"selfie"`
+	AtTime     *time.Time `json:"at_time"`
+	DueAt      time.Time  `json:"due_at"`
+	Status     string     `json:"status"`
+	State      string     `json:"state"`
+	DoneBy     *int64     `json:"done_by"`
+	DoneByName string     `json:"done_by_name"`
+	DoneAt     *time.Time `json:"done_at"`
+	LateMin    int        `json:"late_min"`
+	Text       string     `json:"text"`
+	Distance   *int       `json:"distance_m"`
+	Via        string     `json:"via"`
+	Photos     []int64    `json:"photos"`
+	// Purged: the photos were kept their time and are gone
+	Purged int     `json:"purged"`
+	Refs   []int64 `json:"refs"`
+	// CanUndo: the person did it within the last two minutes
+	CanUndo bool `json:"can_undo"`
+}
+
+// CkRun is one time of a checklist.
+type CkRun struct {
+	ID          int64     `json:"id"` // 0: an "each" time not made yet
+	ChecklistID int64     `json:"checklist_id"`
+	Name        string    `json:"name"`
+	Icon        string    `json:"icon"`
+	Day         string    `json:"day"`
+	Seq         int       `json:"seq"`
+	Split       string    `json:"split"`
+	UserID      *int64    `json:"user_id"`
+	StartsAt    time.Time `json:"starts_at"`
+	DueAt       time.Time `json:"due_at"`
+	ClosesAt    time.Time `json:"closes_at"`
+	Status      string    `json:"status"`
+	// State is what it is now: upcoming, todo, soon, late, done, late_done,
+	// missed, skipped (§6.2)
+	State string `json:"state"`
+	Done  int    `json:"done"`
+	Total int    `json:"total"`
+	// LateMin: how late it is (open) or was (done late)
+	LateMin   int        `json:"late_min"`
+	DoneAt    *time.Time `json:"done_at"`
+	Assignees []int64    `json:"assignees"`
+	Doers     []int64    `json:"doers"`
+	Photos    int        `json:"photos"`
+	// NextAt is the next own time of an item not done
+	NextAt *time.Time `json:"next_at"`
+	Marks  []CkMark   `json:"marks,omitempty"`
+}
+
+// runState is a time's state now.
+func runState(now time.Time, status string, starts, due time.Time) string {
+	switch status {
+	case "done":
+		return "done"
+	case "late":
+		return "late_done"
+	case "missed":
+		return "missed"
+	case "skipped":
+		return "skipped"
+	}
+	switch {
+	case now.Before(starts):
+		return "upcoming"
+	case !now.Before(due):
+		return "late"
+	case !now.Before(due.Add(-ckSoon)):
+		return "soon"
+	}
+	return "todo"
+}
+
+// markState is an item's state now.
+func markState(now time.Time, m *CkMark, runStarts time.Time) string {
+	switch m.Status {
+	case "done":
+		if m.LateMin > 0 {
+			return "late_done"
+		}
+		return "done"
+	case "missed", "skipped":
+		return m.Status
+	}
+	switch {
+	case now.Before(runStarts):
+		return "upcoming"
+	case !now.Before(m.DueAt):
+		return "late"
+	case m.AtTime != nil && !now.Before(*m.AtTime), !now.Before(m.DueAt.Add(-ckSoon)):
+		return "soon"
+	}
+	return "todo"
+}
+
+func lateMinutes(now, due time.Time) int {
+	if !now.After(due) {
+		return 0
+	}
+	return int(math.Ceil(now.Sub(due).Minutes()))
+}
+
+const ckRunCols = `r.id, r.checklist_id, r.name, r.icon, to_char(r.day, 'YYYY-MM-DD'), r.seq, c.split, r.user_id, r.starts_at,
+	r.due_at, r.closes_at, r.status, r.done_at, r.assignees,
+	(SELECT count(*) FROM checklist_marks m WHERE m.run_id = r.id AND m.status IN ('done', 'skipped')),
+	(SELECT count(*) FROM checklist_marks m WHERE m.run_id = r.id),
+	(SELECT COALESCE(max(m.late_min), 0) FROM checklist_marks m WHERE m.run_id = r.id),
+	ARRAY(SELECT DISTINCT m.done_by FROM checklist_marks m WHERE m.run_id = r.id AND m.done_by IS NOT NULL),
+	(SELECT count(*) FROM checklist_photos p JOIN checklist_marks m ON m.id = p.mark_id WHERE m.run_id = r.id),
+	(SELECT min(m.at_time) FROM checklist_marks m WHERE m.run_id = r.id AND m.status IN ('todo', 'redo') AND m.at_time IS NOT NULL)`
+
+func scanRuns(ctx context.Context, q Querier, now time.Time, where string, args ...any) ([]*CkRun, error) {
+	rows, err := q.Query(ctx, `SELECT `+ckRunCols+` FROM checklist_runs r JOIN checklists c ON c.id = r.checklist_id
+		WHERE `+where+` ORDER BY r.starts_at, r.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*CkRun, error) {
+		r := &CkRun{}
+		var maxLate int
+		if err := row.Scan(&r.ID, &r.ChecklistID, &r.Name, &r.Icon, &r.Day, &r.Seq, &r.Split, &r.UserID, &r.StartsAt, &r.DueAt,
+			&r.ClosesAt, &r.Status, &r.DoneAt, &r.Assignees, &r.Done, &r.Total, &maxLate, &r.Doers, &r.Photos, &r.NextAt); err != nil {
+			return nil, err
+		}
+		r.State = runState(now, r.Status, r.StartsAt, r.DueAt)
+		switch r.State {
+		case "late":
+			r.LateMin = lateMinutes(now, r.DueAt)
+		case "late_done":
+			r.LateMin = maxLate
+		}
+		return r, nil
+	})
+}
+
+// loadMarks reads the items of some times.
+func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs []*CkRun) error {
+	if len(runs) == 0 {
+		return nil
+	}
+	byID := map[int64]*CkRun{}
+	ids := []int64{}
+	for _, r := range runs {
+		if r.ID != 0 {
+			byID[r.ID] = r
+			ids = append(ids, r.ID)
+			r.Marks = []CkMark{}
+		}
+	}
+	return rowsEach(ctx, q, `SELECT m.run_id, m.id, m.item_id, m.name, COALESCE(i.note, ''), m.method, m.min_photos, m.max_photos,
+			m.album, m.selfie, m.at_time, m.due_at, m.status, m.done_by, COALESCE(u.display_name, ''), m.done_at, m.late_min,
+			m.text, m.distance_m, m.via,
+			ARRAY(SELECT p.id FROM checklist_photos p WHERE p.mark_id = m.id AND p.purged_at IS NULL ORDER BY p.id),
+			(SELECT count(*) FROM checklist_photos p WHERE p.mark_id = m.id AND p.purged_at IS NOT NULL),
+			ARRAY(SELECT f.id FROM checklist_refs f WHERE f.item_id = m.item_id ORDER BY f.sort, f.id)
+		FROM checklist_marks m LEFT JOIN checklist_items i ON i.id = m.item_id LEFT JOIN users u ON u.id = m.done_by
+		WHERE m.run_id = ANY($1) ORDER BY m.run_id, m.sort, m.id`, []any{ids}, func(row pgx.Rows) error {
+		var runID int64
+		var m CkMark
+		if err := row.Scan(&runID, &m.ID, &m.ItemID, &m.Name, &m.Note, &m.Method, &m.MinPhotos, &m.MaxPhotos, &m.Album, &m.Selfie,
+			&m.AtTime, &m.DueAt, &m.Status, &m.DoneBy, &m.DoneByName, &m.DoneAt, &m.LateMin, &m.Text, &m.Distance, &m.Via,
+			&m.Photos, &m.Purged, &m.Refs); err != nil {
+			return err
+		}
+		r := byID[runID]
+		m.State = markState(now, &m, r.StartsAt)
+		m.CanUndo = m.Status == "done" && m.DoneBy != nil && *m.DoneBy == viewer && m.DoneAt != nil &&
+			now.Sub(*m.DoneAt) < ckUndoWindow && r.Status != "missed" && now.Before(r.ClosesAt)
+		r.Marks = append(r.Marks, m)
+		return nil
+	})
+}
+
+// ---- texts in the reader's language (§13) ----
+
+// ckTranslate puts the names and notes of the checklists and their items in
+// lang, where the store has them translated.
+func (a *App) ckTranslate(ctx context.Context, lang string, runs []*CkRun) error {
+	if !IsLang(lang) || len(runs) == 0 {
+		return nil
+	}
+	var lists, items []int64
+	for _, r := range runs {
+		lists = append(lists, r.ChecklistID)
+		for _, m := range r.Marks {
+			if m.ItemID != nil {
+				items = append(items, *m.ItemID)
+			}
+		}
+	}
+	type key struct {
+		entity string
+		id     int64
+		field  string
+	}
+	tr := map[key]string{}
+	err := rowsEach(ctx, a.DB, `SELECT t.entity, t.entity_id, t.field, t.text FROM content_translations t
+			JOIN checklists c ON c.id = t.entity_id AND t.entity = 'checklist' JOIN branches b ON b.id = c.branch_id
+			WHERE t.entity_id = ANY($1) AND t.field = 'name' AND t.lang = $3 AND b.menu_lang <> $3 AND `+transShownSQL("t", "c.name", "b.menu_lang")+`
+		UNION ALL SELECT t.entity, t.entity_id, t.field, t.text FROM content_translations t
+			JOIN checklist_items i ON i.id = t.entity_id AND t.entity = 'checklist_item' JOIN checklists c ON c.id = i.checklist_id
+			JOIN branches b ON b.id = c.branch_id
+			WHERE t.entity_id = ANY($2) AND t.lang = $3 AND b.menu_lang <> $3
+				AND `+transShownSQL("t", "CASE t.field WHEN 'name' THEN i.name ELSE i.note END", "b.menu_lang"),
+		[]any{lists, items, lang}, func(r pgx.Rows) error {
+			var k key
+			var text string
+			if err := r.Scan(&k.entity, &k.id, &k.field, &text); err != nil {
+				return err
+			}
+			tr[k] = text
+			return nil
+		})
+	if err != nil {
+		return err
+	}
+	// a time keeps the name it had when it was made; only that name is translated
+	var cur map[int64]string
+	if len(tr) > 0 {
+		cur = map[int64]string{}
+		if err := rowsEach(ctx, a.DB, `SELECT id, name FROM checklists WHERE id = ANY($1)`, []any{lists}, func(r pgx.Rows) error {
+			var id int64
+			var n string
+			if err := r.Scan(&id, &n); err != nil {
+				return err
+			}
+			cur[id] = n
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	for _, r := range runs {
+		if t, ok := tr[key{"checklist", r.ChecklistID, "name"}]; ok && cur[r.ChecklistID] == r.Name {
+			r.Name = t
+		}
+		for i := range r.Marks {
+			m := &r.Marks[i]
+			if m.ItemID == nil {
+				continue
+			}
+			if t, ok := tr[key{"checklist_item", *m.ItemID, "name"}]; ok {
+				m.Name = t
+			}
+			if t, ok := tr[key{"checklist_item", *m.ItemID, "note"}]; ok && m.Note != "" {
+				m.Note = t
+			}
+		}
+	}
+	return nil
+}
+
+// ---- the workbench (§7.1) ----
+
+// WorkChecklistDay is a person's checklists of today in a store.
+type WorkChecklistDay struct {
+	Now      time.Time `json:"now"`
+	Day      string    `json:"day"`
+	Timezone string    `json:"timezone"`
+	Store    string    `json:"store"`
+	Runs     []*CkRun  `json:"runs"`
+	// Left: items to do now (started, not done); Late: of them, past due
+	Left int `json:"left"`
+	Late int `json:"late"`
+	// NextDue: the first due time of what is left
+	NextDue *time.Time `json:"next_due"`
+	// Any: some checklist of the store is sent to the person (the
+	// workbench shows its tab even with nothing today)
+	Any bool `json:"any"`
+}
+
+// myChecklists are the checklists of the store sent to the person now.
+func myChecklists(ctx context.Context, q Querier, u *User, branchID int64) ([]*Checklist, error) {
+	lists, err := loadChecklists(ctx, q, `EXISTS (SELECT 1 FROM checklist_branches cb WHERE cb.checklist_id = c.id AND cb.branch_id=$1)`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	people, err := ckPeople(ctx, q, branchID)
+	if err != nil {
+		return nil, err
+	}
+	var me *ckPerson
+	for i := range people {
+		if people[i].ID == u.ID {
+			me = &people[i]
+		}
+	}
+	out := []*Checklist{}
+	if me == nil {
+		return out, nil
+	}
+	for _, c := range lists {
+		for _, t := range c.Targets {
+			if t.matches(*me) {
+				out = append(out, c)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// WorkChecklists is the workbench's "清单" tab.
+func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang string, now time.Time) (*WorkChecklistDay, error) {
+	if u.RoleIn(branchID) == "" {
+		return nil, ErrNotFound
+	}
+	b, err := loadCkBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	mine, err := myChecklists(ctx, a.DB, u, branchID)
+	if err != nil {
+		return nil, err
+	}
+	today := b.today(now)
+	out := &WorkChecklistDay{Now: now, Day: today.Format("2006-01-02"), Timezone: b.loc.String(), Store: b.name, Runs: []*CkRun{}, Any: len(mine) > 0}
+	var shared, each []int64
+	for _, c := range mine {
+		if c.Split == "each" {
+			each = append(each, c.ID)
+		} else {
+			shared = append(shared, c.ID)
+		}
+	}
+	// today's, and yesterday's still open; the shared ones sent to the
+	// person, their own, and any they did
+	runs, err := scanRuns(ctx, a.DB, now, `r.branch_id=$1 AND (r.day = $2::date OR (r.day = $2::date - 1 AND r.closes_at > $3))
+		AND ((r.user_id IS NULL AND r.checklist_id = ANY($4)) OR r.user_id=$5
+			OR EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.done_by=$5))`,
+		branchID, out.Day, now, shared, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	// "each" times not made yet: the person's, later today
+	madeEach := map[[2]int64]bool{}
+	for _, r := range runs {
+		if r.UserID != nil {
+			madeEach[[2]int64{r.ChecklistID, int64(r.Seq)}] = true
+		}
+	}
+	for _, c := range mine {
+		if c.Split != "each" {
+			continue
+		}
+		for _, sl := range c.rule().slots(today, b.ckStore) {
+			if madeEach[[2]int64{c.ID, int64(sl.Seq)}] || !sl.Close.After(now) {
+				continue
+			}
+			uid := u.ID
+			runs = append(runs, &CkRun{ChecklistID: c.ID, Name: c.Name, Icon: c.Icon, Day: out.Day, Seq: sl.Seq, Split: "each",
+				UserID: &uid, StartsAt: sl.Start, DueAt: sl.Due, ClosesAt: sl.Close, Status: "open",
+				State: runState(now, "open", sl.Start, sl.Due), Total: len(c.Items), Assignees: []int64{u.ID}, Doers: []int64{}})
+		}
+	}
+	slices.SortStableFunc(runs, func(x, y *CkRun) int { return x.StartsAt.Compare(y.StartsAt) })
+	if err := loadMarks(ctx, a.DB, now, u.ID, runs); err != nil {
+		return nil, err
+	}
+	if err := a.ckTranslate(ctx, lang, runs); err != nil {
+		return nil, err
+	}
+	for _, r := range runs {
+		if r.ID == 0 || r.Status != "open" || now.Before(r.StartsAt) {
+			continue
+		}
+		for _, m := range r.Marks {
+			if m.Status != "todo" && m.Status != "redo" {
+				continue
+			}
+			out.Left++
+			if !now.Before(m.DueAt) {
+				out.Late++
+			}
+			if out.NextDue == nil || m.DueAt.Before(*out.NextDue) {
+				d := m.DueAt
+				out.NextDue = &d
+			}
+		}
+	}
+	out.Runs = runs
+	return out, nil
+}
+
+// mayDoRun says whether the person may do (and see) a time: it is theirs,
+// or a shared one sent to them, or they manage the store's checklists.
+func mayDoRun(ctx context.Context, q Querier, u *User, branchID int64, checklistID int64, user *int64) (bool, error) {
+	if u.RoleIn(branchID) == "" {
+		return false, nil
+	}
+	if mayManageChecklists(u, branchID) {
+		return true, nil
+	}
+	if user != nil {
+		return *user == u.ID, nil
+	}
+	mine, err := myChecklists(ctx, q, u, branchID)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range mine {
+		if c.ID == checklistID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// WorkChecklistRun is one time with its items, for the person.
+func (a *App) WorkChecklistRun(ctx context.Context, u *User, runID int64, lang string, now time.Time) (*CkRun, error) {
+	var branchID, checklistID int64
+	var user *int64
+	err := a.DB.QueryRow(ctx, `SELECT branch_id, checklist_id, user_id FROM checklist_runs WHERE id=$1`, runID).Scan(&branchID, &checklistID, &user)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	ok, err := mayDoRun(ctx, a.DB, u, branchID, checklistID, user)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		var did bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM checklist_marks WHERE run_id=$1 AND done_by=$2)`, runID, u.ID).Scan(&did); err != nil {
+			return nil, err
+		}
+		if !did {
+			return nil, ErrNotFound
+		}
+	}
+	runs, err := scanRuns(ctx, a.DB, now, `r.id=$1`, runID)
+	if err != nil {
+		return nil, err
+	}
+	if err := loadMarks(ctx, a.DB, now, u.ID, runs); err != nil {
+		return nil, err
+	}
+	if err := a.ckTranslate(ctx, lang, runs); err != nil {
+		return nil, err
+	}
+	return runs[0], nil
+}
+
+// ---- doing an item (§7.2, §7.3) ----
+
+// CkMarkInput is what the person sends when an item is done.
+type CkMarkInput struct {
+	Text string  `json:"text"`
+	Pos  *LatLng `json:"pos"`
+	// Via: work (the workbench) or desk (the back office's drawer)
+	Via string `json:"via"`
+}
+
+type ckMarkRow struct {
+	runID, branchID, checklistID int64
+	user                         *int64
+	status, method               string
+	runStatus                    string
+	starts, closes, due          time.Time
+	minPhotos, maxPhotos         int
+	doneBy                       *int64
+	doneAt                       *time.Time
+}
+
+func lockMark(ctx context.Context, tx pgx.Tx, markID int64) (*ckMarkRow, error) {
+	m := &ckMarkRow{}
+	err := tx.QueryRow(ctx, `SELECT r.id, r.branch_id, r.checklist_id, r.user_id, m.status, m.method, r.status, r.starts_at,
+			r.closes_at, m.due_at, m.min_photos, m.max_photos, m.done_by, m.done_at
+		FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id WHERE m.id=$1 FOR UPDATE OF m, r`, markID).
+		Scan(&m.runID, &m.branchID, &m.checklistID, &m.user, &m.status, &m.method, &m.runStatus, &m.starts, &m.closes, &m.due,
+			&m.minPhotos, &m.maxPhotos, &m.doneBy, &m.doneAt)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return m, err
+}
+
+// open says whether the item can be done now (Q9, Q10).
+func (m *ckMarkRow) open(now time.Time) error {
+	if m.runStatus == "skipped" || m.status == "skipped" {
+		return errCkClosed
+	}
+	if now.Before(m.starts) {
+		return errCkNotYet
+	}
+	if !now.Before(m.closes) || m.runStatus == "missed" || m.status == "missed" {
+		return errCkClosed
+	}
+	return nil
+}
+
+// DoChecklistMark marks an item done.
+func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkMarkInput, now time.Time) (int64, error) {
+	if in.Pos != nil && !validLatLng(*in.Pos) {
+		in.Pos = nil
+	}
+	in.Text = strings.TrimSpace(in.Text)
+	if utf8.RuneCountInString(in.Text) > ckTextMax {
+		return 0, ErrValidation("at most 300 characters")
+	}
+	if in.Via != "desk" {
+		in.Via = "work"
+	}
+	var runID int64
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := lockMark(ctx, tx, markID)
+		if err != nil {
+			return err
+		}
+		runID = m.runID
+		ok, err := mayDoRun(ctx, tx, u, m.branchID, m.checklistID, m.user)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errCkNotYou
+		}
+		if err := m.open(now); err != nil {
+			return err
+		}
+		if m.status == "done" {
+			return nil // done twice (a second tap, a retry): the first stands
+		}
+		switch m.method {
+		case "text":
+			if in.Text == "" {
+				return ErrValidation("write a line")
+			}
+		case "photo":
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM checklist_photos WHERE mark_id=$1 AND purged_at IS NULL`, markID).Scan(&n); err != nil {
+				return err
+			}
+			if n < m.minPhotos {
+				return ErrD(http.StatusUnprocessableEntity, "NEED_PHOTOS", "take the photos first", map[string]any{"need": m.minPhotos, "have": n})
+			}
+		case "tick":
+		default:
+			return ErrValidation("this item cannot be done here yet")
+		}
+		var dist *int
+		if in.Via == "work" {
+			if dist, err = distanceToStore(ctx, tx, m.branchID, in.Pos); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET status='done', done_by=$2, done_at=$3, late_min=$4, text=$5,
+			distance_m=$6, via=$7 WHERE id=$1`, markID, u.ID, now, lateMinutes(now, m.due), in.Text, dist, in.Via); err != nil {
+			return err
+		}
+		if err := settleRun(ctx, tx, m.runID); err != nil {
+			return err
+		}
+		// doing a checklist on one's own phone is working (STAFF_REPORT_DESIGN §3.3)
+		if in.Via == "work" {
+			if err := autoClockOn(ctx, tx, u.ID, m.branchID); err != nil {
+				return err
+			}
+		}
+		return notify(ctx, tx, Event{BranchID: m.branchID})
+	})
+	return runID, err
+}
+
+var errCkUndo = Err(http.StatusConflict, "TOO_LATE_TO_UNDO", "it can only be taken back within two minutes")
+
+// UndoChecklistMark takes back an item done by mistake (§7.2): by whoever
+// did it, within two minutes, while the time is open.
+func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now time.Time) (int64, error) {
+	var runID int64
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		m, err := lockMark(ctx, tx, markID)
+		if err != nil {
+			return err
+		}
+		runID = m.runID
+		if m.status != "done" || m.doneBy == nil || *m.doneBy != u.ID {
+			return ErrNotFound
+		}
+		if m.doneAt == nil || now.Sub(*m.doneAt) >= ckUndoWindow || !now.Before(m.closes) {
+			return errCkUndo
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET status='todo', done_by=NULL, done_at=NULL, late_min=0, text='',
+			distance_m=NULL, via='' WHERE id=$1`, markID); err != nil {
+			return err
+		}
+		if err := settleRun(ctx, tx, m.runID); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: m.branchID})
+	})
+	return runID, err
+}
+
+// AddChecklistPhoto keeps a photo of an item not yet done (§7.3). takenAt is
+// the phone's clock when it was taken.
+func (a *App) AddChecklistPhoto(ctx context.Context, u *User, markID int64, up Upload, takenAt *time.Time, album bool, now time.Time) (int64, error) {
+	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
+		return 0, ErrValidation("the photo must be a JPEG of at most 600 KB")
+	}
+	var m ckMarkRow
+	var albumOK bool
+	err := a.DB.QueryRow(ctx, `SELECT r.id, r.branch_id, r.checklist_id, r.user_id, m.status, m.method, r.status, r.starts_at,
+			r.closes_at, m.due_at, m.min_photos, m.max_photos, m.album
+		FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id WHERE m.id=$1`, markID).
+		Scan(&m.runID, &m.branchID, &m.checklistID, &m.user, &m.status, &m.method, &m.runStatus, &m.starts, &m.closes, &m.due,
+			&m.minPhotos, &m.maxPhotos, &albumOK)
+	if isNoRows(err) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	branchID := m.branchID
+	ok, err := mayDoRun(ctx, a.DB, u, m.branchID, m.checklistID, m.user)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, errCkNotYou
+	}
+	if err := m.open(now); err != nil {
+		return 0, err
+	}
+	if m.method != "photo" {
+		return 0, ErrValidation("this item takes no photo")
+	}
+	if m.status == "done" {
+		return 0, ErrInvalidState("this item is done")
+	}
+	if album && !albumOK {
+		return 0, ErrValidation("this item takes photos taken now, not from the album")
+	}
+	f, err := a.place(ctx, "checklist_photo", branchID, up, jpegOnly)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		lm, err := lockMark(ctx, tx, markID)
+		if err != nil {
+			return err
+		}
+		if lm.status == "done" {
+			return ErrInvalidState("this item is done")
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM checklist_photos WHERE mark_id=$1 AND purged_at IS NULL`, markID).Scan(&n); err != nil {
+			return err
+		}
+		if n >= lm.maxPhotos {
+			return Err(http.StatusConflict, "TOO_MANY_PHOTOS", fmt.Sprintf("this item takes at most %d photos", lm.maxPhotos))
+		}
+		if takenAt != nil && (takenAt.After(now.Add(5*time.Minute)) || takenAt.Before(now.Add(-24*time.Hour))) {
+			takenAt = nil // a phone's clock far off says nothing
+		}
+		return tx.QueryRow(ctx, `INSERT INTO checklist_photos (mark_id, branch_id, user_id, image, object, taken_at, album)
+			VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, markID, branchID, u.ID, f.Data, f.Object, takenAt, album).Scan(&id)
+	})
+	return id, err
+}
+
+// DeleteChecklistPhoto drops a photo of an item not yet done, by the person
+// who took it.
+func (a *App) DeleteChecklistPhoto(ctx context.Context, u *User, photoID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM checklist_photos p USING checklist_marks m
+			WHERE p.id=$1 AND m.id = p.mark_id AND p.user_id=$2 AND m.status <> 'done'`, photoID, u.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
+var errCkNoPhoto = Err(http.StatusNotFound, "NOT_FOUND", "the photo is not there (it may have been kept its time and deleted)")
+
+// WorkChecklistPhoto answers a photo to someone who may do its time; a
+// photo of the person themself only to who took it (§15).
+func (a *App) WorkChecklistPhoto(ctx context.Context, u *User, photoID int64) (File, error) {
+	var branchID, checklistID int64
+	var user, by *int64
+	var selfie bool
+	err := a.DB.QueryRow(ctx, `SELECT r.branch_id, r.checklist_id, r.user_id, p.user_id, m.selfie FROM checklist_photos p
+		JOIN checklist_marks m ON m.id = p.mark_id JOIN checklist_runs r ON r.id = m.run_id WHERE p.id=$1 AND p.purged_at IS NULL`, photoID).
+		Scan(&branchID, &checklistID, &user, &by, &selfie)
+	if isNoRows(err) {
+		return File{}, errCkNoPhoto
+	}
+	if err != nil {
+		return File{}, err
+	}
+	mine := by != nil && *by == u.ID
+	if !mine {
+		if selfie && !mayManageChecklists(u, branchID) && !u.Can(branchID, PermChecklistView) {
+			return File{}, errCkNoPhoto
+		}
+		ok, err := mayDoRun(ctx, a.DB, u, branchID, checklistID, user)
+		if err != nil {
+			return File{}, err
+		}
+		if !ok && !u.Can(branchID, PermChecklistView) {
+			return File{}, errCkNoPhoto
+		}
+	}
+	return a.fileBy(ctx, errCkNoPhoto, `SELECT image, object FROM checklist_photos WHERE id=$1 AND purged_at IS NULL`, photoID)
+}
+
+// StoreChecklistPhoto answers a photo to the store's back office (the route
+// checked "see the checklists"; the platform does not get here).
+func (a *App) StoreChecklistPhoto(ctx context.Context, branchID, photoID int64) (File, error) {
+	return a.fileBy(ctx, errCkNoPhoto, `SELECT image, object FROM checklist_photos WHERE id=$1 AND branch_id=$2 AND purged_at IS NULL`,
+		photoID, branchID)
+}
+
+// ---- reference photos ----
+
+// AddChecklistRef keeps a reference photo, not yet on an item: saving the
+// checklist puts it on one.
+func (a *App) AddChecklistRef(ctx context.Context, u *User, branchID int64, up Upload) (int64, error) {
+	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
+		return 0, ErrValidation("the photo must be a JPEG of at most 600 KB")
+	}
+	f, err := a.place(ctx, "checklist_ref", branchID, up, jpegOnly)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	err = a.DB.QueryRow(ctx, `INSERT INTO checklist_refs (branch_id, image, object, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
+		branchID, f.Data, f.Object, u.ID).Scan(&id)
+	return id, err
+}
+
+// ChecklistRefFile answers a reference photo to anyone who works in a store
+// its checklist is for, or who uploaded it.
+func (a *App) ChecklistRefFile(ctx context.Context, u *User, refID int64) (File, error) {
+	var branches []int64
+	var by *int64
+	err := a.DB.QueryRow(ctx, `SELECT f.created_by, ARRAY(SELECT cb.branch_id FROM checklist_items i
+			JOIN checklist_branches cb ON cb.checklist_id = i.checklist_id WHERE i.id = f.item_id)
+		FROM checklist_refs f WHERE f.id=$1`, refID).Scan(&by, &branches)
+	if isNoRows(err) {
+		return File{}, ErrNotFound
+	}
+	if err != nil {
+		return File{}, err
+	}
+	ok := by != nil && *by == u.ID
+	for _, b := range branches {
+		if u.RoleIn(b) != "" || u.PlatformView() {
+			ok = true
+		}
+	}
+	if !ok {
+		return File{}, ErrNotFound
+	}
+	return a.fileBy(ctx, ErrNotFound, `SELECT image, object FROM checklist_refs WHERE id=$1`, refID)
+}
+
+// PurgeChecklistPhotos deletes the photos kept longer than their store keeps
+// them (§14); the record of the item stays. Nightly, with the clean-up.
+func (a *App) PurgeChecklistPhotos(ctx context.Context) (int, error) {
+	def := 90
+	if a.uploadStore() == nil {
+		def = 30
+	}
+	tag, err := a.DB.Exec(ctx, `UPDATE checklist_photos p SET image=NULL, object=NULL, purged_at=now()
+		WHERE p.purged_at IS NULL AND p.created_at < now() - make_interval(days =>
+			COALESCE((SELECT s.photo_days FROM checklist_settings s WHERE s.branch_id = p.branch_id), $1))`, def)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}

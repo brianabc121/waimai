@@ -227,7 +227,9 @@ type PushMessage struct {
 	TitleKey string `json:"title_key,omitempty"`
 	BodyKey  string `json:"body_key,omitempty"`
 	// Args fills the keys' {words}: name, value, name, value.
-	Args []string `json:"-"`
+	// Kept in the queued job (the reminders of checklists fill them when sent);
+	// in() clears them, so a device never gets them.
+	Args []string `json:"args,omitempty"`
 	// Icon is the picture a customer's reminder shows (the hippo, not the
 	// workbench's); Badge, the number on the home screen icon after it
 	// (docs/IM_UX_DESIGN.md §7.2, §7.3). Staff reminders carry neither.

@@ -150,6 +150,11 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 		{`SELECT id, name_en, 'coupon_batch/' || id, name FROM coupon_batches WHERE branch_id=$1 AND status <> 'ended' ORDER BY id`, []string{"coupon_batch.name"}},
 		{`SELECT id, '', 'media/' || id, title FROM store_media WHERE branch_id=$1 AND purpose='carousel' ORDER BY id`, []string{"media.title"}},
 		{`SELECT id, label_en, 'queue/' || branch_id, label FROM queue_groups WHERE branch_id=$1 AND active ORDER BY sort, id`, []string{"queue_group.label"}},
+		// the daily checklists staff read on the workbench, in the store they
+		// were written in (docs/CHECKLIST_DESIGN.md §13)
+		{`SELECT id, '', 'checklist/' || id, name FROM checklists WHERE branch_id=$1 ORDER BY id`, []string{"checklist.name"}},
+		{`SELECT i.id, '', 'checklist/' || c.id, i.name, i.note FROM checklist_items i JOIN checklists c ON c.id = i.checklist_id
+			WHERE c.branch_id=$1 AND i.deleted_at IS NULL ORDER BY c.id, i.sort, i.id`, []string{"checklist_item.name", "checklist_item.note"}},
 	}
 	for _, s := range steps {
 		if err := add(s.sql, s.fields...); err != nil {

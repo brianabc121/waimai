@@ -76,7 +76,15 @@ var workerTasks = []struct {
 	{"parcel_watch", parcelWatchInterval},
 	// the last mile's courier asked after (17TRACK, §20)
 	{"parcel_track", parcelWatchInterval},
+	// the daily checklists' times made, closed and reminded; their photos
+	// deleted after the store's days (docs/CHECKLIST_DESIGN.md §17.3)
+	{"checklist_clock", checklistInterval},
+	{"checklist_purge", cleanupInterval},
 }
+
+// checklistInterval is how often the daily checklists' clock runs: their
+// reminders are to the minute.
+const checklistInterval = time.Minute
 
 // parcelWatchInterval is how often the platform's watch of the parcel
 // stores runs; a store is reminded once a day all the same.
@@ -105,6 +113,7 @@ type Worker struct {
 	lastNewsSweep   time.Time
 	lastNewsPush    time.Time
 	lastParcelWatch time.Time
+	lastChecklists  time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -230,6 +239,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		m, err := a.PublishDueNews(ctx)
 		return n + m, err
 	})
+	if time.Since(w.lastChecklists) > checklistInterval {
+		w.runTask(ctx, "checklist_clock", a.ChecklistClock)
+		w.lastChecklists = time.Now()
+	}
 	if time.Since(w.lastAttribution) > attributionInterval {
 		w.runTask(ctx, "post_orders", a.AttributePostOrders)
 		w.lastAttribution = time.Now()
@@ -304,6 +317,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "geo_check", a.GeoCheckDue)
 		w.runTask(ctx, "parcel_clock", func(ctx context.Context) (int, error) { return 0, a.ParcelClock(ctx) })
 		w.runTask(ctx, "parcel_receivers", func(ctx context.Context) (int, error) { return 0, a.forgetReceivers(ctx) })
+		w.runTask(ctx, "checklist_purge", a.PurgeChecklistPhotos)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {
