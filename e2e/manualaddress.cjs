@@ -22,7 +22,9 @@ const expect = (got, want, what) => { if (got !== want) throw new Error(`${what}
 const has = (got, want, what) => { if (!String(got).includes(want)) throw new Error(`${what}: ${JSON.stringify(got)} lacks ${JSON.stringify(want)}`) }
 const tid = (id) => `[data-testid=${id}]`
 const text = async (page, sel) => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ').trim()
-const run = Date.now().toString(36).slice(-5)
+// letters only: a run like "04852" or "2f5hw" after "Salcedo Park" is read as a unit
+// (about 1 run in 100), and the address saved is then not the one pasted again later
+const run = Date.now().toString(36).slice(-5).replace(/\d/g, d => 'abcdefghij'[d])
 const phone = (lead) => lead + String(Math.floor(Math.random() * 1e7)).padStart(7, '0')
 
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DPR || 1), locale: 'zh-CN',
