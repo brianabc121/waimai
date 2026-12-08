@@ -485,6 +485,7 @@ type RotaWeek struct {
 	Choices  []RotaChoice `json:"choices"`
 	Mins     []RotaMin    `json:"mins"`
 	HoursMax int          `json:"hours_max"`
+	Grace    int          `json:"grace"`
 	// published: when, by whom; Changes: people whose shifts are not as sent
 	PublishedAt  *time.Time `json:"published_at"`
 	PublishedBy  string     `json:"published_by"`
@@ -725,6 +726,9 @@ func (a *App) RotaWeekOf(ctx context.Context, u *User, branchID int64, day, lang
 		if s.Open || rp.has(s.Who) {
 			out.Shifts = append(out.Shifts, s)
 		}
+	}
+	if out.Grace, err = rotaGrace(ctx, a.DB, branchID); err != nil {
+		return nil, err
 	}
 	if out.HoursMax, err = rotaHoursMax(ctx, a.DB, branchID); err != nil {
 		return nil, err
@@ -1199,18 +1203,31 @@ func (a *App) SaveRotaMins(ctx context.Context, u *User, branchID int64, mins []
 }
 
 // SaveRotaSettings sets the hours a week past which a person is pointed out.
-func (a *App) SaveRotaSettings(ctx context.Context, u *User, branchID int64, hoursMax int) error {
+func (a *App) SaveRotaSettings(ctx context.Context, u *User, branchID int64, hoursMax int, grace *int) error {
 	if hoursMax < 1 || hoursMax > 168 {
 		return ErrValidation("hours a week are 1 to 168")
 	}
+	if grace != nil && (*grace < 0 || *grace > 60) {
+		return ErrValidation("the minutes not marked late are 0 to 60")
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO rota_settings (branch_id, week_hours_max, updated_by) VALUES ($1,$2,$3)
-			ON CONFLICT (branch_id) DO UPDATE SET week_hours_max=EXCLUDED.week_hours_max, updated_by=EXCLUDED.updated_by, updated_at=now()`,
-			branchID, hoursMax, u.ID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO rota_settings (branch_id, week_hours_max, grace_min, updated_by) VALUES ($1,$2,COALESCE($3, 5),$4)
+			ON CONFLICT (branch_id) DO UPDATE SET week_hours_max=EXCLUDED.week_hours_max, grace_min=COALESCE($3, rota_settings.grace_min),
+				updated_by=EXCLUDED.updated_by, updated_at=now()`, branchID, hoursMax, grace, u.ID); err != nil {
 			return err
 		}
-		return rotaChanged(ctx, tx, branchID, u, "settings", map[string]any{"week_hours_max": hoursMax})
+		return rotaChanged(ctx, tx, branchID, u, "settings", map[string]any{"week_hours_max": hoursMax, "grace_min": grace})
 	})
+}
+
+// rotaGrace is the minutes late or early not marked (§6.9).
+func rotaGrace(ctx context.Context, q Querier, branchID int64) (int, error) {
+	n := 5
+	err := q.QueryRow(ctx, `SELECT grace_min FROM rota_settings WHERE branch_id=$1`, branchID).Scan(&n)
+	if isNoRows(err) {
+		return 5, nil
+	}
+	return n, err
 }
 
 // PublishRota sends the week to the people (§6.2): the first time to
@@ -1291,11 +1308,19 @@ func pushRota(ctx context.Context, tx pgx.Tx, users []int64, titleKey, day strin
 
 // MyRotaShift is a shift as the people see it.
 type MyRotaShift struct {
+	// ID: the shift on the rota as it is now (0: changed since it was sent)
+	ID    int64  `json:"id"`
 	Day   string `json:"day"`
 	Start int    `json:"start"`
 	End   int    `json:"end"`
 	Label string `json:"label"`
 	Post  string `json:"post"`
+	// Ask: the person's request about it, waiting (peer, pending, returned)
+	Ask string `json:"ask,omitempty"`
+}
+
+func (s *MyRotaShift) entry() string {
+	return fmt.Sprintf("%s|%d|%d|%s|%s", s.Day, s.Start, s.End, s.Label, s.Post)
 }
 
 // MyRotaPerson is a colleague's row on the store's sheet.
@@ -1322,6 +1347,8 @@ type MyRota struct {
 	Leaves []RotaLeave `json:"leaves"`
 	// Uses: the store keeps a rota at all
 	Uses bool `json:"uses"`
+	// Swaps: the store takes swaps (§6.7)
+	Swaps bool `json:"swaps"`
 }
 
 func parseEntry(e string) (MyRotaShift, bool) {
@@ -1378,18 +1405,23 @@ func (a *App) MyRotaOf(ctx context.Context, u *User, branchID int64, day, lang s
 					row.Shifts = append(row.Shifts, s)
 				}
 			}
-			if p.Who == me {
-				out.Mine = row.Shifts
-				for _, s := range row.Shifts {
-					out.Hours += float64(s.End-s.Start) / 60
-				}
-				out.Hours = round2(out.Hours)
-			}
 			out.People = append(out.People, row)
 		}
 		for _, e := range snap["open"] {
 			if s, ok := parseEntry(e); ok {
 				out.Open = append(out.Open, s)
+			}
+		}
+		if err := a.myRotaIDs(ctx, u, b, monday, out); err != nil {
+			return nil, err
+		}
+		for _, p := range out.People {
+			if p.Who == me {
+				out.Mine = p.Shifts
+				for _, s := range p.Shifts {
+					out.Hours += float64(s.End-s.Start) / 60
+				}
+				out.Hours = round2(out.Hours)
 			}
 		}
 	}
@@ -1404,4 +1436,71 @@ func (a *App) MyRotaOf(ctx context.Context, u *User, branchID int64, day, lang s
 		out.Leaves = append(out.Leaves, l)
 	}
 	return out, nil
+}
+
+// myRotaIDs puts the rota's shift numbers on the week as it was sent (a
+// shift changed since has none: it cannot be swapped), and marks the shifts
+// the person asked about.
+func (a *App) myRotaIDs(ctx context.Context, u *User, b *Branch, monday time.Time, out *MyRota) error {
+	live, err := loadRotaDays(ctx, a.DB, b.ID, b.location(), monday, monday.AddDate(0, 0, 6))
+	if err != nil {
+		return err
+	}
+	pool := map[string][]int64{}
+	for _, s := range live.shifts {
+		if s.ID == 0 {
+			continue
+		}
+		k := s.Who
+		if s.Open {
+			k = "open"
+		}
+		pool[k+"#"+s.entry()] = append(pool[k+"#"+s.entry()], s.ID)
+	}
+	take := func(who string, sh *MyRotaShift) {
+		k := who + "#" + sh.entry()
+		if ids := pool[k]; len(ids) > 0 {
+			sh.ID, pool[k] = ids[0], ids[1:]
+		}
+	}
+	for i := range out.People {
+		for j := range out.People[i].Shifts {
+			take(out.People[i].Who, &out.People[i].Shifts[j])
+		}
+	}
+	for j := range out.Open {
+		take("open", &out.Open[j])
+	}
+	asks := map[int64]string{}
+	if err := rowsEach(ctx, a.DB, `SELECT COALESCE((detail->'swap'->>'shift_id')::bigint, 0), COALESCE((detail->'swap'->>'with_id')::bigint, 0),
+		status FROM staff_requests WHERE branch_id=$1 AND user_id=$2 AND kind='swap' AND status IN ('peer', 'pending', 'returned')`,
+		[]any{b.ID, u.ID}, func(r pgx.Rows) error {
+			var x, y int64
+			var st string
+			if err := r.Scan(&x, &y, &st); err != nil {
+				return err
+			}
+			asks[x], asks[y] = st, st
+			return nil
+		}); err != nil {
+		return err
+	}
+	for i := range out.People {
+		for j := range out.People[i].Shifts {
+			if sh := &out.People[i].Shifts[j]; sh.ID != 0 {
+				sh.Ask = asks[sh.ID]
+			}
+		}
+	}
+	for j := range out.Open {
+		if sh := &out.Open[j]; sh.ID != 0 {
+			sh.Ask = asks[sh.ID]
+		}
+	}
+	s, err := requestSettings(ctx, a.DB, b.ID)
+	if err != nil {
+		return err
+	}
+	out.Swaps = s.Kinds["swap"].On
+	return nil
 }

@@ -293,6 +293,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/request.cjs
       - name: "Rota (排班): the owner puts people on a week with a tap, with written times and past midnight, and sends it; gives a shift up and gives it to someone; a usual week and the least people; the person sees their week and the store's on the workbench; a leave approved keeping the shift shows on the rota"
         run: node -r ./e2e/patient-login.cjs e2e/rota.cjs
+      - name: "Rota, second half (换班、加班和考勤): next week 小张 asks on the workbench to swap Tuesday for 小王's Wednesday; 小王 says yes, the owner sees two posts and approves, the rota changes without sending it again; 小张 gives Thursday up and 小王 taps 我能上; 小张 asks for two hours of overtime as time off and gets them; 10 minutes allowed late, and a day long ago shows 小张 20 minutes late and 小王 absent by day and by month"
+        run: node -r ./e2e/patient-login.cjs e2e/rota2.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

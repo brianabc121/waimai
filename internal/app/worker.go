@@ -89,6 +89,9 @@ var workerTasks = []struct {
 	// (docs/STAFF_REQUEST_DESIGN.md §17.3)
 	{"request_remind", cleanupInterval},
 	{"leave_grant", cleanupInterval},
+	// swaps nobody answered in a day lapse; open shifts told to the post
+	// (§6.7)
+	{"rota_open_notice", cleanupInterval},
 }
 
 // checklistInterval is how often the daily checklists' clock runs: their
@@ -338,6 +341,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "checklist_purge", a.PurgeChecklistPhotos)
 		w.runTask(ctx, "request_remind", a.RemindRequests)
 		w.runTask(ctx, "leave_grant", a.GrantLeave)
+		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

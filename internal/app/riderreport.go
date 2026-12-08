@@ -138,6 +138,8 @@ type RiderLine struct {
 	Gaps            int   `json:"gaps"`
 	Cash            int64 `json:"cash"`
 	OnTrip          bool  `json:"on_trip"`
+	// leave taken and the rota's marks (docs/STAFF_REQUEST_DESIGN.md §6.5, §6.9)
+	StaffTally
 }
 
 type RiderReport struct {
@@ -255,7 +257,14 @@ func (a *App) RiderReport(ctx context.Context, branchID int64, from, to, shift s
 		l := line(m.ID)
 		l.DisplayName, l.Username, l.Gone = m.DisplayName, m.Username, false
 	}
+	tally, err := a.staffTallies(ctx, branchID, loc, start, end, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	for id, l := range by {
+		if t := tally[id]; t != nil {
+			l.StaffTally = *t
+		}
 		if l.Gone {
 			if err := a.DB.QueryRow(ctx, `SELECT display_name, username FROM users WHERE id=$1`, id).Scan(&l.DisplayName, &l.Username); err != nil {
 				return nil, err

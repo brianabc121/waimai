@@ -37,6 +37,11 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE checklist_runs SET status='skipped' WHERE status='open'`)
 	noErr(t, err)
+	// open shifts of weeks sent and swaps waiting would be told by the rota's notice
+	_, err = a.DB.Exec(ctx, `UPDATE rota_shifts SET announced_at=now() WHERE open AND announced_at IS NULL`)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE staff_requests SET status='withdrawn' WHERE status='peer'`)
+	noErr(t, err)
 
 	// before the first run every task is listed and counts as fine
 	st, err := a.WorkerStatus(ctx)
@@ -54,7 +59,8 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 		{"jobs_long", 5}, {"jobs_media", 5}, {"publish_posts", 5}, {"post_orders", 120}, {"hire_sweep", 600}, {"market_sweep", 600}, {"plaza_merge", 600}, {"group_clock", 5},
 		{"group_brake", 600}, {"seo_notify", 300}, {"news_fetch", 60}, {"news_sweep", 600}, {"news_push", 60},
 		{"geo_city", 600}, {"geo_check", 600}, {"parcel_clock", 600}, {"parcel_receivers", 600}, {"parcel_watch", 3600}, {"parcel_track", 3600},
-		{"training_clean", 600}, {"checklist_clock", 60}, {"checklist_purge", 600}, {"request_remind", 600}, {"leave_grant", 600}}
+		{"training_clean", 600}, {"checklist_clock", 60}, {"checklist_purge", 600}, {"request_remind", 600}, {"leave_grant", 600},
+		{"rota_open_notice", 600}}
 	ok := len(st.Tasks) == len(want)
 	for i := 0; ok && i < len(want); i++ {
 		ok = st.Tasks[i].Task == want[i].task && st.Tasks[i].IntervalSeconds == want[i].secs

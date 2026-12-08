@@ -10,11 +10,12 @@ import { get, post, put } from '../../api'
 import { locale, t, whenText } from '../../i18n'
 import { currentRole, session } from '../../session'
 import { amountText, dayText, kindIcon, leaveName, leaveWhen, rqError, rqKinds, rqTitle, statusClass, statusText,
-  type LeaveAsk, type LeaveBalance, type LeaveEntry, type LeavePeople, type LeavePerson, type LeaveType, type PunchAsk,
+  type LeaveAsk, type LeaveBalance, type LeaveEntry, type LeavePeople, type LeavePerson, type LeaveType, type OvertimeAsk, type PunchAsk,
   type RequestBox, type RequestSettings, type RqKind, type StaffRequest } from '../../requests'
 import type { ShiftChoice } from '../../rota'
 import RequestBody from './RequestBody.vue'
 import LeaveForm from './LeaveForm.vue'
+import OvertimeForm from './OvertimeForm.vue'
 import '../../officeStrings'
 import './strings'
 
@@ -143,6 +144,9 @@ const filing = ref(false)
 const fk = ref<RqKind>('leave'), fUser = ref(0), fTitle = ref(''), fBody = ref('')
 const fLeave = ref<LeaveAsk>({ type_id: 0, unit: 'day', from: '', to: '', half: '', start: '', end: '', cover_id: null })
 const fPunch = ref<PunchAsk>({ day: '', which: 'off', on: '', off: '' })
+const fOvertime = ref<OvertimeAsk>({ day: '', start: '', end: '', pay: 'comp' })
+// a swap is not written down for someone: the manager changes the rota itself
+const fileKinds = rqKinds.filter(k => k !== 'swap')
 const filable = computed(() => (box.value?.people ?? []).filter(p => p.role !== 'owner' && (owner.value || p.role !== 'manager')))
 const fBalances = computed<LeaveBalance[]>(() => {
   const p = people.value?.people.find(x => x.user_id === fUser.value)
@@ -154,13 +158,15 @@ async function startFiling() {
   fUser.value = 0; fk.value = 'leave'; fTitle.value = ''; fBody.value = ''
   fLeave.value = { type_id: people.value?.types.find(x => x.active)?.id ?? 0, unit: 'day', from: today, to: today, half: '', start: '', end: '', cover_id: null }
   fPunch.value = { day: today, which: 'off', on: '', off: '' }
+  fOvertime.value = { day: today, start: '', end: '', pay: 'comp' }
   filing.value = true; error.value = ''
 }
 async function file() {
   busy.value = true; error.value = ''
   try {
     const r = await post<StaffRequest>(`${base}/requests`, { user_id: fUser.value, kind: fk.value, title: fTitle.value, body: fBody.value,
-      leave: fk.value === 'leave' ? fLeave.value : undefined, punch: fk.value === 'punch' ? fPunch.value : undefined })
+      leave: fk.value === 'leave' ? fLeave.value : undefined, punch: fk.value === 'punch' ? fPunch.value : undefined,
+      overtime: fk.value === 'overtime' ? fOvertime.value : undefined })
     filing.value = false; notice.value = t('rq.o.filed', { no: r.no }); tab.value = 'all'; await loadBox(); await open(r.id)
   } catch (e) { error.value = rqError(e) }
   busy.value = false
@@ -181,7 +187,8 @@ onMounted(async () => {
   } else if (box.value?.items[0]) await open(box.value.items[0].id)
 })
 const counts = computed(() => box.value?.counts ?? {})
-const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayText(r.punch.day) : ''
+const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayText(r.punch.day) : r.overtime ? dayText(r.overtime.day)
+  : r.swap?.shift ? dayText(r.swap.shift.day) : ''
 </script>
 
 <template>
@@ -248,7 +255,8 @@ const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayT
                 <button class="btn danger" :disabled="busy" data-act="revoke" @click="decide('revoke')">{{ t('rq.o.revoke') }}</button>
                 <button class="btn" :disabled="busy || !note.trim()" data-act="comment" @click="comment">{{ t('rq.o.comment') }}</button>
               </div>
-              <p v-if="one.status === 'pending'" class="small muted">{{ t(one.kind === 'leave' ? 'rq.o.after_leave' : one.kind === 'punch' ? 'rq.o.after_punch' : 'rq.o.after_other') }}</p>
+              <p v-if="one.status === 'pending'" class="small muted">{{ t(one.kind === 'leave' ? 'rq.o.after_leave' : one.kind === 'punch' ? 'rq.o.after_punch'
+                : one.kind === 'swap' ? 'rq.o.after_swap' : one.kind === 'overtime' ? 'rq.o.after_overtime' : 'rq.o.after_other') }}</p>
             </template>
             <form v-else class="row rq-comment" @submit.prevent="comment">
               <input v-model="note" maxlength="500" :placeholder="t('rq.o.comment_ph')" data-testid="rq-note" />
@@ -316,7 +324,8 @@ const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayT
           <div v-for="k in rqKinds" :key="k" class="rq-setrow" :data-kind="k">
             <label class="chk"><input v-model="set.kinds[k].on" type="checkbox" :disabled="!owner" /> {{ kindIcon[k] }} {{ t('rq.kind.' + k) }}</label>
             <select v-model="set.kinds[k].approver" :disabled="!owner || !set.kinds[k].on">
-              <option value="any">{{ t('rq.o.s.any') }}</option><option value="owner">{{ t('rq.o.s.owner') }}</option></select>
+              <option value="any">{{ t('rq.o.s.any') }}</option><option value="owner">{{ t('rq.o.s.owner') }}</option>
+              <option v-if="k === 'swap'" value="none">{{ t('rq.o.s.none') }}</option></select>
           </div>
           <p class="small muted">{{ t('rq.o.s.kinds_hint') }}</p>
           <div class="ox-panel-h rq-h2"><h2>{{ t('rq.o.s.rules') }}</h2></div>
@@ -384,7 +393,7 @@ const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayT
           <div v-if="error" class="banner bad small">{{ error }}</div>
           <select v-model.number="fUser" data-testid="rq-file-user"><option :value="0">{{ t('rq.o.file_who') }}</option>
             <option v-for="p in filable" :key="p.id" :value="p.id">{{ p.name }} · {{ t('role.' + p.role) }}</option></select>
-          <div class="ox-chips"><button v-for="k in rqKinds" :key="k" type="button" :class="{ on: fk === k }" :data-kind="k" @click="fk = k">{{ kindIcon[k] }} {{ t('rq.kind.' + k) }}</button></div>
+          <div class="ox-chips"><button v-for="k in fileKinds" :key="k" type="button" :class="{ on: fk === k }" :data-kind="k" @click="fk = k">{{ kindIcon[k] }} {{ t('rq.kind.' + k) }}</button></div>
           <LeaveForm v-if="fk === 'leave'" v-model="fLeave" :balances="fBalances" :mates="[]" :today="box?.today ?? ''" />
           <template v-else-if="fk === 'punch'">
             <input v-model="fPunch.day" type="date" />
@@ -392,6 +401,7 @@ const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayT
             <div class="row"><input v-if="fPunch.which !== 'off'" v-model="fPunch.on" type="time" :aria-label="t('rq.f.on_at')" />
               <input v-if="fPunch.which !== 'on'" v-model="fPunch.off" type="time" :aria-label="t('rq.f.off_at')" /></div>
           </template>
+          <OvertimeForm v-else-if="fk === 'overtime'" v-model="fOvertime" :today="box?.today ?? ''" />
           <input v-else v-model="fTitle" maxlength="60" :placeholder="t('rq.f.title_ph')" data-testid="rq-file-title" />
           <textarea v-model="fBody" rows="2" maxlength="1000" :placeholder="t('rq.o.file_body')"></textarea>
           <button class="btn primary block" :disabled="busy || !fUser || (fk === 'other' && !fTitle.trim())" data-testid="rq-file-go" @click="file">{{ t('rq.o.file_go') }}</button>

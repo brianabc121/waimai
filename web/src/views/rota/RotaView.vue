@@ -192,8 +192,9 @@ const order = [1, 2, 3, 4, 5, 6, 0]
 // ---- the rules: the least people, the hours cap ----
 const mins = ref<RotaMin[]>([])
 const hoursMax = ref(48)
+const grace = ref(5)
 const postKeys = computed(() => (w.value?.groups ?? []).filter(g => !['manager', 'desk', 'service', 'none'].includes(g.key)))
-function rulesFromWeek() { mins.value = (w.value?.mins ?? []).map(m => ({ ...m })); hoursMax.value = w.value?.hours_max ?? 48 }
+function rulesFromWeek() { mins.value = (w.value?.mins ?? []).map(m => ({ ...m })); hoursMax.value = w.value?.hours_max ?? 48; grace.value = w.value?.grace ?? 5 }
 const addMin = () => mins.value.push({ id: 0, post: postKeys.value[0]?.key ?? '', days: 127, start: 600, end: 1020, label: '', min: 1 })
 const flip = (m: RotaMin, wd: number) => { m.days ^= 1 << wd }
 const timeOf = (m: number) => clock(m % 1440)
@@ -207,7 +208,7 @@ async function saveRules() {
   busy.value = true
   try {
     mins.value = (await put<{ mins: RotaMin[] }>(`${base}/mins`, { mins: mins.value })).mins
-    await put(`${base}/settings`, { hours_max: hoursMax.value })
+    await put(`${base}/settings`, { hours_max: hoursMax.value, grace: grace.value })
     notice.value = t('ro.saved'); error.value = ''
     await load(); rulesFromWeek()
   } catch (e) { say(e) }
@@ -410,6 +411,8 @@ onMounted(async () => {
           <div class="ox-panel-h"><h2>{{ t('ro.hours_h') }}</h2></div>
           <label class="ro-setrow">{{ t('ro.hours_max') }}<input v-model.number="hoursMax" type="number" min="1" max="168" data-testid="ro-hours-max" /></label>
           <p class="small muted">{{ t('ro.hours_hint') }}</p>
+          <label class="ro-setrow">{{ t('ro.grace') }}<input v-model.number="grace" type="number" min="0" max="60" data-testid="ro-grace" /></label>
+          <p class="small muted">{{ t('ro.grace_hint') }}</p>
           <button class="btn primary" :disabled="busy" data-testid="ro-rules-save" @click="saveRules">{{ t('ro.save') }}</button>
         </div>
       </section>
