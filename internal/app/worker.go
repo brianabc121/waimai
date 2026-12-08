@@ -80,6 +80,11 @@ var workerTasks = []struct {
 	// deleted after the store's days (docs/CHECKLIST_DESIGN.md §17.3)
 	{"checklist_clock", checklistInterval},
 	{"checklist_purge", cleanupInterval},
+	// staff requests nobody decided in a day reminded once, the photos of
+	// leave deleted after the store's days; leave given each year
+	// (docs/STAFF_REQUEST_DESIGN.md §17.3)
+	{"request_remind", cleanupInterval},
+	{"leave_grant", cleanupInterval},
 }
 
 // checklistInterval is how often the daily checklists' clock runs: their
@@ -318,6 +323,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "parcel_clock", func(ctx context.Context) (int, error) { return 0, a.ParcelClock(ctx) })
 		w.runTask(ctx, "parcel_receivers", func(ctx context.Context) (int, error) { return 0, a.forgetReceivers(ctx) })
 		w.runTask(ctx, "checklist_purge", a.PurgeChecklistPhotos)
+		w.runTask(ctx, "request_remind", a.RemindRequests)
+		w.runTask(ctx, "leave_grant", a.GrantLeave)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

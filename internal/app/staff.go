@@ -240,6 +240,9 @@ type StaffMember struct {
 	OnDuty bool `json:"on_duty"`
 	// BrandIDs are the brands they work on; nil = all (docs/MULTI_BRAND_DESIGN.md §10).
 	BrandIDs []int64 `json:"brand_ids"`
+	// HiredOn is the day they started in the store, "" not given: leave is
+	// due after so many months (docs/STAFF_REQUEST_DESIGN.md §6.3)
+	HiredOn string `json:"hired_on"`
 }
 
 // ListStaff returns everyone with a role in the branch, active people first.
@@ -264,7 +267,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 			AND sh.ended_at IS NULL AND NOT sh.voided)
 		OR (coalesce((SELECT rs.on_duty FROM rider_status rs WHERE rs.user_id = u.id), false) AND EXISTS (SELECT 1
 			FROM staff_posts p WHERE p.user_id = u.id AND p.branch_id = r.branch_id AND p.kind = 'rider')),
-		r.brand_ids
+		r.brand_ids, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), '')
 		FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 		WHERE r.branch_id=$1 AND u.deleted_at IS NULL`+extra+` ORDER BY u.active DESC, u.id`, branchID)
 	if err != nil {
@@ -274,7 +277,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 	out := []StaffMember{}
 	for rows.Next() {
 		s := StaffMember{Posts: []Post{}}
-		if err := rows.Scan(&s.ID, &s.Username, &s.DisplayName, &s.Phone, &s.Role, &s.Active, &s.OpenTasks, &s.ActiveDeliveries, &s.OnDuty, &s.BrandIDs); err != nil {
+		if err := rows.Scan(&s.ID, &s.Username, &s.DisplayName, &s.Phone, &s.Role, &s.Active, &s.OpenTasks, &s.ActiveDeliveries, &s.OnDuty, &s.BrandIDs, &s.HiredOn); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -355,6 +358,8 @@ type StaffPatch struct {
 	Role        *string      `json:"role"`
 	Posts       *[]PostInput `json:"posts"`
 	Active      *bool        `json:"active"`
+	// HiredOn: YYYY-MM-DD, or "" to clear
+	HiredOn *string `json:"hired_on"`
 }
 
 type lockedStaff struct {
@@ -560,6 +565,24 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 				return err
 			}
 			changed["posts"] = *in.Posts
+		}
+		if in.HiredOn != nil {
+			var day any
+			if d := strings.TrimSpace(*in.HiredOn); d != "" {
+				t, err := time.Parse("2006-01-02", d)
+				if err != nil || t.After(time.Now().AddDate(0, 3, 0)) || t.Year() < 1950 {
+					return ErrValidation("hired_on is a day like 2025-03-01")
+				}
+				day = d
+			}
+			tag, err := tx.Exec(ctx, `UPDATE user_branch_roles SET hired_on=$3 WHERE branch_id=$1 AND user_id=$2
+				AND hired_on IS DISTINCT FROM $3::date`, branchID, userID, day)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				changed["hired_on"] = day
+			}
 		}
 		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: by.ID}, "staff.update", changed); err != nil {
 			return err

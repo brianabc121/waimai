@@ -296,6 +296,10 @@ type BoardBusy struct {
 	Note       string    `json:"note"`
 	// ClassID: a class session takes its teacher and room (kind class, §5.11)
 	ClassID *int64 `json:"class_id,omitempty"`
+	// an approved leave (kind leave): its request, and the kind of leave
+	// (Note: the merchant's own name, LeaveCode: the platform's kind)
+	RequestID *int64 `json:"request_id,omitempty"`
+	LeaveCode string `json:"leave_code,omitempty"`
 }
 
 // ServiceBoardOf reads one day of a store's calendar.
@@ -342,6 +346,20 @@ func (a *App) ServiceBoardOf(ctx context.Context, branchID int64, day, lang stri
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// approved leave, a block of its own on the person (docs/STAFF_REQUEST_DESIGN.md §6.4)
+	_, leaves, err := serviceLeaveSpans(ctx, a.DB, branchID, bk.staff, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range leaves {
+		for _, s := range bk.staff {
+			if s.UserID != nil && *s.UserID == l.userID {
+				sid, rid := s.ID, l.requestID
+				out.Busy = append(out.Busy, BoardBusy{ID: -rid, StaffID: &sid, From: l.starts, To: l.ends, Kind: "leave",
+					Note: l.typeName, LeaveCode: l.typeCode, RequestID: &rid})
+			}
+		}
 	}
 	// a class's seats are on its block, not each on the calendar
 	out.Orders, err = queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind='service' AND o.starts_at < $3 AND o.ends_at > $2
