@@ -2,14 +2,14 @@
 // One checklist (docs/CHECKLIST_DESIGN.md §5, mockup 03, 04): when, who, how
 // they are reminded on the left; the items, each with its own clock time
 // and its way of proving it, in the middle; what the phone shows on the right.
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { blob, del, post, put } from '../../api'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { blob, del, get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { t } from '../../i18n'
 import { shrink } from '../../photo'
 import { session } from '../../session'
 import QRCode from 'qrcode'
-import { blankItem, ckError, hhmmToMin, minToHHMM, rangeText, scanURL, whenText, type Checklist, type CkItem, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
+import { blankItem, ckError, hhmmToMin, minToHHMM, rangeText, scanURL, whenText, type Checklist, type CkItem, type CkManualRef, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
 import LangsButton from '../LangsButton.vue'
 import './strings'
 import './strings2'
@@ -80,7 +80,21 @@ const METHODS: CkMethod[] = ['tick', 'photo', 'text', 'number', 'okfail', 'scan'
 const words = (v: string) => [...new Set(v.split(/[,，、;；\n]+/).map(x => x.trim()).filter(Boolean))].slice(0, 6)
 function setNum(it: CkItem, end: 'low' | 'high', v: string) { it[end] = v.trim() === '' || isNaN(Number(v)) ? null : Number(v) }
 const hasRange = (it: CkItem) => it.low !== null || it.high !== null
-const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail', 'scan'].includes(it.method) || !!it.note || it.skippable
+const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail', 'scan'].includes(it.method) || !!it.note || it.skippable || !!it.manual_id
+// "怎么做" (§5.4, Q20): a training manual of the merchant's, the whole of it or one step
+const manuals = ref<CkManualRef[]>([])
+onMounted(async () => {
+  if (props.tpl) return
+  try { manuals.value = (await get<{ manuals: CkManualRef[] }>(`${base}/checklist-manuals`)).manuals } catch { /* none to choose */ }
+})
+const manualOf = (it: CkItem) => manuals.value.find(m => m.id === it.manual_id) ?? null
+function setManual(it: CkItem, v: string) { it.manual_id = v ? Number(v) : null; it.manual_step = null }
+// who will see it: a draft or a manual switched off shows to no one; one not for everyone, only to its readers
+function howNote(it: CkItem) {
+  const m = manualOf(it)
+  if (!m) return it.manual_id ? t('dk.how.gone') : ''
+  return m.status !== 'published' ? t('dk.how.' + m.status) : !m.see_all ? t('dk.how.some') : ''
+}
 const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= c.items.length) return; const [x] = c.items.splice(i, 1); c.items.splice(j, 0, x) }
 const dropItem = (i: number) => c.items.splice(i, 1)
 const open = ref<number | null>(null)
@@ -273,6 +287,21 @@ async function remove() {
               <label class="chk"><input v-model="it.skippable" type="checkbox" data-f="skippable" /> {{ t('dk.f.skippable') }}</label>
               <input v-if="it.skippable" :value="it.skip_reasons.join('、')" maxlength="200" class="grow" :placeholder="t('dk.f.skips_ph')" data-f="skips"
                 @change="it.skip_reasons = words(($event.target as HTMLInputElement).value)" />
+            </div>
+            <div v-if="!tpl && (open === i || it.manual_id)" class="row gap wrap small" data-testid="ck-how">
+              <span>📖 {{ t('dk.how') }}</span>
+              <select :value="it.manual_id ?? ''" data-f="manual" @change="setManual(it, ($event.target as HTMLSelectElement).value)">
+                <option value="">{{ t('dk.how.none') }}</option>
+                <option v-if="it.manual_id && !manualOf(it)" :value="it.manual_id">{{ t('dk.how.gone') }}</option>
+                <option v-for="m in manuals" :key="m.id" :value="m.id">{{ m.title }}</option>
+              </select>
+              <select v-if="manualOf(it)?.steps.length" :value="it.manual_step ?? ''" data-f="manual-step"
+                @change="it.manual_step = Number(($event.target as HTMLSelectElement).value) || null">
+                <option value="">{{ t('dk.how.whole') }}</option>
+                <option v-for="(st, k) in manualOf(it)!.steps" :key="st.id" :value="st.id">{{ t('dk.how.step', { n: k + 1, t: st.title }) }}</option>
+              </select>
+              <span v-if="howNote(it)" class="muted" data-f="how-note">{{ howNote(it) }}</span>
+              <span v-else-if="!it.manual_id" class="muted">{{ manuals.length ? t('dk.how.hint') : t('dk.how.no_manuals') }}</span>
             </div>
             <div v-if="!tpl && (open === i || it.refs.length)" class="refs">
               <span class="small muted">{{ t('dk.f.refs') }}</span>

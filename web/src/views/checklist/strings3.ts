@@ -104,4 +104,16 @@ extend({
   'dk.w.offline_kept': ['没网，已先记在手机上，有网了自动补交', 'No signal: kept on the phone and sent once there is'],
   'dk.w.queued_n': ['{n} 项在等网络补交', '{n} waiting for signal to be sent'],
   'dk.w.offline_refused': ['“{name}”没交上：{why}', '"{name}" was not sent: {why}'],
+
+  // "怎么做": a training manual hung on an item (§5.4, Q20)
+  'dk.how': ['怎么做', 'How to'],
+  'dk.how.none': ['不挂培训手册', 'No training manual'],
+  'dk.how.whole': ['整份手册', 'The whole manual'],
+  'dk.how.step': ['第 {n} 步：{t}', 'Step {n}: {t}'],
+  'dk.how.hint': ['挂一份培训手册或其中一步，员工做这一项时点“怎么做”就能看', 'Hang a training manual or one of its steps on it: staff tap "How to" on the item to read it'],
+  'dk.how.no_manuals': ['还没有培训手册，先在“员工 → 培训手册”里写一份', 'No training manuals yet: write one under Staff → Training manuals'],
+  'dk.how.draft': ['这份手册还没发布，发布后员工才看得到', 'This manual is not published yet: staff see it once it is'],
+  'dk.how.off': ['这份手册已停用，员工看不到', 'This manual is switched off: staff do not see it'],
+  'dk.how.some': ['这份手册不是人人能看，只有手册里设了能看的人才看得到', 'Not everyone may read this manual: only those it is for see it here'],
+  'dk.how.gone': ['手册已删除', 'The manual was deleted'],
 })

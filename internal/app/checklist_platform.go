@@ -155,6 +155,8 @@ func cleanTemplate(in *CkTemplateInput) error {
 	c.UpdatedAt = time.Time{}
 	for i := range c.Items {
 		c.Items[i].ID, c.Items[i].Refs, c.Items[i].ScanCode = 0, []int64{}, ""
+		// manuals are a merchant's own: a template has none
+		c.Items[i].ManualID, c.Items[i].ManualStep = nil, nil
 	}
 	return nil
 }
