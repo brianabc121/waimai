@@ -84,6 +84,8 @@ var workerTasks = []struct {
 	// deleted after the store's days (docs/CHECKLIST_DESIGN.md §17.3)
 	{"checklist_clock", checklistInterval},
 	{"checklist_purge", cleanupInterval},
+	// musts worked out again for staff who came or went, reminders before the due (§6.3)
+	{"training_due", cleanupInterval},
 }
 
 // checklistInterval is how often the daily checklists' clock runs: their
