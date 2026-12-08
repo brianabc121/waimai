@@ -209,17 +209,20 @@ type RequestStep struct {
 
 // RequestLeave is a leave as a request shows it.
 type RequestLeave struct {
-	TypeID    int64      `json:"type_id"`
-	TypeCode  string     `json:"type_code"`
-	TypeName  string     `json:"type_name"`
-	Paid      bool       `json:"paid"`
-	QuotaUnit string     `json:"quota_unit"` // day, hour
-	Unit      string     `json:"unit"`       // day, half, hour
-	Half      string     `json:"half"`
-	From      string     `json:"from"`
-	To        string     `json:"to"`
-	StartsAt  time.Time  `json:"starts_at"`
-	EndsAt    time.Time  `json:"ends_at"`
+	TypeID    int64     `json:"type_id"`
+	TypeCode  string    `json:"type_code"`
+	TypeName  string    `json:"type_name"`
+	Paid      bool      `json:"paid"`
+	QuotaUnit string    `json:"quota_unit"` // day, hour
+	Unit      string    `json:"unit"`       // day, half, hour
+	Half      string    `json:"half"`
+	From      string    `json:"from"`
+	To        string    `json:"to"`
+	StartsAt  time.Time `json:"starts_at"`
+	EndsAt    time.Time `json:"ends_at"`
+	// by the hour: the clock times in the store's time zone
+	Start     string     `json:"start,omitempty"`
+	End       string     `json:"end,omitempty"`
 	Amount    float64    `json:"amount"`
 	Status    string     `json:"status"`
 	BackOn    string     `json:"back_on"`
@@ -1077,7 +1080,7 @@ func (a *App) viewRequests(ctx context.Context, q Querier, u *User, rows []*requ
 				rl.TypeCode, rl.TypeName, rl.Paid, rl.QuotaUnit = t.Code, t.Name, t.Paid, t.Unit
 			}
 			if rl.Unit == "hour" {
-				rl.From = l.first
+				rl.Start, rl.End = l.starts.In(b.loc).Format("15:04"), l.ends.In(b.loc).Format("15:04")
 			}
 			if r.detail.CoverID != nil {
 				rl.CoverName = names[*r.detail.CoverID]
@@ -1270,6 +1273,9 @@ func (a *App) LeavePreview(ctx context.Context, u *User, branchID int64, in Leav
 	// a clash is said, not refused here
 	out := &RequestLeave{TypeID: t.ID, TypeCode: t.Code, TypeName: t.Name, Paid: t.Paid, QuotaUnit: t.Unit, Unit: sp.unit, Half: sp.half,
 		From: sp.first, To: sp.last, StartsAt: sp.starts, EndsAt: sp.ends, Amount: sp.amount, Status: "preview", Look: look}
+	if sp.unit == "hour" {
+		out.Start, out.End = sp.starts.In(b.loc).Format("15:04"), sp.ends.In(b.loc).Format("15:04")
+	}
 	return out, nil
 }
 
@@ -1291,6 +1297,7 @@ type RequestBox struct {
 	Counts map[string]int  `json:"counts"` // what waits for the reader, by kind
 	Todo   int             `json:"todo"`
 	People []RequestPerson `json:"people"`
+	Today  string          `json:"today"`
 }
 
 // RequestPerson is someone of the store, to file for or to pick.
@@ -1346,11 +1353,15 @@ func (a *App) RequestBoxOf(ctx context.Context, u *User, branchID int64, q Reque
 	if err := mayBoxRequests(u, branchID); err != nil {
 		return nil, err
 	}
+	b, err := loadRqBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
 	todo, err := todoRows(ctx, a.DB, u, branchID)
 	if err != nil {
 		return nil, err
 	}
-	out := &RequestBox{Counts: map[string]int{}, Todo: len(todo)}
+	out := &RequestBox{Counts: map[string]int{}, Todo: len(todo), Today: b.today(now)}
 	for _, r := range todo {
 		out.Counts[r.kind]++
 	}
@@ -1435,6 +1446,9 @@ type MyRequests struct {
 	Mates     []RequestPerson `json:"mates"`
 	Approvers []string        `json:"approvers"`
 	Owner     bool            `json:"owner"`
+	// the store's day today, and how many days ahead a leave is asked
+	Today      string `json:"today"`
+	NoticeDays int    `json:"notice_days"`
 }
 
 // MyRequestsOf reads the person's requests in a store.
@@ -1451,7 +1465,8 @@ func (a *App) MyRequestsOf(ctx context.Context, u *User, branchID int64, lang st
 	if err != nil {
 		return nil, err
 	}
-	out := &MyRequests{Kinds: []string{}, Mates: []RequestPerson{}, Approvers: []string{}, Owner: role == "owner"}
+	out := &MyRequests{Kinds: []string{}, Mates: []RequestPerson{}, Approvers: []string{}, Owner: role == "owner",
+		Today: b.today(now), NoticeDays: s.NoticeDays}
 	for _, k := range requestKinds {
 		if s.Kinds[k].On {
 			out.Kinds = append(out.Kinds, k)

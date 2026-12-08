@@ -89,8 +89,10 @@ export interface BookedOrder { order_id: number; public_no: string; access_token
 // the back office
 export interface ServiceDay { day: string; timezone: string; orders: Order[]; counts: Record<string, number>; waiting: number }
 export interface BoardStaff { id: number; name: string; photo: string; level_name: string; color: string; gender: string; online: boolean; hours: Span[]; note: string; own: boolean }
-export interface BoardBusy { id: number; staff_id: number | null; resource_id: number | null; from: string; to: string; kind: 'do' | 'stay' | 'tidy' | 'lock' | 'trip' | 'class'; order_id: number | null; line_id: number | null; forced: boolean; note: string
-  class_id?: number }
+export interface BoardBusy { id: number; staff_id: number | null; resource_id: number | null; from: string; to: string; kind: 'do' | 'stay' | 'tidy' | 'lock' | 'trip' | 'class' | 'leave'; order_id: number | null; line_id: number | null; forced: boolean; note: string
+  class_id?: number
+  // an approved leave of the person (docs/STAFF_REQUEST_DESIGN.md §6.5): its request
+  request_id?: number; leave_code?: string }
 export interface ServiceBoard { day: string; timezone: string; open: Span[]; staff: BoardStaff[]; rooms: ResourceKind[]; busy: BoardBusy[]; orders: Order[]; staff_word: string }
 export interface MyServiceDay { day: string; staff_ids: number[]; orders: Order[]; guests: Record<string, GuestNotes>
   // the classes the person teaches that day, with their rosters (§5.11)
