@@ -678,3 +678,23 @@ brian 的要求：
 - “会了”要求关键点全部打勾（没写关键点的手册直接点）。
 
 迁移 `00194_training_check.sql`（`training_manuals` 加复核周期和到期日；`training_versions`；`training_progress` 加小测、确认、重看的列；`training_assignments.again_due`；`training_trainers`；`training_quiz_misses`）。后端 `internal/app/training_check.go`，推送文字 `sys.push.trn.update`、`changed`、`signed`、`not_yet`。前端 `views/training/QuizRun.vue`、`SignoffList.vue`、`checkStrings.ts`。e2e：`e2e/training_check.cjs`。
+
+### 23.5 第五批：AI 和平台
+
+做了：
+
+- **AI 帮写**（第 14 节）：编辑器左边步骤列表下面“AI 整理成步骤”：粘贴一段做法说明（20–8000 字），或者选这份手册里已经转好的 PDF（最多 50 页、20 MB；现在用的模型读不了 PDF 时只能粘贴），AI 整理出步骤草稿：标题、说明、关键点、计时、用料表，先在弹窗里列出来，点“加到最后”才加进草稿，不会覆盖已有的步骤。小测编辑区多一个“AI 出小测题”：读这份手册的文字出 5 道题（带答案），加在已有题目后面，最多 20 题。两处都写着“AI 写的是草稿，可能有错，发布前请核对”。只有能编辑手册的人看得到按钮。
+- **开关、模型和次数**：平台后台新页面“培训模板”（“商家”分组下）顶部一张“AI 帮写”卡片：总开关（默认关）、用哪个模型（默认 `claude-haiku-5-5`）、每个商户每天最多几次（默认 20，0–500）。没开时商家看不到按钮。次数按商户算，失败的也算一次，按钮旁边写“今天还能用 N 次”。
+- **用量**：走 `ai_gateway.go` 统一入口，用途 `training_write`（步骤 `steps` / `quiz`），每次记 `ai_calls`，进平台“Token 用量”页，能溯源到哪份手册、谁点的；“模型接入”的用途列表也加了它。手册内容不含顾客资料，走普通线路。
+- **平台模板**（第 15 节）：先放了方案里的 8 份（洗手和个人卫生、食品安全和保存温度、过敏原、开店和收店检查、收银和交班点钞、骑手送餐规范、消防和用电、顾客投诉怎么处理），都是中文、已发布。平台后台“培训模板”可以新建、编辑（标题、图标、简介、步骤、关键点、计时）、按国家给（不选就是所有国家）、发布/撤回、删除，列表上有“复制过几次”。发布的模板跟平台其他文字一起自动翻译。商家手册库“新建”弹窗多一个“从平台模板开始”，按店铺国家列出模板（用员工看的语言），选一份复制成自己的草稿，之后和模板没关系（平台改模板不影响已复制的）。
+- **培训空间**：同一页下面“培训空间”：每个商户已用多少、上限多少（默认 10 GB，没配对象存储时 1 GB）、视频和文档数、按用量排；可以给某个商户改上限或恢复默认；还有全平台转码排队（排队中、正在转、平均几分钟、失败几个）。
+- **商户详情**：平台后台商户详情页多一行“培训手册”：手册数（已发布几份）、必学完成率、空间用量和上限。
+
+和方案不一样的地方：
+
+- “培训模板”和“培训空间”合成了一个页面（上面 AI 帮写卡片，中间模板列表，下面空间），没有分成两个菜单。
+- 平台模板只有文字步骤（标题、说明、关键点、计时），不带视频、图片、PDF 和小测：平台没有地方放共用的文件，商家复制后自己加。
+- AI 帮写一个用途 `training_write` 管两件事，不分成两个开关；每天次数是这批加的（方案没写），免得一个商户把平台的额度用光。
+- 方案说“5 道题的草稿店主删改后保存”：现在是直接加进小测草稿（和手写的题一样能改能删），不另开一层确认。
+
+迁移 `00198_training_platform.sql`（`training_platform` 单行表：开关、模型、每天次数；`training_ai_uses` 按商户按天计数；`training_templates` 和 8 份初始模板；`training_manuals.from_template`）。00195–00197 是每日清单线程的。后端 `internal/app/training_ai.go`、`training_templates.go`、`httpapi/training_platform.go`；平台文字翻译登记在 `platform_translate.go`（实体 `training_tpl`，只翻已发布的）。前端 `views/training/aiStrings.ts`，平台后台 `views/admin/AdminTraining.vue`、`trainingAdminStrings.ts`。测试 `internal/app/training_platform_test.go`（测试里要记 `ai_calls` 得用 `settingsApp`，`testApp` 没装模型入口）；e2e：`e2e/training_platform.cjs`（在平台后台把模型填成 `stub`，AI 用占位模型，不连真模型）。
