@@ -630,3 +630,31 @@ brian 的要求：
 - 国内巡店系统（定时提醒开市/收市/打烊检查、整改超时升级区域经理、水印相机自检）：https://www.hyunying.com/ ，https://zhuanlan.zhihu.com/p/2015796417399107690 ，https://www.tcsl.com.cn/news/1832/ ，https://www.king-v.com/news/14674.html
 
 以上多为厂商自己的说明和宣传，功能细节以各家当前版本为准。
+
+## 24. 实现记录
+
+### 24.1 第一批：清单和留痕（2026-12-08）
+
+做了什么：
+
+- 迁移 `00195_checklists.sql`：`staff_post_names`（其他岗位，`staff_posts` 加 `custom` 和 `custom_post_id`）、`checklists`、`checklist_branches`、`checklist_targets`、`checklist_items`、`checklist_refs`（示范照片）、`checklist_runs`、`checklist_marks`、`checklist_photos`、`checklist_alerts`、`checklist_settings`。第二、三批要的列（数字范围、处理办法、复测、扫码、可疑标记、经理看过等）到那一批再加，不预留。
+- 后端：`internal/app/checklist_time.go`（时间规则：固定钟点、开门/打烊前后、跟班次、几个钟点、每隔 N 分钟、跨午夜、门店时区）、`checklist.go`（清单的增改停删、其他岗位见 `post_names.go`）、`checklist_run.go`（每天生成、状态、做一项、照片、清理）、`checklist_alerts.go`（提醒和告诉经理）、`checklist_board.go`（后台“今天”）；接口在 `internal/httpapi/checklists.go`。
+- 后台任务：`checklist_clock` 每分钟一次（生成今天的、关闭到点的、发提醒），`checklist_purge` 跟着每天的清理删过了保存期的照片；都在平台“后台任务”里能看到。
+- 后台页面：员工 → 每日清单 `/merchant/checklists`（`views/checklist/ChecklistView.vue`：今天 / 清单 / 设置；`ChecklistBoard.vue` 时间轴、要处理、刚拍的照片；`ChecklistEditor.vue` 左边什么时候/谁做/提醒、中间事项、右边手机预览）。员工页抽屉里加“其他岗位”（可以当场新建），左边按岗位筛选也列出来。
+- 工作台：底部加“清单”（`work/WorkChecklist.vue`），数字是现在该做没做的项数，有逾期变红；“任务”页顶部一条“清单还有 N 项没做”。只有其他岗位或只收到角色清单的人（保洁、接单员）进工作台只看到“清单 / 我的”，不再显示“还没有岗位”；后台左下“我的工作台”对这些人也显示。
+- 拍照（`work/proofPhoto.ts`）：在手机上压到 1280 像素，底部印一条水印（门店 · 名字 / 日期时间 · 清单 · 事项），JPEG 不超过 600 KB；有对象存储时直传私有桶（`/work/uploads`，用途 `checklist_photo`），没有时经服务器存进数据库。手机给了位置就由服务器算离店距离，只存距离。
+- 提醒：推送沿用现有 `push` 队列（提醒文字的参数现在会跟着进队列），点提醒打开 `/work?tab=checklist&run=…` 直接到那一次。
+- 权限：`checklist.view`（看今天、照片、提醒一下）、`checklist.manage`（新建、修改、停用、设置、其他岗位）；经理默认都有，接单员默认没有。店主权限总数 58。
+- 多语言：前缀 `dk.`，12 种语言都补了；清单名、事项名和说明走现有商品翻译（“多语言”按钮）。
+- 测试：`internal/app/checklist_time_internal_test.go`（时间规则）、`checklist_test.go`（每天生成、只给上班的人、做一项、关闭漏做、提醒只发一次、告诉经理）、`internal/httpapi/checklists_test.go`（接口和权限）、`e2e/checklist.cjs`（真浏览器：员工页加其他岗位 → 建清单 → 工作台打勾、拍照、写一句 → 店主看今天和照片 → 没岗位的接单员做角色清单），e2e 已加进 CI。
+
+和方案不一样的地方：
+
+- 清单挂在门店下（`/merchant/branches/:bid/checklists`，带“适用门店”多选），不是商户级的 `/merchant/checklists`；几家店共用一份清单时在任一家改都一样。只能放进自己有 `checklist.manage` 的门店。
+- 删除：从没人做过的清单可以直接删；有人做过的只能停用（记录留着），不做“停用 30 天后才能删”。
+- “今天”上方的数字按项数算（今天要做 N 项、完成 N 项、按时/晚了），时间轴上每一块是一次。
+- 在自己手机上做清单算上班：没打卡的人做了一项会自动打卡（和工作台其他操作一样，见 STAFF_REPORT_DESIGN 第 3.3 节）。
+- 停用时今天已经开始的那一次照常（方案第 5.6 节），所以停用后员工那边可能还挂着已开始的一次。
+- 一个人做过的一项，2 分钟内只有他自己能撤回；已经做完的一项不能删照片。
+
+挪到后面：数字/正常异常/扫码三种留痕、打回重做、这次不做/今天店休、后台右上角“我的清单”、后厨大屏提醒条、每日总结、平台模板和开店引导在第二批；记录和导出、统计、几家店、可疑标记、离线补交、挂培训手册“怎么做”在第三批。

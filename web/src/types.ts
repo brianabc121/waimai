@@ -406,7 +406,9 @@ export interface MenuImport {
   created_at: string; rows: ImportRow[]
 }
 // A post is one job in a branch: a kitchen station, the packing counter, or rider.
-export interface Post { kind: 'station' | 'packing' | 'rider' | 'warehouse' | 'pickup_point'; station_id: number | null; station_name?: string; station_name_en?: string; station_active?: boolean
+export interface Post { kind: 'station' | 'packing' | 'rider' | 'warehouse' | 'pickup_point' | 'custom'; station_id: number | null; station_name?: string; station_name_en?: string; station_active?: boolean
+  // an other post the store named (docs/CHECKLIST_DESIGN.md §5.3, Q6): no tasks of its own, only checklists
+  custom_post_id?: number; custom_name?: string
   // a parcel store's post kept to one warehouse or pickup point, and someone from a partner (sees marks, not customers)
   warehouse_id?: number; warehouse_name?: string; point_id?: number; point_name?: string; partner?: boolean }
 // role is back-office access (owner, manager, cashier, staff); posts say what the person works on.

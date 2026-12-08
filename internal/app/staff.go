@@ -18,6 +18,9 @@ const (
 	// (arrivals, shelves, pickup), docs/PARCEL_DESIGN.md §5.6
 	PostWarehouse = "warehouse"
 	PostPickup    = "pickup_point"
+	// an other post the owner named (waiter, cleaner): checklists and
+	// training go by it, no order tasks (docs/CHECKLIST_DESIGN.md §5.3)
+	PostCustom = "custom"
 )
 
 // Post is one job a staff member does in a branch.
@@ -35,14 +38,18 @@ type Post struct {
 	PointID       *int64 `json:"point_id,omitempty"`
 	PointName     string `json:"point_name,omitempty"`
 	Partner       bool   `json:"partner,omitempty"`
+	// an other post: its id and name
+	CustomPostID *int64 `json:"custom_post_id,omitempty"`
+	CustomName   string `json:"custom_name,omitempty"`
 }
 
 type PostInput struct {
-	Kind        string `json:"kind"`
-	StationID   *int64 `json:"station_id"`
-	WarehouseID *int64 `json:"warehouse_id"`
-	PointID     *int64 `json:"point_id"`
-	Partner     bool   `json:"partner"`
+	Kind         string `json:"kind"`
+	StationID    *int64 `json:"station_id"`
+	WarehouseID  *int64 `json:"warehouse_id"`
+	PointID      *int64 `json:"point_id"`
+	Partner      bool   `json:"partner"`
+	CustomPostID *int64 `json:"custom_post_id"`
 }
 
 type postKey struct{ user, branch int64 }
@@ -52,11 +59,13 @@ type postKey struct{ user, branch int64 }
 func loadPosts(ctx context.Context, q Querier, where string, args ...any) (map[postKey][]Post, error) {
 	rows, err := q.Query(ctx, `SELECT p.user_id, p.branch_id, p.kind, p.station_id,
 		coalesce(s.name,''), coalesce(s.name_en,''), coalesce(s.active,false),
-		p.parcel_warehouse_id, coalesce(w.name, ''), p.parcel_point_id, coalesce(pt.name, ''), p.partner
+		p.parcel_warehouse_id, coalesce(w.name, ''), p.parcel_point_id, coalesce(pt.name, ''), p.partner,
+		p.custom_post_id, coalesce(cn.name, '')
 		FROM staff_posts p LEFT JOIN kitchen_stations s ON s.id = p.station_id
 		LEFT JOIN parcel_warehouses w ON w.id = p.parcel_warehouse_id LEFT JOIN parcel_points pt ON pt.id = p.parcel_point_id
+		LEFT JOIN staff_post_names cn ON cn.id = p.custom_post_id
 		WHERE `+where+`
-		ORDER BY (p.kind='rider'), (p.kind='packing'), s.sort, s.id`, args...)
+		ORDER BY (p.kind='custom'), (p.kind='rider'), (p.kind='packing'), s.sort, s.id, cn.sort, cn.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +75,7 @@ func loadPosts(ctx context.Context, q Querier, where string, args ...any) (map[p
 		var k postKey
 		var p Post
 		if err := rows.Scan(&k.user, &k.branch, &p.Kind, &p.StationID, &p.StationName, &p.StationNameEn, &p.StationActive,
-			&p.WarehouseID, &p.WarehouseName, &p.PointID, &p.PointName, &p.Partner); err != nil {
+			&p.WarehouseID, &p.WarehouseName, &p.PointID, &p.PointName, &p.Partner, &p.CustomPostID, &p.CustomName); err != nil {
 			return nil, err
 		}
 		out[k] = append(out[k], p)
@@ -87,7 +96,7 @@ func openDeliveries(ctx context.Context, tx pgx.Tx, userID, branchID int64) (int
 // setPosts replaces a person's posts in a branch. The rider post cannot be
 // taken away while they still carry deliveries.
 func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []PostInput) error {
-	var stations []int64
+	var stations, customs []int64
 	packing, rider := false, false
 	var warehouse, point *PostInput
 	for _, p := range posts {
@@ -107,8 +116,25 @@ func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []Po
 			warehouse = &p
 		case PostPickup:
 			point = &p
+		case PostCustom:
+			if p.CustomPostID == nil {
+				return ErrValidation("an other post needs custom_post_id")
+			}
+			if !contains(customs, *p.CustomPostID) {
+				customs = append(customs, *p.CustomPostID)
+			}
 		default:
 			return ErrValidation("unknown post")
+		}
+	}
+	if len(customs) > 0 {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM staff_post_names WHERE branch_id=$1 AND id = ANY($2)`,
+			branchID, customs).Scan(&n); err != nil {
+			return err
+		}
+		if n != len(customs) {
+			return ErrValidation("post not found in this branch")
 		}
 	}
 	if len(stations) > 0 {
@@ -141,6 +167,12 @@ func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []Po
 	if len(stations) > 0 {
 		if _, err := tx.Exec(ctx, `INSERT INTO staff_posts (user_id, branch_id, kind, station_id)
 			SELECT $1, $2, 'station', unnest($3::bigint[])`, userID, branchID, stations); err != nil {
+			return err
+		}
+	}
+	if len(customs) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO staff_posts (user_id, branch_id, kind, custom_post_id)
+			SELECT $1, $2, 'custom', unnest($3::bigint[])`, userID, branchID, customs); err != nil {
 			return err
 		}
 	}

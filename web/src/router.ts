@@ -217,6 +217,8 @@ export const router = createRouter({
         { path: 'staff/trips/:id', component: () => import('./views/staff/TripView.vue') },
         // hiring for the store (docs/SECONDHAND_JOBS_DESIGN.md §7.2, §7.5)
         { path: 'hiring', component: () => import('./views/hiring/HiringView.vue') },
+        // daily checklists (docs/CHECKLIST_DESIGN.md §9)
+        { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
         { path: 'settings', component: () => import('./views/SettingsView.vue') },
         { path: 'membership', component: () => import('./views/MembershipView.vue') },

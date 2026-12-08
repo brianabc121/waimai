@@ -89,6 +89,8 @@ extend({
   'st.new_pw': ['新密码（至少 8 位）', 'New password (8+)'], 'st.pw_done': ['密码已重置，他原来登录的设备都已退出', 'Password reset. Their devices were signed out'],
   'st.store_posts': ['店内岗位', 'In-store posts'], 'st.store_posts_hint': ['可多选。选了哪些，他在工作台的“店内”身份里就看到哪些任务', 'Pick any. They see the tasks of these posts under "In store"'],
   'st.stations': ['工作台（在“设置”里增减）', 'Stations (managed in Settings)'], 'st.no_stations': ['还没有工作台，可以在“设置”里添加', 'No stations yet. Add them in Settings'],
+  'st.custom_hint': ['没有工作台任务，只收每日清单', 'No workbench tasks, only daily checklists'], 'st.custom_new': ['新岗位', 'New post'],
+  'st.custom_none': ['店里还没有其他岗位', 'No other posts yet'],
   'st.other': ['其他', 'Other'], 'st.rider_hint': ['勾上才能被指派配送、才能取餐和送达', 'Needed to be assigned deliveries'],
   'st.role_hint': ['能不能进商家后台，和岗位分开管', 'Access to the back office, separate from posts'],
   'st.delete': ['删除', 'Delete'], 'st.delete_confirm': ['删除 {name}？删除后他不能再登录，账号名可以再用，历史订单上的姓名保留。', 'Delete {name}? They can no longer sign in; past orders keep the name.'],

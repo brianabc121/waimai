@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, patch, post, put } from '../api'
 import { brandsHere, multiBrand } from '../brands'
 import { pick, t } from '../i18n'
-import { currentRole, isOwner, sellsParcel, session } from '../session'
+import { can, currentRole, isOwner, sellsParcel, session } from '../session'
 import '../perms'
 import type { Post, StaffMember, Station } from '../types'
 import '../officeStrings'
@@ -11,6 +11,8 @@ import StaffTabs from './staff/StaffTabs.vue'
 import './work/strings'
 import type { ParcelPoint, ParcelWarehouse } from '../parcel'
 import './parcel/parcelTools'
+import type { PostName } from '../checklist'
+import './checklist/strings'
 
 const bid = session.branchId!
 const staff = ref<StaffMember[]>([])
@@ -24,9 +26,12 @@ const myRole = computed(() => currentRole()?.role ?? '')
 
 // a parcel store's warehouses and pickup points, to keep a post to one (合作仓账号)
 const warehouses = ref<ParcelWarehouse[]>([]), points = ref<ParcelPoint[]>([])
+// the store's other posts (保洁、前台…): no tasks, only daily checklists (docs/CHECKLIST_DESIGN.md §5.3)
+const customs = ref<PostName[]>([])
 async function load() {
-  const [a, b] = await Promise.all([get<{ staff: StaffMember[] }>(`/merchant/branches/${bid}/staff`), get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`)])
-  staff.value = a.staff; stations.value = b.stations.filter(s => s.active)
+  const [a, b, c] = await Promise.all([get<{ staff: StaffMember[] }>(`/merchant/branches/${bid}/staff`), get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`),
+    get<{ posts: PostName[] }>(`/merchant/branches/${bid}/post-names`).catch(() => ({ posts: [] }))])
+  staff.value = a.staff; stations.value = b.stations.filter(s => s.active); customs.value = c.posts
   if (sellsParcel() && !warehouses.value.length) {
     const [w, p] = await Promise.all([get<{ warehouses: ParcelWarehouse[] }>(`/merchant/branches/${bid}/parcel/warehouses`).catch(() => ({ warehouses: [] })),
       get<{ points: ParcelPoint[] }>(`/merchant/branches/${bid}/parcel/points`).catch(() => ({ points: [] }))])
@@ -41,6 +46,8 @@ const errText = (e: unknown) => {
   return t(k) !== k ? t(k) : (e as Error).message
 }
 const has = (m: StaffMember, kind: Post['kind'], station?: number) => m.posts.some(p => p.kind === kind && (station === undefined || p.station_id === station))
+const hasCustom = (m: StaffMember, id: number) => m.posts.some(p => p.kind === 'custom' && p.custom_post_id === id)
+const customCount = (id: number) => active.value.filter(m => hasCustom(m, id)).length
 const active = computed(() => staff.value.filter(m => m.active))
 const counts = computed(() => ({
   all: staff.value.length, packing: active.value.filter(m => has(m, 'packing')).length, rider: active.value.filter(m => has(m, 'rider')).length,
@@ -56,10 +63,11 @@ const shown = computed(() => {
     if (f === 'off') return !m.active
     if (!m.active) return false
     if (f === 'office') return m.role !== 'staff'
+    if (typeof f === 'string' && f.startsWith('custom:')) return hasCustom(m, Number(f.slice(7)))
     return typeof f === 'number' ? has(m, 'station', f) : has(m, f as Post['kind'])
   })
 })
-const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing')
+const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing') : p.kind === 'custom' ? p.custom_name ?? ''
   : p.kind === 'warehouse' || p.kind === 'pickup_point' ? [t('jy.post.' + p.kind), p.warehouse_name || p.point_name, p.partner ? t('jy.sp.partner_tag') : '']
     .filter(Boolean).join(' · ') : t('rider')
 const nowText = (m: StaffMember) => {
@@ -78,12 +86,13 @@ const busy = (m: StaffMember) => m.open_tasks > 0 || m.active_deliveries > 0 || 
 const editable = (m: StaffMember) => !['owner', 'manager'].includes(m.role) || myRole.value === 'owner' || m.id === session.user?.id
 
 // ---- drawer ----
-const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
+const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], customs: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
   wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[] })
 const postOf = (m: StaffMember | null, kind: Post['kind']) => m?.posts.find(p => p.kind === kind)
 function edit(m: StaffMember | null) {
   Object.assign(f, { open: true, id: m?.id ?? 0, username: m?.username ?? '', display_name: m?.display_name ?? '', phone: m?.phone ?? '', password: '',
-    role: m?.role ?? 'staff', stations: m ? m.posts.filter(p => p.kind === 'station').map(p => p.station_id!) : [], packing: !!m && has(m, 'packing'), rider: !!m && has(m, 'rider'),
+    role: m?.role ?? 'staff', stations: m ? m.posts.filter(p => p.kind === 'station').map(p => p.station_id!) : [],
+    customs: m ? m.posts.filter(p => p.kind === 'custom').map(p => p.custom_post_id!) : [], packing: !!m && has(m, 'packing'), rider: !!m && has(m, 'rider'),
     warehouse: !!m && has(m, 'warehouse'), pickup_point: !!m && has(m, 'pickup_point'),
     wh: postOf(m, 'warehouse')?.warehouse_id ?? 0, pt: postOf(m, 'pickup_point')?.point_id ?? 0,
     partner: !!(postOf(m, 'warehouse')?.partner || postOf(m, 'pickup_point')?.partner),
@@ -103,6 +112,22 @@ const showBrands = computed(() => multiBrand() && isOwner() && f.role !== 'owner
 const toggleBrand = (id: number) => { const i = f.brands.indexOf(id); i < 0 ? f.brands.push(id) : f.brands.splice(i, 1) }
 const brandNames = (m: StaffMember) => m.brand_ids ? brandsHere().filter(b => m.brand_ids!.includes(b.id)).map(b => b.name).join('、') : ''
 const toggleStation = (id: number) => { const i = f.stations.indexOf(id); i < 0 ? f.stations.push(id) : f.stations.splice(i, 1) }
+const toggleCustom = (id: number) => { const i = f.customs.indexOf(id); i < 0 ? f.customs.push(id) : f.customs.splice(i, 1) }
+// a new other post, named right here and ticked for this person
+const newCustom = ref('')
+const addingCustom = ref(false)
+const mayName = computed(() => can('staff.manage') || can('checklist.manage'))
+async function addCustom() {
+  const name = newCustom.value.trim()
+  if (!name) return
+  try {
+    const r = await post<{ posts: PostName[] }>(`/merchant/branches/${bid}/post-names`, { name })
+    customs.value = r.posts
+    const made = r.posts.find(p => p.name === name)
+    if (made && !f.customs.includes(made.id)) f.customs.push(made.id)
+    newCustom.value = ''; addingCustom.value = false
+  } catch (e) { f.error = errText(e) }
+}
 const roles = computed(() => myRole.value === 'owner' || self.value ? ['staff', 'cashier', 'manager', 'owner'] : ['staff', 'cashier'])
 const roleHint = (r: string) => r === 'staff' ? t('rp.role.staff_hint') : r === 'owner' ? t('rp.role.owner_hint') : r === 'manager' ? t('rp.manager_only_owner') : t('rp.role.cashier_hint')
 
@@ -124,6 +149,7 @@ async function act(fn: () => Promise<unknown>, done = t('st.saved')) {
 }
 function save() {
   const posts = [...f.stations.map(id => ({ kind: 'station', station_id: id })), ...(f.packing ? [{ kind: 'packing' }] : []), ...(f.rider ? [{ kind: 'rider' }] : []),
+    ...f.customs.map(id => ({ kind: 'custom', custom_post_id: id })),
     ...(f.warehouse ? [{ kind: 'warehouse', warehouse_id: f.wh || null, partner: f.partner }] : []),
     ...(f.pickup_point ? [{ kind: 'pickup_point', point_id: f.pt || null, partner: f.partner }] : [])]
   const body: Record<string, unknown> = { username: f.username, display_name: f.display_name, phone: f.phone, posts }
@@ -161,6 +187,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
           <button v-for="s in stations" :key="s.id" class="ox-cat" :class="{ on: filter === s.id }" @click="filter = s.id"><span class="nm">{{ pick(s.name, s.name_en) }}</span><span class="n">{{ stationCount(s.id) }}</span></button>
           <button class="ox-cat" :class="{ on: filter === 'packing' }" @click="filter = 'packing'"><span class="nm">{{ t('wk.packing') }}</span><span class="n">{{ counts.packing }}</span></button>
           <button class="ox-cat" :class="{ on: filter === 'rider' }" data-testid="filter-rider" @click="filter = 'rider'"><span class="nm">{{ t('rider') }}</span><span class="n">{{ counts.rider }}</span></button>
+          <button v-for="c in customs" :key="'c' + c.id" class="ox-cat" :class="{ on: filter === 'custom:' + c.id }" :data-custom="c.name" @click="filter = 'custom:' + c.id"><span class="nm">{{ c.name }}</span><span class="n">{{ customCount(c.id) }}</span></button>
           <button class="ox-cat" :class="{ on: filter === 'office' }" @click="filter = 'office'"><span class="nm">{{ t('st.backoffice') }}</span><span class="n">{{ counts.office }}</span></button>
           <button v-if="counts.off" class="ox-cat" :class="{ on: filter === 'off' }" @click="filter = 'off'"><span class="nm">{{ t('st.disabled') }}</span><span class="n">{{ counts.off }}</span></button>
         </div>
@@ -183,7 +210,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
                   <span><b class="ox-strong">{{ m.display_name }}</b><span class="muted small uname">{{ m.username }}<template v-if="m.id === session.user?.id"> · {{ t('st.you') }}</template></span></span></span></td>
                 <td>{{ m.phone || '—' }}</td>
                 <td data-col="posts">
-                  <span v-for="p in m.posts" :key="p.kind + (p.station_id ?? '')" class="post" :class="p.kind">{{ postName(p) }}</span>
+                  <span v-for="p in m.posts" :key="p.kind + (p.station_id ?? '') + (p.custom_post_id ?? '')" class="post" :class="p.kind">{{ postName(p) }}</span>
                   <span v-if="!m.posts.length" class="post none">{{ t('st.no_posts') }}</span></td>
                 <td><span class="rtag" :class="m.role" :data-role="m.role">{{ m.role === 'staff' ? t('st.role.none') : t('role.' + m.role) }}</span>
                   <div v-if="multiBrand() && m.brand_ids" class="muted small" data-testid="staff-brand-names">{{ brandNames(m) }}</div></td>
@@ -226,6 +253,16 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
           </div>
           <div class="muted small">{{ t('st.other') }}</div>
           <div class="opts"><button type="button" class="opt" :class="{ on: f.packing }" data-post="packing" @click="f.packing = !f.packing"><i></i>{{ t('wk.packing') }}</button></div>
+        </div>
+        <div class="grp" data-testid="custom-posts">
+          <div class="gh"><b>{{ t('dk.post.title') }}</b> <span class="muted small">{{ t('st.custom_hint') }}</span></div>
+          <div class="opts">
+            <button v-for="c in customs" :key="c.id" type="button" class="opt" :class="{ on: f.customs.includes(c.id) }" :data-post="'custom-' + c.name" @click="toggleCustom(c.id)"><i></i>{{ c.name }}</button>
+            <button v-if="mayName && !addingCustom" type="button" class="opt add" data-testid="custom-new" @click="addingCustom = true">＋ {{ t('st.custom_new') }}</button>
+            <span v-if="addingCustom" class="row addc"><input v-model="newCustom" maxlength="20" :placeholder="t('dk.post.placeholder')" data-testid="custom-name" @keydown.enter.prevent="addCustom" />
+              <button type="button" class="btn small" :disabled="!newCustom.trim()" data-testid="custom-add" @click="addCustom">{{ t('dk.post.add') }}</button></span>
+            <span v-if="!customs.length && !mayName" class="muted small">{{ t('st.custom_none') }}</span>
+          </div>
         </div>
         <div v-if="sellsParcel() || f.warehouse || f.pickup_point" class="grp" data-testid="parcel-posts">
           <div class="gh"><b>{{ t('jy.posts') }}</b> <span class="muted small">{{ t('jy.posts_hint') }}</span></div>
@@ -295,7 +332,8 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
 .av { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; flex: none; }
 .post { display: inline-block; padding: 2px 9px; border-radius: 6px; font-size: 12.5px; font-weight: 600; margin: 1px 4px 1px 0; }
 .post.station { background: #e7eefb; color: #2556a8; } .post.packing { background: #fbecc8; color: #8a5a00; }
-.post.rider { background: var(--pink, var(--brand-soft)); color: var(--brand); } .post.none { background: #f3ebdf; color: var(--muted); font-weight: 500; }
+.post.rider { background: var(--pink, var(--brand-soft)); color: var(--brand); } .post.custom { background: #e6f2e2; color: #2f7a2a; }
+.opt.add { border-style: dashed; } .addc { gap: 6px; } .addc input { width: 150px; } .post.none { background: #f3ebdf; color: var(--muted); font-weight: 500; }
 .drawer-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40; }
 .drawer { position: fixed; top: 0; inset-inline-end: 0; bottom: 0; width: min(460px, 100vw); background: var(--card, #fff); z-index: 41; box-shadow: -8px 0 24px rgba(0,0,0,.15);
   padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }

@@ -36,6 +36,7 @@ import './groups/deskStrings'
 import './service/svcStrings'
 import './service/svcStrings2'
 import { hireBadge, hireNew } from '../hiring'
+import '../checklist'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
 import PrepBanner from './prep/PrepBanner.vue'
@@ -136,6 +137,12 @@ const inStore = computed(() => posts.value.some(p => p.kind !== 'rider'))
 // Clocking on and off from the back office: the same shift as in the workbench.
 const shift = ref<{ on_duty: boolean } | null>(null)
 onMounted(async () => { if (role.value) shift.value = await get<{ on_duty: boolean }>('/work/shift').catch(() => null) })
+// someone with no post who has daily checklists (sent to managers, say) does them on the workbench
+const ckMine = ref(false)
+onMounted(async () => {
+  if (!role.value || posts.value.length || session.user?.is_platform_admin || !session.branchId) return
+  ckMine.value = !!(await get<{ any: boolean }>(`/work/checklists?branch=${session.branchId}`).catch(() => null))?.any
+})
 async function toggleShift() {
   if (!shift.value) return
   shift.value = await post<{ on_duty: boolean }>('/work/shift', { on_duty: !shift.value.on_duty, branch_id: session.branchId }).catch(() => shift.value)
@@ -409,12 +416,13 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         </template>
         <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
         <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" class="navsub" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
+        <router-link v-if="show('/merchant/checklists')" to="/merchant/checklists" class="navsub" data-testid="nav-checklists">{{ t('dk.nav') }}</router-link>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}</router-link>
         <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
         <router-link v-if="show('/merchant/membership')" to="/merchant/membership" class="navsub" data-testid="nav-membership">{{ t('mbr.nav') }}</router-link>
         <router-link v-if="myGuide?.listed && !guidePinned" to="/merchant/start" class="navsub" data-testid="nav-start-under">{{ t('og.nav') }}</router-link>
         </template>
-        <router-link v-if="posts.length" to="/work">{{ t('my_workbench') }}</router-link>
+        <router-link v-if="posts.length || ckMine" to="/work">{{ t('my_workbench') }}</router-link>
       </div>
       <div class="shell-foot">
         <button v-if="shift" class="shiftbtn" :class="{ on: shift.on_duty }" data-testid="office-shift" :data-on="shift.on_duty" :title="t(shift.on_duty ? 'shift_end' : 'shift_start')" @click="toggleShift">

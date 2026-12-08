@@ -332,6 +332,9 @@ func TestImageRefsComplete(t *testing.T) {
 		// an http(s) link to a photo a partner warehouse keeps on its own
 		// site, never one of ours (docs/PARCEL_DESIGN.md §19)
 		"parcels.photo_link": true,
+		// an emoji (docs/CHECKLIST_DESIGN.md §6.1)
+		"checklists.icon":     true,
+		"checklist_runs.icon": true,
 	}
 	rows, err := testApp.DB.Query(ctx, `SELECT table_name || '.' || column_name FROM information_schema.columns
 		WHERE table_schema = 'public' AND data_type IN ('text', 'character varying', 'jsonb', 'json', 'ARRAY')
