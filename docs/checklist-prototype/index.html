@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>每日清单效果图</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="checklist.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 每日清单 · 效果图原型。?s=1..12 每一张图（docs/CHECKLIST_DESIGN.md）。店名、人名、时间、温度、数字都是示意数据。
+// 示意的门店：马卡蒂小馆，营业时间 10:00–22:00，今天 12-08 周二。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  right: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.6),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  cam: (s = 14) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 2),
+  tick: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  thermo: (s = 14) => sv('<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>', s, 2),
+  okfail: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.3 11 14.8l4.6-5"/>', s, 2),
+  pen: (s = 14) => sv('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', s, 2),
+  scan: (s = 14) => sv('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M7 12h10"/>', s, 2),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  bell: (s = 15) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>', s, 1.9),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 14, 2),
+  pin: (s = 13) => sv('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 2),
+  dl: (s = 15) => sv('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>', s, 2),
+  book: (s = 14) => sv('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>', s, 2),
+  drag: sv('<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>', 12, 1.6),
+  globe: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>', s, 1.8),
+  star: (s = 14) => sv('<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9L3.5 9.7l5.9-.8z"/>', s, 1.8),
+  flag: (s = 12) => sv('<path d="M5 21V4h11l-2 4 2 4H5"/>', s, 2),
+  undo: (s = 13) => sv('<path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-2"/>', s, 2),
+  phone: (s = 14) => sv('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>', s, 2),
+  desk: (s = 13) => sv('<rect x="3" y="5" width="18" height="11" rx="1.5"/><path d="M9 20h6M12 16v4"/>', s, 2),
+}
+const WAY = { tick: ['w-tick', I.tick, '打勾'], photo: ['w-photo', I.cam, '拍照'], num: ['w-num', I.thermo, '填数字'], ok: ['w-ok', I.okfail, '正常/异常'], text: ['w-text', I.pen, '写一句'], scan: ['w-scan', I.scan, '扫码'] }
+const way = (k, sm) => `<span class="way ${WAY[k][0]} ${sm ? 'sm' : ''}" title="${WAY[k][2]}">${WAY[k][1](sm ? 11 : 13)}</span>`
+const sb = (cls = '', t = '14:20') => `<div class="sb ${cls}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, st = '') => `<div class="phone" style="${st}">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const board = (title, lead, inner, st = '') => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p><div class="frames" style="${st}">${inner}</div></div>`
+const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`
+const cbx = (on) => `<span class="cbx ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span>`
+const AV = { 林: '#c2410c', 梅: '#9d4edd', 王: '#4b5563', 成: '#a16207', J: '#2f5f8a', L: '#0f766e', A: '#be185d', M: '#1d4ed8', 郑: '#be123c', 周: '#0e7490', R: '#7c3aed', 陈: '#7c5a3a' }
+const av = (n, sm) => `<span class="av2 ${sm ? 'sm' : ''}" style="background:${AV[n] || '#888'}">${n}</span>`
+const avs = (ns, sm = true) => `<span class="avs">${ns.map(n => av(n, sm)).join('')}</span>`
+const st = (cls, t) => `<span class="st ${cls}">${t}</span>`
+const pho = (e, g = '', wm = '', st2 = '', tag = '') => `<div class="pho ${g}" style="${st2}">${e}${tag}${wm ? `<div class="wmk">${wm}</div>` : ''}</div>`
+const qr = () => { const p = '111111101100000101101110101101110101100000101111111101000000000101101011'.padEnd(81, '0110'); return `<div class="qr2">${p.split('').map((c, i) => `<i class="${(c === '1') !== (i % 7 === 3) ? '' : 'w'}"></i>`).join('')}</div>` }
+
+// 商家后台左侧导航（照 StaffLayout.vue 的顺序，节选）；“员工”下面有招聘、培训手册、每日清单
+function side(on, o = {}) {
+  const role = o.role || '店主'
+  const nav = o.nav || [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工', ['招聘', '培训手册', '每日清单']], ['品牌'], ['设置']]
+  let h = `<aside class="side"><div class="shop">${o.shop || '马卡蒂小馆'}<small>餐饮 · Makati · ${role}</small></div>`
+  for (const [g, subs] of nav) {
+    h += `<div class="it ${g === on ? 'on' : ''}">${g}</div>`
+    if (subs) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${s === '每日清单' ? `<span class="navn">${o.badge ?? 3}</span>` : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const pc = (on, inner, st2 = '', o = {}) => `<div class="pc" style="${st2}">${side(on, o)}<div class="main">${inner}</div></div>`
+const head = (sub, acts = '') => `<div class="ohd"><div><h1>每日清单</h1><p>${sub}</p></div><span class="sp"></span>${acts}</div>`
+const tabs = (on) => `<div class="ox-tabs2">${[['今天', '<span class="rd">3</span>'], ['清单', '<span class="n">10</span>'], ['记录', ''], ['统计', ''], ['设置', '']].map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n}</span>`).join('')}</div>`
+const storeSel = `<span class="pill">马卡蒂小馆 ${I.chev}</span>`
+const hours = (a, b) => (h) => ((h - a) / (b - a) * 100).toFixed(2) + '%'
+
+const S = {}
+
+// ===================== 01 今天 =====================
+S[1] = () => {
+  const H0 = 8, H1 = 24, X = hours(H0, H1)
+  const ax = Array.from({ length: H1 - H0 + 1 }, (_, i) => H0 + i)
+  const gridl = ax.map(h => `<div class="grid" style="left:${X(h)}"></div>`).join('') + `<div class="open" style="left:${X(10)};width:${(12 / 16 * 100).toFixed(2)}%"></div>`
+  const B = (cls, a, b, t, s = '') => `<div class="blk2 ${cls}" style="left:${X(a)};width:calc(${((b - a) / (H1 - H0) * 100).toFixed(2)}% - 2px)"><b>${t}</b>${s ? `<span class="s">${s}</span>` : ''}</div>`
+  // 窄的块只放图标，字写在块的右边
+  const L = (a, t, s = '') => `<div class="blab" style="left:calc(${X(a)} + 4px)"><b>${t}</b>${s ? `<span>${s}</span>` : ''}</div>`
+  const M = (cls, a, t, w = 0.75) => `<div class="blk2 mini ${cls}" style="left:${X(a)};width:calc(${(w / (H1 - H0) * 100).toFixed(2)}% - 2px)"><b>${t}</b></div>`
+  const rows = [
+    ['🔑', '开店清单', '每天 · 开门前 60 分钟<br>饮品台、炒锅、经理', M('done', 9, '✓', 1) + L(10, '9/9 准时', '09:52 做完')],
+    ['🌡️', '冷柜温度', '每天 3 次 · 填数字<br>炒锅、饮品台', M('done', 9.5, '✓', .5) + L(10, '09:34') + M('ab', 14, '⚠', .5) + L(14.5, '8.5 °C 异常', '14:36 复测') + M('todo', 20, '', .5) + L(20.5, '20:00')],
+    ['🚻', '洗手间和大堂巡查', '11:00–21:00 每 2 小时<br>保洁、服务员', M('done', 11, '✓') + B('over sel', 13, 14.333, '逾期 65 分', '1/3') + M('todo', 15, '15') + M('todo', 17, '17') + M('todo', 19, '19') + M('todo', 21, '21')],
+    ['🛵', '骑手出车检查', '每人一份 · 上班后 15 分钟<br>骑手', M('done', 10, '✓', .5) + L(10.5, 'Mark 10:08') + M('miss', 12, '✕', 1) + L(13, '小郑 漏做')],
+    ['🧽', '清洁油烟罩滤网', '每周二 · 阿成', B('run', 14, 16, '进行中 2/4', '16:00 截止')],
+    ['🧋', '饮品台补料', '每天 15:30、20:30<br>饮品台', M('todo', 15.5, '', .5) + L(16, '15:30') + M('todo', 20.5, '', .5) + L(21, '20:30')],
+    ['🍽️', '晚市前准备', '每天 16:30 · 服务员', M('todo', 16.5, '', .5) + L(17, '16:30', '5 项')],
+    ['🌙', '收店清单', '打烊前 30 分钟 · 晚班<br>大家一份', B('todo', 21.5, 23, '21:30', '12 项 · 📷 5')],
+  ]
+  const now = 14 + 20 / 60
+  const gt = `<div class="c-gt">
+    <div class="bar0"><span class="oseg"><span class="on">按清单</span><span>按人</span></span><span class="omuted">今天 12-08 周二 · 营业 10:00–22:00（淡绿底）</span><span class="sp"></span><span class="ob sm">${I.search(13)}找人或清单</span></div>
+    <div class="hrs"><div></div><div class="ax">${ax.filter(h => h < H1).map(h => `<span style="left:${X(h)}">${String(h).padStart(2, '0')}</span>`).join('')}</div></div>
+    <div class="rows">
+      ${rows.map(([e, n, s, blocks]) => `<div class="r"><div class="nm"><b>${e} ${n}</b><small>${s}</small></div><div class="ln">${gridl}${blocks}</div></div>`).join('')}
+      <div class="now" data-t="14:20" style="left:calc(170px + (100% - 170px) * ${((now - H0) / (H1 - H0)).toFixed(4)})"></div>
+      <div class="gpop" style="left:calc(170px + (100% - 170px) * ${((8.25 - H0) / (H1 - H0)).toFixed(4)});top:262px">
+        <h4>🚻 洗手间和大堂巡查 · 13:00 ${st('over', '逾期 65 分钟')}</h4>
+        <div class="omuted">13:15 截止 · 15:00 关闭 · 大家一份</div>
+        <div class="l"><span class="t">负责</span>${av('L', 1)} Lorna 保洁 · ${av('A', 1)} Ana 服务员 <span class="omuted">都在上班</span></div>
+        <div class="l"><span class="t">${way('photo', 1)}</span>洗手间地面、马桶 <span class="sp"></span>${st('over', '没做')}</div>
+        <div class="l"><span class="t">${way('tick', 1)}</span>洗手液、纸巾补满 <span class="sp"></span><span class="omuted">Ana 13:20</span></div>
+        <div class="l"><span class="t">${way('photo', 1)}</span>大堂桌面、地面 <span class="sp"></span>${st('over', '没做')}</div>
+        <div class="omuted">13:05 截止前提醒 · 13:15 逾期提醒 · 13:30 告诉了老王</div>
+        <div class="row" style="gap:6px"><span class="ob sm pri">${I.bell(13)}再提醒她们</span><span class="ob sm">这次不做</span></div>
+      </div>
+    </div>
+    <div class="foot2"><span><i style="--c:var(--s-done);--bgc:var(--s-done-bg)"></i>完成</span><span><i style="--c:var(--s-late);--bgc:var(--s-late-bg)"></i>晚了完成</span><span><i style="--c:var(--s-over);--bgc:var(--s-over-bg)"></i>逾期</span><span><i style="--c:#4a120d;--bgc:var(--s-miss)"></i>漏做</span><span><i style="--c:#c9962b;--bgc:var(--s-ab-bg)"></i>异常</span><span><i style="--c:#2f5f8a;--bgc:#e5eefb"></i>进行中</span><span><i style="--c:#cfc6b8;--bgc:#fff"></i>没到点</span><span class="sp"></span><span>红线 = 现在。点一块看明细</span></div>
+  </div>`
+  const right = `<div style="display:grid;gap:12px;align-content:start;min-height:0">
+    <div class="rp2"><h4>${I.warn(15)}要处理 <span class="rd" style="background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 6px">3</span></h4>
+      <div class="todo2">${st('over', '逾期')}<span class="t">洗手间和大堂巡查 13:00</span><span class="a"><span class="ob sm">提醒</span></span><span class="d">Lorna、Ana 在上班 · 还差 2 项 · 13:30 已告诉老王</span></div>
+      <div class="todo2">${st('ab', '异常')}<span class="t">冷藏柜 8.5 °C（正常 0–5）</span><span class="a"><span class="ob sm">看</span></span><span class="d">小林 14:06 · 处理：调低温度 · 14:36 复测</span></div>
+      <div class="todo2">${st('miss', '漏做')}<span class="t">骑手出车检查 · 小郑</span><span class="a"><span class="ob sm">补说明</span></span><span class="d">12:00 上班 · 12:15 截止 · 13:00 关闭</span></div>
+    </div>
+    <div class="rp2"><h4>${I.cam(15)}刚拍的照片 <span class="omuted" style="font-weight:500">6 张没看</span><span class="sp"></span><span class="omuted" style="font-weight:500;font-size:12px">照片墙 ›</span></h4>
+      <div class="phgrid">
+        ${[['🧽', 'g4', '阿成 14:12 · 油烟罩'], ['🌡️', 'g1', '小林 14:06 · 冷藏柜'], ['🚻', 'g3', 'Ana 11:09 · 洗手间'], ['🛵', 'g2', 'Mark 10:08 · 保温箱'], ['🚪', '', '小林 10:30 · 门口（重拍）'], ['🧴', 'g3', '阿May 09:11 · 洗手池']].map(([e, g, c]) => `<div>${pho(e, g, '马卡蒂小馆 · 12-08 · ' + c.split(' · ')[0])}<div class="phcap">${c}</div></div>`).join('')}
+      </div>
+      <div class="omuted" style="margin-top:6px">点开大图：合格 / 打回重做（第二批）</div>
+    </div>
+  </div>`
+  const inner = `${head('店主写好每天要做的事，员工在工作台上一项项做，系统记谁、几点、有没有晚。',
+    `${storeSel}<span class="ob">今天店休</span><span class="ob">${I.dl(14)}导出今天</span>`)}
+  ${tabs('今天')}
+  <div class="c-kpis">
+    <div class="c-kpi"><span>今天应做</span><b>74 <small>项</small></b><em>8 份清单 · 21 次</em></div>
+    <div class="c-kpi"><span><i class="dot" style="background:var(--s-done)"></i>已完成</span><b>38</b><em>准时 35 · 晚了 3</em></div>
+    <div class="c-kpi"><span><i class="dot" style="background:var(--s-over)"></i>逾期</span><b style="color:var(--s-over)">2</b><em>洗手间巡查 13:00</em></div>
+    <div class="c-kpi"><span><i class="dot" style="background:var(--s-miss)"></i>漏做</span><b>1</b><em>骑手出车检查</em></div>
+    <div class="c-kpi"><span><i class="dot" style="background:#d99a1e"></i>异常</span><b>1</b><em>冷藏柜 8.5 °C</em></div>
+    <div class="c-kpi"><span>${I.cam(12)}照片待看</span><b>6</b><em>今天拍了 17 张</em></div>
+  </div>
+  <div class="c-board">${gt}${right}</div>`
+  return board('01 · 商家后台“员工 → 每日清单 → 今天”',
+    '一行一份清单，一块是一次，颜色是状态（旁边都写着字）；红线是现在 14:20。“洗手间巡查”一天 6 次；13:00 那次逾期 65 分钟，已经提醒过负责的人、告诉了经理。右边是要处理的事和刚拍的照片。切到“按人”就是一行一个员工。',
+    pc('每日清单', inner, 'height:920px;width:1640px'))
+}
+
+// ===================== 02 清单 + 模板 =====================
+S[2] = () => {
+  const W = (s) => `<span class="wk7">${s.split('').map(c => `<i class="${c}"></i>`).join('')}</span>`
+  const rows = [
+    ['🔑', '开店清单', '', '每天 09:00–10:00', '开门前 60 分钟 → 开门时', '<span class="tgt">饮品台</span><span class="tgt">炒锅</span><span class="tgt r">经理</span>', '大家一份', '9 项 · 📷 3', 'aaabaaa', 'ok', '开'],
+    ['🌡️', '冷柜温度', '', '每天 09:30、14:00、20:00', '每次 30 分钟内', '<span class="tgt">炒锅</span><span class="tgt">饮品台</span>', '大家一份', '2 项 · 数字', 'aaaaaba', 'ok', '开'],
+    ['🚻', '洗手间和大堂巡查', '', '11:00–21:00 每 2 小时', '每次 15 分钟内', '<span class="tgt c">保洁</span><span class="tgt c">服务员</span>', '大家一份', '3 项 · 📷 2', 'bcbdbcb', 'ok', '开'],
+    ['🛵', '骑手出车检查', '<span class="tpl">模板</span>', '上班后 15 分钟内', '每天', '<span class="tgt">骑手</span>', '每人一份', '4 项 · 📷 2', 'aabaada', 'ok', '开'],
+    ['🧋', '饮品台补料', '', '每天 15:30、20:30', '每次 30 分钟内', '<span class="tgt">饮品台</span>', '大家一份', '3 项', 'aaaaaaa', 'ok', '开'],
+    ['🍽️', '晚市前准备', '', '每天 16:30–17:00', '固定钟点', '<span class="tgt c">服务员</span>', '大家一份', '5 项 · 📷 1', 'aabaaab', 'ok', '开'],
+    ['🌙', '收店清单', '<span class="tpl">模板</span>', '每天 21:30–23:00', '打烊前 30 分钟 → 打烊后 60 分钟', '<span class="tgt u">全体员工</span><span class="omuted">只提醒在上班的</span>', '大家一份', '12 项 · 📷 5', 'abaacaa', 'ok', '开'],
+    ['🧽', '清洁油烟罩滤网', '', '每周二 14:00–16:00', '', '<span class="tgt u">阿成</span>', '大家一份', '4 项 · 📷 2', 'nnnnnna', 'ok', '开'],
+    ['🧯', '消防检查', '<span class="tpl">模板</span>', '每月 1 号 10:00–18:00', '', '<span class="tgt r">经理</span>', '大家一份', '3 项 · 📷 1', 'nnnnnnn', 'ok', '开'],
+    ['🧊', '制冰机清洗', '', '每周五', '', '<span class="tgt">饮品台</span>', '大家一份', '3 项', 'nnnnnnn', 'off', '停用'],
+  ]
+  const tr = rows.map(([e, n, tpl, when, sub, who, mode, items, w, cls, stt]) => `<tr>
+    <td><div class="row" style="gap:9px"><span class="ic">${e}</span><div><span class="nm">${n}</span> ${tpl}<div class="sub">${items}</div></div></div></td>
+    <td><b style="font-weight:600">${when}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</td>
+    <td><div class="row" style="gap:4px;flex-wrap:wrap">${who}</div><div class="sub">${mode}</div></td>
+    <td>${W(w)}</td>
+    <td><span class="otag ${cls}">${stt}</span></td>
+    <td style="white-space:nowrap"><span class="ob sm">编辑</span> <span class="ob sm">⋯</span></td></tr>`).join('')
+  const left = pc('每日清单', `${head('每份清单：什么时候做、谁来做、做哪几项。改了以后，还没开始的那几次马上按新的。',
+    `<span class="ob">${I.star(14)}从模板开始</span><span class="ob pri">${I.plus(14)}新建清单</span>`)}
+    ${tabs('清单')}
+    <div class="otools"><span class="osearch">${I.search(14)}搜清单名、事项名</span><span class="pill on">全部 10</span><span class="pill">开 9</span><span class="pill">停用 1</span><span class="pill">谁来做：全部 ${I.chev}</span><span class="sp"></span><span class="omuted">适用门店：马卡蒂小馆</span></div>
+    <div class="ocard" style="padding:6px 12px;overflow:hidden"><table class="ot c-list"><tr><th>清单</th><th>什么时候</th><th>谁来做</th><th>近 7 天</th><th>状态</th><th></th></tr>${tr}</table>
+    <div class="row omuted" style="gap:12px;padding:8px 2px 2px;font-size:12px"><span>近 7 天每格一天：</span><span>${W('a')} 全部准时</span><span>${W('b')} 有晚的</span><span>${W('c')} 有漏做</span><span>${W('d')} 一半以上没做</span><span>${W('n')} 那天不用做</span></div></div>`,
+    'height:860px;width:1120px')
+  const T = (e, n, p, on) => `<div class="tplc ${on ? 'on' : ''}"><b>${e} ${n}</b><p>${p}</p></div>`
+  const right = `<div class="dlgw" style="width:470px;margin-top:70px"><div class="hd"><h2>从模板开始</h2><span class="x">${I.x()}</span></div>
+    <div class="bd">
+      <div class="flb">经营方式（按你的店先选好了）</div>
+      <div class="pills"><span class="pill on">餐饮</span><span class="pill">奶茶饮品</span><span class="pill">超市零售</span><span class="pill">理发美业</span><span class="pill">集运</span><span class="pill">骑手</span></div>
+      <div class="tplgrid">
+        ${T('🔑', '开店清单', '9 项 · 开门前 60 分钟 · 拍 3 张<br>灯和空调、燃气、冷柜温度、门口', 1)}
+        ${T('🌙', '收店清单', '12 项 · 打烊前 30 分钟<br>燃气总阀、垃圾、地面、门窗')}
+        ${T('🌡️', '冷柜温度', '一天 3 次 · 冷藏 0–5 °C、冷冻 ≤ −18 °C，超出要复测')}
+        ${T('🚻', '洗手间和大堂巡查', '每 2 小时 · 拍 2 张')}
+        ${T('🍽️', '晚市前准备', '5 项 · 餐具、调料、桌椅')}
+        ${T('🧽', '每周深度清洁', '每周一次 · 冰箱、油烟罩')}
+        ${T('🧯', '每月消防检查', '灭火器压力、通道、应急灯')}
+        ${T('🛵', '骑手出车检查', '每人一份 · 头盔、保温箱、电量')}
+      </div>
+      <div class="oinfo">${I.info}<span>复制后就是你自己的，名字、时间、事项都能改；模板以后更新不会改到你的清单。</span></div>
+    </div>
+    <div class="ft"><span class="omuted">已选 1 份</span><span class="sp"></span><span class="ob">取消</span><span class="ob pri">复制并编辑</span></div></div>`
+  return board('02 · “清单”标签：全部清单和“从模板开始”',
+    '一行一份清单：什么时候（写死的钟点，或者跟营业时间走）、谁来做（岗位、店主自己起名的“其他岗位”紫色、角色蓝色、点名绿色）、近 7 天每天做得怎么样。新店从模板复制最快，平台按经营方式准备好了。',
+    left + right, 'gap:24px')
+}
+
+// ===================== 03 编辑一份清单 =====================
+S[3] = () => {
+  const IT = (t, k, n, d, refs = 0, on) => `<div class="itr ${on ? 'on' : ''}"><span class="omuted">${I.drag}</span><span class="tm ${t ? '' : 'no'}">${t || '跟清单'}</span>${way(k)}<div class="ti"><b>${n}</b><small>${d}</small></div><span class="rf">${refs ? Array.from({ length: refs }, (_, i) => pho(['🚪', '🧴'][i % 2], i ? 'g1' : '', '', '')).join('') : ''}</span></div>`
+  const items = [
+    ['09:00', 'tick', '开灯、开空调、开排风', '打勾'],
+    ['09:05', 'ok', '燃气有没有气味', '正常/异常 · 选“异常”要写一句，马上告诉经理'],
+    ['09:10', 'num', '冷藏柜温度', '填数字 0–5 °C · 超出要写处理，30 分钟后复测 · 还要拍温度计', 0, 1],
+    ['09:12', 'num', '冷冻柜温度', '填数字 ≤ −18 °C'],
+    ['09:20', 'photo', '洗手池：洗手液、纸巾', '拍 1 张 · 只能现场拍', 1],
+    ['09:30', 'photo', '门口和地面干净', '拍 2 张 · 只能现场拍', 2],
+    ['09:40', 'tick', '收银机、小票打印机开机，打印纸够', '打勾'],
+    ['', 'text', '今天缺什么货', '写一句 · 可以跳过'],
+    ['09:50', 'tick', '开门、开灯箱、门口挂“营业中”', '打勾'],
+  ]
+  const leftp = `<div class="edp">
+    <div class="edrow"><label>名字</label><div class="oin">🔑 开店清单 <span class="sp"></span><span class="omuted">${I.globe(13)}</span></div></div>
+    <div class="edrow"><label>哪几天</label><div class="pills"><span class="pill on">每天</span><span class="pill">周一至周五</span><span class="pill">每周几</span><span class="pill">每月几号</span><span class="pill">只一天</span></div></div>
+    <div class="edrow"><label>什么时候</label><div class="rule2"><b>开门前 60 分钟开始 · 开门时截止</b><span>晚了还能补 30 分钟，之后算漏做</span><span class="p">按营业时间 10:00–22:00 → 今天 09:00 开始 · 10:00 截止 · 10:30 关闭</span><span style="color:var(--red);font-weight:600;font-size:12.5px">改时间 ›</span></div></div>
+    <div class="edrow"><label>一天几次</label><div class="pills"><span class="pill on">一次</span><span class="pill">几个时间</span><span class="pill">每隔一段</span></div></div>
+    <div class="edrow"><label>事项宽限</label><div class="oin">过了事项的钟点 <b>&nbsp;10&nbsp;</b> 分钟算逾期</div></div>
+    <div class="edrow"><label>谁来做</label><div class="row" style="gap:5px;flex-wrap:wrap"><span class="tgt">饮品台</span><span class="tgt">炒锅</span><span class="tgt r">经理</span><span class="tgt" style="background:#fff;border:1px dashed #d9c7ae;color:var(--o-muted)">${I.plus(12)}人 / 岗位 / 角色</span><span class="omuted" style="font-size:11.5px">现在 6 人：小林、阿May、Joy、陈师傅、阿成、老王</span></div></div>
+    <div class="edrow"><label>怎么分</label><div style="display:grid;gap:4px;font-size:13px"><span><span class="rdo on"></span> 大家一份 <span class="omuted">谁做都行，每项记是谁做的</span></span><span><span class="rdo"></span> 每人一份 <span class="omuted">只发给当天上班的人</span></span></div></div>
+    <div class="edrow"><label>提醒</label><div style="display:grid;gap:1px">
+      <div class="swr">${sw(0)}清单开始时提醒</div>
+      <div class="swr">${sw(1)}事项到了钟点提醒</div>
+      <div class="swr">${sw(1)}截止前 <b>10</b> 分钟还没做完提醒</div>
+      <div class="swr">${sw(1)}逾期 <b>15</b> 分钟告诉当班经理</div>
+      <span class="omuted" style="font-size:11.5px">只提醒在上班的人；没人在班就提醒经理或店主</span></div></div>
+    <div class="edrow"><label>适用门店</label><div class="oin">全部门店（3 家）<span class="sp"></span>${I.chev}</div></div>
+  </div>`
+  const mid = `<div class="edp">
+    <h4>事项 <span class="omuted" style="font-weight:500">9 项 · 拍照 3 张 · 拖动排序</span><span class="sp"></span><span class="ob sm">${I.globe(13)}多语言</span></h4>
+    <div class="its"><div class="itr hd2"><span></span><span>钟点</span><span>留痕</span><span>事项</span><span>标准照片</span></div>
+      ${items.map(a => IT(...a)).join('')}</div>
+    <div class="addit">${I.plus(13)} 加一项 · 从其他清单复制</div>
+    <div class="kp"><b>钟点</b><span>有钟点的事项到点提醒，过了钟点 10 分钟算逾期；没写钟点的跟清单，10:00 截止。清单开始后都可以提前做。</span></div>
+  </div>`
+  const mi = (t, c, n, s, a = '', cls = '') => `<div class="mi ${cls}"><span class="tm ${t ? '' : 'no'}">${t || '—'}</span><span class="c ${c}">${c === 'on' ? I.check(13) : ''}</span><div class="ti">${n}<small>${s}</small></div>${a}</div>`
+  const prev = `<div class="edp" style="padding:10px;display:flex;flex-direction:column;gap:8px"><h4>手机预览 <span class="omuted" style="font-weight:500">员工看到的</span></h4>
+    <div class="mphone">${sb('wkc', '09:12')}
+      <div class="rtop"><div class="row"><span>${I.back}</span><b>🔑 开店清单</b><span class="sp"></span>${st('todo', '2/9')}</div><div class="wprog"><i style="width:22%"></i></div></div>
+      <div class="wpb" style="padding:8px"><div class="milist">
+        ${mi('09:00', 'on', '开灯、开空调、开排风', '小林 09:02', '', 'done')}
+        ${mi('09:05', 'on', '燃气有没有气味', '正常 · 老王 09:06', '', 'done')}
+        ${mi('09:10', '', '冷藏柜温度', '到点了 · 0–5 °C', `<span class="wbtn sm pri">填</span>`, 'soon')}
+        ${mi('09:12', '', '冷冻柜温度', '≤ −18 °C', `<span class="wbtn sm">填</span>`)}
+        ${mi('09:20', '', '洗手池：洗手液、纸巾', '拍 1 张', `<span class="wbtn sm">${I.cam(13)}</span>`)}
+        ${mi('09:30', '', '门口和地面干净', '拍 2 张', `<span class="wbtn sm">${I.cam(13)}</span>`)}
+      </div></div></div></div>`
+  const inner = `<div class="ohd"><div><p style="margin-bottom:2px">每日清单 › 清单</p><h1>编辑：开店清单 <span class="otag ok" style="vertical-align:4px">开</span></h1></div><span class="sp"></span><span class="ob">停用</span><span class="ob">${I.globe(14)}多语言</span><span class="ob pri">保存</span></div>
+    <div class="ed3">${leftp}${mid}${prev}</div>`
+  return board('03 · 编辑一份清单：时间、谁做、事项排到几点几分',
+    '左边定这份清单什么时候、谁来做、怎么提醒；中间是事项，每一项可以有自己的钟点（“几点几分做什么”），留痕方式用颜色图标区分；右边是员工手机上看到的样子，改了马上变。',
+    pc('每日清单', inner, 'height:900px;width:1500px'))
+}
+
+// ===================== 04 事项设置 + 时间规则 =====================
+S[4] = () => {
+  const W6 = (on) => `<div class="ways">${Object.keys(WAY).map(k => `<div class="w ${k === on ? 'on' : ''}">${way(k)}${WAY[k][2]}${k === 'scan' ? '<small>第三批</small>' : k === 'num' || k === 'ok' ? '<small>第二批</small>' : '<small>&nbsp;</small>'}</div>`).join('')}</div>`
+  const left = `<div class="dlgw" style="width:660px"><div class="hd"><h2>事项：冷藏柜温度</h2><span class="omuted">开店清单</span><span class="x">${I.x()}</span></div>
+    <div class="bd">
+      <div class="ofield"><label>名字</label><div class="oin">冷藏柜温度</div></div>
+      <div class="ofield" style="align-items:start"><label>说明</label><div class="ta">温度计在冷藏柜门内侧上方，关门 1 分钟后再读数。</div></div>
+      <div class="ofield"><label>钟点</label><div class="row" style="gap:14px;font-size:13px"><span><span class="rdo"></span> 跟清单（10:00 截止）</span><span><span class="rdo on"></span> 定在 <span class="oin" style="display:inline-flex;min-height:26px;padding:1px 8px;font-weight:700">09:10</span></span><span class="omuted">过了 09:20 算逾期</span></div></div>
+      <div class="flb">怎么留痕</div>${W6('num')}
+      <div class="ocard" style="padding:10px 12px;display:grid;gap:8px;background:#fff">
+        <div class="row" style="gap:14px;font-size:13px"><span class="flb">单位</span><span class="oin" style="width:70px;justify-content:center">°C</span><span class="flb">正常范围</span><span class="rng"><span class="oin">0</span>到<span class="oin">5</span></span><span class="omuted">只填一边就是“≤”或“≥”</span></div>
+        <div class="flb">超出范围时，员工必须</div>
+        <div class="row" style="gap:6px;font-size:13px">选一个处理办法或写一句：<div class="fixes"><span>调低温度</span><span>把东西移到 2 号柜</span><span>已报修</span><span style="border-style:dashed;color:var(--o-muted)">${I.plus(12)}</span></div></div>
+        <div class="row" style="gap:18px;font-size:13px;flex-wrap:wrap"><span>${cbx(1)} <b>30</b> 分钟后复测（自动加一项）</span><span>${cbx(1)} 马上告诉当班经理</span></div>
+      </div>
+      <div class="row" style="gap:18px;font-size:13px;flex-wrap:wrap"><span>${cbx(1)} 还要拍照：最少 <b>1</b> 张（温度计）</span><span>${cbx(0)} 允许从相册选</span><span>${cbx(0)} 可以跳过</span><span>${cbx(0)} 会拍到员工本人</span></div>
+      <div class="ofield" style="align-items:start"><label>标准照片</label><div class="row" style="gap:8px">${pho('🌡️', 'g1', '', 'width:86px;height:64px')}<div class="pho" style="width:86px;height:64px;background:#fffaf3;border:1.5px dashed #d9c7ae;color:var(--o-muted);font-size:13px">${I.plus(14)}</div><span class="omuted" style="font-size:12px">员工做这一项和拍照时能看到<br>“做好应该是这样”</span></div></div>
+      <div class="ofield"><label>怎么做</label><div class="oin">${I.book(13)} 培训手册：开店和收店检查 · 第 3 步 <span class="sp"></span><span class="k b3">第三批</span></div></div>
+    </div>
+    <div class="ft"><span class="omuted">改了以后，还没开始的那几次马上按新的</span><span class="sp"></span><span class="ob">删除</span><span class="ob pri">好</span></div></div>`
+  const right = `<div style="display:grid;gap:16px;width:650px"><div class="dlgw"><div class="hd"><h2>什么时候做</h2><span class="omuted">开店清单</span><span class="x">${I.x()}</span></div>
+    <div class="bd">
+      <div class="flb">哪几天</div>
+      <div class="pills"><span class="pill on">每天</span><span class="pill">每周几</span><span class="pill">每月几号</span><span class="pill">只一天</span></div>
+      <div class="daybar">${'一二三四五六日'.split('').map(d => `<span class="on">${d}</span>`).join('')}</div>
+      <div class="flb">开始</div>
+      <div class="anch">
+        <div class="o"><b>固定钟点</b><p>例：09:30</p></div>
+        <div class="o on"><b>跟营业时间</b><p>开门前/后、打烊前/后 N 分钟</p></div>
+        <div class="o"><b>跟班次</b><p>某班开始/结束前后 N 分钟</p></div>
+      </div>
+      <div class="row" style="gap:6px;font-size:13.5px"><span class="oin">开门 ${I.chev}</span><span class="oin">前 ${I.chev}</span><span class="oin" style="width:60px;justify-content:center;font-weight:700">60</span>分钟</div>
+      <div class="row" style="gap:22px;font-size:13px"><span class="flb">截止</span><span><span class="rdo on"></span> 开门时</span><span><span class="rdo"></span> 开始后 <b>30</b> 分钟</span><span class="flb" style="margin-left:10px">晚了还能补</span><span class="oin" style="width:56px;justify-content:center;font-weight:700">30</span>分钟</div>
+      <div class="flb">一天几次</div>
+      <div class="pills"><span class="pill on">一次</span><span class="pill">几个时间</span><span class="pill">每隔一段</span></div>
+      <div class="prev"><span>按营业时间 10:00–22:00 算，今天 12-08：</span>
+        <div class="prevbar"><div class="seg2 a" style="left:20%;width:40%"></div><div class="seg2 b" style="left:60%;width:20%"></div><div class="seg2 c" style="left:80%;width:19%"></div>
+          <div class="c-mk" style="left:20%"><span>09:00 开始</span></div><div class="c-mk" style="left:60%"><span>10:00 截止</span></div><div class="c-mk" style="left:80%"><span>10:30 关闭</span></div></div>
+        <div class="row omuted" style="gap:14px;font-size:11.5px"><span>■ 淡绿：可以做</span><span>▨ 斜纹：晚了还能补</span><span>■ 粉：漏做</span><span class="sp"></span><span>改了营业时间会自动跟着变</span></div></div>
+    </div></div>
+    <div class="ocard" style="display:grid;gap:7px;background:#fff"><b>其他写法的例子</b>
+      <div class="row" style="gap:8px;font-size:13px"><span style="width:118px">🚻 洗手间巡查</span><span class="omuted">每隔 2 小时，11:00 到 21:00 → </span><span class="tchips">${['11:00', '13:00', '15:00', '17:00', '19:00', '21:00'].map(t => `<span>${t}</span>`).join('')}</span></div>
+      <div class="row" style="gap:8px;font-size:13px"><span style="width:118px">🌡️ 冷柜温度</span><span class="omuted">几个时间 → </span><span class="tchips"><span>09:30</span><span>14:00</span><span>20:00</span></span><span class="omuted">每次 30 分钟内</span></div>
+      <div class="row" style="gap:8px;font-size:13px"><span style="width:118px">🔁 交班清单</span><span class="omuted">跟班次：晚班开始后 15 分钟（门店开了班次才能选）</span></div>
+      <div class="row" style="gap:8px;font-size:13px"><span style="width:118px">🧯 消防检查</span><span class="omuted">每月 1 号，10:00–18:00</span></div>
+      <div class="row" style="gap:8px;font-size:13px"><span style="width:118px">🌙 收店清单</span><span class="omuted">打烊前 30 分钟 → 打烊后 60 分钟；过了午夜也算开始那天</span></div>
+    </div></div>`
+  return board('04 · 一个事项怎么留痕；清单的时间规则',
+    '左：六种留痕方式（打勾、拍照、填数字、正常/异常、写一句、扫码），可以再加“还要拍照”；填数字有正常范围，超出必须写处理，可以自动复测、马上告诉经理；标准照片告诉员工“做好是什么样”。右：时间可以写死、跟营业时间或跟班次，一天可以几次。',
+    left + right, 'gap:28px')
+}
+
+// ===================== 05 工作台“清单” =====================
+S[5] = () => {
+  const wt = (on, c = {}) => `<div class="wtabs">${[['任务', c.task], ['清单', c.list], ['已完成'], ['学习', c.learn], ['我的']].map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n ? `<em class="${t === '清单' && c.red ? 'r' : ''}">${n}</em>` : ''}</span>`).join('')}</div>`
+  const wkh = (who, t = '早班 08:00–16:00') => `<div class="wkh"><div><b>员工工作台</b><small>${who} · 马卡蒂小馆 · ${t}</small></div><span class="idp">店内 ▾</span></div>`
+  const TR = (tm, dt, card) => `<div class="tr2"><span class="tm">${tm}</span><span class="dt ${dt}"></span>${card}</div>`
+  const p1 = phone(`${sb('wkc', '14:20')}${wkh('小林')}
+    <div class="wpb">
+      <div class="wcard" style="display:grid;gap:6px"><div class="row"><b style="font-size:15px">今天 12-08 周二</b><span class="sp"></span><span style="font-size:13px">已做 <b>14</b> / 19 项</span></div><div class="wprog"><i style="width:74%"></i></div><div class="m" style="font-size:12px;color:#6b7280">准时 13 · 晚了 1 · 还有 5 项</div></div>
+      <div class="banner soon">${I.clock(15)}14:36 复测冷藏柜温度（还有 16 分钟）<span class="go">去做 ›</span></div>
+      <div class="tline2">
+        ${TR('09:00', 'done', `<div class="rc fold"><div class="h"><b>🔑 开店清单</b><span class="sp"></span>${st('done', '✓ 9/9 准时')}</div><div class="m">${avs(['林', '梅', '王'])} 09:52 做完 · 你做了 5 项</div></div>`)}
+        ${TR('09:30', 'done', `<div class="rc fold"><div class="h"><b>🌡️ 冷柜温度</b><span class="sp"></span>${st('done', '✓ 2/2')}</div></div>`)}
+        ${TR('14:00', 'ab', `<div class="rc ab"><div class="h"><b>🌡️ 冷柜温度</b><span class="sp"></span>${st('ab', '异常')}</div><div class="m">冷藏柜 8.5 °C · 已调低温度 · 已告诉老王</div></div>`)}
+        <div class="nowl"><span>14:20</span><i></i></div>
+        ${TR('14:36', 'soon', `<div class="rc soon"><div class="h"><b>🌡️ 复测：冷藏柜温度</b><span class="sp"></span><span class="wbtn sm pri">去做</span></div><div class="m">${st('soon', '16 分钟后')} 14:46 截止</div></div>`)}
+        ${TR('15:30', 'todo', `<div class="rc"><div class="h"><b>🧋 饮品台补料</b><span class="sp"></span>${st('wait', '没到点')}</div><div class="m">3 项 · 15:30 开始 · 16:00 截止</div></div>`)}
+      </div>
+      <div style="font-size:12px;color:#a8a29e;text-align:center">16:00 下班以后还有 2 份（不会提醒你）</div>
+    </div>${wt('清单', { task: 3, list: 1, learn: 2 })}`)
+
+  const mi = (t, c, n, s, a = '', cls = '') => `<div class="mi ${cls}"><span class="tm ${t ? '' : 'no'}">${t || '—'}</span><span class="c ${c}">${c === 'on' ? I.check(13) : ''}</span><div class="ti">${n}<small>${s}</small></div>${a}</div>`
+  const runPage = (t) => `${sb('wkc', t)}
+    <div class="rtop"><div class="row"><span>${I.back}</span><b>🔑 开店清单</b><span class="sp"></span>${st('todo', '3/9')}</div>
+      <div style="font-size:12px;color:#6b7280">09:00 开始 · <b style="color:#1c1917">10:00 截止</b> · 大家一份：${avs(['林', '梅', 'J', '陈', '成', '王'])}</div><div class="wprog"><i style="width:33%"></i></div></div>
+    <div class="wpb"><div class="milist">
+      ${mi('09:00', 'on', '开灯、开空调、开排风', '小林 09:02', '', 'done')}
+      ${mi('09:05', 'on', '燃气有没有气味', '正常 · 老王 09:06', '', 'done')}
+      ${mi('09:10', '', '冷藏柜温度', '到点了 · 0–5 °C · 09:20 截止', `<span class="wbtn sm pri">填</span>`, 'soon')}
+      ${mi('09:12', '', '冷冻柜温度', '≤ −18 °C', `<span class="wbtn sm">填</span>`)}
+      ${mi('09:20', 'on', '洗手池：洗手液、纸巾', `阿May 09:11 · 1 张`, pho('🧴', 'g3', '', 'width:34px;height:34px;font-size:15px;border-radius:7px'), 'done')}
+      ${mi('09:30', '', '门口和地面干净', '拍 2 张 · 只能现场拍', `<span class="wbtn sm line">${I.cam(13)}拍</span>`)}
+      ${mi('09:40', '', '收银机、小票打印机开机', '点圆圈打勾')}
+      ${mi('', '', '今天缺什么货', '写一句 · 可以跳过', `<span class="wbtn sm">写</span>`)}
+      ${mi('09:50', '', '开门、开灯箱、挂“营业中”', '点圆圈打勾')}
+    </div>
+    <div style="font-size:12px;color:#a8a29e;text-align:center">打勾的直接点圆圈 · 点错了 2 分钟内可以撤回</div></div>`
+  const p2 = phone(`${runPage('09:12')}${wt('清单', { task: 2, list: 6, learn: 2 })}`)
+  const p3 = phone(`${runPage('09:13')}${wt('清单', { task: 2, list: 6, learn: 2 })}<div class="c-dim"></div>
+    <div class="c-sheet"><div class="grab"></div>
+      <h3>${way('photo')} 门口和地面干净 <span class="sp" style="flex:1"></span>${st('todo', '09:30')}</h3>
+      <div style="font-size:14px;line-height:1.5;color:#44403c">台阶、地垫、玻璃门都要拍进去：地垫摆正，玻璃门没有手印，台阶上没有水。</div>
+      <div style="font-size:12.5px;color:#78716c;font-weight:700">标准照片（店主放的）</div>
+      <div class="refs"><div>${pho('🚪', '', '', '')}<div class="phcap" style="text-align:center">台阶和地垫</div></div><div>${pho('🪟', 'g1', '', '')}<div class="phcap" style="text-align:center">玻璃门</div></div></div>
+      <div class="howto"><span class="ic">${I.book(16)}</span><div style="flex:1"><b>怎么做</b><div style="font-size:12px;color:#78716c">培训手册「开店和收店检查」第 3 步</div></div>${I.right()}</div>
+      <span class="wbtn pri" style="padding:12px">${I.cam(17)} 拍照（还差 2 张）</span>
+      <div style="font-size:12px;color:#78716c;text-align:center">只能现场拍 · 照片会印上店名、你的名字和时间 · 会记下离店多远</div>
+    </div>`)
+  return board('05 · 员工工作台底部多一个“清单”',
+    '左：小林下午 2:20 打开“清单”，今天的事按时间排，红线是现在；做完的收起来，异常的黄色，快到点的橙色，顶上一条“还有 16 分钟”。中：上午 9:12 打开开店清单，每项有钟点，同事做过的写着谁、几点。右：点一项，看说明、标准照片、怎么做，再去拍照。',
+    col(p1, '<span class="tagn">清单</span>今天的时间线') + col(p2, '<span class="tagn">一份清单</span>每项几点几分、谁做的') + col(p3, '<span class="tagn">做一项</span>说明 + 标准照片 + 拍照'))
+}
+
+
+// 工作台共用的小部件
+const wt = (on, c = {}) => `<div class="wtabs">${[['任务', c.task], ['清单', c.list], ['已完成'], ['学习', c.learn], ['我的']].map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n ? `<em class="${t === '清单' && c.red ? 'r' : ''}">${n}</em>` : ''}</span>`).join('')}</div>`
+const wkh = (who, t = '早班 08:00–16:00', id = '店内') => `<div class="wkh"><div><b>员工工作台</b><small>${who} · 马卡蒂小馆 · ${t}</small></div><span class="idp">${id} ▾</span></div>`
+const TR = (tm, dt, card) => `<div class="tr2"><span class="tm">${tm}</span><span class="dt ${dt}"></span>${card}</div>`
+const mi = (t, c, n, s, a = '', cls = '') => `<div class="mi ${cls}"><span class="tm ${t ? '' : 'no'}">${t || '—'}</span><span class="c ${c}">${c === 'on' ? I.check(13) : c === 'ab' ? '!' : ''}</span><div class="ti">${n}<small>${s}</small></div>${a}</div>`
+const WM = (who, t, list, item) => `马卡蒂小馆 · ${who} · 2026-12-08 ${t}<br>${list} · ${item}`
+
+// ===================== 06 拍照、水印、超范围 =====================
+S[6] = () => {
+  const p1 = phone(`<div class="sb" style="background:#000;color:#fff"><span>09:31</span><span>5G ▮▮▮</span></div>
+    <div class="cam2"><div class="top">${I.x(18)}<b style="flex:1;text-align:center">门口和地面干净 · 第 1/2 张</b><span style="width:18px"></span></div>
+      <div class="ref">${pho('🚪', '', '')}<small>标准照片</small></div>
+      <div class="scene">🚪<div class="grid3"></div></div>
+      <div class="hint">对着标准照片拍：台阶、地垫、玻璃门都要拍进去</div>
+      <div class="shut"><span class="s">闪光 自动</span><span class="b"></span><span class="s" style="opacity:.45">相册<br>（这一项不能选）</span></div>
+    </div>`)
+  const p2 = phone(`<div class="sb" style="background:#000;color:#fff"><span>09:31</span><span>5G ▮▮▮</span></div>
+    <div style="flex:1;background:#111;display:flex;flex-direction:column;color:#fff">
+      <div style="padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:14px"><b style="flex:1">第 1/2 张 · 看一眼</b></div>
+      <div style="padding:0 12px">${pho('🚪', '', '', 'height:470px;font-size:120px;border-radius:12px').replace('</div>', `<div class="wmk big">${WM('小林', '09:31', '开店清单', '门口和地面干净')}</div></div>`)}</div>
+      <div style="padding:12px 14px;display:grid;gap:6px;font-size:13px;color:#e7e5e4">
+        <div class="row" style="gap:14px">${I.pin(14)}离店 12 米<span>${I.clock(13)} 09:31 现拍</span><span>${I.phone(13)} 小林的手机</span></div>
+        <div style="color:#a8a29e;font-size:12px">底下这条字印在照片里，转发出去也看得到；离店距离、是不是现拍只记在系统里。</div>
+      </div>
+      <div style="margin-top:auto;padding:12px 14px 18px;display:flex;gap:10px"><span class="wbtn" style="flex:1;background:#292524;border-color:#44403c;color:#fff">重拍</span><span class="wbtn pri" style="flex:1">用这张，拍下一张</span></div>
+    </div>`)
+  const p3 = phone(`${sb('wkc', '14:06')}
+    <div class="rtop"><div class="row"><span>${I.back}</span><b>🌡️ 冷柜温度 · 14:00</b><span class="sp"></span>${st('todo', '0/2')}</div><div style="font-size:12px;color:#6b7280">14:00 开始 · 14:30 截止 · 炒锅、饮品台</div></div>
+    <div class="wpb"><div class="milist">${mi('', '', '冷藏柜温度', '0–5 °C · 还要拍温度计')}${mi('', '', '冷冻柜温度', '≤ −18 °C')}</div></div>
+    ${wt('清单', { task: 3, list: 2, learn: 2 })}<div class="c-dim"></div>
+    <div class="c-sheet"><div class="grab"></div>
+      <h3>${way('num')} 冷藏柜温度</h3>
+      <div class="bigin"><b>8.5</b><span style="font-size:18px;color:#b3261e;font-weight:700">°C</span><span class="sp" style="flex:1"></span><span style="font-size:12.5px">正常 0 – 5 °C</span></div>
+      <div style="color:#b3261e;font-weight:700;font-size:13.5px">${I.warn(14)} 超出正常范围，写一下怎么处理</div>
+      <div class="opt2"><span class="on">调低温度</span><span>把东西移到 2 号柜</span><span>已报修</span><span>其他（写一句）</span></div>
+      <div class="row" style="gap:10px;font-size:13px">${pho('🌡️', 'g1', '马卡蒂小馆 · 小林 · 14:06', 'width:84px;height:62px;font-size:24px')}<div style="color:#57534e">温度计照片 ✓<br><span style="color:#a8a29e;font-size:12px">这一项还要拍 1 张</span></div></div>
+      <div class="kp" style="font-size:12.5px"><b>提交后</b><span>① 马上告诉当班经理老王<br>② 系统加一项“复测：冷藏柜温度”，14:36 提醒你</span></div>
+      <span class="wbtn pri" style="padding:12px">提交</span>
+    </div>`)
+  return board('06 · 现场拍照留痕；数字超出范围要写处理',
+    '左：点“拍照”直接开相机，右上角小窗是标准照片，对着拍；这一项不让从相册选。中：拍完看一眼，底下印着店名、人名、时间、清单和事项（像水印相机）；系统另外记下离店 12 米、是现拍。右：冷藏柜填了 8.5 °C，超出 0–5，必须选一个处理办法；提交后马上告诉经理，30 分钟后提醒复测。',
+    col(p1, '<span class="tagn">拍照</span>对照标准照片，只能现场拍') + col(p2, '<span class="tagn">水印</span>店名 · 人名 · 时间 · 事项') + col(p3, '<span class="tagn">异常</span>写处理 + 复测 + 告诉经理'))
+}
+
+// ===================== 07 提醒 =====================
+S[7] = () => {
+  const ntf = (t, b, p, cls = '', acts = '') => `<div class="ntf ${cls}"><div class="ap"><i>河</i>河马工作台<span>${t}</span></div><b>${b}</b><p>${p}</p>${acts}</div>`
+  const p1 = phone(`<div class="sb" style="background:#1d2733;color:#fff"><span></span><span>5G ▮▮▮</span></div><div class="lock">
+      <div class="clk">13:16</div><div class="dte">Tuesday, 8 December</div>
+      ${ntf('now', 'Overdue: Restroom &amp; lobby check (13:00)', '2 items left · Ana did 1. Your manager will be told at 13:30.', 'red', '<div class="acts"><span>Open</span></div>')}
+      ${ntf('13:05', 'Restroom &amp; lobby check is due at 13:15', '3 items left: restroom floor, soap &amp; tissue, lobby tables')}
+      ${ntf('13:00', 'Time for: Restroom &amp; lobby check', '3 items · photo needed for 2')}
+      <div style="margin-top:auto;text-align:center;font-size:12px;opacity:.7">Lorna 的工作台是英文，推送也是英文</div></div>`)
+  const p2 = phone(`${sb('wkc', '14:30')}${wkh('小林')}
+    <div class="wpb">
+      <div class="banner soon">${I.clock(15)}清单：14:36 复测冷藏柜温度（还有 6 分钟）<span class="go">去做 ›</span></div>
+      <div class="wsec">店内任务 · 饮品台</div>
+      <div class="otask"><div class="h"><b>A102 外卖</b><span>12 分钟</span></div><div class="l">招牌珍珠奶茶 <small>大杯 · 少糖</small> ×2</div><div class="row" style="gap:8px;justify-content:flex-end"><span class="wbtn sm">做法</span><span class="wbtn sm pri">做好了</span></div></div>
+      <div class="otask"><div class="h"><b>桌 5 堂食</b><span>6 分钟</span></div><div class="l">芒果西米露 <small>中杯</small> ×1</div><div class="row" style="gap:8px;justify-content:flex-end"><span class="wbtn sm pri">开始做</span></div></div>
+      <div class="otask"><div class="h"><b>A105 自取</b><span style="color:#78716c">刚到</span></div><div class="l">柠檬绿茶 <small>大杯 · 去冰</small> ×3</div><div class="row" style="gap:8px;justify-content:flex-end"><span class="wbtn sm pri">开始做</span></div></div>
+      <div style="font-size:12px;color:#a8a29e;text-align:center;margin-top:4px">在“任务”“已完成”“学习”标签上也看得到这一条；有逾期时变红</div>
+      <div class="banner over">${I.warn(15)}清单：洗手间巡查逾期 12 分钟<span class="go">去做 ›</span></div>
+      <div style="font-size:12px;color:#a8a29e;text-align:center">（变红的样子）</div>
+    </div>${wt('任务', { task: 3, list: 1, learn: 2 })}`)
+  const p3 = phone(`<div class="sb" style="background:#1d2733;color:#fff"><span></span><span>5G ▮▮▮</span></div><div class="lock">
+      <div class="clk">14:16</div><div class="dte">12月8日 星期二</div>
+      ${ntf('14:06', '异常 · 冷藏柜 8.5 °C（正常 0–5）', '小林：已调低温度 · 14:36 复测', '', '<div class="acts"><span>看照片</span></div>')}
+      ${ntf('13:30', '逾期 15 分钟 · 洗手间和大堂巡查（13:00）', 'Lorna、Ana 在上班，还有 2 项没做', 'red', '<div class="acts"><span>打开</span><span>提醒她们</span></div>')}
+      ${ntf('12:30', '逾期 15 分钟 · 骑手出车检查', '小郑 12:00 上班，还没做（4 项）', 'red')}
+      <div style="margin-top:auto;text-align:center;font-size:12px;opacity:.7">经理老王 · 只有在上班时才收到</div></div>`)
+  return board('07 · 提醒：到点、快截止、逾期，逾期太久告诉经理',
+    '左：保洁 Lorna 的锁屏。同一份清单只推三次：到点、截止前 10 分钟、逾期，不会一直催；同一分钟到点的几项合成一条。中：工作台任何标签顶上都有一条“还有几项没做”，有逾期时变红。右：经理老王在上班时收到逾期 15 分钟和异常；没有经理在班就推给店主；店主每天打烊后收到一条总结。',
+    col(p1, '<span class="tagn">员工</span>到点 / 截止前 / 逾期') + col(p2, '<span class="tagn">工作台</span>顶部常驻提醒条') + col(p3, '<span class="tagn">经理</span>逾期 15 分钟、异常马上知道'))
+}
+
+// ===================== 08 后台“我的清单” + 后厨大屏 =====================
+S[8] = () => {
+  const nav = [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品']]
+  const rows = [['A108', '外卖', '小周', '₱ 386', '待接单'], ['A107', '自取', '小周', '₱ 145', '制作中'], ['桌 5', '堂食', '阿May', '₱ 520', '制作中'], ['A106', '外卖', '小周', '₱ 298', '配送中'], ['A105', '自取', '小周', '₱ 210', '已完成']]
+  const bg = `<div class="ohd"><div><h1>商品订单</h1><p>今天 12-08</p></div></div>
+    <div class="ocard" style="padding:6px 12px"><table class="ot"><tr><th>单号</th><th>类型</th><th>下单人</th><th class="r">金额</th><th>状态</th></tr>${rows.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td class="r">${r[3]}</td><td><span class="otag ${r[4] === '已完成' ? 'off' : r[4] === '待接单' ? 'warn' : 'ok'}">${r[4]}</span></td></tr>`).join('')}</table></div>`
+  const drawer = `<div class="drawer"><div class="hd"><h3>我的清单</h3><span class="omuted">今天 12-08 · 小周 接单员</span><span class="sp"></span>${I.x()}</div>
+    <div class="bd">
+      <div class="row" style="font-size:13px">已做 <b style="margin:0 3px">5</b> / 8 项<span class="sp"></span><span class="omuted">和手机上的工作台是同一份</span></div>
+      <div class="wprog"><i style="width:62%"></i></div>
+      <div class="rc fold"><div class="h"><b>💵 收银台开班检查</b><span class="sp"></span>${st('done', '✓ 4/4 准时')}</div><div class="m">09:45 · 电脑上做的</div></div>
+      <div class="rc soon"><div class="h"><b>🛍️ 外卖袋和打印纸补货</b><span class="sp"></span>${st('soon', '14:30 截止')}</div>
+        <div style="display:grid;gap:5px;font-size:13px;margin-top:3px">
+          <div class="row">${cbx(1)} 外卖袋（大）不少于 50 个 <span class="sp"></span><span class="omuted">14:12</span></div>
+          <div class="row">${cbx(0)} 小票打印纸 2 卷</div>
+          <div class="row">${cbx(0)} 封口贴 1 包</div></div></div>
+      <div class="rc"><div class="h"><b>🍽️ 晚市前准备</b><span class="sp"></span>${st('wait', '16:30 开始')}</div>
+        <div class="row" style="gap:10px;margin-top:4px;align-items:flex-start">${qr()}<div style="font-size:12.5px;line-height:1.5">${way('photo', 1)} <b>价目牌擦干净</b><br><span class="omuted">要拍照的项用手机做：扫这个码，在工作台直接打开这一项</span></div></div></div>
+      <div class="omuted" style="font-size:12px">电脑上打的勾记为“电脑”，不取位置</div>
+    </div></div>`
+  const pcv = `<div class="pc" style="width:1300px;height:560px">${side('商品订单', { role: '接单员', nav, badge: '' })}<div class="pcwrap">
+      <div class="topbar2"><span class="sp"></span><span class="duty"><span class="sw on" style="transform:scale(.8)"></span>上班中 · 4 小时 20 分</span><span class="mylist">${I.tick(13)}我的清单 <em>3</em></span><span class="omuted">小周</span></div>
+      <div class="main" style="opacity:.55">${bg}</div>${drawer}</div></div>`
+  const tk = (no, t, ls) => `<div class="ktk"><div class="h">${no}<span>${t}</span></div>${ls.map(([n, s]) => `<div class="l">${n}${s ? `<small>${s}</small>` : ''}</div>`).join('')}</div>`
+  const kds = `<div class="kds"><div class="top"><b>后厨大屏 · 马卡蒂小馆</b><span>饮品台 · 炒锅 · 打包台</span><span class="sp" style="flex:1"></span><span>14:31</span></div>
+    <div class="kstrip">${I.bell(18)} 清单<span class="pill3">${I.clock(15)}14:36 复测冷藏柜温度 · 饮品台</span><span class="pill3 over">${I.warn(15)}逾期：13:00 洗手间和大堂巡查</span><small>请在自己手机上做 · 大屏不能打勾</small></div>
+    <div class="cols">
+      ${tk('A102', '12 分钟', [['招牌珍珠奶茶 ×2', '大杯 · 少糖'], ['芝士奶盖 ×1', '']])}
+      ${tk('桌 5', '6 分钟', [['芒果西米露 ×1', '中杯'], ['干炒牛河 ×1', '']])}
+      ${tk('A105', '刚到', [['柠檬绿茶 ×3', '大杯 · 去冰']])}
+      ${tk('A106', '18 分钟', [['扬州炒饭 ×2', ''], ['冰柠檬茶 ×2', '少冰']])}
+      ${tk('桌 2', '3 分钟', [['港式奶茶 ×2', '热'], ['菠萝包 ×2', '']])}
+    </div></div>`
+  return board('08 · 接单员在后台右上角看“我的清单”；后厨大屏顶上一条提醒',
+    '上：接单员小周大多在收银台电脑前。上班开关旁边多一个“我的清单 3”，点开右侧抽屉，打勾、填数字、写一句都能在电脑上做；要拍照的项扫码用手机拍。下：后厨大屏顶上显示发给后厨岗位的、快到点和逾期的清单（最多 3 条）；大屏是公用的，不能在上面打勾。',
+    `<div style="display:grid;gap:22px;justify-items:center">${pcv}${kds}</div>`)
+}
+
+// ===================== 09 经理手机：全店、打回重做 =====================
+S[9] = () => {
+  const p1 = phone(`${sb('wkc', '14:20')}${wkh('老王', '经理 · 早班', '店内')}
+    <div class="wpb">
+      <div class="segw"><span>我的</span><span class="on">全店</span></div>
+      <div class="wcard" style="display:grid;gap:6px"><div class="row"><b>全店今天</b><span class="sp"></span><span style="font-size:13px">已做 <b>38</b> / 74 项</span></div><div class="wprog"><i style="width:51%"></i></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${st('over', '逾期 2')}${st('miss', '漏做 1')}${st('ab', '异常 1')}${st('todo', '照片待看 6')}</div></div>
+      <div class="wsec">要处理</div>
+      <div class="rc over"><div class="h"><b>🚻 洗手间巡查 13:00</b><span class="sp"></span><span class="wbtn sm">${I.bell(13)}提醒</span></div><div class="m">${st('over', '逾期 65 分钟')} 1/3 · ${avs(['L', 'A'])} 在上班</div></div>
+      <div class="rc ab"><div class="h"><b>🌡️ 冷藏柜 8.5 °C</b><span class="sp"></span><span class="wbtn sm">看</span></div><div class="m">小林 · 调低温度 · 14:36 复测</div></div>
+      <div class="rc"><div class="h"><b>🛵 骑手出车检查 · 小郑</b><span class="sp"></span><span class="wbtn sm">补说明</span></div><div class="m">${st('miss', '漏做')} 12:15 截止 · 13:00 关闭</div></div>
+      <div class="wsec">照片待看 6 <span class="sp" style="flex:1"></span><span style="color:var(--wk);font-weight:700">全部 ›</span></div>
+      <div class="phgrid">${[['🧽', 'g4', '阿成 14:12'], ['🌡️', 'g1', '小林 14:06'], ['🚻', 'g3', 'Ana 11:09']].map(([e, g, c]) => `<div>${pho(e, g, c)}</div>`).join('')}</div>
+    </div>${wt('清单', { task: 0, list: 2, learn: 1 })}`)
+  const p2 = phone(`<div class="sb" style="background:#000;color:#fff"><span>10:22</span><span>5G ▮▮▮</span></div>
+    <div style="flex:1;background:#111;display:flex;flex-direction:column;color:#fff;position:relative">
+      <div style="padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:14px">${I.back}<b style="flex:1">开店清单 · 门口和地面干净</b><span style="font-size:12px;color:#a8a29e">1/2</span></div>
+      <div style="padding:0 12px">${pho('🚪', '', '', 'height:300px;font-size:96px;border-radius:12px').replace('</div>', `<div class="wmk big">${WM('小林', '09:31', '开店清单', '门口和地面干净')}</div></div>`)}</div>
+      <div style="padding:8px 14px;font-size:12.5px;color:#d6d3d1" class="row">${I.pin(13)}离店 12 米 · 现拍 <span class="sp" style="flex:1"></span>标准照片 ${pho('🚪', '', '', 'width:44px;height:34px;font-size:16px;display:inline-grid;vertical-align:middle')}</div>
+      <div class="c-dim" style="background:rgba(0,0,0,.35)"></div>
+      <div class="c-sheet" style="color:#1c1917"><div class="grab"></div>
+        <h3>打回重做</h3>
+        <div style="font-size:12.5px;color:#78716c;font-weight:700">原因</div>
+        <div class="opt2"><span>没拍全</span><span class="on">没做干净</span><span>拍糊了</span><span>其他</span></div>
+        <div class="ta" style="font-size:14px">台阶上还有水渍，拖干再拍</div>
+        <div class="row" style="gap:8px;font-size:13px"><span style="color:#78716c">几分钟内重做</span><div class="opt2"><span>10</span><span class="on">15</span><span>30</span></div></div>
+        <div class="row" style="gap:10px"><span class="wbtn" style="flex:1">合格</span><span class="wbtn red" style="flex:1.4">打回给小林</span></div>
+      </div></div>`)
+  const p3 = phone(`${sb('wkc', '10:23')}
+    <div class="rtop"><div class="row"><span>${I.back}</span><b>🔑 开店清单</b><span class="sp"></span>${st('redo', '打回 1 项')}</div><div style="font-size:12px;color:#6b7280">09:52 做完 · 打回的项要在 10:37 前重拍</div></div>
+    <div class="wpb">
+      <div class="banner over">${I.undo(15)}老王打回：门口和地面干净<span class="go">10:37 前</span></div>
+      <div class="rc over" style="gap:8px"><div class="h">${way('photo')}<b>门口和地面干净</b><span class="sp"></span>${st('redo', '打回')}</div>
+        <div class="kp" style="background:#fff5f3;border-color:#f3b4a9;color:#7a1f16"><b style="color:#b3261e">老王</b><span>没做干净：台阶上还有水渍，拖干再拍</span></div>
+        <div class="row" style="gap:8px">${pho('🚪', '', '09:31', 'width:96px;height:72px;font-size:28px;opacity:.75', '<span class="tagc bad">打回</span>')}${pho('🪟', 'g1', '09:31', 'width:96px;height:72px;font-size:28px;opacity:.75', '<span class="tagc bad">打回</span>')}<span style="font-size:12px;color:#78716c">旧照片留着，<br>经理看得到</span></div>
+        <span class="wbtn pri" style="padding:11px">${I.cam(16)} 重拍（2 张）</span>
+        <div style="display:grid;gap:3px;font-size:12px;color:#78716c">
+          <div>09:31 小林 拍了 2 张</div><div>10:22 老王 打回 · 15 分钟内重做</div><div style="color:#b3261e">等你重拍</div></div>
+      </div>
+      <div class="milist">${mi('09:40', 'on', '收银机、小票打印机开机', '小林 09:41', '', 'done')}${mi('09:50', 'on', '开门、开灯箱、挂“营业中”', '阿May 09:52', '', 'done')}</div>
+    </div>${wt('清单', { task: 2, list: 1, learn: 2, red: 1 })}`)
+  return board('09 · 经理手机上看全店，看照片“打回重做”',
+    '左：经理老王的工作台“清单”多一个“全店”，要处理的事和待看的照片都在这里。中：上午看小林 09:31 拍的门口照片，和标准照片对比，台阶还有水，选原因、写一句、设 15 分钟内重做。右：小林马上收到，这一项变成“打回”，旧照片留着，重拍后两次都在记录里。',
+    col(p1, '<span class="tagn">经理</span>“我的 / 全店”') + col(p2, '<span class="tagn">看照片</span>合格 / 打回重做') + col(p3, '<span class="tagn">员工</span>收到打回，重拍'))
+}
+
+// ===================== 10 记录 =====================
+S[10] = () => {
+  const rows = [
+    ['12-07 周一', '21:30', '🌙 收店清单', ['成', '林', 'J'], '12/12', st('late', '1 项晚 5 分'), '5', '<span class="flag">' + I.flag(11) + '可疑 2</span>', 1],
+    ['', '19:00', '🚻 洗手间巡查', ['L'], '3/3', '', '2', ''],
+    ['', '17:00', '🚻 洗手间巡查', ['A'], '3/3', st('late', '晚 12 分'), '2', ''],
+    ['', '16:30', '🍽️ 晚市前准备', ['A', 'R'], '5/5', '', '1', ''],
+    ['', '15:30', '🧋 饮品台补料', ['J'], '3/3', '', '', ''],
+    ['', '14:00', '🌡️ 冷柜温度', ['成'], '2/2', '', '1', st('ab', '异常 1')],
+    ['', '13:00', '🚻 洗手间巡查', ['L'], '2/3', '', '1', st('miss', '漏做 1')],
+    ['', '12:00', '🛵 骑手出车检查', ['郑'], '4/4', st('late', '晚 8 分'), '2', ''],
+    ['', '10:00', '🛵 骑手出车检查', ['M'], '4/4', '', '2', ''],
+    ['', '09:30', '🌡️ 冷柜温度', ['林'], '2/2', '', '1', ''],
+    ['', '09:00', '🔑 开店清单', ['林', '梅', '王'], '9/9', '', '3', st('redo', '打回 1')],
+    ['12-06 周日', '21:30', '🌙 收店清单', ['成', 'J'], '12/12', '', '5', ''],
+    ['', '19:00', '🚻 洗手间巡查', ['L'], '0/3', '', '', st('skip', '跳过 · 包场')],
+  ]
+  const tr = rows.map(([d, t, n, who, done, late, ph, fl, sel]) => `<tr class="${sel ? 'sel' : ''}"><td style="white-space:nowrap">${d}</td><td class="num">${t}</td><td style="white-space:nowrap"><b style="font-weight:600">${n}</b></td><td>${avs(who)}</td><td class="num">${done}</td><td>${late || '<span class="omuted">—</span>'}</td><td class="num">${ph ? `${I.cam(12)} ${ph}` : ''}</td><td>${fl}</td></tr>`).join('')
+  const D = (k, n, s, right = '', ph = '') => `<div class="dli">${way(k, 1)}<div class="ti"><b>${n}</b><small>${s}</small></div><div>${right}</div>${ph ? `<div></div><div class="ph3" style="grid-column:2 / span 2">${ph}</div>` : ''}</div>`
+  const det = `<div class="det">
+    <div class="row"><h3>🌙 收店清单 · 12-07 周一 21:30</h3><span class="sp"></span><span class="ob sm">${I.dl(13)}导出这一次</span></div>
+    <div class="omuted">21:30 开始 · 23:00 截止 · 23:30 关闭 · 大家一份 · 晚班在上班的：阿成、小林、Joy</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${st('done', '12/12')}${st('done', '准时 11')}${st('late', '晚了 1')}<span class="st todo">${I.cam(11)} 5 张</span><span class="flag">${I.flag(11)}可疑 2</span></div>
+    ${D('photo', '燃气总阀关好', '阿成 22:41 · 离店 15 米', '', pho('🔥', 'g4', '阿成 22:41'))}
+    ${D('num', '冷藏柜温度 4 °C', '阿成 22:43 · 正常 0–5', '<span class="flag">' + I.flag(11) + '数字一样</span>')}
+    <div class="omuted" style="font-size:11.5px;margin:-4px 0 0 32px">这一项连续 7 次都是 4 °C</div>
+    ${D('photo', '垃圾带走、垃圾桶套新袋', 'Joy 22:50', '<span class="flag">' + I.flag(11) + '不是现拍</span>', pho('🗑️', 'g2', 'Joy 22:50', '', '<span class="tagc fl">18:02 拍的</span>'))}
+    ${D('photo', '地面拖干净', 'Joy 22:56 · 离店 9 米', '', pho('🧹', 'g3', 'Joy 22:56', '', '<span class="tagc ok">合格</span>') + pho('🧹', 'g3', 'Joy 22:56'))}
+    ${D('tick', '门窗锁好', '小林 23:05', st('late', '晚 5 分钟'))}
+    ${D('text', '交班说明', '小林 23:06 ·“二号冰柜门关不紧，明早叫维修”')}
+    <div class="omuted">还有 6 项 ⌄</div>
+    <div class="kp" style="font-size:12.5px"><b>老王补充</b><span>12-08 09:40：垃圾那张是下午拍的，已经提醒 Joy。</span></div>
+  </div>`
+  const inner = `${head('查任何一天、任何一项：谁做的、几点、晚了多少、照片、离店距离、系统标的可疑。', `${storeSel}<span class="ob">${I.dl(14)}导出 Excel</span>`)}
+    ${tabs('记录')}
+    <div class="otools"><span class="pill">12-01 – 12-07 ${I.chev}</span><span class="pill">清单：全部 ${I.chev}</span><span class="pill">人：全部 ${I.chev}</span>
+      <span class="fltr"><span class="pill on">全部 <span class="n">412</span></span><span class="pill">逾期 <span class="n">9</span></span><span class="pill">漏做 <span class="n">3</span></span><span class="pill">异常 <span class="n">4</span></span><span class="pill">打回 <span class="n">2</span></span><span class="pill ron">可疑 <span class="n">5</span></span><span class="pill">跳过 <span class="n">2</span></span></span>
+      <span class="sp"></span><span class="oseg"><span class="on">列表</span><span>照片墙</span></span></div>
+    <div class="c-rec"><div class="ocard" style="padding:6px 12px;overflow:hidden"><table class="ot"><tr><th>日期</th><th>时间</th><th>清单</th><th>谁做的</th><th>完成</th><th>晚了</th><th>照片</th><th>标记</th></tr>${tr}</table></div>${det}</div>`
+  return board('10 · “记录”：查任何一天、任何一项',
+    '左边一次一行，可以按日期、清单、人、状态筛；右边是选中这一次的明细：每项谁做的、几点、照片、离店距离。紫色是系统自动标的“可疑”（数字天天一样、照片不是现拍），只给经理看，不拦员工。可以切“照片墙”快速扫一遍，也能导出 Excel。',
+    pc('每日清单', inner, 'height:900px;width:1500px', { badge: 3 }))
+}
+
+// ===================== 11 统计 =====================
+S[11] = () => {
+  const M2 = (p) => `<span class="meter2 ${p < 75 ? 'b' : p < 85 ? 'w' : ''}"><span class="tr"><i style="width:${p}%"></i></span><b class="num">${p}%</b></span>`
+  const ppl = [['林', '小林', '饮品台', 112, 96, '3（8 分）', 0, 2, 1], ['梅', '阿May', '饮品台', 98, 94, '5（6 分）', 0, 0, 0], ['成', '阿成', '炒锅', 84, 90, '6（12 分）', 1, 1, 0], ['J', 'Joy', '饮品台', 76, 88, '7（9 分）', 1, 0, 1], ['A', 'Ana', '服务员', 52, 85, '6（10 分）', 1, 0, 0], ['L', 'Lorna', '保洁', 70, 71, '14（18 分）', 4, 0, 1], ['王', '老王', '经理', 41, 98, '1（4 分）', 0, 1, 0], ['M', 'Mark', '骑手', 7, 100, '0', 0, 0, 0], ['郑', '小郑', '骑手', 6, 50, '1（8 分）', 2, 0, 0]]
+  const tp = ppl.map(([a, n, p, d, r, l, m, ab, rd]) => `<tr><td><span class="row" style="gap:7px">${av(a)}<b style="font-weight:600">${n}</b><span class="ptag ${p === '保洁' || p === '服务员' ? 'c' : p === '经理' ? 'r' : ''}">${p}</span></span></td><td class="r num">${d}</td><td>${M2(r)}</td><td class="num">${l}</td><td class="r num" style="${m ? 'color:var(--s-over);font-weight:700' : ''}">${m}</td><td class="r num">${ab}</td><td class="r num">${rd}</td></tr>`).join('')
+  const C = (s) => `<div class="cells7">${s.split(' ').map(v => v === '-' ? '<span class="n">—</span>' : `<span class="${+v === 100 ? 'a' : +v >= 90 ? 'b' : +v >= 60 ? 'c' : 'd'}">${v}</span>`).join('')}</div>`
+  const lists = [['🔑 开店清单', '100 100 100 89 100 100 100'], ['🌡️ 冷柜温度', '100 100 100 100 100 83 100'], ['🚻 洗手间巡查', '94 72 89 56 88 78 83'], ['🛵 骑手出车检查', '100 100 75 100 100 50 100'], ['🧋 饮品台补料', '100 100 100 100 100 100 100'], ['🍽️ 晚市前准备', '100 100 80 100 100 100 92'], ['🌙 收店清单', '100 92 100 100 83 100 100'], ['🧽 清洁油烟罩滤网', '- - - - - - 100']]
+  const hrs = [[9, 1], [10, 2], [11, 3], [12, 5], [13, 11], [14, 4], [15, 2], [16, 1], [17, 3], [18, 2], [19, 4], [20, 1], [21, 1], [22, 1]]
+  const mx = 11
+  const left = `<div style="display:grid;gap:12px;align-content:start;min-height:0">
+    <div class="ocard" style="padding:10px 12px"><div class="row" style="margin-bottom:4px"><h3>按人</h3><span class="omuted">近 7 天 · 准时率 = 截止前做完的 / 应做的</span></div>
+      <table class="ot c-pt"><tr><th>员工</th><th class="r">应做</th><th>准时率</th><th>晚了（平均晚）</th><th class="r">漏做</th><th class="r">异常</th><th class="r">被打回</th></tr>${tp}</table></div>
+    <div class="ocard" style="padding:10px 12px"><div class="row"><h3>几点最容易逾期</h3><span class="omuted">近 7 天逾期次数，按应做的钟点</span></div>
+      <div class="hbars" style="margin-top:14px">${hrs.map(([h, n]) => `<div class="b ${n === mx ? 'hi' : ''}">${n === mx ? `<em>${n} 次 · 午市最忙</em>` : ''}<i style="height:${Math.round(n / mx * 82)}%"></i></div>`).join('')}</div>
+      <div class="hlabels">${hrs.map(([h]) => `<span>${String(h).padStart(2, '0')}</span>`).join('')}</div></div>
+  </div>`
+  const right = `<div style="display:grid;gap:12px;align-content:start;min-height:0">
+    <div class="ocard" style="padding:10px 12px"><div class="row" style="margin-bottom:6px"><h3>按清单 · 每天完成率</h3><span class="sp"></span><span class="omuted">12-01（一）至 12-07（日）</span></div>
+      <div style="display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;font-size:13px">${lists.map(([n, s]) => `<span>${n}</span>${C(s)}`).join('')}</div>
+      <div class="row omuted" style="gap:12px;font-size:11.5px;margin-top:8px"><span><span class="cells7" style="display:inline-grid;grid-template-columns:22px"><span class="a">100</span></span> 全做完</span><span><span class="cells7" style="display:inline-grid;grid-template-columns:22px"><span class="b">90</span></span> 90% 以上</span><span><span class="cells7" style="display:inline-grid;grid-template-columns:22px"><span class="c">75</span></span> 60–89%</span><span><span class="cells7" style="display:inline-grid;grid-template-columns:22px"><span class="d">50</span></span> 不到 60%</span></div></div>
+    <div class="ocard" style="padding:10px 12px"><div class="row" style="margin-bottom:4px"><h3>全部门店</h3><span class="omuted">店主和管几家店的经理能看</span></div>
+      <table class="ot"><tr><th>门店</th><th>准时率</th><th class="r">逾期</th><th class="r">漏做</th><th>最常漏的</th></tr>
+        <tr><td><b style="font-weight:600">马卡蒂小馆</b></td><td>${M2(87)}</td><td class="r num">9</td><td class="r num">9</td><td class="omuted">洗手间巡查</td></tr>
+        <tr><td><b style="font-weight:600">BGC 店</b></td><td>${M2(92)}</td><td class="r num">4</td><td class="r num">2</td><td class="omuted">冷柜温度 20:00</td></tr>
+        <tr><td><b style="font-weight:600">奎松店</b></td><td>${M2(64)}</td><td class="r num">22</td><td class="r num" style="color:var(--s-over);font-weight:700">15</td><td class="omuted">收店清单（3 天）</td></tr></table></div>
+    <div class="oinfo">${I.info}<span>只是参考数字，不连工资、不扣钱。“店内工作汇总”每人也多一列“清单准时率”。</span></div>
+  </div>`
+  const inner = `${head('谁总是晚、哪份清单总漏、几点最容易忘。', `<span class="oseg"><span class="on">近 7 天</span><span>近 30 天</span><span>自选</span></span>${storeSel}<span class="ob">${I.dl(14)}导出 Excel</span>`)}
+    ${tabs('统计')}
+    <div class="c-kpis">
+      <div class="c-kpi"><span>应做</span><b>512 <small>项</small></b><em>8 份清单 · 7 天</em></div>
+      <div class="c-kpi"><span>准时率</span><b>87%</b><em>446 项截止前做完</em></div>
+      <div class="c-kpi"><span>晚了</span><b>41</b><em>平均晚 11 分钟</em></div>
+      <div class="c-kpi"><span>漏做</span><b style="color:var(--s-over)">9</b><em>4 项是洗手间巡查</em></div>
+      <div class="c-kpi"><span>异常</span><b>6</b><em>都写了处理 · 复测 5 次</em></div>
+      <div class="c-kpi"><span>被打回</span><b>4</b><em>经理看过 63% 的照片</em></div>
+    </div>
+    <div class="c-stat">${left}${right}</div>`
+  return board('11 · “统计”：按人、按清单、按钟点；几家店一张表',
+    '左：每个人的准时率（红 = 不到 75%）、平均晚几分钟、漏做；下面是几点最容易逾期（午市 13:00 的巡查最容易忘）。右：每份清单每天的完成率，深红格子一眼看到哪天漏了；有几家店时一店一行。都能导出 Excel。',
+    pc('每日清单', inner, 'height:910px;width:1500px'))
+}
+
+// ===================== 12 流程和时间规则 =====================
+S[12] = () => {
+  // 时间规则示意：08:50–10:40
+  const a = 8 + 50 / 60, b = 10 + 40 / 60, P = (h) => ((h - a) / (b - a) * 100).toFixed(2) + '%'
+  const Z = (h1, h2, bg, t, c = '#2b211c', x = '') => `<div class="z" style="left:${P(h1)};width:calc(${P(h2)} - ${P(h1)} - 2px);background:${bg};color:${c};${x}">${t}</div>`
+  const Mk = (h, t, s) => `<div class="m" style="left:${P(h)}"><b>${t}</b><span>${s}</span></div>`
+  const Bell = (h) => `<span class="bell" style="left:${P(h)}">${I.bell(16)}</span>`
+  const life = `<div class="life"><h3>一项事情的时间规则 · 例：开店清单里的“冷藏柜温度”（钟点 09:10）</h3>
+    <div class="lbar">
+      ${Z(a, 9, '#ece8e1', '没到点', '#8a7b6f')}${Z(9, 9 + 10 / 60, '#e3f1ea', '可以做', '#1f6a3a')}${Z(9 + 10 / 60, 9 + 20 / 60, '#fff1e8', '到点 · 快截止', '#9a3412')}
+      ${Z(9 + 20 / 60, 10 + 30 / 60, 'repeating-linear-gradient(45deg,#fbe0da 0 6px,#fff1ee 6px 12px)', '<span style="background:#fff;padding:1px 8px;border-radius:4px">逾期：还能补，记“晚了几分钟”</span>', '#9b1c13', 'place-items:center start;padding-left:15.5%')}${Z(10.5, b, '#7a1f16', '漏做', '#fff')}
+      ${Mk(9, '09:00 清单开始', '看得到才能打勾')}${Mk(9 + 10 / 60, '09:10 钟点', '到点提醒 🔔')}${Mk(9 + 20 / 60, '09:20 截止', '钟点 + 宽限 10 分钟 · 逾期提醒 🔔')}${Mk(9 + 35 / 60, '09:35', '逾期 15 分钟告诉经理 🔔')}${Mk(10, '10:00', '清单截止')}${Mk(10.5, '10:30 关闭', '再也打不了勾')}
+    </div>
+    <div class="row omuted" style="gap:18px;font-size:12.5px;flex-wrap:wrap"><span>没写钟点的事项：跟清单 10:00 截止，截止前 10 分钟还没做完提醒一次</span><span>· 同一分钟的几条合成一条</span><span>· 不上班不推</span><span>· 做了但数字超范围 = 异常，马上告诉经理</span></div></div>`
+  const fs = (n, t, boxes) => `<div class="fs"><div class="hd"><span class="n">${n}</span>${t}</div>${boxes.map(([h, p]) => `<div class="bx"><h6>${h}</h6><p>${p}</p></div>`).join('')}</div>`
+  const K1 = '<span class="k new">第一批</span>', K2 = '<span class="k b2">第二批</span>', K3 = '<span class="k b3">第三批</span>'
+  const flow = `<div class="flowc">
+    ${fs(1, '店主设清单', [[`${K1}时间和谁做`, '固定钟点 / 跟营业时间 / 跟班次；一天几次；人、岗位、其他岗位、角色'], [`${K1}事项`, '几点几分、打勾、拍照、写一句；标准照片'], [`${K2}数字和异常`, '填数字、正常/异常、处理办法、复测'], [`${K2}模板`, '按经营方式一键复制']])}
+    ${fs(2, '每天生成', [[`${K1}按门店时区`, '00:00 生成当天每一次；改了清单，没开始的马上按新的'], [`${K1}每人一份`, '只给当天上班的人；晚上班的补一份'], [`${K2}今天店休`, '这次不做、可以跳过，都写原因']])}
+    ${fs(3, '员工做', [[`${K1}工作台“清单”`, '今天的时间线；没岗位的服务员、保洁也能进'], [`${K1}现场拍照`, '对照标准照片；水印；离店距离'], [`${K2}后台“我的清单”`, '接单员在电脑上做'], [`${K3}扫码、离线补交`, '扫现场的码；没网排队']])}
+    ${fs(4, '提醒', [[`${K1}给做的人`, '到点、截止前 10 分钟、逾期；合并；只推上班的'], [`${K1}告诉经理`, '逾期 15 分钟；没经理在班告诉店主'], [`${K2}后厨大屏、每日总结`, '大屏顶上一条；打烊后给店主一条']])}
+    ${fs(5, '经理检查', [[`${K1}今天`, '时间轴、按清单/按人、要处理'], [`${K2}打回重做`, '写原因、几分钟内重做，两张照片都留'], [`${K2}照片墙、全店`, '经理手机上看全店']])}
+    ${fs(6, '记录和统计', [[`${K3}记录`, '筛选、明细、导出 Excel'], [`${K3}统计`, '按人、按清单、按钟点、几家店'], [`${K3}可疑标记`, '不是现拍、离店远、太快、同一张照片、数字天天一样']])}
+  </div>`
+  const R = (h, p, k = '<span class="k old">现有</span>') => `<div class="r"><h6>${k}${h}</h6><p>${p}</p></div>`
+  const rel = `<div class="rel">
+    ${R('员工工作台', '底部加“清单”；做清单也算“自己手机上的操作”，会自动上班')}
+    ${R('考勤（上下班）', '只提醒在上班的人；“每人一份”只发给当天上班的人')}
+    ${R('营业时间、班次', '时间可以跟着走：开门前 60 分钟、晚班开始后 15 分钟')}
+    ${R('员工页岗位', '加“其他岗位”（服务员、保洁），清单和培训都能按它发', '<span class="k new">新</span>')}
+    ${R('培训手册', '事项挂“怎么做”，等培训手册合并后在第三批接上', '<span class="k b3">第三批</span>')}
+    ${R('后厨大屏', '顶上一条到点/逾期提醒，大屏不能打勾', '<span class="k b2">第二批</span>')}
+    ${R('对象存储', '照片放私有桶，默认留 90 天，文字记录一直留')}
+    ${R('角色权限', '新加“管理每日清单”“看每日清单”，经理默认都有', '<span class="k new">新</span>')}
+  </div>`
+  return board('12 · 时间规则、整体流程、和现有功能的关系',
+    '上：一项事情从“没到点”到“漏做”，什么时候提醒、什么时候告诉经理。中：从店主设清单到记录统计，每一格标了第几批。下：和现有功能怎么接。不涉及金额和余额。',
+    `<div style="display:grid;gap:0;justify-items:center">${life}${flow}${rel}</div>`)
+}
+
+const R = new URLSearchParams(location.search).get('s') || '1'
+document.getElementById('app').innerHTML = S[R] ? S[R]() : ''
+</script>
+</body>
+</html>
