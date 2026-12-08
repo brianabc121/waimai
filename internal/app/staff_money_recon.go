@@ -9,7 +9,7 @@ import (
 
 // ReconStaff is the money between the store and its staff in the period
 // (对账“员工往来”, docs/STAFF_REQUEST_DESIGN.md §16.3, PRICING_CHECK.md
-// P9): what was paid out and taken back, at the moment it moved. Only the
+// P7): what was paid out and taken back, at the moment it moved. Only the
 // drawer's cash counts in the drawer: paid out (CashOut) leaves it, handed
 // back (CashIn) comes in, and cash paid out that the payer undid because
 // the person did not get it (CashBack) comes back on the day it was undone.

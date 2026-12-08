@@ -1464,6 +1464,8 @@ type RequestBox struct {
 	ToPay  int             `json:"to_pay"`
 	People []RequestPerson `json:"people"`
 	Today  string          `json:"today"`
+	// Currency: the store's, for the money written down for a person
+	Currency string `json:"currency"`
 }
 
 // RequestPerson is someone of the store, to file for or to pick.
@@ -1528,6 +1530,9 @@ func (a *App) RequestBoxOf(ctx context.Context, u *User, branchID int64, q Reque
 		return nil, err
 	}
 	out := &RequestBox{Counts: map[string]int{}, Todo: len(todo), Today: b.today(now)}
+	if out.Currency, err = branchCurrency(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
 	for _, r := range todo {
 		out.Counts[r.kind]++
 	}
@@ -1624,6 +1629,13 @@ type MyRequests struct {
 	// the store's day today, and how many days ahead a leave is asked
 	Today      string `json:"today"`
 	NoticeDays int    `json:"notice_days"`
+	// money (§7): the store's currency, the person's account there (+ owed
+	// to them, − they owe), the most one may owe, and the money paid out to
+	// them they have not said they got
+	Currency    string `json:"currency"`
+	Due         int64  `json:"due"`
+	AdvanceCap  *int64 `json:"advance_cap"`
+	Unconfirmed int    `json:"unconfirmed"`
 }
 
 // MyRequestsOf reads the person's requests in a store.
@@ -1641,7 +1653,17 @@ func (a *App) MyRequestsOf(ctx context.Context, u *User, branchID int64, lang st
 		return nil, err
 	}
 	out := &MyRequests{Kinds: []string{}, Mates: []RequestPerson{}, Approvers: []string{}, Owner: role == "owner",
-		Today: b.today(now), NoticeDays: s.NoticeDays}
+		Today: b.today(now), NoticeDays: s.NoticeDays, AdvanceCap: s.AdvanceCap}
+	if out.Currency, err = branchCurrency(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	if out.Due, err = staffDue(ctx, a.DB, branchID, u.ID, out.Currency); err != nil {
+		return nil, err
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM staff_money_moves WHERE branch_id=$1 AND user_id=$2 AND kind <> 'receive'
+		AND received_at IS NULL AND disputed_at IS NULL AND cancelled_at IS NULL`, branchID, u.ID).Scan(&out.Unconfirmed); err != nil {
+		return nil, err
+	}
 	for _, k := range requestKinds {
 		if s.Kinds[k].On {
 			out.Kinds = append(out.Kinds, k)

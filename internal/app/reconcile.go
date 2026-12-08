@@ -140,7 +140,7 @@ type ReconCash struct {
 	// in cash, and claims paid into a balance turned into cash (JY12).
 	ClaimsOut int64 `json:"claims_out"`
 	// StaffOut is cash paid to the staff from the drawer less what of it was
-	// undone; StaffIn cash the staff handed back (ReconStaff, P9).
+	// undone; StaffIn cash the staff handed back (ReconStaff, P7).
 	StaffOut int64 `json:"staff_out"`
 	StaffIn  int64 `json:"staff_in"`
 	// Expected is what the drawer should hold: cash at the store plus what

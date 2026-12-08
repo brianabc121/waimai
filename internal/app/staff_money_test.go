@@ -10,7 +10,7 @@ import (
 )
 
 // The staff's money (docs/STAFF_REQUEST_DESIGN.md §7, §16; BALANCE_CHECK.md
-// §2 staff_ accounts, W28–W32, samples B-S24–B-S26; PRICING_CHECK.md P9 and
+// §2 staff_ accounts, W28–W32, samples B-S24–B-S26; PRICING_CHECK.md P7 and
 // sample S61). The numbers below are worked out by hand.
 
 // staffDueOf is a person's account at a store (0 when none).
@@ -364,7 +364,7 @@ func TestBalanceSampleStaffClaimPaidAnyway(t *testing.T) {
 	walletClean(t)
 }
 
-// S61 (PRICING_CHECK.md, rule P9): the staff's cash in the shifts' counts.
+// S61 (PRICING_CHECK.md, rule P7): the staff's cash in the shifts' counts.
 // Shifts 00:00–16:00 and 16:00–24:00. In the morning 阿成 is paid a
 // borrowing of 500.00 and 小林 a claim of 120.00 from the drawer; in the
 // evening 小林 says he did not get the 120.00 and it is undone (back in the
