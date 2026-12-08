@@ -21,10 +21,15 @@ import (
 const PermRequestApprove = "request.approve"
 
 // The kinds (§5.1) and the letters of their numbers: the first batch's,
-// and the rota's (swap, give away or pick up a shift; overtime).
-var requestKinds = []string{"leave", "punch", "swap", "overtime", "other"}
+// the rota's (swap, give away or pick up a shift; overtime) and money's
+// (borrowing, an expense claim).
+var requestKinds = []string{"leave", "punch", "swap", "overtime", "advance", "expense", "other"}
 
-var requestPrefix = map[string]string{"leave": "QJ", "punch": "BK", "swap": "HB", "overtime": "JB", "other": "SQ"}
+var requestPrefix = map[string]string{"leave": "QJ", "punch": "BK", "swap": "HB", "overtime": "JB", "advance": "JK", "expense": "BX",
+	"other": "SQ"}
+
+// moneyKind: a request that moves money (§7)
+func moneyKind(kind string) bool { return kind == "advance" || kind == "expense" }
 
 func requestNo(kind string, no int) string { return fmt.Sprintf("%s-%04d", requestPrefix[kind], no) }
 
@@ -72,8 +77,13 @@ type RequestSettings struct {
 	PunchFlag  int                           `json:"punch_flag"`
 	ProofDays  int                           `json:"proof_days"`
 	DayHours   float64                       `json:"day_hours"`
-	UpdatedBy  string                        `json:"updated_by"`
-	UpdatedAt  *time.Time                    `json:"updated_at"`
+	// OwnerOver: a claim above it goes to the owner after a manager (nil:
+	// the default line, ₱1,000 or so in the store's money); AdvanceCap: the
+	// most one person may owe the store with what they ask (nil: no limit)
+	OwnerOver  *int64     `json:"owner_over"`
+	AdvanceCap *int64     `json:"advance_cap"`
+	UpdatedBy  string     `json:"updated_by"`
+	UpdatedAt  *time.Time `json:"updated_at"`
 }
 
 func requestSettings(ctx context.Context, q Querier, branchID int64) (*RequestSettings, error) {
@@ -81,9 +91,9 @@ func requestSettings(ctx context.Context, q Querier, branchID int64) (*RequestSe
 	var kinds map[string]RequestKindSetting
 	var at time.Time
 	err := q.QueryRow(ctx, `SELECT r.kinds, r.notice_days, r.blackout, r.punch_flag, r.proof_days, r.day_hours::float8,
-			COALESCE(u.display_name, ''), r.updated_at
+			r.owner_over, r.advance_cap, COALESCE(u.display_name, ''), r.updated_at
 		FROM request_settings r LEFT JOIN users u ON u.id = r.updated_by WHERE r.branch_id=$1`, branchID).
-		Scan(&kinds, &s.NoticeDays, &s.Blackout, &s.PunchFlag, &s.ProofDays, &s.DayHours, &s.UpdatedBy, &at)
+		Scan(&kinds, &s.NoticeDays, &s.Blackout, &s.PunchFlag, &s.ProofDays, &s.DayHours, &s.OwnerOver, &s.AdvanceCap, &s.UpdatedBy, &at)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -100,6 +110,10 @@ func requestSettings(ctx context.Context, q Querier, branchID int64) (*RequestSe
 		}
 		if v.Approver != "owner" && !(k == "swap" && v.Approver == "none") {
 			v.Approver = "any"
+		}
+		if k == "advance" {
+			// only the owner lends the store's money (§7.1)
+			v.Approver = "owner"
 		}
 		s.Kinds[k] = v
 	}
@@ -136,6 +150,11 @@ func (a *App) SaveRequestSettings(ctx context.Context, u *User, branchID int64, 
 	if !slices.Contains([]int{30, 90, 180, 365}, in.ProofDays) {
 		return nil, ErrValidation("proof_days is 30, 90, 180 or 365")
 	}
+	for _, v := range []*int64{in.OwnerOver, in.AdvanceCap} {
+		if v != nil && (*v <= 0 || *v > moneyMax) {
+			return nil, ErrValidation("an amount is out of range")
+		}
+	}
 	if len(in.Blackout) > rqBlackouts {
 		return nil, ErrValidation(fmt.Sprintf("at most %d stretches without leave", rqBlackouts))
 	}
@@ -154,9 +173,10 @@ func (a *App) SaveRequestSettings(ctx context.Context, u *User, branchID int64, 
 		}
 	}
 	_, err := a.DB.Exec(ctx, `INSERT INTO request_settings (branch_id, kinds, notice_days, blackout, punch_flag, proof_days, day_hours,
-			updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
+			owner_over, advance_cap, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
 		ON CONFLICT (branch_id) DO UPDATE SET kinds=$2, notice_days=$3, blackout=$4, punch_flag=$5, proof_days=$6, day_hours=$7,
-			updated_by=$8, updated_at=now()`, branchID, kinds, in.NoticeDays, in.Blackout, in.PunchFlag, in.ProofDays, in.DayHours, u.ID)
+			owner_over=$8, advance_cap=$9, updated_by=$10, updated_at=now()`, branchID, kinds, in.NoticeDays, in.Blackout, in.PunchFlag,
+		in.ProofDays, in.DayHours, in.OwnerOver, in.AdvanceCap, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +200,7 @@ type requestDetail struct {
 	CoverID  *int64       `json:"cover_id,omitempty"`
 	Swap     *SwapAsk     `json:"swap,omitempty"`
 	Overtime *OvertimeAsk `json:"overtime,omitempty"`
+	Advance  *AdvanceAsk  `json:"advance,omitempty"`
 }
 
 // RequestInput is a request as sent: by the person, or written down for
@@ -193,6 +214,8 @@ type RequestInput struct {
 	Punch    *PunchAsk    `json:"punch"`
 	Swap     *SwapAsk     `json:"swap"`
 	Overtime *OvertimeAsk `json:"overtime"`
+	Advance  *AdvanceAsk  `json:"advance"`
+	Expense  *ExpenseAsk  `json:"expense"`
 	UserID   int64        `json:"user_id"`
 }
 
@@ -296,34 +319,41 @@ type RevokeAsk struct {
 
 // StaffRequest is a request as the person or an approver sees it.
 type StaffRequest struct {
-	ID          int64         `json:"id"`
-	BranchID    int64         `json:"branch_id"`
-	BranchName  string        `json:"branch_name"`
-	Kind        string        `json:"kind"`
-	No          string        `json:"no"`
-	UserID      int64         `json:"user_id"`
-	UserName    string        `json:"user_name"`
-	Role        string        `json:"role"`
-	Posts       []Post        `json:"posts"`
-	HiredOn     string        `json:"hired_on"`
-	Status      string        `json:"status"`
-	Approver    string        `json:"approver"`
-	Title       string        `json:"title"`
-	Body        string        `json:"body"`
-	Leave       *RequestLeave `json:"leave,omitempty"`
-	Punch       *PunchAsk     `json:"punch,omitempty"`
-	PunchLook   *PunchLook    `json:"punch_look,omitempty"`
-	Swap        *SwapView     `json:"swap,omitempty"`
-	Overtime    *OvertimeAsk  `json:"overtime,omitempty"`
-	Revoke      *RevokeAsk    `json:"revoke,omitempty"`
-	FiledBy     string        `json:"filed_by"`
-	DecidedBy   string        `json:"decided_by"`
-	DecidedAt   *time.Time    `json:"decided_at"`
-	SubmittedAt time.Time     `json:"submitted_at"`
-	UpdatedAt   time.Time     `json:"updated_at"`
-	FileCount   int           `json:"file_count"`
-	Files       []RequestFile `json:"files,omitempty"`
-	Steps       []RequestStep `json:"steps,omitempty"`
+	ID         int64         `json:"id"`
+	BranchID   int64         `json:"branch_id"`
+	BranchName string        `json:"branch_name"`
+	Kind       string        `json:"kind"`
+	No         string        `json:"no"`
+	UserID     int64         `json:"user_id"`
+	UserName   string        `json:"user_name"`
+	Role       string        `json:"role"`
+	Posts      []Post        `json:"posts"`
+	HiredOn    string        `json:"hired_on"`
+	Status     string        `json:"status"`
+	Approver   string        `json:"approver"`
+	Title      string        `json:"title"`
+	Body       string        `json:"body"`
+	Leave      *RequestLeave `json:"leave,omitempty"`
+	Punch      *PunchAsk     `json:"punch,omitempty"`
+	PunchLook  *PunchLook    `json:"punch_look,omitempty"`
+	Swap       *SwapView     `json:"swap,omitempty"`
+	Overtime   *OvertimeAsk  `json:"overtime,omitempty"`
+	Advance    *AdvanceAsk   `json:"advance,omitempty"`
+	// a borrowing's or a claim's amount (a claim's: its receipts', then
+	// what is approved) in the store's money
+	Amount      int64          `json:"amount"`
+	Currency    string         `json:"currency"`
+	Receipts    []StaffReceipt `json:"receipts,omitempty"`
+	Money       *RequestMoney  `json:"money,omitempty"`
+	Revoke      *RevokeAsk     `json:"revoke,omitempty"`
+	FiledBy     string         `json:"filed_by"`
+	DecidedBy   string         `json:"decided_by"`
+	DecidedAt   *time.Time     `json:"decided_at"`
+	SubmittedAt time.Time      `json:"submitted_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	FileCount   int            `json:"file_count"`
+	Files       []RequestFile  `json:"files,omitempty"`
+	Steps       []RequestStep  `json:"steps,omitempty"`
 	// for the reader
 	Mine        bool `json:"mine"`
 	CanDecide   bool `json:"can_decide"`
@@ -333,6 +363,8 @@ type StaffRequest struct {
 	CanFile     bool `json:"can_file"`
 	// the colleague a swap waits for may say yes or no
 	CanAnswer bool `json:"can_answer"`
+	// money may be paid against it
+	CanPay bool `json:"can_pay"`
 }
 
 // requestRow is a request as stored.
@@ -347,16 +379,19 @@ type requestRow struct {
 	filedBy, decidedBy               *int64
 	decidedAt                        *time.Time
 	submitted, updated               time.Time
+	amount                           int64
+	currency                         string
 }
 
 const requestCols = `r.id, r.merchant_id, r.branch_id, r.user_id, r.kind, r.no, r.status, r.approver, r.title, r.body, r.detail,
 	r.revoke_asked_at, COALESCE(to_char(r.revoke_from, 'YYYY-MM-DD'), ''), r.revoke_note, r.filed_by, r.decided_by, r.decided_at,
-	r.submitted_at, r.updated_at`
+	r.submitted_at, r.updated_at, r.amount, r.currency`
 
 func scanRequestRow(row pgx.Row) (*requestRow, error) {
 	r := &requestRow{}
 	err := row.Scan(&r.id, &r.merchantID, &r.branchID, &r.userID, &r.kind, &r.no, &r.status, &r.approver, &r.title, &r.body,
-		&r.detail, &r.revokeAsked, &r.revokeFrom, &r.revokeNote, &r.filedBy, &r.decidedBy, &r.decidedAt, &r.submitted, &r.updated)
+		&r.detail, &r.revokeAsked, &r.revokeFrom, &r.revokeNote, &r.filedBy, &r.decidedBy, &r.decidedAt, &r.submitted, &r.updated,
+		&r.amount, &r.currency)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -422,7 +457,16 @@ func mayDecide(u *User, r *requestRow, requesterRole string) bool {
 	if role == "owner" {
 		return true
 	}
-	return !needsOwner(r, requesterRole) && u.Can(r.branchID, PermRequestApprove)
+	if !u.Can(r.branchID, PermRequestApprove) {
+		return false
+	}
+	// a claim above the store's line: whoever may see the staff's accounts
+	// decides it like the owner (§11), unless it is a manager's own
+	if r.kind == "expense" && r.approver == "owner" && requesterRole != "manager" && requesterRole != "owner" &&
+		u.Can(r.branchID, PermStaffMoney) {
+		return true
+	}
+	return !needsOwner(r, requesterRole)
 }
 
 func roleOf(ctx context.Context, q Querier, branchID, userID int64) (string, error) {
@@ -711,8 +755,19 @@ func (a *App) requestCheck(ctx context.Context, q Querier, b *rqBranch, userID i
 		}
 		det.Overtime = in.Overtime
 		in.Title = ""
+	case "advance":
+		if err := checkAdvance(ctx, q, b, userID, in.Advance, s, skip, now); err != nil {
+			return nil, det, err
+		}
+		det.Advance = in.Advance
+		in.Title = ""
+	case "expense":
+		if _, err := checkExpense(b, in.Expense, now); err != nil {
+			return nil, det, err
+		}
+		in.Title = ""
 	default:
-		return nil, det, ErrValidation("kind is leave, punch, swap, overtime or other")
+		return nil, det, ErrValidation("kind is leave, punch, swap, overtime, advance, expense or other")
 	}
 	return nil, det, nil
 }
@@ -761,6 +816,11 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 	if filing && in.Kind == "swap" {
 		return nil, ErrValidation("a manager changes the rota itself, not by a swap")
 	}
+	// a claim comes with its receipts' photos, from the person; a
+	// borrowing written down for someone is the owner's (§7.1)
+	if filing && (in.Kind == "expense" || (in.Kind == "advance" && role != "owner")) {
+		return nil, errRqDecide
+	}
 	if err := ensureLeaveTypes(ctx, a.DB, b); err != nil {
 		return nil, err
 	}
@@ -801,6 +861,9 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 			if err := insertLeave(ctx, tx, b, id, who, sp); err != nil {
 				return err
 			}
+		}
+		if err := saveRequestMoney(ctx, tx, b, id, &in); err != nil {
+			return err
 		}
 		r, err := lockRequestRow(ctx, tx, id)
 		if err != nil {
@@ -862,6 +925,10 @@ func (a *App) approve(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 		}
 	case "overtime":
 		if err := applyOvertime(ctx, tx, b, r, by); err != nil {
+			return err
+		}
+	case "advance":
+		if err := approveAdvance(ctx, tx, r); err != nil {
 			return err
 		}
 	case "punch":
@@ -1138,6 +1205,7 @@ func (a *App) viewRequests(ctx context.Context, q Querier, u *User, rows []*requ
 		}
 		x.Punch = r.detail.Punch
 		x.Overtime = r.detail.Overtime
+		x.Advance, x.Amount, x.Currency = r.detail.Advance, r.amount, r.currency
 		if sw := r.detail.Swap; sw != nil {
 			v := &SwapView{SwapAsk: *sw}
 			if sw.PeerID != nil {
@@ -1170,6 +1238,20 @@ func (a *App) viewRequests(ctx context.Context, q Querier, u *User, rows []*requ
 		x.CanEdit = x.Mine && r.status == "returned"
 		x.CanRevoke = x.Mine && r.status == "approved" && r.kind == "leave" && !ended && r.revokeAsked == nil
 		x.CanFile = x.Mine && (r.status == "pending" || r.status == "returned" || r.status == "approved") && x.FileCount < rqFilesMax
+		if moneyKind(r.kind) {
+			// what it stands at; the same receipt elsewhere only in full, for
+			// whoever decides
+			boss := full && mayBoxRequests(u, r.branchID) == nil
+			var err error
+			if x.Money, x.Receipts, err = a.requestMoney(ctx, q, r, boss, now); err != nil {
+				return nil, err
+			}
+			x.CanPay = r.status == "approved" && x.Money.MayPay > 0 && mayPay(u, r.branchID) == nil
+			// an approved borrowing not paid out yet can be called off
+			if r.kind == "advance" && r.status == "approved" && x.Money.Paid == 0 && mayDecide(u, r, x.Role) {
+				x.CanDecide = true
+			}
+		}
 		out = append(out, x)
 	}
 	if !full {
@@ -1365,7 +1447,7 @@ func (a *App) LeavePreview(ctx context.Context, u *User, branchID int64, in Leav
 
 // RequestQuery narrows the store's requests.
 type RequestQuery struct {
-	Box    string // todo, all
+	Box    string // todo, all, topay (approved borrowings and claims with money still to go out)
 	Kind   string
 	Status string
 	UserID int64
@@ -1378,6 +1460,8 @@ type RequestBox struct {
 	Items  []*StaffRequest `json:"items"`
 	Counts map[string]int  `json:"counts"` // what waits for the reader, by kind
 	Todo   int             `json:"todo"`
+	// ToPay: approved borrowings and claims with money to go out yet
+	ToPay  int             `json:"to_pay"`
 	People []RequestPerson `json:"people"`
 	Today  string          `json:"today"`
 }
@@ -1420,7 +1504,7 @@ func todoRows(ctx context.Context, q Querier, u *User, branchID int64) ([]*reque
 		var role string
 		if err := rows.Scan(&r.id, &r.merchantID, &r.branchID, &r.userID, &r.kind, &r.no, &r.status, &r.approver, &r.title, &r.body,
 			&r.detail, &r.revokeAsked, &r.revokeFrom, &r.revokeNote, &r.filedBy, &r.decidedBy, &r.decidedAt, &r.submitted, &r.updated,
-			&role); err != nil {
+			&r.amount, &r.currency, &role); err != nil {
 			return nil, err
 		}
 		if mayDecide(u, r, role) {
@@ -1450,8 +1534,15 @@ func (a *App) RequestBoxOf(ctx context.Context, u *User, branchID int64, q Reque
 	if out.People, err = storePeople(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
+	topay, err := toPayRows(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out.ToPay = len(topay)
 	var rows []*requestRow
-	if q.Box == "all" {
+	if q.Box == "topay" {
+		rows = topay
+	} else if q.Box == "all" {
 		where := []string{"r.branch_id=$1"}
 		args := []any{branchID}
 		add := func(cond string, v any) {
@@ -1659,6 +1750,9 @@ func (a *App) ResubmitRequest(ctx context.Context, u *User, id int64, in Request
 		}
 		if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='pending', title=$2, body=$3, detail=$4, submitted_at=$5,
 			reminded_at=NULL, updated_at=$5 WHERE id=$1`, r.id, in.Title, in.Body, det, now); err != nil {
+			return err
+		}
+		if err := saveRequestMoney(ctx, tx, b, r.id, &in); err != nil {
 			return err
 		}
 		r.status = "pending"
@@ -1899,10 +1993,26 @@ func (a *App) DecideRequest(ctx context.Context, u *User, branchID, id int64, ac
 // becomes of each shift it takes (the ones not named are given up).
 func (a *App) DecideRequestWith(ctx context.Context, u *User, branchID, id int64, action, note string, shifts []ShiftChoice,
 	now time.Time) (*StaffRequest, error) {
+	return a.DecideRequestFull(ctx, u, branchID, id, DecideInput{Action: action, Note: note, Shifts: shifts}, now)
+}
+
+// DecideInput is a decision: approving a leave, what becomes of its
+// shifts; approving a claim, the word on each receipt (§7.2: some may be
+// refused, with a reason; the ones not named are approved).
+type DecideInput struct {
+	Action   string        `json:"action"`
+	Note     string        `json:"note"`
+	Shifts   []ShiftChoice `json:"shifts"`
+	Receipts []ReceiptCall `json:"receipts"`
+}
+
+// DecideRequestFull decides a request.
+func (a *App) DecideRequestFull(ctx context.Context, u *User, branchID, id int64, in DecideInput, now time.Time) (*StaffRequest, error) {
+	action, shifts := in.Action, in.Shifts
 	if !slices.Contains(requestActions, action) {
 		return nil, ErrValidation("action is approve, reject, return, forward, revoke or revoke_no")
 	}
-	note, err := cleanText(note, rqNoteMax, "the note")
+	note, err := cleanText(in.Note, rqNoteMax, "the note")
 	if err != nil {
 		return nil, err
 	}
@@ -1942,6 +2052,14 @@ func (a *App) DecideRequestWith(ctx context.Context, u *User, branchID, id int64
 		}
 		switch action {
 		case "approve":
+			if r.kind == "expense" {
+				// the receipts' word; above the store's line a manager's
+				// approval goes on to the owner
+				done, err := a.expenseStep(ctx, tx, r, u, in.Receipts, note, now)
+				if err != nil || !done {
+					return err
+				}
+			}
 			if err := a.approve(ctx, tx, b, r, u, shifts, now); err != nil {
 				return err
 			}
@@ -1989,6 +2107,23 @@ func (a *App) DecideRequestWith(ctx context.Context, u *User, branchID, id int64
 			}
 			return pushRequest(ctx, tx, owners, r, "sys.push.rq.forward", who, note, true)
 		case "revoke":
+			if r.kind == "advance" && r.status == "approved" {
+				// a borrowing approved and not paid out is called off
+				paid, err := paidAgainst(ctx, tx, r.id)
+				if err != nil {
+					return err
+				}
+				if paid > 0 {
+					return ErrInvalidState("money was paid out on it: take it back instead")
+				}
+				if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='revoked', updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
+					return err
+				}
+				if err := addStep(ctx, tx, r.id, &u.ID, "revoke", note); err != nil {
+					return err
+				}
+				return push("sys.push.rq.revoked")
+			}
 			if r.kind != "leave" || r.status != "approved" {
 				return ErrInvalidState("only an approved leave can be called off")
 			}

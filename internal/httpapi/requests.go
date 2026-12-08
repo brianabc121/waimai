@@ -13,7 +13,11 @@ import (
 // "员工 → 申请审批", and the workbench's "我的" block (the back office's
 // "我的申请" uses the same).
 
-var pRequests = need(app.PermRequestApprove)
+var (
+	pRequests   = need(app.PermRequestApprove)
+	pStaffPay   = need(app.PermRequestPay)
+	pStaffMoney = need(app.PermStaffMoney)
+)
 
 func (s *Server) requestRoutes(auth *gin.RouterGroup) {
 	b := "/merchant/branches/:bid"
@@ -32,6 +36,13 @@ func (s *Server) requestRoutes(auth *gin.RouterGroup) {
 	auth.PUT(b+"/leave-types/:id", s.withBranch(pOwner, s.saveLeaveType))
 	auth.GET(b+"/request-settings", s.withBranch(pRequests, s.requestSettings))
 	auth.PUT(b+"/request-settings", s.withBranch(pOwner, s.saveRequestSettings))
+	// money (§7.4, §7.5): paying out and taking back, the staff's accounts
+	auth.GET(b+"/receipts/:rid/photo", s.withBranch(pRequests, s.boxReceiptPhoto))
+	auth.POST(b+"/staff-money/pay", s.withBranch(pStaffPay, s.payStaff))
+	auth.POST(b+"/staff-money/receive", s.withBranch(pStaffPay, s.receiveFromStaff))
+	auth.POST(b+"/staff-money/:mid/cancel", s.withBranch(pStaffPay, s.cancelStaffMove))
+	auth.GET(b+"/staff-ledger", s.withBranch(pStaffMoney, s.staffLedger))
+	auth.GET(b+"/staff-ledger/:uid", s.withBranch(pStaffMoney, s.staffLedgerPerson))
 
 	// the person's own: what is checked is in app (their role in the store,
 	// their own requests)
@@ -46,6 +57,10 @@ func (s *Server) requestRoutes(auth *gin.RouterGroup) {
 	auth.POST("/work/requests/:id/files", s.addRequestFile)
 	auth.GET("/work/request-files/:id", s.myRequestFile)
 	auth.DELETE("/work/request-files/:id", s.deleteRequestFile)
+	auth.POST("/work/requests/:id/receipts/:rid/photo", s.addReceiptPhoto)
+	auth.GET("/work/receipts/:rid/photo", s.myReceiptPhoto)
+	auth.GET("/work/ledger", s.myLedger)
+	auth.POST("/work/money/:mid/answer", s.answerMoney)
 	auth.GET("/work/leave-balance", s.myLeaveBalance)
 	auth.GET("/work/leave-preview", s.leavePreview)
 }
@@ -121,16 +136,13 @@ func (s *Server) decideRequest(c *gin.Context, bid int64) {
 	if !ok {
 		return
 	}
-	var in struct {
-		Action string `json:"action"`
-		Note   string `json:"note"`
-		// approving a leave: what becomes of each shift it takes (§6.4)
-		Shifts []app.ShiftChoice `json:"shifts"`
-	}
+	// approving a leave: what becomes of each shift it takes (§6.4); a
+	// claim: the word on each receipt (§7.2)
+	var in app.DecideInput
 	if !bind(c, &in) {
 		return
 	}
-	v, err := s.App.DecideRequestWith(c, currentUser(c), bid, id, in.Action, in.Note, in.Shifts, time.Now())
+	v, err := s.App.DecideRequestFull(c, currentUser(c), bid, id, in, time.Now())
 	answer(c, v, err)
 }
 
@@ -365,4 +377,106 @@ func (s *Server) leavePreview(c *gin.Context) {
 	in.TypeID, _ = strconv.ParseInt(c.Query("type"), 10, 64)
 	v, err := s.App.LeavePreview(c, currentUser(c), bid, in, reqLang(c), time.Now())
 	answer(c, v, err)
+}
+
+// ---- money ----
+
+func (s *Server) boxReceiptPhoto(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	f, err := s.App.ReceiptPhotoOf(c, currentUser(c), id)
+	sendPhoto(c, f, err)
+}
+
+func (s *Server) payStaff(c *gin.Context, bid int64) {
+	var in app.StaffMoveInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.PayStaff(c, currentUser(c), bid, in, c.GetHeader("Idempotency-Key"), time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) receiveFromStaff(c *gin.Context, bid int64) {
+	var in app.StaffMoveInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.ReceiveFromStaff(c, currentUser(c), bid, in, c.GetHeader("Idempotency-Key"), time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) cancelStaffMove(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	err := s.App.CancelMove(c, currentUser(c), bid, id, time.Now())
+	answer(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) staffLedger(c *gin.Context, bid int64) {
+	v, err := s.App.StaffLedgerOf(c, currentUser(c), bid)
+	answer(c, v, err)
+}
+
+func (s *Server) staffLedgerPerson(c *gin.Context, bid int64) {
+	uid, ok := idParam(c, "uid")
+	if !ok {
+		return
+	}
+	v, err := s.App.StaffLedgerPerson(c, currentUser(c), bid, uid, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) addReceiptPhoto(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	rid, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	up, ok := incoming(c, uploadActor(c, "rider"), app.ProofMaxBytes, "the photo is larger than 600 KB")
+	if !ok {
+		return
+	}
+	err := s.App.AddReceiptPhoto(c, currentUser(c), id, rid, up)
+	answer(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) myReceiptPhoto(c *gin.Context) {
+	id, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	f, err := s.App.ReceiptPhotoOf(c, currentUser(c), id)
+	sendPhoto(c, f, err)
+}
+
+func (s *Server) myLedger(c *gin.Context) {
+	bid, ok := branchQuery(c)
+	if !ok {
+		return
+	}
+	v, err := s.App.MyLedger(c, currentUser(c), bid, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) answerMoney(c *gin.Context) {
+	id, ok := idParam(c, "mid")
+	if !ok {
+		return
+	}
+	var in struct {
+		Got bool `json:"got"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.AnswerMoney(c, currentUser(c), id, in.Got, time.Now())
+	answer(c, gin.H{"ok": true}, err)
 }

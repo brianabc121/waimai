@@ -139,6 +139,10 @@ type ReconCash struct {
 	// ClaimsOut is cash paid for parcel claims from the drawer: claims paid
 	// in cash, and claims paid into a balance turned into cash (JY12).
 	ClaimsOut int64 `json:"claims_out"`
+	// StaffOut is cash paid to the staff from the drawer less what of it was
+	// undone; StaffIn cash the staff handed back (ReconStaff, P9).
+	StaffOut int64 `json:"staff_out"`
+	StaffIn  int64 `json:"staff_in"`
 	// Expected is what the drawer should hold: cash at the store plus what
 	// riders handed in, less cash refunds, plus stored value in cash less
 	// stored value paid back in cash, plus cash taken in advance beyond what
@@ -262,6 +266,8 @@ type Reconcile struct {
 	Overpaid ReconOverpaid `json:"overpaid"`
 	// Claims is what parcel claims paid in the period.
 	Claims ReconClaims `json:"claims"`
+	// Staff is the money between the store and its staff (whole store only).
+	Staff ReconStaff `json:"staff"`
 	// Net is Total less the refunds.
 	Net int64 `json:"net"`
 	// Problems counts online payments marked wrong, in any period.
@@ -486,6 +492,11 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	if err := claimsRecon(ctx, a.DB, branchID, brands, w, &out.Claims); err != nil {
 		return nil, err
 	}
+	if out.Whole {
+		if err := staffRecon(ctx, a.DB, branchID, w, &out.Staff); err != nil {
+			return nil, err
+		}
+	}
 	out.Net = out.Total - out.Refunds.Total
 	out.Cash.StoredIn = out.Stored.Cash - out.Stored.RevokedCash
 	out.Cash.StoredOut = out.Stored.CashoutCash
@@ -493,8 +504,9 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.PacksIn, out.Cash.PacksOut = out.Packs.Cash, out.Packs.PaidCash
 	out.Cash.Tips = out.Tips.Cash - out.Tips.RefundedCash
 	out.Cash.ClaimsOut = out.Claims.OfflineCash + out.Claims.RevokedCash
+	out.Cash.StaffOut, out.Cash.StaffIn = out.Staff.CashOut-out.Staff.CashBack, out.Staff.CashIn
 	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
-		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut
+		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn
 	// coupons the store paid for
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(d.amount), 0) FROM order_discounts d
 		JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
