@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // The media container's answers (cmd/media). It keeps nothing: each request
@@ -26,7 +27,40 @@ const (
 func Handler(w Worker) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, http.StatusOK, map[string]bool{"recordings": w.Recordings(r.Context())})
+		writeJSON(rw, http.StatusOK, map[string]bool{"recordings": w.Recordings(r.Context()), "documents": w.Documents(r.Context())})
+	})
+	// the training videos and PDFs (docs/TRAINING_DESIGN.md §12) take
+	// minutes: the server's time limits are lifted for them
+	mux.HandleFunc("POST /video", func(rw http.ResponseWriter, r *http.Request) {
+		longer(rw, videoTimeout+10*time.Minute)
+		maxSec, _ := strconv.Atoi(r.URL.Query().Get("max"))
+		v, err := w.Video(r.Context(), http.MaxBytesReader(rw, r.Body, TrainingVideoMaxBytes+1), maxSec)
+		if err != nil {
+			answerError(rw, err)
+			return
+		}
+		defer v.Done()
+		h := rw.Header()
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Length", strconv.FormatInt(v.Size, 10))
+		h.Set("X-Media-Seconds", strconv.Itoa(v.Seconds))
+		h.Set("X-Media-Width", strconv.Itoa(v.Width))
+		h.Set("X-Media-Height", strconv.Itoa(v.Height))
+		h.Set("X-Media-Poster", base64.StdEncoding.EncodeToString(v.Poster))
+		_, _ = io.Copy(rw, v.File)
+	})
+	mux.HandleFunc("POST /pdf", func(rw http.ResponseWriter, r *http.Request) {
+		longer(rw, pdfTimeout+5*time.Minute)
+		maxPages, _ := strconv.Atoi(r.URL.Query().Get("max"))
+		p, err := w.PDF(r.Context(), http.MaxBytesReader(rw, r.Body, TrainingPDFMaxBytes+1), maxPages)
+		if err != nil {
+			answerError(rw, err)
+			return
+		}
+		defer p.Done()
+		rw.Header().Set("Content-Type", "application/octet-stream")
+		rw.Header().Set("X-Media-Pages", strconv.Itoa(p.Count))
+		_ = writeFrames(rw, p.Files)
 	})
 	mux.HandleFunc("POST /transcode", func(rw http.ResponseWriter, r *http.Request) {
 		in, ok := body(rw, r, maxRecording)
@@ -72,6 +106,13 @@ func Handler(w Worker) http.Handler {
 		writeJSON(rw, http.StatusOK, map[string]any{"rows": rows})
 	})
 	return mux
+}
+
+// longer lets one request take up to d to come in and go out.
+func longer(rw http.ResponseWriter, d time.Duration) {
+	rc := http.NewResponseController(rw)
+	_ = rc.SetReadDeadline(time.Now().Add(d))
+	_ = rc.SetWriteDeadline(time.Now().Add(d))
 }
 
 func body(rw http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {

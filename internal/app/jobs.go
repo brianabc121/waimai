@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -184,14 +185,22 @@ var longJobs = []string{"menu_import", "menu_image_read", "translate_menu", "tra
 // transaction. SKIP LOCKED lets several workers pull different jobs; the lease
 // token guards completion so that a worker whose lease expired cannot finish
 // a job another worker re-claimed.
-func (a *App) claimJob(ctx context.Context, long bool) (*claimedJob, error) {
+func (a *App) claimJob(ctx context.Context, lane string) (*claimedJob, error) {
 	var j claimedJob
+	// the quick lane takes every kind the other lanes do not
+	kinds, in := slices.Concat(longJobs, trainingJobs), false
+	switch lane {
+	case laneLong:
+		kinds, in = longJobs, true
+	case laneMedia:
+		kinds, in = trainingJobs, true
+	}
 	err := a.DB.QueryRow(ctx, `UPDATE jobs SET attempts = attempts + 1, lease_token = gen_random_uuid(),
 		locked_until = now() + make_interval(secs => $1)
 		WHERE id = (SELECT id FROM jobs WHERE status='pending' AND run_at <= now()
 			AND (locked_until IS NULL OR locked_until < now()) AND (kind = ANY($3)) = $2
 			ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, kind, payload, attempts, lease_token::text`, a.jobLease().Seconds(), long, longJobs).
+		RETURNING id, kind, payload, attempts, lease_token::text`, a.jobLease().Seconds(), in, kinds).
 		Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts, &j.Token)
 	if isNoRows(err) {
 		return nil, nil
@@ -390,6 +399,15 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		return a.TranslateMenu(ctx, p.BranchID, p.Force)
+	case "training_video", "training_pdf":
+		var p trainingFileJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		if j.Kind == "training_pdf" {
+			return a.runTrainingPDF(ctx, p)
+		}
+		return a.runTrainingVideo(ctx, p)
 	case "translate_platform":
 		a.freshSettings(ctx)
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -400,7 +418,7 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 	}
 }
 
-// RunJobs processes due jobs of both lanes until none are left. External
+// RunJobs processes due jobs of every lane until none are left. External
 // calls happen outside any database transaction.
 func (a *App) RunJobs(ctx context.Context) error {
 	for {
@@ -409,23 +427,39 @@ func (a *App) RunJobs(ctx context.Context) error {
 			return err
 		}
 		m, err := a.runLongJobs(ctx)
-		if err != nil || n+m == 0 {
+		if err != nil {
+			return err
+		}
+		k, err := a.runMediaJobs(ctx)
+		if err != nil || n+m+k == 0 {
 			return err
 		}
 	}
 }
 
+// The lanes of jobs: quick ones, long ones (longJobs), and the training
+// videos and documents (trainingJobs), which take minutes of the media
+// container each.
+const (
+	laneQuick = "quick"
+	laneLong  = "long"
+	laneMedia = "media"
+)
+
 // runJobs runs a turn of the quick lane and reports how many jobs it ran.
-func (a *App) runJobs(ctx context.Context) (int, error) { return a.runLane(ctx, false) }
+func (a *App) runJobs(ctx context.Context) (int, error) { return a.runLane(ctx, laneQuick) }
 
 // runLongJobs runs a turn of the lane of long jobs.
-func (a *App) runLongJobs(ctx context.Context) (int, error) { return a.runLane(ctx, true) }
+func (a *App) runLongJobs(ctx context.Context) (int, error) { return a.runLane(ctx, laneLong) }
 
-func (a *App) runLane(ctx context.Context, long bool) (int, error) {
+// runMediaJobs runs a turn of the lane of training videos and documents.
+func (a *App) runMediaJobs(ctx context.Context) (int, error) { return a.runLane(ctx, laneMedia) }
+
+func (a *App) runLane(ctx context.Context, lane string) (int, error) {
 	n := 0
 	start := time.Now()
 	for ctx.Err() == nil && n < jobBatch && time.Since(start) < jobBatchTime {
-		j, err := a.claimJob(ctx, long)
+		j, err := a.claimJob(ctx, lane)
 		if err != nil {
 			return n, err
 		}

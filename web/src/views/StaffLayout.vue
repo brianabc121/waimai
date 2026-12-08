@@ -22,6 +22,7 @@ import '../voids'
 import '../approve'
 import ApprovePinDialog from './ApprovePinDialog.vue'
 import { pagePerms } from '../perms'
+import '../training'
 import { useShell } from '../shell'
 import { storeChats } from '../chat'
 import { intentName } from '../assist'
@@ -409,6 +410,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         </template>
         <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
         <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" class="navsub" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
+        <router-link to="/merchant/training" class="navsub" data-testid="nav-training">{{ t('trn.nav') }}</router-link>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}</router-link>
         <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
         <router-link v-if="show('/merchant/membership')" to="/merchant/membership" class="navsub" data-testid="nav-membership">{{ t('mbr.nav') }}</router-link>

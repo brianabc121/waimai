@@ -10,10 +10,12 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app/ $(go list ./c
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/media ./cmd/media
 
 # The media container (docs/SECURITY_DESIGN.md Q18): ffmpeg for the voice
-# messages, videos and stickers of the chats, and the reader of .xlsx files.
-# No database, no key, no internet; docker compose build --target media.
+# messages, videos and stickers of the chats and the training videos,
+# poppler for the pages of training PDFs (docs/TRAINING_DESIGN.md §12), and
+# the reader of .xlsx files. No database, no key, no internet; docker compose
+# build --target media. /work is where a large video is turned (TMPDIR).
 FROM alpine:3.24 AS media
-RUN apk add --no-cache ffmpeg && adduser -D -u 10002 media
+RUN apk add --no-cache ffmpeg poppler-utils && adduser -D -u 10002 media && mkdir /work && chown media /work
 COPY --from=build /out/media /usr/local/bin/media
 USER media
 EXPOSE 8090

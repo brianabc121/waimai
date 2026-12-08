@@ -4,7 +4,7 @@
 // "in store" (their stations, the packing counter) and "rider" (deliveries).
 import LangButton from './LangButton.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { locale, pick, setLocale, t } from '../i18n'
 import { currentRole, identities, logout, session, type Identity } from '../session'
 import type { Post } from '../types'
@@ -13,6 +13,7 @@ import WorkStore from './work/WorkStore.vue'
 import MyShifts from './work/MyShifts.vue'
 import MyServiceDay from './work/MyServiceDay.vue'
 import MyCommission from './work/MyCommission.vue'
+import MyLearning from './training/MyLearning.vue'
 import { get } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
@@ -23,6 +24,7 @@ import '../parcel'
 import { loadWorkShifts, workShifts } from '../workShifts'
 
 const router = useRouter()
+const route = useRoute()
 const role = computed(() => currentRole())
 const ids = computed(() => identities())
 const posts = computed(() => role.value?.posts ?? [])
@@ -33,7 +35,9 @@ const identity = ref<Identity>(saved && ids.value.includes(saved) ? saved : ids.
 watch(ids, v => { if (v.length && !v.includes(identity.value)) identity.value = v[0] })
 function become(i: Identity) { identity.value = i; localStorage.setItem(KEY.value, i); sheet.value = false; tab.value = 'tasks' }
 
-const tab = ref<'tasks' | 'done' | 'me'>('tasks')
+// "学习" holds the manuals the person may read (docs/TRAINING_DESIGN.md §8.1)
+const tab = ref<'tasks' | 'done' | 'learn' | 'me'>(route.query.tab === 'learn' ? 'learn' : 'tasks')
+watch(tab, v => router.replace({ query: v === 'learn' ? { tab: 'learn' } : {} }))
 // someone who serves guests (docs/BOOKING_DESIGN.md §10.2) sees "我的今天" first
 const serves = ref(false), svcLeft = ref(0)
 onMounted(async () => { serves.value = !!(await get<{ staff_ids: number[] }>('/work/service-day').catch(() => null))?.staff_ids.length })
@@ -81,9 +85,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <span v-else-if="ids.length" class="idsw solo" data-testid="identity">{{ t('wk.id.' + identity) }}</span>
     </div>
 
-    <div v-if="!ids.length && !serves && !parcelPages.length" class="section stack" data-testid="no-posts">
+    <div v-if="!ids.length && !serves && !parcelPages.length && tab !== 'learn'" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
+      <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
       <button class="btn block" @click="out">{{ t('sign_out') }}</button>
     </div>
@@ -97,10 +102,12 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         </div>
       </div>
       <!-- Both identities stay mounted so each keeps its live stream and its count. -->
-      <WorkStore v-if="ids.includes('store')" v-show="identity === 'store' && tab !== 'me'" :tab="tab === 'done' ? 'done' : 'tasks'"
+      <WorkStore v-if="ids.includes('store')" v-show="identity === 'store' && (tab === 'tasks' || tab === 'done')" :tab="tab === 'done' ? 'done' : 'tasks'"
         :rider-tasks="ids.includes('rider') ? counts.rider : 0" @count="counts.store = $event" @switch="become('rider')" />
-      <WorkRider v-if="ids.includes('rider')" v-show="identity === 'rider' && tab !== 'me'" :tab="tab === 'done' ? 'done' : 'tasks'"
+      <WorkRider v-if="ids.includes('rider')" v-show="identity === 'rider' && (tab === 'tasks' || tab === 'done')" :tab="tab === 'done' ? 'done' : 'tasks'"
         :active="identity === 'rider'" @count="counts.rider = $event" />
+
+      <div v-if="tab === 'learn'" class="section" data-testid="learn"><MyLearning mode="work" /></div>
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <div class="card stack">
@@ -135,6 +142,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <nav class="wk-tabs">
         <button :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft">{{ counts[identity] + svcLeft }}</em></button>
         <button :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
+        <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
         <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}</button>
       </nav>
     </template>

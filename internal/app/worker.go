@@ -173,6 +173,7 @@ func SearchText(q string, n int) string {
 // Tick runs every task that is due once and then reports the heartbeat.
 func (w *Worker) Tick(ctx context.Context) {
 	w.tickLong(ctx)
+	w.tickMedia(ctx)
 	w.tickSlow(ctx)
 	w.tickOrders(ctx)
 }
@@ -181,6 +182,13 @@ func (w *Worker) Tick(ctx context.Context) {
 // assistant's learning), in a loop of its own so that they hold back nothing.
 func (w *Worker) tickLong(ctx context.Context) {
 	w.runTask(ctx, "jobs_long", w.app.runLongJobs)
+}
+
+// tickMedia is the lane of the training videos and documents
+// (docs/TRAINING_DESIGN.md §12.4): one at a time, minutes each, in a loop of
+// their own so that a translation never waits behind a video.
+func (w *Worker) tickMedia(ctx context.Context) {
+	w.runTask(ctx, "jobs_media", w.app.runMediaJobs)
 }
 
 // tickOrders is the fast loop: the order timers (accept timeout, add-on
@@ -304,6 +312,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "geo_check", a.GeoCheckDue)
 		w.runTask(ctx, "parcel_clock", func(ctx context.Context) (int, error) { return 0, a.ParcelClock(ctx) })
 		w.runTask(ctx, "parcel_receivers", func(ctx context.Context) (int, error) { return 0, a.forgetReceivers(ctx) })
+		w.runTask(ctx, "training_clean", a.TrainingClean)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {
@@ -329,7 +338,7 @@ func (w *Worker) Stop() {
 func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded bool) {
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
-	slow, long := make(chan struct{}), make(chan struct{})
+	slow, long, files := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(slow)
 		loop(ctx, w.tickSlow)
@@ -338,9 +347,14 @@ func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded
 		defer close(long)
 		loop(ctx, w.tickLong)
 	}()
+	go func() {
+		defer close(files)
+		loop(ctx, w.tickMedia)
+	}()
 	loop(ctx, w.tickOrders)
 	<-slow
 	<-long
+	<-files
 }
 
 func loop(ctx context.Context, turn func(context.Context)) {

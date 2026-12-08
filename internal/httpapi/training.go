@@ -1,0 +1,274 @@
+package httpapi
+
+import (
+	"bytes"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// Training manuals (docs/TRAINING_DESIGN.md §16.2): the back office's
+// library and editor under the store, the reader's side under /work (the
+// workbench's "学习" and the back office's "我的学习" both), and the files.
+
+var pTraining = need(app.PermTrainingManage)
+
+func (s *Server) trainingRoutes(auth *gin.RouterGroup) {
+	h := trainingHandlers{s}
+	b := "/merchant/branches/:bid/training"
+	auth.GET(b, h.library)
+	auth.POST(b+"/manuals", h.create)
+	auth.GET(b+"/manuals/:id", h.manual)
+	auth.PUT(b+"/manuals/:id", h.save)
+	auth.DELETE(b+"/manuals/:id", h.state("delete"))
+	auth.POST(b+"/manuals/:id/publish", h.publish)
+	auth.POST(b+"/manuals/:id/off", h.state("off"))
+	auth.POST(b+"/manuals/:id/restore", h.state("restore"))
+	auth.POST(b+"/manuals/:id/copy", h.copy)
+	auth.POST(b+"/manuals/:id/files", h.upload)
+	auth.GET(b+"/manuals/:id/views", h.views)
+	auth.GET(b+"/manuals/:id/preview", h.preview)
+	auth.POST(b+"/categories", h.saveCategory)
+	auth.PUT(b+"/categories/:cid", h.saveCategory)
+	auth.DELETE(b+"/categories/:cid", h.deleteCategory)
+	auth.PUT(b+"/settings", h.settings)
+
+	auth.GET("/work/training", h.mine)
+	auth.GET("/work/training/:id", h.read)
+	auth.POST("/work/training/:id/progress", h.note)
+	auth.POST("/work/training/:id/done", h.done)
+	auth.GET("/training/files/:fid", h.file)
+}
+
+type trainingHandlers struct{ s *Server }
+
+// scope checks the person manages manuals in the store. The platform's
+// read-only view of a store sees the list of manuals, never what they say:
+// a store's recipes are its own (§9).
+func (h trainingHandlers) scope(c *gin.Context, content bool) (int64, bool) {
+	bid, ok := branchScope(c, pTraining)
+	if !ok {
+		return 0, false
+	}
+	if content && currentUser(c).RoleIn(bid) == "" {
+		fail(c, app.Err(http.StatusForbidden, "TRAINING_PRIVATE", "the platform does not read a store's training manuals"))
+		return 0, false
+	}
+	return bid, true
+}
+
+func (h trainingHandlers) manualScope(c *gin.Context, content bool) (int64, int64, bool) {
+	bid, ok := h.scope(c, content)
+	if !ok {
+		return 0, 0, false
+	}
+	id, ok := idParam(c, "id")
+	return bid, id, ok
+}
+
+func (h trainingHandlers) library(c *gin.Context) {
+	if bid, ok := h.scope(c, false); ok {
+		l, err := h.s.App.TrainingLibrary(c, currentUser(c), bid, c.Query("trash") == "1")
+		reply(c, l, err)
+	}
+}
+
+func (h trainingHandlers) create(c *gin.Context) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return
+	}
+	var in app.NewTrainingInput
+	if bind(c, &in) {
+		m, err := h.s.App.CreateTrainingManual(c, currentUser(c), bid, in)
+		reply(c, m, err)
+	}
+}
+
+func (h trainingHandlers) manual(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		m, err := h.s.App.TrainingManual(c, currentUser(c), bid, id)
+		reply(c, m, err)
+	}
+}
+
+func (h trainingHandlers) save(c *gin.Context) {
+	bid, id, ok := h.manualScope(c, true)
+	if !ok {
+		return
+	}
+	var in app.TrainingInput
+	if bind(c, &in) {
+		m, err := h.s.App.SaveTrainingManual(c, currentUser(c), bid, id, in)
+		reply(c, m, err)
+	}
+}
+
+func (h trainingHandlers) publish(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		m, err := h.s.App.PublishTrainingManual(c, currentUser(c), bid, id)
+		reply(c, m, err)
+	}
+}
+
+func (h trainingHandlers) state(action string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if bid, id, ok := h.manualScope(c, true); ok {
+			m, err := h.s.App.SetTrainingManualState(c, currentUser(c), bid, id, action)
+			reply(c, m, err)
+		}
+	}
+}
+
+func (h trainingHandlers) copy(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		m, err := h.s.App.CopyTrainingManual(c, currentUser(c), bid, id)
+		reply(c, m, err)
+	}
+}
+
+// upload takes a picture, a video or a PDF: ?kind=image|video|pdf, &name= the
+// file's name, &after= the step a PDF goes after; the file is the body, or
+// was sent to the object store (?upload=).
+func (h trainingHandlers) upload(c *gin.Context) {
+	bid, id, ok := h.manualScope(c, true)
+	if !ok {
+		return
+	}
+	after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
+	actor := uploadActor(c, "staff")
+	actor.Branch = bid
+	up, ok := incoming(c, actor, app.TrainingProxyMax, "a file sent this way is at most 50 MB")
+	if !ok {
+		return
+	}
+	out, err := h.s.App.UploadTrainingFile(c, currentUser(c), bid, id, c.Query("kind"), c.Query("name"), after, up)
+	reply(c, out, err)
+}
+
+func (h trainingHandlers) views(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		v, err := h.s.App.TrainingViews(c, currentUser(c), bid, id)
+		reply(c, gin.H{"views": v}, err)
+	}
+}
+
+func (h trainingHandlers) preview(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		r, err := h.s.App.PreviewTraining(c, currentUser(c), bid, id, c.Query("lang"))
+		reply(c, r, err)
+	}
+}
+
+func (h trainingHandlers) saveCategory(c *gin.Context) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return
+	}
+	var id int64
+	if c.Param("cid") != "" {
+		if id, ok = idParam(c, "cid"); !ok {
+			return
+		}
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if bind(c, &in) {
+		cat, err := h.s.App.SaveTrainingCategory(c, currentUser(c), bid, id, in.Name)
+		reply(c, cat, err)
+	}
+}
+
+func (h trainingHandlers) deleteCategory(c *gin.Context) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "cid"); ok {
+		reply(c, gin.H{"ok": true}, h.s.App.DeleteTrainingCategory(c, currentUser(c), bid, id))
+	}
+}
+
+func (h trainingHandlers) settings(c *gin.Context) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return
+	}
+	var in struct {
+		Watermark bool `json:"watermark"`
+	}
+	if bind(c, &in) {
+		reply(c, gin.H{"watermark": in.Watermark}, h.s.App.SetTrainingWatermark(c, currentUser(c), bid, in.Watermark))
+	}
+}
+
+// ---- the reader ----
+
+func (h trainingHandlers) mine(c *gin.Context) {
+	l, err := h.s.App.MyTraining(c, currentUser(c), c.Query("lang"))
+	reply(c, l, err)
+}
+
+func (h trainingHandlers) read(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		r, err := h.s.App.ReadTraining(c, currentUser(c), id, c.Query("lang"))
+		reply(c, r, err)
+	}
+}
+
+func (h trainingHandlers) note(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.TrainingNote
+	if bind(c, &in) {
+		p, err := h.s.App.NoteTraining(c, currentUser(c), id, in)
+		reply(c, p, err)
+	}
+}
+
+func (h trainingHandlers) done(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		p, err := h.s.App.TrainingDone(c, currentUser(c), id)
+		reply(c, p, err)
+	}
+}
+
+// file answers a file of a manual: the way to it in the object store (good
+// for 5 minutes, a video's for 2 hours), or its bytes, a video's with ranges
+// so that it can be played from anywhere. ?poster=1 asks for a video's still.
+// Nothing keeps it: what may be read changes when a manual is switched off.
+func (h trainingHandlers) file(c *gin.Context) {
+	id, ok := idParam(c, "fid")
+	if !ok {
+		return
+	}
+	f, err := h.s.App.TrainingFile(c, currentUser(c), id, c.Query("poster") == "1")
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	if f.URL != "" {
+		c.Header("Cache-Control", "private, no-store")
+		c.Redirect(http.StatusFound, f.URL)
+		return
+	}
+	c.Header("Cache-Control", "private, max-age=300")
+	c.Header("Content-Type", f.Mime)
+	if f.Mime == "application/pdf" {
+		name := f.Name
+		if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
+			name += ".pdf"
+		}
+		c.Header("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(name))
+	}
+	http.ServeContent(c.Writer, c.Request, "", f.ModTime, bytes.NewReader(f.Data))
+}
