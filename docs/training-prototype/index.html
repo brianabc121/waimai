@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>培训手册效果图</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="training.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 培训手册 · 效果图原型。?s=1..12 每一张图（docs/TRAINING_DESIGN.md）。店名、人名、商品、用量、日期都是示意数据，币种用菲律宾比索举例。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  right: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.6),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  doc: (s = 14) => sv('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>', s, 2),
+  video: (s = 14) => sv('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>', s, 2),
+  steps: (s = 14) => sv('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.4"/><circle cx="4.5" cy="12" r="1.4"/><circle cx="4.5" cy="18" r="1.4"/>', s, 2),
+  book: (s = 14) => sv('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>', s, 2),
+  globe: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>', s, 1.8),
+  eye: (s = 15) => sv('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>', s, 1.9),
+  bell: (s = 15) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>', s, 1.9),
+  dl: (s = 15) => sv('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>', s, 2),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  info: sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 14, 2),
+  warn: sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', 14, 2),
+  star: (s = 14) => sv('<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9L3.5 9.7l5.9-.8z"/>', s, 1.8),
+  shield: (s = 14) => sv('<path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>', s, 2),
+  user: (s = 14) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  spark: (s = 14) => sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>', s, 1.9),
+  upload: (s = 16) => sv('<path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 19.5h14"/>', s, 2),
+  cut: (s = 15) => sv('<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5 20 17M8 16.5 20 7"/>', s, 1.9),
+  drag: sv('<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>', 12, 1.6),
+  timer: (s = 14) => sv('<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 1.5M9.5 3h5"/>', s, 2),
+}
+const sb = (cls = '', t = '14:20') => `<div class="sb ${cls}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, st = '') => `<div class="phone" style="${st}">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const board = (title, lead, inner, st = '') => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p><div class="frames" style="${st}">${inner}</div></div>`
+const ck = (on) => `<span class="ck ${on ? 'on' : ''}">${on ? I.check(12) : ''}</span>`
+const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`
+const fmt = (s) => `<span class="fmt">${s.split('').map(c => `<i class="${c}">${c === 'd' ? I.doc(13) : c === 'v' ? I.video(13) : I.steps(13)}</i>`).join('')}</span>`
+// 水印：页面上叠的一层，不烧进文件（docs/TRAINING_DESIGN.md 第 13 节）
+const wm = (t, sz = '220px 120px', op = '.08') => `<div class="wm" style="background-size:${sz};background-image:url(&quot;data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='220' height='120'><text x='10' y='70' transform='rotate(-24 110 60)' font-family='WenQuanYi Zen Hei,sans-serif' font-size='13' fill='#000' fill-opacity='${op}'>${t}</text></svg>`)}&quot;)"></div>`
+const AV = { 陈: '#7c5a3a', 林: '#c2410c', J: '#2f5f8a', 梅: '#9d4edd', 周: '#0f766e', 王: '#4b5563', 成: '#a16207', M: '#1d4ed8', 郑: '#be123c' }
+const av = (n, t) => `<span class="av2" style="background:${AV[n] || '#888'}">${t || n}</span>`
+
+// 商家后台左侧导航（照 StaffLayout.vue 的顺序，节选）
+function side(on, o = {}) {
+  const role = o.role || '店主'
+  const nav = o.nav || [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工', ['招聘', '培训手册']], ['品牌'], ['设置']]
+  let h = `<aside class="side"><div class="shop">${o.shop || '马卡蒂小馆'}<small>餐饮 · Makati · ${role}</small></div>`
+  for (const [g, subs] of nav) {
+    h += `<div class="it ${g === on ? 'on' : ''}">${g}${g === '培训手册' ? '<span class="nw">新</span>' : ''}</div>`
+    if (subs) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${s === '培训手册' ? '<span class="nw">新</span>' : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const pc = (on, inner, st = '', o = {}) => `<div class="pc" style="${st}">${side(on, o)}<div class="main">${inner}</div></div>`
+const head = (sub, acts = '') => `<div class="ohd"><div><h1>培训手册</h1><p>${sub}</p></div><span class="sp"></span>${acts}</div>`
+const tabs = (on, list = [['手册库', '24'], ['学习进度', ''], ['实操确认', '<span class="rd">3</span>'], ['设置', ''], ['我的学习', '']]) =>
+  `<div class="ox-tabs2">${list.map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n ? (n.startsWith('<') ? n : `<span class="n">${n}</span>`) : ''}</span>`).join('')}</div>`
+
+const S = {}
+
+// ===================== 01 手册库 =====================
+S[1] = () => {
+  const rows = [
+    ['🧋', 'v', '招牌珍珠奶茶 做法卡', 'vs', '视频 4:52 · 7 步', '招牌珍珠奶茶', '<span class="ptag">饮品台</span>7 天内', [4, 5], '12-06', 'ok', '已发布', '<span class="chg">重要更新</span>'],
+    ['🍜', '', '干炒牛河 做法卡', 's', '6 步', '干炒牛河', '<span class="ptag">炒锅</span>7 天内', [2, 3], '12-01', 'ok', '已发布', ''],
+    ['📘', 'd', '新员工入职必读', 'd', 'PDF 12 页', '', '<span class="ptag">新员工</span>入职 3 天内', [9, 11], '11-20', 'ok', '已发布', ''],
+    ['🧼', 'g', '食品安全和保存温度', 's', '9 步', '', '<span class="ptag">所有店内员工</span>12-05 前', [10, 14], '11-28', 'ok', '已发布', '<span class="tpl">平台模板</span>'],
+    ['🔑', 'v', '开店和收店检查', 'vs', '视频 6:20 · 5 步', '', '<span class="ptag r">经理</span><span class="ptag r">接单员</span>14 天内', [3, 4], '11-25', 'ok', '已发布', ''],
+    ['🛵', 'v', '骑手送餐规范', 'v', '视频 4:05', '', '<span class="ptag">骑手</span>7 天内', [3, 3], '05-18', 'warn', '需要复核', ''],
+    ['🍟', 'd', '油炸炉清洁', 'd', 'PDF 4 页', '', '<span class="omuted">选学 · 所有员工能看</span>', null, '11-10', 'ok', '已发布', ''],
+    ['🥭', '', '芒果西米露 做法卡', 's', '5 步', '芒果西米露', '<span class="omuted">发布后自动发给饮品台</span>', null, '今天', 'off', '草稿', ''],
+  ]
+  const tr = rows.map(([e, c, n, f, len, item, to, done, up, st, stt, extra]) => `<tr>
+    <td><div class="row" style="gap:10px"><span class="cov ${c}">${e}</span><div><b>${n}</b> ${extra}<div class="omuted">${len}</div></div></div></td>
+    <td>${fmt(f)}</td>
+    <td>${item ? `<span class="row" style="gap:4px">${I.book(13)}${item}</span>` : '<span class="omuted">—</span>'}</td>
+    <td>${to}</td>
+    <td style="white-space:nowrap">${done ? `<span class="bar2 ${done[0] / done[1] < .75 ? 'warn' : ''}"><i style="width:${Math.round(done[0] / done[1] * 100)}%"></i></span> <span class="num">${done[0]}/${done[1]}</span>` : '<span class="omuted">—</span>'}</td>
+    <td class="num" style="white-space:nowrap">${up}</td>
+    <td><span class="otag ${st}">${stt}</span></td>
+    <td style="white-space:nowrap"><span class="ob sm">编辑</span> <span class="ob sm">⋯</span></td></tr>`).join('')
+  const inner = `${head('给员工看的做法、流程和制度。员工在员工工作台“学习”里看，接单员和经理在这里的“我的学习”里看。',
+    `<span class="ob">${I.star(14)}从模板新建</span><span class="ob pri">${I.plus(14)}新建手册</span>`)}
+  ${tabs('手册库')}
+  <div class="kpis">
+    <div class="kpi"><span>必学完成率</span><b>82%</b><div class="meter"><i style="width:82%"></i></div><em>14 人 · 9 份必学</em></div>
+    <div class="kpi bad"><span>逾期没学完</span><b>3 <small>人</small></b><em>食品安全 2、骑手送餐 1 · <a>提醒</a></em></div>
+    <div class="kpi warn"><span>学完了，等实操确认</span><b>3 <small>人</small></b><em>带教人：陈师傅、老王 · <a>去确认</a></em></div>
+    <div class="kpi"><span>商品手册覆盖</span><b>52 <small>/ 80 件商品</small></b><div class="meter"><i style="width:65%;background:#c9862b"></i></div><em>还有 28 件没有 · <a>去补 ›</a></em></div>
+  </div>
+  <div class="obody">
+    <div class="orail"><div class="h">分类<span>24</span></div>
+      ${[['全部', 24, 1], ['入职必读', 3], ['店规制度', 2], ['食品安全', 4], ['岗位操作', 5], ['设备使用', 2], ['服务话术', 0], ['商品手册', 8]].map(([n, k, on]) => `<div class="c ${on ? 'on' : ''}">${n === '商品手册' ? I.book(13) : ''}${n}<b>${k}</b></div>`).join('')}
+      <div class="c" style="color:var(--o-muted)">${I.plus(13)} 新分类</div>
+      <div class="tip">“商品手册”自动收所有挂在商品上的手册。只有能管理手册的人看得到草稿。</div></div>
+    <div class="ocard" style="padding:10px 12px;overflow:hidden">
+      <div class="otools"><span class="osearch">${I.search(14)}搜手册名、步骤里的字、商品名</span><span class="pill">状态：全部 ${I.chev}</span><span class="pill">必学</span><span class="pill">需要复核 1</span><span class="sp"></span><span class="omuted">已用空间 3.2 GB / 10 GB</span></div>
+      <table class="ot"><tr><th>手册</th><th>格式</th><th>挂的商品</th><th>发给谁（必学）</th><th>学完</th><th>更新</th><th>状态</th><th></th></tr>${tr}</table>
+    </div>
+  </div>`
+  return board('01 · 商家后台“培训手册”：手册库',
+    '左侧“员工”下面新加“培训手册”（和“招聘”并列）。上面四张卡片：必学完成率、逾期、等确认、商品手册覆盖率；格式图标蓝 = 文档、红 = 视频、黄 = 步骤，一份手册可以混着有。',
+    pc('培训手册', inner, 'height:930px;width:1460px'))
+}
+
+// ===================== 02 新建 + 发给谁 =====================
+S[2] = () => {
+  const left = `<div class="dlgw" style="width:640px"><div class="hd"><h2>新建手册</h2><span class="x">${I.x()}</span></div>
+    <div class="bd">
+      <div class="flb">从哪里开始</div>
+      <div class="start3">
+        <div class="o"><span class="ic" style="background:#2f5f8a">${I.doc(22)}</span><b>上传文档</b><p>PDF 或图片。PDF 每一页自动变成一页，可以每页补一句说明</p></div>
+        <div class="o"><span class="ic" style="background:#a02c20">${I.video(22)}</span><b>上传视频</b><p>手机拍的就行，≤ 500 MB、20 分钟。可以边看边打点切成几步</p></div>
+        <div class="o on"><span class="ic" style="background:#c9862b">${I.steps(22)}</span><b>一步一步写</b><p>每一步一张图或一段短视频，加几句说明和关键点</p></div>
+      </div>
+      <div class="flb">模板</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill">空白</span><span class="pill ron">做法卡</span><span class="pill">商品知识</span><span class="pill">服务流程</span><span class="pill">平台模板 8 份 ${I.right(12)}</span></div>
+      <div class="ofield"><label>名称</label><div class="oin">芒果西米露 做法卡</div></div>
+      <div class="ofield"><label>分类</label><div class="oin">商品手册 <span class="sp"></span>${I.chev}</div></div>
+      <div class="ofield"><label>挂到商品</label><div class="oin"><span class="ptag" style="font-size:12.5px;line-height:20px">芒果西米露 ×</span><span class="omuted">再选一件（最多挂 3 份手册 / 件）</span></div></div>
+      <div class="oinfo">${I.info}<span>做法卡会自动带上：商品名做标题、商品图做“成品图”、商品的规格（中杯 / 大杯）做用料表的列。以后还能加视频、文档页，员工看到的都是一页页往下翻。</span></div>
+    </div>
+    <div class="ft"><span class="omuted">先存成草稿，发布前员工看不到</span><span class="sp"></span><span class="ob">取消</span><span class="ob pri">下一步：写内容</span></div></div>`
+
+  const rule = (tag, what, due, extra = '') => `<div class="rule"><span class="k new" style="background:#2b211c">${tag}</span><b>${what}</b>${extra}<span class="sp"></span><span class="oin" style="min-height:28px;padding:2px 8px">${due} ${I.chev}</span><span class="omuted">${I.x(14)}</span></div>`
+  const right = `<div class="dlgw" style="width:660px"><div class="hd"><h2>发给谁</h2><span class="omuted">招牌珍珠奶茶 做法卡</span><span class="x">${I.x()}</span></div>
+    <div class="bd">
+      <div class="flb">谁能看</div>
+      <div class="row" style="gap:18px"><span class="row"><span class="rdo on"></span>所有员工（店里的人都能翻）</span><span class="row"><span class="rdo"></span>只给下面这些人</span></div>
+      <div class="flb">必学（到时间没学完会提醒，学习进度里标红）</div>
+      ${rule('岗位', '饮品台', '发出后 7 天内', '<span class="auto">按商品的出餐工作台自动加</span>')}
+      ${rule('新员工', '以后入职、有饮品台岗位的人', '入职 7 天内')}
+      ${rule('个人', '阿May', '12-12 前')}
+      <div class="row" style="gap:6px"><span class="omuted row" style="white-space:nowrap;gap:3px">${I.plus(13)} 加一条：</span><span class="pill">岗位</span><span class="pill">后台角色</span><span class="pill">个人</span><span class="pill">新员工</span></div>
+      <div class="flb">学完的要求</div>
+      <div class="rule">${sw(true)}<b>小测</b><span class="omuted">3 题 · 及格 80% · 不及格可以重来</span><span class="sp"></span><span class="ob sm">编辑题目</span></div>
+      <div class="rule">${sw(true)}<b>实操确认</b><span class="omuted">带教人现场看一遍，对照 5 个关键点</span><span class="sp"></span><span class="omuted">能确认：店主、经理、陈师傅</span></div>
+      <div class="onote">${I.bell(15)}<span>保存后马上推送给 <b>4 人</b>：小林、Joy、小周、阿May。以后有人加了饮品台岗位或新入职，自动收到。去掉岗位的人不再算必学，学过的记录保留。</span></div>
+    </div>
+    <div class="ft"><span class="sp"></span><span class="ob">取消</span><span class="ob pri">保存并通知</span></div></div>`
+  return board('02 · 新建手册的三个起点；“发给谁”',
+    '左：三个起点存下来都是“一页页的步骤”，以后可以混着加。右：谁能看（默认所有员工）+ 必学规则（岗位 / 后台角色 / 个人 / 新员工，带截止）+ 小测和实操确认开关。商品手册发布时自动带一条“出餐工作台 7 天内”。',
+    col(left, '<span class="tagn">新建</span>选起点和模板；做法卡挂到商品') + col(right, '<span class="tagn">发给谁</span>必学按岗位自动算人，人员变动不用重设'))
+}
+
+// ===================== 03 步骤编辑器 =====================
+S[3] = () => {
+  const st = (n, e, t, on, v, extra = '') => `<div class="s ${on ? 'on' : ''}"><span style="color:#c9b59c">${I.drag}</span><span class="n">${n}</span><span class="th ${v ? 'v' : ''}">${e}</span><span class="grow ell">${t}</span>${extra}</div>`
+  const mini = `<div class="phone" style="width:290px;height:610px;border-width:7px;border-radius:26px">
+    <div class="sb wkc" style="height:22px;font-size:11px">${'<span>14:20</span><span>5G</span>'}</div>
+    <div class="rtop" style="padding:6px 10px"><div class="row" style="gap:6px"><span style="color:#666">${I.back}</span><b class="ell grow" style="font-size:13.5px">招牌珍珠奶茶 做法卡</b><span class="omuted">看原文</span></div>
+      <div class="row" style="gap:6px;font-size:11.5px;color:#6b7280"><span>第 3 / 7 步</span><div class="wprog grow"><i style="width:43%"></i></div></div></div>
+    <div class="wpb" style="background:#fff;padding:8px 10px;gap:7px">
+      <div class="media" style="height:120px;font-size:40px">🧋<span class="pl">▶</span><span class="cap">循环 01:12–01:31</span></div>
+      <b style="font-size:15px">3 加珍珠和茶汤 <span class="chg">新</span></b>
+      <p style="font-size:12.5px;color:#444">先放珍珠再倒茶汤，茶汤沿杯壁倒，不要冲散珍珠。</p>
+      <table class="tbl" style="font-size:11.5px"><tr><th>用料</th><th class="hlc">大杯</th><th>中杯</th></tr><tr><td>珍珠</td><td class="hlc">80 g</td><td>60 g</td></tr><tr><td>红茶汤</td><td class="hlc">300 ml</td><td>220 ml</td></tr></table>
+      <div class="kp" style="font-size:11.5px"><b>关键点</b><span>珍珠出锅超过 4 小时不能用，看桶上的时间贴</span></div>
+      ${wm('员工看到：姓名 · 手机后 4 位', '200px 110px')}
+    </div>
+    <div class="rfoot" style="padding:8px 10px 10px"><span class="wbtn sm">上一步</span><span class="wbtn pri sm">下一步</span></div></div>`
+  const inner = `<div class="row" style="gap:10px"><span class="omuted">${I.back}</span><h1 style="font-size:21px">招牌珍珠奶茶 做法卡</h1><span class="otag warn">草稿 · 已发布 v3，有 1 处改动</span><span class="sp"></span>
+    <span class="ob">${I.globe(15)}多语言</span><span class="ob">${I.eye(15)}预览</span><span class="ob">保存草稿</span><span class="ob pri">发布…</span></div>
+  <div class="omuted" style="margin-top:-6px">做法卡 · 挂在：招牌珍珠奶茶 · 负责人：店主 · 复核：每 6 个月（下次 2027-06-06） · 小测 3 题 · 实操确认 开</div>
+  <div class="ed3">
+    <div class="slist">
+      ${st('★', '🧋', '成品图（标准出品）', 0, 0)}
+      ${st(1, '🥤', '准备杯子和冰', 0, 1)}
+      ${st(2, '⚫', '煮珍珠（4 小时一锅）', 0, 1)}
+      ${st(3, '🫖', '加珍珠和茶汤', 1, 1, '<span class="chg">改</span>')}
+      ${st(4, '🥛', '加奶和果糖', 0, 1)}
+      ${st(5, '🥤', '封口，摇杯 15 下', 0, 1)}
+      ${st(6, '✅', '出杯检查（对 / 错）', 0, 0)}
+      <div class="s" style="border-top:1px solid #eadfce;border-radius:0;margin-top:4px;padding-top:9px"><span class="n" style="background:#efe9ff;color:#5b4b8a">?</span><span class="grow">小测 3 题</span></div>
+      <div class="addst">${I.plus(13)} 加一步</div>
+      <div class="row" style="gap:4px;flex-wrap:wrap;justify-content:center"><span class="ptag">图文</span><span class="ptag">视频片段</span><span class="ptag">文档页</span><span class="ptag">对 / 错</span></div>
+    </div>
+    <div class="edp">
+      <div class="edrow"><label>主图</label><div><div class="media">🫖<span class="pl">▶</span><span class="cap">主视频 01:12–01:31 · 19 秒</span></div>
+        <div class="row" style="gap:6px;margin-top:6px"><span class="ob sm">${I.cut(13)}从主视频选一段</span><span class="ob sm">${I.upload(13)}上传图片 / 视频</span><span class="ob sm">改成对 / 错两张图</span></div></div></div>
+      <div class="edrow"><label>标题</label><div class="oin">加珍珠和茶汤</div></div>
+      <div class="edrow"><label>说明</label><div class="ta">先放珍珠再倒茶汤，茶汤沿杯壁倒，不要冲散珍珠。</div></div>
+      <div class="edrow"><label>关键点</label><div style="display:grid;gap:6px">
+        <div class="kp"><b>关键点</b><span class="grow">珍珠出锅超过 4 小时不能用，看桶上的时间贴</span>${I.x(13)}</div>
+        <div class="kp"><b>关键点</b><span class="grow">茶汤要当班新煮的，降到 60℃ 以下再倒</span>${I.x(13)}</div>
+        <span class="omuted">${I.plus(12)} 加一条 · 实操确认时变成检查项</span></div></div>
+      <div class="edrow"><label>计时</label><div class="row" style="gap:8px">${sw(false)}<span class="omuted">不需要（打开后员工可以点开始倒计时）</span></div></div>
+      <div class="edrow"><label>用料表</label><div><table class="tbl"><tr><th>用料</th><th>大杯</th><th>中杯</th><th></th></tr>
+        <tr><td>珍珠</td><td>80 g</td><td>60 g</td><td class="omuted">${I.x(12)}</td></tr><tr><td>红茶汤</td><td>300 ml <span class="chg">改</span></td><td>220 ml</td><td class="omuted">${I.x(12)}</td></tr></table>
+        <div class="omuted" style="margin-top:4px">${I.plus(12)} 加一行 · 列来自商品规格（中杯 / 大杯），也能自己加</div></div></div>
+      <div class="onote">${I.info}<span>这一步改了用量。发布时选“<b>重要更新</b>”，学过的 4 个人只要重看这一步再点“我学会了”；选“小改”就不打扰任何人。</span></div>
+    </div>
+    <div style="display:grid;gap:6px;justify-items:center;align-content:start"><span class="omuted">员工看到的样子（实时，按员工自己的语言）</span>${mini}</div>
+  </div>`
+  return board('03 · 步骤编辑器：左边步骤、中间编辑、右边手机预览',
+    '一步 = 一个主图（图片 / 动图 / 视频片段 / 文档页 / 对错两张）+ 标题 + 说明 + 关键点 + 可选计时和用料表。用料表的列来自商品规格；关键点会变成实操确认的检查项。“多语言”按钮和全站一样。',
+    pc('培训手册', inner, 'height:860px'))
+}
+
+// ===================== 04 视频打点 + 文档 =====================
+S[4] = () => {
+  const segs = [[0, 13, '1 杯和冰'], [13, 25, '2 珍珠'], [25, 31, '3 茶汤'], [31, 45, '4 加奶'], [45, 56, '5 摇杯'], [56, 100, '6 出杯检查']]
+  const left = `<div class="pc" style="width:760px;height:800px"><div class="main" style="padding:16px 18px">
+    <div class="row"><h1 style="font-size:20px">边看边打点</h1><span class="omuted">招牌珍珠奶茶 做法卡 · 主视频 04:52（已转成 720p）</span></div>
+    <div class="vplayer">🧋<div class="vbar"><span>▶</span><span class="num">01:31 / 04:52</span><span class="sp"></span><span>0.5×</span><span>静音</span></div></div>
+    <div class="tline">${segs.map(([a, b, t], i) => `<div class="tseg ${i === 2 ? 'on' : ''}" style="left:${a}%;width:${b - a}%"><b>${t}</b></div>`).join('')}<div class="head" style="left:31%"></div></div>
+    <div class="row" style="gap:8px"><span class="ob pri">${I.cut(14)}在这里分一步 <span class="kbd" style="margin-left:4px">S</span></span><span class="ob">‹ 后退 1 秒</span><span class="ob">前进 1 秒 ›</span><span class="sp"></span><span class="omuted">拖动金色线能微调</span></div>
+    <table class="ot"><tr><th>#</th><th>片段</th><th>步骤标题</th><th>关键点</th></tr>
+      ${[['1', '00:00–00:38', '准备杯子和冰', 1], ['2', '00:38–01:12', '煮珍珠（4 小时一锅）', 2], ['3', '01:12–01:31', '加珍珠和茶汤', 2], ['4', '01:31–02:11', '加奶和果糖', 1], ['5', '02:11–02:43', '封口，摇杯 15 下', 2], ['6', '02:43–04:52', '出杯检查', 0]].map(([n, t, s, k], i) => `<tr class="${i === 2 ? 'sel' : ''}"><td>${n}</td><td class="num">${t}</td><td><div class="oin" style="min-height:28px;padding:2px 8px">${s}</div></td><td>${k ? `<span class="otag warn">${k} 条</span>` : '<span class="omuted">—</span>'}</td></tr>`).join('')}</table>
+    <div class="oinfo">${I.info}<span>只记开始和结束时间，不重新剪视频。员工看每一步时只循环播这一段，也能点“看完整视频”。</span></div>
+  </div></div>`
+  const right = `<div class="pc" style="width:720px;height:800px"><div class="main" style="padding:16px 18px">
+    <div class="row"><h1 style="font-size:20px">上传文档</h1><span class="omuted">新员工入职必读</span></div>
+    <div class="ocard" style="display:grid;gap:6px;padding:10px 12px"><div class="row"><span class="fmt"><i class="d">${I.doc(13)}</i></span><b>新员工入职必读.pdf</b><span class="omuted">2.4 MB · 12 页</span><span class="sp"></span><span class="otag warn">正在转成页图 8 / 12</span></div>
+      <div class="wprog"><i style="width:66%;background:#2f5f8a"></i></div></div>
+    <div class="pthumbs">${[1, 2, 3, 4, 5, 6, 7, 8].map(p => `<div class="pg"><div class="pp ${p === 8 ? 'busy' : ''}">${p === 8 ? '转换中…' : `<div class="ln" style="width:70%;height:7px;background:#d9cbb7"></div>${'<div class="ln"></div>'.repeat(p % 3 + 5)}<div class="ln" style="width:55%"></div>`}<span class="no">${p}</span></div>${p < 8 ? `<div class="oin ${p === 1 || p === 3 ? '' : 'phd'}">${p === 1 ? '先看这里：一周排班怎么看' : p === 3 ? '仪容仪表：指甲、头发、口罩' : '补一句说明（选填）'}</div>` : ''}</div>`).join('')}</div>
+    <div class="onote">${I.warn}<span>Word、PPT、Excel 不直接收：请在电脑上“另存为 PDF”再上传。原 PDF 保留，店主可以下载，员工不能。</span></div>
+    <div class="oinfo">${I.globe(14)}<span>PDF 里的字不翻译，外国员工看到的是原样。想让他们看懂，点“AI 整理成步骤”把它变成图文步骤，步骤的文字会自动翻译（平台开了 AI 才有这个按钮）。</span></div>
+    <div class="row" style="gap:8px"><span class="ob">${I.spark(14)}AI 整理成步骤</span><span class="sp"></span><span class="ob">再加一页图文</span><span class="ob pri">保存</span></div>
+  </div></div>`
+  return board('04 · 一段长视频切成步骤；上传 PDF 自动转成页',
+    '店主常常一口气拍 5 分钟。播放时按 S 在动作开始处分一步，每段自动成为一步，补上标题和关键点就行。PDF 在 media 容器里每页转一张图，手机上看得快、水印好加。',
+    col(left, '<span class="tagn">视频</span>打点切步骤，不用剪视频') + col(right, '<span class="tagn">文档</span>PDF 转页图，每页可以补一句说明'))
+}
+
+// ===================== 05 学习进度 =====================
+S[5] = () => {
+  const C = {
+    ok: (d) => `<span class="cell ok">✓ ${d}</span>`, ok2: () => `<span class="cell ok2">✓✓ 已确认</span>`, half: (t) => `<span class="cell half">◐ ${t}</span>`,
+    no: () => `<span class="cell no">未开始</span>`, late: (t) => `<span class="cell late">逾期 ${t}</span>`, wait: (s) => `<span class="cell wait ${s ? 'sel' : ''}">等确认</span>`, na: () => `<span class="cell na">不用学</span>`,
+  }
+  const people = [
+    ['陈', '陈师傅', '<span class="ptag">饮品台</span><span class="ptag r">带教人</span>', [C.ok('11-02'), C.ok('11-29'), C.ok2(), C.na(), C.na()]],
+    ['林', '小林', '<span class="ptag">饮品台</span><span class="ptag">打包台</span>', [C.ok('11-20'), C.late('5/9'), C.half('3/7'), C.na(), C.na()]],
+    ['J', 'Joy', '<span class="ptag">饮品台</span>', [C.ok('11-21'), C.ok('12-01'), C.wait(1), C.na(), C.na()]],
+    ['梅', '阿May', '<span class="ptag">饮品台</span><span class="otag new">新</span>', [C.half('8/12'), C.no(), C.no(), C.na(), C.na()]],
+    ['周', '小周', '<span class="ptag r">接单员</span>', [C.half('3/12'), C.late('2/9'), C.na(), C.na(), C.na()]],
+    ['王', '老王', '<span class="ptag">炒锅</span><span class="ptag r">带教人</span>', [C.ok('10-12'), C.ok('11-28'), C.na(), C.ok2(), C.na()]],
+    ['成', '阿成', '<span class="ptag">炒锅</span>', [C.ok('11-05'), C.ok('11-30'), C.na(), C.half('重看 1 步'), C.na()]],
+    ['M', 'Mark', '<span class="ptag">骑手</span>', [C.ok('11-08'), C.ok('12-02'), C.na(), C.na(), C.ok('11-08')]],
+    ['郑', '小郑', '<span class="ptag">骑手</span>', [C.ok('11-15'), C.ok('12-03'), C.na(), C.na(), C.late('0/1')]],
+  ]
+  const cols = [['新员工入职必读', '入职 3 天内'], ['食品安全', '12-05 前'], ['珍珠奶茶 做法卡', '7 天内'], ['干炒牛河 做法卡', '7 天内'], ['骑手送餐规范', '7 天内']]
+  const inner = `${head('看谁学完了、谁逾期、谁等实操确认。点一个格子看这个人这份手册的记录。')}
+  ${tabs('学习进度')}
+  <div class="otools"><span class="pill">马卡蒂小馆 ${I.chev}</span>${['全部岗位', '饮品台', '炒锅', '打包台', '骑手', '接单员'].map((t, i) => `<span class="pill ${i === 0 ? 'on' : ''}">${t}</span>`).join('')}<span class="oseg"><span class="on">按人</span><span>按手册</span></span><span class="sp"></span><span class="ob">${I.bell(14)}提醒没学完的人</span><span class="ob">${I.dl(14)}导出 Excel</span></div>
+  <div class="row" style="gap:12px;align-items:stretch;flex:1;min-height:0">
+    <div class="ocard" style="flex:1;min-width:0;padding:8px 10px">
+      <table class="mx"><tr><th>员工</th>${cols.map(([n, d]) => `<th><b style="color:#2b211c;font-size:12.5px">${n}</b><br>${d}</th>`).join('')}</tr>
+      ${people.map(([a, n, tags, cells]) => `<tr><td><div class="who2">${av(a, a === 'J' ? 'J' : a)}<div><b>${n}</b><div>${tags}</div></div></div></td>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}
+      <tr><td class="omuted">学完</td><td class="num"><b>7/9</b></td><td class="num"><b style="color:#b3261e">6/9</b></td><td class="num"><b>2/4</b></td><td class="num"><b>1/2</b></td><td class="num"><b>1/2</b></td></tr></table>
+      <div class="row" style="gap:10px;margin-top:8px;flex-wrap:wrap;font-size:12px">${C.ok('日期')}学完 ${C.ok2()}学完并确认 ${C.half('3/7')}学到第几步 ${C.wait()}等实操确认 ${C.late('')}过了截止 ${C.na()}</div>
+    </div>
+    <div class="ocard" style="width:340px;flex:none;display:grid;gap:10px;align-content:start">
+      <div class="row">${av('J')}<div><b>Joy · 招牌珍珠奶茶 做法卡</b><div class="omuted">饮品台 · 工作台语言 English</div></div></div>
+      <div class="tl">
+        <div class="e"><i></i><div><p>收到必学（新品自动发给饮品台）</p><small>12-03 10:02 · 12-10 前学完</small></div></div>
+        <div class="e"><i class="ok"></i><div><p>看完 7/7 步，视频 100%</p><small>12-04 · 9 分钟</small></div></div>
+        <div class="e"><i class="ok"></i><div><p>小测 3/3 题，100 分（第 2 次）</p><small>12-04 · 第 1 次 67 分，错在第 2 题</small></div></div>
+        <div class="e"><i class="bad"></i><div><p>实操：还不会 · 陈师傅</p><small>12-05 · “摇杯转圈，奶盖散了”</small></div></div>
+        <div class="e"><i class="ok"></i><div><p>重看第 5 步</p><small>12-06 · 2 分钟</small></div></div>
+        <div class="e"><i class="w"></i><div><p>等实操确认</p><small>带教人：陈师傅、店主、经理</small></div></div>
+      </div>
+      <div class="row" style="gap:8px"><span class="ob pri">去确认</span><span class="ob">${I.bell(14)}提醒</span></div>
+      <div style="border-top:1px solid #eadfce;padding-top:8px"><b style="font-size:13.5px">查看记录</b>
+        <table class="ot" style="margin-top:4px"><tr><td class="num">12-06</td><td>第 5 步</td><td class="r">2 分钟</td></tr><tr><td class="num">12-04</td><td>第 1–7 步</td><td class="r">9 分钟</td></tr><tr><td class="num">12-03</td><td>第 1–3 步</td><td class="r">2 分钟</td></tr></table>
+        <div class="omuted">一人一份手册一天一行，保留 1 年</div></div>
+    </div>
+  </div>`
+  return board('05 · 学习进度：员工 × 必学手册一张表',
+    '格子：✓ 学完、✓✓ 学完并实操确认、◐ 学到第几步、金色等确认、红色逾期、斜纹不用学。阿成那格是“干炒牛河”重要更新后要重看 1 步。右边是 Joy 这一格的记录：小测重考过、第一次实操没过、重看后等确认。',
+    pc('培训手册', inner, 'height:860px;width:1420px'))
+}
+
+// ===================== 06 商品上的手册 =====================
+S[6] = () => {
+  const rows = [['🧋', '招牌珍珠奶茶', '₱140 起', '中杯 / 大杯', 2, '饮品台'], ['🥭', '芒果西米露', '₱150', '—', 1, '饮品台', '草稿'], ['🍜', '干炒牛河', '₱260', '—', 1, '炒锅'], ['🍚', '扬州炒饭', '₱220', '—', 0, '炒锅'], ['🍗', '炸鸡翅（6 只）', '₱240', '—', 0, '油炸炉'], ['🍹', '杨枝甘露', '₱160', '中杯 / 大杯', 0, '饮品台']]
+  const list = `<div class="ohd"><div><h1>商品管理</h1><p>80 件商品 · 52 件有培训手册</p></div></div>
+    <div class="ox-tabs2"><span class="on">商品</span><span>选项模板</span><span>批量导入</span></div>
+    <div class="otools"><span class="osearch" style="max-width:200px">${I.search(14)}搜商品名、编号</span><span class="pill ron">${I.book(13)}培训手册：没有（28）</span><span class="pill">${I.book(13)}有（52）</span><span class="ob sm">批量新建做法卡</span></div>
+    <div class="ocard" style="padding:6px 10px;width:640px"><table class="ot"><tr><th></th><th>商品</th><th>出餐工作台</th><th>培训手册</th></tr>
+    ${rows.map(([e, n, p, s, k, st, dr], i) => `<tr class="${i === 0 ? 'sel' : ''}"><td>${ck(false)}</td><td><div class="row"><span class="cov" style="width:38px;height:30px;font-size:16px">${e}</span><b>${n}</b></div><div class="omuted">${p} · ${s === '—' ? '无规格' : s}</div></td><td><span class="ptag">${st}</span></td><td>${k ? `<span class="row" style="gap:4px;color:#a02c20;font-weight:700">${I.book(14)}${k}${dr ? ' <span class="otag off">草稿</span>' : ''}</span>` : '<span class="omuted">没有 · </span><span style="color:#a02c20;font-weight:600">新建做法卡</span>'}</td></tr>`).join('')}</table></div>`
+  const drawer = `<div style="position:absolute;top:0;right:0;bottom:0;width:500px;background:var(--o-paper);box-shadow:-12px 0 30px rgba(0,0,0,.18);border-left:1px solid var(--o-line);display:flex;flex-direction:column;z-index:5">
+    <div class="row" style="padding:14px 18px;border-bottom:1px solid var(--o-line)"><h2 style="font-size:19px">编辑商品</h2><span class="sp"></span><span class="ob sm">${I.globe(13)}多语言</span>${I.x()}</div>
+    <div style="padding:12px 18px;display:grid;gap:4px;overflow:hidden;flex:1;align-content:start">
+      <div class="ofield"><label>商品名</label><div class="oin">招牌珍珠奶茶</div></div>
+      <div class="ofield"><label>规格</label><div class="oin">中杯 ₱140 · 大杯 ₱160</div></div>
+      <div class="ofield"><label>选项模板</label><div class="oin">甜度 · 冰量</div></div>
+      <div class="ofield"><label>出餐工作台</label><div class="oin">饮品台 <span class="sp"></span>${I.chev}</div></div>
+      <div style="border:1.5px solid var(--red);border-radius:12px;padding:10px 12px;margin-top:8px;display:grid;gap:8px;background:#fffaf6">
+        <div class="row"><b style="font-size:15px">${I.book(15)}</b><b style="font-size:15px">培训手册</b><span class="otag new">新</span><span class="sp"></span><span class="omuted">2 / 3 份</span></div>
+        <div class="rule"><span class="cov v" style="width:40px;height:30px;font-size:16px">🧋</span><div class="grow"><b>招牌珍珠奶茶 做法卡</b><div class="omuted">视频 + 7 步 · 12-06 更新 · 学完 4/5</div></div><span class="ob sm">编辑</span><span class="ob sm">取消关联</span></div>
+        <div class="rule"><span class="cov" style="width:40px;height:30px;font-size:16px">🛍</span><div class="grow"><b>饮品打包方式</b><div class="omuted">3 步 · 共用：12 件饮品</div></div><span class="ob sm">编辑</span><span class="ob sm">取消关联</span></div>
+        <div class="row" style="gap:8px"><span class="ob line">${I.plus(13)}新建做法卡</span><span class="ob">关联已有手册</span></div>
+        <div class="omuted" style="line-height:1.5">做法卡会出现在员工工作台的任务卡、后厨大屏上。新发布的做法卡默认发给“饮品台”的员工，7 天内学完。</div>
+      </div>
+    </div>
+    <div class="row" style="padding:12px 18px;border-top:1px solid var(--o-line);gap:8px"><span class="sp"></span><span class="ob">取消</span><span class="ob pri">保存</span></div></div>`
+  return board('06 · 商品上的培训手册：编辑窗口和商品列表',
+    '商品编辑窗口里“出餐工作台”下面多一块“培训手册”：新建做法卡（自动带商品名、商品图、规格）或关联已有的；一件最多 3 份，一份可以挂几件。列表多一列书本图标，筛选“没有手册”的商品一次补齐。',
+    pc('商品', list + drawer, 'height:760px'))
+}
+
+// ===================== 07 员工工作台：学习 =====================
+S[7] = () => {
+  const learn = phone(`${sb('wkc')}<div class="wkh"><div><b>员工工作台</b><small>小林 · 马卡蒂小馆</small></div><span class="idp">店内 ▾</span></div>
+    <div class="wpb">
+      <div class="wsec">必学 <span class="n">3</span></div>
+      <div class="wcard"><span class="cov v">🧋</span><div class="grow"><div class="t">招牌珍珠奶茶 做法卡 <span class="chg">新品</span></div><div class="m">7 步 · 学到 3/7</div><div class="wprog" style="margin:5px 0 3px"><i style="width:43%"></i></div><div class="due" style="color:#c2410c">12-10 前 · 还剩 2 天</div></div><span class="wbtn pri sm">继续</span></div>
+      <div class="wcard"><span class="cov g">🧼</span><div class="grow"><div class="t">食品安全和保存温度</div><div class="m">9 步 · 学到 5/9</div><div class="due">已过期 3 天</div></div><span class="wbtn pri sm">继续</span></div>
+      <div class="wcard"><span class="cov d">📘</span><div class="grow"><div class="t">饮品台交班清洁</div><div class="m">PDF 3 页 · 没开始</div><div class="m">12-20 前</div></div><span class="wbtn sm">开始</span></div>
+      <div class="wsec">重要更新</div>
+      <div class="wcard"><span class="cov">🛍</span><div class="grow"><div class="t">饮品打包方式</div><div class="m">12-07 更新：改了第 2 步（封口膜换新款）</div></div><span class="wbtn sm">看改了的</span></div>
+      <div class="wsec">全部手册</div>
+      <div class="osearch" style="max-width:none;background:#fff">${I.search(14)}搜手册名、商品名</div>
+      <div class="chips2"><span class="on">全部 24</span><span>商品手册 8</span><span>食品安全 4</span><span>岗位操作 5</span></div>
+      <div class="wcard" style="padding:8px 12px"><span class="fmt"><i class="d">${I.doc(13)}</i></span><div class="grow"><b>油炸炉清洁</b><div class="m">PDF 4 页 · 选学</div></div>${I.right()}</div>
+    </div>
+    <div class="wtabs"><span>任务<em>5</em></span><span>已完成</span><span class="on">学习<em>3</em></span><span>我的</span></div>`)
+  const read = phone(`${sb('wkc')}
+    <div class="rtop"><div class="row" style="gap:8px"><span style="color:#555">${I.back}</span><b class="grow ell">Signature Pearl Milk Tea · Recipe</b><span class="pill" style="font-size:12px;padding:2px 9px">Original</span></div>
+      <div class="row" style="gap:8px;font-size:12px;color:#6b7280"><span>Step 3 of 7</span><div class="wprog grow"><i style="width:43%"></i></div></div></div>
+    <div class="wpb" style="background:#fff;gap:10px">
+      <div class="media" style="height:200px;font-size:70px">🫖<span class="pl">▶</span><span class="cap">Loop 01:12–01:31 · Full video</span></div>
+      <b style="font-size:18px">3 Add pearls and tea</b>
+      <p style="font-size:14px;color:#374151;line-height:1.55">Put the pearls in first, then pour the tea along the side of the cup so the pearls stay together.</p>
+      <div class="chips2"><span class="on">Large</span><span>Medium</span></div>
+      <table class="tbl" style="font-size:14px"><tr><th>Ingredient</th><th class="hlc">Large</th></tr><tr><td>Pearls</td><td class="hlc">80 g</td></tr><tr><td>Black tea</td><td class="hlc">300 ml</td></tr></table>
+      <div class="kp"><b>Key point</b><span>Pearls older than 4 hours can't be used — check the time label on the pot.</span></div>
+      <div class="kp"><b>Key point</b><span>Use tea brewed this shift, cooled below 60°C.</span></div>
+      ${wm('Joy · 4821 · 12-08')}
+    </div>
+    <div class="rfoot"><span class="wbtn">Back</span><span class="wbtn pri">Next</span></div>`)
+  const done = phone(`${sb('wkc')}
+    <div class="rtop"><div class="row" style="gap:8px"><span style="color:#555">${I.back}</span><b class="grow">招牌珍珠奶茶 做法卡</b></div></div>
+    <div class="wpb" style="background:#fff;gap:12px;padding-top:18px">
+      <div style="display:grid;justify-items:center;gap:8px"><span style="width:64px;height:64px;border-radius:50%;background:#15803d;color:#fff;display:grid;place-items:center;box-shadow:0 0 0 8px #dcfce7">${I.check(32)}</span><b style="font-size:20px">学完了</b><span class="omuted" style="font-size:13px">7 步全部看完 · 用时 9 分钟</span></div>
+      <div class="wcard" style="display:grid;gap:6px;align-items:start"><b>小测 3/3 · 100 分</b>
+        ${['珍珠出锅多久以后不能再用？ — 4 小时', '大杯放多少珍珠？ — 80 g', '摇杯怎么摇？ — 上下摇 15 下'].map(q => `<div class="row" style="gap:6px;font-size:13px"><span style="color:#15803d">${I.check(14)}</span><span>${q}</span></div>`).join('')}</div>
+      <div class="kp" style="display:grid;gap:4px"><b>还差一步：实操确认</b><span>找 <b style="color:#5b3f00">陈师傅（饮品台）</b>、店主或经理，当面做一杯。他会对照手册里的 5 个关键点看。</span></div>
+      <div class="omuted" style="font-size:12.5px;text-align:center">确认之前，学习进度里显示“等确认”。做法有重要更新时会再通知你。</div>
+    </div>
+    <div class="rfoot"><span class="wbtn pri">回到学习</span></div>`)
+  return board('07 · 员工工作台：底部多一个“学习”',
+    '左：必学按截止排，逾期标红，“重要更新”只要看改了的步骤。中：Joy 的工作台语言是英文，商家写的中文自动翻成英文，“Original”看原文；视频只循环这一步那一段；满屏淡水印“Joy · 4821”。右：学完、小测过了，等带教人实操确认。',
+    col(learn, '<span class="tagn">学习</span>任务 / 已完成 / 学习 / 我的') + col(read, '<span class="tagn">看手册</span>一屏一步，员工自己的语言') + col(done, '<span class="tagn">学完</span>小测 + 实操确认'))
+}
+
+// ===================== 08 任务卡做法 + 实操确认 =====================
+S[8] = () => {
+  const card = (q, n, spec, m, how, btn = '开始做') => `<div class="wcard"><div class="grow"><div class="t">${q} × ${n}</div>${spec ? `<div class="m" style="color:#c2410c;font-weight:600">${spec}</div>` : ''}<div class="m">${m}</div></div>${how ? `<span class="wbtn how sm">${I.book(13)} 做法</span>` : ''}<span class="wbtn">${btn}</span></div>`
+  const tasks = `${sb('wkc')}<div class="wkh"><div><b>员工工作台</b><small>小林 · 马卡蒂小馆</small></div><span class="idp">店内 ▾</span></div>
+    <div class="wpb"><div class="chips2"><span class="on">全部 5</span><span>饮品台 3</span><span>打包台 2</span></div>
+      ${card(2, '招牌珍珠奶茶', '大杯 · 少冰 · 半糖', '饮品台 · A-0131 外卖 · 已等 3 分钟', 1)}
+      ${card(1, '芒果西米露', '', '饮品台 · 6 号桌 堂食 · 已等 2 分钟', 1)}
+      ${card(1, '杨枝甘露', '中杯 · 正常冰', '饮品台 · A-0132 自取 · 已等 1 分钟', 0)}
+      <div class="wcard"><div class="grow"><div class="t">A-0129 待打包</div><div class="m">5 样已齐 · 外卖</div></div><span class="wbtn">去打包</span></div>
+    </div>`
+  const a = phone(tasks + `<div class="wtabs"><span class="on">任务<em>5</em></span><span>已完成</span><span>学习<em>3</em></span><span>我的</span></div>`)
+  const b = phone(tasks + `<div class="wtabs"><span class="on">任务<em>5</em></span><span>已完成</span><span>学习<em>3</em></span><span>我的</span></div>
+    <div class="dim"></div><div class="sheet"><div class="grab"></div>
+      <div class="row"><b style="font-size:17px">招牌珍珠奶茶 · 做法卡</b><span class="sp"></span><span class="omuted">7 步 · 12-06 更新</span></div>
+      <div class="thisorder">这单：<b>2 杯 · 大杯</b> · 少冰 · 半糖（A-0131）</div>
+      <div class="hero">🧋<span class="cap">标准出品</span></div>
+      <table class="tbl" style="font-size:13.5px"><tr><th>用料</th><th class="hlc">大杯</th><th>中杯</th></tr><tr><td>珍珠</td><td class="hlc">80 g</td><td>60 g</td></tr><tr><td>红茶汤</td><td class="hlc">300 ml</td><td>220 ml</td></tr><tr><td>鲜奶</td><td class="hlc">80 ml</td><td>60 ml</td></tr><tr><td>果糖 · 半糖</td><td class="hlc">15 ml</td><td>10 ml</td></tr></table>
+      <div class="thumbs">${['🥤', '⚫', '🫖', '🥛', '🥤', '✅', '❌'].map((e, i) => `<span>${e}<i>${i + 1}</i></span>`).join('')}</div>
+      <div class="row" style="gap:10px"><span class="wbtn grow" style="text-align:center">看完整手册</span><span class="wbtn pri grow" style="text-align:center">关闭</span></div>
+      ${wm('小林 · 2207 · 12-08')}</div>`)
+  const c = phone(`${sb('wkc')}<div class="wkh"><div><b>员工工作台</b><small>陈师傅 · 马卡蒂小馆 · 带教人</small></div><span class="idp">店内 ▾</span></div>
+    <div class="rtop"><div class="row" style="gap:8px"><span style="color:#555">${I.back}</span><b class="grow">实操确认</b><span class="omuted">待确认 3</span></div></div>
+    <div class="wpb" style="gap:9px">
+      <div class="wcard"><span class="av2" style="background:#2f5f8a;width:38px;height:38px">J</span><div class="grow"><div class="t">Joy · 饮品台</div><div class="m">招牌珍珠奶茶 做法卡 · 12-06 学完 · 小测 100 分</div></div></div>
+      <div class="kp"><b>上次</b><span>12-05 还不会：“摇杯转圈，奶盖散了”（陈师傅）。12-06 重看了第 5 步。</span></div>
+      <div class="wsec">请 Joy 当面做一杯，对照关键点：</div>
+      <div class="wcard" style="display:grid;gap:9px;align-items:start">
+        ${[['珍珠没超过 4 小时（看时间贴）', 1], ['茶汤当班新煮、60℃ 以下', 1], ['大杯珍珠 80 g、茶汤 300 ml', 1], ['封口机绿灯亮了再压', 1], ['上下摇 15 下，不转圈', 1]].map(([t, on]) => `<div class="row" style="gap:9px;font-size:14px">${ck(on)}<span>${t}</span></div>`).join('')}
+      </div>
+      <div class="oin phd" style="min-height:40px">备注（选填，还不会时必填）</div>
+    </div>
+    <div class="rfoot"><span class="wbtn">还不会</span><span class="wbtn ok">${I.check(14)} 会了</span></div>`)
+  return board('08 · 任务卡上的“做法”；带教人手机上实操确认',
+    '左：有手册的商品，任务卡多一个“做法”。中：底部弹出做法卡，这单的规格（大杯）那一列高亮、半糖那一行按半糖写，不用离开任务页。右：陈师傅是饮品台的带教人，检查项就是手册里每一步的关键点。',
+    col(a, '<span class="tagn">任务</span>做哪件就点哪件的“做法”') + col(b, '<span class="tagn">做法卡</span>成品图、用量、步骤缩略图') + col(c, '<span class="tagn">实操确认</span>会了 / 还不会，结果给员工和店主看'))
+}
+
+// ===================== 09 后厨大屏 =====================
+S[9] = () => {
+  const tk = (no, t, lines, sel) => `<div class="ktk"><div class="h">${no}<span>${t}</span></div>${lines.map(([q, n, spec, bk], i) => `<div class="l ${sel && i === 0 ? 'sel' : ''}"><div><b>${q} × ${n}</b>${spec ? `<small>${spec}</small>` : ''}</div>${bk ? `<span class="bkk">做法</span>` : ''}</div>`).join('')}</div>`
+  const inner = `<div class="top"><b>后厨大屏 · 饮品台</b><span>14:21</span><span class="sp"></span><span style="color:#d6d3d1">点商品看做法</span></div>
+    <div class="cols">
+      ${tk('A-0131 外卖', '3 分钟', [[2, '招牌珍珠奶茶', '大杯 · 少冰 · 半糖', 1], [1, '芒果西米露', '', 1]], 1)}
+      ${tk('6 号桌', '2 分钟', [[1, '芒果西米露', '', 1], [2, '柠檬茶', '少甜', 0]])}
+      ${tk('A-0132 自取', '1 分钟', [[1, '杨枝甘露', '中杯', 0]])}
+      ${tk('A-0133 外卖', '刚刚', [[1, '招牌珍珠奶茶', '中杯 · 去冰', 1]])}
+    </div>
+    <div class="dim" style="background:rgba(0,0,0,.35);left:284px"></div>
+    <div class="kmodal"><div class="mh"><b>招牌珍珠奶茶 · 做法卡</b><span class="sp"></span><span class="omuted">30 秒没操作自动关</span><span class="ob" style="font-size:15px">关闭 ${I.x(15)}</span></div>
+      ${wm('马卡蒂小馆 · 后厨大屏', '260px 140px', '.06')}<div class="mb"><div style="display:grid;gap:10px;align-content:start"><span class="thisorder" style="font-size:15px">A-0131 · <b>2 杯 · 大杯</b> · 少冰 · 半糖</span><div class="hero" style="height:170px;font-size:84px">🧋<span class="cap" style="font-size:13px">标准出品</span></div>
+        <table class="tbl" style="font-size:17px"><tr><th>用料</th><th class="hlc">大杯</th><th>中杯</th></tr><tr><td>珍珠</td><td class="hlc">80 g</td><td>60 g</td></tr><tr><td>红茶汤</td><td class="hlc">300 ml</td><td>220 ml</td></tr><tr><td>鲜奶</td><td class="hlc">80 ml</td><td>60 ml</td></tr><tr><td>果糖 · 半糖</td><td class="hlc">15 ml</td><td>10 ml</td></tr><tr><td>冰 · 少冰</td><td class="hlc">120 g</td><td>90 g</td></tr></table></div>
+        <div class="ksteps">${[['🥤', '准备杯子和冰', '少冰 = 正常的六成'], ['⚫', '煮珍珠', '4 小时一锅'], ['🫖', '加珍珠和茶汤', '超过 4 小时不能用'], ['🥛', '加奶和果糖', ''], ['🥤', '封口，摇杯 15 下', '上下摇，不转圈'], ['✅', '出杯检查', '奶盖完整、封口不漏'], ['❌', '常见错误', '珍珠结块、茶汤冲散']].map(([e, t, k], i) => `<div class="st"><div class="im">${e}<i>${i + 1}</i></div><p>${t}</p>${k ? `<div class="kpn">${k}</div>` : ''}</div>`).join('')}</div></div></div>`
+  return board('09 · 后厨大屏：点商品弹出做法卡',
+    '像 Toast、GoTab 那样，在出餐的屏幕上一点就到。用料表高亮这单的规格（大杯），少冰、半糖这些选项也按这单写。后厨大屏是公用屏，水印写店名不写人名。30 秒没动自动关，免得挡住新单。',
+    `<div class="kds">${inner}</div>`)
+}
+
+// ===================== 10 接单员我的学习 =====================
+S[10] = () => {
+  const nav = [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品'], ['配送管理'], ['培训手册'], ['设置']]
+  const item = (fmtc, n, m, due, on) => `<div class="rule" style="${on ? 'border-color:var(--red);background:#fff7f3' : ''}"><span class="fmt">${fmtc}</span><div class="grow"><b>${n}</b><div class="omuted">${m}</div>${due ? `<div class="omuted" style="color:#c2410c;font-weight:600">${due}</div>` : ''}</div></div>`
+  const inner = `${head('店里给你的培训资料。必学的要在日期前学完。')}
+  ${tabs('我的学习', [['我的学习', '']])}
+  <div class="row" style="gap:12px;align-items:stretch;flex:1;min-height:0">
+    <div class="ocard" style="width:330px;flex:none;display:grid;gap:8px;align-content:start">
+      <b>必学 2</b>
+      ${item(`<i class="d">${I.doc(13)}</i>`, '新员工入职必读', 'PDF 12 页 · 看到第 3 页', '12-10 前', 1)}
+      ${item(`<i class="v">${I.video(13)}</i><i class="s">${I.steps(13)}</i>`, '收银和交班点钞', '视频 3:40 · 4 步 · 没开始', '12-12 前')}
+      <b style="margin-top:6px">已学 4</b>
+      ${item(`<i class="s">${I.steps(13)}</i>`, '食品安全和保存温度', '11-30 学完')}
+      ${item(`<i class="v">${I.video(13)}</i>`, '开店和收店检查', '11-26 学完 · 实操已确认')}
+      <span class="osearch" style="max-width:none">${I.search(14)}搜全部手册</span>
+    </div>
+    <div class="ocard" style="flex:1;min-width:0;display:grid;grid-template-rows:auto 1fr auto;gap:10px">
+      <div class="row"><b style="font-size:17px">新员工入职必读</b><span class="omuted">第 3 / 12 页</span><span class="sp"></span><span class="ob sm">‹ 上一页</span><span class="ob sm">下一页 ›</span></div>
+      <div style="background:#efe8dd;border-radius:10px;padding:16px;display:grid;place-items:center;position:relative;overflow:hidden">
+        <div class="pdfp" style="width:520px;height:560px"><h5>三、仪容仪表和个人卫生</h5><div class="omuted" style="margin-bottom:8px">马卡蒂小馆 · 员工守则</div>
+          ${'<div class="ln"></div>'.repeat(4)}<div class="ln" style="width:60%"></div><br>
+          <div style="font-weight:700;font-size:13px;margin:6px 0">1. 头发和帽子</div>${'<div class="ln"></div>'.repeat(3)}<div class="ln" style="width:45%"></div>
+          <div style="font-weight:700;font-size:13px;margin:10px 0 6px">2. 指甲、首饰和口罩</div>${'<div class="ln"></div>'.repeat(4)}<div class="ln" style="width:70%"></div>
+          <div style="font-weight:700;font-size:13px;margin:10px 0 6px">3. 洗手的六个时候</div>${'<div class="ln"></div>'.repeat(3)}</div>
+        ${wm('小周 · 0917 · 12-08', '240px 130px')}
+      </div>
+      <div class="row"><span class="omuted">${I.info} PDF 原样显示，不翻译 · 店主说明：“仪容仪表：指甲、头发、口罩”</span><span class="sp"></span><span class="ob" style="opacity:.5">翻到最后一页才能点“我学会了”</span></div>
+    </div>
+  </div>`
+  return board('10 · 接单员在商家后台看“我的学习”',
+    '接单员默认没有“管理培训手册”权限，所以“培训手册”里只有“我的学习”一个标签；左侧导航里它单独一行（看不到“员工”）。电脑上左边列表、右边大图。整页斜铺淡水印“小周 · 0917 · 12-08”，没有下载按钮。',
+    pc('培训手册', inner, 'height:820px', { role: '接单员', nav }))
+}
+
+// ===================== 11 平台后台 =====================
+S[11] = () => {
+  const aside = `<aside class="side"><div class="shop">河马平台后台<small>平台管理员</small></div>
+    <div class="it">首页</div><div class="gp">商家</div><div class="sub">商户</div><div class="sub on">培训模板<span class="nw">新</span></div><div class="sub">培训空间<span class="nw">新</span></div>
+    ${['顾客服务', '审核', '财务', '余额账本', '对象存储', '密钥设置', '系统'].map(g => `<div class="it">${g}</div>`).join('')}</aside>`
+  const tpl = [['🧼', '洗手和个人卫生', 's', '全部国家', 41, '11-20'], ['🌡', '食品安全和保存温度', 's', '菲律宾 · 泰国 · 柬埔寨', 37, '11-28'], ['🥜', '过敏原', 's', '全部国家', 22, '11-20'], ['🔑', '开店和收店检查', 'vs', '全部国家', 30, '11-25'], ['💵', '收银和交班点钞', 'vs', '全部国家', 26, '11-26'], ['🛵', '骑手送餐规范', 'v', '全部国家', 19, '11-18'], ['🧯', '消防和用电', 'd', '菲律宾', 12, '11-15'], ['💬', '顾客投诉怎么处理', 's', '全部国家', 15, '11-22']]
+  const inner = `<div class="ohd"><div><h1>培训模板</h1><p>平台写的通用手册。商家点“从模板新建”复制一份到自己的手册库，之后各改各的，平台改模板不影响已复制的。</p></div><span class="sp"></span><span class="ob pri">${I.plus(14)}新建模板</span></div>
+  <div class="row" style="gap:12px;align-items:stretch;flex:1;min-height:0">
+    <div class="ocard" style="flex:1;min-width:0;padding:8px 12px">
+      <table class="ot"><tr><th>模板</th><th>格式</th><th>给哪些国家的商家</th><th class="r">复制次数</th><th>更新</th><th>状态</th><th></th></tr>
+      ${tpl.map(([e, n, f, c, k, u]) => `<tr><td><div class="row" style="gap:10px"><span class="cov g" style="width:38px;height:30px;font-size:16px">${e}</span><b>${n}</b></div></td><td>${fmt(f)}</td><td>${c}</td><td class="r num">${k}</td><td class="num">${u}</td><td><span class="otag ok">上架</span></td><td><span class="ob sm">编辑</span></td></tr>`).join('')}</table>
+      <div class="oinfo" style="margin-top:8px">${I.globe(14)}<span>平台用中文写，自动翻成 12 种语言；各国标准不同的（保存温度、消防）按国家分开写。</span></div>
+    </div>
+    <div class="ocard" style="width:400px;flex:none;display:grid;gap:10px;align-content:start">
+      <div class="row"><h3>培训空间</h3><span class="sp"></span><span class="omuted">每商户默认 10 GB</span></div>
+      <div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><span>全平台已用</span><b>186 GB</b><em>312 个商户在用</em></div><div class="kpi"><span>视频转码排队</span><b>2</b><em>平均 3 分钟转好</em></div></div>
+      ${[['鼎泰小厨', 8.6, 'warn'], ['椰风快递', 6.1, ''], ['马卡蒂小馆', 3.2, ''], ['BGC 面馆', 2.4, ''], ['Ayala 茶铺', 1.9, '']].map(([n, g, w]) => `<div style="display:grid;gap:3px"><div class="row"><b>${n}</b><span class="sp"></span><span class="num ${w ? '' : 'omuted'}" style="${w ? 'color:#b45309;font-weight:700' : ''}">${g} / 10 GB</span>${w ? '<span class="ob sm">加空间</span>' : ''}</div><div class="wprog" style="height:6px"><i style="width:${g * 10}%;background:${w ? '#c9862b' : '#a02c20'}"></i></div></div>`).join('')}
+      <div class="onote">${I.info}<span>加空间只是改一个数字，不收钱、不进账。没配对象存储时每商户只有 1 GB、单个视频 50 MB。</span></div>
+    </div>
+  </div>`
+  return board('11 · 平台后台：培训模板和培训空间',
+    '“商家”分组下新加两页。模板先做 8 份，按国家给。空间页看用量排行、给商户加空间、看视频转码排队。商户详情多一行：手册数、必学完成率、空间用量（平台看不到手册内容）。',
+    `<div class="pc" style="height:720px">${aside}<div class="main">${inner}</div></div>`)
+}
+
+// ===================== 12 流程 =====================
+S[12] = () => {
+  const steps = [
+    ['写', [['三个起点', '上传文档、上传视频、一步一步写；存下来都是一页页步骤', 'new'], ['商品手册模板', '做法卡 / 商品知识 / 服务流程（平台通用模板 8 份在第五批）', 'b2'], ['挂到商品', '一份挂几件，一件最多 3 份；带商品名、图、规格；视频打点', 'b2'], ['AI 帮写（默认关）', '文字或 PDF 整理成步骤、出小测题', 'b5']]],
+    ['发', [['谁能看', '默认所有员工；可以只给某些人', 'new'], ['必学规则', '岗位 / 后台角色 / 个人 / 新员工 + 截止、推送提醒', 'b3'], ['新品自动必学', '出餐工作台的员工 7 天内', 'b3'], ['现有：岗位、工作台', '`staff_posts`、`menu_items.station_id`', 'old']]],
+    ['学', [['员工工作台“学习”', '一屏一步、员工自己的语言、离线看文字', 'new'], ['任务卡“做法”、后厨大屏', '这单规格高亮', 'b2'], ['后台“我的学习”', '接单员、经理', 'new'], ['水印、不给下载、查看记录', '停用马上收回', 'new']]],
+    ['确认', [['我学会了', '翻到最后；视频看到 90%', 'new'], ['小测（可选）', '及格 80%，能重来', 'b4'], ['实操确认（可选）', '带教人对照关键点：会了 / 还不会', 'b4'], ['学习进度表', '员工 × 手册、提醒、导出 Excel', 'b3']]],
+    ['更新', [['小改 / 重要更新', '重要更新才让学过的人重看改了的步骤', 'b4'], ['版本历史', '对比、恢复', 'b4'], ['复核提醒', '负责人每 3 / 6 / 12 个月确认还对不对', 'b4'], ['停用', '员工看不到，记录保留', 'new']]],
+  ]
+  const tag = { new: ['k new', '第一批'], b2: ['k b2', '第二批'], b3: ['k b3', '第三批'], b4: ['k b4', '第四批'], b5: ['k b5', '第五批'], old: ['k old', '现有'] }
+  const flow = `<div class="flow5">${steps.map(([h, bxs], i) => `<div class="fs"><div class="hd"><span class="n">${i + 1}</span>${h}</div>${bxs.map(([t, p, k]) => `<div class="bx"><h6><span class="${tag[k][0]}">${tag[k][1]}</span>${t}</h6><p>${p.replace(/`([^`]+)`/g, '<code>$1</code>')}</p></div>`).join('')}</div>`).join('')}</div>`
+  const rules = `<div class="rules">
+    <div class="r"><h6>${I.shield(15)} 防泄露</h6><p>只有本店员工看得到，没有公开链接；整页淡水印（姓名 + 手机后 4 位）；员工端不给下载；记谁看过（保留 1 年）；停用马上看不了，手机缓存清掉。网页挡不住截屏，所以靠“吓阻 + 追得到”。</p></div>
+    <div class="r"><h6>${I.globe(15)} 多语言</h6><p>商家只写一种语言；手册名、步骤、关键点、用料表、小测自动翻成 12 种，员工看自己的语言，“看原文”随时切；视频和 PDF 原样。“多语言”按钮和全站一样。</p></div>
+    <div class="r"><h6>${I.upload(15)} 文件和空间</h6><p>全部放对象存储私有桶；视频在 media 容器转 720p、截封面，签名地址 2 小时；PDF 转页图；每商户免费 10 GB。不收 Word/PPT、不收外部视频链接。不涉及金额和余额。</p></div></div>`
+  return board('12 · 流程：写 → 发 → 学 → 确认 → 更新',
+    '每一格标着第几批做（确认后一批一个 PR）。绿色“现有”是直接用的现有功能。',
+    `<div style="display:grid;justify-items:center">${flow}${rules}</div>`)
+}
+
+document.getElementById('app').innerHTML = (S[new URLSearchParams(location.search).get('s') || '1'] || S[1])()
+</script>
+</body>
+</html>
