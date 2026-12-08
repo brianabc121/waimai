@@ -2,6 +2,7 @@
 // "申请审批" and the workbench's "我的" block share — the shapes the server
 // sends, the words for kinds, states and steps, and how a leave is said.
 import { extend, has, intlTag, t } from './i18n'
+import type { LeaveShift } from './rota'
 
 export type RqKind = 'leave' | 'punch' | 'other'
 export type RqStatus = 'pending' | 'returned' | 'approved' | 'rejected' | 'withdrawn' | 'revoked'
@@ -19,6 +20,8 @@ export interface LeaveLook {
   days: number; work_days: string[]; scheduled: boolean; left: number | null; left_after: number | null; over: number
   eligible: boolean; eligible_on?: string; notice_days: number; ahead: number; notice_short: boolean; blackout: Blackout[]
   proof_needed: boolean; proof_due?: string; recent: number; bookings: LeaveBooking[]
+  // the person's shifts on the rota the leave takes (§6.4)
+  shifts?: LeaveShift[]
 }
 export interface RequestLeave {
   type_id: number; type_code: string; type_name: string; paid: boolean; quota_unit: 'day' | 'hour'; unit: 'day' | 'half' | 'hour'; half: string
