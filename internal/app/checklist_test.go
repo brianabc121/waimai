@@ -328,3 +328,27 @@ func TestChecklistChangeFollows(t *testing.T) {
 		t.Fatalf("deleted: %+v", posts)
 	}
 }
+
+// A checklist written just after midnight is today's: yesterday's time of it,
+// though it would still be open till 02:00, is not made.
+func TestChecklistNotBeforeWritten(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	f := newCkFixture(t)
+	c, err := a.SaveChecklist(ctx, f.owner, f.s.branchID, app.Checklist{Name: "全天巡查", DaysKind: "daily", Anchor: "fixed",
+		StartAt: "00:00", DueMin: 1439, CloseMin: 120, Branches: []int64{f.s.branchID}, Targets: []app.ChecklistTarget{{Kind: "all"}},
+		Items: []app.ChecklistItem{{Name: "巡一圈", Method: "tick"}}})
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE checklists SET created_at=$2 WHERE id=$1`, c.ID, f.at(t, "00:05"))
+	noErr(t, err)
+	f.plan(t, "00:10")
+	var days []string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT COALESCE(array_agg(to_char(day, 'YYYY-MM-DD') ORDER BY day), '{}') FROM checklist_runs
+		WHERE checklist_id=$1`, c.ID).Scan(&days))
+	if len(days) != 1 || days[0] != f.day {
+		t.Fatalf("times made: %v, want only %s", days, f.day)
+	}
+	if d := f.mine(t, f.cook, "00:10"); len(d.Runs) != 1 {
+		t.Fatalf("the workbench shows %d times", len(d.Runs))
+	}
+}

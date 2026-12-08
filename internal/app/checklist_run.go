@@ -232,6 +232,27 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 	}
 	today := b.today(now)
 	days := []time.Time{today.AddDate(0, 0, -1), today}
+	// no times for the days before a checklist was written: one written at
+	// 00:05 is not yesterday's, though yesterday's would be open till 02:00
+	born := map[int64]string{}
+	if len(lists) > 0 {
+		ids := make([]int64, len(lists))
+		for i, c := range lists {
+			ids[i] = c.ID
+		}
+		if err := rowsEach(ctx, a.DB, `SELECT id, created_at FROM checklists WHERE id = ANY($1) AND created_at <= $2`, []any{ids, now},
+			func(r pgx.Rows) error {
+				var id int64
+				var at time.Time
+				if err := r.Scan(&id, &at); err != nil {
+					return err
+				}
+				born[id] = b.today(at).Format("2006-01-02")
+				return nil
+			}); err != nil {
+			return 0, err
+		}
+	}
 	// a day the store is shut makes no times (§6.3)
 	off, err := daysOff(ctx, a.DB, branchID, []string{days[0].Format("2006-01-02"), days[1].Format("2006-01-02")})
 	if err != nil {
@@ -277,7 +298,7 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 		rule := c.rule()
 		for _, day := range days {
 			d := day.Format("2006-01-02")
-			if _, shut := off[d]; shut {
+			if _, shut := off[d]; shut || d < born[c.ID] {
 				continue
 			}
 			for _, sl := range rule.slots(day, b.ckStore) {
