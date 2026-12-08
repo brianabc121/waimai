@@ -191,6 +191,30 @@ func TestPricingCheckSamplesParcel(t *testing.T) {
 	if r.Freight != 134000 || storage != 6000 || res.Totals.Subtotal != 161000 || res.Totals.Total != 151000 {
 		t.Fatalf("S57 again: freight %d storage %d %+v", r.Freight, storage, res.Totals)
 	}
+
+	// S60 (docs/PARCEL_DESIGN.md §21): the S54 lines with the parcel offer
+	// 满 1,200 减 50 and a top-up's no-minimum coupon 50.00. The offer first:
+	// 5,000 × each ÷ 149,000 = 4,228.19 / 167.79 / 134.23 / 67.11 / 402.68,
+	// floored 4,998, the 2 cents to reinforcing and insurance → 4,228, 168,
+	// 134, 67, 403. The coupon over what is left (121,772 / 4,832 / 3,866 /
+	// 1,933 / 11,597 of 144,000): 4,228.19 / 167.78 / 134.24 / 67.12 / 402.67
+	// → the same. Each line 8,456 / 336 / 268 / 134 / 806 (one coupon of
+	// 100.00 gave 8,456 / 336 / 269 / 134 / 805 in S54); to pay 1,390.00.
+	// The transfer not seen, the coupon goes back: 1,490.00 − 50.00 = 1,440.00.
+	res, err = Price(Input{Lines: lines, Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 5000},
+		{Kind: "store_free", Stage: StageOrder, Amount: 5000}}})
+	disc = disc[:0]
+	for _, l := range res.Lines {
+		disc = append(disc, l.Discount)
+	}
+	if err != nil || res.Totals.GoodsDiscount != 10000 || res.Totals.Total != 139000 ||
+		!slices.Equal(disc, []int64{8456, 336, 268, 134, 806}) {
+		t.Fatalf("S60: %+v %v %v", res.Totals, disc, err)
+	}
+	res, err = Price(Input{Lines: lines, Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 5000}}})
+	if err != nil || res.Totals.Total != 144000 {
+		t.Fatalf("S60 the coupon back: %+v %v", res.Totals, err)
+	}
 }
 
 // TestPricingCheckSamplesParcelAftersale is docs/PRICING_CHECK.md §4 S58

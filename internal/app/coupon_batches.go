@@ -85,6 +85,28 @@ func (in *CouponBatchInput) cleanKinds() error {
 	return nil
 }
 
+// storeKinds are the orders a coupon the store gives on its own (a top-up
+// gift, a fan-group coupon) is for: every kind of order the store sells,
+// without service orders for a coupon off the delivery fee (as cleanKinds).
+// A store that sells none of them gives one for goods orders, as before
+// (docs/PARCEL_DESIGN.md §21.3).
+func storeKinds(b *Branch, kind string) []string {
+	out := []string{}
+	if b.SellsGoods() {
+		out = append(out, KindGoods)
+	}
+	if b.SellsServices() && kind != CouponStoreDelivery {
+		out = append(out, KindService)
+	}
+	if b.SellsParcel() {
+		out = append(out, KindParcel)
+	}
+	if len(out) == 0 {
+		out = append(out, KindGoods)
+	}
+	return out
+}
+
 func (in *CouponBatchInput) validate(platform bool) error {
 	in.Name, in.NameEn = strings.TrimSpace(in.Name), strings.TrimSpace(in.NameEn)
 	if platform {

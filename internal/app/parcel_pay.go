@@ -49,7 +49,11 @@ func parcelCoupons(ctx context.Context, q Querier, b *Branch, orderID int64, ids
 	if err != nil {
 		return nil, nil, err
 	}
-	wallet, err := walletFor(ctx, q, m.Phone, b, m.BrandID, false)
+	own, err := ownSiteOrder(ctx, q, orderID)
+	if err != nil {
+		return nil, nil, err
+	}
+	wallet, err := walletFor(ctx, q, m.Phone, b, m.BrandID, own)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -317,6 +321,44 @@ func commitParcel(ctx context.Context, tx pgx.Tx, b *Branch, s *shipRow, couponI
 
 func ptr[T any](v T) *T { return &v }
 
+// unpayParcel undoes commitParcel for a quote whose transfer the store did
+// not see (docs/PARCEL_DESIGN.md §21.1): the quote is unpaid again, as it
+// was before the customer paid. The coupons go back to the customer, the
+// store balance and stored value used on it come back (the existing return
+// and stored_return entries), the promotion's use is given back while the
+// order keeps the promotion it was quoted with (JY9), and the price is
+// worked out again without the coupons. The customer then pays again, with
+// the coupons and balance they choose then; a quote that expired meanwhile
+// has to be quoted again first.
+func unpayParcel(ctx context.Context, tx pgx.Tx, b *Branch, o *lockedOrder, actor Actor) error {
+	if err := moneyEvent(ctx, tx, "parcel_unpay", 0, actor); err != nil {
+		return err
+	}
+	// the use given back and its row gone, so that paying again takes it
+	// anew (one row per order, as switchPromotion does)
+	if err := releasePromotion(ctx, tx, o.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM promotion_redemptions WHERE order_id=$1`, o.ID); err != nil {
+		return err
+	}
+	if err := releaseCoupons(ctx, tx, o.ID); err != nil {
+		return err
+	}
+	if err := giveCreditBack(ctx, tx, o.ID, o.Total, actor, "transfer not seen"); err != nil {
+		return err
+	}
+	p, _, err := parcelCoupons(ctx, tx, b, o.ID, nil)
+	if err != nil {
+		return err
+	}
+	if err := saveMoney(ctx, tx, b, o.ID, p, false); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE parcel_shipments SET committed_at=NULL, pay_claim=NULL WHERE order_id=$1`, o.ID)
+	return err
+}
+
 // paidFromBalance is a quote the balance paid all of (or that came to
 // nothing): paid in advance, waiting to leave.
 func paidFromBalance(ctx context.Context, tx pgx.Tx, s *shipRow, actor Actor) error {
@@ -354,10 +396,11 @@ func (a *App) ConfirmParcelPay(ctx context.Context, branchID, orderID int64, ok 
 			return err
 		}
 		if !ok {
-			if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET pay_claim=NULL WHERE order_id=$1`, orderID); err != nil {
+			b, err := readBranch(ctx, tx, branchID)
+			if err != nil {
 				return err
 			}
-			if err := bump(ctx, tx, orderID); err != nil {
+			if err := unpayParcel(ctx, tx, b, o, actor); err != nil {
 				return err
 			}
 			if err := parcelEvent(ctx, tx, branchID, "order", orderID, "note", "transfer_not_seen", actor); err != nil {

@@ -6,7 +6,7 @@ import type { PayChannel } from './types'
 extend({
   'ck.tab_delivery': ['外卖活动', 'Delivery offers'],
   'ck.tab_dine': ['堂食活动', 'Dine-in offers'],
-  'ck.tab_coupons': ['优惠券（外卖）', 'Coupons (delivery)'],
+  'ck.tab_coupons': ['优惠券', 'Coupons'],
   'ck.new_dine': ['新建堂食活动', 'New dine-in promotion'],
   'ck.delivery_hint': ['外卖活动只用于外卖和自取订单，不会减堂食账单。', 'Delivery offers apply to delivery and pickup orders only, never to dine-in bills.'],
   'ck.dine_hint': ['堂食活动只减堂食账单（店员开台、顾客扫码点单），不会出现在外卖店铺页，外卖活动也不会减堂食账单。一张账单最多用一个活动，自动挑省得最多的；名额在结账时才扣。',

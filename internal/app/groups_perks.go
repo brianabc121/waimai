@@ -226,9 +226,9 @@ func (a *App) SaveGroupGift(ctx context.Context, branchID int64, u *User, in Gro
 			return nil
 		case isNoRows(err):
 			if err := tx.QueryRow(ctx, `INSERT INTO coupon_batches (issuer, branch_id, brand_id, kind, source, join_gift, name, name_en, currency,
-					value, threshold, valid_days, total_quota, per_customer)
-				VALUES ('store',$1,$2,$3,'group',true,'粉丝群进群礼','Fan group welcome gift',$4,$5,$6,$7,$8,1) RETURNING id`,
-				branchID, br.ID, in.Kind, b.Currency, in.Value, in.Threshold, in.ValidDays, in.Total).Scan(&id); err != nil {
+					value, threshold, valid_days, total_quota, per_customer, order_kinds)
+				VALUES ('store',$1,$2,$3,'group',true,'粉丝群进群礼','Fan group welcome gift',$4,$5,$6,$7,$8,1,$9) RETURNING id`,
+				branchID, br.ID, in.Kind, b.Currency, in.Value, in.Threshold, in.ValidDays, in.Total, storeKinds(b, in.Kind)).Scan(&id); err != nil {
 				return err
 			}
 		case err != nil:
@@ -242,7 +242,8 @@ func (a *App) SaveGroupGift(ctx context.Context, branchID int64, u *User, in Gro
 				return ErrValidation("the number cannot be lower than what was already given out")
 			}
 			if _, err := tx.Exec(ctx, `UPDATE coupon_batches SET kind=$2, value=$3, threshold=$4, valid_days=$5, total_quota=$6,
-				status='active', updated_at=now() WHERE id=$1`, id, in.Kind, in.Value, in.Threshold, in.ValidDays, in.Total); err != nil {
+				order_kinds=$7, status='active', updated_at=now() WHERE id=$1`, id, in.Kind, in.Value, in.Threshold, in.ValidDays,
+				in.Total, storeKinds(b, in.Kind)); err != nil {
 				return err
 			}
 		}
@@ -683,9 +684,9 @@ func (a *App) SendGroupPerk(ctx context.Context, branchID int64, u *User, in Gro
 			}
 			var id int64
 			if err := tx.QueryRow(ctx, `INSERT INTO coupon_batches (issuer, branch_id, brand_id, kind, source, name, name_en, currency, value,
-					threshold, valid_days, total_quota, per_customer, starts_at)
-				VALUES ('store',$1,$2,$3,'group',$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, branchID, br.ID, c.Kind, name, nameEn,
-				b.Currency, c.Value, c.Threshold, c.ValidDays, c.Total, c.PerCustomer, starts).Scan(&id); err != nil {
+					threshold, valid_days, total_quota, per_customer, starts_at, order_kinds)
+				VALUES ('store',$1,$2,$3,'group',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, branchID, br.ID, c.Kind, name, nameEn,
+				b.Currency, c.Value, c.Threshold, c.ValidDays, c.Total, c.PerCustomer, starts, storeKinds(b, c.Kind)).Scan(&id); err != nil {
 				return err
 			}
 			batch = &id
