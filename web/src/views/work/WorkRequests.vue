@@ -91,7 +91,7 @@ async function shoot(e: Event) {
   if (!f || !r) return
   void act(async () => {
     const stamp = new Date().toLocaleString()
-    const photo = await watermark(f, [`${r.branch_name} · ${session.user?.display_name ?? ''}`, `${stamp} · ${r.no}`])
+    const { photo } = await watermark(f, [`${r.branch_name} · ${session.user?.display_name ?? ''}`, `${stamp} · ${r.no}`])
     await sendFile(`/work/requests/${r.id}/files`, 'staff_proof', photo)
   })
 }
