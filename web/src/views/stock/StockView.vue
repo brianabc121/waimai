@@ -8,17 +8,19 @@ import { del, get, post, put } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
-  type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview } from '../../stock'
+  type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview, type Waste } from '../../stock'
 import StockItemForm from './StockItemForm.vue'
 import ReceiveForm from './ReceiveForm.vue'
 import OpeningSheet from './OpeningSheet.vue'
 import CountRun from './CountRun.vue'
 import CountReview from './CountReview.vue'
 import CountSheetForm from './CountSheetForm.vue'
+import WasteForm from './WasteForm.vue'
+import WastePanel from './WastePanel.vue'
 import '../../officeStrings'
 import '../../stockForce'
 
-const props = defineProps<{ tab?: 'home' | 'receive' | 'count' | 'moves' | 'settings' }>()
+const props = defineProps<{ tab?: 'home' | 'receive' | 'count' | 'waste' | 'moves' | 'settings' }>()
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
@@ -26,7 +28,7 @@ const route = useRoute()
 const router = useRouter()
 const tab = computed(() => props.tab ?? 'home')
 const manage = computed(() => can('inventory.manage'))
-const TABS = ['home', 'receive', 'count', 'moves', 'settings'] as const
+const TABS = ['home', 'receive', 'count', 'waste', 'moves', 'settings'] as const
 const go = (x: string) => router.push(x === 'home' ? '/merchant/stock' : '/merchant/stock/' + x)
 
 const ov = ref<StockOverview | null>(null)
@@ -146,6 +148,16 @@ async function countDone(v: StockCount, msg?: string) {
 }
 const countPill = (s: string) => s === 'submitted' ? 'warn' : s === 'posted' ? 'ok' : s === 'voided' ? 'bad' : 'info'
 
+// ---- waste (§11) ----
+const wasting = ref(false)
+const wpanel = ref<InstanceType<typeof WastePanel> | null>(null)
+async function wasted(w: Waste) {
+  wasting.value = false
+  notice.value = t(w.status === 'waiting' ? 'kc.ws.waiting_sent' : 'kc.ws.posted', { no: w.no })
+  wpanel.value?.quiet()
+  await Promise.all([load(), wpanel.value?.load()])
+}
+
 // ---- moves ----
 const moves = ref<StockMove[]>([])
 const kind = ref('')
@@ -169,19 +181,23 @@ function movesOf(x: StockItem) { mvItem.value = x.id; void router.push('/merchan
 const set = ref<InventorySettings>({ enabled: false, left_hint: 5, takeout_extras: [] })
 // a count's line past this is red (§10): its worth in the store's money, its share in %
 const countAmount = ref('')
+// a write-off over this waits for a manager (§11), in the store's money
+const wasteApprove = ref('')
 // what every takeout order takes once (a bag, a set of cutlery), §5.4
 const extras = ref<{ stock_item_id: number; qty: string }[]>([])
 watch(() => ov.value?.settings, s => {
   if (!s) return
   set.value = { ...s }
   countAmount.value = s.count_amount != null ? String(s.count_amount / 100) : ''
+  wasteApprove.value = s.waste_approve != null ? String(s.waste_approve / 100) : ''
   extras.value = (s.takeout_extras ?? []).map(x => ({ stock_item_id: x.stock_item_id, qty: qtyNum(x.qty) }))
 }, { immediate: true })
 const extraPicks = computed(() => (ov.value?.items ?? []).filter(x => !x.for_item))
 const unitOf = (id: number) => ov.value?.items.find(x => x.id === id)?.unit ?? ''
 async function saveSettings() {
   const body = { ...set.value, takeout_extras: extras.value.filter(x => x.stock_item_id && Number(x.qty) > 0)
-    .map(x => ({ stock_item_id: x.stock_item_id, qty: toMilli(x.qty) })), count_amount: toMinor(countAmount.value) }
+    .map(x => ({ stock_item_id: x.stock_item_id, qty: toMilli(x.qty) })), count_amount: toMinor(countAmount.value),
+    waste_approve: toMinor(wasteApprove.value) }
   try { await put(`${base}/stock/settings`, body); notice.value = t('kc.set.saved'); await load() } catch (e) { error.value = stockError(e) }
 }
 const newCat = ref('')
@@ -209,6 +225,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
           <button v-if="tab === 'receive' || tab === 'home'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
           <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
           <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
+          <button v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; notice = ''">＋ {{ t('kc.ws.new') }}</button>
         </div>
       </div>
       <nav class="ox-tabs">
@@ -362,6 +379,10 @@ async function drop(kind: 'categories' | 'places', id: number) {
         </div>
       </template>
 
+      <!-- waste -->
+      <WastePanel v-else-if="tab === 'waste' && ov?.settings.enabled" ref="wpanel" :base="base" :cur="cur" :manage="manage"
+        :limit="ov.settings.waste_approve ?? null" @changed="notice = ''; load()" />
+
       <!-- moves -->
       <template v-else-if="tab === 'moves'">
         <div class="ox-tools">
@@ -426,6 +447,12 @@ async function drop(kind: 'categories' | 'places', id: number) {
             </div>
             <small class="muted">{{ t('kc.set.count_hint') }}</small>
           </fieldset>
+          <fieldset class="xbox" data-testid="stock-set-waste">
+            <legend>{{ t('kc.set.waste') }}</legend>
+            <label class="field"><span>{{ t('kc.set.waste_approve') }}</span>
+              <input v-model="wasteApprove" type="number" min="0" step="any" :disabled="!manage" data-testid="stock-set-waste-approve" /></label>
+            <small class="muted">{{ t('kc.set.waste_hint') }}</small>
+          </fieldset>
           <div v-if="manage"><button class="btn primary" data-testid="stock-set-save" @click="saveSettings">{{ t('save') }}</button></div>
         </section>
         <section class="ox-panel stack" data-testid="stock-cats">
@@ -454,6 +481,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <OpeningSheet v-if="opening" :base="base" :cur="cur" @close="opening = false" @done="opened" />
       <CountSheetForm v-if="(sheetEdit || sheetNew) && ov" :base="base" :sheet="sheetEdit" :overview="ov" :people="people" :abc="abc"
         @close="sheetEdit = null; sheetNew = false" @saved="sheetSaved" />
+      <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" @close="wasting = false" @done="wasted" />
       <CountRun v-if="running" :base="base" :id="running" @close="running = 0; loadCounts()" @done="v => countDone(v)" />
       <CountReview v-if="reviewing" :base="base" :id="reviewing" :cur="cur" :people="people" @close="reviewing = 0"
         @done="(v, m) => countDone(v, m)" @count="running = reviewing; reviewing = 0" />

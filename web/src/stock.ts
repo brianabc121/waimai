@@ -32,6 +32,8 @@ export interface InventorySettings {
   enabled: boolean; enabled_at?: string; left_hint: number; takeout_extras: StockPart[]
   // a count's line past this is marked (§10): its worth in cents, or its share of the book in %
   count_amount?: number; count_pct?: number
+  // a waste worth more than this (cents) waits for a manager (§11); 0 none
+  waste_approve?: number
 }
 export interface StockSoldOut { item_id: number; name: string; why: string; options?: string[] }
 export interface StockOverview {
@@ -117,7 +119,8 @@ export function scanned(items: StockItem[], code: string): { item: StockItem; un
   return null
 }
 
-export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss'] as const
+export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss',
+  'waste', 'waste_back'] as const
 
 // ---- counts (§10) ----
 export type CountStatus = 'counting' | 'submitted' | 'posted' | 'voided'
@@ -185,6 +188,36 @@ export function joinCount(l: { unit: string; units: StockUnit[] }, boxes: Record
 export const signedQty = (q: number, unit: string) => (q > 0 ? '+' : q < 0 ? '−' : '') + qtyText(Math.abs(q), unit)
 // a share in tenths of a percent: −186 → "−18.6%"
 export const pctText = (p: number) => (p > 0 ? '+' : p < 0 ? '−' : '') + (Math.abs(p) / 10).toFixed(1).replace(/\.0$/, '') + '%'
+
+// ---- waste (§11) ----
+export interface WasteReason { id: number; code: string; name: string; photo: boolean; wasted: boolean; archived: boolean }
+// a built-in reason in the reader's language unless renamed; 退货损耗 is "void"
+export const reasonName = (r: { code: string; name: string }) => r.name || t('kc.ws.r.' + (r.code || 'other'))
+export type WasteStatus = 'waiting' | 'rejected' | 'posted' | 'voided'
+export interface Waste {
+  id: number; no: string; status: WasteStatus; reason: WasteReason; item_name: string; portions: number | null
+  note: string; reject_note: string; total: number | null; by: string; mine: boolean; created_at: string
+  posted_at?: string; posted_by: string; voided_at?: string; voided_by: string; undo_until?: string
+  photos: number[]; lines: StockDocLine[]
+}
+export interface VoidWaste { void_id: number; order_no: string; name: string; qty: number; at: string; amount: number | null; by: string }
+export interface WasteList { wastes: Waste[]; voids: VoidWaste[]; waiting: number }
+export interface WastePreview { item_name: string; lines: StockDocLine[]; total: number | null; wait: boolean; limit: number | null }
+export interface WasteChoice { id: number; name: string; group: string; spec: boolean; template_id: number }
+export interface WasteProduct { id: number; name: string; mode: string; choices: WasteChoice[] }
+export interface WasteReport {
+  from: string; from_day: string; days: number; total: number | null; last_total: number | null; purchases: number | null
+  waiting: number; waiting_amount: number | null; voids: number; void_amount: number | null
+  reasons: { reason: WasteReason; n: number; amount: number | null }[]
+  items: { stock_item_id: number; name: string; unit: string; qty: number; amount: number | null }[]
+  people: { name: string; n: number; amount: number | null }[]
+}
+// what a waste is: the product and its portions, or its stock items
+export function wasteWhat(w: { item_name: string; portions: number | null; lines: StockDocLine[] }): string {
+  if (w.item_name) return `${w.item_name} × ${w.portions ?? 1}`
+  const names = w.lines.map(l => `${l.name} ${qtyText(l.unit_qty, l.unit_name)}`)
+  return names.length > 2 ? names.slice(0, 2).join('、') + '…' : names.join('、')
+}
 
 extend({
   'kc.nav': ['库存', 'Stock'],
@@ -528,4 +561,104 @@ extend({
   // the workbench
   'kc.wk.count': ['盘点', 'Count'],
   'kc.wk.count_none': ['没有分给你的盘点表', 'No count sheets for you'],
+  // waste (§11)
+  'kc.n.waste': ['损耗', 'Waste'],
+  'kc.mv.waste': ['报损', 'Written off'],
+  'kc.mv.waste_back': ['报损撤销', 'Write-off undone'],
+  'kc.ws.new': ['报损', 'Write off'],
+  'kc.ws.r.expired': ['过期', 'Expired'],
+  'kc.ws.r.spoiled': ['变质', 'Gone off'],
+  'kc.ws.r.botched': ['做坏了', 'Made wrong'],
+  'kc.ws.r.spilled': ['掉了洒了', 'Dropped or spilled'],
+  'kc.ws.r.staff_meal': ['员工餐', 'Staff meal'],
+  'kc.ws.r.tasting': ['试吃送人', 'Tasting or given away'],
+  'kc.ws.r.use': ['领用', 'Used up (supplies)'],
+  'kc.ws.r.other': ['其他', 'Other'],
+  'kc.ws.r.void': ['退货损耗', 'Returned after made'],
+  'kc.ws.mode.stock': ['库存品', 'Stock items'],
+  'kc.ws.mode.item': ['商品（按配方展开）', 'Product (by its recipe)'],
+  'kc.ws.pick_item': ['选商品', 'Choose a product'],
+  'kc.ws.portions': ['份数', 'Portions'],
+  'kc.ws.no_products': ['还没有扣库存的商品', 'No product takes from stock yet'],
+  'kc.ws.takes': ['展开扣：{list}', 'Takes: {list}'],
+  'kc.ws.reason': ['原因', 'Reason'],
+  'kc.ws.photo': ['照片', 'Photo'],
+  'kc.ws.photo_must': ['这个原因必须拍照', 'This reason needs a photo'],
+  'kc.ws.photo_may': ['可以不拍；{names}必须拍', 'Optional; {names} need one'],
+  'kc.ws.photo_add': ['拍照', 'Take a photo'],
+  'kc.ws.note': ['说明', 'Note'],
+  'kc.ws.note_ph': ['怎么回事，比如“摇杯时盖子没盖紧，洒了一半”', 'What happened, e.g. “the lid came off while shaking”'],
+  'kc.ws.cost': ['成本', 'Cost'],
+  'kc.ws.limit': ['{amount} 以下直接生效；超过 {amount} 要经理批，批之前账面不减', 'Up to {amount} it counts at once; above, a manager approves it first and the book waits'],
+  'kc.ws.limit_off': ['报了就生效', 'It counts at once'],
+  'kc.ws.wait': ['金额超过店里设的线，要经理批了才生效', 'It is over the store’s line: it counts once a manager approves'],
+  'kc.ws.no_cost': ['金额只有店主和看成本的人看得到', 'Only who may see costs sees amounts'],
+  'kc.ws.post': ['确认报损', 'Write it off'],
+  'kc.ws.posted': ['{no} 已报损', '{no} written off'],
+  'kc.ws.waiting_sent': ['{no} 已交给经理批', '{no} sent for approval'],
+  'kc.ws.need_line': ['先选库存品、写数量', 'Choose a stock item and how many first'],
+  'kc.ws.need_reason': ['先选原因', 'Choose a reason first'],
+  'kc.ws.st.waiting': ['待批', 'Waiting'],
+  'kc.ws.st.rejected': ['驳回', 'Sent back'],
+  'kc.ws.st.posted': ['已生效', 'Counted'],
+  'kc.ws.st.voided': ['已撤销', 'Undone'],
+  'kc.ws.tab.list': ['报损单', 'Write-offs'],
+  'kc.ws.tab.reasons': ['原因设置', 'Reasons'],
+  'kc.ws.week': ['本周损耗（{n} 天）', 'This week ({n} days)'],
+  'kc.ws.last_week': ['上周（7 天）', 'Last week (7 days)'],
+  'kc.ws.of_buys': ['占进货 {pct}（本周进货 {amount}）', '{pct} of goods in ({amount} this week)'],
+  'kc.ws.no_buys': ['本周还没有进货', 'No goods in this week'],
+  'kc.ws.daily': ['日均 {last} · 本周日均 {now}', '{last} a day · this week {now} a day'],
+  'kc.ws.high': ['偏高', 'High'],
+  'kc.ws.waiting_n': ['待批', 'Waiting'],
+  'kc.ws.waiting_amt': ['{amount} · 批了才算', '{amount} · counts once approved'],
+  'kc.ws.voids': ['退货损耗', 'Returned after made'],
+  'kc.ws.voids_n': ['{n} 份', '{n} portions'],
+  'kc.ws.voids_hint': ['系统自动', 'Automatic'],
+  'kc.ws.by_reason': ['按原因', 'By reason'],
+  'kc.ws.week_from': ['本周 {from} 起', 'This week from {from}'],
+  'kc.ws.sum': ['合计', 'Total'],
+  'kc.ws.grey_note': ['紫色的“退货损耗”是系统自动记的：订单退货里已经做了的。员工餐、试吃送人、领用是灰色，算损耗但不算“浪费”。', 'The purple “returned after made” comes by itself from voids of things already made. Staff meals, tastings and supplies used are grey: stock gone, but not food wasted.'],
+  'kc.ws.by_item': ['按库存品（前 5）', 'By stock item (top 5)'],
+  'kc.ws.by_person': ['按人', 'By person'],
+  'kc.ws.n_docs': ['{n} 张', '{n}'],
+  'kc.ws.none': ['还没有报损', 'Nothing written off yet'],
+  'kc.ws.none_week': ['本周还没有损耗', 'No waste this week'],
+  'kc.ws.col.what': ['东西', 'What'],
+  'kc.ws.col.reason': ['原因', 'Reason'],
+  'kc.ws.col.cost': ['成本', 'Cost'],
+  'kc.ws.wait_you': ['等你批 · {no}', 'Waiting for you · {no}'],
+  'kc.ws.over': ['超过 {amount}', 'Over {amount}'],
+  'kc.ws.wait_note': ['批之前不生效：账面、损耗报表都还没算这一笔。驳回要写原因，报的人手机上能看到。', 'Until approved it does not count: not in the book, not in the report. Say why when sending it back; whoever wrote it sees it on their phone.'],
+  'kc.ws.approve': ['批准', 'Approve'],
+  'kc.ws.reject': ['驳回', 'Send back'],
+  'kc.ws.reject_why': ['驳回的原因（报的人会看到）', 'Why (whoever wrote it will see this)'],
+  'kc.ws.approved': ['{no} 已批准', '{no} approved'],
+  'kc.ws.rejected': ['{no} 已驳回', '{no} sent back'],
+  'kc.ws.drop': ['撤回', 'Take back'],
+  'kc.ws.dropped': ['{no} 已撤回', '{no} taken back'],
+  'kc.ws.undo': ['撤销', 'Undo'],
+  'kc.ws.undo_confirm': ['撤销 {no}？东西按报损时的金额回到账面', 'Undo {no}? The goods come back to the book at what they went out at'],
+  'kc.ws.undone': ['{no} 已撤销', '{no} undone'],
+  'kc.ws.undo_until': ['{when} 前可撤销', 'Can be undone until {when}'],
+  'kc.ws.decided': ['{name} 批', 'Approved by {name}'],
+  'kc.ws.back_by': ['{name} 驳回：{note}', 'Sent back by {name}: {note}'],
+  'kc.ws.order': ['订单 {no}', 'Order {no}'],
+  'kc.ws.rs.must_photo': ['必须拍照', 'Photo needed'],
+  'kc.ws.rs.wasted': ['算浪费', 'Food wasted'],
+  'kc.ws.rs.hint': ['可以改名、加新的；“退货损耗”是系统的，不能改。买赠送出去的算“赠送成本”，不算损耗。', 'Rename or add reasons; “returned after made” is the system’s own. Gifts of buy-and-get offers are a cost of giving, not waste.'],
+  'kc.ws.rs.add': ['添加原因', 'Add a reason'],
+  'kc.ws.rs.name_ph': ['比如“停电”', 'e.g. “power cut”'],
+  'kc.ws.rs.saved': ['原因已保存', 'Reason saved'],
+  'kc.set.waste': ['报损要经理批的线', 'When a write-off needs a manager'],
+  'kc.set.waste_approve': ['单张超过多少钱', 'A write-off over'],
+  'kc.set.waste_hint': ['不能管库存的人报的、超过这个金额的报损单，经理批了才生效；设 0 都直接生效', 'Write-offs over this by someone who does not manage the stock count once a manager approves; 0: all count at once'],
+  'kc.wk.waste': ['报损', 'Write off'],
+  'kc.wk.waste_mine': ['我报的', 'Mine'],
+  'kc.err.PHOTO_REQUIRED': ['这个原因必须拍照', 'This reason needs a photo'],
+  'kc.err.NOTE_REQUIRED': ['选“其他”要写说明', 'Say what happened when the reason is “Other”'],
+  'kc.err.WASTE_NO_STOCK': ['这个商品不扣库存', 'This product takes nothing from stock'],
+  'kc.err.WASTE_CLOSED': ['这张报损单已经批过或撤回了', 'This write-off was decided or taken back already'],
+  'kc.err.WASTE_NOT_POSTED': ['只有已生效的报损单能撤销', 'Only a write-off that counted can be undone'],
+  'kc.err.WASTE_TOO_LATE': ['报损单只能在 7 天内撤销', 'A write-off can be undone for 7 days only'],
 })

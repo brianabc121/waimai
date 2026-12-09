@@ -6928,5 +6928,61 @@
   "ja": "「{name}」：ワークベンチの「マイ → 在庫」で続けてください。帳簿は見えません",
   "my": "“{name}”- ဝန်ထမ်းအက်ပ် “ကျွန်ုပ် → ကုန်လက်ကျန်” တွင် ဆက်ရေပါ၊ စာရင်းကို မမြင်ရပါ",
   "km": "«{name}»៖ រាប់បន្តក្នុង «ខ្ញុំ → ស្តុក» នៃកម្មវិធីបុគ្គលិក ដោយមិនឃើញចំនួនក្នុងបញ្ជី"
+ },
+ "sys.push.kc.waste": {
+  "zh": "报损等你批：{no}",
+  "en": "A waste waits for you: {no}",
+  "zh-Hant": "報損等你批：{no}",
+  "th": "รายการของเสียรอคุณอนุมัติ: {no}",
+  "vi": "Phiếu hao hụt chờ bạn duyệt: {no}",
+  "fr": "Une perte attend votre accord : {no}",
+  "ar": "إتلاف ينتظر موافقتك: {no}",
+  "es": "Una merma espera tu aprobación: {no}",
+  "ru": "Списание ждёт вашего решения: {no}",
+  "ja": "廃棄の承認待ち：{no}",
+  "my": "အလေအလွင့် အတည်ပြုရန် စောင့်နေသည်: {no}",
+  "km": "ការខូចខាតកំពុងរង់ចាំអ្នកអនុម័ត៖ {no}"
+ },
+ "sys.push.kc.waste_body": {
+  "zh": "{by} 报损 {what}，批之前不生效",
+  "en": "{by} wrote off {what}; it takes effect once approved",
+  "zh-Hant": "{by} 報損 {what}，批之前不生效",
+  "th": "{by} แจ้งของเสีย {what} จะมีผลเมื่ออนุมัติแล้ว",
+  "vi": "{by} báo hao hụt {what}, chỉ có hiệu lực sau khi duyệt",
+  "fr": "{by} a déclaré la perte de {what} ; elle compte une fois approuvée",
+  "ar": "سجّل {by} إتلاف {what}؛ لا يُحتسب قبل الموافقة",
+  "es": "{by} registró la merma de {what}; cuenta cuando la apruebes",
+  "ru": "{by} списывает {what}; вступит в силу после одобрения",
+  "ja": "{by} が {what} を廃棄しました。承認するまで反映されません",
+  "my": "{by} က {what} ကို အလေအလွင့်အဖြစ် တင်ထားသည်၊ အတည်ပြုမှ သက်ရောက်မည်",
+  "km": "{by} បានរាយការណ៍ខូចខាត {what} ហើយវាមានប្រសិទ្ធភាពតែក្រោយអនុម័ត"
+ },
+ "sys.push.kc.waste_back": {
+  "zh": "报损被驳回：{no}",
+  "en": "Your waste was sent back: {no}",
+  "zh-Hant": "報損被駁回：{no}",
+  "th": "รายการของเสียถูกตีกลับ: {no}",
+  "vi": "Phiếu hao hụt bị trả lại: {no}",
+  "fr": "Votre perte a été refusée : {no}",
+  "ar": "أُعيد الإتلاف: {no}",
+  "es": "Tu merma fue rechazada: {no}",
+  "ru": "Списание отклонено: {no}",
+  "ja": "廃棄が差し戻されました：{no}",
+  "my": "အလေအလွင့်ကို ပြန်ပို့လိုက်သည်: {no}",
+  "km": "ការខូចខាតត្រូវបានបដិសេធ៖ {no}"
+ },
+ "sys.push.kc.waste_back_body": {
+  "zh": "{what}：{note}",
+  "en": "{what}: {note}",
+  "zh-Hant": "{what}：{note}",
+  "th": "{what}: {note}",
+  "vi": "{what}: {note}",
+  "fr": "{what} : {note}",
+  "ar": "{what}: {note}",
+  "es": "{what}: {note}",
+  "ru": "{what}: {note}",
+  "ja": "{what}：{note}",
+  "my": "{what}: {note}",
+  "km": "{what}៖ {note}"
  }
 }
