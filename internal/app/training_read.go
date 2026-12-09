@@ -329,7 +329,7 @@ func (a *App) trainingTexts(ctx context.Context, branchID int64, lang string, te
 	}
 	rows, err := a.DB.Query(ctx, `SELECT entity, entity_id, field, lang, text, status, source_hash FROM content_translations
 		WHERE branch_id=$1 AND entity IN ('training', 'training_step', 'training_point', 'training_row', 'training_col', 'training_category',
-				'training_quiz', 'training_option')
+				'training_quiz', 'training_option', 'training_bank', 'training_bank_option')
 			AND entity_id = ANY($2) AND lang IN ($3, 'en')`, branchID, ids, want)
 	if err != nil {
 		return nil, err
