@@ -135,7 +135,8 @@ const receiveOrder = ref<StockDoc | null>(null)
 const fixing = ref<StockDoc | null>(null)
 const bpanel = ref<InstanceType<typeof BuyPanel> | null>(null)
 async function loadWaiting() {
-  try { waiting.value = (await get<{ docs: StockDoc[] }>(`${base}/stock/orders?open=1`)).docs } catch { /* none */ }
+  // (awaited first: the first call comes before the setup is done)
+  try { const r = await get<{ docs: StockDoc[] }>(`${base}/stock/orders?open=1`); waiting.value = r.docs } catch { /* none */ }
 }
 const canFix = (d: StockDoc) => manage.value && d.status === 'posted' && !!d.fix_until && new Date(d.fix_until).getTime() > Date.now()
 
