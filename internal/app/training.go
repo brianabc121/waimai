@@ -79,8 +79,17 @@ type TrainingRow struct {
 	Qty  []string `json:"qty"`
 }
 
+// trainingDoc is a manual's draft, what was published, a version: the steps,
+// the quiz at the end (§6.6), whether a trainer checks the person (§6.7).
 type trainingDoc struct {
-	Steps []TrainingStep `json:"steps"`
+	Steps   []TrainingStep `json:"steps"`
+	Quiz    *TrainingQuiz  `json:"quiz,omitempty"`
+	Signoff bool           `json:"signoff,omitempty"`
+}
+
+// docFiles are the files a manual shows: its steps' and its quiz's pictures.
+func docFiles(d trainingDoc) []int64 {
+	return append(stepFiles(d.Steps), quizFiles(d.Quiz)...)
 }
 
 // TrainingRule says who a manual is for (§6.3): everyone, a post, a role, a
@@ -137,6 +146,12 @@ type TrainingManual struct {
 	UpdatedAt    time.Time                  `json:"updated_at"`
 	DeletedAt    *time.Time                 `json:"deleted_at,omitempty"`
 	Goods        []TrainingGood             `json:"goods"` // the goods it is on (§7.1)
+	Quiz         *TrainingQuiz              `json:"quiz"`
+	Signoff      bool                       `json:"signoff"`
+	// ask the person in charge every few months whether it is still right (§5.5)
+	ReviewMonths *int    `json:"review_months"`
+	ReviewDue    *string `json:"review_due"`
+	ReviewLate   bool    `json:"review_late"`
 	// Editable: the person may change it (they manage every store it applies to, §10)
 	Editable bool `json:"editable"`
 }
@@ -225,6 +240,8 @@ type TrainingListItem struct {
 	OwnerName    string     `json:"owner_name"`
 	Editable     bool       `json:"editable"`
 	Goods        []string   `json:"goods"` // the goods it is on (§7.2)
+	// its person in charge is asked whether it is still right (§5.5)
+	ReviewLate bool `json:"review_late"`
 }
 
 // TrainingLibrary is the page "培训手册 → 手册库".
@@ -239,6 +256,8 @@ type TrainingLibrary struct {
 	Owner   bool             `json:"owner"`
 	// the merchant's stores the person manages manuals in, for "适用门店"
 	Stores []TrainingStore `json:"stores"`
+	// people waiting for the person's check here (§6.7), -1 when they check none
+	Signoffs int `json:"signoffs"`
 }
 
 // TrainingStore is a store a manual can apply to.
@@ -302,8 +321,9 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 			coalesce(o.display_name, ''),
 			coalesce((SELECT array_agg(branch_id) FROM training_manual_branches mb WHERE mb.manual_id = m.id), '{}'),
 			(SELECT count(*) FROM training_progress p WHERE p.manual_id = m.id),
-			(SELECT count(*) FROM training_progress p WHERE p.manual_id = m.id AND p.done_at IS NOT NULL)
-		FROM training_manuals m LEFT JOIN users o ON o.id = m.owner_id
+			(SELECT count(*) FROM training_progress p WHERE p.manual_id = m.id AND p.done_at IS NOT NULL),
+			coalesce(m.review_due <= (now() AT TIME ZONE wb.timezone)::date AND m.status = 'published', false)
+		FROM training_manuals m LEFT JOIN users o ON o.id = m.owner_id JOIN branches wb ON wb.id = m.branch_id
 		WHERE m.merchant_id = $1 AND (m.deleted_at IS NOT NULL) = $3
 			AND (m.all_branches OR EXISTS (SELECT 1 FROM training_manual_branches mb WHERE mb.manual_id = m.id AND mb.branch_id = ANY($2)))
 		ORDER BY m.updated_at DESC, m.id DESC`, s.merchant, s.manage, trash)
@@ -316,7 +336,8 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 		var raw []byte
 		var branches []int64
 		if err := rows.Scan(&it.ID, &it.Title, &it.CategoryID, &it.Start, &it.Template, &it.Status, &it.Version, &raw, &it.DraftChanged,
-			&it.SeeAll, &it.AllBranches, &it.UpdatedAt, &it.PublishedAt, &it.DeletedAt, &it.OwnerName, &branches, &it.Readers, &it.Done); err != nil {
+			&it.SeeAll, &it.AllBranches, &it.UpdatedAt, &it.PublishedAt, &it.DeletedAt, &it.OwnerName, &branches, &it.Readers, &it.Done,
+			&it.ReviewLate); err != nil {
 			return nil, err
 		}
 		if !it.AllBranches && !slices.ContainsFunc(branches, func(b int64) bool { return slices.Contains(s.manage, b) }) {
@@ -370,6 +391,16 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 	}
 	if out.Targets, err = a.trainingTargets(ctx, s.branch); err != nil {
 		return nil, err
+	}
+	out.Signoffs = -1
+	if u.RoleIn(branchID) != "" {
+		list, signer, err := a.TrainingSignoffs(ctx, u, branchID, "")
+		if err != nil {
+			return nil, err
+		}
+		if signer {
+			out.Signoffs = len(list)
+		}
 	}
 	out.Stores = []TrainingStore{}
 	stores, err := a.DB.Query(ctx, `SELECT id, name FROM branches WHERE id = ANY($1) AND deleted_at IS NULL ORDER BY id`, s.manage)
@@ -467,7 +498,8 @@ func (a *App) trainingTargets(ctx context.Context, branchID int64) ([]TrainingTa
 const trainingManualCols = `m.id, m.branch_id, b.menu_lang, m.category_id, m.title, m.start, m.template, m.status, m.version,
 	(extract(epoch FROM m.updated_at) * 1000000)::bigint, m.draft, m.draft_changed, m.published_at, m.all_branches, m.see_all,
 	m.owner_id, coalesce(o.display_name, ''), m.updated_at, m.deleted_at, m.merchant_id,
-	coalesce((SELECT array_agg(branch_id ORDER BY branch_id) FROM training_manual_branches mb WHERE mb.manual_id = m.id), '{}')`
+	coalesce((SELECT array_agg(branch_id ORDER BY branch_id) FROM training_manual_branches mb WHERE mb.manual_id = m.id), '{}'),
+	m.review_months, to_char(m.review_due, 'YYYY-MM-DD'), coalesce(m.review_due <= (now() AT TIME ZONE b.timezone)::date, false)`
 
 const trainingManualFrom = ` FROM training_manuals m JOIN branches b ON b.id = m.branch_id LEFT JOIN users o ON o.id = m.owner_id `
 
@@ -477,7 +509,7 @@ func scanTrainingManual(row pgx.Row) (*TrainingManual, int64, error) {
 	var merchant int64
 	err := row.Scan(&m.ID, &m.BranchID, &m.Lang, &m.CategoryID, &m.Title, &m.Start, &m.Template, &m.Status, &m.Version, &m.Rev,
 		&raw, &m.DraftChanged, &m.PublishedAt, &m.AllBranches, &m.SeeAll, &m.OwnerID, &m.OwnerName, &m.UpdatedAt, &m.DeletedAt,
-		&merchant, &m.Branches)
+		&merchant, &m.Branches, &m.ReviewMonths, &m.ReviewDue, &m.ReviewLate)
 	if isNoRows(err) {
 		return nil, 0, ErrNotFound
 	}
@@ -492,6 +524,7 @@ func scanTrainingManual(row pgx.Row) (*TrainingManual, int64, error) {
 	if m.Steps == nil {
 		m.Steps = []TrainingStep{}
 	}
+	m.Quiz, m.Signoff = doc.Quiz, doc.Signoff
 	return &m, merchant, nil
 }
 
@@ -565,7 +598,7 @@ func (a *App) TrainingManual(ctx context.Context, u *User, branchID, id int64) (
 
 // withTrainingFiles adds what the steps' files are.
 func (a *App) withTrainingFiles(ctx context.Context, merchant int64, m *TrainingManual) error {
-	files, err := a.trainingFileInfos(ctx, a.DB, merchant, stepFiles(m.Steps))
+	files, err := a.trainingFileInfos(ctx, a.DB, merchant, docFiles(trainingDoc{Steps: m.Steps, Quiz: m.Quiz}))
 	m.Files = files
 	return err
 }
@@ -583,6 +616,11 @@ type TrainingInput struct {
 	Rules       []TrainingRule `json:"rules"`
 	OwnerID     *int64         `json:"owner_id"`
 	Rev         int64          `json:"rev"`
+	// the fourth batch (§6.6, §6.7, §5.5): a quiz, a trainer's check, the
+	// months between asking the person in charge (0 or none: never)
+	Quiz         *TrainingQuiz `json:"quiz"`
+	Signoff      bool          `json:"signoff"`
+	ReviewMonths *int          `json:"review_months"`
 }
 
 var errTrainingChanged = Err(http.StatusConflict, "TRAINING_CHANGED", "the manual changed since it was opened, open it again")
@@ -955,28 +993,57 @@ func (a *App) SaveTrainingManual(ctx context.Context, u *User, branchID, id int6
 		if in.Rev != 0 && in.Rev != m.Rev {
 			return errTrainingChanged
 		}
-		known := map[int64]bool{}
+		known, asked := map[int64]bool{}, map[int64]bool{}
 		for _, st := range m.Steps {
 			known[st.ID] = true
 		}
-		if m.Version > 0 {
-			// a published step keeps its id when it comes back
-			var pub []byte
-			if err := tx.QueryRow(ctx, `SELECT published FROM training_manuals WHERE id=$1`, id).Scan(&pub); err != nil {
-				return err
+		if m.Quiz != nil {
+			for _, x := range m.Quiz.Questions {
+				asked[x.ID] = true
 			}
+		}
+		// a published step or question keeps its id when it comes back, and
+		// one of a version put back in the draft (§6.8)
+		rows, err := tx.Query(ctx, `SELECT published FROM training_manuals WHERE id=$1 AND published IS NOT NULL
+			UNION ALL SELECT doc FROM training_versions WHERE manual_id=$1`, id)
+		if err != nil {
+			return err
+		}
+		docs, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+		if err != nil {
+			return err
+		}
+		for _, raw := range docs {
 			var doc trainingDoc
-			_ = json.Unmarshal(pub, &doc)
+			_ = json.Unmarshal(raw, &doc)
 			for _, st := range doc.Steps {
 				known[st.ID] = true
+			}
+			if doc.Quiz != nil {
+				for _, x := range doc.Quiz.Questions {
+					asked[x.ID] = true
+				}
 			}
 		}
 		steps, err := a.checkSteps(ctx, tx, in.Steps, known)
 		if err != nil {
 			return err
 		}
+		quiz, err := a.checkQuiz(ctx, tx, in.Quiz, asked)
+		if err != nil {
+			return err
+		}
 		if err := checkTrainingFiles(ctx, tx, s.merchant, steps); err != nil {
 			return err
+		}
+		if err := checkQuizFiles(ctx, tx, s.merchant, quiz); err != nil {
+			return err
+		}
+		if in.ReviewMonths != nil && *in.ReviewMonths == 0 {
+			in.ReviewMonths = nil
+		}
+		if in.ReviewMonths != nil && !slices.Contains([]int{3, 6, 12}, *in.ReviewMonths) {
+			return ErrValidation("a manual is asked about every 3, 6 or 12 months")
 		}
 		if err := a.checkTrainingCategory(ctx, tx, s.merchant, in.CategoryID); err != nil {
 			return err
@@ -993,11 +1060,17 @@ func (a *App) SaveTrainingManual(ctx context.Context, u *User, branchID, id int6
 			}
 			owner = in.OwnerID
 		}
-		draft, _ := json.Marshal(trainingDoc{Steps: steps})
+		draft, _ := json.Marshal(trainingDoc{Steps: steps, Quiz: quiz, Signoff: in.Signoff})
 		var changed bool
-		if err := tx.QueryRow(ctx, `UPDATE training_manuals SET title=$2, category_id=$3, draft=$4, all_branches=$5, see_all=$6, owner_id=$7,
-				draft_changed = (version > 0 AND published IS DISTINCT FROM $4::jsonb), updated_at=clock_timestamp()
-			WHERE id=$1 RETURNING draft_changed`, id, title, in.CategoryID, draft, in.AllBranches, in.SeeAll, owner).Scan(&changed); err != nil {
+		// the months changed, the next question is that far from today
+		if err := tx.QueryRow(ctx, `UPDATE training_manuals m SET title=$2, category_id=$3, draft=$4, all_branches=$5, see_all=$6, owner_id=$7,
+				draft_changed = (version > 0 AND published IS DISTINCT FROM $4::jsonb), updated_at=clock_timestamp(),
+				review_due = CASE WHEN $8::int IS NULL THEN NULL
+					WHEN m.review_months IS NOT DISTINCT FROM $8 THEN m.review_due
+					WHEN m.version > 0 THEN (now() AT TIME ZONE b.timezone)::date + make_interval(months => $8) ELSE NULL END,
+				review_months = $8
+			FROM branches b WHERE b.id = m.branch_id AND m.id=$1 RETURNING m.draft_changed`,
+			id, title, in.CategoryID, draft, in.AllBranches, in.SeeAll, owner, in.ReviewMonths).Scan(&changed); err != nil {
 			return err
 		}
 		translate = m.Status == "published" && m.Title != title
@@ -1038,6 +1111,12 @@ type TrainingPublishInput struct {
 	// a manual on goods published for the first time becomes a must for
 	// those who make the goods, within a week (Q7), unless this is false
 	AutoMust *bool `json:"auto_must"`
+	// an important update (§6.8, Q13): those who learned it read the steps
+	// changed again; Note says what changed; Resign asks the trainer to
+	// check them again
+	Major  bool   `json:"major"`
+	Note   string `json:"note"`
+	Resign bool   `json:"resign"`
 }
 
 // PublishTrainingManualWith publishes with the choices of the publish window.
@@ -1060,6 +1139,32 @@ func (a *App) PublishTrainingManualWith(ctx context.Context, u *User, branchID, 
 		if len(m.Steps) == 0 {
 			return ErrValidation("the manual has no steps yet")
 		}
+		if err := quizReady(m.Quiz); err != nil {
+			return err
+		}
+		bump := m.Version == 0 || m.DraftChanged
+		note, err := cleanTrainingText(in.Note, trainingNoteMax, "what changed")
+		if err != nil {
+			return err
+		}
+		major := in.Major && bump && m.Version > 0
+		if major && note == "" {
+			return ErrValidation("say in a line what changed")
+		}
+		var prev trainingDoc
+		if m.Version > 0 {
+			if prev, _, err = publishedTraining(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		changed := []int64{}
+		if m.Version > 0 {
+			changed = changedSteps(prev.Steps, m.Steps)
+		}
+		quizChanged := m.Version > 0 && !sameQuiz(prev.Quiz, m.Quiz)
+		if major && len(changed) == 0 && !quizChanged {
+			return ErrD(http.StatusUnprocessableEntity, "TRAINING_NOTHING_CHANGED", "no step or question changed: publish it as a small change", nil)
+		}
 		files, err := a.trainingFileInfos(ctx, tx, s.merchant, stepFiles(m.Steps))
 		if err != nil {
 			return err
@@ -1079,13 +1184,37 @@ func (a *App) PublishTrainingManualWith(ctx context.Context, u *User, branchID, 
 				return ErrD(http.StatusUnprocessableEntity, "TRAINING_FILE_FAILED", "a video or document could not be used, replace it", map[string]int{"step": i + 1})
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE training_manuals SET status='published',
+		_, err = tx.Exec(ctx, `UPDATE training_manuals m SET status='published',
 				version = CASE WHEN version = 0 OR draft_changed THEN version + 1 ELSE version END,
 				published = draft, draft_changed = false,
-				published_at = CASE WHEN version = 0 OR draft_changed THEN now() ELSE published_at END, updated_at=clock_timestamp()
-			WHERE id=$1`, id)
+				published_at = CASE WHEN version = 0 OR draft_changed THEN now() ELSE published_at END, updated_at=clock_timestamp(),
+				review_due = CASE WHEN review_months IS NOT NULL AND (version = 0 OR draft_changed)
+					THEN (now() AT TIME ZONE b.timezone)::date + make_interval(months => review_months) ELSE review_due END
+			FROM branches b WHERE b.id = m.branch_id AND m.id=$1`, id)
 		if err != nil {
 			return err
+		}
+		if bump {
+			doc := trainingDoc{Steps: m.Steps, Quiz: m.Quiz, Signoff: m.Signoff}
+			if err := recordTrainingVersion(ctx, tx, id, m.Version+1, u.ID, major, note, doc, changed); err != nil {
+				return err
+			}
+			switch {
+			case major:
+				if err := a.trainingMajor(ctx, tx, id, m.Title, note, changed, in.Resign && m.Signoff, quizChanged); err != nil {
+					return err
+				}
+			case quizChanged:
+				// a small change keeps who learned it; the others take the new quiz
+				if _, err := tx.Exec(ctx, `UPDATE training_progress SET quiz_ok = false WHERE manual_id=$1 AND done_at IS NULL`, id); err != nil {
+					return err
+				}
+			}
+			if gone := changedQuestions(prev.Quiz, m.Quiz); len(gone) > 0 {
+				if _, err := tx.Exec(ctx, `DELETE FROM training_quiz_misses WHERE manual_id=$1 AND question_id = ANY($2)`, id, gone); err != nil {
+					return err
+				}
+			}
 		}
 		if m.Version == 0 && (in.AutoMust == nil || *in.AutoMust) && !slices.ContainsFunc(m.Rules, func(r TrainingRule) bool { return r.Must }) {
 			more, err := goodsMustRules(ctx, tx, id)
@@ -1216,7 +1345,18 @@ func (a *App) CopyTrainingManual(ctx context.Context, u *User, branchID, id int6
 		if steps, err = a.checkSteps(ctx, tx, steps, nil); err != nil {
 			return err
 		}
-		draft, _ := json.Marshal(trainingDoc{Steps: steps})
+		var quiz *TrainingQuiz
+		if m.Quiz != nil {
+			q := *m.Quiz
+			q.Questions = slices.Clone(q.Questions)
+			for i := range q.Questions {
+				q.Questions[i].ID = 0
+			}
+			if quiz, err = a.checkQuiz(ctx, tx, &q, nil); err != nil {
+				return err
+			}
+		}
+		draft, _ := json.Marshal(trainingDoc{Steps: steps, Quiz: quiz, Signoff: m.Signoff})
 		title := firstRunes(m.Title, trainingTitleMax-4) + " (2)"
 		all := s.manages(nil, true) && m.AllBranches
 		if err := tx.QueryRow(ctx, `INSERT INTO training_manuals (merchant_id, branch_id, category_id, title, start, template, draft,
@@ -1383,14 +1523,19 @@ func (a *App) TrainingClean(ctx context.Context) (int, error) {
 	// the trash too) shows it or one of its pages; a day's grace for one
 	// just uploaded and not saved yet
 	// (the wrong picture of a pair too)
-	tag, err = a.DB.Exec(ctx, `WITH steps AS (
-			SELECT st FROM training_manuals m, jsonb_array_elements(m.draft->'steps') st
-			UNION ALL
-			SELECT st FROM training_manuals m, jsonb_array_elements(coalesce(m.published->'steps', '[]'::jsonb)) st),
+	// (the versions kept, and the quiz's pictures, too)
+	tag, err = a.DB.Exec(ctx, `WITH docs AS (
+			SELECT draft AS d FROM training_manuals
+			UNION ALL SELECT published FROM training_manuals WHERE published IS NOT NULL
+			UNION ALL SELECT doc FROM training_versions),
+		steps AS (SELECT st FROM docs, jsonb_array_elements(coalesce(d->'steps', '[]'::jsonb)) st),
 		used AS (
 			SELECT (st->'media'->>'file')::bigint AS id FROM steps WHERE st->'media'->>'file' IS NOT NULL
 			UNION
-			SELECT (st->'media'->>'wrong')::bigint FROM steps WHERE st->'media'->>'wrong' IS NOT NULL)
+			SELECT (st->'media'->>'wrong')::bigint FROM steps WHERE st->'media'->>'wrong' IS NOT NULL
+			UNION
+			SELECT (q->>'picture')::bigint FROM docs, jsonb_array_elements(coalesce(d->'quiz'->'questions', '[]'::jsonb)) q
+			WHERE q->>'picture' IS NOT NULL)
 		DELETE FROM training_files f WHERE f.parent_id IS NULL AND f.created_at < now() - interval '1 day'
 			AND NOT EXISTS (SELECT 1 FROM used WHERE used.id = f.id)
 			AND NOT EXISTS (SELECT 1 FROM training_files c JOIN used ON used.id = c.id WHERE c.parent_id = f.id)`)

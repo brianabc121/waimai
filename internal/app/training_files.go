@@ -603,6 +603,8 @@ func (a *App) mayReadTrainingFile(ctx context.Context, u *User, merchant, id, sh
 	}
 	var ok bool
 	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM training_manuals m, jsonb_array_elements(m.published->'steps') st
-		WHERE m.id = ANY($1) AND ((st->'media'->>'file')::bigint IN ($2, $3) OR (st->'media'->>'wrong')::bigint = $2))`, ids, id, shown).Scan(&ok)
+			WHERE m.id = ANY($1) AND ((st->'media'->>'file')::bigint IN ($2, $3) OR (st->'media'->>'wrong')::bigint = $2))
+		OR EXISTS (SELECT 1 FROM training_manuals m, jsonb_array_elements(coalesce(m.published->'quiz'->'questions', '[]'::jsonb)) q
+			WHERE m.id = ANY($1) AND (q->>'picture')::bigint = $2)`, ids, id, shown).Scan(&ok)
 	return ok, err
 }

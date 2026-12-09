@@ -9,11 +9,11 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, del, get, post, put } from '../../api'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
 import { session } from '../../session'
 import {
   clock, errText, fileUrl, kindOf, LIMITS, refuse, trainingBase, uploadFile,
-  type TLibrary, type TManual, type TRule, type TStep, type TTable, type TTarget,
+  type QKind, type TLibrary, type TManual, type TQuestion, type TQuiz, type TRule, type TStep, type TTable, type TTarget, type TVersion,
 } from '../../training'
 import LangsButton from '../LangsButton.vue'
 import '../../office.css'
@@ -22,6 +22,7 @@ import StepTable from './StepTable.vue'
 import StepPair from './StepPair.vue'
 import './itemStrings'
 import './dueStrings'
+import './checkStrings'
 import '../work/strings'
 import '../../parcel'
 
@@ -33,8 +34,12 @@ const url = `${base}/manuals/${props.id}`
 
 const m = ref<TManual | null>(null)
 const lib = ref<TLibrary | null>(null)
-interface Draft { title: string; category_id: number | null; steps: TStep[]; all_branches: boolean; branches: number[]; see_all: boolean; rules: TRule[]; owner_id: number | null }
-const d = reactive<Draft>({ title: '', category_id: null, steps: [], all_branches: true, branches: [], see_all: true, rules: [], owner_id: null })
+interface Draft {
+  title: string; category_id: number | null; steps: TStep[]; all_branches: boolean; branches: number[]; see_all: boolean; rules: TRule[]; owner_id: number | null
+  quiz: TQuiz | null; signoff: boolean; review_months: number | null
+}
+const d = reactive<Draft>({ title: '', category_id: null, steps: [], all_branches: true, branches: [], see_all: true, rules: [], owner_id: null,
+  quiz: null, signoff: false, review_months: null })
 const cur = ref(0)
 const error = ref(''), note = ref(''), sending = ref('')
 const state = ref<'saved' | 'dirty' | 'saving'>('saved')
@@ -44,17 +49,22 @@ const readonly = computed(() => !!m.value && (!m.value.editable || !!m.value.del
 // ---- loading and saving
 const payload = () => ({ title: d.title, category_id: d.category_id, steps: d.steps, all_branches: d.all_branches, branches: d.branches,
   see_all: d.see_all, rules: d.rules.map(r => ({ target: r.target, ref: r.ref, must: r.must,
-    due_days: r.must && dueOf(r) === 'days' && Number.isInteger(r.due_days) ? r.due_days : undefined, due_date: r.must && r.due_date ? r.due_date : undefined })), owner_id: d.owner_id })
+    due_days: r.must && dueOf(r) === 'days' && Number.isInteger(r.due_days) ? r.due_days : undefined, due_date: r.must && r.due_date ? r.due_date : undefined })), owner_id: d.owner_id,
+  quiz: d.quiz ? { pass: d.quiz.pass, questions: d.quiz.questions.map(x => ({ id: x.id, kind: x.kind, text: x.text, picture: x.picture || undefined,
+    options: x.kind === 'yesno' ? undefined : x.options, answer: x.answer })) } : null,
+  signoff: d.signoff, review_months: d.review_months })
 let synced = ''
 const deleted = new Set<number>()
 // a step of the editor's own: its key points, table and picture copied
+const ownQuiz = (q: TQuiz | null): TQuiz | null => q ? { pass: q.pass, questions: q.questions.map(x => ({ ...x, options: [...(x.options ?? [])], answer: [...x.answer] })) } : null
 const own = (s: TStep): TStep => ({ ...s, points: [...(s.points ?? [])], media: s.media ? { ...s.media } : s.media,
   table: s.table ? { cols: [...s.table.cols], rows: s.table.rows.map(r => ({ name: r.name, qty: [...r.qty] })) } : s.table })
 function take(x: TManual) {
   m.value = x
   pairing.value = null
   Object.assign(d, { title: x.title, category_id: x.category_id, steps: x.steps.map(own),
-    all_branches: x.all_branches, branches: [...x.branches], see_all: x.see_all, rules: x.rules.map(r => ({ ...r })), owner_id: x.owner_id })
+    all_branches: x.all_branches, branches: [...x.branches], see_all: x.see_all, rules: x.rules.map(r => ({ ...r })), owner_id: x.owner_id,
+    quiz: ownQuiz(x.quiz), signoff: x.signoff, review_months: x.review_months })
   synced = JSON.stringify(payload())
   deleted.clear()
   state.value = 'saved'
@@ -83,13 +93,16 @@ async function save(): Promise<void> {
   if (!m.value || JSON.stringify(payload()) === synced) { state.value = 'saved'; return }
   saving = (async () => {
     state.value = 'saving'
-    const sent = d.steps.slice(), body = payload(), json = JSON.stringify(body)
+    const sent = d.steps.slice(), asked = d.quiz?.questions.slice() ?? [], body = payload(), json = JSON.stringify(body)
     try {
       const x = await put<TManual>(url, { ...body, rev: m.value!.rev })
       // new steps get their ids; what was typed meanwhile stays
       sent.forEach((s, i) => { if (!s.id && x.steps[i]) s.id = x.steps[i].id })
+      asked.forEach((q, i) => { if (!q.id && x.quiz?.questions[i]) q.id = x.quiz.questions[i].id })
       m.value = x
-      synced = JSON.stringify({ ...JSON.parse(json), steps: (JSON.parse(json).steps as TStep[]).map((s, i) => ({ ...s, id: s.id || x.steps[i]?.id })) })
+      const was = JSON.parse(json)
+      synced = JSON.stringify({ ...was, steps: (was.steps as TStep[]).map((s, i) => ({ ...s, id: s.id || x.steps[i]?.id })),
+        quiz: was.quiz ? { ...was.quiz, questions: (was.quiz.questions as TQuestion[]).map((q, i) => ({ ...q, id: q.id || x.quiz?.questions[i]?.id })) } : null })
       deleted.clear()
       state.value = JSON.stringify(payload()) === synced ? 'saved' : 'dirty'
       error.value = ''
@@ -114,7 +127,8 @@ async function rebase() {
     return { ...own(l), id: s.id, media: l.media?.kind === 'pdf' ? s.media : l.media }
   })
   const fresh = d.steps.filter(s => !s.id)
-  const keep = { title: d.title, category_id: d.category_id, all_branches: d.all_branches, branches: d.branches, see_all: d.see_all, rules: d.rules }
+  const keep = { title: d.title, category_id: d.category_id, all_branches: d.all_branches, branches: d.branches, see_all: d.see_all, rules: d.rules,
+    quiz: d.quiz, signoff: d.signoff, review_months: d.review_months }
   take(x)
   Object.assign(d, keep, { steps: [...steps, ...fresh] })
   if (!expected) note.value = t('trn.ed.merged')
@@ -292,24 +306,99 @@ function setDue(r: TRule, k: string) {
 function dropMust(r: TRule) { const i = d.rules.indexOf(r); if (i >= 0) d.rules.splice(i, 1) }
 const today = computed(() => { const x = new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` })
 
+// ---- the quiz (§6.6): one answer, several, or yes or no; a picture may go with a question
+const onQuiz = ref(false)
+watch(cur, () => { onQuiz.value = false })
+const QMAX = 20, OMAX = 6
+const blankQ = (): TQuestion => ({ id: 0, kind: 'one', text: '', options: ['', ''], answer: [] })
+function addQuiz() { d.quiz = { pass: 80, questions: [blankQ()] }; onQuiz.value = true }
+function dropQuiz() { if (confirm(t('trn.q.ed.drop_ask'))) { d.quiz = null; onQuiz.value = false } }
+function addQ() { if (d.quiz && d.quiz.questions.length < QMAX) d.quiz.questions.push(blankQ()) }
+function moveQ(i: number, to: number) {
+  const qs = d.quiz?.questions
+  if (!qs || to < 0 || to >= qs.length) return
+  const [x] = qs.splice(i, 1); qs.splice(to, 0, x)
+}
+function setQKind(q: TQuestion, k: QKind) {
+  q.kind = k
+  if (k === 'yesno') q.answer = q.answer.filter(a => a < 2).slice(0, 1)
+  else { if ((q.options?.length ?? 0) < 2) q.options = [...(q.options ?? []), '', ''].slice(0, Math.max(2, q.options?.length ?? 0)); if (k === 'one') q.answer = q.answer.slice(0, 1) }
+}
+function markRight(q: TQuestion, i: number) {
+  if (q.kind === 'many') q.answer = q.answer.includes(i) ? q.answer.filter(a => a !== i) : [...q.answer, i].sort((a, b) => a - b)
+  else q.answer = [i]
+}
+function dropOption(q: TQuestion, i: number) {
+  q.options!.splice(i, 1)
+  q.answer = q.answer.filter(a => a !== i).map(a => a > i ? a - 1 : a)
+}
+async function sendQPic(e: Event, q: TQuestion) {
+  const el = e.target as HTMLInputElement, f = el.files?.[0]
+  el.value = ''
+  if (!f || readonly.value) return
+  if (kindOf(f) !== 'image') { error.value = t('trn.e.type'); return }
+  const why = refuse(f)
+  if (why) { error.value = why; return }
+  error.value = ''; sending.value = f.name
+  try {
+    const up = await uploadFile(bid, props.id, f)
+    m.value!.files = { ...m.value!.files, [up.file.id]: up.file }
+    q.picture = up.file.id
+  } catch (er) { error.value = errText(er) } finally { sending.value = '' }
+}
+
+// ---- asking the person in charge now and then whether it is still right (§5.5)
+const reviewChoices = [null, 3, 6, 12] as const
+const reviewHidden = ref(false)
+async function stillRight() {
+  busy.value = true; error.value = ''
+  try { take(await post<TManual>(`${url}/reviewed`)); note.value = t('trn.rv.ok') } catch (e) { error.value = errText(e) } finally { busy.value = false }
+}
+
+// ---- the versions (§6.8): each publish, small or important; one put back in the draft
+const versions = reactive<{ open: boolean; list: TVersion[] | null }>({ open: false, list: null })
+async function openVersions() {
+  Object.assign(versions, { open: true, list: null })
+  try { versions.list = (await get<{ versions: TVersion[] }>(`${url}/versions`)).versions } catch (e) { versions.open = false; error.value = errText(e) }
+}
+async function putBack(v: TVersion) {
+  if (!confirm(t('trn.ver.ask', { v: v.version }))) return
+  busy.value = true; error.value = ''
+  try {
+    await save()
+    take(await post<TManual>(`${url}/versions/${v.version}/restore`))
+    versions.open = false; cur.value = 0
+    note.value = t('trn.ver.back', { v: v.version })
+  } catch (e) { error.value = errText(e) } finally { busy.value = false }
+}
+const vday = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { year: 'numeric', month: 'short', day: 'numeric' })
+
 // ---- publishing and the rest
 const busy = ref(false)
 // a manual on goods published for the first time is a must for those who
 // make them, within a week, unless the owner says no here (Q7)
 const asking = ref(false), autoMust = ref(true)
 const offerAuto = computed(() => !!m.value && m.value.version === 0 && m.value.goods.length > 0 && !d.rules.some(r => r.must))
+// changing a published manual: a small change, or an important update that
+// those who learned it read again (§6.8, Q13)
+const offerMajor = computed(() => !!m.value && m.value.version > 0 && m.value.status !== 'off' && (m.value.draft_changed || state.value !== 'saved'))
+const pub = reactive({ major: false, note: '', resign: false })
 async function publish(answered = false) {
   if (!d.title.trim()) { error.value = t('trn.e.title'); return }
   if (!d.steps.length) { error.value = t('trn.e.no_steps'); return }
-  if (offerAuto.value && !answered) { autoMust.value = true; asking.value = true; return }
-  asking.value = false
-  const body = offerAuto.value ? { auto_must: autoMust.value } : {}
+  if ((offerAuto.value || offerMajor.value) && !answered) {
+    autoMust.value = true; Object.assign(pub, { major: false, note: '', resign: false }); asking.value = true; return
+  }
+  if (offerMajor.value && pub.major && !pub.note.trim()) { error.value = ''; pubError.value = t('trn.up.need_note'); return }
+  asking.value = false; pubError.value = ''
+  const body = { ...(offerAuto.value ? { auto_must: autoMust.value } : {}),
+    ...(offerMajor.value && pub.major ? { major: true, note: pub.note.trim(), resign: d.signoff && pub.resign } : {}) }
   busy.value = true; error.value = ''; note.value = ''
   try {
     await save()
     if (state.value !== 'saved') return
     take(await post<TManual>(`${url}/publish`, body))
-    note.value = t('trn.ed.published_ok')
+    note.value = 'major' in body ? t('trn.up.sent') : t('trn.ed.published_ok')
   } catch (e) { error.value = errText(e) } finally { busy.value = false }
 }
 async function act(path: string, ask?: string) {
@@ -323,6 +412,7 @@ async function act(path: string, ask?: string) {
     take(x)
   } catch (e) { error.value = errText(e) } finally { busy.value = false }
 }
+const pubError = ref('')
 const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBody)
 </script>
 
@@ -342,6 +432,7 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
       <div v-if="m" class="ox-acts">
         <LangsButton v-if="m.version > 0" :base="`/merchant/branches/${m.branch_id}`" :scope="`training/${m.id}`" :name="m.title" />
         <router-link class="btn" :to="`/merchant/training/preview/${id}`" data-act="preview">{{ t('trn.op.preview') }}</router-link>
+        <button v-if="m.version > 0" class="btn" data-act="versions" @click="openVersions">{{ t('trn.ver.title') }}</button>
         <template v-if="!readonly">
           <button v-if="m.status === 'published'" class="btn" :disabled="busy" data-act="off" @click="act('off', t('trn.confirm_off'))">{{ t('trn.op.off') }}</button>
           <button v-else class="btn danger" :disabled="busy" data-act="delete" @click="act('delete', t('trn.confirm_delete'))">{{ t('trn.op.delete') }}</button>
@@ -354,26 +445,84 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
     <div v-if="note" class="banner ok" data-testid="ed-note">{{ note }}</div>
     <div v-if="error" class="banner bad" data-testid="ed-error">{{ error }}</div>
     <div v-if="readonly && m?.editable === false" class="banner info">{{ t('trn.ed.readonly') }}</div>
+    <div v-if="m?.review_late && !reviewHidden && !readonly" class="banner warn row tre-review" data-testid="ed-review-late">
+      <span class="grow">{{ t('trn.rv.late', { day: m.review_due ?? '' }) }}</span>
+      <button class="btn small" :disabled="busy" data-act="still-right" @click="stillRight">{{ t('trn.rv.still') }}</button>
+      <button class="btn small link" data-act="will-change" @click="reviewHidden = true">{{ t('trn.rv.change') }}</button>
+    </div>
     <div v-if="sending" class="banner info" data-testid="ed-sending">{{ t('trn.uploading', { name: sending }) }}</div>
 
     <div v-if="m" class="tre-body">
       <nav class="ox-panel tre-steps" data-testid="ed-steps">
         <div class="ox-panel-h"><h2>{{ t('trn.ed.steps') }} <span class="n">{{ d.steps.length }}</span></h2></div>
         <ol class="tre-list">
-          <li v-for="(s, i) in d.steps" :key="s.id || 'n' + i" :class="{ on: i === cur }" :draggable="!readonly" :data-step="i + 1"
-            @click="cur = i" @dragstart="dragFrom = i" @dragover.prevent @drop.prevent="onDrop(i)">
+          <li v-for="(s, i) in d.steps" :key="s.id || 'n' + i" :class="{ on: i === cur && !onQuiz }" :draggable="!readonly" :data-step="i + 1"
+            @click="cur = i; onQuiz = false" @dragstart="dragFrom = i" @dragover.prevent @drop.prevent="onDrop(i)">
             <span class="n">{{ i + 1 }}</span>
             <span class="tre-thumb"><img v-if="thumb(s)" :src="thumb(s)" alt="" loading="lazy" /><i v-else-if="s.media" class="busy"></i></span>
             <span class="grow nm">{{ s.title || (s.media?.kind === 'pdf' ? t('trn.ed.processing_pdf') : t('trn.ed.untitled')) }}</span>
           </li>
         </ol>
+        <button v-if="d.quiz" type="button" class="tre-quiz-entry" :class="{ on: onQuiz }" data-testid="ed-quiz-entry" @click="onQuiz = true">
+          <span class="n">✎</span><span class="grow nm">{{ t('trn.q.title') }}</span><span class="small muted">{{ t('trn.q.n', { n: d.quiz.questions.length }) }}</span></button>
         <div v-if="!readonly" class="tre-add">
           <button class="btn small" :disabled="d.steps.length >= LIMITS.steps" data-act="add-step" @click="addStep">＋ {{ t('trn.ed.add_step') }}</button>
           <label class="btn small" data-act="add-doc">＋ {{ t('trn.ed.add_doc') }}<input type="file" hidden accept="application/pdf" @change="pickFile($event, 'pdf')" /></label>
+          <button v-if="!d.quiz" class="btn small" data-act="add-quiz" @click="addQuiz">＋ {{ t('trn.q.add') }}</button>
         </div>
       </nav>
 
-      <section v-if="step" class="ox-panel tre-step" data-testid="ed-step" :data-step="cur + 1">
+      <section v-if="onQuiz && d.quiz" class="ox-panel tre-step tre-quiz" data-testid="ed-quiz">
+        <fieldset :disabled="readonly" class="stack">
+          <div class="row between">
+            <b>{{ t('trn.q.title') }}</b>
+            <button v-if="!readonly" class="btn small link" style="color: var(--bad)" data-act="drop-quiz" @click="dropQuiz">{{ t('trn.q.ed.drop') }}</button>
+          </div>
+          <p class="small muted" style="margin: 0">{{ t('trn.q.ed.hint', { pass: d.quiz.pass }) }}</p>
+          <label class="row tre-pass">{{ t('trn.q.ed.pass') }}
+            <input v-model.number="d.quiz.pass" type="number" min="50" max="100" step="5" data-testid="ed-quiz-pass" />%</label>
+          <div v-for="(q, qi) in d.quiz.questions" :key="q.id || 'n' + qi" class="tre-q" data-testid="ed-question" :data-q="qi + 1">
+            <div class="row between">
+              <b>{{ t('trn.q.n_th', { n: qi + 1 }) }}</b>
+              <span class="row" style="gap: 6px">
+                <select :value="q.kind" data-f="kind" @change="setQKind(q, ($event.target as HTMLSelectElement).value as QKind)">
+                  <option v-for="k in (['one', 'many', 'yesno'] as const)" :key="k" :value="k">{{ t('trn.q.k.' + k) }}</option></select>
+                <span v-if="!readonly" class="ox-ops">
+                  <button class="op" :disabled="qi === 0" :title="t('trn.ed.up')" @click="moveQ(qi, qi - 1)">↑</button>
+                  <button class="op" :disabled="qi === d.quiz.questions.length - 1" :title="t('trn.ed.down')" @click="moveQ(qi, qi + 1)">↓</button>
+                  <button class="op bad" data-act="drop-q" @click="d.quiz.questions.splice(qi, 1)">{{ t('trn.ed.remove_media') }}</button></span>
+              </span>
+            </div>
+            <textarea v-model="q.text" rows="2" maxlength="200" :placeholder="t('trn.q.ed.text_ph')" data-f="text"></textarea>
+            <div class="row tre-qpic">
+              <img v-if="q.picture" :src="fileUrl(q.picture)" alt="" />
+              <label v-if="!readonly" class="btn small">{{ q.picture ? t('trn.ed.replace') : t('trn.q.ed.pic') }}<input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" data-f="pic" @change="sendQPic($event, q)" /></label>
+              <button v-if="q.picture && !readonly" class="btn small link" @click="q.picture = 0">{{ t('trn.ed.remove_media') }}</button>
+            </div>
+            <template v-if="q.kind === 'yesno'">
+              <div class="row tre-yn">
+                <label v-for="(yn, i) in ['yes', 'no']" :key="yn" class="row" :class="{ right: q.answer.includes(i) }">
+                  <input type="radio" :name="'yn' + qi" :checked="q.answer.includes(i)" :data-f="yn" @change="markRight(q, i)" />{{ t('trn.q.' + yn) }}</label>
+              </div>
+              <p class="small muted" style="margin: 0">{{ t('trn.q.ed.pick_yn') }}</p>
+            </template>
+            <template v-else>
+              <div v-for="(o, oi) in q.options" :key="oi" class="row tre-opt" :class="{ right: q.answer.includes(oi) }">
+                <input :type="q.kind === 'many' ? 'checkbox' : 'radio'" :name="'q' + qi" :checked="q.answer.includes(oi)" :title="t('trn.q.ed.right')" data-f="right" @change="markRight(q, oi)" />
+                <input v-model="q.options![oi]" class="grow" maxlength="80" :placeholder="t('trn.q.ed.opt_ph', { n: oi + 1 })" data-f="opt" />
+                <button v-if="q.options!.length > 2" class="btn small link" :aria-label="t('trn.ed.remove_media')" @click="dropOption(q, oi)">×</button>
+              </div>
+              <div class="row" style="gap: 8px">
+                <button v-if="(q.options?.length ?? 0) < OMAX" class="btn small tre-addpt" data-act="add-opt" @click="q.options!.push('')">＋ {{ t('trn.q.ed.add_opt') }}</button>
+                <span class="small muted">{{ q.kind === 'many' ? t('trn.q.ed.pick_many') : t('trn.q.ed.pick_one') }}</span>
+              </div>
+            </template>
+          </div>
+          <button v-if="!readonly && d.quiz.questions.length < QMAX" class="btn small tre-addpt" data-act="add-q" @click="addQ">＋ {{ t('trn.q.ed.add_q') }}</button>
+        </fieldset>
+      </section>
+
+      <section v-else-if="step" class="ox-panel tre-step" data-testid="ed-step" :data-step="cur + 1">
         <fieldset :disabled="readonly" class="stack">
           <div class="row between">
             <b>{{ t('trn.ed.step_n', { n: cur + 1 }) }}</b>
@@ -537,6 +686,15 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
               <button type="button" class="btn small tre-addpt" data-act="add-must" :disabled="d.rules.length >= 50" @click="addMust">+ {{ t('trn.must.add') }}</button>
               <p class="small muted" style="margin: 0">{{ t('trn.must.hint') }}<template v-if="musts.some(r => r.target === 'new_hire')"> {{ t('trn.must.new_hint') }}</template></p>
             </div>
+            <div class="stack" data-testid="ed-check">
+              <span>{{ t('trn.so.title') }}</span>
+              <label class="row" style="align-items: flex-start; gap: 8px"><input v-model="d.signoff" type="checkbox" data-testid="ed-signoff" />
+                <span>{{ t('trn.so.ask') }}<br /><span class="small muted">{{ t('trn.so.ask_hint') }}</span></span></label>
+            </div>
+            <label class="stack"><span>{{ t('trn.rv.title') }}</span>
+              <select v-model="d.review_months" data-testid="ed-review">
+                <option v-for="x in reviewChoices" :key="x ?? 0" :value="x">{{ x ? t('trn.rv.every', { n: x }) : t('trn.rv.never') }}</option></select>
+              <span v-if="m.review_due" class="small muted">{{ t('trn.rv.next', { day: m.review_due }) }}</span></label>
             <div v-if="stores.length > 1" class="stack" data-testid="ed-stores">
               <span>{{ t('trn.ed.stores') }}</span>
               <label class="row"><input v-model="d.all_branches" type="checkbox" />{{ t('trn.ed.all_stores') }}</label>
@@ -558,15 +716,55 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
     <form class="sheet center" data-testid="publish-sheet" @submit.prevent="publish(true)">
       <div class="sheet-head"><h2>{{ t('trn.pub.title') }}</h2></div>
       <div class="sheet-body stack">
-        <div class="ox-chips"><span v-for="g in m?.goods ?? []" :key="g.item_id" class="ox-tag">{{ g.name }}</span></div>
-        <label class="row" style="align-items: flex-start; gap: 8px"><input v-model="autoMust" type="checkbox" data-testid="publish-auto" /><span>{{ t('trn.pub.auto') }}</span></label>
-        <p class="small muted" style="margin: 0">{{ t('trn.pub.auto_hint') }}</p>
+        <template v-if="offerAuto">
+          <div class="ox-chips"><span v-for="g in m?.goods ?? []" :key="g.item_id" class="ox-tag">{{ g.name }}</span></div>
+          <label class="row" style="align-items: flex-start; gap: 8px"><input v-model="autoMust" type="checkbox" data-testid="publish-auto" /><span>{{ t('trn.pub.auto') }}</span></label>
+          <p class="small muted" style="margin: 0">{{ t('trn.pub.auto_hint') }}</p>
+        </template>
+        <template v-if="offerMajor">
+          <label v-for="k in (['minor', 'major'] as const)" :key="k" class="tre-kind" :class="{ on: pub.major === (k === 'major') }" :data-kind="k">
+            <input type="radio" name="pubkind" :checked="pub.major === (k === 'major')" @change="pub.major = k === 'major'" />
+            <span><b>{{ t('trn.up.' + k) }}</b><br /><span class="small muted">{{ t('trn.up.' + k + '_hint') }}</span></span></label>
+          <template v-if="pub.major">
+            <label class="stack"><span>{{ t('trn.up.note') }}</span>
+              <input v-model="pub.note" maxlength="100" :placeholder="t('trn.up.note_ph')" data-testid="publish-note" @input="pubError = ''" /></label>
+            <label v-if="d.signoff" class="row" style="align-items: flex-start; gap: 8px"><input v-model="pub.resign" type="checkbox" data-testid="publish-resign" />
+              <span>{{ t('trn.up.resign') }}</span></label>
+          </template>
+          <div v-if="pubError" class="banner bad small" data-testid="publish-error">{{ pubError }}</div>
+        </template>
       </div>
       <div class="sheet-foot row" style="justify-content: flex-end; gap: 8px">
         <button type="button" class="btn" @click="asking = false">{{ t('cancel') }}</button>
         <button class="btn primary" data-testid="publish-go">{{ t('trn.ed.publish') }}</button>
       </div>
     </form>
+  </div>
+  <div v-if="versions.open" class="sheet-mask" @click.self="versions.open = false">
+    <div class="sheet center" data-testid="versions-sheet">
+      <div class="sheet-head"><h2>{{ t('trn.ver.title') }}</h2></div>
+      <div class="sheet-body stack">
+        <p class="small muted" style="margin: 0">{{ t('trn.ver.sub') }}</p>
+        <span v-if="!versions.list" class="muted">…</span>
+        <div v-for="v in versions.list ?? []" :key="v.version" class="tre-ver" data-testid="version-row" :data-v="v.version">
+          <div class="row" style="gap: 8px">
+            <b>v{{ v.version }}</b>
+            <span class="ox-tag" :class="v.major ? 'gold' : ''">{{ v.version === 1 ? t('trn.ver.first') : v.major ? t('trn.up.major') : t('trn.up.minor') }}</span>
+            <span v-if="v.current" class="ox-pill ok">{{ t('trn.ver.current') }}</span>
+            <span class="grow"></span>
+            <span class="small muted">{{ vday(v.published_at) }} · {{ v.by }}</span>
+          </div>
+          <p v-if="v.note" class="tre-ver-note">“{{ v.note }}”</p>
+          <p class="small muted" style="margin: 0">{{ t('trn.n_steps', { n: v.steps }) }}<template v-if="v.quiz"> · {{ t('trn.q.title') }}</template>
+            <template v-if="v.version > 1 && v.changed.length"> · {{ t('trn.ver.changed', { list: v.changed.join(t('trn.ver.sep')) }) }}</template></p>
+          <div class="row" style="gap: 6px; justify-content: flex-end">
+            <router-link class="btn small" :to="`/merchant/training/preview/${id}?version=${v.version}`" data-act="see">{{ t('trn.op.preview') }}</router-link>
+            <button v-if="!v.current && !readonly" class="btn small" :disabled="busy" data-act="put-back" @click="putBack(v)">{{ t('trn.ver.put_back') }}</button>
+          </div>
+        </div>
+      </div>
+      <div class="sheet-foot"><button class="btn block" @click="versions.open = false">{{ t('trn.r.back') }}</button></div>
+    </div>
   </div>
   </div>
 </template>
@@ -613,6 +811,21 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
 .tre-screen { border: 8px solid #2f2622; border-radius: 26px; background: #fff; overflow: hidden; min-height: 360px; max-height: 560px; overflow-y: auto; display: grid; align-content: start; gap: 10px; padding-bottom: 14px; }
 .tre-screen .trd-text h2 { font-size: 17px; }
 .tre-who { display: grid; gap: 4px; }
+.tre-quiz-entry { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 6px; margin: 0 0 10px; border-radius: 8px; border: 1px dashed var(--line);
+  background: #fffaf3; font: inherit; text-align: start; cursor: pointer; }
+.tre-quiz-entry.on { background: var(--pink); border: 1px solid var(--pink-line); }
+.tre-quiz-entry .n { width: 22px; text-align: center; color: var(--muted); }
+.tre-pass { gap: 6px; align-items: center; } .tre-pass input { width: 72px; }
+.tre-q { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fffaf3; }
+.tre-q textarea { width: 100%; }
+.tre-qpic { gap: 8px; align-items: center; } .tre-qpic img { height: 64px; max-width: 120px; object-fit: contain; border-radius: 6px; background: #fff; }
+.tre-opt { gap: 6px; align-items: center; } .tre-opt.right input[type=text], .tre-opt.right input:not([type]) { border-color: #9fd09c; background: #f3faf1; }
+.tre-yn { gap: 16px; } .tre-yn label { gap: 6px; align-items: center; } .tre-yn label.right { color: #2f7a2a; font-weight: 700; }
+.tre-review { gap: 8px; align-items: center; }
+.tre-kind { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1.5px solid var(--line); border-radius: 10px; cursor: pointer; }
+.tre-kind.on { border-color: var(--brand); background: var(--pink, #fbeae3); } .tre-kind input { margin-top: 3px; }
+.tre-ver { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid #f0e6d8; }
+.tre-ver-note { margin: 0; font-weight: 600; }
 .tre-must { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fffaf3; }
 .tre-must .row { gap: 6px; align-items: center; flex-wrap: nowrap; }
 .tre-must select { flex: 1 1 0; width: auto; min-width: 0; } .tre-must .tre-days { width: 64px; flex: none; } .tre-must .btn { flex: none; }

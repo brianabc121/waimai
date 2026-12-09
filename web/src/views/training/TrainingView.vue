@@ -1,16 +1,19 @@
 <script setup lang="ts">
-// 员工 → 培训手册 (docs/TRAINING_DESIGN.md §6): the library of manuals, its
-// settings, and the person's own learning. Who may not manage manuals (an
-// order taker by default) sees only "我的学习" (§6.1).
+// 员工 → 培训手册 (docs/TRAINING_DESIGN.md §6): the library of manuals, who
+// learned them, the trainer's checks, the settings, and the person's own
+// learning. Who may not manage manuals (an order taker by default) sees only
+// "我的学习" (§6.1), with the checks waiting for them when they are a trainer.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { intlTag, t } from '../../i18n'
 import { adminView, can, isOwner, session } from '../../session'
-import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, type TLibrary, type TListItem, type TManual, type TStep, type TTemplate, type TView } from '../../training'
+import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, type TLibrary, type TListItem, type TManual, type TStep, type TTemplate, type TTrainer, type TView } from '../../training'
 import MyLearning from './MyLearning.vue'
 import ProgressBoard from './ProgressBoard.vue'
+import SignoffList from './SignoffList.vue'
 import './itemStrings'
+import './checkStrings'
 import '../../office.css'
 
 const route = useRoute(), router = useRouter()
@@ -19,8 +22,8 @@ const base = trainingBase(bid)
 const manage = computed(() => can('training.manage'))
 // the platform's read-only look at a store sees the list, never the content (§9)
 const viewing = computed(() => !!session.user?.is_platform_admin && !!adminView())
-type Tab = 'lib' | 'progress' | 'settings' | 'mine'
-const tab = computed<Tab>(() => !manage.value ? 'mine' : (['lib', 'progress', 'settings', 'mine'].includes(String(route.query.tab)) ? route.query.tab as Tab : 'lib'))
+type Tab = 'lib' | 'progress' | 'check' | 'settings' | 'mine'
+const tab = computed<Tab>(() => !manage.value ? 'mine' : (['lib', 'progress', 'check', 'settings', 'mine'].includes(String(route.query.tab)) ? route.query.tab as Tab : 'lib'))
 const pickTab = (x: Tab) => router.replace({ query: { tab: x } })
 
 const lib = ref<TLibrary | null>(null)
@@ -39,16 +42,16 @@ async function act(f: () => Promise<unknown>, done?: string) {
 
 // ---- the list
 const cat = ref<number | 0 | null>(null) // null: all, 0: no category
-const q = ref(''), status = ref<'' | TListItem['status']>('')
+const q = ref(''), status = ref<'' | TListItem['status'] | 'review'>('')
 const list = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (lib.value?.manuals ?? []).filter(m => (cat.value === null || (cat.value === 0 ? m.category_id === null : m.category_id === cat.value))
-    && (!status.value || m.status === status.value) && (!s || m.title.toLowerCase().includes(s) || (m.goods ?? []).some(g => g.toLowerCase().includes(s))))
+    && (!status.value || (status.value === 'review' ? m.review_late : m.status === status.value)) && (!s || m.title.toLowerCase().includes(s) || (m.goods ?? []).some(g => g.toLowerCase().includes(s))))
 })
 const counts = computed(() => {
   const ms = lib.value?.manuals ?? []
   return { all: ms.length, none: ms.filter(m => m.category_id === null).length, published: ms.filter(m => m.status === 'published').length,
-    draft: ms.filter(m => m.status === 'draft').length, off: ms.filter(m => m.status === 'off').length }
+    draft: ms.filter(m => m.status === 'draft').length, off: ms.filter(m => m.status === 'off').length, review: ms.filter(m => m.review_late).length }
 })
 const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
 const pill = (m: TListItem) => m.status === 'published' ? 'ok' : m.status === 'off' ? '' : 'warn'
@@ -117,6 +120,31 @@ const saveCat = (id: number, name: string) => act(async () => {
 })
 const dropCat = (c: { id: number; name: string }) => confirm(t('trn.set.cat_del', { name: c.name })) && act(() => del(`${base}/categories/${c.id}`))
 const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { watermark: on }))
+
+// the store's trainers and the posts whose manuals each checks (§6.7, Q11)
+const trainers = ref<TTrainer[] | null>(null)
+const addTrainer = ref('')
+async function loadTrainers() {
+  try { trainers.value = (await get<{ trainers: TTrainer[] }>(`${base}/trainers`)).trainers } catch (e) { error.value = errText(e) }
+}
+watch(tab, x => { if (x === 'settings' && !trainers.value) void loadTrainers() }, { immediate: true })
+const people = computed(() => (lib.value?.targets ?? []).filter(x => x.target === 'user'))
+const posts = computed(() => (lib.value?.targets ?? []).filter(x => x.target === 'post'))
+const postName = (ref: string) => posts.value.find(x => x.ref === ref)?.name || t('trn.post.' + ref)
+const saveTrainers = (list: TTrainer[]) => act(async () => {
+  trainers.value = (await put<{ trainers: TTrainer[] }>(`${base}/trainers`, { trainers: list.map(x => ({ user_id: x.user_id, posts: x.posts })) })).trainers
+})
+function trainerPost(tr: TTrainer, ref: string | null) {
+  const list = (trainers.value ?? []).map(x => x.user_id !== tr.user_id ? x : { ...x, posts: ref === null ? [] : x.posts.includes(ref) ? x.posts.filter(p => p !== ref) : [...x.posts, ref] })
+  void saveTrainers(list)
+}
+function newTrainer() {
+  const id = Number(addTrainer.value)
+  if (!id || (trainers.value ?? []).some(x => x.user_id === id)) return
+  addTrainer.value = ''
+  void saveTrainers([...(trainers.value ?? []), { user_id: id, posts: [] }])
+}
+const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter(x => x.user_id !== tr.user_id))
 </script>
 
 <template>
@@ -135,11 +163,16 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
     <div v-if="manage" class="ox-tabs" role="tablist">
       <button type="button" :class="{ on: tab === 'lib' }" data-testid="training-tab-lib" @click="pickTab('lib')">{{ t('trn.tab.lib') }}</button>
       <button type="button" :class="{ on: tab === 'progress' }" data-testid="training-tab-progress" @click="pickTab('progress')">{{ t('trn.tab.progress') }}</button>
+      <button v-if="lib && lib.signoffs >= 0" type="button" :class="{ on: tab === 'check' }" data-testid="training-tab-check" @click="pickTab('check')">
+        {{ t('trn.tab.check') }}<span v-if="lib.signoffs" class="n" style="margin-inline-start: 4px">{{ lib.signoffs }}</span></button>
       <button type="button" :class="{ on: tab === 'settings' }" data-testid="training-tab-settings" @click="pickTab('settings')">{{ t('trn.tab.settings') }}</button>
       <button type="button" :class="{ on: tab === 'mine' }" data-testid="training-tab-mine" @click="pickTab('mine')">{{ t('trn.tab.mine') }}</button>
     </div>
 
     <template v-if="tab === 'lib' && lib">
+      <div v-if="counts.review && !trash && status !== 'review'" class="banner warn row between" data-testid="review-banner">
+        <span>{{ t('trn.rv.banner', { n: counts.review }) }}</span>
+        <button class="btn small" @click="status = 'review'">{{ t('trn.rv.see') }}</button></div>
       <div class="ox-stats">
         <div class="ox-stat"><span class="l">{{ t('trn.stat.manuals') }}</span><span class="v">{{ counts.all }}</span>
           <span class="s">{{ t('trn.stat.manuals_s', { a: counts.published, b: counts.draft }) }}</span></div>
@@ -168,6 +201,7 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
               <button :class="{ on: status === 'published' }" @click="status = 'published'">{{ t('trn.st.published') }}<span class="n">{{ counts.published }}</span></button>
               <button :class="{ on: status === 'draft' }" @click="status = 'draft'">{{ t('trn.st.draft') }}<span class="n">{{ counts.draft }}</span></button>
               <button v-if="counts.off" :class="{ on: status === 'off' }" @click="status = 'off'">{{ t('trn.st.off') }}<span class="n">{{ counts.off }}</span></button>
+              <button v-if="counts.review" :class="{ on: status === 'review' }" data-testid="filter-review" @click="status = 'review'">{{ t('trn.rv.due') }}<span class="n">{{ counts.review }}</span></button>
             </div>
           </div>
           <div class="ox-scroll">
@@ -187,7 +221,8 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
                   <td class="nowrap">{{ t('trn.learn_n', { a: m.readers, b: m.done }) }}</td>
                   <td class="nowrap">{{ day(m.updated_at) }}<br /><span class="small muted">{{ m.owner_name }}</span></td>
                   <td><span class="ox-pill" :class="pill(m)">{{ t('trn.st.' + m.status) }}</span>
-                    <span v-if="m.draft_changed && m.status !== 'draft'" class="ox-tag gold">{{ t('trn.changed') }}</span></td>
+                    <span v-if="m.draft_changed && m.status !== 'draft'" class="ox-tag gold">{{ t('trn.changed') }}</span>
+                    <span v-if="m.review_late" class="ox-tag brand" data-testid="row-review">{{ t('trn.rv.due') }}</span></td>
                   <td class="right"><div v-if="!viewing" class="ox-ops">
                     <template v-if="trash"><button v-if="m.editable" class="op red" data-act="restore" :disabled="busy" @click="restore(m)">{{ t('trn.op.restore') }}</button></template>
                     <template v-else>
@@ -228,6 +263,24 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
           </div>
         </section>
         <div class="ox-stack">
+          <section class="ox-panel" data-testid="training-trainers">
+            <div class="ox-panel-h"><h2>{{ t('trn.tr.title') }}</h2></div>
+            <p class="small muted" style="margin-top: 0">{{ t('trn.tr.hint') }}</p>
+            <div v-for="tr in trainers ?? []" :key="tr.user_id" class="trn-trainer" data-testid="trainer-row" :data-user="tr.user_id">
+              <div class="row between"><b>{{ tr.name }}</b>
+                <button v-if="!viewing" class="btn small link" style="color: var(--bad)" :disabled="busy" @click="dropTrainer(tr)">{{ t('trn.op.delete') }}</button></div>
+              <div class="ox-chips">
+                <button type="button" :class="{ on: !tr.posts.length }" :disabled="busy || viewing" data-post="" @click="trainerPost(tr, null)">{{ t('trn.tr.all') }}</button>
+                <button v-for="x in posts" :key="x.ref" type="button" :class="{ on: tr.posts.includes(x.ref) }" :disabled="busy || viewing" :data-post="x.ref"
+                  @click="trainerPost(tr, x.ref)">{{ postName(x.ref) }}</button></div>
+            </div>
+            <p v-if="trainers && !trainers.length" class="small muted">{{ t('trn.tr.none') }}</p>
+            <form v-if="!viewing" class="row" @submit.prevent="newTrainer">
+              <select v-model="addTrainer" class="grow" data-testid="trainer-add">
+                <option value="">{{ t('trn.tr.pick') }}</option>
+                <option v-for="x in people.filter(p => !(trainers ?? []).some(tr => String(tr.user_id) === p.ref))" :key="x.ref" :value="x.ref">{{ x.name }}</option></select>
+              <button class="btn small" :disabled="busy || !addTrainer" data-act="add-trainer">＋ {{ t('trn.tr.add') }}</button></form>
+          </section>
           <section class="ox-panel">
             <div class="ox-panel-h"><h2>{{ t('trn.set.wm') }}</h2></div>
             <label class="row trn-switch"><input type="checkbox" :checked="lib.watermark" :disabled="!isOwner() || busy || viewing" data-testid="watermark-on"
@@ -245,7 +298,11 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
     </template>
 
     <ProgressBoard v-else-if="tab === 'progress'" :bid="bid" :viewing="viewing" />
-    <MyLearning v-else-if="tab === 'mine'" mode="office" />
+    <SignoffList v-else-if="tab === 'check'" mode="office" :bid="bid" @count="n => lib && (lib.signoffs = n)" />
+    <template v-else-if="tab === 'mine'">
+      <SignoffList v-if="!manage" mode="work" :bid="bid" />
+      <MyLearning mode="office" />
+    </template>
   </div>
 
   <div v-if="make.open" class="sheet-mask" @click.self="!make.busy && (make.open = false)">
@@ -309,6 +366,7 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
 .trn-cover { width: 56px; height: 42px; border-radius: 6px; background: #f1ebe3; overflow: hidden; flex: none; }
 .trn-cover img { width: 100%; height: 100%; object-fit: cover; }
 .trn-goods { display: block; margin-top: 2px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trn-trainer { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid #f0e6d8; }
 .trn-cat { gap: 8px; padding: 4px 0; border-bottom: 1px solid #f0e6d8; }
 .trn-switch { align-items: flex-start; gap: 10px; } .trn-switch input { margin-top: 3px; }
 .trn-starts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
