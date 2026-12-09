@@ -7,14 +7,17 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { blob } from '../../api'
 import { t, whenText } from '../../i18n'
 import { amountText, dayText, kindIcon, leaveName, leaveWhen, postsText, rqTitle, statusClass, statusText, swapShiftText,
-  type StaffRequest } from '../../requests'
+  type ReceiptCall, type StaffMove, type StaffRequest } from '../../requests'
 import { spanLabel, spanTimes, trimHours, type LeaveShift, type ShiftChoice } from '../../rota'
+import MoneyBlock from './MoneyBlock.vue'
 import './strings'
 import '../rota/strings'
 
 // choices: what the approver does with each shift of a leave (§6.4), keyed
-// by the shift; the page sends them with "批准"
-const props = defineProps<{ r: StaffRequest; side: 'office' | 'work'; choices?: Record<number, ShiftChoice> }>()
+// by the shift; calls: the word on each receipt of a claim (§7.2); the page
+// sends them with "批准". The money's moves are the page's (MoneyBlock).
+const props = defineProps<{ r: StaffRequest; side: 'office' | 'work'; choices?: Record<number, ShiftChoice>; calls?: Record<number, ReceiptCall>; busy?: boolean }>()
+const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File] }>()
 const office = computed(() => props.side === 'office')
 const l = computed(() => props.r.leave)
 const look = computed(() => props.r.leave?.look)
@@ -180,6 +183,10 @@ const howText = (s: LeaveShift) => s.how === 'assign' ? t('ro.l.given', { name: 
         <span class="s">{{ t('rq.ot.' + r.overtime.pay + '_hint') }}</span>
       </div>
     </div>
+
+    <!-- borrowing and claims (§7) -->
+    <MoneyBlock v-if="r.kind === 'advance' || r.kind === 'expense'" :r="r" :side="side" :calls="calls" :busy="busy"
+      @pay="emit('pay')" @cancel="x => emit('cancel', x)" @answer="(x, got) => emit('answer', x, got)" @shoot="(id, f) => emit('shoot', id, f)" />
 
     <div v-if="r.revoke" class="rq-warn" data-testid="rq-revoke">
       <b>{{ t(r.revoke.from && l && r.revoke.from > l.from ? 'rq.b.back_early' : 'rq.b.call_off', { day: dayText(r.revoke.from) }) }}</b>
