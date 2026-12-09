@@ -154,6 +154,8 @@ type TrainingManual struct {
 	ReviewLate   bool    `json:"review_late"`
 	// Editable: the person may change it (they manage every store it applies to, §10)
 	Editable bool `json:"editable"`
+	// AI is the writing help (§14), for the editor
+	AI *TrainingAIState `json:"ai,omitempty"`
 }
 
 // trainingScope is who is asking in which store: the merchant, and the
@@ -593,6 +595,11 @@ func (a *App) TrainingManual(ctx context.Context, u *User, branchID, id int64) (
 	if m.Goods == nil {
 		m.Goods = []TrainingGood{}
 	}
+	if m.Editable {
+		if m.AI, err = a.trainingAIState(ctx, s.merchant, id); err != nil {
+			return nil, err
+		}
+	}
 	return m, a.withTrainingFiles(ctx, s.merchant, m)
 }
 
@@ -885,7 +892,6 @@ func (a *App) CreateTrainingManual(ctx context.Context, u *User, branchID int64,
 	if err := a.checkTrainingCategory(ctx, a.DB, s.merchant, in.CategoryID); err != nil {
 		return nil, err
 	}
-	all := s.manages(nil, true)
 	var id int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		draft := `{"steps": []}`
@@ -910,21 +916,38 @@ func (a *App) CreateTrainingManual(ctx context.Context, u *User, branchID int64,
 			b, _ := json.Marshal(trainingDoc{Steps: []TrainingStep{{ID: sid}}})
 			draft = string(b)
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO training_manuals (merchant_id, branch_id, category_id, title, start, template, draft, all_branches,
-				owner_id, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
-			s.merchant, branchID, in.CategoryID, title, in.Start, in.Template, draft, all, u.ID).Scan(&id); err != nil {
-			return err
-		}
-		if !all {
-			_, err := tx.Exec(ctx, `INSERT INTO training_manual_branches (manual_id, branch_id) SELECT $1, unnest($2::bigint[])`, id, s.manage)
-			return err
-		}
-		return nil
+		id, err = insertTrainingManual(ctx, tx, s, branchID, u.ID, newManual{category: in.CategoryID, title: title, start: in.Start,
+			template: in.Template, draft: draft})
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return a.TrainingManual(ctx, u, branchID, id)
+}
+
+// newManual is a manual being begun: in the library, from a template.
+type newManual struct {
+	category                      *int64
+	title, start, template, draft string
+	from                          *int64 // the platform's template it is a copy of
+}
+
+// insertTrainingManual adds a draft manual that applies to every store of
+// the merchant when the person manages them all, else to those they manage.
+func insertTrainingManual(ctx context.Context, tx pgx.Tx, s *trainingScope, branchID, by int64, m newManual) (int64, error) {
+	all := s.manages(nil, true)
+	var id int64
+	if err := tx.QueryRow(ctx, `INSERT INTO training_manuals (merchant_id, branch_id, category_id, title, start, template, draft, all_branches,
+			owner_id, created_by, from_template) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10) RETURNING id`,
+		s.merchant, branchID, m.category, m.title, m.start, m.template, m.draft, all, by, m.from).Scan(&id); err != nil {
+		return 0, err
+	}
+	if !all {
+		_, err := tx.Exec(ctx, `INSERT INTO training_manual_branches (manual_id, branch_id) SELECT $1, unnest($2::bigint[])`, id, s.manage)
+		return id, err
+	}
+	return id, nil
 }
 
 var errForbiddenTraining = Err(http.StatusForbidden, "FORBIDDEN", "only those who manage every store a manual applies to may change it")
