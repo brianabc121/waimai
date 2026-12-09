@@ -94,7 +94,7 @@ type StockDocLine struct {
 	Amount      *int64 `json:"amount"`
 }
 
-var docPrefix = map[string]string{"receive": "RK", "opening": "QC"}
+var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD"}
 
 func docNo(kind string, seq int) string {
 	return fmt.Sprintf("%s-%04d", docPrefix[kind], seq)

@@ -6872,5 +6872,61 @@
   "ja": "{platforms} でも再開してください",
   "my": "{platforms} မှာလည်း ပြန်ဖွင့်ပါ",
   "km": "កុំភ្លេចបើកវិញនៅលើ {platforms} ផង"
+ },
+ "sys.push.kc.count": {
+  "zh": "盘点单交上来了：{no}",
+  "en": "A count was handed in: {no}",
+  "zh-Hant": "盤點單交上來了：{no}",
+  "th": "ส่งการนับสต็อกแล้ว: {no}",
+  "vi": "Đã nộp kiểm kê: {no}",
+  "fr": "Inventaire remis : {no}",
+  "ar": "تم تسليم جرد: {no}",
+  "es": "Se entregó un recuento: {no}",
+  "ru": "Сдан подсчёт: {no}",
+  "ja": "棚卸が提出されました：{no}",
+  "my": "စာရင်းစစ်မှု ပေးအပ်ပြီ: {no}",
+  "km": "បានប្រគល់ការរាប់ស្តុក៖ {no}"
+ },
+ "sys.push.kc.count_body": {
+  "zh": "“{name}”等你核对差异、确认生效",
+  "en": "“{name}” waits for you to check the differences and take it",
+  "zh-Hant": "“{name}”等你核對差異、確認生效",
+  "th": "“{name}” รอคุณตรวจส่วนต่างและยืนยัน",
+  "vi": "“{name}” đang chờ bạn kiểm tra chênh lệch và áp dụng",
+  "fr": "« {name} » attend que vous contrôliez les écarts et le validiez",
+  "ar": "«{name}» بانتظار مراجعتك للفروق واعتماده",
+  "es": "«{name}» espera que revises las diferencias y lo apliques",
+  "ru": "«{name}» ждёт проверки расхождений и проводки",
+  "ja": "「{name}」の差異の確認と確定を待っています",
+  "my": "“{name}” ၏ ကွာခြားချက်ကို စစ်ပြီး အတည်ပြုရန် စောင့်နေသည်",
+  "km": "«{name}» កំពុងរង់ចាំអ្នកពិនិត្យភាពខុសគ្នា និងបញ្ជាក់"
+ },
+ "sys.push.kc.recount": {
+  "zh": "请复盘 {n} 行：{no}",
+  "en": "Count {n} lines again: {no}",
+  "zh-Hant": "請覆盤 {n} 行：{no}",
+  "th": "ขอให้นับใหม่ {n} แถว: {no}",
+  "vi": "Hãy đếm lại {n} dòng: {no}",
+  "fr": "Recompter {n} lignes : {no}",
+  "ar": "أعد جرد {n} من الأسطر: {no}",
+  "es": "Vuelve a contar {n} líneas: {no}",
+  "ru": "Пересчитайте строк: {n} — {no}",
+  "ja": "{n} 行の再棚卸をお願いします：{no}",
+  "my": "အတန်း {n} ခု ပြန်ရေပါ: {no}",
+  "km": "សូមរាប់ម្តងទៀត {n} ជួរ៖ {no}"
+ },
+ "sys.push.kc.recount_body": {
+  "zh": "“{name}”：在工作台“我的 → 库存”里继续盘，看不到账面",
+  "en": "“{name}”: go on in the workbench under 我的 → 库存; the book stays hidden",
+  "zh-Hant": "“{name}”：在工作臺“我的 → 庫存”裡繼續盤，看不到賬面",
+  "th": "“{name}”: นับต่อในแอปพนักงาน “ของฉัน → สต็อก” โดยไม่เห็นยอดบัญชี",
+  "vi": "“{name}”: đếm tiếp trong ứng dụng nhân viên ở “Của tôi → Kho”, không thấy tồn sổ",
+  "fr": "« {name} » : continuez dans l’espace de travail sous « Moi → Stock » ; le stock reste masqué",
+  "ar": "«{name}»: تابع في تطبيق الموظفين من «حسابي ← المخزون»؛ يبقى الرصيد مخفيًا",
+  "es": "«{name}»: sigue en el área de trabajo en «Yo → Inventario»; las existencias siguen ocultas",
+  "ru": "«{name}»: продолжите на рабочем месте в «Моё → Склад»; остаток скрыт",
+  "ja": "「{name}」：ワークベンチの「マイ → 在庫」で続けてください。帳簿は見えません",
+  "my": "“{name}”- ဝန်ထမ်းအက်ပ် “ကျွန်ုပ် → ကုန်လက်ကျန်” တွင် ဆက်ရေပါ၊ စာရင်းကို မမြင်ရပါ",
+  "km": "«{name}»៖ រាប់បន្តក្នុង «ខ្ញុំ → ស្តុក» នៃកម្មវិធីបុគ្គលិក ដោយមិនឃើញចំនួនក្នុងបញ្ជី"
  }
 }

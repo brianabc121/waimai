@@ -28,7 +28,11 @@ export interface StockItem {
 export interface StockCategory { id: number; name: string; sort: number; count: number }
 export interface StockPlace { id: number; name: string; sort: number }
 // takeout_extras: what every delivery or pickup order takes once (a bag)
-export interface InventorySettings { enabled: boolean; enabled_at?: string; left_hint: number; takeout_extras: StockPart[] }
+export interface InventorySettings {
+  enabled: boolean; enabled_at?: string; left_hint: number; takeout_extras: StockPart[]
+  // a count's line past this is marked (§10): its worth in cents, or its share of the book in %
+  count_amount?: number; count_pct?: number
+}
 export interface StockSoldOut { item_id: number; name: string; why: string; options?: string[] }
 export interface StockOverview {
   settings: InventorySettings; items: StockItem[]; categories: StockCategory[]; places: StockPlace[]
@@ -113,13 +117,81 @@ export function scanned(items: StockItem[], code: string): { item: StockItem; un
   return null
 }
 
-export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill'] as const
+export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss'] as const
+
+// ---- counts (§10) ----
+export type CountStatus = 'counting' | 'submitted' | 'posted' | 'voided'
+export interface StockCountBrief {
+  id: number; no: string; name: string; sheet_id: number | null; status: CountStatus; blind: boolean; by: string
+  created_at: string; submitted_at?: string; posted_at?: string; lines: number; counted: number; over: number
+  // what it came to (盘亏 ≤ 0, 盘盈 ≥ 0), for who may see costs
+  loss?: number; gain?: number
+}
+export interface CountSheet {
+  id: number; name: string; full: boolean; item_ids: number[]; place_ids: number[]; category_ids: number[]; user_ids: number[]
+  blind: boolean; auto_post: boolean; items: number; open?: StockCountBrief; last_done?: string
+}
+export interface CountPerson { id: number; name: string; role: string }
+export interface StockCountLine {
+  stock_item_id: number; name: string; unit: string; units: StockUnit[]; barcodes: string[]; place: string
+  qty: number | null; typed: string; counted_at?: string; counted_by?: string; recount: boolean; recount_by?: number
+  // only when the books show: the book of the moment it was written, what
+  // orders not made yet held then, the first count of a line asked again
+  book?: number; pending?: number; first_qty?: number; diff?: number; pct?: number; over?: boolean; amount?: number
+}
+export interface StockCount extends Omit<StockCountBrief, 'lines'> {
+  see_book: boolean; recounting: boolean; can_check: boolean; lines: StockCountLine[]
+  limits?: { amount: number; pct: number }
+}
+export interface StockABCRow { stock_item_id: number; class: 'A' | 'B' | 'C'; amount?: number }
+
+// a count's units, the largest first, then the base unit (id 0, factor 1000)
+export function countUnits(l: { unit: string; units: StockUnit[] }): { id: number; name: string; factor: number }[] {
+  return [...[...l.units].sort((a, b) => b.factor - a.factor).map(u => ({ id: u.id, name: u.name, factor: u.factor })),
+    { id: 0, name: l.unit, factor: MILLI }]
+}
+// "8 盒 300 ml" back into its boxes: a number before each unit's name; what
+// does not read so goes all in the base unit
+export function splitCount(l: { unit: string; units: StockUnit[]; qty: number | null; typed: string }): Record<number, string> {
+  const us = countUnits(l)
+  const out: Record<number, string> = {}
+  if (l.qty == null) return out
+  const re = /(\d+(?:\.\d+)?)\s*([^\d\s.]+)/g
+  let sum = 0
+  for (const m of l.typed.matchAll(re)) {
+    const u = us.find(x => x.name === m[2])
+    if (!u || out[u.id] != null) { sum = -1; break }
+    out[u.id] = m[1]
+    sum += Math.round(Number(m[1]) * u.factor)
+  }
+  if (sum === l.qty) return out
+  return { 0: qtyNum(l.qty) }
+}
+// what the boxes come to: the quantity and how it was written
+export function joinCount(l: { unit: string; units: StockUnit[] }, boxes: Record<number, string>): { qty: number | null; typed: string } {
+  let qty = 0
+  let any = false
+  const parts: string[] = []
+  for (const u of countUnits(l)) {
+    const v = (boxes[u.id] ?? '').toString().trim()
+    if (v === '' || !(Number(v) >= 0)) continue
+    any = true
+    qty += Math.round(Number(v) * u.factor)
+    parts.push(`${Number(v)} ${u.name}`)
+  }
+  return any ? { qty, typed: parts.join(' ') } : { qty: null, typed: '' }
+}
+// a difference as "+50 g" / "−0.78 kg"
+export const signedQty = (q: number, unit: string) => (q > 0 ? '+' : q < 0 ? '−' : '') + qtyText(Math.abs(q), unit)
+// a share in tenths of a percent: −186 → "−18.6%"
+export const pctText = (p: number) => (p > 0 ? '+' : p < 0 ? '−' : '') + (Math.abs(p) / 10).toFixed(1).replace(/\.0$/, '') + '%'
 
 extend({
   'kc.nav': ['库存', 'Stock'],
   'kc.n.home': ['库存总览', 'Stock overview'],
   'kc.n.receive': ['收货入库', 'Goods in'],
   'kc.n.moves': ['库存流水', 'Stock moves'],
+  'kc.n.count': ['盘点', 'Counts'],
   'kc.n.settings': ['库存设置', 'Stock settings'],
   'kc.sub': ['原料、包材和按件卖的商品，卖一份自动扣一份', 'Ingredients, packaging and items sold by the piece; every sale takes its share'],
   'kc.off.title': ['库存还没打开', 'Stock is not on yet'],
@@ -173,6 +245,8 @@ extend({
   'kc.mv.adjust': ['调整', 'Adjusted'],
   'kc.mv.cost_adjust': ['成本补差', 'Cost made good'],
   'kc.mv.refill': ['每日补满', 'Daily refill'],
+  'kc.mv.count_gain': ['盘盈', 'Count: more'],
+  'kc.mv.count_loss': ['盘亏', 'Count: short'],
   'kc.mv.takeout': ['外卖单另扣', 'Every takeout order'],
   'kc.mv.all': ['全部类型', 'All kinds'],
   'kc.mv.item_all': ['全部库存品', 'All stock items'],
@@ -349,5 +423,109 @@ extend({
   'kc.wk.recent': ['最近收货', 'Lately taken in'],
   // the staff page
   'kc.staff.daily': ['能收货、盘点、报损', 'May take goods in, count and write off'],
-  'kc.staff.daily_hint': ['工作台“我的”里会有“库存”：查库存（只看数量）、收货', 'The workbench shows 库存 under 我的: the quantities, and taking goods in'],
+  'kc.staff.daily_hint': ['工作台“我的”里会有“库存”：查库存（只看数量）、收货、盘点', 'The workbench shows 库存 under 我的: the quantities, taking goods in and counting'],
+  // counts (§10)
+  'kc.ct.sheets': ['盘点表', 'Count sheets'],
+  'kc.ct.sheets_hint': ['盘什么、谁来盘，比如“每天收档：贵的 8 样”“每周日全盘”', 'What to count and who counts it, such as “closing: the 8 dear ones” or “everything on Sundays”'],
+  'kc.ct.new_sheet': ['新建盘点表', 'New count sheet'],
+  'kc.ct.edit_sheet': ['改盘点表', 'Edit the count sheet'],
+  'kc.ct.items_n': ['{n} 样', '{n} items'],
+  'kc.ct.full': ['全盘', 'Everything'],
+  'kc.ct.blind': ['盲盘', 'Blind'],
+  'kc.ct.not_blind': ['看得到账面', 'Book shown'],
+  'kc.ct.auto': ['交了就生效', 'Taken when handed in'],
+  'kc.ct.who_all': ['谁都可以盘', 'Anyone may count'],
+  'kc.ct.last': ['上次生效 {when}', 'Last taken {when}'],
+  'kc.ct.never': ['还没盘过', 'Never counted'],
+  'kc.ct.start': ['开始盘点', 'Start counting'],
+  'kc.ct.continue': ['继续盘', 'Go on counting'],
+  'kc.ct.check': ['去核对', 'Check it'],
+  'kc.ct.archive_confirm': ['停用盘点表“{name}”？已有的盘点单保留', 'Stop using the count sheet “{name}”? Its counts stay'],
+  'kc.ct.none_sheets': ['还没有盘点表', 'No count sheets yet'],
+  'kc.ct.counts': ['盘点单', 'Counts'],
+  'kc.ct.none': ['还没有盘点单', 'No counts yet'],
+  'kc.ct.status.counting': ['盘点中', 'Counting'],
+  'kc.ct.status.submitted': ['待确认', 'To check'],
+  'kc.ct.status.posted': ['已生效', 'Taken'],
+  'kc.ct.status.voided': ['已作废', 'Dropped'],
+  'kc.ct.col.status': ['状态', 'Status'],
+  'kc.ct.col.counted': ['已盘', 'Counted'],
+  'kc.ct.col.over': ['超线', 'Past the line'],
+  'kc.ct.col.result': ['盘亏 / 盘盈', 'Short / more'],
+  'kc.ct.saved': ['盘点表已保存', 'Count sheet saved'],
+  'kc.ct.abc': ['{c} 类', 'Class {c}'],
+  // the count sheet form
+  'kc.ct.f.name': ['名称', 'Name'],
+  'kc.ct.f.name_ph': ['比如：每天收档 · 贵的 8 样', 'For example: closing, the 8 dear ones'],
+  'kc.ct.f.what': ['盘什么', 'What to count'],
+  'kc.ct.f.full': ['全部库存品（全盘）', 'Every stock item (a full count)'],
+  'kc.ct.f.places': ['按存放位置全选', 'Everything in these places'],
+  'kc.ct.f.cats': ['按分类全选', 'Everything in these categories'],
+  'kc.ct.f.items': ['再挑几样', 'And these items'],
+  'kc.ct.f.abc': ['选 A 类（{n} 样）', 'Pick the A items ({n})'],
+  'kc.ct.f.abc_hint': ['A 类是最近 30 天出库金额占前 80% 的库存品，建议每天盘；B 类每周、C 类每月', 'A items took the first 80% of what went out in the last 30 days: count them daily; B weekly, C monthly'],
+  'kc.ct.f.who': ['谁来盘', 'Who counts'],
+  'kc.ct.f.who_hint': ['不选就是谁都可以盘；工作台员工要在员工页勾“能收货、盘点、报损”', 'None chosen: anyone may count. Workbench staff need “may take goods in, count and write off” ticked on the staff page'],
+  'kc.ct.f.blind_hint': ['盘的人看不到账面数，交上来以后核的人才看差异（建议）', 'Who counts does not see the book; who checks sees the differences once it is handed in (recommended)'],
+  'kc.ct.f.auto_hint': ['没有超线的行就不用核对，交上就改账面', 'With no line past the line, it is taken as soon as it is handed in'],
+  'kc.ct.f.need': ['选全盘，或者至少选一个位置、分类或库存品', 'Choose everything, or at least one place, category or item'],
+  // counting
+  'kc.ct.r.blind': ['盲盘：看不到账面数，照实际数写。交上去以后经理看差异。', 'A blind count: the book is hidden, so write what is there. A manager sees the differences once it is handed in.'],
+  'kc.ct.r.mixed': ['可以混着写：几{unit} + 零头', 'Mix units: {unit} plus what is left'],
+  'kc.ct.r.no_place': ['其他', 'Elsewhere'],
+  'kc.ct.r.book': ['账面 {q}', 'Book {q}'],
+  'kc.ct.r.pending': ['有 {q} 已下单还没出餐，照实际数', '{q} ordered and not made yet; count what is there'],
+  'kc.ct.r.diff': ['差 {q}', 'Off by {q}'],
+  'kc.ct.r.next': ['下一个', 'Next'],
+  'kc.ct.r.submit': ['交上', 'Hand in'],
+  'kc.ct.r.submit_left': ['还有 {n} 样没盘，没盘的不改账面。交上？', '{n} lines are not counted and stay as they are. Hand in?'],
+  'kc.ct.r.scan_not_here': ['“{name}”不在这张盘点表上', '“{name}” is not on this count sheet'],
+  'kc.ct.r.recounting': ['经理让你复盘这几行（也是盲的），别的行不用动', 'A manager asked for these lines again (blind too); leave the others'],
+  'kc.ct.r.recount_tag': ['复盘', 'Again'],
+  'kc.ct.r.offline': ['没网：写下的已存在这台手机上，联网后自动补交', 'Offline: what you wrote is kept on this phone and sent when back online'],
+  'kc.ct.r.drop': ['作废这张', 'Drop this count'],
+  'kc.ct.r.drop_confirm': ['作废 {no}？写下的数都不要了', 'Drop {no}? What was written is thrown away'],
+  'kc.ct.r.handed': ['{no} 已交上，等经理核对', '{no} handed in; a manager will check it'],
+  'kc.ct.r.taken': ['{no} 已交上，账面已改', '{no} handed in and taken'],
+  'kc.ct.r.dropped': ['{no} 已作废', '{no} dropped'],
+  // checking
+  'kc.ct.v.title': ['盘点单 {no} · {name}', 'Count {no} · {name}'],
+  'kc.ct.v.time': ['写下的时间', 'Written at'],
+  'kc.ct.v.book': ['那一刻的账面', 'Book then'],
+  'kc.ct.v.pending': ['加回：已下单未出餐', 'Plus: ordered, not made'],
+  'kc.ct.v.qty': ['实盘', 'Counted'],
+  'kc.ct.v.diff': ['差异', 'Difference'],
+  'kc.ct.v.amount': ['差异金额', 'Its worth'],
+  'kc.ct.v.pct': ['差了账面的', 'Of the book'],
+  'kc.ct.v.over': ['超线', 'past the line'],
+  'kc.ct.v.total': ['盘亏 / 盘盈', 'Short / more'],
+  'kc.ct.v.first': ['第一次 {q}', 'First {q}'],
+  'kc.ct.v.by': ['{name} 盘', 'Counted by {name}'],
+  'kc.ct.v.not_counted': ['没盘，不改账面', 'Not counted; stays as it is'],
+  'kc.ct.v.over_note': ['{n} 行超过“单行差 {amount} 或 {pct}%”的线。可以让另一个人再数一次（复盘也是盲的）。', '{n} lines are past the line ({amount} or {pct}% a line). Someone else may count them again (blind too).'],
+  'kc.ct.v.live_note': ['营业中也能盘：每行按写下那一刻的账面算，之后卖掉的不算差异。已下单还没出餐的已经从账面扣了、东西还在，算差异时加回去。', 'Counting while open: each line is against the book of the moment it was written, so later sales do not count. What was ordered and not made yet was taken from the book but is still there, so it is added back.'],
+  'kc.ct.v.foot': ['确认后账面改成实盘数，差额记“盘盈 / 盘亏”，金额按平均成本。', 'Once taken, the book becomes what was counted; the differences go down as more or short, at the average cost.'],
+  'kc.ct.v.recount': ['让人复盘 {n} 行', 'Count {n} lines again'],
+  'kc.ct.v.recount_who': ['谁来复盘', 'Who counts them again'],
+  'kc.ct.v.anyone': ['谁都可以', 'Anyone'],
+  'kc.ct.v.post': ['确认生效', 'Take it'],
+  'kc.ct.v.post_confirm': ['确认 {no} 生效？账面改成实盘数，生效后不能撤回', 'Take {no}? The book becomes what was counted; this cannot be undone'],
+  'kc.ct.v.void': ['作废', 'Drop'],
+  'kc.ct.v.posted': ['{no} 已生效', '{no} taken'],
+  'kc.ct.v.asked': ['已让人复盘 {n} 行', 'Asked for {n} lines again'],
+  'kc.ct.v.counting': ['还在盘，交上以后才能核对', 'Still being counted; it can be checked once handed in'],
+  'kc.err.COUNT_WAITING': ['这张盘点表上一次的盘点还等着核对，先核对或作废', 'The last count of this sheet waits to be checked; check or drop it first'],
+  'kc.err.COUNT_EMPTY': ['这张盘点表现在没有库存品', 'The count sheet covers no stock item now'],
+  'kc.err.COUNT_CLOSED': ['这张盘点单已经交上或结束了', 'This count was handed in or closed'],
+  'kc.err.COUNT_UNFINISHED': ['先盘几行（让复盘的行都要写）再交', 'Count some lines first (every line asked again too)'],
+  'kc.err.COUNT_NOT_WAITING': ['只有交上来的盘点单能复盘', 'Only a count handed in can be counted again'],
+  'kc.err.NOT_YOUR_COUNT': ['这张盘点表分给了别人', 'This count sheet is for someone else'],
+  // settings
+  'kc.set.count': ['盘点差异的线', 'When a count line is past the line'],
+  'kc.set.count_amount': ['单行差多少钱', 'A line off by this much'],
+  'kc.set.count_pct': ['或差账面的百分之几', 'Or off the book by this %'],
+  'kc.set.count_hint': ['超线的行标红，可以让人复盘；设 0 就不看这一项', 'Lines past it show red and may be counted again; 0 leaves it out'],
+  // the workbench
+  'kc.wk.count': ['盘点', 'Count'],
+  'kc.wk.count_none': ['没有分给你的盘点表', 'No count sheets for you'],
 })

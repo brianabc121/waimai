@@ -140,14 +140,14 @@ func replayStock(ms []checkMove) (stock.Level, []string) {
 		case m.kind == "receive" && m.qty > 0:
 			l, adj = stock.In(l, m.qty, m.amt, true)
 			expect = adj != 0
-		case (m.kind == "sale" || m.kind == "adjust") && m.qty < 0:
+		case (m.kind == "sale" || m.kind == "adjust" || m.kind == "count_loss") && m.qty < 0:
 			var want int64
 			l, want = stock.Out(l, -m.qty)
 			if -m.amt != want {
 				fail("KC4 move %d took %d out at %d, the average cost gives %d", m.id, -m.qty, -m.amt, want)
 				l.Amount += want + m.amt
 			}
-		case m.kind == "adjust" && m.qty > 0:
+		case (m.kind == "adjust" || m.kind == "count_gain") && m.qty > 0:
 			if want := l.Worth(m.qty); m.amt != want {
 				fail("KC4 move %d put %d in at %d, it is worth %d", m.id, m.qty, m.amt, want)
 			}

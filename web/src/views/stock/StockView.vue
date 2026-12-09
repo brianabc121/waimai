@@ -5,17 +5,20 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
-import { money, t, whenText } from '../../i18n'
+import { money, t, toMinor, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
-import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type InventorySettings, type StockDoc, type StockItem, type StockMove,
-  type StockOpening, type StockOverview } from '../../stock'
+import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
+  type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview } from '../../stock'
 import StockItemForm from './StockItemForm.vue'
 import ReceiveForm from './ReceiveForm.vue'
 import OpeningSheet from './OpeningSheet.vue'
+import CountRun from './CountRun.vue'
+import CountReview from './CountReview.vue'
+import CountSheetForm from './CountSheetForm.vue'
 import '../../officeStrings'
 import '../../stockForce'
 
-const props = defineProps<{ tab?: 'home' | 'receive' | 'moves' | 'settings' }>()
+const props = defineProps<{ tab?: 'home' | 'receive' | 'count' | 'moves' | 'settings' }>()
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
@@ -23,7 +26,7 @@ const route = useRoute()
 const router = useRouter()
 const tab = computed(() => props.tab ?? 'home')
 const manage = computed(() => can('inventory.manage'))
-const TABS = ['home', 'receive', 'moves', 'settings'] as const
+const TABS = ['home', 'receive', 'count', 'moves', 'settings'] as const
 const go = (x: string) => router.push(x === 'home' ? '/merchant/stock' : '/merchant/stock/' + x)
 
 const ov = ref<StockOverview | null>(null)
@@ -33,7 +36,12 @@ async function load() {
   try { ov.value = await get<StockOverview>(`${base}/stock`); error.value = '' } catch (e) { error.value = stockError(e) }
 }
 onMounted(load)
-watch(tab, () => { notice.value = ''; if (tab.value === 'receive') void loadDocs(); if (tab.value === 'moves') void loadMoves(true) }, { immediate: true })
+watch(tab, () => {
+  notice.value = ''
+  if (tab.value === 'receive') void loadDocs()
+  if (tab.value === 'moves') void loadMoves(true)
+  if (tab.value === 'count') void loadCounts()
+}, { immediate: true })
 
 // ---- overview ----
 // a reminder opens the list filtered (?filter=low)
@@ -96,6 +104,48 @@ async function undo(d: StockDoc) {
 async function received(d: StockDoc) { receiving.value = false; notice.value = t('kc.rc.posted', { no: d.no }); await Promise.all([loadDocs(), load()]) }
 const show = (d: StockDoc) => { open.value = open.value?.id === d.id ? null : d }
 
+// ---- counts (§10): the sheets, the counts, counting and checking ----
+const sheets = ref<CountSheet[]>([])
+const people = ref<CountPerson[]>([])
+const counts = ref<StockCountBrief[]>([])
+const abc = ref<StockABCRow[]>([])
+const sheetEdit = ref<CountSheet | null>(null)
+const sheetNew = ref(false)
+const running = ref(0)
+const reviewing = ref(0)
+async function loadCounts() {
+  try {
+    const [s, c] = await Promise.all([get<{ sheets: CountSheet[]; people?: CountPerson[] }>(`${base}/stock/count-sheets`),
+      get<{ counts: StockCountBrief[] }>(`${base}/stock/counts`)])
+    sheets.value = s.sheets; people.value = s.people ?? []; counts.value = c.counts
+    if (manage.value && !abc.value.length) abc.value = (await get<{ items: StockABCRow[] }>(`${base}/stock/abc`)).items
+  } catch (e) { error.value = stockError(e) }
+}
+const whoText = (s: CountSheet) => s.user_ids.length
+  ? s.user_ids.map(id => people.value.find(p => p.id === id)?.name).filter(Boolean).join('、') : t('kc.ct.who_all')
+function editSheet(s: CountSheet | null) { sheetEdit.value = s; sheetNew.value = !s; notice.value = '' }
+async function sheetSaved() { sheetEdit.value = null; sheetNew.value = false; notice.value = t('kc.ct.saved'); await loadCounts() }
+async function archiveSheet(s: CountSheet) {
+  if (!confirm(t('kc.ct.archive_confirm', { name: s.name }))) return
+  try { await del(`${base}/stock/count-sheets/${s.id}`); await loadCounts() } catch (e) { error.value = stockError(e) }
+}
+async function startCount(s: CountSheet) {
+  notice.value = ''; error.value = ''
+  try { running.value = (await post<StockCount>(`${base}/stock/counts`, { sheet_id: s.id })).id } catch (e) { error.value = stockError(e) }
+}
+function openCount(b: StockCountBrief) {
+  notice.value = ''
+  if (b.status === 'counting') running.value = b.id
+  else reviewing.value = b.id
+}
+async function countDone(v: StockCount, msg?: string) {
+  running.value = 0; reviewing.value = 0
+  notice.value = msg ?? (v.status === 'posted' ? t('kc.ct.r.taken', { no: v.no }) : v.status === 'voided' ? t('kc.ct.r.dropped', { no: v.no })
+    : t('kc.ct.r.handed', { no: v.no }))
+  await Promise.all([loadCounts(), load()])
+}
+const countPill = (s: string) => s === 'submitted' ? 'warn' : s === 'posted' ? 'ok' : s === 'voided' ? 'bad' : 'info'
+
 // ---- moves ----
 const moves = ref<StockMove[]>([])
 const kind = ref('')
@@ -117,18 +167,21 @@ function movesOf(x: StockItem) { mvItem.value = x.id; void router.push('/merchan
 
 // ---- settings ----
 const set = ref<InventorySettings>({ enabled: false, left_hint: 5, takeout_extras: [] })
+// a count's line past this is red (§10): its worth in the store's money, its share in %
+const countAmount = ref('')
 // what every takeout order takes once (a bag, a set of cutlery), §5.4
 const extras = ref<{ stock_item_id: number; qty: string }[]>([])
 watch(() => ov.value?.settings, s => {
   if (!s) return
   set.value = { ...s }
+  countAmount.value = s.count_amount != null ? String(s.count_amount / 100) : ''
   extras.value = (s.takeout_extras ?? []).map(x => ({ stock_item_id: x.stock_item_id, qty: qtyNum(x.qty) }))
 }, { immediate: true })
 const extraPicks = computed(() => (ov.value?.items ?? []).filter(x => !x.for_item))
 const unitOf = (id: number) => ov.value?.items.find(x => x.id === id)?.unit ?? ''
 async function saveSettings() {
   const body = { ...set.value, takeout_extras: extras.value.filter(x => x.stock_item_id && Number(x.qty) > 0)
-    .map(x => ({ stock_item_id: x.stock_item_id, qty: toMilli(x.qty) })) }
+    .map(x => ({ stock_item_id: x.stock_item_id, qty: toMilli(x.qty) })), count_amount: toMinor(countAmount.value) }
   try { await put(`${base}/stock/settings`, body); notice.value = t('kc.set.saved'); await load() } catch (e) { error.value = stockError(e) }
 }
 const newCat = ref('')
@@ -266,6 +319,49 @@ async function drop(kind: 'categories' | 'places', id: number) {
         </section>
       </template>
 
+      <!-- counts -->
+      <template v-else-if="tab === 'count' && ov?.settings.enabled">
+        <section class="ox-panel stack" data-testid="count-sheets">
+          <div class="ox-panel-h row between"><div><h2>{{ t('kc.ct.sheets') }}</h2><p class="small muted">{{ t('kc.ct.sheets_hint') }}</p></div>
+            <button v-if="manage" class="btn primary small" data-testid="count-sheet-new" @click="editSheet(null)">＋ {{ t('kc.ct.new_sheet') }}</button></div>
+          <div v-for="s in sheets" :key="s.id" class="row between srow" :data-sheet="s.name">
+            <div class="grow"><b>{{ s.name }}</b>
+              <div class="small muted">{{ s.full ? t('kc.ct.full') + ' · ' : '' }}{{ t('kc.ct.items_n', { n: s.items }) }} · {{ s.blind ? t('kc.ct.blind') : t('kc.ct.not_blind') }}
+                <span v-if="s.auto_post"> · {{ t('kc.ct.auto') }}</span> · {{ whoText(s) }} ·
+                {{ s.last_done ? t('kc.ct.last', { when: whenText(s.last_done) }) : t('kc.ct.never') }}</div></div>
+            <span class="row acts">
+              <button v-if="s.open?.status === 'submitted'" class="btn small" :class="{ primary: manage }" data-act="check" @click="openCount(s.open)">
+                {{ manage ? t('kc.ct.check') : t('kc.ct.status.submitted') }}</button>
+              <button v-else-if="s.open" class="btn small primary" data-act="continue" @click="running = s.open.id">{{ t('kc.ct.continue') }}</button>
+              <button v-else class="btn small primary" data-act="start" @click="startCount(s)">{{ t('kc.ct.start') }}</button>
+              <button v-if="manage" class="btn small link" data-act="edit" @click="editSheet(s)">{{ t('edit') }}</button>
+              <button v-if="manage" class="btn small link danger" data-act="archive" @click="archiveSheet(s)">{{ t('kc.it.archive') }}</button>
+            </span>
+          </div>
+          <div v-if="!sheets.length" class="ox-empty">{{ t('kc.ct.none_sheets') }}</div>
+        </section>
+        <div class="ox-panel-h"><h2>{{ t('kc.ct.counts') }}</h2></div>
+        <div class="ox-scroll">
+          <table class="data" data-testid="count-list">
+            <thead><tr><th>{{ t('kc.col.ref') }}</th><th>{{ t('kc.ct.col.status') }}</th><th>{{ t('kc.col.time') }}</th><th>{{ t('kc.ct.col.counted') }}</th>
+              <th>{{ t('kc.ct.col.over') }}</th><th v-if="ov.can_cost" class="right">{{ t('kc.ct.col.result') }}</th><th>{{ t('kc.col.by') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="b in counts" :key="b.id" class="click" :data-doc="b.no" :data-status="b.status" @click="openCount(b)">
+                <td><span class="ox-code">{{ b.no }}</span> {{ b.name }}</td>
+                <td :data-label="t('kc.ct.col.status')"><span class="ox-pill" :class="countPill(b.status)">{{ t('kc.ct.status.' + b.status) }}</span></td>
+                <td :data-label="t('kc.col.time')">{{ whenText(b.posted_at ?? b.submitted_at ?? b.created_at) }}</td>
+                <td :data-label="t('kc.ct.col.counted')">{{ b.counted }} / {{ b.lines }}</td>
+                <td :data-label="t('kc.ct.col.over')"><span v-if="b.over" class="ox-pill bad">{{ b.over }}</span></td>
+                <td v-if="ov.can_cost" class="right ox-money" :data-label="t('kc.ct.col.result')">
+                  <template v-if="b.loss != null">{{ money(b.loss, cur) }} / +{{ money(b.gain ?? 0, cur) }}</template></td>
+                <td :data-label="t('kc.col.by')">{{ b.by }}</td>
+              </tr>
+              <tr v-if="!counts.length"><td colspan="7" class="ox-empty">{{ t('kc.ct.none') }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+
       <!-- moves -->
       <template v-else-if="tab === 'moves'">
         <div class="ox-tools">
@@ -320,6 +416,16 @@ async function drop(kind: 'categories' | 'places', id: number) {
             <button v-if="manage && extras.length < 10" type="button" class="btn small" data-testid="stock-extra-add"
               @click="extras.push({ stock_item_id: 0, qty: '1' })">＋ {{ t('kc.set.extras_add') }}</button>
           </fieldset>
+          <fieldset class="xbox" data-testid="stock-set-count">
+            <legend>{{ t('kc.set.count') }}</legend>
+            <div class="row xrow">
+              <label class="field"><span>{{ t('kc.set.count_amount') }}</span>
+                <input v-model="countAmount" type="number" min="0" step="any" :disabled="!manage" data-testid="stock-set-count-amount" /></label>
+              <label class="field"><span>{{ t('kc.set.count_pct') }}</span>
+                <input v-model.number="set.count_pct" type="number" min="0" max="100" :disabled="!manage" data-testid="stock-set-count-pct" /></label>
+            </div>
+            <small class="muted">{{ t('kc.set.count_hint') }}</small>
+          </fieldset>
           <div v-if="manage"><button class="btn primary" data-testid="stock-set-save" @click="saveSettings">{{ t('save') }}</button></div>
         </section>
         <section class="ox-panel stack" data-testid="stock-cats">
@@ -346,6 +452,11 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <StockItemForm v-if="(editing || creating) && ov" :item="editing" :overview="ov" :base="base" @close="editing = null; creating = false" @saved="saved" />
       <ReceiveForm v-if="receiving && ov" :overview="ov" :base="base" :cur="cur" @close="receiving = false" @done="received" />
       <OpeningSheet v-if="opening" :base="base" :cur="cur" @close="opening = false" @done="opened" />
+      <CountSheetForm v-if="(sheetEdit || sheetNew) && ov" :base="base" :sheet="sheetEdit" :overview="ov" :people="people" :abc="abc"
+        @close="sheetEdit = null; sheetNew = false" @saved="sheetSaved" />
+      <CountRun v-if="running" :base="base" :id="running" @close="running = 0; loadCounts()" @done="v => countDone(v)" />
+      <CountReview v-if="reviewing" :base="base" :id="reviewing" :cur="cur" :people="people" @close="reviewing = 0"
+        @done="(v, m) => countDone(v, m)" @count="running = reviewing; reviewing = 0" />
     </div>
   </div>
 </template>
@@ -370,4 +481,7 @@ tr.lines td { background: #fdf8f1; display: grid; gap: 4px; }
 .openings { margin-top: 14px; display: grid; gap: 8px; }
 .oprow { gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 8px; }
 .oprow .acts { gap: 8px; align-items: center; }
+.srow { gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; flex-wrap: wrap; }
+.srow .acts { gap: 6px; align-items: center; }
+.xrow .field input { width: 120px; }
 </style>

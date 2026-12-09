@@ -54,15 +54,20 @@ type InventorySettings struct {
 	// TakeoutExtras is what every delivery or pickup order takes besides
 	// its items (a bag, a set of cutlery), once per order.
 	TakeoutExtras []StockPart `json:"takeout_extras"`
+	// a count's line differs too much from 写下那一刻的账面 at this amount
+	// or share (§10); nil keeps what is set, 0 is off
+	CountAmount *int64 `json:"count_amount"`
+	CountPct    *int   `json:"count_pct"`
 }
 
 const takeoutExtrasMax = 10
 
 func inventorySettings(ctx context.Context, q Querier, branchID int64) (InventorySettings, error) {
-	s := InventorySettings{LeftHint: 5, TakeoutExtras: []StockPart{}}
+	amt, pct := int64(50000), 10
+	s := InventorySettings{LeftHint: 5, TakeoutExtras: []StockPart{}, CountAmount: &amt, CountPct: &pct}
 	var extras []byte
-	err := q.QueryRow(ctx, `SELECT enabled, enabled_at, left_hint, takeout_extras FROM inventory_settings WHERE branch_id=$1`, branchID).
-		Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint, &extras)
+	err := q.QueryRow(ctx, `SELECT enabled, enabled_at, left_hint, takeout_extras, count_amount, count_pct FROM inventory_settings
+		WHERE branch_id=$1`, branchID).Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint, &extras, s.CountAmount, s.CountPct)
 	if isNoRows(err) {
 		return s, nil
 	}
@@ -112,6 +117,9 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 	if in.LeftHint < 0 || in.LeftHint > 99 {
 		return InventorySettings{}, ErrValidation("left_hint is 0 to 99")
 	}
+	if in.CountAmount != nil && (*in.CountAmount < 0 || *in.CountAmount > 1e9) || in.CountPct != nil && (*in.CountPct < 0 || *in.CountPct > 100) {
+		return InventorySettings{}, ErrValidation("the line of a count is an amount from 0 and a share of 0 to 100%")
+	}
 	if len(in.TakeoutExtras) > takeoutExtrasMax {
 		return InventorySettings{}, ErrValidation("at most 10 things for each takeout order")
 	}
@@ -140,11 +148,14 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 			}
 		}
 		ex, _ := json.Marshal(extras)
-		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled, enabled_at, left_hint, takeout_extras, updated_by)
-			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $5, $4)
+		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled, enabled_at, left_hint, takeout_extras, updated_by,
+				count_amount, count_pct)
+			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $5, $4, COALESCE($6, 50000), COALESCE($7, 10))
 			ON CONFLICT (branch_id) DO UPDATE SET enabled=$2,
 				enabled_at = CASE WHEN $2 AND NOT inventory_settings.enabled THEN now() ELSE inventory_settings.enabled_at END,
-				left_hint=$3, takeout_extras=$5, updated_by=$4, updated_at=now()`, branchID, in.Enabled, in.LeftHint, nullID(actor.ID), ex); err != nil {
+				left_hint=$3, takeout_extras=$5, updated_by=$4, updated_at=now(),
+				count_amount=COALESCE($6, inventory_settings.count_amount), count_pct=COALESCE($7, inventory_settings.count_pct)`,
+			branchID, in.Enabled, in.LeftHint, nullID(actor.ID), ex, in.CountAmount, in.CountPct); err != nil {
 			return err
 		}
 		if in.Enabled {
