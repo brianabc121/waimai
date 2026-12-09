@@ -75,6 +75,18 @@ type TrainingProgress struct {
 	StartedAt time.Time               `json:"started_at"`
 	DoneAt    *time.Time              `json:"done_at"`
 	Done      bool                    `json:"done"`
+	// the quiz (§6.6): the best score, the tries, passed
+	QuizBest  *int `json:"quiz_best"`
+	QuizTries int  `json:"quiz_tries"`
+	QuizOK    bool `json:"quiz_ok"`
+	// the trainer's check (§6.7): ok, not_yet (with why), or nil
+	Signoff     *string    `json:"signoff"`
+	SignoffNote string     `json:"signoff_note,omitempty"`
+	SignoffAt   *time.Time `json:"signoff_at,omitempty"`
+	SignoffBy   string     `json:"signoff_by,omitempty"`
+	// an important update to read again (§6.8): the steps, what changed
+	Again     []int64 `json:"again"`
+	AgainNote string  `json:"again_note,omitempty"`
 }
 
 // TrainingShelfItem is a manual on the "学习" tab.
@@ -91,8 +103,10 @@ type TrainingShelfItem struct {
 	PublishedAt *time.Time        `json:"published_at"`
 	Progress    *TrainingProgress `json:"progress"`
 	Template    string            `json:"template"`
-	Goods       []string          `json:"goods"` // the goods it is on: staff look for a recipe by the good (§7.3)
-	Must        *TrainingMust     `json:"must"`  // they have to learn it (§6.3)
+	Goods       []string          `json:"goods"`   // the goods it is on: staff look for a recipe by the good (§7.3)
+	Must        *TrainingMust     `json:"must"`    // they have to learn it (§6.3)
+	Signoff     bool              `json:"signoff"` // a trainer checks them after (§6.7)
+	Quiz        bool              `json:"quiz"`
 }
 
 // TrainingMust is a manual a person has to learn, and by when.
@@ -136,7 +150,8 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.branch_id, m.title, m.category_id, m.version, m.published_at, m.published,
 			p.version, p.seen, p.at_step, p.watched, p.started_at, p.done_at, m.template,
 			x.since, to_char(x.due_on, 'YYYY-MM-DD'), coalesce(x.due_on < (now() AT TIME ZONE xb.timezone)::date, false),
-			coalesce(x.due_on <= (now() AT TIME ZONE xb.timezone)::date + 3, false)
+			coalesce(x.due_on <= (now() AT TIME ZONE xb.timezone)::date + 3, false),
+			p.again, p.again_note, p.signoff, p.signoff_note, p.quiz_ok
 		FROM training_manuals m LEFT JOIN training_progress p ON p.manual_id = m.id AND p.user_id = $2
 		LEFT JOIN training_assignments x ON x.manual_id = m.id AND x.user_id = $2 LEFT JOIN branches xb ON xb.id = x.branch_id
 		WHERE m.id = ANY($1) ORDER BY m.published_at DESC NULLS LAST, m.id DESC`, ids, u.ID)
@@ -158,8 +173,12 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 		var since *time.Time
 		var due *string
 		var overdue, soon bool
+		var again []int64
+		var againNote, signNote *string
+		var signoff *string
+		var quizOK *bool
 		if err := rows.Scan(&it.ID, &branch, &it.Title, &it.CategoryID, &it.Version, &it.PublishedAt, &raw, &pv, &seen, &at, &watched,
-			&started, &done, &it.Template, &since, &due, &overdue, &soon); err != nil {
+			&started, &done, &it.Template, &since, &due, &overdue, &soon, &again, &againNote, &signoff, &signNote, &quizOK); err != nil {
 			return nil, err
 		}
 		if since != nil {
@@ -176,8 +195,14 @@ func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingSh
 		_ = json.Unmarshal(raw, &doc)
 		it.Steps, it.Kinds = len(doc.Steps), trainingKinds(doc.Steps)
 		it.Cover, it.Video = trainingCover(doc.Steps)
+		it.Signoff = doc.Signoff
+		it.Quiz = doc.Quiz != nil && len(doc.Quiz.Questions) > 0
 		if pv != nil {
-			it.Progress = &TrainingProgress{Version: *pv, Seen: seen, AtStep: at, StartedAt: *started, DoneAt: done, Done: done != nil}
+			it.Progress = &TrainingProgress{Version: *pv, Seen: seen, AtStep: at, StartedAt: *started, DoneAt: done, Done: done != nil,
+				Again: again, AgainNote: *againNote, Signoff: signoff, SignoffNote: *signNote, QuizOK: *quizOK}
+			if it.Progress.Again == nil {
+				it.Progress.Again = []int64{}
+			}
 			_ = json.Unmarshal(watched, &it.Progress.Watched)
 		}
 		branchOf[it.ID] = branch
@@ -303,7 +328,8 @@ func (a *App) trainingTexts(ctx context.Context, branchID int64, lang string, te
 		ids = append(ids, k.id)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT entity, entity_id, field, lang, text, status, source_hash FROM content_translations
-		WHERE branch_id=$1 AND entity IN ('training', 'training_step', 'training_point', 'training_row', 'training_col', 'training_category')
+		WHERE branch_id=$1 AND entity IN ('training', 'training_step', 'training_point', 'training_row', 'training_col', 'training_category',
+				'training_quiz', 'training_option')
 			AND entity_id = ANY($2) AND lang IN ($3, 'en')`, branchID, ids, want)
 	if err != nil {
 		return nil, err
@@ -350,6 +376,12 @@ type TrainingRead struct {
 	Progress  *TrainingProgress          `json:"progress"`
 	Watermark string                     `json:"watermark"` // what the watermark says, "" when it is off
 	Preview   bool                       `json:"preview,omitempty"`
+	// the quiz without its answers (§6.6); "q<id>" and "q<id>.o<n>" in Tr
+	Quiz *TrainingQuizRead `json:"quiz"`
+	// a trainer checks the person after (§6.7); who to look for, while waiting
+	Signoff  bool     `json:"signoff"`
+	Trainers []string `json:"trainers,omitempty"`
+	quiz     *TrainingQuiz
 }
 
 // ReadTraining is a published manual the person may read.
@@ -375,19 +407,25 @@ func (a *App) ReadTraining(ctx context.Context, u *User, id int64, lang string) 
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
-	r.Steps = doc.Steps
+	r.Steps, r.quiz, r.Signoff = doc.Steps, doc.Quiz, doc.Signoff
 	if err := a.readerExtras(ctx, &r, branch, merchant, lang); err != nil {
 		return nil, err
 	}
 	if watermark {
 		r.Watermark = trainingWatermark(u)
 	}
-	r.Progress, err = trainingProgressOf(ctx, a.DB, u.ID, id)
+	if r.Progress, err = trainingProgressOf(ctx, a.DB, u.ID, id); err != nil {
+		return nil, err
+	}
+	if p := r.Progress; r.Signoff && p != nil && p.DoneAt != nil && p.Signoff == nil {
+		r.Trainers, err = a.trainersOf(ctx, id, u.ID)
+	}
 	return &r, err
 }
 
-// PreviewTraining is a manual's draft as its readers will see it (§6.2 "预览").
-func (a *App) PreviewTraining(ctx context.Context, u *User, branchID, id int64, lang string) (*TrainingRead, error) {
+// PreviewTraining is a manual's draft as its readers will see it (§6.2
+// "预览"), or one of its versions (§6.8).
+func (a *App) PreviewTraining(ctx context.Context, u *User, branchID, id int64, lang string, version int) (*TrainingRead, error) {
 	s, err := a.trainingScopeFor(ctx, u, branchID)
 	if err != nil {
 		return nil, err
@@ -396,7 +434,15 @@ func (a *App) PreviewTraining(ctx context.Context, u *User, branchID, id int64, 
 	if err != nil {
 		return nil, err
 	}
-	r := &TrainingRead{ID: m.ID, Title: m.Title, Lang: m.Lang, Version: m.Version, PublishedAt: m.PublishedAt, Steps: m.Steps, Preview: true}
+	r := &TrainingRead{ID: m.ID, Title: m.Title, Lang: m.Lang, Version: m.Version, PublishedAt: m.PublishedAt, Steps: m.Steps, Preview: true,
+		quiz: m.Quiz, Signoff: m.Signoff}
+	if version > 0 {
+		doc, err := trainingVersionDoc(ctx, a.DB, id, version)
+		if err != nil {
+			return nil, err
+		}
+		r.Version, r.Steps, r.quiz, r.Signoff = version, doc.Steps, doc.Quiz, doc.Signoff
+	}
 	if err := a.readerExtras(ctx, r, m.BranchID, s.merchant, lang); err != nil {
 		return nil, err
 	}
@@ -431,6 +477,15 @@ func (a *App) readerExtras(ctx context.Context, r *TrainingRead, branch, merchan
 			}
 		}
 	}
+	if r.quiz != nil {
+		for _, x := range r.quiz.Questions {
+			texts[trKey{"training_quiz", x.ID, "text"}] = x.Text
+			for i, o := range x.Options {
+				texts[trKey{"training_option", x.ID<<8 + int64(i), "text"}] = o
+			}
+		}
+	}
+	r.Quiz = quizForReader(r.quiz)
 	tr, err := a.trainingTexts(ctx, branch, lang, texts)
 	if err != nil {
 		return err
@@ -448,9 +503,13 @@ func (a *App) readerExtras(ctx context.Context, r *TrainingRead, branch, merchan
 			r.Tr[strconv.FormatInt(k.id>>8, 10)+".c"+strconv.FormatInt(k.id&0xff, 10)] = v
 		case "training_row":
 			r.Tr[strconv.FormatInt(k.id>>8, 10)+".r"+strconv.FormatInt(k.id&0xff, 10)] = v
+		case "training_quiz":
+			r.Tr["q"+strconv.FormatInt(k.id, 10)] = v
+		case "training_option":
+			r.Tr["q"+strconv.FormatInt(k.id>>8, 10)+".o"+strconv.FormatInt(k.id&0xff, 10)] = v
 		}
 	}
-	r.Files, err = a.trainingFileInfos(ctx, a.DB, merchant, stepFiles(r.Steps))
+	r.Files, err = a.trainingFileInfos(ctx, a.DB, merchant, docFiles(trainingDoc{Steps: r.Steps, Quiz: r.quiz}))
 	return err
 }
 
@@ -473,8 +532,11 @@ func trainingWatermark(u *User) string {
 func trainingProgressOf(ctx context.Context, q Querier, userID, manualID int64) (*TrainingProgress, error) {
 	p := &TrainingProgress{}
 	var watched []byte
-	err := q.QueryRow(ctx, `SELECT version, seen, at_step, watched, started_at, done_at FROM training_progress WHERE user_id=$1 AND manual_id=$2`,
-		userID, manualID).Scan(&p.Version, &p.Seen, &p.AtStep, &watched, &p.StartedAt, &p.DoneAt)
+	err := q.QueryRow(ctx, `SELECT p.version, p.seen, p.at_step, p.watched, p.started_at, p.done_at, p.quiz_best, p.quiz_tries, p.quiz_ok,
+			p.signoff, p.signoff_note, p.signoff_at, coalesce(nullif(s.display_name, ''), s.username, ''), p.again, p.again_note
+		FROM training_progress p LEFT JOIN users s ON s.id = p.signoff_by WHERE p.user_id=$1 AND p.manual_id=$2`,
+		userID, manualID).Scan(&p.Version, &p.Seen, &p.AtStep, &watched, &p.StartedAt, &p.DoneAt, &p.QuizBest, &p.QuizTries, &p.QuizOK,
+		&p.Signoff, &p.SignoffNote, &p.SignoffAt, &p.SignoffBy, &p.Again, &p.AgainNote)
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -487,6 +549,9 @@ func trainingProgressOf(ctx context.Context, q Querier, userID, manualID int64) 
 	}
 	if p.Seen == nil {
 		p.Seen = []int64{}
+	}
+	if p.Again == nil {
+		p.Again = []int64{}
 	}
 	return p, nil
 }
@@ -627,8 +692,8 @@ func clipOf(m *TrainingMedia, secs int) (float64, float64) {
 	return math.Min(from, to), to
 }
 
-// TrainingDone is "我学会了" (§8.2, Q9): every step seen, and 90% of every
-// video watched.
+// TrainingDone is "我学会了" (§8.2, Q9): every step seen, 90% of every video
+// watched, and the quiz passed when there is one (§6.6).
 func (a *App) TrainingDone(ctx context.Context, u *User, id int64) (*TrainingProgress, error) {
 	ids, err := a.readableManuals(ctx, u, []int64{id})
 	if err != nil {
@@ -639,53 +704,52 @@ func (a *App) TrainingDone(ctx context.Context, u *User, id int64) (*TrainingPro
 	}
 	var out *TrainingProgress
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var raw []byte
-		var version int
-		if err := tx.QueryRow(ctx, `SELECT published, version FROM training_manuals WHERE id=$1`, id).Scan(&raw, &version); err != nil {
-			return err
-		}
-		var doc trainingDoc
-		if err := json.Unmarshal(raw, &doc); err != nil {
+		doc, version, err := publishedTraining(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 		p, err := trainingProgressOfLocked(ctx, tx, u.ID, id)
 		if err != nil {
 			return err
 		}
-		if p == nil {
-			p = &TrainingProgress{Seen: []int64{}}
+		if err := checkTrainingRead(ctx, tx, doc, p); err != nil {
+			return err
 		}
-		missing := []int{}
-		for i, st := range doc.Steps {
-			if !slices.Contains(p.Seen, st.ID) {
-				missing = append(missing, i+1)
-			}
+		if doc.Quiz != nil && len(doc.Quiz.Questions) > 0 && !p.QuizOK {
+			return Err(http.StatusConflict, "TRAINING_QUIZ", "pass the quiz first")
 		}
-		if len(missing) > 0 {
-			return ErrD(http.StatusConflict, "TRAINING_NOT_READ", "some steps have not been read yet", map[string]any{"steps": missing})
-		}
-		for i, st := range doc.Steps {
-			if st.Media == nil || st.Media.Kind != "video" {
-				continue
-			}
-			var secs int
-			if err := tx.QueryRow(ctx, `SELECT coalesce(seconds, 0) FROM training_files WHERE id=$1`, st.Media.File).Scan(&secs); err != nil {
-				return err
-			}
-			// a step that shows a part of a video asks for that part (§5.3)
-			from, to := clipOf(st.Media, secs)
-			got := rangesWithin(p.Watched[strconv.FormatInt(st.Media.File, 10)], from, to)
-			if to > from && got < trainingVideoShare*(to-from)-1 {
-				return ErrD(http.StatusConflict, "TRAINING_VIDEO", "watch the video of the step to the end first",
-					map[string]any{"step": i + 1, "watched": math.Round(got), "seconds": math.Round(to - from)})
-			}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE training_progress SET done_at = coalesce(done_at, now()), done_version=$3, version=$3, updated_at=now()
-			WHERE user_id=$1 AND manual_id=$2`, u.ID, id, version); err != nil {
+		if err := markTrainingDone(ctx, tx, u.ID, id, version); err != nil {
 			return err
 		}
 		out, err = trainingProgressOf(ctx, tx, u.ID, id)
 		return err
 	})
 	return out, err
+}
+
+// checkTrainingRead says whether every step was seen and every video watched.
+func checkTrainingRead(ctx context.Context, tx pgx.Tx, doc trainingDoc, p *TrainingProgress) error {
+	if p == nil {
+		p = &TrainingProgress{Seen: []int64{}}
+	}
+	if missing := trainingMissing(doc, p); len(missing) > 0 {
+		return ErrD(http.StatusConflict, "TRAINING_NOT_READ", "some steps have not been read yet", map[string]any{"steps": missing})
+	}
+	for i, st := range doc.Steps {
+		if st.Media == nil || st.Media.Kind != "video" {
+			continue
+		}
+		var secs int
+		if err := tx.QueryRow(ctx, `SELECT coalesce(seconds, 0) FROM training_files WHERE id=$1`, st.Media.File).Scan(&secs); err != nil {
+			return err
+		}
+		// a step that shows a part of a video asks for that part (§5.3)
+		from, to := clipOf(st.Media, secs)
+		got := rangesWithin(p.Watched[strconv.FormatInt(st.Media.File, 10)], from, to)
+		if to > from && got < trainingVideoShare*(to-from)-1 {
+			return ErrD(http.StatusConflict, "TRAINING_VIDEO", "watch the video of the step to the end first",
+				map[string]any{"step": i + 1, "watched": math.Round(got), "seconds": math.Round(to - from)})
+		}
+	}
+	return nil
 }

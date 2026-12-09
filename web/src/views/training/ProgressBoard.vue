@@ -8,6 +8,7 @@ import { get, post } from '../../api'
 import { intlTag, locale, t } from '../../i18n'
 import { errText, trainingBase, type TBoard, type TCell, type TColumn, type TDetail, type TPerson } from '../../training'
 import './dueStrings'
+import './checkStrings'
 
 const props = defineProps<{ bid: number; viewing?: boolean }>()
 const base = trainingBase(props.bid)
@@ -29,15 +30,19 @@ const md = (iso: string) => { const [, m, d] = iso.slice(0, 10).split('-'); retu
 const day = (iso: string | null) => iso ? new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' }) : ''
 const mins = (s: number) => t('trn.pg.min', { n: Math.max(1, Math.round(s / 60)) })
 const cellOf = (p: TPerson, m: TColumn): TCell | undefined => p.cells[String(m.id)]
+// learned and checked ✓✓, learned and waiting for the check (gold), sent
+// back by the trainer, reading an important update again (§6.4, §6.7, §6.8)
 function cellClass(c?: TCell) {
   if (!c) return 'none'
-  return c.state === 'done' ? 'done' : c.overdue ? 'late' : c.state
+  if (c.state === 'done') return c.check === 'ok' ? 'checked' : c.check === 'wait' ? 'wait' : 'done'
+  return c.overdue ? 'late' : c.check === 'not_yet' ? 'notyet' : c.state
 }
 function cellTitle(c: TCell | undefined, m: TColumn) {
   if (!c) return t('trn.pg.s.none')
-  if (c.state === 'done') return t('trn.pg.s.done') + ' ' + day(c.done_at)
-  const s = c.state === 'at' ? t('trn.pg.s.at', { a: c.seen, b: m.steps }) : t('trn.pg.s.new')
-  return (c.overdue ? t('trn.pg.s.overdue') + ' · ' : '') + s + (c.due_on ? ' · ' + t('trn.pg.due', { day: md(c.due_on) }) : '')
+  const quiz = c.quiz_best !== null && c.quiz_best !== undefined ? ' · ' + t('trn.q.best', { n: c.quiz_best }) : ''
+  if (c.state === 'done') return (c.check === 'ok' ? t('trn.so.s.checked') : c.check === 'wait' ? t('trn.so.s.wait') : t('trn.pg.s.done')) + ' ' + day(c.done_at) + quiz
+  const s = c.check === 'not_yet' ? t('trn.so.not_yet_state') : c.again ? t('trn.up.state') : c.state === 'at' ? t('trn.pg.s.at', { a: c.seen, b: m.steps }) : t('trn.pg.s.new')
+  return (c.overdue ? t('trn.pg.s.overdue') + ' · ' : '') + s + (c.due_on ? ' · ' + t('trn.pg.due', { day: md(c.due_on) }) : '') + quiz
 }
 
 async function nudge(m: TColumn) {
@@ -82,6 +87,7 @@ const pct = (m: TColumn) => m.must ? Math.round(m.done / m.must * 100) : 0
             <th v-for="m in board.manuals" :key="m.id" class="trp-col" :data-col="m.id">
               <span class="trp-t" :title="m.title">{{ m.title }}</span>
               <span class="small muted">{{ m.done }}/{{ m.must }}<template v-if="m.overdue"> · <b class="trp-red">{{ m.overdue }}</b></template></span>
+              <span v-if="m.signoff" class="small muted" data-testid="col-checked">✓✓ {{ m.checked }}/{{ m.done }}</span>
               <button v-if="!viewing && m.done < m.must" class="btn small link" data-act="nudge" :disabled="!m.nudgable || busy === m.id" @click="nudge(m)">
                 {{ m.nudgable ? t('trn.pg.nudge') : t('trn.pg.nudged') }}</button>
             </th></tr></thead>
@@ -91,9 +97,12 @@ const pct = (m: TColumn) => m.must ? Math.round(m.done / m.must * 100) : 0
               <td v-for="m in board.manuals" :key="m.id" class="trp-cell" :class="cellClass(cellOf(p, m))" :data-col="m.id" :data-state="cellClass(cellOf(p, m))"
                 :title="cellTitle(cellOf(p, m), m)">
                 <button v-if="cellOf(p, m)" type="button" @click="open(p, m)">
-                  <template v-if="cellOf(p, m)!.state === 'done'">✓ {{ md(cellOf(p, m)!.done_at!) }}</template>
+                  <template v-if="cellOf(p, m)!.state === 'done'">{{ cellOf(p, m)!.check === 'ok' ? '✓✓' : '✓' }} {{ md(cellOf(p, m)!.done_at!) }}
+                    <small v-if="cellOf(p, m)!.check === 'wait'">{{ t('trn.so.s.wait') }}</small></template>
+                  <template v-else-if="cellOf(p, m)!.check === 'not_yet'">✗ <small>{{ t('trn.so.not_yet_state') }}</small></template>
                   <template v-else-if="cellOf(p, m)!.state === 'at'"><i class="trp-dot half"></i>{{ cellOf(p, m)!.seen }}/{{ m.steps }}</template>
                   <template v-else><i class="trp-dot"></i></template>
+                  <small v-if="cellOf(p, m)!.again" class="trp-upd">{{ t('trn.up.state') }}</small>
                   <small v-if="cellOf(p, m)!.state !== 'done' && cellOf(p, m)!.due_on">{{ md(cellOf(p, m)!.due_on!) }}</small>
                 </button>
                 <span v-else>—</span>
@@ -103,6 +112,8 @@ const pct = (m: TColumn) => m.must ? Math.round(m.done / m.must * 100) : 0
         </table>
         <p class="small muted trp-legend">
           <span class="trp-cell done"><span>✓</span></span>{{ t('trn.pg.s.done') }}
+          <span class="trp-cell checked"><span>✓✓</span></span>{{ t('trn.so.s.checked') }}
+          <span class="trp-cell wait"><span>✓</span></span>{{ t('trn.so.s.wait') }}
           <span class="trp-cell at"><span><i class="trp-dot half"></i></span></span>{{ t('trn.pg.s.at', { a: 'n', b: 'm' }) }}
           <span class="trp-cell new"><span><i class="trp-dot"></i></span></span>{{ t('trn.pg.s.new') }}
           <span class="trp-cell late"><span>!</span></span>{{ t('trn.pg.s.overdue') }}
@@ -112,7 +123,8 @@ const pct = (m: TColumn) => m.must ? Math.round(m.done / m.must * 100) : 0
       <div v-else class="ox-scroll">
         <table class="data">
           <thead><tr><th>{{ t('trn.col.manual') }}</th><th class="right">{{ t('trn.pg.must_n') }}</th><th class="right">{{ t('trn.pg.done_n') }}</th>
-            <th class="right">{{ t('trn.pg.overdue_n') }}</th><th>{{ t('trn.pg.rate') }}</th><th class="right">{{ t('trn.pg.avg') }}</th><th></th></tr></thead>
+            <th class="right">{{ t('trn.pg.overdue_n') }}</th><th>{{ t('trn.pg.rate') }}</th><th class="right">{{ t('trn.pg.avg') }}</th>
+            <th class="right">{{ t('trn.so.col') }}</th><th>{{ t('trn.q.missed') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="m in board.manuals" :key="m.id" data-testid="progress-manual" :data-col="m.id">
               <td><b class="ox-strong">{{ m.title }}</b></td>
@@ -120,6 +132,9 @@ const pct = (m: TColumn) => m.must ? Math.round(m.done / m.must * 100) : 0
               <td class="right"><b v-if="m.overdue" class="trp-red">{{ m.overdue }}</b><template v-else>0</template></td>
               <td><span class="trn-meter trp-rate"><i :style="{ width: pct(m) + '%' }"></i></span><span class="small">{{ pct(m) }}%</span></td>
               <td class="right nowrap">{{ m.done ? mins(m.avg_seconds) : '—' }}</td>
+              <td class="right nowrap">{{ m.signoff ? `${m.checked}/${m.done}` : '—' }}</td>
+              <td class="trp-missed" data-testid="col-missed"><template v-if="m.missed">{{ m.missed.text }}<br /><span class="small muted">{{ t('trn.q.missed_n', { a: m.missed.misses, b: m.missed.tries }) }}</span></template>
+                <span v-else class="muted">{{ m.quiz ? t('trn.q.missed_none') : '—' }}</span></td>
               <td class="right"><button v-if="!viewing && m.done < m.must" class="btn small" data-act="nudge" :disabled="!m.nudgable || busy === m.id" @click="nudge(m)">
                 {{ m.nudgable ? t('trn.pg.nudge') : t('trn.pg.nudged') }}</button></td>
             </tr>
@@ -142,6 +157,11 @@ const pct = (m: TColumn) => m.must ? Math.round(m.done / m.must * 100) : 0
               <template v-if="detail.d.started_at"><dt>{{ t('trn.pg.started') }}</dt><dd>{{ day(detail.d.started_at) }}</dd></template>
               <template v-if="detail.d.cell.done_at"><dt>{{ t('trn.pg.done_at') }}</dt><dd>{{ day(detail.d.cell.done_at) }}</dd></template>
               <template v-if="detail.d.cell.seconds"><dt>{{ t('trn.views.time') }}</dt><dd>{{ mins(detail.d.cell.seconds) }}</dd></template>
+              <template v-if="detail.d.quiz_tries"><dt>{{ t('trn.q.title') }}</dt><dd data-testid="detail-quiz">{{ t('trn.q.best_tries', { n: detail.d.quiz_best ?? 0, m: detail.d.quiz_tries }) }}</dd></template>
+              <template v-if="detail.d.signoff_by"><dt>{{ t('trn.so.col') }}</dt><dd data-testid="detail-check">
+                {{ detail.d.cell.check === 'not_yet' ? t('trn.so.not_yet_state') : t('trn.so.s.checked') }} · {{ detail.d.signoff_by }} · {{ day(detail.d.signoff_at ?? null) }}
+                <template v-if="detail.d.signoff_note"><br />“{{ detail.d.signoff_note }}”</template>
+                <template v-if="detail.d.checks?.length"><br /><span class="small muted">{{ t('trn.so.ticked', { n: detail.d.checks.length }) }}</span></template></dd></template>
             </dl>
             <p v-for="(p, f) in detail.d.watched" :key="f" class="small">🎬 {{ t('trn.pg.watched', { p }) }}</p>
           </template>
@@ -175,6 +195,11 @@ const pct = (m: TColumn) => m.must ? Math.round(m.done / m.must * 100) : 0
 .trp-cell.done > * { background: #e6f2e2; color: #2f7a2a; font-weight: 700; }
 .trp-cell.at > * { background: #fdf6ea; color: #7a5a2e; }
 .trp-cell.new > * { background: #fff; border-color: var(--line); }
+.trp-cell.checked > * { background: #cfe9c8; color: #1f6a1a; font-weight: 700; }
+.trp-cell.wait > * { background: #fbecc8; color: #8a5a00; font-weight: 700; }
+.trp-cell.notyet > * { background: #fdf0ec; color: #b42318; }
+.trp-cell .trp-upd { color: #a15c07; font-weight: 700; }
+.trp-missed { max-width: 260px; overflow-wrap: anywhere; }
 .trp-cell.late > * { background: #fbe3df; color: #b42318; border-color: #f1b8b0; }
 .trp-cell.none > * { background: #f4f1ec; color: #b4a596; cursor: default; }
 .trp-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; vertical-align: -1px; margin-inline-end: 4px; opacity: .7; }

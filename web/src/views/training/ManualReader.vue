@@ -14,11 +14,13 @@ import './reader.css'
 import { clock, errText, fileUrl, trainingBase, trText, type TProgress, type TRead, type TStep } from '../../training'
 import StepTable from './StepTable.vue'
 import StepPair from './StepPair.vue'
+import QuizRun from './QuizRun.vue'
 import './itemStrings'
 import './dueStrings'
+import './checkStrings'
 import { dropKept, gone, keepRead, keptRead, offline, queueOp, sendOps } from './offline'
 
-const props = defineProps<{ id: number; mode: 'work' | 'office' | 'preview'; backTo: string }>()
+const props = defineProps<{ id: number; mode: 'work' | 'office' | 'preview'; backTo: string; version?: number }>()
 const router = useRouter()
 const route = useRoute()
 const bid = session.branchId
@@ -39,7 +41,7 @@ async function load() {
   try {
     const lang = encodeURIComponent(locale.value)
     r.value = props.mode === 'preview'
-      ? await get<TRead>(`${trainingBase(bid!)}/manuals/${props.id}/preview?lang=${lang}`)
+      ? await get<TRead>(`${trainingBase(bid!)}/manuals/${props.id}/preview?lang=${lang}${props.version ? '&version=' + props.version : ''}`)
       : await get<TRead>(`/work/training/${props.id}?lang=${lang}`)
     kept.value = false
     if (props.mode === 'work') void keepRead(r.value)
@@ -55,8 +57,11 @@ async function load() {
   const p = r.value.progress
   const asked = askedStep ? r.value.steps.findIndex(s => s.id === askedStep) : -1
   askedStep = 0 // only when it opens: a change of language stays where the person is
-  const at = asked >= 0 ? asked : p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
+  // after an important update: the first step to read again (§6.8)
+  const first = p?.again?.length ? r.value.steps.findIndex(s => p.again!.includes(s.id)) : -1
+  const at = asked >= 0 ? asked : first >= 0 ? first : p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
   idx.value = Math.max(0, at)
+  quizOn.value = false
   enter()
 }
 onMounted(() => { void sendOps(); void load() })
@@ -69,7 +74,16 @@ const hasTr = computed(() => !!r.value && Object.keys(r.value.tr ?? {}).length >
 const tx = (key: string, orig?: string) => r.value ? trText(r.value, key, orig, original.value) : orig ?? ''
 const title = computed(() => tx('title', r.value?.title))
 const seen = computed(() => new Set(r.value?.progress?.seen ?? []))
-const learned = computed(() => !!r.value?.progress?.done && r.value.progress.version === r.value.version)
+// a small change keeps it learned; an important update asks for the steps changed again (§6.8)
+const learned = computed(() => !!r.value?.progress?.done)
+const again = computed(() => new Set(r.value?.progress?.again ?? []))
+// the quiz is taken after the last step, unless passed (§6.6, §8.3)
+const quizOn = ref(false)
+const quizLeft = computed(() => !!r.value?.quiz?.questions.length && !r.value.progress?.quiz_ok && !learned.value)
+// a trainer checks the person after (§6.7): waiting, checked, or "还不会" with why
+const waiting = computed(() => !!r.value?.signoff && learned.value && !r.value.progress?.signoff)
+const checked = computed(() => learned.value && r.value?.progress?.signoff === 'ok')
+const notYet = computed(() => !learned.value && r.value?.progress?.signoff === 'not_yet')
 const file = (id?: number) => (id && r.value?.files[id]) || null
 
 // ---- what was read: a note when a step is left, and each part of a video watched
@@ -177,6 +191,7 @@ async function done() {
   try {
     r.value.progress = await post<TProgress>(`/work/training/${props.id}/done`)
     notice.value = t('trn.r.done_ok')
+    void whoChecks()
   } catch (e) {
     if (offline(e) && props.mode === 'work' && r.value.progress) {
       queueOp({ id: props.id, path: 'done', at: new Date().toISOString() })
@@ -185,6 +200,17 @@ async function done() {
     } else error.value = errText(e)
   } finally { busy.value = false }
 }
+// who to look for, now that it waits for the check
+async function whoChecks() {
+  if (!r.value?.signoff || preview.value) return
+  try { const x = await get<TRead>(`/work/training/${props.id}?lang=${encodeURIComponent(locale.value)}`); if (r.value) r.value.trainers = x.trainers } catch { /* the names come next time */ }
+}
+function quizDone(p: TProgress) {
+  if (!r.value) return
+  r.value.progress = p
+  if (p.done) void whoChecks()
+}
+function toStep(n: number) { quizOn.value = false; go(n - 1) }
 const doneAt = computed(() => r.value?.progress?.done_at ? new Date(r.value.progress.done_at).toLocaleDateString(intlTag()) : '')
 
 // The watermark: the reader's name and phone, and the day, faint across the page (§13).
@@ -211,12 +237,22 @@ const back = () => (window.history.length > 1 ? router.back() : router.push(prop
 
     <div v-if="error && !r" class="trd-pad"><div class="banner bad">{{ error }}</div></div>
     <div v-if="kept" class="trd-pad"><div class="banner info small" data-testid="reader-kept">{{ t('trn.my.offline') }}</div></div>
+    <div v-if="r && !preview && (again.size || notYet)" class="trd-pad">
+      <div v-if="again.size" class="banner warn small" data-testid="reader-again">
+        <b>{{ t('trn.up.banner') }}</b><template v-if="r.progress?.again_note">：{{ r.progress.again_note }}</template>
+        <br />{{ t('trn.up.banner_s', { n: again.size }) }}</div>
+      <div v-else class="banner bad small" data-testid="reader-not-yet">
+        <b>{{ t('trn.so.not_yet_banner') }}</b><template v-if="r.progress?.signoff_note">：{{ r.progress.signoff_note }}</template>
+        <br />{{ t('trn.so.not_yet_s') }}</div>
+    </div>
+    <QuizRun v-if="r && quizOn" :id="id" :read="r" :original="original" @done="quizDone" @step="toStep" @back="quizOn = false" />
     <div v-else-if="r" class="trd-body">
       <aside class="trd-list" :class="{ open: listOpen }">
         <b class="trd-list-h">{{ t('trn.r.all_steps') }}</b>
         <button v-for="(s, i) in r.steps" :key="s.id" :class="{ on: i === idx, seen: seen.has(s.id) }" :data-step="i + 1" @click="go(i)">
           <span class="n">{{ i + 1 }}</span><span class="grow">{{ tx(s.id + '.title', s.title) || t('trn.ed.step_n', { n: i + 1 }) }}</span>
-          <i v-if="seen.has(s.id)" class="ok">✓</i></button>
+          <i v-if="again.has(s.id)" class="trd-new">{{ t('trn.up.new') }}</i>
+          <i v-else-if="seen.has(s.id)" class="ok">✓</i></button>
       </aside>
 
       <article v-if="step" class="trd-step" :data-step="idx + 1" @touchstart.passive="touchStart" @touchend="touchEnd">
@@ -237,7 +273,7 @@ const back = () => (window.history.length > 1 ? router.back() : router.push(prop
           <button class="btn small" data-act="full" @click="full = !full">{{ full ? t('trn.clip.part_only') : t('trn.clip.full') }}</button>
         </div>
         <div class="trd-text">
-          <h2>{{ tx(step.id + '.title', step.title) }}</h2>
+          <h2><i v-if="again.has(step.id)" class="trd-new" data-testid="step-new">{{ t('trn.up.new') }}</i>{{ tx(step.id + '.title', step.title) }}</h2>
           <p v-if="step.body" class="trd-p">{{ tx(step.id + '.body', step.body) }}</p>
           <StepTable v-if="step.table" :table="step.table" :tx="tt" />
           <ul v-if="step.points?.length" class="trd-points">
@@ -254,9 +290,15 @@ const back = () => (window.history.length > 1 ? router.back() : router.push(prop
       <footer class="trd-foot">
         <button class="btn" :disabled="idx === 0" data-act="prev" @click="go(idx - 1)">{{ t('trn.r.prev') }}</button>
         <button v-if="!last" class="btn primary grow" data-act="next" @click="go(idx + 1)">{{ t('trn.r.next') }}</button>
-        <span v-else-if="learned" class="grow trd-learned" data-testid="learned">✓ {{ t('trn.r.done_at', { at: doneAt }) }}</span>
+        <span v-else-if="learned" class="grow trd-learned" data-testid="learned" :data-check="checked ? 'ok' : waiting ? 'wait' : ''">
+          ✓ {{ t('trn.r.done_at', { at: doneAt }) }}<template v-if="checked"> · {{ t('trn.so.checked') }}</template></span>
+        <button v-else-if="quizLeft" class="btn primary grow" :disabled="busy || preview" data-act="quiz" @click="leave(); enteredAt = Date.now(); quizOn = true">
+          {{ t('trn.q.start', { n: r.quiz!.questions.length }) }}</button>
         <button v-else class="btn primary grow" :disabled="busy || preview" data-act="done" @click="done">{{ t('trn.r.done') }}</button>
       </footer>
+      <div v-if="waiting" class="trd-pad"><div class="banner info small" data-testid="reader-wait">
+        <b>{{ t('trn.so.wait') }}</b><br />{{ r.trainers?.length ? t('trn.so.find', { names: r.trainers.join(t('trn.ver.sep')) }) : t('trn.so.find_any') }}</div></div>
+      <div v-if="preview && r.quiz?.questions.length && last" class="trd-pad small muted">{{ t('trn.q.preview_n', { n: r.quiz.questions.length, pass: r.quiz.pass }) }}</div>
       <div v-if="error" class="trd-pad"><div class="banner bad" data-testid="reader-error">{{ error }}</div></div>
       <div v-if="notice" class="trd-pad"><div class="banner ok" data-testid="reader-notice">{{ notice }}</div></div>
     </div>
