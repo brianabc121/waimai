@@ -60,6 +60,7 @@ type PracticeMine struct {
 	Streak    int        `json:"streak"` // right in a row since it went in the book
 	WrongAt   *time.Time `json:"wrong_at,omitempty"`
 	Star      bool       `json:"star"`
+	LastAt    *time.Time `json:"last_at,omitempty"`
 }
 
 // TrainingPractice is what a person practises.
@@ -73,6 +74,11 @@ type TrainingPractice struct {
 	Files     map[int64]TrainingFileInfo `json:"files"`
 	Mine      map[string]PracticeMine    `json:"mine"`
 	Watermark string                     `json:"watermark"`
+	// the store's hardest (§6.1 "易错题"), the day's three (§6.4), the last
+	// mock exams (§6.5)
+	Hard  []string       `json:"hard"`
+	Daily *PracticeDaily `json:"daily"`
+	Mocks []MockScore    `json:"mocks"`
 }
 
 // Practice is everything the person may practise (§6.1).
@@ -197,6 +203,9 @@ func (a *App) Practice(ctx context.Context, u *User, lang string) (*TrainingPrac
 			out.Mine[q.Key] = m
 		}
 	}
+	if err := a.practiceMore(ctx, u, out, pool); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -229,7 +238,7 @@ func merchantPractice(ctx context.Context, q Querier, merchants map[int64]bool) 
 
 // practiceMine reads what a person did with questions (keys; nil for all).
 func practiceMine(ctx context.Context, q Querier, userID int64, keys []string) (map[string]PracticeMine, error) {
-	rows, err := q.Query(ctx, `SELECT qkey, answered, rights, last_right, in_book, misses, streak, wrong_at, starred
+	rows, err := q.Query(ctx, `SELECT qkey, answered, rights, last_right, in_book, misses, streak, wrong_at, starred, last_at
 		FROM training_person_questions WHERE user_id=$1 AND ($2::text[] IS NULL OR qkey = ANY($2))`, userID, keys)
 	if err != nil {
 		return nil, err
@@ -239,7 +248,7 @@ func practiceMine(ctx context.Context, q Querier, userID int64, keys []string) (
 	for rows.Next() {
 		var k string
 		var m PracticeMine
-		if err := rows.Scan(&k, &m.Answered, &m.Rights, &m.LastRight, &m.Book, &m.Misses, &m.Streak, &m.WrongAt, &m.Star); err != nil {
+		if err := rows.Scan(&k, &m.Answered, &m.Rights, &m.LastRight, &m.Book, &m.Misses, &m.Streak, &m.WrongAt, &m.Star, &m.LastAt); err != nil {
 			return nil, err
 		}
 		out[k] = m

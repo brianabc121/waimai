@@ -18,7 +18,7 @@ import WorkRequests from './work/WorkRequests.vue'
 import MyLearning from './training/MyLearning.vue'
 import WorkRota from './work/WorkRota.vue'
 import WorkDiscipline from './work/WorkDiscipline.vue'
-import { get } from '../api'
+import { get, post } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
 import { duty, openAppSettings } from './work/duty'
@@ -26,6 +26,8 @@ import { dropKept, keptShelf } from './training/offline'
 import type { TShelf } from '../training'
 import './training/dueStrings'
 import './training/examStrings2'
+import './training/examStrings3'
+import type { PDaily } from './training/practice'
 import { dropQueue } from './work/offline'
 import { dropCkQueue } from './work/ckOffline'
 import './work/strings'
@@ -108,6 +110,21 @@ const banner = computed(() => learn.musts && learn.exams ? t('exm.w.banner_both'
   : learn.exams ? t('exm.w.banner', { m: learn.exams, day: learnDay.value }) : t('trn.must.banner', { n: learn.musts, day: learnDay.value }))
 onMounted(loadLearn)
 watch(() => duty.on, (on, was) => { if (on && was === false && duty.loaded) { learn.shut = false; void loadLearn() } })
+// the day's three questions (docs/TRAINING_EXAM_DESIGN.md §6.4): a line on
+// top once at work; no push, closed it is gone for the day
+const daily = ref<PDaily | null>(null)
+async function loadDaily() {
+  if (!duty.on) { daily.value = null; return }
+  daily.value = (await get<{ daily: PDaily | null }>('/work/practice/daily').catch(() => null))?.daily ?? null
+}
+watch(() => [duty.on, duty.loaded] as const, () => { void loadDaily() }, { immediate: true })
+function closeDaily() {
+  const d = daily.value
+  daily.value = null
+  if (d) void post('/work/practice/daily/close', { day: d.day }).catch(() => undefined)
+}
+// "我的 → 合格证": the exams of "学习"
+function certs() { sessionStorage.setItem('trn-seg', 'exam'); tab.value = 'learn' }
 // within three days of the store's today: the server says, the phone's day may not be the store's
 const dueSoon = computed(() => learn.soon)
 const learnDay = computed(() => learn.next ? learn.next.slice(5) : '')
@@ -184,6 +201,11 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         <div class="banner warn row between wk-must"><button class="grow" @click="tab = 'learn'">📖 {{ banner }}</button>
           <button class="x" :aria-label="t('close')" @click="learn.shut = true">×</button></div>
       </div>
+      <div v-if="daily && (tab === 'tasks' || (!hasTasks && tab === 'checklist'))" class="section" data-testid="daily-strip">
+        <div class="wk-daily"><router-link class="grow" to="/work/practice?mode=daily" data-act="daily-go">📝 {{ t('exm.d.strip') }}</router-link>
+          <router-link class="btn small primary" to="/work/practice?mode=daily">{{ t('exm.d.go') }}</router-link>
+          <button class="x" :aria-label="t('exm.d.close')" :title="t('exm.d.close')" data-act="daily-close" @click="closeDaily">×</button></div>
+      </div>
       <MyServiceDay v-if="serves" v-show="tab === 'tasks'" @count="svcLeft = $event" />
       <div v-if="parcelPages.length" v-show="tab === 'tasks'" class="section" data-testid="work-parcel-links">
         <div class="card parcel-links">
@@ -209,6 +231,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
           <div class="row between" style="align-items:flex-start"><span class="muted">{{ t('wk.posts') }}</span>
             <span style="text-align: end" data-testid="my-posts"><span v-for="p in posts" :key="p.kind + (p.station_id ?? '') + (p.custom_post_id ?? '')" class="tag" style="margin:0 0 4px 4px">{{ postName(p) }}</span></span></div>
         </div>
+        <button class="card row between wk-certs" data-testid="my-certs" @click="certs"><span>🏅 {{ t('exm.my.certs') }}</span><span class="rtl-flip muted">›</span></button>
         <MyShifts />
         <MyCommission v-if="serves" />
         <div class="card stack">
@@ -302,6 +325,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 .wk .seg button.on { background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
 .wk-must { gap: 8px; align-items: center; } .wk-must button { border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; padding: 0; }
 .wk-must .x { font-size: 18px; padding: 0 4px; opacity: .7; }
+.wk-daily { display: flex; align-items: center; gap: 8px; background: #eef4fc; border: 1px solid #c9daf3; border-radius: 12px; padding: 8px 10px; }
+.wk-daily a.grow { color: #1f4f8f; font-weight: 600; text-decoration: none; }
+.wk-daily .x { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; padding: 0 4px; }
+.wk-certs { width: 100%; font: inherit; text-align: start; cursor: pointer; border: 1px solid var(--line); }
 .wk .duty { display: grid; gap: 6px; border-inline-start: 4px solid var(--line); } .wk .duty.on { border-inline-start-color: var(--ok); }
 .wk .cash input { font-size: 26px; font-weight: 700; border: 2px solid var(--brand); }
 .parcel-links { display: grid; gap: 8px; }
