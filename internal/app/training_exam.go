@@ -698,6 +698,7 @@ type examHave struct {
 	since  time.Time
 	due    *time.Time
 	told   bool
+	kept   *time.Time // a pass held while asked again
 }
 
 // syncExamTakers works out again who takes which of the merchant's live
@@ -736,7 +737,7 @@ func (a *App) syncExamTakers(ctx context.Context, tx pgx.Tx, merchantID int64) (
 	if err != nil {
 		return 0, err
 	}
-	rows, err = tx.Query(ctx, `SELECT t.exam_id, t.user_id, t.branch_id, t.active, t.since, t.due_on, t.told_at IS NOT NULL
+	rows, err = tx.Query(ctx, `SELECT t.exam_id, t.user_id, t.branch_id, t.active, t.since, t.due_on, t.told_at IS NOT NULL, t.kept_to
 		FROM training_exam_takers t JOIN training_exams e ON e.id = t.exam_id
 		WHERE e.merchant_id = $1 AND e.status = 'live' AND e.deleted_at IS NULL`, merchantID)
 	if err != nil {
@@ -746,7 +747,7 @@ func (a *App) syncExamTakers(ctx context.Context, tx pgx.Tx, merchantID int64) (
 	for rows.Next() {
 		var k [2]int64
 		var h examHave
-		if err := rows.Scan(&k[0], &k[1], &h.branch, &h.active, &h.since, &h.due, &h.told); err != nil {
+		if err := rows.Scan(&k[0], &k[1], &h.branch, &h.active, &h.since, &h.due, &h.told, &h.kept); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -775,6 +776,10 @@ func (a *App) syncExamTakers(ctx context.Context, tx pgx.Tx, merchantID int64) (
 		}
 		if d := ruleDue(x, w.since); d != nil && (w.due == nil || d.Before(*w.due)) {
 			w.due = d
+		}
+		// asked again before a pass runs out (§7.3): due the day it does
+		if h, ok := have[k]; ok && h.kept != nil {
+			w.due = h.kept
 		}
 		want[k] = w
 	}
@@ -907,6 +912,11 @@ func (a *App) examSweep(ctx context.Context) (int, error) {
 			return n, err
 		}
 	}
+	k, err := a.renewExams(ctx)
+	n += k
+	if err != nil {
+		return n, err
+	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT t.exam_id, t.user_id, e.title, t.due_on, (now() AT TIME ZONE b.timezone)::date, t.tries_left
 			FROM training_exam_takers t JOIN training_exams e ON e.id = t.exam_id JOIN branches b ON b.id = t.branch_id
@@ -944,6 +954,51 @@ func (a *App) examSweep(ctx context.Context) (int, error) {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE training_exam_takers SET reminded_on=$3 WHERE exam_id=$1 AND user_id=$2`, x.exam, x.user, x.today); err != nil {
+				return err
+			}
+			n++
+		}
+		return nil
+	})
+	return n, err
+}
+
+// examRenewDays: a pass this close to running out is asked again (§7.3).
+const examRenewDays = 14
+
+// renewExams asks again a pass about to run out (§7.3 "到期前 14 天自动再发"):
+// a new round, due the day the pass runs out; the pass held so far is kept
+// (and still counts) until the new one. In the store's day hours, as the
+// other reminders.
+func (a *App) renewExams(ctx context.Context) (int, error) {
+	n := 0
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE training_exam_takers t SET kept_at = t.passed_at, kept_to = t.valid_to, kept_best = t.best,
+				passed_at = NULL, valid_to = NULL, best = NULL, round = t.round + 1, tries_left = e.tries, due_on = t.valid_to,
+				told_at = now(), reminded_on = NULL
+			FROM training_exams e, branches b
+			WHERE e.id = t.exam_id AND b.id = t.branch_id AND t.active AND e.status = 'live' AND e.deleted_at IS NULL
+				AND t.passed_at IS NOT NULL AND t.valid_to IS NOT NULL
+				AND t.valid_to - (now() AT TIME ZONE b.timezone)::date <= $3
+				AND extract(hour FROM now() AT TIME ZONE b.timezone) >= $1 AND extract(hour FROM now() AT TIME ZONE b.timezone) < $2
+			RETURNING t.exam_id, t.user_id, e.title, t.due_on`, trainingRemindFrom, trainingRemindTo, examRenewDays)
+		if err != nil {
+			return err
+		}
+		type one struct {
+			exam, user int64
+			title      string
+			due        time.Time
+		}
+		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
+			var x one
+			return x, r.Scan(&x.exam, &x.user, &x.title, &x.due)
+		})
+		if err != nil {
+			return err
+		}
+		for _, x := range list {
+			if err := enqueue(ctx, tx, "push", pushJob{UserID: x.user, Message: examPush("sys.push.exm.renew", x.exam, x.title, &x.due)}); err != nil {
 				return err
 			}
 			n++
