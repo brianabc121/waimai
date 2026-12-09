@@ -5,6 +5,7 @@ import './i18nStrings'
 import './newStoreStrings'
 import './cardSendStrings'
 import './stickerAdminStrings'
+import './trainingAdminStrings'
 import './community/community'
 import './community/groupsAdmin'
 import './channels/channels'
@@ -62,6 +63,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/customers">{{ t('ad.customers') }}<span v-if="monitor.newApplications" class="badge" data-testid="applications-badge">{{ monitor.newApplications }}</span></router-link>
       <router-link to="/admin/members" data-testid="nav-members">{{ t('ad.members') }}</router-link>
       <router-link to="/admin/memberships" data-testid="nav-memberships">{{ t('ad.mbs.nav') }}</router-link>
+      <router-link to="/admin/training" data-testid="nav-training">{{ t('ad.trn.nav') }}</router-link>
       <router-link to="/admin/stickers" data-testid="nav-stickers">{{ t('ad.stk.nav') }}</router-link>
       <router-link to="/admin/addresses" data-testid="nav-addresses">{{ t('ad.addresses') }}</router-link>
       <router-link to="/admin/delivery-addresses" data-testid="nav-delivery-addresses">{{ t('ad.delivery') }}</router-link>
