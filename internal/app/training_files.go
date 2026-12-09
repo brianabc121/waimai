@@ -612,8 +612,9 @@ func (a *App) mayReadTrainingFile(ctx context.Context, u *User, merchant, id, sh
 	if err != nil {
 		return false, err
 	}
-	// a step's or a quiz question's of a manual they read, or a picture of
-	// a question of the bank they practise (docs/TRAINING_EXAM_DESIGN.md §6)
+	// a step's or a quiz question's of a manual they read, a picture of a
+	// question of the bank they practise (docs/TRAINING_EXAM_DESIGN.md §6),
+	// or of a question an exam asked them (§7.4)
 	var ok bool
 	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM training_manuals m, jsonb_array_elements(m.published->'steps') st
 			WHERE m.id = ANY($1) AND ((st->'media'->>'file')::bigint IN ($2, $3) OR (st->'media'->>'wrong')::bigint = $2))
@@ -621,7 +622,10 @@ func (a *App) mayReadTrainingFile(ctx context.Context, u *User, merchant, id, sh
 			WHERE m.id = ANY($1) AND (q->>'picture')::bigint = $2)
 		OR EXISTS (SELECT 1 FROM training_bank_questions b WHERE b.picture = $2 AND b.deleted_at IS NULL AND b.status = 'live'
 			AND NOT b.exam_only AND (b.manual_id = ANY($1) OR (b.manual_id IS NULL AND EXISTS (SELECT 1 FROM user_branch_roles r
-				JOIN branches br ON br.id = r.branch_id WHERE r.user_id = $4 AND br.merchant_id = b.merchant_id AND br.deleted_at IS NULL))))`,
+				JOIN branches br ON br.id = r.branch_id WHERE r.user_id = $4 AND br.merchant_id = b.merchant_id AND br.deleted_at IS NULL))))
+		-- a picture of a question an exam asked them (the second batch)
+		OR EXISTS (SELECT 1 FROM training_exam_tries x, jsonb_array_elements(x.paper) q
+			WHERE x.user_id = $4 AND (q->>'picture')::bigint = $2)`,
 		ids, id, shown, u.ID).Scan(&ok)
 	return ok, err
 }
