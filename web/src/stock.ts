@@ -42,10 +42,13 @@ export interface InventorySettings {
 export interface StockSoldOut { item_id: number; name: string; why: string; options?: string[] }
 export interface StockOverview {
   settings: InventorySettings; items: StockItem[]; categories: StockCategory[]; places: StockPlace[]
-  counts: { low: number; out: number; negative: number; near?: number; expired?: number }; amount: number | null
+  counts: { low: number; out: number; negative: number; near?: number; expired?: number; transfer_in?: number; request_in?: number }
+  amount: number | null
   sold_out: StockSoldOut[]; platforms: string[]; can_cost: boolean
   // batches near or past their expiry (§13); a new stock item kept by its expiry by default (a grocery, a bakery)
   expiring?: StockBatch[]; expiry_default?: boolean
+  // how many other stores the merchant has (调拨, §12)
+  stores?: number
 }
 // goods of one batch left (§13): days until it expires (0 the last day, below 0 expired)
 export interface StockBatch {
@@ -67,6 +70,8 @@ export interface StockDocLine {
   received?: number; subbed?: boolean
   // the expiry written on a receipt line (§13)
   expires_on?: string
+  // a transfer line (§12): what the other store took in (base thousandths), at what
+  got?: number; got_amount?: number
 }
 export interface StockDoc {
   id: number; no: string; kind: string; status: string; supplier_name: string; note: string; total: number | null
@@ -147,7 +152,7 @@ export function scanned(items: StockItem[], code: string): { item: StockItem; un
 }
 
 export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss',
-  'waste', 'waste_back', 'receive_back', 'supplier_return', 'make_in', 'make_out'] as const
+  'waste', 'waste_back', 'receive_back', 'supplier_return', 'make_in', 'make_out', 'transfer_out', 'transfer_in'] as const
 
 // ---- counts (§10) ----
 export type CountStatus = 'counting' | 'submitted' | 'posted' | 'voided'
@@ -602,6 +607,7 @@ extend({
   'kc.ws.r.use': ['领用', 'Used up (supplies)'],
   'kc.ws.r.other': ['其他', 'Other'],
   'kc.ws.r.void': ['退货损耗', 'Returned after made'],
+  'kc.ws.r.transit': ['途中损耗', 'Lost on the way'],
   'kc.ws.mode.stock': ['库存品', 'Stock items'],
   'kc.ws.mode.item': ['商品（按配方展开）', 'Product (by its recipe)'],
   'kc.ws.pick_item': ['选商品', 'Choose a product'],

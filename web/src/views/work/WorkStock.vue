@@ -20,6 +20,8 @@ import MakeForm from '../stock/MakeForm.vue'
 import { yieldText, type MakeDoc, type MakeList } from '../../stockMake'
 import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import type { StockBatch } from '../../stock'
+import TransferReceive from '../stock/TransferReceive.vue'
+import type { TransferDoc } from '../../stockTransfer'
 
 // from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
 // "count" shows the sheets, "receive" takes goods in
@@ -45,15 +47,20 @@ const order = ref<StockDoc | null>(null)
 // 做了一批 (§6.3): the semi-finished items kept in stock, the person's latest batches
 const makes = ref<MakeList | null>(null)
 const making = ref(false)
+// transfers from another store on the way here (§12)
+const coming = ref<TransferDoc[]>([])
+const taking = ref<TransferDoc | null>(null)
 async function load() {
   try {
-    const [o, r, s, w, po, mk] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`),
+    const [o, r, s, w, po, mk, tf] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`),
       get<{ sheets: CountSheet[] }>(`${base}/stock/count-sheets`), get<{ wastes: Waste[] }>(`${base}/stock/wastes`),
-      get<{ docs: StockDoc[] }>(`${base}/stock/orders`), get<MakeList>(`${base}/stock/makes`)])
+      get<{ docs: StockDoc[] }>(`${base}/stock/orders`), get<MakeList>(`${base}/stock/makes`),
+      get<{ docs: TransferDoc[] }>(`${base}/stock/transfers`)])
     ov.value = o; docs.value = r.docs.slice(0, 5); sheets.value = s.sheets; wastes.value = w.wastes.slice(0, 5); orders.value = po.docs
-    makes.value = mk; error.value = ''
+    makes.value = mk; coming.value = tf.docs; error.value = ''
   } catch (e) { error.value = stockError(e) }
 }
+async function taken(d: TransferDoc) { taking.value = null; notice.value = t('kc.tf.taken_ok', { no: d.no }); await load() }
 async function made(d: MakeDoc) {
   making.value = false
   notice.value = t('kc.mk.done', { no: d.no, name: d.name, qty: qtyText(d.qty, d.unit) })
@@ -127,6 +134,14 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
           <button class="btn small primary" data-act="receive" @click="order = d; notice = ''">{{ t('kc.b.o.receive') }}</button>
         </div>
       </template>
+      <template v-if="coming.length">
+        <b class="small recent">{{ t('kc.tf.wk.title') }}</b>
+        <div v-for="d in coming" :key="d.id" class="row between line" :data-doc="d.no" data-testid="work-transfer">
+          <span><span class="code">{{ d.no }}</span> {{ t('kc.tf.wk.from', { store: d.from_name }) }}
+            <span class="muted small">{{ d.lines.map(l => `${l.name} ${qtyText(l.qty, l.unit)}`).join('、') }}</span></span>
+          <button class="btn small primary" data-act="receive" @click="taking = d; notice = ''">{{ t('kc.tf.receive') }}</button>
+        </div>
+      </template>
       <template v-if="ov.expiring?.length">
         <b class="small recent">{{ t('kc.ex.title') }}</b>
         <div v-for="b in ov.expiring" :key="b.id" class="row between line" :data-stock="b.name" :data-batch="b.id" data-testid="work-expiring">
@@ -177,6 +192,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
     </template>
     <ReceiveForm v-if="(receiving || order) && ov" :overview="ov" :base="base" :cur="cur" work :order="order"
       @close="receiving = false; order = null" @done="received" />
+    <TransferReceive v-if="taking" :base="base" :doc="taking" work @close="taking = null" @done="taken" />
     <CountRun v-if="running" :base="base" :id="running" @close="running = 0; load()" @done="counted" />
     <MakeForm v-if="making && ov && makes" :base="base" :semis="makes.semis" :items="ov.items" work @close="making = false" @done="made" />
     <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work :prefill="wprefill" @close="wasting = false; wprefill = null" @done="wasted" />

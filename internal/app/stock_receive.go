@@ -120,9 +120,13 @@ type StockDocLine struct {
 	// the expiry written on a receipt line; a write-off line's batch
 	ExpiresOn string `json:"expires_on,omitempty"`
 	BatchID   *int64 `json:"batch_id,omitempty"`
+	// a transfer line: what the other store took in (base thousandths) and
+	// at what (costs only)
+	Got       *int64 `json:"got,omitempty"`
+	GotAmount *int64 `json:"got_amount,omitempty"`
 }
 
-var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG", "make": "SC"}
+var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG", "make": "SC", "transfer": "DB", "request": "YH"}
 
 func docNo(kind string, seq int) string {
 	return fmt.Sprintf("%s-%04d", docPrefix[kind], seq)

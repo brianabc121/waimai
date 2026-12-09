@@ -130,6 +130,8 @@ type StockOverview struct {
 	// expiry unless unticked (a grocery, a bakery)
 	Expiring      []StockBatch `json:"expiring"`
 	ExpiryDefault bool         `json:"expiry_default"`
+	// Stores: how many other stores the merchant has (调拨, §12)
+	Stores int `json:"stores"`
 }
 
 type StockSoldOut struct {
@@ -142,8 +144,8 @@ type StockSoldOut struct {
 
 func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*StockOverview, error) {
 	costs := canCost(u, branchID)
-	out := &StockOverview{Counts: map[string]int{"low": 0, "out": 0, "negative": 0, "near": 0, "expired": 0}, SoldOut: []StockSoldOut{},
-		CanCost: costs, Platforms: []string{}}
+	out := &StockOverview{Counts: map[string]int{"low": 0, "out": 0, "negative": 0, "near": 0, "expired": 0},
+		SoldOut: []StockSoldOut{}, CanCost: costs, Platforms: []string{}}
 	var err error
 	if out.Settings, err = inventorySettings(ctx, a.DB, branchID); err != nil {
 		return nil, err
@@ -208,6 +210,15 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 		return nil, err
 	}
 	out.ExpiryDefault = b.BusinessType == "mart" || b.BusinessType == "bakery"
+	// other stores; transfers to take in, requests to answer (§12)
+	var in, asked int
+	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM branches WHERE merchant_id=$2 AND id <> $1 AND deleted_at IS NULL),
+		count(*) FILTER (WHERE kind='transfer'), count(*) FILTER (WHERE kind='request')
+		FROM stock_docs WHERE other_branch=$1 AND kind IN ('transfer', 'request') AND status='sent'`, branchID, mid).
+		Scan(&out.Stores, &in, &asked); err != nil {
+		return nil, err
+	}
+	out.Counts["transfer_in"], out.Counts["request_in"] = in, asked
 	return out, nil
 }
 

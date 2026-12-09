@@ -114,6 +114,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(w+"/stock/makes", s.workStock(s.stockMakes(true)))
 	auth.POST(w+"/stock/makes", s.workStock(s.makeBatch))
 	s.purchaseRoutes(auth, b, w)
+	s.transferRoutes(auth, b, w)
 }
 
 // stockBatches are a stock item's batches with goods left (§13).
