@@ -88,7 +88,7 @@ onBeforeUnmount(() => {
             <h2>{{ name }}</h2>
             <div class="stats">
               <span>{{ t('sold_n', { n: item.sold ?? 0 }) }}</span>
-              <span v-if="item.stock_qty != null">{{ t('stock_n', { n: item.stock_qty }) }}</span>
+              <span v-if="item.left != null">{{ t('stock_n', { n: item.left }) }}</span>
             </div>
             <div class="bigprice">{{ money(item.price, currency) }}</div>
             <router-link v-if="chatTo" class="btn small ask" :to="chatTo" data-testid="dish-contact">{{ t('ch.contact_store') }}</router-link>

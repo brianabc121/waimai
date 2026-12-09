@@ -19,7 +19,19 @@ import (
 // promotion and coupons took off, the discount at checkout — and the result
 // must be what is stored, to the cent, line by line. A change that writes
 // an amount the engine would not give back breaks it.
+//
+// What the order took from stock is checked with it (KC6,
+// docs/PRICING_CHECK.md §2.2g): the stock code is on the list of §0.
 func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, error) {
+	bad, err := a.checkOrderAmounts(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	more, err := checkOrderStock(ctx, a.DB, orderID)
+	return append(bad, more...), err
+}
+
+func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 

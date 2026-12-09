@@ -91,6 +91,9 @@ var workerTasks = []struct {
 	{"leave_grant", cleanupInterval},
 	// musts worked out again for staff who came or went, reminders before the due (§6.3)
 	{"training_due", cleanupInterval},
+	// swaps nobody answered in a day lapse; open shifts told to the post
+	// (§6.7)
+	{"rota_open_notice", cleanupInterval},
 }
 
 // checklistInterval is how often the daily checklists' clock runs: their
@@ -342,6 +345,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "leave_grant", a.GrantLeave)
 		// who has to learn which manual, and the reminders before the due (docs/TRAINING_DESIGN.md §16.3)
 		w.runTask(ctx, "training_due", a.TrainingDueSweep)
+		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

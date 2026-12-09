@@ -38,7 +38,7 @@ type ImportRow struct {
 	Price       int64              `json:"price"`
 	Station     string             `json:"station"`
 	NeedsPrep   *bool              `json:"needs_prep"`
-	Stock       *int               `json:"stock"`
+	Stock       *int64             `json:"stock"`
 	StockSet    bool               `json:"stock_set"` // the stock cell had a value ("不限" clears the limit)
 	Delivery    *bool              `json:"delivery"`
 	Pickup      *bool              `json:"pickup"`
@@ -387,7 +387,7 @@ func parseMenuSheet(sheet [][]string) ([]ImportRow, error) {
 				if err != nil || n < 0 || n > 100000 || n != math.Trunc(n) {
 					bad("stock_invalid")
 				} else {
-					v := int(n)
+					v := int64(n)
 					r.Stock = &v
 				}
 			}
@@ -785,12 +785,12 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 					station = nil
 				}
 				if err := tx.QueryRow(ctx, `INSERT INTO menu_items (branch_id, category_id, name, name_en, description,
-					price, published, stock_qty, needs_prep, delivery_available, pickup_available, dine_in_available,
+					price, published, needs_prep, delivery_available, pickup_available, dine_in_available,
 					station_id, image_url, photos, details, sort)
-					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
 						(SELECT COALESCE(max(sort), -1) + 1 FROM menu_items WHERE category_id=$2))
 					RETURNING id`, branchID, catID, r.Name, r.NameEn, r.Description, r.Price,
-					r.Published != nil && *r.Published, r.Stock, needsPrep,
+					r.Published != nil && *r.Published, needsPrep,
 					r.Delivery == nil || *r.Delivery, r.Pickup == nil || *r.Pickup, r.DineIn == nil || *r.DineIn,
 					station, r.ImageURL, photos, r.Details).Scan(&itemID); err != nil {
 					return err
@@ -811,6 +811,11 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 				if err := ic.writePlatformPrices(ctx, tx, itemID, r); err != nil {
 					return err
 				}
+				if r.Stock != nil {
+					if err := setItemLimit(ctx, tx, branchID, itemID, r.Stock, actor); err != nil {
+						return err
+					}
+				}
 				ic.items[fmt.Sprintf("%d\x00%s", catID, r.Name)] = itemID
 				created++
 				continue
@@ -822,18 +827,22 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 				needs_prep = COALESCE($5, needs_prep),
 				delivery_available = COALESCE($6, delivery_available),
 				pickup_available = COALESCE($7, pickup_available),
-				stock_qty = CASE WHEN $8 THEN $9 ELSE stock_qty END,
-				station_id = CASE WHEN NOT COALESCE($5::bool, needs_prep) THEN NULL WHEN $10 <> '' THEN $11 ELSE station_id END,
-				dine_in_available = COALESCE($13, dine_in_available),
-				published = COALESCE($14, published),
-				image_url = CASE WHEN $15 THEN $16 ELSE image_url END,
-				photos = CASE WHEN $17 THEN $18::jsonb ELSE photos END,
-				details = CASE WHEN $19 THEN $20 ELSE details END,
-				updated_at = now() WHERE id=$1 AND branch_id=$12`,
-				itemID, r.Price, r.NameEn, r.Description, r.NeedsPrep, r.Delivery, r.Pickup, r.StockSet, r.Stock,
+				station_id = CASE WHEN NOT COALESCE($5::bool, needs_prep) THEN NULL WHEN $8 <> '' THEN $9 ELSE station_id END,
+				dine_in_available = COALESCE($11, dine_in_available),
+				published = COALESCE($12, published),
+				image_url = CASE WHEN $13 THEN $14 ELSE image_url END,
+				photos = CASE WHEN $15 THEN $16::jsonb ELSE photos END,
+				details = CASE WHEN $17 THEN $18 ELSE details END,
+				updated_at = now() WHERE id=$1 AND branch_id=$10`,
+				itemID, r.Price, r.NameEn, r.Description, r.NeedsPrep, r.Delivery, r.Pickup,
 				r.Station, station, branchID, r.DineIn, r.Published, r.ImageSet, r.ImageURL, r.PhotosSet, photos,
 				r.DetailsSet, r.Details); err != nil {
 				return err
+			}
+			if r.StockSet {
+				if err := setItemLimit(ctx, tx, branchID, itemID, r.Stock, actor); err != nil {
+					return err
+				}
 			}
 			if r.SpecsSet {
 				if err := writeGroups(ctx, tx, itemID, r.Specs); err != nil {

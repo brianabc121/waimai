@@ -129,7 +129,7 @@ func TestMenuImportFullDish(t *testing.T) {
 		if b.Price != it.Price || b.Published != it.Published || b.ImageURL != it.ImageURL || len(b.Photos) != len(it.Photos) ||
 			b.Details != it.Details || len(b.Groups) != len(it.Groups) || b.NeedsPrep != it.NeedsPrep ||
 			b.DineInAvailable != it.DineInAvailable || b.PickupAvailable != it.PickupAvailable ||
-			(b.StockQty == nil) != (it.StockQty == nil) {
+			(b.Left == nil) != (it.Left == nil) {
 			t.Fatalf("%s changed by its own export:\n%+v\n%+v", name, it, b)
 		}
 		for i, g := range it.Groups {

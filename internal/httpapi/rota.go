@@ -80,12 +80,13 @@ func (s *Server) rotaRoutes(auth *gin.RouterGroup) {
 	}))
 	auth.PUT(b+"/settings", s.withBranch(pRota, func(c *gin.Context, bid int64) {
 		var in struct {
-			HoursMax int `json:"hours_max"`
+			HoursMax int  `json:"hours_max"`
+			Grace    *int `json:"grace"`
 		}
 		if !bind(c, &in) {
 			return
 		}
-		answer(c, gin.H{"ok": true}, s.App.SaveRotaSettings(c, currentUser(c), bid, in.HoursMax))
+		answer(c, gin.H{"ok": true}, s.App.SaveRotaSettings(c, currentUser(c), bid, in.HoursMax, in.Grace))
 	}))
 
 	// the person's own week, as published

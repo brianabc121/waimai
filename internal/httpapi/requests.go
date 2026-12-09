@@ -40,6 +40,7 @@ func (s *Server) requestRoutes(auth *gin.RouterGroup) {
 	auth.GET("/work/requests/:id", s.myRequest)
 	auth.PUT("/work/requests/:id", s.resubmitRequest)
 	auth.POST("/work/requests/:id/withdraw", s.withdrawRequest)
+	auth.POST("/work/requests/:id/answer", s.answerSwap)
 	auth.POST("/work/requests/:id/revoke", s.askRevoke)
 	auth.POST("/work/requests/:id/comment", s.myComment)
 	auth.POST("/work/requests/:id/files", s.addRequestFile)
@@ -264,6 +265,22 @@ func (s *Server) withdrawRequest(c *gin.Context) {
 		return
 	}
 	err := s.App.WithdrawRequest(c, currentUser(c), id, time.Now())
+	answer(c, gin.H{"ok": true}, err)
+}
+
+// answerSwap: the colleague a swap or a shift given waits for says yes or no.
+func (s *Server) answerSwap(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Yes bool `json:"yes"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.AnswerSwap(c, currentUser(c), id, in.Yes, time.Now())
 	answer(c, gin.H{"ok": true}, err)
 }
 

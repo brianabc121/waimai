@@ -2,11 +2,12 @@
 // "申请审批" and the workbench's "我的" block share — the shapes the server
 // sends, the words for kinds, states and steps, and how a leave is said.
 import { extend, has, intlTag, t } from './i18n'
+import { spanClock, spanLabel } from './rota'
 import type { LeaveShift } from './rota'
 
-export type RqKind = 'leave' | 'punch' | 'other'
-export type RqStatus = 'pending' | 'returned' | 'approved' | 'rejected' | 'withdrawn' | 'revoked'
-export const rqKinds: RqKind[] = ['leave', 'punch', 'other']
+export type RqKind = 'leave' | 'punch' | 'swap' | 'overtime' | 'other'
+export type RqStatus = 'peer' | 'pending' | 'returned' | 'approved' | 'rejected' | 'withdrawn' | 'revoked' | 'expired'
+export const rqKinds: RqKind[] = ['leave', 'punch', 'swap', 'overtime', 'other']
 
 export interface LeaveType {
   id: number; code: string; name: string; color: string; paid: boolean; unit: 'day' | 'hour'; hours_ok: boolean
@@ -33,25 +34,34 @@ export interface PunchLook {
   shift_id: number | null; started_at: string | null; ended_at: string | null; end_reason: string; change: 'edit' | 'add'; problem?: string
   month: number; flag: boolean
 }
+// a swap, a shift given away, an open shift picked up (§6.7); overtime (§6.8)
+export interface SwapShift { id: number; day: string; start: number; end: number; label: string; post: string; who: string }
+export interface SwapView {
+  mode: 'swap' | 'give' | 'pickup'; shift_id: number; with_id?: number; to?: number; shift?: SwapShift; with?: SwapShift
+  peer_id?: number; same_post: boolean; peer_name: string; to_name: string; can_answer: boolean
+}
+// what the swap form sends
+export interface SwapInput { mode: 'swap' | 'give' | 'pickup'; shift_id: number; with_id: number; to: number }
+export interface OvertimeAsk { day: string; start: string; end: string; pay: 'comp' | 'pay'; hours?: number; shift_id?: number }
 export interface RequestFile { id: number; by: string; mine: boolean; purged: boolean; at: string }
 export interface RequestStep { action: string; by: string; by_id: number | null; note: string; at: string }
 export interface StaffRequest {
   id: number; branch_id: number; branch_name: string; kind: RqKind; no: string; user_id: number; user_name: string; role: string
   posts: { kind: string; station_name?: string; custom_name?: string }[]; hired_on: string; status: RqStatus; approver: 'any' | 'owner'
-  title: string; body: string; leave?: RequestLeave; punch?: PunchAsk; punch_look?: PunchLook
+  title: string; body: string; leave?: RequestLeave; punch?: PunchAsk; punch_look?: PunchLook; swap?: SwapView; overtime?: OvertimeAsk
   revoke?: { asked_at: string; from: string; note: string }; filed_by: string; decided_by: string; decided_at: string | null
   submitted_at: string; updated_at: string; file_count: number; files?: RequestFile[]; steps?: RequestStep[]
-  mine: boolean; can_decide: boolean; can_withdraw: boolean; can_revoke: boolean; can_edit: boolean; can_file: boolean
+  mine: boolean; can_decide: boolean; can_withdraw: boolean; can_revoke: boolean; can_edit: boolean; can_file: boolean; can_answer?: boolean
 }
 export interface RequestPerson { id: number; name: string; role: string }
 export interface LeaveNow { request_id: number; type_code: string; type_name: string; ends_at: string; last: string }
 export interface MyRequests {
-  kinds: RqKind[]; items: StaffRequest[]; open: number; todo: number; on_leave: LeaveNow | null; mates: RequestPerson[]
+  kinds: RqKind[]; items: StaffRequest[]; asks: StaffRequest[]; open: number; todo: number; on_leave: LeaveNow | null; mates: RequestPerson[]
   approvers: string[]; owner: boolean; today: string; notice_days: number
 }
 export interface RequestBox { items: StaffRequest[]; counts: Record<string, number>; todo: number; people: RequestPerson[]; today: string }
 export interface RequestSettings {
-  kinds: Record<RqKind, { on: boolean; approver: 'any' | 'owner' }>; notice_days: number; blackout: Blackout[]; punch_flag: number
+  kinds: Record<RqKind, { on: boolean; approver: 'any' | 'owner' | 'none' }>; notice_days: number; blackout: Blackout[]; punch_flag: number
   proof_days: number; day_hours: number; updated_by: string; updated_at: string | null
 }
 export interface LeavePerson { user_id: number; name: string; role: string; hired_on: string; balances: LeaveBalance[] }
@@ -61,9 +71,10 @@ export interface LeaveEntry { type_id: number; kind: string; amount: number; no?
 // what the leave form sends
 export interface LeaveAsk { type_id: number; unit: 'day' | 'half' | 'hour'; from: string; to: string; half: 'am' | 'pm' | ''; start: string; end: string; cover_id: number | null }
 
-export const kindIcon: Record<RqKind, string> = { leave: '🏖️', punch: '🕘', other: '📝' }
+export const kindIcon: Record<RqKind, string> = { leave: '🏖️', punch: '🕘', swap: '🔁', overtime: '⏱️', other: '📝' }
 // a pill's colour for a state: the same in the back office and on the phone
-export const statusClass = (s: RqStatus) => ({ pending: 'warn', returned: 'bad', approved: 'ok', rejected: 'bad', withdrawn: 'plain', revoked: 'plain' } as const)[s]
+export const statusClass = (s: RqStatus) => ({ peer: 'warn', pending: 'warn', returned: 'bad', approved: 'ok', rejected: 'bad', withdrawn: 'plain',
+  revoked: 'plain', expired: 'plain' } as const)[s]
 
 export const leaveName = (code: string, name: string) => name || (code && has('rq.lt.' + code) ? t('rq.lt.' + code) : code)
 const trim = (n: number) => String(Math.round(n * 100) / 100)
@@ -81,22 +92,39 @@ export function leaveWhen(l: Pick<RequestLeave, 'unit' | 'half' | 'from' | 'to' 
   if (l.unit === 'hour') return `${dayText(l.from)} ${l.start ?? ''}–${l.end ?? ''}`
   return l.from === l.to ? dayText(l.from) : `${dayText(l.from)} – ${dayText(l.to)}`
 }
+// a shift of a swap: "12-28 周一 早班 09:00–17:00"
+export const swapShiftText = (s: SwapShift) => [dayText(s.day), spanLabel(s), spanClock(s)].filter(Boolean).join(' ')
+// what a swap asks: "换班 · 周一 ↔ 周六", "让班给阿成 · 周三", "放出去 · 周四", "认领缺人班 · 周四"
+export function swapWhat(s: SwapView): string {
+  const day = s.shift ? dayText(s.shift.day) : ''
+  switch (s.mode) {
+    case 'swap': return `${t('rq.kind.swap')} · ${day} ↔ ${s.with ? dayText(s.with.day) : ''}`
+    case 'give': return `${s.to ? t('rq.sw.give_to', { name: s.to_name }) : t('rq.sw.give_up')} · ${day}`
+  }
+  return `${t('rq.sw.pickup')} · ${day}`
+}
+// overtime in a line: "加班 · 12-28 周一 18:00–20:30（2.5 小时，记调休）"
+export const overtimeText = (o: OvertimeAsk) =>
+  `${dayText(o.day)} ${o.start}–${o.end}${o.end <= o.start ? ' ' + t('rq.ot.next_day') : ''} · ${amountText(o.hours ?? 0, 'hour')} · ${t('rq.ot.' + o.pay)}`
 // a request's line in a list: "请假 · 年假 2 天", "补卡 · 12-07 下班", or its own title
 export function rqTitle(r: StaffRequest): string {
   if (r.kind === 'leave' && r.leave) return `${t('rq.kind.leave')} · ${leaveName(r.leave.type_code, r.leave.type_name)} ${amountText(r.leave.amount, r.leave.quota_unit)}`
   if (r.kind === 'punch' && r.punch) return `${t('rq.kind.punch')} · ${dayText(r.punch.day)} ${t('rq.punch.' + r.punch.which)}`
+  if (r.kind === 'swap' && r.swap) return swapWhat(r.swap)
+  if (r.kind === 'overtime' && r.overtime) return `${t('rq.kind.overtime')} · ${dayText(r.overtime.day)} ${amountText(r.overtime.hours ?? 0, 'hour')}`
   return r.title || t('rq.kind.' + r.kind)
 }
 // the state as said to the person; a pending one says who decides
 export function statusText(r: StaffRequest): string {
   if (r.status === 'approved' && r.revoke) return t('rq.st.revoke_asked')
   if (r.status === 'pending') return t(r.approver === 'owner' ? 'rq.st.pending_owner' : 'rq.st.pending')
+  if (r.status === 'peer') return t('rq.st.peer', { name: r.swap?.peer_name ?? '' })
   return t('rq.st.' + r.status)
 }
 export function rqError(e: unknown): string {
-  const err = e as { code?: string; message?: string }
+  const err = e as { code?: string; message?: string; details?: { name?: string } }
   const k = 'rq.e.' + (err.code ?? '')
-  return has(k) ? t(k) : err.message ?? String(e)
+  return has(k) ? t(k, { name: err.details?.name ?? '' }) : err.message ?? String(e)
 }
 // the person's posts in a line ("饮品台、打包")
 export const postsText = (r: StaffRequest) => r.posts.map(p => p.kind === 'station' ? p.station_name ?? '' : p.kind === 'custom' ? p.custom_name ?? ''
@@ -106,6 +134,32 @@ extend({
   'rq.kind.leave': ['请假', 'Leave'],
   'rq.kind.punch': ['补卡', 'Missed clocking'],
   'rq.kind.other': ['其他', 'Other'],
+  'rq.kind.swap': ['换班', 'Shift swap'],
+  'rq.kind.overtime': ['加班', 'Overtime'],
+  'rq.kind_hint.swap': ['换班、让班、认领缺人班', 'Swap, give away or take a shift'],
+  'rq.kind_hint.overtime': ['记调休或算加班费', 'As time off or paid'],
+  'rq.sw.give_to': ['让班给{name}', 'Shift to {name}'],
+  'rq.sw.give_up': ['放出去', 'Shift given up'],
+  'rq.sw.pickup': ['认领缺人班', 'Open shift taken'],
+  'rq.ot.comp': ['记调休', 'as time off'],
+  'rq.ot.pay': ['算加班费', 'paid'],
+  'rq.ot.next_day': ['（到次日）', '(next day)'],
+  'rq.st.peer': ['等{name}同意', 'Waiting for {name}'],
+  'rq.st.expired': ['已作废', 'Lapsed'],
+  'rq.step.peer_yes': ['同意了', 'Said yes'],
+  'rq.step.peer_no': ['不同意', 'Said no'],
+  'rq.step.auto': ['自动生效（同岗位换班不用批）', 'Went through by itself (a swap within the post)'],
+  'rq.step.expire': ['一天没人回复，作废', 'Nobody answered in a day; lapsed'],
+  'rq.step.taken': ['这个班给了别人', 'The shift went to someone else'],
+  'rq.e.SHIFT_NOT_YOURS': ['这个班现在不是你的', 'This shift is not yours now'],
+  'rq.e.SHIFT_STARTED': ['这个班已经开始了', 'This shift has started'],
+  'rq.e.SHIFT_CHANGED': ['排班改过了，和申请时不一样，请重新提', 'The rota changed since it was asked; ask again'],
+  'rq.e.SHIFT_TAKEN': ['这个班已经有人了', 'Somebody has this shift now'],
+  'rq.e.SHIFT_GONE': ['排班上已经没有这个班了', 'The shift is no longer on the rota'],
+  'rq.e.SWAP_ASKED': ['这个班已经在申请中了', 'This shift is asked about already'],
+  'rq.e.SWAP_BUSY': ['{name}那时有别的班', '{name} has another shift then'],
+  'rq.e.SWAP_LEAVE': ['{name}那时在休假', '{name} is on leave then'],
+  'rq.e.NO_COMP_TYPE': ['店里没有“调休”这种假期，只能算加班费', 'The store has no time off in lieu; overtime can only be paid'],
   'rq.kind_hint.leave': ['休息、病假、调休', 'Time off, sick, overtime off'],
   'rq.kind_hint.punch': ['忘了打卡', 'Forgot to clock'],
   'rq.kind_hint.other': ['调岗、领东西……', 'Change of post, things to take…'],

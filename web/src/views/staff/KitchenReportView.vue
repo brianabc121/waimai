@@ -13,8 +13,10 @@ import { addDays, clock, dayOf, hm, monthStart, weekday } from './time'
 import '../work/strings'
 import './strings'
 import './report.css'
+import { tallyText, type StaffTally } from '../../rota'
+import '../rota/strings'
 
-interface Person { id: number; display_name: string; username: string; role: string; posts: Post[]; gone: boolean
+interface Person extends StaffTally { id: number; display_name: string; username: string; role: string; posts: Post[]; gone: boolean
   qty: number; dishes: number; orders: number; packed: number; shift_minutes: number
   // the daily checklists of the same days (CHECKLIST_DESIGN §9.4)
   ck_should: number; ck_on_time: number; ck_rate: number | null }
@@ -152,7 +154,8 @@ const pages = computed(() => detail.value ? Math.max(1, Math.ceil(detail.value.i
             <span class="grow"><b>{{ name(p) }}</b><br><span class="sub">{{ sub(p) }}</span></span>
             <span class="n"><b data-col="qty">{{ p.qty }}</b>
               <span class="sub">{{ p.packed ? t('kr.qty_packed', { n: p.packed }) : p.qty || p.id === 0 || p.shift_minutes ? t('kr.qty_unit') : t('kr.not_in') }}</span>
-              <span v-if="p.ck_rate !== null && p.id !== 0" class="sub" data-col="checklist">{{ t('kr.ck_rate', { p: p.ck_rate }) }}</span></span>
+              <span v-if="p.ck_rate !== null && p.id !== 0" class="sub" data-col="checklist">{{ t('kr.ck_rate', { p: p.ck_rate }) }}</span>
+              <span v-if="p.id !== 0 && tallyText(p)" class="sub" :class="{ warnt: p.late || p.early || p.absent }" data-col="tally">{{ tallyText(p) }}</span></span>
           </button>
           <div v-if="!report.people.length" class="empty">{{ t('kr.nobody') }}</div>
         </div>

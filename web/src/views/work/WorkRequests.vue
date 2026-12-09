@@ -10,10 +10,13 @@ import { get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { locale, t } from '../../i18n'
 import { session } from '../../session'
-import { amountText, dayText, kindIcon, leaveName, rqError, rqTitle, statusClass, statusText,
-  type LeaveAsk, type LeaveBalance, type MyRequests, type PunchAsk, type RequestLeave, type RqKind, type StaffRequest } from '../../requests'
+import { amountText, dayText, kindIcon, leaveName, rqError, rqTitle, statusClass, statusText, swapWhat,
+  type LeaveAsk, type LeaveBalance, type MyRequests, type OvertimeAsk, type PunchAsk, type RequestLeave, type RqKind, type StaffRequest,
+  type SwapInput } from '../../requests'
 import LeaveForm from '../request/LeaveForm.vue'
+import OvertimeForm from '../request/OvertimeForm.vue'
 import RequestBody from '../request/RequestBody.vue'
+import SwapPick from './SwapPick.vue'
 import { watermark } from './proofPhoto'
 import '../request/strings'
 
@@ -44,9 +47,11 @@ const view = ref<View | null>(null)
 const back = ref<View | null>(null)
 const close = () => { view.value = null; one.value = null; void load() }
 const filter = ref<'going' | 'done' | 'all'>('going')
-const going = (r: StaffRequest) => r.status === 'pending' || r.status === 'returned' || (r.status === 'approved' && !!r.revoke)
+const going = (r: StaffRequest) => r.status === 'peer' || r.status === 'pending' || r.status === 'returned' || (r.status === 'approved' && !!r.revoke)
 const shown = computed(() => (mine.value?.items ?? []).filter(r => filter.value === 'all' || (filter.value === 'going') === going(r)))
 const goingN = computed(() => (mine.value?.items ?? []).filter(going).length)
+// todo is the sent back and the colleagues' asks; the asks show by themselves below
+const returnedN = computed(() => (mine.value?.todo ?? 0) - (mine.value?.asks?.length ?? 0))
 const latest = computed(() => mine.value?.items.find(going) ?? null)
 
 // one request, with its steps and photos
@@ -61,6 +66,8 @@ async function act(fn: () => Promise<unknown>, after?: () => Promise<void>) {
   try { await fn(); await (after ? after() : one.value ? openOne(one.value.id) : load()) } catch (e) { error.value = rqError(e) }
   busy.value = false
 }
+// a colleague's swap: yes or no (§6.7)
+const answer = (id: number, yes: boolean) => { if (yes || confirm(t('rq.w.ask_no_confirm'))) void act(() => post(`/work/requests/${id}/answer`, { yes }), view.value === 'one' ? () => openOne(id) : undefined) }
 const withdraw = () => { if (one.value && confirm(t('rq.w.withdraw_confirm'))) void act(() => post(`/work/requests/${one.value!.id}/withdraw`)) }
 const note = ref('')
 const comment = () => { if (one.value && note.value.trim()) void act(() => post(`/work/requests/${one.value!.id}/comment`, { note: note.value }).then(() => { note.value = '' })) }
@@ -102,6 +109,8 @@ const editing = ref<number | null>(null)
 const blankLeave = (): LeaveAsk => ({ type_id: balances.value.find(b => b.type.active)?.type.id ?? 0, unit: 'day', from: mine.value?.today ?? '', to: mine.value?.today ?? '', half: '', start: '', end: '', cover_id: null })
 const leave = ref<LeaveAsk>({ type_id: 0, unit: 'day', from: '', to: '', half: '', start: '', end: '', cover_id: null })
 const punch = ref<PunchAsk>({ day: '', which: 'off', on: '', off: '' })
+const swap = ref<SwapInput>({ mode: 'swap', shift_id: 0, with_id: 0, to: 0 })
+const overtime = ref<OvertimeAsk>({ day: '', start: '', end: '', pay: 'comp' })
 const title = ref(''), body = ref('')
 async function newOne() {
   editing.value = null; error.value = ''
@@ -112,6 +121,8 @@ async function start(k: RqKind) {
   kind.value = k; title.value = ''; body.value = ''
   if (k === 'leave') { if (!balances.value.length) await loadBalances(); leave.value = blankLeave() }
   if (k === 'punch') punch.value = { day: mine.value?.today ?? '', which: 'off', on: '', off: '' }
+  if (k === 'swap') swap.value = { mode: 'swap', shift_id: 0, with_id: 0, to: 0 }
+  if (k === 'overtime') overtime.value = { day: mine.value?.today ?? '', start: '', end: '', pay: 'comp' }
   view.value = 'form'
 }
 async function edit() {
@@ -122,15 +133,20 @@ async function edit() {
   if (r.leave) leave.value = { type_id: r.leave.type_id, unit: r.leave.unit, from: r.leave.from, to: r.leave.to, half: (r.leave.half || '') as LeaveAsk['half'],
     start: r.leave.start ?? '', end: r.leave.end ?? '', cover_id: r.leave.cover_id }
   if (r.punch) punch.value = { ...r.punch }
+  if (r.swap) swap.value = { mode: r.swap.mode, shift_id: r.swap.shift_id, with_id: r.swap.with_id ?? 0, to: r.swap.to ?? 0 }
+  if (r.overtime) overtime.value = { day: r.overtime.day, start: r.overtime.start, end: r.overtime.end, pay: r.overtime.pay }
   view.value = 'form'
 }
 const preview = (a: LeaveAsk) => get<RequestLeave>(`/work/leave-preview?branch=${bid}&lang=${locale.value}&type=${a.type_id}&unit=${a.unit}&from=${a.from}&to=${a.to}&half=${a.half}&start=${a.start}&end=${a.end}`)
 const canSend = computed(() => kind.value === 'leave' ? !!leave.value.type_id && !!leave.value.from
   : kind.value === 'punch' ? !!punch.value.day && (punch.value.which !== 'on' || !!punch.value.on) && (punch.value.which !== 'off' || !!punch.value.off) && (punch.value.which !== 'both' || (!!punch.value.on && !!punch.value.off))
+  : kind.value === 'swap' ? !!swap.value.shift_id && (swap.value.mode !== 'swap' || !!swap.value.with_id)
+  : kind.value === 'overtime' ? !!overtime.value.day && !!overtime.value.start && !!overtime.value.end
   : !!title.value.trim())
 async function send() {
   const input = { branch_id: bid, kind: kind.value, title: title.value, body: body.value,
-    leave: kind.value === 'leave' ? leave.value : undefined, punch: kind.value === 'punch' ? punch.value : undefined }
+    leave: kind.value === 'leave' ? leave.value : undefined, punch: kind.value === 'punch' ? punch.value : undefined,
+    swap: kind.value === 'swap' ? swap.value : undefined, overtime: kind.value === 'overtime' ? overtime.value : undefined }
   busy.value = true; error.value = ''
   try {
     const r = editing.value ? await put<StaffRequest>(`/work/requests/${editing.value}`, input) : await post<StaffRequest>('/work/requests', input)
@@ -157,9 +173,14 @@ onMounted(loadBalances)
       🏖️ {{ t('rq.w.on_leave', { name: leaveName(mine.on_leave.type_code, mine.on_leave.type_name), day: dayText(mine.on_leave.last) }) }}</button>
     <button class="row between wr-row" data-testid="rq-mine" @click="view = 'list'; filter = goingN ? 'going' : 'all'">
       <span>{{ t('rq.w.mine') }}</span>
-      <span class="muted"><span v-if="mine?.todo" class="wr-dot"></span>{{ mine?.todo ? t('rq.w.n_returned', { n: mine.todo }) : mine?.open ? t('rq.w.n_open', { n: mine.open }) : leftLine || t('rq.w.none') }}
+      <span class="muted"><span v-if="returnedN" class="wr-dot"></span>{{ returnedN ? t('rq.w.n_returned', { n: returnedN }) : mine?.open ? t('rq.w.n_open', { n: mine.open }) : leftLine || t('rq.w.none') }}
         <span class="rtl-flip">›</span></span>
     </button>
+    <div v-for="a in mine?.asks ?? []" :key="a.id" class="wr-ask" data-testid="rq-ask" :data-no="a.no">
+      <button class="wr-ask-t" @click="openOne(a.id)">🔁 {{ t('rq.w.ask_line', { name: a.user_name }) }} <b>{{ a.swap ? swapWhat(a.swap) : a.no }}</b></button>
+      <div class="row"><button class="btn primary small" :disabled="busy" data-testid="rq-ask-yes" @click="answer(a.id, true)">{{ t('rq.w.ask_yes') }}</button>
+        <button class="btn small" :disabled="busy" data-testid="rq-ask-no" @click="answer(a.id, false)">{{ t('rq.w.ask_no') }}</button></div>
+    </div>
     <button v-if="latest && latest.status === 'returned'" class="wr-returned" data-testid="rq-returned" @click="openOne(latest.id)">
       {{ rqTitle(latest) }} · {{ statusText(latest) }} <span class="rtl-flip">›</span></button>
     <p v-if="mine?.owner" class="small muted">{{ t('rq.w.owner_hint') }}</p>
@@ -217,18 +238,24 @@ onMounted(loadBalances)
             </div>
             <p class="small muted">{{ t('rq.f.punch_hint') }}</p>
           </template>
+          <SwapPick v-else-if="kind === 'swap'" v-model="swap" :mates="mine.mates" />
+          <OvertimeForm v-else-if="kind === 'overtime'" v-model="overtime" :today="mine.today" />
           <label v-else class="wr-l">{{ t('rq.f.title') }}<input v-model="title" maxlength="60" data-testid="rq-title" :placeholder="t('rq.f.title_ph')" /></label>
           <label class="wr-l">{{ t(kind === 'other' ? 'rq.f.body_other' : 'rq.f.body') }}
             <textarea v-model="body" rows="3" maxlength="1000" data-testid="rq-body" :placeholder="t(kind === 'leave' ? 'rq.f.body_ph' : 'rq.f.body_ph2')"></textarea></label>
           <p v-if="kind === 'leave' && typeOf(leave.type_id)?.type.proof_over !== null" class="small muted">{{ t('rq.f.photo_after') }}</p>
           <button class="btn primary block big" :disabled="busy || !canSend" data-testid="rq-send" @click="send">{{ t(editing ? 'rq.w.send_again' : 'rq.w.send') }}</button>
-          <p class="small muted center">{{ t('rq.w.goes_to', { who }) }}</p>
+          <p class="small muted center">{{ kind === 'swap' && swap.mode !== 'pickup' && (swap.mode === 'swap' || swap.to) ? t('rq.w.goes_peer', { who }) : t('rq.w.goes_to', { who }) }}</p>
         </template>
 
         <!-- one request -->
         <template v-else-if="view === 'one' && one">
           <RequestBody :r="one" side="work" />
-          <div class="wr-acts">
+          <div v-if="one.can_answer" class="row wr-answer" data-testid="rq-answer">
+            <button class="btn primary" :disabled="busy" data-testid="rq-answer-yes" @click="answer(one.id, true)">{{ t('rq.w.ask_yes') }}</button>
+            <button class="btn" :disabled="busy" data-testid="rq-answer-no" @click="answer(one.id, false)">{{ t('rq.w.ask_no') }}</button>
+          </div>
+          <div v-if="one.mine" class="wr-acts">
             <button v-if="one.can_edit" class="btn primary" data-testid="rq-edit" @click="edit">{{ t('rq.w.edit') }}</button>
             <label v-if="one.can_file" class="btn" data-testid="rq-photo">📷 {{ t('rq.w.photo') }}
               <input type="file" accept="image/*" capture="environment" hidden @change="shoot" /></label>
@@ -243,7 +270,7 @@ onMounted(loadBalances)
             <div class="row"><button class="btn primary" :disabled="busy" data-testid="rq-revoke-send" @click="sendRevoke">{{ t('rq.w.revoke_send') }}</button>
               <button class="btn" @click="revoking = false">{{ t('cancel') }}</button></div>
           </div>
-          <form class="row wr-note" @submit.prevent="comment">
+          <form v-if="one.mine" class="row wr-note" @submit.prevent="comment">
             <input v-model="note" maxlength="500" :placeholder="t('rq.w.note_ph')" data-testid="rq-note" />
             <button class="btn" :disabled="busy || !note.trim()" data-testid="rq-note-send">{{ t('rq.w.note_send') }}</button>
           </form>
@@ -276,6 +303,9 @@ onMounted(loadBalances)
 .wr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .wr-revoke { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #fffaf3; }
 .wr-note { gap: 8px; } .wr-note input { flex: 1; min-width: 0; }
+.wr-ask { display: grid; gap: 6px; border: 1px solid #f3cf8f; background: #fff7e6; border-radius: 10px; padding: 8px 12px; }
+.wr-ask-t { border: 0; background: none; font: inherit; text-align: start; cursor: pointer; color: inherit; padding: 0; }
+.wr-answer { gap: 8px; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; padding: 0; background: #fff; }
 .seg button { flex: 1; min-height: 38px; border: 0; border-radius: 0; padding: 6px 8px; background: #fff; color: var(--ink); font: inherit; cursor: pointer; }
 .seg button + button { border-inline-start: 1px solid var(--line); }

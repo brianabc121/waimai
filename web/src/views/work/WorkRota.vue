@@ -2,13 +2,16 @@
 // "我的排班" on the workbench (docs/STAFF_REQUEST_DESIGN.md §6.2, §9): the
 // person's shifts this week as the store sent them, and — opened — this or
 // next week, theirs or the whole store's. Others on leave show only as
-// "请假". A push about the rota opens the week it is about.
+// "请假". A push about the rota opens the week it is about. From here the
+// person also asks to swap or give away a shift, or takes an open one
+// (§6.7): it goes as a request, to the colleague first.
 import { computed, onMounted, ref, watch } from 'vue'
-import { get } from '../../api'
+import { get, post } from '../../api'
 import { intlTag, locale, t, whenText } from '../../i18n'
 import { session } from '../../session'
-import { dayText, leaveName } from '../../requests'
+import { dayText, leaveName, rqError, type MyRequests, type RequestPerson, type SwapInput } from '../../requests'
 import { groupName, postName, rotaError, spanLabel, spanTimes, trimHours, weekFrom, type MyRota, type MyRotaShift, type RotaLeave } from '../../rota'
+import SwapPick from './SwapPick.vue'
 import '../rota/strings'
 
 const props = defineProps<{ openWeek?: string | null }>()
@@ -40,6 +43,31 @@ const shiftText = (s: MyRotaShift) => [spanLabel(s), spanTimes(s)].filter(Boolea
 const ahead = computed(() => now.value ? now.value.mine.filter(s => s.day >= now.value!.today) : [])
 const groupsWith = (r: MyRota) => r.groups.map(g => ({ g, people: r.people.filter(p => p.group === g.key) })).filter(x => x.people.length)
 const range = (r: MyRota) => `${r.days[0].slice(5)} – ${r.days[6].slice(5)}`
+
+// asking to swap, give away or take a shift
+const swapping = ref(false), busy = ref(false), sent = ref('')
+const swapAsk = ref<SwapInput>({ mode: 'swap', shift_id: 0, with_id: 0, to: 0 })
+const mates = ref<RequestPerson[]>([])
+async function startSwap(preset?: Partial<SwapInput>) {
+  error.value = ''; sent.value = ''
+  if (!mates.value.length) {
+    try { mates.value = (await get<MyRequests>(`/work/requests?branch=${bid}&lang=${locale.value}`)).mates } catch (e) { error.value = rqError(e); return }
+  }
+  swapAsk.value = { mode: 'swap', shift_id: 0, with_id: 0, to: 0, ...preset }
+  swapping.value = true
+}
+const canAsk = computed(() => !!swapAsk.value.shift_id && (swapAsk.value.mode !== 'swap' || !!swapAsk.value.with_id))
+async function ask(input: SwapInput) {
+  busy.value = true; error.value = ''
+  try {
+    await post('/work/requests', { branch_id: bid, kind: 'swap', swap: input })
+    swapping.value = false; sent.value = t(input.mode === 'pickup' ? 'ro.sw.sent_pickup' : 'ro.sw.sent')
+    const d = week.value?.monday ?? ''
+    await load(); if (d) week.value = d === now.value?.monday ? now.value : await fetchWeek(d)
+  } catch (e) { error.value = rqError(e) }
+  busy.value = false
+}
+const pickup = (s: MyRotaShift) => { if (confirm(t('ro.sw.pickup_confirm', { day: dayText(s.day) }))) void ask({ mode: 'pickup', shift_id: s.id, with_id: 0, to: 0 }) }
 </script>
 
 <template>
@@ -73,12 +101,25 @@ const range = (r: MyRota) => `${r.days[0].slice(5)} – ${r.days[6].slice(5)}`
         </div>
         <p v-if="!week.published" class="banner small" data-testid="ro-not-sent">{{ t('ro.w.not_sent_long') }}</p>
         <template v-else>
-          <p class="small muted">{{ t('ro.w.sent_at', { at: whenText(week.published_at!) }) }}</p>
+          <div class="row between">
+            <p class="small muted">{{ t('ro.w.sent_at', { at: whenText(week.published_at!) }) }}</p>
+            <button v-if="week.swaps && !swapping" class="btn small" data-testid="ro-swap" @click="startSwap()">🔁 {{ t('ro.sw.ask') }}</button>
+          </div>
+          <div v-if="sent" class="banner ok small" data-testid="ro-swap-sent">{{ sent }}</div>
+          <div v-if="error" class="banner bad small" data-testid="ro-swap-error">{{ error }}</div>
+          <div v-if="swapping" class="wro-swap stack" data-testid="ro-swap-form">
+            <SwapPick v-model="swapAsk" :mates="mates" />
+            <div class="row">
+              <button class="btn primary" :disabled="busy || !canAsk" data-testid="ro-swap-send" @click="ask(swapAsk)">{{ t('ro.sw.send') }}</button>
+              <button class="btn" @click="swapping = false">{{ t('cancel') }}</button>
+            </div>
+          </div>
           <div v-if="view === 'mine'" class="stack" data-testid="ro-mine-week">
             <div v-for="d in week.days" :key="d" class="row between wro-line" :class="{ today: d === week.today }" :data-day="d">
               <span>{{ dayText(d) }}</span>
               <span class="wro-right">
-                <b v-for="s in mineOn(week, d)" :key="s.start" class="wro-chip">{{ shiftText(s) }}<small v-if="s.post"> · {{ postName(s.post, week.groups) }}</small></b>
+                <b v-for="s in mineOn(week, d)" :key="s.start" class="wro-chip">{{ shiftText(s) }}<small v-if="s.post"> · {{ postName(s.post, week.groups) }}</small>
+                  <small v-if="s.ask" class="wro-ask" data-testid="ro-asked"> · {{ t('ro.sw.asked') }}</small></b>
                 <b v-if="leaveOn(week, me, d)" class="wro-leave">{{ t('ro.leave') }} · {{ leaveText(leaveOn(week, me, d)!) }}</b>
                 <span v-if="!mineOn(week, d).length && !leaveOn(week, me, d)" class="muted">{{ t('ro.rest') }}</span>
               </span>
@@ -107,8 +148,11 @@ const range = (r: MyRota) => `${r.days[0].slice(5)} – ${r.days[6].slice(5)}`
           </div>
           <div v-if="week.open.length" class="stack" data-testid="ro-open-list">
             <b>{{ t('ro.w.open') }}</b>
-            <div v-for="s in week.open" :key="s.day + s.start" class="row between wro-line">
-              <span>{{ dayText(s.day) }} {{ shiftText(s) }}</span><span class="small muted">{{ s.post ? postName(s.post, week.groups) : '' }}</span></div>
+            <div v-for="s in week.open" :key="s.day + s.start" class="row between wro-line" data-testid="ro-open-shift" :data-day="s.day">
+              <span>{{ dayText(s.day) }} {{ shiftText(s) }} <small class="muted">{{ s.post ? postName(s.post, week.groups) : '' }}</small></span>
+              <span v-if="s.ask" class="small wro-ask">{{ t('ro.sw.asked') }}</span>
+              <button v-else-if="week.swaps && s.id && s.day >= week.today" class="btn small primary" :disabled="busy" data-testid="ro-pickup" @click="pickup(s)">{{ t('ro.sw.can_take') }}</button>
+            </div>
             <p class="small muted">{{ t('ro.w.open_hint') }}</p>
           </div>
         </template>
@@ -140,4 +184,6 @@ const range = (r: MyRota) => `${r.days[0].slice(5)} – ${r.days[6].slice(5)}`
 .wro-all tr.me th { color: var(--brand); font-weight: 700; }
 .wro-all td .wro-chip { display: block; margin-bottom: 2px; }
 .wro-g td { background: #fbf4ea; text-align: start; font-weight: 600; color: #5b4636; }
+.wro-swap { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #fffaf3; }
+.wro-ask { color: #9a5b00; font-weight: 600; }
 </style>

@@ -1,0 +1,135 @@
+<script setup lang="ts">
+// One stock item: what it is, its base and packing units, what a prepared
+// item's batch takes, and this store's settings (卖完就停, alert, usual
+// level). docs/INVENTORY_DESIGN.md §6.1.
+import { computed, reactive, ref } from 'vue'
+import { del, post, put } from '../../api'
+import { t } from '../../i18n'
+import { qtyNum, STOCK_CLASSES, stockError, toMilli, type StockClass, type StockItem, type StockOverview } from '../../stock'
+
+const props = defineProps<{ item: StockItem | null; overview: StockOverview; base: string }>()
+const emit = defineEmits<{ close: []; saved: [] }>()
+
+const it = props.item
+// the class decides whether it stops selling by default (按件 yes, 原料 no)
+const stopDefault = (c: StockClass) => c === 'product'
+const f = reactive({
+  class: (it?.class ?? 'raw') as StockClass, name: it?.name ?? '', category_id: it?.category_id ?? null as number | null, unit: it?.unit ?? 'g',
+  note: it?.note ?? '',
+  units: (it?.units ?? []).map(u => ({ id: u.id, name: u.name, factor: qtyNum(u.factor), buy_default: u.buy_default })),
+  parts: (it?.parts ?? []).map(p => ({ stock_item_id: p.stock_item_id, qty: qtyNum(p.qty) })),
+  batch: it?.batch_qty ? qtyNum(it.batch_qty) : '',
+  stop: it?.level ? it.level.stop : stopDefault((it?.class ?? 'raw') as StockClass),
+  alert: it?.level?.alert_qty != null ? qtyNum(it.level.alert_qty) : '',
+  par: it?.level?.par_qty != null ? qtyNum(it.level.par_qty) : '',
+})
+const stopTouched = ref(!!it?.level?.stop_set)
+function pickClass(c: StockClass) { f.class = c; if (!stopTouched.value) f.stop = stopDefault(c) }
+const others = computed(() => props.overview.items.filter(x => x.id !== it?.id && !x.for_item))
+const unitOf = (id: number) => props.overview.items.find(x => x.id === id)?.unit ?? ''
+const error = ref('')
+const busy = ref(false)
+const BASE_UNITS = ['g', 'ml', 'pc', 'kg', 'L']
+
+async function save() {
+  error.value = ''
+  const units = f.units.filter(u => u.name.trim())
+  const body = {
+    class: f.class, name: f.name, category_id: f.category_id, unit: f.unit, note: f.note, semi_mode: 'expand',
+    units: units.map(u => ({ id: u.id, name: u.name.trim(), factor: toMilli(u.factor), buy_default: u.buy_default })),
+    parts: f.class === 'semi' ? f.parts.filter(p => p.stock_item_id).map(p => ({ stock_item_id: p.stock_item_id, qty: toMilli(p.qty) })) : [],
+    batch_qty: f.class === 'semi' && f.batch !== '' ? toMilli(f.batch) : 0,
+    stop: f.stop, stop_default: stopDefault(f.class),
+    alert_qty: f.alert === '' ? null : toMilli(f.alert), par_qty: f.par === '' ? null : toMilli(f.par),
+    places: it?.level?.places ?? [],
+  }
+  busy.value = true
+  try {
+    await (it ? put(`${props.base}/stock/items/${it.id}`, body) : post(`${props.base}/stock/items`, body))
+    emit('saved')
+  } catch (e) { error.value = stockError(e) } finally { busy.value = false }
+}
+async function archive() {
+  if (!it || !confirm(t('kc.it.archive_confirm', { name: it.name }))) return
+  try { await del(`${props.base}/stock/items/${it.id}`); emit('saved') } catch (e) { error.value = stockError(e) }
+}
+function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i === j }) }
+</script>
+
+<template>
+  <div class="sheet-mask" @click.self="emit('close')">
+    <form class="sheet center" data-testid="stock-item-form" @submit.prevent="save">
+      <div class="sheet-head"><h2>{{ it ? t('kc.it.edit') : t('kc.new') }}</h2></div>
+      <div class="sheet-body stack">
+        <div v-if="error" class="banner bad" data-testid="stock-item-error">{{ error }}</div>
+        <div class="ox-chips" role="radiogroup" :aria-label="t('kc.it.class')">
+          <button v-for="c in STOCK_CLASSES" :key="c" type="button" role="radio" :aria-checked="f.class === c" :class="{ on: f.class === c }" :data-class="c"
+            @click="pickClass(c)">{{ t('kc.class.' + c) }}</button>
+        </div>
+        <div class="grid2">
+          <label class="field"><span>{{ t('kc.it.name') }}</span><input v-model="f.name" maxlength="60" required data-testid="stock-item-name" /></label>
+          <label class="field"><span>{{ t('kc.it.cat') }}</span><select v-model="f.category_id">
+            <option :value="null">{{ t('kc.it.no_cat') }}</option>
+            <option v-for="c in overview.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+          <label class="field"><span>{{ t('kc.it.unit') }}</span><input v-model="f.unit" maxlength="12" required list="kc-base-units" :disabled="!!it?.used"
+            data-testid="stock-item-unit" />
+            <datalist id="kc-base-units"><option v-for="u in BASE_UNITS" :key="u" :value="u" /></datalist>
+            <small class="muted">{{ t('kc.it.unit_hint') }}</small></label>
+        </div>
+
+        <fieldset class="box">
+          <legend>{{ t('kc.it.units') }}</legend>
+          <small class="muted">{{ t('kc.it.units_hint') }}</small>
+          <div v-for="(u, i) in f.units" :key="i" class="row unitrow">
+            <input v-model="u.name" maxlength="12" :placeholder="t('kc.it.unit_name')" :aria-label="t('kc.it.unit_name')" data-testid="stock-unit-name" />
+            <span>=</span>
+            <input v-model="u.factor" type="number" min="0" step="any" :aria-label="t('kc.it.factor', { unit: f.unit })" data-testid="stock-unit-factor" />
+            <span>{{ f.unit }}</span>
+            <label class="check small"><input type="radio" :checked="u.buy_default" @change="buyDefault(i)" />{{ t('kc.it.buy_default') }}</label>
+            <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.units.splice(i, 1)">×</button>
+          </div>
+          <button v-if="f.units.length < 6" type="button" class="btn small" data-testid="stock-unit-add"
+            @click="f.units.push({ id: 0, name: '', factor: '', buy_default: !f.units.length })">＋ {{ t('kc.it.add_unit') }}</button>
+        </fieldset>
+
+        <fieldset v-if="f.class === 'semi'" class="box" data-testid="stock-semi">
+          <legend>{{ t('kc.it.parts') }}</legend>
+          <small class="muted">{{ t('kc.it.semi_hint') }}</small>
+          <label class="field"><span>{{ t('kc.it.batch') }} ({{ f.unit }})</span><input v-model="f.batch" type="number" min="0" step="any" data-testid="stock-semi-batch" /></label>
+          <div v-for="(p, i) in f.parts" :key="i" class="row unitrow">
+            <select v-model="p.stock_item_id" class="grow" data-testid="stock-part-item"><option :value="0" disabled>{{ t('kc.it.pick') }}</option>
+              <option v-for="x in others" :key="x.id" :value="x.id">{{ x.name }}</option></select>
+            <input v-model="p.qty" type="number" min="0" step="any" :aria-label="t('kc.rc.qty')" data-testid="stock-part-qty" />
+            <span>{{ unitOf(p.stock_item_id) }}</span>
+            <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.parts.splice(i, 1)">×</button>
+          </div>
+          <button v-if="f.parts.length < 20" type="button" class="btn small" data-testid="stock-part-add" @click="f.parts.push({ stock_item_id: 0, qty: '' })">＋ {{ t('kc.it.add_part') }}</button>
+        </fieldset>
+
+        <label class="check"><input v-model="f.stop" type="checkbox" data-testid="stock-item-stop" @change="stopTouched = true" />{{ t('kc.it.stop') }}</label>
+        <small class="muted">{{ t('kc.it.stop_hint') }}</small>
+        <div class="grid2">
+          <label class="field"><span>{{ t('kc.it.alert') }} ({{ f.unit }})</span><input v-model="f.alert" type="number" min="0" step="any" data-testid="stock-item-alert" /></label>
+          <label class="field"><span>{{ t('kc.it.par') }} ({{ f.unit }})</span><input v-model="f.par" type="number" min="0" step="any" /></label>
+        </div>
+        <label class="field"><span>{{ t('kc.it.note') }}</span><input v-model="f.note" maxlength="200" /></label>
+      </div>
+      <div class="sheet-foot row">
+        <button v-if="it && !it.for_item" type="button" class="btn danger" data-testid="stock-item-archive" @click="archive">{{ t('kc.it.archive') }}</button>
+        <button type="button" class="btn grow" @click="emit('close')">{{ t('cancel') }}</button>
+        <button class="btn primary grow" :disabled="busy" data-testid="stock-item-save">{{ t('save') }}</button>
+      </div>
+    </form>
+  </div>
+</template>
+
+<style scoped>
+.stack { display: grid; gap: 10px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.box { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; display: grid; gap: 8px; margin: 0; }
+.box legend { font-weight: 600; padding: 0 4px; }
+.unitrow { gap: 6px; align-items: center; flex-wrap: wrap; }
+.unitrow input[type=number] { width: 100px; }
+.unitrow input:not([type]) { width: 90px; }
+@media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+</style>

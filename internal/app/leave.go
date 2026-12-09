@@ -494,7 +494,7 @@ func leaveSums(ctx context.Context, q Querier, merchantID int64, users []int64, 
 	}
 	err := rowsEach(ctx, q, `SELECT user_id, type_id, sum(amount)::float8,
 			COALESCE(-sum(amount) FILTER (WHERE kind IN ('use', 'return') AND extract(year FROM at) = $3), 0)::float8,
-			COALESCE(sum(amount) FILTER (WHERE kind = 'grant' AND extract(year FROM at) = $3), 0)::float8
+			COALESCE(sum(amount) FILTER (WHERE kind IN ('grant', 'overtime') AND extract(year FROM at) = $3), 0)::float8
 		FROM leave_ledger WHERE merchant_id=$1 AND user_id = ANY($2) GROUP BY user_id, type_id`, []any{merchantID, users, year},
 		func(r pgx.Rows) error {
 			var u, t int64

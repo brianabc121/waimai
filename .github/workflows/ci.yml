@@ -301,8 +301,12 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/checklist3.cjs
       - name: "Staff requests (员工申请): the cook asks for two days off on the workbench; the owner sees the number on 申请审批 and sends it back asking why; the cook puts it right, the owner approves; the cook calls it off, the owner agrees and the days go back on the leave record; the order taker asks to put a missed clocking right from the back office's drawer"
         run: node -r ./e2e/patient-login.cjs e2e/request.cjs
+      - name: "Inventory (库存): the owner opens 库存 and sees the demo store's stock items; adds an ingredient bought by the 500 g tin and takes two tins in at ₱250, 1000 g on the book at ₱0.50 a gram; a customer buys a large milk tea and its recipe takes 120 ml of milk, shown in the moves; the bottled water goes by the piece with one left, sells out by itself on the storefront and the overview, and is back once more is taken in"
+        run: node -r ./e2e/patient-login.cjs e2e/stock.cjs
       - name: "Rota (排班): the owner puts people on a week with a tap, with written times and past midnight, and sends it; gives a shift up and gives it to someone; a usual week and the least people; the person sees their week and the store's on the workbench; a leave approved keeping the shift shows on the rota"
         run: node -r ./e2e/patient-login.cjs e2e/rota.cjs
+      - name: "Rota, second half (换班、加班和考勤): next week 小张 asks on the workbench to swap Tuesday for 小王's Wednesday; 小王 says yes, the owner sees two posts and approves, the rota changes without sending it again; 小张 gives Thursday up and 小王 taps 我能上; 小张 asks for two hours of overtime as time off and gets them; 10 minutes allowed late, and a day long ago shows 小张 20 minutes late and 小王 absent by day and by month"
+        run: node -r ./e2e/patient-login.cjs e2e/rota2.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
