@@ -82,6 +82,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/stock/wastes/:id/approve", s.withBranch(pInvManage, s.wasteAct("approve")))
 	auth.POST(b+"/stock/wastes/:id/reject", s.withBranch(pInvManage, s.wasteAct("reject")))
 	auth.POST(b+"/stock/wastes/:id/undo", s.withBranch(pInvManage, s.wasteAct("undo")))
+	s.stockReportRoutes(auth, b)
 
 	// the workbench's 库存 (§15): quantities only, goods in, counts
 	w := "/work/branches/:bid"
