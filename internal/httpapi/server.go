@@ -724,6 +724,7 @@ func (s *Server) Router() *gin.Engine {
 	s.checklistRoutes(auth)
 	s.checklistRecordRoutes(auth, admin)
 	s.requestRoutes(auth)
+	s.disciplineRoutes(auth)
 	s.rotaRoutes(auth)
 	s.seoRoutes(r)
 
