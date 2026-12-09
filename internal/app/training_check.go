@@ -31,6 +31,8 @@ const (
 	// days to read an important update again, when the rule had a due
 	trainingAgainDays = 7
 	trainingSignNote  = 200
+	// why an answer is right (docs/TRAINING_EXAM_DESIGN.md §5.2)
+	trainingExplainMax = 300
 )
 
 // TrainingQuiz is the quiz at the end of a manual (§6.6, Q10): one choice,
@@ -49,6 +51,10 @@ type TrainingQuestion struct {
 	Picture int64    `json:"picture,omitempty"`
 	Options []string `json:"options,omitempty"`
 	Answer  []int    `json:"answer"`
+	// why the answer is right, shown after it is answered in practice, and
+	// the step of the manual that tells it (docs/TRAINING_EXAM_DESIGN.md §5.2)
+	Explain string `json:"explain,omitempty"`
+	Step    int64  `json:"step,omitempty"`
 }
 
 // checkQuiz cleans a quiz as it is being written: the sizes, the kinds, ids
@@ -70,42 +76,10 @@ func (a *App) checkQuiz(ctx context.Context, q Querier, quiz *TrainingQuiz, know
 	}
 	seen := map[int64]bool{}
 	for i, x := range quiz.Questions {
-		at := "question " + strconv.Itoa(i+1)
-		var err error
-		if !slices.Contains([]string{"one", "many", "yesno"}, x.Kind) {
-			return nil, ErrValidation("the kind of " + at + " is one, many or yesno")
-		}
-		if x.Text, err = cleanTrainingText(x.Text, trainingQuestionMax, at); err != nil {
+		x, err := cleanQuestion(x, "question "+strconv.Itoa(i+1))
+		if err != nil {
 			return nil, err
 		}
-		opts := []string{}
-		if x.Kind != "yesno" {
-			if len(x.Options) > trainingOptionsMax {
-				return nil, ErrValidation(at + " has at most " + strconv.Itoa(trainingOptionsMax) + " options")
-			}
-			for _, o := range x.Options {
-				if o, err = cleanTrainingText(o, trainingOptionMax, "an option of "+at); err != nil {
-					return nil, err
-				}
-				opts = append(opts, o)
-			}
-		}
-		x.Options = opts
-		n := len(opts)
-		if x.Kind == "yesno" {
-			n = 2
-		}
-		answer := []int{}
-		for _, k := range x.Answer {
-			if k >= 0 && k < n && !slices.Contains(answer, k) {
-				answer = append(answer, k)
-			}
-		}
-		slices.Sort(answer)
-		if x.Kind != "many" && len(answer) > 1 {
-			answer = answer[:1]
-		}
-		x.Answer = answer
 		if x.ID != 0 && (!known[x.ID] || seen[x.ID]) {
 			x.ID = 0
 		}
@@ -118,6 +92,85 @@ func (a *App) checkQuiz(ctx context.Context, q Querier, quiz *TrainingQuiz, know
 		out.Questions = append(out.Questions, x)
 	}
 	return out, nil
+}
+
+// cleanQuestion cleans a question as it is written: its kind, the sizes,
+// the answer among its options (a quiz's, or one of the question bank's).
+func cleanQuestion(x TrainingQuestion, at string) (TrainingQuestion, error) {
+	var err error
+	if !slices.Contains([]string{"one", "many", "yesno"}, x.Kind) {
+		return x, ErrValidation("the kind of " + at + " is one, many or yesno")
+	}
+	if x.Text, err = cleanTrainingText(x.Text, trainingQuestionMax, at); err != nil {
+		return x, err
+	}
+	if x.Explain, err = cleanTrainingText(x.Explain, trainingExplainMax, "why the answer of "+at+" is right"); err != nil {
+		return x, err
+	}
+	opts := []string{}
+	if x.Kind != "yesno" {
+		if len(x.Options) > trainingOptionsMax {
+			return x, ErrValidation(at + " has at most " + strconv.Itoa(trainingOptionsMax) + " options")
+		}
+		for _, o := range x.Options {
+			if o, err = cleanTrainingText(o, trainingOptionMax, "an option of "+at); err != nil {
+				return x, err
+			}
+			opts = append(opts, o)
+		}
+	}
+	x.Options = opts
+	n := len(opts)
+	if x.Kind == "yesno" {
+		n = 2
+	}
+	answer := []int{}
+	for _, k := range x.Answer {
+		if k >= 0 && k < n && !slices.Contains(answer, k) {
+			answer = append(answer, k)
+		}
+	}
+	slices.Sort(answer)
+	if x.Kind != "many" && len(answer) > 1 {
+		answer = answer[:1]
+	}
+	x.Answer = answer
+	return x, nil
+}
+
+// questionMissing says what a question still lacks to be asked, "" when nothing.
+func questionMissing(x TrainingQuestion) string {
+	if x.Text == "" && x.Picture == 0 {
+		return "a question asks nothing"
+	}
+	if x.Kind != "yesno" {
+		if len(x.Options) < 2 {
+			return "a question has two options at least"
+		}
+		if slices.Contains(x.Options, "") {
+			return "an option says nothing"
+		}
+	}
+	if len(x.Answer) == 0 {
+		return "a question has no right answer"
+	}
+	return ""
+}
+
+// quizSteps drops the steps questions point at that the manual no longer has.
+func quizSteps(quiz *TrainingQuiz, steps []TrainingStep) {
+	if quiz == nil {
+		return
+	}
+	has := map[int64]bool{}
+	for _, st := range steps {
+		has[st.ID] = true
+	}
+	for i := range quiz.Questions {
+		if !has[quiz.Questions[i].Step] {
+			quiz.Questions[i].Step = 0
+		}
+	}
 }
 
 // quizReady is a quiz that can be published: questions, each asking
@@ -133,19 +186,8 @@ func quizReady(quiz *TrainingQuiz) error {
 		return ErrD(http.StatusUnprocessableEntity, "TRAINING_QUIZ_EMPTY", "the quiz has no questions: add one or remove the quiz", nil)
 	}
 	for i, x := range quiz.Questions {
-		if x.Text == "" && x.Picture == 0 {
-			return bad(i, "a question asks nothing")
-		}
-		if x.Kind != "yesno" {
-			if len(x.Options) < 2 {
-				return bad(i, "a question has two options at least")
-			}
-			if slices.Contains(x.Options, "") {
-				return bad(i, "an option says nothing")
-			}
-		}
-		if len(x.Answer) == 0 {
-			return bad(i, "a question has no right answer")
+		if why := questionMissing(x); why != "" {
+			return bad(i, why)
 		}
 	}
 	return nil

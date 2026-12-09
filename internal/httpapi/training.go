@@ -70,6 +70,8 @@ func (s *Server) trainingRoutes(auth *gin.RouterGroup) {
 	// the recipe cards of the task cards and the kitchen screen (§7.3)
 	auth.GET("/work/training-items", h.cardItems)
 	auth.GET("/work/training-items/:item", h.card)
+	// the question bank and practice (docs/TRAINING_EXAM_DESIGN.md)
+	s.trainingExamRoutes(auth)
 }
 
 type trainingHandlers struct{ s *Server }
