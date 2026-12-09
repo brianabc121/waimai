@@ -27,10 +27,12 @@ type ExamCell struct {
 	Overdue bool    `json:"overdue"`
 	ValidTo *string `json:"valid_to"`
 	Expired bool    `json:"expired"`
-	Soon    bool    `json:"soon"` // a pass that runs out within 14 days
-	Nudged  bool    `json:"nudged"`
-	Renew   bool    `json:"renew"` // asked again: valid_to is the pass held so far
-	Flag    bool    `json:"flag"`  // a try left the page more than 3 times (§10)
+	// the day of the pass shown (the one held so far while asked again)
+	PassedOn *string `json:"passed_on,omitempty"`
+	Soon     bool    `json:"soon"` // a pass that runs out within 14 days
+	Nudged   bool    `json:"nudged"`
+	Renew    bool    `json:"renew"` // asked again: valid_to is the pass held so far
+	Flag     bool    `json:"flag"`  // a try left the page more than 3 times (§10)
 }
 
 // ExamColumn is an exam of the table.
@@ -132,7 +134,8 @@ func (a *App) ExamScoreTable(ctx context.Context, u *User, branchID int64) (*Exa
 			coalesce(t.valid_to <= (now() AT TIME ZONE b.timezone)::date + $3::int, false),
 			t.nudged_on IS NOT DISTINCT FROM (now() AT TIME ZONE b.timezone)::date,
 			to_char(t.kept_to, 'YYYY-MM-DD'), coalesce(t.kept_to < (now() AT TIME ZONE b.timezone)::date, false),
-			EXISTS (SELECT 1 FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id AND x.leaves > $4::int)
+			EXISTS (SELECT 1 FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id AND x.leaves > $4::int),
+			to_char(t.passed_at AT TIME ZONE b.timezone, 'YYYY-MM-DD'), to_char(t.kept_at AT TIME ZONE b.timezone, 'YYYY-MM-DD')
 		FROM training_exam_takers t JOIN training_exams e ON e.id = t.exam_id JOIN branches b ON b.id = t.branch_id
 		WHERE t.branch_id = $1 AND t.user_id = ANY($2) AND e.deleted_at IS NULL AND e.status <> 'draft'
 			AND (t.active OR t.best IS NOT NULL)
@@ -147,9 +150,10 @@ func (a *App) ExamScoreTable(ctx context.Context, u *User, branchID int64) (*Exa
 		var user int64
 		var cell ExamCell
 		var open, passed, keptGone bool
-		var keptTo *string
+		var keptTo, keptOn *string
 		if err := rows.Scan(&c.ID, &c.Title, &c.Pass, &c.Status, &user, &cell.Active, &cell.Best, &cell.Round, &cell.Left, &cell.Tries, &open, &passed,
-			&cell.DueOn, &cell.Overdue, &cell.ValidTo, &cell.Expired, &cell.Soon, &cell.Nudged, &keptTo, &keptGone, &cell.Flag); err != nil {
+			&cell.DueOn, &cell.Overdue, &cell.ValidTo, &cell.Expired, &cell.Soon, &cell.Nudged, &keptTo, &keptGone, &cell.Flag,
+			&cell.PassedOn, &keptOn); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -177,7 +181,7 @@ func (a *App) ExamScoreTable(ctx context.Context, u *User, branchID int64) (*Exa
 		}
 		// asked again before the pass runs out (§7.3): the pass held so far
 		if keptTo != nil && (cell.State == "new" || cell.State == "tried") {
-			cell.Renew, cell.ValidTo, cell.Soon, cell.Expired = true, keptTo, !keptGone, keptGone
+			cell.Renew, cell.ValidTo, cell.Soon, cell.Expired, cell.PassedOn = true, keptTo, !keptGone, keptGone, keptOn
 		}
 		if cell.Active {
 			e.Takers++

@@ -233,6 +233,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/exam_take.cjs
       - name: "Training exams, more: 每日 3 题 off and on, the day's three on starting work, a mock exam (no try used), leaving the page counted, a second phone turned away"
         run: node -r ./e2e/patient-login.cjs e2e/exam_more.cjs
+      - name: "Training exams, tools: questions from Excel (bad rows shown), AI drafts kept one by one and all, the analysis of an exam, scores to Excel"
+        run: node -r ./e2e/patient-login.cjs e2e/exam_tools.cjs
       - name: "Jobs: post, apply, interview, hire"
         run: node -r ./e2e/patient-login.cjs e2e/jobs.cjs
       - name: "Jobs for every industry: sign up only to hire, a one-off job, the merchant's page, start selling"
