@@ -185,6 +185,9 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 		{`SELECT (q.id << 8) + (o.i - 1), '', 'training_bank/' || q.id, o.v
 			FROM training_bank_questions q, jsonb_array_elements_text(q.options) WITH ORDINALITY o(v, i)
 			WHERE q.branch_id=$1 AND q.status = 'live' AND q.deleted_at IS NULL ORDER BY q.id`, []string{"training_bank_option.text"}},
+		// the exams' names (second batch, §12)
+		{`SELECT id, '', 'training_exam/' || id, title FROM training_exams WHERE branch_id=$1 AND status <> 'draft' AND deleted_at IS NULL ORDER BY id`,
+			[]string{"training_exam.title"}},
 		// the daily checklists staff read on the workbench, in the store they
 		// were written in (docs/CHECKLIST_DESIGN.md §13)
 		{`SELECT id, '', 'checklist/' || id, name FROM checklists WHERE branch_id=$1 ORDER BY id`, []string{"checklist.name"}},

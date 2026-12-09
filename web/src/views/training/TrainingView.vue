@@ -12,7 +12,7 @@ import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, t
 import MyLearning from './MyLearning.vue'
 import ProgressBoard from './ProgressBoard.vue'
 import SignoffList from './SignoffList.vue'
-import BankTab from './BankTab.vue'
+import ExamsTab from './ExamsTab.vue'
 import './examStrings'
 import './itemStrings'
 import './checkStrings'
@@ -25,8 +25,11 @@ const base = trainingBase(bid)
 const manage = computed(() => can('training.manage'))
 // the platform's read-only look at a store sees the list, never the content (§9)
 const viewing = computed(() => !!session.user?.is_platform_admin && !!adminView())
-type Tab = 'lib' | 'progress' | 'check' | 'bank' | 'settings' | 'mine'
-const tab = computed<Tab>(() => !manage.value ? 'mine' : (['lib', 'progress', 'check', 'bank', 'settings', 'mine'].includes(String(route.query.tab)) ? route.query.tab as Tab : 'lib'))
+type Tab = 'lib' | 'progress' | 'check' | 'exam' | 'settings' | 'mine'
+// "考试" holds the exams, the question bank and the scores
+// (docs/TRAINING_EXAM_DESIGN.md §8); "bank" is its part of the first batch
+const tab = computed<Tab>(() => !manage.value ? 'mine' : route.query.tab === 'bank' ? 'exam'
+  : (['lib', 'progress', 'check', 'exam', 'settings', 'mine'].includes(String(route.query.tab)) ? route.query.tab as Tab : 'lib'))
 const pickTab = (x: Tab) => router.replace({ query: { tab: x } })
 
 const lib = ref<TLibrary | null>(null)
@@ -38,6 +41,11 @@ async function load() {
 }
 onMounted(load)
 watch(trash, load)
+// the people whose round was all failed: the number on "考试"
+const stuck = ref(0)
+onMounted(async () => {
+  if (manage.value && !viewing.value) stuck.value = (await get<{ stuck: number }>(`${base}/exams`).catch(() => null))?.stuck ?? 0
+})
 async function act(f: () => Promise<unknown>, done?: string) {
   error.value = ''; note.value = ''; busy.value = true
   try { await f(); if (done) note.value = done; await load() } catch (e) { error.value = errText(e) } finally { busy.value = false }
@@ -191,7 +199,8 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
       <button type="button" :class="{ on: tab === 'progress' }" data-testid="training-tab-progress" @click="pickTab('progress')">{{ t('trn.tab.progress') }}</button>
       <button v-if="lib && lib.signoffs >= 0" type="button" :class="{ on: tab === 'check' }" data-testid="training-tab-check" @click="pickTab('check')">
         {{ t('trn.tab.check') }}<span v-if="lib.signoffs" class="n" style="margin-inline-start: 4px">{{ lib.signoffs }}</span></button>
-      <button type="button" :class="{ on: tab === 'bank' }" data-testid="training-tab-bank" @click="pickTab('bank')">{{ t('exm.tab.bank') }}</button>
+      <button type="button" :class="{ on: tab === 'exam' }" data-testid="training-tab-exam" @click="pickTab('exam')">
+        {{ t('exm.tab.exam') }}<span v-if="stuck" class="n" style="margin-inline-start: 4px">{{ stuck }}</span></button>
       <button type="button" :class="{ on: tab === 'settings' }" data-testid="training-tab-settings" @click="pickTab('settings')">{{ t('trn.tab.settings') }}</button>
       <button type="button" :class="{ on: tab === 'mine' }" data-testid="training-tab-mine" @click="pickTab('mine')">{{ t('trn.tab.mine') }}</button>
     </div>
@@ -332,7 +341,7 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
     </template>
 
     <ProgressBoard v-else-if="tab === 'progress'" :bid="bid" :viewing="viewing" />
-    <BankTab v-else-if="tab === 'bank'" :bid="bid" :viewing="viewing" />
+    <ExamsTab v-else-if="tab === 'exam'" :bid="bid" :viewing="viewing" @stuck="stuck = $event" />
     <SignoffList v-else-if="tab === 'check'" mode="office" :bid="bid" @count="n => lib && (lib.signoffs = n)" />
     <template v-else-if="tab === 'mine'">
       <SignoffList v-if="!manage" mode="work" :bid="bid" />

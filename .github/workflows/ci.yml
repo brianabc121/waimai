@@ -229,6 +229,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/training_platform.cjs
       - name: "Training exams, the bank and practice: a quiz in the bank, a question written there, practise on the workbench, the wrong book, offline answers"
         run: node -r ./e2e/patient-login.cjs e2e/exam_bank.cjs
+      - name: "Training exams, taking one: written and published, one wrong cannot pass, handed in, 再给一次 in 成绩, passed, a certificate"
+        run: node -r ./e2e/patient-login.cjs e2e/exam_take.cjs
       - name: "Jobs: post, apply, interview, hire"
         run: node -r ./e2e/patient-login.cjs e2e/jobs.cjs
       - name: "Jobs for every industry: sign up only to hire, a one-off job, the merchant's page, start selling"
