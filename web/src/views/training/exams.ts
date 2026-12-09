@@ -37,6 +37,15 @@ export interface ExamTryRow {
   id: number; round: number; started_at: string; submitted_at: string | null; seconds: number; total: number
   rights: number | null; score: number | null; passed: boolean | null; leaves?: number
 }
+// an exam's analysis (§8.2): each person's best in five bands, the
+// questions most got wrong and the step of the manual that tells them
+export interface ExamWorst {
+  key: string; kind: string; text: string; manual?: number; manual_title?: string; step?: number; step_n?: number; step_title?: string
+  asked: number; wrong: number
+}
+export interface ExamAnalysis {
+  exam: number; title: string; pass: number; tries: number; people: number; passed: number; average: number | null; bands: number[]; worst: ExamWorst[]
+}
 export interface ExamPerson { name: string; title: string; pass: number; cell: ExamCell; tries: ExamTryRow[] }
 
 // a try

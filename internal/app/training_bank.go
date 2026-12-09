@@ -34,6 +34,7 @@ type bankQuestion struct {
 	Manual   int64 // its chapter; 0 for "其他"
 	Source   string
 	ExamOnly bool
+	Draft    bool // an AI draft not taken into the bank yet (never asked)
 	Q        TrainingQuestion
 }
 
@@ -132,7 +133,7 @@ func staffMerchants(ctx context.Context, q Querier, userID int64) ([]int64, erro
 // bankQuestions reads the bank's own questions that where says ($1, $2 its arguments).
 func bankQuestions(ctx context.Context, q Querier, where string, args ...any) ([]bankQuestion, error) {
 	rows, err := q.Query(ctx, `SELECT id, merchant_id, branch_id, coalesce(manual_id, 0), kind, text, options, answer, coalesce(picture, 0),
-			explain, coalesce(step_id, 0), exam_only, source
+			explain, coalesce(step_id, 0), exam_only, source, status = 'draft'
 		FROM training_bank_questions WHERE `+where+` ORDER BY manual_id NULLS LAST, id`, args...)
 	if err != nil {
 		return nil, err
@@ -143,7 +144,7 @@ func bankQuestions(ctx context.Context, q Querier, where string, args ...any) ([
 		var b bankQuestion
 		var opts, answer []byte
 		if err := rows.Scan(&b.Q.ID, &b.Merchant, &b.Branch, &b.Manual, &b.Q.Kind, &b.Q.Text, &opts, &answer, &b.Q.Picture,
-			&b.Q.Explain, &b.Q.Step, &b.ExamOnly, &b.Source); err != nil {
+			&b.Q.Explain, &b.Q.Step, &b.ExamOnly, &b.Source, &b.Draft); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(opts, &b.Q.Options)
@@ -203,6 +204,7 @@ type BankQuestion struct {
 	Tries    int      `json:"tries"`
 	Rate     *int     `json:"rate"`
 	Editable bool     `json:"editable"`
+	Draft    bool     `json:"draft"` // an AI draft: looked at, then taken into the bank (§5.1)
 }
 
 // TrainingBank is the "题库" tab (§5.3).
@@ -213,6 +215,10 @@ type TrainingBank struct {
 	WrongClear int                        `json:"wrong_clear"`
 	// the person may write questions of no manual here
 	Others bool `json:"others"`
+	Drafts int  `json:"drafts"` // AI drafts waiting
+	// the writing help (培训手册第五批): on, and the asks left today
+	AI     bool `json:"ai"`
+	AILeft int  `json:"ai_left"`
 }
 
 type bankStat struct{ tries, rights int }
@@ -314,7 +320,7 @@ func (a *App) TrainingBankOf(ctx context.Context, u *User, branchID int64) (*Tra
 	for id := range at {
 		ids = append(ids, id)
 	}
-	bank, err := bankQuestions(ctx, a.DB, `merchant_id = $1 AND deleted_at IS NULL AND status = 'live'
+	bank, err := bankQuestions(ctx, a.DB, `merchant_id = $1 AND deleted_at IS NULL
 		AND (manual_id IS NULL OR manual_id = ANY($2))`, s.merchant, ids)
 	if err != nil {
 		return nil, err
@@ -324,13 +330,28 @@ func (a *App) TrainingBankOf(ctx context.Context, u *User, branchID int64) (*Tra
 		if b.Manual != 0 {
 			c = &out.Chapters[at[b.Manual]]
 		}
-		c.Bank++
-		out.Questions = append(out.Questions, bankQuestionOut(b.Key, b.Manual, b.Source, b.Q, b.ExamOnly, stats[b.Key], c.Editable))
+		if b.Draft {
+			out.Drafts++
+		} else {
+			c.Bank++
+		}
+		x := bankQuestionOut(b.Key, b.Manual, b.Source, b.Q, b.ExamOnly, stats[b.Key], c.Editable)
+		x.Draft = b.Draft
+		out.Questions = append(out.Questions, x)
 		if b.Q.Picture != 0 {
 			pics = append(pics, b.Q.Picture)
 		}
 	}
 	out.Chapters = append(out.Chapters, others)
+	if p, err := a.trainingPlatform(ctx); err != nil {
+		return nil, err
+	} else if out.AI = trainingAIModel(p) != ""; out.AI {
+		if err := a.DB.QueryRow(ctx, `SELECT $2 - coalesce((SELECT n FROM training_ai_uses WHERE merchant_id=$1 AND day=current_date), 0)`,
+			s.merchant, p.AIDay).Scan(&out.AILeft); err != nil {
+			return nil, err
+		}
+		out.AILeft = max(out.AILeft, 0)
+	}
 	// a chapter's share right, of its questions answered often enough
 	for i := range out.Chapters {
 		c := &out.Chapters[i]
