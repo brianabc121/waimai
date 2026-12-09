@@ -14,14 +14,18 @@ import { useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
 import { intlTag, locale, t } from '../../i18n'
 import { errText, fileUrl, watermarkBg } from '../../training'
-import { examErr, examTitle, loadMyExams, md, mins, myExams, type ExamSaved, type ExamTry, type ExamTryQ, type MyExam } from './exams'
+import { examErr, examTitle, loadMyExams, md, mins, myExams, phoneId, type ExamSaved, type ExamTry, type ExamTryQ, type MyExam } from './exams'
+import { drawMock, gradeMock, type Mock } from './mock'
+import { loadPractice } from './practice'
 import './checkStrings'
 import './examStrings'
 import './examStrings2'
+import './examStrings3'
 import './questionRun.css'
 import './reader.css'
 
-const props = defineProps<{ exam?: number; tryId?: number; place: 'work' | 'office'; backTo: string }>()
+// mock: a mock exam of that exam of theirs, 0 the whole bank (§6.5)
+const props = defineProps<{ exam?: number; tryId?: number; mock?: number; place: 'work' | 'office'; backTo: string }>()
 const router = useRouter()
 const error = ref(''), busy = ref(false)
 const info = ref<MyExam | null>(null)
@@ -37,12 +41,28 @@ async function loadInfo(id: number) {
   if (!info.value) error.value = t('trn.r.not_found')
 }
 async function loadTry(id: number) {
-  const x = await get<ExamTry>(`/work/exam-tries/${id}?lang=${encodeURIComponent(locale.value)}`)
+  const x = await get<ExamTry>(`/work/exam-tries/${id}?lang=${encodeURIComponent(locale.value)}&device=${phoneId()}`)
   take(x)
+}
+// ---- a mock exam: drawn and judged on the phone
+const mock = ref<Mock | null>(null)
+async function buildMock() {
+  const p = await loadPractice(locale.value)
+  let exam: MyExam | null = null
+  if (props.mock) {
+    const list = await loadMyExams(locale.value)
+    exam = [...list.pending, ...list.done].find(x => x.id === props.mock) ?? null
+    if (!exam) { error.value = t('trn.r.not_found'); return }
+  }
+  if (!p.questions.length) { error.value = t('exm.empty.all'); return }
+  mock.value = drawMock(p, exam, exam ? exam.title : t('exm.m.all'))
+  idx.value = 0; card.value = false; confirmIn.value = false
+  take(mock.value.v)
 }
 onMounted(async () => {
   try {
-    if (props.tryId) await loadTry(props.tryId)
+    if (props.mock !== undefined) await buildMock()
+    else if (props.tryId) await loadTry(props.tryId)
     else if (props.exam) {
       await loadInfo(props.exam)
       // a try begun is gone on with
@@ -58,7 +78,7 @@ async function start() {
   if (!info.value) return
   busy.value = true; error.value = ''
   try {
-    const x = await post<ExamTry>(`/work/exams/${info.value.id}/start?lang=${encodeURIComponent(locale.value)}`)
+    const x = await post<ExamTry>(`/work/exams/${info.value.id}/start?lang=${encodeURIComponent(locale.value)}&device=${phoneId()}`)
     await router.replace(tryPath(x.id))
   } catch (e) { error.value = examErr(e) ?? errText(e); asking.value = false } finally { busy.value = false }
 }
@@ -75,6 +95,7 @@ function take(x: ExamTry) {
   Object.assign(picked, x.picked ?? {})
   marked.value = [...(x.marked ?? [])]
   hopeless.value = x.hopeless
+  leaves.value = Math.max(leaves.value, x.leaves ?? 0)
   if (!x.done) idx.value = Math.max(0, Math.min(idx.value, x.questions.length - 1))
 }
 const q = computed<ExamTryQ | null>(() => v.value?.questions[idx.value] ?? null)
@@ -106,6 +127,7 @@ const unsaved = ref(false)
 let dirty = 0, saveTimer = 0, saving: Promise<void> | null = null
 function queueSave() { dirty++; window.clearTimeout(saveTimer); saveTimer = window.setTimeout(() => void saveNow(), 400) }
 async function saveNow(): Promise<void> {
+  if (mock.value) { dirty = 0; return } // a mock exam stays on the phone
   if (!v.value || v.value.done) return
   while (saving) await saving
   if (!dirty) return
@@ -113,7 +135,7 @@ async function saveNow(): Promise<void> {
   const sent: Record<string, number[]> = JSON.parse(JSON.stringify(picked))
   saving = (async () => {
     try {
-      const r = await put<ExamSaved>(`/work/exam-tries/${v.value!.id}/answers`, { picked: sent, marked: marked.value })
+      const r = await put<ExamSaved>(`/work/exam-tries/${v.value!.id}/answers`, { picked: sent, marked: marked.value, device: phoneId(), leaves: leaves.value })
       if (dirty === at) dirty = 0
       unsaved.value = false
       if (r.hopeless && !hopeless.value) hopeTold.value = true
@@ -136,7 +158,17 @@ const hopeTold = ref(false)
 // the time, the server's
 const now = ref(Date.now())
 const tick = window.setInterval(() => { now.value = Date.now() }, 500)
+// leaving the page is counted (§10): told on coming back, never failed for it
+const leaves = ref(0), leftNote = ref(false)
+function onVisible() {
+  if (mock.value || !v.value || v.value.done) return
+  if (document.hidden) { leaves.value++; return }
+  leftNote.value = true
+  queueSave()
+}
+document.addEventListener('visibilitychange', onVisible)
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisible)
   window.clearInterval(tick); window.clearTimeout(saveTimer)
   if (dirty) void saveNow() // leaving: the last answers still go
 })
@@ -151,6 +183,9 @@ function prev() { if (idx.value > 0) idx.value-- }
 async function submit() {
   if (!v.value) return
   busy.value = true; confirmIn.value = false; card.value = false
+  if (mock.value) { // judged on the phone
+    v.value = gradeMock(mock.value, picked); busy.value = false; window.scrollTo({ top: 0 }); return
+  }
   try {
     window.clearTimeout(saveTimer)
     await saveNow()
@@ -184,7 +219,7 @@ const ring = computed(() => {
 <template>
   <div class="trd exr exq" :class="place === 'work' ? 'work' : 'office'" data-testid="exam-run" @contextmenu.prevent @copy.prevent>
     <!-- the notice -->
-    <template v-if="!tryId">
+    <template v-if="!tryId && $props.mock === undefined">
       <header class="trd-top">
         <button class="trd-back" data-act="back" :aria-label="t('trn.r.back')" @click="back"><span class="rtl-flip">‹</span></button>
         <b class="grow trd-title">{{ info ? examTitle(info) : '' }}</b>
@@ -250,6 +285,8 @@ const ring = computed(() => {
       <div v-if="error" class="trd-pad"><div class="banner bad">{{ error }}</div></div>
       <div v-if="hopeless" class="trd-note exq-hope" data-testid="exam-hopeless">{{ t('exm.w.hopeless') }}</div>
       <div v-if="unsaved" class="trd-note" data-testid="exam-unsaved">{{ t('exm.w.unsaved') }}</div>
+      <div v-if="leftNote" class="trd-note exq-left-note" data-testid="exam-left-page" @click="leftNote = false">{{ t('exm.w.left_page', { n: leaves }) }}</div>
+      <div v-if="mock" class="trd-note exq-mock" data-testid="mock-note">{{ t('exm.m.note') }}</div>
       <div v-if="q" class="trq-body" :data-key="q.key">
         <div class="row exr-head">
           <span class="exr-kind" :class="q.kind">{{ t('trn.q.k.' + q.kind) }}</span><span class="grow"></span>
@@ -310,7 +347,8 @@ const ring = computed(() => {
           <text x="60" y="64" text-anchor="middle" class="n">{{ v.score }}</text><text x="60" y="84" text-anchor="middle" class="u">{{ t('exm.r.pts') }}</text></svg>
         <b class="exq-verdict" :class="v.passed ? 'ok' : 'bad'">{{ v.passed ? t('exm.r.passed') : t('exm.r.failed') }}</b>
         <p class="small muted center">{{ t('exm.r.sum', { p: v.pass, a: v.rights ?? 0, b: v.total, m: mins(v.seconds) }) }}</p>
-        <div v-if="v.passed" class="exq-cert" data-testid="exam-cert">
+        <div v-if="mock" class="banner info small" data-testid="mock-result">{{ t('exm.m.kept') }}</div>
+        <div v-else-if="v.passed" class="exq-cert" data-testid="exam-cert">
           <div class="row"><span class="exq-medal">🏅</span><span class="grow"><span class="small">{{ t('exm.c.of', { store: v.store }) }}</span><br /><b>{{ tx('title', v.title) }}</b></span></div>
           <div class="exq-cert-grid">
             <span><small>{{ t('exm.c.name') }}</small><b>{{ v.name }}</b></span>
@@ -320,7 +358,7 @@ const ring = computed(() => {
           </div>
           <span class="small muted">{{ t('exm.c.where') }}</span>
         </div>
-        <div v-else class="banner warn small exq-left" data-testid="exam-left">
+        <div v-else-if="!v.passed" class="banner warn small exq-left" data-testid="exam-left">
           <b v-if="v.left > 0 || v.waiting">{{ v.left > 0 ? t('exm.r.left', { n: v.left }) : t('exm.w.waiting') }}</b>
           <span v-if="wrong.length">{{ t('exm.r.to_book', { n: wrong.length }) }}</span></div>
         <template v-if="v.review === 'all' && wrong.length">
@@ -337,7 +375,11 @@ const ring = computed(() => {
         <p v-else-if="v.review === 'score' && !v.passed" class="small muted center">{{ t('exm.r.score_only') }}</p>
       </div>
       <footer class="trd-foot">
-        <template v-if="v.passed"><button class="btn primary grow" data-act="done" @click="back">{{ t('exm.r.done') }}</button></template>
+        <template v-if="mock">
+          <button v-if="wrong.length" class="btn grow" data-act="practise" @click="practiseWrong">{{ t('exm.r.practise') }}</button>
+          <button class="btn grow" data-act="mock-again" @click="buildMock">{{ t('exm.m.again') }}</button>
+          <button class="btn primary grow" data-act="done" @click="back">{{ t('exm.r.done') }}</button></template>
+        <template v-else-if="v.passed"><button class="btn primary grow" data-act="done" @click="back">{{ t('exm.r.done') }}</button></template>
         <template v-else>
           <button class="btn grow" data-act="practise" @click="practiseWrong">{{ t('exm.r.practise') }}</button>
           <button v-if="v.left > 0" class="btn primary grow" data-act="again" @click="router.push(examPath(v.exam))">{{ t('exm.r.again') }}</button>
@@ -364,6 +406,8 @@ const ring = computed(() => {
 .exq-flag { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .exq-flag.on { border-color: #e6a23c; color: #a15c07; background: #fff6e6; }
 .exq-hope { background: #fdeeec; color: #b42318; }
+.exq-left-note { background: #fff6e6; color: #8a5a00; cursor: pointer; }
+.exq-mock { background: #eef2fb; color: #2c5b9a; }
 .exq-cells .done { background: #e8f0fb; border-color: #9cb8e0; color: #2c5b9a; }
 .exq-cells .flag { background: #fff6e6; border-color: #e6a23c; color: #a15c07; }
 .exq-confirm { display: grid; gap: 10px; padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); }
