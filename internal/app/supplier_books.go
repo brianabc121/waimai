@@ -67,9 +67,13 @@ func postSupplier(ctx context.Context, tx pgx.Tx, kind, idem string, branchID, s
 
 // billKey and the others are the fixed keys of a document's journals: one
 // of each, ever (W38, W39).
-func billKey(branchID int64, no string) string    { return fmt.Sprintf("stock_in:%d:%s", branchID, no) }
-func returnKey(branchID int64, no string) string  { return fmt.Sprintf("stock_back:%d:%s", branchID, no) }
-func reverseKey(branchID int64, no string) string { return fmt.Sprintf("stock_fix:%d:%s", branchID, no) }
+func billKey(branchID int64, no string) string { return fmt.Sprintf("stock_in:%d:%s", branchID, no) }
+func returnKey(branchID int64, no string) string {
+	return fmt.Sprintf("stock_back:%d:%s", branchID, no)
+}
+func reverseKey(branchID int64, no string) string {
+	return fmt.Sprintf("stock_fix:%d:%s", branchID, no)
+}
 
 // billReceipt books what a receipt from a supplier is owed: its lines and
 // its fees (KC12). A receipt worth nothing has no bill.

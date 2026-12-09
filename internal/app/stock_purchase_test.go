@@ -312,7 +312,7 @@ func TestStockOrders(t *testing.T) {
 	// milk: 3,500 ml in the book at ₱95 a box, alert 5,000, par 20,000
 	b.receive(t, "milk", 3500, 33250)
 	_, err := a.SaveStockItem(ctx, b.branchID, b.ids["milk"], app.StockItemInput{Class: "raw", Name: "t-milk", Unit: "ml",
-		Units: []app.StockUnit{{ID: b.box, Name: "盒", Factor: 1000 * milli, BuyDefault: true}},
+		Units:    []app.StockUnit{{ID: b.box, Name: "盒", Factor: 1000 * milli, BuyDefault: true}},
 		AlertQty: i64p(5000 * milli), ParQty: i64p(20000 * milli)}, b.oa)
 	noErr(t, err)
 	// syrup: none, alert 1,000 ml and no par: filled up to the alert
