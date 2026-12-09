@@ -304,6 +304,7 @@ export const router = createRouter({
         { path: 'ai-usage', component: () => import('./views/admin/AdminAIUsage.vue'), meta: { title: 'ad.ai_usage' } },
         { path: 'address-paste', component: () => import('./views/admin/AdminAddressPaste.vue'), meta: { title: 'ad.paste.nav' } },
         { path: 'checklist-templates', component: () => import('./views/admin/AdminChecklistTemplates.vue'), meta: { title: 'ad.ckt.nav' } },
+        { path: 'discipline', component: () => import('./views/admin/AdminDiscipline.vue'), meta: { title: 'ad.jg.nav' } },
         { path: 'assistant', component: () => import('./views/admin/AdminAssistant.vue'), meta: { title: 'ad.assistant' } },
         { path: 'storage', component: () => import('./views/admin/AdminStorage.vue'), meta: { title: 'ad.storage' } },
         { path: 'seo', component: () => import('./views/admin/AdminSEO.vue'), meta: { title: 'ad.seo.nav' } },

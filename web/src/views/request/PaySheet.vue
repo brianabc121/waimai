@@ -12,13 +12,14 @@ import { rqError, type MoneyWay, type StaffMove, type SupplierPay } from '../../
 import { stableKey } from '../../retry'
 import './moneyStrings'
 
+// actionId: a bonus paid, or a fine handed in (§8.3, §8.4)
 const props = defineProps<{ base: string; mode: 'pay' | 'receive' | 'supplier'; name: string; userId: number; requestId?: number; max: number; currency: string
-  vendor?: string }>()
+  vendor?: string; actionId?: number; note?: string }>()
 const emit = defineEmits<{ done: [move: StaffMove | SupplierPay]; close: [] }>()
 const vendor = ref(props.vendor ?? '')
 const amount = ref(props.max)
 const way = ref<MoneyWay>('cash')
-const ref_ = ref(''), note = ref('')
+const ref_ = ref(''), note = ref(props.note ?? '')
 const busy = ref(false), error = ref('')
 const key = stableKey()
 const major = (v: number) => v ? String(v / 100) : ''
@@ -27,7 +28,8 @@ const ok = computed(() => amount.value > 0 && amount.value <= props.max)
 async function go() {
   const body = props.mode === 'supplier'
     ? { request_id: props.requestId ?? 0, amount: amount.value, way: way.value, vendor: vendor.value.trim(), ref: ref_.value.trim(), note: note.value.trim() }
-    : { user_id: props.userId, request_id: props.requestId ?? 0, amount: amount.value, way: way.value, ref: ref_.value.trim(), note: note.value.trim() }
+    : { user_id: props.userId, request_id: props.requestId ?? 0, action_id: props.actionId ?? 0, amount: amount.value, way: way.value, ref: ref_.value.trim(),
+        note: note.value.trim() }
   busy.value = true; error.value = ''
   try {
     const m = await post<StaffMove | SupplierPay>(`${props.base}/staff-money/${props.mode}`, body, { 'Idempotency-Key': key.for(body) })

@@ -303,6 +303,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/money2.cjs
       - name: "Store rules, warnings and praise (店规、警告信、表扬): the owner starts the rules from the food template and rewords rule 1, the cook reads them on the workbench; a written warning the cook signs and explains; a final warning explained from the push's link, lessened on review; praise the cook taps 知道了 on; a reminder refused before a witness; the first warning revoked"
         run: node -r ./e2e/patient-login.cjs e2e/discipline.cjs
+      - name: "Fines and bonuses (罚款单、奖金): the owner fines the cook 150.00 in cash with the Philippines' law on the form and the letter; the cook reads the money and the law on the workbench and explains; lessened to 100.00 and collected in cash; a manager's 80.00 bonus waits for the owner, confirmed and paid; the manager's fine off the pay not agreed to; the first fine revoked and the cash given back; the platform turns fines' money off for PH and on again"
+        run: node -r ./e2e/patient-login.cjs e2e/discipline2.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

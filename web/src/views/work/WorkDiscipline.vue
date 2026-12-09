@@ -1,14 +1,15 @@
 <script setup lang="ts">
-// The person's warnings, praise and the store's rules (docs/STAFF_REQUEST_DESIGN.md
-// §8, effect picture 09): a card in "我的" (and the back office's "我的申请"
-// drawer) — the letters sent to me, to sign; the rules, to read again when
-// they change. Signing says only that I received it; I may write my side
-// while a final warning waits (§8.3).
+// The person's warnings, fines, rewards and the store's rules
+// (docs/STAFF_REQUEST_DESIGN.md §8, effect picture 09): a card in "我的" (and
+// the back office's "我的申请" drawer) — the letters sent to me, to sign; the
+// rules, to read again when they change. Signing says only that I received
+// it; I may write my side while a final warning or a fine waits (§8.3). A
+// fine shows its money, how it moves and what the local law says.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { blob, get, post } from '../../api'
-import { locale, t, whenText } from '../../i18n'
+import { locale, money, t, whenText } from '../../i18n'
 import { session } from '../../session'
-import { jgError, levelIcon, levelText, markOn, markStart, markText, ruleName, ruleText, stateClass, stateText,
+import { howText, jgError, lawText, levelIcon, levelText, markOn, markStart, markText, reviewText, ruleName, ruleText, stateClass, stateText,
   type ActionText, type MyActions, type MyStoreRules, type StaffAction } from '../../discipline'
 import '../request/disciplineStrings'
 
@@ -119,7 +120,7 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
         <template v-if="view === 'list'">
           <button v-for="x in mine?.items ?? []" :key="x.id" class="wd-item" :data-no="x.no" :data-state="x.state" @click="openOne(x.id)">
             <span class="row between"><b>{{ levelIcon[x.level] }} {{ levelText(x.level) }}</b><span class="ox-pill" :class="stateClass(x)">{{ stateText(x) }}</span></span>
-            <span class="small muted">{{ x.no }} · {{ day(x.sent_at) }}<template v-if="x.rule"> · {{ ruleName(x.rule) }}</template></span>
+            <span class="small muted">{{ x.no }} · {{ day(x.sent_at) }}<template v-if="x.amount"> · {{ money(x.amount, x.currency) }}</template><template v-if="x.rule"> · {{ ruleName(x.rule) }}</template></span>
           </button>
           <p v-if="!mine?.items.length" class="muted small center">{{ t('jg.w.empty') }}</p>
         </template>
@@ -131,6 +132,10 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
             <p class="small">{{ t('jg.w.from', { name: one.issued_by, when: whenText(one.sent_at ?? one.created_at) }) }}</p>
             <p v-if="warning && one.expires_on && one.state !== 'revoked'" class="small">{{ t('jg.d.expires', { day: one.expires_on }) }}</p>
             <p v-if="one.from_level" class="small">{{ t('jg.d.from_level', { level: levelText(one.from_level) }) }}</p>
+            <p v-if="one.how" class="wd-money" data-testid="jg-w-money"><b v-if="one.how !== 'record'">{{ money(one.amount, one.currency) }}</b>
+              <span v-if="one.from_amount" class="small"> {{ t('jg.d.was', { n: money(one.from_amount, one.currency) }) }}</span>
+              <span class="small"> · {{ howText(one.level, one.how) }}</span>
+              <span v-if="one.moved" class="small"> · {{ t(one.level === 'fine' ? 'jg.d.moved_fine' : 'jg.d.moved_bonus', { n: money(one.moved, one.currency) }) }}</span></p>
           </div>
           <p v-if="one.kind === 'reward'" class="wd-thanks">{{ t('jg.l.thanks', { name: one.user_name }) }}</p>
           <section v-if="one.rule" class="wd-sec">
@@ -166,7 +171,11 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
           <!-- what happened since -->
           <p v-if="one.ack_at" class="small ok">✓ {{ t('jg.d.acked', { when: whenText(one.ack_at) }) }}</p>
           <p v-if="one.refused_at" class="small muted">{{ t('jg.d.refused', { when: whenText(one.refused_at), name: one.witness }) }}</p>
-          <p v-if="one.review" class="small">{{ t('jg.d.reviewed', { name: one.reviewed_by, result: t('jg.rv.' + one.review) }) }}<template v-if="one.review_note">：{{ one.review_note }}</template></p>
+          <p v-if="one.review" class="small">{{ t('jg.d.reviewed', { name: one.reviewed_by, result: reviewText(one) }) }}<template v-if="one.review_note">：{{ one.review_note }}</template></p>
+          <section v-if="one.kind === 'fine'" class="wd-sec wd-law" data-testid="jg-w-law">
+            <h3>⚖️ {{ t('jg.law.title') }}</h3>
+            <p class="small">{{ lawText(mine?.law, one.country) }}</p>
+          </section>
           <p v-if="one.revoked_at" class="small">{{ t('jg.d.revoked', { name: one.revoked_by, note: one.revoke_note }) }}</p>
           <section v-if="one.explain" class="wd-sec">
             <h3>{{ t('jg.w.explain') }}</h3>
@@ -181,8 +190,8 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
             <button class="btn small" :disabled="busy || !explain.trim()" data-testid="jg-w-explain-send" @click="sendExplain">{{ t('jg.w.explain_send') }}</button>
           </div>
           <div v-if="one.can_ack" class="wd-box stack">
-            <button class="btn primary" :disabled="busy" data-testid="jg-w-ack" @click="ack">{{ warning ? t('jg.w.ack') : t('jg.w.seen') }}</button>
-            <p v-if="warning" class="small muted center">{{ t('jg.w.ack_note') }}</p>
+            <button class="btn primary" :disabled="busy" data-testid="jg-w-ack" @click="ack">{{ one.kind !== 'reward' ? t('jg.w.ack') : t('jg.w.seen') }}</button>
+            <p v-if="one.kind !== 'reward'" class="small muted center">{{ t('jg.w.ack_note') }}</p>
           </div>
         </template>
 
@@ -222,6 +231,8 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
 .wd-item { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
 .wd-top { display: grid; gap: 2px; justify-items: start; border-radius: 12px; padding: 10px 12px; background: #fdecea; }
 .wd-top.reward { background: #eef8ec; }
+.wd-money { font-size: 15px; }
+.wd-law { background: #fffaf0; border: 1px solid #f3dfb6; border-radius: 10px; padding: 8px 10px; }
 .wd-top p { margin: 0; }
 .wd-thanks { font-size: 17px; font-weight: 700; color: #2f7a2a; margin: 0; }
 .wd-sec h3 { font-size: 13px; color: var(--muted); margin: 0 0 4px; }

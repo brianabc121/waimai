@@ -92,6 +92,7 @@ extend({
   'ad.tz_cur': ['时区 · 货币', 'Time zone · currency'], 'ad.items_on_sale': ['在售商品', 'Items on sale'],
   'ad.checklists': ['每日清单', 'Daily checklists'], 'ad.ck_rate': ['近 7 天完成 {p}%', '{p}% done, last 7 days'],
   'ad.ckt.nav': ['每日清单模板', 'Checklist templates'],
+  'ad.jg.nav': ['员工罚款规定', 'Staff fines by country'],
   'ad.ck_rate_none': ['近 7 天没有', 'None in the last 7 days'],
   'ad.b.open': ['营业中', 'Open'], 'ad.b.closed': ['休息中', 'Closed'], 'ad.b.paused': ['门店暂停接单', 'Paused by the store'],
   'ad.view_store': ['查看门店后台', 'Open store back office'], 'ad.delete_branch_confirm': ['删除门店「{name}」？链接会失效，订单记录保留。', 'Delete store "{name}"? Its link stops working. Orders are kept.'],

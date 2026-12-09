@@ -180,7 +180,8 @@ func TestDisciplineWarnings(t *testing.T) {
 	wantCode(t, err, "FORBIDDEN")
 	_, err = a.NewStaffAction(ctx, f.mgr, f.s.branchID, app.ActionInput{Kind: "warning", Level: "note", UserID: f.linID, RuleID: &att, Send: true}, now)
 	wantCode(t, err, "VALIDATION")
-	_, err = a.NewStaffAction(ctx, f.mgr, f.s.branchID, app.ActionInput{Kind: "fine", Level: "fine", UserID: f.linID, RuleID: &att, Facts: "x"}, now)
+	_, err = a.NewStaffAction(ctx, f.mgr, f.s.branchID, app.ActionInput{Kind: "fine", Level: "fine", UserID: f.linID, RuleID: &att, Facts: "x",
+		Send: true}, now)
 	wantCode(t, err, "VALIDATION")
 
 	// a draft first: 小林 does not see it; then sent, it counts six months
@@ -244,7 +245,7 @@ func TestDisciplineWarnings(t *testing.T) {
 		pushes(t, f.linID, "sys.push.jg.final") != 1 {
 		t.Fatalf("final %+v", fw)
 	}
-	_, err = a.ReviewStaffAction(ctx, f.mgr, f.s.branchID, fw.ID, "keep", "", now)
+	_, err = a.ReviewStaffAction(ctx, f.mgr, f.s.branchID, fw.ID, "keep", "", 0, now)
 	wantCode(t, err, "INVALID_STATE")
 	// 小林 explains: it waits for review; the manager lessens it to a written
 	// warning, with a reason; a written warning counts its own twelve months
@@ -254,9 +255,9 @@ func TestDisciplineWarnings(t *testing.T) {
 	if n, _ := a.RequestBadge(ctx, f.mgr, f.s.branchID); n != 1 {
 		t.Fatalf("badge %d", n)
 	}
-	_, err = a.ReviewStaffAction(ctx, f.mgr, f.s.branchID, fw.ID, "lessen", "", now)
+	_, err = a.ReviewStaffAction(ctx, f.mgr, f.s.branchID, fw.ID, "lessen", "", 0, now)
 	wantCode(t, err, "VALIDATION")
-	v, err = a.ReviewStaffAction(ctx, f.mgr, f.s.branchID, fw.ID, "lessen", "第一次，孩子生病", now)
+	v, err = a.ReviewStaffAction(ctx, f.mgr, f.s.branchID, fw.ID, "lessen", "第一次，孩子生病", 0, now)
 	noErr(t, err)
 	exp12 := now.In(f.loc).AddDate(0, 12, 0).Format("2006-01-02")
 	if v.State != "effective" || v.Level != "written" || v.FromLevel != "final" || v.Review != "lessen" || *v.ExpiresOn != exp12 ||
@@ -288,13 +289,13 @@ func TestDisciplineWarnings(t *testing.T) {
 	if v, _ = a.StaffActionOf(ctx, f.owner, f.s.branchID, fw2.ID, later); v.State != "review" || !v.CanReview {
 		t.Fatalf("waits %+v", v)
 	}
-	if v, err = a.ReviewStaffAction(ctx, f.owner, f.s.branchID, fw2.ID, "keep", "", later); err != nil || v.State != "effective" || v.Level != "final" {
+	if v, err = a.ReviewStaffAction(ctx, f.owner, f.s.branchID, fw2.ID, "keep", "", 0, later); err != nil || v.State != "effective" || v.Level != "final" {
 		t.Fatalf("kept %+v %v", v, err)
 	}
 	// a final warning dropped on review: revoked, not counting
 	fw3, err := warn(f.mgr, f.linID, "final", &att, true)
 	noErr(t, err)
-	if v, err = a.ReviewStaffAction(ctx, f.mgr, f.s.branchID, fw3.ID, "drop", "看错了排班", later); err != nil || v.State != "revoked" {
+	if v, err = a.ReviewStaffAction(ctx, f.mgr, f.s.branchID, fw3.ID, "drop", "看错了排班", 0, later); err != nil || v.State != "revoked" {
 		t.Fatalf("dropped %+v %v", v, err)
 	}
 
