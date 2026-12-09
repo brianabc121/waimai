@@ -125,14 +125,35 @@ func (a *App) UploadTrainingFile(ctx context.Context, u *User, branchID, manualI
 	if m.DeletedAt != nil {
 		return nil, ErrInvalidState("the manual is in the trash")
 	}
+	id, err := a.saveTrainingUpload(ctx, u, s, branchID, manualID, kind, name, after, up)
+	if err != nil {
+		return nil, err
+	}
+	files, err := a.trainingFileInfos(ctx, a.DB, s.merchant, []int64{id})
+	if err != nil {
+		return nil, err
+	}
+	out := &TrainingUpload{File: files[id]}
+	if kind == "pdf" {
+		if out.Manual, err = a.TrainingManual(ctx, u, branchID, manualID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// saveTrainingUpload keeps an uploaded file of the merchant's: a picture at
+// once, a video or a PDF of a manual for its job to turn (manualID is 0 for
+// a picture of the question bank).
+func (a *App) saveTrainingUpload(ctx context.Context, u *User, s *trainingScope, branchID, manualID int64, kind, name string, after int64, up Upload) (int64, error) {
 	upKind, ok := trainingUploadKinds[kind]
-	if !ok {
-		return nil, ErrValidation("a manual takes pictures, videos and PDF files")
+	if !ok || (manualID == 0 && kind != "image") {
+		return 0, ErrValidation("a manual takes pictures, videos and PDF files")
 	}
 	name = firstRunes(strings.TrimSpace(strings.ToValidUTF8(name, "")), 120)
 	usage, err := a.trainingUsage(ctx, a.DB, s.merchant)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	// what the file is: its first bytes, or what the ticket was for
 	var mime string
@@ -140,10 +161,10 @@ func (a *App) UploadTrainingFile(ctx context.Context, u *User, branchID, manualI
 	if up.Token != "" {
 		row, err := a.uploadOf(ctx, up.By, up.Token)
 		if err != nil {
-			return nil, err
+			return 0, err
 		}
 		if row.kind != upKind {
-			return nil, ErrNotFound
+			return 0, ErrNotFound
 		}
 		mime, size = row.mime, row.size
 	} else {
@@ -153,14 +174,14 @@ func (a *App) UploadTrainingFile(ctx context.Context, u *User, branchID, manualI
 		}
 		size = int64(len(up.Data))
 		if !uploadKinds[upKind].allows(mime) {
-			return nil, Err(http.StatusUnsupportedMediaType, "UNSUPPORTED_FILE", trainingKindHint[kind])
+			return 0, Err(http.StatusUnsupportedMediaType, "UNSUPPORTED_FILE", trainingKindHint[kind])
 		}
 	}
 	if size > uploadKinds[upKind].maxOf(mime) || (kind == "video" && usage.DB && size > trainingVideoDBMax) {
-		return nil, Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is too large")
+		return 0, Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is too large")
 	}
 	if usage.Used+size > usage.Quota {
-		return nil, errTrainingFull
+		return 0, errTrainingFull
 	}
 	fileKind := kind
 	var w, h *int
@@ -168,10 +189,10 @@ func (a *App) UploadTrainingFile(ctx context.Context, u *User, branchID, manualI
 	if kind == "image" && up.Data != nil && mime != "image/webp" {
 		cfg, _, err := image.DecodeConfig(bytes.NewReader(up.Data))
 		if err != nil {
-			return nil, ErrValidation("the picture cannot be read")
+			return 0, ErrValidation("the picture cannot be read")
 		}
 		if cfg.Width > 8000 || cfg.Height > 8000 {
-			return nil, ErrValidation("the picture is larger than 8000 pixels")
+			return 0, ErrValidation("the picture is larger than 8000 pixels")
 		}
 		w, h = &cfg.Width, &cfg.Height
 	}
@@ -180,7 +201,7 @@ func (a *App) UploadTrainingFile(ctx context.Context, u *User, branchID, manualI
 	}
 	p, err := a.place(ctx, upKind, branchID, up, mime)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	var id int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
@@ -205,19 +226,9 @@ func (a *App) UploadTrainingFile(ctx context.Context, u *User, branchID, manualI
 		return enqueue(ctx, tx, job, trainingFileJob{File: id, Manual: manualID})
 	})
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	files, err := a.trainingFileInfos(ctx, a.DB, s.merchant, []int64{id})
-	if err != nil {
-		return nil, err
-	}
-	out := &TrainingUpload{File: files[id]}
-	if kind == "pdf" {
-		if out.Manual, err = a.TrainingManual(ctx, u, branchID, manualID); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return id, err
 }
 
 var trainingKindHint = map[string]string{
@@ -598,13 +609,19 @@ func (a *App) mayReadTrainingFile(ctx context.Context, u *User, merchant, id, sh
 		return false, nil // the original document is the owner's and the managers'
 	}
 	ids, err := a.readableManuals(ctx, u, []int64{})
-	if err != nil || len(ids) == 0 {
+	if err != nil {
 		return false, err
 	}
+	// a step's or a quiz question's of a manual they read, or a picture of
+	// a question of the bank they practise (docs/TRAINING_EXAM_DESIGN.md §6)
 	var ok bool
 	err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM training_manuals m, jsonb_array_elements(m.published->'steps') st
 			WHERE m.id = ANY($1) AND ((st->'media'->>'file')::bigint IN ($2, $3) OR (st->'media'->>'wrong')::bigint = $2))
 		OR EXISTS (SELECT 1 FROM training_manuals m, jsonb_array_elements(coalesce(m.published->'quiz'->'questions', '[]'::jsonb)) q
-			WHERE m.id = ANY($1) AND (q->>'picture')::bigint = $2)`, ids, id, shown).Scan(&ok)
+			WHERE m.id = ANY($1) AND (q->>'picture')::bigint = $2)
+		OR EXISTS (SELECT 1 FROM training_bank_questions b WHERE b.picture = $2 AND b.deleted_at IS NULL AND b.status = 'live'
+			AND NOT b.exam_only AND (b.manual_id = ANY($1) OR (b.manual_id IS NULL AND EXISTS (SELECT 1 FROM user_branch_roles r
+				JOIN branches br ON br.id = r.branch_id WHERE r.user_id = $4 AND br.merchant_id = b.merchant_id AND br.deleted_at IS NULL))))`,
+		ids, id, shown, u.ID).Scan(&ok)
 	return ok, err
 }

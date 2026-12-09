@@ -12,6 +12,8 @@ import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, t
 import MyLearning from './MyLearning.vue'
 import ProgressBoard from './ProgressBoard.vue'
 import SignoffList from './SignoffList.vue'
+import BankTab from './BankTab.vue'
+import './examStrings'
 import './itemStrings'
 import './checkStrings'
 import './aiStrings'
@@ -23,8 +25,8 @@ const base = trainingBase(bid)
 const manage = computed(() => can('training.manage'))
 // the platform's read-only look at a store sees the list, never the content (§9)
 const viewing = computed(() => !!session.user?.is_platform_admin && !!adminView())
-type Tab = 'lib' | 'progress' | 'check' | 'settings' | 'mine'
-const tab = computed<Tab>(() => !manage.value ? 'mine' : (['lib', 'progress', 'check', 'settings', 'mine'].includes(String(route.query.tab)) ? route.query.tab as Tab : 'lib'))
+type Tab = 'lib' | 'progress' | 'check' | 'bank' | 'settings' | 'mine'
+const tab = computed<Tab>(() => !manage.value ? 'mine' : (['lib', 'progress', 'check', 'bank', 'settings', 'mine'].includes(String(route.query.tab)) ? route.query.tab as Tab : 'lib'))
 const pickTab = (x: Tab) => router.replace({ query: { tab: x } })
 
 const lib = ref<TLibrary | null>(null)
@@ -142,6 +144,8 @@ const saveCat = (id: number, name: string) => act(async () => {
 })
 const dropCat = (c: { id: number; name: string }) => confirm(t('trn.set.cat_del', { name: c.name })) && act(() => del(`${base}/categories/${c.id}`))
 const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { watermark: on }))
+// right answers in a row that take a question out of the wrong book (docs/TRAINING_EXAM_DESIGN.md §8.3)
+const setWrongClear = (n: number) => act(() => put(`${base}/practice-settings`, { wrong_clear: n }))
 
 // the store's trainers and the posts whose manuals each checks (§6.7, Q11)
 const trainers = ref<TTrainer[] | null>(null)
@@ -187,6 +191,7 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
       <button type="button" :class="{ on: tab === 'progress' }" data-testid="training-tab-progress" @click="pickTab('progress')">{{ t('trn.tab.progress') }}</button>
       <button v-if="lib && lib.signoffs >= 0" type="button" :class="{ on: tab === 'check' }" data-testid="training-tab-check" @click="pickTab('check')">
         {{ t('trn.tab.check') }}<span v-if="lib.signoffs" class="n" style="margin-inline-start: 4px">{{ lib.signoffs }}</span></button>
+      <button type="button" :class="{ on: tab === 'bank' }" data-testid="training-tab-bank" @click="pickTab('bank')">{{ t('exm.tab.bank') }}</button>
       <button type="button" :class="{ on: tab === 'settings' }" data-testid="training-tab-settings" @click="pickTab('settings')">{{ t('trn.tab.settings') }}</button>
       <button type="button" :class="{ on: tab === 'mine' }" data-testid="training-tab-mine" @click="pickTab('mine')">{{ t('trn.tab.mine') }}</button>
     </div>
@@ -309,6 +314,13 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
               @change="setWatermark(($event.target as HTMLInputElement).checked)" /><span>{{ t('trn.set.wm_on') }}</span></label>
             <p v-if="!isOwner()" class="small muted">{{ t('trn.set.wm_owner') }}</p>
           </section>
+          <section class="ox-panel" data-testid="practice-settings">
+            <div class="ox-panel-h"><h2>{{ t('exm.set.title') }}</h2></div>
+            <label class="row trn-switch">{{ t('exm.set.clear') }}
+              <select :value="lib.wrong_clear" :disabled="busy || viewing" data-testid="wrong-clear" @change="setWrongClear(Number(($event.target as HTMLSelectElement).value))">
+                <option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ t('exm.set.clear_n', { n }) }}</option></select></label>
+            <p class="small muted">{{ t('exm.set.clear_hint') }}</p>
+          </section>
           <section class="ox-panel">
             <div class="ox-panel-h"><h2>{{ t('trn.set.space') }}</h2></div>
             <span class="trn-meter big"><i :style="{ width: usagePct + '%' }" :class="{ full: usagePct >= 90 }"></i></span>
@@ -320,6 +332,7 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
     </template>
 
     <ProgressBoard v-else-if="tab === 'progress'" :bid="bid" :viewing="viewing" />
+    <BankTab v-else-if="tab === 'bank'" :bid="bid" :viewing="viewing" />
     <SignoffList v-else-if="tab === 'check'" mode="office" :bid="bid" @count="n => lib && (lib.signoffs = n)" />
     <template v-else-if="tab === 'mine'">
       <SignoffList v-if="!manage" mode="work" :bid="bid" />

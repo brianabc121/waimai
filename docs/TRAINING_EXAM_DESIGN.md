@@ -1,6 +1,7 @@
 # 培训考试 · 设计方案 v0.1
 
 - v0.1（2026-12-09）：调研、方案和效果图，第 18 节 16 个问题，等 brian 定。只有文档，定了再写代码。
+- 2026-12-09：brian 选“全部按推荐落实（Q1–Q16）”，分三批写代码，每批一个 PR、CI 过了合并。第一批（题库和练习）的实现记录见第 20 节。
 
 brian 的要求：
 
@@ -391,3 +392,16 @@ brian 的要求：
 - ServSafe Food Handler（40 题、75% 及格、不监考不限时、3 次机会）：<https://servsafe.com/ss/foodhandler/FHOverview.aspx>
 - 在线考试系统（随机组卷、按知识点抽题、切屏监控、超次数强制交卷、自动阅卷、证书、排行榜）：<https://www.digitaling.com/articles/1537472.html>、<https://tech.ifeng.com/c/8uw8rD9DqyW>
 - 证书有效期和到期前重考：<https://help.talentlms.com/hc/en-us/articles/9651339325340-How-to-re-assign-courses-to-users-before-a-certification-expires-in-TalentLMS>
+
+## 20. 实现记录
+
+### 20.1 第一批：题库和练习（2026-12-09）
+
+- **迁移 00210_training_bank**：`merchants.training_wrong_clear`（1–3，默认 2）；`training_bank_questions`（题库里单独加的题，章节=手册，空=其他；`branch_id` 是写题的店，翻译跟它走；手册删掉题跟着删；`source` hand/excel/ai、`status` draft/live 给第三批的 Excel 和 AI 草稿留着）；`training_question_stats`（每题每天作答和答对次数，`qkey` = `q<小测题 id>` 或 `b<题库题 id>`，小测题 id 是全局唯一的步骤 id，所以不用带手册号）；`training_person_questions`（人 × 题：答过几次、对几次、最后一次、是否在错题本、错几次、错题本里连续答对几次、收藏，方案 13.1 的 `training_wrongs` 合进这里）；`training_practice_days`（每人每天练了几题、对几题，给店主看汇总）。
+- **小测题**：`TrainingQuestion` 加 `explain`（≤300 字）、`step`（手册的一步，不是这份手册的步骤就清掉）；复制手册时步骤换了 id，题跟着换。小测题的解析也翻译（`training_quiz.explain`）。
+- **后端**：`internal/app/training_bank.go`（题库页 `TrainingBankOf`、加题改题删题、题库配图、错题移出次数设置、练习题池 `practicePool`：他能看的手册的已发布小测 + 这些手册和“其他”的题库题，不含“只在考试出现”）、`training_practice.go`（`Practice` 一次给全部能练的题带答案、翻译、图片、自己的记录；`PracticeAnswers` 批量收答案；`PracticeMark` 收藏 / 手动移出错题本）。接口：后台 `GET/POST .../training/bank`、`PUT/DELETE .../bank/:qid`、`POST .../bank/files`、`PUT .../practice-settings`；员工 `GET /work/practice`、`POST /work/practice/answers`、`POST /work/practice/mark`。没加新权限（`training.manage`），没加后台任务。
+- **错题本规则**：答错进错题本、连续答对 N 次（店主设 1–3）移出、手动移出。**离线答题去重**：手机上排队的答案按作答时间依次处理，不晚于这道题上次记录时间的答案当作重发跳过（网络断在“已收到、没回话”时不会算两次）；答题时间不能晚于现在、不能早于 30 天前。
+- **正确率**：最近 90 天、至少 5 人次才显示；章节正确率只算够 5 人次的题；低于 60% 标“易错”，题库列表下面提示最低的一题“手册这一步可能没讲清楚”，点开预览手册那一步。
+- **前端**：后台“培训手册”多一个“题库”标签（`BankTab.vue`，左章节、中题目表、右编辑；小测题只读、“去手册里改”）；设置里多“练习：错题连续答对几次移出”；手册编辑器小测每题多“解析”和“对应步骤”。员工工作台“学习”和后台“我的学习”顶上多“手册 | 练习”（`MyLearning.vue`），练习首页 `PracticeHome.vue`（做过几题、正确率、错题数；顺序 / 随机；按章节、错题本、收藏；背题模式；错题本按章节列出、能一题一题移出），答题页 `QuestionRun.vue`（练习和背题共用，第二批正式考试也用它；单选判断点了就判，多选点“确定”；答错显示正确答案、你选的、解析、“去看手册这一步：第 n 步 xx”，打开阅读页那一步；答题卡；收藏；背题左右滑；满屏水印、不能长按复制；“原文”切换），离线和排队在 `practice.ts`（题和图片存在手机上，答案排队，联网后每次最多 200 条一起交；退出登录清掉）。路由 `/work/practice`、`/merchant/training/practice`。文案前缀 `exm.`，10 种语言都补了。
+- **这批没做（按方案在第二、三批）**：考试和成绩（“题库”标签第二批改成“考试”，里面分考试 / 题库 / 成绩）、模拟考试、每日 3 题、易错题（全店最难 20 题）、Excel 导入、AI 出题草稿。
+- **测试**：Go `TestTrainingBank`、`TestTrainingPractice`、`TestTrainingPracticeTranslated`（`internal/app/training_bank_test.go`）、`TestTrainingBankOverHTTP`；e2e `e2e/exam_bank.cjs` 已进 CI。不涉及金额和余额。
