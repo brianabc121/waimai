@@ -531,9 +531,6 @@ func (a *App) PlacePlatformOrder(ctx context.Context, branchID int64, actor Acto
 		if cur.Payout < 0 {
 			return ErrValidation("the commission is more than the store receives for this order")
 		}
-		if err := reserveStock(ctx, tx, cur.Lines); err != nil {
-			return err
-		}
 		bp := cur.platform
 		biz := b.businessDay(time.Now()).Format("2006-01-02")
 		no := orderNo{Type: TypePlatform, Public: bp.Prefix + " " + in.PlatformNo, Code: in.PlatformNo, BizDate: biz}
@@ -578,6 +575,9 @@ func (a *App) PlacePlatformOrder(ctx context.Context, branchID int64, actor Acto
 				return wrap("insert order item", err)
 			}
 			lineIDs = append(lineIDs, lineID)
+		}
+		if err := stockSell(ctx, tx, batchID, actor); err != nil {
+			return err
 		}
 		manual := in.Commission != nil
 		var by *int64

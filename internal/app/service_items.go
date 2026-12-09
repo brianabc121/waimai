@@ -213,7 +213,7 @@ func cleanServiceSpec(s *ServiceSpec) error {
 // saveServiceSpec writes a service's own parts.
 func saveServiceSpec(ctx context.Context, tx pgx.Tx, branchID, itemID int64, s *ServiceSpec) error {
 	if _, err := tx.Exec(ctx, `UPDATE menu_items SET kind='service', dur_do=$2, dur_wait=$3, dur_do2=$4, buffer_min=$5,
-		online_bookable=$6, price_from=$7, staff_need=$8, chosen_fee=$9, needs_prep=false, stock_qty=NULL,
+		online_bookable=$6, price_from=$7, staff_need=$8, chosen_fee=$9, needs_prep=false,
 		delivery_available=false, pickup_available=false, dine_in_available=false, book_shape=$10, svc_where=$11 WHERE id=$1`,
 		itemID, s.DurDo, s.DurWait, s.DurDo2, s.Buffer, s.OnlineBookable, s.PriceFrom, s.StaffNeed, s.ChosenFee, s.BookShape,
 		s.Where); err != nil {

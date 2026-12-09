@@ -86,7 +86,7 @@ func (a *App) AdminPatchItem(ctx context.Context, actor AdminActor, branchID, id
 	if err := a.liveBranch(ctx, branchID); err != nil {
 		return err
 	}
-	if err := a.PatchItem(ctx, branchID, id, p); err != nil {
+	if err := a.PatchItem(ctx, branchID, id, p, Actor{Type: "system"}); err != nil {
 		return err
 	}
 	action := "item.update"
@@ -149,7 +149,7 @@ type AdminItemRow struct {
 	Price        int64     `json:"price"`
 	Published    bool      `json:"published"`
 	SoldOut      bool      `json:"sold_out"`
-	StockQty     *int      `json:"stock_qty"`
+	Left         *int64    `json:"left"`
 	NeedsPrep    bool      `json:"needs_prep"`
 	GroupCount   int       `json:"group_count"`
 	UpdatedAt    time.Time `json:"updated_at"`
@@ -169,8 +169,8 @@ type ItemList struct {
 	Counts map[string]int `json:"counts"`
 }
 
-// SearchItems finds items across merchants. Sold out includes limited items
-// whose stock ran out, the way customers see it.
+// SearchItems finds items across merchants. Sold out includes items by the
+// piece that ran out, the way customers see them.
 func (a *App) SearchItems(ctx context.Context, f ItemFilter) (*ItemList, error) {
 	switch f.Status {
 	case "", "on_sale", "off", "sold_out":
@@ -182,7 +182,7 @@ func (a *App) SearchItems(ctx context.Context, f ItemFilter) (*ItemList, error) 
 		WHERE NOT i.archived AND b.deleted_at IS NULL AND m.deleted_at IS NULL
 		AND ($1 = '' OR i.name ILIKE $1 OR i.name_en ILIKE $1)
 		AND ($2::bigint = 0 OR m.id = $2) AND ($3::bigint = 0 OR b.id = $3)`
-	const soldOut = `(i.sold_out OR coalesce(i.stock_qty, 1) <= 0)`
+	const soldOut = `(i.sold_out OR COALESCE(` + countLeftSQL + `, 1) <= 0)`
 	out := &ItemList{Items: []AdminItemRow{}, Counts: map[string]int{}}
 	pat := like(f.Q)
 	var all, onSale, off, sold int
@@ -198,7 +198,7 @@ func (a *App) SearchItems(ctx context.Context, f ItemFilter) (*ItemList, error) 
 	}
 	limit, offset := f.limitOffset()
 	rows, err := a.DB.Query(ctx, `SELECT i.id, b.id, b.name, m.id, m.name, b.currency, c.id, c.name, coalesce(s.name, ''),
-		i.name, i.name_en, i.image_url, i.price, i.published, i.sold_out, i.stock_qty, i.needs_prep,
+		i.name, i.name_en, i.image_url, i.price, i.published, i.sold_out, `+countLeftSQL+`, i.needs_prep,
 		(SELECT count(*) FROM option_groups g WHERE g.item_id = i.id), i.updated_at`+from+`
 		AND CASE $4 WHEN 'on_sale' THEN i.published WHEN 'off' THEN NOT i.published WHEN 'sold_out' THEN `+soldOut+` ELSE true END
 		ORDER BY m.id, b.id, c.sort, c.id, i.sort, i.id LIMIT $5 OFFSET $6`,
@@ -211,7 +211,7 @@ func (a *App) SearchItems(ctx context.Context, f ItemFilter) (*ItemList, error) 
 		var r AdminItemRow
 		if err := rows.Scan(&r.ID, &r.BranchID, &r.BranchName, &r.MerchantID, &r.MerchantName, &r.Currency,
 			&r.CategoryID, &r.CategoryName, &r.StationName, &r.Name, &r.NameEn, &r.ImageURL, &r.Price, &r.Published,
-			&r.SoldOut, &r.StockQty, &r.NeedsPrep, &r.GroupCount, &r.UpdatedAt); err != nil {
+			&r.SoldOut, &r.Left, &r.NeedsPrep, &r.GroupCount, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out.Items = append(out.Items, r)

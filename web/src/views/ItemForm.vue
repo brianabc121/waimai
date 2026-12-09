@@ -19,6 +19,8 @@ import './langsStrings'
 import ItemServiceFields from './service/ItemServiceFields.vue'
 import './service/svcStrings2'
 import ItemTraining from './training/ItemTraining.vue'
+import ItemStock from './stock/ItemStock.vue'
+import '../stock'
 import './training/itemStrings'
 
 // services: the store sells services, so a new item may be one; kind: what a new item is.
@@ -30,13 +32,13 @@ interface OptForm { name: string; name_en: string; extra: number; sold_out: bool
 interface GroupForm { name: string; name_en: string; min_select: number; max_select: number; options: OptForm[] }
 interface Form { id: number; category_id: number; code: string; name: string; name_en: string; description: string; image_url: string
   photos: string[]; details: string
-  price: number; published: boolean; sold_out: boolean; limited: boolean; stock: number; needs_prep: boolean
+  price: number; published: boolean; sold_out: boolean; needs_prep: boolean
   delivery_available: boolean; pickup_available: boolean; dine_in_available: boolean; sort: number; station_id: number | null; groups: GroupForm[]
   template_ids: number[] }
 
 function blank(): Form {
   return { id: 0, category_id: 0, code: '', name: '', name_en: '', description: '', image_url: '', photos: [], details: '', price: 0, published: false, sold_out: false,
-    limited: false, stock: 0, needs_prep: true, delivery_available: true, pickup_available: true, dine_in_available: true, sort: 0, station_id: null, groups: [],
+    needs_prep: true, delivery_available: true, pickup_available: true, dine_in_available: true, sort: 0, station_id: null, groups: [],
     template_ids: [] }
 }
 
@@ -44,7 +46,7 @@ const it = props.item
 const f = reactive<Form>(it ? {
   id: it.id, category_id: it.category_id, code: it.code ?? '', name: it.name, name_en: it.name_en, description: it.description, image_url: it.image_url,
   photos: [...(it.photos ?? [])], details: it.details ?? '',
-  price: toMajor(it.price), published: it.published, sold_out: it.sold_out, limited: it.stock_qty !== null, stock: it.stock_qty ?? 0,
+  price: toMajor(it.price), published: it.published, sold_out: it.sold_out,
   needs_prep: it.needs_prep, delivery_available: it.delivery_available, pickup_available: it.pickup_available, dine_in_available: it.dine_in_available ?? true, sort: it.sort, station_id: it.station_id,
   // groups that come from an option template are edited on the templates page, not here
   groups: it.groups.filter(g => !g.template_id).map(g => ({ name: g.name, name_en: g.name_en, min_select: g.min_select, max_select: g.max_select,
@@ -55,6 +57,9 @@ const error = ref('')
 const busy = ref(false)
 // the manuals on the good (docs/TRAINING_DESIGN.md §7.1): the store's own back
 // office, for those who manage manuals
+// what the item takes from stock (docs/INVENTORY_DESIGN.md §6.3): the store's own back office
+const stockOn = computed(() => /^\/merchant\/branches\/\d+$/.test(props.base) && (can('menu.edit') || can('inventory.manage')))
+const stockRef = ref<InstanceType<typeof ItemStock> | null>(null)
 const trainingBid = computed(() => { const m = /^\/merchant\/branches\/(\d+)$/.exec(props.base); return m && can('training.manage') ? Number(m[1]) : 0 })
 
 // A service (docs/BOOKING_DESIGN.md §5.1): stock, sold out, the kitchen and
@@ -131,7 +136,7 @@ function moveTemplate(i: number, d: number) {
 async function save() {
   const body = {
     category_id: f.category_id, code: f.code.trim().toUpperCase(), name: f.name, name_en: f.name_en, description: f.description, image_url: f.image_url, photos: f.photos, details: f.details,
-    price: toMinor(f.price), published: f.published, sold_out: f.sold_out, stock_qty: f.limited ? Math.max(0, Math.floor(f.stock)) : null,
+    price: toMinor(f.price), published: f.published, sold_out: f.sold_out,
     needs_prep: !isService.value && f.needs_prep, delivery_available: f.delivery_available, pickup_available: f.pickup_available, dine_in_available: f.dine_in_available, sort: f.sort,
     station_id: !isService.value && f.needs_prep ? f.station_id : null,
     groups: f.groups.map(g => ({ name: g.name, name_en: g.name_en, min_select: Number(g.min_select), max_select: Number(g.max_select),
@@ -143,6 +148,8 @@ async function save() {
   error.value = ''; busy.value = true
   try {
     await (f.id ? put(`${props.base}/items/${f.id}`, body) : post(`${props.base}/items`, body))
+    // what it takes from stock goes after the item (it may be a service now)
+    if (stockRef.value && !isService.value && !(await stockRef.value.save())) return
     emit('saved')
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'CODE_TAKEN' ? t('vo.code_taken', { name: e.details?.name ?? '' })
@@ -198,8 +205,6 @@ async function save() {
           <label class="check" data-guide="item-pub"><input type="checkbox" v-model="f.published" data-testid="item-published" />{{ t('published') }}</label>
           <template v-if="!isService">
           <label class="check"><input type="checkbox" v-model="f.needs_prep" />{{ t('needs_prep') }}</label>
-          <label class="check"><input type="checkbox" v-model="f.limited" />{{ t('stock') }}</label>
-          <input v-if="f.limited" type="number" min="0" step="1" v-model.number="f.stock" />
           </template>
         </div>
 
@@ -248,6 +253,10 @@ async function save() {
             </div>
           </div>
         </section>
+
+        <ItemStock v-if="stockOn && f.id && !isService" ref="stockRef" :base="base" :item-id="f.id" :cur="cur" />
+        <section v-else-if="stockOn && !isService" class="notes" data-testid="item-stock"><h3>{{ t('kc.us.title') }}</h3>
+          <div class="muted small">{{ t('kc.us.save_first') }}</div></section>
 
         <ItemTraining v-if="trainingBid && f.id" :bid="trainingBid" :item-id="f.id" />
         <section v-else-if="trainingBid" class="notes" data-testid="item-training">

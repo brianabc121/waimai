@@ -119,8 +119,10 @@ func newStore(t *testing.T, taxInclusive bool) *store {
 		{Name: "spice", MinSelect: 1, MaxSelect: 1, Options: []app.OptionInput{{Name: "mild"}, {Name: "hot", PriceDelta: 1000}}}}})
 	s.tea = mk(app.ItemInput{Name: "tea", Price: 6900, NeedsPrep: true})
 	s.water = mk(app.ItemInput{Name: "water", Price: 3000, NeedsPrep: false})
-	one := 1
-	s.limited = mk(app.ItemInput{Name: "limited", Price: 10000, NeedsPrep: true, StockQty: &one})
+	s.limited = mk(app.ItemInput{Name: "limited", Price: 10000, NeedsPrep: true})
+	// one left, by the piece (the old 限量, docs/INVENTORY_DESIGN.md §6.4)
+	one := int64(1)
+	noErr(t, a.PatchItem(ctx, s.branchID, s.limited, app.ItemPatch{LimitSet: true, Limit: &one}, app.Actor{Type: "system"}))
 	menu, err := a.AdminMenu(ctx, s.branchID)
 	noErr(t, err)
 	for _, it := range menu.Categories[0].Items {

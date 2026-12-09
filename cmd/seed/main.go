@@ -139,6 +139,74 @@ func intp(v int) *int { return &v }
 
 func strp(v string) *string { return &v }
 
+// seedStock gives the demo store its inventory (docs/INVENTORY_DESIGN.md
+// §21.5): the bento limited to 5 a day and the bottled water by the piece,
+// the milk tea by its recipe (the cup sizes, less sugar, pearls) and a first
+// receipt at real prices.
+func seedStock(ctx context.Context, a *app.App, bid int64, tpls map[string]int64, milkTea, bento, water int64) {
+	sys := app.Actor{Type: "system"}
+	five, many := int64(5), int64(500)
+	must(a.SaveItemStock(ctx, bid, bento, app.ItemStockInput{Mode: "count", Qty: &five, RefillTo: &five}, sys))
+	must(a.SaveItemStock(ctx, bid, water, app.ItemStockInput{Mode: "count", Qty: &many}, sys))
+	_, err := a.SaveInventorySettings(ctx, bid, app.InventorySettings{Enabled: true, LeftHint: 5}, sys)
+	must(err)
+	const g = 1000 // a gram, a millilitre, a piece in thousandths
+	mk := func(class, name, unit string, units []app.StockUnit, parts []app.StockPart, batch int64) int64 {
+		id, err := a.SaveStockItem(ctx, bid, 0, app.StockItemInput{Class: class, Name: name, Unit: unit, Units: units,
+			Parts: parts, BatchQty: batch}, sys)
+		must(err)
+		return id
+	}
+	box := []app.StockUnit{{Name: "盒", Factor: 1000 * g, BuyDefault: true}}
+	bag := []app.StockUnit{{Name: "袋", Factor: 1000 * g, BuyDefault: true}}
+	pack := []app.StockUnit{{Name: "包", Factor: 100 * g, BuyDefault: true}}
+	tea := mk("raw", "红茶叶", "g", []app.StockUnit{{Name: "包", Factor: 500 * g, BuyDefault: true}}, nil, 0)
+	milk := mk("raw", "鲜奶", "ml", box, nil, 0)
+	syrup := mk("raw", "果糖", "ml", box, nil, 0)
+	raw := mk("raw", "生珍珠", "g", bag, nil, 0)
+	sugar := mk("raw", "黑糖", "g", bag, nil, 0)
+	pearl := mk("semi", "熟珍珠", "g", nil, []app.StockPart{{StockItemID: raw, Qty: 900 * g}, {StockItemID: sugar, Qty: 120 * g}}, 2000*g)
+	cupM := mk("pack", "杯子 · 中", "pc", pack, nil, 0)
+	cupL := mk("pack", "杯子 · 大", "pc", pack, nil, 0)
+	lid := mk("pack", "杯盖", "pc", pack, nil, 0)
+	straw := mk("pack", "吸管", "pc", pack, nil, 0)
+
+	choice := func(tpl int64, name string) int64 {
+		cs, err := a.TemplateStock(ctx, bid, tpl)
+		must(err)
+		for _, c := range cs {
+			if c.Name == name {
+				return c.ID
+			}
+		}
+		log.Fatalf("no choice %s", name)
+		return 0
+	}
+	medium, large := choice(tpls["cup_size"], "中杯"), choice(tpls["cup_size"], "大杯")
+	row := func(stock int64, spec *int64, qty int64) app.RecipeRow {
+		return app.RecipeRow{StockItemID: stock, SpecID: spec, Qty: qty}
+	}
+	must(a.SaveItemStock(ctx, bid, milkTea, app.ItemStockInput{Mode: "recipe", Lines: []app.RecipeRow{
+		row(tea, &medium, 8*g), row(tea, &large, 10*g), row(milk, &medium, 80*g), row(milk, &large, 120*g),
+		row(syrup, &medium, 20*g), row(syrup, &large, 30*g), row(cupM, &medium, g), row(cupL, &large, g),
+		row(pearl, nil, 40*g), row(lid, nil, g), row(straw, nil, g)}}, sys))
+	must(a.SaveTemplateStock(ctx, bid, tpls["sweetness"], []app.TemplateStockChoice{
+		{ID: choice(tpls["sweetness"], "少糖"), Lines: []app.OptionStockRow{{StockItemID: syrup, Mode: "adjust", Pct: -50}}},
+		{ID: choice(tpls["sweetness"], "无糖"), Lines: []app.OptionStockRow{{StockItemID: syrup, Mode: "adjust", Pct: -100}}}}))
+	must(a.SaveTemplateStock(ctx, bid, tpls["toppings"], []app.TemplateStockChoice{
+		{ID: choice(tpls["toppings"], "珍珠"), Lines: []app.OptionStockRow{{StockItemID: pearl, Mode: "add", Qty: 40 * g}}}}))
+
+	// the first delivery, at what each line cost
+	line := func(stock, qty, amount int64) app.ReceiptLineInput {
+		return app.ReceiptLineInput{StockItemID: stock, UnitQty: qty * g, Amount: &amount}
+	}
+	_, err = a.PostReceipt(ctx, nil, bid, app.ReceiptInput{SupplierName: "马尼拉乳业", Lines: []app.ReceiptLineInput{
+		line(milk, 24000, 228000), line(syrup, 5000, 30000), line(tea, 2000, 160000), line(raw, 5000, 60000),
+		line(sugar, 3000, 30000), line(cupM, 500, 140000), line(cupL, 500, 160000), line(lid, 1000, 90000),
+		line(straw, 1000, 30000)}}, "seed", sys)
+	must(err)
+}
+
 func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string, full bool) {
 	m, err := a.CreateMerchant(ctx, app.NewMerchant{
 		MerchantName: name, BranchName: name, BranchNameEn: nameEn, Slug: slug,
@@ -222,8 +290,8 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 	item(app.ItemInput{CategoryID: mains, Code: "B1", Name: "卤肉饭", NameEn: "Braised Pork Rice", Price: 15900, NeedsPrep: true, StationID: wok})
 	beefNoodle := item(app.ItemInput{CategoryID: mains, Code: "B2", Name: "牛肉面", NameEn: "Beef Noodle Soup", Price: 24900, NeedsPrep: true, StationID: wok,
 		Groups: []app.OptionGroupInput{spice}})
-	item(app.ItemInput{CategoryID: mains, Code: "B3", Name: "今日限量便当", NameEn: "Daily Bento (limited)", Price: 21900,
-		NeedsPrep: true, StationID: wok, StockQty: intp(5), Description: "每日限量 5 份"})
+	bento := item(app.ItemInput{CategoryID: mains, Code: "B3", Name: "今日限量便当", NameEn: "Daily Bento (limited)", Price: 21900,
+		NeedsPrep: true, StationID: wok, Description: "每日限量 5 份"})
 
 	combos := cat("套餐", "Combos", 2)
 	item(app.ItemInput{CategoryID: combos, Code: "C1", Name: "双人炸物套餐", NameEn: "Fried Combo for Two", Price: 39900,
@@ -238,7 +306,7 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 	drinks := cat("饮品", "Drinks", 3)
 	item(app.ItemInput{CategoryID: drinks, Code: "D1", Name: "冰柠檬茶", NameEn: "Iced Lemon Tea", Price: 6900, NeedsPrep: true, StationID: bar})
 	milkTea := item(app.ItemInput{CategoryID: drinks, Code: "D2", Name: "珍珠奶茶", NameEn: "Bubble Milk Tea", Price: 11900, NeedsPrep: true, StationID: bar})
-	item(app.ItemInput{CategoryID: drinks, Code: "D3", Name: "瓶装水", NameEn: "Bottled Water", Price: 3000, NeedsPrep: false})
+	water := item(app.ItemInput{CategoryID: drinks, Code: "D3", Name: "瓶装水", NameEn: "Bottled Water", Price: 3000, NeedsPrep: false})
 
 	// Option templates (docs/OPTION_TEMPLATE_DESIGN.md): cup size (medium
 	// to start with), sweetness, ice and toppings on the milk tea,
@@ -265,6 +333,8 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 		MaxChars: 50, Placeholder: all[0].Placeholder, Items: []app.OptionItemInput{{Name: "分开装", NameEn: "Pack separately"},
 			{Name: "不要葱", NameEn: "No scallion"}, {Name: "汤分开", NameEn: "Soup on the side"}}})
 	must(err)
+
+	seedStock(ctx, a, bid, tpls, milkTea, bento, water)
 
 	i64 := func(v int64) *int64 { return &v }
 	for _, p := range []app.PromotionInput{
