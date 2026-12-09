@@ -23,6 +23,168 @@ func (s *Server) trainingExamRoutes(auth *gin.RouterGroup) {
 	auth.GET("/work/practice", h.practice)
 	auth.POST("/work/practice/answers", h.practiceAnswers)
 	auth.POST("/work/practice/mark", h.practiceMark)
+
+	// the exams (second batch, §7, §8)
+	auth.GET(b+"/exams", h.exams)
+	auth.POST(b+"/exams", h.saveExam)
+	auth.GET(b+"/exams/:id", h.exam)
+	auth.PUT(b+"/exams/:id", h.saveExam)
+	auth.DELETE(b+"/exams/:id", h.deleteExam)
+	auth.POST(b+"/exams/:id/publish", h.publishExam)
+	auth.POST(b+"/exams/:id/end", h.endExam)
+	auth.POST(b+"/exams/:id/copy", h.copyExam)
+	auth.POST(b+"/exams/:id/nudge", h.nudgeExam)
+	auth.POST(b+"/exams/:id/again", h.examAgain)
+	auth.GET(b+"/exams/:id/people/:uid", h.examPerson)
+	auth.GET(b+"/exam-scores", h.examScores)
+	auth.GET(b+"/exam-tries/:id", h.examTryOf)
+
+	auth.GET("/work/exams", h.myExams)
+	auth.POST("/work/exams/:id/start", h.startExam)
+	auth.GET("/work/exam-tries/:id", h.examTry)
+	auth.PUT("/work/exam-tries/:id/answers", h.examAnswers)
+	auth.POST("/work/exam-tries/:id/submit", h.submitExam)
+}
+
+func (h trainingHandlers) exams(c *gin.Context) {
+	if bid, ok := h.scope(c, true); ok {
+		out, err := h.s.App.TrainingExamList(c, currentUser(c), bid)
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) exam(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		e, manuals, err := h.s.App.TrainingExamOf(c, currentUser(c), bid, id)
+		reply(c, gin.H{"exam": e, "manuals": manuals}, err)
+	}
+}
+
+func (h trainingHandlers) saveExam(c *gin.Context) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return
+	}
+	var id int64
+	if c.Param("id") != "" {
+		if id, ok = idParam(c, "id"); !ok {
+			return
+		}
+	}
+	var in app.ExamInput
+	if bind(c, &in) {
+		out, err := h.s.App.SaveTrainingExam(c, currentUser(c), bid, id, in)
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) deleteExam(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		reply(c, gin.H{"ok": true}, h.s.App.DeleteTrainingExam(c, currentUser(c), bid, id))
+	}
+}
+
+func (h trainingHandlers) publishExam(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		out, err := h.s.App.PublishTrainingExam(c, currentUser(c), bid, id)
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) endExam(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		reply(c, gin.H{"ok": true}, h.s.App.EndTrainingExam(c, currentUser(c), bid, id))
+	}
+}
+
+func (h trainingHandlers) copyExam(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		out, err := h.s.App.CopyTrainingExam(c, currentUser(c), bid, id)
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) nudgeExam(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		n, err := h.s.App.NudgeTrainingExam(c, currentUser(c), bid, id)
+		reply(c, gin.H{"reminded": n}, err)
+	}
+}
+
+func (h trainingHandlers) examAgain(c *gin.Context) {
+	bid, id, ok := h.manualScope(c, true)
+	if !ok {
+		return
+	}
+	var in struct {
+		UserID int64 `json:"user_id"`
+	}
+	if bind(c, &in) {
+		reply(c, gin.H{"ok": true}, h.s.App.ExamGiveAgain(c, currentUser(c), bid, id, in.UserID))
+	}
+}
+
+func (h trainingHandlers) examPerson(c *gin.Context) {
+	bid, id, ok := h.manualScope(c, true)
+	if !ok {
+		return
+	}
+	if uid, ok := idParam(c, "uid"); ok {
+		out, err := h.s.App.ExamPersonOf(c, currentUser(c), bid, id, uid)
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) examScores(c *gin.Context) {
+	if bid, ok := h.scope(c, true); ok {
+		out, err := h.s.App.ExamScoreTable(c, currentUser(c), bid)
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) examTryOf(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		out, err := h.s.App.ExamTryOf(c, currentUser(c), bid, id, c.Query("lang"))
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) myExams(c *gin.Context) {
+	out, err := h.s.App.MyExams(c, currentUser(c), c.Query("lang"))
+	reply(c, out, err)
+}
+
+func (h trainingHandlers) startExam(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		out, err := h.s.App.StartExam(c, currentUser(c), id, c.Query("lang"))
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) examTry(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		out, err := h.s.App.ExamTry(c, currentUser(c), id, c.Query("lang"))
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) examAnswers(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.ExamAnswers
+	if bind(c, &in) {
+		out, err := h.s.App.SaveExamAnswers(c, currentUser(c), id, in)
+		reply(c, out, err)
+	}
+}
+
+func (h trainingHandlers) submitExam(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		out, err := h.s.App.SubmitExam(c, currentUser(c), id, c.Query("lang"))
+		reply(c, out, err)
+	}
 }
 
 func (h trainingHandlers) bank(c *gin.Context) {

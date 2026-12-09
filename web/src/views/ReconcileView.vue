@@ -24,13 +24,17 @@ import '../packs'
 import './service/classStrings'
 import '../workShifts'
 import '../overpaid'
+import './request/moneyStrings'
 
 interface Row { pay_type: string; channel_id: number; platform_id: number; name: string; names: Record<string, string>; count: number; amount: number
   dine: number; takeaway: number; ok: number; problem: number; unchecked: number }
 interface CashCount { day: string; expected: number; counted: number; note: string; counted_by: string; at: string }
 interface Summary { timezone: string; from: string; to: string; currency: string; count: number; total: number; rows: Row[]; problems: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_earlier?: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
-    stored_in?: number; stored_out?: number; overpaid?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number }
+    stored_in?: number; stored_out?: number; overpaid?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number
+    staff_out?: number; staff_in?: number }
+  // money between the store and its staff (docs/PRICING_CHECK.md P7), the whole store only: the drawer's cash counts
+  staff?: { count: number; cash_out: number; cash_back: number; cash_in: number; bank_out: number; bank_in: number; owner_out: number; owner_in: number }
   // paid in advance beyond what the orders came to, and what of it went back (docs/PRICING_CHECK.md P6): no takings
   overpaid?: { in: number; cash_in: number; out: number; cash_out: number; owed: number; owed_orders: number }
   refunds: { count: number; total: number; cash: number; to_credit?: number; to_stored?: number }; net: number
@@ -223,6 +227,13 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
             · {{ t('tip.refunded') }} -{{ m(sum.tips.refunded) }}</template></small>
           <small class="s">{{ sum.tips.by_staff.map(x => `${x.name} ${m(x.amount)}`).join(' · ') }}</small>
           <small class="s muted">{{ t('pk.rc.tips_hint') }}</small></div>
+        <div v-if="sum.staff && sum.staff.count" class="ox-stat" data-testid="rc-staff">
+          <span class="l">{{ t('jc.r.staff') }}</span><b class="v">{{ m(sum.staff.cash_out + sum.staff.bank_out + sum.staff.owner_out - sum.staff.cash_back) }}</b>
+          <small class="s">{{ t('jc.r.cash_out') }} {{ m(sum.staff.cash_out) }}<template v-if="sum.staff.cash_back"> · {{ t('jc.r.cash_back') }} {{ m(sum.staff.cash_back) }}</template>
+            <template v-if="sum.staff.cash_in"> · {{ t('jc.r.cash_in') }} {{ m(sum.staff.cash_in) }}</template></small>
+          <small v-if="sum.staff.bank_out || sum.staff.bank_in || sum.staff.owner_out || sum.staff.owner_in" class="s">{{ t('jc.r.bank_out') }} {{ m(sum.staff.bank_out) }}
+            · {{ t('jc.r.bank_in') }} {{ m(sum.staff.bank_in) }} · {{ t('jc.r.owner_out') }} {{ m(sum.staff.owner_out) }} · {{ t('jc.r.owner_in') }} {{ m(sum.staff.owner_in) }}</small>
+          <small class="s muted">{{ t('jc.r.staff_hint') }}</small></div>
         <div v-if="sum.claims && (sum.claims.count || sum.claims.revoked)" class="ox-stat" data-testid="rc-claims">
           <span class="l">{{ t('jy.r.claims') }} · {{ t('jy.r.claims_n', { n: sum.claims.count }) }}</span><b class="v">{{ m(sum.claims.total) }}</b>
           <small class="s">{{ t('jy.r.claims_balance') }} {{ m(sum.claims.to_balance) }} · {{ t('jy.r.claims_offline') }} {{ m(sum.claims.offline) }}</small>
@@ -271,6 +282,8 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <div v-if="sum.cash.packs_in || sum.cash.packs_out" class="kv"><span>{{ t('pk.rc.cash') }}</span><b :class="{ neg: (sum.cash.packs_in ?? 0) < (sum.cash.packs_out ?? 0) }" data-testid="rc-cash-packs">{{ m((sum.cash.packs_in ?? 0) - (sum.cash.packs_out ?? 0)) }}</b></div>
           <div v-if="sum.cash.tips" class="kv"><span>{{ t('pk.rc.cash_tips') }}</span><b data-testid="rc-cash-tips">{{ m(sum.cash.tips) }}</b></div>
           <div v-if="sum.cash.claims_out" class="kv"><span>{{ t('jy.r.claims_cash') }}</span><b class="neg" data-testid="rc-cash-claims">-{{ m(sum.cash.claims_out) }}</b></div>
+          <div v-if="sum.cash.staff_out" class="kv"><span>{{ t('jc.r.staff_out') }}</span><b class="neg" data-testid="rc-cash-staff-out">-{{ m(sum.cash.staff_out) }}</b></div>
+          <div v-if="sum.cash.staff_in" class="kv"><span>{{ t('jc.r.staff_in') }}</span><b data-testid="rc-cash-staff-in">{{ m(sum.cash.staff_in) }}</b></div>
           <div v-if="sum.cash.overpaid" class="kv"><span>{{ t('op.rc.cash') }}</span><b :class="{ neg: sum.cash.overpaid < 0 }" data-testid="rc-cash-overpaid">{{ m(sum.cash.overpaid) }}</b></div>
           <router-link class="small" to="/merchant/cash">{{ t('rc.to_cash') }} ›</router-link>
           <h2 style="margin-top:8px">{{ t('rc.count') }}</h2>

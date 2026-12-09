@@ -8,13 +8,14 @@
 // phone for when there is no signal (§8.5). Above it: 手册 | 练习, practice
 // being the question bank's (docs/TRAINING_EXAM_DESIGN.md §6.1).
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { get } from '../../api'
 import { locale, t } from '../../i18n'
 import { session } from '../../session'
 import { errText, fileUrl, type TShelf, type TShelfItem } from '../../training'
 import SignoffList from './SignoffList.vue'
 import PracticeHome from './PracticeHome.vue'
+import ExamsHome from './ExamsHome.vue'
 import './examStrings'
 import './itemStrings'
 import './dueStrings'
@@ -27,10 +28,15 @@ const router = useRouter()
 const shelf = ref<TShelf | null>(null)
 const error = ref(''), kept = ref(false)
 const q = ref(''), cat = ref<number | 'goods' | null>(null)
-// 手册 | 练习, kept while the page is open (coming back from a question)
-type Seg = 'manuals' | 'practice'
-const seg = ref<Seg>(sessionStorage.getItem('trn-seg') === 'practice' ? 'practice' : 'manuals')
+// 手册 | 练习 | 考试, kept while the page is open (coming back from a
+// question); a reminder of an exam opens 考试
+type Seg = 'manuals' | 'practice' | 'exam'
+const route = useRoute()
+const kept_ = sessionStorage.getItem('trn-seg')
+const seg = ref<Seg>(route.query.seg === 'exam' ? 'exam' : kept_ === 'practice' || kept_ === 'exam' ? kept_ : 'manuals')
 watch(seg, v => sessionStorage.setItem('trn-seg', v))
+// the exams to take: a number on 考试, and with the musts on "学习"
+const examsLeft = ref(0)
 
 async function load() {
   const work = props.mode === 'work'
@@ -48,7 +54,12 @@ async function load() {
     }
     shelf.value = k; kept.value = true; error.value = ''
   }
-  emit('count', shelf.value.must_left ?? 0)
+  examsLeft.value = shelf.value.exams_left ?? 0
+  emit('count', (shelf.value.must_left ?? 0) + examsLeft.value)
+}
+function examCount(n: number) {
+  examsLeft.value = n
+  emit('count', (shelf.value?.must_left ?? 0) + n)
 }
 onMounted(load)
 watch(locale, load)
@@ -97,8 +108,10 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
     <div class="trl-seg" role="tablist">
       <button type="button" :class="{ on: seg === 'manuals' }" data-testid="seg-manuals" @click="seg = 'manuals'">{{ t('exm.seg.manuals') }}</button>
       <button type="button" :class="{ on: seg === 'practice' }" data-testid="seg-practice" @click="seg = 'practice'">{{ t('exm.seg.practice') }}</button>
+      <button type="button" :class="{ on: seg === 'exam' }" data-testid="seg-exam" @click="seg = 'exam'">{{ t('exm.seg.exam') }}<em v-if="examsLeft" class="exh-n">{{ examsLeft }}</em></button>
     </div>
     <PracticeHome v-if="seg === 'practice'" :place="mode" />
+    <ExamsHome v-else-if="seg === 'exam'" :place="mode" @count="examCount" />
     <div v-else-if="error" class="banner bad">{{ error }}</div>
     <template v-else-if="shelf">
       <div v-if="kept" class="banner info small" data-testid="learning-kept">{{ t('trn.my.offline') }}</div>
@@ -160,7 +173,7 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
 
 <style>
 .trl { display: grid; gap: 10px; }
-.trl-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+.trl-seg { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
 .trl-seg button { border: 0; background: none; border-radius: 9px; padding: 9px 4px; font: inherit; font-size: 15px; color: var(--muted); cursor: pointer; }
 .trl-seg button.on { background: var(--brand); color: #fff; font-weight: 700; }
 .trl-empty { text-align: center; padding: 36px 12px; }

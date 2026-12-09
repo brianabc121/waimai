@@ -24,6 +24,7 @@ import { duty, openAppSettings } from './work/duty'
 import { dropKept, keptShelf } from './training/offline'
 import type { TShelf } from '../training'
 import './training/dueStrings'
+import './training/examStrings2'
 import { dropQueue } from './work/offline'
 import { dropCkQueue } from './work/ckOffline'
 import './work/strings'
@@ -82,11 +83,19 @@ const serves = ref(false), svcLeft = ref(0)
 onMounted(async () => { serves.value = !!(await get<{ staff_ids: number[] }>('/work/service-day').catch(() => null))?.staff_ids.length })
 // the musts not learned yet: a number on "学习", and on starting work a line
 // when one is due within three days (§8.1); it does not stand in the way
-const learn = reactive({ left: 0, next: null as string | null, soon: false, shut: false })
+// with the exams to take (docs/TRAINING_EXAM_DESIGN.md §9): one line for both
+const learn = reactive({ left: 0, musts: 0, exams: 0, next: null as string | null, soon: false, shut: false })
 async function loadLearn() {
   const s = await get<TShelf>(`/work/training?lang=${encodeURIComponent(locale.value)}`).catch(() => keptShelf())
-  if (s) { learn.left = s.must_left ?? 0; learn.next = s.next_due ?? null; learn.soon = !!s.due_soon }
+  if (!s) return
+  learn.musts = s.must_left ?? 0; learn.exams = s.exams_left ?? 0
+  learn.left = learn.musts + learn.exams
+  learn.soon = !!s.due_soon || !!s.exam_due_soon
+  const days = [s.next_due, s.exam_next_due].filter((d): d is string => !!d).sort()
+  learn.next = days[0] ?? null
 }
+const banner = computed(() => learn.musts && learn.exams ? t('exm.w.banner_both', { n: learn.musts, m: learn.exams, day: learnDay.value })
+  : learn.exams ? t('exm.w.banner', { m: learn.exams, day: learnDay.value }) : t('trn.must.banner', { n: learn.musts, day: learnDay.value }))
 onMounted(loadLearn)
 watch(() => duty.on, (on, was) => { if (on && was === false && duty.loaded) { learn.shut = false; void loadLearn() } })
 // within three days of the store's today: the server says, the phone's day may not be the store's
@@ -161,7 +170,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
           <span>{{ ck.late ? t('dk.w.banner_late', { n: ck.left, late: ck.late }) : t('dk.w.strip', { n: ck.left }) }}</span><span class="rtl-flip">›</span></button>
       </div>
       <div v-if="tab === 'tasks' && duty.on && learn.left && dueSoon && !learn.shut" class="section" data-testid="must-banner">
-        <div class="banner warn row between wk-must"><button class="grow" @click="tab = 'learn'">📖 {{ t('trn.must.banner', { n: learn.left, day: learnDay }) }}</button>
+        <div class="banner warn row between wk-must"><button class="grow" @click="tab = 'learn'">📖 {{ banner }}</button>
           <button class="x" :aria-label="t('close')" @click="learn.shut = true">×</button></div>
       </div>
       <MyServiceDay v-if="serves" v-show="tab === 'tasks'" @count="svcLeft = $event" />

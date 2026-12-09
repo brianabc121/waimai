@@ -1,13 +1,13 @@
 // Staff requests (docs/STAFF_REQUEST_DESIGN.md): what the back office's
 // "申请审批" and the workbench's "我的" block share — the shapes the server
 // sends, the words for kinds, states and steps, and how a leave is said.
-import { extend, has, intlTag, t } from './i18n'
+import { extend, has, intlTag, money, t } from './i18n'
 import { spanClock, spanLabel } from './rota'
 import type { LeaveShift } from './rota'
 
-export type RqKind = 'leave' | 'punch' | 'swap' | 'overtime' | 'other'
+export type RqKind = 'leave' | 'punch' | 'swap' | 'overtime' | 'advance' | 'expense' | 'other'
 export type RqStatus = 'peer' | 'pending' | 'returned' | 'approved' | 'rejected' | 'withdrawn' | 'revoked' | 'expired'
-export const rqKinds: RqKind[] = ['leave', 'punch', 'swap', 'overtime', 'other']
+export const rqKinds: RqKind[] = ['leave', 'punch', 'swap', 'overtime', 'advance', 'expense', 'other']
 
 export interface LeaveType {
   id: number; code: string; name: string; color: string; paid: boolean; unit: 'day' | 'hour'; hours_ok: boolean
@@ -43,12 +43,37 @@ export interface SwapView {
 // what the swap form sends
 export interface SwapInput { mode: 'swap' | 'give' | 'pickup'; shift_id: number; with_id: number; to: number }
 export interface OvertimeAsk { day: string; start: string; end: string; pay: 'comp' | 'pay'; hours?: number; shift_id?: number }
+// money (§7): borrowing, a claim's receipts, money paid and handed back
+export type Repay = 'cash' | 'payroll' | 'expense'
+export interface AdvanceAsk { amount: number; repay: Repay; per_month: number; by_day: string }
+export const receiptCats = ['food', 'supplies', 'transport', 'repair', 'other'] as const
+export type ReceiptCat = typeof receiptCats[number]
+export interface ReceiptIn { id?: number; amount: number; day: string; vendor: string; category: ReceiptCat }
+export interface StaffReceipt { id: number; amount: number; day: string; vendor: string; category: ReceiptCat; photo: boolean; ok: boolean | null; note: string; same: string[] }
+export type MoneyWay = 'cash' | 'bank' | 'owner'
+export interface StaffMove {
+  id: number; user_id: number; user_name: string; request_id: number | null; request_no: string; kind: 'advance' | 'pay' | 'receive'
+  amount: number; currency: string; way: MoneyWay; ref: string; note: string; by: string; at: string
+  received_at: string | null; disputed_at: string | null; cancelled_at: string | null
+}
+export interface RequestMoney {
+  currency: string; asked: number; approved: number; paid: number; may_pay: number; to_pay: number; due: number; borrowed: number; cap: number | null
+  moves: StaffMove[]
+}
+export interface ReceiptCall { id: number; ok: boolean; note: string }
+// a receipt being written on the phone: its photo goes up once the claim is sent
+export interface ReceiptDraft extends ReceiptIn { file?: Blob | null; url?: string; photo?: boolean }
+export interface LedgerLine { user_id: number; name: string; role: string; gone: boolean; currency: string; due: number; to_pay: number; unconfirmed: number; disputed: number }
+export interface LedgerEntry { at: string; kind: string; amount: number; balance: number; request_no: string; way: string; move_id: number | null; note: string }
+export interface StaffLedger { currency: string; lines: LedgerLine[]; owed: number; owing: number; can_pay: boolean }
+export interface LedgerOfPerson extends LedgerLine { entries: LedgerEntry[]; moves: StaffMove[]; open: StaffRequest[] }
 export interface RequestFile { id: number; by: string; mine: boolean; purged: boolean; at: string }
 export interface RequestStep { action: string; by: string; by_id: number | null; note: string; at: string }
 export interface StaffRequest {
   id: number; branch_id: number; branch_name: string; kind: RqKind; no: string; user_id: number; user_name: string; role: string
   posts: { kind: string; station_name?: string; custom_name?: string }[]; hired_on: string; status: RqStatus; approver: 'any' | 'owner'
   title: string; body: string; leave?: RequestLeave; punch?: PunchAsk; punch_look?: PunchLook; swap?: SwapView; overtime?: OvertimeAsk
+  advance?: AdvanceAsk; amount: number; currency: string; receipts?: StaffReceipt[]; money?: RequestMoney; can_pay?: boolean
   revoke?: { asked_at: string; from: string; note: string }; filed_by: string; decided_by: string; decided_at: string | null
   submitted_at: string; updated_at: string; file_count: number; files?: RequestFile[]; steps?: RequestStep[]
   mine: boolean; can_decide: boolean; can_withdraw: boolean; can_revoke: boolean; can_edit: boolean; can_file: boolean; can_answer?: boolean
@@ -58,11 +83,12 @@ export interface LeaveNow { request_id: number; type_code: string; type_name: st
 export interface MyRequests {
   kinds: RqKind[]; items: StaffRequest[]; asks: StaffRequest[]; open: number; todo: number; on_leave: LeaveNow | null; mates: RequestPerson[]
   approvers: string[]; owner: boolean; today: string; notice_days: number
+  currency: string; due: number; advance_cap: number | null; unconfirmed: number
 }
-export interface RequestBox { items: StaffRequest[]; counts: Record<string, number>; todo: number; people: RequestPerson[]; today: string }
+export interface RequestBox { items: StaffRequest[]; counts: Record<string, number>; todo: number; to_pay: number; people: RequestPerson[]; today: string; currency: string }
 export interface RequestSettings {
   kinds: Record<RqKind, { on: boolean; approver: 'any' | 'owner' | 'none' }>; notice_days: number; blackout: Blackout[]; punch_flag: number
-  proof_days: number; day_hours: number; updated_by: string; updated_at: string | null
+  proof_days: number; day_hours: number; owner_over: number | null; advance_cap: number | null; updated_by: string; updated_at: string | null
 }
 export interface LeavePerson { user_id: number; name: string; role: string; hired_on: string; balances: LeaveBalance[] }
 export interface LeaveOff { request_id: number; no: string; user_id: number; name: string; type_id: number; first: string; last: string; starts_at: string; ends_at: string; unit: string }
@@ -71,7 +97,7 @@ export interface LeaveEntry { type_id: number; kind: string; amount: number; no?
 // what the leave form sends
 export interface LeaveAsk { type_id: number; unit: 'day' | 'half' | 'hour'; from: string; to: string; half: 'am' | 'pm' | ''; start: string; end: string; cover_id: number | null }
 
-export const kindIcon: Record<RqKind, string> = { leave: '🏖️', punch: '🕘', swap: '🔁', overtime: '⏱️', other: '📝' }
+export const kindIcon: Record<RqKind, string> = { leave: '🏖️', punch: '🕘', swap: '🔁', overtime: '⏱️', advance: '💵', expense: '🧾', other: '📝' }
 // a pill's colour for a state: the same in the back office and on the phone
 export const statusClass = (s: RqStatus) => ({ peer: 'warn', pending: 'warn', returned: 'bad', approved: 'ok', rejected: 'bad', withdrawn: 'plain',
   revoked: 'plain', expired: 'plain' } as const)[s]
@@ -112,6 +138,7 @@ export function rqTitle(r: StaffRequest): string {
   if (r.kind === 'punch' && r.punch) return `${t('rq.kind.punch')} · ${dayText(r.punch.day)} ${t('rq.punch.' + r.punch.which)}`
   if (r.kind === 'swap' && r.swap) return swapWhat(r.swap)
   if (r.kind === 'overtime' && r.overtime) return `${t('rq.kind.overtime')} · ${dayText(r.overtime.day)} ${amountText(r.overtime.hours ?? 0, 'hour')}`
+  if ((r.kind === 'advance' || r.kind === 'expense') && r.amount) return `${t('rq.kind.' + r.kind)} · ${money(r.amount, r.currency)}`
   return r.title || t('rq.kind.' + r.kind)
 }
 // the state as said to the person; a pending one says who decides
@@ -121,10 +148,13 @@ export function statusText(r: StaffRequest): string {
   if (r.status === 'peer') return t('rq.st.peer', { name: r.swap?.peer_name ?? '' })
   return t('rq.st.' + r.status)
 }
-export function rqError(e: unknown): string {
-  const err = e as { code?: string; message?: string; details?: { name?: string } }
+// currency: the store's, for the amounts an error names
+export function rqError(e: unknown, currency?: string): string {
+  const err = e as { code?: string; message?: string; details?: { name?: string; cap?: number; owed?: number; left?: number } }
   const k = 'rq.e.' + (err.code ?? '')
-  return has(k) ? t(k, { name: err.details?.name ?? '' }) : err.message ?? String(e)
+  const d = err.details ?? {}
+  const m = (v?: number) => v === undefined ? '' : money(v, currency)
+  return has(k) ? t(k, { name: d.name ?? '', cap: m(d.cap), owed: m(d.owed), left: m(d.left) }) : err.message ?? String(e)
 }
 // the person's posts in a line ("饮品台、打包")
 export const postsText = (r: StaffRequest) => r.posts.map(p => p.kind === 'station' ? p.station_name ?? '' : p.kind === 'custom' ? p.custom_name ?? ''
@@ -136,6 +166,16 @@ extend({
   'rq.kind.other': ['其他', 'Other'],
   'rq.kind.swap': ['换班', 'Shift swap'],
   'rq.kind.overtime': ['加班', 'Overtime'],
+  'rq.kind.advance': ['借钱', 'Borrow'],
+  'rq.kind.expense': ['报销', 'Expense claim'],
+  'rq.kind_hint.advance': ['借支、预支工资', 'An advance on your pay'],
+  'rq.kind_hint.expense': ['自己垫钱买了店里的东西', 'You paid for the store'],
+  'rq.e.ADVANCE_CAP': ['店里每人最多同时欠 {cap}，你现在欠和在借的一共 {owed}', 'One person may owe the store at most {cap}; you owe and ask {owed} already'],
+  'rq.e.RECEIPT_PHOTO': ['还有收据没传照片', 'A receipt has no photo yet'],
+  'rq.e.PAY_TOO_MUCH': ['超过要付的了，最多 {left}', 'More than is to be paid: at most {left}'],
+  'rq.e.NOTHING_OWED': ['他欠店里的没这么多，最多 {owed}', 'They owe the store less than that: at most {owed}'],
+  'rq.e.IDEMPOTENCY_CONFLICT': ['这一笔刚才已经按另一个数记过了，刷新看看', 'This was just recorded with another amount; refresh to see'],
+  'rq.e.WALLET_DUPLICATE': ['这一笔已经记过了，刷新看看', 'This was recorded already; refresh to see'],
   'rq.kind_hint.swap': ['换班、让班、认领缺人班', 'Swap, give away or take a shift'],
   'rq.kind_hint.overtime': ['记调休或算加班费', 'As time off or paid'],
   'rq.sw.give_to': ['让班给{name}', 'Shift to {name}'],
