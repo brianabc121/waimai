@@ -170,6 +170,14 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 			FROM training_manuals m, jsonb_array_elements(m.published->'steps') st,
 				jsonb_array_elements(coalesce(st->'table'->'rows', '[]'::jsonb)) WITH ORDINALITY r(v, i)
 			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_row.text"}},
+		// the quiz's questions and options (fourth batch, §6.6)
+		{`SELECT (q->>'id')::bigint, '', 'training/' || m.id, coalesce(q->>'text', '')
+			FROM training_manuals m, jsonb_array_elements(coalesce(m.published->'quiz'->'questions', '[]'::jsonb)) q
+			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_quiz.text"}},
+		{`SELECT ((q->>'id')::bigint << 8) + (o.i - 1), '', 'training/' || m.id, o.v
+			FROM training_manuals m, jsonb_array_elements(coalesce(m.published->'quiz'->'questions', '[]'::jsonb)) q,
+				jsonb_array_elements_text(coalesce(q->'options', '[]'::jsonb)) WITH ORDINALITY o(v, i)
+			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_option.text"}},
 		{`SELECT id, '', 'training_category/' || id, name FROM training_categories WHERE branch_id=$1 ORDER BY sort, id`, []string{"training_category.name"}},
 		// the daily checklists staff read on the workbench, in the store they
 		// were written in (docs/CHECKLIST_DESIGN.md §13)

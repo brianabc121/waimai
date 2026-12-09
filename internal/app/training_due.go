@@ -36,6 +36,7 @@ type dueHave struct {
 	since  time.Time
 	due    *time.Time
 	branch int64
+	again  *time.Time // read an important update again by then (§6.8)
 }
 
 // syncTrainingDue works out again who has to learn which of the merchant's
@@ -77,7 +78,7 @@ func (a *App) syncTrainingDue(ctx context.Context, tx pgx.Tx, merchantID int64) 
 	if err != nil {
 		return 0, err
 	}
-	rows, err = tx.Query(ctx, `SELECT a.manual_id, a.user_id, a.since, a.due_on, a.branch_id FROM training_assignments a
+	rows, err = tx.Query(ctx, `SELECT a.manual_id, a.user_id, a.since, a.due_on, a.branch_id, a.again_due FROM training_assignments a
 		JOIN training_manuals m ON m.id = a.manual_id WHERE m.merchant_id = $1`, merchantID)
 	if err != nil {
 		return 0, err
@@ -86,7 +87,7 @@ func (a *App) syncTrainingDue(ctx context.Context, tx pgx.Tx, merchantID int64) 
 	for rows.Next() {
 		var k [2]int64
 		var h dueHave
-		if err := rows.Scan(&k[0], &k[1], &h.since, &h.due, &h.branch); err != nil {
+		if err := rows.Scan(&k[0], &k[1], &h.since, &h.due, &h.branch, &h.again); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -119,6 +120,13 @@ func (a *App) syncTrainingDue(ctx context.Context, tx pgx.Tx, merchantID int64) 
 			w.due = d
 		}
 		want[k] = w
+	}
+	// an important update read again gets its week, whatever the rule said
+	for k, w := range want {
+		if h, ok := have[k]; ok && h.again != nil && w.due != nil && w.due.Before(*h.again) {
+			w.due = h.again
+			want[k] = w
+		}
 	}
 	// the branch kept must be one they still match in
 	for k, w := range want {
@@ -367,6 +375,11 @@ type TrainingCell struct {
 	DoneAt  *time.Time `json:"done_at"`
 	Seconds int        `json:"seconds"` // time spent reading it, all days
 	Nudged  bool       `json:"nudged"`  // reminded today
+	// the trainer's check (§6.7): ok (✓✓), wait (learned, waiting: gold),
+	// not_yet (sent back), "" when the manual asks for none
+	Check    string `json:"check"`
+	QuizBest *int   `json:"quiz_best"`
+	Again    bool   `json:"again"` // reading an important update again
 }
 
 // TrainingPerson is a row of the table.
@@ -383,11 +396,16 @@ type TrainingColumn struct {
 	ID       int64  `json:"id"`
 	Title    string `json:"title"`
 	Steps    int    `json:"steps"`
+	Signoff  bool   `json:"signoff"` // a trainer checks the person after
+	Checked  int    `json:"checked"` // of those who learned it, checked ok
+	Quiz     bool   `json:"quiz"`
 	Must     int    `json:"must"`
 	Done     int    `json:"done"`
 	Overdue  int    `json:"overdue"`
 	AvgSecs  int    `json:"avg_seconds"` // of those who learned it
 	Nudgable bool   `json:"nudgable"`    // someone not done who was not reminded today
+	// the question of its quiz most often answered wrong
+	Missed *TrainingMissed `json:"missed,omitempty"`
 }
 
 // TrainingBoard is the store's "学习进度".
@@ -447,6 +465,8 @@ func (a *App) TrainingProgressTable(ctx context.Context, u *User, branchID int64
 
 	// the manuals they have to learn, and how far each got
 	rows, err = a.DB.Query(ctx, `SELECT m.id, m.title, jsonb_array_length(coalesce(m.published->'steps', '[]')),
+			coalesce((m.published->>'signoff')::boolean, false), jsonb_array_length(coalesce(m.published->'quiz'->'questions', '[]')) > 0,
+			p.signoff, p.quiz_best, coalesce(cardinality(p.again), 0) > 0,
 			a.user_id, a.since, to_char(a.due_on, 'YYYY-MM-DD'), coalesce(a.due_on < (now() AT TIME ZONE b.timezone)::date, false),
 			a.nudged_on IS NOT DISTINCT FROM (now() AT TIME ZONE b.timezone)::date,
 			coalesce(cardinality(p.seen), 0), p.done_at, p.manual_id IS NOT NULL,
@@ -465,7 +485,9 @@ func (a *App) TrainingProgressTable(ctx context.Context, u *User, branchID int64
 		var user int64
 		var cell TrainingCell
 		var started bool
-		if err := rows.Scan(&c.ID, &c.Title, &c.Steps, &user, &cell.Since, &cell.DueOn, &cell.Overdue, &cell.Nudged,
+		var signoff *string
+		if err := rows.Scan(&c.ID, &c.Title, &c.Steps, &c.Signoff, &c.Quiz, &signoff, &cell.QuizBest, &cell.Again,
+			&user, &cell.Since, &cell.DueOn, &cell.Overdue, &cell.Nudged,
 			&cell.Seen, &cell.DoneAt, &started, &cell.Seconds); err != nil {
 			rows.Close()
 			return nil, err
@@ -483,11 +505,15 @@ func (a *App) TrainingProgressTable(ctx context.Context, u *User, branchID int64
 			cell.State, cell.Overdue = "done", false
 			mc.Done++
 			mc.AvgSecs += cell.Seconds
+			if signoff != nil && *signoff == "ok" {
+				mc.Checked++
+			}
 		case started && cell.Seen > 0:
 			cell.State = "at"
 		default:
 			cell.State = "new"
 		}
+		cell.Check = trainingCheckLabel(signoff, cell.DoneAt != nil, c.Signoff)
 		if cell.Overdue {
 			mc.Overdue++
 		}
@@ -500,10 +526,21 @@ func (a *App) TrainingProgressTable(ctx context.Context, u *User, branchID int64
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	quizzed := []int64{}
 	for i := range out.Manuals {
 		if out.Manuals[i].Done > 0 {
 			out.Manuals[i].AvgSecs /= out.Manuals[i].Done
 		}
+		if out.Manuals[i].Quiz {
+			quizzed = append(quizzed, out.Manuals[i].ID)
+		}
+	}
+	missed, err := mostMissed(ctx, a.DB, quizzed)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Manuals {
+		out.Manuals[i].Missed = missed[out.Manuals[i].ID]
 	}
 	out.People = people
 	return out, nil
@@ -518,6 +555,13 @@ type TrainingDetail struct {
 	StartedAt *time.Time     `json:"started_at"`
 	Watched   map[string]int `json:"watched"` // per video: the share watched, in percent
 	Views     []TrainingView `json:"views"`
+	// the quiz and the trainer's check (§6.6, §6.7)
+	QuizBest    *int       `json:"quiz_best"`
+	QuizTries   int        `json:"quiz_tries"`
+	SignoffBy   string     `json:"signoff_by,omitempty"`
+	SignoffAt   *time.Time `json:"signoff_at,omitempty"`
+	SignoffNote string     `json:"signoff_note,omitempty"`
+	Checks      []string   `json:"checks,omitempty"` // the key points the trainer saw done
 }
 
 // TrainingProgressDetail is what a person of the store did with a manual.
@@ -552,10 +596,21 @@ func (a *App) TrainingProgressDetail(ctx context.Context, u *User, branchID, man
 	_ = json.Unmarshal(doc, &d)
 	out.Steps = len(d.Steps)
 	var watched map[string][][2]float64
-	err = a.DB.QueryRow(ctx, `SELECT started_at, watched FROM training_progress WHERE user_id=$1 AND manual_id=$2`, userID, manualID).
-		Scan(&out.StartedAt, &watched)
+	var checks []string
+	err = a.DB.QueryRow(ctx, `SELECT p.started_at, p.watched, p.quiz_best, p.quiz_tries, coalesce(nullif(s.display_name, ''), s.username, ''),
+			p.signoff_at, p.signoff_note, p.signoff_checks
+		FROM training_progress p LEFT JOIN users s ON s.id = p.signoff_by WHERE p.user_id=$1 AND p.manual_id=$2`, userID, manualID).
+		Scan(&out.StartedAt, &watched, &out.QuizBest, &out.QuizTries, &out.SignoffBy, &out.SignoffAt, &out.SignoffNote, &checks)
 	if err != nil && !isNoRows(err) {
 		return nil, err
+	}
+	// the key points the trainer ticked, as the steps say them
+	for _, c := range checks {
+		for _, x := range trainingChecks(d.Steps, nil) {
+			if x.Key == c {
+				out.Checks = append(out.Checks, x.Text)
+			}
+		}
 	}
 	if len(watched) > 0 {
 		lengths := map[int64]float64{}
