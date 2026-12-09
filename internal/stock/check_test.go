@@ -142,6 +142,55 @@ func TestStockCheckSamples(t *testing.T) {
 			t.Fatalf("the last: %d %d", q3, amt3)
 		}
 	})
+
+	t.Run("KC-S16 更正入库单：价格录错、数量录错", func(t *testing.T) {
+		// 鲜奶 RK 10 盒 × ₱95 = 950.00, sold 4,000 ml at 380.00; the price
+		// was ₱98: back out at 950.00 (−4,000 at the last price 0.095 is
+		// −380.00, KC3 holds), then 980.00 in: the 6,000 left are worth
+		// 588.00, the 4,000 sold cost 12.00 more
+		l := Level{}
+		l, _ = In(l, g(10000), 95000, true)
+		l, sold := Out(l, g(4000))
+		if sold != 38000 || l.Amount != 57000 {
+			t.Fatalf("sold %d, %+v", sold, l)
+		}
+		l, adj := Back(l, g(10000), 95000)
+		if adj != 0 || l.Qty != g(-4000) || l.Amount != -38000 {
+			t.Fatalf("back: adjust %d, %+v", adj, l)
+		}
+		l, adj = In(l, g(10000), 98000, true)
+		if adj != -1200 || l.Qty != g(6000) || l.Amount != 58800 {
+			t.Fatalf("again: adjust %d, %+v", adj, l)
+		}
+		// 980.00 = 380.00 + 12.00 + 588.00
+		if 98000 != 38000+1200+58800 {
+			t.Fatal("the sums")
+		}
+
+		// 吸管 RK-1 500 × 0.30 = 150.00, RK-2 500 × 0.35 = 175.00, 800 sold
+		// at 260.00; RK-1 was 300 for 90.00: back out 500 / 150.00 leaves
+		// −300 / −85.00, KC3 wants −300 × 0.35 = −105.00 (adjust −20.00);
+		// 300 / 90.00 in brings it to 0 / 0.00 (adjust +15.00)
+		s := Level{}
+		s, _ = In(s, g(500), 15000, true)
+		s, _ = In(s, g(500), 17500, true)
+		s, sold = Out(s, g(800))
+		if sold != 26000 || s.Qty != g(200) || s.Amount != 6500 {
+			t.Fatalf("straws sold %d, %+v", sold, s)
+		}
+		s, adj = Back(s, g(500), 15000)
+		if adj != -2000 || s.Qty != g(-300) || s.Amount != -10500 {
+			t.Fatalf("straws back: adjust %d, %+v", adj, s)
+		}
+		s, adj = In(s, g(300), 9000, true)
+		if adj != 1500 || s.Qty != 0 || s.Amount != 0 {
+			t.Fatalf("straws again: adjust %d, %+v", adj, s)
+		}
+		// all that came in (90.00 + 175.00) is what was sold: 260.00 + 5.00
+		if 9000+17500 != 26000+2000-1500 {
+			t.Fatal("the straws' sums")
+		}
+	})
 }
 
 func same(t *testing.T, what string, got, want map[int64]int64) {
@@ -156,8 +205,8 @@ func same(t *testing.T, what string, got, want map[int64]int64) {
 	}
 }
 
-// TestStockReplay runs tens of thousands of random receipts, sales, returns
-// and counts and checks KC2–KC4 after every one: the book is the sum of the
+// TestStockReplay runs tens of thousands of random receipts, sales, returns,
+// receipts corrected and counts and checks KC2–KC4 after every one: the book is the sum of the
 // moves, the amount is the sum of their amounts, an empty book is worth 0,
 // a book above zero is worth ≥ 0, one below zero is worth qty × the last
 // price, and every cent that came in went out or is still there.
@@ -167,7 +216,7 @@ func TestStockReplay(t *testing.T) {
 		var l Level
 		var sumQ, sumA, in, out int64
 		type sale struct{ q, a int64 }
-		var sales []sale
+		var sales, recs []sale
 		for i := 0; i < 300; i++ {
 			switch k := r.Intn(10); {
 			case k < 3: // a receipt at a price that does not divide evenly
@@ -178,6 +227,17 @@ func TestStockReplay(t *testing.T) {
 				sumQ += q
 				sumA += a + adj
 				in += a
+				out -= adj
+				recs = append(recs, sale{q, a})
+			case k == 9 && len(recs) > 0 && r.Intn(2) == 0: // a receipt corrected: back out at what it came in at
+				j := r.Intn(len(recs))
+				c := recs[j]
+				recs = append(recs[:j], recs[j+1:]...)
+				var adj int64
+				l, adj = Back(l, c.q, c.a)
+				sumQ -= c.q
+				sumA += -c.a + adj
+				in -= c.a
 				out -= adj
 			case k < 8: // a sale
 				q := int64(r.Intn(4000) + 1)

@@ -102,6 +102,21 @@ func In(l Level, q, amt int64, purchase bool) (Level, int64) {
 	return l, adj
 }
 
+// Back takes q (> 0) back out at amt, what it came in at (a receipt
+// corrected, §9.3), and returns the cost adjustment that keeps the book as
+// KC3 says: at zero or below, or above zero but worth less than nothing,
+// the book is set to its quantity at the last purchase price (0 when it
+// was never bought) and the difference goes to this period's cost.
+func Back(l Level, q, amt int64) (Level, int64) {
+	l.Qty, l.Amount = l.Qty-q, l.Amount-amt
+	var adj int64
+	if l.Qty <= 0 || l.Amount < 0 {
+		adj = l.AtLast(l.Qty) - l.Amount
+	}
+	l.Amount += adj
+	return l, adj
+}
+
 // Share is k of left portions of what a line took (qty, amt) when part of
 // it is given back (KC4, sample KC-S4): in proportion, and the last of it
 // takes all that is left.
