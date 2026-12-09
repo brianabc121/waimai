@@ -297,6 +297,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/checklist3.cjs
       - name: "Staff requests (员工申请): the cook asks for two days off on the workbench; the owner sees the number on 申请审批 and sends it back asking why; the cook puts it right, the owner approves; the cook calls it off, the owner agrees and the days go back on the leave record; the order taker asks to put a missed clocking right from the back office's drawer"
         run: node -r ./e2e/patient-login.cjs e2e/request.cjs
+      - name: "Rota (排班): the owner puts people on a week with a tap, with written times and past midnight, and sends it; gives a shift up and gives it to someone; a usual week and the least people; the person sees their week and the store's on the workbench; a leave approved keeping the shift shows on the rota"
+        run: node -r ./e2e/patient-login.cjs e2e/rota.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

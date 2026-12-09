@@ -123,11 +123,13 @@ func (s *Server) decideRequest(c *gin.Context, bid int64) {
 	var in struct {
 		Action string `json:"action"`
 		Note   string `json:"note"`
+		// approving a leave: what becomes of each shift it takes (§6.4)
+		Shifts []app.ShiftChoice `json:"shifts"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	v, err := s.App.DecideRequest(c, currentUser(c), bid, id, in.Action, in.Note, time.Now())
+	v, err := s.App.DecideRequestWith(c, currentUser(c), bid, id, in.Action, in.Note, in.Shifts, time.Now())
 	answer(c, v, err)
 }
 

@@ -40,7 +40,7 @@ func (s *Server) serviceRoutes(api, auth *gin.RouterGroup) {
 	auth.POST(b+"/service-staff", s.withBranch(pSchedule, s.saveServiceStaff))
 	auth.PUT(b+"/service-staff/:sid", s.withBranch(pSchedule, s.saveServiceStaff))
 	auth.PUT(b+"/service-staff-order", s.withBranch(pSchedule, s.sortServiceStaff))
-	auth.PUT(b+"/service-staff/:sid/days/:day", s.withBranch(pSchedule, s.setStaffDay))
+	auth.PUT(b+"/service-staff/:sid/days/:day", s.withBranch(need(app.PermRotaManage), s.setStaffDay))
 	auth.GET(b+"/rooms", s.withBranch(pSvcRead, s.roomKinds))
 	auth.POST(b+"/rooms", s.withBranch(pSettings, s.saveRoomKind))
 	auth.PUT(b+"/rooms/:kid", s.withBranch(pSettings, s.saveRoomKind))

@@ -154,8 +154,8 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		EXISTS (SELECT 1 FROM chat_groups g WHERE g.branch_id = b.id AND g.status = 'active'),
 		EXISTS (SELECT 1 FROM hire_posts p WHERE p.branch_id = b.id AND p.status <> 'deleted'),
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND NOT i.archived AND i.published),
-		EXISTS (SELECT 1 FROM service_staff s JOIN staff_hours h ON h.staff_id = s.id
-			WHERE s.branch_id = b.id AND s.active AND jsonb_array_length(h.hours) > 0),
+		EXISTS (SELECT 1 FROM service_staff s JOIN rota_templates t ON t.branch_id = s.branch_id
+			AND (t.staff_id = s.id OR t.user_id = s.user_id) WHERE s.branch_id = b.id AND s.active),
 		EXISTS (SELECT 1 FROM resources r JOIN resource_kinds k ON k.id = r.kind_id WHERE r.branch_id = b.id AND r.active AND NOT k.archived),
 		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'service'),
 		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'service' AND o.service_status = 'pending'),

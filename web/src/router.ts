@@ -228,6 +228,8 @@ export const router = createRouter({
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
         // staff requests (docs/STAFF_REQUEST_DESIGN.md §10)
         { path: 'requests', component: () => import('./views/request/RequestView.vue') },
+        // the rota (docs/STAFF_REQUEST_DESIGN.md §6.2)
+        { path: 'rota', component: () => import('./views/rota/RotaView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
         { path: 'settings', component: () => import('./views/SettingsView.vue') },
         { path: 'membership', component: () => import('./views/MembershipView.vue') },
