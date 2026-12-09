@@ -7,12 +7,15 @@
 // without signal; the answers are sent when it is back (practice.ts).
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { post } from '../../api'
 import { locale, t } from '../../i18n'
 import { errText, fileUrl, watermarkBg } from '../../training'
 import { answer, loadPractice, mark, practice, practiceKept, ptx, saveAt, savedAt, type PMode, type PQuestion } from './practice'
 import './checkStrings'
 import './examStrings'
 import './reader.css'
+import './questionRun.css'
+import './examStrings3'
 
 const props = defineProps<{ mode: PMode; chapter?: string; place: 'work' | 'office'; backTo: string }>()
 const router = useRouter()
@@ -40,14 +43,18 @@ function build() {
   const p = practice.value!
   const inChapter = (q: PQuestion) => !props.chapter || q.chapter === props.chapter
   const qs = p.questions.filter(inChapter)
+  const byKeys = (keys: string[]) => keys.map(k => qs.find(q => q.key === k)).filter((q): q is PQuestion => !!q)
   list.value = props.mode === 'random' ? shuffle(qs)
+    : props.mode === 'daily' ? byKeys(p.daily?.keys ?? [])
+    : props.mode === 'hard' ? byKeys(p.hard ?? [])
     : props.mode === 'wrong' ? qs.filter(q => p.mine[q.key]?.book)
     : props.mode === 'star' ? qs.filter(q => p.mine[q.key]?.star) : qs
   idx.value = where.value ? Math.min(savedAt(where.value), Math.max(0, list.value.length - 1)) : 0
 }
 onMounted(async () => {
   try {
-    if (!practice.value) await loadPractice(locale.value)
+    // the day's three come with the questions: read afresh
+    if (!practice.value || props.mode === 'daily') await loadPractice(locale.value)
     build()
   } catch (e) { error.value = errText(e) }
 })
@@ -115,6 +122,12 @@ function again() {
   idx.value = 0
 }
 const back = () => (window.history.length > 1 ? router.back() : router.push(props.backTo))
+// the day's three done (§6.4): not again today
+async function dailyDone() {
+  const day = practice.value?.daily?.day
+  if (day) await post('/work/practice/daily/close', { day }).catch(() => undefined)
+  router.push(props.place === 'work' ? '/work' : props.backTo)
+}
 
 // reciting: swiped left and right
 let x0 = 0, y0 = 0
@@ -136,7 +149,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keys))
 
 const wm = computed(() => watermarkBg(practice.value?.watermark ?? ''))
 const cellClass = (x: PQuestion, i: number) => ({ cur: i === idx.value, right: judged[x.key] === true, wrong: judged[x.key] === false })
-const emptyText = computed(() => props.mode === 'wrong' ? t('exm.empty.wrong') : props.mode === 'star' ? t('exm.empty.star') : t('exm.empty.all'))
+const emptyText = computed(() => props.mode === 'wrong' ? t('exm.empty.wrong') : props.mode === 'star' ? t('exm.empty.star')
+  : props.mode === 'hard' ? t('exm.empty.hard') : t('exm.empty.all'))
 </script>
 
 <template>
@@ -155,9 +169,12 @@ const emptyText = computed(() => props.mode === 'wrong' ? t('exm.empty.wrong') :
     <template v-else-if="finished">
       <div class="trq-body exr-done" data-testid="run-done">
         <div class="trq-score ok"><b>{{ rightN }}/{{ Object.keys(judged).length }}</b><span>{{ t('exm.done_title') }}</span></div>
-        <p class="muted center">{{ t('exm.done_sum', { n: Object.keys(judged).length, m: rightN }) }}</p>
+        <p class="muted center">{{ mode === 'daily' ? t('exm.d.done', { m: rightN }) : t('exm.done_sum', { n: Object.keys(judged).length, m: rightN }) }}</p>
       </div>
-      <footer class="trd-foot">
+      <footer v-if="mode === 'daily'" class="trd-foot">
+        <button class="btn primary grow" data-act="daily-done" @click="dailyDone">{{ t('exm.r.done') }}</button>
+      </footer>
+      <footer v-else class="trd-foot">
         <button class="btn" data-act="run-back" @click="back">{{ t('trn.r.back') }}</button>
         <button class="btn primary grow" data-act="run-again" @click="again">{{ t('exm.again') }}</button>
       </footer>
@@ -211,35 +228,3 @@ const emptyText = computed(() => props.mode === 'wrong' ? t('exm.empty.wrong') :
     <div v-if="wm" class="trd-wm" :style="{ backgroundImage: wm }" data-testid="watermark"></div>
   </div>
 </template>
-
-<style>
-.exr-empty { padding: 48px 20px; text-align: center; }
-.exr-head { gap: 8px; align-items: center; }
-.exr-kind { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 8px; background: #e8f0fb; color: #2c5b9a; }
-.exr-kind.yesno { background: #e6f2e2; color: #2f7a2a; } .exr-kind.many { background: #efe8fb; color: #5b3a9a; }
-.exr-ch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.exr-star { border: 0; background: none; font-size: 22px; line-height: 1; color: #b9ab9b; cursor: pointer; padding: 0 4px; }
-.exr-star.on { color: #d9822b; }
-.exr-opt .box { font-weight: 700; color: var(--muted); }
-.exr-opt.on .box, .exr-opt.right .box, .exr-opt.wrong .box { color: #fff; }
-.exr-opt.right .box { background: #2f7a2a; border-color: #2f7a2a; } .exr-opt.wrong .box { background: #c0392b; border-color: #c0392b; }
-.exr-res { display: grid; gap: 8px; border-radius: 12px; padding: 12px 14px; border: 1px solid; }
-.exr-res.ok { background: #eef8ec; border-color: #bfe0b9; } .exr-res.bad { background: #fff6ea; border-color: #f2cf9e; }
-.exr-res.recite { background: #eef8ec; border-color: #bfe0b9; }
-.exr-verdict { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
-.exr-res.ok .exr-verdict b { color: #2f7a2a; } .exr-res.bad .exr-verdict b { color: #b42318; }
-.exr-verdict .small { color: #6b5a48; }
-.exr-explain { margin: 0; line-height: 1.6; color: #3a2f28; }
-.exr-explain b { color: #a15c07; margin-inline-end: 6px; }
-.exr-step { border: 0; background: none; padding: 0; text-align: start; font: inherit; font-size: 14px; color: var(--brand-dark, #a3301d); font-weight: 600; cursor: pointer; }
-.exr-cardbtn { white-space: nowrap; }
-.exr-card { display: grid; gap: 12px; max-height: 70vh; overflow: auto; }
-.exr-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 8px; }
-.exr-cells button { height: 42px; border-radius: 50%; border: 1.5px solid var(--line); background: #fff; font: inherit; font-weight: 700; cursor: pointer; }
-.exr-cells .right { background: #e6f2e2; border-color: #6dbb67; color: #2f7a2a; }
-.exr-cells .wrong { background: #fdeeec; border-color: #e48a80; color: #b42318; }
-.exr-cells .cur { outline: 2px solid var(--brand); outline-offset: 1px; }
-.exr-done { text-align: center; }
-.center { text-align: center; }
-.trd.exr.office { max-width: 760px; margin: 0 auto; }
-</style>

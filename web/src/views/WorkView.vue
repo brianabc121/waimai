@@ -18,13 +18,16 @@ import WorkRequests from './work/WorkRequests.vue'
 import MyLearning from './training/MyLearning.vue'
 import WorkRota from './work/WorkRota.vue'
 import WorkStock from './work/WorkStock.vue'
-import { get } from '../api'
+import { get, post } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
 import { duty, openAppSettings } from './work/duty'
 import { dropKept, keptShelf } from './training/offline'
 import type { TShelf } from '../training'
 import './training/dueStrings'
+import './training/examStrings2'
+import './training/examStrings3'
+import type { PDaily } from './training/practice'
 import { dropQueue } from './work/offline'
 import { dropCkQueue } from './work/ckOffline'
 import './work/strings'
@@ -88,13 +91,36 @@ const serves = ref(false), svcLeft = ref(0)
 onMounted(async () => { serves.value = !!(await get<{ staff_ids: number[] }>('/work/service-day').catch(() => null))?.staff_ids.length })
 // the musts not learned yet: a number on "学习", and on starting work a line
 // when one is due within three days (§8.1); it does not stand in the way
-const learn = reactive({ left: 0, next: null as string | null, soon: false, shut: false })
+// with the exams to take (docs/TRAINING_EXAM_DESIGN.md §9): one line for both
+const learn = reactive({ left: 0, musts: 0, exams: 0, next: null as string | null, soon: false, shut: false })
 async function loadLearn() {
   const s = await get<TShelf>(`/work/training?lang=${encodeURIComponent(locale.value)}`).catch(() => keptShelf())
-  if (s) { learn.left = s.must_left ?? 0; learn.next = s.next_due ?? null; learn.soon = !!s.due_soon }
+  if (!s) return
+  learn.musts = s.must_left ?? 0; learn.exams = s.exams_left ?? 0
+  learn.left = learn.musts + learn.exams
+  learn.soon = !!s.due_soon || !!s.exam_due_soon
+  const days = [s.next_due, s.exam_next_due].filter((d): d is string => !!d).sort()
+  learn.next = days[0] ?? null
 }
+const banner = computed(() => learn.musts && learn.exams ? t('exm.w.banner_both', { n: learn.musts, m: learn.exams, day: learnDay.value })
+  : learn.exams ? t('exm.w.banner', { m: learn.exams, day: learnDay.value }) : t('trn.must.banner', { n: learn.musts, day: learnDay.value }))
 onMounted(loadLearn)
 watch(() => duty.on, (on, was) => { if (on && was === false && duty.loaded) { learn.shut = false; void loadLearn() } })
+// the day's three questions (docs/TRAINING_EXAM_DESIGN.md §6.4): a line on
+// top once at work; no push, closed it is gone for the day
+const daily = ref<PDaily | null>(null)
+async function loadDaily() {
+  if (!duty.on) { daily.value = null; return }
+  daily.value = (await get<{ daily: PDaily | null }>('/work/practice/daily').catch(() => null))?.daily ?? null
+}
+watch(() => [duty.on, duty.loaded] as const, () => { void loadDaily() }, { immediate: true })
+function closeDaily() {
+  const d = daily.value
+  daily.value = null
+  if (d) void post('/work/practice/daily/close', { day: d.day }).catch(() => undefined)
+}
+// "我的 → 合格证": the exams of "学习"
+function certs() { sessionStorage.setItem('trn-seg', 'exam'); tab.value = 'learn' }
 // within three days of the store's today: the server says, the phone's day may not be the store's
 const dueSoon = computed(() => learn.soon)
 const learnDay = computed(() => learn.next ? learn.next.slice(5) : '')
@@ -168,8 +194,13 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
           <span>{{ ck.late ? t('dk.w.banner_late', { n: ck.left, late: ck.late }) : t('dk.w.strip', { n: ck.left }) }}</span><span class="rtl-flip">›</span></button>
       </div>
       <div v-if="tab === 'tasks' && duty.on && learn.left && dueSoon && !learn.shut" class="section" data-testid="must-banner">
-        <div class="banner warn row between wk-must"><button class="grow" @click="tab = 'learn'">📖 {{ t('trn.must.banner', { n: learn.left, day: learnDay }) }}</button>
+        <div class="banner warn row between wk-must"><button class="grow" @click="tab = 'learn'">📖 {{ banner }}</button>
           <button class="x" :aria-label="t('close')" @click="learn.shut = true">×</button></div>
+      </div>
+      <div v-if="daily && (tab === 'tasks' || (!hasTasks && tab === 'checklist'))" class="section" data-testid="daily-strip">
+        <div class="wk-daily"><router-link class="grow" to="/work/practice?mode=daily" data-act="daily-go">📝 {{ t('exm.d.strip') }}</router-link>
+          <router-link class="btn small primary" to="/work/practice?mode=daily">{{ t('exm.d.go') }}</router-link>
+          <button class="x" :aria-label="t('exm.d.close')" :title="t('exm.d.close')" data-act="daily-close" @click="closeDaily">×</button></div>
       </div>
       <MyServiceDay v-if="serves" v-show="tab === 'tasks'" @count="svcLeft = $event" />
       <div v-if="parcelPages.length" v-show="tab === 'tasks'" class="section" data-testid="work-parcel-links">
@@ -196,6 +227,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
           <div class="row between" style="align-items:flex-start"><span class="muted">{{ t('wk.posts') }}</span>
             <span style="text-align: end" data-testid="my-posts"><span v-for="p in posts" :key="p.kind + (p.station_id ?? '') + (p.custom_post_id ?? '')" class="tag" style="margin:0 0 4px 4px">{{ postName(p) }}</span></span></div>
         </div>
+        <button class="card row between wk-certs" data-testid="my-certs" @click="certs"><span>🏅 {{ t('exm.my.certs') }}</span><span class="rtl-flip muted">›</span></button>
         <MyShifts />
         <MyCommission v-if="serves" />
         <div class="card stack">
@@ -289,6 +321,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 .wk .seg button.on { background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
 .wk-must { gap: 8px; align-items: center; } .wk-must button { border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; padding: 0; }
 .wk-must .x { font-size: 18px; padding: 0 4px; opacity: .7; }
+.wk-daily { display: flex; align-items: center; gap: 8px; background: #eef4fc; border: 1px solid #c9daf3; border-radius: 12px; padding: 8px 10px; }
+.wk-daily a.grow { color: #1f4f8f; font-weight: 600; text-decoration: none; }
+.wk-daily .x { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; padding: 0 4px; }
+.wk-certs { width: 100%; font: inherit; text-align: start; cursor: pointer; border: 1px solid var(--line); }
 .wk .duty { display: grid; gap: 6px; border-inline-start: 4px solid var(--line); } .wk .duty.on { border-inline-start-color: var(--ok); }
 .wk .cash input { font-size: 26px; font-weight: 700; border: 2px solid var(--brand); }
 .parcel-links { display: grid; gap: 8px; }

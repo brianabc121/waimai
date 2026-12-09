@@ -82,6 +82,8 @@ var uploadKinds = map[string]uploadKind{
 	// the photos of a waste (docs/INVENTORY_DESIGN.md §11): from the back
 	// office (a ticket of the store) or the workbench
 	"stock_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff", "rider"}, false},
+	// a receipt with an expense claim (§7.2): the photo is a must
+	"staff_receipt": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
 	// the pictures of the news: covers, pictures of the text, editors' own
 	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
 	// editors ("editor") put them
@@ -699,6 +701,7 @@ var objectRefs = [][2]string{
 	{"checklist_refs", "object"},
 	{"staff_request_files", "object"},
 	{"stock_photos", "object"},
+	{"staff_receipts", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

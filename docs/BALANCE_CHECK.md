@@ -40,7 +40,8 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 退款余额、储值的流程和算法 | `wallet_test.go`、`stored_test.go`、`wallet_hardening_test.go`、`voids_test.go` | 第 4 节 W-S、SV-S 样例；第 3 节每个场景；改坏数据能被检查抓到；数据库拒绝绕路改账 |
 | 全账本检查 | `wallet_check.go` 的 `CheckWallet`，在 `zz_pricecheck_test.go` 最后跑 | app 包所有测试留下的整本账满足 W1–W20 |
 | 逐单检查 | `money_check.go` 调 `checkOrderCredit` | 每个 `checked(t, …)` 都验这张单的 W3–W13 |
-| 接口 | `internal/httpapi/wallet_test.go`、`me_test.go` | 流水、日终试算、权限、幂等键 |
+| 员工往来 | `internal/app/staff_money_test.go` | 第 4 节 B-S24–B-S26 逐分相等；改坏付款记录、报销金额能被 W28–W31 抓到（`TestStaffMoneyCheckCatchesTampering`） |
+| 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
 
@@ -88,6 +89,10 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `store_pack_clawback` | 门店 × 币种 | ≥ 0 | 退卡时扣回的（顾客原因要扣回已享的次卡优惠） |
 | `store_pack_forfeit` | 门店 × 币种 | ≥ 0 | 课包违约收入：课程迟取消、缺课扣掉的那次课的本金（服务第四批，W25）；撤销缺课时退回 |
 | `store_claim` | 门店 × 币种 | ≤ 0 | 集运理赔赔进顾客退款余额的累计，减去之后改成现金给的（快递集运第三批，W26、W27） |
+| `staff_due` | 员工 × 门店 × 币种 | 任意 | 员工往来（docs/STAFF_REQUEST_DESIGN.md 第 7.5 节）：正 = 店里欠员工（报销还没付），负 = 员工欠店里（借钱没还）。账户带 `staff_user_id`，没有 `customer_id`；不算顾客账户，所以可以是负数（W28） |
+| `store_staff_cash` | 门店 × 币种 | 任意 | 钱箱现金和员工之间：从钱箱付给员工 +，员工交回钱箱 −（W29；对账和交班点钞的“付给员工”“员工交回”，PRICING_CHECK.md 规则 P7） |
+| `store_staff_bank` | 门店 × 币种 | 任意 | 钱箱以外（转账、店主自己掏钱付的）：付给员工 +，员工转账交回 −（W29） |
+| `store_staff_cost` | 门店 × 币种 | ≤ 0 | 员工垫付后报销的店铺费用：批准的报销（W30） |
 | `platform_balance` | 顾客 × 币种（不属于门店） | ≥ 0 | 平台余额（已关闭，只剩老数据） |
 | `platform_bonus` | 顾客 × 币种 | ≥ 0 | 平台奖励金（同上） |
 | `platform_issued` | 平台 × 币种 | ≤ 0 | 平台发出去的余额和奖励金 |
@@ -120,6 +125,11 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `pack_unforfeit` | 店里撤销缺课，扣的那次退回 | 上面反过来：次卡本金 +p，`store_pack_forfeit` −p；卡的次数 +1 |
 | `claim_credit` | 集运理赔赔进顾客在这家店的退款余额（快递集运第三批，docs/PARCEL_DESIGN.md 第 5.7 节；固定幂等键 `claim_credit:赔付单号`，“赔付”按钮另带 `Idempotency-Key`） | 退款余额 +x，`store_claim` −x |
 | `claim_revoke` | 赔进余额的那份，顾客要现金：从余额扣回，店里从钱箱付（对账“赔付支出”里的“余额改现金”，进钱箱应有的现金 `claims_out`）；“改成现金”按钮带 `Idempotency-Key` | 退款余额 −y，`store_claim` +y；y ≤ 赔付金额 − 已改现金的 |
+| `staff_advance` | 借钱付给员工（员工申请第三批上；固定幂等键 `staff_advance:付款记录号`，“付款”按钮另带 `Idempotency-Key`） | `staff_due` −x；钱箱现金付的 `store_staff_cash` +x，转账或店主自己付的 `store_staff_bank` +x |
+| `staff_expense` | 报销批准：批准的收据合计 x 算店里的费用，店里欠员工 x（幂等键 `staff_expense:申请号`；员工欠着店里钱时就是“冲借款”，不另开单） | `staff_due` +x，`store_staff_cost` −x |
+| `staff_pay` | 付给员工：报销款，或店里欠他的（不经过申请时最多付到 `staff_due`；按报销单付时最多付到批准金额 − 已付，员工欠着钱也可以选付现金）；幂等键 `staff_pay:付款记录号` | `staff_due` −x；`store_staff_cash` 或 `store_staff_bank` +x |
+| `staff_receive` | 员工交回（还借款）：最多交到他欠的；幂等键 `staff_receive:付款记录号` | `staff_due` +x；`store_staff_cash` 或 `store_staff_bank` −x |
+| `staff_reverse` | 员工点“没收到”后，付款的人撤销那笔付款（`reverses` 指向原凭证，幂等键 `staff_reverse:move:付款记录号`）；钱箱现金在撤销那一刻回到钱箱 | 原凭证反过来：`staff_due` +x，原来那一边 −x |
 | `reclass` | 只在迁移 00085 用过：把老账按新科目重分类 | 只动门店自己的账户，顾客余额不变 |
 | `platform_adjust` | 平台后台调整平台余额/奖励金 | 平台余额或奖励金 ±x，`platform_issued` ∓x |
 
@@ -146,7 +156,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -178,6 +188,11 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W25 | 课包扣次：每次扣次的 `pack_forfeit` 凭证从这位顾客这家店的次卡本金扣的 = 记进 `store_pack_forfeit` 的 = 扣次记录的本金；退回的那次 `pack_unforfeit` 凭证反过来相等；没退回的扣次，它的名额现在是“迟取消”（扣次原因 `late_cancel`）或“缺课”（`no_show`）；每家店每个币种的 `store_pack_forfeit` 余额 = 没退回的扣次本金之和（`TestClassForfeitCheckCatchesTampering` 改坏数据能抓到） | 全账本（`checkPacks`） |
 | W26 | 集运理赔：每张“赔进余额”的赔付单（`parcel_claims` 状态 paid、方式 balance）正好一张 `claim_credit` 凭证（幂等键 `claim_credit:赔付单号`），从这家店的 `store_claim` 记到这位顾客这家店的退款余额，金额 = 赔付金额；其他赔付单（线下赔、不赔、撤回、处理中）没有 `claim_credit`；每笔“改成现金”（`parcel_claim_revokes`）一张 `claim_revoke`，从余额扣的 = 记录的金额，合计 = 赔付单的“已改现金”且 ≤ 赔付金额；账本上没有挂不到赔付单的 `claim_credit`、`claim_revoke`。赔付不动订单的应付、费用行和退款记录（丢件另外按现有退款退钱） | 全账本（`checkClaims`） |
 | W27 | 每家店每个币种 `store_claim` 余额 = −(赔进余额的 − 改成现金的)，和赔付单表对得上 | 全账本（`checkClaims`） |
+| W28 | 员工往来：每个员工在每家店每种币种的 `staff_due` = 批准的报销之和 − 付给他的（借钱付出、报销付款，撤销了的不算）+ 他交回的；和申请表、付款记录表（`staff_money_moves`）对得上 | 全账本（`checkStaffMoney`） |
+| W29 | 门店那一边：`store_staff_cash` = 钱箱现金付出的 − 现金交回的，`store_staff_bank` = 转账和店主自己付出的 − 转账交回的（都不含撤销了的） | 全账本（`checkStaffMoney`） |
+| W30 | 每家店 `store_staff_cost` = −批准的报销之和，且 ≤ 0；每张批准的报销单金额 = 批准的收据之和，正好一张 `staff_expense`（幂等键 `staff_expense:申请号`），员工那一行 = 金额；没批准的报销单没有凭证 | 全账本（`checkStaffMoney`） |
+| W31 | 每笔付款记录正好一张自己种类的凭证（`staff_advance` / `staff_pay` / `staff_receive`），员工那一行 = ∓金额、门店那一行在它的方式对应的账户上；撤销了的再有一张 `staff_reverse` 冲回原凭证；账本上没有挂不到付款记录或报销单的员工凭证；员工凭证里没有别的种类（不收利息、手续费） | 全账本（`checkStaffMoney`） |
+| W32 | 按申请付的钱：只付给批准了的单、只付给申请人本人、合计不超过批准金额；借钱单只用 `staff_advance`，报销单只用 `staff_pay`，交回不挂申请 | 全账本（`checkStaffMoney`） |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -452,6 +467,48 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 
 - 点“没收到”后：这张单用余额付的、本金、赠送都是 **0**（W4、W11），应付回到 **1,440.00**，那张券回到“未使用”，活动的名额放回（用过 0 次）；改之前券和余额都留在这张没付的单上，顾客再付会被拒“已经付过”，店员的收款区也不显示
 - 最后：顾客 0；门店 −1,000.00 − 200.00 + 1,200.00 = **0**（W15）；另一张 50.00 券还在顾客手里。最后 `walletClean` 全过
+
+### B-S24 小林借钱、报销冲借款、交回现金（`TestBalanceSampleStaffAdvance`，规则 W15、W28–W31；PRICING_CHECK.md 规则 P7；docs/STAFF_REQUEST_DESIGN.md 第 16.4 节 YG-S1 去掉罚款和月结，那两样在后面的批次）
+
+店主设“每人最多同时欠 2,500.00”。小林借 2,000.00，店主批（经理批不了）；经理从钱箱付。
+
+| 步骤 | 凭证 | 小林 `staff_due` | `store_staff_cash` | `store_staff_cost` |
+|---|---|---|---|---|
+| 借钱付出（同一个 `Idempotency-Key` 点两次只记一次；再付 0.01 拒“超过要付的”） | `staff_advance` 2,000.00 | −2,000.00 | +2,000.00 | 0 |
+| 再借 600.00：欠的 2,000.00 + 600.00 = 2,600.00 > 2,500.00，拒（`ADVANCE_CAP`） | — | −2,000.00 | +2,000.00 | 0 |
+| 报销 230.00 + 120.00（照片没传齐不能批），经理批 | `staff_expense` 350.00 | **−1,650.00** | +2,000.00 | −350.00 |
+| 交回 1,700.00 拒（他只欠 1,650.00）；交回 850.00 现金 | `staff_receive` 850.00 | **−800.00** | **+1,150.00** | −350.00 |
+
+- 报销单“待付”0（冲借款，不用付现金），“最多可付”350.00；往来账：小林欠 800.00，店里一共被欠 800.00
+- 门店 1,150.00 − 350.00 = **800.00** = −小林（W15）；当天对账：付给员工 2,000.00、员工交回 850.00，钱箱应有少 **1,150.00**
+- 小林自己的往来：三笔，最新一笔交回后余额 −800.00，最早一笔是借钱单号；最后 `walletClean` 全过
+
+### B-S25 阿成报销三张收据、超金额线店主再批、没收到撤销、改转账（`TestBalanceSampleStaffClaim`，规则 W28–W32）
+
+报销金额线默认 1,000.00。阿成报销 800.00 + 450.00 + 300.00 = 1,550.00；300.00 那张和小林早先一张同金额、同日期、同店（店名大小写不同）、同照片，单子上标“可能重复”。
+
+| 步骤 | 凭证 | 阿成 `staff_due` | `store_staff_cash` | `store_staff_bank` | `store_staff_cost` |
+|---|---|---|---|---|---|
+| 经理驳回 300.00 那张（要写原因）、批 1,250.00：超 1,000.00，转给店主，**不记账** | — | 0 | 0 | 0 | 0 |
+| 店主批 | `staff_expense` 1,250.00 | +1,250.00 | 0 | 0 | −1,250.00 |
+| 经理从钱箱付 1,250.00 | `staff_pay` 1,250.00 | 0 | +1,250.00 | 0 | −1,250.00 |
+| 阿成点“没收到”，经理撤销（阿成自己撤不了；撤两次只记一次） | `staff_reverse` 1,250.00 | +1,250.00 | **0** | 0 | −1,250.00 |
+| 转账付 1,250.00，阿成点“收到了” | `staff_pay` 1,250.00 | **0** | 0 | **+1,250.00** | **−1,250.00** |
+
+- 门店 0 + 1,250.00 − 1,250.00 = 0 = −阿成；小林那张 300.00 还在等批，不记账
+- 当天对账“员工往来”：2 笔，钱箱付出 1,250.00、撤销回到钱箱 1,250.00、转账付出 1,250.00；钱箱应有不变（付给员工净额 0）
+
+### B-S26 欠着钱也付现金、批了没付的借钱撤销（`TestBalanceSampleStaffClaimPaidAnyway`，规则 W28–W32）
+
+| 步骤 | 凭证 | 小林 `staff_due` | `store_staff_bank` | `store_staff_cash` | `store_staff_cost` |
+|---|---|---|---|---|---|
+| 借 1,000.00，店主自己掏钱付 | `staff_advance` 1,000.00 | −1,000.00 | +1,000.00 | 0 | 0 |
+| 报销 200.00 批准（待付 0，最多可付 200.00） | `staff_expense` 200.00 | −800.00 | +1,000.00 | 0 | −200.00 |
+| 不挂单子付 200.00：拒（店里不欠他） | — | −800.00 | | | |
+| 按报销单从钱箱付 200.00（批的人选“付现金”） | `staff_pay` 200.00 | **−1,000.00** | +1,000.00 | **+200.00** | −200.00 |
+| 再借 500.00 店主批了没付，撤销：没有凭证；已付过的那张借钱单撤销被拒 | — | −1,000.00 | | | |
+
+- 门店 1,000.00 + 200.00 − 200.00 = **1,000.00** = −小林
 
 ## 5. 运行时的保护（不靠测试也成立的）
 
