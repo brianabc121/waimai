@@ -23,6 +23,9 @@ func (s *Server) trainingExamRoutes(auth *gin.RouterGroup) {
 	auth.GET("/work/practice", h.practice)
 	auth.POST("/work/practice/answers", h.practiceAnswers)
 	auth.POST("/work/practice/mark", h.practiceMark)
+	auth.GET("/work/practice/daily", h.daily)
+	auth.POST("/work/practice/daily/close", h.closeDaily)
+	auth.POST("/work/practice/mock", h.saveMock)
 
 	// the exams (second batch, §7, §8)
 	auth.GET(b+"/exams", h.exams)
@@ -156,14 +159,14 @@ func (h trainingHandlers) myExams(c *gin.Context) {
 
 func (h trainingHandlers) startExam(c *gin.Context) {
 	if id, ok := idParam(c, "id"); ok {
-		out, err := h.s.App.StartExam(c, currentUser(c), id, c.Query("lang"))
+		out, err := h.s.App.StartExamOn(c, currentUser(c), id, c.Query("lang"), c.Query("device"))
 		reply(c, out, err)
 	}
 }
 
 func (h trainingHandlers) examTry(c *gin.Context) {
 	if id, ok := idParam(c, "id"); ok {
-		out, err := h.s.App.ExamTry(c, currentUser(c), id, c.Query("lang"))
+		out, err := h.s.App.ExamTryOn(c, currentUser(c), id, c.Query("lang"), c.Query("device"))
 		reply(c, out, err)
 	}
 }
@@ -243,10 +246,46 @@ func (h trainingHandlers) practiceSettings(c *gin.Context) {
 		return
 	}
 	var in struct {
-		WrongClear int `json:"wrong_clear"`
+		WrongClear *int  `json:"wrong_clear"`
+		Daily      *bool `json:"daily"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if in.WrongClear != nil {
+		if err := h.s.App.SetWrongClear(c, currentUser(c), bid, *in.WrongClear); err != nil {
+			reply(c, nil, err)
+			return
+		}
+	}
+	if in.Daily != nil {
+		if err := h.s.App.SetPracticeDaily(c, currentUser(c), bid, *in.Daily); err != nil {
+			reply(c, nil, err)
+			return
+		}
+	}
+	reply(c, gin.H{"wrong_clear": in.WrongClear, "daily": in.Daily}, nil)
+}
+
+func (h trainingHandlers) daily(c *gin.Context) {
+	d, err := h.s.App.DailyOf(c, currentUser(c))
+	reply(c, gin.H{"daily": d}, err)
+}
+
+func (h trainingHandlers) closeDaily(c *gin.Context) {
+	var in struct {
+		Day string `json:"day"`
 	}
 	if bind(c, &in) {
-		reply(c, gin.H{"wrong_clear": in.WrongClear}, h.s.App.SetWrongClear(c, currentUser(c), bid, in.WrongClear))
+		reply(c, gin.H{"ok": true}, h.s.App.CloseDaily(c, currentUser(c), in.Day))
+	}
+}
+
+func (h trainingHandlers) saveMock(c *gin.Context) {
+	var in app.MockInput
+	if bind(c, &in) {
+		out, err := h.s.App.SaveMock(c, currentUser(c), in)
+		reply(c, out, err)
 	}
 }
 

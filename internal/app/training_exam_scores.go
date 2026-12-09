@@ -29,6 +29,8 @@ type ExamCell struct {
 	Expired bool    `json:"expired"`
 	Soon    bool    `json:"soon"` // a pass that runs out within 14 days
 	Nudged  bool    `json:"nudged"`
+	Renew   bool    `json:"renew"` // asked again: valid_to is the pass held so far
+	Flag    bool    `json:"flag"`  // a try left the page more than 3 times (§10)
 }
 
 // ExamColumn is an exam of the table.
@@ -49,6 +51,8 @@ type ExamPractice struct {
 	Days     int  `json:"days"`
 	Answered int  `json:"answered"`
 	Rate     *int `json:"rate"`
+	Mocks    int  `json:"mocks"`     // mock exams done
+	MockBest *int `json:"mock_best"` // their best score
 }
 
 // ExamScoreRow is a person of the table.
@@ -126,11 +130,13 @@ func (a *App) ExamScoreTable(ctx context.Context, u *User, branchID int64) (*Exa
 			t.passed_at IS NOT NULL, to_char(t.due_on, 'YYYY-MM-DD'), coalesce(t.due_on < (now() AT TIME ZONE b.timezone)::date, false),
 			to_char(t.valid_to, 'YYYY-MM-DD'), coalesce(t.valid_to < (now() AT TIME ZONE b.timezone)::date, false),
 			coalesce(t.valid_to <= (now() AT TIME ZONE b.timezone)::date + $3::int, false),
-			t.nudged_on IS NOT DISTINCT FROM (now() AT TIME ZONE b.timezone)::date
+			t.nudged_on IS NOT DISTINCT FROM (now() AT TIME ZONE b.timezone)::date,
+			to_char(t.kept_to, 'YYYY-MM-DD'), coalesce(t.kept_to < (now() AT TIME ZONE b.timezone)::date, false),
+			EXISTS (SELECT 1 FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id AND x.leaves > $4::int)
 		FROM training_exam_takers t JOIN training_exams e ON e.id = t.exam_id JOIN branches b ON b.id = t.branch_id
 		WHERE t.branch_id = $1 AND t.user_id = ANY($2) AND e.deleted_at IS NULL AND e.status <> 'draft'
 			AND (t.active OR t.best IS NOT NULL)
-		ORDER BY e.status = 'ended', e.published_at, e.id`, branchID, ids, examCertSoon)
+		ORDER BY e.status = 'ended', e.published_at, e.id`, branchID, ids, examCertSoon, examLeavesFlag)
 	if err != nil {
 		return nil, err
 	}
@@ -140,9 +146,10 @@ func (a *App) ExamScoreTable(ctx context.Context, u *User, branchID int64) (*Exa
 		var c ExamColumn
 		var user int64
 		var cell ExamCell
-		var open, passed bool
+		var open, passed, keptGone bool
+		var keptTo *string
 		if err := rows.Scan(&c.ID, &c.Title, &c.Pass, &c.Status, &user, &cell.Active, &cell.Best, &cell.Round, &cell.Left, &cell.Tries, &open, &passed,
-			&cell.DueOn, &cell.Overdue, &cell.ValidTo, &cell.Expired, &cell.Soon, &cell.Nudged); err != nil {
+			&cell.DueOn, &cell.Overdue, &cell.ValidTo, &cell.Expired, &cell.Soon, &cell.Nudged, &keptTo, &keptGone, &cell.Flag); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -167,6 +174,10 @@ func (a *App) ExamScoreTable(ctx context.Context, u *User, branchID int64) (*Exa
 		}
 		if !passed {
 			cell.Soon, cell.Expired = false, false
+		}
+		// asked again before the pass runs out (§7.3): the pass held so far
+		if keptTo != nil && (cell.State == "new" || cell.State == "tried") {
+			cell.Renew, cell.ValidTo, cell.Soon, cell.Expired = true, keptTo, !keptGone, keptGone
 		}
 		if cell.Active {
 			e.Takers++
@@ -215,6 +226,16 @@ func (a *App) ExamScoreTable(ctx context.Context, u *User, branchID int64) (*Exa
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// mock exams over 30 days: how many, the best (§6.5)
+	mocks, err := mockSums(ctx, a.DB, s.merchant, ids)
+	if err != nil {
+		return nil, err
+	}
+	for user, m := range mocks {
+		people[at[user]].Practice.Mocks = m[0]
+		best := m[1]
+		people[at[user]].Practice.MockBest = &best
+	}
 	out.People = people
 	return out, nil
 }
@@ -252,7 +273,7 @@ func (a *App) ExamPersonOf(ctx context.Context, u *User, branchID, examID, userI
 		}
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT id, round, started_at, submitted_at, total, rights, score, passed FROM training_exam_tries
+	rows, err := a.DB.Query(ctx, `SELECT id, round, started_at, submitted_at, total, rights, score, passed, leaves FROM training_exam_tries
 		WHERE exam_id = $1 AND user_id = $2 ORDER BY started_at DESC`, examID, userID)
 	if err != nil {
 		return nil, err
@@ -260,7 +281,7 @@ func (a *App) ExamPersonOf(ctx context.Context, u *User, branchID, examID, userI
 	defer rows.Close()
 	for rows.Next() {
 		var t ExamTryRow
-		if err := rows.Scan(&t.ID, &t.Round, &t.StartedAt, &t.SubmittedAt, &t.Total, &t.Rights, &t.Score, &t.Passed); err != nil {
+		if err := rows.Scan(&t.ID, &t.Round, &t.StartedAt, &t.SubmittedAt, &t.Total, &t.Rights, &t.Score, &t.Passed, &t.Leaves); err != nil {
 			return nil, err
 		}
 		if t.SubmittedAt != nil {
