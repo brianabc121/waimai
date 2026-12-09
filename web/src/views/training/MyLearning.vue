@@ -5,7 +5,8 @@
 // this person's check (a trainer's, §6.7); then the important updates to read
 // again (§6.8); then all. Each shows how far the person got; opening one goes
 // to the reader. On the workbench the list and the musts are kept on the
-// phone for when there is no signal (§8.5).
+// phone for when there is no signal (§8.5). Above it: 手册 | 练习, practice
+// being the question bank's (docs/TRAINING_EXAM_DESIGN.md §6.1).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { get } from '../../api'
@@ -13,6 +14,8 @@ import { locale, t } from '../../i18n'
 import { session } from '../../session'
 import { errText, fileUrl, type TShelf, type TShelfItem } from '../../training'
 import SignoffList from './SignoffList.vue'
+import PracticeHome from './PracticeHome.vue'
+import './examStrings'
 import './itemStrings'
 import './dueStrings'
 import './checkStrings'
@@ -24,6 +27,10 @@ const router = useRouter()
 const shelf = ref<TShelf | null>(null)
 const error = ref(''), kept = ref(false)
 const q = ref(''), cat = ref<number | 'goods' | null>(null)
+// 手册 | 练习, kept while the page is open (coming back from a question)
+type Seg = 'manuals' | 'practice'
+const seg = ref<Seg>(sessionStorage.getItem('trn-seg') === 'practice' ? 'practice' : 'manuals')
+watch(seg, v => sessionStorage.setItem('trn-seg', v))
 
 async function load() {
   const work = props.mode === 'work'
@@ -87,7 +94,12 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
 
 <template>
   <div class="trl" :class="mode" data-testid="my-learning">
-    <div v-if="error" class="banner bad">{{ error }}</div>
+    <div class="trl-seg" role="tablist">
+      <button type="button" :class="{ on: seg === 'manuals' }" data-testid="seg-manuals" @click="seg = 'manuals'">{{ t('exm.seg.manuals') }}</button>
+      <button type="button" :class="{ on: seg === 'practice' }" data-testid="seg-practice" @click="seg = 'practice'">{{ t('exm.seg.practice') }}</button>
+    </div>
+    <PracticeHome v-if="seg === 'practice'" :place="mode" />
+    <div v-else-if="error" class="banner bad">{{ error }}</div>
     <template v-else-if="shelf">
       <div v-if="kept" class="banner info small" data-testid="learning-kept">{{ t('trn.my.offline') }}</div>
       <template v-if="musts.length">
@@ -148,6 +160,9 @@ function open(m: TShelfItem) { router.push(props.mode === 'work' ? `/work/traini
 
 <style>
 .trl { display: grid; gap: 10px; }
+.trl-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+.trl-seg button { border: 0; background: none; border-radius: 9px; padding: 9px 4px; font: inherit; font-size: 15px; color: var(--muted); cursor: pointer; }
+.trl-seg button.on { background: var(--brand); color: #fff; font-weight: 700; }
 .trl-empty { text-align: center; padding: 36px 12px; }
 .trl-q { width: 100%; }
 .trl-cats { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }

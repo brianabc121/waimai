@@ -224,6 +224,9 @@ export const router = createRouter({
           props: r => ({ id: Number(r.params.id), mode: 'preview', backTo: '/merchant/training', version: Number(r.query.version) || 0 }) },
         { path: 'training/read/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'),
           props: r => ({ id: Number(r.params.id), mode: 'office', backTo: '/merchant/training?tab=mine' }) },
+        // practice (docs/TRAINING_EXAM_DESIGN.md §6)
+        { path: 'training/practice', component: () => import('./views/training/QuestionRun.vue'),
+          props: r => ({ mode: String(r.query.mode || 'order'), chapter: r.query.chapter ? String(r.query.chapter) : undefined, place: 'office', backTo: '/merchant/training?tab=mine' }) },
         // daily checklists (docs/CHECKLIST_DESIGN.md §9)
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
         // staff requests (docs/STAFF_REQUEST_DESIGN.md §10)
@@ -242,6 +245,8 @@ export const router = createRouter({
     { path: '/work/parcel/:page(desk|pack|batches|arrivals)', component: () => import('./views/parcel/WorkParcel.vue'), meta: { staff: true }, props: true },
     { path: '/work/training/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'), meta: { staff: true },
       props: r => ({ id: Number(r.params.id), mode: 'work', backTo: '/work?tab=learn' }) },
+    { path: '/work/practice', component: () => import('./views/training/QuestionRun.vue'), meta: { staff: true },
+      props: r => ({ mode: String(r.query.mode || 'order'), chapter: r.query.chapter ? String(r.query.chapter) : undefined, place: 'work', backTo: '/work?tab=learn' }) },
     { path: '/work/chat/:order', component: () => import('./views/chat/RiderChat.vue'), meta: { staff: true }, props: r => ({ order: String(r.params.order), side: 'rider' }) },
     { path: '/rider', redirect: '/work' },
     {

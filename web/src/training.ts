@@ -3,7 +3,7 @@
 // answers, the ways to its files, uploads and the texts.
 import { ApiError } from './api'
 import { sendFile } from './directUpload'
-import { extend, t } from './i18n'
+import { extend, intlTag, t } from './i18n'
 
 export type MediaKind = 'image' | 'gif' | 'video' | 'page' | 'pdf' | 'pair'
 // a pair: file is the right way, wrong the wrong one; a video may show a part
@@ -40,7 +40,11 @@ export interface TAIState { on: boolean; left: number; pdf: boolean; pdfs: { id:
 export interface TPlatformTemplate { id: number; title: string; icon: string; summary: string; steps: string[] }
 // a quiz (§6.6): one answer, several, or yes (0) or no (1)
 export type QKind = 'one' | 'many' | 'yesno'
-export interface TQuestion { id: number; kind: QKind; text: string; picture?: number; options?: string[]; answer: number[] }
+export interface TQuestion {
+  id: number; kind: QKind; text: string; picture?: number; options?: string[]; answer: number[]
+  // told after it is answered in practice, and the step of the manual that tells it (docs/TRAINING_EXAM_DESIGN.md §5.2)
+  explain?: string; step?: number
+}
 export interface TQuiz { pass: number; questions: TQuestion[] }
 export interface TQuestionRead { id: number; kind: QKind; text: string; picture?: number; options?: string[]; many?: number }
 export interface TQuizRead { pass: number; questions: TQuestionRead[] }
@@ -66,6 +70,7 @@ export interface TLibrary {
   manuals: TListItem[]; categories: TCategory[]; usage: TUsage; watermark: boolean; trash: number; targets: TTarget[]; owner: boolean
   stores: { id: number; name: string }[]
   signoffs: number // waiting for a check here; -1: the person does not check
+  wrong_clear: number // right answers in a row that take a question out of the wrong book (docs/TRAINING_EXAM_DESIGN.md §8.3)
 }
 export interface TProgress {
   version: number; seen: number[] | null; at_step: number | null; watched: Record<string, [number, number][]> | null
@@ -179,6 +184,16 @@ export function sizeText(n: number): string {
   return Math.max(1, Math.round(n / 1024)) + ' KB'
 }
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+// watermarkBg is the faint watermark across a page: the reader's name and
+// phone, and the day (§13), as a background picture.
+export function watermarkBg(who: string): string {
+  if (!who) return ''
+  const text = `${who} · ${new Date().toLocaleDateString(intlTag())}`
+    .replace(/[<&>"']/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="280" height="170"><text x="16" y="100" transform="rotate(-24 140 85)" fill="rgba(60,40,30,0.10)" font-size="15" font-family="sans-serif">${text}</text></svg>`
+  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`
+}
 
 // A step's texts in the reader's language, or as written.
 export function trText(r: TRead, key: string, orig: string | undefined, original: boolean): string {
