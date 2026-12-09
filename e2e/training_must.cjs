@@ -139,9 +139,14 @@ await cook.waitForSelector('.trd-step[data-step="2"]')
 await cook.waitForTimeout(400)
 await cook.click('[data-act=done]')
 await cook.waitForSelector(tid('learned'))
+// back on the workbench the page comes before its shelf (an empty list has
+// no must either): wait for the shelf, then for 学习's number to settle
+const shelfBack = cook.waitForResponse(r => r.url().includes('/api/v1/work/training?') && r.request().method() === 'GET')
 await cook.click('[data-act=back]')
+await shelfBack
 await cook.waitForSelector(tid('my-learning'))
 await cook.waitForSelector(`${tid('learning-must')}[data-id="${id}"]`, { state: 'detached' })
+await cook.waitForFunction(n => { const e = document.querySelector('[data-testid=tab-learn] em'); return (e ? Number(e.textContent) : 0) === n }, left - 1, { timeout: 10000 }).catch(() => {})
 const after = await cook.locator(`${tid('tab-learn')} em`).count() ? Number(await cook.locator(`${tid('tab-learn')} em`).innerText()) : 0
 if (after !== left - 1) throw new Error(`one must fewer: ${left} → ${after}`)
 step('kitchen1 learns it: off the musts, 学习 counts one fewer')
