@@ -89,6 +89,8 @@ export interface TShelfItem {
 export interface TShelf {
   manuals: TShelfItem[]; categories: { id: number; name: string; name_tr?: string }[]
   must_left: number; next_due: string | null; due_soon?: boolean
+  // the exams to take now (docs/TRAINING_EXAM_DESIGN.md §9)
+  exams_left?: number; exam_next_due?: string | null; exam_due_soon?: boolean
 }
 // the store's "学习进度" (§6.4)
 export interface TCell {

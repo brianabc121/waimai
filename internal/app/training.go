@@ -1572,7 +1572,10 @@ func (a *App) TrainingClean(ctx context.Context) (int, error) {
 			WHERE q->>'picture' IS NOT NULL
 			UNION
 			-- the pictures of the question bank's own (docs/TRAINING_EXAM_DESIGN.md §5)
-			SELECT picture FROM training_bank_questions WHERE picture IS NOT NULL)
+			SELECT picture FROM training_bank_questions WHERE picture IS NOT NULL
+			UNION
+			-- and of the questions as exams asked them (§7.4)
+			SELECT (q->>'picture')::bigint FROM training_exam_tries x, jsonb_array_elements(x.paper) q WHERE q->>'picture' IS NOT NULL)
 		DELETE FROM training_files f WHERE f.parent_id IS NULL AND f.created_at < now() - interval '1 day'
 			AND NOT EXISTS (SELECT 1 FROM used WHERE used.id = f.id)
 			AND NOT EXISTS (SELECT 1 FROM training_files c JOIN used ON used.id = c.id WHERE c.parent_id = f.id)`)

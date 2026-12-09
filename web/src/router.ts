@@ -227,6 +227,13 @@ export const router = createRouter({
         // practice (docs/TRAINING_EXAM_DESIGN.md §6)
         { path: 'training/practice', component: () => import('./views/training/QuestionRun.vue'),
           props: r => ({ mode: String(r.query.mode || 'order'), chapter: r.query.chapter ? String(r.query.chapter) : undefined, place: 'office', backTo: '/merchant/training?tab=mine' }) },
+        // exams (docs/TRAINING_EXAM_DESIGN.md §7)
+        { path: 'training/exams/new', component: () => import('./views/training/ExamEditor.vue'), props: { id: 0 } },
+        { path: 'training/exams/:id(\\d+)', component: () => import('./views/training/ExamEditor.vue'), props: r => ({ id: Number(r.params.id) }) },
+        { path: 'training/exam/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'),
+          props: r => ({ exam: Number(r.params.id), place: 'office', backTo: '/merchant/training?tab=mine' }) },
+        { path: 'training/exam-try/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'),
+          props: r => ({ tryId: Number(r.params.id), place: 'office', backTo: '/merchant/training?tab=mine' }) },
         // daily checklists (docs/CHECKLIST_DESIGN.md §9)
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
         // the store's stock (docs/INVENTORY_DESIGN.md §5)
@@ -250,6 +257,10 @@ export const router = createRouter({
       props: r => ({ id: Number(r.params.id), mode: 'work', backTo: '/work?tab=learn' }) },
     { path: '/work/practice', component: () => import('./views/training/QuestionRun.vue'), meta: { staff: true },
       props: r => ({ mode: String(r.query.mode || 'order'), chapter: r.query.chapter ? String(r.query.chapter) : undefined, place: 'work', backTo: '/work?tab=learn' }) },
+    { path: '/work/exam/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'), meta: { staff: true },
+      props: r => ({ exam: Number(r.params.id), place: 'work', backTo: '/work?tab=learn&seg=exam' }) },
+    { path: '/work/exam-try/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'), meta: { staff: true },
+      props: r => ({ tryId: Number(r.params.id), place: 'work', backTo: '/work?tab=learn&seg=exam' }) },
     { path: '/work/chat/:order', component: () => import('./views/chat/RiderChat.vue'), meta: { staff: true }, props: r => ({ order: String(r.params.order), side: 'rider' }) },
     { path: '/rider', redirect: '/work' },
     {
