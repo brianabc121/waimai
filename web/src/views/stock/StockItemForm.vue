@@ -6,6 +6,7 @@ import { computed, reactive, ref } from 'vue'
 import { del, post, put } from '../../api'
 import { t } from '../../i18n'
 import { qtyNum, STOCK_CLASSES, stockError, toMilli, type StockClass, type StockItem, type StockOverview } from '../../stock'
+import '../../stockMake'
 
 const props = defineProps<{ item: StockItem | null; overview: StockOverview; base: string }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -20,6 +21,7 @@ const f = reactive({
   barcodes: (it?.barcodes ?? []).join(', '),
   parts: (it?.parts ?? []).map(p => ({ stock_item_id: p.stock_item_id, qty: qtyNum(p.qty) })),
   batch: it?.batch_qty ? qtyNum(it.batch_qty) : '',
+  semi_mode: (it?.semi_mode ?? 'expand') as 'expand' | 'stock',
   stop: it?.level ? it.level.stop : stopDefault((it?.class ?? 'raw') as StockClass),
   alert: it?.level?.alert_qty != null ? qtyNum(it.level.alert_qty) : '',
   alertDays: it?.level?.alert_days != null ? String(it.level.alert_days) : '',
@@ -37,7 +39,7 @@ async function save() {
   error.value = ''
   const units = f.units.filter(u => u.name.trim())
   const body = {
-    class: f.class, name: f.name, category_id: f.category_id, unit: f.unit, note: f.note, semi_mode: 'expand',
+    class: f.class, name: f.name, category_id: f.category_id, unit: f.unit, note: f.note, semi_mode: f.class === 'semi' ? f.semi_mode : 'expand',
     units: units.map(u => ({ id: u.id, name: u.name.trim(), factor: toMilli(u.factor), buy_default: u.buy_default, barcode: u.barcode.trim() })),
     barcodes: f.barcodes.split(/[,，\s]+/).map(c => c.trim()).filter(Boolean),
     parts: f.class === 'semi' ? f.parts.filter(p => p.stock_item_id).map(p => ({ stock_item_id: p.stock_item_id, qty: toMilli(p.qty) })) : [],
@@ -103,7 +105,10 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
 
         <fieldset v-if="f.class === 'semi'" class="box" data-testid="stock-semi">
           <legend>{{ t('kc.it.parts') }}</legend>
-          <small class="muted">{{ t('kc.it.semi_hint') }}</small>
+          <div class="field"><span>{{ t('kc.it.semi_mode') }}</span>
+            <label class="row mode"><input v-model="f.semi_mode" type="radio" value="expand" data-testid="stock-semi-expand" />{{ t('kc.it.semi_mode.expand') }}</label>
+            <label class="row mode"><input v-model="f.semi_mode" type="radio" value="stock" data-testid="stock-semi-stock" />{{ t('kc.it.semi_mode.stock') }}</label></div>
+          <small class="muted">{{ f.semi_mode === 'stock' ? t('kc.it.semi_stock_hint') : t('kc.it.semi_hint') }}</small>
           <label class="field"><span>{{ t('kc.it.batch') }} ({{ f.unit }})</span><input v-model="f.batch" type="number" min="0" step="any" data-testid="stock-semi-batch" /></label>
           <div v-for="(p, i) in f.parts" :key="i" class="row unitrow">
             <select v-model="p.stock_item_id" class="grow" data-testid="stock-part-item"><option :value="0" disabled>{{ t('kc.it.pick') }}</option>
@@ -144,4 +149,5 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
 .unitrow input:not([type]) { width: 90px; }
 .unitrow input.code { width: 140px; }
 @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+.mode { gap: 6px; align-items: center; font-weight: normal; }
 </style>

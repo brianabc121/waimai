@@ -136,7 +136,7 @@ export function scanned(items: StockItem[], code: string): { item: StockItem; un
 }
 
 export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss',
-  'waste', 'waste_back', 'receive_back', 'supplier_return'] as const
+  'waste', 'waste_back', 'receive_back', 'supplier_return', 'make_in', 'make_out'] as const
 
 // ---- counts (§10) ----
 export type CountStatus = 'counting' | 'submitted' | 'posted' | 'voided'

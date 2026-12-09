@@ -11,11 +11,13 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { get, post } from '../../api'
 import { t, whenText } from '../../i18n'
 import { currentRole, session } from '../../session'
-import { bookText, reasonName, stockError, wasteWhat, type CountSheet, type StockCount, type StockDoc, type StockOverview, type Waste } from '../../stock'
+import { bookText, qtyText, reasonName, stockError, wasteWhat, type CountSheet, type StockCount, type StockDoc, type StockOverview, type Waste } from '../../stock'
 import ReceiveForm from '../stock/ReceiveForm.vue'
 import { docSupplier, leftOf } from '../../stockBuy'
 import CountRun from '../stock/CountRun.vue'
 import WasteForm from '../stock/WasteForm.vue'
+import MakeForm from '../stock/MakeForm.vue'
+import { yieldText, type MakeDoc, type MakeList } from '../../stockMake'
 
 // from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
 // "count" shows the sheets, "receive" takes goods in
@@ -38,13 +40,22 @@ const wastes = ref<Waste[]>([])
 const wasting = ref(false)
 const orders = ref<StockDoc[]>([])
 const order = ref<StockDoc | null>(null)
+// 做了一批 (§6.3): the semi-finished items kept in stock, the person's latest batches
+const makes = ref<MakeList | null>(null)
+const making = ref(false)
 async function load() {
   try {
-    const [o, r, s, w, po] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`),
+    const [o, r, s, w, po, mk] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`),
       get<{ sheets: CountSheet[] }>(`${base}/stock/count-sheets`), get<{ wastes: Waste[] }>(`${base}/stock/wastes`),
-      get<{ docs: StockDoc[] }>(`${base}/stock/orders`)])
-    ov.value = o; docs.value = r.docs.slice(0, 5); sheets.value = s.sheets; wastes.value = w.wastes.slice(0, 5); orders.value = po.docs; error.value = ''
+      get<{ docs: StockDoc[] }>(`${base}/stock/orders`), get<MakeList>(`${base}/stock/makes`)])
+    ov.value = o; docs.value = r.docs.slice(0, 5); sheets.value = s.sheets; wastes.value = w.wastes.slice(0, 5); orders.value = po.docs
+    makes.value = mk; error.value = ''
   } catch (e) { error.value = stockError(e) }
+}
+async function made(d: MakeDoc) {
+  making.value = false
+  notice.value = t('kc.mk.done', { no: d.no, name: d.name, qty: qtyText(d.qty, d.unit) })
+  await load()
 }
 async function wasted(w: Waste) {
   wasting.value = false
@@ -95,6 +106,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
     <div class="row between">
       <b>📦 {{ t('kc.wk.title') }}</b>
       <span v-if="ov" class="row btns">
+        <button v-if="makes?.semis.length" class="btn small" data-testid="work-stock-make" @click="making = true; notice = ''">{{ t('kc.wk.make') }}</button>
         <button class="btn small" data-testid="work-stock-waste" @click="wasting = true; notice = ''">{{ t('kc.wk.waste') }}</button>
         <button class="btn small primary" data-testid="work-stock-receive" @click="receiving = true; notice = ''">＋ {{ t('kc.wk.receive') }}</button></span>
     </div>
@@ -129,6 +141,13 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
           <div v-if="w.status === 'rejected'" class="bad" data-testid="work-waste-back">{{ t('kc.ws.back_by', { name: w.voided_by, note: w.reject_note }) }}</div>
         </div>
       </template>
+      <template v-if="makes?.docs.length">
+        <b class="small recent">{{ t('kc.wk.make_mine') }}</b>
+        <div v-for="d in makes.docs.slice(0, 5)" :key="d.id" class="row between line small" :data-doc="d.no" :data-status="d.status" data-testid="work-make">
+          <span><span class="code">{{ d.no }}</span> {{ d.name }} +{{ qtyText(d.qty, d.unit) }}</span>
+          <span class="muted">{{ d.status === 'voided' ? t('kc.mk.st.voided') : t('kc.mk.col.yield') + ' ' + yieldText(d.yield_bp) }}</span>
+        </div>
+      </template>
       <input v-model="q" class="look" type="search" :placeholder="t('kc.wk.search')" data-testid="work-stock-search" />
       <div v-for="x in shown" :key="x.id" class="row between line" :data-stock="x.name" :data-status="x.level?.status">
         <span>{{ x.name }}</span>
@@ -147,6 +166,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
     <ReceiveForm v-if="(receiving || order) && ov" :overview="ov" :base="base" :cur="cur" work :order="order"
       @close="receiving = false; order = null" @done="received" />
     <CountRun v-if="running" :base="base" :id="running" @close="running = 0; load()" @done="counted" />
+    <MakeForm v-if="making && ov && makes" :base="base" :semis="makes.semis" :items="ov.items" work @close="making = false" @done="made" />
     <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work @close="wasting = false" @done="wasted" />
   </div>
 </template>

@@ -64,6 +64,7 @@ func (s *Server) stockFlowReport(c *gin.Context, bid int64) {
 	}
 	w := words(c)
 	names := map[string]string{"import": w("期初导入", "Opening import"), "in": w("入库", "Received"),
+		"make_in": w("加工入库", "Made"), "make_out": w("加工用掉", "Used to make"),
 		"sale": w("销售出库", "Sold"), "waste": w("损耗", "Waste"), "count": w("盘盈盘亏", "Count gain / loss"),
 		"back": w("退回供应商", "Returned to suppliers"), "adjust": w("调整", "Adjusted"), "cost": w("成本补差", "Cost true-up")}
 	head := []any{w("库存品", "Stock item"), w("单位", "Unit"), w("期初数量", "Opening qty"), w("期初金额", "Opening amount")}

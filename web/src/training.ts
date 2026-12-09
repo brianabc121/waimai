@@ -10,7 +10,9 @@ export type MediaKind = 'image' | 'gif' | 'video' | 'page' | 'pdf' | 'pair'
 // of itself, from to to in milliseconds (to 0: the end)
 export interface TMedia { file: number; kind: MediaKind; wrong?: number; from?: number; to?: number }
 // an ingredient table: a column a size, a row an ingredient with an amount a column
-export interface TTable { cols: string[]; rows: { name: string; qty: string[] }[] }
+// recipe: taken over from a good's recipe (库存 Q20): the good and the
+// recipe's signature then, to tell when the recipe changed since
+export interface TTable { cols: string[]; rows: { name: string; qty: string[] }[]; recipe?: { item_id: number; sig: string } }
 export interface TStep { id: number; title: string; body?: string; points?: string[]; timer?: number; media?: TMedia | null; table?: TTable | null }
 export type TTemplate = 'none' | 'recipe' | 'goods' | 'service'
 export interface TGood { item_id: number; branch_id: number; name: string }

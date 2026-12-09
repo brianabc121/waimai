@@ -115,7 +115,7 @@ type StockDocLine struct {
 	Subbed   bool   `json:"subbed,omitempty"`
 }
 
-var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG"}
+var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG", "make": "SC"}
 
 func docNo(kind string, seq int) string {
 	return fmt.Sprintf("%s-%04d", docPrefix[kind], seq)

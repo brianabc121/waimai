@@ -45,9 +45,9 @@ func (a *App) CheckStock(ctx context.Context, branchID int64) ([]string, error) 
 		COALESCE((SELECT sum(m.qty) FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id), 0),
 		COALESCE((SELECT sum(m.amount) FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id), 0),
 		COALESCE((SELECT m.amount FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id
-			AND m.kind = 'receive' AND m.qty > 0 ORDER BY m.id DESC LIMIT 1), 0),
+			AND m.kind IN ('receive', 'make_in') AND m.qty > 0 ORDER BY m.id DESC LIMIT 1), 0),
 		COALESCE((SELECT m.qty FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id
-			AND m.kind = 'receive' AND m.qty > 0 ORDER BY m.id DESC LIMIT 1), 0)
+			AND m.kind IN ('receive', 'make_in') AND m.qty > 0 ORDER BY m.id DESC LIMIT 1), 0)
 		FROM stock_levels l WHERE l.branch_id = $1 ORDER BY l.stock_item_id`, branchID)
 	if err != nil {
 		return nil, err
@@ -118,6 +118,10 @@ func (a *App) CheckStock(ctx context.Context, branchID int64) ([]string, error) 
 	}
 	bad = append(bad, msg...)
 	if msg, err = checkPurchases(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	bad = append(bad, msg...)
+	if msg, err = checkMakes(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
 	return append(bad, msg...), nil
@@ -286,10 +290,13 @@ func replayStock(ms []checkMove) (stock.Level, []string) {
 			l.Amount -= adj // what is stored lacks it
 		}
 		switch {
-		case m.kind == "receive" && m.qty > 0:
+		case (m.kind == "receive" || m.kind == "make_in") && m.qty > 0:
+			// goods in, or a batch made at what its parts were worth (KC11):
+			// both set the last price
 			l, adj = stock.In(l, m.qty, m.amt, true)
 			expect = adj != 0
-		case (m.kind == "sale" || m.kind == "adjust" || m.kind == "count_loss" || m.kind == "waste" || m.kind == "supplier_return") && m.qty < 0:
+		case (m.kind == "sale" || m.kind == "adjust" || m.kind == "count_loss" || m.kind == "waste" || m.kind == "supplier_return" ||
+			m.kind == "make_out") && m.qty < 0:
 			var want int64
 			l, want = stock.Out(l, -m.qty)
 			if -m.amt != want {
@@ -315,8 +322,14 @@ func replayStock(ms []checkMove) (stock.Level, []string) {
 			// set right as KC3 says (§9.3)
 			l, adj = stock.Back(l, -m.qty, -m.amt)
 			expect = adj != 0
-		case m.kind == "waste_back" && m.qty > 0:
-			// a waste undone: back at what it went out at (KC14)
+		case m.kind == "make_in" && m.qty < 0:
+			// a batch undone: the semi-finished item back out at what it came
+			// in at, the book set right as KC3 says (like a receipt corrected)
+			l, adj = stock.Back(l, -m.qty, -m.amt)
+			expect = adj != 0
+		case (m.kind == "waste_back" || m.kind == "make_out") && m.qty > 0:
+			// a waste or a batch undone: back at what it went out at (KC14,
+			// KC11)
 			l, adj = stock.In(l, m.qty, m.amt, false)
 			expect = adj != 0
 		case m.kind == "sale_back":

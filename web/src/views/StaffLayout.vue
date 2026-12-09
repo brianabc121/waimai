@@ -43,6 +43,7 @@ import '../checklist'
 import '../stock'
 import '../stockBuy'
 import '../stockReport'
+import '../stockMake'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
 import PrepBanner from './prep/PrepBanner.vue'
@@ -435,6 +436,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
             <router-link v-if="can('inventory.purchase')" to="/merchant/stock/buy" class="navsub" data-testid="nav-stock-buy">{{ t('kc.n.buy') }}</router-link>
             <router-link to="/merchant/stock/count" class="navsub" data-testid="nav-stock-count">{{ t('kc.n.count') }}</router-link>
             <router-link to="/merchant/stock/waste" class="navsub" data-testid="nav-stock-waste">{{ t('kc.n.waste') }}</router-link>
+            <router-link to="/merchant/stock/make" class="navsub" data-testid="nav-stock-make">{{ t('kc.n.make') }}</router-link>
             <router-link to="/merchant/stock/moves" class="navsub" data-testid="nav-stock-moves">{{ t('kc.n.moves') }}</router-link>
             <router-link v-if="can('inventory.manage')" to="/merchant/stock/report" class="navsub" data-testid="nav-stock-report">{{ t('kc.n.report') }}</router-link>
             <router-link to="/merchant/stock/settings" class="navsub" data-testid="nav-stock-settings">{{ t('kc.n.settings') }}</router-link>
