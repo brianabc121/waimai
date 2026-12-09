@@ -10,6 +10,9 @@ import type { AdminBranch, MerchantDetail, MerchantRow, MerchantUser } from './t
 import { ago, fmtDate, fmtDateTime } from './util'
 import type { MembershipState } from '../../stickers'
 import './stickerAdminStrings'
+import './trainingAdminStrings'
+import type { MerchantTraining } from './trainingAdminStrings'
+import { sizeText } from '../../training'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -21,8 +24,17 @@ const live = computed(() => m.value?.status !== 'deleted')
 
 // each store's membership (docs/STICKER_DESIGN.md §9.6)
 const members = ref<{ branch_id: number; branch_name: string; state: MembershipState; gifs_30: number }[]>([])
+// its training manuals (docs/TRAINING_DESIGN.md §15): how many, the musts
+// learned, the space; never what they say
+const trn = ref<MerchantTraining | null>(null)
+const trnRate = computed(() => trn.value?.must ? Math.round(trn.value.must_done * 100 / trn.value.must) : null)
+const quota = reactive({ open: false, gb: 20 })
+async function saveQuota(gb: number | null) {
+  if (await run(() => put(`/admin/training/quota/${props.id}`, { gb }))) quota.open = false
+}
 async function load() {
   void get<{ items: typeof members.value }>(`/admin/memberships?merchant=${props.id}`).then(r => { members.value = r.items }, () => null)
+  void get<MerchantTraining>(`/admin/training/merchants/${props.id}`).then(r => { trn.value = r }, () => null)
   try { d.value = await get<MerchantDetail>(`/admin/merchants/${props.id}`); error.value = '' } catch (e) { error.value = (e as Error).message }
 }
 onMounted(load)
@@ -178,6 +190,26 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
               <td class="num small">{{ t('ad.mbs.c_gifs') }} {{ r.gifs_30 }}</td></tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="trn" class="card" data-testid="merchant-training">
+        <div class="head"><h2>{{ t('ad.trn.merchant') }}</h2><router-link class="btn small" to="/admin/training">{{ t('ad.trn.nav') }}</router-link></div>
+        <div class="adm-grid3 stat">
+          <div class="card"><div class="muted small">{{ t('ad.trn.m_manuals') }}</div><div class="v" data-f="manuals">{{ trn.manuals }}</div>
+            <div class="small muted">{{ t('ad.trn.m_manuals_s', { a: trn.published, b: trn.manuals - trn.published }) }}</div></div>
+          <div class="card"><div class="muted small">{{ t('ad.trn.m_must') }}</div><div class="v" data-f="must">{{ trnRate === null ? '—' : trnRate + '%' }}</div>
+            <div class="small muted">{{ t('ad.trn.m_must_s', { a: trn.must_done, b: trn.must }) }}</div></div>
+          <div class="card"><div class="muted small">{{ t('ad.trn.m_space') }}</div>
+            <div class="v" data-f="space">{{ sizeText(trn.usage.used) }} / {{ sizeText(trn.usage.quota) }}</div>
+            <div class="small muted"><span v-if="trn.custom" class="tag info">{{ t('ad.trn.custom') }}</span>
+              <button v-if="live && !quota.open" class="btn small link" data-act="more-space" @click="quota.open = true; quota.gb = Math.max(1, Math.round(trn.usage.quota / (1 << 30)) * 2)">{{ t('ad.trn.more_space') }}</button></div>
+            <form v-if="quota.open" class="row wrap" style="gap:6px;margin-top:6px" data-testid="merchant-quota" @submit.prevent="saveQuota(quota.gb)">
+              <input v-model.number="quota.gb" type="number" min="1" max="1000" style="width:80px" :aria-label="t('ad.trn.quota_gb')" /> GB
+              <button class="btn small primary">{{ t('ad.trn.save') }}</button>
+              <button v-if="trn.custom" type="button" class="btn small" @click="saveQuota(null)">{{ t('ad.trn.quota_default') }}</button>
+              <button type="button" class="btn small link" @click="quota.open = false">{{ t('ad.trn.cancel') }}</button>
+            </form></div>
+        </div>
       </div>
 
       <div class="card flush">

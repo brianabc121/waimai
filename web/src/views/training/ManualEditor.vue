@@ -12,7 +12,7 @@ import { ApiError, del, get, post, put } from '../../api'
 import { intlTag, t } from '../../i18n'
 import { session } from '../../session'
 import {
-  clock, errText, fileUrl, kindOf, LIMITS, refuse, trainingBase, uploadFile,
+  clock, errText, fileUrl, kindOf, LIMITS, refuse, sizeText, trainingBase, uploadFile,
   type QKind, type TLibrary, type TManual, type TQuestion, type TQuiz, type TRule, type TStep, type TTable, type TTarget, type TVersion,
 } from '../../training'
 import LangsButton from '../LangsButton.vue'
@@ -23,6 +23,7 @@ import StepPair from './StepPair.vue'
 import './itemStrings'
 import './dueStrings'
 import './checkStrings'
+import './aiStrings'
 import '../work/strings'
 import '../../parcel'
 
@@ -347,6 +348,50 @@ async function sendQPic(e: Event, q: TQuestion) {
   } catch (er) { error.value = errText(er) } finally { sending.value = '' }
 }
 
+// ---- the writing help (§14): steps from words pasted or a PDF of the
+// manual, five questions from its steps. What comes back is a draft: it goes
+// into the editor like steps written by hand, to be checked before publishing.
+const ai = reactive({ open: false, from: 'text' as 'text' | 'pdf', text: '', pdf: 0, busy: false, error: '', got: null as TStep[] | null })
+function openAI() { Object.assign(ai, { open: true, from: 'text', text: '', pdf: 0, busy: false, error: '', got: null }) }
+// the asks left today, as the server counts them (a failed one counts too)
+async function aiRefresh() { try { const x = await get<TManual>(url); if (m.value) m.value.ai = x.ai } catch { /* asked again next time */ } }
+const aiReady = computed(() => ai.from === 'text' ? [...ai.text.trim()].length >= 20 : !!ai.pdf)
+async function draftSteps() {
+  ai.busy = true; ai.error = ''; ai.got = null
+  try { ai.got = (await post<{ steps: TStep[] }>(`${url}/ai/steps`, ai.from === 'pdf' ? { pdf: ai.pdf } : { text: ai.text })).steps }
+  catch (e) { ai.error = errText(e) } finally { ai.busy = false; void aiRefresh() }
+}
+const emptyStep = (s: TStep) => !s.title.trim() && !s.body?.trim() && !s.points?.some(p => p.trim()) && !s.media && !s.table
+function addDrafted() {
+  const got = (ai.got ?? []).map(s => own({ ...blank(), ...s, id: 0 }))
+  // a manual with only its first empty step takes the drafts in its place
+  if (d.steps.length === 1 && emptyStep(d.steps[0])) { if (d.steps[0].id) deleted.add(d.steps[0].id); d.steps.splice(0, 1) }
+  const add = got.slice(0, LIMITS.steps - d.steps.length), at = d.steps.length
+  d.steps.push(...add)
+  cur.value = Math.min(at, d.steps.length - 1); onQuiz.value = false
+  ai.open = false
+  note.value = t('trn.ai.added', { n: add.length })
+}
+const aiQuizBusy = ref(false)
+async function draftQuiz() {
+  aiQuizBusy.value = true; error.value = ''
+  try {
+    // the questions are written from the steps as saved
+    await save()
+    if (state.value !== 'saved') return
+    const qs = (await post<{ questions: TQuestion[] }>(`${url}/ai/quiz`)).questions
+      .map(q => ({ ...q, id: 0, options: q.kind === 'yesno' ? [] : [...(q.options ?? [])], answer: [...q.answer] }))
+    if (!d.quiz) d.quiz = { pass: 80, questions: [] }
+    // a quiz just begun has one empty question: the drafts take its place
+    const first = d.quiz.questions[0]
+    if (d.quiz.questions.length === 1 && !first.text.trim() && !(first.options ?? []).some(o => o.trim())) d.quiz.questions.splice(0, 1)
+    const room = QMAX - d.quiz.questions.length
+    d.quiz.questions.push(...qs.slice(0, room))
+    onQuiz.value = true
+    note.value = qs.length > room ? t('trn.ai.quiz_full') : t('trn.ai.quiz_got', { n: qs.length })
+  } catch (e) { error.value = errText(e) } finally { aiQuizBusy.value = false; void aiRefresh() }
+}
+
 // ---- asking the person in charge now and then whether it is still right (§5.5)
 const reviewChoices = [null, 3, 6, 12] as const
 const reviewHidden = ref(false)
@@ -469,6 +514,10 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
           <button class="btn small" :disabled="d.steps.length >= LIMITS.steps" data-act="add-step" @click="addStep">＋ {{ t('trn.ed.add_step') }}</button>
           <label class="btn small" data-act="add-doc">＋ {{ t('trn.ed.add_doc') }}<input type="file" hidden accept="application/pdf" @change="pickFile($event, 'pdf')" /></label>
           <button v-if="!d.quiz" class="btn small" data-act="add-quiz" @click="addQuiz">＋ {{ t('trn.q.add') }}</button>
+          <template v-if="m.ai?.on">
+            <button class="btn small tre-ai" data-act="ai-steps" @click="openAI">✨ {{ t('trn.ai.steps') }}</button>
+            <button v-if="!d.quiz" class="btn small tre-ai" :disabled="aiQuizBusy" data-act="ai-quiz" @click="draftQuiz">✨ {{ aiQuizBusy ? t('trn.ai.working') : t('trn.ai.quiz_add') }}</button>
+          </template>
         </div>
       </nav>
 
@@ -518,7 +567,11 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
               </div>
             </template>
           </div>
-          <button v-if="!readonly && d.quiz.questions.length < QMAX" class="btn small tre-addpt" data-act="add-q" @click="addQ">＋ {{ t('trn.q.ed.add_q') }}</button>
+          <div v-if="!readonly" class="row" style="gap: 8px">
+            <button v-if="d.quiz.questions.length < QMAX" class="btn small tre-addpt" data-act="add-q" @click="addQ">＋ {{ t('trn.q.ed.add_q') }}</button>
+            <button v-if="m.ai?.on && d.quiz.questions.length < QMAX" class="btn small tre-ai" :disabled="aiQuizBusy" data-act="ai-quiz" @click="draftQuiz">
+              ✨ {{ aiQuizBusy ? t('trn.ai.working') : t('trn.ai.quiz') }}</button>
+          </div>
         </fieldset>
       </section>
 
@@ -740,6 +793,53 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
       </div>
     </form>
   </div>
+  <div v-if="ai.open && m?.ai" class="sheet-mask" @click.self="!ai.busy && (ai.open = false)">
+    <div class="sheet center tre-aisheet" data-testid="ai-sheet">
+      <div class="sheet-head"><h2>✨ {{ t('trn.ai.steps') }}</h2></div>
+      <div class="sheet-body stack">
+        <p class="small muted" style="margin: 0">{{ t('trn.ai.steps_sub') }}</p>
+        <template v-if="!ai.got">
+          <div class="ox-chips">
+            <button type="button" :class="{ on: ai.from === 'text' }" data-from="text" @click="ai.from = 'text'">{{ t('trn.ai.from_text') }}</button>
+            <button type="button" :class="{ on: ai.from === 'pdf' }" data-from="pdf" @click="ai.from = 'pdf'">{{ t('trn.ai.from_pdf') }}</button>
+          </div>
+          <template v-if="ai.from === 'text'">
+            <textarea v-model="ai.text" rows="8" maxlength="8000" :placeholder="t('trn.ai.text_ph')" :disabled="ai.busy" data-testid="ai-text"></textarea>
+            <span class="small muted">{{ t('trn.ai.count', { n: [...ai.text].length }) }}</span>
+          </template>
+          <template v-else>
+            <div v-if="!m.ai.pdf" class="banner info small">{{ t('trn.ai.no_pdf_model') }}</div>
+            <div v-else-if="!m.ai.pdfs.length" class="muted small">{{ t('trn.ai.no_pdfs') }}</div>
+            <label v-for="f in m.ai.pdfs" :key="f.id" class="row tre-aipdf" :data-pdf="f.id">
+              <input v-model="ai.pdf" type="radio" name="aipdf" :value="f.id" :disabled="f.big || !m.ai.pdf || ai.busy" />
+              <span class="grow">📄 {{ f.name || 'PDF' }} <span class="small muted">{{ t('trn.ai.pdf_pages', { n: f.pages }) }} · {{ sizeText(f.size) }}</span>
+                <span v-if="f.big" class="small tre-aibig">{{ t('trn.ai.pdf_big') }}</span></span>
+            </label>
+          </template>
+          <div v-if="ai.busy" class="banner info small"><i class="busy"></i> {{ t('trn.ai.working') }}</div>
+        </template>
+        <template v-else>
+          <b>{{ t('trn.ai.got', { n: ai.got.length }) }}</b>
+          <ol class="tre-aigot" data-testid="ai-got">
+            <li v-for="(s, i) in ai.got" :key="i"><b>{{ s.title }}</b><div v-if="s.body" class="small">{{ s.body }}</div>
+              <div v-if="s.points?.length || s.timer || s.table" class="small muted">
+                <span v-if="s.points?.length">{{ t('trn.ai.points', { n: s.points.length }) }} </span>
+                <span v-if="s.timer">⏱ {{ t('trn.ai.timer', { time: clock(s.timer) }) }} </span>
+                <span v-if="s.table">{{ t('trn.ai.table', { n: s.table.rows.length }) }}</span></div></li>
+          </ol>
+          <div class="banner warn small">{{ t('trn.ai.check') }}</div>
+        </template>
+        <div v-if="ai.error" class="banner bad small" data-testid="ai-error">{{ ai.error }}</div>
+        <span class="small muted" data-testid="ai-left">{{ t('trn.ai.left', { n: m.ai.left }) }}</span>
+      </div>
+      <div class="sheet-foot row">
+        <button type="button" class="btn grow" :disabled="ai.busy" @click="ai.open = false">{{ t('trn.cancel') }}</button>
+        <button v-if="!ai.got" class="btn primary grow" :disabled="ai.busy || !m.ai.left || !aiReady" data-testid="ai-go" @click="draftSteps">{{ t('trn.ai.go') }}</button>
+        <button v-else class="btn primary grow" data-testid="ai-add" @click="addDrafted">{{ t('trn.ai.add') }}</button>
+      </div>
+    </div>
+  </div>
+
   <div v-if="versions.open" class="sheet-mask" @click.self="versions.open = false">
     <div class="sheet center" data-testid="versions-sheet">
       <div class="sheet-head"><h2>{{ t('trn.ver.title') }}</h2></div>
@@ -829,6 +929,12 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
 .tre-must { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fffaf3; }
 .tre-must .row { gap: 6px; align-items: center; flex-wrap: nowrap; }
 .tre-must select { flex: 1 1 0; width: auto; min-width: 0; } .tre-must .tre-days { width: 64px; flex: none; } .tre-must .btn { flex: none; }
+.tre-ai { border-color: #d8b25a; background: #fff8e6; }
+.tre-aisheet { width: min(620px, 96vw); }
+.tre-aisheet textarea { min-height: 160px; }
+.tre-aipdf { gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.tre-aipdf input { margin-top: 3px; } .tre-aibig { display: block; color: var(--bad); }
+.tre-aigot { margin: 0; padding-inline-start: 22px; display: grid; gap: 8px; max-height: 340px; overflow: auto; }
 @media (max-width: 1180px) { .tre-body { grid-template-columns: 220px minmax(0, 1fr); } .tre-side { grid-column: 1 / -1; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); } }
 @media (max-width: 760px) { .tre-body, .tre-side { grid-template-columns: minmax(0, 1fr); } .tre-steps { position: static; max-height: none; } }
 </style>
