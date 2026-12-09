@@ -79,6 +79,9 @@ type StockDoc struct {
 	By           string         `json:"by"`
 	CreatedAt    time.Time      `json:"created_at"`
 	Lines        []StockDocLine `json:"lines"`
+	// an opening stock (期初单) can be undone as a whole until UndoUntil
+	UndoUntil *time.Time `json:"undo_until,omitempty"`
+	VoidedAt  *time.Time `json:"voided_at,omitempty"`
 }
 
 type StockDocLine struct {
@@ -91,13 +94,80 @@ type StockDocLine struct {
 	Amount      *int64 `json:"amount"`
 }
 
-var docPrefix = map[string]string{"receive": "RK"}
+var docPrefix = map[string]string{"receive": "RK", "opening": "QC"}
 
 func docNo(kind string, seq int) string {
 	return fmt.Sprintf("%s-%04d", docPrefix[kind], seq)
 }
 
 const receiptLinesMax = 100
+
+// docLine is a line of goods coming in: so many of a unit as written, in
+// base units, and what it cost.
+type docLine struct {
+	item     int64
+	unitID   *int64
+	unitName string
+	unitQty  int64
+	qty, amt int64
+}
+
+// postDoc writes a document of goods coming in (a receipt, the opening
+// stock) with its next number in the store, and the moves: each line in at
+// its cost, the last price set, a book below zero made good with a cost
+// adjustment (KC-S3).
+func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, kind, supplier, note string, key *string, lines []docLine,
+	actor Actor) (int64, error) {
+	// one number after another in each store
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('stock_doc'), $1::int)`, int32(branchID)); err != nil {
+		return 0, err
+	}
+	var seq int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(max(seq), 0) + 1 FROM stock_docs WHERE branch_id=$1 AND kind=$2`,
+		branchID, kind).Scan(&seq); err != nil {
+		return 0, err
+	}
+	var total int64
+	ids := make([]int64, len(lines))
+	for i, l := range lines {
+		total += l.amt
+		ids[i] = l.item
+	}
+	var docID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, supplier_name, note, total, idem, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, branchID, kind, seq, supplier, note, total, key,
+		nullID(actor.ID)).Scan(&docID); err != nil {
+		return 0, err
+	}
+	levels, err := lockLevels(ctx, tx, branchID, ids)
+	if err != nil {
+		return 0, err
+	}
+	user := moveUser(actor)
+	no := docNo(kind, seq)
+	for i, l := range lines {
+		if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i); err != nil {
+			return 0, err
+		}
+		lv := levels[l.item]
+		var adj int64
+		lv.Level, adj = stock.In(lv.Level, l.qty, l.amt, true)
+		levels[l.item] = lv
+		doc := docID
+		if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "receive", qty: l.qty, amount: l.amt,
+			docID: &doc, userID: user, note: no}); err != nil {
+			return 0, err
+		}
+		if adj != 0 {
+			if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "cost_adjust", amount: adj,
+				docID: &doc, userID: user, note: no}); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return docID, nil
+}
 
 // PostReceipt takes goods in (直接入库): each line at its price, the last
 // price set, a book below zero made good with a cost adjustment (KC-S3).
@@ -136,7 +206,6 @@ func (a *App) PostReceipt(ctx context.Context, u *User, branchID int64, in Recei
 			qty, amt int64
 		}
 		lines := make([]line, len(in.Lines))
-		ids := []int64{}
 		for i, x := range in.Lines {
 			if x.UnitQty <= 0 || x.UnitQty > 1_000_000_000 || x.Price < 0 || (x.Amount != nil && *x.Amount < 0) {
 				return ErrValidation("every line needs how many and a price from 0")
@@ -170,51 +239,14 @@ func (a *App) PostReceipt(ctx context.Context, u *User, branchID int64, in Recei
 				return ErrValidation("every line needs how many")
 			}
 			lines[i] = l
-			ids = append(ids, x.StockItemID)
 		}
-		// one number after another in each store
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('stock_doc'), $1::int)`, int32(branchID)); err != nil {
-			return err
-		}
-		var seq int
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(seq), 0) + 1 FROM stock_docs WHERE branch_id=$1 AND kind='receive'`,
-			branchID).Scan(&seq); err != nil {
-			return err
-		}
-		var total int64
-		for _, l := range lines {
-			total += l.amt
-		}
-		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, supplier_name, note, total, idem, created_by)
-			VALUES ($1, 'receive', $2, $3, $4, $5, $6, $7) RETURNING id`, branchID, seq, in.SupplierName, in.Note, total, key,
-			nullID(actor.ID)).Scan(&docID); err != nil {
-			return err
-		}
-		levels, err := lockLevels(ctx, tx, branchID, ids)
-		if err != nil {
-			return err
-		}
-		user := moveUser(actor)
+		dl := make([]docLine, len(lines))
 		for i, l := range lines {
-			if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, docID, l.StockItemID, l.UnitID, l.unitName, l.UnitQty, l.qty, l.amt, i); err != nil {
-				return err
-			}
-			lv := levels[l.StockItemID]
-			var adj int64
-			lv.Level, adj = stock.In(lv.Level, l.qty, l.amt, true)
-			levels[l.StockItemID] = lv
-			doc := docID
-			if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.StockItemID, kind: "receive", qty: l.qty, amount: l.amt,
-				docID: &doc, userID: user, note: docNo("receive", seq)}); err != nil {
-				return err
-			}
-			if adj != 0 {
-				if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.StockItemID, kind: "cost_adjust", amount: adj,
-					docID: &doc, userID: user, note: docNo("receive", seq)}); err != nil {
-					return err
-				}
-			}
+			dl[i] = docLine{item: l.StockItemID, unitID: l.UnitID, unitName: l.unitName, unitQty: l.UnitQty, qty: l.qty, amt: l.amt}
+		}
+		var err error
+		if docID, err = postDoc(ctx, tx, branchID, "receive", in.SupplierName, in.Note, key, dl, actor); err != nil {
+			return err
 		}
 		return branchChanged(ctx, tx, branchID)
 	})
@@ -244,8 +276,8 @@ func (a *App) StockDocs(ctx context.Context, u *User, branchID int64, kind strin
 }
 
 func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind string, limit int, costs bool) ([]StockDoc, error) {
-	rows, err := q.Query(ctx, `SELECT d.id, d.kind, d.seq, d.status, d.supplier_name, d.note, d.total, COALESCE(u.display_name, ''), d.created_at
-		FROM stock_docs d LEFT JOIN users u ON u.id = d.created_by
+	rows, err := q.Query(ctx, `SELECT d.id, d.kind, d.seq, d.status, d.supplier_name, d.note, d.total, COALESCE(u.display_name, ''), d.created_at,
+		d.voided_at FROM stock_docs d LEFT JOIN users u ON u.id = d.created_by
 		WHERE d.branch_id=$1 AND ($2::bigint IS NULL OR d.id=$2) AND ($3 = '' OR d.kind=$3) ORDER BY d.id DESC LIMIT $4`,
 		branchID, id, kind, limit)
 	if err != nil {
@@ -255,10 +287,14 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		d := StockDoc{Lines: []StockDocLine{}}
 		var seq int
 		var total int64
-		if err := r.Scan(&d.ID, &d.Kind, &seq, &d.Status, &d.SupplierName, &d.Note, &total, &d.By, &d.CreatedAt); err != nil {
+		if err := r.Scan(&d.ID, &d.Kind, &seq, &d.Status, &d.SupplierName, &d.Note, &total, &d.By, &d.CreatedAt, &d.VoidedAt); err != nil {
 			return d, err
 		}
 		d.No = docNo(d.Kind, seq)
+		if d.Kind == "opening" && d.Status == "posted" {
+			until := d.CreatedAt.Add(openingUndoDays * 24 * time.Hour)
+			d.UndoUntil = &until
+		}
 		if costs {
 			d.Total = &total
 		}

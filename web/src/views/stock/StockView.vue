@@ -8,9 +8,10 @@ import { del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type InventorySettings, type StockDoc, type StockItem, type StockMove,
-  type StockOverview } from '../../stock'
+  type StockOpening, type StockOverview } from '../../stock'
 import StockItemForm from './StockItemForm.vue'
 import ReceiveForm from './ReceiveForm.vue'
+import OpeningSheet from './OpeningSheet.vue'
 import '../../officeStrings'
 import '../../stockForce'
 
@@ -69,7 +70,28 @@ const docs = ref<StockDoc[]>([])
 const receiving = ref(false)
 const open = ref<StockDoc | null>(null)
 async function loadDocs() {
-  try { docs.value = (await get<{ docs: StockDoc[] }>(`${base}/stock/receipts`)).docs } catch (e) { error.value = stockError(e) }
+  try {
+    const [r, o] = await Promise.all([get<{ docs: StockDoc[] }>(`${base}/stock/receipts`), get<{ docs: StockDoc[] }>(`${base}/stock/openings`)])
+    docs.value = r.docs; openings.value = o.docs
+  } catch (e) { error.value = stockError(e) }
+}
+
+// ---- Excel 期初 (§5.6): one opening document, undone as a whole within 7 days ----
+const openings = ref<StockDoc[]>([])
+const opening = ref(false)
+async function opened(o: StockOpening) {
+  opening.value = false
+  notice.value = o.doc ? t('kc.op.done', { no: o.doc.no }) : t('kc.op.done_none')
+  await Promise.all([load(), loadDocs()])
+}
+const canUndo = (d: StockDoc) => manage.value && d.status === 'posted' && !!d.undo_until && new Date(d.undo_until).getTime() > Date.now()
+async function undo(d: StockDoc) {
+  if (!confirm(t('kc.op.undo_confirm', { no: d.no }))) return
+  try {
+    await post(`${base}/stock/openings/${d.id}/undo`, {})
+    notice.value = t('kc.op.undone') + ' ' + d.no
+    await Promise.all([load(), loadDocs()])
+  } catch (e) { error.value = stockError(e) }
 }
 async function received(d: StockDoc) { receiving.value = false; notice.value = t('kc.rc.posted', { no: d.no }); await Promise.all([loadDocs(), load()]) }
 const show = (d: StockDoc) => { open.value = open.value?.id === d.id ? null : d }
@@ -88,6 +110,8 @@ async function loadMoves(fresh: boolean) {
   } catch (e) { error.value = stockError(e) }
 }
 watch([kind, mvItem], () => void loadMoves(true))
+// an opening document's lines are goods in, its undoing an adjustment (§5.6)
+const moveKind = (m: StockMove) => !m.doc_no?.startsWith('QC') ? m.kind : m.kind === 'receive' ? 'opening' : m.kind === 'adjust' ? 'undone' : m.kind
 const signed = (m: StockMove) => (m.qty > 0 ? '+' : '') + qtyText(m.qty, m.unit)
 function movesOf(x: StockItem) { mvItem.value = x.id; void router.push('/merchant/stock/moves') }
 
@@ -130,6 +154,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
         <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ t('kc.sub') }}</p></div>
         <div class="ox-acts">
           <button v-if="tab === 'receive' || tab === 'home'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
+          <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
           <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
         </div>
       </div>
@@ -226,6 +251,19 @@ async function drop(kind: 'categories' | 'places', id: number) {
             </tbody>
           </table>
         </div>
+        <section v-if="openings.length" class="ox-panel openings" data-testid="stock-openings">
+          <div class="ox-panel-h"><h2>{{ t('kc.op.list') }}</h2></div>
+          <div v-for="d in openings" :key="d.id" class="row between oprow" :data-doc="d.no" :data-status="d.status">
+            <span><span class="ox-code">{{ d.no }}</span> <span class="small muted">{{ whenText(d.created_at) }} · {{ t('kc.rc.lines', { n: d.lines.length }) }} · {{ d.by }}</span></span>
+            <span class="row acts">
+              <span v-if="d.total != null" class="ox-money">{{ money(d.total, cur) }}</span>
+              <span v-if="d.status === 'voided'" class="ox-pill bad">{{ t('kc.op.undone') }}</span>
+              <template v-else-if="canUndo(d)">
+                <span class="small muted">{{ t('kc.op.undo_until', { when: whenText(d.undo_until!) }) }}</span>
+                <button class="btn small danger" data-act="undo" @click="undo(d)">{{ t('kc.op.undo') }}</button></template>
+            </span>
+          </div>
+        </section>
       </template>
 
       <!-- moves -->
@@ -244,7 +282,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
               <tr v-for="m in moves" :key="m.id" :data-kind="m.kind" :data-stock="m.name">
                 <td class="nowrap">{{ whenText(m.at) }}</td>
                 <td :data-label="t('kc.col.name')">{{ m.name }}</td>
-                <td :data-label="t('kc.col.kind')">{{ t('kc.mv.' + m.kind) }}</td>
+                <td :data-label="t('kc.col.kind')">{{ t('kc.mv.' + moveKind(m)) }}</td>
                 <td class="right" :class="{ neg: m.qty < 0 }" :data-label="t('kc.col.qty')" data-testid="move-qty">{{ m.kind === 'cost_adjust' ? '' : signed(m) }}</td>
                 <td v-if="ov?.can_cost" class="right" :data-label="t('kc.col.amount')">{{ m.amount != null ? money(m.amount, cur) : '' }}</td>
                 <td :data-label="t('kc.col.ref')"><span v-if="m.order_no" class="ox-code">{{ m.order_no }}</span><span v-else-if="m.doc_no" class="ox-code">{{ m.doc_no }}</span>
@@ -307,6 +345,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
       <StockItemForm v-if="(editing || creating) && ov" :item="editing" :overview="ov" :base="base" @close="editing = null; creating = false" @saved="saved" />
       <ReceiveForm v-if="receiving && ov" :overview="ov" :base="base" :cur="cur" @close="receiving = false" @done="received" />
+      <OpeningSheet v-if="opening" :base="base" :cur="cur" @close="opening = false" @done="opened" />
     </div>
   </div>
 </template>
@@ -328,4 +367,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
 tr.click { cursor: pointer; }
 tr.lines td { background: #fdf8f1; display: grid; gap: 4px; }
 .stack { display: grid; gap: 10px; margin-bottom: 14px; }
+.openings { margin-top: 14px; display: grid; gap: 8px; }
+.oprow { gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 8px; }
+.oprow .acts { gap: 8px; align-items: center; }
 </style>

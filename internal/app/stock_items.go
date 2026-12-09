@@ -903,8 +903,20 @@ func (a *App) StockItemOne(ctx context.Context, u *User, branchID, id int64) (*S
 	return &out[0], nil
 }
 
+// The workbench shows quantities only (§15): no costs there, whoever signs in.
 func canCost(u *User, branchID int64) bool {
-	return u == nil || u.Can(branchID, PermInventoryCost)
+	return u == nil || u.Entry != EntryWork && u.Can(branchID, PermInventoryCost)
+}
+
+// StockDaily reports whether the person may do the store's 库存日常 on the
+// workbench: take goods in and look at the quantities (§15).
+func (u *User) StockDaily(branchID int64) bool {
+	for _, r := range u.Roles {
+		if r.BranchID == branchID {
+			return r.StockDaily
+		}
+	}
+	return false
 }
 
 // ---- the starter set (§19) ----

@@ -43,7 +43,15 @@ export interface StockDocLine { stock_item_id: number; name: string; unit: strin
 export interface StockDoc {
   id: number; no: string; kind: string; status: string; supplier_name: string; note: string; total: number | null
   by: string; created_at: string; lines: StockDocLine[]
+  // an opening document (期初单) is undone as a whole until then
+  undo_until?: string; voided_at?: string
 }
+// a row of the opening sheet (Excel 期初, §5.6)
+export interface StockOpeningRow {
+  row: number; name: string; class?: string; unit?: string; unit_qty: number; unit_name?: string; qty: number; amount?: number
+  have?: number; result: 'new' | 'exists' | 'error'; code?: string; error?: string
+}
+export interface StockOpening { rows: StockOpeningRow[]; counts: Record<string, number>; total?: number; done: boolean; doc?: StockDoc }
 export type Channel = '' | 'takeout' | 'dine_in'
 export interface RecipeRow { stock_item_id: number; spec_id: number | null; qty: number; yield_pct: number | null; only: Channel; name?: string; unit?: string }
 export interface OptionStockRow { stock_item_id: number; mode: 'add' | 'adjust'; qty: number; pct: number; only: Channel; name?: string; unit?: string }
@@ -288,4 +296,58 @@ extend({
   'kc.err.STOCK_ITEM_USED': ['还有商品在用它，先从商品的用料里拿掉', 'Items still use it; take it out of their recipes first'],
   'kc.err.STOCK_SEMI_LOOP': ['半成品不能用到自己', 'A prepared item cannot be made of itself'],
   'kc.err.INVENTORY_OFF': ['库存还没打开', 'Stock is not on'],
+  'kc.err.DOC_UNDONE': ['这张单已经撤销了', 'This document was undone already'],
+  'kc.err.UNDO_TOO_LATE': ['期初单只能在 7 天内撤销', 'An opening document can be undone for 7 days only'],
+  'kc.mv.opening': ['期初', 'Opening stock'],
+  'kc.mv.undone': ['撤销', 'Undone'],
+  // Excel 期初 (§5.6)
+  'kc.op.btn': ['Excel 期初', 'Opening stock from Excel'],
+  'kc.op.title': ['用 Excel 导入期初库存', 'Opening stock from a sheet'],
+  'kc.op.how': ['一行一样库存品：名称、种类、基本单位、包装单位、条码、存放位置、期初数量、单价、预警量、标准量。没有的库存品会新建，已有的按名称对上。导入生成一张期初单，7 天内可以整张撤销。', 'One stock item a row: name, kind, base unit, packing units, barcodes, place, opening quantity, price, alert level, usual level. Stock items not there yet are made; those there are matched by name. Taking the sheet makes one opening document, which can be undone as a whole for 7 days.'],
+  'kc.op.template': ['下载模板', 'Download the template'],
+  'kc.op.pick': ['选择 Excel 文件', 'Choose the Excel file'],
+  'kc.op.reading': ['正在读取…', 'Reading…'],
+  'kc.op.counts': ['新建 {new} 样 · 已有 {exists} 样 · 有错 {error} 行', '{new} new · {exists} there already · {error} rows wrong'],
+  'kc.op.fix': ['有错的行改好后重新选择文件；有错时一行都不会导入', 'Fix the rows marked wrong and choose the file again; nothing is taken while a row is wrong'],
+  'kc.op.total': ['期初金额 {amount}', 'Opening value {amount}'],
+  'kc.op.col.row': ['行', 'Row'],
+  'kc.op.col.result': ['结果', 'Result'],
+  'kc.op.col.have': ['现在账面', 'Book now'],
+  'kc.op.r.new': ['新建', 'New'],
+  'kc.op.r.exists': ['已有', 'There already'],
+  'kc.op.r.error': ['有错', 'Wrong'],
+  'kc.op.go': ['确认导入', 'Take the sheet'],
+  'kc.op.done': ['已导入：{no}', 'Taken in: {no}'],
+  'kc.op.done_none': ['已导入库存品，没有期初数量', 'Stock items taken; no opening quantities'],
+  'kc.op.list': ['期初单', 'Opening documents'],
+  'kc.op.undo': ['撤销', 'Undo'],
+  'kc.op.undo_confirm': ['撤销 {no}？数量按现在的平均成本整张退出，新建的库存品保留', 'Undo {no}? Its quantities go back out at the average cost of now; the stock items made stay'],
+  'kc.op.undone': ['已撤销', 'Undone'],
+  'kc.op.undo_until': ['{when} 前可撤销', 'Can be undone until {when}'],
+  'kc.op.e.name': ['名称要填，最多 60 个字', 'A name of up to 60 characters'],
+  'kc.op.e.same': ['和上面一行是同一样库存品', 'The same stock item as a row above'],
+  'kc.op.e.class': ['种类只能是：原料、包材、半成品、成品、物料', 'Kind: raw, pack, semi, product or supply (or 原料, 包材, 半成品, 成品, 物料)'],
+  'kc.op.e.unit': ['新的库存品要写基本单位（g、ml、个……）', 'A new stock item needs its base unit (g, ml, pc…)'],
+  'kc.op.e.unit_differs': ['这个库存品已有，基本单位不一样', 'The stock item there already has another base unit'],
+  'kc.op.e.units': ['包装单位这样写：盒=1000; 箱=12000（等于多少基本单位），已有的要和原来一样', 'Packing units like 盒=1000; 箱=12000 (in base units); those there already must match'],
+  'kc.op.e.qty': ['期初数量要是 0 或以上的数字', 'The quantity is a number from 0'],
+  'kc.op.e.qty_unit': ['数量单位要是基本单位或包装单位之一', 'The quantity is in the base unit or a packing unit'],
+  'kc.op.e.price': ['单价要是 0 或以上的数字', 'The price is a number from 0'],
+  'kc.op.e.alert': ['预警量要是 0 或以上的数字（基本单位）', 'The alert level is a number from 0, in base units'],
+  'kc.op.e.par': ['标准量要是 0 或以上的数字（基本单位）', 'The usual level is a number from 0, in base units'],
+  'kc.op.e.barcode': ['条码是 4–32 位字母和数字', 'A barcode is 4 to 32 letters and digits'],
+  'kc.op.e.barcode_taken': ['这个条码别的库存品在用', 'Another stock item has this barcode'],
+  'kc.op.e.category': ['分类最多 40 个字', 'A category is up to 40 characters'],
+  'kc.op.e.place': ['存放位置最多 30 个字', 'A place is up to 30 characters'],
+  'kc.op.e.for_item': ['这是按件卖的商品，在商品的“用料”里填现在有几份', 'Sold by the piece: set how many there are on the item'],
+  // the workbench's 库存 (§15)
+  'kc.wk.title': ['库存', 'Stock'],
+  'kc.wk.hint': ['只看数量；收货时照送货单填', 'Quantities only; take goods in as the delivery note says'],
+  'kc.wk.receive': ['收货', 'Take goods in'],
+  'kc.wk.search': ['搜库存品', 'Search stock'],
+  'kc.wk.more': ['还有 {n} 样，搜一下', '{n} more: search'],
+  'kc.wk.recent': ['最近收货', 'Lately taken in'],
+  // the staff page
+  'kc.staff.daily': ['能收货、盘点、报损', 'May take goods in, count and write off'],
+  'kc.staff.daily_hint': ['工作台“我的”里会有“库存”：查库存（只看数量）、收货', 'The workbench shows 库存 under 我的: the quantities, and taking goods in'],
 })

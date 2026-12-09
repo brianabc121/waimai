@@ -242,7 +242,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | KC2 | **数量对得上**：每家门店每件库存品的账面 = 它所有流水的数量之和 |
 | KC3 | **金额对得上**：库存金额 = 所有流水的金额之和；账面为 0 时金额为 0；账面 > 0 时金额 ≥ 0；账面 < 0 时金额 = 账面 × 最近一次进价（四舍五入到分）；最近进价 = 最后一条数量为正的入库 |
 | KC4 | **出库按平均成本**：一条出库的金额 = 四舍五入(出库数量 × 出库前金额 ÷ 出库前数量)（`stock.MulDiv`，大整数、四舍五入远离 0）；正好出完 = 出库前的全部金额；超出账面的部分按最近进价（账面本来就 ≤ 0 时整条按最近进价）；冲回按这一行还扣着的数量和金额的比例（`stock.Share`），最后一次冲回把剩下的全冲 |
-| KC5 | **重放一分不差**：从第一条流水按顺序用 `stock.In` / `stock.Out` 重算一遍，每条销售出库和盘亏的金额、每条成本补差、最后的账面和金额都和存的一样；入库前账面 < 0 时，入库后金额应为 新账面 × 这次进价，差额记一条“成本补差”（`cost_adjust`，只有金额，样例 KC-S3）；“每天补到 N 份”记的“每日补满”（`refill`）按最近进价（`stock.Level.AtLast`，从没进过货为 0），补之前账面 < 0 的同样补差 |
+| KC5 | **重放一分不差**：从第一条流水按顺序用 `stock.In` / `stock.Out` 重算一遍，每条销售出库和盘亏的金额、每条成本补差、最后的账面和金额都和存的一样；入库前账面 < 0 时，入库后金额应为 新账面 × 这次进价，差额记一条“成本补差”（`cost_adjust`，只有金额，样例 KC-S3）；“每天补到 N 份”记的“每日补满”（`refill`）按最近进价（`stock.Level.AtLast`，从没进过货为 0），补之前账面 < 0 的同样补差；**Excel 期初**的期初单（`QC-`）每行和入库一样记 `receive`（金额 = 四舍五入(数量 × 单价)，账面 < 0 时同样补差），有错的行一行都不记；7 天内整张撤销：每行记一条 `adjust` 负数，金额按撤销那一刻的平均成本（KC4），原来的流水不动，单子标“已撤销”，不能撤第二次（样例 KC-S14） |
 | KC6 | **订单扣的对得上**（`checkOrderStock`）：同一行同一样库存品只扣一次（幂等键 `sale:行:库存品`）；取消、拒单、退掉的行，销售出库 + 销售冲回 = 0；还在的行，净出库 = 下单时扣的 × 现在的份数 ÷ 下单时的份数（冲回时四舍五入，差不超过冲回次数分）；做了才退的那几份，退货损耗（`void_waste`）和同一次的冲回数量、金额都相同（样例 KC-S4）；“每张外卖单另扣”的东西挂在订单上、不挂行（`order_item_id` 为空，幂等键 `extra:单:库存品`）：只有外卖、自取单扣，每样一张单只扣一次（加单不再扣），按平均成本；单子取消、拒单时全部冲回（`extraback:`），单子还在时不冲回（样例 KC-S11）；**服务项目的耗材**在结账（`PayService`）那一刻按服务行扣，下单、到店、做完都不扣，取消、爽约的预约什么都不扣（样例 KC-S13）；**选项用料**：商品自己单独改了某个选项的（`item_choice_stock` 有这一行），扣商品自己的那几行（可以是“不扣”），没改的扣选项模板写的（样例 KC-S12） |
 | KC7 | **库存不碰订单金额**：库存的代码不写 `orders`、`order_items` 的金额和分摊列、`order_discounts`、`order_money_events`；打开库存前后同一组订单的金额一分不差（样例 KC-S1、KC-S10 的金额就是不管库存时的金额） |
 | KC8 | **售罄跟着账面**：“卖完就停”的库存品账面不够一份时，用到它的商品（选项）可卖份数是 0、自动售罄（顾客看到“售罄”，看不到原因）；手动售罄优先；商品的可卖份数取各规格里最多的那个，有一个规格不被“卖完就停”的东西管着就不限；一张单要的超过账面整单拒绝 `ITEM_UNAVAILABLE`，什么都不扣；赠品按现有规则 D16：一行要送 n 份，可卖份数够 n 才送（样例 KC-S10）；**仍然卖**：店员（要 `menu.soldout` 权限）在代客下单、加单、堂食点单时对“只因库存”自动售罄的商品或选项可以照卖（手动售罄的不行，顾客和平台照旧拒绝，平台单本来就照收），金额照常算（KC7），账面变负，超出账面的那条流水 `forced` 记上，记谁点的（样例 KC-S11）；**服务项目**不跟库存售罄、也不被挡：耗材不够照样预约、照样结账，账面变负，流水不记 `forced`（没人点过“仍然卖”，样例 KC-S13） |
@@ -291,7 +291,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 34 | 集运单（快递集运第一批，规则 JY1–JY11、K3、P6）：开通和唛头、预报、入库（称重、无主件、认领）、申请打包（增值服务、保价、仓储算到当天）、打包报价（每箱进位、超长附加费、只收做了的增值服务）、集运券和集运活动（限线路，商品券不上集运单、商品活动不串）、余额和储值 + 转账、店员确认转账、换线路、线路改价报价不变、过期重新报价、到付（骑手门口收、自提点取件时收并抹零）、发出前取消退回、出批次、整批轨迹、到货、取件码核销；改坏费用行能被检查抓到（e2e `parcel.cjs`）；店员点“没收到”转账，这张单退回待付款（券、余额、储值、活动名额都退回，按没有券重算），顾客重新选券付款；充值送的券用在集运单上 | 样例 S54–S57、S60；`TestFreight`、`TestPricingCheckSamplesParcel`、`TestParcelFlow`、`TestParcelQuoteHolds`、`TestParcelCashOnDelivery`、`TestParcelCancelAndPayAtPoint`、`TestParcelCheckCatches`、`TestCouponBatchParcelKinds`；余额 B-S21 `TestBalanceSampleParcelStored`；店员点“没收到”转账退回待付款再付（券、余额、储值、活动名额退回）B-S23 `TestBalanceSampleParcelTransferRefused` |
 | 35 | 集运售后（快递集运第三批，规则 JY6、JY7、JY12，BALANCE_CHECK.md W26、W27）：问题件顾客自己选（照常寄出、弃件，违禁的不能照常寄出）、7 天没选按店铺默认、到期前提醒、放太久提醒后弃件；退回卖家（只有退回费和仓储两行、没有活动券、过期没付自动取消并回到问题件、店员填快递单号寄回）；理赔（整票丢失、破损、少件，建议金额，赔进余额或线下赔，不按建议或不赔要写理由，撤回申请，余额改现金和超额拒绝，到付的丢件单赔了就取消，已付的丢件单照常按商品退款）；收件人证件（加密、查看留痕、90 天后和取消时删除）；入库合并推送；平台巡检和下架线路 | 样例 S58、B-S22；`TestPricingCheckSamplesParcelAftersale`、`TestParcelProblems`、`TestParcelKeptTooLong`、`TestParcelReturn`、`TestParcelClaims`、`TestParcelLostUnpaid`、`TestParcelReceiverID`、`TestParcelMergedNews`、`TestParcelWatch`、`TestBalanceSampleParcelClaim`（e2e `parcelaftersale.cjs`） |
 | 36 | 集运会员等级价（快递集运第四批，规则 JY13、JY9）：门店设等级（名称去空格、最多 3 个、不能重名、比例 50%–99.99%）、店员给会员设等级、顾客看到自己的等级；预估和报价都按等级价、运费行写明“VIP 97折”；报价后改等级报价不变；换线路按新等级；门店删掉等级回到原价；改坏比例或原价能被检查抓到 | 样例 S59；`TestPricingCheckSamplesParcelLevel`、`TestParcelLevelPrice` |
-| 37 | 库存（库存第一批，规则 KC1–KC8）：打开库存和起步模板；配方按规格、选项“加”和“调整 %”、外卖才扣的包材、半成品展开；下单扣（顾客、代客、堂食、加单、平台单、服务单的商品）、拒单取消全部冲回、退货没做的冲回、做了的冲回再记退货损耗，都按原来扣的金额；账面不够照卖（卖完就停关着）、入库成本补差；卖完就停：还能做（按规格）、自动售罄、仅剩 N 份、超出整单拒绝什么都不扣、选项自己售罄；赠品不够不送；按件限量（以前的 `stock_qty`）在商品页快速改、Excel 导入导出；改坏流水能被 KC2–KC6 抓到；第一批下：店员仍然卖（代客、加单、堂食，没权限 403，顾客照旧拒绝）、每张外卖单另扣（外卖、自取各扣一次，加单不重复，堂食不扣，取消冲回）、每天补到 N 份（开店前两小时、一天一次、按最近进价）（e2e `stock.cjs`）；第一批下②：商品单独改选项用料（覆盖、不扣、恢复模板、模板再存不动商品的）、服务项目耗材结账时扣（预约、到店不扣，取消爽约不扣，不够照样预约和结账） | 样例 KC-S1–KC-S4、KC-S10–KC-S13；`TestStockSampleKCS12_ItemOwnChoice`、`TestStockSampleKCS13_ServiceConsumables`、`TestStockSampleKCS11_ForceAndBag`、`TestStockDailyRefill`、`TestStockForceOverHTTP`；`TestStockCheckSamples`、`TestStockReplay`、`TestExpandAndLoops`（`internal/stock`）、`TestStockSampleKCS1_RecipeSale`、`TestStockStopAndLeft`、`TestStockSampleKCS3_BelowZero`、`TestStockSampleKCS4_Voids`、`TestStockSampleKCS10_GiftShort`、`TestStockItemLimit`、`TestStockCheckOverAll`、`TestVoidStockAndPromotionRelease` |
+| 37 | 库存（库存第一批，规则 KC1–KC8）：打开库存和起步模板；配方按规格、选项“加”和“调整 %”、外卖才扣的包材、半成品展开；下单扣（顾客、代客、堂食、加单、平台单、服务单的商品）、拒单取消全部冲回、退货没做的冲回、做了的冲回再记退货损耗，都按原来扣的金额；账面不够照卖（卖完就停关着）、入库成本补差；卖完就停：还能做（按规格）、自动售罄、仅剩 N 份、超出整单拒绝什么都不扣、选项自己售罄；赠品不够不送；按件限量（以前的 `stock_qty`）在商品页快速改、Excel 导入导出；改坏流水能被 KC2–KC6 抓到；第一批下：店员仍然卖（代客、加单、堂食，没权限 403，顾客照旧拒绝）、每张外卖单另扣（外卖、自取各扣一次，加单不重复，堂食不扣，取消冲回）、每天补到 N 份（开店前两小时、一天一次、按最近进价）（e2e `stock.cjs`）；第一批下②：商品单独改选项用料（覆盖、不扣、恢复模板、模板再存不动商品的）、服务项目耗材结账时扣（预约、到店不扣，取消爽约不扣，不够照样预约和结账）；第一批下③：Excel 期初（先看再导入、有错一行都不导入、同一个键只导入一次、新库存品连单位条码位置预警量一起建、已有的按名称对上、7 天内整张撤销按当时平均成本退出、过期或撤过的不能再撤）、工作台“库存”（只看数量不看金额、照送货单收货，同一个键只收一次） | 样例 KC-S1–KC-S4、KC-S10–KC-S14；`TestStockSampleKCS14_Opening`、`TestStockOpeningOverHTTP`、`TestStockWorkbenchOverHTTP`、`TestStockSampleKCS12_ItemOwnChoice`、`TestStockSampleKCS13_ServiceConsumables`、`TestStockSampleKCS11_ForceAndBag`、`TestStockDailyRefill`、`TestStockForceOverHTTP`；`TestStockCheckSamples`、`TestStockReplay`、`TestExpandAndLoops`（`internal/stock`）、`TestStockSampleKCS1_RecipeSale`、`TestStockStopAndLeft`、`TestStockSampleKCS3_BelowZero`、`TestStockSampleKCS4_Voids`、`TestStockSampleKCS10_GiftShort`、`TestStockItemLimit`、`TestStockCheckOverAll`、`TestVoidStockAndPromotionRelease` |
 
 ---
 
@@ -1074,7 +1074,27 @@ S20 的“买茶送水”，水按件卖、卖完就停开着。账面 1 瓶时�
 
 账单金额是服务自己的（K 规则），库存不碰（KC7）。
 
-KC-S1 到 KC-S4、KC-S10 到 KC-S13 的每个数都另用一个独立的小脚本（不调程序，按同样的四舍五入）复核过，一分不差。
+### KC-S14 Excel 期初和整张撤销（真库测试 `TestStockSampleKCS14_Opening`，规则 KC1、KC3、KC4、KC5）
+
+一张有错的表（新库存品没写基本单位、种类写错、鲜奶写成 g、数量单位不存在、条码别人在用、包装单位写错、数量为负、同名两行）：8 行都标“有错”，金额 **0**，什么都不建、不记。
+
+改好的表（鲜奶已有，账面 0）：
+
+| 行 | 数量 | 单价 | 金额 |
+|---|---|---|---|
+| 鲜奶 24 盒（1 盒 = 1000 ml） | 24,000 ml | 95.00 / 盒 | 24 × 9,500 = **2,280.00** |
+| 抹茶粉（新）3 罐（1 罐 = 500 g） | 1,500 g | 250.00 / 罐 | 3 × 25,000 = **750.00** |
+| 可乐（新，成品）2 箱（1 箱 = 24） | 48 | 288.00 / 箱 | 2 × 28,800 = **576.00** |
+| 手套（新）100 只 | 100 | 0.50 | 100 × 50 = **50.00** |
+| 红茶叶（已有，没写数量） | — | — | 不记 |
+
+期初单合计 2,280.00 + 750.00 + 576.00 + 50.00 = **3,656.00**；同一个键再导一次还是这张单。
+
+再收鲜奶 10,000 ml **1,000.00**：鲜奶 34,000 ml、**3,280.00**。撤销期初单：鲜奶退出 24,000 ml，金额 = 四舍五入(24,000 × 328,000 ÷ 34,000) = 四舍五入(231,529.41) = **2,315.29**，剩 10,000 ml、3,280.00 − 2,315.29 = **964.71**；抹茶粉、可乐、手套都回到 **0、0.00**（整张退出，金额 = 原来的全部）。再撤一次 `DOC_UNDONE`；8 天前的期初单 `UNDO_TOO_LATE`；入库单不能当期初单撤（`NOT_FOUND`）。
+
+工作台收货（`TestStockWorkbenchOverHTTP`）：牛奶 2,000 ml、单价 0.12 / ml，金额 2,000 × 12 = **240.00**，工作台上看不到这个数，店主在后台看得到。
+
+KC-S1 到 KC-S4、KC-S10 到 KC-S14 的每个数都另用一个独立的小脚本（不调程序，按同样的四舍五入）复核过，一分不差。
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 
