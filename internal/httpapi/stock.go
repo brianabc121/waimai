@@ -28,6 +28,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/stock/settings", s.withBranch(pInvDaily, s.stockSettings))
 	auth.PUT(b+"/stock/settings", s.withBranch(pInvManage, s.saveStockSettings))
 	auth.GET(b+"/stock/items/:id", s.withBranch(pInvDaily, s.stockItem))
+	auth.GET(b+"/stock/items/:id/batches", s.withBranch(pInvDaily, s.stockBatches))
 	auth.GET(b+"/stock/barcodes/:code", s.withBranch(pInvDaily, s.stockBarcode))
 	auth.POST(b+"/stock/items", s.withBranch(pInvManage, s.saveStockItem))
 	auth.PUT(b+"/stock/items/:id", s.withBranch(pInvManage, s.saveStockItem))
@@ -93,6 +94,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	w := "/work/branches/:bid"
 	auth.GET(w+"/stock", s.workStock(s.stockOverview))
 	auth.GET(w+"/stock/barcodes/:code", s.workStock(s.stockBarcode))
+	auth.GET(w+"/stock/items/:id/batches", s.workStock(s.stockBatches))
 	auth.GET(w+"/stock/receipts", s.workStock(s.stockReceipts))
 	auth.POST(w+"/stock/receipts", s.workStock(s.postReceipt))
 	auth.GET(w+"/stock/count-sheets", s.workStock(s.countSheets(true)))
@@ -112,6 +114,16 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(w+"/stock/makes", s.workStock(s.stockMakes(true)))
 	auth.POST(w+"/stock/makes", s.workStock(s.makeBatch))
 	s.purchaseRoutes(auth, b, w)
+}
+
+// stockBatches are a stock item's batches with goods left (§13).
+func (s *Server) stockBatches(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.StockItemBatches(c, bid, id)
+	reply(c, gin.H{"batches": v}, err)
 }
 
 // ---- batches made (§6.3) ----

@@ -198,6 +198,9 @@ type WasteLineInput struct {
 	StockItemID int64  `json:"stock_item_id"`
 	UnitID      *int64 `json:"unit_id"`
 	UnitQty     int64  `json:"unit_qty"`
+	// a batch of a stock item kept by its expiry (an expired one written
+	// off, §13): it goes out of that batch first
+	BatchID *int64 `json:"batch_id"`
 }
 
 // WasteInput is a waste: the stock items, or a product (its template
@@ -232,6 +235,7 @@ type wasteLine struct {
 	unitQty  int64
 	qty      int64
 	amt      int64
+	batch    *int64
 }
 
 var errWasteNoStock = Err(http.StatusUnprocessableEntity, "WASTE_NO_STOCK", "this product takes nothing from stock")
@@ -381,11 +385,21 @@ func wasteBuild(ctx context.Context, q Querier, branchID int64, in *WasteInput) 
 				}
 				continue
 			}
+			if x.BatchID != nil {
+				var ok bool
+				if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_batches WHERE id=$1 AND branch_id=$2 AND stock_item_id=$3)`,
+					*x.BatchID, branchID, x.StockItemID).Scan(&ok); err != nil {
+					return nil, "", err
+				}
+				if !ok {
+					return nil, "", ErrValidation("no such batch")
+				}
+			}
 			n := len(lines)
 			add(x.StockItemID, qty)
 			if len(lines) > n {
 				l := &lines[len(lines)-1]
-				l.unitID, l.unitName, l.unitQty = x.UnitID, uname, x.UnitQty
+				l.unitID, l.unitName, l.unitQty, l.batch = x.UnitID, uname, x.UnitQty, x.BatchID
 			}
 		}
 	}
@@ -582,8 +596,8 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 			return err
 		}
 		for i, l := range lines {
-			if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
+				batch_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i, l.batch); err != nil {
 				return err
 			}
 		}
@@ -628,12 +642,15 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 // postWaste takes a waste's lines out at the average cost of now (KC4): one
 // move each, the lines and the total at what they went out at.
 func postWaste(ctx context.Context, tx pgx.Tx, branchID, docID int64, no string, actor Actor) error {
-	type line struct{ id, item, qty int64 }
+	type line struct {
+		id, item, qty int64
+		batch         *int64
+	}
 	var lines []line
-	if err := rowsEach(ctx, tx, `SELECT id, stock_item_id, qty FROM stock_doc_lines WHERE doc_id=$1 ORDER BY sort, id`, []any{docID},
+	if err := rowsEach(ctx, tx, `SELECT id, stock_item_id, qty, batch_id FROM stock_doc_lines WHERE doc_id=$1 ORDER BY sort, id`, []any{docID},
 		func(r pgx.Rows) error {
 			var l line
-			err := r.Scan(&l.id, &l.item, &l.qty)
+			err := r.Scan(&l.id, &l.item, &l.qty, &l.batch)
 			lines = append(lines, l)
 			return err
 		}); err != nil {
@@ -656,7 +673,7 @@ func postWaste(ctx context.Context, tx pgx.Tx, branchID, docID int64, no string,
 		levels[l.item] = lv
 		doc := docID
 		if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "waste", qty: -l.qty, amount: -out,
-			docID: &doc, userID: user, note: no, idem: fmt.Sprintf("waste-doc:%d", l.id)}); err != nil {
+			docID: &doc, userID: user, note: no, idem: fmt.Sprintf("waste-doc:%d", l.id), batch: l.batch}); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE stock_doc_lines SET amount=$2 WHERE id=$1`, l.id, out); err != nil {

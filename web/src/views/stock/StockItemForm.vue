@@ -2,11 +2,12 @@
 // One stock item: what it is, its base and packing units, what a prepared
 // item's batch takes, and this store's settings (卖完就停, alert, usual
 // level). docs/INVENTORY_DESIGN.md §6.1.
-import { computed, reactive, ref } from 'vue'
-import { del, post, put } from '../../api'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { del, get, post, put } from '../../api'
 import { t } from '../../i18n'
-import { qtyNum, STOCK_CLASSES, stockError, toMilli, type StockClass, type StockItem, type StockOverview } from '../../stock'
+import { qtyNum, qtyText, STOCK_CLASSES, stockError, toMilli, type StockBatch, type StockClass, type StockItem, type StockOverview } from '../../stock'
 import '../../stockMake'
+import { daysText } from '../../stockExpiry'
 
 const props = defineProps<{ item: StockItem | null; overview: StockOverview; base: string }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -22,6 +23,10 @@ const f = reactive({
   parts: (it?.parts ?? []).map(p => ({ stock_item_id: p.stock_item_id, qty: qtyNum(p.qty) })),
   batch: it?.batch_qty ? qtyNum(it.batch_qty) : '',
   semi_mode: (it?.semi_mode ?? 'expand') as 'expand' | 'stock',
+  // 管保质期 (§13): a new one by the store's kind (a grocery, a bakery)
+  expiry: it ? !!it.expiry : !!props.overview.expiry_default,
+  shelf: it?.shelf_days != null ? String(it.shelf_days) : '',
+  near: String(it?.near_days ?? 3),
   stop: it?.level ? it.level.stop : stopDefault((it?.class ?? 'raw') as StockClass),
   alert: it?.level?.alert_qty != null ? qtyNum(it.level.alert_qty) : '',
   alertDays: it?.level?.alert_days != null ? String(it.level.alert_days) : '',
@@ -34,6 +39,12 @@ const unitOf = (id: number) => props.overview.items.find(x => x.id === id)?.unit
 const error = ref('')
 const busy = ref(false)
 const BASE_UNITS = ['g', 'ml', 'pc', 'kg', 'L']
+// the batches left of one kept by its expiry, the first to go out first
+const batches = ref<StockBatch[] | null>(null)
+onMounted(async () => {
+  if (!it?.expiry) return
+  try { batches.value = (await get<{ batches: StockBatch[] }>(`${props.base}/stock/items/${it.id}/batches`)).batches } catch { /* none */ }
+})
 
 async function save() {
   error.value = ''
@@ -44,6 +55,8 @@ async function save() {
     barcodes: f.barcodes.split(/[,，\s]+/).map(c => c.trim()).filter(Boolean),
     parts: f.class === 'semi' ? f.parts.filter(p => p.stock_item_id).map(p => ({ stock_item_id: p.stock_item_id, qty: toMilli(p.qty) })) : [],
     batch_qty: f.class === 'semi' && f.batch !== '' ? toMilli(f.batch) : 0,
+    expiry: f.expiry, shelf_days: f.expiry && f.shelf !== '' ? Math.round(Number(f.shelf)) : null,
+    near_days: f.near === '' ? 3 : Math.round(Number(f.near)),
     stop: f.stop, stop_default: stopDefault(f.class),
     alert_qty: f.alert === '' ? null : toMilli(f.alert), par_qty: f.par === '' ? null : toMilli(f.par),
     alert_days: f.alertDays === '' ? null : Math.round(Number(f.alertDays)), par_days: it?.level?.par_days ?? null,
@@ -82,6 +95,25 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
             <datalist id="kc-base-units"><option v-for="u in BASE_UNITS" :key="u" :value="u" /></datalist>
             <small class="muted">{{ t('kc.it.unit_hint') }}</small></label>
         </div>
+
+        <fieldset class="box" data-testid="stock-expiry">
+          <label class="row check"><input v-model="f.expiry" type="checkbox" data-testid="stock-expiry-on" /><b>{{ t('kc.ex.on') }}</b></label>
+          <small class="muted">{{ t('kc.ex.on_hint') }}</small>
+          <div v-if="f.expiry" class="grid2">
+            <label class="field"><span>{{ t('kc.ex.shelf') }}</span>
+              <input v-model="f.shelf" type="number" min="0" max="3650" step="1" :placeholder="t('kc.ex.shelf_ph')" data-testid="stock-shelf" /></label>
+            <label class="field"><span>{{ t('kc.ex.near') }}</span>
+              <input v-model="f.near" type="number" min="0" max="60" step="1" data-testid="stock-near" /></label>
+          </div>
+          <div v-if="batches && f.expiry" class="batches" data-testid="stock-batches">
+            <b class="small">{{ t('kc.ex.batches') }}</b>
+            <div v-for="b in batches" :key="b.id" class="row between small" :data-batch="b.id" :data-status="b.status || 'ok'">
+              <span>{{ b.expires_on || t('kc.ex.no_date') }}<span v-if="b.doc_no" class="muted"> · {{ t('kc.ex.from', { no: b.doc_no }) }}</span></span>
+              <span>{{ qtyText(b.left, b.unit) }}<span v-if="b.expires_on" class="ox-pill" :class="b.status === 'expired' ? 'bad' : b.status === 'near' ? 'warn' : 'ok'"> {{ daysText(b) }}</span></span>
+            </div>
+            <span v-if="!batches.length" class="small muted">{{ t('kc.ex.none') }}</span>
+          </div>
+        </fieldset>
 
         <fieldset class="box">
           <legend>{{ t('kc.it.units') }}</legend>
@@ -140,6 +172,7 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
 </template>
 
 <style scoped>
+.batches { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
 .stack { display: grid; gap: 10px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .box { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; display: grid; gap: 8px; margin: 0; }

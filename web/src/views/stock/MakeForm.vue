@@ -28,7 +28,9 @@ const batches = computed(() => toMilli(f.batches))
 const plan = computed(() => semi.value ? Math.round(semi.value.batch_qty * batches.value / 1000) : 0)
 const recipe = computed<Line[]>(() => (semi.value?.parts ?? []).map(p => ({ stock_item_id: p.stock_item_id,
   qty: qtyNum(Math.round(p.qty * batches.value / 1000)) })))
-const out = computed(() => f.out.trim() === '' ? plan.value : toMilli(f.out))
+// (a number input's v-model gives a number once something is written)
+const blankOut = computed(() => String(f.out ?? '').trim() === '')
+const out = computed(() => blankOut.value ? plan.value : toMilli(f.out))
 const yieldBP = computed(() => plan.value > 0 && out.value > 0 ? Math.round(out.value * 10000 / plan.value) : 0)
 watch(() => f.id, () => { f.out = ''; own.value = false })
 function editUsed() { lines.value = recipe.value.map(l => ({ ...l })); own.value = true }
@@ -44,7 +46,7 @@ async function save() {
   error.value = ''; busy.value = true
   try {
     const d = await post<MakeDoc>(`${props.base}/stock/makes`, { stock_item_id: f.id, batches: batches.value,
-      qty: f.out.trim() === '' ? 0 : out.value, note: f.note,
+      qty: blankOut.value ? 0 : out.value, note: f.note,
       lines: used.map(l => ({ stock_item_id: l.stock_item_id, qty: toMilli(l.qty) })) }, { 'Idempotency-Key': key })
     emit('done', d)
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }

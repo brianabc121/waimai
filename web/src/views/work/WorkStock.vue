@@ -18,6 +18,8 @@ import CountRun from '../stock/CountRun.vue'
 import WasteForm from '../stock/WasteForm.vue'
 import MakeForm from '../stock/MakeForm.vue'
 import { yieldText, type MakeDoc, type MakeList } from '../../stockMake'
+import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
+import type { StockBatch } from '../../stock'
 
 // from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
 // "count" shows the sheets, "receive" takes goods in
@@ -57,8 +59,11 @@ async function made(d: MakeDoc) {
   notice.value = t('kc.mk.done', { no: d.no, name: d.name, qty: qtyText(d.qty, d.unit) })
   await load()
 }
+// 临期和过期 (§13): write a batch off in one tap
+const wprefill = ref<WastePrefill | null>(null)
+function writeOffBatch(b: StockBatch) { wprefill.value = writeOff([b]); wasting.value = true; notice.value = '' }
 async function wasted(w: Waste) {
-  wasting.value = false
+  wasting.value = false; wprefill.value = null
   notice.value = t(w.status === 'waiting' ? 'kc.ws.waiting_sent' : 'kc.ws.posted', { no: w.no })
   await load()
 }
@@ -122,6 +127,13 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
           <button class="btn small primary" data-act="receive" @click="order = d; notice = ''">{{ t('kc.b.o.receive') }}</button>
         </div>
       </template>
+      <template v-if="ov.expiring?.length">
+        <b class="small recent">{{ t('kc.ex.title') }}</b>
+        <div v-for="b in ov.expiring" :key="b.id" class="row between line" :data-stock="b.name" :data-batch="b.id" data-testid="work-expiring">
+          <span>{{ b.name }} {{ qtyText(b.left, b.unit) }} <span class="pill" :class="b.days < 0 ? 'out' : 'low'">{{ daysText(b) }}</span></span>
+          <button class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="writeOffBatch(b)">{{ t('kc.ex.write_off') }}</button>
+        </div>
+      </template>
       <b class="small recent">{{ t('kc.wk.count') }}</b>
       <div v-for="s in sheets" :key="s.id" class="row between line" :data-sheet="s.name">
         <span>{{ s.name }} <span class="muted small">{{ t('kc.ct.items_n', { n: s.items }) }}</span></span>
@@ -167,7 +179,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
       @close="receiving = false; order = null" @done="received" />
     <CountRun v-if="running" :base="base" :id="running" @close="running = 0; load()" @done="counted" />
     <MakeForm v-if="making && ov && makes" :base="base" :semis="makes.semis" :items="ov.items" work @close="making = false" @done="made" />
-    <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work @close="wasting = false" @done="wasted" />
+    <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work :prefill="wprefill" @close="wasting = false; wprefill = null" @done="wasted" />
   </div>
 </template>
 

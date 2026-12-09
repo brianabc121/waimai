@@ -58,7 +58,6 @@ extend({
   'kc.mk.undo': ['撤销', 'Undo'],
   'kc.mk.undo_confirm': ['撤销 {no}？用掉的原料按原来的金额加回，做出的半成品按原来的金额扣掉', 'Undo {no}? What was used comes back at what it went out at; what was made goes out at what it came in at'],
   'kc.mk.undone': ['{no} 已撤销', '{no} undone'],
-  'kc.mk.st.posted': ['已记', 'Saved'],
   'kc.mk.st.voided': ['已撤销', 'Undone'],
   'kc.mk.batches_n': ['{n} 批', '{n} batch(es)'],
   'kc.mk.need_semi': ['选做的什么', 'Choose the prepared item'],

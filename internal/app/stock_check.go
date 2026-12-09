@@ -124,6 +124,10 @@ func (a *App) CheckStock(ctx context.Context, branchID int64) ([]string, error) 
 	if msg, err = checkMakes(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
+	bad = append(bad, msg...)
+	if msg, err = checkBatches(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
 	return append(bad, msg...), nil
 }
 

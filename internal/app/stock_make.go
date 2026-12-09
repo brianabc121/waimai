@@ -361,8 +361,13 @@ func (a *App) MakeBatch(ctx context.Context, u *User, branchID int64, in MakeInp
 		}
 		lv := levels[s.ID]
 		_, adj := stock.In(lv.Level, made, total, true)
+		// kept by its expiry: made today, it keeps its shelf days
+		expires, err := expiryOf(ctx, tx, branchID, s.ID, "", "", time.Now())
+		if err != nil {
+			return err
+		}
 		if err := postMove(ctx, tx, stockMove{branch: branchID, item: s.ID, kind: "make_in", qty: made, amount: total,
-			docID: &doc, userID: user, note: no, idem: fmt.Sprintf("make-in:%d", docID)}); err != nil {
+			docID: &doc, userID: user, note: no, idem: fmt.Sprintf("make-in:%d", docID), expires: expires}); err != nil {
 			return err
 		}
 		if adj != 0 {

@@ -38,6 +38,10 @@ type ReceiptLineInput struct {
 	Amount      *int64 `json:"amount"`
 	OrderLine   *int64 `json:"order_line"`
 	Rejected    int64  `json:"rejected"`
+	// a stock item kept by its expiry (§13): the expiry on the goods, or the
+	// day they were made (+ its shelf days); neither: today + its shelf days
+	ExpiresOn string `json:"expires_on"`
+	MadeOn    string `json:"made_on"`
 }
 
 type ReceiptInput struct {
@@ -113,6 +117,9 @@ type StockDocLine struct {
 	// something else came instead
 	Received *int64 `json:"received,omitempty"`
 	Subbed   bool   `json:"subbed,omitempty"`
+	// the expiry written on a receipt line; a write-off line's batch
+	ExpiresOn string `json:"expires_on,omitempty"`
+	BatchID   *int64 `json:"batch_id,omitempty"`
 }
 
 var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG", "make": "SC"}
@@ -143,6 +150,8 @@ type docLine struct {
 	rejected  int64
 	price     *int64
 	priceUp   *int
+	// the expiry of goods of a stock item kept by it (nil: not known)
+	expires *string
 }
 
 // docHead is what a document of goods coming in says besides its lines.
@@ -183,8 +192,9 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 	no := docNo(h.kind, seq)
 	for i, l := range lines {
 		if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
-			order_line, sub_for, rejected, price, price_up) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-			docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i, l.orderLine, l.subFor, l.rejected, l.price, l.priceUp); err != nil {
+			order_line, sub_for, rejected, price, price_up, expires_on) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i, l.orderLine, l.subFor, l.rejected, l.price, l.priceUp,
+			l.expires); err != nil {
 			return 0, "", err
 		}
 		if l.qty == 0 {
@@ -196,7 +206,7 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 		levels[l.item] = lv
 		doc := docID
 		if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "receive", qty: l.qty, amount: l.amt,
-			docID: &doc, userID: user, note: no}); err != nil {
+			docID: &doc, userID: user, note: no, expires: l.expires}); err != nil {
 			return 0, "", err
 		}
 		if adj != 0 {
@@ -342,6 +352,9 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				return err
 			}
 			l := docLine{item: x.StockItemID, unitID: x.UnitID, unitName: unit, unitQty: x.UnitQty}
+			if l.expires, err = expiryOf(ctx, tx, branchID, x.StockItemID, x.ExpiresOn, x.MadeOn, time.Now()); err != nil {
+				return err
+			}
 			if x.UnitID != nil {
 				err := tx.QueryRow(ctx, `SELECT name, factor FROM stock_units WHERE id=$1 AND stock_item_id=$2`, *x.UnitID, x.StockItemID).
 					Scan(&l.unitName, &factor)
@@ -674,7 +687,8 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		CASE WHEN d.kind = 'order' THEN (SELECT COALESCE(sum(r.qty), 0) FROM stock_doc_lines r JOIN stock_docs x ON x.id = r.doc_id
 			WHERE r.order_line = l.id AND x.status = 'posted') END,
 		d.kind = 'order' AND EXISTS (SELECT 1 FROM stock_doc_lines r JOIN stock_docs x ON x.id = r.doc_id
-			WHERE r.order_line = l.id AND x.status = 'posted' AND r.sub_for IS NOT NULL)
+			WHERE r.order_line = l.id AND x.status = 'posted' AND r.sub_for IS NOT NULL),
+		COALESCE(to_char(l.expires_on, 'YYYY-MM-DD'), '')
 		FROM stock_doc_lines l JOIN stock_items s ON s.id = l.stock_item_id JOIN stock_docs d ON d.id = l.doc_id
 		LEFT JOIN stock_items sf ON sf.id = l.sub_for
 		WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, ids)
@@ -688,7 +702,8 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		var up *int
 		var l StockDocLine
 		if err := lrows.Scan(&did, &l.ID, &l.StockItemID, &l.Name, &l.Unit, &l.UnitID, &l.UnitName, &l.UnitQty, &l.Qty, &amt,
-			&l.OrderLine, &l.SubFor, &l.SubForName, &l.Rejected, &price, &up, &bill, &l.Reason, &l.Received, &l.Subbed); err != nil {
+			&l.OrderLine, &l.SubFor, &l.SubForName, &l.Rejected, &price, &up, &bill, &l.Reason, &l.Received, &l.Subbed,
+			&l.ExpiresOn); err != nil {
 			return nil, err
 		}
 		if costs {
