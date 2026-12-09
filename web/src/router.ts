@@ -254,6 +254,7 @@ export const router = createRouter({
         { path: 'merchants/:id', component: () => import('./views/admin/AdminMerchantDetail.vue'), props: true, meta: { title: 'ad.merchants' } },
         { path: 'stickers', component: () => import('./views/admin/AdminStickers.vue'), meta: { title: 'ad.stk.nav' } },
         { path: 'memberships', component: () => import('./views/admin/AdminMemberships.vue'), meta: { title: 'ad.mbs.nav' } },
+        { path: 'training', component: () => import('./views/admin/AdminTraining.vue'), meta: { title: 'ad.trn.nav' } },
         { path: 'items', component: () => import('./views/admin/AdminItems.vue'), meta: { title: 'ad.items' } },
         { path: 'customers', component: () => import('./views/admin/AdminCustomers.vue'), meta: { title: 'ad.customers' } },
         { path: 'members', component: () => import('./views/admin/AdminMembers.vue'), meta: { title: 'ad.members' } },
