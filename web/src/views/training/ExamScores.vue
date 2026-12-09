@@ -4,7 +4,9 @@
 // best (its tries all used, or "还 N 次"), not yet, overdue (red), a pass
 // running out (gold) or run out (grey). The last column is practice over 30
 // days (the sum only, §12). A cell opens the person's tries on the right:
-// "再给一次", and a try question by question.
+// "再给一次", and a try question by question. The third batch: asked again
+// before a pass runs out (gold "复考"), a try that left the page more than
+// three times (⚑, §10), the mock exams in the practice column.
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { get, post } from '../../api'
@@ -13,6 +15,7 @@ import { errText, fileUrl, trainingBase } from '../../training'
 import { examErr, md, mins, type ExamCell, type ExamPerson, type ExamScoreRow, type ExamTry, type TExamScores } from './exams'
 import './examStrings'
 import './examStrings2'
+import './examStrings3'
 
 const props = defineProps<{ bid: number; viewing: boolean }>()
 const emit = defineEmits<{ stuck: [n: number] }>()
@@ -33,6 +36,7 @@ const cellOf = (p: ExamScoreRow, exam: number) => p.cells[String(exam)] as ExamC
 function cellClass(c: ExamCell | undefined) {
   if (!c || !c.active && c.best === null) return 'off'
   if (c.state === 'passed') return c.expired ? 'expired' : c.soon ? 'soon' : 'passed'
+  if (c.renew && !c.overdue) return c.expired ? 'expired' : 'soon'
   if (c.overdue) return 'overdue'
   return c.state
 }
@@ -40,6 +44,7 @@ function cellText(c: ExamCell | undefined) {
   if (!c || !c.active && c.best === null) return t('exm.s.off')
   if (c.state === 'passed') return c.expired ? t('exm.s.expired') : c.soon && c.valid_to ? t('exm.s.soon', { day: md(c.valid_to) }) : '✓ ' + c.best
   if (c.state === 'open') return t('exm.s.open')
+  if (c.renew && !c.overdue && c.valid_to) return c.expired ? t('exm.s.expired') : t('exm.s.renew', { day: md(c.valid_to) })
   if (c.state === 'new') return c.overdue ? t('exm.s.overdue') : t('exm.s.new')
   return '✗ ' + (c.best ?? 0)
 }
@@ -47,6 +52,10 @@ const sub = (c: ExamCell | undefined) => c && (c.state === 'tried' || c.state ==
 const passedOf = (exam: number) => people.value.filter(p => cellOf(p, exam)?.state === 'passed' && cellOf(p, exam)?.active).length
 const askedOf = (exam: number) => people.value.filter(p => cellOf(p, exam)?.active).length
 const pct = (r: number | null) => r === null ? '—' : r + '%'
+const practiceText = (x: ExamScoreRow['practice']) => [
+  x.days ? t('exm.s.practice_cell', { d: x.days, r: pct(x.rate) }) : '',
+  x.mocks ? t('exm.s.mocks', { n: x.mocks, s: x.mock_best ?? 0 }) : '',
+].filter(Boolean)
 
 // a person's tries at an exam
 const sel = ref<{ user: number; exam: number } | null>(null)
@@ -101,7 +110,7 @@ const goStep = (manual?: number, step?: number) => manual && router.push({ path:
             <table class="data exs-table">
               <thead><tr><th>{{ t('exm.s.person') }}</th>
                 <th v-for="e in data.exams" :key="e.id" class="center"><b>{{ e.title }}</b><br /><span class="small muted">{{ t('exm.s.head', { p: e.pass }) }}</span></th>
-                <th class="center">{{ t('exm.s.practice') }}<br /><span class="small muted">{{ t('exm.s.practice_sub') }}</span></th></tr></thead>
+                <th class="center">{{ t('exm.s.practice') }}<br /><span class="small muted">{{ t('exm.s.practice_sub3') }}</span></th></tr></thead>
               <tbody>
                 <tr v-if="!data.exams.length"><td :colspan="2" class="ox-empty" data-testid="scores-empty">{{ t('exm.s.empty') }}</td></tr>
                 <tr v-for="p in people" :key="p.user_id" :data-user="p.user_id" data-testid="score-row">
@@ -109,8 +118,11 @@ const goStep = (manual?: number, step?: number) => manual && router.push({ path:
                   <td v-for="e in data.exams" :key="e.id" class="center">
                     <button class="exs-cell" :class="[cellClass(cellOf(p, e.id)), { sel: sel?.user === p.user_id && sel?.exam === e.id }]" :disabled="!cellOf(p, e.id)"
                       data-testid="score-cell" :data-exam="e.id" :data-state="cellOf(p, e.id)?.state ?? 'off'" @click="open(p, e.id)">
-                      {{ cellText(cellOf(p, e.id)) }}<small v-if="sub(cellOf(p, e.id))">{{ sub(cellOf(p, e.id)) }}</small></button></td>
-                  <td class="center small muted">{{ p.practice.days ? t('exm.s.practice_cell', { d: p.practice.days, r: pct(p.practice.rate) }) : '—' }}</td>
+                      {{ cellText(cellOf(p, e.id)) }}<small v-if="sub(cellOf(p, e.id))">{{ sub(cellOf(p, e.id)) }}</small>
+                      <i v-if="cellOf(p, e.id)?.flag" class="exs-flag" data-testid="score-flag" :title="t('exm.s.flag')">⚑</i></button></td>
+                  <td class="center small muted" data-testid="score-practice"><template v-if="practiceText(p.practice).length">
+                    <span v-for="(x, i) in practiceText(p.practice)" :key="i">{{ x }}<br v-if="i < practiceText(p.practice).length - 1" /></span></template>
+                    <template v-else>—</template></td>
                 </tr>
                 <tr v-if="data.exams.length" class="exs-sum"><td class="muted">{{ t('exm.s.passed') }}</td>
                   <td v-for="e in data.exams" :key="e.id" class="center"><b>{{ passedOf(e.id) }}/{{ askedOf(e.id) }}</b></td><td></td></tr>
@@ -123,6 +135,7 @@ const goStep = (manual?: number, step?: number) => manual && router.push({ path:
             <span class="exs-cell new">{{ t('exm.s.new') }}</span>
             <span class="exs-cell soon">{{ t('exm.s.l.soon') }}</span>{{ t('exm.s.l.soon_t') }}
             <span class="exs-cell off">{{ t('exm.s.off') }}</span>
+            <span class="exs-flag">⚑</span>{{ t('exm.s.flag') }}
           </div>
         </section>
 
@@ -136,7 +149,8 @@ const goStep = (manual?: number, step?: number) => manual && router.push({ path:
                   <b>{{ x.submitted_at ? t('exm.s.try', { n: person.tries.length - person.tries.indexOf(x), s: x.score ?? 0 }) : t('exm.s.open') }}</b>
                   · {{ x.passed ? t('exm.r.passed') : x.submitted_at ? t('exm.r.failed') : '' }}<br />
                   <span class="small muted">{{ day(x.started_at) }}<template v-if="x.submitted_at"> · {{ t('exm.s.took', { m: mins(x.seconds) }) }}</template>
-                    · {{ t('exm.s.round', { n: x.round }) }}</span></button></li>
+                    · {{ t('exm.s.round', { n: x.round }) }}<template v-if="x.leaves"> · <em class="exs-leaves" :class="{ many: x.leaves > 3 }"
+                      data-testid="try-leaves">{{ t('exm.s.leaves', { n: x.leaves }) }}</em></template></span></button></li>
               <li v-if="!person.tries.length" class="open"><span class="muted">{{ t('exm.s.no_tries') }}</span></li>
             </ol>
             <p v-if="person.cell.state === 'failed' && person.cell.active" class="small exs-failed">{{ t('exm.s.failed_note') }}</p>
@@ -179,6 +193,10 @@ const goStep = (manual?: number, step?: number) => manual && router.push({ path:
 .exs-cell.expired { background: #eee; color: #888; }
 .exs-cell.off { color: #b9ab9b; font-weight: 400; cursor: default;
   background: repeating-linear-gradient(135deg, #f6f1ea, #f6f1ea 4px, #fff 4px, #fff 8px); }
+.exs-cell { position: relative; }
+.exs-flag { font-style: normal; color: #c77700; font-size: 12px; }
+.exs-cell .exs-flag { position: absolute; top: -6px; inset-inline-end: -6px; background: #fff7e0; border: 1px solid #e6c27a; border-radius: 50%; width: 18px; height: 18px; display: grid; place-items: center; }
+.exs-leaves { font-style: normal; } .exs-leaves.many { background: #fbecc8; color: #8a5a00; border-radius: 4px; padding: 0 4px; font-weight: 600; }
 .exs-cell.sel { outline: 2px solid var(--brand); outline-offset: 1px; }
 .exs-sum td { background: #fbf8f4; }
 .exs-legend { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }

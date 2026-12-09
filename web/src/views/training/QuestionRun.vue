@@ -7,6 +7,7 @@
 // without signal; the answers are sent when it is back (practice.ts).
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { post } from '../../api'
 import { locale, t } from '../../i18n'
 import { errText, fileUrl, watermarkBg } from '../../training'
 import { answer, loadPractice, mark, practice, practiceKept, ptx, saveAt, savedAt, type PMode, type PQuestion } from './practice'
@@ -14,6 +15,7 @@ import './checkStrings'
 import './examStrings'
 import './reader.css'
 import './questionRun.css'
+import './examStrings3'
 
 const props = defineProps<{ mode: PMode; chapter?: string; place: 'work' | 'office'; backTo: string }>()
 const router = useRouter()
@@ -41,14 +43,18 @@ function build() {
   const p = practice.value!
   const inChapter = (q: PQuestion) => !props.chapter || q.chapter === props.chapter
   const qs = p.questions.filter(inChapter)
+  const byKeys = (keys: string[]) => keys.map(k => qs.find(q => q.key === k)).filter((q): q is PQuestion => !!q)
   list.value = props.mode === 'random' ? shuffle(qs)
+    : props.mode === 'daily' ? byKeys(p.daily?.keys ?? [])
+    : props.mode === 'hard' ? byKeys(p.hard ?? [])
     : props.mode === 'wrong' ? qs.filter(q => p.mine[q.key]?.book)
     : props.mode === 'star' ? qs.filter(q => p.mine[q.key]?.star) : qs
   idx.value = where.value ? Math.min(savedAt(where.value), Math.max(0, list.value.length - 1)) : 0
 }
 onMounted(async () => {
   try {
-    if (!practice.value) await loadPractice(locale.value)
+    // the day's three come with the questions: read afresh
+    if (!practice.value || props.mode === 'daily') await loadPractice(locale.value)
     build()
   } catch (e) { error.value = errText(e) }
 })
@@ -116,6 +122,12 @@ function again() {
   idx.value = 0
 }
 const back = () => (window.history.length > 1 ? router.back() : router.push(props.backTo))
+// the day's three done (§6.4): not again today
+async function dailyDone() {
+  const day = practice.value?.daily?.day
+  if (day) await post('/work/practice/daily/close', { day }).catch(() => undefined)
+  router.push(props.place === 'work' ? '/work' : props.backTo)
+}
 
 // reciting: swiped left and right
 let x0 = 0, y0 = 0
@@ -137,7 +149,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keys))
 
 const wm = computed(() => watermarkBg(practice.value?.watermark ?? ''))
 const cellClass = (x: PQuestion, i: number) => ({ cur: i === idx.value, right: judged[x.key] === true, wrong: judged[x.key] === false })
-const emptyText = computed(() => props.mode === 'wrong' ? t('exm.empty.wrong') : props.mode === 'star' ? t('exm.empty.star') : t('exm.empty.all'))
+const emptyText = computed(() => props.mode === 'wrong' ? t('exm.empty.wrong') : props.mode === 'star' ? t('exm.empty.star')
+  : props.mode === 'hard' ? t('exm.empty.hard') : t('exm.empty.all'))
 </script>
 
 <template>
@@ -156,9 +169,12 @@ const emptyText = computed(() => props.mode === 'wrong' ? t('exm.empty.wrong') :
     <template v-else-if="finished">
       <div class="trq-body exr-done" data-testid="run-done">
         <div class="trq-score ok"><b>{{ rightN }}/{{ Object.keys(judged).length }}</b><span>{{ t('exm.done_title') }}</span></div>
-        <p class="muted center">{{ t('exm.done_sum', { n: Object.keys(judged).length, m: rightN }) }}</p>
+        <p class="muted center">{{ mode === 'daily' ? t('exm.d.done', { m: rightN }) : t('exm.done_sum', { n: Object.keys(judged).length, m: rightN }) }}</p>
       </div>
-      <footer class="trd-foot">
+      <footer v-if="mode === 'daily'" class="trd-foot">
+        <button class="btn primary grow" data-act="daily-done" @click="dailyDone">{{ t('exm.r.done') }}</button>
+      </footer>
+      <footer v-else class="trd-foot">
         <button class="btn" data-act="run-back" @click="back">{{ t('trn.r.back') }}</button>
         <button class="btn primary grow" data-act="run-again" @click="again">{{ t('exm.again') }}</button>
       </footer>

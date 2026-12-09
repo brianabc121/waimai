@@ -71,6 +71,7 @@ export interface TLibrary {
   stores: { id: number; name: string }[]
   signoffs: number // waiting for a check here; -1: the person does not check
   wrong_clear: number // right answers in a row that take a question out of the wrong book (docs/TRAINING_EXAM_DESIGN.md §8.3)
+  daily: boolean // "每日 3 题" on the workbench (§6.4)
 }
 export interface TProgress {
   version: number; seen: number[] | null; at_step: number | null; watched: Record<string, [number, number][]> | null
