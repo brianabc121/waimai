@@ -63,10 +63,16 @@ export async function keepRead(r: TRead) {
   for (const old of k.order.slice(0, Math.max(0, k.order.length - KEEP))) delete k.reads[String(old)]
   k.order = k.order.slice(-KEEP)
   save(user, k)
-  if (!('caches' in window)) return
+  await keepPictures(user, pictures(r))
+}
+
+// keepPictures keeps pictures on the phone for when there is no signal; the
+// service worker answers them from there (public/sw.js).
+export async function keepPictures(user: number, urls: string[]) {
+  if (!('caches' in window) || !urls.length) return
   try {
     const c = await caches.open(filesCache(user))
-    for (const u of pictures(r)) {
+    for (const u of urls) {
       if (await c.match(u)) continue
       // the bytes, or the object store's (no CORS there): kept as they come
       const res = await fetch(u, { credentials: 'include', mode: 'no-cors' })
@@ -124,6 +130,8 @@ if (typeof window !== 'undefined') window.addEventListener('online', () => { voi
 export async function dropKept(user = me()) {
   if (!user) return
   localStorage.removeItem(key(user)); localStorage.removeItem(opsKey(user))
+  // practice (practice.ts)
+  for (const k of [`exm-keep:${user}`, `exm-ops:${user}`, `exm-pos:${user}`]) localStorage.removeItem(k)
   if ('caches' in window) await caches.delete(filesCache(user)).catch(() => false)
 }
 export const gone = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.code === 'ACCOUNT_DISABLED')
