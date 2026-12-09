@@ -235,7 +235,8 @@ func payrollXLSX(c *gin.Context, p *app.PayrollSheet) {
 		"staff": w("员工", "staff")}
 	rows := [][]any{{w("员工", "Staff"), w("岗位", "Role"), w("出勤天数", "Days worked"), w("工时（小时）", "Hours"),
 		w("请假（天）", "Leave (days)"), w("迟到", "Late"), w("早退", "Left early"), w("缺勤", "Absent"), w("加班费小时", "Paid overtime (hours)"),
-		w("建议从工资扣", "To come off the pay"), w("月底往来", "Account at month end"), w("现在往来", "Account now"),
+		w("本月罚款（从工资扣）", "Fines off the pay"), w("本月奖金（随工资发）", "Bonuses with the pay"),
+		w("建议从工资扣", "To come off the pay"), w("建议随工资发", "To go with the pay"), w("月底往来", "Account at month end"), w("现在往来", "Account now"),
 		w("已结：扣", "Settled: off the pay"), w("已结：随工资发", "Settled: with the pay"), w("结的人", "Settled by"), w("备注", "Note")}}
 	for _, x := range p.Lines {
 		role := roles[x.Role]
@@ -247,7 +248,7 @@ func payrollXLSX(c *gin.Context, p *app.PayrollSheet) {
 			sd, sw, by, note = money(x.Settled.Deduct), money(x.Settled.WithPay), x.Settled.By, x.Settled.Note
 		}
 		rows = append(rows, []any{x.Name, role, x.Days, x.Hours, x.LeaveDays, x.Late, x.Early, x.Absent, x.Overtime,
-			money(x.Deduct), money(x.MonthEnd), money(x.Due), sd, sw, by, note})
+			money(x.Fines), money(x.Bonuses), money(x.Deduct), money(x.WithPay), money(x.MonthEnd), money(x.Due), sd, sw, by, note})
 	}
 	sendXLSX(c, fmt.Sprintf("payroll_%s", p.Month), xlsx.Sheet{Name: p.Month + " " + p.Currency, Rows: rows})
 }

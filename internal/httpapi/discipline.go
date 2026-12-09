@@ -30,6 +30,7 @@ func (s *Server) disciplineRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/staff-actions/:id/refused", s.withBranch(pDiscipline, s.refusedStaffAction))
 	auth.POST(b+"/staff-actions/:id/review", s.withBranch(pDiscipline, s.reviewStaffAction))
 	auth.POST(b+"/staff-actions/:id/revoke", s.withBranch(pDiscipline, s.revokeStaffAction))
+	auth.POST(b+"/staff-actions/:id/confirm", s.withBranch(pDiscipline, s.confirmStaffAction))
 	auth.POST(b+"/staff-actions/:id/files", s.withBranch(pDiscipline, s.addStaffActionFile))
 	auth.DELETE(b+"/action-files/:fid", s.withBranch(pDiscipline, s.dropStaffActionFile))
 
@@ -180,11 +181,48 @@ func (s *Server) reviewStaffAction(c *gin.Context, bid int64) {
 	var in struct {
 		Result string `json:"result"`
 		Note   string `json:"note"`
+		// a fine lessened: to how much
+		Amount int64 `json:"amount"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	v, err := s.App.ReviewStaffAction(c, currentUser(c), bid, id, in.Result, in.Note, time.Now())
+	v, err := s.App.ReviewStaffAction(c, currentUser(c), bid, id, in.Result, in.Note, in.Amount, time.Now())
+	answer(c, v, err)
+}
+
+// confirmStaffAction: the owner's word on a manager's fine or bonus.
+func (s *Server) confirmStaffAction(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		OK   bool   `json:"ok"`
+		Note string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.ConfirmStaffAction(c, currentUser(c), bid, id, in.OK, in.Note, time.Now())
+	answer(c, v, err)
+}
+
+// the platform's fines by country (§8.3)
+func (s *Server) adminDisciplineCountries(c *gin.Context) {
+	v, err := s.App.DisciplineCountries(c)
+	answer(c, gin.H{"countries": v}, err)
+}
+
+func (s *Server) adminSaveDisciplineCountry(c *gin.Context) {
+	var in struct {
+		FineMoney bool   `json:"fine_money"`
+		LawNote   string `json:"law_note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SaveDisciplineCountry(c, currentUser(c), c.Param("cc"), in.FineMoney, in.LawNote)
 	answer(c, v, err)
 }
 

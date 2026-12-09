@@ -81,7 +81,7 @@ export interface ResignView { last_day: string; currency: string; due: number; s
 // the month's sheet (§7.6): what comes off the pay and what goes with it
 export interface PayrollSettled { id: number; deduct: number; with_pay: number; note: string; by: string; at: string }
 export interface PayrollLine {
-  user_id: number; name: string; role: string; gone: boolean; deduct: number; with_pay: number; month_end: number; due: number
+  user_id: number; name: string; role: string; gone: boolean; deduct: number; with_pay: number; fines: number; bonuses: number; month_end: number; due: number
   days: number; hours: number; overtime: number; leave_days: number; late: number; early: number; absent: number; settled: PayrollSettled | null
 }
 export interface PayrollSheet { month: string; currency: string; timezone: string; lines: PayrollLine[]; deducted: number; paid_with: number; settled: number; can_settle: boolean }
