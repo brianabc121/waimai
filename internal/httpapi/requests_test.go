@@ -35,7 +35,7 @@ func TestStaffRequestsOverHTTP(t *testing.T) {
 
 	// the workbench block, and the kinds of leave with what is left
 	mine := lin.want(200, "", "GET", work("/work/requests"), nil)
-	if len(mine["kinds"].([]any)) != 7 || len(mine["items"].([]any)) != 0 || mine["owner"] != false {
+	if len(mine["kinds"].([]any)) != 9 || len(mine["items"].([]any)) != 0 || mine["owner"] != false {
 		t.Fatalf("my requests: %v", mine)
 	}
 	bal := lin.want(200, "", "GET", work("/work/leave-balance"), nil)["balances"].([]any)
