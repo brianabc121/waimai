@@ -24,6 +24,7 @@ import './itemStrings'
 import './dueStrings'
 import './checkStrings'
 import './aiStrings'
+import './examStrings'
 import '../work/strings'
 import '../../parcel'
 
@@ -52,7 +53,7 @@ const payload = () => ({ title: d.title, category_id: d.category_id, steps: d.st
   see_all: d.see_all, rules: d.rules.map(r => ({ target: r.target, ref: r.ref, must: r.must,
     due_days: r.must && dueOf(r) === 'days' && Number.isInteger(r.due_days) ? r.due_days : undefined, due_date: r.must && r.due_date ? r.due_date : undefined })), owner_id: d.owner_id,
   quiz: d.quiz ? { pass: d.quiz.pass, questions: d.quiz.questions.map(x => ({ id: x.id, kind: x.kind, text: x.text, picture: x.picture || undefined,
-    options: x.kind === 'yesno' ? undefined : x.options, answer: x.answer })) } : null,
+    options: x.kind === 'yesno' ? undefined : x.options, answer: x.answer, explain: x.explain || undefined, step: x.step || undefined })) } : null,
   signoff: d.signoff, review_months: d.review_months })
 let synced = ''
 const deleted = new Set<number>()
@@ -566,6 +567,14 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
                 <span class="small muted">{{ q.kind === 'many' ? t('trn.q.ed.pick_many') : t('trn.q.ed.pick_one') }}</span>
               </div>
             </template>
+            <!-- told after it is answered in practice, and the step that tells it (docs/TRAINING_EXAM_DESIGN.md §5.2) -->
+            <textarea v-model="q.explain" rows="2" maxlength="300" :placeholder="t('exm.ed.explain_ph')" :disabled="readonly" data-f="explain"></textarea>
+            <label class="row small tre-qstep">{{ t('exm.ed.step') }}
+              <select :value="q.step || 0" :disabled="readonly" data-f="step" @change="q.step = Number(($event.target as HTMLSelectElement).value) || undefined">
+                <option :value="0">{{ t('exm.ed.no_step') }}</option>
+                <template v-for="(s, si) in d.steps" :key="s.id || 'n' + si">
+                  <option v-if="s.id" :value="s.id">{{ t('exm.step_n', { n: si + 1 }) }} {{ s.title }}</option></template>
+              </select></label>
           </div>
           <div v-if="!readonly" class="row" style="gap: 8px">
             <button v-if="d.quiz.questions.length < QMAX" class="btn small tre-addpt" data-act="add-q" @click="addQ">＋ {{ t('trn.q.ed.add_q') }}</button>
@@ -919,6 +928,7 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
 .tre-q { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fffaf3; }
 .tre-q textarea { width: 100%; }
 .tre-qpic { gap: 8px; align-items: center; } .tre-qpic img { height: 64px; max-width: 120px; object-fit: contain; border-radius: 6px; background: #fff; }
+.tre-qstep { gap: 8px; align-items: center; } .tre-qstep select { flex: 1; min-width: 0; }
 .tre-opt { gap: 6px; align-items: center; } .tre-opt.right input[type=text], .tre-opt.right input:not([type]) { border-color: #9fd09c; background: #f3faf1; }
 .tre-yn { gap: 16px; } .tre-yn label { gap: 6px; align-items: center; } .tre-yn label.right { color: #2f7a2a; font-weight: 700; }
 .tre-review { gap: 8px; align-items: center; }

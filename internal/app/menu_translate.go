@@ -171,14 +171,20 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 				jsonb_array_elements(coalesce(st->'table'->'rows', '[]'::jsonb)) WITH ORDINALITY r(v, i)
 			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_row.text"}},
 		// the quiz's questions and options (fourth batch, §6.6)
-		{`SELECT (q->>'id')::bigint, '', 'training/' || m.id, coalesce(q->>'text', '')
+		{`SELECT (q->>'id')::bigint, '', 'training/' || m.id, coalesce(q->>'text', ''), coalesce(q->>'explain', '')
 			FROM training_manuals m, jsonb_array_elements(coalesce(m.published->'quiz'->'questions', '[]'::jsonb)) q
-			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_quiz.text"}},
+			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_quiz.text", "training_quiz.explain"}},
 		{`SELECT ((q->>'id')::bigint << 8) + (o.i - 1), '', 'training/' || m.id, o.v
 			FROM training_manuals m, jsonb_array_elements(coalesce(m.published->'quiz'->'questions', '[]'::jsonb)) q,
 				jsonb_array_elements_text(coalesce(q->'options', '[]'::jsonb)) WITH ORDINALITY o(v, i)
 			WHERE m.branch_id=$1 AND m.version > 0 AND m.deleted_at IS NULL ORDER BY m.id`, []string{"training_option.text"}},
 		{`SELECT id, '', 'training_category/' || id, name FROM training_categories WHERE branch_id=$1 ORDER BY sort, id`, []string{"training_category.name"}},
+		// the questions written in the bank (docs/TRAINING_EXAM_DESIGN.md §12)
+		{`SELECT id, '', 'training_bank/' || id, text, explain FROM training_bank_questions
+			WHERE branch_id=$1 AND status = 'live' AND deleted_at IS NULL ORDER BY id`, []string{"training_bank.text", "training_bank.explain"}},
+		{`SELECT (q.id << 8) + (o.i - 1), '', 'training_bank/' || q.id, o.v
+			FROM training_bank_questions q, jsonb_array_elements_text(q.options) WITH ORDINALITY o(v, i)
+			WHERE q.branch_id=$1 AND q.status = 'live' AND q.deleted_at IS NULL ORDER BY q.id`, []string{"training_bank_option.text"}},
 		// the daily checklists staff read on the workbench, in the store they
 		// were written in (docs/CHECKLIST_DESIGN.md §13)
 		{`SELECT id, '', 'checklist/' || id, name FROM checklists WHERE branch_id=$1 ORDER BY id`, []string{"checklist.name"}},
