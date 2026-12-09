@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>库存管理效果图</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="../checklist-prototype/checklist.css" />
+<link rel="stylesheet" href="inventory.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 库存管理 · 效果图原型。?s=1..12 每一张图（docs/INVENTORY_DESIGN.md）。店名、人名、数量、价钱都是示意数据。
+// 示意的门店：马卡蒂小馆（菲律宾，比索 ₱，餐饮 + 奶茶），另有 BGC 店；便利店：河马便利店 BGC。今天 12-09 周三，现在 14:20。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  right: sv('<path d="m9 6 6 6-6 6"/>', 14, 2.4),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.6),
+  minus: (s = 15) => sv('<path d="M5 12h14"/>', s, 2.6),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  cam: (s = 14) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 2),
+  bell: (s = 15) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>', s, 1.9),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2),
+  dl: (s = 15) => sv('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>', s, 2),
+  box: (s = 15) => sv('<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>', s, 1.9),
+  scan: (s = 15) => sv('<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 12h10"/>', s, 2),
+  truck: (s = 15) => sv('<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>', s, 1.9),
+  copy: (s = 14) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 2),
+  spark: (s = 14) => sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>', s, 2),
+  lock: (s = 13) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2),
+  eyeoff: (s = 14) => sv('<path d="M3 3l18 18M10.6 6.2A9.6 9.6 0 0 1 12 6c5 0 8.5 4.5 9.5 6-.5.8-1.6 2.3-3.2 3.6M6.5 7.6C4.5 9 3.1 10.9 2.5 12c1 1.5 4.5 6 9.5 6 1.4 0 2.7-.3 3.8-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', s, 1.9),
+}
+const sb = (cls = '', t = '14:20') => `<div class="sb ${cls}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, st2 = '') => `<div class="phone" style="${st2}">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`
+const cbx = (on) => `<span class="cbx ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span>`
+const rdo = (on) => `<span class="rdo ${on ? 'on' : ''}"></span>`
+const AV = { 林: '#c2410c', 王: '#4b5563', 成: '#a16207', A: '#be185d', M: '#1d4ed8', 店: '#7a1f16', L: '#0f766e' }
+const av = (n, sm) => `<span class="av2 ${sm ? 'sm' : ''}" style="background:${AV[n] || '#888'}">${n}</span>`
+const st = (c, t) => `<span class="k-st ${c}">${t}</span>`
+const kind = (t) => `<span class="k-kind">${t}</span>`
+const nm = (ic, n, sub = '') => `<div class="k-nm"><span class="k-ic">${ic}</span><div><b>${n}</b>${sub ? `<small>${sub}</small>` : ''}</div></div>`
+
+// 商家后台左侧导航（照 StaffLayout.vue 的顺序，节选）；“商品”后面加一级“库存”
+function side(on, o = {}) {
+  const nav = [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品'], ['库存', ['库存总览', '进货', '盘点', '损耗', '调拨', '报表', '设置']], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['品牌'], ['设置 ']]
+  const badge = { 进货: o.buy ?? 3, 盘点: o.cnt ?? 1, 损耗: o.waste ?? 1 }
+  const hide = o.mart ? ['桌台', '后厨', '品牌'] : []
+  let h = `<aside class="side"><div class="shop">${o.shop || '马卡蒂小馆'}<small>${o.sub || '餐饮 · Makati · 店主'}</small></div>`
+  for (const [g, subs] of nav.filter(([g]) => !hide.includes(g))) {
+    h += `<div class="it ${g === on ? 'on' : ''}">${g.trim()}${g === '库存' ? '<span class="nw">新</span>' : ''}</div>`
+    if (subs) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${badge[s] ? `<span class="navn">${badge[s]}</span>` : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const pc = (on, inner, st2 = '', o = {}) => `<div class="pc" style="${st2}">${side(on, o)}<div class="main">${inner}</div></div>`
+const head = (t, sub, acts = '') => `<div class="ohd"><div><h1>${t}</h1><p>${sub}</p></div><span class="sp"></span>${acts}</div>`
+const tabs = (list, on) => `<div class="ox-tabs2">${list.map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n ? (String(n).startsWith('!') ? `<span class="rd">${n.slice(1)}</span>` : `<span class="n">${n}</span>`) : ''}</span>`).join('')}</div>`
+const storeSel = (n = '马卡蒂小馆') => `<span class="pill">${n} ${I.chev}</span>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+// 员工工作台（手机）
+const wkh = (who, t = '早班 10:00–16:00', shop = '马卡蒂小馆') => `<div class="wkh"><div><b>员工工作台</b><small>${who} · ${shop} · ${t}</small></div><span class="idp">店内 ▾</span></div>`
+const rtop = (t, right = '') => `<div class="rtop"><div class="row"><span>${I.back}</span><b>${t}</b><span class="sp"></span>${right}</div></div>`
+const pho = (e, g = '', st2 = '') => `<div class="pho ${g}" style="${st2}">${e}</div>`
+
+const S = {}
+
+// ===================== 01 库存总览 =====================
+S[1] = () => {
+  const kpis = `<div class="c-kpis">
+    <div class="c-kpi"><span>${I.box(13)} 库存金额</span><b>₱86,420</b><em>128 样 · 平均够用 6 天</em></div>
+    <div class="c-kpi"><span><i class="dot" style="background:#e0a030"></i>要补货</span><b>7</b><em>低于预警量 · 去订货建议</em></div>
+    <div class="c-kpi"><span><i class="dot" style="background:#c0392b"></i>缺货 / 负数</span><b style="color:#b3261e">2</b><em>熟珍珠 0 g · 吸管 −30 个</em></div>
+    <div class="c-kpi"><span><i class="dot" style="background:#7c3aed"></i>临期</span><b>3</b><em>3 天内到期的批次</em></div>
+    <div class="c-kpi"><span>本周损耗</span><b>₱1,240</b><em>3 天 · 占进货 5.2% · 上周 ₱1,580</em></div>
+    <div class="c-kpi"><span>自动售罄</span><b style="color:#b3261e">3 <small>件商品</small></b><em>+ 1 个选项“加珍珠”</em></div></div>`
+  const R = [
+    ['🍗', '鸡腿', '原料 · 肉类', '冷冻柜', '103 个', '', '120 / 400 个', 1.3, '₱18.60 /个', '₱1,915.80', st('low', '低'), 'low', 26],
+    ['🧋', '熟珍珠', '半成品 · 管库存', '吧台', '0 g', '', '卖完就停', 0, '₱0.06 /g', '₱0.00', st('out', '缺 · 3 件售罄'), 'out', 0],
+    ['🥤', '吸管', '包材', '吧台', '−30 个', '1 包', '200 / 1,000 个', 0, '₱0.30 /个', '−₱9.00', st('neg', '负数'), 'out', 0],
+    ['🥛', '鲜奶', '原料 · 乳品', '冷藏柜 2 层', '26 盒 <small>400 ml</small>', '', '够用 2 / 5 天', 6.0, '₱97.85 /盒', '₱2,583.28', st('exp', '临期 4 盒'), '', 90],
+    ['🫖', '红茶叶', '原料 · 茶和咖啡', '干货架 A', '4 袋 <small>340 g</small>', '', '1 / 5 袋', 9.0, '₱400 /袋', '₱1,872.00', st('ok', '正常'), '', 87],
+    ['🥤', '杯子 · 大', '包材', '仓库', '1 箱 <small>260 个</small>', '2 箱', '1 / 3 箱', 8.0, '₱3.20 /个', '₱4,032.00', st('way', '在途 2 箱'), '', 42],
+    ['🥩', '五花肉', '原料 · 肉类', '冷冻柜', '3 袋 <small>420 g</small>', '', '2 / 8 kg', 2.6, '₱320 /kg', '₱1,094.40', st('ok', '正常'), '', 43],
+    ['🥬', '青菜', '原料 · 蔬菜', '冷藏柜 1 层', '4.5 kg', '', '3 / 8 kg', 1.5, '₱90 /kg', '₱405.00', st('exp', '临期 1 批'), '', 56],
+    ['🍚', '大米', '原料 · 调料干货', '干货架 B', '3 袋', '', '2 / 5 袋', 12, '₱1,300 /袋', '₱3,900.00', st('ok', '正常'), '', 60],
+    ['🍯', '果糖', '原料 · 调料干货', '吧台', '3 桶 <small>1,200 ml</small>', '', '1 / 4 桶', 11, '₱150 /桶', '₱522.00', st('ok', '正常'), '', 87],
+    ['🍱', '打包盒', '包材', '仓库', '4 包', '', '3 / 15 包', 3.0, '₱4.50 /个', '₱1,800.00', st('ok', '正常'), '', 27],
+  ]
+  const tb = `<table class="ot"><tr><th>库存品</th><th>放在哪</th><th class="r">账面</th><th class="r">在途</th><th>预警 / 标准</th><th class="r">够用</th><th class="r">平均进价</th><th class="r">库存金额</th><th>状态</th></tr>
+    ${R.map(r => `<tr class="${r[11] === 'out' ? 'k-bad' : r[11] === 'low' ? 'k-hl' : ''}"><td>${nm(r[0], r[1], r[2])}</td><td style="font-size:12.5px;color:#6b5a4e">${r[3]}</td><td class="r"><span class="k-qty ${String(r[4]).startsWith('−') ? 'neg' : ''}">${r[4]}</span></td><td class="r" style="color:#2f5f8a;font-weight:600">${r[5] || '—'}</td>
+      <td><div style="display:grid;gap:3px"><span style="font-size:12px">${r[6]}</span><span class="k-bar"><i class="${r[11]}" style="width:${r[12]}%"></i></span></div></td>
+      <td class="r num">${r[7] === 0 ? '<b style="color:#b3261e">0 天</b>' : r[7] + ' 天'}</td><td class="r num" style="font-size:12.5px">${r[8]}</td><td class="r num"><b>${r[9]}</b></td><td>${r[10]}</td></tr>`).join('')}</table>`
+  const left = `<div class="k-card"><div class="hd"><div class="k-fil">${[['全部', 128], ['肉类', 14], ['蔬菜', 22], ['乳品', 6], ['茶和咖啡', 9], ['包材', 18], ['调料干货', 31], ['半成品', 4], ['耗材', 24]].map(([t, n], i) => `<span class="k-chip ${i === 0 ? 'on' : ''}">${t}<small>${n}</small></span>`).join('')}</div><span class="sp"></span><span class="oin" style="min-height:28px;font-size:12.5px">全部位置 ${I.chev}</span><span class="oin" style="min-height:28px;width:150px;font-size:12.5px;color:#a8968a">${I.search(13)} 找库存品、扫条码</span></div>
+    <div class="bd np">${tb}</div>
+    <div class="hd" style="border-top:1px solid var(--o-line);border-bottom:0;font-size:12px;color:var(--o-muted)">账面按包装单位显示（26 盒 400 ml）；“够用”按最近 28 天的用量算；点一行看这件的流水。金额只有“看进价和成本”权限的人看得到。<span class="sp"></span>${I.dl(13)} 导出</div></div>`
+  const todo = (tag, t, m, a) => `<div class="k-todo"><div class="t">${tag}${t}</div><div class="m">${m}</div>${a ? `<div class="a">${a}</div>` : ''}</div>`
+  const right = `<div style="display:grid;gap:12px;align-content:start;min-height:0">
+    <div class="k-card"><div class="hd"><h3>${I.warn(15)} 要处理 <span class="navn" style="margin-left:2px">6</span></h3></div><div class="bd" style="gap:0;padding-top:2px;padding-bottom:4px">
+      ${todo(st('out', '缺'), '熟珍珠 0 g', '卖完就停开着：珍珠奶茶、黑糖珍珠鲜奶、芋圆珍珠 自动售罄，“加珍珠”选项也停了', '<span class="ob sm pri">做了一批</span><span class="ob sm">看售罄的商品</span>')}
+      ${todo(st('neg', '负数'), '吸管 −30 个', '卖完就停关着，照卖了 30 杯。补收货，或者盘一下', '<span class="ob sm">收货入库</span><span class="ob sm">盘点</span>')}
+      ${todo(st('low', '低'), '鸡腿 103 个 · 还有 6 样', '低于预警量。马尼拉肉品明天 12-10 周四送，16:00 前下单', '<span class="ob sm pri">订货建议</span>')}
+      ${todo(st('exp', '临期'), '鲜奶 4 盒 400 ml · 12-11 到期', '先用这批（系统出库已经先扣它）；青菜 1 批 12-10 到期', '<span class="ob sm">报损</span>')}
+      ${todo(st('way', '盘点'), 'PD-0014 收档盘点待确认', '阿成 昨天 21:58 交的 · 盘亏 ₱532.57 · 1 行超线', '<span class="ob sm">去确认</span>')}
+      ${todo(st('off', '欠款'), '马尼拉乳业 ₱4,286.00', '月结 30 天 · 1-08 到期', '')}
+    </div></div>
+    <div class="k-card"><div class="hd"><h3>刚刚的流水</h3><span class="sp"></span><span class="k-hint">全部 ${I.right}</span></div><div class="bd" style="gap:0">
+      <div class="k-feed"><span class="tm">14:18</span><span>销售出库 · HCD000112 · 鲜奶</span><span class="q m">−120 ml</span></div>
+      <div class="k-feed"><span class="tm">13:40</span><span>退货损耗 · 大杯鲜奶茶 × 1</span><span class="q m">净 0</span></div>
+      <div class="k-feed"><span class="tm">13:05</span><span>自动售罄 · 熟珍珠到 0</span><span class="q m">3 件</span></div>
+      <div class="k-feed"><span class="tm">10:12</span><span>收货 RK-0088 · 鲜奶</span><span class="q p">+22 盒</span></div>
+    </div></div></div>`
+  const inner = `${head('库存总览', '店里要数的东西还剩多少、够用几天、值多少钱。下单、收货、盘点、报损时自动变。', `${storeSel()}<span class="ob">${I.truck(14)} 收货入库</span><span class="ob">报损</span><span class="ob pri">${I.plus(14)} 新建盘点</span>`)}
+    ${kpis}<div class="k-two">${left}${right}</div>`
+  return board('01 · 商家后台“库存 → 库存总览”（第一批）', '一行一样库存品：账面（按盒、箱显示）、在途、离预警量和标准量还有多远、够用几天、平均进价、库存金额。红色是缺货或账面成了负数，黄色是低于预警量。右边是要处理的事：熟珍珠用完了，3 件商品自动售罄；吸管照卖成了负数，要补收货或盘点。',
+    `<div class="frames">${pc('库存总览', inner, 'width:1580px;height:990px')}</div>`)
+}
+
+// ===================== 02 一件库存品 =====================
+S[2] = () => {
+  const units = `<div class="k-card"><div class="hd"><h3>单位</h3><span class="sp"></span><span class="ob sm">${I.plus(12)} 加单位</span></div><div class="bd np">
+    <table class="ot"><tr><th>单位</th><th>等于</th><th>用在</th><th>条码</th></tr>
+      <tr><td><b>毫升</b> <span class="k-kind">基本单位</span></td><td>—</td><td>配方、成本</td><td>—</td></tr>
+      <tr><td><b>盒</b></td><td>1,000 毫升</td><td>盘点默认</td><td class="k-mono">4800361002186</td></tr>
+      <tr><td><b>箱</b></td><td>12 盒 = 12,000 毫升</td><td>进货默认</td><td class="k-mono">14800361002183</td></tr></table>
+    <div class="k-hint" style="padding:8px 12px">盘点可以混着写“2 箱 3 盒 300 毫升”；扫箱码就是 1 箱。数量按毫升的千分之一存，不用小数。基本单位在配方用着时不能改。</div></div></div>`
+  const set = `<div class="k-card"><div class="hd"><h3>本店设置</h3><span class="k-hint">马卡蒂小馆 · 每家店各设各的</span></div><div class="bd" style="gap:0">
+    <div class="k-row"><span class="l">放在哪</span><span>冷藏柜 2 层</span><span class="k-hint">· 吧台小冰箱</span></div>
+    <div class="k-row"><span class="l">预警量</span><span class="k-seg"><span>固定数</span><span class="on">够用几天</span></span><b>2 天</b><span class="k-hint">≈ 9 盒</span></div>
+    <div class="k-row"><span class="l">标准量</span><b>5 天</b><span class="k-hint">≈ 22 盒 · 订货建议补到这么多</span></div>
+    <div class="k-row"><span class="l">日均用量</span><span>4.4 盒</span><span class="k-hint">最近 28 天的销售 + 损耗</span></div>
+    <div class="k-row"><span class="l">卖完就停</span>${sw(1)}<span class="k-hint">店主打开的（原料默认关）：不够做一杯，带鲜奶的商品就自动售罄</span></div>
+    <div class="k-row"><span class="l">管保质期</span>${sw(1)}<span class="k-hint">到期前 <b>2</b> 天提醒 · 出库先扣最早到期的</span></div>
+    <div class="k-row"><span class="l">本店不用</span>${sw(0)}<span class="k-hint">商户共用的库存品，这家店不用就藏起来</span></div></div></div>`
+  const now = `<div class="k-card"><div class="hd"><h3>现在</h3><span class="sp"></span>${st('exp', '临期 4 盒')}</div><div class="bd" style="gap:2px">
+    <div class="k-big">26 盒 <small>400 ml · 26,400 ml</small></div>
+    <div class="k-kv"><span>在途</span><b>0</b></div><div class="k-kv"><span>平均进价</span><b>₱97.85 / 盒（₱0.0979 / ml）</b></div><div class="k-kv"><span>库存金额</span><b>₱2,583.28</b></div><div class="k-kv"><span>够用</span><b>6.0 天</b></div>
+    <div style="border-top:1px dashed #e3d3bb;margin-top:4px;padding-top:6px;font-size:12.5px;font-weight:700">批次</div>
+    <div class="k-kv"><span>${st('exp', '12-11 到期')}</span><b>4 盒 400 ml · 先用</b></div><div class="k-kv"><span>${st('ok', '12-16 到期')}</span><b>22 盒 · RK-0088</b></div></div></div>`
+  // 进价走势（示意）
+  const pts = [[0, 92], [1, 93], [2, 93], [3, 95], [4, 95], [5, 95], [6, 98]]
+  const px = (i) => 30 + i * 52, py = (v) => 96 - (v - 90) * 9
+  const line = pts.map(([i, v]) => `${px(i)},${py(v)}`).join(' ')
+  const spark = `<svg width="370" height="118" viewBox="0 0 370 118"><line x1="26" y1="104" x2="360" y2="104" stroke="#e3d6c3"/>${[90, 95, 100].map(v => `<text x="2" y="${py(v) + 4}" font-size="10" fill="#8a7b6f">₱${v}</text><line x1="26" x2="360" y1="${py(v)}" y2="${py(v)}" stroke="#f1e8da" stroke-dasharray="3 3"/>`).join('')}
+    <polyline points="${line}" fill="none" stroke="#a02c20" stroke-width="2.4"/>${pts.map(([i, v]) => `<circle cx="${px(i)}" cy="${py(v)}" r="3.4" fill="#a02c20"/>`).join('')}
+    <circle cx="${px(5.5)}" cy="${py(102)}" r="4.5" fill="#2f5f8a"/><text x="${px(5.5) - 34}" y="${py(102) - 8}" font-size="10.5" fill="#2f5f8a">菜市场 ₱102</text>
+    ${['7 月', '8 月', '9 月', '10 月', '11 月', '12-01', '12-09'].map((t, i) => `<text x="${px(i) - 12}" y="116" font-size="10" fill="#8a7b6f">${t}</text>`).join('')}</svg>`
+  const sup = `<div class="k-card"><div class="hd"><h3>供应商和进价</h3><span class="sp"></span>${I.lock(12)}<span class="k-hint">看进价和成本</span></div><div class="bd">
+    <div class="k-kv"><span><b style="color:#2b211c">马尼拉乳业</b> · 主要 · 月结 30 天 · 周一、四送</span><b>₱98 / 盒 <span class="k-up">+3.2%</span></b></div>
+    <div class="k-kv"><span>菜市场 · 急用时零买</span><b>₱102 / 盒</b></div>${spark}
+    <div class="k-hint">比上次贵 10% 以上的入库会标黄、推送给店主（这次 +3.2% 没到线）。</div></div></div>`
+  const used = `<div class="k-card"><div class="hd"><h3>用在哪</h3><span class="k-hint">6 件商品 · 1 个选项 · 1 样半成品</span></div><div class="bd np"><table class="ot">
+    <tr><td>鲜奶茶</td><td>中杯 80 ml · 大杯 120 ml</td></tr><tr><td>黑糖珍珠鲜奶</td><td>大杯 250 ml</td></tr><tr><td>拿铁（冰 / 热）</td><td>中杯 150 ml · 大杯 200 ml</td></tr>
+    <tr><td>选项“加奶”</td><td><span class="k-tag add">加</span> +30 ml，套在 9 件商品上</td></tr><tr><td>鲜奶布丁 <span class="k-tag semi">半成品</span></td><td>1 批 1,000 ml（出 12 个）</td></tr></table></div></div>`
+  const flow = `<div class="k-card"><div class="hd"><h3>流水</h3><span class="sp"></span><span class="k-hint">只追加，更正用新的一条</span></div><div class="bd np"><table class="ot">
+    <tr><th>时间</th><th>种类</th><th>单号</th><th class="r">数量</th><th class="r">金额</th><th>经手</th></tr>
+    <tr><td class="num">12-09 14:18</td><td>销售出库</td><td>HCD000112</td><td class="r k-negt">−120 ml</td><td class="r">−₱11.74</td><td>顾客下单</td></tr>
+    <tr><td class="num">12-09 13:40</td><td>退货损耗</td><td>DineIn-58 · 退货 #45</td><td class="r">净 0</td><td class="r">₱11.40 改记损耗</td><td>${av('L', 1)} Lorna</td></tr>
+    <tr><td class="num">12-09 10:12</td><td>收货入库</td><td>RK-0088 · DH-0031</td><td class="r k-pos">+22 盒</td><td class="r">+₱2,156.00</td><td>${av('成', 1)} 阿成</td></tr>
+    <tr><td class="num">12-08 21:58</td><td>盘亏</td><td>PD-0014</td><td class="r k-negt">−200 ml</td><td class="r">−₱19.57</td><td>${av('成', 1)} 阿成</td></tr>
+    <tr><td class="num">12-08 21:30</td><td>报损 · 过期</td><td>BS-0030</td><td class="r k-negt">−2 盒</td><td class="r">−₱194.67</td><td>${av('林', 1)} 小林</td></tr></table></div></div>`
+  const inner = `<div class="k-crumb">库存总览 › <b>鲜奶</b></div>
+    ${head('鲜奶 <span style="font-size:14px;font-weight:500;color:#8a7b6f">原料 · 乳品 · 商户共用</span>', '基本单位毫升；进货按箱、盘点按盒、配方按毫升。下面“本店设置”只管马卡蒂小馆，BGC 店另设。', `<span class="ob">编辑</span><span class="ob">${I.truck(14)} 收货</span><span class="ob">报损</span>`)}
+    <div class="k-grid3">${units}${set}${now}</div>
+    <div class="k-grid3" style="grid-template-columns:1.05fr 1fr 1.45fr">${sup}${used}${flow}</div>`
+  return board('02 · 一件库存品：单位、本店设置、批次、进价、用在哪、流水（第一批，进价走势第四批）', '鲜奶的基本单位是毫升，盒和箱是包装单位，箱码一扫就是 1 箱。预警量写“够用 2 天”，系统按最近 28 天的用量换成约 9 盒。鲜奶的“卖完就停”是店主打开的（原料默认关）。管保质期：有两个批次，出库先扣 12-11 到期的那批。',
+    `<div class="frames">${pc('库存总览', inner, 'width:1580px;height:900px')}</div>`)
+}
+
+// ===================== 03 商品的“用料”（配方） =====================
+S[3] = () => {
+  const r = (ic, n, k, mid, big, cm, cb, extra = '') => `<tr><td>${nm(ic, n, k)}</td><td class="c"><span class="inp">${mid}</span><span class="cost">${cm}</span></td><td class="c"><span class="inp">${big}</span><span class="cost">${cb}</span></td><td>${extra}</td></tr>`
+  const rec = `<div class="k-rec"><table><tr><th>用料</th><th class="c">中杯 · ₱100</th><th class="c">大杯 · ₱120</th><th>什么时候扣</th></tr>
+    ${r('🫖', '红茶叶', '原料 · g', '8 g', '10 g', '₱6.40', '₱8.00')}
+    ${r('🥛', '鲜奶', '原料 · ml', '80 ml', '120 ml', '₱7.60', '₱11.40')}
+    ${r('🍯', '果糖', '原料 · ml', '20 ml', '30 ml', '₱1.20', '₱1.80')}
+    ${r('🥤', '杯子 · 中', '包材', '1 个', '<span style="color:#b3a595">—</span>', '₱2.80', '')}
+    ${r('🥤', '杯子 · 大', '包材', '<span style="color:#b3a595">—</span>', '1 个', '', '₱3.20')}
+    ${r('⭕', '杯盖', '包材', '1 个', '1 个', '₱0.90', '₱0.90')}
+    ${r('🥢', '吸管', '包材', '1 个', '1 个', '₱0.30', '₱0.30')}
+    ${r('🛍️', '杯托袋', '包材', '1 个', '1 个', '₱1.50', '₱1.50', '<span class="k-tag to">只在外卖、自取</span>')}
+    <tr class="tot"><td>一杯的成本（堂食）</td><td class="c">₱19.20</td><td class="c">₱25.60</td><td></td></tr>
+    <tr class="tot"><td>成本率</td><td class="c">19.2%</td><td class="c">21.3%</td><td class="k-hint" style="font-weight:500">成本 ÷ 售价</td></tr>
+    <tr class="sub"><td>现在还能做</td><td class="c">330 杯</td><td class="c">220 杯</td><td>按开了“卖完就停”的鲜奶算（26,400 ml）</td></tr></table>
+    <div class="k-note" style="padding:8px 10px;display:flex;gap:10px;align-items:center;border-top:1px solid var(--o-line)">${I.plus(13)} 加一行用料 <span class="sp"></span>出成率小工具：净料 <b>150 g</b> ÷ 出成率 <b>75%</b> → 扣 <b>200 g</b></div></div>`
+  const opts = `<div class="k-rec"><div style="padding:8px 10px;background:#fbf5ea;border-bottom:1px solid var(--o-line);font-size:12.5px;font-weight:700;color:#6b5a4e">选项用料（写在选项模板上，套了模板的商品都用；这件商品可以单独改）</div>
+    <div class="k-opt"><span class="on">加料 · 加珍珠</span><span class="k-tag add">加</span>熟珍珠 +40 g <span class="k-tag semi">半成品 · 不管库存</span><span class="k-hint">展开 = 生珍珠 18 g + 黑糖 2.4 g</span><span class="sp"></span><b>₱2.40</b><span class="k-hint">售价 +₱15 · 16.0%</span></div>
+    <div class="k-opt"><span class="on">加料 · 加椰果</span><span class="k-tag add">加</span>椰果 +30 g<span class="sp"></span><b>₱1.95</b><span class="k-hint">售价 +₱15 · 13.0%</span></div>
+    <div class="k-opt"><span class="on">甜度 · 少糖</span><span class="k-tag adj">调整</span>果糖 −50%<span class="sp"></span><b>中 −₱0.60 · 大 −₱0.90</b></div>
+    <div class="k-opt"><span class="on">甜度 · 无糖</span><span class="k-tag adj">调整</span>果糖 −100%<span class="sp"></span><b>中 −₱1.20 · 大 −₱1.80</b></div>
+    <div class="k-opt"><span class="on">冰量 · 去冰</span><span style="color:#9b8f84">冰块不管库存，不写</span></div>
+    <div class="k-opt"><span class="on">商品备注</span><span style="color:#9b8f84">备注不扣库存</span></div></div>`
+  const way = `<div class="ocard" style="display:grid;gap:8px"><b style="font-size:14px">这件商品怎么扣库存</b>
+    <div class="row">${rdo(0)}<span>不管库存</span></div><div class="row">${rdo(0)}<span>按件（商品本身就是库存，卖 1 件扣 1 件）</span></div><div class="row">${rdo(1)}<b>按配方</b><span class="k-hint">卖 1 杯扣左边的用料</span></div>
+    <div class="k-hint" style="border-top:1px dashed #e3d3bb;padding-top:6px">品牌商品（好吃党外卖的“招牌鲜奶茶”）跟着这件门店商品扣。改配方只影响以后的单，已经下的单按当时扣的退。</div></div>`
+  const calc = `<div class="ocard" style="display:grid;gap:4px"><b style="font-size:14px">一杯“大杯 · 加珍珠 · 少糖”</b>
+    <div class="k-kv"><span>大杯配方</span><b>₱25.60</b></div><div class="k-kv"><span>加珍珠（展开）</span><b>+₱2.40</b></div><div class="k-kv"><span>少糖（果糖 30 → 15 ml）</span><b>−₱0.90</b></div>
+    <div class="k-kv" style="border-top:1px dashed #e3d3bb;padding-top:6px"><span>成本</span><b style="color:#a02c20;font-size:16px">₱27.10</b></div><div class="k-kv"><span>售价 ₱120 + ₱15</span><b>20.1%</b></div>
+    <div class="k-hint">文档样例 KC-S1。没有进价的用料标“没进价”，先按 0 算。</div></div>`
+  const train = `<div class="ocard" style="display:grid;gap:6px;background:#f3f7fb;border-color:#cfe0f3"><b style="font-size:14px">${I.info(14)} 做法卡（培训手册）</b><div class="k-hint" style="color:#24507a">做法卡的用料表可以“从配方带出”；配方改了，做法卡上提示“配方改了，要不要更新”。做法卡里可以写“少许”，配方必须是数字（Q20）。</div><span class="ob sm" style="justify-self:start">打开做法卡</span></div>`
+  const inner = `<div class="k-crumb">商品 › 商品管理 › <b>鲜奶茶</b></div>
+    ${head('鲜奶茶', '奶茶 · 选规格（中杯 / 大杯）· 加料 · 甜度 · 冰量', `<span class="ob">预览</span><span class="ob pri">保存</span>`)}
+    ${tabs([['基本'], ['选项模板', '4'], ['用料', '新'], ['做法', '1'], ['多语言']], '用料')}
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;min-height:0">
+      <div style="display:grid;gap:12px;align-content:start">${rec}${opts}</div>
+      <div style="display:grid;gap:12px;align-content:start">${way}${calc}${train}</div></div>`
+  return board('03 · 商品管理多一个“用料”：按规格分列、选项带用料（第一批）', '鲜奶茶选“按配方”：中杯、大杯各一列，旁边是这一样的成本；杯托袋只在外卖、自取时扣。加料、甜度的用料写在选项模板上：“加珍珠”加 40 g 熟珍珠（半成品不管库存，卖的时候展开扣生珍珠和黑糖），“少糖”把果糖减一半。右边算出一杯“大杯 · 加珍珠 · 少糖”的成本 ₱27.10。',
+    `<div class="frames">${pc('商品', inner, 'width:1580px;height:1010px')}</div>`)
+}
+
+// ===================== 04 订货建议 =====================
+S[4] = () => {
+  const row = (on, ic, n, have, par, sug, unit, price, amt, note = '') => `<tr><td>${cbx(on)}</td><td>${nm(ic, n)}</td><td class="r num">${have}</td><td class="r num">${par}</td><td class="r"><span class="oin" style="display:inline-flex;min-height:26px;padding:2px 8px;font-weight:700">${sug}</span> ${unit}</td><td class="r num">${price}</td><td class="r num"><b>${amt}</b></td><td style="font-size:12px;color:#8a6d4f">${note}</td></tr>`
+  const hdr = `<tr><th></th><th>库存品</th><th class="r">账面 + 在途</th><th class="r">标准量</th><th class="r">建议订</th><th class="r">上次进价</th><th class="r">预计</th><th></th></tr>`
+  const g1 = `<div class="k-sup"><div class="sh"><b>马尼拉肉品</b><small>月结 30 天 · 周二、四、六送 · 明天 12-10 周四到 · 今天 16:00 前下单</small><span class="sp"></span>${st('low', '2 样低于预警')}</div><table>${hdr}
+    ${row(1, '🍗', '鸡腿', '103 个', '400 个', '6', '箱（50 个）', '₱950 /箱', '₱5,700.00', '297 个 → 按箱向上取整')}
+    ${row(1, '🐔', '鸡胸肉', '1.2 kg', '8 kg', '4', '袋（2 kg）', '₱480 /袋', '₱1,920.00')}</table>
+    <div class="ft"><span class="k-hint">合计 ₱7,620.00 · 起送 ₱3,000 ✓</span><span class="sp"></span><span class="ob sm">加一行</span><span class="ob sm pri">生成订货单</span></div></div>`
+  const g2 = `<div class="k-sup"><div class="sh"><b>鸿发干货</b><small>现结 · 每天送 · 16:00 前下单当天到</small><span class="sp"></span>${st('low', '3 样')}</div><table>${hdr}
+    ${row(1, '⚫', '生珍珠', '1.8 kg', '9 kg', '3', '袋（3 kg）', '₱360 /袋', '₱1,080.00', '熟珍珠用完了，要先煮')}
+    ${row(1, '🟫', '黑糖', '0.6 kg', '3 kg', '3', '袋（1 kg）', '₱100 /袋', '₱300.00')}
+    ${row(1, '⭕', '杯盖', '380 个', '2,000 个', '2', '箱（1,000 个）', '₱900 /箱', '₱1,800.00')}</table>
+    <div class="ft"><span class="k-hint">合计 ₱3,180.00 · 现结：收货时付</span><span class="sp"></span><span class="ob sm pri">生成订货单</span></div></div>`
+  const g3 = `<div class="k-sup"><div class="sh"><b>菜市场</b><small>零买 · 没有固定供应商的东西</small><span class="sp"></span>${st('low', '3 样')}</div><table>${hdr}
+    ${row(1, '🥬', '青菜', '2.2 kg', '8 kg', '6', 'kg', '₱90 /kg', '₱540.00')}
+    ${row(1, '🧅', '葱', '0.3 kg', '1 kg', '1', 'kg', '₱120 /kg', '₱120.00')}
+    ${row(1, '🍋', '柠檬', '8 个', '30 个', '22', '个', '₱8 /个', '₱176.00')}</table>
+    <div class="ft"><span class="k-hint">合计约 ₱836.00</span><span class="sp"></span><span class="ob sm">让员工去买（生成采购申请）</span></div></div>`
+  const msg = `<div class="k-card"><div class="hd"><h3>订货单 DH-0032 · 马尼拉肉品</h3><span class="sp"></span>${st('off', '草稿')}</div><div class="bd">
+    <div class="k-kv"><span>送货</span><b>12-10 周四 上午</b></div><div class="k-kv"><span>语言</span><b>English（供应商设的）</b></div>
+    <div class="k-wa">${I.copy(13)} 复制到 WhatsApp / 微信 / LINE</div>
+    <div class="k-msg">Hi, this is Makati Bistro (马卡蒂小馆).
+Order DH-0032 for Thu 12-10, morning please:
+• Chicken leg — 6 boxes (50 pcs)
+• Chicken breast — 4 bags (2 kg)
+Address: 123 Jupiter St, Makati.
+Thank you! — Wang</div>
+    <div class="row"><span class="ob sm">生成图片</span><span class="sp"></span><span class="ob sm pri">已发出</span></div>
+    <div class="k-hint">系统不直接对接供应商。点“已发出”后这 6 箱、4 袋算“在途”，订货建议不再重复建议。</div></div></div>
+    <div class="k-card"><div class="hd"><h3>让员工去买</h3></div><div class="bd"><div class="k-hint">菜市场这 3 样会生成一张员工“采购申请”：买什么、预计 ₱836（按上次进价），走申请审批的批钱流程；买回来交收据时勾“一并入库”。</div>
+    <div class="row">${av('成', 1)}<span style="font-size:13px">阿成 · 炒锅</span><span class="sp"></span><span class="ob sm">选人</span></div></div></div>`
+  const inner = `${head('进货', '向供应商订货、收货入库、退回供应商、付钱。订货建议按预警量和标准量算，一个供应商一张单。', `${storeSel()}<span class="ob">${I.truck(14)} 收货入库</span>`)}
+    ${tabs([['订货建议', '!8'], ['订货单', '3'], ['收货记录'], ['退回供应商'], ['供应商', '6'], ['欠供应商', '₱4,286']], '订货建议')}
+    <div class="k-two" style="grid-template-columns:minmax(0,1fr) 400px"><div style="display:grid;gap:12px;align-content:start">
+      <div class="kp">${I.info(14)}<span>建议订 = 标准量 − 账面 − 在途，按进货单位向上取整。数量可以改；不想订的取消勾。上次进价只有“看进价和成本”的人看得到。</span></div>${g1}${g2}${g3}</div>
+      <div style="display:grid;gap:12px;align-content:start">${msg}</div></div>`
+  return board('04 · 进货：订货建议，一键补到标准量，发文字给供应商（第三批）', '低于预警量的 8 样按主要供应商分组。马尼拉肉品明天到：鸡腿还差 297 个，按箱向上取整订 6 箱。点“生成订货单”，右边是一段按供应商语言写好的文字，复制到 WhatsApp 发出去。菜市场的东西点“让员工去买”，直接变成一张员工采购申请。',
+    `<div class="frames">${pc('进货', inner, 'width:1580px;height:960px')}</div>`)
+}
+
+// ===================== 05 收货入库 =====================
+S[5] = () => {
+  const ln = (cls, ic, n, ord, got, unit, price, last, exp, warn = '') => `<div class="k-wrow ${cls}"><div class="t"><span class="k-ic" style="width:26px;height:26px;font-size:15px">${ic}</span>${n}<span class="sp"></span>${warn}</div>
+    <div class="k-step"><span class="m" style="width:46px">订 ${ord}</span><span class="b"><span>实收</span><i>${got}</i><span>${unit}</span></span><span class="b"><span>单价 ₱</span><i style="min-width:36px">${price}</i></span></div>
+    <div class="m">${last}${exp ? ` · 到期 <b style="color:#1f2328">${exp}</b>` : ''}</div></div>`
+  const p = phone(`${sb('wht', '10:12')}${rtop('收货 · 马尼拉乳业', '<span class="k-hint">DH-0031</span>')}
+    <div class="wpb" style="gap:8px">
+      <div class="k-wsec">${I.truck(13)} 今天 10:00 到 · 3 样 · 月结</div>
+      ${ln('done', '🥛', '鲜奶', '24 盒', '22', '盒', '98', '上次 ₱95 · +3.2%', '12-16', `<span class="k-st low">短 2</span>`)}
+      ${ln('on', '🍶', '淡奶油', '6 盒', '6', '盒', '265', '<span class="k-up">上次 ₱230 · 贵了 15.2%</span>', '12-23', `<span class="k-st low">贵 15%</span>`)}
+      ${ln('done', '🥛', '酸奶', '12 瓶', '12', '瓶', '45', '上次 ₱45', '12-16')}
+      <div class="k-wrow"><div class="t">${I.cam(15)} 送货单</div><div style="display:flex;gap:8px">${pho('🧾', 'g2', 'width:72px;height:72px')}<div class="pho" style="width:72px;height:72px;background:#fff;border:1.5px dashed #d6d3d1;color:#a8a29e">${I.cam(18)}</div></div><div class="m">坏的当场拒收，不入库；订 A 来了 B 点那一行换掉</div></div>
+    </div>
+    <div class="rfoot"><span class="wbtn">拒收一样</span><span class="wbtn pri" style="flex:2">确认入库 · 3 样</span></div>`)
+  const doc = `<div class="ocard" style="width:820px;display:grid;gap:10px">
+    <div class="row"><h3 style="font-size:18px">入库单 RK-0088</h3>${st('ok', '已入库')}<span class="sp"></span><span class="k-hint">来源 订货单 DH-0031 · ${av('成', 1)} 阿成 12-09 10:14 · 工作台</span></div>
+    <table class="ot"><tr><th>库存品</th><th class="r">订</th><th class="r">实收</th><th class="r">单价</th><th class="r">金额</th><th>到期</th><th>放哪</th></tr>
+      <tr><td>${nm('🥛', '鲜奶')}</td><td class="r">24 盒</td><td class="r"><b>22 盒</b> <span class="k-st low">短 2</span></td><td class="r">₱98.00</td><td class="r">₱2,156.00</td><td>12-16</td><td>冷藏柜 2 层</td></tr>
+      <tr class="k-hl"><td>${nm('🍶', '淡奶油')}</td><td class="r">6 盒</td><td class="r"><b>6 盒</b></td><td class="r">₱265.00 <span class="k-up">+15.2%</span></td><td class="r">₱1,590.00</td><td>12-23</td><td>冷藏柜 2 层</td></tr>
+      <tr><td>${nm('🥛', '酸奶')}</td><td class="r">12 瓶</td><td class="r"><b>12 瓶</b></td><td class="r">₱45.00</td><td class="r">₱540.00</td><td>12-16</td><td>冷藏柜 1 层</td></tr>
+      <tr class="k-sum"><td colspan="4">合计（没有杂费）</td><td class="r">₱4,286.00</td><td colspan="2"></td></tr></table>
+    <div class="k-grid2" style="gap:10px">
+      <div class="kp">${I.warn(14)}<span><b>淡奶油贵了 15.2%</b>（上次 ₱230）。已推送给店主。超过 10% 标黄，线可以在设置里改。</span></div>
+      <div class="kp" style="background:#eef4fb;border-color:#cfe0f3;color:#24507a">${I.info(14)}<span><b>鲜奶短 2 盒</b>：订货单 DH-0031 还差 2 盒。<span class="ob sm" style="margin-left:4px">不要了，关闭</span> <span class="ob sm">等下次送</span></span></div></div>
+    <div class="k-card"><div class="hd"><h3>付钱</h3><span class="sp"></span>${I.lock(12)}<span class="k-hint">进货付款</span></div><div class="bd" style="gap:0">
+      <div class="k-kv"><span>马尼拉乳业 · 月结 30 天</span><b>记“欠供应商” ₱4,286.00 · 1-08 到期</b></div>
+      <div class="k-kv"><span>现结的供应商</span><span>收货时当场付：钱箱现金（进对账和交班点钞）/ 转账 / 店主自己付</span></div></div></div>
+    <div class="k-card" style="background:#fffdf6"><div class="hd"><h3>员工采购申请也能一并入库</h3></div><div class="bd"><div class="row" style="font-size:13px">${cbx(1)}<span>阿成交 <b>CG-0007</b> 的收据时勾了“一并入库” → 生成 <b>RK-0089</b>（来源 CG-0007，单价按收据）</span></div>
+      <div class="k-hint">钱照旧记在阿成的员工往来里，不再记“欠供应商”。7 天内有“库存管理”权限的人可以开更正单，原单不改。</div></div></div></div>`
+  return board('05 · 收货入库：员工手机上逐行点数，后台的入库单和欠供应商（第一批直接入库，第三批按订货单收）', '左：阿成在工作台“库存 → 收货”按订货单 DH-0031 点数：鲜奶来了 22 盒（短 2），淡奶油比上次贵了 15%，填到期日、拍送货单。右：后台的入库单 RK-0088，月结供应商记一笔欠款；员工采购申请交收据时也能一并入库。',
+    `<div class="frames">${col(p, '<b>员工工作台</b>：实收、单价、到期日、送货单')}${col(doc, '<b>后台入库单</b>：短缺、涨价提醒、欠供应商')}</div>`)
+}
+
+// ===================== 06 盘点 =====================
+S[6] = () => {
+  const cr = (cls, ic, n, sub, steps) => `<div class="k-wrow ${cls}"><div class="t"><span class="k-ic" style="width:26px;height:26px;font-size:15px">${ic}</span>${n}<span class="sp"></span>${cls === 'done' ? `<span style="color:#15803d">${I.check(14)}</span>` : ''}</div>${sub ? `<div class="m">${sub}</div>` : ''}<div class="k-step">${steps}</div></div>`
+  const b = (v, u, ph) => `<span class="b ${ph ? 'e' : ''}"><i>${v}</i><span>${u}</span></span>`
+  const p = phone(`${sb('wht', '21:58')}${rtop('收档盘点 · 贵的 8 样', `<span class="k-hint">5 / 8</span>`)}
+    <div class="wpb" style="gap:8px">
+      <div class="k-prog"><i style="width:62%"></i></div>
+      <div class="k-blind">${I.eyeoff(15)} <span><b>盲盘</b>：看不到账面数，照实际数写。交上去以后经理看差异。</span></div>
+      <div class="k-wsec">❄️ 冷冻柜</div>
+      ${cr('done', '🍗', '鸡腿', '', b(105, '个'))}
+      ${cr('done', '🥩', '五花肉', '', b(3, '袋') + b(420, 'g'))}
+      <div class="k-wsec">🧊 冷藏柜 2 层</div>
+      ${cr('done', '🥛', '鲜奶', '', b(8, '盒') + b(300, 'ml'))}
+      ${cr('on', '🍶', '淡奶油', '可以混着写：几盒 + 零头', b(5, '盒') + b('', 'ml', 1))}
+      <div class="k-wsec">🧋 吧台</div>
+      ${cr('', '⚫', '熟珍珠', '有 2 份已下单还没出餐（80 g），照实际称', b('', 'g', 1))}
+    </div>
+    <div class="rfoot"><span class="wbtn">${I.scan(15)} 扫码</span><span class="wbtn pri" style="flex:2">下一个</span></div>`)
+  const rows = [
+    ['🍗', '鸡腿', '21:58', '114 个', '', '105 个', '−9 个', '−₱167.40', '7.9%', ''],
+    ['🥩', '五花肉', '21:58', '4.20 kg', '', '3.42 kg', '−0.78 kg', '−₱249.60', '18.6%', 'bad'],
+    ['🥛', '鲜奶', '21:59', '8 盒 500 ml', '', '8 盒 300 ml', '−200 ml', '−₱19.57', '2.4%', ''],
+    ['🍶', '淡奶油', '21:59', '5 盒', '', '5 盒', '0', '₱0.00', '', ''],
+    ['⚫', '熟珍珠', '22:01', '600 g', '+ 2 份 80 g', '730 g', '+50 g', '+₱3.00', '', ''],
+    ['⚫', '生珍珠', '22:02', '2.4 kg', '', '2.4 kg', '0', '₱0.00', '', ''],
+    ['🫖', '红茶叶', '22:03', '2,340 g', '', '2,300 g', '−40 g', '−₱32.00', '1.7%', ''],
+    ['🥤', '杯子 · 大', '22:05', '1,260 个', '', '1,240 个', '−20 个', '−₱64.00', '1.6%', ''],
+  ]
+  const tb = `<table class="ot"><tr><th>库存品</th><th>写下的时间</th><th class="r">那一刻的账面</th><th class="r">加回：已下单未出餐</th><th class="r">实盘</th><th class="r">差异</th><th class="r">差异金额</th><th class="r">差了账面的</th></tr>
+    ${rows.map(r => `<tr class="${r[9] === 'bad' ? 'k-bad' : ''}"><td>${nm(r[0], r[1])}</td><td class="num">${r[2]}</td><td class="r num">${r[3]}</td><td class="r" style="font-size:12px;color:#2f5f8a">${r[4] || '—'}</td><td class="r num"><b>${r[5]}</b></td><td class="r num ${r[6].startsWith('−') ? 'k-negt' : r[6].startsWith('+') ? 'k-pos' : ''}">${r[6]}</td><td class="r num">${r[7]}</td><td class="r">${r[9] === 'bad' ? `<span class="k-st out">${r[8]} 超线</span>` : r[8]}</td></tr>`).join('')}
+    <tr class="k-sum"><td colspan="6">盘亏 / 盘盈</td><td class="r">−₱532.57 / +₱3.00</td><td></td></tr></table>`
+  const doc = `<div class="ocard" style="width:900px;display:grid;gap:10px">
+    <div class="row"><h3 style="font-size:18px">盘点单 PD-0014 · 收档盘点（贵的 8 样）</h3>${st('way', '待确认')}<span class="sp"></span><span class="k-hint">${av('成', 1)} 阿成 12-08 21:58–22:05 · 盲盘 · 挂在每日清单“收档清单”</span></div>
+    ${tb}
+    <div class="k-grid2" style="gap:10px">
+      <div class="kp">${I.warn(14)}<span><b>五花肉差了 18.6%</b>：超过“单行差 ₱500 或 10%”的线。可以让另一个人再数这一行（复盘也是盲的）。</span></div>
+      <div class="kp" style="background:#eef4fb;border-color:#cfe0f3;color:#24507a">${I.info(14)}<span><b>营业中也能盘</b>：每行按写下那一刻的账面算，之后卖掉的不算差异。熟珍珠有 2 份已下单还没做（80 g 已经从账面扣了，东西还在柜子里），系统加回去：应有 680 g，实盘 730 g，多 50 g。</span></div></div>
+    <div class="row"><span class="k-hint">确认后账面改成实盘数，差额记“盘盈 / 盘亏”，金额按平均成本。</span><span class="sp"></span><span class="ob">让人复盘 1 行</span><span class="ob pri">确认生效</span></div></div>`
+  return board('06 · 盘点：手机上盲盘，后台看差异、复盘、确认（第二批）', '左：阿成收档时在工作台盘“贵的 8 样”：按存放位置一格一格走，看不到账面，几盒加零头混着写，扫条码直接跳到那一行。右：后台的盘点单，每行按写下那一刻的账面算差异；五花肉差了 18.6% 超线，让另一个人复盘这一行；没问题就确认生效。',
+    `<div class="frames">${col(p, '<b>员工工作台</b>：盲盘、按位置、混着写单位')}${col(doc, '<b>后台盘点单</b>：差异、超线、复盘、确认')}</div>`)
+}
+</script>
+<script src="screens2.js"></script>
+<script>
+const R = new URLSearchParams(location.search).get('s') || '1'
+document.getElementById('app').innerHTML = S[R] ? S[R]() : ''
+</script>
+</body>
+</html>
