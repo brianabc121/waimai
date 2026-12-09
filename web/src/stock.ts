@@ -34,6 +34,8 @@ export interface InventorySettings {
   count_amount?: number; count_pct?: number
   // a waste worth more than this (cents) waits for a manager (§11); 0 none
   waste_approve?: number
+  // a price this % above the last is marked and pushed (§9.3); 0 none
+  price_alert?: number
 }
 export interface StockSoldOut { item_id: number; name: string; why: string; options?: string[] }
 export interface StockOverview {
@@ -45,12 +47,26 @@ export interface StockMove {
   id: number; at: string; kind: string; stock_item_id: number; name: string; unit: string; qty: number; amount: number | null
   order_id?: number; order_no?: string; doc_id?: number; doc_no?: string; by: string; note: string; forced?: boolean
 }
-export interface StockDocLine { stock_item_id: number; name: string; unit: string; unit_name: string; unit_qty: number; qty: number; amount: number | null }
+export interface StockDocLine {
+  id?: number; stock_item_id: number; name: string; unit: string; unit_id?: number; unit_name: string; unit_qty: number; qty: number; amount: number | null
+  // buying (§9.3): the order line a receipt line is against, what it came in
+  // place of, what was refused at the door, the price per unit taken in
+  // (cents) and how far above the last price (%); a return's bill and why
+  order_line?: number; sub_for?: number; sub_for_name?: string; rejected?: number; price?: number; price_up?: number
+  bill?: number; reason?: string
+  // an order line: what came of it so far (base thousandths), or came as something else
+  received?: number; subbed?: boolean
+}
 export interface StockDoc {
   id: number; no: string; kind: string; status: string; supplier_name: string; note: string; total: number | null
   by: string; created_at: string; lines: StockDocLine[]
   // an opening document (期初单) is undone as a whole until then
   undo_until?: string; voided_at?: string
+  // buying (§9): the supplier (菜市场 market), the order a receipt is against,
+  // the receipt it corrects or that corrected it, the fees, an order's
+  // delivery day and when it was sent, the photos, until when it may be corrected
+  supplier_id?: number; market?: boolean; order_id?: number; order_no?: string; corrects?: number; corrects_no?: string; corrected_no?: string
+  fee?: number; deliver_on?: string; sent_at?: string; photos?: number[]; fix_until?: string
 }
 // a row of the opening sheet (Excel 期初, §5.6)
 export interface StockOpeningRow {
@@ -120,7 +136,7 @@ export function scanned(items: StockItem[], code: string): { item: StockItem; un
 }
 
 export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss',
-  'waste', 'waste_back'] as const
+  'waste', 'waste_back', 'receive_back', 'supplier_return'] as const
 
 // ---- counts (§10) ----
 export type CountStatus = 'counting' | 'submitted' | 'posted' | 'voided'
