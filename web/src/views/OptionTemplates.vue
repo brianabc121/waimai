@@ -17,10 +17,14 @@ import { lineOf, minsText, modesOf, NOTE_MODES, PURPOSES, startRules } from '../
 import { rule } from '../notes'
 import '../menuPage'
 import MxIcon from './MxIcon.vue'
+import TemplateStock from './stock/TemplateStock.vue'
+import '../stock'
+import { can } from '../session'
 import type { Category, OptionTemplate, OrderNoteMode, StarterSet, StarterTemplate, TemplatePurpose } from '../types'
 
 const props = defineProps<{ base: string; cats: Category[]; canEdit: boolean; cur: string }>()
 const emit = defineEmits<{ changed: [] }>()
+const stockBase = /^\/merchant\/branches\/\d+$/.test(props.base) && (can('menu.edit') || can('inventory.manage'))
 
 const ICONS = ['🧋', '☕', '🍟', '🍜', '🍚', '🥩', '🥬', '🌶️', '🧊', '🧂', '🥢', '🍰', '🥤', '💆', '⏱️', '➕', '📝', '⭐']
 
@@ -351,6 +355,9 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
               <span v-if="!linked.length" class="muted small">{{ t('tp.unused') }}</span>
             </div>
           </div>
+          <!-- what its choices take from stock (docs/INVENTORY_DESIGN.md §6.2); the store's own back office only -->
+          <TemplateStock v-if="current && stockBase && (form.purpose === 'addon' || form.purpose === 'flavor' || form.purpose === 'spec')"
+            :base="base" :template-id="current.id" :can-edit="canEdit || can('inventory.manage')" />
           <div v-if="error" class="banner bad small" data-testid="ot-error">{{ error }}</div>
           <div v-if="notice && !dirty" class="banner ok small" data-testid="ot-notice">{{ notice }}</div>
         </div>

@@ -1,0 +1,125 @@
+// Package stock is the arithmetic of inventory (docs/INVENTORY_DESIGN.md
+// §14.1 and the KC rules of docs/PRICING_CHECK.md §2.2g): moving average
+// cost, what goes out and what comes back, a book below zero and the cost
+// adjustment when goods arrive, and what one portion of an item takes.
+//
+// Quantities are in thousandths of the stock item's base unit (1 g is
+// 1000), so half a lemon is a whole number; amounts are in cents.
+package stock
+
+import "math/big"
+
+// Milli is one base unit (1 g, 1 ml, 1 piece).
+const Milli = 1000
+
+// Level is one stock item in one store: what the book says, what it is
+// worth, and the last purchase (LastAmt for LastQty), which prices a book
+// below zero (KC3).
+type Level struct {
+	Qty     int64 `json:"qty"`
+	Amount  int64 `json:"amount"`
+	LastAmt int64 `json:"last_amt"`
+	LastQty int64 `json:"last_qty"`
+}
+
+// MulDiv is a×b÷c rounded half away from zero, without overflowing.
+func MulDiv(a, b, c int64) int64 {
+	if c == 0 {
+		return 0
+	}
+	n := new(big.Int).Mul(big.NewInt(a), big.NewInt(b))
+	d := big.NewInt(c)
+	neg := (n.Sign() < 0) != (d.Sign() < 0)
+	n.Abs(n)
+	d.Abs(d)
+	q, r := new(big.Int).QuoRem(n, d, new(big.Int))
+	if r.Lsh(r, 1).Cmp(d) >= 0 {
+		q.Add(q, big.NewInt(1))
+	}
+	if neg {
+		q.Neg(q)
+	}
+	return q.Int64()
+}
+
+// AtLast is what q is worth at the last purchase price; 0 when the item was
+// never bought (the report marks it "没进价").
+func (l Level) AtLast(q int64) int64 {
+	if l.LastQty <= 0 {
+		return 0
+	}
+	return MulDiv(q, l.LastAmt, l.LastQty)
+}
+
+// Worth is what q of it is worth now: at the average cost while the book is
+// above zero, else at the last purchase price (a count gain, KC9).
+func (l Level) Worth(q int64) int64 {
+	if l.Qty > 0 {
+		return MulDiv(q, l.Amount, l.Qty)
+	}
+	return l.AtLast(q)
+}
+
+// Out takes q (> 0) out at the average cost (KC4) and says what it took:
+// round(q × amount ÷ qty); exactly what is left takes all of the amount;
+// past zero, what is missing is priced at the last purchase, so a book
+// below zero is always worth qty × the last price (KC3).
+func Out(l Level, q int64) (Level, int64) {
+	n := l.Qty - q
+	var amt int64
+	switch {
+	case l.Qty > 0 && n > 0:
+		amt = MulDiv(q, l.Amount, l.Qty)
+	case l.Qty > 0 && n == 0:
+		amt = l.Amount
+	default:
+		amt = l.Amount - l.AtLast(n)
+	}
+	l.Qty, l.Amount = n, l.Amount-amt
+	return l, amt
+}
+
+// In puts q (> 0) in, worth amt. A purchase (a receipt, the opening stock)
+// sets the last price first. It returns the cost adjustment (成本补差) to
+// post with it (§14.1, sample KC-S3): a book below zero is made good at the
+// price of what came in, and the difference between that and what the
+// missing goods were taken out at goes to this period's cost. The amount
+// afterwards is the old amount + amt + the adjustment.
+func In(l Level, q, amt int64, purchase bool) (Level, int64) {
+	if purchase {
+		l.LastAmt, l.LastQty = amt, q
+	}
+	n := l.Qty + q
+	var adj int64
+	if l.Qty < 0 {
+		target := l.AtLast(n)
+		if n > 0 {
+			target = MulDiv(n, amt, q)
+		}
+		adj = target - (l.Amount + amt)
+	}
+	l.Qty, l.Amount = n, l.Amount+amt+adj
+	return l, adj
+}
+
+// Share is k of left portions of what a line took (qty, amt) when part of
+// it is given back (KC4, sample KC-S4): in proportion, and the last of it
+// takes all that is left.
+func Share(qty, amt int64, k, left int) (int64, int64) {
+	if k >= left {
+		return qty, amt
+	}
+	return MulDiv(qty, int64(k), int64(left)), MulDiv(amt, int64(k), int64(left))
+}
+
+// Left is how many portions the book can still make when one takes per
+// (还能做): rounded down, never below 0.
+func Left(qty, per int64) int64 {
+	if per <= 0 {
+		return -1
+	}
+	if qty <= 0 {
+		return 0
+	}
+	return qty / per
+}

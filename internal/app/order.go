@@ -839,9 +839,6 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return ErrD(http.StatusConflict, "QUOTE_CHANGED", "prices or fees changed, please confirm the new amount",
 				map[string]any{"totals": cur.Totals})
 		}
-		if err := reserveStock(ctx, tx, cur.Lines); err != nil {
-			return err
-		}
 		orderTags, err := pickOrderNotes(ctx, tx, b, cur.ServiceType, cur.Input.Lang, in.NoteTagIDs)
 		if err != nil {
 			return err
@@ -975,6 +972,10 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := markGifts(ctx, tx, cur.Lines, lineIDs); err != nil {
 			return err
 		}
+		// what it takes from stock (docs/INVENTORY_DESIGN.md §7)
+		if err := stockSell(ctx, tx, batchID, Actor{Type: "customer"}); err != nil {
+			return err
+		}
 		if err := claimCoupons(ctx, tx, b, orderID, phone, cur, lineIDs); err != nil {
 			return err
 		}
@@ -1016,7 +1017,7 @@ func (a *App) OrderByToken(ctx context.Context, token string) (*Order, error) {
 // closeOrder is shared by reject, cancel and timeout: it releases stock, marks
 // items and the delivery task cancelled and records the reason.
 func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status, reason string, actor Actor) error {
-	if err := releaseStock(ctx, tx, o.ID); err != nil {
+	if err := stockGiveBackOrder(ctx, tx, o.ID, actor); err != nil {
 		return err
 	}
 	if err := releasePromotion(ctx, tx, o.ID); err != nil {

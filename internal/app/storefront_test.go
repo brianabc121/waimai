@@ -152,8 +152,9 @@ func TestReviewsAndSales(t *testing.T) {
 		if it.Sold != want {
 			t.Fatalf("%s sold %d, want %d", it.Name, it.Sold, want)
 		}
-		if (it.ID == s.limited) != (it.StockQty != nil) {
-			t.Fatalf("%s stock %v", it.Name, it.StockQty)
+		// one left of the item by the piece: customers see "仅剩 1 份"
+		if (it.ID == s.limited) != (it.Left != nil && *it.Left == 1) {
+			t.Fatalf("%s left %v", it.Name, it.Left)
 		}
 	}
 

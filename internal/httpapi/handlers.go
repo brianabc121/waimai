@@ -754,7 +754,7 @@ func (s *Server) patchItem(c *gin.Context) {
 		fail(c, app.Err(http.StatusForbidden, "FORBIDDEN", "only people who may edit the menu can publish or remove items"))
 		return
 	}
-	if err := s.App.PatchItem(c, bid, id, in); err != nil {
+	if err := s.App.PatchItem(c, bid, id, in, staffActor(c)); err != nil {
 		fail(c, err)
 		return
 	}
