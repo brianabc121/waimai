@@ -14,6 +14,8 @@ import { useNow } from '../../now'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, newKey, post } from '../../api'
 import { mn, money, t } from '../../i18n'
+import { can } from '../../session'
+import '../../stockForce'
 import { blocks, cartTags, itemNote, minsOf, presets, tagsMissing, type Block } from '../../notes'
 import type { Bill, DinePresets, Item, OptionGroup, Storefront } from '../../types'
 import NotePicker from '../NotePicker.vue'
@@ -43,7 +45,9 @@ const photos = computed(() => props.presets?.show_photos !== false)
 
 // ---- this round, kept on this device until it is sent ----
 interface Line extends DeskLine { key: string; qty: number }
-interface Saved { lines: Line[]; tags: string[]; key: string }
+// force: something sold out by its stock is sold anyway (仍然卖,
+// docs/INVENTORY_DESIGN.md §7.3)
+interface Saved { lines: Line[]; tags: string[]; key: string; force?: boolean }
 const storeKey = `dd-round:${props.bill.session_id}`
 function restore(): Saved {
   try {
@@ -57,7 +61,7 @@ watch(() => [round.lines, round.tags], () => { round.key = newKey() }, { deep: t
 // A sent or dropped round starts over with a new key. The screen closes right
 // after, before the watcher below runs, so it is saved here at once.
 function reset() {
-  round.lines = []; round.tags = []; round.key = newKey()
+  round.lines = []; round.tags = []; round.key = newKey(); round.force = false
   try { sessionStorage.removeItem(storeKey) } catch { /* private mode */ }
 }
 watch(round, s => { try { sessionStorage.setItem(storeKey, JSON.stringify(s)) } catch { /* private mode */ } }, { deep: true })
@@ -99,12 +103,21 @@ const roundNo = computed(() => new Set(props.bill.order.items.map(i => i.batch_s
 const roundTags = computed(() => presetList(props.presets, 'round_tags'))
 function toggleRound(x: string) { const i = round.tags.indexOf(x); if (i >= 0) round.tags.splice(i, 1); else round.tags.push(x) }
 
+// ---- sold out by its stock: 仍然卖, for those who may set items sold out ----
+const mayForce = (x: { sold_out?: boolean; auto_out?: boolean }) => !!x.sold_out && !!x.auto_out && can('menu.soldout')
+function forceOK(x: { name: string; name_en?: string; sold_out?: boolean; auto_out?: boolean }): boolean {
+  if (!x.sold_out) return true
+  if (!mayForce(x) || !confirm(t('kc.force.ask', { name: mn(x) }))) return false
+  round.force = true
+  return true
+}
+
 // ---- tapping a dish ----
 // a dish with option templates (加料, 甜度…) opens the sheet too, so they can be picked
 const hasTags = (it: Item) => (it.notes ?? []).some(n => !n.free && n.tags.length > 0)
 const needsSheet = (it: Item) => it.groups.some(g => g.min_select > 0 || g.template_id) || hasTags(it)
 function tapDish(it: Item) {
-  if (it.sold_out) return
+  if (!forceOK(it)) return
   if (needsSheet(it)) openSheet(it)
   else addLine({ item_id: it.id, option_ids: [], note_tags: [], note: '' })
 }
@@ -122,6 +135,8 @@ function editLine(l: Line) { const it = items.value.get(l.item_id); sel.value = 
 const portions = (id: number) => sheet.chosen.filter(x => x === id).length
 // one more of a choice: a template that allows several portions adds another (珍珠 ×2)
 function toggleOpt(g: OptionGroup, id: number) {
+  const o = g.options.find(x => x.id === id)
+  if (o && !sheet.chosen.includes(id) && !forceOK(o)) return
   const inGroup = g.options.filter(o => sheet.chosen.includes(o.id)).map(o => o.id)
   if (sheet.chosen.includes(id)) {
     if (g.qty && portions(id) < 20) sheet.chosen = [...sheet.chosen, id]
@@ -193,7 +208,7 @@ async function send(expected = total.value, key = round.key) {
   try {
     const b = await post<Bill>(`/merchant/table-sessions/${props.bill.session_id}/batches`, {
       items: round.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags })),
-      expected_total: expected, round_tags: round.tags,
+      expected_total: expected, round_tags: round.tags, force_stock: !!round.force,
     }, { 'Idempotency-Key': key })
     const no = roundNo.value
     reset()
@@ -201,7 +216,11 @@ async function send(expected = total.value, key = round.key) {
     emit('sent', b, no)
   } catch (e) {
     if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') changed.value = Number(e.details?.total ?? 0)
-    else error.value = e instanceof ApiError && e.status === 0 ? t('submit_failed') : (e as Error).message
+    else if (e instanceof ApiError && e.code === 'ITEM_UNAVAILABLE' && !round.force && can('menu.soldout') && confirm(t('kc.force.again'))) {
+      // something just sold out by its stock: sold anyway, asked once
+      round.force = true; busy.value = false
+      return send(expected, newKey())
+    } else error.value = e instanceof ApiError && e.status === 0 ? t('submit_failed') : (e as Error).message
   }
   busy.value = false
 }
@@ -245,7 +264,8 @@ const cartOpen = ref(false)
             <div class="tx"><div><span v-if="it.code" class="code">{{ it.code }}</span> <b>{{ mn(it) }}</b></div>
               <div class="pr">{{ minFrom(it) ? t('dd.from_price', { p: m(it.price) }) : m(it.price) }}
                 <span v-if="it.groups.length" class="mk">{{ t('dd.spec') }}</span><span v-if="hasTags(it)" class="mk">{{ t('dd.notes') }}</span></div></div>
-            <span v-if="it.sold_out" class="muted small r">{{ t('sold_out') }}</span>
+            <button v-if="mayForce(it)" class="dd-sel r" :data-testid="`dd-force-${it.id}`" @click="tapDish(it)">{{ t('kc.force.tag') }}<b v-if="qtyOf(it)">{{ qtyOf(it) }}</b></button>
+            <span v-else-if="it.sold_out" class="muted small r">{{ t('sold_out') }}</span>
             <button v-else-if="needsSheet(it)" class="dd-sel r" :data-testid="`dd-add-${it.id}`" @click="openSheet(it)">{{ it.groups.length ? t('dd.spec') : t('dd.notes') }}<b v-if="qtyOf(it)">{{ qtyOf(it) }}</b></button>
             <span v-else class="dd-stp r"><button v-if="qtyOf(it)" @click="setQty(round.lines.find(l => l.item_id === it.id && !l.option_ids.length && !l.note_tags.length && !l.note)!, -1)">−</button>
               <b v-if="qtyOf(it)">{{ qtyOf(it) }}</b><button class="f" :data-testid="`dd-add-${it.id}`" @click="tapDish(it)">＋</button></span>
@@ -260,7 +280,7 @@ const cartOpen = ref(false)
             <span class="tx"><b class="nm">{{ mn(it) }}</b>
               <span class="ft"><span class="pr">{{ minFrom(it) ? t('dd.from_price', { p: m(it.price) }) : m(it.price) }}</span>
                 <span v-if="it.groups.length" class="mk">{{ t('dd.spec') }}</span><span v-if="hasTags(it)" class="mk">{{ t('dd.notes') }}</span>
-                <span v-if="it.sold_out" class="so">{{ t('sold_out') }}</span>
+                <span v-if="it.sold_out" class="so">{{ mayForce(it) ? t('kc.force.tag') : t('sold_out') }}</span>
                 <span v-else-if="it.left != null && it.left <= 5" class="left">{{ t('dd.left', { n: it.left }) }}</span></span></span>
           </button>
         </div>
@@ -268,8 +288,8 @@ const cartOpen = ref(false)
 
       <!-- this round: beside the dishes, or a sheet from the bottom bar on a phone -->
       <aside v-if="!phone || cartOpen" class="dd-cart" :class="{ sheet: phone }" data-testid="dd-round">
-        <div class="chd"><h3>{{ t('dd.this_round') }}</h3><span class="muted small">{{ t('dd.not_sent') }}</span><span class="sp"></span>
-          <button v-if="count" class="lnk" @click="round.lines = []">{{ t('dd.clear') }}</button>
+        <div class="chd"><h3>{{ t('dd.this_round') }}</h3><span class="muted small">{{ t('dd.not_sent') }}</span><span v-if="round.force" class="mk kc-force" data-testid="dd-forced">{{ t('kc.force.on') }}</span><span class="sp"></span>
+          <button v-if="count" class="lnk" @click="round.lines = []; round.force = false">{{ t('dd.clear') }}</button>
           <button v-if="phone" class="lnk" @click="cartOpen = false">✕</button></div>
         <div class="lines">
           <div v-if="!round.lines.length" class="muted dd-empty sm">{{ t('dd.empty_round') }}</div>
@@ -313,8 +333,8 @@ const cartOpen = ref(false)
               <div class="dd-lbl">{{ mn(b.group) }} <span v-if="b.group.min_select > 0" class="req">{{ t('dd.required') }}</span><small>{{ groupHint(b.group) }}</small></div>
               <div class="dd-chs">
                 <template v-for="o in b.group.options" :key="o.id">
-                  <button class="dd-ch" :class="{ on: sheet.chosen.includes(o.id) }" :disabled="o.sold_out" data-testid="dd-opt" @click="toggleOpt(b.group, o.id)">
-                    <i v-if="o.code" class="dd-ocode">{{ o.code }}</i>{{ mn(o) }}<b v-if="portions(o.id) > 1"> ×{{ portions(o.id) }}</b><small v-if="o.extra_min">{{ minsOf(o.extra_min) }}</small><small v-if="o.price_delta">+{{ m(o.price_delta) }}</small><small v-if="o.sold_out">{{ t('sold_out') }}</small></button>
+                  <button class="dd-ch" :class="{ on: sheet.chosen.includes(o.id) }" :disabled="o.sold_out && !mayForce(o)" data-testid="dd-opt" @click="toggleOpt(b.group, o.id)">
+                    <i v-if="o.code" class="dd-ocode">{{ o.code }}</i>{{ mn(o) }}<b v-if="portions(o.id) > 1"> ×{{ portions(o.id) }}</b><small v-if="o.extra_min">{{ minsOf(o.extra_min) }}</small><small v-if="o.price_delta">+{{ m(o.price_delta) }}</small><small v-if="o.sold_out">{{ mayForce(o) ? t('kc.force.tag') : t('sold_out') }}</small></button>
                   <button v-if="b.group.qty && portions(o.id)" class="dd-ch sm" :aria-label="t('ax.less', { name: mn(o) })" data-testid="dd-opt-less" @click="lessOpt(o.id)">−</button>
                 </template>
               </div>
@@ -351,7 +371,7 @@ const cartOpen = ref(false)
         <div class="mb">
           <div class="dd-codeq">{{ code || '—' }}</div>
           <div class="dd-keys code"><button v-for="k in codeKeys" :key="k" @click="code += k">{{ k }}</button><button @click="code = code.slice(0, -1)">⌫</button></div>
-          <div class="dd-chs" style="margin-top:12px"><button v-for="it in codeHits" :key="it.id" class="dd-ch" :disabled="it.sold_out" @click="pickCode(it)"><b>{{ it.code }}</b>&nbsp;{{ mn(it) }}</button></div>
+          <div class="dd-chs" style="margin-top:12px"><button v-for="it in codeHits" :key="it.id" class="dd-ch" :disabled="it.sold_out && !mayForce(it)" @click="pickCode(it)"><b>{{ it.code }}</b>&nbsp;{{ mn(it) }}</button></div>
         </div>
       </div>
     </div>

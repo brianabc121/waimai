@@ -21,6 +21,7 @@ const f = reactive({
   batch: it?.batch_qty ? qtyNum(it.batch_qty) : '',
   stop: it?.level ? it.level.stop : stopDefault((it?.class ?? 'raw') as StockClass),
   alert: it?.level?.alert_qty != null ? qtyNum(it.level.alert_qty) : '',
+  alertDays: it?.level?.alert_days != null ? String(it.level.alert_days) : '',
   par: it?.level?.par_qty != null ? qtyNum(it.level.par_qty) : '',
 })
 const stopTouched = ref(!!it?.level?.stop_set)
@@ -41,6 +42,7 @@ async function save() {
     batch_qty: f.class === 'semi' && f.batch !== '' ? toMilli(f.batch) : 0,
     stop: f.stop, stop_default: stopDefault(f.class),
     alert_qty: f.alert === '' ? null : toMilli(f.alert), par_qty: f.par === '' ? null : toMilli(f.par),
+    alert_days: f.alertDays === '' ? null : Math.round(Number(f.alertDays)), par_days: it?.level?.par_days ?? null,
     places: it?.level?.places ?? [],
   }
   busy.value = true
@@ -110,6 +112,8 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
         <small class="muted">{{ t('kc.it.stop_hint') }}</small>
         <div class="grid2">
           <label class="field"><span>{{ t('kc.it.alert') }} ({{ f.unit }})</span><input v-model="f.alert" type="number" min="0" step="any" data-testid="stock-item-alert" /></label>
+          <label class="field"><span>{{ t('kc.it.alert_days') }}</span><input v-model="f.alertDays" type="number" min="1" max="60" step="1" data-testid="stock-item-alert-days" />
+            <small class="muted" data-testid="stock-item-use">{{ it?.level?.daily_use ? t('kc.it.daily_use', { q: qtyNum(it.level.daily_use) + ' ' + f.unit }) : t('kc.it.no_use') }}</small></label>
           <label class="field"><span>{{ t('kc.it.par') }} ({{ f.unit }})</span><input v-model="f.par" type="number" min="0" step="any" /></label>
         </div>
         <label class="field"><span>{{ t('kc.it.note') }}</span><input v-model="f.note" maxlength="200" /></label>

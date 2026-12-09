@@ -244,3 +244,29 @@ func (s *Server) saveTemplateStock(c *gin.Context, bid int64) {
 	set, err := s.App.InventorySettings(c, bid)
 	reply(c, gin.H{"choices": v, "items": picks, "enabled": set.Enabled}, err)
 }
+
+// forceStockOK: selling what sold out by its stock anyway (仍然卖) takes the
+// permission to set items sold out (docs/INVENTORY_DESIGN.md §7.3).
+func forceStockOK(c *gin.Context, bid int64, force bool) bool {
+	if !force {
+		return true
+	}
+	if err := permError(c, bid, []string{app.PermMenuSoldOut}); err != nil {
+		fail(c, err)
+		return false
+	}
+	return true
+}
+
+// forceStockOrder is forceStockOK for an order's add-on.
+func (s *Server) forceStockOrder(c *gin.Context, orderID int64, force bool) bool {
+	if !force {
+		return true
+	}
+	bid, err := s.App.OrderBranch(c, orderID)
+	if err != nil {
+		fail(c, err)
+		return false
+	}
+	return forceStockOK(c, bid, force)
+}

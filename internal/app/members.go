@@ -379,6 +379,9 @@ type StaffOrderInput struct {
 	StaffNote  string  `json:"staff_note"`
 	// Accept accepts the order at once, as it was taken by the store itself.
 	Accept bool `json:"accept"`
+	// ForceStock sells what sold out by its stock anyway (仍然卖,
+	// docs/INVENTORY_DESIGN.md §7.3); the caller checked the permission.
+	ForceStock bool `json:"force_stock"`
 	// Adjust is the discount at checkout (docs/CHECKOUT_DISCOUNT_DESIGN.md §5);
 	// the caller checked who may give it.
 	Adjust *Adjust `json:"adjust"`
@@ -430,7 +433,7 @@ func (in *StaffOrderInput) quoteInput() QuoteInput {
 		Lat: in.Member.Lat, Lng: in.Member.Lng, feeOverride: in.DeliveryFee, BrandID: in.BrandID}
 	for _, l := range in.Items {
 		qi.Items = append(qi.Items, QuoteLineInput{ItemID: l.ItemID, Qty: l.Qty, OptionIDs: l.OptionIDs,
-			Note: strings.TrimSpace(l.Note), NoteTagIDs: l.NoteTagIDs, repeat: true})
+			Note: strings.TrimSpace(l.Note), NoteTagIDs: l.NoteTagIDs, repeat: true, force: in.ForceStock})
 	}
 	return qi
 }
@@ -677,7 +680,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		if err := markGifts(ctx, tx, cur.Lines, lineIDs); err != nil {
 			return err
 		}
-		if err := stockSell(ctx, tx, batchID, actor); err != nil {
+		if err := stockSell(ctx, tx, batchID, actor, in.ForceStock); err != nil {
 			return err
 		}
 		// the amounts with the discount at checkout, the promotion's row, each line's share
