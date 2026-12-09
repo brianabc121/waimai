@@ -305,6 +305,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/discipline.cjs
       - name: "Fines and bonuses (罚款单、奖金): the owner fines the cook 150.00 in cash with the Philippines' law on the form and the letter; the cook reads the money and the law on the workbench and explains; lessened to 100.00 and collected in cash; a manager's 80.00 bonus waits for the owner, confirmed and paid; the manager's fine off the pay not agreed to; the first fine revoked and the cash given back; the platform turns fines' money off for PH and on again"
         run: node -r ./e2e/patient-login.cjs e2e/discipline2.cjs
+      - name: "Suggestions, honour board and staff file (建议、光荣榜、员工档案): late once suggests a warning; the cook 20 minutes late on the rota, the suggestion opens the warning with the person, the attendance rule and the clocking, and is gone once sent; the owner praises the order taker, who puts it on the honour board and the cook sees it without money; the cook's file opens from the staff page"
+        run: node -r ./e2e/patient-login.cjs e2e/discipline3.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
