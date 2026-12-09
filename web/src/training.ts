@@ -28,42 +28,75 @@ export interface TManual {
   draft_changed: boolean; published_at: string | null; all_branches: boolean; branches: number[]; see_all: boolean; rules: TRule[]
   owner_id: number | null; owner_name: string; updated_at: string; deleted_at?: string; editable: boolean
   goods: TGood[]
+  // the fourth batch (§6.6–§6.8): a quiz, the trainer's check, a review every few months
+  quiz: TQuiz | null; signoff: boolean; review_months: number | null; review_due: string | null; review_late: boolean
 }
+// a quiz (§6.6): one answer, several, or yes (0) or no (1)
+export type QKind = 'one' | 'many' | 'yesno'
+export interface TQuestion { id: number; kind: QKind; text: string; picture?: number; options?: string[]; answer: number[] }
+export interface TQuiz { pass: number; questions: TQuestion[] }
+export interface TQuestionRead { id: number; kind: QKind; text: string; picture?: number; options?: string[]; many?: number }
+export interface TQuizRead { pass: number; questions: TQuestionRead[] }
+export interface TQuizResult {
+  score: number; pass: number; passed: boolean; right: Record<string, boolean>; answers: Record<string, number[]>
+  progress: TProgress; missing?: number[]
+}
+// a version published (§6.8): changed are the steps (from 1) new or changed in it
+export interface TVersion { version: number; published_at: string; by: string; major: boolean; note: string; steps: number; changed: number[]; quiz: boolean; current: boolean }
+// a person waiting for the trainer's check (§6.7), with the key points to see done
+export interface TCheck { key: string; step: number; title: string; text: string }
+export interface TSignoff { manual_id: number; title: string; user_id: number; name: string; done_at: string; checks: TCheck[] }
+export interface TTrainer { user_id: number; name?: string; posts: string[] }
 export interface TListItem {
   id: number; title: string; category_id: number | null; start: string; template: string; status: TManual['status']; version: number
   steps: number; kinds: string[]; cover: number | null; video: boolean; draft_changed: boolean; see_all: boolean; all_branches: boolean
   readers: number; done: number; updated_at: string; published_at: string | null; deleted_at?: string; owner_name: string; editable: boolean
-  goods: string[]
+  goods: string[]; review_late: boolean
 }
 export interface TCategory { id: number; name: string; count: number; items: boolean }
 export interface TUsage { used: number; quota: number; db?: boolean }
 export interface TLibrary {
   manuals: TListItem[]; categories: TCategory[]; usage: TUsage; watermark: boolean; trash: number; targets: TTarget[]; owner: boolean
   stores: { id: number; name: string }[]
+  signoffs: number // waiting for a check here; -1: the person does not check
 }
 export interface TProgress {
   version: number; seen: number[] | null; at_step: number | null; watched: Record<string, [number, number][]> | null
   started_at: string; done_at: string | null; done: boolean
+  quiz_best?: number | null; quiz_tries?: number; quiz_ok?: boolean
+  signoff?: 'ok' | 'not_yet' | null; signoff_note?: string; signoff_at?: string; signoff_by?: string
+  again?: number[] | null; again_note?: string
 }
 export interface TShelfItem {
   id: number; title: string; title_tr?: string; category_id: number | null; steps: number; kinds: string[]; cover: number | null
   video: boolean; version: number; published_at: string | null; progress: TProgress | null
   template: TTemplate; goods: string[]
   must: { since: string; due_on: string | null; overdue: boolean } | null
+  signoff?: boolean; quiz?: boolean
 }
 export interface TShelf {
   manuals: TShelfItem[]; categories: { id: number; name: string; name_tr?: string }[]
   must_left: number; next_due: string | null; due_soon?: boolean
 }
 // the store's "学习进度" (§6.4)
-export interface TCell { state: 'new' | 'at' | 'done'; seen: number; since: string; due_on: string | null; overdue: boolean; done_at: string | null; seconds: number; nudged: boolean }
+export interface TCell {
+  state: 'new' | 'at' | 'done'; seen: number; since: string; due_on: string | null; overdue: boolean; done_at: string | null; seconds: number; nudged: boolean
+  check: '' | 'ok' | 'not_yet' | 'wait'; quiz_best: number | null; again: boolean
+}
 export interface TPerson { user_id: number; name: string; role: string; posts: string[]; cells: Record<string, TCell> }
-export interface TColumn { id: number; title: string; steps: number; must: number; done: number; overdue: number; avg_seconds: number; nudgable: boolean }
+export interface TColumn {
+  id: number; title: string; steps: number; must: number; done: number; overdue: number; avg_seconds: number; nudgable: boolean
+  signoff: boolean; checked: number; quiz: boolean; missed?: { text: string; misses: number; tries: number }
+}
 export interface TBoard { today: string; manuals: TColumn[]; people: TPerson[]; posts: TTarget[] }
-export interface TDetail { name: string; title: string; steps: number; cell: TCell | null; started_at: string | null; watched: Record<string, number>; views: TView[] }
+export interface TDetail {
+  name: string; title: string; steps: number; cell: TCell | null; started_at: string | null; watched: Record<string, number>; views: TView[]
+  quiz_best: number | null; quiz_tries: number; signoff_by?: string; signoff_at?: string; signoff_note?: string; checks?: string[]
+}
 export interface TRead {
   id: number; title: string; lang: string; version: number; published_at: string | null; steps: TStep[]
   tr: Record<string, string>; files: Record<number, TFile>; progress: TProgress | null; watermark: string; preview?: boolean
+  quiz: TQuizRead | null; signoff: boolean; trainers?: string[]
 }
 export interface TView { user_id: number; name: string; day: string; steps: number; seconds: number; first_at: string; last_at: string }
 
@@ -118,6 +151,11 @@ export function errText(e: unknown): string {
     case 'FILE_TOO_LARGE': return t('trn.e.too_large')
     case 'UNSUPPORTED_FILE': return t('trn.e.type')
     case 'NOT_FOUND': return t('trn.r.not_found')
+    case 'TRAINING_QUIZ': return t('trn.q.e.first')
+    case 'TRAINING_QUIZ_EMPTY': return t('trn.q.e.empty')
+    case 'TRAINING_QUIZ_INCOMPLETE': return t('trn.q.e.incomplete', { n: e.details?.question ?? '' })
+    case 'TRAINING_SIGNED': return t('trn.so.e.signed')
+    case 'TRAINING_NOTHING_CHANGED': return t('trn.up.e.nothing')
   }
   return e.message
 }
