@@ -163,7 +163,7 @@ func (s *Server) staffQuote(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	if !s.mayUseBrand(c, bid, in.BrandID) {
+	if !s.mayUseBrand(c, bid, in.BrandID) || !forceStockOK(c, bid, in.ForceStock) {
 		return
 	}
 	q, err := s.App.StaffQuote(c, bid, in)
@@ -181,6 +181,9 @@ func (s *Server) staffOrder(c *gin.Context) {
 		return
 	}
 	if in.HasAdjust() && !s.discountOK(c, bid) {
+		return
+	}
+	if !forceStockOK(c, bid, in.ForceStock) {
 		return
 	}
 	out, err := s.App.PlaceStaffOrder(c, bid, staffActor(c), c.GetHeader("Idempotency-Key"), in)

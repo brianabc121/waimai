@@ -149,13 +149,16 @@ type StaffAddonInput struct {
 	Items         []StaffLine `json:"items"`
 	RoundTags     []string    `json:"round_tags"`
 	ExpectedTotal *int64      `json:"expected_total"`
+	// ForceStock sells what sold out by its stock anyway (仍然卖); the
+	// caller checked the permission.
+	ForceStock bool `json:"force_stock"`
 }
 
 func (in StaffAddonInput) addon() AddonInput {
 	out := AddonInput{RoundTags: in.RoundTags, ExpectedTotal: in.ExpectedTotal}
 	for _, l := range in.Items {
 		out.Items = append(out.Items, QuoteLineInput{ItemID: l.ItemID, Qty: l.Qty, OptionIDs: l.OptionIDs,
-			Note: strings.TrimSpace(l.Note), NoteTagIDs: l.NoteTagIDs, repeat: true})
+			Note: strings.TrimSpace(l.Note), NoteTagIDs: l.NoteTagIDs, repeat: true, force: in.ForceStock})
 	}
 	return out
 }
@@ -283,7 +286,7 @@ func (a *App) applyAddon(ctx context.Context, tx pgx.Tx, b *Branch, o *lockedOrd
 	if err := markGifts(ctx, tx, lines, lineIDs); err != nil {
 		return Totals{}, err
 	}
-	if err := stockSell(ctx, tx, batchID, actor); err != nil {
+	if err := stockSell(ctx, tx, batchID, actor, anyForced(lines)); err != nil {
 		return Totals{}, err
 	}
 	if accepted {

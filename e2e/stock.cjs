@@ -5,8 +5,9 @@
 // buys a large milk tea and its recipe takes 120 ml of milk, shown in the
 // stock moves with the order's number. The owner puts the bottled water on
 // "by the piece" with one left; a customer buys it and it sells out by itself,
-// on the storefront and on the stock overview; the owner takes more in and it
-// is back.
+// on the storefront and on the stock overview; at a table the owner sells one
+// more anyway (仍然卖) and the move says so; the owner takes more in and it
+// is back. Every takeout order also takes a bag, set on the settings page.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -185,18 +186,68 @@ await out.waitFor()
 await shot(owner, 'k06-soldout')
 step('the bottled water goes "by the piece" with one left; a customer buys it, it sells out by itself, a second is refused')
 
+// ---- 仍然卖: at a table the owner sells the sold-out water anyway ----
+const free = (await api(owner, 'GET', `${base}/tables`)).body.tables.filter(x => x.active && !x.session)
+const T = free[free.length - 1]?.name
+ok(T, 'a free table')
+await owner.goto(BASE + '/merchant/order/dine')
+await owner.locator(tid(`dd-table-${T}`)).click()
+await owner.waitForSelector(tid('dd-open'))
+await owner.click(tid('dd-guests-2'))
+await owner.click(tid('dd-open-order'))
+await owner.waitForSelector(tid('dd-round'))
+const waterCat = (menu.categories || []).find(c => c.items.some(i => i.id === water.id))
+await owner.click(tid(`dd-cat-${waterCat.id}`))
+ok(/仍然卖/.test(await owner.locator(tid(`dd-dish-${water.id}`)).innerText()), 'the sold-out water offers 仍然卖')
+await owner.click(tid(`dd-dish-${water.id}`)) // the question is answered yes
+await owner.locator(tid('dd-forced')).waitFor()
+await shot(owner, 'k07-force')
+await owner.click(tid('dd-send'))
+await owner.waitForSelector(tid('dd-toast'))
+const sess = (await api(owner, 'GET', `${base}/tables`)).body.tables.find(x => x.name === T).session
+const bill = (await api(owner, 'GET', `/merchant/table-sessions/${sess.id}`)).body
+ok(bill.order.items.some(i => i.item_id === water.id), 'the table has the water')
+const forced = (await api(owner, 'GET', `${base}/stock/moves?item=${(await overview()).items.find(x => x.for_item === water.id).id}&kind=sale`)).body.moves
+  .find(x => x.order_no === bill.order.public_no)
+ok(forced && forced.forced && forced.qty === -M, 'the move says it was sold anyway: ' + JSON.stringify(forced))
+expect((await overview()).items.find(x => x.for_item === water.id).level.qty, -M, 'the water is one below zero')
+const closed = await api(owner, 'POST', `/merchant/table-sessions/${sess.id}/close`,
+  { expected_manifest_version: bill.order.manifest_version, amount_received: bill.order.totals.total })
+expect(closed.status, 200, 'the table pays and closes: ' + JSON.stringify(closed.body))
+step(`at table ${T} the owner sells the sold-out water anyway; the move is marked 仍然卖 and the book is −1`)
+
 // ---- taking more in brings it back ----
 const ov = await overview()
 const piece = ov.items.find(x => x.for_item === water.id)
 ok(piece, 'the water has its own stock item')
 const back = await api(owner, 'POST', `${base}/stock/receipts`, { supplier_name: 'E2E 饮料批发', lines: [{ stock_item_id: piece.id, unit_qty: 499 * M, amount: 99800 }] })
 expect(back.status, 200, 'taking the water in: ' + JSON.stringify(back.body))
-await owner.reload()
+await owner.goto(BASE + '/merchant/stock')
 await owner.locator(`${tid('stock-items')} tr[data-stock="${piece.name}"][data-status=ok]`).waitFor()
 ok(!(await owner.locator(`${tid('stock-soldout')}:has-text("瓶装水")`).count()), 'the water is no longer sold out')
 const again = await cust.evaluate(async () => (await (await fetch('/api/v1/stores/makati')).json()).categories.flatMap(c => c.items).find(i => i.name === '瓶装水'))
 ok(!again.sold_out, 'the storefront sells the water again')
 step('the owner takes 499 bottles in and the water is back on the storefront')
+
+// ---- every takeout order also takes a bag ----
+await owner.goto(BASE + '/merchant/stock/settings')
+await owner.locator(tid('stock-set-extras')).waitFor()
+const bag = (await overview()).items.find(x => x.name === '外卖袋' && !x.for_item)
+ok(bag, 'the demo store has bags')
+await owner.click(tid('stock-extra-add'))
+await owner.selectOption(`${tid('stock-extra')} >> nth=-1 >> ${tid('stock-extra-item')}`, String(bag.id))
+await owner.fill(`${tid('stock-extra')} >> nth=-1 >> ${tid('stock-extra-qty')}`, '1')
+await shot(owner, 'k08-extras')
+await owner.click(tid('stock-set-save'))
+await owner.locator(tid('stock-notice')).waitFor()
+const set = (await api(owner, 'GET', `${base}/stock/settings`)).body
+ok((set.takeout_extras || []).some(x => x.stock_item_id === bag.id && x.qty === M), 'saved: ' + JSON.stringify(set))
+const bagsWas = (await book('外卖袋')).level.qty
+const w3 = await buy('瓶装水')
+ok(w3.no, 'buying a water to take away: ' + w3.error)
+expect((await book('外卖袋')).level.qty, bagsWas - M, 'the pickup order takes one bag')
+step(`every takeout order takes a bag, set on the settings page; order ${w3.no} took one`)
+await api(owner, 'PUT', `${base}/stock/settings`, { ...set, takeout_extras: [] })
 
 // leave the new ingredient out of later runs' way
 await api(owner, 'DELETE', `${base}/stock/items/${m.id}`)
