@@ -17,6 +17,7 @@ import './svcStrings2'
 import './homeStrings'
 import './classStrings'
 import '../../packs'
+import '../rota/strings'
 
 const route = useRoute(), router = useRouter()
 const TABS = ['week', 'people', 'levels', 'rooms', 'rules', 'forms', 'licences'] as const
@@ -166,6 +167,7 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
 
       <!-- the week -->
       <template v-if="tab === 'week'">
+        <p class="small muted" data-testid="sch-rota-link">{{ t('ro.svc_link') }} <router-link to="/merchant/rota">{{ t('ro.nav') }} ›</router-link></p>
         <div class="ox-panel flush ox-scroll">
           <table class="data week">
             <thead><tr><th>{{ word }}</th><th v-for="d in WD" :key="d">{{ wdName(d) }}</th></tr></thead>
@@ -193,7 +195,6 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
             <input v-model="own.day" type="date" />
             <label><input v-model="own.off" type="checkbox" data-testid="sch-own-off" /> {{ t('bk.day_off') }}</label>
             <input v-if="!own.off" v-model="own.text" placeholder="12:00-20:00" />
-            <input v-model="own.note" :placeholder="t('bk.sch.own_note')" />
             <button class="btn primary" :disabled="!own.staffId" data-testid="sch-own-save" @click="saveOwn()">{{ t('bk.save') }}</button>
             <button class="btn" :disabled="!own.staffId" @click="saveOwn(true)">{{ t('bk.sch.own_clear') }}</button>
           </div>

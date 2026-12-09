@@ -16,6 +16,7 @@ import MyCommission from './work/MyCommission.vue'
 import WorkChecklist from './work/WorkChecklist.vue'
 import WorkRequests from './work/WorkRequests.vue'
 import MyLearning from './training/MyLearning.vue'
+import WorkRota from './work/WorkRota.vue'
 import { get } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
@@ -49,6 +50,8 @@ const tab = ref<Tab>(route.query.tab === 'checklist' ? 'checklist' : route.query
 watch(tab, (v, old) => { if (v === 'learn' || old === 'learn') router.replace({ query: v === 'learn' ? { tab: 'learn' } : {} }) })
 // a request's push opens it on "我的" (docs/STAFF_REQUEST_DESIGN.md §9); the red dot: one sent back to the person
 const rqOpen = ref<number | null>(Number(route.query.request) || null)
+// a push about the rota opens its week (§6.2)
+const roWeek = ref<string | null>(typeof route.query.rota === 'string' ? route.query.rota : null)
 const rqTodo = ref(0)
 onMounted(async () => {
   if (!session.branchId || role.value?.role === 'owner') return
@@ -70,7 +73,7 @@ watch(() => route.query, q => {
     tab.value = 'checklist'; ckRun.value = Number(q.run) || null; ckMark.value = Number(q.mark) || null
     ckScan.value = typeof q.scan === 'string' ? q.scan : null
   }
-  if (q.tab === 'me') { tab.value = 'me'; rqOpen.value = Number(q.request) || null }
+  if (q.tab === 'me') { tab.value = 'me'; rqOpen.value = Number(q.request) || null; roWeek.value = typeof q.rota === 'string' ? q.rota : null }
   else if (q.tab === 'learn') tab.value = 'learn'
 })
 function onCk(n: number, late: number, next: string | null) { ck.left = n; ck.late = late; ck.next = next }
@@ -178,6 +181,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <WorkRequests v-if="!isOwner" :open-id="rqOpen" @count="rqTodo = $event" />
+        <WorkRota :open-week="roWeek" />
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
           <div v-if="ids.length" class="row between"><span class="muted">{{ t('wk.identity') }}</span><b>{{ t('wk.id.' + identity + '_long') }}</b></div>

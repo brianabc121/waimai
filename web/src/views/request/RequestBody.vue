@@ -7,9 +7,13 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { blob } from '../../api'
 import { t, whenText } from '../../i18n'
 import { amountText, dayText, kindIcon, leaveName, leaveWhen, postsText, rqTitle, statusClass, statusText, type StaffRequest } from '../../requests'
+import { spanLabel, spanTimes, trimHours, type LeaveShift, type ShiftChoice } from '../../rota'
 import './strings'
+import '../rota/strings'
 
-const props = defineProps<{ r: StaffRequest; side: 'office' | 'work' }>()
+// choices: what the approver does with each shift of a leave (§6.4), keyed
+// by the shift; the page sends them with "批准"
+const props = defineProps<{ r: StaffRequest; side: 'office' | 'work'; choices?: Record<number, ShiftChoice> }>()
 const office = computed(() => props.side === 'office')
 const l = computed(() => props.r.leave)
 const look = computed(() => props.r.leave?.look)
@@ -30,6 +34,17 @@ onBeforeUnmount(() => { for (const u of Object.values(urls.value)) URL.revokeObj
 const big = ref<string | null>(null)
 
 const punchTime = (iso: string | null) => iso ? whenText(iso) : t('rq.b.none')
+
+// the leave's shifts: undecided ones take a choice (open by default)
+const shifts = computed(() => look.value?.shifts ?? [])
+const deciding = computed(() => office.value && !!props.choices && props.r.status === 'pending' && props.r.can_decide)
+function choiceOf(s: LeaveShift): ShiftChoice {
+  const c = props.choices!
+  if (!c[s.id]) c[s.id] = { how: 'open', who: '' }
+  return c[s.id]
+}
+const thin = (s: LeaveShift) => s.min > 0 && s.others < s.min
+const howText = (s: LeaveShift) => s.how === 'assign' ? t('ro.l.given', { name: s.to ?? '' }) : t('ro.l.did_' + s.how)
 </script>
 
 <template>
@@ -91,6 +106,27 @@ const punchTime = (iso: string | null) => iso ? whenText(iso) : t('rq.b.none')
       <div class="small muted">{{ t('rq.b.bookings_hint') }}</div>
     </div>
     <div v-if="look && office && !look.scheduled && !look.bookings.length" class="small muted">{{ t('rq.b.no_rota') }}</div>
+
+    <!-- the shifts the leave takes, and what becomes of them (§6.4) -->
+    <div v-if="shifts.length" class="rq-shifts" data-testid="rq-shifts">
+      <b>{{ t(office ? 'ro.l.title' : 'ro.l.title_mine', { n: shifts.length }) }}</b>
+      <div v-for="s in shifts" :key="s.id + s.day + s.start" class="rq-shift" :data-shift="s.id" :data-day="s.day">
+        <div class="row between">
+          <span><b>{{ dayText(s.day) }}</b> {{ spanLabel(s) }} {{ spanTimes(s) }}</span>
+          <span v-if="office" class="small" :class="thin(s) ? 'bad' : 'muted'">{{ s.min ? t('ro.l.left_min', { n: s.others, min: s.min }) : t('ro.l.left', { n: s.others }) }}</span>
+        </div>
+        <div v-if="s.how" class="small" :class="s.how === 'keep' ? 'bad' : 'ok'" data-testid="rq-shift-how">{{ howText(s) }}</div>
+        <div v-else-if="deciding && s.id" class="rq-how">
+          <label class="chk"><input type="radio" value="open" :name="'how' + s.id" :checked="choiceOf(s).how === 'open'" data-how="open" @change="choiceOf(s).how = 'open'" /> {{ t('ro.l.open') }}</label>
+          <label class="chk"><input type="radio" value="assign" :name="'how' + s.id" :checked="choiceOf(s).how === 'assign'" :disabled="!s.candidates?.length" data-how="assign"
+            @change="choiceOf(s).how = 'assign'; choiceOf(s).who ||= s.candidates?.[0]?.who ?? ''" /> {{ t('ro.l.assign') }}</label>
+          <select v-if="choiceOf(s).how === 'assign'" v-model="choiceOf(s).who" data-testid="rq-shift-who">
+            <option v-for="c in s.candidates ?? []" :key="c.who" :value="c.who">{{ c.name }} · {{ t('ro.n_hours', { n: trimHours(c.hours) }) }}{{ c.over ? ' · ' + t('ro.l.over') : '' }}</option></select>
+          <span v-if="!s.candidates?.length" class="small muted">{{ t('ro.l.nobody') }}</span>
+          <label class="chk"><input type="radio" value="keep" :name="'how' + s.id" :checked="choiceOf(s).how === 'keep'" data-how="keep" @change="choiceOf(s).how = 'keep'" /> {{ t('ro.l.keep') }}</label>
+        </div>
+      </div>
+    </div>
 
     <!-- a missed clocking: the shift it puts right -->
     <div v-if="r.punch" class="rq-tiles" data-testid="rq-punch">
@@ -159,5 +195,9 @@ const punchTime = (iso: string | null) => iso ? whenText(iso) : t('rq.b.none')
 .rq-steps { list-style: none; margin: 0; padding: 0 0 0 14px; border-inline-start: 2px solid var(--line); display: grid; gap: 8px; }
 .rq-steps li { position: relative; }
 .rq-steps li::before { content: ''; position: absolute; inset-inline-start: -21px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.rq-shifts { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; }
+.rq-shift { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid #f0e6d8; }
+.rq-how { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 13.5px; }
+.rq-how select { width: auto; max-width: 100%; }
 .rq-big { max-width: 94vw; max-height: 88vh; margin: auto; border-radius: 8px; }
 </style>

@@ -30,7 +30,7 @@ extend({
   'rq.b.proof': ['要交证明（比如医生证明），请在 {due} 前补上照片', 'A proof is needed (a doctor\'s note, say); add a photo by {due}'],
   'rq.b.bookings': ['这段时间他有 {n} 个已约好的客人', '{n} booked guest(s) during this time'],
   'rq.b.bookings_hint': ['批准后这段时间不再接新预约；已约的请改派给别人或和客人改时间。', 'Once approved no new bookings come in; give these to someone else or move them with the guest.'],
-  'rq.b.no_rota': ['还没有排班表，这段时间按整天算。排班表在第二批上线。', 'No rota yet, so whole days count. The rota comes in the next batch.'],
+  'rq.b.no_rota': ['他没有排班，这段时间按日历天算（店休日不算）。在“员工 → 排班”给他排了班，就只算排了班的日子。', 'They are not on the rota, so calendar days count (days the store is shut do not). Put them on the rota (Staff → Rota) and only their scheduled days count.'],
   'rq.b.punch_day': ['哪天', 'Day'],
   'rq.b.on_at': ['上班 {at}', 'on at {at}'],
   'rq.b.off_at': ['下班 {at}', 'off at {at}'],

@@ -82,12 +82,13 @@ type planLine struct {
 // bookBook is what a store's books look like around some days: who works
 // when, the rooms, and what is taken.
 type bookBook struct {
-	b        *Branch
-	loc      *time.Location
-	items    map[int64]*Item
-	staff    []*ServiceStaff
-	byStaff  map[int64]*ServiceStaff
-	days     map[int64]map[string]StaffDay
+	b       *Branch
+	loc     *time.Location
+	items   map[int64]*Item
+	staff   []*ServiceStaff
+	byStaff map[int64]*ServiceStaff
+	// rota: who works when (docs/STAFF_REQUEST_DESIGN.md §6.1)
+	rota     *rotaDays
 	kinds    []*ResourceKind
 	byKind   map[int64]*ResourceKind
 	byRes    map[int64]*Resource
@@ -124,8 +125,9 @@ func loadBook(ctx context.Context, q Querier, b *Branch, from, to time.Time, ski
 	for _, s := range bk.staff {
 		bk.byStaff[s.ID] = s
 	}
-	dayFrom, dayTo := from.In(bk.loc).AddDate(0, 0, -1).Format("2006-01-02"), to.In(bk.loc).AddDate(0, 0, 1).Format("2006-01-02")
-	if bk.days, err = loadStaffDays(ctx, q, b.ID, dayFrom, dayTo); err != nil {
+	f, t := from.In(bk.loc).AddDate(0, 0, -1), to.In(bk.loc).AddDate(0, 0, 1)
+	if bk.rota, err = loadRotaDays(ctx, q, b.ID, bk.loc, time.Date(f.Year(), f.Month(), f.Day(), 0, 0, 0, 0, bk.loc),
+		time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, bk.loc)); err != nil {
 		return nil, err
 	}
 	if bk.kinds, err = loadResourceKinds(ctx, q, b.ID); err != nil {
@@ -207,12 +209,11 @@ func (bk *bookBook) within(day time.Time, spans []Span, from, to time.Time) bool
 	return false
 }
 
-// hoursOf is a person's stretches on a day: the day's own, else the week's.
+// hoursOf is a person's stretches on a day: their shifts on the rota (the
+// template's in a week nobody has made yet).
 func (bk *bookBook) hoursOf(s *ServiceStaff, day time.Time) []Span {
-	if d, ok := bk.days[s.ID][day.Format("2006-01-02")]; ok {
-		return d.Hours
-	}
-	return s.Week[int(day.Weekday())]
+	h, _ := bk.rota.spans(whoServes(s).key(), day)
+	return h
 }
 
 // free says nothing in busy (nor in more, the plan so far) takes the person

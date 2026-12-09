@@ -6578,5 +6578,33 @@
   "ja": "{name} さんが休暇中に出勤打刻しました",
   "my": "{name} ခွင့်ယူထားစဉ် အလုပ်ဝင်ချိန် မှတ်ထားသည်",
   "km": "{name} បានស្កេនចូលធ្វើការក្នុងពេលច្បាប់ឈប់"
+ },
+ "sys.push.ro.published": {
+  "zh": "排班已更新：{day} 这一周",
+  "en": "Your rota changed: week of {day}",
+  "zh-Hant": "排班已更新：{day} 這一週",
+  "th": "ตารางงานเปลี่ยน: สัปดาห์ {day}",
+  "vi": "Lịch làm việc đã thay đổi: tuần {day}",
+  "fr": "Votre planning a changé : semaine du {day}",
+  "ar": "تغيّر جدول عملك: أسبوع {day}",
+  "es": "Tu horario cambió: semana del {day}",
+  "ru": "Ваш график изменён: неделя с {day}",
+  "ja": "シフトが更新されました：{day} の週",
+  "my": "သင့်အလုပ်ဇယား ပြောင်းသည်: {day} ရက်သတ္တပတ်",
+  "km": "កាលវិភាគការងាររបស់អ្នកបានផ្លាស់ប្ដូរ៖ សប្ដាហ៍ {day}"
+ },
+ "sys.push.ro.given": {
+  "zh": "你被排了一个班：{day}",
+  "en": "A shift was given to you: {day}",
+  "zh-Hant": "你被排了一個班：{day}",
+  "th": "คุณได้รับกะงาน: {day}",
+  "vi": "Bạn được xếp một ca: {day}",
+  "fr": "Un service vous a été attribué : {day}",
+  "ar": "أُسندت إليك وردية: {day}",
+  "es": "Se te asignó un turno: {day}",
+  "ru": "Вам назначена смена: {day}",
+  "ja": "シフトが入りました：{day}",
+  "my": "သင့်ကို အလုပ်ဆိုင်း တစ်ခု ပေးထားသည်: {day}",
+  "km": "អ្នកត្រូវបានចាត់វេនការងារ៖ {day}"
  }
 }

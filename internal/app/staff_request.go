@@ -250,6 +250,8 @@ type LeaveLook struct {
 	ProofDue    *time.Time     `json:"proof_due,omitempty"`
 	Recent      int            `json:"recent"`
 	Bookings    []LeaveBooking `json:"bookings"`
+	// Shifts: the person's shifts on the rota the leave takes (§6.4)
+	Shifts []LeaveShift `json:"shifts"`
 }
 
 // LeaveBooking is a service booking of the person during a leave: to give
@@ -631,6 +633,11 @@ func checkLeave(ctx context.Context, q Querier, b *rqBranch, userID int64, sp *l
 }
 
 func insertLeave(ctx context.Context, tx pgx.Tx, b *rqBranch, requestID, userID int64, sp *leaveSpan) error {
+	// the weeks of the leave are made, so that each shift it takes has its
+	// number for the approver to decide on (§6.4)
+	if err := makeWeeksFor(ctx, tx, b.id, b.loc, mustDay(b, sp.first), mustDay(b, sp.last), nil); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO staff_leaves (request_id, merchant_id, branch_id, user_id, type_id, unit, half, first_day, last_day,
 			starts_at, ends_at, amount) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
 		requestID, b.merchantID, b.id, userID, sp.typ.ID, sp.unit, sp.half, sp.first, sp.last, sp.starts, sp.ends, sp.amount)
@@ -778,7 +785,7 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 		if err := addStep(ctx, tx, id, &u.ID, "filed", ""); err != nil {
 			return err
 		}
-		if err := a.approve(ctx, tx, b, r, u, now); err != nil {
+		if err := a.approve(ctx, tx, b, r, u, nil, now); err != nil {
 			return err
 		}
 		return pushRequest(ctx, tx, []int64{who}, r, "sys.push.rq.filed", u.DisplayName, "", false)
@@ -792,7 +799,7 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 // approve makes a request approved and does what that brings (§5.1):
 // leave is taken off the balance; a missed clocking is put into the
 // attendance.
-func (a *App) approve(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow, by *User, now time.Time) error {
+func (a *App) approve(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow, by *User, shifts []ShiftChoice, now time.Time) error {
 	switch r.kind {
 	case "leave":
 		l, err := loadLeaveRow(ctx, tx, r.id)
@@ -800,6 +807,10 @@ func (a *App) approve(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE staff_leaves SET status='approved' WHERE id=$1`, l.id); err != nil {
+			return err
+		}
+		// the shifts it takes: given up, given to someone, or kept (§6.4)
+		if err := applyLeaveShifts(ctx, tx, b, r, l, shifts, by); err != nil {
 			return err
 		}
 		if l.amount > 0 {
@@ -1153,9 +1164,14 @@ func (a *App) viewRequests(ctx context.Context, q Querier, u *User, rows []*requ
 // notice, days without leave, the proof, how often lately, the bookings.
 func (a *App) leaveLook(ctx context.Context, q Querier, b *rqBranch, r *requestRow, l *leaveRow, t *LeaveType, s *RequestSettings,
 	hasFiles, boss bool, now time.Time) (*LeaveLook, error) {
-	look := &LeaveLook{NoticeDays: s.NoticeDays, Blackout: []Blackout{}, Bookings: []LeaveBooking{}, WorkDays: []string{}, Eligible: true}
+	look := &LeaveLook{NoticeDays: s.NoticeDays, Blackout: []Blackout{}, Bookings: []LeaveBooking{}, WorkDays: []string{}, Eligible: true,
+		Shifts: []LeaveShift{}}
 	if t == nil || l == nil {
 		return look, nil
+	}
+	var err error
+	if look.Shifts, err = a.leaveShifts(ctx, q, b, r, l, boss && r.status == "pending"); err != nil {
+		return nil, err
 	}
 	work, scheduled, err := scheduleDays(ctx, q, b, r.userID, l.first, l.last)
 	if err != nil {
@@ -1796,6 +1812,13 @@ var requestActions = []string{"approve", "reject", "return", "forward", "revoke"
 // a request; on an approved leave, calls it off (revoke) or says no to the
 // person's asking to (revoke_no).
 func (a *App) DecideRequest(ctx context.Context, u *User, branchID, id int64, action, note string, now time.Time) (*StaffRequest, error) {
+	return a.DecideRequestWith(ctx, u, branchID, id, action, note, nil, now)
+}
+
+// DecideRequestWith decides a request; approving a leave, shifts says what
+// becomes of each shift it takes (the ones not named are given up).
+func (a *App) DecideRequestWith(ctx context.Context, u *User, branchID, id int64, action, note string, shifts []ShiftChoice,
+	now time.Time) (*StaffRequest, error) {
 	if !slices.Contains(requestActions, action) {
 		return nil, ErrValidation("action is approve, reject, return, forward, revoke or revoke_no")
 	}
@@ -1839,7 +1862,7 @@ func (a *App) DecideRequest(ctx context.Context, u *User, branchID, id int64, ac
 		}
 		switch action {
 		case "approve":
-			if err := a.approve(ctx, tx, b, r, u, now); err != nil {
+			if err := a.approve(ctx, tx, b, r, u, shifts, now); err != nil {
 				return err
 			}
 			if err := addStep(ctx, tx, r.id, &u.ID, "approve", note); err != nil {
@@ -1936,6 +1959,9 @@ func (a *App) revokeLeave(ctx context.Context, tx pgx.Tx, b *rqBranch, r *reques
 	if !l.starts.Before(now) || back == "" || back <= l.first || l.unit != "day" {
 		// all of it
 		if _, err := tx.Exec(ctx, `UPDATE staff_leaves SET status='revoked' WHERE id=$1`, l.id); err != nil {
+			return err
+		}
+		if err := releaseLeaveShifts(ctx, tx, r); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='revoked', revoke_asked_at=NULL, updated_at=$2 WHERE id=$1`,

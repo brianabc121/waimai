@@ -6,7 +6,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t, whenText } from '../../i18n'
 import { amountText, dayText, leaveName, rqError, type LeaveAsk, type LeaveBalance, type RequestLeave, type RequestPerson } from '../../requests'
+import { spanLabel, spanTimes } from '../../rota'
 import './strings'
+import '../rota/strings'
 
 const props = defineProps<{
   balances: LeaveBalance[]; mates: RequestPerson[]; today: string
@@ -82,7 +84,9 @@ const qunit = computed(() => seen.value?.quota_unit ?? 'day')
     <div v-if="look && !look.eligible" class="lf-box bad">{{ t('rq.b.not_yet', { day: look.eligible_on ?? '' }) }}</div>
     <div v-if="look && look.scheduled && look.work_days.length" class="lf-box" data-testid="lf-shifts">
       <b>{{ t('rq.f.shifts', { n: look.work_days.length }) }}</b>
-      <div class="small">{{ look.work_days.map(dayText).join('、') }}</div>
+      <div v-if="look.shifts?.length" class="small">
+        <div v-for="s in look.shifts" :key="s.day + s.start" data-testid="lf-shift">{{ dayText(s.day) }} {{ spanLabel(s) }} {{ spanTimes(s) }}</div></div>
+      <div v-else class="small">{{ look.work_days.map(dayText).join('、') }}</div>
       <div class="small">{{ t('rq.f.shifts_hint') }}</div>
     </div>
     <div v-if="look && look.blackout.length" class="lf-box bad" data-testid="lf-blackout">{{ t('rq.f.blackout') }}

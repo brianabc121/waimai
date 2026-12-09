@@ -418,52 +418,25 @@ func mustDay(b *rqBranch, d string) time.Time {
 	return t
 }
 
-// scheduleDays reads which days of [first, last] the person works on their
-// service schedule in the store (the week's hours, a day's own). ok is
-// false when the person has no schedule there.
+// scheduleDays reads which days of [first, last] the person works on the
+// store's rota (docs/STAFF_REQUEST_DESIGN.md §6.3: "只算排了班的日子"): a
+// shift that day, theirs or given up for a leave. ok is false when the
+// person is not on the rota at all.
 func scheduleDays(ctx context.Context, q Querier, b *rqBranch, userID int64, first, last string) (map[string]bool, bool, error) {
-	var staffID int64
-	err := q.QueryRow(ctx, `SELECT s.id FROM service_staff s WHERE s.branch_id=$1 AND s.user_id=$2 AND s.active`, b.id, userID).
-		Scan(&staffID)
-	if isNoRows(err) {
-		return nil, false, nil
-	}
+	from, to := mustDay(b, first), mustDay(b, last)
+	rd, err := loadRotaDays(ctx, q, b.id, b.loc, from, to)
 	if err != nil {
 		return nil, false, err
 	}
-	var week [7][]Span
-	works := false
-	if err := rowsEach(ctx, q, `SELECT weekday, hours FROM staff_hours WHERE staff_id=$1`, []any{staffID}, func(r pgx.Rows) error {
-		var wd int
-		var spans []Span
-		if err := r.Scan(&wd, &spans); err != nil {
-			return err
-		}
-		if wd >= 0 && wd < 7 {
-			week[wd] = spans
-			works = works || len(spans) > 0
-		}
-		return nil
-	}); err != nil {
-		return nil, false, err
-	}
-	// someone with no week at all is not on a schedule
-	if !works {
+	who := rotaWho{user: userID}.key()
+	if !rd.scheduled(who) {
 		return nil, false, nil
-	}
-	days, err := loadStaffDays(ctx, q, b.id, first, last)
-	if err != nil {
-		return nil, false, err
 	}
 	out := map[string]bool{}
-	from, to := mustDay(b, first), mustDay(b, last)
-	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
-		k := d.Format("2006-01-02")
-		hours := week[int(d.Weekday())]
-		if own, ok := days[staffID][k]; ok {
-			hours = own.Hours
+	for _, s := range rd.shifts {
+		if s.Who == who || (s.FromWho == who && s.LeaveRequestID != nil) {
+			out[s.Day] = true
 		}
-		out[k] = len(hours) > 0
 	}
 	return out, true, nil
 }

@@ -321,9 +321,9 @@ func (a *App) ServiceBoardOf(ctx context.Context, branchID int64, day, lang stri
 	out := &ServiceBoard{Day: key, Timezone: b.Timezone, Open: b.storeSpans(), Staff: []BoardStaff{}, Rooms: bk.kinds, Busy: []BoardBusy{},
 		StaffWord: staffWord(b, lang)}
 	for _, s := range bk.staff {
-		d, own := bk.days[s.ID][key]
+		hours, own := bk.rota.spans(whoServes(s).key(), from)
 		out.Staff = append(out.Staff, BoardStaff{ID: s.ID, Name: s.Name, Photo: s.Photo, LevelName: s.LevelName, Color: s.Color,
-			Gender: s.Gender, Online: s.Online, Hours: bk.hoursOf(s, from), Note: d.Note, Own: own})
+			Gender: s.Gender, Online: s.Online, Hours: hours, Own: own})
 	}
 	rows, err := a.DB.Query(ctx, `SELECT sb.id, sb.staff_id, sb.resource_id, lower(sb.during), upper(sb.during), sb.kind,
 		oi.order_id, sb.order_item_id, sb.forced,

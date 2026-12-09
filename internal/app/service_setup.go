@@ -376,7 +376,6 @@ func loadStaff(ctx context.Context, q Querier, branchID int64, all bool) ([]*Ser
 		return nil, err
 	}
 	out := []*ServiceStaff{}
-	byID := map[int64]*ServiceStaff{}
 	for rows.Next() {
 		s, err := scanStaff(rows)
 		if err != nil {
@@ -384,30 +383,25 @@ func loadStaff(ctx context.Context, q Querier, branchID int64, all bool) ([]*Ser
 			return nil, err
 		}
 		out = append(out, s)
-		byID[s.ID] = s
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = q.Query(ctx, `SELECT h.staff_id, h.weekday, h.hours FROM staff_hours h JOIN service_staff s ON s.id = h.staff_id
-		WHERE s.branch_id=$1`, branchID)
+	// the week as it usually is: the rota's template (docs/STAFF_REQUEST_DESIGN.md §6.1)
+	tmpl, err := loadRotaTemplates(ctx, q, branchID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var wd int
-		var spans []Span
-		if err := rows.Scan(&id, &wd, &spans); err != nil {
-			return nil, err
-		}
-		if s := byID[id]; s != nil && wd >= 0 && wd < 7 && spans != nil {
-			s.Week[wd] = spans
+	for _, s := range out {
+		w := tmpl[whoServes(s).key()]
+		for wd := range s.Week {
+			for _, sp := range w[wd] {
+				s.Week[wd] = append(s.Week[wd], Span{sp.Start, sp.End})
+			}
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // ServiceStaffOf lists a store's people (all = also those who left).
@@ -560,6 +554,14 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 				return ErrValidation("this account is not on the store's staff")
 			}
 		}
+		// who the person was on the rota before (an account given or taken)
+		var was *int64
+		if id != 0 {
+			if err := tx.QueryRow(ctx, `SELECT user_id FROM service_staff WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&was); err != nil &&
+				!isNoRows(err) {
+				return err
+			}
+		}
 		var err error
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO service_staff (branch_id, user_id, name, photo, level_id, bio, tags, gender, online,
@@ -568,15 +570,25 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 				branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active, certs,
 				in.HomeOK).Scan(&id)
 			if err == nil && in.Week == nil {
-				// a new person works the store's hours to start with
-				b, err := readBranch(ctx, tx, branchID)
-				if err != nil {
-					return err
+				// a new person works the store's hours to start with, unless
+				// their account is on the rota already
+				var has bool
+				if in.UserID != nil {
+					if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rota_templates WHERE branch_id=$1 AND user_id=$2)`,
+						branchID, *in.UserID).Scan(&has); err != nil {
+						return err
+					}
 				}
-				for i := range week {
-					week[i] = b.storeSpans()
+				if !has {
+					b, err := readBranch(ctx, tx, branchID)
+					if err != nil {
+						return err
+					}
+					for i := range week {
+						week[i] = b.storeSpans()
+					}
+					in.Week = &week
 				}
-				in.Week = &week
 			}
 		} else {
 			err = tx.QueryRow(ctx, `UPDATE service_staff SET user_id=$3, name=$4, photo=$5, level_id=$6, bio=$7, tags=$8,
@@ -591,11 +603,26 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 		} else if err != nil {
 			return err
 		}
+		// the rota follows the person to their account, or back
+		before, after := rotaWho{staff: id}, rotaWho{staff: id}
+		if was != nil {
+			before = rotaWho{user: *was}
+		}
+		if in.UserID != nil {
+			after = rotaWho{user: *in.UserID}
+		}
+		if before != after {
+			if err := moveRota(ctx, tx, branchID, before, after); err != nil {
+				return err
+			}
+		}
 		if in.Week != nil {
 			for wd, spans := range week {
-				raw, _ := json.Marshal(spans)
-				if _, err := tx.Exec(ctx, `INSERT INTO staff_hours (staff_id, weekday, hours) VALUES ($1,$2,$3)
-					ON CONFLICT (staff_id, weekday) DO UPDATE SET hours = EXCLUDED.hours`, id, wd, raw); err != nil {
+				rs := make([]RotaSpan, len(spans))
+				for i, sp := range spans {
+					rs[i] = RotaSpan{Start: sp[0], End: sp[1]}
+				}
+				if err := setTemplateDay(ctx, tx, branchID, after, wd, rs); err != nil {
 					return err
 				}
 			}
@@ -627,22 +654,11 @@ func (a *App) SortServiceStaff(ctx context.Context, branchID int64, ids []int64)
 // ---- a day's hours and time off (§6.3) ----
 
 // StaffDay is one person's own hours on one day ([] = a day off).
-type StaffDay struct {
-	StaffID int64  `json:"staff_id"`
-	Day     string `json:"day"`
-	Hours   []Span `json:"hours"`
-	Note    string `json:"note"`
-}
-
 // SetStaffDay gives a person their own hours on a day (nil hours = back to
-// the week's).
+// the week's): their shifts that day on the rota (docs/STAFF_REQUEST_DESIGN.md §6.1).
 func (a *App) SetStaffDay(ctx context.Context, branchID, staffID int64, day string, hours *[]Span, note string, actor Actor) error {
 	if _, err := time.Parse("2006-01-02", day); err != nil {
 		return ErrValidation("day is YYYY-MM-DD")
-	}
-	note = strings.TrimSpace(note)
-	if len([]rune(note)) > 60 {
-		return ErrValidation("the note is at most 60 characters")
 	}
 	var spans []Span
 	if hours != nil {
@@ -651,57 +667,83 @@ func (a *App) SetStaffDay(ctx context.Context, branchID, staffID int64, day stri
 			return err
 		}
 	}
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return err
+	}
+	loc := b.location()
+	d, _ := time.ParseInLocation(dayFmt, day, loc)
+	monday := mondayOf(d)
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM service_staff WHERE id=$1 AND branch_id=$2)`, staffID, branchID).
-			Scan(&ok); err != nil {
-			return err
-		}
-		if !ok {
+		var user *int64
+		err := tx.QueryRow(ctx, `SELECT user_id FROM service_staff WHERE id=$1 AND branch_id=$2`, staffID, branchID).Scan(&user)
+		if isNoRows(err) {
 			return ErrNotFound
 		}
+		if err != nil {
+			return err
+		}
+		who := whoOf(user, &staffID)
+		var by *int64
+		if actor.Type == "staff" && actor.ID != 0 {
+			by = &actor.ID
+		}
+		if _, err := makeWeek(ctx, tx, branchID, loc, monday, by, true); err != nil {
+			return err
+		}
+		uid, sid := who.args()
+		if _, err := tx.Exec(ctx, `DELETE FROM rota_shifts WHERE branch_id=$1 AND day=$2::date AND user_id IS NOT DISTINCT FROM $3
+			AND staff_id IS NOT DISTINCT FROM $4`, branchID, day, uid, sid); err != nil {
+			return err
+		}
+		var add []RotaSpan
 		if hours == nil {
-			if _, err := tx.Exec(ctx, `DELETE FROM staff_days WHERE staff_id=$1 AND day=$2::date`, staffID, day); err != nil {
+			tmpl, err := loadRotaTemplates(ctx, tx, branchID)
+			if err != nil {
 				return err
 			}
+			add = tmpl[who.key()][int(d.Weekday())]
 		} else {
-			raw, _ := json.Marshal(spans)
-			if _, err := tx.Exec(ctx, `INSERT INTO staff_days (staff_id, day, hours, note) VALUES ($1,$2::date,$3,$4)
-				ON CONFLICT (staff_id, day) DO UPDATE SET hours = EXCLUDED.hours, note = EXCLUDED.note`, staffID, day, raw, note); err != nil {
+			for _, sp := range spans {
+				add = append(add, RotaSpan{Start: sp[0], End: sp[1]})
+			}
+		}
+		for _, sp := range add {
+			if err := addRotaShift(ctx, tx, branchID, loc, monday, d, who, sp, "manual"); err != nil {
 				return err
 			}
 		}
 		if err := audit(ctx, tx, branchID, 0, actor, "booking.staff_day", map[string]any{"staff_id": staffID, "day": day,
-			"hours": spans, "back_to_week": hours == nil, "note": note}); err != nil {
+			"hours": spans, "back_to_week": hours == nil, "note": strings.TrimSpace(note)}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: branchID})
 	})
 }
 
-// loadStaffDays is the days with their own hours in [from, to].
-func loadStaffDays(ctx context.Context, q Querier, branchID int64, from, to string) (map[int64]map[string]StaffDay, error) {
-	rows, err := q.Query(ctx, `SELECT d.staff_id, to_char(d.day, 'YYYY-MM-DD'), d.hours, d.note FROM staff_days d
-		JOIN service_staff s ON s.id = d.staff_id WHERE s.branch_id=$1 AND d.day BETWEEN $2::date AND $3::date`, branchID, from, to)
-	if err != nil {
-		return nil, err
+// moveRota hands a person's rota (the template, the shifts from today) to
+// who they now are: someone who serves given an account, or the other way.
+func moveRota(ctx context.Context, tx pgx.Tx, branchID int64, from, to rotaWho) error {
+	fu, fs := from.args()
+	tu, ts := to.args()
+	// an account already on the rota keeps its own
+	var has bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rota_templates WHERE branch_id=$1 AND user_id IS NOT DISTINCT FROM $2
+		AND staff_id IS NOT DISTINCT FROM $3)`, branchID, tu, ts).Scan(&has); err != nil {
+		return err
 	}
-	defer rows.Close()
-	out := map[int64]map[string]StaffDay{}
-	for rows.Next() {
-		var d StaffDay
-		if err := rows.Scan(&d.StaffID, &d.Day, &d.Hours, &d.Note); err != nil {
-			return nil, err
+	if !has {
+		if _, err := tx.Exec(ctx, `UPDATE rota_templates SET user_id=$4, staff_id=$5 WHERE branch_id=$1 AND user_id IS NOT DISTINCT FROM $2
+			AND staff_id IS NOT DISTINCT FROM $3`, branchID, fu, fs, tu, ts); err != nil {
+			return err
 		}
-		if d.Hours == nil {
-			d.Hours = []Span{}
-		}
-		if out[d.StaffID] == nil {
-			out[d.StaffID] = map[string]StaffDay{}
-		}
-		out[d.StaffID][d.Day] = d
+	} else if _, err := tx.Exec(ctx, `DELETE FROM rota_templates WHERE branch_id=$1 AND user_id IS NOT DISTINCT FROM $2
+		AND staff_id IS NOT DISTINCT FROM $3`, branchID, fu, fs); err != nil {
+		return err
 	}
-	return out, rows.Err()
+	_, err := tx.Exec(ctx, `UPDATE rota_shifts SET user_id=$4, staff_id=$5 WHERE branch_id=$1 AND user_id IS NOT DISTINCT FROM $2
+		AND staff_id IS NOT DISTINCT FROM $3 AND NOT open AND ends_at > now()`, branchID, fu, fs, tu, ts)
+	return err
 }
 
 // ---- rooms and beds (docs/SERVICE_DESIGN.md §5.3) ----
