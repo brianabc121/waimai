@@ -7040,5 +7040,19 @@
   "ja": "{platforms} でも再開してください",
   "my": "{platforms} မှာလည်း ပြန်ဖွင့်ပါ",
   "km": "កុំភ្លេចបើកវិញនៅលើ {platforms} ផង"
+ },
+ "sys.push.exm.renew": {
+  "zh": "合格证快到期，请重考",
+  "en": "Your pass runs out soon: take it again",
+  "zh-Hant": "合格證快到期，請重考",
+  "th": "ใบผ่านใกล้หมดอายุ กรุณาสอบใหม่",
+  "vi": "Chứng nhận sắp hết hạn, hãy thi lại",
+  "fr": "Votre réussite expire bientôt : repassez l'examen",
+  "ar": "شهادتك تنتهي قريبًا: أعد الاختبار",
+  "es": "Tu aprobado caduca pronto: vuelve a hacer el examen",
+  "ru": "Срок сдачи скоро истекает: сдайте снова",
+  "ja": "合格証の期限が近づいています。再受験してください",
+  "my": "အောင်လက်မှတ် သက်တမ်း မကြာမီကုန်မည်၊ ပြန်ဖြေပါ",
+  "km": "វិញ្ញាបនបត្រជិតផុតសុពលភាព សូមប្រឡងឡើងវិញ"
  }
 }

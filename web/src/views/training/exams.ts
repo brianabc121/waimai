@@ -25,16 +25,17 @@ export type CellState = 'passed' | 'failed' | 'tried' | 'new' | 'open'
 export interface ExamCell {
   state: CellState; active: boolean; best: number | null; tries: number; left: number; round: number; due_on: string | null
   overdue: boolean; valid_to: string | null; expired: boolean; soon: boolean; nudged: boolean
+  renew?: boolean; flag?: boolean // asked again before the pass runs out; left the page often (§7.3, §10)
 }
 export interface ExamColumn { id: number; title: string; pass: number; status: string; takers: number; passed: number; failed: number; avg: number | null }
 export interface ExamScoreRow {
   user_id: number; name: string; role: string; posts: string[]; cells: Record<string, ExamCell>
-  practice: { days: number; answered: number; rate: number | null }
+  practice: { days: number; answered: number; rate: number | null; mocks?: number; mock_best?: number | null }
 }
 export interface TExamScores { today: string; exams: ExamColumn[]; people: ExamScoreRow[]; posts: { target: string; ref: string; name: string }[]; stuck: number }
 export interface ExamTryRow {
   id: number; round: number; started_at: string; submitted_at: string | null; seconds: number; total: number
-  rights: number | null; score: number | null; passed: boolean | null
+  rights: number | null; score: number | null; passed: boolean | null; leaves?: number
 }
 export interface ExamPerson { name: string; title: string; pass: number; cell: ExamCell; tries: ExamTryRow[] }
 
@@ -48,7 +49,7 @@ export interface ExamTry {
   started_at: string; deadline: string | null; now: string; pass: number; total: number; hopeless: boolean; done: boolean
   submitted_at: string | null; seconds: number; score: number | null; rights: number | null; passed: boolean | null
   review: 'all' | 'score'; left: number; waiting: boolean; valid_to: string | null; passed_at: string | null; name: string; store: string
-  tr: Record<string, string>; files: Record<number, TFile>; watermark: string
+  tr: Record<string, string>; files: Record<number, TFile>; watermark: string; leaves?: number
 }
 export interface ExamSaved { saved_at: string; hopeless: boolean; picked: Record<string, number[]> }
 
@@ -58,13 +59,22 @@ export interface MyExam {
   review: string; status: string; active: boolean; round: number; left: number; due_on: string | null; overdue: boolean; due_soon: boolean
   best: number | null; passed_at: string | null; valid_to: string | null; expired: boolean; open: number | null; waiting: boolean
   learn: { id: number; title: string }[]; history: ExamTryRow[]
+  renew?: boolean; scope?: { manual: number; n: number }[]; all_bank?: boolean
 }
 export interface ExamCert {
   exam: number; title: string; title_tr?: string; name: string; store: string; score: number; passed_at: string; valid_to: string | null; expired: boolean
+  renewing?: boolean // asked again before it runs out
 }
 export interface MyExams { pending: MyExam[]; done: MyExam[]; certs: ExamCert[] }
 
 export const myExams = ref<MyExams | null>(null)
+
+// the phone's own id (§10: one phone at a time), kept with the account
+export function phoneId(): string {
+  let id = localStorage.getItem('exm-phone') || ''
+  if (!id) { id = Math.random().toString(36).slice(2) + Date.now().toString(36); try { localStorage.setItem('exm-phone', id) } catch { /* full */ } }
+  return id
+}
 export async function loadMyExams(lang: string): Promise<MyExams> {
   myExams.value = await get<MyExams>(`/work/exams?lang=${encodeURIComponent(lang)}`)
   return myExams.value
@@ -87,6 +97,7 @@ export function examErr(e: unknown): string | null {
     case 'EXAM_NO_TRIES': return t('exm.e.no_tries')
     case 'EXAM_HANDED_IN': return t('exm.e.handed_in')
     case 'EXAM_TIME_UP': return t('exm.e.time_up')
+    case 'EXAM_OTHER_PHONE': return t('exm.e.other_phone')
   }
   return null
 }

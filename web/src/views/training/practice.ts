@@ -16,12 +16,18 @@ export interface PQuestion {
 }
 export interface PMine {
   answered: number; rights: number; last_right?: boolean; book: boolean; misses: number; streak: number; wrong_at?: string; star: boolean
+  last_at?: string
 }
+export interface PDaily { day: string; keys: string[]; closed: boolean }
+export interface PMock { id: number; exam: number | null; total: number; rights: number; score: number; pass: number; seconds: number; at: string }
 export interface TPractice {
   chapters: PChapter[]; questions: PQuestion[]; tr: Record<string, string>; files: Record<number, TFile>; mine: Record<string, PMine>
   watermark: string
+  hard: string[] // the hardest of the store (§6.1)
+  daily: PDaily | null // the day's three (§6.4)
+  mocks: PMock[] // the last mock exams, the newest first (§6.5)
 }
-export type PMode = 'order' | 'random' | 'chapter' | 'wrong' | 'star' | 'recite'
+export type PMode = 'order' | 'random' | 'chapter' | 'wrong' | 'star' | 'recite' | 'daily' | 'hard'
 type Op = { k: 'a'; key: string; picked: number[]; at: string } | { k: 'm'; key: string; star?: boolean; out?: boolean }
 
 export const practice = ref<TPractice | null>(null)

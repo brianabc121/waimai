@@ -164,3 +164,66 @@ func TestTrainingExamOverHTTP(t *testing.T) {
 		t.Fatalf("ended: the certificate stays: %v", mine)
 	}
 }
+
+// The third batch over HTTP (docs/TRAINING_EXAM_DESIGN.md §6.4, §6.5, §10):
+// the day's three on the workbench, closed for the day; the owner's switch;
+// a mock exam kept; a second phone turned away from an exam being taken.
+func TestTrainingPracticeMoreOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	desk := login(t, f.cashier)
+	base := fmt.Sprintf("/merchant/branches/%d/training", f.branchID)
+	for _, text := range []string{"上班先洗手", "围裙每天洗", "刀用完放回刀架", "生熟分开"} {
+		owner.want(200, "", "POST", base+"/bank", map[string]any{"chapter": 0, "kind": "yesno", "text": text, "answer": []int{0}})
+	}
+
+	// the day's three
+	d := desk.want(200, "", "GET", "/work/practice/daily", nil)["daily"].(map[string]any)
+	if len(d["keys"].([]any)) != 3 {
+		t.Fatalf("three today: %v", d)
+	}
+	p := desk.want(200, "", "GET", "/work/practice?lang=zh", nil)
+	if fmt.Sprint(p["daily"].(map[string]any)["keys"]) != fmt.Sprint(d["keys"]) || p["hard"] == nil || p["mocks"] == nil {
+		t.Fatalf("the same three with the questions: %v", p["daily"])
+	}
+	desk.want(422, "VALIDATION", "POST", "/work/practice/daily/close", map[string]any{"day": "today"})
+	desk.want(200, "", "POST", "/work/practice/daily/close", map[string]any{"day": d["day"]})
+	if d := desk.want(200, "", "GET", "/work/practice/daily", nil); d["daily"] != nil {
+		t.Fatalf("closed: gone for the day: %v", d)
+	}
+	desk.want(403, "FORBIDDEN", "PUT", base+"/practice-settings", map[string]any{"daily": false})
+	owner.want(200, "", "PUT", base+"/practice-settings", map[string]any{"daily": false})
+	if l := owner.want(200, "", "GET", base, nil); l["daily"] != false {
+		t.Fatalf("the library says off: %v", l["daily"])
+	}
+
+	// a mock exam of the whole bank
+	m := desk.want(200, "", "POST", "/work/practice/mock", map[string]any{"total": 4, "rights": 3, "seconds": 50})
+	if m["score"] != 75.0 || m["pass"] != 90.0 {
+		t.Fatalf("3 of 4: 75, the default pass mark: %v", m)
+	}
+	desk.want(422, "VALIDATION", "POST", "/work/practice/mock", map[string]any{"total": 0, "rights": 0})
+	if p := desk.want(200, "", "GET", "/work/practice", nil); len(p["mocks"].([]any)) != 1 {
+		t.Fatalf("kept: %v", p["mocks"])
+	}
+
+	// an exam on one phone at a time
+	e := owner.want(200, "", "POST", base+"/exams", map[string]any{"title": "上岗考试", "scope": []map[string]any{{"manual": 0, "n": 2}},
+		"minutes": 10, "pass": 100, "tries": 2, "review": "all", "all_branches": true, "rules": []map[string]any{{"target": "all"}}})
+	owner.want(200, "", "POST", fmt.Sprintf("%s/exams/%v/publish", base, e["id"]), nil)
+	v := desk.want(200, "", "POST", fmt.Sprintf("/work/exams/%v/start?lang=zh&device=phone-a", e["id"]), nil)
+	desk.want(409, "EXAM_OTHER_PHONE", "GET", fmt.Sprintf("/work/exam-tries/%v?device=phone-b", v["id"]), nil)
+	desk.want(409, "EXAM_OTHER_PHONE", "PUT", fmt.Sprintf("/work/exam-tries/%v/answers", v["id"]), map[string]any{"picked": map[string][]int{}, "device": "phone-b"})
+	desk.want(200, "", "PUT", fmt.Sprintf("/work/exam-tries/%v/answers", v["id"]), map[string]any{"picked": map[string][]int{}, "device": "phone-a", "leaves": 4})
+	if r := desk.want(200, "", "GET", fmt.Sprintf("/work/exam-tries/%v?device=phone-a", v["id"]), nil); r["leaves"] != 4.0 {
+		t.Fatalf("the leaves kept: %v", r["leaves"])
+	}
+	desk.want(200, "", "POST", fmt.Sprintf("/work/exam-tries/%v/submit", v["id"]), nil)
+	sc := owner.want(200, "", "GET", base+"/exam-scores", nil)
+	for _, row := range sc["people"].([]any) {
+		row := row.(map[string]any)
+		if c, ok := row["cells"].(map[string]any)[fmt.Sprint(e["id"])].(map[string]any); ok && c["state"] != "new" && c["flag"] != true {
+			t.Fatalf("left 4 times: flagged: %v", c)
+		}
+	}
+}
