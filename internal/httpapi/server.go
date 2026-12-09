@@ -697,6 +697,7 @@ func (s *Server) Router() *gin.Engine {
 	s.parcelToolRoutes(auth)
 	s.permRoutes(auth)
 	s.trainingRoutes(auth)
+	s.trainingPlatformRoutes(auth, admin)
 	s.queueRoutes(api, auth)
 	s.uiTextRoutes(api, admin)
 	s.chatAdminRoutes(auth, admin)
@@ -725,6 +726,7 @@ func (s *Server) Router() *gin.Engine {
 	s.stockRoutes(auth)
 	s.checklistRecordRoutes(auth, admin)
 	s.requestRoutes(auth)
+	s.rotaRoutes(auth)
 	s.seoRoutes(r)
 
 	s.static(r)

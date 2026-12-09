@@ -231,6 +231,8 @@ export const router = createRouter({
         { path: 'stock/:tab(receive|moves|settings)', component: () => import('./views/stock/StockView.vue'), props: true },
         // staff requests (docs/STAFF_REQUEST_DESIGN.md §10)
         { path: 'requests', component: () => import('./views/request/RequestView.vue') },
+        // the rota (docs/STAFF_REQUEST_DESIGN.md §6.2)
+        { path: 'rota', component: () => import('./views/rota/RotaView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
         { path: 'settings', component: () => import('./views/SettingsView.vue') },
         { path: 'membership', component: () => import('./views/MembershipView.vue') },
@@ -255,6 +257,7 @@ export const router = createRouter({
         { path: 'merchants/:id', component: () => import('./views/admin/AdminMerchantDetail.vue'), props: true, meta: { title: 'ad.merchants' } },
         { path: 'stickers', component: () => import('./views/admin/AdminStickers.vue'), meta: { title: 'ad.stk.nav' } },
         { path: 'memberships', component: () => import('./views/admin/AdminMemberships.vue'), meta: { title: 'ad.mbs.nav' } },
+        { path: 'training', component: () => import('./views/admin/AdminTraining.vue'), meta: { title: 'ad.trn.nav' } },
         { path: 'items', component: () => import('./views/admin/AdminItems.vue'), meta: { title: 'ad.items' } },
         { path: 'customers', component: () => import('./views/admin/AdminCustomers.vue'), meta: { title: 'ad.customers' } },
         { path: 'members', component: () => import('./views/admin/AdminMembers.vue'), meta: { title: 'ad.members' } },

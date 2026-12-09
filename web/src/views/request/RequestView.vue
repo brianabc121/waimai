@@ -12,6 +12,7 @@ import { currentRole, session } from '../../session'
 import { amountText, dayText, kindIcon, leaveName, leaveWhen, rqError, rqKinds, rqTitle, statusClass, statusText,
   type LeaveAsk, type LeaveBalance, type LeaveEntry, type LeavePeople, type LeavePerson, type LeaveType, type PunchAsk,
   type RequestBox, type RequestSettings, type RqKind, type StaffRequest } from '../../requests'
+import type { ShiftChoice } from '../../rota'
 import RequestBody from './RequestBody.vue'
 import LeaveForm from './LeaveForm.vue'
 import '../../officeStrings'
@@ -41,9 +42,14 @@ watch([kind, status, person, from, to], () => { if (tab.value === 'all') void lo
 
 // one request, opened on the right
 const one = ref<StaffRequest | null>(null)
+// what becomes of each shift of a leave being approved (§6.4)
+const shiftChoices = ref<Record<number, ShiftChoice>>({})
 async function open(id: number) {
-  error.value = ''; note.value = ''
-  try { one.value = await get<StaffRequest>(`${base}/requests/${id}?${lang()}`) } catch (e) { error.value = rqError(e) }
+  error.value = ''; note.value = ''; shiftChoices.value = {}
+  try {
+    one.value = await get<StaffRequest>(`${base}/requests/${id}?${lang()}`)
+    for (const s of one.value.leave?.look?.shifts ?? []) if (s.id && !s.how) shiftChoices.value[s.id] = { how: 'open', who: '' }
+  } catch (e) { error.value = rqError(e) }
   if (Number(route.query.id) !== id) void router.replace({ query: { ...route.query, id } })
 }
 const note = ref('')
@@ -54,7 +60,9 @@ async function decide(action: string) {
   if ((action === 'reject' || action === 'revoke') && !confirm(t('rq.o.confirm_' + action, { no: r.no }))) return
   busy.value = true; error.value = ''
   try {
-    await post(`${base}/requests/${r.id}/decide`, { action, note: note.value })
+    const shifts = action === 'approve' ? Object.entries(shiftChoices.value).map(([id, c]) => ({ id: Number(id), how: c.how, who: c.how === 'assign' ? c.who : '' })) : []
+    if (shifts.some(x => x.how === 'assign' && !x.who)) { error.value = t('ro.l.pick'); busy.value = false; return }
+    await post(`${base}/requests/${r.id}/decide`, { action, note: note.value, shifts })
     window.dispatchEvent(new Event('requests-changed')) // the number on the menu
     notice.value = t('rq.o.done_' + action, { no: r.no }); note.value = ''
     await loadBox(); await open(r.id)
@@ -223,7 +231,7 @@ const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayT
         </div>
         <div class="ox-panel rq-one" data-testid="rq-one">
           <template v-if="one">
-            <RequestBody :r="one" side="office" />
+            <RequestBody :r="one" side="office" :choices="shiftChoices" />
             <template v-if="one.can_decide">
               <textarea v-model="note" rows="2" maxlength="500" data-testid="rq-note" :placeholder="t('rq.o.note_ph')"></textarea>
               <div v-if="one.status === 'pending'" class="rq-acts">

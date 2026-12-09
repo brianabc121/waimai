@@ -225,6 +225,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/training_must.cjs
       - name: "Training checks: a quiz failed and passed, a trainer's 还不会 and 会了, ✓✓ on the table, an important update marked 新, versions"
         run: node -r ./e2e/patient-login.cjs e2e/training_check.cjs
+      - name: "Training AI and templates: the platform turns the writing help on, a template for one country, 用平台模板, AI steps and quiz, more space"
+        run: node -r ./e2e/patient-login.cjs e2e/training_platform.cjs
       - name: "Jobs: post, apply, interview, hire"
         run: node -r ./e2e/patient-login.cjs e2e/jobs.cjs
       - name: "Jobs for every industry: sign up only to hire, a one-off job, the merchant's page, start selling"
@@ -297,6 +299,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/request.cjs
       - name: "Inventory (库存): the owner opens 库存 and sees the demo store's stock items; adds an ingredient bought by the 500 g tin and takes two tins in at ₱250, 1000 g on the book at ₱0.50 a gram; a customer buys a large milk tea and its recipe takes 120 ml of milk, shown in the moves; the bottled water goes by the piece with one left, sells out by itself on the storefront and the overview, and is back once more is taken in"
         run: node -r ./e2e/patient-login.cjs e2e/stock.cjs
+      - name: "Rota (排班): the owner puts people on a week with a tap, with written times and past midnight, and sends it; gives a shift up and gives it to someone; a usual week and the least people; the person sees their week and the store's on the workbench; a leave approved keeping the shift shows on the rota"
+        run: node -r ./e2e/patient-login.cjs e2e/rota.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

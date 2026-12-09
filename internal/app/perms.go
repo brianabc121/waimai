@@ -176,6 +176,7 @@ var PermCatalog = []PermDef{
 	{Code: PermChecklistView, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermChecklistManage, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermChecklistView}},
 	{Code: PermRequestApprove, Group: "staff", Cashier: false, Manager: true},
+	{Code: PermRotaManage, Group: "staff", Cashier: false, Manager: true},
 	// inventory (docs/INVENTORY_DESIGN.md §16, Q19): what it cost and paying
 	// suppliers are the owner's unless given
 	{Code: PermInventoryDaily, Group: "stock", Cashier: false, Manager: true},
