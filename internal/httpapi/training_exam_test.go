@@ -1,9 +1,14 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 )
 
 // The question bank and practice over HTTP (docs/TRAINING_EXAM_DESIGN.md
@@ -225,5 +230,108 @@ func TestTrainingPracticeMoreOverHTTP(t *testing.T) {
 		if c, ok := row["cells"].(map[string]any)[fmt.Sprint(e["id"])].(map[string]any); ok && c["state"] != "new" && c["flag"] != true {
 			t.Fatalf("left 4 times: flagged: %v", c)
 		}
+	}
+}
+
+// postFile posts a file's bytes as the request body (the imports).
+func (c *client) postFile(path string, data []byte) (int, map[string]any) {
+	c.t.Helper()
+	req, _ := http.NewRequest("POST", server.URL+"/api/v1"+path, bytes.NewReader(data))
+	req.Header.Set("X-Requested-With", "test")
+	req.Header.Set("X-Forwarded-For", c.ip)
+	for k, v := range c.cookies {
+		req.AddCookie(&http.Cookie{Name: k, Value: v})
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	out := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+// The third batch's second half over HTTP (docs/TRAINING_EXAM_DESIGN.md §5.1,
+// §8.2): the empty sheet of questions imports (its examples of no manual of
+// the store are turned away), AI drafts are off until the platform turns
+// them on, an exam's analysis, the scores as a sheet.
+func TestTrainingBankSheetOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	desk := login(t, f.cashier)
+	base := fmt.Sprintf("/merchant/branches/%d/training", f.branchID)
+
+	st, hdr, tpl := owner.raw(base + "/bank/template?lang=zh")
+	if st != 200 || !strings.Contains(hdr.Get("Content-Type"), "spreadsheetml") {
+		t.Fatalf("the template: %d %v", st, hdr)
+	}
+	if _, sh := sheets(t, tpl); len(sh) != 2 || !strings.Contains(sh[0], "只考不练") || !strings.Contains(sh[1], "怎么填") {
+		t.Fatalf("the questions and the notes: %v", sh)
+	}
+	if st, _ := desk.postFile(base+"/bank/import", tpl); st != 403 {
+		t.Fatalf("the order taker imports nothing: %d", st)
+	}
+	st, r := owner.postFile(base+"/bank/import", tpl)
+	if st != 200 || r["done"] != false {
+		t.Fatalf("read: %d %v", st, r)
+	}
+	if c := r["counts"].(map[string]any); c["new"] != 1.0 || c["error"] != 2.0 {
+		t.Fatalf("the example of no manual is new, the two of 开店检查 have no manual: %v", c)
+	}
+	st, r = owner.postFile(base+"/bank/import?apply=1", tpl)
+	if st != 200 || r["done"] != true {
+		t.Fatalf("taken: %d %v", st, r)
+	}
+	bank := owner.want(200, "", "GET", base+"/bank", nil)
+	if qs := bank["questions"].([]any); len(qs) != 1 || qs[0].(map[string]any)["source"] != "excel" || qs[0].(map[string]any)["exam_only"] != true {
+		t.Fatalf("one from Excel, asked in exams only: %v", qs)
+	}
+	if bank["ai"] != false || bank["drafts"] != 0.0 {
+		t.Fatalf("no writing help yet: %v %v", bank["ai"], bank["drafts"])
+	}
+	owner.want(409, "AI_WRITE_OFF", "POST", base+"/bank/ai", map[string]any{"manuals": []int{1}})
+	owner.want(404, "NOT_FOUND", "POST", base+"/bank/keep", map[string]any{"ids": []int{999999999}})
+
+	// an exam of it, failed once; its analysis and the sheet
+	e := owner.want(200, "", "POST", base+"/exams", map[string]any{"title": "上岗考试", "scope": []map[string]any{{"manual": 0, "n": 1}},
+		"minutes": 10, "pass": 100, "tries": 2, "review": "all", "all_branches": true, "rules": []map[string]any{{"target": "all"}}})
+	owner.want(200, "", "POST", fmt.Sprintf("%s/exams/%v/publish", base, e["id"]), nil)
+	v := desk.want(200, "", "POST", fmt.Sprintf("/work/exams/%v/start", e["id"]), nil)
+	key := v["questions"].([]any)[0].(map[string]any)["key"].(string)
+	desk.want(200, "", "PUT", fmt.Sprintf("/work/exam-tries/%v/answers", v["id"]), map[string]any{"picked": map[string][]int{key: {0, 1, 2}}}) // all three: never the two right
+	desk.want(200, "", "POST", fmt.Sprintf("/work/exam-tries/%v/submit", v["id"]), nil)
+	desk.want(403, "FORBIDDEN", "GET", fmt.Sprintf("%s/exams/%v/analysis", base, e["id"]), nil)
+	an := owner.want(200, "", "GET", fmt.Sprintf("%s/exams/%v/analysis", base, e["id"]), nil)
+	if an["people"] != 1.0 || an["bands"].([]any)[0] != 1.0 || len(an["worst"].([]any)) != 1 {
+		t.Fatalf("one person, below 60, the one question wrong: %v", an)
+	}
+	st, hdr, x := owner.raw(base + "/exam-scores/export?lang=zh")
+	if st != 200 || !strings.Contains(hdr.Get("Content-Type"), "spreadsheetml") {
+		t.Fatalf("the sheet: %d", st)
+	}
+	if _, sh := sheets(t, x); len(sh) != 2 || !strings.Contains(sh[0], "上岗考试") || !strings.Contains(sh[0], "没过") ||
+		!strings.Contains(sh[1], "0%") {
+		t.Fatalf("the scores and the questions: %v", sh)
+	}
+	if st, _, _ := desk.raw(base + "/exam-scores/export"); st != 403 {
+		t.Fatalf("not the order taker's: %d", st)
+	}
+
+	// the second try right: the sheet shows the day of the pass
+	v = desk.want(200, "", "POST", fmt.Sprintf("/work/exams/%v/start", e["id"]), nil)
+	q := v["questions"].([]any)[0].(map[string]any)
+	right := []int{}
+	for i, o := range q["options"].([]any) {
+		if o == "地面" || o == "冰箱把手" {
+			right = append(right, i)
+		}
+	}
+	desk.want(200, "", "PUT", fmt.Sprintf("/work/exam-tries/%v/answers", v["id"]), map[string]any{"picked": map[string][]int{q["key"].(string): right}})
+	desk.want(200, "", "POST", fmt.Sprintf("/work/exam-tries/%v/submit", v["id"]), nil)
+	_, _, x = owner.raw(base + "/exam-scores/export?lang=zh")
+	day := time.Now().In(time.FixedZone("", 8*3600)).Format("2006-01-02")
+	if _, sh := sheets(t, x); !strings.Contains(sh[0], "合格日期") || !strings.Contains(sh[0], ">合格<") || !strings.Contains(sh[0], day) {
+		t.Fatalf("passed today (%s): %v", day, sh[0])
 	}
 }
