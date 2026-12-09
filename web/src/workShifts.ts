@@ -143,7 +143,7 @@ export interface ShiftTakings {
   count: number; total: number; net: number; rows: ShiftTakingsRow[]
   refunds: { count: number; total: number; cash: number }
   cash: { counter: number; rider_returned: number; refunded: number; expected: number; stored_in?: number; stored_out?: number
-    packs_in?: number; packs_out?: number; tips?: number; claims_out?: number }
+    packs_in?: number; packs_out?: number; tips?: number; claims_out?: number; staff_out?: number; staff_in?: number }
   stored?: { count: number; paid: number }
   // session cards sold and tips held for the staff (service orders): not takings
   packs?: { sold: number; sold_paid: number }; tips?: { count: number; total: number }

@@ -4,13 +4,19 @@
 // the wrong book); big buttons for practising in order (going on from where
 // they stopped) and at random; the chapters (one a manual they may read), the
 // wrong book, the starred, reciting. The wrong book lists its questions by
-// chapter, each can be taken out by hand (§6.3).
+// chapter, each can be taken out by hand (§6.3). The third batch: a mock
+// exam (§6.5), the store's hardest questions, the last mock scores and the
+// exams waiting (§6.1).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { locale, t } from '../../i18n'
 import { errText } from '../../training'
 import { loadPractice, mark, practice, practiceKept, ptx, savedAt, summary, type PChapter, type PMode, type PQuestion } from './practice'
+import { examTitle, loadMyExams, md, myExams, type MyExam } from './exams'
+import { MOCK_ALL } from './mock'
 import './examStrings'
+import './examStrings2'
+import './examStrings3'
 
 const props = defineProps<{ place: 'work' | 'office' }>()
 const router = useRouter()
@@ -21,6 +27,8 @@ watch(view, v => sessionStorage.setItem('exm-view', v))
 
 async function load() {
   try { await loadPractice(locale.value); error.value = '' } catch (e) { error.value = errText(e) }
+  // the exams waiting; without signal, none shown
+  try { await loadMyExams(locale.value) } catch { /* offline */ }
 }
 onMounted(load)
 watch(locale, load)
@@ -43,6 +51,21 @@ const wrongBy = computed(() => {
   }
   return out
 })
+// mock exams (§6.5): of an exam of theirs, or the whole bank
+const mockOf = computed(() => [...(myExams.value?.pending ?? []), ...(myExams.value?.done ?? [])])
+const choosing = ref(false)
+function mock(e: MyExam | null) {
+  choosing.value = false
+  const path = props.place === 'work' ? '/work/mock' : '/merchant/training/mock'
+  router.push({ path, query: e ? { exam: String(e.id) } : {} })
+}
+const lastMock = computed(() => p.value?.mocks?.[0] ?? null)
+const mockAvg = computed(() => {
+  const ms = (p.value?.mocks ?? []).slice(0, 3)
+  return ms.length >= 3 ? Math.round(ms.reduce((a, m) => a + m.score, 0) / ms.length) : null
+})
+const waiting = computed(() => (myExams.value?.pending ?? []).filter(e => e.left > 0 || e.open))
+const openExam = (e: MyExam) => router.push(props.place === 'work' ? `/work/exam/${e.id}` : `/merchant/training/exam/${e.id}`)
 const clearN = computed(() => p.value?.chapters[0]?.clear ?? 2)
 const rateClass = (r: number | null) => r === null ? '' : r >= 90 ? 'ok' : r >= 70 ? 'mid' : 'low'
 </script>
@@ -64,17 +87,30 @@ const rateClass = (r: number | null) => r === null ? '' : r >= 90 ? 'ok' : r >= 
           <button class="order" data-act="order" @click="run('order')"><i>☰</i><b>{{ t('exm.mode.order') }}</b>
             <span>{{ all.done ? t('exm.order_sub', { n: orderAt }) : t('exm.order_new') }}</span></button>
           <button class="random" data-act="random" @click="run('random')"><i>⤮</i><b>{{ t('exm.mode.random') }}</b><span>{{ t('exm.random_sub') }}</span></button>
+          <button class="mock" data-act="mock" @click="choosing = true"><i>⏱</i><b>{{ t('exm.mode.mock') }}</b><span>{{ t('exm.mock_sub') }}</span></button>
         </div>
-        <div class="exh-grid">
+        <p v-if="lastMock" class="small muted exh-mock-line" data-testid="practice-mock-line">{{ mockAvg === null
+          ? t('exm.h.mock_one', { s: lastMock.score }) : t('exm.h.mock', { s: lastMock.score, a: mockAvg }) }}</p>
+        <div class="exh-grid four">
           <button data-act="chapters" @click="view = 'chapters'"><i class="c1">▤</i><b>{{ t('exm.chapters') }}</b>
             <span>{{ t('exm.n_chapters', { n: p.chapters.length }) }}</span></button>
           <button data-act="wrong" @click="view = 'wrong'"><i class="c2">✗</i><b>{{ t('exm.mode.wrong') }}</b>
             <span><em v-if="all.book" class="exh-n">{{ all.book }}</em><template v-else>0</template></span></button>
           <button data-act="star" @click="run('star')"><i class="c3">★</i><b>{{ t('exm.mode.star') }}</b><span>{{ all.star }}</span></button>
+          <button data-act="hard" @click="run('hard')"><i class="c4">!</i><b>{{ t('exm.mode.hard') }}</b>
+            <span data-testid="practice-hard">{{ p.hard?.length ? t('exm.hard_sub', { n: p.hard.length }) : 0 }}</span></button>
         </div>
         <button class="exh-row" data-act="recite" @click="run('recite')">
           <i>📖</i><span class="grow"><b>{{ t('exm.mode.recite') }}</b><br /><span class="small muted">{{ t('exm.recite_sub') }}</span></span>
           <span class="rtl-flip muted">›</span></button>
+
+        <template v-if="waiting.length">
+          <h3 class="trl-h exh-h">{{ t('exm.h.pending') }}</h3>
+          <button v-for="e in waiting" :key="e.id" class="exh-row exh-exam" data-testid="practice-exam" :data-id="e.id" @click="openExam(e)">
+            <i>📝</i><span class="grow"><b>{{ examTitle(e) }}</b><br />
+              <span class="small muted"><template v-if="e.due_on">{{ t('exm.w.by', { day: md(e.due_on) }) }} · </template>{{ t('exm.w.left', { n: e.left }) }}</span></span>
+            <span class="btn small primary">{{ e.open ? t('exm.w.resume') : t('exm.w.start') }}</span></button>
+        </template>
       </template>
 
       <template v-else-if="view === 'chapters'">
@@ -106,6 +142,20 @@ const rateClass = (r: number | null) => r === null ? '' : r >= 90 ? 'ok' : r >= 
         </template>
       </template>
     </template>
+
+    <div v-if="choosing" class="sheet-mask" @click.self="choosing = false">
+      <div class="sheet exh-choose" data-testid="mock-choose">
+        <b>{{ t('exm.m.choose') }}</b>
+        <p class="small muted">{{ t('exm.m.choose_sub') }}</p>
+        <button v-for="e in mockOf" :key="e.id" class="exh-row" data-act="mock-exam" :data-id="e.id" @click="mock(e)">
+          <span class="grow"><b>{{ examTitle(e) }}</b><br /><span class="small muted">{{ t('exm.w.rules', { n: e.questions, m: e.minutes, p: e.pass }) }}</span></span>
+          <span class="rtl-flip muted">›</span></button>
+        <button class="exh-row" data-act="mock-all" @click="mock(null)">
+          <span class="grow"><b>{{ t('exm.m.all') }}</b><br /><span class="small muted">{{ t('exm.m.all_rules', { n: MOCK_ALL.questions, m: MOCK_ALL.minutes, p: MOCK_ALL.pass }) }}</span></span>
+          <span class="rtl-flip muted">›</span></button>
+        <button class="btn block" @click="choosing = false">{{ t('exm.w.wait') }}</button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -118,15 +168,22 @@ const rateClass = (r: number | null) => r === null ? '' : r >= 90 ? 'ok' : r >= 
 .exh-stats > div + div { border-inline-start: 1px solid rgba(255,255,255,.3); }
 .exh-stats b { font-size: 26px; font-variant-numeric: tabular-nums; } .exh-stats small { font-size: 13px; font-weight: 600; opacity: .9; }
 .exh-stats span { font-size: 12.5px; opacity: .92; }
-.exh-big { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.exh-big { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .exh-big button { display: grid; justify-items: center; gap: 4px; border: 0; border-radius: 14px; padding: 16px 8px; color: #fff; font: inherit; cursor: pointer; }
 .exh-big .order { background: linear-gradient(160deg, #3b74c2, #2a5797); } .exh-big .random { background: linear-gradient(160deg, #2e9a66, #1f7a50); }
+.exh-big .mock { background: linear-gradient(160deg, #e0803a, #c45a1c); }
 .exh-big i { font-style: normal; font-size: 22px; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,.18); display: grid; place-items: center; }
-.exh-big b { font-size: 17px; } .exh-big span { font-size: 12.5px; opacity: .9; }
+.exh-big b { font-size: 16px; } .exh-big span { font-size: 12.5px; opacity: .9; }
 .exh-grid { display: grid; grid-template-columns: repeat(3, 1fr); background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 4px; }
 .exh-grid button { display: grid; justify-items: center; gap: 3px; border: 0; background: none; font: inherit; cursor: pointer; padding: 4px; }
 .exh-grid i { font-style: normal; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-size: 18px; }
-.exh-grid .c1 { background: #6a63e8; } .exh-grid .c2 { background: #d83a2e; } .exh-grid .c3 { background: #e08a1e; }
+.exh-grid.four { grid-template-columns: repeat(4, 1fr); }
+.exh-grid .c1 { background: #6a63e8; } .exh-grid .c2 { background: #d83a2e; } .exh-grid .c3 { background: #e08a1e; } .exh-grid .c4 { background: #b23a8a; font-weight: 800; }
+.exh-mock-line { margin: -2px 4px 0; text-align: center; }
+.exh-h { margin: 6px 2px 0; }
+.exh-exam .btn { flex: none; }
+.exh-choose { display: grid; gap: 8px; }
+.exh-choose p { margin: 0; }
 .exh-grid b { font-size: 14px; } .exh-grid span { font-size: 12px; color: var(--muted); }
 .exh-n { font-style: normal; background: #d83a2e; color: #fff; border-radius: 999px; padding: 0 7px; font-weight: 700; }
 .exh-row, .exh-ch { display: flex; align-items: center; gap: 12px; width: 100%; text-align: start; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; font: inherit; cursor: pointer; }

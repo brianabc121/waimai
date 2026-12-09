@@ -331,7 +331,12 @@ func (a *App) TrainingDueSweep(ctx context.Context) (int, error) {
 		}
 		return nil
 	})
-	return n, err
+	if err != nil {
+		return n, err
+	}
+	// the exams (docs/TRAINING_EXAM_DESIGN.md §13.3: the same turn)
+	k, err := a.examSweep(ctx)
+	return n + k, err
 }
 
 // ---- Q7: a manual on goods is a must for those who make them ----

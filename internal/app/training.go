@@ -256,6 +256,8 @@ type TrainingLibrary struct {
 	// right answers in a row that take a question out of a person's wrong
 	// book (docs/TRAINING_EXAM_DESIGN.md §8.3)
 	WrongClear int `json:"wrong_clear"`
+	// three questions a day after clocking in (§6.4, §8.3)
+	Daily bool `json:"daily"`
 	// what a rule can name in this store: its stations, posts, roles, people
 	Targets []TrainingTarget `json:"targets"`
 	Owner   bool             `json:"owner"`
@@ -391,8 +393,8 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 		return nil, err
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT training_watermark, (SELECT count(*) FROM training_manuals WHERE merchant_id=$1 AND deleted_at IS NOT NULL),
-			training_wrong_clear
-		FROM merchants WHERE id=$1`, s.merchant).Scan(&out.Watermark, &out.Trash, &out.WrongClear); err != nil {
+			training_wrong_clear, training_daily
+		FROM merchants WHERE id=$1`, s.merchant).Scan(&out.Watermark, &out.Trash, &out.WrongClear, &out.Daily); err != nil {
 		return nil, err
 	}
 	if out.Targets, err = a.trainingTargets(ctx, s.branch); err != nil {
@@ -1572,7 +1574,10 @@ func (a *App) TrainingClean(ctx context.Context) (int, error) {
 			WHERE q->>'picture' IS NOT NULL
 			UNION
 			-- the pictures of the question bank's own (docs/TRAINING_EXAM_DESIGN.md §5)
-			SELECT picture FROM training_bank_questions WHERE picture IS NOT NULL)
+			SELECT picture FROM training_bank_questions WHERE picture IS NOT NULL
+			UNION
+			-- and of the questions as exams asked them (§7.4)
+			SELECT (q->>'picture')::bigint FROM training_exam_tries x, jsonb_array_elements(x.paper) q WHERE q->>'picture' IS NOT NULL)
 		DELETE FROM training_files f WHERE f.parent_id IS NULL AND f.created_at < now() - interval '1 day'
 			AND NOT EXISTS (SELECT 1 FROM used WHERE used.id = f.id)
 			AND NOT EXISTS (SELECT 1 FROM training_files c JOIN used ON used.id = c.id WHERE c.parent_id = f.id)`)

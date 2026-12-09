@@ -8,17 +8,20 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
-import { locale, t } from '../../i18n'
+import { locale, money, t, whenText } from '../../i18n'
 import { session } from '../../session'
 import { amountText, dayText, kindIcon, leaveName, rqError, rqTitle, statusClass, statusText, swapWhat,
-  type LeaveAsk, type LeaveBalance, type MyRequests, type OvertimeAsk, type PunchAsk, type RequestLeave, type RqKind, type StaffRequest,
-  type SwapInput } from '../../requests'
+  type AdvanceAsk, type LeaveAsk, type LeaveBalance, type LedgerOfPerson, type MyRequests, type OvertimeAsk, type PunchAsk, type ReceiptDraft,
+  type RequestLeave, type RqKind, type StaffMove, type StaffRequest, type SwapInput } from '../../requests'
 import LeaveForm from '../request/LeaveForm.vue'
 import OvertimeForm from '../request/OvertimeForm.vue'
+import AdvanceForm from '../request/AdvanceForm.vue'
+import ExpenseForm from '../request/ExpenseForm.vue'
 import RequestBody from '../request/RequestBody.vue'
 import SwapPick from './SwapPick.vue'
 import { watermark } from './proofPhoto'
 import '../request/strings'
+import '../request/moneyStrings'
 
 const props = defineProps<{ openId?: number | null; desk?: boolean }>()
 const emit = defineEmits<{ count: [todo: number] }>()
@@ -31,21 +34,31 @@ const busy = ref(false)
 async function load() {
   try {
     mine.value = await get<MyRequests>(`/work/requests?branch=${bid}&lang=${locale.value}`)
-    emit('count', mine.value.todo)
+    emit('count', mine.value.todo + mine.value.unconfirmed)
     error.value = ''
   } catch (e) { error.value = rqError(e) }
 }
 async function loadBalances() {
   try { balances.value = (await get<{ balances: LeaveBalance[] }>(`/work/leave-balance?branch=${bid}&lang=${locale.value}`)).balances } catch (e) { error.value = rqError(e) }
 }
-onMounted(async () => { await load(); if (props.openId) void openOne(props.openId) })
+onMounted(async () => {
+  await load()
+  if (props.openId) void openOne(props.openId)
+  // a push about money paid opens 我的往来 (§7.4)
+  else if (new URLSearchParams(location.search).get('ledger') && !props.desk) void openLedger()
+})
 watch(() => props.openId, id => { if (id) void openOne(id) })
 
 // ---- the sheets: my requests, a new one, one request ----
-type View = 'list' | 'kinds' | 'form' | 'one'
+type View = 'list' | 'kinds' | 'form' | 'one' | 'ledger'
 const view = ref<View | null>(null)
 const back = ref<View | null>(null)
 const close = () => { view.value = null; one.value = null; void load() }
+function goBack() {
+  if (view.value === 'form') view.value = editing.value ? 'one' : 'kinds'
+  else if (view.value === 'one' && back.value === 'ledger') void openLedger()
+  else { view.value = 'list'; void load() }
+}
 const filter = ref<'going' | 'done' | 'all'>('going')
 const going = (r: StaffRequest) => r.status === 'peer' || r.status === 'pending' || r.status === 'returned' || (r.status === 'approved' && !!r.revoke)
 const shown = computed(() => (mine.value?.items ?? []).filter(r => filter.value === 'all' || (filter.value === 'going') === going(r)))
@@ -58,12 +71,12 @@ const latest = computed(() => mine.value?.items.find(going) ?? null)
 const one = ref<StaffRequest | null>(null)
 async function openOne(id: number) {
   error.value = ''
-  try { one.value = await get<StaffRequest>(`/work/requests/${id}?lang=${locale.value}`); back.value = view.value === 'list' ? 'list' : null; view.value = 'one' }
+  try { one.value = await get<StaffRequest>(`/work/requests/${id}?lang=${locale.value}`); back.value = view.value === 'list' || view.value === 'ledger' ? view.value : null; view.value = 'one' }
   catch (e) { error.value = rqError(e) }
 }
 async function act(fn: () => Promise<unknown>, after?: () => Promise<void>) {
   busy.value = true; error.value = ''
-  try { await fn(); await (after ? after() : one.value ? openOne(one.value.id) : load()) } catch (e) { error.value = rqError(e) }
+  try { await fn(); await (after ? after() : one.value ? openOne(one.value.id) : load()) } catch (e) { error.value = rqError(e, mine.value?.currency) }
   busy.value = false
 }
 // a colleague's swap: yes or no (§6.7)
@@ -103,6 +116,33 @@ async function shoot(e: Event) {
   })
 }
 
+// a receipt's photo, taken there and then (§7.2)
+const stampOf = (r: StaffRequest) => [`${r.branch_name} · ${session.user?.display_name ?? ''}`, `${new Date().toLocaleString()} · ${r.no}`]
+function shootReceipt(rid: number, f: File) {
+  const r = one.value
+  if (!r) return
+  void act(async () => {
+    const { photo } = await watermark(f, stampOf(r))
+    await sendFile(`/work/requests/${r.id}/receipts/${rid}/photo`, 'staff_receipt', photo)
+  })
+}
+// money paid to the person: "收到了" or "没收到" (§7.4)
+function answerMoney(x: StaffMove, got: boolean) {
+  if (!got && !confirm(t('jc.b.not_got_confirm'))) return
+  void act(() => post(`/work/money/${x.id}/answer`, { got }), view.value === 'ledger' ? loadLedger : undefined)
+}
+// the person's account at the store ("我的往来", §7.5)
+const ledger = ref<LedgerOfPerson | null>(null)
+async function loadLedger() {
+  try { ledger.value = await get<LedgerOfPerson>(`/work/ledger?branch=${bid}`); await load() } catch (e) { error.value = rqError(e) }
+}
+async function openLedger() { error.value = ''; await loadLedger(); view.value = 'ledger' }
+const cur = computed(() => mine.value?.currency ?? '')
+const dueLine = (v: number) => v < 0 ? t('jc.w.owe', { n: money(-v, cur.value) }) : v > 0 ? t('jc.w.owed', { n: money(v, cur.value) }) : t('jc.b.even')
+const showMoney = computed(() => !!mine.value && !mine.value.owner && (mine.value.due !== 0 || mine.value.unconfirmed > 0
+  || mine.value.kinds.includes('advance') || mine.value.kinds.includes('expense')))
+const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + money(Math.abs(v), cur.value)
+
 // ---- a new request, or one sent back put right ----
 const kind = ref<RqKind>('leave')
 const editing = ref<number | null>(null)
@@ -111,6 +151,9 @@ const leave = ref<LeaveAsk>({ type_id: 0, unit: 'day', from: '', to: '', half: '
 const punch = ref<PunchAsk>({ day: '', which: 'off', on: '', off: '' })
 const swap = ref<SwapInput>({ mode: 'swap', shift_id: 0, with_id: 0, to: 0 })
 const overtime = ref<OvertimeAsk>({ day: '', start: '', end: '', pay: 'comp' })
+const advance = ref<AdvanceAsk>({ amount: 0, repay: 'cash', per_month: 0, by_day: '' })
+const receipts = ref<ReceiptDraft[]>([])
+const blankReceipt = (): ReceiptDraft => ({ amount: 0, day: mine.value?.today ?? '', vendor: '', category: 'food', file: null, url: '', photo: false })
 const title = ref(''), body = ref('')
 async function newOne() {
   editing.value = null; error.value = ''
@@ -123,6 +166,8 @@ async function start(k: RqKind) {
   if (k === 'punch') punch.value = { day: mine.value?.today ?? '', which: 'off', on: '', off: '' }
   if (k === 'swap') swap.value = { mode: 'swap', shift_id: 0, with_id: 0, to: 0 }
   if (k === 'overtime') overtime.value = { day: mine.value?.today ?? '', start: '', end: '', pay: 'comp' }
+  if (k === 'advance') advance.value = { amount: 0, repay: 'cash', per_month: 0, by_day: '' }
+  if (k === 'expense') receipts.value = [blankReceipt()]
   view.value = 'form'
 }
 async function edit() {
@@ -135,6 +180,9 @@ async function edit() {
   if (r.punch) punch.value = { ...r.punch }
   if (r.swap) swap.value = { mode: r.swap.mode, shift_id: r.swap.shift_id, with_id: r.swap.with_id ?? 0, to: r.swap.to ?? 0 }
   if (r.overtime) overtime.value = { day: r.overtime.day, start: r.overtime.start, end: r.overtime.end, pay: r.overtime.pay }
+  if (r.advance) advance.value = { ...r.advance }
+  if (r.kind === 'expense') receipts.value = (r.receipts ?? []).map(x => ({ id: x.id, amount: x.amount, day: x.day, vendor: x.vendor, category: x.category,
+    file: null, url: '', photo: x.photo }))
   view.value = 'form'
 }
 const preview = (a: LeaveAsk) => get<RequestLeave>(`/work/leave-preview?branch=${bid}&lang=${locale.value}&type=${a.type_id}&unit=${a.unit}&from=${a.from}&to=${a.to}&half=${a.half}&start=${a.start}&end=${a.end}`)
@@ -142,19 +190,40 @@ const canSend = computed(() => kind.value === 'leave' ? !!leave.value.type_id &&
   : kind.value === 'punch' ? !!punch.value.day && (punch.value.which !== 'on' || !!punch.value.on) && (punch.value.which !== 'off' || !!punch.value.off) && (punch.value.which !== 'both' || (!!punch.value.on && !!punch.value.off))
   : kind.value === 'swap' ? !!swap.value.shift_id && (swap.value.mode !== 'swap' || !!swap.value.with_id)
   : kind.value === 'overtime' ? !!overtime.value.day && !!overtime.value.start && !!overtime.value.end
+  : kind.value === 'advance' ? advance.value.amount > 0 && (advance.value.repay !== 'payroll' || (advance.value.per_month > 0 && advance.value.per_month <= advance.value.amount))
+  : kind.value === 'expense' ? receipts.value.length > 0 && receipts.value.every(x => x.amount > 0 && !!x.day && (!!x.file || !!x.photo))
   : !!title.value.trim())
 async function send() {
   const input = { branch_id: bid, kind: kind.value, title: title.value, body: body.value,
     leave: kind.value === 'leave' ? leave.value : undefined, punch: kind.value === 'punch' ? punch.value : undefined,
-    swap: kind.value === 'swap' ? swap.value : undefined, overtime: kind.value === 'overtime' ? overtime.value : undefined }
+    swap: kind.value === 'swap' ? swap.value : undefined, overtime: kind.value === 'overtime' ? overtime.value : undefined,
+    advance: kind.value === 'advance' ? advance.value : undefined,
+    expense: kind.value === 'expense' ? { receipts: receipts.value.map(x => ({ id: x.id ?? 0, amount: x.amount, day: x.day, vendor: x.vendor, category: x.category })) } : undefined }
   busy.value = true; error.value = ''
   try {
     const r = editing.value ? await put<StaffRequest>(`/work/requests/${editing.value}`, input) : await post<StaffRequest>('/work/requests', input)
+    if (kind.value === 'expense') await sendReceipts(r)
     await load(); await openOne(r.id); back.value = 'list'
-  } catch (e) { error.value = rqError(e) }
+    if (failed.value) error.value = t('jc.w.photos_failed', { n: failed.value })
+  } catch (e) { error.value = rqError(e, mine.value?.currency) }
   busy.value = false
 }
-const who = computed(() => mine.value?.approvers.length ? mine.value.approvers.join('、') : t('rq.w.the_owner'))
+// the receipts' photos go up once the claim is there: a receipt kept keeps
+// its id; the new ones are the claim's new ids, in the order they were sent
+const failed = ref(0)
+async function sendReceipts(r: StaffRequest) {
+  failed.value = 0
+  const kept = new Set(receipts.value.filter(x => x.id).map(x => x.id!))
+  const fresh = (r.receipts ?? []).filter(x => !kept.has(x.id)).map(x => x.id).sort((a, b) => a - b)
+  let i = 0
+  for (const x of receipts.value) {
+    const rid = x.id ?? fresh[i++]
+    if (!x.file || !rid) continue
+    try { await sendFile(`/work/requests/${r.id}/receipts/${rid}/photo`, 'staff_receipt', x.file) } catch { failed.value++ }
+  }
+  for (const x of receipts.value) if (x.url) URL.revokeObjectURL(x.url)
+}
+const who = computed(() => kind.value !== 'advance' && mine.value?.approvers.length ? mine.value.approvers.join('、') : t('rq.w.the_owner'))
 const typeOf = (id: number) => balances.value.find(b => b.type.id === id)
 const leftLine = computed(() => {
   const a = balances.value.find(b => b.type.code === 'annual' && b.left !== null)
@@ -176,6 +245,11 @@ onMounted(loadBalances)
       <span class="muted"><span v-if="returnedN" class="wr-dot"></span>{{ returnedN ? t('rq.w.n_returned', { n: returnedN }) : mine?.open ? t('rq.w.n_open', { n: mine.open }) : leftLine || t('rq.w.none') }}
         <span class="rtl-flip">›</span></span>
     </button>
+    <button v-if="showMoney && mine" class="row between wr-row" data-testid="rq-ledger" @click="openLedger">
+      <span>💰 {{ t('jc.w.mine') }}</span>
+      <span class="muted"><span v-if="mine.unconfirmed" class="wr-dot"></span>{{ mine.unconfirmed ? t('jc.w.confirm_n', { n: mine.unconfirmed }) : dueLine(mine.due) }}
+        <span class="rtl-flip">›</span></span>
+    </button>
     <div v-for="a in mine?.asks ?? []" :key="a.id" class="wr-ask" data-testid="rq-ask" :data-no="a.no">
       <button class="wr-ask-t" @click="openOne(a.id)">🔁 {{ t('rq.w.ask_line', { name: a.user_name }) }} <b>{{ a.swap ? swapWhat(a.swap) : a.no }}</b></button>
       <div class="row"><button class="btn primary small" :disabled="busy" data-testid="rq-ask-yes" @click="answer(a.id, true)">{{ t('rq.w.ask_yes') }}</button>
@@ -190,9 +264,8 @@ onMounted(loadBalances)
   <div v-if="view" class="sheet-mask wr-mask" @click.self="close">
     <div class="sheet wr-sheet" data-testid="rq-sheet" :data-view="view">
       <div class="sheet-head row between">
-        <button v-if="view !== 'list' && (view !== 'one' || back)" class="btn link wr-back" data-testid="rq-back"
-          @click="view === 'form' ? (view = editing ? 'one' : 'kinds') : view === 'one' ? (view = 'list', void load()) : (view = 'list')">‹</button>
-        <h2 class="grow">{{ view === 'list' ? t('rq.w.mine') : view === 'kinds' ? t('rq.w.new') : view === 'form' ? t('rq.kind.' + kind) : one?.no }}</h2>
+        <button v-if="view !== 'list' && view !== 'ledger' && (view !== 'one' || back)" class="btn link wr-back" data-testid="rq-back" @click="goBack">‹</button>
+        <h2 class="grow">{{ view === 'list' ? t('rq.w.mine') : view === 'kinds' ? t('rq.w.new') : view === 'form' ? t('rq.kind.' + kind) : view === 'ledger' ? t('jc.w.mine') : one?.no }}</h2>
         <button v-if="view === 'list' && mine && !mine.owner && mine.kinds.length" class="btn primary small" @click="newOne">＋ {{ t('rq.w.new') }}</button>
         <button class="btn link" :aria-label="t('close')" @click="close">×</button>
       </div>
@@ -240,6 +313,8 @@ onMounted(loadBalances)
           </template>
           <SwapPick v-else-if="kind === 'swap'" v-model="swap" :mates="mine.mates" />
           <OvertimeForm v-else-if="kind === 'overtime'" v-model="overtime" :today="mine.today" />
+          <AdvanceForm v-else-if="kind === 'advance'" v-model="advance" :currency="cur" :today="mine.today" :owed="mine.due < 0 ? -mine.due : null" :cap="mine.advance_cap" />
+          <ExpenseForm v-else-if="kind === 'expense'" v-model="receipts" :currency="cur" :today="mine.today" />
           <label v-else class="wr-l">{{ t('rq.f.title') }}<input v-model="title" maxlength="60" data-testid="rq-title" :placeholder="t('rq.f.title_ph')" /></label>
           <label class="wr-l">{{ t(kind === 'other' ? 'rq.f.body_other' : 'rq.f.body') }}
             <textarea v-model="body" rows="3" maxlength="1000" data-testid="rq-body" :placeholder="t(kind === 'leave' ? 'rq.f.body_ph' : 'rq.f.body_ph2')"></textarea></label>
@@ -250,7 +325,7 @@ onMounted(loadBalances)
 
         <!-- one request -->
         <template v-else-if="view === 'one' && one">
-          <RequestBody :r="one" side="work" />
+          <RequestBody :r="one" side="work" :busy="busy" @answer="answerMoney" @shoot="shootReceipt" />
           <div v-if="one.can_answer" class="row wr-answer" data-testid="rq-answer">
             <button class="btn primary" :disabled="busy" data-testid="rq-answer-yes" @click="answer(one.id, true)">{{ t('rq.w.ask_yes') }}</button>
             <button class="btn" :disabled="busy" data-testid="rq-answer-no" @click="answer(one.id, false)">{{ t('rq.w.ask_no') }}</button>
@@ -274,6 +349,32 @@ onMounted(loadBalances)
             <input v-model="note" maxlength="500" :placeholder="t('rq.w.note_ph')" data-testid="rq-note" />
             <button class="btn" :disabled="busy || !note.trim()" data-testid="rq-note-send">{{ t('rq.w.note_send') }}</button>
           </form>
+        </template>
+
+        <!-- my account at the store -->
+        <template v-else-if="view === 'ledger' && ledger">
+          <div class="wr-due" data-testid="my-due"><span class="small muted">{{ t('jc.b.account') }}</span>
+            <b :class="{ bad: ledger.due < 0, ok: ledger.due > 0 }">{{ dueLine(ledger.due) }}</b></div>
+          <p class="small muted">{{ t('jc.w.hint') }}</p>
+          <div v-for="x in ledger.moves.filter(x => x.kind !== 'receive' && !x.received_at && !x.disputed_at && !x.cancelled_at)" :key="x.id" class="wr-ask" data-testid="my-move" :data-move="x.id">
+            <span>💵 <b>{{ t('jc.move.' + x.kind) }} {{ money(x.amount, x.currency) }}</b> · {{ t('jc.way.' + x.way) }}<template v-if="x.request_no"> · {{ x.request_no }}</template>
+              <span class="small muted"> · {{ x.by }} {{ whenText(x.at) }}</span></span>
+            <div class="row"><button class="btn primary small" :disabled="busy" data-testid="my-got" @click="answerMoney(x, true)">{{ t('jc.b.got_it') }}</button>
+              <button class="btn small" :disabled="busy" data-testid="my-not-got" @click="answerMoney(x, false)">{{ t('jc.b.not_got') }}</button></div>
+          </div>
+          <template v-if="ledger.open.length">
+            <b>{{ t('jc.l.open') }}</b>
+            <button v-for="r in ledger.open" :key="r.id" class="wr-item" :data-no="r.no" @click="openOne(r.id)">
+              <span class="row between"><b>{{ kindIcon[r.kind] }} {{ rqTitle(r) }}</b><span class="small">{{ t('jc.b.to_pay') }} {{ money(r.money?.to_pay ?? 0, cur) }}</span></span>
+              <span class="small muted">{{ r.no }}</span>
+            </button>
+          </template>
+          <b>{{ t('jc.l.entries') }}</b>
+          <div v-for="(e, i) in ledger.entries" :key="i" class="row between wr-entry small" :data-kind="e.kind">
+            <span>{{ t('jc.l.e.' + e.kind) }}<template v-if="e.request_no"> · {{ e.request_no }}</template><span class="muted"> · {{ whenText(e.at) }}</span></span>
+            <span><b :class="e.amount < 0 ? 'bad' : 'ok'">{{ signed(e.amount) }}</b> <span class="muted">· {{ signed(e.balance) }}</span></span>
+          </div>
+          <p v-if="!ledger.entries.length" class="small muted wr-empty">{{ t('jc.l.none') }}</p>
         </template>
       </div>
     </div>
@@ -306,6 +407,10 @@ onMounted(loadBalances)
 .wr-ask { display: grid; gap: 6px; border: 1px solid #f3cf8f; background: #fff7e6; border-radius: 10px; padding: 8px 12px; }
 .wr-ask-t { border: 0; background: none; font: inherit; text-align: start; cursor: pointer; color: inherit; padding: 0; }
 .wr-answer { gap: 8px; }
+.wr-due { display: grid; gap: 2px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #fff; }
+.wr-due b { font-size: 20px; }
+.wr-entry { padding: 7px 0; border-bottom: 1px solid #f0e6d8; gap: 8px; }
+.bad { color: var(--bad); } .ok { color: var(--ok); }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; padding: 0; background: #fff; }
 .seg button { flex: 1; min-height: 38px; border: 0; border-radius: 0; padding: 6px 8px; background: #fff; color: var(--ink); font: inherit; cursor: pointer; }
 .seg button + button { border-inline-start: 1px solid var(--line); }

@@ -21,6 +21,7 @@ import type { PayChannel } from '../types'
 import '../orderKind'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts, type ShiftColumn, type ShiftDayReport, type ShiftRangeReport, type ShiftRangeShift, type ShiftTakingsRow } from '../workShifts'
 import './staff/strings'
+import './request/moneyStrings'
 import { addDays, addMonths, clock, dayOf, hm, monthEnd, monthStart, weekday } from './staff/time'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -245,6 +246,8 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
                 <tr v-if="packCash(picked)"><td>{{ t('pk.rc.cash') }}</td><td class="r">{{ m(packCash(picked)) }}</td></tr>
                 <tr v-if="picked.takings.cash.tips"><td>{{ t('pk.rc.cash_tips') }}</td><td class="r">{{ m(picked.takings.cash.tips) }}</td></tr>
                 <tr v-if="picked.takings.cash.claims_out"><td>{{ t('jy.r.claims_cash') }}</td><td class="r neg">{{ neg(picked.takings.cash.claims_out) }}</td></tr>
+                <tr v-if="picked.takings.cash.staff_out"><td>{{ t('jc.r.staff_out') }}</td><td class="r neg" data-testid="wr-staff-out">{{ neg(picked.takings.cash.staff_out) }}</td></tr>
+                <tr v-if="picked.takings.cash.staff_in"><td>{{ t('jc.r.staff_in') }}</td><td class="r" data-testid="wr-staff-in">{{ m(picked.takings.cash.staff_in) }}</td></tr>
                 <tr class="net"><td>{{ t('wr.expected') }}</td><td class="r"><b>{{ m(picked.takings.cash.expected) }}</b></td></tr>
               </tbody></table>
             </div>
