@@ -723,6 +723,7 @@ func (s *Server) Router() *gin.Engine {
 	s.servicePackRoutes(api, auth)
 	s.newStoreRoutes(auth, admin)
 	s.checklistRoutes(auth)
+	s.stockRoutes(auth)
 	s.checklistRecordRoutes(auth, admin)
 	s.requestRoutes(auth)
 	s.disciplineRoutes(auth)

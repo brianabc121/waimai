@@ -33,3 +33,25 @@ func TestWalletCheckOverAll(t *testing.T) {
 		t.Errorf("wallet:\n  %s", strings.Join(bad, "\n  "))
 	}
 }
+
+// Every store's books that the tests of the package moved (docs/PRICING_CHECK.md
+// §2.2g, KC1–KC5): the sums, the worth of a book, and the replay.
+func TestStockCheckOverAll(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	rows, err := testApp.DB.Query(ctx, `SELECT DISTINCT branch_id FROM stock_moves WHERE created_at >= $1`, pkgStart)
+	noErr(t, err)
+	var branches []int64
+	for rows.Next() {
+		var id int64
+		noErr(t, rows.Scan(&id))
+		branches = append(branches, id)
+	}
+	rows.Close()
+	broken, err := testApp.CheckAllStock(ctx, branches)
+	noErr(t, err)
+	for id, bad := range broken {
+		t.Errorf("store %d:\n  %s", id, strings.Join(bad, "\n  "))
+	}
+	t.Logf("%d stores' books checked, %d broken", len(branches), len(broken))
+}

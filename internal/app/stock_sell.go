@@ -1,0 +1,337 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/stock"
+)
+
+// What an order takes from stock and gives back (docs/INVENTORY_DESIGN.md
+// §7): taken when the order is placed (and with each add-on, dine-in round
+// and platform order), at the average cost; given back as it was taken when
+// the order is rejected or cancelled, or a line is voided before it was
+// made; a line voided after it was made stays out, as 退货损耗. Nothing
+// here writes an order's amounts (KC7).
+
+// stockMove is one move of a store's book.
+type stockMove struct {
+	branch, item int64
+	kind         string
+	qty, amount  int64
+	orderID      *int64
+	lineID       *int64
+	portions     *int
+	docID        *int64
+	userID       *int64
+	note         string
+	idem         string
+}
+
+func postMove(ctx context.Context, tx pgx.Tx, m stockMove) error {
+	var idem *string
+	if m.idem != "" {
+		idem = &m.idem
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO stock_moves (branch_id, stock_item_id, kind, qty, amount, order_id, order_item_id,
+		portions, doc_id, user_id, note, idem) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		m.branch, m.item, m.kind, m.qty, m.amount, m.orderID, m.lineID, m.portions, m.docID, m.userID, m.note, idem)
+	return wrap("stock move", err)
+}
+
+// moveUser is who did it, when it is someone of the store.
+func moveUser(actor Actor) *int64 {
+	if actor.Type == "staff" || actor.Type == "rider" {
+		return nullID(actor.ID)
+	}
+	return nil
+}
+
+// lockLevels makes and locks the store's books of these stock items, in
+// the order of their ids (a fixed lock order).
+func lockLevels(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64) (map[int64]levelInfo, error) {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if _, err := tx.Exec(ctx, `INSERT INTO stock_levels (branch_id, stock_item_id) SELECT $1, unnest($2::bigint[])
+		ON CONFLICT (branch_id, stock_item_id) DO NOTHING`, branchID, ids); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT l.stock_item_id, l.qty, l.amount, l.last_amt, l.last_qty, COALESCE(l.stop, s.stop_default), s.name
+		FROM stock_levels l JOIN stock_items s ON s.id = l.stock_item_id
+		WHERE l.branch_id=$1 AND l.stock_item_id = ANY($2) ORDER BY l.stock_item_id FOR UPDATE OF l`, branchID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]levelInfo{}
+	for rows.Next() {
+		var id int64
+		var l levelInfo
+		if err := rows.Scan(&id, &l.Qty, &l.Amount, &l.LastAmt, &l.LastQty, &l.Stop, &l.Name); err != nil {
+			return nil, err
+		}
+		out[id] = l
+	}
+	return out, rows.Err()
+}
+
+type sellLine struct {
+	id, item int64
+	qty      int
+	need     map[int64]int64
+}
+
+// lineChoices are the template choices of an order line: its priced
+// options (by the option's template choice) with their portions, and its
+// free tags.
+func lineChoices(opts []LineOption, tags []LineNoteTag, choiceOf map[int64]int64) map[int64]int {
+	out := map[int64]int{}
+	for _, o := range opts {
+		if c := choiceOf[o.OptionID]; c != 0 {
+			out[c] += max(1, o.Qty)
+		}
+	}
+	for _, t := range tags {
+		if t.ID != 0 {
+			out[t.ID]++
+		}
+	}
+	return out
+}
+
+// stockSell takes what one batch of an order's lines takes from stock. A
+// line taken already is not taken again. A stock item that stops selling
+// when it runs out (卖完就停) and is short fails the whole order, as the old
+// limited stock did: "刚刚卖完了" (KC8).
+func stockSell(ctx context.Context, tx pgx.Tx, batchID int64, actor Actor) error {
+	var orderID, branchID int64
+	var service string
+	if err := tx.QueryRow(ctx, `SELECT o.id, o.branch_id, o.service_type FROM order_batches b JOIN orders o ON o.id = b.order_id
+		WHERE b.id=$1`, batchID).Scan(&orderID, &branchID, &service); err != nil {
+		return wrap("stock: the batch", err)
+	}
+	rows, err := tx.Query(ctx, `SELECT oi.id, oi.item_id, oi.qty, oi.options, oi.note_tags FROM order_items oi
+		WHERE oi.batch_id=$1 AND oi.line_kind='goods' AND oi.prep_status <> 'cancelled'
+			AND NOT EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_item_id = oi.id)
+			AND EXISTS (SELECT 1 FROM menu_item_stock s WHERE s.item_id = oi.item_id)
+		ORDER BY oi.id`, batchID)
+	if err != nil {
+		return err
+	}
+	type raw struct {
+		sellLine
+		opts []LineOption
+		tags []LineNoteTag
+	}
+	var lines []raw
+	var items, optIDs []int64
+	for rows.Next() {
+		var r raw
+		var o, t []byte
+		if err := rows.Scan(&r.id, &r.item, &r.qty, &o, &t); err != nil {
+			rows.Close()
+			return err
+		}
+		_ = json.Unmarshal(o, &r.opts)
+		_ = json.Unmarshal(t, &r.tags)
+		for _, x := range r.opts {
+			if x.OptionID != 0 {
+				optIDs = append(optIDs, x.OptionID)
+			}
+		}
+		lines = append(lines, r)
+		items = append(items, r.item)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(lines) == 0 {
+		return err
+	}
+	m, err := loadStockModel(ctx, tx, branchID, items)
+	if err != nil {
+		return err
+	}
+	choiceOf, err := optionChoices(ctx, tx, optIDs)
+	if err != nil {
+		return err
+	}
+	total := map[int64]int64{}
+	var sell []sellLine
+	for _, r := range lines {
+		per := m.need(r.item, lineChoices(r.opts, r.tags, choiceOf), takeout(service))
+		if len(per) == 0 {
+			continue
+		}
+		r.need = map[int64]int64{}
+		for id, q := range per {
+			r.need[id] = q * int64(r.qty)
+			total[id] += r.need[id]
+		}
+		sell = append(sell, r.sellLine)
+	}
+	if len(sell) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(total))
+	for id := range total {
+		ids = append(ids, id)
+	}
+	levels, err := lockLevels(ctx, tx, branchID, ids)
+	if err != nil {
+		return err
+	}
+	var gone []int64
+	var why []string
+	for id, q := range total {
+		if l := levels[id]; l.Stop && q > l.Qty {
+			why = append(why, l.Name)
+			for _, s := range sell {
+				if s.need[id] > 0 && !slices.Contains(gone, s.item) {
+					gone = append(gone, s.item)
+				}
+			}
+		}
+	}
+	if len(gone) > 0 {
+		slices.Sort(gone)
+		slices.Sort(why)
+		return errStockShort(gone, why)
+	}
+	user := moveUser(actor)
+	for _, s := range sell {
+		ids := make([]int64, 0, len(s.need))
+		for id := range s.need {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		for _, id := range ids {
+			l := levels[id]
+			var amt int64
+			l.Level, amt = stock.Out(l.Level, s.need[id])
+			levels[id] = l
+			line, portions := s.id, s.qty
+			if err := postMove(ctx, tx, stockMove{branch: branchID, item: id, kind: "sale", qty: -s.need[id], amount: -amt,
+				orderID: &orderID, lineID: &line, portions: &portions, userID: user,
+				idem: fmt.Sprintf("sale:%d:%d", s.id, id)}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// optionChoices maps menu options to the template choices they were copied from.
+func optionChoices(ctx context.Context, q Querier, ids []int64) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT id, template_item_id FROM options WHERE id = ANY($1) AND template_item_id IS NOT NULL`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, c int64
+		if err := rows.Scan(&id, &c); err != nil {
+			return nil, err
+		}
+		out[id] = c
+	}
+	return out, rows.Err()
+}
+
+// stockGiveBack gives back k of the left portions of what a line took
+// (§7.1, KC4): in proportion to what it still holds out, at the amounts it
+// was taken at; the last of it takes all that is left. key names this
+// giving back (one void, a cancellation). wasted: the portions were made
+// (退货损耗), so they come back and go out again as waste at the same
+// quantity and amount, and the book does not change.
+func stockGiveBack(ctx context.Context, tx pgx.Tx, lineID int64, k, left int, key string, wasted bool, actor Actor) error {
+	rows, err := tx.Query(ctx, `SELECT branch_id, stock_item_id, max(order_id), -sum(qty), -sum(amount) FROM stock_moves
+		WHERE order_item_id=$1 AND kind IN ('sale', 'sale_back') GROUP BY branch_id, stock_item_id ORDER BY stock_item_id`, lineID)
+	if err != nil {
+		return err
+	}
+	type held struct {
+		branch, item, order, qty, amt int64
+	}
+	var hs []held
+	for rows.Next() {
+		var h held
+		if err := rows.Scan(&h.branch, &h.item, &h.order, &h.qty, &h.amt); err != nil {
+			rows.Close()
+			return err
+		}
+		if h.qty != 0 || h.amt != 0 {
+			hs = append(hs, h)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(hs) == 0 {
+		return err
+	}
+	ids := make([]int64, len(hs))
+	for i, h := range hs {
+		ids[i] = h.item
+	}
+	levels, err := lockLevels(ctx, tx, hs[0].branch, ids)
+	if err != nil {
+		return err
+	}
+	user := moveUser(actor)
+	for _, h := range hs {
+		q, amt := stock.Share(h.qty, h.amt, k, left)
+		order, line := h.order, lineID
+		back := stockMove{branch: h.branch, item: h.item, kind: "sale_back", qty: q, amount: amt, orderID: &order, lineID: &line,
+			userID: user, idem: fmt.Sprintf("back:%s:%d", key, h.item)}
+		if wasted {
+			if err := postMove(ctx, tx, back); err != nil {
+				return err
+			}
+			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: "void_waste", qty: -q, amount: -amt,
+				orderID: &order, lineID: &line, userID: user, idem: fmt.Sprintf("waste:%s:%d", key, h.item)}); err != nil {
+				return err
+			}
+			continue
+		}
+		l := levels[h.item]
+		var adj int64
+		l.Level, adj = stock.In(l.Level, q, amt, false)
+		levels[h.item] = l
+		if err := postMove(ctx, tx, back); err != nil {
+			return err
+		}
+		if adj != 0 {
+			if err := postMove(ctx, tx, stockMove{branch: h.branch, item: h.item, kind: "cost_adjust", amount: adj, orderID: &order,
+				lineID: &line, userID: user, idem: fmt.Sprintf("backadj:%s:%d", key, h.item)}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// stockGiveBackOrder gives back all that an order still holds out: it was
+// rejected or cancelled.
+func stockGiveBackOrder(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
+	rows, err := tx.Query(ctx, `SELECT order_item_id FROM stock_moves WHERE order_id=$1 AND kind IN ('sale', 'sale_back')
+		GROUP BY order_item_id HAVING sum(qty) <> 0 OR sum(amount) <> 0 ORDER BY order_item_id`, orderID)
+	if err != nil {
+		return err
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range lines {
+		if err := stockGiveBack(ctx, tx, id, 1, 1, fmt.Sprintf("close:%d", id), false, actor); err != nil {
+			return err
+		}
+	}
+	return nil
+}

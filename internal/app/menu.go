@@ -127,7 +127,6 @@ type ItemInput struct {
 	Price             int64  `json:"price"`
 	Published         bool   `json:"published"`
 	SoldOut           bool   `json:"sold_out"`
-	StockQty          *int   `json:"stock_qty"`
 	NeedsPrep         bool   `json:"needs_prep"`
 	DeliveryAvailable bool   `json:"delivery_available"`
 	PickupAvailable   bool   `json:"pickup_available"`
@@ -170,9 +169,6 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 	in.Code = strings.ToUpper(strings.TrimSpace(in.Code))
 	if len([]rune(in.Code)) > 12 || strings.ContainsAny(in.Code, " \t") {
 		return 0, ErrValidation("the code must be at most 12 characters without spaces")
-	}
-	if in.StockQty != nil && *in.StockQty < 0 {
-		return 0, ErrValidation("stock_qty must not be negative")
 	}
 	in.ImageURL = strings.TrimSpace(in.ImageURL)
 	if in.ImageURL != "" && !validImageRef(in.ImageURL) {
@@ -253,24 +249,27 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 		var err error
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO menu_items (branch_id, category_id, name, name_en, description,
-				image_url, price, published, sold_out, stock_qty, needs_prep, delivery_available, pickup_available, sort, station_id, photos, details, dine_in_available, code)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,COALESCE($18, true),$19) RETURNING id`,
+				image_url, price, published, sold_out, needs_prep, delivery_available, pickup_available, sort, station_id, photos, details, dine_in_available, code)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,COALESCE($17, true),$18) RETURNING id`,
 				branchID, in.CategoryID, in.Name, in.NameEn, in.Description, in.ImageURL, in.Price, in.Published,
-				in.SoldOut, in.StockQty, in.NeedsPrep, in.DeliveryAvailable, in.PickupAvailable, in.Sort, in.StationID, photos, in.Details,
+				in.SoldOut, in.NeedsPrep, in.DeliveryAvailable, in.PickupAvailable, in.Sort, in.StationID, photos, in.Details,
 				in.DineInAvailable, in.Code).Scan(&id)
 		} else {
 			err = tx.QueryRow(ctx, `UPDATE menu_items SET category_id=$3, name=$4, name_en=$5, description=$6,
-				image_url=$7, price=$8, published=$9, sold_out=$10, stock_qty=$11, needs_prep=$12,
-				delivery_available=$13, pickup_available=$14, sort=$15, station_id=$16, photos=$17, details=$18,
-				dine_in_available=COALESCE($19, dine_in_available), code=$20, updated_at=now()
+				image_url=$7, price=$8, published=$9, sold_out=$10, needs_prep=$11,
+				delivery_available=$12, pickup_available=$13, sort=$14, station_id=$15, photos=$16, details=$17,
+				dine_in_available=COALESCE($18, dine_in_available), code=$19, updated_at=now()
 				WHERE id=$1 AND branch_id=$2 AND NOT archived AND kind <> 'fee' RETURNING id`,
 				id, branchID, in.CategoryID, in.Name, in.NameEn, in.Description, in.ImageURL, in.Price, in.Published,
-				in.SoldOut, in.StockQty, in.NeedsPrep, in.DeliveryAvailable, in.PickupAvailable, in.Sort, in.StationID, photos, in.Details,
+				in.SoldOut, in.NeedsPrep, in.DeliveryAvailable, in.PickupAvailable, in.Sort, in.StationID, photos, in.Details,
 				in.DineInAvailable, in.Code).Scan(&id)
 		}
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
+			return err
+		}
+		if err := renameItemStock(ctx, tx, id, in.Name); err != nil {
 			return err
 		}
 		// the same writing as the Excel and picture imports (codex review 979ad91 L1)
@@ -312,14 +311,16 @@ type ItemPatch struct {
 	SoldOut   *bool `json:"sold_out"`
 	Published *bool `json:"published"`
 	Archived  *bool `json:"archived"`
-	// StockSet distinguishes "leave stock alone" from "set to unlimited (null)".
-	StockSet bool `json:"stock_set"`
-	StockQty *int `json:"stock_qty"`
+	// LimitSet: Limit sets how many are left by the piece (限量, an item
+	// taken from stock by the piece, docs/INVENTORY_DESIGN.md §6.4); nil
+	// takes the limit off. Without LimitSet the limit stays.
+	LimitSet bool   `json:"limit_set"`
+	Limit    *int64 `json:"limit"`
 }
 
-func (a *App) PatchItem(ctx context.Context, branchID, id int64, p ItemPatch) error {
-	if p.StockSet && p.StockQty != nil && *p.StockQty < 0 {
-		return ErrValidation("stock_qty must not be negative")
+func (a *App) PatchItem(ctx context.Context, branchID, id int64, p ItemPatch, actor Actor) error {
+	if p.LimitSet && p.Limit != nil && (*p.Limit < 0 || *p.Limit > 1_000_000) {
+		return ErrValidation("the limit is a number of pieces from 0")
 	}
 	// a dish brought back from the archive keeps its code only while no
 	// dish on sale has taken it meanwhile (review 58fcf7d L18)
@@ -334,20 +335,26 @@ func (a *App) PatchItem(ctx context.Context, branchID, id int64, p ItemPatch) er
 			return err
 		}
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE menu_items SET
-		sold_out  = coalesce($3::bool, sold_out),
-		published = coalesce($4::bool, published),
-		archived  = coalesce($5::bool, archived),
-		stock_qty = CASE WHEN $6::bool THEN $7::int ELSE stock_qty END,
-		updated_at = now()
-		WHERE id=$1 AND branch_id=$2`, id, branchID, p.SoldOut, p.Published, p.Archived, p.StockSet, p.StockQty)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return branchChanged(ctx, a.DB, branchID)
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE menu_items SET
+			sold_out  = coalesce($3::bool, sold_out),
+			published = coalesce($4::bool, published),
+			archived  = coalesce($5::bool, archived),
+			updated_at = now()
+			WHERE id=$1 AND branch_id=$2`, id, branchID, p.SoldOut, p.Published, p.Archived)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if p.LimitSet {
+			if err := setItemLimit(ctx, tx, branchID, id, p.Limit, actor); err != nil {
+				return err
+			}
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
 }
 
 type ZoneInput struct {

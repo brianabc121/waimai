@@ -273,6 +273,9 @@ type Option struct {
 	PriceCustom bool `json:"price_custom,omitempty"`
 	// TemplateItemID is the template's choice the option was copied from.
 	TemplateItemID *int64 `json:"template_item_id,omitempty"`
+	// Left and AutoOut: what its stock allows (stock_avail.go).
+	Left    *int64 `json:"left,omitempty"`
+	AutoOut bool   `json:"auto_out,omitempty"`
 }
 
 type OptionGroup struct {
@@ -296,22 +299,31 @@ type Item struct {
 	ID         int64 `json:"id"`
 	CategoryID int64 `json:"category_id"`
 	// Code is the short code staff type to find the dish (B1); may be empty.
-	Code              string   `json:"code"`
-	Name              string   `json:"name"`
-	NameEn            string   `json:"name_en"`
-	Description       string   `json:"description"`
-	ImageURL          string   `json:"image_url"`
-	Photos            []string `json:"photos"`
-	Details           string   `json:"details"`
-	Price             int64    `json:"price"`
-	Published         bool     `json:"published"`
-	SoldOut           bool     `json:"sold_out"`
-	StockQty          *int     `json:"stock_qty"`
-	NeedsPrep         bool     `json:"needs_prep"`
-	DeliveryAvailable bool     `json:"delivery_available"`
-	PickupAvailable   bool     `json:"pickup_available"`
-	DineInAvailable   bool     `json:"dine_in_available"`
-	Sort              int      `json:"sort"`
+	Code        string   `json:"code"`
+	Name        string   `json:"name"`
+	NameEn      string   `json:"name_en"`
+	Description string   `json:"description"`
+	ImageURL    string   `json:"image_url"`
+	Photos      []string `json:"photos"`
+	Details     string   `json:"details"`
+	Price       int64    `json:"price"`
+	Published   bool     `json:"published"`
+	SoldOut     bool     `json:"sold_out"`
+	// Left is how many can still be made (还能做, docs/INVENTORY_DESIGN.md
+	// §8), nil when nothing stops it; AutoOut: sold out by its stock (自动
+	// 售罄), OutWhy names what ran out. Customers see SoldOut, and Left from
+	// the store's hint down (仅剩 N 份).
+	Left    *int64 `json:"left,omitempty"`
+	AutoOut bool   `json:"auto_out,omitempty"`
+	OutWhy  string `json:"out_why,omitempty"`
+	// StockMode is how the store takes it from stock: count (按件),
+	// recipe, or nothing; the store's pages only.
+	StockMode         string `json:"stock_mode,omitempty"`
+	NeedsPrep         bool   `json:"needs_prep"`
+	DeliveryAvailable bool   `json:"delivery_available"`
+	PickupAvailable   bool   `json:"pickup_available"`
+	DineInAvailable   bool   `json:"dine_in_available"`
+	Sort              int    `json:"sort"`
 	// BaseName is the store's own name of a dish a brand renamed.
 	BaseName string `json:"base_name,omitempty"`
 	// brandKey names the brand's name of it in the translations (brandItemKey).
@@ -349,10 +361,7 @@ type Item struct {
 // type. A service is only ever booked (a service order, "visit"); goods are
 // sold in a service order too, on the spot.
 func (it *Item) available(serviceType string) bool {
-	if !it.Published || it.SoldOut || it.Kind == ItemFee {
-		return false
-	}
-	if it.StockQty != nil && *it.StockQty <= 0 {
+	if !it.Published || it.SoldOut || it.AutoOut || it.Kind == ItemFee {
 		return false
 	}
 	if it.Kind == ItemService || isService(serviceType) {
@@ -411,7 +420,7 @@ func loadZones(ctx context.Context, q Querier, branchID int64, activeOnly bool) 
 // groups. publishedOnly hides drafts (customer view).
 func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly bool) ([]*Item, error) {
 	rows, err := q.Query(ctx, `SELECT id, category_id, name, name_en, description, image_url, price, published,
-		sold_out, stock_qty, needs_prep, delivery_available, pickup_available, sort, station_id, photos, details, dine_in_available, code,
+		sold_out, needs_prep, delivery_available, pickup_available, sort, station_id, photos, details, dine_in_available, code,
 		kind, dur_do, dur_wait, dur_do2, buffer_min, online_bookable, price_from, staff_need, chosen_fee, book_shape, svc_where
 		FROM menu_items WHERE branch_id=$1 AND NOT archived AND (published OR NOT $2) ORDER BY sort, id`,
 		branchID, publishedOnly)
@@ -424,7 +433,7 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 		it := &Item{Groups: []OptionGroup{}, TemplateIDs: []int64{}, Notes: []NoteGroup{}}
 		var sp ServiceSpec
 		if err := rows.Scan(&it.ID, &it.CategoryID, &it.Name, &it.NameEn, &it.Description, &it.ImageURL,
-			&it.Price, &it.Published, &it.SoldOut, &it.StockQty, &it.NeedsPrep, &it.DeliveryAvailable,
+			&it.Price, &it.Published, &it.SoldOut, &it.NeedsPrep, &it.DeliveryAvailable,
 			&it.PickupAvailable, &it.Sort, &it.StationID, &it.Photos, &it.Details, &it.DineInAvailable, &it.Code,
 			&it.Kind, &sp.DurDo, &sp.DurWait, &sp.DurDo2, &sp.Buffer, &sp.OnlineBookable, &sp.PriceFrom, &sp.StaffNeed,
 			&sp.ChosenFee, &sp.BookShape, &sp.Where); err != nil {
@@ -500,6 +509,9 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 		return nil, err
 	}
 	if err := attachServiceSpecs(ctx, q, branchID, byID); err != nil {
+		return nil, err
+	}
+	if err := attachStock(ctx, q, branchID, items); err != nil {
 		return nil, err
 	}
 	if !publishedOnly {
@@ -636,12 +648,15 @@ func (a *App) StorefrontOf(ctx context.Context, slug string, brandID int64) (*St
 	if err != nil {
 		return nil, err
 	}
+	inv, err := inventorySettings(ctx, a.DB, b.ID)
+	if err != nil {
+		return nil, err
+	}
+	hint := inv.LeftHint
 	for i := range cats {
 		for j := range cats[i].Items {
 			it := &cats[i].Items[j]
-			if it.StockQty != nil && *it.StockQty <= 0 {
-				it.SoldOut = true
-			}
+			it.forCustomers(hint)
 			it.StationID = nil
 			it.Sold = sold[it.ID]
 		}

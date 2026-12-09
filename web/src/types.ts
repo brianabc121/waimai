@@ -35,7 +35,9 @@ export interface Zone { id: number; name: string; name_en: string; fee: number; 
 export interface Option { id: number; name: string; name_en: string; price_delta: number; sold_out: boolean; name_tr?: string; code?: string
   // from an option template: minutes it adds (services), picked to start
   // with, the item set its own price (T3), the template's choice
-  extra_min?: number; preset?: boolean; price_custom?: boolean; template_item_id?: number }
+  extra_min?: number; preset?: boolean; price_custom?: boolean; template_item_id?: number
+  // what its stock allows (docs/INVENTORY_DESIGN.md §8): how many more, sold out by itself
+  left?: number; auto_out?: boolean }
 export interface OptionGroup { id: number; name: string; name_en: string; min_select: number; max_select: number; options: Option[]; name_tr?: string
   // set when the group comes from a priced option template (选项模板); qty:
   // one choice may be taken more than once (珍珠 ×2); pos orders it among the
@@ -63,7 +65,11 @@ export interface StarterSet { key: string; icon: string; name: string; templates
 export interface OptionOverride { template_item_id: number; price: number | null; hidden: boolean }
 export interface Item {
   id: number; category_id: number; name: string; name_en: string; description: string; image_url: string
-  price: number; published: boolean; sold_out: boolean; stock_qty: number | null; needs_prep: boolean
+  price: number; published: boolean; sold_out: boolean; needs_prep: boolean
+  // what its stock allows (docs/INVENTORY_DESIGN.md §8): how many more can be
+  // made (customers: only from the store's hint down), sold out by itself and
+  // what ran out (the store's pages), how the store takes it from stock
+  left?: number; auto_out?: boolean; out_why?: string; stock_mode?: 'count' | 'recipe'
   delivery_available: boolean; pickup_available: boolean; dine_in_available?: boolean; sort: number; station_id: number | null; groups: OptionGroup[]
   // The dish page: more pictures after image_url, and a longer text.
   photos?: string[]; details?: string

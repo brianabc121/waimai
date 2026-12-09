@@ -87,10 +87,13 @@ async function run(fn: () => Promise<unknown>) {
 
 const quick = (it: Item, body: Record<string, unknown>) => run(() => patch(`${base}/items/${it.id}`, body))
 
+// 限量 (by the piece, docs/INVENTORY_DESIGN.md §6.4): how many there are now;
+// an item taken by recipe is changed in its 用料
 function setStock(it: Item) {
-  const v = prompt(`${t('stock')} (${t('unlimited')}: ${t('clear')})`, it.stock_qty === null ? '' : String(it.stock_qty))
+  if (it.stock_mode === 'recipe') { alert(t('kc.mx.recipe_edit')); return }
+  const v = prompt(`${t('stock')} (${t('unlimited')}: ${t('clear')})`, it.stock_mode === 'count' && it.left != null ? String(it.left) : '')
   if (v === null) return
-  void quick(it, { stock_set: true, stock_qty: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
+  void quick(it, { limit_set: true, limit: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
 }
 
 function archive(it: Item) { if (confirm(`${t('archive')}: ${it.name}?`)) void quick(it, { archived: true }) }
@@ -142,7 +145,7 @@ function matches(it: Item) {
   if (status.value === 'on' && !it.published) return false
   if (status.value === 'draft' && it.published) return false
   if (status.value === 'sold' && !it.sold_out) return false
-  if (status.value === 'limited' && it.stock_qty === null) return false
+  if (status.value === 'limited' && it.left == null) return false
   if (station.value === 'none' && it.needs_prep) return false
   if (station.value === 'unassigned' && !(it.needs_prep && !it.station_id)) return false
   if (/^\d+$/.test(station.value) && !(it.needs_prep && it.station_id === Number(station.value))) return false
@@ -254,7 +257,10 @@ function stepCat(c: Category, d: number) {
   void saveOrder()
 }
 
-const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.stock_qty > 0 ? t('mx.left', { n: it.stock_qty }) : t('mx.none_left')
+// 还能做: by the piece or by recipe; what ran out when it sold out by itself
+const stockText = (it: Item) => it.auto_out && it.out_why ? t('kc.mx.out', { why: it.out_why })
+  : it.left == null ? (it.stock_mode === 'recipe' ? t('kc.mx.recipe') : t('mx.unlimited')) : it.left > 0 ? t('mx.left', { n: it.left }) : t('mx.none_left')
+const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.auto_out || it.left === 0 })
 </script>
 
 <template>
@@ -385,7 +391,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                 <td class="c-price price">{{ money(it.price, cur) }}
                   <div v-for="p in platforms" :key="p.id" class="pfline" :data-platform="p.prefix" :class="{ own: it.platform_prices?.[p.id] != null }">
                     <i :style="{ background: p.color }"></i>{{ p.prefix }} {{ money(it.platform_prices?.[p.id] ?? it.platform_auto?.[p.id] ?? it.price, cur) }}</div></td>
-                <td class="c-stock"><span :class="{ lim: it.stock_qty !== null && it.stock_qty > 0, none: it.stock_qty === 0 }">{{ stockText(it) }}</span></td>
+                <td class="c-stock"><span :class="stockCls(it)" data-testid="item-left">{{ stockText(it) }}</span></td>
                 <td class="c-stn"><span v-if="!it.needs_prep" class="muted">{{ t('no_prep') }}</span><template v-else-if="stationOf(it)">{{ mn(stationOf(it)!) }}</template>
                   <span v-else-if="stations.length" class="tag warn">{{ t('unassigned') }}</span><span v-else class="muted">—</span></td>
                 <td class="c-st"><span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('published') : t('draft') }}</span>
@@ -420,7 +426,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                       <span v-if="books(it)" class="mx-book" :title="t('trn.mx.book', { n: books(it) })"><MxIcon name="book" :size="15" />{{ books(it) }}</span></div>
                     <div class="mx-en">{{ it.name_en }}</div>
                     <div class="row between"><span class="price">{{ money(it.price, cur) }}</span>
-                      <small :class="{ lim: it.stock_qty !== null && it.stock_qty > 0, none: it.stock_qty === 0 }">{{ stockText(it) }}</small></div>
+                      <small :class="stockCls(it)">{{ stockText(it) }}</small></div>
                     <div class="mx-ops">
                       <button v-if="manager" class="op red" @click="edit(it)">{{ t('edit') }}</button>
                       <button v-if="soldOut" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
