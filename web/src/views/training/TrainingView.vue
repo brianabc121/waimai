@@ -8,12 +8,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { intlTag, t } from '../../i18n'
 import { adminView, can, isOwner, session } from '../../session'
-import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, type TLibrary, type TListItem, type TManual, type TStep, type TTemplate, type TTrainer, type TView } from '../../training'
+import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, type TLibrary, type TListItem, type TManual, type TPlatformTemplate, type TStep, type TTemplate, type TTrainer, type TView } from '../../training'
 import MyLearning from './MyLearning.vue'
 import ProgressBoard from './ProgressBoard.vue'
 import SignoffList from './SignoffList.vue'
 import './itemStrings'
 import './checkStrings'
+import './aiStrings'
 import '../../office.css'
 
 const route = useRoute(), router = useRouter()
@@ -74,8 +75,19 @@ async function openViews(m: TListItem) {
 
 // ---- a new manual: a title, a shelf, where it starts (§5.1). A document or
 // a video is chosen here and sent before the editor opens.
-const make = reactive({ open: false, title: '', cat: null as number | null, start: 'steps' as TManual['start'], template: 'none' as TTemplate, files: [] as File[], error: '', busy: false, sending: '' })
-function startNew() { Object.assign(make, { open: true, title: '', cat: cat.value || null, start: 'steps', template: 'none', files: [], error: '', busy: false, sending: '' }) }
+// "用平台模板" copies one of the platform's templates instead (§15).
+type Start = TManual['start'] | 'platform'
+const make = reactive({ open: false, title: '', cat: null as number | null, start: 'steps' as Start, template: 'none' as TTemplate, files: [] as File[], error: '', busy: false, sending: '', tpl: 0 })
+function startNew() { Object.assign(make, { open: true, title: '', cat: cat.value || null, start: 'steps', template: 'none', files: [], error: '', busy: false, sending: '', tpl: 0 }) }
+const starts: Start[] = ['doc', 'video', 'steps', 'platform']
+const startIcon: Record<Start, string> = { doc: '📄', video: '🎬', steps: '📝', platform: '📚' }
+const platformTpls = ref<TPlatformTemplate[] | null>(null)
+async function pickStart(x: Start) {
+  make.start = x; make.files = []; make.error = ''
+  if (x !== 'platform' || platformTpls.value) return
+  try { platformTpls.value = (await get<{ templates: TPlatformTemplate[] }>(`${base}/templates`)).templates } catch (e) { make.error = errText(e) }
+}
+const canCreate = computed(() => make.start === 'platform' ? !!make.tpl : !!make.title.trim() && (make.start === 'steps' || !!make.files.length))
 const templates: TTemplate[] = ['none', 'recipe', 'goods', 'service']
 function pick(e: Event) {
   const fs = [...((e.target as HTMLInputElement).files ?? [])]
@@ -88,6 +100,16 @@ function pick(e: Event) {
   make.files = make.start === 'video' ? ok.slice(0, 1) : ok.some(f => kindOf(f) === 'pdf') ? ok.filter(f => kindOf(f) === 'pdf').slice(0, 1) : ok.slice(0, 50)
 }
 async function create() {
+  if (make.start === 'platform') {
+    if (!make.tpl) return
+    make.error = ''; make.busy = true
+    try {
+      const m = await post<TManual>(`${base}/templates/${make.tpl}/use`, { category_id: make.cat })
+      make.open = false
+      edit(m)
+    } catch (e) { make.error = errText(e) } finally { make.busy = false }
+    return
+  }
   if (!make.title.trim()) { make.error = t('trn.e.title'); return }
   make.error = ''; make.busy = true
   try {
@@ -309,23 +331,34 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
     <form class="sheet center trn-new" data-testid="training-new-sheet" @submit.prevent="create">
       <div class="sheet-head"><h2>{{ t('trn.new') }}</h2></div>
       <div class="sheet-body stack">
-        <label class="stack"><span>{{ t('trn.f.title') }}</span>
+        <label v-if="make.start !== 'platform'" class="stack"><span>{{ t('trn.f.title') }}</span>
           <input v-model="make.title" maxlength="60" :placeholder="t('trn.f.title_ph')" data-testid="new-title" /></label>
         <label class="stack"><span>{{ t('trn.f.category') }}</span>
           <select v-model="make.cat" data-testid="new-cat"><option :value="null">{{ t('trn.f.no_category') }}</option>
             <option v-for="c in lib?.categories ?? []" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
         <span>{{ t('trn.start') }}</span>
         <div class="trn-starts">
-          <button v-for="s in (['doc', 'video', 'steps'] as const)" :key="s" type="button" class="trn-start" :class="{ on: make.start === s }" :data-start="s"
-            @click="make.start = s; make.files = []; make.error = ''">
-            <span class="ic">{{ s === 'doc' ? '📄' : s === 'video' ? '🎬' : '📝' }}</span><b>{{ t('trn.start.' + s) }}</b>
+          <button v-for="s in starts" :key="s" type="button" class="trn-start" :class="{ on: make.start === s }" :data-start="s" @click="pickStart(s)">
+            <span class="ic">{{ startIcon[s] }}</span><b>{{ t('trn.start.' + s) }}</b>
             <span class="small muted">{{ t('trn.start.' + s + '_s') }}</span></button>
         </div>
         <label v-if="make.start === 'steps'" class="stack"><span>{{ t('trn.tpl.pick') }}</span>
           <select v-model="make.template" data-testid="new-template">
             <option v-for="x in templates" :key="x" :value="x">{{ t('trn.tpl.' + x) }}</option></select>
           <span v-if="make.template !== 'none'" class="small muted">{{ t('trn.tpl.hint') }}</span></label>
-        <div v-if="make.start !== 'steps'" class="row">
+        <template v-if="make.start === 'platform'">
+          <div v-if="platformTpls && !platformTpls.length" class="muted small">{{ t('trn.ptpl.none') }}</div>
+          <div v-else class="trn-ptpls" data-testid="new-platform">
+            <label v-for="x in platformTpls ?? []" :key="x.id" class="trn-ptpl" :class="{ on: make.tpl === x.id }" :data-tpl="x.id">
+              <input v-model="make.tpl" type="radio" name="ptpl" :value="x.id" />
+              <span class="ic">{{ x.icon || '📘' }}</span>
+              <span class="grow stack"><b>{{ x.title }}</b><span class="small muted">{{ x.summary }}</span>
+                <span class="small muted">{{ t('trn.n_steps', { n: x.steps.length }) }} · {{ x.steps.join(' · ') }}</span></span>
+            </label>
+          </div>
+          <span class="small muted">{{ t('trn.ptpl.hint') }}</span>
+        </template>
+        <div v-else-if="make.start !== 'steps'" class="row">
           <label class="btn" data-testid="new-file">{{ t('trn.pick_file') }}
             <input type="file" hidden :multiple="make.start === 'doc'" :accept="make.start === 'video' ? 'video/mp4,video/quicktime,video/webm,.mov,.mp4' : 'application/pdf,image/jpeg,image/png,image/webp,image/gif'" @change="pick" /></label>
           <span class="small muted grow">{{ make.files.length === 1 ? make.files[0].name : make.files.length ? t('trn.picked', { n: make.files.length }) : (make.start === 'doc' ? t('trn.no_office') : '') }}</span>
@@ -335,7 +368,7 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
       </div>
       <div class="sheet-foot row">
         <button type="button" class="btn grow" :disabled="make.busy" @click="make.open = false">{{ t('trn.cancel') }}</button>
-        <button class="btn primary grow" :disabled="make.busy || !make.title.trim() || (make.start !== 'steps' && !make.files.length)" data-testid="new-go">{{ t('trn.create') }}</button>
+        <button class="btn primary grow" :disabled="make.busy || !canCreate" data-testid="new-go">{{ t('trn.create') }}</button>
       </div>
     </form>
   </div>
@@ -369,7 +402,11 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
 .trn-trainer { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid #f0e6d8; }
 .trn-cat { gap: 8px; padding: 4px 0; border-bottom: 1px solid #f0e6d8; }
 .trn-switch { align-items: flex-start; gap: 10px; } .trn-switch input { margin-top: 3px; }
-.trn-starts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.trn-starts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.trn-ptpls { display: grid; gap: 6px; max-height: 300px; overflow: auto; }
+.trn-ptpl { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; background: #fff; }
+.trn-ptpl.on { border-color: var(--brand); background: var(--pink, #fbeae3); }
+.trn-ptpl input { margin-top: 4px; } .trn-ptpl .ic { font-size: 22px; line-height: 1.2; } .trn-ptpl .stack { display: grid; gap: 2px; min-width: 0; }
 .trn-start { display: grid; gap: 4px; text-align: start; align-content: start; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; padding: 12px; cursor: pointer; font: inherit; }
 .trn-start.on { border-color: var(--brand); background: var(--pink, #fbeae3); }
 .trn-start .ic { font-size: 22px; }
