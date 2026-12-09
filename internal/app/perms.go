@@ -179,6 +179,7 @@ var PermCatalog = []PermDef{
 	{Code: PermRotaManage, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermRequestPay, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermStaffMoney, Group: "staff", Cashier: false, Manager: false},
+	{Code: PermDiscipline, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermSettings, Group: "branch", Cashier: false, Manager: true},
 	{Code: PermKitchenScreen, Group: "branch", Cashier: true, Manager: true},
 	{Code: PermBrandManage, Group: "branch", Cashier: false, Manager: false},

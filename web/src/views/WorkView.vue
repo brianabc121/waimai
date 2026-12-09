@@ -17,6 +17,7 @@ import WorkChecklist from './work/WorkChecklist.vue'
 import WorkRequests from './work/WorkRequests.vue'
 import MyLearning from './training/MyLearning.vue'
 import WorkRota from './work/WorkRota.vue'
+import WorkDiscipline from './work/WorkDiscipline.vue'
 import { get } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
@@ -53,9 +54,15 @@ const rqOpen = ref<number | null>(Number(route.query.request) || null)
 // a push about the rota opens its week (§6.2)
 const roWeek = ref<string | null>(typeof route.query.rota === 'string' ? route.query.rota : null)
 const rqTodo = ref(0)
+// a warning or praise's push opens it (§8.2); the dot: letters to sign, rules to read again
+const jgOpen = ref<number | null>(Number(route.query.action) || null)
+const jgTodo = ref(0)
 onMounted(async () => {
   if (!session.branchId || role.value?.role === 'owner') return
-  rqTodo.value = (await get<{ todo: number }>(`/work/requests?branch=${session.branchId}`).catch(() => null))?.todo ?? 0
+  const [rq, jg] = await Promise.all([get<{ todo: number }>(`/work/requests?branch=${session.branchId}`).catch(() => null),
+    get<{ to_ack: number; unread: number }>(`/work/actions?branch=${session.branchId}`).catch(() => null)])
+  rqTodo.value = rq?.todo ?? 0
+  jgTodo.value = (jg?.to_ack ?? 0) + (jg?.unread ?? 0)
 })
 // the daily checklists (docs/CHECKLIST_DESIGN.md §7.1): their own tab, its
 // number the items to do now; someone with checklists and no post works here too
@@ -73,7 +80,10 @@ watch(() => route.query, q => {
     tab.value = 'checklist'; ckRun.value = Number(q.run) || null; ckMark.value = Number(q.mark) || null
     ckScan.value = typeof q.scan === 'string' ? q.scan : null
   }
-  if (q.tab === 'me') { tab.value = 'me'; rqOpen.value = Number(q.request) || null; roWeek.value = typeof q.rota === 'string' ? q.rota : null }
+  if (q.tab === 'me') {
+    tab.value = 'me'; rqOpen.value = Number(q.request) || null; roWeek.value = typeof q.rota === 'string' ? q.rota : null
+    jgOpen.value = Number(q.action) || null
+  }
   else if (q.tab === 'learn') tab.value = 'learn'
 })
 function onCk(n: number, late: number, next: string | null) { ck.left = n; ck.late = late; ck.next = next }
@@ -150,6 +160,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
       <WorkRequests v-if="!isOwner" :open-id="rqOpen" />
+      <WorkDiscipline v-if="!isOwner" :open-id="jgOpen" />
       <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
       <button class="btn block" @click="out">{{ t('sign_out') }}</button>
@@ -181,6 +192,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <WorkRequests v-if="!isOwner" :open-id="rqOpen" @count="rqTodo = $event" />
+        <WorkDiscipline v-if="!isOwner" :open-id="jgOpen" @count="jgTodo = $event" />
         <WorkRota :open-week="roWeek" />
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
@@ -216,7 +228,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         <button v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
         <button v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
         <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}<em v-if="learn.left">{{ learn.left }}</em></button>
-        <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}<i v-if="rqTodo" class="wk-dot"></i></button>
+        <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}<i v-if="rqTodo || jgTodo" class="wk-dot"></i></button>
       </nav>
     </template>
 
