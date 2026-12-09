@@ -401,3 +401,8 @@ func (a *App) GrantLeaveAt(ctx context.Context, now time.Time) (int, error) {
 func (a *App) RemindRequestsAt(ctx context.Context, now time.Time) (int, error) {
 	return a.remindRequestsAt(ctx, now)
 }
+
+// RotaOpenNoticeAt 按给定时间让没人回复的换班作废、推缺人班（员工申请第二批下）。
+func (a *App) RotaOpenNoticeAt(ctx context.Context, now time.Time) (int, error) {
+	return a.rotaOpenNoticeAt(ctx, now)
+}

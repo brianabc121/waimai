@@ -6,7 +6,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { blob } from '../../api'
 import { t, whenText } from '../../i18n'
-import { amountText, dayText, kindIcon, leaveName, leaveWhen, postsText, rqTitle, statusClass, statusText, type StaffRequest } from '../../requests'
+import { amountText, dayText, kindIcon, leaveName, leaveWhen, postsText, rqTitle, statusClass, statusText, swapShiftText,
+  type StaffRequest } from '../../requests'
 import { spanLabel, spanTimes, trimHours, type LeaveShift, type ShiftChoice } from '../../rota'
 import './strings'
 import '../rota/strings'
@@ -145,6 +146,38 @@ const howText = (s: LeaveShift) => s.how === 'assign' ? t('ro.l.given', { name: 
         <span class="k">{{ t('rq.b.punch_month') }}</span>
         <b :class="{ bad: r.punch_look.flag }">{{ t('rq.b.times', { n: r.punch_look.month }) }}</b>
         <span v-if="r.punch_look.flag" class="s bad">{{ t('rq.b.punch_flag') }}</span>
+      </div>
+    </div>
+
+    <!-- a swap: the shifts and who takes them (§6.7) -->
+    <div v-if="r.swap" class="rq-tiles" data-testid="rq-swap">
+      <div v-if="r.swap.shift" class="rq-tile">
+        <span class="k">{{ r.swap.mode === 'pickup' ? t('rq.b.sw_open') : t('rq.b.sw_of', { name: r.user_name }) }}</span>
+        <b>{{ swapShiftText(r.swap.shift) }}</b>
+        <span class="s">{{ r.swap.mode === 'pickup' ? t('rq.b.sw_to', { name: r.user_name }) : r.swap.mode === 'swap' ? t('rq.b.sw_to', { name: r.swap.peer_name })
+          : r.swap.to ? t('rq.b.sw_to', { name: r.swap.to_name }) : t('rq.b.sw_up') }}</span>
+      </div>
+      <div v-if="r.swap.with" class="rq-tile">
+        <span class="k">{{ t('rq.b.sw_of', { name: r.swap.peer_name }) }}</span>
+        <b>{{ swapShiftText(r.swap.with) }}</b>
+        <span class="s">{{ t('rq.b.sw_to', { name: r.user_name }) }}</span>
+      </div>
+      <div v-if="office" class="rq-tile">
+        <span class="k">{{ t('rq.b.sw_post') }}</span>
+        <b :class="{ bad: !r.swap.same_post }" data-testid="rq-same-post">{{ t(r.swap.same_post ? 'rq.b.sw_same' : 'rq.b.sw_other') }}</b>
+      </div>
+    </div>
+    <!-- overtime (§6.8) -->
+    <div v-if="r.overtime" class="rq-tiles" data-testid="rq-overtime">
+      <div class="rq-tile">
+        <span class="k">{{ t('rq.b.when') }}</span>
+        <b>{{ dayText(r.overtime.day) }} {{ r.overtime.start }}–{{ r.overtime.end }}</b>
+        <span class="s">{{ amountText(r.overtime.hours ?? 0, 'hour') }}<template v-if="r.overtime.end <= r.overtime.start"> {{ t('rq.ot.next_day') }}</template></span>
+      </div>
+      <div class="rq-tile">
+        <span class="k">{{ t('rq.b.ot_how') }}</span>
+        <b>{{ t('rq.ot.' + r.overtime.pay + '_long') }}</b>
+        <span class="s">{{ t('rq.ot.' + r.overtime.pay + '_hint') }}</span>
       </div>
     </div>
 

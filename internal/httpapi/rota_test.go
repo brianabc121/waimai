@@ -77,3 +77,76 @@ func TestRotaOverHTTP(t *testing.T) {
 		t.Fatalf("next week: %v", next["shifts"])
 	}
 }
+
+// Swaps and overtime over HTTP (§6.7, §6.8): 小林 gives her Monday to 阿成,
+// he says yes, the owner approves; 阿成 cannot answer twice, the cashier
+// cannot answer at all; overtime as time off; the rota's grace minutes;
+// the attendance lists the shifts sent.
+func TestRotaSwapOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	base := fmt.Sprintf("/merchant/branches/%d/rota", f.branchID)
+	staff := func(name string) (any, *client) {
+		user := uniq("p")
+		id := owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/staff", f.branchID), map[string]any{"username": user,
+			"password": "password1", "display_name": name, "role": "staff", "posts": []map[string]any{{"kind": "packing"}}})["id"]
+		return id, login(t, user)
+	}
+	linID, lin := staff("小林")
+	chengID, cheng := staff("阿成")
+
+	d := time.Now().AddDate(0, 0, 21)
+	for d.Weekday() != time.Monday {
+		d = d.AddDate(0, 0, -1)
+	}
+	mon := d.Format("2006-01-02")
+	day := []map[string]any{{"start": 540, "end": 1020, "label": "早班", "post": "packing"}}
+	owner.want(200, "", "PUT", base+"/cell", map[string]any{"day": mon, "who": fmt.Sprintf("u%v", linID), "shifts": day})
+	owner.want(200, "", "POST", base+"/publish", map[string]any{"week": mon})
+	my := lin.want(200, "", "GET", fmt.Sprintf("/work/rota?branch=%d&week=%s", f.branchID, mon), nil)
+	shift := my["mine"].([]any)[0].(map[string]any)["id"]
+	if my["swaps"] != true || shift == 0.0 {
+		t.Fatalf("小林's week: %v", my)
+	}
+
+	r := lin.want(200, "", "POST", "/work/requests", map[string]any{"branch_id": f.branchID, "kind": "swap",
+		"swap": map[string]any{"mode": "give", "shift_id": shift, "to": chengID}})
+	if r["status"] != "peer" || r["swap"].(map[string]any)["to_name"] != "阿成" {
+		t.Fatalf("asked: %v", r)
+	}
+	id := r["id"]
+	login(t, f.cashier).want(404, "NOT_FOUND", "POST", fmt.Sprintf("/work/requests/%v/answer", id), map[string]any{"yes": true})
+	asks := cheng.want(200, "", "GET", fmt.Sprintf("/work/requests?branch=%d", f.branchID), nil)["asks"].([]any)
+	if len(asks) != 1 || asks[0].(map[string]any)["can_answer"] != true {
+		t.Fatalf("阿成's asks: %v", asks)
+	}
+	cheng.want(200, "", "GET", fmt.Sprintf("/work/requests/%v", id), nil)
+	cheng.want(200, "", "POST", fmt.Sprintf("/work/requests/%v/answer", id), map[string]any{"yes": true})
+	cheng.want(409, "INVALID_STATE", "POST", fmt.Sprintf("/work/requests/%v/answer", id), map[string]any{"yes": true})
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/requests/%v/decide", f.branchID, id), map[string]any{"action": "approve"})
+	my = cheng.want(200, "", "GET", fmt.Sprintf("/work/rota?branch=%d&week=%s", f.branchID, mon), nil)
+	if len(my["mine"].([]any)) != 1 {
+		t.Fatalf("阿成's week: %v", my)
+	}
+
+	// overtime as time off
+	r = lin.want(200, "", "POST", "/work/requests", map[string]any{"branch_id": f.branchID, "kind": "overtime",
+		"overtime": map[string]any{"day": mon, "start": "18:00", "end": "20:30", "pay": "comp"}})
+	if r["no"].(string)[:3] != "JB-" || r["overtime"].(map[string]any)["hours"] != 2.5 {
+		t.Fatalf("overtime: %v", r)
+	}
+	lin.want(422, "VALIDATION", "POST", "/work/requests", map[string]any{"branch_id": f.branchID, "kind": "overtime",
+		"overtime": map[string]any{"day": mon, "start": "18:00", "end": "18:05", "pay": "comp"}})
+
+	// the grace minutes; the attendance lists the shifts as sent
+	owner.want(200, "", "PUT", base+"/settings", map[string]any{"hours_max": 48, "grace": 10})
+	owner.want(422, "VALIDATION", "PUT", base+"/settings", map[string]any{"hours_max": 48, "grace": 99})
+	if w := owner.want(200, "", "GET", base+"?week="+mon, nil); w["grace"] != 10.0 {
+		t.Fatalf("grace: %v", w["grace"])
+	}
+	att := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/attendance?from=%s&to=%s", f.branchID, mon, mon), nil)
+	plans := att["plans"].([]any)
+	if len(plans) != 1 || plans[0].(map[string]any)["user_id"] != chengID || att["grace"] != 10.0 {
+		t.Fatalf("plans: %v", att["plans"])
+	}
+}

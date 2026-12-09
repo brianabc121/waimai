@@ -42,5 +42,6 @@
 .srp .hbar.rest i u { background: #c9cdd3; }
 .srp .hbar b { text-align: right; font-variant-numeric: tabular-nums; }
 .srp .slowt { color: var(--bad); font-weight: 700; }
+.srp .warnt { color: var(--warn); font-weight: 700; }
 .srp .pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 10px 14px; }
 .srp .empty { padding: 28px 14px; text-align: center; color: var(--muted); }

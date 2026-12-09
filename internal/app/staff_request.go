@@ -20,10 +20,11 @@ import (
 // PermRequestApprove: deciding the staff's requests (§11).
 const PermRequestApprove = "request.approve"
 
-// The kinds of the first batch (§5.1) and the letters of their numbers.
-var requestKinds = []string{"leave", "punch", "other"}
+// The kinds (§5.1) and the letters of their numbers: the first batch's,
+// and the rota's (swap, give away or pick up a shift; overtime).
+var requestKinds = []string{"leave", "punch", "swap", "overtime", "other"}
 
-var requestPrefix = map[string]string{"leave": "QJ", "punch": "BK", "other": "SQ"}
+var requestPrefix = map[string]string{"leave": "QJ", "punch": "BK", "swap": "HB", "overtime": "JB", "other": "SQ"}
 
 func requestNo(kind string, no int) string { return fmt.Sprintf("%s-%04d", requestPrefix[kind], no) }
 
@@ -50,8 +51,10 @@ var (
 
 // RequestKindSetting is one kind: taken or not, and who approves it.
 type RequestKindSetting struct {
-	On       bool   `json:"on"`
-	Approver string `json:"approver"` // any (a manager or the owner), owner
+	On bool `json:"on"`
+	// any (a manager or the owner), owner; for swaps also none (a swap
+	// within a post goes through once the colleague says yes, §6.7)
+	Approver string `json:"approver"`
 }
 
 // Blackout is a stretch of days no leave may be asked for.
@@ -95,7 +98,7 @@ func requestSettings(ctx context.Context, q Querier, branchID int64) (*RequestSe
 		if !ok {
 			v = RequestKindSetting{On: true}
 		}
-		if v.Approver != "owner" {
+		if v.Approver != "owner" && !(k == "swap" && v.Approver == "none") {
 			v.Approver = "any"
 		}
 		s.Kinds[k] = v
@@ -122,8 +125,8 @@ func (a *App) SaveRequestSettings(ctx context.Context, u *User, branchID int64, 
 		if v.Approver == "" {
 			v.Approver = "any"
 		}
-		if v.Approver != "owner" && v.Approver != "any" {
-			return nil, ErrValidation("approver is any or owner")
+		if v.Approver != "owner" && v.Approver != "any" && !(k == "swap" && v.Approver == "none") {
+			return nil, ErrValidation("approver is any or owner (none for swaps)")
 		}
 		kinds[k] = v
 	}
@@ -173,20 +176,24 @@ type PunchAsk struct {
 
 // requestDetail is the kind's own fields, kept with the request.
 type requestDetail struct {
-	Punch   *PunchAsk `json:"punch,omitempty"`
-	CoverID *int64    `json:"cover_id,omitempty"`
+	Punch    *PunchAsk    `json:"punch,omitempty"`
+	CoverID  *int64       `json:"cover_id,omitempty"`
+	Swap     *SwapAsk     `json:"swap,omitempty"`
+	Overtime *OvertimeAsk `json:"overtime,omitempty"`
 }
 
 // RequestInput is a request as sent: by the person, or written down for
 // them by a manager (UserID).
 type RequestInput struct {
-	BranchID int64     `json:"branch_id"`
-	Kind     string    `json:"kind"`
-	Title    string    `json:"title"`
-	Body     string    `json:"body"`
-	Leave    *LeaveAsk `json:"leave"`
-	Punch    *PunchAsk `json:"punch"`
-	UserID   int64     `json:"user_id"`
+	BranchID int64        `json:"branch_id"`
+	Kind     string       `json:"kind"`
+	Title    string       `json:"title"`
+	Body     string       `json:"body"`
+	Leave    *LeaveAsk    `json:"leave"`
+	Punch    *PunchAsk    `json:"punch"`
+	Swap     *SwapAsk     `json:"swap"`
+	Overtime *OvertimeAsk `json:"overtime"`
+	UserID   int64        `json:"user_id"`
 }
 
 // RequestFile is a photo with a request.
@@ -306,6 +313,8 @@ type StaffRequest struct {
 	Leave       *RequestLeave `json:"leave,omitempty"`
 	Punch       *PunchAsk     `json:"punch,omitempty"`
 	PunchLook   *PunchLook    `json:"punch_look,omitempty"`
+	Swap        *SwapView     `json:"swap,omitempty"`
+	Overtime    *OvertimeAsk  `json:"overtime,omitempty"`
 	Revoke      *RevokeAsk    `json:"revoke,omitempty"`
 	FiledBy     string        `json:"filed_by"`
 	DecidedBy   string        `json:"decided_by"`
@@ -322,6 +331,8 @@ type StaffRequest struct {
 	CanRevoke   bool `json:"can_revoke"`
 	CanEdit     bool `json:"can_edit"`
 	CanFile     bool `json:"can_file"`
+	// the colleague a swap waits for may say yes or no
+	CanAnswer bool `json:"can_answer"`
 }
 
 // requestRow is a request as stored.
@@ -688,8 +699,20 @@ func (a *App) requestCheck(ctx context.Context, q Querier, b *rqBranch, userID i
 		}
 		in.Title = ""
 		return sp, det, nil
+	case "swap":
+		if err := checkSwap(ctx, q, b, userID, in.Swap, now, skip); err != nil {
+			return nil, det, err
+		}
+		det.Swap = in.Swap
+		in.Title = ""
+	case "overtime":
+		if err := checkOvertime(ctx, q, b, in.Overtime, now); err != nil {
+			return nil, det, err
+		}
+		det.Overtime = in.Overtime
+		in.Title = ""
 	default:
-		return nil, det, ErrValidation("kind is leave, punch or other")
+		return nil, det, ErrValidation("kind is leave, punch, swap, overtime or other")
 	}
 	return nil, det, nil
 }
@@ -735,6 +758,9 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 	if k, ok := s.Kinds[in.Kind]; ok && !k.On && !filing {
 		return nil, errRqKindOff
 	}
+	if filing && in.Kind == "swap" {
+		return nil, ErrValidation("a manager changes the rota itself, not by a swap")
+	}
 	if err := ensureLeaveTypes(ctx, a.DB, b); err != nil {
 		return nil, err
 	}
@@ -754,13 +780,21 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 			return err
 		}
 		approver := s.Kinds[in.Kind].Approver
+		if approver == "none" {
+			approver = "any"
+		}
+		// a swap or a shift given to someone waits for that person first
+		status := "pending"
+		if det.Swap != nil && det.Swap.PeerID != nil {
+			status = "peer"
+		}
 		var filedBy *int64
 		if filing {
 			filedBy = &u.ID
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO staff_requests (merchant_id, branch_id, kind, no, user_id, status, approver, title, body,
 				detail, filed_by, submitted_at, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$12) RETURNING id`,
-			b.merchantID, b.id, in.Kind, no, who, "pending", approver, in.Title, in.Body, det, filedBy, now).Scan(&id); err != nil {
+			b.merchantID, b.id, in.Kind, no, who, status, approver, in.Title, in.Body, det, filedBy, now).Scan(&id); err != nil {
 			return err
 		}
 		if sp != nil {
@@ -775,6 +809,9 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 		if !filing {
 			if err := addStep(ctx, tx, id, &u.ID, "submit", ""); err != nil {
 				return err
+			}
+			if status == "peer" {
+				return pushRequest(ctx, tx, []int64{*det.Swap.PeerID}, r, "sys.push.rq.peer_ask", u.DisplayName, "", false)
 			}
 			approvers, err := requestApprovers(ctx, tx, b.id, who, approver == "owner")
 			if err != nil {
@@ -818,6 +855,14 @@ func (a *App) approve(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 				VALUES ($1,$2,$3,'use',$4,$5,$6)`, r.merchantID, r.userID, l.typeID, -l.amount, r.id, by.ID); err != nil {
 				return err
 			}
+		}
+	case "swap":
+		if err := applySwap(ctx, tx, b, r, now); err != nil {
+			return err
+		}
+	case "overtime":
+		if err := applyOvertime(ctx, tx, b, r, by); err != nil {
+			return err
 		}
 	case "punch":
 		look, err := punchLook(ctx, tx, b, r, now)
@@ -953,7 +998,8 @@ func (a *App) RequestOf(ctx context.Context, u *User, id int64, lang string, now
 	}
 	mine := r.userID == u.ID
 	boss := mayBoxRequests(u, r.branchID) == nil
-	if !mine && !boss {
+	asked := r.detail.Swap != nil && r.detail.Swap.PeerID != nil && *r.detail.Swap.PeerID == u.ID
+	if !mine && !boss && !asked {
 		return nil, ErrNotFound
 	}
 	list, err := a.viewRequests(ctx, a.DB, u, []*requestRow{r}, lang, now, true)
@@ -983,6 +1029,14 @@ func (a *App) viewRequests(ctx context.Context, q Querier, u *User, rows []*requ
 		}
 		if r.detail.CoverID != nil {
 			users = append(users, *r.detail.CoverID)
+		}
+		if sw := r.detail.Swap; sw != nil {
+			if sw.PeerID != nil {
+				users = append(users, *sw.PeerID)
+			}
+			if sw.To != 0 {
+				users = append(users, sw.To)
+			}
 		}
 		if branches[r.branchID] == nil {
 			b, err := loadRqBranch(ctx, q, r.branchID)
@@ -1083,6 +1137,18 @@ func (a *App) viewRequests(ctx context.Context, q Querier, u *User, rows []*requ
 			x.Revoke = &RevokeAsk{AskedAt: *r.revokeAsked, From: r.revokeFrom, Note: r.revokeNote}
 		}
 		x.Punch = r.detail.Punch
+		x.Overtime = r.detail.Overtime
+		if sw := r.detail.Swap; sw != nil {
+			v := &SwapView{SwapAsk: *sw}
+			if sw.PeerID != nil {
+				v.PeerName = names[*sw.PeerID]
+				v.CanAnswer = r.status == "peer" && *sw.PeerID == u.ID
+			}
+			if sw.To != 0 {
+				v.ToName = names[sw.To]
+			}
+			x.Swap, x.CanAnswer = v, v.CanAnswer
+		}
 		if l := leaves[r.id]; l != nil {
 			t := types[l.typeID]
 			rl := &RequestLeave{TypeID: l.typeID, Unit: l.unit, Half: l.half, From: l.first, To: l.last, StartsAt: l.starts, EndsAt: l.ends,
@@ -1100,7 +1166,7 @@ func (a *App) viewRequests(ctx context.Context, q Querier, u *User, rows []*requ
 		}
 		ended := x.Leave != nil && !x.Leave.EndsAt.After(now)
 		x.CanDecide = mayDecide(u, r, rr[0]) && (r.status == "pending" || (r.status == "approved" && r.kind == "leave" && !ended))
-		x.CanWithdraw = x.Mine && (r.status == "pending" || r.status == "returned")
+		x.CanWithdraw = x.Mine && (r.status == "pending" || r.status == "returned" || r.status == "peer")
 		x.CanEdit = x.Mine && r.status == "returned"
 		x.CanRevoke = x.Mine && r.status == "approved" && r.kind == "leave" && !ended && r.revokeAsked == nil
 		x.CanFile = x.Mine && (r.status == "pending" || r.status == "returned" || r.status == "approved") && x.FileCount < rqFilesMax
@@ -1454,8 +1520,10 @@ func (a *App) RequestBadge(ctx context.Context, u *User, branchID int64) (int, e
 
 // MyRequests is the "申请" block of the workbench's Me tab.
 type MyRequests struct {
-	Kinds     []string        `json:"kinds"`
-	Items     []*StaffRequest `json:"items"`
+	Kinds []string        `json:"kinds"`
+	Items []*StaffRequest `json:"items"`
+	// Asks: swaps and shifts colleagues ask the person to say yes to (§6.7)
+	Asks      []*StaffRequest `json:"asks"`
 	Open      int             `json:"open"`
 	Todo      int             `json:"todo"`
 	OnLeave   *LeaveNow       `json:"on_leave"`
@@ -1502,12 +1570,24 @@ func (a *App) MyRequestsOf(ctx context.Context, u *User, branchID int64, lang st
 	}
 	for _, x := range out.Items {
 		switch {
-		case x.Status == "pending":
+		case x.Status == "pending" || x.Status == "peer":
 			out.Open++
 		case x.Status == "returned":
 			out.Todo++
 		}
 	}
+	list, err = a.DB.Query(ctx, `SELECT `+requestCols+` FROM staff_requests r WHERE r.branch_id=$1 AND r.status='peer'
+		AND (r.detail->'swap'->>'peer_id')::bigint = $2 ORDER BY r.submitted_at, r.id`, branchID, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if rows, err = pgx.CollectRows(list, func(r pgx.CollectableRow) (*requestRow, error) { return scanRequestRow(r) }); err != nil {
+		return nil, err
+	}
+	if out.Asks, err = a.viewRequests(ctx, a.DB, u, rows, lang, now, false); err != nil {
+		return nil, err
+	}
+	out.Todo += len(out.Asks)
 	if out.OnLeave, err = myLeaveNow(ctx, a.DB, b, u.ID, now); err != nil {
 		return nil, err
 	}
@@ -1604,7 +1684,7 @@ func (a *App) WithdrawRequest(ctx context.Context, u *User, id int64, now time.T
 		if err != nil {
 			return err
 		}
-		if r.status != "pending" && r.status != "returned" {
+		if r.status != "pending" && r.status != "returned" && r.status != "peer" {
 			return ErrInvalidState("a decided request cannot be taken back; ask to call it off")
 		}
 		was := r.status

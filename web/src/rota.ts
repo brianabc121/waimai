@@ -21,16 +21,17 @@ export interface RotaLeave {
 export interface RotaClash { who: string; day: string; start: number; store: string }
 export interface RotaWeek {
   monday: string; days: string[]; today: string; made: boolean; people: RotaPerson[]; groups: RotaGroup[]; shifts: RotaShift[]
-  leaves: RotaLeave[]; short: RotaShort[]; clashes: RotaClash[]; choices: RotaChoice[]; mins: RotaMin[]; hours_max: number
+  leaves: RotaLeave[]; short: RotaShort[]; clashes: RotaClash[]; choices: RotaChoice[]; mins: RotaMin[]; hours_max: number; grace: number
   published_at: string | null; published_by: string; changes: number; changed_cells: string[]; asks: RotaLeave[]
   has_template: boolean; service: boolean
 }
 export interface RotaTemplate { people: RotaPerson[]; groups: RotaGroup[]; week: Record<string, RotaSpan[][]>; choices: RotaChoice[] }
-export interface MyRotaShift { day: string; start: number; end: number; label: string; post: string }
+// id: the shift on the rota now (0: changed since sent); ask: the person's request about it
+export interface MyRotaShift { id: number; day: string; start: number; end: number; label: string; post: string; ask?: string }
 export interface MyRotaPerson { who: string; name: string; group: string; shifts: MyRotaShift[] }
 export interface MyRota {
   monday: string; days: string[]; today: string; published: boolean; published_at: string | null; mine: MyRotaShift[]; hours: number
-  people: MyRotaPerson[]; groups: RotaGroup[]; open: MyRotaShift[]; leaves: RotaLeave[]; uses: boolean
+  people: MyRotaPerson[]; groups: RotaGroup[]; open: MyRotaShift[]; leaves: RotaLeave[]; uses: boolean; swaps: boolean
 }
 // a leave's shift and what the approver does with it (§6.4)
 export interface LeaveCandidate { who: string; name: string; hours: number; over: boolean }
@@ -88,4 +89,16 @@ export function rotaError(e: unknown): string {
   const err = e as { code?: string; message?: string }
   const k = 'ro.e.' + (err.code ?? '')
   return has(k) ? t(k) : err.message ?? String(e)
+}
+
+// What the work summaries add per person (§6.5, §6.9): days of leave in the
+// period and the times late, early, absent; only the ones that happened.
+export interface StaffTally { leave_days: number; late: number; early: number; absent: number }
+export function tallyText(x: StaffTally): string {
+  const parts: string[] = []
+  if (x.leave_days) parts.push(t('ro.tally.leave', { n: Math.round(x.leave_days * 10) / 10 }))
+  if (x.late) parts.push(t('ro.tally.late', { n: x.late }))
+  if (x.early) parts.push(t('ro.tally.early', { n: x.early }))
+  if (x.absent) parts.push(t('ro.tally.absent', { n: x.absent }))
+  return parts.join(' · ')
 }

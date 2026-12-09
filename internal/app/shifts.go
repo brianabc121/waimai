@@ -293,6 +293,10 @@ type Attendance struct {
 	Shifts     []Shift           `json:"shifts"`
 	// Leaves is the approved leave in the period (docs/STAFF_REQUEST_DESIGN.md §6.5)
 	Leaves []AttendanceLeave `json:"leaves"`
+	// Plans: the shifts of the rota as sent, each marked late, early or
+	// absent (§6.9); Grace: the minutes not marked
+	Plans []AttendancePlan `json:"plans"`
+	Grace int              `json:"grace"`
 }
 
 // dayRange turns two calendar days in the store's time zone into instants:
@@ -414,6 +418,11 @@ func (a *App) Attendance(ctx context.Context, branchID int64, from, to string) (
 	if out.Leaves, err = attendanceLeaves(ctx, a.DB, branchID, start, end); err != nil {
 		return nil, err
 	}
+	rc, err := attendanceAgainstRota(ctx, a.DB, branchID, loc, start, end, now)
+	if err != nil {
+		return nil, err
+	}
+	out.Plans, out.Grace = rc.plans, rc.grace
 	return out, nil
 }
 

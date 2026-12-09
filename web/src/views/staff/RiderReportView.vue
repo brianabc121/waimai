@@ -13,8 +13,10 @@ import { clock, hm, weekday } from './time'
 import { km, signedKm, type Trip, tripState } from './trips'
 import './strings'
 import './report.css'
+import { tallyText, type StaffTally } from '../../rota'
+import '../rota/strings'
 
-interface Line { id: number; display_name: string; username: string; gone: boolean; shift_minutes: number; trips: number; orders: number
+interface Line extends StaffTally { id: number; display_name: string; username: string; gone: boolean; shift_minutes: number; trips: number; orders: number
   delivered: number; failed: number; actual_m: number; no_track: number; compare_m: number; compared_actual_m: number; detours: number
   gaps: number; cash: number; on_trip: boolean }
 interface Report { timezone: string; currency: string; detour_percent: number; detour_meters: number; store_set: boolean; road_routes: boolean; riders: Line[] }
@@ -97,7 +99,7 @@ const dayText = (d: string) => `${d.slice(5)} ${t('weekday.' + weekday(d))}`
         <table class="data rrtable" data-testid="rr-riders">
           <thead><tr><th>{{ t('rr.c.rider') }}</th><th class="num">{{ t('rr.c.shift') }}</th><th class="num">{{ t('rr.c.trips') }}</th><th class="num">{{ t('rr.c.delivered') }}</th>
             <th class="num">{{ t('rr.c.failed') }}</th><th class="num">{{ t('rr.c.per_trip') }}</th><th class="num">{{ t('rr.c.actual') }}</th>
-            <th class="num">{{ t('rr.c.planned') }}</th><th class="num">{{ t('rr.c.over') }}</th><th class="num">{{ t('rr.c.cash') }}</th></tr></thead>
+            <th class="num">{{ t('rr.c.planned') }}</th><th class="num">{{ t('rr.c.over') }}</th><th class="num">{{ t('rr.c.cash') }}</th><th>{{ t('ro.tally.col') }}</th></tr></thead>
           <tbody>
             <tr v-for="l in report.riders" :key="l.id" :class="{ on: l.id === who }" :data-rider="l.username" @click="who = l.id">
               <td><b>{{ l.display_name }}</b> <span v-if="l.on_trip" class="tag brand">{{ t('rr.on_trip') }}</span><span v-if="l.gone" class="tag">{{ t('kr.gone') }}</span></td>
@@ -108,12 +110,13 @@ const dayText = (d: string) => `${d.slice(5)} ${t('weekday.' + weekday(d))}`
               <td class="num" data-col="planned">{{ l.compare_m ? km(l.compare_m) : '—' }}</td>
               <td class="num" data-col="over" :class="{ warnt: l.detours }">{{ pctText(overPct(l.compared_actual_m, l.compare_m)) }}<span v-if="l.detours" class="sub"> {{ t('rr.detours', { n: l.detours }) }}</span></td>
               <td class="num">{{ l.cash ? money(l.cash, report.currency) : '—' }}</td>
+              <td data-col="tally" :class="{ warnt: l.late || l.early || l.absent }">{{ tallyText(l) || '—' }}</td>
             </tr>
             <tr v-if="report.riders.length > 1" class="sumrow" data-testid="rr-total">
               <td>{{ t('rr.total') }}</td><td class="num">{{ hm(total.shift) }}</td><td class="num">{{ total.trips }}</td><td class="num">{{ total.delivered }}</td>
               <td class="num">{{ total.failed }}</td><td class="num">{{ perTrip(total.orders, total.trips) }}</td><td class="num">{{ km(total.actual) }}</td>
               <td class="num">{{ total.compare ? km(total.compare) : '—' }}</td><td class="num">{{ pctText(overPct(total.compared, total.compare)) }}</td>
-              <td class="num">{{ total.cash ? money(total.cash, report.currency) : '—' }}</td>
+              <td class="num">{{ total.cash ? money(total.cash, report.currency) : '—' }}</td><td></td>
             </tr>
           </tbody>
         </table>
