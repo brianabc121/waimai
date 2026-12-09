@@ -1389,7 +1389,7 @@ func (a *App) AddToService(ctx context.Context, orderID int64, in ServiceAddInpu
 		if err != nil {
 			return err
 		}
-		if err := stockSell(ctx, tx, batchID, actor); err != nil {
+		if err := stockSell(ctx, tx, batchID, actor, false); err != nil {
 			return err
 		}
 		if bk != nil && bk.home {

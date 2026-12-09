@@ -7,11 +7,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
-import { bookText, finePrice, MOVE_KINDS, qtyText, stockError, type InventorySettings, type StockDoc, type StockItem, type StockMove,
+import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type InventorySettings, type StockDoc, type StockItem, type StockMove,
   type StockOverview } from '../../stock'
 import StockItemForm from './StockItemForm.vue'
 import ReceiveForm from './ReceiveForm.vue'
 import '../../officeStrings'
+import '../../stockForce'
 
 const props = defineProps<{ tab?: 'home' | 'receive' | 'moves' | 'settings' }>()
 const bid = session.branchId!
@@ -34,7 +35,9 @@ onMounted(load)
 watch(tab, () => { notice.value = ''; if (tab.value === 'receive') void loadDocs(); if (tab.value === 'moves') void loadMoves(true) }, { immediate: true })
 
 // ---- overview ----
-const filter = ref<'all' | 'low' | 'out' | 'negative'>('all')
+// a reminder opens the list filtered (?filter=low)
+const FILTERS = ['all', 'low', 'out', 'negative'] as const
+const filter = ref<(typeof FILTERS)[number]>(FILTERS.find(x => x === route.query.filter) ?? 'all')
 const cat = ref(0)
 const q = ref('')
 const items = computed(() => (ov.value?.items ?? []).filter(x => {
@@ -89,10 +92,20 @@ const signed = (m: StockMove) => (m.qty > 0 ? '+' : '') + qtyText(m.qty, m.unit)
 function movesOf(x: StockItem) { mvItem.value = x.id; void router.push('/merchant/stock/moves') }
 
 // ---- settings ----
-const set = ref<InventorySettings>({ enabled: false, left_hint: 5 })
-watch(() => ov.value?.settings, s => { if (s) set.value = { ...s } }, { immediate: true })
+const set = ref<InventorySettings>({ enabled: false, left_hint: 5, takeout_extras: [] })
+// what every takeout order takes once (a bag, a set of cutlery), §5.4
+const extras = ref<{ stock_item_id: number; qty: string }[]>([])
+watch(() => ov.value?.settings, s => {
+  if (!s) return
+  set.value = { ...s }
+  extras.value = (s.takeout_extras ?? []).map(x => ({ stock_item_id: x.stock_item_id, qty: qtyNum(x.qty) }))
+}, { immediate: true })
+const extraPicks = computed(() => (ov.value?.items ?? []).filter(x => !x.for_item))
+const unitOf = (id: number) => ov.value?.items.find(x => x.id === id)?.unit ?? ''
 async function saveSettings() {
-  try { await put(`${base}/stock/settings`, set.value); notice.value = t('kc.set.saved'); await load() } catch (e) { error.value = stockError(e) }
+  const body = { ...set.value, takeout_extras: extras.value.filter(x => x.stock_item_id && Number(x.qty) > 0)
+    .map(x => ({ stock_item_id: x.stock_item_id, qty: toMilli(x.qty) })) }
+  try { await put(`${base}/stock/settings`, body); notice.value = t('kc.set.saved'); await load() } catch (e) { error.value = stockError(e) }
 }
 const newCat = ref('')
 const newPlace = ref('')
@@ -235,7 +248,9 @@ async function drop(kind: 'categories' | 'places', id: number) {
                 <td class="right" :class="{ neg: m.qty < 0 }" :data-label="t('kc.col.qty')" data-testid="move-qty">{{ m.kind === 'cost_adjust' ? '' : signed(m) }}</td>
                 <td v-if="ov?.can_cost" class="right" :data-label="t('kc.col.amount')">{{ m.amount != null ? money(m.amount, cur) : '' }}</td>
                 <td :data-label="t('kc.col.ref')"><span v-if="m.order_no" class="ox-code">{{ m.order_no }}</span><span v-else-if="m.doc_no" class="ox-code">{{ m.doc_no }}</span>
-                  <span v-if="m.note && !m.doc_no" class="small muted"> {{ m.note }}</span></td>
+                  <span v-if="m.note === 'takeout'" class="small muted"> {{ t('kc.mv.takeout') }}</span>
+                  <span v-else-if="m.note && !m.doc_no" class="small muted"> {{ m.note }}</span>
+                  <span v-if="m.forced" class="tag forced" data-testid="move-forced">{{ t('kc.force.on') }}</span></td>
                 <td :data-label="t('kc.col.by')">{{ m.by }}</td>
               </tr>
               <tr v-if="!moves.length"><td colspan="7" class="ox-empty">{{ t('kc.mv.none') }}</td></tr>
@@ -253,6 +268,20 @@ async function drop(kind: 'categories' | 'places', id: number) {
           <label class="field"><span>{{ t('kc.set.hint') }}</span>
             <input v-model.number="set.left_hint" type="number" min="0" max="99" :disabled="!manage" data-testid="stock-set-hint" />
             <small class="muted">{{ t('kc.set.hint_n', { n: set.left_hint }) }}</small></label>
+          <fieldset class="xbox" data-testid="stock-set-extras">
+            <legend>{{ t('kc.set.extras') }}</legend>
+            <small class="muted">{{ t('kc.set.extras_hint') }}</small>
+            <div v-for="(x, i) in extras" :key="i" class="row xrow" data-testid="stock-extra">
+              <select v-model="x.stock_item_id" class="grow" :disabled="!manage" data-testid="stock-extra-item">
+                <option :value="0" disabled>{{ t('kc.it.pick') }}</option>
+                <option v-for="o in extraPicks" :key="o.id" :value="o.id">{{ o.name }}</option></select>
+              <input v-model="x.qty" type="number" min="0" step="any" :disabled="!manage" :aria-label="t('kc.rc.qty')" data-testid="stock-extra-qty" />
+              <span>{{ unitOf(x.stock_item_id) }}</span>
+              <button v-if="manage" type="button" class="btn small danger" :aria-label="t('delete')" @click="extras.splice(i, 1)">×</button>
+            </div>
+            <button v-if="manage && extras.length < 10" type="button" class="btn small" data-testid="stock-extra-add"
+              @click="extras.push({ stock_item_id: 0, qty: '1' })">＋ {{ t('kc.set.extras_add') }}</button>
+          </fieldset>
           <div v-if="manage"><button class="btn primary" data-testid="stock-set-save" @click="saveSettings">{{ t('save') }}</button></div>
         </section>
         <section class="ox-panel stack" data-testid="stock-cats">
@@ -283,6 +312,12 @@ async function drop(kind: 'categories' | 'places', id: number) {
 </template>
 
 <style scoped>
+.xbox { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; display: grid; gap: 8px; margin: 0; }
+.xbox legend { font-weight: 600; padding: 0 4px; }
+.xbox > .btn { justify-self: start; }
+.xrow { gap: 6px; align-items: center; }
+.xrow input { width: 90px; }
+.tag.forced { margin-left: 4px; font-size: 12px; padding: 0 6px; border-radius: 4px; background: #fdecea; color: #b3261e; }
 .stockpage .ox-stats { margin-bottom: 14px; }
 .offbox { margin-bottom: 14px; display: grid; gap: 6px; justify-items: start; }
 .offbox p { margin: 0; }

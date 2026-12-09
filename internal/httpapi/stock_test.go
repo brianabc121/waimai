@@ -73,3 +73,37 @@ func TestStockOverHTTP(t *testing.T) {
 		t.Fatalf("the item's stock: %v", tab)
 	}
 }
+
+// 仍然卖 over HTTP (docs/INVENTORY_DESIGN.md §7.3): selling what sold out by
+// its stock anyway takes the permission to set items sold out.
+func TestStockForceOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "PUT", fmt.Sprintf("%s/items/%d/stock", base, f.itemID), map[string]any{"mode": "count", "qty": 1})
+	quote := func(force bool) map[string]any {
+		return map[string]any{"service_type": "pickup", "force_stock": force,
+			"items": []any{map[string]any{"item_id": f.itemID, "qty": 2}}}
+	}
+	desk := login(t, f.cashier)
+	desk.want(409, "ITEM_UNAVAILABLE", "POST", base+"/staff-quotes", quote(false))
+	q := desk.want(200, "", "POST", base+"/staff-quotes", quote(true))
+	if q["total"] == nil && q["totals"] == nil {
+		t.Fatalf("sold anyway, a quote: %v", q)
+	}
+	// without 设置售罄 the order taker cannot
+	tb := owner.want(200, "", "GET", base+"/role-perms", nil)
+	cashier := []string{}
+	for _, p := range tb["cashier"].([]any) {
+		if p != "menu.soldout" {
+			cashier = append(cashier, p.(string))
+		}
+	}
+	owner.want(200, "", "PUT", base+"/role-perms", map[string]any{"cashier": cashier, "manager": tb["manager"]})
+	desk = login(t, f.cashier)
+	desk.want(403, "FORBIDDEN", "POST", base+"/staff-quotes", quote(true))
+	desk.want(403, "FORBIDDEN", "POST", base+"/staff-orders", map[string]any{"service_type": "pickup", "force_stock": true,
+		"member": map[string]any{"phone": "+639171230001", "source": "wechat"},
+		"items":  []any{map[string]any{"item_id": f.itemID, "qty": 2}}}, "Idempotency-Key", uniq("kc"))
+}

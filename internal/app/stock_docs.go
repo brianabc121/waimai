@@ -311,6 +311,8 @@ type StockMoveRow struct {
 	DocNo       string    `json:"doc_no,omitempty"`
 	By          string    `json:"by"`
 	Note        string    `json:"note"`
+	// Forced: sold past an empty book of a 卖完就停 item (仍然卖, by By)
+	Forced bool `json:"forced,omitempty"`
 }
 
 // StockMoveFilter picks moves: a stock item, a kind, before a move (pages).
@@ -327,7 +329,7 @@ func (a *App) StockMoves(ctx context.Context, u *User, branchID int64, f StockMo
 	}
 	costs := canCost(u, branchID)
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.created_at, m.kind, m.stock_item_id, s.name, s.unit, m.qty, m.amount, m.order_id,
-		COALESCE(o.public_no, ''), m.doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0), COALESCE(u.display_name, ''), m.note
+		COALESCE(o.public_no, ''), m.doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0), COALESCE(u.display_name, ''), m.note, m.forced
 		FROM stock_moves m JOIN stock_items s ON s.id = m.stock_item_id
 		LEFT JOIN orders o ON o.id = m.order_id LEFT JOIN stock_docs d ON d.id = m.doc_id LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.branch_id=$1 AND ($2 = 0 OR m.stock_item_id=$2) AND ($3 = '' OR m.kind=$3) AND ($4 = 0 OR m.id < $4)
@@ -341,7 +343,7 @@ func (a *App) StockMoves(ctx context.Context, u *User, branchID int64, f StockMo
 		var dkind string
 		var seq int
 		if err := r.Scan(&m.ID, &m.At, &m.Kind, &m.StockItemID, &m.Name, &m.Unit, &m.Qty, &amt, &m.OrderID, &m.OrderNo,
-			&m.DocID, &dkind, &seq, &m.By, &m.Note); err != nil {
+			&m.DocID, &dkind, &seq, &m.By, &m.Note, &m.Forced); err != nil {
 			return m, err
 		}
 		if dkind != "" {
@@ -435,13 +437,8 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 			out.SoldOut = append(out.SoldOut, StockSoldOut{ItemID: it.ID, Name: it.Name, Why: it.OutWhy, Options: opts})
 		}
 	}
-	rows, err := a.DB.Query(ctx, `SELECT DISTINCT p.name FROM branch_platforms bp JOIN delivery_platforms p ON p.id = bp.platform_id
-		WHERE bp.branch_id=$1 AND bp.enabled ORDER BY p.name`, branchID)
-	if err == nil {
-		out.Platforms, err = pgx.CollectRows(rows, pgx.RowTo[string])
-	}
-	if err != nil {
-		return nil, wrap("platforms", err)
+	if out.Platforms, err = stockPlatformNames(ctx, a.DB, branchID); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

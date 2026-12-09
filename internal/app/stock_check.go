@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/brianabc121/waimai/internal/stock"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The KC rules of docs/PRICING_CHECK.md §2.2g (docs/INVENTORY_DESIGN.md
@@ -151,6 +153,14 @@ func replayStock(ms []checkMove) (stock.Level, []string) {
 			}
 			l, adj = stock.In(l, m.qty, m.amt, false)
 			expect = adj != 0
+		case m.kind == "refill" && m.qty > 0:
+			// 今日备货: filled up at the last purchase price, or at nothing
+			// when it was never bought (§6.4)
+			if want := l.AtLast(m.qty); m.amt != want {
+				fail("KC4 move %d filled %d up at %d, the last price gives %d", m.id, m.qty, m.amt, want)
+			}
+			l, adj = stock.In(l, m.qty, m.amt, false)
+			expect = adj != 0
 		case m.kind == "sale_back":
 			// a portion that was made: back and out again as 退货损耗, the
 			// same quantity and amount (KC6)
@@ -252,6 +262,55 @@ func checkOrderStock(ctx context.Context, q Querier, orderID int64) ([]string, e
 		b, ok := backs[strings.TrimPrefix(w.idem, "waste:")]
 		if !ok || b[0] != -w.qty || b[1] != -w.amt {
 			fail("KC6 the waste of line %d (%d / %d) is not what came back", w.line, w.qty, w.amt)
+		}
+	}
+	// what the order itself took (每张外卖单另扣的东西): once for each stock
+	// item, on a takeout order; all of it back when the order closed, none
+	// of it back while it stands
+	type extra struct {
+		sales, backs   int
+		sold, back     int64
+		soldAmt, bAmt  int64
+		closed, onSite bool
+	}
+	ex := map[int64]*extra{}
+	if err := rowsEach(ctx, q, `SELECT m.stock_item_id, m.kind, m.qty, m.amount, o.acceptance_status IN ('rejected', 'cancelled'),
+		o.service_type NOT IN ('delivery', 'pickup')
+		FROM stock_moves m JOIN orders o ON o.id = m.order_id
+		WHERE m.order_id=$1 AND m.order_item_id IS NULL AND m.kind IN ('sale', 'sale_back') ORDER BY m.id`, []any{orderID},
+		func(r pgx.Rows) error {
+			var item, qty, amt int64
+			var kind string
+			var closed, onSite bool
+			if err := r.Scan(&item, &kind, &qty, &amt, &closed, &onSite); err != nil {
+				return err
+			}
+			x := ex[item]
+			if x == nil {
+				x = &extra{closed: closed, onSite: onSite}
+				ex[item] = x
+			}
+			if kind == "sale" {
+				x.sales++
+				x.sold, x.soldAmt = -qty, -amt
+			} else {
+				x.backs++
+				x.back, x.bAmt = x.back+qty, x.bAmt+amt
+			}
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	for item, x := range ex {
+		switch {
+		case x.onSite:
+			fail("KC6 order %d is not takeout but took stock item %d for itself", orderID, item)
+		case x.sales != 1:
+			fail("KC6 order %d took stock item %d for itself %d times", orderID, item, x.sales)
+		case x.closed && (x.sold != x.back || x.soldAmt != x.bAmt):
+			fail("KC6 order %d still holds %d / %d of stock item %d for itself", orderID, x.sold-x.back, x.soldAmt-x.bAmt, item)
+		case !x.closed && x.backs > 0:
+			fail("KC6 order %d gave back stock item %d it took for itself, but stands", orderID, item)
 		}
 	}
 	return bad, nil

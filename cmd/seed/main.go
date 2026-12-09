@@ -170,6 +170,8 @@ func seedStock(ctx context.Context, a *app.App, bid int64, tpls map[string]int64
 	cupL := mk("pack", "杯子 · 大", "pc", pack, nil, 0)
 	lid := mk("pack", "杯盖", "pc", pack, nil, 0)
 	straw := mk("pack", "吸管", "pc", pack, nil, 0)
+	// a bag for takeout orders: the e2e sets "每张外卖单另扣" with it
+	takeBag := mk("pack", "外卖袋", "pc", pack, nil, 0)
 
 	choice := func(tpl int64, name string) int64 {
 		cs, err := a.TemplateStock(ctx, bid, tpl)
@@ -203,7 +205,7 @@ func seedStock(ctx context.Context, a *app.App, bid int64, tpls map[string]int64
 	_, err = a.PostReceipt(ctx, nil, bid, app.ReceiptInput{SupplierName: "马尼拉乳业", Lines: []app.ReceiptLineInput{
 		line(milk, 24000, 228000), line(syrup, 5000, 30000), line(tea, 2000, 160000), line(raw, 5000, 60000),
 		line(sugar, 3000, 30000), line(cupM, 500, 140000), line(cupL, 500, 160000), line(lid, 1000, 90000),
-		line(straw, 1000, 30000)}}, "seed", sys)
+		line(straw, 1000, 30000), line(takeBag, 1000, 15000)}}, "seed", sys)
 	must(err)
 }
 
