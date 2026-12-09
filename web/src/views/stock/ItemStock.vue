@@ -12,10 +12,10 @@ const props = defineProps<{ base: string; itemId: number; cur: string }>()
 
 const tab = ref<(ItemStockTab & { items: Pick[] }) | null>(null)
 const error = ref('')
-const f = reactive({ mode: '' as '' | 'count' | 'recipe', have: '', haveTouched: false,
+const f = reactive({ mode: '' as '' | 'count' | 'recipe', have: '', haveTouched: false, refill: '',
   rows: [] as { stock_item_id: number; spec_id: number | null; qty: string; only: Channel }[] })
 let was = ''
-const snap = () => JSON.stringify({ m: f.mode, r: f.rows, h: f.haveTouched ? f.have : null })
+const snap = () => JSON.stringify({ m: f.mode, r: f.rows, h: f.haveTouched ? f.have : null, f: f.refill })
 
 async function load() {
   try {
@@ -24,6 +24,7 @@ async function load() {
     f.mode = v.mode
     f.have = v.mode === 'count' ? qtyNum(v.qty) : ''
     f.haveTouched = false
+    f.refill = v.mode === 'count' && v.refill_to != null ? qtyNum(v.refill_to) : ''
     f.rows = v.lines.map(l => ({ stock_item_id: l.stock_item_id, spec_id: l.spec_id, qty: qtyNum(l.qty), only: l.only }))
     was = snap()
     error.value = ''
@@ -46,6 +47,8 @@ async function save(): Promise<boolean> {
   const body = {
     mode: f.mode,
     qty: f.mode === 'count' && (f.haveTouched || tab.value.mode !== 'count') && f.have !== '' ? Math.max(0, Math.floor(Number(f.have))) : null,
+    // 每天开店前自动补到 N 份 (今日限量, §6.4)
+    refill_to: f.mode === 'count' && f.refill !== '' ? Math.max(0, Math.floor(Number(f.refill))) : null,
     lines: f.mode === 'recipe' ? f.rows.filter(r => r.stock_item_id && Number(r.qty) > 0)
       .map(r => ({ stock_item_id: r.stock_item_id, spec_id: r.spec_id, qty: toMilli(r.qty), yield_pct: null, only: r.only })) : [],
   }
@@ -71,6 +74,9 @@ defineExpose({ save })
         <div class="small muted">{{ t('kc.us.count_hint') }}</div>
         <label class="field"><span>{{ t('kc.us.have') }}</span>
           <input v-model="f.have" type="number" min="0" step="1" data-testid="item-stock-have" @input="f.haveTouched = true" /></label>
+        <label class="field"><span>{{ t('kc.us.refill') }}</span>
+          <input v-model="f.refill" type="number" min="0" step="1" :placeholder="t('kc.us.refill_ph')" data-testid="item-stock-refill" />
+          <small class="muted">{{ t('kc.us.refill_hint') }}</small></label>
       </template>
 
       <template v-else-if="f.mode === 'recipe'">

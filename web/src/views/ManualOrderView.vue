@@ -10,6 +10,7 @@ import { ApiError, get, post, put } from '../api'
 import { latest, stableKey } from '../retry'
 import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { can, currentRole, session } from '../session'
+import '../stockForce'
 import { dialOf, e164, localDigits, splitPhone } from '../dial'
 import type { AddonQuote, AddressHint, Adjust, DinePresets, Item, OptionGroup, Order, PayOptions, Quote, Storefront, StoreMember, Totals, Zone } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
@@ -135,6 +136,18 @@ const groupCount = (l: Line, g: OptionGroup) => g.options.reduce((s, o) => s + (
 const count = computed(() => lines.value.reduce((s, l) => s + l.qty, 0))
 const subtotal = computed(() => lines.value.reduce((s, l) => s + unit(l) * l.qty, 0))
 
+// 仍然卖 (docs/INVENTORY_DESIGN.md §7.3): something sold out by its stock is
+// sold anyway on this order, by those who may set items sold out
+const force = ref(false)
+const mayForce = (x: { sold_out?: boolean; auto_out?: boolean }) => !!x.sold_out && !!x.auto_out && can('menu.soldout')
+function forceOK(x: { name: string; name_en?: string; sold_out?: boolean; auto_out?: boolean }): boolean {
+  if (!x.sold_out) return true
+  if (!mayForce(x) || !confirm(t('kc.force.ask', { name: mn(x) }))) return false
+  force.value = true
+  return true
+}
+watch(() => lines.value.length, n => { if (!n) force.value = false })
+
 function addLine(item: Item, picks: Record<number, number> = {}) {
   const l: Line = { key: nextKey++, item, qty: 1, picks, note: '', tags: [] }
   lines.value.push(l)
@@ -230,7 +243,7 @@ function pickKey(e: KeyboardEvent) {
   else if (e.key === 'Escape') pickOpen.value = false
 }
 function choose(it: Item) {
-  if (it.sold_out) return
+  if (!forceOK(it)) return
   pickQ.value = ''; pickOpen.value = false
   if (it.groups.some(g => isSpec(g) || g.min_select > 0)) { openSpec(it); return }
   addLine(it)
@@ -250,6 +263,8 @@ function openSpec(it: Item) {
 }
 function specToggle(g: OptionGroup, id: number) {
   const p = spec.value!.picks
+  const o = g.options.find(x => x.id === id)
+  if (o && !p[id] && !forceOK(o)) return
   if (isSpec(g)) { for (const o of g.options) delete p[o.id]; p[id] = 1; return }
   if (p[id]) delete p[id]
   else if (g.options.reduce((s, o) => s + (p[o.id] ? 1 : 0), 0) < g.max_select) p[id] = 1
@@ -789,6 +804,7 @@ const orderBody = () => ({
   scheduled_for: when.value || null, delivery_fee: service.value === 'delivery' ? feeOverride.value : null,
   note: orderNote.value, note_tag_ids: orderTags.value, staff_note: staffNote.value, accept: accept.value,
   adjust: adjust.value, pay: payChannel.value ? { type: 'online', channel_id: payChannel.value } : null,
+  force_stock: force.value,
 })
 
 // ---------- discount at checkout, paid online (docs/CHECKOUT_DISCOUNT_DESIGN.md §5, §6.2) ----------
@@ -827,7 +843,7 @@ const adjLabel = computed(() => {
 let quoteTimer = 0, quoteSeq = 0
 // what the amounts on screen were worked out for: placing checks against a
 // quote of what is on screen now, never one for an earlier cart (J8)
-const quoteInputs = () => JSON.stringify([brandPick.value, orderBody().items, service.value, zoneId.value, f.lat, f.lng, feeOverride.value, when.value, phoneE164.value, roundTags.value, adjust.value])
+const quoteInputs = () => JSON.stringify([brandPick.value, orderBody().items, service.value, zoneId.value, f.lat, f.lng, feeOverride.value, when.value, phoneE164.value, roundTags.value, adjust.value, force.value])
 let quotedFor = ''
 watch(quoteInputs, () => {
   clearTimeout(quoteTimer)
@@ -850,7 +866,7 @@ async function requote() {
 async function requoteAddon(seq: number, key: string) {
   if (!lines.value.length) { aq.value = null; quoteError.value = ''; return }
   try {
-    const q = await post<AddonQuote>(`/merchant/orders/${appendId}/append/quote`, { items: orderBody().items, round_tags: roundTags.value })
+    const q = await post<AddonQuote>(`/merchant/orders/${appendId}/append/quote`, { items: orderBody().items, round_tags: roundTags.value, force_stock: force.value })
     if (seq === quoteSeq) { aq.value = q; quoteError.value = ''; quotedFor = key }
   } catch (e) {
     if (seq !== quoteSeq) return
@@ -970,14 +986,23 @@ async function place() {
     done.value = { order: r.order, token: r.access_token, text }
     await copy(text)
     void loadRecent()
-  } catch (e) { error.value = errText(e) } finally { placing.value = false }
+  } catch (e) {
+    if (forceAgain(e)) { placing.value = false; return place() }
+    error.value = errText(e)
+  } finally { placing.value = false }
+}
+// something just sold out by its stock: sold anyway, asked once
+function forceAgain(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.code !== 'ITEM_UNAVAILABLE' || force.value || !can('menu.soldout') || !confirm(t('kc.force.again'))) return false
+  force.value = true
+  return true
 }
 const doneSeq = ref(0)
 async function placeAddon() {
   placing.value = true
   try {
     if (!await freshQuote()) return
-    const body = { items: orderBody().items, round_tags: roundTags.value, expected_total: aq.value!.after.total }
+    const body = { items: orderBody().items, round_tags: roundTags.value, expected_total: aq.value!.after.total, force_stock: force.value }
     const r = await post<{ order: Order; seq: number; access_token: string }>(`/merchant/orders/${appendId}/append`,
       body, { 'Idempotency-Key': addonKeys.for(body) })
     addonKeys.done()
@@ -989,6 +1014,7 @@ async function placeAddon() {
     lines.value = []; aq.value = null; roundTags.value = []
     await copy(text)
   } catch (e) {
+    if (forceAgain(e)) { placing.value = false; return placeAddon() }
     error.value = addonErr(e)
     if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') void requote()
     if (e instanceof ApiError && e.code === 'ADDON_CLOSED') void loadTarget()
@@ -1337,7 +1363,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
             <div v-if="pickOpen && pickQ.trim()" class="drop" style="left:80px;right:0;top:44px" data-testid="mo-pick-drop">
               <div v-for="(it, i) in hits" :key="it.id" class="it" :class="{ on: i === pickAt, off: it.sold_out }" @mousedown.prevent="choose(it)">
                 <em>{{ it.code }}</em> {{ mn(it) }}<span class="grow"></span>
-                <span v-if="it.sold_out" class="tag">{{ t('vo.sold_out') }}</span>{{ m(it.price) }}
+                <span v-if="it.sold_out" class="tag">{{ mayForce(it) ? t('kc.force.tag') : t('vo.sold_out') }}</span>{{ m(it.price) }}
               </div>
               <div v-if="!hits.length" class="it muted">{{ t('vo.no_match') }}</div>
             </div>
@@ -1346,6 +1372,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
         </div>
         <div class="confirmbar">
           <div v-if="error" class="banner bad" data-testid="mo-error">{{ error }}</div>
+          <div v-if="force" class="banner warn small" data-testid="mo-forced">{{ t('kc.force.on') }}</div>
           <label v-if="!appendId" class="row small"><input v-model="accept" type="checkbox" /> {{ t('vo.accept') }}</label>
           <button v-if="appendId" class="btn primary confirm" data-testid="ao-place" :disabled="placing || !target?.addon?.open" @click="place">
             {{ placing ? t('vo.placing') : t('ao.m.confirm', { s: m(extra) }) }}</button>
@@ -1377,8 +1404,8 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
             <div class="row between"><b>{{ mn(g) }}</b>
               <span class="muted small">{{ g.min_select ? t('vo.spec_need', { n: g.min_select }) : t('vo.spec_upto', { n: g.max_select }) }}</span></div>
             <div class="row wrap">
-              <button v-for="o in g.options" :key="o.id" class="chip" :class="{ on: spec.picks[o.id] }" :disabled="o.sold_out" @click="specToggle(g, o.id)">
-                <small v-if="o.code" class="ocode">{{ o.code }}</small>{{ mn(o) }}<template v-if="o.price_delta"> +{{ m(o.price_delta) }}</template><template v-if="o.sold_out"> · {{ t('vo.sold_out') }}</template></button>
+              <button v-for="o in g.options" :key="o.id" class="chip" :class="{ on: spec.picks[o.id] }" :disabled="o.sold_out && !mayForce(o)" @click="specToggle(g, o.id)">
+                <small v-if="o.code" class="ocode">{{ o.code }}</small>{{ mn(o) }}<template v-if="o.price_delta"> +{{ m(o.price_delta) }}</template><template v-if="o.sold_out"> · {{ mayForce(o) ? t('kc.force.tag') : t('vo.sold_out') }}</template></button>
             </div>
           </div>
         </div>

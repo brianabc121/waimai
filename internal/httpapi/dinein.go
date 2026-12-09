@@ -122,6 +122,16 @@ func (s *Server) staffBatch(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	if in.ForceStock {
+		bid, err := s.App.SessionBranch(c, id)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		if !forceStockOK(c, bid, true) {
+			return
+		}
+	}
 	bill, err := s.App.AddBatch(c, id, "staff", c.GetHeader("Idempotency-Key"), in, staffActor(c))
 	if err != nil {
 		fail(c, err)
