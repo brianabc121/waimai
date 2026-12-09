@@ -12528,5 +12528,21 @@
  "kc.err.WASTE_NO_STOCK": "Ce produit ne puise rien dans le stock",
  "kc.err.WASTE_CLOSED": "Cette déclaration a déjà été traitée ou retirée",
  "kc.err.WASTE_NOT_POSTED": "Seule une déclaration comptée peut être annulée",
- "kc.err.WASTE_TOO_LATE": "Une déclaration ne peut être annulée que pendant 7 jours"
+ "kc.err.WASTE_TOO_LATE": "Une déclaration ne peut être annulée que pendant 7 jours",
+ "dk.m.count": "Feuille d’inventaire",
+ "dk.m.receive": "Réception",
+ "dk.stock.sheet": "Feuille d’inventaire",
+ "dk.stock.any": "N’importe quelle feuille",
+ "dk.stock.sheet_ph": "Nom de la feuille, ex. « Fermeture »",
+ "dk.stock.count_hint": "Le personnel l’ouvre pour compter cette feuille, et l’élément se coche seul une fois l’inventaire remis ; chaque magasin cherche sa feuille par ce nom, et s’il n’en a pas, n’importe quel inventaire convient",
+ "dk.stock.receive_hint": "Se coche seul dès que le magasin réceptionne des marchandises (Réceptions, au back-office ou sur l’appli du personnel)",
+ "dk.stock.off_hint": "Dans un magasin sans stock activé, c’est une simple coche",
+ "dk.stock.need_daily": "Il faut le droit « Stock au quotidien » pour le faire (à cocher sur la page du personnel)",
+ "dk.w.count_sub": "Inventaire : {name} · se coche une fois remis",
+ "dk.w.receive_sub": "Se coche dès une réception",
+ "dk.w.go_count": "Compter",
+ "dk.w.go_receive": "Réceptionner",
+ "dk.w.stock_done": "Déjà fait : cocher",
+ "dk.w.no_daily": "Vous n’avez pas encore le droit « Stock au quotidien » : demandez au responsable de le cocher sur la page du personnel",
+ "dk.e.STOCK_FIRST": "Aucun inventaire remis ni réception pour l’instant : faites-le d’abord"
 }

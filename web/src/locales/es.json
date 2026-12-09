@@ -12528,5 +12528,21 @@
  "kc.err.WASTE_NO_STOCK": "Este producto no descuenta inventario",
  "kc.err.WASTE_CLOSED": "Esta baja ya se decidió o se retiró",
  "kc.err.WASTE_NOT_POSTED": "Solo se puede deshacer una baja que contó",
- "kc.err.WASTE_TOO_LATE": "Una baja solo se puede deshacer en 7 días"
+ "kc.err.WASTE_TOO_LATE": "Una baja solo se puede deshacer en 7 días",
+ "dk.m.count": "Hoja de recuento",
+ "dk.m.receive": "Entrada",
+ "dk.stock.sheet": "Hoja de recuento",
+ "dk.stock.any": "Cualquier hoja",
+ "dk.stock.sheet_ph": "Nombre de la hoja, p. ej. “Cierre”",
+ "dk.stock.count_hint": "El personal lo abre para contar esta hoja y se marca solo al entregar el recuento; cada tienda busca su hoja por este nombre y, si no la tiene, vale cualquier recuento",
+ "dk.stock.receive_hint": "Se marca solo cuando la tienda registra una entrada de mercancía (Entradas, en el panel o en la app del personal)",
+ "dk.stock.off_hint": "En una tienda sin inventario activado es una simple marca",
+ "dk.stock.need_daily": "Quien lo haga necesita el permiso “Inventario diario” (se marca en la página del personal)",
+ "dk.w.count_sub": "Recuento: {name} · se marca al entregarlo",
+ "dk.w.receive_sub": "Se marca al registrar una entrada",
+ "dk.w.go_count": "Ir a contar",
+ "dk.w.go_receive": "Ir a registrar",
+ "dk.w.stock_done": "Ya está hecho: marcar",
+ "dk.w.no_daily": "Aún no tienes el permiso “Inventario diario”: pide al encargado que lo marque en la página del personal",
+ "dk.e.STOCK_FIRST": "Aún no hay recuento entregado ni entrada registrada: hazlo primero"
 }

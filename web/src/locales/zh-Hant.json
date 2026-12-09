@@ -12528,5 +12528,21 @@
 "kc.err.WASTE_NO_STOCK":"這個商品不扣庫存",
 "kc.err.WASTE_CLOSED":"這張報損單已經批過或撤回了",
 "kc.err.WASTE_NOT_POSTED":"只有已生效的報損單能撤銷",
-"kc.err.WASTE_TOO_LATE":"報損單隻能在 7 天內撤銷"
+"kc.err.WASTE_TOO_LATE":"報損單隻能在 7 天內撤銷",
+"dk.m.count":"盤點表",
+"dk.m.receive":"收貨",
+"dk.stock.sheet":"盤點表",
+"dk.stock.any":"任意一張盤點表",
+"dk.stock.sheet_ph":"盤點表的名字，比如“收檔”",
+"dk.stock.count_hint":"員工點開就去盤這張表，交了自動打勾；每家店按名字找自己的盤點表，沒有這個名字的就哪張都算",
+"dk.stock.receive_hint":"店裡收了貨（後臺“收貨入庫”或工作臺“收貨”）就自動打勾",
+"dk.stock.off_hint":"沒開啟庫存的店，這一項就是打勾",
+"dk.stock.need_daily":"做這一項的人要有“庫存日常”許可權（在員工頁勾上）",
+"dk.w.count_sub":"盤點：{name} · 交了自動打勾",
+"dk.w.receive_sub":"收了貨自動打勾",
+"dk.w.go_count":"去盤點",
+"dk.w.go_receive":"去收貨",
+"dk.w.stock_done":"已經交了，打勾",
+"dk.w.no_daily":"你還沒有“庫存日常”許可權，請店長在員工頁勾上",
+"dk.e.STOCK_FIRST":"還沒看到交上的盤點單或收貨，先去做"
 }

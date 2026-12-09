@@ -12528,5 +12528,21 @@
  "kc.err.WASTE_NO_STOCK": "Sản phẩm này không trừ kho",
  "kc.err.WASTE_CLOSED": "Phiếu hao hụt này đã được xử lý hoặc đã rút lại",
  "kc.err.WASTE_NOT_POSTED": "Chỉ hủy được phiếu đã có hiệu lực",
- "kc.err.WASTE_TOO_LATE": "Chỉ hủy phiếu hao hụt trong vòng 7 ngày"
+ "kc.err.WASTE_TOO_LATE": "Chỉ hủy phiếu hao hụt trong vòng 7 ngày",
+ "dk.m.count": "Phiếu kiểm kê",
+ "dk.m.receive": "Nhập kho",
+ "dk.stock.sheet": "Phiếu kiểm kê",
+ "dk.stock.any": "Phiếu kiểm kê bất kỳ",
+ "dk.stock.sheet_ph": "Tên phiếu kiểm kê, vd. “Đóng cửa”",
+ "dk.stock.count_hint": "Nhân viên bấm vào để kiểm kê phiếu này, nộp xong tự đánh dấu; mỗi cửa hàng tìm phiếu của mình theo tên này, không có thì phiếu nào cũng được",
+ "dk.stock.receive_hint": "Tự đánh dấu khi cửa hàng nhập hàng (“Nhập kho” ở trang quản lý hoặc trên ứng dụng nhân viên)",
+ "dk.stock.off_hint": "Ở cửa hàng chưa bật kho, mục này chỉ là đánh dấu",
+ "dk.stock.need_daily": "Người làm mục này cần quyền “Kho hằng ngày” (đánh dấu ở trang nhân viên)",
+ "dk.w.count_sub": "Kiểm kê: {name} · nộp xong tự đánh dấu",
+ "dk.w.receive_sub": "Nhập hàng xong tự đánh dấu",
+ "dk.w.go_count": "Đi kiểm kê",
+ "dk.w.go_receive": "Đi nhập kho",
+ "dk.w.stock_done": "Đã làm rồi: đánh dấu",
+ "dk.w.no_daily": "Bạn chưa có quyền “Kho hằng ngày”, nhờ quản lý đánh dấu ở trang nhân viên",
+ "dk.e.STOCK_FIRST": "Chưa thấy phiếu kiểm kê đã nộp hay lần nhập kho nào, hãy làm trước"
 }

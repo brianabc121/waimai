@@ -715,9 +715,14 @@ func (a *App) SubmitCount(ctx context.Context, u *User, branchID, docID int64, a
 		if counted == 0 || waiting > 0 {
 			return Err(http.StatusUnprocessableEntity, "COUNT_UNFINISHED", "count the lines first")
 		}
-		_, err = tx.Exec(ctx, `UPDATE stock_docs SET status='submitted', submitted_at=now(), submitted_by=$2 WHERE id=$1`,
-			docID, moveUser(actor))
-		return err
+		var name string
+		var seq int
+		if err := tx.QueryRow(ctx, `UPDATE stock_docs SET status='submitted', submitted_at=now(), submitted_by=$2 WHERE id=$1
+			RETURNING name, seq`, docID, moveUser(actor)).Scan(&name, &seq); err != nil {
+			return err
+		}
+		// handed in: the checklist's 收档盘点 of this sheet is done
+		return tickStockMarks(ctx, tx, branchID, "count", name, docID, docNo("count", seq), actor)
 	})
 	if err != nil {
 		return nil, err

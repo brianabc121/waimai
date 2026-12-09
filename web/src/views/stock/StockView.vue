@@ -38,11 +38,19 @@ async function load() {
   try { ov.value = await get<StockOverview>(`${base}/stock`); error.value = '' } catch (e) { error.value = stockError(e) }
 }
 onMounted(load)
-watch(tab, () => {
+watch(tab, async () => {
   notice.value = ''
   if (tab.value === 'receive') void loadDocs()
   if (tab.value === 'moves') void loadMoves(true)
-  if (tab.value === 'count') void loadCounts()
+  if (tab.value === 'count') await loadCounts()
+  // from a checklist item (§27.7): count this sheet, or take goods in
+  const sheet = Number(route.query.sheet) || 0
+  if (tab.value === 'count' && sheet) {
+    const s = sheets.value.find(x => x.id === sheet)
+    if (s) { if (s.open) running.value = s.open.id; else await startCount(s) }
+  }
+  if (tab.value === 'receive' && route.query.new) receiving.value = true
+  if (sheet || route.query.new) void router.replace({ query: {} })
 }, { immediate: true })
 
 // ---- overview ----

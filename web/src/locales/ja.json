@@ -12528,5 +12528,21 @@
  "kc.err.WASTE_NO_STOCK": "この商品は在庫を引きません",
  "kc.err.WASTE_CLOSED": "この廃棄はすでに処理済みか取り下げ済みです",
  "kc.err.WASTE_NOT_POSTED": "反映済みの廃棄だけ取り消せます",
- "kc.err.WASTE_TOO_LATE": "廃棄は 7 日以内のみ取り消せます"
+ "kc.err.WASTE_TOO_LATE": "廃棄は 7 日以内のみ取り消せます",
+ "dk.m.count": "棚卸表",
+ "dk.m.receive": "入庫",
+ "dk.stock.sheet": "棚卸表",
+ "dk.stock.any": "どの棚卸表でも",
+ "dk.stock.sheet_ph": "棚卸表の名前（例：「閉店」）",
+ "dk.stock.count_hint": "スタッフが開くとこの表の棚卸に進み、提出すると自動でチェックされます。各店舗はこの名前で自店の棚卸表を探し、同じ名前がなければどの棚卸でも構いません",
+ "dk.stock.receive_hint": "店舗で入庫すると（管理画面の「入庫」またはワークベンチの「入庫」）自動でチェックされます",
+ "dk.stock.off_hint": "在庫を有効にしていない店舗では、ただのチェックです",
+ "dk.stock.need_daily": "この項目をする人には「日常の在庫」の権限が必要です（スタッフページでチェック）",
+ "dk.w.count_sub": "棚卸：{name} · 提出で自動チェック",
+ "dk.w.receive_sub": "入庫すると自動チェック",
+ "dk.w.go_count": "棚卸へ",
+ "dk.w.go_receive": "入庫へ",
+ "dk.w.stock_done": "もう済んだ：チェック",
+ "dk.w.no_daily": "「日常の在庫」の権限がまだありません。店長にスタッフページでチェックしてもらってください",
+ "dk.e.STOCK_FIRST": "提出された棚卸や入庫がまだありません。先に行ってください"
 }

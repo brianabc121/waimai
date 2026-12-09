@@ -5,7 +5,7 @@
 // counting the count sheets that are the person's (§10, blind as set), and
 // writing off (报损, §11: the person's own latest, with why one was sent
 // back). It shows to whoever may do the store's 库存日常 there, once stock is on.
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { get, post } from '../../api'
 import { t, whenText } from '../../i18n'
 import { currentRole, session } from '../../session'
@@ -14,6 +14,10 @@ import ReceiveForm from '../stock/ReceiveForm.vue'
 import CountRun from '../stock/CountRun.vue'
 import WasteForm from '../stock/WasteForm.vue'
 
+// from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
+// "count" shows the sheets, "receive" takes goods in
+const props = defineProps<{ open?: string | null }>()
+const emit = defineEmits<{ opened: [] }>()
 const bid = session.branchId!
 const base = `/work/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
@@ -55,7 +59,19 @@ async function counted(v: StockCount) {
     : t('kc.ct.r.handed', { no: v.no })
   await load()
 }
-onMounted(load)
+const card = ref<HTMLElement | null>(null)
+async function openAsked() {
+  const what = props.open
+  if (!what || !ov.value) return
+  emit('opened')
+  await nextTick()
+  card.value?.scrollIntoView({ block: 'start' })
+  if (what === 'receive') { receiving.value = true; return }
+  const s = sheets.value.find(x => what === 'count:' + x.id)
+  if (s) await startCount(s)
+}
+onMounted(async () => { await load(); await openAsked() })
+watch(() => props.open, () => openAsked())
 // the low and the out first, then by name
 const rank = (s?: string) => s === 'negative' || s === 'out' ? 0 : s === 'low' ? 1 : 2
 const found = computed(() => {
@@ -68,7 +84,7 @@ async function received(d: StockDoc) { receiving.value = false; notice.value = t
 </script>
 
 <template>
-  <div v-if="ov?.settings.enabled || error" class="card stack wstock" data-testid="work-stock">
+  <div v-if="ov?.settings.enabled || error" ref="card" class="card stack wstock" data-testid="work-stock">
     <div class="row between">
       <b>📦 {{ t('kc.wk.title') }}</b>
       <span v-if="ov" class="row btns">
