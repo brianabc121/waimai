@@ -14,6 +14,7 @@ import MyShifts from './work/MyShifts.vue'
 import MyServiceDay from './work/MyServiceDay.vue'
 import MyCommission from './work/MyCommission.vue'
 import WorkChecklist from './work/WorkChecklist.vue'
+import WorkRequests from './work/WorkRequests.vue'
 import MyLearning from './training/MyLearning.vue'
 import { get } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
@@ -43,9 +44,16 @@ watch(ids, v => { if (v.length && !v.includes(identity.value)) identity.value = 
 function become(i: Identity) { identity.value = i; localStorage.setItem(KEY.value, i); sheet.value = false; tab.value = 'tasks' }
 
 type Tab = 'tasks' | 'checklist' | 'done' | 'learn' | 'me'
-const tab = ref<Tab>(route.query.tab === 'checklist' ? 'checklist' : route.query.tab === 'learn' ? 'learn' : 'tasks')
+const tab = ref<Tab>(route.query.tab === 'checklist' ? 'checklist' : route.query.tab === 'learn' ? 'learn' : route.query.tab === 'me' ? 'me' : 'tasks')
 // "学习" holds the manuals the person may read (docs/TRAINING_DESIGN.md §8.1)
 watch(tab, (v, old) => { if (v === 'learn' || old === 'learn') router.replace({ query: v === 'learn' ? { tab: 'learn' } : {} }) })
+// a request's push opens it on "我的" (docs/STAFF_REQUEST_DESIGN.md §9); the red dot: one sent back to the person
+const rqOpen = ref<number | null>(Number(route.query.request) || null)
+const rqTodo = ref(0)
+onMounted(async () => {
+  if (!session.branchId || role.value?.role === 'owner') return
+  rqTodo.value = (await get<{ todo: number }>(`/work/requests?branch=${session.branchId}`).catch(() => null))?.todo ?? 0
+})
 // the daily checklists (docs/CHECKLIST_DESIGN.md §7.1): their own tab, its
 // number the items to do now; someone with checklists and no post works here too
 const ck = reactive({ any: false, ready: false, left: 0, late: 0, next: null as string | null })
@@ -62,6 +70,7 @@ watch(() => route.query, q => {
     tab.value = 'checklist'; ckRun.value = Number(q.run) || null; ckMark.value = Number(q.mark) || null
     ckScan.value = typeof q.scan === 'string' ? q.scan : null
   }
+  if (q.tab === 'me') { tab.value = 'me'; rqOpen.value = Number(q.request) || null }
   else if (q.tab === 'learn') tab.value = 'learn'
 })
 function onCk(n: number, late: number, next: string | null) { ck.left = n; ck.late = late; ck.next = next }
@@ -96,6 +105,7 @@ const office = computed(() => ['owner', 'manager', 'cashier'].includes(role.valu
 // tasks of their own: a post, guests to serve, parcel pages
 const hasTasks = computed(() => ids.value.length > 0 || serves.value || parcelPages.value.length > 0)
 watch(() => [hasTasks.value, ck.any] as const, ([tasks, any]) => { if (!tasks && any && tab.value !== 'me' && tab.value !== 'learn') tab.value = 'checklist' }, { immediate: true })
+const isOwner = computed(() => role.value?.role === 'owner')
 async function out() {
   const user = session.user?.id
   if (!(await logout())) return
@@ -136,6 +146,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
     <div v-if="!hasTasks && !ck.any && tab !== 'learn'" v-show="ck.ready" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
+      <WorkRequests v-if="!isOwner" :open-id="rqOpen" />
       <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
       <button class="btn block" @click="out">{{ t('sign_out') }}</button>
@@ -166,6 +177,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <div v-if="tab === 'learn'" class="section" data-testid="learn"><MyLearning mode="work" @count="learn.left = $event" /></div>
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
+        <WorkRequests v-if="!isOwner" :open-id="rqOpen" @count="rqTodo = $event" />
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
           <div v-if="ids.length" class="row between"><span class="muted">{{ t('wk.identity') }}</span><b>{{ t('wk.id.' + identity + '_long') }}</b></div>
@@ -200,7 +212,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         <button v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
         <button v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
         <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}<em v-if="learn.left">{{ learn.left }}</em></button>
-        <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}</button>
+        <button :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}<i v-if="rqTodo" class="wk-dot"></i></button>
       </nav>
     </template>
 
@@ -238,6 +250,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 }
 .wk-tabs em { font-style: normal; background: var(--brand); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; margin-inline-start: 4px; }
 .wk-tabs em.late { background: var(--bad); }
+.wk-tabs .wk-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin-inline-start: 3px; vertical-align: top; }
 .wk .ckstrip { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 1px solid #f1c3a6; background: #fff4ec; color: #a23d0b; border-radius: 12px;
   padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; text-align: start; }
 .wk .ckstrip.late { border-color: #efb4ab; background: #fdecea; color: #b42318; }

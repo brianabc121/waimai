@@ -180,6 +180,9 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 			FROM checklist_items i JOIN checklists c ON c.id = i.checklist_id
 			WHERE c.branch_id=$1 AND i.deleted_at IS NULL ORDER BY c.id, i.sort, i.id`,
 			[]string{"checklist_item.name", "checklist_item.note", "checklist_item.fixes", "checklist_item.skips"}},
+		// the merchant's own kinds of leave, on the staff's requests
+		// (docs/STAFF_REQUEST_DESIGN.md §13)
+		{`SELECT id, '', 'leave_type/' || id, name FROM leave_types WHERE branch_id=$1 AND name <> '' ORDER BY id`, []string{"leave_type.name"}},
 	}
 	for _, s := range steps {
 		if err := add(s.sql, s.fields...); err != nil {

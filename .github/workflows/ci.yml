@@ -291,6 +291,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/checklist2.cjs
       - name: "Daily checklists, third batch (每日清单 记录、统计和防作弊): the owner writes an item done by scanning and sees its code; the cook opens the scanned link and the item is done; a tick far from the store shows the cook only \"经理会查看\"; a tick without signal is kept on the phone and sent once back, marked sent later; the owner sees the marks in the records, filters the suspicious ones and exports Excel; the numbers by person, by checklist and day, all stores; the platform writes a template the store sees, turns a built-in one off and restores it"
         run: node -r ./e2e/patient-login.cjs e2e/checklist3.cjs
+      - name: "Staff requests (员工申请): the cook asks for two days off on the workbench; the owner sees the number on 申请审批 and sends it back asking why; the cook puts it right, the owner approves; the cook calls it off, the owner agrees and the days go back on the leave record; the order taker asks to put a missed clocking right from the back office's drawer"
+        run: node -r ./e2e/patient-login.cjs e2e/request.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

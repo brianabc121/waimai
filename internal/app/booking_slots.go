@@ -176,6 +176,12 @@ func loadBook(ctx context.Context, q Querier, b *Branch, from, to time.Time, ski
 		return nil, err
 	}
 	bk.busy = append(bk.busy, tables...)
+	// approved leave: the person cannot be booked (docs/STAFF_REQUEST_DESIGN.md §6.5)
+	leave, _, err := serviceLeaveSpans(ctx, q, b.ID, bk.staff, from.Add(-24*time.Hour), to.Add(24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	bk.busy = append(bk.busy, leave...)
 	return bk, nil
 }
 

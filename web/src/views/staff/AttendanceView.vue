@@ -13,6 +13,8 @@ import { addDays, addMonths, clock, dayOf, fromInput, hm, hoursInto, metres, mon
 import '../work/strings'
 import './strings'
 import { workShifts, type WorkShiftSpan } from '../../workShifts'
+import { leaveName } from '../../requests'
+import '../request/strings'
 
 interface Shift {
   id: number; user_id: number; day: string; started_at: string; ended_at: string | null; minutes: number
@@ -21,7 +23,9 @@ interface Shift {
   voided: boolean; last_action_at: string | null; work_shifts?: WorkShiftSpan[] | null
 }
 interface Person { id: number; display_name: string; username: string; role: string; active: boolean; gone: boolean; posts: Post[] }
-interface Attendance { timezone: string; now: string; away_meters: number; staff: Person[]; shifts: Shift[] }
+// an approved leave in the time looked at (docs/STAFF_REQUEST_DESIGN.md §6.5)
+interface Leave { request_id: number; user_id: number; type_code: string; type_name: string; starts_at: string; ends_at: string }
+interface Attendance { timezone: string; now: string; away_meters: number; staff: Person[]; shifts: Shift[]; leaves?: Leave[] }
 
 const bid = session.branchId!
 const tz = ref('Asia/Manila')
@@ -96,7 +100,7 @@ const rows = computed(() => {
   return [...all.filter(r => r.shifts.length), ...all.filter(r => !r.shifts.length && r.p.active && !r.p.gone)]
 })
 const worked = computed(() => rows.value.filter(r => live(r.shifts).length))
-const absent = computed(() => rows.value.filter(r => !live(r.shifts).length).map(r => r.p.display_name))
+const absent = computed(() => rows.value.filter(r => !live(r.shifts).length && !leaveOn(r.p.id, day.value)).map(r => r.p.display_name))
 const onNow = computed(() => (data.value?.shifts ?? []).filter(s => !s.voided && !s.ended_at).length)
 const activeCount = computed(() => (data.value?.staff ?? []).filter(p => p.active && !p.gone).length)
 const allShifts = computed(() => data.value?.shifts ?? [])
@@ -115,9 +119,15 @@ const where = (s: Shift) => s.start_distance_m === null ? t('att.no_pos') : s.st
 
 // ---- by month ----
 const days = computed(() => { const out: string[] = []; for (let d = monthStart(day.value); d <= monthEnd(day.value); d = addDays(d, 1)) out.push(d); return out })
+// the leave a person is on during a store day, if any
+function leaveOn(id: number, d: string): Leave | undefined {
+  const a = Date.parse(fromInput(d + 'T00:00', tz.value)!), b = Date.parse(fromInput(addDays(d, 1) + 'T00:00', tz.value)!)
+  return data.value?.leaves?.find(l => l.user_id === id && Date.parse(l.starts_at) < b && Date.parse(l.ends_at) > a)
+}
+const leaveText = (l: Leave) => `${t('rq.att.leave')} · ${leaveName(l.type_code, l.type_name)}`
 function cell(p: Person, d: string) {
   const list = live((byUser.value.get(p.id) ?? []).filter(s => s.day === d))
-  if (!list.length) return { text: '', cls: 'none' }
+  if (!list.length) return leaveOn(p.id, d) ? { text: t('rq.att.leave_short'), cls: 'leave' } : { text: '', cls: 'none' }
   const h = Math.round(minutes(list) / 6) / 10
   return { text: String(h), cls: list.some(todo) ? 'todo' : list.some(s => s.edited) ? 'edited' : h > 10 ? 'long' : 'ok' }
 }
@@ -223,13 +233,16 @@ function voidShift() {
                     <span v-if="s.end_reason === 'logout'" class="sub"> {{ t('att.logout') }}</span>
                     <span v-if="forgot(s) && s.last_action_at" class="sub"> {{ t('att.last_action', { t: at(s.last_action_at, day) }) }}</span>
                     <span v-for="x in s.work_shifts ?? []" :key="x.day + x.shift_id" class="wstag" data-testid="att-ws" :style="{ borderColor: x.color, color: x.color }">{{ x.name }} {{ hm(x.minutes) }}</span>
-                  </template></div></td>
+                  </template></div>
+                  <span v-if="leaveOn(r.p.id, day)" class="tag warn" data-testid="att-leave-work">{{ t('rq.att.leave_work') }}</span></td>
                 <td class="right"><div v-for="s in r.shifts" :key="s.id" class="ln"><button v-if="!s.voided" class="btn small" :class="{ primary: todo(s) }" data-act="edit" @click="edit(s)">{{ t('att.edit') }}</button></div></td>
               </template>
               <template v-else>
-                <td class="muted">{{ t('att.no_record') }}</td><td class="muted">—</td><td class="num muted">—</td>
+                <td class="muted">{{ leaveOn(r.p.id, day) ? '—' : t('att.no_record') }}</td><td class="muted">—</td><td class="num muted">—</td>
                 <td><div class="tl"><b v-if="nowH !== null" :style="{ left: pct(nowH) + '%' }"></b></div></td>
-                <td class="muted">—</td><td class="muted">{{ t('att.none_today') }}</td>
+                <td class="muted">—</td>
+                <td v-if="leaveOn(r.p.id, day)" data-testid="att-leave"><span class="tag info">{{ leaveText(leaveOn(r.p.id, day)!) }}</span></td>
+                <td v-else class="muted">{{ t('att.none_today') }}</td>
                 <td class="right"><button class="btn small" data-act="fill" @click="add(r.p)">{{ t('att.fill') }}</button></td>
               </template>
             </tr>
@@ -334,6 +347,7 @@ table.month td { border-bottom: 1px solid var(--line); border-inline-start: 1px 
 table.month td.name { font-size: 13.5px; font-weight: 600; border-inline-start: 0; cursor: default; }
 table.month .sum { font-weight: 700; padding: 0 8px; background: #fafafa; cursor: default; white-space: nowrap; }
 table.month td.ok { background: #e6f6ed; color: #14603f; } table.month td.long { background: #c9ecd8; color: #0f4e33; }
+table.month td.leave { background: #ede7fb; color: #5b3fb0; font-size: 11px; }
 table.month td.todo { background: var(--warn-soft); color: var(--warn); font-weight: 700; } table.month td.edited { background: var(--info-soft); color: var(--info); }
 .drawer-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40; }
 .drawer { position: fixed; top: 0; inset-inline-end: 0; bottom: 0; width: min(440px, 100vw); background: #fff; z-index: 41; box-shadow: -8px 0 24px rgba(0,0,0,.15);
