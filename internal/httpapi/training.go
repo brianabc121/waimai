@@ -50,6 +50,17 @@ func (s *Server) trainingRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/progress", h.progress)
 	auth.GET(b+"/progress/:id/:user", h.progressDetail)
 	auth.POST(b+"/manuals/:id/nudge", h.nudge)
+	// the quiz, the trainer's check, versions, asking whether it is still right (§6.6–§6.8, the fourth batch)
+	auth.GET(b+"/manuals/:id/versions", h.versions)
+	auth.POST(b+"/manuals/:id/versions/:v/restore", h.restoreVersion)
+	auth.POST(b+"/manuals/:id/reviewed", h.reviewed)
+	auth.GET(b+"/trainers", h.trainers)
+	auth.PUT(b+"/trainers", h.saveTrainers)
+	auth.GET(b+"/signoffs", h.signoffs)
+	auth.POST(b+"/signoffs/:id/:user", h.signoff)
+	auth.POST("/work/training/:id/quiz", h.quiz)
+	auth.GET("/work/training-signoffs", h.signoffs)
+	auth.POST("/work/training-signoffs/:id/:user", h.signoff)
 
 	auth.GET("/work/training", h.mine)
 	auth.GET("/work/training/:id", h.read)
@@ -210,7 +221,8 @@ func (h trainingHandlers) views(c *gin.Context) {
 
 func (h trainingHandlers) preview(c *gin.Context) {
 	if bid, id, ok := h.manualScope(c, true); ok {
-		r, err := h.s.App.PreviewTraining(c, currentUser(c), bid, id, c.Query("lang"))
+		v, _ := strconv.Atoi(c.Query("version"))
+		r, err := h.s.App.PreviewTraining(c, currentUser(c), bid, id, c.Query("lang"), v)
 		reply(c, r, err)
 	}
 }
@@ -424,6 +436,10 @@ func trainingXLSX(c *gin.Context, t *app.TrainingBoard) {
 			switch {
 			case !ok:
 				row = append(row, nil)
+			case cell.State == "done" && cell.Check == "ok":
+				row = append(row, w("学完并确认 ", "Learned and checked ")+cell.DoneAt.Format("2006-01-02"))
+			case cell.State == "done" && cell.Check == "wait":
+				row = append(row, w("学完，等确认 ", "Learned, to check ")+cell.DoneAt.Format("2006-01-02"))
 			case cell.State == "done":
 				row = append(row, w("学完 ", "Learned ")+cell.DoneAt.Format("2006-01-02"))
 			case cell.Overdue:
@@ -441,4 +457,111 @@ func trainingXLSX(c *gin.Context, t *app.TrainingBoard) {
 		sums = append(sums, []any{m.Title, m.Must, m.Done, m.Overdue, math.Round(float64(m.AvgSecs)/60*10) / 10})
 	}
 	sendXLSX(c, "training_"+t.Today, xlsx.Sheet{Name: w("学习进度", "Progress"), Rows: rows}, xlsx.Sheet{Name: w("按手册", "By manual"), Rows: sums})
+}
+
+func (h trainingHandlers) versions(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		v, err := h.s.App.TrainingVersions(c, currentUser(c), bid, id)
+		reply(c, gin.H{"versions": v}, err)
+	}
+}
+
+func (h trainingHandlers) restoreVersion(c *gin.Context) {
+	bid, id, ok := h.manualScope(c, true)
+	if !ok {
+		return
+	}
+	v, err := strconv.Atoi(c.Param("v"))
+	if err != nil || v <= 0 {
+		fail(c, app.ErrValidation("which version?"))
+		return
+	}
+	m, err := h.s.App.RestoreTrainingVersion(c, currentUser(c), bid, id, v)
+	reply(c, m, err)
+}
+
+func (h trainingHandlers) reviewed(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		m, err := h.s.App.MarkTrainingReviewed(c, currentUser(c), bid, id)
+		reply(c, m, err)
+	}
+}
+
+func (h trainingHandlers) trainers(c *gin.Context) {
+	if bid, ok := h.scope(c, true); ok {
+		t, err := h.s.App.TrainingTrainers(c, currentUser(c), bid)
+		reply(c, gin.H{"trainers": t}, err)
+	}
+}
+
+func (h trainingHandlers) saveTrainers(c *gin.Context) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return
+	}
+	var in struct {
+		Trainers []app.TrainingTrainer `json:"trainers"`
+	}
+	if bind(c, &in) {
+		t, err := h.s.App.SaveTrainingTrainers(c, currentUser(c), bid, in.Trainers)
+		reply(c, gin.H{"trainers": t}, err)
+	}
+}
+
+// signBranch is the store of a check: the back office's, or the
+// workbench's ?branch=. Who may check is the app's to say (§6.7): the owner,
+// those with training.signoff, the store's trainers.
+func signBranch(c *gin.Context) (int64, bool) {
+	raw := c.Param("bid")
+	if raw == "" {
+		raw = c.Query("branch")
+	}
+	bid, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || bid <= 0 {
+		fail(c, app.ErrValidation("which store?"))
+		return 0, false
+	}
+	if currentUser(c).RoleIn(bid) == "" {
+		fail(c, app.Err(http.StatusForbidden, "FORBIDDEN", "not a store of yours"))
+		return 0, false
+	}
+	return bid, true
+}
+
+func (h trainingHandlers) signoffs(c *gin.Context) {
+	bid, ok := signBranch(c)
+	if !ok {
+		return
+	}
+	list, signer, err := h.s.App.TrainingSignoffs(c, currentUser(c), bid, c.Query("lang"))
+	reply(c, gin.H{"signer": signer, "list": list}, err)
+}
+
+func (h trainingHandlers) signoff(c *gin.Context) {
+	bid, ok := signBranch(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	user, ok := idParam(c, "user")
+	if !ok {
+		return
+	}
+	var in app.TrainingSignInput
+	if bind(c, &in) {
+		reply(c, gin.H{"ok": true}, h.s.App.SignoffTraining(c, currentUser(c), bid, id, user, in))
+	}
+}
+
+func (h trainingHandlers) quiz(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		var in app.TrainingAnswers
+		if bind(c, &in) {
+			r, err := h.s.App.SubmitTrainingQuiz(c, currentUser(c), id, in)
+			reply(c, r, err)
+		}
+	}
 }
