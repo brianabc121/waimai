@@ -12,7 +12,8 @@ const MAX_FILES = 400
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== SHELL) await caches.delete(k)
+  // the pictures of training manuals kept by the page for each account stay
+  for (const k of await caches.keys()) if (k !== SHELL && !k.startsWith('trn-files:')) await caches.delete(k)
   await self.clients.claim()
 })()))
 
@@ -25,6 +26,19 @@ async function prune(cache) {
 self.addEventListener('fetch', e => {
   const req = e.request
   const url = new URL(req.url)
+  // a training manual's picture (docs/TRAINING_DESIGN.md §8.5): the network
+  // first, the copy the page kept when there is no signal
+  if (req.method === 'GET' && url.origin === location.origin && url.pathname.startsWith('/api/v1/training/files/')) {
+    e.respondWith(fetch(req).catch(async err => {
+      for (const k of await caches.keys()) {
+        if (!k.startsWith('trn-files:')) continue
+        const hit = await (await caches.open(k)).match(url.pathname + url.search)
+        if (hit) return hit
+      }
+      throw err
+    }))
+    return
+  }
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return
   if (req.mode === 'navigate') {
     const work = url.pathname.startsWith('/work')

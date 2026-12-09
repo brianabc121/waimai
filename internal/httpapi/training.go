@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"bytes"
+	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
 // Training manuals (docs/TRAINING_DESIGN.md §16.2): the back office's
@@ -43,6 +46,10 @@ func (s *Server) trainingRoutes(auth *gin.RouterGroup) {
 	auth.PUT(b+"/items/:item", h.setItemManuals)
 	auth.POST(b+"/items/:item/new", h.newItemManual)
 	auth.POST(b+"/recipes", h.newRecipes)
+	// who has to learn what, and how far they got (§6.3, §6.4, the third batch)
+	auth.GET(b+"/progress", h.progress)
+	auth.GET(b+"/progress/:id/:user", h.progressDetail)
+	auth.POST(b+"/manuals/:id/nudge", h.nudge)
 
 	auth.GET("/work/training", h.mine)
 	auth.GET("/work/training/:id", h.read)
@@ -120,8 +127,42 @@ func (h trainingHandlers) save(c *gin.Context) {
 
 func (h trainingHandlers) publish(c *gin.Context) {
 	if bid, id, ok := h.manualScope(c, true); ok {
-		m, err := h.s.App.PublishTrainingManual(c, currentUser(c), bid, id)
+		var in app.TrainingPublishInput
+		if c.Request.ContentLength > 0 && !bind(c, &in) {
+			return
+		}
+		m, err := h.s.App.PublishTrainingManualWith(c, currentUser(c), bid, id, in)
 		reply(c, m, err)
+	}
+}
+
+// progress is the store's table (§6.4), or the workbook of it (?format=xlsx).
+func (h trainingHandlers) progress(c *gin.Context) {
+	bid, ok := h.scope(c, true)
+	if !ok {
+		return
+	}
+	t, err := h.s.App.TrainingProgressTable(c, currentUser(c), bid)
+	if err != nil || c.Query("format") != "xlsx" {
+		reply(c, t, err)
+		return
+	}
+	trainingXLSX(c, t)
+}
+
+func (h trainingHandlers) progressDetail(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		if user, ok := idParam(c, "user"); ok {
+			d, err := h.s.App.TrainingProgressDetail(c, currentUser(c), bid, id, user)
+			reply(c, d, err)
+		}
+	}
+}
+
+func (h trainingHandlers) nudge(c *gin.Context) {
+	if bid, id, ok := h.manualScope(c, true); ok {
+		n, err := h.s.App.NudgeTraining(c, currentUser(c), bid, id)
+		reply(c, gin.H{"people": n}, err)
 	}
 }
 
@@ -365,4 +406,39 @@ func (h trainingHandlers) file(c *gin.Context) {
 		c.Header("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(name))
 	}
 	http.ServeContent(c.Writer, c.Request, "", f.ModTime, bytes.NewReader(f.Data))
+}
+
+// trainingXLSX is the store's table as a workbook (§6.4 "导出 Excel"): a
+// row a person, a column a manual; then a row a manual.
+func trainingXLSX(c *gin.Context, t *app.TrainingBoard) {
+	w := words(c)
+	head := []any{w("员工", "Staff")}
+	for _, m := range t.Manuals {
+		head = append(head, m.Title)
+	}
+	rows := [][]any{head}
+	for _, p := range t.People {
+		row := []any{p.Name}
+		for _, m := range t.Manuals {
+			cell, ok := p.Cells[strconv.FormatInt(m.ID, 10)]
+			switch {
+			case !ok:
+				row = append(row, nil)
+			case cell.State == "done":
+				row = append(row, w("学完 ", "Learned ")+cell.DoneAt.Format("2006-01-02"))
+			case cell.Overdue:
+				row = append(row, w("逾期 ", "Overdue ")+fmt.Sprintf("%d/%d", cell.Seen, m.Steps))
+			case cell.State == "at":
+				row = append(row, fmt.Sprintf("%d/%d", cell.Seen, m.Steps))
+			default:
+				row = append(row, w("没开始", "Not started"))
+			}
+		}
+		rows = append(rows, row)
+	}
+	sums := [][]any{{w("手册", "Manual"), w("要学的人", "To learn"), w("学完", "Learned"), w("逾期", "Overdue"), w("平均用时（分钟）", "Average time (minutes)")}}
+	for _, m := range t.Manuals {
+		sums = append(sums, []any{m.Title, m.Must, m.Done, m.Overdue, math.Round(float64(m.AvgSecs)/60*10) / 10})
+	}
+	sendXLSX(c, "training_"+t.Today, xlsx.Sheet{Name: w("学习进度", "Progress"), Rows: rows}, xlsx.Sheet{Name: w("按手册", "By manual"), Rows: sums})
 }

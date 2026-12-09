@@ -6298,5 +6298,61 @@
   "ja": "{store} 今日 {total} 件：時間内 {ok}、遅れ {late}、未実施 {missed}、異常 {abnormal}",
   "my": "{store} ယနေ့ {total} ခု: အချိန်မီ {ok}၊ နောက်ကျ {late}၊ မလုပ်ခဲ့ {missed}၊ ပုံမှန်မဟုတ် {abnormal}",
   "km": "{store} ថ្ងៃនេះ {total} កិច្ចការ៖ ទាន់ពេល {ok} យឺត {late} ខកខាន {missed} មិនប្រក្រតី {abnormal}"
+ },
+ "sys.push.trn.must": {
+  "zh": "你有一份必学手册",
+  "en": "A manual to learn",
+  "zh-Hant": "你有一份必學手冊",
+  "th": "มีคู่มือที่ต้องเรียน",
+  "vi": "Bạn có một tài liệu bắt buộc học",
+  "fr": "Un manuel à apprendre",
+  "ar": "لديك دليل يجب تعلّمه",
+  "es": "Tienes un manual obligatorio",
+  "ru": "Инструкция, которую нужно изучить",
+  "ja": "必修マニュアルがあります",
+  "my": "မဖြစ်မနေ လေ့လာရမည့် လက်စွဲ ရှိသည်",
+  "km": "មានសៀវភៅដែលត្រូវរៀន"
+ },
+ "sys.push.trn.due_soon": {
+  "zh": "必学手册快到期了",
+  "en": "A manual is due soon",
+  "zh-Hant": "必學手冊快到期了",
+  "th": "คู่มือที่ต้องเรียนใกล้ครบกำหนด",
+  "vi": "Tài liệu bắt buộc sắp đến hạn",
+  "fr": "Un manuel à apprendre arrive à échéance",
+  "ar": "اقترب موعد دليل يجب تعلّمه",
+  "es": "Un manual obligatorio vence pronto",
+  "ru": "Скоро срок изучения инструкции",
+  "ja": "必修マニュアルの期限が近づいています",
+  "my": "မဖြစ်မနေ လေ့လာရမည့် လက်စွဲ သတ်မှတ်ရက် နီးလာပြီ",
+  "km": "សៀវភៅដែលត្រូវរៀនជិតដល់ថ្ងៃកំណត់"
+ },
+ "sys.push.trn.nudge": {
+  "zh": "店里提醒你学完这份手册",
+  "en": "Your store asks you to finish this manual",
+  "zh-Hant": "店裡提醒你學完這份手冊",
+  "th": "ร้านขอให้คุณเรียนคู่มือนี้ให้จบ",
+  "vi": "Cửa hàng nhắc bạn học xong tài liệu này",
+  "fr": "Votre magasin vous demande de terminer ce manuel",
+  "ar": "يطلب منك المتجر إنهاء هذا الدليل",
+  "es": "Tu tienda te pide terminar este manual",
+  "ru": "Магазин просит вас дочитать эту инструкцию",
+  "ja": "店舗からこのマニュアルを最後まで学ぶよう依頼がありました",
+  "my": "ဆိုင်က ဤလက်စွဲကို အဆုံးထိ လေ့လာရန် သတိပေးသည်",
+  "km": "ហាងរំលឹកអ្នកឲ្យរៀនសៀវភៅនេះឲ្យចប់"
+ },
+ "sys.push.trn.by": {
+  "zh": "{title}，{due} 前学完",
+  "en": "{title}, by {due}",
+  "zh-Hant": "{title}，{due} 前學完",
+  "th": "{title} ภายใน {due}",
+  "vi": "{title}, trước {due}",
+  "fr": "{title}, avant le {due}",
+  "ar": "{title}، قبل {due}",
+  "es": "{title}, antes del {due}",
+  "ru": "{title}, до {due}",
+  "ja": "{title}（{due} まで）",
+  "my": "{title}၊ {due} မတိုင်မီ",
+  "km": "{title} មុន {due}"
  }
 }

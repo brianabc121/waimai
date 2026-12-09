@@ -14,7 +14,9 @@ export interface TTable { cols: string[]; rows: { name: string; qty: string[] }[
 export interface TStep { id: number; title: string; body?: string; points?: string[]; timer?: number; media?: TMedia | null; table?: TTable | null }
 export type TTemplate = 'none' | 'recipe' | 'goods' | 'service'
 export interface TGood { item_id: number; branch_id: number; name: string }
-export interface TRule { target: string; ref?: string; must?: boolean; due_days?: number; name?: string }
+// a must is learned within days (from when it was sent, or from joining for
+// new staff), by a day (YYYY-MM-DD), or with no due (§6.3)
+export interface TRule { target: string; ref?: string; must?: boolean; due_days?: number; due_date?: string; name?: string }
 export interface TTarget { target: string; ref: string; name: string }
 export interface TFile {
   id: number; kind: string; state: 'processing' | 'ready' | 'failed'; error?: string; name?: string; size: number
@@ -47,8 +49,18 @@ export interface TShelfItem {
   id: number; title: string; title_tr?: string; category_id: number | null; steps: number; kinds: string[]; cover: number | null
   video: boolean; version: number; published_at: string | null; progress: TProgress | null
   template: TTemplate; goods: string[]
+  must: { since: string; due_on: string | null; overdue: boolean } | null
 }
-export interface TShelf { manuals: TShelfItem[]; categories: { id: number; name: string; name_tr?: string }[] }
+export interface TShelf {
+  manuals: TShelfItem[]; categories: { id: number; name: string; name_tr?: string }[]
+  must_left: number; next_due: string | null; due_soon?: boolean
+}
+// the store's "学习进度" (§6.4)
+export interface TCell { state: 'new' | 'at' | 'done'; seen: number; since: string; due_on: string | null; overdue: boolean; done_at: string | null; seconds: number; nudged: boolean }
+export interface TPerson { user_id: number; name: string; role: string; posts: string[]; cells: Record<string, TCell> }
+export interface TColumn { id: number; title: string; steps: number; must: number; done: number; overdue: number; avg_seconds: number; nudgable: boolean }
+export interface TBoard { today: string; manuals: TColumn[]; people: TPerson[]; posts: TTarget[] }
+export interface TDetail { name: string; title: string; steps: number; cell: TCell | null; started_at: string | null; watched: Record<string, number>; views: TView[] }
 export interface TRead {
   id: number; title: string; lang: string; version: number; published_at: string | null; steps: TStep[]
   tr: Record<string, string>; files: Record<number, TFile>; progress: TProgress | null; watermark: string; preview?: boolean

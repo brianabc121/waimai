@@ -221,6 +221,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/training.cjs
       - name: "Training manuals on goods: a recipe card from the goods form, ingredients, right / wrong, 做法 on the task and the kitchen screen"
         run: node -r ./e2e/patient-login.cjs e2e/training_items.cjs
+      - name: "Training musts: a must in the editor, 学习's number and the line on starting work, 学习进度, a reminder, the Excel"
+        run: node -r ./e2e/patient-login.cjs e2e/training_must.cjs
       - name: "Jobs: post, apply, interview, hire"
         run: node -r ./e2e/patient-login.cjs e2e/jobs.cjs
       - name: "Jobs for every industry: sign up only to hire, a one-off job, the merchant's page, start selling"

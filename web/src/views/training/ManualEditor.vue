@@ -21,6 +21,7 @@ import './reader.css'
 import StepTable from './StepTable.vue'
 import StepPair from './StepPair.vue'
 import './itemStrings'
+import './dueStrings'
 import '../work/strings'
 import '../../parcel'
 
@@ -42,7 +43,8 @@ const readonly = computed(() => !!m.value && (!m.value.editable || !!m.value.del
 
 // ---- loading and saving
 const payload = () => ({ title: d.title, category_id: d.category_id, steps: d.steps, all_branches: d.all_branches, branches: d.branches,
-  see_all: d.see_all, rules: d.rules.map(r => ({ target: r.target, ref: r.ref, must: r.must, due_days: r.due_days })), owner_id: d.owner_id })
+  see_all: d.see_all, rules: d.rules.map(r => ({ target: r.target, ref: r.ref, must: r.must,
+    due_days: r.must && dueOf(r) === 'days' && Number.isInteger(r.due_days) ? r.due_days : undefined, due_date: r.must && r.due_date ? r.due_date : undefined })), owner_id: d.owner_id })
 let synced = ''
 const deleted = new Set<number>()
 // a step of the editor's own: its key points, table and picture copied
@@ -52,7 +54,7 @@ function take(x: TManual) {
   m.value = x
   pairing.value = null
   Object.assign(d, { title: x.title, category_id: x.category_id, steps: x.steps.map(own),
-    all_branches: x.all_branches, branches: [...x.branches], see_all: x.see_all, rules: [...x.rules], owner_id: x.owner_id })
+    all_branches: x.all_branches, branches: [...x.branches], see_all: x.see_all, rules: x.rules.map(r => ({ ...r })), owner_id: x.owner_id })
   synced = JSON.stringify(payload())
   deleted.clear()
   state.value = 'saved'
@@ -266,16 +268,47 @@ function toggleStore(id: number) {
   if (i >= 0) d.branches.splice(i, 1); else d.branches.push(id)
 }
 
+// ---- who must learn it, by when (§6.3): a post, a back-office role, a
+// person, everyone, or the staff who join from now on
+const mustKinds = ['post', 'role', 'user', 'all', 'new_hire'] as const
+const musts = computed(() => d.rules.filter(r => r.must))
+const refsOf = (kind: string) => (lib.value?.targets ?? []).filter(x => x.target === kind)
+const needsRef = (kind: string) => kind === 'post' || kind === 'role' || kind === 'user'
+function dueOf(r: TRule): 'days' | 'date' | 'none' { return r.due_date ? 'date' : r.due_days !== undefined && r.due_days !== null ? 'days' : 'none' }
+function addMust() {
+  const kind = refsOf('post').length ? 'post' : 'all'
+  d.rules.push({ target: kind, ref: needsRef(kind) ? refsOf(kind)[0].ref : undefined, must: true, due_days: 7 })
+}
+function setKind(r: TRule, kind: string) {
+  r.target = kind
+  r.ref = needsRef(kind) ? refsOf(kind)[0]?.ref ?? '' : undefined
+  if (kind === 'new_hire' && dueOf(r) !== 'days') setDue(r, 'days')
+}
+function setDue(r: TRule, k: string) {
+  const day = new Date(Date.now() + 7 * 864e5)
+  r.due_days = k === 'days' ? 7 : undefined
+  r.due_date = k === 'date' ? `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}` : undefined
+}
+function dropMust(r: TRule) { const i = d.rules.indexOf(r); if (i >= 0) d.rules.splice(i, 1) }
+const today = computed(() => { const x = new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` })
+
 // ---- publishing and the rest
 const busy = ref(false)
-async function publish() {
+// a manual on goods published for the first time is a must for those who
+// make them, within a week, unless the owner says no here (Q7)
+const asking = ref(false), autoMust = ref(true)
+const offerAuto = computed(() => !!m.value && m.value.version === 0 && m.value.goods.length > 0 && !d.rules.some(r => r.must))
+async function publish(answered = false) {
   if (!d.title.trim()) { error.value = t('trn.e.title'); return }
   if (!d.steps.length) { error.value = t('trn.e.no_steps'); return }
+  if (offerAuto.value && !answered) { autoMust.value = true; asking.value = true; return }
+  asking.value = false
+  const body = offerAuto.value ? { auto_must: autoMust.value } : {}
   busy.value = true; error.value = ''; note.value = ''
   try {
     await save()
     if (state.value !== 'saved') return
-    take(await post<TManual>(`${url}/publish`))
+    take(await post<TManual>(`${url}/publish`, body))
     note.value = t('trn.ed.published_ok')
   } catch (e) { error.value = errText(e) } finally { busy.value = false }
 }
@@ -313,7 +346,7 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
           <button v-if="m.status === 'published'" class="btn" :disabled="busy" data-act="off" @click="act('off', t('trn.confirm_off'))">{{ t('trn.op.off') }}</button>
           <button v-else class="btn danger" :disabled="busy" data-act="delete" @click="act('delete', t('trn.confirm_delete'))">{{ t('trn.op.delete') }}</button>
           <button class="btn" :disabled="busy" data-act="copy" @click="act('copy')">{{ t('trn.op.copy') }}</button>
-          <button class="btn primary" :disabled="busy || processing || (m.status === 'published' && !m.draft_changed && state === 'saved')" data-testid="ed-publish" @click="publish">
+          <button class="btn primary" :disabled="busy || processing || (m.status === 'published' && !m.draft_changed && state === 'saved')" data-testid="ed-publish" @click="publish()">
             {{ m.version > 0 && m.status !== 'off' ? t('trn.ed.publish_again') : t('trn.ed.publish') }}</button>
         </template>
       </div>
@@ -482,6 +515,28 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
               </template>
               <p class="small muted">{{ t('trn.ed.who_hint') }}</p>
             </div>
+            <div class="stack" data-testid="ed-must">
+              <span>{{ t('trn.must.title') }}</span>
+              <div v-for="(r, i) in musts" :key="i" class="tre-must" :data-must="r.target + ':' + (r.ref ?? '')">
+                <div class="row">
+                  <select :value="r.target" data-f="kind" @change="setKind(r, ($event.target as HTMLSelectElement).value)">
+                    <option v-for="k in mustKinds" :key="k" :value="k" :disabled="needsRef(k) && !refsOf(k).length">{{ t('trn.must.t.' + k) }}</option></select>
+                  <select v-if="needsRef(r.target)" v-model="r.ref" data-f="ref">
+                    <option v-for="x in refsOf(r.target)" :key="x.ref" :value="x.ref">{{ targetName(x) }}</option></select>
+                </div>
+                <div class="row">
+                  <select :value="dueOf(r)" data-f="due" @change="setDue(r, ($event.target as HTMLSelectElement).value)">
+                    <option value="days">{{ t('trn.must.due_days') }}</option>
+                    <template v-if="r.target !== 'new_hire'"><option value="date">{{ t('trn.must.due_date') }}</option>
+                      <option value="none">{{ t('trn.must.due_none') }}</option></template></select>
+                  <template v-if="dueOf(r) === 'days'"><input v-model.number="r.due_days" class="tre-days" type="number" min="1" max="365" data-f="days" />{{ t('trn.must.days_unit') }}</template>
+                  <input v-else-if="dueOf(r) === 'date'" v-model="r.due_date" type="date" :min="today" data-f="date" />
+                  <button type="button" class="btn small" data-act="remove-must" @click="dropMust(r)">{{ t('trn.must.remove') }}</button>
+                </div>
+              </div>
+              <button type="button" class="btn small tre-addpt" data-act="add-must" :disabled="d.rules.length >= 50" @click="addMust">+ {{ t('trn.must.add') }}</button>
+              <p class="small muted" style="margin: 0">{{ t('trn.must.hint') }}<template v-if="musts.some(r => r.target === 'new_hire')"> {{ t('trn.must.new_hint') }}</template></p>
+            </div>
             <div v-if="stores.length > 1" class="stack" data-testid="ed-stores">
               <span>{{ t('trn.ed.stores') }}</span>
               <label class="row"><input v-model="d.all_branches" type="checkbox" />{{ t('trn.ed.all_stores') }}</label>
@@ -498,6 +553,20 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
         </section>
       </aside>
     </div>
+  </div>
+  <div v-if="asking" class="sheet-mask" @click.self="asking = false">
+    <form class="sheet center" data-testid="publish-sheet" @submit.prevent="publish(true)">
+      <div class="sheet-head"><h2>{{ t('trn.pub.title') }}</h2></div>
+      <div class="sheet-body stack">
+        <div class="ox-chips"><span v-for="g in m?.goods ?? []" :key="g.item_id" class="ox-tag">{{ g.name }}</span></div>
+        <label class="row" style="align-items: flex-start; gap: 8px"><input v-model="autoMust" type="checkbox" data-testid="publish-auto" /><span>{{ t('trn.pub.auto') }}</span></label>
+        <p class="small muted" style="margin: 0">{{ t('trn.pub.auto_hint') }}</p>
+      </div>
+      <div class="sheet-foot row" style="justify-content: flex-end; gap: 8px">
+        <button type="button" class="btn" @click="asking = false">{{ t('cancel') }}</button>
+        <button class="btn primary" data-testid="publish-go">{{ t('trn.ed.publish') }}</button>
+      </div>
+    </form>
   </div>
   </div>
 </template>
@@ -544,6 +613,9 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
 .tre-screen { border: 8px solid #2f2622; border-radius: 26px; background: #fff; overflow: hidden; min-height: 360px; max-height: 560px; overflow-y: auto; display: grid; align-content: start; gap: 10px; padding-bottom: 14px; }
 .tre-screen .trd-text h2 { font-size: 17px; }
 .tre-who { display: grid; gap: 4px; }
+.tre-must { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fffaf3; }
+.tre-must .row { gap: 6px; align-items: center; flex-wrap: nowrap; }
+.tre-must select { flex: 1 1 0; width: auto; min-width: 0; } .tre-must .tre-days { width: 64px; flex: none; } .tre-must .btn { flex: none; }
 @media (max-width: 1180px) { .tre-body { grid-template-columns: 220px minmax(0, 1fr); } .tre-side { grid-column: 1 / -1; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); } }
 @media (max-width: 760px) { .tre-body, .tre-side { grid-template-columns: minmax(0, 1fr); } .tre-steps { position: static; max-height: none; } }
 </style>
