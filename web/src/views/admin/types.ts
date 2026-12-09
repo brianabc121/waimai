@@ -27,7 +27,7 @@ export interface MerchantDetail {
 export interface AdminItemRow {
   id: number; branch_id: number; branch_name: string; merchant_id: number; merchant_name: string; currency: string
   category_id: number; category_name: string; station_name: string; name: string; name_en: string; image_url: string
-  price: number; published: boolean; sold_out: boolean; stock_qty: number | null; needs_prep: boolean; group_count: number; updated_at: string
+  price: number; published: boolean; sold_out: boolean; left: number | null; needs_prep: boolean; group_count: number; updated_at: string
 }
 export interface AuditEntry {
   id: number; admin_id: number; admin_name: string; action: string; target_type: string; target_id: number | null

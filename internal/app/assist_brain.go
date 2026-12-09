@@ -633,7 +633,7 @@ func (a *App) assistProducts(ctx context.Context, w *assistWorld, text string, n
 		}
 	}
 	name := `COALESCE(NULLIF(bi.name,''), i.name)`
-	rows, err := a.DB.Query(ctx, `SELECT i.id, `+name+`, COALESCE(bi.price, i.price), NOT i.sold_out AND (i.stock_qty IS NULL OR i.stock_qty > 0),
+	rows, err := a.DB.Query(ctx, `SELECT i.id, `+name+`, COALESCE(bi.price, i.price), NOT i.sold_out,
 			COALESCE(NULLIF(bi.image_url,''), i.image_url),
 			i.delivery_available, i.pickup_available, i.dine_in_available, left(i.description, 200),
 			COALESCE((SELECT array_agg(g.name || ': ' || (SELECT string_agg(o.name, ', ' ORDER BY o.sort, o.id) FROM options o WHERE o.group_id=g.id)
@@ -647,12 +647,20 @@ func (a *App) assistProducts(ctx context.Context, w *assistWorld, text string, n
 		return nil, err
 	}
 	defer rows.Close()
+	// sold out by its stock is sold out (docs/INVENTORY_DESIGN.md §8)
+	gone, err := stockOutSet(ctx, a.DB, w.c.BranchID)
+	if err != nil {
+		return nil, err
+	}
 	out := []assistProductFact{}
 	for rows.Next() {
 		var p assistProductFact
 		var opts []*string
 		if err := rows.Scan(&p.id, &p.Name, &p.price, &p.Available, &p.pic, &p.Delivery, &p.Pickup, &p.DineIn, &p.Description, &opts); err != nil {
 			return nil, err
+		}
+		if gone[p.id] {
+			p.Available = false
 		}
 		for _, o := range opts {
 			if o != nil {

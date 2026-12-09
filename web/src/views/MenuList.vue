@@ -81,7 +81,7 @@ defineExpose({ scrollTo })
                 <span v-if="dealOf?.(it)" class="deal" data-testid="dish-deal">{{ dealOf(it) }}</span>
                 <div class="stats" v-if="stats">
                   <span>{{ t('sold_n', { n: it.sold ?? 0 }) }}</span>
-                  <span v-if="it.stock_qty != null">{{ t('stock_n', { n: it.stock_qty }) }}</span>
+                  <span v-if="it.left != null">{{ t('stock_n', { n: it.left }) }}</span>
                 </div>
                 <div class="row between buy">
                   <span class="price bold">{{ money(it.price, currency) }}</span>

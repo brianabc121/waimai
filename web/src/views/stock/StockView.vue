@@ -1,0 +1,296 @@
+<script setup lang="ts">
+// The store's stock (docs/INVENTORY_DESIGN.md §5, first batch): the
+// overview with what sold out by itself, goods in, the moves and the
+// settings. Amounts show only to who may see costs (inventory.cost).
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { del, get, post, put } from '../../api'
+import { money, t, whenText } from '../../i18n'
+import { can, currentRole, session } from '../../session'
+import { bookText, finePrice, MOVE_KINDS, qtyText, stockError, type InventorySettings, type StockDoc, type StockItem, type StockMove,
+  type StockOverview } from '../../stock'
+import StockItemForm from './StockItemForm.vue'
+import ReceiveForm from './ReceiveForm.vue'
+import '../../officeStrings'
+
+const props = defineProps<{ tab?: 'home' | 'receive' | 'moves' | 'settings' }>()
+const bid = session.branchId!
+const base = `/merchant/branches/${bid}`
+const cur = currentRole()?.currency ?? 'PHP'
+const route = useRoute()
+const router = useRouter()
+const tab = computed(() => props.tab ?? 'home')
+const manage = computed(() => can('inventory.manage'))
+const TABS = ['home', 'receive', 'moves', 'settings'] as const
+const go = (x: string) => router.push(x === 'home' ? '/merchant/stock' : '/merchant/stock/' + x)
+
+const ov = ref<StockOverview | null>(null)
+const error = ref('')
+const notice = ref('')
+async function load() {
+  try { ov.value = await get<StockOverview>(`${base}/stock`); error.value = '' } catch (e) { error.value = stockError(e) }
+}
+onMounted(load)
+watch(tab, () => { notice.value = ''; if (tab.value === 'receive') void loadDocs(); if (tab.value === 'moves') void loadMoves(true) }, { immediate: true })
+
+// ---- overview ----
+const filter = ref<'all' | 'low' | 'out' | 'negative'>('all')
+const cat = ref(0)
+const q = ref('')
+const items = computed(() => (ov.value?.items ?? []).filter(x => {
+  const s = x.level?.status ?? 'out'
+  if (filter.value === 'low' && s !== 'low') return false
+  if (filter.value === 'out' && s !== 'out') return false
+  if (filter.value === 'negative' && s !== 'negative') return false
+  if (cat.value && x.category_id !== cat.value) return false
+  return !q.value.trim() || x.name.toLowerCase().includes(q.value.trim().toLowerCase())
+}))
+const catName = (id: number | null) => ov.value?.categories.find(c => c.id === id)?.name ?? ''
+const pill = (s?: string) => s === 'negative' || s === 'out' ? 'bad' : s === 'low' ? 'warn' : 'ok'
+const editing = ref<StockItem | null>(null)
+const creating = ref(false)
+function edit(x: StockItem | null) { editing.value = x; creating.value = !x; notice.value = '' }
+async function saved() { editing.value = null; creating.value = false; notice.value = t('kc.it.saved'); await load() }
+
+async function enable(on: boolean) {
+  if (!ov.value) return
+  try {
+    await put(`${base}/stock/settings`, { ...ov.value.settings, enabled: on })
+    notice.value = on ? t('kc.on.done') : t('kc.set.saved')
+    await load()
+  } catch (e) { error.value = stockError(e) }
+}
+
+// ---- goods in ----
+const docs = ref<StockDoc[]>([])
+const receiving = ref(false)
+const open = ref<StockDoc | null>(null)
+async function loadDocs() {
+  try { docs.value = (await get<{ docs: StockDoc[] }>(`${base}/stock/receipts`)).docs } catch (e) { error.value = stockError(e) }
+}
+async function received(d: StockDoc) { receiving.value = false; notice.value = t('kc.rc.posted', { no: d.no }); await Promise.all([loadDocs(), load()]) }
+const show = (d: StockDoc) => { open.value = open.value?.id === d.id ? null : d }
+
+// ---- moves ----
+const moves = ref<StockMove[]>([])
+const kind = ref('')
+const mvItem = ref(Number(route.query.item) || 0)
+const more = ref(false)
+async function loadMoves(fresh: boolean) {
+  const before = fresh ? 0 : moves.value[moves.value.length - 1]?.id ?? 0
+  try {
+    const r = await get<{ moves: StockMove[] }>(`${base}/stock/moves?kind=${kind.value}&item=${mvItem.value}&before=${before}&limit=100`)
+    moves.value = fresh ? r.moves : [...moves.value, ...r.moves]
+    more.value = r.moves.length === 100
+  } catch (e) { error.value = stockError(e) }
+}
+watch([kind, mvItem], () => void loadMoves(true))
+const signed = (m: StockMove) => (m.qty > 0 ? '+' : '') + qtyText(m.qty, m.unit)
+function movesOf(x: StockItem) { mvItem.value = x.id; void router.push('/merchant/stock/moves') }
+
+// ---- settings ----
+const set = ref<InventorySettings>({ enabled: false, left_hint: 5 })
+watch(() => ov.value?.settings, s => { if (s) set.value = { ...s } }, { immediate: true })
+async function saveSettings() {
+  try { await put(`${base}/stock/settings`, set.value); notice.value = t('kc.set.saved'); await load() } catch (e) { error.value = stockError(e) }
+}
+const newCat = ref('')
+const newPlace = ref('')
+async function addNamed(kind: 'categories' | 'places', name: string) {
+  if (!name.trim()) return
+  try { await post(`${base}/stock/${kind}`, { name: name.trim() }); newCat.value = ''; newPlace.value = ''; await load() } catch (e) { error.value = stockError(e) }
+}
+async function rename(kind: 'categories' | 'places', id: number, old: string) {
+  const name = prompt(t('kc.it.name'), old)
+  if (!name?.trim() || name.trim() === old) return
+  try { await put(`${base}/stock/${kind}/${id}`, { name: name.trim() }); await load() } catch (e) { error.value = stockError(e) }
+}
+async function drop(kind: 'categories' | 'places', id: number) {
+  try { await del(`${base}/stock/${kind}/${id}`); await load() } catch (e) { error.value = stockError(e) }
+}
+</script>
+
+<template>
+  <div class="ox warm">
+    <div class="page ox-page stockpage" data-testid="stock-page" :data-tab="tab">
+      <div class="ox-head">
+        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ t('kc.sub') }}</p></div>
+        <div class="ox-acts">
+          <button v-if="tab === 'receive' || tab === 'home'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
+          <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
+        </div>
+      </div>
+      <nav class="ox-tabs">
+        <button v-for="x in TABS" :key="x" :class="{ on: tab === x }" :data-tab="x" @click="go(x)">{{ t('kc.n.' + x) }}</button>
+      </nav>
+      <div v-if="error" class="banner bad" data-testid="stock-error">{{ error }}</div>
+      <div v-if="notice" class="banner ok" data-testid="stock-notice">{{ notice }}</div>
+
+      <div v-if="ov && !ov.settings.enabled && tab !== 'settings'" class="ox-panel offbox" data-testid="stock-off">
+        <b>{{ t('kc.off.title') }}</b><p class="small muted">{{ t('kc.off.body') }}</p>
+        <button v-if="manage" class="btn primary small" data-testid="stock-enable" @click="enable(true)">{{ t('kc.off.go') }}</button>
+        <span v-else class="small muted">{{ t('kc.off.ask') }}</span>
+      </div>
+
+      <!-- overview -->
+      <template v-if="tab === 'home' && ov">
+        <div class="ox-stats" data-testid="stock-stats">
+          <div class="ox-stat"><span class="l">{{ t('kc.st.items') }}</span><b class="v">{{ ov.items.length }}</b></div>
+          <div class="ox-stat"><span class="l">{{ t('kc.st.low') }}</span><b class="v" :class="{ red: ov.counts.low }" data-testid="stock-low">{{ ov.counts.low }}</b></div>
+          <div class="ox-stat"><span class="l">{{ t('kc.st.out') }}</span><b class="v" :class="{ red: ov.counts.out }" data-testid="stock-out">{{ ov.counts.out }}</b></div>
+          <div class="ox-stat"><span class="l">{{ t('kc.st.negative') }}</span><b class="v" :class="{ red: ov.counts.negative }">{{ ov.counts.negative }}</b></div>
+          <div v-if="ov.amount != null" class="ox-stat"><span class="l">{{ t('kc.st.worth') }}</span><b class="v" data-testid="stock-worth">{{ money(ov.amount, cur) }}</b></div>
+        </div>
+        <section v-if="ov.sold_out.length" class="ox-panel soldout" data-testid="stock-soldout">
+          <div class="ox-panel-h"><h2>{{ t('kc.so.title') }} <span class="n">{{ ov.sold_out.length }}</span></h2></div>
+          <ul>
+            <li v-for="s in ov.sold_out" :key="s.item_id" :data-item="s.item_id">
+              <b>{{ s.name }}</b>
+              <span v-if="s.why" class="muted"> · {{ t('kc.so.why', { why: s.why }) }}</span>
+              <span v-if="s.options?.length" class="muted"> · {{ t('kc.so.opts', { names: s.options.join('、') }) }}</span>
+            </li>
+          </ul>
+          <p v-if="ov.platforms.length" class="small warnline" data-testid="stock-platforms">{{ t('kc.so.platforms', { names: ov.platforms.join('、') }) }}</p>
+        </section>
+        <div class="ox-tools">
+          <div class="ox-chips">
+            <button v-for="f in (['all', 'low', 'out', 'negative'] as const)" :key="f" :class="{ on: filter === f }" :data-filter="f" @click="filter = f">
+              {{ f === 'all' ? t('kc.f.all') : t('kc.status.' + f) }}</button>
+          </div>
+          <select v-if="ov.categories.length" v-model="cat"><option :value="0">{{ t('kc.f.cat_all') }}</option>
+            <option v-for="c in ov.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+          <label class="ox-search"><input v-model="q" type="search" :placeholder="t('kc.search')" data-testid="stock-search" /></label>
+        </div>
+        <div class="ox-scroll">
+          <table class="data" data-testid="stock-items">
+            <thead><tr><th>{{ t('kc.col.name') }}</th><th>{{ t('kc.col.class') }}</th><th class="right">{{ t('kc.col.book') }}</th>
+              <th v-if="ov.can_cost" class="right">{{ t('kc.col.avg') }}</th><th v-if="ov.can_cost" class="right">{{ t('kc.col.amount') }}</th>
+              <th>{{ t('kc.col.stop') }}</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="x in items" :key="x.id" :data-stock="x.name" :data-status="x.level?.status">
+                <td><b>{{ x.name }}</b>
+                  <div class="small muted"><span v-if="catName(x.category_id)">{{ catName(x.category_id) }} · </span>
+                    <span v-if="x.for_item">{{ t('kc.for_item') }}</span><span v-else-if="x.used">{{ t('kc.used', { n: x.used }) }}</span></div></td>
+                <td :data-label="t('kc.col.class')">{{ t('kc.class.' + x.class) }}</td>
+                <td class="right" :data-label="t('kc.col.book')"><span v-if="x.level?.status === 'made'" class="small muted" data-testid="stock-book">{{ t('kc.status.made') }}</span>
+                  <span v-else class="ox-pill" :class="pill(x.level?.status)" data-testid="stock-book">{{ bookText(x, x.level?.qty ?? 0) }}</span>
+                  <div v-if="x.level?.pending" class="small muted">{{ t('kc.pending', { n: qtyText(x.level.pending, x.unit) }) }}</div></td>
+                <td v-if="ov.can_cost" class="right" :data-label="t('kc.col.avg')"><template v-if="x.level?.avg_price || x.level?.last_price">{{ finePrice(x.level?.avg_price || x.level?.last_price, cur) }}<span class="muted"> / {{ x.unit }}</span></template><span v-else class="muted">—</span></td>
+                <td v-if="ov.can_cost" class="right ox-money" :data-label="t('kc.col.amount')">{{ x.level?.amount != null ? money(x.level.amount, cur) : '—' }}</td>
+                <td :data-label="t('kc.col.stop')">{{ x.level?.stop ? '✓' : '' }}</td>
+                <td class="right nowrap">
+                  <button class="btn small link" data-act="moves" @click="movesOf(x)">{{ t('kc.n.moves') }}</button>
+                  <button v-if="manage" class="btn small" data-act="edit" @click="edit(x)">{{ t('edit') }}</button></td>
+              </tr>
+              <tr v-if="!items.length"><td colspan="7" class="ox-empty">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+
+      <!-- goods in -->
+      <template v-else-if="tab === 'receive'">
+        <div class="ox-scroll">
+          <table class="data" data-testid="stock-receipts">
+            <thead><tr><th>{{ t('kc.col.ref') }}</th><th>{{ t('kc.col.time') }}</th><th>{{ t('kc.rc.supplier') }}</th><th class="right">{{ t('kc.rc.amount') }}</th><th>{{ t('kc.col.by') }}</th></tr></thead>
+            <tbody>
+              <template v-for="d in docs" :key="d.id">
+                <tr class="click" :data-doc="d.no" @click="show(d)">
+                  <td><span class="ox-code">{{ d.no }}</span> <span class="small muted">{{ t('kc.rc.lines', { n: d.lines.length }) }}</span></td>
+                  <td :data-label="t('kc.col.time')">{{ whenText(d.created_at) }}</td>
+                  <td :data-label="t('kc.rc.supplier')">{{ d.supplier_name || '—' }}</td>
+                  <td class="right ox-money" :data-label="t('kc.rc.amount')">{{ d.total != null ? money(d.total, cur) : '—' }}</td>
+                  <td :data-label="t('kc.col.by')">{{ d.by }}</td>
+                </tr>
+                <tr v-if="open?.id === d.id" class="lines"><td colspan="5">
+                  <div v-for="(l, i) in open.lines" :key="i" class="row between small">
+                    <span>{{ l.name }}</span><span>{{ qtyText(l.unit_qty, l.unit_name) }}<span v-if="l.unit_name !== l.unit" class="muted"> = {{ qtyText(l.qty, l.unit) }}</span></span>
+                    <span class="ox-money">{{ l.amount != null ? money(l.amount, cur) : '' }}</span></div>
+                  <div v-if="open.note" class="small muted">{{ open.note }}</div>
+                </td></tr>
+              </template>
+              <tr v-if="!docs.length"><td colspan="5" class="ox-empty">{{ t('kc.rc.none') }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+
+      <!-- moves -->
+      <template v-else-if="tab === 'moves'">
+        <div class="ox-tools">
+          <select v-model="kind" data-testid="moves-kind"><option value="">{{ t('kc.mv.all') }}</option>
+            <option v-for="k in MOVE_KINDS" :key="k" :value="k">{{ t('kc.mv.' + k) }}</option></select>
+          <select v-model="mvItem" data-testid="moves-item"><option :value="0">{{ t('kc.mv.item_all') }}</option>
+            <option v-for="x in ov?.items ?? []" :key="x.id" :value="x.id">{{ x.name }}</option></select>
+        </div>
+        <div class="ox-scroll">
+          <table class="data" data-testid="stock-moves">
+            <thead><tr><th>{{ t('kc.col.time') }}</th><th>{{ t('kc.col.name') }}</th><th>{{ t('kc.col.kind') }}</th><th class="right">{{ t('kc.col.qty') }}</th>
+              <th v-if="ov?.can_cost" class="right">{{ t('kc.col.amount') }}</th><th>{{ t('kc.col.ref') }}</th><th>{{ t('kc.col.by') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="m in moves" :key="m.id" :data-kind="m.kind" :data-stock="m.name">
+                <td class="nowrap">{{ whenText(m.at) }}</td>
+                <td :data-label="t('kc.col.name')">{{ m.name }}</td>
+                <td :data-label="t('kc.col.kind')">{{ t('kc.mv.' + m.kind) }}</td>
+                <td class="right" :class="{ neg: m.qty < 0 }" :data-label="t('kc.col.qty')" data-testid="move-qty">{{ m.kind === 'cost_adjust' ? '' : signed(m) }}</td>
+                <td v-if="ov?.can_cost" class="right" :data-label="t('kc.col.amount')">{{ m.amount != null ? money(m.amount, cur) : '' }}</td>
+                <td :data-label="t('kc.col.ref')"><span v-if="m.order_no" class="ox-code">{{ m.order_no }}</span><span v-else-if="m.doc_no" class="ox-code">{{ m.doc_no }}</span>
+                  <span v-if="m.note && !m.doc_no" class="small muted"> {{ m.note }}</span></td>
+                <td :data-label="t('kc.col.by')">{{ m.by }}</td>
+              </tr>
+              <tr v-if="!moves.length"><td colspan="7" class="ox-empty">{{ t('kc.mv.none') }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <button v-if="more" class="btn small" @click="loadMoves(false)">{{ t('kc.mv.more') }}</button>
+      </template>
+
+      <!-- settings -->
+      <template v-else-if="tab === 'settings' && ov">
+        <section class="ox-panel stack" data-testid="stock-settings">
+          <label class="check"><input type="checkbox" v-model="set.enabled" :disabled="!manage" data-testid="stock-set-enabled" />{{ t('kc.set.enabled') }}</label>
+          <p class="small muted">{{ t('kc.set.enabled_hint') }}</p>
+          <label class="field"><span>{{ t('kc.set.hint') }}</span>
+            <input v-model.number="set.left_hint" type="number" min="0" max="99" :disabled="!manage" data-testid="stock-set-hint" />
+            <small class="muted">{{ t('kc.set.hint_n', { n: set.left_hint }) }}</small></label>
+          <div v-if="manage"><button class="btn primary" data-testid="stock-set-save" @click="saveSettings">{{ t('save') }}</button></div>
+        </section>
+        <section class="ox-panel stack" data-testid="stock-cats">
+          <div class="ox-panel-h"><h2>{{ t('kc.set.cats') }}</h2></div>
+          <div v-for="c in ov.categories" :key="c.id" class="row between" :data-cat="c.name">
+            <span>{{ c.name }} <span class="muted small">{{ c.count }}</span></span>
+            <span v-if="manage"><button class="btn small link" @click="rename('categories', c.id, c.name)">{{ t('edit') }}</button>
+              <button class="btn small link danger" @click="drop('categories', c.id)">{{ t('delete') }}</button></span>
+          </div>
+          <form v-if="manage" class="row" @submit.prevent="addNamed('categories', newCat)"><input v-model="newCat" maxlength="30" class="grow" data-testid="stock-cat-new" />
+            <button class="btn">{{ t('kc.set.add') }}</button></form>
+        </section>
+        <section class="ox-panel stack" data-testid="stock-places">
+          <div class="ox-panel-h"><h2>{{ t('kc.set.places') }}</h2></div>
+          <p class="small muted">{{ t('kc.set.places_hint') }}</p>
+          <div v-for="c in ov.places" :key="c.id" class="row between"><span>{{ c.name }}</span>
+            <span v-if="manage"><button class="btn small link" @click="rename('places', c.id, c.name)">{{ t('edit') }}</button>
+              <button class="btn small link danger" @click="drop('places', c.id)">{{ t('delete') }}</button></span></div>
+          <form v-if="manage" class="row" @submit.prevent="addNamed('places', newPlace)"><input v-model="newPlace" maxlength="30" class="grow" />
+            <button class="btn">{{ t('kc.set.add') }}</button></form>
+        </section>
+      </template>
+
+      <StockItemForm v-if="(editing || creating) && ov" :item="editing" :overview="ov" :base="base" @close="editing = null; creating = false" @saved="saved" />
+      <ReceiveForm v-if="receiving && ov" :overview="ov" :base="base" :cur="cur" @close="receiving = false" @done="received" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.stockpage .ox-stats { margin-bottom: 14px; }
+.offbox { margin-bottom: 14px; display: grid; gap: 6px; justify-items: start; }
+.offbox p { margin: 0; }
+.soldout { margin-bottom: 14px; }
+.soldout ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
+.warnline { color: var(--warn); margin: 8px 0 0; }
+.neg { color: var(--brand); }
+tr.click { cursor: pointer; }
+tr.lines td { background: #fdf8f1; display: grid; gap: 4px; }
+.stack { display: grid; gap: 10px; margin-bottom: 14px; }
+</style>

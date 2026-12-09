@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 const quoteTTL = 10 * time.Minute
@@ -368,12 +365,25 @@ const maxBaskets = 4
 // checkRequired refuses a cart that has nothing from a required category.
 // A required category with nothing on sale right now is not enforced.
 func checkRequired(ctx context.Context, q Querier, branchID int64, service string, lines []QuoteLine) error {
+	// what its stock sold out counts as not on sale (docs/INVENTORY_DESIGN.md §8)
+	out := []int64{}
+	var stocked bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM menu_item_stock m JOIN menu_items i ON i.id = m.item_id
+		JOIN menu_categories c ON c.id = i.category_id WHERE i.branch_id=$1 AND c.required)`, branchID).Scan(&stocked); err != nil {
+		return err
+	}
+	if stocked {
+		var err error
+		if out, err = stockOutIDs(ctx, q, branchID); err != nil {
+			return err
+		}
+	}
 	rows, err := q.Query(ctx, `SELECT c.id, c.name, c.name_en FROM menu_categories c
 		WHERE c.branch_id=$1 AND c.required AND NOT c.archived AND EXISTS (
 			SELECT 1 FROM menu_items i WHERE i.category_id = c.id AND NOT i.archived AND i.published AND NOT i.sold_out
-				AND (i.stock_qty IS NULL OR i.stock_qty > 0)
+				AND NOT (i.id = ANY($3))
 				AND CASE $2 WHEN 'delivery' THEN i.delivery_available WHEN 'dine_in' THEN i.dine_in_available ELSE i.pickup_available END)
-		ORDER BY c.sort, c.id`, branchID, service)
+		ORDER BY c.sort, c.id`, branchID, service, out)
 	if err != nil {
 		return err
 	}
@@ -454,7 +464,7 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 			continue
 		}
 		wanted[it.ID] += line.Qty
-		if it.StockQty != nil && wanted[it.ID] > *it.StockQty {
+		if it.Left != nil && int64(wanted[it.ID]) > *it.Left {
 			unavailable = append(unavailable, line.ItemID)
 			continue
 		}
@@ -498,7 +508,7 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 				}
 				matched++
 				n++
-				if o.SoldOut {
+				if o.SoldOut || o.AutoOut {
 					optionGone = true
 				}
 				delta := o.PriceDelta
@@ -611,43 +621,4 @@ func sameQuote(old, cur *Quote) bool {
 		}
 	}
 	return true
-}
-
-// reserveStock decrements limited stock for the quote's lines in item-id order
-// (fixed lock order). A failed conditional update means someone else took the
-// last portion.
-func reserveStock(ctx context.Context, tx pgx.Tx, lines []QuoteLine) error {
-	need := map[int64]int{}
-	for _, l := range lines {
-		need[l.ItemID] += l.Qty
-	}
-	ids := make([]int64, 0, len(need))
-	for id := range need {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	var gone []int64
-	for _, id := range ids {
-		tag, err := tx.Exec(ctx, `UPDATE menu_items SET stock_qty = stock_qty - $2
-			WHERE id=$1 AND (stock_qty IS NULL OR stock_qty >= $2)`, id, need[id])
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			gone = append(gone, id)
-		}
-	}
-	if len(gone) > 0 {
-		return ErrD(http.StatusConflict, "ITEM_UNAVAILABLE", "some items just sold out", map[string]any{"item_ids": gone})
-	}
-	return nil
-}
-
-// releaseStock returns limited stock when an order is rejected or cancelled.
-func releaseStock(ctx context.Context, tx pgx.Tx, orderID int64) error {
-	_, err := tx.Exec(ctx, `UPDATE menu_items m SET stock_qty = m.stock_qty + s.qty
-		FROM (SELECT item_id, sum(qty)::int AS qty FROM order_items WHERE order_id=$1 AND void_id IS NULL AND void_reason = ''
-			GROUP BY item_id) s
-		WHERE m.id = s.item_id AND m.stock_qty IS NOT NULL`, orderID)
-	return err
 }
