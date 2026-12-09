@@ -11,7 +11,7 @@ import { currencySymbol, locale, money, t, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { amountText, dayText, kindIcon, leaveName, leaveWhen, rqError, rqKinds, rqTitle, statusClass, statusText,
   type AdvanceAsk, type LeaveAsk, type LeaveBalance, type LeaveEntry, type LeavePeople, type LeavePerson, type LeaveType, type OvertimeAsk, type PunchAsk,
-  type ReceiptCall, type RequestBox, type RequestSettings, type RqKind, type StaffMove, type StaffRequest } from '../../requests'
+  type ReceiptCall, type RequestBox, type RequestSettings, type ResignAsk, type RqKind, type StaffMove, type StaffRequest, type SupplierPay } from '../../requests'
 import type { ShiftChoice } from '../../rota'
 import RequestBody from './RequestBody.vue'
 import LeaveForm from './LeaveForm.vue'
@@ -19,6 +19,8 @@ import OvertimeForm from './OvertimeForm.vue'
 import AdvanceForm from './AdvanceForm.vue'
 import PaySheet from './PaySheet.vue'
 import StaffLedger from './StaffLedger.vue'
+import PayrollSheet from './PayrollSheet.vue'
+import ResignForm from './ResignForm.vue'
 import '../../officeStrings'
 import './strings'
 import './moneyStrings'
@@ -28,7 +30,7 @@ const base = `/merchant/branches/${bid}`
 const route = useRoute(), router = useRouter()
 const owner = computed(() => currentRole()?.role === 'owner')
 const lang = () => `lang=${locale.value}`
-type Tab = 'todo' | 'all' | 'topay' | 'ledger' | 'leave' | 'settings'
+type Tab = 'todo' | 'all' | 'topay' | 'ledger' | 'payroll' | 'leave' | 'settings'
 // paying the staff (§7.4) and their accounts (§7.5)
 const mayPay = computed(() => can('request.pay'))
 const mayLedger = computed(() => can('staff.money'))
@@ -68,7 +70,7 @@ async function decide(action: string) {
   const r = one.value
   if (!r) return
   if (action === 'return' && !note.value.trim()) { error.value = t('rq.o.return_why'); return }
-  if ((action === 'reject' || action === 'revoke') && !confirm(t('rq.o.confirm_' + action, { no: r.no }))) return
+  if ((action === 'reject' || action === 'revoke') && !confirm(t(action === 'revoke' && r.kind !== 'leave' ? 'rq.o.confirm_call_off' : 'rq.o.confirm_' + action, { no: r.no }))) return
   busy.value = true; error.value = ''
   try {
     const shifts = action === 'approve' ? Object.entries(shiftChoices.value).map(([id, c]) => ({ id: Number(id), how: c.how, who: c.how === 'assign' ? c.who : '' })) : []
@@ -84,10 +86,36 @@ async function decide(action: string) {
 }
 // paying one request, and undoing a payment the person did not get (§7.4)
 const paying = ref(false)
-async function paid(x: StaffMove) {
-  paying.value = false
+async function paid(x: StaffMove | SupplierPay) {
+  paying.value = false; supplying.value = false
   notice.value = t('jc.p.done_pay', { n: money(x.amount, x.currency) })
   if (one.value) { const id = one.value.id; await loadBox(); await open(id) }
+}
+// a purchase's supplier paid by the store (§7.3), and a payment undone
+const supplying = ref(false)
+async function cancelSupplier(x: SupplierPay) {
+  const r = one.value
+  if (!r || !confirm(t('jc.c.cancel_confirm'))) return
+  busy.value = true; error.value = ''
+  try { await post(`${base}/staff-money/supplier/${x.id}/cancel`); notice.value = t('jc.p.cancelled'); await loadBox(); await open(r.id) } catch (e) { error.value = rqError(e) }
+  busy.value = false
+}
+// a purchase that came to more than its line: settled at the receipts
+// approved, or sent back to the person (§7.3)
+async function checkBuy(action: 'approve' | 'return') {
+  const r = one.value
+  if (!r) return
+  if (action === 'return' && !note.value.trim()) { error.value = t('rq.o.return_why'); return }
+  const receipts = action === 'approve' ? Object.values(receiptCalls.value) : []
+  if (receipts.some(x => !x.ok && !x.note.trim())) { error.value = t('jc.b.refuse_ph'); return }
+  busy.value = true; error.value = ''
+  try {
+    await post(`${base}/requests/${r.id}/settle`, { action, note: note.value, receipts })
+    window.dispatchEvent(new Event('requests-changed'))
+    notice.value = t(action === 'approve' ? 'jc.c.checked' : 'rq.o.done_return', { no: r.no }); note.value = ''
+    await loadBox(); await open(r.id)
+  } catch (e) { error.value = rqError(e, r.currency) }
+  busy.value = false
 }
 async function cancelMove(x: StaffMove) {
   const r = one.value
@@ -97,6 +125,9 @@ async function cancelMove(x: StaffMove) {
   busy.value = false
 }
 const mayRevokeAdvance = (r: StaffRequest) => r.status === 'approved' && r.kind === 'advance' && !!r.money && r.money.paid === 0
+// a purchase nothing was paid on yet, a leaving not carried out yet, may be called off
+const mayCallOff = (r: StaffRequest) => mayRevokeAdvance(r) || (r.status === 'approved' && ((r.kind === 'purchase' && !!r.purchase?.may_call_off)
+  || (r.kind === 'resign' && !r.resign?.done_at)))
 async function comment() {
   const r = one.value
   if (!r || !note.value.trim()) return
@@ -176,10 +207,12 @@ const fLeave = ref<LeaveAsk>({ type_id: 0, unit: 'day', from: '', to: '', half: 
 const fPunch = ref<PunchAsk>({ day: '', which: 'off', on: '', off: '' })
 const fOvertime = ref<OvertimeAsk>({ day: '', start: '', end: '', pay: 'comp' })
 const fAdvance = ref<AdvanceAsk>({ amount: 0, repay: 'cash', per_month: 0, by_day: '' })
+const fResign = ref<ResignAsk>({ last_day: '' })
 // a swap is not written down for someone: the manager changes the rota
 // itself; a claim needs the person's own receipts and photos; borrowing
-// asked in words only the owner writes down (only the owner approves it)
-const fileKinds = computed(() => rqKinds.filter(k => k !== 'swap' && k !== 'expense' && (k !== 'advance' || owner.value)))
+// asked in words only the owner writes down (only the owner approves it),
+// and a leaving too; a purchase is the person's own, bought and handed in
+const fileKinds = computed(() => rqKinds.filter(k => k !== 'swap' && k !== 'expense' && k !== 'purchase' && ((k !== 'advance' && k !== 'resign') || owner.value)))
 const filable = computed(() => (box.value?.people ?? []).filter(p => p.role !== 'owner' && (owner.value || p.role !== 'manager')))
 const fBalances = computed<LeaveBalance[]>(() => {
   const p = people.value?.people.find(x => x.user_id === fUser.value)
@@ -193,6 +226,7 @@ async function startFiling() {
   fPunch.value = { day: today, which: 'off', on: '', off: '' }
   fOvertime.value = { day: today, start: '', end: '', pay: 'comp' }
   fAdvance.value = { amount: 0, repay: 'cash', per_month: 0, by_day: '' }
+  fResign.value = { last_day: today }
   filing.value = true; error.value = ''
 }
 async function file() {
@@ -200,7 +234,8 @@ async function file() {
   try {
     const r = await post<StaffRequest>(`${base}/requests`, { user_id: fUser.value, kind: fk.value, title: fTitle.value, body: fBody.value,
       leave: fk.value === 'leave' ? fLeave.value : undefined, punch: fk.value === 'punch' ? fPunch.value : undefined,
-      overtime: fk.value === 'overtime' ? fOvertime.value : undefined, advance: fk.value === 'advance' ? fAdvance.value : undefined })
+      overtime: fk.value === 'overtime' ? fOvertime.value : undefined, advance: fk.value === 'advance' ? fAdvance.value : undefined,
+      resign: fk.value === 'resign' ? fResign.value : undefined })
     filing.value = false; notice.value = t('rq.o.filed', { no: r.no }); tab.value = 'all'; await loadBox(); await open(r.id)
   } catch (e) { error.value = rqError(e, box.value?.currency) }
   busy.value = false
@@ -211,11 +246,13 @@ function go(which: Tab) {
   if (which === 'todo' || which === 'all' || which === 'topay') { kind.value = ''; void loadBox() }
   if (which === 'leave') void loadPeople()
   if (which === 'settings') void loadSettings()
+  if (which === 'payroll' && !box.value) void loadBox()
 }
 onMounted(async () => {
   // a push about money opens the person's account (§7.4: "没收到")
   if (route.query.tab === 'ledger' && mayLedger.value) { tab.value = 'ledger'; void loadBox(); return }
   if (route.query.tab === 'topay' && mayPay.value) { go('topay'); return }
+  if (route.query.tab === 'payroll' && mayLedger.value) { tab.value = 'payroll'; void loadBox(); return }
   await loadBox()
   const id = Number(route.query.id)
   if (id) {
@@ -225,8 +262,11 @@ onMounted(async () => {
 })
 const counts = computed(() => box.value?.counts ?? {})
 const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayText(r.punch.day) : r.overtime ? dayText(r.overtime.day)
-  : r.swap?.shift ? dayText(r.swap.shift.day) : r.receipts?.length ? t('jc.f.total', { n: r.receipts.length, sum: money(r.amount, r.currency) }) : ''
-const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle.value.trim()) && (fk.value !== 'advance' || fAdvance.value.amount > 0))
+  : r.swap?.shift ? dayText(r.swap.shift.day) : r.purchase ? money(r.purchase.spent ?? r.purchase.budget, r.currency) + (r.purchase.settle === 'check' ? ' · ' + t('jc.c.st.check') : '')
+  : r.resign ? t('rq.rs.last', { day: dayText(r.resign.last_day) })
+  : r.receipts?.length ? t('jc.f.total', { n: r.receipts.length, sum: money(r.amount, r.currency) }) : ''
+const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle.value.trim()) && (fk.value !== 'advance' || fAdvance.value.amount > 0)
+  && (fk.value !== 'resign' || !!fResign.value.last_day))
 </script>
 
 <template>
@@ -241,6 +281,7 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
         <button :class="{ on: tab === 'all' }" data-tab="all" @click="go('all')">{{ t('rq.o.tab.all') }}</button>
         <button v-if="mayPay" :class="{ on: tab === 'topay' }" data-tab="topay" @click="go('topay')">{{ t('jc.l.topay_tab') }} <span v-if="box?.to_pay" class="ox-pill brand plain n">{{ box.to_pay }}</span></button>
         <button v-if="mayLedger" :class="{ on: tab === 'ledger' }" data-tab="ledger" @click="go('ledger')">{{ t('jc.l.tab') }}</button>
+        <button v-if="mayLedger" :class="{ on: tab === 'payroll' }" data-tab="payroll" @click="go('payroll')">{{ t('jc.m.tab') }}</button>
         <button :class="{ on: tab === 'leave' }" data-tab="leave" @click="go('leave')">{{ t('rq.o.tab.leave') }}</button>
         <button :class="{ on: tab === 'settings' }" data-tab="settings" @click="go('settings')">{{ t('rq.o.tab.settings') }}</button>
       </nav>
@@ -273,12 +314,14 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
             <span class="rq-item-h"><span>{{ kindIcon[r.kind] }}</span><b class="grow">{{ rqTitle(r) }}</b>
               <span class="ox-pill" :class="statusClass(r.status)">{{ statusText(r) }}</span></span>
             <span class="small muted">{{ r.user_name }} · {{ label(r) }} · {{ whenText(r.submitted_at) }}<template v-if="r.file_count"> · 📷{{ r.file_count }}</template></span>
+            <span v-if="r.money?.late" class="small bad" data-testid="rq-item-late">{{ t('jc.b.late') }}</span>
           </button>
           <p v-if="box && !items.length" class="ox-empty">{{ t(tab === 'todo' ? 'rq.o.nothing' : tab === 'topay' ? 'jc.l.topay_none' : 'rq.o.none') }}</p>
         </div>
         <div class="ox-panel rq-one" data-testid="rq-one">
           <template v-if="one">
-            <RequestBody :r="one" side="office" :choices="shiftChoices" :calls="receiptCalls" :busy="busy" @pay="paying = true" @cancel="cancelMove" />
+            <RequestBody :r="one" side="office" :choices="shiftChoices" :calls="receiptCalls" :busy="busy" @pay="paying = true" @cancel="cancelMove"
+              @supplier="supplying = true" @unsupplier="cancelSupplier" />
             <template v-if="one.can_decide">
               <textarea v-model="note" rows="2" maxlength="500" data-testid="rq-note" :placeholder="t('rq.o.note_ph')"></textarea>
               <div v-if="one.status === 'pending'" class="rq-acts">
@@ -291,13 +334,18 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
                 <button class="btn primary" :disabled="busy" data-act="revoke" @click="decide('revoke')">{{ t('rq.o.revoke_yes') }}</button>
                 <button class="btn" :disabled="busy" data-act="revoke_no" @click="decide('revoke_no')">{{ t('rq.o.revoke_no') }}</button>
               </div>
-              <div v-else-if="(one.status === 'approved' && one.kind === 'leave' && !ended(one)) || mayRevokeAdvance(one)" class="rq-acts">
-                <button class="btn danger" :disabled="busy" data-act="revoke" @click="decide('revoke')">{{ t('rq.o.revoke') }}</button>
+              <div v-else-if="one.purchase?.can_check" class="rq-acts" data-testid="rq-check">
+                <button class="btn primary" :disabled="busy" data-act="settle" @click="checkBuy('approve')">✓ {{ t('jc.c.settle_go') }}</button>
+                <button class="btn" :disabled="busy" data-act="settle_return" @click="checkBuy('return')">{{ t('rq.o.return') }}</button>
+              </div>
+              <div v-else-if="(one.status === 'approved' && one.kind === 'leave' && !ended(one)) || mayCallOff(one)" class="rq-acts">
+                <button class="btn danger" :disabled="busy" data-act="revoke" @click="decide('revoke')">{{ t(one.kind === 'leave' ? 'rq.o.revoke' : 'rq.o.call_off') }}</button>
                 <button class="btn" :disabled="busy || !note.trim()" data-act="comment" @click="comment">{{ t('rq.o.comment') }}</button>
               </div>
               <p v-if="one.status === 'pending'" class="small muted">{{ t(one.kind === 'leave' ? 'rq.o.after_leave' : one.kind === 'punch' ? 'rq.o.after_punch'
                 : one.kind === 'swap' ? 'rq.o.after_swap' : one.kind === 'overtime' ? 'rq.o.after_overtime' : one.kind === 'advance' ? 'rq.o.after_advance'
-                : one.kind === 'expense' ? 'rq.o.after_expense' : 'rq.o.after_other') }}</p>
+                : one.kind === 'expense' ? 'rq.o.after_expense' : one.kind === 'purchase' ? 'rq.o.after_purchase' : one.kind === 'resign' ? 'rq.o.after_resign' : 'rq.o.after_other') }}</p>
+              <p v-else-if="one.purchase?.can_check" class="small muted">{{ t('jc.c.check_hint', { n: money(one.purchase.line, one.currency) }) }}</p>
             </template>
             <form v-else class="row rq-comment" @submit.prevent="comment">
               <input v-model="note" maxlength="500" :placeholder="t('rq.o.comment_ph')" data-testid="rq-note" />
@@ -311,6 +359,9 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
 
       <!-- the staff's accounts -->
       <StaffLedger v-else-if="tab === 'ledger'" :base="base" :user="Number(route.query.user) || 0" @open="id => { tab = 'all'; void loadBox().then(() => open(id)) }" @changed="loadBox" />
+
+      <!-- the month's sheet -->
+      <PayrollSheet v-else-if="tab === 'payroll' && box" :base="base" :today="box.today" />
 
       <!-- the people's leave -->
       <section v-else-if="tab === 'leave' && people" class="ox-stack" data-testid="rq-leave-tab">
@@ -367,7 +418,7 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
           <div class="ox-panel-h"><h2>{{ t('rq.o.s.kinds') }}</h2></div>
           <div v-for="k in rqKinds" :key="k" class="rq-setrow" :data-kind="k">
             <label class="chk"><input v-model="set.kinds[k].on" type="checkbox" :disabled="!owner" /> {{ kindIcon[k] }} {{ t('rq.kind.' + k) }}</label>
-            <select v-model="set.kinds[k].approver" :disabled="!owner || !set.kinds[k].on || k === 'advance'">
+            <select v-model="set.kinds[k].approver" :disabled="!owner || !set.kinds[k].on || k === 'advance' || k === 'resign'">
               <option value="any">{{ t('rq.o.s.any') }}</option><option value="owner">{{ t('rq.o.s.owner') }}</option>
               <option v-if="k === 'swap'" value="none">{{ t('rq.o.s.none') }}</option></select>
           </div>
@@ -380,6 +431,7 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
             :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-owner-over" @input="set.owner_over = minorOrNull(($event.target as HTMLInputElement).value)" /></span></label>
           <label class="rq-setrow">{{ t('jc.s.advance_cap') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<input :value="majorOf(set.advance_cap)" type="number" min="0" step="0.01"
             :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-advance-cap" @input="set.advance_cap = minorOrNull(($event.target as HTMLInputElement).value)" /></span></label>
+          <label class="rq-setrow">{{ t('jc.s.purchase_over') }}<span class="rq-money"><input v-model.number="set.purchase_over" type="number" min="0" max="100" :disabled="!owner" data-testid="rq-s-purchase-over" />%</span></label>
           <p class="small muted">{{ t('jc.s.hint') }}</p>
           <div class="rq-setrow">{{ t('rq.o.s.proof_days') }}
             <div class="ox-chips"><button v-for="d in [30, 90, 180, 365]" :key="d" type="button" :class="{ on: set.proof_days === d }" :disabled="!owner" @click="set.proof_days = d">{{ t('rq.n_days', { n: d }) }}</button></div></div>
@@ -435,6 +487,8 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
 
     <PaySheet v-if="paying && one && one.money" :base="base" mode="pay" :name="one.user_name" :user-id="one.user_id" :request-id="one.id"
       :max="one.money.may_pay" :currency="one.money.currency" @done="paid" @close="paying = false" />
+    <PaySheet v-if="supplying && one && one.purchase" :base="base" mode="supplier" :name="one.purchase.vendor || one.title" :user-id="one.user_id" :request-id="one.id"
+      :vendor="one.purchase.vendor" :max="one.purchase.supplier_left" :currency="one.currency" @done="paid" @close="supplying = false" />
 
     <!-- writing one down for a person -->
     <div v-if="filing" class="sheet-mask" @click.self="filing = false">
@@ -455,6 +509,7 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
           </template>
           <OvertimeForm v-else-if="fk === 'overtime'" v-model="fOvertime" :today="box?.today ?? ''" />
           <AdvanceForm v-else-if="fk === 'advance'" v-model="fAdvance" :currency="box?.currency ?? ''" :today="box?.today ?? ''" />
+          <ResignForm v-else-if="fk === 'resign'" v-model="fResign" today="" />
           <input v-else v-model="fTitle" maxlength="60" :placeholder="t('rq.f.title_ph')" data-testid="rq-file-title" />
           <textarea v-model="fBody" rows="2" maxlength="1000" :placeholder="t('rq.o.file_body')"></textarea>
           <button class="btn primary block" :disabled="busy || !fileOk" data-testid="rq-file-go" @click="file">{{ t('rq.o.file_go') }}</button>

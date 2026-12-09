@@ -248,6 +248,7 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
                 <tr v-if="picked.takings.cash.claims_out"><td>{{ t('jy.r.claims_cash') }}</td><td class="r neg">{{ neg(picked.takings.cash.claims_out) }}</td></tr>
                 <tr v-if="picked.takings.cash.staff_out"><td>{{ t('jc.r.staff_out') }}</td><td class="r neg" data-testid="wr-staff-out">{{ neg(picked.takings.cash.staff_out) }}</td></tr>
                 <tr v-if="picked.takings.cash.staff_in"><td>{{ t('jc.r.staff_in') }}</td><td class="r" data-testid="wr-staff-in">{{ m(picked.takings.cash.staff_in) }}</td></tr>
+                <tr v-if="picked.takings.cash.supplier_out"><td>{{ t('jc.r.supplier_out') }}</td><td class="r neg" data-testid="wr-supplier-out">{{ neg(picked.takings.cash.supplier_out) }}</td></tr>
                 <tr class="net"><td>{{ t('wr.expected') }}</td><td class="r"><b>{{ m(picked.takings.cash.expected) }}</b></td></tr>
               </tbody></table>
             </div>
