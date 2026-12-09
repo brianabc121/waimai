@@ -12245,5 +12245,19 @@
  "exm.set.title": "Práctica",
  "exm.set.clear": "Aciertos seguidos para salir de errores",
  "exm.set.clear_n": "{n, plural, one {# vez} other {# veces}}",
- "exm.set.clear_hint": "Las preguntas que el personal falla van a sus errores y salen tras este número de aciertos seguidos."
+ "exm.set.clear_hint": "Las preguntas que el personal falla van a sus errores y salen tras este número de aciertos seguidos.",
+ "kc.mv.takeout": "Cada pedido para llevar",
+ "kc.it.alert_days": "O avisar cuando alcance para menos días de",
+ "kc.it.daily_use": "Últimamente {q} al día de media",
+ "kc.it.no_use": "Aún no se sabe el uso diario: se calcula solo tras unos días de ventas",
+ "kc.set.extras": "Cada pedido para llevar también descuenta",
+ "kc.set.extras_hint": "Se descuenta una vez por pedido a domicilio o para recoger, como una bolsa o un juego de cubiertos; no en pedidos para comer aquí, ni otra vez al añadir productos",
+ "kc.set.extras_add": "Añadir",
+ "kc.us.refill": "Reponer hasta esta cantidad antes de abrir cada día",
+ "kc.us.refill_ph": "Sin reponer",
+ "kc.us.refill_hint": "Dos horas antes de abrir se repone hasta esta cantidad (si hay más, no se quita), al último precio de compra, como reposición diaria",
+ "kc.force.ask": "«{name}» se agotó por su stock. ¿Venderlo de todos modos? El stock quedará en negativo y el registro mostrará que fuiste tú.",
+ "kc.force.again": "Algo se acaba de agotar por su stock. ¿Venderlo de todos modos? El stock quedará en negativo y el registro mostrará que fuiste tú.",
+ "kc.force.tag": "Agotado · vender igual",
+ "kc.force.on": "Vendiendo igual"
 }

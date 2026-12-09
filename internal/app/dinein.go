@@ -477,6 +477,9 @@ type BatchInput struct {
 	// whole order offered at the table (整单备注, mode dine_in); they join
 	// the table's order.
 	NoteTagIDs []int64 `json:"note_tag_ids"`
+	// ForceStock: staff sell what sold out by its stock anyway (仍然卖,
+	// docs/INVENTORY_DESIGN.md §7.3); the caller checked the permission.
+	ForceStock bool `json:"force_stock"`
 }
 
 // AddBatch sends one round of dishes to the kitchen and appends it to the
@@ -487,9 +490,12 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		return nil, ErrValidation("Idempotency-Key header is required")
 	}
 	if source != "staff" {
-		in.RoundTags = nil
+		in.RoundTags, in.ForceStock = nil, false
 	} else {
 		in.NoteTagIDs = nil
+	}
+	for i := range in.Items {
+		in.Items[i].force = in.ForceStock
 	}
 	roundTags, err := cleanTags(in.RoundTags)
 	if err != nil {
@@ -603,7 +609,7 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		if err := markGifts(ctx, tx, lines, lineIDs); err != nil {
 			return err
 		}
-		if err := stockSell(ctx, tx, batchID, actor); err != nil {
+		if err := stockSell(ctx, tx, batchID, actor, in.ForceStock); err != nil {
 			return err
 		}
 		// Dispatch this batch to the stations as configured right now.

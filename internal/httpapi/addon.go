@@ -12,7 +12,7 @@ import (
 func (s *Server) staffAddonQuote(c *gin.Context) {
 	id, ok := s.orderScope(c, pManual)
 	var in app.StaffAddonInput
-	if !ok || !bind(c, &in) {
+	if !ok || !bind(c, &in) || !s.forceStockOrder(c, id, in.ForceStock) {
 		return
 	}
 	q, err := s.App.StaffAddonQuote(c, id, in)
@@ -22,7 +22,7 @@ func (s *Server) staffAddonQuote(c *gin.Context) {
 func (s *Server) staffAddon(c *gin.Context) {
 	id, ok := s.orderScope(c, pManual)
 	var in app.StaffAddonInput
-	if !ok || !bind(c, &in) {
+	if !ok || !bind(c, &in) || !s.forceStockOrder(c, id, in.ForceStock) {
 		return
 	}
 	o, err := s.App.StaffAddon(c, id, c.GetHeader("Idempotency-Key"), in, staffActor(c))

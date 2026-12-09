@@ -23,6 +23,9 @@ type QuoteLineInput struct {
 	// repeat lets an option be named more than once, for as many of it
 	// (two portions of extra beef). Only orders placed by staff use it.
 	repeat bool
+	// force: staff sell it although it sold out by its stock (仍然卖,
+	// docs/INVENTORY_DESIGN.md §7.3); the caller checked who may.
+	force bool
 }
 
 type QuoteInput struct {
@@ -124,6 +127,18 @@ type QuoteLine struct {
 	GiftFor     int   `json:"gift_for,omitempty"`
 	GiftPer     int   `json:"gift_per,omitempty"`
 	GiftValue   int64 `json:"gift_value,omitempty"`
+	// force: staff sell it although it sold out by its stock (仍然卖)
+	force bool
+}
+
+// anyForced: staff sell one of the lines although it sold out by its stock.
+func anyForced(lines []QuoteLine) bool {
+	for _, l := range lines {
+		if l.force {
+			return true
+		}
+	}
+	return false
 }
 
 type Quote struct {
@@ -459,18 +474,25 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 			return nil, 0, ErrValidation("basket must be between 1 and 4")
 		}
 		it, ok := byID[line.ItemID]
-		if !ok || !it.available(service) {
+		avail := ok && it.available(service)
+		if ok && !avail && line.force && it.AutoOut {
+			// sold out by its stock only: staff sell it anyway
+			cp := *it
+			cp.AutoOut = false
+			avail = cp.available(service)
+		}
+		if !avail {
 			unavailable = append(unavailable, line.ItemID)
 			continue
 		}
 		wanted[it.ID] += line.Qty
-		if it.Left != nil && int64(wanted[it.ID]) > *it.Left {
+		if it.Left != nil && int64(wanted[it.ID]) > *it.Left && !line.force {
 			unavailable = append(unavailable, line.ItemID)
 			continue
 		}
 		ql := QuoteLine{ItemID: it.ID, Name: it.Name, NameEn: it.NameEn, Qty: line.Qty, Note: line.Note,
 			NeedsPrep: it.NeedsPrep, Options: []LineOption{}, Basket: max(1, line.Basket), CategoryID: it.CategoryID,
-			BaseName: it.BaseName}
+			BaseName: it.BaseName, force: line.force}
 		unit := it.Price
 		if pp != nil {
 			unit = pp.dish(it.ID, it.Price)
@@ -508,7 +530,7 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 				}
 				matched++
 				n++
-				if o.SoldOut || o.AutoOut {
+				if o.SoldOut || (o.AutoOut && !line.force) {
 					optionGone = true
 				}
 				delta := o.PriceDelta

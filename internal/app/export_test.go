@@ -406,3 +406,12 @@ func (a *App) RemindRequestsAt(ctx context.Context, now time.Time) (int, error) 
 func (a *App) RotaOpenNoticeAt(ctx context.Context, now time.Time) (int, error) {
 	return a.rotaOpenNoticeAt(ctx, now)
 }
+
+// StockDailyAt and StockAlertsAt run the inventory tasks as at a time.
+func (a *App) StockDailyAt(ctx context.Context, now time.Time) (int, error) {
+	return a.stockDailyAt(ctx, now)
+}
+
+func (a *App) StockAlertsAt(ctx context.Context, now time.Time) (int, error) {
+	return a.stockAlertsAt(ctx, now)
+}

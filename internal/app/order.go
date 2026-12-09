@@ -973,7 +973,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return err
 		}
 		// what it takes from stock (docs/INVENTORY_DESIGN.md §7)
-		if err := stockSell(ctx, tx, batchID, Actor{Type: "customer"}); err != nil {
+		if err := stockSell(ctx, tx, batchID, Actor{Type: "customer"}, false); err != nil {
 			return err
 		}
 		if err := claimCoupons(ctx, tx, b, orderID, phone, cur, lineIDs); err != nil {
