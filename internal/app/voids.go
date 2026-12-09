@@ -350,11 +350,10 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 			return nil, err
 		}
 	}
-	if !wasted {
-		if _, err := tx.Exec(ctx, `UPDATE menu_items SET stock_qty = stock_qty + $2 WHERE id=$1 AND stock_qty IS NOT NULL`,
-			menuItem, qty); err != nil {
-			return nil, err
-		}
+	// stock: not made comes back as it was taken; made stays out as 退货损耗
+	// (docs/INVENTORY_DESIGN.md §7.1, KC6)
+	if err := stockGiveBack(ctx, tx, itemID, qty, lineQty, fmt.Sprintf("void:%d", voidedLine), wasted, actor); err != nil {
+		return nil, err
 	}
 
 	// The money: everything is priced again on what is left

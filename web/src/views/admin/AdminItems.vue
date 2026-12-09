@@ -75,9 +75,9 @@ const base = (bid: number) => `/admin/branches/${bid}`
 const quick = (it: AdminItemRow, body: Record<string, unknown>) => run(() => patch(`${base(it.branch_id)}/items/${it.id}`, body))
 function remove(it: AdminItemRow) { if (confirm(t('ad.delete_item_confirm', { name: it.name }))) void quick(it, { archived: true }) }
 function setStock(it: AdminItemRow) {
-  const v = prompt(`${t('stock')} (${t('unlimited')}: ${t('clear')})`, it.stock_qty === null ? '' : String(it.stock_qty))
+  const v = prompt(`${t('stock')} (${t('unlimited')}: ${t('clear')})`, it.left == null ? '' : String(it.left))
   if (v === null) return
-  void quick(it, { stock_set: true, stock_qty: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
+  void quick(it, { limit_set: true, limit: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
 }
 const bulk = (action: string) => run(async () => { await post(`${base(branchId.value)}/items/bulk`, { ids: picked.value, action }); picked.value = [] })
 const allPicked = computed(() => list.items.length > 0 && picked.value.length === list.items.length)
@@ -175,7 +175,7 @@ function removeCat(c: Category) { if (confirm(t('ad.cat_delete_confirm', { name:
             <td class="right num">{{ money(it.price, it.currency) }}</td>
             <td><button class="sw" :class="{ on: it.published }" data-testid="sw-published" :aria-pressed="it.published" :aria-label="t('ad.on_shelf')" @click="quick(it, { published: !it.published })"></button></td>
             <td><button class="sw warn" :class="{ on: it.sold_out }" data-testid="sw-sold-out" :aria-pressed="it.sold_out" :aria-label="t('ad.i.sold_out')" @click="quick(it, { sold_out: !it.sold_out })"></button></td>
-            <td class="right num"><button class="btn link" @click="setStock(it)">{{ it.stock_qty === null ? t('unlimited') : it.stock_qty }}</button></td>
+            <td class="right num"><button class="btn link" @click="setStock(it)">{{ it.left == null ? t('unlimited') : it.left }}</button></td>
             <td class="num">{{ fmtDateTime(it.updated_at) }}</td>
             <td><div class="acts"><button class="btn small" data-testid="edit-item" @click="edit(it)">{{ t('edit') }}</button>
               <button class="btn small danger" data-testid="delete-item" @click="remove(it)">{{ t('delete') }}</button></div></td>

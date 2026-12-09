@@ -261,7 +261,7 @@ const cartOpen = ref(false)
               <span class="ft"><span class="pr">{{ minFrom(it) ? t('dd.from_price', { p: m(it.price) }) : m(it.price) }}</span>
                 <span v-if="it.groups.length" class="mk">{{ t('dd.spec') }}</span><span v-if="hasTags(it)" class="mk">{{ t('dd.notes') }}</span>
                 <span v-if="it.sold_out" class="so">{{ t('sold_out') }}</span>
-                <span v-else-if="it.stock_qty !== null && it.stock_qty <= 5" class="left">{{ t('dd.left', { n: it.stock_qty }) }}</span></span></span>
+                <span v-else-if="it.left != null && it.left <= 5" class="left">{{ t('dd.left', { n: it.left }) }}</span></span></span>
           </button>
         </div>
       </section>

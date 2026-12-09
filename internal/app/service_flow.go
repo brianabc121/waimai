@@ -1366,9 +1366,6 @@ func (a *App) AddToService(ctx context.Context, orderID int64, in ServiceAddInpu
 			for _, q := range ql {
 				add = append(add, svcLine{QuoteLine: q, kind: ItemGoods})
 			}
-			if err := reserveStock(ctx, tx, ql); err != nil {
-				return err
-			}
 		}
 		for _, l := range add {
 			if l.kind == ItemGoods {
@@ -1390,6 +1387,9 @@ func (a *App) AddToService(ctx context.Context, orderID int64, in ServiceAddInpu
 		}
 		ids, err := insertSvcLines(ctx, tx, b, s.ID, batchID, add, forced, false, actor)
 		if err != nil {
+			return err
+		}
+		if err := stockSell(ctx, tx, batchID, actor); err != nil {
 			return err
 		}
 		if bk != nil && bk.home {

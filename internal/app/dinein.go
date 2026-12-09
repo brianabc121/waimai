@@ -569,9 +569,6 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		if err := addOrderNoteTags(ctx, tx, s.OrderID, orderTags); err != nil {
 			return err
 		}
-		if err := reserveStock(ctx, tx, lines); err != nil {
-			return err
-		}
 		var batchID int64
 		var seq int
 		if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq, source, round_tags, placed_by)
@@ -604,6 +601,9 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 			lineIDs = append(lineIDs, lineID)
 		}
 		if err := markGifts(ctx, tx, lines, lineIDs); err != nil {
+			return err
+		}
+		if err := stockSell(ctx, tx, batchID, actor); err != nil {
 			return err
 		}
 		// Dispatch this batch to the stations as configured right now.

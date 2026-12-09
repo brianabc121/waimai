@@ -546,9 +546,6 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 				return err
 			}
 		}
-		if err := reserveStock(ctx, tx, cur.Lines); err != nil {
-			return err
-		}
 		orderTags, err := pickOrderNotes(ctx, tx, b, "manual", "", in.NoteTagIDs)
 		if err != nil {
 			return err
@@ -678,6 +675,9 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			lineIDs = append(lineIDs, lineID)
 		}
 		if err := markGifts(ctx, tx, cur.Lines, lineIDs); err != nil {
+			return err
+		}
+		if err := stockSell(ctx, tx, batchID, actor); err != nil {
 			return err
 		}
 		// the amounts with the discount at checkout, the promotion's row, each line's share

@@ -869,3 +869,29 @@ brian 的要求（2026-12-09）：
 - 食材成本率参考：https://smallbusiness.chron.com/common-food-labor-cost-percentages-14700.html
 
 以上多为厂商说明、博客和案例文章，功能、价钱以各家当前版本为准；会计部分只是公开资料的整理，不是会计意见。
+
+## 27. 实现记录
+
+### 27.1 第一批上：库存品、直接入库、商品用料、下单扣减和卖完就停（迁移 00213）
+
+第一批内容多，拆成上下两个 PR。这一批（上）做了：
+
+- **数据**：迁移 `00213_stock.sql`：`inventory_settings`（每店开关、“仅剩 N 份”从几份起）、`stock_categories`、`stock_items`（五种：原料、包材、半成品、成品、耗材；`for_item` 是按件卖的商品自己的库存品）、`stock_units`（包装单位，1 盒 = 1000 ml）、`stock_semi_parts`（半成品一锅用什么）、`stock_places`、`stock_levels`（每店账面，只能由流水触发器改）、`stock_docs` / `stock_doc_lines`（入库单 RK-，每店每种编号）、`stock_moves`（流水，只能加不能改删，更正也是新流水）、`menu_item_stock`（商品怎么扣：不管 / 按件 / 按配方）、`recipe_lines`（配方，按规格分列、可只外卖或只堂食扣）、`option_stock_lines`（选项加多少或按 % 调整哪一行）。`menu_items.stock_qty` 去掉了，“今日限量”就是按件扣（项目没上线，不搬老数据）。
+- **后端**：`internal/stock`（不碰库的算法：半成品展开、按比例退回、平均成本、四舍五入）；`internal/app/stock_items.go`（开关、起步模板、库存品）、`stock_docs.go`（入库、流水、总览）、`stock_recipe.go`（商品和选项用料、单杯成本、还能做几份）、`stock_sell.go`（下单扣、拒单取消退回、退货退回或记损耗）、`stock_avail.go`（自动售罄、还能做 N）、`stock_check.go`（每店账面 = 流水之和、出库金额和平均成本对得上）；接口 `internal/httpapi/stock.go`。
+- **前端**：后台左侧“库存”（库存总览 / 收货入库 / 库存流水 / 库存设置）`web/src/views/stock/`；商品编辑多“用料（库存）”一块（`ItemStock.vue`）、选项模板多“库存”一块（`TemplateStock.vue`）；商品管理页“库存”列显示还能做几份、按配方、缺什么售罄。文案前缀 `kc.`，12 种语言。
+- **权限**：`inventory.daily`、`inventory.manage`（经理默认有）、`inventory.cost`、`inventory.purchase`（经理默认没有，没有看成本的人接口不给金额和单价）。
+- **金额验算**：库存不改订单金额。PRICING_CHECK 第 2.2g 节 KC1–KC8、场景 37、样例 KC-S1–S4、KC-S10（`internal/stock/check_test.go`、`internal/app/stock_test.go`，数字手算，另用一份独立脚本复核）。
+
+和方案不同、实现时定的：
+
+1. **还能做几份不存缓存表**（方案 21.1 的 `menu_item_avail`）：读菜单时按账面现算（`attachStock`），一家店几十个商品、几十件库存品，现算够快，也不会和账面对不上；以后慢了再加缓存。
+2. **配方按规格**：规格用选项模板里那个选项（`option_template_items.id`）区分，“全部规格”一行加上某规格专用的行；选项“按 % 调整”只调同一件库存品那一行。
+3. **更正不加 `reverses` 列**：流水只加不改，退回、退货都是新的一条（`sale_back`、`void_waste`），按原来那条扣的数量和金额比例退。
+4. **Excel 的“限量库存”列保留原意**：填了就是“按件，现在有几份”。
+5. **按件卖的商品不挡起步模板**：店里先用过“今日限量”，第一次打开库存时仍给起步的库存品和分类。
+6. **半成品现做现扣**（默认）账面没有东西时显示“现做，扣原料”，不算“没了”。
+7. `refill_to`（每天补到几份）先存着，每天自动补的后台任务在第一批下。
+
+第一批下（下一个 PR）：条码、Excel 期初（7 天内可撤销）、后台任务 `stock_alerts` / `stock_daily`（低库存和售罄推送、每天补到几份、去 Grab 关掉的提醒推送）、工作台“库存”（查库存、直接收货）、外卖每单另加的包材、售罄时“仍然卖”、商品单独改选项用料、服务行业耗材。
+
+测试：`internal/app/stock_test.go`（KC-S1、KC-S3、KC-S4、KC-S10、卖完就停和还能做几份、按件、起步模板）、`internal/httpapi/stock_test.go`（权限、同一个键只入库一次、经理看不到成本）、e2e `e2e/stock.cjs`（新库存品、收两罐、奶茶扣 120 ml 鲜奶、瓶装水按件卖完自动售罄再入库恢复），已进 CI。

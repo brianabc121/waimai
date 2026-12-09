@@ -293,7 +293,7 @@ func TestImageImportUndoKeepsTouched(t *testing.T) {
 	noErr(t, err)
 	// The merchant puts juice on sale and changes tea again.
 	yes := true
-	noErr(t, a.PatchItem(ctx, s.branchID, itemsByName(t, s.branchID)["juice"].ID, app.ItemPatch{Published: &yes}))
+	noErr(t, a.PatchItem(ctx, s.branchID, itemsByName(t, s.branchID)["juice"].ID, app.ItemPatch{Published: &yes}, app.Actor{Type: "system"}))
 	setPrice(t, s.tea, 8000)
 	m, err = a.UndoImageImport(ctx, s.branchID, m.ID, s.staff)
 	noErr(t, err)

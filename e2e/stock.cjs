@@ -1,0 +1,208 @@
+// Inventory, first batch, in a real browser (docs/INVENTORY_DESIGN.md):
+// the owner opens 库存 and sees the demo store's stock items; adds a new
+// ingredient bought by the tin; takes two tins in at ₱250 a tin and sees the
+// book and the average cost; the goods-in note lists the line. A customer
+// buys a large milk tea and its recipe takes 120 ml of milk, shown in the
+// stock moves with the order's number. The owner puts the bottled water on
+// "by the piece" with one left; a customer buys it and it sells out by itself,
+// on the storefront and on the stock overview; the owner takes more in and it
+// is back.
+// Usage: BASE_URL=http://localhost:8080 node e2e/stock.cjs   (needs seed data)
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+
+;(async () => {
+
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+
+async function open(viewport) {
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  const page = await ctx.newPage()
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept())
+  return page
+}
+async function login(page, user, next = '') {
+  await page.goto(BASE + '/login' + next)
+  for (let i = 0; ; i++) {
+    await page.fill('input[autocomplete=username]', user)
+    await page.fill('input[type=password]', 'demo1234')
+    const res = page.waitForResponse(r => r.url().endsWith('/auth/login'))
+    await page.click('button.primary')
+    if ((await res).status() !== 429 || i >= 5) return
+    await page.waitForTimeout(7000)
+  }
+}
+const api = (page, method, path, body) => page.evaluate(async ([method, path, body]) => {
+  const r = await fetch('/api/v1' + path, { method, headers: { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json',
+    'Idempotency-Key': 'kc-' + Date.now() + '-' + Math.random() }, body: body ? JSON.stringify(body) : undefined })
+  return { status: r.status, body: await r.json().catch(() => null) }
+}, [method, path, body])
+const tid = (s) => `[data-testid="${s}"]`
+const step = (s) => console.log('✓ ' + s)
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true })
+const expect = (got, want, what) => { if (got !== want) throw new Error(`${what}: want ${want}, got ${got}`) }
+const ok = (cond, what) => { if (!cond) throw new Error(what) }
+
+const tag = String(Date.now()).slice(-5)
+const MATCHA = `E2E 抹茶粉 ${tag}`
+const base = '/merchant/branches/1'
+const M = 1000 // quantities are in thousandths of the base unit
+
+const owner = await open({ width: 1440, height: 900 })
+await login(owner, 'owner1')
+await owner.waitForURL('**/merchant/orders')
+const overview = async () => (await api(owner, 'GET', `${base}/stock`)).body
+const book = async (name) => (await overview()).items.find(x => x.name === name)
+
+// ---- the stock page: the demo store's items ----
+await owner.click(tid('nav-stock'))
+await owner.click(tid('nav-stock-home'))
+await owner.waitForURL('**/merchant/stock')
+await owner.locator(tid('stock-page')).waitFor()
+await owner.locator(`${tid('stock-items')} tr[data-stock="鲜奶"]`).waitFor()
+ok(!(await owner.locator(tid('stock-off')).count()), 'the demo store has stock on')
+await owner.locator(tid('stock-worth')).waitFor()
+await shot(owner, 'k01-overview')
+step('the owner opens 库存 and sees the demo store\'s stock items, the value on the book')
+
+// ---- a new ingredient bought by the tin ----
+await owner.click(tid('stock-new'))
+await owner.locator(tid('stock-item-form')).waitFor()
+await owner.click(`${tid('stock-item-form')} [data-class=raw]`)
+await owner.fill(tid('stock-item-name'), MATCHA)
+await owner.fill(tid('stock-item-unit'), 'g')
+await owner.click(tid('stock-unit-add'))
+await owner.fill(tid('stock-unit-name'), '罐')
+await owner.fill(tid('stock-unit-factor'), '500')
+await owner.click(tid('stock-item-save'))
+await owner.locator(tid('stock-notice') + ':has-text("已保存")').waitFor()
+const row = owner.locator(`${tid('stock-items')} tr[data-stock="${MATCHA}"]`)
+await row.waitFor()
+expect(await row.getAttribute('data-status'), 'out', 'a new stock item has nothing on the book')
+step('the owner adds an ingredient counted in grams and bought by the 500 g tin')
+
+// ---- goods in: two tins at ₱250 ----
+await owner.click(tid('stock-receive'))
+await owner.locator(tid('receive-form')).waitFor()
+await owner.fill(tid('receive-supplier'), 'E2E 市场')
+await owner.selectOption(tid('receive-item'), { label: MATCHA })
+await owner.fill(tid('receive-qty'), '2')
+await owner.selectOption(tid('receive-unit'), { label: '罐' })
+await owner.fill(tid('receive-price'), '250')
+await owner.locator(tid('receive-total') + ':has-text("500")').waitFor()
+await shot(owner, 'k02-receive')
+await owner.click(tid('receive-post'))
+const posted = owner.locator(tid('stock-notice') + ':has-text("已入库")')
+await posted.waitFor()
+const docNo = (await posted.innerText()).match(/RK[-\w]+/)?.[0]
+ok(docNo, 'the notice names the goods-in note: ' + await posted.innerText())
+let m = await book(MATCHA)
+expect(m.level.qty, 1000 * M, 'two tins of 500 g are 1000 g on the book')
+expect(m.level.amount, 50000, 'two tins at ₱250 are worth ₱500')
+expect(m.level.avg_price, 50000, 'the average cost is ₱0.50 a gram (thousandths of a cent)')
+await owner.locator(`${tid('stock-items')} tr[data-stock="${MATCHA}"][data-status=ok]`).waitFor()
+ok((await row.locator(tid('stock-book')).innerText()).includes('1000 g'), 'the book shows 1000 g')
+
+await owner.click('.ox-tabs button[data-tab=receive], button[data-tab=receive]')
+await owner.waitForURL('**/merchant/stock/receive')
+const doc = owner.locator(`${tid('stock-receipts')} tr[data-doc="${docNo}"]`)
+await doc.click()
+const lines = owner.locator(`${tid('stock-receipts')} tr.lines`)
+await lines.waitFor()
+const linesText = await lines.innerText()
+ok(linesText.includes(MATCHA) && linesText.includes('2 罐') && linesText.includes('1000 g'), 'the note lists 2 tins = 1000 g: ' + linesText)
+await shot(owner, 'k03-receipts')
+step(`two tins are taken in at ₱250 (${docNo}): 1000 g on the book at ₱0.50 a gram, worth ₱500`)
+
+// ---- a customer buys a large milk tea: the recipe takes 120 ml of milk ----
+const cust = await open({ width: 390, height: 780 })
+await cust.goto(BASE + '/account/login')
+await cust.fill(tid('login-phone'), '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'))
+await cust.check(tid('login-agree'))
+await cust.click(tid('login-send'))
+await cust.waitForURL(u => u.pathname !== '/account/login')
+const buy = (name, pick = {}) => cust.evaluate(async ([name, pick]) => {
+  const call = (path, body) => fetch('/api/v1' + path, { method: 'POST', credentials: 'same-origin',
+    headers: { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json', 'Idempotency-Key': 'kc-' + Date.now() + Math.random() }, body: JSON.stringify(body) }).then(r => r.json())
+  const store = await fetch('/api/v1/stores/makati').then(r => r.json())
+  const item = store.categories.flatMap(c => c.items).find(i => i.name === name)
+  const ids = []
+  for (const g of item.groups || []) {
+    const want = g.options.find(o => o.name === pick[g.name]) ?? (g.min_select > 0 ? (g.options.find(o => o.preset) ?? g.options[0]) : null)
+    if (want) ids.push(want.id)
+  }
+  const q = await call('/stores/makati/quotes', { service_type: 'pickup', items: [{ item_id: item.id, qty: 1, option_ids: ids }] })
+  if (!q.id) return { error: JSON.stringify(q) }
+  const o = await call('/stores/makati/orders', { quote_id: q.id, customer_name: '库存测试' })
+  return o.public_no ? { no: o.public_no } : { error: JSON.stringify(o) }
+}, [name, pick])
+
+const milkWas = (await book('鲜奶')).level.qty
+const tea = await buy('珍珠奶茶', { '杯型': '大杯' })
+ok(tea.no, 'ordering the milk tea: ' + tea.error)
+expect((await book('鲜奶')).level.qty, milkWas - 120 * M, 'a large milk tea takes 120 ml of milk')
+await owner.click('button[data-tab=moves]')
+await owner.waitForURL('**/merchant/stock/moves')
+await owner.selectOption(tid('moves-kind'), 'sale')
+const sold = owner.locator(`${tid('stock-moves')} tr:has-text("${tea.no}"):has-text("鲜奶")`)
+await sold.first().waitFor()
+ok((await sold.first().locator(tid('move-qty')).innerText()).includes('-120 ml'), 'the move takes 120 ml')
+await shot(owner, 'k04-moves')
+step(`a customer buys a large milk tea (${tea.no}); its recipe takes 120 ml of milk, shown in the moves`)
+
+// ---- by the piece: the bottled water sells out by itself ----
+await owner.goto(BASE + '/merchant/menu')
+const menu = (await api(owner, 'GET', `${base}/menu`)).body
+const water = (menu.categories || []).flatMap(c => c.items).find(i => i.name === '瓶装水')
+ok(water, 'the menu has the bottled water')
+await owner.locator(tid('item-row-' + water.id)).locator('button.op', { hasText: '编辑' }).click()
+await owner.locator(tid('item-form')).waitFor()
+await owner.locator(`${tid('item-stock-mode')} [data-mode=count][aria-checked=true]`).waitFor()
+await owner.fill(tid('item-stock-have'), '1')
+await shot(owner, 'k05-item-stock')
+await owner.click(`${tid('item-form')} .sheet-foot button.primary`)
+await owner.locator(tid('item-form')).waitFor({ state: 'detached' })
+let tab = (await api(owner, 'GET', `${base}/items/${water.id}/stock`)).body
+expect(tab.qty, 1 * M, 'one bottle left')
+
+const w1 = await buy('瓶装水')
+ok(w1.no, 'buying the last bottle: ' + w1.error)
+const front = await cust.evaluate(async () => (await (await fetch('/api/v1/stores/makati')).json()).categories.flatMap(c => c.items).find(i => i.name === '瓶装水'))
+ok(front.sold_out, 'the storefront shows the water sold out')
+ok(!('out_why' in front) && !('stock_mode' in front), 'customers are not told why')
+const w2 = await buy('瓶装水')
+ok(!w2.no && /ITEM_UNAVAILABLE|SOLD_OUT|sold/i.test(w2.error), 'a second bottle is refused: ' + JSON.stringify(w2))
+
+await owner.goto(BASE + '/merchant/stock')
+const out = owner.locator(`${tid('stock-soldout')}:has-text("瓶装水")`)
+await out.waitFor()
+await shot(owner, 'k06-soldout')
+step('the bottled water goes "by the piece" with one left; a customer buys it, it sells out by itself, a second is refused')
+
+// ---- taking more in brings it back ----
+const ov = await overview()
+const piece = ov.items.find(x => x.for_item === water.id)
+ok(piece, 'the water has its own stock item')
+const back = await api(owner, 'POST', `${base}/stock/receipts`, { supplier_name: 'E2E 饮料批发', lines: [{ stock_item_id: piece.id, unit_qty: 499 * M, amount: 99800 }] })
+expect(back.status, 200, 'taking the water in: ' + JSON.stringify(back.body))
+await owner.reload()
+await owner.locator(`${tid('stock-items')} tr[data-stock="${piece.name}"][data-status=ok]`).waitFor()
+ok(!(await owner.locator(`${tid('stock-soldout')}:has-text("瓶装水")`).count()), 'the water is no longer sold out')
+const again = await cust.evaluate(async () => (await (await fetch('/api/v1/stores/makati')).json()).categories.flatMap(c => c.items).find(i => i.name === '瓶装水'))
+ok(!again.sold_out, 'the storefront sells the water again')
+step('the owner takes 499 bottles in and the water is back on the storefront')
+
+// leave the new ingredient out of later runs' way
+await api(owner, 'DELETE', `${base}/stock/items/${m.id}`)
+
+if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
+await browser.close()
+console.log('stock e2e passed')
+
+})().catch(e => { console.error(e); process.exit(1) })
