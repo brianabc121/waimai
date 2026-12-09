@@ -12,7 +12,11 @@ import (
 // §17.2): the back office's "奖惩" tab and "设置 → 店规", and the workbench's
 // "我的 → 奖惩、店规". Who may do what is checked in app.
 
-var pDiscipline = need(app.PermDiscipline)
+var (
+	pDiscipline = need(app.PermDiscipline)
+	// a person's file: whoever reads any part of it (§8.5, §11)
+	pStaffFile = need(app.PermRequestApprove, app.PermDiscipline, app.PermStaffMoney)
+)
 
 func (s *Server) disciplineRoutes(auth *gin.RouterGroup) {
 	b := "/merchant/branches/:bid"
@@ -23,6 +27,9 @@ func (s *Server) disciplineRoutes(auth *gin.RouterGroup) {
 	auth.PUT(b+"/discipline-settings", s.withBranch(pOwner, s.saveDisciplineSettings))
 	auth.GET(b+"/staff-actions", s.withBranch(pDiscipline, s.staffActions))
 	auth.GET(b+"/staff-actions/hint", s.withBranch(pDiscipline, s.staffActionHint))
+	auth.GET(b+"/staff-actions/hints", s.withBranch(pDiscipline, s.staffActionHints))
+	auth.POST(b+"/staff-actions/hints/drop", s.withBranch(pDiscipline, s.dropStaffActionHint))
+	auth.GET(b+"/staff/:id/file", s.withBranch(pStaffFile, s.staffFile))
 	auth.POST(b+"/staff-actions", s.withBranch(pDiscipline, s.newStaffAction))
 	auth.GET(b+"/staff-actions/:id", s.withBranch(pDiscipline, s.staffAction))
 	auth.PUT(b+"/staff-actions/:id", s.withBranch(pDiscipline, s.saveStaffAction))
@@ -41,6 +48,7 @@ func (s *Server) disciplineRoutes(auth *gin.RouterGroup) {
 	auth.GET("/work/actions/:id", s.myStaffAction)
 	auth.POST("/work/actions/:id/ack", s.ackStaffAction)
 	auth.POST("/work/actions/:id/explain", s.explainStaffAction)
+	auth.POST("/work/actions/:id/public", s.publicStaffAction)
 	auth.GET("/staff-action-files/:id", s.staffActionFile)
 	auth.POST("/staff-actions/:id/translate", s.translateStaffAction)
 }
@@ -353,5 +361,44 @@ func (s *Server) translateStaffAction(c *gin.Context) {
 		return
 	}
 	v, err := s.App.TranslateStaffAction(c, currentUser(c), id, in.Lang, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) staffActionHints(c *gin.Context, bid int64) {
+	v, err := s.App.StaffActionHints(c, currentUser(c), bid, time.Now())
+	answer(c, gin.H{"hints": v}, err)
+}
+
+func (s *Server) dropStaffActionHint(c *gin.Context, bid int64) {
+	var in struct {
+		Key string `json:"key"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	answer(c, gin.H{"ok": true}, s.App.DropStaffActionHint(c, currentUser(c), bid, in.Key))
+}
+
+func (s *Server) publicStaffAction(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SetStaffActionPublic(c, currentUser(c), id, in.On, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) staffFile(c *gin.Context, bid int64) {
+	uid, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.StaffFileOf(c, currentUser(c), bid, uid, reqLang(c), time.Now())
 	answer(c, v, err)
 }

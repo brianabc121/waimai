@@ -208,3 +208,53 @@ func TestDisciplineMoneyOverHTTP(t *testing.T) {
 		t.Fatalf("the law: %v", box["law"])
 	}
 }
+
+// Suggestions, the honour board and a person's file over HTTP
+// (docs/STAFF_REQUEST_DESIGN.md §8.2, §8.4, §8.5).
+func TestDisciplineHintsAndFileOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	desk := login(t, f.cashier)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	mgrName, linName := uniq("m"), uniq("l")
+	owner.want(200, "", "POST", base+"/staff", map[string]any{"username": mgrName, "password": "password1", "display_name": "老王", "role": "manager"})
+	linID := owner.want(200, "", "POST", base+"/staff", map[string]any{"username": linName, "password": "password1", "display_name": "小林",
+		"role": "staff"})["id"]
+	mgr, lin := login(t, mgrName), login(t, linName)
+
+	// the suggestions: the manager reads them and sets one aside
+	if h := mgr.want(200, "", "GET", base+"/staff-actions/hints", nil); h["hints"] == nil {
+		t.Fatalf("hints: %v", h)
+	}
+	desk.want(403, "FORBIDDEN", "GET", base+"/staff-actions/hints", nil)
+	mgr.want(200, "", "POST", base+"/staff-actions/hints/drop", map[string]any{"key": fmt.Sprintf("attendance:%v:2026-09", linID)})
+	mgr.want(422, "VALIDATION", "POST", base+"/staff-actions/hints/drop", map[string]any{"key": "x"})
+
+	// the honour board: on, praise sent, 小林 puts it there
+	owner.want(200, "", "PUT", base+"/discipline-settings", map[string]any{"note_months": 6, "written_months": 12, "final_months": 12,
+		"late_hint": 3, "honor_board": true})
+	p := owner.want(200, "", "POST", base+"/staff-actions", map[string]any{"kind": "reward", "level": "praise", "user_id": linID,
+		"facts": "顾客点名表扬", "send": true})
+	work := fmt.Sprintf("/work/actions?branch=%d", f.branchID)
+	if m := lin.want(200, "", "GET", work, nil); m["honor"] == nil || m["items"].([]any)[0].(map[string]any)["can_public"] != true {
+		t.Fatalf("mine: %v", m)
+	}
+	if x := lin.want(200, "", "POST", fmt.Sprintf("/work/actions/%v/public", p["id"]), map[string]any{"on": true}); x["public"] != true {
+		t.Fatalf("public: %v", x)
+	}
+	mgr.want(404, "NOT_FOUND", "POST", fmt.Sprintf("/work/actions/%v/public", p["id"]), map[string]any{"on": false})
+	if b := lin.want(200, "", "GET", work, nil)["honor"].(map[string]any)["items"].([]any); len(b) != 1 {
+		t.Fatalf("board: %v", b)
+	}
+
+	// the file: the owner sees the money, the manager not, the desk nothing
+	file := fmt.Sprintf("%s/staff/%v/file", base, linID)
+	if x := owner.want(200, "", "GET", file, nil); x["name"] != "小林" || x["money"] == nil || len(x["actions"].([]any)) != 1 {
+		t.Fatalf("owner's file: %v", x)
+	}
+	if x := mgr.want(200, "", "GET", file, nil); x["money"] != nil || x["requests"] == nil {
+		t.Fatalf("manager's file: %v", x)
+	}
+	desk.want(403, "FORBIDDEN", "GET", file, nil)
+	lin.want(403, "FORBIDDEN", "GET", file, nil)
+}

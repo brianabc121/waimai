@@ -415,10 +415,14 @@ type DisciplineSettings struct {
 	WrittenMonths int `json:"written_months"`
 	FinalMonths   int `json:"final_months"`
 	// ExplainDays: the store's own (nil: the country's, ExplainDefault)
-	ExplainDays    *int       `json:"explain_days"`
-	ExplainDefault int        `json:"explain_default"`
-	UpdatedBy      string     `json:"updated_by"`
-	UpdatedAt      *time.Time `json:"updated_at"`
+	ExplainDays    *int `json:"explain_days"`
+	ExplainDefault int  `json:"explain_default"`
+	// LateHint: late this many times in a month suggests a warning (0: never);
+	// HonorBoard: the month's praise shown to the staff, of those who agree
+	LateHint   int        `json:"late_hint"`
+	HonorBoard bool       `json:"honor_board"`
+	UpdatedBy  string     `json:"updated_by"`
+	UpdatedAt  *time.Time `json:"updated_at"`
 }
 
 // explainDays: the Philippines' "at least five calendar days to explain in
@@ -448,11 +452,12 @@ func (s *DisciplineSettings) months(level string) int {
 }
 
 func disciplineSettings(ctx context.Context, q Querier, b *rqBranch) (*DisciplineSettings, error) {
-	s := &DisciplineSettings{NoteMonths: 6, WrittenMonths: 12, FinalMonths: 12, ExplainDefault: explainDaysOf(b.country)}
+	s := &DisciplineSettings{NoteMonths: 6, WrittenMonths: 12, FinalMonths: 12, ExplainDefault: explainDaysOf(b.country), LateHint: 3}
 	var at time.Time
-	err := q.QueryRow(ctx, `SELECT d.note_months, d.written_months, d.final_months, d.explain_days, COALESCE(u.display_name, ''), d.updated_at
+	err := q.QueryRow(ctx, `SELECT d.note_months, d.written_months, d.final_months, d.explain_days, d.late_hint, d.honor_board,
+			COALESCE(u.display_name, ''), d.updated_at
 		FROM discipline_settings d LEFT JOIN users u ON u.id = d.updated_by WHERE d.branch_id=$1`, b.id).
-		Scan(&s.NoteMonths, &s.WrittenMonths, &s.FinalMonths, &s.ExplainDays, &s.UpdatedBy, &at)
+		Scan(&s.NoteMonths, &s.WrittenMonths, &s.FinalMonths, &s.ExplainDays, &s.LateHint, &s.HonorBoard, &s.UpdatedBy, &at)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -487,9 +492,14 @@ func (a *App) SaveDisciplineSettings(ctx context.Context, u *User, branchID int6
 	if in.ExplainDays != nil && (*in.ExplainDays < 1 || *in.ExplainDays > 14) {
 		return nil, ErrValidation("1 to 14 days to explain")
 	}
-	if _, err := a.DB.Exec(ctx, `INSERT INTO discipline_settings (branch_id, note_months, written_months, final_months, explain_days, updated_by)
-		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (branch_id) DO UPDATE SET note_months=$2, written_months=$3, final_months=$4,
-			explain_days=$5, updated_by=$6, updated_at=now()`, branchID, in.NoteMonths, in.WrittenMonths, in.FinalMonths, in.ExplainDays, u.ID); err != nil {
+	if in.LateHint < 0 || in.LateHint > 31 {
+		return nil, ErrValidation("late 0 to 31 times a month before a warning is suggested")
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO discipline_settings (branch_id, note_months, written_months, final_months, explain_days, late_hint,
+			honor_board, updated_by)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (branch_id) DO UPDATE SET note_months=$2, written_months=$3, final_months=$4,
+			explain_days=$5, late_hint=$6, honor_board=$7, updated_by=$8, updated_at=now()`, branchID, in.NoteMonths, in.WrittenMonths,
+		in.FinalMonths, in.ExplainDays, in.LateHint, in.HonorBoard, u.ID); err != nil {
 		return nil, err
 	}
 	return a.DisciplineSettingsOf(ctx, u, branchID)

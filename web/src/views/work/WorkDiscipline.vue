@@ -58,6 +58,9 @@ async function act(fn: () => Promise<unknown>) {
   busy.value = false
 }
 const ack = () => act(() => post(`/work/actions/${one.value!.id}/ack`))
+// my praise on the honour board, or off it (§8.4): never the money
+const setPublic = (on: boolean) => act(() => post(`/work/actions/${one.value!.id}/public`, { on }))
+const monthText = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString(locale.value, { year: 'numeric', month: 'long' })
 const explain = ref('')
 const sendExplain = () => { if (explain.value.trim()) void act(() => post(`/work/actions/${one.value!.id}/explain`, { text: explain.value })) }
 // the store's words in my language, by machine, when asked (§13)
@@ -101,6 +104,12 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
       <span class="muted"><span v-if="mine?.unread" class="wd-dot"></span>{{ mine?.unread ? t('jg.w.unread', { n: mine.unread }) : t('jg.w.all_read') }}
         <span class="rtl-flip">›</span></span>
     </button>
+    <div v-if="mine?.honor" class="wd-honor" data-testid="jg-w-honor">
+      <b>🏆 {{ t('jg.hb.title', { month: monthText(mine.honor.month) }) }}</b>
+      <span v-for="h in mine.honor.items" :key="h.id" class="wd-honor-i" data-testid="jg-w-honor-item"><b>{{ h.name }}</b>
+        <span class="muted small">{{ levelIcon[h.level] }} {{ h.reason }}</span></span>
+      <span v-if="!mine.honor.items.length" class="muted small">{{ t('jg.hb.empty') }}</span>
+    </div>
     <button v-for="x in toAck" :key="x.id" class="wd-sign" data-testid="jg-w-sign" :data-no="x.no" :class="x.kind" @click="openOne(x.id)">
       {{ levelIcon[x.level] }} {{ levelText(x.level) }} · {{ x.no }} <span class="rtl-flip">›</span></button>
     <div v-if="error && !view" class="banner bad small">{{ error }}</div>
@@ -138,6 +147,9 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
               <span v-if="one.moved" class="small"> · {{ t(one.level === 'fine' ? 'jg.d.moved_fine' : 'jg.d.moved_bonus', { n: money(one.moved, one.currency) }) }}</span></p>
           </div>
           <p v-if="one.kind === 'reward'" class="wd-thanks">{{ t('jg.l.thanks', { name: one.user_name }) }}</p>
+          <label v-if="one.can_public" class="wd-box wd-public" data-testid="jg-w-public">
+            <span><b>🏆 {{ t('jg.hb.put') }}</b><br /><span class="small muted">{{ t('jg.hb.put_note') }}</span></span>
+            <input type="checkbox" :checked="one.public" :disabled="busy" data-testid="jg-w-public-on" @change="setPublic(($event.target as HTMLInputElement).checked)" /></label>
           <section v-if="one.rule" class="wd-sec">
             <h3>{{ t('jg.f.rule') }} · {{ ruleName(one.rule) }}</h3>
             <p>{{ one.rule.body }}</p>
@@ -234,7 +246,7 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
 .wd-money { font-size: 15px; }
 .wd-law { background: #fffaf0; border: 1px solid #f3dfb6; border-radius: 10px; padding: 8px 10px; }
 .wd-top p { margin: 0; }
-.wd-thanks { font-size: 17px; font-weight: 700; color: #2f7a2a; margin: 0; }
+.wd-thanks { font-size: 17px; font-weight: 700; color: #2f7a2a; margin: 8px 0 0; }
 .wd-sec h3 { font-size: 13px; color: var(--muted); margin: 0 0 4px; }
 .wd-sec p { margin: 0 0 4px; }
 .wd-tr { color: #4b5563; border-inline-start: 3px solid var(--line); padding-inline-start: 8px; }
@@ -243,6 +255,10 @@ const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))
 .wd-photos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .wd-photos img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; cursor: zoom-in; background: #eee; }
 .wd-big { max-width: 94vw; max-height: 90vh; margin: auto; display: block; }
+.wd-honor { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: #fff8ea; border: 1px solid #f3dfb6; }
+.wd-honor-i { display: flex; gap: 8px; align-items: baseline; }
+.wd-public { display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; }
+.wd-public input { width: 22px; height: 22px; }
 .wd-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #fffaf3; gap: 8px; }
 .wd-box textarea { width: 100%; }
 .wd-rule { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
