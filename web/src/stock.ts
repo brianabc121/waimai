@@ -17,7 +17,8 @@ export interface StockLevel {
   qty: number; amount: number | null; last_price: number | null; avg_price: number | null
   stop: boolean; stop_set: boolean; unused: boolean
   alert_qty: number | null; alert_days: number | null; par_qty: number | null; par_days: number | null
-  places: number[]; refill_to: number | null; status: 'ok' | 'low' | 'out' | 'negative' | 'made'; pending: number
+  places: number[]; refill_to: number | null; daily_use: number | null
+  status: 'ok' | 'low' | 'out' | 'negative' | 'made'; pending: number
 }
 export interface StockItem {
   id: number; class: StockClass; name: string; category_id: number | null; unit: string
@@ -26,7 +27,8 @@ export interface StockItem {
 }
 export interface StockCategory { id: number; name: string; sort: number; count: number }
 export interface StockPlace { id: number; name: string; sort: number }
-export interface InventorySettings { enabled: boolean; enabled_at?: string; left_hint: number }
+// takeout_extras: what every delivery or pickup order takes once (a bag)
+export interface InventorySettings { enabled: boolean; enabled_at?: string; left_hint: number; takeout_extras: StockPart[] }
 export interface StockSoldOut { item_id: number; name: string; why: string; options?: string[] }
 export interface StockOverview {
   settings: InventorySettings; items: StockItem[]; categories: StockCategory[]; places: StockPlace[]
@@ -35,7 +37,7 @@ export interface StockOverview {
 }
 export interface StockMove {
   id: number; at: string; kind: string; stock_item_id: number; name: string; unit: string; qty: number; amount: number | null
-  order_id?: number; order_no?: string; doc_id?: number; doc_no?: string; by: string; note: string
+  order_id?: number; order_no?: string; doc_id?: number; doc_no?: string; by: string; note: string; forced?: boolean
 }
 export interface StockDocLine { stock_item_id: number; name: string; unit: string; unit_name: string; unit_qty: number; qty: number; amount: number | null }
 export interface StockDoc {
@@ -150,6 +152,7 @@ extend({
   'kc.mv.adjust': ['调整', 'Adjusted'],
   'kc.mv.cost_adjust': ['成本补差', 'Cost made good'],
   'kc.mv.refill': ['每日补满', 'Daily refill'],
+  'kc.mv.takeout': ['外卖单另扣', 'Every takeout order'],
   'kc.mv.all': ['全部类型', 'All kinds'],
   'kc.mv.item_all': ['全部库存品', 'All stock items'],
   'kc.mv.more': ['更早的', 'Earlier'],
@@ -175,6 +178,9 @@ extend({
   'kc.it.stop': ['卖完就停', 'Stop selling when it runs out'],
   'kc.it.stop_hint': ['账面不够一份时，用到它的商品自动售罄', 'Items that use it sell out when the book has less than a portion'],
   'kc.it.alert': ['低于多少提醒', 'Alert below'],
+  'kc.it.alert_days': ['或不够几天用时提醒（天）', 'Or alert when it lasts fewer days than'],
+  'kc.it.daily_use': ['最近平均每天用 {q}', 'Lately {q} a day on average'],
+  'kc.it.no_use': ['还不知道每天用多少：卖几天后会自动算出来', 'Daily use not known yet: it is worked out after a few days of sales'],
   'kc.it.par': ['平时备多少', 'Usually keep'],
   'kc.it.note': ['备注', 'Note'],
   'kc.it.archive': ['停用', 'Stop using'],
@@ -203,6 +209,9 @@ extend({
   'kc.set.enabled_hint': ['打开后按配方扣原料、原料不够自动售罄。关掉后配方先不扣，按件限量照常', 'When on, recipes take their ingredients and items sell out when short. When off, recipes take nothing; limits by the piece still work'],
   'kc.set.hint': ['顾客看到“仅剩 N 份”', 'Customers see “only N left”'],
   'kc.set.hint_n': ['剩 {n} 份及以下时显示（0 = 不显示）', 'From {n} down (0 = never)'],
+  'kc.set.extras': ['每张外卖单另扣', 'Every takeout order also takes'],
+  'kc.set.extras_hint': ['外卖和自取的单每张扣一次，比如外卖袋、一套餐具；堂食不扣，加单不重复扣', 'Taken once per delivery or pickup order, such as a bag or a set of cutlery; not for orders eaten in, not again for add-ons'],
+  'kc.set.extras_add': ['添加', 'Add'],
   'kc.set.cats': ['库存品分类', 'Stock categories'],
   'kc.set.places': ['存放位置', 'Storage places'],
   'kc.set.places_hint': ['冷库、干货架、吧台……盘点时按位置走', 'Cold room, dry shelf, bar… counts follow the places'],
@@ -215,6 +224,9 @@ extend({
   'kc.us.recipe': ['按配方', 'By recipe'],
   'kc.us.count_hint': ['卖一份扣一份，卖完自动售罄（以前的“限量”）', 'Each sale takes one; it sells out by itself when none are left (the old limit)'],
   'kc.us.have': ['现在有几份', 'How many there are now'],
+  'kc.us.refill': ['每天开店前自动补到几份', 'Fill up to this many before opening each day'],
+  'kc.us.refill_ph': ['不补', 'No refill'],
+  'kc.us.refill_hint': ['开店前两小时补到这个数（多的不减），按最近进价记一条“每日补满”', 'Two hours before opening it is filled up to this (more is left as it is), at the last purchase price, as a daily refill'],
   'kc.us.recipe_hint': ['卖一份扣这些原料，可以按规格分别写', 'Each portion takes these; write them per size if they differ'],
   'kc.us.recipe_off': ['按配方扣要先打开库存', 'Turn stock on to take by recipe'],
   'kc.us.save_first': ['先保存商品，再设用料', 'Save the item first, then set what it takes'],

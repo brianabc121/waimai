@@ -94,6 +94,11 @@ var workerTasks = []struct {
 	// swaps nobody answered in a day lapse; open shifts told to the post
 	// (§6.7)
 	{"rota_open_notice", cleanupInterval},
+	// inventory: low stock and items sold out by their stock (or back) told;
+	// items limited each day filled up before opening, the daily use
+	// (docs/INVENTORY_DESIGN.md §21.3)
+	{"stock_alerts", cleanupInterval},
+	{"stock_daily", cleanupInterval},
 }
 
 // checklistInterval is how often the daily checklists' clock runs: their
@@ -346,6 +351,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		// who has to learn which manual, and the reminders before the due (docs/TRAINING_DESIGN.md §16.3)
 		w.runTask(ctx, "training_due", a.TrainingDueSweep)
 		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
+		w.runTask(ctx, "stock_daily", a.StockDaily)
+		w.runTask(ctx, "stock_alerts", a.StockAlerts)
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -40,6 +41,7 @@ const (
 	stockUnitMax  = 12
 	stockUnitsMax = 6
 	stockPartsMax = 20
+	stockQtyMax   = 1_000_000_000
 )
 
 // InventorySettings are a store's (§5.4, §8).
@@ -48,16 +50,54 @@ type InventorySettings struct {
 	EnabledAt *time.Time `json:"enabled_at,omitempty"`
 	// LeftHint: customers see "仅剩 N 份" from this many down; 0 never.
 	LeftHint int `json:"left_hint"`
+	// TakeoutExtras is what every delivery or pickup order takes besides
+	// its items (a bag, a set of cutlery), once per order.
+	TakeoutExtras []StockPart `json:"takeout_extras"`
 }
 
+const takeoutExtrasMax = 10
+
 func inventorySettings(ctx context.Context, q Querier, branchID int64) (InventorySettings, error) {
-	s := InventorySettings{LeftHint: 5}
-	err := q.QueryRow(ctx, `SELECT enabled, enabled_at, left_hint FROM inventory_settings WHERE branch_id=$1`, branchID).
-		Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint)
+	s := InventorySettings{LeftHint: 5, TakeoutExtras: []StockPart{}}
+	var extras []byte
+	err := q.QueryRow(ctx, `SELECT enabled, enabled_at, left_hint, takeout_extras FROM inventory_settings WHERE branch_id=$1`, branchID).
+		Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint, &extras)
 	if isNoRows(err) {
-		err = nil
+		return s, nil
 	}
-	return s, err
+	if err != nil {
+		return s, err
+	}
+	_ = json.Unmarshal(extras, &s.TakeoutExtras)
+	return s, stockPartNames(ctx, q, s.TakeoutExtras)
+}
+
+// stockPartNames names the stock items of parts, in place.
+func stockPartNames(ctx context.Context, q Querier, parts []StockPart) error {
+	if len(parts) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(parts))
+	for i, p := range parts {
+		ids[i] = p.StockItemID
+	}
+	names := map[int64][2]string{}
+	if err := rowsEach(ctx, q, `SELECT id, name, unit FROM stock_items WHERE id = ANY($1)`, []any{ids}, func(r pgx.Rows) error {
+		var id int64
+		var n [2]string
+		if err := r.Scan(&id, &n[0], &n[1]); err != nil {
+			return err
+		}
+		names[id] = n
+		return nil
+	}); err != nil {
+		return err
+	}
+	for i := range parts {
+		n := names[parts[i].StockItemID]
+		parts[i].Name, parts[i].Unit = n[0], n[1]
+	}
+	return nil
 }
 
 func (a *App) InventorySettings(ctx context.Context, branchID int64) (InventorySettings, error) {
@@ -71,12 +111,39 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 	if in.LeftHint < 0 || in.LeftHint > 99 {
 		return InventorySettings{}, ErrValidation("left_hint is 0 to 99")
 	}
+	if len(in.TakeoutExtras) > takeoutExtrasMax {
+		return InventorySettings{}, ErrValidation("at most 10 things for each takeout order")
+	}
+	extras := []map[string]int64{}
+	seen := map[int64]bool{}
+	for _, x := range in.TakeoutExtras {
+		if x.Qty <= 0 || x.Qty > stockQtyMax || seen[x.StockItemID] {
+			return InventorySettings{}, ErrValidation("each thing a takeout order takes once, more than nothing")
+		}
+		seen[x.StockItemID] = true
+		extras = append(extras, map[string]int64{"stock_item_id": x.StockItemID, "qty": x.Qty})
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled, enabled_at, left_hint, updated_by)
-			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $4)
+		if len(extras) > 0 {
+			ids := make([]int64, 0, len(extras))
+			for id := range seen {
+				ids = append(ids, id)
+			}
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM stock_items s JOIN branches b ON b.merchant_id = s.merchant_id
+				WHERE b.id=$1 AND s.id = ANY($2) AND NOT s.archived`, branchID, ids).Scan(&n); err != nil {
+				return err
+			}
+			if n != len(ids) {
+				return ErrNotFound
+			}
+		}
+		ex, _ := json.Marshal(extras)
+		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled, enabled_at, left_hint, takeout_extras, updated_by)
+			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $5, $4)
 			ON CONFLICT (branch_id) DO UPDATE SET enabled=$2,
 				enabled_at = CASE WHEN $2 AND NOT inventory_settings.enabled THEN now() ELSE inventory_settings.enabled_at END,
-				left_hint=$3, updated_by=$4, updated_at=now()`, branchID, in.Enabled, in.LeftHint, nullID(actor.ID)); err != nil {
+				left_hint=$3, takeout_extras=$5, updated_by=$4, updated_at=now()`, branchID, in.Enabled, in.LeftHint, nullID(actor.ID), ex); err != nil {
 			return err
 		}
 		if in.Enabled {
@@ -260,6 +327,10 @@ type StockLevel struct {
 	ParDays   *int    `json:"par_days"`
 	Places    []int64 `json:"places"`
 	RefillTo  *int64  `json:"refill_to"`
+	// DailyUse is the average use a day over the last 28 days, in
+	// thousandths (worked out each day by stock_daily); with AlertDays it
+	// says how many days the book lasts.
+	DailyUse *int64 `json:"daily_use"`
 	// Status: ok, low (below the alert), out (0), negative; made for a
 	// prepared item made as it is sold (its ingredients are taken), which
 	// keeps no book of its own while it has none
@@ -280,6 +351,8 @@ func levelStatus(l *StockLevel) string {
 	case l.Qty == 0:
 		return "out"
 	case l.AlertQty != nil && l.Qty < *l.AlertQty:
+		return "low"
+	case l.AlertDays != nil && l.DailyUse != nil && *l.DailyUse > 0 && l.Qty < int64(*l.AlertDays)**l.DailyUse:
 		return "low"
 	}
 	return "ok"
@@ -575,7 +648,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 	rows, err := q.Query(ctx, `SELECT s.id, s.class, s.name, s.category_id, s.unit, s.semi_mode, s.batch_qty, s.stop_default,
 		s.for_item, s.note, s.archived,
 		COALESCE(l.qty, 0), COALESCE(l.amount, 0), COALESCE(l.last_amt, 0), COALESCE(l.last_qty, 0),
-		l.stop, COALESCE(l.unused, false), l.alert_qty, l.alert_days, l.par_qty, l.par_days, COALESCE(l.places, '{}'), l.refill_to,
+		l.stop, COALESCE(l.unused, false), l.alert_qty, l.alert_days, l.par_qty, l.par_days, COALESCE(l.places, '{}'), l.refill_to, l.daily_use,
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id=$1 AND NOT i.archived AND (
 			EXISTS (SELECT 1 FROM recipe_lines r WHERE r.item_id = i.id AND r.stock_item_id = s.id)
 			OR EXISTS (SELECT 1 FROM menu_item_stock m WHERE m.item_id = i.id AND m.stock_item_id = s.id)))
@@ -592,7 +665,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		var stop *bool
 		if err := r.Scan(&s.ID, &s.Class, &s.Name, &s.CategoryID, &s.Unit, &s.SemiMode, &s.BatchQty, &s.StopDefault,
 			&s.ForItem, &s.Note, &s.Archived, &l.Qty, &amt, &lastAmt, &lastQty, &stop, &l.Unused, &l.AlertQty, &l.AlertDays,
-			&l.ParQty, &l.ParDays, &l.Places, &l.RefillTo, &s.Used); err != nil {
+			&l.ParQty, &l.ParDays, &l.Places, &l.RefillTo, &l.DailyUse, &s.Used); err != nil {
 			return s, err
 		}
 		l.Stop, l.StopSet = s.StopDefault, stop != nil

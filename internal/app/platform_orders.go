@@ -403,7 +403,7 @@ func platformQuote(ctx context.Context, q Querier, b *Branch, in PlatformOrderIn
 	items := []QuoteLineInput{}
 	for _, l := range in.Items {
 		items = append(items, QuoteLineInput{ItemID: l.ItemID, Qty: l.Qty, OptionIDs: l.OptionIDs,
-			Note: strings.TrimSpace(l.Note), NoteTagIDs: l.NoteTagIDs, repeat: true})
+			Note: strings.TrimSpace(l.Note), NoteTagIDs: l.NoteTagIDs, repeat: true, force: true})
 	}
 	lines, sub, err := priceLinesOn(ctx, q, b.ID, brand, service, items, pp)
 	if err != nil {
@@ -576,7 +576,9 @@ func (a *App) PlacePlatformOrder(ctx context.Context, branchID int64, actor Acto
 			}
 			lineIDs = append(lineIDs, lineID)
 		}
-		if err := stockSell(ctx, tx, batchID, actor); err != nil {
+		// a platform's order was sold already: it is taken even past an
+		// empty book (仍然卖), the store sees it below zero
+		if err := stockSell(ctx, tx, batchID, actor, true); err != nil {
 			return err
 		}
 		manual := in.Commission != nil

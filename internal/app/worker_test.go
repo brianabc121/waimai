@@ -41,6 +41,8 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE rota_shifts SET announced_at=now() WHERE open AND announced_at IS NULL`)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE staff_requests SET status='withdrawn' WHERE status='peer'`)
+	// stores other tests left with stock on would tell of what sold out by their stock
+	_, err = a.DB.Exec(ctx, `UPDATE inventory_settings SET enabled=false WHERE enabled`)
 	noErr(t, err)
 
 	// before the first run every task is listed and counts as fine
@@ -60,7 +62,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 		{"group_brake", 600}, {"seo_notify", 300}, {"news_fetch", 60}, {"news_sweep", 600}, {"news_push", 60},
 		{"geo_city", 600}, {"geo_check", 600}, {"parcel_clock", 600}, {"parcel_receivers", 600}, {"parcel_watch", 3600}, {"parcel_track", 3600},
 		{"training_clean", 600}, {"checklist_clock", 60}, {"checklist_purge", 600}, {"request_remind", 600}, {"leave_grant", 600}, {"training_due", 600},
-		{"rota_open_notice", 600}}
+		{"rota_open_notice", 600}, {"stock_alerts", 600}, {"stock_daily", 600}}
 	ok := len(st.Tasks) == len(want)
 	for i := 0; ok && i < len(want); i++ {
 		ok = st.Tasks[i].Task == want[i].task && st.Tasks[i].IntervalSeconds == want[i].secs
