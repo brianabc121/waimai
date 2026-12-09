@@ -494,6 +494,9 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 	} else {
 		in.NoteTagIDs = nil
 	}
+	// a copy: the caller's lines stay as they were (two tries of one round
+	// may be on their way at once)
+	in.Items = append([]QuoteLineInput(nil), in.Items...)
 	for i := range in.Items {
 		in.Items[i].force = in.ForceStock
 	}

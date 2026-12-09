@@ -134,6 +134,12 @@ type TrainingShelf struct {
 	// a must not learned yet is due within three days of the store's today:
 	// the line on clocking in (the phone's own day may not be the store's)
 	DueSoon bool `json:"due_soon"`
+	// the exams to take now, the first due day of them, and one due within
+	// three days (docs/TRAINING_EXAM_DESIGN.md §9): the number on "学习" is
+	// the musts and the exams
+	ExamsLeft   int     `json:"exams_left"`
+	ExamNextDue *string `json:"exam_next_due"`
+	ExamDueSoon bool    `json:"exam_due_soon"`
 }
 
 // MyTraining lists the manuals the person may read, newest first, with what
@@ -141,6 +147,13 @@ type TrainingShelf struct {
 func (a *App) MyTraining(ctx context.Context, u *User, lang string) (*TrainingShelf, error) {
 	out := &TrainingShelf{Manuals: []TrainingShelfItem{}, Categories: []TrainingShelfCategory{}}
 	if err := a.syncTrainingFor(ctx, u); err != nil {
+		return nil, err
+	}
+	if err := a.syncExamsFor(ctx, u); err != nil {
+		return nil, err
+	}
+	var err error
+	if out.ExamsLeft, out.ExamNextDue, out.ExamDueSoon, err = examsLeft(ctx, a.DB, u.ID); err != nil {
 		return nil, err
 	}
 	ids, err := a.readableManuals(ctx, u, nil)
@@ -329,7 +342,7 @@ func (a *App) trainingTexts(ctx context.Context, branchID int64, lang string, te
 	}
 	rows, err := a.DB.Query(ctx, `SELECT entity, entity_id, field, lang, text, status, source_hash FROM content_translations
 		WHERE branch_id=$1 AND entity IN ('training', 'training_step', 'training_point', 'training_row', 'training_col', 'training_category',
-				'training_quiz', 'training_option', 'training_bank', 'training_bank_option')
+				'training_quiz', 'training_option', 'training_bank', 'training_bank_option', 'training_exam')
 			AND entity_id = ANY($2) AND lang IN ($3, 'en')`, branchID, ids, want)
 	if err != nil {
 		return nil, err
