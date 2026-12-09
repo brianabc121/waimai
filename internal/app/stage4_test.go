@@ -266,7 +266,7 @@ func TestMenuImport(t *testing.T) {
 	if cutlet.Published || cutlet.Price != 18900 || cutlet.StationID == nil || *cutlet.StationID != st || cutlet.NameEn != "Chicken Cutlet" {
 		t.Fatalf("new dish should be a draft at the fryer: %+v", cutlet)
 	}
-	if soda.Published || soda.NeedsPrep || soda.StockQty == nil || *soda.StockQty != 12 || soda.PickupAvailable || !soda.DeliveryAvailable {
+	if soda.Published || soda.NeedsPrep || soda.Left == nil || *soda.Left != 12 || soda.PickupAvailable || !soda.DeliveryAvailable {
 		t.Fatalf("soda: %+v", soda)
 	}
 	if !tea.Published || tea.Price != 7990 || !tea.NeedsPrep {

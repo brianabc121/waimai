@@ -260,9 +260,6 @@ func (a *App) applyAddon(ctx context.Context, tx pgx.Tx, b *Branch, o *lockedOrd
 	if err := moneyEvent(ctx, tx, "addon", batchID, actor); err != nil {
 		return Totals{}, err
 	}
-	if err := reserveStock(ctx, tx, lines); err != nil {
-		return Totals{}, err
-	}
 	accepted := o.Acceptance == "accepted"
 	var sub int64
 	lineIDs := []int64{}
@@ -284,6 +281,9 @@ func (a *App) applyAddon(ctx context.Context, tx pgx.Tx, b *Branch, o *lockedOrd
 		lineIDs = append(lineIDs, lineID)
 	}
 	if err := markGifts(ctx, tx, lines, lineIDs); err != nil {
+		return Totals{}, err
+	}
+	if err := stockSell(ctx, tx, batchID, actor); err != nil {
 		return Totals{}, err
 	}
 	if accepted {

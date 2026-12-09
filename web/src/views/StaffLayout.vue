@@ -39,6 +39,7 @@ import './service/svcStrings'
 import './service/svcStrings2'
 import { hireBadge, hireNew } from '../hiring'
 import '../checklist'
+import '../stock'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
 import PrepBanner from './prep/PrepBanner.vue'
@@ -124,7 +125,7 @@ const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit'],
-  dlv: ['/merchant/riders', '/merchant/delivery-map'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
+  dlv: ['/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
 }
 const openGrps = ref<Record<string, boolean>>({})
 const isOpen = (g: string) => !!openGrps.value[g]
@@ -423,6 +424,15 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
           </template>
         </template>
         <router-link v-if="show('/merchant/menu')" to="/merchant/menu">{{ t('menu_admin') }}</router-link>
+        <template v-if="show('/merchant/stock')">
+          <button class="navgrp" :class="{ open: isOpen('stock') }" :aria-expanded="isOpen('stock')" data-testid="nav-stock" @click="toggleGrp('stock')"><span class="grow">{{ t('kc.nav') }}</span><i class="caret"></i></button>
+          <template v-if="isOpen('stock')">
+            <router-link to="/merchant/stock" class="navsub" active-class="nav-under" exact-active-class="router-link-active" data-testid="nav-stock-home">{{ t('kc.n.home') }}</router-link>
+            <router-link to="/merchant/stock/receive" class="navsub" data-testid="nav-stock-receive">{{ t('kc.n.receive') }}</router-link>
+            <router-link to="/merchant/stock/moves" class="navsub" data-testid="nav-stock-moves">{{ t('kc.n.moves') }}</router-link>
+            <router-link to="/merchant/stock/settings" class="navsub" data-testid="nav-stock-settings">{{ t('kc.n.settings') }}</router-link>
+          </template>
+        </template>
         <template v-if="show('/merchant/media') || show('/merchant/templates') || show('/merchant/site-link')">
           <button class="navgrp" :class="{ open: isOpen('deco') }" :aria-expanded="isOpen('deco')" data-testid="nav-deco" @click="toggleGrp('deco')"><span class="grow">{{ t('deco.nav') }}</span><i class="caret"></i></button>
           <template v-if="isOpen('deco')">

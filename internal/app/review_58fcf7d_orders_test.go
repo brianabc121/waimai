@@ -350,12 +350,12 @@ func TestReviewRestoredDishKeepsCodesApart(t *testing.T) {
 	}
 	yes, no := true, false
 	old := mk("old")
-	noErr(t, a.PatchItem(ctx, s.branchID, old, app.ItemPatch{Archived: &yes}))
+	noErr(t, a.PatchItem(ctx, s.branchID, old, app.ItemPatch{Archived: &yes}, app.Actor{Type: "system"}))
 	mk("new")
-	wantCode(t, a.PatchItem(ctx, s.branchID, old, app.ItemPatch{Archived: &no}), "CODE_TAKEN")
+	wantCode(t, a.PatchItem(ctx, s.branchID, old, app.ItemPatch{Archived: &no}, app.Actor{Type: "system"}), "CODE_TAKEN")
 	// without a code it comes back
-	noErr(t, a.PatchItem(ctx, s.branchID, s.water, app.ItemPatch{Archived: &yes}))
-	noErr(t, a.PatchItem(ctx, s.branchID, s.water, app.ItemPatch{Archived: &no}))
+	noErr(t, a.PatchItem(ctx, s.branchID, s.water, app.ItemPatch{Archived: &yes}, app.Actor{Type: "system"}))
+	noErr(t, a.PatchItem(ctx, s.branchID, s.water, app.ItemPatch{Archived: &no}, app.Actor{Type: "system"}))
 }
 
 // L20: a sheet that says a dish needs no making takes it off its station

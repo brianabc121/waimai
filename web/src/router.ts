@@ -226,6 +226,9 @@ export const router = createRouter({
           props: r => ({ id: Number(r.params.id), mode: 'office', backTo: '/merchant/training?tab=mine' }) },
         // daily checklists (docs/CHECKLIST_DESIGN.md §9)
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
+        // the store's stock (docs/INVENTORY_DESIGN.md §5)
+        { path: 'stock', component: () => import('./views/stock/StockView.vue'), props: { tab: 'home' } },
+        { path: 'stock/:tab(receive|moves|settings)', component: () => import('./views/stock/StockView.vue'), props: true },
         // staff requests (docs/STAFF_REQUEST_DESIGN.md §10)
         { path: 'requests', component: () => import('./views/request/RequestView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },

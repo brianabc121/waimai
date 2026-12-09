@@ -295,6 +295,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/checklist3.cjs
       - name: "Staff requests (员工申请): the cook asks for two days off on the workbench; the owner sees the number on 申请审批 and sends it back asking why; the cook puts it right, the owner approves; the cook calls it off, the owner agrees and the days go back on the leave record; the order taker asks to put a missed clocking right from the back office's drawer"
         run: node -r ./e2e/patient-login.cjs e2e/request.cjs
+      - name: "Inventory (库存): the owner opens 库存 and sees the demo store's stock items; adds an ingredient bought by the 500 g tin and takes two tins in at ₱250, 1000 g on the book at ₱0.50 a gram; a customer buys a large milk tea and its recipe takes 120 ml of milk, shown in the moves; the bottled water goes by the piece with one left, sells out by itself on the storefront and the overview, and is back once more is taken in"
+        run: node -r ./e2e/patient-login.cjs e2e/stock.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

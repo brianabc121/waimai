@@ -551,7 +551,7 @@ func (a *App) viewItems(ctx context.Context, _ CardViewer, cs []*CardView, lang 
 		switch {
 		case !it.Published:
 			c.State = "off"
-		case it.SoldOut || (it.StockQty != nil && *it.StockQty <= 0):
+		case it.SoldOut || it.AutoOut:
 			c.State = "sold_out"
 		case !cb.b.takesOrders():
 			c.State = "paused"
