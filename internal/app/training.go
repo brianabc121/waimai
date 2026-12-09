@@ -253,6 +253,9 @@ type TrainingLibrary struct {
 	Usage      TrainingUsage      `json:"usage"`
 	Watermark  bool               `json:"watermark"`
 	Trash      int                `json:"trash"` // manuals in the trash
+	// right answers in a row that take a question out of a person's wrong
+	// book (docs/TRAINING_EXAM_DESIGN.md §8.3)
+	WrongClear int `json:"wrong_clear"`
 	// what a rule can name in this store: its stations, posts, roles, people
 	Targets []TrainingTarget `json:"targets"`
 	Owner   bool             `json:"owner"`
@@ -387,8 +390,9 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 	if out.Usage, err = a.trainingUsage(ctx, a.DB, s.merchant); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT training_watermark, (SELECT count(*) FROM training_manuals WHERE merchant_id=$1 AND deleted_at IS NOT NULL)
-		FROM merchants WHERE id=$1`, s.merchant).Scan(&out.Watermark, &out.Trash); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT training_watermark, (SELECT count(*) FROM training_manuals WHERE merchant_id=$1 AND deleted_at IS NOT NULL),
+			training_wrong_clear
+		FROM merchants WHERE id=$1`, s.merchant).Scan(&out.Watermark, &out.Trash, &out.WrongClear); err != nil {
 		return nil, err
 	}
 	if out.Targets, err = a.trainingTargets(ctx, s.branch); err != nil {
@@ -1056,6 +1060,7 @@ func (a *App) SaveTrainingManual(ctx context.Context, u *User, branchID, id int6
 		if err != nil {
 			return err
 		}
+		quizSteps(quiz, steps)
 		if err := checkTrainingFiles(ctx, tx, s.merchant, steps); err != nil {
 			return err
 		}
@@ -1368,12 +1373,18 @@ func (a *App) CopyTrainingManual(ctx context.Context, u *User, branchID, id int6
 		if steps, err = a.checkSteps(ctx, tx, steps, nil); err != nil {
 			return err
 		}
+		// the copy's steps are new: a question points at the copy of its step
+		moved := map[int64]int64{}
+		for i, st := range m.Steps {
+			moved[st.ID] = steps[i].ID
+		}
 		var quiz *TrainingQuiz
 		if m.Quiz != nil {
 			q := *m.Quiz
 			q.Questions = slices.Clone(q.Questions)
 			for i := range q.Questions {
 				q.Questions[i].ID = 0
+				q.Questions[i].Step = moved[q.Questions[i].Step]
 			}
 			if quiz, err = a.checkQuiz(ctx, tx, &q, nil); err != nil {
 				return err
@@ -1558,7 +1569,10 @@ func (a *App) TrainingClean(ctx context.Context) (int, error) {
 			SELECT (st->'media'->>'wrong')::bigint FROM steps WHERE st->'media'->>'wrong' IS NOT NULL
 			UNION
 			SELECT (q->>'picture')::bigint FROM docs, jsonb_array_elements(coalesce(d->'quiz'->'questions', '[]'::jsonb)) q
-			WHERE q->>'picture' IS NOT NULL)
+			WHERE q->>'picture' IS NOT NULL
+			UNION
+			-- the pictures of the question bank's own (docs/TRAINING_EXAM_DESIGN.md §5)
+			SELECT picture FROM training_bank_questions WHERE picture IS NOT NULL)
 		DELETE FROM training_files f WHERE f.parent_id IS NULL AND f.created_at < now() - interval '1 day'
 			AND NOT EXISTS (SELECT 1 FROM used WHERE used.id = f.id)
 			AND NOT EXISTS (SELECT 1 FROM training_files c JOIN used ON used.id = c.id WHERE c.parent_id = f.id)`)

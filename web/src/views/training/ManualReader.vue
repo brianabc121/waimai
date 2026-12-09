@@ -11,7 +11,7 @@ import { get, post } from '../../api'
 import { intlTag, locale, t } from '../../i18n'
 import { session } from '../../session'
 import './reader.css'
-import { clock, errText, fileUrl, trainingBase, trText, type TProgress, type TRead, type TStep } from '../../training'
+import { clock, errText, fileUrl, trainingBase, trText, watermarkBg, type TProgress, type TRead, type TStep } from '../../training'
 import StepTable from './StepTable.vue'
 import StepPair from './StepPair.vue'
 import QuizRun from './QuizRun.vue'
@@ -214,13 +214,7 @@ function toStep(n: number) { quizOn.value = false; go(n - 1) }
 const doneAt = computed(() => r.value?.progress?.done_at ? new Date(r.value.progress.done_at).toLocaleDateString(intlTag()) : '')
 
 // The watermark: the reader's name and phone, and the day, faint across the page (§13).
-const wm = computed(() => {
-  if (!r.value?.watermark) return ''
-  const text = `${r.value.watermark} · ${new Date().toLocaleDateString(intlTag())}`
-    .replace(/[<&>"']/g, c => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="280" height="170"><text x="16" y="100" transform="rotate(-24 140 85)" fill="rgba(60,40,30,0.10)" font-size="15" font-family="sans-serif">${text}</text></svg>`
-  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`
-})
+const wm = computed(() => watermarkBg(r.value?.watermark ?? ''))
 const back = () => (window.history.length > 1 ? router.back() : router.push(props.backTo))
 </script>
 
