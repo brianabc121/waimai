@@ -15,6 +15,8 @@ import { clock, errText, fileUrl, trainingBase, trText, type TProgress, type TRe
 import StepTable from './StepTable.vue'
 import StepPair from './StepPair.vue'
 import './itemStrings'
+import './dueStrings'
+import { dropKept, gone, keepRead, keptRead, offline, queueOp, sendOps } from './offline'
 
 const props = defineProps<{ id: number; mode: 'work' | 'office' | 'preview'; backTo: string }>()
 const router = useRouter()
@@ -29,6 +31,8 @@ const idx = ref(0)
 const original = ref(false)
 const listOpen = ref(false)
 const preview = computed(() => props.mode === 'preview' || !!r.value?.preview)
+// opened without signal: the copy kept on the phone (§8.5)
+const kept = ref(false)
 
 async function load() {
   error.value = ''
@@ -37,15 +41,25 @@ async function load() {
     r.value = props.mode === 'preview'
       ? await get<TRead>(`${trainingBase(bid!)}/manuals/${props.id}/preview?lang=${lang}`)
       : await get<TRead>(`/work/training/${props.id}?lang=${lang}`)
-    const p = r.value.progress
-    const asked = askedStep ? r.value.steps.findIndex(s => s.id === askedStep) : -1
-    askedStep = 0 // only when it opens: a change of language stays where the person is
-    const at = asked >= 0 ? asked : p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
-    idx.value = Math.max(0, at)
-    enter()
-  } catch (e) { error.value = errText(e) }
+    kept.value = false
+    if (props.mode === 'work') void keepRead(r.value)
+  } catch (e) {
+    const k = props.mode === 'work' && offline(e) ? keptRead(props.id) : null
+    if (!k) {
+      if (gone(e)) void dropKept()
+      error.value = errText(e)
+      return
+    }
+    r.value = k; kept.value = true
+  }
+  const p = r.value.progress
+  const asked = askedStep ? r.value.steps.findIndex(s => s.id === askedStep) : -1
+  askedStep = 0 // only when it opens: a change of language stays where the person is
+  const at = asked >= 0 ? asked : p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
+  idx.value = Math.max(0, at)
+  enter()
 }
-onMounted(load)
+onMounted(() => { void sendOps(); void load() })
 watch(locale, () => { if (r.value) void load() })
 
 const step = computed<TStep | null>(() => r.value?.steps[idx.value] ?? null)
@@ -62,8 +76,18 @@ const file = (id?: number) => (id && r.value?.files[id]) || null
 let enteredAt = Date.now()
 function note(stepId: number, seconds: number, video?: { file: number; from: number; to: number }) {
   if (preview.value || !r.value) return
-  post<TProgress>(`/work/training/${props.id}/progress`, { step: stepId, seconds: Math.min(600, Math.round(seconds)), video: video ?? null })
-    .then(p => { if (r.value) r.value.progress = p }).catch(() => { /* reading goes on; "我学会了" says what is missing */ })
+  const body = { step: stepId, seconds: Math.min(600, Math.round(seconds)), video: video ?? null }
+  post<TProgress>(`/work/training/${props.id}/progress`, body)
+    .then(p => { if (r.value) r.value.progress = p })
+    .catch(e => {
+      // without signal it waits on the phone; the step counts as seen here
+      if (!offline(e) || props.mode !== 'work' || !r.value) return
+      queueOp({ id: props.id, path: 'progress', body, at: new Date().toISOString() })
+      const p = r.value.progress ?? { version: r.value.version, seen: [], at_step: null, watched: null, started_at: new Date().toISOString(), done_at: null, done: false }
+      if (!p.seen?.includes(stepId)) p.seen = [...(p.seen ?? []), stepId]
+      p.at_step = stepId
+      r.value.progress = { ...p }
+    })
 }
 function enter() { enteredAt = Date.now(); stopTimer(); ended.value = false; full.value = false; if (step.value && !seen.value.has(step.value.id)) note(step.value.id, 0) }
 function leave() {
@@ -153,7 +177,13 @@ async function done() {
   try {
     r.value.progress = await post<TProgress>(`/work/training/${props.id}/done`)
     notice.value = t('trn.r.done_ok')
-  } catch (e) { error.value = errText(e) } finally { busy.value = false }
+  } catch (e) {
+    if (offline(e) && props.mode === 'work' && r.value.progress) {
+      queueOp({ id: props.id, path: 'done', at: new Date().toISOString() })
+      r.value.progress = { ...r.value.progress, done: true, done_at: new Date().toISOString(), version: r.value.version }
+      notice.value = t('trn.my.queued')
+    } else error.value = errText(e)
+  } finally { busy.value = false }
 }
 const doneAt = computed(() => r.value?.progress?.done_at ? new Date(r.value.progress.done_at).toLocaleDateString(intlTag()) : '')
 
@@ -180,6 +210,7 @@ const back = () => (window.history.length > 1 ? router.back() : router.push(prop
     <div v-if="preview" class="trd-note">{{ t('trn.r.preview_bar') }}</div>
 
     <div v-if="error && !r" class="trd-pad"><div class="banner bad">{{ error }}</div></div>
+    <div v-if="kept" class="trd-pad"><div class="banner info small" data-testid="reader-kept">{{ t('trn.my.offline') }}</div></div>
     <div v-else-if="r" class="trd-body">
       <aside class="trd-list" :class="{ open: listOpen }">
         <b class="trd-list-h">{{ t('trn.r.all_steps') }}</b>
@@ -200,6 +231,7 @@ const back = () => (window.history.length > 1 ? router.back() : router.push(prop
           <StepPair v-else-if="step.media.kind === 'pair' && step.media.wrong" :right="step.media.file" :wrong="step.media.wrong" />
           <img v-else :src="fileUrl(step.media.file)" alt="" draggable="false" data-testid="reader-img" />
         </div>
+        <div v-if="step.media?.kind === 'video' && kept" class="trd-pad small muted" data-testid="video-offline">{{ t('trn.r.video_offline') }}</div>
         <div v-if="clip" class="trd-clip">
           <span class="small muted">{{ t('trn.clip.part', { a: clock(clip.from), b: clock(clip.to) }) }}</span>
           <button class="btn small" data-act="full" @click="full = !full">{{ full ? t('trn.clip.part_only') : t('trn.clip.full') }}</button>
@@ -226,7 +258,7 @@ const back = () => (window.history.length > 1 ? router.back() : router.push(prop
         <button v-else class="btn primary grow" :disabled="busy || preview" data-act="done" @click="done">{{ t('trn.r.done') }}</button>
       </footer>
       <div v-if="error" class="trd-pad"><div class="banner bad" data-testid="reader-error">{{ error }}</div></div>
-      <div v-if="notice" class="trd-pad"><div class="banner ok">{{ notice }}</div></div>
+      <div v-if="notice" class="trd-pad"><div class="banner ok" data-testid="reader-notice">{{ notice }}</div></div>
     </div>
     <div v-if="wm" class="trd-wm" :style="{ backgroundImage: wm }" data-testid="watermark"></div>
   </div>

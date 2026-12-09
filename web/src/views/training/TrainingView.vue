@@ -9,6 +9,7 @@ import { intlTag, t } from '../../i18n'
 import { adminView, can, isOwner, session } from '../../session'
 import { errText, fileUrl, kindOf, refuse, sizeText, trainingBase, uploadFile, type TLibrary, type TListItem, type TManual, type TStep, type TTemplate, type TView } from '../../training'
 import MyLearning from './MyLearning.vue'
+import ProgressBoard from './ProgressBoard.vue'
 import './itemStrings'
 import '../../office.css'
 
@@ -18,8 +19,8 @@ const base = trainingBase(bid)
 const manage = computed(() => can('training.manage'))
 // the platform's read-only look at a store sees the list, never the content (§9)
 const viewing = computed(() => !!session.user?.is_platform_admin && !!adminView())
-type Tab = 'lib' | 'settings' | 'mine'
-const tab = computed<Tab>(() => !manage.value ? 'mine' : (['lib', 'settings', 'mine'].includes(String(route.query.tab)) ? route.query.tab as Tab : 'lib'))
+type Tab = 'lib' | 'progress' | 'settings' | 'mine'
+const tab = computed<Tab>(() => !manage.value ? 'mine' : (['lib', 'progress', 'settings', 'mine'].includes(String(route.query.tab)) ? route.query.tab as Tab : 'lib'))
 const pickTab = (x: Tab) => router.replace({ query: { tab: x } })
 
 const lib = ref<TLibrary | null>(null)
@@ -133,6 +134,7 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
 
     <div v-if="manage" class="ox-tabs" role="tablist">
       <button type="button" :class="{ on: tab === 'lib' }" data-testid="training-tab-lib" @click="pickTab('lib')">{{ t('trn.tab.lib') }}</button>
+      <button type="button" :class="{ on: tab === 'progress' }" data-testid="training-tab-progress" @click="pickTab('progress')">{{ t('trn.tab.progress') }}</button>
       <button type="button" :class="{ on: tab === 'settings' }" data-testid="training-tab-settings" @click="pickTab('settings')">{{ t('trn.tab.settings') }}</button>
       <button type="button" :class="{ on: tab === 'mine' }" data-testid="training-tab-mine" @click="pickTab('mine')">{{ t('trn.tab.mine') }}</button>
     </div>
@@ -242,6 +244,7 @@ const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { waterm
       </div>
     </template>
 
+    <ProgressBoard v-else-if="tab === 'progress'" :bid="bid" :viewing="viewing" />
     <MyLearning v-else-if="tab === 'mine'" mode="office" />
   </div>
 

@@ -138,8 +138,14 @@ if (video) {
   step('a 4-second video split at 0:02: two steps play their own part of one file')
 }
 await owner.click(tid('ed-publish'))
+// published on a good for the first time: a must for those who make it, within a week (Q7)
+await owner.waitForSelector(tid('publish-sheet'))
+if (!(await owner.isChecked(tid('publish-auto')))) throw new Error('the must for those who make the good is on by default')
+await owner.click(tid('publish-go'))
 await owner.waitForSelector(`${tid('ed-status')}:has-text("已发布")`)
-step('a right / wrong pair on the common mistakes; published')
+const musts = (await must(owner, 'GET', `/merchant/branches/1/training/manuals/${id}`)).rules.filter(r => r.must)
+if (!musts.length || musts.some(r => r.due_days !== 7 || !['post', 'all'].includes(r.target))) throw new Error('a must within 7 days: ' + JSON.stringify(musts))
+step('a right / wrong pair on the common mistakes; published, a must for those who make it within 7 days')
 
 // ---- the goods page: the book, the filter, recipe cards for several goods
 await owner.goto(BASE + '/merchant/menu')
