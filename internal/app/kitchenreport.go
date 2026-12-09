@@ -43,6 +43,8 @@ type KitchenPerson struct {
 	CkShould int  `json:"ck_should"`
 	CkOnTime int  `json:"ck_on_time"`
 	CkRate   *int `json:"ck_rate"`
+	// leave taken and the rota's marks (docs/STAFF_REQUEST_DESIGN.md §6.5, §6.9)
+	StaffTally
 }
 
 type KitchenReport struct {
@@ -211,9 +213,16 @@ func (a *App) KitchenReport(ctx context.Context, branchID int64, from, to, shift
 			return nil, err
 		}
 	}
+	tally, err := a.staffTallies(ctx, branchID, p.loc, p.start, p.end, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	out.People = make([]KitchenPerson, 0, len(by))
 	for id, k := range by {
 		k.ShiftMinutes = minutes[id]
+		if t := tally[id]; t != nil && id != 0 {
+			k.StaffTally = *t
+		}
 		out.People = append(out.People, *k)
 	}
 	// Most dishes first; the kitchen screen always last.

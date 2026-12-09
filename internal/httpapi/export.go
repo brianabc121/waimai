@@ -134,7 +134,8 @@ func kitchenXLSX(c *gin.Context, r *app.KitchenReport, dishes []app.KitchenDish)
 	w, loc := words(c), zone(r.Timezone)
 	board := w("后厨大屏", "Kitchen screen")
 	sums := [][]any{{w("员工", "Staff"), w("账号", "Username"), w("份数", "Portions"), w("道数", "Lines"), w("订单数", "Orders"),
-		w("打包单数", "Orders packed"), w("在岗（小时）", "Hours at work"), w("清单准时率", "Checklists on time")}}
+		w("打包单数", "Orders packed"), w("在岗（小时）", "Hours at work"), w("清单准时率", "Checklists on time"),
+		w("请假（天）", "Leave (days)"), w("迟到", "Late"), w("早退", "Left early"), w("缺勤", "Absent")}}
 	for _, p := range r.People {
 		name := p.DisplayName
 		if p.ID == 0 {
@@ -144,7 +145,8 @@ func kitchenXLSX(c *gin.Context, r *app.KitchenReport, dishes []app.KitchenDish)
 		if p.CkRate != nil {
 			ck = fmt.Sprintf("%d%% (%d/%d)", *p.CkRate, p.CkOnTime, p.CkShould)
 		}
-		sums = append(sums, []any{name, p.Username, p.Qty, p.Dishes, p.Orders, p.Packed, hours(p.ShiftMinutes), ck})
+		sums = append(sums, []any{name, p.Username, p.Qty, p.Dishes, p.Orders, p.Packed, hours(p.ShiftMinutes), ck,
+			p.LeaveDays, p.Late, p.Early, p.Absent})
 	}
 	via := map[string]string{"work": w("手机工作台", "own workbench"), "board": board, "": w("后台或来源不明", "back office or unknown")}
 	kind := map[string]string{"delivery": w("外卖", "delivery"), "pickup": w("自取", "pickup"), "dine_in": w("堂食", "dine-in")}
@@ -186,11 +188,13 @@ func ridersXLSX(c *gin.Context, r *app.RiderReport, trips []app.Trip) {
 	sums := [][]any{{w("骑手", "Rider"), w("账号", "Username"), w("在岗（小时）", "Hours at work"), w("出车趟数", "Trips"), w("带的单数", "Orders"),
 		w("送达", "Delivered"), w("异常", "Failed"), w("实际里程（公里）", "Ridden (km)"), w("没有位置记录的趟数", "Trips without positions"),
 		w("轨迹中断的趟数", "Trips with a gap"), w("可对比的实际里程（公里）", "Ridden, comparable trips (km)"), w("推荐里程（公里）", "Planned (km)"),
-		w("偏多的趟数", "Detours"), w("代收现金", "Cash collected") + " (" + r.Currency + ")"}}
+		w("偏多的趟数", "Detours"), w("代收现金", "Cash collected") + " (" + r.Currency + ")",
+		w("请假（天）", "Leave (days)"), w("迟到", "Late"), w("早退", "Left early"), w("缺勤", "Absent")}}
 	for _, l := range r.Riders {
 		names[l.ID] = l
 		sums = append(sums, []any{l.DisplayName, l.Username, hours(l.ShiftMinutes), l.Trips, l.Orders, l.Delivered, l.Failed, kms(l.ActualM),
-			l.NoTrack, l.Gaps, kms(l.ComparedActualM), kms(l.CompareM), l.Detours, float64(l.Cash) / 100})
+			l.NoTrack, l.Gaps, kms(l.ComparedActualM), kms(l.CompareM), l.Detours, float64(l.Cash) / 100,
+			l.LeaveDays, l.Late, l.Early, l.Absent})
 	}
 	state := map[string]string{"returned": w("回到店里", "back at the store"), "next_trip": w("取了下一单", "collected the next order"),
 		"off_duty": w("没回店就下班", "clocked off on the road"), "timeout": w("没回店", "did not come back"),

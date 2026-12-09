@@ -128,8 +128,8 @@ func TestRota(t *testing.T) {
 	}
 
 	// 30 hours a week at most: 小林 has 40
-	noErr(t, a.SaveRotaSettings(ctx, f.owner, f.s.branchID, 30))
-	wantCode(t, a.SaveRotaSettings(ctx, f.owner, f.s.branchID, 0), "VALIDATION")
+	noErr(t, a.SaveRotaSettings(ctx, f.owner, f.s.branchID, 30, nil))
+	wantCode(t, a.SaveRotaSettings(ctx, f.owner, f.s.branchID, 0, nil), "VALIDATION")
 	w = f.week(t, mon)
 	if p := personOf(t, w.People, lin); w.HoursMax != 30 || p.Hours != 40 || !p.Over {
 		t.Fatalf("小林's hours: %+v", p)

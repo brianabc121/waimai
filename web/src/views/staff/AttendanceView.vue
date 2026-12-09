@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, patch, post } from '../../api'
 import { pick, t } from '../../i18n'
 import { session } from '../../session'
+import { useRoute } from 'vue-router'
 import type { Post } from '../../types'
 import ExportLink from './ExportLink.vue'
 import StaffTabs from './StaffTabs.vue'
@@ -15,6 +16,7 @@ import './strings'
 import { workShifts, type WorkShiftSpan } from '../../workShifts'
 import { leaveName } from '../../requests'
 import '../request/strings'
+import '../rota/strings'
 
 interface Shift {
   id: number; user_id: number; day: string; started_at: string; ended_at: string | null; minutes: number
@@ -25,12 +27,17 @@ interface Shift {
 interface Person { id: number; display_name: string; username: string; role: string; active: boolean; gone: boolean; posts: Post[] }
 // an approved leave in the time looked at (docs/STAFF_REQUEST_DESIGN.md §6.5)
 interface Leave { request_id: number; user_id: number; type_code: string; type_name: string; starts_at: string; ends_at: string }
-interface Attendance { timezone: string; now: string; away_meters: number; staff: Person[]; shifts: Shift[]; leaves?: Leave[] }
+// a shift of the rota as sent, marked against the clockings (§6.9): start
+// and end are minutes from the day's midnight; late and early in minutes
+interface Plan { user_id: number; day: string; start: number; end: number; label: string; late: number; early: number; absent: boolean; leave: boolean }
+interface Attendance { timezone: string; now: string; away_meters: number; staff: Person[]; shifts: Shift[]; leaves?: Leave[]; plans?: Plan[]; grace?: number }
 
 const bid = session.branchId!
 const tz = ref('Asia/Manila')
 const mode = ref<'day' | 'month'>('day')
-const day = ref('')
+// ?day=YYYY-MM-DD opens on that day (from the rota, a request)
+const asked = String(useRoute().query.day ?? '')
+const day = ref(/^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : '')
 const data = ref<Attendance | null>(null)
 const error = ref('')
 const notice = ref('')
@@ -117,6 +124,15 @@ function at(iso: string, base: string) {
 }
 const where = (s: Shift) => s.start_distance_m === null ? t('att.no_pos') : s.start_distance_m > awayM.value ? t('att.away', { d: metres(s.start_distance_m) }) : t('att.in_store')
 
+// ---- against the rota (§6.9) ----
+const plansOf = (id: number, d: string) => (data.value?.plans ?? []).filter(x => x.user_id === id && x.day === d && !x.leave)
+const planText = (x: Plan) => `${x.label ? x.label + ' ' : ''}${clock2(x.start)}–${clock2(x.end)}`
+const clock2 = (m: number) => `${String(Math.floor(m % 1440 / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const marked = (x: Plan) => x.absent || x.late > 0 || x.early > 0
+const dayPlans = computed(() => (data.value?.plans ?? []).filter(x => x.day === day.value && !x.leave))
+const tally = (list: Plan[]) => ({ late: list.filter(x => x.late > 0).length, early: list.filter(x => x.early > 0).length, absent: list.filter(x => x.absent).length })
+const dayTally = computed(() => tally(dayPlans.value))
+
 // ---- by month ----
 const days = computed(() => { const out: string[] = []; for (let d = monthStart(day.value); d <= monthEnd(day.value); d = addDays(d, 1)) out.push(d); return out })
 // the leave a person is on during a store day, if any
@@ -127,13 +143,15 @@ function leaveOn(id: number, d: string): Leave | undefined {
 const leaveText = (l: Leave) => `${t('rq.att.leave')} · ${leaveName(l.type_code, l.type_name)}`
 function cell(p: Person, d: string) {
   const list = live((byUser.value.get(p.id) ?? []).filter(s => s.day === d))
-  if (!list.length) return leaveOn(p.id, d) ? { text: t('rq.att.leave_short'), cls: 'leave' } : { text: '', cls: 'none' }
+  if (!list.length) return leaveOn(p.id, d) ? { text: t('rq.att.leave_short'), cls: 'leave' }
+    : plansOf(p.id, d).some(x => x.absent) ? { text: t('ro.att.absent_short'), cls: 'absent' } : { text: '', cls: 'none' }
   const h = Math.round(minutes(list) / 6) / 10
-  return { text: String(h), cls: list.some(todo) ? 'todo' : list.some(s => s.edited) ? 'edited' : h > 10 ? 'long' : 'ok' }
+  return { text: String(h), cls: list.some(todo) ? 'todo' : list.some(s => s.edited) ? 'edited' : h > 10 ? 'long' : 'ok', late: plansOf(p.id, d).some(x => x.late > 0 || x.early > 0) }
 }
+const hasPlans = computed(() => (data.value?.plans ?? []).length > 0)
 const monthRows = computed(() => (data.value?.staff ?? []).filter(p => (p.active && !p.gone) || byUser.value.has(p.id)).map(p => {
   const list = live(byUser.value.get(p.id) ?? [])
-  return { p, days: new Set(list.map(s => s.day)).size, hours: (minutes(list) / 60).toFixed(1) }
+  return { p, days: new Set(list.map(s => s.day)).size, hours: (minutes(list) / 60).toFixed(1), marks: tally((data.value?.plans ?? []).filter(x => x.user_id === p.id && !x.leave)) }
 }))
 function openDay(d: string) { day.value = d; mode.value = 'day' }
 
@@ -202,6 +220,9 @@ function voidShift() {
           <div v-if="onNow" class="d">{{ t('att.k.still') }}</div></div>
         <div class="kpi" :class="{ warn: allShifts.some(todo) }" data-kpi="todo"><div class="l">{{ t('att.k.todo') }}</div><div class="v">{{ allShifts.filter(todo).length }}<small>{{ t('att.k.items') }}</small></div>
           <div class="d">{{ allShifts.some(todo) ? t('att.k.todo_detail', { a: allShifts.filter(forgot).length, b: allShifts.filter(away).length }) : t('att.k.todo_none') }}</div></div>
+        <div v-if="dayPlans.length" class="kpi" :class="{ warn: dayPlans.some(marked) }" data-kpi="rota"><div class="l">{{ t('ro.att.k') }}</div>
+          <div class="v">{{ dayPlans.filter(marked).length }}<small>{{ t('ro.att.k_of', { n: dayPlans.length }) }}</small></div>
+          <div class="d">{{ t('ro.att.k_detail', { a: dayTally.late, b: dayTally.early, c: dayTally.absent, g: data.grace ?? 5 }) }}</div></div>
       </div>
 
       <div class="card" style="padding:0;overflow-x:auto">
@@ -212,7 +233,8 @@ function voidShift() {
           <tbody>
             <tr v-for="r in rows" :key="r.p.id" :data-att="r.p.username" :class="{ off: !r.shifts.length }">
               <td><span class="av" :style="{ background: colors[r.p.id % colors.length] }">{{ r.p.display_name.slice(0, 1) }}</span>
-                <span class="who"><b>{{ r.p.display_name }}</b><span class="sub">{{ postsText(r.p) }}</span></span></td>
+                <span class="who"><b>{{ r.p.display_name }}</b><span class="sub">{{ postsText(r.p) }}</span>
+                  <span v-for="x in plansOf(r.p.id, day)" :key="x.start" class="sub" data-testid="att-plan">{{ t('ro.att.plan', { t: planText(x) }) }}</span></span></td>
               <template v-if="r.shifts.length">
                 <td><div v-for="s in r.shifts" :key="s.id" class="ln" :class="{ void: s.voided }" data-col="on">{{ at(s.started_at, day) }}</div></td>
                 <td><div v-for="s in r.shifts" :key="s.id" class="ln" :class="{ void: s.voided }" data-col="off">
@@ -234,7 +256,11 @@ function voidShift() {
                     <span v-if="forgot(s) && s.last_action_at" class="sub"> {{ t('att.last_action', { t: at(s.last_action_at, day) }) }}</span>
                     <span v-for="x in s.work_shifts ?? []" :key="x.day + x.shift_id" class="wstag" data-testid="att-ws" :style="{ borderColor: x.color, color: x.color }">{{ x.name }} {{ hm(x.minutes) }}</span>
                   </template></div>
-                  <span v-if="leaveOn(r.p.id, day)" class="tag warn" data-testid="att-leave-work">{{ t('rq.att.leave_work') }}</span></td>
+                  <span v-if="leaveOn(r.p.id, day)" class="tag warn" data-testid="att-leave-work">{{ t('rq.att.leave_work') }}</span>
+                  <template v-for="x in plansOf(r.p.id, day)" :key="'m' + x.start">
+                    <span v-if="x.late" class="tag warn" data-testid="att-late">{{ t('ro.att.late', { n: x.late }) }}</span>
+                    <span v-if="x.early" class="tag warn" data-testid="att-early">{{ t('ro.att.early', { n: x.early }) }}</span>
+                    <span v-if="x.absent" class="tag bad" data-testid="att-absent">{{ t('ro.att.absent_of', { t: planText(x) }) }}</span></template></td>
                 <td class="right"><div v-for="s in r.shifts" :key="s.id" class="ln"><button v-if="!s.voided" class="btn small" :class="{ primary: todo(s) }" data-act="edit" @click="edit(s)">{{ t('att.edit') }}</button></div></td>
               </template>
               <template v-else>
@@ -242,7 +268,8 @@ function voidShift() {
                 <td><div class="tl"><b v-if="nowH !== null" :style="{ left: pct(nowH) + '%' }"></b></div></td>
                 <td class="muted">—</td>
                 <td v-if="leaveOn(r.p.id, day)" data-testid="att-leave"><span class="tag info">{{ leaveText(leaveOn(r.p.id, day)!) }}</span></td>
-                <td v-else class="muted">{{ t('att.none_today') }}</td>
+                <td v-else-if="plansOf(r.p.id, day).some(x => x.absent)"><span class="tag bad" data-testid="att-absent">{{ t('ro.att.absent') }}</span></td>
+                <td v-else class="muted">{{ plansOf(r.p.id, day).length ? t('ro.att.not_yet') : t('att.none_today') }}</td>
                 <td class="right"><button class="btn small" data-act="fill" @click="add(r.p)">{{ t('att.fill') }}</button></td>
               </template>
             </tr>
@@ -258,18 +285,23 @@ function voidShift() {
         <table class="month" data-testid="att-month">
           <thead><tr><th class="name">{{ t('att.col.staff') }}</th>
             <th v-for="d in days" :key="d" :class="{ we: weekday(d) === 0 || weekday(d) === 6 }">{{ +d.slice(8) }}</th>
-            <th class="sum">{{ t('att.m.days') }}</th><th class="sum">{{ t('att.m.hours') }}</th></tr></thead>
+            <th class="sum">{{ t('att.m.days') }}</th><th class="sum">{{ t('att.m.hours') }}</th>
+            <template v-if="hasPlans"><th class="sum">{{ t('ro.att.m_late') }}</th><th class="sum">{{ t('ro.att.m_early') }}</th><th class="sum">{{ t('ro.att.m_absent') }}</th></template></tr></thead>
           <tbody>
             <tr v-for="r in monthRows" :key="r.p.id" :data-att="r.p.username">
               <td class="name">{{ r.p.display_name }}</td>
-              <td v-for="d in days" :key="d" :class="cell(r.p, d).cls" :data-day="d" @click="openDay(d)">{{ cell(r.p, d).text }}</td>
+              <td v-for="d in days" :key="d" :class="[cell(r.p, d).cls, { mk: cell(r.p, d).late }]" :data-day="d" @click="openDay(d)">{{ cell(r.p, d).text }}</td>
               <td class="sum" data-col="days">{{ r.days }}</td><td class="sum" data-col="hours">{{ r.hours }}</td>
+              <template v-if="hasPlans"><td class="sum" :class="{ warnt: r.marks.late }" data-col="late">{{ r.marks.late }}</td>
+                <td class="sum" :class="{ warnt: r.marks.early }" data-col="early">{{ r.marks.early }}</td>
+                <td class="sum" :class="{ badt: r.marks.absent }" data-col="absent">{{ r.marks.absent }}</td></template>
             </tr>
           </tbody>
         </table>
       </div>
       <div class="legend"><span><i style="background:#e6f6ed"></i>{{ t('att.m.legend.cell') }}</span><span><i style="background:#c9ecd8"></i>{{ t('att.m.legend.long') }}</span>
-        <span><i style="background:var(--warn-soft)"></i>{{ t('att.m.legend.todo') }}</span><span><i style="background:var(--info-soft)"></i>{{ t('att.m.legend.edited') }}</span></div>
+        <span><i style="background:var(--warn-soft)"></i>{{ t('att.m.legend.todo') }}</span><span><i style="background:var(--info-soft)"></i>{{ t('att.m.legend.edited') }}</span>
+        <template v-if="hasPlans"><span><i class="mkdot"></i>{{ t('ro.att.legend_late') }}</span><span><i style="background:#fde2e1"></i>{{ t('ro.att.legend_absent') }}</span></template></div>
     </template>
 
     <template v-if="f.open">
@@ -347,6 +379,10 @@ table.month td { border-bottom: 1px solid var(--line); border-inline-start: 1px 
 table.month td.name { font-size: 13.5px; font-weight: 600; border-inline-start: 0; cursor: default; }
 table.month .sum { font-weight: 700; padding: 0 8px; background: #fafafa; cursor: default; white-space: nowrap; }
 table.month td.ok { background: #e6f6ed; color: #14603f; } table.month td.long { background: #c9ecd8; color: #0f4e33; }
+table.month td.absent { background: #fde2e1; color: var(--bad); font-weight: 700; }
+table.month td.mk { box-shadow: inset 0 -3px 0 var(--warn); }
+.legend i.mkdot { background: #fff; box-shadow: inset 0 -3px 0 var(--warn); border: 1px solid var(--line); }
+.badt { color: var(--bad); font-weight: 600; }
 table.month td.leave { background: #ede7fb; color: #5b3fb0; font-size: 11px; }
 table.month td.todo { background: var(--warn-soft); color: var(--warn); font-weight: 700; } table.month td.edited { background: var(--info-soft); color: var(--info); }
 .drawer-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40; }

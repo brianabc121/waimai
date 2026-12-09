@@ -357,6 +357,7 @@ extend({
   'ad.task.request_remind': ['员工申请：一天没人批再提醒、删除过期的请假证明', 'Staff requests: remind after a day, delete old leave proofs'], 'ad.count.request_remind': ['处理 {n} 项', '{n} handled'],
   'ad.task.leave_grant': ['发放每年的假期', 'Give the yearly leave'], 'ad.count.leave_grant': ['发放 {n} 笔', '{n} given'],
   'ad.task.training_due': ['培训必学重算和截止提醒', 'Training musts and due reminders'], 'ad.count.training_due': ['新发和提醒 {n} 人次', '{n} sent or reminded'],
+  'ad.task.rota_open_notice': ['排班：一天没人回复的换班作废、缺人班推给同岗位', 'Rota: lapse unanswered swaps, tell the post about open shifts'], 'ad.count.rota_open_notice': ['处理 {n} 项', '{n} handled'],
   'ad.task.parcel_watch': ['平台集运监控提醒', 'Parcel store watch reminders'], 'ad.count.parcel_watch': ['提醒 {n} 家', '{n} reminded'],
   'ad.task.news_sweep': ['新闻授权到期', 'News licences ending'], 'ad.count.news_sweep': ['处理 {n} 项', '{n} handled'],
   'ad.task.rider_calls': ['结束没人接或太长的骑手通话', 'End rider calls nobody answered or that ran too long'], 'ad.count.rider_calls': ['结束 {n} 通', '{n} ended'],
