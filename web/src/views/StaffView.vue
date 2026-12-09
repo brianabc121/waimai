@@ -13,6 +13,7 @@ import type { ParcelPoint, ParcelWarehouse } from '../parcel'
 import './parcel/parcelTools'
 import type { PostName } from '../checklist'
 import './checklist/strings'
+import './request/strings'
 
 const bid = session.branchId!
 const staff = ref<StaffMember[]>([])
@@ -87,7 +88,7 @@ const editable = (m: StaffMember) => !['owner', 'manager'].includes(m.role) || m
 
 // ---- drawer ----
 const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], customs: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
-  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[] })
+  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[], hired: '' })
 const postOf = (m: StaffMember | null, kind: Post['kind']) => m?.posts.find(p => p.kind === kind)
 function edit(m: StaffMember | null) {
   Object.assign(f, { open: true, id: m?.id ?? 0, username: m?.username ?? '', display_name: m?.display_name ?? '', phone: m?.phone ?? '', password: '',
@@ -96,7 +97,7 @@ function edit(m: StaffMember | null) {
     warehouse: !!m && has(m, 'warehouse'), pickup_point: !!m && has(m, 'pickup_point'),
     wh: postOf(m, 'warehouse')?.warehouse_id ?? 0, pt: postOf(m, 'pickup_point')?.point_id ?? 0,
     partner: !!(postOf(m, 'warehouse')?.partner || postOf(m, 'pickup_point')?.partner),
-    active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [] })
+    active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [], hired: m?.hired_on ?? '' })
   notice.value = ''
   void loadPerms()
 }
@@ -156,8 +157,11 @@ function save() {
   if (!self.value) body.role = f.role
   return act(async () => {
     let id = f.id
-    if (id) await patch(`/merchant/branches/${bid}/staff/${id}`, body)
-    else id = (await post<{ id: number }>(`/merchant/branches/${bid}/staff`, { ...body, role: f.role, password: f.password })).id
+    if (id) await patch(`/merchant/branches/${bid}/staff/${id}`, { ...body, hired_on: f.hired })
+    else {
+      id = (await post<{ id: number }>(`/merchant/branches/${bid}/staff`, { ...body, role: f.role, password: f.password })).id
+      if (f.hired) await patch(`/merchant/branches/${bid}/staff/${id}`, { hired_on: f.hired })
+    }
     // the brands are only sent when the form showed them: a form without them must not lift a limit
     if (!showBrands.value) return
     const was = staff.value.find(m => m.id === id)?.brand_ids ?? []
@@ -235,6 +239,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
         <div class="two">
           <label class="field"><span>{{ t('display_name') }}</span><input v-model="f.display_name" name="display_name" required /></label>
           <label class="field"><span>{{ t('phone') }}</span><input v-model="f.phone" name="phone" inputmode="tel" /></label>
+          <label v-if="f.role !== 'owner'" class="field" :title="t('rq.staff.hired_hint')"><span>{{ t('rq.staff.hired') }}</span><input v-model="f.hired" name="hired_on" type="date" data-testid="staff-hired" /></label>
           <label class="field"><span>{{ t('st.username') }}</span><input v-model="f.username" name="username" required autocapitalize="none" /></label>
           <label v-if="!f.id" class="field"><span>{{ t('st.password') }}</span><input v-model="f.password" name="password" type="password" required minlength="8" autocomplete="new-password" /></label>
           <label v-else class="field"><span>{{ t('password') }}</span><button type="button" class="btn block" @click="f.pw = !f.pw">{{ t('st.reset_pw') }}</button></label>

@@ -76,6 +76,9 @@ var uploadKinds = map[string]uploadKind{
 	// owner's picture of how it should look (§6.3)
 	"checklist_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
 	"checklist_ref":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
+	// a photo with a staff request: a doctor's note, a screenshot
+	// (docs/STAFF_REQUEST_DESIGN.md §14)
+	"staff_proof": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
 	// the pictures of the news: covers, pictures of the text, editors' own
 	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
 	// editors ("editor") put them
@@ -691,6 +694,7 @@ var objectRefs = [][2]string{
 	{"training_files", "src_object"},
 	{"checklist_photos", "object"},
 	{"checklist_refs", "object"},
+	{"staff_request_files", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

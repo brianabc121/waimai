@@ -12,6 +12,7 @@ import { t } from '../../i18n'
 import { session } from '../../session'
 import type { Order } from '../../types'
 import './classStrings'
+import '../request/strings'
 import { addDays, atZone, clockOf, dayLabel, hm, minOfDay, serviceLines, spanText, svcStatusText, todayIn, type BoardBusy, type ServiceBoard } from '../../service'
 import { useDesk } from './desk'
 import ServiceOrderPanel from './ServiceOrderPanel.vue'
@@ -76,7 +77,11 @@ const offHours = (hrs: [number, number][]) => {
 }
 const orderOf = (b: BoardBusy) => b.order_id ? ordersById.value.get(b.order_id) : undefined
 const lineOf = (b: BoardBusy) => orderOf(b)?.items.find(i => i.id === b.line_id)
+// a booking the person cannot keep: they are on leave then (docs/STAFF_REQUEST_DESIGN.md §6.4)
+const onLeave = (b: BoardBusy) => (b.kind === 'do' || b.kind === 'stay') && (board.value?.busy ?? []).some(x => x.kind === 'leave' && x.staff_id === b.staff_id &&
+  Date.parse(x.from) < Date.parse(b.to) && Date.parse(x.to) > Date.parse(b.from))
 function tone(b: BoardBusy) {
+  if (b.kind === 'leave') return 'leave'
   if (b.kind === 'lock') return 'lock'
   if (b.kind === 'tidy') return 'tidy'
   if (b.kind === 'class') return 'class'
@@ -99,6 +104,7 @@ function clickColumn(e: MouseEvent, staffId: number) {
 }
 function openBlock(b: BoardBusy) {
   if (b.order_id) { picked.value = b.order_id; return }
+  if (b.kind === 'leave' && b.request_id) { void router.push({ path: '/merchant/requests', query: { id: b.request_id } }); return }
   // a class: its roster is on the timetable
   if (b.kind === 'class' && b.class_id) { void router.push({ path: '/merchant/classes', query: { day: day.value, id: b.class_id } }); return }
   if (b.kind === 'lock' && confirm(t('bk.cal.unlock', { span: hm(b.from, tz.value) + '–' + hm(b.to, tz.value) }))) {
@@ -181,9 +187,11 @@ const what = (o: Order) => serviceLines(o).map(i => i.name + (i.svc?.staff_name 
                   <div class="muted small">{{ s.hours.length ? s.hours.map(spanText).join(' ') : t('bk.day_off') }}<template v-if="s.note"> · {{ s.note }}</template></div></div></div>
               <div class="tl body" :style="{ height: height + 'px' }" @click.self="clickColumn($event, s.id)">
                 <div v-for="(o, i) in offHours(s.hours)" :key="'off' + i" class="off" :style="{ top: (o[0] - range[0]) * PX + 'px', height: (o[1] - o[0]) * PX + 'px' }"></div>
-                <button v-for="b in blocksOf(s.id)" :key="b.id" class="blk" :class="[tone(b), b.kind]" :style="place(b)" data-testid="cal-block" :data-kind="b.kind"
+                <button v-for="b in blocksOf(s.id)" :key="b.id" class="blk" :class="[tone(b), b.kind, { reassign: onLeave(b) }]" :style="place(b)" data-testid="cal-block" :data-kind="b.kind"
                   @click.stop="openBlock(b)">
-                  <template v-if="b.kind === 'lock'">{{ b.note || t('bk.cal.locked') }}</template>
+                  <span v-if="onLeave(b)" class="rq-tag" data-testid="cal-reassign">{{ t('rq.cal.reassign') }}</span>
+                  <template v-if="b.kind === 'leave'"><b>{{ t('rq.cal.leave') }}</b><span>{{ b.note }}</span></template>
+                  <template v-else-if="b.kind === 'lock'">{{ b.note || t('bk.cal.locked') }}</template>
                   <template v-else-if="b.kind === 'tidy'">{{ t('bk.cal.tidy') }}</template>
                   <template v-else-if="b.kind === 'class'"><b>{{ b.note }}</b><span>{{ t('cl.d.nav') }}</span></template>
                   <template v-else-if="orderOf(b)"><b>{{ orderOf(b)!.customer_name || t('bk.walkin_guest') }}</b><template v-if="lineOf(b)?.svc?.staff_chosen"> · {{ t('bk.chosen') }}</template>
@@ -250,6 +258,9 @@ const what = (o: Order) => serviceLines(o).map(i => i.name + (i.svc?.staff_name 
 .blk.stay { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.55) 0 6px, transparent 6px 12px); }
 .blk.tidy, .blk.lock { background: #e9e3da; border-color: #b9ada0; color: #6f5a4b; }
 .blk.class { background: #e8eef8; border-color: #3d5a8a; }
+.blk.leave { background: repeating-linear-gradient(45deg, #efe9fb 0 8px, #e3daf7 8px 16px); border-color: #7c5cc4; color: #4b2f99; z-index: 0; }
+.blk.reassign { outline: 2px solid var(--bad); z-index: 2; }
+.blk .rq-tag { float: inline-end; background: var(--bad); color: #fff; border-radius: 4px; padding: 0 4px; font-size: 11px; font-weight: 700; }
 .blk.no_show { background: #fbe3df; border-color: #b42318; }
 .now { position: absolute; inset-inline: 0; height: 2px; background: #d93025; pointer-events: none; }
 .empty { grid-column: 2 / -1; }

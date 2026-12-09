@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -230,6 +231,9 @@ type PushMessage struct {
 	// Kept in the queued job (the reminders of checklists fill them when sent);
 	// in() clears them, so a device never gets them.
 	Args []string `json:"args,omitempty"`
+	// ArgKeys fills {words} with system texts in the device's language:
+	// name, key, name, key (a request's kind, docs/STAFF_REQUEST_DESIGN.md §5.4).
+	ArgKeys []string `json:"arg_keys,omitempty"`
 	// Icon is the picture a customer's reminder shows (the hippo, not the
 	// workbench's); Badge, the number on the home screen icon after it
 	// (docs/IM_UX_DESIGN.md §7.2, §7.3). Staff reminders carry neither.
@@ -239,13 +243,17 @@ type PushMessage struct {
 
 // in fills in the message's texts in one language.
 func (m PushMessage) in(ctx context.Context, a *App, lang string) PushMessage {
+	args := m.Args
+	for i := 0; i+1 < len(m.ArgKeys); i += 2 {
+		args = append(slices.Clip(args), m.ArgKeys[i], a.sysText(ctx, lang, m.ArgKeys[i+1]))
+	}
 	if m.TitleKey != "" {
-		m.Title = a.sysText(ctx, lang, m.TitleKey, m.Args...)
+		m.Title = a.sysText(ctx, lang, m.TitleKey, args...)
 	}
 	if m.BodyKey != "" {
-		m.Body = a.sysText(ctx, lang, m.BodyKey, m.Args...)
+		m.Body = a.sysText(ctx, lang, m.BodyKey, args...)
 	}
-	m.TitleKey, m.BodyKey, m.Args = "", "", nil
+	m.TitleKey, m.BodyKey, m.Args, m.ArgKeys = "", "", nil, nil
 	return m
 }
 

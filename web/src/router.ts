@@ -226,6 +226,8 @@ export const router = createRouter({
           props: r => ({ id: Number(r.params.id), mode: 'office', backTo: '/merchant/training?tab=mine' }) },
         // daily checklists (docs/CHECKLIST_DESIGN.md §9)
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
+        // staff requests (docs/STAFF_REQUEST_DESIGN.md §10)
+        { path: 'requests', component: () => import('./views/request/RequestView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
         { path: 'settings', component: () => import('./views/SettingsView.vue') },
         { path: 'membership', component: () => import('./views/MembershipView.vue') },

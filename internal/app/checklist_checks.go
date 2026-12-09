@@ -63,7 +63,7 @@ func rangeText(low, high *float64, unit string) string {
 // again, and is not retested again.
 func (a *App) tellAbnormal(ctx context.Context, tx pgx.Tx, u *User, m *ckMarkRow, markID int64, value *float64, fix, text string,
 	retestAt *time.Time, now time.Time) error {
-	duty, err := ckOnDuty(ctx, tx, m.branchID)
+	duty, err := ckOnDuty(ctx, tx, m.branchID, now)
 	if err != nil {
 		return err
 	}

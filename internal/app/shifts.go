@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log"
 	"math"
 	"net/http"
 	"sort"
@@ -176,6 +177,7 @@ func (a *App) SetShift(ctx context.Context, u *User, branchID int64, on bool, se
 		pos = nil
 	}
 	var out *ShiftState
+	clockedOn := false
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if on {
 			if u.RoleIn(branchID) == "" {
@@ -185,9 +187,11 @@ func (a *App) SetShift(ctx context.Context, u *User, branchID int64, on bool, se
 			if session != "" {
 				sh = hashToken(session)
 			}
-			if _, err := clockOn(ctx, tx, u.ID, branchID, "manual", sh, pos); err != nil {
+			started, err := clockOn(ctx, tx, u.ID, branchID, "manual", sh, pos)
+			if err != nil {
 				return err
 			}
+			clockedOn = started
 		} else if err := clockOff(ctx, tx, u.ID, "manual", time.Now(), pos); err != nil {
 			return err
 		}
@@ -195,6 +199,13 @@ func (a *App) SetShift(ctx context.Context, u *User, branchID int64, on bool, se
 		out, err = shiftState(ctx, tx, u.ID)
 		return err
 	})
+	// clocking on during an approved leave is told to the approvers
+	// (docs/STAFF_REQUEST_DESIGN.md §6.5: "请假日上班")
+	if err == nil && clockedOn {
+		if lerr := a.noteLeaveWork(ctx, u, branchID, time.Now()); lerr != nil {
+			log.Printf("clock on %d: leave not told: %v", u.ID, lerr)
+		}
+	}
 	return out, err
 }
 
@@ -280,6 +291,8 @@ type Attendance struct {
 	AwayMeters int               `json:"away_meters"`
 	Staff      []AttendanceStaff `json:"staff"`
 	Shifts     []Shift           `json:"shifts"`
+	// Leaves is the approved leave in the period (docs/STAFF_REQUEST_DESIGN.md §6.5)
+	Leaves []AttendanceLeave `json:"leaves"`
 }
 
 // dayRange turns two calendar days in the store's time zone into instants:
@@ -398,6 +411,9 @@ func (a *App) Attendance(ctx context.Context, branchID int64, from, to string) (
 		out.Staff = append(out.Staff, more...)
 	}
 	sort.SliceStable(out.Staff, func(i, j int) bool { return out.Staff[i].Active && !out.Staff[j].Active })
+	if out.Leaves, err = attendanceLeaves(ctx, a.DB, branchID, start, end); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -468,14 +484,29 @@ func (a *App) AddShift(ctx context.Context, branchID int64, in ShiftInput, by *U
 	if reason == "" {
 		return nil, ErrValidation("a reason is required")
 	}
-	if in.StartedAt == nil || in.EndedAt == nil {
-		return nil, ErrValidation("started_at and ended_at are required")
-	}
-	if err := checkShiftTimes(*in.StartedAt, in.EndedAt, time.Now()); err != nil {
-		return nil, err
-	}
 	var id int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		id, err = addShiftTx(ctx, tx, branchID, in, reason, by)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.loadShift(ctx, id)
+}
+
+// addShiftTx adds a shift inside a transaction: the manager's page, and a
+// missed clocking approved (docs/STAFF_REQUEST_DESIGN.md §6.8).
+func addShiftTx(ctx context.Context, tx pgx.Tx, branchID int64, in ShiftInput, reason string, by *User) (int64, error) {
+	if in.StartedAt == nil || in.EndedAt == nil {
+		return 0, ErrValidation("started_at and ended_at are required")
+	}
+	if err := checkShiftTimes(*in.StartedAt, in.EndedAt, time.Now()); err != nil {
+		return 0, err
+	}
+	var id int64
+	err := func() error {
 		var member bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 			WHERE r.user_id=$1 AND r.branch_id=$2 AND u.deleted_at IS NULL)`, in.UserID, branchID).Scan(&member); err != nil {
@@ -501,11 +532,8 @@ func (a *App) AddShift(ctx context.Context, branchID int64, in ShiftInput, by *U
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: branchID, RiderIDs: []int64{in.UserID}})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return a.loadShift(ctx, id)
+	}()
+	return id, err
 }
 
 // EditShift corrects or voids a shift. The times as they were first recorded
@@ -516,6 +544,18 @@ func (a *App) EditShift(ctx context.Context, branchID, shiftID int64, in ShiftIn
 		return nil, ErrValidation("a reason is required")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		return editShiftTx(ctx, tx, branchID, shiftID, in, reason, by, time.Now())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.loadShift(ctx, shiftID)
+}
+
+// editShiftTx corrects or voids a shift inside a transaction: the manager's
+// page, and a missed clocking approved (docs/STAFF_REQUEST_DESIGN.md §6.8).
+func editShiftTx(ctx context.Context, tx pgx.Tx, branchID, shiftID int64, in ShiftInput, reason string, by *User, now time.Time) error {
+	return func() error {
 		var userID int64
 		var start time.Time
 		var end *time.Time
@@ -530,7 +570,6 @@ func (a *App) EditShift(ctx context.Context, branchID, shiftID int64, in ShiftIn
 		if voided {
 			return ErrInvalidState("this shift was voided")
 		}
-		now := time.Now()
 		wasOpen := end == nil
 		newStart, newEnd := start, end
 		if in.StartedAt != nil {
@@ -575,11 +614,7 @@ func (a *App) EditShift(ctx context.Context, branchID, shiftID int64, in ShiftIn
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: branchID, RiderIDs: []int64{userID}})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return a.loadShift(ctx, shiftID)
+	}()
 }
 
 // ---- a person's own attendance ----

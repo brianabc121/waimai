@@ -354,6 +354,8 @@ extend({
   'ad.task.training_clean': ['培训手册回收站和无用文件清理', 'Training trash and unused files'], 'ad.count.training_clean': ['清理 {n} 个', '{n} removed'],
   'ad.task.checklist_clock': ['每日清单：生成、关闭和提醒', 'Daily checklists: make, close and remind'], 'ad.count.checklist_clock': ['处理 {n} 项', '{n} handled'],
   'ad.task.checklist_purge': ['删除过了保留期的清单照片', 'Delete checklist photos kept long enough'], 'ad.count.checklist_purge': ['删除 {n} 张', '{n} deleted'],
+  'ad.task.request_remind': ['员工申请：一天没人批再提醒、删除过期的请假证明', 'Staff requests: remind after a day, delete old leave proofs'], 'ad.count.request_remind': ['处理 {n} 项', '{n} handled'],
+  'ad.task.leave_grant': ['发放每年的假期', 'Give the yearly leave'], 'ad.count.leave_grant': ['发放 {n} 笔', '{n} given'],
   'ad.task.training_due': ['培训必学重算和截止提醒', 'Training musts and due reminders'], 'ad.count.training_due': ['新发和提醒 {n} 人次', '{n} sent or reminded'],
   'ad.task.parcel_watch': ['平台集运监控提醒', 'Parcel store watch reminders'], 'ad.count.parcel_watch': ['提醒 {n} 家', '{n} reminded'],
   'ad.task.news_sweep': ['新闻授权到期', 'News licences ending'], 'ad.count.news_sweep': ['处理 {n} 项', '{n} handled'],

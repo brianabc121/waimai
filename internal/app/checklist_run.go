@@ -109,19 +109,32 @@ func ckAssigned(targets []ChecklistTarget, people []ckPerson) []int64 {
 type ckDuty struct {
 	on  map[int64]bool
 	all bool
+	// off: on approved leave (docs/STAFF_REQUEST_DESIGN.md §6.5): no
+	// checklists of their own, no reminders
+	off map[int64]bool
 }
 
-func (d ckDuty) at(id int64) bool { return d.all || d.on[id] }
+func (d ckDuty) at(id int64) bool { return !d.off[id] && (d.all || d.on[id]) }
 
-func ckOnDuty(ctx context.Context, q Querier, branchID int64) (ckDuty, error) {
+// ckOnDuty is who is at work in a store now; at (the worker's minute, a
+// test's) says when "now" is for leave.
+func ckOnDuty(ctx context.Context, q Querier, branchID int64, at ...time.Time) (ckDuty, error) {
 	d := ckDuty{on: map[int64]bool{}}
+	now := time.Now()
+	if len(at) > 0 {
+		now = at[0]
+	}
+	var err error
+	if d.off, err = onLeaveAt(ctx, q, branchID, now); err != nil {
+		return d, err
+	}
 	var used bool
 	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_shifts WHERE branch_id=$1 AND NOT voided
 		AND started_at > now() - make_interval(days => $2))`, branchID, ckAttendanceDays).Scan(&used); err != nil {
 		return d, err
 	}
 	d.all = !used
-	err := rowsEach(ctx, q, `SELECT user_id FROM staff_shifts WHERE branch_id=$1 AND ended_at IS NULL AND NOT voided
+	err = rowsEach(ctx, q, `SELECT user_id FROM staff_shifts WHERE branch_id=$1 AND ended_at IS NULL AND NOT voided
 		UNION SELECT rs.user_id FROM rider_status rs WHERE rs.on_duty AND EXISTS (SELECT 1 FROM staff_posts p
 			WHERE p.user_id = rs.user_id AND p.branch_id=$1 AND p.kind='rider')`, []any{branchID}, func(r pgx.Rows) error {
 		var id int64
@@ -285,7 +298,7 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 		if people, err = ckPeople(ctx, a.DB, branchID); err != nil {
 			return err
 		}
-		duty, err = ckOnDuty(ctx, a.DB, branchID)
+		duty, err = ckOnDuty(ctx, a.DB, branchID, now)
 		return err
 	}
 	made := 0
@@ -869,6 +882,19 @@ func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang 
 	if _, shut := off[out.Day]; shut {
 		each = nil
 	}
+	// nor in the person's approved leave (docs/STAFF_REQUEST_DESIGN.md §6.5)
+	leaves, err := approvedLeaves(ctx, a.DB, branchID, today, today.AddDate(0, 0, 2), []int64{u.ID})
+	if err != nil {
+		return nil, err
+	}
+	onLeave := func(t time.Time) bool {
+		for _, l := range leaves {
+			if !t.Before(l.starts) && t.Before(l.ends) {
+				return true
+			}
+		}
+		return false
+	}
 	madeEach := map[[2]int64]bool{}
 	for _, r := range runs {
 		if r.UserID != nil {
@@ -880,7 +906,7 @@ func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang 
 			continue
 		}
 		for _, sl := range c.rule().slots(today, b.ckStore) {
-			if madeEach[[2]int64{c.ID, int64(sl.Seq)}] || !sl.Close.After(now) {
+			if madeEach[[2]int64{c.ID, int64(sl.Seq)}] || !sl.Close.After(now) || onLeave(sl.Start) {
 				continue
 			}
 			uid := u.ID

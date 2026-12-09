@@ -391,3 +391,13 @@ func (a *App) RemindChecklistsAt(ctx context.Context, now time.Time) (int, error
 func (a *App) SummarizeChecklistsAt(ctx context.Context, now time.Time) (int, error) {
 	return a.summarizeChecklists(ctx, now)
 }
+
+// GrantLeaveAt 按给定时间发年假（员工申请第一批）。
+func (a *App) GrantLeaveAt(ctx context.Context, now time.Time) (int, error) {
+	return a.grantLeaveAt(ctx, now)
+}
+
+// RemindRequestsAt 按给定时间提醒没批的申请、清过期证明照片。
+func (a *App) RemindRequestsAt(ctx context.Context, now time.Time) (int, error) {
+	return a.remindRequestsAt(ctx, now)
+}

@@ -81,7 +81,7 @@ func (a *App) remindChecklists(ctx context.Context, now time.Time) (int, error) 
 	}
 	var alerts []ckAlert
 	for branchID, list := range byBranch {
-		duty, err := ckOnDuty(ctx, a.DB, branchID)
+		duty, err := ckOnDuty(ctx, a.DB, branchID, now)
 		if err != nil {
 			return 0, err
 		}
@@ -216,7 +216,7 @@ func ckBosses(ctx context.Context, q Querier, branchID int64, duty ckDuty) ([]in
 		switch {
 		case p.Role == "owner":
 			owners = append(owners, p.ID)
-		case duty.on[p.ID] || (duty.all && p.Role == "manager"):
+		case !duty.off[p.ID] && (duty.on[p.ID] || (duty.all && p.Role == "manager")):
 			for _, x := range permsFor(conf, branchID, p.Role) {
 				if x == PermChecklistView {
 					managers = append(managers, p.ID)
@@ -459,7 +459,7 @@ func (a *App) RemindChecklistRun(ctx context.Context, u *User, branchID, runID i
 	if len(r.marks) == 0 || now.Before(r.starts) {
 		return 0, ErrValidation("there is nothing to do in it now")
 	}
-	duty, err := ckOnDuty(ctx, a.DB, branchID)
+	duty, err := ckOnDuty(ctx, a.DB, branchID, now)
 	if err != nil {
 		return 0, err
 	}

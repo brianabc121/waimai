@@ -1,0 +1,349 @@
+package httpapi
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// Staff requests (docs/STAFF_REQUEST_DESIGN.md §17.2): the back office's
+// "员工 → 申请审批", and the workbench's "我的" block (the back office's
+// "我的申请" uses the same).
+
+var pRequests = need(app.PermRequestApprove)
+
+func (s *Server) requestRoutes(auth *gin.RouterGroup) {
+	b := "/merchant/branches/:bid"
+	auth.GET(b+"/requests", s.withBranch(pRequests, s.requestBox))
+	auth.GET(b+"/requests/badge", s.withBranch(pAny, s.requestBadge))
+	auth.GET(b+"/requests/:id", s.withBranch(pRequests, s.boxRequest))
+	auth.POST(b+"/requests", s.withBranch(pRequests, s.fileRequest))
+	auth.POST(b+"/requests/:id/decide", s.withBranch(pRequests, s.decideRequest))
+	auth.POST(b+"/requests/:id/comment", s.withBranch(pRequests, s.boxComment))
+	auth.GET(b+"/request-files/:fid", s.withBranch(pRequests, s.boxRequestFile))
+	auth.GET(b+"/leave", s.withBranch(pRequests, s.leavePeople))
+	auth.GET(b+"/leave/:uid", s.withBranch(pRequests, s.leaveRecord))
+	auth.POST(b+"/leave-adjust", s.withBranch(pOwner, s.adjustLeave))
+	auth.GET(b+"/leave-types", s.withBranch(pRequests, s.leaveTypes))
+	auth.POST(b+"/leave-types", s.withBranch(pOwner, s.saveLeaveType))
+	auth.PUT(b+"/leave-types/:id", s.withBranch(pOwner, s.saveLeaveType))
+	auth.GET(b+"/request-settings", s.withBranch(pRequests, s.requestSettings))
+	auth.PUT(b+"/request-settings", s.withBranch(pOwner, s.saveRequestSettings))
+
+	// the person's own: what is checked is in app (their role in the store,
+	// their own requests)
+	auth.GET("/work/requests", s.myRequests)
+	auth.POST("/work/requests", s.newRequest)
+	auth.GET("/work/requests/:id", s.myRequest)
+	auth.PUT("/work/requests/:id", s.resubmitRequest)
+	auth.POST("/work/requests/:id/withdraw", s.withdrawRequest)
+	auth.POST("/work/requests/:id/revoke", s.askRevoke)
+	auth.POST("/work/requests/:id/comment", s.myComment)
+	auth.POST("/work/requests/:id/files", s.addRequestFile)
+	auth.GET("/work/request-files/:id", s.myRequestFile)
+	auth.DELETE("/work/request-files/:id", s.deleteRequestFile)
+	auth.GET("/work/leave-balance", s.myLeaveBalance)
+	auth.GET("/work/leave-preview", s.leavePreview)
+}
+
+func answer(c *gin.Context, v any, err error) {
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, v)
+}
+
+// ---- the back office ----
+
+func (s *Server) requestBox(c *gin.Context, bid int64) {
+	q := app.RequestQuery{Box: c.Query("box"), Kind: c.Query("kind"), Status: c.Query("status"), From: c.Query("from"), To: c.Query("to")}
+	if v := c.Query("user"); v != "" {
+		id, ok := idValue(v)
+		if !ok {
+			fail(c, app.ErrValidation("user is a number"))
+			return
+		}
+		q.UserID = id
+	}
+	v, err := s.App.RequestBoxOf(c, currentUser(c), bid, q, reqLang(c), time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) requestBadge(c *gin.Context, bid int64) {
+	n, err := s.App.RequestBadge(c, currentUser(c), bid)
+	answer(c, gin.H{"todo": n}, err)
+}
+
+// branchRequest reads :id and checks the request is the store's.
+func (s *Server) branchRequest(c *gin.Context, bid int64) (*app.StaffRequest, bool) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return nil, false
+	}
+	r, err := s.App.RequestOf(c, currentUser(c), id, reqLang(c), time.Now())
+	if err == nil && r.BranchID != bid {
+		err = app.ErrNotFound
+	}
+	if err != nil {
+		fail(c, err)
+		return nil, false
+	}
+	return r, true
+}
+
+func (s *Server) boxRequest(c *gin.Context, bid int64) {
+	if r, ok := s.branchRequest(c, bid); ok {
+		c.JSON(200, r)
+	}
+}
+
+func (s *Server) fileRequest(c *gin.Context, bid int64) {
+	var in app.RequestInput
+	if !bind(c, &in) {
+		return
+	}
+	in.BranchID = bid
+	if in.UserID == 0 {
+		fail(c, app.ErrValidation("user_id is required"))
+		return
+	}
+	v, err := s.App.NewRequest(c, currentUser(c), in, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) decideRequest(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Action string `json:"action"`
+		Note   string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.DecideRequest(c, currentUser(c), bid, id, in.Action, in.Note, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) boxComment(c *gin.Context, bid int64) {
+	if _, ok := s.branchRequest(c, bid); ok {
+		s.myComment(c)
+	}
+}
+
+func (s *Server) boxRequestFile(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "fid")
+	if !ok {
+		return
+	}
+	f, err := s.App.RequestFileOf(c, currentUser(c), id)
+	sendPhoto(c, f, err)
+}
+
+func (s *Server) leavePeople(c *gin.Context, bid int64) {
+	v, err := s.App.LeavePeopleOf(c, currentUser(c), bid, reqLang(c), time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) leaveRecord(c *gin.Context, bid int64) {
+	uid, ok := idParam(c, "uid")
+	if !ok {
+		return
+	}
+	v, err := s.App.LeaveRecord(c, currentUser(c), bid, uid)
+	answer(c, gin.H{"entries": v}, err)
+}
+
+func (s *Server) adjustLeave(c *gin.Context, bid int64) {
+	var in app.LeaveAdjust
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.AdjustLeave(c, currentUser(c), bid, in)
+	answer(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) leaveTypes(c *gin.Context, bid int64) {
+	v, err := s.App.LeaveTypes(c, bid, reqLang(c))
+	answer(c, gin.H{"types": v}, err)
+}
+
+func (s *Server) saveLeaveType(c *gin.Context, bid int64) {
+	var in app.LeaveType
+	if !bind(c, &in) {
+		return
+	}
+	in.ID = 0
+	if c.Param("id") != "" {
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		in.ID = id
+	}
+	v, err := s.App.SaveLeaveType(c, currentUser(c), bid, in)
+	answer(c, v, err)
+}
+
+func (s *Server) requestSettings(c *gin.Context, bid int64) {
+	v, err := s.App.RequestSettingsOf(c, bid)
+	answer(c, v, err)
+}
+
+func (s *Server) saveRequestSettings(c *gin.Context, bid int64) {
+	var in app.RequestSettings
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SaveRequestSettings(c, currentUser(c), bid, in)
+	answer(c, v, err)
+}
+
+// ---- the person's own ----
+
+func branchQuery(c *gin.Context) (int64, bool) {
+	bid, ok := idValue(c.Query("branch"))
+	if !ok {
+		fail(c, app.ErrValidation("branch is required"))
+	}
+	return bid, ok
+}
+
+func (s *Server) myRequests(c *gin.Context) {
+	bid, ok := branchQuery(c)
+	if !ok {
+		return
+	}
+	v, err := s.App.MyRequestsOf(c, currentUser(c), bid, reqLang(c), time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) newRequest(c *gin.Context) {
+	var in app.RequestInput
+	if !bind(c, &in) {
+		return
+	}
+	in.UserID = 0
+	v, err := s.App.NewRequest(c, currentUser(c), in, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) myRequest(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.RequestOf(c, currentUser(c), id, reqLang(c), time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) resubmitRequest(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.RequestInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.ResubmitRequest(c, currentUser(c), id, in, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) withdrawRequest(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	err := s.App.WithdrawRequest(c, currentUser(c), id, time.Now())
+	answer(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) askRevoke(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		From string `json:"from"`
+		Note string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.AskRevoke(c, currentUser(c), id, in.From, in.Note, time.Now())
+	answer(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) myComment(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Note string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.CommentRequest(c, currentUser(c), id, in.Note)
+	answer(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) addRequestFile(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	up, ok := incoming(c, uploadActor(c, "rider"), app.ProofMaxBytes, "the photo is larger than 600 KB")
+	if !ok {
+		return
+	}
+	fid, err := s.App.AddRequestFile(c, currentUser(c), id, up)
+	answer(c, gin.H{"id": fid}, err)
+}
+
+func (s *Server) myRequestFile(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	f, err := s.App.RequestFileOf(c, currentUser(c), id)
+	sendPhoto(c, f, err)
+}
+
+func (s *Server) deleteRequestFile(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	err := s.App.DeleteRequestFile(c, currentUser(c), id)
+	answer(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) myLeaveBalance(c *gin.Context) {
+	bid, ok := branchQuery(c)
+	if !ok {
+		return
+	}
+	v, err := s.App.MyLeaveBalance(c, currentUser(c), bid, reqLang(c), time.Now())
+	answer(c, gin.H{"balances": v}, err)
+}
+
+func (s *Server) leavePreview(c *gin.Context) {
+	bid, ok := branchQuery(c)
+	if !ok {
+		return
+	}
+	in := app.LeaveAsk{Unit: c.Query("unit"), From: c.Query("from"), To: c.Query("to"), Half: c.Query("half"),
+		Start: c.Query("start"), End: c.Query("end")}
+	in.TypeID, _ = strconv.ParseInt(c.Query("type"), 10, 64)
+	v, err := s.App.LeavePreview(c, currentUser(c), bid, in, reqLang(c), time.Now())
+	answer(c, v, err)
+}
