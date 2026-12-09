@@ -226,3 +226,28 @@ func ridersXLSX(c *gin.Context, r *app.RiderReport, trips []app.Trip) {
 	sendXLSX(c, fmt.Sprintf("riders_%s_%s", r.From, r.To),
 		xlsx.Sheet{Name: w("汇总", "Summary"), Rows: sums}, xlsx.Sheet{Name: w("每一趟", "Trips"), Rows: rows})
 }
+
+// payrollXLSX is the month's sheet (docs/STAFF_REQUEST_DESIGN.md §7.6).
+func payrollXLSX(c *gin.Context, p *app.PayrollSheet) {
+	w := words(c)
+	money := func(v int64) float64 { return float64(v) / 100 }
+	roles := map[string]string{"manager": w("经理", "manager"), "cashier": w("接单员", "cashier"), "rider": w("骑手", "rider"),
+		"staff": w("员工", "staff")}
+	rows := [][]any{{w("员工", "Staff"), w("岗位", "Role"), w("出勤天数", "Days worked"), w("工时（小时）", "Hours"),
+		w("请假（天）", "Leave (days)"), w("迟到", "Late"), w("早退", "Left early"), w("缺勤", "Absent"), w("加班费小时", "Paid overtime (hours)"),
+		w("建议从工资扣", "To come off the pay"), w("月底往来", "Account at month end"), w("现在往来", "Account now"),
+		w("已结：扣", "Settled: off the pay"), w("已结：随工资发", "Settled: with the pay"), w("结的人", "Settled by"), w("备注", "Note")}}
+	for _, x := range p.Lines {
+		role := roles[x.Role]
+		if x.Gone {
+			role = w("已离职", "left")
+		}
+		var sd, sw, by, note any
+		if x.Settled != nil {
+			sd, sw, by, note = money(x.Settled.Deduct), money(x.Settled.WithPay), x.Settled.By, x.Settled.Note
+		}
+		rows = append(rows, []any{x.Name, role, x.Days, x.Hours, x.LeaveDays, x.Late, x.Early, x.Absent, x.Overtime,
+			money(x.Deduct), money(x.MonthEnd), money(x.Due), sd, sw, by, note})
+	}
+	sendXLSX(c, fmt.Sprintf("payroll_%s", p.Month), xlsx.Sheet{Name: p.Month + " " + p.Currency, Rows: rows})
+}

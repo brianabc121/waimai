@@ -782,9 +782,17 @@ func grantKey(t *LeaveType, hired, today time.Time) (string, time.Time) {
 // GrantLeave gives each person the leave due to them (§6.3): on 1 January or
 // on the anniversary of their hire, once they have served the months; what
 // is left over past the kind's carry is taken off first. Each grant is made
-// once (grant_key).
+// once (grant_key). People whose last day is over leave the store first
+// (carryOutResigns, §7.7).
 func (a *App) GrantLeave(ctx context.Context) (int, error) {
-	return a.grantLeaveAt(ctx, time.Now())
+	now := time.Now()
+	// people whose last day is over leave the store (§7.7)
+	n, err := a.carryOutResigns(ctx, now)
+	if err != nil {
+		return n, err
+	}
+	m, err := a.grantLeaveAt(ctx, now)
+	return n + m, err
 }
 
 func (a *App) grantLeaveAt(ctx context.Context, now time.Time) (int, error) {

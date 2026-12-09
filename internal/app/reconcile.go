@@ -143,11 +143,16 @@ type ReconCash struct {
 	// undone; StaffIn cash the staff handed back (ReconStaff, P7).
 	StaffOut int64 `json:"staff_out"`
 	StaffIn  int64 `json:"staff_in"`
+	// SupplierOut is cash paid to purchases' suppliers from the drawer less
+	// what of it was undone (P7).
+	SupplierOut int64 `json:"supplier_out"`
 	// Expected is what the drawer should hold: cash at the store plus what
 	// riders handed in, less cash refunds, plus stored value in cash less
 	// stored value paid back in cash, plus cash taken in advance beyond what
 	// the orders came to and not given back, plus cards sold in cash less
-	// cards given back in cash, plus cash tips, less cash paid for claims.
+	// cards given back in cash, plus cash tips, less cash paid for claims,
+	// less cash paid to the staff and to suppliers, plus cash the staff
+	// handed back.
 	Expected int64 `json:"expected"`
 }
 
@@ -505,8 +510,10 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.Tips = out.Tips.Cash - out.Tips.RefundedCash
 	out.Cash.ClaimsOut = out.Claims.OfflineCash + out.Claims.RevokedCash
 	out.Cash.StaffOut, out.Cash.StaffIn = out.Staff.CashOut-out.Staff.CashBack, out.Staff.CashIn
+	out.Cash.SupplierOut = out.Staff.SupplierCash - out.Staff.SupplierBack
 	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
-		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn
+		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn -
+		out.Cash.SupplierOut
 	// coupons the store paid for
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(d.amount), 0) FROM order_discounts d
 		JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id

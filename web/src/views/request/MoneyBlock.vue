@@ -4,24 +4,30 @@
 // with their photos (and a hint when one looks like another claim's), the
 // word on each receipt while deciding, and once approved what was paid,
 // what is still to be, and each payment with whether the person got it.
-// The page does the moves: paying, cancelling, "收到了".
+// A purchase (§7.3): the budget, how it is paid, where it stands, what was
+// spent, and the money paid to its supplier. The page does the moves:
+// paying, cancelling, "收到了", paying the supplier.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { blob } from '../../api'
 import { money, t, whenText } from '../../i18n'
-import { dayText, type ReceiptCall, type StaffMove, type StaffRequest } from '../../requests'
+import { dayText, type ReceiptCall, type StaffMove, type StaffRequest, type SupplierPay } from '../../requests'
 import './moneyStrings'
 
 // calls: the approver's word on each receipt, keyed by the receipt; the
 // page sends them with "批准"
 const props = defineProps<{ r: StaffRequest; side: 'office' | 'work'; calls?: Record<number, ReceiptCall>; busy?: boolean }>()
-const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File] }>()
+const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File]
+  supplier: []; unsupplier: [pay: SupplierPay] }>()
 const office = computed(() => props.side === 'office')
 const cur = computed(() => props.r.money?.currency || props.r.currency)
 const m = (v: number) => money(v, cur.value)
 const a = computed(() => props.r.advance)
 const mo = computed(() => props.r.money)
 const receipts = computed(() => props.r.receipts ?? [])
-const deciding = computed(() => office.value && !!props.calls && props.r.status === 'pending' && props.r.can_decide)
+const p = computed(() => props.r.purchase)
+// a claim being decided, or a purchase that came to more than its line (§7.3)
+const deciding = computed(() => office.value && !!props.calls && ((props.r.status === 'pending' && props.r.can_decide) || !!p.value?.can_check))
+const buyState = computed(() => !p.value ? '' : p.value.settle === 'done' ? 'done' : p.value.settle === 'check' ? 'check' : 'buying')
 const sum = computed(() => receipts.value.reduce((s, x) => s + x.amount, 0))
 const okSum = computed(() => receipts.value.reduce((s, x) => s + (callOf(x.id)?.ok ?? x.ok ?? true ? x.amount : 0), 0))
 function callOf(id: number): ReceiptCall | undefined {
@@ -79,8 +85,41 @@ const against = computed(() => mo.value && props.r.kind === 'expense' && props.r
       </div>
     </div>
 
-    <!-- a claim's receipts -->
-    <div v-if="r.kind === 'expense'" class="mb-rc" data-testid="rq-receipts">
+    <!-- a purchase: the budget, how, where it stands -->
+    <div v-if="p" class="rq-tiles" data-testid="rq-purchase" :data-settle="buyState">
+      <div class="rq-tile">
+        <span class="k">{{ t('jc.c.budget') }}</span>
+        <b class="mb-big">{{ m(p.budget) }}</b>
+        <span class="s">{{ t('jc.c.line', { n: m(p.line), over: p.over }) }}</span>
+      </div>
+      <div class="rq-tile">
+        <span class="k">{{ t('jc.c.how') }}</span>
+        <b>{{ t('jc.how.' + p.how) }}</b>
+        <span v-if="p.vendor" class="s">{{ p.vendor }}</span>
+      </div>
+      <div v-if="r.status === 'approved'" class="rq-tile">
+        <span class="k">{{ t('jc.c.state') }}</span>
+        <b :class="{ bad: buyState === 'check', ok: buyState === 'done' }" data-testid="rq-buy-state">{{ t('jc.c.st.' + buyState) }}</b>
+        <span v-if="p.spent !== null" class="s" :class="{ bad: p.spent > p.line }">{{ t('jc.c.spent_n', { n: m(p.spent) }) }}</span>
+        <span v-else-if="p.advanced" class="s">{{ t('jc.c.advanced', { n: m(p.advanced) }) }}</span>
+      </div>
+    </div>
+    <div v-if="p && p.how === 'supplier' && r.status === 'approved'" class="mb-moves" data-testid="rq-supplier">
+      <div class="row between"><b>{{ t('jc.c.supplier_paid') }}</b><span class="small">{{ m(p.supplier_paid) }}<template v-if="p.may_supplier"> · {{ t('jc.c.supplier_left', { n: m(p.supplier_left) }) }}</template></span></div>
+      <div v-for="x in p.supplier" :key="x.id" class="mb-move" :data-supplier-pay="x.id" :data-state="x.cancelled_at ? 'cancelled' : 'paid'">
+        <div class="row between">
+          <span><b :class="{ strike: x.cancelled_at }">{{ m(x.amount) }}</b> · {{ t('jc.way.' + x.way) }}<template v-if="x.vendor"> · {{ x.vendor }}</template><template v-if="x.ref"> · {{ x.ref }}</template></span>
+          <span v-if="x.cancelled_at" class="ox-pill plain">{{ t('jc.b.cancelled') }}</span>
+        </div>
+        <div class="small muted">{{ x.by }} · {{ whenText(x.at) }}<template v-if="x.note"> · {{ x.note }}</template></div>
+        <button v-if="office && r.can_pay && !x.cancelled_at" class="btn link small" :disabled="busy" data-testid="rq-supplier-cancel" @click="emit('unsupplier', x)">{{ t('jc.b.cancel') }}</button>
+      </div>
+      <p v-if="!p.supplier.length" class="small muted">{{ t('jc.c.supplier_none') }}</p>
+      <button v-if="office && r.can_pay && p.may_supplier" class="btn primary" :disabled="busy" data-testid="rq-supplier-pay" @click="emit('supplier')">🏪 {{ t('jc.c.pay_supplier') }}</button>
+    </div>
+
+    <!-- a claim's receipts; a purchase's once handed in -->
+    <div v-if="r.kind === 'expense' || (p && receipts.length && buyState !== 'buying')" class="mb-rc" data-testid="rq-receipts">
       <div class="row between"><b>{{ t('jc.b.receipts') }}</b>
         <span class="small" data-testid="rq-receipts-sum">{{ t('jc.b.sum', { sum: m(sum), ok: m(okSum) }) }}</span></div>
       <div v-for="x in receipts" :key="x.id" class="mb-r" :data-receipt="x.id" :class="{ off: (callOf(x.id)?.ok ?? x.ok) === false }">
@@ -104,12 +143,13 @@ const against = computed(() => mo.value && props.r.kind === 'expense' && props.r
     </div>
 
     <!-- once approved: paid, still to pay, each payment -->
-    <div v-if="mo && r.status === 'approved'" class="mb-pay" data-testid="rq-paid">
+    <div v-if="mo && r.status === 'approved' && (!p || p.how !== 'supplier')" class="mb-pay" data-testid="rq-paid">
       <div class="rq-tiles">
-        <div class="rq-tile"><span class="k">{{ t('jc.b.approved') }}</span><b>{{ m(mo.approved) }}</b></div>
+        <div v-if="!p" class="rq-tile"><span class="k">{{ t('jc.b.approved') }}</span><b>{{ m(mo.approved) }}</b></div>
         <div class="rq-tile"><span class="k">{{ t('jc.b.paid') }}</span><b data-testid="rq-paid-n">{{ m(mo.paid) }}</b></div>
         <div class="rq-tile"><span class="k">{{ t('jc.b.to_pay') }}</span><b :class="{ bad: mo.to_pay > 0 }" data-testid="rq-to-pay">{{ m(mo.to_pay) }}</b>
-          <span v-if="against > 0" class="s">{{ t('jc.b.against', { n: m(against) }) }}</span></div>
+          <span v-if="against > 0" class="s">{{ t('jc.b.against', { n: m(against) }) }}</span>
+          <span v-if="mo.late" class="s bad" data-testid="rq-late">{{ t('jc.b.late') }}</span></div>
       </div>
       <button v-if="office && r.can_pay && mo.may_pay > 0" class="btn primary" :disabled="busy" data-testid="rq-pay" @click="emit('pay')">💵 {{ t('jc.b.pay') }}</button>
     </div>
@@ -121,6 +161,7 @@ const against = computed(() => mo.value && props.r.kind === 'expense' && props.r
           <span v-if="moveState(x)" class="ox-pill" :class="{ ok: moveState(x) === 'got', bad: moveState(x) === 'disputed', warn: moveState(x) === 'waiting', plain: moveState(x) === 'cancelled' }">{{ t('jc.b.' + moveState(x)) }}</span>
         </div>
         <div class="small muted">{{ x.by }} · {{ whenText(x.at) }}<template v-if="x.note"> · {{ x.note }}</template></div>
+        <div v-if="x.stale && moveState(x) === 'waiting'" class="small bad" data-testid="rq-stale">{{ t('jc.b.stale') }}</div>
         <div v-if="mayAnswer(x)" class="row mb-acts">
           <button class="btn primary small" :disabled="busy" data-testid="rq-got" @click="emit('answer', x, true)">{{ t('jc.b.got_it') }}</button>
           <button class="btn small" :disabled="busy" data-testid="rq-not-got" @click="emit('answer', x, false)">{{ t('jc.b.not_got') }}</button>

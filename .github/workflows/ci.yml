@@ -299,6 +299,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/rota2.cjs
       - name: "Staff money (借钱、报销、往来账): the cook borrows 500.00 in cash on the workbench; the owner approves and pays it from the drawer under 待付款, the cook taps 收到了 and owes 500.00; the cook claims two receipts with photos, the owner refuses one with a reason and the other 200.00 goes against what is owed; under 往来账 the owner takes 300.00 back in cash; the day's reconciliation has the cash out and in"
         run: node -r ./e2e/patient-login.cjs e2e/money.cjs
+      - name: "Staff money, second half (采购、付给供应商、月结单、离职): the cook asks to buy a freezer part for about 300.00 with the store's money first, the owner approves and pays it; it came to 350.00, over the 330.00 line, the owner looks at the receipt and settles, then pays the 50.00 more; rice the store pays the supplier 800.00 for from the drawer, the cook taps 到了 and the reconciliation has it; 200.00 borrowed off the pay shows on the month's sheet, written down and undone; the cook asks to leave, the owner approves and calls it off"
+        run: node -r ./e2e/patient-login.cjs e2e/money2.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
