@@ -30,7 +30,14 @@ export interface TManual {
   goods: TGood[]
   // the fourth batch (§6.6–§6.8): a quiz, the trainer's check, a review every few months
   quiz: TQuiz | null; signoff: boolean; review_months: number | null; review_due: string | null; review_late: boolean
+  // the writing help (§14), for those who may change it
+  ai?: TAIState
 }
+// the writing help (§14): on when the platform switched it on; asks left
+// today; the manual's PDFs it may read (big: too long for it)
+export interface TAIState { on: boolean; left: number; pdf: boolean; pdfs: { id: number; name: string; pages: number; size: number; big: boolean }[] }
+// a template of the platform (§15), in the store's language
+export interface TPlatformTemplate { id: number; title: string; icon: string; summary: string; steps: string[] }
 // a quiz (§6.6): one answer, several, or yes (0) or no (1)
 export type QKind = 'one' | 'many' | 'yesno'
 export interface TQuestion { id: number; kind: QKind; text: string; picture?: number; options?: string[]; answer: number[] }
@@ -156,6 +163,12 @@ export function errText(e: unknown): string {
     case 'TRAINING_QUIZ_INCOMPLETE': return t('trn.q.e.incomplete', { n: e.details?.question ?? '' })
     case 'TRAINING_SIGNED': return t('trn.so.e.signed')
     case 'TRAINING_NOTHING_CHANGED': return t('trn.up.e.nothing')
+    case 'AI_WRITE_OFF': return t('trn.ai.e.off')
+    case 'AI_WRITE_LIMIT': return t('trn.ai.e.limit')
+    case 'AI_WRITE_FAILED': return t('trn.ai.e.failed')
+    case 'TRAINING_AI_SHORT': return t('trn.ai.e.short')
+    case 'TRAINING_AI_PDF_BIG': return t('trn.ai.pdf_big')
+    case 'TRAINING_AI_NO_PDF': return t('trn.ai.no_pdf_model')
   }
   return e.message
 }
