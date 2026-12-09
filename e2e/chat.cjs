@@ -159,7 +159,7 @@ const orderNo = await page.evaluate(async () => {
   const call = (path, body) => fetch('/api/v1' + path, { method: 'POST', credentials: 'same-origin',
     headers: { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json', 'Idempotency-Key': 'chat-' + Date.now() }, body: JSON.stringify(body) }).then(r => r.json())
   const store = await fetch('/api/v1/stores/makati').then(r => r.json())
-  const item = store.categories.flatMap(c => c.items).find(i => !i.sold_out && i.stock_qty == null && !(i.groups || []).length)
+  const item = store.categories.flatMap(c => c.items).find(i => !i.sold_out && i.left == null && !(i.groups || []).length)
   const q = await call('/stores/makati/quotes', { service_type: 'pickup', items: [{ item_id: item.id, qty: 1 }] })
   const o = await call('/stores/makati/orders', { quote_id: q.id, customer_name: '李小红' })
   return o.public_no || (o.error && JSON.stringify(o.error)) || JSON.stringify(q)

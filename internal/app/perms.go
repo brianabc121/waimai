@@ -179,6 +179,12 @@ var PermCatalog = []PermDef{
 	{Code: PermRotaManage, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermRequestPay, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermStaffMoney, Group: "staff", Cashier: false, Manager: false},
+	// inventory (docs/INVENTORY_DESIGN.md §16, Q19): what it cost and paying
+	// suppliers are the owner's unless given
+	{Code: PermInventoryDaily, Group: "stock", Cashier: false, Manager: true},
+	{Code: PermInventoryManage, Group: "stock", Cashier: false, Manager: true, Requires: []string{PermInventoryDaily}},
+	{Code: PermInventoryCost, Group: "stock", Cashier: false, Manager: false, Requires: []string{PermInventoryDaily}},
+	{Code: PermInventoryPurchase, Group: "stock", Cashier: false, Manager: false, Requires: []string{PermInventoryDaily}},
 	{Code: PermSettings, Group: "branch", Cashier: false, Manager: true},
 	{Code: PermKitchenScreen, Group: "branch", Cashier: true, Manager: true},
 	{Code: PermBrandManage, Group: "branch", Cashier: false, Manager: false},

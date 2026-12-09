@@ -142,7 +142,7 @@ func giftLines(ctx context.Context, q Querier, b *Branch, brandID int64, menu *B
 				continue
 			}
 			n := l.Qty * int(p.Value)
-			if it.StockQty != nil && taken[it.ID]+n > *it.StockQty {
+			if it.Left != nil && int64(taken[it.ID]+n) > *it.Left {
 				continue
 			}
 			taken[it.ID] += n
