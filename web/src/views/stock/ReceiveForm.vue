@@ -3,9 +3,9 @@
 // order, line by line at what they cost. The key of one form goes with
 // every try, so a slow network never takes the goods in twice.
 import { computed, reactive, ref } from 'vue'
-import { newKey, post } from '../../api'
+import { get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
-import { finePrice, stockError, toMilli, type StockDoc, type StockOverview } from '../../stock'
+import { finePrice, scanned, stockError, toMilli, type StockDoc, type StockOverview } from '../../stock'
 
 const props = defineProps<{ overview: StockOverview; base: string; cur: string }>()
 const emit = defineEmits<{ close: []; done: [StockDoc] }>()
@@ -36,6 +36,34 @@ function lineAmount(l: Line): number {
 }
 const total = computed(() => f.lines.reduce((s, l) => s + (l.stock_item_id ? lineAmount(l) : 0), 0))
 
+// 扫条码 (§5.5): a code jumps to its line, one more of its unit; a new
+// line when there is none
+const code = ref('')
+const scanNote = ref('')
+async function scan() {
+  const c = code.value.trim()
+  code.value = ''
+  if (!c) return
+  let hit = scanned(items.value, c)
+  if (!hit) {
+    try {
+      const h = await get<{ stock_item_id: number; unit_id: number | null }>(`${props.base}/stock/barcodes/${encodeURIComponent(c)}`)
+      const it = itemOf(h.stock_item_id)
+      if (it) hit = { item: it, unit: h.unit_id ?? 0 }
+    } catch { /* not found */ }
+  }
+  if (!hit) { scanNote.value = t('kc.rc.scan_none', { code: c }); return }
+  const { item, unit } = hit
+  let l = f.lines.find(x => x.stock_item_id === item.id && x.unit_id === unit)
+  if (!l) {
+    l = f.lines.find(x => !x.stock_item_id)
+    if (!l) { l = blank(); f.lines.push(l) }
+    l.stock_item_id = item.id; l.unit_id = unit; l.qty = '0'
+  }
+  l.qty = String(Number(l.qty || 0) + 1)
+  scanNote.value = t('kc.rc.scan_hit', { name: item.name, unit: item.units.find(u => u.id === unit)?.name ?? item.unit })
+}
+
 async function save() {
   const lines = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
   if (!lines.length) { error.value = t('kc.rc.need_line'); return }
@@ -61,6 +89,10 @@ async function save() {
           <label class="field"><span>{{ t('kc.rc.supplier') }}</span><input v-model="f.supplier" maxlength="60" :placeholder="t('kc.rc.supplier_ph')" data-testid="receive-supplier" /></label>
           <label class="field"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" /></label>
         </div>
+        <label class="field scan"><span>{{ t('kc.rc.scan') }}</span>
+          <input v-model="code" inputmode="numeric" autocomplete="off" maxlength="32" :placeholder="t('kc.rc.scan_ph')" data-testid="receive-scan"
+            @keydown.enter.prevent="scan" />
+          <small v-if="scanNote" class="muted" data-testid="receive-scan-note">{{ scanNote }}</small></label>
         <div v-for="(l, i) in f.lines" :key="i" class="rline" data-testid="receive-line">
           <select v-model="l.stock_item_id" class="it" data-testid="receive-item" @change="pick(l)">
             <option :value="0" disabled>{{ t('kc.it.pick') }}</option>

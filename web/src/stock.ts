@@ -11,7 +11,7 @@ export const MILLI = 1000
 export type StockClass = 'raw' | 'pack' | 'semi' | 'product' | 'supply'
 export const STOCK_CLASSES: StockClass[] = ['raw', 'pack', 'semi', 'product', 'supply']
 
-export interface StockUnit { id: number; name: string; factor: number; buy_default: boolean }
+export interface StockUnit { id: number; name: string; factor: number; buy_default: boolean; barcode?: string }
 export interface StockPart { stock_item_id: number; name?: string; unit?: string; qty: number }
 export interface StockLevel {
   qty: number; amount: number | null; last_price: number | null; avg_price: number | null
@@ -23,7 +23,7 @@ export interface StockLevel {
 export interface StockItem {
   id: number; class: StockClass; name: string; category_id: number | null; unit: string
   semi_mode: 'expand' | 'stock'; batch_qty: number; stop_default: boolean; for_item?: number; note: string
-  units: StockUnit[]; parts: StockPart[]; level?: StockLevel; used: number
+  units: StockUnit[]; parts: StockPart[]; barcodes?: string[]; level?: StockLevel; used: number
 }
 export interface StockCategory { id: number; name: string; sort: number; count: number }
 export interface StockPlace { id: number; name: string; sort: number }
@@ -47,7 +47,7 @@ export interface StockDoc {
 export type Channel = '' | 'takeout' | 'dine_in'
 export interface RecipeRow { stock_item_id: number; spec_id: number | null; qty: number; yield_pct: number | null; only: Channel; name?: string; unit?: string }
 export interface OptionStockRow { stock_item_id: number; mode: 'add' | 'adjust'; qty: number; pct: number; only: Channel; name?: string; unit?: string }
-export interface RecipeChoice { id: number; name: string; group: string; spec: boolean; lines: OptionStockRow[]; cost?: number; left?: number; template_id: number }
+export interface RecipeChoice { id: number; name: string; group: string; spec: boolean; lines: OptionStockRow[]; own: boolean; base: OptionStockRow[]; cost?: number; left?: number; template_id: number }
 export interface ItemStockTab {
   enabled: boolean; mode: '' | 'count' | 'recipe'; stock_item_id: number | null; qty: number; refill_to: number | null; stop: boolean
   lines: RecipeRow[]; choices: RecipeChoice[]; cost?: Record<string, number>; left?: Record<string, number>
@@ -88,8 +88,21 @@ export function finePrice(p: number | null | undefined, cur: string): string {
 export function stockError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error).message
   const k = 'kc.err.' + e.code
-  const s = t(k)
+  const s = t(k, (e.details ?? {}) as Record<string, string | number>)
   return s === k ? e.message : s
+}
+
+// scanned finds what a code names among the stock items: the item and the
+// unit (0 the base unit) a scan is one of (§5.5)
+export function scanned(items: StockItem[], code: string): { item: StockItem; unit: number } | null {
+  const c = code.trim()
+  if (!c) return null
+  for (const it of items) {
+    if (it.barcodes?.includes(c)) return { item: it, unit: 0 }
+    const u = it.units.find(x => x.barcode === c)
+    if (u) return { item: it, unit: u.id }
+  }
+  return null
 }
 
 export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill'] as const
@@ -187,6 +200,15 @@ extend({
   'kc.it.archive_confirm': ['停用“{name}”？以后不能再选它', 'Stop using “{name}”? It can no longer be chosen'],
   'kc.it.saved': ['已保存', 'Saved'],
   'kc.it.pick': ['选库存品', 'Choose a stock item'],
+  'kc.it.barcodes': ['条码', 'Barcodes'],
+  'kc.it.barcodes_ph': ['扫码或输入，多个用逗号隔开', 'Scan or type; separate several with commas'],
+  'kc.it.barcodes_hint': ['一件商品可以有几个条码；包装单位可以有自己的箱码，扫一下就是 1 箱', 'A product may have several codes; a packing unit may have its own (scanning it is one of the unit)'],
+  'kc.it.unit_code': ['箱码', 'Unit code'],
+  'kc.rc.scan': ['扫条码', 'Scan a barcode'],
+  'kc.rc.scan_ph': ['用扫码枪扫，或输入后按回车', 'Scan, or type and press Enter'],
+  'kc.rc.scan_none': ['没有库存品用这个条码：{code}', 'No stock item has the code {code}'],
+  'kc.rc.scan_hit': ['{name} +1 {unit}', '{name} +1 {unit}'],
+  'kc.err.BARCODE_TAKEN': ['条码 {code} 已经是“{name}”的', 'The code {code} is already on “{name}”'],
   // receiving
   'kc.rc.new': ['收货入库', 'Take goods in'],
   'kc.rc.supplier': ['供应商', 'Supplier'],
@@ -239,7 +261,16 @@ extend({
   'kc.us.cost_spec': ['{spec}：一份成本 {cost}', '{spec}: a portion costs {cost}'],
   'kc.us.left': ['还能做 {n} 份', '{n} more can be made'],
   'kc.us.no_price': ['这些还没有进价，成本先不算：{names}', 'No price yet for: {names}'],
-  'kc.us.choices': ['选项用料（在选项模板里改）', 'What choices take (set on the option templates)'],
+  'kc.us.choices': ['选项用料', 'What choices take'],
+  'kc.us.choices_hint': ['默认用选项模板里写的；这件商品不一样就点“单独改”', 'The option template says what each choice takes; change it for this item alone if it differs'],
+  'kc.us.from_tpl': ['模板', 'Template'],
+  'kc.us.own_tag': ['本商品单独改', 'This item only'],
+  'kc.us.own_btn': ['单独改', 'Change for this item'],
+  'kc.us.own_back': ['恢复模板', 'Back to the template'],
+  'kc.us.takes_none': ['不扣', 'Takes nothing'],
+  'kc.us.tpl_was': ['模板：{text}', 'Template: {text}'],
+  'kc.us.svc_title': ['耗材（库存）', 'Supplies it uses'],
+  'kc.us.svc_hint': ['做一次扣这些耗材（染发膏、手套），结账时扣；耗材不够也不会挡住预约', 'Each time it is done it uses these supplies (dye, gloves), taken at checkout; running short never stops a booking'],
   'kc.us.add_qty': ['加 {qty}', 'Adds {qty}'],
   'kc.us.adjust': ['{name} {pct}', '{name} {pct}'],
   // option templates

@@ -149,7 +149,7 @@ async function save() {
   try {
     await (f.id ? put(`${props.base}/items/${f.id}`, body) : post(`${props.base}/items`, body))
     // what it takes from stock goes after the item (it may be a service now)
-    if (stockRef.value && !isService.value && !(await stockRef.value.save())) return
+    if (stockRef.value && !(await stockRef.value.save())) return
     emit('saved')
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'CODE_TAKEN' ? t('vo.code_taken', { name: e.details?.name ?? '' })
@@ -254,8 +254,8 @@ async function save() {
           </div>
         </section>
 
-        <ItemStock v-if="stockOn && f.id && !isService" ref="stockRef" :base="base" :item-id="f.id" :cur="cur" />
-        <section v-else-if="stockOn && !isService" class="notes" data-testid="item-stock"><h3>{{ t('kc.us.title') }}</h3>
+        <ItemStock v-if="stockOn && f.id" ref="stockRef" :base="base" :item-id="f.id" :cur="cur" :service="isService" />
+        <section v-else-if="stockOn" class="notes" data-testid="item-stock"><h3>{{ t(isService ? 'kc.us.svc_title' : 'kc.us.title') }}</h3>
           <div class="muted small">{{ t('kc.us.save_first') }}</div></section>
 
         <ItemTraining v-if="trainingBid && f.id" :bid="trainingBid" :item-id="f.id" />

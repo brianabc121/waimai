@@ -26,6 +26,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/stock/settings", s.withBranch(pInvDaily, s.stockSettings))
 	auth.PUT(b+"/stock/settings", s.withBranch(pInvManage, s.saveStockSettings))
 	auth.GET(b+"/stock/items/:id", s.withBranch(pInvDaily, s.stockItem))
+	auth.GET(b+"/stock/barcodes/:code", s.withBranch(pInvDaily, s.stockBarcode))
 	auth.POST(b+"/stock/items", s.withBranch(pInvManage, s.saveStockItem))
 	auth.PUT(b+"/stock/items/:id", s.withBranch(pInvManage, s.saveStockItem))
 	auth.DELETE(b+"/stock/items/:id", s.withBranch(pInvManage, s.archiveStockItem))
@@ -46,6 +47,12 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 
 func (s *Server) stockOverview(c *gin.Context, bid int64) {
 	v, err := s.App.StockOverview(c, currentUser(c), bid)
+	reply(c, v, err)
+}
+
+// stockBarcode is what a scanned code names (§5.5).
+func (s *Server) stockBarcode(c *gin.Context, bid int64) {
+	v, err := s.App.StockBarcode(c, bid, c.Param("code"))
 	reply(c, v, err)
 }
 

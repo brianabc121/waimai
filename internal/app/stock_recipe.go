@@ -29,7 +29,10 @@ type stockModel struct {
 	// rows: menu item → its recipe (only while inventory is on)
 	rows map[int64][]stock.RecipeLine
 	// opts: template choice → what it does to the recipe
-	opts  map[int64][]stock.OptLine
+	opts map[int64][]stock.OptLine
+	// own: menu item → template choice → the item's own rows for it, in
+	// place of the template's (maybe none: the choice takes nothing there)
+	own   map[int64]map[int64][]stock.OptLine
 	semis map[int64]stock.Semi
 }
 
@@ -42,7 +45,7 @@ type itemStockMode struct {
 // of the store's.
 func loadStockModel(ctx context.Context, q Querier, branchID int64, items []int64) (*stockModel, error) {
 	m := &stockModel{branchID: branchID, modes: map[int64]itemStockMode{}, rows: map[int64][]stock.RecipeLine{},
-		opts: map[int64][]stock.OptLine{}}
+		opts: map[int64][]stock.OptLine{}, own: map[int64]map[int64][]stock.OptLine{}}
 	var err error
 	if m.settings, err = inventorySettings(ctx, q, branchID); err != nil {
 		return nil, err
@@ -95,7 +98,7 @@ func loadStockModel(ctx context.Context, q Querier, branchID int64, items []int6
 	}
 	rows, err = q.Query(ctx, `SELECT o.template_item_id, o.stock_item_id, o.mode = 'add', o.qty, o.pct, o.channel
 		FROM option_stock_lines o JOIN option_template_items x ON x.id = o.template_item_id
-		JOIN option_templates t ON t.id = x.template_id WHERE t.branch_id=$1`, branchID)
+		JOIN option_templates t ON t.id = x.template_id WHERE t.branch_id=$1 AND o.item_id IS NULL`, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +109,37 @@ func loadStockModel(ctx context.Context, q Querier, branchID int64, items []int6
 			return nil, err
 		}
 		m.opts[o.Choice] = append(m.opts[o.Choice], o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// the items' own rows for a choice (§6.2 个别商品单独改)
+	rows, err = q.Query(ctx, `SELECT c.item_id, c.template_item_id, o.stock_item_id, o.mode = 'add', o.qty, o.pct, o.channel
+		FROM item_choice_stock c LEFT JOIN option_stock_lines o ON o.item_id = c.item_id AND o.template_item_id = c.template_item_id
+		WHERE c.item_id = ANY($1) ORDER BY o.id`, recipe)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var item, choice int64
+		var st *int64
+		var add *bool
+		var qty *int64
+		var pct *int
+		var only *string
+		if err := rows.Scan(&item, &choice, &st, &add, &qty, &pct, &only); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if m.own[item] == nil {
+			m.own[item] = map[int64][]stock.OptLine{}
+		}
+		lines := m.own[item][choice]
+		if st != nil {
+			lines = append(lines, stock.OptLine{Choice: choice, Stock: *st, Add: *add, Qty: *qty, Pct: *pct, Only: *only})
+		}
+		m.own[item][choice] = lines
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -130,9 +164,18 @@ func (m *stockModel) need(itemID int64, chosen map[int64]int, takeout bool) map[
 	}
 	var opts []stock.OptLine
 	for c := range chosen {
-		opts = append(opts, m.opts[c]...)
+		opts = append(opts, m.choiceLines(itemID, c)...)
 	}
 	return stock.Need(m.rows[itemID], opts, chosen, takeout, m.semis)
+}
+
+// choiceLines is what a template choice does to an item's recipe: the
+// item's own rows when it has them, else the template's.
+func (m *stockModel) choiceLines(itemID, choice int64) []stock.OptLine {
+	if own, ok := m.own[itemID][choice]; ok {
+		return own
+	}
+	return m.opts[choice]
 }
 
 // takeout: what a recipe's "外卖、自取才扣" rows are for.
@@ -155,13 +198,16 @@ type RecipeRow struct {
 }
 
 // RecipeChoice is a template choice the item offers, with what it does to
-// the recipe (written on the template, §6.2).
+// the recipe: written on the template (§6.2), or the item's own (Own; Base
+// is then the template's, to go back to).
 type RecipeChoice struct {
 	ID       int64            `json:"id"`
 	Name     string           `json:"name"`
 	Group    string           `json:"group"`
 	Spec     bool             `json:"spec"`
 	Lines    []OptionStockRow `json:"lines"`
+	Own      bool             `json:"own"`
+	Base     []OptionStockRow `json:"base"`
 	Cost     *int64           `json:"cost,omitempty"`
 	Left     *int64           `json:"left,omitempty"`
 	Template int64            `json:"template_id"`
@@ -198,6 +244,17 @@ type ItemStockInput struct {
 	Qty         *int64      `json:"qty"`
 	RefillTo    *int64      `json:"refill_to"`
 	Lines       []RecipeRow `json:"lines"`
+	// Choices: what the template choices do for this item alone (nil
+	// leaves them); Own false goes back to the template's.
+	Choices []ItemChoiceInput `json:"choices"`
+}
+
+// ItemChoiceInput is an item's own 用料 for a template choice (§6.2: 个别
+// 商品单独改, as an item's own price of a choice).
+type ItemChoiceInput struct {
+	ID    int64            `json:"id"`
+	Own   bool             `json:"own"`
+	Lines []OptionStockRow `json:"lines"`
 }
 
 func (a *App) ItemStockTab(ctx context.Context, u *User, branchID, itemID int64) (*ItemStock, error) {
@@ -314,7 +371,7 @@ func (a *App) ItemStockTab(ctx context.Context, u *User, branchID, itemID int64)
 		if c.Spec {
 			continue
 		}
-		need := stock.Expand(addsOf(m.opts[c.ID]), m.semis)
+		need := stock.Expand(addsOf(m.choiceLines(itemID, c.ID)), m.semis)
 		if len(need) == 0 {
 			continue
 		}
@@ -359,7 +416,7 @@ func itemChoices(ctx context.Context, q Querier, itemID int64) ([]RecipeChoice, 
 		return nil, err
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (RecipeChoice, error) {
-		c := RecipeChoice{Lines: []OptionStockRow{}}
+		c := RecipeChoice{Lines: []OptionStockRow{}, Base: []OptionStockRow{}}
 		return c, r.Scan(&c.ID, &c.Name, &c.Group, &c.Spec, &c.Template)
 	})
 	if err != nil || len(out) == 0 {
@@ -369,13 +426,34 @@ func itemChoices(ctx context.Context, q Querier, itemID int64) ([]RecipeChoice, 
 	for i, c := range out {
 		ids[i] = c.ID
 	}
-	lines, err := optionStockRows(ctx, q, ids)
+	base, err := optionStockRows(ctx, q, ids, 0)
+	if err != nil {
+		return nil, err
+	}
+	own, err := optionStockRows(ctx, q, ids, itemID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err = q.Query(ctx, `SELECT template_item_id FROM item_choice_stock WHERE item_id=$1`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	mine, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
 		return nil, err
 	}
 	for i := range out {
-		if l, ok := lines[out[i].ID]; ok {
-			out[i].Lines = l
+		c := &out[i]
+		if l, ok := base[c.ID]; ok {
+			c.Base = l
+		}
+		c.Lines = c.Base
+		if slices.Contains(mine, c.ID) {
+			c.Own = true
+			c.Lines = []OptionStockRow{}
+			if l, ok := own[c.ID]; ok {
+				c.Lines = l
+			}
 		}
 	}
 	return out, nil
@@ -449,8 +527,12 @@ func (a *App) SaveItemStock(ctx context.Context, branchID, itemID int64, in Item
 		} else if err != nil {
 			return err
 		}
-		if kind != ItemGoods && in.Mode != "" {
-			return ErrValidation("only goods are taken from stock")
+		switch {
+		case in.Mode == "" || kind == ItemGoods:
+		case kind == ItemService && in.Mode == "recipe":
+			// a service's consumables (耗材), taken when it is paid
+		default:
+			return ErrValidation("only goods, and the consumables of a service, are taken from stock")
 		}
 		mid, err := merchantOfBranch(ctx, tx, branchID)
 		if err != nil {
@@ -485,8 +567,48 @@ func (a *App) SaveItemStock(ctx context.Context, branchID, itemID int64, in Item
 		if err := saveRecipe(ctx, tx, mid, itemID, in.Lines); err != nil {
 			return err
 		}
+		if err := saveItemChoices(ctx, tx, mid, itemID, in.Choices); err != nil {
+			return err
+		}
 		return branchChanged(ctx, tx, branchID)
 	})
+}
+
+// saveItemChoices writes the item's own 用料 of the choices it offers.
+func saveItemChoices(ctx context.Context, tx pgx.Tx, merchantID, itemID int64, in []ItemChoiceInput) error {
+	if len(in) > 100 {
+		return ErrValidation("at most 100 choices")
+	}
+	seen := map[int64]bool{}
+	for _, c := range in {
+		if seen[c.ID] {
+			return ErrValidation("a choice is written once")
+		}
+		seen[c.ID] = true
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM option_template_items x
+			JOIN option_templates t ON t.id = x.template_id AND t.purpose IN ('spec', 'addon', 'flavor')
+			JOIN menu_item_option_templates l ON l.template_id = t.id AND l.item_id = $2 WHERE x.id=$1)`,
+			c.ID, itemID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrValidation("a choice must be one the item offers")
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM item_choice_stock WHERE item_id=$1 AND template_item_id=$2`, itemID, c.ID); err != nil {
+			return err
+		}
+		if !c.Own {
+			c.Lines = nil
+		} else if _, err := tx.Exec(ctx, `INSERT INTO item_choice_stock (item_id, template_item_id) VALUES ($1, $2)`,
+			itemID, c.ID); err != nil {
+			return err
+		}
+		if err := saveChoiceStock(ctx, tx, merchantID, c.ID, itemID, c.Lines); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // itemCount makes an item taken by the piece: sid names its stock item, 0
@@ -632,10 +754,12 @@ type OptionStockRow struct {
 	Unit        string `json:"unit,omitempty"`
 }
 
-func optionStockRows(ctx context.Context, q Querier, choices []int64) (map[int64][]OptionStockRow, error) {
+// optionStockRows are the stock rows of the choices: the template's (item
+// 0) or an item's own.
+func optionStockRows(ctx context.Context, q Querier, choices []int64, itemID int64) (map[int64][]OptionStockRow, error) {
 	rows, err := q.Query(ctx, `SELECT o.template_item_id, o.stock_item_id, o.mode, o.qty, o.pct, o.channel, s.name, s.unit
 		FROM option_stock_lines o JOIN stock_items s ON s.id = o.stock_item_id
-		WHERE o.template_item_id = ANY($1) ORDER BY o.id`, choices)
+		WHERE o.template_item_id = ANY($1) AND COALESCE(o.item_id, 0) = $2 ORDER BY o.id`, choices, itemID)
 	if err != nil {
 		return nil, err
 	}
@@ -699,7 +823,7 @@ func (a *App) TemplateStock(ctx context.Context, branchID, templateID int64) ([]
 	for i, c := range out {
 		ids[i] = c.ID
 	}
-	lines, err := optionStockRows(ctx, a.DB, ids)
+	lines, err := optionStockRows(ctx, a.DB, ids, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -737,41 +861,52 @@ func (a *App) SaveTemplateStock(ctx context.Context, branchID, templateID int64,
 			if !ok {
 				return ErrValidation("a choice of another template")
 			}
-			if len(c.Lines) > 10 {
-				return ErrValidation("at most 10 stock rows for a choice")
-			}
-			if _, err := tx.Exec(ctx, `DELETE FROM option_stock_lines WHERE template_item_id=$1`, c.ID); err != nil {
+			if err := saveChoiceStock(ctx, tx, mid, c.ID, 0, c.Lines); err != nil {
 				return err
-			}
-			for _, l := range c.Lines {
-				l.Mode = strings.TrimSpace(l.Mode)
-				switch {
-				case l.Mode == "add" && l.Qty > 0:
-					l.Pct = 0
-				case l.Mode == "adjust" && l.Pct >= -100 && l.Pct <= 100 && l.Pct != 0:
-					l.Qty = 0
-				default:
-					return ErrValidation("a choice adds so much, or changes the recipe by a percentage")
-				}
-				if l.Only != "" && l.Only != "takeout" && l.Only != "dine_in" {
-					return ErrValidation("only is takeout, dine_in or nothing")
-				}
-				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived)`,
-					l.StockItemID, mid).Scan(&ok); err != nil {
-					return err
-				}
-				if !ok {
-					return ErrValidation("no such stock item")
-				}
-				if _, err := tx.Exec(ctx, `INSERT INTO option_stock_lines (template_item_id, stock_item_id, mode, qty, pct, channel)
-					VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (template_item_id, stock_item_id) DO UPDATE SET mode=$3, qty=$4, pct=$5, channel=$6`,
-					c.ID, l.StockItemID, l.Mode, l.Qty, l.Pct, l.Only); err != nil {
-					return err
-				}
 			}
 		}
 		return branchChanged(ctx, tx, branchID)
 	})
+}
+
+// saveChoiceStock replaces the stock rows of a choice: the template's (item
+// 0) or an item's own.
+func saveChoiceStock(ctx context.Context, tx pgx.Tx, merchantID, choice, itemID int64, lines []OptionStockRow) error {
+	if len(lines) > 10 {
+		return ErrValidation("at most 10 stock rows for a choice")
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM option_stock_lines WHERE template_item_id=$1 AND COALESCE(item_id, 0)=$2`, choice, itemID); err != nil {
+		return err
+	}
+	for _, l := range lines {
+		l.Mode = strings.TrimSpace(l.Mode)
+		switch {
+		case l.Mode == "add" && l.Qty > 0 && l.Qty <= stockQtyMax:
+			l.Pct = 0
+		case l.Mode == "adjust" && l.Pct >= -100 && l.Pct <= 100 && l.Pct != 0:
+			l.Qty = 0
+		default:
+			return ErrValidation("a choice adds so much, or changes the recipe by a percentage")
+		}
+		if l.Only != "" && l.Only != "takeout" && l.Only != "dine_in" {
+			return ErrValidation("only is takeout, dine_in or nothing")
+		}
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived)`,
+			l.StockItemID, merchantID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrValidation("no such stock item")
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO option_stock_lines (template_item_id, item_id, stock_item_id, mode, qty, pct, channel)
+			VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (template_item_id, (COALESCE(item_id, 0)), stock_item_id)
+			DO UPDATE SET mode=$4, qty=$5, pct=$6, channel=$7`,
+			choice, nullID(itemID), l.StockItemID, l.Mode, l.Qty, l.Pct, l.Only); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // renameItemStock keeps the stock item made for an item (by the piece)

@@ -8,6 +8,8 @@
 // on the storefront and on the stock overview; at a table the owner sells one
 // more anyway (仍然卖) and the move says so; the owner takes more in and it
 // is back. Every takeout order also takes a bag, set on the settings page.
+// Scanning the water's case code takes cases in; the milk tea takes its own
+// amount of pearls (个别商品单独改).
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -248,6 +250,56 @@ ok(w3.no, 'buying a water to take away: ' + w3.error)
 expect((await book('外卖袋')).level.qty, bagsWas - M, 'the pickup order takes one bag')
 step(`every takeout order takes a bag, set on the settings page; order ${w3.no} took one`)
 await api(owner, 'PUT', `${base}/stock/settings`, { ...set, takeout_extras: [] })
+
+// ---- 扫条码: the water's case code is one case of 24 ----
+await owner.goto(BASE + '/merchant/stock')
+await owner.click(tid('stock-receive'))
+await owner.locator(tid('receive-form')).waitFor()
+const caseUnit = piece.units.find(u => u.barcode === '14800016644297')
+ok(caseUnit && (piece.barcodes || []).includes('4800016644290'), 'the demo water has its codes: ' + JSON.stringify(piece))
+for (let i = 0; i < 2; i++) {
+  await owner.fill(tid('receive-scan'), '14800016644297')
+  await owner.press(tid('receive-scan'), 'Enter')
+}
+await owner.locator(tid('receive-scan-note') + ':has-text("瓶装水")').waitFor()
+const scannedLine = owner.locator(tid('receive-line')).first()
+await owner.waitForFunction(([sel]) => document.querySelector(sel)?.value === '2', [`${tid('receive-line')} ${tid('receive-qty')}`])
+expect(await scannedLine.locator(tid('receive-unit')).inputValue(), String(caseUnit.id), 'scanned in cases')
+await scannedLine.locator(tid('receive-price')).fill('240')
+await owner.fill(tid('receive-scan'), '0000000')
+await owner.press(tid('receive-scan'), 'Enter')
+await owner.locator(tid('receive-scan-note') + ':has-text("0000000")').waitFor()
+const waterBook = (await overview()).items.find(x => x.id === piece.id).level.qty
+await shot(owner, 'k09-scan')
+await owner.click(tid('receive-post'))
+await owner.locator(tid('stock-notice') + ':has-text("已入库")').waitFor()
+expect((await overview()).items.find(x => x.id === piece.id).level.qty, waterBook + 48 * M, 'two cases are 48 bottles')
+step('scanning the water\'s case code twice takes 2 cases (48 bottles) in; an unknown code says so')
+
+// ---- the milk tea's own 用料 of a choice (个别商品单独改) ----
+const milkTeaItem = (menu.categories || []).flatMap(c => c.items).find(i => i.name === '珍珠奶茶')
+await owner.goto(BASE + '/merchant/menu')
+await owner.locator(tid('item-row-' + milkTeaItem.id)).locator('button.op', { hasText: '编辑' }).click()
+await owner.locator(tid('item-form')).waitFor()
+const pearlChoice = owner.locator(`${tid('item-stock-choices')} [data-choice="珍珠"]`)
+await pearlChoice.waitFor()
+await pearlChoice.locator(tid('item-stock-own')).click()
+await pearlChoice.locator(tid('item-stock-own-qty')).first().fill('60')
+await owner.locator(tid('item-stock-choices')).scrollIntoViewIfNeeded()
+await owner.locator(tid('item-stock-choices')).screenshot({ path: `${SHOTS}/k10-own-choice.png` })
+await owner.click(`${tid('item-form')} .sheet-foot button.primary`)
+await owner.locator(tid('item-form')).waitFor({ state: 'detached' })
+tab = (await api(owner, 'GET', `${base}/items/${milkTeaItem.id}/stock`)).body
+const own = tab.choices.find(c => c.name === '珍珠')
+ok(own.own && own.lines[0].qty === 60 * M && own.base[0].qty === 40 * M, 'the milk tea takes 60 g of pearls, the template 40 g: ' + JSON.stringify(own))
+const pearlWas = (await book('生珍珠')).level.qty
+const tea2 = await buy('珍珠奶茶', { '杯型': '中杯', '加料': '珍珠' })
+ok(tea2.no, 'ordering the milk tea with pearls: ' + tea2.error)
+// the recipe's own 40 g and the topping's 60 g: 100 g of cooked pearls are 45 g of raw ones
+expect((await book('生珍珠')).level.qty, pearlWas - 45 * M, '100 g of cooked pearls are 45 g of raw pearls')
+// back to the template's
+await api(owner, 'PUT', `${base}/items/${milkTeaItem.id}/stock`, { mode: 'recipe', lines: tab.lines, choices: [{ id: own.id, own: false, lines: [] }] })
+step(`the milk tea's own 珍珠 takes 60 g (the template 40 g); order ${tea2.no} took 45 g of raw pearls`)
 
 // leave the new ingredient out of later runs' way
 await api(owner, 'DELETE', `${base}/stock/items/${m.id}`)

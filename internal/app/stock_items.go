@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -277,6 +278,8 @@ type StockUnit struct {
 	Name       string `json:"name"`
 	Factor     int64  `json:"factor"`
 	BuyDefault bool   `json:"buy_default"`
+	// Barcode is the unit's own code (箱码): scanning it is one of the unit.
+	Barcode string `json:"barcode"`
 }
 
 // StockPart is one part of a semi-finished item's batch.
@@ -303,7 +306,9 @@ type StockItem struct {
 	Archived    bool        `json:"archived,omitempty"`
 	Units       []StockUnit `json:"units"`
 	Parts       []StockPart `json:"parts"`
-	Level       *StockLevel `json:"level,omitempty"`
+	// Barcodes are the codes of one base unit (a product may have several).
+	Barcodes []string    `json:"barcodes"`
+	Level    *StockLevel `json:"level,omitempty"`
 	// Used is how many of the store's items take it (by recipe or by the piece).
 	Used int `json:"used"`
 }
@@ -371,6 +376,7 @@ type StockItemInput struct {
 	Note        string      `json:"note"`
 	Units       []StockUnit `json:"units"`
 	Parts       []StockPart `json:"parts"`
+	Barcodes    []string    `json:"barcodes"`
 	// this store's
 	Stop      *bool   `json:"stop"`
 	AlertQty  *int64  `json:"alert_qty"`
@@ -490,7 +496,11 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 				return err
 			}
 		}
-		if err := saveStockUnits(ctx, tx, id, in.Units); err != nil {
+		units, err := saveStockUnits(ctx, tx, id, in.Units)
+		if err != nil {
+			return err
+		}
+		if err := saveStockBarcodes(ctx, tx, mid, id, in.Barcodes, in.Units, units); err != nil {
 			return err
 		}
 		if err := saveStockParts(ctx, tx, mid, id, in.Parts); err != nil {
@@ -504,7 +514,8 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 	return id, err
 }
 
-func saveStockUnits(ctx context.Context, tx pgx.Tx, id int64, units []StockUnit) error {
+// saveStockUnits writes the packing units; it returns their ids, in order.
+func saveStockUnits(ctx context.Context, tx pgx.Tx, id int64, units []StockUnit) ([]int64, error) {
 	keep := []int64{}
 	for i, u := range units {
 		uid := u.ID
@@ -512,7 +523,7 @@ func saveStockUnits(ctx context.Context, tx pgx.Tx, id int64, units []StockUnit)
 			tag, err := tx.Exec(ctx, `UPDATE stock_units SET name=$3, factor=$4, buy_default=$5, sort=$6 WHERE id=$1 AND stock_item_id=$2`,
 				uid, id, u.Name, u.Factor, u.BuyDefault, i)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if tag.RowsAffected() == 0 {
 				uid = 0
@@ -521,7 +532,7 @@ func saveStockUnits(ctx context.Context, tx pgx.Tx, id int64, units []StockUnit)
 		if uid == 0 {
 			if err := tx.QueryRow(ctx, `INSERT INTO stock_units (stock_item_id, name, factor, buy_default, sort)
 				VALUES ($1,$2,$3,$4,$5) RETURNING id`, id, u.Name, u.Factor, u.BuyDefault, i).Scan(&uid); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		keep = append(keep, uid)
@@ -529,10 +540,100 @@ func saveStockUnits(ctx context.Context, tx pgx.Tx, id int64, units []StockUnit)
 	// a unit a receipt was written in stays as its name on the line
 	if _, err := tx.Exec(ctx, `UPDATE stock_doc_lines SET unit_id=NULL WHERE unit_id IN
 		(SELECT id FROM stock_units WHERE stock_item_id=$1 AND NOT (id = ANY($2)))`, id, keep); err != nil {
-		return err
+		return nil, err
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM stock_units WHERE stock_item_id=$1 AND NOT (id = ANY($2))`, id, keep)
-	return err
+	return keep, err
+}
+
+var barcodeRe = regexp.MustCompile(`^[0-9A-Za-z.-]{4,32}$`)
+
+// saveStockBarcodes replaces the codes of a stock item: base being those of
+// one base unit, and each packing unit's own (unitIDs the units' ids in
+// order). A code another stock item of the merchant has is refused.
+func saveStockBarcodes(ctx context.Context, tx pgx.Tx, merchantID, id int64, base []string, units []StockUnit, unitIDs []int64) error {
+	type code struct {
+		code string
+		unit *int64
+	}
+	var codes []code
+	seen := map[string]bool{}
+	add := func(c string, unit *int64) error {
+		c = strings.TrimSpace(c)
+		if c == "" {
+			return nil
+		}
+		if !barcodeRe.MatchString(c) {
+			return ErrValidation("a barcode is 4 to 32 letters and digits")
+		}
+		if seen[c] {
+			return ErrValidation("a barcode is written once")
+		}
+		seen[c] = true
+		codes = append(codes, code{c, unit})
+		return nil
+	}
+	for _, c := range base {
+		if err := add(c, nil); err != nil {
+			return err
+		}
+	}
+	for i, u := range units {
+		uid := unitIDs[i]
+		if err := add(u.Barcode, &uid); err != nil {
+			return err
+		}
+	}
+	if len(codes) > 20 {
+		return ErrValidation("at most 20 barcodes")
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM stock_barcodes WHERE stock_item_id=$1`, id); err != nil {
+		return err
+	}
+	for _, c := range codes {
+		var other string
+		err := tx.QueryRow(ctx, `SELECT s.name FROM stock_barcodes b JOIN stock_items s ON s.id = b.stock_item_id
+			WHERE b.merchant_id=$1 AND b.code=$2`, merchantID, c.code).Scan(&other)
+		if err == nil {
+			return ErrD(http.StatusConflict, "BARCODE_TAKEN", "another stock item has this barcode",
+				map[string]any{"code": c.code, "name": other})
+		} else if !isNoRows(err) {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO stock_barcodes (merchant_id, code, stock_item_id, unit_id) VALUES ($1,$2,$3,$4)`,
+			merchantID, c.code, id, c.unit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// BarcodeHit is what a scanned code names: a stock item, maybe in a unit.
+type BarcodeHit struct {
+	StockItemID int64  `json:"stock_item_id"`
+	Name        string `json:"name"`
+	Unit        string `json:"unit"`
+	UnitID      *int64 `json:"unit_id"`
+	UnitName    string `json:"unit_name"`
+	// Factor is how many thousandths of the base unit one scan is.
+	Factor int64 `json:"factor"`
+}
+
+// StockBarcode looks a scanned code up among the merchant's stock items.
+func (a *App) StockBarcode(ctx context.Context, branchID int64, code string) (*BarcodeHit, error) {
+	code = strings.TrimSpace(code)
+	if !barcodeRe.MatchString(code) {
+		return nil, ErrNotFound
+	}
+	var h BarcodeHit
+	err := a.DB.QueryRow(ctx, `SELECT s.id, s.name, s.unit, b.unit_id, COALESCE(u.name, ''), COALESCE(u.factor, 1000)
+		FROM stock_barcodes b JOIN stock_items s ON s.id = b.stock_item_id JOIN branches br ON br.merchant_id = b.merchant_id
+		LEFT JOIN stock_units u ON u.id = b.unit_id WHERE br.id=$1 AND b.code=$2 AND NOT s.archived`, branchID, code).
+		Scan(&h.StockItemID, &h.Name, &h.Unit, &h.UnitID, &h.UnitName, &h.Factor)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return &h, err
 }
 
 func saveStockParts(ctx context.Context, tx pgx.Tx, merchantID, id int64, parts []StockPart) error {
@@ -688,7 +789,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 			l.Status = "made"
 		}
 		s.Level = &l
-		s.Units, s.Parts = []StockUnit{}, []StockPart{}
+		s.Units, s.Parts, s.Barcodes = []StockUnit{}, []StockPart{}, []string{}
 		return s, nil
 	})
 	if err != nil || len(out) == 0 {
@@ -715,6 +816,29 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		byID[sid].Units = append(byID[sid].Units, u)
 	}
 	urows.Close()
+	// the codes: of a unit on the unit, of the base unit on the item
+	if err := rowsEach(ctx, q, `SELECT stock_item_id, unit_id, code FROM stock_barcodes WHERE stock_item_id = ANY($1) ORDER BY id`,
+		[]any{all}, func(r pgx.Rows) error {
+			var sid int64
+			var unit *int64
+			var code string
+			if err := r.Scan(&sid, &unit, &code); err != nil {
+				return err
+			}
+			it := byID[sid]
+			if unit == nil {
+				it.Barcodes = append(it.Barcodes, code)
+				return nil
+			}
+			for i := range it.Units {
+				if it.Units[i].ID == *unit {
+					it.Units[i].Barcode = code
+				}
+			}
+			return nil
+		}); err != nil {
+		return nil, err
+	}
 	prows, err := q.Query(ctx, `SELECT p.semi_id, p.part_id, s.name, s.unit, p.qty FROM stock_semi_parts p
 		JOIN stock_items s ON s.id = p.part_id WHERE p.semi_id = ANY($1) ORDER BY p.sort`, all)
 	if err != nil {

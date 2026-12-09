@@ -30,6 +30,9 @@ func attachStock(ctx context.Context, q Querier, branchID int64, items []*Item) 
 	for _, it := range items {
 		if md, ok := m.modes[it.ID]; ok {
 			it.StockMode = md.mode
+			if it.Kind == ItemService {
+				continue // what a service uses never stops it being booked
+			}
 			m.avail(it, levels)
 			// by the piece, the item itself ran out: no other reason to name
 			if md.mode == "count" && it.OutWhy == levels[md.stock].Name {
@@ -124,7 +127,7 @@ func (m *stockModel) avail(it *Item, levels map[int64]levelInfo) {
 			if o.TemplateItemID == nil {
 				continue
 			}
-			adds := addsOf(m.opts[*o.TemplateItemID])
+			adds := addsOf(m.choiceLines(it.ID, *o.TemplateItemID))
 			if len(adds) == 0 {
 				continue
 			}
