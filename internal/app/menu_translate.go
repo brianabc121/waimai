@@ -200,6 +200,9 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 		// the merchant's own kinds of leave, on the staff's requests
 		// (docs/STAFF_REQUEST_DESIGN.md §13)
 		{`SELECT id, '', 'leave_type/' || id, name FROM leave_types WHERE branch_id=$1 AND name <> '' ORDER BY id`, []string{"leave_type.name"}},
+		// the store's rules the staff read (§8.1)
+		{`SELECT id, '', 'store_rule/' || id, body, suggest FROM store_rules WHERE branch_id=$1 AND active ORDER BY no`,
+			[]string{"store_rule.body", "store_rule.suggest"}},
 	}
 	for _, s := range steps {
 		if err := add(s.sql, s.fields...); err != nil {

@@ -85,7 +85,12 @@ func TestRolePermissions(t *testing.T) {
 		!slices.Contains(permsOf(t, mgr), "training.signoff") {
 		t.Fatalf("training manuals: managers by default, order takers not")
 	}
-	if p := permsOf(t, owner); len(p) != 68 {
+	// warnings and praise (docs/STAFF_REQUEST_DESIGN.md §11): managers by
+	// default, order takers not
+	if !slices.Contains(permsOf(t, mgr), "discipline.manage") || slices.Contains(permsOf(t, desk), "discipline.manage") {
+		t.Fatalf("discipline: managers by default, order takers not")
+	}
+	if p := permsOf(t, owner); len(p) != 69 {
 		t.Fatalf("owner: %d perms", len(p))
 	}
 	mgr.want(403, "OWNER_ONLY", "GET", permsURL, nil)

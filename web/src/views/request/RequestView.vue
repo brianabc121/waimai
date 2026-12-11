@@ -21,6 +21,9 @@ import PaySheet from './PaySheet.vue'
 import StaffLedger from './StaffLedger.vue'
 import PayrollSheet from './PayrollSheet.vue'
 import ResignForm from './ResignForm.vue'
+import ActionsTab from './ActionsTab.vue'
+import StoreRules from './StoreRules.vue'
+import '../../discipline'
 import '../../officeStrings'
 import './strings'
 import './moneyStrings'
@@ -30,10 +33,15 @@ const base = `/merchant/branches/${bid}`
 const route = useRoute(), router = useRouter()
 const owner = computed(() => currentRole()?.role === 'owner')
 const lang = () => `lang=${locale.value}`
-type Tab = 'todo' | 'all' | 'topay' | 'ledger' | 'payroll' | 'leave' | 'settings'
+type Tab = 'todo' | 'all' | 'topay' | 'ledger' | 'payroll' | 'leave' | 'settings' | 'discipline'
 // paying the staff (§7.4) and their accounts (§7.5)
 const mayPay = computed(() => can('request.pay'))
 const mayLedger = computed(() => can('staff.money'))
+// warnings and praise (§8): whoever was given them; someone with only them
+// sees that tab alone
+const mayDiscipline = computed(() => can('discipline.manage'))
+const mayBox = computed(() => can('request.approve'))
+const jgReview = ref(0)
 const tab = ref<Tab>('todo')
 const error = ref(''), notice = ref(''), busy = ref(false)
 
@@ -247,12 +255,15 @@ function go(which: Tab) {
   if (which === 'leave') void loadPeople()
   if (which === 'settings') void loadSettings()
   if (which === 'payroll' && !box.value) void loadBox()
+  if (Number(route.query.action) && which !== 'discipline') void router.replace({ query: { ...route.query, action: undefined, tab: undefined } })
 }
 onMounted(async () => {
   // a push about money opens the person's account (§7.4: "没收到")
   if (route.query.tab === 'ledger' && mayLedger.value) { tab.value = 'ledger'; void loadBox(); return }
   if (route.query.tab === 'topay' && mayPay.value) { go('topay'); return }
   if (route.query.tab === 'payroll' && mayLedger.value) { tab.value = 'payroll'; void loadBox(); return }
+  // a push about a warning opens it (§8.2)
+  if ((route.query.tab === 'discipline' || !mayBox.value) && mayDiscipline.value) { tab.value = 'discipline'; return }
   await loadBox()
   const id = Number(route.query.id)
   if (id) {
@@ -274,16 +285,22 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
     <div class="page ox-page" data-testid="requests">
       <div class="ox-head">
         <div><h1>{{ t('rq.nav') }}</h1><p class="ox-sub">{{ t('rq.o.sub') }}</p></div>
-        <div class="ox-acts"><button class="btn" data-testid="rq-file" @click="startFiling">＋ {{ t('rq.o.file') }}</button></div>
+        <div class="ox-acts"><button v-if="mayBox" class="btn" data-testid="rq-file" @click="startFiling">＋ {{ t('rq.o.file') }}</button></div>
       </div>
       <nav class="ox-tabs">
+        <template v-if="mayBox">
         <button :class="{ on: tab === 'todo' }" data-tab="todo" @click="go('todo')">{{ t('rq.o.tab.todo') }} <span v-if="box?.todo" class="ox-pill brand plain n">{{ box.todo }}</span></button>
         <button :class="{ on: tab === 'all' }" data-tab="all" @click="go('all')">{{ t('rq.o.tab.all') }}</button>
         <button v-if="mayPay" :class="{ on: tab === 'topay' }" data-tab="topay" @click="go('topay')">{{ t('jc.l.topay_tab') }} <span v-if="box?.to_pay" class="ox-pill brand plain n">{{ box.to_pay }}</span></button>
         <button v-if="mayLedger" :class="{ on: tab === 'ledger' }" data-tab="ledger" @click="go('ledger')">{{ t('jc.l.tab') }}</button>
         <button v-if="mayLedger" :class="{ on: tab === 'payroll' }" data-tab="payroll" @click="go('payroll')">{{ t('jc.m.tab') }}</button>
+        </template>
+        <button v-if="mayDiscipline" :class="{ on: tab === 'discipline' }" data-tab="discipline" @click="go('discipline')">{{ t('jg.tab') }}
+          <span v-if="jgReview" class="ox-pill brand plain n">{{ jgReview }}</span></button>
+        <template v-if="mayBox">
         <button :class="{ on: tab === 'leave' }" data-tab="leave" @click="go('leave')">{{ t('rq.o.tab.leave') }}</button>
         <button :class="{ on: tab === 'settings' }" data-tab="settings" @click="go('settings')">{{ t('rq.o.tab.settings') }}</button>
+        </template>
       </nav>
       <div v-if="error" class="banner bad" data-testid="rq-error">{{ error }}</div>
       <div v-if="notice" class="banner ok" data-testid="rq-notice">{{ notice }}</div>
@@ -483,6 +500,8 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
           </form>
         </div>
       </section>
+      <StoreRules v-if="tab === 'settings' && set" />
+      <ActionsTab v-if="tab === 'discipline'" :open-id="Number(route.query.action) || null" @count="jgReview = $event" @settings="go('settings')" />
     </div>
 
     <PaySheet v-if="paying && one && one.money" :base="base" mode="pay" :name="one.user_name" :user-id="one.user_id" :request-id="one.id"

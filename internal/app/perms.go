@@ -179,6 +179,7 @@ var PermCatalog = []PermDef{
 	{Code: PermRotaManage, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermRequestPay, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermStaffMoney, Group: "staff", Cashier: false, Manager: false},
+	{Code: PermDiscipline, Group: "staff", Cashier: false, Manager: true},
 	// inventory (docs/INVENTORY_DESIGN.md §16, Q19): what it cost and paying
 	// suppliers are the owner's unless given
 	{Code: PermInventoryDaily, Group: "stock", Cashier: false, Manager: true},

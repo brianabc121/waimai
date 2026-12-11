@@ -452,7 +452,9 @@ func aiPrivate(u AIUse) bool {
 	switch u.Feature {
 	case "chat_assistant", "support_assistant", "assistant_debug", "chat_translate", "support_translate", "parcel_label",
 		// a pasted address (docs/ADDRESS_PASTE_DESIGN.md section 8)
-		"address_parse":
+		"address_parse",
+		// what a store wrote about one of its staff (docs/STAFF_REQUEST_DESIGN.md §14)
+		"staff_translate":
 		return true
 	case "community_review":
 		return u.RefKind == "group"

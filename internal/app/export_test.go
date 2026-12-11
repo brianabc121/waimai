@@ -412,6 +412,11 @@ func (a *App) CarryOutResignsAt(ctx context.Context, now time.Time) (int, error)
 	return a.carryOutResigns(ctx, now)
 }
 
+// RemindActionsAt 按给定时间提醒最后警告说明期快到、到期复核（员工申请第四批上）。
+func (a *App) RemindActionsAt(ctx context.Context, now time.Time) (int, error) {
+	return a.remindActions(ctx, now)
+}
+
 // StockDailyAt and StockAlertsAt run the inventory tasks as at a time.
 func (a *App) StockDailyAt(ctx context.Context, now time.Time) (int, error) {
 	return a.stockDailyAt(ctx, now)

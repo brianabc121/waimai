@@ -161,11 +161,13 @@ async function countChecklists() {
 }
 // the number on "申请审批": requests waiting for the reader (docs/STAFF_REQUEST_DESIGN.md §10);
 // "我的申请" opens the person's own in a drawer, as on the workbench (§9)
-const rqBadge = ref(0), rqOpen = ref(false), rqTodo = ref(0)
+const rqBadge = ref(0), rqOpen = ref(false), rqTodo = ref(0), jgTodo = ref(0)
 const WorkRequests = defineAsyncComponent(() => import('./work/WorkRequests.vue'))
+// the person's warnings and the store's rules sit in the same drawer (§8)
+const WorkDiscipline = defineAsyncComponent(() => import('./work/WorkDiscipline.vue'))
 const rqMine = computed(() => !!role.value && role.value !== 'owner' && !session.user?.is_platform_admin && !!session.branchId)
 async function countRequests() {
-  if (!session.branchId || !can('request.approve')) return
+  if (!session.branchId || !can('request.approve', 'discipline.manage')) return
   const b = await get<{ todo: number }>(`/merchant/branches/${session.branchId}/requests/badge`).catch(() => null)
   if (b) rqBadge.value = b.todo
 }
@@ -332,6 +334,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <div class="row between ckdesk-h"><b>{{ t('rq.desk.mine') }}</b><button class="btn link" :aria-label="t('close')" @click="rqOpen = false">×</button></div>
         <p class="small muted ckdesk-s">{{ t('rq.desk.hint') }}</p>
         <WorkRequests desk @count="rqTodo = $event" />
+        <WorkDiscipline desk @count="jgTodo = $event" />
       </aside>
     </div>
     <div class="shell-mask no-print" @click="shell.open.value = false"></div>
@@ -489,8 +492,8 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <router-link v-if="posts.length || ckMine" to="/work">{{ t('my_workbench') }}</router-link>
         <button v-if="ckMine" class="ckmine" :class="{ late: ckLate }" data-testid="my-checklists" @click="ckOpen = true; shell.open.value = false">
           {{ t('dk.desk.mine') }}<span v-if="ckLeft" class="navnum">{{ ckLeft }}</span></button>
-        <button v-if="rqMine" class="ckmine" :class="{ late: rqTodo }" data-testid="my-requests-open" @click="rqOpen = true; shell.open.value = false">
-          {{ t('rq.desk.mine') }}<span v-if="rqTodo" class="navnum">{{ rqTodo }}</span></button>
+        <button v-if="rqMine" class="ckmine" :class="{ late: rqTodo + jgTodo }" data-testid="my-requests-open" @click="rqOpen = true; shell.open.value = false">
+          {{ t('rq.desk.mine') }}<span v-if="rqTodo + jgTodo" class="navnum">{{ rqTodo + jgTodo }}</span></button>
       </div>
       <div class="shell-foot">
         <button v-if="shift" class="shiftbtn" :class="{ on: shift.on_duty }" data-testid="office-shift" :data-on="shift.on_duty" :title="t(shift.on_duty ? 'shift_end' : 'shift_start')" @click="toggleShift">
