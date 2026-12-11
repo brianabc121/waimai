@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The store's bill (docs/COUPON_DESIGN.md §8): every delivery and pickup order
-// of a period with what each discount took off, and a summary with the sums
-// per kind of discount and the platform's coupon statements.
+// The store's bill (docs/COUPON_DESIGN.md §8): every delivery, pickup and
+// service order of a period with what each discount took off, and a summary
+// with the sums per kind of discount and the platform's coupon statements.
 import '../stored'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -121,7 +121,7 @@ async function showSettlement(id: number) {
             <template v-for="o in list.orders" :key="o.id">
               <tr :class="{ off: o.state !== 'completed', has: o.discounts.length, opened: open === o.id }" data-testid="bill-row"
                 @click="o.discounts.length && (open = open === o.id ? null : o.id)">
-                <td><BrandTag v-if="!brandPick" :name="brandById(o.brand_id)?.name" :color="brandById(o.brand_id)?.color" /> <b class="ox-code">{{ o.public_no }}</b><div class="small muted">{{ dayOf(o.created_at, tz).slice(5) }} {{ clock(o.created_at, tz) }}</div></td>
+                <td><BrandTag v-if="!brandPick" :name="brandById(o.brand_id)?.name" :color="brandById(o.brand_id)?.color" /> <b class="ox-code">{{ o.public_no }}</b><div class="small muted">{{ dayOf(o.at ?? o.created_at, tz).slice(5) }} {{ clock(o.at ?? o.created_at, tz) }}</div></td>
                 <td>{{ t('bl.' + o.service_type) }}</td>
                 <td class="r">{{ m(o.food) }}</td><td class="r">{{ m(o.delivery_fee) }}</td>
                 <td class="r neg">{{ off(o.promotion + (o.dish_promotion ?? 0)) }}</td><td class="r neg">{{ off(storeCoupons(o)) }}</td><td class="r neg">{{ off(o.store_delivery) }}</td>
@@ -158,7 +158,8 @@ async function showSettlement(id: number) {
 
     <template v-if="tab === 'summary' && sum">
       <div class="ox-stats" data-testid="bill-cards">
-        <div class="ox-stat"><span class="l">{{ t('bl.c.orders') }}</span><b class="v">{{ sum.orders }}</b><small v-if="sum.cancelled" class="s">{{ t('bl.c.cancelled', { n: sum.cancelled }) }}</small></div>
+        <div class="ox-stat"><span class="l">{{ t('bl.c.orders') }}</span><b class="v">{{ sum.orders }}</b><small v-if="sum.cancelled" class="s">{{ t('bl.c.cancelled', { n: sum.cancelled }) }}</small>
+          <small v-if="(sum.by_kind?.length ?? 0) > 1" class="s" data-testid="bill-by-kind">{{ sum.by_kind!.map(k => t('bl.ok.' + k.kind, { n: k.orders, v: money(k.paid, cur) })).join(' · ') }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('bl.c.food') }}</span><b class="v">{{ money(sum.food, cur) }}</b></div>
         <div class="ox-stat"><span class="l">{{ t('bl.c.discount') }}</span><b class="v">{{ money(sum.merchant_discount + sum.platform_discount, cur) }}</b>
           <small class="s">{{ t('bl.c.discount_sub', { m: money(sum.merchant_discount, cur), p: money(sum.platform_discount, cur) }) }}</small></div>
@@ -203,7 +204,7 @@ async function showSettlement(id: number) {
               <router-link class="btn small" to="/merchant/support">{{ t('bl.ask') }}</router-link>
             </div>
             <table v-if="settleOrders[s.id]" class="data small">
-              <tbody><tr v-for="o in settleOrders[s.id]" :key="o.id"><td>{{ o.public_no }}</td><td>{{ dayOf(o.created_at, tz) }}</td>
+              <tbody><tr v-for="o in settleOrders[s.id]" :key="o.id"><td>{{ o.public_no }}</td><td>{{ dayOf(o.at ?? o.created_at, tz) }}</td>
                 <td class="r">{{ money(o.platform_free, s.currency) }}</td></tr></tbody></table>
           </div>
         </div>

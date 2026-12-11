@@ -83,6 +83,7 @@ function errText(e: unknown): string {
   const c = (e as { code?: string }).code
   if (c === 'MAP_NOT_READY') return t('mz.not_ready')
   if (c === 'ZONE_SELF_INTERSECTS') return t('mz.crossing')
+  if (c === 'STAFF_MONEY_OPEN') return t('mz.staff_money')
   return (e as Error).message
 }
 

@@ -48,11 +48,14 @@ const waits = computed(() => order.value?.acceptance_status === 'accepted')
 const confirmMins = computed(() => order.value?.addon?.confirm_minutes ?? 5)
 
 // The same dishes sent again (the answer was lost) are added once, also
-// after the page is opened again (CODEX_REVIEW_979ad91 H5): the key is kept
-// for the order in this tab, and it goes with the dishes only, as the total
-// to expect is worked out again then. The store already has them when it
-// says the key was used for another request (that total).
-const sendKeys = stableKey(sessionStorage, 'addon-key:' + props.token)
+// after the page is opened again (CODEX_REVIEW_979ad91 H5), in another tab
+// or after the tab was closed (codex review 08d6ec0 M24): the key is kept
+// with the order's cart in localStorage (named like the cart, by the start
+// of the order's link) until the add-on goes through, and it goes with the
+// dishes only, as the total to expect is worked out again then. The store
+// already has them when it says the key was used for another request (that
+// total).
+const sendKeys = stableKey(localStorage, 'addon-key:' + props.token.slice(0, 10))
 function sent() {
   sendKeys.done()
   if (cart) clearLines()
@@ -76,6 +79,7 @@ async function send() {
 // The rider took the order meanwhile: the same dishes go into a new order instead.
 function newOrder() {
   if (!cart || !slug.value) return
+  sendKeys.done()
   moveCart(slug.value)
   cart = null
   router.replace(storePath(slug.value))

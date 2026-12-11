@@ -12,6 +12,7 @@ import (
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/db"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // These tests need a real PostgreSQL: set TEST_DATABASE_URL to an empty
@@ -31,6 +32,9 @@ func TestMain(m *testing.M) {
 		fmt.Println("TEST_DATABASE_URL not set; skipping database tests")
 		os.Exit(m.Run())
 	}
+	// accounts made here need no real strength, and at the default cost the
+	// package took most of an hour under -race (app.PasswordCost)
+	app.PasswordCost = bcrypt.MinCost
 	ctx := context.Background()
 	if err := db.Migrate(ctx, url); err != nil {
 		fmt.Println("migrate:", err)
