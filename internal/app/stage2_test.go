@@ -246,9 +246,14 @@ func TestCustomerNotificationsAndRetry(t *testing.T) {
 	wantCode(t, err, "VALIDATION")
 	_, err = a.Reject(ctx, o2.ID, 0, "closed early", s.staff)
 	noErr(t, err)
-	// the customer's own cancel does not text them
-	o3 := s.place(t, "pickup", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
-	_ = o3
+	// the customer's own cancel does not text them (the order was left
+	// waiting before: ten minutes on, the worker of a later test cancelled it
+	// and texted the customer)
+	q3 := s.quote(t, "pickup", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
+	p3, err := a.PlaceOrder(ctx, s.slug, phone, uniq("k"), app.PlaceOrderInput{QuoteID: q3.ID, CustomerName: "Ann", AddressLine: "1 Main St"})
+	noErr(t, err)
+	_, err = a.CustomerCancel(ctx, p3.AccessToken)
+	noErr(t, err)
 	noErr(t, a.RunJobs(ctx))
 	sent = fake.forPhone(phone)
 	if len(sent) != 2 || !strings.Contains(sent[1], "The store could not take your order") {
