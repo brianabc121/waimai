@@ -6,6 +6,7 @@ import './newStoreStrings'
 import './cardSendStrings'
 import './stickerAdminStrings'
 import './trainingAdminStrings'
+import './stockAdminStrings'
 import './community/community'
 import './community/groupsAdmin'
 import './channels/channels'
@@ -76,6 +77,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/licences" data-testid="nav-licences">{{ t('ad.lc.nav') }}</router-link>
       <router-link to="/admin/parcel-rules" data-testid="nav-parcel-rules">{{ t('ad.jy.nav') }}</router-link>
       <router-link to="/admin/checklist-templates" data-testid="nav-checklist-templates">{{ t('ad.ckt.nav') }}</router-link>
+      <router-link to="/admin/stock-templates" data-testid="nav-stock-templates">{{ t('ad.kc.nav') }}</router-link>
       <router-link to="/admin/parcel-watch" data-testid="nav-parcel-watch">{{ t('ad.jw.nav') }}</router-link>
       <router-link to="/admin/home-visits" data-testid="nav-home-visits">{{ t('ad.hv.nav') }}</router-link>
       <router-link to="/admin/stored" data-testid="nav-stored">{{ t('ad.sv.nav') }}</router-link>

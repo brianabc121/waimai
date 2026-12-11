@@ -12,6 +12,8 @@ export interface AdminBranch {
   address: string; phone: string; paused: boolean; open_now: boolean; orders_today: number; items_on_sale: number
   // daily checklists on, and the per cent done of the last 7 days (no photos)
   checklists?: number; checklist_rate?: number | null
+  // stock on, and the merchant's stock items (docs/INVENTORY_DESIGN.md §19)
+  stock_on?: boolean; stock_items?: number
 }
 export interface MerchantUser {
   id: number; username: string; display_name: string; phone: string; active: boolean; last_login_at: string | null

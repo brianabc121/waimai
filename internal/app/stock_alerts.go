@@ -198,7 +198,11 @@ func (a *App) stockAlertsAt(ctx context.Context, now time.Time) (int, error) {
 		return n + m, err
 	}
 	k, err := a.expiryAlertsAt(ctx, now)
-	return n + m + k, err
+	if err != nil {
+		return n + m + k, err
+	}
+	t, err := a.transitAlertsAt(ctx, now)
+	return n + m + k + t, err
 }
 
 // stockPeople is who hears of a store's stock: the owners, and the
