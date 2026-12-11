@@ -28,6 +28,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/stock/settings", s.withBranch(pInvDaily, s.stockSettings))
 	auth.PUT(b+"/stock/settings", s.withBranch(pInvManage, s.saveStockSettings))
 	auth.GET(b+"/stock/items/:id", s.withBranch(pInvDaily, s.stockItem))
+	auth.GET(b+"/stock/items/:id/batches", s.withBranch(pInvDaily, s.stockBatches))
 	auth.GET(b+"/stock/barcodes/:code", s.withBranch(pInvDaily, s.stockBarcode))
 	auth.POST(b+"/stock/items", s.withBranch(pInvManage, s.saveStockItem))
 	auth.PUT(b+"/stock/items/:id", s.withBranch(pInvManage, s.saveStockItem))
@@ -82,11 +83,18 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/stock/wastes/:id/approve", s.withBranch(pInvManage, s.wasteAct("approve")))
 	auth.POST(b+"/stock/wastes/:id/reject", s.withBranch(pInvManage, s.wasteAct("reject")))
 	auth.POST(b+"/stock/wastes/:id/undo", s.withBranch(pInvManage, s.wasteAct("undo")))
+	// batches made (加工单 SC-, §6.3)
+	auth.GET(b+"/stock/makes", s.withBranch(pInvDaily, s.stockMakes(false)))
+	auth.POST(b+"/stock/makes", s.withBranch(pInvDaily, s.makeBatch))
+	auth.GET(b+"/stock/makes/:id", s.withBranch(pInvDaily, s.stockMake))
+	auth.POST(b+"/stock/makes/:id/undo", s.withBranch(pInvManage, s.undoMake))
+	s.stockReportRoutes(auth, b)
 
 	// the workbench's 库存 (§15): quantities only, goods in, counts
 	w := "/work/branches/:bid"
 	auth.GET(w+"/stock", s.workStock(s.stockOverview))
 	auth.GET(w+"/stock/barcodes/:code", s.workStock(s.stockBarcode))
+	auth.GET(w+"/stock/items/:id/batches", s.workStock(s.stockBatches))
 	auth.GET(w+"/stock/receipts", s.workStock(s.stockReceipts))
 	auth.POST(w+"/stock/receipts", s.workStock(s.postReceipt))
 	auth.GET(w+"/stock/count-sheets", s.workStock(s.countSheets(true)))
@@ -103,7 +111,55 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(w+"/stock/wastes/preview", s.workStock(s.previewWaste))
 	auth.POST(w+"/stock/wastes", s.workStock(s.createWaste))
 	auth.POST(w+"/stock/wastes/:id/drop", s.workStock(s.wasteAct("drop")))
+	auth.GET(w+"/stock/makes", s.workStock(s.stockMakes(true)))
+	auth.POST(w+"/stock/makes", s.workStock(s.makeBatch))
 	s.purchaseRoutes(auth, b, w)
+}
+
+// stockBatches are a stock item's batches with goods left (§13).
+func (s *Server) stockBatches(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.StockItemBatches(c, bid, id)
+	reply(c, gin.H{"batches": v}, err)
+}
+
+// ---- batches made (§6.3) ----
+
+func (s *Server) stockMakes(mine bool) func(*gin.Context, int64) {
+	return func(c *gin.Context, bid int64) {
+		v, err := s.App.StockMakes(c, currentUser(c), bid, mine)
+		reply(c, v, err)
+	}
+}
+
+func (s *Server) makeBatch(c *gin.Context, bid int64) {
+	var in app.MakeInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.MakeBatch(c, currentUser(c), bid, in, c.GetHeader("Idempotency-Key"), staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) stockMake(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.MakeOne(c, currentUser(c), bid, id)
+	reply(c, v, err)
+}
+
+func (s *Server) undoMake(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.UndoMake(c, currentUser(c), bid, id, staffActor(c))
+	reply(c, v, err)
 }
 
 // ---- waste (§11) ----

@@ -125,6 +125,11 @@ type StockOverview struct {
 	// Platforms the store sells on: to close the items there too.
 	Platforms []string `json:"platforms"`
 	CanCost   bool     `json:"can_cost"`
+	// Expiring are the batches near their expiry or past it (§13), the
+	// first to expire first; ExpiryDefault: a new stock item is kept by its
+	// expiry unless unticked (a grocery, a bakery)
+	Expiring      []StockBatch `json:"expiring"`
+	ExpiryDefault bool         `json:"expiry_default"`
 }
 
 type StockSoldOut struct {
@@ -137,8 +142,8 @@ type StockSoldOut struct {
 
 func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*StockOverview, error) {
 	costs := canCost(u, branchID)
-	out := &StockOverview{Counts: map[string]int{"low": 0, "out": 0, "negative": 0}, SoldOut: []StockSoldOut{}, CanCost: costs,
-		Platforms: []string{}}
+	out := &StockOverview{Counts: map[string]int{"low": 0, "out": 0, "negative": 0, "near": 0, "expired": 0}, SoldOut: []StockSoldOut{},
+		CanCost: costs, Platforms: []string{}}
 	var err error
 	if out.Settings, err = inventorySettings(ctx, a.DB, branchID); err != nil {
 		return nil, err
@@ -192,6 +197,17 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 	if out.Platforms, err = stockPlatformNames(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
+	if out.Expiring, err = expiringBatches(ctx, a.DB, branchID, time.Now()); err != nil {
+		return nil, err
+	}
+	for _, b := range out.Expiring {
+		out.Counts[b.Status]++
+	}
+	b, err := readBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out.ExpiryDefault = b.BusinessType == "mart" || b.BusinessType == "bakery"
 	return out, nil
 }
 

@@ -33,17 +33,32 @@ type stockMove struct {
 	idem         string
 	// forced: sold past an empty book of a 卖完就停 item (仍然卖)
 	forced bool
+	// of a stock item kept by its expiry (§13): goods coming in expire on
+	// this day (YYYY-MM-DD; nil: not known); goods going out take this
+	// batch first (an expired batch written off)
+	expires *string
+	batch   *int64
 }
 
+// postMove writes a move; the book follows (the trigger). The batches of a
+// stock item kept by its expiry follow too (syncBatches).
 func postMove(ctx context.Context, tx pgx.Tx, m stockMove) error {
 	var idem *string
 	if m.idem != "" {
 		idem = &m.idem
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO stock_moves (branch_id, stock_item_id, kind, qty, amount, order_id, order_item_id,
-		portions, doc_id, user_id, note, idem, forced) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-		m.branch, m.item, m.kind, m.qty, m.amount, m.orderID, m.lineID, m.portions, m.docID, m.userID, m.note, idem, m.forced)
-	return wrap("stock move", err)
+	var expiry bool
+	err := tx.QueryRow(ctx, `INSERT INTO stock_moves (branch_id, stock_item_id, kind, qty, amount, order_id, order_item_id,
+		portions, doc_id, user_id, note, idem, forced) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		RETURNING (SELECT expiry FROM stock_items WHERE id = $2)`,
+		m.branch, m.item, m.kind, m.qty, m.amount, m.orderID, m.lineID, m.portions, m.docID, m.userID, m.note, idem, m.forced).Scan(&expiry)
+	if err != nil {
+		return wrap("stock move", err)
+	}
+	if expiry && m.qty != 0 {
+		return syncBatches(ctx, tx, m)
+	}
+	return nil
 }
 
 // moveUser is who did it, when it is someone of the store.

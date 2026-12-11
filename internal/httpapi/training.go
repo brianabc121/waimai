@@ -45,6 +45,7 @@ func (s *Server) trainingRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/items/:item", h.itemManuals)
 	auth.PUT(b+"/items/:item", h.setItemManuals)
 	auth.POST(b+"/items/:item/new", h.newItemManual)
+	auth.GET(b+"/items/:item/recipe", h.itemRecipe)
 	auth.POST(b+"/recipes", h.newRecipes)
 	// who has to learn what, and how far they got (§6.3, §6.4, the third batch)
 	auth.GET(b+"/progress", h.progress)
@@ -293,6 +294,18 @@ func (h trainingHandlers) itemScope(c *gin.Context) (int64, int64, bool) {
 func (h trainingHandlers) itemManuals(c *gin.Context) {
 	if bid, item, ok := h.itemScope(c); ok {
 		out, err := h.s.App.ItemTrainingManuals(c, currentUser(c), bid, item, c.Query("choices") == "1")
+		reply(c, out, err)
+	}
+}
+
+// itemRecipe is the good's recipe as an ingredient table (从配方带出).
+func (h trainingHandlers) itemRecipe(c *gin.Context) {
+	if bid, item, ok := h.itemScope(c); ok {
+		if _, err := h.s.App.ItemTrainingManuals(c, currentUser(c), bid, item, false); err != nil {
+			fail(c, err)
+			return
+		}
+		out, err := h.s.App.ItemRecipeTable(c, bid, item)
 		reply(c, out, err)
 	}
 }

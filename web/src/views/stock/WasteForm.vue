@@ -9,16 +9,20 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, newKey, post } from '../../api'
 import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
+import type { WastePrefill } from '../../stockExpiry'
 import { sendFile } from '../../directUpload'
-import { qtyText, reasonName, stockError, toMilli, type StockItem, type Waste, type WastePreview, type WasteProduct, type WasteReason } from '../../stock'
+import { qtyNum, qtyText, reasonName, stockError, toMilli, type StockItem, type Waste, type WastePreview, type WasteProduct, type WasteReason } from '../../stock'
 
-const props = defineProps<{ base: string; cur: string; items: StockItem[]; work?: boolean }>()
+// prefill: lines to write off as they are, a batch each (临期和过期, §13)
+const props = defineProps<{ base: string; cur: string; items: StockItem[]; work?: boolean; prefill?: WastePrefill | null }>()
 const emit = defineEmits<{ close: []; done: [Waste] }>()
 
-interface Line { stock_item_id: number; unit_id: number; qty: string }
+// a line of one batch takes from it (the date shown), not the first to expire
+interface Line { stock_item_id: number; unit_id: number; qty: string; batch_id?: number; expires_on?: string }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '' })
 const mode = ref<'stock' | 'item'>('stock')
-const f = reactive({ lines: [blank()] as Line[], item_id: 0, choices: [] as number[], portions: '1', reason_id: 0, note: '' })
+const f = reactive({ lines: props.prefill?.lines.length ? props.prefill.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: 0, qty: qtyNum(l.qty),
+  batch_id: l.batch_id, expires_on: l.expires_on })) : [blank()] as Line[], item_id: 0, choices: [] as number[], portions: '1', reason_id: 0, note: '' })
 const reasons = ref<WasteReason[]>([])
 const products = ref<WasteProduct[]>([])
 const photos = ref<{ id: number; url: string }[]>([])
@@ -33,6 +37,8 @@ onMounted(async () => {
     const [r, p] = await Promise.all([get<{ reasons: WasteReason[] }>(`${props.base}/stock/waste-reasons`),
       get<{ products: WasteProduct[] }>(`${props.base}/stock/waste-products`)])
     reasons.value = r.reasons; products.value = p.products
+    const want = props.prefill?.reason
+    if (want) f.reason_id = r.reasons.find(x => x.code === want)?.id ?? 0
   } catch (e) { error.value = stockError(e) }
 })
 const itemOf = (id: number) => props.items.find(x => x.id === id)
@@ -55,14 +61,14 @@ function toggle(g: { spec: boolean; choices: { id: number }[] }, id: number) {
   if (g.spec) { f.choices = [...f.choices.filter(c => !g.choices.some(x => x.id === c)), id]; return }
   f.choices = f.choices.includes(id) ? f.choices.filter(c => c !== id) : [...f.choices, id]
 }
-function pickItem(l: Line) { l.unit_id = 0 }
+function pickItem(l: Line) { l.unit_id = 0; l.batch_id = undefined; l.expires_on = undefined }
 
 const reason = computed(() => reasons.value.find(r => r.id === f.reason_id))
 const mustPhoto = computed(() => reasons.value.filter(r => r.photo).map(reasonName).join('、'))
 const body = computed(() => mode.value === 'item'
   ? { item_id: f.item_id, choice_ids: f.choices, portions: Number(f.portions) || 0 }
   : { lines: f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
-    .map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(l.qty) })) })
+    .map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(l.qty), batch_id: l.batch_id ?? null })) })
 const ready = computed(() => mode.value === 'item' ? !!f.item_id && Number(f.portions) > 0 : (body.value.lines?.length ?? 0) > 0)
 
 // what it takes, asked again a moment after each change
@@ -123,6 +129,7 @@ async function save() {
               <option :value="0">{{ itemOf(l.stock_item_id)?.unit ?? '' }}</option>
               <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select>
             <button v-if="f.lines.length > 1" type="button" class="btn small danger" :aria-label="t('delete')" @click="f.lines.splice(i, 1)">×</button>
+            <small v-if="l.expires_on" class="muted batch" data-testid="waste-batch">{{ t('kc.ex.expires') }} {{ l.expires_on }}</small>
           </div>
           <button v-if="f.lines.length < 20" type="button" class="btn small add" data-testid="waste-add" @click="f.lines.push(blank())">＋ {{ t('kc.rc.add_line') }}</button>
           <p v-if="preview && takes && preview.lines.length !== body.lines?.length" class="small muted">{{ t('kc.ws.takes', { list: takes }) }}</p>
@@ -183,6 +190,7 @@ async function save() {
 .mode { justify-self: start; }
 .wline { display: grid; grid-template-columns: minmax(0, 1fr) 90px 80px auto; gap: 6px; align-items: center; }
 .add { justify-self: start; }
+.batch { grid-column: 1 / -1; margin-top: -2px; }
 .pbox { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
 .pbox.chosen { border-color: var(--brand); }
 .prow { gap: 8px; align-items: center; }

@@ -50,7 +50,7 @@ const store = await api('GET', '/stores/makati')
 const deskOrder = async (no) => {
   for (const scope of ['active', 'history']) {
     const l = await api('GET', `/merchant/branches/${store.branch.id}/orders?scope=${scope}`)
-    const o = l.orders.find(x => x.public_no === no)
+    const o = l.orders.filter(x => x.public_no === no).sort((p, q) => q.id - p.id)[0]
     if (o) return o
   }
   throw new Error(`order ${no} is not on the desk`)

@@ -211,7 +211,7 @@ for (let i = 0; i < 3; i++) {
 const active = (await api(desk, 'GET', '/merchant/branches/1/orders?scope=active')).body.orders
 const mine = []
 for (const no of orders) {
-  const o = active.find(x => x.public_no === no)
+  const o = active.filter(x => x.public_no === no).sort((p, q) => q.id - p.id)[0]
   const r = await api(desk, 'POST', `/merchant/orders/${o.id}/accept`, { expected_version: o.version })
   expect(r.status, 200, 'accept')
   mine.push(r.body)
