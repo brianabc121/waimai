@@ -1,6 +1,6 @@
 # Nginx with the built company website (site/, docs/WEBSITE_DESIGN.md).
 # Build context is the repository root: the form uses web/src/dial.ts.
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /repo/site
 COPY site/package.json site/package-lock.json ./
 RUN npm ci --no-audit --no-fund
