@@ -367,7 +367,7 @@ docker compose start api worker
 
 ## 12. 不用 Docker 的单机运行
 
-只想在一台机器上快速跑起来（例如内部演示），可以直接用二进制，需要 Go 1.27.4 以上、Node 22 和 PostgreSQL 16：
+只想在一台机器上快速跑起来（例如内部演示），可以直接用二进制，需要 Go 1.27.5 以上、Node 22 和 PostgreSQL 16：
 
 ```bash
 export DATABASE_URL='postgres://USER:PASS@localhost:5432/waimai?sslmode=disable'
