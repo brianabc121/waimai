@@ -30,6 +30,15 @@ var (
 	errExamNoTries  = Err(http.StatusConflict, "EXAM_NO_TRIES", "no tries left this round")
 	errExamHandedIn = Err(http.StatusConflict, "EXAM_HANDED_IN", "the exam was handed in")
 	errExamTimeUp   = Err(http.StatusConflict, "EXAM_TIME_UP", "the time ran out: the exam was handed in")
+	errExamPhone    = Err(http.StatusConflict, "EXAM_OTHER_PHONE", "the exam is being taken on another phone")
+)
+
+const (
+	// a try that left the page more than this is marked (§10), never failed
+	examLeavesFlag = 3
+	// one phone at a time (§10): another may take the exam over once the
+	// first has kept quiet this long (a phone that broke, ran flat)
+	examPhoneQuiet = 2 * time.Minute
 )
 
 // examPaperQ is a question as an exam asked it: its options in the order
@@ -181,6 +190,12 @@ func drawPaper(pool []bankQuestion, scope []ExamScope, all bool, want int, asked
 // StartExam begins a try (§7.2): it uses one of the round's tries. A try
 // begun and not handed in is gone on with instead.
 func (a *App) StartExam(ctx context.Context, u *User, examID int64, lang string) (*ExamTryView, error) {
+	return a.StartExamOn(ctx, u, examID, lang, "")
+}
+
+// StartExamOn starts (or goes back to) a try on a phone (§10: one at a time).
+func (a *App) StartExamOn(ctx context.Context, u *User, examID int64, lang, device string) (*ExamTryView, error) {
+	device = phoneID(device)
 	if err := a.finishLateTries(ctx, u.ID); err != nil {
 		return nil, err
 	}
@@ -243,9 +258,9 @@ func (a *App) StartExam(ctx context.Context, u *User, examID int64, lang string)
 			return errExamEmpty
 		}
 		raw, _ := json.Marshal(paper)
-		if err := tx.QueryRow(ctx, `INSERT INTO training_exam_tries (exam_id, user_id, round, deadline, paper, pass, total)
-			VALUES ($1, $2, $3, CASE WHEN $4::int > 0 THEN now() + make_interval(mins => $4::int) END, $5, $6, $7) RETURNING id`,
-			examID, u.ID, e.round, e.minutes, raw, e.pass, len(paper)).Scan(&tryID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO training_exam_tries (exam_id, user_id, round, deadline, paper, pass, total, device)
+			VALUES ($1, $2, $3, CASE WHEN $4::int > 0 THEN now() + make_interval(mins => $4::int) END, $5, $6, $7, $8) RETURNING id`,
+			examID, u.ID, e.round, e.minutes, raw, e.pass, len(paper), device).Scan(&tryID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE training_exam_takers SET tries_left = tries_left - 1 WHERE exam_id=$1 AND user_id=$2`, examID, u.ID)
@@ -254,7 +269,7 @@ func (a *App) StartExam(ctx context.Context, u *User, examID int64, lang string)
 	if err != nil {
 		return nil, err
 	}
-	return a.ExamTry(ctx, u, tryID, lang)
+	return a.ExamTryOn(ctx, u, tryID, lang, device)
 }
 
 // ---- a try, as the phone shows it ----
@@ -301,6 +316,7 @@ type ExamTryView struct {
 	Review      string                     `json:"review"`
 	Left        int                        `json:"left"`    // tries left this round
 	Waiting     bool                       `json:"waiting"` // none: the next round tomorrow
+	Leaves      int                        `json:"leaves"`  // left the page (§10)
 	ValidTo     *string                    `json:"valid_to"`
 	PassedAt    *time.Time                 `json:"passed_at"`
 	Name        string                     `json:"name"`
@@ -315,6 +331,28 @@ type examTryRow struct {
 	user, merchant, branch, examBranch int64
 	paper                              []examPaperQ
 	examOnly                           map[string]bool
+	device                             string
+	savedAt                            *time.Time
+}
+
+// phoneID is the id a phone made up for itself, kept short.
+func phoneID(s string) string {
+	if r := []rune(s); len(r) > 64 {
+		return string(r[:64])
+	}
+	return s
+}
+
+// otherPhone: the try is being taken on another phone that was busy lately.
+func (r *examTryRow) otherPhone(device string) bool {
+	if device == "" || r.device == "" || device == r.device || r.SubmittedAt != nil {
+		return false
+	}
+	last := r.StartedAt
+	if r.savedAt != nil && r.savedAt.After(last) {
+		last = *r.savedAt
+	}
+	return time.Since(last) < examPhoneQuiet
 }
 
 func (a *App) loadTry(ctx context.Context, q Querier, id int64, lock bool) (*examTryRow, error) {
@@ -322,7 +360,7 @@ func (a *App) loadTry(ctx context.Context, q Querier, id int64, lock bool) (*exa
 			x.hopeless_at IS NOT NULL, x.pass, x.total, x.rights, x.score, x.passed,
 			e.title, e.branch_id, e.review, e.merchant_id, t.tries_left, t.passed_at, to_char(t.valid_to, 'YYYY-MM-DD'), t.branch_id, b.name,
 			coalesce(nullif(u.display_name, ''), u.username),
-			t.tries_left = 0 AND t.passed_at IS NULL AND e.status = 'live'
+			t.tries_left = 0 AND t.passed_at IS NULL AND e.status = 'live', x.leaves, x.device, x.saved_at
 		FROM training_exam_tries x JOIN training_exams e ON e.id = x.exam_id
 		JOIN training_exam_takers t ON t.exam_id = x.exam_id AND t.user_id = x.user_id
 		JOIN branches b ON b.id = t.branch_id JOIN users u ON u.id = x.user_id
@@ -335,7 +373,7 @@ func (a *App) loadTry(ctx context.Context, q Querier, id int64, lock bool) (*exa
 	var paper, picked, marked []byte
 	if err := q.QueryRow(ctx, sql, id).Scan(&v.ID, &v.Exam, &r.user, &v.Round, &v.StartedAt, &v.Deadline, &v.SubmittedAt, &paper, &picked, &marked,
 		&v.Hopeless, &v.Pass, &v.Total, &v.Rights, &v.Score, &v.Passed,
-		&v.Title, &r.examBranch, &v.Review, &r.merchant, &v.Left, &v.PassedAt, &v.ValidTo, &r.branch, &v.Store, &v.Name, &v.Waiting); err != nil {
+		&v.Title, &r.examBranch, &v.Review, &r.merchant, &v.Left, &v.PassedAt, &v.ValidTo, &r.branch, &v.Store, &v.Name, &v.Waiting, &v.Leaves, &r.device, &r.savedAt); err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
 		}
@@ -360,12 +398,27 @@ func (r *examTryRow) late(now time.Time) bool {
 
 // ExamTry is the person's own try. One whose time ran out is handed in first.
 func (a *App) ExamTry(ctx context.Context, u *User, id int64, lang string) (*ExamTryView, error) {
+	return a.ExamTryOn(ctx, u, id, lang, "")
+}
+
+// ExamTryOn is the try as a phone opens it: one phone at a time (§10); a
+// phone that opens it after the other kept quiet takes it over.
+func (a *App) ExamTryOn(ctx context.Context, u *User, id int64, lang, device string) (*ExamTryView, error) {
+	device = phoneID(device)
 	r, err := a.loadTry(ctx, a.DB, id, false)
 	if err != nil {
 		return nil, err
 	}
 	if r.user != u.ID {
 		return nil, ErrNotFound
+	}
+	if r.otherPhone(device) {
+		return nil, errExamPhone
+	}
+	if device != "" && device != r.device && r.SubmittedAt == nil {
+		if _, err := a.DB.Exec(ctx, `UPDATE training_exam_tries SET device=$2, saved_at=now() WHERE id=$1 AND submitted_at IS NULL`, id, device); err != nil {
+			return nil, err
+		}
 	}
 	if r.late(time.Now()) {
 		if err := a.inTx(ctx, func(tx pgx.Tx) error { return a.finishTry(ctx, tx, id) }); err != nil {
@@ -517,6 +570,8 @@ func (a *App) tryView(ctx context.Context, r *examTryRow, lang, watermark string
 type ExamAnswers struct {
 	Picked map[string][]int `json:"picked"`
 	Marked []string         `json:"marked"`
+	Device string           `json:"device" binding:"max=64"` // the phone (§10)
+	Leaves int              `json:"leaves"`                  // left the page so far (§10)
 }
 
 // ExamSaved says the answers were saved, and whether the person can still
@@ -547,6 +602,9 @@ func (a *App) SaveExamAnswers(ctx context.Context, u *User, id int64, in ExamAns
 		if r.late(time.Now()) {
 			timeUp = true
 			return a.finishTry(ctx, tx, id)
+		}
+		if r.otherPhone(in.Device) {
+			return errExamPhone
 		}
 		picked := map[string][]int{}
 		for _, p := range r.paper {
@@ -587,9 +645,11 @@ func (a *App) SaveExamAnswers(ctx context.Context, u *User, id int64, in ExamAns
 		}
 		pj, _ := json.Marshal(picked)
 		mj, _ := json.Marshal(marked)
+		leaves := min(max(in.Leaves, 0), 1000)
 		if err := tx.QueryRow(ctx, `UPDATE training_exam_tries SET picked=$2, marked=$3, saved_at=now(),
-				hopeless_at = CASE WHEN $4 THEN coalesce(hopeless_at, now()) END WHERE id=$1 RETURNING saved_at`,
-			id, pj, mj, hopeless).Scan(&out.SavedAt); err != nil {
+				hopeless_at = CASE WHEN $4 THEN coalesce(hopeless_at, now()) END,
+				device = coalesce(nullif($5, ''), device), leaves = GREATEST(leaves, $6) WHERE id=$1 RETURNING saved_at`,
+			id, pj, mj, hopeless, in.Device, leaves).Scan(&out.SavedAt); err != nil {
 			return err
 		}
 		out.Hopeless, out.Picked = hopeless, picked
@@ -659,7 +719,9 @@ func (a *App) finishTry(ctx context.Context, tx pgx.Tx, id int64) error {
 	if err := tx.QueryRow(ctx, `UPDATE training_exam_takers t SET best = GREATEST(t.best, $3),
 			passed_at = CASE WHEN $4 THEN coalesce(t.passed_at, $5) ELSE t.passed_at END,
 			valid_to = CASE WHEN NOT $4 OR t.passed_at IS NOT NULL THEN t.valid_to WHEN e.valid_months IS NULL THEN NULL
-				ELSE (($5::timestamptz AT TIME ZONE b.timezone)::date + make_interval(months => e.valid_months))::date END
+				ELSE (($5::timestamptz AT TIME ZONE b.timezone)::date + make_interval(months => e.valid_months))::date END,
+			kept_at = CASE WHEN $4 THEN NULL ELSE t.kept_at END, kept_to = CASE WHEN $4 THEN NULL ELSE t.kept_to END,
+			kept_best = CASE WHEN $4 THEN NULL ELSE t.kept_best END
 		FROM training_exams e, branches b, merchants m
 		WHERE t.exam_id = $1 AND t.user_id = $2 AND e.id = t.exam_id AND b.id = t.branch_id AND m.id = e.merchant_id
 		RETURNING b.timezone, m.training_wrong_clear`, r.Exam, r.user, score, passed, at).Scan(&tz, &clear); err != nil {
@@ -749,6 +811,7 @@ type ExamTryRow struct {
 	Rights      *int       `json:"rights"`
 	Score       *int       `json:"score"`
 	Passed      *bool      `json:"passed"`
+	Leaves      int        `json:"leaves"` // left the exam page (§10)
 }
 
 // MyExam is an exam the person takes or took.
@@ -776,6 +839,9 @@ type MyExam struct {
 	Open      *int64       `json:"open"`    // a try begun, not handed in
 	Waiting   bool         `json:"waiting"` // the round's tries all used: the next round tomorrow
 	Learn     []ExamLearn  `json:"learn"`   // learn these first (§7.1), a nudge
+	Renew     bool         `json:"renew"`   // asked again: the pass runs out soon (§7.3)
+	Scope     []ExamScope  `json:"scope"`   // for a mock exam (§6.5)
+	AllBank   bool         `json:"all_bank"`
 	History   []ExamTryRow `json:"history"`
 }
 
@@ -790,6 +856,7 @@ type ExamCert struct {
 	PassedAt time.Time `json:"passed_at"`
 	ValidTo  *string   `json:"valid_to"`
 	Expired  bool      `json:"expired"`
+	Renewing bool      `json:"renewing"` // asked again before it runs out
 }
 
 // MyExamList is the "考试" part of the person's learning.
@@ -811,7 +878,8 @@ func (a *App) MyExams(ctx context.Context, u *User, lang string) (*MyExamList, e
 			coalesce(t.due_on <= (now() AT TIME ZONE b.timezone)::date + 3, false), t.best, t.passed_at, to_char(t.valid_to, 'YYYY-MM-DD'),
 			coalesce(t.valid_to < (now() AT TIME ZONE b.timezone)::date, false),
 			(SELECT x.id FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id AND x.submitted_at IS NULL ORDER BY x.id LIMIT 1),
-			e.learn_first, e.scope, e.all_bank, coalesce(nullif(u.display_name, ''), u.username)
+			e.learn_first, e.scope, e.all_bank, coalesce(nullif(u.display_name, ''), u.username),
+			t.kept_at, t.kept_best, to_char(t.kept_to, 'YYYY-MM-DD'), coalesce(t.kept_to < (now() AT TIME ZONE b.timezone)::date, false)
 		FROM training_exam_takers t JOIN training_exams e ON e.id = t.exam_id JOIN branches b ON b.id = t.branch_id JOIN users u ON u.id = t.user_id
 		WHERE t.user_id = $1 AND e.deleted_at IS NULL AND e.status <> 'draft'
 		ORDER BY t.due_on NULLS LAST, e.published_at DESC, e.id DESC`, u.ID)
@@ -820,12 +888,14 @@ func (a *App) MyExams(ctx context.Context, u *User, lang string) (*MyExamList, e
 	}
 	type row struct {
 		MyExam
-		branch  int64
-		learn   bool
-		scope   []ExamScope
-		all     bool
-		name    string
-		pending bool
+		branch   int64
+		learn    bool
+		name     string
+		pending  bool
+		keptAt   *time.Time
+		keptBest *int
+		keptTo   *string
+		keptGone bool
 	}
 	var list []row
 	for rows.Next() {
@@ -833,11 +903,13 @@ func (a *App) MyExams(ctx context.Context, u *User, lang string) (*MyExamList, e
 		var scope []byte
 		if err := rows.Scan(&x.ID, &x.branch, &x.Title, &x.Store, &x.Questions, &x.Minutes, &x.Pass, &x.Tries, &x.Review, &x.Status, &x.Active,
 			&x.Round, &x.Left, &x.DueOn, &x.Overdue, &x.DueSoon, &x.Best, &x.PassedAt, &x.ValidTo, &x.Expired, &x.Open,
-			&x.learn, &scope, &x.all, &x.name); err != nil {
+			&x.learn, &scope, &x.AllBank, &x.name, &x.keptAt, &x.keptBest, &x.keptTo, &x.keptGone); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		_ = json.Unmarshal(scope, &x.scope)
+		x.Scope = []ExamScope{}
+		_ = json.Unmarshal(scope, &x.Scope)
+		x.Renew = x.keptAt != nil
 		x.Learn, x.History = []ExamLearn{}, []ExamTryRow{}
 		x.pending = x.Active && x.Status == "live" && x.PassedAt == nil
 		x.Waiting = x.pending && x.Left == 0 && x.Open == nil
@@ -855,7 +927,7 @@ func (a *App) MyExams(ctx context.Context, u *User, lang string) (*MyExamList, e
 		ids[i] = x.ID
 	}
 	// the tries handed in
-	rows, err = a.DB.Query(ctx, `SELECT exam_id, id, round, started_at, submitted_at, total, rights, score, passed FROM training_exam_tries
+	rows, err = a.DB.Query(ctx, `SELECT exam_id, id, round, started_at, submitted_at, total, rights, score, passed, leaves FROM training_exam_tries
 		WHERE user_id = $1 AND exam_id = ANY($2) AND submitted_at IS NOT NULL ORDER BY started_at DESC`, u.ID, ids)
 	if err != nil {
 		return nil, err
@@ -864,7 +936,7 @@ func (a *App) MyExams(ctx context.Context, u *User, lang string) (*MyExamList, e
 	for rows.Next() {
 		var exam int64
 		var t ExamTryRow
-		if err := rows.Scan(&exam, &t.ID, &t.Round, &t.StartedAt, &t.SubmittedAt, &t.Total, &t.Rights, &t.Score, &t.Passed); err != nil {
+		if err := rows.Scan(&exam, &t.ID, &t.Round, &t.StartedAt, &t.SubmittedAt, &t.Total, &t.Rights, &t.Score, &t.Passed, &t.Leaves); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -915,7 +987,7 @@ func (a *App) MyExams(ctx context.Context, u *User, lang string) (*MyExamList, e
 		}
 		if x.learn && x.pending {
 			for _, m := range musts {
-				if x.all || slices.ContainsFunc(x.scope, func(s ExamScope) bool { return s.Manual == m.ID }) {
+				if x.AllBank || slices.ContainsFunc(x.Scope, func(s ExamScope) bool { return s.Manual == m.ID }) {
 					x.Learn = append(x.Learn, m)
 				}
 			}
@@ -923,6 +995,10 @@ func (a *App) MyExams(ctx context.Context, u *User, lang string) (*MyExamList, e
 		if x.PassedAt != nil {
 			out.Certs = append(out.Certs, ExamCert{Exam: x.ID, Title: x.Title, TitleTr: x.TitleTr, Name: x.name, Store: x.Store,
 				Score: *x.Best, PassedAt: *x.PassedAt, ValidTo: x.ValidTo, Expired: x.Expired})
+		} else if x.keptAt != nil && x.keptBest != nil {
+			// asked again before the pass runs out: the pass held so far
+			out.Certs = append(out.Certs, ExamCert{Exam: x.ID, Title: x.Title, TitleTr: x.TitleTr, Name: x.name, Store: x.Store,
+				Score: *x.keptBest, PassedAt: *x.keptAt, ValidTo: x.keptTo, Expired: x.keptGone, Renewing: true})
 		}
 		switch {
 		case x.pending:
