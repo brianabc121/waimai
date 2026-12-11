@@ -109,8 +109,9 @@ func giftable(it *Item, service string) bool {
 // giftLines are the gifts the lines earn under the gift promotions running
 // at at: for each line of a chosen item, one gift line of Value × its
 // quantity, free, right after the lines. A gift that is not on sale, or of
-// which not enough is in stock, is left out (the order goes on without it).
-// menu is the brand whose menu the lines were priced on (nil = the store's).
+// which not enough is in stock besides what the lines bought take, is left
+// out (the order goes on without it; D16, KC8). menu is the brand whose menu
+// the lines were priced on (nil = the store's).
 func giftLines(ctx context.Context, q Querier, b *Branch, brandID int64, menu *Brand, service string, at time.Time, lines []QuoteLine) ([]QuoteLine, error) {
 	ps, err := liveGifts(ctx, q, b, brandID, service, at)
 	if err != nil || len(ps) == 0 {
@@ -124,9 +125,9 @@ func giftLines(ctx context.Context, q Querier, b *Branch, brandID int64, menu *B
 	for _, it := range items {
 		byID[it.ID] = it
 	}
-	taken := map[int64]int{} // of each item, bought or given so far
-	for _, l := range lines {
-		taken[l.ItemID] += l.Qty
+	books, err := newGiftBooks(ctx, q, b.ID, service, lines, ps)
+	if err != nil {
+		return nil, err
 	}
 	var out []QuoteLine
 	for i, l := range lines {
@@ -142,16 +143,84 @@ func giftLines(ctx context.Context, q Querier, b *Branch, brandID int64, menu *B
 				continue
 			}
 			n := l.Qty * int(p.Value)
-			if it.Left != nil && int64(taken[it.ID]+n) > *it.Left {
+			if !books.give(it.ID, n) {
 				continue
 			}
-			taken[it.ID] += n
 			out = append(out, QuoteLine{ItemID: it.ID, Name: it.Name, NameEn: it.NameEn, Qty: n, Options: []LineOption{},
 				NoteTags: []LineNoteTag{}, NeedsPrep: it.NeedsPrep, Basket: max(1, l.Basket), CategoryID: it.CategoryID,
 				BaseName: it.BaseName, Gift: true, GiftPromoID: p.ID, GiftFor: i + 1, GiftPer: int(p.Value), GiftValue: it.Price})
 		}
 	}
 	return out, nil
+}
+
+// giftBooks is what the books can still give away: what stops selling when
+// it runs out (卖完就停, KC8) less what the lines bought take — counted
+// through the recipes, so a cup the bought tea and the gift water both use
+// is counted once for each — and less the gifts given so far (codex review
+// 08d6ec0 M02). nil when nothing the order could take is stocked.
+type giftBooks struct {
+	m       *stockModel
+	levels  map[int64]levelInfo
+	takeout bool
+	used    map[int64]int64
+}
+
+func newGiftBooks(ctx context.Context, q Querier, branchID int64, service string, lines []QuoteLine, ps []Promotion) (*giftBooks, error) {
+	var items, optIDs []int64
+	for _, l := range lines {
+		items = append(items, l.ItemID)
+		for _, o := range l.Options {
+			if o.OptionID != 0 {
+				optIDs = append(optIDs, o.OptionID)
+			}
+		}
+	}
+	for _, p := range ps {
+		if p.GiftItemID != nil {
+			items = append(items, *p.GiftItemID)
+		}
+	}
+	m, err := loadStockModel(ctx, q, branchID, items)
+	if err != nil || len(m.modes) == 0 {
+		return nil, err
+	}
+	levels, err := readLevels(ctx, q, branchID)
+	if err != nil {
+		return nil, err
+	}
+	choiceOf, err := optionChoices(ctx, q, optIDs)
+	if err != nil {
+		return nil, err
+	}
+	g := &giftBooks{m: m, levels: levels, takeout: takeout(service), used: map[int64]int64{}}
+	for _, l := range lines {
+		if !l.Gift && l.Qty > 0 {
+			g.take(m.need(l.ItemID, lineChoices(l.Options, l.NoteTags, choiceOf), g.takeout), l.Qty)
+		}
+	}
+	return g, nil
+}
+
+func (g *giftBooks) take(need map[int64]int64, n int) {
+	for id, q := range need {
+		g.used[id] += q * int64(n)
+	}
+}
+
+// give says whether n of a gift item fit what is left, and takes them if so.
+func (g *giftBooks) give(itemID int64, n int) bool {
+	if g == nil {
+		return true
+	}
+	need := g.m.need(itemID, nil, g.takeout)
+	for id, q := range need {
+		if l, ok := g.levels[id]; ok && l.Stop && q > 0 && g.used[id]+q*int64(n) > l.Qty {
+			return false
+		}
+	}
+	g.take(need, n)
+	return true
 }
 
 func containsID(ids []int64, id int64) bool {

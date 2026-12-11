@@ -102,6 +102,7 @@ type sellLine struct {
 	id, item int64
 	qty      int
 	need     map[int64]int64
+	gift     bool
 }
 
 // lineChoices are the template choices of an order line: its priced
@@ -174,7 +175,7 @@ func stockServices(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) e
 // never asked). levels are the locked books, nil when nothing was taken.
 func sellLines(ctx context.Context, tx pgx.Tx, orderID, branchID int64, service, where string, arg any, more []int64,
 	actor Actor, force, quiet bool) (map[int64]levelInfo, error) {
-	rows, err := tx.Query(ctx, `SELECT oi.id, oi.item_id, oi.qty, oi.options, oi.note_tags FROM order_items oi
+	rows, err := tx.Query(ctx, `SELECT oi.id, oi.item_id, oi.qty, oi.options, oi.note_tags, oi.is_gift FROM order_items oi
 		WHERE `+where+` AND oi.prep_status <> 'cancelled'
 			AND NOT EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_item_id = oi.id)
 			AND EXISTS (SELECT 1 FROM menu_item_stock s WHERE s.item_id = oi.item_id)
@@ -192,7 +193,7 @@ func sellLines(ctx context.Context, tx pgx.Tx, orderID, branchID int64, service,
 	for rows.Next() {
 		var r raw
 		var o, t []byte
-		if err := rows.Scan(&r.id, &r.item, &r.qty, &o, &t); err != nil {
+		if err := rows.Scan(&r.id, &r.item, &r.qty, &o, &t, &r.gift); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -248,6 +249,12 @@ func sellLines(ctx context.Context, tx pgx.Tx, orderID, branchID int64, service,
 	if err != nil {
 		return nil, err
 	}
+	if !force {
+		var err error
+		if sell, err = dropShortGifts(ctx, tx, sell, total, levels); err != nil {
+			return nil, err
+		}
+	}
 	var gone []int64
 	var why []string
 	for id, q := range total {
@@ -287,6 +294,38 @@ func sellLines(ctx context.Context, tx pgx.Tx, orderID, branchID int64, service,
 		}
 	}
 	return levels, nil
+}
+
+// dropShortGifts leaves out the gifts the books cannot give besides what is
+// bought: a gift line that needs a 卖完就停 stock item short of the batch's
+// total goes, the last first, until nothing is short or no such gift is left
+// (D16, KC8: the order goes on without the gift; codex review 08d6ec0 M02).
+// The lines are new and free (0 in every amount), so taking them off the
+// order changes no money. total is brought down by what they needed.
+func dropShortGifts(ctx context.Context, tx pgx.Tx, sell []sellLine, total map[int64]int64, levels map[int64]levelInfo) ([]sellLine, error) {
+	short := func(s sellLine) bool {
+		for id, q := range s.need {
+			if l := levels[id]; q > 0 && l.Stop && total[id] > l.Qty {
+				return true
+			}
+		}
+		return false
+	}
+	var gone []int64
+	for i := len(sell) - 1; i >= 0; i-- {
+		if s := sell[i]; s.gift && short(s) {
+			for id, q := range s.need {
+				total[id] -= q
+			}
+			gone = append(gone, s.id)
+			sell = slices.Delete(sell, i, i+1)
+		}
+	}
+	if len(gone) == 0 {
+		return sell, nil
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM order_items WHERE id = ANY($1) AND is_gift AND unit_price = 0 AND line_total = 0`, gone)
+	return sell, err
 }
 
 // orderExtras is what a takeout order takes besides its items (§5.4,

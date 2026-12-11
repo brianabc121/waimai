@@ -40,7 +40,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 退款余额、储值的流程和算法 | `wallet_test.go`、`stored_test.go`、`wallet_hardening_test.go`、`voids_test.go` | 第 4 节 W-S、SV-S 样例；第 3 节每个场景；改坏数据能被检查抓到；数据库拒绝绕路改账 |
 | 全账本检查 | `wallet_check.go` 的 `CheckWallet`，在 `zz_pricecheck_test.go` 最后跑 | app 包所有测试留下的整本账满足 W1–W20 |
 | 逐单检查 | `money_check.go` 调 `checkOrderCredit` | 每个 `checked(t, …)` 都验这张单的 W3–W13 |
-| 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`discipline_money_test.go` | 第 4 节 B-S24–B-S32 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记、罚款和奖金的凭证能被 W28–W36 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`、`TestDisciplineMoneyCheckCatchesTampering`） |
+| 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`discipline_money_test.go`、`codex_review_08d6ec0_test.go` | 第 4 节 B-S24–B-S32、B-S35、B-S36 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记、罚款和奖金的凭证能被 W28–W36 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`、`TestDisciplineMoneyCheckCatchesTampering`） |
 | 欠供应商 | `internal/app/stock_purchase_test.go` | 第 4 节 B-S33 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`） |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
@@ -170,7 +170,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），员工往来不跨币种的 W44（codex 第三次审查 H05；W41–W43 留给库存后面的批次）。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -215,6 +215,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W38 | 每张来自供应商、金额不是 0 的入库单正好一张 `supplier_bill`（自己的固定键），金额 = 这张单的合计 + 杂费（PRICING_CHECK.md KC12）；金额是 0 的没有凭证；被更正掉的那张，它的 `supplier_bill` 正好被一张 `supplier_reverse` 反过来，还算数的没有被反过来 | 全账本（`checkSupplierBooks`） |
 | W39 | 每张退回单都有供应商；认的金额不是 0 的正好一张 `supplier_return`（自己的固定键），`supplier_due` 减的 = 各行认的金额之和；认的金额是 0 的没有凭证 | 全账本（`checkSupplierBooks`） |
 | W40 | 供应商账户上只有这三种凭证，每张都来自一张入库单或退回单，没有凭空的 | 全账本（`checkSupplierBooks`） |
+| W44 | 员工往来的币种：按申请付的钱（`staff_money_moves` 挂着申请单的）币种 = 申请单的币种，挂着罚款、奖金的（`action_id`）币种 = 那张罚款、奖金的币种，都不跟着门店现在的币种走；同一家店同一个员工的往来不会在两种币种上都不是 0。门店有没结清的员工往来（任一员工 `staff_due` 不是 0、借钱/报销/采购还在等批或打回、批准了还有没付完的；带钱的罚款、奖金发出了还没生效或撤销（说明期、等复核、等店主确认），或者生效了的现金罚款、奖金还没交完、付完的，第四批下补；草稿不算，草稿发出时按门店当时的币种写）时，改店铺位置换了国家（`SaveLocation`）或平台后台改门店币种（`UpdateBranch`）会换币种的，一律拒（`STAFF_MONEY_OPEN`），先结清再改（2026-12-11 codex 审查 H05，样例 B-S35；罚款和奖金 B-S36） | 全账本（`checkStaffMoney`）+ 运行时拦 |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -638,6 +639,39 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 | 6 | “菜市场 / 零买”收大米 10 kg 600.00、进货杂费（三轮车）**20.00**；杂费不摊进单价：大米 10,000 g、600.00 | 菜市场 `supplier_bill` 620.00 | 乳业不变；菜市场 **620.00** | 不变 |
 
 门店那一边：`store_purchase` = −2,280.00 + 190.00 − 2,352.00 + 2,352.00 − 2,340.00 + 90.00 − 620.00 = **−4,960.00** = −(4,340.00 + 620.00) ✓（W37）。乳业的账本从新到旧：退回 90.00、收货 2,340.00、更正冲回 2,352.00、收货 2,352.00、退回 190.00、收货 2,280.00，最后一行余额 4,340.00。还欠着钱的供应商不能停用（`SUPPLIER_OWED`）。
+
+### B-S35 有员工往来不让换币种、按申请的币种付（`TestBalanceSampleStaffCurrencyHeld`，规则 W28、W29、W44；2026-12-11 codex 审查 H05）
+
+门店在马尼拉（PHP）。以前的毛病：报销单按 PHP 批了、记在 `staff_due` PHP 上，店铺改到泰国以后付款按门店现在的 THB 记，结果 PHP +500.00 / THB −500.00 两边挂着，W28 也报不出来。现在：
+
+| 步骤 | 凭证 | 阿成 PHP | 小林 | `store_staff_cost` | `store_staff_cash` PHP | `store_staff_bank` THB |
+|---|---|---|---|---|---|---|
+| 阿成报销 500.00 PHP，经理批 | `staff_expense` 500.00 PHP | **+500.00** | 0 | PHP −500.00 | 0 | 0 |
+| 小林提了一张报销 120.00（还在等批） | — | +500.00 | 0 | | | |
+| 店铺位置改到曼谷：拒 `STAFF_MONEY_OPEN`，门店还是 PHP | — | | | | | |
+| 钱箱付阿成 500.00（PHP） | `staff_pay` 500.00 PHP | **0** | 0 | PHP −500.00 | **+500.00** | 0 |
+| 再改：还是拒（小林那张在等批）；驳回小林那张，再改：门店变 THB | — | 0 | 0 | | | |
+| 阿成报销 300.00（单子是 THB），经理批；转账付 300.00 | `staff_expense` 300.00 THB、`staff_pay` 300.00 THB | 0（THB 也 0） | 0 | THB −300.00 | +500.00 | **+300.00** |
+
+- PHP：门店 −500.00 + 500.00 = 0 = −阿成；THB：−300.00 + 300.00 = 0 = −阿成
+- 老代码留下的情况（测试里直接把门店币种改回 PHP）：小林一张批准了的 200.00 THB 报销，门店现在是 PHP。单子上“要付”显示 **THB 200.00**；钱箱付 200.00 记在 **THB** 上，小林 THB 0、PHP 上什么都没有；单子已付 200.00、还要付 0。W44 不报
+
+### B-S36 罚款和奖金也不跨币种（`TestBalanceSampleFineCurrencyHeld`，规则 W28、W35、W36、W44；员工申请第四批下，接 B-S35）
+
+门店在马尼拉（PHP）。店主按店规给阿成开罚款 200.00 交现金（发出，进说明期）；给小林写了一张奖金 100.00 现金的草稿（没发）。
+
+| 步骤 | 凭证 | 阿成 PHP | 小林 THB | `store_staff_fine` PHP | `store_staff_cash` PHP | `store_staff_reward` THB | `store_staff_cash` THB |
+|---|---|---|---|---|---|---|---|
+| 店铺位置改到曼谷：拒 `STAFF_MONEY_OPEN`（罚款发出了还没生效），门店还是 PHP | — | 0 | — | 0 | 0 | — | — |
+| 阿成签收，店主维持：生效 | `staff_fine` 200.00 PHP | **−200.00** | — | +200.00 | 0 | — | — |
+| 再改：拒（阿成欠着、现金罚款没交） | — | −200.00 | — | +200.00 | 0 | — | — |
+| 阿成交 200.00 现金 | `staff_receive` 200.00 PHP | **0** | — | +200.00 | −200.00 | — | — |
+| 再改：通过，门店变 THB（草稿不拦） | — | 0 | — | +200.00 | −200.00 | — | — |
+| 店主把草稿发出：店主发的奖金马上生效，币种按门店现在的 **THB** | `staff_reward` 100.00 THB | 0 | **+100.00** | +200.00 | −200.00 | −100.00 | 0 |
+| 钱箱付 100.00 现金挂这笔奖金 | `staff_pay` 100.00 THB | 0 | **0** | +200.00 | −200.00 | −100.00 | +100.00 |
+
+- PHP：门店 +200.00 − 200.00 = 0 = −阿成 0；THB：门店 −100.00 + 100.00 = 0 = −小林 0
+- 老代码留下的情况（测试里直接把门店币种改回 PHP）：店主再给小林发奖金 50.00（THB，生效），门店现在是 PHP。付 50.00 挂这笔奖金记在 **THB** 上：小林 THB +50.00 → 0，PHP 上什么都没有；门店 THB `store_staff_reward` −150.00、`store_staff_cash` +150.00。W44 不报；把罚款的币种改成别的（付款记录还是 PHP），W44 报出来（`TestDisciplineMoneyCheckCatchesTampering`）
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

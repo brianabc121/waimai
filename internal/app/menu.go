@@ -566,6 +566,10 @@ func (a *App) SaveLocation(ctx context.Context, branchID int64, in LocationInput
 			reg = Region{old.CountryCode, old.Country, old.Province, old.City, old.District, old.PostalCode}
 		}
 	}
+	// the staff's money is kept in one currency: none changes while it is open (W44)
+	if err := checkCurrencyChange(ctx, a.DB, branchID, old.Currency, CurrencyOf(reg.CountryCode)); err != nil {
+		return nil, err
+	}
 	tag, err := a.DB.Exec(ctx, `UPDATE branches SET lat=$2, lng=$3, address=CASE WHEN $4 = '' THEN address ELSE $4 END,
 		country_code=$5, country=$6, province=$7, city=$8, district=$9, postal_code=$10,
 		currency=CASE WHEN $11 = '' THEN currency ELSE $11 END

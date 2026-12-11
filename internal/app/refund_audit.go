@@ -148,7 +148,7 @@ func (a *App) SettlementAudit(ctx context.Context) ([]SettlementAuditRow, error)
 			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type <> 'platform'), 0)
 		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
 		LEFT JOIN orders o ON o.branch_id = s.branch_id AND o.currency = s.currency
-			AND o.platform_subsidy > 0 AND o.fulfillment_status IN ('delivered','picked_up')
+			AND o.platform_subsidy > 0 AND `+orderDoneSQL+`
 			AND (o.completed_at AT TIME ZONE b.timezone) >= s.month
 			AND (o.completed_at AT TIME ZONE b.timezone) < s.month + interval '1 month'
 		GROUP BY s.id

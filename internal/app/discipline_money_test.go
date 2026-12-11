@@ -387,7 +387,7 @@ func TestDisciplineMoneyRules(t *testing.T) {
 	walletClean(t)
 }
 
-// W35–W36 catch a fine or bonus changed under the books.
+// W35–W36 and W44 catch a fine or bonus changed under the books.
 func TestDisciplineMoneyCheckCatchesTampering(t *testing.T) {
 	f := newRqFixture(t)
 	ctx, a, now := context.Background(), testApp, time.Now()
@@ -421,9 +421,118 @@ func TestDisciplineMoneyCheckCatchesTampering(t *testing.T) {
 	tamper(t, `UPDATE staff_money_moves SET user_id = $2 WHERE id=$1`, m.ID, f.linID)
 	expect("handed in by someone else", "W36")
 	tamper(t, `UPDATE staff_money_moves SET user_id = $2 WHERE id=$1`, m.ID, f.chengID)
+	tamper(t, `UPDATE staff_actions SET currency = 'THB' WHERE id=$1`, fn.ID)
+	expect("handed in in another money than the fine's", "W44")
+	tamper(t, `UPDATE staff_actions SET currency = 'PHP' WHERE id=$1`, fn.ID)
 	walletClean(t)
 	tamper(t, `UPDATE staff_actions SET status = 'revoked' WHERE id=$1`, fn.ID)
 	expect("revoked without booking back", "W35")
 	tamper(t, `UPDATE staff_actions SET status = 'effective' WHERE id=$1`, fn.ID)
+	walletClean(t)
+}
+
+// B-S36: fines and bonuses keep to the staff's one money (W44, as B-S35 for
+// requests). The store is in Manila (PHP). The owner fines 阿成 200.00 in
+// cash and keeps a bonus of 100.00 for 小林 as a draft:
+//
+//	the store moves to Bangkok: refused STAFF_MONEY_OPEN (the fine is out)
+//	阿成 signs, kept      staff_fine    200.00 PHP  阿成 PHP −200.00  store_staff_fine PHP +200.00
+//	the store moves: refused (阿成 owes, the fine is not handed in)
+//	handed in             staff_receive 200.00 PHP  阿成 PHP    0.00  store_staff_cash PHP −200.00
+//	the store moves: done, THB (a draft holds nothing)
+//	the draft sent        staff_reward  100.00 THB  小林 THB +100.00  store_staff_reward THB −100.00
+//	paid in cash          staff_pay     100.00 THB  小林 THB    0.00  store_staff_cash THB +100.00
+//
+// PHP: 200.00 − 200.00 = 0 = −阿成; THB: −100.00 + 100.00 = 0 = −小林.
+// And if the money changed anyway (the old way): a bonus of 50.00 THB in
+// effect, the store PHP again; paying it books THB (小林 THB +50.00 → 0),
+// nothing in PHP, the store's THB cash +150.00 and reward −150.00.
+func TestBalanceSampleFineCurrencyHeld(t *testing.T) {
+	f := newRqFixture(t)
+	ctx, a, now := context.Background(), testApp, time.Now()
+	rule := f.cashRule(t)
+	bangkok := app.LocationInput{Lat: 13.7563, Lng: 100.5018, Address: "Bangkok",
+		Region: &app.Region{CountryCode: "TH", Country: "Thailand"}}
+	cur := func() string {
+		b, err := a.BranchByID(ctx, f.s.branchID)
+		noErr(t, err)
+		return b.Currency
+	}
+	if cur() != "PHP" {
+		t.Fatalf("the store's money: %s", cur())
+	}
+	fine, err := f.give(f.owner, app.ActionInput{Kind: "fine", Level: "fine", UserID: f.chengID, RuleID: &rule, Amount: 20000, How: "cash"}, now)
+	noErr(t, err)
+	draft, err := a.NewStaffAction(ctx, f.owner, f.s.branchID, app.ActionInput{Kind: "reward", Level: "bonus", UserID: f.linID,
+		Facts: "帮忙盘点到很晚", Amount: 10000, How: "cash"}, now)
+	noErr(t, err)
+	if fine.Currency != "PHP" || draft.State != "draft" || draft.Currency != "PHP" {
+		t.Fatalf("B-S36 written: %+v / %+v", fine, draft)
+	}
+	_, err = a.SaveLocation(ctx, f.s.branchID, bangkok)
+	wantCode(t, err, "STAFF_MONEY_OPEN")
+	staffChecked(t, "B-S36 out")
+
+	_, err = a.AckStaffAction(ctx, f.cheng, fine.ID, now)
+	noErr(t, err)
+	v, err := a.ReviewStaffAction(ctx, f.owner, f.s.branchID, fine.ID, "keep", "", 0, now)
+	noErr(t, err)
+	if v.State != "effective" {
+		t.Fatalf("B-S36 kept %+v", v)
+	}
+	if d, _ := staffDueIn(t, f.s.branchID, f.chengID, "PHP"); d != -20000 {
+		t.Fatalf("B-S36 阿成 %d, hand-worked −200.00", d)
+	}
+	_, err = a.SaveLocation(ctx, f.s.branchID, bangkok)
+	wantCode(t, err, "STAFF_MONEY_OPEN")
+	_, err = a.ReceiveFromStaff(ctx, f.owner, f.s.branchID, app.StaffMoveInput{ActionID: fine.ID, Amount: 20000, Way: "cash"}, "bs36-1", now)
+	noErr(t, err)
+	if d, _ := staffDueIn(t, f.s.branchID, f.chengID, "PHP"); d != 0 {
+		t.Fatalf("B-S36 阿成 handed in: %d", d)
+	}
+	_, err = a.SaveLocation(ctx, f.s.branchID, bangkok)
+	noErr(t, err)
+	if cur() != "THB" {
+		t.Fatalf("B-S36 moved: %s", cur())
+	}
+	staffChecked(t, "B-S36 moved")
+
+	sent, err := a.SaveStaffAction(ctx, f.owner, f.s.branchID, draft.ID, app.ActionInput{Kind: "reward", Level: "bonus", UserID: f.linID,
+		Facts: "帮忙盘点到很晚", Amount: 10000, How: "cash", Send: true}, now)
+	noErr(t, err)
+	if sent.State != "effective" || sent.Currency != "THB" {
+		t.Fatalf("B-S36 the draft sent: %+v", sent)
+	}
+	if d, _ := staffDueIn(t, f.s.branchID, f.linID, "THB"); d != 10000 {
+		t.Fatalf("B-S36 小林 THB %d, hand-worked +100.00", d)
+	}
+	m, err := a.PayStaff(ctx, f.owner, f.s.branchID, app.StaffMoveInput{ActionID: sent.ID, Amount: 10000, Way: "cash"}, "bs36-2", now)
+	noErr(t, err)
+	if m.Currency != "THB" {
+		t.Fatalf("B-S36 paid in %s", m.Currency)
+	}
+	wantBooks(t, "B-S36", staffBooksIn(t, f.s.branchID), map[string]int64{
+		"store_staff_fine PHP": 20000, "store_staff_cash PHP": -20000, "store_staff_reward THB": -10000, "store_staff_cash THB": 10000})
+	staffChecked(t, "B-S36 paid")
+
+	// the old way: the money changed under a bonus in effect
+	b2, err := f.give(f.owner, app.ActionInput{Kind: "reward", Level: "bonus", UserID: f.linID, Facts: "客人表扬", Amount: 5000, How: "cash"}, now)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET currency='PHP' WHERE id=$1`, f.s.branchID)
+	noErr(t, err)
+	m, err = a.PayStaff(ctx, f.owner, f.s.branchID, app.StaffMoveInput{ActionID: b2.ID, Amount: 5000, Way: "cash"}, "bs36-3", now)
+	noErr(t, err)
+	if m.Currency != "THB" {
+		t.Fatalf("B-S36 the old way paid in %s, the bonus is THB", m.Currency)
+	}
+	if d, _ := staffDueIn(t, f.s.branchID, f.linID, "THB"); d != 0 {
+		t.Fatalf("B-S36 小林 THB %d", d)
+	}
+	if d, ok := staffDueIn(t, f.s.branchID, f.linID, "PHP"); ok && d != 0 {
+		t.Fatalf("B-S36 小林 PHP %d: the payment went into the other money", d)
+	}
+	wantBooks(t, "B-S36 the old way", staffBooksIn(t, f.s.branchID), map[string]int64{
+		"store_staff_fine PHP": 20000, "store_staff_cash PHP": -20000, "store_staff_reward THB": -15000, "store_staff_cash THB": 15000})
+	staffChecked(t, "B-S36 the old way")
 	walletClean(t)
 }
