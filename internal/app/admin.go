@@ -370,6 +370,10 @@ type AdminBranch struct {
 	// done (nil: none); no photos
 	Checklists    int  `json:"checklists"`
 	ChecklistRate *int `json:"checklist_rate"`
+	// stock (docs/INVENTORY_DESIGN.md §19): on or off, and how many stock
+	// items the merchant has; never a price or a cost
+	StockOn    bool `json:"stock_on"`
+	StockItems int  `json:"stock_items"`
 }
 
 const adminBranchCols = `b.id, b.merchant_id, m.name, b.slug, b.name, b.name_en, b.timezone, b.currency, b.country_code, b.address, b.phone,
@@ -379,13 +383,16 @@ const adminBranchCols = `b.id, b.merchant_id, m.name, b.slug, b.name, b.name_en,
 	(SELECT count(*) FROM checklist_branches cb JOIN checklists c ON c.id = cb.checklist_id WHERE cb.branch_id = b.id AND c.status = 'on'),
 	(SELECT round(100.0 * count(*) FILTER (WHERE m.status = 'done') / NULLIF(count(*), 0))::int
 		FROM checklist_runs r JOIN checklist_marks m ON m.run_id = r.id
-		WHERE r.branch_id = b.id AND r.day >= current_date - 7 AND r.status IN ('done', 'late', 'missed') AND m.status IN ('done', 'missed'))`
+		WHERE r.branch_id = b.id AND r.day >= current_date - 7 AND r.status IN ('done', 'late', 'missed') AND m.status IN ('done', 'missed')),
+	COALESCE((SELECT enabled FROM inventory_settings WHERE branch_id = b.id), false),
+	(SELECT count(*) FROM stock_items s WHERE s.merchant_id = b.merchant_id AND NOT s.archived AND s.for_item IS NULL)`
 
 func scanAdminBranch(row interface{ Scan(...any) error }) (*AdminBranch, error) {
 	var b AdminBranch
 	var open, closeAt string
 	err := row.Scan(&b.ID, &b.MerchantID, &b.MerchantName, &b.Slug, &b.Name, &b.NameEn, &b.Timezone, &b.Currency, &b.CountryCode,
-		&b.Address, &b.Phone, &b.Paused, &open, &closeAt, &b.DeletedAt, &b.OrdersToday, &b.ItemsOnSale, &b.Checklists, &b.ChecklistRate)
+		&b.Address, &b.Phone, &b.Paused, &open, &closeAt, &b.DeletedAt, &b.OrdersToday, &b.ItemsOnSale, &b.Checklists, &b.ChecklistRate,
+		&b.StockOn, &b.StockItems)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

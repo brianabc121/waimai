@@ -1183,6 +1183,24 @@ func (a *App) wasteReport(ctx context.Context, u *User, branchID int64, from, no
 	if r.Voids > 0 || voidAmt != 0 {
 		r.Reasons = append(r.Reasons, WasteReportRow{Reason: WasteReason{Code: "void", Wasted: true}, N: r.Voids, Amount: show(voidAmt)})
 	}
+	// lost on the way (途中损耗, §12): the store that bears it, when taken in
+	var transitN int
+	var transitAmt, transitLast int64
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE d.received_at >= $2),
+		COALESCE(sum(x.lost) FILTER (WHERE d.received_at >= $2), 0), COALESCE(sum(x.lost) FILTER (WHERE d.received_at < $2), 0)
+		FROM stock_docs d JOIN LATERAL (SELECT sum(l.amount - l.got_amount) AS lost, sum(l.qty - l.got) AS gone FROM stock_doc_lines l
+			WHERE l.doc_id = d.id) x ON x.gone > 0
+		WHERE d.kind = 'transfer' AND d.status = 'done' AND (CASE d.loss_by WHEN 'to' THEN d.other_branch ELSE d.branch_id END) = $1
+		AND d.received_at >= $3 AND d.received_at < $4`, branchID, from, last, now).Scan(&transitN, &transitAmt, &transitLast); err != nil {
+		return nil, err
+	}
+	if transitN > 0 || transitAmt != 0 || transitLast != 0 {
+		total, lastTotal = total+transitAmt, lastTotal+transitLast
+		r.Total, r.LastTotal = show(total), show(lastTotal)
+		if transitN > 0 || transitAmt != 0 {
+			r.Reasons = append(r.Reasons, WasteReportRow{Reason: WasteReason{Code: "transit", Wasted: true}, N: transitN, Amount: show(transitAmt)})
+		}
+	}
 	if costs {
 		slices.SortStableFunc(r.Reasons, func(x, y WasteReportRow) int { return int(*y.Amount - *x.Amount) })
 	} else {

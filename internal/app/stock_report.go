@@ -112,13 +112,14 @@ func (a *App) StockReportDays(ctx context.Context, branchID int64, from, to, pre
 // FlowCols are the columns of 进销存汇总, in order. Every kind of move falls
 // in exactly one (flowColOf), so 期初 + the columns = 期末 for the quantity
 // and the amount alike (KC13); 成本补差 moves only an amount.
-var FlowCols = []string{"import", "in", "make_in", "sale", "make_out", "waste", "count", "back", "adjust", "cost"}
+var FlowCols = []string{"import", "in", "make_in", "transfer", "sale", "make_out", "waste", "count", "back", "adjust", "cost"}
 
 var flowColOf = map[string]string{
 	"opening": "import",                   // 期初导入 (QC-) and its undoing
 	"receive": "in", "receive_back": "in", // 入库 and 更正 (KC12)
 	"sale": "sale", "sale_back": "sale", // 销售净出库 (KC6)
 	"make_in": "make_in", "make_out": "make_out", // 加工入、加工用掉 (KC11) and their undoing
+	"transfer_out": "transfer", "transfer_in": "transfer", // 调出、调入 and calling back (KC10)
 	"waste": "waste", "waste_back": "waste", "void_waste": "waste", // 报损 and 退货损耗 (KC14)
 	"count_gain": "count", "count_loss": "count", // 盘盈盘亏 (KC9)
 	"supplier_return": "back",                       // 退回供应商 (KC12)
@@ -298,6 +299,9 @@ var gapRoleOf = map[string]string{
 	// used (KC11), or every batch would count twice, in its parts and in what
 	// was sold of it
 	"make_in": "in", "make_out": "in",
+	// goods between the stores of the merchant are not used either (KC10);
+	// what was lost on the way is the transfer's, not a move
+	"transfer_out": "in", "transfer_in": "in",
 	"sale": "theory", "sale_back": "theory", "cost_adjust": "theory",
 	"waste": "waste", "waste_back": "waste", "void_waste": "waste",
 	"count_gain": "other", "count_loss": "other", "adjust": "other",

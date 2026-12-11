@@ -17,13 +17,14 @@ import (
 // (先到期先出, the batches of no known date first: they are the oldest), or
 // the batch named (an expired one written off), or the batches of the
 // document being undone; goods back (a sale, a write-off, a batch made
-// undone) fill the earliest batch with room, then a batch of no date, and
-// so does anything else that comes in without a date (a count gain). While
+// undone, a transfer called back) fill the earliest batch with room, then
+// a batch of no date, and so does anything else that comes in without a
+// date (a count gain). While
 // the book is not below zero the batches add up to it (KC2); below zero
 // they are all empty. The cost is the average cost, not by batch (Q10).
 
 // backKinds come back into the batch they went out of, as far as is known.
-var backKinds = map[string]bool{"sale_back": true, "waste_back": true, "make_out": true}
+var backKinds = map[string]bool{"sale_back": true, "waste_back": true, "make_out": true, "transfer_out": true}
 
 type batchRow struct {
 	id, in, left int64
