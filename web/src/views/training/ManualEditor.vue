@@ -60,7 +60,8 @@ const deleted = new Set<number>()
 // a step of the editor's own: its key points, table and picture copied
 const ownQuiz = (q: TQuiz | null): TQuiz | null => q ? { pass: q.pass, questions: q.questions.map(x => ({ ...x, options: [...(x.options ?? [])], answer: [...x.answer] })) } : null
 const own = (s: TStep): TStep => ({ ...s, points: [...(s.points ?? [])], media: s.media ? { ...s.media } : s.media,
-  table: s.table ? { cols: [...s.table.cols], rows: s.table.rows.map(r => ({ name: r.name, qty: [...r.qty] })) } : s.table })
+  table: s.table ? { cols: [...s.table.cols], rows: s.table.rows.map(r => ({ name: r.name, qty: [...r.qty] })),
+    ...(s.table.recipe ? { recipe: { ...s.table.recipe } } : {}) } : s.table })
 function take(x: TManual) {
   m.value = x
   pairing.value = null
@@ -237,6 +238,40 @@ async function fromSizes(tb: TTable) {
     tb.cols = [...it.sizes]
   } catch (e) { error.value = errText(e) }
 }
+
+// 从配方带出 (库存 Q20): the good's recipe as the table, a column a size; the
+// recipe's signature kept, so a later change of the recipe is told
+interface RecipeTable {
+  item_id: number; cols: string[]; sig: string
+  rows: { name: string; unit: string; only?: string; choice?: string; pct?: number; qty: (number | null)[] }[]
+}
+const recipeOf = (bid: number, item: number) => get<RecipeTable>(`${trainingBase(bid)}/items/${item}/recipe`)
+const amount = (q: number, unit: string) => `${Number((q / 1000).toFixed(3))} ${unit}`
+async function fromRecipe(tb: TTable) {
+  const ref = tb.recipe ? m.value?.goods.find(g => g.item_id === tb.recipe!.item_id) : null
+  const g = ref ?? m.value?.goods[0]
+  if (!g) return
+  try {
+    const r = await recipeOf(g.branch_id, g.item_id)
+    tb.cols = r.cols.length ? [...r.cols] : [t('trn.tbl.qty_ph')]
+    tb.rows = r.rows.map(x => {
+      const name = (x.choice ? `${x.choice}：` : '') + x.name + (x.only ? `（${t('trn.tbl.only.' + x.only)}）` : '')
+      const qty = tb.cols.map((_, j) => x.pct != null ? `${x.pct > 0 ? '+' : ''}${x.pct}%`
+        : x.qty[j] == null ? '' : (x.choice ? '+' : '') + amount(x.qty[j]!, x.unit))
+      return { name: name.slice(0, 30), qty }
+    })
+    tb.recipe = { item_id: r.item_id, sig: r.sig }
+    recipeChanged.value = false
+  } catch (e) { error.value = e instanceof ApiError && e.code === 'RECIPE_NONE' ? t('trn.tbl.recipe_none') : errText(e) }
+}
+// the step's table taken from a recipe that changed since
+const recipeChanged = ref(false)
+watch(() => step.value?.table?.recipe, async rf => {
+  recipeChanged.value = false
+  const g = rf ? m.value?.goods.find(x => x.item_id === rf.item_id) : null
+  if (!rf || !g) return
+  try { recipeChanged.value = (await recipeOf(g.branch_id, g.item_id)).sig !== rf.sig } catch { /* no recipe now: nothing to say */ }
+}, { immediate: true })
 
 // the step's timer as minutes and seconds
 const mins = computed({ get: () => Math.floor((step.value?.timer ?? 0) / 60), set: v => { if (step.value) step.value.timer = Math.min(14400, Math.max(0, Math.floor(+v || 0)) * 60 + secs.value) } })
@@ -656,6 +691,9 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
           <div class="stack" data-testid="ed-table">
             <span>{{ t('trn.tbl.title') }}</span>
             <template v-if="step.table">
+              <div v-if="recipeChanged" class="banner info row between" data-testid="ed-recipe-changed">
+                <span>{{ t('trn.tbl.recipe_changed') }}</span>
+                <button class="btn small" data-act="recipe-update" @click="fromRecipe(step.table)">{{ t('trn.tbl.recipe_update') }}</button></div>
               <div class="tre-tbl">
                 <table>
                   <thead><tr><th>{{ t('trn.tbl.name') }}</th>
@@ -673,6 +711,7 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
                 <button class="btn small" :disabled="step.table.rows.length >= 30" data-act="add-row" @click="step.table.rows.push({ name: '', qty: step.table.cols.map(() => '') })">＋ {{ t('trn.tbl.add_row') }}</button>
                 <button class="btn small" :disabled="step.table.cols.length >= 6" data-act="add-col" @click="addCol(step.table)">＋ {{ t('trn.tbl.add_col') }}</button>
                 <button v-if="m?.goods.length" class="btn small" data-act="from-sizes" @click="fromSizes(step.table)">{{ t('trn.tbl.from_sizes') }}</button>
+                <button v-if="m?.goods.length" class="btn small" data-act="from-recipe" @click="fromRecipe(step.table)">{{ t('trn.tbl.from_recipe') }}</button>
                 <span class="grow"></span>
                 <button class="btn small link" data-act="drop-table" @click="step.table = null">{{ t('trn.tbl.remove') }}</button>
               </div>

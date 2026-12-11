@@ -76,7 +76,7 @@ await login(kitchen, 'kitchen1')
 await kitchen.waitForURL(u => !/\/login$/.test(u.pathname))
 const board = (await api(kitchen, 'GET', '/kitchen/branches/1/board')).body
 expect(typeof board.target_minutes, 'number', 'the kitchen screen gets the cooking target')
-const ko = board.orders.find(o => o.public_no === orderNo)
+const ko = board.orders.filter(o => o.public_no === orderNo).sort((p, q) => q.id - p.id)[0]
 const fries = ko.items.find(i => i.name === '无盐地瓜条'), rice = ko.items.find(i => i.name === '卤肉饭')
 expect((await api(kitchen, 'POST', `/kitchen/items/${fries.id}/start?via=board`)).status, 200, 'start the fries')
 await desk.locator(`[data-testid=cp-col-cook] .cp-card[data-order="${orderNo}"]`).waitFor()
@@ -91,7 +91,7 @@ await drawer.locator('.cp-tl:has-text("开始")').first().waitFor()
 await drawer.locator('[data-testid=cp-dline]:has-text("卤肉饭") [data-testid=cp-rush]').click()
 await desk.locator('[data-testid=cp-flash]').waitFor()
 await drawer.locator('[data-testid=cp-dline]:has-text("卤肉饭") .cp-rush').waitFor()
-const after = (await api(kitchen, 'GET', '/kitchen/branches/1/board')).body.orders.find(o => o.public_no === orderNo)
+const after = (await api(kitchen, 'GET', '/kitchen/branches/1/board')).body.orders.filter(o => o.public_no === orderNo).sort((p, q) => q.id - p.id)[0]
 expect(!!after.items.find(i => i.id === rice.id).rush_at, true, 'the kitchen screen sees the rush')
 await shot(desk, 'p03-drawer')
 await drawer.locator('.cp-x').click()

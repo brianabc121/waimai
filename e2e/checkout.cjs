@@ -172,7 +172,7 @@ await desk.waitForSelector(tid('mo-done'), { timeout: 8000 }).catch(async e => {
 })
 const no = (await desk.locator(`${tid('mo-done')} h2`).innerText()).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
 const recent = await api(desk, 'GET', '/merchant/branches/1/orders')
-const o3 = (recent.orders ?? recent).find(o => o.public_no === no)
+const o3 = (recent.orders ?? recent).filter(o => o.public_no === no).sort((p, q) => q.id - p.id)[0]
 if (!o3 || o3.payment_status !== 'paid' || o3.pay_type !== 'online' || o3.pay_method !== 'GCash' || o3.totals.adj_percent_bp !== 9000 || !o3.adj_approved_by)
   throw new Error('prepaid order: ' + JSON.stringify(o3 && { pay: [o3.payment_status, o3.pay_type, o3.pay_method], t: o3.totals, by: o3.adj_approved_by }))
 await desk.keyboard.press('Escape')

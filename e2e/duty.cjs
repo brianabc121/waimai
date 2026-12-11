@@ -120,7 +120,7 @@ const firstRider = await owner.locator('.rrow').first().getAttribute('data-rider
 if (firstRider !== 'wang1') throw new Error('the rider on duty should be listed first, got ' + firstRider)
 await shot(owner, 'd03b-riders-map')
 // The rider had the assignment on screen, so the desk does not flag it.
-const seenOrder = (await api(owner, 'GET', '/merchant/branches/1/orders?scope=active')).body.orders.find(o => o.public_no === orderNo)
+const seenOrder = (await api(owner, 'GET', '/merchant/branches/1/orders?scope=active')).body.orders.filter(o => o.public_no === orderNo).sort((p, q) => q.id - p.id)[0]
 if (!seenOrder?.delivery?.seen_at) throw new Error('the assignment should be marked as seen by the rider')
 step('riders page: on duty first, a pin on the map; the assignment is marked seen')
 await owner.goto(BASE + '/merchant/staff')
@@ -178,7 +178,7 @@ await rider.locator('[data-testid=ops-waiting]').waitFor({ state: 'detached', ti
 await expectStatus('已送达')
 await cust.locator('[data-testid=tracking]').waitFor({ state: 'detached' })   // delivered: the rider is no longer shown
 const cash = (await api(owner, 'GET', '/merchant/branches/1/cash')).body
-const mine = (cash?.collections ?? cash?.items ?? []).filter(c => c.public_no === orderNo)
+const mine = (cash?.collections ?? cash?.items ?? []).filter(c => c.order_id === seenOrder.id)
 if (mine.length > 1) throw new Error('the cash was recorded more than once')
 step('back online: the saved step was sent and the order is delivered')
 

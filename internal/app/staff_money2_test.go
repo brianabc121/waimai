@@ -553,14 +553,13 @@ func TestPricingSampleS62_PurchaseCashInShifts(t *testing.T) {
 }
 
 // The money reminders go once each: paid out and not said got in 3 days;
-// a borrowing to pay back by tomorrow; a claim owed 3 days.
+// a borrowing to pay back by tomorrow; a claim owed 3 days. The borrowing is
+// to be paid back in 3 days, so that an hour later it is still not due
+// tomorrow even when that hour crosses midnight in the store.
 func TestStaffMoneyReminders(t *testing.T) {
 	f := newRqFixture(t)
 	ctx, a := context.Background(), testApp
 	now := time.Now()
-	// paid back in 3 days: an hour later is still more than a day before it,
-	// also when that hour passes midnight at the store (from 23:00 a by-day 2
-	// days off would be due by tomorrow already)
 	r, err := a.NewRequest(ctx, f.lin, app.RequestInput{BranchID: f.s.branchID, Kind: "advance",
 		Advance: &app.AdvanceAsk{Amount: 50000, Repay: "cash", ByDay: f.day(3)}}, now)
 	noErr(t, err)
