@@ -754,7 +754,7 @@ type PlatformCouponSummary struct {
 func (a *App) PlatformCouponSummary(ctx context.Context) ([]PlatformCouponSummary, error) {
 	rows, err := a.DB.Query(ctx, `WITH spent AS (
 			SELECT o.currency, sum(o.platform_subsidy) AS amt, count(*) AS n FROM orders o
-			WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform' AND o.fulfillment_status IN ('delivered','picked_up')
+			WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform' AND `+orderDoneSQL+`
 				AND o.completed_at >= date_trunc('month', now()) GROUP BY o.currency),
 		open AS (
 			SELECT currency, count(*) AS n, sum(value) AS amt FROM customer_coupons

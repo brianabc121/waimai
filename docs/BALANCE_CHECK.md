@@ -40,7 +40,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 退款余额、储值的流程和算法 | `wallet_test.go`、`stored_test.go`、`wallet_hardening_test.go`、`voids_test.go` | 第 4 节 W-S、SV-S 样例；第 3 节每个场景；改坏数据能被检查抓到；数据库拒绝绕路改账 |
 | 全账本检查 | `wallet_check.go` 的 `CheckWallet`，在 `zz_pricecheck_test.go` 最后跑 | app 包所有测试留下的整本账满足 W1–W20 |
 | 逐单检查 | `money_check.go` 调 `checkOrderCredit` | 每个 `checked(t, …)` 都验这张单的 W3–W13 |
-| 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go` | 第 4 节 B-S24–B-S30 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记能被 W28–W34 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`） |
+| 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`codex_review_08d6ec0_test.go` | 第 4 节 B-S24–B-S30、B-S35 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记能被 W28–W34 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`） |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -158,7 +158,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结），员工往来不跨币种的 W44（codex 第三次审查 H05；W35–W43 留给员工奖惩和库存的批次）。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -197,6 +197,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W32 | 按申请付的钱：只付给批准了的单、只付给申请人本人；借钱单只用 `staff_advance`、合计不超过借的；报销单只用 `staff_pay`、合计不超过批准的；采购“店里先给钱”的先给（`staff_advance`）不超过预算，结清后补给他的（`staff_pay`）不超过实际花的 − 先给的，“员工先垫”的只在结清后付、不超过实际花的，“店里直接付供应商”的不付给员工；交回不挂申请。付给供应商的钱（`staff_supplier_pays`，不进账本）只挂批准了的、直接付供应商的采购单 | 全账本（`checkStaffMoney`） |
 | W33 | 月结已结：每家店每种币种 `store_staff_payroll` = Σ(随工资发的 − 从工资扣的)（撤销了的不算）；每条已结记录动了钱的正好一张自己的 `staff_payroll`（幂等键 `staff_payroll:记录号`），员工那一行 = 扣的 − 发的；撤销了的再有一张 `staff_reverse` 冲回；什么都没动的“已结”没有凭证 | 全账本（`checkStaffMoney`） |
 | W34 | 离职：员工不在这家店了（没有岗位）而往来不是 0，一定有一张“离职未结”的记录（这家店这个人批准并执行了的离职单，记下的往来不是 0）；没有记录不能把人从店里拿掉（后台删人先拦、要店主点“记离职未结”） | 全账本（`checkStaffMoney`） |
+| W44 | 员工往来的币种：按申请付的钱（`staff_money_moves` 挂着申请单的）币种 = 申请单的币种，不跟着门店现在的币种走；同一家店同一个员工的往来不会在两种币种上都不是 0。门店有没结清的员工往来（任一员工 `staff_due` 不是 0、借钱/报销/采购还在等批或打回、批准了还有没付完的）时，改店铺位置换了国家（`SaveLocation`）或平台后台改门店币种（`UpdateBranch`）会换币种的，一律拒（`STAFF_MONEY_OPEN`），先结清再改（2026-12-11 codex 审查 H05，样例 B-S35） | 全账本（`checkStaffMoney`）+ 运行时拦 |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -571,6 +572,22 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 | 转账付给小林 200.00；再付 0.01 拒（人不在、往来是 0） | `staff_pay` 200.00 | 0 | **0** | 0 | **+200.00** | **−200.00** |
 
 - 门店 0 + 200.00 − 200.00 = 0 = −(阿成 + 小林)
+
+### B-S35 有员工往来不让换币种、按申请的币种付（`TestBalanceSampleStaffCurrencyHeld`，规则 W28、W29、W44；2026-12-11 codex 审查 H05）
+
+门店在马尼拉（PHP）。以前的毛病：报销单按 PHP 批了、记在 `staff_due` PHP 上，店铺改到泰国以后付款按门店现在的 THB 记，结果 PHP +500.00 / THB −500.00 两边挂着，W28 也报不出来。现在：
+
+| 步骤 | 凭证 | 阿成 PHP | 小林 | `store_staff_cost` | `store_staff_cash` PHP | `store_staff_bank` THB |
+|---|---|---|---|---|---|---|
+| 阿成报销 500.00 PHP，经理批 | `staff_expense` 500.00 PHP | **+500.00** | 0 | PHP −500.00 | 0 | 0 |
+| 小林提了一张报销 120.00（还在等批） | — | +500.00 | 0 | | | |
+| 店铺位置改到曼谷：拒 `STAFF_MONEY_OPEN`，门店还是 PHP | — | | | | | |
+| 钱箱付阿成 500.00（PHP） | `staff_pay` 500.00 PHP | **0** | 0 | PHP −500.00 | **+500.00** | 0 |
+| 再改：还是拒（小林那张在等批）；驳回小林那张，再改：门店变 THB | — | 0 | 0 | | | |
+| 阿成报销 300.00（单子是 THB），经理批；转账付 300.00 | `staff_expense` 300.00 THB、`staff_pay` 300.00 THB | 0（THB 也 0） | 0 | THB −300.00 | +500.00 | **+300.00** |
+
+- PHP：门店 −500.00 + 500.00 = 0 = −阿成；THB：−300.00 + 300.00 = 0 = −阿成
+- 老代码留下的情况（测试里直接把门店币种改回 PHP）：小林一张批准了的 200.00 THB 报销，门店现在是 PHP。单子上“要付”显示 **THB 200.00**；钱箱付 200.00 记在 **THB** 上，小林 THB 0、PHP 上什么都没有；单子已付 200.00、还要付 0。W44 不报
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

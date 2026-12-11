@@ -425,3 +425,10 @@ func (a *App) StockDailyAt(ctx context.Context, now time.Time) (int, error) {
 func (a *App) StockAlertsAt(ctx context.Context, now time.Time) (int, error) {
 	return a.stockAlertsAt(ctx, now)
 }
+
+// StockSellBatch takes what an order batch's lines take from stock now, as
+// placing it does (codex review 08d6ec0 M02: a gift the books cannot give at
+// that moment is left out, the order goes on).
+func (a *App) StockSellBatch(ctx context.Context, batchID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error { return stockSell(ctx, tx, batchID, Actor{Type: "system"}, false) })
+}

@@ -823,6 +823,9 @@ func (a *App) UpdateBranch(ctx context.Context, actor AdminActor, id int64, in B
 		if c := CurrencyOf(country); c != "" {
 			in.Currency = c
 		}
+		if err := checkCurrencyChange(ctx, tx, id, before.Currency, in.Currency); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE branches SET name=$2, name_en=$3, slug=$4, timezone=$5,
 			currency=$6, address=$7, phone=$8 WHERE id=$1`, id, in.Name, in.NameEn, in.Slug, in.Timezone, in.Currency,
 			in.Address, in.Phone); err != nil {
