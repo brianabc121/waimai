@@ -4,19 +4,23 @@
 // drawer. A new request, the person's requests going and done, one request
 // with its steps, and what the person may still do with it (withdraw, put
 // right and send again, call off a leave or come back early, add a photo,
-// write a line).
+// write a line). A purchase approved is bought, then handed in with its
+// receipts (or "到了" when the store pays the supplier, §7.3); leaving asks
+// the owner for a last day (§7.7).
 import { computed, onMounted, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { locale, money, t, whenText } from '../../i18n'
 import { session } from '../../session'
 import { amountText, dayText, kindIcon, leaveName, rqError, rqTitle, statusClass, statusText, swapWhat,
-  type AdvanceAsk, type LeaveAsk, type LeaveBalance, type LedgerOfPerson, type MyRequests, type OvertimeAsk, type PunchAsk, type ReceiptDraft,
-  type RequestLeave, type RqKind, type StaffMove, type StaffRequest, type SwapInput } from '../../requests'
+  type AdvanceAsk, type LeaveAsk, type LeaveBalance, type LedgerOfPerson, type MyRequests, type OvertimeAsk, type PunchAsk, type PurchaseAsk, type ReceiptDraft,
+  type RequestLeave, type ResignAsk, type RqKind, type StaffMove, type StaffRequest, type SwapInput } from '../../requests'
 import LeaveForm from '../request/LeaveForm.vue'
 import OvertimeForm from '../request/OvertimeForm.vue'
 import AdvanceForm from '../request/AdvanceForm.vue'
 import ExpenseForm from '../request/ExpenseForm.vue'
+import PurchaseForm from '../request/PurchaseForm.vue'
+import ResignForm from '../request/ResignForm.vue'
 import RequestBody from '../request/RequestBody.vue'
 import SwapPick from './SwapPick.vue'
 import { watermark } from './proofPhoto'
@@ -60,19 +64,29 @@ function goBack() {
   else { view.value = 'list'; void load() }
 }
 const filter = ref<'going' | 'done' | 'all'>('going')
-const going = (r: StaffRequest) => r.status === 'peer' || r.status === 'pending' || r.status === 'returned' || (r.status === 'approved' && !!r.revoke)
+// a purchase approved and not settled is still going: it is being bought
+const buying = (r: StaffRequest) => r.status === 'approved' && !!r.purchase && r.purchase.settle !== 'done'
+const going = (r: StaffRequest) => r.status === 'peer' || r.status === 'pending' || r.status === 'returned' || (r.status === 'approved' && !!r.revoke) || buying(r)
 const shown = computed(() => (mine.value?.items ?? []).filter(r => filter.value === 'all' || (filter.value === 'going') === going(r)))
 const goingN = computed(() => (mine.value?.items ?? []).filter(going).length)
 // todo is the sent back and the colleagues' asks; the asks show by themselves below
-const returnedN = computed(() => (mine.value?.todo ?? 0) - (mine.value?.asks?.length ?? 0))
+// purchases bought and to be handed in count as things to do too
+const buyN = computed(() => (mine.value?.items ?? []).filter(r => r.status === 'approved' && r.purchase?.settle === '').length)
+const returnedN = computed(() => (mine.value?.todo ?? 0) - (mine.value?.asks?.length ?? 0) - buyN.value)
 const latest = computed(() => mine.value?.items.find(going) ?? null)
 
 // one request, with its steps and photos
 const one = ref<StaffRequest | null>(null)
 async function openOne(id: number) {
   error.value = ''
-  try { one.value = await get<StaffRequest>(`/work/requests/${id}?lang=${locale.value}`); back.value = view.value === 'list' || view.value === 'ledger' ? view.value : null; view.value = 'one' }
-  catch (e) { error.value = rqError(e) }
+  try {
+    one.value = await get<StaffRequest>(`/work/requests/${id}?lang=${locale.value}`); back.value = view.value === 'list' || view.value === 'ledger' ? view.value : null; view.value = 'one'
+    // a purchase being bought: its receipts so far, to put right and hand in
+    if (one.value.purchase?.can_settle && one.value.purchase.how !== 'supplier') {
+      const kept = (one.value.receipts ?? []).map(x => ({ id: x.id, amount: x.amount, day: x.day, vendor: x.vendor, category: x.category, file: null, url: '', photo: x.photo }))
+      buyReceipts.value = kept.length ? kept : one.value.purchase.how === 'self' ? [blankReceipt()] : []
+    }
+  } catch (e) { error.value = rqError(e) }
 }
 async function act(fn: () => Promise<unknown>, after?: () => Promise<void>) {
   busy.value = true; error.value = ''
@@ -140,7 +154,7 @@ async function openLedger() { error.value = ''; await loadLedger(); view.value =
 const cur = computed(() => mine.value?.currency ?? '')
 const dueLine = (v: number) => v < 0 ? t('jc.w.owe', { n: money(-v, cur.value) }) : v > 0 ? t('jc.w.owed', { n: money(v, cur.value) }) : t('jc.b.even')
 const showMoney = computed(() => !!mine.value && !mine.value.owner && (mine.value.due !== 0 || mine.value.unconfirmed > 0
-  || mine.value.kinds.includes('advance') || mine.value.kinds.includes('expense')))
+  || mine.value.kinds.includes('advance') || mine.value.kinds.includes('expense') || mine.value.kinds.includes('purchase')))
 const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + money(Math.abs(v), cur.value)
 
 // ---- a new request, or one sent back put right ----
@@ -153,6 +167,8 @@ const swap = ref<SwapInput>({ mode: 'swap', shift_id: 0, with_id: 0, to: 0 })
 const overtime = ref<OvertimeAsk>({ day: '', start: '', end: '', pay: 'comp' })
 const advance = ref<AdvanceAsk>({ amount: 0, repay: 'cash', per_month: 0, by_day: '' })
 const receipts = ref<ReceiptDraft[]>([])
+const purchase = ref<PurchaseAsk>({ amount: 0, how: 'advance', vendor: '' })
+const resign = ref<ResignAsk>({ last_day: '' })
 const blankReceipt = (): ReceiptDraft => ({ amount: 0, day: mine.value?.today ?? '', vendor: '', category: 'food', file: null, url: '', photo: false })
 const title = ref(''), body = ref('')
 async function newOne() {
@@ -168,6 +184,8 @@ async function start(k: RqKind) {
   if (k === 'overtime') overtime.value = { day: mine.value?.today ?? '', start: '', end: '', pay: 'comp' }
   if (k === 'advance') advance.value = { amount: 0, repay: 'cash', per_month: 0, by_day: '' }
   if (k === 'expense') receipts.value = [blankReceipt()]
+  if (k === 'purchase') purchase.value = { amount: 0, how: 'advance', vendor: '' }
+  if (k === 'resign') resign.value = { last_day: mine.value?.today ?? '' }
   view.value = 'form'
 }
 async function edit() {
@@ -183,6 +201,8 @@ async function edit() {
   if (r.advance) advance.value = { ...r.advance }
   if (r.kind === 'expense') receipts.value = (r.receipts ?? []).map(x => ({ id: x.id, amount: x.amount, day: x.day, vendor: x.vendor, category: x.category,
     file: null, url: '', photo: x.photo }))
+  if (r.purchase) purchase.value = { amount: r.purchase.budget, how: r.purchase.how, vendor: r.purchase.vendor }
+  if (r.resign) resign.value = { last_day: r.resign.last_day }
   view.value = 'form'
 }
 const preview = (a: LeaveAsk) => get<RequestLeave>(`/work/leave-preview?branch=${bid}&lang=${locale.value}&type=${a.type_id}&unit=${a.unit}&from=${a.from}&to=${a.to}&half=${a.half}&start=${a.start}&end=${a.end}`)
@@ -192,17 +212,20 @@ const canSend = computed(() => kind.value === 'leave' ? !!leave.value.type_id &&
   : kind.value === 'overtime' ? !!overtime.value.day && !!overtime.value.start && !!overtime.value.end
   : kind.value === 'advance' ? advance.value.amount > 0 && (advance.value.repay !== 'payroll' || (advance.value.per_month > 0 && advance.value.per_month <= advance.value.amount))
   : kind.value === 'expense' ? receipts.value.length > 0 && receipts.value.every(x => x.amount > 0 && !!x.day && (!!x.file || !!x.photo))
+  : kind.value === 'purchase' ? !!title.value.trim() && purchase.value.amount > 0
+  : kind.value === 'resign' ? !!resign.value.last_day
   : !!title.value.trim())
 async function send() {
   const input = { branch_id: bid, kind: kind.value, title: title.value, body: body.value,
     leave: kind.value === 'leave' ? leave.value : undefined, punch: kind.value === 'punch' ? punch.value : undefined,
     swap: kind.value === 'swap' ? swap.value : undefined, overtime: kind.value === 'overtime' ? overtime.value : undefined,
     advance: kind.value === 'advance' ? advance.value : undefined,
+    purchase: kind.value === 'purchase' ? purchase.value : undefined, resign: kind.value === 'resign' ? resign.value : undefined,
     expense: kind.value === 'expense' ? { receipts: receipts.value.map(x => ({ id: x.id ?? 0, amount: x.amount, day: x.day, vendor: x.vendor, category: x.category })) } : undefined }
   busy.value = true; error.value = ''
   try {
     const r = editing.value ? await put<StaffRequest>(`/work/requests/${editing.value}`, input) : await post<StaffRequest>('/work/requests', input)
-    if (kind.value === 'expense') await sendReceipts(r)
+    if (kind.value === 'expense') await sendReceipts(r, receipts.value)
     await load(); await openOne(r.id); back.value = 'list'
     if (failed.value) error.value = t('jc.w.photos_failed', { n: failed.value })
   } catch (e) { error.value = rqError(e, mine.value?.currency) }
@@ -211,19 +234,37 @@ async function send() {
 // the receipts' photos go up once the claim is there: a receipt kept keeps
 // its id; the new ones are the claim's new ids, in the order they were sent
 const failed = ref(0)
-async function sendReceipts(r: StaffRequest) {
+async function sendReceipts(r: StaffRequest, list: ReceiptDraft[]) {
   failed.value = 0
-  const kept = new Set(receipts.value.filter(x => x.id).map(x => x.id!))
+  const kept = new Set(list.filter(x => x.id).map(x => x.id!))
   const fresh = (r.receipts ?? []).filter(x => !kept.has(x.id)).map(x => x.id).sort((a, b) => a - b)
   let i = 0
-  for (const x of receipts.value) {
+  for (const x of list) {
     const rid = x.id ?? fresh[i++]
     if (!x.file || !rid) continue
     try { await sendFile(`/work/requests/${r.id}/receipts/${rid}/photo`, 'staff_receipt', x.file) } catch { failed.value++ }
   }
-  for (const x of receipts.value) if (x.url) URL.revokeObjectURL(x.url)
+  for (const x of list) if (x.url) URL.revokeObjectURL(x.url)
 }
-const who = computed(() => kind.value !== 'advance' && mine.value?.approvers.length ? mine.value.approvers.join('、') : t('rq.w.the_owner'))
+// handing in a purchase (§7.3): the receipts kept, their photos, then
+// settled — or, the store paying the supplier, "到了"
+const buyReceipts = ref<ReceiptDraft[]>([])
+const buyOk = computed(() => one.value?.purchase?.how === 'supplier' || (buyReceipts.value.every(x => x.amount > 0 && !!x.day && (!!x.file || !!x.photo))
+  && (buyReceipts.value.length > 0 || one.value?.purchase?.how === 'advance')))
+const buyTotal = computed(() => buyReceipts.value.reduce((s, x) => s + (x.amount || 0), 0))
+function settleBuy() {
+  const r = one.value
+  if (!r?.purchase) return
+  if (r.purchase.how === 'supplier') { if (confirm(t('jc.c.w.came_confirm'))) void act(() => post(`/work/requests/${r.id}/settle`)); return }
+  if (!buyReceipts.value.length && !confirm(t('jc.c.w.none_confirm'))) return
+  void act(async () => {
+    const saved = await put<StaffRequest>(`/work/requests/${r.id}/receipts`, { receipts: buyReceipts.value.map(x => ({ id: x.id ?? 0, amount: x.amount, day: x.day, vendor: x.vendor, category: x.category })) })
+    await sendReceipts(saved, buyReceipts.value)
+    if (failed.value) throw new Error(t('jc.w.photos_failed', { n: failed.value }))
+    await post(`/work/requests/${r.id}/settle`)
+  })
+}
+const who = computed(() => kind.value !== 'advance' && kind.value !== 'resign' && mine.value?.approvers.length ? mine.value.approvers.join('、') : t('rq.w.the_owner'))
 const typeOf = (id: number) => balances.value.find(b => b.type.id === id)
 const leftLine = computed(() => {
   const a = balances.value.find(b => b.type.code === 'annual' && b.left !== null)
@@ -242,7 +283,8 @@ onMounted(loadBalances)
       🏖️ {{ t('rq.w.on_leave', { name: leaveName(mine.on_leave.type_code, mine.on_leave.type_name), day: dayText(mine.on_leave.last) }) }}</button>
     <button class="row between wr-row" data-testid="rq-mine" @click="view = 'list'; filter = goingN ? 'going' : 'all'">
       <span>{{ t('rq.w.mine') }}</span>
-      <span class="muted"><span v-if="returnedN" class="wr-dot"></span>{{ returnedN ? t('rq.w.n_returned', { n: returnedN }) : mine?.open ? t('rq.w.n_open', { n: mine.open }) : leftLine || t('rq.w.none') }}
+      <span class="muted"><span v-if="returnedN || buyN" class="wr-dot"></span>{{ returnedN ? t('rq.w.n_returned', { n: returnedN }) : buyN ? t('jc.c.w.n_buy', { n: buyN })
+        : mine?.open ? t('rq.w.n_open', { n: mine.open }) : leftLine || t('rq.w.none') }}
         <span class="rtl-flip">›</span></span>
     </button>
     <button v-if="showMoney && mine" class="row between wr-row" data-testid="rq-ledger" @click="openLedger">
@@ -315,6 +357,8 @@ onMounted(loadBalances)
           <OvertimeForm v-else-if="kind === 'overtime'" v-model="overtime" :today="mine.today" />
           <AdvanceForm v-else-if="kind === 'advance'" v-model="advance" :currency="cur" :today="mine.today" :owed="mine.due < 0 ? -mine.due : null" :cap="mine.advance_cap" />
           <ExpenseForm v-else-if="kind === 'expense'" v-model="receipts" :currency="cur" :today="mine.today" />
+          <PurchaseForm v-else-if="kind === 'purchase'" v-model="purchase" v-model:title="title" :currency="cur" />
+          <ResignForm v-else-if="kind === 'resign'" v-model="resign" :today="mine.today" :due="mine.due" :currency="cur" />
           <label v-else class="wr-l">{{ t('rq.f.title') }}<input v-model="title" maxlength="60" data-testid="rq-title" :placeholder="t('rq.f.title_ph')" /></label>
           <label class="wr-l">{{ t(kind === 'other' ? 'rq.f.body_other' : 'rq.f.body') }}
             <textarea v-model="body" rows="3" maxlength="1000" data-testid="rq-body" :placeholder="t(kind === 'leave' ? 'rq.f.body_ph' : 'rq.f.body_ph2')"></textarea></label>
@@ -326,6 +370,16 @@ onMounted(loadBalances)
         <!-- one request -->
         <template v-else-if="view === 'one' && one">
           <RequestBody :r="one" side="work" :busy="busy" @answer="answerMoney" @shoot="shootReceipt" />
+          <div v-if="one.mine && one.purchase?.can_settle" class="wr-buy stack" data-testid="rq-buy">
+            <b>{{ t(one.purchase.how === 'supplier' ? 'jc.c.w.came_h' : 'jc.c.w.hand_in_h') }}</b>
+            <template v-if="one.purchase.how !== 'supplier'">
+              <ExpenseForm v-model="buyReceipts" :currency="cur" :today="mine?.today ?? ''" bare />
+              <p v-if="buyTotal > one.purchase.line" class="small bad" data-testid="rq-buy-over">{{ t('jc.c.w.over', { n: money(one.purchase.line, cur) }) }}</p>
+            </template>
+            <p v-else class="small muted">{{ t('jc.c.w.came_hint') }}</p>
+            <button class="btn primary block" :disabled="busy || !buyOk" data-testid="rq-buy-settle" @click="settleBuy">
+              {{ t(one.purchase.how === 'supplier' ? 'jc.c.w.came' : buyReceipts.length ? 'jc.c.w.hand_in' : 'jc.c.w.none') }}</button>
+          </div>
           <div v-if="one.can_answer" class="row wr-answer" data-testid="rq-answer">
             <button class="btn primary" :disabled="busy" data-testid="rq-answer-yes" @click="answer(one.id, true)">{{ t('rq.w.ask_yes') }}</button>
             <button class="btn" :disabled="busy" data-testid="rq-answer-no" @click="answer(one.id, false)">{{ t('rq.w.ask_no') }}</button>
@@ -402,7 +456,7 @@ onMounted(loadBalances)
 .wr-l input, .wr-l textarea { color: var(--ink); }
 .wr-times { gap: 10px; } .wr-times > * { flex: 1; }
 .wr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.wr-revoke { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #fffaf3; }
+.wr-revoke, .wr-buy { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #fffaf3; }
 .wr-note { gap: 8px; } .wr-note input { flex: 1; min-width: 0; }
 .wr-ask { display: grid; gap: 6px; border: 1px solid #f3cf8f; background: #fff7e6; border-radius: 10px; padding: 8px 12px; }
 .wr-ask-t { border: 0; background: none; font: inherit; text-align: start; cursor: pointer; color: inherit; padding: 0; }

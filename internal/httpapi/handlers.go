@@ -1103,7 +1103,9 @@ func (s *Server) deleteStaff(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := s.App.DeleteStaff(c, bid, id, currentUser(c)); err != nil {
+	// money still between them and the store: only when the remover says
+	// so, written down as their leaving (docs/STAFF_REQUEST_DESIGN.md §7.7)
+	if err := s.App.DeleteStaffWith(c, bid, id, currentUser(c), c.Query("unsettled") == "1", time.Now()); err != nil {
 		fail(c, err)
 		return
 	}

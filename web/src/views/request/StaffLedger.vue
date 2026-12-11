@@ -7,7 +7,7 @@
 import { onMounted, ref } from 'vue'
 import { get, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
-import { rqError, rqTitle, type LedgerLine, type LedgerOfPerson, type StaffLedger, type StaffMove, type StaffRequest } from '../../requests'
+import { rqError, rqTitle, type LedgerLine, type LedgerOfPerson, type StaffLedger, type StaffMove, type StaffRequest, type SupplierPay } from '../../requests'
 import PaySheet from './PaySheet.vue'
 import './moneyStrings'
 
@@ -30,9 +30,9 @@ onMounted(async () => { await load(); if (props.user) await pick({ user_id: prop
 // paying an open request, what the store owes, or taking back what they owe
 const paying = ref<{ mode: 'pay' | 'receive'; max: number; requestId?: number } | null>(null)
 const payOpen = (r: StaffRequest) => { paying.value = { mode: 'pay', max: r.money?.may_pay ?? 0, requestId: r.id } }
-async function paid(x: StaffMove) {
+async function paid(x: StaffMove | SupplierPay) {
   paying.value = null
-  notice.value = t(x.kind === 'receive' ? 'jc.p.done_receive' : 'jc.p.done_pay', { n: m(x.amount) })
+  notice.value = t('kind' in x && x.kind === 'receive' ? 'jc.p.done_receive' : 'jc.p.done_pay', { n: m(x.amount) })
   emit('changed')
   await load(); if (one.value) await pick(one.value)
 }
@@ -64,7 +64,8 @@ const moveState = (x: StaffMove) => x.cancelled_at ? 'cancelled' : x.kind === 'r
             <thead><tr><th>{{ t('jc.l.person') }}</th><th class="num">{{ t('jc.l.due') }}</th><th class="num">{{ t('jc.l.to_pay') }}</th><th class="num">{{ t('jc.l.unconfirmed') }}</th></tr></thead>
             <tbody>
               <tr v-for="l in book.lines" :key="l.user_id" :class="{ picked: one?.user_id === l.user_id }" :data-person="l.name" @click="pick(l)">
-                <td><b>{{ l.name }}</b><div class="small muted">{{ l.gone ? t('jc.l.gone') : t('role.' + l.role) }}</div></td>
+                <td><b>{{ l.name }}</b><div v-if="l.gone && l.due !== 0" class="small bad" data-testid="ledger-gone">{{ t('jc.l.gone_unsettled') }}</div>
+                  <div v-else class="small muted">{{ l.gone ? t('jc.l.gone') : t('role.' + l.role) }}</div></td>
                 <td class="num" :class="{ bad: l.due < 0, ok: l.due > 0 }" data-testid="ledger-due">{{ signed(l.due) }}</td>
                 <td class="num">{{ l.to_pay ? m(l.to_pay) : '—' }}</td>
                 <td class="num">{{ l.unconfirmed ? m(l.unconfirmed) : '—' }}<div v-if="l.disputed" class="small bad">{{ t('jc.l.disputed_n', { n: l.disputed }) }}</div></td>
@@ -96,6 +97,7 @@ const moveState = (x: StaffMove) => x.cancelled_at ? 'cancelled' : x.kind === 'r
             <span class="grow"><b :class="{ strike: x.cancelled_at }">{{ t('jc.move.' + x.kind) }} {{ m(x.amount) }}</b> · {{ t('jc.way.' + x.way) }}<template v-if="x.request_no"> · {{ x.request_no }}</template>
               <span class="muted"> · {{ x.by }} {{ whenText(x.at) }}</span></span>
             <span v-if="moveState(x)" class="ox-pill" :class="{ ok: moveState(x) === 'got', bad: moveState(x) === 'disputed', warn: moveState(x) === 'waiting', plain: moveState(x) === 'cancelled' }">{{ t('jc.b.' + moveState(x)) }}</span>
+            <span v-if="x.stale && moveState(x) === 'waiting'" class="small bad" data-testid="ledger-stale">{{ t('jc.b.stale') }}</span>
             <button v-if="book.can_pay && x.kind !== 'receive' && !x.received_at && !x.cancelled_at" class="btn link small" :disabled="busy" data-testid="ledger-cancel" @click="cancel(x)">{{ t('jc.b.cancel') }}</button>
           </div>
           <p v-if="!one.moves.length" class="small muted">{{ t('jc.b.no_moves') }}</p>
