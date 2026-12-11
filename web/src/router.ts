@@ -240,7 +240,7 @@ export const router = createRouter({
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
         // the store's stock (docs/INVENTORY_DESIGN.md §5)
         { path: 'stock', component: () => import('./views/stock/StockView.vue'), props: { tab: 'home' } },
-        { path: 'stock/:tab(receive|count|waste|moves|settings)', component: () => import('./views/stock/StockView.vue'), props: true },
+        { path: 'stock/:tab(receive|buy|count|waste|moves|settings)', component: () => import('./views/stock/StockView.vue'), props: true },
         // staff requests (docs/STAFF_REQUEST_DESIGN.md §10)
         { path: 'requests', component: () => import('./views/request/RequestView.vue') },
         // the rota (docs/STAFF_REQUEST_DESIGN.md §6.2)

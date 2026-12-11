@@ -214,6 +214,32 @@ func seedStock(ctx context.Context, a *app.App, bid int64, tpls map[string]int64
 		line(sugar, 3000, 30000), line(cupM, 500, 140000), line(cupL, 500, 160000), line(lid, 1000, 90000),
 		line(straw, 1000, 30000), line(takeBag, 1000, 15000)}}, "seed", sys)
 	must(err)
+
+	// two suppliers (§9.1): the dairy paid by the month, delivering Tuesdays,
+	// Thursdays and Saturdays; the dry goods paid on the spot, every day
+	box1, bag1, pack1 := unitOf(ctx, a, milk), unitOf(ctx, a, raw), unitOf(ctx, a, cupM)
+	_, err = a.SaveSupplier(ctx, bid, 0, app.SupplierInput{Name: "马尼拉乳业", Contact: "Ana", Phone: "+639171234567", Chat: "whatsapp",
+		ChatID: "+639171234567", Lang: "en", Terms: "month", TermsDays: 30, DeliverDays: 1<<2 | 1<<4 | 1<<6, OrderBefore: "16:00",
+		MinAmount: 300000, Items: []app.SupplierItemInput{
+			{StockItemID: milk, Code: "FM-1L", Name: "Fresh milk 1L", UnitID: &box1, Main: true},
+			{StockItemID: syrup, Code: "FS-1L", Name: "Fructose syrup 1L", UnitID: i64p(unitOf(ctx, a, syrup)), Main: true}}}, sys)
+	must(err)
+	_, err = a.SaveSupplier(ctx, bid, 0, app.SupplierInput{Name: "鸿发干货", Phone: "+639181234567", Chat: "wechat", ChatID: "hongfa88",
+		Terms: "cash", OrderBefore: "16:00", Items: []app.SupplierItemInput{
+			{StockItemID: raw, Name: "生珍珠 1kg", UnitID: &bag1, Main: true},
+			{StockItemID: sugar, Name: "黑糖 1kg", UnitID: i64p(unitOf(ctx, a, sugar)), Main: true},
+			{StockItemID: cupM, UnitID: &pack1, Main: true},
+			{StockItemID: cupL, UnitID: i64p(unitOf(ctx, a, cupL)), Main: true},
+			{StockItemID: lid, UnitID: i64p(unitOf(ctx, a, lid)), Main: true},
+			{StockItemID: straw, UnitID: i64p(unitOf(ctx, a, straw)), Main: true}}}, sys)
+	must(err)
+}
+
+// unitOf is a stock item's buying unit.
+func unitOf(ctx context.Context, a *app.App, stockItem int64) int64 {
+	var id int64
+	must(a.DB.QueryRow(ctx, `SELECT id FROM stock_units WHERE stock_item_id=$1 ORDER BY buy_default DESC, id LIMIT 1`, stockItem).Scan(&id))
+	return id
 }
 
 func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string, full bool) {
@@ -397,3 +423,5 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 		must(err)
 	}
 }
+
+func i64p(v int64) *int64 { return &v }
