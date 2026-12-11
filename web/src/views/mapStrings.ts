@@ -41,6 +41,7 @@ extend({
   'mz.snap_hint': ['靠近已有区域的顶点或边线时自动吸上去，两个区域就贴在一起，不留缝。按住 Alt 临时关闭。', 'Near a corner or border of another area the point snaps onto it, so the two share a border. Hold Alt to turn it off.'],
   'mz.snapped_vertex': ['已吸附到“{name}”的顶点', 'Snapped to a corner of "{name}"'], 'mz.snapped_edge': ['已吸附到“{name}”的边线', 'Snapped to the border of "{name}"'],
   'mz.crossing': ['边线自己交叉了（红色的两条边），请调整后再继续。', 'The outline crosses itself (red edges). Fix it to continue.'],
+  'mz.staff_money': ['店铺位置换到别的国家会换币种。员工的借款、报销、采购还有没结清的，请先在“员工 → 申请审批”里结清再改。', 'Moving the store to another country changes its currency. Some staff borrowing, claims or purchases are not settled yet: settle them under Staff → Requests first.'],
   'mz.too_far': ['有顶点离店铺超过 30 公里，请检查是不是点错了。', 'A corner is more than 30 km from the store.'],
   'mz.need3': ['至少要 3 个点', 'At least 3 points are needed'],
   'mz.radius': ['半径（公里）', 'Radius (km)'], 'mz.generate': ['生成', 'Generate'],

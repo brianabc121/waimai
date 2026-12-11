@@ -9,10 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Bills (docs/COUPON_DESIGN.md §8, §9): every delivery and pickup order of a
-// period with what each discount took off, the sums per kind of discount, and
-// the monthly statements of what the platform owes a store for its coupons.
-// Days are the store's own days.
+// Bills (docs/COUPON_DESIGN.md §8, §9): every delivery, pickup and service
+// order of a period with what each discount took off, the sums per kind of
+// discount, and the monthly statements of what the platform owes a store for
+// its coupons. Days are the store's own days; a service order counts on the
+// day it was booked for.
 
 const billMaxDays = 366
 
@@ -30,6 +31,8 @@ type BillOrder struct {
 	BrandID        int64          `json:"brand_id"`
 	PublicNo       string         `json:"public_no"`
 	CreatedAt      time.Time      `json:"created_at"`
+	At             time.Time      `json:"at"`   // when it counts: placed, a service order's booked time
+	Kind           string         `json:"kind"` // goods, service, parcel
 	ServiceType    string         `json:"service_type"`
 	State          string         `json:"state"`
 	Food           int64          `json:"food"` // the dishes at full price
@@ -69,7 +72,23 @@ type BillList struct {
 	Shown    int         `json:"shown"` // rows are cut at 2000
 }
 
-const billState = `CASE WHEN o.fulfillment_status IN ('delivered','picked_up') THEN 'completed'
+// orderDoneSQL is "the order is completed": goods and parcels delivered or
+// picked up, a service order paid at the end (service_status 'done', which
+// sets completed_at). Bills, the platform's monthly statements and its
+// coupon figures all count by it, so a service booked in the mall with a
+// platform coupon is paid back like a goods order (codex review 08d6ec0 H04,
+// N2; docs/ORDER_KIND_DESIGN.md §8.4).
+const orderDoneSQL = `(o.fulfillment_status IN ('delivered','picked_up') OR o.service_status = 'done')`
+
+// billKindsSQL: the orders on a bill — delivery, pickup and parcels, and
+// service orders (visit, home); eat-in has none of the coupons it is about.
+const billKindsSQL = `o.service_type IN ('delivery','pickup','visit','home')`
+
+// billAtSQL is when an order counts on the bill: placed, or for a service
+// order the time it was booked for (the day it happens, K6).
+const billAtSQL = `(CASE WHEN o.kind = 'service' THEN o.starts_at ELSE o.created_at END)`
+
+const billState = `CASE WHEN ` + orderDoneSQL + ` THEN 'completed'
 	WHEN o.acceptance_status IN ('rejected','cancelled') THEN 'cancelled'
 	WHEN o.fulfillment_status = 'delivery_failed' THEN 'failed' ELSE 'open' END`
 
@@ -112,13 +131,13 @@ func (a *App) Bills(ctx context.Context, branchID int64, brands []int64, from, t
 	default:
 		return nil, ErrValidation("unknown filter")
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.public_no, o.created_at, o.service_type, `+billState+`,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.public_no, o.created_at, `+billAtSQL+`, o.kind, o.service_type, `+billState+`,
 			o.subtotal, o.delivery_fee, o.total, o.platform_subsidy
 		FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.branch_id = $1 AND o.service_type IN ('delivery','pickup')
-			AND (o.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+		WHERE o.branch_id = $1 AND `+billKindsSQL+`
+			AND (`+billAtSQL+` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`+cond+`
-		ORDER BY o.created_at DESC, o.id DESC`, branchID, from, to, brands)
+		ORDER BY `+billAtSQL+` DESC, o.id DESC`, branchID, from, to, brands)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +147,7 @@ func (a *App) Bills(ctx context.Context, branchID int64, brands []int64, from, t
 	for rows.Next() {
 		var o BillOrder
 		var total, subsidy int64
-		if err := rows.Scan(&o.ID, &o.BrandID, &o.PublicNo, &o.CreatedAt, &o.ServiceType, &o.State, &o.Food, &o.DeliveryFee,
+		if err := rows.Scan(&o.ID, &o.BrandID, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.State, &o.Food, &o.DeliveryFee,
 			&total, &subsidy); err != nil {
 			rows.Close()
 			return nil, err
@@ -253,6 +272,20 @@ type BillSummary struct {
 	} `json:"repurchase"`
 	Days        []BillDay    `json:"days"`
 	Settlements []Settlement `json:"settlements"`
+	// ByKind is the completed orders by kind of order — goods, service,
+	// parcel, those there are — adding up to the totals above
+	// (docs/ORDER_KIND_DESIGN.md §8.4: the two kinds apart).
+	ByKind []BillOrderKind `json:"by_kind"`
+}
+
+// BillOrderKind is one kind of order's part of a bill.
+type BillOrderKind struct {
+	Kind     string `json:"kind"`
+	Orders   int    `json:"orders"`
+	Food     int64  `json:"food"`
+	Discount int64  `json:"discount"` // the store's and the platform's
+	Paid     int64  `json:"paid"`
+	Takings  int64  `json:"takings"`
 }
 
 var billKinds = []string{"promotion", "dish_promotion", CouponStoreFree, CouponStoreThreshold, CouponStoreDelivery, CouponPlatformFree}
@@ -267,11 +300,11 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 	if err != nil {
 		return nil, err
 	}
-	s := &BillSummary{From: from, To: to, Currency: b.Currency, Kinds: []BillKind{}, Days: []BillDay{}}
-	in := `o.branch_id = $1 AND o.service_type IN ('delivery','pickup')
-		AND (o.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+	s := &BillSummary{From: from, To: to, Currency: b.Currency, Kinds: []BillKind{}, Days: []BillDay{}, ByKind: []BillOrderKind{}}
+	in := `o.branch_id = $1 AND ` + billKindsSQL + `
+		AND (` + billAtSQL + ` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
 		AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`
-	done := ` AND o.fulfillment_status IN ('delivered','picked_up')`
+	done := ` AND ` + orderDoneSQL
 	err = a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`),
 			count(*) FILTER (WHERE o.acceptance_status IN ('rejected','cancelled')),
 			COALESCE(sum(o.subtotal) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
@@ -341,7 +374,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 		return nil, err
 	}
 
-	rows, err = a.DB.Query(ctx, `SELECT to_char((o.created_at AT TIME ZONE b.timezone)::date, 'YYYY-MM-DD'), count(*),
+	rows, err = a.DB.Query(ctx, `SELECT to_char((`+billAtSQL+` AT TIME ZONE b.timezone)::date, 'YYYY-MM-DD'), count(*),
 			sum(o.subtotal), sum(o.discount), sum(o.total), sum(o.total + o.platform_subsidy)
 		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+in+done+` GROUP BY 1 ORDER BY 1`, branchID, from, to, brands)
 	if err != nil {
@@ -357,6 +390,20 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT o.kind, count(*), sum(o.subtotal), sum(o.merchant_discount + o.platform_subsidy),
+			sum(o.total), sum(o.total + o.platform_subsidy)
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+in+done+`
+		GROUP BY o.kind ORDER BY array_position(ARRAY['goods','service','parcel'], o.kind)`, []any{branchID, from, to, brands},
+		func(r pgx.Rows) error {
+			var k BillOrderKind
+			if err := r.Scan(&k.Kind, &k.Orders, &k.Food, &k.Discount, &k.Paid, &k.Takings); err != nil {
+				return err
+			}
+			s.ByKind = append(s.ByKind, k)
+			return nil
+		}); err != nil {
 		return nil, err
 	}
 	s.Settlements, err = listSettlements(ctx, a.DB, `s.branch_id=$1`, branchID)
@@ -418,7 +465,7 @@ func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 		SELECT b.id, date_trunc('month', o.completed_at AT TIME ZONE b.timezone)::date AS month, o.currency,
 			count(*), sum(o.platform_subsidy)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform' AND o.fulfillment_status IN ('delivered','picked_up')
+		WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform' AND `+orderDoneSQL+`
 			AND o.completed_at >= now() - make_interval(days => 31 * ($1 + 1))
 			AND (o.completed_at AT TIME ZONE b.timezone) >= date_trunc('month', now() AT TIME ZONE b.timezone) - make_interval(months => $1)
 			AND (o.completed_at AT TIME ZONE b.timezone) < date_trunc('month', now() AT TIME ZONE b.timezone)
@@ -442,11 +489,11 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64) ([]BillO
 	} else if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.created_at, o.service_type, o.subtotal, o.delivery_fee,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.created_at, o.completed_at, o.kind, o.service_type, o.subtotal, o.delivery_fee,
 			o.total, o.platform_subsidy
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE o.branch_id=$1 AND o.currency=$3 AND o.platform_subsidy > 0 AND o.order_type <> 'platform'
-			AND o.fulfillment_status IN ('delivered','picked_up')
+			AND `+orderDoneSQL+`
 			AND (o.completed_at AT TIME ZONE b.timezone) >= $2::date
 			AND (o.completed_at AT TIME ZONE b.timezone) < ($2::date + interval '1 month')
 		ORDER BY o.completed_at`, bid, month, cur)
@@ -457,7 +504,7 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64) ([]BillO
 	out := []BillOrder{}
 	for rows.Next() {
 		o := BillOrder{State: "completed", Discounts: []BillDiscount{}}
-		if err := rows.Scan(&o.ID, &o.PublicNo, &o.CreatedAt, &o.ServiceType, &o.Food, &o.DeliveryFee, &o.Paid,
+		if err := rows.Scan(&o.ID, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.Food, &o.DeliveryFee, &o.Paid,
 			&o.PlatformFree); err != nil {
 			return nil, err
 		}
@@ -539,9 +586,9 @@ func (a *App) StoreBills(ctx context.Context, from, to string) ([]StoreBill, err
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, b.slug, o.currency, count(*), sum(o.subtotal), sum(o.merchant_discount),
 			sum(o.platform_subsidy), sum(o.total)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.service_type IN ('delivery','pickup') AND o.fulfillment_status IN ('delivered','picked_up')
-			AND o.created_at >= $1::date - interval '1 day' AND o.created_at < $2::date + interval '2 days'
-			AND (o.created_at AT TIME ZONE b.timezone)::date BETWEEN $1::date AND $2::date
+		WHERE `+billKindsSQL+` AND `+orderDoneSQL+`
+			AND `+billAtSQL+` >= $1::date - interval '1 day' AND `+billAtSQL+` < $2::date + interval '2 days'
+			AND (`+billAtSQL+` AT TIME ZONE b.timezone)::date BETWEEN $1::date AND $2::date
 		GROUP BY b.id, b.name, b.slug, o.currency ORDER BY sum(o.total) DESC`, from, to)
 	if err != nil {
 		return nil, err

@@ -461,6 +461,15 @@ func TestPricingCheckSamples(t *testing.T) {
 		// order's money stays as it is).
 		{"S53 G9 瑜伽团课一个名额", Input{Lines: []Line{{Key: "yoga", Amount: 45000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
 			want{tax: 4821, total: 45000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{4821}}},
+		// S63 (codex review 08d6ec0 H04): a cut booked in the mall, tax 12% included, a platform coupon
+		// after tax. Ken 450.00: tax 450.00 × 12/112 = 48.214 → 48.21, less 50.00: 400.00. Mia 380.00:
+		// tax 380.00 × 12/112 = 40.714 → 40.71, less 30.00: 350.00. The statement is 50.00 + 30.00.
+		{"S63 服务订单用平台券 Ken", Input{Lines: []Line{{Key: "cut", Amount: 45000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "platform_free", Stage: StagePlatform, Amount: 5000}}},
+			want{tax: 4821, platform: 5000, total: 40000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{4821}}},
+		{"S63 服务订单用平台券 Mia", Input{Lines: []Line{{Key: "cut", Amount: 38000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "platform_free", Stage: StagePlatform, Amount: 3000}}},
+			want{tax: 4071, platform: 3000, total: 35000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{4071}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

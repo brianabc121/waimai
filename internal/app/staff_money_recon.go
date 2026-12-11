@@ -361,5 +361,32 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 		}); err != nil {
 		return nil, err
 	}
+	// W44 money paid against a request is in the request's own money, and a
+	// person's money at a store is in one currency at a time: the store's
+	// money does not change while any of it is open (codex review 08d6ec0 H05)
+	if err := rowsEach(ctx, q, `SELECT m.id, m.request_id, m.currency, r.currency FROM staff_money_moves m
+		JOIN staff_requests r ON r.id = m.request_id WHERE m.currency <> r.currency`, nil, func(r pgx.Rows) error {
+		var move, req int64
+		var cur, want string
+		if err := r.Scan(&move, &req, &cur, &want); err != nil {
+			return err
+		}
+		fail("W44 payment %d in %s against request %d in %s", move, cur, req, want)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT branch_id, staff_user_id, string_agg(currency, ',' ORDER BY currency) FROM wallet_accounts
+		WHERE kind = 'staff_due' AND balance <> 0 GROUP BY 1, 2 HAVING count(*) > 1`, nil, func(r pgx.Rows) error {
+		var branch, user int64
+		var curs string
+		if err := r.Scan(&branch, &user, &curs); err != nil {
+			return err
+		}
+		fail("W44 store %d person %d owes or is owed in more than one money: %s", branch, user, curs)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	return bad, nil
 }
