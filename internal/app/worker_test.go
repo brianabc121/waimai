@@ -41,6 +41,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE rota_shifts SET announced_at=now() WHERE open AND announced_at IS NULL`)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE staff_requests SET status='withdrawn' WHERE status='peer'`)
+	noErr(t, err)
 	// stores other tests left with stock on would tell of what sold out by their stock
 	_, err = a.DB.Exec(ctx, `UPDATE inventory_settings SET enabled=false WHERE enabled`)
 	noErr(t, err)
@@ -120,12 +121,18 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 		t.Fatalf("heartbeat: %+v", me)
 	}
 
-	// cleanup is not due again on the next tick, the others are
+	// cleanup is not due again on the next tick, the others are, and the
+	// message sent is not sent again. (Not "the jobs task ran none": the first
+	// tick's later tasks may queue work for what other tests left, by the real
+	// clock, which failed this test on five runs of 2026-12-11.)
 	w.Tick(ctx)
 	st, err = a.WorkerStatus(ctx)
 	noErr(t, err)
-	if c, j := find(st, "cleanup"), find(st, "jobs"); c.Runs != 1 || j.Runs != 2 || j.LastCount != 0 {
+	if c, j := find(st, "cleanup"), find(st, "jobs"); c.Runs != 1 || j.Runs != 2 || !j.OK {
 		t.Fatalf("second tick: cleanup %+v jobs %+v", c, j)
+	}
+	if n := len(fake.forPhone(phone)); n != 1 {
+		t.Fatalf("the second tick sent the message again: sent %d", n)
 	}
 
 	// a failing task is reported until it succeeds again
