@@ -5,7 +5,10 @@
 // and a photo of the delivery note; or a receipt corrected (更正) as it
 // really was. The key of one form goes with every try, so a slow network
 // never takes the goods in twice. On the workbench no amount shows: a
-// price left empty against an order is the order's.
+// price left empty against an order is the order's. Taking goods in without
+// an order, a photo of the delivery note can be read into the lines (§9.3,
+// when the platform turned it on): a draft to check, each line keeping its
+// name on the note, remembered against the stock item once taken in.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
@@ -13,6 +16,7 @@ import { finePrice, qtyNum, scanned, stockError, toMilli, type StockDoc, type St
 import { leftOf, supplierName, type Supplier } from '../../stockBuy'
 import StockPhotos from './StockPhotos.vue'
 import '../../stockExpiry'
+import { type InvoiceResult } from '../../stockTools'
 
 const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null }>()
 const emit = defineEmits<{ close: []; done: [StockDoc] }>()
@@ -23,6 +27,9 @@ interface Line {
   order_line?: number; ordered?: string; orig?: number; origUnit?: number; rejected: string; sub: boolean
   // kept by its expiry (§13): the date on the goods, or the day they were made
   expires: string; byMade: boolean
+  // read off the delivery note: its name there, how its stock item was found,
+  // the unit written there and whether the unit chosen is surely it
+  invoice?: string; match?: string; unitText?: string; unitSure?: boolean
 }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '', amount: '', byAmount: false, rejected: '', sub: false,
   expires: '', byMade: false })
@@ -55,7 +62,7 @@ function fill() {
       ...blank(), stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: qtyNum(l.unit_qty), order_line: l.order_line,
       orig: l.sub_for ?? l.stock_item_id, origUnit: l.unit_id ?? 0, sub: !!l.sub_for, rejected: l.rejected ? qtyNum(Math.round(l.rejected * l.unit_qty / (l.qty || 1))) : '',
       price: l.price != null ? priceText(l.price) : '', amount: l.price == null && l.amount != null ? String(l.amount / 100) : '',
-      byAmount: l.price == null && l.amount != null, expires: l.expires_on ?? '',
+      byAmount: l.price == null && l.amount != null, expires: l.expires_on ?? '', invoice: l.invoice_name || undefined,
     }))
   }
   if (!f.lines.length) f.lines.push(blank())
@@ -98,6 +105,40 @@ function unsub(l: Line) {
 }
 const subName = (l: Line) => l.sub && l.orig && l.orig !== l.stock_item_id ? itemOf(l.orig)?.name ?? '' : ''
 
+// 拍送货单识别 (§9.3): goods in without an order; the last photo taken is read
+const canRead = computed(() => !!props.overview.invoice_read && !props.order && !props.fix)
+const reading = ref(false)
+const readMsg = ref('')
+const readBad = ref(false)
+const noteTotal = ref<number | null>(null)
+async function readNote() {
+  const photo = f.photos[f.photos.length - 1]
+  if (!photo || reading.value) return
+  reading.value = true; readMsg.value = ''; readBad.value = false; error.value = ''
+  try {
+    const r = await post<InvoiceResult>(`${props.base}/stock/invoice-read`, { photo_id: photo, supplier_id: f.supplier_id || null })
+    if (r.failed) { readBad.value = true; readMsg.value = t('kc.iv.f.' + r.failed); return }
+    if (!r.read || r.read.kind !== 'invoice') { readBad.value = true; readMsg.value = t('kc.iv.k.' + (r.read?.kind ?? 'unreadable')); return }
+    const kept = f.lines.filter(l => l.stock_item_id && (Number(l.qty) > 0 || l.price))
+    f.lines = [...kept, ...r.lines.map(x => ({
+      ...blank(), stock_item_id: x.stock_item_id, unit_id: x.unit_id ?? 0, qty: x.unit_qty ? qtyNum(x.unit_qty) : '', price: priceText(x.price),
+      invoice: x.name, match: x.match, unitText: x.unit_text, unitSure: x.unit_sure,
+    }))]
+    if (!f.lines.length) f.lines.push(blank())
+    if (!f.supplier_id && r.supplier_id) f.supplier_id = r.supplier_id
+    else if (!f.supplier_id && !f.supplier && r.read.supplier) f.supplier = r.read.supplier.slice(0, 60)
+    noteTotal.value = r.total
+    readMsg.value = t('kc.iv.done', { n: r.lines.length }) + ' · ' + t('kc.iv.left', { n: r.left })
+  } catch (e) { readBad.value = true; readMsg.value = stockError(e) } finally { reading.value = false }
+}
+// the note's total against the lines (and the fees)
+const totalCheck = computed(() => {
+  if (noteTotal.value == null || !showTotal.value) return ''
+  return noteTotal.value === total.value ? t('kc.iv.total_ok', { amount: money(noteTotal.value, props.cur) })
+    : t('kc.iv.total_off', { amount: money(noteTotal.value, props.cur), sum: money(total.value, props.cur) })
+})
+const unitWarn = (l: Line) => !!(l.invoice && l.stock_item_id && l.unitText && !l.unitSure)
+
 // 扫条码 (§5.5): a code jumps to its line, one more of its unit; a new
 // line when there is none
 const code = ref('')
@@ -135,7 +176,8 @@ async function save() {
     note: f.note, fee: toMinor(f.fee), photo_ids: f.photos,
     lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(l.qty), price: toMinor(l.price),
       amount: l.byAmount ? toMinor(l.amount) : null, order_line: l.order_line ?? null, rejected: toMilli(l.rejected),
-      expires_on: itemOf(l.stock_item_id)?.expiry && !l.byMade ? l.expires : '', made_on: itemOf(l.stock_item_id)?.expiry && l.byMade ? l.expires : '' })),
+      expires_on: itemOf(l.stock_item_id)?.expiry && !l.byMade ? l.expires : '', made_on: itemOf(l.stock_item_id)?.expiry && l.byMade ? l.expires : '',
+      invoice_name: l.invoice ?? '' })),
   }
   try {
     const url = props.fix ? `${props.base}/stock/receipts/${props.fix.id}/correct` : `${props.base}/stock/receipts`
@@ -152,6 +194,16 @@ async function save() {
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad" data-testid="receive-error">{{ error }}</div>
         <p v-if="fix" class="small muted">{{ t('kc.b.r.fix_hint') }}</p>
+        <section v-if="canRead" class="ivbox" data-testid="invoice-box">
+          <b>📄 {{ t('kc.iv.title') }}</b>
+          <p class="small muted">{{ t('kc.iv.hint') }}</p>
+          <StockPhotos v-model="f.photos" :base="base" :label="t('kc.b.r.photos')" @error="e => error = e" @busy="b => shooting = b" />
+          <div class="row ivgo">
+            <button type="button" class="btn primary small" :disabled="!f.photos.length || reading || shooting" data-testid="invoice-read" @click="readNote">
+              {{ reading ? t('kc.iv.reading') : f.photos.length > 1 ? t('kc.iv.read_last') : t('kc.iv.read') }}</button>
+            <span v-if="readMsg" class="small" :class="readBad ? 'bad-text' : 'muted'" data-testid="invoice-msg">{{ readMsg }}</span>
+          </div>
+        </section>
         <div class="grid2">
           <label v-if="!order" class="field"><span>{{ t('kc.rc.supplier') }}</span>
             <select v-model="f.supplier_id" data-testid="receive-supplier-pick">
@@ -166,6 +218,12 @@ async function save() {
             @keydown.enter.prevent="scan" />
           <small v-if="scanNote" class="muted" data-testid="receive-scan-note">{{ scanNote }}</small></label>
         <div v-for="(l, i) in f.lines" :key="i" class="rline" :class="{ ord: l.order_line }" data-testid="receive-line" :data-order-line="l.order_line">
+          <div v-if="l.invoice" class="ivline small" data-testid="receive-invoice">
+            <span v-if="!l.stock_item_id" class="ox-pill warn">{{ t('kc.iv.pick', { name: l.invoice }) }}</span>
+            <template v-else><span class="muted">{{ t('kc.iv.on_note', { name: l.invoice }) }}</span>
+              <span v-if="l.match" class="ox-pill info">{{ t('kc.iv.m.' + l.match) }}</span></template>
+            <span v-if="unitWarn(l)" class="ox-pill warn" data-testid="receive-unit-check">{{ t('kc.iv.unit_check', { unit: l.unitText ?? '' }) }}</span>
+          </div>
           <div v-if="l.order_line" class="ohead small">
             <span v-if="l.ordered" class="muted">{{ t('kc.b.o.col.ordered') }} {{ l.ordered }}</span>
             <span v-if="short(l)" class="ox-pill warn" data-testid="receive-short">{{ short(l) }}</span>
@@ -202,8 +260,10 @@ async function save() {
         </div>
         <label class="field fee"><span>{{ t('kc.b.r.fee') }}</span>
           <input v-model="f.fee" type="number" min="0" step="0.01" data-testid="receive-fee" /></label>
-        <StockPhotos v-model="f.photos" :base="base" :label="t('kc.b.r.photos')" @error="e => error = e" @busy="b => shooting = b" />
+        <StockPhotos v-if="!canRead" v-model="f.photos" :base="base" :label="t('kc.b.r.photos')" @error="e => error = e" @busy="b => shooting = b" />
         <b v-if="showTotal" class="total" data-testid="receive-total">{{ t('kc.rc.total', { amount: money(total, cur) }) }}</b>
+        <span v-if="totalCheck" class="small total" :class="noteTotal === total ? 'muted' : 'bad-text'" data-testid="invoice-total">{{ totalCheck }}</span>
+        <p v-if="f.lines.some(l => l.invoice)" class="small muted">{{ t('kc.iv.remember') }}</p>
       </div>
       <div class="sheet-foot row">
         <button type="button" class="btn grow" @click="emit('close')">{{ t('cancel') }}</button>
@@ -219,7 +279,12 @@ async function save() {
 .grid2 .field select + input { margin-top: 6px; }
 .rline { display: grid; grid-template-columns: minmax(0, 2fr) 80px 80px 90px 100px auto; gap: 6px; align-items: center; }
 .rline.ord { border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
-.rline .hint, .rline .ohead, .rline .exp { grid-column: 1 / -1; }
+.rline .hint, .rline .ohead, .rline .exp, .rline .ivline { grid-column: 1 / -1; }
+.ivline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ivbox { border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+.ivbox p { margin: 0; }
+.ivgo { gap: 10px; align-items: center; flex-wrap: wrap; }
+.bad-text { color: var(--brand); }
 .rline .exp { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rline .exp select, .rline .exp input { width: auto; }
 .rline .hint { margin-top: -2px; }

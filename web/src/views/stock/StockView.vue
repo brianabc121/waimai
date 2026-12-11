@@ -12,6 +12,7 @@ import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, 
 import StockItemForm from './StockItemForm.vue'
 import ReceiveForm from './ReceiveForm.vue'
 import OpeningSheet from './OpeningSheet.vue'
+import RecipeSheet from './RecipeSheet.vue'
 import CountRun from './CountRun.vue'
 import CountReview from './CountReview.vue'
 import CountSheetForm from './CountSheetForm.vue'
@@ -20,12 +21,14 @@ import WastePanel from './WastePanel.vue'
 import BuyPanel from './BuyPanel.vue'
 import ReportPanel from './ReportPanel.vue'
 import MakePanel from './MakePanel.vue'
+import TransferPanel from './TransferPanel.vue'
 import { docSupplier, pctUp } from '../../stockBuy'
 import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import '../../officeStrings'
 import '../../stockForce'
+import '../../stockTools'
 
-const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'make' | 'moves' | 'report' | 'settings' }>()
+const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'make' | 'transfer' | 'moves' | 'report' | 'settings' }>()
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
@@ -34,7 +37,11 @@ const router = useRouter()
 const tab = computed(() => props.tab ?? 'home')
 const manage = computed(() => can('inventory.manage'))
 // 进货 (§9) for who may buy
-const TABS = computed(() => ['home', 'receive', ...(can('inventory.purchase') ? ['buy'] : []), 'count', 'waste', 'make', 'moves', ...(manage.value ? ['report'] : []), 'settings'])
+// 调拨 (§12) once the merchant has another store
+const TABS = computed(() => ['home', 'receive', ...(can('inventory.purchase') ? ['buy'] : []), 'count', 'waste', 'make',
+  ...(ov.value?.stores ? ['transfer'] : []), 'moves', ...(manage.value ? ['report'] : []), 'settings'])
+// transfers to take in, requests to answer
+const transferN = computed(() => (ov.value?.counts.transfer_in ?? 0) + (manage.value ? ov.value?.counts.request_in ?? 0 : 0))
 const go = (x: string) => router.push(x === 'home' ? '/merchant/stock' : '/merchant/stock/' + x)
 
 const ov = ref<StockOverview | null>(null)
@@ -108,6 +115,13 @@ async function opened(o: StockOpening) {
   opening.value = false
   notice.value = o.doc ? t('kc.op.done', { no: o.doc.no }) : t('kc.op.done_none')
   await Promise.all([load(), loadDocs()])
+}
+// ---- 配方 Excel (§6, fifth batch): recipes out to a sheet and back ----
+const recipes = ref(false)
+function recipesTaken(n: number) {
+  recipes.value = false
+  notice.value = t('kc.rs.done', { n })
+  load()
 }
 const canUndo = (d: StockDoc) => manage.value && d.status === 'posted' && !!d.undo_until && new Date(d.undo_until).getTime() > Date.now()
 async function undo(d: StockDoc) {
@@ -264,16 +278,18 @@ async function drop(kind: 'categories' | 'places', id: number) {
   <div class="ox warm">
     <div class="page ox-page stockpage" data-testid="stock-page" :data-tab="tab">
       <div class="ox-head">
-        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : t('kc.sub') }}</p></div>
+        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : tab === 'transfer' ? t('kc.tf.sub') : t('kc.sub') }}</p></div>
         <div class="ox-acts">
           <button v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
           <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
+          <button v-if="manage && ov?.settings.enabled && tab === 'home'" class="btn" data-testid="stock-recipes" @click="recipes = true; notice = ''">{{ t('kc.rs.btn') }}</button>
           <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
           <button v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; notice = ''">＋ {{ t('kc.ws.new') }}</button>
         </div>
       </div>
       <nav class="ox-tabs">
-        <button v-for="x in TABS" :key="x" :class="{ on: tab === x }" :data-tab="x" @click="go(x)">{{ t('kc.n.' + x) }}</button>
+        <button v-for="x in TABS" :key="x" :class="{ on: tab === x }" :data-tab="x" @click="go(x)">{{ t('kc.n.' + x) }}<span
+          v-if="x === 'transfer' && transferN" class="tabn" data-testid="stock-transfer-n">{{ transferN }}</span></button>
       </nav>
       <div v-if="error" class="banner bad" data-testid="stock-error">{{ error }}</div>
       <div v-if="notice" class="banner ok" data-testid="stock-notice">{{ notice }}</div>
@@ -294,6 +310,12 @@ async function drop(kind: 'categories' | 'places', id: number) {
           <div v-if="ov.counts.near || ov.counts.expired" class="ox-stat"><span class="l">{{ t('kc.st.near') }}</span><b class="v" :class="{ red: ov.counts.near }" data-testid="stock-near">{{ ov.counts.near ?? 0 }}</b></div>
           <div v-if="ov.counts.near || ov.counts.expired" class="ox-stat"><span class="l">{{ t('kc.st.expired') }}</span><b class="v" :class="{ red: ov.counts.expired }" data-testid="stock-expired">{{ ov.counts.expired ?? 0 }}</b></div>
           <div v-if="ov.amount != null" class="ox-stat"><span class="l">{{ t('kc.st.worth') }}</span><b class="v" data-testid="stock-worth">{{ money(ov.amount, cur) }}</b></div>
+        </div>
+        <div v-if="ov.counts.transfer_in || (manage && ov.counts.request_in)" class="ox-panel transferbox row between" data-testid="stock-transfer-due">
+          <span><span v-if="ov.counts.transfer_in">{{ t('kc.tf.to_take', { n: ov.counts.transfer_in }) }}</span>
+            <span v-if="ov.counts.transfer_in && manage && ov.counts.request_in"> · </span>
+            <span v-if="manage && ov.counts.request_in">{{ t('kc.tf.to_send', { n: ov.counts.request_in }) }}</span></span>
+          <button class="btn small primary" @click="go('transfer')">{{ t('kc.n.transfer') }}</button>
         </div>
         <section v-if="ov.sold_out.length" class="ox-panel soldout" data-testid="stock-soldout">
           <div class="ox-panel-h"><h2>{{ t('kc.so.title') }} <span class="n">{{ ov.sold_out.length }}</span></h2></div>
@@ -469,6 +491,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <!-- moves -->
       <ReportPanel v-else-if="tab === 'report' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" />
       <MakePanel v-else-if="tab === 'make' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" @changed="load" />
+      <TransferPanel v-else-if="tab === 'transfer' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" @changed="load" />
       <template v-else-if="tab === 'moves'">
         <div class="ox-tools">
           <select v-model="kind" data-testid="moves-kind"><option value="">{{ t('kc.mv.all') }}</option>
@@ -571,6 +594,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <ReceiveForm v-if="(receiving || receiveOrder || fixing) && ov" :overview="ov" :base="base" :cur="cur" :order="receiveOrder" :fix="fixing"
         @close="receiving = false; receiveOrder = null; fixing = null" @done="received" />
       <OpeningSheet v-if="opening" :base="base" :cur="cur" @close="opening = false" @done="opened" />
+      <RecipeSheet v-if="recipes" :base="base" @close="recipes = false" @done="s => recipesTaken(s.items)" />
       <CountSheetForm v-if="(sheetEdit || sheetNew) && ov" :base="base" :sheet="sheetEdit" :overview="ov" :people="people" :abc="abc"
         @close="sheetEdit = null; sheetNew = false" @saved="sheetSaved" />
       <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" :prefill="wprefill" @close="wasting = false; wprefill = null" @done="wasted" />
@@ -592,6 +616,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
 .offbox { margin-bottom: 14px; display: grid; gap: 6px; justify-items: start; }
 .offbox p { margin: 0; }
 .soldout, .expiring { margin-bottom: 14px; }
+.transferbox { margin-bottom: 14px; gap: 10px; background: #e8f0fd; }
+.tabn { margin-inline-start: 4px; padding: 0 6px; border-radius: 999px; background: #b3261e; color: #fff; font-size: 11px; }
 .expiring { display: grid; gap: 8px; }
 .soldout ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
 .warnline { color: var(--warn); margin: 8px 0 0; }
