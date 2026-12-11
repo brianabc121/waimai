@@ -12,6 +12,7 @@ import { money, t, toMinor } from '../../i18n'
 import { finePrice, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockOverview } from '../../stock'
 import { leftOf, supplierName, type Supplier } from '../../stockBuy'
 import StockPhotos from './StockPhotos.vue'
+import '../../stockExpiry'
 
 const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null }>()
 const emit = defineEmits<{ close: []; done: [StockDoc] }>()
@@ -20,8 +21,11 @@ interface Line {
   stock_item_id: number; unit_id: number; qty: string; price: string; amount: string; byAmount: boolean
   // against an order: its line, what was ordered, what is refused, whether it came as something else
   order_line?: number; ordered?: string; orig?: number; origUnit?: number; rejected: string; sub: boolean
+  // kept by its expiry (§13): the date on the goods, or the day they were made
+  expires: string; byMade: boolean
 }
-const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '', amount: '', byAmount: false, rejected: '', sub: false })
+const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '', amount: '', byAmount: false, rejected: '', sub: false,
+  expires: '', byMade: false })
 const f = reactive({ supplier: '', supplier_id: 0, note: '', fee: '', photos: [] as number[], lines: [] as Line[] })
 const key = newKey()
 const error = ref('')
@@ -51,7 +55,7 @@ function fill() {
       ...blank(), stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: qtyNum(l.unit_qty), order_line: l.order_line,
       orig: l.sub_for ?? l.stock_item_id, origUnit: l.unit_id ?? 0, sub: !!l.sub_for, rejected: l.rejected ? qtyNum(Math.round(l.rejected * l.unit_qty / (l.qty || 1))) : '',
       price: l.price != null ? priceText(l.price) : '', amount: l.price == null && l.amount != null ? String(l.amount / 100) : '',
-      byAmount: l.price == null && l.amount != null,
+      byAmount: l.price == null && l.amount != null, expires: l.expires_on ?? '',
     }))
   }
   if (!f.lines.length) f.lines.push(blank())
@@ -130,7 +134,8 @@ async function save() {
     supplier_name: f.supplier_id ? '' : f.supplier, supplier_id: f.supplier_id || null, order_id: props.order?.id ?? null,
     note: f.note, fee: toMinor(f.fee), photo_ids: f.photos,
     lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(l.qty), price: toMinor(l.price),
-      amount: l.byAmount ? toMinor(l.amount) : null, order_line: l.order_line ?? null, rejected: toMilli(l.rejected) })),
+      amount: l.byAmount ? toMinor(l.amount) : null, order_line: l.order_line ?? null, rejected: toMilli(l.rejected),
+      expires_on: itemOf(l.stock_item_id)?.expiry && !l.byMade ? l.expires : '', made_on: itemOf(l.stock_item_id)?.expiry && l.byMade ? l.expires : '' })),
   }
   try {
     const url = props.fix ? `${props.base}/stock/receipts/${props.fix.id}/correct` : `${props.base}/stock/receipts`
@@ -183,6 +188,13 @@ async function save() {
           <span v-else></span>
           <label v-if="l.order_line" class="field rej"><span class="small muted">{{ t('kc.b.r.rejected') }}</span>
             <input v-model="l.rejected" type="number" min="0" step="any" data-testid="receive-rejected" /></label>
+          <div v-if="itemOf(l.stock_item_id)?.expiry" class="exp small" data-testid="receive-expiry">
+            <select v-if="itemOf(l.stock_item_id)?.shelf_days != null" v-model="l.byMade" :aria-label="t('kc.ex.expires')">
+              <option :value="false">{{ t('kc.ex.by_expiry') }}</option><option :value="true">{{ t('kc.ex.by_made') }}</option></select>
+            <span v-else>{{ t('kc.ex.expires') }}</span>
+            <input v-model="l.expires" type="date" :aria-label="l.byMade ? t('kc.ex.made') : t('kc.ex.expires')" data-testid="receive-expires" />
+            <span v-if="itemOf(l.stock_item_id)?.shelf_days != null && !l.expires" class="muted">{{ t('kc.ex.auto', { n: itemOf(l.stock_item_id)!.shelf_days! }) }}</span>
+          </div>
           <small v-if="last(l)" class="muted hint">{{ t('kc.rc.last', { price: last(l) }) }}</small>
         </div>
         <div class="row between">
@@ -207,7 +219,9 @@ async function save() {
 .grid2 .field select + input { margin-top: 6px; }
 .rline { display: grid; grid-template-columns: minmax(0, 2fr) 80px 80px 90px 100px auto; gap: 6px; align-items: center; }
 .rline.ord { border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
-.rline .hint, .rline .ohead { grid-column: 1 / -1; }
+.rline .hint, .rline .ohead, .rline .exp { grid-column: 1 / -1; }
+.rline .exp { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rline .exp select, .rline .exp input { width: auto; }
 .rline .hint { margin-top: -2px; }
 .ohead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ohead .sub { margin-inline-start: auto; }

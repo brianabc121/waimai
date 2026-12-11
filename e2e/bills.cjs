@@ -64,7 +64,7 @@ try {
   await cust.waitForURL('**/o/**')
   const no = (await cust.locator(tid('order-no')).innerText()).trim()
   // the store finishes it
-  let o = (await ownerApi('GET', `/merchant/branches/${store.branch.id}/orders?scope=active`)).orders.find(x => x.public_no === no)
+  let o = (await ownerApi('GET', `/merchant/branches/${store.branch.id}/orders?scope=active`)).orders.filter(x => x.public_no === no).sort((p, q) => q.id - p.id)[0]
   o = await ownerApi('POST', `/merchant/orders/${o.id}/accept`, { expected_version: o.version })
   for (const it of o.items.filter(i => i.needs_prep)) o = await ownerApi('POST', `/kitchen/items/${it.id}/ready`, {})
   o = await ownerApi('POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
