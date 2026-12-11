@@ -12,7 +12,7 @@
 
 ## 本地运行
 
-需要 Go 1.27.4 以上、Node 22 和一个 PostgreSQL 16。
+需要 Go 1.27.5 以上、Node 22 和一个 PostgreSQL 16。
 
 ```bash
 cp .env.example .env            # 按需修改
