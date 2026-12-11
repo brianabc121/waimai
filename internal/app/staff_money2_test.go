@@ -558,8 +558,11 @@ func TestStaffMoneyReminders(t *testing.T) {
 	f := newRqFixture(t)
 	ctx, a := context.Background(), testApp
 	now := time.Now()
+	// paid back in 3 days: an hour later is still more than a day before it,
+	// also when that hour passes midnight at the store (from 23:00 a by-day 2
+	// days off would be due by tomorrow already)
 	r, err := a.NewRequest(ctx, f.lin, app.RequestInput{BranchID: f.s.branchID, Kind: "advance",
-		Advance: &app.AdvanceAsk{Amount: 50000, Repay: "cash", ByDay: f.day(2)}}, now)
+		Advance: &app.AdvanceAsk{Amount: 50000, Repay: "cash", ByDay: f.day(3)}}, now)
 	noErr(t, err)
 	_, err = a.DecideRequest(ctx, f.owner, f.s.branchID, r.ID, "approve", "", now)
 	noErr(t, err)
