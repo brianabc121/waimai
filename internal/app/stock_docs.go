@@ -135,6 +135,9 @@ type StockOverview struct {
 	// InvoiceRead: a photo of a delivery note can be read into a receipt
 	// (the platform turned it on, §9.3)
 	InvoiceRead bool `json:"invoice_read"`
+	// CanPay: may pay suppliers (进货付款, not on the workbench): a receipt
+	// paid on the spot, a return's money taken back
+	CanPay bool `json:"can_pay"`
 }
 
 type StockSoldOut struct {
@@ -148,7 +151,7 @@ type StockSoldOut struct {
 func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*StockOverview, error) {
 	costs := canCost(u, branchID)
 	out := &StockOverview{Counts: map[string]int{"low": 0, "out": 0, "negative": 0, "near": 0, "expired": 0},
-		SoldOut: []StockSoldOut{}, CanCost: costs, Platforms: []string{}}
+		SoldOut: []StockSoldOut{}, CanCost: costs, Platforms: []string{}, CanPay: mayPaySuppliers(u, branchID)}
 	var err error
 	if out.Settings, err = inventorySettings(ctx, a.DB, branchID); err != nil {
 		return nil, err

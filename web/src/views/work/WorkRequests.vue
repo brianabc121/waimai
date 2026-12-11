@@ -50,7 +50,15 @@ onMounted(async () => {
   if (props.openId) void openOne(props.openId)
   // a push about money paid opens 我的往来 (§7.4)
   else if (new URLSearchParams(location.search).get('ledger') && !props.desk) void openLedger()
+  // 让员工去买 (docs/INVENTORY_DESIGN.md §9.7): the purchase filled in
+  else if (new URLSearchParams(location.search).get('buy') && !props.desk) void startBuy(new URLSearchParams(location.search))
 })
+async function startBuy(q: URLSearchParams) {
+  if (mine.value && !mine.value.kinds.includes('purchase')) return
+  await start('purchase')
+  title.value = (q.get('title') ?? '').slice(0, 60)
+  purchase.value = { amount: Number(q.get('amount')) || 0, how: 'advance', vendor: (q.get('vendor') ?? '').slice(0, 60) }
+}
 watch(() => props.openId, id => { if (id) void openOne(id) })
 
 // ---- the sheets: my requests, a new one, one request ----
