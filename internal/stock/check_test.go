@@ -195,6 +195,47 @@ func TestStockCheckSamples(t *testing.T) {
 		_ = raw
 	})
 
+	t.Run("KC-S6 调拨，路上少了", func(t *testing.T) {
+		// 总店 生珍珠 10,000 g for 1,200.00 (0.12 / g); 5,000 g sent at
+		// the average: 600.00 (KC4), 5,000 g / 600.00 left
+		hq := Level{Qty: g(10000), Amount: 120000, LastAmt: 120000, LastQty: g(10000)}
+		hq, sent := Out(hq, g(5000))
+		if sent != 60000 || hq.Qty != g(5000) || hq.Amount != 60000 {
+			t.Fatalf("sent %d, %+v", sent, hq)
+		}
+		// BGC 店 took in 4,800 g: 600.00 × 4,800 ÷ 5,000 = 576.00; lost on
+		// the way 200 g, 24.00: 600.00 = 576.00 + 24.00 (KC10)
+		got := MulDiv(sent, g(4800), g(5000))
+		if got != 57600 || sent-got != 2400 {
+			t.Fatalf("taken in %d, lost %d", got, sent-got)
+		}
+		// BGC 店 had 2,000 g / 260.00: 6,800 g / 836.00, the last price
+		// 576.00 for 4,800 g (0.12 / g), the average 836.00 ÷ 6,800 = 0.1229
+		bgc := Level{Qty: g(2000), Amount: 26000, LastAmt: 26000, LastQty: g(2000)}
+		bgc, adj := In(bgc, g(4800), got, true)
+		if adj != 0 || bgc != (Level{Qty: g(6800), Amount: 83600, LastAmt: 57600, LastQty: g(4800)}) {
+			t.Fatalf("BGC 店 adj %d, %+v", adj, bgc)
+		}
+		if _, one := Out(bgc, g(1000)); one != 12294 {
+			t.Fatalf("1,000 g at the average %d", one)
+		}
+		// BGC 店 at −100 g instead (sold at the last price 0.13: −13.00):
+		// 4,700 g should be worth 4,700 × 0.12 = 564.00, −13.00 + 576.00 =
+		// 563.00, 成本补差 +1.00 (KC5)
+		neg := Level{Qty: g(-100), Amount: -1300, LastAmt: 26000, LastQty: g(2000)}
+		neg, adj = In(neg, g(4800), got, true)
+		if adj != 100 || neg.Qty != g(4700) || neg.Amount != 56400 {
+			t.Fatalf("on −100 g: adj %d, %+v", adj, neg)
+		}
+		// 总店 sends 1,000 g more (120.00) and calls it back before it is
+		// taken in: back at what it went out at, the last price as it was
+		hq2, out := Out(hq, g(1000))
+		hq2, adj = In(hq2, g(1000), out, false)
+		if out != 12000 || adj != 0 || hq2 != hq {
+			t.Fatalf("called back: %d, adj %d, %+v", out, adj, hq2)
+		}
+	})
+
 	t.Run("KC-S16 更正入库单：价格录错、数量录错", func(t *testing.T) {
 		// 鲜奶 RK 10 盒 × ₱95 = 950.00, sold 4,000 ml at 380.00; the price
 		// was ₱98: back out at 950.00 (−4,000 at the last price 0.095 is
