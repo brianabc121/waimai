@@ -76,7 +76,7 @@ step(`the owner makes "${name}" (code ${code}), no slow mode, with a notice`)
 const deskOrder = async (no) => {
   for (const scope of ['active', 'history']) {
     const l = await api(owner, 'GET', `/merchant/branches/${bid}/orders?scope=${scope}`)
-    const o = l.orders.find(x => x.public_no === no)
+    const o = l.orders.filter(x => x.public_no === no).sort((p, q) => q.id - p.id)[0]
     if (o) return o
   }
   throw new Error(`order ${no} is not on the desk`)
