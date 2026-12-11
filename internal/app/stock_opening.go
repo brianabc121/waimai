@@ -272,7 +272,7 @@ func (a *App) ImportStockOpening(ctx context.Context, u *User, branchID int64, c
 			}
 		}
 		if len(dl) > 0 {
-			if docID, err = postDoc(ctx, tx, branchID, "opening", "", "", key, dl, actor); err != nil {
+			if docID, _, err = postDoc(ctx, tx, branchID, docHead{kind: "opening", key: key}, dl, actor); err != nil {
 				return err
 			}
 		}

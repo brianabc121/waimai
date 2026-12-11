@@ -71,6 +71,8 @@ const pages: [string, string[]][] = [
   ['/merchant/training/preview', ['training.manage']],
   ['/merchant/checklists', ['checklist.view', 'checklist.manage']],
   // stock (docs/INVENTORY_DESIGN.md §16): the settings tab shows to everyone who sees stock, changes need inventory.manage
+  // 进货 (§9): suppliers, orders, returns and what is owed
+  ['/merchant/stock/buy', ['inventory.purchase']],
   ['/merchant/stock', ['inventory.daily', 'inventory.manage']],
   ['/merchant/requests', ['request.approve', 'discipline.manage']],
   ['/merchant/rota', ['rota.manage']],
