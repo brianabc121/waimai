@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -126,5 +127,84 @@ func TestDisciplineOverHTTP(t *testing.T) {
 	}
 	if box := mgr.want(200, "", "GET", base+"/staff-actions?kind=warning", nil); len(box["items"].([]any)) != 1 {
 		t.Fatalf("box: %v", box)
+	}
+}
+
+// Fines and bonuses over HTTP (docs/STAFF_REQUEST_DESIGN.md §8.3, §8.4):
+// the manager's bonus waits for the owner, then is paid against; a fine
+// lessened on review and handed in; the platform turns fines' money off
+// for a country.
+func TestDisciplineMoneyOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code='KH' WHERE id=$1`, f.branchID); err != nil {
+		t.Fatal(err)
+	}
+	owner := login(t, f.owner)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	mgrName, linName := uniq("m"), uniq("l")
+	owner.want(200, "", "POST", base+"/staff", map[string]any{"username": mgrName, "password": "password1", "display_name": "老王", "role": "manager"})
+	linID := owner.want(200, "", "POST", base+"/staff", map[string]any{"username": linName, "password": "password1", "display_name": "小林",
+		"role": "staff"})["id"]
+	mgr, lin := login(t, mgrName), login(t, linName)
+	rule := owner.want(200, "", "POST", base+"/store-rules", map[string]any{"rules": []map[string]any{{"cat": "cash", "body": "收钱当面点清"}}})["ids"].([]any)[0]
+
+	// the manager's bonus: waits, hidden from 小林; the owner confirms; paid
+	b := mgr.want(200, "", "POST", base+"/staff-actions", map[string]any{"kind": "reward", "level": "bonus", "user_id": linID,
+		"facts": "顶班", "amount": 10000, "how": "cash", "send": true})
+	if b["state"] != "confirm" || b["no"] != "JL-0001" {
+		t.Fatalf("bonus: %v", b)
+	}
+	lin.want(404, "NOT_FOUND", "GET", fmt.Sprintf("/work/actions/%v", b["id"]), nil)
+	if box := owner.want(200, "", "GET", base+"/staff-actions", nil); box["review"] != 1.0 || box["decides_money"] != true {
+		t.Fatalf("the owner's box: %v", box)
+	}
+	mgr.want(409, "INVALID_STATE", "POST", fmt.Sprintf("%s/staff-actions/%v/confirm", base, b["id"]), map[string]any{"ok": true})
+	if v := owner.want(200, "", "POST", fmt.Sprintf("%s/staff-actions/%v/confirm", base, b["id"]), map[string]any{"ok": true}); v["state"] != "effective" ||
+		v["can_pay"] != true {
+		t.Fatalf("confirmed: %v", v)
+	}
+	pay := map[string]any{"action_id": b["id"], "amount": 10000, "way": "cash"}
+	mgr.want(200, "", "POST", base+"/staff-money/pay", pay, "Idempotency-Key", "dm-h1")
+	mgr.want(409, "PAY_TOO_MUCH", "POST", base+"/staff-money/pay", pay, "Idempotency-Key", "dm-h2")
+
+	// a fine: explained, lessened, handed in
+	fn := owner.want(200, "", "POST", base+"/staff-actions", map[string]any{"kind": "fine", "level": "fine", "user_id": linID, "rule_id": rule,
+		"facts": "少收 50", "amount": 5000, "how": "cash", "send": true})
+	if fn["state"] != "explaining" || fn["no"] != "FK-0001" {
+		t.Fatalf("fine: %v", fn)
+	}
+	lin.want(200, "", "POST", fmt.Sprintf("/work/actions/%v/explain", fn["id"]), map[string]any{"text": "找错钱了"})
+	v := owner.want(200, "", "POST", fmt.Sprintf("%s/staff-actions/%v/review", base, fn["id"]), map[string]any{"result": "lessen",
+		"note": "第一次", "amount": 3000})
+	if v["state"] != "effective" || v["amount"] != 3000.0 || v["from_amount"] != 5000.0 || v["can_collect"] != true {
+		t.Fatalf("lessened: %v", v)
+	}
+	mgr.want(200, "", "POST", base+"/staff-money/receive", map[string]any{"action_id": fn["id"], "amount": 3000, "way": "cash"},
+		"Idempotency-Key", "dm-h3")
+	if my := lin.want(200, "", "GET", fmt.Sprintf("/work/actions?branch=%d", f.branchID), nil); len(my["items"].([]any)) != 2 {
+		t.Fatalf("mine: %v", my)
+	}
+
+	// the platform: by country; not for the store's people
+	admin := adminClient(t)
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/discipline-countries", nil)
+	admin.want(200, "", "PUT", "/admin/discipline-countries/kh", map[string]any{"fine_money": false, "law_note": "柬埔寨劳动法不许扣工资罚款"})
+	t.Cleanup(func() {
+		admin.want(200, "", "PUT", "/admin/discipline-countries/KH", map[string]any{"fine_money": true})
+	})
+	found := false
+	for _, c := range admin.want(200, "", "GET", "/admin/discipline-countries", nil)["countries"].([]any) {
+		if c := c.(map[string]any); c["country"] == "KH" && c["fine_money"] == false {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("KH not listed")
+	}
+	owner.want(422, "FINE_NO_MONEY", "POST", base+"/staff-actions", map[string]any{"kind": "fine", "level": "fine", "user_id": linID,
+		"rule_id": rule, "facts": "x", "amount": 1000, "how": "cash", "send": true})
+	if box := owner.want(200, "", "GET", base+"/staff-actions", nil); box["law"].(map[string]any)["fine_money"] != false {
+		t.Fatalf("the law: %v", box["law"])
 	}
 }

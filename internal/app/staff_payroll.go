@@ -39,11 +39,15 @@ type PayrollLine struct {
 	Name   string `json:"name"`
 	Role   string `json:"role"`
 	Gone   bool   `json:"gone"`
-	// Deduct: what the borrowings agreed to come off the pay this month, no
-	// more than they owe now; WithPay: what goes with the pay (bonuses come
-	// in the fourth batch)
+	// Deduct: what the borrowings agreed to come off the pay this month and
+	// the month's fines to come off it, less the month's bonuses to go with
+	// it, no more than they owe now; WithPay: the other way round, no more
+	// than the store owes them (§7.6, §8.3, §8.4)
 	Deduct  int64 `json:"deduct"`
 	WithPay int64 `json:"with_pay"`
+	// the month's fines off the pay and bonuses with it, in effect
+	Fines   int64 `json:"fines"`
+	Bonuses int64 `json:"bonuses"`
 	// the account at the month's end and now (+ the store owes them)
 	MonthEnd int64 `json:"month_end"`
 	Due      int64 `json:"due"`
@@ -138,7 +142,7 @@ func (a *App) PayrollSheetOf(ctx context.Context, u *User, branchID int64, month
 		if err := r.Scan(&x.UserID, &x.Name, &x.Role, &x.Gone, &x.Due, &x.MonthEnd, &plan, &lid, &ld, &lw, &lnote, &lby, &lat); err != nil {
 			return err
 		}
-		x.Deduct = min(plan, max(0, -x.Due))
+		x.Deduct = plan
 		if lid != nil {
 			x.Settled = &PayrollSettled{ID: *lid, Deduct: *ld, WithPay: *lw, Note: *lnote, By: *lby, At: *lat}
 			out.Settled++
@@ -189,8 +193,19 @@ func (a *App) PayrollSheetOf(ctx context.Context, u *User, branchID int64, month
 	if err != nil {
 		return nil, err
 	}
+	money, err := moneyMonth(ctx, a.DB, branchID, start, end)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out.Lines {
 		x := &out.Lines[i]
+		m := money[x.UserID]
+		x.Fines, x.Bonuses = m[0], m[1]
+		if net := x.Deduct + x.Fines - x.Bonuses; net >= 0 {
+			x.Deduct, x.WithPay = min(net, max(0, -x.Due)), 0
+		} else {
+			x.Deduct, x.WithPay = 0, min(-net, max(0, x.Due))
+		}
 		if w := worked[x.UserID]; w != nil {
 			x.Days, x.Hours = w.days, round2(w.minutes/60)
 		}

@@ -42,6 +42,11 @@ type Supplier struct {
 	NextDelivery string         `json:"next_delivery,omitempty"`
 	Due          *int64         `json:"due,omitempty"`
 	Items        []SupplierItem `json:"items"`
+	// what of it falls due within 3 days or is late, and the first day
+	// anything owed falls due (with 进货付款)
+	DueSoon int64  `json:"due_soon,omitempty"`
+	DueLate int64  `json:"due_late,omitempty"`
+	DueOn   string `json:"due_on,omitempty"`
 }
 
 // SupplierItem is a stock item a supplier supplies. LastPrice is what the
@@ -181,6 +186,26 @@ func (a *App) Suppliers(ctx context.Context, u *User, branchID int64, archived b
 				}
 			}
 			out[i].Due = &d
+			if d <= 0 {
+				continue
+			}
+			bills, err := openBills(ctx, a.DB, branchID, &out[i], d, b.location(), now)
+			if err != nil {
+				return nil, err
+			}
+			for _, bl := range bills {
+				if bl.Open == 0 {
+					continue
+				}
+				if out[i].DueOn == "" {
+					out[i].DueOn = bl.DueOn
+				}
+				if bl.Late {
+					out[i].DueLate += bl.Open
+				} else if bl.Soon {
+					out[i].DueSoon += bl.Open
+				}
+			}
 		}
 	}
 	return out, nil

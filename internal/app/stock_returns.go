@@ -35,6 +35,9 @@ type ReturnInput struct {
 	Note       string            `json:"note"`
 	PhotoIDs   []int64           `json:"photo_ids"`
 	Lines      []ReturnLineInput `json:"lines"`
+	// the supplier gave the money back there and then (a supplier paid on
+	// the spot): into the drawer or by transfer, at most what it then owes
+	Refund *ReceiptPay `json:"refund"` // amount 0: all the supplier takes off
 }
 
 // PostReturn returns goods to a supplier. The same idempotency key gives
@@ -173,6 +176,26 @@ func (a *App) PostReturn(ctx context.Context, u *User, branchID int64, in Return
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE stock_docs SET journal_id=$2 WHERE id=$1`, docID, jid); err != nil {
+				return err
+			}
+		}
+		// the money back now (现结): all of what the supplier takes off
+		// unless less is given
+		if in.Refund != nil && in.Refund.Amount == 0 && in.Refund.Way != "" {
+			in.Refund.Amount = bill
+		}
+		if in.Refund != nil && in.Refund.Amount > 0 {
+			if !mayPaySuppliers(u, branchID) {
+				return errNoPurchasePerm
+			}
+			var rk *string
+			if key != nil {
+				k := *key + ":refund"
+				rk = &k
+			}
+			doc := docID
+			if _, err := supplierMoveTx(ctx, tx, u, branchID, SupplierMoveInput{SupplierID: s.ID, Kind: "refund", Amount: in.Refund.Amount,
+				Way: in.Refund.Way, Ref: in.Refund.Ref}, &doc, rk, actor); err != nil {
 				return err
 			}
 		}

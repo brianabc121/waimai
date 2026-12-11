@@ -8,12 +8,16 @@
 // price left empty against an order is the order's. Taking goods in without
 // an order, a photo of the delivery note can be read into the lines (§9.3,
 // when the platform turned it on): a draft to check, each line keeping its
-// name on the note, remembered against the stock item once taken in.
+// name on the note, remembered against the stock item once taken in. A
+// supplier paid on the spot (现结) is paid here too, from the drawer, by
+// transfer or by the owner (§9.5); what a staff purchase bought is taken in
+// with it (一并入库, §9.7): no supplier, nothing owed, the money stays with
+// the staff accounts.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
 import { finePrice, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockOverview } from '../../stock'
-import { leftOf, supplierName, type Supplier } from '../../stockBuy'
+import { leftOf, PAY_WAYS, supplierName, type PayWay, type StaffPurchase, type Supplier } from '../../stockBuy'
 import StockPhotos from './StockPhotos.vue'
 import '../../stockExpiry'
 import { type InvoiceResult } from '../../stockTools'
@@ -33,7 +37,9 @@ interface Line {
 }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '', amount: '', byAmount: false, rejected: '', sub: false,
   expires: '', byMade: false })
-const f = reactive({ supplier: '', supplier_id: 0, note: '', fee: '', photos: [] as number[], lines: [] as Line[] })
+// supplier_id −1: a staff purchase (request_id)
+const f = reactive({ supplier: '', supplier_id: 0, request_id: 0, note: '', fee: '', photos: [] as number[], lines: [] as Line[] })
+const pay = reactive({ on: false, way: 'cash' as PayWay, amount: '', ref: '' })
 const key = newKey()
 const error = ref('')
 const busy = ref(false)
@@ -68,9 +74,22 @@ function fill() {
   if (!f.lines.length) f.lines.push(blank())
 }
 fill()
+const purchases = ref<StaffPurchase[]>([])
 onMounted(async () => {
   try { suppliers.value = (await get<{ suppliers: Supplier[] }>(`${props.base}/stock/suppliers`)).suppliers } catch { /* free text only */ }
+  if (!props.order && !props.fix) {
+    try { purchases.value = (await get<{ purchases: StaffPurchase[] }>(`${props.base}/stock/staff-purchases`)).purchases } catch { /* none */ }
+  }
+  if (props.order) pay.on = picked.value?.terms === 'cash'
 })
+// paid on the spot: who may pay, a supplier picked, not a correction; on for
+// a supplier paid on the spot (现结)
+const canPay = computed(() => !!props.overview.can_pay && !props.work && !props.fix && (f.supplier_id > 0 || !!props.order?.supplier_id))
+const picked = computed(() => suppliers.value.find(s => s.id === (f.supplier_id > 0 ? f.supplier_id : props.order?.supplier_id)))
+function supplierPicked() {
+  pay.on = picked.value?.terms === 'cash'
+  if (f.supplier_id === -1 && purchases.value.length === 1) f.request_id = purchases.value[0].id
+}
 const supName = computed(() => supplierName(suppliers.value.find(s => s.id === f.supplier_id) ?? (props.order ? { name: props.order.supplier_name, market: props.order.market } : null)))
 
 function pick(l: Line) {
@@ -170,9 +189,12 @@ async function scan() {
 async function save() {
   const lines = f.lines.filter(l => l.stock_item_id && (Number(l.qty) > 0 || (l.order_line && Number(l.rejected) > 0)))
   if (!lines.length) { error.value = t('kc.rc.need_line'); return }
+  if (f.supplier_id === -1 && !f.request_id) { error.value = t('kc.b.r.from_buy'); return }
   error.value = ''; busy.value = true
+  const paid = canPay.value && pay.on ? { way: pay.way, amount: pay.amount === '' ? total.value : toMinor(pay.amount), ref: pay.way === 'bank' ? pay.ref : '' } : null
   const body = {
-    supplier_name: f.supplier_id ? '' : f.supplier, supplier_id: f.supplier_id || null, order_id: props.order?.id ?? null,
+    supplier_name: f.supplier_id ? '' : f.supplier, supplier_id: f.supplier_id > 0 ? f.supplier_id : null, order_id: props.order?.id ?? null,
+    staff_request_id: f.supplier_id === -1 ? f.request_id : null, pay: paid,
     note: f.note, fee: toMinor(f.fee), photo_ids: f.photos,
     lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(l.qty), price: toMinor(l.price),
       amount: l.byAmount ? toMinor(l.amount) : null, order_line: l.order_line ?? null, rejected: toMilli(l.rejected),
@@ -206,9 +228,14 @@ async function save() {
         </section>
         <div class="grid2">
           <label v-if="!order" class="field"><span>{{ t('kc.rc.supplier') }}</span>
-            <select v-model="f.supplier_id" data-testid="receive-supplier-pick">
+            <select v-model="f.supplier_id" data-testid="receive-supplier-pick" :disabled="!!fix?.staff_request_id" @change="supplierPicked">
               <option :value="0">{{ t('kc.b.r.other') }}</option>
-              <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option></select>
+              <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option>
+              <option v-if="purchases.length" :value="-1">{{ t('kc.b.r.from_buy') }}</option></select>
+            <select v-if="f.supplier_id === -1" v-model="f.request_id" data-testid="receive-purchase">
+              <option :value="0" disabled>{{ t('kc.b.r.from_buy') }}</option>
+              <option v-for="p in purchases" :key="p.id" :value="p.id">{{ p.no }} {{ p.title }} · {{ p.name }}</option></select>
+            <small v-if="f.supplier_id === -1" class="muted">{{ t('kc.b.r.buy_hint') }}</small>
             <input v-if="!f.supplier_id" v-model="f.supplier" maxlength="60" :placeholder="t('kc.rc.supplier_ph')" data-testid="receive-supplier" /></label>
           <div v-else class="field"><span>{{ t('kc.rc.supplier') }}</span><b>{{ supName }}</b></div>
           <label class="field"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" data-testid="receive-note" /></label>
@@ -262,6 +289,17 @@ async function save() {
           <input v-model="f.fee" type="number" min="0" step="0.01" data-testid="receive-fee" /></label>
         <StockPhotos v-if="!canRead" v-model="f.photos" :base="base" :label="t('kc.b.r.photos')" @error="e => error = e" @busy="b => shooting = b" />
         <b v-if="showTotal" class="total" data-testid="receive-total">{{ t('kc.rc.total', { amount: money(total, cur) }) }}</b>
+        <section v-if="canPay" class="paybox" data-testid="receive-pay">
+          <label class="check"><input v-model="pay.on" type="checkbox" data-testid="receive-pay-on" /><b>{{ t('kc.b.p.on_spot') }}</b>
+            <span class="small muted">{{ t('kc.b.p.on_spot_hint') }}</span></label>
+          <div v-if="pay.on" class="grid3">
+            <select v-model="pay.way" :aria-label="t('kc.b.p.way')" data-testid="receive-pay-way">
+              <option v-for="w in PAY_WAYS" :key="w" :value="w">{{ t('kc.b.p.w.' + w) }}</option></select>
+            <input v-model="pay.amount" type="number" min="0" step="0.01" :placeholder="(total / 100).toFixed(2)" :aria-label="t('kc.b.p.amount')" data-testid="receive-pay-amount" />
+            <input v-if="pay.way === 'bank'" v-model="pay.ref" maxlength="60" :placeholder="t('kc.b.p.ref')" data-testid="receive-pay-ref" />
+            <small class="muted full">{{ t('kc.b.p.w_hint.' + pay.way) }}</small>
+          </div>
+        </section>
         <span v-if="totalCheck" class="small total" :class="noteTotal === total ? 'muted' : 'bad-text'" data-testid="invoice-total">{{ totalCheck }}</span>
         <p v-if="f.lines.some(l => l.invoice)" class="small muted">{{ t('kc.iv.remember') }}</p>
       </div>
@@ -294,6 +332,10 @@ async function save() {
 .rline .rej input { width: 90px; }
 .fee input { max-width: 160px; }
 .total { justify-self: end; }
+.paybox { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+.paybox .check { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.grid3 .full { grid-column: 1 / -1; }
 .sheet.wide { max-width: 760px; }
 @media (max-width: 640px) {
   .grid2 { grid-template-columns: 1fr; }

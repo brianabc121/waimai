@@ -83,7 +83,7 @@ async function undo(l: PayrollLine) {
           <thead><tr>
             <th>{{ t('jc.l.person') }}</th><th class="num">{{ t('jc.m.worked') }}</th><th class="num">{{ t('jc.m.overtime') }}</th><th class="num">{{ t('jc.m.leave') }}</th>
             <th class="num">{{ t('jc.m.marks') }}</th><th class="num">{{ t('jc.m.month_end') }}</th><th class="num">{{ t('jc.m.due_now') }}</th>
-            <th class="num">{{ t('jc.m.deduct') }}</th><th>{{ t('jc.m.state') }}</th>
+            <th class="num">{{ t('jc.m.fines_bonuses') }}</th><th class="num">{{ t('jc.m.suggest') }}</th><th>{{ t('jc.m.state') }}</th>
           </tr></thead>
           <tbody>
             <tr v-for="l in sheet.lines" :key="l.user_id" :data-person="l.name" :class="{ picked: editing?.user_id === l.user_id }">
@@ -94,14 +94,16 @@ async function undo(l: PayrollLine) {
               <td class="num small">{{ l.late || l.early || l.absent ? `${l.late}/${l.early}/${l.absent}` : '—' }}</td>
               <td class="num" :class="{ bad: l.month_end < 0, ok: l.month_end > 0 }">{{ signed(l.month_end) }}</td>
               <td class="num" :class="{ bad: l.due < 0, ok: l.due > 0 }" data-testid="payroll-due">{{ signed(l.due) }}</td>
-              <td class="num" data-testid="payroll-deduct">{{ l.deduct ? m(l.deduct) : '—' }}</td>
+              <td class="num small" data-testid="payroll-money"><span v-if="l.fines" class="bad">−{{ m(l.fines) }}</span><br v-if="l.fines && l.bonuses" />
+                <span v-if="l.bonuses" class="ok">+{{ m(l.bonuses) }}</span><span v-if="!l.fines && !l.bonuses">—</span></td>
+              <td class="num" data-testid="payroll-deduct" :data-with="l.with_pay">{{ l.deduct ? t('jc.m.took_s', { n: m(l.deduct) }) : l.with_pay ? t('jc.m.gave_s', { n: m(l.with_pay) }) : '—' }}</td>
               <td>
                 <template v-if="l.settled">
                   <span class="ox-pill ok" data-testid="payroll-settled">{{ l.settled.deduct ? t('jc.m.took', { n: m(l.settled.deduct) }) : t('jc.m.gave', { n: m(l.settled.with_pay) }) }}</span>
                   <div class="small muted">{{ l.settled.by }} · {{ whenText(l.settled.at) }}</div>
                   <button v-if="sheet.can_settle" class="btn link small" :disabled="busy" data-testid="payroll-undo" @click="undo(l)">{{ t('jc.m.undo') }}</button>
                 </template>
-                <button v-else-if="sheet.can_settle && (l.deduct > 0 || l.due !== 0)" class="btn small" data-testid="payroll-settle" @click="start(l)">{{ t('jc.m.settle') }}</button>
+                <button v-else-if="sheet.can_settle && (l.deduct > 0 || l.with_pay > 0 || l.due !== 0)" class="btn small" data-testid="payroll-settle" @click="start(l)">{{ t('jc.m.settle') }}</button>
                 <span v-else class="small muted">—</span>
               </td>
             </tr>
@@ -122,10 +124,13 @@ async function undo(l: PayrollLine) {
           <label class="pr-l">{{ t('jc.m.deduct_in') }}
             <span class="pr-amt"><span>{{ currencySymbol(sheet.currency) }}</span>
               <input :value="major(deduct)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="payroll-deduct-in" @input="deduct = minor(val($event))" /></span>
-            <span v-if="editing.deduct" class="small muted">{{ t('jc.m.agreed', { n: m(editing.deduct) }) }}</span></label>
+            <span v-if="editing.deduct" class="small muted">{{ t('jc.m.suggested', { n: m(editing.deduct) }) }}</span></label>
+          <p v-if="editing.fines || editing.bonuses" class="small muted" data-testid="payroll-fb">{{ [editing.fines ? t('jc.m.fines_n', { n: m(editing.fines) }) : '',
+            editing.bonuses ? t('jc.m.bonuses_n', { n: m(editing.bonuses) }) : ''].filter(Boolean).join(' · ') }}</p>
           <label class="pr-l">{{ t('jc.m.with_in') }}
             <span class="pr-amt"><span>{{ currencySymbol(sheet.currency) }}</span>
-              <input :value="major(withPay)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="payroll-with-in" @input="withPay = minor(val($event))" /></span></label>
+              <input :value="major(withPay)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="payroll-with-in" @input="withPay = minor(val($event))" /></span>
+            <span v-if="editing.with_pay" class="small muted">{{ t('jc.m.suggested_with', { n: m(editing.with_pay) }) }}</span></label>
           <label class="pr-l">{{ t('jc.p.note') }}<input v-model="note" maxlength="200" data-testid="payroll-note" /></label>
           <p class="small" :class="{ bad: after < 0 }">{{ t('jc.m.after', { n: signed(after) }) }}</p>
           <p class="small muted">{{ t('jc.m.settle_hint') }}</p>

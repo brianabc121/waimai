@@ -16,14 +16,45 @@ export interface Supplier {
   id: number; name: string; contact: string; phone: string; chat: Chat; chat_id: string; lang: string
   terms: 'cash' | 'month'; terms_days: number; deliver_days: number; order_before: string; min_amount: number; note: string
   market: boolean; archived?: boolean; next_delivery?: string; due?: number; items: SupplierItem[]
+  // what is owed by when (月结): late, due within 3 days, the first open receipt's day
+  due_soon?: number; due_late?: number; due_on?: string
 }
 export interface SuggestLine {
   stock_item_id: number; name: string; unit: string; unit_id: number | null; unit_name: string; unit_qty: number
   book: number; transit: number; target: number; status: string; amount: number | null
 }
 export interface SuggestGroup { supplier: Supplier | null; next_delivery?: string; lines: SuggestLine[]; amount: number | null; short?: boolean }
-export interface SupplierEntry { at: string; kind: string; amount: number; balance: number; doc_id?: number; doc_no?: string; note: string; by: string }
-export interface SupplierBook { supplier: Supplier; due: number; entries: SupplierEntry[] }
+export interface SupplierEntry {
+  at: string; kind: string; amount: number; balance: number; doc_id?: number; doc_no?: string
+  move_id?: number; move_kind?: MoveKind; way?: PayWay; ref?: string; note: string; by: string
+}
+// paying a supplier (third batch, second part): from the drawer, by transfer,
+// or the owner's own money; money given back; a discount
+export type MoveKind = 'pay' | 'refund' | 'discount'
+export type PayWay = 'cash' | 'bank' | 'owner'
+export const PAY_WAYS: PayWay[] = ['cash', 'bank', 'owner']
+export interface SupplierMove {
+  id: number; supplier_id: number; kind: MoveKind; amount: number; currency: string; way: PayWay | ''; ref: string; note: string
+  doc_no?: string; doc_nos: string[]; photos: number[]; by: string; at: string; undone_at?: string; undone_by?: string; may_undo: boolean
+}
+// a receipt not paid off yet: the newest are paid first
+export interface SupplierBill { doc_id: number; no: string; at: string; amount: number; open: number; due_on: string; late: boolean; soon: boolean }
+export interface SupplierBook { supplier: Supplier; due: number; bills: SupplierBill[]; moves: SupplierMove[]; entries: SupplierEntry[] }
+export interface SupplierStatement {
+  supplier: Supplier; from: string; to: string; opening: number; closing: number; entries: SupplierEntry[]
+  bought: number; back: number; off: number; paid: number
+}
+export interface BuyPerson { user_id: number; name: string; role: string }
+export interface StaffPurchase { id: number; no: string; title: string; vendor: string; name: string; at: string }
+// what a book line is: a payment's way shows with it
+export function entryKind(e: SupplierEntry): string {
+  if (e.move_kind) {
+    const k = t('kc.b.d.k.' + e.move_kind)
+    if (e.kind === 'supplier_reverse') return t('kc.b.p.undone_k', { what: k })
+    return e.way ? `${k} · ${t('kc.b.p.w.' + e.way)}` : k
+  }
+  return t('kc.b.d.k.' + e.kind)
+}
 
 // 菜市场 / 零买 has no name of its own
 export const supplierName = (s: { name: string; market?: boolean } | null | undefined) =>
@@ -218,6 +249,91 @@ extend({
   'kc.set.price_hint': ['入库后推送给能看进价的人；设 0 不提醒', 'People who may see costs get a push after the goods are in; 0: no alert'],
   'kc.mv.receive_back': ['入库更正冲回', 'Goods in corrected'],
   'kc.mv.supplier_return': ['退回供应商', 'Sent back to supplier'],
+  // paying suppliers
+  'kc.b.d.k.pay': ['付款', 'Paid'],
+  'kc.b.d.k.refund': ['供应商退钱', 'Money back'],
+  'kc.b.d.k.discount': ['供应商折让', 'Discount'],
+  'kc.b.d.k.supplier_discount': ['供应商折让', 'Discount'],
+  'kc.b.d.k.supplier_pay': ['付款', 'Paid'],
+  'kc.b.d.k.supplier_refund': ['供应商退钱', 'Money back'],
+  'kc.b.p.pay': ['付款', 'Pay'],
+  'kc.b.p.refund': ['供应商退钱', 'Money back'],
+  'kc.b.p.discount': ['折让', 'Discount'],
+  'kc.b.p.statement': ['对账单', 'Statement'],
+  'kc.b.p.title.pay': ['付给 {name}', 'Pay {name}'],
+  'kc.b.p.title.refund': ['{name} 退钱给店里', '{name} gives money back'],
+  'kc.b.p.title.discount': ['{name} 折让', 'Discount from {name}'],
+  'kc.b.p.amount': ['金额', 'Amount'],
+  'kc.b.p.way': ['怎么付', 'How'],
+  'kc.b.p.way_back': ['退到哪', 'Into'],
+  'kc.b.p.w.cash': ['钱箱现金', 'Cash from the drawer'],
+  'kc.b.p.w.bank': ['转账', 'Transfer'],
+  'kc.b.p.w.owner': ['店主自己付', 'The owner’s own money'],
+  'kc.b.p.w_hint.cash': ['进对账页钱箱和交班点钞的应有，按付钱这一刻算日子和班次', 'Counts in the drawer on the reconciliation and in the shift count, by the moment paid'],
+  'kc.b.p.w_hint.bank': ['GCash、银行转账：填参考号，可以拍截图；不进钱箱', 'GCash or bank: type the reference, add a screenshot; not the drawer'],
+  'kc.b.p.w_hint.owner': ['不进钱箱，只记下来', 'Not the drawer; only noted'],
+  'kc.b.p.ref': ['参考号', 'Reference'],
+  'kc.b.p.note': ['备注', 'Note'],
+  'kc.b.p.bills': ['付的是哪几张入库单', 'The receipts paid'],
+  'kc.b.p.bills_hint': ['勾上的合计带进金额，可以改成部分付', 'The ticked add up to the amount; change it to pay part'],
+  'kc.b.p.discount_hint': ['供应商同意抹掉的零头、补偿：冲减欠款，进货成本跟着少', 'What the supplier agrees to take off: owed less, and the cost of buying'],
+  'kc.b.p.refund_hint': ['多付了、退了货的钱，供应商退回来', 'Paid too much or goods sent back: the supplier gives the money back'],
+  'kc.b.p.most': ['最多 {amount}', 'At most {amount}'],
+  'kc.b.p.save': ['确认', 'Confirm'],
+  'kc.b.p.done.pay': ['已付 {amount}', '{amount} paid'],
+  'kc.b.p.done.refund': ['已收回 {amount}', '{amount} back'],
+  'kc.b.p.done.discount': ['已折让 {amount}', '{amount} off'],
+  'kc.b.p.undo': ['撤销', 'Undo'],
+  'kc.b.p.undo_confirm': ['撤销这笔 {amount}？欠款和钱箱都按撤销那一刻改回去', 'Undo {amount}? What is owed and the drawer change back as of now'],
+  'kc.b.p.undone': ['已撤销', 'Undone'],
+  'kc.b.p.undone_k': ['撤销{what}', '{what} undone'],
+  'kc.b.p.undo_hint': ['付错了 7 天内可以撤销，撤销也记一笔', 'Paid wrong? Undo within 7 days; the undoing is noted too'],
+  'kc.b.p.moves': ['付款记录', 'Payments'],
+  'kc.b.p.open': ['没付清的入库单', 'Receipts not paid off'],
+  'kc.b.p.open_none': ['入库单都付清了', 'All receipts paid'],
+  'kc.b.p.open_amt': ['未付 {amount}', '{amount} to pay'],
+  'kc.b.p.due_on': ['{day} 到期', 'Due {day}'],
+  'kc.b.p.late': ['已过期', 'Overdue'],
+  'kc.b.p.soon': ['快到期', 'Due soon'],
+  'kc.b.p.late_amt': ['过期 {amount}', '{amount} overdue'],
+  'kc.b.p.soon_amt': ['3 天内到期 {amount}', '{amount} due in 3 days'],
+  'kc.b.p.owes_us': ['供应商欠店里 {amount}', 'The supplier owes the store {amount}'],
+  'kc.b.p.on_spot': ['当场付', 'Pay now'],
+  'kc.b.p.on_spot_hint': ['现结的收货时就付掉；不付的记欠供应商', 'Paid on the spot as the goods come; unpaid is owed to the supplier'],
+  'kc.b.p.refund_now': ['供应商当场退钱', 'The supplier gives the money back now'],
+  // the statement
+  'kc.b.st.title': ['{name} 对账单', 'Statement · {name}'],
+  'kc.b.st.from': ['从', 'From'],
+  'kc.b.st.to': ['到', 'To'],
+  'kc.b.st.opening': ['期初欠款', 'Owed at the start'],
+  'kc.b.st.closing': ['期末欠款', 'Owed at the end'],
+  'kc.b.st.bought': ['进货', 'Bought'],
+  'kc.b.st.back': ['退回', 'Sent back'],
+  'kc.b.st.off': ['折让', 'Discounts'],
+  'kc.b.st.paid': ['已付', 'Paid'],
+  'kc.b.st.show': ['查看', 'Show'],
+  'kc.b.st.copy': ['复制发给供应商', 'Copy for the supplier'],
+  'kc.b.st.print': ['打印', 'Print'],
+  'kc.b.st.none': ['这段时间没有往来', 'Nothing in this time'],
+  // 让员工去买
+  'kc.b.ask.go': ['让员工去买', 'Send someone to buy'],
+  'kc.b.ask.title': ['让员工去买', 'Send someone to buy'],
+  'kc.b.ask.hint': ['对方手机收到推送，点开就是填好的“采购申请”，照员工申请批钱、交收据，交收据时一并入库', 'They get a push that opens a purchase request filled in; it is approved and paid as staff requests are, and the goods are taken in with the receipts'],
+  'kc.b.ask.who': ['谁去买', 'Who goes'],
+  'kc.b.ask.what': ['买什么', 'What to buy'],
+  'kc.b.ask.amount': ['预计多少钱', 'About how much'],
+  'kc.b.ask.vendor': ['在哪买', 'Where'],
+  'kc.b.ask.send': ['发过去', 'Send'],
+  'kc.b.ask.sent': ['已发给 {name}', 'Sent to {name}'],
+  'kc.b.ask.nobody': ['店里还没有别的员工', 'No other staff at the store yet'],
+  // 一并入库
+  'kc.b.r.from_buy': ['员工采购（一并入库）', 'A staff purchase (take in with it)'],
+  'kc.b.r.buy_hint': ['钱照旧在员工往来，不记欠供应商', 'The money stays with the staff accounts; nothing owed to a supplier'],
+  'kc.err.SUPPLIER_DISCOUNT_OVER': ['折让不能超过欠款和进货额', 'A discount cannot be more than is owed'],
+  'kc.err.SUPPLIER_REFUND_OVER': ['退的钱不能超过供应商欠店里的', 'Money back cannot be more than the supplier owes the store'],
+  'kc.err.SUPPLIER_UNDO_LATE': ['只能在 7 天内撤销', 'Only within 7 days'],
+  'kc.err.PURCHASE_TAKEN_IN': ['这张采购的东西已经入库了', 'What this purchase bought is in already'],
+  'kc.err.BUY_PERSON': ['选店里的员工（不能是店主）', 'Pick someone of the staff (not the owner)'],
   'kc.err.SUPPLIER_OWED': ['还欠这个供应商钱，先结清再停用', 'The store still owes this supplier; settle up first'],
   'kc.err.STOCK_FIX_LATE': ['入库单只能在 7 天内更正', 'A receipt can be corrected for 7 days only'],
 })
