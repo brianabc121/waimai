@@ -235,6 +235,8 @@ try {
   await cust.locator(tid('credit-store'), { hasText: '鹏程集运' }).first().click()
   await cust.waitForSelector(tid('credit-total'))
   expect(shows(await cust.locator(tid('credit-total')).innerText(), '1,480'), 'the balance here is 1,980.00 − 500.00 = 1,480.00')
+  // the total comes from the list of stores, already loaded; the entries load after it
+  await cust.waitForSelector(tid('credit-entry'))
   const entries = await cust.locator(tid('credit-entries')).innerText()
   expect(entries.includes('集运理赔') && entries.includes('理赔改付现金'), 'the entries name the claim and the cash: ' + entries)
   await shot(cust, 'parcelas-07-balance')

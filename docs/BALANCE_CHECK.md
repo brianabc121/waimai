@@ -40,8 +40,8 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 退款余额、储值的流程和算法 | `wallet_test.go`、`stored_test.go`、`wallet_hardening_test.go`、`voids_test.go` | 第 4 节 W-S、SV-S 样例；第 3 节每个场景；改坏数据能被检查抓到；数据库拒绝绕路改账 |
 | 全账本检查 | `wallet_check.go` 的 `CheckWallet`，在 `zz_pricecheck_test.go` 最后跑 | app 包所有测试留下的整本账满足 W1–W20 |
 | 逐单检查 | `money_check.go` 调 `checkOrderCredit` | 每个 `checked(t, …)` 都验这张单的 W3–W13 |
-| 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`codex_review_08d6ec0_test.go` | 第 4 节 B-S24–B-S30、B-S35 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记能被 W28–W34 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`） |
-| 欠供应商 | `internal/app/stock_purchase_test.go` | 第 4 节 B-S33 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`） |
+| 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`discipline_money_test.go`、`codex_review_08d6ec0_test.go` | 第 4 节 B-S24–B-S32、B-S35、B-S36 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记、罚款和奖金的凭证能被 W28–W36 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`、`TestDisciplineMoneyCheckCatchesTampering`） |
+| 欠供应商 | `internal/app/stock_purchase_test.go`、`supplier_pay_test.go` | 第 4 节 B-S33、B-S34 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`）；改坏付款金额、付款方式、手动标撤销、勾别家的入库单能被 W37、W41–W43 抓到（`TestSupplierMoveChecksCatchTampering`） |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -95,9 +95,12 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `store_staff_bank` | 门店 × 币种 | 任意 | 钱箱以外（转账、店主自己掏钱付的）：付给员工 +，员工转账交回 −（W29） |
 | `store_staff_cost` | 门店 × 币种 | ≤ 0 | 员工垫付后报销的店铺费用：批准的报销、结清的采购（W30） |
 | `store_staff_payroll` | 门店 × 币种 | 任意 | 发工资时一起结的（月结单“已结”，员工申请第三批下）：从工资扣 −，随工资发 +（W33） |
-| `store_staff_cost` | 门店 × 币种 | ≤ 0 | 员工垫付后报销的店铺费用：批准的报销（W30） |
+| `store_staff_reward` | 门店 × 币种 | ≤ 0 | 给员工的奖金（奖励单“奖金”，员工申请第四批下）：生效时 −，撤销时冲回（W35） |
+| `store_staff_fine` | 门店 × 币种 | ≥ 0 | 员工的罚款（罚款单，第四批下）：复核后生效时 +，撤销时冲回；“只记录”的罚款不进账（W35） |
 | `supplier_due` | 供应商 × 门店 × 币种 | 任意 | 欠供应商（库存第三批，docs/INVENTORY_DESIGN.md 第 9.5、20.3 节）：正 = 店里欠供应商，负 = 供应商欠店里（退了货还没退钱、多付了）。账户带 `supplier_id`，没有 `customer_id`、`staff_user_id`；不算顾客账户，所以可以是负数（W37） |
-| `store_purchase` | 门店 × 币种 | ≤ 0 | 门店从供应商进的货（含进货杂费），减去退回供应商的（W37）。**库存金额本身不进账本**（东西不是钱），两边用 PRICING_CHECK.md 规则 KC12 对起来 |
+| `store_purchase` | 门店 × 币种 | ≤ 0 | 门店从供应商进的货（含进货杂费），减去退回供应商的、供应商折让的（W37）。**库存金额本身不进账本**（东西不是钱），两边用 PRICING_CHECK.md 规则 KC12 对起来 |
+| `store_supplier_cash` | 门店 × 币种 | 任意 | 钱箱现金和供应商之间（库存第三批下）：从钱箱付给供应商 +，供应商退现金进钱箱 −；撤销的反过来（W42）。按付钱、撤销那一刻进对账和交班点钞（PRICING_CHECK.md 规则 KC15） |
+| `store_supplier_bank` | 门店 × 币种 | 任意 | 钱箱以外和供应商之间：转账（GCash、银行）、店主自己付 +，供应商转账退回 −（W42）；不进钱箱 |
 | `platform_balance` | 顾客 × 币种（不属于门店） | ≥ 0 | 平台余额（已关闭，只剩老数据） |
 | `platform_bonus` | 顾客 × 币种 | ≥ 0 | 平台奖励金（同上） |
 | `platform_issued` | 平台 × 币种 | ≤ 0 | 平台发出去的余额和奖励金 |
@@ -132,14 +135,18 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `claim_revoke` | 赔进余额的那份，顾客要现金：从余额扣回，店里从钱箱付（对账“赔付支出”里的“余额改现金”，进钱箱应有的现金 `claims_out`）；“改成现金”按钮带 `Idempotency-Key` | 退款余额 −y，`store_claim` +y；y ≤ 赔付金额 − 已改现金的 |
 | `staff_advance` | 借钱付给员工（员工申请第三批上），采购“店里先给钱”付给员工（第三批下，结清前最多付到预算）；固定幂等键 `staff_advance:付款记录号`，“付款”按钮另带 `Idempotency-Key` | `staff_due` −x；钱箱现金付的 `store_staff_cash` +x，转账或店主自己付的 `store_staff_bank` +x |
 | `staff_expense` | 报销批准：批准的收据合计 x 算店里的费用，店里欠员工 x（幂等键 `staff_expense:申请号`；员工欠着店里钱时就是“冲借款”，不另开单）。采购结清也是它：实际花的（通过的收据合计）x，店里先给的钱就这样“多退少补”（第三批下；花了 0 不记账） | `staff_due` +x，`store_staff_cost` −x |
-| `staff_pay` | 付给员工：报销款，或店里欠他的（不经过申请时最多付到 `staff_due`；按报销单付时最多付到批准金额 − 已付，员工欠着钱也可以选付现金）；幂等键 `staff_pay:付款记录号` | `staff_due` −x；`store_staff_cash` 或 `store_staff_bank` +x |
-| `staff_receive` | 员工交回（还借款）：最多交到他欠的；幂等键 `staff_receive:付款记录号` | `staff_due` +x；`store_staff_cash` 或 `store_staff_bank` −x |
-| `staff_reverse` | 员工点“没收到”后，付款的人撤销那笔付款（`reverses` 指向原凭证，幂等键 `staff_reverse:move:付款记录号`）；钱箱现金在撤销那一刻回到钱箱。月结单“已结”记错了撤销（幂等键 `staff_reverse:payroll:已结记录号`） | 原凭证反过来：`staff_due` +x，原来那一边 −x |
-| `staff_payroll` | 月结单“已结”（员工申请第三批下，docs/STAFF_REQUEST_DESIGN.md 第 7.6 节）：店主线下发完工资，记从工资扣了 d（最多扣到他欠的）或随工资发了 p（最多发到店里欠他的），两样只能有一样；都是 0 只记“已结”不记账；固定幂等键 `staff_payroll:已结记录号`，按钮另带 `Idempotency-Key` | `staff_due` +(d − p)，`store_staff_payroll` −(d − p) |
-| `staff_reverse` | 员工点“没收到”后，付款的人撤销那笔付款（`reverses` 指向原凭证，幂等键 `staff_reverse:move:付款记录号`）；钱箱现金在撤销那一刻回到钱箱 | 原凭证反过来：`staff_due` +x，原来那一边 −x |
+| `staff_pay` | 付给员工：报销款，或店里欠他的（不经过申请时最多付到 `staff_due`；按报销单付时最多付到批准金额 − 已付，员工欠着钱也可以选付现金）；现金发的奖金（第四批下，挂奖励单 `action_id`，最多付到奖金 − 已付，员工欠着钱也照付）；幂等键 `staff_pay:付款记录号` | `staff_due` −x；`store_staff_cash` 或 `store_staff_bank` +x |
+| `staff_receive` | 员工交回（还借款）：最多交到他欠的；交现金的罚款（第四批下，挂罚款单 `action_id`，最多交到罚款 − 已交，店里欠着他钱也照收）；幂等键 `staff_receive:付款记录号` | `staff_due` +x；`store_staff_cash` 或 `store_staff_bank` −x |
+| `staff_reverse` | 员工点“没收到”后，付款的人撤销那笔付款（`reverses` 指向原凭证，幂等键 `staff_reverse:move:付款记录号`）；钱箱现金在撤销那一刻回到钱箱。月结单“已结”记错了撤销（幂等键 `staff_reverse:payroll:已结记录号`）。生效了的罚款、奖金撤销（幂等键 `staff_reverse:action:单号`；已经交的、付的钱不动，往来上就是现在谁欠谁） | 原凭证反过来：`staff_due` ∓x，原来那一边 ±x |
+| `staff_payroll` | 月结单“已结”（员工申请第三批下，docs/STAFF_REQUEST_DESIGN.md 第 7.6 节）：店主线下发完工资，记从工资扣了 d（最多扣到他欠的）或随工资发了 p（最多发到店里欠他的），两样只能有一样；都是 0 只记“已结”不记账；固定幂等键 `staff_payroll:已结记录号`，按钮另带 `Idempotency-Key`。第四批下起，月结单建议的数 = 借款约定本月扣的 + 本月生效的“从工资扣”的罚款 − 本月生效的“随工资发”的奖金，正的建议扣、负的建议发，再按上面的上限截 | `staff_due` +(d − p)，`store_staff_payroll` −(d − p) |
+| `staff_fine` | 罚款生效（员工申请第四批下，docs/STAFF_REQUEST_DESIGN.md 第 8.3 节）：说明期过了或员工写了说明，复核“维持”或“减轻”（减轻改金额，0 < 新金额 < 原金额）以后；经理开的要店主（或有“员工往来”权限的人）确认后才生效。交现金、从工资扣的记这张，“只记录”的不记账；平台把这个国家的“罚款带金额”关了时只能“只记录”。固定幂等键 `staff_fine:单号` | `staff_due` −f，`store_staff_fine` +f |
+| `staff_reward` | 奖金生效（第四批下，第 8.4 节）：发出就生效，经理发的要店主确认后才生效（确认前员工看不到）。现金发的、随工资发的都记这张。固定幂等键 `staff_reward:单号` | `staff_due` +b，`store_staff_reward` −b |
 | `supplier_bill` | 来自供应商的入库单生效（库存第三批上：收货时选了供应商，包括“菜市场 / 零买”；只写名字的不记）；x = 各行入库金额 + 进货杂费，0 不记；固定幂等键 `stock_in:门店:入库单号`，“确认入库”按钮另带 `Idempotency-Key` | `supplier_due` +x；`store_purchase` −x |
 | `supplier_return` | 退回供应商 `TG-`，x = 供应商认的金额（每行默认这件东西从这个供应商最近一次的进价 × 数量，可以改），0 不记；固定幂等键 `stock_back:门店:退回单号` | `supplier_due` −x；`store_purchase` +x |
-| `supplier_reverse` | 7 天内更正入库单：原单的 `supplier_bill` 反过来（`reverses` 指向原凭证，固定幂等键 `stock_fix:门店:原入库单号`），再按更正后的单子记一张新的 `supplier_bill` | `supplier_due` −x；`store_purchase` +x |
+| `supplier_reverse` | 7 天内更正入库单：原单的 `supplier_bill` 反过来（`reverses` 指向原凭证，固定幂等键 `stock_fix:门店:原入库单号`），再按更正后的单子记一张新的 `supplier_bill`；7 天内撤销一笔付款、退钱或折让（库存第三批下）：那张凭证反过来（`reverses` 指向它，固定幂等键 `supplier_reverse:move:记录号`） | 入库单：`supplier_due` −x；`store_purchase` +x。付款记录：原凭证反过来 |
+| `supplier_pay` | 付给供应商（库存第三批下，`supplier_moves` 一条，docs/INVENTORY_DESIGN.md 第 9.5 节）：在供应商账本上点“付款”，可以勾付的是哪几张入库单、可以部分付；或者收货时“当场付”（先记这张单的 `supplier_bill` 再记付款，两张一起让欠款回到原来）。付款方式 钱箱现金 / 转账 / 店主自己付；可以多付（欠款变负 = 供应商欠店里）。固定幂等键 `supplier_pay:move:记录号`，按钮另带 `Idempotency-Key` | `supplier_due` −x；钱箱现金 `store_supplier_cash` +x，转账和店主自付 `store_supplier_bank` +x |
+| `supplier_refund` | 供应商退钱给店里（多付了、退了货）：最多退到供应商欠店里的（−`supplier_due`），只能进钱箱或转账，不能是店主自付；退回供应商时可以“当场退钱”，不写金额 = 退回单认的金额。固定幂等键 `supplier_refund:move:记录号` | `supplier_due` +x；`store_supplier_cash` 或 `store_supplier_bank` −x |
+| `supplier_discount` | 供应商折让（抹零、补偿）：最多到现在欠的，也最多到 −`store_purchase`。固定幂等键 `supplier_discount:move:记录号` | `supplier_due` −x；`store_purchase` +x |
 | `reclass` | 只在迁移 00085 用过：把老账按新科目重分类 | 只动门店自己的账户，顾客余额不变 |
 | `platform_adjust` | 平台后台调整平台余额/奖励金 | 平台余额或奖励金 ±x，`platform_issued` ∓x |
 
@@ -151,7 +158,8 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 - 退出去多少钱：`store_cashout`；扣回多少：`store_clawback`；作废多少赠送：`store_bonus_void`。
 - 次卡：卖了多少 `store_pack_in`，用掉多少 `store_pack_sales`，其中次卡优惠 `store_pack_discount`，退卡退出去 `store_pack_cashout`、扣回 `store_pack_clawback`，迟取消和缺课扣掉的 `store_pack_forfeit`。
 - 集运理赔：赔进余额、还没改成现金的 `store_claim`。线下赔的（现金、转账、其他）不进账本，只记在赔付单上，现金那份从钱箱出（对账 `claims_out`）。
-- 进货：从供应商进了多少（含杂费、减退回）`store_purchase`，现在欠每个供应商多少 `supplier_due`（后台“库存 → 进货 → 欠供应商”和每个供应商的账本）。付款、折让、供应商退钱（`supplier_pay`、`supplier_discount`、`supplier_refund`）在库存第三批下。
+- 员工往来：员工那边 `staff_due`；门店那边钱箱付出收进 `store_staff_cash`、转账 `store_staff_bank`、报销和采购费用 `store_staff_cost`、工资里结的 `store_staff_payroll`、奖金 `store_staff_reward`、罚款 `store_staff_fine`。罚款、奖金只是“谁欠谁”：现金交的罚款、现金发的奖金另走 `staff_receive` / `staff_pay`（付款记录挂这张单 `action_id`，进钱箱，PRICING_CHECK.md P7），工资里扣的、发的走月结单的 `staff_payroll`。
+- 进货：从供应商进了多少（含杂费、减退回和折让）`store_purchase`，现在欠每个供应商多少 `supplier_due`（后台“库存 → 进货 → 欠供应商”和每个供应商的账本、对账单），付给供应商的钱从钱箱出了多少 `store_supplier_cash`、从别处出了多少 `store_supplier_bank`。一家店一种币种：`store_purchase` + `store_supplier_cash` + `store_supplier_bank` + 各供应商 `supplier_due` = 0。员工采购“一并入库”的入库单不记欠供应商（钱在员工往来）。
 
 ### 2.4 唯一入口
 
@@ -167,7 +175,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结），欠供应商的 W37–W40（库存第三批上），员工往来不跨币种的 W44（codex 第三次审查 H05；W35–W36、W41–W43 留给员工奖惩和库存后面的批次）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05）。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -199,18 +207,23 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W25 | 课包扣次：每次扣次的 `pack_forfeit` 凭证从这位顾客这家店的次卡本金扣的 = 记进 `store_pack_forfeit` 的 = 扣次记录的本金；退回的那次 `pack_unforfeit` 凭证反过来相等；没退回的扣次，它的名额现在是“迟取消”（扣次原因 `late_cancel`）或“缺课”（`no_show`）；每家店每个币种的 `store_pack_forfeit` 余额 = 没退回的扣次本金之和（`TestClassForfeitCheckCatchesTampering` 改坏数据能抓到） | 全账本（`checkPacks`） |
 | W26 | 集运理赔：每张“赔进余额”的赔付单（`parcel_claims` 状态 paid、方式 balance）正好一张 `claim_credit` 凭证（幂等键 `claim_credit:赔付单号`），从这家店的 `store_claim` 记到这位顾客这家店的退款余额，金额 = 赔付金额；其他赔付单（线下赔、不赔、撤回、处理中）没有 `claim_credit`；每笔“改成现金”（`parcel_claim_revokes`）一张 `claim_revoke`，从余额扣的 = 记录的金额，合计 = 赔付单的“已改现金”且 ≤ 赔付金额；账本上没有挂不到赔付单的 `claim_credit`、`claim_revoke`。赔付不动订单的应付、费用行和退款记录（丢件另外按现有退款退钱） | 全账本（`checkClaims`） |
 | W27 | 每家店每个币种 `store_claim` 余额 = −(赔进余额的 − 改成现金的)，和赔付单表对得上 | 全账本（`checkClaims`） |
-| W28 | 员工往来：每个员工在每家店每种币种的 `staff_due` = 批准的报销之和 + 结清的采购实际花的（店里直接付供应商的不算）− 付给他的（借钱付出、采购先给、报销和采购付款，撤销了的不算）+ 他交回的 + 月结从工资扣的 − 随工资发的（撤销了的不算）；和申请表、付款记录表（`staff_money_moves`）、月结已结表（`staff_payroll_lines`）对得上 | 全账本（`checkStaffMoney`） |
+| W28 | 员工往来：每个员工在每家店每种币种的 `staff_due` = 批准的报销之和 + 结清的采购实际花的（店里直接付供应商的不算）− 付给他的（借钱付出、采购先给、报销和采购付款，撤销了的不算）+ 他交回的 + 月结从工资扣的 − 随工资发的（撤销了的不算）+ 生效的奖金 − 生效的罚款（只记录的、撤销了的不算）；和申请表、付款记录表（`staff_money_moves`）、月结已结表（`staff_payroll_lines`）、奖惩表（`staff_actions`）对得上 | 全账本（`checkStaffMoney`） |
 | W29 | 门店那一边：`store_staff_cash` = 钱箱现金付出的 − 现金交回的，`store_staff_bank` = 转账和店主自己付出的 − 转账交回的（都不含撤销了的） | 全账本（`checkStaffMoney`） |
 | W30 | 每家店 `store_staff_cost` = −(批准的报销之和 + 结清的采购实际花的)，且 ≤ 0；每张批准的报销单金额 = 批准的收据之和，正好一张 `staff_expense`（幂等键 `staff_expense:申请号`），员工那一行 = 金额；结清的采购（不是店里直接付供应商的）实际花的 = 通过的收据之和，花了钱就正好一张 `staff_expense`、员工那一行 = 实际花的，花了 0 没有凭证；没批准的报销单、没结清的采购、直接付供应商的采购没有凭证 | 全账本（`checkStaffMoney`） |
-| W31 | 每笔付款记录正好一张自己种类的凭证（`staff_advance` / `staff_pay` / `staff_receive`），员工那一行 = ∓金额、门店那一行在它的方式对应的账户上；撤销了的再有一张 `staff_reverse` 冲回原凭证；账本上没有挂不到付款记录、报销或采购单、月结已结记录的员工凭证；员工凭证里没有别的种类（不收利息、手续费） | 全账本（`checkStaffMoney`） |
+| W31 | 每笔付款记录正好一张自己种类的凭证（`staff_advance` / `staff_pay` / `staff_receive`），员工那一行 = ∓金额、门店那一行在它的方式对应的账户上；撤销了的再有一张 `staff_reverse` 冲回原凭证；账本上没有挂不到付款记录、报销或采购单、月结已结记录、罚款或奖金的员工凭证；员工凭证里没有别的种类（不收利息、手续费） | 全账本（`checkStaffMoney`） |
 | W32 | 按申请付的钱：只付给批准了的单、只付给申请人本人；借钱单只用 `staff_advance`、合计不超过借的；报销单只用 `staff_pay`、合计不超过批准的；采购“店里先给钱”的先给（`staff_advance`）不超过预算，结清后补给他的（`staff_pay`）不超过实际花的 − 先给的，“员工先垫”的只在结清后付、不超过实际花的，“店里直接付供应商”的不付给员工；交回不挂申请。付给供应商的钱（`staff_supplier_pays`，不进账本）只挂批准了的、直接付供应商的采购单 | 全账本（`checkStaffMoney`） |
 | W33 | 月结已结：每家店每种币种 `store_staff_payroll` = Σ(随工资发的 − 从工资扣的)（撤销了的不算）；每条已结记录动了钱的正好一张自己的 `staff_payroll`（幂等键 `staff_payroll:记录号`），员工那一行 = 扣的 − 发的；撤销了的再有一张 `staff_reverse` 冲回；什么都没动的“已结”没有凭证 | 全账本（`checkStaffMoney`） |
 | W34 | 离职：员工不在这家店了（没有岗位）而往来不是 0，一定有一张“离职未结”的记录（这家店这个人批准并执行了的离职单，记下的往来不是 0）；没有记录不能把人从店里拿掉（后台删人先拦、要店主点“记离职未结”） | 全账本（`checkStaffMoney`） |
-| W37 | 欠供应商：每个供应商在每家店每种币种的 `supplier_due` = 还算数的入库单（没被更正掉的）合计 + 杂费 − 退回单认的金额；每家店每种币种 `store_purchase` ≤ 0，且 = −各供应商 `supplier_due` 之和 | 全账本（`checkSupplierBooks`） |
+| W35 | 罚款和奖金：每家店每种币种 `store_staff_fine` = 生效的带钱罚款之和（≥ 0），`store_staff_reward` = −生效的奖金之和（≤ 0）（撤销了的、只记录的不算）；生效的带钱罚款、奖金（金额 > 0、不是“只记录”）正好一张自己种类的凭证（`staff_fine` / `staff_reward`，幂等键 `种类:单号`），员工那一行 = −罚款 / +奖金；生效后撤销的再有一张 `staff_reverse` 冲回它；草稿、说明期、等复核、等店主确认、确认前就撤销了的、只记录的，没有凭证 | 全账本（`checkActionMoney`） |
+| W36 | 挂在罚款、奖金上的钱（`staff_money_moves.action_id`）：只挂交现金的、已经生效记了凭证的单；罚款只能是本人交回（`receive`），奖金只能是付给本人（`pay`）；在生效以后；没撤销的合计不超过金额。从工资扣、随工资发的不挂单，走月结单 | 全账本（`checkActionMoney`） |
+| W37 | 欠供应商：每个供应商在每家店每种币种的 `supplier_due` = 还算数的入库单（没被更正掉的）合计 + 杂费 − 退回单认的金额 − 没撤销的付款和折让 + 没撤销的退钱；每家店每种币种 `store_purchase` ≤ 0，且 = −（入库单合计 + 杂费 − 退回单认的金额 − 没撤销的折让） | 全账本（`checkSupplierBooks`） |
 | W38 | 每张来自供应商、金额不是 0 的入库单正好一张 `supplier_bill`（自己的固定键），金额 = 这张单的合计 + 杂费（PRICING_CHECK.md KC12）；金额是 0 的没有凭证；被更正掉的那张，它的 `supplier_bill` 正好被一张 `supplier_reverse` 反过来，还算数的没有被反过来 | 全账本（`checkSupplierBooks`） |
 | W39 | 每张退回单都有供应商；认的金额不是 0 的正好一张 `supplier_return`（自己的固定键），`supplier_due` 减的 = 各行认的金额之和；认的金额是 0 的没有凭证 | 全账本（`checkSupplierBooks`） |
-| W40 | 供应商账户上只有这三种凭证，每张都来自一张入库单或退回单，没有凭空的 | 全账本（`checkSupplierBooks`） |
-| W44 | 员工往来的币种：按申请付的钱（`staff_money_moves` 挂着申请单的）币种 = 申请单的币种，不跟着门店现在的币种走；同一家店同一个员工的往来不会在两种币种上都不是 0。门店有没结清的员工往来（任一员工 `staff_due` 不是 0、借钱/报销/采购还在等批或打回、批准了还有没付完的）时，改店铺位置换了国家（`SaveLocation`）或平台后台改门店币种（`UpdateBranch`）会换币种的，一律拒（`STAFF_MONEY_OPEN`），先结清再改（2026-12-11 codex 审查 H05，样例 B-S35） | 全账本（`checkStaffMoney`）+ 运行时拦 |
+| W40 | 供应商的凭证（`supplier_*`）每张都来自一张入库单、退回单或一条付款记录（或它们的撤销），没有凭空的；`supplier_due`、`store_purchase`、`store_supplier_cash`、`store_supplier_bank` 上没有别的种类的凭证（不产生利息、手续费） | 全账本（`checkSupplierBooks`） |
+| W41 | 每条付款记录（付款、退钱、折让）正好一张自己种类、自己固定键、同一家店的凭证，两行：供应商那行付款和折让 −金额、退钱 +金额，门店那行反过来，记在钱箱现金（现金）、钱箱以外（转账、店主自付）或进货（折让）上；撤销了的有一张 `supplier_reverse`（键 `supplier_reverse:move:记录号`）把它反过来，没撤销的没有 | 全账本（`checkSupplierMoves`） |
+| W42 | 每家店每种币种 `store_supplier_cash` = 没撤销的现金付款 − 没撤销的现金退钱；`store_supplier_bank` = 没撤销的转账和店主自付 − 没撤销的转账退钱 | 全账本（`checkSupplierMoves`） |
+| W43 | 付款记录的供应商是这家店的商户的、币种是这家店的；挂着入库单的（当场付）是那张入库单的供应商，挂着退回单的（当场退钱）是那张退回单的供应商；勾的入库单都是这个供应商在这家店的入库单 | 全账本（`checkSupplierMoves`） |
+| W44 | 员工往来的币种：按申请付的钱（`staff_money_moves` 挂着申请单的）币种 = 申请单的币种，挂着罚款、奖金的（`action_id`）币种 = 那张罚款、奖金的币种，都不跟着门店现在的币种走；同一家店同一个员工的往来不会在两种币种上都不是 0。门店有没结清的员工往来（任一员工 `staff_due` 不是 0、借钱/报销/采购还在等批或打回、批准了还有没付完的；带钱的罚款、奖金发出了还没生效或撤销（说明期、等复核、等店主确认），或者生效了的现金罚款、奖金还没交完、付完的，第四批下补；草稿不算，草稿发出时按门店当时的币种写）时，改店铺位置换了国家（`SaveLocation`）或平台后台改门店币种（`UpdateBranch`）会换币种的，一律拒（`STAFF_MONEY_OPEN`），先结清再改（2026-12-11 codex 审查 H05，样例 B-S35；罚款和奖金 B-S36） | 全账本（`checkStaffMoney`）+ 运行时拦 |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -586,6 +599,40 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 
 - 门店 0 + 200.00 − 200.00 = 0 = −(阿成 + 小林)
 
+### B-S31 罚款：说明、复核减轻、交现金、撤销、退回（`TestBalanceSampleFine`，规则 W28、W29、W35、W36；docs/STAFF_REQUEST_DESIGN.md 第 8.3 节）
+
+店主按店规“收钱当面点清”给阿成开罚款 500.00，交现金。门店在菲律宾，说明期 5 天。
+
+| 步骤 | 凭证 | 阿成 `staff_due` | `store_staff_fine` | `store_staff_cash` |
+|---|---|---|---|---|
+| 发出：在说明期里（阿成收到推送，写着 500.00 和 5 天）；这时按这张罚款收他的钱拒（还没生效） | — | 0 | 0 | 0 |
+| 阿成写说明，等复核；减轻成 500.00 拒（要比原来少）、减轻成 0 拒；减轻成 200.00（记下原来 500.00），生效 | `staff_fine` 200.00 | **−200.00** | +200.00 | 0 |
+| 收 200.01 拒；收 200.00 现金挂这张罚款（同一个键两次只收一次）；再收 0.01 拒 | `staff_receive` 200.00 | **0** | +200.00 | −200.00 |
+| 店主撤销（写原因；再撤一次拒：已经撤销了）；交了的钱不动 | `staff_reverse` 200.00 | **+200.00** | **0** | −200.00 |
+| 钱箱退给阿成 200.00（普通付款，最多付到店里欠他的）；再付 0.01 拒 | `staff_pay` 200.00 | **0** | 0 | **0** |
+
+- 每一步门店那边 = −阿成：200.00 + 0 = −(−200.00)；200.00 − 200.00 = 0；0 − 200.00 = −(+200.00)；0 + 0 = 0
+- 当天钱箱：员工交回 200.00、付给员工 200.00（对账 P7），应有的现金不变
+
+### B-S32 经理发的奖金和罚款要店主确认，月结单扣罚款、发奖金（`TestBalanceSampleBonusAndPayroll`，规则 W28、W33、W35、W36；第 8.3、8.4、7.6 节）
+
+老王是经理，没有“员工往来”权限。
+
+| 步骤 | 凭证 | 小林 | 阿成 | `store_staff_reward` | `store_staff_fine` | `store_staff_cash` | `store_staff_payroll` |
+|---|---|---|---|---|---|---|---|
+| 老王给小林发奖金 300.00 现金：等店主确认（店主收到推送，角标 +1），小林看不到、没有推送 | — | 0 | 0 | 0 | 0 | 0 | 0 |
+| 店主确认，小林收到“奖金 300.00” | `staff_reward` 300.00 | +300.00 | 0 | −300.00 | 0 | 0 | 0 |
+| 付 300.01 拒；钱箱付 300.00 挂这笔奖金 | `staff_pay` 300.00 | **0** | 0 | −300.00 | 0 | +300.00 | 0 |
+| 老王给阿成开罚款 150.00 从工资扣；阿成写说明；老王维持：等店主确认；店主不同意（不写原因拒，写了原因）：撤销，阿成收到“已撤销” | — | 0 | 0 | −300.00 | 0 | +300.00 | 0 |
+| 店主给阿成开罚款 120.00 从工资扣；阿成签收（没什么要说的），店主维持 | `staff_fine` 120.00 | 0 | **−120.00** | −300.00 | +120.00 | +300.00 | 0 |
+| 店主给小林发奖金 80.00 随工资发 | `staff_reward` 80.00 | **+80.00** | −120.00 | **−380.00** | +120.00 | +300.00 | 0 |
+| 本月月结单：阿成罚款 120.00，建议从工资扣 **120.00**；小林奖金 80.00，建议随工资发 **80.00**（现金发的 300.00 不在单上） | — | | | | | | |
+| 结阿成：从工资扣 120.00 | `staff_payroll` 120.00 | +80.00 | **0** | −380.00 | +120.00 | +300.00 | −120.00 |
+| 结小林：随工资发 80.00 | `staff_payroll` −80.00 | **0** | 0 | −380.00 | +120.00 | +300.00 | **−40.00** |
+
+- 门店 −380.00 + 120.00 + 300.00 − 40.00 = **0** = −(小林 0 + 阿成 0)
+- 被店主拒了的 150.00 罚款从头到尾没有凭证，也不在月结单上
+
 ### B-S33 月结的乳业：收货、退回、更正、退回差价，菜市场的杂费（`TestBalanceSampleSupplierBooks`，规则 W37–W40；PRICING_CHECK.md 规则 KC12，docs/INVENTORY_DESIGN.md 第 20.3 节 KC-S8 的前三步，付款和折让在库存第三批下）
 
 鲜奶 1 盒 = 1,000 ml，开始账面 0。供应商“马尼拉乳业”月结 30 天。
@@ -600,6 +647,25 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 | 6 | “菜市场 / 零买”收大米 10 kg 600.00、进货杂费（三轮车）**20.00**；杂费不摊进单价：大米 10,000 g、600.00 | 菜市场 `supplier_bill` 620.00 | 乳业不变；菜市场 **620.00** | 不变 |
 
 门店那一边：`store_purchase` = −2,280.00 + 190.00 − 2,352.00 + 2,352.00 − 2,340.00 + 90.00 − 620.00 = **−4,960.00** = −(4,340.00 + 620.00) ✓（W37）。乳业的账本从新到旧：退回 90.00、收货 2,340.00、更正冲回 2,352.00、收货 2,352.00、退回 190.00、收货 2,280.00，最后一行余额 4,340.00。还欠着钱的供应商不能停用（`SUPPLIER_OWED`）。
+
+### B-S34 月结乳业对账、折让、付错撤销、转账付清、多付退回（`TestBalanceSampleSupplierPay`，规则 W37、W41–W43；docs/INVENTORY_DESIGN.md 第 20.3 节 KC-S8 的后两步，加上付错和多付）
+
+鲜奶 1 盒 = 1,000 ml，乳业月结 30 天。
+
+| 步骤 | 做了什么 | 凭证 | 欠乳业 `supplier_due` | `store_purchase` | 钱箱 `store_supplier_cash` | 钱箱以外 `store_supplier_bank` |
+|---|---|---|---|---|---|---|
+| 1 | RK 收 24 盒 × ₱95.00 = **2,280.00** | `supplier_bill` 2,280.00 | 2,280.00 | −2,280.00 | 0 | 0 |
+| 2 | TG 退 2 盒，认 ₱95.00 × 2 = **190.00** | `supplier_return` 190.00 | 2,090.00 | −2,090.00 | 0 | 0 |
+| 3 | RK 收 24 盒 × ₱98.00 = **2,352.00**。没付清的：第二张 2,352.00 全部，第一张 4,442.00 − 2,352.00 = **2,090.00**（欠款先算到最新的单上）；第一张 30 天后到期 | `supplier_bill` 2,352.00 | **4,442.00** | −4,442.00 | 0 | 0 |
+| 4 | 折让 4,500.00 超过欠的，拒绝；对账单 4,442.00，乳业同意抹掉 **42.00** | `supplier_discount` 42.00 | 4,400.00 | −2,280.00 + 190.00 − 2,352.00 + 42.00 = **−4,400.00** | 0 | 0 |
+| 5 | 勾第一张，从钱箱付了 **4,000.00**（付错了） | `supplier_pay` 4,000.00（cash） | 400.00 | −4,400.00 | **4,000.00** | 0 |
+| 6 | 撤销第 5 步；再撤销一次不行 | `supplier_reverse` 4,000.00 | 4,400.00 | −4,400.00 | 0 | 0 |
+| 7 | 两张都勾，转账付 **4,400.00**（GCash 0917）；同一个键再点一次还是这一笔 | `supplier_pay` 4,400.00（bank） | **0** | −4,400.00 | 0 | 4,400.00 |
+| 8 | 又从钱箱多付了 **100.00**：欠 −100.00（乳业欠店里）；乳业转账退回 100.01 超过它欠的，拒绝；店主自付不能用来退钱；退回 **100.00** 转账；再退 1.00 拒绝 | `supplier_pay` 100.00（cash）+ `supplier_refund` 100.00（bank） | 0 | −4,400.00 | **100.00** | 4,400.00 − 100.00 = **4,300.00** |
+
+门店：`store_purchase` −4,400.00 + 钱箱 100.00 + 钱箱以外 4,300.00 + 欠乳业 0 = **0** ✓。这个月的对账单（期初 0）：进货 2,280.00 + 2,352.00 = **4,632.00**，退回 **190.00**，折让 **42.00**，付 4,000.00 − 4,000.00 + 4,400.00 + 100.00 − 100.00 = **4,400.00**，期末 4,632.00 − 190.00 − 42.00 − 4,400.00 = **0**，9 行（两张收货、退回、折让、付、撤销、付、付、退钱）。8 天前的付款不能再撤销（`SUPPLIER_UNDO_LATE`）；工作台登录不能付（`FORBIDDEN`）。
+
+另一个小样例（`TestStockReturnMoneyBackAll`）：现结的干货收 10 盒 × ₱95.00 = 950.00，收货时当场从钱箱付 950.00：欠 0、钱箱 950.00；退回 1 盒认 95.00 并“当场退钱”进钱箱，不写金额 = 认的金额：欠 −95.00 + 95.00 = 0，钱箱 950.00 − 95.00 = **855.00**，`store_purchase` −950.00 + 95.00 = **−855.00** ✓。
 
 ### B-S35 有员工往来不让换币种、按申请的币种付（`TestBalanceSampleStaffCurrencyHeld`，规则 W28、W29、W44；2026-12-11 codex 审查 H05）
 
@@ -616,6 +682,23 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 
 - PHP：门店 −500.00 + 500.00 = 0 = −阿成；THB：−300.00 + 300.00 = 0 = −阿成
 - 老代码留下的情况（测试里直接把门店币种改回 PHP）：小林一张批准了的 200.00 THB 报销，门店现在是 PHP。单子上“要付”显示 **THB 200.00**；钱箱付 200.00 记在 **THB** 上，小林 THB 0、PHP 上什么都没有；单子已付 200.00、还要付 0。W44 不报
+
+### B-S36 罚款和奖金也不跨币种（`TestBalanceSampleFineCurrencyHeld`，规则 W28、W35、W36、W44；员工申请第四批下，接 B-S35）
+
+门店在马尼拉（PHP）。店主按店规给阿成开罚款 200.00 交现金（发出，进说明期）；给小林写了一张奖金 100.00 现金的草稿（没发）。
+
+| 步骤 | 凭证 | 阿成 PHP | 小林 THB | `store_staff_fine` PHP | `store_staff_cash` PHP | `store_staff_reward` THB | `store_staff_cash` THB |
+|---|---|---|---|---|---|---|---|
+| 店铺位置改到曼谷：拒 `STAFF_MONEY_OPEN`（罚款发出了还没生效），门店还是 PHP | — | 0 | — | 0 | 0 | — | — |
+| 阿成签收，店主维持：生效 | `staff_fine` 200.00 PHP | **−200.00** | — | +200.00 | 0 | — | — |
+| 再改：拒（阿成欠着、现金罚款没交） | — | −200.00 | — | +200.00 | 0 | — | — |
+| 阿成交 200.00 现金 | `staff_receive` 200.00 PHP | **0** | — | +200.00 | −200.00 | — | — |
+| 再改：通过，门店变 THB（草稿不拦） | — | 0 | — | +200.00 | −200.00 | — | — |
+| 店主把草稿发出：店主发的奖金马上生效，币种按门店现在的 **THB** | `staff_reward` 100.00 THB | 0 | **+100.00** | +200.00 | −200.00 | −100.00 | 0 |
+| 钱箱付 100.00 现金挂这笔奖金 | `staff_pay` 100.00 THB | 0 | **0** | +200.00 | −200.00 | −100.00 | +100.00 |
+
+- PHP：门店 +200.00 − 200.00 = 0 = −阿成 0；THB：门店 −100.00 + 100.00 = 0 = −小林 0
+- 老代码留下的情况（测试里直接把门店币种改回 PHP）：店主再给小林发奖金 50.00（THB，生效），门店现在是 PHP。付 50.00 挂这笔奖金记在 **THB** 上：小林 THB +50.00 → 0，PHP 上什么都没有；门店 THB `store_staff_reward` −150.00、`store_staff_cash` +150.00。W44 不报；把罚款的币种改成别的（付款记录还是 PHP），W44 报出来（`TestDisciplineMoneyCheckCatchesTampering`）
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

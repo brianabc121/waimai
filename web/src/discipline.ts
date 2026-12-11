@@ -1,12 +1,16 @@
-// The store's rules, warnings and praise (docs/STAFF_REQUEST_DESIGN.md §8):
+// The store's rules, warnings, fines and rewards (docs/STAFF_REQUEST_DESIGN.md §8):
 // what the back office's "奖惩" tab, "设置 → 店规" and the workbench's
 // "我的 → 奖惩、店规" share — the shapes the server sends, the words for
 // levels and states, the rule templates. Texts [zh, en]; prefix jg.
 import { extend, has, t, tIn, type Locale } from './i18n'
 
-export type ActKind = 'warning' | 'reward'
-export type ActLevel = 'note' | 'written' | 'final' | 'praise'
-export type ActState = 'draft' | 'explaining' | 'review' | 'effective' | 'expired' | 'revoked'
+export type ActKind = 'warning' | 'fine' | 'reward'
+export type ActLevel = 'note' | 'written' | 'final' | 'praise' | 'fine' | 'bonus'
+export type ActState = 'draft' | 'explaining' | 'review' | 'confirm' | 'effective' | 'expired' | 'revoked'
+// how a fine's or bonus's money moves (§8.3, §8.4)
+export type ActHow = '' | 'cash' | 'payroll' | 'record'
+export const fineWays = ['cash', 'payroll', 'record'] as const
+export const bonusWays = ['cash', 'payroll'] as const
 export const warnLevels = ['note', 'written', 'final'] as const
 export const ruleCats = ['attendance', 'grooming', 'service', 'hygiene', 'cash', 'safety', 'other'] as const
 export type RuleCat = typeof ruleCats[number]
@@ -33,11 +37,14 @@ export interface StaffAction {
   ack_at: string | null; refused_at: string | null; witness: string; seen_at: string | null
   issued_by_id: number; issued_by: string; issued_role: string; revoked_by: string; revoked_at: string | null; revoke_note: string
   files: number[]; created_at: string; store: string; country: string; mine: boolean
+  amount: number; currency: string; how: ActHow; from_amount: number | null; confirmed_by: string; confirmed_at: string | null; moved: number
+  give_back?: number
   can_edit: boolean; can_review: boolean; can_revoke: boolean; can_refuse: boolean; can_file: boolean; can_ack: boolean; can_explain: boolean
+  can_confirm?: boolean; can_collect?: boolean; can_pay?: boolean
 }
 export interface ActionInput {
   kind: ActKind; level: ActLevel; user_id: number; rule_id: number | null; facts: string; marks: ActionMark[]; expect: string
-  months: number | null; send?: boolean
+  months: number | null; amount: number; how: ActHow; send?: boolean
 }
 export interface ActionBrief { id: number; no: string; level: string; day: string; expires_on: string | null }
 export interface ActionHint {
@@ -45,23 +52,28 @@ export interface ActionHint {
   months: Record<string, number>
 }
 export interface ActionPerson { id: number; name: string; role: string }
+// what the platform set for fines in a country (§8.3)
+export interface DisciplineCountry { country: string; fine_money: boolean; law_note: string; stores: number; updated_at: string | null }
 export interface ActionBox {
   items: StaffAction[]; review: number; people: ActionPerson[]; settings: DisciplineSettings; today: string; owner: boolean
+  currency: string; decides_money: boolean; law: DisciplineCountry | null
 }
-export interface MyActions { items: StaffAction[]; to_ack: number; unread: number }
+export interface MyActions { items: StaffAction[]; to_ack: number; unread: number; law: DisciplineCountry | null }
 export interface ActionText { facts: string; expect: string; rule: string; explain: string }
 
-export const levelIcon: Record<ActLevel, string> = { note: '⚠️', written: '⚠️', final: '⛔', praise: '🏅' }
+export const levelIcon: Record<ActLevel, string> = { note: '⚠️', written: '⚠️', final: '⛔', praise: '🏅', fine: '💸', bonus: '🎁' }
 export const levelText = (l: string, lang?: Locale) => lang ? tIn(lang, 'jg.level.' + l) : t('jg.level.' + l)
 export const ruleText = (r: { body: string; body_tr?: string }) => r.body_tr || r.body
 export const ruleName = (r: { no: number; cat: string }) => t('jg.rule_no', { n: r.no }) + ' · ' + t('jg.cat.' + r.cat)
 export const stateText = (x: StaffAction) => {
   if (x.kind === 'reward' && x.state === 'effective') return x.seen_at ? t('jg.st.seen') : t('jg.st.sent')
+  if (x.kind === 'fine' && x.state === 'effective') return t('jg.st.in_effect')
   if (x.kind === 'warning' && x.state === 'effective') return x.ack_at ? t('jg.st.acked') : x.refused_at ? t('jg.st.refused') : t('jg.st.to_ack')
   return t('jg.st.' + x.state)
 }
 export const stateClass = (x: StaffAction) => ({
-  draft: 'plain', explaining: 'warn', review: 'brand', effective: x.ack_at || x.seen_at ? 'ok' : 'warn', expired: 'plain', revoked: 'plain',
+  draft: 'plain', explaining: 'warn', review: 'brand', confirm: 'brand', effective: x.ack_at || x.seen_at || x.kind === 'fine' ? 'ok' : 'warn',
+  expired: 'plain', revoked: 'plain',
 }[x.state])
 const clock = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
 export const markStart = (m: ActionMark) => clock(m.start)
@@ -71,6 +83,13 @@ export const markText = (m: ActionMark, lang?: Locale) => {
   return [m.late ? tr('jg.m.late', { n: m.late }) : '', m.early ? tr('jg.m.early', { n: m.early }) : '', m.absent ? tr('jg.m.absent') : '']
     .filter(Boolean).join(' · ')
 }
+export const reviewText = (x: StaffAction) => t(x.kind === 'fine' && x.review === 'lessen' ? 'jg.rv.lessen_fine' : 'jg.rv.' + x.review)
+// a fine's or bonus's money in words: how it moves
+export const howText = (level: string, how: string) => how ? t(`jg.how.${level}.${how}`) : ''
+// what the local law says about fines: the platform's words, or the system's
+// for the country (§8.3)
+export const lawText = (law: DisciplineCountry | null | undefined, country: string) =>
+  law?.law_note || t('jg.law.' + (['PH', 'CN'].includes(country.toUpperCase()) ? country.toUpperCase() : 'other'))
 export function jgError(e: unknown): string {
   const err = e as { code?: string; message?: string }
   const k = 'jg.e.' + (err.code ?? '')
@@ -94,6 +113,25 @@ extend({
   'jg.tab': ['奖惩', 'Discipline'],
   'jg.kind.warning': ['警告信', 'Warnings'],
   'jg.kind.reward': ['表扬', 'Praise'],
+  'jg.kind.fine': ['罚款单', 'Fines'],
+  'jg.level.fine': ['罚款', 'Fine'],
+  'jg.level.bonus': ['奖金', 'Bonus'],
+  'jg.st.confirm': ['等店主确认', 'Owner to confirm'],
+  'jg.st.in_effect': ['已生效', 'In effect'],
+  'jg.how.fine.cash': ['交现金', 'Handed in, cash'],
+  'jg.how.fine.payroll': ['从工资扣', 'Off the pay'],
+  'jg.how.fine.record': ['只记录', 'Recorded only'],
+  'jg.how.bonus.cash': ['现金发', 'Paid in cash'],
+  'jg.how.bonus.payroll': ['随工资发', 'With the pay'],
+  'jg.d.amount': ['金额', 'Amount'],
+  'jg.d.was': ['原为 {n}', 'was {n}'],
+  'jg.d.moved_fine': ['已交 {n}', '{n} handed in'],
+  'jg.d.moved_bonus': ['已付 {n}', '{n} paid'],
+  'jg.d.confirmed': ['{name} 确认', 'Confirmed by {name}'],
+  'jg.law.title': ['当地规定', 'Local law'],
+  'jg.law.PH': ['劳动法第 113 条：除法律允许的项目外不能从工资里扣钱，罚款一般不能直接扣工资。员工弄坏、弄丢东西要赔的，要先让员工说明、按实际损失，每周扣的不超过当周工资的 20%。系统只做记录，请按当地规定处理。', 'Labor Code Art. 113: no deductions from wages beyond those the law allows, so fines are usually not taken off the pay. Damage or loss is charged only after the worker is heard, at the actual loss, at most 20% of a week\'s wages a week. The app only keeps the record: follow the local law.'],
+  'jg.law.CN': ['《工资支付暂行规定》第 16 条：员工原因造成损失可以从工资扣赔偿，每月不超过当月工资 20%，扣完不低于当地最低工资。', 'Wage Payment Rules Art. 16: a loss caused by the worker may be taken off the pay, at most 20% of the month\'s wages, leaving no less than the local minimum wage.'],
+  'jg.law.other': ['很多国家不允许用罚款扣工资，请先确认当地规定。', 'Many countries do not allow fines off the pay: check the local law first.'],
   'jg.level.note': ['提醒', 'Reminder'],
   'jg.level.written': ['书面警告', 'Written warning'],
   'jg.level.final': ['最后警告', 'Final warning'],
@@ -168,6 +206,7 @@ extend({
   'jg.d.translate': ['翻译', 'Translate'],
   'jg.rv.keep': ['维持', 'Keep'],
   'jg.rv.lessen': ['减轻为书面警告', 'Lessen to a written warning'],
+  'jg.rv.lessen_fine': ['减轻（改金额）', 'Lessen (a smaller amount)'],
   'jg.rv.drop': ['撤销', 'Drop'],
   // errors
   'jg.e.SELF': ['不能开给自己', 'Not to yourself'],
@@ -176,6 +215,7 @@ extend({
   'jg.e.TOO_MANY_RULES': ['店规太多了，最多 200 条', 'Too many rules: at most 200'],
   'jg.e.TOO_MANY_PHOTOS': ['最多 6 张照片', 'At most 6 photos'],
   'jg.e.TRANSLATE_OFF': ['平台还没设置翻译', 'Translation is not set up'],
+  'jg.e.FINE_NO_MONEY': ['这个国家的罚款不能带金额，只能记录', 'Fines here carry no money: record only'],
   // templates (§8.1)
   'jg.tpl.1.body': ['按排班准时到店，超过 5 分钟算迟到；有事提前在工作台请假或换班。', 'Arrive on time for your shift; over 5 minutes is late. Ask for leave or a swap in the app ahead of time.'],
   'jg.tpl.1.suggest': ['一个月迟到 3 次：书面警告；5 次：最后警告', '3 times late in a month: written warning; 5: final warning'],

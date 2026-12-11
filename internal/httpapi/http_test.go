@@ -18,6 +18,7 @@ import (
 	"github.com/brianabc121/waimai/internal/db"
 	"github.com/brianabc121/waimai/internal/httpapi"
 	"github.com/brianabc121/waimai/internal/storage"
+	"golang.org/x/crypto/bcrypt"
 )
 
 var (
@@ -33,6 +34,8 @@ func TestMain(m *testing.M) {
 		fmt.Println("TEST_DATABASE_URL not set; skipping HTTP tests")
 		return
 	}
+	// accounts made here need no real strength (app.PasswordCost)
+	app.PasswordCost = bcrypt.MinCost
 	ctx, cancel := context.WithCancel(context.Background())
 	if err := db.Migrate(ctx, dbURL); err != nil {
 		panic(err)

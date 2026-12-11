@@ -2,7 +2,9 @@
 // 退回供应商 TG- (docs/INVENTORY_DESIGN.md §9.4): what goes back, why, a
 // photo. The stock goes out at its average cost; what the store owes the
 // supplier comes down by what the supplier takes off (by default the last
-// price paid this supplier for it, which may be changed).
+// price paid this supplier for it, which may be changed). A supplier paid
+// on the spot may give the money back there and then (§9.5): all of what
+// it takes off unless less is typed.
 import { computed, reactive, ref } from 'vue'
 import { newKey, post } from '../../api'
 import { t, toMinor } from '../../i18n'
@@ -16,6 +18,8 @@ const REASONS = ['broken', 'wrong', 'expired', 'quality', 'other']
 interface Line { stock_item_id: number; unit_id: number; qty: string; bill: string; reason: string }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', bill: '', reason: 'broken' })
 const f = reactive({ supplier_id: 0, note: '', photos: [] as number[], lines: [blank()] })
+const back = reactive({ on: false, way: 'cash' as 'cash' | 'bank', amount: '', ref: '' })
+const canBack = computed(() => !!props.overview.can_pay)
 const key = newKey()
 const error = ref('')
 const busy = ref(false)
@@ -40,6 +44,7 @@ async function save() {
   try {
     const d = await post<StockDoc>(`${props.base}/stock/returns`, {
       supplier_id: f.supplier_id, note: f.note, photo_ids: f.photos,
+      refund: canBack.value && back.on ? { way: back.way, amount: toMinor(back.amount), ref: back.way === 'bank' ? back.ref : '' } : null,
       lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(l.qty),
         bill: l.bill === '' ? null : toMinor(l.bill), reason: l.reason })),
     }, { 'Idempotency-Key': key })
@@ -56,7 +61,7 @@ async function save() {
         <div v-if="error" class="banner bad" data-testid="return-error">{{ error }}</div>
         <div class="grid2">
           <label class="field"><span>{{ t('kc.rc.supplier') }}</span>
-            <select v-model="f.supplier_id" data-testid="return-supplier"><option :value="0" disabled>{{ t('kc.b.r.pick') }}</option>
+            <select v-model="f.supplier_id" data-testid="return-supplier" @change="back.on = sup?.terms === 'cash'"><option :value="0" disabled>{{ t('kc.b.r.pick') }}</option>
               <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option></select></label>
           <label class="field"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" /></label>
         </div>
@@ -76,6 +81,15 @@ async function save() {
         <small class="muted">{{ t('kc.b.t.bill_hint') }}</small>
         <button v-if="f.lines.length < 100" type="button" class="btn small add" @click="f.lines.push(blank())">＋ {{ t('kc.rc.add_line') }}</button>
         <StockPhotos v-model="f.photos" :base="base" :label="t('kc.ws.photo')" @error="e => error = e" @busy="b => shooting = b" />
+        <section v-if="canBack && f.supplier_id" class="paybox" data-testid="return-refund">
+          <label class="check"><input v-model="back.on" type="checkbox" data-testid="return-refund-on" /><b>{{ t('kc.b.p.refund_now') }}</b></label>
+          <div v-if="back.on" class="grid3">
+            <select v-model="back.way" :aria-label="t('kc.b.p.way_back')" data-testid="return-refund-way">
+              <option value="cash">{{ t('kc.b.p.w.cash') }}</option><option value="bank">{{ t('kc.b.p.w.bank') }}</option></select>
+            <input v-model="back.amount" type="number" min="0" step="0.01" :placeholder="t('kc.b.t.bill')" :aria-label="t('kc.b.p.amount')" data-testid="return-refund-amount" />
+            <input v-if="back.way === 'bank'" v-model="back.ref" maxlength="60" :placeholder="t('kc.b.p.ref')" />
+          </div>
+        </section>
       </div>
       <div class="sheet-foot row">
         <button type="button" class="btn grow" @click="emit('close')">{{ t('cancel') }}</button>
@@ -90,6 +104,9 @@ async function save() {
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .tline { display: grid; grid-template-columns: minmax(0, 2fr) 80px 80px 100px 110px auto; gap: 6px; align-items: center; }
 .add { justify-self: start; }
+.paybox { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+.paybox .check { display: flex; gap: 8px; align-items: center; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .sheet.wide { max-width: 760px; }
 @media (max-width: 640px) {
   .grid2 { grid-template-columns: 1fr; }

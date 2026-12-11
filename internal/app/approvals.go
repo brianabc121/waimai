@@ -41,7 +41,7 @@ func (a *App) SetApprovePin(ctx context.Context, userID int64, password, pin str
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 		return Err(http.StatusUnauthorized, "BAD_PASSWORD", "wrong password")
 	}
-	ph, err := bcrypt.GenerateFromPassword([]byte(pin), bcrypt.DefaultCost)
+	ph, err := bcrypt.GenerateFromPassword([]byte(pin), PasswordCost)
 	if err != nil {
 		return err
 	}
