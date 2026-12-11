@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
 // Inventory (docs/INVENTORY_DESIGN.md §21.2): the back office's 库存 pages,
@@ -26,6 +27,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/stock/settings", s.withBranch(pInvDaily, s.stockSettings))
 	auth.PUT(b+"/stock/settings", s.withBranch(pInvManage, s.saveStockSettings))
 	auth.GET(b+"/stock/items/:id", s.withBranch(pInvDaily, s.stockItem))
+	auth.GET(b+"/stock/barcodes/:code", s.withBranch(pInvDaily, s.stockBarcode))
 	auth.POST(b+"/stock/items", s.withBranch(pInvManage, s.saveStockItem))
 	auth.PUT(b+"/stock/items/:id", s.withBranch(pInvManage, s.saveStockItem))
 	auth.DELETE(b+"/stock/items/:id", s.withBranch(pInvManage, s.archiveStockItem))
@@ -38,14 +40,53 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/stock/receipts", s.withBranch(pInvDaily, s.stockReceipts))
 	auth.GET(b+"/stock/receipts/:id", s.withBranch(pInvDaily, s.stockReceipt))
 	auth.POST(b+"/stock/receipts", s.withBranch(pInvDaily, s.postReceipt))
+	auth.GET(b+"/stock/opening/template", s.withBranch(pInvManage, s.stockOpeningTemplate))
+	auth.POST(b+"/stock/opening", s.withBranch(pInvManage, s.importStockOpening))
+	auth.GET(b+"/stock/openings", s.withBranch(pInvDaily, s.stockOpenings))
+	auth.POST(b+"/stock/openings/:id/undo", s.withBranch(pInvManage, s.undoStockOpening))
 	auth.GET(b+"/items/:id/stock", s.withBranch(pInvRecipe, s.itemStock))
 	auth.PUT(b+"/items/:id/stock", s.withBranch(pInvRecipe, s.saveItemStock))
 	auth.GET(b+"/option-templates/:id/stock", s.withBranch(pInvRecipe, s.templateStock))
 	auth.PUT(b+"/option-templates/:id/stock", s.withBranch(pInvRecipe, s.saveTemplateStock))
+
+	// the workbench's 库存 (§15): quantities only, goods in
+	w := "/work/branches/:bid"
+	auth.GET(w+"/stock", s.workStock(s.stockOverview))
+	auth.GET(w+"/stock/barcodes/:code", s.workStock(s.stockBarcode))
+	auth.GET(w+"/stock/receipts", s.workStock(s.stockReceipts))
+	auth.POST(w+"/stock/receipts", s.workStock(s.postReceipt))
+}
+
+// workStock lets in whoever may do the store's 库存日常 on the workbench: a
+// role with inventory.daily, or a workbench person the owner ticked. No costs
+// show there (app.canCost).
+func (s *Server) workStock(h func(*gin.Context, int64)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		bid, ok := idParam(c, "bid")
+		if !ok {
+			return
+		}
+		u := currentUser(c)
+		if u.RoleIn(bid) == "" {
+			fail(c, app.ErrNotFound)
+			return
+		}
+		if !u.StockDaily(bid) {
+			fail(c, errForbidden)
+			return
+		}
+		h(c, bid)
+	}
 }
 
 func (s *Server) stockOverview(c *gin.Context, bid int64) {
 	v, err := s.App.StockOverview(c, currentUser(c), bid)
+	reply(c, v, err)
+}
+
+// stockBarcode is what a scanned code names (§5.5).
+func (s *Server) stockBarcode(c *gin.Context, bid int64) {
+	v, err := s.App.StockBarcode(c, bid, c.Param("code"))
 	reply(c, v, err)
 }
 
@@ -151,6 +192,43 @@ func (s *Server) saveStockPlace(c *gin.Context, bid int64) {
 func (s *Server) stockReceipts(c *gin.Context, bid int64) {
 	v, err := s.App.StockDocs(c, currentUser(c), bid, "receive")
 	reply(c, gin.H{"docs": v}, err)
+}
+
+// ---- the opening stock from a sheet (§5.6) ----
+
+func (s *Server) stockOpeningTemplate(c *gin.Context, _ int64) {
+	out, err := app.StockOpeningTemplate()
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="stock-opening.xlsx"`)
+	c.Data(200, xlsx.ContentType, out)
+}
+
+// importStockOpening reads the sheet in the body; ?apply=1 takes it.
+func (s *Server) importStockOpening(c *gin.Context, bid int64) {
+	body, ok := readImportFile(c)
+	if !ok {
+		return
+	}
+	v, err := s.App.ImportStockOpening(c, currentUser(c), bid, body, c.Query("apply") == "1", c.GetHeader("Idempotency-Key"),
+		staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) stockOpenings(c *gin.Context, bid int64) {
+	v, err := s.App.StockDocs(c, currentUser(c), bid, "opening")
+	reply(c, gin.H{"docs": v}, err)
+}
+
+func (s *Server) undoStockOpening(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.UndoStockOpening(c, currentUser(c), bid, id, staffActor(c))
+	reply(c, v, err)
 }
 
 func (s *Server) stockReceipt(c *gin.Context, bid int64) {

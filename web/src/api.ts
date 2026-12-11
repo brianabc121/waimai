@@ -84,11 +84,11 @@ export const patch = <T = any>(path: string, body: unknown) => api<T>('PATCH', p
 export const del = <T = any>(path: string, body?: unknown) => api<T>('DELETE', path, body)
 
 // upload sends a file as the raw request body (the API reads it with a size cap).
-export async function upload<T = any>(path: string, file: Blob): Promise<T> {
+export async function upload<T = any>(path: string, file: Blob, headers: Record<string, string> = {}): Promise<T> {
   let res: Response
   try {
     res = await fetch('/api/v1' + path, { method: 'POST', credentials: 'same-origin',
-      headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'Content-Type': 'application/octet-stream' }, body: file })
+      headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'Content-Type': 'application/octet-stream', ...headers }, body: file })
   } catch {
     throw new ApiError(0, 'NETWORK', 'network error')
   }

@@ -17,6 +17,7 @@ import WorkChecklist from './work/WorkChecklist.vue'
 import WorkRequests from './work/WorkRequests.vue'
 import MyLearning from './training/MyLearning.vue'
 import WorkRota from './work/WorkRota.vue'
+import WorkStock from './work/WorkStock.vue'
 import { get, post } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
@@ -176,6 +177,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
       <WorkRequests v-if="!isOwner" :open-id="rqOpen" />
+      <WorkStock v-if="role?.stock_daily" />
       <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
       <button class="btn block" @click="out">{{ t('sign_out') }}</button>
@@ -213,6 +215,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <WorkRequests v-if="!isOwner" :open-id="rqOpen" @count="rqTodo = $event" />
         <WorkRota :open-week="roWeek" />
+        <WorkStock v-if="role?.stock_daily" />
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
           <div v-if="ids.length" class="row between"><span class="muted">{{ t('wk.identity') }}</span><b>{{ t('wk.id.' + identity + '_long') }}</b></div>

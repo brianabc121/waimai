@@ -8,6 +8,12 @@
 // on the storefront and on the stock overview; at a table the owner sells one
 // more anyway (仍然卖) and the move says so; the owner takes more in and it
 // is back. Every takeout order also takes a bag, set on the settings page.
+// Scanning the water's case code takes cases in; the milk tea takes its own
+// amount of pearls (个别商品单独改). Excel 期初: the template as it is shows
+// its wrong row and takes nothing; a good sheet makes a syrup and adds milk
+// in one opening document, which the owner then undoes. The owner ticks the
+// cook on the staff page; the cook finds 库存 on the workbench, quantities
+// only, and takes milk in there.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -248,6 +254,130 @@ ok(w3.no, 'buying a water to take away: ' + w3.error)
 expect((await book('外卖袋')).level.qty, bagsWas - M, 'the pickup order takes one bag')
 step(`every takeout order takes a bag, set on the settings page; order ${w3.no} took one`)
 await api(owner, 'PUT', `${base}/stock/settings`, { ...set, takeout_extras: [] })
+
+// ---- 扫条码: the water's case code is one case of 24 ----
+await owner.goto(BASE + '/merchant/stock')
+await owner.click(tid('stock-receive'))
+await owner.locator(tid('receive-form')).waitFor()
+const caseUnit = piece.units.find(u => u.barcode === '14800016644297')
+ok(caseUnit && (piece.barcodes || []).includes('4800016644290'), 'the demo water has its codes: ' + JSON.stringify(piece))
+for (let i = 0; i < 2; i++) {
+  await owner.fill(tid('receive-scan'), '14800016644297')
+  await owner.press(tid('receive-scan'), 'Enter')
+}
+await owner.locator(tid('receive-scan-note') + ':has-text("瓶装水")').waitFor()
+const scannedLine = owner.locator(tid('receive-line')).first()
+await owner.waitForFunction(([sel]) => document.querySelector(sel)?.value === '2', [`${tid('receive-line')} ${tid('receive-qty')}`])
+expect(await scannedLine.locator(tid('receive-unit')).inputValue(), String(caseUnit.id), 'scanned in cases')
+await scannedLine.locator(tid('receive-price')).fill('240')
+await owner.fill(tid('receive-scan'), '0000000')
+await owner.press(tid('receive-scan'), 'Enter')
+await owner.locator(tid('receive-scan-note') + ':has-text("0000000")').waitFor()
+const waterBook = (await overview()).items.find(x => x.id === piece.id).level.qty
+await shot(owner, 'k09-scan')
+await owner.click(tid('receive-post'))
+await owner.locator(tid('stock-notice') + ':has-text("已入库")').waitFor()
+expect((await overview()).items.find(x => x.id === piece.id).level.qty, waterBook + 48 * M, 'two cases are 48 bottles')
+step('scanning the water\'s case code twice takes 2 cases (48 bottles) in; an unknown code says so')
+
+// ---- the milk tea's own 用料 of a choice (个别商品单独改) ----
+const milkTeaItem = (menu.categories || []).flatMap(c => c.items).find(i => i.name === '珍珠奶茶')
+await owner.goto(BASE + '/merchant/menu')
+await owner.locator(tid('item-row-' + milkTeaItem.id)).locator('button.op', { hasText: '编辑' }).click()
+await owner.locator(tid('item-form')).waitFor()
+const pearlChoice = owner.locator(`${tid('item-stock-choices')} [data-choice="珍珠"]`)
+await pearlChoice.waitFor()
+await pearlChoice.locator(tid('item-stock-own')).click()
+await pearlChoice.locator(tid('item-stock-own-qty')).first().fill('60')
+await owner.locator(tid('item-stock-choices')).scrollIntoViewIfNeeded()
+await owner.locator(tid('item-stock-choices')).screenshot({ path: `${SHOTS}/k10-own-choice.png` })
+await owner.click(`${tid('item-form')} .sheet-foot button.primary`)
+await owner.locator(tid('item-form')).waitFor({ state: 'detached' })
+tab = (await api(owner, 'GET', `${base}/items/${milkTeaItem.id}/stock`)).body
+const own = tab.choices.find(c => c.name === '珍珠')
+ok(own.own && own.lines[0].qty === 60 * M && own.base[0].qty === 40 * M, 'the milk tea takes 60 g of pearls, the template 40 g: ' + JSON.stringify(own))
+const pearlWas = (await book('生珍珠')).level.qty
+const tea2 = await buy('珍珠奶茶', { '杯型': '中杯', '加料': '珍珠' })
+ok(tea2.no, 'ordering the milk tea with pearls: ' + tea2.error)
+// the recipe's own 40 g and the topping's 60 g: 100 g of cooked pearls are 45 g of raw ones
+expect((await book('生珍珠')).level.qty, pearlWas - 45 * M, '100 g of cooked pearls are 45 g of raw pearls')
+// back to the template's
+await api(owner, 'PUT', `${base}/items/${milkTeaItem.id}/stock`, { mode: 'recipe', lines: tab.lines, choices: [{ id: own.id, own: false, lines: [] }] })
+step(`the milk tea's own 珍珠 takes 60 g (the template 40 g); order ${tea2.no} took 45 g of raw pearls`)
+
+// ---- Excel 期初: the template as it is, then a good sheet, undone ----
+const path = require('node:path')
+const { readFileSync } = require('node:fs')
+await owner.goto(BASE + '/merchant/stock')
+await owner.click(tid('stock-opening'))
+await owner.locator(tid('opening-sheet')).waitFor()
+const dlTpl = owner.waitForEvent('download')
+await owner.click(tid('opening-template'))
+const tplPath = `${SHOTS}/stock-opening-template.xlsx`
+await (await dlTpl).saveAs(tplPath)
+expect(readFileSync(tplPath).subarray(0, 2).toString(), 'PK', 'the template is an xlsx')
+await owner.setInputFiles(tid('opening-file'), tplPath)
+// the template's milk is the demo store's; its bottled water is sold by the piece
+await owner.locator(`${tid('opening-rows')} tr[data-row="3"][data-result="error"]`).waitFor()
+await owner.locator(`${tid('opening-rows')} tr[data-row="2"][data-result="exists"]`).waitFor()
+ok((await owner.locator(tid('opening-why')).innerText()).includes('按件'), 'the water row says it is sold by the piece')
+ok(await owner.locator(tid('opening-go')).isDisabled(), 'nothing is taken while a row is wrong')
+await owner.locator(tid('opening-sheet')).screenshot({ path: `${SHOTS}/k11-opening-wrong.png` })
+const SYRUP = 'E2E 期初糖浆'
+const syrupWas = (await book(SYRUP))?.level?.qty ?? 0
+const milkOpen = (await book('鲜奶')).level.qty
+await owner.setInputFiles(tid('opening-file'), path.join(__dirname, 'fixtures/stock-opening.xlsx'))
+await owner.locator(`${tid('opening-rows')} tr[data-row="3"][data-result="exists"]`).waitFor()
+ok(await owner.locator(tid('opening-total')).innerText().then(x => x.includes('1,620')), 'the sheet is worth ₱480 + ₱1,140')
+await shot(owner, 'k12-opening-read')
+await owner.click(tid('opening-go'))
+await owner.locator(tid('stock-notice') + ':has-text("QC-")').waitFor()
+const qcNo = (await owner.locator(tid('stock-notice')).innerText()).match(/QC-\d+/)[0]
+expect((await book(SYRUP)).level.qty, syrupWas + 3000 * M, 'four bottles of syrup are 3,000 ml')
+expect((await book('鲜奶')).level.qty, milkOpen + 12000 * M, 'twelve boxes of milk are 12,000 ml')
+await owner.goto(BASE + '/merchant/stock/receive')
+const qcRow = owner.locator(`${tid('stock-openings')} [data-doc="${qcNo}"]`)
+await qcRow.locator('[data-act=undo]').click()
+await owner.locator(`${tid('stock-openings')} [data-doc="${qcNo}"][data-status="voided"]`).waitFor()
+await shot(owner, 'k12-opening-undone')
+expect((await book(SYRUP)).level.qty, syrupWas, 'undone: the syrup is back where it was')
+expect((await book('鲜奶')).level.qty, milkOpen, 'undone: the milk is back where it was')
+step(`Excel 期初: the template's wrong row stops it; the sheet made ${qcNo} (syrup 3,000 ml, milk 12,000 ml), undone as a whole`)
+
+// ---- the workbench's 库存: the owner ticks the cook ----
+await owner.goto(BASE + '/merchant/staff')
+await owner.click('[data-staff=kitchen1] button.op')
+const daily = owner.locator(tid('staff-stock-daily'))
+if (!(await daily.getAttribute('class')).includes('on')) await daily.click()
+await owner.click(tid('staff-save'))
+await owner.waitForSelector(tid('staff-notice'))
+const cook = await open({ width: 390, height: 844 })
+await login(cook, 'kitchen1', '?next=/work')
+await cook.waitForURL('**/work**')
+await cook.click(tid('tab-me'))
+const card = cook.locator(tid('work-stock'))
+await card.waitFor()
+await card.locator(tid('work-stock-search')).fill('鲜奶')
+const milkLine = card.locator('[data-stock="鲜奶"]')
+await milkLine.waitFor()
+ok(!/₱/.test(await card.innerText()), 'the workbench shows no costs')
+await card.locator(tid('work-stock-receive')).click()
+const rf = cook.locator(tid('receive-form'))
+await rf.waitFor()
+const milkBook = await book('鲜奶')
+await rf.locator(tid('receive-item')).first().selectOption(String(milkBook.id))
+await rf.locator(tid('receive-qty')).first().fill('2')
+await rf.locator(tid('receive-price')).first().fill('95')
+await shot(cook, 'k13-work-receive')
+await rf.locator(tid('receive-post')).click()
+await card.locator(tid('work-stock-notice') + ':has-text("已入库")').waitFor()
+expect((await book('鲜奶')).level.qty, milkBook.level.qty + 2000 * M, 'two boxes taken in on the workbench')
+await card.locator(tid('work-stock-search')).fill('鲜奶')
+await card.scrollIntoViewIfNeeded()
+await card.screenshot({ path: `${SHOTS}/k13-work-stock.png` })
+const cookId = (await api(owner, 'GET', `${base}/staff`)).body.staff.find(x => x.username === 'kitchen1').id
+await api(owner, 'PATCH', `${base}/staff/${cookId}`, { stock_daily: false })
+step('the cook, ticked on the staff page, sees 库存 on the workbench (no costs) and took 2 boxes of milk in')
 
 // leave the new ingredient out of later runs' way
 await api(owner, 'DELETE', `${base}/stock/items/${m.id}`)

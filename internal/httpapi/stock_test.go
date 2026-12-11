@@ -1,8 +1,11 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
+
+	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
 // Inventory over HTTP (docs/INVENTORY_DESIGN.md §17, §21.2): who may see and
@@ -106,4 +109,146 @@ func TestStockForceOverHTTP(t *testing.T) {
 	desk.want(403, "FORBIDDEN", "POST", base+"/staff-orders", map[string]any{"service_type": "pickup", "force_stock": true,
 		"member": map[string]any{"phone": "+639171230001", "source": "wechat"},
 		"items":  []any{map[string]any{"item_id": f.itemID, "qty": 2}}}, "Idempotency-Key", uniq("kc"))
+}
+
+// Excel 期初 over HTTP (docs/INVENTORY_DESIGN.md §5.6): only who manages the
+// stock reads the template and takes a sheet; a preview takes nothing; the
+// opening document is undone once, as a whole.
+func TestStockOpeningOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	desk := login(t, f.cashier)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+
+	if st, h, body := owner.raw(base + "/stock/opening/template"); st != 200 || h.Get("Content-Type") != xlsx.ContentType || len(body) == 0 {
+		t.Fatalf("the template: %d %v", st, h)
+	}
+	if st, _, _ := desk.raw(base + "/stock/opening/template"); st != 403 {
+		t.Fatalf("the order taker reads the template: %d", st)
+	}
+	name := uniq("t-糖浆")
+	var sheet bytes.Buffer
+	if err := xlsx.Write(&sheet, xlsx.Sheet{Name: "期初", Rows: [][]any{
+		{"名称 Name", "种类 Kind", "基本单位 Base unit", "包装单位 Packing units", "期初数量 Opening qty", "数量单位 Qty unit", "单价 Price"},
+		{name, "原料", "ml", "瓶=750", 4, "瓶", 120}}}); err != nil {
+		t.Fatal(err)
+	}
+	if st, out := raw(t, desk, base+"/stock/opening", sheet.Bytes()); st != 403 {
+		t.Fatalf("the order taker takes a sheet: %d %v", st, out)
+	}
+	st, pre := raw(t, owner, base+"/stock/opening", sheet.Bytes())
+	if st != 200 || pre["done"] != false || pre["total"] != 48000.0 || pre["rows"].([]any)[0].(map[string]any)["result"] != "new" {
+		t.Fatalf("the preview: %d %v", st, pre)
+	}
+	if docs := owner.want(200, "", "GET", base+"/stock/openings", nil)["docs"].([]any); len(docs) != 0 {
+		t.Fatalf("a preview took the sheet: %v", docs)
+	}
+	st, done := raw(t, owner, base+"/stock/opening?apply=1", sheet.Bytes())
+	if st != 200 || done["done"] != true || done["doc"] == nil {
+		t.Fatalf("taking the sheet: %d %v", st, done)
+	}
+	doc := done["doc"].(map[string]any)
+	if doc["kind"] != "opening" || doc["total"] != 48000.0 || doc["undo_until"] == nil {
+		t.Fatalf("the opening document: %v", doc)
+	}
+	docs := owner.want(200, "", "GET", base+"/stock/openings", nil)["docs"].([]any)
+	if len(docs) != 1 || docs[0].(map[string]any)["id"] != doc["id"] {
+		t.Fatalf("the openings: %v", docs)
+	}
+	desk.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/stock/openings/%v/undo", base, doc["id"]), nil)
+	undone := owner.want(200, "", "POST", fmt.Sprintf("%s/stock/openings/%v/undo", base, doc["id"]), nil)
+	if undone["status"] != "voided" || undone["voided_at"] == nil {
+		t.Fatalf("undone: %v", undone)
+	}
+	owner.want(409, "DOC_UNDONE", "POST", fmt.Sprintf("%s/stock/openings/%v/undo", base, doc["id"]), nil)
+}
+
+// The workbench's 库存 over HTTP (docs/INVENTORY_DESIGN.md §15): a workbench
+// person sees it once the owner ticks them, quantities only; goods taken in
+// there go in once for one key; the ticking is for workbench people only.
+func TestStockWorkbenchOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	kitchen := login(t, f.kitchen)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	work := fmt.Sprintf("/work/branches/%d", f.branchID)
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	item := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-牛奶"), "unit": "ml",
+		"barcodes": []string{uniq("48")}})
+
+	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock", nil)
+	kitchen.want(403, "FORBIDDEN", "GET", base+"/stock", nil)
+	var kid, deskID any
+	for _, x := range owner.want(200, "", "GET", base+"/staff", nil)["staff"].([]any) {
+		m := x.(map[string]any)
+		switch m["username"] {
+		case f.kitchen:
+			kid = m["id"]
+		case f.cashier:
+			deskID = m["id"]
+		}
+	}
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": true})
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, deskID), map[string]any{"stock_daily": true})
+	var ticked, deskTicked any
+	for _, x := range owner.want(200, "", "GET", base+"/staff", nil)["staff"].([]any) {
+		m := x.(map[string]any)
+		if m["id"] == kid {
+			ticked = m["stock_daily"]
+		} else if m["id"] == deskID {
+			deskTicked = m["stock_daily"]
+		}
+	}
+	if ticked != true || deskTicked != false {
+		t.Fatalf("ticked: the kitchen %v, the order taker %v", ticked, deskTicked)
+	}
+	kitchen = login(t, f.kitchen)
+	me := kitchen.want(200, "", "GET", "/auth/me", nil)
+	for _, r := range me["roles"].([]any) {
+		if m := r.(map[string]any); m["branch_id"] == float64(f.branchID) && m["stock_daily"] != true {
+			t.Fatalf("the workbench person's role: %v", m)
+		}
+	}
+	// the back office stays closed to them
+	kitchen.want(403, "FORBIDDEN", "GET", base+"/stock", nil)
+
+	body := map[string]any{"supplier_name": "t", "lines": []map[string]any{{"stock_item_id": item["id"], "unit_qty": 2000000, "price": 12}}}
+	key := uniq("kcw")
+	d1 := kitchen.want(200, "", "POST", work+"/stock/receipts", body, "Idempotency-Key", key)
+	d2 := kitchen.want(200, "", "POST", work+"/stock/receipts", body, "Idempotency-Key", key)
+	if d1["id"] != d2["id"] || d1["total"] != nil {
+		t.Fatalf("goods in on the workbench: %v / %v", d1, d2)
+	}
+	ov := kitchen.want(200, "", "GET", work+"/stock", nil)
+	if ov["can_cost"] != false || ov["amount"] != nil {
+		t.Fatalf("the workbench shows costs: %v", ov)
+	}
+	for _, x := range ov["items"].([]any) {
+		m := x.(map[string]any)
+		if m["id"] != item["id"] {
+			continue
+		}
+		l := m["level"].(map[string]any)
+		if l["qty"] != 2000000.0 || l["amount"] != nil || l["avg_price"] != nil || l["last_price"] != nil {
+			t.Fatalf("the milk on the workbench: %v", l)
+		}
+	}
+	one := owner.want(200, "", "GET", fmt.Sprintf("%s/stock/items/%v", base, item["id"]), nil)
+	if l := one["level"].(map[string]any); l["amount"] != 24000.0 { // 2,000 ml at ₱0.12
+		t.Fatalf("the owner sees what it cost: %v", l)
+	}
+	hit := kitchen.want(200, "", "GET", fmt.Sprintf("%s/stock/barcodes/%v", work, one["barcodes"].([]any)[0]), nil)
+	if hit["stock_item_id"] != item["id"] {
+		t.Fatalf("the code: %v", hit)
+	}
+	// even the owner sees no costs on the workbench
+	ow := newClient(t)
+	ow.want(200, "", "POST", "/auth/login", map[string]string{"username": f.owner, "password": "password1", "entry": "work"})
+	if v := ow.want(200, "", "GET", work+"/stock", nil); v["can_cost"] != false || v["amount"] != nil {
+		t.Fatalf("the owner's workbench shows costs: %v", v)
+	}
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": false})
+	kitchen = login(t, f.kitchen)
+	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock", nil)
 }
