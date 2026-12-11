@@ -12,7 +12,7 @@
     "i18n": "node scripts/i18n.mjs"
   },
   "dependencies": {
-    "@capacitor/core": "^8.6.2",
+    "@capacitor/core": "^9.0.0",
     "@fontsource/noto-sans-khmer": "^5.2.6",
     "@fontsource/noto-sans-myanmar": "^5.2.6",
     "livekit-client": "^2.25.0",
