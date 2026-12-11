@@ -74,14 +74,17 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 	// W28 a person's account at a store is what their approved claims and
 	// settled purchases gave them, less what was paid out to them and not
 	// undone, plus what they handed back, plus what came off their pay and
-	// less what went with it
+	// less what went with it, plus their bonuses and less their fines in
+	// effect
 	if err := rowsEach(ctx, q, `WITH x AS (
 			SELECT branch_id, user_id, currency, amount FROM staff_requests WHERE kind = 'expense' AND status = 'approved'
 			UNION ALL SELECT branch_id, user_id, currency, spent FROM staff_requests WHERE kind = 'purchase' AND status = 'approved'
 				AND settle = 'done' AND COALESCE(detail->'purchase'->>'how', '') <> 'supplier' AND spent > 0
 			UNION ALL SELECT branch_id, user_id, currency, -amount FROM staff_money_moves WHERE kind <> 'receive' AND cancelled_at IS NULL
 			UNION ALL SELECT branch_id, user_id, currency, amount FROM staff_money_moves WHERE kind = 'receive'
-			UNION ALL SELECT branch_id, user_id, currency, deduct - with_pay FROM staff_payroll_lines WHERE undone_at IS NULL),
+			UNION ALL SELECT branch_id, user_id, currency, deduct - with_pay FROM staff_payroll_lines WHERE undone_at IS NULL
+			UNION ALL SELECT branch_id, user_id, currency, CASE level WHEN 'bonus' THEN amount ELSE -amount END FROM staff_actions
+				WHERE journal_id IS NOT NULL AND reverse_journal IS NULL),
 		s AS (SELECT branch_id, user_id, currency, sum(amount) AS due FROM x GROUP BY 1, 2, 3)
 		SELECT COALESCE(w.branch_id, s.branch_id), COALESCE(w.staff_user_id, s.user_id), COALESCE(w.currency, s.currency),
 			COALESCE(w.balance, 0), COALESCE(s.due, 0)
@@ -222,8 +225,10 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 		return nil, err
 	}
 	if err := rowsEach(ctx, q, `SELECT j.id, j.kind FROM wallet_journals j
-		WHERE j.kind IN ('staff_advance', 'staff_expense', 'staff_pay', 'staff_receive', 'staff_reverse', 'staff_payroll')
+		WHERE j.kind IN ('staff_advance', 'staff_expense', 'staff_pay', 'staff_receive', 'staff_reverse', 'staff_payroll',
+				'staff_reward', 'staff_fine')
 			AND NOT EXISTS (SELECT 1 FROM staff_money_moves m WHERE m.journal_id = j.id OR m.cancel_journal = j.id)
+			AND NOT EXISTS (SELECT 1 FROM staff_actions x WHERE x.journal_id = j.id OR x.reverse_journal = j.id)
 			AND NOT EXISTS (SELECT 1 FROM staff_requests r WHERE r.journal_id = j.id)
 			AND NOT EXISTS (SELECT 1 FROM staff_payroll_lines l WHERE l.journal_id = j.id OR l.undo_journal = j.id)`, nil, func(r pgx.Rows) error {
 		var id int64
@@ -231,7 +236,7 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 		if err := r.Scan(&id, &kind); err != nil {
 			return err
 		}
-		fail("W31 journal %d (%s) has no move, claim, purchase or settlement", id, kind)
+		fail("W31 journal %d (%s) has no move, claim, purchase, settlement, fine or bonus", id, kind)
 		return nil
 	}); err != nil {
 		return nil, err
@@ -357,6 +362,144 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 				return err
 			}
 			fail("W34 store %d person %d (%s) left with %d between them and the store, not written down", branch, user, cur, bal)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// W44 money paid against a request is in the request's own money, and a
+	// person's money at a store is in one currency at a time: the store's
+	// money does not change while any of it is open (codex review 08d6ec0 H05)
+	if err := rowsEach(ctx, q, `SELECT m.id, m.request_id, m.currency, r.currency FROM staff_money_moves m
+		JOIN staff_requests r ON r.id = m.request_id WHERE m.currency <> r.currency`, nil, func(r pgx.Rows) error {
+		var move, req int64
+		var cur, want string
+		if err := r.Scan(&move, &req, &cur, &want); err != nil {
+			return err
+		}
+		fail("W44 payment %d in %s against request %d in %s", move, cur, req, want)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT branch_id, staff_user_id, string_agg(currency, ',' ORDER BY currency) FROM wallet_accounts
+		WHERE kind = 'staff_due' AND balance <> 0 GROUP BY 1, 2 HAVING count(*) > 1`, nil, func(r pgx.Rows) error {
+		var branch, user int64
+		var curs string
+		if err := r.Scan(&branch, &user, &curs); err != nil {
+			return err
+		}
+		fail("W44 store %d person %d owes or is owed in more than one money: %s", branch, user, curs)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	more, err := checkActionMoney(ctx, q)
+	return append(bad, more...), err
+}
+
+// checkActionMoney checks fines and bonuses against the books
+// (docs/BALANCE_CHECK.md §2, W35–W36).
+func checkActionMoney(ctx context.Context, q Querier) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	// W35 the store's fines account is its fines in effect (never below
+	// zero), its bonuses account less its bonuses in effect (never above);
+	// a fine or bonus in effect with money is one journal of its own kind on
+	// the person's account; revoked in effect, one staff_reverse of it; any
+	// other — a draft, explaining, waiting, recorded only — has none
+	if err := rowsEach(ctx, q, `WITH s AS (SELECT branch_id, currency, CASE level WHEN 'bonus' THEN 'store_staff_reward' ELSE 'store_staff_fine' END
+				AS kind, sum(CASE level WHEN 'bonus' THEN -amount ELSE amount END) AS net
+			FROM staff_actions WHERE journal_id IS NOT NULL AND reverse_journal IS NULL GROUP BY 1, 2, 3)
+		SELECT COALESCE(w.branch_id, s.branch_id), COALESCE(w.kind, s.kind), COALESCE(w.currency, s.currency), COALESCE(w.balance, 0),
+			COALESCE(s.net, 0)
+		FROM (SELECT branch_id, kind, currency, balance FROM wallet_accounts WHERE kind IN ('store_staff_reward', 'store_staff_fine')) w
+		FULL JOIN s ON s.branch_id = w.branch_id AND s.kind = w.kind AND s.currency = w.currency
+		WHERE COALESCE(w.balance, 0) <> COALESCE(s.net, 0) OR (COALESCE(w.kind, s.kind) = 'store_staff_fine' AND COALESCE(w.balance, 0) < 0)
+			OR (COALESCE(w.kind, s.kind) = 'store_staff_reward' AND COALESCE(w.balance, 0) > 0)`, nil, func(r pgx.Rows) error {
+		var branch, bal, net int64
+		var kind, cur string
+		if err := r.Scan(&branch, &kind, &cur, &bal, &net); err != nil {
+			return err
+		}
+		fail("W35 store %d %s (%s): account %d, the fines or bonuses in effect %d", branch, kind, cur, bal, net)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT x.id, x.level, x.status, x.how, x.amount, j.kind, j.idem_key = j.kind || ':' || x.id,
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE p.journal_id = x.journal_id AND w.kind = 'staff_due' AND w.staff_user_id = x.user_id AND w.branch_id = x.branch_id), 0),
+			c.kind, c.reverses = x.journal_id,
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE p.journal_id = x.reverse_journal AND w.kind = 'staff_due' AND w.staff_user_id = x.user_id), 0),
+			x.reverse_journal IS NOT NULL
+		FROM staff_actions x LEFT JOIN wallet_journals j ON j.id = x.journal_id LEFT JOIN wallet_journals c ON c.id = x.reverse_journal
+		WHERE x.level IN ('fine', 'bonus') OR x.journal_id IS NOT NULL OR x.reverse_journal IS NOT NULL`, nil, func(r pgx.Rows) error {
+		var id, amount, due, back int64
+		var level, status, how string
+		var jkind, ckind *string
+		var own, rev *bool
+		var reversed bool
+		if err := r.Scan(&id, &level, &status, &how, &amount, &jkind, &own, &due, &ckind, &rev, &back, &reversed); err != nil {
+			return err
+		}
+		money := (level == "fine" || level == "bonus") && how != "record" && amount > 0
+		want, kind := -amount, "staff_fine"
+		if level == "bonus" {
+			want, kind = amount, "staff_reward"
+		}
+		switch {
+		case jkind == nil:
+			if reversed || (status == "effective" && money) {
+				fail("W35 %s %d (%s, %s %d) in effect without its journal", level, id, status, how, amount)
+			}
+		case !money || (status != "effective" && status != "revoked"):
+			fail("W35 %s %d (%s, %s %d) has a journal", level, id, status, how, amount)
+		case *jkind != kind || own == nil || !*own || due != want:
+			fail("W35 %s %d of %d: journal %s, the person's account got %d", level, id, amount, *jkind, due)
+		case status == "revoked" && (ckind == nil || *ckind != "staff_reverse" || rev == nil || !*rev || back != -want):
+			fail("W35 %s %d revoked without its staff_reverse (the person's account got back %d)", level, id, back)
+		case status == "effective" && reversed:
+			fail("W35 %s %d in effect but booked back", level, id)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	// W44 money moved against a fine or bonus is in the fine's or bonus's
+	// own money, like a request's (codex review 08d6ec0 H05)
+	if err := rowsEach(ctx, q, `SELECT m.id, m.action_id, m.currency, x.currency FROM staff_money_moves m
+		JOIN staff_actions x ON x.id = m.action_id WHERE m.currency <> x.currency`, nil, func(r pgx.Rows) error {
+		var move, act int64
+		var cur, want string
+		if err := r.Scan(&move, &act, &cur, &want); err != nil {
+			return err
+		}
+		fail("W44 payment %d in %s against fine or bonus %d in %s", move, cur, act, want)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	// W36 money moved against a fine or bonus in cash: a bonus paid to its
+	// person, a fine handed in by its person, once it was in effect, never
+	// more than it
+	if err := rowsEach(ctx, q, `SELECT x.id, x.level, x.how, x.amount, x.journal_id IS NOT NULL,
+			COALESCE(sum(m.amount), 0), bool_or(m.user_id <> x.user_id OR m.branch_id <> x.branch_id),
+			bool_or(m.kind <> CASE x.level WHEN 'fine' THEN 'receive' ELSE 'pay' END), bool_or(m.created_at < x.effective_at)
+		FROM staff_actions x JOIN staff_money_moves m ON m.action_id = x.id AND m.cancelled_at IS NULL GROUP BY x.id`, nil,
+		func(r pgx.Rows) error {
+			var id, amount, moved int64
+			var level, how string
+			var booked bool
+			var other, wrong, early *bool
+			if err := r.Scan(&id, &level, &how, &amount, &booked, &moved, &other, &wrong, &early); err != nil {
+				return err
+			}
+			if !booked || how != "cash" || moved > amount || (other != nil && *other) || (wrong != nil && *wrong) ||
+				(early != nil && *early) {
+				fail("W36 %s %d (%s) of %d: moved %d against it (booked %v, to someone else %v, the wrong way %v, before it counted %v)",
+					level, id, how, amount, moved, booked, other, wrong, early)
+			}
 			return nil
 		}); err != nil {
 		return nil, err

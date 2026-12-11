@@ -390,6 +390,10 @@ await addr.click()
 await addr.pressSequentially(`${compound}五栋`, { delay: 15 })
 const first = page.locator(`${tid('mo-hint')}[data-kind=book]`).first()
 await first.waitFor()
+// the list is looked up 250 ms after the last key; until it comes, one looked up while typing (the
+// compound alone) can still be showing: wait for the list of all that was typed, then read its order
+await page.waitForFunction(want => (document.querySelector('[data-testid=mo-hint][data-kind=book]')?.innerText ?? '').replace(/\s+/g, '').includes(want),
+  `${compound}5棟`, { timeout: 10000 }).catch(() => {})
 has((await first.innerText()).replace(/\s+/g, ''), `${compound}5棟`, 'the building’s own entry first') // the compound's name, then the building
 has(await first.locator(tid('mo-hint-meta')).innerText(), '小区位置', 'its pin still the compound’s')
 await shot('ma13-building-book')

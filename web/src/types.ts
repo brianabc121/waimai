@@ -486,6 +486,7 @@ export interface PlatformCouponSummary { currency: string; month_spent: number; 
 export interface BillDiscount extends OrderDiscount { source: string }
 export interface BillOrder {
   id: number; brand_id?: number; public_no: string; created_at: string; service_type: string; state: 'completed' | 'cancelled' | 'failed' | 'open'
+  at?: string; kind?: 'goods' | 'service' | 'parcel' // at: when it counts (a service order: the time booked for)
   food: number; delivery_fee: number; promotion: number; dish_promotion?: number; store_free: number; store_threshold: number; store_delivery: number
   platform_free: number; paid: number; takings: number; discounts: BillDiscount[]
 }
@@ -502,4 +503,5 @@ export interface BillSummary {
   repurchase: { issued: number; used: number; sales: number }
   days: { day: string; orders: number; food: number; discount: number; paid: number; takings: number }[]
   settlements: Settlement[]
+  by_kind?: { kind: 'goods' | 'service' | 'parcel'; orders: number; food: number; discount: number; paid: number; takings: number }[]
 }

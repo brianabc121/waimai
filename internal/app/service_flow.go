@@ -670,7 +670,8 @@ func (a *App) CustomerMoveService(ctx context.Context, token string, start time.
 // ---- cancelling, missing, confirming ----
 
 // cancelService closes an order that will not happen: its people and rooms
-// are free again, and it never counts as a sale (K7).
+// are free again, what it took from stock comes back, and it never counts as
+// a sale (K7).
 func (a *App) cancelService(ctx context.Context, tx pgx.Tx, s *lockedService, status, by, reason string, actor Actor) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM service_busy WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id=$1)`, s.ID); err != nil {
 		return err
@@ -682,6 +683,11 @@ func (a *App) cancelService(ctx context.Context, tx pgx.Tx, s *lockedService, st
 		return err
 	}
 	if err := cancelSegs(ctx, tx, s.ID); err != nil {
+		return err
+	}
+	// goods sold on it since the guest came in go back on the shelf, like a
+	// cancelled goods order's (KC6; codex review 08d6ec0 M03)
+	if err := stockGiveBackOrder(ctx, tx, s.ID, actor); err != nil {
 		return err
 	}
 	noShow := "NULL"

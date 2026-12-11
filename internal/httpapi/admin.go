@@ -48,6 +48,8 @@ func ok(c *gin.Context, err error) {
 }
 
 func (s *Server) adminRoutes(admin *gin.RouterGroup) {
+	admin.GET("/discipline-countries", s.adminDisciplineCountries)
+	admin.PUT("/discipline-countries/:cc", s.adminSaveDisciplineCountry)
 	admin.GET("/merchants", s.listMerchants)
 	admin.POST("/merchants", s.createMerchant)
 	admin.GET("/merchants/:id", s.getMerchant)
