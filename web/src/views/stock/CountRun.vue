@@ -68,13 +68,28 @@ const groups = computed(() => {
 })
 
 const offline = (e: unknown) => !(e instanceof ApiError)
-async function send(item: number, w: Write, only = true) {
+async function send(item: number, w: Write) {
   const v = await put<StockCount>(`${url.value}/lines/${item}`, { qty: w.qty, typed: w.typed })
   delete queue.value[item]
   keepQueue()
-  if (only) take(v, item)
-  else c.value = v
+  // what was typed into the line while this was on its way (the rest in ml
+  // after the boxes) stays in the boxes, and goes next
+  const l = v.lines.find(x => x.stock_item_id === item)
+  const now = l && boxes[item] ? joinCount(l, boxes[item]) : null
+  if (l && now && (now.qty !== w.qty || now.typed !== w.typed)) {
+    c.value = v
+    void save(l)
+    return v
+  }
+  take(v, item)
   return v
+}
+// the lines on their way: handing in waits for them
+const sending = new Set<Promise<unknown>>()
+function track<T>(p: Promise<T>): Promise<T> {
+  sending.add(p)
+  p.then(() => sending.delete(p), () => sending.delete(p))
+  return p
 }
 async function save(l: StockCountLine) {
   if (!editable(l)) return
@@ -82,7 +97,7 @@ async function save(l: StockCountLine) {
   const was = queue.value[l.stock_item_id] ?? { qty: l.qty, typed: l.typed }
   if (w.qty === was.qty && w.typed === was.typed) return
   try {
-    await send(l.stock_item_id, w)
+    await track(send(l.stock_item_id, w))
     note.value = ''; error.value = ''
   } catch (e) {
     if (!offline(e)) { error.value = stockError(e); return }
@@ -153,6 +168,7 @@ async function scan() {
 
 async function submit() {
   if (!c.value || busy.value) return
+  while (sending.size) await Promise.allSettled([...sending])
   await flush()
   if (Object.keys(queue.value).length) { error.value = t('kc.ct.r.offline'); return }
   const left = mine.value.length - done.value
