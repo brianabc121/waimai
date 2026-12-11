@@ -5,9 +5,9 @@
 // what happened to it. The buttons are the page's own.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { blob } from '../../api'
-import { t, whenText } from '../../i18n'
+import { money, t, whenText } from '../../i18n'
 import { amountText, dayText, kindIcon, leaveName, leaveWhen, postsText, rqTitle, statusClass, statusText, swapShiftText,
-  type ReceiptCall, type StaffMove, type StaffRequest } from '../../requests'
+  type ReceiptCall, type StaffMove, type StaffRequest, type SupplierPay } from '../../requests'
 import { spanLabel, spanTimes, trimHours, type LeaveShift, type ShiftChoice } from '../../rota'
 import MoneyBlock from './MoneyBlock.vue'
 import './strings'
@@ -17,7 +17,8 @@ import '../rota/strings'
 // by the shift; calls: the word on each receipt of a claim (§7.2); the page
 // sends them with "批准". The money's moves are the page's (MoneyBlock).
 const props = defineProps<{ r: StaffRequest; side: 'office' | 'work'; choices?: Record<number, ShiftChoice>; calls?: Record<number, ReceiptCall>; busy?: boolean }>()
-const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File] }>()
+const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File]
+  supplier: []; unsupplier: [pay: SupplierPay] }>()
 const office = computed(() => props.side === 'office')
 const l = computed(() => props.r.leave)
 const look = computed(() => props.r.leave?.look)
@@ -49,6 +50,9 @@ function choiceOf(s: LeaveShift): ShiftChoice {
 }
 const thin = (s: LeaveShift) => s.min > 0 && s.others < s.min
 const howText = (s: LeaveShift) => s.how === 'assign' ? t('ro.l.given', { name: s.to ?? '' }) : t('ro.l.did_' + s.how)
+// leaving (§7.7): the account now, and when they were taken off
+const rs = computed(() => props.r.resign)
+const dueText = (v: number, cur: string) => v < 0 ? t('jc.b.owes', { n: money(-v, cur) }) : v > 0 ? t('jc.b.owed', { n: money(v, cur) }) : t('jc.b.even')
 </script>
 
 <template>
@@ -96,7 +100,7 @@ const howText = (s: LeaveShift) => s.how === 'assign' ? t('ro.l.given', { name: 
     <div v-if="l && l.cover_name" class="small">{{ t('rq.b.cover', { name: l.cover_name }) }}</div>
     <div v-if="l && l.back_on" class="small ok" data-testid="rq-back-on">{{ t('rq.b.back_on', { day: dayText(l.back_on) }) }}</div>
 
-    <div v-if="r.title && r.kind !== 'other'" class="rq-text"><b>{{ r.title }}</b></div>
+    <div v-if="r.title && r.kind !== 'other' && r.kind !== 'purchase'" class="rq-text"><b>{{ r.title }}</b></div>
     <div v-if="r.body" class="rq-text">{{ r.kind === 'other' ? '' : t('rq.b.reason') }}{{ r.body }}</div>
 
     <!-- what to watch for -->
@@ -184,9 +188,31 @@ const howText = (s: LeaveShift) => s.how === 'assign' ? t('ro.l.given', { name: 
       </div>
     </div>
 
-    <!-- borrowing and claims (§7) -->
-    <MoneyBlock v-if="r.kind === 'advance' || r.kind === 'expense'" :r="r" :side="side" :calls="calls" :busy="busy"
-      @pay="emit('pay')" @cancel="x => emit('cancel', x)" @answer="(x, got) => emit('answer', x, got)" @shoot="(id, f) => emit('shoot', id, f)" />
+    <!-- borrowing, claims and purchases (§7) -->
+    <MoneyBlock v-if="r.kind === 'advance' || r.kind === 'expense' || r.kind === 'purchase'" :r="r" :side="side" :calls="calls" :busy="busy"
+      @pay="emit('pay')" @cancel="x => emit('cancel', x)" @answer="(x, got) => emit('answer', x, got)" @shoot="(id, f) => emit('shoot', id, f)"
+      @supplier="emit('supplier')" @unsupplier="x => emit('unsupplier', x)" />
+
+    <!-- leaving (§7.7) -->
+    <div v-if="rs" class="rq-tiles" data-testid="rq-resign">
+      <div class="rq-tile">
+        <span class="k">{{ t('jc.z.last_day') }}</span>
+        <b>{{ dayText(rs.last_day) }}</b>
+        <span v-if="rs.done_at" class="s ok" data-testid="rq-resign-done">{{ t('jc.z.done', { at: whenText(rs.done_at) }) }}</span>
+        <span v-else-if="r.status === 'approved'" class="s">{{ t('jc.z.pending') }}</span>
+      </div>
+      <div class="rq-tile">
+        <span class="k">{{ t('jc.b.account') }}</span>
+        <b :class="{ bad: rs.due !== 0 }" data-testid="rq-resign-due">{{ dueText(rs.due, rs.currency) }}</b>
+        <span v-if="rs.unsettled" class="s bad">{{ t('jc.z.unsettled', { n: dueText(rs.unsettled, rs.currency) }) }}</span>
+        <span v-else-if="rs.due !== 0 && !rs.done_at" class="s">{{ t('jc.z.square_first') }}</span>
+      </div>
+      <div v-if="!rs.done_at" class="rq-tile">
+        <span class="k">{{ t('jc.z.shifts') }}</span>
+        <b>{{ t('jc.z.shifts_n', { n: rs.shifts }) }}</b>
+        <span class="s">{{ t('jc.z.shifts_hint') }}</span>
+      </div>
+    </div>
 
     <div v-if="r.revoke" class="rq-warn" data-testid="rq-revoke">
       <b>{{ t(r.revoke.from && l && r.revoke.from > l.from ? 'rq.b.back_early' : 'rq.b.call_off', { day: dayText(r.revoke.from) }) }}</b>

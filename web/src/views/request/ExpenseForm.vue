@@ -11,7 +11,8 @@ import { session } from '../../session'
 import { watermark } from '../work/proofPhoto'
 import './moneyStrings'
 
-const props = defineProps<{ currency: string; today: string; max?: number }>()
+// bare: a purchase's receipts, without the claim's words
+const props = defineProps<{ currency: string; today: string; max?: number; bare?: boolean }>()
 const list = defineModel<ReceiptDraft[]>({ required: true })
 const total = computed(() => list.value.reduce((s, x) => s + (x.amount || 0), 0))
 const earliest = computed(() => {
@@ -64,7 +65,7 @@ onBeforeUnmount(() => { for (const x of list.value) if (x.url) URL.revokeObjectU
     </div>
     <button v-if="list.length < (max ?? 10)" type="button" class="btn" data-testid="exp-add" @click="add">＋ {{ t('jc.f.add_receipt') }}</button>
     <p class="ef-total" data-testid="exp-total">{{ t('jc.f.total', { n: list.length, sum: money(total, currency) }) }}</p>
-    <p class="small muted">{{ t('jc.f.claim_hint') }}</p>
+    <p v-if="!bare" class="small muted">{{ t('jc.f.claim_hint') }}</p>
   </div>
 </template>
 

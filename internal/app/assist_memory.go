@@ -153,6 +153,9 @@ type memoryRef struct {
 	// Fold are the oldest inquiries' lines folded into the summary.
 	Fold []int64   `json:"fold,omitempty"`
 	Sent time.Time `json:"sent"`
+	// Begun is when the inquiry's first line was written: a "忘掉我的信息"
+	// after it forgets what the inquiry said before it too, learnt or not.
+	Begun time.Time `json:"begun"`
 	// LastAt is when the customer last wrote.
 	LastAt time.Time `json:"last_at"`
 }
@@ -245,12 +248,12 @@ func (a *App) runAssistMemory(ctx context.Context, j assistJob) error {
 		return nil
 	}
 	var upto, latest int64
-	var lastAt *time.Time
+	var lastAt, begun *time.Time
 	var episode bool
 	if err := a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT memory_upto, COALESCE((SELECT max(id) FROM %[1]s WHERE assist_case_id=$1 AND %[2]s), 0),
-			(SELECT max(sent_at) FROM %[1]s WHERE assist_case_id=$1 AND %[2]s),
+			(SELECT max(sent_at) FROM %[1]s WHERE assist_case_id=$1 AND %[2]s), (SELECT min(sent_at) FROM %[1]s WHERE assist_case_id=$1),
 			EXISTS (SELECT 1 FROM assist_memories WHERE case_id=$1 AND kind='episode') FROM assist_cases WHERE id=$1`,
-		msgTable(c.Kind), customerSide(c.Kind)), c.ID).Scan(&upto, &latest, &lastAt, &episode); err != nil {
+		msgTable(c.Kind), customerSide(c.Kind)), c.ID).Scan(&upto, &latest, &lastAt, &begun, &episode); err != nil {
 		return err
 	}
 	if j.Msg != 0 && latest != j.Msg {
@@ -287,6 +290,9 @@ func (a *App) runAssistMemory(ctx context.Context, j assistJob) error {
 	r := memoryRef{Case: c.ID, Upto: latest, From: upto, Lines: map[string]learnLine{}, Known: map[string]int64{}, Sent: time.Now()}
 	if lastAt != nil {
 		r.LastAt = *lastAt
+	}
+	if begun != nil {
+		r.Begun = *begun
 	}
 	in := memoryIn{StoreLang: w.facts.StoreLang, Memory: []map[string]string{}, Conversation: []map[string]string{}}
 	fresh := 0
@@ -517,10 +523,17 @@ func (a *App) memoryApply(ctx context.Context, r memoryRef, text string) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('assist_memory:' || $1::bigint::text, 0))`, scope); err != nil {
 			return err
 		}
+		// asked to be forgotten since the inquiry began: what it said before
+		// is gone, whether this reading started before the ask or after
+		// (memoryForget takes the same lock, so its ask is seen here)
+		since := r.Sent
+		if !r.Begun.IsZero() && r.Begun.Before(since) {
+			since = r.Begun
+		}
 		var forgot bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assist_memory_forgets WHERE scope=$1 AND customer_id=$2 AND at >= $3)`,
-			scope, c.CustomerID, r.Sent).Scan(&forgot); err != nil || forgot {
-			return err // asked to be forgotten meanwhile
+			scope, c.CustomerID, since).Scan(&forgot); err != nil || forgot {
+			return err
 		}
 		var known bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assist_memory_people WHERE scope=$1 AND customer_id=$2)`, scope, c.CustomerID).
@@ -728,14 +741,19 @@ func memoryTidy(ctx context.Context, tx pgx.Tx, scope, customerID int64) error {
 // memoryForget deletes all a scope remembers of a customer, every brand,
 // and drops what is being read of them.
 func memoryForget(ctx context.Context, tx pgx.Tx, scope, customerID int64) error {
+	// the lock memoryApply writes under: a reading that was under way either
+	// wrote before this (and is deleted here) or sees the ask and writes nothing
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('assist_memory:' || $1::bigint::text, 0))`, scope); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM assist_memories WHERE COALESCE(branch_id,0)=$1 AND customer_id=$2`, scope, customerID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM assist_memory_people WHERE scope=$1 AND customer_id=$2`, scope, customerID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO assist_memory_forgets (scope, customer_id, at) VALUES ($1,$2,now())
-		ON CONFLICT (scope, customer_id) DO UPDATE SET at=now()`, scope, customerID)
+	_, err := tx.Exec(ctx, `INSERT INTO assist_memory_forgets (scope, customer_id, at) VALUES ($1,$2,clock_timestamp())
+		ON CONFLICT (scope, customer_id) DO UPDATE SET at=clock_timestamp()`, scope, customerID)
 	return err
 }
 
