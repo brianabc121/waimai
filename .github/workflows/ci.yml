@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Tests that lean on the real clock fail only at some hours of the store's
+  # day, then on every pull request at once (2026-12-11: a store closed after
+  # 22:00 in Manila, a reminder across its midnight). main runs again just
+  # before those hours, so such a test shows up here first, once.
+  schedule:
+    - cron: "48 13 * * *" # 21:48 in Manila, across the 22:00 closing
+    - cron: "50 15 * * *" # 23:50 in Manila, across its midnight
 
 jobs:
   backend:
