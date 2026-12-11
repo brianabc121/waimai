@@ -659,7 +659,7 @@ var aiRouteUses = []AIUse{{Feature: "chat_assistant"}, {Feature: "support_assist
 	{Feature: "translate_menu"}, {Feature: "translate_platform"}, {Feature: "translate_ui"}, {Feature: "assistant_debug"},
 	{Feature: "relay_check"}, {Feature: "community_review"}, {Feature: "translate_post"}, {Feature: "sticker_suggest"}, {Feature: "post_write"},
 	{Feature: "news_tag"}, {Feature: "news_draft"}, {Feature: "translate_news"}, {Feature: "parcel_label"}, {Feature: "address_parse"},
-	{Feature: "training_write"}}
+	{Feature: "training_write"}, {Feature: "stock_invoice"}}
 
 func (a *App) AIRoute(ctx context.Context) (*AIRouteView, error) {
 	g := a.aiGateway()
@@ -757,7 +757,7 @@ type AIModelLines struct {
 func (a *App) modelsInUse() map[string][]string {
 	out := map[string][]string{}
 	if r, ok := a.menuReader().(*modelMenuReader); ok {
-		out[r.model] = append(out[r.model], "menu_image_read", "parcel_label")
+		out[r.model] = append(out[r.model], "menu_image_read", "parcel_label", "stock_invoice")
 	}
 	if t, ok := a.translator().(*modelTranslator); ok {
 		out[t.model] = append(out[t.model], "translate_menu")

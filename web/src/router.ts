@@ -240,7 +240,7 @@ export const router = createRouter({
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
         // the store's stock (docs/INVENTORY_DESIGN.md §5)
         { path: 'stock', component: () => import('./views/stock/StockView.vue'), props: { tab: 'home' } },
-        { path: 'stock/:tab(receive|buy|count|waste|make|moves|report|settings)', component: () => import('./views/stock/StockView.vue'), props: true },
+        { path: 'stock/:tab(receive|buy|count|waste|make|transfer|moves|report|settings)', component: () => import('./views/stock/StockView.vue'), props: true },
         // staff requests (docs/STAFF_REQUEST_DESIGN.md §10)
         { path: 'requests', component: () => import('./views/request/RequestView.vue') },
         // the rota (docs/STAFF_REQUEST_DESIGN.md §6.2)
@@ -330,6 +330,7 @@ export const router = createRouter({
         { path: 'address-paste', component: () => import('./views/admin/AdminAddressPaste.vue'), meta: { title: 'ad.paste.nav' } },
         { path: 'checklist-templates', component: () => import('./views/admin/AdminChecklistTemplates.vue'), meta: { title: 'ad.ckt.nav' } },
         { path: 'discipline', component: () => import('./views/admin/AdminDiscipline.vue'), meta: { title: 'ad.jg.nav' } },
+        { path: 'stock-templates', component: () => import('./views/admin/AdminStockTemplates.vue'), meta: { title: 'ad.kc.nav' } },
         { path: 'assistant', component: () => import('./views/admin/AdminAssistant.vue'), meta: { title: 'ad.assistant' } },
         { path: 'storage', component: () => import('./views/admin/AdminStorage.vue'), meta: { title: 'ad.storage' } },
         { path: 'seo', component: () => import('./views/admin/AdminSEO.vue'), meta: { title: 'ad.seo.nav' } },

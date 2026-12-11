@@ -35,6 +35,8 @@ extend({
   'ai.f.parcel_label': ['集运读面单', 'Parcel label reading'], 'ai.r.parcel': ['包裹 #{id}', 'Parcel #{id}'],
   // a pasted address the rules were not sure of (docs/ADDRESS_PASTE_DESIGN.md section 8)
   'ai.f.address_parse': ['整段识别', 'Paste reading'], 'ai.f.staff_translate': ['员工单子翻译', 'Staff letter translation'], 'ai.r.paste': ['粘贴 #{id}', 'Paste #{id}'], 'ai.d.open_paste': ['打开粘贴识别页 →', 'Open paste reading →'],
+  // a supplier's delivery note read into a receipt (docs/INVENTORY_DESIGN.md §9.3)
+  'ai.f.stock_invoice': ['送货单识别', 'Delivery note reading'], 'ai.r.stock_photo': ['送货单照片 #{id}', 'Delivery note photo #{id}'],
   'ai.f.training_write': ['培训手册 AI 帮写', 'Training manual writing help'], 'ai.r.training_manual': ['培训手册 #{id}', 'Training manual #{id}'],
   'ai.f.geo_check': ['AI 抽查', 'AI check'], 'ai.r.geo_check': ['AI 抽查第 {id} 轮', 'AI check run #{id}'], 'ai.r.geo_answer': ['回答 #{id}', 'Answer #{id}'],
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
@@ -80,7 +82,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'address_parse', 'training_write', 'staff_translate', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'address_parse', 'training_write', 'staff_translate', 'stock_invoice', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')
@@ -146,6 +148,9 @@ export function refText(c: AICall): string {
     // the AI check's run, and the answer (docs/GEO_DESIGN.md §8.3)
     out.push(t('ai.r.geo_check', { id: c.ref_id }))
     if (c.ref_item_id) out.push(t('ai.r.geo_answer', { id: c.ref_item_id }))
+  } else if (c.ref_kind === 'stock_photo' && c.ref_id) {
+    // the photo of a supplier's delivery note (docs/INVENTORY_DESIGN.md §9.3)
+    out.push(t('ai.r.stock_photo', { id: c.ref_id }))
   } else if (c.ref_kind === 'paste' && c.ref_id) {
     // a paste (address_parses, its words never kept); who: the detail
     out.push(t('ai.r.paste', { id: c.ref_id }))

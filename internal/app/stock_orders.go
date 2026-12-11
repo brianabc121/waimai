@@ -416,13 +416,19 @@ func (a *App) OrderSuggest(ctx context.Context, u *User, branchID int64, now tim
 // is not on the way any more).
 func onTheWay(ctx context.Context, q Querier, branchID int64) (map[int64]int64, error) {
 	out := map[int64]int64{}
-	err := rowsEach(ctx, q, `SELECT l.stock_item_id, sum(GREATEST(l.qty - COALESCE((SELECT sum(r.qty) FROM stock_doc_lines r
-			JOIN stock_docs x ON x.id = r.doc_id WHERE r.order_line = l.id AND x.status = 'posted'), 0), 0))
+	// ordered and not come yet, and sent by another store of the merchant
+	// and not taken in yet (调拨在途, §12)
+	err := rowsEach(ctx, q, `SELECT item, sum(n) FROM (
+		SELECT l.stock_item_id AS item, GREATEST(l.qty - COALESCE((SELECT sum(r.qty) FROM stock_doc_lines r
+			JOIN stock_docs x ON x.id = r.doc_id WHERE r.order_line = l.id AND x.status = 'posted'), 0), 0) AS n
 		FROM stock_doc_lines l JOIN stock_docs d ON d.id = l.doc_id
 		WHERE d.branch_id = $1 AND d.kind = 'order' AND d.status IN ('sent', 'partial')
 			AND NOT EXISTS (SELECT 1 FROM stock_doc_lines r JOIN stock_docs x ON x.id = r.doc_id
 				WHERE r.order_line = l.id AND x.status = 'posted' AND r.sub_for IS NOT NULL)
-		GROUP BY l.stock_item_id`, []any{branchID}, func(r pgx.Rows) error {
+		UNION ALL
+		SELECT l.stock_item_id, l.qty FROM stock_doc_lines l JOIN stock_docs d ON d.id = l.doc_id
+		WHERE d.other_branch = $1 AND d.kind = 'transfer' AND d.status = 'sent') t
+		GROUP BY item`, []any{branchID}, func(r pgx.Rows) error {
 		var it, n int64
 		if err := r.Scan(&it, &n); err != nil {
 			return err
