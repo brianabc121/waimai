@@ -1729,6 +1729,10 @@ func (a *App) PayService(ctx context.Context, orderID int64, in ServicePayInput,
 			finished_at=COALESCE(finished_at, LEAST(ends_at, now())) WHERE order_id=$1 AND line_kind='service' AND svc_status <> 'done'`, s.ID); err != nil {
 			return err
 		}
+		// what the services used (耗材) is taken now, never holding up the bill
+		if err := stockServices(ctx, tx, s.ID, actor); err != nil {
+			return err
+		}
 		var lineIDs []int64
 		rows, err := tx.Query(ctx, `SELECT id FROM order_items WHERE order_id=$1`, s.ID)
 		if err != nil {

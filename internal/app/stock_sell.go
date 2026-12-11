@@ -125,13 +125,47 @@ func stockSell(ctx context.Context, tx pgx.Tx, batchID int64, actor Actor, force
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT oi.id, oi.item_id, oi.qty, oi.options, oi.note_tags FROM order_items oi
-		WHERE oi.batch_id=$1 AND oi.line_kind='goods' AND oi.prep_status <> 'cancelled'
-			AND NOT EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_item_id = oi.id)
-			AND EXISTS (SELECT 1 FROM menu_item_stock s WHERE s.item_id = oi.item_id)
-		ORDER BY oi.id`, batchID)
+	extraIDs := make([]int64, len(extras))
+	for i, x := range extras {
+		extraIDs[i] = x.StockItemID
+	}
+	levels, err := sellLines(ctx, tx, orderID, branchID, service, `oi.batch_id=$1 AND oi.line_kind='goods'`, batchID,
+		extraIDs, actor, force, false)
 	if err != nil {
 		return err
+	}
+	return sellExtras(ctx, tx, orderID, branchID, extras, levels, actor)
+}
+
+// stockServices takes what a service order's services use (耗材, §6.1,
+// §7.1) when it is paid. It never stops the checkout: a book short of a
+// 卖完就停 item goes below zero and the move says so. A booking cancelled or
+// not turned up for never took anything.
+func stockServices(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor) error {
+	var branchID int64
+	var service string
+	if err := tx.QueryRow(ctx, `SELECT branch_id, service_type FROM orders WHERE id=$1`, orderID).Scan(&branchID, &service); err != nil {
+		return wrap("stock: the order", err)
+	}
+	_, err := sellLines(ctx, tx, orderID, branchID, service, `oi.order_id=$1 AND oi.line_kind='service'`, orderID, nil,
+		actor, true, true)
+	return err
+}
+
+// sellLines takes what the lines picked by where (with its one argument)
+// take, a line taken already not again; also locks the books of more
+// (what the order itself takes). Short of a 卖完就停 item, it fails unless
+// force; quiet: forced or not, a move short of it is not marked (it was
+// never asked). levels are the locked books, nil when nothing was taken.
+func sellLines(ctx context.Context, tx pgx.Tx, orderID, branchID int64, service, where string, arg any, more []int64,
+	actor Actor, force, quiet bool) (map[int64]levelInfo, error) {
+	rows, err := tx.Query(ctx, `SELECT oi.id, oi.item_id, oi.qty, oi.options, oi.note_tags FROM order_items oi
+		WHERE `+where+` AND oi.prep_status <> 'cancelled'
+			AND NOT EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_item_id = oi.id)
+			AND EXISTS (SELECT 1 FROM menu_item_stock s WHERE s.item_id = oi.item_id)
+		ORDER BY oi.id`, arg)
+	if err != nil {
+		return nil, err
 	}
 	type raw struct {
 		sellLine
@@ -145,7 +179,7 @@ func stockSell(ctx context.Context, tx pgx.Tx, batchID int64, actor Actor, force
 		var o, t []byte
 		if err := rows.Scan(&r.id, &r.item, &r.qty, &o, &t); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		_ = json.Unmarshal(o, &r.opts)
 		_ = json.Unmarshal(t, &r.tags)
@@ -159,18 +193,18 @@ func stockSell(ctx context.Context, tx pgx.Tx, batchID int64, actor Actor, force
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if len(lines) == 0 {
-		return sellExtras(ctx, tx, orderID, branchID, extras, nil, actor)
+		return nil, nil
 	}
 	m, err := loadStockModel(ctx, tx, branchID, items)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	choiceOf, err := optionChoices(ctx, tx, optIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	total := map[int64]int64{}
 	var sell []sellLine
@@ -187,19 +221,17 @@ func stockSell(ctx context.Context, tx pgx.Tx, batchID int64, actor Actor, force
 		sell = append(sell, r.sellLine)
 	}
 	if len(sell) == 0 {
-		return sellExtras(ctx, tx, orderID, branchID, extras, nil, actor)
+		return nil, nil
 	}
-	ids := make([]int64, 0, len(total)+len(extras))
+	ids := make([]int64, 0, len(total)+len(more))
 	for id := range total {
 		ids = append(ids, id)
 	}
-	for _, x := range extras {
-		ids = append(ids, x.StockItemID)
-	}
+	ids = append(ids, more...)
 	// one lock, in one order, for all the order takes
 	levels, err := lockLevels(ctx, tx, branchID, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var gone []int64
 	var why []string
@@ -216,7 +248,7 @@ func stockSell(ctx context.Context, tx pgx.Tx, batchID int64, actor Actor, force
 	if len(gone) > 0 {
 		slices.Sort(gone)
 		slices.Sort(why)
-		return errStockShort(gone, why)
+		return nil, errStockShort(gone, why)
 	}
 	user := moveUser(actor)
 	for _, s := range sell {
@@ -227,7 +259,7 @@ func stockSell(ctx context.Context, tx pgx.Tx, batchID int64, actor Actor, force
 		slices.Sort(ids)
 		for _, id := range ids {
 			l := levels[id]
-			forced := force && l.Stop && s.need[id] > l.Qty
+			forced := force && !quiet && l.Stop && s.need[id] > l.Qty
 			var amt int64
 			l.Level, amt = stock.Out(l.Level, s.need[id])
 			levels[id] = l
@@ -235,11 +267,11 @@ func stockSell(ctx context.Context, tx pgx.Tx, batchID int64, actor Actor, force
 			if err := postMove(ctx, tx, stockMove{branch: branchID, item: id, kind: "sale", qty: -s.need[id], amount: -amt,
 				orderID: &orderID, lineID: &line, portions: &portions, userID: user, forced: forced,
 				idem: fmt.Sprintf("sale:%d:%d", s.id, id)}); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	return sellExtras(ctx, tx, orderID, branchID, extras, levels, actor)
+	return levels, nil
 }
 
 // orderExtras is what a takeout order takes besides its items (§5.4,
