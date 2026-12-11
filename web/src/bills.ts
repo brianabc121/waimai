@@ -32,6 +32,8 @@ extend({
   'bl.settle_hint': ['每月 1 号按上个月已完成订单出结算单，平台线下转账后标记已付款。', 'On the 1st, last month\'s completed orders make a statement; the platform marks it paid after the transfer.'],
   'bl.settle_none': ['还没有结算单。', 'No statements yet.'], 'bl.month': ['月份', 'Month'], 'bl.amount': ['金额', 'Amount'],
   'bl.s.pending': ['待付款', 'To be paid'], 'bl.s.paid': ['已付款', 'Paid'], 'bl.paid_on': ['{d} 付款 · {ref}', 'Paid {d} · {ref}'],
+  'bl.paid_day': ['{d} 付款', 'Paid {d}'],
+  'bl.settle_part': ['只算这些品牌的订单；平台按整店打款', 'These brands\' orders only; the platform pays the whole store'],
   'bl.ask': ['有疑问', 'Question'], 'bl.view_orders': ['看订单', 'Orders'], 'bl.days': ['每天', 'By day'], 'bl.day': ['日期', 'Day'],
   // the platform's page
   'abl.stores': ['各店账单', 'Stores'], 'abl.settle': ['平台券结算单', 'Coupon statements'], 'abl.store': ['店铺', 'Store'],

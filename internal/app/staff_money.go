@@ -1090,6 +1090,17 @@ func (a *App) StaffLedgerPerson(ctx context.Context, u *User, branchID, userID i
 	if err := mayLedger(u, branchID); err != nil {
 		return nil, err
 	}
+	// someone of this store: working here, or with money or requests here
+	// once; anyone else's name is not this store's to read (codex review
+	// 08d6ec0 M19)
+	var ours bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles WHERE branch_id=$1 AND user_id=$2)
+		OR EXISTS (SELECT 1 FROM wallet_accounts WHERE kind='staff_due' AND branch_id=$1 AND staff_user_id=$2)
+		OR EXISTS (SELECT 1 FROM staff_requests WHERE branch_id=$1 AND user_id=$2)`, branchID, userID).Scan(&ours); err != nil {
+		return nil, err
+	} else if !ours {
+		return nil, ErrNotFound
+	}
 	return a.ledgerOf(ctx, u, branchID, userID, now)
 }
 

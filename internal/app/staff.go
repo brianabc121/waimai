@@ -314,7 +314,7 @@ func staffRole(role string) bool {
 // staffChanged tells the branch's screens and the person's own workbench to
 // re-read: posts decide what the workbench shows.
 func staffChanged(ctx context.Context, tx pgx.Tx, branchID, userID int64) error {
-	return notify(ctx, tx, Event{BranchID: branchID, RiderIDs: []int64{userID}})
+	return notify(ctx, tx, Event{BranchID: branchID, RiderIDs: []int64{userID}, Reauth: []int64{userID}})
 }
 
 // CreateStaff adds a person to the branch (seed, setup and tests).

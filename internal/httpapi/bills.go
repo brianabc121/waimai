@@ -131,7 +131,12 @@ func (s *Server) settlementOrders(c *gin.Context) {
 	if !ok {
 		return
 	}
-	l, err := s.App.SettlementOrders(c, bid, id)
+	// a person working on some brands sees their brands' orders only
+	brands, ok := s.brandView(c, bid)
+	if !ok {
+		return
+	}
+	l, err := s.App.SettlementOrders(c, bid, id, brands)
 	reply(c, gin.H{"orders": l}, err)
 }
 
@@ -150,7 +155,7 @@ func (s *Server) adminSettlementOrders(c *gin.Context) {
 	if !ok {
 		return
 	}
-	l, err := s.App.SettlementOrders(c, 0, id)
+	l, err := s.App.SettlementOrders(c, 0, id, nil)
 	reply(c, gin.H{"orders": l}, err)
 }
 

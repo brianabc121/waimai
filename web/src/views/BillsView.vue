@@ -82,7 +82,7 @@ const FILTERS = ['', 'coupon', 'none', 'promotion', 'dish_promotion', 'store_fre
 const filterName = (f: string) => f === '' ? t('bl.f.all') : f === 'coupon' || f === 'none' ? t('bl.f.' + f) : kindName(f as 'promotion')
 async function showSettlement(id: number) {
   if (settleOrders.value[id]) { delete settleOrders.value[id]; return }
-  try { settleOrders.value[id] = (await get<{ orders: BillOrder[] }>(`/merchant/branches/${bid}/settlements/${id}/orders`)).orders }
+  try { settleOrders.value[id] = (await get<{ orders: BillOrder[] }>(`/merchant/branches/${bid}/settlements/${id}/orders?${bq().slice(1)}`)).orders }
   catch (e) { error.value = (e as Error).message }
 }
 </script>
@@ -198,7 +198,8 @@ async function showSettlement(id: number) {
               <div><b>{{ s.month }}</b> · {{ s.orders }} · <b>{{ money(s.amount, s.currency) }}</b></div>
               <span class="tag ox-pill" :class="{ ok: s.status === 'paid' }">{{ t('bl.s.' + s.status) }}</span>
             </div>
-            <div v-if="s.status === 'paid'" class="small muted">{{ t('bl.paid_on', { d: s.paid_on ?? '', ref: s.transfer_ref }) }}</div>
+            <div v-if="s.part" class="small muted" data-testid="bill-settlement-part">{{ t('bl.settle_part') }}</div>
+            <div v-if="s.status === 'paid'" class="small muted">{{ s.transfer_ref ? t('bl.paid_on', { d: s.paid_on ?? '', ref: s.transfer_ref }) : t('bl.paid_day', { d: s.paid_on ?? '' }) }}</div>
             <div class="row" style="gap:6px">
               <button class="btn small" @click="showSettlement(s.id)">{{ t('bl.view_orders') }}</button>
               <router-link class="btn small" to="/merchant/support">{{ t('bl.ask') }}</router-link>

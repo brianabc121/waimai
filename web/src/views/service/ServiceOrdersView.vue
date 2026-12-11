@@ -1,15 +1,19 @@
 <script setup lang="ts">
 // The back office's "服务订单" page (docs/ORDER_KIND_DESIGN.md §8.2, effect
 // picture 03): a day's service orders by time, counts by state, filters by
-// person and words, and the order on the right.
+// person, brand and words, and the order on the right. The brand is a filter
+// like the goods orders' (docs/MULTI_BRAND_DESIGN.md §12), not a permission.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../../api'
 import { money, t } from '../../i18n'
+import { brandsHere, multiBrand, useBrandPick } from '../../brands'
 import { session } from '../../session'
 import type { Order } from '../../types'
 import { addDays, closedSvc, dayLabel, hm, serviceLines, svcStatusText, svcTone, todayIn, type ServiceDay } from '../../service'
 import { useDesk } from './desk'
+import BrandSeg from '../brands/BrandSeg.vue'
+import BrandTag from '../brands/BrandTag.vue'
 import ServiceOrderPanel from './ServiceOrderPanel.vue'
 import StaffBookSheet from './StaffBookSheet.vue'
 
@@ -41,7 +45,11 @@ watch(picked, id => { void router.replace({ query: { ...route.query, o: id || un
 
 const TILES = ['pending', 'booked', 'arrived', 'in_service', 'to_pay', 'done', 'closed']
 const count = (s: string) => s === 'closed' ? (data.value?.counts.cancelled ?? 0) + (data.value?.counts.no_show ?? 0) : data.value?.counts[s] ?? 0
-const orders = computed(() => data.value?.orders ?? [])
+const { pick: brandFilter } = useBrandPick('service-orders', brandsHere, true)
+const orders = computed(() => {
+  const all = data.value?.orders ?? []
+  return brandFilter.value && multiBrand() ? all.filter(o => o.brand_id === brandFilter.value) : all
+})
 const m = (o: Order) => money(o.totals.total, o.currency)
 const people = computed(() => desk.staff.value.filter(s => s.active))
 function changed(o: Order) {
@@ -77,6 +85,7 @@ const today = computed(() => todayIn(tz.value))
         <button v-for="s in TILES" :key="s" class="ox-stat" :class="{ on: status === s }" :data-testid="'svc-tile-' + s" @click="status = status === s ? '' : s">
           <span class="v">{{ count(s) }}</span><span class="l"><span class="ox-pill plain" :class="svcTone(s === 'closed' ? 'cancelled' : s)">{{ s === 'closed' ? t('bk.st.closed') : svcStatusText(s) }}</span></span></button>
       </div>
+      <BrandSeg v-if="multiBrand()" v-model="brandFilter" :brands="brandsHere()" all class="svc-brands" data-testid="svc-brands" />
       <div class="ox-tools">
         <div class="ox-chips"><button :class="{ on: !staffId }" @click="staffId = 0">{{ t('bk.everyone') }}</button>
           <button v-for="s in people" :key="s.id" :class="{ on: staffId === s.id }" @click="staffId = s.id">{{ s.name }}</button></div>
@@ -88,7 +97,7 @@ const today = computed(() => todayIn(tz.value))
             <thead><tr><th>{{ t('bk.col.no') }}</th><th>{{ t('bk.col.time') }}</th><th>{{ t('bk.col.guest') }}</th><th>{{ t('bk.col.what') }}</th><th>{{ t('bk.col.status') }}</th><th class="right">{{ t('bk.col.amount') }}</th></tr></thead>
             <tbody>
               <tr v-for="o in orders" :key="o.id" :class="{ picked: picked === o.id }" data-testid="svc-row" :data-no="o.public_no" :data-time="hm(o.service?.starts_at, tz)" @click="picked = o.id">
-                <td class="ox-code">{{ o.public_no }}</td>
+                <td class="ox-code"><BrandTag v-if="multiBrand()" :name="o.brand_name" :color="o.brand_color" /> {{ o.public_no }}</td>
                 <td class="nowrap">{{ hm(o.service?.starts_at, tz) }}–{{ hm(o.service?.ends_at, tz) }}</td>
                 <td>{{ o.customer_name || t('bk.walkin_guest') }}<span v-if="o.member_no" class="muted small"> · {{ o.member_no }}</span></td>
                 <td><div>{{ serviceLines(o).map(i => i.name).join(' + ') }}</div>
@@ -116,6 +125,7 @@ const today = computed(() => todayIn(tz.value))
 .body.open { grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); }
 tbody tr { cursor: pointer; }
 .day-in { width: auto; }
+.svc-brands { margin-bottom: 10px; }
 @media (max-width: 1100px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } .body.open { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 860px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

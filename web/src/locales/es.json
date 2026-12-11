@@ -181,6 +181,8 @@
  "bl.s.pending": "Por pagar",
  "bl.s.paid": "Pagado",
  "bl.paid_on": "Pagado el {d} · {ref}",
+ "bl.paid_day": "Pagado el {d}",
+ "bl.settle_part": "Solo los pedidos de estas marcas; la plataforma paga a toda la tienda",
  "bl.ask": "Consulta",
  "bl.view_orders": "Pedidos",
  "bl.days": "Por día",

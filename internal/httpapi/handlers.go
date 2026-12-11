@@ -555,7 +555,7 @@ func (s *Server) branchEvents(c *gin.Context) {
 	// the hints with data are of what the person may see (review 2e50bcc M05)
 	sub := &subscription{branch: bid, typing: true, scoped: true,
 		chat: permError(c, bid, pChat) == nil, support: permError(c, bid, pSupport) == nil, hire: permError(c, bid, pHire) == nil}
-	sub.brands = myBrands(c, bid)
+	sub.brands, sub.user = myBrands(c, bid), currentUser(c).ID
 	s.Hub.serve(c, sub)
 }
 

@@ -28,6 +28,9 @@ func TestReviewChatKeepsToBrands(t *testing.T) {
 
 	// limited to a brand, they still sign in, and hear of their own brand only
 	owner.want(200, "", "PUT", "/merchant/branches/"+b+"/staff/"+deskID+"/brands", map[string]any{"brand_ids": []any{br["id"]}})
+	// the change ends the cashier's open streams (codex review 08d6ec0 M07):
+	// let that word go by before opening theirs
+	time.Sleep(300 * time.Millisecond)
 	desk.want(200, "", "POST", "/merchant/branches/"+b+"/chats/login", nil)
 	ownerS := stream(t, owner, "/merchant/branches/"+b+"/events")
 	deskS := stream(t, desk, "/merchant/branches/"+b+"/events")

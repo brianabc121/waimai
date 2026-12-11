@@ -508,6 +508,9 @@ func (a *App) setStaffBrands(ctx context.Context, branchID, userID int64, actor 
 			branchID, userID, brandIDs); err != nil {
 			return err
 		}
+		if err := staffChanged(ctx, tx, branchID, userID); err != nil {
+			return err
+		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: actor.ID}, "staff.brands",
 			map[string]any{"user_id": userID, "brand_ids": brandIDs})
 	})

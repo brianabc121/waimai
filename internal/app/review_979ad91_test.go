@@ -169,7 +169,7 @@ func TestSettlementLeavesOutDeliveryPlatforms(t *testing.T) {
 	if st == nil || st.Orders != 1 || st.Amount != 500 {
 		t.Fatalf("statement: %+v, hand-worked 1 order, 5.00", st)
 	}
-	os, err := a.SettlementOrders(ctx, s.branchID, st.ID)
+	os, err := a.SettlementOrders(ctx, s.branchID, st.ID, nil)
 	noErr(t, err)
 	if len(os) != 1 || os[0].ID != p.OrderID {
 		t.Fatalf("statement orders: %+v", os)

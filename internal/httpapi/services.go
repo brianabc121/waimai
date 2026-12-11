@@ -529,9 +529,11 @@ func (s *Server) staffSlots(c *gin.Context, bid int64) {
 	reply(c, gin.H{"days": days}, err)
 }
 
+// staffEstimate and staffBook: a booking for a brand the person does not
+// work on is refused, as at the goods orders' desk (codex review 08d6ec0 H03).
 func (s *Server) staffEstimate(c *gin.Context, bid int64) {
 	var in app.BookingInput
-	if !bind(c, &in) {
+	if !bind(c, &in) || !s.mayUseBrand(c, bid, in.BrandID) {
 		return
 	}
 	out, err := s.App.StaffEstimate(c, bid, in)
@@ -540,7 +542,7 @@ func (s *Server) staffEstimate(c *gin.Context, bid int64) {
 
 func (s *Server) staffBook(c *gin.Context, bid int64) {
 	var in app.BookingInput
-	if !bind(c, &in) {
+	if !bind(c, &in) || !s.mayUseBrand(c, bid, in.BrandID) {
 		return
 	}
 	out, err := s.App.StaffBook(c, bid, c.GetHeader("Idempotency-Key"), in, staffActor(c))

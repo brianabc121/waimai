@@ -493,6 +493,8 @@
 "bl.s.pending":"待付款",
 "bl.s.paid":"已付款",
 "bl.paid_on":"{d} 付款 · {ref}",
+"bl.paid_day":"{d} 付款",
+"bl.settle_part":"只算這些品牌的訂單；平台按整店打款",
 "bl.ask":"有疑問",
 "bl.view_orders":"看訂單",
 "bl.days":"每天",

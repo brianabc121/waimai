@@ -116,7 +116,7 @@ func TestPricingSampleS63_ServiceCouponsInStatement(t *testing.T) {
 	if n != 2 || amount != 8000 {
 		t.Fatalf("S63 statement: %d orders %d, hand-worked 2 orders 80.00", n, amount)
 	}
-	behind, err := a.SettlementOrders(ctx, s.branchID, sid)
+	behind, err := a.SettlementOrders(ctx, s.branchID, sid, nil)
 	noErr(t, err)
 	if len(behind) != 2 || behind[0].ID != ken.ID || behind[0].PlatformFree != 5000 || behind[1].ID != mia.ID ||
 		behind[1].PlatformFree != 3000 || behind[0].Kind != app.KindService {

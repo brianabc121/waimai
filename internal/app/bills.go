@@ -406,9 +406,57 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 		}); err != nil {
 		return nil, err
 	}
-	s.Settlements, err = listSettlements(ctx, a.DB, `s.branch_id=$1`, branchID)
+	s.Settlements, err = settlementsOf(ctx, a.DB, branchID, brands)
 	return s, err
 }
+
+// settlementsOf are a store's statements; with brands (a person working on
+// some brands, or the bill of some brands), each is those brands' part of
+// it — their orders and the platform's coupons on them — and the statements
+// with none of their orders are left out. The statement is still the
+// store's, paid to the store: the transfer's reference is left out of a part
+// (codex review 08d6ec0 M05).
+func settlementsOf(ctx context.Context, q Querier, branchID int64, brands []int64) ([]Settlement, error) {
+	all, err := listSettlements(ctx, q, `s.branch_id=$1`, branchID)
+	if err != nil || brands == nil {
+		return all, err
+	}
+	type part struct {
+		orders int
+		amount int64
+	}
+	parts := map[int64]part{}
+	if err := rowsEach(ctx, q, `SELECT s.id, count(*), sum(o.platform_subsidy)
+		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
+		JOIN orders o ON o.branch_id = s.branch_id AND o.currency = s.currency
+		WHERE s.branch_id=$1 AND o.brand_id = ANY($2::bigint[]) AND `+settlementOrderSQL+`
+		GROUP BY s.id`, []any{branchID, brands}, func(r pgx.Rows) error {
+		var id int64
+		var p part
+		if err := r.Scan(&id, &p.orders, &p.amount); err != nil {
+			return err
+		}
+		parts[id] = p
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	out := []Settlement{}
+	for _, st := range all {
+		p, ok := parts[st.ID]
+		if !ok {
+			continue
+		}
+		st.Orders, st.Amount, st.TransferRef, st.Part = p.orders, p.amount, "", true
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+// settlementOrderSQL: order o (of store b) is behind statement s.
+const settlementOrderSQL = `o.platform_subsidy > 0 AND o.order_type <> 'platform' AND ` + orderDoneSQL + `
+	AND (o.completed_at AT TIME ZONE b.timezone) >= s.month
+	AND (o.completed_at AT TIME ZONE b.timezone) < (s.month + interval '1 month')`
 
 // ---- what the platform owes for its coupons ----
 
@@ -425,6 +473,9 @@ type Settlement struct {
 	PaidOn      *string    `json:"paid_on"`
 	TransferRef string     `json:"transfer_ref"`
 	PaidAt      *time.Time `json:"paid_at"`
+	// Part: Orders and Amount are some brands' part of the store's
+	// statement (settlementsOf)
+	Part bool `json:"part,omitempty"`
 }
 
 func listSettlements(ctx context.Context, q Querier, where string, args ...any) ([]Settlement, error) {
@@ -478,12 +529,11 @@ func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 }
 
 // SettlementOrders lists the orders behind a statement. branchID 0 is the
-// platform, which may look at any store's.
-func (a *App) SettlementOrders(ctx context.Context, branchID, id int64) ([]BillOrder, error) {
+// platform, which may look at any store's; brands, when not nil, keeps those
+// brands' orders only (settlementsOf).
+func (a *App) SettlementOrders(ctx context.Context, branchID, id int64, brands []int64) ([]BillOrder, error) {
 	var bid int64
-	var month time.Time
-	var cur string
-	err := a.DB.QueryRow(ctx, `SELECT branch_id, month, currency FROM platform_settlements WHERE id=$1`, id).Scan(&bid, &month, &cur)
+	err := a.DB.QueryRow(ctx, `SELECT branch_id FROM platform_settlements WHERE id=$1`, id).Scan(&bid)
 	if isNoRows(err) || err == nil && branchID != 0 && bid != branchID {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -491,12 +541,10 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64) ([]BillO
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.created_at, o.completed_at, o.kind, o.service_type, o.subtotal, o.delivery_fee,
 			o.total, o.platform_subsidy
-		FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.branch_id=$1 AND o.currency=$3 AND o.platform_subsidy > 0 AND o.order_type <> 'platform'
-			AND `+orderDoneSQL+`
-			AND (o.completed_at AT TIME ZONE b.timezone) >= $2::date
-			AND (o.completed_at AT TIME ZONE b.timezone) < ($2::date + interval '1 month')
-		ORDER BY o.completed_at`, bid, month, cur)
+		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
+		JOIN orders o ON o.branch_id = s.branch_id AND o.currency = s.currency
+		WHERE s.id=$1 AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2)) AND `+settlementOrderSQL+`
+		ORDER BY o.completed_at`, id, brands)
 	if err != nil {
 		return nil, err
 	}

@@ -750,9 +750,15 @@ func TestChatBrandScope(t *testing.T) {
 	desk.want(200, "", "POST", url+"/read", nil)
 
 	// every request is judged by the person's brands as they are then:
-	// limited to another brand, the conversation is no longer theirs
-	owner.want(200, "", "PUT", "/merchant/branches/"+bid+"/staff/"+sid+"/brands", map[string]any{"brand_ids": []any{main}})
+	// limited to a brand the customer never dealt with, the conversation is
+	// no longer theirs; one they dealt with before (the main brand they
+	// first wrote to) still opens it (codex review 08d6ec0 H02)
+	third := owner.want(200, "", "POST", "/merchant/branches/"+bid+"/brands",
+		map[string]any{"name": "第三家", "code": fmt.Sprintf("CT%05d", time.Now().UnixNano()/1000%100000), "delivery": true})
+	owner.want(200, "", "PUT", "/merchant/branches/"+bid+"/staff/"+sid+"/brands", map[string]any{"brand_ids": []any{third["id"]}})
 	desk.want(403, "FORBIDDEN", "GET", url, nil)
+	owner.want(200, "", "PUT", "/merchant/branches/"+bid+"/staff/"+sid+"/brands", map[string]any{"brand_ids": []any{main}})
+	desk.want(200, "", "GET", url, nil)
 	owner.want(200, "", "PATCH", "/merchant/branches/"+bid+"/staff/"+sid, map[string]any{"active": false})
 	desk.want(401, "UNAUTHENTICATED", "GET", "/merchant/branches/"+bid+"/chats", nil)
 }
