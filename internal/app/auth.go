@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -226,8 +227,19 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 
 var errBadLogin = Err(http.StatusUnauthorized, "BAD_CREDENTIALS", "wrong username or password")
 
-// dummyHash keeps login timing similar when the username does not exist.
-var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("not-a-real-password"), bcrypt.DefaultCost)
+// PasswordCost is how hard bcrypt works on a password or an approval PIN.
+// Only the tests lower it (bcrypt.MinCost, in their TestMain): under -race one
+// hash at the default cost takes 0.7 s and they make thousands of accounts,
+// which took most of CI's hour. Logins compare at the cost a hash was made
+// with, so a lowered cost never touches real accounts.
+var PasswordCost = bcrypt.DefaultCost
+
+// dummyHash keeps login timing similar when the username does not exist. It is
+// made at PasswordCost the first time it is needed, after a test has set it.
+var dummyHash = sync.OnceValue(func() []byte {
+	h, _ := bcrypt.GenerateFromPassword([]byte("not-a-real-password"), PasswordCost)
+	return h
+})
 
 // Login verifies credentials and creates a server-side session for the
 // store's back office.
@@ -419,7 +431,7 @@ func hashPassword(pw string) (string, error) {
 	if len(pw) < 8 || len(pw) > 72 {
 		return "", ErrValidation("password must be 8 to 72 characters")
 	}
-	b, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+	b, err := bcrypt.GenerateFromPassword([]byte(pw), PasswordCost)
 	return string(b), err
 }
 

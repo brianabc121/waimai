@@ -321,7 +321,7 @@ func (a *App) signIn(ctx context.Context, username, password, kind, entry string
 		return nil, err
 	}
 	if isNoRows(err) {
-		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password))
 		a.loginFailed(ctx, key, 0)
 		return nil, errBadLogin
 	}
