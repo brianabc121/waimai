@@ -318,19 +318,24 @@ type StockPart struct {
 // StockItem is a stock item of the merchant, with the store's book of it
 // when read for a store.
 type StockItem struct {
-	ID          int64       `json:"id"`
-	Class       string      `json:"class"`
-	Name        string      `json:"name"`
-	CategoryID  *int64      `json:"category_id"`
-	Unit        string      `json:"unit"`
-	SemiMode    string      `json:"semi_mode"`
-	BatchQty    int64       `json:"batch_qty"`
-	StopDefault bool        `json:"stop_default"`
-	ForItem     *int64      `json:"for_item,omitempty"`
-	Note        string      `json:"note"`
-	Archived    bool        `json:"archived,omitempty"`
-	Units       []StockUnit `json:"units"`
-	Parts       []StockPart `json:"parts"`
+	ID          int64  `json:"id"`
+	Class       string `json:"class"`
+	Name        string `json:"name"`
+	CategoryID  *int64 `json:"category_id"`
+	Unit        string `json:"unit"`
+	SemiMode    string `json:"semi_mode"`
+	BatchQty    int64  `json:"batch_qty"`
+	StopDefault bool   `json:"stop_default"`
+	// kept by its expiry (管保质期, §13): how many days it keeps (nil: the
+	// date is written), told so many days before
+	Expiry    bool        `json:"expiry"`
+	ShelfDays *int        `json:"shelf_days"`
+	NearDays  int         `json:"near_days"`
+	ForItem   *int64      `json:"for_item,omitempty"`
+	Note      string      `json:"note"`
+	Archived  bool        `json:"archived,omitempty"`
+	Units     []StockUnit `json:"units"`
+	Parts     []StockPart `json:"parts"`
 	// Barcodes are the codes of one base unit (a product may have several).
 	Barcodes []string    `json:"barcodes"`
 	Level    *StockLevel `json:"level,omitempty"`
@@ -391,17 +396,21 @@ func levelStatus(l *StockLevel) string {
 // StockItemInput writes a stock item; the store's settings go with it for
 // the store it is written in.
 type StockItemInput struct {
-	Class       string      `json:"class"`
-	Name        string      `json:"name"`
-	CategoryID  *int64      `json:"category_id"`
-	Unit        string      `json:"unit"`
-	SemiMode    string      `json:"semi_mode"`
-	BatchQty    int64       `json:"batch_qty"`
-	StopDefault bool        `json:"stop_default"`
-	Note        string      `json:"note"`
-	Units       []StockUnit `json:"units"`
-	Parts       []StockPart `json:"parts"`
-	Barcodes    []string    `json:"barcodes"`
+	Class       string `json:"class"`
+	Name        string `json:"name"`
+	CategoryID  *int64 `json:"category_id"`
+	Unit        string `json:"unit"`
+	SemiMode    string `json:"semi_mode"`
+	BatchQty    int64  `json:"batch_qty"`
+	StopDefault bool   `json:"stop_default"`
+	// 管保质期 (§13); nil: off for a new one, as it was for one written before
+	Expiry    *bool       `json:"expiry"`
+	ShelfDays *int        `json:"shelf_days"`
+	NearDays  *int        `json:"near_days"`
+	Note      string      `json:"note"`
+	Units     []StockUnit `json:"units"`
+	Parts     []StockPart `json:"parts"`
+	Barcodes  []string    `json:"barcodes"`
 	// this store's
 	Stop      *bool   `json:"stop"`
 	AlertQty  *int64  `json:"alert_qty"`
@@ -459,6 +468,12 @@ func (in *StockItemInput) clean() error {
 			return ErrValidation("every part needs how much of it")
 		}
 	}
+	if in.ShelfDays != nil && (*in.ShelfDays < 0 || *in.ShelfDays > 3650) {
+		return ErrValidation("it keeps 0 to 3650 days")
+	}
+	if in.NearDays != nil && (*in.NearDays < 0 || *in.NearDays > 60) {
+		return ErrValidation("told 0 to 60 days before it expires")
+	}
 	if (in.AlertQty != nil && *in.AlertQty < 0) || (in.ParQty != nil && *in.ParQty < 0) ||
 		(in.AlertDays != nil && (*in.AlertDays < 1 || *in.AlertDays > 60)) || (in.ParDays != nil && (*in.ParDays < 1 || *in.ParDays > 90)) {
 		return ErrValidation("the alert and par levels are a quantity or a number of days")
@@ -495,6 +510,9 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 				nullID(actor.ID)).Scan(&id); err != nil {
 				return err
 			}
+			if err := saveStockExpiry(ctx, tx, id, in); err != nil {
+				return err
+			}
 		} else {
 			var unit string
 			err := tx.QueryRow(ctx, `SELECT unit FROM stock_items WHERE id=$1 AND merchant_id=$2 FOR UPDATE`, id, mid).Scan(&unit)
@@ -520,6 +538,9 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 				in.BatchQty, in.StopDefault, in.Note); err != nil {
 				return err
 			}
+			if err := saveStockExpiry(ctx, tx, id, in); err != nil {
+				return err
+			}
 		}
 		units, err := saveStockUnits(ctx, tx, id, in.Units)
 		if err != nil {
@@ -537,6 +558,37 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 		return branchChanged(ctx, tx, branchID)
 	})
 	return id, err
+}
+
+// saveStockExpiry writes 管保质期 (§13): turned on, every store's book is
+// held in a batch of no date to start with; turned off, the batches go.
+// Left out (nil), it stays as it was.
+func saveStockExpiry(ctx context.Context, tx pgx.Tx, id int64, in StockItemInput) error {
+	if in.Expiry == nil {
+		return nil
+	}
+	var was bool
+	if err := tx.QueryRow(ctx, `SELECT expiry FROM stock_items WHERE id=$1`, id).Scan(&was); err != nil {
+		return err
+	}
+	near := 3
+	if in.NearDays != nil {
+		near = *in.NearDays
+	}
+	shelf := in.ShelfDays
+	if !*in.Expiry {
+		shelf = nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE stock_items SET expiry=$2, shelf_days=$3, near_days=$4 WHERE id=$1`, id, *in.Expiry, shelf, near); err != nil {
+		return err
+	}
+	switch {
+	case *in.Expiry && !was:
+		return startBatches(ctx, tx, id)
+	case !*in.Expiry && was:
+		return stopBatches(ctx, tx, id)
+	}
+	return nil
 }
 
 // saveStockUnits writes the packing units; it returns their ids, in order.
@@ -772,7 +824,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT s.id, s.class, s.name, s.category_id, s.unit, s.semi_mode, s.batch_qty, s.stop_default,
-		s.for_item, s.note, s.archived,
+		s.expiry, s.shelf_days, s.near_days, s.for_item, s.note, s.archived,
 		COALESCE(l.qty, 0), COALESCE(l.amount, 0), COALESCE(l.last_amt, 0), COALESCE(l.last_qty, 0),
 		l.stop, COALESCE(l.unused, false), l.alert_qty, l.alert_days, l.par_qty, l.par_days, COALESCE(l.places, '{}'), l.refill_to, l.daily_use,
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id=$1 AND NOT i.archived AND (
@@ -790,7 +842,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		var amt, lastAmt, lastQty int64
 		var stop *bool
 		if err := r.Scan(&s.ID, &s.Class, &s.Name, &s.CategoryID, &s.Unit, &s.SemiMode, &s.BatchQty, &s.StopDefault,
-			&s.ForItem, &s.Note, &s.Archived, &l.Qty, &amt, &lastAmt, &lastQty, &stop, &l.Unused, &l.AlertQty, &l.AlertDays,
+			&s.Expiry, &s.ShelfDays, &s.NearDays, &s.ForItem, &s.Note, &s.Archived, &l.Qty, &amt, &lastAmt, &lastQty, &stop, &l.Unused, &l.AlertQty, &l.AlertDays,
 			&l.ParQty, &l.ParDays, &l.Places, &l.RefillTo, &l.DailyUse, &s.Used); err != nil {
 			return s, err
 		}
@@ -1111,10 +1163,13 @@ func (a *App) stockStarter(ctx context.Context, tx pgx.Tx, branchID int64, actor
 		if id, ok := cats[it.cat]; ok {
 			catID = &id
 		}
+		// kept by its expiry (§13): a grocery's and a bakery's, and dairy and
+		// meat everywhere
+		expiry := it.class != "pack" && (b.BusinessType == "mart" || b.BusinessType == "bakery" || it.cat == "dairy" || it.cat == "meat")
 		var id int64
-		if err := tx.QueryRow(ctx, `INSERT INTO stock_items (merchant_id, class, name, category_id, unit, batch_qty, stop_default, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, b.MerchantID, it.class, pick(it.name), catID, it.unit, it.batch, it.stop,
-			nullID(actor.ID)).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO stock_items (merchant_id, class, name, category_id, unit, batch_qty, stop_default, created_by, expiry)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, b.MerchantID, it.class, pick(it.name), catID, it.unit, it.batch, it.stop,
+			nullID(actor.ID), expiry).Scan(&id); err != nil {
 			return err
 		}
 		ids[it.key] = id

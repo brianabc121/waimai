@@ -26,11 +26,21 @@ type venueShop struct {
 // clock is "HH:MM" of t in loc.
 func clock(t time.Time, loc *time.Location) string { return t.In(loc).Format("15:04") }
 
+// endClock is clock for where peak hours end: midnight is "24:00", because a
+// stretch cannot end at "00:00" (a run of these tests at 22:04 in the store's
+// time zone gave peak hours 21:08–00:00 and was turned down).
+func endClock(t time.Time, loc *time.Location) string {
+	if c := clock(t, loc); c != "00:00" {
+		return c
+	}
+	return "24:00"
+}
+
 // tablePlan is the hall's plan with peak hours from peakFrom for 3 hours,
 // every day.
 func (s *venueShop) tablePlan(peakFrom time.Time) *app.TimedPlan {
 	return &app.TimedPlan{BlockMin: 30, Price: 9000, PeakPrice: 12000, GraceMin: 5, MinBlocks: 1,
-		Peaks: []app.PeakSpan{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: clock(peakFrom, s.loc), To: clock(peakFrom.Add(3*time.Hour), s.loc)}}}
+		Peaks: []app.PeakSpan{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: clock(peakFrom, s.loc), To: endClock(peakFrom.Add(3*time.Hour), s.loc)}}}
 }
 
 // setPlan changes the kind of table's plan (tables opened after see it).
