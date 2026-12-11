@@ -61,17 +61,20 @@ type InventorySettings struct {
 	// a waste worth more than this waits for a manager (§11); nil keeps
 	// what is set, 0 is off
 	WasteApprove *int64 `json:"waste_approve"`
+	// a price above the last by this many percent is marked and told
+	// (§9.3); nil keeps what is set, 0 never
+	PriceAlert *int `json:"price_alert"`
 }
 
 const takeoutExtrasMax = 10
 
 func inventorySettings(ctx context.Context, q Querier, branchID int64) (InventorySettings, error) {
-	amt, pct, waste := int64(50000), 10, int64(50000)
-	s := InventorySettings{LeftHint: 5, TakeoutExtras: []StockPart{}, CountAmount: &amt, CountPct: &pct, WasteApprove: &waste}
+	amt, pct, waste, up := int64(50000), 10, int64(50000), 10
+	s := InventorySettings{LeftHint: 5, TakeoutExtras: []StockPart{}, CountAmount: &amt, CountPct: &pct, WasteApprove: &waste, PriceAlert: &up}
 	var extras []byte
-	err := q.QueryRow(ctx, `SELECT enabled, enabled_at, left_hint, takeout_extras, count_amount, count_pct, waste_approve
-		FROM inventory_settings WHERE branch_id=$1`, branchID).Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint, &extras, s.CountAmount,
-		s.CountPct, s.WasteApprove)
+	err := q.QueryRow(ctx, `SELECT enabled, enabled_at, left_hint, takeout_extras, count_amount, count_pct, waste_approve,
+		price_alert FROM inventory_settings WHERE branch_id=$1`, branchID).Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint, &extras, s.CountAmount,
+		s.CountPct, s.WasteApprove, s.PriceAlert)
 	if isNoRows(err) {
 		return s, nil
 	}
@@ -127,6 +130,9 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 	if in.WasteApprove != nil && (*in.WasteApprove < 0 || *in.WasteApprove > 1e9) {
 		return InventorySettings{}, ErrValidation("the line of a waste is an amount from 0")
 	}
+	if in.PriceAlert != nil && (*in.PriceAlert < 0 || *in.PriceAlert > 100) {
+		return InventorySettings{}, ErrValidation("the price mark is 0 to 100%")
+	}
 	if len(in.TakeoutExtras) > takeoutExtrasMax {
 		return InventorySettings{}, ErrValidation("at most 10 things for each takeout order")
 	}
@@ -156,14 +162,14 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 		}
 		ex, _ := json.Marshal(extras)
 		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled, enabled_at, left_hint, takeout_extras, updated_by,
-				count_amount, count_pct, waste_approve)
-			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $5, $4, COALESCE($6, 50000), COALESCE($7, 10), COALESCE($8, 50000))
+				count_amount, count_pct, waste_approve, price_alert)
+			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $5, $4, COALESCE($6, 50000), COALESCE($7, 10), COALESCE($8, 50000), COALESCE($9, 10))
 			ON CONFLICT (branch_id) DO UPDATE SET enabled=$2,
 				enabled_at = CASE WHEN $2 AND NOT inventory_settings.enabled THEN now() ELSE inventory_settings.enabled_at END,
 				left_hint=$3, takeout_extras=$5, updated_by=$4, updated_at=now(),
 				count_amount=COALESCE($6, inventory_settings.count_amount), count_pct=COALESCE($7, inventory_settings.count_pct),
-				waste_approve=COALESCE($8, inventory_settings.waste_approve)`,
-			branchID, in.Enabled, in.LeftHint, nullID(actor.ID), ex, in.CountAmount, in.CountPct, in.WasteApprove); err != nil {
+				waste_approve=COALESCE($8, inventory_settings.waste_approve), price_alert=COALESCE($9, inventory_settings.price_alert)`,
+			branchID, in.Enabled, in.LeftHint, nullID(actor.ID), ex, in.CountAmount, in.CountPct, in.WasteApprove, in.PriceAlert); err != nil {
 			return err
 		}
 		if in.Enabled {

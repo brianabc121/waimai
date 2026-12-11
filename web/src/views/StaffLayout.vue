@@ -41,6 +41,7 @@ import './service/svcStrings2'
 import { hireBadge, hireNew } from '../hiring'
 import '../checklist'
 import '../stock'
+import '../stockBuy'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
 import PrepBanner from './prep/PrepBanner.vue'
@@ -433,6 +434,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
           <template v-if="isOpen('stock')">
             <router-link to="/merchant/stock" class="navsub" active-class="nav-under" exact-active-class="router-link-active" data-testid="nav-stock-home">{{ t('kc.n.home') }}</router-link>
             <router-link to="/merchant/stock/receive" class="navsub" data-testid="nav-stock-receive">{{ t('kc.n.receive') }}</router-link>
+            <router-link v-if="can('inventory.purchase')" to="/merchant/stock/buy" class="navsub" data-testid="nav-stock-buy">{{ t('kc.n.buy') }}</router-link>
             <router-link to="/merchant/stock/count" class="navsub" data-testid="nav-stock-count">{{ t('kc.n.count') }}</router-link>
             <router-link to="/merchant/stock/waste" class="navsub" data-testid="nav-stock-waste">{{ t('kc.n.waste') }}</router-link>
             <router-link to="/merchant/stock/moves" class="navsub" data-testid="nav-stock-moves">{{ t('kc.n.moves') }}</router-link>

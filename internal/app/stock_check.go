@@ -116,7 +116,90 @@ func (a *App) CheckStock(ctx context.Context, branchID int64) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
+	bad = append(bad, msg...)
+	if msg, err = checkPurchases(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
 	return append(bad, msg...), nil
+}
+
+// checkPurchases checks the store's receipts, returns and orders (KC12, the
+// goods' side; the money's side is BALANCE_CHECK.md W37–W40): a receipt's
+// total is its lines', each stock item came in once at its lines' quantity
+// and amount, and one corrected went back out at exactly that; a return's
+// total is its lines', each went out at its lines'; an order moves nothing.
+func checkPurchases(ctx context.Context, q Querier, branchID int64) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	if err := rowsEach(ctx, q, `SELECT d.kind, d.seq, d.total, COALESCE((SELECT sum(l.amount) FROM stock_doc_lines l WHERE l.doc_id = d.id), 0)
+		FROM stock_docs d WHERE d.branch_id = $1 AND d.kind IN ('receive', 'return')
+			AND d.total <> COALESCE((SELECT sum(l.amount) FROM stock_doc_lines l WHERE l.doc_id = d.id), 0)`, []any{branchID},
+		func(r pgx.Rows) error {
+			var kind string
+			var seq int
+			var total, lines int64
+			if err := r.Scan(&kind, &seq, &total, &lines); err != nil {
+				return err
+			}
+			fail("KC12 %s: the total %d, its lines %d", docNo(kind, seq), total, lines)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// per document and stock item: the lines, and the moves of each kind
+	if err := rowsEach(ctx, q, `WITH l AS (SELECT d.id, d.kind, d.seq, d.status, x.stock_item_id AS item, sum(x.qty) AS qty, sum(x.amount) AS amt
+			FROM stock_docs d JOIN stock_doc_lines x ON x.doc_id = d.id
+			WHERE d.branch_id = $1 AND d.kind IN ('receive', 'return', 'order') GROUP BY 1, 2, 3, 4, 5),
+		m AS (SELECT m.doc_id AS id, m.stock_item_id AS item,
+				COALESCE(sum(m.qty) FILTER (WHERE m.kind = 'receive'), 0) AS in_q, COALESCE(sum(m.amount) FILTER (WHERE m.kind = 'receive'), 0) AS in_a,
+				COALESCE(sum(m.qty) FILTER (WHERE m.kind = 'receive_back'), 0) AS back_q,
+				COALESCE(sum(m.amount) FILTER (WHERE m.kind = 'receive_back'), 0) AS back_a,
+				COALESCE(sum(m.qty) FILTER (WHERE m.kind = 'supplier_return'), 0) AS out_q,
+				COALESCE(sum(m.amount) FILTER (WHERE m.kind = 'supplier_return'), 0) AS out_a,
+				count(*) FILTER (WHERE m.kind NOT IN ('receive', 'receive_back', 'supplier_return', 'cost_adjust')) AS other
+			FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id
+			WHERE m.branch_id = $1 AND d.kind IN ('receive', 'return', 'order') GROUP BY 1, 2)
+		SELECT COALESCE(l.kind, d.kind), COALESCE(l.seq, d.seq), COALESCE(l.status, d.status), COALESCE(l.item, m.item),
+			COALESCE(l.qty, 0), COALESCE(l.amt, 0), COALESCE(m.in_q, 0), COALESCE(m.in_a, 0), COALESCE(m.back_q, 0), COALESCE(m.back_a, 0),
+			COALESCE(m.out_q, 0), COALESCE(m.out_a, 0), COALESCE(m.other, 0)
+		FROM l FULL JOIN m ON m.id = l.id AND m.item = l.item LEFT JOIN stock_docs d ON d.id = m.id`, []any{branchID},
+		func(r pgx.Rows) error {
+			var kind, status string
+			var seq int
+			var item, q, a, inQ, inA, backQ, backA, outQ, outA, other int64
+			if err := r.Scan(&kind, &seq, &status, &item, &q, &a, &inQ, &inA, &backQ, &backA, &outQ, &outA, &other); err != nil {
+				return err
+			}
+			no := docNo(kind, seq)
+			if other > 0 {
+				fail("KC12 %s stock item %d: moves of another kind", no, item)
+			}
+			switch kind {
+			case "order":
+				if inQ != 0 || backQ != 0 || outQ != 0 || inA != 0 || backA != 0 || outA != 0 {
+					fail("KC12 %s: an order moved stock item %d", no, item)
+				}
+			case "receive":
+				if inQ != q || inA != a {
+					fail("KC12 %s stock item %d: came in %d / %d, its lines say %d / %d", no, item, inQ, inA, q, a)
+				}
+				wantQ, wantA := int64(0), int64(0)
+				if status == "voided" {
+					wantQ, wantA = -q, -a
+				}
+				if backQ != wantQ || backA != wantA || outQ != 0 || outA != 0 {
+					fail("KC12 %s (%s) stock item %d: went back %d / %d, want %d / %d", no, status, item, backQ, backA, wantQ, wantA)
+				}
+			case "return":
+				if outQ != -q || outA != -a || inQ != 0 || backQ != 0 {
+					fail("KC12 %s stock item %d: went out %d / %d, its lines say %d / %d", no, item, -outQ, -outA, q, a)
+				}
+			}
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	return bad, nil
 }
 
 // checkWastes checks the store's wastes (KC14): one that waits, was sent
@@ -206,7 +289,7 @@ func replayStock(ms []checkMove) (stock.Level, []string) {
 		case m.kind == "receive" && m.qty > 0:
 			l, adj = stock.In(l, m.qty, m.amt, true)
 			expect = adj != 0
-		case (m.kind == "sale" || m.kind == "adjust" || m.kind == "count_loss" || m.kind == "waste") && m.qty < 0:
+		case (m.kind == "sale" || m.kind == "adjust" || m.kind == "count_loss" || m.kind == "waste" || m.kind == "supplier_return") && m.qty < 0:
 			var want int64
 			l, want = stock.Out(l, -m.qty)
 			if -m.amt != want {
@@ -226,6 +309,11 @@ func replayStock(ms []checkMove) (stock.Level, []string) {
 				fail("KC4 move %d filled %d up at %d, the last price gives %d", m.id, m.qty, m.amt, want)
 			}
 			l, adj = stock.In(l, m.qty, m.amt, false)
+			expect = adj != 0
+		case m.kind == "receive_back" && m.qty < 0:
+			// a receipt corrected: back out at what it came in at, the book
+			// set right as KC3 says (§9.3)
+			l, adj = stock.Back(l, -m.qty, -m.amt)
 			expect = adj != 0
 		case m.kind == "waste_back" && m.qty > 0:
 			// a waste undone: back at what it went out at (KC14)
