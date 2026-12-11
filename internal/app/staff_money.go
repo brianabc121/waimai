@@ -523,12 +523,17 @@ func paidAgainst(ctx context.Context, q Querier, requestID int64) (int64, error)
 // staffMoneyOpen says whether money between the store and its staff is
 // still open: anyone's account not at zero, in any money, a borrowing, claim
 // or purchase asked and not decided, or one approved with money still to go
-// out (W44).
+// out; a fine or bonus with money sent and not yet in effect or revoked, or
+// in effect in cash and not all handed in or paid (W44).
 func staffMoneyOpen(ctx context.Context, q Querier, branchID int64) (bool, error) {
 	var open bool
 	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wallet_accounts WHERE kind = 'staff_due' AND branch_id = $1 AND balance <> 0)
 		OR EXISTS (SELECT 1 FROM staff_requests WHERE branch_id = $1 AND kind IN ('advance', 'expense', 'purchase')
-			AND status IN ('pending', 'returned'))`, branchID).Scan(&open); err != nil || open {
+			AND status IN ('pending', 'returned'))
+		OR EXISTS (SELECT 1 FROM staff_actions x WHERE x.branch_id = $1 AND x.level IN ('fine', 'bonus') AND x.how IN ('cash', 'payroll')
+			AND x.amount > 0 AND (x.status IN ('explaining', 'review', 'pending_owner')
+				OR (x.status = 'effective' AND x.how = 'cash' AND x.amount > COALESCE((SELECT sum(m.amount) FROM staff_money_moves m
+					WHERE m.action_id = x.id AND m.cancelled_at IS NULL), 0))))`, branchID).Scan(&open); err != nil || open {
 		return open, err
 	}
 	rows, err := toPayRows(ctx, q, branchID)
@@ -710,11 +715,13 @@ func staffMoves(ctx context.Context, q Querier, where string, args ...any) ([]St
 type StaffMoveInput struct {
 	UserID int64 `json:"user_id"`
 	// RequestID: paying a borrowing or a claim (what it still may take)
-	RequestID int64  `json:"request_id"`
-	Amount    int64  `json:"amount"`
-	Way       string `json:"way"`
-	Ref       string `json:"ref"`
-	Note      string `json:"note"`
+	RequestID int64 `json:"request_id"`
+	// ActionID: paying a bonus, or a fine handed in (§8.3, §8.4)
+	ActionID int64  `json:"action_id"`
+	Amount   int64  `json:"amount"`
+	Way      string `json:"way"`
+	Ref      string `json:"ref"`
+	Note     string `json:"note"`
 }
 
 func mayPay(u *User, branchID int64) error {
@@ -771,6 +778,17 @@ func (a *App) moveMoney(ctx context.Context, u *User, branchID int64, in StaffMo
 			return err
 		}
 		kind := "pay"
+		if in.ActionID != 0 {
+			if in.RequestID != 0 {
+				return ErrValidation("against a request or a fine or bonus, not both")
+			}
+			who, actCur, err := actionMoveCheck(ctx, tx, branchID, in.ActionID, receive, in.Amount)
+			if err != nil {
+				return err
+			}
+			// in the money it was written in, whatever the store's is now (W44)
+			in.UserID, cur = who, actCur
+		}
 		if in.RequestID != 0 {
 			if receive {
 				return ErrValidation("money taken back is not against a request")
@@ -824,11 +842,13 @@ func (a *App) moveMoney(ctx context.Context, u *User, branchID int64, in StaffMo
 		jkind := "staff_" + kind
 		switch {
 		case receive:
+			// a fine is handed in up to what is left of it, whatever else
+			// is between them
 			kind, jkind, amount = "receive", "staff_receive", in.Amount
-			if in.Amount > -due {
+			if in.ActionID == 0 && in.Amount > -due {
 				return errNothingOwed(max(0, -due))
 			}
-		case in.RequestID == 0 && in.Amount > due:
+		case in.RequestID == 0 && in.ActionID == 0 && in.Amount > due:
 			// paying what the store owes them, no more
 			return errPayTooMuch(max(0, due))
 		}
@@ -842,9 +862,9 @@ func (a *App) moveMoney(ctx context.Context, u *User, branchID int64, in StaffMo
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO staff_money_moves (id, branch_id, user_id, request_id, kind, amount, currency, way, ref,
-				note, by_user, idem_key, journal_id, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+				note, by_user, idem_key, journal_id, created_at, action_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 			id, branchID, in.UserID, nzID(in.RequestID), kind, in.Amount, cur, in.Way, in.Ref, in.Note, u.ID, scope+":"+idemKey, jid,
-			now); err != nil {
+			now, nzID(in.ActionID)); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "staff."+kind,
@@ -1102,7 +1122,9 @@ func (a *App) ledgerOf(ctx context.Context, u *User, branchID, userID int64, now
 	if err := rowsEach(ctx, a.DB, `SELECT j.created_at, j.kind, p.amount, p.balance_after, j.note,
 			COALESCE(m.id, c.id), COALESCE(m.way, c.way, ''),
 			COALESCE((SELECT `+rqNoSQL("r")+` FROM staff_requests r
-				WHERE r.id = COALESCE(m.request_id, c.request_id) OR r.journal_id = j.id LIMIT 1), '')
+				WHERE r.id = COALESCE(m.request_id, c.request_id) OR r.journal_id = j.id LIMIT 1),
+				(SELECT CASE x.kind WHEN 'fine' THEN 'FK-' ELSE 'JL-' END || lpad(x.no::text, 4, '0') FROM staff_actions x
+				WHERE x.id = COALESCE(m.action_id, c.action_id) OR x.journal_id = j.id OR x.reverse_journal = j.id LIMIT 1), '')
 		FROM wallet_accounts w JOIN wallet_postings p ON p.account_id = w.id JOIN wallet_journals j ON j.id = p.journal_id
 		LEFT JOIN staff_money_moves m ON m.journal_id = j.id LEFT JOIN staff_money_moves c ON c.cancel_journal = j.id
 		WHERE w.kind = 'staff_due' AND w.branch_id = $1 AND w.staff_user_id = $2 AND w.currency = $3

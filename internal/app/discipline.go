@@ -18,7 +18,7 @@ import (
 // explain (§8.3), then whoever gave it or the owner reviews it. Signing is
 // not agreeing; a person who will not sign is recorded before a witness. A
 // warning counts its months, then stays on file without counting toward the
-// next level. Nothing here is money: fines and bonuses come later.
+// next level. Fines and bonuses, which move money, are in discipline_money.go.
 
 var warnLevels = []string{"note", "written", "final"}
 
@@ -38,7 +38,7 @@ const (
 )
 
 var (
-	errActNoLevel = ErrValidation("a warning is a reminder (note), a written or a final warning; praise is praise")
+	errActNoLevel = ErrValidation("a warning is a reminder (note), a written or a final warning; a fine is a fine; a reward is praise or a bonus")
 	errActClosed  = ErrInvalidState("this has been revoked")
 )
 
@@ -106,8 +106,22 @@ type StaffAction struct {
 	RevokeNote   string       `json:"revoke_note"`
 	Files        []int64      `json:"files"`
 	CreatedAt    time.Time    `json:"created_at"`
-	Store        string       `json:"store"`
-	Country      string       `json:"country"`
+	// money, of a fine or bonus (§8.3, §8.4): how much and how it moves —
+	// cash, with the pay, or (a fine) recorded only; FromAmount: before the
+	// review lessened it; Moved: handed in (a fine) or paid (a bonus) against
+	// it and not undone
+	Amount      int64      `json:"amount"`
+	Currency    string     `json:"currency"`
+	How         string     `json:"how"`
+	FromAmount  *int64     `json:"from_amount"`
+	ConfirmedBy string     `json:"confirmed_by"`
+	ConfirmedAt *time.Time `json:"confirmed_at"`
+	Moved       int64      `json:"moved"`
+	// GiveBack: a fine revoked after cash was handed in — what the store
+	// may give back now (no more than it owes the person)
+	GiveBack int64  `json:"give_back,omitempty"`
+	Store    string `json:"store"`
+	Country  string `json:"country"`
 	// Mine: the reader is the person
 	Mine bool `json:"mine"`
 	// what the reader may do: the back office
@@ -116,6 +130,10 @@ type StaffAction struct {
 	CanRevoke bool `json:"can_revoke"`
 	CanRefuse bool `json:"can_refuse"`
 	CanFile   bool `json:"can_file"`
+	// a manager's fine or bonus, for the owner; money to take in or pay out
+	CanConfirm bool `json:"can_confirm"`
+	CanCollect bool `json:"can_collect"`
+	CanPay     bool `json:"can_pay"`
 	// the person
 	CanAck     bool `json:"can_ack"`
 	CanExplain bool `json:"can_explain"`
@@ -128,13 +146,16 @@ type actRow struct {
 	ruleID, witnessID    *int64
 	tr                   map[string]string
 	reminded             []string
+	journalID, reverseID *int64
 	loc                  *time.Location
 }
 
 const actionSelect = `SELECT x.id, x.merchant_id, x.branch_id, x.kind, x.no, x.level, x.from_level, x.status, x.user_id, x.rule_id, x.rule,
 		x.facts, x.marks, x.expect, x.months, x.expires_on::text, x.sent_at, x.effective_at, x.explain_until, x.explain, x.explained_at,
 		x.review, x.review_note, x.reviewed_at, x.ack_at, x.refused_at, x.witness_id, x.seen_at, x.issued_by, x.revoked_at, x.revoke_note,
-		x.tr, x.reminded, x.created_at,
+		x.tr, x.reminded, x.created_at, x.amount, x.currency, x.how, x.from_amount, x.confirmed_at, COALESCE(cf.display_name, ''),
+		x.journal_id, x.reverse_journal,
+		COALESCE((SELECT sum(m.amount) FROM staff_money_moves m WHERE m.action_id = x.id AND m.cancelled_at IS NULL), 0)::bigint,
 		u.display_name, COALESCE(ur.role, ''), ur.hired_on::text, iu.display_name, COALESCE(ir.role, ''), COALESCE(rv.display_name, ''),
 		COALESCE(rk.display_name, ''), COALESCE(w.display_name, x.witness_name), b.name, b.country_code, b.timezone,
 		ARRAY(SELECT f.id FROM staff_action_files f WHERE f.action_id = x.id ORDER BY f.id)
@@ -142,7 +163,7 @@ const actionSelect = `SELECT x.id, x.merchant_id, x.branch_id, x.kind, x.no, x.l
 		LEFT JOIN user_branch_roles ur ON ur.user_id = x.user_id AND ur.branch_id = x.branch_id
 		JOIN users iu ON iu.id = x.issued_by LEFT JOIN user_branch_roles ir ON ir.user_id = x.issued_by AND ir.branch_id = x.branch_id
 		LEFT JOIN users rv ON rv.id = x.reviewed_by LEFT JOIN users rk ON rk.id = x.revoked_by LEFT JOIN users w ON w.id = x.witness_id
-		JOIN branches b ON b.id = x.branch_id`
+		LEFT JOIN users cf ON cf.id = x.confirmed_by JOIN branches b ON b.id = x.branch_id`
 
 func scanAction(row pgx.Row) (*actRow, error) {
 	x := &actRow{}
@@ -151,7 +172,8 @@ func scanAction(row pgx.Row) (*actRow, error) {
 	err := row.Scan(&x.ID, &x.merchantID, &x.branchID, &x.Kind, &x.no, &x.Level, &x.FromLevel, &x.Status, &x.UserID, &x.ruleID, &rule,
 		&x.Facts, &x.Marks, &x.Expect, &x.Months, &x.ExpiresOn, &x.SentAt, &x.EffectiveAt, &x.ExplainUntil, &x.Explain, &x.ExplainedAt,
 		&x.Review, &x.ReviewNote, &x.ReviewedAt, &x.AckAt, &x.RefusedAt, &x.witnessID, &x.SeenAt, &x.IssuedByID, &x.RevokedAt, &x.RevokeNote,
-		&x.tr, &x.reminded, &x.CreatedAt,
+		&x.tr, &x.reminded, &x.CreatedAt, &x.Amount, &x.Currency, &x.How, &x.FromAmount, &x.ConfirmedAt, &x.ConfirmedBy,
+		&x.journalID, &x.reverseID, &x.Moved,
 		&x.UserName, &x.UserRole, &x.HiredOn, &x.IssuedBy, &x.IssuedRole, &x.ReviewedBy,
 		&x.RevokedBy, &x.Witness, &x.Store, &x.Country, &tz, &x.Files)
 	if isNoRows(err) {
@@ -190,10 +212,13 @@ func lockAction(ctx context.Context, tx pgx.Tx, id int64) (*actRow, error) {
 	return loadAction(ctx, tx, id)
 }
 
-// state reads the status at now: a final warning past its days waits for
-// review; a warning past its months has expired.
+// state reads the status at now: a final warning or a fine past its days
+// waits for review; a warning past its months has expired; a manager's fine
+// or bonus waits for the owner to confirm.
 func (x *actRow) state(now time.Time) string {
 	switch x.Status {
+	case "pending_owner":
+		return "confirm"
 	case "explaining":
 		if x.ExplainUntil != nil && !now.Before(*x.ExplainUntil) {
 			return "review"
@@ -217,15 +242,22 @@ func (x *actRow) view(u *User, now time.Time, office bool) *StaffAction {
 		issuer := u.ID == x.IssuedByID
 		v.CanEdit = v.State == "draft" && (issuer || owner)
 		v.CanReview = v.State == "review" && (issuer || owner)
-		v.CanRevoke = open && (issuer || owner)
-		v.CanRefuse = x.Kind == "warning" && open && x.AckAt == nil && x.RefusedAt == nil
+		// money in effect is taken back by whoever decides the staff's money
+		v.CanRevoke = open && (issuer || owner) && (x.journalID == nil || decidesMoney(u, x.branchID))
+		v.CanRefuse = x.Kind != "reward" && open && x.AckAt == nil && x.RefusedAt == nil
 		v.CanFile = v.State != "revoked" && (issuer || owner)
+		v.CanConfirm = x.Status == "pending_owner" && decidesMoney(u, x.branchID)
+		inEffect := x.Status == "effective" && x.How == "cash" && x.Amount > x.Moved && mayPay(u, x.branchID) == nil
+		v.CanCollect = inEffect && x.Level == "fine"
+		v.CanPay = inEffect && x.Level == "bonus"
 	}
 	if v.Mine && !office {
 		switch x.Kind {
-		case "warning":
+		case "warning", "fine":
 			v.CanAck = open && x.AckAt == nil
-			v.CanExplain = open && x.ReviewedAt == nil && v.State != "expired"
+			// a fine is explained before it is reviewed
+			v.CanExplain = open && x.ReviewedAt == nil && v.State != "expired" &&
+				(x.Kind == "warning" || x.Status == "explaining" || x.Status == "review")
 		case "reward":
 			v.CanAck = open && x.SeenAt == nil
 		}
@@ -245,6 +277,9 @@ type ActionInput struct {
 	Marks  []ActionMark `json:"marks"`
 	Expect string       `json:"expect"`
 	Months *int         `json:"months"`
+	// a fine's or bonus's money (§8.3, §8.4)
+	Amount int64  `json:"amount"`
+	How    string `json:"how"`
 	// Send: send it now, not keep a draft
 	Send bool `json:"send"`
 }
@@ -257,12 +292,16 @@ func checkActionInput(ctx context.Context, q Querier, b *rqBranch, u *User, in *
 		if !slices.Contains(warnLevels, in.Level) {
 			return nil, errActNoLevel
 		}
+	case "fine":
+		if in.Level != "fine" {
+			return nil, errActNoLevel
+		}
 	case "reward":
-		if in.Level != "praise" {
+		if in.Level != "praise" && in.Level != "bonus" {
 			return nil, errActNoLevel
 		}
 	default:
-		return nil, ErrValidation("a warning or praise")
+		return nil, ErrValidation("a warning, a fine or a reward")
 	}
 	if in.UserID == u.ID {
 		return nil, Err(http.StatusForbidden, "SELF", "not to yourself")
@@ -283,10 +322,13 @@ func checkActionInput(ctx context.Context, q Querier, b *rqBranch, u *User, in *
 	if role == "owner" {
 		return nil, Err(http.StatusForbidden, "OWNER", "the owner is not given warnings or praise")
 	}
-	// only the owner warns a manager, as only the owner decides a manager's
-	// requests (§5.3)
-	if in.Kind == "warning" && role == "manager" && u.RoleIn(b.id) != "owner" {
+	// only the owner warns or fines a manager, as only the owner decides a
+	// manager's requests (§5.3)
+	if in.Kind != "reward" && role == "manager" && u.RoleIn(b.id) != "owner" {
 		return nil, Err(http.StatusForbidden, "OWNER_ONLY", "only the owner warns a manager")
+	}
+	if err := checkMoney(ctx, q, b, in, send); err != nil {
+		return nil, err
 	}
 	if in.Facts, err = cleanText(in.Facts, actFactsMax, "what happened"); err != nil {
 		return nil, err
@@ -295,7 +337,8 @@ func checkActionInput(ctx context.Context, q Querier, b *rqBranch, u *User, in *
 		return nil, err
 	}
 	if send && in.Facts == "" {
-		return nil, ErrValidation(map[string]string{"warning": "write what happened", "reward": "write what it is for"}[in.Kind])
+		return nil, ErrValidation(map[string]string{"warning": "write what happened", "fine": "write what happened",
+			"reward": "write what it is for"}[in.Kind])
 	}
 	if len(in.Marks) > actMarksMax {
 		return nil, ErrValidation(fmt.Sprintf("at most %d clockings", actMarksMax))
@@ -315,8 +358,8 @@ func checkActionInput(ctx context.Context, q Querier, b *rqBranch, u *User, in *
 		return nil, ErrValidation("a warning counts 1 to 36 months")
 	}
 	if in.RuleID == nil {
-		if in.Kind == "warning" {
-			return nil, ErrValidation("a warning stands on one of the store's rules")
+		if in.Kind != "reward" {
+			return nil, ErrValidation("a warning or fine stands on one of the store's rules")
 		}
 		return nil, nil
 	}
@@ -386,9 +429,16 @@ func (a *App) NewStaffAction(ctx context.Context, u *User, branchID int64, in Ac
 		if r != nil {
 			ruleID = &r.ID
 		}
+		cur := ""
+		if moneyLevel(in.Level) {
+			if cur, err = branchCurrency(ctx, tx, b.id); err != nil {
+				return err
+			}
+		}
 		if err := tx.QueryRow(ctx, `INSERT INTO staff_actions (merchant_id, branch_id, kind, no, level, user_id, rule_id, facts, marks, expect,
-				months, issued_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-			b.merchantID, b.id, in.Kind, no, in.Level, in.UserID, ruleID, in.Facts, in.Marks, in.Expect, in.Months, u.ID).Scan(&id); err != nil {
+				months, issued_by, amount, currency, how) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+			b.merchantID, b.id, in.Kind, no, in.Level, in.UserID, ruleID, in.Facts, in.Marks, in.Expect, in.Months, u.ID,
+			in.Amount, cur, in.How).Scan(&id); err != nil {
 			return err
 		}
 		if !in.Send {
@@ -398,7 +448,7 @@ func (a *App) NewStaffAction(ctx context.Context, u *User, branchID int64, in Ac
 		if err != nil {
 			return err
 		}
-		return a.sendAction(ctx, tx, b, s, x, r, now)
+		return a.sendAction(ctx, tx, b, s, x, r, u, now)
 	})
 	if err != nil {
 		return nil, err
@@ -441,8 +491,15 @@ func (a *App) SaveStaffAction(ctx context.Context, u *User, branchID, id int64, 
 		if r != nil {
 			ruleID = &r.ID
 		}
+		cur := ""
+		if moneyLevel(in.Level) {
+			if cur, err = branchCurrency(ctx, tx, b.id); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET level=$2, user_id=$3, rule_id=$4, facts=$5, marks=$6, expect=$7, months=$8,
-				updated_at=now() WHERE id=$1`, id, in.Level, in.UserID, ruleID, in.Facts, in.Marks, in.Expect, in.Months); err != nil {
+				amount=$9, currency=$10, how=$11, updated_at=now() WHERE id=$1`, id, in.Level, in.UserID, ruleID, in.Facts, in.Marks, in.Expect,
+			in.Months, in.Amount, cur, in.How); err != nil {
 			return err
 		}
 		if !in.Send {
@@ -451,7 +508,7 @@ func (a *App) SaveStaffAction(ctx context.Context, u *User, branchID, id int64, 
 		if x, err = loadAction(ctx, tx, id); err != nil {
 			return err
 		}
-		return a.sendAction(ctx, tx, b, s, x, r, now)
+		return a.sendAction(ctx, tx, b, s, x, r, u, now)
 	})
 	if err != nil {
 		return nil, err
@@ -467,8 +524,10 @@ func orNotFound(err error) error {
 }
 
 // sendAction gives the person what was written: a reminder, a written
-// warning and praise count now; a final warning gives days to explain.
-func (a *App) sendAction(ctx context.Context, tx pgx.Tx, b *rqBranch, s *DisciplineSettings, x *actRow, r *ruleRow, now time.Time) error {
+// warning and praise count now; a final warning and a fine give days to
+// explain; a bonus takes effect, or waits for the owner (§8.4).
+func (a *App) sendAction(ctx context.Context, tx pgx.Tx, b *rqBranch, s *DisciplineSettings, x *actRow, r *ruleRow, by *User,
+	now time.Time) error {
 	var snap any
 	if r != nil {
 		rs, err := ruleSnapshot(ctx, tx, r, x.UserID)
@@ -479,15 +538,26 @@ func (a *App) sendAction(ctx context.Context, tx pgx.Tx, b *rqBranch, s *Discipl
 	}
 	title := "sys.push.jg.praise"
 	args := []string{"no", x.No, "store", b.name}
-	if x.Level == "final" {
+	switch {
+	case x.Level == "final" || x.Level == "fine":
 		days := s.explainDays()
 		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET status='explaining', rule=$2, sent_at=$3, explain_until=$4, updated_at=now()
 			WHERE id=$1`, x.ID, snap, now, now.Add(time.Duration(days)*24*time.Hour)); err != nil {
 			return err
 		}
-		title = "sys.push.jg.final"
+		title = "sys.push.jg." + x.Level
 		args = append(args, "days", fmt.Sprint(days))
-	} else {
+		if x.Level == "fine" {
+			args = append(args, "amount", fmtMoney(x.Amount, x.Currency))
+		}
+	case x.Level == "bonus":
+		// it takes effect now, or once the owner confirms it; the person is
+		// told then
+		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET rule=$2, sent_at=$3, updated_at=now() WHERE id=$1`, x.ID, snap, now); err != nil {
+			return err
+		}
+		return settleMoney(ctx, tx, x, by, now)
+	default:
 		var expires *string
 		if x.Kind == "warning" {
 			e := expiresOn(now, b.loc, *x.Months)
@@ -582,9 +652,13 @@ func (a *App) RefusedStaffAction(ctx context.Context, u *User, branchID, id int6
 
 var reviewResults = []string{"keep", "lessen", "drop"}
 
-// ReviewStaffAction decides a final warning once the person explained or the
-// days are over: keep it, lessen it to a written warning, or drop it (§8.3).
-func (a *App) ReviewStaffAction(ctx context.Context, u *User, branchID, id int64, result, note string, now time.Time) (*StaffAction, error) {
+// ReviewStaffAction decides a final warning or a fine once the person
+// explained or the days are over: keep it, lessen it (a final warning to a
+// written one, a fine to amount, less than it was), or drop it (§8.3). A
+// fine kept or lessened takes effect, or waits for the owner (§8.3: a
+// manager's fines are confirmed).
+func (a *App) ReviewStaffAction(ctx context.Context, u *User, branchID, id int64, result, note string, amount int64,
+	now time.Time) (*StaffAction, error) {
 	if err := mayDiscipline(u, branchID); err != nil {
 		return nil, err
 	}
@@ -614,10 +688,27 @@ func (a *App) ReviewStaffAction(ctx context.Context, u *User, branchID, id int64
 		if !x.view(u, now, true).CanReview {
 			return ErrInvalidState("it is not waiting for review, or not yours to review")
 		}
-		switch result {
-		case "drop":
+		switch {
+		case result == "drop":
 			_, err = tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', review='drop', review_note=$2, reviewed_by=$3, reviewed_at=$4,
 				revoked_by=$3, revoked_at=$4, updated_at=now() WHERE id=$1`, id, note, u.ID, now)
+		case x.Level == "fine":
+			from := (*int64)(nil)
+			if result == "lessen" {
+				if amount <= 0 || amount >= x.Amount {
+					return ErrValidation("a fine lessened is less than it was, and more than nothing")
+				}
+				was := x.Amount
+				from, x.Amount = &was, amount
+			}
+			if _, err := tx.Exec(ctx, `UPDATE staff_actions SET amount=$2, from_amount=$3, review=$4, review_note=$5, reviewed_by=$6,
+					reviewed_at=$7, updated_at=now() WHERE id=$1`, id, x.Amount, from, result, note, u.ID, now); err != nil {
+				return err
+			}
+			if err := pushAction(ctx, tx, x.UserID, x, "sys.push.jg.reviewed_"+result, []string{"no", x.No}, false); err != nil {
+				return err
+			}
+			return settleMoney(ctx, tx, x, u, now)
 		default:
 			level, from, months := x.Level, "", s.months(x.Level)
 			if x.Months != nil {
@@ -662,9 +753,18 @@ func (a *App) RevokeStaffAction(ctx context.Context, u *User, branchID, id int64
 		if !x.view(u, now, true).CanRevoke {
 			return ErrInvalidState("only what was sent, by who gave it or the owner")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', revoked_by=$2, revoked_at=$3, revoke_note=$4, updated_at=now()
-			WHERE id=$1`, id, u.ID, now, note); err != nil {
+		// a fine or bonus in effect: its journal booked back (§8.3)
+		rev, err := reverseMoney(ctx, tx, x, u, note)
+		if err != nil {
 			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', revoked_by=$2, revoked_at=$3, revoke_note=$4, reverse_journal=$5,
+			updated_at=now() WHERE id=$1`, id, u.ID, now, note, rev); err != nil {
+			return err
+		}
+		if x.Status == "pending_owner" && x.Level == "bonus" {
+			// the person never saw it
+			return nil
 		}
 		return pushAction(ctx, tx, x.UserID, x, "sys.push.jg.revoked", []string{"no", x.No}, false)
 	})
@@ -692,6 +792,7 @@ func (a *App) AckStaffAction(ctx context.Context, u *User, id int64, now time.Ti
 			_, err = tx.Exec(ctx, `UPDATE staff_actions SET seen_at=$2, updated_at=now() WHERE id=$1`, id, now)
 			return err
 		}
+		// a warning or a fine
 		_, err = tx.Exec(ctx, `UPDATE staff_actions SET ack_at=$2, status = CASE WHEN status='explaining' THEN 'review' ELSE status END,
 			updated_at=now() WHERE id=$1`, id, now)
 		return err
@@ -747,7 +848,17 @@ func (a *App) StaffActionOf(ctx context.Context, u *User, branchID, id int64, no
 	if x.branchID != branchID || (x.Status == "draft" && x.IssuedByID != u.ID && u.RoleIn(branchID) != "owner") {
 		return nil, orNotFound(nil)
 	}
-	return x.view(u, now, true), nil
+	v := x.view(u, now, true)
+	if x.Status == "revoked" && x.Level == "fine" && x.Moved > 0 && mayPay(u, branchID) == nil {
+		// cash handed in for a fine taken back goes back to the person
+		// (§8.3), as any money the store owes them
+		due, err := staffDue(ctx, a.DB, branchID, x.UserID, x.Currency)
+		if err != nil {
+			return nil, err
+		}
+		v.GiveBack = max(0, min(x.Moved, due))
+	}
+	return v, nil
 }
 
 // MyStaffActionOf reads one of the person's own.
@@ -756,7 +867,8 @@ func (a *App) MyStaffActionOf(ctx context.Context, u *User, id int64, lang strin
 	if err != nil {
 		return nil, err
 	}
-	if x.UserID != u.ID || x.Status == "draft" {
+	// a bonus the owner has not confirmed is not the person's yet
+	if x.UserID != u.ID || x.Status == "draft" || (x.Status == "pending_owner" && x.Level == "bonus") {
 		return nil, orNotFound(nil)
 	}
 	return x.view(u, now, false), nil
@@ -778,6 +890,11 @@ type ActionBox struct {
 	Settings *DisciplineSettings `json:"settings"`
 	Today    string              `json:"today"`
 	Owner    bool                `json:"owner"`
+	// fines and bonuses: the store's money, whether the reader decides it
+	// (no confirming needed), and what the store's country says (§8.3)
+	Currency     string             `json:"currency"`
+	DecidesMoney bool               `json:"decides_money"`
+	Law          *DisciplineCountry `json:"law"`
 }
 
 func (a *App) StaffActionsOf(ctx context.Context, u *User, branchID int64, q ActionQuery, now time.Time) (*ActionBox, error) {
@@ -788,8 +905,15 @@ func (a *App) StaffActionsOf(ctx context.Context, u *User, branchID int64, q Act
 	if err != nil {
 		return nil, err
 	}
-	out := &ActionBox{Items: []*StaffAction{}, People: []RequestPerson{}, Today: b.today(now), Owner: u.RoleIn(branchID) == "owner"}
+	out := &ActionBox{Items: []*StaffAction{}, People: []RequestPerson{}, Today: b.today(now), Owner: u.RoleIn(branchID) == "owner",
+		DecidesMoney: decidesMoney(u, branchID)}
 	if out.Settings, err = disciplineSettings(ctx, a.DB, b); err != nil {
+		return nil, err
+	}
+	if out.Currency, err = branchCurrency(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	if out.Law, err = disciplineCountry(ctx, a.DB, b.country); err != nil {
 		return nil, err
 	}
 	people, err := storePeople(ctx, a.DB, branchID)
@@ -809,7 +933,7 @@ func (a *App) StaffActionsOf(ctx context.Context, u *User, branchID int64, q Act
 			return err
 		}
 		v := x.view(u, now, true)
-		if v.CanReview {
+		if v.CanReview || v.CanConfirm {
 			out.Review++
 		}
 		out.Items = append(out.Items, v)
@@ -818,14 +942,17 @@ func (a *App) StaffActionsOf(ctx context.Context, u *User, branchID int64, q Act
 	return out, err
 }
 
-// disciplineBadge counts what waits for the reader's review in a store.
+// disciplineBadge counts what waits for the reader's review in a store, and
+// the fines and bonuses waiting for them to confirm.
 func disciplineBadge(ctx context.Context, q Querier, u *User, branchID int64, now time.Time) (int, error) {
 	if mayDiscipline(u, branchID) != nil {
 		return 0, nil
 	}
 	var n int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM staff_actions WHERE branch_id=$1 AND user_id <> $2 AND ($3 OR issued_by = $2)
-		AND (status='review' OR (status='explaining' AND explain_until <= $4))`, branchID, u.ID, u.RoleIn(branchID) == "owner", now).Scan(&n)
+	err := q.QueryRow(ctx, `SELECT count(*) FROM staff_actions WHERE branch_id=$1 AND user_id <> $2 AND (
+			(($3 OR issued_by = $2) AND (status='review' OR (status='explaining' AND explain_until <= $4)))
+			OR ($5 AND status='pending_owner'))`,
+		branchID, u.ID, u.RoleIn(branchID) == "owner", now, decidesMoney(u, branchID)).Scan(&n)
 	return n, err
 }
 
@@ -836,6 +963,8 @@ type MyActions struct {
 	ToAck int `json:"to_ack"`
 	// Unread: the store's rules the person has not read in their wording now
 	Unread int `json:"unread"`
+	// Law: what the store's country says about fines (§8.3)
+	Law *DisciplineCountry `json:"law"`
 }
 
 func (a *App) MyStaffActionsOf(ctx context.Context, u *User, branchID int64, now time.Time) (*MyActions, error) {
@@ -847,12 +976,16 @@ func (a *App) MyStaffActionsOf(ctx context.Context, u *User, branchID int64, now
 		return nil, err
 	}
 	out := &MyActions{Items: []*StaffAction{}}
+	if out.Law, err = disciplineCountry(ctx, a.DB, b.country); err != nil {
+		return nil, err
+	}
 	if u.RoleIn(branchID) != "owner" {
 		if out.Unread, err = unreadRules(ctx, a.DB, b.merchantID, branchID, u.ID); err != nil {
 			return nil, err
 		}
 	}
-	err = rowsEach(ctx, a.DB, actionSelect+` WHERE x.branch_id=$1 AND x.user_id=$2 AND x.status <> 'draft' ORDER BY x.id DESC LIMIT `+
+	err = rowsEach(ctx, a.DB, actionSelect+` WHERE x.branch_id=$1 AND x.user_id=$2 AND x.status <> 'draft'
+		AND NOT (x.status = 'pending_owner' AND x.level = 'bonus') ORDER BY x.id DESC LIMIT `+
 		fmt.Sprint(actListMax), []any{branchID, u.ID}, func(row pgx.Rows) error {
 		x, err := scanAction(row)
 		if err != nil {

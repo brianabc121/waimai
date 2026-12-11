@@ -1,20 +1,23 @@
 <script setup lang="ts">
 // The back office's "奖惩" tab (docs/STAFF_REQUEST_DESIGN.md §8, §10, effect
-// picture 08): the store's warnings and praise on the left; on the right a
-// new one or a draft being written (the rule, whether the person read it,
-// earlier warnings on the same rule and the level they suggest, the
-// clockings of a rule about attendance), or one sent (signed, explained,
-// reviewed, revoked); and the printed letter beside it.
+// picture 08): the store's warnings, fines and rewards on the left; on the
+// right a new one or a draft being written (the rule, whether the person
+// read it, earlier warnings on the same rule and the level they suggest,
+// the clockings of a rule about attendance; a fine's or bonus's money and
+// how it moves, with what the local law says), or one sent (signed,
+// explained, reviewed, confirmed by the owner, the money handed in or paid,
+// revoked); and the printed letter beside it.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { blob, del, get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { LANGS } from '../../langs'
-import { loadLocale, locale, t, whenText, type Locale } from '../../i18n'
+import { currencySymbol, loadLocale, locale, money, t, whenText, type Locale } from '../../i18n'
 import { currentRole, session } from '../../session'
-import { levelIcon, levelText, markOn, markStart, markText, ruleName, ruleText, stateClass, stateText, jgError, warnLevels,
-  type ActionBox, type ActionHint, type ActionInput, type ActionText, type ActKind, type StaffAction, type StoreRule } from '../../discipline'
+import { bonusWays, fineWays, howText, lawText, levelIcon, levelText, markOn, markStart, markText, reviewText, ruleName, ruleText, stateClass, stateText,
+  jgError, warnLevels, type ActionBox, type ActionHint, type ActionInput, type ActionText, type ActKind, type StaffAction, type StoreRule } from '../../discipline'
 import { watermark } from '../work/proofPhoto'
 import ActionLetter, { type LetterData } from './ActionLetter.vue'
+import PaySheet from './PaySheet.vue'
 import './disciplineStrings'
 
 const props = defineProps<{ openId?: number | null }>()
@@ -46,20 +49,32 @@ const levelSet = ref(false)
 const hint = ref<ActionHint | null>(null)
 const tr = ref<ActionText | null>(null)
 function blank(kind: ActKind): ActionInput {
-  return { kind, level: kind === 'reward' ? 'praise' : 'note', user_id: 0, rule_id: null, facts: '', marks: [], expect: '', months: null }
+  return { kind, level: kind === 'reward' ? 'praise' : kind === 'fine' ? 'fine' : 'note', user_id: 0, rule_id: null, facts: '', marks: [], expect: '',
+    months: null, amount: 0, how: kind === 'fine' && noMoney.value ? 'record' : '' }
 }
+// fines carry no money in the store's country: recorded only (§8.3)
+const noMoney = computed(() => box.value?.law?.fine_money === false)
+const country = computed(() => box.value?.law?.country ?? '')
+const cur = computed(() => box.value?.currency ?? '')
+const withMoney = computed(() => form.value?.level === 'fine' || form.value?.level === 'bonus')
+const ways = computed(() => form.value?.level === 'fine' ? (noMoney.value ? ['record'] as const : fineWays) : bonusWays)
+const major = (v: number) => v ? String(v / 100) : ''
+const minor = (s: string) => Math.max(0, Math.round(Number(s || 0) * 100))
+const val = (e: Event) => (e.target as HTMLInputElement).value
+function pickHow(h: ActionInput['how']) { if (form.value) { form.value.how = h; if (h === 'record') form.value.amount = 0 } }
 function startNew(kind: ActKind) {
   one.value = null; draftId.value = null; hint.value = null; levelSet.value = false; tr.value = null; error.value = ''; notice.value = ''
   form.value = blank(kind)
 }
 async function open(id: number) {
-  error.value = ''; notice.value = ''; tr.value = null; review.value = null; refusing.value = null; revoking.value = null
+  error.value = ''; tr.value = null; review.value = null; refusing.value = null; revoking.value = null; confirming.value = null
   try {
     const x = await get<StaffAction>(`${base}/staff-actions/${id}`)
     one.value = x
     if (x.can_edit) {
       draftId.value = x.id; levelSet.value = true
-      form.value = { kind: x.kind, level: x.level, user_id: x.user_id, rule_id: x.rule?.id ?? null, facts: x.facts, marks: x.marks, expect: x.expect, months: x.months }
+      form.value = { kind: x.kind, level: x.level, user_id: x.user_id, rule_id: x.rule?.id ?? null, facts: x.facts, marks: x.marks, expect: x.expect, months: x.months,
+        amount: x.amount, how: x.how }
       await loadHint(false)
     } else { form.value = null; draftId.value = null }
   } catch (e) { error.value = jgError(e) }
@@ -92,7 +107,13 @@ const until = computed(() => {
   d.setMonth(d.getMonth() + m)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 })
-const canSend = computed(() => !!form.value && !!form.value.user_id && !!form.value.facts.trim() && (form.value.kind !== 'warning' || !!form.value.rule_id))
+const moneyOk = computed(() => {
+  const f = form.value
+  if (!f || !withMoney.value) return true
+  return !!f.how && (f.how === 'record' || f.amount > 0)
+})
+const canSend = computed(() => !!form.value && !!form.value.user_id && !!form.value.facts.trim() && (form.value.kind === 'reward' || !!form.value.rule_id) &&
+  moneyOk.value)
 const sameList = computed(() => (hint.value?.same ?? []).map(s => `${s.no} ${levelText(s.level)}`).join('、'))
 
 async function save(send: boolean) {
@@ -123,7 +144,19 @@ async function reopen(x: StaffAction) { one.value = x; await load() }
 
 // refused before a witness; reviewed; revoked
 const refusing = ref<{ witness_id: number; witness_name: string } | null>(null)
-const review = ref<{ result: 'keep' | 'lessen' | 'drop'; note: string } | null>(null)
+const review = ref<{ result: 'keep' | 'lessen' | 'drop'; note: string; amount: number } | null>(null)
+const reviewOk = computed(() => !!review.value && (review.value.result === 'keep' || !!review.value.note.trim()) &&
+  (one.value?.kind !== 'fine' || review.value.result !== 'lessen' || (review.value.amount > 0 && review.value.amount < one.value.amount)))
+// a manager's fine or bonus: the owner's word (§8.3, §8.4)
+const confirming = ref<{ ok: boolean; note: string } | null>(null)
+const sendConfirm = () => act(async () => {
+  await reopen(await post<StaffAction>(`${base}/staff-actions/${one.value!.id}/confirm`, confirming.value))
+  confirming.value = null
+})
+// money in or out against it: a fine handed in, a bonus paid; a fine revoked
+// with cash in: given back
+const paying = ref<'receive' | 'pay' | 'back' | null>(null)
+async function paid() { paying.value = null; notice.value = t('jg.a.paid'); if (one.value) await open(one.value.id) }
 const revoking = ref<string | null>(null)
 const witnesses = computed(() => (box.value?.people ?? []).filter(p => p.id !== one.value?.user_id))
 const sendRefused = () => act(async () => {
@@ -178,14 +211,15 @@ const letter = computed<LetterData | null>(() => {
     return { no: one.value?.no ?? '', store: one.value?.store ?? currentRole()?.branch_name ?? '', kind: form.value.kind, level: form.value.level, person: who.value,
       role: person(form.value.user_id)?.role ?? '', date: box.value?.today ?? '', rule: r ? { no: r.no, cat: r.cat, body: r.body } : null,
       months: form.value.months, until: until.value, facts: form.value.facts, marks: form.value.marks, expect: form.value.expect,
-      issued_by: session.user?.display_name ?? '', issued_role: '', signed: null }
+      issued_by: session.user?.display_name ?? '', issued_role: '', signed: null, amount: form.value.amount, currency: cur.value, how: form.value.how,
+      law: lawText(box.value?.law, country.value) }
   }
   const x = one.value
   if (!x) return null
   const day = (iso: string | null) => iso ? iso.slice(0, 10) : null
   return { no: x.no, store: x.store, kind: x.kind, level: x.level, person: x.user_name, role: x.user_role, date: day(x.sent_at) ?? box.value?.today ?? '',
     rule: x.rule, months: x.months, until: x.expires_on, facts: x.facts, marks: x.marks, expect: x.expect, issued_by: x.issued_by,
-    issued_role: x.issued_role, signed: day(x.ack_at) }
+    issued_role: x.issued_role, signed: day(x.ack_at), amount: x.amount, currency: x.currency, how: x.how, law: lawText(box.value?.law, x.country) }
 })
 function print() {
   document.body.classList.add('print-letter')
@@ -218,20 +252,22 @@ defineExpose({ load })
           <div class="seg light">
             <button :class="{ on: !filter }" data-filter="" @click="filter = ''">{{ t('jg.o.all') }}</button>
             <button :class="{ on: filter === 'warning' }" data-filter="warning" @click="filter = 'warning'">{{ t('jg.kind.warning') }}</button>
-            <button :class="{ on: filter === 'reward' }" data-filter="reward" @click="filter = 'reward'">{{ t('jg.kind.reward') }}</button>
+            <button :class="{ on: filter === 'fine' }" data-filter="fine" @click="filter = 'fine'">{{ t('jg.kind.fine') }}</button>
+            <button :class="{ on: filter === 'reward' }" data-filter="reward" @click="filter = 'reward'">{{ t('jg.o.new_reward') }}</button>
           </div>
         </div>
         <div class="row jg-new">
           <button class="btn primary small" data-testid="jg-new-warning" @click="startNew('warning')">＋ {{ t('jg.o.new_warning') }}</button>
-          <button class="btn small" data-testid="jg-new-praise" @click="startNew('reward')">🏅 {{ t('jg.o.new_praise') }}</button>
+          <button class="btn small" data-testid="jg-new-fine" @click="startNew('fine')">💸 {{ t('jg.o.new_fine') }}</button>
+          <button class="btn small" data-testid="jg-new-praise" @click="startNew('reward')">🏅 {{ t('jg.o.new_reward') }}</button>
         </div>
         <p v-if="box?.review" class="small jg-review-n">{{ t('jg.o.review_n', { n: box.review }) }}</p>
-        <button v-for="x in items" :key="x.id" class="jg-item" :class="{ on: one?.id === x.id }" :data-no="x.no" :data-state="x.state" @click="open(x.id)">
+        <button v-for="x in items" :key="x.id" class="jg-item" :class="{ on: one?.id === x.id }" :data-no="x.no" :data-state="x.state" @click="notice = ''; open(x.id)">
           <span class="ic">{{ levelIcon[x.level] }}</span>
           <span class="grow">
             <span class="row between"><b>{{ levelText(x.level) }}<template v-if="x.rule"> · {{ t('jg.rule_no', { n: x.rule.no }) }} {{ t('jg.cat.' + x.rule.cat) }}</template></b>
               <span class="ox-pill" :class="stateClass(x)">{{ stateText(x) }}</span></span>
-            <span class="small muted">{{ x.user_name }} · {{ x.no }}<template v-if="x.facts"> · {{ x.facts.slice(0, 30) }}</template></span>
+            <span class="small muted">{{ x.user_name }} · {{ x.no }}<template v-if="x.amount"> · {{ money(x.amount, x.currency) }}</template><template v-if="x.facts"> · {{ x.facts.slice(0, 30) }}</template></span>
           </span>
         </button>
         <p v-if="box && !items.length" class="muted small jg-empty">{{ t('jg.o.empty') }}</p>
@@ -239,7 +275,7 @@ defineExpose({ load })
 
       <!-- writing one -->
       <div v-if="form" class="ox-panel jg-main" data-testid="jg-form" :data-kind="form.kind">
-        <div class="jg-h"><span class="ic">{{ levelIcon[form.level] }}</span><h2>{{ form.kind === 'warning' ? t('jg.kind.warning') : t('jg.level.praise') }}</h2>
+        <div class="jg-h"><span class="ic">{{ levelIcon[form.level] }}</span><h2>{{ form.kind === 'warning' ? t('jg.kind.warning') : levelText(form.level) }}</h2>
           <span v-if="one" class="muted">{{ one.no }}</span><span v-if="one" class="ox-pill plain">{{ t('jg.st.draft') }}</span></div>
         <label class="jg-row"><span>{{ t('jg.f.person') }}</span>
           <span class="stack">
@@ -253,10 +289,14 @@ defineExpose({ load })
               <b>{{ levelText(l) }}</b>
               <small>{{ t('jg.lv.months', { n: hint?.months[l] ?? box?.settings[`${l}_months`] ?? '' }) }} · {{ l === 'final' ? t('jg.lv.explain_first') : t('jg.lv.at_once') }}</small></button>
           </div></div>
+        <div v-if="form.kind === 'reward'" class="jg-row"><span>{{ t('jg.f.level') }}</span>
+          <div class="seg light" data-testid="jg-reward-level">
+            <button v-for="l in (['praise', 'bonus'] as const)" :key="l" type="button" :class="{ on: form.level === l }" :data-level="l"
+              @click="form.level = l; form.amount = 0; form.how = ''">{{ levelIcon[l] }} {{ levelText(l) }}</button></div></div>
         <div class="jg-row"><span>{{ t('jg.f.rule') }}</span>
           <span class="stack">
             <select v-model="form.rule_id" data-testid="jg-rule">
-              <option :value="null" :disabled="form.kind === 'warning'">{{ form.kind === 'warning' ? t('jg.f.pick_rule') : t('jg.f.no_rule') }}</option>
+              <option :value="null" :disabled="form.kind !== 'reward'">{{ form.kind !== 'reward' ? t('jg.f.pick_rule') : t('jg.f.no_rule') }}</option>
               <option v-for="r in rules" :key="r.id" :value="r.id">{{ ruleName(r) }} · {{ ruleText(r).slice(0, 30) }}</option></select>
             <span v-if="rule" class="jg-rule">{{ ruleText(rule) }}<template v-if="rule.suggest"><br /><span class="muted">{{ t('jg.f.suggested', { text: rule.suggest_tr || rule.suggest }) }}</span></template></span>
             <span v-if="hint?.rule" class="small" :class="hint.rule.read_at ? 'ok-t' : 'bad-t'" data-testid="jg-read">
@@ -264,7 +304,7 @@ defineExpose({ load })
             <span v-if="hint?.same.length && form.kind === 'warning'" class="small warn-t" data-testid="jg-same">{{ t('jg.f.same', { n: hint.same.length, list: sameList, level: levelText(hint.level) }) }}</span>
             <span v-if="!rules.length" class="small muted">{{ t('jg.o.no_rules') }} <button class="btn link small" @click="emit('settings')">{{ t('jg.o.to_settings') }}</button></span>
           </span></div>
-        <div class="jg-row"><span>{{ form.kind === 'warning' ? t('jg.f.facts') : t('jg.f.reason') }}</span>
+        <div class="jg-row"><span>{{ form.kind !== 'reward' ? t('jg.f.facts') : t('jg.f.reason') }}</span>
           <span class="stack">
             <table v-if="form.marks.length" class="jg-marks" data-testid="jg-marks">
               <tr><th>{{ t('jg.m.day') }}</th><th>{{ t('jg.m.shift') }}</th><th>{{ t('jg.m.on') }}</th><th>{{ t('jg.m.what') }}</th><th></th></tr>
@@ -272,14 +312,28 @@ defineExpose({ load })
                 <td class="bad-t">{{ markText(m) }}</td><td><button class="btn link small" type="button" @click="form.marks.splice(i, 1)">×</button></td></tr>
             </table>
             <span v-if="form.marks.length" class="small muted">{{ t('jg.f.marks_hint') }}</span>
-            <textarea v-model="form.facts" rows="3" maxlength="2000" data-testid="jg-facts" :placeholder="form.kind === 'warning' ? t('jg.f.facts_ph') : t('jg.f.reason_ph')"></textarea>
+            <textarea v-model="form.facts" rows="3" maxlength="2000" data-testid="jg-facts" :placeholder="form.kind !== 'reward' ? t('jg.f.facts_ph') : t('jg.f.reason_ph')"></textarea>
           </span></div>
+        <template v-if="withMoney">
+          <div class="jg-row" data-testid="jg-money"><span>{{ form.level === 'fine' ? t('jg.f.how_fine') : t('jg.f.how_bonus') }}</span>
+            <span class="stack">
+              <div class="jg-ways">
+                <button v-for="h in ways" :key="h" type="button" :class="{ on: form.how === h }" :data-how="h" @click="pickHow(h)">
+                  <b>{{ howText(form.level, h) }}</b><small>{{ t(`jg.how.${form.level}.${h}_hint`) }}</small></button></div>
+              <label v-if="form.how && form.how !== 'record'" class="jg-amt">{{ currencySymbol(cur) }}
+                <input :value="major(form.amount)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="jg-amount" @input="form.amount = minor(val($event))" /></label>
+              <span v-if="form.level === 'fine' && noMoney" class="small warn-t" data-testid="jg-no-money">{{ t('jg.f.no_money') }}</span>
+              <span v-if="!box?.decides_money && form.how !== 'record' && form.how" class="small warn-t" data-testid="jg-owner-confirms">{{ t('jg.f.owner_confirms') }}</span>
+            </span></div>
+          <div v-if="form.level === 'fine'" class="jg-law small" data-testid="jg-law"><b>⚖️ {{ t('jg.law.title') }}</b><p>{{ lawText(box?.law, country) }}</p></div>
+        </template>
         <label v-if="form.kind === 'warning'" class="jg-row"><span>{{ t('jg.f.expect') }}</span>
           <textarea v-model="form.expect" rows="2" maxlength="1000" data-testid="jg-expect" :placeholder="t('jg.f.expect_ph')"></textarea></label>
         <div v-if="form.kind === 'warning'" class="jg-row"><span>{{ t('jg.f.months') }}</span>
           <span class="row wrap"><input v-model.number="form.months" type="number" min="1" max="36" class="jg-num" data-testid="jg-months" />
             <span class="small muted">{{ t('jg.f.months_n', { n: form.months ?? '' }) }}<template v-if="until">, {{ t('jg.f.until', { day: until }) }}</template> · {{ t('jg.f.expired_note') }}</span></span></div>
         <p v-if="form.level === 'final'" class="small warn-t">{{ t('jg.f.final_note', { n: box?.settings.explain_days ?? box?.settings.explain_default ?? 3 }) }}</p>
+        <p v-if="form.level === 'fine'" class="small warn-t">{{ t('jg.f.fine_note', { n: box?.settings.explain_days ?? box?.settings.explain_default ?? 3 }) }}</p>
         <div class="jg-row"><span>{{ t('jg.d.photos') }}</span>
           <span class="row wrap">
             <button v-for="id in one?.files ?? []" :key="id" class="jg-thumb" @click="big = urls[id] ?? null"><img v-if="urls[id]" :src="urls[id]" alt="" /></button>
@@ -306,11 +360,17 @@ defineExpose({ load })
           <span class="stack"><span class="jg-rule"><b>{{ ruleName(one.rule) }}</b><br />{{ one.rule.body }}</span>
             <span class="small" :class="one.rule.read_at ? 'ok-t' : 'bad-t'">{{ one.rule.read_at ? '✓ ' + t('jg.d.read', { name: one.user_name, day: one.rule.read_at.slice(0, 10) })
               : one.rule.read_old ? t('jg.d.read_old', { name: one.user_name }) : t('jg.d.read_none', { name: one.user_name }) }}</span></span></div>
-        <div class="jg-row"><span>{{ one.kind === 'warning' ? t('jg.f.facts') : t('jg.f.reason') }}</span>
+        <div class="jg-row"><span>{{ one.kind !== 'reward' ? t('jg.f.facts') : t('jg.f.reason') }}</span>
           <span class="stack">
             <table v-if="one.marks.length" class="jg-marks"><tr v-for="m in one.marks" :key="m.day"><td>{{ m.day }}</td><td>{{ markStart(m) }}</td><td>{{ markOn(m) }}</td><td class="bad-t">{{ markText(m) }}</td></tr></table>
             <span class="pre">{{ one.facts }}</span></span></div>
         <div v-if="one.expect" class="jg-row"><span>{{ t('jg.f.expect') }}</span><span class="pre">{{ one.expect }}</span></div>
+        <div v-if="one.how" class="jg-row" data-testid="jg-one-money"><span>{{ t('jg.d.amount') }}</span>
+          <span class="stack"><span><b v-if="one.how !== 'record'" class="jg-big-amt">{{ money(one.amount, one.currency) }}</b>
+            <span v-if="one.from_amount" class="muted small"> · {{ t('jg.d.was', { n: money(one.from_amount, one.currency) }) }}</span>
+            · {{ howText(one.level, one.how) }}</span>
+            <span v-if="one.moved" class="small ok-t" data-testid="jg-moved">{{ t(one.level === 'fine' ? 'jg.d.moved_fine' : 'jg.d.moved_bonus', { n: money(one.moved, one.currency) }) }}</span>
+            <span v-if="one.confirmed_by" class="small muted">{{ t('jg.d.confirmed', { name: one.confirmed_by }) }}</span></span></div>
         <div v-if="one.files.length || one.can_file" class="jg-row"><span>{{ t('jg.d.photos') }}</span>
           <span class="row wrap">
             <button v-for="id in one.files" :key="id" class="jg-thumb" :data-file="id" @click="big = urls[id] ?? null"><img v-if="urls[id]" :src="urls[id]" alt="" /></button>
@@ -321,24 +381,38 @@ defineExpose({ load })
           <li v-if="one.ack_at" class="ok-t">{{ t('jg.d.acked', { when: whenText(one.ack_at) }) }}</li>
           <li v-if="one.refused_at">{{ t('jg.d.refused', { when: whenText(one.refused_at), name: one.witness }) }}</li>
           <li v-if="one.seen_at" class="ok-t">{{ t('jg.d.seen', { when: whenText(one.seen_at) }) }}</li>
-          <li v-if="one.reviewed_at">{{ t('jg.d.reviewed', { name: one.reviewed_by, result: t('jg.rv.' + one.review) }) }}<template v-if="one.review_note">：{{ one.review_note }}</template>
+          <li v-if="one.reviewed_at">{{ t('jg.d.reviewed', { name: one.reviewed_by, result: reviewText(one) }) }}<template v-if="one.review_note">：{{ one.review_note }}</template>
             <template v-if="one.from_level"> · {{ t('jg.d.from_level', { level: levelText(one.from_level) }) }}</template></li>
           <li v-if="one.revoked_at && !one.reviewed_at">{{ t('jg.d.revoked', { name: one.revoked_by, note: one.revoke_note }) }}</li>
           <li v-if="one.expires_on && one.state !== 'revoked'">{{ t('jg.d.expires', { day: one.expires_on }) }}</li>
         </ul>
-        <div v-if="one.kind === 'warning'" class="jg-explain" data-testid="jg-explain">
+        <div v-if="one.kind !== 'reward'" class="jg-explain" data-testid="jg-explain">
           <b>{{ t('jg.d.explain') }}</b>
           <p v-if="one.explain" class="pre">{{ one.explain }}</p><p v-else class="muted small">{{ t('jg.d.no_explain') }}</p>
           <p v-if="explainTr" class="pre muted">{{ explainTr }}</p>
           <button v-if="one.explain && !explainTr" class="btn link small" @click="translateExplain">🌐 {{ t('jg.d.translate') }}</button>
         </div>
-        <!-- review a final warning -->
+        <!-- review a final warning or a fine -->
         <div v-if="one.can_review" class="jg-box stack" data-testid="jg-review">
-          <b>{{ t('jg.a.review') }}</b><p class="small muted">{{ t('jg.a.review_hint') }}</p>
+          <b>{{ t('jg.a.review') }}</b><p class="small muted">{{ one.kind === 'fine' ? t('jg.a.review_hint_fine') : t('jg.a.review_hint') }}</p>
           <div class="seg light"><button v-for="r in (['keep', 'lessen', 'drop'] as const)" :key="r" :class="{ on: review?.result === r }" :data-result="r"
-            @click="review = { result: r, note: review?.note ?? '' }">{{ t('jg.rv.' + r) }}</button></div>
+            @click="review = { result: r, note: review?.note ?? '', amount: review?.amount ?? 0 }">{{ one.kind === 'fine' && r === 'lessen' ? t('jg.rv.lessen_fine') : t('jg.rv.' + r) }}</button></div>
+          <label v-if="review?.result === 'lessen' && one.kind === 'fine'" class="jg-amt">{{ t('jg.a.lessen_to') }} {{ currencySymbol(one.currency) }}
+            <input :value="major(review.amount)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="jg-review-amount" @input="review.amount = minor(val($event))" /></label>
           <input v-if="review" v-model="review.note" maxlength="500" :placeholder="t('jg.a.note')" data-testid="jg-review-note" />
-          <button class="btn primary" :disabled="busy || !review || (review.result !== 'keep' && !review.note.trim())" data-testid="jg-review-go" @click="sendReview">{{ t('jg.a.review') }}</button>
+          <p v-if="review && one.kind === 'fine' && !box?.decides_money && review.result !== 'drop' && one.how !== 'record'" class="small warn-t">{{ t('jg.f.owner_confirms') }}</p>
+          <button class="btn primary" :disabled="busy || !reviewOk" data-testid="jg-review-go" @click="sendReview">{{ t('jg.a.review') }}</button>
+        </div>
+        <!-- the owner confirms a manager's fine or bonus -->
+        <div v-if="one.can_confirm" class="jg-box stack" data-testid="jg-confirm">
+          <b>{{ t('jg.a.confirm_h', { name: one.issued_by }) }}</b>
+          <div class="row wrap">
+            <button class="btn primary" :disabled="busy" data-testid="jg-confirm-ok" @click="confirming = { ok: true, note: '' }; sendConfirm()">{{ t('jg.a.confirm_ok') }}</button>
+            <button v-if="!confirming" class="btn" data-testid="jg-confirm-no" @click="confirming = { ok: false, note: '' }">{{ t('jg.a.confirm_no') }}</button></div>
+          <template v-if="confirming && !confirming.ok">
+            <input v-model="confirming.note" maxlength="500" :placeholder="t('jg.a.confirm_no_ph')" data-testid="jg-confirm-note" />
+            <button class="btn danger" :disabled="busy || !confirming.note.trim()" data-testid="jg-confirm-no-go" @click="sendConfirm">{{ t('jg.a.confirm_no') }}</button>
+          </template>
         </div>
         <!-- given in person, would not sign -->
         <div v-if="refusing" class="jg-box stack" data-testid="jg-refuse-form">
@@ -348,10 +422,14 @@ defineExpose({ load })
           <button class="btn primary" :disabled="busy || (!refusing.witness_id && !refusing.witness_name.trim())" data-testid="jg-refuse-go" @click="sendRefused">{{ t('jg.a.record') }}</button>
         </div>
         <div v-if="revoking !== null" class="jg-box stack" data-testid="jg-revoke-form">
+          <p v-if="one.how && one.how !== 'record' && one.state === 'effective'" class="small muted">{{ t('jg.a.revoke_money') }}</p>
           <input v-model="revoking" maxlength="500" :placeholder="t('jg.a.revoke_ph')" data-testid="jg-revoke-note" />
           <button class="btn danger" :disabled="busy || !revoking.trim()" data-testid="jg-revoke-go" @click="sendRevoke">{{ t('jg.a.revoke') }}</button>
         </div>
         <div class="row wrap jg-acts">
+          <button v-if="one.can_collect" class="btn primary" data-testid="jg-collect" @click="paying = 'receive'">{{ t('jg.a.collect') }} {{ money(one.amount - one.moved, one.currency) }}</button>
+          <button v-if="one.can_pay" class="btn primary" data-testid="jg-pay" @click="paying = 'pay'">{{ t('jg.a.pay') }} {{ money(one.amount - one.moved, one.currency) }}</button>
+          <button v-if="one.give_back" class="btn" data-testid="jg-give-back" @click="paying = 'back'">{{ t('jg.a.give_back', { n: money(one.give_back, one.currency) }) }}</button>
           <button v-if="one.can_refuse && !refusing" class="btn" data-testid="jg-refuse" @click="refusing = { witness_id: 0, witness_name: '' }">{{ t('jg.a.refused') }}</button>
           <label class="jg-lang">{{ t('jg.l.langs') }}<select v-model="second" data-testid="jg-lang2"><option value="">{{ t('jg.l.one_lang') }}</option>
             <option v-for="l in LANGS.filter(x => x.code !== locale)" :key="l.code" :value="l.code">{{ l.name }}</option></select></label>
@@ -367,6 +445,9 @@ defineExpose({ load })
       </div>
     </div>
     <div v-if="big" class="sheet-mask" @click="big = null"><img class="jg-big" :src="big" alt="" /></div>
+    <PaySheet v-if="paying && one" :base="base" :mode="paying === 'receive' ? 'receive' : 'pay'" :name="one.user_name" :user-id="one.user_id"
+      :action-id="paying === 'back' ? undefined : one.id" :max="paying === 'back' ? one.give_back ?? 0 : one.amount - one.moved" :currency="one.currency"
+      :note="one.no" @done="paid" @close="paying = null" />
   </section>
 </template>
 
@@ -396,6 +477,16 @@ defineExpose({ load })
 .jg-marks { width: 100%; border-collapse: collapse; font-size: 13px; }
 .jg-marks th, .jg-marks td { border-bottom: 1px solid var(--line, #eee); padding: 4px; text-align: start; }
 .jg-num { width: 70px; }
+.jg-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
+.jg-ways button { border: 1px solid var(--line, #ddd); border-radius: 8px; background: #fff; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px;
+  text-align: start; cursor: pointer; }
+.jg-ways button.on { border-color: var(--brand); background: #fdf2f2; color: var(--brand); }
+.jg-ways small { font-size: 11px; color: var(--muted); }
+.jg-amt { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 16px; }
+.jg-amt input { width: 140px; font-size: 16px; }
+.jg-big-amt { font-size: 17px; }
+.jg-law { background: #fffaf0; border: 1px solid #f3dfb6; border-radius: 8px; padding: 6px 10px; margin: 4px 0; }
+.jg-law p { margin: 2px 0 0; }
 .jg-thumb { width: 54px; height: 54px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line, #ddd); padding: 0; background: #f5f5f4; }
 .jg-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .jg-acts { gap: 8px; margin-top: 10px; align-items: center; }
