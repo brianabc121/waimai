@@ -52,6 +52,7 @@ var (
 	errTicketGone    = Err(http.StatusUnauthorized, "TWO_STEP_EXPIRED", "sign in again: the step took too long")
 	errTwoStepNeeded = Err(http.StatusForbidden, "TWO_STEP_REQUIRED", "this account must keep two-step sign-in on")
 	errTwoStepOff    = Err(http.StatusConflict, "TWO_STEP_OFF", "two-step sign-in is not on")
+	errTwoStepOn     = Err(http.StatusConflict, "TWO_STEP_ON", "two-step sign-in is on already: turn it off with its code first")
 	errBadPassword   = Err(http.StatusUnauthorized, "BAD_PASSWORD", "wrong password")
 )
 
@@ -405,6 +406,15 @@ func (a *App) SignInCode(ctx context.Context, ticket, code string) (*SignIn, err
 	var codes []string
 	ok := false
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		// the ticket is used once: a second try at the same moment waits here
+		// and finds it gone (codex review 08d6ec0 H01)
+		var live bool
+		if err := tx.QueryRow(ctx, `SELECT true FROM login_tickets WHERE token_hash=$1 AND expires_at > now() FOR UPDATE`,
+			th).Scan(&live); isNoRows(err) {
+			return errTicketGone
+		} else if err != nil {
+			return err
+		}
 		if setup == nil {
 			if a.OTPDevEcho && devCode != nil && hmac.Equal([]byte(*devCode), []byte(strings.TrimSpace(code))) {
 				ok = true
@@ -422,14 +432,22 @@ func (a *App) SignInCode(ctx context.Context, ticket, code string) (*SignIn, err
 		if !good {
 			return nil
 		}
-		ok = true
-		if _, err := tx.Exec(ctx, `UPDATE users SET totp_secret=$2, totp_on_at=now(), totp_step=$3 WHERE id=$1`, userID, setup, step); err != nil {
+		// only an account still without an app takes one: another setup
+		// ticket of the same sign-in cannot replace the app just set up
+		tag, err := tx.Exec(ctx, `UPDATE users SET totp_secret=$2, totp_on_at=now(), totp_step=$3 WHERE id=$1 AND totp_on_at IS NULL`,
+			userID, setup, step)
+		if err != nil {
 			return err
+		} else if tag.RowsAffected() == 0 {
+			return errTicketGone
 		}
+		ok = true
 		if codes, err = a.newBackupCodes(ctx, tx, userID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM login_tickets WHERE token_hash=$1`, th); err != nil {
+		// this ticket and every other setup ticket of the account
+		if _, err := tx.Exec(ctx, `DELETE FROM login_tickets WHERE token_hash=$1 OR (user_id=$2 AND setup_secret IS NOT NULL)`,
+			th, userID); err != nil {
 			return err
 		}
 		return userAudit(ctx, tx, userID, "two_step.on", map[string]any{"at": "sign_in"})
@@ -528,8 +546,15 @@ func (a *App) TwoStepOn(ctx context.Context, u *User, secretText, code, password
 	}
 	var codes []string
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE users SET totp_secret=$2, totp_on_at=now(), totp_step=$3 WHERE id=$1`, u.ID, sealed, step); err != nil {
+		// an app already on is changed only by turning it off with its own
+		// code first: a signed-in page and the password are not enough to
+		// put another app in its place (codex review 08d6ec0 N1)
+		tag, err := tx.Exec(ctx, `UPDATE users SET totp_secret=$2, totp_on_at=now(), totp_step=$3 WHERE id=$1 AND totp_on_at IS NULL`,
+			u.ID, sealed, step)
+		if err != nil {
 			return err
+		} else if tag.RowsAffected() == 0 {
+			return errTwoStepOn
 		}
 		if codes, err = a.newBackupCodes(ctx, tx, u.ID); err != nil {
 			return err

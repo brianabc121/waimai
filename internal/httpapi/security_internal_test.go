@@ -135,3 +135,68 @@ func TestSecurityHeadersAndHostCookies(t *testing.T) {
 		}
 	}
 }
+
+// The access log blanks the tokens in addresses (deploy/nginx.conf, map
+// $log_uri), with or without a language in front (codex review 08d6ec0 M09):
+// the map's patterns, tried in order as Nginx does, on addresses with tokens.
+func TestNginxLogMasksTokens(t *testing.T) {
+	conf, err := os.ReadFile("../../deploy/nginx.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(conf)
+	i := strings.Index(src, "map $request_uri $log_uri {")
+	if i < 0 {
+		t.Fatal("no log_uri map in deploy/nginx.conf")
+	}
+	body := src[i:]
+	body = body[strings.Index(body, "\n")+1 : strings.Index(body, "\n}")]
+	line := regexp.MustCompile(`^\s*~(\S+)\s+(\S+);$`)
+	type rule struct {
+		re  *regexp.Regexp
+		out string
+	}
+	var rules []rule
+	for _, l := range strings.Split(body, "\n") {
+		m := line.FindStringSubmatch(l)
+		if m == nil {
+			t.Fatalf("a line of the map not understood: %q", l)
+		}
+		rules = append(rules, rule{regexp.MustCompile(m[1]), strings.Trim(m[2], `"`)})
+	}
+	logged := func(uri string) string {
+		for _, r := range rules {
+			if m := r.re.FindStringSubmatch(uri); m != nil {
+				out := r.out
+				for k, name := range r.re.SubexpNames() {
+					if name != "" {
+						out = strings.ReplaceAll(out, "${"+name+"}", m[k])
+						if out == "$"+name {
+							out = m[k]
+						}
+					}
+				}
+				return out
+			}
+		}
+		return uri
+	}
+	for uri, want := range map[string]string{
+		"/o/SECRETTOKEN":                        "/o/-",
+		"/th/o/SECRETTOKEN?x=1":                 "/th/o/-",
+		"/zh-Hant/o/SECRETTOKEN/chat":           "/zh-Hant/o/-/chat",
+		"/en/t/TABLECODE":                       "/en/t/-",
+		"/ja/q/t/TICKET":                        "/ja/q/t/-",
+		"/api/v1/customer/orders/SECRET/events": "/api/v1/customer/orders/-/events",
+		"/api/v1/chat-images/SECRET":            "/api/v1/chat-images/-",
+		"/th/merchant/orders?token=x":           "/th/merchant/orders",
+		"/thailand/o/x":                         "/thailand/o/x",
+	} {
+		if got := logged(uri); got != want {
+			t.Errorf("%s is logged as %s, want %s", uri, got, want)
+		}
+		if strings.Contains(logged(uri), "SECRET") || strings.Contains(logged(uri), "TABLECODE") || strings.Contains(logged(uri), "TICKET") {
+			t.Errorf("%s keeps its token in the log", uri)
+		}
+	}
+}

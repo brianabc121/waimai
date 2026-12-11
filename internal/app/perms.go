@@ -383,8 +383,8 @@ func saveRolePerms(ctx context.Context, tx pgx.Tx, actor int64, branchID int64, 
 			return err
 		}
 	}
-	// open back offices refresh their menus
-	return notify(ctx, tx, Event{BranchID: branchID})
+	// open back offices refresh their menus, and hear what they may now
+	return notify(ctx, tx, Event{BranchID: branchID, ReauthAll: true})
 }
 
 func diffPerms(prev, next []string) (added, removed []string) {

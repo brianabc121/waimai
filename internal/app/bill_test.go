@@ -109,13 +109,13 @@ func TestBills(t *testing.T) {
 	if st == nil || st.Orders != 1 || st.Amount != 500 || st.Currency != "PHP" {
 		t.Fatalf("statement: %+v", st)
 	}
-	os, err := a.SettlementOrders(ctx, s.branchID, st.ID)
+	os, err := a.SettlementOrders(ctx, s.branchID, st.ID, nil)
 	noErr(t, err)
 	if len(os) != 1 || os[0].ID != o5 || os[0].PlatformFree != 500 {
 		t.Fatalf("statement orders: %+v", os)
 	}
 	other := newStore(t, false)
-	_, err = a.SettlementOrders(ctx, other.branchID, st.ID)
+	_, err = a.SettlementOrders(ctx, other.branchID, st.ID, nil)
 	wantCode(t, err, "NOT_FOUND")
 	wantCode(t, a.MarkSettlementPaid(ctx, admin, st.ID, "2026-12-05", "", ""), "VALIDATION")
 	key := uniq("paid")

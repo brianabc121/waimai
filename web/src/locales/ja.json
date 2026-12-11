@@ -181,6 +181,8 @@
  "bl.s.pending": "未払い",
  "bl.s.paid": "支払済み",
  "bl.paid_on": "{d} 支払 · {ref}",
+ "bl.paid_day": "{d} 支払",
+ "bl.settle_part": "これらのブランドの注文のみ。プラットフォームは店舗全体に振り込みます",
  "bl.ask": "問い合わせ",
  "bl.view_orders": "注文",
  "bl.days": "日別",

@@ -494,6 +494,8 @@ export interface BillList { timezone: string; from: string; to: string; currency
 export interface Settlement {
   id: number; branch_id: number; store_name: string; store_slug: string; month: string; currency: string; orders: number; amount: number
   status: 'pending' | 'paid'; paid_on: string | null; transfer_ref: string; paid_at: string | null
+  // part: orders and amount are the picked brands' part of the store's statement
+  part?: boolean
 }
 export interface BillSummary {
   from: string; to: string; currency: string; orders: number; cancelled: number; food: number; merchant_discount: number

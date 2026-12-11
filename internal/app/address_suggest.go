@@ -154,8 +154,9 @@ type AddressHint struct {
 }
 
 // deskAddresses lists, for what staff typed: the phone's own addresses, then
-// the address book's in the store's region, then the store's past deliveries
-// not already among those.
+// the address book's in the store's region, then the brand's past deliveries
+// not already among those — a place only, without anyone's door number or
+// note (codex review 08d6ec0 M21).
 func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, phone string) ([]AddressHint, error) {
 	if q == "" && phone == "" {
 		return []AddressHint{}, nil
@@ -165,8 +166,8 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 		return nil, err
 	}
 	// The phone's own addresses come from this brand's orders and members
-	// only (brands do not share members); other deliveries of the store are
-	// offered without saying whose they were.
+	// only (brands do not share members); other deliveries of the brand are
+	// offered as places, without saying whose they were.
 	brandID, err = memberBrand(ctx, a.DB, branchID, brandID)
 	if err != nil {
 		return nil, err
@@ -176,7 +177,7 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 				SELECT address_line AS line, address_unit AS unit, address_note AS note, dest_lat AS lat, dest_lng AS lng,
 					($3 <> '' AND customer_phone = $3 AND brand_id = $4) AS mine, created_at AS at, place_name AS pname, place_id AS pid,
 					pin_source AS pin
-				FROM orders WHERE branch_id=$1 AND service_type='delivery' AND address_line <> ''
+				FROM orders WHERE branch_id=$1 AND brand_id=$4 AND service_type='delivery' AND address_line <> ''
 					AND ($2 = '' OR address_line ILIKE $5 OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
 				UNION ALL
 				SELECT address_line, address_unit, address_note, lat, lng, ($3 <> '' AND phone = $3), updated_at, place_name, place_id,
@@ -214,7 +215,9 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 			mine = append(mine, h)
 			mineKeys = append(mineKeys, key)
 		} else {
-			h.Kind = "store"
+			// someone else's delivery: the place only, not their door or
+			// their note (codex review 08d6ec0 M21)
+			h.Kind, h.Unit, h.Note = "store", "", ""
 			keys = append(keys, key)
 			store = append(store, h)
 		}

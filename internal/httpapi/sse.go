@@ -41,6 +41,16 @@ type subscription struct {
 	scoped              bool
 	chat, support, hire bool
 	brands              []int64
+	// user: whose back office it is; kick ends the stream when what they may
+	// do at the store changed (app.Event.Reauth), so that it is opened again
+	// with what they may hear now (codex review 08d6ec0 M07)
+	user int64
+	kick chan struct{}
+}
+
+// reauthed says whether an event changed what this connection's person may do.
+func (s *subscription) reauthed(ev app.Event) bool {
+	return s.scoped && s.branch != 0 && s.branch == ev.BranchID && (ev.ReauthAll || slices.Contains(ev.Reauth, s.user))
 }
 
 // mayHear says whether a hint with data reaches this connection.
@@ -149,6 +159,12 @@ func (h *Hub) publish(ev app.Event, all bool) {
 		return
 	}
 	for s := range h.subs {
+		if s.kick != nil && s.reauthed(ev) {
+			select {
+			case s.kick <- struct{}{}:
+			default:
+			}
+		}
 		if all || s.matches(ev) {
 			select {
 			case s.ch <- struct{}{}:
@@ -205,6 +221,7 @@ const (
 
 func (h *Hub) serve(c *gin.Context, sub *subscription) {
 	sub.ch = make(chan struct{}, 1)
+	sub.kick = make(chan struct{}, 1)
 	if sub.typing {
 		sub.typ = make(chan sseData, 16)
 	}
@@ -230,6 +247,11 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 		case <-h.closing:
 			return
 		case <-deadline.C:
+			return
+		case <-sub.kick:
+			// the page reads everything again once it is back
+			_, _ = w.WriteString("event: refresh\ndata: {}\n\n")
+			w.Flush()
 			return
 		case <-sub.ch:
 			_, _ = w.WriteString("event: refresh\ndata: {}\n\n")

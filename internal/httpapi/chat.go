@@ -127,8 +127,14 @@ func (s *Server) storeChats(c *gin.Context) {
 	if !ok {
 		return
 	}
-	chats, unread, err := s.App.StoreChats(c, bid, app.ChatFilter{Q: c.Query("q"), Unread: c.Query("unread") == "1", Active: c.Query("active") == "1",
-		Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Brands: brands})
+	f := app.ChatFilter{Q: c.Query("q"), Unread: c.Query("unread") == "1", Active: c.Query("active") == "1",
+		Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Brands: brands}
+	// a brand picked: the conversations last written to it, among those the
+	// person may open (codex review 08d6ec0 H02)
+	if queryInt(c, "brand") != 0 {
+		f.Brand, f.Brands = brands[0], myBrands(c, bid)
+	}
+	chats, unread, err := s.App.StoreChats(c, bid, f)
 	var support int
 	if err == nil {
 		support, err = s.App.SupportUnread(c, app.StoreParty(bid))
@@ -175,7 +181,7 @@ func (s *Server) storeChat(c *gin.Context) {
 		return
 	}
 	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) {
-		chat, err := s.App.StoreChatWith(c, bid, cid)
+		chat, err := s.App.StoreChatWith(c, bid, cid, myBrands(c, bid))
 		reply(c, chat, err)
 	}
 }

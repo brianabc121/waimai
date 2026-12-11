@@ -108,16 +108,30 @@ func chatBrandOf(ctx context.Context, q Querier, branchID, customerID int64) int
 	return *id
 }
 
-// ChatInBrands says whether the store's conversation with a customer belongs
-// to one of brands: the conversation's brand when they have talked, otherwise
-// a brand the customer has ordered from.
+// ChatInBrands says whether the store's conversation with a customer is one
+// that a person working on brands may open: the customer has had dealings
+// with one of them (chatDealt), not only wrote to one of them last. The
+// conversation is still one per customer and store, its history whole
+// (docs/MULTI_BRAND_DESIGN.md §16.6); the orders in it are the person's
+// brands' only (StoreChatWith). Codex review 08d6ec0 H02.
 func (a *App) ChatInBrands(ctx context.Context, branchID, customerID int64, brands []int64) (bool, error) {
 	var ok bool
-	err := a.DB.QueryRow(ctx, `SELECT COALESCE(
-		(SELECT tb.id = ANY($3::bigint[]) FROM chat_threads t `+threadBrand+` WHERE t.branch_id=$1 AND t.customer_id=$2),
-		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=$1 AND o.customer_id=$2 AND o.brand_id = ANY($3::bigint[])))`,
+	err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_threads t `+threadBrand+`
+			WHERE t.branch_id=$1 AND t.customer_id=$2 AND `+chatDealt(3)+`)
+		OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=$1 AND o.customer_id=$2 AND o.brand_id = ANY($3::bigint[]))`,
 		branchID, customerID, brands).Scan(&ok)
 	return ok, err
+}
+
+// chatDealt is the condition, on a conversation t joined with its brand tb,
+// that the customer has had dealings with one of the brands in parameter n:
+// the brand they wrote to last, a message to or from one of them, or an
+// order of one.
+func chatDealt(n int) string {
+	p := fmt.Sprintf("$%d::bigint[]", n)
+	return `(tb.id = ANY(` + p + `)
+		OR EXISTS (SELECT 1 FROM chat_messages dm WHERE dm.thread_id=t.id AND dm.brand_id = ANY(` + p + `))
+		OR EXISTS (SELECT 1 FROM orders dor WHERE dor.branch_id=t.branch_id AND dor.customer_id=t.customer_id AND dor.brand_id = ANY(` + p + `)))`
 }
 
 // StoreChatLogin is the store's desk. Every request of the page is checked
@@ -174,6 +188,12 @@ const activeOrder = `LEFT JOIN LATERAL (SELECT o.id, o.public_no, o.acceptance_s
 	WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.closed_at IS NULL AND o.channel <> 'dine_in'
 	  AND o.acceptance_status IN ('pending','accepted')
 	ORDER BY o.id DESC LIMIT 1) ao ON true`
+
+// activeOrderIn is activeOrder among the orders of the brands in parameter n.
+func activeOrderIn(n int) string {
+	return strings.Replace(activeOrder, `AND o.channel <> 'dine_in'`,
+		fmt.Sprintf(`AND o.channel <> 'dine_in' AND o.brand_id = ANY($%d::bigint[])`, n), 1)
+}
 
 // customerName is how a store and the platform call a customer: the nickname,
 // else the name on the latest order in that store.
@@ -244,8 +264,12 @@ type ChatFilter struct {
 	Reported bool
 	Today    bool
 	BranchID int64
-	// Brands narrows a store's list to conversations last written to these
-	// brands; nil is all of them.
+	// Brand narrows a store's list to the conversations last written to a
+	// brand (the desk's brand filter, docs/MULTI_BRAND_DESIGN.md §9); 0 is
+	// every brand. Brands are the brands the person works on: the customers
+	// who had dealings with one of them (chatDealt), and their open orders of
+	// those brands; nil is the whole store (codex review 08d6ec0 H02).
+	Brand  int64
 	Brands []int64
 	// Need: a need the message assistant gathered waits; Bot: the assistant
 	// is asking (docs/MESSAGE_ASSISTANT_DESIGN.md §7.1)
@@ -280,16 +304,22 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 		where += ` AND ao.id IS NOT NULL`
 	}
 	where += assistListFilter("store", f.Need, f.Bot)
+	open := activeOrder
+	if f.Brand != 0 {
+		args = append(args, f.Brand)
+		where += fmt.Sprintf(` AND tb.id = $%d`, len(args))
+	}
 	if f.Brands != nil {
 		args = append(args, f.Brands)
-		where += fmt.Sprintf(` AND tb.id = ANY($%d::bigint[])`, len(args))
+		where += ` AND ` + chatDealt(len(args))
+		open = activeOrderIn(len(args))
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		args = append(args, like(q))
 		where += fmt.Sprintf(` AND (%s ILIKE $%d OR c.phone ILIKE $%d OR EXISTS (SELECT 1 FROM orders o
 			WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.public_no ILIKE $%d))`, customerName, len(args), len(args), len(args))
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+storeThreadCols+` FROM chat_threads t JOIN customers c ON c.id=t.customer_id `+threadBrand+` `+activeOrder+`
+	rows, err := a.DB.Query(ctx, `SELECT `+storeThreadCols+` FROM chat_threads t JOIN customers c ON c.id=t.customer_id `+threadBrand+` `+open+`
 		WHERE `+where+` ORDER BY `+assistFirstOrder("store")+`, (ao.id IS NOT NULL) DESC, t.last_at DESC LIMIT 300`, args...)
 	if err != nil {
 		return nil, 0, err
@@ -357,10 +387,13 @@ type ChatOrder struct {
 	nonce      []byte
 }
 
-func chatOrders(ctx context.Context, q Querier, branchID, customerID int64, limit int) ([]ChatOrder, error) {
+// chatOrders are a customer's latest orders at a store; brands, when not
+// nil, keeps those of these brands only (a person working on some brands).
+func chatOrders(ctx context.Context, q Querier, branchID, customerID int64, limit int, brands []int64) ([]ChatOrder, error) {
 	rows, err := q.Query(ctx, `SELECT id, public_no, acceptance_status, fulfillment_status, service_type, total, currency, created_at,
 			closed_at IS NULL AND acceptance_status IN ('pending','accepted'), token_nonce, closed_at
-		FROM orders WHERE branch_id=$1 AND customer_id=$2 AND channel <> 'dine_in' ORDER BY id DESC LIMIT $3`, branchID, customerID, limit)
+		FROM orders WHERE branch_id=$1 AND customer_id=$2 AND channel <> 'dine_in' AND ($4::bigint[] IS NULL OR brand_id = ANY($4))
+		ORDER BY id DESC LIMIT $3`, branchID, customerID, limit, brands)
 	if err != nil {
 		return nil, err
 	}
@@ -431,7 +464,7 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 	if err := a.DB.QueryRow(ctx, `SELECT chat_muted_at IS NOT NULL FROM customers WHERE id=$1`, customerID).Scan(&out.Muted); err != nil {
 		return nil, err
 	}
-	if out.Orders, err = chatOrders(ctx, a.DB, b.ID, customerID, chatOrdersShown); err != nil {
+	if out.Orders, err = chatOrders(ctx, a.DB, b.ID, customerID, chatOrdersShown, nil); err != nil {
 		return nil, err
 	}
 	for i := range out.Orders {
@@ -461,14 +494,17 @@ type StoreChat struct {
 
 // StoreChatWith opens the conversation with a customer. There may be no
 // messages yet: the store can write first to someone who ordered recently.
-func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64) (*StoreChat, error) {
+// brands, when not nil, are the brands the person works on: the orders, their
+// count and the open order are those brands' only (codex review 08d6ec0 H02).
+func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64, brands []int64) (*StoreChat, error) {
 	out := &StoreChat{}
 	var phone string
 	err := a.DB.QueryRow(ctx, `SELECT c.phone, COALESCE(NULLIF(c.nickname,''), (SELECT o.customer_name FROM orders o
 			WHERE o.branch_id=$1 AND o.customer_id=c.id ORDER BY o.id DESC LIMIT 1), ''),
-			(SELECT count(*) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND o.channel <> 'dine_in'),
+			(SELECT count(*) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND o.channel <> 'dine_in'
+				AND ($3::bigint[] IS NULL OR o.brand_id = ANY($3))),
 			EXISTS (SELECT 1 FROM chat_blocks k WHERE k.branch_id=$1 AND k.customer_id=c.id)
-		FROM customers c WHERE c.id=$2`, branchID, customerID).Scan(&phone, &out.Customer, &out.Total, &out.Blocked)
+		FROM customers c WHERE c.id=$2`, branchID, customerID, brands).Scan(&phone, &out.Customer, &out.Total, &out.Blocked)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -490,7 +526,7 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64) (*S
 	if out.ID == 0 && out.Total == 0 {
 		return nil, ErrNotFound // neither talked nor ordered here: not this store's customer
 	}
-	if out.Orders, err = chatOrders(ctx, a.DB, branchID, customerID, chatOrdersShown); err != nil {
+	if out.Orders, err = chatOrders(ctx, a.DB, branchID, customerID, chatOrdersShown, brands); err != nil {
 		return nil, err
 	}
 	for _, o := range out.Orders {
@@ -1206,7 +1242,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	for i, j := 0, len(out.Messages)-1; i < j; i, j = i+1, j-1 { // oldest first
 		out.Messages[i], out.Messages[j] = out.Messages[j], out.Messages[i]
 	}
-	if out.Orders, err = chatOrders(ctx, a.DB, row.BranchID, row.CustomerID, 5); err != nil {
+	if out.Orders, err = chatOrders(ctx, a.DB, row.BranchID, row.CustomerID, 5, nil); err != nil {
 		return nil, err
 	}
 	if out.Reports, err = chatReports(ctx, a.DB, id); err != nil {

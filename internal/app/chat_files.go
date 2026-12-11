@@ -40,6 +40,20 @@ func (v FileViewer) isParty(name string) bool {
 	return false
 }
 
+// staffSeesChat: a member of the store's staff who may answer its chat, and
+// who, working on some brands only, may open the conversation with this
+// customer (ChatInBrands, as the conversation's own pages; codex review
+// 08d6ec0 M06).
+func (a *App) staffSeesChat(ctx context.Context, v FileViewer, branchID, customerID int64) (bool, error) {
+	if !v.staffMay(branchID, PermChatReply) {
+		return false, nil
+	}
+	if v.Staff.AllBrands(branchID) {
+		return true, nil
+	}
+	return a.ChatInBrands(ctx, branchID, customerID, append([]int64{}, v.Staff.BrandsOf(branchID)...))
+}
+
 // errNotTheirFile: the file is somebody else's; the answer is the same as for
 // one that does not exist.
 var errNotTheirFile = ErrNotFound
@@ -63,8 +77,12 @@ func (a *App) mayOpenChatImage(ctx context.Context, token string, v FileViewer) 
 		if v.isParty(*party) {
 			return nil
 		}
-	case v.CustomerID != 0 && v.CustomerID == *customer, v.staffMay(*branch, PermChatReply):
+	case v.CustomerID != 0 && v.CustomerID == *customer:
 		return nil
+	default:
+		if ok, err := a.staffSeesChat(ctx, v, *branch, *customer); err != nil || ok {
+			return err
+		}
 	}
 	return errNotTheirFile
 }
@@ -86,7 +104,31 @@ func (a *App) mayOpenChatMedia(ctx context.Context, token string, v FileViewer) 
 	} else if err != nil {
 		return err
 	}
-	if v.Platform || v.isParty(owner) || v.isParty(peer) {
+	if v.Platform {
+		return nil
+	}
+	// a store's chat: its staff by the brands they work on
+	ok, sk, cust := false, int64(0), int64(0)
+	for _, p := range []string{owner, peer} {
+		switch k, id := imParty(p); k {
+		case "store":
+			sk = id
+		case "customer":
+			cust = id
+			ok = ok || v.isParty(p)
+		default:
+			ok = ok || v.isParty(p)
+		}
+	}
+	if !ok && sk != 0 && cust != 0 {
+		var err error
+		if ok, err = a.staffSeesChat(ctx, v, sk, cust); err != nil {
+			return err
+		}
+	} else if !ok && sk != 0 {
+		ok = v.isParty(branchIM(sk))
+	}
+	if ok {
 		return nil
 	}
 	return errNotTheirFile
@@ -113,14 +155,20 @@ func (a *App) ChatMediaPosterFor(ctx context.Context, token string, v FileViewer
 // may read those conversations, the platform.
 func (a *App) mayOpenRiderMedia(ctx context.Context, token string, v FileViewer) error {
 	var customer, branch, rider int64
-	err := a.DB.QueryRow(ctx, `SELECT t.customer_id, t.branch_id, t.rider_id FROM rider_media m JOIN rider_threads t ON t.order_id = m.order_id
-		WHERE m.token=$1`, token).Scan(&customer, &branch, &rider)
+	var brand *int64
+	err := a.DB.QueryRow(ctx, `SELECT t.customer_id, t.branch_id, t.rider_id, o.brand_id FROM rider_media m
+		JOIN rider_threads t ON t.order_id = m.order_id JOIN orders o ON o.id = m.order_id
+		WHERE m.token=$1`, token).Scan(&customer, &branch, &rider, &brand)
 	if isNoRows(err) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
 	}
-	if v.Platform || (v.CustomerID != 0 && v.CustomerID == customer) || v.staffMay(branch, PermRiderChat) {
+	if v.Platform || (v.CustomerID != 0 && v.CustomerID == customer) {
+		return nil
+	}
+	// the store's staff by the order's brand (codex review 08d6ec0 M06)
+	if v.staffMay(branch, PermRiderChat) && (v.Staff.AllBrands(branch) || brand != nil && v.Staff.MayUseBrand(branch, *brand)) {
 		return nil
 	}
 	if v.Staff != nil {

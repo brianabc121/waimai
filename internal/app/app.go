@@ -275,6 +275,12 @@ type Event struct {
 	// is about (0: not known, or not a customer's chat): the store's staff
 	// who work on some brands only hear those of theirs (review 2e50bcc M05).
 	Brand int64 `json:"bd,omitempty"`
+	// Reauth: what these people may do at the store changed (their role,
+	// brands, the store's permissions of roles; ReauthAll: everyone's): their
+	// back office's open streams there end, and are opened again with what
+	// they may hear now (codex review 08d6ec0 M07).
+	Reauth    []int64 `json:"ra,omitempty"`
+	ReauthAll bool    `json:"raa,omitempty"`
 }
 
 // HintArea says what part of a store's work a Typing or Chat hint for the

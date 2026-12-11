@@ -181,6 +181,8 @@
  "bl.s.pending": "Chờ thanh toán",
  "bl.s.paid": "Đã thanh toán",
  "bl.paid_on": "Đã trả {d} · {ref}",
+ "bl.paid_day": "Đã trả {d}",
+ "bl.settle_part": "Chỉ tính đơn của các thương hiệu này; nền tảng chuyển tiền cho cả cửa hàng",
  "bl.ask": "Thắc mắc",
  "bl.view_orders": "Đơn hàng",
  "bl.days": "Theo ngày",
