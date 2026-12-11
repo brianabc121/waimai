@@ -244,9 +244,10 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
                   <div v-if="multiBrand() && m.brand_ids" class="muted small" data-testid="staff-brand-names">{{ brandNames(m) }}</div></td>
                 <td><span class="ox-pill" :class="!m.active ? 'bad' : busy(m) ? 'ok' : ''">{{ nowText(m) }}</span></td>
                 <td class="right"><span class="ox-ops">
-                  <button v-if="mayFile && m.role !== 'owner'" class="op" data-testid="staff-file-open" @click="fileOf = m.id">{{ t('jg.file.open') }}</button>
                   <button v-if="!m.active && editable(m)" class="op red" @click="restore(m)">{{ t('st.restore') }}</button>
-                  <button v-if="editable(m)" class="op" :class="{ red: m.active }" @click="edit(m)">{{ t('edit') }}</button></span></td>
+                  <button v-if="editable(m)" class="op" :class="{ red: m.active }" @click="edit(m)">{{ t('edit') }}</button>
+                  <!-- after 编辑, which stays a row's first button -->
+                  <button v-if="mayFile && m.role !== 'owner'" class="op" data-testid="staff-file-open" @click="fileOf = m.id">{{ t('jg.file.open') }}</button></span></td>
               </tr>
               <tr v-if="!shown.length"><td colspan="6" class="ox-empty">{{ t('st.empty') }}</td></tr>
             </tbody>
