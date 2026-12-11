@@ -16,7 +16,8 @@ const stopDefault = (c: StockClass) => c === 'product'
 const f = reactive({
   class: (it?.class ?? 'raw') as StockClass, name: it?.name ?? '', category_id: it?.category_id ?? null as number | null, unit: it?.unit ?? 'g',
   note: it?.note ?? '',
-  units: (it?.units ?? []).map(u => ({ id: u.id, name: u.name, factor: qtyNum(u.factor), buy_default: u.buy_default })),
+  units: (it?.units ?? []).map(u => ({ id: u.id, name: u.name, factor: qtyNum(u.factor), buy_default: u.buy_default, barcode: u.barcode ?? '' })),
+  barcodes: (it?.barcodes ?? []).join(', '),
   parts: (it?.parts ?? []).map(p => ({ stock_item_id: p.stock_item_id, qty: qtyNum(p.qty) })),
   batch: it?.batch_qty ? qtyNum(it.batch_qty) : '',
   stop: it?.level ? it.level.stop : stopDefault((it?.class ?? 'raw') as StockClass),
@@ -37,7 +38,8 @@ async function save() {
   const units = f.units.filter(u => u.name.trim())
   const body = {
     class: f.class, name: f.name, category_id: f.category_id, unit: f.unit, note: f.note, semi_mode: 'expand',
-    units: units.map(u => ({ id: u.id, name: u.name.trim(), factor: toMilli(u.factor), buy_default: u.buy_default })),
+    units: units.map(u => ({ id: u.id, name: u.name.trim(), factor: toMilli(u.factor), buy_default: u.buy_default, barcode: u.barcode.trim() })),
+    barcodes: f.barcodes.split(/[,，\s]+/).map(c => c.trim()).filter(Boolean),
     parts: f.class === 'semi' ? f.parts.filter(p => p.stock_item_id).map(p => ({ stock_item_id: p.stock_item_id, qty: toMilli(p.qty) })) : [],
     batch_qty: f.class === 'semi' && f.batch !== '' ? toMilli(f.batch) : 0,
     stop: f.stop, stop_default: stopDefault(f.class),
@@ -87,12 +89,17 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
             <span>=</span>
             <input v-model="u.factor" type="number" min="0" step="any" :aria-label="t('kc.it.factor', { unit: f.unit })" data-testid="stock-unit-factor" />
             <span>{{ f.unit }}</span>
+            <input v-model="u.barcode" class="code" maxlength="32" :placeholder="t('kc.it.unit_code')" :aria-label="t('kc.it.unit_code')" data-testid="stock-unit-code" />
             <label class="check small"><input type="radio" :checked="u.buy_default" @change="buyDefault(i)" />{{ t('kc.it.buy_default') }}</label>
             <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.units.splice(i, 1)">×</button>
           </div>
           <button v-if="f.units.length < 6" type="button" class="btn small" data-testid="stock-unit-add"
-            @click="f.units.push({ id: 0, name: '', factor: '', buy_default: !f.units.length })">＋ {{ t('kc.it.add_unit') }}</button>
+            @click="f.units.push({ id: 0, name: '', factor: '', buy_default: !f.units.length, barcode: '' })">＋ {{ t('kc.it.add_unit') }}</button>
         </fieldset>
+
+        <label class="field"><span>{{ t('kc.it.barcodes') }}</span>
+          <input v-model="f.barcodes" maxlength="400" :placeholder="t('kc.it.barcodes_ph')" data-testid="stock-item-codes" @keydown.enter.prevent="f.barcodes += ', '" />
+          <small class="muted">{{ t('kc.it.barcodes_hint') }}</small></label>
 
         <fieldset v-if="f.class === 'semi'" class="box" data-testid="stock-semi">
           <legend>{{ t('kc.it.parts') }}</legend>
@@ -135,5 +142,6 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
 .unitrow { gap: 6px; align-items: center; flex-wrap: wrap; }
 .unitrow input[type=number] { width: 100px; }
 .unitrow input:not([type]) { width: 90px; }
+.unitrow input.code { width: 140px; }
 @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
 </style>
