@@ -82,7 +82,7 @@ extend({
   'exm.ed.due': ['截止', 'Due'],
   'exm.ed.due_new': ['新员工从入职那天算', 'New staff count from the day they join'],
   'exm.ed.valid': ['有效期', 'A pass holds'],
-  'exm.ed.valid_hint': ['合格后多久有效（下一批：到期前 14 天自动再发）', 'How long a pass holds'],
+  'exm.ed.valid_hint': ['合格后多久有效，到期前 14 天自动再发给他', 'How long a pass holds; it is asked again 14 days before it ends'],
   'exm.ed.learn_first': ['先学完手册', 'Learn first'],
   'exm.ed.learn_first_hint': ['出题的必学手册没学完，先提示去学（不拦）', 'Remind them of the must manuals not learned yet (no block)'],
   'exm.ed.draft': ['存草稿', 'Save draft'],

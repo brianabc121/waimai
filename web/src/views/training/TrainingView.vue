@@ -14,6 +14,7 @@ import ProgressBoard from './ProgressBoard.vue'
 import SignoffList from './SignoffList.vue'
 import ExamsTab from './ExamsTab.vue'
 import './examStrings'
+import './examStrings3'
 import './itemStrings'
 import './checkStrings'
 import './aiStrings'
@@ -154,6 +155,7 @@ const dropCat = (c: { id: number; name: string }) => confirm(t('trn.set.cat_del'
 const setWatermark = (on: boolean) => act(() => put(`${base}/settings`, { watermark: on }))
 // right answers in a row that take a question out of the wrong book (docs/TRAINING_EXAM_DESIGN.md §8.3)
 const setWrongClear = (n: number) => act(() => put(`${base}/practice-settings`, { wrong_clear: n }))
+const setDaily = (on: boolean) => act(() => put(`${base}/practice-settings`, { daily: on }))
 
 // the store's trainers and the posts whose manuals each checks (§6.7, Q11)
 const trainers = ref<TTrainer[] | null>(null)
@@ -329,6 +331,9 @@ const dropTrainer = (tr: TTrainer) => saveTrainers((trainers.value ?? []).filter
               <select :value="lib.wrong_clear" :disabled="busy || viewing" data-testid="wrong-clear" @change="setWrongClear(Number(($event.target as HTMLSelectElement).value))">
                 <option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ t('exm.set.clear_n', { n }) }}</option></select></label>
             <p class="small muted">{{ t('exm.set.clear_hint') }}</p>
+            <label class="row trn-switch"><input type="checkbox" :checked="lib.daily" :disabled="busy || viewing" data-testid="daily-on"
+              @change="setDaily(($event.target as HTMLInputElement).checked)" /><span>{{ t('exm.set.daily') }}</span></label>
+            <p class="small muted">{{ t('exm.set.daily_hint') }}</p>
           </section>
           <section class="ox-panel">
             <div class="ox-panel-h"><h2>{{ t('trn.set.space') }}</h2></div>

@@ -6,15 +6,20 @@
 // was answered and the share right over 90 days (from 5 answers); a low one
 // says the manual may not tell it well. A question is written on the right:
 // its answer, a picture, the explanation told after it is answered, the step
-// of the manual that tells it, and whether it is asked in exams only.
+// of the manual that tells it, and whether it is asked in exams only. The
+// third batch: questions from Excel, and AI drafts waiting in "AI 草稿" until
+// kept (§5.1).
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { t } from '../../i18n'
 import { errText, fileUrl, kindOf, refuse, trainingBase, type QKind, type TFile } from '../../training'
+import BankImport from './BankImport.vue'
+import BankAI from './BankAI.vue'
 import './checkStrings'
 import './examStrings'
+import './examStrings4'
 
 const props = defineProps<{ bid: number; viewing: boolean }>()
 const router = useRouter()
@@ -25,9 +30,12 @@ interface BChapter { id: number; title: string; status: string; editable: boolea
 type Source = 'quiz' | 'hand' | 'excel' | 'ai'
 interface BQuestion {
   key: string; id: number; chapter: number; source: Source; kind: QKind; text: string; picture?: number; options: string[]; answer: number[]
-  explain: string; step?: number; exam_only: boolean; tries: number; rate: number | null; editable: boolean
+  explain: string; step?: number; exam_only: boolean; tries: number; rate: number | null; editable: boolean; draft: boolean
 }
-interface TBank { chapters: BChapter[]; questions: BQuestion[]; files: Record<number, TFile>; wrong_clear: number; others: boolean }
+interface TBank {
+  chapters: BChapter[]; questions: BQuestion[]; files: Record<number, TFile>; wrong_clear: number; others: boolean
+  drafts: number; ai: boolean; ai_left: number
+}
 
 const bank = ref<TBank | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
@@ -37,19 +45,21 @@ async function load() {
 onMounted(load)
 
 // ---- the list
+const DRAFTS = -1 // the AI drafts, in a chapter of their own
 const chapter = ref<number | null>(null) // null: all
 const q = ref(''), kind = ref<'' | QKind>(''), source = ref<'' | Source>(''), low = ref(false)
 const LOW = 60
 const isLow = (x: BQuestion) => x.rate !== null && x.rate < LOW
 const list = computed(() => {
   const s = q.value.trim().toLowerCase()
-  return (bank.value?.questions ?? []).filter(x => (chapter.value === null || x.chapter === chapter.value) && (!kind.value || x.kind === kind.value)
+  return (bank.value?.questions ?? []).filter(x => (chapter.value === DRAFTS ? x.draft : !x.draft && (chapter.value === null || x.chapter === chapter.value))
+    && (!kind.value || x.kind === kind.value)
     && (!source.value || x.source === source.value) && (!low.value || isLow(x)) && (!s || x.text.toLowerCase().includes(s)))
 })
 const chName = (c: BChapter) => c.id ? c.title : t('exm.others')
 const chOf = (id: number) => bank.value?.chapters.find(c => c.id === id)
-const total = computed(() => bank.value?.questions.length ?? 0)
-const cur = computed(() => chapter.value === null ? null : chOf(chapter.value) ?? null)
+const total = computed(() => bank.value?.questions.filter(x => !x.draft).length ?? 0)
+const cur = computed(() => chapter.value === null || chapter.value === DRAFTS ? null : chOf(chapter.value) ?? null)
 // the lowest of the chapter's questions answered often enough (效果图 03)
 const worst = computed(() => {
   const qs = list.value.filter(isLow).sort((a, b) => (a.rate ?? 0) - (b.rate ?? 0))
@@ -122,6 +132,26 @@ async function save() {
     note.value = t('exm.ed.saved')
   } catch (e) { error.value = bankErr(e) } finally { busy.value = false }
 }
+// AI drafts: kept one by one (after a look), or all at once
+async function keep(ids: number[]) {
+  busy.value = true; error.value = ''; note.value = ''
+  try {
+    const r = await post<{ kept: number }>(`${base}/bank/keep`, { ids })
+    await load()
+    if (f.from && ids.includes(f.from.id)) Object.assign(f, blank())
+    note.value = t('exm.bank.kept', { n: r.kept })
+  } catch (e) { error.value = errText(e) } finally { busy.value = false }
+}
+async function saveKeep() {
+  const id = f.id
+  await save()
+  if (!error.value && id) await keep([id])
+}
+const draftIds = computed(() => (bank.value?.questions ?? []).filter(x => x.draft && x.editable).map(x => x.id))
+const importing = ref(false), drafting = ref(false)
+async function imported(n: number) { if (n) await load() }
+async function drafted(n: number) { if (n) { await load(); chapter.value = DRAFTS } }
+
 async function remove() {
   if (!f.id || !confirm(t('exm.ed.delete_ask'))) return
   busy.value = true; error.value = ''
@@ -147,9 +177,11 @@ const pct = (r: number | null) => r === null ? '–' : r + '%'
           <option v-for="k in (['yesno', 'one', 'many'] as const)" :key="k" :value="k">{{ t('trn.q.k.' + k) }}</option></select>
         <select v-model="source">
           <option value="">{{ t('exm.bank.all_sources') }}</option>
-          <option v-for="s in (['quiz', 'hand'] as const)" :key="s" :value="s">{{ srcText(s) }}</option></select>
+          <option v-for="s in (['quiz', 'hand', 'excel', 'ai'] as const)" :key="s" :value="s">{{ srcText(s) }}</option></select>
         <div class="ox-chips"><button :class="{ on: low }" data-testid="bank-low" @click="low = !low">{{ t('exm.bank.low', { n: LOW }) }}</button></div>
         <span class="grow"></span>
+        <button v-if="!viewing && writable.length" class="btn" data-testid="bank-import-open" @click="importing = true">{{ t('exm.bank.import') }}</button>
+        <button v-if="!viewing && bank.ai && writable.length" class="btn" data-testid="bank-ai-open" @click="drafting = true">✨ {{ t('exm.bank.ai') }}</button>
         <button v-if="!viewing && writable.length" class="btn primary" data-testid="bank-add" @click="add">＋ {{ t('exm.bank.add') }}</button>
       </div>
       <div class="exb-body" :class="{ editing: f.open }">
@@ -160,10 +192,18 @@ const pct = (r: number | null) => r === null ? '–' : r + '%'
             <button v-for="c in bank.chapters" :key="c.id" class="ox-cat" :class="{ on: chapter === c.id }" :data-ch="c.id" @click="chapter = c.id">
               <span class="nm">{{ chName(c) }}<span v-if="c.status === 'draft'" class="ox-tag">{{ t('trn.st.draft') }}</span></span>
               <span class="n" :class="{ bad: c.rate !== null && c.rate < 70 }">{{ c.quiz + c.bank }}<template v-if="c.rate !== null"> · {{ c.rate }}%</template></span></button>
+            <button v-if="bank.drafts || bank.ai" class="ox-cat exb-drafts" :class="{ on: chapter === DRAFTS }" data-ch="drafts" @click="chapter = DRAFTS">
+              <span class="nm">✨ {{ t('exm.bank.drafts') }}</span><span class="n" :class="{ bad: bank.drafts > 0 }">{{ bank.drafts }}</span></button>
           </div>
           <p class="ox-rail-tip">{{ t('exm.bank.rail_note') }}</p>
         </nav>
         <section class="ox-panel">
+          <template v-if="chapter === DRAFTS">
+            <div class="ox-panel-h"><h2>✨ {{ t('exm.bank.drafts') }}</h2><span class="grow"></span>
+              <button v-if="draftIds.length && !viewing" class="btn small primary" :disabled="busy" data-act="keep-all" @click="keep(draftIds)">
+                {{ t('exm.bank.keep_all', { n: draftIds.length }) }}</button></div>
+            <p class="small muted exb-drafts-note">{{ t('exm.bank.drafts_note') }}</p>
+          </template>
           <div v-if="cur" class="ox-panel-h"><h2>{{ chName(cur) }}</h2>
             <span class="small muted">{{ t('exm.bank.chapter_sum', { n: cur.quiz + cur.bank, a: cur.quiz, b: cur.bank }) }}<template v-if="cur.rate !== null"> · {{ t('exm.bank.rate', { r: cur.rate }) }}</template></span>
             <span class="grow"></span>
@@ -178,7 +218,8 @@ const pct = (r: number | null) => r === null ? '–' : r + '%'
                   <td><span class="exr-kind" :class="x.kind">{{ t('trn.q.k.' + x.kind) }}</span></td>
                   <td><span v-if="x.picture">🖼️ </span>{{ x.text }}
                     <span v-if="x.exam_only" class="ox-tag">{{ t('exm.ed.exam_only') }}</span>
-                    <span v-if="chapter === null" class="small muted exb-ch">{{ chName(chOf(x.chapter)!) }}</span></td>
+                    <span v-if="x.draft" class="ox-tag gold">{{ t('exm.bank.draft') }}</span>
+                    <span v-if="chapter === null || chapter === DRAFTS" class="small muted exb-ch">{{ chName(chOf(x.chapter)!) }}</span></td>
                   <td><span class="ox-tag" :class="x.source === 'quiz' ? 'gold' : ''">{{ srcText(x.source) }}</span></td>
                   <td class="right">{{ x.tries }}</td>
                   <td class="right nowrap"><b :class="{ bad: isLow(x) }">{{ pct(x.rate) }}</b>
@@ -195,7 +236,8 @@ const pct = (r: number | null) => r === null ? '–' : r + '%'
 
         <section v-if="f.open" class="ox-panel exb-ed" data-testid="bank-editor">
           <div class="ox-panel-h"><h2>{{ f.from ? t('exm.ed.title') : t('exm.ed.new') }}</h2>
-            <span v-if="f.from" class="ox-tag">{{ srcText(f.from.source) }}</span><span class="grow"></span>
+            <span v-if="f.from" class="ox-tag">{{ srcText(f.from.source) }}</span>
+            <span v-if="f.from?.draft" class="ox-tag gold">{{ t('exm.bank.draft') }}</span><span class="grow"></span>
             <button class="btn small link" :aria-label="t('trn.cancel')" @click="f.open = false">×</button></div>
           <div v-if="f.from?.source === 'quiz'" class="banner info small" data-testid="bank-from-quiz">
             {{ t('exm.ed.from_quiz', { title: chOf(f.chapter)?.title ?? '' }) }}
@@ -243,9 +285,12 @@ const pct = (r: number | null) => r === null ? '–' : r + '%'
           <div v-if="!readOnly" class="row exb-acts">
             <button v-if="f.id" class="btn" :disabled="busy" data-act="delete" @click="remove">{{ t('trn.op.delete') }}</button>
             <span class="grow"></span>
-            <button class="btn primary" :disabled="busy || !f.text.trim()" data-act="save" @click="save">{{ t('trn.save') }}</button></div>
+            <button class="btn" :class="{ primary: !f.from?.draft }" :disabled="busy || !f.text.trim()" data-act="save" @click="save">{{ t('trn.save') }}</button>
+            <button v-if="f.from?.draft" class="btn primary" :disabled="busy || !f.text.trim()" data-act="keep" @click="saveKeep">{{ t('exm.bank.keep') }}</button></div>
         </section>
       </div>
+      <BankImport v-if="importing" :bid="bid" @close="importing = false" @done="imported" />
+      <BankAI v-if="drafting" :bid="bid" :chapters="bank.chapters" :left="bank.ai_left" @close="drafting = false" @done="drafted" />
     </template>
   </div>
 </template>
@@ -260,6 +305,8 @@ const pct = (r: number | null) => r === null ? '–' : r + '%'
 .exb-row { cursor: pointer; } .exb-row.on td { background: #fdf1ec; }
 .exb-table b.bad, .ox-cat .n.bad { color: var(--bad); }
 .exb-ch { display: block; }
+.exb-drafts { border-top: 1px dashed var(--line); margin-top: 4px; }
+.exb-drafts-note { margin: 0 14px 8px; }
 .exb-worst { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .exb-ed { position: sticky; top: 12px; }
 .exb-form { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; }
