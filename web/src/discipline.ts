@@ -24,6 +24,8 @@ export interface StoreRuleInput { cat: RuleCat; body: string; suggest: string; l
 export interface MyStoreRules { rules: StoreRule[]; unread: number }
 export interface DisciplineSettings {
   note_months: number; written_months: number; final_months: number; explain_days: number | null; explain_default: number
+  // late this many times in a month suggests a warning (0: never); the honour board
+  late_hint: number; honor_board: boolean
   updated_by: string; updated_at: string | null
 }
 export interface ActionMark { day: string; start: number; late: number; early: number; absent: boolean }
@@ -39,12 +41,14 @@ export interface StaffAction {
   files: number[]; created_at: string; store: string; country: string; mine: boolean
   amount: number; currency: string; how: ActHow; from_amount: number | null; confirmed_by: string; confirmed_at: string | null; moved: number
   give_back?: number
+  // the suggestion it was written from; shown on the honour board (the person's choice)
+  hint?: string; public: boolean; can_public?: boolean
   can_edit: boolean; can_review: boolean; can_revoke: boolean; can_refuse: boolean; can_file: boolean; can_ack: boolean; can_explain: boolean
   can_confirm?: boolean; can_collect?: boolean; can_pay?: boolean
 }
 export interface ActionInput {
   kind: ActKind; level: ActLevel; user_id: number; rule_id: number | null; facts: string; marks: ActionMark[]; expect: string
-  months: number | null; amount: number; how: ActHow; send?: boolean
+  months: number | null; amount: number; how: ActHow; hint?: string; send?: boolean
 }
 export interface ActionBrief { id: number; no: string; level: string; day: string; expires_on: string | null }
 export interface ActionHint {
@@ -58,7 +62,16 @@ export interface ActionBox {
   items: StaffAction[]; review: number; people: ActionPerson[]; settings: DisciplineSettings; today: string; owner: boolean
   currency: string; decides_money: boolean; law: DisciplineCountry | null
 }
-export interface MyActions { items: StaffAction[]; to_ack: number; unread: number; law: DisciplineCountry | null }
+export interface HonorItem { id: number; name: string; level: ActLevel; reason: string; day: string }
+export interface HonorBoard { month: string; items: HonorItem[] }
+export interface MyActions { items: StaffAction[]; to_ack: number; unread: number; law: DisciplineCountry | null; honor: HonorBoard | null }
+// what the back office is told might be worth a letter (§8.2, §8.4)
+export type HintKind = 'late' | 'review' | 'checklist' | 'attendance'
+export interface HintReview { id: number; day: string; comment: string; name: string }
+export interface DisciplineHint {
+  key: string; kind: HintKind; user_id: number; name: string; role: string; month: string; count: number
+  days?: string[]; rule_id: number | null; reviews?: HintReview[]
+}
 export interface ActionText { facts: string; expect: string; rule: string; explain: string }
 
 export const levelIcon: Record<ActLevel, string> = { note: '⚠️', written: '⚠️', final: '⛔', praise: '🏅', fine: '💸', bonus: '🎁' }
@@ -235,4 +248,9 @@ extend({
   'jg.tpl.8.suggest': ['书面警告', 'Written warning'],
   'jg.tpl.9.body': ['商品不私自拿走或吃掉，员工买东西照常付款。', 'Never take or eat goods; staff pay for what they buy like anyone else.'],
   'jg.tpl.9.suggest': ['最后警告', 'Final warning'],
+  // the honour board (§8.4)
+  'jg.hb.title': ['{month}光荣榜', 'Honour board · {month}'],
+  'jg.hb.empty': ['这个月还没有人上光荣榜', 'Nobody on the board this month yet'],
+  'jg.hb.put': ['上光荣榜', 'Show on the honour board'],
+  'jg.hb.put_note': ['同事在“我的”里能看到这条表扬，不显示金额', 'Colleagues see this praise under “Me”; the money is never shown'],
 })

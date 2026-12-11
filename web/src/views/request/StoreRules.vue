@@ -96,6 +96,12 @@ const storeName = (id: number) => stores.value.find(s => s.id === id)?.name ?? `
         <input :value="set.explain_days ?? ''" type="number" min="1" max="14" :placeholder="String(set.explain_default)" :disabled="!owner" data-testid="jg-explain-days"
           @input="set.explain_days = ($event.target as HTMLInputElement).value ? Number(($event.target as HTMLInputElement).value) : null" /></label>
       <p class="small muted">{{ t('jg.s.explain_default', { n: set.explain_default }) }}</p>
+      <label class="rq-setrow">{{ t('jg.s.late_hint') }}
+        <input v-model.number="set.late_hint" type="number" min="0" max="31" :disabled="!owner" data-testid="jg-late-hint" /></label>
+      <p class="small muted">{{ t('jg.s.late_hint_note') }}</p>
+      <label class="rq-setrow">{{ t('jg.s.honor') }}
+        <input v-model="set.honor_board" type="checkbox" :disabled="!owner" data-testid="jg-honor" /></label>
+      <p class="small muted">{{ t('jg.s.honor_note') }}</p>
       <button v-if="owner" class="btn primary" :disabled="busy" data-testid="jg-dset-save" @click="saveSettings">{{ t('jg.s.save') }}</button>
       <p v-else class="small muted">{{ t('rq.o.s.owner_only') }}</p>
     </div>

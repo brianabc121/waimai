@@ -14,10 +14,12 @@ import { LANGS } from '../../langs'
 import { currencySymbol, loadLocale, locale, money, t, whenText, type Locale } from '../../i18n'
 import { currentRole, session } from '../../session'
 import { bonusWays, fineWays, howText, lawText, levelIcon, levelText, markOn, markStart, markText, reviewText, ruleName, ruleText, stateClass, stateText,
-  jgError, warnLevels, type ActionBox, type ActionHint, type ActionInput, type ActionText, type ActKind, type StaffAction, type StoreRule } from '../../discipline'
+  jgError, warnLevels, type ActionBox, type ActionHint, type ActionInput, type ActionText, type ActKind, type DisciplineHint, type StaffAction,
+  type StoreRule } from '../../discipline'
 import { watermark } from '../work/proofPhoto'
 import ActionLetter, { type LetterData } from './ActionLetter.vue'
 import PaySheet from './PaySheet.vue'
+import StaffFile from './StaffFile.vue'
 import './disciplineStrings'
 
 const props = defineProps<{ openId?: number | null }>()
@@ -35,6 +37,31 @@ async function load() {
     emit('count', box.value.review)
   } catch (e) { error.value = jgError(e) }
 }
+// what might be worth a letter (§8.2, §8.4): the manager opens it, nothing goes by itself
+const hints = ref<DisciplineHint[]>([])
+async function loadHints() {
+  try { hints.value = (await get<{ hints: DisciplineHint[] }>(`${base}/staff-actions/hints`)).hints } catch { /* the tab works without */ }
+}
+const monthText = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString(locale.value, { year: 'numeric', month: 'long' })
+const hintText = (h: DisciplineHint) => t('jg.h.' + h.kind, { name: h.name, n: h.count, month: monthText(h.month) })
+function hintFacts(h: DisciplineHint): string {
+  if (h.kind === 'review') {
+    const lines = (h.reviews ?? []).map(r => `${r.day} ★★★★★${r.comment ? ' “' + r.comment + '”' : ''}`)
+    return [t('jg.h.facts_review', { n: h.count }), ...lines].join('\n')
+  }
+  return t('jg.h.facts_' + h.kind, { n: h.count, month: monthText(h.month) })
+}
+function fromHint(h: DisciplineHint) {
+  startNew(h.kind === 'late' ? 'warning' : 'reward')
+  const f = form.value!
+  f.user_id = h.user_id; f.hint = h.key; f.facts = hintFacts(h)
+  if (h.kind === 'late') f.rule_id = h.rule_id
+}
+async function dropHint(h: DisciplineHint) {
+  await act(async () => { await post(`${base}/staff-actions/hints/drop`, { key: h.key }); hints.value = hints.value.filter(x => x.key !== h.key) })
+}
+// a person's file (§8.5)
+const fileOf = ref<number | null>(null)
 async function loadRules() {
   try { rules.value = (await get<{ rules: StoreRule[] }>(`${base}/store-rules?lang=${locale.value}`)).rules.filter(r => r.active && r.here) } catch { /* shown when writing */ }
 }
@@ -125,7 +152,7 @@ async function save(send: boolean) {
     const body = { ...f, send }
     const x = draftId.value ? await put<StaffAction>(`${base}/staff-actions/${draftId.value}`, body) : await post<StaffAction>(`${base}/staff-actions`, body)
     notice.value = send ? t('jg.f.sent', { name: x.user_name }) : t('jg.f.saved')
-    await load()
+    await Promise.all([load(), loadHints()])
     await open(x.id)
   } catch (e) { error.value = jgError(e) }
   busy.value = false
@@ -235,7 +262,7 @@ const translateExplain = () => act(async () => {
 watch(() => one.value?.id, () => { explainTr.value = '' })
 
 onMounted(async () => {
-  await Promise.all([load(), loadRules()])
+  await Promise.all([load(), loadRules(), loadHints()])
   if (props.openId) await open(props.openId)
 })
 defineExpose({ load })
@@ -245,6 +272,16 @@ defineExpose({ load })
   <section class="jg" data-testid="jg-tab">
     <div v-if="error" class="banner bad" data-testid="jg-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="jg-notice">{{ notice }}</div>
+    <div v-if="hints.length" class="jg-hints" data-testid="jg-hints">
+      <b class="jg-hints-h">💡 {{ t('jg.h.title') }}</b>
+      <span v-for="h in hints" :key="h.key" class="jg-hint" data-testid="jg-hint" :data-kind="h.kind" :data-user="h.user_id">
+        <span>{{ hintText(h) }}</span>
+        <button class="btn small" :class="h.kind === 'late' ? 'danger-o' : ''" data-testid="jg-hint-go" @click="notice = ''; fromHint(h)">
+          {{ h.kind === 'late' ? t('jg.o.new_warning') : t('jg.o.new_praise') }}</button>
+        <button class="btn link small" :title="t('jg.h.drop_hint')" data-testid="jg-hint-drop" @click="dropHint(h)">{{ t('jg.h.drop') }}</button>
+      </span>
+      <span class="small muted jg-hints-note">{{ t('jg.h.note') }}</span>
+    </div>
     <div class="jg-grid" :class="{ letter: !!letter }">
       <!-- the list -->
       <div class="ox-panel jg-list">
@@ -267,7 +304,7 @@ defineExpose({ load })
           <span class="grow">
             <span class="row between"><b>{{ levelText(x.level) }}<template v-if="x.rule"> · {{ t('jg.rule_no', { n: x.rule.no }) }} {{ t('jg.cat.' + x.rule.cat) }}</template></b>
               <span class="ox-pill" :class="stateClass(x)">{{ stateText(x) }}</span></span>
-            <span class="small muted">{{ x.user_name }} · {{ x.no }}<template v-if="x.amount"> · {{ money(x.amount, x.currency) }}</template><template v-if="x.facts"> · {{ x.facts.slice(0, 30) }}</template></span>
+            <span class="small muted"><template v-if="x.public">🏆 </template>{{ x.user_name }} · {{ x.no }}<template v-if="x.amount"> · {{ money(x.amount, x.currency) }}</template><template v-if="x.facts"> · {{ x.facts.slice(0, 30) }}</template></span>
           </span>
         </button>
         <p v-if="box && !items.length" class="muted small jg-empty">{{ t('jg.o.empty') }}</p>
@@ -281,7 +318,9 @@ defineExpose({ load })
           <span class="stack">
             <select v-model.number="form.user_id" data-testid="jg-person"><option :value="0" disabled>{{ t('jg.f.pick_person') }}</option>
               <option v-for="p in box?.people ?? []" :key="p.id" :value="p.id">{{ p.name }} · {{ t('role.' + p.role) }}</option></select>
-            <span v-if="hint" class="small muted"><template v-if="hint.hired_on">{{ t('jg.f.hired', { day: hint.hired_on }) }} · </template>{{ t('jg.f.active_n', { n: hint.active }) }}</span>
+            <span v-if="hint" class="small muted"><template v-if="hint.hired_on">{{ t('jg.f.hired', { day: hint.hired_on }) }} · </template>{{ t('jg.f.active_n', { n: hint.active }) }}
+              · <button type="button" class="btn link small" data-testid="jg-file" @click="fileOf = form.user_id">{{ t('jg.file.open') }}</button></span>
+            <span v-if="form.hint" class="small ok-t" data-testid="jg-from-hint">💡 {{ t('jg.h.from') }}</span>
           </span></label>
         <div v-if="form.kind === 'warning'" class="jg-row"><span>{{ t('jg.f.level') }}</span>
           <div class="jg-levels">
@@ -355,7 +394,9 @@ defineExpose({ load })
       <div v-else-if="one" class="ox-panel jg-main" data-testid="jg-one" :data-state="one.state" :data-no="one.no">
         <div class="jg-h"><span class="ic">{{ levelIcon[one.level] }}</span><h2>{{ levelText(one.level) }}</h2><span class="muted">{{ one.no }}</span>
           <span class="ox-pill" :class="stateClass(one)" data-testid="jg-state">{{ stateText(one) }}</span></div>
-        <div class="jg-row"><span>{{ t('jg.f.person') }}</span><span>{{ one.user_name }} · {{ t('role.' + one.user_role) }}<template v-if="one.hired_on"> · {{ t('jg.f.hired', { day: one.hired_on }) }}</template></span></div>
+        <div class="jg-row"><span>{{ t('jg.f.person') }}</span><span>{{ one.user_name }} · {{ t('role.' + one.user_role) }}<template v-if="one.hired_on"> · {{ t('jg.f.hired', { day: one.hired_on }) }}</template>
+          · <button type="button" class="btn link small" data-testid="jg-file" @click="fileOf = one.user_id">{{ t('jg.file.open') }}</button>
+          <span v-if="one.public" class="ox-pill ok" data-testid="jg-public">🏆 {{ t('jg.hb.on_board') }}</span></span></div>
         <div v-if="one.rule" class="jg-row"><span>{{ t('jg.f.rule') }}</span>
           <span class="stack"><span class="jg-rule"><b>{{ ruleName(one.rule) }}</b><br />{{ one.rule.body }}</span>
             <span class="small" :class="one.rule.read_at ? 'ok-t' : 'bad-t'">{{ one.rule.read_at ? '✓ ' + t('jg.d.read', { name: one.user_name, day: one.rule.read_at.slice(0, 10) })
@@ -448,10 +489,17 @@ defineExpose({ load })
     <PaySheet v-if="paying && one" :base="base" :mode="paying === 'receive' ? 'receive' : 'pay'" :name="one.user_name" :user-id="one.user_id"
       :action-id="paying === 'back' ? undefined : one.id" :max="paying === 'back' ? one.give_back ?? 0 : one.amount - one.moved" :currency="one.currency"
       :note="one.no" @done="paid" @close="paying = null" />
+    <StaffFile v-if="fileOf" :user-id="fileOf" @close="fileOf = null" />
   </section>
 </template>
 
 <style scoped>
+.jg-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; background: #fff8ea; border: 1px solid #f3dfb6; border-radius: 12px;
+  padding: 8px 12px; margin-bottom: 12px; font-size: 13px; }
+.jg-hints-h { color: #b45309; }
+.jg-hint { display: inline-flex; align-items: center; gap: 6px; padding-inline-start: 12px; border-inline-start: 1px solid #f3dfb6; }
+.jg-hints-note { margin-inline-start: auto; }
+.btn.danger-o { border-color: var(--bad); color: var(--bad); background: #fff; }
 .jg-grid { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 14px; align-items: start; }
 .jg-grid.letter { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr) minmax(320px, 420px); }
 .jg-grid > * { min-width: 0; }

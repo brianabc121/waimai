@@ -8,6 +8,7 @@ import '../perms'
 import type { Post, StaffMember, Station } from '../types'
 import '../officeStrings'
 import StaffTabs from './staff/StaffTabs.vue'
+import StaffFile from './request/StaffFile.vue'
 import './work/strings'
 import type { ParcelPoint, ParcelWarehouse } from '../parcel'
 import './parcel/parcelTools'
@@ -88,6 +89,10 @@ const colors = ['#a02c20', '#2556a8', '#2f7a2a', '#8a5a00', '#c8641e', '#0e7490'
 const busy = (m: StaffMember) => m.open_tasks > 0 || m.active_deliveries > 0 || m.on_duty
 // Owners and managers are managed by owners only (docs/STAFF_ACCESS_DESIGN.md §6.3).
 const editable = (m: StaffMember) => !['owner', 'manager'].includes(m.role) || myRole.value === 'owner' || m.id === session.user?.id
+
+// a person's file (docs/STAFF_REQUEST_DESIGN.md §8.5), for who reads any part of it
+const mayFile = computed(() => isOwner() || can('request.approve') || can('discipline.manage') || can('staff.money'))
+const fileOf = ref<number | null>(null)
 
 // ---- drawer ----
 const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], customs: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
@@ -240,7 +245,9 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
                 <td><span class="ox-pill" :class="!m.active ? 'bad' : busy(m) ? 'ok' : ''">{{ nowText(m) }}</span></td>
                 <td class="right"><span class="ox-ops">
                   <button v-if="!m.active && editable(m)" class="op red" @click="restore(m)">{{ t('st.restore') }}</button>
-                  <button v-if="editable(m)" class="op" :class="{ red: m.active }" @click="edit(m)">{{ t('edit') }}</button></span></td>
+                  <button v-if="editable(m)" class="op" :class="{ red: m.active }" @click="edit(m)">{{ t('edit') }}</button>
+                  <!-- after 编辑, which stays a row's first button -->
+                  <button v-if="mayFile && m.role !== 'owner'" class="op" data-testid="staff-file-open" @click="fileOf = m.id">{{ t('jg.file.open') }}</button></span></td>
               </tr>
               <tr v-if="!shown.length"><td colspan="6" class="ox-empty">{{ t('st.empty') }}</td></tr>
             </tbody>
@@ -249,6 +256,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
       </section>
     </div>
 
+    <StaffFile v-if="fileOf" :user-id="fileOf" @close="fileOf = null" />
     <template v-if="f.open">
       <div class="drawer-mask" @click="f.open = false"></div>
       <form class="drawer" data-testid="staff-form" @submit.prevent="save">
