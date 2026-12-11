@@ -16,8 +16,93 @@ import (
 // itself too (加珍珠), and an item whose required choices are all gone is.
 // It is worked out when the menu is read, in the one place every channel
 // reads it from (loadItems), so nothing is kept that could go stale.
+//
+// It is worked out twice: to go (delivery, pickup) and eaten here, each with
+// the recipe rows of that way only (外卖才扣 / 堂食才扣), as the sale takes
+// them (sellLines). The menu shows what goes out by default; an order, the
+// table's menu and the dine-in desk read the side they sell (stockFor), so
+// the bowls of the dining room never stop a delivery, nor the boxes a table
+// (codex review 08d6ec0 M01).
 
-// attachStock fills in Left, AutoOut and OutWhy of the items and options.
+// stockFigures is what the books allow of an item sold one way: how many
+// are left, sold out and why, and its choices'.
+type stockFigures struct {
+	left *int64
+	out  bool
+	why  string
+	opts map[int64]optFigures // by option id
+}
+
+type optFigures struct {
+	left *int64
+	out  bool
+}
+
+// itemStock is an item's figures both ways.
+type itemStock struct {
+	togo, here stockFigures
+}
+
+func (it *Item) figures() stockFigures {
+	f := stockFigures{left: it.Left, out: it.AutoOut, why: it.OutWhy, opts: map[int64]optFigures{}}
+	for _, g := range it.Groups {
+		for _, o := range g.Options {
+			if o.Left != nil || o.AutoOut {
+				f.opts[o.ID] = optFigures{left: o.Left, out: o.AutoOut}
+			}
+		}
+	}
+	return f
+}
+
+func (it *Item) setFigures(f stockFigures) {
+	it.Left, it.AutoOut, it.OutWhy = f.left, f.out, f.why
+	for gi := range it.Groups {
+		for oi := range it.Groups[gi].Options {
+			o := &it.Groups[gi].Options[oi]
+			x := f.opts[o.ID]
+			o.Left, o.AutoOut = x.left, x.out
+		}
+	}
+}
+
+// stockFor makes the item's Left and AutoOut (and its choices') those of the
+// way it is sold: eaten here for dine_in, to go otherwise.
+func (it *Item) stockFor(service string) {
+	if it.stock == nil {
+		return
+	}
+	if service == "dine_in" {
+		it.setFigures(it.stock.here)
+	} else {
+		it.setFigures(it.stock.togo)
+	}
+}
+
+// outEitherWay says whether its stock sold the item out one way or the
+// other, and why: for the store's warnings of what ran out.
+func (it *Item) outEitherWay() (bool, string) {
+	switch {
+	case it.stock == nil:
+		return it.AutoOut, it.OutWhy
+	case it.stock.togo.out:
+		return true, it.stock.togo.why
+	case it.stock.here.out:
+		return true, it.stock.here.why
+	}
+	return false, ""
+}
+
+// optOutEitherWay is outEitherWay of one of its choices.
+func (it *Item) optOutEitherWay(o *Option) bool {
+	if it.stock == nil {
+		return o.AutoOut
+	}
+	return it.stock.togo.opts[o.ID].out || it.stock.here.opts[o.ID].out
+}
+
+// attachStock fills in Left, AutoOut and OutWhy of the items and options:
+// to go, the other way kept for stockFor.
 func attachStock(ctx context.Context, q Querier, branchID int64, items []*Item) error {
 	m, err := loadStockModel(ctx, q, branchID, nil)
 	if err != nil || len(m.modes) == 0 {
@@ -33,23 +118,35 @@ func attachStock(ctx context.Context, q Querier, branchID int64, items []*Item) 
 			if it.Kind == ItemService {
 				continue // what a service uses never stops it being booked
 			}
-			m.avail(it, levels)
-			// by the piece, the item itself ran out: no other reason to name
-			if md.mode == "count" && it.OutWhy == levels[md.stock].Name {
-				it.OutWhy = ""
+			st := &itemStock{}
+			for _, takeout := range []bool{false, true} {
+				it.setFigures(stockFigures{})
+				m.avail(it, levels, takeout)
+				// by the piece, the item itself ran out: no other reason to name
+				if md.mode == "count" && it.OutWhy == levels[md.stock].Name {
+					it.OutWhy = ""
+				}
+				if takeout {
+					st.togo = it.figures()
+				} else {
+					st.here = it.figures()
+				}
 			}
+			it.stock = st
 		}
 	}
 	return nil
 }
 
-// needBoth is what a portion takes to go out or to stay: the more of each.
-func (m *stockModel) needBoth(itemID int64, chosen map[int64]int) map[int64]int64 {
-	out := m.need(itemID, chosen, true)
-	for id, q := range m.need(itemID, chosen, false) {
-		out[id] = max(out[id], q)
+// addsFor is what a choice adds when the portion is sold that way.
+func addsFor(opts []stock.OptLine, takeout bool) map[int64]int64 {
+	var kept []stock.OptLine
+	for _, o := range opts {
+		if o.Only == "" || (o.Only == "takeout") == takeout {
+			kept = append(kept, o)
+		}
 	}
-	return out
+	return addsOf(kept)
 }
 
 // leftWhy is leftOf with the names of the stock items that are short.
@@ -67,7 +164,7 @@ func leftWhy(need map[int64]int64, levels map[int64]levelInfo) (int64, bool, []s
 	return left, ok, why
 }
 
-func (m *stockModel) avail(it *Item, levels map[int64]levelInfo) {
+func (m *stockModel) avail(it *Item, levels map[int64]levelInfo, takeout bool) {
 	specs := map[int64]bool{}
 	for _, r := range m.rows[it.ID] {
 		if r.Spec != 0 {
@@ -87,7 +184,7 @@ func (m *stockModel) avail(it *Item, levels map[int64]levelInfo) {
 	}
 	if specGroup < 0 {
 		var ok bool
-		left, ok, why = leftWhy(m.needBoth(it.ID, nil), levels)
+		left, ok, why = leftWhy(m.need(it.ID, nil, takeout), levels)
 		limited = ok
 	} else {
 		g := &it.Groups[specGroup]
@@ -98,7 +195,7 @@ func (m *stockModel) avail(it *Item, levels map[int64]levelInfo) {
 			if o.TemplateItemID != nil {
 				chosen[*o.TemplateItemID] = 1
 			}
-			n, ok, w := leftWhy(m.needBoth(it.ID, chosen), levels)
+			n, ok, w := leftWhy(m.need(it.ID, chosen, takeout), levels)
 			if !ok {
 				// this spec stops at nothing: the item is not limited
 				unlimited = unlimited || !o.SoldOut
@@ -127,7 +224,7 @@ func (m *stockModel) avail(it *Item, levels map[int64]levelInfo) {
 			if o.TemplateItemID == nil {
 				continue
 			}
-			adds := addsOf(m.choiceLines(it.ID, *o.TemplateItemID))
+			adds := addsFor(m.choiceLines(it.ID, *o.TemplateItemID), takeout)
 			if len(adds) == 0 {
 				continue
 			}
@@ -192,16 +289,16 @@ func (it *Item) forCustomers(hint int) {
 	}
 }
 
-// stockOutIDs are the items of a store sold out by their stock right now
-// (for the code that asks the database, not the menu).
-func stockOutIDs(ctx context.Context, q Querier, branchID int64) ([]int64, error) {
+// stockOutIDs are the items of a store sold out by their stock right now,
+// sold that way (for the code that asks the database, not the menu).
+func stockOutIDs(ctx context.Context, q Querier, branchID int64, service string) ([]int64, error) {
 	items, err := loadItems(ctx, q, branchID, false)
 	if err != nil {
 		return nil, err
 	}
 	out := []int64{}
 	for _, it := range items {
-		if it.AutoOut {
+		if it.stockFor(service); it.AutoOut {
 			out = append(out, it.ID)
 		}
 	}
@@ -216,8 +313,8 @@ const countLeftSQL = `(SELECT CASE WHEN COALESCE(sl.stop, si.stop_default) THEN 
 	LEFT JOIN stock_levels sl ON sl.stock_item_id = ms.stock_item_id AND sl.branch_id = i.branch_id
 	WHERE ms.item_id = i.id AND ms.mode = 'count')`
 
-// stockOutSet is stockOutIDs as a set, read only when the store takes any
-// item from stock.
+// stockOutSet is stockOutIDs as a set, to go (what the assistant offers),
+// read only when the store takes any item from stock.
 func stockOutSet(ctx context.Context, q Querier, branchID int64) (map[int64]bool, error) {
 	out := map[int64]bool{}
 	var stocked bool
@@ -225,7 +322,7 @@ func stockOutSet(ctx context.Context, q Querier, branchID int64) (map[int64]bool
 		WHERE i.branch_id=$1)`, branchID).Scan(&stocked); err != nil || !stocked {
 		return out, err
 	}
-	ids, err := stockOutIDs(ctx, q, branchID)
+	ids, err := stockOutIDs(ctx, q, branchID, "delivery")
 	for _, id := range ids {
 		out[id] = true
 	}

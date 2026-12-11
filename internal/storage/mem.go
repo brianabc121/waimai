@@ -28,6 +28,8 @@ type Mem struct {
 	// BeforeCopy, when set, runs at the start of each Copy: a test puts a
 	// file again there, between the check and the copy.
 	BeforeCopy func(from Bucket, fromKey string)
+	// BeforeDelete, when set, runs at the start of each Delete.
+	BeforeDelete func(b Bucket, key string)
 }
 
 type memObj struct {
@@ -199,6 +201,9 @@ func (m *Mem) Copy(_ context.Context, from Bucket, fromKey string, to Bucket, to
 }
 
 func (m *Mem) Delete(_ context.Context, b Bucket, key string) error {
+	if m.BeforeDelete != nil {
+		m.BeforeDelete(b, key)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.objs, id(b, key))

@@ -86,7 +86,8 @@ watch(() => [spot.value?.lat, spot.value?.lng, ask.cat, ask.q, ask.tab, ask.km, 
 watch(() => [ask.condition, ask.min, ask.max, ask.deliver, ask.leaving].join('|'), () => { if (wide.value) void load() })
 // the window over the list goes through it in this order (docs/PLAZA_PC_DESIGN.md §7)
 const listed = () => overList('market', [...(list.value ?? []), ...far.value].map(l => l.id), more.value ? () => load(false) : farMore.value ? loadFar : undefined)
-watch(() => [list.value?.length, far.value.length, more.value, farMore.value], listed)
+// the ids themselves: a filter can bring back as many listings as before, in another order
+watch(() => [...(list.value ?? []), ...far.value].map(l => l.id).join(',') + `|${more.value}|${farMore.value}`, listed)
 onActivated(listed)
 // what is asked, in a few words, in the row on top on a computer
 const asking = computed(() => [ranged.value ? rangeName.value : '', ask.condition ? condName(ask.condition) : '',

@@ -90,10 +90,13 @@ watch(d, () => {
   timer = setTimeout(() => { void save() }, 900)
 }, { deep: true })
 
-async function save(): Promise<void> {
+// save answers whether what is written here is on the server: a step that
+// takes the server's copy next (a PDF, a version brought back) waits for it,
+// or the draft would be written over (codex review 08d6ec0 M17).
+async function save(): Promise<boolean> {
   if (timer) { clearTimeout(timer); timer = null }
-  if (saving) { await saving; if (state.value !== 'dirty') return }
-  if (!m.value || JSON.stringify(payload()) === synced) { state.value = 'saved'; return }
+  if (saving) { await saving; if (state.value !== 'dirty') return !error.value }
+  if (!m.value || JSON.stringify(payload()) === synced) { state.value = 'saved'; return true }
   saving = (async () => {
     state.value = 'saving'
     const sent = d.steps.slice(), asked = d.quiz?.questions.slice() ?? [], body = payload(), json = JSON.stringify(body)
@@ -116,6 +119,7 @@ async function save(): Promise<void> {
   })()
   try { await saving } finally { saving = null }
   if (state.value === 'dirty' && !error.value) timer = setTimeout(() => { void save() }, 900)
+  return !error.value
 }
 
 // What was written here goes on top of the server's copy: the steps it has
@@ -287,7 +291,7 @@ async function send(files: FileList | File[] | null, want: 'media' | 'pdf') {
   if (want === 'media' && k === 'pdf') return send([f], 'pdf')
   error.value = ''; sending.value = f.name
   try {
-    await save()
+    if (!await save()) return // not saved: the draft and the error stay
     if (k === 'pdf') {
       const after = d.steps[cur.value]?.id ?? 0
       const up = await uploadFile(bid, props.id, f, after)
@@ -446,7 +450,7 @@ async function putBack(v: TVersion) {
   if (!confirm(t('trn.ver.ask', { v: v.version }))) return
   busy.value = true; error.value = ''
   try {
-    await save()
+    if (!await save()) return
     take(await post<TManual>(`${url}/versions/${v.version}/restore`))
     versions.open = false; cur.value = 0
     note.value = t('trn.ver.back', { v: v.version })
@@ -486,7 +490,7 @@ async function act(path: string, ask?: string) {
   if (ask && !confirm(ask)) return
   busy.value = true; error.value = ''
   try {
-    await save()
+    if (!await save() && path !== 'delete') return
     if (path === 'delete') { await del(url); router.push('/merchant/training'); return }
     const x = await post<TManual>(`${url}/${path}`)
     if (path === 'copy') { router.push(`/merchant/training/edit/${x.id}`); return }

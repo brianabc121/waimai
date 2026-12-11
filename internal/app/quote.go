@@ -389,7 +389,7 @@ func checkRequired(ctx context.Context, q Querier, branchID int64, service strin
 	}
 	if stocked {
 		var err error
-		if out, err = stockOutIDs(ctx, q, branchID); err != nil {
+		if out, err = stockOutIDs(ctx, q, branchID, service); err != nil {
 			return err
 		}
 	}
@@ -457,6 +457,7 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 	}
 	byID := map[int64]*Item{}
 	for _, it := range items {
+		it.stockFor(service) // what its stock allows sold this way (KC8)
 		byID[it.ID] = it
 	}
 

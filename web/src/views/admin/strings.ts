@@ -515,6 +515,7 @@ extend({
   'ad.subject': ['对象', 'Subject'], 'ad.attempts': ['次数', 'Attempts'], 'ad.created': ['创建', 'Created'], 'ad.last_error': ['最近一次错误', 'Last error'],
   'ad.retry': ['重试', 'Retry'], 'ad.discard': ['丢弃', 'Discard'], 'ad.retry_all': ['全部重试', 'Retry all'], 'ad.details': ['详情', 'Details'],
   'ad.retry_all_confirm': ['把 {n} 条失败的任务全部重新排队？', 'Queue all {n} failed jobs again?'], 'ad.retried_n': ['已重新排队 {n} 条', '{n} queued again'],
+  'ad.training_reupload': ['这个培训文件或它的原文件已经不在了，重试没用：请商家在手册里重新上传。', 'The training file or its original is gone, so retrying cannot help: the store uploads it again in the manual.'],
   'ad.discard_confirm': ['丢弃任务 #{id}？它不会再执行。', 'Discard job #{id}? It will not run again.'],
   'ad.job_n': ['任务 #{id}', 'Job #{id}'], 'ad.message': ['短信内容', 'Message'], 'ad.next_run': ['下次执行', 'Next run'], 'ad.finished': ['结束时间', 'Finished'],
   'ad.jobs_foot': ['短信任务的手机号打码显示，短信内容只在点开详情时显示，其中的订单链接会隐去。结束的任务保留 14 天后清理。', 'Phone numbers are masked. The text of a message is only shown in the details, with the order link removed. Finished jobs are cleaned up after 14 days.'],
