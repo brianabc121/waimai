@@ -35,7 +35,12 @@ func (a *App) stockDailyAt(ctx context.Context, now time.Time) (int, error) {
 		return n, err
 	}
 	m, err := a.dailyUseAt(ctx, now)
-	return n + m, err
+	if err != nil {
+		return n + m, err
+	}
+	// a month's supplier's receipts that fall due within 3 days (§9.5)
+	d, err := a.supplierDueAt(ctx, now)
+	return n + m + d, err
 }
 
 // refillDue: the store's day and whether it is time to fill up (two hours

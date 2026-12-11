@@ -12,8 +12,40 @@ on:
     - cron: "48 13 * * *" # 21:48 in Manila, across the 22:00 closing
     - cron: "50 15 * * *" # 23:50 in Manila, across its midnight
 
+# A new push to a pull request stops the run of the push before it; main and
+# the scheduled runs always run to the end.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Whether a pull request changes anything besides documents (docs/ and .md
+  # files, which no build or test reads): one that only writes a design or a
+  # plan skips the Go tests and the e2e (they report as skipped, which counts
+  # as passed). Everything else always runs them.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.what.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: what
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            echo code=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # the pull request's merge commit against the base it would merge into
+          git diff --name-only HEAD^1 HEAD | tee files.txt
+          if grep -qvE '^docs/|\.md$' files.txt; then code=true; else code=false; fi
+          echo "code=$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -55,11 +87,12 @@ jobs:
           cat /tmp/minio.log; exit 1
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      # -p 1: the test packages share one database and one job queue
-      # the app package alone takes 21–23 minutes under -race on a shared runner
-      # (2026-11-30), and went past a 25-minute limit on slower runs; by
-      # 2026-12-04 it took 37–45 minutes (main 92c9996: 44.6) and went past 45
-      - run: go test -count=1 -race -p 1 -timeout 75m ./...
+      # -p 1: the test packages share one database and one job queue.
+      # Under -race the app package takes 5–7 minutes and httpapi about one
+      # (2026-12-11, once the tests made their accounts with a light password
+      # hash, app.PasswordCost; before, they took 45–66 and 11–17). A test that
+      # hangs fails after 25 minutes rather than holding the run for 75.
+      - run: go test -count=1 -race -p 1 -timeout 25m ./...
       # the address rules against brian's whole test sets (36400 addresses, the
       # pasted messages; docs/ADDRESS_PASTE_DESIGN.md section 10): minutes under
       # -race, which skips them, seconds without it
@@ -141,7 +174,10 @@ jobs:
   # stay manual (make e2e).
   e2e-group:
     name: e2e ${{ matrix.group }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -203,10 +239,13 @@ jobs:
             e2e/shots
           retention-days: 7
 
-  # The check named e2e: passes when every group did
+  # The check named e2e: passes when every group did, or when a pull request
+  # of documents alone skipped them
   e2e:
     needs: e2e-group
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.e2e-group.result }}" = success
+      - run: |
+          echo "e2e groups: ${{ needs.e2e-group.result }}"
+          case "${{ needs.e2e-group.result }}" in success | skipped) ;; *) exit 1 ;; esac

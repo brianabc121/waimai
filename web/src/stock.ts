@@ -44,7 +44,7 @@ export interface StockOverview {
   settings: InventorySettings; items: StockItem[]; categories: StockCategory[]; places: StockPlace[]
   counts: { low: number; out: number; negative: number; near?: number; expired?: number; transfer_in?: number; request_in?: number }
   amount: number | null
-  sold_out: StockSoldOut[]; platforms: string[]; can_cost: boolean
+  sold_out: StockSoldOut[]; platforms: string[]; can_cost: boolean; can_pay?: boolean
   // batches near or past their expiry (§13); a new stock item kept by its expiry by default (a grocery, a bakery)
   expiring?: StockBatch[]; expiry_default?: boolean
   // how many other stores the merchant has (调拨, §12)
@@ -87,6 +87,9 @@ export interface StockDoc {
   // delivery day and when it was sent, the photos, until when it may be corrected
   supplier_id?: number; market?: boolean; order_id?: number; order_no?: string; corrects?: number; corrects_no?: string; corrected_no?: string
   fee?: number; deliver_on?: string; sent_at?: string; photos?: number[]; fix_until?: string
+  // paying (second part): what a staff purchase it was taken in with (CG-),
+  // what of it was paid (with costs)
+  staff_request_id?: number; paid?: number
 }
 // a row of the opening sheet (Excel 期初, §5.6)
 export interface StockOpeningRow {

@@ -55,6 +55,18 @@ type ReceiptInput struct {
 	Note         string             `json:"note"`
 	PhotoIDs     []int64            `json:"photo_ids"`
 	Lines        []ReceiptLineInput `json:"lines"`
+	// paid on the spot (现结, 进货付款): from the drawer, by transfer or by
+	// the owner, all or part of it
+	Pay *ReceiptPay `json:"pay"`
+	// what a staff purchase bought (一并入库, §9.7): no supplier, no bill
+	StaffRequestID *int64 `json:"staff_request_id"`
+}
+
+// ReceiptPay is what was paid for a receipt when it came.
+type ReceiptPay struct {
+	Way    string `json:"way"`
+	Amount int64  `json:"amount"`
+	Ref    string `json:"ref"`
 }
 
 // StockDoc is a document of the store's stock: a receipt, an opening, a
@@ -92,6 +104,10 @@ type StockDoc struct {
 	Photos    []int64    `json:"photos,omitempty"`
 	// a receipt may be corrected until then
 	FixUntil *time.Time `json:"fix_until,omitempty"`
+	// what a staff purchase bought (一并入库); paid on the spot when it came
+	// (money moves not undone, costs only)
+	StaffRequestID *int64 `json:"staff_request_id,omitempty"`
+	Paid           *int64 `json:"paid,omitempty"`
 }
 
 type StockDocLine struct {
@@ -265,6 +281,17 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 	if len(in.PhotoIDs) > receiptPhotoMax {
 		return nil, ErrValidation("up to 3 photos")
 	}
+	if in.Pay != nil && in.Pay.Amount != 0 {
+		if fix != nil {
+			return nil, ErrValidation("a correction pays nothing: pay in the supplier's book")
+		}
+		if !mayPaySuppliers(u, branchID) {
+			return nil, errNoPurchasePerm
+		}
+	}
+	if in.StaffRequestID != nil && (in.SupplierID != nil || in.OrderID != nil || in.Pay != nil) {
+		return nil, ErrValidation("what a staff purchase bought has no supplier: the money is the purchase's")
+	}
 	mid, err := merchantOfBranch(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err
@@ -286,17 +313,17 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 		}
 		// the receipt corrected: still standing, within 7 days
 		var old struct {
-			seq            int
-			status         string
-			at             time.Time
-			sup, ord, jour *int64
-			total, fee     int64
+			seq                 int
+			status              string
+			at                  time.Time
+			sup, ord, jour, req *int64
+			total, fee          int64
 		}
 		if fix != nil {
 			var kind string
-			err := tx.QueryRow(ctx, `SELECT kind, seq, status, created_at, supplier_id, order_id, journal_id, total, fee FROM stock_docs
-				WHERE id=$1 AND branch_id=$2 FOR UPDATE`, *fix, branchID).
-				Scan(&kind, &old.seq, &old.status, &old.at, &old.sup, &old.ord, &old.jour, &old.total, &old.fee)
+			err := tx.QueryRow(ctx, `SELECT kind, seq, status, created_at, supplier_id, order_id, journal_id, staff_request_id, total, fee
+				FROM stock_docs WHERE id=$1 AND branch_id=$2 FOR UPDATE`, *fix, branchID).
+				Scan(&kind, &old.seq, &old.status, &old.at, &old.sup, &old.ord, &old.jour, &old.req, &old.total, &old.fee)
 			if isNoRows(err) || (err == nil && kind != "receive") {
 				return ErrNotFound
 			} else if err != nil {
@@ -311,6 +338,33 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			if in.OrderID == nil {
 				in.OrderID = old.ord
 			}
+			if in.StaffRequestID == nil && in.SupplierID == nil {
+				in.StaffRequestID = old.req
+			}
+		}
+		// what a staff purchase bought: the store's, approved, taken in once
+		if in.StaffRequestID != nil {
+			var kind, status, vendor string
+			var no int
+			var asker int64
+			err := tx.QueryRow(ctx, `SELECT kind, status, no, COALESCE(detail->'purchase'->>'vendor', ''), user_id FROM staff_requests
+				WHERE id=$1 AND branch_id=$2`, *in.StaffRequestID, branchID).Scan(&kind, &status, &no, &vendor, &asker)
+			// on the workbench only what one bought oneself
+			mine := u == nil || u.Entry != EntryWork || asker == u.ID
+			if isNoRows(err) || err == nil && (kind != "purchase" || status != "approved" || !mine) {
+				return ErrValidation("no such purchase approved")
+			} else if err != nil {
+				return err
+			}
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_docs WHERE staff_request_id=$1 AND status='posted'
+				AND id IS DISTINCT FROM $2)`, *in.StaffRequestID, fix).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return Err(http.StatusConflict, "PURCHASE_TAKEN_IN", "what this purchase bought was taken in already")
+			}
+			in.SupplierName = strings.TrimSpace(requestNo("purchase", no) + " " + vendor)
 		}
 		// the order it is against: its supplier, its lines
 		lines := map[int64]orderLine{}
@@ -347,6 +401,8 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				return err
 			}
 			in.SupplierName = s.Name
+		} else if in.Pay != nil && in.Pay.Amount != 0 {
+			return ErrValidation("pick the supplier that was paid")
 		}
 		dl := make([]docLine, len(in.Lines))
 		for i, x := range in.Lines {
@@ -455,6 +511,24 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				total += l.amt
 			}
 			if err := billReceipt(ctx, tx, branchID, docID, *in.SupplierID, no, total+in.Fee, actor); err != nil {
+				return err
+			}
+			// paid when it came: the bill first, then the money (KC15)
+			if in.Pay != nil && in.Pay.Amount > 0 {
+				var pk *string
+				if key != nil {
+					k := *key + ":pay"
+					pk = &k
+				}
+				doc := docID
+				if _, err := supplierMoveTx(ctx, tx, u, branchID, SupplierMoveInput{SupplierID: *in.SupplierID, Kind: "pay",
+					Amount: in.Pay.Amount, Way: in.Pay.Way, Ref: in.Pay.Ref, Docs: []int64{docID}}, &doc, pk, actor); err != nil {
+					return err
+				}
+			}
+		}
+		if in.StaffRequestID != nil {
+			if _, err := tx.Exec(ctx, `UPDATE stock_docs SET staff_request_id=$2 WHERE id=$1`, docID, *in.StaffRequestID); err != nil {
 				return err
 			}
 		}
@@ -647,7 +721,8 @@ func (a *App) StockDocs(ctx context.Context, u *User, branchID int64, kind strin
 func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind string, status []string, limit int, costs bool) ([]StockDoc, error) {
 	rows, err := q.Query(ctx, `SELECT d.id, d.kind, d.seq, d.status, d.supplier_name, d.note, d.total, COALESCE(u.display_name, ''), d.created_at,
 		d.voided_at, d.supplier_id, COALESCE(s.market, false), d.order_id, COALESCE(o.seq, 0), d.corrects, COALESCE(c.seq, 0),
-		COALESCE((SELECT x.seq FROM stock_docs x WHERE x.corrects = d.id), 0), d.fee, to_char(d.deliver_on, 'YYYY-MM-DD'), d.sent_at
+		COALESCE((SELECT x.seq FROM stock_docs x WHERE x.corrects = d.id), 0), d.fee, to_char(d.deliver_on, 'YYYY-MM-DD'), d.sent_at,
+		d.staff_request_id, (SELECT COALESCE(sum(m.amount), 0) FROM supplier_moves m WHERE m.doc_id = d.id AND m.kind = 'pay' AND m.undone_at IS NULL)
 		FROM stock_docs d LEFT JOIN users u ON u.id = d.created_by LEFT JOIN suppliers s ON s.id = d.supplier_id
 		LEFT JOIN stock_docs o ON o.id = d.order_id LEFT JOIN stock_docs c ON c.id = d.corrects
 		WHERE d.branch_id=$1 AND ($2::bigint IS NULL OR d.id=$2) AND ($3 = '' OR d.kind=$3) AND ($4::text[] IS NULL OR d.status = ANY($4))
@@ -660,9 +735,10 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StockDoc, error) {
 		d := StockDoc{Lines: []StockDocLine{}}
 		var seq, oseq, cseq, fixedSeq int
-		var total, fee int64
+		var total, fee, paid int64
 		if err := r.Scan(&d.ID, &d.Kind, &seq, &d.Status, &d.SupplierName, &d.Note, &total, &d.By, &d.CreatedAt, &d.VoidedAt,
-			&d.SupplierID, &d.Market, &d.OrderID, &oseq, &d.Corrects, &cseq, &fixedSeq, &fee, &d.DeliverOn, &d.SentAt); err != nil {
+			&d.SupplierID, &d.Market, &d.OrderID, &oseq, &d.Corrects, &cseq, &fixedSeq, &fee, &d.DeliverOn, &d.SentAt,
+			&d.StaffRequestID, &paid); err != nil {
 			return d, err
 		}
 		d.No = docNo(d.Kind, seq)
@@ -688,6 +764,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 			d.Total = &total
 			if d.Kind == "receive" {
 				d.Fee = &fee
+				d.Paid = &paid
 			}
 		}
 		return d, nil

@@ -214,6 +214,8 @@ await due.locator(`${tid('due-amount')}:has-text("812")`).waitFor()
 await due.locator('[data-act=book]').click()
 const bk = owner.locator(tid('supplier-book'))
 await bk.waitFor()
+// the sheet opens at once and fills in when the book is read
+await bk.locator(tid('book-due')).waitFor()
 expect(await bk.locator(tid('book-entry')).count(), 5, 'bill, reversal, bill, return, bill')
 expect(await bk.locator(`${tid('book-entry')}[data-kind=supplier_reverse]`).count(), 1, 'one reversal')
 await shot(owner, 'kb06-book')
