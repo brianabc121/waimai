@@ -576,3 +576,72 @@ func TestAssistantMemoryPeople(t *testing.T) {
 		t.Fatalf("the store's page says the platform turned it off: %v", s)
 	}
 }
+
+// "忘掉我的信息" forgets what an inquiry said before it even when the
+// inquiry has not been read for memories yet: the reading queued when the
+// staff tapped 完成 runs after the ask and writes nothing. It used to keep
+// the inquiry's line, because only a reading that started before the ask
+// was stopped.
+func TestAssistantForgetBeforeReading(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	watchSends(t)
+	assistOn(t, adminClient(t), nil)
+	cashier := login(t, f.cashier)
+	cust := verifiedCustomer(t)
+	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
+	bIM, cIM := fmt.Sprintf("b_%d", f.branchID), fmt.Sprintf("c_%d", custID)
+	say := func(text, id string) *assistCaseRow {
+		t.Helper()
+		if why := talk(t, cIM, bIM, text, "", id); why != "" {
+			t.Fatal(why)
+		}
+		memoryDue(t)
+		return caseOf(t, "store", threadOf(t, f.branchID, custID))
+	}
+	reading := func(caseID int64) {
+		t.Helper()
+		if _, err := a.DB.Exec(ctx, `INSERT INTO jobs (kind, payload) VALUES ('assist_memory', $1)`, fmt.Sprintf(`{"case":%d}`, caseID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c := say("我不要香菜", "fb-1")
+	if ms := memoriesOf(t, f.branchID, custID); !memoryHas(ms, "diet", "不要香菜", "active") {
+		t.Fatalf("remembered: %+v", ms)
+	}
+	// the customer asks (我的 → 隐私) while a reading of the inquiry is queued
+	reading(c.id)
+	if err := a.ForgetMyMemory(ctx, custID, 0, f.branchID); err != nil {
+		t.Fatal(err)
+	}
+	memoryDue(t)
+	if ms := memoriesOf(t, f.branchID, custID); len(ms) != 0 {
+		t.Fatalf("the inquiry before the ask stays forgotten: %+v", ms)
+	}
+	// the staff finish it later: still nothing comes back
+	if c = caseOf(t, "store", c.thread); c.status != "answered" && c.status != "done" {
+		cashier.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/assist-cases/%d", f.branchID, c.id), map[string]string{"do": "done"})
+	}
+	reading(c.id)
+	memoryDue(t)
+	if ms := memoriesOf(t, f.branchID, custID); len(ms) != 0 {
+		t.Fatalf("finished after the ask, still forgotten: %+v", ms)
+	}
+
+	// a new inquiry after the ask is remembered as before
+	if _, err := a.DB.Exec(ctx, `UPDATE assist_cases SET started_at = started_at - interval '1 day' WHERE id=$1`, c.id); err != nil {
+		t.Fatal(err)
+	}
+	c2 := say("我不吃辣", "fb-2")
+	if c2.id == c.id {
+		t.Fatal("a new inquiry")
+	}
+	if c2.status != "answered" && c2.status != "done" {
+		cashier.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/assist-cases/%d", f.branchID, c2.id), map[string]string{"do": "done"})
+	}
+	memoryDue(t)
+	if ms := memoriesOf(t, f.branchID, custID); !memoryHas(ms, "diet", "不吃辣", "active") || memoryHas(ms, "diet", "不要香菜", "") {
+		t.Fatalf("what is said after the ask is remembered, and only that: %+v", ms)
+	}
+}
