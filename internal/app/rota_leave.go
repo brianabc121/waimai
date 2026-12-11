@@ -171,19 +171,20 @@ func applyLeaveShifts(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 	if err := makeWeeksFor(ctx, tx, b.id, b.loc, mustDay(b, l.first), mustDay(b, l.last), &by.ID); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT id, to_char(day, 'YYYY-MM-DD'), start_min, end_min FROM rota_shifts
+	rows, err := tx.Query(ctx, `SELECT id, to_char(day, 'YYYY-MM-DD'), start_min, end_min, starts_at, ends_at FROM rota_shifts
 		WHERE branch_id=$1 AND user_id=$2 AND starts_at < $4 AND ends_at > $3 FOR UPDATE`, b.id, r.userID, l.starts, l.ends)
 	if err != nil {
 		return err
 	}
 	type sh struct {
-		id         int64
-		day        string
-		start, end int
+		id           int64
+		day          string
+		start, end   int
+		starts, ends time.Time
 	}
 	shifts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sh, error) {
 		var s sh
-		return s, row.Scan(&s.id, &s.day, &s.start, &s.end)
+		return s, row.Scan(&s.id, &s.day, &s.start, &s.end, &s.starts, &s.ends)
 	})
 	if err != nil {
 		return err
@@ -214,6 +215,11 @@ func applyLeaveShifts(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 			}
 			if !people.has(who.key()) {
 				return ErrValidation("a shift is given to someone on the staff")
+			}
+			// as at a swap: not to someone with another shift or on leave
+			// then; the approver picks someone else (codex review 08d6ec0 M12)
+			if err := freeFor(ctx, tx, who.user, s.starts, s.ends, s.id); err != nil {
+				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET user_id=$4, from_user_id=$2, leave_request_id=$3, source='leave'
 				WHERE id=$1`, s.id, r.userID, r.id, who.user); err != nil {

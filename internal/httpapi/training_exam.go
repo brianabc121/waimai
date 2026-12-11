@@ -196,7 +196,7 @@ func (h trainingHandlers) examAnswers(c *gin.Context) {
 
 func (h trainingHandlers) submitExam(c *gin.Context) {
 	if id, ok := idParam(c, "id"); ok {
-		out, err := h.s.App.SubmitExam(c, currentUser(c), id, c.Query("lang"))
+		out, err := h.s.App.SubmitExam(c, currentUser(c), id, c.Query("lang"), c.Query("device"))
 		reply(c, out, err)
 	}
 }

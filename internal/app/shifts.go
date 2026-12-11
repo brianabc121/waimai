@@ -569,8 +569,19 @@ func editShiftTx(ctx context.Context, tx pgx.Tx, branchID, shiftID int64, in Shi
 		var start time.Time
 		var end *time.Time
 		var voided bool
-		err := tx.QueryRow(ctx, `SELECT user_id, started_at, ended_at, voided FROM staff_shifts
-			WHERE id=$1 AND branch_id=$2 FOR UPDATE`, shiftID, branchID).Scan(&userID, &start, &end, &voided)
+		// Serialise changes to one person's shifts, as adding one does: two
+		// edits at once can't each miss the other's new times.
+		err := tx.QueryRow(ctx, `SELECT user_id FROM staff_shifts WHERE id=$1 AND branch_id=$2`, shiftID, branchID).Scan(&userID)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id=$1 FOR UPDATE`, userID); err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `SELECT started_at, ended_at, voided FROM staff_shifts
+			WHERE id=$1 AND branch_id=$2 AND user_id=$3 FOR UPDATE`, shiftID, branchID, userID).Scan(&start, &end, &voided)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
