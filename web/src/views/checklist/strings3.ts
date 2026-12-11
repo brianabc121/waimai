@@ -116,4 +116,22 @@ extend({
   'dk.how.off': ['这份手册已停用，员工看不到', 'This manual is switched off: staff do not see it'],
   'dk.how.some': ['这份手册不是人人能看，只有手册里设了能看的人才看得到', 'Not everyone may read this manual: only those it is for see it here'],
   'dk.how.gone': ['手册已删除', 'The manual was deleted'],
+
+  // a count sheet or goods in, with inventory (docs/INVENTORY_DESIGN.md §27.7)
+  'dk.m.count': ['盘点表', 'Count sheet'],
+  'dk.m.receive': ['收货', 'Goods in'],
+  'dk.stock.sheet': ['盘点表', 'Count sheet'],
+  'dk.stock.any': ['任意一张盘点表', 'Any count sheet'],
+  'dk.stock.sheet_ph': ['盘点表的名字，比如“收档”', 'The count sheet\'s name, e.g. "Closing"'],
+  'dk.stock.count_hint': ['员工点开就去盘这张表，交了自动打勾；每家店按名字找自己的盘点表，没有这个名字的就哪张都算', 'Staff tap it to count this sheet, and it ticks itself once the count is handed in; each store finds its own sheet by this name, and where there is none any count will do'],
+  'dk.stock.receive_hint': ['店里收了货（后台“收货入库”或工作台“收货”）就自动打勾', 'It ticks itself once the store takes goods in (Goods in, in the back office or on the workbench)'],
+  'dk.stock.off_hint': ['没打开库存的店，这一项就是打勾', 'In a store that has not turned inventory on, it is a tick'],
+  'dk.stock.need_daily': ['做这一项的人要有“库存日常”权限（在员工页勾上）', 'Whoever does it needs daily stock work (ticked on the staff page)'],
+  'dk.w.count_sub': ['盘点：{name} · 交了自动打勾', 'Count: {name} · ticks itself once handed in'],
+  'dk.w.receive_sub': ['收了货自动打勾', 'Ticks itself once goods are taken in'],
+  'dk.w.go_count': ['去盘点', 'Count'],
+  'dk.w.go_receive': ['去收货', 'Take in'],
+  'dk.w.stock_done': ['已经交了，打勾', 'Done already: tick it'],
+  'dk.w.no_daily': ['你还没有“库存日常”权限，请店长在员工页勾上', 'You do not have daily stock work yet: ask the manager to tick it on the staff page'],
+  'dk.e.STOCK_FIRST': ['还没看到交上的盘点单或收货，先去做', 'No count handed in or goods taken in yet: do it first'],
 })

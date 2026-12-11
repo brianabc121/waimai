@@ -56,6 +56,8 @@ watch(tab, (v, old) => { if (v === 'learn' || old === 'learn') router.replace({ 
 const rqOpen = ref<number | null>(Number(route.query.request) || null)
 // a push about the rota opens its week (§6.2)
 const roWeek = ref<string | null>(typeof route.query.rota === 'string' ? route.query.rota : null)
+// a checklist item opens 库存 to count a sheet or take goods in (docs/INVENTORY_DESIGN.md §27.7)
+const stockOpen = ref<string | null>(typeof route.query.stock === 'string' ? route.query.stock : null)
 const rqTodo = ref(0)
 onMounted(async () => {
   if (!session.branchId || role.value?.role === 'owner') return
@@ -77,7 +79,10 @@ watch(() => route.query, q => {
     tab.value = 'checklist'; ckRun.value = Number(q.run) || null; ckMark.value = Number(q.mark) || null
     ckScan.value = typeof q.scan === 'string' ? q.scan : null
   }
-  if (q.tab === 'me') { tab.value = 'me'; rqOpen.value = Number(q.request) || null; roWeek.value = typeof q.rota === 'string' ? q.rota : null }
+  if (q.tab === 'me') {
+    tab.value = 'me'; rqOpen.value = Number(q.request) || null; roWeek.value = typeof q.rota === 'string' ? q.rota : null
+    stockOpen.value = typeof q.stock === 'string' ? q.stock : null
+  }
   else if (q.tab === 'learn') tab.value = 'learn'
 })
 function onCk(n: number, late: number, next: string | null) { ck.left = n; ck.late = late; ck.next = next }
@@ -177,7 +182,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
       <WorkRequests v-if="!isOwner" :open-id="rqOpen" />
-      <WorkStock v-if="role?.stock_daily" />
+      <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
       <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
       <button class="btn block" @click="out">{{ t('sign_out') }}</button>
@@ -215,7 +220,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <WorkRequests v-if="!isOwner" :open-id="rqOpen" @count="rqTodo = $event" />
         <WorkRota :open-week="roWeek" />
-        <WorkStock v-if="role?.stock_daily" />
+        <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
           <div v-if="ids.length" class="row between"><span class="muted">{{ t('wk.identity') }}</span><b>{{ t('wk.id.' + identity + '_long') }}</b></div>

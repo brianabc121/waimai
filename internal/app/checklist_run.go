@@ -520,6 +520,9 @@ type CkMark struct {
 	// How: the training manual hung on the item ("怎么做", §5.4), on the
 	// workbench where the person may read it
 	How *CkHow `json:"how,omitempty"`
+	// Stock: a count or goods-in item's sheet and the document that ticked
+	// it (docs/INVENTORY_DESIGN.md §27.7)
+	Stock *CkStock `json:"stock,omitempty"`
 
 	manualID, manualStep *int64
 }
@@ -678,18 +681,32 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			ARRAY(SELECT f.id FROM checklist_refs f WHERE f.item_id = m.item_id ORDER BY f.sort, f.id),
 			m.unit, m.low, m.high, m.fixes, m.retest_min, m.skippable, m.skip_reasons, m.value, m.ok, m.abnormal, m.fix,
 			m.retest_of, m.redo_of, m.review, COALESCE(v.display_name, ''), m.review_at, m.review_note, m.flags, m.offline,
-			i.manual_id, i.manual_step
-		FROM checklist_marks m LEFT JOIN checklist_items i ON i.id = m.item_id LEFT JOIN users u ON u.id = m.done_by
-			LEFT JOIN users v ON v.id = m.review_by
+			i.manual_id, i.manual_step, COALESCE(i.count_sheet, ''),
+			CASE WHEN m.method IN ('count', 'receive') THEN COALESCE((SELECT st.enabled FROM inventory_settings st
+				WHERE st.branch_id = r.branch_id), false) ELSE false END,
+			CASE WHEN m.method = 'count' AND COALESCE(i.count_sheet, '') <> '' THEN (SELECT cs.id FROM count_sheets cs
+				WHERE cs.branch_id = r.branch_id AND cs.name = i.count_sheet AND NOT cs.archived ORDER BY cs.id LIMIT 1) END,
+			m.stock_doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0)
+		FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id LEFT JOIN checklist_items i ON i.id = m.item_id
+			LEFT JOIN users u ON u.id = m.done_by LEFT JOIN users v ON v.id = m.review_by LEFT JOIN stock_docs d ON d.id = m.stock_doc_id
 		WHERE m.run_id = ANY($1) ORDER BY m.run_id, m.sort, m.id`, []any{ids}, func(row pgx.Rows) error {
 		var runID int64
 		var m CkMark
+		var st CkStock
+		var docKind string
+		var docSeq int
 		if err := row.Scan(&runID, &m.ID, &m.ItemID, &m.Name, &m.Note, &m.Method, &m.MinPhotos, &m.MaxPhotos, &m.Album, &m.Selfie,
 			&m.AtTime, &m.DueAt, &m.Status, &m.DoneBy, &m.DoneByName, &m.DoneAt, &m.LateMin, &m.Text, &m.Distance, &m.Via,
 			&m.Photos, &m.Purged, &m.Refs, &m.Unit, &m.Low, &m.High, &m.Fixes, &m.RetestMin, &m.Skippable, &m.SkipReasons,
 			&m.Value, &m.OK, &m.Abnormal, &m.Fix, &m.RetestOf, &m.RedoOf, &m.Review, &m.ReviewBy, &m.ReviewAt, &m.ReviewNote,
-			&m.Flags, &m.Offline, &m.manualID, &m.manualStep); err != nil {
+			&m.Flags, &m.Offline, &m.manualID, &m.manualStep, &st.Sheet, &st.On, &st.SheetID, &st.DocID, &docKind, &docSeq); err != nil {
 			return err
+		}
+		if ckStockMethod(m.Method) {
+			if st.DocID != nil {
+				st.DocNo = docNo(docKind, docSeq)
+			}
+			m.Stock = &st
 		}
 		r := byID[runID]
 		m.State = markState(now, &m, r.StartsAt)
@@ -1153,6 +1170,7 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 		}
 		var value *float64
 		var answer *bool
+		var stockDoc *int64
 		abnormal := false
 		switch m.method {
 		case "text":
@@ -1177,6 +1195,16 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 		case "scan":
 			if !in.scanned {
 				return ErrValidation("scan the code where it is done")
+			}
+		case "count", "receive":
+			// done by the count handed in or the goods taken in since the
+			// time started; a store without inventory ticks it
+			on, docID, no, err := ckStockDoc(ctx, tx, m)
+			if err != nil {
+				return err
+			}
+			if on {
+				stockDoc, in.Text = &docID, no
 			}
 		default:
 			return ErrValidation("this item cannot be done here yet")
@@ -1204,6 +1232,11 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 			distance_m=$6, via=$7, value=$8, ok=$9, abnormal=$10, fix=$11, offline=$12 WHERE id=$1`, markID, u.ID, when,
 			lateMinutes(when, m.due), in.Text, dist, in.Via, value, answer, abnormal, fix, in.Offline); err != nil {
 			return err
+		}
+		if stockDoc != nil {
+			if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET stock_doc_id=$2 WHERE id=$1`, markID, *stockDoc); err != nil {
+				return err
+			}
 		}
 		if err := flagMark(ctx, tx, m, markID, u.ID, in, dist, value, when); err != nil {
 			return err
@@ -1295,7 +1328,8 @@ func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now 
 			status = "redo"
 		}
 		if _, err := tx.Exec(ctx, `UPDATE checklist_marks SET status=$2, done_by=NULL, done_at=NULL, late_min=0, text='',
-			distance_m=NULL, via='', value=NULL, ok=NULL, abnormal=false, fix='', flags='{}', offline=false WHERE id=$1`, markID, status); err != nil {
+			distance_m=NULL, via='', value=NULL, ok=NULL, abnormal=false, fix='', flags='{}', offline=false, stock_doc_id=NULL
+			WHERE id=$1`, markID, status); err != nil {
 			return err
 		}
 		if err := settleRun(ctx, tx, m.runID); err != nil {
