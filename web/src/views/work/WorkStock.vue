@@ -5,12 +5,15 @@
 // counting the count sheets that are the person's (§10, blind as set), and
 // writing off (报损, §11: the person's own latest, with why one was sent
 // back). It shows to whoever may do the store's 库存日常 there, once stock is on.
+// The purchase orders waiting for goods come first (§9.3): 收货 takes one
+// in line by line at the order's prices, which the workbench never sees.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { get, post } from '../../api'
 import { t, whenText } from '../../i18n'
 import { currentRole, session } from '../../session'
 import { bookText, reasonName, stockError, wasteWhat, type CountSheet, type StockCount, type StockDoc, type StockOverview, type Waste } from '../../stock'
 import ReceiveForm from '../stock/ReceiveForm.vue'
+import { docSupplier, leftOf } from '../../stockBuy'
 import CountRun from '../stock/CountRun.vue'
 import WasteForm from '../stock/WasteForm.vue'
 
@@ -33,11 +36,14 @@ const sheets = ref<CountSheet[]>([])
 const running = ref(0)
 const wastes = ref<Waste[]>([])
 const wasting = ref(false)
+const orders = ref<StockDoc[]>([])
+const order = ref<StockDoc | null>(null)
 async function load() {
   try {
-    const [o, r, s, w] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`),
-      get<{ sheets: CountSheet[] }>(`${base}/stock/count-sheets`), get<{ wastes: Waste[] }>(`${base}/stock/wastes`)])
-    ov.value = o; docs.value = r.docs.slice(0, 5); sheets.value = s.sheets; wastes.value = w.wastes.slice(0, 5); error.value = ''
+    const [o, r, s, w, po] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`),
+      get<{ sheets: CountSheet[] }>(`${base}/stock/count-sheets`), get<{ wastes: Waste[] }>(`${base}/stock/wastes`),
+      get<{ docs: StockDoc[] }>(`${base}/stock/orders`)])
+    ov.value = o; docs.value = r.docs.slice(0, 5); sheets.value = s.sheets; wastes.value = w.wastes.slice(0, 5); orders.value = po.docs; error.value = ''
   } catch (e) { error.value = stockError(e) }
 }
 async function wasted(w: Waste) {
@@ -80,7 +86,8 @@ const found = computed(() => {
     .sort((a, b) => rank(a.level?.status) - rank(b.level?.status) || a.name.localeCompare(b.name))
 })
 const shown = computed(() => found.value.slice(0, SHOW))
-async function received(d: StockDoc) { receiving.value = false; notice.value = t('kc.rc.posted', { no: d.no }); await load() }
+async function received(d: StockDoc) { receiving.value = false; order.value = null; notice.value = t('kc.rc.posted', { no: d.no }); await load() }
+const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
 </script>
 
 <template>
@@ -95,6 +102,14 @@ async function received(d: StockDoc) { receiving.value = false; notice.value = t
     <div v-if="error" class="banner bad small">{{ error }}</div>
     <div v-if="notice" class="banner ok small" data-testid="work-stock-notice">{{ notice }}</div>
     <template v-if="ov">
+      <template v-if="orders.length">
+        <b class="small recent">{{ t('kc.b.o.waiting') }}</b>
+        <div v-for="d in orders" :key="d.id" class="row between line" :data-doc="d.no" data-testid="work-order">
+          <span><span class="code">{{ d.no }}</span> {{ docSupplier(d) }}
+            <span class="muted small">{{ t('kc.b.o.line_n', { n: leftN(d) }) }}<span v-if="d.deliver_on"> · {{ d.deliver_on.slice(5) }}</span></span></span>
+          <button class="btn small primary" data-act="receive" @click="order = d; notice = ''">{{ t('kc.b.o.receive') }}</button>
+        </div>
+      </template>
       <b class="small recent">{{ t('kc.wk.count') }}</b>
       <div v-for="s in sheets" :key="s.id" class="row between line" :data-sheet="s.name">
         <span>{{ s.name }} <span class="muted small">{{ t('kc.ct.items_n', { n: s.items }) }}</span></span>
@@ -129,7 +144,8 @@ async function received(d: StockDoc) { receiving.value = false; notice.value = t
         </div>
       </template>
     </template>
-    <ReceiveForm v-if="receiving && ov" :overview="ov" :base="base" :cur="cur" @close="receiving = false" @done="received" />
+    <ReceiveForm v-if="(receiving || order) && ov" :overview="ov" :base="base" :cur="cur" work :order="order"
+      @close="receiving = false; order = null" @done="received" />
     <CountRun v-if="running" :base="base" :id="running" @close="running = 0; load()" @done="counted" />
     <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work @close="wasting = false" @done="wasted" />
   </div>

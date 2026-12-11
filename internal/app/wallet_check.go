@@ -282,6 +282,11 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 		return nil, err
 	}
 	bad = append(bad, more...)
+	// what the stores owe their suppliers (W37–W40)
+	if more, err = checkSupplierBooks(ctx, a.DB); err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
 	more, err = checkWalletDays(ctx, a.DB)
 	return append(bad, more...), err
 }

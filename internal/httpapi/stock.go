@@ -103,6 +103,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(w+"/stock/wastes/preview", s.workStock(s.previewWaste))
 	auth.POST(w+"/stock/wastes", s.workStock(s.createWaste))
 	auth.POST(w+"/stock/wastes/:id/drop", s.workStock(s.wasteAct("drop")))
+	s.purchaseRoutes(auth, b, w)
 }
 
 // ---- waste (§11) ----

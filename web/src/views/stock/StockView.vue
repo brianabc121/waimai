@@ -4,7 +4,7 @@
 // settings. Amounts show only to who may see costs (inventory.cost).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { del, get, post, put } from '../../api'
+import { blob, del, get, post, put } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
@@ -17,10 +17,12 @@ import CountReview from './CountReview.vue'
 import CountSheetForm from './CountSheetForm.vue'
 import WasteForm from './WasteForm.vue'
 import WastePanel from './WastePanel.vue'
+import BuyPanel from './BuyPanel.vue'
+import { docSupplier, pctUp } from '../../stockBuy'
 import '../../officeStrings'
 import '../../stockForce'
 
-const props = defineProps<{ tab?: 'home' | 'receive' | 'count' | 'waste' | 'moves' | 'settings' }>()
+const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'moves' | 'settings' }>()
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
@@ -28,7 +30,8 @@ const route = useRoute()
 const router = useRouter()
 const tab = computed(() => props.tab ?? 'home')
 const manage = computed(() => can('inventory.manage'))
-const TABS = ['home', 'receive', 'count', 'waste', 'moves', 'settings'] as const
+// 进货 (§9) for who may buy
+const TABS = computed(() => ['home', 'receive', ...(can('inventory.purchase') ? ['buy'] : []), 'count', 'waste', 'moves', 'settings'])
 const go = (x: string) => router.push(x === 'home' ? '/merchant/stock' : '/merchant/stock/' + x)
 
 const ov = ref<StockOverview | null>(null)
@@ -50,6 +53,7 @@ watch(tab, async () => {
     if (s) { if (s.open) running.value = s.open.id; else await startCount(s) }
   }
   if (tab.value === 'receive' && route.query.new) receiving.value = true
+  if (tab.value === 'receive') void loadWaiting()
   if (sheet || route.query.new) void router.replace({ query: {} })
 }, { immediate: true })
 
@@ -111,8 +115,30 @@ async function undo(d: StockDoc) {
     await Promise.all([load(), loadDocs()])
   } catch (e) { error.value = stockError(e) }
 }
-async function received(d: StockDoc) { receiving.value = false; notice.value = t('kc.rc.posted', { no: d.no }); await Promise.all([loadDocs(), load()]) }
-const show = (d: StockDoc) => { open.value = open.value?.id === d.id ? null : d }
+async function received(d: StockDoc) {
+  const fixed = fixing.value
+  receiving.value = false; receiveOrder.value = null; fixing.value = null
+  notice.value = fixed ? t('kc.b.r.fixed', { no: fixed.no, new: d.no }) : t('kc.rc.posted', { no: d.no })
+  await Promise.all([loadDocs(), load(), loadWaiting(), bpanel.value?.load()])
+}
+const pics = ref<Record<number, string>>({})
+async function show(d: StockDoc) {
+  open.value = open.value?.id === d.id ? null : d
+  for (const id of open.value?.photos ?? []) {
+    if (!pics.value[id]) try { pics.value[id] = await blob(`${base}/stock/photos/${id}`) } catch { /* gone */ }
+  }
+}
+
+// ---- buying (§9): orders waiting for goods, receipts against them, corrections ----
+const waiting = ref<StockDoc[]>([])
+const receiveOrder = ref<StockDoc | null>(null)
+const fixing = ref<StockDoc | null>(null)
+const bpanel = ref<InstanceType<typeof BuyPanel> | null>(null)
+async function loadWaiting() {
+  // (awaited first: the first call comes before the setup is done)
+  try { const r = await get<{ docs: StockDoc[] }>(`${base}/stock/orders?open=1`); waiting.value = r.docs } catch { /* none */ }
+}
+const canFix = (d: StockDoc) => manage.value && d.status === 'posted' && !!d.fix_until && new Date(d.fix_until).getTime() > Date.now()
 
 // ---- counts (§10): the sheets, the counts, counting and checking ----
 const sheets = ref<CountSheet[]>([])
@@ -191,6 +217,8 @@ const set = ref<InventorySettings>({ enabled: false, left_hint: 5, takeout_extra
 const countAmount = ref('')
 // a write-off over this waits for a manager (§11), in the store's money
 const wasteApprove = ref('')
+// a price this % above the last is marked (§9.3)
+const priceAlert = ref<number>(10)
 // what every takeout order takes once (a bag, a set of cutlery), §5.4
 const extras = ref<{ stock_item_id: number; qty: string }[]>([])
 watch(() => ov.value?.settings, s => {
@@ -198,6 +226,7 @@ watch(() => ov.value?.settings, s => {
   set.value = { ...s }
   countAmount.value = s.count_amount != null ? String(s.count_amount / 100) : ''
   wasteApprove.value = s.waste_approve != null ? String(s.waste_approve / 100) : ''
+  priceAlert.value = s.price_alert ?? 10
   extras.value = (s.takeout_extras ?? []).map(x => ({ stock_item_id: x.stock_item_id, qty: qtyNum(x.qty) }))
 }, { immediate: true })
 const extraPicks = computed(() => (ov.value?.items ?? []).filter(x => !x.for_item))
@@ -205,7 +234,7 @@ const unitOf = (id: number) => ov.value?.items.find(x => x.id === id)?.unit ?? '
 async function saveSettings() {
   const body = { ...set.value, takeout_extras: extras.value.filter(x => x.stock_item_id && Number(x.qty) > 0)
     .map(x => ({ stock_item_id: x.stock_item_id, qty: toMilli(x.qty) })), count_amount: toMinor(countAmount.value),
-    waste_approve: toMinor(wasteApprove.value) }
+    waste_approve: toMinor(wasteApprove.value), price_alert: Number(priceAlert.value) || 0 }
   try { await put(`${base}/stock/settings`, body); notice.value = t('kc.set.saved'); await load() } catch (e) { error.value = stockError(e) }
 }
 const newCat = ref('')
@@ -228,9 +257,9 @@ async function drop(kind: 'categories' | 'places', id: number) {
   <div class="ox warm">
     <div class="page ox-page stockpage" data-testid="stock-page" :data-tab="tab">
       <div class="ox-head">
-        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ t('kc.sub') }}</p></div>
+        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'buy' ? t('kc.b.sub') : t('kc.sub') }}</p></div>
         <div class="ox-acts">
-          <button v-if="tab === 'receive' || tab === 'home'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
+          <button v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
           <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
           <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
           <button v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; notice = ''">＋ {{ t('kc.ws.new') }}</button>
@@ -306,23 +335,46 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
       <!-- goods in -->
       <template v-else-if="tab === 'receive'">
+        <section v-if="waiting.length" class="ox-panel waiting" data-testid="stock-waiting">
+          <div class="ox-panel-h"><h2>{{ t('kc.b.o.waiting') }} <span class="n">{{ waiting.length }}</span></h2></div>
+          <div v-for="d in waiting" :key="d.id" class="row between oprow" :data-doc="d.no">
+            <span><span class="ox-code">{{ d.no }}</span> <b>{{ docSupplier(d) }}</b>
+              <span class="small muted"> · {{ t('kc.b.o.line_n', { n: d.lines.length }) }}<span v-if="d.deliver_on"> · {{ t('kc.b.o.deliver') }} {{ d.deliver_on.slice(5) }}</span></span>
+              <span class="ox-pill" :class="d.status === 'partial' ? 'warn' : 'info'"> {{ t('kc.b.o.st.' + d.status) }}</span></span>
+            <button class="btn small primary" data-act="receive" @click="receiveOrder = d; notice = ''">{{ t('kc.b.o.receive') }}</button>
+          </div>
+        </section>
         <div class="ox-scroll">
           <table class="data" data-testid="stock-receipts">
             <thead><tr><th>{{ t('kc.col.ref') }}</th><th>{{ t('kc.col.time') }}</th><th>{{ t('kc.rc.supplier') }}</th><th class="right">{{ t('kc.rc.amount') }}</th><th>{{ t('kc.col.by') }}</th></tr></thead>
             <tbody>
               <template v-for="d in docs" :key="d.id">
-                <tr class="click" :data-doc="d.no" @click="show(d)">
-                  <td><span class="ox-code">{{ d.no }}</span> <span class="small muted">{{ t('kc.rc.lines', { n: d.lines.length }) }}</span></td>
+                <tr class="click" :data-doc="d.no" :data-status="d.status" @click="show(d)">
+                  <td><span class="ox-code">{{ d.no }}</span> <span class="small muted">{{ t('kc.rc.lines', { n: d.lines.length }) }}</span>
+                    <span v-if="d.corrected_no" class="ox-pill bad" data-testid="receipt-corrected">{{ t('kc.b.r.corrected', { no: d.corrected_no }) }}</span>
+                    <span v-if="d.corrects_no" class="ox-pill info">{{ t('kc.b.r.corrects', { no: d.corrects_no }) }}</span>
+                    <span v-if="d.lines.some(l => l.price_up)" class="ox-pill warn" data-testid="receipt-up">{{ t('kc.b.r.up', { pct: pctUp(Math.max(...d.lines.map(l => l.price_up ?? 0))) }) }}</span></td>
                   <td :data-label="t('kc.col.time')">{{ whenText(d.created_at) }}</td>
-                  <td :data-label="t('kc.rc.supplier')">{{ d.supplier_name || '—' }}</td>
+                  <td :data-label="t('kc.rc.supplier')">{{ docSupplier(d) }}
+                    <div v-if="d.order_no" class="small muted">{{ t('kc.b.r.from_order', { no: d.order_no }) }}</div></td>
                   <td class="right ox-money" :data-label="t('kc.rc.amount')">{{ d.total != null ? money(d.total, cur) : '—' }}</td>
                   <td :data-label="t('kc.col.by')">{{ d.by }}</td>
                 </tr>
                 <tr v-if="open?.id === d.id" class="lines"><td colspan="5">
-                  <div v-for="(l, i) in open.lines" :key="i" class="row between small">
-                    <span>{{ l.name }}</span><span>{{ qtyText(l.unit_qty, l.unit_name) }}<span v-if="l.unit_name !== l.unit" class="muted"> = {{ qtyText(l.qty, l.unit) }}</span></span>
+                  <div v-for="(l, i) in open.lines" :key="i" class="row between small" data-testid="receipt-line" :data-stock="l.name">
+                    <span>{{ l.name }}
+                      <span v-if="l.sub_for_name" class="ox-pill info">{{ t('kc.b.r.sub_for', { name: l.sub_for_name }) }}</span>
+                      <span v-if="l.rejected" class="ox-pill bad">{{ t('kc.b.r.rejected') }} {{ qtyText(l.rejected, l.unit) }}</span>
+                      <span v-if="l.price_up" class="ox-pill warn">{{ t('kc.b.r.up', { pct: pctUp(l.price_up) }) }}</span></span>
+                    <span>{{ qtyText(l.unit_qty, l.unit_name) }}<span v-if="l.unit_name !== l.unit" class="muted"> = {{ qtyText(l.qty, l.unit) }}</span>
+                      <span v-if="l.price != null && ov?.can_cost" class="muted"> × {{ money(l.price, cur) }}</span></span>
                     <span class="ox-money">{{ l.amount != null ? money(l.amount, cur) : '' }}</span></div>
+                  <div v-if="open.fee" class="row between small"><span>{{ t('kc.b.r.fee_name') }}</span><span class="ox-money">{{ money(open.fee, cur) }}</span></div>
                   <div v-if="open.note" class="small muted">{{ open.note }}</div>
+                  <div v-if="open.photos?.length" class="pics"><img v-for="id in open.photos" :key="id" :src="pics[id]" alt="" /></div>
+                  <div v-if="canFix(open)" class="row between small">
+                    <span class="muted">{{ t('kc.b.r.fix_until', { when: whenText(open.fix_until!) }) }}</span>
+                    <button class="btn small" data-act="fix" @click.stop="fixing = open; notice = ''">{{ t('kc.b.r.fix') }}</button></div>
                 </td></tr>
               </template>
               <tr v-if="!docs.length"><td colspan="5" class="ox-empty">{{ t('kc.rc.none') }}</td></tr>
@@ -390,6 +442,10 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <!-- waste -->
       <WastePanel v-else-if="tab === 'waste' && ov?.settings.enabled" ref="wpanel" :base="base" :cur="cur" :manage="manage"
         :limit="ov.settings.waste_approve ?? null" @changed="notice = ''; load()" />
+
+      <!-- buying -->
+      <BuyPanel v-else-if="tab === 'buy' && ov?.settings.enabled" ref="bpanel" :base="base" :cur="cur" :overview="ov"
+        @receive="d => { receiveOrder = d; notice = '' }" @changed="load" />
 
       <!-- moves -->
       <template v-else-if="tab === 'moves'">
@@ -461,6 +517,12 @@ async function drop(kind: 'categories' | 'places', id: number) {
               <input v-model="wasteApprove" type="number" min="0" step="any" :disabled="!manage" data-testid="stock-set-waste-approve" /></label>
             <small class="muted">{{ t('kc.set.waste_hint') }}</small>
           </fieldset>
+          <fieldset class="xbox" data-testid="stock-set-price">
+            <legend>{{ t('kc.set.price') }}</legend>
+            <label class="field"><span>{{ t('kc.set.price_alert') }}</span>
+              <input v-model.number="priceAlert" type="number" min="0" max="100" :disabled="!manage" data-testid="stock-set-price-alert" /></label>
+            <small class="muted">{{ t('kc.set.price_hint') }}</small>
+          </fieldset>
           <div v-if="manage"><button class="btn primary" data-testid="stock-set-save" @click="saveSettings">{{ t('save') }}</button></div>
         </section>
         <section class="ox-panel stack" data-testid="stock-cats">
@@ -485,7 +547,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
       </template>
 
       <StockItemForm v-if="(editing || creating) && ov" :item="editing" :overview="ov" :base="base" @close="editing = null; creating = false" @saved="saved" />
-      <ReceiveForm v-if="receiving && ov" :overview="ov" :base="base" :cur="cur" @close="receiving = false" @done="received" />
+      <ReceiveForm v-if="(receiving || receiveOrder || fixing) && ov" :overview="ov" :base="base" :cur="cur" :order="receiveOrder" :fix="fixing"
+        @close="receiving = false; receiveOrder = null; fixing = null" @done="received" />
       <OpeningSheet v-if="opening" :base="base" :cur="cur" @close="opening = false" @done="opened" />
       <CountSheetForm v-if="(sheetEdit || sheetNew) && ov" :base="base" :sheet="sheetEdit" :overview="ov" :people="people" :abc="abc"
         @close="sheetEdit = null; sheetNew = false" @saved="sheetSaved" />
@@ -519,5 +582,8 @@ tr.lines td { background: #fdf8f1; display: grid; gap: 4px; }
 .oprow .acts { gap: 8px; align-items: center; }
 .srow { gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; flex-wrap: wrap; }
 .srow .acts { gap: 6px; align-items: center; }
+.waiting { margin-bottom: 14px; display: grid; gap: 8px; }
+.pics { display: flex; gap: 6px; flex-wrap: wrap; }
+.pics img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; }
 .xrow .field input { width: 120px; }
 </style>
