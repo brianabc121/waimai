@@ -37,10 +37,20 @@ func (s *Server) purchaseRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.GET(b+"/stock/photos/:id", s.withBranch(pInvDaily, s.stockPhoto))
 	auth.GET(b+"/stock/returns", s.withBranch(pInvPurchase, s.stockReturns))
 	auth.POST(b+"/stock/returns", s.withBranch(pInvPurchase, s.postReturn))
+	// paying suppliers (third batch, second part): pay, money given back, a
+	// discount; undone within 7 days; a supplier's statement; sending
+	// someone to the market
+	auth.POST(b+"/stock/suppliers/:id/money", s.withBranch(pInvPurchase, s.supplierMoney))
+	auth.POST(b+"/stock/supplier-moves/:id/undo", s.withBranch(pInvPurchase, s.undoSupplierMoney))
+	auth.GET(b+"/stock/suppliers/:id/statement", s.withBranch(pInvPurchase, s.supplierStatement))
+	auth.GET(b+"/stock/buy-ask", s.withBranch(pInvPurchase, s.buyPeople))
+	auth.POST(b+"/stock/buy-ask", s.withBranch(pInvPurchase, s.askToBuy))
+	auth.GET(b+"/stock/staff-purchases", s.withBranch(pInvDaily, s.staffPurchases))
 
 	// the workbench: the orders waiting for goods, the suppliers to pick
 	auth.GET(w+"/stock/suppliers", s.workStock(s.suppliers))
 	auth.GET(w+"/stock/orders", s.workStock(s.stockOrders))
+	auth.GET(w+"/stock/staff-purchases", s.workStock(s.staffPurchases))
 	auth.POST(w+"/stock/photos", s.workStock(s.addStockPhoto("rider")))
 	auth.GET(w+"/stock/photos/:id", s.workStock(s.stockPhoto))
 }
@@ -161,4 +171,56 @@ func (s *Server) postReturn(c *gin.Context, bid int64) {
 	}
 	v, err := s.App.PostReturn(c, currentUser(c), bid, in, c.GetHeader("Idempotency-Key"), staffActor(c))
 	reply(c, v, err)
+}
+
+func (s *Server) supplierMoney(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.SupplierMoveInput
+	if !bind(c, &in) {
+		return
+	}
+	in.SupplierID = id
+	v, err := s.App.MoveSupplierMoney(c, currentUser(c), bid, in, c.GetHeader("Idempotency-Key"), staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) undoSupplierMoney(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.UndoSupplierMove(c, currentUser(c), bid, id, staffActor(c))
+	reply(c, v, err)
+}
+
+// supplierStatement: ?from=&to= store days (both in)
+func (s *Server) supplierStatement(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.SupplierStatementOf(c, bid, id, c.Query("from"), c.Query("to"))
+	reply(c, v, err)
+}
+
+func (s *Server) buyPeople(c *gin.Context, bid int64) {
+	v, err := s.App.BuyPeople(c, bid)
+	reply(c, gin.H{"people": v}, err)
+}
+
+func (s *Server) askToBuy(c *gin.Context, bid int64) {
+	var in app.BuyAskInput
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.AskToBuy(c, currentUser(c), bid, in)
+	reply(c, gin.H{"ok": err == nil}, err)
+}
+
+func (s *Server) staffPurchases(c *gin.Context, bid int64) {
+	v, err := s.App.StaffPurchases(c, currentUser(c), bid)
+	reply(c, gin.H{"purchases": v}, err)
 }

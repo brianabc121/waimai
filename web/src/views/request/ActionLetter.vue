@@ -5,13 +5,15 @@
 // language and, if chosen, the person's. The store's own words in the second
 // language are the machine translation asked for, when there is one.
 import { computed } from 'vue'
-import { tIn, type Locale } from '../../i18n'
+import { money, tIn, type Locale } from '../../i18n'
 import { levelText, markOn, markStart, markText, type ActionMark, type ActKind, type ActLevel, type ActionText } from '../../discipline'
 
 export interface LetterData {
   no: string; store: string; kind: ActKind; level: ActLevel; person: string; role: string; date: string
   rule: { no: number; cat: string; body: string } | null; months: number | null; until: string | null
   facts: string; marks: ActionMark[]; expect: string; issued_by: string; issued_role: string; signed: string | null
+  // a fine or bonus: how much, how it moves; a fine: what the local law says
+  amount?: number; currency?: string; how?: string; law?: string
 }
 const props = defineProps<{ d: LetterData; langs: Locale[]; tr?: ActionText | null }>()
 const first = computed(() => props.langs[0])
@@ -26,6 +28,7 @@ const next = computed(() => props.d.level === 'note' ? 'written' : props.d.level
 const again = (l: Locale) => next.value ? tIn(l, 'jg.l.again_text', { level: levelText(next.value, l) }) : tIn(l, 'jg.l.again_final')
 const ruleLine = (l: Locale) => props.d.rule ? `${tIn(l, 'jg.rule_no', { n: props.d.rule.no })} · ${tIn(l, 'jg.cat.' + props.d.rule.cat)}` : ''
 const praise = computed(() => props.d.kind === 'reward')
+const money_ = computed(() => (props.d.level === 'fine' || props.d.level === 'bonus') && props.d.how ? props.d : null)
 </script>
 
 <template>
@@ -41,6 +44,8 @@ const praise = computed(() => props.d.kind === 'reward')
       <dt>{{ L('jg.l.person') }}</dt><dd>{{ d.person }}<template v-if="d.role">（{{ tIn(first, 'role.' + d.role) }}）</template></dd>
       <dt>{{ L('jg.l.date') }}</dt><dd><b>{{ d.date }}</b></dd>
       <template v-if="d.rule"><dt>{{ L('jg.l.rule') }}</dt><dd>{{ ruleLine(first) }}<template v-if="second"> / {{ ruleLine(second) }}</template></dd></template>
+      <template v-if="money_"><dt>{{ L('jg.d.amount') }}</dt><dd data-testid="jg-letter-amount"><b v-if="money_.how !== 'record'">{{ money(money_.amount ?? 0, money_.currency ?? '') }}</b>
+        {{ L(`jg.how.${d.level}.${money_.how}`) }}</dd></template>
       <template v-if="d.months && !praise"><dt>{{ L('jg.l.valid') }}</dt><dd><b>{{ tIn(first, 'jg.l.valid_text', { n: d.months, day: d.until ?? '' }) }}</b></dd></template>
     </dl>
     <section v-if="d.rule" class="lt-sec">
@@ -69,6 +74,7 @@ const praise = computed(() => props.d.kind === 'reward')
       <p v-if="second" class="lt-tr">{{ again(second) }}</p>
     </section>
     <p v-if="!praise" class="lt-note">{{ tIn(first, 'jg.l.sign_note') }}<template v-if="second"><br />{{ tIn(second, 'jg.l.sign_note') }}</template></p>
+    <p v-if="d.level === 'fine' && d.law" class="lt-note" data-testid="jg-letter-law"><b>{{ L('jg.law.title') }}：</b>{{ d.law }}</p>
     <footer class="lt-sign">
       <div><span>{{ L('jg.l.issued') }}</span><b>{{ d.issued_by }}<template v-if="d.issued_role">（{{ tIn(first, 'role.' + d.issued_role) }}）</template> {{ d.date }}</b></div>
       <div v-if="!praise"><span>{{ L('jg.l.received') }}</span><b>{{ d.person }} {{ d.signed ?? '' }}</b></div>

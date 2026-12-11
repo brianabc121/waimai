@@ -104,22 +104,30 @@ type SupplierDue struct {
 }
 
 // SupplierEntry is one journal of a supplier's account at a store: what it
-// was, the document it came from, and the account after it.
+// was, the document or the move it came from, and the account after it.
 type SupplierEntry struct {
-	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"`
-	Amount  int64     `json:"amount"`
-	Balance int64     `json:"balance"`
-	DocID   *int64    `json:"doc_id,omitempty"`
-	DocNo   string    `json:"doc_no,omitempty"`
-	Note    string    `json:"note"`
-	By      string    `json:"by"`
+	At       time.Time `json:"at"`
+	Kind     string    `json:"kind"`
+	Amount   int64     `json:"amount"`
+	Balance  int64     `json:"balance"`
+	DocID    *int64    `json:"doc_id,omitempty"`
+	DocNo    string    `json:"doc_no,omitempty"`
+	MoveID   *int64    `json:"move_id,omitempty"`
+	MoveKind string    `json:"move_kind,omitempty"`
+	Way      string    `json:"way,omitempty"`
+	Ref      string    `json:"ref,omitempty"`
+	Note     string    `json:"note"`
+	By       string    `json:"by"`
 }
 
-// SupplierBook is a supplier's account at a store (欠供应商).
+// SupplierBook is a supplier's account at a store (欠供应商): what is owed,
+// the receipts it is owed on and when each falls due, the money moved and
+// the journals.
 type SupplierBook struct {
 	Supplier Supplier        `json:"supplier"`
 	Due      int64           `json:"due"`
+	Bills    []SupplierBill  `json:"bills"`
+	Moves    []SupplierMove  `json:"moves"`
 	Entries  []SupplierEntry `json:"entries"`
 }
 
@@ -138,48 +146,65 @@ func (a *App) SupplierDues(ctx context.Context, branchID int64) ([]SupplierDue, 
 	return out, err
 }
 
-// SupplierBookOf is a supplier's account at a store, the newest first.
-func (a *App) SupplierBookOf(ctx context.Context, branchID, supplierID int64) (*SupplierBook, error) {
-	mid, err := merchantOfBranch(ctx, a.DB, branchID)
-	if err != nil {
-		return nil, err
-	}
-	sups, err := suppliersOf(ctx, a.DB, mid, &supplierID, true)
-	if err != nil {
-		return nil, err
-	}
-	if len(sups) == 0 {
-		return nil, ErrNotFound
-	}
-	out := &SupplierBook{Supplier: sups[0], Entries: []SupplierEntry{}}
-	err = rowsEach(ctx, a.DB, `SELECT j.created_at, j.kind, p.amount, p.balance_after, d.id, COALESCE(d.kind, ''), COALESCE(d.seq, 0),
-			j.note, COALESCE(u.display_name, '')
+// supplierEntries are the journals of a supplier's account at a store, the
+// newest first, those of [from, to) when given.
+func supplierEntries(ctx context.Context, q Querier, branchID, supplierID int64, from, to *time.Time, limit int) ([]SupplierEntry, error) {
+	out := []SupplierEntry{}
+	err := rowsEach(ctx, q, `SELECT j.created_at, j.kind, p.amount, p.balance_after, d.id, COALESCE(d.kind, ''), COALESCE(d.seq, 0),
+			m.id, COALESCE(m.kind, ''), COALESCE(m.way, ''), COALESCE(m.ref, ''), j.note, COALESCE(u.display_name, '')
 		FROM wallet_accounts w JOIN wallet_postings p ON p.account_id = w.id JOIN wallet_journals j ON j.id = p.journal_id
-		LEFT JOIN stock_docs d ON d.branch_id = w.branch_id AND (d.journal_id = j.id OR d.void_journal = j.id)
+		LEFT JOIN supplier_moves m ON m.branch_id = w.branch_id AND (m.journal_id = j.id OR m.undo_journal = j.id)
+		LEFT JOIN stock_docs d ON d.branch_id = w.branch_id AND (d.journal_id = j.id OR d.void_journal = j.id
+			OR (m.doc_id = d.id AND m.journal_id = j.id))
 		LEFT JOIN users u ON u.id = j.actor_id AND j.actor_type IN ('staff', 'rider')
-		WHERE w.kind = 'supplier_due' AND w.branch_id = $1 AND w.supplier_id = $2 ORDER BY p.seq DESC LIMIT 200`,
-		[]any{branchID, supplierID}, func(r pgx.Rows) error {
+		WHERE w.kind = 'supplier_due' AND w.branch_id = $1 AND w.supplier_id = $2
+			AND ($3::timestamptz IS NULL OR j.created_at >= $3) AND ($4::timestamptz IS NULL OR j.created_at < $4)
+		ORDER BY p.seq DESC LIMIT $5`,
+		[]any{branchID, supplierID, from, to, limit}, func(r pgx.Rows) error {
 			var e SupplierEntry
 			var dkind string
 			var seq int
-			if err := r.Scan(&e.At, &e.Kind, &e.Amount, &e.Balance, &e.DocID, &dkind, &seq, &e.Note, &e.By); err != nil {
+			if err := r.Scan(&e.At, &e.Kind, &e.Amount, &e.Balance, &e.DocID, &dkind, &seq, &e.MoveID, &e.MoveKind, &e.Way, &e.Ref,
+				&e.Note, &e.By); err != nil {
 				return err
 			}
 			if dkind != "" {
 				e.DocNo = docNo(dkind, seq)
 			}
-			out.Entries = append(out.Entries, e)
+			out = append(out, e)
 			return nil
 		})
+	return out, err
+}
+
+// SupplierBookOf is a supplier's account at a store, the newest first.
+func (a *App) SupplierBookOf(ctx context.Context, branchID, supplierID int64) (*SupplierBook, error) {
+	s, err := supplierOfAny(ctx, a.DB, branchID, supplierID)
 	if err != nil {
+		return nil, err
+	}
+	out := &SupplierBook{Supplier: *s}
+	if out.Entries, err = supplierEntries(ctx, a.DB, branchID, supplierID, nil, nil, 200); err != nil {
 		return nil, err
 	}
 	err = a.DB.QueryRow(ctx, `SELECT COALESCE(sum(balance), 0) FROM wallet_accounts WHERE kind = 'supplier_due' AND branch_id = $1
 		AND supplier_id = $2`, branchID, supplierID).Scan(&out.Due)
+	if err != nil {
+		return nil, err
+	}
+	b, err := readBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if out.Bills, err = openBills(ctx, a.DB, branchID, s, out.Due, b.location(), now); err != nil {
+		return nil, err
+	}
+	out.Moves, err = supplierMoves(ctx, a.DB, branchID, supplierID, nil, now)
 	return out, err
 }
 
-// ---- the checks (BALANCE_CHECK.md W37–W40) ----
+// ---- the checks (BALANCE_CHECK.md W37–W43) ----
 
 // checkSupplierBooks checks the suppliers' books against the documents
 // they come from.
@@ -187,13 +212,17 @@ func checkSupplierBooks(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	// W37 a supplier's account at a store is what its receipts that stand
-	// came to (lines and fees) less what it took back; the store's purchases
-	// are the opposite of all its suppliers' accounts
+	// came to (lines and fees) less what it took back, less its discounts and
+	// what was paid it, plus what it gave back (moves not undone); the
+	// store's purchases are the receipts less the returns and the discounts
+	// (never above 0)
 	if err := rowsEach(ctx, q, `WITH x AS (
 			SELECT d.branch_id, d.supplier_id, b.currency, d.total + d.fee AS amount FROM stock_docs d JOIN branches b ON b.id = d.branch_id
 				WHERE d.kind = 'receive' AND d.status = 'posted' AND d.supplier_id IS NOT NULL
 			UNION ALL SELECT d.branch_id, d.supplier_id, b.currency, -COALESCE((SELECT sum(l.bill) FROM stock_doc_lines l WHERE l.doc_id = d.id), 0)
-				FROM stock_docs d JOIN branches b ON b.id = d.branch_id WHERE d.kind = 'return' AND d.status = 'posted'),
+				FROM stock_docs d JOIN branches b ON b.id = d.branch_id WHERE d.kind = 'return' AND d.status = 'posted'
+			UNION ALL SELECT branch_id, supplier_id, currency, CASE kind WHEN 'refund' THEN amount ELSE -amount END
+				FROM supplier_moves WHERE undone_at IS NULL),
 		want AS (SELECT branch_id, supplier_id, currency, sum(amount) AS due FROM x GROUP BY 1, 2, 3),
 		have AS (SELECT branch_id, supplier_id, currency, balance AS due FROM wallet_accounts WHERE kind = 'supplier_due')
 		SELECT COALESCE(w.branch_id, h.branch_id), COALESCE(w.supplier_id, h.supplier_id), COALESCE(w.currency, h.currency),
@@ -210,18 +239,24 @@ func checkSupplierBooks(ctx context.Context, q Querier) ([]string, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if err := rowsEach(ctx, q, `SELECT w.branch_id, w.currency, w.balance,
-			COALESCE((SELECT sum(x.balance) FROM wallet_accounts x WHERE x.kind = 'supplier_due' AND x.branch_id = w.branch_id
-				AND x.currency = w.currency), 0)
-		FROM wallet_accounts w WHERE w.kind = 'store_purchase' AND (w.balance > 0 OR w.balance <> -COALESCE((SELECT sum(x.balance)
-			FROM wallet_accounts x WHERE x.kind = 'supplier_due' AND x.branch_id = w.branch_id AND x.currency = w.currency), 0))`,
+	if err := rowsEach(ctx, q, `WITH x AS (
+			SELECT d.branch_id, b.currency, d.total + d.fee AS amount FROM stock_docs d JOIN branches b ON b.id = d.branch_id
+				WHERE d.kind = 'receive' AND d.status = 'posted' AND d.supplier_id IS NOT NULL
+			UNION ALL SELECT d.branch_id, b.currency, -COALESCE((SELECT sum(l.bill) FROM stock_doc_lines l WHERE l.doc_id = d.id), 0)
+				FROM stock_docs d JOIN branches b ON b.id = d.branch_id WHERE d.kind = 'return' AND d.status = 'posted'
+			UNION ALL SELECT branch_id, currency, -amount FROM supplier_moves WHERE kind = 'discount' AND undone_at IS NULL),
+		want AS (SELECT branch_id, currency, sum(amount) AS bought FROM x GROUP BY 1, 2)
+		SELECT COALESCE(w.branch_id, h.branch_id), COALESCE(w.currency, h.currency), COALESCE(w.bought, 0), COALESCE(h.balance, 0)
+		FROM want w FULL JOIN (SELECT branch_id, currency, balance FROM wallet_accounts WHERE kind = 'store_purchase') h
+			ON h.branch_id = w.branch_id AND h.currency = w.currency
+		WHERE COALESCE(h.balance, 0) <> -COALESCE(w.bought, 0) OR COALESCE(h.balance, 0) > 0`,
 		nil, func(r pgx.Rows) error {
-			var b, bal, due int64
+			var b, bought, bal int64
 			var cur string
-			if err := r.Scan(&b, &cur, &bal, &due); err != nil {
+			if err := r.Scan(&b, &cur, &bought, &bal); err != nil {
 				return err
 			}
-			fail("W37 store %d %s: purchases %d, its suppliers' accounts add up to %d", b, cur, bal, due)
+			fail("W37 store %d %s: purchases %d, the receipts less the returns and discounts %d", b, cur, bal, bought)
 			return nil
 		}); err != nil {
 		return nil, err
@@ -297,20 +332,113 @@ func checkSupplierBooks(ctx context.Context, q Querier) ([]string, error) {
 	}); err != nil {
 		return nil, err
 	}
-	// W40 no supplier journal stands apart from the documents, and none is
-	// of another kind (no interest, no fees)
+	// W40 no supplier journal stands apart from the documents and the money
+	// moved, and none is of another kind (no interest, no fees)
 	if err := rowsEach(ctx, q, `SELECT j.id, j.kind FROM wallet_journals j
-		WHERE (j.kind LIKE 'supplier\_%' AND NOT EXISTS (SELECT 1 FROM stock_docs d WHERE d.journal_id = j.id OR d.void_journal = j.id))
+		WHERE (j.kind LIKE 'supplier\_%' AND NOT EXISTS (SELECT 1 FROM stock_docs d WHERE d.journal_id = j.id OR d.void_journal = j.id)
+				AND NOT EXISTS (SELECT 1 FROM supplier_moves m WHERE m.journal_id = j.id OR m.undo_journal = j.id))
 			OR (j.kind NOT LIKE 'supplier\_%' AND EXISTS (SELECT 1 FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
-				WHERE p.journal_id = j.id AND w.kind IN ('supplier_due', 'store_purchase')))`, nil, func(r pgx.Rows) error {
-		var id int64
-		var kind string
-		if err := r.Scan(&id, &kind); err != nil {
+				WHERE p.journal_id = j.id AND w.kind IN ('supplier_due', 'store_purchase', 'store_supplier_cash', 'store_supplier_bank')))`,
+		nil, func(r pgx.Rows) error {
+			var id int64
+			var kind string
+			if err := r.Scan(&id, &kind); err != nil {
+				return err
+			}
+			fail("W40 journal %d (%s) on a supplier's books comes from no receipt, return or money moved", id, kind)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	more, err := checkSupplierMoves(ctx, q)
+	return append(bad, more...), err
+}
+
+// checkSupplierMoves checks the money moved with suppliers (W41–W43).
+func checkSupplierMoves(ctx context.Context, q Querier) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	// W41 every move has exactly one journal of its kind and key: the
+	// supplier's line −amount for a payment or a discount, +amount for money
+	// given back, the store's line on the drawer's cash (cash), the rest
+	// (transfer, the owner) or the purchases (a discount); one undone has
+	// the reversal of it, of its own key, and one standing has none
+	if err := rowsEach(ctx, q, `SELECT m.id, m.branch_id, m.supplier_id, m.kind, COALESCE(m.way, ''), m.amount, m.undone_at IS NOT NULL,
+			j.kind, j.idem_key, j.branch_id,
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id WHERE p.journal_id = j.id
+				AND w.kind = 'supplier_due' AND w.supplier_id = m.supplier_id AND w.branch_id = m.branch_id), 0),
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id WHERE p.journal_id = j.id
+				AND w.branch_id = m.branch_id AND w.kind = CASE WHEN m.kind = 'discount' THEN 'store_purchase'
+					WHEN m.way = 'cash' THEN 'store_supplier_cash' ELSE 'store_supplier_bank' END), 0),
+			(SELECT count(*) FROM wallet_postings p WHERE p.journal_id = j.id),
+			v.kind, v.idem_key, v.reverses,
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id WHERE p.journal_id = v.id
+				AND w.kind = 'supplier_due' AND w.supplier_id = m.supplier_id AND w.branch_id = m.branch_id), 0)
+		FROM supplier_moves m JOIN wallet_journals j ON j.id = m.journal_id LEFT JOIN wallet_journals v ON v.id = m.undo_journal`,
+		nil, func(r pgx.Rows) error {
+			var id, branch, sup, amount, jbranch, due, other, lines, vdue int64
+			var kind, way, jkind, jidem string
+			var undone bool
+			var vkind, videm *string
+			var vrev *int64
+			if err := r.Scan(&id, &branch, &sup, &kind, &way, &amount, &undone, &jkind, &jidem, &jbranch, &due, &other, &lines,
+				&vkind, &videm, &vrev, &vdue); err != nil {
+				return err
+			}
+			want, _ := moveSides(kind, way, amount)
+			switch {
+			case jkind != supplierMoveJournal[kind] || jidem != supplierMoveKey(kind, id) || jbranch != branch:
+				fail("W41 store %d move %d (%s): no %s of its own key", branch, id, kind, supplierMoveJournal[kind])
+			case due != want || other != -want || lines != 2:
+				fail("W41 store %d move %d (%s %d): the supplier's line %d, the store's %d", branch, id, kind, amount, due, other)
+			}
+			if undone && (vkind == nil || *vkind != "supplier_reverse" || *videm != supplierUndoKey(id) || vrev == nil || vdue != -want) {
+				fail("W41 store %d move %d: undone, its journal is not reversed", branch, id)
+			}
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// W42 the store's side: the drawer's cash is what it paid suppliers less
+	// what they gave back into it, the rest likewise (moves not undone)
+	if err := rowsEach(ctx, q, `WITH s AS (
+			SELECT branch_id, currency, CASE way WHEN 'cash' THEN 'store_supplier_cash' ELSE 'store_supplier_bank' END AS kind,
+				sum(CASE kind WHEN 'refund' THEN -amount ELSE amount END) AS net
+			FROM supplier_moves WHERE kind <> 'discount' AND undone_at IS NULL GROUP BY 1, 2, 3)
+		SELECT COALESCE(w.branch_id, s.branch_id), COALESCE(w.kind, s.kind), COALESCE(w.currency, s.currency),
+			COALESCE(w.balance, 0), COALESCE(s.net, 0)
+		FROM (SELECT branch_id, kind, currency, balance FROM wallet_accounts WHERE kind IN ('store_supplier_cash', 'store_supplier_bank')) w
+		FULL JOIN s ON s.branch_id = w.branch_id AND s.kind = w.kind AND s.currency = w.currency
+		WHERE COALESCE(w.balance, 0) <> COALESCE(s.net, 0)`, nil, func(r pgx.Rows) error {
+		var branch, bal, net int64
+		var kind, cur string
+		if err := r.Scan(&branch, &kind, &cur, &bal, &net); err != nil {
 			return err
 		}
-		fail("W40 journal %d (%s) on a supplier's books comes from no receipt or return", id, kind)
+		fail("W42 store %d %s (%s): account %d, the money moved %d", branch, kind, cur, bal, net)
 		return nil
 	}); err != nil {
+		return nil, err
+	}
+	// W43 a move is with one of the store's merchant's suppliers, in the
+	// store's currency; one paid with a receipt is with that receipt's
+	// supplier, money given back with a return with that return's; the
+	// receipts ticked are that supplier's at that store
+	if err := rowsEach(ctx, q, `SELECT m.id, m.branch_id FROM supplier_moves m JOIN branches b ON b.id = m.branch_id
+		JOIN suppliers s ON s.id = m.supplier_id LEFT JOIN stock_docs d ON d.id = m.doc_id
+		WHERE s.merchant_id <> b.merchant_id OR m.currency <> b.currency
+			OR (d.id IS NOT NULL AND (d.branch_id <> m.branch_id OR d.supplier_id IS DISTINCT FROM m.supplier_id
+				OR d.kind <> CASE m.kind WHEN 'pay' THEN 'receive' WHEN 'refund' THEN 'return' ELSE '' END))
+			OR EXISTS (SELECT 1 FROM unnest(m.docs) x LEFT JOIN stock_docs t ON t.id = x
+				WHERE t.id IS NULL OR t.branch_id <> m.branch_id OR t.supplier_id IS DISTINCT FROM m.supplier_id OR t.kind <> 'receive')`,
+		nil, func(r pgx.Rows) error {
+			var id, branch int64
+			if err := r.Scan(&id, &branch); err != nil {
+				return err
+			}
+			fail("W43 store %d move %d: not with this store's supplier, its receipt or its return", branch, id)
+			return nil
+		}); err != nil {
 		return nil, err
 	}
 	return bad, nil
