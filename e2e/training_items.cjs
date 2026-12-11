@@ -176,7 +176,7 @@ await cust.fill('input[autocomplete=name]', '何先生')
 await cust.locator('.bottombar .btn.primary').click()
 await cust.waitForURL('**/o/**')
 const no = (await cust.locator(tid('order-no')).innerText()).trim()
-const o = (await must(owner, 'GET', '/merchant/branches/1/orders?scope=active')).orders.find(x => x.public_no === no)
+const o = (await must(owner, 'GET', '/merchant/branches/1/orders?scope=active')).orders.filter(x => x.public_no === no).sort((p, q) => q.id - p.id)[0]
 await must(owner, 'POST', `/merchant/orders/${o.id}/accept`, { expected_version: o.version })
 step(`order ${no} with ${GOOD} placed and accepted`)
 

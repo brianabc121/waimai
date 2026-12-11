@@ -143,6 +143,58 @@ func TestStockCheckSamples(t *testing.T) {
 		}
 	})
 
+	t.Run("KC-S7 半成品管库存：做一批、卖、倒掉", func(t *testing.T) {
+		// 生珍珠 1,000 g for 120.00 (0.12 / g), 黑糖 1,000 g for 100.00 (0.10 / g)
+		raw := Level{Qty: g(1000), Amount: 12000, LastAmt: 12000, LastQty: g(1000)}
+		sugar := Level{Qty: g(1000), Amount: 10000, LastAmt: 10000, LastQty: g(1000)}
+		// one cup was sold before any batch: −40 g at nothing (never made)
+		pearl, first := Out(Level{}, g(40))
+		if first != 0 || pearl.Qty != -g(40) || pearl.Amount != 0 {
+			t.Fatalf("the cup before the batch: %d, %+v", first, pearl)
+		}
+		// a batch: 900 g × 0.12 = 108.00, 120 g × 0.10 = 12.00, in at 120.00 (KC11)
+		raw, a := Out(raw, g(900))
+		sugar, b := Out(sugar, g(120))
+		if a != 10800 || b != 1200 {
+			t.Fatalf("the parts %d + %d", a, b)
+		}
+		// 2,000 g in on −40 g: 1,960 g should be worth 1,960 × 0.06 = 117.60,
+		// the cup sold before gets its cost, 2.40 (成本补差 −2.40)
+		pearl, adj := In(pearl, g(2000), a+b, true)
+		if adj != -240 || pearl.Qty != g(1960) || pearl.Amount != 11760 {
+			t.Fatalf("the batch in: adj %d, %+v", adj, pearl)
+		}
+		// 29 more cups, 40 g each at 2.40: 69.60
+		var sold int64
+		for range 29 {
+			var x int64
+			pearl, x = Out(pearl, g(40))
+			sold += x
+		}
+		if sold != 6960 || pearl.Qty != g(800) || pearl.Amount != 4800 {
+			t.Fatalf("29 cups %d, %+v", sold, pearl)
+		}
+		// 4 hours on, 800 g thrown away: all that is left, 48.00
+		pearl, waste := Out(pearl, g(800))
+		if waste != 4800 || pearl != (Level{LastAmt: 12000, LastQty: g(2000)}) {
+			t.Fatalf("thrown away %d, %+v", waste, pearl)
+		}
+		// 120.00 = 30 cups (0 + 2.40 adjusted + 69.60 = 72.00) + 48.00
+		if a+b != first-adj+sold+waste || first-adj+sold != 7200 {
+			t.Fatalf("120.00 is not 72.00 + 48.00")
+		}
+		// a batch that made only 1,900 g: the same 120.00, the first cup
+		// 40 × 120.00 ÷ 1,900 = 2.5263 → 2.53; yield 95%
+		p2, _ := In(Level{}, g(1900), 12000, true)
+		if _, cup := Out(p2, g(40)); cup != 253 {
+			t.Fatalf("a cup of the 1,900 g batch %d", cup)
+		}
+		if y := MulDiv(g(1900), 10000, g(2000)); y != 9500 {
+			t.Fatalf("yield %d", y)
+		}
+		_ = raw
+	})
+
 	t.Run("KC-S16 更正入库单：价格录错、数量录错", func(t *testing.T) {
 		// 鲜奶 RK 10 盒 × ₱95 = 950.00, sold 4,000 ml at 380.00; the price
 		// was ₱98: back out at 950.00 (−4,000 at the last price 0.095 is

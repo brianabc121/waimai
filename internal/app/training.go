@@ -71,6 +71,16 @@ type TrainingStep struct {
 type TrainingTable struct {
 	Cols []string      `json:"cols"`
 	Rows []TrainingRow `json:"rows"`
+	// taken over from a good's recipe (Q20 of the inventory): which good and
+	// the recipe's signature then, so the editor can say it changed
+	Recipe *TrainingRecipeRef `json:"recipe,omitempty"`
+}
+
+// TrainingRecipeRef is the good a table was taken from and the signature of
+// its recipe then (RecipeTable.Sig).
+type TrainingRecipeRef struct {
+	ItemID int64  `json:"item_id"`
+	Sig    string `json:"sig"`
 }
 
 // TrainingRow is an ingredient and its amounts.
@@ -732,6 +742,9 @@ func checkTable(t *TrainingTable, at string) (*TrainingTable, error) {
 		return nil, ErrValidation("the ingredients of " + at + " have at most " + strconv.Itoa(trainingTableRows) + " rows")
 	}
 	out := &TrainingTable{Cols: make([]string, len(t.Cols)), Rows: []TrainingRow{}}
+	if r := t.Recipe; r != nil && r.ItemID > 0 && len(r.Sig) <= 32 {
+		out.Recipe = &TrainingRecipeRef{ItemID: r.ItemID, Sig: r.Sig}
+	}
 	var err error
 	for i, c := range t.Cols {
 		if out.Cols[i], err = cleanTrainingText(c, trainingColMax, "a column of the ingredients of "+at); err != nil {
