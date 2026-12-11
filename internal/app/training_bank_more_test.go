@@ -226,7 +226,7 @@ func TestTrainingExamAnalysis(t *testing.T) {
 		}
 		_, err = a.SaveExamAnswers(ctx, u, v.ID, app.ExamAnswers{Picked: examPicks(t, ts, v, right)})
 		noErr(t, err)
-		_, err = a.SubmitExam(ctx, u, v.ID, "zh")
+		_, err = a.SubmitExam(ctx, u, v.ID, "zh", "")
 		noErr(t, err)
 	}
 	take(ts.cook, "冷藏 4 度以下")

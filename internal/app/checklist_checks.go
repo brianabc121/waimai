@@ -282,7 +282,7 @@ func (a *App) SkipChecklistMark(ctx context.Context, u *User, markID int64, in C
 		if !ok {
 			return errCkNotYou
 		}
-		if err := m.open(now); err != nil {
+		if err := m.open(now, false); err != nil {
 			return err
 		}
 		if !m.skippable {

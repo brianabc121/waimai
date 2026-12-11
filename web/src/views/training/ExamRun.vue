@@ -190,7 +190,7 @@ async function submit() {
     window.clearTimeout(saveTimer)
     await saveNow()
     if (dirty) { error.value = t('exm.w.unsaved'); return } // not graded without the last answers
-    const x = await post<ExamTry>(`/work/exam-tries/${v.value.id}/submit?lang=${encodeURIComponent(locale.value)}`)
+    const x = await post<ExamTry>(`/work/exam-tries/${v.value.id}/submit?lang=${encodeURIComponent(locale.value)}&device=${phoneId()}`)
     take(x)
     window.scrollTo({ top: 0 })
     void loadMyExams(locale.value).catch(() => undefined)

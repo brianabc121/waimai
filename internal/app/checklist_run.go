@@ -445,7 +445,8 @@ func (a *App) closeChecklists(ctx context.Context, now time.Time) (int, error) {
 }
 
 // settleRun sets a time's status from its items: done when all are done,
-// late when one was late, open while one is left.
+// late when one was late, open while one is left; a missed time whose last
+// missed item came in from offline is done (or late) after all.
 func settleRun(ctx context.Context, tx pgx.Tx, runID int64) error {
 	_, err := tx.Exec(ctx, `UPDATE checklist_runs r SET
 			status = CASE WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.status IN ('todo', 'redo')) THEN 'open'
@@ -453,7 +454,7 @@ func settleRun(ctx context.Context, tx pgx.Tx, runID int64) error {
 				WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.late_min > 0) THEN 'late' ELSE 'done' END,
 			done_at = CASE WHEN EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.status IN ('todo', 'redo')) THEN NULL
 				ELSE (SELECT max(m.done_at) FROM checklist_marks m WHERE m.run_id = r.id) END
-		WHERE r.id=$1 AND r.status IN ('open', 'done', 'late')`, runID)
+		WHERE r.id=$1 AND r.status IN ('open', 'done', 'late', 'missed')`, runID)
 	return err
 }
 
@@ -1095,15 +1096,17 @@ func lockMark(ctx context.Context, tx pgx.Tx, markID int64) (*ckMarkRow, error) 
 	return m, err
 }
 
-// open says whether the item can be done now (Q9, Q10).
-func (m *ckMarkRow) open(now time.Time) error {
+// open says whether the item can be done at that time (Q9, Q10). One done
+// offline before the time closed is taken even when the closing came first
+// and marked it missed: it is sent once the phone has signal (§7.7).
+func (m *ckMarkRow) open(at time.Time, offline bool) error {
 	if m.runStatus == "skipped" || m.status == "skipped" {
 		return errCkClosed
 	}
-	if now.Before(m.starts) {
+	if at.Before(m.starts) {
 		return errCkNotYet
 	}
-	if !now.Before(m.closes) || m.runStatus == "missed" || m.status == "missed" {
+	if !at.Before(m.closes) || (!offline && (m.runStatus == "missed" || m.status == "missed")) {
 		return errCkClosed
 	}
 	return nil
@@ -1158,7 +1161,7 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 		if m.status == "done" {
 			return nil // done twice (a second tap, a retry): the first stands
 		}
-		if err := m.open(when); err != nil {
+		if err := m.open(when, in.Offline); err != nil {
 			if in.Offline && errors.Is(err, errCkNotYet) {
 				return errCkOffline // the phone's clock is off
 			}
@@ -1384,7 +1387,11 @@ func (a *App) AddChecklistPhotoMeta(ctx context.Context, u *User, markID int64, 
 	if !ok {
 		return 0, errCkNotYou
 	}
-	if err := m.open(now); err != nil {
+	err = m.open(now, false)
+	if errors.Is(err, errCkClosed) && takenAt != nil && takenAt.Before(now) && now.Sub(*takenAt) <= ckOfflineMax {
+		err = m.open(*takenAt, true) // taken before the time closed, sent once the phone had signal (§7.7)
+	}
+	if err != nil {
 		return 0, err
 	}
 	// a photo item; an ok / abnormal one may show what is wrong

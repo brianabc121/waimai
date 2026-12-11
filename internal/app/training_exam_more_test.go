@@ -68,7 +68,7 @@ func TestTrainingExamRenew(t *testing.T) {
 	noErr(t, err)
 	_, err = a.SaveExamAnswers(ctx, ts.cook, v.ID, app.ExamAnswers{Picked: examPicks(t, ts, v, allRight(v)), Device: "phone-a"})
 	wantCode(t, err, "EXAM_OTHER_PHONE")
-	done, err := a.SubmitExam(ctx, ts.cook, v.ID, "zh")
+	done, err := a.SubmitExam(ctx, ts.cook, v.ID, "zh", "")
 	noErr(t, err)
 	if done.Passed == nil || !*done.Passed || done.Leaves != 5 {
 		t.Fatalf("passed, left 5 times: %+v", done)
@@ -125,7 +125,7 @@ func TestTrainingExamRenew(t *testing.T) {
 	noErr(t, err)
 	_, err = a.SaveExamAnswers(ctx, ts.cook, v.ID, app.ExamAnswers{Picked: examPicks(t, ts, v, allRight(v))})
 	noErr(t, err)
-	_, err = a.SubmitExam(ctx, ts.cook, v.ID, "zh")
+	_, err = a.SubmitExam(ctx, ts.cook, v.ID, "zh", "")
 	noErr(t, err)
 	mine, err = a.MyExams(ctx, ts.cook, "zh")
 	noErr(t, err)

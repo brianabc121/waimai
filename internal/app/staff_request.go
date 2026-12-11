@@ -707,6 +707,16 @@ func checkLeave(ctx context.Context, q Querier, b *rqBranch, userID int64, sp *l
 	return nil
 }
 
+// lockRqPerson makes one person's requests at a merchant wait for each
+// other: two leaves sent at the same moment cannot both pass the overlap
+// check, nor two borrowings the limit, and an approval sees what the other
+// did (codex review 08d6ec0 M10). Taken before the checks, by a new request,
+// one sent again and an approval.
+func lockRqPerson(ctx context.Context, tx pgx.Tx, merchantID, userID int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1208, hashtext($1))`, fmt.Sprintf("rq:%d:%d", merchantID, userID))
+	return err
+}
+
 func insertLeave(ctx context.Context, tx pgx.Tx, b *rqBranch, requestID, userID int64, sp *leaveSpan) error {
 	// the weeks of the leave are made, so that each shift it takes has its
 	// number for the approver to decide on (§6.4)
@@ -858,6 +868,9 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 	}
 	var id int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockRqPerson(ctx, tx, b.merchantID, who); err != nil {
+			return err
+		}
 		sp, det, err := a.requestCheck(ctx, tx, b, who, &in, s, 0, now)
 		if err != nil {
 			return err
@@ -932,11 +945,25 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 // leave is taken off the balance; a missed clocking is put into the
 // attendance.
 func (a *App) approve(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow, by *User, shifts []ShiftChoice, now time.Time) error {
+	if err := lockRqPerson(ctx, tx, r.merchantID, r.userID); err != nil {
+		return err
+	}
 	switch r.kind {
 	case "leave":
 		l, err := loadLeaveRow(ctx, tx, r.id)
 		if err != nil {
 			return err
+		}
+		// another leave of theirs approved over the same time is not taken
+		// off the balance twice (codex review 08d6ec0 M10)
+		var clash bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_leaves o, staff_leaves l WHERE l.id=$1
+			AND o.merchant_id=l.merchant_id AND o.user_id=l.user_id AND o.id <> l.id AND o.status='approved'
+			AND o.starts_at < l.ends_at AND o.ends_at > l.starts_at)`, l.id).Scan(&clash); err != nil {
+			return err
+		}
+		if clash {
+			return Err(http.StatusConflict, "LEAVE_OVERLAP", "this overlaps another leave of theirs already approved")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE staff_leaves SET status='approved' WHERE id=$1`, l.id); err != nil {
 			return err
@@ -1821,9 +1848,18 @@ func (a *App) ResubmitRequest(ctx context.Context, u *User, id int64, in Request
 			return err
 		}
 		in.Kind, in.BranchID = r.kind, r.branchID
+		if err := lockRqPerson(ctx, tx, b.merchantID, u.ID); err != nil {
+			return err
+		}
 		sp, det, err := a.requestCheck(ctx, tx, b, u.ID, &in, s, r.id, now)
 		if err != nil {
 			return err
+		}
+		// a swap or a shift given to someone goes back to them first: what
+		// they agreed to before is not what is sent now (codex review 08d6ec0 M11)
+		status := "pending"
+		if det.Swap != nil && det.Swap.PeerID != nil {
+			status = "peer"
 		}
 		if sp != nil {
 			if _, err := tx.Exec(ctx, `DELETE FROM staff_leaves WHERE request_id=$1`, r.id); err != nil {
@@ -1833,16 +1869,19 @@ func (a *App) ResubmitRequest(ctx context.Context, u *User, id int64, in Request
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='pending', title=$2, body=$3, detail=$4, submitted_at=$5,
-			reminded_at=NULL, updated_at=$5 WHERE id=$1`, r.id, in.Title, in.Body, det, now); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status=$6, title=$2, body=$3, detail=$4, submitted_at=$5,
+			reminded_at=NULL, updated_at=$5 WHERE id=$1`, r.id, in.Title, in.Body, det, now, status); err != nil {
 			return err
 		}
 		if err := saveRequestMoney(ctx, tx, b, r.id, &in); err != nil {
 			return err
 		}
-		r.status = "pending"
+		r.status, r.detail = status, det
 		if err := addStep(ctx, tx, r.id, &u.ID, "resubmit", ""); err != nil {
 			return err
+		}
+		if status == "peer" {
+			return pushRequest(ctx, tx, []int64{*det.Swap.PeerID}, r, "sys.push.rq.peer_ask", u.DisplayName, "", false)
 		}
 		approvers, err := requestApprovers(ctx, tx, r.branchID, u.ID, r.approver == "owner")
 		if err != nil {

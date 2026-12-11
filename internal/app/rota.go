@@ -901,8 +901,19 @@ func (a *App) rotaWeekFor(ctx context.Context, tx pgx.Tx, b *Branch, u *User, da
 		return d, d, ErrValidation("day is like 2026-12-07")
 	}
 	monday := mondayOf(d)
-	_, err = makeWeek(ctx, tx, b.ID, loc, monday, &u.ID, true)
-	return d, monday, err
+	if _, err = makeWeek(ctx, tx, b.ID, loc, monday, &u.ID, true); err != nil {
+		return d, monday, err
+	}
+	return d, monday, lockRotaWeek(ctx, tx, b.ID, monday)
+}
+
+// lockRotaWeek makes the changes to one week of a store's rota go one at a
+// time: two saving the same cell at once would otherwise both delete the
+// old shifts and both add theirs (codex review 08d6ec0 M13). Saving a cell,
+// filling the week and publishing take it, after the week is made.
+func lockRotaWeek(ctx context.Context, tx pgx.Tx, branchID int64, monday time.Time) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM rota_weeks WHERE branch_id=$1 AND monday=$2::date FOR UPDATE`, branchID, monday.Format(dayFmt))
+	return err
 }
 
 func rotaChanged(ctx context.Context, tx pgx.Tx, branchID int64, u *User, action string, detail map[string]any) error {
@@ -1035,6 +1046,9 @@ func (a *App) RotaWeekAct(ctx context.Context, u *User, branchID int64, day, act
 		switch action {
 		case "copy", "template":
 			if _, err := makeWeek(ctx, tx, branchID, loc, monday, &u.ID, false); err != nil {
+				return err
+			}
+			if err := lockRotaWeek(ctx, tx, branchID, monday); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM rota_shifts WHERE branch_id=$1 AND monday=$2::date`, branchID, monday.Format(dayFmt)); err != nil {

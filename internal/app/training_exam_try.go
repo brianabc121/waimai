@@ -416,8 +416,20 @@ func (a *App) ExamTryOn(ctx context.Context, u *User, id int64, lang, device str
 		return nil, errExamPhone
 	}
 	if device != "" && device != r.device && r.SubmittedAt == nil {
-		if _, err := a.DB.Exec(ctx, `UPDATE training_exam_tries SET device=$2, saved_at=now() WHERE id=$1 AND submitted_at IS NULL`, id, device); err != nil {
+		// Taken over only from the phone it was on when read: a third phone
+		// that got in between keeps it (and this one is told so).
+		tag, err := a.DB.Exec(ctx, `UPDATE training_exam_tries SET device=$2, saved_at=now()
+			WHERE id=$1 AND submitted_at IS NULL AND coalesce(device, '') = $3`, id, device, r.device)
+		if err != nil {
 			return nil, err
+		}
+		if tag.RowsAffected() == 0 {
+			if r, err = a.loadTry(ctx, a.DB, id, false); err != nil {
+				return nil, err
+			}
+			if r.otherPhone(device) {
+				return nil, errExamPhone
+			}
 		}
 	}
 	if r.late(time.Now()) {
@@ -666,7 +678,10 @@ func (a *App) SaveExamAnswers(ctx context.Context, u *User, id int64, in ExamAns
 
 // SubmitExam hands a try in (§7.2): marked at once, the score shown. A try
 // handed in already is shown as it is.
-func (a *App) SubmitExam(ctx context.Context, u *User, id int64, lang string) (*ExamTryView, error) {
+// It is handed in from the phone the try is on: a phone it was taken over
+// from is told so (checked with the try locked, so a takeover can't slip in).
+func (a *App) SubmitExam(ctx context.Context, u *User, id int64, lang, device string) (*ExamTryView, error) {
+	device = phoneID(device)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		r, err := a.loadTry(ctx, tx, id, true)
 		if err != nil {
@@ -677,6 +692,9 @@ func (a *App) SubmitExam(ctx context.Context, u *User, id int64, lang string) (*
 		}
 		if r.SubmittedAt != nil {
 			return nil
+		}
+		if !r.late(time.Now()) && r.otherPhone(device) {
+			return errExamPhone
 		}
 		return a.finishTry(ctx, tx, id)
 	})

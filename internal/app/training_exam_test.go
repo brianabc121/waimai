@@ -262,7 +262,7 @@ func TestTrainingExamTake(t *testing.T) {
 	if !s.Hopeless || !slices.Equal(s.Picked[v.Questions[1].Key], wrong2[v.Questions[1].Key]) {
 		t.Fatalf("the answers given stay once it cannot pass: %+v", s.Picked)
 	}
-	done, err := a.SubmitExam(ctx, ts.cook, v.ID, "zh")
+	done, err := a.SubmitExam(ctx, ts.cook, v.ID, "zh", "")
 	noErr(t, err)
 	if !done.Done || *done.Score != 60 || *done.Rights != 3 || *done.Passed || done.Left != 1 {
 		t.Fatalf("3 of 5 is 60, not passed: %+v", done)
@@ -283,7 +283,7 @@ func TestTrainingExamTake(t *testing.T) {
 		t.Fatalf("two wrong: %d", wrongs)
 	}
 	// handed in again: as it is
-	if d2, err := a.SubmitExam(ctx, ts.cook, v.ID, "zh"); err != nil || *d2.Score != 60 {
+	if d2, err := a.SubmitExam(ctx, ts.cook, v.ID, "zh", ""); err != nil || *d2.Score != 60 {
 		t.Fatalf("handed in once: %v", err)
 	}
 	_, err = a.SaveExamAnswers(ctx, ts.cook, v.ID, app.ExamAnswers{})
@@ -386,7 +386,7 @@ func TestTrainingExamTake(t *testing.T) {
 	}
 	_, err = a.SaveExamAnswers(ctx, ts.cook, v3.ID, app.ExamAnswers{Picked: examPicks(t, ts, v3, allRight(v3))})
 	noErr(t, err)
-	d3, err := a.SubmitExam(ctx, ts.cook, v3.ID, "zh")
+	d3, err := a.SubmitExam(ctx, ts.cook, v3.ID, "zh", "")
 	noErr(t, err)
 	if *d3.Score != 100 || !*d3.Passed || d3.PassedAt == nil || d3.ValidTo == nil {
 		t.Fatalf("passed, a certificate for 12 months: %+v", d3)
@@ -448,7 +448,7 @@ func TestTrainingExamPaper(t *testing.T) {
 			t.Fatalf("one question, no time limit: %+v", v)
 		}
 		seen = append(seen, v.Questions[0].Key)
-		_, err = a.SubmitExam(ctx, ts.cook, v.ID, "zh")
+		_, err = a.SubmitExam(ctx, ts.cook, v.ID, "zh", "")
 		noErr(t, err)
 	}
 	if seen[0] != "b"+strconv.FormatInt(secret.ID, 10) || seen[1] == seen[2] || seen[1][0] != 'q' || seen[2][0] != 'q' {
