@@ -123,7 +123,7 @@ step(`order ${orderNo} was placed in two baskets`)
 // ---- the store finishes the order; the desk shows the baskets ----
 const store = await api('GET', '/stores/makati')
 const list = await api('GET', `/merchant/branches/${store.branch.id}/orders`)
-let o = (list.orders ?? list).find(x => x.public_no === orderNo)
+let o = (list.orders ?? list).filter(x => x.public_no === orderNo).sort((p, q) => q.id - p.id)[0]
 await owner.goto(BASE + '/merchant/orders')
 await owner.click(`.ord:has-text("${orderNo}")`)
 await owner.locator('.detail .tag.info:has-text("篮2")').first().waitFor()

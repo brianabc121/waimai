@@ -107,8 +107,13 @@ func (a *App) refillAt(ctx context.Context, now time.Time) (int, error) {
 			amt := l.Level.AtLast(q)
 			var adj int64
 			l.Level, adj = stock.In(l.Level, q, amt, false)
+			// made today: kept by its expiry, it keeps its shelf days (§13)
+			expires, err := expiryOf(ctx, tx, d.branch, d.item, "", "", now)
+			if err != nil {
+				return err
+			}
 			if err := postMove(ctx, tx, stockMove{branch: d.branch, item: d.item, kind: "refill", qty: q, amount: amt,
-				idem: fmt.Sprintf("refill:%d:%d:%s", d.branch, d.item, day)}); err != nil {
+				idem: fmt.Sprintf("refill:%d:%d:%s", d.branch, d.item, day), expires: expires}); err != nil {
 				return err
 			}
 			if adj != 0 {
@@ -189,7 +194,11 @@ func (a *App) stockAlertsAt(ctx context.Context, now time.Time) (int, error) {
 		return n, err
 	}
 	m, err := a.soldOutChangesAt(ctx, now)
-	return n + m, err
+	if err != nil {
+		return n + m, err
+	}
+	k, err := a.expiryAlertsAt(ctx, now)
+	return n + m + k, err
 }
 
 // stockPeople is who hears of a store's stock: the owners, and the

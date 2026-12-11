@@ -73,6 +73,7 @@ const pages: [string, string[]][] = [
   // stock (docs/INVENTORY_DESIGN.md §16): the settings tab shows to everyone who sees stock, changes need inventory.manage
   // 进货 (§9): suppliers, orders, returns and what is owed
   ['/merchant/stock/buy', ['inventory.purchase']],
+  ['/merchant/stock/report', ['inventory.manage']],
   ['/merchant/stock', ['inventory.daily', 'inventory.manage']],
   ['/merchant/requests', ['request.approve', 'discipline.manage']],
   ['/merchant/rota', ['rota.manage']],
