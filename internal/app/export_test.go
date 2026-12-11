@@ -407,6 +407,11 @@ func (a *App) RotaOpenNoticeAt(ctx context.Context, now time.Time) (int, error) 
 	return a.rotaOpenNoticeAt(ctx, now)
 }
 
+// CarryOutResignsAt 按给定时间让离职日过了的人离店（员工申请第三批下）。
+func (a *App) CarryOutResignsAt(ctx context.Context, now time.Time) (int, error) {
+	return a.carryOutResigns(ctx, now)
+}
+
 // StockDailyAt and StockAlertsAt run the inventory tasks as at a time.
 func (a *App) StockDailyAt(ctx context.Context, now time.Time) (int, error) {
 	return a.stockDailyAt(ctx, now)

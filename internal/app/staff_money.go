@@ -131,6 +131,9 @@ type StaffMove struct {
 	Received  *time.Time `json:"received_at"`
 	Disputed  *time.Time `json:"disputed_at"`
 	Cancelled *time.Time `json:"cancelled_at"`
+	// Stale: paid out a week ago and the person still has not said they
+	// got it (marked for the owner, §7.4)
+	Stale bool `json:"stale"`
 }
 
 // RequestMoney is what a borrowing or a claim stands at.
@@ -150,6 +153,8 @@ type RequestMoney struct {
 	Borrowed int         `json:"borrowed"`
 	Cap      *int64      `json:"cap"`
 	Moves    []StaffMove `json:"moves"`
+	// Late: owed to the person for a week and not paid (§7.4)
+	Late bool `json:"late"`
 }
 
 func branchCurrency(ctx context.Context, q Querier, branchID int64) (string, error) {
@@ -159,6 +164,18 @@ func branchCurrency(ctx context.Context, q Querier, branchID int64) (string, err
 		return "", ErrNotFound
 	}
 	return c, err
+}
+
+// rqNoSQL is a request's number in SQL (r: the request's alias), as
+// requestNo writes it.
+func rqNoSQL(r string) string {
+	var b strings.Builder
+	b.WriteString("CASE " + r + ".kind")
+	for _, k := range requestKinds {
+		b.WriteString(" WHEN '" + k + "' THEN '" + requestPrefix[k] + "-'")
+	}
+	b.WriteString(" END || lpad(" + r + ".no::text, 4, '0')")
+	return b.String()
 }
 
 // staffBook opens (when missing) and locks an account of the staff's
@@ -321,35 +338,14 @@ func saveRequestMoney(ctx context.Context, tx pgx.Tx, b *rqBranch, id int64, in 
 	switch in.Kind {
 	case "advance":
 		amount = in.Advance.Amount
+	case "purchase":
+		amount = in.Purchase.Amount
 	case "expense":
-		keep := []int64{}
-		for _, x := range in.Expense.Receipts {
-			if x.ID != 0 {
-				keep = append(keep, x.ID)
-			}
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM staff_receipts WHERE request_id=$1 AND NOT (id = ANY($2))`, id, keep); err != nil {
+		sum, err := saveReceipts(ctx, tx, b.id, id, in.Expense.Receipts)
+		if err != nil {
 			return err
 		}
-		for i, x := range in.Expense.Receipts {
-			amount += x.Amount
-			if x.ID != 0 {
-				// sent again: the approver looks at it afresh
-				tag, err := tx.Exec(ctx, `UPDATE staff_receipts SET sort=$3, amount=$4, day=$5, vendor=$6, category=$7, ok=NULL, note=''
-					WHERE id=$2 AND request_id=$1`, id, x.ID, i, x.Amount, x.Day, x.Vendor, x.Category)
-				if err != nil {
-					return err
-				}
-				if tag.RowsAffected() == 0 {
-					return ErrValidation("a receipt of another claim")
-				}
-				continue
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO staff_receipts (request_id, branch_id, sort, amount, day, vendor, category)
-				VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, b.id, i, x.Amount, x.Day, x.Vendor, x.Category); err != nil {
-				return err
-			}
-		}
+		amount = sum
 	default:
 		return nil
 	}
@@ -370,7 +366,7 @@ func (a *App) AddReceiptPhoto(ctx context.Context, u *User, requestID, receiptID
 	if err != nil {
 		return err
 	}
-	if r.userID != u.ID || r.kind != "expense" {
+	if r.userID != u.ID || (r.kind != "expense" && r.kind != "purchase") {
 		return ErrNotFound
 	}
 	f, err := a.place(ctx, "staff_receipt", r.branchID, up, jpegOnly)
@@ -390,8 +386,11 @@ func (a *App) AddReceiptPhoto(ctx context.Context, u *User, requestID, receiptID
 		if err != nil {
 			return err
 		}
-		if r.status != "pending" && r.status != "returned" {
+		if r.kind == "expense" && r.status != "pending" && r.status != "returned" {
 			return ErrInvalidState("this claim was decided already")
+		}
+		if r.kind == "purchase" && (r.status != "approved" || r.settle != "") {
+			return ErrInvalidState("the receipts of this purchase were handed in")
 		}
 		tag, err := tx.Exec(ctx, `UPDATE staff_receipts SET image=$3, object=$4, photo_hash=$5 WHERE id=$2 AND request_id=$1`,
 			requestID, receiptID, f.Data, f.Object, hash)
@@ -429,6 +428,12 @@ func (a *App) ReceiptPhotoOf(ctx context.Context, u *User, receiptID int64) (Fil
 // decideReceipts keeps an approver's word on each receipt (a receipt not
 // named is kept as it was, at first approved) and answers what is approved.
 func decideReceipts(ctx context.Context, tx pgx.Tx, r *requestRow, calls []ReceiptCall) (int64, error) {
+	return decideReceiptsAllowNone(ctx, tx, r, calls, false)
+}
+
+// decideReceiptsAllowNone: none approved is a purchase that came to nothing
+// (none true), not a claim.
+func decideReceiptsAllowNone(ctx context.Context, tx pgx.Tx, r *requestRow, calls []ReceiptCall, none bool) (int64, error) {
 	for _, c := range calls {
 		note, err := cleanText(c.Note, 200, "the note")
 		if err != nil {
@@ -458,7 +463,7 @@ func decideReceipts(ctx context.Context, tx pgx.Tx, r *requestRow, calls []Recei
 	if missing {
 		return 0, errPhotoMissing
 	}
-	if sum == 0 {
+	if sum == 0 && !none {
 		return 0, ErrValidation("no receipt is approved: refuse the claim instead")
 	}
 	return sum, nil
@@ -474,30 +479,8 @@ func (a *App) expenseStep(ctx context.Context, tx pgx.Tx, r *requestRow, by *Use
 	if err != nil {
 		return false, err
 	}
-	s, err := requestSettings(ctx, tx, r.branchID)
-	if err != nil {
+	if done, err := ownerLineStep(ctx, tx, r, by, sum, note, now); err != nil || !done {
 		return false, err
-	}
-	line := int64(defaultOwnerOver)
-	if s.OwnerOver != nil {
-		line = *s.OwnerOver
-	}
-	if r.approver != "owner" && by.RoleIn(r.branchID) != "owner" && !by.Can(r.branchID, PermStaffMoney) && sum > line {
-		if _, err := tx.Exec(ctx, `UPDATE staff_requests SET approver='owner', amount=$2, updated_at=$3 WHERE id=$1`, r.id, sum, now); err != nil {
-			return false, err
-		}
-		if err := addStep(ctx, tx, r.id, &by.ID, "approve", note); err != nil {
-			return false, err
-		}
-		owners, err := requestApprovers(ctx, tx, r.branchID, r.userID, true)
-		if err != nil {
-			return false, err
-		}
-		who, err := userName(ctx, tx, r.userID)
-		if err != nil {
-			return false, err
-		}
-		return false, pushRequest(ctx, tx, owners, r, "sys.push.rq.forward", who, note, true)
 	}
 	jid, err := postStaff(ctx, tx, "staff_expense", fmt.Sprintf("staff_expense:%d", r.id), r.branchID, r.userID, r.currency,
 		acctStaffCost, sum, Actor{Type: "staff", ID: by.ID}, "", 0)
@@ -536,28 +519,25 @@ func paidAgainst(ctx context.Context, q Querier, requestID int64) (int64, error)
 	return n, err
 }
 
-// toPay is the most that may still be paid against an approved request and
-// what is to be: all of a borrowing; of a claim, no more than the store owes
-// the person now.
-func toPay(kind string, amount, paid, due int64) (int64, int64) {
-	may := max(0, amount-paid)
-	if kind == "expense" {
-		return may, min(may, max(0, due))
-	}
-	return may, may
-}
-
-// toPayRows are a store's approved borrowings and claims with money to go
-// out yet: a borrowing not all paid out, a claim while the store owes the
-// person something.
+// toPayRows are a store's approved borrowings, claims and purchases with
+// money to go out yet: a borrowing or a purchase's money given first not
+// all paid out, a claim or a purchase settled while the store owes the
+// person something, a purchase whose supplier was not paid yet.
 func toPayRows(ctx context.Context, q Querier, branchID int64) ([]*requestRow, error) {
 	var out []*requestRow
 	err := rowsEach(ctx, q, `SELECT `+requestCols+` FROM staff_requests r
-		WHERE r.branch_id=$1 AND r.kind IN ('advance', 'expense') AND r.status = 'approved'
-			AND r.amount > COALESCE((SELECT sum(m.amount) FROM staff_money_moves m WHERE m.request_id = r.id AND m.kind IN ('advance', 'pay')
-				AND m.cancelled_at IS NULL), 0)
-			AND (r.kind = 'advance' OR COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.kind = 'staff_due' AND w.branch_id = r.branch_id
-				AND w.staff_user_id = r.user_id AND w.currency = r.currency), 0) > 0)
+		CROSS JOIN LATERAL (SELECT COALESCE((SELECT sum(m.amount) FROM staff_money_moves m WHERE m.request_id = r.id
+				AND m.kind IN ('advance', 'pay') AND m.cancelled_at IS NULL), 0) AS paid,
+			COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.kind = 'staff_due' AND w.branch_id = r.branch_id
+				AND w.staff_user_id = r.user_id AND w.currency = r.currency), 0) AS due,
+			COALESCE(r.detail->'purchase'->>'how', '') AS how) x
+		WHERE r.branch_id=$1 AND r.status = 'approved' AND (
+			(r.kind = 'advance' AND r.amount > x.paid)
+			OR (r.kind = 'expense' AND r.amount > x.paid AND x.due > 0)
+			OR (r.kind = 'purchase' AND r.settle IS NULL AND x.how = 'advance' AND r.amount > x.paid)
+			OR (r.kind = 'purchase' AND r.settle = 'done' AND x.how <> 'supplier' AND r.spent > x.paid AND x.due > 0)
+			OR (r.kind = 'purchase' AND x.how = 'supplier' AND r.settle IS NULL
+				AND NOT EXISTS (SELECT 1 FROM staff_supplier_pays s WHERE s.request_id = r.id AND s.cancelled_at IS NULL)))
 		ORDER BY r.decided_at, r.id LIMIT 300`, []any{branchID}, func(row pgx.Rows) error {
 		x, err := scanRequestRow(row)
 		if err != nil {
@@ -581,7 +561,12 @@ func (a *App) requestMoney(ctx context.Context, q Querier, r *requestRow, boss b
 	}
 	if r.status == "approved" {
 		m.Approved = r.amount
-		m.MayPay, m.ToPay = toPay(r.kind, r.amount, m.Paid, m.Due)
+		m.MayPay, m.ToPay = requestToPay(r, m.Paid, m.Due)
+		since := r.decidedAt
+		if r.kind == "purchase" {
+			since = r.doneAt
+		}
+		m.Late = r.kind != "advance" && m.ToPay > 0 && since != nil && since.Before(now.Add(-moneyLateAge))
 	}
 	if m.Moves, err = staffMoves(ctx, q, `m.request_id = $1`, r.id); err != nil {
 		return nil, nil, err
@@ -627,7 +612,7 @@ func (a *App) requestMoney(ctx context.Context, q Querier, r *requestRow, boss b
 	// the same receipt in another claim of the store (a hint, not a stop)
 	for i := range receipts {
 		x := &receipts[i]
-		if err := rowsEach(ctx, q, `SELECT DISTINCT 'BX-' || lpad(r.no::text, 4, '0') FROM staff_receipts o
+		if err := rowsEach(ctx, q, `SELECT DISTINCT `+rqNoSQL("r")+` FROM staff_receipts o
 			JOIN staff_requests r ON r.id = o.request_id
 			WHERE o.branch_id=$1 AND o.request_id <> $2 AND o.amount=$3 AND o.day=$4::date AND lower(o.vendor) = lower($5)
 				AND r.status NOT IN ('withdrawn', 'rejected')`, []any{r.branchID, r.id, x.Amount, x.Day, x.Vendor}, func(row pgx.Rows) error {
@@ -642,7 +627,7 @@ func (a *App) requestMoney(ctx context.Context, q Querier, r *requestRow, boss b
 		}
 	}
 	if len(mine) > 0 {
-		if err := rowsEach(ctx, q, `SELECT 'BX-' || lpad(r.no::text, 4, '0'), o.photo_hash FROM staff_receipts o
+		if err := rowsEach(ctx, q, `SELECT `+rqNoSQL("r")+`, o.photo_hash FROM staff_receipts o
 			JOIN staff_requests r ON r.id = o.request_id
 			WHERE o.branch_id=$1 AND o.request_id <> $2 AND o.photo_hash IS NOT NULL AND o.created_at > $3
 				AND r.status NOT IN ('withdrawn', 'rejected')`, []any{r.branchID, r.id, now.AddDate(0, 0, -2*receiptDays)},
@@ -667,11 +652,11 @@ func (a *App) requestMoney(ctx context.Context, q Querier, r *requestRow, boss b
 
 // ---- moves ----
 
-const moveCols = `m.id, m.user_id, COALESCE(u.display_name, ''), m.request_id,
-	COALESCE((SELECT CASE r.kind WHEN 'advance' THEN 'JK-' ELSE 'BX-' END || lpad(r.no::text, 4, '0') FROM staff_requests r
-		WHERE r.id = m.request_id), ''),
+var moveCols = `m.id, m.user_id, COALESCE(u.display_name, ''), m.request_id,
+	COALESCE((SELECT ` + rqNoSQL("r") + ` FROM staff_requests r WHERE r.id = m.request_id), ''),
 	m.kind, m.amount, m.currency, m.way, m.ref, m.note, COALESCE(b.display_name, ''), m.created_at, m.received_at, m.disputed_at,
-	m.cancelled_at`
+	m.cancelled_at, m.kind <> 'receive' AND m.received_at IS NULL AND m.disputed_at IS NULL AND m.cancelled_at IS NULL
+		AND m.created_at < now() - interval '7 days'`
 
 func staffMoves(ctx context.Context, q Querier, where string, args ...any) ([]StaffMove, error) {
 	out := []StaffMove{}
@@ -679,7 +664,7 @@ func staffMoves(ctx context.Context, q Querier, where string, args ...any) ([]St
 		LEFT JOIN users b ON b.id = m.by_user WHERE `+where+` ORDER BY m.id DESC LIMIT 200`, args, func(r pgx.Rows) error {
 		var x StaffMove
 		if err := r.Scan(&x.ID, &x.UserID, &x.UserName, &x.RequestID, &x.RequestNo, &x.Kind, &x.Amount, &x.Currency, &x.Way, &x.Ref,
-			&x.Note, &x.By, &x.At, &x.Received, &x.Disputed, &x.Cancelled); err != nil {
+			&x.Note, &x.By, &x.At, &x.Received, &x.Disputed, &x.Cancelled, &x.Stale); err != nil {
 			return err
 		}
 		out = append(out, x)
@@ -761,7 +746,7 @@ func (a *App) moveMoney(ctx context.Context, u *User, branchID int64, in StaffMo
 			if err != nil {
 				return err
 			}
-			if r.branchID != branchID || (r.kind != "advance" && r.kind != "expense") {
+			if r.branchID != branchID || !moneyKind(r.kind) {
 				return ErrNotFound
 			}
 			if r.status != "approved" {
@@ -771,18 +756,28 @@ func (a *App) moveMoney(ctx context.Context, u *User, branchID int64, in StaffMo
 			if err != nil {
 				return err
 			}
-			if in.Amount > r.amount-paid {
-				return errPayTooMuch(r.amount - paid)
+			k, left := payAgainst(r, paid)
+			if k == "" {
+				return ErrInvalidState("nothing is paid on this request now")
 			}
-			in.UserID = r.userID
-			if r.kind == "advance" {
-				kind = "advance"
+			if in.Amount > left {
+				return errPayTooMuch(left)
 			}
+			in.UserID, kind = r.userID, k
 		}
+		// someone who left with money between them and the store is still
+		// paid or pays back (§7.7, "离职未结")
 		if role, err := roleOf(ctx, tx, branchID, in.UserID); err != nil {
 			return err
 		} else if role == "" {
-			return ErrNotFound
+			var book bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wallet_accounts WHERE kind='staff_due' AND branch_id=$1
+				AND staff_user_id=$2 AND currency=$3 AND balance <> 0)`, branchID, in.UserID, cur).Scan(&book); err != nil {
+				return err
+			}
+			if !book {
+				return ErrNotFound
+			}
 		}
 		// the person's account first (BALANCE_CHECK.md §6)
 		_, due, err := staffBook(ctx, tx, acctStaffDue, branchID, in.UserID, cur)
@@ -999,7 +994,8 @@ func (a *App) StaffLedgerOf(ctx context.Context, u *User, branchID int64) (*Staf
 			COALESCE(w.balance, 0),
 			COALESCE((SELECT sum(r.amount - COALESCE((SELECT sum(m.amount) FROM staff_money_moves m WHERE m.request_id = r.id
 				AND m.kind IN ('advance', 'pay') AND m.cancelled_at IS NULL), 0)) FROM staff_requests r
-				WHERE r.branch_id = $1 AND r.user_id = u.id AND r.kind = 'advance' AND r.status = 'approved'), 0),
+				WHERE r.branch_id = $1 AND r.user_id = u.id AND r.status = 'approved' AND (r.kind = 'advance'
+					OR (r.kind = 'purchase' AND r.settle IS NULL AND r.detail->'purchase'->>'how' = 'advance'))), 0),
 			COALESCE((SELECT sum(m.amount) FROM staff_money_moves m WHERE m.branch_id = $1 AND m.user_id = u.id
 				AND m.kind <> 'receive' AND m.received_at IS NULL AND m.cancelled_at IS NULL), 0),
 			(SELECT count(*) FROM staff_money_moves m WHERE m.branch_id = $1 AND m.user_id = u.id AND m.disputed_at IS NOT NULL
@@ -1069,7 +1065,7 @@ func (a *App) ledgerOf(ctx context.Context, u *User, branchID, userID int64, now
 	}
 	if err := rowsEach(ctx, a.DB, `SELECT j.created_at, j.kind, p.amount, p.balance_after, j.note,
 			COALESCE(m.id, c.id), COALESCE(m.way, c.way, ''),
-			COALESCE((SELECT CASE r.kind WHEN 'advance' THEN 'JK-' ELSE 'BX-' END || lpad(r.no::text, 4, '0') FROM staff_requests r
+			COALESCE((SELECT `+rqNoSQL("r")+` FROM staff_requests r
 				WHERE r.id = COALESCE(m.request_id, c.request_id) OR r.journal_id = j.id LIMIT 1), '')
 		FROM wallet_accounts w JOIN wallet_postings p ON p.account_id = w.id JOIN wallet_journals j ON j.id = p.journal_id
 		LEFT JOIN staff_money_moves m ON m.journal_id = j.id LEFT JOIN staff_money_moves c ON c.cancel_journal = j.id
@@ -1097,7 +1093,7 @@ func (a *App) ledgerOf(ctx context.Context, u *User, branchID, userID int64, now
 	}
 	var rows []*requestRow
 	if err := rowsEach(ctx, a.DB, `SELECT `+requestCols+` FROM staff_requests r WHERE r.branch_id=$1 AND r.user_id=$2
-		AND r.kind IN ('advance', 'expense') AND r.status = 'approved' ORDER BY r.id`, []any{branchID, userID}, func(row pgx.Rows) error {
+		AND r.kind IN ('advance', 'expense', 'purchase') AND r.status = 'approved' ORDER BY r.id`, []any{branchID, userID}, func(row pgx.Rows) error {
 		x, err := scanRequestRow(row)
 		if err != nil {
 			return err
@@ -1117,8 +1113,8 @@ func (a *App) ledgerOf(ctx context.Context, u *User, branchID, userID int64, now
 		if err != nil {
 			return nil, err
 		}
-		may, left := toPay(r.kind, r.amount, paid, out.Due)
-		if r.kind == "advance" {
+		may, left := requestToPay(r, paid, out.Due)
+		if k, _ := payAgainst(r, paid); k == "advance" {
 			out.ToPay += left
 		}
 		if left > 0 {

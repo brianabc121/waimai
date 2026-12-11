@@ -43,6 +43,12 @@ func (s *Server) requestRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/staff-money/:mid/cancel", s.withBranch(pStaffPay, s.cancelStaffMove))
 	auth.GET(b+"/staff-ledger", s.withBranch(pStaffMoney, s.staffLedger))
 	auth.GET(b+"/staff-ledger/:uid", s.withBranch(pStaffMoney, s.staffLedgerPerson))
+	auth.POST(b+"/requests/:id/settle", s.withBranch(pRequests, s.checkPurchase))
+	auth.POST(b+"/staff-money/supplier", s.withBranch(pStaffPay, s.paySupplier))
+	auth.POST(b+"/staff-money/supplier/:pid/cancel", s.withBranch(pStaffPay, s.cancelSupplierPay))
+	auth.GET(b+"/payroll", s.withBranch(pStaffMoney, s.payrollSheet))
+	auth.POST(b+"/payroll/:month/settle", s.withBranch(pStaffMoney, s.settlePayroll))
+	auth.POST(b+"/payroll/lines/:lid/undo", s.withBranch(pStaffMoney, s.undoPayroll))
 
 	// the person's own: what is checked is in app (their role in the store,
 	// their own requests)
@@ -58,6 +64,8 @@ func (s *Server) requestRoutes(auth *gin.RouterGroup) {
 	auth.GET("/work/request-files/:id", s.myRequestFile)
 	auth.DELETE("/work/request-files/:id", s.deleteRequestFile)
 	auth.POST("/work/requests/:id/receipts/:rid/photo", s.addReceiptPhoto)
+	auth.PUT("/work/requests/:id/receipts", s.purchaseReceipts)
+	auth.POST("/work/requests/:id/settle", s.settlePurchase)
 	auth.GET("/work/receipts/:rid/photo", s.myReceiptPhoto)
 	auth.GET("/work/ledger", s.myLedger)
 	auth.POST("/work/money/:mid/answer", s.answerMoney)
@@ -478,5 +486,87 @@ func (s *Server) answerMoney(c *gin.Context) {
 		return
 	}
 	err := s.App.AnswerMoney(c, currentUser(c), id, in.Got, time.Now())
+	answer(c, gin.H{"ok": true}, err)
+}
+
+// ---- buying for the store, the month's sheet (third batch, second half) ----
+
+func (s *Server) purchaseReceipts(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.ExpenseAsk
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SavePurchaseReceipts(c, currentUser(c), id, in, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) settlePurchase(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.SettlePurchase(c, currentUser(c), id, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) checkPurchase(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.DecideInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.CheckPurchase(c, currentUser(c), bid, id, in, time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) paySupplier(c *gin.Context, bid int64) {
+	var in app.SupplierPayInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.PaySupplier(c, currentUser(c), bid, in, c.GetHeader("Idempotency-Key"), time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) cancelSupplierPay(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "pid")
+	if !ok {
+		return
+	}
+	err := s.App.CancelSupplierPay(c, currentUser(c), bid, id, time.Now())
+	answer(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) payrollSheet(c *gin.Context, bid int64) {
+	v, err := s.App.PayrollSheetOf(c, currentUser(c), bid, c.Query("month"), time.Now())
+	if err == nil && wantsXLSX(c) {
+		payrollXLSX(c, v)
+		return
+	}
+	answer(c, v, err)
+}
+
+func (s *Server) settlePayroll(c *gin.Context, bid int64) {
+	var in app.PayrollInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SettlePayroll(c, currentUser(c), bid, c.Param("month"), in, c.GetHeader("Idempotency-Key"), time.Now())
+	answer(c, v, err)
+}
+
+func (s *Server) undoPayroll(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "lid")
+	if !ok {
+		return
+	}
+	err := s.App.UndoPayroll(c, currentUser(c), bid, id, time.Now())
 	answer(c, gin.H{"ok": true}, err)
 }

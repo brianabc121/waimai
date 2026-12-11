@@ -641,6 +641,13 @@ func (a *App) ResetStaffPassword(ctx context.Context, branchID, userID int64, pa
 // branch the account is retired: it can no longer sign in and the username
 // becomes free, while orders and the audit log keep their name.
 func (a *App) DeleteStaff(ctx context.Context, branchID, userID int64, by *User) error {
+	return a.DeleteStaffWith(ctx, branchID, userID, by, false, time.Now())
+}
+
+// DeleteStaffWith removes a person; a person whose account with the store
+// is not square (docs/STAFF_REQUEST_DESIGN.md §7.7) goes only when the
+// remover says so (unsettled): it is written down as their leaving, "离职未结".
+func (a *App) DeleteStaffWith(ctx context.Context, branchID, userID int64, by *User, unsettled bool, now time.Time) error {
 	if userID == by.ID {
 		return ErrValidation("you cannot delete your own account")
 	}
@@ -664,51 +671,70 @@ func (a *App) DeleteStaff(ctx context.Context, branchID, userID int64, by *User)
 		} else if n > 0 {
 			return errHasDeliveries
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM user_branch_roles WHERE branch_id=$1 AND user_id=$2`, branchID, userID); err != nil {
+		b, err := loadRqBranch(ctx, tx, branchID)
+		if err != nil {
 			return err
 		}
-		// The person they were at the desk keeps the bookings (a name the
-		// store hands to someone else) but no longer signs in as them: the
-		// workbench finds a person by account, so someone still working at
-		// another store would otherwise keep reading this store's guests and
-		// starting their services (docs/SECURITY_REVIEW_NEW_MODULES.md R2).
-		// Nobody books them online meanwhile.
-		if _, err := tx.Exec(ctx, `UPDATE service_staff SET user_id=NULL, online=false WHERE branch_id=$1 AND user_id=$2`,
-			branchID, userID); err != nil {
+		if err := leaveSquare(ctx, tx, b, userID, by, unsettled, now); err != nil {
 			return err
 		}
-		var elsewhere bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles WHERE user_id=$1)`, userID).Scan(&elsewhere); err != nil {
-			return err
-		}
-		if !elsewhere {
-			// '~' is not allowed in usernames, so the retired name cannot clash.
-			// the number is let go too: its owner can open a store or join
-			// another one with it later (M9)
-			if _, err := tx.Exec(ctx, `UPDATE users SET active=false, deleted_at=now(), username = username || '~' || id,
-				phone_verified_at = NULL WHERE id=$1`, userID); err != nil {
-				return err
-			}
-			if err := endAllSessions(ctx, tx, userID); err != nil {
-				return err
-			}
-		} else {
-			// still working at another store: a shift open at this one ends (H2)
-			var here bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_shifts WHERE user_id=$1 AND branch_id=$2
-				AND ended_at IS NULL AND NOT voided)`, userID, branchID).Scan(&here); err != nil {
-				return err
-			}
-			if here {
-				if err := clockOff(ctx, tx, userID, "manager", time.Now(), nil); err != nil {
-					return err
-				}
-			}
-		}
-		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: by.ID}, "staff.delete",
-			map[string]any{"user_id": userID, "username": cur.username}); err != nil {
-			return err
-		}
-		return staffChanged(ctx, tx, branchID, userID)
+		return retireStaffTx(ctx, tx, b, userID, cur.username, Actor{Type: "staff", ID: by.ID}, b.today(now), now)
 	})
+}
+
+// retireStaffTx takes a person off a store: their role, their place at the
+// desk; their shifts from the day from on are given up and they are off the
+// rota's usual week (§7.7); an account with no store left is retired.
+func retireStaffTx(ctx context.Context, tx pgx.Tx, b *rqBranch, userID int64, username string, actor Actor, from string,
+	now time.Time) error {
+	branchID := b.id
+	if _, err := tx.Exec(ctx, `DELETE FROM user_branch_roles WHERE branch_id=$1 AND user_id=$2`, branchID, userID); err != nil {
+		return err
+	}
+	if err := freeRotaFrom(ctx, tx, branchID, userID, from); err != nil {
+		return err
+	}
+	// The person they were at the desk keeps the bookings (a name the
+	// store hands to someone else) but no longer signs in as them: the
+	// workbench finds a person by account, so someone still working at
+	// another store would otherwise keep reading this store's guests and
+	// starting their services (docs/SECURITY_REVIEW_NEW_MODULES.md R2).
+	// Nobody books them online meanwhile.
+	if _, err := tx.Exec(ctx, `UPDATE service_staff SET user_id=NULL, online=false WHERE branch_id=$1 AND user_id=$2`,
+		branchID, userID); err != nil {
+		return err
+	}
+	var elsewhere bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles WHERE user_id=$1)`, userID).Scan(&elsewhere); err != nil {
+		return err
+	}
+	if !elsewhere {
+		// '~' is not allowed in usernames, so the retired name cannot clash.
+		// the number is let go too: its owner can open a store or join
+		// another one with it later (M9)
+		if _, err := tx.Exec(ctx, `UPDATE users SET active=false, deleted_at=now(), username = username || '~' || id,
+			phone_verified_at = NULL WHERE id=$1`, userID); err != nil {
+			return err
+		}
+		if err := endAllSessions(ctx, tx, userID); err != nil {
+			return err
+		}
+	} else {
+		// still working at another store: a shift open at this one ends (H2)
+		var here bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_shifts WHERE user_id=$1 AND branch_id=$2
+			AND ended_at IS NULL AND NOT voided)`, userID, branchID).Scan(&here); err != nil {
+			return err
+		}
+		if here {
+			if err := clockOff(ctx, tx, userID, "manager", now, nil); err != nil {
+				return err
+			}
+		}
+	}
+	if err := audit(ctx, tx, branchID, 0, actor, "staff.delete",
+		map[string]any{"user_id": userID, "username": username}); err != nil {
+		return err
+	}
+	return staffChanged(ctx, tx, branchID, userID)
 }
