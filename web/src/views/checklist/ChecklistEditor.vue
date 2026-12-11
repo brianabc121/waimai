@@ -75,17 +75,29 @@ const itemClock = (it: CkItem) => it.at_min === null ? '' : minToHHMM(hhmmToMin(
 function setClock(it: CkItem, v: string) { it.at_min = v ? (hhmmToMin(v) - hhmmToMin(c.start_at) + 1440) % 1440 : null }
 function setAfter(it: CkItem, v: string) { it.at_min = v === '' ? null : Math.max(0, Math.min(1440, Number(v) || 0)) }
 const addItem = () => c.items.push(blankItem())
-const METHODS: CkMethod[] = ['tick', 'photo', 'text', 'number', 'okfail', 'scan']
+const METHODS: CkMethod[] = ['tick', 'photo', 'text', 'number', 'okfail', 'scan', 'count', 'receive']
 // the choices of an item, typed in one line: "调低温度、已报修"
 const words = (v: string) => [...new Set(v.split(/[,，、;；\n]+/).map(x => x.trim()).filter(Boolean))].slice(0, 6)
 function setNum(it: CkItem, end: 'low' | 'high', v: string) { it[end] = v.trim() === '' || isNaN(Number(v)) ? null : Number(v) }
 const hasRange = (it: CkItem) => it.low !== null || it.high !== null
-const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail', 'scan'].includes(it.method) || !!it.note || it.skippable || !!it.manual_id
+const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail', 'scan', 'count', 'receive'].includes(it.method) || !!it.note || it.skippable || !!it.manual_id
 // "怎么做" (§5.4, Q20): a training manual of the merchant's, the whole of it or one step
 const manuals = ref<CkManualRef[]>([])
 onMounted(async () => {
   if (props.tpl) return
   try { manuals.value = (await get<{ manuals: CkManualRef[] }>(`${base}/checklist-manuals`)).manuals } catch { /* none to choose */ }
+})
+// a count item's sheet (docs/INVENTORY_DESIGN.md §27.7): its name, as this
+// store's sheets are called; another store finds its own of that name
+const sheetNames = ref<string[]>([])
+const stockOn = ref(true)
+onMounted(async () => {
+  if (props.tpl) return
+  try {
+    const [o, s] = await Promise.all([get<{ settings: { enabled: boolean } }>(`${base}/stock`),
+      get<{ sheets: { name: string }[] }>(`${base}/stock/count-sheets`)])
+    stockOn.value = o.settings.enabled; sheetNames.value = [...new Set(s.sheets.map(x => x.name))]
+  } catch { /* stock not theirs to see: no names */ }
 })
 const manualOf = (it: CkItem) => manuals.value.find(m => m.id === it.manual_id) ?? null
 function setManual(it: CkItem, v: string) { it.manual_id = v ? Number(v) : null; it.manual_step = null }
@@ -240,6 +252,7 @@ async function remove() {
       </section>
 
       <section class="ox-panel ckitems">
+        <datalist id="ck-sheet-names"><option v-for="n in sheetNames" :key="n" :value="n" /></datalist>
         <div class="ox-panel-h"><h2>{{ t('dk.f.items') }} <span class="n">{{ t('dk.items_sub', { n: c.items.length, p: photosNote }) }}</span></h2></div>
         <div class="ithead small muted"><span>{{ fixedOnce ? t('dk.f.at') : t('dk.f.at_after') }}</span><span>{{ t('dk.f.item') }} · {{ t('dk.f.method') }}</span></div>
         <div v-for="(it, i) in c.items" :key="i" class="it" :class="{ on: open === i }" :data-item="i">
@@ -266,6 +279,13 @@ async function remove() {
                 <button class="btn small" data-act="print-scan" @click="printScan([it])">{{ t('dk.scan.print') }}</button></template>
               <span v-else-if="!tpl" class="muted">{{ t('dk.scan.after_save') }}</span>
               <span class="muted">{{ t('dk.scan.hint') }}</span>
+            </div>
+            <div v-if="it.method === 'count' || it.method === 'receive'" class="stack1 small" data-testid="ck-stock">
+              <label v-if="it.method === 'count'" class="row gap wrap"><span>{{ t('dk.stock.sheet') }}</span>
+                <input v-model="it.count_sheet" maxlength="40" list="ck-sheet-names" :placeholder="t('dk.stock.sheet_ph')" data-f="count-sheet" /></label>
+              <span class="muted">{{ t(it.method === 'count' ? 'dk.stock.count_hint' : 'dk.stock.receive_hint') }}</span>
+              <span class="muted">{{ t('dk.stock.need_daily') }}</span>
+              <span v-if="!stockOn || tpl" class="muted">{{ t('dk.stock.off_hint') }}</span>
             </div>
             <div v-if="it.method === 'number'" class="row gap wrap small" data-testid="ck-range">
               <span>{{ t('dk.f.unit') }}</span><input v-model="it.unit" maxlength="10" class="num s" placeholder="°C" data-f="unit" />
@@ -364,6 +384,7 @@ async function remove() {
 .meth button.on.text { background: #efe9e1; color: #5b4636; font-weight: 700; }
 .meth button.on.number { background: #e4ecf8; color: #2556a8; font-weight: 700; } .meth button.on.okfail { background: #fdf0d5; color: #a15c07; font-weight: 700; }
 .meth button.on.scan { background: #e9e4f6; color: #5b3fa8; font-weight: 700; }
+.meth button.on.count, .meth button.on.receive { background: #e2f1f0; color: #1d6b64; font-weight: 700; }
 .scode { font-size: 13px; letter-spacing: 1px; background: #f6f1ea; padding: 1px 6px; border-radius: 4px; }
 .stack1 { display: grid; gap: 4px; } .grow { flex: 1; min-width: 160px; }
 .ops { display: inline-flex; gap: 2px; } .ops button { border: 0; background: none; cursor: pointer; color: #8a7464; font-size: 15px; padding: 2px 5px; } .ops button.on { color: var(--brand); }

@@ -1,15 +1,23 @@
 <script setup lang="ts">
 // The workbench's 库存 under 我的 (docs/INVENTORY_DESIGN.md §15): what the
 // store has, quantities only, and taking goods in as the delivery note says
-// (the same form as the back office's, at the workbench's own address). It
-// shows to whoever may do the store's 库存日常 there, once stock is on.
-import { computed, onMounted, ref } from 'vue'
-import { get } from '../../api'
+// (the same form as the back office's, at the workbench's own address), and
+// counting the count sheets that are the person's (§10, blind as set), and
+// writing off (报损, §11: the person's own latest, with why one was sent
+// back). It shows to whoever may do the store's 库存日常 there, once stock is on.
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { get, post } from '../../api'
 import { t, whenText } from '../../i18n'
 import { currentRole, session } from '../../session'
-import { bookText, stockError, type StockDoc, type StockOverview } from '../../stock'
+import { bookText, reasonName, stockError, wasteWhat, type CountSheet, type StockCount, type StockDoc, type StockOverview, type Waste } from '../../stock'
 import ReceiveForm from '../stock/ReceiveForm.vue'
+import CountRun from '../stock/CountRun.vue'
+import WasteForm from '../stock/WasteForm.vue'
 
+// from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
+// "count" shows the sheets, "receive" takes goods in
+const props = defineProps<{ open?: string | null }>()
+const emit = defineEmits<{ opened: [] }>()
 const bid = session.branchId!
 const base = `/work/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
@@ -21,13 +29,49 @@ const receiving = ref(false)
 const q = ref('')
 const SHOW = 30
 
+const sheets = ref<CountSheet[]>([])
+const running = ref(0)
+const wastes = ref<Waste[]>([])
+const wasting = ref(false)
 async function load() {
   try {
-    const [o, r] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`)])
-    ov.value = o; docs.value = r.docs.slice(0, 5); error.value = ''
+    const [o, r, s, w] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`),
+      get<{ sheets: CountSheet[] }>(`${base}/stock/count-sheets`), get<{ wastes: Waste[] }>(`${base}/stock/wastes`)])
+    ov.value = o; docs.value = r.docs.slice(0, 5); sheets.value = s.sheets; wastes.value = w.wastes.slice(0, 5); error.value = ''
   } catch (e) { error.value = stockError(e) }
 }
-onMounted(load)
+async function wasted(w: Waste) {
+  wasting.value = false
+  notice.value = t(w.status === 'waiting' ? 'kc.ws.waiting_sent' : 'kc.ws.posted', { no: w.no })
+  await load()
+}
+async function drop(w: Waste) {
+  try { await post(`${base}/stock/wastes/${w.id}/drop`, {}); notice.value = t('kc.ws.dropped', { no: w.no }); await load() } catch (e) { error.value = stockError(e) }
+}
+async function startCount(s: CountSheet) {
+  notice.value = ''; error.value = ''
+  if (s.open) { running.value = s.open.id; return }
+  try { running.value = (await post<StockCount>(`${base}/stock/counts`, { sheet_id: s.id })).id } catch (e) { error.value = stockError(e) }
+}
+async function counted(v: StockCount) {
+  running.value = 0
+  notice.value = v.status === 'posted' ? t('kc.ct.r.taken', { no: v.no }) : v.status === 'voided' ? t('kc.ct.r.dropped', { no: v.no })
+    : t('kc.ct.r.handed', { no: v.no })
+  await load()
+}
+const card = ref<HTMLElement | null>(null)
+async function openAsked() {
+  const what = props.open
+  if (!what || !ov.value) return
+  emit('opened')
+  await nextTick()
+  card.value?.scrollIntoView({ block: 'start' })
+  if (what === 'receive') { receiving.value = true; return }
+  const s = sheets.value.find(x => what === 'count:' + x.id)
+  if (s) await startCount(s)
+}
+onMounted(async () => { await load(); await openAsked() })
+watch(() => props.open, () => openAsked())
 // the low and the out first, then by name
 const rank = (s?: string) => s === 'negative' || s === 'out' ? 0 : s === 'low' ? 1 : 2
 const found = computed(() => {
@@ -40,16 +84,37 @@ async function received(d: StockDoc) { receiving.value = false; notice.value = t
 </script>
 
 <template>
-  <div v-if="ov?.settings.enabled || error" class="card stack wstock" data-testid="work-stock">
+  <div v-if="ov?.settings.enabled || error" ref="card" class="card stack wstock" data-testid="work-stock">
     <div class="row between">
       <b>📦 {{ t('kc.wk.title') }}</b>
-      <button v-if="ov" class="btn small primary" data-testid="work-stock-receive" @click="receiving = true; notice = ''">＋ {{ t('kc.wk.receive') }}</button>
+      <span v-if="ov" class="row btns">
+        <button class="btn small" data-testid="work-stock-waste" @click="wasting = true; notice = ''">{{ t('kc.wk.waste') }}</button>
+        <button class="btn small primary" data-testid="work-stock-receive" @click="receiving = true; notice = ''">＋ {{ t('kc.wk.receive') }}</button></span>
     </div>
     <div class="small muted">{{ t('kc.wk.hint') }}</div>
     <div v-if="error" class="banner bad small">{{ error }}</div>
     <div v-if="notice" class="banner ok small" data-testid="work-stock-notice">{{ notice }}</div>
     <template v-if="ov">
-      <input v-model="q" type="search" :placeholder="t('kc.wk.search')" data-testid="work-stock-search" />
+      <b class="small recent">{{ t('kc.wk.count') }}</b>
+      <div v-for="s in sheets" :key="s.id" class="row between line" :data-sheet="s.name">
+        <span>{{ s.name }} <span class="muted small">{{ t('kc.ct.items_n', { n: s.items }) }}</span></span>
+        <span v-if="s.open?.status === 'submitted'" class="muted small">{{ t('kc.ct.status.submitted') }}</span>
+        <button v-else class="btn small" :class="{ primary: !s.open }" data-act="count" @click="startCount(s)">
+          {{ s.open ? t('kc.ct.continue') : t('kc.ct.start') }}</button>
+      </div>
+      <div v-if="!sheets.length" class="muted small">{{ t('kc.wk.count_none') }}</div>
+      <template v-if="wastes.length">
+        <b class="small recent">{{ t('kc.wk.waste_mine') }}</b>
+        <div v-for="w in wastes" :key="w.id" class="line small" :data-doc="w.no" :data-status="w.status">
+          <div class="row between">
+            <span><span class="code">{{ w.no }}</span> {{ wasteWhat(w) }} · {{ reasonName(w.reason) }}</span>
+            <span class="row btns"><span class="pill" :class="'w-' + w.status">{{ t('kc.ws.st.' + w.status) }}</span>
+              <button v-if="w.status === 'waiting'" class="btn small link" data-act="drop" @click="drop(w)">{{ t('kc.ws.drop') }}</button></span>
+          </div>
+          <div v-if="w.status === 'rejected'" class="bad" data-testid="work-waste-back">{{ t('kc.ws.back_by', { name: w.voided_by, note: w.reject_note }) }}</div>
+        </div>
+      </template>
+      <input v-model="q" class="look" type="search" :placeholder="t('kc.wk.search')" data-testid="work-stock-search" />
       <div v-for="x in shown" :key="x.id" class="row between line" :data-stock="x.name" :data-status="x.level?.status">
         <span>{{ x.name }}</span>
         <span class="pill" :class="x.level?.status ?? 'out'" data-testid="work-stock-qty">{{ bookText(x, x.level?.qty ?? 0) }}</span>
@@ -65,6 +130,8 @@ async function received(d: StockDoc) { receiving.value = false; notice.value = t
       </template>
     </template>
     <ReceiveForm v-if="receiving && ov" :overview="ov" :base="base" :cur="cur" @close="receiving = false" @done="received" />
+    <CountRun v-if="running" :base="base" :id="running" @close="running = 0; load()" @done="counted" />
+    <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work @close="wasting = false" @done="wasted" />
   </div>
 </template>
 
@@ -75,6 +142,12 @@ async function received(d: StockDoc) { receiving.value = false; notice.value = t
 .pill { font-size: 12.5px; padding: 1px 8px; border-radius: 999px; background: #e8f5ec; color: #1e7b3c; white-space: nowrap; }
 .pill.low { background: #fff4e0; color: #9a5b00; }
 .pill.out, .pill.negative { background: #fdecea; color: #b3261e; }
-.recent { margin-top: 6px; }
+.recent { margin-top: 8px; }
+.look { margin-top: 8px; }
 .code { font-family: ui-monospace, monospace; font-size: 12px; }
+.btns { gap: 6px; align-items: center; }
+.pill.w-waiting { background: #fff4e0; color: #9a5b00; }
+.pill.w-rejected { background: #fdecea; color: #b3261e; }
+.pill.w-voided { background: #eee; color: #666; }
+.bad { color: #b3261e; }
 </style>
