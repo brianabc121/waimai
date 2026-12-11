@@ -172,6 +172,13 @@ func seedStock(ctx context.Context, a *app.App, bid int64, tpls map[string]int64
 	straw := mk("pack", "吸管", "pc", pack, nil, 0)
 	// a bag for takeout orders: the e2e sets "每张外卖单另扣" with it
 	takeBag := mk("pack", "外卖袋", "pc", pack, nil, 0)
+	// the bottled water has its barcode and a case of 24 with its own (§5.5);
+	// the e2e scans them when goods come in
+	var waterStock int64
+	must(a.DB.QueryRow(ctx, `SELECT id FROM stock_items WHERE for_item=$1`, water).Scan(&waterStock))
+	_, err = a.SaveStockItem(ctx, bid, waterStock, app.StockItemInput{Class: "product", Name: "瓶装水", Unit: "pc", StopDefault: true,
+		Barcodes: []string{"4800016644290"}, Units: []app.StockUnit{{Name: "箱", Factor: 24 * g, BuyDefault: true, Barcode: "14800016644297"}}}, sys)
+	must(err)
 
 	choice := func(tpl int64, name string) int64 {
 		cs, err := a.TemplateStock(ctx, bid, tpl)

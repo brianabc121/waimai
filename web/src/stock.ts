@@ -11,7 +11,7 @@ export const MILLI = 1000
 export type StockClass = 'raw' | 'pack' | 'semi' | 'product' | 'supply'
 export const STOCK_CLASSES: StockClass[] = ['raw', 'pack', 'semi', 'product', 'supply']
 
-export interface StockUnit { id: number; name: string; factor: number; buy_default: boolean }
+export interface StockUnit { id: number; name: string; factor: number; buy_default: boolean; barcode?: string }
 export interface StockPart { stock_item_id: number; name?: string; unit?: string; qty: number }
 export interface StockLevel {
   qty: number; amount: number | null; last_price: number | null; avg_price: number | null
@@ -23,7 +23,7 @@ export interface StockLevel {
 export interface StockItem {
   id: number; class: StockClass; name: string; category_id: number | null; unit: string
   semi_mode: 'expand' | 'stock'; batch_qty: number; stop_default: boolean; for_item?: number; note: string
-  units: StockUnit[]; parts: StockPart[]; level?: StockLevel; used: number
+  units: StockUnit[]; parts: StockPart[]; barcodes?: string[]; level?: StockLevel; used: number
 }
 export interface StockCategory { id: number; name: string; sort: number; count: number }
 export interface StockPlace { id: number; name: string; sort: number }
@@ -43,11 +43,19 @@ export interface StockDocLine { stock_item_id: number; name: string; unit: strin
 export interface StockDoc {
   id: number; no: string; kind: string; status: string; supplier_name: string; note: string; total: number | null
   by: string; created_at: string; lines: StockDocLine[]
+  // an opening document (期初单) is undone as a whole until then
+  undo_until?: string; voided_at?: string
 }
+// a row of the opening sheet (Excel 期初, §5.6)
+export interface StockOpeningRow {
+  row: number; name: string; class?: string; unit?: string; unit_qty: number; unit_name?: string; qty: number; amount?: number
+  have?: number; result: 'new' | 'exists' | 'error'; code?: string; error?: string
+}
+export interface StockOpening { rows: StockOpeningRow[]; counts: Record<string, number>; total?: number; done: boolean; doc?: StockDoc }
 export type Channel = '' | 'takeout' | 'dine_in'
 export interface RecipeRow { stock_item_id: number; spec_id: number | null; qty: number; yield_pct: number | null; only: Channel; name?: string; unit?: string }
 export interface OptionStockRow { stock_item_id: number; mode: 'add' | 'adjust'; qty: number; pct: number; only: Channel; name?: string; unit?: string }
-export interface RecipeChoice { id: number; name: string; group: string; spec: boolean; lines: OptionStockRow[]; cost?: number; left?: number; template_id: number }
+export interface RecipeChoice { id: number; name: string; group: string; spec: boolean; lines: OptionStockRow[]; own: boolean; base: OptionStockRow[]; cost?: number; left?: number; template_id: number }
 export interface ItemStockTab {
   enabled: boolean; mode: '' | 'count' | 'recipe'; stock_item_id: number | null; qty: number; refill_to: number | null; stop: boolean
   lines: RecipeRow[]; choices: RecipeChoice[]; cost?: Record<string, number>; left?: Record<string, number>
@@ -88,8 +96,21 @@ export function finePrice(p: number | null | undefined, cur: string): string {
 export function stockError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error).message
   const k = 'kc.err.' + e.code
-  const s = t(k)
+  const s = t(k, (e.details ?? {}) as Record<string, string | number>)
   return s === k ? e.message : s
+}
+
+// scanned finds what a code names among the stock items: the item and the
+// unit (0 the base unit) a scan is one of (§5.5)
+export function scanned(items: StockItem[], code: string): { item: StockItem; unit: number } | null {
+  const c = code.trim()
+  if (!c) return null
+  for (const it of items) {
+    if (it.barcodes?.includes(c)) return { item: it, unit: 0 }
+    const u = it.units.find(x => x.barcode === c)
+    if (u) return { item: it, unit: u.id }
+  }
+  return null
 }
 
 export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill'] as const
@@ -187,6 +208,15 @@ extend({
   'kc.it.archive_confirm': ['停用“{name}”？以后不能再选它', 'Stop using “{name}”? It can no longer be chosen'],
   'kc.it.saved': ['已保存', 'Saved'],
   'kc.it.pick': ['选库存品', 'Choose a stock item'],
+  'kc.it.barcodes': ['条码', 'Barcodes'],
+  'kc.it.barcodes_ph': ['扫码或输入，多个用逗号隔开', 'Scan or type; separate several with commas'],
+  'kc.it.barcodes_hint': ['一件商品可以有几个条码；包装单位可以有自己的箱码，扫一下就是 1 箱', 'A product may have several codes; a packing unit may have its own (scanning it is one of the unit)'],
+  'kc.it.unit_code': ['箱码', 'Unit code'],
+  'kc.rc.scan': ['扫条码', 'Scan a barcode'],
+  'kc.rc.scan_ph': ['用扫码枪扫，或输入后按回车', 'Scan, or type and press Enter'],
+  'kc.rc.scan_none': ['没有库存品用这个条码：{code}', 'No stock item has the code {code}'],
+  'kc.rc.scan_hit': ['{name} +1 {unit}', '{name} +1 {unit}'],
+  'kc.err.BARCODE_TAKEN': ['条码 {code} 已经是“{name}”的', 'The code {code} is already on “{name}”'],
   // receiving
   'kc.rc.new': ['收货入库', 'Take goods in'],
   'kc.rc.supplier': ['供应商', 'Supplier'],
@@ -239,7 +269,16 @@ extend({
   'kc.us.cost_spec': ['{spec}：一份成本 {cost}', '{spec}: a portion costs {cost}'],
   'kc.us.left': ['还能做 {n} 份', '{n} more can be made'],
   'kc.us.no_price': ['这些还没有进价，成本先不算：{names}', 'No price yet for: {names}'],
-  'kc.us.choices': ['选项用料（在选项模板里改）', 'What choices take (set on the option templates)'],
+  'kc.us.choices': ['选项用料', 'What choices take'],
+  'kc.us.choices_hint': ['默认用选项模板里写的；这件商品不一样就点“单独改”', 'The option template says what each choice takes; change it for this item alone if it differs'],
+  'kc.us.from_tpl': ['模板', 'Template'],
+  'kc.us.own_tag': ['本商品单独改', 'This item only'],
+  'kc.us.own_btn': ['单独改', 'Change for this item'],
+  'kc.us.own_back': ['恢复模板', 'Back to the template'],
+  'kc.us.takes_none': ['不扣', 'Takes nothing'],
+  'kc.us.tpl_was': ['模板：{text}', 'Template: {text}'],
+  'kc.us.svc_title': ['耗材（库存）', 'Supplies it uses'],
+  'kc.us.svc_hint': ['做一次扣这些耗材（染发膏、手套），结账时扣；耗材不够也不会挡住预约', 'Each time it is done it uses these supplies (dye, gloves), taken at checkout; running short never stops a booking'],
   'kc.us.add_qty': ['加 {qty}', 'Adds {qty}'],
   'kc.us.adjust': ['{name} {pct}', '{name} {pct}'],
   // option templates
@@ -257,4 +296,58 @@ extend({
   'kc.err.STOCK_ITEM_USED': ['还有商品在用它，先从商品的用料里拿掉', 'Items still use it; take it out of their recipes first'],
   'kc.err.STOCK_SEMI_LOOP': ['半成品不能用到自己', 'A prepared item cannot be made of itself'],
   'kc.err.INVENTORY_OFF': ['库存还没打开', 'Stock is not on'],
+  'kc.err.DOC_UNDONE': ['这张单已经撤销了', 'This document was undone already'],
+  'kc.err.UNDO_TOO_LATE': ['期初单只能在 7 天内撤销', 'An opening document can be undone for 7 days only'],
+  'kc.mv.opening': ['期初', 'Opening stock'],
+  'kc.mv.undone': ['撤销', 'Undone'],
+  // Excel 期初 (§5.6)
+  'kc.op.btn': ['Excel 期初', 'Opening stock from Excel'],
+  'kc.op.title': ['用 Excel 导入期初库存', 'Opening stock from a sheet'],
+  'kc.op.how': ['一行一样库存品：名称、种类、基本单位、包装单位、条码、存放位置、期初数量、单价、预警量、标准量。没有的库存品会新建，已有的按名称对上。导入生成一张期初单，7 天内可以整张撤销。', 'One stock item a row: name, kind, base unit, packing units, barcodes, place, opening quantity, price, alert level, usual level. Stock items not there yet are made; those there are matched by name. Taking the sheet makes one opening document, which can be undone as a whole for 7 days.'],
+  'kc.op.template': ['下载模板', 'Download the template'],
+  'kc.op.pick': ['选择 Excel 文件', 'Choose the Excel file'],
+  'kc.op.reading': ['正在读取…', 'Reading…'],
+  'kc.op.counts': ['新建 {new} 样 · 已有 {exists} 样 · 有错 {error} 行', '{new} new · {exists} there already · {error} rows wrong'],
+  'kc.op.fix': ['有错的行改好后重新选择文件；有错时一行都不会导入', 'Fix the rows marked wrong and choose the file again; nothing is taken while a row is wrong'],
+  'kc.op.total': ['期初金额 {amount}', 'Opening value {amount}'],
+  'kc.op.col.row': ['行', 'Row'],
+  'kc.op.col.result': ['结果', 'Result'],
+  'kc.op.col.have': ['现在账面', 'Book now'],
+  'kc.op.r.new': ['新建', 'New'],
+  'kc.op.r.exists': ['已有', 'There already'],
+  'kc.op.r.error': ['有错', 'Wrong'],
+  'kc.op.go': ['确认导入', 'Take the sheet'],
+  'kc.op.done': ['已导入：{no}', 'Taken in: {no}'],
+  'kc.op.done_none': ['已导入库存品，没有期初数量', 'Stock items taken; no opening quantities'],
+  'kc.op.list': ['期初单', 'Opening documents'],
+  'kc.op.undo': ['撤销', 'Undo'],
+  'kc.op.undo_confirm': ['撤销 {no}？数量按现在的平均成本整张退出，新建的库存品保留', 'Undo {no}? Its quantities go back out at the average cost of now; the stock items made stay'],
+  'kc.op.undone': ['已撤销', 'Undone'],
+  'kc.op.undo_until': ['{when} 前可撤销', 'Can be undone until {when}'],
+  'kc.op.e.name': ['名称要填，最多 60 个字', 'A name of up to 60 characters'],
+  'kc.op.e.same': ['和上面一行是同一样库存品', 'The same stock item as a row above'],
+  'kc.op.e.class': ['种类只能是：原料、包材、半成品、成品、物料', 'Kind: raw, pack, semi, product or supply (or 原料, 包材, 半成品, 成品, 物料)'],
+  'kc.op.e.unit': ['新的库存品要写基本单位（g、ml、个……）', 'A new stock item needs its base unit (g, ml, pc…)'],
+  'kc.op.e.unit_differs': ['这个库存品已有，基本单位不一样', 'The stock item there already has another base unit'],
+  'kc.op.e.units': ['包装单位这样写：盒=1000; 箱=12000（等于多少基本单位），已有的要和原来一样', 'Packing units like 盒=1000; 箱=12000 (in base units); those there already must match'],
+  'kc.op.e.qty': ['期初数量要是 0 或以上的数字', 'The quantity is a number from 0'],
+  'kc.op.e.qty_unit': ['数量单位要是基本单位或包装单位之一', 'The quantity is in the base unit or a packing unit'],
+  'kc.op.e.price': ['单价要是 0 或以上的数字', 'The price is a number from 0'],
+  'kc.op.e.alert': ['预警量要是 0 或以上的数字（基本单位）', 'The alert level is a number from 0, in base units'],
+  'kc.op.e.par': ['标准量要是 0 或以上的数字（基本单位）', 'The usual level is a number from 0, in base units'],
+  'kc.op.e.barcode': ['条码是 4–32 位字母和数字', 'A barcode is 4 to 32 letters and digits'],
+  'kc.op.e.barcode_taken': ['这个条码别的库存品在用', 'Another stock item has this barcode'],
+  'kc.op.e.category': ['分类最多 40 个字', 'A category is up to 40 characters'],
+  'kc.op.e.place': ['存放位置最多 30 个字', 'A place is up to 30 characters'],
+  'kc.op.e.for_item': ['这是按件卖的商品，在商品的“用料”里填现在有几份', 'Sold by the piece: set how many there are on the item'],
+  // the workbench's 库存 (§15)
+  'kc.wk.title': ['库存', 'Stock'],
+  'kc.wk.hint': ['只看数量；收货时照送货单填', 'Quantities only; take goods in as the delivery note says'],
+  'kc.wk.receive': ['收货', 'Take goods in'],
+  'kc.wk.search': ['搜库存品', 'Search stock'],
+  'kc.wk.more': ['还有 {n} 样，搜一下', '{n} more: search'],
+  'kc.wk.recent': ['最近收货', 'Lately taken in'],
+  // the staff page
+  'kc.staff.daily': ['能收货、盘点、报损', 'May take goods in, count and write off'],
+  'kc.staff.daily_hint': ['工作台“我的”里会有“库存”：查库存（只看数量）、收货', 'The workbench shows 库存 under 我的: the quantities, and taking goods in'],
 })

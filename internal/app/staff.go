@@ -243,6 +243,9 @@ type StaffMember struct {
 	// HiredOn is the day they started in the store, "" not given: leave is
 	// due after so many months (docs/STAFF_REQUEST_DESIGN.md §6.3)
 	HiredOn string `json:"hired_on"`
+	// StockDaily: a workbench person ticked 能收货、盘点、报损
+	// (docs/INVENTORY_DESIGN.md §15)
+	StockDaily bool `json:"stock_daily"`
 }
 
 // ListStaff returns everyone with a role in the branch, active people first.
@@ -267,7 +270,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 			AND sh.ended_at IS NULL AND NOT sh.voided)
 		OR (coalesce((SELECT rs.on_duty FROM rider_status rs WHERE rs.user_id = u.id), false) AND EXISTS (SELECT 1
 			FROM staff_posts p WHERE p.user_id = u.id AND p.branch_id = r.branch_id AND p.kind = 'rider')),
-		r.brand_ids, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), '')
+		r.brand_ids, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), ''), r.stock_daily
 		FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 		WHERE r.branch_id=$1 AND u.deleted_at IS NULL`+extra+` ORDER BY u.active DESC, u.id`, branchID)
 	if err != nil {
@@ -277,7 +280,8 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 	out := []StaffMember{}
 	for rows.Next() {
 		s := StaffMember{Posts: []Post{}}
-		if err := rows.Scan(&s.ID, &s.Username, &s.DisplayName, &s.Phone, &s.Role, &s.Active, &s.OpenTasks, &s.ActiveDeliveries, &s.OnDuty, &s.BrandIDs, &s.HiredOn); err != nil {
+		if err := rows.Scan(&s.ID, &s.Username, &s.DisplayName, &s.Phone, &s.Role, &s.Active, &s.OpenTasks, &s.ActiveDeliveries, &s.OnDuty, &s.BrandIDs, &s.HiredOn,
+			&s.StockDaily); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -360,6 +364,8 @@ type StaffPatch struct {
 	Active      *bool        `json:"active"`
 	// HiredOn: YYYY-MM-DD, or "" to clear
 	HiredOn *string `json:"hired_on"`
+	// StockDaily: 能收货、盘点、报损 on the workbench (staff only)
+	StockDaily *bool `json:"stock_daily"`
 }
 
 type lockedStaff struct {
@@ -582,6 +588,17 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 			}
 			if tag.RowsAffected() > 0 {
 				changed["hired_on"] = day
+			}
+		}
+		if in.StockDaily != nil {
+			// what an account of the back office may do comes from its role
+			tag, err := tx.Exec(ctx, `UPDATE user_branch_roles SET stock_daily=$3 WHERE branch_id=$1 AND user_id=$2
+				AND stock_daily <> $3 AND (role = 'staff' OR NOT $3)`, branchID, userID, *in.StockDaily)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				changed["stock_daily"] = *in.StockDaily
 			}
 		}
 		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: by.ID}, "staff.update", changed); err != nil {
