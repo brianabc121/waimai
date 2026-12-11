@@ -49,6 +49,8 @@ export interface StockOverview {
   expiring?: StockBatch[]; expiry_default?: boolean
   // how many other stores the merchant has (调拨, §12)
   stores?: number
+  // a photo of a delivery note can be read into a receipt (§9.3)
+  invoice_read?: boolean
 }
 // goods of one batch left (§13): days until it expires (0 the last day, below 0 expired)
 export interface StockBatch {
@@ -66,6 +68,8 @@ export interface StockDocLine {
   // (cents) and how far above the last price (%); a return's bill and why
   order_line?: number; sub_for?: number; sub_for_name?: string; rejected?: number; price?: number; price_up?: number
   bill?: number; reason?: string
+  // a receipt line: its name on the delivery note
+  invoice_name?: string
   // an order line: what came of it so far (base thousandths), or came as something else
   received?: number; subbed?: boolean
   // the expiry written on a receipt line (§13)

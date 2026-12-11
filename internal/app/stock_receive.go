@@ -42,6 +42,9 @@ type ReceiptLineInput struct {
 	// day they were made (+ its shelf days); neither: today + its shelf days
 	ExpiresOn string `json:"expires_on"`
 	MadeOn    string `json:"made_on"`
+	// the line's name on the delivery note (as read off its photo, §9.3):
+	// remembered against the stock item and unit it was taken in as
+	InvoiceName string `json:"invoice_name"`
 }
 
 type ReceiptInput struct {
@@ -124,6 +127,8 @@ type StockDocLine struct {
 	// at what (costs only)
 	Got       *int64 `json:"got,omitempty"`
 	GotAmount *int64 `json:"got_amount,omitempty"`
+	// a receipt line: its name on the delivery note
+	InvoiceName string `json:"invoice_name,omitempty"`
 }
 
 var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG", "make": "SC", "transfer": "DB", "request": "YH"}
@@ -156,6 +161,8 @@ type docLine struct {
 	priceUp   *int
 	// the expiry of goods of a stock item kept by it (nil: not known)
 	expires *string
+	// its name on the delivery note
+	invoiceName string
 }
 
 // docHead is what a document of goods coming in says besides its lines.
@@ -196,9 +203,10 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 	no := docNo(h.kind, seq)
 	for i, l := range lines {
 		if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
-			order_line, sub_for, rejected, price, price_up, expires_on) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			order_line, sub_for, rejected, price, price_up, expires_on, invoice_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
+			NULLIF($15, ''))`,
 			docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i, l.orderLine, l.subFor, l.rejected, l.price, l.priceUp,
-			l.expires); err != nil {
+			l.expires, l.invoiceName); err != nil {
 			return 0, "", err
 		}
 		if l.qty == 0 {
@@ -355,7 +363,11 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				}
 				return err
 			}
-			l := docLine{item: x.StockItemID, unitID: x.UnitID, unitName: unit, unitQty: x.UnitQty}
+			x.InvoiceName = strings.TrimSpace(x.InvoiceName)
+			if utf8.RuneCountInString(x.InvoiceName) > invoiceNameMax {
+				return ErrValidation("a name on the delivery note is up to 80 characters")
+			}
+			l := docLine{item: x.StockItemID, unitID: x.UnitID, unitName: unit, unitQty: x.UnitQty, invoiceName: x.InvoiceName}
 			if l.expires, err = expiryOf(ctx, tx, branchID, x.StockItemID, x.ExpiresOn, x.MadeOn, time.Now()); err != nil {
 				return err
 			}
@@ -447,6 +459,9 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			}
 		}
 		if err := attachStockPhotos(ctx, tx, u, branchID, docID, in.PhotoIDs); err != nil {
+			return err
+		}
+		if err := rememberInvoiceNames(ctx, tx, mid, in.SupplierID, dl); err != nil {
 			return err
 		}
 		if in.OrderID != nil {
@@ -692,7 +707,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 			WHERE r.order_line = l.id AND x.status = 'posted') END,
 		d.kind = 'order' AND EXISTS (SELECT 1 FROM stock_doc_lines r JOIN stock_docs x ON x.id = r.doc_id
 			WHERE r.order_line = l.id AND x.status = 'posted' AND r.sub_for IS NOT NULL),
-		COALESCE(to_char(l.expires_on, 'YYYY-MM-DD'), '')
+		COALESCE(to_char(l.expires_on, 'YYYY-MM-DD'), ''), COALESCE(l.invoice_name, '')
 		FROM stock_doc_lines l JOIN stock_items s ON s.id = l.stock_item_id JOIN stock_docs d ON d.id = l.doc_id
 		LEFT JOIN stock_items sf ON sf.id = l.sub_for
 		WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, ids)
@@ -707,7 +722,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		var l StockDocLine
 		if err := lrows.Scan(&did, &l.ID, &l.StockItemID, &l.Name, &l.Unit, &l.UnitID, &l.UnitName, &l.UnitQty, &l.Qty, &amt,
 			&l.OrderLine, &l.SubFor, &l.SubForName, &l.Rejected, &price, &up, &bill, &l.Reason, &l.Received, &l.Subbed,
-			&l.ExpiresOn); err != nil {
+			&l.ExpiresOn, &l.InvoiceName); err != nil {
 			return nil, err
 		}
 		if costs {

@@ -132,6 +132,9 @@ type StockOverview struct {
 	ExpiryDefault bool         `json:"expiry_default"`
 	// Stores: how many other stores the merchant has (调拨, §12)
 	Stores int `json:"stores"`
+	// InvoiceRead: a photo of a delivery note can be read into a receipt
+	// (the platform turned it on, §9.3)
+	InvoiceRead bool `json:"invoice_read"`
 }
 
 type StockSoldOut struct {
@@ -219,6 +222,7 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 		return nil, err
 	}
 	out.Counts["transfer_in"], out.Counts["request_in"] = in, asked
+	out.InvoiceRead = out.Settings.Enabled && a.invoiceReading(ctx)
 	return out, nil
 }
 

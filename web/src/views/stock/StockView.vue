@@ -12,6 +12,7 @@ import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, 
 import StockItemForm from './StockItemForm.vue'
 import ReceiveForm from './ReceiveForm.vue'
 import OpeningSheet from './OpeningSheet.vue'
+import RecipeSheet from './RecipeSheet.vue'
 import CountRun from './CountRun.vue'
 import CountReview from './CountReview.vue'
 import CountSheetForm from './CountSheetForm.vue'
@@ -25,6 +26,7 @@ import { docSupplier, pctUp } from '../../stockBuy'
 import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import '../../officeStrings'
 import '../../stockForce'
+import '../../stockTools'
 
 const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'make' | 'transfer' | 'moves' | 'report' | 'settings' }>()
 const bid = session.branchId!
@@ -113,6 +115,13 @@ async function opened(o: StockOpening) {
   opening.value = false
   notice.value = o.doc ? t('kc.op.done', { no: o.doc.no }) : t('kc.op.done_none')
   await Promise.all([load(), loadDocs()])
+}
+// ---- 配方 Excel (§6, fifth batch): recipes out to a sheet and back ----
+const recipes = ref(false)
+function recipesTaken(n: number) {
+  recipes.value = false
+  notice.value = t('kc.rs.done', { n })
+  load()
 }
 const canUndo = (d: StockDoc) => manage.value && d.status === 'posted' && !!d.undo_until && new Date(d.undo_until).getTime() > Date.now()
 async function undo(d: StockDoc) {
@@ -273,6 +282,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
         <div class="ox-acts">
           <button v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
           <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
+          <button v-if="manage && ov?.settings.enabled && tab === 'home'" class="btn" data-testid="stock-recipes" @click="recipes = true; notice = ''">{{ t('kc.rs.btn') }}</button>
           <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
           <button v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; notice = ''">＋ {{ t('kc.ws.new') }}</button>
         </div>
@@ -584,6 +594,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <ReceiveForm v-if="(receiving || receiveOrder || fixing) && ov" :overview="ov" :base="base" :cur="cur" :order="receiveOrder" :fix="fixing"
         @close="receiving = false; receiveOrder = null; fixing = null" @done="received" />
       <OpeningSheet v-if="opening" :base="base" :cur="cur" @close="opening = false" @done="opened" />
+      <RecipeSheet v-if="recipes" :base="base" @close="recipes = false" @done="s => recipesTaken(s.items)" />
       <CountSheetForm v-if="(sheetEdit || sheetNew) && ov" :base="base" :sheet="sheetEdit" :overview="ov" :people="people" :abc="abc"
         @close="sheetEdit = null; sheetNew = false" @saved="sheetSaved" />
       <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" :prefill="wprefill" @close="wasting = false; wprefill = null" @done="wasted" />
