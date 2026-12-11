@@ -14,6 +14,9 @@ import (
 // back (CashIn) comes in, and cash paid out that the payer undid because
 // the person did not get it (CashBack) comes back on the day it was undone.
 // Transfers and what the owner paid from their own pocket are listed only.
+// Paid to a purchase's supplier (§7.3) counts the same way: from the drawer
+// at the moment it was paid (SupplierCash), back in it when it was undone
+// (SupplierBack).
 type ReconStaff struct {
 	Count    int   `json:"count"`
 	CashOut  int64 `json:"cash_out"`
@@ -23,6 +26,12 @@ type ReconStaff struct {
 	BankIn   int64 `json:"bank_in"`
 	OwnerOut int64 `json:"owner_out"`
 	OwnerIn  int64 `json:"owner_in"`
+	// paid to suppliers
+	SupplierCount int   `json:"supplier_count"`
+	SupplierCash  int64 `json:"supplier_cash"`
+	SupplierBack  int64 `json:"supplier_back"`
+	SupplierBank  int64 `json:"supplier_bank"`
+	SupplierOwner int64 `json:"supplier_owner"`
 }
 
 // staffRecon fills the period's staff money (the whole store only: staff
@@ -41,9 +50,20 @@ func staffRecon(ctx context.Context, q Querier, branchID int64, w reconWin, out 
 		Scan(&out.Count, &out.CashOut, &out.CashIn, &out.BankOut, &out.BankIn, &out.OwnerOut, &out.OwnerIn); err != nil {
 		return err
 	}
-	return q.QueryRow(ctx, `SELECT COALESCE(sum(m.amount), 0) FROM staff_money_moves m JOIN branches b ON b.id = m.branch_id
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(m.amount), 0) FROM staff_money_moves m JOIN branches b ON b.id = m.branch_id
 		WHERE m.branch_id = $1 AND m.way = 'cash' AND m.kind <> 'receive' AND m.cancelled_at IS NOT NULL AND `+w.in("m.cancelled_at"),
-		branchID, w.from, w.to).Scan(&out.CashBack)
+		branchID, w.from, w.to).Scan(&out.CashBack); err != nil {
+		return err
+	}
+	if err := q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(s.amount) FILTER (WHERE s.way = 'cash'), 0),
+			COALESCE(sum(s.amount) FILTER (WHERE s.way = 'bank'), 0), COALESCE(sum(s.amount) FILTER (WHERE s.way = 'owner'), 0)
+		FROM staff_supplier_pays s JOIN branches b ON b.id = s.branch_id WHERE s.branch_id = $1 AND `+w.in("s.created_at"),
+		branchID, w.from, w.to).Scan(&out.SupplierCount, &out.SupplierCash, &out.SupplierBank, &out.SupplierOwner); err != nil {
+		return err
+	}
+	return q.QueryRow(ctx, `SELECT COALESCE(sum(s.amount), 0) FROM staff_supplier_pays s JOIN branches b ON b.id = s.branch_id
+		WHERE s.branch_id = $1 AND s.way = 'cash' AND s.cancelled_at IS NOT NULL AND `+w.in("s.cancelled_at"),
+		branchID, w.from, w.to).Scan(&out.SupplierBack)
 }
 
 // checkStaffMoney checks the staff's books (docs/BALANCE_CHECK.md §2,
@@ -51,13 +71,17 @@ func staffRecon(ctx context.Context, q Querier, branchID int64, w reconWin, out 
 func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	// W28 a person's account at a store is what their approved claims gave
-	// them, less what was paid out to them and not undone, plus what they
-	// handed back
+	// W28 a person's account at a store is what their approved claims and
+	// settled purchases gave them, less what was paid out to them and not
+	// undone, plus what they handed back, plus what came off their pay and
+	// less what went with it
 	if err := rowsEach(ctx, q, `WITH x AS (
 			SELECT branch_id, user_id, currency, amount FROM staff_requests WHERE kind = 'expense' AND status = 'approved'
+			UNION ALL SELECT branch_id, user_id, currency, spent FROM staff_requests WHERE kind = 'purchase' AND status = 'approved'
+				AND settle = 'done' AND COALESCE(detail->'purchase'->>'how', '') <> 'supplier' AND spent > 0
 			UNION ALL SELECT branch_id, user_id, currency, -amount FROM staff_money_moves WHERE kind <> 'receive' AND cancelled_at IS NULL
-			UNION ALL SELECT branch_id, user_id, currency, amount FROM staff_money_moves WHERE kind = 'receive'),
+			UNION ALL SELECT branch_id, user_id, currency, amount FROM staff_money_moves WHERE kind = 'receive'
+			UNION ALL SELECT branch_id, user_id, currency, deduct - with_pay FROM staff_payroll_lines WHERE undone_at IS NULL),
 		s AS (SELECT branch_id, user_id, currency, sum(amount) AS due FROM x GROUP BY 1, 2, 3)
 		SELECT COALESCE(w.branch_id, s.branch_id), COALESCE(w.staff_user_id, s.user_id), COALESCE(w.currency, s.currency),
 			COALESCE(w.balance, 0), COALESCE(s.due, 0)
@@ -69,7 +93,7 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 		if err := r.Scan(&branch, &user, &cur, &bal, &due); err != nil {
 			return err
 		}
-		fail("W28 store %d person %d (%s): account %d, from the claims and the money moved %d", branch, user, cur, bal, due)
+		fail("W28 store %d person %d (%s): account %d, from the claims, purchases, money moved and payroll %d", branch, user, cur, bal, due)
 		return nil
 	}); err != nil {
 		return nil, err
@@ -95,11 +119,12 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 	}); err != nil {
 		return nil, err
 	}
-	// W30 the store's cost is its approved claims (never above zero); an
-	// approved claim is its approved receipts, booked once; any other has no
-	// journal
-	if err := rowsEach(ctx, q, `WITH s AS (SELECT branch_id, currency, sum(amount) AS cost FROM staff_requests
-			WHERE kind = 'expense' AND status = 'approved' GROUP BY 1, 2)
+	// W30 the store's cost is its approved claims and settled purchases
+	// (never above zero); an approved claim, a settled purchase, is its
+	// approved receipts, booked once; any other has no journal
+	if err := rowsEach(ctx, q, `WITH s AS (SELECT branch_id, currency, sum(CASE kind WHEN 'expense' THEN amount ELSE spent END) AS cost
+			FROM staff_requests WHERE status = 'approved' AND (kind = 'expense' OR (kind = 'purchase' AND settle = 'done'
+				AND COALESCE(detail->'purchase'->>'how', '') <> 'supplier')) GROUP BY 1, 2)
 		SELECT COALESCE(w.branch_id, s.branch_id), COALESCE(w.currency, s.currency), COALESCE(w.balance, 0), COALESCE(s.cost, 0)
 		FROM (SELECT branch_id, currency, balance FROM wallet_accounts WHERE kind = 'store_staff_cost') w
 		FULL JOIN s ON s.branch_id = w.branch_id AND s.currency = w.currency
@@ -109,7 +134,7 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 		if err := r.Scan(&branch, &cur, &bal, &cost); err != nil {
 			return err
 		}
-		fail("W30 store %d (%s): cost account %d, approved claims %d", branch, cur, bal, cost)
+		fail("W30 store %d (%s): cost account %d, approved claims and settled purchases %d", branch, cur, bal, cost)
 		return nil
 	}); err != nil {
 		return nil, err
@@ -134,6 +159,31 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 			}
 			return nil
 		}); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT r.id, r.status, COALESCE(r.settle, ''), COALESCE(r.detail->'purchase'->>'how', ''), r.spent,
+			COALESCE((SELECT sum(x.amount) FROM staff_receipts x WHERE x.request_id = r.id AND x.ok), 0),
+			(SELECT count(*) FROM wallet_journals j WHERE j.kind = 'staff_expense' AND j.idem_key = 'staff_expense:' || r.id),
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE p.journal_id = r.journal_id AND w.kind = 'staff_due' AND w.staff_user_id = r.user_id AND w.branch_id = r.branch_id), 0),
+			r.journal_id IS NOT NULL
+		FROM staff_requests r WHERE r.kind = 'purchase'`, nil, func(row pgx.Rows) error {
+		var id, receipts, n, due int64
+		var spent *int64
+		var status, settle, how string
+		var booked bool
+		if err := row.Scan(&id, &status, &settle, &how, &spent, &receipts, &n, &due, &booked); err != nil {
+			return err
+		}
+		if settle == "done" && how != "supplier" && status == "approved" {
+			if spent == nil || *spent != receipts || (*spent > 0 && (n != 1 || due != *spent)) || (*spent == 0 && (n != 0 || booked)) {
+				fail("W30 purchase %d settled at %v: approved receipts %d, %d journals, the person's account got %d", id, spent, receipts, n, due)
+			}
+		} else if n != 0 || booked {
+			fail("W30 purchase %d (%s, %s, %s) has a journal", id, status, settle, how)
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	// W31 every move is one journal of its own kind on the person's account
@@ -172,34 +222,143 @@ func checkStaffMoney(ctx context.Context, q Querier) ([]string, error) {
 		return nil, err
 	}
 	if err := rowsEach(ctx, q, `SELECT j.id, j.kind FROM wallet_journals j
-		WHERE j.kind IN ('staff_advance', 'staff_expense', 'staff_pay', 'staff_receive', 'staff_reverse')
+		WHERE j.kind IN ('staff_advance', 'staff_expense', 'staff_pay', 'staff_receive', 'staff_reverse', 'staff_payroll')
 			AND NOT EXISTS (SELECT 1 FROM staff_money_moves m WHERE m.journal_id = j.id OR m.cancel_journal = j.id)
-			AND NOT EXISTS (SELECT 1 FROM staff_requests r WHERE r.journal_id = j.id)`, nil, func(r pgx.Rows) error {
+			AND NOT EXISTS (SELECT 1 FROM staff_requests r WHERE r.journal_id = j.id)
+			AND NOT EXISTS (SELECT 1 FROM staff_payroll_lines l WHERE l.journal_id = j.id OR l.undo_journal = j.id)`, nil, func(r pgx.Rows) error {
 		var id int64
 		var kind string
 		if err := r.Scan(&id, &kind); err != nil {
 			return err
 		}
-		fail("W31 journal %d (%s) has no move or claim", id, kind)
+		fail("W31 journal %d (%s) has no move, claim, purchase or settlement", id, kind)
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	// W32 money paid against a request: only an approved one, never more
-	// than it, and to its person
-	if err := rowsEach(ctx, q, `SELECT r.id, r.status, r.amount, COALESCE(sum(m.amount), 0), bool_or(m.user_id <> r.user_id)
+	// W32 money paid against a request: only an approved one, to its person,
+	// never more than it, of the kind it takes — a borrowing given (advance),
+	// a claim paid (pay), a purchase given first up to its budget (advance)
+	// and, settled, made up to what was spent (pay); a supplier paid only for
+	// an approved purchase paid that way
+	if err := rowsEach(ctx, q, `SELECT r.id, r.kind, r.status, r.amount, r.spent, COALESCE(r.settle, ''),
+			COALESCE(r.detail->'purchase'->>'how', ''),
+			COALESCE(sum(m.amount) FILTER (WHERE m.kind = 'advance'), 0), COALESCE(sum(m.amount) FILTER (WHERE m.kind = 'pay'), 0),
+			bool_or(m.user_id <> r.user_id), bool_or(m.kind = 'receive')
 		FROM staff_requests r JOIN staff_money_moves m ON m.request_id = r.id AND m.cancelled_at IS NULL
-		GROUP BY r.id HAVING r.status <> 'approved' OR sum(m.amount) > r.amount OR bool_or(m.user_id <> r.user_id)
-			OR bool_or(m.kind = 'receive') OR bool_or((m.kind = 'advance') <> (r.kind = 'advance'))`, nil, func(row pgx.Rows) error {
-		var id, amount, paid int64
-		var status string
-		var other bool
-		if err := row.Scan(&id, &status, &amount, &paid, &other); err != nil {
+		GROUP BY r.id`, nil, func(row pgx.Rows) error {
+		var id, amount, advanced, paid int64
+		var spent *int64
+		var kind, status, settle, how string
+		var other, recv bool
+		if err := row.Scan(&id, &kind, &status, &amount, &spent, &settle, &how, &advanced, &paid, &other, &recv); err != nil {
 			return err
 		}
-		fail("W32 request %d (%s) of %d: paid against it %d (to someone else: %v)", id, status, amount, paid, other)
+		ok := status == "approved" && !other && !recv
+		switch kind {
+		case "advance":
+			ok = ok && paid == 0 && advanced <= amount
+		case "expense":
+			ok = ok && advanced == 0 && paid <= amount
+		case "purchase":
+			s := int64(0)
+			if spent != nil && settle == "done" {
+				s = *spent
+			}
+			ok = ok && how != "supplier" && (how == "advance" || advanced == 0) && advanced <= amount &&
+				(paid == 0 || (settle == "done" && paid <= max(0, s-advanced)))
+		default:
+			ok = false
+		}
+		if !ok {
+			fail("W32 request %d (%s, %s) of %d: given first %d, paid %d (to someone else: %v)", id, kind, status, amount, advanced, paid,
+				other)
+		}
 		return nil
 	}); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT s.id, r.kind, r.status, COALESCE(r.detail->'purchase'->>'how', '') FROM staff_supplier_pays s
+		JOIN staff_requests r ON r.id = s.request_id WHERE s.cancelled_at IS NULL
+			AND (r.kind <> 'purchase' OR r.status <> 'approved' OR COALESCE(r.detail->'purchase'->>'how', '') <> 'supplier'
+				OR r.branch_id <> s.branch_id)`, nil, func(row pgx.Rows) error {
+		var id int64
+		var kind, status, how string
+		if err := row.Scan(&id, &kind, &status, &how); err != nil {
+			return err
+		}
+		fail("W32 supplier payment %d for a %s (%s, %s)", id, kind, status, how)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	// W33 what was settled with the wages: the store's side is every
+	// settlement not undone (off the pay −, with it +); each is one
+	// staff_payroll journal of its own on the person's account (none when
+	// nothing moved), and an undone one is one staff_reverse of it
+	if err := rowsEach(ctx, q, `WITH s AS (SELECT branch_id, currency, sum(with_pay - deduct) AS net FROM staff_payroll_lines
+			WHERE undone_at IS NULL GROUP BY 1, 2)
+		SELECT COALESCE(w.branch_id, s.branch_id), COALESCE(w.currency, s.currency), COALESCE(w.balance, 0), COALESCE(s.net, 0)
+		FROM (SELECT branch_id, currency, balance FROM wallet_accounts WHERE kind = 'store_staff_payroll') w
+		FULL JOIN s ON s.branch_id = w.branch_id AND s.currency = w.currency
+		WHERE COALESCE(w.balance, 0) <> COALESCE(s.net, 0)`, nil, func(r pgx.Rows) error {
+		var branch, bal, net int64
+		var cur string
+		if err := r.Scan(&branch, &cur, &bal, &net); err != nil {
+			return err
+		}
+		fail("W33 store %d (%s): payroll account %d, the settlements %d", branch, cur, bal, net)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT l.id, l.deduct - l.with_pay, j.kind, j.idem_key = 'staff_payroll:' || l.id,
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE p.journal_id = l.journal_id AND w.kind = 'staff_due' AND w.staff_user_id = l.user_id AND w.branch_id = l.branch_id), 0),
+			l.undone_at IS NOT NULL, c.kind, c.reverses = l.journal_id,
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE p.journal_id = l.undo_journal AND w.kind = 'staff_due' AND w.staff_user_id = l.user_id), 0)
+		FROM staff_payroll_lines l LEFT JOIN wallet_journals j ON j.id = l.journal_id LEFT JOIN wallet_journals c ON c.id = l.undo_journal`,
+		nil, func(r pgx.Rows) error {
+			var id, net, due, back int64
+			var jkind, ckind *string
+			var own, rev *bool
+			var undone bool
+			if err := r.Scan(&id, &net, &jkind, &own, &due, &undone, &ckind, &rev, &back); err != nil {
+				return err
+			}
+			if net == 0 {
+				if jkind != nil || ckind != nil {
+					fail("W33 settlement %d moved nothing but has a journal", id)
+				}
+				return nil
+			}
+			if jkind == nil || *jkind != "staff_payroll" || own == nil || !*own || due != net {
+				fail("W33 settlement %d of %d: journal %v, the person's account got %d", id, net, jkind, due)
+			}
+			if undone && (ckind == nil || *ckind != "staff_reverse" || rev == nil || !*rev || back != -net) {
+				fail("W33 settlement %d undone without its staff_reverse (the person's account got back %d)", id, back)
+			}
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// W34 nobody is taken off a store with money between them and the store
+	// unless it is written down as their leaving (§7.7, "离职未结")
+	if err := rowsEach(ctx, q, `SELECT w.branch_id, w.staff_user_id, w.currency, w.balance FROM wallet_accounts w
+		WHERE w.kind = 'staff_due' AND w.balance <> 0
+			AND NOT EXISTS (SELECT 1 FROM user_branch_roles x WHERE x.branch_id = w.branch_id AND x.user_id = w.staff_user_id)
+			AND NOT EXISTS (SELECT 1 FROM staff_requests r WHERE r.branch_id = w.branch_id AND r.user_id = w.staff_user_id
+				AND r.kind = 'resign' AND r.status = 'approved' AND r.done_at IS NOT NULL AND r.unsettled <> 0)`, nil,
+		func(r pgx.Rows) error {
+			var branch, user, bal int64
+			var cur string
+			if err := r.Scan(&branch, &user, &cur, &bal); err != nil {
+				return err
+			}
+			fail("W34 store %d person %d (%s) left with %d between them and the store, not written down", branch, user, cur, bal)
+			return nil
+		}); err != nil {
 		return nil, err
 	}
 	return bad, nil

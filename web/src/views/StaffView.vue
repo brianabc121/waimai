@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, patch, post, put } from '../api'
 import { brandsHere, multiBrand } from '../brands'
-import { pick, t } from '../i18n'
+import { money, pick, t } from '../i18n'
 import { can, currentRole, isOwner, sellsParcel, session } from '../session'
 import '../perms'
 import type { Post, StaffMember, Station } from '../types'
@@ -14,6 +14,8 @@ import './parcel/parcelTools'
 import type { PostName } from '../checklist'
 import './checklist/strings'
 import './request/strings'
+import './request/moneyStrings'
+import '../requests'
 import '../stock'
 
 const bid = session.branchId!
@@ -174,8 +176,21 @@ function save() {
 }
 const setActive = (id: number, on: boolean) => act(() => patch(`/merchant/branches/${bid}/staff/${id}`, { active: on }))
 const restore = async (m: StaffMember) => { f.id = m.id; await setActive(m.id, true); if (f.error) { error.value = f.error } }
+// money still between the store and the person (docs/STAFF_REQUEST_DESIGN.md
+// §7.7): said again, it is written down as their leaving, "离职未结"
 function remove() {
-  if (confirm(t('st.delete_confirm', { name: f.display_name }))) void act(() => del(`/merchant/branches/${bid}/staff/${f.id}`))
+  if (!confirm(t('st.delete_confirm', { name: f.display_name }))) return
+  const url = `/merchant/branches/${bid}/staff/${f.id}`
+  void act(async () => {
+    try { await del(url) } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'STAFF_UNSETTLED' || !confirm(t('jc.z.remove_confirm', { name: f.display_name, due: unsettledText(e) }))) throw e
+      await del(url + '?unsettled=1')
+    }
+  })
+}
+const unsettledText = (e: ApiError) => {
+  const d = e.details as { due?: number; currency?: string } | undefined
+  return !d?.due ? '' : d.due < 0 ? t('rq.rs.owes', { n: money(-d.due, d.currency) }) : t('rq.rs.owed', { n: money(d.due, d.currency) })
 }
 const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/password`, { password: f.newPw }), t('st.pw_done'))
 </script>
