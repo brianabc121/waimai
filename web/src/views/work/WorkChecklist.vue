@@ -11,9 +11,9 @@ import QRCode from 'qrcode'
 import { blob, del, get, post } from '../../api'
 import { sendFile } from '../../directUpload'
 import { locale, t } from '../../i18n'
-import { can, session } from '../../session'
+import { can, currentRole, session } from '../../session'
 import { useLive } from '../../live'
-import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, withUnit, type CkBoard, type CkHow, type CkMark, type CkRun, type WorkDay } from '../../checklist'
+import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, stockItem, tickItem, withUnit, type CkBoard, type CkHow, type CkMark, type CkRun, type WorkDay } from '../../checklist'
 import { here } from './duty'
 import { watermark } from './proofPhoto'
 import { ckQueue, ownCkQueue, queueMark, queuedIn, sendCkQueue } from './ckOffline'
@@ -115,14 +115,30 @@ const markSub = (m: CkMark) => {
   if (m.state === 'missed') return t('dk.st.missed')
   const how = m.method === 'photo' ? `${t('dk.photos_n', { n: m.min_photos })} · ${t(m.album ? 'dk.album_ok' : 'dk.live_only')}`
     : m.method === 'text' ? t('dk.m.text') : m.method === 'number' ? (rangeText(m.low, m.high, m.unit) ? t('dk.w.normal', { r: rangeText(m.low, m.high, m.unit) }) : t('dk.m.number'))
-      : m.method === 'okfail' ? t('dk.m.okfail') : m.method === 'scan' ? t('dk.w.scan_sub') : t('dk.w.tap_circle')
+      : m.method === 'okfail' ? t('dk.m.okfail') : m.method === 'scan' ? t('dk.w.scan_sub')
+        : stockItem(m) ? (m.method === 'count' ? t('dk.w.count_sub', { name: m.stock!.sheet || t('dk.stock.any') }) : t('dk.w.receive_sub')) : t('dk.w.tap_circle')
   return m.state === 'late' ? `${t('dk.st.late')} · ${how}` : m.at_time && m.state === 'soon' ? `${t('dk.w.time_now')} · ${how}` : how
 }
 // an item sent back: who and why, and the redo waiting for it
 const returnedOf = (m: CkMark) => m.redo_of ? run.value?.marks?.find(x => x.id === m.redo_of) ?? null : null
 const returned = computed(() => (run.value?.marks ?? []).filter(m => m.redo_of && m.status !== 'done' && m.status !== 'skipped'))
 const actLabel = (m: CkMark) => m.method === 'photo' ? (m.redo_of ? t('dk.w.reshoot') : t('dk.w.shoot')) : m.method === 'number' ? t('dk.w.fill')
-  : m.method === 'okfail' ? t('dk.w.answer') : m.method === 'scan' ? t('dk.m.scan') : t('dk.w.write')
+  : m.method === 'okfail' ? t('dk.w.answer') : m.method === 'scan' ? t('dk.m.scan') : m.method === 'count' ? t('dk.w.go_count')
+    : m.method === 'receive' ? t('dk.w.go_receive') : t('dk.w.write')
+// a count or goods-in item (docs/INVENTORY_DESIGN.md §27.7) opens 库存: on
+// the workbench under 我的 (for whoever does the store's 库存日常), on the
+// desk the back office's page; handing the count in ticks it
+const stockDaily = computed(() => props.desk ? can('inventory.daily') : !!currentRole()?.stock_daily)
+function goStock(m: CkMark) {
+  const count = m.method === 'count'
+  if (props.desk) {
+    void router.push(count ? { path: '/merchant/stock/count', query: m.stock?.sheet_id ? { sheet: String(m.stock.sheet_id) } : {} }
+      : { path: '/merchant/stock/receive', query: { new: '1' } })
+    return
+  }
+  sheet.value = null
+  void router.push({ path: '/work', query: { tab: 'me', stock: count ? (m.stock?.sheet_id ? 'count:' + m.stock.sheet_id : 'count') : 'receive', at: String(Date.now()) } })
+}
 async function act(fn: () => Promise<CkRun>) {
   busy.value = true; error.value = ''
   try { run.value = await fn(); if (sheet.value) sheet.value = run.value.marks?.find(m => m.id === sheet.value!.id) ?? null; void load() } catch (e) { error.value = ckError(e) }
@@ -221,7 +237,7 @@ watch(() => props.desk && sheet.value?.method === 'photo' ? sheet.value : null, 
 function tap(m: CkMark) {
   if (m.can_undo) return void undo(m)
   if (!doable(m)) return void openSheet(m)
-  if (m.method === 'tick') return void done(m)
+  if (tickItem(m)) return void done(m)
   openSheet(m)
 }
 function openSheet(m: CkMark) {
@@ -381,7 +397,7 @@ async function dropPhoto(id: number) {
               <span v-else-if="m.abnormal" class="tag warn">{{ t('dk.st.abnormal') }}</span>
               <span v-if="m.how" class="hw" :title="t('dk.how')" data-f="has-how">📖</span></b><small :class="{ abnt: m.abnormal }">{{ markSub(m) }}</small></button>
             <button v-if="m.can_undo" class="btn small" data-act="undo" @click="undo(m)">{{ t('dk.w.undo') }}</button>
-            <button v-else-if="doable(m) && m.method !== 'tick'" class="btn small go" :data-act="m.method" @click="openSheet(m)">{{ actLabel(m) }}</button>
+            <button v-else-if="doable(m) && !tickItem(m)" class="btn small go" :data-act="m.method" @click="openSheet(m)">{{ actLabel(m) }}</button>
           </div>
         </div>
         <p class="small muted center">{{ t('dk.w.tip') }}</p>
@@ -519,6 +535,13 @@ async function dropPhoto(id: number) {
                 <form class="row gap" @submit.prevent="doScan(typed)"><input v-model="typed" maxlength="8" autocapitalize="characters" :placeholder="t('dk.w.scan_code_ph')" data-testid="ck-scan-code" />
                   <button class="btn" :disabled="busy || typed.trim().length !== 8" data-testid="ck-scan-ok">{{ t('dk.w.scan_ok') }}</button></form>
               </template>
+            </template>
+            <template v-else-if="stockItem(sheet)">
+              <div class="ckscan small" data-testid="ck-stock-hint">{{ sheet.method === 'count'
+                ? t('dk.w.count_sub', { name: sheet.stock!.sheet || t('dk.stock.any') }) : t('dk.w.receive_sub') }}</div>
+              <div v-if="!stockDaily" class="banner warn small">{{ t('dk.w.no_daily') }}</div>
+              <button class="btn primary block big" :disabled="busy || !stockDaily" data-testid="ck-go-stock" @click="goStock(sheet)">{{ actLabel(sheet) }}</button>
+              <button class="btn block" :disabled="busy" data-testid="ck-stock-done" @click="done(sheet)">{{ t('dk.w.stock_done') }}</button>
             </template>
             <button v-else class="btn primary block big" :disabled="busy" data-testid="ck-done" @click="done(sheet)">{{ t('dk.w.finish') }}</button>
             <template v-if="sheet.skippable">

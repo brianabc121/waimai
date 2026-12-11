@@ -94,7 +94,7 @@ type StockDocLine struct {
 	Amount      *int64 `json:"amount"`
 }
 
-var docPrefix = map[string]string{"receive": "RK", "opening": "QC"}
+var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS"}
 
 func docNo(kind string, seq int) string {
 	return fmt.Sprintf("%s-%04d", docPrefix[kind], seq)
@@ -246,6 +246,14 @@ func (a *App) PostReceipt(ctx context.Context, u *User, branchID int64, in Recei
 		}
 		var err error
 		if docID, err = postDoc(ctx, tx, branchID, "receive", in.SupplierName, in.Note, key, dl, actor); err != nil {
+			return err
+		}
+		// goods taken in: the checklist's 收货 is done
+		var seq int
+		if err := tx.QueryRow(ctx, `SELECT seq FROM stock_docs WHERE id=$1`, docID).Scan(&seq); err != nil {
+			return err
+		}
+		if err := tickStockMarks(ctx, tx, branchID, "receive", "", docID, docNo("receive", seq), actor); err != nil {
 			return err
 		}
 		return branchChanged(ctx, tx, branchID)

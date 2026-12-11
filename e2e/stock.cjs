@@ -13,7 +13,12 @@
 // its wrong row and takes nothing; a good sheet makes a syrup and adds milk
 // in one opening document, which the owner then undoes. The owner ticks the
 // cook on the staff page; the cook finds 库存 on the workbench, quantities
-// only, and takes milk in there.
+// only, and takes milk in there. 盘点: the owner sets a blind count sheet;
+// the cook counts it on the phone; the owner sees the differences, has the
+// matcha counted again and takes the count; the cook's closing checklist
+// has the count and the goods in, ticked by themselves. 损耗: the cook writes off milk
+// (at once) and the matcha (with a photo, waiting); the owner approves it,
+// writes off milk teas by the recipe and undoes the matcha.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -344,6 +349,25 @@ expect((await book(SYRUP)).level.qty, syrupWas, 'undone: the syrup is back where
 expect((await book('鲜奶')).level.qty, milkOpen, 'undone: the milk is back where it was')
 step(`Excel 期初: the template's wrong row stops it; the sheet made ${qcNo} (syrup 3,000 ml, milk 12,000 ml), undone as a whole`)
 
+// ---- 每日清单挂库存 (§27.7): the cook's closing checklist counts the sheet
+// and takes goods in; both tick themselves ----
+const SHEET = `E2E 收档 ${tag}`
+const CK = `E2E 收档清单 ${tag}`
+const cookId = (await api(owner, 'GET', `${base}/staff`)).body.staff.find(x => x.username === 'kitchen1').id
+const ckList = await api(owner, 'POST', `${base}/checklists`, { name: CK, icon: '📦', status: 'on', split: 'shared', days_kind: 'daily',
+  start_anchor: 'fixed', start_at: '00:00', due_min: 1439, close_min: 0, grace_min: 10, branches: [1],
+  targets: [{ kind: 'user', user_id: cookId }], items: [{ name: '盘贵的', method: 'count', count_sheet: SHEET }, { name: '收货', method: 'receive' }] })
+expect(ckList.status, 200, 'the closing checklist: ' + JSON.stringify(ckList.body))
+// the item of the checklist's open times, as the cook's phone has them
+const ckMark = async (name) => {
+  const day = (await api(cook, 'GET', '/work/checklists?branch=1')).body
+  const out = []
+  for (const r of day.runs.filter(x => x.name === CK && x.id && x.state !== 'missed')) {
+    out.push(...(await api(cook, 'GET', `/work/checklist-runs/${r.id}`)).body.marks.filter(m => m.name === name))
+  }
+  return out
+}
+
 // ---- the workbench's 库存: the owner ticks the cook ----
 await owner.goto(BASE + '/merchant/staff')
 await owner.click('[data-staff=kitchen1] button.op')
@@ -375,9 +399,192 @@ expect((await book('鲜奶')).level.qty, milkBook.level.qty + 2000 * M, 'two box
 await card.locator(tid('work-stock-search')).fill('鲜奶')
 await card.scrollIntoViewIfNeeded()
 await card.screenshot({ path: `${SHOTS}/k13-work-stock.png` })
-const cookId = (await api(owner, 'GET', `${base}/staff`)).body.staff.find(x => x.username === 'kitchen1').id
+const rkTick = (await ckMark('收货')).find(m => m.status === 'done')
+ok(rkTick && /^RK-/.test(rkTick.text) && rkTick.stock.doc_no === rkTick.text, 'goods in ticked the checklist\'s 收货: ' + JSON.stringify(rkTick))
+step(`the cook, ticked on the staff page, sees 库存 on the workbench (no costs) and took 2 boxes of milk in; ${rkTick.text} ticked 收货 on the closing checklist`)
+
+// ---- 盘点 (§10): the owner sets a blind count sheet; the cook counts it on
+// the phone without the book; the owner sees the differences, has the
+// matcha counted again, and takes it ----
+await owner.goto(BASE + '/merchant/stock/count')
+await owner.click(tid('count-sheet-new'))
+const sf = owner.locator(tid('count-sheet-form'))
+await sf.locator(tid('count-sheet-name')).fill(SHEET)
+await sf.locator('[data-stock="鲜奶"] input').check()
+await sf.locator(`[data-stock="${MATCHA}"] input`).check()
+ok(await sf.locator(tid('count-sheet-blind')).isChecked(), 'a count sheet is blind by default')
+await sf.screenshot({ path: `${SHOTS}/k14-count-sheet.png` })
+await sf.locator(tid('count-sheet-save')).click()
+await owner.locator(`${tid('count-sheets')} [data-sheet="${SHEET}"]`).waitFor()
+
+const milkNow = await book('鲜奶')
+const matchaNow = await book(MATCHA)
+expect(matchaNow.level.qty, 1000 * 1000, 'the matcha before counting')
+// counted: 200 ml of milk short, in boxes and what is left; 200 g of matcha more
+const box = [...milkNow.units].sort((a, b) => b.factor - a.factor)[0]
+const milkCounted = milkNow.level.qty - 200 * M
+const boxes = Math.floor(milkCounted / box.factor)
+// the cook starts from the closing checklist: its item opens the sheet
+await cook.goto(BASE + '/work')
+await cook.click(tid('tab-checklist'))
+await cook.locator(`[data-testid=work-checklist] [data-name="${CK}"]:not([data-state=missed])`).first().click()
+await cook.locator('[data-mark="盘贵的"] [data-act=count]').click()
+await cook.locator(`${tid('ck-stock-hint')}:has-text("${SHEET}")`).waitFor()
+await shot(cook, 'k21-ck-count')
+await cook.click(tid('ck-go-stock'))
+const sheetLine = cook.locator(`${tid('work-stock')} [data-sheet="${SHEET}"]`)
+const run = cook.locator(tid('count-run'))
+await run.locator(tid('count-blind')).waitFor()
+ok(await run.locator(tid('count-book')).count() === 0, 'a blind count shows no book')
+const milkRow = run.locator('[data-stock="鲜奶"]')
+await milkRow.locator(`input[data-unit="${box.name}"]`).fill(String(boxes))
+await milkRow.locator('input[data-unit=base]').fill(String((milkCounted - boxes * box.factor) / M))
+await milkRow.locator('input[data-unit=base]').press('Enter')
+await run.locator('[data-stock="鲜奶"].on').waitFor()
+const matchaRow = run.locator(`[data-stock="${MATCHA}"]`)
+await matchaRow.locator('input[data-unit=base]').fill('1200')
+await matchaRow.locator('input[data-unit=base]').press('Enter')
+await run.locator(`[data-stock="${MATCHA}"].on`).waitFor()
+await shot(cook, 'k15-count-run')
+await run.locator(tid('count-submit')).click()
+await cook.locator(`${tid('work-stock-notice')}:has-text("已交上")`).waitFor()
+await cook.click(tid('tab-checklist'))
+if (!(await cook.locator(tid('ck-back')).isVisible())) await cook.locator(`[data-testid=work-checklist] [data-name="${CK}"]:not([data-state=missed])`).first().click()
+await cook.locator('[data-mark="盘贵的"][data-state=done]').waitFor()
+const pdTick = (await ckMark('盘贵的')).find(m => m.status === 'done')
+ok(pdTick && /^PD-/.test(pdTick.text), 'handing the count in ticked 盘贵的: ' + JSON.stringify(pdTick))
+await shot(cook, 'k22-ck-ticked')
+step(`the cook counted ${SHEET} blind on the phone from the closing checklist: milk ${boxes} ${box.name} + the rest, matcha 1200 g, and handed it in; ${pdTick.text} ticked the item`)
+
+await owner.reload()
+const docRow = owner.locator(`${tid('count-list')} tr[data-status=submitted]`).first()
+await docRow.click()
+const rv = owner.locator(tid('count-review'))
+await rv.locator(`tr[data-stock="${MATCHA}"][data-over="1"]`).waitFor()
+const countId = (await api(owner, 'GET', `${base}/stock/counts`)).body.counts.find(x => x.name === SHEET).id
+let one = (await api(owner, 'GET', `${base}/stock/counts/${countId}`)).body
+const lineOf = (name) => one.lines.find(x => x.name === name)
+// the milk: 200 ml short of what there should have been (the book then and
+// what orders not made yet held then)
+expect(lineOf('鲜奶').diff, milkCounted - lineOf('鲜奶').book - lineOf('鲜奶').pending, 'the milk\'s difference')
+expect(lineOf('鲜奶').book, milkNow.level.qty, 'the milk\'s book when written')
+expect(lineOf(MATCHA).diff, 200 * M, 'the matcha: 200 g more')
+expect(lineOf(MATCHA).pct, 200, 'the matcha: 20% of the book, past the 10% line')
+expect(lineOf(MATCHA).amount, 10000, 'the matcha: 200 g at ₱0.50 is ₱100.00')
+await shot(owner, 'k16-count-review')
+// the matcha again, by the cook (the lines past the line come ticked)
+await rv.locator('tr[data-stock="鲜奶"] input[type=checkbox]').uncheck()
+await rv.locator(`tr[data-stock="${MATCHA}"] input[type=checkbox]`).check()
+await rv.locator(tid('count-recount-who')).selectOption(String(cookId))
+await rv.locator(tid('count-recount')).click()
+await owner.locator(`${tid('stock-notice')}:has-text("复盘")`).waitFor()
+await cook.goto(BASE + '/work')
+await cook.click(tid('tab-me'))
+await sheetLine.locator('[data-act=count]').click()
+await run.locator(tid('count-recounting')).waitFor()
+ok(await run.locator('[data-stock="鲜奶"]').count() === 0, 'only the matcha is counted again')
+await matchaRow.locator('input[data-unit=base]').fill('1050')
+await matchaRow.locator('input[data-unit=base]').press('Enter')
+await run.locator(`[data-stock="${MATCHA}"].on`).waitFor()
+await run.locator(tid('count-submit')).click()
+await cook.locator(`${tid('work-stock-notice')}:has-text("已交上")`).waitFor()
+
+await owner.reload()
+await owner.locator(`${tid('count-list')} tr[data-status=submitted]`).first().click()
+await rv.locator(`tr[data-stock="${MATCHA}"][data-over="0"]`).waitFor()
+one = (await api(owner, 'GET', `${base}/stock/counts/${countId}`)).body
+expect(lineOf(MATCHA).first_qty, 1200 * M, 'the first count is kept')
+expect(lineOf(MATCHA).diff, 50 * M, 'counted again: 50 g more')
+await rv.locator(tid('count-post')).click()
+await owner.locator(`${tid('count-list')} tr[data-status=posted]`).first().waitFor()
+expect((await book(MATCHA)).level.qty, 1050 * M, 'the matcha\'s book is what was counted')
+expect((await book('鲜奶')).level.qty, milkCounted - lineOf('鲜奶').pending, 'the milk\'s book: counted, less what orders not made yet hold')
+const mv = (await api(owner, 'GET', `${base}/stock/moves?kind=count_gain&item=${matchaNow.id}&before=0&limit=5`)).body.moves[0]
+ok(mv && mv.qty === 50 * M && mv.doc_no === one.no, 'the matcha\'s 盘盈 move: ' + JSON.stringify(mv))
+step(`${one.no}: the owner saw milk ${lineOf('鲜奶').diff / M} ml and matcha +200 g (20%, past the line), had the matcha counted again (+50 g) and took it`)
+// ---- 损耗 (§11): the cook writes off spilled milk on the phone and it counts
+// at once; the old matcha, over the store's ₱500 line, needs its photo and
+// waits; the owner approves it, sees the week by reason and by stock item,
+// writes off two large milk teas made wrong (taken apart by the recipe) and
+// undoes the matcha ----
+await cook.goto(BASE + '/work')
+await cook.click(tid('tab-me'))
+const milkBefore = await book('鲜奶')
+await card.locator(tid('work-stock-waste')).click()
+const wf = cook.locator(tid('waste-form'))
+await wf.locator(tid('waste-item')).first().selectOption(String(milkBefore.id))
+await wf.locator(tid('waste-qty')).first().fill('300')
+await wf.locator('[data-reason=spilled]').click()
+await wf.locator(tid('waste-note')).fill('摇杯时盖子没盖紧，洒了')
+await wf.locator(tid('waste-cost')).waitFor()
+ok(await wf.locator(tid('waste-total')).count() === 0, 'the workbench shows no cost of a write-off')
+await shot(cook, 'k17-work-waste')
+await wf.locator(tid('waste-post')).click()
+await card.locator(`${tid('work-stock-notice')}:has-text("已报损")`).waitFor()
+expect((await book('鲜奶')).level.qty, milkBefore.level.qty - 300 * M, 'the spilled milk is off the book at once')
+
+const matchaOld = await book(MATCHA)
+await card.locator(tid('work-stock-waste')).click()
+await wf.locator(tid('waste-item')).first().selectOption(String(matchaOld.id))
+await wf.locator(tid('waste-qty')).first().fill(String(matchaOld.level.qty / M))
+await wf.locator('[data-reason=expired]').click()
+await wf.locator(tid('waste-post')).click()
+await wf.locator(`${tid('waste-error')}:has-text("拍照")`).waitFor()
+const picture = await owner.screenshot({ type: 'jpeg', quality: 70, clip: { x: 0, y: 0, width: 640, height: 480 } })
+await cook.setInputFiles(`${tid('waste-form')} ${tid('waste-photo-input')}`, { name: 'p.jpg', mimeType: 'image/jpeg', buffer: picture })
+await wf.locator(tid('waste-photo')).waitFor()
+await wf.locator(`${tid('waste-cost')}:has-text("经理批")`).waitFor()
+await wf.locator(tid('waste-post')).click()
+await card.locator(`${tid('work-stock-notice')}:has-text("交给经理批")`).waitFor()
+const waitLine = card.locator('[data-status=waiting]').first()
+const wno = await waitLine.getAttribute('data-doc')
+ok(/^BS-/.test(wno), 'a write-off is numbered BS-: ' + wno)
+expect((await book(MATCHA)).level.qty, matchaOld.level.qty, 'waiting: the book is as it was')
+step(`the cook wrote off 300 ml of spilled milk (counted at once) and ${wno}, the matcha with a photo, waiting for a manager`)
+
+await owner.goto(BASE + '/merchant/stock/waste')
+const panel = owner.locator(tid('waste-panel'))
+const waitCard = panel.locator(`[data-wait="${wno}"]`)
+await waitCard.locator('img.wph').waitFor()
+ok((await waitCard.innerText()).includes('₱525'), 'the owner sees what it costs: 1,050 g at ₱0.50')
+await shot(owner, 'k18-waste-wait')
+await waitCard.locator('[data-act=approve]').click()
+await panel.locator(`${tid('waste-notice')}:has-text("已批准")`).waitFor()
+expect((await book(MATCHA)).level.qty, 0, 'approved: the matcha is off the book')
+const report = (await api(owner, 'GET', `${base}/stock/waste-report`)).body
+const matchaWaste = report.items.find(x => x.name === MATCHA)
+ok(matchaWaste && matchaWaste.amount === 52500 && matchaWaste.qty === matchaOld.level.qty, 'the week by stock item: ' + JSON.stringify(matchaWaste))
+ok(report.reasons.some(x => x.reason.code === 'expired' && x.amount >= 52500) && report.reasons.some(x => x.reason.code === 'spilled'), 'the week by reason')
+
+// two large milk teas made wrong: the recipe's 240 ml of milk and the rest
+const milkMid = (await book('鲜奶')).level.qty
+await owner.click(tid('stock-waste-new'))
+const of = owner.locator(tid('waste-form'))
+await of.locator('[data-mode=item]').click()
+await of.locator(tid('waste-product')).selectOption({ label: '珍珠奶茶' })
+await of.locator('[data-choice="大杯"]').click()
+await of.locator(tid('waste-portions')).fill('2')
+await of.locator('[data-reason=botched]').click()
+await of.locator(`${tid('waste-takes')}:has-text("鲜奶 240 ml")`).waitFor()
+await of.locator(tid('waste-total')).waitFor()
+await of.screenshot({ path: `${SHOTS}/k19-waste-item.png` })
+await of.locator(tid('waste-post')).click()
+await owner.locator(`${tid('stock-notice')}:has-text("已报损")`).waitFor()
+expect((await book('鲜奶')).level.qty, milkMid - 240 * M, 'two large milk teas made wrong take 240 ml of milk')
+await panel.locator(`${tid('waste-items')} [data-stock="鲜奶"]`).waitFor()
+await shot(owner, 'k20-waste-week')
+
+// the matcha undone: back at what it went out at
+await panel.locator(`${tid('waste-list')} tr[data-doc="${wno}"]`).click()
+await panel.locator(`${tid('waste-list')} [data-act=undo]`).click()
+await panel.locator(`${tid('waste-list')} tr[data-doc="${wno}"][data-status=voided]`).waitFor()
+expect((await book(MATCHA)).level.qty, matchaOld.level.qty, 'undone: the matcha is back')
+expect((await book(MATCHA)).level.amount, matchaOld.level.amount, 'undone: at what it went out at')
+step(`the owner approved ${wno} (₱525), wrote off two large milk teas made wrong by the recipe, and undid ${wno}`)
 await api(owner, 'PATCH', `${base}/staff/${cookId}`, { stock_daily: false })
-step('the cook, ticked on the staff page, sees 库存 on the workbench (no costs) and took 2 boxes of milk in')
+await api(owner, 'DELETE', `${base}/stock/count-sheets/${(await api(owner, 'GET', `${base}/stock/count-sheets`)).body.sheets.find(x => x.name === SHEET).id}`)
+const ckGone = await api(owner, 'DELETE', `${base}/checklists/${ckList.body.id}`)
+if (ckGone.status !== 204 && ckGone.status !== 200) await api(owner, 'POST', `${base}/checklists/${ckList.body.id}/status`, { on: false })
 
 // leave the new ingredient out of later runs' way
 await api(owner, 'DELETE', `${base}/stock/items/${m.id}`)

@@ -4,7 +4,7 @@
 import { extend, t } from './i18n'
 import { clock } from './views/staff/time'
 
-export type CkMethod = 'tick' | 'photo' | 'text' | 'number' | 'okfail' | 'scan'
+export type CkMethod = 'tick' | 'photo' | 'text' | 'number' | 'okfail' | 'scan' | 'count' | 'receive'
 export interface CkTarget { kind: string; user_id?: number | null; name?: string }
 export interface CkItem {
   id: number; name: string; note: string; at_min: number | null; method: CkMethod
@@ -15,6 +15,8 @@ export interface CkItem {
   scan_code?: string
   // "怎么做" (§5.4): a training manual of the merchant's, or one of its steps
   manual_id: number | null; manual_step: number | null
+  // a count item's count sheet, by its name in each store ("" any)
+  count_sheet: string
 }
 // a manual to hang on an item, on the editor
 export interface CkManualRef { id: number; title: string; status: 'draft' | 'published' | 'off'; see_all: boolean; steps: { id: number; title: string }[] }
@@ -48,7 +50,14 @@ export interface CkMark {
   // what looks wrong (managers only); the person sees "watched"; sent later from a phone without signal
   flags?: CkFlag[]; watched?: boolean; offline: boolean
   how?: CkHow
+  // a count or goods-in item: the store keeps stock (else it is a tick), its sheet here, what ticked it
+  stock?: CkStock
 }
+export interface CkStock { on: boolean; sheet: string; sheet_id: number | null; doc_id: number | null; doc_no: string }
+// an item done by counting or taking goods in, in a store that keeps stock
+export const stockItem = (m: CkMark) => (m.method === 'count' || m.method === 'receive') && !!m.stock?.on
+// an item done with one tap: a tick, or a count / goods-in item where there is no stock
+export const tickItem = (m: CkMark) => m.method === 'tick' || ((m.method === 'count' || m.method === 'receive') && !m.stock?.on)
 export type CkFlag = 'away' | 'no_pos' | 'fast' | 'same_photo' | 'not_live' | 'same_number' | 'offline'
 // the flags that are more than "sent later"
 export const suspectFlags = (fs: CkFlag[] | undefined) => (fs ?? []).filter(f => f !== 'offline')
@@ -140,7 +149,7 @@ export function ckAttention(runs: CkRun[]): CkAttention[] {
 // a blank item, as the editor adds one
 export const blankItem = (): CkItem => ({ id: 0, name: '', note: '', at_min: null, method: 'tick', min_photos: 1, max_photos: 3, album: false, selfie: false,
   refs: [], unit: '', low: null, high: null, fixes: [], retest_min: 0, tell_boss: true, skippable: false, skip_reasons: [], scan_code: '',
-  manual_id: null, manual_step: null })
+  manual_id: null, manual_step: null, count_sheet: '' })
 
 // the link a scan item's code opens on the workbench
 export const scanURL = (code: string) => `${location.origin}/work?tab=checklist&scan=${code}`

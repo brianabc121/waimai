@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -49,12 +50,310 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/option-templates/:id/stock", s.withBranch(pInvRecipe, s.templateStock))
 	auth.PUT(b+"/option-templates/:id/stock", s.withBranch(pInvRecipe, s.saveTemplateStock))
 
-	// the workbench's 库存 (§15): quantities only, goods in
+	// counts (§10)
+	auth.GET(b+"/stock/count-sheets", s.withBranch(pInvDaily, s.countSheets(false)))
+	auth.POST(b+"/stock/count-sheets", s.withBranch(pInvManage, s.saveCountSheet))
+	auth.PUT(b+"/stock/count-sheets/:id", s.withBranch(pInvManage, s.saveCountSheet))
+	auth.DELETE(b+"/stock/count-sheets/:id", s.withBranch(pInvManage, s.archiveCountSheet))
+	auth.GET(b+"/stock/abc", s.withBranch(pInvManage, s.stockABC))
+	auth.GET(b+"/stock/counts", s.withBranch(pInvDaily, s.stockCounts))
+	auth.POST(b+"/stock/counts", s.withBranch(pInvDaily, s.startCount))
+	auth.GET(b+"/stock/counts/:id", s.withBranch(pInvDaily, s.stockCount))
+	auth.PUT(b+"/stock/counts/:id/lines/:item", s.withBranch(pInvDaily, s.countLine))
+	auth.POST(b+"/stock/counts/:id/submit", s.withBranch(pInvDaily, s.countAct("submit")))
+	auth.POST(b+"/stock/counts/:id/void", s.withBranch(pInvDaily, s.countAct("void")))
+	auth.POST(b+"/stock/counts/:id/post", s.withBranch(pInvManage, s.countAct("post")))
+	auth.POST(b+"/stock/counts/:id/recount", s.withBranch(pInvManage, s.recountCount))
+
+	// waste (§11)
+	auth.GET(b+"/stock/waste-reasons", s.withBranch(pInvDaily, s.wasteReasons))
+	auth.POST(b+"/stock/waste-reasons", s.withBranch(pInvManage, s.saveWasteReason))
+	auth.PUT(b+"/stock/waste-reasons/:id", s.withBranch(pInvManage, s.saveWasteReason))
+	auth.DELETE(b+"/stock/waste-reasons/:id", s.withBranch(pInvManage, s.archiveWasteReason))
+	auth.GET(b+"/stock/waste-products", s.withBranch(pInvDaily, s.wasteProducts))
+	auth.GET(b+"/stock/waste-report", s.withBranch(pInvDaily, s.wasteReport))
+	auth.POST(b+"/stock/waste-photos", s.withBranch(pInvDaily, s.addStockPhoto("staff")))
+	auth.GET(b+"/stock/waste-photos/:id", s.withBranch(pInvDaily, s.stockPhoto))
+	auth.GET(b+"/stock/wastes", s.withBranch(pInvDaily, s.stockWastes(false)))
+	auth.POST(b+"/stock/wastes/preview", s.withBranch(pInvDaily, s.previewWaste))
+	auth.POST(b+"/stock/wastes", s.withBranch(pInvDaily, s.createWaste))
+	auth.GET(b+"/stock/wastes/:id", s.withBranch(pInvDaily, s.stockWaste))
+	auth.POST(b+"/stock/wastes/:id/drop", s.withBranch(pInvDaily, s.wasteAct("drop")))
+	auth.POST(b+"/stock/wastes/:id/approve", s.withBranch(pInvManage, s.wasteAct("approve")))
+	auth.POST(b+"/stock/wastes/:id/reject", s.withBranch(pInvManage, s.wasteAct("reject")))
+	auth.POST(b+"/stock/wastes/:id/undo", s.withBranch(pInvManage, s.wasteAct("undo")))
+
+	// the workbench's 库存 (§15): quantities only, goods in, counts
 	w := "/work/branches/:bid"
 	auth.GET(w+"/stock", s.workStock(s.stockOverview))
 	auth.GET(w+"/stock/barcodes/:code", s.workStock(s.stockBarcode))
 	auth.GET(w+"/stock/receipts", s.workStock(s.stockReceipts))
 	auth.POST(w+"/stock/receipts", s.workStock(s.postReceipt))
+	auth.GET(w+"/stock/count-sheets", s.workStock(s.countSheets(true)))
+	auth.POST(w+"/stock/counts", s.workStock(s.startCount))
+	auth.GET(w+"/stock/counts/:id", s.workStock(s.stockCount))
+	auth.PUT(w+"/stock/counts/:id/lines/:item", s.workStock(s.countLine))
+	auth.POST(w+"/stock/counts/:id/submit", s.workStock(s.countAct("submit")))
+	auth.POST(w+"/stock/counts/:id/void", s.workStock(s.countAct("void")))
+	auth.GET(w+"/stock/waste-reasons", s.workStock(s.wasteReasons))
+	auth.GET(w+"/stock/waste-products", s.workStock(s.wasteProducts))
+	auth.POST(w+"/stock/waste-photos", s.workStock(s.addStockPhoto("rider")))
+	auth.GET(w+"/stock/waste-photos/:id", s.workStock(s.stockPhoto))
+	auth.GET(w+"/stock/wastes", s.workStock(s.stockWastes(true)))
+	auth.POST(w+"/stock/wastes/preview", s.workStock(s.previewWaste))
+	auth.POST(w+"/stock/wastes", s.workStock(s.createWaste))
+	auth.POST(w+"/stock/wastes/:id/drop", s.workStock(s.wasteAct("drop")))
+}
+
+// ---- waste (§11) ----
+
+func (s *Server) wasteReasons(c *gin.Context, bid int64) {
+	v, err := s.App.WasteReasons(c, bid, c.Query("all") == "1")
+	reply(c, gin.H{"reasons": v}, err)
+}
+
+func (s *Server) saveWasteReason(c *gin.Context, bid int64) {
+	var id int64
+	if c.Param("id") != "" {
+		var ok bool
+		if id, ok = idParam(c, "id"); !ok {
+			return
+		}
+	}
+	var in app.WasteReasonInput
+	if !bind(c, &in) {
+		return
+	}
+	id, err := s.App.SaveWasteReason(c, bid, id, in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) archiveWasteReason(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ArchiveWasteReason(c, bid, id))
+}
+
+func (s *Server) wasteProducts(c *gin.Context, bid int64) {
+	v, err := s.App.WasteProducts(c, bid)
+	reply(c, gin.H{"products": v}, err)
+}
+
+func (s *Server) wasteReport(c *gin.Context, bid int64) {
+	v, err := s.App.WasteReport(c, currentUser(c), bid, time.Now())
+	reply(c, v, err)
+}
+
+// addStockPhoto keeps a photo for a waste about to be written: the JPEG as
+// the body, or ?upload= when it went straight to the object store.
+func (s *Server) addStockPhoto(by string) func(*gin.Context, int64) {
+	return func(c *gin.Context, bid int64) {
+		up, ok := incoming(c, uploadActor(c, by), app.ProofMaxBytes, "the photo is larger than 600 KB")
+		if !ok {
+			return
+		}
+		id, err := s.App.AddStockPhoto(c, currentUser(c), bid, up)
+		reply(c, gin.H{"id": id}, err)
+	}
+}
+
+func (s *Server) stockPhoto(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	f, err := s.App.StockPhotoFile(c, bid, id)
+	sendPhoto(c, f, err)
+}
+
+// stockWastes: mine, the person's own (the workbench)
+func (s *Server) stockWastes(mine bool) func(*gin.Context, int64) {
+	return func(c *gin.Context, bid int64) {
+		v, err := s.App.StockWastes(c, currentUser(c), bid, mine)
+		reply(c, v, err)
+	}
+}
+
+func (s *Server) previewWaste(c *gin.Context, bid int64) {
+	var in app.WasteInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.PreviewWaste(c, currentUser(c), bid, in)
+	reply(c, v, err)
+}
+
+func (s *Server) createWaste(c *gin.Context, bid int64) {
+	var in app.WasteInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.CreateWaste(c, currentUser(c), bid, in, c.GetHeader("Idempotency-Key"), staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) stockWaste(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.WasteOne(c, currentUser(c), bid, id)
+	reply(c, v, err)
+}
+
+func (s *Server) wasteAct(act string) func(*gin.Context, int64) {
+	return func(c *gin.Context, bid int64) {
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		u, actor := currentUser(c), staffActor(c)
+		var v *app.Waste
+		var err error
+		switch act {
+		case "approve":
+			v, err = s.App.ApproveWaste(c, u, bid, id, actor)
+		case "reject":
+			var in struct {
+				Note string `json:"note"`
+			}
+			if !bind(c, &in) {
+				return
+			}
+			v, err = s.App.RejectWaste(c, u, bid, id, in.Note, actor)
+		case "undo":
+			v, err = s.App.UndoWaste(c, u, bid, id, actor)
+		default:
+			v, err = s.App.DropWaste(c, u, bid, id, actor)
+		}
+		reply(c, v, err)
+	}
+}
+
+// ---- counts (§10) ----
+
+// countSheets: mine, the ones the person may count (the workbench)
+func (s *Server) countSheets(mine bool) func(*gin.Context, int64) {
+	return func(c *gin.Context, bid int64) {
+		v, err := s.App.CountSheets(c, currentUser(c), bid, mine)
+		if err != nil || mine {
+			reply(c, gin.H{"sheets": v}, err)
+			return
+		}
+		// who a sheet or a count asked again may go to
+		people, err := s.App.CountPeople(c, bid)
+		reply(c, gin.H{"sheets": v, "people": people}, err)
+	}
+}
+
+func (s *Server) saveCountSheet(c *gin.Context, bid int64) {
+	var id int64
+	if c.Param("id") != "" {
+		var ok bool
+		if id, ok = idParam(c, "id"); !ok {
+			return
+		}
+	}
+	var in app.CountSheetInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SaveCountSheet(c, bid, id, in, staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) archiveCountSheet(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ArchiveCountSheet(c, bid, id))
+}
+
+func (s *Server) stockABC(c *gin.Context, bid int64) {
+	v, err := s.App.StockABC(c, currentUser(c), bid)
+	reply(c, gin.H{"items": v}, err)
+}
+
+func (s *Server) stockCounts(c *gin.Context, bid int64) {
+	v, err := s.App.StockCounts(c, currentUser(c), bid)
+	reply(c, gin.H{"counts": v}, err)
+}
+
+func (s *Server) startCount(c *gin.Context, bid int64) {
+	var in struct {
+		SheetID int64 `json:"sheet_id"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.StartCount(c, currentUser(c), bid, in.SheetID, staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) stockCount(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.StockCountOne(c, currentUser(c), bid, id)
+	reply(c, v, err)
+}
+
+func (s *Server) countLine(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	item, ok := idParam(c, "item")
+	if !ok {
+		return
+	}
+	var in app.CountLineInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.CountLine(c, currentUser(c), bid, id, item, in, staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) countAct(act string) func(*gin.Context, int64) {
+	return func(c *gin.Context, bid int64) {
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		u, actor := currentUser(c), staffActor(c)
+		var v *app.StockCount
+		var err error
+		switch act {
+		case "submit":
+			v, err = s.App.SubmitCount(c, u, bid, id, actor)
+		case "void":
+			v, err = s.App.VoidCount(c, u, bid, id, actor)
+		case "post":
+			v, err = s.App.PostCount(c, u, bid, id, actor)
+		}
+		reply(c, v, err)
+	}
+}
+
+func (s *Server) recountCount(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		ItemIDs []int64 `json:"item_ids"`
+		UserID  *int64  `json:"user_id"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.RecountCount(c, currentUser(c), bid, id, in.ItemIDs, in.UserID, staffActor(c))
+	reply(c, v, err)
 }
 
 // workStock lets in whoever may do the store's 库存日常 on the workbench: a

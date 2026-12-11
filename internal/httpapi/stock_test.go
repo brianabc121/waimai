@@ -252,3 +252,109 @@ func TestStockWorkbenchOverHTTP(t *testing.T) {
 	kitchen = login(t, f.kitchen)
 	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock", nil)
 }
+
+// Counts over HTTP (docs/INVENTORY_DESIGN.md §10): the owner sets a count
+// sheet for a workbench person; on the workbench it is counted blind and
+// handed in; who manages sees the books, asks a line again and takes it;
+// the order taker sees none of it.
+func TestStockCountOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	desk := login(t, f.cashier)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	work := fmt.Sprintf("/work/branches/%d", f.branchID)
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	item := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-糖"), "unit": "g"})
+	// 1,000 g at ₱0.10 a gram
+	owner.want(200, "", "POST", base+"/stock/receipts", map[string]any{"supplier_name": "t",
+		"lines": []map[string]any{{"stock_item_id": item["id"], "unit_qty": 1000000, "price": 10}}}, "Idempotency-Key", uniq("kcc"))
+
+	var kid any
+	for _, x := range owner.want(200, "", "GET", base+"/staff", nil)["staff"].([]any) {
+		if m := x.(map[string]any); m["username"] == f.kitchen {
+			kid = m["id"]
+		}
+	}
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": true})
+	kitchen := login(t, f.kitchen)
+
+	desk.want(403, "FORBIDDEN", "GET", base+"/stock/counts", nil)
+	desk.want(403, "FORBIDDEN", "POST", base+"/stock/count-sheets", map[string]any{"name": "x", "full": true})
+	owner.want(422, "VALIDATION", "POST", base+"/stock/count-sheets", map[string]any{"name": "x"})
+	sheet := owner.want(200, "", "POST", base+"/stock/count-sheets", map[string]any{"name": uniq("每天"),
+		"item_ids": []any{item["id"]}, "user_ids": []any{kid}})
+	if sheet["blind"] != true || sheet["items"] != 1.0 {
+		t.Fatalf("the sheet: %v", sheet)
+	}
+	mine := kitchen.want(200, "", "GET", work+"/stock/count-sheets", nil)["sheets"].([]any)
+	found := false
+	for _, x := range mine {
+		found = found || x.(map[string]any)["id"] == sheet["id"]
+	}
+	if !found {
+		t.Fatalf("the workbench person's sheets: %v", mine)
+	}
+
+	// counted blind on the workbench
+	c := kitchen.want(200, "", "POST", work+"/stock/counts", map[string]any{"sheet_id": sheet["id"]})
+	again := kitchen.want(200, "", "POST", work+"/stock/counts", map[string]any{"sheet_id": sheet["id"]})
+	if c["id"] != again["id"] || c["status"] != "counting" || c["see_book"] != false || c["can_check"] != false {
+		t.Fatalf("the count: %v / %v", c, again)
+	}
+	line := fmt.Sprintf("%s/stock/counts/%v/lines/%v", work, c["id"], item["id"])
+	kitchen.want(422, "VALIDATION", "PUT", line, map[string]any{"qty": -1})
+	w := kitchen.want(200, "", "PUT", line, map[string]any{"qty": 900000, "typed": "900 g"})
+	l := w["lines"].([]any)[0].(map[string]any)
+	if l["qty"] != 900000.0 || l["book"] != nil || l["diff"] != nil || l["amount"] != nil {
+		t.Fatalf("a blind line: %v", l)
+	}
+	w = kitchen.want(200, "", "POST", fmt.Sprintf("%s/stock/counts/%v/submit", work, c["id"]), nil)
+	if w["status"] != "submitted" || w["see_book"] != false || w["lines"].([]any)[0].(map[string]any)["book"] != nil {
+		t.Fatalf("handed in, on the workbench: %v", w)
+	}
+	kitchen.want(409, "COUNT_CLOSED", "PUT", line, map[string]any{"qty": 1})
+	kitchen.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/stock/counts/%v/post", base, c["id"]), nil)
+
+	// the owner sees the books: 100 g short of 1,000 g, ₱10.00, 10%, over the line
+	one := owner.want(200, "", "GET", fmt.Sprintf("%s/stock/counts/%v", base, c["id"]), nil)
+	l = one["lines"].([]any)[0].(map[string]any)
+	if one["see_book"] != true || one["over"] != 1.0 || one["loss"] != -1000.0 || one["gain"] != 0.0 || l["book"] != 1000000.0 || l["diff"] != -100000.0 ||
+		l["amount"] != -1000.0 || l["pct"] != -100.0 || l["over"] != true {
+		t.Fatalf("the owner's count: %v / %v", one, l)
+	}
+	if lim := one["limits"].(map[string]any); lim["amount"] != 50000.0 || lim["pct"] != 10.0 {
+		t.Fatalf("the line: %v", lim)
+	}
+	// asked again of the same person: blind again, the first count kept
+	owner.want(200, "", "POST", fmt.Sprintf("%s/stock/counts/%v/recount", base, c["id"]),
+		map[string]any{"item_ids": []any{item["id"]}, "user_id": kid})
+	w = kitchen.want(200, "", "GET", fmt.Sprintf("%s/stock/counts/%v", work, c["id"]), nil)
+	l = w["lines"].([]any)[0].(map[string]any)
+	if w["recounting"] != true || l["recount"] != true || l["qty"] != nil || l["first_qty"] != nil {
+		t.Fatalf("asked again, on the workbench: %v", w)
+	}
+	kitchen.want(200, "", "PUT", line, map[string]any{"qty": 950000})
+	kitchen.want(200, "", "POST", fmt.Sprintf("%s/stock/counts/%v/submit", work, c["id"]), nil)
+	done := owner.want(200, "", "POST", fmt.Sprintf("%s/stock/counts/%v/post", base, c["id"]), nil)
+	l = done["lines"].([]any)[0].(map[string]any)
+	if done["status"] != "posted" || done["loss"] != -500.0 || l["first_qty"] != 900000.0 || l["diff"] != -50000.0 {
+		t.Fatalf("taken: %v", done)
+	}
+	if lv := owner.want(200, "", "GET", fmt.Sprintf("%s/stock/items/%v", base, item["id"]), nil)["level"].(map[string]any); lv["qty"] != 950000.0 ||
+		lv["amount"] != 9500.0 {
+		t.Fatalf("950 g at ₱0.10: %v", lv)
+	}
+	owner.want(409, "COUNT_CLOSED", "POST", fmt.Sprintf("%s/stock/counts/%v/void", base, c["id"]), nil)
+	list := owner.want(200, "", "GET", base+"/stock/counts", nil)["counts"].([]any)
+	if b := list[0].(map[string]any); b["id"] != c["id"] || b["no"] == "" {
+		t.Fatalf("the counts: %v", list)
+	}
+	// a count the workbench person started they may drop; ABC for who manages
+	c2 := kitchen.want(200, "", "POST", work+"/stock/counts", map[string]any{"sheet_id": sheet["id"]})
+	if v := kitchen.want(200, "", "POST", fmt.Sprintf("%s/stock/counts/%v/void", work, c2["id"]), nil); v["status"] != "voided" {
+		t.Fatalf("dropped: %v", v)
+	}
+	desk.want(403, "FORBIDDEN", "GET", base+"/stock/abc", nil)
+	owner.want(200, "", "GET", base+"/stock/abc", nil)
+	owner.want(200, "", "DELETE", fmt.Sprintf("%s/stock/count-sheets/%v", base, sheet["id"]), nil)
+}
