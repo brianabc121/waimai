@@ -325,6 +325,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/money.cjs
       - name: "Staff money, second half (采购、付给供应商、月结单、离职): the cook asks to buy a freezer part for about 300.00 with the store's money first, the owner approves and pays it; it came to 350.00, over the 330.00 line, the owner looks at the receipt and settles, then pays the 50.00 more; rice the store pays the supplier 800.00 for from the drawer, the cook taps 到了 and the reconciliation has it; 200.00 borrowed off the pay shows on the month's sheet, written down and undone; the cook asks to leave, the owner approves and calls it off"
         run: node -r ./e2e/patient-login.cjs e2e/money2.cjs
+      - name: "Store rules, warnings and praise (店规、警告信、表扬): the owner starts the rules from the food template and rewords rule 1, the cook reads them on the workbench; a written warning the cook signs and explains; a final warning explained from the push's link, lessened on review; praise the cook taps 知道了 on; a reminder refused before a witness; the first warning revoked"
+        run: node -r ./e2e/patient-login.cjs e2e/discipline.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

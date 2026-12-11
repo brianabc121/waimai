@@ -1659,11 +1659,17 @@ func (a *App) RequestBoxOf(ctx context.Context, u *User, branchID int64, q Reque
 
 // RequestBadge is the number on the side menu: what waits for the reader.
 func (a *App) RequestBadge(ctx context.Context, u *User, branchID int64) (int, error) {
-	if mayBoxRequests(u, branchID) != nil {
-		return 0, nil
+	n := 0
+	if mayBoxRequests(u, branchID) == nil {
+		todo, err := todoRows(ctx, a.DB, u, branchID)
+		if err != nil {
+			return 0, err
+		}
+		n = len(todo)
 	}
-	todo, err := todoRows(ctx, a.DB, u, branchID)
-	return len(todo), err
+	// and the final warnings waiting for the reader's review (§10)
+	d, err := disciplineBadge(ctx, a.DB, u, branchID, time.Now())
+	return n + d, err
 }
 
 // ---- the person's own (§9) ----
@@ -2349,6 +2355,12 @@ func (a *App) remindRequestsAt(ctx context.Context, now time.Time) (int, error) 
 	// money: paid out and not said got, borrowings to pay back, money owed
 	// to the person not paid (§7.4)
 	m, err := a.remindMoney(ctx, now)
+	n += m
+	if err != nil {
+		return n, err
+	}
+	// final warnings: their days to explain end, then the review (§8.3)
+	m, err = a.remindActions(ctx, now)
 	n += m
 	if err != nil {
 		return n, err
