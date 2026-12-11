@@ -17,6 +17,7 @@ import './checklist/strings'
 import './request/strings'
 import './request/moneyStrings'
 import '../requests'
+import '../stock'
 
 const bid = session.branchId!
 const staff = ref<StaffMember[]>([])
@@ -95,7 +96,7 @@ const fileOf = ref<number | null>(null)
 
 // ---- drawer ----
 const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], customs: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
-  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[], hired: '' })
+  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[], hired: '', stock: false })
 const postOf = (m: StaffMember | null, kind: Post['kind']) => m?.posts.find(p => p.kind === kind)
 function edit(m: StaffMember | null) {
   Object.assign(f, { open: true, id: m?.id ?? 0, username: m?.username ?? '', display_name: m?.display_name ?? '', phone: m?.phone ?? '', password: '',
@@ -104,7 +105,8 @@ function edit(m: StaffMember | null) {
     warehouse: !!m && has(m, 'warehouse'), pickup_point: !!m && has(m, 'pickup_point'),
     wh: postOf(m, 'warehouse')?.warehouse_id ?? 0, pt: postOf(m, 'pickup_point')?.point_id ?? 0,
     partner: !!(postOf(m, 'warehouse')?.partner || postOf(m, 'pickup_point')?.partner),
-    active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [], hired: m?.hired_on ?? '' })
+    active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [], hired: m?.hired_on ?? '',
+    stock: !!m?.stock_daily })
   notice.value = ''
   void loadPerms()
 }
@@ -164,10 +166,12 @@ function save() {
   if (!self.value) body.role = f.role
   return act(async () => {
     let id = f.id
-    if (id) await patch(`/merchant/branches/${bid}/staff/${id}`, { ...body, hired_on: f.hired })
+    // 能收货、盘点、报损 is for workbench people (docs/INVENTORY_DESIGN.md §15)
+    const stock = f.role === 'staff' && f.stock
+    if (id) await patch(`/merchant/branches/${bid}/staff/${id}`, { ...body, hired_on: f.hired, stock_daily: stock })
     else {
       id = (await post<{ id: number }>(`/merchant/branches/${bid}/staff`, { ...body, role: f.role, password: f.password })).id
-      if (f.hired) await patch(`/merchant/branches/${bid}/staff/${id}`, { hired_on: f.hired })
+      if (f.hired || stock) await patch(`/merchant/branches/${bid}/staff/${id}`, { hired_on: f.hired, stock_daily: stock })
     }
     // the brands are only sent when the form showed them: a form without them must not lift a limit
     if (!showBrands.value) return
@@ -324,6 +328,11 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
             <div class="y">✓ {{ summary.yes.join('、') }}</div>
             <div v-if="summary.no.length" class="n">✗ {{ summary.no.join('、') }}</div>
           </div>
+        </div>
+
+        <div v-if="f.role === 'staff'" class="grp" data-testid="staff-stock">
+          <div class="gh"><b>{{ t('kc.wk.title') }}</b> <span class="muted small">{{ t('kc.staff.daily_hint') }}</span></div>
+          <div class="opts"><button type="button" class="opt" :class="{ on: f.stock }" data-testid="staff-stock-daily" @click="f.stock = !f.stock"><i></i>{{ t('kc.staff.daily') }}</button></div>
         </div>
 
         <div v-if="showBrands" class="grp" data-testid="staff-brands">
