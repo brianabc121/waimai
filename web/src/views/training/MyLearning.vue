@@ -33,7 +33,8 @@ const q = ref(''), cat = ref<number | 'goods' | null>(null)
 type Seg = 'manuals' | 'practice' | 'exam'
 const route = useRoute()
 const kept_ = sessionStorage.getItem('trn-seg')
-const seg = ref<Seg>(route.query.seg === 'exam' ? 'exam' : kept_ === 'practice' || kept_ === 'exam' ? kept_ : 'manuals')
+const asked = route.query.seg
+const seg = ref<Seg>(asked === 'exam' || asked === 'practice' ? asked : kept_ === 'practice' || kept_ === 'exam' ? kept_ : 'manuals')
 watch(seg, v => sessionStorage.setItem('trn-seg', v))
 // the exams to take: a number on 考试, and with the musts on "学习"
 const examsLeft = ref(0)

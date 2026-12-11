@@ -9,6 +9,7 @@ import { errText } from '../../training'
 import { examErr, examTitle, loadMyExams, md, myExams, type MyExam } from './exams'
 import './examStrings'
 import './examStrings2'
+import './examStrings3'
 
 const props = defineProps<{ place: 'work' | 'office' }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -36,7 +37,8 @@ const last = (e: MyExam) => e.history[0]
       <div v-if="!myExams.pending.length" class="trl-empty muted" data-testid="exams-none">{{ t('exm.w.none') }}</div>
       <div v-for="e in myExams.pending" :key="e.id" class="trl-item must exh-card" :class="{ soon: soon(e) }" data-testid="exam-pending" :data-id="e.id">
         <span class="trl-main">
-          <b>{{ examTitle(e) }}</b>
+          <b>{{ examTitle(e) }}<em v-if="e.renew" class="exh-renew" data-testid="exam-renew">{{ t('exm.w.renew') }}</em></b>
+          <span v-if="e.renew && e.due_on" class="small exh-renew-note">{{ t('exm.w.renew_note', { day: md(e.due_on) }) }}</span>
           <span class="small muted">{{ t('exm.w.rules', { n: e.questions, m: e.minutes, p: e.pass }) }}</span>
           <span class="small"><b v-if="e.due_on" class="trl-due" :class="{ late: e.overdue, soon: soon(e) }">{{ e.overdue ? t('trn.my.overdue', { day: md(e.due_on) }) : t('exm.w.by', { day: md(e.due_on) }) }}</b>
             <template v-if="e.waiting"> · {{ t('exm.w.waiting') }}</template>
@@ -52,7 +54,8 @@ const last = (e: MyExam) => e.history[0]
         <button v-for="c in myExams.certs" :key="c.exam" class="trl-item exh-cert" :class="{ expired: c.expired }" data-testid="exam-cert-item" @click="open({ id: c.exam })">
           <span class="exq-medal">🏅</span>
           <span class="trl-main"><b>{{ examTitle(c) }}</b>
-            <span class="small">{{ t('exm.w.cert_sub', { s: c.score }) }} · {{ c.expired ? t('exm.c.expired') : c.valid_to ? t('exm.w.valid_to', { day: c.valid_to }) : t('exm.c.forever') }}</span></span>
+            <span class="small">{{ t('exm.w.cert_sub', { s: c.score }) }} · {{ c.expired ? t('exm.c.expired') : c.valid_to ? t('exm.w.valid_to', { day: c.valid_to }) : t('exm.c.forever') }}
+              <em v-if="c.renewing" class="exh-renew">{{ t('exm.c.renewing') }}</em></span></span>
           <span class="rtl-flip muted">›</span></button>
       </template>
 
@@ -74,4 +77,6 @@ const last = (e: MyExam) => e.history[0]
 .exh-cert { background: #fffaf0; border-color: #ecd49a; }
 .exh-cert.expired { background: #f6f6f6; border-color: var(--line); }
 .exq-medal { font-size: 30px; }
+.exh-renew { font-style: normal; font-size: 11px; font-weight: 600; background: #fdf0d8; color: #8a5a00; border-radius: 4px; padding: 1px 6px; margin-inline-start: 6px; vertical-align: 2px; }
+.exh-renew-note { color: #8a5a00; }
 </style>
