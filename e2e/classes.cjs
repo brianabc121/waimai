@@ -28,7 +28,15 @@ const expect = (ok, what) => { if (!ok) throw new Error(what) }
 const RUN = Date.now().toString(36)
 const A = 'E2E 学员 ' + RUN, B = 'E2E 候补 ' + RUN
 const dayIn = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
-const tomorrow = dayIn(1), later = dayIn(2)
+const later = dayIn(2)
+// the seed put flow yoga on "tomorrow" by the clock when it ran; a run that
+// passes midnight in Manila after the seed finds it today: its day from the store
+const manilaDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+const manilaTime = (iso) => new Date(iso).toLocaleTimeString('en-GB', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' })
+const seeded = (await (await fetch(BASE + '/api/v1/stores/yoga/classes?days=7')).json()).sessions
+  .find(c => c.name === '流瑜伽团课' && manilaTime(c.starts_at) === '10:30')
+if (!seeded) throw new Error('no flow yoga at 10:30 this week: the seed puts one on tomorrow')
+const tomorrow = manilaDay(seeded.starts_at)
 
 async function open(viewport, name = '') {
   const ctx = await browser.newContext({ viewport, locale: 'zh-CN', deviceScaleFactor: Number(process.env.DPR || 1), ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
