@@ -119,9 +119,13 @@ type StaffAction struct {
 	Moved       int64      `json:"moved"`
 	// GiveBack: a fine revoked after cash was handed in — what the store
 	// may give back now (no more than it owes the person)
-	GiveBack int64  `json:"give_back,omitempty"`
-	Store    string `json:"store"`
-	Country  string `json:"country"`
+	GiveBack int64 `json:"give_back,omitempty"`
+	// Hint: the suggestion it was written from (§8.2, §8.4); Public: the
+	// person agreed to show it on the honour board
+	Hint    string `json:"hint,omitempty"`
+	Public  bool   `json:"public"`
+	Store   string `json:"store"`
+	Country string `json:"country"`
 	// Mine: the reader is the person
 	Mine bool `json:"mine"`
 	// what the reader may do: the back office
@@ -137,6 +141,9 @@ type StaffAction struct {
 	// the person
 	CanAck     bool `json:"can_ack"`
 	CanExplain bool `json:"can_explain"`
+	// CanPublic: praise or a bonus in effect, in a store with the honour
+	// board on — the person may put it there or take it off
+	CanPublic bool `json:"can_public"`
 }
 
 type actRow struct {
@@ -154,7 +161,7 @@ const actionSelect = `SELECT x.id, x.merchant_id, x.branch_id, x.kind, x.no, x.l
 		x.facts, x.marks, x.expect, x.months, x.expires_on::text, x.sent_at, x.effective_at, x.explain_until, x.explain, x.explained_at,
 		x.review, x.review_note, x.reviewed_at, x.ack_at, x.refused_at, x.witness_id, x.seen_at, x.issued_by, x.revoked_at, x.revoke_note,
 		x.tr, x.reminded, x.created_at, x.amount, x.currency, x.how, x.from_amount, x.confirmed_at, COALESCE(cf.display_name, ''),
-		x.journal_id, x.reverse_journal,
+		x.journal_id, x.reverse_journal, x.hint, x.public,
 		COALESCE((SELECT sum(m.amount) FROM staff_money_moves m WHERE m.action_id = x.id AND m.cancelled_at IS NULL), 0)::bigint,
 		u.display_name, COALESCE(ur.role, ''), ur.hired_on::text, iu.display_name, COALESCE(ir.role, ''), COALESCE(rv.display_name, ''),
 		COALESCE(rk.display_name, ''), COALESCE(w.display_name, x.witness_name), b.name, b.country_code, b.timezone,
@@ -173,7 +180,7 @@ func scanAction(row pgx.Row) (*actRow, error) {
 		&x.Facts, &x.Marks, &x.Expect, &x.Months, &x.ExpiresOn, &x.SentAt, &x.EffectiveAt, &x.ExplainUntil, &x.Explain, &x.ExplainedAt,
 		&x.Review, &x.ReviewNote, &x.ReviewedAt, &x.AckAt, &x.RefusedAt, &x.witnessID, &x.SeenAt, &x.IssuedByID, &x.RevokedAt, &x.RevokeNote,
 		&x.tr, &x.reminded, &x.CreatedAt, &x.Amount, &x.Currency, &x.How, &x.FromAmount, &x.ConfirmedAt, &x.ConfirmedBy,
-		&x.journalID, &x.reverseID, &x.Moved,
+		&x.journalID, &x.reverseID, &x.Hint, &x.Public, &x.Moved,
 		&x.UserName, &x.UserRole, &x.HiredOn, &x.IssuedBy, &x.IssuedRole, &x.ReviewedBy,
 		&x.RevokedBy, &x.Witness, &x.Store, &x.Country, &tz, &x.Files)
 	if isNoRows(err) {
@@ -280,6 +287,9 @@ type ActionInput struct {
 	// a fine's or bonus's money (§8.3, §8.4)
 	Amount int64  `json:"amount"`
 	How    string `json:"how"`
+	// Hint: written from a suggestion (its key, from StaffActionHints); kept
+	// with it, so the suggestion goes away
+	Hint string `json:"hint"`
 	// Send: send it now, not keep a draft
 	Send bool `json:"send"`
 }
@@ -328,6 +338,9 @@ func checkActionInput(ctx context.Context, q Querier, b *rqBranch, u *User, in *
 		return nil, Err(http.StatusForbidden, "OWNER_ONLY", "only the owner warns a manager")
 	}
 	if err := checkMoney(ctx, q, b, in, send); err != nil {
+		return nil, err
+	}
+	if err := checkHintKey(in); err != nil {
 		return nil, err
 	}
 	if in.Facts, err = cleanText(in.Facts, actFactsMax, "what happened"); err != nil {
@@ -436,9 +449,9 @@ func (a *App) NewStaffAction(ctx context.Context, u *User, branchID int64, in Ac
 			}
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO staff_actions (merchant_id, branch_id, kind, no, level, user_id, rule_id, facts, marks, expect,
-				months, issued_by, amount, currency, how) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+				months, issued_by, amount, currency, how, hint) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
 			b.merchantID, b.id, in.Kind, no, in.Level, in.UserID, ruleID, in.Facts, in.Marks, in.Expect, in.Months, u.ID,
-			in.Amount, cur, in.How).Scan(&id); err != nil {
+			in.Amount, cur, in.How, in.Hint).Scan(&id); err != nil {
 			return err
 		}
 		if !in.Send {
@@ -477,8 +490,12 @@ func (a *App) SaveStaffAction(ctx context.Context, u *User, branchID, id int64, 
 		if !x.view(u, now, true).CanEdit {
 			return ErrInvalidState("only a draft is changed, by who wrote it or the owner")
 		}
-		// the kind stays: its number is the kind's
-		in.Kind = x.Kind
+		// the kind stays: its number is the kind's; the suggestion it came
+		// from, while it is for the same person
+		in.Kind, in.Hint = x.Kind, x.Hint
+		if in.UserID != x.UserID {
+			in.Hint = ""
+		}
 		r, err := checkActionInput(ctx, tx, b, u, &in, in.Send)
 		if err != nil {
 			return err
@@ -498,8 +515,8 @@ func (a *App) SaveStaffAction(ctx context.Context, u *User, branchID, id int64, 
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET level=$2, user_id=$3, rule_id=$4, facts=$5, marks=$6, expect=$7, months=$8,
-				amount=$9, currency=$10, how=$11, updated_at=now() WHERE id=$1`, id, in.Level, in.UserID, ruleID, in.Facts, in.Marks, in.Expect,
-			in.Months, in.Amount, cur, in.How); err != nil {
+				amount=$9, currency=$10, how=$11, hint=$12, updated_at=now() WHERE id=$1`, id, in.Level, in.UserID, ruleID, in.Facts, in.Marks,
+			in.Expect, in.Months, in.Amount, cur, in.How, in.Hint); err != nil {
 			return err
 		}
 		if !in.Send {
@@ -871,7 +888,13 @@ func (a *App) MyStaffActionOf(ctx context.Context, u *User, id int64, lang strin
 	if x.UserID != u.ID || x.Status == "draft" || (x.Status == "pending_owner" && x.Level == "bonus") {
 		return nil, orNotFound(nil)
 	}
-	return x.view(u, now, false), nil
+	v := x.view(u, now, false)
+	if x.Kind == "reward" && x.Status == "effective" {
+		if v.CanPublic, err = honorOn(ctx, a.DB, x.branchID); err != nil {
+			return nil, err
+		}
+	}
+	return v, nil
 }
 
 // ActionQuery filters the back office's list.
@@ -965,6 +988,8 @@ type MyActions struct {
 	Unread int `json:"unread"`
 	// Law: what the store's country says about fines (§8.3)
 	Law *DisciplineCountry `json:"law"`
+	// Honor: the month's honour board, where the store has one (§8.4)
+	Honor *HonorBoard `json:"honor"`
 }
 
 func (a *App) MyStaffActionsOf(ctx context.Context, u *User, branchID int64, now time.Time) (*MyActions, error) {
@@ -979,6 +1004,15 @@ func (a *App) MyStaffActionsOf(ctx context.Context, u *User, branchID int64, now
 	if out.Law, err = disciplineCountry(ctx, a.DB, b.country); err != nil {
 		return nil, err
 	}
+	board, err := honorOn(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if board {
+		if out.Honor, err = honorBoard(ctx, a.DB, b, now); err != nil {
+			return nil, err
+		}
+	}
 	if u.RoleIn(branchID) != "owner" {
 		if out.Unread, err = unreadRules(ctx, a.DB, b.merchantID, branchID, u.ID); err != nil {
 			return nil, err
@@ -992,6 +1026,7 @@ func (a *App) MyStaffActionsOf(ctx context.Context, u *User, branchID int64, now
 			return err
 		}
 		v := x.view(u, now, false)
+		v.CanPublic = board && x.Kind == "reward" && x.Status == "effective"
 		if v.CanAck {
 			out.ToAck++
 		}
