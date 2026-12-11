@@ -90,7 +90,7 @@ const screen = await open({ width: 1280, height: 800 })
 await login(screen, 'kitchen1')
 await screen.waitForURL(u => !/\/login$/.test(u.pathname))
 const board = (await api(screen, 'GET', '/kitchen/branches/1/board')).body.orders
-const rice = board.find(o => o.public_no === orderNo).items.find(i => i.name === '卤肉饭')
+const rice = board.filter(o => o.public_no === orderNo).sort((p, q) => q.id - p.id)[0].items.find(i => i.name === '卤肉饭')
 expect((await api(screen, 'POST', `/kitchen/items/${rice.id}/ready?via=board`)).status, 200, 'ready on the kitchen screen')
 step('fries made on the workbench, rice marked on the kitchen screen')
 

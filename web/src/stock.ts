@@ -23,6 +23,8 @@ export interface StockLevel {
 export interface StockItem {
   id: number; class: StockClass; name: string; category_id: number | null; unit: string
   semi_mode: 'expand' | 'stock'; batch_qty: number; stop_default: boolean; for_item?: number; note: string
+  // kept by its expiry (§13): the days it keeps (null: written each time), told so many days before
+  expiry?: boolean; shelf_days?: number | null; near_days?: number
   units: StockUnit[]; parts: StockPart[]; barcodes?: string[]; level?: StockLevel; used: number
 }
 export interface StockCategory { id: number; name: string; sort: number; count: number }
@@ -40,8 +42,15 @@ export interface InventorySettings {
 export interface StockSoldOut { item_id: number; name: string; why: string; options?: string[] }
 export interface StockOverview {
   settings: InventorySettings; items: StockItem[]; categories: StockCategory[]; places: StockPlace[]
-  counts: { low: number; out: number; negative: number }; amount: number | null
+  counts: { low: number; out: number; negative: number; near?: number; expired?: number }; amount: number | null
   sold_out: StockSoldOut[]; platforms: string[]; can_cost: boolean
+  // batches near or past their expiry (§13); a new stock item kept by its expiry by default (a grocery, a bakery)
+  expiring?: StockBatch[]; expiry_default?: boolean
+}
+// goods of one batch left (§13): days until it expires (0 the last day, below 0 expired)
+export interface StockBatch {
+  id: number; stock_item_id: number; name: string; unit: string; expires_on: string; left: number; days: number
+  status?: 'near' | 'expired'; doc_no?: string
 }
 export interface StockMove {
   id: number; at: string; kind: string; stock_item_id: number; name: string; unit: string; qty: number; amount: number | null
@@ -56,6 +65,8 @@ export interface StockDocLine {
   bill?: number; reason?: string
   // an order line: what came of it so far (base thousandths), or came as something else
   received?: number; subbed?: boolean
+  // the expiry written on a receipt line (§13)
+  expires_on?: string
 }
 export interface StockDoc {
   id: number; no: string; kind: string; status: string; supplier_name: string; note: string; total: number | null
@@ -136,7 +147,7 @@ export function scanned(items: StockItem[], code: string): { item: StockItem; un
 }
 
 export const MOVE_KINDS = ['receive', 'sale', 'sale_back', 'void_waste', 'adjust', 'cost_adjust', 'refill', 'count_gain', 'count_loss',
-  'waste', 'waste_back', 'receive_back', 'supplier_return'] as const
+  'waste', 'waste_back', 'receive_back', 'supplier_return', 'make_in', 'make_out'] as const
 
 // ---- counts (§10) ----
 export type CountStatus = 'counting' | 'submitted' | 'posted' | 'voided'

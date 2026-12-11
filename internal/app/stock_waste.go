@@ -198,6 +198,9 @@ type WasteLineInput struct {
 	StockItemID int64  `json:"stock_item_id"`
 	UnitID      *int64 `json:"unit_id"`
 	UnitQty     int64  `json:"unit_qty"`
+	// a batch of a stock item kept by its expiry (an expired one written
+	// off, §13): it goes out of that batch first
+	BatchID *int64 `json:"batch_id"`
 }
 
 // WasteInput is a waste: the stock items, or a product (its template
@@ -232,6 +235,7 @@ type wasteLine struct {
 	unitQty  int64
 	qty      int64
 	amt      int64
+	batch    *int64
 }
 
 var errWasteNoStock = Err(http.StatusUnprocessableEntity, "WASTE_NO_STOCK", "this product takes nothing from stock")
@@ -381,11 +385,21 @@ func wasteBuild(ctx context.Context, q Querier, branchID int64, in *WasteInput) 
 				}
 				continue
 			}
+			if x.BatchID != nil {
+				var ok bool
+				if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_batches WHERE id=$1 AND branch_id=$2 AND stock_item_id=$3)`,
+					*x.BatchID, branchID, x.StockItemID).Scan(&ok); err != nil {
+					return nil, "", err
+				}
+				if !ok {
+					return nil, "", ErrValidation("no such batch")
+				}
+			}
 			n := len(lines)
 			add(x.StockItemID, qty)
 			if len(lines) > n {
 				l := &lines[len(lines)-1]
-				l.unitID, l.unitName, l.unitQty = x.UnitID, uname, x.UnitQty
+				l.unitID, l.unitName, l.unitQty, l.batch = x.UnitID, uname, x.UnitQty, x.BatchID
 			}
 		}
 	}
@@ -582,8 +596,8 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 			return err
 		}
 		for i, l := range lines {
-			if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
+				batch_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i, l.batch); err != nil {
 				return err
 			}
 		}
@@ -628,12 +642,15 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 // postWaste takes a waste's lines out at the average cost of now (KC4): one
 // move each, the lines and the total at what they went out at.
 func postWaste(ctx context.Context, tx pgx.Tx, branchID, docID int64, no string, actor Actor) error {
-	type line struct{ id, item, qty int64 }
+	type line struct {
+		id, item, qty int64
+		batch         *int64
+	}
 	var lines []line
-	if err := rowsEach(ctx, tx, `SELECT id, stock_item_id, qty FROM stock_doc_lines WHERE doc_id=$1 ORDER BY sort, id`, []any{docID},
+	if err := rowsEach(ctx, tx, `SELECT id, stock_item_id, qty, batch_id FROM stock_doc_lines WHERE doc_id=$1 ORDER BY sort, id`, []any{docID},
 		func(r pgx.Rows) error {
 			var l line
-			err := r.Scan(&l.id, &l.item, &l.qty)
+			err := r.Scan(&l.id, &l.item, &l.qty, &l.batch)
 			lines = append(lines, l)
 			return err
 		}); err != nil {
@@ -656,7 +673,7 @@ func postWaste(ctx context.Context, tx pgx.Tx, branchID, docID int64, no string,
 		levels[l.item] = lv
 		doc := docID
 		if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "waste", qty: -l.qty, amount: -out,
-			docID: &doc, userID: user, note: no, idem: fmt.Sprintf("waste-doc:%d", l.id)}); err != nil {
+			docID: &doc, userID: user, note: no, idem: fmt.Sprintf("waste-doc:%d", l.id), batch: l.batch}); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE stock_doc_lines SET amount=$2 WHERE id=$1`, l.id, out); err != nil {
@@ -1041,6 +1058,7 @@ func (a *App) StockPhotoFile(ctx context.Context, branchID, id int64) (File, err
 type WasteReport struct {
 	From          time.Time        `json:"from"`
 	FromDay       string           `json:"from_day"`
+	ToDay         string           `json:"to_day,omitempty"`
 	Days          int              `json:"days"`
 	Total         *int64           `json:"total"`
 	LastTotal     *int64           `json:"last_total"`
@@ -1087,8 +1105,32 @@ func (a *App) WasteReport(ctx context.Context, u *User, branchID int64, now time
 		return nil, err
 	}
 	from := weekStart(now, b.location())
-	last := from.AddDate(0, 0, -7)
-	r := &WasteReport{From: from, FromDay: from.Format("2006-01-02"), Days: int(now.Sub(from).Hours()/24) + 1, Reasons: []WasteReportRow{}, Items: []WasteItemRow{},
+	return a.wasteReport(ctx, u, branchID, from, now, from.AddDate(0, 0, -7), int(now.Sub(from).Hours()/24)+1, 5)
+}
+
+// WasteRange is the waste report of the store's days from..to (报表 → 损耗),
+// next to as many days before them.
+func (a *App) WasteRange(ctx context.Context, u *User, branchID int64, from, to string) (*WasteReport, error) {
+	b, err := readBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	start, end, err := stockPeriod(b, from, to)
+	if err != nil {
+		return nil, err
+	}
+	days := int(end.Sub(start).Hours()/24 + 0.5)
+	r, err := a.wasteReport(ctx, u, branchID, start, end, start.AddDate(0, 0, -days), days, 30)
+	if err == nil {
+		r.ToDay = to
+	}
+	return r, err
+}
+
+// wasteReport is the waste from..now, next to last..from; the stock items
+// that lost the most, so many of them.
+func (a *App) wasteReport(ctx context.Context, u *User, branchID int64, from, now, last time.Time, days, items int) (*WasteReport, error) {
+	r := &WasteReport{From: from, FromDay: from.Format("2006-01-02"), Days: days, Reasons: []WasteReportRow{}, Items: []WasteItemRow{},
 		People: []WastePersonRow{}}
 	costs := canCost(u, branchID)
 	show := func(v int64) *int64 {
@@ -1153,7 +1195,7 @@ func (a *App) WasteReport(ctx context.Context, u *User, branchID int64, now time
 	if err := rowsEach(ctx, a.DB, `SELECT m.stock_item_id, s.name, s.unit, -sum(m.qty), -sum(m.amount)
 		FROM stock_moves m JOIN stock_items s ON s.id = m.stock_item_id
 		WHERE m.branch_id=$1 AND m.kind IN ('waste', 'waste_back', 'void_waste') AND m.created_at >= $2 AND m.created_at < $3
-		GROUP BY 1, 2, 3 HAVING sum(m.qty) <> 0 OR sum(m.amount) <> 0 ORDER BY `+order+`, 1 LIMIT 5`, []any{branchID, from, now},
+		GROUP BY 1, 2, 3 HAVING sum(m.qty) <> 0 OR sum(m.amount) <> 0 ORDER BY `+order+`, 1 LIMIT $4`, []any{branchID, from, now, items},
 		func(row pgx.Rows) error {
 			var x WasteItemRow
 			var amt int64
@@ -1166,7 +1208,7 @@ func (a *App) WasteReport(ctx context.Context, u *User, branchID int64, now time
 		}); err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, a.DB, `SELECT `+fmt.Sprintf(personName, "u")+`, count(DISTINCT d.id) FILTER (WHERE d.status = 'posted' AND m.kind = 'waste'),
+	err := rowsEach(ctx, a.DB, `SELECT `+fmt.Sprintf(personName, "u")+`, count(DISTINCT d.id) FILTER (WHERE d.status = 'posted' AND m.kind = 'waste'),
 			-sum(m.amount)
 		FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id LEFT JOIN users u ON u.id = d.created_by
 		WHERE m.branch_id=$1 AND m.kind IN ('waste', 'waste_back') AND m.created_at >= $2 AND m.created_at < $3

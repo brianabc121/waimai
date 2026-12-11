@@ -7544,5 +7544,61 @@
   "ja": "ご確認をお願いします。ありがとうございます！",
   "my": "အတည်ပြုပေးပါ။ ကျေးဇူးတင်ပါတယ်!",
   "km": "សូមបញ្ជាក់ផង។ អរគុណ!"
+ },
+ "sys.push.kc.near": {
+  "zh": "快过期了：{names}",
+  "en": "Expiring soon: {names}",
+  "zh-Hant": "快過期了：{names}",
+  "th": "ใกล้หมดอายุ: {names}",
+  "vi": "Sắp hết hạn: {names}",
+  "fr": "Bientôt périmé : {names}",
+  "ar": "تنتهي صلاحيته قريبًا: {names}",
+  "es": "Caduca pronto: {names}",
+  "ru": "Скоро истекает срок: {names}",
+  "ja": "期限間近：{names}",
+  "my": "သက်တမ်းကုန်ခါနီး: {names}",
+  "km": "ជិតផុតកំណត់: {names}"
+ },
+ "sys.push.kc.near_body": {
+  "zh": "先用先卖这一批，用不完的看看能不能做活动",
+  "en": "Use or sell this batch first; a discount may move what is left",
+  "zh-Hant": "先用先賣這一批，用不完的看看能不能做活動",
+  "th": "ใช้หรือขายล็อตนี้ก่อน ที่เหลืออาจจัดโปรโมชัน",
+  "vi": "Dùng hoặc bán lô này trước; phần còn lại có thể giảm giá",
+  "fr": "Utilisez ou vendez ce lot d’abord ; une remise peut écouler le reste",
+  "ar": "استخدم هذه الدفعة أو بعها أولًا؛ قد يساعد خصم في تصريف الباقي",
+  "es": "Usa o vende primero este lote; un descuento puede mover lo que quede",
+  "ru": "Сначала используйте или продайте эту партию; остаток можно продать со скидкой",
+  "ja": "このロットを先に使う・売る。残りは値引きも検討を",
+  "my": "ဒီအသုတ်ကို အရင်သုံး/ရောင်းပါ၊ ကျန်တာကို လျှော့ဈေးလုပ်နိုင်ပါတယ်",
+  "km": "ប្រើ ឬលក់ឡូតិ៍នេះមុន អ្វីដែលនៅសល់អាចបញ្ចុះតម្លៃ"
+ },
+ "sys.push.kc.expired": {
+  "zh": "过期了：{names}",
+  "en": "Expired: {names}",
+  "zh-Hant": "過期了：{names}",
+  "th": "หมดอายุแล้ว: {names}",
+  "vi": "Đã hết hạn: {names}",
+  "fr": "Périmé : {names}",
+  "ar": "منتهي الصلاحية: {names}",
+  "es": "Caducado: {names}",
+  "ru": "Срок истёк: {names}",
+  "ja": "期限切れ：{names}",
+  "my": "သက်တမ်းကုန်သွားပြီ: {names}",
+  "km": "ផុតកំណត់ហើយ: {names}"
+ },
+ "sys.push.kc.expired_body": {
+  "zh": "别再用了，在库存总览里一键报损",
+  "en": "Do not use it any more; write it off from the stock overview",
+  "zh-Hant": "別再用了，在庫存總覽裡一鍵報損",
+  "th": "อย่าใช้อีก ตัดจำหน่ายได้จากภาพรวมสต็อก",
+  "vi": "Đừng dùng nữa; ghi hủy ngay ở tổng quan kho",
+  "fr": "Ne l’utilisez plus ; passez-le en perte depuis la vue du stock",
+  "ar": "لا تستخدمه بعد الآن؛ اشطبه من نظرة المخزون العامة",
+  "es": "No lo uses más; dalo de baja desde el resumen de existencias",
+  "ru": "Больше не используйте; спишите в обзоре склада",
+  "ja": "もう使わないでください。在庫一覧からワンタップで廃棄登録",
+  "my": "ထပ်မသုံးပါနဲ့၊ စတော့ခြုံငုံကြည့်မှာ စာရင်းပယ်ပါ",
+  "km": "កុំប្រើទៀត លុបចោលពីទិដ្ឋភាពស្តុក"
  }
 }

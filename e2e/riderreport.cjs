@@ -117,7 +117,7 @@ try {
     await pack.locator(':text("已打包")').waitFor()
   }
   const tasks = (await must(rider, 'GET', '/rider/tasks')).tasks
-  const task = (no) => tasks.find(o => o.public_no === no).delivery.id
+  const task = (no) => tasks.filter(o => o.public_no === no).sort((p, q) => q.id - p.id)[0].delivery.id
   await must(rider, 'POST', `/rider/tasks/${task(noA)}/pickup`)
   await must(rider, 'POST', `/rider/tasks/${task(noB)}/pickup`)
   const t0 = Date.now()
@@ -134,9 +134,9 @@ try {
   const points = ride.map((p, i) => ({ lat: p[0], lng: p[1], accuracy: 8, at: new Date(t0 + (i + 1) * 5000).toISOString() }))
   expect((await must(rider, 'POST', '/rider/locations', { points })).accepted, points.length, 'positions accepted')
   await sleepUntil(t0 + 16000)
-  await must(rider, 'POST', `/rider/tasks/${task(noA)}/deliver`, { collected_amount: tasks.find(o => o.public_no === noA).totals.total })
+  await must(rider, 'POST', `/rider/tasks/${task(noA)}/deliver`, { collected_amount: tasks.filter(o => o.public_no === noA).sort((p, q) => q.id - p.id)[0].totals.total })
   await sleepUntil(t0 + 31000)
-  await must(rider, 'POST', `/rider/tasks/${task(noB)}/deliver`, { collected_amount: tasks.find(o => o.public_no === noB).totals.total })
+  await must(rider, 'POST', `/rider/tasks/${task(noB)}/deliver`, { collected_amount: tasks.filter(o => o.public_no === noB).sort((p, q) => q.id - p.id)[0].totals.total })
 
   // ---- owner: Staff > Rider work ----
   await owner.click('.staffbar a:has-text("员工")')
