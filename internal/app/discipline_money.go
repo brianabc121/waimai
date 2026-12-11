@@ -272,26 +272,27 @@ func reverseMoney(ctx context.Context, tx pgx.Tx, x *actRow, by *User, note stri
 
 // actionMoveCheck reads a payment or a hand-in against a fine or bonus
 // (§8.3, §8.4): a cash bonus in effect is paid to its person, a cash fine
-// in effect is handed in by its person, neither beyond its amount.
-func actionMoveCheck(ctx context.Context, tx pgx.Tx, branchID, actionID int64, receive bool, amount int64) (int64, error) {
+// in effect is handed in by its person, neither beyond its amount, in the
+// money it was written in (W44).
+func actionMoveCheck(ctx context.Context, tx pgx.Tx, branchID, actionID int64, receive bool, amount int64) (int64, string, error) {
 	x, err := lockAction(ctx, tx, actionID)
 	if err != nil || x.branchID != branchID {
-		return 0, orNotFound(err)
+		return 0, "", orNotFound(err)
 	}
 	if x.Status != "effective" || !moneyLevel(x.Level) || x.How != "cash" || x.Amount == 0 {
 		// with the pay: on the month's sheet
-		return 0, ErrInvalidState("only a fine or bonus in effect, in cash")
+		return 0, "", ErrInvalidState("only a fine or bonus in effect, in cash")
 	}
 	if receive != (x.Level == "fine") {
-		return 0, ErrValidation("a fine is handed in, a bonus is paid")
+		return 0, "", ErrValidation("a fine is handed in, a bonus is paid")
 	}
 	if amount > x.Amount-x.Moved {
 		if receive {
-			return 0, errNothingOwed(max(0, x.Amount-x.Moved))
+			return 0, "", errNothingOwed(max(0, x.Amount-x.Moved))
 		}
-		return 0, errPayTooMuch(max(0, x.Amount-x.Moved))
+		return 0, "", errPayTooMuch(max(0, x.Amount-x.Moved))
 	}
-	return x.UserID, nil
+	return x.UserID, x.Currency, nil
 }
 
 // moneyMonth reads, for the month's sheet, the fines to come off the pay

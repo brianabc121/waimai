@@ -523,12 +523,17 @@ func paidAgainst(ctx context.Context, q Querier, requestID int64) (int64, error)
 // staffMoneyOpen says whether money between the store and its staff is
 // still open: anyone's account not at zero, in any money, a borrowing, claim
 // or purchase asked and not decided, or one approved with money still to go
-// out (W44).
+// out; a fine or bonus with money sent and not yet in effect or revoked, or
+// in effect in cash and not all handed in or paid (W44).
 func staffMoneyOpen(ctx context.Context, q Querier, branchID int64) (bool, error) {
 	var open bool
 	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wallet_accounts WHERE kind = 'staff_due' AND branch_id = $1 AND balance <> 0)
 		OR EXISTS (SELECT 1 FROM staff_requests WHERE branch_id = $1 AND kind IN ('advance', 'expense', 'purchase')
-			AND status IN ('pending', 'returned'))`, branchID).Scan(&open); err != nil || open {
+			AND status IN ('pending', 'returned'))
+		OR EXISTS (SELECT 1 FROM staff_actions x WHERE x.branch_id = $1 AND x.level IN ('fine', 'bonus') AND x.how IN ('cash', 'payroll')
+			AND x.amount > 0 AND (x.status IN ('explaining', 'review', 'pending_owner')
+				OR (x.status = 'effective' AND x.how = 'cash' AND x.amount > COALESCE((SELECT sum(m.amount) FROM staff_money_moves m
+					WHERE m.action_id = x.id AND m.cancelled_at IS NULL), 0))))`, branchID).Scan(&open); err != nil || open {
 		return open, err
 	}
 	rows, err := toPayRows(ctx, q, branchID)
@@ -777,11 +782,12 @@ func (a *App) moveMoney(ctx context.Context, u *User, branchID int64, in StaffMo
 			if in.RequestID != 0 {
 				return ErrValidation("against a request or a fine or bonus, not both")
 			}
-			who, err := actionMoveCheck(ctx, tx, branchID, in.ActionID, receive, in.Amount)
+			who, actCur, err := actionMoveCheck(ctx, tx, branchID, in.ActionID, receive, in.Amount)
 			if err != nil {
 				return err
 			}
-			in.UserID = who
+			// in the money it was written in, whatever the store's is now (W44)
+			in.UserID, cur = who, actCur
 		}
 		if in.RequestID != 0 {
 			if receive {

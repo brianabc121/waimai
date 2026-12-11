@@ -466,6 +466,20 @@ func checkActionMoney(ctx context.Context, q Querier) ([]string, error) {
 	}); err != nil {
 		return nil, err
 	}
+	// W44 money moved against a fine or bonus is in the fine's or bonus's
+	// own money, like a request's (codex review 08d6ec0 H05)
+	if err := rowsEach(ctx, q, `SELECT m.id, m.action_id, m.currency, x.currency FROM staff_money_moves m
+		JOIN staff_actions x ON x.id = m.action_id WHERE m.currency <> x.currency`, nil, func(r pgx.Rows) error {
+		var move, act int64
+		var cur, want string
+		if err := r.Scan(&move, &act, &cur, &want); err != nil {
+			return err
+		}
+		fail("W44 payment %d in %s against fine or bonus %d in %s", move, cur, act, want)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	// W36 money moved against a fine or bonus in cash: a bonus paid to its
 	// person, a fine handed in by its person, once it was in effect, never
 	// more than it
