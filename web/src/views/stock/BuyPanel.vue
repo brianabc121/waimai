@@ -2,14 +2,17 @@
 // 进货 (docs/INVENTORY_DESIGN.md §9, third batch), for who may buy
 // (inventory.purchase): what to order, grouped by the main supplier, made
 // into one order per supplier; the orders; what went back to suppliers; the
-// suppliers; and what the store owes each of them, with its book.
+// suppliers; and what the store owes each of them, by when, with its book
+// to pay from (second part). What has no supplier of its own (the market)
+// someone can be sent to buy (让员工去买).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { del, get, post } from '../../api'
-import { money, t, whenText } from '../../i18n'
+import { del, get, newKey, post } from '../../api'
+import { money, t, toMinor, whenText } from '../../i18n'
 import { qtyNum, qtyText, stockError, type StockDoc, type StockOverview } from '../../stock'
-import { dayText, daysText, docSupplier, orderPill, supplierName, termsText, type SuggestGroup, type Supplier, type SupplierBook } from '../../stockBuy'
+import { dayText, daysText, docSupplier, orderPill, supplierName, termsText, type BuyPerson, type SuggestGroup, type Supplier } from '../../stockBuy'
 import OrderSheet from './OrderSheet.vue'
+import SupplierBook from './SupplierBook.vue'
 import SupplierForm from './SupplierForm.vue'
 import ReturnForm from './ReturnForm.vue'
 
@@ -87,9 +90,36 @@ async function archive(s: Supplier) {
   if (!confirm(t('kc.b.s.archive_confirm', { name: supplierName(s) }))) return
   try { await del(`${props.base}/stock/suppliers/${s.id}`); await load() } catch (e) { error.value = stockError(e) }
 }
-const book = ref<SupplierBook | null>(null)
-async function openBook(s: Supplier) {
-  try { book.value = await get<SupplierBook>(`${props.base}/stock/suppliers/${s.id}/book`) } catch (e) { error.value = stockError(e) }
+const book = ref(0)
+const openBook = (s: Supplier) => { book.value = s.id }
+// owed by when: late first, then due soon
+const dueLine = (s: Supplier) => [s.due_late ? t('kc.b.p.late_amt', { amount: money(s.due_late, props.cur) }) : '',
+  s.due_soon ? t('kc.b.p.soon_amt', { amount: money(s.due_soon, props.cur) }) : '',
+  s.due_on && !s.due_late ? t('kc.b.p.due_on', { day: s.due_on }) : ''].filter(Boolean).join(' · ')
+const owedSorted = computed(() => [...owed.value].sort((a, b) => (b.due_late ?? 0) - (a.due_late ?? 0) || (b.due_soon ?? 0) - (a.due_soon ?? 0)))
+
+// ---- 让员工去买: the market's lines, to someone of the staff ----
+const ask = ref<{ people: BuyPerson[]; who: number; title: string; amount: string; vendor: string; busy: boolean } | null>(null)
+let askKey = ''
+async function askBuy(g: SuggestGroup) {
+  const lines = g.lines.filter(l => ticks.value[tk(g, l.stock_item_id)]?.on && Number(ticks.value[tk(g, l.stock_item_id)].qty) > 0)
+  const title = lines.map(l => `${l.name} ${ticks.value[tk(g, l.stock_item_id)].qty} ${l.unit_name}`).join('、').slice(0, 60)
+  try {
+    const r = await get<{ people: BuyPerson[] }>(`${props.base}/stock/buy-ask`)
+    const amount = groupAmount(g)
+    ask.value = { people: r.people, who: r.people[0]?.user_id ?? 0, title, amount: amount ? String(amount / 100) : '', vendor: supplierName(g.supplier), busy: false }
+    askKey = newKey()
+  } catch (e) { error.value = stockError(e) }
+}
+async function sendAsk() {
+  const a = ask.value
+  if (!a || !a.who || !a.title.trim()) return
+  a.busy = true
+  try {
+    await post(`${props.base}/stock/buy-ask`, { user_id: a.who, title: a.title.trim(), amount: toMinor(a.amount), vendor: a.vendor }, { 'Idempotency-Key': askKey })
+    notice.value = t('kc.b.ask.sent', { name: a.people.find(p => p.user_id === a.who)?.name ?? '' })
+    ask.value = null
+  } catch (e) { error.value = stockError(e); a.busy = false }
 }
 
 // ---- returns ----
@@ -143,7 +173,9 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
           <span class="small muted"><template v-if="costs">{{ t('kc.rc.total', { amount: money(groupAmount(g), cur) }) }}</template>
             <span v-if="g.supplier?.min_amount"> · {{ t('kc.b.min', { amount: money(g.supplier.min_amount, cur) }) }}</span>
             <span v-if="g.short" class="warnline"> · {{ t('kc.b.short') }}</span></span>
-          <button v-if="g.supplier" class="btn primary small" data-testid="suggest-make" @click="make(g)">{{ t('kc.b.sg.make') }}</button>
+          <span v-if="g.supplier" class="row acts">
+            <button v-if="g.supplier.market" class="btn small" data-testid="suggest-ask" @click="askBuy(g)">{{ t('kc.b.ask.go') }}</button>
+            <button class="btn primary small" data-testid="suggest-make" @click="make(g)">{{ t('kc.b.sg.make') }}</button></span>
           <span v-else class="small muted">{{ t('kc.b.sg.no_sup') }}</span>
         </div>
       </section>
@@ -209,6 +241,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
             <div class="small muted">{{ termsText(s) }} · {{ daysText(s.deliver_days) }}<span v-if="s.next_delivery"> · {{ t('kc.b.next', { day: dayText(s.next_delivery) }) }}</span>
               · {{ t('kc.b.s.items_n', { n: s.items.length }) }}<span v-if="s.phone"> · {{ s.phone }}</span><span v-if="s.chat"> · {{ t('kc.b.s.chat.' + s.chat) }}</span></div></div>
           <span class="row acts">
+            <span v-if="s.due_late" class="ox-pill bad">{{ t('kc.b.p.late') }}</span><span v-else-if="s.due_soon" class="ox-pill warn">{{ t('kc.b.p.soon') }}</span>
             <span v-if="s.due" class="ox-money" data-testid="supplier-due">{{ t('kc.b.d.due', { amount: money(s.due, cur) }) }}</span>
             <button class="btn small link" data-act="book" @click="openBook(s)">{{ t('kc.b.d.book') }}</button>
             <button class="btn small" data-act="edit" @click="supEdit = s">{{ t('edit') }}</button>
@@ -223,9 +256,12 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
     <template v-else-if="view === 'dues'">
       <div class="ox-stats"><div class="ox-stat"><span class="l">{{ t('kc.b.v.dues') }}</span><b class="v" data-testid="dues-total">{{ money(dueTotal, cur) }}</b></div></div>
       <section class="ox-panel">
-        <div v-for="s in owed" :key="s.id" class="row between srow" data-testid="due-row" :data-supplier="supplierName(s)">
-          <div class="grow"><b>{{ supplierName(s) }}</b><div class="small muted">{{ termsText(s) }}</div></div>
-          <span class="row acts"><b class="ox-money" data-testid="due-amount">{{ money(s.due ?? 0, cur) }}</b>
+        <div v-for="s in owedSorted" :key="s.id" class="row between srow" data-testid="due-row" :data-supplier="supplierName(s)"
+          :data-late="s.due_late ? 1 : 0" :data-soon="s.due_soon ? 1 : 0">
+          <div class="grow"><b>{{ supplierName(s) }}</b><div class="small muted">{{ termsText(s) }}<span v-if="dueLine(s)" :class="{ warnline: s.due_late || s.due_soon }"> · {{ dueLine(s) }}</span></div></div>
+          <span class="row acts">
+            <span v-if="s.due_late" class="ox-pill bad">{{ t('kc.b.p.late') }}</span><span v-else-if="s.due_soon" class="ox-pill warn">{{ t('kc.b.p.soon') }}</span>
+            <b class="ox-money" data-testid="due-amount">{{ (s.due ?? 0) < 0 ? t('kc.b.p.owes_us', { amount: money(-(s.due ?? 0), cur) }) : money(s.due ?? 0, cur) }}</b>
             <button class="btn small" data-act="book" @click="openBook(s)">{{ t('kc.b.d.book') }}</button></span>
         </div>
         <div v-if="!owed.length" class="ox-empty">{{ t('kc.b.d.none') }}</div>
@@ -236,26 +272,24 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
       @close="editing = null; creating = false" @changed="orderChanged" @receive="receive" />
     <SupplierForm v-if="supEdit || supNew" :supplier="supEdit" :overview="overview" :base="base" :cur="cur" @close="supEdit = null; supNew = false" @saved="supSaved" />
     <ReturnForm v-if="returning" :base="base" :cur="cur" :overview="overview" :suppliers="suppliers" @close="returning = false" @done="returned" />
-    <div v-if="book" class="sheet-mask" @click.self="book = null">
-      <div class="sheet center wide" data-testid="supplier-book">
-        <div class="sheet-head row between"><h2>{{ t('kc.b.d.book_title', { name: supplierName(book.supplier) }) }}</h2>
-          <b class="ox-money" data-testid="book-due">{{ t('kc.b.d.due', { amount: money(book.due, cur) }) }}</b></div>
-        <div class="sheet-body">
-          <table class="data">
-            <thead><tr><th>{{ t('kc.col.time') }}</th><th>{{ t('kc.col.kind') }}</th><th>{{ t('kc.col.ref') }}</th><th class="right">{{ t('kc.b.d.col.amount') }}</th>
-              <th class="right">{{ t('kc.b.d.col.balance') }}</th><th>{{ t('kc.col.by') }}</th></tr></thead>
-            <tbody>
-              <tr v-for="(e, i) in book.entries" :key="i" data-testid="book-entry" :data-kind="e.kind">
-                <td class="nowrap">{{ whenText(e.at) }}</td><td>{{ t('kc.b.d.k.' + e.kind) }}</td>
-                <td><span v-if="e.doc_no" class="ox-code">{{ e.doc_no }}</span></td>
-                <td class="right ox-money">{{ money(e.amount, cur) }}</td><td class="right ox-money">{{ money(e.balance, cur) }}</td><td>{{ e.by }}</td>
-              </tr>
-              <tr v-if="!book.entries.length"><td colspan="6" class="ox-empty">{{ t('kc.b.d.none') }}</td></tr>
-            </tbody>
-          </table>
+    <SupplierBook v-if="book" :key="book" :base="base" :cur="cur" :supplier-id="book" @close="book = 0" @changed="load" />
+    <div v-if="ask" class="sheet-mask" @click.self="ask = null">
+      <form class="sheet center" data-testid="ask-form" @submit.prevent="sendAsk">
+        <div class="sheet-head"><h2>{{ t('kc.b.ask.title') }}</h2></div>
+        <div class="sheet-body stack">
+          <p class="small muted">{{ t('kc.b.ask.hint') }}</p>
+          <div v-if="!ask.people.length" class="banner warnish">{{ t('kc.b.ask.nobody') }}</div>
+          <label class="field"><span>{{ t('kc.b.ask.who') }}</span>
+            <select v-model="ask.who" data-testid="ask-who"><option v-for="p in ask.people" :key="p.user_id" :value="p.user_id">{{ p.name }}</option></select></label>
+          <label class="field"><span>{{ t('kc.b.ask.what') }}</span><input v-model="ask.title" maxlength="60" required data-testid="ask-title" /></label>
+          <label class="field"><span>{{ t('kc.b.ask.amount') }}</span><input v-model="ask.amount" type="number" min="0" step="0.01" data-testid="ask-amount" /></label>
+          <label class="field"><span>{{ t('kc.b.ask.vendor') }}</span><input v-model="ask.vendor" maxlength="60" data-testid="ask-vendor" /></label>
         </div>
-        <div class="sheet-foot row"><button class="btn grow" @click="book = null">{{ t('close') }}</button></div>
-      </div>
+        <div class="sheet-foot row">
+          <button type="button" class="btn grow" @click="ask = null">{{ t('cancel') }}</button>
+          <button class="btn primary grow" :disabled="ask.busy || !ask.who" data-testid="ask-send">{{ t('kc.b.ask.send') }}</button>
+        </div>
+      </form>
     </div>
   </div>
 </template>
@@ -276,5 +310,5 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
 .srow:first-child { border-top: 0; }
 tr.click { cursor: pointer; }
 tr.lines td { background: #fdf8f1; display: grid; gap: 4px; }
-.sheet.wide { max-width: 760px; }
+.stack { display: grid; gap: 10px; }
 </style>
