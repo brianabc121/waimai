@@ -246,9 +246,15 @@ func TestStockDailyRefill(t *testing.T) {
 	}
 	run(at(0, "09:00"))
 	want("09:00", "water", 10, 12000)
+	// the order is placed by the real clock: open all day for it, so that the
+	// test does not fail when it runs while 10:00–22:00 is over in Manila
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET open_time='00:00', close_time='00:00' WHERE id=$1`, s.branchID)
+	noErr(t, err)
 	o := s.place(t, "pickup", []app.QuoteLineInput{{ItemID: s.water, Qty: 4}})
 	checked(t, "four sold", o.ID)
 	want("four sold", "water", 6, 7200)
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET open_time='10:00', close_time='22:00' WHERE id=$1`, s.branchID)
+	noErr(t, err)
 	run(at(1, "08:30"))
 	want("the next day", "water", 10, 12000)
 	want("the next day", "teaPc", 5, 0)
