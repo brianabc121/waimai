@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -271,6 +272,15 @@ func (a *App) RetryJob(ctx context.Context, actor AdminActor, id int64) error {
 		if status != "failed" && status != "discarded" {
 			return ErrInvalidState("only failed or discarded jobs can be retried")
 		}
+		if slices.Contains(trainingJobs, kind) {
+			ok, err := retryTrainingFile(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errTrainingReupload
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET status='pending', attempts=0, run_at=now(), locked_until=NULL,
 			lease_token=NULL, finished_at=NULL WHERE id=$1`, id); err != nil {
 			return err
@@ -283,8 +293,18 @@ func (a *App) RetryJob(ctx context.Context, actor AdminActor, id int64) error {
 func (a *App) RetryFailedJobs(ctx context.Context, actor AdminActor, kind string) (int, error) {
 	n := 0
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// a training file goes back to processing with its job, when its
+		// original is still there; a job whose file has to be uploaded
+		// again is left as it is (codex review 08d6ec0 M18)
+		if _, err := tx.Exec(ctx, `UPDATE training_files f SET state='processing', error='' FROM jobs j
+			WHERE j.status='failed' AND ($1 = '' OR j.kind = $1) AND j.kind = ANY($2) AND f.id = (j.payload->>'file')::bigint
+				AND f.state='failed' AND `+trainingSrcThereSQL, kind, trainingJobs); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE jobs SET status='pending', attempts=0, run_at=now(), locked_until=NULL,
-			lease_token=NULL, finished_at=NULL WHERE status='failed' AND ($1 = '' OR kind = $1)`, kind)
+			lease_token=NULL, finished_at=NULL WHERE status='failed' AND ($1 = '' OR kind = $1)
+			AND NOT (kind = ANY($2) AND NOT EXISTS (SELECT 1 FROM training_files f
+				WHERE f.id = (jobs.payload->>'file')::bigint AND f.state IN ('processing', 'ready')))`, kind, trainingJobs)
 		if err != nil {
 			return err
 		}

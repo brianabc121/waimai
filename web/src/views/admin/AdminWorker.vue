@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { get, post } from '../../api'
+import { ApiError, get, post } from '../../api'
 import { shown, t } from '../../i18n'
 import Pager from './Pager.vue'
 import { loadWorkerStatus, poll } from './monitor'
@@ -50,7 +50,10 @@ async function act(fn: () => Promise<unknown>) {
   if (busy.value) return
   busy.value = true
   notice.value = ''
-  try { await fn(); error.value = '' } catch (e) { error.value = (e as Error).message }
+  try { await fn(); error.value = '' } catch (e) {
+    // a training file whose original is gone: retrying cannot help (codex review 08d6ec0 M18)
+    error.value = e instanceof ApiError && e.code === 'TRAINING_REUPLOAD' ? t('ad.training_reupload') : (e as Error).message
+  }
   busy.value = false
   await load()
 }

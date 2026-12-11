@@ -180,13 +180,14 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 		var opts []string
 		for _, g := range it.Groups {
 			for _, o := range g.Options {
-				if o.AutoOut {
+				if it.optOutEitherWay(&o) {
 					opts = append(opts, o.Name)
 				}
 			}
 		}
-		if it.AutoOut || (len(opts) > 0 && it.Published) {
-			out.SoldOut = append(out.SoldOut, StockSoldOut{ItemID: it.ID, Name: it.Name, Why: it.OutWhy, Options: opts})
+		// sold out to go or eaten here (KC8)
+		if gone, why := it.outEitherWay(); gone || (len(opts) > 0 && it.Published) {
+			out.SoldOut = append(out.SoldOut, StockSoldOut{ItemID: it.ID, Name: it.Name, Why: why, Options: opts})
 		}
 	}
 	if out.Platforms, err = stockPlatformNames(ctx, a.DB, branchID); err != nil {

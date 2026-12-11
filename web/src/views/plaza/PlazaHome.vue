@@ -78,7 +78,7 @@ async function loadFar() {
 const next = () => state.more ? load(false) : far.more ? loadFar() : undefined
 // the window over the list goes through it in this order (docs/PLAZA_PC_DESIGN.md §7)
 const listed = () => overList('p', [...state.posts, ...far.posts].map(p => p.id), state.more || far.more ? next : undefined)
-watch(() => [state.posts.length, far.posts.length, state.more, far.more], listed)
+watch(() => [...state.posts, ...far.posts].map(p => p.id).join(',') + `|${state.more}|${far.more}`, listed)
 // under the city's name on a computer: what the city takes in
 const cityNote = computed(() => {
   const c = city.value

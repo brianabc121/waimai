@@ -327,7 +327,9 @@ type Item struct {
 	// BaseName is the store's own name of a dish a brand renamed.
 	BaseName string `json:"base_name,omitempty"`
 	// brandKey names the brand's name of it in the translations (brandItemKey).
-	brandKey  int64
+	brandKey int64
+	// stock: what its stock allows to go and eaten here (stock_avail.go)
+	stock     *itemStock
 	StationID *int64        `json:"station_id"`
 	Groups    []OptionGroup `json:"groups"`
 	// TemplateIDs are the option templates the item uses, in order
@@ -608,6 +610,13 @@ func (a *App) Storefront(ctx context.Context, slug string) (*Storefront, error) 
 // prices, and its promotions. A brand other than the main one looks like a
 // shop of its own (docs/MULTI_BRAND_DESIGN.md §9).
 func (a *App) StorefrontOf(ctx context.Context, slug string, brandID int64) (*Storefront, error) {
+	return a.StorefrontFor(ctx, slug, brandID, "")
+}
+
+// StorefrontFor is StorefrontOf for one way of selling: what the stock
+// allows eaten here for dine_in (the table's menu, the dine-in desk), to go
+// otherwise (stockFor, KC8).
+func (a *App) StorefrontFor(ctx context.Context, slug string, brandID int64, service string) (*Storefront, error) {
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
 		return nil, err
@@ -656,6 +665,7 @@ func (a *App) StorefrontOf(ctx context.Context, slug string, brandID int64) (*St
 	for i := range cats {
 		for j := range cats[i].Items {
 			it := &cats[i].Items[j]
+			it.stockFor(service)
 			it.forCustomers(hint)
 			it.StationID = nil
 			it.Sold = sold[it.ID]

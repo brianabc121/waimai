@@ -58,7 +58,7 @@ async function refresh() {
     document.title = `${r.access.store_name} · ${r.access.table_name}`
     // Re-read the menu now and then: sold-out marks and the published template can change mid-meal.
     if (!store.value || phase.value !== 'ready' || Date.now() - storeAt > (ipad ? 20000 : 60000)) {
-      store.value = await get<Storefront>(`/stores/${r.access.slug}?lang=${locale.value}`); storeAt = Date.now()
+      store.value = await get<Storefront>(`/stores/${r.access.slug}?service=dine_in&lang=${locale.value}`); storeAt = Date.now()
     }
     phase.value = r.bill ? 'ready' : 'idle'
     if (!live.online.value) live.reconnect() // the stream was refused before this device had access
@@ -97,10 +97,10 @@ async function submit(lines: BatchLine[], expectedTotal: number, key: string, no
     menu.value?.clear()
     notice.value = t('sent_ok'); tab.value = 'bill'
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('amount_changed'); store.value = await get<Storefront>(`/stores/${access.value!.slug}?lang=${locale.value}`) }
+    if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('amount_changed'); store.value = await get<Storefront>(`/stores/${access.value!.slug}?service=dine_in&lang=${locale.value}`) }
     else if (e instanceof ApiError && e.code === 'TABLE_SESSION_CLOSED') { await refreshNow() }
     else if (e instanceof ApiError && e.status === 0) error.value = t('submit_failed')
-    else { error.value = (e as Error).message; if (access.value) store.value = await get<Storefront>(`/stores/${access.value.slug}?lang=${locale.value}`).catch(() => store.value) }
+    else { error.value = (e as Error).message; if (access.value) store.value = await get<Storefront>(`/stores/${access.value.slug}?service=dine_in&lang=${locale.value}`).catch(() => store.value) }
   }
   busy.value = false
 }

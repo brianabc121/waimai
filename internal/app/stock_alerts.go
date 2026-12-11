@@ -59,7 +59,8 @@ func (a *App) refillAt(ctx context.Context, now time.Time) (int, error) {
 	var list []due
 	if err := rowsEach(ctx, a.DB, `SELECT l.branch_id, l.stock_item_id FROM stock_levels l
 		JOIN stock_items s ON s.id = l.stock_item_id
-		WHERE l.refill_to IS NOT NULL AND NOT s.archived AND NOT l.unused ORDER BY l.branch_id, l.stock_item_id`, nil,
+		WHERE l.refill_to IS NOT NULL AND NOT s.archived AND NOT l.unused AND EXISTS (`+refillUserSQL+`)
+		ORDER BY l.branch_id, l.stock_item_id`, nil,
 		func(r pgx.Rows) error {
 			var d due
 			err := r.Scan(&d.branch, &d.item)
@@ -320,13 +321,13 @@ func storeSoldOut(ctx context.Context, q Querier, branchID int64) ([]soldOutNow,
 		if !it.Published || it.SoldOut {
 			continue
 		}
-		if it.AutoOut {
-			out = append(out, soldOutNow{key: fmt.Sprintf("i%d", it.ID), name: it.Name, why: it.OutWhy})
+		if out1, why := it.outEitherWay(); out1 {
+			out = append(out, soldOutNow{key: fmt.Sprintf("i%d", it.ID), name: it.Name, why: why})
 			continue
 		}
 		for _, g := range it.Groups {
 			for _, o := range g.Options {
-				if o.AutoOut && !o.SoldOut {
+				if it.optOutEitherWay(&o) && !o.SoldOut {
 					out = append(out, soldOutNow{key: fmt.Sprintf("o%d", o.ID), name: it.Name + " · " + o.Name})
 				}
 			}

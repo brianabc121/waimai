@@ -628,8 +628,16 @@ type examTally struct {
 
 // examTallies reads the tries handed in of the store's people, by exam and
 // question, the newest paper's words kept.
-func (a *App) examTallies(ctx context.Context, merchant, branchID, examID int64) (map[int64]map[string]*examTally, map[int64]map[int64]int, int, error) {
-	rows, err := a.DB.Query(ctx, `SELECT x.exam_id, x.user_id, x.paper, x.picked, x.score FROM training_exam_tries x
+// examBest is a person's best of an exam: the highest score, and whether a
+// try passed by the pass mark it was handed in under (codex review 08d6ec0
+// M15: the mark may have changed since).
+type examBest struct {
+	score  int
+	passed bool
+}
+
+func (a *App) examTallies(ctx context.Context, merchant, branchID, examID int64) (map[int64]map[string]*examTally, map[int64]map[int64]examBest, int, error) {
+	rows, err := a.DB.Query(ctx, `SELECT x.exam_id, x.user_id, x.paper, x.picked, x.score, COALESCE(x.passed, false) FROM training_exam_tries x
 		JOIN training_exams e ON e.id = x.exam_id
 		JOIN training_exam_takers t ON t.exam_id = x.exam_id AND t.user_id = x.user_id AND t.branch_id = $2
 		WHERE e.merchant_id = $1 AND e.deleted_at IS NULL AND x.submitted_at IS NOT NULL AND ($3 = 0 OR x.exam_id = $3)
@@ -639,13 +647,14 @@ func (a *App) examTallies(ctx context.Context, merchant, branchID, examID int64)
 	}
 	defer rows.Close()
 	tally := map[int64]map[string]*examTally{}
-	best := map[int64]map[int64]int{}
+	best := map[int64]map[int64]examBest{}
 	n := 0
 	for rows.Next() {
 		var exam, user int64
 		var paperRaw, pickedRaw []byte
 		var score *int
-		if err := rows.Scan(&exam, &user, &paperRaw, &pickedRaw, &score); err != nil {
+		var passed bool
+		if err := rows.Scan(&exam, &user, &paperRaw, &pickedRaw, &score, &passed); err != nil {
 			return nil, nil, 0, err
 		}
 		n++
@@ -654,10 +663,14 @@ func (a *App) examTallies(ctx context.Context, merchant, branchID, examID int64)
 		_ = json.Unmarshal(paperRaw, &paper)
 		_ = json.Unmarshal(pickedRaw, &picked)
 		if tally[exam] == nil {
-			tally[exam], best[exam] = map[string]*examTally{}, map[int64]int{}
+			tally[exam], best[exam] = map[string]*examTally{}, map[int64]examBest{}
 		}
-		if b, ok := best[exam][user]; score != nil && (!ok || *score > b) {
-			best[exam][user] = *score
+		if b, ok := best[exam][user]; score != nil {
+			if !ok || *score > b.score {
+				b.score = *score
+			}
+			b.passed = b.passed || passed
+			best[exam][user] = b
 		}
 		for _, p := range paper {
 			t := tally[exam][p.Key]
@@ -702,11 +715,11 @@ func (a *App) ExamAnalysisOf(ctx context.Context, u *User, branchID, examID int6
 	sum := 0
 	for _, b := range best[examID] {
 		out.People++
-		sum += b
-		if b >= out.Pass {
+		sum += b.score
+		if b.passed {
 			out.Passed++
 		}
-		out.Bands[min(max((b-50)/10, 0), 4)]++
+		out.Bands[min(max((b.score-50)/10, 0), 4)]++
 	}
 	if out.People > 0 {
 		avg := (sum*2 + out.People) / (out.People * 2)

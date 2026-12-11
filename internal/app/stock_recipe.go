@@ -538,6 +538,11 @@ func (a *App) SaveItemStock(ctx context.Context, branchID, itemID int64, in Item
 		if err != nil {
 			return err
 		}
+		var was *int64 // the stock item it was taken from by the piece
+		if err := tx.QueryRow(ctx, `SELECT (SELECT stock_item_id FROM menu_item_stock WHERE item_id=$1 AND mode='count')`, itemID).
+			Scan(&was); err != nil {
+			return err
+		}
 		switch in.Mode {
 		case "":
 			if _, err := tx.Exec(ctx, `DELETE FROM menu_item_stock WHERE item_id=$1`, itemID); err != nil {
@@ -561,6 +566,11 @@ func (a *App) SaveItemStock(ctx context.Context, branchID, itemID int64, in Item
 			if _, err := tx.Exec(ctx, `INSERT INTO menu_item_stock (item_id, mode, updated_by) VALUES ($1, 'recipe', $2)
 				ON CONFLICT (item_id) DO UPDATE SET mode='recipe', stock_item_id=NULL, updated_by=$2, updated_at=now()`,
 				itemID, nullID(actor.ID)); err != nil {
+				return err
+			}
+		}
+		if was != nil {
+			if err := dropRefill(ctx, tx, branchID, *was); err != nil {
 				return err
 			}
 		}
@@ -654,8 +664,14 @@ func itemCount(ctx context.Context, tx pgx.Tx, branchID, merchantID, itemID int6
 // many left by the piece, or (nil) not limited any more.
 func setItemLimit(ctx context.Context, tx pgx.Tx, branchID, itemID int64, n *int64, actor Actor) error {
 	if n == nil {
-		_, err := tx.Exec(ctx, `DELETE FROM menu_item_stock WHERE item_id=$1 AND mode='count'`, itemID)
-		return err
+		var was int64
+		err := tx.QueryRow(ctx, `DELETE FROM menu_item_stock WHERE item_id=$1 AND mode='count' RETURNING stock_item_id`, itemID).Scan(&was)
+		if isNoRows(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		return dropRefill(ctx, tx, branchID, was)
 	}
 	var name, kind string
 	if err := tx.QueryRow(ctx, `SELECT name, kind FROM menu_items WHERE id=$1 AND branch_id=$2`, itemID, branchID).Scan(&name, &kind); err != nil {
@@ -678,6 +694,20 @@ func setItemLimit(ctx context.Context, tx pgx.Tx, branchID, itemID int64, n *int
 	}
 	return setStockQty(ctx, tx, branchID, sid, *n*stock.Milli, "item:"+jsonID(itemID), actor)
 }
+
+// dropRefill takes 每天补到 N 份 off a stock item no item of the store is
+// taken from by the piece any more: it was that item's, and nothing else
+// could ever take it off (codex review 08d6ec0 M04).
+func dropRefill(ctx context.Context, tx pgx.Tx, branchID, stockItemID int64) error {
+	_, err := tx.Exec(ctx, `UPDATE stock_levels l SET refill_to=NULL, updated_at=now()
+		WHERE l.branch_id=$1 AND l.stock_item_id=$2 AND l.refill_to IS NOT NULL AND NOT EXISTS (`+refillUserSQL+`)`, branchID, stockItemID)
+	return err
+}
+
+// refillUserSQL is an item of the store of the level l still taken from
+// its stock item by the piece.
+const refillUserSQL = `SELECT 1 FROM menu_item_stock ms JOIN menu_items i ON i.id = ms.item_id
+	WHERE ms.stock_item_id = l.stock_item_id AND ms.mode = 'count' AND i.branch_id = l.branch_id AND NOT i.archived`
 
 func scaleMilli(n *int64) *int64 {
 	if n == nil {

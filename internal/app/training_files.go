@@ -303,6 +303,36 @@ func (a *App) trainingSource(ctx context.Context, data []byte, object *string) (
 	return r, wrap("open training source", err)
 }
 
+// errTrainingReupload: the job of a training file can't be run again, the
+// file is gone or its original is: the editor uploads it again.
+var errTrainingReupload = Err(http.StatusConflict, "TRAINING_REUPLOAD", "the file or its original is gone: upload it again in the manual")
+
+// trainingSrcThereSQL: the original of the training file f is still there.
+const trainingSrcThereSQL = `(f.src_data IS NOT NULL OR EXISTS (SELECT 1 FROM uploads u WHERE u.token = f.src_object AND u.state='ready'))`
+
+// retryTrainingFile puts the training file of a job run again back to
+// processing: on the job's last try it was marked failed ("upload it
+// again"), and the job would find nothing to do (codex review 08d6ec0 M18).
+// It answers false when the file or its original is gone.
+func retryTrainingFile(ctx context.Context, tx pgx.Tx, jobID int64) (bool, error) {
+	var state string
+	var there bool
+	err := tx.QueryRow(ctx, `SELECT f.state, `+trainingSrcThereSQL+` FROM jobs j JOIN training_files f ON f.id = (j.payload->>'file')::bigint
+		WHERE j.id=$1 FOR UPDATE OF f`, jobID).Scan(&state, &there)
+	switch {
+	case isNoRows(err):
+		return false, nil
+	case err != nil:
+		return false, err
+	case state == "ready" || state == "processing":
+		return true, nil
+	case !there:
+		return false, nil
+	}
+	_, err = tx.Exec(ctx, `UPDATE training_files SET state='processing', error='' WHERE id = (SELECT (payload->>'file')::bigint FROM jobs WHERE id=$1)`, jobID)
+	return err == nil, err
+}
+
 // failTrainingFile says why a file could not be used, for the editor.
 func (a *App) failTrainingFile(ctx context.Context, id int64, msg string) error {
 	_, err := a.DB.Exec(ctx, `UPDATE training_files SET state='failed', error=$2 WHERE id=$1 AND state='processing'`, id, firstRunes(msg, 300))

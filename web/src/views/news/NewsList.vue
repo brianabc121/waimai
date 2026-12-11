@@ -11,7 +11,7 @@ import NewsRow from './NewsRow.vue'
 
 const props = defineProps<{ place?: string; sub?: string; topic?: string }>()
 const page = ref<NewsList | null>(null)
-const error = ref(''), busy = ref(false)
+const error = ref(''), busy = ref(false), more = ref('')
 const seen = ref(seenNews())
 
 const regions = (() => { try { return new Intl.DisplayNames([intlTag()], { type: 'region' }) } catch { return null } })()
@@ -37,15 +37,22 @@ const up = computed(() => {
   return { to: `/news/${p.country.toLowerCase()}`, text: t('nw.list_title', { name: countryName(p.country) }) }
 })
 
+// a list asked later wins: one that comes back after it is dropped
+let seq = 0
 async function load(reset = true) {
-  busy.value = true; error.value = ''
+  const n = reset ? ++seq : seq
+  busy.value = true; error.value = ''; more.value = ''
   try {
     const p = await newsList({ place: props.place, sub: props.sub, topic: props.topic }, reset ? 0 : page.value?.items.length ?? 0)
+    if (n !== seq) return
     if (reset || !page.value) page.value = p
     else { page.value.items.push(...p.items.filter(x => !page.value?.items.some(y => y.id === x.id))); page.value.more = p.more }
     document.title = heading.value + ' - ' + t('nw.title')
-  } catch (e) { error.value = newsError(e); page.value = null }
-  busy.value = false
+  } catch (e) {
+    if (n !== seq) return
+    // a page that did not come keeps what is shown: only say so above the button
+    if (reset || !page.value) { error.value = newsError(e); page.value = null } else more.value = newsError(e)
+  } finally { if (n === seq) busy.value = false }
 }
 onMounted(() => void load())
 watch(() => [props.place, props.sub, props.topic].join('|'), () => { window.scrollTo({ top: 0 }); void load() })
@@ -72,6 +79,7 @@ watch(() => [props.place, props.sub, props.topic].join('|'), () => { window.scro
         <NewsRow v-for="c in page.items" :key="c.id" :c="c" :seen="seen.has(c.id)" :sectionless="page.kind === 'global' || page.kind === 'section'"
           @opened="id => seen.add(id)" />
       </ul>
+      <div v-if="more" class="banner bad" data-testid="news-more-error">{{ more }}</div>
       <button v-if="page.more" type="button" class="btn block" :disabled="busy" data-testid="news-more" @click="load(false)">{{ t('fd.more') }}</button>
     </template>
   </PlazaPage>

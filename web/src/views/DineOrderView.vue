@@ -14,7 +14,7 @@ onMounted(async () => {
   // the next time someone opens an old "order for a customer" link here
   try { localStorage.setItem('mo-mode', 'dine') } catch { /* private window */ }
   const slug = currentRole()?.slug
-  if (slug) store.value = await get<Storefront>(`/stores/${slug}`).catch(() => null)
+  if (slug) store.value = await get<Storefront>(`/stores/${slug}?service=dine_in`).catch(() => null) // sold out by what eating here takes
 })
 </script>
 

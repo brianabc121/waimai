@@ -18,6 +18,7 @@ import '../../office.css'
 
 const props = defineProps<{ id: number }>() // 0: a new one
 const router = useRouter()
+const savedId = ref(props.id)
 const bid = session.branchId!
 const base = trainingBase(bid)
 const lib = ref<TLibrary | null>(null)
@@ -91,7 +92,9 @@ const body = () => ({ ...d, questions: total.value, scope: d.all_bank ? [] : d.s
 async function save(then?: 'publish') {
   error.value = ''; note.value = ''; busy.value = true
   try {
-    let e = props.id ? await put<TExam>(`${base}/exams/${props.id}`, body()) : await post<TExam>(`${base}/exams`, body())
+    let e = savedId.value ? await put<TExam>(`${base}/exams/${savedId.value}`, body()) : await post<TExam>(`${base}/exams`, body())
+    // a new one is a draft from here on: if publishing is refused, the next try saves this draft again, not a second one
+    savedId.value = e.id
     if (then === 'publish') e = await post<TExam>(`${base}/exams/${e.id}/publish`)
     if (!props.id || then) { await router.push('/merchant/training?tab=exam'); return }
     exam.value = e

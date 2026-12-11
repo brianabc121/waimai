@@ -18,7 +18,9 @@ import (
 func (s *Server) storefront(c *gin.Context) {
 	// ?brand= is one of the store's brands (docs/MULTI_BRAND_DESIGN.md §5):
 	// staff ordering under it see its menu, names and prices
-	sf, err := s.App.StorefrontOf(c, c.Param("slug"), queryInt(c, "brand"))
+	// ?service=dine_in: the table's menu and the dine-in desk, sold out by
+	// what eating here takes (docs/PRICING_CHECK.md KC8)
+	sf, err := s.App.StorefrontFor(c, c.Param("slug"), queryInt(c, "brand"), c.Query("service"))
 	if err != nil {
 		fail(c, err)
 		return

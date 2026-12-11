@@ -116,24 +116,47 @@ func (a *App) notifyIndexNow(ctx context.Context, rules SEORules) (int, error) {
 	if !rules.IndexNowOn || rules.IndexNowKey == "" {
 		return 0, nil
 	}
+	release, mine, err := a.notifyLock(ctx, "indexnow")
+	if err != nil || !mine {
+		return 0, err
+	}
+	defer release()
 	cur, upTo, first, err := a.notifyCursor(ctx, "indexnow")
 	if err != nil || first || !upTo.After(cur) {
 		return 0, err
 	}
 	from, to := seoCursor{cur, allTold}, seoCursor{upTo, allTold}
-	if ok, err := a.moveCursor(ctx, "indexnow", from, to); !ok {
-		return 0, err
-	}
 	urls, err := a.changedURLs(ctx, cur, upTo)
 	if err == nil && len(urls) > 0 {
 		err = a.sendIndexNow(ctx, rules.IndexNowKey, urls)
 	}
-	if err != nil {
-		// the next run tries the same stretch again
-		_, _ = a.moveCursor(ctx, "indexnow", to, from)
+	// told: past the stretch; not (or the run cut short), the next run
+	// tries the same stretch again
+	if err == nil {
+		_, err = a.moveCursor(ctx, "indexnow", from, to)
 	}
-	a.notifyDone(ctx, "indexnow", len(urls), err)
+	a.notifyDone(context.WithoutCancel(ctx), "indexnow", len(urls), err)
 	return len(urls), err
+}
+
+// notifyLock lets one run of kind tell search engines at a time, so that
+// the cursor can move only once what it passes was told (codex review
+// 08d6ec0 M23): a run stopped half-way leaves it where it was, and the
+// next tells that stretch again (telling twice does no harm). mine is false
+// while another run has it.
+func (a *App) notifyLock(ctx context.Context, kind string) (release func(), mine bool, err error) {
+	conn, err := a.DB.Acquire(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtext('seo_notify:' || $1))`, kind).Scan(&mine); err != nil || !mine {
+		conn.Release()
+		return nil, false, err
+	}
+	return func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext('seo_notify:' || $1))`, kind)
+		conn.Release()
+	}, true, nil
 }
 
 // changedURLs are the addresses of the store pages and jobs that changed
@@ -309,6 +332,11 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 	if mall == "" {
 		return 0, nil
 	}
+	release, mine, err := a.notifyLock(ctx, "google_jobs")
+	if err != nil || !mine {
+		return 0, err
+	}
+	defer release()
 	curAt, upTo, first, err := a.notifyCursor(ctx, "google_jobs")
 	if err != nil || first || !upTo.After(curAt) {
 		return 0, err
@@ -351,17 +379,14 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 		// the rest next time, those changed at the same time as the last too
 		to = seoCursor{jobs[len(jobs)-1].at, jobs[len(jobs)-1].id}
 	}
-	if ok, err := a.moveCursor(ctx, "google_jobs", cur, to); !ok {
-		return 0, err
-	}
 	token := ""
 	if len(jobs) > 0 {
 		if token, err = acct.accessToken(ctx); err != nil {
-			_, _ = a.moveCursor(ctx, "google_jobs", to, cur)
-			a.notifyDone(ctx, "google_jobs", 0, err)
+			a.notifyDone(context.WithoutCancel(ctx), "google_jobs", 0, err)
 			return 0, err
 		}
 	}
+	// the cursor follows each job told, and passes the stretch once all are
 	sent, told := 0, cur
 	for _, j := range jobs {
 		lang := j.lang
@@ -375,14 +400,22 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 		}
 		body, _ := json.Marshal(map[string]string{"url": u, "type": action})
 		status, err := postJSON(ctx, IndexingURL, token, body)
-		a.notifyLog(ctx, "google_jobs", u, action, status, err)
+		a.notifyLog(context.WithoutCancel(ctx), "google_jobs", u, action, status, err)
 		if err != nil {
 			// this one and the ones after it, next time (out of quota, most likely)
-			_, _ = a.moveCursor(ctx, "google_jobs", to, told)
-			a.notifyDone(ctx, "google_jobs", sent, err)
+			a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent, err)
 			return sent, err
 		}
-		sent, told = sent+1, seoCursor{j.at, j.id}
+		next := seoCursor{j.at, j.id}
+		if ok, err := a.moveCursor(ctx, "google_jobs", told, next); !ok {
+			a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent+1, err)
+			return sent + 1, err
+		}
+		sent, told = sent+1, next
+	}
+	if ok, err := a.moveCursor(ctx, "google_jobs", told, to); !ok {
+		a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent, err)
+		return sent, err
 	}
 	a.notifyDone(ctx, "google_jobs", sent, nil)
 	return sent, nil

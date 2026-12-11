@@ -111,11 +111,23 @@ func (n *nearRule) sql(lat, lng string, arg func(any) string) (where, order stri
 	if n == nil {
 		return "", ""
 	}
+	where = n.whereSQL(lat, lng, arg)
+	if !n.far {
+		return where, ""
+	}
+	return where, circleDistSQL(lat, lng, n.from, arg) + `, `
+}
+
+// whereSQL is sql's test alone, for a count that needs no order.
+func (n *nearRule) whereSQL(lat, lng string, arg func(any) string) string {
+	if n == nil {
+		return ""
+	}
 	in := circleSQL(lat, lng, n.at, float64(n.km), arg)
 	if !n.far {
-		return ` AND ` + in, ""
+		return ` AND ` + in
 	}
-	return ` AND ` + lat + ` IS NOT NULL AND ` + lng + ` IS NOT NULL AND NOT ` + in, circleDistSQL(lat, lng, n.from, arg) + `, `
+	return ` AND ` + lat + ` IS NOT NULL AND ` + lng + ` IS NOT NULL AND NOT ` + in
 }
 
 // plazaStateSQL is a city's state (x its alias) as it stands now: a state

@@ -883,10 +883,21 @@ func (a *App) trashUpload(ctx context.Context, store storage.Store, u *uploadRow
 		}
 		return false, store.Delete(ctx, storage.Private, trashKey(u))
 	}
-	if err := store.Delete(ctx, u.bucket, u.key); err != nil {
+	// The original goes only while the row still says trashed, with the row
+	// locked: a restore at the same moment locks it too, so it waits for
+	// this or came first and this leaves the file (codex review 08d6ec0 M08).
+	gone := false
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var state string
+		if err := tx.QueryRow(ctx, `SELECT state FROM uploads WHERE id=$1 FOR UPDATE`, u.id).Scan(&state); err != nil || state != "trashed" {
+			return err
+		}
+		gone = true
+		return store.Delete(ctx, u.bucket, u.key)
+	}); err != nil {
 		return true, wrap("trash upload", err)
 	}
-	if u.bucket == storage.Public {
+	if gone && u.bucket == storage.Public {
 		a.purgeCDN(ctx, store.PublicURL(u.key))
 	}
 	return true, nil
@@ -898,18 +909,26 @@ func (a *App) RestoreUpload(ctx context.Context, id int64) error {
 	if store == nil {
 		return ErrNotFound
 	}
-	u, err := scanUpload(a.DB.QueryRow(ctx, `SELECT `+uploadCols+` FROM uploads WHERE id=$1 AND state='trashed'`, id))
-	if err != nil {
-		return err
-	}
-	if err := store.Copy(ctx, storage.Private, trashKey(u), u.bucket, u.key, u.mime, cacheOf(u.bucket), ""); err != nil {
-		if errors.Is(err, storage.ErrNotFound) {
-			return Err(http.StatusGone, "UPLOAD_GONE", "the file is no longer in the trash")
+	// the row locked while the file is copied back: the cleaning that put
+	// it in the trash deletes the original only with it locked (trashUpload)
+	var u *uploadRow
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		u, err = scanUpload(tx.QueryRow(ctx, `SELECT `+uploadCols+` FROM uploads WHERE id=$1 AND state='trashed' FOR UPDATE`, id))
+		if err != nil {
+			return err
 		}
-		return wrap("restore upload", err)
-	}
-	// used_at: it gets a day to be put to use again
-	if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='ready', trashed_at=NULL, used_at=now(), refs_at=NULL WHERE id=$1`, u.id); err != nil {
+		if err := store.Copy(ctx, storage.Private, trashKey(u), u.bucket, u.key, u.mime, cacheOf(u.bucket), ""); err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
+				return Err(http.StatusGone, "UPLOAD_GONE", "the file is no longer in the trash")
+			}
+			return wrap("restore upload", err)
+		}
+		// used_at: it gets a day to be put to use again
+		_, err = tx.Exec(ctx, `UPDATE uploads SET state='ready', trashed_at=NULL, used_at=now(), refs_at=NULL WHERE id=$1`, u.id)
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	return wrap("restore upload", store.Delete(ctx, storage.Private, trashKey(u)))

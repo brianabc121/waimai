@@ -1367,6 +1367,13 @@ type IndustryCount struct {
 // is, by circleKm's rule; nil anywhere), with their distance from near's
 // point when it looks within a circle.
 func (a *App) candidateJobs(ctx context.Context, near *nearRule, where string, args ...any) ([]*JobCard, error) {
+	return a.candidateJobsBy(ctx, near, "", where, args...)
+}
+
+// candidateJobsBy is candidateJobs in an order of the caller's (SQL with a
+// trailing comma, before the rule's own and the newest), so that the cap
+// keeps the first of that order (codex review 08d6ec0 M22).
+func (a *App) candidateJobsBy(ctx context.Context, near *nearRule, by, where string, args ...any) ([]*JobCard, error) {
 	off, err := a.jobsOffCountries(ctx)
 	if err != nil {
 		return nil, err
@@ -1377,7 +1384,7 @@ func (a *App) candidateJobs(ctx context.Context, near *nearRule, where string, a
 	all := append([]any{off}, args...)
 	arg := func(x any) string { all = append(all, x); return fmt.Sprintf("$%d", len(all)) }
 	box, order := near.sql(jobLatSQL, jobLngSQL, arg)
-	rows, err := a.DB.Query(ctx, `SELECT `+jobCardCols+jobFromSQL+`WHERE `+jobLiveSQL+box+where+` ORDER BY `+order+`j.id DESC LIMIT `+arg(candidateCap/2), all...)
+	rows, err := a.DB.Query(ctx, `SELECT `+jobCardCols+jobFromSQL+`WHERE `+jobLiveSQL+box+where+` ORDER BY `+by+order+`j.id DESC LIMIT `+arg(candidateCap/2), all...)
 	if err != nil {
 		return nil, err
 	}
@@ -1392,6 +1399,39 @@ func (a *App) candidateJobs(ctx context.Context, near *nearRule, where string, a
 }
 
 // latLngOf is a point given as two numbers, nil unless both are.
+// jobHourSQL is perHour of a job's top pay, in SQL (j its alias), and
+// jobAtSQL when it was put up.
+const (
+	jobHourSQL = `(CASE j.pay_unit WHEN 'day' THEN j.pay_max::float8 / 8 WHEN 'month' THEN j.pay_max::float8 / 208
+		WHEN 'job' THEN j.pay_max::float8 / (CASE WHEN coalesce(j.gig_hours, 0) <= 0 THEN 4 ELSE j.gig_hours END) ELSE j.pay_max::float8 END)`
+	jobAtSQL = `coalesce(j.published_at, j.created_at)`
+)
+
+// jobIndustries counts the live jobs of the place by industry, all of them
+// (not only those read back), the most first.
+func (a *App) jobIndustries(ctx context.Context, near *nearRule, where string, args ...any) ([]IndustryCount, error) {
+	off, err := a.jobsOffCountries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if off == nil {
+		off = []string{}
+	}
+	all := append([]any{off}, args...)
+	arg := func(x any) string { all = append(all, x); return fmt.Sprintf("$%d", len(all)) }
+	box := near.whereSQL(jobLatSQL, jobLngSQL, arg)
+	rows, err := a.DB.Query(ctx, `SELECT c.industry, count(*)`+jobFromSQL+`JOIN hire_categories c ON c.code = j.category
+		JOIN hire_industries i ON i.code = c.industry AND i.active
+		WHERE c.active AND `+jobLiveSQL+box+where+` GROUP BY c.industry ORDER BY count(*) DESC, c.industry`, all...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (IndustryCount, error) {
+		var x IndustryCount
+		return x, r.Scan(&x.Code, &x.N)
+	})
+}
+
 func latLngOf(lat, lng *float64) *LatLng {
 	if lat == nil || lng == nil {
 		return nil
@@ -1451,12 +1491,22 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	var list []*JobCard
+	if q.Far {
+		q.Sort = "near"
+	}
+	// the lowest pay, the industry, the kind of job and the order are asked
+	// of the database, so that the most it reads back (candidateCap) is the
+	// first of what was asked for, not of everything (codex review 08d6ec0 M22)
+	if q.MinPay > 0 && slices.Contains(hireUnits, q.MinUnit) {
+		where += ` AND ` + jobHourSQL + ` >= ` + arg(perHour(q.MinPay, q.MinUnit, 0))
+	}
+	var near *nearRule
+	var from *LatLng // where the distances are from
 	switch {
 	case city == nil && q.Far:
-		list = []*JobCard{}
 	case city == nil:
-		list, err = a.candidateJobs(ctx, nearOf(latLngOf(q.Lat, q.Lng), km), where, args...)
+		from = latLngOf(q.Lat, q.Lng)
+		near = nearOf(from, km)
 	default:
 		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
 		where += ` AND ` + jobCountrySQL + ` = ` + arg(city.Country)
@@ -1464,35 +1514,60 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		if q.Lat != nil && q.Lng != nil {
 			at = &LatLng{*q.Lat, *q.Lng}
 		}
-		from := city.origin(at)
+		from = city.origin(at)
 		switch {
 		case q.Far:
 			// past the circle, the nearest first: what is in it does not crowd it out (review 2e50bcc M09)
-			list, err = a.candidateJobs(ctx, &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}, where, args...)
+			near = &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}
 		case q.DistKm > 0:
-			list, err = a.candidateJobs(ctx, nearOf(from, km), where, args...)
+			near = nearOf(from, km)
 		default:
-			list, err = a.candidateJobs(ctx, nearOf(city.Center, city.RadiusKm), where, args...)
-		}
-		for _, c := range list {
-			c.setDistance(*from)
+			near = nearOf(city.Center, city.RadiusKm)
 		}
 	}
+	out := &JobPage{Jobs: []*JobCard{}, On: true, Cats: []string{}, Inds: []IndustryCount{}}
+	cats, err := a.HireCategories(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	if q.Far {
-		q.Sort = "near"
+	for _, c := range cats {
+		out.Cats = append(out.Cats, c.Code)
 	}
-	if q.MinPay > 0 && slices.Contains(hireUnits, q.MinUnit) {
-		want := perHour(q.MinPay, q.MinUnit, 0)
-		keep := list[:0]
-		for _, c := range list {
-			if c.hour >= want {
-				keep = append(keep, c)
-			}
+	list := []*JobCard{}
+	if city != nil || !q.Far {
+		// the industries counted on what the place has, then the one chosen
+		// and the kind of job (§5.2)
+		if out.Inds, err = a.jobIndustries(ctx, near, where, args...); err != nil {
+			return nil, err
 		}
-		list = keep
+		if q.Ind != "" {
+			where += ` AND j.category IN (SELECT c.code FROM hire_categories c JOIN hire_industries i ON i.code = c.industry
+				WHERE c.active AND i.active AND c.industry = ` + arg(q.Ind) + `)`
+		}
+		if q.Cat != "" {
+			where += ` AND j.category = ` + arg(q.Cat)
+		}
+		by := ""
+		switch {
+		case q.Sort == "new":
+			by = jobAtSQL + ` DESC, `
+		case q.Sort == "pay":
+			by = jobHourSQL + ` DESC, ` + jobAtSQL + ` DESC, `
+		case near != nil && near.far:
+			// the rule's own: the nearest past the circle
+		case from != nil:
+			by = circleDistSQL(jobLatSQL, jobLngSQL, *from, arg) + `, ` + jobAtSQL + ` DESC, `
+		default:
+			by = jobAtSQL + ` DESC, `
+		}
+		if list, err = a.candidateJobsBy(ctx, near, by, where, args...); err != nil {
+			return nil, err
+		}
+	}
+	for _, c := range list {
+		if from != nil {
+			c.setDistance(*from)
+		}
 	}
 	sort.SliceStable(list, func(i, j int) bool {
 		x, y := list[i], list[j]
@@ -1509,39 +1584,6 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 			return *x.DistanceM < *y.DistanceM
 		}
 		return x.At.After(y.At)
-	})
-	out := &JobPage{Jobs: []*JobCard{}, On: true, Cats: []string{}, Inds: []IndustryCount{}}
-	cats, err := a.HireCategories(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	industry := map[string]string{}
-	for _, c := range cats {
-		out.Cats = append(out.Cats, c.Code)
-		industry[c.Code] = c.Industry
-	}
-	// the industries counted on what the place has, then the one chosen and
-	// the kind of job (§5.2)
-	counts := map[string]int{}
-	keep := list[:0]
-	for _, c := range list {
-		ind := industry[c.Category]
-		counts[ind]++
-		if (q.Ind == "" || ind == q.Ind) && (q.Cat == "" || c.Category == q.Cat) {
-			keep = append(keep, c)
-		}
-	}
-	list = keep
-	for code, n := range counts {
-		if code != "" {
-			out.Inds = append(out.Inds, IndustryCount{code, n})
-		}
-	}
-	sort.Slice(out.Inds, func(i, j int) bool {
-		if out.Inds[i].N != out.Inds[j].N {
-			return out.Inds[i].N > out.Inds[j].N
-		}
-		return out.Inds[i].Code < out.Inds[j].Code
 	})
 	if q.Offset < len(list) {
 		end := min(q.Offset+hirePageSize, len(list))
