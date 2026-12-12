@@ -146,6 +146,9 @@ type MallAdmin struct {
 
 const maxMallBanners = 5
 
+// AdminMall is the platform's mall page: the banners, the kinds of store and
+// the newest 1000 stores, newest first (with more, the oldest are left out,
+// not the ones just opened).
 func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 	out := &MallAdmin{Stores: []MallAdminStore{}}
 	var err error
@@ -162,7 +165,7 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 		b.opened_at IS NULL, m.source = 'self' AND NOT `+selfStoreReadySQL+`
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
-		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY b.id LIMIT 1000`)
+		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY b.id DESC LIMIT 1000`)
 	if err != nil {
 		return nil, err
 	}
