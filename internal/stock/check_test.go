@@ -118,6 +118,33 @@ func TestStockCheckSamples(t *testing.T) {
 		}
 	})
 
+	t.Run("KC-S21 送的东西：摊薄平均成本、不改最近进价、账面为负照样补差", func(t *testing.T) {
+		// 1,000 straws at ₱300.00
+		l, _ := In(Level{}, g(1000), 30000, true)
+		// 500 given for nothing: 300.00 ÷ 1,500 = 0.20 each, the last price stays
+		l, adj := In(l, g(500), 0, false)
+		if adj != 0 || l.Qty != g(1500) || l.Amount != 30000 || l.LastAmt != 30000 || l.LastQty != g(1000) {
+			t.Fatalf("given: adjust %d, %+v", adj, l)
+		}
+		l, amt := Out(l, g(300)) // 300 × 0.20
+		if amt != 6000 || l.Amount != 24000 {
+			t.Fatalf("300 used: took %d, %+v", amt, l)
+		}
+		l, amt = Out(l, g(1500)) // 1,200 for 240.00, 300 more at the last 0.30
+		if amt != 33000 || l.Qty != g(-300) || l.Amount != -9000 {
+			t.Fatalf("1,500 used: took %d, %+v", amt, l)
+		}
+		// 500 more given: 200 left worth nothing, the 300 taken at 0.30 made good
+		l, adj = In(l, g(500), 0, false)
+		if adj != 9000 || l.Qty != g(200) || l.Amount != 0 || l.LastAmt != 30000 {
+			t.Fatalf("given below zero: adjust %d, %+v", adj, l)
+		}
+		l, adj = In(l, g(1000), 28000, true)
+		if adj != 0 || l.Qty != g(1200) || l.Amount != 28000 || l.LastAmt != 28000 || l.LastQty != g(1000) {
+			t.Fatalf("bought again: adjust %d, %+v", adj, l)
+		}
+	})
+
 	t.Run("KC-S4 退货：没做的退回，做了的记损耗，按原来扣的退", func(t *testing.T) {
 		milk := Level{Qty: g(10000), Amount: 95000}
 		milk, sold := Out(milk, g(360))

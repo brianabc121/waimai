@@ -42,6 +42,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/stock/receipts", s.withBranch(pInvDaily, s.stockReceipts))
 	auth.GET(b+"/stock/receipts/:id", s.withBranch(pInvDaily, s.stockReceipt))
 	auth.POST(b+"/stock/receipts", s.withBranch(pInvDaily, s.postReceipt))
+	auth.GET(b+"/stock/last-prices", s.withBranch(pInvDaily, s.lastPrices))
 	auth.GET(b+"/stock/opening/template", s.withBranch(pInvManage, s.stockOpeningTemplate))
 	auth.POST(b+"/stock/opening", s.withBranch(pInvManage, s.importStockOpening))
 	auth.GET(b+"/stock/openings", s.withBranch(pInvDaily, s.stockOpenings))
@@ -97,6 +98,7 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(w+"/stock/items/:id/batches", s.workStock(s.stockBatches))
 	auth.GET(w+"/stock/receipts", s.workStock(s.stockReceipts))
 	auth.POST(w+"/stock/receipts", s.workStock(s.postReceipt))
+	auth.GET(w+"/stock/last-prices", s.workStock(s.lastPrices))
 	auth.GET(w+"/stock/count-sheets", s.workStock(s.countSheets(true)))
 	auth.POST(w+"/stock/counts", s.workStock(s.startCount))
 	auth.GET(w+"/stock/counts/:id", s.workStock(s.stockCount))
@@ -595,6 +597,22 @@ func (s *Server) stockReceipt(c *gin.Context, bid int64) {
 	}
 	v, err := s.App.StockDocOne(c, currentUser(c), bid, id)
 	reply(c, v, err)
+}
+
+// lastPrices are what a receipt's prices start from (?supplier_id=):
+// this supplier's last, else the store's (docs/INVENTORY_FORM_DESIGN.md §6).
+func (s *Server) lastPrices(c *gin.Context, bid int64) {
+	var sup *int64
+	if v := c.Query("supplier_id"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			fail(c, app.ErrValidation("supplier_id is a supplier"))
+			return
+		}
+		sup = &id
+	}
+	v, err := s.App.LastPrices(c, bid, sup)
+	reply(c, gin.H{"prices": v}, err)
 }
 
 func (s *Server) postReceipt(c *gin.Context, bid int64) {
