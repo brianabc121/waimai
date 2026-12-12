@@ -121,6 +121,12 @@ type MallStore struct {
 	NameTr string `json:"name_tr,omitempty"`
 	// New: the store signed up itself and is within its time as a new store.
 	New bool `json:"new"`
+	// Store is the store's own name, on an outlet of a head office brand
+	// (一品湘（BGC 店） is BGC 店's).
+	Store string `json:"store,omitempty"`
+	// Chain is the head office brand the card is an outlet of: the mall shows
+	// one card a brand, its nearest outlet (docs/CHAIN_DESIGN.md §8.3).
+	Chain *ChainRef `json:"chain,omitempty"`
 
 	id       int64 // the store's
 	branch   *Branch
@@ -296,6 +302,9 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 			if s.Categories == nil {
 				s.Categories = []string{}
 			}
+			if c.brand.ChainBrandID != nil {
+				s.Store = store.Name
+			}
 			if c.reviews >= mallMinReviews {
 				r := c.rating
 				s.Rating = &r
@@ -386,19 +395,11 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 		var nearest *MallStore
 		best := math.Inf(1)
 		for _, s := range cands {
-			b := s.branch
-			d := metresBetween(at, *b.latLng())
-			dm := int(math.Round(d))
-			s.DistanceM = &dm
+			d := s.place(at, zones)
 			if d < best {
 				best, nearest = d, s
 			}
-			var hit *ZoneMatch
-			if b.DeliveryEnabled {
-				hit, _ = matchZone(zones[b.ID], at, b.ZoneToleranceM)
-			}
-			if hit != nil {
-				s.Delivery = &MallDelivery{Fee: hit.Zone.Fee, MinOrder: max(b.MinOrderAmount, hit.Zone.MinOrder), EtaMinutes: hit.Zone.EtaMinutes}
+			if s.Delivery != nil {
 				delivers = append(delivers, s)
 				listed = append(listed, s)
 			} else if d <= mallNearM {
@@ -425,16 +426,7 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 			return nil, err
 		}
 		for _, s := range cands {
-			// the lowest minimum among the store's areas: "from ₱100"
-			first := true
-			for _, z := range zones[s.id] {
-				if len(z.Polygon) < minPolygonPoints {
-					continue
-				}
-				if m := max(s.branch.MinOrderAmount, z.MinOrder); first || m < s.MinOrderFrom {
-					s.MinOrderFrom, first = m, false
-				}
-			}
+			s.minOrderFrom(zones)
 		}
 		delivers, listed = cands, cands
 		out.Region = &MallRegionRef{CountryCode: strings.ToUpper(q.CountryCode), City: q.City, District: q.District}
@@ -498,12 +490,66 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 			}
 		}
 	}
+	if err := a.mallChains(ctx, listed); err != nil {
+		return nil, err
+	}
+	// one card a head office brand: its first outlet in the order asked for
+	// (delivering, open, nearest), telling how many more are listed
+	// (docs/CHAIN_DESIGN.md §8.3)
+	cardOf := map[int64]int{}
 	for _, s := range mallSorted(listed, q.Sort) {
-		if keep(s) && (q.All || len(out.Stores) < mallMaxStores) {
-			out.Stores = append(out.Stores, *s)
+		if !keep(s) {
+			continue
+		}
+		if s.Chain != nil {
+			if i, ok := cardOf[s.Chain.ID]; ok {
+				out.Stores[i].Chain.More++
+				continue
+			}
+		}
+		if q.All || len(out.Stores) < mallMaxStores {
+			card := *s
+			if s.Chain != nil {
+				c := *s.Chain
+				card.Chain = &c
+				cardOf[c.ID] = len(out.Stores)
+			}
+			out.Stores = append(out.Stores, card)
 		}
 	}
 	return out, nil
+}
+
+// place puts the card at its distance from the spot, with the delivery its
+// areas offer there (none when the store does not deliver to it), and says
+// how far it is.
+func (s *MallStore) place(at LatLng, zones map[int64][]Zone) float64 {
+	b := s.branch
+	d := metresBetween(at, *b.latLng())
+	dm := int(math.Round(d))
+	s.DistanceM = &dm
+	var hit *ZoneMatch
+	if b.DeliveryEnabled {
+		hit, _ = matchZone(zones[b.ID], at, b.ZoneToleranceM)
+	}
+	if hit != nil {
+		s.Delivery = &MallDelivery{Fee: hit.Zone.Fee, MinOrder: max(b.MinOrderAmount, hit.Zone.MinOrder), EtaMinutes: hit.Zone.EtaMinutes}
+	}
+	return d
+}
+
+// minOrderFrom is the lowest minimum among the store's areas, for listing by
+// city with no spot: "from ₱100".
+func (s *MallStore) minOrderFrom(zones map[int64][]Zone) {
+	first := true
+	for _, z := range zones[s.id] {
+		if len(z.Polygon) < minPolygonPoints {
+			continue
+		}
+		if m := max(s.branch.MinOrderAmount, z.MinOrder); first || m < s.MinOrderFrom {
+			s.MinOrderFrom, first = m, false
+		}
+	}
 }
 
 // matched says whether the store's own name answers a search.
