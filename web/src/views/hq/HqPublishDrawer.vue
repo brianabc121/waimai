@@ -3,18 +3,22 @@
 // first what each store will get, store by store; a store's own price stays
 // unless the boss overrides it here, the price is locked now, or it falls
 // outside the new range. Then "立即下发" writes it at every store at once and
-// keeps a record. Orders already placed keep their prices.
+// keeps a record, or "定时下发" keeps the goods as they are now and hands them
+// down by itself at the time. Orders already placed keep their prices.
+// With back, the same drawer goes back to the version before that hand-down
+// ("退回上一版"): which goods go back to what, then the same lines.
 import { computed, onMounted, ref } from 'vue'
 import { newKey, post } from '../../api'
-import { money, t } from '../../i18n'
+import { money, t, whenText } from '../../i18n'
 import { hqErr } from '../../hqMenu'
-import { type HQChange, type HQItemsView, type HQPublished, type HQPublishLine, type HQPublishPlan } from '../../hqItems'
+import { type HQChange, type HQItemsView, type HQPublished, type HQPublishLine, type HQPublishPlan, type HQRollbackPlan } from '../../hqItems'
 import { mark, markColor } from '../../hq'
 
-const props = defineProps<{ mid: number; itemIds: number[]; view: HQItemsView | null }>()
+const props = defineProps<{ mid: number; itemIds: number[]; view: HQItemsView | null; back?: number; cur?: string }>()
 const emit = defineEmits<{ close: []; done: [msg: string] }>()
-const cur = computed(() => props.view?.currency ?? 'PHP')
+const cur = computed(() => props.view?.currency ?? props.cur ?? 'PHP')
 const plan = ref<HQPublishPlan | null>(null)
+const rb = ref<HQRollbackPlan | null>(null)
 const error = ref(''), busy = ref(false)
 const over = ref<Set<string>>(new Set())
 const key = (item: number, branch: number) => `${item}:${branch}`
@@ -22,13 +26,24 @@ const overrides = () => [...over.value].map(k => { const [i, b] = k.split(':').m
 
 async function load() {
   error.value = ''
-  try { plan.value = await post<HQPublishPlan>(`/hq/${props.mid}/publish/preview`, { item_ids: props.itemIds, overrides: overrides() }) } catch (e) { error.value = hqErr(e) }
+  try {
+    if (props.back) {
+      rb.value = await post<HQRollbackPlan>(`/hq/${props.mid}/publishes/${props.back}/rollback/preview`, { overrides: overrides() })
+      plan.value = rb.value
+    } else plan.value = await post<HQPublishPlan>(`/hq/${props.mid}/publish/preview`, { item_ids: props.itemIds, overrides: overrides() })
+  } catch (e) { error.value = hqErr(e) }
 }
 onMounted(load)
 
-// every store's own price in the picked goods, for "这次覆盖门店改过的价"
-const owned = computed(() => (props.view?.items ?? []).filter(it => !props.itemIds.length || props.itemIds.includes(it.id))
-  .flatMap(it => it.stores.filter(s => s.now && !s.now.archived && s.now.local_price != null).map(s => key(it.id, s.branch_id))))
+// now, or at a time: "YYYY-MM-DDTHH:mm" in the browser's time, tomorrow 00:00 to start with
+const when = ref<'now' | 'at'>('now')
+const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+const midnight = new Date(); midnight.setHours(24, 0, 0, 0)
+const at = ref(local(midnight))
+const minAt = local(new Date(Date.now() + 2 * 60000))
+
+// every store's own price the hand-down could keep, for "这次覆盖门店改过的价"
+const owned = computed(() => (plan.value?.lines ?? []).filter(l => choosable(l)).map(l => key(l.item_id, l.branch_id)))
 const allOver = computed(() => owned.value.length > 0 && owned.value.every(k => over.value.has(k)))
 function setAll(on: boolean) { over.value = on ? new Set(owned.value) : new Set(); void load() }
 function toggle(l: HQPublishLine) {
@@ -73,9 +88,20 @@ const priceChange = (l: HQPublishLine) => l.changes.find(c => c.field === 'price
 async function go() {
   busy.value = true; error.value = ''
   try {
-    const r = await post<HQPublished>(`/hq/${props.mid}/publish`, { item_ids: props.itemIds, overrides: overrides() }, { 'Idempotency-Key': newKey() })
-    emit('done', t('ls.pb.done', { lines: r.lines, stores: r.stores }))
-  } catch (e) { error.value = hqErr(e) }
+    const head = { 'Idempotency-Key': newKey() }
+    if (props.back) {
+      const r = await post<HQPublished>(`/hq/${props.mid}/publishes/${props.back}/rollback`, { overrides: overrides() }, head)
+      emit('done', t('ls.rb.done', { lines: r.lines, stores: r.stores }))
+    } else if (when.value === 'at') {
+      const d = new Date(at.value)
+      if (isNaN(d.getTime()) || d.getTime() < Date.now() + 60000) { error.value = t('ls.pb.e.at'); busy.value = false; return }
+      const r = await post<HQPublished>(`/hq/${props.mid}/publish`, { item_ids: props.itemIds, overrides: overrides(), at: d.toISOString() }, head)
+      emit('done', t('ls.pb.scheduled', { at: whenText(r.run_at!), stores: r.stores }))
+    } else {
+      const r = await post<HQPublished>(`/hq/${props.mid}/publish`, { item_ids: props.itemIds, overrides: overrides() }, head)
+      emit('done', t('ls.pb.done', { lines: r.lines, stores: r.stores }))
+    }
+  } catch (e) { error.value = (e as { code?: string }).code === 'VALIDATION' && when.value === 'at' ? t('ls.pb.e.at') : hqErr(e) }
   busy.value = false
 }
 const nothing = computed(() => plan.value && !plan.value.lines.some(l => l.action !== 'currency'))
@@ -84,13 +110,22 @@ const nothing = computed(() => plan.value && !plan.value.lines.some(l => l.actio
 <template>
   <div class="ckdesk-mask" data-testid="hq-publish-drawer" @click.self="emit('close')">
     <aside class="ckdesk hq-drawer hq-pub">
-      <div class="row between ckdesk-h"><span><b>{{ t('ls.pb.title') }}</b>
-        <small v-if="plan" class="muted hq-pub-sub">{{ t('ls.pb.sub', { items: plan.items, stores: plan.stores }) }}</small></span>
+      <div class="row between ckdesk-h"><span><b>{{ back ? t('ls.rb.title') : t('ls.pb.title') }}</b>
+        <small v-if="plan && !back" class="muted hq-pub-sub">{{ t('ls.pb.sub', { items: plan.items, stores: plan.stores }) }}</small></span>
         <button class="btn link" :aria-label="t('close')" @click="emit('close')">×</button></div>
       <div class="stack hq-form">
         <div v-if="error" class="banner bad" data-testid="hq-publish-error">{{ error }}</div>
         <template v-if="plan">
-          <div v-if="nothing" class="banner ok" data-testid="hq-publish-nothing">{{ t('ls.pb.nothing') }}</div>
+          <section v-if="rb" class="hq-ps hq-rb" data-testid="hq-rb-items">
+            <div class="hq-ps-h"><small class="muted">{{ t('ls.rb.sub') }}</small></div>
+            <div v-for="b in rb.back" :key="b.item_id" class="hq-pl" :data-back="b.item_id">
+              <span class="nm">{{ b.name }}</span><span class="act">{{ t('ls.rb.c.back') }}</span>
+              <span class="grow what"><template v-if="b.price !== b.back"><s>{{ money(b.price, cur) }}</s> → </template><b>{{ money(b.back, cur) }}</b></span></div>
+            <div v-for="b in rb.skipped" :key="b.item_id" class="hq-pl muted" :data-skipped="b.item_id">
+              <span class="nm">{{ b.name }}</span><span class="grow">{{ t('ls.rb.why.' + b.why) }}</span></div>
+            <p class="small muted hq-rb-note">{{ t('ls.rb.note') }}</p>
+          </section>
+          <div v-if="nothing" class="banner ok" data-testid="hq-publish-nothing">{{ back ? t('ls.rb.nothing') : t('ls.pb.nothing') }}</div>
           <div class="hq-pk">
             <div><small>{{ t('ls.pb.k.change') }}</small><b data-testid="hq-pk-change">{{ changed }}</b><small>{{ t('ls.pb.k.change_d', { n: changed }) }}</small></div>
             <div><small>{{ t('ls.pb.k.add') }}</small><b data-testid="hq-pk-add">{{ added }}</b></div>
@@ -123,6 +158,15 @@ const nothing = computed(() => plan.value && !plan.value.lines.some(l => l.actio
             <label v-if="owned.length" class="opt"><input type="checkbox" :checked="allOver" data-testid="hq-pub-over-all" @change="setAll(!allOver)" /><b>{{ t('ls.pb.override_all') }}</b>
               <small class="muted">（{{ t('ls.pb.override_hint') }}）</small></label>
             <p class="small muted">{{ t('ls.pb.orders_note') }}</p>
+            <div v-if="!back" class="hq-at" data-testid="hq-pub-when">
+              <b>{{ t('ls.pb.when') }}</b>
+              <div class="hq-seg" role="radiogroup">
+                <button type="button" :class="{ on: when === 'now' }" data-when="now" @click="when = 'now'">{{ t('ls.pb.when_now') }}</button>
+                <button type="button" :class="{ on: when === 'at' }" data-when="at" @click="when = 'at'">{{ t('ls.pb.when_at') }}</button>
+              </div>
+              <input v-if="when === 'at'" v-model="at" type="datetime-local" :min="minAt" data-testid="hq-pub-at" />
+            </div>
+            <p v-if="!back && when === 'at'" class="small muted" data-testid="hq-pub-at-hint">{{ t('ls.pb.at_hint') }}</p>
           </section>
         </template>
         <div v-else-if="!error" class="muted">…</div>
@@ -130,7 +174,8 @@ const nothing = computed(() => plan.value && !plan.value.lines.some(l => l.actio
       <div class="hq-pub-f">
         <small class="muted grow">{{ t('ls.pb.footer') }}</small>
         <button class="btn" @click="emit('close')">{{ t('cancel') }}</button>
-        <button class="btn primary" :disabled="busy || !plan || !!nothing" data-testid="hq-publish-go" @click="go">{{ t('ls.pb.go') }}</button>
+        <button class="btn primary" :disabled="busy || !plan || !!nothing" data-testid="hq-publish-go" @click="go">
+          {{ back ? t('ls.rb.go') : when === 'at' ? t('ls.pb.go_at') : t('ls.pb.go') }}</button>
       </div>
     </aside>
   </div>
@@ -159,6 +204,11 @@ const nothing = computed(() => plan.value && !plan.value.lines.some(l => l.actio
 .hq-pl .chg { display: inline-block; margin-inline-start: 8px; color: #6f5a4b; }
 .hq-when { padding: 12px; display: grid; gap: 6px; }
 .hq-when p { margin: 0; }
+.hq-at { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.hq-at .hq-seg { margin: 0; }
+.hq-at .hq-seg button { flex: none; padding: 6px 14px; }
+.hq-at input[type="datetime-local"] { width: auto; max-width: 240px; flex: none; }
+.hq-rb-note { margin: 0; padding: 8px 12px; border-top: 1px solid #f3ebdf; }
 .hq-pub-f { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); background: #fffdf9; position: sticky; bottom: 0; }
 .hq-pub-f .grow { flex: 1; }
 </style>

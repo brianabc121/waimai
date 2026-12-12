@@ -52,7 +52,13 @@ function scopeText(it: HQItem) {
   const names = [...it.scope.groups.map(groupName), ...it.scope.stores.map(id => data.value?.stores.find(s => s.id === id)?.name ?? '')].filter(Boolean)
   return n || names.length ? t('ls.i.scope_n', { names: names.join('、'), n }) : t('ls.i.scope_none')
 }
+// the hand-downs set for a time (§7.5): a banner, and the time on each good;
+// a good not changed since it was set waits for that time, not for "下发"
+const sched = (it: HQItem) => data.value?.scheduled?.find(x => x.item_ids.includes(it.id)) ?? null
+const covered = (it: HQItem) => { const x = sched(it); return !!x && Date.parse(it.changed_at) <= Date.parse(x.created_at) }
+const pendingNow = computed(() => (data.value?.items ?? []).filter(it => it.pending && !covered(it)).length)
 function status(it: HQItem): [string, string] {
+  if (it.pending && covered(it)) return ['info', t('ls.i.st.at', { at: whenText(sched(it)!.run_at) })]
   if (!it.published_at) return ['warn', t('ls.i.st.never')]
   if (it.pending) return ['warn', t('ls.i.st.pending', { n: it.pending })]
   return ['ok', t('ls.i.st.done')]
@@ -109,9 +115,14 @@ const otherCur = computed(() => (data.value?.stores ?? []).filter(s => s.currenc
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="hq-items-notice">{{ notice }}</div>
-    <div v-if="data?.pending" class="banner warn hq-pend" data-testid="hq-items-pending">
-      <span class="grow">{{ t('ls.i.pending', { n: data.pending }) }}</span>
+    <div v-if="pendingNow" class="banner warn hq-pend" data-testid="hq-items-pending">
+      <span class="grow">{{ t('ls.i.pending', { n: pendingNow }) }}</span>
       <button v-if="may" class="btn small" @click="filter = 'pending'">{{ t('ls.i.f.pending') }}</button>
+    </div>
+
+    <div v-for="x in data?.scheduled ?? []" :key="x.id" class="banner info hq-pend" data-testid="hq-items-scheduled">
+      <span class="grow">{{ t('ls.i.scheduled', { at: whenText(x.run_at), n: x.item_ids.length }) }}</span>
+      <router-link class="btn small" to="/hq/publishes">{{ t('ls.nav.publishes') }} ›</router-link>
     </div>
 
     <div class="ox-tabs" data-testid="hq-cats">
@@ -170,7 +181,8 @@ const otherCur = computed(() => (data.value?.stores ?? []).filter(s => s.currenc
               <td class="small">{{ itemRule(it) }}</td>
               <td><span v-for="s in locals(it)" :key="s.branch_id" class="ox-tag gold" data-testid="hq-item-local">{{ t('ls.i.local_tag', { store: s.name, p: money(s.now!.local_price!, it.currency) }) }}</span>
                 <span v-if="!locals(it).length" class="muted">—</span></td>
-              <td><span class="ox-pill" :class="status(it)[0]" data-testid="hq-item-status">{{ status(it)[1] }}</span></td>
+              <td><span class="ox-pill" :class="status(it)[0]" data-testid="hq-item-status">{{ status(it)[1] }}</span>
+                <small v-if="sched(it) && !(it.pending && covered(it))" class="hq-at-tag" data-testid="hq-item-scheduled">{{ t('ls.i.st.at', { at: whenText(sched(it)!.run_at) }) }}</small></td>
             </tr>
           </tbody>
         </table>
@@ -197,6 +209,7 @@ const otherCur = computed(() => (data.value?.stores ?? []).filter(s => s.currenc
 <style>
 .hq-items td.ck, .hq-items th.ck { width: 34px; }
 .hq-items tr.picked { background: #fdf6ea; }
+.hq-at-tag { display: block; margin-top: 4px; color: #2556a8; white-space: nowrap; }
 .hq-item { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; min-width: 180px; }
 .hq-item img, .hq-item .noimg { width: 40px; height: 40px; border-radius: 9px; object-fit: cover; flex: none; }
 .hq-item .noimg { display: grid; place-items: center; background: #f3ebdf; color: #8a6a12; font-weight: 800; }

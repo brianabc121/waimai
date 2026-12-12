@@ -164,6 +164,8 @@ type HQItemsView struct {
 	Groups      []StoreGroupRef `json:"groups"`
 	// Pending is how many goods the next hand-down changes somewhere.
 	Pending int `json:"pending"`
+	// Scheduled: the hand-downs set for a time that has not come (§7.5).
+	Scheduled []HQScheduledRef `json:"scheduled"`
 }
 
 // StoreGroupRef names a store group.
@@ -205,8 +207,7 @@ type hqBook struct {
 	plans      []HQPlan
 	stores     []HQItemsStore
 	groups     []StoreGroupRef
-	planItems  map[[2]int64]int64 // plan, item → price
-	members    map[int64][]int64  // group → stores
+	members    map[int64][]int64 // group → stores
 	copies     map[[2]int64]*hqCopyRow
 	locals     map[int64][]hqLocalRow // store → its own goods
 }
@@ -221,7 +222,7 @@ func hqCurrency(ctx context.Context, q Querier, merchantID int64) (string, error
 }
 
 func loadHQBook(ctx context.Context, q Querier, merchantID int64) (*hqBook, error) {
-	b := &hqBook{merchantID: merchantID, planItems: map[[2]int64]int64{}, members: map[int64][]int64{},
+	b := &hqBook{merchantID: merchantID, members: map[int64][]int64{},
 		copies: map[[2]int64]*hqCopyRow{}, locals: map[int64][]hqLocalRow{}}
 	var err error
 	if b.currency, err = hqCurrency(ctx, q, merchantID); err != nil {
@@ -286,53 +287,8 @@ func loadHQBook(ctx context.Context, q Querier, merchantID int64) (*hqBook, erro
 		}); err != nil {
 		return nil, err
 	}
-	if err := rowsEach(ctx, q, `SELECT pi.plan_id, pi.hq_item_id, pi.price FROM price_plan_items pi
-		JOIN price_plans p ON p.id = pi.plan_id WHERE p.merchant_id=$1`, []any{merchantID}, func(r pgx.Rows) error {
-		var plan, item, price int64
-		if err := r.Scan(&plan, &item, &price); err != nil {
-			return err
-		}
-		b.planItems[[2]int64{plan, item}] = price
-		return nil
-	}); err != nil {
+	if b.items, err = hqItemsWhere(ctx, q, merchantID, false, nil); err != nil {
 		return nil, err
-	}
-	b.items = []HQItem{}
-	if err := rowsEach(ctx, q, `SELECT i.id, i.category_id, i.code, i.name, i.name_en, i.description, i.image_url, i.photos, i.details,
-			i.needs_prep, i.dine_in_available, i.delivery_available, i.pickup_available, i.groups, i.currency, i.price, i.no_plan,
-			i.price_rule, i.range_bp, i.must_sell, i.scope_all, i.sort, i.changed_at, i.published_at,
-			COALESCE((SELECT array_agg(s.group_id ORDER BY s.group_id) FROM hq_item_scopes s WHERE s.hq_item_id = i.id AND s.group_id IS NOT NULL), '{}'),
-			COALESCE((SELECT array_agg(s.branch_id ORDER BY s.branch_id) FROM hq_item_scopes s WHERE s.hq_item_id = i.id AND s.branch_id IS NOT NULL), '{}')
-		FROM hq_items i WHERE i.merchant_id=$1 AND NOT i.archived ORDER BY i.sort, i.id`, []any{merchantID}, func(r pgx.Rows) error {
-		var it HQItem
-		var groups []byte
-		if err := r.Scan(&it.ID, &it.CategoryID, &it.Code, &it.Name, &it.NameEn, &it.Description, &it.ImageURL, &it.Photos, &it.Details,
-			&it.NeedsPrep, &it.DineInAvailable, &it.DeliveryAvailable, &it.PickupAvailable, &groups, &it.Currency, &it.Price, &it.NoPlan,
-			&it.PriceRule, &it.RangeBP, &it.MustSell, &it.Scope.All, &it.Sort, &it.ChangedAt, &it.PublishedAt,
-			&it.Scope.Groups, &it.Scope.Stores); err != nil {
-			return err
-		}
-		if err := json.Unmarshal(groups, &it.Groups); err != nil {
-			return err
-		}
-		if it.Groups == nil {
-			it.Groups = []OptionGroupInput{}
-		}
-		if it.Photos == nil {
-			it.Photos = []string{}
-		}
-		b.items = append(b.items, it)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	for i := range b.items {
-		b.items[i].PlanPrices = map[int64]int64{}
-		for _, p := range b.plans {
-			if v, ok := b.planItems[[2]int64{p.ID, b.items[i].ID}]; ok {
-				b.items[i].PlanPrices[p.ID] = v
-			}
-		}
 	}
 	// the stores' copies, archived ones too (a good back in scope takes its old copy)
 	if err := rowsEach(ctx, q, `SELECT i.id, i.branch_id, i.hq_item_id, i.category_id, COALESCE(c.hq_category_id, 0), i.name, i.name_en, i.code,
@@ -511,6 +467,8 @@ type HQOverride struct {
 type HQPublishInput struct {
 	ItemIDs   []int64      `json:"item_ids"`
 	Overrides []HQOverride `json:"overrides"`
+	// At: hand down then instead of now (定时下发, §7.5).
+	At *time.Time `json:"at"`
 }
 
 // HQPublishPlan is the preview of a hand-down (§7.5, 效果图 06).
@@ -548,7 +506,7 @@ func (b *hqBook) line(it *HQItem, s *HQItemsStore, override bool) HQPublishLine 
 	if p := b.planOf(s.ID); p != nil && !it.NoPlan {
 		a.PlanID, a.PctBP, a.RoundTo = p.ID, p.PctBP, p.RoundTo
 		ln.PlanName = p.GroupName
-		if v, ok := b.planItems[[2]int64{p.ID, it.ID}]; ok {
+		if v, ok := it.PlanPrices[p.ID]; ok {
 			a.Fixed = &v
 		}
 	}
@@ -773,6 +731,9 @@ func (a *App) HQItems(ctx context.Context, s *HQScope) (*HQItemsView, error) {
 	if err != nil {
 		return nil, err
 	}
+	if out.Scheduled, err = hqScheduled(ctx, a.DB, s.MerchantID); err != nil {
+		return nil, err
+	}
 	seen := map[int64]bool{}
 	for _, ln := range gone {
 		if (s.All || s.Has(ln.BranchID)) && !seen[ln.ItemID] {
@@ -879,14 +840,26 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 	if err := in.clean(); err != nil {
 		return 0, err
 	}
-	groups, _ := json.Marshal(in.Groups)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockHQ(ctx, tx, s.MerchantID); err != nil {
 			return err
 		}
+		var err error
+		id, err = saveHQItemTx(ctx, tx, s.MerchantID, by.ID, id, in, false)
+		return err
+	})
+	return id, err
+}
+
+// saveHQItemTx writes a head office good (id 0: a new one) that clean has
+// checked. back: a stopped good may be written, and is no longer stopped
+// (going back to a version before, 退回上一版).
+func saveHQItemTx(ctx context.Context, tx pgx.Tx, merchantID, byID, id int64, in HQItemInput, back bool) (int64, error) {
+	groups, _ := json.Marshal(in.Groups)
+	err := func() error {
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hq_categories WHERE id=$1 AND merchant_id=$2 AND NOT archived)`,
-			in.CategoryID, s.MerchantID).Scan(&ok); err != nil {
+			in.CategoryID, merchantID).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
@@ -895,7 +868,7 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 		if in.Code != "" {
 			var taken string
 			err := tx.QueryRow(ctx, `SELECT name FROM hq_items WHERE merchant_id=$1 AND upper(code)=$2 AND id<>$3 AND NOT archived LIMIT 1`,
-				s.MerchantID, in.Code, id).Scan(&taken)
+				merchantID, in.Code, id).Scan(&taken)
 			if err == nil {
 				return ErrD(http.StatusConflict, "CODE_TAKEN", "another good already has this code", map[string]any{"name": taken})
 			} else if !isNoRows(err) {
@@ -904,21 +877,21 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 		}
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM store_groups WHERE merchant_id=$1 AND id = ANY($2)`,
-			s.MerchantID, in.Scope.Groups).Scan(&n); err != nil {
+			merchantID, in.Scope.Groups).Scan(&n); err != nil {
 			return err
 		}
 		if n != len(in.Scope.Groups) {
 			return ErrValidation("a group is not this merchant's")
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM branches WHERE merchant_id=$1 AND deleted_at IS NULL AND id = ANY($2)`,
-			s.MerchantID, in.Scope.Stores).Scan(&n); err != nil {
+			merchantID, in.Scope.Stores).Scan(&n); err != nil {
 			return err
 		}
 		if n != len(in.Scope.Stores) {
 			return ErrValidation("a store is not this merchant's")
 		}
 		if id == 0 {
-			cur, err := hqCurrency(ctx, tx, s.MerchantID)
+			cur, err := hqCurrency(ctx, tx, merchantID)
 			if err != nil {
 				return err
 			}
@@ -926,9 +899,9 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 					needs_prep, dine_in_available, delivery_available, pickup_available, groups, currency, price, no_plan, price_rule, range_bp,
 					must_sell, scope_all, sort, updated_by)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id`,
-				s.MerchantID, in.CategoryID, in.Code, in.Name, in.NameEn, in.Description, in.ImageURL, in.Photos, in.Details,
+				merchantID, in.CategoryID, in.Code, in.Name, in.NameEn, in.Description, in.ImageURL, in.Photos, in.Details,
 				in.NeedsPrep, in.DineInAvailable, in.DeliveryAvailable, in.PickupAvailable, groups, cur, in.Price, in.NoPlan, in.PriceRule,
-				in.RangeBP, in.MustSell, in.Scope.All, in.Sort, by.ID).Scan(&id)
+				in.RangeBP, in.MustSell, in.Scope.All, in.Sort, byID).Scan(&id)
 			if err != nil {
 				return err
 			}
@@ -936,12 +909,17 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 			tag, err := tx.Exec(ctx, `UPDATE hq_items SET category_id=$3, code=$4, name=$5, name_en=$6, description=$7, image_url=$8,
 					photos=$9, details=$10, needs_prep=$11, dine_in_available=$12, delivery_available=$13, pickup_available=$14, groups=$15,
 					price=$16, no_plan=$17, price_rule=$18, range_bp=$19, must_sell=$20, scope_all=$21, sort=$22, updated_by=$23, changed_at=now()
-				WHERE id=$1 AND merchant_id=$2 AND NOT archived`,
-				id, s.MerchantID, in.CategoryID, in.Code, in.Name, in.NameEn, in.Description, in.ImageURL, in.Photos, in.Details,
+				WHERE id=$1 AND merchant_id=$2 AND (NOT archived OR $24)`,
+				id, merchantID, in.CategoryID, in.Code, in.Name, in.NameEn, in.Description, in.ImageURL, in.Photos, in.Details,
 				in.NeedsPrep, in.DineInAvailable, in.DeliveryAvailable, in.PickupAvailable, groups, in.Price, in.NoPlan, in.PriceRule,
-				in.RangeBP, in.MustSell, in.Scope.All, in.Sort, by.ID)
+				in.RangeBP, in.MustSell, in.Scope.All, in.Sort, byID, back)
 			if err != nil {
 				return err
+			}
+			if back {
+				if _, err := tx.Exec(ctx, `UPDATE hq_items SET archived=false WHERE id=$1`, id); err != nil {
+					return err
+				}
 			}
 			if tag.RowsAffected() == 0 {
 				return ErrNotFound
@@ -962,7 +940,7 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 			}
 			for plan, price := range *in.PlanPrices {
 				tag, err := tx.Exec(ctx, `INSERT INTO price_plan_items (plan_id, hq_item_id, price)
-					SELECT id, $2, $3 FROM price_plans WHERE id=$1 AND merchant_id=$4`, plan, id, price, s.MerchantID)
+					SELECT id, $2, $3 FROM price_plans WHERE id=$1 AND merchant_id=$4`, plan, id, price, merchantID)
 				if err != nil {
 					return err
 				}
@@ -971,8 +949,8 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 				}
 			}
 		}
-		return hqLog(ctx, tx, s.MerchantID, by.ID, "items.save", map[string]any{"id": id, "name": in.Name, "price": in.Price})
-	})
+		return hqLog(ctx, tx, merchantID, byID, "items.save", map[string]any{"id": id, "name": in.Name, "price": in.Price, "back": back})
+	}()
 	return id, err
 }
 
@@ -1203,87 +1181,6 @@ func (a *App) hqPlanWith(ctx context.Context, q Querier, b *hqBook, s *HQScope, 
 	return p, nil
 }
 
-// HQPublished is what a hand-down did.
-type HQPublished struct {
-	ID     int64 `json:"id"`
-	Items  int   `json:"items"`
-	Stores int   `json:"stores"`
-	Lines  int   `json:"lines"`
-}
-
-// HQPublish hands the picked goods down to the stores now: each store's copy
-// is written (or taken over, or taken off sale) and the hand-down is kept with
-// every line. Past orders keep their snapshots (LS7).
-func (a *App) HQPublish(ctx context.Context, s *HQScope, by *User, key string, in HQPublishInput) (*HQPublished, error) {
-	if !s.Can(PermHQItems) {
-		return nil, errHQForbidden
-	}
-	out := &HQPublished{}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockHQ(ctx, tx, s.MerchantID); err != nil {
-			return err
-		}
-		replayed, err := idemBegin(ctx, tx, fmt.Sprintf("hq_publish:%d", s.MerchantID), key, hashJSON(in), out)
-		if err != nil || replayed {
-			return err
-		}
-		b, err := loadHQBook(ctx, tx, s.MerchantID)
-		if err != nil {
-			return err
-		}
-		p, err := a.hqPlanWith(ctx, tx, b, s, in)
-		if err != nil {
-			return err
-		}
-		n := 0
-		for _, ln := range p.Lines {
-			if ln.Action != "currency" {
-				n++
-			}
-		}
-		if n == 0 {
-			return Err(http.StatusConflict, "NOTHING_TO_PUBLISH", "the stores already have every change")
-		}
-		if err := tx.QueryRow(ctx, `INSERT INTO hq_publishes (merchant_id, by_user, items, stores, lines) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-			s.MerchantID, by.ID, p.Items, p.Stores, n).Scan(&out.ID); err != nil {
-			return err
-		}
-		touched := map[int64]bool{}
-		catOf := map[[2]int64]int64{}
-		for i := range p.Lines {
-			ln := &p.Lines[i]
-			if ln.Action == "currency" {
-				continue
-			}
-			if err := applyHQLine(ctx, tx, b, ln, catOf, out.ID); err != nil {
-				return err
-			}
-			touched[ln.BranchID] = true
-		}
-		for id := range touched {
-			if err := branchChanged(ctx, tx, id); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE hq_items SET published_at=now() WHERE merchant_id=$1 AND (COALESCE(cardinality($2::bigint[]), 0) = 0 OR id = ANY($2))`,
-			s.MerchantID, in.ItemIDs); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE merchants SET items_published_at=now() WHERE id=$1`, s.MerchantID); err != nil {
-			return err
-		}
-		out.Items, out.Stores, out.Lines = p.Items, p.Stores, n
-		if err := hqLog(ctx, tx, s.MerchantID, by.ID, "items.publish", out); err != nil {
-			return err
-		}
-		return idemSave(ctx, tx, fmt.Sprintf("hq_publish:%d", s.MerchantID), key, out)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // storeCategory finds (or makes) the store's copy of a head office category.
 func storeCategory(ctx context.Context, tx pgx.Tx, b *hqBook, branchID, hqCat int64, memo map[[2]int64]int64) (int64, error) {
 	if id, ok := memo[[2]int64{branchID, hqCat}]; ok {
@@ -1408,109 +1305,6 @@ func jsonOrNil(v any) []byte {
 	}
 	b, _ := json.Marshal(v)
 	return b
-}
-
-// HQPublishRecord is a hand-down as the records list it.
-type HQPublishRecord struct {
-	ID        int64     `json:"id"`
-	By        string    `json:"by"`
-	CreatedAt time.Time `json:"created_at"`
-	Items     int       `json:"items"`
-	Stores    int       `json:"stores"`
-	Lines     int       `json:"lines"`
-	// Detail: the lines, when one hand-down is read.
-	Detail []HQRecordLine `json:"detail,omitempty"`
-}
-
-// HQRecordLine is one line of a past hand-down.
-type HQRecordLine struct {
-	BranchID int64           `json:"branch_id"`
-	Store    string          `json:"store"`
-	ItemID   int64           `json:"item_id"`
-	Item     string          `json:"item"`
-	Action   string          `json:"action"`
-	Before   json.RawMessage `json:"before"`
-	After    json.RawMessage `json:"after"`
-}
-
-// HQPublishes lists the hand-downs, newest first (§7.5 下发记录).
-func (a *App) HQPublishes(ctx context.Context, s *HQScope, id int64) ([]HQPublishRecord, error) {
-	if !s.Can(PermHQItems) {
-		return nil, errHQForbidden
-	}
-	out := []HQPublishRecord{}
-	err := rowsEach(ctx, a.DB, `SELECT p.id, COALESCE(u.display_name, ''), p.created_at, p.items, p.stores, p.lines
-		FROM hq_publishes p LEFT JOIN users u ON u.id = p.by_user
-		WHERE p.merchant_id=$1 AND ($2 = 0 OR p.id = $2) ORDER BY p.id DESC LIMIT 100`, []any{s.MerchantID, id}, func(r pgx.Rows) error {
-		var p HQPublishRecord
-		if err := r.Scan(&p.ID, &p.By, &p.CreatedAt, &p.Items, &p.Stores, &p.Lines); err != nil {
-			return err
-		}
-		out = append(out, p)
-		return nil
-	})
-	if err != nil || id == 0 {
-		return out, err
-	}
-	if len(out) == 0 {
-		return nil, ErrNotFound
-	}
-	out[0].Detail = []HQRecordLine{}
-	err = rowsEach(ctx, a.DB, `SELECT l.branch_id, b.name, l.hq_item_id, h.name, l.action, COALESCE(l.before, 'null'), COALESCE(l.after, 'null')
-		FROM hq_publish_lines l JOIN branches b ON b.id = l.branch_id JOIN hq_items h ON h.id = l.hq_item_id
-		WHERE l.publish_id=$1 ORDER BY l.branch_id, l.hq_item_id`, []any{id}, func(r pgx.Rows) error {
-		var l HQRecordLine
-		if err := r.Scan(&l.BranchID, &l.Store, &l.ItemID, &l.Item, &l.Action, &l.Before, &l.After); err != nil {
-			return err
-		}
-		if s.All || s.Has(l.BranchID) {
-			out[0].Detail = append(out[0].Detail, l)
-		}
-		return nil
-	})
-	return out, err
-}
-
-// hqToNewStore hands the head office's goods for a store down to it as soon
-// as it is opened (§6.3): the goods for every store, or for its groups.
-func (a *App) hqToNewStore(ctx context.Context, tx pgx.Tx, merchantID, branchID, by int64) (int, error) {
-	b, err := loadHQBook(ctx, tx, merchantID)
-	if err != nil {
-		return 0, err
-	}
-	if len(b.items) == 0 {
-		return 0, nil
-	}
-	s := &HQScope{MerchantID: merchantID, Branches: []int64{branchID}}
-	p := b.plan(HQPublishInput{}, s.Has)
-	n := 0
-	for _, ln := range p.Lines {
-		if ln.Action != "currency" {
-			n++
-		}
-	}
-	if n == 0 {
-		return 0, nil
-	}
-	var byUser *int64
-	if by > 0 {
-		byUser = &by
-	}
-	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO hq_publishes (merchant_id, by_user, items, stores, lines) VALUES ($1,$2,$3,1,$3) RETURNING id`,
-		merchantID, byUser, n).Scan(&id); err != nil {
-		return 0, err
-	}
-	cats := map[[2]int64]int64{}
-	for i := range p.Lines {
-		if p.Lines[i].Action == "currency" {
-			continue
-		}
-		if err := applyHQLine(ctx, tx, b, &p.Lines[i], cats, id); err != nil {
-			return 0, err
-		}
-	}
-	return n, nil
 }
 
 // HQMediaStore is the store the head office's pictures are kept with: its

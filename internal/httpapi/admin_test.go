@@ -152,7 +152,7 @@ func TestAdminWorkerAndJobs(t *testing.T) {
 	}
 
 	out := admin.want(200, "", "GET", "/admin/worker", nil)
-	if len(out["tasks"].([]any)) != 48 || out["queue"].(map[string]any)["failed"].(float64) < 1 {
+	if len(out["tasks"].([]any)) != 49 || out["queue"].(map[string]any)["failed"].(float64) < 1 {
 		t.Fatalf("worker status: %v", out)
 	}
 	out = admin.want(200, "", "GET", "/admin/jobs?status=failed&kind=sms", nil)

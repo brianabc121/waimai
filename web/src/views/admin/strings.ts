@@ -372,6 +372,7 @@ extend({
   'ad.task.market_sweep': ['二手到期和提醒', 'Second-hand listings ending and reminders'], 'ad.count.market_sweep': ['处理 {n} 条', '{n} handled'],
   'ad.task.plaza_merge': ['相近的城市自动合并', 'Merging cities that are one place'], 'ad.count.plaza_merge': ['合并 {n} 个', '{n} merged'],
   'ad.task.group_clock': ['客户群抢券、投票、定时发送', 'Group rushes, polls and scheduled sends'], 'ad.count.group_clock': ['处理 {n} 条', '{n} handled'],
+  'ad.task.hq_publish': ['总部定时下发商品', 'HQ goods handed down at a set time'], 'ad.count.hq_publish': ['下发 {n} 次', '{n} hand-downs'],
   'ad.task.group_brake': ['客户群刹车（退群、举报太多）', 'Group brake (too many leaving or reporting)'], 'ad.count.group_brake': ['暂停 {n} 个群', '{n} groups paused'],
   // the search engines page (docs/SEO_DESIGN.md §13.2)
   'ad.seo.nav': ['搜索引擎', 'Search engines'],

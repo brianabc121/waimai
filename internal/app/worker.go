@@ -60,6 +60,8 @@ var workerTasks = []struct {
 	{"market_sweep", cleanupInterval},
 	{"plaza_merge", cleanupInterval},
 	{"group_clock", workerTick},
+	// the head office's hand-downs set for a time (docs/CHAIN_DESIGN.md §7.5)
+	{"hq_publish", workerTick},
 	{"group_brake", cleanupInterval},
 	{"seo_notify", seoNotifyInterval},
 	// the news's sources read, the licences looked at (docs/NEWS_DESIGN.md §6.4, §4.2)
@@ -275,6 +277,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.lastAttribution = time.Now()
 	}
 	// customer groups: rush reminders and starts, polls ending, scheduled sends (docs/CUSTOMER_GROUP_DESIGN.md §17.5)
+	w.runTask(ctx, "hq_publish", a.RunHQSchedules)
 	w.runTask(ctx, "group_clock", func(ctx context.Context) (int, error) {
 		n, err := a.RunGroupPerkClock(ctx)
 		if err != nil {

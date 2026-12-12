@@ -894,4 +894,17 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	if PlanPrice(9999, 700, 1, nil) != 10699 {
 		t.Fatalf("106.9893 rounds up to 106.99: %d", PlanPrice(9999, 700, 1, nil))
 	}
+
+	// LS-S1a (scheduled hand-down and going back): the draft written after the
+	// time was set, 420.00 × 1.15 = 483.00 → 485.00, is what T3 would sell at
+	// had it gone down; the hand-down set at 400.00 gives 460.00, and T3's own
+	// 470.00 is within 414.00–506.00 so it stays
+	if PlanPrice(42000, 1500, 500, nil) != 48500 {
+		t.Fatalf("the draft: %d, hand-worked 48500", PlanPrice(42000, 1500, 500, nil))
+	}
+	// going back to 380.00: the plan price 440.00 again, range 396.00–484.00,
+	// 470.00 still within it, so T3 keeps it
+	if PlanPrice(38000, 1500, 500, nil) != 44000 || !LocalPriceOK("range", 44000, 1000, 47000) {
+		t.Fatal("going back keeps T3's own price")
+	}
 }

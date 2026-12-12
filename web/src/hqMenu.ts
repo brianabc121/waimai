@@ -3,11 +3,17 @@
 // errors ([zh, en]; the other languages are in locales/), and what a store's
 // good keeps of the head office's.
 import { ApiError } from './api'
-import { extend, has, money, t } from './i18n'
+import { extend, has, money, t, whenText } from './i18n'
 
 extend({
   'ls.mi.banner': ['本店商品目录由总部管理：总部商品 {n} 件、本地商品 {m} 件。', 'HQ runs this store’s goods: {n} from HQ, {m} of the store’s own.'],
   'ls.mi.last': ['上次下发 {at}', 'Last handed down {at}'],
+  'ls.mi.up': ['{at} 起：{name} {what}', 'From {at}: {name} {what}'],
+  'ls.mi.up.add': ['新加 {p}', 'new at {p}'],
+  'ls.mi.up.off': ['下架', 'off sale'],
+  'ls.mi.up.other': ['有改动', 'changes'],
+  'ls.e.NOT_SCHEDULED': ['这次下发已经不是等着的了（下发了或取消了）', 'That hand-down is not waiting any more'],
+  'ls.e.NOT_DONE': ['只能退回已经下发了的', 'Only a hand-down that happened can be gone back on'],
   'ls.mi.local_off': ['总部只让卖总部的商品，本店不能加本地商品。', 'HQ lets the store sell only its goods: no goods of the store’s own.'],
   'ls.mi.src': ['来源', 'From'],
   'ls.mi.src_all': ['来源：全部', 'From: all'],
@@ -51,7 +57,16 @@ export interface ItemHQ {
   low: number; high: number
 }
 // the line on top of a store's goods page (app.StoreHQMenu)
-export interface StoreHQMenu { items: number; local: number; local_items: boolean; published_at: string | null }
+export interface StoreHQMenu { items: number; local: number; local_items: boolean; published_at: string | null; upcoming: HQUpcoming[] }
+// a change a scheduled hand-down makes at the store (§7.8)
+export interface HQUpcoming { publish_id: number; run_at: string; item_id: number; name: string; action: string; from: number | null; to: number }
+
+// "12-15 00:00 起：小炒黄牛肉 ₱380 → ₱400"
+export function upcomingText(u: HQUpcoming, cur: string): string {
+  const what = u.action === 'off' ? t('ls.mi.up.off') : u.action === 'add' ? t('ls.mi.up.add', { p: money(u.to, cur) })
+    : u.from != null && u.from !== u.to ? `${money(u.from, cur)} → ${money(u.to, cur)}` : t('ls.mi.up.other')
+  return t('ls.mi.up', { at: whenText(u.run_at), name: u.name, what })
+}
 
 // "±10%" / "不能改" / "随便改"
 export function ruleText(rule: string, rangeBP: number): string {

@@ -29,6 +29,7 @@ signup.cjs  Merchants open a store themselves
 chain.cjs  Chain stores, the head office: pick it on signing in, its home page, store groups, HQ roles (an area manager, finance), into a store and back
 chain_open.cjs  Chain stores, opening and closing: a store opened from the head office in three steps copying goods, settings and tables with people brought along, a store closed, the platform stops it and looks read-only
 chain_items.cjs  Chain stores, HQ goods: two price plans, a good written at HQ with each store's price shown, previewed and handed down taking over a store's own good, the store's own price refused over the range and kept inside it, HQ's new price keeping it, the records, stores selling only HQ's goods
+chain_schedule.cjs  Chain stores, HQ goods at a set time: the hand-down set for two hours on, shown waiting on the goods page, the records and the store's goods page, called off, handed down now and gone back on to the version before
 
 [2]
 assistant-debug.cjs  Message assistant models and debug page

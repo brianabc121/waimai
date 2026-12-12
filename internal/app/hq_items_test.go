@@ -182,6 +182,10 @@ func TestHQItems(t *testing.T) {
 	if z := hqCopy(t, late, beef); z == nil || z.Price != 38000 {
 		t.Fatalf("a new store's copy: %+v", z)
 	}
+	// the record says which store it was for, and it is nothing to go back on
+	if recs, err := a.HQPublishes(ctx, boss, 0); err != nil || recs[0].ForStore != "Late" || recs[0].CanGoBack {
+		t.Fatalf("the new store's hand-down: %+v %v", recs, err)
+	}
 
 	// the head office's price becomes 400.00: BGC 400.00, Cebu 380.00, T3's plan 460.00 with
 	// its range 414.00–506.00, so its own 470.00 stays (Q9)

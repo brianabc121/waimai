@@ -717,6 +717,7 @@ var imageRefs = [][2]string{
 	{"menu_items", "photos"},
 	{"hq_items", "image_url"}, // a head office good not handed down yet
 	{"hq_items", "photos"},
+	{"hq_publish_items", "spec"}, // a version to go back to (退回上一版)
 	{"brands", "logo_url"},
 	{"brands", "cover_url"},
 	{"brand_items", "image_url"},
