@@ -9,7 +9,7 @@ import { extend } from './i18n'
 // name (a stock item of that name), '' (someone picks)
 export interface InvoiceLine {
   name: string; unit_text: string; unit_qty: number; price: number | null; amount: number | null
-  stock_item_id: number; unit_id: number | null; match: '' | 'remembered' | 'name'; unit_sure: boolean
+  stock_item_id: number; unit_id: number | null; match: '' | 'remembered' | 'name' | 'code' | 'barcode'; unit_sure: boolean
 }
 export interface InvoiceResult {
   photo_id: number
@@ -19,7 +19,7 @@ export interface InvoiceResult {
 }
 
 export interface RecipeSheetRow {
-  row: number; code?: string; item: string; spec?: string; stock?: string; qty: number; unit?: string; base?: string; only?: string
+  row: number; code?: string; item: string; spec?: string; stock?: string; stock_code?: string; qty: number; unit?: string; base?: string; only?: string
   result: 'ok' | 'skip' | 'error'; error?: string; error_text?: string
 }
 export interface RecipeSheet { rows: RecipeSheetRow[]; items: number; counts: Record<string, number>; done: boolean }

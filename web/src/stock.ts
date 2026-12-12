@@ -19,9 +19,14 @@ export interface StockLevel {
   alert_qty: number | null; alert_days: number | null; par_qty: number | null; par_days: number | null
   places: number[]; refill_to: number | null; daily_use: number | null
   status: 'ok' | 'low' | 'out' | 'negative' | 'made'; pending: number
+  // ordered and not come, sent by another store and not taken in (the overview's)
+  on_way?: number
 }
 export interface StockItem {
   id: number; class: StockClass; name: string; category_id: number | null; unit: string
+  // its own code (编号) and the initials of its name's pinyin (芋圆粉 yyf), found by in the grid;
+  // recent: written on a document of the store in the last 30 days (docs/INVENTORY_FORM_DESIGN.md §14.4)
+  code?: string; py?: string; recent?: boolean
   semi_mode: 'expand' | 'stock'; batch_qty: number; stop_default: boolean; for_item?: number; note: string
   // kept by its expiry (§13): the days it keeps (null: written each time), told so many days before
   expiry?: boolean; shelf_days?: number | null; near_days?: number
@@ -107,6 +112,8 @@ export interface StockDoc {
 export interface StockOpeningRow {
   row: number; name: string; class?: string; unit?: string; unit_qty: number; unit_name?: string; qty: number; amount?: number
   have?: number; result: 'new' | 'exists' | 'error'; code?: string; error?: string
+  // the stock item's own code written on the row (docs/INVENTORY_FORM_DESIGN.md §14.5)
+  item_code?: string
 }
 export interface StockOpening { rows: StockOpeningRow[]; counts: Record<string, number>; total?: number; done: boolean; doc?: StockDoc }
 export type Channel = '' | 'takeout' | 'dine_in'

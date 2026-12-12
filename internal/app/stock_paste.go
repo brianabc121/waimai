@@ -1,0 +1,177 @@
+package app
+
+import (
+	"context"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Writing stock documents on a computer (docs/INVENTORY_FORM_DESIGN.md §14,
+// the second batch): rows copied from Excel, a Google sheet or a table in a
+// chat and pasted into the grid are put to the merchant's stock items the
+// way a delivery note's lines are (matchInvoice: remembered for the
+// supplier, the name, the stock item's own code, a barcode); a row put to
+// a stock item by hand is remembered for the next time. And the row the
+// grid is on says what the stock item has on the way and its last prices.
+
+// pasteRowsMax is how many rows are pasted at a time.
+const pasteRowsMax = receiptLinesMax
+
+// PasteRows puts the rows pasted into a grid to stock items (nothing is
+// written). supplierID is the document's supplier, nil for none.
+func (a *App) PasteRows(ctx context.Context, branchID int64, supplierID *int64, rows []InvoiceReadLine) ([]InvoiceLine, error) {
+	if len(rows) == 0 || len(rows) > pasteRowsMax {
+		return nil, ErrValidation("paste 1 to 200 rows")
+	}
+	mid, err := merchantOfBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if err := supplierOfMerchant(ctx, a.DB, mid, supplierID); err != nil {
+		return nil, err
+	}
+	return matchInvoice(ctx, a.DB, mid, supplierID, rows)
+}
+
+// PasteName is a pasted row's name put to a stock item (and unit) by hand.
+type PasteName struct {
+	Name        string `json:"name"`
+	StockItemID int64  `json:"stock_item_id"`
+	UnitID      *int64 `json:"unit_id"`
+}
+
+// RememberPasteNames keeps the stock items the names pasted were put to,
+// for the supplier (nil: for any), as a receipt keeps the names on its
+// delivery note (stock_invoice_names).
+func (a *App) RememberPasteNames(ctx context.Context, branchID int64, supplierID *int64, names []PasteName) error {
+	if len(names) > pasteRowsMax {
+		return ErrValidation("at most 200 names at a time")
+	}
+	mid, err := merchantOfBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return err
+	}
+	if err := supplierOfMerchant(ctx, a.DB, mid, supplierID); err != nil {
+		return err
+	}
+	var sup int64
+	if supplierID != nil {
+		sup = *supplierID
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		for _, n := range names {
+			name := strings.TrimSpace(n.Name)
+			if utf8.RuneCountInString(name) > invoiceNameMax {
+				name = string([]rune(name)[:invoiceNameMax])
+			}
+			key := invoiceKey(name)
+			if key == "" {
+				continue
+			}
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items s WHERE s.id=$1 AND s.merchant_id=$2 AND NOT s.archived
+				AND ($3::bigint IS NULL OR EXISTS (SELECT 1 FROM stock_units u WHERE u.id=$3 AND u.stock_item_id=s.id)))`,
+				n.StockItemID, mid, n.UnitID).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return ErrValidation("no such stock item or unit")
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO stock_invoice_names (merchant_id, supplier_key, name_key, name, stock_item_id, unit_id)
+				VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (merchant_id, supplier_key, name_key) DO UPDATE
+				SET name=EXCLUDED.name, stock_item_id=EXCLUDED.stock_item_id, unit_id=EXCLUDED.unit_id, used_at=now()`,
+				mid, sup, key, name, n.StockItemID, n.UnitID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// supplierOfMerchant says a supplier (nil: none) is the merchant's.
+func supplierOfMerchant(ctx context.Context, q Querier, merchantID int64, supplierID *int64) error {
+	if supplierID == nil {
+		return nil
+	}
+	var ok bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM suppliers WHERE id=$1 AND merchant_id=$2)`, *supplierID, merchantID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrValidation("no such supplier")
+	}
+	return nil
+}
+
+// ItemBuying is what the grid's right column says of the row's stock item:
+// what is on the way (ordered and not come, sent by another store and not
+// taken in), and the last three prices it was taken in at here (nil for
+// whoever cannot see costs).
+type ItemBuying struct {
+	OnWay  int64         `json:"on_way"`
+	Prices []BuyingPrice `json:"prices"`
+	Costs  bool          `json:"costs"`
+}
+
+// BuyingPrice is one receipt line: so many of a unit (UnitQty thousandths
+// of UnitName, "" the base unit) at Price cents a unit.
+type BuyingPrice struct {
+	DocNo    string    `json:"doc_no"`
+	At       time.Time `json:"at"`
+	Supplier string    `json:"supplier"`
+	UnitName string    `json:"unit_name"`
+	UnitQty  int64     `json:"unit_qty"`
+	Price    int64     `json:"price"`
+}
+
+// StockItemBuying answers ItemBuying for a stock item of the merchant.
+func (a *App) StockItemBuying(ctx context.Context, u *User, branchID, itemID int64) (*ItemBuying, error) {
+	mid, err := merchantOfBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	var ok bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items WHERE id=$1 AND merchant_id=$2)`, itemID, mid).Scan(&ok); err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrNotFound
+	}
+	way, err := onTheWay(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out := &ItemBuying{OnWay: way[itemID], Prices: []BuyingPrice{}, Costs: canCost(u, branchID)}
+	if !out.Costs {
+		return out, nil
+	}
+	// the receipts taken in here, not corrected since, the gifts left out
+	err = rowsEach(ctx, a.DB, `SELECT d.seq, d.created_at, COALESCE(sp.name, d.supplier_name), l.unit_name, l.unit_qty, l.amount
+		FROM stock_doc_lines l JOIN stock_docs d ON d.id = l.doc_id LEFT JOIN suppliers sp ON sp.id = d.supplier_id
+		WHERE d.branch_id = $1 AND l.stock_item_id = $2 AND d.kind = 'receive' AND d.status = 'posted'
+			AND NOT EXISTS (SELECT 1 FROM stock_docs c WHERE c.corrects = d.id) AND l.unit_qty > 0 AND NOT l.gift
+		ORDER BY d.created_at DESC, l.id DESC LIMIT 3`, []any{branchID, itemID}, func(r pgx.Rows) error {
+		var p BuyingPrice
+		var seq int
+		var amt int64
+		if err := r.Scan(&seq, &p.At, &p.Supplier, &p.UnitName, &p.UnitQty, &amt); err != nil {
+			return err
+		}
+		p.DocNo = docNo("receive", seq)
+		p.Price = roundDiv(amt*1000, p.UnitQty)
+		out.Prices = append(out.Prices, p)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// roundDiv is a ÷ b rounded half away from zero (b > 0, a ≥ 0).
+func roundDiv(a, b int64) int64 {
+	return (2*a + b) / (2 * b)
+}

@@ -6,25 +6,33 @@
 // (each kind of document has its route), Shift+Enter back, ↑ ↓ the same
 // column, → ← on past a cell's end, F8 copies the cell above, Ctrl+Delete
 // takes the row away, Ctrl+Enter sends the document, Esc closes the list or
-// puts the cell back. A stock item is found by typing its name or scanning
-// its code; a quantity may be a sum (3×12). The grid only writes cells:
-// what a row is worth, what is wrong with it and the sending stay with the
-// form.
+// puts the cell back. A stock item is found by typing its name, its own
+// code, the initials of its pinyin (芋圆粉 yyf) or scanning its barcode
+// (§14.4); a quantity may be a sum (3×12). F7 asks the form to pick many at
+// once, Alt+N for a new stock item, rows pasted from Excel go to the form
+// (§14.5). The grid only writes cells: what a row is worth, what is wrong
+// with it and the sending stay with the form.
 import { computed, nextTick, ref } from 'vue'
 import { t } from '../../i18n'
 import { calcQty } from '../../gridCalc'
+import { manyCells } from '../../gridPaste'
 import { type Cell, type GridCol } from '../../grid'
 import { scanned, type StockItem } from '../../stock'
 import '../../stockReceipts'
+import '../../stockGridMore'
 
 const props = defineProps<{
   cols: GridCol[]; rows: any[]; items?: StockItem[]
   // stock items listed first (this supplier's); what a stock item's line in the list says
   first?: Set<number>; meta?: (it: StockItem) => string
-  // the last row's Enter adds one; the totals under each column
-  canAdd?: boolean; foot?: Record<string, string>; test?: string
+  // the last row's Enter adds one; the totals under each column; a new stock item may be made from the list
+  canAdd?: boolean; foot?: Record<string, string>; test?: string; canNew?: boolean
 }>()
-const emit = defineEmits<{ add: []; remove: [number]; submit: []; focus: [number] }>()
+const emit = defineEmits<{
+  add: []; remove: [number]; submit: []; focus: [number]
+  // F7 at a row; Alt+N (or the list's last line) with what was typed; rows pasted at a row
+  pick: [number]; create: [number, string]; paste: [string, number]
+}>()
 const shown = computed(() => props.cols)
 const table = ref<HTMLTableElement | null>(null)
 const editable = (c: GridCol, r: number) => c.kind !== 'show' && !!c.set && !c.ro?.(props.rows[r], r)
@@ -57,12 +65,16 @@ const hits = computed<StockItem[]>(() => {
   const all = props.items ?? []
   const code = scanned(all, d.text)
   if (code) return [code.item]
-  const found = all.filter(x => x.name.toLowerCase().includes(q))
+  // its own code exactly, then the name, the code or the initials
+  const own = all.find(x => !!x.code && x.code.toLowerCase() === q)
+  const found = all.filter(x => x !== own && (x.name.toLowerCase().includes(q) || (!!x.code && x.code.toLowerCase().startsWith(q)) ||
+    (!!x.py && x.py.startsWith(q))))
   const first = props.first
-  found.sort((a, b) => Number(!!first?.has(b.id)) - Number(!!first?.has(a.id)) ||
-    Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)))
-  return found.slice(0, 8)
+  const score = (x: StockItem) => (first?.has(x.id) ? 4 : 0) + (x.recent ? 2 : 0) + (x.name.toLowerCase().startsWith(q) ? 1 : 0)
+  found.sort((a, b) => score(b) - score(a))
+  return [...(own ? [own] : []), ...found].slice(0, 8)
 })
+const why = (it: StockItem) => props.first?.has(it.id) ? t('kc.gm.mine') : it.recent ? t('kc.gm.recent') : ''
 const listAt = computed(() => draft.value && shown.value[draft.value.c]?.kind === 'item' && draft.value.text.trim() ? key(draft.value.r, draft.value.c) : '')
 function pick(it: StockItem) {
   const d = draft.value
@@ -163,6 +175,19 @@ function onKey(e: KeyboardEvent) {
     void nextTick(() => { const i = Math.min(r, props.rows.length - 1); if (i >= 0) focusCell(i, cells(i).includes(c) ? c : cells(i)[0] ?? c) })
     return
   }
+  if (e.key === 'F7') {
+    e.preventDefault()
+    if (settle()) emit('pick', r)
+    return
+  }
+  if (e.altKey && (e.key === 'n' || e.key === 'N' || e.code === 'KeyN') && props.canNew) {
+    e.preventDefault()
+    const d = draft.value
+    const text = d && d.r === r && d.c === c ? d.text.trim() : ''
+    draft.value = null
+    emit('create', r, text)
+    return
+  }
   if (e.key === 'F8') {
     e.preventDefault()
     if (r > 0 && editable(col, r)) {
@@ -185,6 +210,7 @@ function onKey(e: KeyboardEvent) {
     if (listAt.value) {
       const it = hits.value[hl.value]
       if (it) pick(it)
+      else if (props.canNew) newFromList()
       return
     }
     if (x instanceof HTMLInputElement && x.type === 'checkbox' && !e.shiftKey) col.set?.(props.rows[r], !x.checked, r)
@@ -234,12 +260,37 @@ function focusAt(r: number, colKey: string) {
   const c = j >= 0 && editable(shown.value[j], r) ? j : stops(r)[0] ?? cells(r)[0]
   if (c != null) focusCell(r, c)
 }
-defineExpose({ focusAt })
+// several cells pasted: rows for the form to put to stock items; one goes in the cell
+function onPaste(e: ClipboardEvent) {
+  const text = e.clipboardData?.getData('text/plain') ?? ''
+  if (!manyCells(text)) return
+  e.preventDefault()
+  draft.value = null
+  const r = Number((e.target as HTMLElement).dataset.r)
+  emit('paste', text, Number.isNaN(r) ? props.rows.length : r)
+}
+function newFromList() {
+  const d = draft.value
+  if (!d) return
+  draft.value = null
+  emit('create', d.r, d.text.trim())
+}
+// the grid as a table for Excel or a chat: the heads, then a line a row
+function asText(keep?: (row: any) => boolean): string {
+  const head = shown.value.map(c => c.label)
+  const lines = props.rows.map((row, i) => keep && !keep(row) ? [] : shown.value.map(c => {
+    const v = c.kind === 'check' ? (c.get(row, i) ? '✓' : '') : roText(c, row, i)
+    return String(v ?? '').replace(/[\t\n]/g, ' ')
+  }))
+  return [head, ...lines.filter(l => l.some(v => v !== ''))].map(l => l.join('\t')).join('\n')
+}
+defineExpose({ focusAt, asText })
 </script>
 
 <template>
   <div class="sgrid-wrap">
-    <table ref="table" class="sgrid" :data-testid="test ?? 'grid'" @keydown="onKey" @focusin="focusIn" @focusout="focusOut" @mouseup="mouseUp">
+    <table ref="table" class="sgrid" :data-testid="test ?? 'grid'" @keydown="onKey" @focusin="focusIn" @focusout="focusOut" @mouseup="mouseUp"
+      @paste="onPaste">
       <colgroup><col class="rn" /><col v-for="c in shown" :key="c.key" :style="c.width ? { width: c.width } : undefined" /></colgroup>
       <thead><tr><th class="rn">#</th><th v-for="c in shown" :key="c.key" :class="{ right: c.right }" :data-col="c.key">{{ c.label }}</th></tr></thead>
       <tbody>
@@ -257,8 +308,12 @@ defineExpose({ focusAt })
                 :data-r="i" :data-c="j" :data-testid="c.test" @input="typed(c, i, j, $event)" />
               <ul v-if="listAt === key(i, j)" class="hits" data-testid="grid-hits">
                 <li v-for="(it, k) in hits" :key="it.id" :class="{ on: k === hl }" :data-item="it.name" @mousedown.prevent="pick(it)">
-                  <b>{{ it.name }}</b><span class="small muted">{{ meta?.(it) ?? it.unit }}</span></li>
+                  <span class="hn"><span v-if="it.code" class="ox-code">{{ it.code }}</span> <b>{{ it.name }}</b>
+                    <em v-if="why(it)" class="why">{{ why(it) }}</em></span>
+                  <span class="small muted">{{ meta?.(it) ?? it.unit }}</span></li>
                 <li v-if="!hits.length" class="none small muted">{{ t('kc.gd.none', { q: draft?.text ?? '' }) }}</li>
+                <li v-if="canNew" class="new" data-testid="grid-new" @mousedown.prevent="newFromList">＋ {{ t('kc.gm.new', { q: draft?.text.trim() ?? '' }) }}
+                  <span class="small muted">Alt+N</span></li>
               </ul>
             </div>
             <input v-else :type="c.kind === 'date' ? 'date' : 'text'" :inputmode="c.kind === 'num' ? 'decimal' : undefined" autocomplete="off"
@@ -301,4 +356,7 @@ defineExpose({ focusAt })
 .hits li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; cursor: pointer; }
 .hits li.on, .hits li:hover { background: #fdf1e6; }
 .hits li.none { cursor: default; }
+.hits li.new { color: #c8102e; border-top: 1px solid #f1ebe1; }
+.hits .hn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hits .why { font-style: normal; font-size: 11px; color: #9a6b00; background: #fff6dd; border-radius: 4px; padding: 0 4px; margin-inline-start: 4px; }
 </style>

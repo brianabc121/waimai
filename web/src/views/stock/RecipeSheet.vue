@@ -9,6 +9,7 @@ import { upload } from '../../api'
 import { t } from '../../i18n'
 import { qtyText, stockError } from '../../stock'
 import { type RecipeSheet, type RecipeSheetRow } from '../../stockTools'
+import '../../stockGridMore'
 
 const props = defineProps<{ base: string }>()
 const emit = defineEmits<{ close: []; done: [RecipeSheet] }>()
@@ -68,7 +69,7 @@ const why = (r: RecipeSheetRow) => {
                 <tr v-for="r in read.rows" :key="r.row" :data-row="r.row" :data-result="r.result">
                   <td class="muted">{{ r.row }}</td>
                   <td><b>{{ r.item || r.code || '—' }}</b><span v-if="r.spec" class="small muted"> · {{ r.spec }}</span></td>
-                  <td>{{ r.stock || '—' }}<span v-if="r.only" class="small muted"> · {{ t('kc.rs.only.' + r.only) }}</span></td>
+                  <td><span v-if="r.stock_code" class="ox-code">{{ r.stock_code }}</span> {{ r.stock || '—' }}<span v-if="r.only" class="small muted"> · {{ t('kc.rs.only.' + r.only) }}</span></td>
                   <td class="num">{{ r.result === 'ok' ? qtyText(r.qty, r.base ?? '') : '' }}</td>
                   <td><span class="ox-pill" :class="r.result === 'error' ? 'bad' : r.result === 'ok' ? 'ok' : ''">{{ t('kc.rs.r.' + r.result) }}</span>
                     <div v-if="r.result === 'error'" class="small bad-text" data-testid="recipe-why">{{ why(r) }}</div></td>

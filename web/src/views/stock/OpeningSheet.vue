@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 import { newKey, upload } from '../../api'
 import { money, t } from '../../i18n'
 import { qtyText, stockError, type StockOpening, type StockOpeningRow } from '../../stock'
+import '../../stockGridMore'
 
 const props = defineProps<{ base: string; cur: string }>()
 const emit = defineEmits<{ close: []; done: [StockOpening] }>()
@@ -71,7 +72,7 @@ const qtyOf = (r: StockOpeningRow) => r.unit_qty ? qtyText(r.unit_qty, r.unit_na
               <tbody>
                 <tr v-for="r in read.rows" :key="r.row" :data-row="r.row" :data-result="r.result">
                   <td class="muted">{{ r.row }}</td>
-                  <td><b>{{ r.name || '—' }}</b><span v-if="r.class" class="small muted"> · {{ t('kc.class.' + r.class) }}</span></td>
+                  <td><span v-if="r.item_code" class="ox-code">{{ r.item_code }}</span> <b>{{ r.name || '—' }}</b><span v-if="r.class" class="small muted"> · {{ t('kc.class.' + r.class) }}</span></td>
                   <td class="right">{{ qtyOf(r) }}<div v-if="r.have != null" class="small muted">{{ t('kc.op.col.have') }} {{ qtyText(r.have, r.unit ?? '') }}</div></td>
                   <td v-if="read.total != null" class="right ox-money">{{ r.amount != null ? money(r.amount, cur) : '' }}</td>
                   <td><span class="ox-pill" :class="r.result === 'error' ? 'bad' : r.result === 'new' ? 'ok' : 'warn'">{{ t('kc.op.r.' + r.result) }}</span>

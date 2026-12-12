@@ -47,6 +47,10 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/stock/receipts/:id/seen", s.withBranch(pInvManage, s.seeReceipt))
 	auth.GET(b+"/stock/receipts/:id/links", s.withBranch(pInvManage, s.receiptLinks))
 	auth.GET(b+"/stock/deliveries", s.withBranch(pInvManage, s.supplierDeliveries))
+	// the grid on a computer (docs/INVENTORY_FORM_DESIGN.md §14)
+	auth.POST(b+"/stock/paste", s.withBranch(pInvDaily, s.pasteRows))
+	auth.POST(b+"/stock/paste/names", s.withBranch(pInvDaily, s.rememberPasteNames))
+	auth.GET(b+"/stock/items/:id/buying", s.withBranch(pInvDaily, s.stockItemBuying))
 	auth.GET(b+"/stock/opening/template", s.withBranch(pInvManage, s.stockOpeningTemplate))
 	auth.POST(b+"/stock/opening", s.withBranch(pInvManage, s.importStockOpening))
 	auth.GET(b+"/stock/openings", s.withBranch(pInvDaily, s.stockOpenings))
@@ -245,6 +249,39 @@ func (s *Server) receiptLinks(c *gin.Context, bid int64) {
 func (s *Server) supplierDeliveries(c *gin.Context, bid int64) {
 	v, month, err := s.App.SupplierDeliveries(c, currentUser(c), bid, c.Query("month"))
 	reply(c, gin.H{"month": month, "suppliers": v}, err)
+}
+
+func (s *Server) pasteRows(c *gin.Context, bid int64) {
+	var in struct {
+		SupplierID *int64                `json:"supplier_id"`
+		Rows       []app.InvoiceReadLine `json:"rows"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.PasteRows(c, bid, in.SupplierID, in.Rows)
+	reply(c, gin.H{"lines": v}, err)
+}
+
+func (s *Server) rememberPasteNames(c *gin.Context, bid int64) {
+	var in struct {
+		SupplierID *int64          `json:"supplier_id"`
+		Names      []app.PasteName `json:"names"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.RememberPasteNames(c, bid, in.SupplierID, in.Names)
+	reply(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) stockItemBuying(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.StockItemBuying(c, currentUser(c), bid, id)
+	reply(c, v, err)
 }
 
 // sharedStockPhoto is a receipt's photo by a link sent to the supplier.

@@ -373,9 +373,11 @@ func (a *App) ReadStockInvoice(ctx context.Context, u *User, branchID, photoID i
 	return out, nil
 }
 
-// matchInvoice puts each line of a note to a stock item: remembered for
-// the supplier (or any), else one whose name is the line's; and to a unit:
-// remembered, else the item's unit (base or packing) of the name written.
+// matchInvoice puts each line of a note (or of rows pasted into the grid)
+// to a stock item: remembered for the supplier (or any), else one whose name
+// is the line's, else one whose own code or barcode it is; and to a unit:
+// remembered, a packing unit's barcode, else the item's unit (base or
+// packing) of the name written.
 func matchInvoice(ctx context.Context, q Querier, merchantID int64, supplierID *int64, lines []InvoiceReadLine) ([]InvoiceLine, error) {
 	type unit struct {
 		id     *int64
@@ -388,19 +390,41 @@ func matchInvoice(ctx context.Context, q Querier, merchantID int64, supplierID *
 	}
 	items := map[int64]*item{}
 	byName := map[string]int64{}
-	if err := rowsEach(ctx, q, `SELECT s.id, s.name, s.unit FROM stock_items s WHERE s.merchant_id=$1 AND NOT s.archived ORDER BY s.id`,
+	byCode := map[string]int64{}
+	if err := rowsEach(ctx, q, `SELECT s.id, s.name, s.unit, s.code FROM stock_items s WHERE s.merchant_id=$1 AND NOT s.archived ORDER BY s.id`,
 		[]any{merchantID}, func(r pgx.Rows) error {
 			var id int64
+			var code string
 			it := &item{}
-			if err := r.Scan(&id, &it.name, &it.base); err != nil {
+			if err := r.Scan(&id, &it.name, &it.base, &code); err != nil {
 				return err
 			}
 			items[id] = it
 			if k := invoiceKey(it.name); byName[k] == 0 {
 				byName[k] = id
 			}
+			if code != "" {
+				byCode[strings.ToLower(code)] = id
+			}
 			return nil
 		}); err != nil {
+		return nil, err
+	}
+	type coded struct {
+		item int64
+		unit *int64
+	}
+	byBarcode := map[string]coded{}
+	if err := rowsEach(ctx, q, `SELECT b.code, b.stock_item_id, b.unit_id FROM stock_barcodes b JOIN stock_items s ON s.id = b.stock_item_id
+		WHERE b.merchant_id=$1 AND NOT s.archived`, []any{merchantID}, func(r pgx.Rows) error {
+		var c string
+		var x coded
+		if err := r.Scan(&c, &x.item, &x.unit); err != nil {
+			return err
+		}
+		byBarcode[c] = x
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	if err := rowsEach(ctx, q, `SELECT u.id, u.stock_item_id, u.name, u.factor FROM stock_units u JOIN stock_items s ON s.id = u.stock_item_id
@@ -460,6 +484,17 @@ func matchInvoice(ctx context.Context, q Querier, merchantID int64, supplierID *
 		if x.StockItemID == 0 && key != "" {
 			if id := byName[key]; id != 0 {
 				x.StockItemID, x.Match = id, "name"
+			}
+		}
+		if x.StockItemID == 0 && key != "" {
+			if id := byCode[key]; id != 0 {
+				x.StockItemID, x.Match = id, "code"
+			} else if c, ok := byBarcode[name]; ok {
+				x.StockItemID, x.Match = c.item, "barcode"
+				if c.unit != nil && x.UnitText == "" {
+					// a packing unit's barcode: so many of that unit
+					x.UnitID, x.UnitSure, remembered = c.unit, true, true
+				}
 			}
 		}
 		if it := items[x.StockItemID]; it != nil && !remembered {

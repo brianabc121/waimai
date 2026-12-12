@@ -35,6 +35,9 @@ var recipeSheetCols = map[string][]string{
 	"unit":  {"单位", "unit"},
 	"yield": {"出成率%", "出成率", "yield%", "yield"},
 	"only":  {"只在", "only"},
+	// the stock item's own code (编号, docs/INVENTORY_FORM_DESIGN.md §14.4):
+	// found by it before its name
+	"stock_code": {"用料编号", "用料编号 stock code", "stock code"},
 }
 
 // RecipeSheetRow is one row of the sheet and what becomes of it: ok (a row
@@ -46,8 +49,10 @@ type RecipeSheetRow struct {
 	Item  string `json:"item"`
 	Spec  string `json:"spec,omitempty"`
 	Stock string `json:"stock,omitempty"`
-	Qty   int64  `json:"qty"` // thousandths of the stock item's base unit
-	Unit  string `json:"unit,omitempty"`
+	// StockCode is the stock item's own code
+	StockCode string `json:"stock_code,omitempty"`
+	Qty       int64  `json:"qty"` // thousandths of the stock item's base unit
+	Unit      string `json:"unit,omitempty"`
 	// Base: the stock item's base unit, Qty's
 	Base   string `json:"base,omitempty"`
 	Only   string `json:"only,omitempty"`
@@ -69,18 +74,20 @@ type RecipeSheet struct {
 }
 
 var recipeSheetErrors = map[string]string{
-	"item":      "no item of the store has this code or name",
-	"item_same": "more than one item has this name: write its code",
-	"count":     "this item is sold by the piece: change it on the item first",
-	"kind":      "only goods, and the consumables of a service, take stock",
-	"stock":     "no stock item of this name",
-	"spec":      "the item offers no spec of this name",
-	"qty":       "how much is a number above 0",
-	"unit":      "the unit is the stock item's base unit or one of its packing units",
-	"yield":     "the yield is 1 to 100 (%)",
-	"only":      "only: 外卖, 堂食 or nothing",
-	"same":      "the same stock item for the same spec as a row above",
-	"many":      "at most 40 rows for one item",
+	"item":            "no item of the store has this code or name",
+	"item_same":       "more than one item has this name: write its code",
+	"count":           "this item is sold by the piece: change it on the item first",
+	"kind":            "only goods, and the consumables of a service, take stock",
+	"stock":           "no stock item of this name",
+	"spec":            "the item offers no spec of this name",
+	"qty":             "how much is a number above 0",
+	"unit":            "the unit is the stock item's base unit or one of its packing units",
+	"yield":           "the yield is 1 to 100 (%)",
+	"only":            "only: 外卖, 堂食 or nothing",
+	"same":            "the same stock item for the same spec as a row above",
+	"stock_code":      "no stock item has this code",
+	"stock_code_name": "the stock item of this code has another name",
+	"many":            "at most 40 rows for one item",
 }
 
 func (r *RecipeSheetRow) fail(code string) {
@@ -108,7 +115,8 @@ func (a *App) RecipeSheetFile(ctx context.Context, branchID int64) ([]byte, erro
 	f := excelize.NewFile()
 	defer f.Close()
 	sheet := f.GetSheetName(0)
-	head := []any{"商品编号 Code", "商品 Item", "规格 Spec", "用料 Stock item", "用量 Qty", "单位 Unit", "出成率% Yield", "只在 Only"}
+	head := []any{"商品编号 Code", "商品 Item", "规格 Spec", "用料 Stock item", "用量 Qty", "单位 Unit", "出成率% Yield", "只在 Only",
+		"用料编号 Stock code"}
 	if err := f.SetSheetRow(sheet, "A1", &head); err != nil {
 		return nil, err
 	}
@@ -140,14 +148,14 @@ func (a *App) RecipeSheetFile(ctx context.Context, branchID int64) ([]byte, erro
 	}); err != nil {
 		return nil, err
 	}
-	if err := rowsEach(ctx, a.DB, `SELECT r.item_id, COALESCE(x.name, ''), s.name, r.qty, s.unit, r.yield_pct, r.channel
+	if err := rowsEach(ctx, a.DB, `SELECT r.item_id, COALESCE(x.name, ''), s.name, r.qty, s.unit, r.yield_pct, r.channel, s.code
 		FROM recipe_lines r JOIN menu_items i ON i.id = r.item_id JOIN stock_items s ON s.id = r.stock_item_id
 		LEFT JOIN option_template_items x ON x.id = r.spec_id
 		WHERE i.branch_id=$1 AND NOT i.archived ORDER BY r.item_id, r.sort, r.id`, []any{branchID}, func(r pgx.Rows) error {
 		var id, qty int64
-		var spec, stockName, unit, only string
+		var spec, stockName, unit, only, stockCode string
 		var yield *int
-		if err := r.Scan(&id, &spec, &stockName, &qty, &unit, &yield, &only); err != nil {
+		if err := r.Scan(&id, &spec, &stockName, &qty, &unit, &yield, &only, &stockCode); err != nil {
 			return err
 		}
 		it := idx[id]
@@ -158,7 +166,7 @@ func (a *App) RecipeSheetFile(ctx context.Context, branchID int64) ([]byte, erro
 		if yield != nil {
 			y = *yield
 		}
-		it.rows = append(it.rows, []any{it.code, it.name, spec, stockName, milliNumber(qty), unit, y, onlyWord[only]})
+		it.rows = append(it.rows, []any{it.code, it.name, spec, stockName, milliNumber(qty), unit, y, onlyWord[only], stockCode})
 		return nil
 	}); err != nil {
 		return nil, err
@@ -175,7 +183,7 @@ func (a *App) RecipeSheetFile(ctx context.Context, branchID int64) ([]byte, erro
 			}
 		}
 	}
-	_ = f.SetColWidth(sheet, "A", "H", 14)
+	_ = f.SetColWidth(sheet, "A", "I", 14)
 	_ = f.SetColWidth(sheet, "B", "B", 24)
 	_ = f.SetColWidth(sheet, "D", "D", 22)
 	var buf bytes.Buffer
@@ -219,7 +227,7 @@ func (a *App) ImportRecipeSheet(ctx context.Context, branchID int64, content []b
 	out := &RecipeSheet{Rows: make([]RecipeSheetRow, len(cells))}
 	for i, c := range cells {
 		out.Rows[i] = RecipeSheetRow{Row: lines[i], Code: cellOf(c, col, "code"), Item: cellOf(c, col, "item"), Spec: cellOf(c, col, "spec"),
-			Stock: cellOf(c, col, "stock"), Unit: cellOf(c, col, "unit"), Result: "ok"}
+			Stock: cellOf(c, col, "stock"), StockCode: cellOf(c, col, "stock_code"), Unit: cellOf(c, col, "unit"), Result: "ok"}
 	}
 	check := func(q Querier) ([]int64, error) {
 		return checkRecipeSheet(ctx, q, branchID, mid, out.Rows, cells, col)
@@ -312,16 +320,20 @@ func checkRecipeSheet(ctx context.Context, q Querier, branchID, merchantID int64
 		units map[string]int64
 	}
 	stocks := map[string]*stockItem{}
+	stockCodes := map[string]*stockItem{}
 	byID := map[int64]*stockItem{}
-	if err := rowsEach(ctx, q, `SELECT id, name, unit FROM stock_items WHERE merchant_id=$1 AND NOT archived ORDER BY for_item IS NULL AND for_hq_item IS NULL DESC, id`,
+	if err := rowsEach(ctx, q, `SELECT id, name, unit, code FROM stock_items WHERE merchant_id=$1 AND NOT archived ORDER BY for_item IS NULL AND for_hq_item IS NULL DESC, id`,
 		[]any{merchantID}, func(r pgx.Rows) error {
 			s := &stockItem{units: map[string]int64{}}
-			var name string
-			if err := r.Scan(&s.id, &name, &s.unit); err != nil {
+			var name, code string
+			if err := r.Scan(&s.id, &name, &s.unit, &code); err != nil {
 				return err
 			}
 			if k := invoiceKey(name); stocks[k] == nil {
 				stocks[k] = s
+			}
+			if code != "" {
+				stockCodes[strings.ToLower(code)] = s
 			}
 			byID[s.id] = s
 			return nil
@@ -393,7 +405,7 @@ func checkRecipeSheet(ctx context.Context, q Querier, branchID, merchantID int64
 		}
 		r.itemID = it.id
 		qtyCell := cellOf(c, col, "qty")
-		if r.Stock == "" && qtyCell == "" {
+		if r.Stock == "" && r.StockCode == "" && qtyCell == "" {
 			// listed with nothing: left as it is
 			r.Result = "skip"
 			continue
@@ -411,6 +423,19 @@ func checkRecipeSheet(ctx context.Context, q Querier, branchID, merchantID int64
 			continue
 		}
 		s := stocks[invoiceKey(r.Stock)]
+		if r.StockCode != "" {
+			// the code first; a name written as well is the same one's
+			byCode := stockCodes[strings.ToLower(r.StockCode)]
+			if byCode == nil {
+				r.fail("stock_code")
+				continue
+			}
+			if r.Stock != "" && s != byCode {
+				r.fail("stock_code_name")
+				continue
+			}
+			s = byCode
+		}
 		if s == nil {
 			r.fail("stock")
 			continue
