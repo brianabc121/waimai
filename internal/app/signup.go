@@ -993,6 +993,18 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 		if tag.RowsAffected() == 0 {
 			return errHireOnlyStore
 		}
+		// a parcel forwarder's store keeps its balances its own (WALLET_PARCEL)
+		if slices.Contains(clean, "parcel") {
+			var cur string
+			if err := tx.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&cur); err != nil {
+				return err
+			}
+			if _, chain, err := walletBook(ctx, tx, branchID, cur); err != nil {
+				return err
+			} else if chain {
+				return errWalletParcel
+			}
+		}
 		if err := askHome(ctx, tx, branchID, clean); err != nil {
 			return err
 		}

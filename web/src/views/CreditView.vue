@@ -13,6 +13,7 @@ import StoredPanel from './marketing/StoredPanel.vue'
 import WalletLedger from './WalletLedger.vue'
 import WalletDays from './WalletDays.vue'
 import '../walletLedger'
+import '../hqWallet'
 
 const data = ref<BranchCredit | null>(null)
 const error = ref('')
@@ -68,6 +69,7 @@ function alertText(a: CreditAlert) {
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="notice" class="banner ok" @click="notice = ''">{{ notice }}</div>
+    <div v-if="data?.chain" class="banner info" data-testid="credit-chain">{{ t('ls.wl.banner', { chain: data.chain.name, n: data.chain.stores }) }}</div>
 
     <div v-if="data" class="ox-stats">
       <div class="ox-stat"><span class="l">{{ t('sc.p.owed') }}</span><b class="v" data-testid="credit-owed">{{ money(data.owed, cur) }}</b>

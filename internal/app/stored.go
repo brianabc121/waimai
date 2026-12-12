@@ -74,9 +74,9 @@ func (a *App) StoredCountries(ctx context.Context) ([]StoredCountry, error) {
 			COALESCE((SELECT min(b.currency) FROM branches b WHERE upper(b.country_code) = c.country_code AND b.deleted_at IS NULL), ''),
 			(SELECT count(DISTINCT t.branch_id) FROM topups t JOIN branches b ON b.id = t.branch_id
 				WHERE upper(b.country_code) = c.country_code AND t.status = 'paid')::int,
-			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
+			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN branches b ON b.id = `+acctBranchSQL("w")+`
 				WHERE upper(b.country_code) = c.country_code AND w.kind = 'stored_principal'), 0),
-			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
+			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN branches b ON b.id = `+acctBranchSQL("w")+`
 				WHERE upper(b.country_code) = c.country_code AND w.kind = 'stored_bonus'), 0),
 			c.packs_enabled, c.cooling_days,
 			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
@@ -240,10 +240,10 @@ func (a *App) StoredOverview(ctx context.Context, branchID int64) (*StoredOvervi
 	}
 	month := `(j.created_at AT TIME ZONE b.timezone) >= date_trunc('month', now() AT TIME ZONE b.timezone)`
 	if err := a.DB.QueryRow(ctx, `SELECT b.stored_terms_at, b.topup_approve_over,
-			COALESCE((SELECT sum(balance) FROM wallet_accounts WHERE branch_id = b.id AND kind = 'stored_principal'), 0),
-			COALESCE((SELECT sum(balance) FROM wallet_accounts WHERE branch_id = b.id AND kind = 'stored_bonus'), 0),
-			(SELECT count(DISTINCT customer_id) FROM wallet_accounts WHERE branch_id = b.id
-				AND kind IN ('stored_principal', 'stored_bonus') AND balance > 0)::int,
+			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE `+inBook("w", "b.id")+` AND w.kind = 'stored_principal'), 0),
+			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE `+inBook("w", "b.id")+` AND w.kind = 'stored_bonus'), 0),
+			(SELECT count(DISTINCT w.customer_id) FROM wallet_accounts w WHERE `+inBook("w", "b.id")+`
+				AND w.kind IN ('stored_principal', 'stored_bonus') AND w.balance > 0)::int,
 			(SELECT count(DISTINCT t.customer_id) FROM topups t WHERE t.branch_id = b.id AND t.status = 'paid'
 				AND (t.paid_at AT TIME ZONE b.timezone) >= date_trunc('month', now() AT TIME ZONE b.timezone)
 				AND NOT EXISTS (SELECT 1 FROM topups e WHERE e.branch_id = b.id AND e.customer_id = t.customer_id
@@ -539,7 +539,7 @@ func customerBalance(ctx context.Context, q Querier, branchID, customerID int64,
 			COALESCE(sum(balance) FILTER (WHERE kind='stored_principal'), 0),
 			COALESCE(sum(balance) FILTER (WHERE kind='stored_bonus'), 0),
 			COALESCE(bool_or(frozen AND balance > 0), false)
-		FROM wallet_accounts WHERE branch_id=$1 AND customer_id=$2 AND currency=$3`, branchID, customerID, currency).
+		FROM wallet_accounts w WHERE `+inBook("w", "$1")+` AND customer_id=$2 AND currency=$3`, branchID, customerID, currency).
 		Scan(&s.Credit, &s.Principal, &s.Bonus, &s.Frozen)
 	s.Total = s.Credit + s.Principal + s.Bonus
 	return s, err
@@ -557,6 +557,9 @@ type StoredOffers struct {
 	Balance  *StoredBalance  `json:"balance"`
 	// Pending is the customer's top-up waiting at the counter, if any.
 	Pending *Topup `json:"pending"`
+	// Chain: what is topped up here is good at every store of the chain
+	// (CHAIN_DESIGN §9.2)
+	Chain *ChainWallet `json:"chain,omitempty"`
 }
 
 func (a *App) StoredOffers(ctx context.Context, slug string, customerID int64) (*StoredOffers, error) {
@@ -569,6 +572,9 @@ func (a *App) StoredOffers(ctx context.Context, slug string, customerID int64) (
 		return nil, err
 	}
 	out := &StoredOffers{Currency: b.Currency, Timezone: b.Timezone}
+	if out.Chain, err = chainWalletOf(ctx, a.DB, b.ID); err != nil {
+		return nil, err
+	}
 	if out.Enabled, _, err = storedRules(ctx, a.DB, b); err != nil {
 		return nil, err
 	}
@@ -725,9 +731,9 @@ func newTopup(ctx context.Context, tx pgx.Tx, b *Branch, brandID, customerID int
 	// a frozen store value, or a store whose balances are frozen for an
 	// account not opened yet, takes no top-up (J5; ConfirmTopup checks again)
 	var frozen bool
-	if err := tx.QueryRow(ctx, `SELECT CASE WHEN EXISTS (SELECT 1 FROM wallet_accounts w WHERE w.branch_id=$1 AND w.customer_id=$2
+	if err := tx.QueryRow(ctx, `SELECT CASE WHEN EXISTS (SELECT 1 FROM wallet_accounts w WHERE `+inBook("w", "$1")+` AND w.customer_id=$2
 			AND w.kind IN ('stored_principal', 'stored_bonus') AND w.currency=$3)
-		THEN EXISTS (SELECT 1 FROM wallet_accounts w WHERE w.branch_id=$1 AND w.customer_id=$2
+		THEN EXISTS (SELECT 1 FROM wallet_accounts w WHERE `+inBook("w", "$1")+` AND w.customer_id=$2
 			AND w.kind IN ('stored_principal', 'stored_bonus') AND w.currency=$3 AND w.frozen)
 		ELSE (SELECT credit_frozen FROM branches WHERE id=$1) END`, b.ID, customerID, b.Currency).Scan(&frozen); err != nil {
 		return nil, err
@@ -1184,12 +1190,16 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 			return err
 		}
 		amt, gift := fmtMoney(pay, currency), fmtMoney(bonus, currency)
+		args := map[string]string{"store": b.Name, "amount": amt, "bonus": gift}
+		body, bodyEn, err := walletNote(ctx, tx, branchID, "", args)
+		if err != nil {
+			return err
+		}
 		return tell(ctx, tx, custID, Message{Kind: "wallet",
 			Title:   fmt.Sprintf("%s 充值 %s 成功，赠送 %s", b.Name, amt, gift),
 			TitleEn: fmt.Sprintf("Topped up %s at %s, with %s free", amt, b.Name, gift),
-			Body:    "只能在本店使用。", BodyEn: "It can only be spent at this store.",
-			Link: fmt.Sprintf("/me/store-credit/%d", branchID), Key: "stored_topup",
-			Args: map[string]string{"store": b.Name, "amount": amt, "bonus": gift}})
+			Body:    body, BodyEn: bodyEn,
+			Link: fmt.Sprintf("/me/store-credit/%d", branchID), Key: "stored_topup", Args: args})
 	})
 	if err != nil {
 		return nil, err
@@ -1333,22 +1343,24 @@ func cashoutQuote(ctx context.Context, tx pgx.Tx, branchID, customerID int64, cu
 		return nil, ErrValidation("the reason is the customer's or the store's")
 	}
 	q := &CashoutQuote{CustomerID: customerID, Currency: currency, Reason: reason}
-	err := tx.QueryRow(ctx, `WITH last AS (SELECT COALESCE(max(j.id), 0) AS id FROM wallet_journals j
-			JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.kind = 'stored_cashout' AND w.branch_id = $1 AND w.customer_id = $2)
-		SELECT c.phone,
-			COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-				JOIN wallet_accounts w ON w.id = p.account_id, last
-				WHERE j.kind IN ('topup', 'topup_revoke') AND j.id > last.id AND w.kind = 'stored_principal'
-				AND w.branch_id = $1 AND w.customer_id = $2 AND w.currency = $3), 0),
-			COALESCE((SELECT sum(p.amount) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-				JOIN wallet_accounts w ON w.id = p.account_id, last
-				WHERE j.kind IN ('topup', 'topup_revoke') AND j.id > last.id AND w.kind = 'stored_bonus'
-				AND w.branch_id = $1 AND w.customer_id = $2 AND w.currency = $3), 0)
-		FROM customers c WHERE c.id = $2`, branchID, customerID, currency).Scan(&q.Phone, &q.ToppedUp, &q.BonusGiven)
+	err := tx.QueryRow(ctx, `SELECT phone FROM customers WHERE id=$1`, customerID).Scan(&q.Phone)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
+		return nil, err
+	}
+	// given since the last payback: the store's own book's, or the chain's
+	// shared wallet's with what each store had given before it (W14)
+	merchant, chain, err := walletBook(ctx, tx, branchID, currency)
+	if err != nil {
+		return nil, err
+	}
+	if chain {
+		q.BonusGiven, q.ToppedUp, err = chainGiven(ctx, tx, merchant, customerID, currency)
+	} else {
+		q.BonusGiven, q.ToppedUp, err = storeGiven(ctx, tx, branchID, customerID, currency, 0)
+	}
+	if err != nil {
 		return nil, err
 	}
 	bal, err := customerBalance(ctx, tx, branchID, customerID, currency)
@@ -1547,6 +1559,10 @@ type BranchStored struct {
 	MonthVoid     int64          `json:"month_void"` // bonus made void and bonus kept back
 	Holders       []StoredHolder `json:"holders"`
 	Entries       []StoredEntry  `json:"entries"`
+	// Chain: the store's customers' stored value is the chain's shared
+	// wallet: Principal, Bonus and Holders are every store's, Entries what
+	// was done here
+	Chain *ChainWallet `json:"chain,omitempty"`
 }
 
 const storedEntrySQL = `SELECT j.id, j.created_at, j.kind,
@@ -1581,9 +1597,12 @@ func (a *App) BranchStored(ctx context.Context, branchID, customerID int64) (*Br
 		return nil, err
 	}
 	out := &BranchStored{Currency: b.Currency}
+	if out.Chain, err = chainWalletOf(ctx, a.DB, b.ID); err != nil {
+		return nil, err
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT
-			COALESCE((SELECT sum(balance) FROM wallet_accounts WHERE branch_id = b.id AND kind = 'stored_principal'), 0),
-			COALESCE((SELECT sum(balance) FROM wallet_accounts WHERE branch_id = b.id AND kind = 'stored_bonus'), 0),
+			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE `+inBook("w", "b.id")+` AND w.kind = 'stored_principal'), 0),
+			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE `+inBook("w", "b.id")+` AND w.kind = 'stored_bonus'), 0),
 			(SELECT count(*) FROM stored_cashouts s WHERE s.branch_id = b.id
 				AND (s.created_at AT TIME ZONE b.timezone) >= date_trunc('month', now() AT TIME ZONE b.timezone))::int,
 			COALESCE((SELECT sum(s.paid_out) FROM stored_cashouts s WHERE s.branch_id = b.id
@@ -1599,7 +1618,7 @@ func (a *App) BranchStored(ctx context.Context, branchID, customerID int64) (*Br
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_bonus'), 0), bool_or(w.frozen),
 			(SELECT max(t.paid_at) FROM topups t WHERE t.branch_id = $1 AND t.customer_id = w.customer_id AND t.status = 'paid')
 		FROM wallet_accounts w JOIN customers c ON c.id = w.customer_id
-		WHERE w.branch_id = $1 AND w.kind IN ('stored_principal', 'stored_bonus') AND ($2 = 0 OR w.customer_id = $2)
+		WHERE `+inBook("w", "$1")+` AND w.kind IN ('stored_principal', 'stored_bonus') AND ($2 = 0 OR w.customer_id = $2)
 		GROUP BY w.customer_id, c.phone HAVING sum(w.balance) > 0 OR $2 <> 0
 		ORDER BY sum(w.balance) DESC LIMIT 500`, branchID, customerID)
 	if err != nil {
@@ -1617,7 +1636,10 @@ func (a *App) BranchStored(ctx context.Context, branchID, customerID int64) (*Br
 	if out.Holders == nil {
 		out.Holders = []StoredHolder{}
 	}
-	rows, err = a.DB.Query(ctx, storedEntrySQL+`w.branch_id = $1 AND ($2 = 0 OR w.customer_id = $2)
+	// what was done at the store; one customer's whole history in the
+	// wallet they hold it in (the chain's shared one is every store's)
+	rows, err = a.DB.Query(ctx, storedEntrySQL+`CASE WHEN $2 = 0 THEN j.branch_id = $1 AND j.kind NOT IN ('merge_out', 'merge_in')
+			ELSE w.customer_id = $2 AND `+curBook("w", "$1")+` END
 		GROUP BY j.id, o.public_no ORDER BY j.id DESC LIMIT 300`, branchID, customerID)
 	if err != nil {
 		return nil, err
@@ -1628,7 +1650,7 @@ func (a *App) BranchStored(ctx context.Context, branchID, customerID int64) (*Br
 
 // MyStoredEntries is how the customer's stored value at a store changed.
 func (a *App) MyStoredEntries(ctx context.Context, customerID, branchID int64) ([]StoredEntry, error) {
-	rows, err := a.DB.Query(ctx, storedEntrySQL+`w.customer_id = $1 AND w.branch_id = $2
+	rows, err := a.DB.Query(ctx, storedEntrySQL+`w.customer_id = $1 AND `+curBook("w", "$2")+`
 		GROUP BY j.id, o.public_no ORDER BY j.id DESC LIMIT 200`, customerID, branchID)
 	if err != nil {
 		return nil, err
@@ -1670,7 +1692,7 @@ func (a *App) AdminStoredBranches(ctx context.Context) ([]AdminStoredBranch, err
 			b.deleted_at IS NOT NULL OR EXISTS (SELECT 1 FROM merchants m WHERE m.id = b.merchant_id AND (m.deleted_at IS NOT NULL OR m.status = 'suspended')),
 			COALESCE(sum(w.balance), 0) > 100 * COALESCE((SELECT NULLIF(cap, 0) FROM stored_countries WHERE country_code = upper(b.country_code)), 0)
 				AND EXISTS (SELECT 1 FROM stored_countries WHERE country_code = upper(b.country_code) AND cap > 0)
-		FROM branches b JOIN wallet_accounts w ON w.branch_id = b.id AND w.kind IN ('stored_principal', 'stored_bonus')
+		FROM branches b JOIN wallet_accounts w ON b.id = `+acctBranchSQL("w")+` AND w.kind IN ('stored_principal', 'stored_bonus')
 		GROUP BY b.id ORDER BY COALESCE(sum(w.balance), 0) DESC LIMIT 500`)
 	if err != nil {
 		return nil, err

@@ -482,8 +482,8 @@ func packCapOK(ctx context.Context, tx pgx.Tx, b *Branch, customerID, more, cap 
 		return nil
 	}
 	var holds int64
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(balance), 0) FROM wallet_accounts WHERE branch_id=$1 AND customer_id=$2
-		AND currency=$3 AND kind IN ('stored_principal', 'stored_bonus', 'pack_principal')`, b.ID, customerID, b.Currency).
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0) FROM wallet_accounts w WHERE `+inBook("w", "$1")+`
+		AND w.customer_id=$2 AND w.currency=$3 AND w.kind IN ('stored_principal', 'stored_bonus', 'pack_principal')`, b.ID, customerID, b.Currency).
 		Scan(&holds); err != nil {
 		return err
 	}

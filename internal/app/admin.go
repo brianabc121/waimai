@@ -742,8 +742,8 @@ func (a *App) DeleteMerchant(ctx context.Context, actor AdminActor, id int64, co
 			return errOrdersInProgress
 		}
 		var owed int64
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0) FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
-			WHERE b.merchant_id=$1 AND w.kind='store_credit'`, id).Scan(&owed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0) FROM wallet_accounts w LEFT JOIN branches b ON b.id = w.branch_id
+			WHERE (b.merchant_id=$1 OR w.merchant_id=$1) AND w.kind='store_credit'`, id).Scan(&owed); err != nil {
 			return err
 		}
 		if owed > 0 {

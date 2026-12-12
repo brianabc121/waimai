@@ -179,6 +179,8 @@ await cust.locator(`${tid("cart-total")}:has-text("800")`).waitFor({ state: "att
 await cust.locator(tid('outlet-switch-open')).click()
 const sheet = cust.locator(tid('outlet-switch'))
 await sheet.waitFor()
+// the outlets come after the sheet opens: wait for them before counting
+await sheet.locator(tid('outlet-option')).first().waitFor()
 expect(await sheet.locator(tid('outlet-option')).count(), 1, 'one other outlet near (宿务 too far)')
 await sheet.locator(`${tid('outlet-option')}[data-slug="${slugS}"]`).click()
 await sheet.locator(tid('outlet-line')).nth(4).waitFor()
