@@ -11,7 +11,7 @@ import { t } from '../../i18n'
 import { MILLI, qtyNum, reasonName, stockError, toMilli, type StockItem, type StockOverview, type WasteReason } from '../../stock'
 import { supplierName, type Supplier } from '../../stockBuy'
 import type { StockStore } from '../../stockTransfer'
-import { fillUp, hasPar, howFor, parOf, TPL_KINDS, tplKindName, type StockTemplate, type TplHow, type TplKind } from '../../stockTemplates'
+import { fillUp, hasPar, howFor, parOf, TPL_KINDS, tplKindName, type StockTemplate, type TemplateHQ, type TplHow, type TplKind } from '../../stockTemplates'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import { useGridTools } from '../../stockGridTools'
 import StockGrid from './StockGrid.vue'
@@ -20,8 +20,10 @@ import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
 import '../../stockGridMore'
 
-// seed: a new template filled in to start with (存成模板？ of a document written again and again)
+// seed: a new template filled in to start with (存成模板？ of a document written again and again);
+// hqInfo: what a head office's template can be for, to who keeps them (§13.7); branch: this store
 const props = defineProps<{ base: string; cur: string; overview: StockOverview; template: StockTemplate | null; kind?: TplKind; seed?: StockTemplate | null
+  hqInfo?: TemplateHQ | null; branch?: number
   suppliers: Supplier[]; stores: StockStore[]; reasons: WasteReason[]; kinds: TplKind[] }>()
 const emit = defineEmits<{ close: []; saved: [StockTemplate] }>()
 
@@ -33,6 +35,8 @@ const f = reactive({
   kind: (src?.kind ?? props.kind ?? props.kinds[0] ?? 'order') as TplKind,
   name: src?.name ?? '', supplier_id: src?.supplier_id ?? 0, supplier_name: src?.supplier_name && !src.supplier_id ? src.supplier_name : '',
   other_branch: src?.other_branch ?? 0, reason_id: src?.reason_id ?? 0, remind: !!src?.remind,
+  // the head office's: for every store, or these groups and stores
+  hq: !!x?.hq, all: x?.scope?.all ?? true, groups: [...(x?.scope?.groups ?? [])] as number[], branches: [...(x?.scope?.branches ?? [])] as number[],
   lines: src?.lines.length ? src.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, how: l.how,
     qty: l.unit_qty != null ? qtyNum(l.unit_qty) : '', off: l.off } as Line)) : [blank()],
 })
@@ -67,7 +71,13 @@ const today = (l: Line) => {
   const n = fillUp(itemOf(l.stock_item_id), factorOf(l))
   return n == null ? '' : `${qtyNum(n)} ${unitName(l)}`
 }
-const parBad = (l: Line) => l.how === 'par' && ownLevel.value && !!l.stock_item_id && !hasPar(itemOf(l.stock_item_id))
+// a head office's is filled up to each store's own level: none here is no fault
+const parBad = (l: Line) => !f.hq && l.how === 'par' && ownLevel.value && !!l.stock_item_id && !hasPar(itemOf(l.stock_item_id))
+// 用于: who keeps the head office's templates chooses, when making one
+const canHQ = computed(() => !!props.hqInfo && (!x || !!x.hq))
+const otherStores = computed(() => f.hq && props.hqInfo ? props.hqInfo.stores.map(s => ({ id: s.id, name: s.name, enabled: true }))
+  : props.stores)
+function toggleIn(list: number[], id: number) { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); else list.push(id) }
 
 const cols = computed<GridCol[]>(() => {
   const list: GridCol[] = [
@@ -121,6 +131,7 @@ async function save() {
   const lines = f.lines.filter(l => l.stock_item_id && !l.off)
   const target = f.kind === 'order' ? !!f.supplier_id : f.kind === 'request' || f.kind === 'transfer' ? !!f.other_branch : true
   if (!f.name.trim() || !lines.length || !target) { error.value = t('kc.tp.need'); return }
+  if (f.hq && !f.all && !f.groups.length && !f.branches.length) { error.value = t('kc.tp.hq.pick'); return }
   const noQty = lines.find(l => l.how === 'fixed' && !(toMilli(l.qty) > 0))
   if (noQty) {
     const i = f.lines.indexOf(noQty)
@@ -131,7 +142,8 @@ async function save() {
   error.value = ''; busy.value = true
   const body = {
     kind: f.kind, name: f.name.trim(), supplier_id: f.supplier_id || null, supplier_name: f.supplier_id ? '' : f.supplier_name.trim(),
-    other_branch: f.other_branch || null, reason_id: f.reason_id || null, remind: f.kind === 'order' ? f.remind : null,
+    other_branch: f.other_branch || null, reason_id: f.reason_id || null, remind: f.kind === 'order' && !f.hq ? f.remind : null,
+    hq: f.hq ? { all: f.all, groups: f.all ? [] : f.groups, branches: f.all ? [] : f.branches } : null,
     lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, how: l.how, unit_qty: l.how === 'fixed' ? toMilli(l.qty) : null })),
   }
   try {
@@ -177,17 +189,33 @@ const title = computed(() => x ? t('kc.tp.edit') : t('kc.tp.new'))
       <label v-if="!x" class="field"><span>{{ t('kc.tp.kind') }}</span>
         <select v-model="f.kind" data-testid="tpl-kind"><option v-for="k in kinds" :key="k" :value="k">{{ tplKindName(k) }}</option></select></label>
       <label class="field"><span>{{ t('kc.tp.name') }}</span><input v-model="f.name" maxlength="40" :placeholder="t('kc.tp.name_ph')" data-testid="tpl-name" /></label>
+      <div v-if="canHQ" class="field wide2 hqfor" data-testid="tpl-for-box"><span>{{ t('kc.tp.hq.for') }}</span>
+        <div class="row gap wrap">
+          <select v-if="!x" v-model="f.hq" data-testid="tpl-for"><option :value="false">{{ t('kc.tp.hq.own') }}</option><option :value="true">{{ t('kc.tp.hq.hq') }}</option></select>
+          <b v-else>{{ t('kc.tp.hq.hq') }}</b>
+          <template v-if="f.hq">
+            <label class="row gap small"><input v-model="f.all" type="checkbox" data-testid="tpl-scope-all" /> {{ t('kc.tp.hq.all') }}</label>
+            <template v-if="!f.all">
+              <label v-for="g in hqInfo?.groups ?? []" :key="'g' + g.id" class="chip" data-testid="tpl-scope-group" :data-name="g.name">
+                <input type="checkbox" :checked="f.groups.includes(g.id)" @change="toggleIn(f.groups, g.id)" /> {{ g.name }}</label>
+              <label v-for="st in hqInfo?.stores ?? []" :key="'s' + st.id" class="chip" data-testid="tpl-scope-store" :data-name="st.name">
+                <input type="checkbox" :checked="f.branches.includes(st.id)" @change="toggleIn(f.branches, st.id)" /> {{ st.name }}</label>
+            </template>
+          </template>
+        </div>
+        <small v-if="f.hq" class="muted">{{ t('kc.tp.hq.hint') }}<template v-if="f.kind === 'order'"> {{ t('kc.tp.hq.no_remind') }}</template></small>
+      </div>
       <label v-if="f.kind === 'order' || f.kind === 'receive'" class="field"><span>{{ t('kc.tp.for_sup') }}</span>
         <select v-model="f.supplier_id" data-testid="tpl-supplier">
           <option :value="0" :disabled="f.kind === 'order'">{{ f.kind === 'order' ? t('kc.b.r.pick') : t('kc.b.r.other') }}</option>
           <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option></select></label>
-      <label v-if="f.kind === 'order'" class="field remind wide2" :title="t('kc.tp.remind_hint')"><span>{{ t('kc.tp.remind') }}</span>
+      <label v-if="f.kind === 'order' && !f.hq" class="field remind wide2" :title="t('kc.tp.remind_hint')"><span>{{ t('kc.tp.remind') }}</span>
         <span class="row gap small"><input v-model="f.remind" type="checkbox" data-testid="tpl-remind" /> {{ t('kc.tp.remind_hint') }}</span></label>
       <label v-if="f.kind === 'receive' && !f.supplier_id" class="field"><span>{{ t('kc.tp.for_name') }}</span>
         <input v-model="f.supplier_name" maxlength="60" data-testid="tpl-supplier-name" /></label>
       <label v-if="f.kind === 'request' || f.kind === 'transfer'" class="field"><span>{{ t('kc.tp.for_store') }}</span>
         <select v-model="f.other_branch" data-testid="tpl-store"><option :value="0" disabled>{{ t('kc.tf.form.pick') }}</option>
-          <option v-for="s in stores" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.name }}</option></select></label>
+          <option v-for="s in otherStores" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.name }}</option></select></label>
       <label v-if="f.kind === 'waste'" class="field"><span>{{ t('kc.tp.for_reason') }}</span>
         <select v-model="f.reason_id" data-testid="tpl-reason"><option :value="0">{{ t('kc.tp.no_reason') }}</option>
           <option v-for="r in reasons" :key="r.id" :value="r.id">{{ reasonName(r) }}</option></select></label>
@@ -219,17 +247,33 @@ const title = computed(() => x ? t('kc.tp.edit') : t('kc.tp.new'))
           <label v-if="!x" class="field"><span>{{ t('kc.tp.kind') }}</span>
             <select v-model="f.kind" data-testid="tpl-kind"><option v-for="k in kinds" :key="k" :value="k">{{ tplKindName(k) }}</option></select></label>
           <label class="field"><span>{{ t('kc.tp.name') }}</span><input v-model="f.name" maxlength="40" :placeholder="t('kc.tp.name_ph')" data-testid="tpl-name" /></label>
+          <div v-if="canHQ" class="field wide2 hqfor" data-testid="tpl-for-box"><span>{{ t('kc.tp.hq.for') }}</span>
+            <div class="row gap wrap">
+              <select v-if="!x" v-model="f.hq" data-testid="tpl-for"><option :value="false">{{ t('kc.tp.hq.own') }}</option><option :value="true">{{ t('kc.tp.hq.hq') }}</option></select>
+              <b v-else>{{ t('kc.tp.hq.hq') }}</b>
+              <template v-if="f.hq">
+                <label class="row gap small"><input v-model="f.all" type="checkbox" data-testid="tpl-scope-all" /> {{ t('kc.tp.hq.all') }}</label>
+                <template v-if="!f.all">
+                  <label v-for="g in hqInfo?.groups ?? []" :key="'g' + g.id" class="chip" data-testid="tpl-scope-group" :data-name="g.name">
+                    <input type="checkbox" :checked="f.groups.includes(g.id)" @change="toggleIn(f.groups, g.id)" /> {{ g.name }}</label>
+                  <label v-for="st in hqInfo?.stores ?? []" :key="'s' + st.id" class="chip" data-testid="tpl-scope-store" :data-name="st.name">
+                    <input type="checkbox" :checked="f.branches.includes(st.id)" @change="toggleIn(f.branches, st.id)" /> {{ st.name }}</label>
+                </template>
+              </template>
+            </div>
+            <small v-if="f.hq" class="muted">{{ t('kc.tp.hq.hint') }}<template v-if="f.kind === 'order'"> {{ t('kc.tp.hq.no_remind') }}</template></small>
+          </div>
           <label v-if="f.kind === 'order' || f.kind === 'receive'" class="field"><span>{{ t('kc.tp.for_sup') }}</span>
             <select v-model="f.supplier_id" data-testid="tpl-supplier">
               <option :value="0" :disabled="f.kind === 'order'">{{ f.kind === 'order' ? t('kc.b.r.pick') : t('kc.b.r.other') }}</option>
               <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option></select></label>
-          <label v-if="f.kind === 'order'" class="field remind wide2" :title="t('kc.tp.remind_hint')"><span>{{ t('kc.tp.remind') }}</span>
+          <label v-if="f.kind === 'order' && !f.hq" class="field remind wide2" :title="t('kc.tp.remind_hint')"><span>{{ t('kc.tp.remind') }}</span>
             <span class="row gap small"><input v-model="f.remind" type="checkbox" data-testid="tpl-remind" /> {{ t('kc.tp.remind_hint') }}</span></label>
           <label v-if="f.kind === 'receive' && !f.supplier_id" class="field"><span>{{ t('kc.tp.for_name') }}</span>
             <input v-model="f.supplier_name" maxlength="60" data-testid="tpl-supplier-name" /></label>
           <label v-if="f.kind === 'request' || f.kind === 'transfer'" class="field"><span>{{ t('kc.tp.for_store') }}</span>
             <select v-model="f.other_branch" data-testid="tpl-store"><option :value="0" disabled>{{ t('kc.tf.form.pick') }}</option>
-              <option v-for="s in stores" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.name }}</option></select></label>
+              <option v-for="s in otherStores" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.name }}</option></select></label>
           <label v-if="f.kind === 'waste'" class="field"><span>{{ t('kc.tp.for_reason') }}</span>
             <select v-model="f.reason_id" data-testid="tpl-reason"><option :value="0">{{ t('kc.tp.no_reason') }}</option>
               <option v-for="r in reasons" :key="r.id" :value="r.id">{{ reasonName(r) }}</option></select></label>
@@ -270,6 +314,9 @@ const title = computed(() => x ? t('kc.tp.edit') : t('kc.tp.new'))
 .tline .acts { display: flex; gap: 4px; }
 .add { justify-self: start; }
 .sheet.wide { max-width: 760px; }
+.grid2 .wide2 { grid-column: 1 / -1; }
+.hqfor .chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 8px; border: 1px solid var(--line, #ddd); border-radius: 12px; font-size: 13px; cursor: pointer; }
+.hqfor .wrap { flex-wrap: wrap; align-items: center; }
 @media (max-width: 640px) {
   .grid2 { grid-template-columns: 1fr; }
   .tline { grid-template-columns: 1fr 1fr; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }

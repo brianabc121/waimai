@@ -24,7 +24,14 @@ export interface StockTemplate {
   uses: number; used_at: string | null; updated_at: string; lines: TplLine[]
   // 到订货日提醒 (an order template's, §13.6)
   remind?: boolean
+  // the head office's (总部模板, §13.7): the stores it is for; here: this
+  // store has it; edit: u may change it
+  hq?: boolean; scope?: TemplateScope; here?: boolean; edit?: boolean
 }
+export interface TemplateScope { all: boolean; groups: number[]; branches: number[] }
+export interface TplPlace { id: number; name: string }
+// what a head office's template can be for, to who keeps them (the boss, its administrators)
+export interface TemplateHQ { stores: TplPlace[]; groups: TplPlace[] }
 export interface FillLine { stock_item_id: number; unit_id: number | null; how: TplHow; unit_qty: number | null; off?: boolean }
 export interface TemplateFill {
   template_id: number | null; kind: TplKind; supplier_id: number | null; supplier_name: string
@@ -243,6 +250,22 @@ extend({
   'kc.tp.cp.blank': ['已复制到 {name}，其中 {n} 行那家店没设标准量，改成空着', 'Copied to {name}; {n} lines left blank (no usual level there)'],
   'kc.tp.cp.failed': ['{name} 没复制：{why}', '{name} not copied: {why}'],
   'kc.tp.cp.why': ['那家店用不了这张模板', 'that store cannot use it'],
+  // 总部模板 (§13.7)
+  'kc.tp.hq.pill': ['总部', 'Head office'],
+  'kc.tp.hq.for': ['用于', 'For'],
+  'kc.tp.hq.own': ['本店', 'This store'],
+  'kc.tp.hq.hq': ['总部模板（几家店一起用）', 'Head office template (several stores)'],
+  'kc.tp.hq.hint': ['总部模板各店只能用，只有老板和总部管理员能改；改了以后各店下次打开就是新的。“补到标准量”按每家店自己的标准量算，没设的那家空着', 'The stores use it as it is; only the boss and head office administrators change it, and the stores open the new one next time. “Up to usual level” uses each store’s own level (blank where it has none)'],
+  'kc.tp.hq.all': ['所有门店', 'Every store'],
+  'kc.tp.hq.groups': ['门店组', 'Store groups'],
+  'kc.tp.hq.stores': ['门店', 'Stores'],
+  'kc.tp.hq.pick': ['选总部模板用于哪些门店或门店组', 'Choose the stores or groups the template is for'],
+  'kc.tp.hq.not_here': ['不用于本店', 'Not for this store'],
+  'kc.tp.hq.own_copy': ['复制一份', 'Make a copy'],
+  'kc.tp.hq.own_copy_hint': ['复制成本店自己的模板，可以改；本店以后用自己这份，总部改了不跟着变', 'Copy it as this store’s own to change it; the store uses its own from then on, and the head office’s changes no longer reach it'],
+  'kc.tp.hq.copied': ['复制好了，本店以后用自己这份，可以改', 'Copied: this store uses its own from now on, and can change it'],
+  'kc.tp.hq.no_remind': ['总部模板不能开“到订货日提醒”，复制一份到本店再开', 'A head office template does not remind: copy it to the store to turn that on'],
+  'kc.err.HQ_STOCK_TEMPLATE': ['总部模板只有老板和总部管理员能改，要改点“复制一份”', 'Only the boss and head office administrators change a head office template: make a copy to change it'],
   'kc.err.TEMPLATE_EXISTS': ['已经有同名的模板', 'There is a template by that name already'],
   'kc.err.TEMPLATE_PAR': ['这样库存品还没设标准量：先设标准量，或者改成固定数', 'This stock item has no usual level: set one, or use a fixed number'],
 })

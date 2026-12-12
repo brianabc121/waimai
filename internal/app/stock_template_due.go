@@ -141,7 +141,7 @@ func (a *App) orderDueDraft(ctx context.Context, d orderDue, on string, cutoff t
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	t, err := stockTemplate(ctx, a.DB, nil, d.branch, d.tpl)
+	t, err := stockTemplate(ctx, a.DB, nil, d.branch, d.tpl, false)
 	if err != nil {
 		return false, err
 	}

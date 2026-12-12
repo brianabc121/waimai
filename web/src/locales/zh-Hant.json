@@ -15556,5 +15556,20 @@
 "kc.tp.cp.blank":"已複製到 {name}，其中 {n} 行那家店沒設標準量，改成空著",
 "kc.tp.cp.failed":"{name} 沒複製：{why}",
 "kc.tp.cp.why":"那家店用不了這張模板",
-"kc.err.TEMPLATE_EXISTS":"已經有同名的模板"
+"kc.err.TEMPLATE_EXISTS":"已經有同名的模板",
+"kc.tp.hq.pill":"總部",
+"kc.tp.hq.for":"用於",
+"kc.tp.hq.own":"本店",
+"kc.tp.hq.hq":"總部模板（幾家店一起用）",
+"kc.tp.hq.hint":"總部模板各店只能用，只有老闆和總部管理員能改；改了以後各店下次開啟就是新的。“補到標準量”按每家店自己的標準量算，沒設的那家空著",
+"kc.tp.hq.all":"所有門店",
+"kc.tp.hq.groups":"門店組",
+"kc.tp.hq.stores":"門店",
+"kc.tp.hq.pick":"選總部模板用於哪些門店或門店組",
+"kc.tp.hq.not_here":"不用於本店",
+"kc.tp.hq.own_copy":"複製一份",
+"kc.tp.hq.own_copy_hint":"複製成本店自己的模板，可以改；本店以後用自己這份，總部改了不跟著變",
+"kc.tp.hq.copied":"複製好了，本店以後用自己這份，可以改",
+"kc.tp.hq.no_remind":"總部模板不能開“到訂貨日提醒”，複製一份到本店再開",
+"kc.err.HQ_STOCK_TEMPLATE":"總部模板只有老闆和總部管理員能改，要改點“複製一份”"
 }

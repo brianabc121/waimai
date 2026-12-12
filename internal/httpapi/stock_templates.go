@@ -33,9 +33,18 @@ func (s *Server) stockTemplateRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.GET(w+"/stock/last", s.workStock(s.lastStockDoc))
 }
 
+// ?kind=; ?manage=1 (库存 → 模板): the head office's templates all, to
+// who keeps them, with the stores and groups they can be for
 func (s *Server) stockTemplates(c *gin.Context, bid int64) {
-	v, err := s.App.StockTemplates(c, currentUser(c), bid, c.Query("kind"))
-	reply(c, gin.H{"templates": v}, err)
+	u := currentUser(c)
+	manage := c.Query("manage") == "1"
+	v, err := s.App.StockTemplates(c, u, bid, c.Query("kind"), manage)
+	if err != nil || !manage {
+		reply(c, gin.H{"templates": v}, err)
+		return
+	}
+	hq, err := s.App.TemplateHQOf(c, u, bid)
+	reply(c, gin.H{"templates": v, "hq": hq}, err)
 }
 
 func (s *Server) saveStockTemplate(c *gin.Context, bid int64) {

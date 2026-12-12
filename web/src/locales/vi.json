@@ -15556,5 +15556,20 @@
  "kc.tp.cp.blank": "Đã sao chép sang {name}; {n} dòng cửa hàng đó chưa đặt mức thường nên để trống",
  "kc.tp.cp.failed": "{name} chưa sao chép: {why}",
  "kc.tp.cp.why": "cửa hàng đó không dùng được mẫu này",
- "kc.err.TEMPLATE_EXISTS": "Đã có mẫu cùng tên"
+ "kc.err.TEMPLATE_EXISTS": "Đã có mẫu cùng tên",
+ "kc.tp.hq.pill": "Trụ sở",
+ "kc.tp.hq.for": "Dùng cho",
+ "kc.tp.hq.own": "Cửa hàng này",
+ "kc.tp.hq.hq": "Mẫu của trụ sở (nhiều cửa hàng cùng dùng)",
+ "kc.tp.hq.hint": "Các cửa hàng chỉ dùng; chỉ chủ chuỗi và quản trị trụ sở được sửa, sửa xong lần sau các cửa hàng mở ra là bản mới. “Bù đến mức thường” theo mức của từng cửa hàng, nơi chưa đặt thì để trống",
+ "kc.tp.hq.all": "Mọi cửa hàng",
+ "kc.tp.hq.groups": "Nhóm cửa hàng",
+ "kc.tp.hq.stores": "Cửa hàng",
+ "kc.tp.hq.pick": "Chọn cửa hàng hoặc nhóm cửa hàng dùng mẫu này",
+ "kc.tp.hq.not_here": "Không dùng cho cửa hàng này",
+ "kc.tp.hq.own_copy": "Tạo bản sao",
+ "kc.tp.hq.own_copy_hint": "Sao chép thành mẫu riêng của cửa hàng để sửa; từ đó cửa hàng dùng bản của mình, trụ sở sửa cũng không thay đổi theo",
+ "kc.tp.hq.copied": "Đã sao chép: từ giờ cửa hàng dùng bản của mình và có thể sửa",
+ "kc.tp.hq.no_remind": "Mẫu của trụ sở không bật được “Nhắc ngày đặt hàng”: sao chép về cửa hàng rồi bật",
+ "kc.err.HQ_STOCK_TEMPLATE": "Chỉ chủ chuỗi và quản trị trụ sở được sửa mẫu của trụ sở; muốn sửa hãy bấm “Tạo bản sao”"
 }

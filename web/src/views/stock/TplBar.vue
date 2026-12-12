@@ -8,6 +8,7 @@ import { get } from '../../api'
 import { t } from '../../i18n'
 import { stockError } from '../../stock'
 import { type StockTemplate, type TemplateFill, type TplKind } from '../../stockTemplates'
+import '../../stockTemplates'
 
 // last: what 照上次 asks for (the supplier, its name, the other store) as a query;
 // start: a template to fill at once (a checklist item's, §13.6)
@@ -43,7 +44,7 @@ async function useLast() {
   <div class="tplbar" data-testid="tpl-bar" :data-kind="kind">
     <b class="lbl">{{ t('kc.tp.use') }}</b>
     <button v-for="x in shown" :key="x.id" type="button" class="btn small tpl" :disabled="busy" data-testid="tpl-use" :data-name="x.name"
-      @click="use(x)">{{ x.name }} <small class="muted">{{ t('kc.tp.lines', { n: x.lines.filter(l => !l.off).length }) }}</small></button>
+      @click="use(x)"><span v-if="x.hq" class="hqm" data-testid="tpl-use-hq">{{ t('kc.tp.hq.pill') }}</span>{{ x.name }} <small class="muted">{{ t('kc.tp.lines', { n: x.lines.filter(l => !l.off).length }) }}</small></button>
     <button v-if="list.length > 4 && !all" type="button" class="btn small" data-testid="tpl-all" @click="all = true">{{ t('kc.tp.all', { n: list.length }) }}</button>
     <small v-if="!list.length" class="muted" data-testid="tpl-none">{{ t('kc.tp.none') }}</small>
     <span class="sep" />
@@ -54,6 +55,7 @@ async function useLast() {
 </template>
 
 <style scoped>
+.hqm { margin-inline-end: 4px; padding: 0 5px; border-radius: 4px; font-size: 11px; background: #1f2937; color: #f5d27a; }
 .tplbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; background: #fbfaf5; }
 .lbl { font-size: 13px; margin-right: 4px; }
 .tpl { font-weight: 600; }

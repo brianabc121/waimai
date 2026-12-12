@@ -95,8 +95,8 @@ func (a *App) TemplateSuggestions(ctx context.Context, u *User, branchID int64, 
 	}
 	// the templates there are, and what was turned down
 	have := map[string]bool{}
-	if err := rowsEach(ctx, a.DB, `SELECT kind, supplier_id, supplier_name, other_branch, reason_id FROM stock_templates
-		WHERE branch_id=$1 AND NOT archived`, []any{branchID}, func(r pgx.Rows) error {
+	if err := rowsEach(ctx, a.DB, `SELECT t.kind, t.supplier_id, t.supplier_name, t.other_branch, t.reason_id FROM stock_templates t
+		WHERE NOT t.archived AND `+tplAt("$1", false), []any{branchID}, func(r pgx.Rows) error {
 		var kind, name string
 		var sup, other, reason *int64
 		if err := r.Scan(&kind, &sup, &name, &other, &reason); err != nil {
@@ -293,7 +293,7 @@ func (a *App) CopyStockTemplate(ctx context.Context, u *User, branchID, id int64
 	if len(to) == 0 || len(to) > 200 {
 		return nil, ErrValidation("choose the stores")
 	}
-	t, err := stockTemplate(ctx, a.DB, u, branchID, id)
+	t, err := stockTemplate(ctx, a.DB, u, branchID, id, true)
 	if err != nil {
 		return nil, err
 	}
@@ -305,13 +305,21 @@ func (a *App) CopyStockTemplate(ctx context.Context, u *User, branchID, id int64
 		return nil, err
 	}
 	names := map[int64]string{}
+	// a head office's template is copied to the store itself too (复制一份)
+	if t.HQ {
+		var name string
+		if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&name); err != nil {
+			return nil, err
+		}
+		names[branchID] = name
+	}
 	for _, s := range stores {
 		names[s.ID] = s.Name
 	}
 	out := []TemplateCopy{}
 	seen := map[int64]bool{}
 	for _, b := range to {
-		if b == branchID || seen[b] {
+		if b == branchID && !t.HQ || seen[b] {
 			continue
 		}
 		seen[b] = true

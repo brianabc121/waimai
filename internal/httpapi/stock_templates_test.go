@@ -69,6 +69,10 @@ func TestStockTemplatesOverHTTP(t *testing.T) {
 		t.Fatalf("suggestions %v", s)
 	}
 	kitchen.want(403, "FORBIDDEN", "GET", base+"/stock/template-suggestions", nil)
+	// a merchant of one store has no head office's templates to keep
+	if m := owner.want(200, "", "GET", base+"/stock/templates?manage=1", nil); m["hq"] != nil {
+		t.Fatalf("the head office's at one store %v", m["hq"])
+	}
 	owner.want(200, "", "POST", base+"/stock/template-suggestions/dismiss", map[string]any{"kind": "receive", "target": "n:" + market})
 	owner.want(422, "VALIDATION", "POST", base+"/stock/template-suggestions/dismiss", map[string]any{"kind": "count", "target": "x"})
 	owner.want(422, "VALIDATION", "POST", fmt.Sprintf("%s/stock/templates/%v/copy", base, tpl["id"]), map[string]any{"branches": []int64{}})

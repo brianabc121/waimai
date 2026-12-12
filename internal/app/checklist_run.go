@@ -688,7 +688,7 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			CASE WHEN m.method = 'count' AND COALESCE(i.count_sheet, '') <> '' THEN (SELECT cs.id FROM count_sheets cs
 				WHERE cs.branch_id = r.branch_id AND cs.name = i.count_sheet AND NOT cs.archived ORDER BY cs.id LIMIT 1) END,
 			m.stock_doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0), COALESCE(i.tpl_kind, ''), COALESCE(i.tpl_name, ''),
-			CASE WHEN m.method = 'template' THEN (SELECT t.id FROM stock_templates t WHERE t.branch_id = r.branch_id
+			CASE WHEN m.method = 'template' THEN (SELECT t.id FROM stock_templates t WHERE `+tplAt("r.branch_id", true)+`
 				AND t.kind = i.tpl_kind AND t.name = i.tpl_name AND NOT t.archived ORDER BY t.used_at DESC NULLS LAST, t.id LIMIT 1) END
 		FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id LEFT JOIN checklist_items i ON i.id = m.item_id
 			LEFT JOIN users u ON u.id = m.done_by LEFT JOIN users v ON v.id = m.review_by LEFT JOIN stock_docs d ON d.id = m.stock_doc_id

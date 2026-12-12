@@ -13,7 +13,7 @@ import { can } from '../../session'
 import { reasonName, stockError, type CountSheet, type StockOverview, type WasteReason } from '../../stock'
 import type { Supplier } from '../../stockBuy'
 import type { StockStore, TransferList } from '../../stockTransfer'
-import { TPL_KINDS, tplKindName, type StockTemplate, type TemplateCopy, type TemplateSuggestion, type TplHow, type TplKind } from '../../stockTemplates'
+import { TPL_KINDS, tplKindName, type StockTemplate, type TemplateCopy, type TemplateHQ, type TemplateSuggestion, type TplHow, type TplKind } from '../../stockTemplates'
 import TemplateEditor from './TemplateEditor.vue'
 
 const props = defineProps<{ base: string; cur: string; overview: StockOverview }>()
@@ -27,15 +27,18 @@ const reasons = ref<WasteReason[]>([])
 const error = ref('')
 const notice = ref('')
 const loaded = ref(false)
+// the head office's templates, to who keeps them (§13.7)
+const hqInfo = ref<TemplateHQ | null>(null)
+const branchID = Number(props.base.split('/').pop())
 async function load() {
   try {
     const [l, s, r, sp] = await Promise.all([
-      get<{ templates: StockTemplate[] }>(`${props.base}/stock/templates`),
+      get<{ templates: StockTemplate[]; hq?: TemplateHQ | null }>(`${props.base}/stock/templates?manage=1`),
       get<{ sheets: CountSheet[] }>(`${props.base}/stock/count-sheets`),
       get<{ reasons: WasteReason[] }>(`${props.base}/stock/waste-reasons`),
       get<{ suppliers: Supplier[] }>(`${props.base}/stock/suppliers`),
     ])
-    list.value = l.templates; sheets.value = s.sheets; reasons.value = r.reasons.filter(x => !x.archived); suppliers.value = sp.suppliers
+    list.value = l.templates; hqInfo.value = l.hq ?? null; sheets.value = s.sheets; reasons.value = r.reasons.filter(x => !x.archived); suppliers.value = sp.suppliers
     if (props.overview.stores) stores.value = (await get<TransferList>(`${props.base}/stock/transfers`)).stores
     error.value = ''
     // only who keeps templates is asked
@@ -49,8 +52,22 @@ onMounted(load)
 // what may be made here: orders by who buys, requests and transfers once there is another store
 const kinds = computed<TplKind[]>(() => TPL_KINDS.filter(k => k === 'order' ? can('inventory.purchase')
   : k === 'request' || k === 'transfer' ? !!props.overview.stores : true))
-const editable = (x: StockTemplate) => x.kind !== 'order' || can('inventory.purchase')
-const copyable = (x: StockTemplate) => editable(x) && can('inventory.manage') && copyStores(x).length > 0
+const editable = (x: StockTemplate) => x.edit ?? (x.kind !== 'order' || can('inventory.purchase'))
+const copyable = (x: StockTemplate) => !x.hq && editable(x) && can('inventory.manage') && copyStores(x).length > 0
+// a head office's the store cannot change: 复制一份
+const ownable = (x: StockTemplate) => !!x.hq && !editable(x) && x.here !== false && can('inventory.manage') && (x.kind !== 'order' || can('inventory.purchase'))
+const placeName = (list: { id: number; name: string }[] | undefined, id: number) => list?.find(p => p.id === id)?.name ?? ''
+const scopeText = (x: StockTemplate) => !x.scope || !hqInfo.value ? '' : x.scope.all ? t('kc.tp.hq.all')
+  : [...x.scope.groups.map(g => placeName(hqInfo.value?.groups, g)), ...x.scope.branches.map(b => placeName(hqInfo.value?.stores, b))].filter(Boolean).join('、')
+async function ownCopy(x: StockTemplate) {
+  notice.value = ''
+  try {
+    const r = await post<{ copies: TemplateCopy[] }>(`${props.base}/stock/templates/${x.id}/copy`, { branches: [branchID] })
+    const c = r.copies[0]
+    if (c?.code) { error.value = t('kc.tp.cp.failed', { name: c.name, why: whyText(c.code) }); return }
+    error.value = ''; notice.value = t('kc.tp.hq.copied'); await load()
+  } catch (e) { error.value = stockError(e) }
+}
 
 const FILTERS = ['all', 'order', 'receive', 'move', 'waste', 'count'] as const
 type Filter = (typeof FILTERS)[number]
@@ -154,7 +171,9 @@ async function doCopy() {
           <th class="right">{{ t('kc.tp.col.n') }}</th><th>{{ t('kc.tp.col.how') }}</th><th>{{ t('kc.tp.col.last') }}</th><th></th></tr></thead>
         <tbody>
           <tr v-for="x in shown" :key="x.id" class="click" data-testid="tpl-row" :data-name="x.name" :data-kind="x.kind" @click="editable(x) && open(x)">
-            <td><b>{{ x.name }}</b> <span v-if="x.remind" class="pill info small" data-testid="tpl-reminds" :title="t('kc.tp.remind_hint')">⏰ {{ t('kc.tp.remind_on') }}</span></td>
+            <td><b>{{ x.name }}</b> <span v-if="x.hq" class="ox-pill k-hq" data-testid="tpl-hq" :title="scopeText(x)">{{ t('kc.tp.hq.pill') }}</span>
+              <span v-if="x.remind" class="pill info small" data-testid="tpl-reminds" :title="t('kc.tp.remind_hint')">⏰ {{ t('kc.tp.remind_on') }}</span>
+              <div v-if="x.hq && (scopeText(x) || x.here === false)" class="small muted" data-testid="tpl-scope">{{ scopeText(x) }}<template v-if="x.here === false"> · {{ t('kc.tp.hq.not_here') }}</template></div></td>
             <td :data-label="t('kc.tp.kind')"><span class="ox-pill" :class="'k-' + x.kind">{{ t('kc.tp.ks.' + x.kind) }}</span></td>
             <td :data-label="t('kc.tp.col.for')">{{ forText(x) }}</td>
             <td class="right" :data-label="t('kc.tp.col.n')">{{ x.lines.length - offN(x) }}<small v-if="offN(x)" class="muted" data-testid="tpl-row-off"> ({{ t('kc.tp.off', { n: offN(x) }) }})</small></td>
@@ -164,7 +183,8 @@ async function doCopy() {
               <template v-if="editable(x)">
                 <button class="btn small link" data-testid="tpl-edit" @click="open(x)">{{ t('edit') }}</button>
                 <button v-if="copyable(x)" class="btn small link" data-testid="tpl-copy" @click="startCopy(x)">{{ t('kc.tp.cp.btn') }}</button>
-                <button class="btn small link danger" data-testid="tpl-drop" @click="drop(x)">{{ t('delete') }}</button></template></td>
+                <button class="btn small link danger" data-testid="tpl-drop" @click="drop(x)">{{ t('delete') }}</button></template>
+              <button v-else-if="ownable(x)" class="btn small link" data-testid="tpl-own" :title="t('kc.tp.hq.own_copy_hint')" @click="ownCopy(x)">{{ t('kc.tp.hq.own_copy') }}</button></td>
           </tr>
           <template v-if="showSheets">
             <tr v-for="s in sheets" :key="'s' + s.id" data-testid="tpl-sheet" :data-name="s.name">
@@ -181,7 +201,7 @@ async function doCopy() {
       </table>
       <p v-if="showSheets" class="small muted note">{{ t('kc.tp.count_note') }}</p>
     </div>
-    <TemplateEditor v-if="editing || creating" :base="base" :cur="cur" :overview="overview" :template="editing" :kind="newKind" :seed="seed"
+    <TemplateEditor v-if="editing || creating" :base="base" :cur="cur" :overview="overview" :template="editing" :kind="newKind" :seed="seed" :hq-info="hqInfo" :branch="branchID"
       :suppliers="suppliers" :stores="stores" :reasons="reasons" :kinds="kinds" @close="editing = null; creating = false; seed = null" @saved="saved" />
     <div v-if="copying" class="sheet-mask" @click.self="copying = null">
       <form class="sheet center" data-testid="tpl-copy-sheet" @submit.prevent="doCopy">
@@ -213,6 +233,7 @@ tr.click { cursor: pointer; }
 .how.blank { background: #eee; color: #666; }
 .k-waste { background: #fdecea; color: #b3261e; }
 .k-count { background: #fdf3e1; color: #9a5b00; }
+.k-hq { background: #1f2937; color: #f5d27a; font-size: 11px; padding: 1px 6px; }
 .note { margin: 8px 12px; }
 .suggest { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-inline-start: 4px solid #e0a100; background: #fffbea; }
 .suggest .grow { flex: 1; display: grid; gap: 2px; }

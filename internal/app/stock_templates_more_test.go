@@ -171,7 +171,7 @@ func TestStockTemplateCopy(t *testing.T) {
 		t.Fatalf("1. copied %+v", out)
 	}
 	at := func(branchID, id int64) *app.StockTemplate {
-		list, err := a.StockTemplates(ctx, b.owner, branchID, "order")
+		list, err := a.StockTemplates(ctx, b.owner, branchID, "order", false)
 		noErr(t, err)
 		for i := range list {
 			if list[i].ID == id {
@@ -212,7 +212,7 @@ func TestStockTemplateCopy(t *testing.T) {
 	if len(out) != 2 || out[0].Code != "VALIDATION" || out[1].ID == 0 || out[1].Blank != 0 {
 		t.Fatalf("3. the transfer %+v", out)
 	}
-	list, err := a.StockTemplates(ctx, b.owner, ortigas, "transfer")
+	list, err := a.StockTemplates(ctx, b.owner, ortigas, "transfer", false)
 	noErr(t, err)
 	if len(list) != 1 || list[0].OtherBranch == nil || *list[0].OtherBranch != bgc || list[0].Lines[0].How != "par" {
 		t.Fatalf("3. Ortigas's transfer %+v", list)
