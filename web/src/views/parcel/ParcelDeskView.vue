@@ -33,7 +33,7 @@ onMounted(async () => {
     .filter(w => w.active && (!myWarehouse() || w.id === myWarehouse())) } catch { /* the desk still works */ }
   if (warehouses.value.length) f.value.warehouse_id = warehouses.value[0].id
   await load()
-  trackIn.value?.focus()
+  if (focusFree(trackIn.value)) trackIn.value?.focus()
 })
 watch(view, v => { void router.replace({ query: { ...route.query, view: v } }); void load() })
 watch(() => route.query.view, v => { if (typeof v === 'string' && VIEWS.includes(v as never)) view.value = v })
@@ -43,6 +43,13 @@ watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })
 // ---- taking one in ----
 const blank = () => ({ tracking: '', courier: '', warehouse_id: warehouses.value[0]?.id ?? 0, mark: '', kg: '', l: '', w: '', h: '', goods_type: '', shelf: '', problem: '', problem_note: '' })
 const f = ref(blank())
+// a slow answer moves the cursor only when nobody has gone on typing in
+// another box: the keys typed there would land in the wrong one (the weight
+// typed into the tracking number, CI parcel.cjs)
+function focusFree(from?: HTMLElement) {
+  const a = document.activeElement
+  return !a || a === document.body || a === from
+}
 const found = ref<ParcelView | null>(null), looked = ref(false)
 const trackIn = ref<HTMLInputElement>()
 async function lookUp() {
@@ -54,7 +61,7 @@ async function lookUp() {
     looked.value = true
     if (found.value?.goods_type) f.value.goods_type = found.value.goods_type
     if (found.value?.courier) f.value.courier = found.value.courier
-    await nextTick(); kgIn.value?.focus()
+    await nextTick(); if (focusFree(trackIn.value)) kgIn.value?.focus()
   } catch (e) { error.value = (e as Error).message }
 }
 watch(() => f.value.tracking, () => { looked.value = false; found.value = null })

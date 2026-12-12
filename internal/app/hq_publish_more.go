@@ -290,7 +290,11 @@ func applyHQPlan(ctx context.Context, tx pgx.Tx, b *hqBook, p *HQPublishPlan, pu
 		return err
 	}
 	// the brand menus the head office hands down follow the stores' copies (LS13)
-	return syncOutletMenus(ctx, tx, stores)
+	if err := syncOutletMenus(ctx, tx, stores); err != nil {
+		return err
+	}
+	// and so do its item promotions (hq_promos.go)
+	return syncHQPromos(ctx, tx, b.merchantID)
 }
 
 // handedDown marks the goods as handed down now.

@@ -13,6 +13,7 @@ import { currentHQ, enterStore, hqCan, logout, session, setAdminView } from '../
 import '../../hqStaff'
 import '../../hqItems'
 import '../../hqBrands'
+import '../../hqPromos'
 import { useShell } from '../../shell'
 import { mark, markColor, type HQStore } from '../../hq'
 
@@ -99,6 +100,10 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <div class="hq-nav-h">{{ t('ls.nav.brands_h') }}</div>
           <router-link to="/hq/brands" data-testid="hq-nav-brands">{{ t('ls.nav.brands') }}</router-link>
           <router-link to="/hq/members" data-testid="hq-nav-members">{{ t('ls.nav.members') }}</router-link>
+        </template>
+        <template v-if="hqCan('hq.promos')">
+          <div class="hq-nav-h">{{ t('ls.nav.promos_h') }}</div>
+          <router-link to="/hq/promos" data-testid="hq-nav-promos">{{ t('ls.nav.promos') }}</router-link>
         </template>
         <div class="hq-nav-h">{{ t('ls.nav.staff') }}</div>
         <router-link v-if="hqCan('hq.staff')" to="/hq/people" data-testid="hq-nav-people">{{ t('ls.nav.people') }}</router-link>

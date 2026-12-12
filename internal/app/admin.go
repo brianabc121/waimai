@@ -815,6 +815,10 @@ func (a *App) CreateBranch(ctx context.Context, actor AdminActor, merchantID int
 		if _, err := a.hqToNewStore(ctx, tx, merchantID, id, 0); err != nil {
 			return err
 		}
+		// and its promotions for every store (§10.1)
+		if err := syncHQPromos(ctx, tx, merchantID); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "branch.create", "branch", id, in)
 	})
 	return id, err
@@ -860,6 +864,10 @@ func (a *App) UpdateBranch(ctx context.Context, actor AdminActor, id int64, in B
 			return err
 		}
 		if err := branchChanged(ctx, tx, id); err != nil {
+			return err
+		}
+		// a store of another currency now: the head office's promotions follow (§10.1)
+		if err := syncHQPromosAt(ctx, tx, []int64{id}); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "branch.update", "branch", id, map[string]any{"before": before, "after": in})
