@@ -97,10 +97,10 @@ export function openHQ(mid: number) {
   localStorage.setItem('pick_last', 'hq:' + mid)
   location.href = '/hq'
 }
-export function enterStore(r: BranchRole) {
+export function enterStore(r: BranchRole, path?: string) {
   setBranch(r.branch_id)
   localStorage.setItem('pick_last', 'store:' + r.branch_id)
-  location.href = landing(r)
+  location.href = path ?? landing(r)
 }
 
 // In the back office the current store is one where the person has a role there.

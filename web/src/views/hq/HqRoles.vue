@@ -162,8 +162,6 @@ const ready = computed(() => {
 </template>
 
 <style>
-.rtag.hqtag.boss { background: #2a1f1a; color: #f3c969; }
-.rtag.hqtag.admin, .rtag.hqtag.area, .rtag.hqtag.finance { background: #fdf3df; color: #8a5a10; }
 .hq-cands { display: grid; gap: 4px; max-height: 260px; overflow-y: auto; }
 .hq-cand { display: grid; text-align: start; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; font-weight: 400; }
 .hq-cand.on { border-color: var(--brand); background: #fdf1ec; }

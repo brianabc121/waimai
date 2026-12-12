@@ -169,6 +169,7 @@ extend({
   'ls.o.c.templates_d': ['{n} 个模板（复制商品时一起带上）', '{n} templates (they come with the goods)'],
   'ls.o.c.perms': ['门店角色权限表', 'Role permissions'],
   'ls.o.c.perms_own': ['{name} 改过的那张', '{name}’s own table'],
+  'ls.o.c.perms_hq': ['用总部下发的那张（门店权限表）', 'The one HQ sends down (store permissions)'],
   'ls.o.c.perms_def': ['默认那张', 'The default table'],
   'ls.o.c.tables': ['桌台图', 'Tables'],
   'ls.o.c.tables_d': ['{n} 张桌（新店格局不同时不要勾）', '{n} tables (leave it when the new store is laid out differently)'],
@@ -261,7 +262,7 @@ export interface HQClosedStore { id: number; name: string; city: string; closed_
 export interface HQStores { merchant: HQMerchant; stores: HQStore[]; groups: HQGroup[]; closed?: HQClosedStore[] }
 export interface HQCopyFrom {
   branch_id: number; currency: string; tax_rate_bp: number; tax_inclusive: boolean; service_charge_bp: number; packaging_fee: number
-  open_time: string; close_time: string; items: number; templates: number; tables: number; perms_own: boolean
+  open_time: string; close_time: string; items: number; templates: number; tables: number; perms_own: boolean; hq_perms?: boolean
 }
 export interface HQOpened { branch_id: number; slug: string; currency: string; items: number; templates: number; tables: number; people: number }
 export interface HQCloseBlock { orders: number; credit: number; staff: boolean; supplier: number; currency: string }

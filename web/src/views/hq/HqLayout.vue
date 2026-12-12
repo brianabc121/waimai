@@ -9,7 +9,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { get } from '../../api'
 import { t } from '../../i18n'
-import { currentHQ, enterStore, logout, session, setAdminView } from '../../session'
+import { currentHQ, enterStore, hqCan, logout, session, setAdminView } from '../../session'
+import '../../hqStaff'
 import { useShell } from '../../shell'
 import { mark, markColor, type HQStore } from '../../hq'
 
@@ -38,6 +39,10 @@ function go(s: HQStore) {
   const r = session.user?.roles.find(x => x.branch_id === s.id)
   if (r) enterStore(r)
 }
+// 库存, 培训手册, 每日清单 open in the first store the person runs, on every store
+const OPS = [{ key: 'stock', path: '/merchant/stock/transfer?view=stores' }, { key: 'training', path: '/merchant/training' },
+  { key: 'checklists', path: '/merchant/checklists?scope=all' }]
+const opsRole = computed(() => (session.user?.roles ?? []).find(r => r.role !== 'staff' && hq.value?.branches.includes(r.branch_id)) ?? null)
 const enterRole = computed(() => t('role.' + (hq.value?.role === 'boss' ? 'owner' : 'manager')))
 function closeMenu(e: MouseEvent) { if (!(e.target as HTMLElement).closest('.hq-enter')) menu.value = false }
 onMounted(() => document.addEventListener('click', closeMenu))
@@ -81,7 +86,20 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <div class="shell-links">
         <router-link to="/hq" exact-active-class="router-link-active" active-class="" data-testid="hq-nav-home">{{ t('ls.nav.home') }}</router-link>
         <router-link to="/hq/stores" data-testid="hq-nav-stores">{{ t('ls.nav.stores') }}</router-link>
+        <div class="hq-nav-h">{{ t('ls.nav.staff') }}</div>
+        <router-link v-if="hqCan('hq.staff')" to="/hq/people" data-testid="hq-nav-people">{{ t('ls.nav.people') }}</router-link>
         <router-link to="/hq/roles" data-testid="hq-nav-roles">{{ t('ls.nav.roles') }}</router-link>
+        <router-link v-if="hqCan('hq.perms')" to="/hq/perms" data-testid="hq-nav-perms">{{ t('ls.nav.perms') }}</router-link>
+        <template v-if="hqCan('hq.finance')">
+          <div class="hq-nav-h">{{ t('ls.nav.finance') }}</div>
+          <router-link to="/hq/finance" data-testid="hq-nav-finance">{{ t('ls.nav.recon') }}</router-link>
+        </template>
+        <!-- shared by the stores already (§5.3): they open in a store, on every store -->
+        <template v-if="opsRole">
+          <div class="hq-nav-h">{{ t('ls.nav.ops') }}</div>
+          <a v-for="o in OPS" :key="o.key" href="#" :data-testid="'hq-nav-' + o.key" :title="t('ls.nav.ops_hint', { store: opsRole.branch_name })"
+            @click.prevent="enterStore(opsRole, o.path)">{{ t('ls.nav.' + o.key) }} <small class="hq-ext">›</small></a>
+        </template>
       </div>
       <div class="shell-foot">
         <div class="row between">
@@ -126,6 +144,11 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
 .st { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 9px; white-space: nowrap; background: #e6f4ea; color: #1a7f37; }
 .st.paused { background: #fde8d3; color: #b45309; } .st.preparing { background: #eef0f2; color: #57606a; } .st.suspended { background: #fde2e1; color: #b42318; }
 .hq-shell .shell-top { background: #241a15; }
+/* head office role tags (人员, 总部角色) */
+.rtag.hqtag.boss { background: #2a1f1a; color: #f3c969; }
+.rtag.hqtag.admin, .rtag.hqtag.area, .rtag.hqtag.finance { background: #fdf3df; color: #8a5a10; }
+.hq-nav-h { color: #9c8877; font-size: 12px; font-weight: 700; letter-spacing: .5px; padding: 12px 12px 4px; }
+.hqbar .hq-ext { color: #9c8877; margin-inline-start: 4px; }
 /* the drawers of 门店组 and 总部角色, as the back office's (StaffLayout) */
 .ckdesk-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 60; display: flex; justify-content: flex-end; }
 .ckdesk { width: min(440px, 100vw); height: 100%; overflow-y: auto; background: var(--bg, #faf6f0); box-shadow: -4px 0 18px rgba(0, 0, 0, .15); }
@@ -134,4 +157,9 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
 .hq-drawer label.stack, .hq-drawer div.stack { gap: 6px; font-weight: 600; color: #3b2418; }
 .hq-drawer .opt { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .hq-drawer input:not([type=checkbox]):not([type=radio]), .hq-drawer select { width: 100%; }
+.hq-drawer small, .hq-drawer .hq-form p { font-weight: 400; }
+/* a two or three way switch (门店权限表, 对账账单's currencies) */
+.hq-seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 6px 0; background: #fff; }
+.hq-seg button { flex: 1; border: 0; background: #fff; padding: 7px 10px; font: inherit; cursor: pointer; }
+.hq-seg button.on { background: #2a1f1a; color: #fff; font-weight: 700; }
 </style>
