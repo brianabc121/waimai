@@ -86,7 +86,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.rem
           <slot name="side-top" />
           <section v-if="watch" class="card" data-testid="grid-watch"><b>{{ t('kc.gd.watch') }}</b>
             <button v-for="(w, k) in watch" :key="k" type="button" class="wline" :class="w.kind" data-testid="grid-watch-item" :data-row="w.i"
-              @click="emit('goto', w.i, w.col)">{{ w.text }}</button>
+              @click="w.i >= 0 && emit('goto', w.i, w.col)">{{ w.text }}</button>
             <span v-if="!watch.length" class="small muted">{{ t('kc.gd.w.none') }}</span></section>
           <slot name="side" />
           <section v-if="item" class="card" data-testid="grid-row-info"><b>{{ t('kc.gd.row', { n: (row ?? 0) + 1 }) }} · {{ item.name }}</b>
@@ -167,5 +167,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.rem
 .rpage .wline.bad { color: var(--brand); }
 .rpage .wline.warn { color: #a15c07; }
 .rpage .wline:hover { text-decoration: underline; }
+.rpage .wline.info { color: var(--muted, #666); cursor: default; }
+.rpage .wline.info:hover { text-decoration: none; }
 .rpage .rp-done { max-width: 640px; }
 </style>

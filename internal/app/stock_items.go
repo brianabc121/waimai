@@ -706,6 +706,12 @@ func saveStockUnits(ctx context.Context, tx pgx.Tx, id int64, units []StockUnit)
 		(SELECT id FROM stock_units WHERE stock_item_id=$1 AND NOT (id = ANY($2)))`, id, keep); err != nil {
 		return nil, err
 	}
+	// a template's line in it goes to the base unit (2 箱 of 12 → 24)
+	if _, err := tx.Exec(ctx, `UPDATE stock_template_lines l SET unit_id=NULL, unit_qty = CASE WHEN l.unit_qty IS NULL THEN NULL
+		ELSE GREATEST(1, l.unit_qty * u.factor / 1000) END
+		FROM stock_units u WHERE u.id = l.unit_id AND u.stock_item_id=$1 AND NOT (u.id = ANY($2))`, id, keep); err != nil {
+		return nil, err
+	}
 	_, err := tx.Exec(ctx, `DELETE FROM stock_units WHERE stock_item_id=$1 AND NOT (id = ANY($2))`, id, keep)
 	return keep, err
 }

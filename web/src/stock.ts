@@ -107,6 +107,8 @@ export interface StockDoc {
   // the order still waits for the rest
   pay_way?: 'cash' | 'bank' | 'owner'; pay_by?: string; pay_photos?: number[]; due_on?: string
   seen_at?: string; seen_by?: string; order_open?: boolean
+  // the template it was made from (docs/INVENTORY_FORM_DESIGN.md §13)
+  template_id?: number
 }
 // a row of the opening sheet (Excel 期初, §5.6)
 export interface StockOpeningRow {
@@ -286,6 +288,7 @@ extend({
   'kc.n.home': ['库存总览', 'Stock overview'],
   'kc.n.receive': ['收货入库', 'Goods in'],
   'kc.n.moves': ['库存流水', 'Stock moves'],
+  'kc.n.templates': ['模板', 'Templates'],
   'kc.n.count': ['盘点', 'Counts'],
   'kc.n.settings': ['库存设置', 'Stock settings'],
   'kc.sub': ['原料、包材和按件卖的商品，卖一份自动扣一份', 'Ingredients, packaging and items sold by the piece; every sale takes its share'],

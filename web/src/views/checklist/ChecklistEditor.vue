@@ -9,7 +9,7 @@ import { t } from '../../i18n'
 import { shrink } from '../../photo'
 import { session } from '../../session'
 import QRCode from 'qrcode'
-import { blankItem, ckError, hhmmToMin, minToHHMM, rangeText, scanURL, whenText, type Checklist, type CkItem, type CkManualRef, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
+import { blankItem, CK_TPL_KINDS, ckError, hhmmToMin, minToHHMM, rangeText, scanURL, whenText, type Checklist, type CkItem, type CkManualRef, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
 import LangsButton from '../LangsButton.vue'
 import './strings'
 import './strings2'
@@ -75,12 +75,12 @@ const itemClock = (it: CkItem) => it.at_min === null ? '' : minToHHMM(hhmmToMin(
 function setClock(it: CkItem, v: string) { it.at_min = v ? (hhmmToMin(v) - hhmmToMin(c.start_at) + 1440) % 1440 : null }
 function setAfter(it: CkItem, v: string) { it.at_min = v === '' ? null : Math.max(0, Math.min(1440, Number(v) || 0)) }
 const addItem = () => c.items.push(blankItem())
-const METHODS: CkMethod[] = ['tick', 'photo', 'text', 'number', 'okfail', 'scan', 'count', 'receive']
+const METHODS: CkMethod[] = ['tick', 'photo', 'text', 'number', 'okfail', 'scan', 'count', 'receive', 'template']
 // the choices of an item, typed in one line: "调低温度、已报修"
 const words = (v: string) => [...new Set(v.split(/[,，、;；\n]+/).map(x => x.trim()).filter(Boolean))].slice(0, 6)
 function setNum(it: CkItem, end: 'low' | 'high', v: string) { it[end] = v.trim() === '' || isNaN(Number(v)) ? null : Number(v) }
 const hasRange = (it: CkItem) => it.low !== null || it.high !== null
-const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail', 'scan', 'count', 'receive'].includes(it.method) || !!it.note || it.skippable || !!it.manual_id
+const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail', 'scan', 'count', 'receive', 'template'].includes(it.method) || !!it.note || it.skippable || !!it.manual_id
 // "怎么做" (§5.4, Q20): a training manual of the merchant's, the whole of it or one step
 const manuals = ref<CkManualRef[]>([])
 onMounted(async () => {
@@ -91,12 +91,18 @@ onMounted(async () => {
 // store's sheets are called; another store finds its own of that name
 const sheetNames = ref<string[]>([])
 const stockOn = ref(true)
+// a template item's template (docs/INVENTORY_FORM_DESIGN.md §13.6): by its name, as this store's are called
+const tplNames = ref<Record<string, string[]>>({})
 onMounted(async () => {
   if (props.tpl) return
   try {
     const [o, s] = await Promise.all([get<{ settings: { enabled: boolean } }>(`${base}/stock`),
       get<{ sheets: { name: string }[] }>(`${base}/stock/count-sheets`)])
     stockOn.value = o.settings.enabled; sheetNames.value = [...new Set(s.sheets.map(x => x.name))]
+    const ts = (await get<{ templates: { kind: string; name: string }[] }>(`${base}/stock/templates`)).templates
+    const by: Record<string, string[]> = {}
+    for (const x of ts) (by[x.kind] ??= []).push(x.name)
+    tplNames.value = by
   } catch { /* stock not theirs to see: no names */ }
 })
 const manualOf = (it: CkItem) => manuals.value.find(m => m.id === it.manual_id) ?? null
@@ -129,7 +135,7 @@ async function printScan(items: CkItem[]) {
   setTimeout(() => w.print(), 300)
 }
 const scanItems = computed(() => c.items.filter(it => it.method === 'scan' && it.scan_code))
-function setMethod(it: CkItem, m: CkMethod) { it.method = m; if (m === 'photo') { it.min_photos ||= 1; it.max_photos = Math.max(it.max_photos || 1, it.min_photos) } if (m === 'number' || m === 'okfail') it.tell_boss = true }
+function setMethod(it: CkItem, m: CkMethod) { it.method = m; if (m === 'template' && !it.tpl_kind) it.tpl_kind = 'waste'; if (m === 'photo') { it.min_photos ||= 1; it.max_photos = Math.max(it.max_photos || 1, it.min_photos) } if (m === 'number' || m === 'okfail') it.tell_boss = true }
 const order = computed(() => c.items.map((it, i) => ({ it, i })).sort((a, b) => (a.it.at_min ?? 9999) - (b.it.at_min ?? 9999) || a.i - b.i))
 
 // reference photos: "this is how done looks"
@@ -253,6 +259,7 @@ async function remove() {
 
       <section class="ox-panel ckitems">
         <datalist id="ck-sheet-names"><option v-for="n in sheetNames" :key="n" :value="n" /></datalist>
+        <datalist v-for="k in CK_TPL_KINDS" :id="'ck-tpl-names-' + k" :key="k"><option v-for="n in tplNames[k] ?? []" :key="n" :value="n" /></datalist>
         <div class="ox-panel-h"><h2>{{ t('dk.f.items') }} <span class="n">{{ t('dk.items_sub', { n: c.items.length, p: photosNote }) }}</span></h2></div>
         <div class="ithead small muted"><span>{{ fixedOnce ? t('dk.f.at') : t('dk.f.at_after') }}</span><span>{{ t('dk.f.item') }} · {{ t('dk.f.method') }}</span></div>
         <div v-for="(it, i) in c.items" :key="i" class="it" :class="{ on: open === i }" :data-item="i">
@@ -284,6 +291,16 @@ async function remove() {
               <label v-if="it.method === 'count'" class="row gap wrap"><span>{{ t('dk.stock.sheet') }}</span>
                 <input v-model="it.count_sheet" maxlength="40" list="ck-sheet-names" :placeholder="t('dk.stock.sheet_ph')" data-f="count-sheet" /></label>
               <span class="muted">{{ t(it.method === 'count' ? 'dk.stock.count_hint' : 'dk.stock.receive_hint') }}</span>
+              <span class="muted">{{ t('dk.stock.need_daily') }}</span>
+              <span v-if="!stockOn || tpl" class="muted">{{ t('dk.stock.off_hint') }}</span>
+            </div>
+            <div v-if="it.method === 'template'" class="stack1 small" data-testid="ck-tpl">
+              <label class="row gap wrap"><span>{{ t('dk.stock.tpl_kind') }}</span>
+                <select v-model="it.tpl_kind" data-f="tpl-kind"><option v-for="k in CK_TPL_KINDS" :key="k" :value="k">{{ t('dk.stock.tk.' + k) }}</option></select>
+                <span>{{ t('dk.stock.tpl_name') }}</span>
+                <input v-model="it.tpl_name" maxlength="40" :list="'ck-tpl-names-' + it.tpl_kind" :placeholder="t('dk.stock.tpl_name_ph')" data-f="tpl-name" /></label>
+              <span class="muted">{{ t('dk.stock.tpl_hint') }}</span>
+              <span v-if="it.tpl_kind === 'request' || it.tpl_kind === 'transfer'" class="muted">{{ t('dk.stock.tpl_desk') }}</span>
               <span class="muted">{{ t('dk.stock.need_daily') }}</span>
               <span v-if="!stockOn || tpl" class="muted">{{ t('dk.stock.off_hint') }}</span>
             </div>

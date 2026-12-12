@@ -30,7 +30,8 @@ export interface StoreRow {
 export interface StoreList { preset: string; from: string; to: string; stores: StoreRow[] }
 // what a transfer, a request or the form starts from
 export interface TransferPrefill {
-  kind: 'transfer' | 'request'; store?: number; request_id?: number
+  // tpl: a template to fill at once (a checklist item's, docs/INVENTORY_FORM_DESIGN.md §13.6)
+  kind: 'transfer' | 'request'; store?: number; request_id?: number; tpl?: number | null
   lines: { stock_item_id: number; unit_id?: number | null; unit_qty: number }[]
 }
 

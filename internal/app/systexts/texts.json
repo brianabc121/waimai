@@ -7936,5 +7936,61 @@
   "ja": "ブランド",
   "my": "အမှတ်တံဆိပ်",
   "km": "ម៉ាក"
+ },
+ "sys.push.kc.order_due": {
+  "zh": "订货日到了：{supplier}",
+  "en": "Order day: {supplier}",
+  "zh-Hant": "訂貨日到了：{supplier}",
+  "th": "ถึงวันสั่งของ: {supplier}",
+  "vi": "Đến ngày đặt hàng: {supplier}",
+  "fr": "Jour de commande : {supplier}",
+  "ar": "يوم الطلب: {supplier}",
+  "es": "Día de pedido: {supplier}",
+  "ru": "День заказа: {supplier}",
+  "ja": "発注日です：{supplier}",
+  "my": "မှာယူရမည့်နေ့: {supplier}",
+  "km": "ថ្ងៃបញ្ជាទិញ៖ {supplier}"
+ },
+ "sys.push.kc.order_due_body": {
+  "zh": "已按模板“{name}”写好草稿 {no}，看一眼，{time} 前发给供应商",
+  "en": "Draft {no} is written from template “{name}”: look it over and send it before {time}",
+  "zh-Hant": "已按模板「{name}」寫好草稿 {no}，看一眼，{time} 前發給供應商",
+  "th": "ร่าง {no} ทำจากเทมเพลต “{name}” แล้ว ตรวจดูแล้วส่งก่อน {time}",
+  "vi": "Đã soạn nháp {no} theo mẫu “{name}”, xem lại và gửi trước {time}",
+  "fr": "Brouillon {no} préparé avec le modèle « {name} » : vérifiez et envoyez avant {time}",
+  "ar": "تمت كتابة المسودة {no} من القالب «{name}»: راجعها وأرسلها قبل {time}",
+  "es": "Borrador {no} hecho con la plantilla «{name}»: revísalo y envíalo antes de las {time}",
+  "ru": "Черновик {no} по шаблону «{name}» готов: проверьте и отправьте до {time}",
+  "ja": "テンプレート「{name}」で下書き {no} を作成しました。確認して {time} までに送ってください",
+  "my": "ပုံစံ “{name}” ဖြင့် မူကြမ်း {no} ရေးပြီး၊ စစ်ပြီး {time} မတိုင်မီ ပို့ပါ",
+  "km": "បានសរសេរព្រាង {no} តាមគំរូ “{name}” សូមពិនិត្យ ហើយផ្ញើមុនម៉ោង {time}"
+ },
+ "sys.push.kc.order_late": {
+  "zh": "{no} 还没发给 {supplier}",
+  "en": "{no} has not gone to {supplier}",
+  "zh-Hant": "{no} 還沒發給 {supplier}",
+  "th": "{no} ยังไม่ได้ส่งให้ {supplier}",
+  "vi": "{no} chưa gửi cho {supplier}",
+  "fr": "{no} n’est pas parti chez {supplier}",
+  "ar": "{no} لم يُرسل إلى {supplier}",
+  "es": "{no} no se ha enviado a {supplier}",
+  "ru": "{no} не отправлен поставщику {supplier}",
+  "ja": "{no} はまだ {supplier} に送っていません",
+  "my": "{no} ကို {supplier} ထံ မပို့ရသေးပါ",
+  "km": "{no} មិនទាន់ផ្ញើទៅ {supplier}"
+ },
+ "sys.push.kc.order_late_body": {
+  "zh": "要在 {time} 前订，过了可能明天送不到",
+  "en": "It was to be ordered before {time}: tomorrow's delivery may not come",
+  "zh-Hant": "要在 {time} 前訂，過了可能明天送不到",
+  "th": "ต้องสั่งก่อน {time} เลยเวลาแล้วพรุ่งนี้อาจไม่ได้ของ",
+  "vi": "Phải đặt trước {time}, trễ rồi mai có thể không giao",
+  "fr": "À commander avant {time} : la livraison de demain risque de ne pas venir",
+  "ar": "كان يجب الطلب قبل {time}: قد لا يصل توصيل الغد",
+  "es": "Había que pedir antes de las {time}: puede que mañana no llegue",
+  "ru": "Заказать нужно было до {time}: завтрашней поставки может не быть",
+  "ja": "{time} までの発注でした。明日の配達が間に合わない可能性があります",
+  "my": "{time} မတိုင်မီ မှာရမည်၊ နောက်ကျ၍ မနက်ဖြန် မရောက်နိုင်",
+  "km": "ត្រូវបញ្ជាទិញមុនម៉ោង {time} ហួសហើយ ថ្ងៃស្អែកប្រហែលមិនបានដឹក"
  }
 }

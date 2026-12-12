@@ -19,6 +19,9 @@ import StockPage, { type Watch } from './StockPage.vue'
 import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
 import StockItemForm from './StockItemForm.vue'
+import TplBar from './TplBar.vue'
+import { can } from '../../session'
+import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
 import '../../stockGridMore'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
@@ -26,7 +29,8 @@ const props = defineProps<{ base: string; overview: StockOverview; stores: Stock
 const emit = defineEmits<{ close: []; done: [TransferDoc]; reload: [] }>()
 const asking = props.prefill.kind === 'request'
 // want: what the other store asked for, as it asked (sending for its request)
-interface Line { stock_item_id: number; unit_id: number; qty: string; want?: string }
+// tpl: put by a template (blank there: not a line to mind)
+interface Line { stock_item_id: number; unit_id: number; qty: string; want?: string; tpl?: boolean }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '' })
 const itemOf = (id: number) => props.overview.items.find(x => x.id === id)
 const unitLabel = (id: number, unit: number | null | undefined) => itemOf(id)?.units.find(u => u.id === unit)?.name ?? itemOf(id)?.unit ?? ''
@@ -48,18 +52,47 @@ function pick(l: Line) {
   l.unit_id = (it?.units.find(u => u.buy_default) ?? null)?.id ?? 0
 }
 
+// ---- from a template or the last one (docs/INVENTORY_FORM_DESIGN.md §13.5) ----
+const kind = asking ? 'request' : 'transfer'
+const used = ref<TplUsed | null>(null)
+const bar = ref(!props.prefill.request_id && !props.prefill.lines.length)
+const notice = ref('')
+const tplKeeper = computed(() => can('inventory.manage'))
+function useFill(x: TemplateFill, tpl: StockTemplate | null) {
+  if (f.lines.some(l => l.stock_item_id) && !confirm(t('kc.tp.replace'))) return
+  if (x.other_branch) f.store = x.other_branch
+  const on = x.lines.filter(l => !l.off && picks.value.some(p => p.id === l.stock_item_id))
+  f.lines = on.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: fillQty(l), tpl: true }))
+  if (!f.lines.length) f.lines.push(blank())
+  const off = x.lines.length - on.length
+  used.value = { tpl, fill: x }
+  bar.value = false
+  notice.value = [tpl ? t('kc.tp.used', { name: tpl.name }) : x.from ? t('kc.tp.last_from', { no: x.from }) : '', off ? t('kc.tp.off', { n: off }) : '']
+    .filter(Boolean).join(' · ')
+}
+const keepTpl = ref(false)
+const tplDiffers = computed(() => !!used.value?.tpl && tplKeeper.value && differs(kind, f.lines, used.value.tpl, itemOf))
+const blankN = computed(() => f.lines.filter(l => l.stock_item_id && l.tpl && !(toMilli(l.qty) > 0)).length)
+
 async function save() {
   const lines = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
   if (!f.store || !lines.length) { error.value = t('kc.tf.form.need'); return }
   error.value = ''; busy.value = true
   const body = {
-    note: f.note,
+    note: f.note, template_id: used.value?.fill.template_id ?? null,
     lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(String(l.qty).trim()) })),
     ...(asking ? { from_branch: f.store } : { to_branch: f.store, request_id: props.prefill.request_id ?? null }),
   }
   try {
     const d = await post<TransferDoc>(`${props.base}/stock/${asking ? 'requests' : 'transfers'}`, body, { 'Idempotency-Key': key })
     tools.clearKept()
+    const tpl = used.value?.tpl
+    if (tpl && keepTpl.value && tplDiffers.value) {
+      try { await keepAsSent(props.base, tpl, f.lines, itemOf) } catch { /* kept as it was */ }
+    } else if (!used.value && !props.prefill.request_id && tplKeeper.value) {
+      offerTemplate({ base: props.base, kind, name: props.stores.find(s => s.id === f.store)?.name ?? '', other_branch: f.store,
+        lines: f.lines.map(l => ({ ...l })), items: props.overview.items })
+    }
     emit('done', d)
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }
 }
@@ -117,12 +150,13 @@ const watchList = computed<Watch[]>(() => {
     if (!l.stock_item_id) return
     const it = itemOf(l.stock_item_id)
     const name = it?.name ?? ''
-    if (!(toMilli(l.qty) > 0)) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) })
+    if (!(toMilli(l.qty) > 0)) { if (!l.tpl) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) }) }
     else if (!asking && it?.level && baseQty(l) > it.level.qty) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.more', { row: i + 1, name }) })
     const k = `${l.stock_item_id}:${l.unit_id}`
     if (seen.has(k)) out.push({ i, col: 'item', kind: 'warn', text: t('kc.gd.w.twice', { row: i + 1, name }) })
     seen.add(k)
   })
+  if (blankN.value) out.push({ i: -1, col: '', kind: 'info', text: t('kc.tp.blank_n', { n: blankN.value }) })
   return out
 })
 const itemMeta = (it: StockItem) => [it.units.find(x => x.buy_default)?.name ?? it.unit,
@@ -160,6 +194,8 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
         </select></label>
       <label class="field wide2"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="200" data-testid="transfer-note" /></label>
     </template>
+    <TplBar v-if="bar" :base="base" :kind="kind" :last="() => ({ branch: f.store })" :start="prefill.tpl" @use="useFill" @skip="bar = false" />
+    <div v-if="notice" class="banner ok small" data-testid="transfer-notice">{{ notice }}</div>
     <StockGrid ref="sheetRef" :kind="asking ? 'request' : 'transfer'" :cols="cols" :rows="f.lines" :items="picks" :meta="itemMeta" :foot="foot"
       :can-add="f.lines.length < MAX" :can-new="canNew" test="transfer-grid" @add="addRow" @remove="dropRow" @submit="save" @focus="i => row = i"
       @pick="onPick" @create="onCreate" @paste="onPaste" />
@@ -169,6 +205,8 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
         <button type="button" class="btn small" data-testid="grid-pick" @click="onPick">{{ t('kc.gm.pick_btn') }}</button>
         <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
         <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small></span>
+      <label v-if="tplDiffers" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
+        {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label>
     </div>
     <small class="muted">{{ asking ? t('kc.tf.form.ask_hint') : t('kc.tf.form.hint') }}</small>
     <template #after>
@@ -183,6 +221,8 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
         <button v-if="wide" type="button" class="btn small" data-testid="transfer-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button></div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad" data-testid="transfer-error">{{ error }}</div>
+        <TplBar v-if="bar" :base="base" :kind="kind" :last="() => ({ branch: f.store })" :start="prefill.tpl" @use="useFill" @skip="bar = false" />
+        <div v-if="notice" class="banner ok small" data-testid="transfer-notice">{{ notice }}</div>
         <div class="grid2">
           <label class="field"><span>{{ asking ? t('kc.tf.form.from') : t('kc.tf.form.to') }}</span>
             <select v-model="f.store" :disabled="!!prefill.request_id" data-testid="transfer-store">
@@ -202,6 +242,9 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
           <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.lines.splice(i, 1)">×</button>
         </div>
         <button v-if="f.lines.length < 100" type="button" class="btn small add" @click="f.lines.push(blank())">＋ {{ t('kc.rc.add_line') }}</button>
+        <small v-if="blankN" class="muted" data-testid="tpl-blank">{{ t('kc.tp.blank_n', { n: blankN }) }}</small>
+        <label v-if="tplDiffers" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
+          {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label>
         <small class="muted">{{ asking ? t('kc.tf.form.ask_hint') : t('kc.tf.form.hint') }}</small>
       </div>
       <div class="sheet-foot row">
@@ -217,6 +260,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .tline { display: grid; grid-template-columns: minmax(0, 2fr) 100px 100px auto; gap: 6px; align-items: center; }
 .add { justify-self: start; }
+.keep { gap: 6px; align-items: center; }
 .sheet.wide { max-width: 680px; }
 @media (max-width: 640px) {
   .grid2 { grid-template-columns: 1fr; }

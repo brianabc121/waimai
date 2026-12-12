@@ -36,6 +36,8 @@ type OrderInput struct {
 	DeliverOn  string           `json:"deliver_on"`
 	Note       string           `json:"note"`
 	Lines      []OrderLineInput `json:"lines"`
+	// the template it was made from (§13)
+	TemplateID *int64 `json:"template_id"`
 }
 
 // SaveOrder writes a draft order (a new one when id is 0).
@@ -91,6 +93,9 @@ func (a *App) SaveOrder(ctx context.Context, u *User, branchID, id int64, in Ord
 			if _, err := tx.Exec(ctx, `DELETE FROM stock_doc_lines WHERE doc_id=$1`, id); err != nil {
 				return err
 			}
+		}
+		if err := useTemplate(ctx, tx, branchID, id, "order", in.TemplateID, actor); err != nil {
+			return err
 		}
 		levels := map[int64]stock.Level{}
 		if err := rowsEach(ctx, tx, `SELECT stock_item_id, last_amt, last_qty FROM stock_levels WHERE branch_id=$1`, []any{branchID},
@@ -345,8 +350,7 @@ func (a *App) OrderSuggest(ctx context.Context, u *User, branchID int64, now tim
 		case l.AlertDays != nil && l.DailyUse != nil:
 			target = int64(*l.AlertDays) * *l.DailyUse
 		}
-		need := target - l.Qty - transit[s.ID]
-		if need <= 0 {
+		if target-l.Qty-transit[s.ID] <= 0 {
 			continue
 		}
 		m, has := main[s.ID]
@@ -364,7 +368,7 @@ func (a *App) OrderSuggest(ctx context.Context, u *User, branchID int64, now tim
 			}
 		}
 		// whole units, rounded up
-		n := (need + factor - 1) / factor * stock.Milli
+		n := fillUp(target, l.Qty, transit[s.ID], factor)
 		if has && m.it.MinQty > n {
 			n = m.it.MinQty
 		}

@@ -6,7 +6,7 @@
 // see costs; KC10), and what this store may do with it: take it in, call it
 // back, send for a request or say no, withdraw its own request, transfer
 // back what was taken in. 全部门店 (§17) is a table of every store.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
@@ -16,7 +16,8 @@ import { shortOf, statusText, statusTone, TRANSIT_DAYS, type StoreList, type Tra
 import TransferForm from './TransferForm.vue'
 import TransferReceive from './TransferReceive.vue'
 
-const props = defineProps<{ base: string; cur: string; overview: StockOverview; manage: boolean }>()
+// start: a request or transfer to begin from a template (a checklist item's, docs/INVENTORY_FORM_DESIGN.md §13.6)
+const props = defineProps<{ base: string; cur: string; overview: StockOverview; manage: boolean; start?: TransferPrefill | null }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const list = ref<TransferList | null>(null)
@@ -24,7 +25,8 @@ const error = ref('')
 const notice = ref('')
 const open = ref(0)
 const filter = ref<'all' | 'out' | 'in' | 'req'>('all')
-const form = ref<TransferPrefill | null>(null)
+const form = ref<TransferPrefill | null>(props.start ?? null)
+watch(() => props.start, x => { if (x) { form.value = x; notice.value = '' } })
 const taking = ref<TransferDoc | null>(null)
 const view = ref<'docs' | 'stores'>('docs')
 // the head office's "库存" opens on every store (docs/CHAIN_DESIGN.md §5.3)

@@ -16,6 +16,7 @@ import SupplierBook from './SupplierBook.vue'
 import SupplierForm from './SupplierForm.vue'
 import ReturnForm from './ReturnForm.vue'
 import { can } from '../../session'
+import type { OrderDue } from '../../stockTemplates'
 
 const props = defineProps<{ base: string; cur: string; overview: StockOverview }>()
 const emit = defineEmits<{ receive: [StockDoc]; changed: [] }>()
@@ -44,8 +45,20 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = stockError(e) }
 }
-onMounted(load)
-watch(view, () => { notice.value = ''; void load() })
+// 到订货日提醒 (docs/INVENTORY_FORM_DESIGN.md §13.6): drafts written from
+// templates, not sent yet, for the next delivery day; a push opens one (?order=)
+const dues = ref<OrderDue[]>([])
+async function loadDues() { try { dues.value = (await get<{ dues: OrderDue[] }>(`${props.base}/stock/order-dues`)).dues } catch { dues.value = [] } }
+async function openOrder(id: number) {
+  try { editing.value = await get<StockDoc>(`${props.base}/stock/orders/${id}`); notice.value = '' } catch (e) { error.value = stockError(e) }
+}
+onMounted(async () => {
+  void loadDues()
+  await load()
+  const asked = Number(route.query.order) || 0
+  if (asked) { void router.replace({ query: view.value === 'suggest' ? {} : { v: view.value } }); await openOrder(asked) }
+})
+watch(view, () => { notice.value = ''; void load(); void loadDues() })
 defineExpose({ load })
 const dueTotal = computed(() => suppliers.value.reduce((s, x) => s + (x.due ?? 0), 0))
 const owed = computed(() => suppliers.value.filter(x => x.due))
@@ -78,6 +91,7 @@ async function make(g: SuggestGroup) {
 }
 async function orderChanged(d: StockDoc | null, msg?: string) {
   if (msg) notice.value = msg
+  void loadDues()
   if (d && !editing.value) editing.value = d
   await load()
 }
@@ -140,6 +154,10 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
     </nav>
     <div v-if="error" class="banner bad" data-testid="buy-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="buy-notice">{{ notice }}</div>
+    <div v-for="d in dues" :key="d.doc_id" class="banner warn row between due" data-testid="buy-order-due" :data-doc="d.no">
+      <span>⏰ {{ t('kc.tp.due_line', { name: d.template, supplier: d.supplier, day: d.deliver_on.slice(5), time: d.before }) }}</span>
+      <button class="btn small primary" data-act="open-due" @click="openOrder(d.doc_id)">{{ t('kc.tp.due_open', { no: d.no }) }}</button>
+    </div>
 
     <!-- what to order -->
     <template v-if="view === 'suggest'">
@@ -297,6 +315,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
 </template>
 
 <style scoped>
+.due { gap: 8px; align-items: center; }
 .buy { display: grid; gap: 12px; }
 .ox-tabs.sub { margin-bottom: 0; }
 .ox-tabs.sub .n { margin-inline-start: 4px; font-size: 12px; }

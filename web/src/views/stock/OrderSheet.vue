@@ -21,6 +21,9 @@ import StockPage, { type Watch } from './StockPage.vue'
 import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
 import StockItemForm from './StockItemForm.vue'
+import TplBar from './TplBar.vue'
+import { can } from '../../session'
+import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
 import '../../stockGridMore'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
@@ -31,7 +34,8 @@ const doc = ref<StockDoc | null>(props.order)
 const draft = computed(() => !doc.value || doc.value.status === 'draft')
 const open = computed(() => doc.value?.status === 'sent' || doc.value?.status === 'partial')
 const costs = computed(() => props.overview.can_cost)
-interface Line { stock_item_id: number; unit_id: number; qty: string; price: string }
+// tpl: put by a template (blank there: not a line to mind)
+interface Line { stock_item_id: number; unit_id: number; qty: string; price: string; tpl?: boolean }
 const f = reactive({ supplier_id: 0, deliver_on: '', note: '', lines: [] as Line[] })
 function fill(d: StockDoc | null) {
   f.supplier_id = d?.supplier_id ?? 0
@@ -58,11 +62,32 @@ const error = ref('')
 const notice = ref('')
 const busy = ref(false)
 
+// ---- from a template or the last order (docs/INVENTORY_FORM_DESIGN.md §13.5) ----
+const used = ref<TplUsed | null>(null)
+const bar = ref(!props.order)
+const offNote = ref('')
+// who keeps templates: manages the stock and buys
+const tplKeeper = computed(() => can('inventory.manage') && can('inventory.purchase'))
+function useFill(x: TemplateFill, tpl: StockTemplate | null) {
+  if (f.lines.some(l => l.stock_item_id) && !confirm(t('kc.tp.replace'))) return
+  if (x.supplier_id) { f.supplier_id = x.supplier_id; f.deliver_on = sup.value?.next_delivery ?? f.deliver_on }
+  const on = x.lines.filter(l => !l.off)
+  f.lines = on.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: fillQty(l), price: '', tpl: true }))
+  if (!f.lines.length) f.lines.push({ stock_item_id: 0, unit_id: 0, qty: '', price: '' })
+  offNote.value = x.lines.length > on.length ? t('kc.tp.off', { n: x.lines.length - on.length }) : ''
+  used.value = { tpl, fill: x }
+  bar.value = false
+  notice.value = tpl ? t('kc.tp.used', { name: tpl.name }) : x.from ? t('kc.tp.last_from', { no: x.from }) : ''
+}
+const keepTpl = ref(false)
+const tplDiffers = computed(() => !!used.value?.tpl && tplKeeper.value && differs('order', f.lines, used.value.tpl, itemOf))
+const blankN = computed(() => f.lines.filter(l => l.stock_item_id && l.tpl && !(toMilli(l.qty) > 0)).length)
+
 async function save(): Promise<StockDoc | null> {
   const lines = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
   if (!f.supplier_id || !lines.length) { error.value = t('kc.b.o.need'); return null }
   error.value = ''; busy.value = true
-  const body = { supplier_id: f.supplier_id, deliver_on: f.deliver_on, note: f.note,
+  const body = { supplier_id: f.supplier_id, deliver_on: f.deliver_on, note: f.note, template_id: used.value?.fill.template_id ?? null,
     lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(l.qty), price: l.price === '' ? null : toMinor(l.price) })) }
   try {
     const d = doc.value ? await put<StockDoc>(`${props.base}/stock/orders/${doc.value.id}`, body) : await post<StockDoc>(`${props.base}/stock/orders`, body)
@@ -93,11 +118,20 @@ async function act(what: 'send' | 'close' | 'drop') {
   if (what === 'drop' && !confirm(t('kc.b.o.drop_confirm', { no: doc.value.no }))) return
   error.value = ''; busy.value = true
   try {
-    // a draft changed is saved before it goes
+    // a draft changed is saved before it goes; the lines as written, for its template
+    const sent = f.lines.map(l => ({ ...l }))
+    const tplNow = used.value?.tpl ?? null
+    const keep = keepTpl.value && tplDiffers.value
     if (what === 'send' && !(await save())) return
     const d = await post<StockDoc>(`${props.base}/stock/orders/${doc.value.id}/${what}`, {})
     doc.value = d
-    emit('changed', d, t('kc.b.o.st.' + d.status) + ' ' + d.no)
+    let told = t('kc.b.o.st.' + d.status) + ' ' + d.no
+    if (what === 'send' && tplNow && keep) {
+      try { await keepAsSent(props.base, tplNow, sent, itemOf); told += ' · ' + t('kc.tp.kept', { name: tplNow.name }) } catch { /* kept as it was */ }
+    } else if (what === 'send' && !d.template_id && !used.value && tplKeeper.value) {
+      offerTemplate({ base: props.base, kind: 'order', name: supplierName(sup.value), supplier_id: f.supplier_id, lines: sent, items: props.overview.items })
+    }
+    emit('changed', d, told)
     if (what !== 'send') emit('close')
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }
 }
@@ -161,11 +195,12 @@ const watchList = computed<Watch[]>(() => {
   f.lines.forEach((l, i) => {
     if (!l.stock_item_id) return
     const name = itemOf(l.stock_item_id)?.name ?? ''
-    if (!(toMilli(l.qty) > 0)) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) })
+    if (!(toMilli(l.qty) > 0) && !l.tpl) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) })
     const k = `${l.stock_item_id}:${l.unit_id}`
     if (seen.has(k)) out.push({ i, col: 'item', kind: 'warn', text: t('kc.gd.w.twice', { row: i + 1, name }) })
     seen.add(k)
   })
+  if (blankN.value) out.push({ i: -1, col: '', kind: 'info', text: t('kc.tp.blank_n', { n: blankN.value }) })
   return out
 })
 // this supplier's stock items first in the list
@@ -201,7 +236,8 @@ function gridSave() { void save() }
       <label class="field"><span>{{ t('kc.b.o.deliver') }}</span><input v-model="f.deliver_on" type="date" data-testid="order-deliver" /></label>
       <label class="field wide2"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" data-testid="order-note" /></label>
     </template>
-    <div v-if="notice && !error" class="banner ok small" data-testid="order-notice">{{ notice }}</div>
+    <TplBar v-if="bar && !doc" :base="base" kind="order" :last="() => ({ supplier_id: f.supplier_id })" @use="useFill" @skip="bar = false" />
+    <div v-if="notice && !error" class="banner ok small" data-testid="order-notice">{{ notice }}<span v-if="offNote"> · {{ offNote }}</span></div>
     <StockGrid ref="sheetRef" kind="order" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
       :can-add="f.lines.length < 100" :can-new="canNew" test="order-grid" @add="addRow" @remove="dropRow" @submit="gridSave" @focus="i => row = i"
       @pick="onPick" @create="onCreate" @paste="onPaste" />
@@ -211,6 +247,8 @@ function gridSave() { void save() }
         <button type="button" class="btn small" data-testid="grid-pick" @click="onPick">{{ t('kc.gm.pick_btn') }}</button>
         <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
         <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small></span>
+      <label v-if="tplDiffers && doc" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
+        {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label>
     </div>
     <section v-if="doc" class="sendbox" data-testid="order-text-box">
       <div class="row between">
@@ -240,7 +278,8 @@ function gridSave() { void save() }
       </div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad" data-testid="order-error">{{ error }}</div>
-        <div v-if="notice && !error" class="banner ok small">{{ notice }}</div>
+        <div v-if="notice && !error" class="banner ok small">{{ notice }}<span v-if="offNote"> · {{ offNote }}</span></div>
+        <TplBar v-if="bar && !doc && draft" :base="base" kind="order" :last="() => ({ supplier_id: f.supplier_id })" @use="useFill" @skip="bar = false" />
         <template v-if="draft">
           <div class="grid3">
             <label class="field"><span>{{ t('kc.rc.supplier') }}</span>
@@ -264,6 +303,9 @@ function gridSave() { void save() }
             <button v-if="f.lines.length < 100" type="button" class="btn small" data-testid="order-add" @click="f.lines.push({ stock_item_id: 0, unit_id: 0, qty: '', price: '' })">＋ {{ t('kc.rc.add_line') }}</button>
             <b v-if="costs && total" data-testid="order-total">{{ t('kc.rc.total', { amount: money(total, cur) }) }}</b>
           </div>
+          <small v-if="blankN" class="muted" data-testid="tpl-blank">{{ t('kc.tp.blank_n', { n: blankN }) }}</small>
+          <label v-if="tplDiffers && doc" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
+            {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label>
         </template>
         <template v-else-if="doc">
           <div class="small muted">
@@ -325,6 +367,7 @@ function gridSave() { void save() }
 .sendbox p { margin: 0; }
 .sheet.wide { max-width: 760px; }
 .hd { gap: 8px; align-items: center; }
+.keep { gap: 6px; align-items: center; }
 @media (max-width: 640px) {
   .grid3 { grid-template-columns: 1fr; }
   .oline { grid-template-columns: 1fr 1fr 1fr; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
