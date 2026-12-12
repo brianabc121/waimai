@@ -14,6 +14,7 @@ import { myPacks, usesText, type CustomerPack } from '../../packs'
 import { dayOf } from '../staff/time'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
+import '../../hqWallet'
 import { dateTime, describe, me, myStoreCreditEntries, myStoreCredits, type StoreCredit } from './me'
 
 const props = defineProps<{ bid?: string }>()
@@ -84,7 +85,7 @@ function pick(k: 'cash' | 'bonus') {
 
 <template>
   <MePage :title="current ? current.store_name : t('sc.title')" :back="branchID ? '/me/store-credit' : '/me'" :layout="branchID ? 'split' : 'one'">
-    <MeIntro v-if="!branchID" :title="t('mi.credit')" :sub="t('mi.credit_sub')" icon="M4 8h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 8l11-3.5V8M20 11.5h-3.5a1.75 1.75 0 0 0 0 3.5H20" />
+    <MeIntro v-if="!branchID" :title="t('mi.credit')" :sub="items?.some(c => c.chain) ? t('ls.wl.me_sub') : t('mi.credit_sub')" icon="M4 8h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 8l11-3.5V8M20 11.5h-3.5a1.75 1.75 0 0 0 0 3.5H20" />
     <div v-if="error" class="banner bad">{{ error }}</div>
 
     <!-- every store the customer holds a balance at -->
@@ -93,6 +94,7 @@ function pick(k: 'cash' | 'bonus') {
       <button v-for="c in items ?? []" :key="c.account_id" class="card store" data-testid="credit-store" @click="open(c)">
         <div class="sh"><b class="nm">{{ c.store_name }}</b>
           <span v-if="c.frozen || c.closed" class="tag">{{ c.frozen ? t('sc.frozen') : t('sc.closed') }}</span>
+          <span v-else-if="c.chain" class="tag chain" data-testid="credit-store-chain">{{ t('ls.wl.tag', { n: c.chain.stores }) }}</span>
           <span class="tot">{{ money(c.balance, c.currency) }}</span>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7" /></svg></div>
         <div class="two">
@@ -128,7 +130,7 @@ function pick(k: 'cash' | 'bonus') {
             <dt>{{ t('sb.cash') }}</dt><dd>{{ t('sb.cash_tip') }}</dd>
             <dt>{{ t('sb.bonus') }}</dt><dd>{{ t('sb.bonus_tip') }}</dd>
           </dl>
-          <ol class="small muted"><li>{{ t('sb.r1') }}</li><li>{{ t('sb.r2') }}</li><li>{{ t('sb.r3') }}</li><li>{{ t('sb.r4') }}</li></ol>
+          <ol class="small muted"><li>{{ current?.chain ? t('ls.wl.me_rule', { chain: current.chain.name, n: current.chain.stores }) : t('sb.r1') }}</li><li>{{ t('sb.r2') }}</li><li>{{ t('sb.r3') }}</li><li>{{ t('sb.r4') }}</li></ol>
         </div>
       </div>
       <div class="card main" data-testid="credit-entries">
@@ -170,6 +172,7 @@ function pick(k: 'cash' | 'bonus') {
 .two small { color: var(--muted); font-size: 12px; }
 .two b { font-variant-numeric: tabular-nums; font-weight: 600; }
 .gold { color: #a86a12; }
+.tag.chain { background: #fbf1dc; color: #a86a12; }
 
 .total { display: grid; gap: 4px; padding: 16px; color: #fff; background: var(--motif) 0 0 / 56px 56px, linear-gradient(120deg, var(--red-deep) 0%, #c0503a 100%); }
 .total .big { font-size: 28px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }

@@ -3,6 +3,7 @@
 // staff entered, and the store's page of balances. Texts are [zh, en].
 import { ApiError, get, post, put } from './api'
 import { extend, has, money, t } from './i18n'
+import type { ChainWallet } from './hqWallet'
 
 export interface CreditCodeSent { id: number; phone: string; balance: number; dev_code?: string }
 export interface CreditEntry {
@@ -15,6 +16,8 @@ export interface CreditAlert { kind: 'customer_often' | 'quick_refund' | 'staff_
 export interface BranchCredit {
   currency: string; from: string; to: string; owed: number; customers: number; in: number; used: number; revoked: number
   holders: CreditHolder[]; entries: CreditEntry[]; alerts: CreditAlert[]; approve_over: number; daily_limit: number
+  // the chain's shared wallet the balances are in (docs/CHAIN_DESIGN.md §9.2)
+  chain?: ChainWallet
 }
 
 export const requestCreditCode = (orderID: number, purpose: 'spend' | 'refund', phone = '') =>

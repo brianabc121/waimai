@@ -23,31 +23,34 @@ type LedgerCounter struct {
 
 // LedgerRow is one posting.
 type LedgerRow struct {
-	PostingID   int64           `json:"posting_id"`
-	JournalID   int64           `json:"journal_id"`
-	At          time.Time       `json:"at"`
-	Kind        string          `json:"kind"`
-	AccountID   int64           `json:"account_id"`
-	AccountKind string          `json:"account_kind"`
-	Seq         int64           `json:"seq"`
-	BranchID    int64           `json:"branch_id"`
-	StoreName   string          `json:"store_name"`
-	CustomerID  int64           `json:"customer_id"`
-	Phone       string          `json:"phone"`
-	Currency    string          `json:"currency"`
-	Amount      int64           `json:"amount"`
-	Balance     int64           `json:"balance"`
-	OrderID     int64           `json:"order_id"`
-	PublicNo    string          `json:"public_no"`
-	RefundID    int64           `json:"refund_id"`
-	TopupID     int64           `json:"topup_id"`
-	CashoutID   int64           `json:"cashout_id"`
-	ActorType   string          `json:"actor_type"`
-	By          string          `json:"by"`
-	ApprovedBy  string          `json:"approved_by"`
-	Note        string          `json:"note"`
-	Reverses    int64           `json:"reverses"`
-	Counter     []LedgerCounter `json:"counter"`
+	PostingID   int64     `json:"posting_id"`
+	JournalID   int64     `json:"journal_id"`
+	At          time.Time `json:"at"`
+	Kind        string    `json:"kind"`
+	AccountID   int64     `json:"account_id"`
+	AccountKind string    `json:"account_kind"`
+	Seq         int64     `json:"seq"`
+	BranchID    int64     `json:"branch_id"`
+	StoreName   string    `json:"store_name"`
+	// MerchantID: the account is the merchant's shared wallet (BranchID is
+	// then the store the journal was done at)
+	MerchantID int64           `json:"merchant_id,omitempty"`
+	CustomerID int64           `json:"customer_id"`
+	Phone      string          `json:"phone"`
+	Currency   string          `json:"currency"`
+	Amount     int64           `json:"amount"`
+	Balance    int64           `json:"balance"`
+	OrderID    int64           `json:"order_id"`
+	PublicNo   string          `json:"public_no"`
+	RefundID   int64           `json:"refund_id"`
+	TopupID    int64           `json:"topup_id"`
+	CashoutID  int64           `json:"cashout_id"`
+	ActorType  string          `json:"actor_type"`
+	By         string          `json:"by"`
+	ApprovedBy string          `json:"approved_by"`
+	Note       string          `json:"note"`
+	Reverses   int64           `json:"reverses"`
+	Counter    []LedgerCounter `json:"counter"`
 }
 
 // LedgerFilter narrows the ledger. Days are in the store's time (UTC for
@@ -99,9 +102,10 @@ func (f *LedgerFilter) where() (string, []any, error) {
 	}
 	switch {
 	case f.Platform:
-		conds = append(conds, `w.branch_id IS NULL`)
+		conds = append(conds, `w.scope_id = 0`)
 	case f.BranchID != 0:
-		add(`w.branch_id = ?`, f.BranchID)
+		// the store's own book, and what was done there in its merchant's shared wallet
+		add(`(w.branch_id = ? OR (w.merchant_id IS NOT NULL AND j.branch_id = ?))`, f.BranchID)
 	}
 	if p := strings.TrimSpace(f.Phone); p != "" {
 		add(`w.customer_id IN (SELECT id FROM customers WHERE phone LIKE ?)`, "%"+likeEscape(p))
@@ -135,9 +139,9 @@ func (a *App) WalletLedger(ctx context.Context, f LedgerFilter) (*Ledger, error)
 		page += " AND p.id < $" + strconv.Itoa(len(pargs))
 	}
 	const from = ` FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
-		JOIN wallet_journals j ON j.id = p.journal_id LEFT JOIN branches b ON b.id = w.branch_id `
-	rows, err := a.DB.Query(ctx, `SELECT p.id, j.id, j.created_at, j.kind, w.id, w.kind, p.seq, COALESCE(w.branch_id, 0),
-			COALESCE(b.name, ''), COALESCE(w.customer_id, 0), COALESCE(c.phone, ''), w.currency, p.amount, p.balance_after,
+		JOIN wallet_journals j ON j.id = p.journal_id LEFT JOIN branches b ON b.id = COALESCE(w.branch_id, j.branch_id) `
+	rows, err := a.DB.Query(ctx, `SELECT p.id, j.id, j.created_at, j.kind, w.id, w.kind, p.seq, COALESCE(b.id, 0),
+			COALESCE(b.name, ''), COALESCE(w.merchant_id, 0), COALESCE(w.customer_id, 0), COALESCE(c.phone, ''), w.currency, p.amount, p.balance_after,
 			COALESCE(j.order_id, 0), COALESCE(o.public_no, ''), COALESCE(j.refund_id, 0), COALESCE(j.topup_id, 0),
 			COALESCE(j.cashout_id, 0), j.actor_type, COALESCE(u.display_name, ''), COALESCE(ua.display_name, ''), j.note,
 			COALESCE(j.reverses, 0),
@@ -154,7 +158,7 @@ func (a *App) WalletLedger(ctx context.Context, f LedgerFilter) (*Ledger, error)
 	out.Rows, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (LedgerRow, error) {
 		var l LedgerRow
 		err := r.Scan(&l.PostingID, &l.JournalID, &l.At, &l.Kind, &l.AccountID, &l.AccountKind, &l.Seq, &l.BranchID,
-			&l.StoreName, &l.CustomerID, &l.Phone, &l.Currency, &l.Amount, &l.Balance, &l.OrderID, &l.PublicNo,
+			&l.StoreName, &l.MerchantID, &l.CustomerID, &l.Phone, &l.Currency, &l.Amount, &l.Balance, &l.OrderID, &l.PublicNo,
 			&l.RefundID, &l.TopupID, &l.CashoutID, &l.ActorType, &l.By, &l.ApprovedBy, &l.Note, &l.Reverses, &l.Counter)
 		if f.Mask && l.Phone != "" {
 			l.Phone = maskPhone(l.Phone)
@@ -198,8 +202,9 @@ type TrialRow struct {
 	Closing     int64  `json:"closing"`
 }
 
-// TrialBalance is the books of a store (or the platform, BranchID 0, or
-// every store with All) on a closed day. Each currency's closings add up
+// TrialBalance is the books of a store (or the platform, BranchID 0, a
+// merchant's shared wallet, minus the merchant's id, or every store with
+// All) on a closed day. Each currency's closings add up
 // to 0 (rule W19).
 type TrialBalance struct {
 	Day       string     `json:"day"`
@@ -216,7 +221,9 @@ type TrialBalance struct {
 func (a *App) WalletTrialBalance(ctx context.Context, branchID int64, all bool, day string) (*TrialBalance, error) {
 	out := &TrialBalance{Rows: []TrialRow{}, Timezone: "UTC", Generated: time.Now()}
 	if branchID != 0 {
-		if err := a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, branchID).Scan(&out.Timezone); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT `+scopeTZ("$1::bigint")+` WHERE $1::bigint > 0 AND EXISTS (SELECT 1 FROM branches
+			WHERE id = $1) OR $1::bigint < 0 AND EXISTS (SELECT 1 FROM merchant_wallets WHERE merchant_id = -$1::bigint)`, branchID).
+			Scan(&out.Timezone); err != nil {
 			if isNoRows(err) {
 				return nil, ErrNotFound
 			}
@@ -243,7 +250,7 @@ func (a *App) WalletTrialBalance(ctx context.Context, branchID int64, all bool, 
 	out.Unclosed = day > out.LastDay
 	rows, err := a.DB.Query(ctx, `SELECT w.kind, w.currency, count(*)::int, sum(d.opening), sum(d.credits), sum(d.debits), sum(d.closing)
 		FROM wallet_daily_balances d JOIN wallet_accounts w ON w.id = d.account_id
-		WHERE d.day = $1::date AND ($3 OR COALESCE(w.branch_id, 0) = $2)
+		WHERE d.day = $1::date AND ($3 OR w.scope_id = $2)
 		GROUP BY w.currency, w.kind ORDER BY w.currency, w.kind`, day, branchID, all)
 	if err != nil {
 		return nil, err

@@ -408,6 +408,8 @@ export interface BatchLine { item_id: number; qty: number; option_ids: number[];
 export interface Quote { id: string; currency: string; service_type: string; zone_name: string; zone_distance_m: number | null; scheduled_for: string | null; totals: Totals; expires_at: string
   // the logged-in customer's balance at this store, and how much of it would pay this order
   store_credit?: number; credit?: number
+  // the balance is a chain's shared wallet, good at all its stores (docs/CHAIN_DESIGN.md §9.2)
+  credit_chain?: { merchant_id: number; name: string; stores: number }
   coupons: AppliedCoupon[]; coupon_choices: CouponChoice[]
   dish_discounts?: { promotion_id: number; name: string; name_en: string; kind: string; amount: number }[]
   lines: { item_id: number; name: string; name_en: string; unit_price: number; qty: number; line_total: number; options: LineOption[]; note: string; note_tags?: LineNoteTag[]; basket?: number; gift?: boolean; gift_value?: number }[] }

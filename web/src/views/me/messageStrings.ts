@@ -57,6 +57,9 @@ extend({
   // stored value (docs/STORED_VALUE_DESIGN.md)
   'msg.stored_topup': ['{store} 充值 {amount} 成功，赠送 {bonus}', 'Topped up {amount} at {store}, with {bonus} free'],
   'msg.stored_topup.body': ['只能在本店使用。', 'It can only be spent at this store.'],
+  // a balance in a chain's shared wallet (docs/CHAIN_DESIGN.md §9.2)
+  'msg.chain_wallet.body': ['{chain} 全部 {stores} 家门店都能用。', 'Good at all {stores} {chain} stores.'],
+  'msg.chain_wallet.body_order': ['{chain} 全部 {stores} 家门店都能用。订单 {no}', 'Good at all {stores} {chain} stores. Order {no}'],
   'msg.stored_refund': ['{store} 退款 {amount} 已退回你的储值余额', '{store} refunded {amount} to your stored value'],
   'msg.stored_refund.body': ['订单 {no}', 'Order {no}'],
   'msg.stored_cashout': ['{store} 已退还你的储值 {amount}', '{store} paid back {amount} of your stored value'],

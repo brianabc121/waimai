@@ -59,14 +59,16 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND w.kind = 'store_credit'), o.currency),
 		(SELECT count(*) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
 			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND (w.branch_id <> o.branch_id OR w.currency <> o.currency)), o.pack_paid
+			WHERE j.order_id = o.id AND (j.branch_id <> o.branch_id OR w.currency <> o.currency
+				OR w.scope_id NOT IN (o.branch_id, -(SELECT ob.merchant_id FROM branches ob WHERE ob.id = o.branch_id)))), o.pack_paid
 		FROM orders o WHERE o.id = $1`, orderID).Scan(&total, &paid, &sp, &sb, &spentP, &spentB, &partP, &partB, &postedP, &postedB,
 		&status, &branch, &currency, &spent, &refunded,
 		&cashPart, &cashOut, &toCredit, &posted, &acctBranch, &acctCurrency, &others, &packPaid)
 	if err != nil {
 		return []string{"W read: " + err.Error()}
 	}
-	// W3 a balance is only used and filled at its own store, in its currency
+	// W3 a balance is only used and filled at its own store, in its currency:
+	// the store's own or its merchant's shared wallet (W47)
 	if others > 0 {
 		fail("W3 %d postings on a balance of another store or currency", others)
 	}
@@ -157,13 +159,13 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	full := sinceJ == 0 && sinceP == 0
 	// W1
 	if err := rowsEach(ctx, a.DB, `SELECT j.id, count(p.id), COALESCE(sum(p.amount), 0),
-			count(p.id) FILTER (WHERE w.currency <> j.currency OR w.branch_id IS DISTINCT FROM j.branch_id),
+			count(p.id) FILTER (WHERE w.currency <> j.currency OR w.scope_id <> `+journalBook+`),
 			count(p.id) FILTER (WHERE NOT EXISTS (SELECT 1 FROM wallet_journal_rules r
 				WHERE r.journal_kind = j.kind AND r.account_kind = w.kind))
 		FROM wallet_journals j LEFT JOIN wallet_postings p ON p.journal_id = j.id LEFT JOIN wallet_accounts w ON w.id = p.account_id
 		WHERE j.id > $1 GROUP BY j.id
 		HAVING count(p.id) < 2 OR COALESCE(sum(p.amount), 0) <> 0
-			OR count(p.id) FILTER (WHERE w.currency <> j.currency OR w.branch_id IS DISTINCT FROM j.branch_id) > 0
+			OR count(p.id) FILTER (WHERE w.currency <> j.currency OR w.scope_id <> `+journalBook+`) > 0
 			OR count(p.id) FILTER (WHERE NOT EXISTS (SELECT 1 FROM wallet_journal_rules r
 				WHERE r.journal_kind = j.kind AND r.account_kind = w.kind)) > 0`, []any{sinceJ}, func(r pgx.Rows) error {
 		var id, n, sum, other, rule int64
@@ -192,21 +194,32 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	}); err != nil {
 		return nil, err
 	}
-	// W15 (the platform's accounts are the group without a store)
-	if err := rowsEach(ctx, a.DB, `SELECT COALESCE(branch_id, 0), currency,
+	// W15 (the platform's accounts are the book without a store), W48 a
+	// merchant's shared wallet is a book of its own
+	if err := rowsEach(ctx, a.DB, `SELECT scope_id, currency,
 			COALESCE(sum(balance) FILTER (WHERE customer_id IS NOT NULL), 0),
 			COALESCE(sum(balance) FILTER (WHERE customer_id IS NULL), 0)
-		FROM wallet_accounts GROUP BY branch_id, currency HAVING COALESCE(sum(balance), 0) <> 0`, nil, func(r pgx.Rows) error {
-		var branch, cust, store int64
+		FROM wallet_accounts GROUP BY scope_id, currency HAVING COALESCE(sum(balance), 0) <> 0`, nil, func(r pgx.Rows) error {
+		var scope, cust, store int64
 		var cur string
-		if err := r.Scan(&branch, &cur, &cust, &store); err != nil {
+		if err := r.Scan(&scope, &cur, &cust, &store); err != nil {
 			return err
 		}
-		fail("W15 store %d (%s): customers hold %d, the other side is %d", branch, cur, cust, store)
+		if scope < 0 {
+			fail("W48 merchant %d's wallet (%s): customers hold %d, the other side is %d", -scope, cur, cust, store)
+		} else {
+			fail("W15 store %d (%s): customers hold %d, the other side is %d", scope, cur, cust, store)
+		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
+	// W47, W49 which book each journal is in
+	more, err := checkWalletBooks(ctx, a.DB, sinceJ)
+	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
 	// W18
 	if err := rowsEach(ctx, a.DB, `SELECT b_account, b_seq, b_problem FROM wallet_chain_breaks($1)`, []any{sinceP},
 		func(r pgx.Rows) error {
@@ -262,8 +275,12 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	if !full {
 		return bad, nil
 	}
-	more, err := checkStored(ctx, a.DB)
-	if err != nil {
+	if more, err = checkStored(ctx, a.DB); err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	// the wallets put together (W51)
+	if more, err = checkWalletMerges(ctx, a.DB); err != nil {
 		return nil, err
 	}
 	bad = append(bad, more...)
@@ -299,7 +316,7 @@ func checkWalletDays(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	err := rowsEach(ctx, q, `SELECT c.scope_id, c.day, w.currency, sum(d.closing)
-		FROM wallet_days_closed c JOIN wallet_accounts w ON COALESCE(w.branch_id, 0) = c.scope_id
+		FROM wallet_days_closed c JOIN wallet_accounts w ON w.scope_id = c.scope_id
 		JOIN wallet_daily_balances d ON d.account_id = w.id AND d.day = c.day
 		GROUP BY c.scope_id, c.day, w.currency HAVING sum(d.closing) <> 0`, nil, func(r pgx.Rows) error {
 		var scope, sum int64
@@ -316,9 +333,8 @@ func checkWalletDays(ctx context.Context, q Querier) ([]string, error) {
 	}
 	err = rowsEach(ctx, q, `SELECT w.id, c.day, w.balance, COALESCE(d.closing, 0) + COALESCE((SELECT sum(p.amount)
 			FROM wallet_postings p JOIN wallet_journals j ON j.id = p.journal_id
-			WHERE p.account_id = w.id AND (j.created_at AT TIME ZONE COALESCE(b.timezone, 'UTC'))::date > c.day), 0)
-		FROM wallet_accounts w JOIN wallet_days_closed c ON c.scope_id = COALESCE(w.branch_id, 0)
-		LEFT JOIN branches b ON b.id = w.branch_id
+			WHERE p.account_id = w.id AND (j.created_at AT TIME ZONE `+scopeTZ("c.scope_id")+`)::date > c.day), 0)
+		FROM wallet_accounts w JOIN wallet_days_closed c ON c.scope_id = w.scope_id
 		LEFT JOIN wallet_daily_balances d ON d.account_id = w.id AND d.day = c.day`, nil, func(r pgx.Rows) error {
 		var id, bal, want int64
 		var day time.Time
@@ -399,10 +415,10 @@ func (a *App) CloseWalletDays(ctx context.Context) (int, error) {
 	// The last day that ended is the database's, which also dates the
 	// journals, not this server's clock (J12).
 	err := rowsEach(ctx, a.DB, `SELECT s.id, s.tz, c.day,
-			(SELECT min((j.created_at AT TIME ZONE s.tz)::date) FROM wallet_journals j WHERE COALESCE(j.branch_id, 0) = s.id),
+			(SELECT min((j.created_at AT TIME ZONE s.tz)::date) FROM wallet_journals j
+				WHERE CASE WHEN s.id < 0 THEN j.merchant_id = -s.id ELSE COALESCE(j.branch_id, 0) = s.id END),
 			((now() - make_interval(secs => $1)) AT TIME ZONE s.tz)::date - 1
-		FROM (SELECT DISTINCT COALESCE(w.branch_id, 0) AS id, COALESCE(b.timezone, 'UTC') AS tz
-			FROM wallet_accounts w LEFT JOIN branches b ON b.id = w.branch_id) s
+		FROM (SELECT x.id, `+scopeTZ("x.id")+` AS tz FROM (SELECT DISTINCT scope_id AS id FROM wallet_accounts) x) s
 		LEFT JOIN wallet_days_closed c ON c.scope_id = s.id ORDER BY s.id`, []any{walletDayGrace.Seconds()}, func(r pgx.Rows) error {
 		var sc scope
 		if err := r.Scan(&sc.id, &sc.tz, &sc.last, &sc.from, &sc.lastEnded); err != nil {

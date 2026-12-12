@@ -3,6 +3,7 @@
 // code. Texts are [zh, en].
 import { ApiError, get, post, put } from './api'
 import { extend, has, money, t } from './i18n'
+import type { ChainWallet } from './hqWallet'
 import { tierCouponText } from './offerText.ts'
 import { limitText, type CreditCodeSent } from './credit'
 
@@ -30,7 +31,8 @@ export interface Topup {
   status: 'pending' | 'paid' | 'cancelled' | 'revoked' | 'expired'; code?: string; token?: string; expires_at: string
   pay_type: string; pay_method: string; received_by: string; paid_at: string | null; revoked_at: string | null; created_at: string; revocable: boolean
 }
-export interface StoredOffers { currency: string; timezone: string; enabled: boolean; campaign: StoredCampaign | null; balance: StoredBalance | null; pending: Topup | null }
+export interface StoredOffers { currency: string; timezone: string; enabled: boolean; campaign: StoredCampaign | null; balance: StoredBalance | null; pending: Topup | null
+  chain?: ChainWallet }
 export interface TopupStarted { topup: Topup; verify: CreditCodeSent; balance: StoredBalance }
 export interface CashoutQuote {
   customer_id: number; phone: string; currency: string; reason: 'customer' | 'store'; topped_up: number; bonus_given: number
@@ -44,6 +46,8 @@ export interface StoredEntry {
 export interface BranchStored {
   currency: string; principal: number; bonus: number; month_cashouts: number; month_paid_out: number; month_void: number
   holders: StoredHolder[]; entries: StoredEntry[]
+  // the chain's shared wallet the stored value is in (docs/CHAIN_DESIGN.md §9.2)
+  chain?: ChainWallet
 }
 export interface StoredCountry { country_code: string; enabled: boolean; cap: number; note: string; currency: string; stores: number; principal: number; bonus: number
   // session cards in the country (docs/BOOKING_DESIGN.md §11): on or off, the cooling-off days, and what customers hold on cards

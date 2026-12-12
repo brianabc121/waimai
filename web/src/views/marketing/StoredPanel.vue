@@ -9,6 +9,7 @@ import { money, t, whenText } from '../../i18n'
 import { can, session } from '../../session'
 import ApproveDialog from '../ApproveDialog.vue'
 import { branchStored, cashoutQuote, storedCashout, storedErr, type BranchStored, type CashoutQuote, type StoredHolder } from '../../stored'
+import '../../hqWallet'
 
 const bid = session.branchId!
 const data = ref<BranchStored | null>(null)
@@ -52,6 +53,7 @@ function start() { if (can('stored.cashout')) void go(); else approving.value = 
   <div class="sp" data-testid="stored-panel">
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="notice" class="banner ok" @click="notice = ''" data-testid="sp-notice">{{ notice }}</div>
+    <div v-if="data?.chain" class="banner info" data-testid="sp-chain">{{ t('ls.wl.banner', { chain: data.chain.name, n: data.chain.stores }) }}</div>
     <template v-if="data">
       <div class="sp-sum">
         <span><b>{{ m(data.principal + data.bonus) }}</b> {{ t('sv.m.parts', { p: m(data.principal), b: m(data.bonus) }) }}</span>

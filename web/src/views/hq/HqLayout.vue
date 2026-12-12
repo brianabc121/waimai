@@ -15,6 +15,7 @@ import '../../hqItems'
 import '../../hqBrands'
 import '../../hqPromos'
 import '../../hqCoupons'
+import '../../hqWallet'
 import { useShell } from '../../shell'
 import { mark, markColor, type HQStore } from '../../hq'
 
@@ -116,6 +117,10 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <router-link to="/hq/sales" data-testid="hq-nav-sales">{{ t('ls.nav.sales') }}</router-link>
           <div class="hq-nav-h">{{ t('ls.nav.finance') }}</div>
           <router-link to="/hq/finance" data-testid="hq-nav-finance">{{ t('ls.nav.recon') }}</router-link>
+        </template>
+        <template v-if="hqCan('hq.wallet')">
+          <div class="hq-nav-h">{{ t('ls.nav.settings') }}</div>
+          <router-link to="/hq/wallet" data-testid="hq-nav-wallet">{{ t('ls.nav.wallet') }}</router-link>
         </template>
         <!-- shared by the stores already (§5.3): they open in a store, on every store -->
         <template v-if="opsRole">

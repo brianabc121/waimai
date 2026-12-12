@@ -470,7 +470,7 @@ func cardCandidates(ctx context.Context, q Querier, set *CardSendSettings, branc
 			AND o.acceptance_status NOT IN ('rejected','cancelled') AND o.created_at > now() - make_interval(days => $3)) >= ` + arg(f.MinOrders)
 	}
 	if f.Stored {
-		conds += ` AND EXISTS (SELECT 1 FROM wallet_accounts w WHERE w.branch_id=$1 AND w.customer_id=c.id
+		conds += ` AND EXISTS (SELECT 1 FROM wallet_accounts w WHERE ` + inBook("w", "$1") + ` AND w.customer_id=c.id
 			AND w.kind IN ('stored_principal','stored_bonus') AND w.balance > 0)`
 	}
 	if f.Expiring {
