@@ -307,6 +307,16 @@ func TestHQRoutes(t *testing.T) {
 	if l := admin.want(200, "", "GET", base+"/menu-imports", nil)["imports"].([]any); len(l) != 1 {
 		t.Fatalf("the head office's imports: %v", l)
 	}
+	// and from pictures (§24.9): a store's routes with the head office's goods; the history has the
+	// sheet too; no reading service here, so a new picture import says so
+	if v := owner.want(200, "", "GET", base+"/imports", nil); len(v["imports"].([]any)) != 1 || v["vision"].(map[string]any)["enabled"] != false {
+		t.Fatalf("the head office's import history: %v", v)
+	}
+	desk.want(403, "FORBIDDEN", "GET", base+"/imports", nil)
+	admin.want(200, "", "GET", base+"/imports", nil)
+	admin.want(403, "READ_ONLY", "POST", base+"/image-imports", nil)
+	owner.want(503, "VISION_OFF", "POST", base+"/image-imports", nil)
+	owner.want(404, "NOT_FOUND", "GET", base+"/image-imports/999999999", nil)
 	owner.want(200, "", "PUT", base+"/option-template-order", map[string]any{"ids": []float64{tid}})
 	if l := admin.want(200, "", "GET", base+"/option-templates", nil)["templates"].([]any); len(l) != 1 ||
 		len(l[0].(map[string]any)["item_ids"].([]any)) != 1 {

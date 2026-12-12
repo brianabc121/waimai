@@ -979,4 +979,18 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	if lo, hi := PriceRange(46000, 1000); lo != 41400 || hi != 50600 || !LocalPriceOK("range", 46000, 1000, 47000) {
 		t.Fatal("414.00–506.00")
 	}
+	// LS-S1e (the head office's goods from a picture, LS12): the picture writes the head office's
+	// price only. 牛肉面 小份 180 / 大份 240: the good 180.00, 大份 +60.00. T3 (+15%, up to 5.00):
+	// 180.00 × 1.15 = 207.00 → 210.00, 柠檬茶 60.00 × 1.15 = 69.00 → 70.00, 酸梅汤 90.00 × 1.15 =
+	// 103.50 → 105.00; Second (−5%): 171.00 → 175.00, 57.00 → 60.00, 85.50 → 90.00
+	if PlanPrice(18000, 1500, 500, nil) != 21000 || PlanPrice(6000, 1500, 500, nil) != 7000 || PlanPrice(9000, 1500, 500, nil) != 10500 ||
+		PlanPrice(18000, -500, 500, nil) != 17500 || PlanPrice(6000, -500, 500, nil) != 6000 || PlanPrice(9000, -500, 500, nil) != 9000 {
+		t.Fatal("210.00, 70.00, 105.00; 175.00, 60.00, 90.00")
+	}
+	// the size's extra is not moved by the plan (LS9): a 大份 牛肉面 and two 柠檬茶 at T3 are
+	// (210.00 + 60.00) + 2 × 70.00 = 410.00; taken back, 酸梅汤 80.00 handed down again is 95.00
+	// at T3 (92.00 → 95.00) and 80.00 at Second (76.00 → 80.00)
+	if 21000+6000+2*7000 != 41000 || PlanPrice(8000, 1500, 500, nil) != 9500 || PlanPrice(8000, -500, 500, nil) != 8000 {
+		t.Fatal("410.00, 95.00, 80.00")
+	}
 }

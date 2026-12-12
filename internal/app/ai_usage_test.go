@@ -174,13 +174,13 @@ func TestAIRelayAnthropicReadsPictures(t *testing.T) {
 		t.Fatalf("settings page: %+v", v.Active)
 	}
 
-	id, err := a.CreateImageImport(ctx, s.branchID, owner)
+	id, err := a.CreateImageImport(ctx, app.StoreImports(s.branchID), owner)
 	noErr(t, err)
 	picSeq++
-	img, err := a.AddImportImage(ctx, s.branchID, id, "drinks.jpg", picture(t, picSeq))
+	img, err := a.AddImportImage(ctx, app.StoreImports(s.branchID), id, "drinks.jpg", picture(t, picSeq))
 	noErr(t, err)
 	noErr(t, a.ReadImportImage(ctx, img.ID))
-	m, err := a.GetImageImport(ctx, s.branchID, id)
+	m, err := a.GetImageImport(ctx, app.StoreImports(s.branchID), id)
 	noErr(t, err)
 	if len(m.Rows) != 2 || rowByName(t, m, "拿铁").Price == nil || *rowByName(t, m, "拿铁").Price != 12000 {
 		t.Fatalf("rows read through the relay: %+v", m.Rows)
@@ -227,7 +227,7 @@ func TestAIRelayAnthropicReadsPictures(t *testing.T) {
 
 	// the relay is known now: the next picture takes one request
 	picSeq++
-	img2, err := a.AddImportImage(ctx, s.branchID, id, "drinks-2.jpg", picture(t, picSeq))
+	img2, err := a.AddImportImage(ctx, app.StoreImports(s.branchID), id, "drinks-2.jpg", picture(t, picSeq))
 	noErr(t, err)
 	noErr(t, a.ReadImportImage(ctx, img2.ID))
 	if relay.count() != 3 || strings.Contains(relay.req(3).RawBody, "output_config") {
@@ -415,14 +415,14 @@ func TestAIRelayOpenAI(t *testing.T) {
 
 	// no PDF through the OpenAI format
 	s := newStore(t, false)
-	st, err := a.ImageImportStatus(ctx, s.branchID)
+	st, err := a.ImageImportStatus(ctx, app.StoreImports(s.branchID))
 	noErr(t, err)
 	if st.PDF {
 		t.Fatal("PDF offered through the OpenAI format")
 	}
-	id, err := a.CreateImageImport(ctx, s.branchID, ownerOf(t, s.branchID))
+	id, err := a.CreateImageImport(ctx, app.StoreImports(s.branchID), ownerOf(t, s.branchID))
 	noErr(t, err)
-	_, err = a.AddImportImage(ctx, s.branchID, id, "menu.pdf", []byte("%PDF-1.4 a page"))
+	_, err = a.AddImportImage(ctx, app.StoreImports(s.branchID), id, "menu.pdf", []byte("%PDF-1.4 a page"))
 	wantCode(t, err, "VALIDATION")
 }
 
@@ -444,13 +444,13 @@ func TestAIRelayFailures(t *testing.T) {
 		}
 	})
 	a := relayApp(t, config.Config{AIRelayBaseURL: relay.srv.URL, AIRelayAPIKey: "wrong"})
-	id, err := a.CreateImageImport(ctx, s.branchID, ownerOf(t, s.branchID))
+	id, err := a.CreateImageImport(ctx, app.StoreImports(s.branchID), ownerOf(t, s.branchID))
 	noErr(t, err)
 	picSeq++
-	img, err := a.AddImportImage(ctx, s.branchID, id, "p.jpg", picture(t, picSeq))
+	img, err := a.AddImportImage(ctx, app.StoreImports(s.branchID), id, "p.jpg", picture(t, picSeq))
 	noErr(t, err)
 	noErr(t, a.ReadImportImage(ctx, img.ID))
-	m, err := a.GetImageImport(ctx, s.branchID, id)
+	m, err := a.GetImageImport(ctx, app.StoreImports(s.branchID), id)
 	noErr(t, err)
 	if len(m.Images) != 1 || m.Images[0].Status != "failed" || m.Images[0].Error != "off" {
 		t.Fatalf("a refused key: %+v", m.Images)

@@ -135,7 +135,7 @@ func TestHQImport(t *testing.T) {
 	wantCode(t, err, "NOT_FOUND")
 	list, err := a.ListMenuImports(ctx, t3)
 	noErr(t, err)
-	hist, err := a.ImportHistory(ctx, t3)
+	hist, err := a.ImportHistory(ctx, app.StoreImports(t3))
 	noErr(t, err)
 	for _, x := range list {
 		if x.ID == m.ID {

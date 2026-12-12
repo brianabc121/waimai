@@ -11,8 +11,14 @@ import (
 )
 
 // brandCode returns a code nobody on the platform has yet.
+// brandRun keeps one run's codes away from an earlier run's on the same
+// database; within a run the sequence keeps them apart (a code from the
+// clock alone came round every tenth of a second, and two stores of a run
+// could get the same one).
+var brandRun = time.Now().UnixNano() / 1000 % 1000000
+
 func brandCode(p string) string {
-	return fmt.Sprintf("%s%05d", p, (time.Now().UnixNano()/1000+seq.Add(1))%100000)
+	return fmt.Sprintf("%s%06d", p, (brandRun+seq.Add(1))%1000000)
 }
 
 // One store, several brands (docs/MULTI_BRAND_DESIGN.md): each brand has its
