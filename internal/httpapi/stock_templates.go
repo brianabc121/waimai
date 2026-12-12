@@ -24,6 +24,9 @@ func (s *Server) stockTemplateRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.DELETE(b+"/stock/templates/:id", s.withBranch(pInvManage, s.archiveStockTemplate))
 	auth.GET(b+"/stock/templates/:id/fill", s.withBranch(pInvAny, s.fillStockTemplate))
 	auth.GET(b+"/stock/last", s.withBranch(pInvAny, s.lastStockDoc))
+	auth.POST(b+"/stock/templates/:id/copy", s.withBranch(pInvManage, s.copyStockTemplate))
+	auth.GET(b+"/stock/template-suggestions", s.withBranch(pInvManage, s.templateSuggestions))
+	auth.POST(b+"/stock/template-suggestions/dismiss", s.withBranch(pInvManage, s.dismissTemplateSuggestion))
 	auth.GET(b+"/stock/order-dues", s.withBranch(need(app.PermInventoryPurchase), s.orderDues))
 	auth.GET(w+"/stock/templates", s.workStock(s.stockTemplates))
 	auth.GET(w+"/stock/templates/:id/fill", s.workStock(s.fillStockTemplate))
@@ -83,4 +86,38 @@ func (s *Server) lastStockDoc(c *gin.Context, bid int64) {
 func (s *Server) orderDues(c *gin.Context, bid int64) {
 	v, err := s.App.OrderDues(c, bid, time.Now())
 	reply(c, gin.H{"dues": v}, err)
+}
+
+// 复制到别的店 (§13.7): {branches: [...]}, each store done on its own
+func (s *Server) copyStockTemplate(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Branches []int64 `json:"branches"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.CopyStockTemplate(c, currentUser(c), bid, id, in.Branches, staffActor(c))
+	reply(c, gin.H{"copies": v}, err)
+}
+
+// 存成模板？ (§13.4): documents written again and again with no template yet
+func (s *Server) templateSuggestions(c *gin.Context, bid int64) {
+	v, err := s.App.TemplateSuggestions(c, currentUser(c), bid, time.Now())
+	reply(c, gin.H{"suggestions": v}, err)
+}
+
+// 不用: {kind, target}
+func (s *Server) dismissTemplateSuggestion(c *gin.Context, bid int64) {
+	var in struct {
+		Kind   string `json:"kind"`
+		Target string `json:"target"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.DismissTemplateSuggestion(c, currentUser(c), bid, in.Kind, in.Target))
 }

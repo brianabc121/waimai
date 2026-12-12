@@ -64,6 +64,15 @@ func TestStockTemplatesOverHTTP(t *testing.T) {
 		t.Fatalf("order dues %v", d)
 	}
 	kitchen.want(403, "FORBIDDEN", "GET", base+"/stock/order-dues", nil)
+	// 存成模板？ and 复制到别的店: who keeps templates
+	if s := owner.want(200, "", "GET", base+"/stock/template-suggestions", nil)["suggestions"].([]any); len(s) != 0 {
+		t.Fatalf("suggestions %v", s)
+	}
+	kitchen.want(403, "FORBIDDEN", "GET", base+"/stock/template-suggestions", nil)
+	owner.want(200, "", "POST", base+"/stock/template-suggestions/dismiss", map[string]any{"kind": "receive", "target": "n:" + market})
+	owner.want(422, "VALIDATION", "POST", base+"/stock/template-suggestions/dismiss", map[string]any{"kind": "count", "target": "x"})
+	owner.want(422, "VALIDATION", "POST", fmt.Sprintf("%s/stock/templates/%v/copy", base, tpl["id"]), map[string]any{"branches": []int64{}})
+	kitchen.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/stock/templates/%v/copy", base, tpl["id"]), map[string]any{"branches": []int64{1}})
 	owner.want(200, "", "DELETE", fmt.Sprintf("%s/stock/templates/%v", base, tpl["id"]), nil)
 	if n := len(owner.want(200, "", "GET", base+"/stock/templates", nil)["templates"].([]any)); n != 0 {
 		t.Fatalf("taken away, still %d", n)

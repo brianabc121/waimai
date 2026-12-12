@@ -15434,5 +15434,22 @@
 "kc.tp.remind_hint":"送貨日前一天、“幾點前訂”前 1 小時，按這張模板生成訂貨草稿，推給管進貨的人；不會自動發給供應商",
 "kc.tp.remind_on":"訂貨日提醒",
 "kc.tp.due_line":"該訂貨了：“{name}” · {supplier} · {day} 送 · {time} 前發出",
-"kc.tp.due_open":"看草稿 {no}"
+"kc.tp.due_open":"看草稿 {no}",
+"kc.tp.sg.title":"存成模板？",
+"kc.tp.sg.line":"{kind} · {who}：最近 4 周寫了 {n} 張差不多的，存成模板，下次點一下就填好",
+"kc.tp.sg.items":"照最近一張：{items}",
+"kc.tp.sg.save":"存成模板",
+"kc.tp.sg.no":"不用",
+"kc.tp.sg.dropped":"好的，這一組不再提",
+"kc.tp.cp.btn":"複製到別的店",
+"kc.tp.cp.title":"把“{name}”複製到",
+"kc.tp.cp.hint":"東西和數量照這張；“補到標準量”的按那家店的標準量算，那家店沒設標準量的改成空著",
+"kc.tp.cp.go":"複製",
+"kc.tp.cp.pick":"選要複製到的店",
+"kc.tp.cp.off":"沒開庫存",
+"kc.tp.cp.done":"已複製到 {name}",
+"kc.tp.cp.blank":"已複製到 {name}，其中 {n} 行那家店沒設標準量，改成空著",
+"kc.tp.cp.failed":"{name} 沒複製：{why}",
+"kc.tp.cp.why":"那家店用不了這張模板",
+"kc.err.TEMPLATE_EXISTS":"已經有同名的模板"
 }

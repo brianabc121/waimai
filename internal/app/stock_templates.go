@@ -567,44 +567,7 @@ func (a *App) LastStockDoc(ctx context.Context, u *User, branchID int64, kind st
 		return nil, err
 	}
 	f.From = docNo(kind, seq)
-	// filled up to the usual level again where one is set (at the other store for a transfer)
-	again := kind == "order" || kind == "request" || kind == "transfer"
-	at := branchID
-	if kind == "transfer" && f.OtherBranch != nil {
-		at = *f.OtherBranch
-	}
-	pars := map[int64]bool{}
-	if again {
-		if err := rowsEach(ctx, a.DB, `SELECT stock_item_id FROM stock_levels WHERE branch_id=$1 AND (par_qty IS NOT NULL OR par_days IS NOT NULL)`,
-			[]any{at}, func(r pgx.Rows) error {
-				var id int64
-				err := r.Scan(&id)
-				pars[id] = true
-				return err
-			}); err != nil {
-			return nil, err
-		}
-	}
-	seen := map[int64]bool{}
-	if err := rowsEach(ctx, a.DB, `SELECT l.stock_item_id, l.unit_id, l.unit_qty, s.archived FROM stock_doc_lines l JOIN stock_items s ON s.id = l.stock_item_id
-		WHERE l.doc_id=$1 AND l.unit_qty > 0 AND l.sub_for IS NULL ORDER BY l.sort, l.id`, []any{docID}, func(r pgx.Rows) error {
-		var l FillLine
-		var n int64
-		if err := r.Scan(&l.StockItemID, &l.UnitID, &n, &l.Off); err != nil {
-			return err
-		}
-		if seen[l.StockItemID] {
-			return nil
-		}
-		seen[l.StockItemID] = true
-		if again && pars[l.StockItemID] {
-			l.How = "par"
-		} else {
-			l.How, l.UnitQty = "fixed", &n
-		}
-		f.Lines = append(f.Lines, l)
-		return nil
-	}); err != nil {
+	if err := docFill(ctx, a.DB, branchID, docID, f); err != nil {
 		return nil, err
 	}
 	if err := fillLines(ctx, a.DB, branchID, f); err != nil {

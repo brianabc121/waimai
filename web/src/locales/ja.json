@@ -15434,5 +15434,22 @@
  "kc.tp.remind_hint": "納品日の前日、「何時までに発注」の 1 時間前にこのテンプレートで発注の下書きを作り、仕入れ担当に知らせます。仕入先へは送りません",
  "kc.tp.remind_on": "通知あり",
  "kc.tp.due_line": "発注の時間：「{name}」 · {supplier} · {day} 納品 · {time} までに送信",
- "kc.tp.due_open": "下書き {no} を見る"
+ "kc.tp.due_open": "下書き {no} を見る",
+ "kc.tp.sg.title": "テンプレートにしますか？",
+ "kc.tp.sg.line": "{kind} · {who}：この 4 週間でほぼ同じ伝票を {n} 回作成。テンプレートにすれば次回はワンタップで入力",
+ "kc.tp.sg.items": "直近の伝票どおり：{items}",
+ "kc.tp.sg.save": "テンプレートにする",
+ "kc.tp.sg.no": "不要",
+ "kc.tp.sg.dropped": "わかりました。これは今後聞きません",
+ "kc.tp.cp.btn": "他の店舗にコピー",
+ "kc.tp.cp.title": "「{name}」のコピー先",
+ "kc.tp.cp.hint": "品目と数量はそのまま。「標準量まで補充」はコピー先の標準量で計算し、未設定なら空欄になります",
+ "kc.tp.cp.go": "コピー",
+ "kc.tp.cp.pick": "コピー先の店舗を選んでください",
+ "kc.tp.cp.off": "在庫未使用",
+ "kc.tp.cp.done": "{name} にコピーしました",
+ "kc.tp.cp.blank": "{name} にコピーしました。うち {n} 行は標準量が未設定のため空欄にしました",
+ "kc.tp.cp.failed": "{name} にはコピーしていません：{why}",
+ "kc.tp.cp.why": "その店舗では使えません",
+ "kc.err.TEMPLATE_EXISTS": "同じ名前のテンプレートがあります"
 }

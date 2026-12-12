@@ -15434,5 +15434,22 @@
  "kc.tp.remind_hint": "Ngày trước ngày giao, 1 giờ trước “đặt trước mấy giờ”, tạo đơn đặt hàng nháp theo mẫu này và báo người phụ trách mua; không tự gửi cho nhà cung cấp",
  "kc.tp.remind_on": "Có nhắc",
  "kc.tp.due_line": "Đến lúc đặt hàng: “{name}” · {supplier} · giao {day} · gửi trước {time}",
- "kc.tp.due_open": "Xem nháp {no}"
+ "kc.tp.due_open": "Xem nháp {no}",
+ "kc.tp.sg.title": "Lưu thành mẫu?",
+ "kc.tp.sg.line": "{kind} · {who}: 4 tuần qua đã làm {n} phiếu gần giống nhau. Lưu thành mẫu, lần sau bấm một cái là điền xong",
+ "kc.tp.sg.items": "Theo phiếu gần nhất: {items}",
+ "kc.tp.sg.save": "Lưu thành mẫu",
+ "kc.tp.sg.no": "Không cần",
+ "kc.tp.sg.dropped": "Được, sẽ không hỏi lại mục này",
+ "kc.tp.cp.btn": "Sao chép sang cửa hàng khác",
+ "kc.tp.cp.title": "Sao chép “{name}” sang",
+ "kc.tp.cp.hint": "Mặt hàng và số lượng giữ nguyên; dòng “bù đến mức thường” dùng mức của cửa hàng đó, nơi chưa đặt thì để trống",
+ "kc.tp.cp.go": "Sao chép",
+ "kc.tp.cp.pick": "Chọn cửa hàng cần sao chép sang",
+ "kc.tp.cp.off": "Chưa bật kho",
+ "kc.tp.cp.done": "Đã sao chép sang {name}",
+ "kc.tp.cp.blank": "Đã sao chép sang {name}; {n} dòng cửa hàng đó chưa đặt mức thường nên để trống",
+ "kc.tp.cp.failed": "{name} chưa sao chép: {why}",
+ "kc.tp.cp.why": "cửa hàng đó không dùng được mẫu này",
+ "kc.err.TEMPLATE_EXISTS": "Đã có mẫu cùng tên"
 }
