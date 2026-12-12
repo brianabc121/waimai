@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>连锁店模式效果图</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="../checklist-prototype/checklist.css" />
+<link rel="stylesheet" href="../inventory-prototype/inventory.css" />
+<link rel="stylesheet" href="chain.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 连锁店模式 · 效果图原型。?s=1..14 每一张图（docs/CHAIN_DESIGN.md）。商户、门店、人名、商品、数字都是示意数据。
+// 示意商户：一品湘餐饮（老板 林老板），菲律宾 5 家店（比索 ₱）+ 新加坡 1 家店（S$）。品牌：一品湘 YPX（6 家店都开）、好吃党 HCD（只外卖，马卡蒂、BGC）。今天 12-12 周六，现在 14:20。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: (s = 20) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  right: sv('<path d="m9 6 6 6-6 6"/>', 14, 2.4),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.6),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2),
+  dl: (s = 15) => sv('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>', s, 2),
+  lock: (s = 12) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2),
+  store: (s = 15) => sv('<path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12v8h13v-8M10 20v-5h4v5"/>', s, 1.8),
+  send: (s = 14) => sv('<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>', s, 2),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  pin: (s = 14) => sv('<path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 2),
+  swap: (s = 14) => sv('<path d="M7 7h11l-3-3M17 17H6l3 3"/>', s, 2.2),
+  copy: (s = 14) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 2),
+  undo: (s = 13) => sv('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', s, 2),
+  crown: (s = 13) => sv('<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>', s, 2),
+  users: (s = 14) => sv('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6 6 0 0 1 3.5 5.5"/>', s, 1.9),
+  gift: (s = 14) => sv('<rect x="3.5" y="8" width="17" height="5" rx="1"/><path d="M5 13v7h14v-7M12 8v12M12 8S10.5 3.5 8 4.5 9 8 12 8zM12 8s1.5-4.5 4-3.5S15 8 12 8z"/>', s, 1.8),
+}
+const sb = (cls = '', t = '14:20') => `<div class="sb ${cls}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, st2 = '') => `<div class="phone" style="${st2}">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`
+const cbx = (on) => `<span class="cbx ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span>`
+const rdo = (on) => `<span class="rdo ${on ? 'on' : ''}"></span>`
+const st = (c, t) => `<span class="k-st ${c}">${t}</span>`
+const src = (c, t) => `<span class="l-src ${c}">${t}</span>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const head = (t, sub, acts = '') => `<div class="ohd"><div><h1>${t}</h1><p>${sub}</p></div><span class="sp"></span>${acts}</div>`
+const tabs = (list, on) => `<div class="ox-tabs2">${list.map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n ? (String(n).startsWith('!') ? `<span class="rd">${n.slice(1)}</span>` : `<span class="n">${n}</span>`) : ''}</span>`).join('')}</div>`
+const money = (v, cur = '₱') => cur + Number(v).toLocaleString('en-US')
+const m2 = (v, cur = '₱') => cur + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+// 门店（示意数据）。今天截至 14:20 的营业额、单数；wk 是比上周六
+const ST = [
+  { k: 'mk', n: '马卡蒂店', s: '马', city: 'Makati', c: '#a02c20', g: ['马尼拉区'], today: 52380, wk: 9, ord: 168, live: 11, late: 0, bad: 0, stt: ['ok', '营业中'], who: '林老板 · 店主', br: ['一品湘', '好吃党'] },
+  { k: 'bgc', n: 'BGC 店', s: 'B', city: 'Taguig', c: '#c2410c', g: ['马尼拉区'], today: 48920, wk: 14, ord: 171, live: 9, late: 1, bad: 0, stt: ['ok', '营业中'], who: 'Mia Santos · 经理', br: ['一品湘', '好吃党'] },
+  { k: 'ort', n: 'Ortigas 店', s: 'O', city: 'Pasig', c: '#a16207', g: ['马尼拉区'], today: 31460, wk: -3, ord: 112, live: 6, late: 0, bad: 1, stt: ['low', '暂停 1:20'], who: '阿成 · 经理', br: ['一品湘'] },
+  { k: 't3', n: '机场 T3 店', s: 'T3', city: 'Pasay', c: '#0f766e', g: ['马尼拉区', '机场店'], today: 29870, wk: 6, ord: 96, live: 5, late: 0, bad: 0, stt: ['ok', '营业中'], who: 'Joy Reyes · 经理', br: ['一品湘'] },
+  { k: 'ceb', n: '宿务 IT Park 店', s: '宿', city: 'Cebu', c: '#1d4ed8', g: ['宿务区'], today: 23790, wk: -34, ord: 95, live: 6, late: 2, bad: 0, stt: ['ok', '营业中'], who: '小王 · 经理', br: ['一品湘'] },
+  { k: 'sg', n: '新加坡牛车水店', s: 'SG', city: 'Singapore', c: '#6d28d9', g: ['新加坡'], today: 4860, wk: 5, ord: 128, live: 4, late: 0, bad: 0, stt: ['ok', '营业中'], who: '陈店长 · 经理', br: ['一品湘'], cur: 'S$' },
+]
+const sIc = (s, sz = 30) => `<span class="ic" style="background:${s.c};width:${sz}px;height:${sz}px">${s.s}</span>`
+const sName = (s, sub) => `<div class="l-store">${sIc(s)}<div><b>${s.n}</b><small>${sub ?? s.city + ' · ' + s.g.join('、')}</small></div></div>`
+
+// 总部侧栏
+function hqSide(on, o = {}) {
+  const nav = [['首页'], ['门店'], ['商品库', ['总部商品', '价格方案', '选项模板', '下发记录']], ['品牌'], ['市场营销', ['活动', '优惠券', '储值方案']], ['会员'], ['员工', ['人员', '总部角色', '门店权限表']], ['报表', ['营业', '商品', '店间往来']], ['财务', ['对账', '账单']], ['库存'], ['培训和清单'], ['设置', ['下发设置', '钱包', '开店规则']]]
+  const badge = o.badge || {}
+  let h = `<aside class="side hq"><div class="shop"><span class="hqtag">总部</span>一品湘餐饮<small>${o.sub || '6 家门店 · 老板'}</small></div><div class="enter">${I.store(14)} 进入门店 <span class="sp"></span>${I.chev}</div>`
+  for (const [g, subs] of nav) {
+    const open = subs && (subs.includes(on) || o.open === g)
+    h += `<div class="it ${g === on ? 'on' : ''}">${g}${badge[g] ? `<span class="navn">${badge[g]}</span>` : ''}${subs && !open ? `<span class="sp"></span><span style="opacity:.5">${I.right}</span>` : ''}</div>`
+    if (open) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${badge[s] ? `<span class="navn">${badge[s]}</span>` : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+// 门店后台侧栏（照 StaffLayout.vue 的顺序，节选）；连锁时顶上多“返回总部”
+function side(on, o = {}) {
+  const nav = [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品', ['商品管理', '选项模板']], ['库存'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['品牌'], ['设置']]
+  let h = `<aside class="side"><div class="shop">${o.shop || '一品湘 机场 T3 店'}<small>${o.sub || '餐饮 · Pasay · 店主（从总部进入）'}</small></div>`
+  if (o.chain !== false) h += `<div class="back">${I.back(14)} 返回总部</div>`
+  for (const [g, subs] of nav) {
+    h += `<div class="it ${g === on ? 'on' : ''}">${g}</div>`
+    if (subs && subs.includes(on)) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const pc = (sideHtml, inner, st2 = '') => `<div class="pc" style="${st2}">${sideHtml}<div class="main">${inner}</div></div>`
+
+const S = {}
+
+// ===================== 01 选择身份、总部侧栏、进入门店 =====================
+S[1] = () => {
+  const ids = [
+    ['hq', '#2b211c', '总', '一品湘餐饮 · 总部', '6 家门店 · 上次用', 'boss', '老板'],
+    ['', ST[0].c, '马', '马卡蒂店', 'Makati · 一品湘、好吃党', 'own', '店主'],
+    ['', ST[1].c, 'B', 'BGC 店', 'Taguig · 一品湘、好吃党', 'own', '店主'],
+    ['', ST[2].c, 'O', 'Ortigas 店', 'Pasig · 一品湘', 'own', '店主'],
+    ['', '#9aa0a8', '+3', '还有 3 家门店', '机场 T3 店、宿务 IT Park 店、新加坡牛车水店', 'own', '店主'],
+  ]
+  const pick = `<div class="l-pick"><h2>选择身份</h2><p>林老板，你在 6 家门店都是店主。进总部可以一次看所有门店，也可以直接进一家店。</p>
+    ${ids.map(([c, bg, t, n, sub, rl, rt]) => `<div class="l-idrow ${c}"><span class="ic" style="background:${bg};${c ? 'color:#f4cf73' : ''}">${t}</span><div><b>${n}</b><small>${sub}</small></div><span class="rl ${rl}">${c ? I.crown(11) + ' ' : ''}${rt}</span></div>`).join('')}
+    <div class="l-muted" style="text-align:center">进去以后侧栏“切换身份”还能换</div></div>`
+  const drop = `<div class="l-pop l-enter" style="left:14px;top:96px;--ax:40px"><h4>${I.store(14)} 进入门店 <span class="sp"></span><span class="l-muted">今天营业额</span></h4>
+    ${ST.map(s => `<div class="r"><div class="l-store">${sIc(s, 24)}<div><b style="font-size:13px">${s.n}</b><small>${s.city}</small></div></div>${st(s.stt[0], s.stt[1])}<b class="l-num" style="min-width:66px;text-align:right">${money(s.today, s.cur)}</b></div>`).join('')}
+    <div class="l-muted">进去是“店主”身份，侧栏顶上点“返回总部”回来，不用再输密码</div></div>`
+  const mini = `${head('总部首页', '12-12 周六 · 截至 14:20 · 6 家门店')}
+    <div class="c-kpis" style="grid-template-columns:repeat(4,1fr)">
+      <div class="c-kpi"><span>营业额（₱，5 家店）</span><b>₱186,420</b><em>比上周六 −1%</em></div>
+      <div class="c-kpi"><span>单数</span><b>642</b><em>客单价 ₱290</em></div>
+      <div class="c-kpi"><span>新加坡 1 家店</span><b>S$4,860</b><em>128 单</em></div>
+      <div class="c-kpi"><span>要处理的</span><b style="color:#b3261e">7</b><em>退货、暂停、营业额下跌</em></div></div>
+    <div class="ocard" style="flex:1;opacity:.5"><h3>门店排行</h3><p class="l-muted" style="margin-top:6px">（见效果图 02）</p></div>`
+  const pcw = `<div class="pc" style="width:1040px;height:640px">${hqSide('首页').replace('<div class="enter">', '<div class="enter" style="background:#3a2e22;border-color:#f4cf73">')}<div class="main">${mini}</div><div class="l-dim" style="left:190px;background:rgba(20,16,12,.18)"></div><div style="position:absolute;left:0;top:0;z-index:16">${drop}</div></div>`
+  const storeSide = `<div class="pc" style="width:192px;height:640px">${side('商品订单', { shop: '一品湘 BGC 店', sub: '餐饮 · Taguig · 店主（从总部进入）' })}</div>`
+  return board('01 · 选择身份多一行“总部”，从总部一键进门店', '只有一家店的商户看不到总部（Q2）。老板在几家店都是店主：选择身份第一行是“总部 · 老板”；总部侧栏顶上“进入门店”直接进任何一家店，门店侧栏顶上“返回总部”回来，都不用重新登录。',
+    `<div class="frames">${col(pick, '<b>选择身份</b>：总部排第一（金色），下面是各家门店的角色；门店多时折叠成“还有 3 家”。区域经理看到的是“总部 · 区域经理（马尼拉区）”。')}${col(pcw, '<b>总部侧栏</b>：首页、门店、商品库、品牌、市场营销、会员、员工、报表、财务、库存、培训和清单、设置。<b>进入门店</b>下拉带今天的营业额和营业状态。')}${col(storeSide, '<b>门店后台</b>和现在一样，顶上多一个“返回总部”。')}</div>`)
+}
+
+// ===================== 02 总部首页 =====================
+S[2] = () => {
+  const php = ST.filter(s => !s.cur)
+  const rows = ST.map((s, i) => {
+    const avg = Math.round(s.today / s.ord)
+    return `<tr class="${s.wk <= -30 ? 'k-bad' : ''}"><td class="l-num" style="color:var(--o-muted)">${i + 1}</td><td>${sName(s)}</td>
+      <td class="r"><b class="l-num">${money(s.today, s.cur)}</b></td><td class="r">${s.wk >= 0 ? `<span class="l-up">↑${s.wk}%</span>` : `<span class="l-dn">↓${-s.wk}%</span>`}</td>
+      <td class="r l-num">${s.ord}</td><td class="r l-num">${money(avg, s.cur)}</td><td class="r l-num">${s.live}</td>
+      <td class="r l-num" style="${s.late ? 'color:#b3261e;font-weight:700' : ''}">${s.late}</td><td class="r l-num" style="${s.bad ? 'color:#b3261e;font-weight:700' : ''}">${s.bad}</td><td>${st(s.stt[0], s.stt[1])}</td></tr>`
+  }).join('')
+  const todo = [
+    ['warn', 'BGC 店今天退货 3 单', '都是“剁椒鱼头”：太咸 2 单、等太久 1 单', '看退货'],
+    ['warn', 'Ortigas 店暂停营业 1 小时 20 分', '阿成 13:00 点了“暂停”，原因：燃气维修', '打电话'],
+    ['bad', '宿务 IT Park 店营业额比上周六跌 34%', '午市 11:00–13:00 单量少了一半；外卖平台店 12:05 起显示“休息中”', '进门店看'],
+    ['warn', '新加坡牛车水店下发没完成', '“酸梅汤”在新加坡店没有对应的分类，已跳过 1 件', '看下发记录'],
+    ['', '每日清单逾期 3 项', 'BGC 店 2 项、Ortigas 店 1 项', '看清单'],
+    ['', '待批的申请 4 张', '请假 2、报销 1、采购 1（区域经理已批 1 张，等老板确认）', '去审批'],
+    ['', '库存缺货 2 家店', '马卡蒂店 熟珍珠 0 g、宿务店 外卖袋 −30 个', '看库存'],
+  ]
+  const hrs = [9, 10, 11, 12, 13, 14]
+  const data = { mk: [6, 18, 34, 46, 38, 26], bgc: [5, 16, 37, 49, 40, 24], ort: [3, 10, 24, 33, 26, 16], t3: [8, 12, 17, 22, 21, 16], ceb: [4, 9, 14, 18, 30, 20] }
+  const cols = hrs.map((h, i) => `<div class="c">${php.map(s => `<i style="height:${data[s.k][i] * 0.55}px;background:${s.c}"></i>`).join('')}</div>`).join('')
+  const inner = `${head('总部首页', '12-12 周六 · 截至 14:20 · 6 家门店 · 两种币种分开算，不换算', `<div class="oseg"><span class="on">今天</span><span>昨天</span><span>本周</span><span>本月</span></div><span class="pill">全部门店 ${I.chev}</span>`)}
+    <div class="c-kpis">
+      <div class="c-kpi"><span>营业额 · 菲律宾 5 家店</span><b>₱186,420</b><em>比上周六 −1%</em></div>
+      <div class="c-kpi"><span>单数</span><b>642</b><em>比上周六 +2%</em></div>
+      <div class="c-kpi"><span>客单价</span><b>₱290</b><em>上周六 ₱298</em></div>
+      <div class="c-kpi"><span>退款</span><b>₱1,280</b><em>4 单 · 0.7%</em></div>
+      <div class="c-kpi"><span>在做的单</span><b>37</b><em>接单超时 3</em></div>
+      <div class="c-kpi"><span>新加坡 1 家店</span><b>S$4,860</b><em>128 单 · 客单价 S$38</em></div></div>
+    <div class="k-two" style="grid-template-columns:minmax(0,1fr) 360px">
+      <div style="display:grid;gap:12px;grid-template-rows:auto 1fr;min-height:0">
+      <div class="k-card"><div class="hd"><h3>门店排行</h3><span class="l-muted">按今天营业额 · 点一行进那家店</span><span class="sp"></span><div class="oseg"><span class="on">营业额</span><span>单数</span><span>客单价</span></div></div>
+        <div class="bd np"><table class="ot" style="width:100%"><tr><th></th><th>门店</th><th class="r">营业额</th><th class="r">比上周六</th><th class="r">单数</th><th class="r">客单价</th><th class="r">在做</th><th class="r">超时</th><th class="r">差评</th><th>状态</th></tr>${rows}
+        <tr class="tot"><td></td><td>菲律宾 5 家店合计</td><td class="r">₱186,420</td><td class="r"><span class="l-dn">↓1%</span></td><td class="r">642</td><td class="r">₱290</td><td class="r">37</td><td class="r">3</td><td class="r">1</td><td></td></tr></table></div></div>
+      <div class="k-card"><div class="hd"><h3>每小时单量</h3><span class="l-muted">菲律宾 5 家店叠在一起</span><span class="sp"></span><div class="l-legend">${php.map(s => `<span><i class="l-dot" style="background:${s.c}"></i>${s.n}</span>`).join('')}</div></div>
+        <div class="bd"><div class="l-cols">${cols}</div><div class="l-hrs">${hrs.map(h => `<span>${h}:00</span>`).join('')}</div><div class="k-note">宿务店 11:00–13:00 明显少（外卖平台店 12:05 起“休息中”），13:00 后恢复。</div></div></div>
+      </div>
+      <div class="k-card"><div class="hd"><h3>要处理的</h3><span class="otag bad">7</span><span class="sp"></span><span class="l-muted">只列你管的店</span></div>
+        <div class="bd">${todo.map(([c, t, m, a]) => `<div class="k-todo"><div class="t">${c === 'bad' ? `<span style="color:#b3261e">${I.warn(14)}</span>` : c === 'warn' ? `<span style="color:#b45309">${I.warn(14)}</span>` : `<span style="color:#8a7b6f">${I.info(14)}</span>`}${t}</div><div class="m">${m}</div><div class="a"><span class="ob sm">${a}</span></div></div>`).join('')}</div></div>
+    </div>`
+  return board('02 · 总部首页：今天所有门店一页看完', '营业额、单数、客单价按币种分开（₱ 和 S$ 不相加、不换算）；门店排行点一行就进那家店；右边是需要老板处理的事。区域经理只看自己组里的店。',
+    `<div class="frames">${col(pc(hqSide('首页'), inner, 'height:960px;width:1500px'), '比上周同一天低 30% 以上的门店标红；“要处理的”来自下发、改价、暂停、清单、申请、库存这些现有功能。')}</div>`)
+}
+
+// ===================== 03 门店和门店组、开分店 =====================
+S[3] = () => {
+  const groups = [['全部', 6, 1], ['马尼拉区', 4], ['宿务区', 1], ['机场店', 1], ['新加坡', 1]]
+  const rows = ST.map(s => `<tr><td>${sName(s, s.city + (s.cur ? ' · 新加坡元' : ' · 比索'))}</td><td><div class="l-chips">${s.g.map(g => `<span class="l-chipx g">${g}</span>`).join('')}</div></td>
+    <td><div class="l-chips">${s.br.map(b => `<span class="l-chipx">${b}</span>`).join('')}</div></td><td style="font-size:12.5px">${s.who}</td><td class="r"><b class="l-num">${money(s.today, s.cur)}</b></td><td>${st(s.stt[0], s.stt[1])}</td><td><span class="ob sm">进入</span></td></tr>`).join('')
+    + `<tr style="opacity:.85"><td><div class="l-store"><span class="ic" style="background:#9aa0a8">新</span><div><b>Alabang 店</b><small>Muntinlupa · 比索</small></div></div></td><td><span class="l-chipx g">马尼拉区</span></td><td><span class="l-chipx">一品湘</span></td><td style="font-size:12.5px">— 待定</td><td class="r l-muted">—</td><td>${st('off', '开店中 · 第 2 步')}</td><td><span class="ob sm line">继续</span></td></tr>`
+  const opts = [
+    [1, '店铺设置', '税 12% 含税、服务费 0、包装费 ₱15、接单设置、付款方式、营业时间 10:00–22:00'],
+    [1, '商品：订阅总部商品库', '适用“全部门店”和“马尼拉区”的 42 件总部商品自动下发；价格按“马尼拉区”的价格方案'],
+    [0, '复制马卡蒂店的本地商品', '马卡蒂店自己的 3 件（不推荐：本地商品是各店自己的特色）'],
+    [1, '选项模板、口味和加料', '12 个模板（来自总部的跟着商品走）'],
+    [1, '门店角色权限表', '总部定的那张（店主不能改）'],
+    [1, '品牌：开通“一品湘”', '分店名“一品湘（Alabang 店）”，店铺号网址自动生成；“好吃党”不开'],
+    [0, '桌台图', '马卡蒂店 18 张桌、2 个包厢（新店格局不同时不要勾）'],
+    [0, '宣传物料、店铺装修', '横幅 4 张、模板“暖色”'],
+  ]
+  const drawer = `<div class="drawer" style="width:470px"><div class="hd"><h3>开分店</h3><span class="sp"></span>${I.x()}</div>
+    <div class="bd" style="gap:10px">
+      <div class="l-steps"><span class="done"><i>${I.check(11)}</i>基本信息</span><em></em><span class="on"><i>2</i>复制什么</span><em></em><span><i>3</i>人</span></div>
+      <div class="oinfo">${I.info(14)}<span>Alabang 店 · Muntinlupa · 菲律宾（比索）。从哪家店复制：</span></div>
+      <div class="oin" style="justify-content:space-between"><span>${sName(ST[0], 'Makati · 开业 2 年')}</span>${I.chev}</div>
+      <div>${opts.map(([on, t, d]) => `<div class="l-opt ${on ? '' : 'off'}">${cbx(on)}<div><b>${t}</b><small>${d}</small></div></div>`).join('')}</div>
+      <div class="k-note" style="background:#fbf5ea;border-radius:8px;padding:8px 10px">不复制：<b>配送范围</b>（地址不同，开店引导里自己画）、会员、订单、余额。员工在第 3 步选（一个人可以同时在两家店）。</div>
+      <div class="k-note">新店照样是“筹备中”，开店引导里已经复制好的步骤自动打勾。商户开业满 60 天、没有风险标签，新分店不受新店期限制（Q24）。</div>
+    </div><div style="padding:10px 14px;border-top:1px solid var(--o-line);display:flex;gap:8px;background:#fbf6ee"><span class="ob">上一步</span><span class="sp"></span><span class="ob pri">下一步：人</span></div></div>`
+  const inner = `${head('门店', '6 家门店 · 1 家开店中 · 门店组用来定价格方案、活动范围、区域经理管哪些店', '<span class="ob">管理门店组</span><span class="ob pri">' + I.plus(14) + ' 开分店</span>')}
+    <div class="fltr">${groups.map(([g, n, on]) => `<span class="pill ${on ? 'ron' : ''}">${g} <span class="n">${n}</span></span>`).join('')}<span class="sp"></span><span class="osearch">${I.search(14)} 搜门店</span></div>
+    <div class="ocard" style="padding:0;overflow:hidden"><table class="ot" style="width:100%"><tr><th>门店</th><th>门店组</th><th>开通的品牌</th><th>店主 / 店长</th><th class="r">今天营业额</th><th>状态</th><th></th></tr>${rows}</table></div>
+    <div class="k-grid3">
+      <div class="ocard" style="display:grid;gap:6px"><h3>门店组</h3><div class="k-note">一家店可以在几个组里：T3 店同时在“马尼拉区”和“机场店”。</div>
+        ${[['马尼拉区', '区域', '马卡蒂、BGC、Ortigas、T3', '区域经理 Mark'], ['宿务区', '区域', '宿务 IT Park', '—'], ['机场店', '类型', '机场 T3', '价格方案 +15%'], ['新加坡', '区域', '牛车水', '—']].map(([n, k, ss, x]) => `<div class="k-kv"><span><b style="color:var(--o-ink)">${n}</b> <span class="k-kind">${k}</span> ${ss}</span><b style="font-weight:600;font-size:12px;color:var(--o-muted)">${x}</b></div>`).join('')}</div>
+      <div class="ocard" style="display:grid;gap:6px"><h3>关店</h3><div class="k-note">关店后不再接单、顾客端看不到，数据留着。关之前先列出没结清的：</div>
+        <div class="k-kv"><span>员工往来</span><b>2 人 · ₱3,200</b></div><div class="k-kv"><span>欠供应商</span><b>₱12,480</b></div><div class="k-kv"><span>钱包（全连锁通用）</span><b style="color:#1f7a35">不受影响</b></div></div>
+      <div class="ocard" style="display:grid;gap:6px"><h3>开店规则</h3><div class="k-note">平台可以对某个商户关掉“自己开分店”或限家数；默认不限。</div>
+        <div class="k-kv"><span>自己开分店</span><b style="color:#1f7a35">已开</b></div><div class="k-kv"><span>新分店的新店期</span><b>跳过（开业满 60 天）</b></div><div class="k-kv"><span>平台新店巡检</span><b>照旧</b></div></div>
+    </div>`
+  return board('03 · 门店和门店组；老板自己开分店', '门店列表一店一行；门店组可以按区域也可以按类型分。开分店三步：基本信息 → 从哪家店复制什么 → 人（Q3、Q4）。',
+    `<div class="frames">${col(`<div class="pc" style="width:1880px;height:900px">${hqSide('门店')}<div class="pcwrap" style="flex-direction:row"><div class="main">${inner}</div>${drawer.replace('class="drawer" style="width:470px"', 'class="drawer" style="width:470px;position:relative;flex:none;box-shadow:-6px 0 18px rgba(0,0,0,.10)"')}</div></div>`, '右边是开分店第 2 步：默认勾的是设置、商品（订阅总部商品库）、选项模板、权限表、品牌；桌台图和物料默认不勾；配送范围不复制。')}</div>`)
+}
+
+// ===================== 04 总部商品库 =====================
+S[4] = () => {
+  const items = [
+    ['🐟', '剁椒鱼头', 'A01', '招牌', 680, 'var', '全部 6 家', '价格 不能改', '', ['ok', '已下发']],
+    ['🥩', '小炒黄牛肉', 'A02', '招牌', 380, 'var', '全部 6 家', '价格 ±10%', 'T3 ₱470', ['way', '定时 12-15 00:00']],
+    ['🌶️', '农家小炒肉', 'A03', '小炒', 320, 'var', '全部 6 家', '价格 ±10%', '', ['ok', '已下发']],
+    ['🥬', '手撕包菜', 'B07', '小炒', 180, 'var', '全部 6 家', '价格 ±10%', '宿务 ₱180', ['ok', '已下发']],
+    ['🍲', '酸菜鱼', 'A05', '招牌', 560, 'var', '马尼拉区 4 家', '价格 不能改', '', ['ok', '已下发']],
+    ['🥟', '机场套餐 A', 'T01', '套餐', 420, 'one', '机场店 1 家', '价格 ±10%', '', ['ok', '已下发']],
+    ['🍵', '酸梅汤', 'D02', '饮品', 80, 'var', '全部 6 家', '随便改', '马卡蒂 ₱70', ['low', '1 家没下发']],
+    ['🍚', '米饭', 'D01', '主食', 25, 'same', '菲律宾 5 家', '价格 不能改 · 不参加价格方案', '', ['ok', '已下发']],
+    ['🦆', '口味鸭（新）', 'A09', '招牌', 450, 'var', '马尼拉区 4 家', '价格 ±10%', '', ['way', '定时 12-15 00:00']],
+  ]
+  const rows = items.map(([e, n, code, cat, p, mode, sc, rule, chg, stt], i) => `<tr class="${i === 1 ? 'sel' : ''}"><td>${cbx(false)}</td><td><div class="k-nm"><span class="k-ic">${e}</span><div><b>${n}</b><small>${code} · ${cat}</small></div></div></td>
+    <td class="r"><span class="l-price">₱${p}</span></td><td>${mode === 'var' ? src('var', '各店不同') : mode === 'one' ? '<span class="l-muted">只有 1 家店</span>' : '<span class="l-muted">各店一样</span>'}</td><td style="font-size:12.5px">${sc}</td><td style="font-size:12.5px">${rule}</td>
+    <td>${chg ? src('chg', '门店改过 · ' + chg) : '<span class="l-muted">—</span>'}</td><td>${st(stt[0], stt[1])}</td></tr>`).join('')
+  const pop = `<div class="l-pop" style="left:400px;top:262px;width:330px;--ax:20px"><h4>小炒黄牛肉 · 各店价格</h4>
+    ${[['马卡蒂店', '马尼拉区 · 总部价', '₱380', ''], ['BGC 店', '马尼拉区 · 总部价', '₱380', ''], ['Ortigas 店', '马尼拉区 · 总部价', '₱380', ''], ['机场 T3 店', '机场店 +15% → ₱440', '₱470', '门店改过'], ['宿务 IT Park 店', '宿务区 −5% → ₱365', '₱365', ''], ['新加坡牛车水店', '新加坡 · 逐个写价', 'S$18.80', '']].map(([s, p, v, c]) => `<div class="r"><span><b style="font-size:12.5px">${s}</b> <span class="l-muted">${p}</span></span><span>${c ? src('chg', c) + ' ' : ''}<b class="l-num">${v}</b></span></div>`).join('')}
+    <div class="l-muted">12-15 00:00 起总部价 ₱400（定时下发，见效果图 06）</div></div>`
+  const inner = `${head('总部商品', '42 件 · 适用门店、各店价格、门店能改什么都在这里定；改完点“下发”', `<span class="ob">${I.dl(14)} Excel</span><span class="ob">图片识别导入</span><span class="ob">${I.plus(14)} 新建商品</span><span class="ob pri">${I.send(14)} 下发…</span>`)}
+    ${tabs([['全部', 42], ['招牌', 9], ['小炒', 14], ['套餐', 4], ['主食', 3], ['饮品', 12]], '全部')}
+    <div class="fltr"><span class="pill ron">全部</span><span class="pill">各店不同 <span class="n">18</span></span><span class="pill">门店改过 <span class="n">5</span></span><span class="pill">没下发完 <span class="n">1</span></span><span class="pill">定时 <span class="n">2</span></span><span class="sp"></span><span class="pill">适用：全部门店 ${I.chev}</span><span class="osearch">${I.search(14)} 名称或编号</span></div>
+    <div class="ocard" style="padding:0;overflow:hidden"><table class="ot" style="width:100%"><tr><th></th><th>商品</th><th class="r">总部价</th><th>各店价格</th><th>适用门店</th><th>门店能改</th><th>门店改过的价</th><th>状态</th></tr>${rows}</table></div>
+    <div class="oinfo">${I.info(14)}<span>开连锁前各店自己建的商品，可以在“关联已有商品”里按编号或名字挂到总部商品上（像美团的“菜品关联”），挂上以后由总部管。</span></div>
+    ${pop}`
+  return board('04 · 总部商品库', '商品在总部建一次：适用哪些门店、各店价格、门店能改什么。各店价格不一样的标“各店不同”，鼠标放上去看每家店；门店自己改过的价单独标出来（Q5–Q8）。',
+    `<div class="frames">${col(pc(hqSide('总部商品', { badge: { 下发记录: 1 } }), inner, 'height:860px;width:1560px'), '“小炒黄牛肉”“口味鸭”已经定时下发：12-15 周一 00:00 起总部价 ₱380 → ₱400、新加口味鸭（见效果图 06）；T3 店改过价，下发时默认保留。')}</div>`)
+}
+
+// ===================== 05 商品编辑：价格方案、门店能改什么 =====================
+S[5] = () => {
+  const pr = [
+    ['马卡蒂店', '', '—', '₱380.00', '—', '₱380.00', ''],
+    ['BGC 店', '', '—', '₱380.00', '—', '₱380.00', ''],
+    ['Ortigas 店', '', '—', '₱380.00', '—', '₱380.00', ''],
+    ['机场 T3 店', '机场店', '+15%，向上到 ₱5', '₱440.00', '₱470.00', '₱470.00', 'chg'],
+    ['宿务 IT Park 店', '宿务区', '−5%，向上到 ₱5', '₱365.00', '—', '₱365.00', ''],
+    ['新加坡牛车水店', '新加坡', '逐个写价', 'S$18.80', '—', 'S$18.80', ''],
+  ]
+  const left = `<div class="ocard" style="display:grid;gap:10px;align-content:start">
+      <div class="row"><span class="k-ic" style="width:64px;height:64px;font-size:34px;border-radius:12px">🥩</span><div class="grow"><b style="font-size:17px">小炒黄牛肉</b><div class="l-muted">A02 · 招牌 · 多语言 3 种已翻译</div></div></div>
+      <div class="k-row"><span class="l">规格和选项</span><span class="l-chips"><span class="l-chipx">辣度（模板）</span><span class="l-chipx">加料：加蛋 ₱20</span><span class="l-chipx">商品备注</span></span></div>
+      <div class="k-row"><span class="l">供应方式</span><span>堂食、外卖、自取</span></div>
+      <div class="k-row"><span class="l">配方</span><span>牛肉 180 g、小米辣 15 g、芹菜 40 g… <span class="l-muted">（库存品按商户共用）</span></span></div>
+      <div class="k-row"><span class="l">做法卡</span><span>“小炒黄牛肉做法 v3”</span></div>
+      <div class="k-row"><span class="l">品牌菜单</span><span>一品湘：原名原价；好吃党：“湘味黄牛肉” ₱360</span></div>
+      <h3 style="margin-top:4px">适用门店</h3>
+      <div class="l-chips">${['全部门店', '马尼拉区', '宿务区', '机场店', '新加坡'].map((g, i) => `<span class="pill ${i === 0 ? 'on' : ''}">${g}</span>`).join('')}<span class="pill">选几家店…</span></div>
+      <div class="k-note">从某家店去掉 → 那家店的这件商品下架（不删，旧订单还指着它）。</div>
+    </div>`
+  const mid = `<div class="ocard" style="display:grid;gap:10px;align-content:start">
+      <div class="row"><h3>价格</h3><span class="sp"></span><span class="l-muted">一件商品在一家店卖多少钱，按顺序算</span></div>
+      <div class="l-calc"><div><b>① 总部价</b><em>₱380.00</em><span>所有门店的起点</span></div><div><b>② 价格方案</b><em>按门店组</em><span>机场店 +15%、宿务区 −5%，再取整；新加坡逐个写价</span></div><div><b>③ 门店改价</b><em>±10%</em><span>在方案价上下 10% 以内；总部可以设不能改</span></div></div>
+      <table class="ot" style="width:100%"><tr><th>门店</th><th>用的方案</th><th>方案规则</th><th class="r">方案价</th><th class="r">门店改价</th><th class="r">卖价</th></tr>
+      ${pr.map(([s, g, rule, pp, lp, sell, c]) => `<tr class="${c ? 'k-hl' : ''}"><td><b style="font-size:13px">${s}</b></td><td>${g ? `<span class="l-chipx g">${g}</span>` : '<span class="l-muted">没有方案，用总部价</span>'}</td><td style="font-size:12.5px">${rule}</td><td class="r l-num">${pp}</td><td class="r l-num">${lp}${c ? ' ' + src('chg', '门店改过') : ''}</td><td class="r"><b class="l-num">${sell}</b></td></tr>`).join('')}</table>
+      <div class="k-note">T3 店 ₱470.00 在允许范围 ₱396.00–₱484.00 里（₱440 × 0.9 到 × 1.1）。宿务店如果想改成 ₱320.00，低于 ₱328.50，改不了（样例 LS-S1）。</div>
+    </div>`
+  const right = `<div class="ocard" style="display:grid;gap:9px;align-content:start">
+      <h3>门店能改什么</h3>
+      ${[['名称、图片、详情、分类', '锁定', 1], ['选项模板、配方', '锁定', 1]].map(([t, v]) => `<div class="k-row"><span class="grow">${I.lock()} ${t}</span><b class="l-muted">${v}</b></div>`).join('')}
+      <div class="k-row" style="display:grid;gap:6px"><span>价格</span><div class="k-seg"><span>不能改</span><span class="on">±10% 以内</span><span>随便改</span></div></div>
+      <div class="k-row" style="display:grid;gap:6px"><span>这家店卖不卖（上下架）</span><div class="k-seg"><span class="on">门店可以下架</span><span>必卖</span></div></div>
+      <div class="k-row"><span class="grow">售罄、仅剩 N 份</span><b style="color:#1f7a35">门店永远能点</b></div>
+      <div class="k-row"><span class="grow">排序</span><b style="color:#1f7a35">门店可以调</b></div>
+      <div class="k-row"><span class="grow">不参加价格方案<div class="l-muted">勾上以后各店都用总部价（米饭、外卖袋这种）</div></span>${sw(false)}</div>
+      <div class="oinfo">${I.info(14)}<span>这几项也可以在“设置 → 下发设置”里统一定一个默认值，每件商品再单独改。</span></div>
+      <h3 style="margin-top:4px">价格方案</h3>
+      ${[['机场店', '+15%', '向上到 ₱5'], ['宿务区', '−5%', '向上到 ₱5'], ['新加坡', '逐个写价', 'S$ 两位小数']].map(([g, r, x], i) => `<div class="k-kv"><span>${i + 1}. <b style="color:var(--o-ink)">${g}</b> ${r}</span><b style="font-weight:500">${x}</b></div>`).join('')}
+      <div class="k-note">一家店在两个有方案的组里时，用排在前面的方案（拖动排序）。</div>
+    </div>`
+  const inner = `${head('编辑总部商品', '小炒黄牛肉 · 改完点“保存并下发”或“保存草稿”', '<span class="ob">保存草稿</span><span class="ob pri">保存并下发…</span>')}
+    <div style="display:grid;grid-template-columns:330px minmax(0,1fr) 330px;gap:12px;flex:1;min-height:0">${left}${mid}${right}</div>`
+  return board('05 · 总部商品：价格方案和门店能改什么', '价格按“总部价 → 价格方案（按门店组）→ 门店改价”算；名字、图片、选项、配方锁定；价格和上下架能不能改由老板按商品定，售罄门店永远能点（Q7、Q8）。',
+    `<div class="frames">${col(pc(hqSide('总部商品'), inner, 'height:820px;width:1640px'), '表里黄色那行是门店自己改过的价。品牌菜单（一店多品牌的改名改价）也在总部按品牌定。')}</div>`)
+}
+
+// ===================== 06 下发预览 =====================
+S[6] = () => {
+  const store = (s, lines, note = '') => `<div class="l-diff"><div class="sh">${sIc(s, 22)}<b>${s.n}</b><span class="l-muted">${lines.length} 处改动</span><span class="sp"></span>${note}</div><table>${lines.map(([cls, it, f, a, b, x]) => `<tr class="${cls}"><td style="width:150px"><b>${it}</b></td><td style="width:70px" class="l-muted">${f}</td><td>${a ? `<span class="l-strike">${a}</span><span class="l-arrow">→</span>` : ''}<b>${b}</b></td><td style="text-align:right">${x || ''}</td></tr>`).join('')}</table></div>`
+  const list = `<div style="display:grid;gap:8px">
+    ${store(ST[0], [['', '小炒黄牛肉', '价格', '₱380.00', '₱400.00'], ['', '口味鸭', '新加', '', '₱450.00 · 招牌']])}
+    ${store(ST[3], [['y', '小炒黄牛肉', '价格', '₱470.00', '₱470.00', src('chg', '门店改过 · 保留') + ' <span class="l-muted">方案价 ₱440 → ₱460，范围 ₱414–₱506</span>'], ['', '口味鸭', '新加', '', '₱520.00 · 方案价（+15% 取整）']], '<span class="pill" style="font-size:12px">这家店覆盖 ' + sw(false) + '</span>')}
+    ${store(ST[4], [['', '小炒黄牛肉', '价格', '₱365.00', '₱380.00 <span class="l-muted">（₱400 × 0.95 = ₱380，正好是 5 的倍数）</span>']], '<span class="l-muted">口味鸭不适用宿务区</span>')}
+    <div class="l-diff"><div class="sh">${sIc(ST[1], 22)}<b>BGC 店</b><span class="l-muted">2 处改动，和马卡蒂店一样</span><span class="sp"></span>${I.chev}</div></div>
+    <div class="l-diff"><div class="sh">${sIc(ST[2], 22)}<b>Ortigas 店</b><span class="l-muted">2 处改动，和马卡蒂店一样</span><span class="sp"></span>${I.chev}</div></div>
+    <div class="l-diff"><div class="sh">${sIc(ST[5], 22)}<b>新加坡牛车水店</b><span class="l-muted">没有改动：新加坡逐个写价，不跟总部价走</span></div></div>
+  </div>`
+  const dlg = `<div class="dlgw" style="width:900px;position:relative">
+    <div class="hd"><h2>下发预览</h2><span class="l-muted">2 件商品 · 5 家门店</span><span class="sp"></span><span class="x">${I.x()}</span></div>
+    <div class="bd">
+      <div class="c-kpis" style="grid-template-columns:repeat(4,1fr)">
+        <div class="c-kpi"><span>改价</span><b>4 <small>家店</small></b><em>小炒黄牛肉 总部价 ₱380 → ₱400</em></div>
+        <div class="c-kpi"><span>新加</span><b>4 <small>家店</small></b><em>口味鸭（马尼拉区）</em></div>
+        <div class="c-kpi"><span><i class="dot" style="background:#e0a030"></i>门店改过</span><b>1</b><em>默认保留门店价</em></div>
+        <div class="c-kpi"><span><i class="dot" style="background:#c0392b"></i>超出新范围</span><b>0</b><em>有的话自动改回方案价</em></div></div>
+      ${list}
+      <div class="ocard" style="display:grid;gap:8px;padding:12px">
+        <div class="row"><b>什么时候生效</b><span class="sp"></span></div>
+        <div class="row" style="gap:18px;font-size:13.5px"><span>${rdo(false)} 立即</span><span>${rdo(true)} 定时：<span class="oin" style="display:inline-flex;min-height:28px;padding:2px 8px">12-15 周一 00:00 ${I.clock(13)}</span>（按每家店自己的时区）</span></div>
+        <div class="row" style="font-size:13.5px">${cbx(false)} 这次覆盖门店改过的价 <span class="l-muted">（不勾：T3 店保留 ₱470）</span></div>
+        <div class="k-note">已经下了的单不受影响（订单存的是下单时的价）。定时下发还没生效时，门店后台能看到“12-15 00:00 起”的提示。</div>
+      </div>
+    </div>
+    <div class="ft"><span class="l-muted">下发后留一条记录，可以“退回上一版”</span><span class="sp"></span><span class="ob">取消</span><span class="ob pri">${I.send(14)} 定时下发</span></div></div>`
+  const log = `<div class="ocard" style="width:420px;display:grid;gap:8px;align-content:start"><h3>下发记录</h3>
+    ${[['12-12 10:42', '林老板', '定时', '小炒黄牛肉、口味鸭 · 5 家店 · 12-15 00:00 生效', ['way', '等生效']], ['12-11 16:05', '王总监', '立即', '价格方案“机场店” +12% → +15% · 1 家店', ['ok', '已完成']], ['12-10 09:30', '王总监', '立即', '酸梅汤 改图片 · 6 家店', ['low', '5/6 · 新加坡跳过 1 件']], ['12-08 11:12', '林老板', '立即', '新加 8 件 · 马尼拉区 4 家店', ['ok', '已完成']]].map(([t, w, m, d, s]) => `<div class="k-todo"><div class="t"><span class="l-num">${t}</span><span class="l-muted" style="font-weight:500">${w} · ${m}</span><span class="sp"></span>${st(s[0], s[1])}</div><div class="m">${d}</div><div class="a"><span class="ob sm">明细</span>${s[1] === '已完成' ? '<span class="ob sm">' + I.undo() + ' 退回上一版</span>' : ''}</div></div>`).join('')}
+    <div class="k-note">“退回上一版”= 用上一版再下发一次，也走预览。</div></div>`
+  return board('06 · 下发：先看改动预览，立即或定时生效', '每家店改什么一目了然；门店自己改过的价标黄、默认保留；改价后超出允许范围的标红、自动改回方案价。可以定时（例如周一 0 点换新价目），每次下发留记录（Q9、Q10）。',
+    `<div class="frames">${col(dlg, '<b>下发预览</b>：T3 店方案价从 ₱440 变 ₱460，门店价 ₱470 还在新范围 ₱414–₱506 里，保留（样例 LS-S1）。')}${col(log, '<b>下发记录</b>：谁、什么时候、几家店；没完成的写原因。')}</div>`)
+}
+
+// ===================== 07 门店看到的商品目录 =====================
+S[7] = () => {
+  const rows = [
+    ['🐟', '剁椒鱼头', 'A01', 'hq', '₱785', '方案价 ₱785（₱680 +15%，向上到 ₱5）', 'lock', 1, 0],
+    ['🥩', '小炒黄牛肉', 'A02', 'hq', '₱470', '方案价 ₱440 · ±10%', 'edit', 1, 0],
+    ['🌶️', '农家小炒肉', 'A03', 'hq', '₱370', '方案价 ₱370 · ±10%', 'edit', 1, 0],
+    ['🥟', '机场套餐 A', 'T01', 'hq', '₱420', '方案里写的价 ₱420 · ±10%', 'edit', 1, 1],
+    ['🍲', '酸菜鱼', 'A05', 'hq', '₱645', '方案价 ₱645', 'lock', 1, 0],
+    ['🍵', '酸梅汤', 'D02', 'hq', '₱95', '方案价 ₱95 · 随便改', 'edit', 0, 0],
+    ['🥯', '登机快餐包', 'L01', 'loc', '₱260', '', 'local', 1, 0],
+    ['☕', '湘式奶茶', 'L02', 'loc', '₱120', '', 'local', 1, 0],
+  ]
+  const tr = rows.map(([e, n, code, s, p, hint, mode, on, so]) => `<tr><td><div class="k-nm"><span class="k-ic">${e}</span><div><b>${n} ${s === 'hq' ? `<span class="l-lockc">${I.lock()}</span>` : ''}</b><small>${code}</small></div></div></td>
+    <td>${s === 'hq' ? src('hq', '总部') : src('loc', '本地')}</td>
+    <td><span class="l-price">${p}</span>${mode === 'edit' && n === '小炒黄牛肉' ? ' ' + src('chg', '本店价') : ''}<div class="l-muted">${mode === 'lock' ? I.lock() + ' ' + hint + ' · 不能改' : hint}${mode === 'edit' && n === '小炒黄牛肉' ? ' · <u>恢复方案价</u>' : ''}</div></td>
+    <td>${sw(on)}${n === '剁椒鱼头' ? '<div class="l-muted">必卖</div>' : ''}</td><td>${sw(so)}${so ? ' <span class="k-left">售罄</span>' : ''}</td>
+    <td>${s === 'hq' ? '<span class="l-muted">名称、图片、选项、配方由总部改</span>' : '<span class="ob sm">编辑</span>'}</td></tr>`).join('')
+  const inner = `${head('商品管理', '一品湘 机场 T3 店', '<span class="ob">' + I.plus(14) + ' 新建本地商品</span>')}
+    <div class="oinfo" style="align-items:center">${I.info(14)}<span>本店商品目录由<b>总部</b>管理：总部商品 <b>42</b> 件、本地商品 <b>2</b> 件。上次下发 12-11 16:05。</span><span class="sp"></span><span class="ob sm">看下发记录</span></div>
+    <div class="k-banner" style="background:#f3f7fb;border-color:#cfe0f3"><span class="ic">${I.clock(18)}</span><div><b>12-15 周一 00:00 起（总部定时下发）</b><p>小炒黄牛肉 方案价 ₱440 → ₱460，本店价 ₱470 保留；新加“口味鸭” ₱520。</p></div></div>
+    ${tabs([['全部', 44], ['总部', 42], ['本地', 2]], '全部')}
+    <div class="ocard" style="padding:0;overflow:hidden"><table class="ot" style="width:100%"><tr><th>商品</th><th>来源</th><th>本店卖价</th><th>上架</th><th>售罄</th><th></th></tr>${tr}</table></div>
+    <div class="k-note">价格能不能改、能改多少、能不能下架，都是总部按商品定的；售罄永远能点。本地商品是本店自己的，总部可以关掉“门店加本地商品”。</div>`
+  const edit = `<div class="dlgw" style="width:380px"><div class="hd"><h2>改本店价</h2><span class="sp"></span><span class="x">${I.x()}</span></div>
+    <div class="bd"><div class="k-nm"><span class="k-ic">🥩</span><div><b>小炒黄牛肉</b><small>来自总部 · A02</small></div></div>
+      <div class="k-kv"><span>总部价</span><b>₱380.00</b></div><div class="k-kv"><span>价格方案（机场店 +15%，向上到 ₱5）</span><b>₱440.00</b></div><div class="k-kv"><span>允许范围（±10%）</span><b>₱396.00 – ₱484.00</b></div>
+      <div class="oin" style="font-weight:800;font-size:16px">₱ 470.00</div>
+      <div class="oin err" style="font-size:13px">输入 ₱490.00 时：超出允许范围（最多 ₱484.00）</div>
+      <div class="k-note">总部以后改价不会覆盖本店价，下发时总部会看到“门店改过”。</div></div>
+    <div class="ft"><span class="ob">恢复方案价</span><span class="sp"></span><span class="ob pri">保存</span></div></div>`
+  return board('07 · 门店后台看到的商品目录', '来自总部的商品带“总部”标签和锁，名称、图片、选项、配方改不了；能改的只有总部允许的价格、上下架和售罄。门店还能有自己的“本地商品”。',
+    `<div class="frames">${col(pc(side('商品管理'), inner, 'height:860px;width:1220px'), '机场店的价格方案 +15%；T3 店把小炒黄牛肉改成本店价 ₱470。')}${col(edit, '<b>改本店价</b>：显示方案价和允许范围，超出就不让存（规则 LS1）。')}</div>`)
+}
+</script>
+<script src="screens2.js"></script>
+<script>
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>

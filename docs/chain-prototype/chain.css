@@ -1,0 +1,169 @@
+/* 连锁店模式 · 效果图原型（docs/CHAIN_DESIGN.md）。基础样式用 ../parcel-prototype/proto.css（商家后台 office 样式、手机框）、
+   ../checklist-prototype/checklist.css（标签、KPI、抽屉）和 ../inventory-prototype/inventory.css（k- 卡片、状态），这里只放新加的；新类名都带 l- 前缀。 */
+:root { --l-hq:#9a6a12; --l-hq-bg:#fff3d6; --l-hq-line:#ecc97a; --l-loc:#2f5f8a; --l-loc-bg:#e4eef8; --l-chg:#b45309; --l-chg-bg:#fdeccb; --l-bad:#b3261e; --l-bad-bg:#fbe0da; }
+
+/* 总部侧栏：顶上金色“总部”标、进入门店 */
+.side.hq { background:#231c16; }
+.side.hq .on { background:#3a2e22; box-shadow:inset 3px 0 #f4cf73; }
+.side .hqtag { display:inline-block; background:#f4cf73; color:#5b3a06; border-radius:4px; font-size:11px; font-weight:800; padding:0 6px; line-height:17px; margin-right:5px; vertical-align:1px; }
+.side .enter { margin:0 6px 10px; border:1px solid #4a3d30; border-radius:8px; padding:5px 9px; font-size:12.5px; color:#f3e6cf; display:flex; align-items:center; gap:6px; }
+.side .back { margin:0 6px 10px; border:1px dashed #6b5a44; border-radius:8px; padding:5px 9px; font-size:12.5px; color:#f4cf73; display:flex; align-items:center; gap:6px; font-weight:700; }
+
+/* 标签：总部 / 本地 / 各店不同 / 门店改过 */
+.l-src { display:inline-flex; align-items:center; gap:3px; border-radius:4px; font-size:11px; font-weight:800; padding:0 5px; line-height:17px; white-space:nowrap; }
+.l-src.hq { background:var(--l-hq-bg); color:var(--l-hq); box-shadow:inset 0 0 0 1px var(--l-hq-line); }
+.l-src.loc { background:var(--l-loc-bg); color:var(--l-loc); }
+.l-src.var { background:#efe7fd; color:#6d28d9; }
+.l-src.chg { background:var(--l-chg-bg); color:var(--l-chg); }
+.l-src.bad { background:var(--l-bad-bg); color:var(--l-bad); }
+.l-src.ok { background:#e3f1ea; color:#1f7a35; }
+.l-lockc { color:#b3a595; }
+.l-price { font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.l-price small { font-weight:500; color:var(--o-muted); font-size:11.5px; margin-left:3px; }
+.l-strike { text-decoration:line-through; color:#a8968a; font-weight:500; }
+.l-arrow { color:#c7402d; font-weight:800; margin:0 3px; }
+.l-muted { color:var(--o-muted); font-size:12px; }
+.l-num { font-variant-numeric:tabular-nums; }
+.l-up { color:#1f7a35; font-weight:700; font-size:12px; } .l-dn { color:#b3261e; font-weight:700; font-size:12px; }
+
+/* 门店小块：名字 + 城市 */
+.l-store { display:flex; gap:8px; align-items:center; }
+.l-store .ic { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; font-weight:800; font-size:13px; color:#fff; flex:none; }
+.l-store b { font-size:13.5px; display:block; } .l-store small { font-size:11.5px; color:var(--o-muted); }
+.l-dot { width:8px; height:8px; border-radius:50%; display:inline-block; flex:none; }
+.l-chipx { display:inline-flex; align-items:center; gap:4px; border:1px solid #e3d6c3; border-radius:12px; padding:0 8px; font-size:11.5px; line-height:20px; background:#fff; white-space:nowrap; font-weight:600; color:#5b4636; }
+.l-chipx.g { background:#f6eedf; border-color:#eadcc5; }
+.l-chips { display:flex; gap:4px; flex-wrap:wrap; }
+
+/* 浮层：各店价格、进入门店下拉 */
+.l-pop { position:absolute; z-index:15; background:#fffdf9; border:1px solid #e1d6c6; border-radius:12px; box-shadow:0 14px 40px rgba(0,0,0,.22); padding:10px 12px; display:grid; gap:4px; }
+.l-pop h4 { font-size:13.5px; margin-bottom:2px; display:flex; gap:6px; align-items:center; }
+.l-pop .r { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; font-size:12.5px; padding:3px 0; border-bottom:1px dashed #efe3d1; align-items:center; }
+.l-pop .r:last-child { border-bottom:0; }
+.l-pop::before { content:""; position:absolute; width:12px; height:12px; background:#fffdf9; border-left:1px solid #e1d6c6; border-top:1px solid #e1d6c6; transform:rotate(45deg); top:-7px; left:var(--ax, 30px); }
+
+/* 选择身份卡 */
+.l-pick { width:420px; background:#fffdf9; border-radius:16px; border:1px solid #e1d6c6; box-shadow:0 10px 30px rgba(0,0,0,.12); padding:18px; display:grid; gap:10px; color:var(--o-ink); }
+.l-pick h2 { font-size:20px; } .l-pick p { font-size:13px; color:var(--o-muted); }
+.l-idrow { display:flex; gap:10px; align-items:center; border:1px solid #e9dcc8; border-radius:12px; padding:10px 12px; background:#fff; }
+.l-idrow.hq { background:linear-gradient(100deg,#fff7e3,#fffdf6); border-color:#ecc97a; box-shadow:0 0 0 2px #fbe7b3; }
+.l-idrow .ic { width:38px; height:38px; border-radius:10px; display:grid; place-items:center; font-weight:800; color:#fff; flex:none; font-size:15px; }
+.l-idrow b { font-size:14.5px; } .l-idrow small { display:block; font-size:12px; color:var(--o-muted); }
+.l-idrow .rl { margin-left:auto; font-size:12px; font-weight:700; border-radius:10px; padding:1px 8px; }
+.rl.boss { background:#2b211c; color:#f4cf73; } .rl.own { background:#2b211c; color:#fff; } .rl.mgr { background:#fdeccb; color:#a35c00; } .rl.csh { background:#e4eef8; color:#2f5f8a; }
+
+/* 进入门店的下拉 */
+.l-enter { width:330px; }
+.l-enter .r { grid-template-columns:minmax(0,1fr) auto auto; }
+
+/* 步骤条 */
+.l-steps { display:flex; gap:0; align-items:center; }
+.l-steps span { display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; color:#a8968a; }
+.l-steps span i { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-style:normal; font-size:11px; background:#ece4d6; color:#8a7b6f; }
+.l-steps span.on { color:var(--o-ink); } .l-steps span.on i { background:var(--red); color:#fff; }
+.l-steps span.done i { background:#2f7d4f; color:#fff; }
+.l-steps em { flex:1; height:2px; background:#ece4d6; margin:0 8px; min-width:18px; }
+
+/* 勾选列表（开分店复制什么） */
+.l-opt { display:flex; gap:9px; align-items:flex-start; padding:8px 0; border-bottom:1px solid #f1e8da; }
+.l-opt:last-child { border-bottom:0; }
+.l-opt b { font-size:13.5px; } .l-opt small { display:block; font-size:12px; color:var(--o-muted); line-height:1.45; }
+.l-opt.off b { color:#8a7b6f; font-weight:600; }
+
+/* 表格内的小条 */
+.l-bar { height:8px; border-radius:4px; background:#f1e8da; overflow:hidden; display:flex; width:120px; }
+.l-bar i { display:block; height:100%; }
+.l-hbars { display:grid; gap:5px; }
+.l-hbar { display:grid; grid-template-columns:88px minmax(0,1fr) 76px; gap:8px; align-items:center; font-size:12.5px; }
+.l-hbar .tr { height:12px; border-radius:6px; background:#f3eadc; overflow:hidden; display:flex; }
+.l-hbar .tr i { display:block; height:100%; }
+.l-hbar b { text-align:right; font-variant-numeric:tabular-nums; }
+
+/* 按小时的柱子 */
+.l-cols { display:flex; align-items:flex-end; gap:5px; height:120px; padding:0 2px; border-bottom:1px solid #eadfce; }
+.l-cols .c { flex:1; display:flex; flex-direction:column-reverse; gap:0; min-width:0; }
+.l-cols .c i { display:block; width:100%; }
+.l-cols .c i:last-child { border-radius:3px 3px 0 0; }
+.l-hrs { display:flex; gap:5px; padding:3px 2px 0; } .l-hrs span { flex:1; text-align:center; font-size:10.5px; color:var(--o-muted); }
+.l-legend { display:flex; gap:10px; flex-wrap:wrap; font-size:11.5px; color:#5b4636; } .l-legend span { display:inline-flex; gap:4px; align-items:center; }
+
+/* 下发预览 */
+.l-diff { border:1px solid var(--o-line); border-radius:10px; overflow:hidden; background:#fff; }
+.l-diff .sh { display:flex; gap:8px; align-items:center; padding:8px 12px; background:#fbf5ea; border-bottom:1px solid var(--o-line); }
+.l-diff .sh b { font-size:14px; }
+.l-diff table { width:100%; border-collapse:collapse; } .l-diff td { padding:6px 12px; font-size:13px; border-bottom:1px solid #f3eadc; }
+.l-diff tr:last-child td { border-bottom:0; }
+.l-diff tr.y td { background:#fff8e6; } .l-diff tr.r td { background:#fdf0ee; }
+
+/* 价格计算的三步 */
+.l-calc { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.l-calc > div { border:1px solid #eadcc5; border-radius:10px; padding:8px 10px; background:#fffaf3; display:grid; gap:2px; }
+.l-calc > div b { font-size:13px; } .l-calc > div span { font-size:11.5px; color:var(--o-muted); line-height:1.45; }
+.l-calc > div em { font-style:normal; font-size:18px; font-weight:800; color:var(--o-ink); font-variant-numeric:tabular-nums; }
+
+/* 品牌卡 */
+.l-brand { border:1px solid var(--o-line); border-radius:14px; background:#fffdf9; overflow:hidden; display:flex; flex-direction:column; }
+.l-brand .top { display:flex; gap:12px; align-items:center; padding:12px 14px; border-bottom:1px solid var(--o-line); }
+.l-brand .logo { width:54px; height:54px; border-radius:14px; display:grid; place-items:center; font-size:22px; font-weight:900; color:#f4cf73; flex:none; }
+.l-brand h3 { font-size:18px; display:flex; gap:8px; align-items:center; }
+.l-brand .code { font-family:ui-monospace,Menlo,monospace; font-size:12px; background:#2b211c; color:#f4cf73; border-radius:4px; padding:0 6px; }
+.l-brand .meta { font-size:12.5px; color:var(--o-muted); }
+.l-brand .bd { padding:10px 14px; display:grid; gap:6px; }
+.l-outlet { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 92px 74px; gap:8px; align-items:center; font-size:13px; padding:6px 0; border-bottom:1px dashed #efe3d1; }
+.l-outlet:last-child { border-bottom:0; }
+
+/* 顾客端（手机）：分店列表、品牌卡 */
+.l-otl { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; padding:10px 12px; border-radius:12px; background:var(--paper); border:1px solid #efe2cf; }
+.l-otl.on { border-color:var(--red); box-shadow:0 0 0 2px rgba(160,44,32,.12); background:#fffaf5; }
+.l-otl.off { opacity:.6; }
+.l-otl b { font-size:15px; } .l-otl .d { font-size:12px; color:var(--muted); grid-column:1/-1; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.l-otl .km { font-weight:800; color:var(--red); font-size:14px; text-align:right; white-space:nowrap; }
+.l-mcard { background:var(--paper); border-radius:14px; padding:10px; display:grid; grid-template-columns:72px minmax(0,1fr); gap:10px; box-shadow:0 2px 10px rgba(90,40,15,.07); }
+.l-mcard .img { width:72px; height:72px; border-radius:12px; display:grid; place-items:center; font-size:30px; }
+.l-mcard b { font-size:15.5px; } .l-mcard .m { font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:2px; }
+.l-mcard .more { font-size:12px; color:var(--gold-ink); background:#fff3d6; border-radius:6px; padding:1px 7px; display:inline-block; margin-top:4px; font-weight:700; }
+.l-sheet { position:absolute; left:0; right:0; bottom:0; background:#fffaf2; border-radius:18px 18px 0 0; box-shadow:0 -10px 30px rgba(0,0,0,.22); padding:12px 12px 16px; display:grid; gap:8px; z-index:5; }
+.l-sheet .grab { width:40px; height:4px; border-radius:2px; background:#d8c9b4; justify-self:center; }
+.l-sheet h4 { font-size:16px; }
+.l-dim { position:absolute; inset:0; background:rgba(20,16,12,.42); z-index:4; }
+.l-item { display:grid; grid-template-columns:54px minmax(0,1fr) auto; gap:9px; align-items:center; padding:8px 0; border-bottom:1px solid #f1e6d6; }
+.l-item .ph { width:54px; height:54px; border-radius:10px; display:grid; place-items:center; font-size:24px; }
+.l-item b { font-size:14.5px; } .l-item small { display:block; font-size:12px; color:var(--muted); }
+.l-item .p { color:var(--red); font-weight:800; }
+
+/* 流程图 */
+.l-tree { display:grid; grid-template-columns:1.05fr 1fr; gap:16px; }
+.l-node { border-radius:12px; padding:10px 12px; display:grid; gap:5px; align-content:start; border:1px solid #e3d6c3; background:#fff; }
+.l-node h4 { font-size:15px; display:flex; gap:6px; align-items:center; }
+.l-node .it { font-size:12.5px; line-height:1.5; color:#4b3a2f; }
+.l-node.hq { background:#2b211c; color:#f3ece2; border-color:#2b211c; } .l-node.hq h4 { color:#f4cf73; } .l-node.hq .it { color:#e9e1d4; }
+.l-node.st { background:#fffaf3; }
+.l-node.cus { background:#fff4f2; border-color:#f3c5bd; }
+.l-node.mon { background:#fff8e6; border-color:#ecc97a; }
+.l-down { text-align:center; color:#c7402d; font-weight:800; font-size:16px; line-height:1; }
+.l-row3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.l-mini { border:1px solid #eadcc5; border-radius:10px; padding:7px 9px; background:#fff; font-size:12px; line-height:1.5; }
+.l-mini b { font-size:13px; display:block; }
+
+/* 会员订单行 */
+.l-ord { display:grid; grid-template-columns:72px minmax(0,1fr) 92px 70px; gap:8px; font-size:12.5px; padding:6px 0; border-bottom:1px dashed #efe3d1; align-items:center; }
+.l-ord:last-child { border-bottom:0; }
+
+/* 结账小算式 */
+.l-bill { display:grid; gap:3px; font-size:13px; }
+.l-bill .r { display:flex; justify-content:space-between; gap:10px; }
+.l-bill .r.t { border-top:1px solid #eadfce; padding-top:5px; margin-top:2px; font-weight:800; font-size:15px; }
+.l-bill .r.m span:last-child { color:#b3261e; font-weight:700; }
+.l-bill .r.g { color:var(--o-muted); font-size:12px; }
+
+/* 顾客端优惠券 */
+.l-coupon { display:grid; grid-template-columns:96px minmax(0,1fr); border-radius:12px; overflow:hidden; background:#fff; border:1px solid #f0dcc0; }
+.l-coupon .v { background:linear-gradient(160deg,#b3382a,#8f251b); color:#fff6e3; display:grid; place-items:center; padding:8px; text-align:center; }
+.l-coupon .v b { font-size:24px; display:block; line-height:1.1; } .l-coupon .v small { font-size:11px; opacity:.9; }
+.l-coupon .t { padding:8px 10px; display:grid; gap:2px; } .l-coupon .t b { font-size:14px; } .l-coupon .t small { font-size:11.5px; color:var(--muted); }
+
+/* 合计行 */
+.ot tr.tot td { background:#fbf5ea; font-weight:700; }
+.l-diff .sh .ic { width:22px; height:22px; border-radius:6px; display:grid; place-items:center; font-weight:800; font-size:10.5px; color:#fff; flex:none; }
+/* checklist.css 的 .way（方式图标）会把 k-st.way 压成 24px 宽，这里改回来 */
+.k-st.way { display:inline-flex; width:auto; height:auto; border-radius:10px; place-items:normal; color:var(--k-way); }
