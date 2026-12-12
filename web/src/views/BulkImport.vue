@@ -1,16 +1,18 @@
 <script setup lang="ts">
 // The "bulk import" tab of the goods page: the spreadsheet import, the
 // import from pictures, and the history of both. The platform's back office
-// shows the same panel for the store it is working on.
+// shows the same panel for the store it is working on, and the head office
+// (hq) for its goods (docs/CHAIN_DESIGN.md §24.9).
 import { onMounted, reactive, ref } from 'vue'
 import { get, post } from '../api'
 import { t } from '../i18n'
 import '../bulkImport'
+import '../hqMenu'
 import type { ImportRecord, UndoResult, VisionStatus } from '../bulkImport'
 import MenuImportDialog from './MenuImportDialog.vue'
 import ImageImport from './ImageImport.vue'
 
-const props = defineProps<{ base: string; cur: string; cats: string[]; canEdit: boolean }>()
+const props = defineProps<{ base: string; cur: string; cats: string[]; canEdit: boolean; hq?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const list = ref<ImportRecord[]>([])
@@ -60,18 +62,20 @@ const when = (s: string) => new Date(s).toLocaleString([], { month: 'numeric', d
 const status = (r: ImportRecord) => r.kind === 'image' && r.status === 'parsed' && r.reading > 0 ? 'pending' : r.status
 const tagClass = (r: ImportRecord) => ({ applied: 'ok', failed: 'bad', parsed: 'warn', pending: 'info' } as Record<string, string>)[status(r)] ?? ''
 const who = (r: ImportRecord) => r.uploader === 'platform' ? t('bi.platform') : r.uploader || '—'
+// the head office's words where the store's say "store"
+const tx = (key: string) => t(props.hq && ['bi.intro', 'bi.xl_desc', 'bi.img_b1', 'bi.img_b2'].includes(key) ? 'ls.' + key : key)
 </script>
 
 <template>
   <div class="bi" data-testid="bulk-import">
-    <p class="bi-intro">{{ t('bi.intro') }}</p>
+    <p class="bi-intro">{{ tx('bi.intro') }}</p>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div class="bi-ways">
       <div class="bi-way" data-testid="way-excel" data-guide="imp-excel">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16M15 4v16" /></svg></div>
         <div class="tx">
           <h2>{{ t('bi.xl_title') }}</h2>
-          <p>{{ t('bi.xl_desc') }}</p>
+          <p>{{ tx('bi.xl_desc') }}</p>
           <div class="row wrap">
             <button class="btn" :disabled="!canEdit" data-testid="open-import" @click="excel = true">{{ t('bi.xl_btn') }}</button>
             <a class="btn" :href="`/api/v1${base}/menu-imports/template`" download>{{ t('download_template') }}</a>
@@ -83,7 +87,7 @@ const who = (r: ImportRecord) => r.uploader === 'platform' ? t('bi.platform') : 
         <div class="tx">
           <h2>{{ t('bi.img_title') }}</h2>
           <p>{{ t('bi.img_desc') }}</p>
-          <ul><li>{{ t('bi.img_b1') }}</li><li>{{ t('bi.img_b2') }}</li><li>{{ t('bi.img_b3') }}</li></ul>
+          <ul><li>{{ tx('bi.img_b1') }}</li><li>{{ tx('bi.img_b2') }}</li><li>{{ t('bi.img_b3') }}</li></ul>
           <div v-if="vision && !vision.enabled" class="banner warn" data-testid="vision-off">{{ t('bi.off') }}</div>
           <div v-else class="row wrap">
             <button class="btn primary" :disabled="!canEdit || busy || !vision" data-testid="open-image-import" @click="startImage">{{ t('bi.img_btn') }}</button>
@@ -121,8 +125,8 @@ const who = (r: ImportRecord) => r.uploader === 'platform' ? t('bi.platform') : 
       </div>
     </div>
 
-    <MenuImportDialog v-if="excel" :base="base" :cur="cur" @imported="changed" @close="excel = false; load()" />
-    <ImageImport v-if="image" :id="image" :base="base" :cur="cur" :cats="cats" @changed="changed" @close="closed" />
+    <MenuImportDialog v-if="excel" :hq="hq" :title="hq ? t('ls.xi.title') : undefined" :base="base" :cur="cur" @imported="changed" @close="excel = false; load()" />
+    <ImageImport v-if="image" :id="image" :hq="hq" :base="base" :cur="cur" :cats="cats" @changed="changed" @close="closed" />
 
     <div v-if="undo.rec && undo.res" class="sheet-mask" @click.self="undo.rec = null">
       <div class="sheet center" data-testid="undo-dialog">
@@ -131,6 +135,7 @@ const who = (r: ImportRecord) => r.uploader === 'platform' ? t('bi.platform') : 
           <p>{{ t('bi.undo_will', { r: undo.res.removed, p: undo.res.prices_restored }) }}</p>
           <p v-if="undo.res.kept_items + undo.res.prices_kept > 0" class="banner warn">{{ t('bi.undo_keep', { n: undo.res.kept_items + undo.res.prices_kept }) }}{{ undo.res.kept.join('、') }}</p>
           <p class="muted small">{{ t('bi.undo_orders') }}</p>
+          <p v-if="hq" class="muted small" data-testid="undo-hq-note">{{ t('ls.bi.undo_note') }}</p>
         </div>
         <div class="sheet-foot row"><button class="btn grow" @click="undo.rec = null">{{ t('cancel') }}</button>
           <button class="btn primary grow" :disabled="busy" data-testid="undo-ok" @click="doUndo">{{ t('bi.undo') }}</button></div>

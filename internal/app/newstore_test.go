@@ -210,7 +210,7 @@ func TestNewStoreLimits(t *testing.T) {
 	wantCode(t, err, "NEW_STORE_LIMIT")
 
 	// fewer pictures read a day
-	vs, err := a.ImageImportStatus(ctx, out.BranchID)
+	vs, err := a.ImageImportStatus(ctx, app.StoreImports(out.BranchID))
 	noErr(t, err)
 	if vs.Limit != 20 {
 		t.Fatalf("pictures a day %d", vs.Limit)
@@ -232,7 +232,7 @@ func TestNewStoreLimits(t *testing.T) {
 	noErr(t, err)
 	_, err = a.AddImage(ctx, app.UploadActor{Type: "staff", ID: out.User.ID}, out.BranchID, pic)
 	noErr(t, err)
-	vs, err = a.ImageImportStatus(ctx, out.BranchID)
+	vs, err = a.ImageImportStatus(ctx, app.StoreImports(out.BranchID))
 	noErr(t, err)
 	if vs.Limit <= 20 {
 		t.Fatalf("pictures a day after review %d", vs.Limit)

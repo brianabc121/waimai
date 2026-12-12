@@ -37,6 +37,57 @@ const (
 	imageReadTries          = 3
 )
 
+// ImportOwner is whose picture import it is: a store's own (HQ 0), or the
+// head office's goods' (docs/CHAIN_DESIGN.md §24.9). The head office's are
+// kept with its first store (Branch), as its pictures and sheets are, and
+// read that store's allowance; a store never sees them.
+type ImportOwner struct {
+	Branch int64
+	HQ     int64
+}
+
+// StoreImports is a store's own picture imports.
+func StoreImports(branchID int64) ImportOwner { return ImportOwner{Branch: branchID} }
+
+// HQImports is the head office's picture imports, for someone who may
+// change its goods.
+func (a *App) HQImports(ctx context.Context, s *HQScope) (ImportOwner, error) {
+	if !s.Can(PermHQItems) {
+		return ImportOwner{}, errHQForbidden
+	}
+	store, err := a.HQMediaStore(ctx, s.MerchantID)
+	return ImportOwner{Branch: store, HQ: s.MerchantID}, err
+}
+
+// match is the condition on menu_imports (as alias m, "" for none) that
+// the import is the owner's, with the owner as parameter $n; arg is that
+// parameter. The head office's are found by the head office alone, so that
+// they stay its own when its first store closes.
+func (o ImportOwner) match(m string, n int) string {
+	if m != "" {
+		m += "."
+	}
+	if o.HQ != 0 {
+		return fmt.Sprintf("%shq_merchant_id=$%d", m, n)
+	}
+	return fmt.Sprintf("%sbranch_id=$%d AND %shq_merchant_id IS NULL", m, n, m)
+}
+
+func (o ImportOwner) arg() int64 {
+	if o.HQ != 0 {
+		return o.HQ
+	}
+	return o.Branch
+}
+
+// hqID is the head office for the column, nil for a store's own.
+func (o ImportOwner) hqID() *int64 {
+	if o.HQ == 0 {
+		return nil
+	}
+	return &o.HQ
+}
+
 // ImportImage is one uploaded picture and how its reading went.
 type ImportImage struct {
 	ID           int64  `json:"id"`
@@ -107,8 +158,10 @@ type VisionStatus struct {
 	PDF       bool `json:"pdf"`
 }
 
-// ImageImportStatus is the store's allowance for picture imports.
-func (a *App) ImageImportStatus(ctx context.Context, branchID int64) (*VisionStatus, error) {
+// ImageImportStatus is the store's allowance for picture imports (the head
+// office's is its first store's).
+func (a *App) ImageImportStatus(ctx context.Context, own ImportOwner) (*VisionStatus, error) {
+	branchID := own.Branch
 	r := a.menuReader()
 	limit, err := a.visionLimitFor(ctx, a.DB, branchID)
 	if err != nil {
@@ -136,7 +189,7 @@ func lockVision(ctx context.Context, tx pgx.Tx, branchID int64) error {
 }
 
 // CreateImageImport starts a picture import. Nothing is read yet.
-func (a *App) CreateImageImport(ctx context.Context, branchID int64, actor Actor) (int64, error) {
+func (a *App) CreateImageImport(ctx context.Context, own ImportOwner, actor Actor) (int64, error) {
 	if a.menuReader() == nil {
 		return 0, Err(http.StatusServiceUnavailable, "VISION_OFF", "reading pictures is not set up")
 	}
@@ -151,9 +204,9 @@ func (a *App) CreateImageImport(ctx context.Context, branchID int64, actor Actor
 	if actor.Type == "admin" {
 		name = "platform"
 	}
-	err := a.DB.QueryRow(ctx, `INSERT INTO menu_imports (branch_id, uploaded_by, filename, status, kind, uploader)
-		SELECT b.id, $2, '', 'parsed', 'image', CASE WHEN $3 <> '' THEN $3 ELSE COALESCE((SELECT display_name FROM users WHERE id = $2), '') END
-		FROM branches b WHERE b.id = $1 AND b.deleted_at IS NULL RETURNING id`, branchID, uploader, name).Scan(&id)
+	err := a.DB.QueryRow(ctx, `INSERT INTO menu_imports (branch_id, hq_merchant_id, uploaded_by, filename, status, kind, uploader)
+		SELECT b.id, $4, $2, '', 'parsed', 'image', CASE WHEN $3 <> '' THEN $3 ELSE COALESCE((SELECT display_name FROM users WHERE id = $2), '') END
+		FROM branches b WHERE b.id = $1 AND b.deleted_at IS NULL RETURNING id`, own.Branch, uploader, name, own.hqID()).Scan(&id)
 	if isNoRows(err) {
 		return 0, ErrNotFound
 	}
@@ -181,7 +234,7 @@ func sniffImage(content []byte) (mediaType string, w, h int, err error) {
 
 // AddImportImage stores one picture of an import and queues it for reading.
 // Every picture is read on its own: one that fails does not hold up the rest.
-func (a *App) AddImportImage(ctx context.Context, branchID, importID int64, filename string, content []byte) (*ImportImage, error) {
+func (a *App) AddImportImage(ctx context.Context, own ImportOwner, importID int64, filename string, content []byte) (*ImportImage, error) {
 	if a.menuReader() == nil {
 		return nil, Err(http.StatusServiceUnavailable, "VISION_OFF", "reading pictures is not set up")
 	}
@@ -209,8 +262,9 @@ func (a *App) AddImportImage(ctx context.Context, branchID, importID int64, file
 	img := &ImportImage{Filename: filename, MediaType: mediaType, Width: w, Height: h, Status: "queued"}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
-		err := tx.QueryRow(ctx, `SELECT status FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='image' FOR UPDATE`,
-			importID, branchID).Scan(&status)
+		var branchID int64 // the store the import is kept with
+		err := tx.QueryRow(ctx, `SELECT status, branch_id FROM menu_imports WHERE id=$1 AND `+own.match("", 2)+` AND kind='image' FOR UPDATE`,
+			importID, own.arg()).Scan(&status, &branchID)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -265,11 +319,11 @@ func (a *App) AddImportImage(ctx context.Context, branchID, importID int64, file
 }
 
 // ImportImageContent returns a picture of an import for the review page.
-func (a *App) ImportImageContent(ctx context.Context, branchID, importID, imageID int64) ([]byte, string, error) {
+func (a *App) ImportImageContent(ctx context.Context, own ImportOwner, importID, imageID int64) ([]byte, string, error) {
 	var content []byte
 	var mediaType string
-	err := a.DB.QueryRow(ctx, `SELECT content, media_type FROM menu_import_images WHERE id=$1 AND import_id=$2 AND branch_id=$3`,
-		imageID, importID, branchID).Scan(&content, &mediaType)
+	err := a.DB.QueryRow(ctx, `SELECT g.content, g.media_type FROM menu_import_images g JOIN menu_imports m ON m.id = g.import_id
+		WHERE g.id=$1 AND g.import_id=$2 AND `+own.match("m", 3), imageID, importID, own.arg()).Scan(&content, &mediaType)
 	if isNoRows(err) || (err == nil && content == nil) {
 		return nil, "", ErrNotFound
 	}
@@ -285,6 +339,7 @@ func (a *App) ImportImageContent(ctx context.Context, branchID, importID, imageI
 func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 	var in MenuReadInput
 	var importID, branchID int64
+	var hq *int64 // the head office's goods' import
 	var sum string
 	var cached bool
 	var uploadedBy *int64
@@ -292,12 +347,12 @@ func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, importStatus string
 		err := tx.QueryRow(ctx, `SELECT g.import_id, g.branch_id, g.status, g.content, g.media_type, g.filename, g.sha256, g.cached,
-				m.status, b.currency, b.menu_lang, m.uploaded_by, m.uploader, COALESCE(u.display_name, '')
+				m.status, b.currency, b.menu_lang, m.uploaded_by, m.uploader, COALESCE(u.display_name, ''), m.hq_merchant_id
 			FROM menu_import_images g JOIN menu_imports m ON m.id = g.import_id JOIN branches b ON b.id = g.branch_id
 			LEFT JOIN users u ON u.id = m.uploaded_by
 			WHERE g.id=$1 FOR UPDATE OF g`, imageID).
 			Scan(&importID, &branchID, &status, &in.Image, &in.MediaType, &in.Filename, &sum, &cached, &importStatus, &in.Currency, &in.Lang,
-				&uploadedBy, &uploader, &uploaderName)
+				&uploadedBy, &uploader, &uploaderName, &hq)
 		if isNoRows(err) {
 			importID = 0
 			return nil
@@ -308,7 +363,15 @@ func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 			importID = 0 // removed, finished or already read: nothing to do
 			return nil
 		}
-		rows, err := tx.Query(ctx, `SELECT name FROM menu_categories WHERE branch_id=$1 AND NOT archived ORDER BY sort, id`, branchID)
+		catSQL, catOf := `SELECT name FROM menu_categories WHERE branch_id=$1 AND NOT archived ORDER BY sort, id`, branchID
+		if hq != nil {
+			// the head office's categories, and its goods' currency
+			catSQL, catOf = `SELECT name FROM hq_categories WHERE merchant_id=$1 AND NOT archived ORDER BY sort, id`, *hq
+			if in.Currency, err = hqCurrency(ctx, tx, *hq); err != nil {
+				return err
+			}
+		}
+		rows, err := tx.Query(ctx, catSQL, catOf)
 		if err != nil {
 			return err
 		}
@@ -401,6 +464,10 @@ func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 			}
 		}
 	}
+	own := ImportOwner{Branch: branchID}
+	if hq != nil {
+		own.HQ = *hq
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
 		var raw, notesRaw []byte
@@ -432,7 +499,7 @@ func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 			if err != nil {
 				return err
 			}
-			return branchChanged(ctx, tx, branchID)
+			return own.changed(ctx, tx)
 		}
 		var rows []ImageRow
 		if err := json.Unmarshal(raw, &rows); err != nil {
@@ -458,7 +525,7 @@ func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 				notes.Other = append(notes.Other, ImportNote{ImageID: imageID, Text: t})
 			}
 		}
-		if err := saveImageRows(ctx, tx, branchID, importID, rows, &notes); err != nil {
+		if err := saveImageRows(ctx, tx, own, importID, rows, &notes); err != nil {
 			return err
 		}
 		keep, _ := json.Marshal(res)
@@ -467,8 +534,17 @@ func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 			imageID, modelOf(res), tokensIn(res), tokensOut(res), len(res.Items), keep, cached, checked); err != nil {
 			return err
 		}
-		return branchChanged(ctx, tx, branchID)
+		return own.changed(ctx, tx)
 	})
+}
+
+// changed tells a store's pages that its imports moved; the head office's
+// pages ask again on their own.
+func (o ImportOwner) changed(ctx context.Context, tx pgx.Tx) error {
+	if o.HQ != 0 {
+		return nil
+	}
+	return branchChanged(ctx, tx, o.Branch)
 }
 
 func (a *App) readBackoff(try int) time.Duration {
@@ -549,10 +625,21 @@ func rowsFromRead(res *MenuReadResult, imageID int64, w, h int, unchecked map[in
 	return out
 }
 
-// loadCatalogue reads the store's items and category names as they are now.
-func loadCatalogue(ctx context.Context, q Querier, branchID int64) ([]catItem, map[string]int64, error) {
+// loadCatalogue reads the store's items and category names as they are now:
+// the head office's goods for its import, "published" meaning handed down.
+func loadCatalogue(ctx context.Context, q Querier, own ImportOwner) ([]catItem, map[string]int64, error) {
+	catSQL := `SELECT id, name FROM menu_categories WHERE branch_id=$1 AND NOT archived ORDER BY id DESC`
+	itemSQL := `SELECT i.id, i.name, i.name_en, i.code, c.name, i.price, i.published
+		FROM menu_items i JOIN menu_categories c ON c.id = i.category_id
+		WHERE i.branch_id=$1 AND NOT i.archived ORDER BY i.id`
+	if own.HQ != 0 {
+		catSQL = `SELECT id, name FROM hq_categories WHERE merchant_id=$1 AND NOT archived ORDER BY id DESC`
+		itemSQL = `SELECT i.id, i.name, i.name_en, i.code, c.name, i.price, i.published_at IS NOT NULL
+			FROM hq_items i JOIN hq_categories c ON c.id = i.category_id
+			WHERE i.merchant_id=$1 AND NOT i.archived ORDER BY i.id`
+	}
 	cats := map[string]int64{}
-	rows, err := q.Query(ctx, `SELECT id, name FROM menu_categories WHERE branch_id=$1 AND NOT archived ORDER BY id DESC`, branchID)
+	rows, err := q.Query(ctx, catSQL, own.arg())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -569,9 +656,7 @@ func loadCatalogue(ctx context.Context, q Querier, branchID int64) ([]catItem, m
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	rows, err = q.Query(ctx, `SELECT i.id, i.name, i.name_en, i.code, c.name, i.price, i.published
-		FROM menu_items i JOIN menu_categories c ON c.id = i.category_id
-		WHERE i.branch_id=$1 AND NOT i.archived ORDER BY i.id`, branchID)
+	rows, err = q.Query(ctx, itemSQL, own.arg())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -596,8 +681,8 @@ func catNames(cats map[string]int64) map[string]bool {
 }
 
 // saveImageRows compares the rows with the catalogue as it is now and stores them.
-func saveImageRows(ctx context.Context, tx pgx.Tx, branchID, importID int64, rows []ImageRow, notes *ImportNotes) error {
-	items, cats, err := loadCatalogue(ctx, tx, branchID)
+func saveImageRows(ctx context.Context, tx pgx.Tx, own ImportOwner, importID int64, rows []ImageRow, notes *ImportNotes) error {
+	items, cats, err := loadCatalogue(ctx, tx, own)
 	if err != nil {
 		return err
 	}
@@ -639,16 +724,16 @@ func storeImageRows(ctx context.Context, tx pgx.Tx, importID int64, rows []Image
 // ---- the review page ----
 
 // GetImageImport returns a picture import with its pictures and rows.
-func (a *App) GetImageImport(ctx context.Context, branchID, id int64) (*ImageImport, error) {
-	return getImageImport(ctx, a.DB, branchID, id)
+func (a *App) GetImageImport(ctx context.Context, own ImportOwner, id int64) (*ImageImport, error) {
+	return getImageImport(ctx, a.DB, own, id)
 }
 
-func getImageImport(ctx context.Context, q Querier, branchID, id int64) (*ImageImport, error) {
+func getImageImport(ctx context.Context, q Querier, own ImportOwner, id int64) (*ImageImport, error) {
 	m := &ImageImport{Images: []ImportImage{}, Rows: []ImageRow{}}
 	var rows, notes, undoRes []byte
 	err := q.QueryRow(ctx, `SELECT id, status, created_at, applied_at, undone_at, uploader, created_count, price_count,
 			rows, notes, undo_result
-		FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='image'`, id, branchID).
+		FROM menu_imports WHERE id=$1 AND `+own.match("", 2)+` AND kind='image'`, id, own.arg()).
 		Scan(&m.ID, &m.Status, &m.CreatedAt, &m.AppliedAt, &m.UndoneAt, &m.Uploader, &m.CreatedCount, &m.UpdatedCount,
 			&rows, &notes, &undoRes)
 	if isNoRows(err) {
@@ -692,36 +777,39 @@ func getImageImport(ctx context.Context, q Querier, branchID, id int64) (*ImageI
 	return m, irows.Err()
 }
 
-// lockImageImport locks an import under review and returns its rows and notes.
-func lockImageImport(ctx context.Context, tx pgx.Tx, branchID, id int64) ([]ImageRow, *ImportNotes, error) {
+// lockImageImport locks an import under review and returns its rows and
+// notes, and the store it is kept with (whose allowance it reads).
+func lockImageImport(ctx context.Context, tx pgx.Tx, own ImportOwner, id int64) ([]ImageRow, *ImportNotes, int64, error) {
 	var status string
 	var raw, notesRaw []byte
-	err := tx.QueryRow(ctx, `SELECT status, rows, notes FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='image' FOR UPDATE`,
-		id, branchID).Scan(&status, &raw, &notesRaw)
+	var branchID int64
+	err := tx.QueryRow(ctx, `SELECT status, rows, notes, branch_id FROM menu_imports WHERE id=$1 AND `+own.match("", 2)+` AND kind='image' FOR UPDATE`,
+		id, own.arg()).Scan(&status, &raw, &notesRaw, &branchID)
 	if isNoRows(err) {
-		return nil, nil, ErrNotFound
+		return nil, nil, 0, ErrNotFound
 	} else if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	if status != "parsed" {
-		return nil, nil, ErrInvalidState("this import is finished (status: " + status + ")")
+		return nil, nil, 0, ErrInvalidState("this import is finished (status: " + status + ")")
 	}
 	var rows []ImageRow
 	if err := json.Unmarshal(raw, &rows); err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	notes := &ImportNotes{}
 	_ = json.Unmarshal(notesRaw, notes)
-	return rows, notes, nil
+	return rows, notes, branchID, nil
 }
 
 // RetryImportImage reads a failed picture again. It counts toward the day's allowance.
-func (a *App) RetryImportImage(ctx context.Context, branchID, importID, imageID int64) error {
+func (a *App) RetryImportImage(ctx context.Context, own ImportOwner, importID, imageID int64) error {
 	if a.menuReader() == nil {
 		return Err(http.StatusServiceUnavailable, "VISION_OFF", "reading pictures is not set up")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, _, err := lockImageImport(ctx, tx, branchID, importID); err != nil {
+		_, _, branchID, err := lockImageImport(ctx, tx, own, importID)
+		if err != nil {
 			return err
 		}
 		if err := lockVision(ctx, tx, branchID); err != nil {
@@ -749,15 +837,15 @@ func (a *App) RetryImportImage(ctx context.Context, branchID, importID, imageID 
 		if err := enqueue(ctx, tx, "menu_image_read", map[string]int64{"id": imageID}); err != nil {
 			return err
 		}
-		return branchChanged(ctx, tx, branchID)
+		return own.changed(ctx, tx)
 	})
 }
 
 // RemoveImportImage takes a picture out of an import, with the rows that
 // were only on it.
-func (a *App) RemoveImportImage(ctx context.Context, branchID, importID, imageID int64) error {
+func (a *App) RemoveImportImage(ctx context.Context, own ImportOwner, importID, imageID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		rows, notes, err := lockImageImport(ctx, tx, branchID, importID)
+		rows, notes, _, err := lockImageImport(ctx, tx, own, importID)
 		if err != nil {
 			return err
 		}
@@ -790,10 +878,10 @@ func (a *App) RemoveImportImage(ctx context.Context, branchID, importID, imageID
 		}
 		notes.Category = dropNotes(notes.Category, imageID)
 		notes.Other = dropNotes(notes.Other, imageID)
-		if err := saveImageRows(ctx, tx, branchID, importID, kept, notes); err != nil {
+		if err := saveImageRows(ctx, tx, own, importID, kept, notes); err != nil {
 			return err
 		}
-		return branchChanged(ctx, tx, branchID)
+		return own.changed(ctx, tx)
 	})
 }
 
@@ -895,10 +983,10 @@ func applyEdit(r *ImageRow, e RowEdit) {
 
 // SaveImportRows saves what the merchant changed on the review page and
 // compares every row with the catalogue again.
-func (a *App) SaveImportRows(ctx context.Context, branchID, id int64, p RowsPatch) (*ImageImport, error) {
+func (a *App) SaveImportRows(ctx context.Context, own ImportOwner, id int64, p RowsPatch) (*ImageImport, error) {
 	var out *ImageImport
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		rows, _, err := lockImageImport(ctx, tx, branchID, id)
+		rows, _, _, err := lockImageImport(ctx, tx, own, id)
 		if err != nil {
 			return err
 		}
@@ -957,19 +1045,19 @@ func (a *App) SaveImportRows(ctx context.Context, branchID, id int64, p RowsPatc
 		if len(kept) > imageImportMaxRows {
 			return ErrValidation("too many rows")
 		}
-		if err := saveImageRows(ctx, tx, branchID, id, kept, nil); err != nil {
+		if err := saveImageRows(ctx, tx, own, id, kept, nil); err != nil {
 			return err
 		}
-		out, err = getImageImport(ctx, tx, branchID, id)
+		out, err = getImageImport(ctx, tx, own, id)
 		return err
 	})
 	return out, err
 }
 
 // CancelImageImport gives an import up. Its pictures go at once.
-func (a *App) CancelImageImport(ctx context.Context, branchID, id int64) error {
+func (a *App) CancelImageImport(ctx context.Context, own ImportOwner, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, _, err := lockImageImport(ctx, tx, branchID, id); err != nil {
+		if _, _, _, err := lockImageImport(ctx, tx, own, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE menu_imports SET status='cancelled' WHERE id=$1`, id); err != nil {
@@ -979,7 +1067,7 @@ func (a *App) CancelImageImport(ctx context.Context, branchID, id int64) error {
 			status = CASE WHEN status IN ('queued', 'reading') THEN 'failed' ELSE status END WHERE import_id=$1`, id); err != nil {
 			return err
 		}
-		return branchChanged(ctx, tx, branchID)
+		return own.changed(ctx, tx)
 	})
 }
 
@@ -1032,10 +1120,15 @@ func latinName(s string) string {
 // It is all or nothing. The rows are compared with the catalogue once more
 // first; if that changes what the merchant saw, nothing is written and the
 // import comes back with those rows marked.
-func (a *App) ApplyImageImport(ctx context.Context, branchID, id int64, publish bool, actor Actor) (*ImageImport, error) {
+func (a *App) ApplyImageImport(ctx context.Context, own ImportOwner, id int64, publish bool, actor Actor) (*ImageImport, error) {
 	moved := false
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		rows, _, err := lockImageImport(ctx, tx, branchID, id)
+		if own.HQ != 0 {
+			if err := lockHQ(ctx, tx, own.HQ); err != nil {
+				return err
+			}
+		}
+		rows, _, branchID, err := lockImageImport(ctx, tx, own, id)
 		if err != nil {
 			return err
 		}
@@ -1052,7 +1145,7 @@ func (a *App) ApplyImageImport(ctx context.Context, branchID, id int64, publish 
 			seen[rows[i].ID] = rowFingerprint(&rows[i])
 			rows[i].Changed = false
 		}
-		items, cats, err := loadCatalogue(ctx, tx, branchID)
+		items, cats, err := loadCatalogue(ctx, tx, own)
 		if err != nil {
 			return err
 		}
@@ -1071,6 +1164,9 @@ func (a *App) ApplyImageImport(ctx context.Context, branchID, id int64, publish 
 		}
 		if plan.Create+plan.UpdatePrice+plan.UpdateCode == 0 {
 			return ErrValidation("there is nothing to import")
+		}
+		if own.HQ != 0 {
+			return applyHQImageRows(ctx, tx, own.HQ, id, rows, cats, actor.ID)
 		}
 		// the head office's goods change at the head office; a store that
 		// sells only those adds none of its own (docs/CHAIN_DESIGN.md §7.3, Q6)
@@ -1177,7 +1273,7 @@ func (a *App) ApplyImageImport(ctx context.Context, branchID, id int64, publish 
 	if err != nil {
 		return nil, err
 	}
-	m, err := a.GetImageImport(ctx, branchID, id)
+	m, err := a.GetImageImport(ctx, own, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1200,12 +1296,13 @@ func changedIDs(list []importChange) []int64 {
 // undoImport works out, and when write is set carries out, taking an import
 // back: new items nobody touched go, prices nobody changed again return, and
 // everything else is left alone and named.
-func undoImport(ctx context.Context, tx pgx.Tx, branchID, id int64, write bool) (*UndoResult, error) {
+func undoImport(ctx context.Context, tx pgx.Tx, own ImportOwner, id int64, write bool) (*UndoResult, error) {
 	var status string
 	var applied *time.Time
 	var raw []byte
-	err := tx.QueryRow(ctx, `SELECT status, applied_at, undo FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='image' FOR UPDATE`,
-		id, branchID).Scan(&status, &applied, &raw)
+	var branchID int64
+	err := tx.QueryRow(ctx, `SELECT status, applied_at, undo, branch_id FROM menu_imports WHERE id=$1 AND `+own.match("", 2)+` AND kind='image' FOR UPDATE`,
+		id, own.arg()).Scan(&status, &applied, &raw, &branchID)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -1220,6 +1317,9 @@ func undoImport(ctx context.Context, tx pgx.Tx, branchID, id int64, write bool) 
 	var u importUndo
 	if err := json.Unmarshal(raw, &u); err != nil {
 		return nil, err
+	}
+	if own.HQ != 0 {
+		return undoHQImport(ctx, tx, own.HQ, *applied, u, write)
 	}
 	res := &UndoResult{Kept: []string{}}
 	gone := []int64{}
@@ -1310,10 +1410,10 @@ func undoImport(ctx context.Context, tx pgx.Tx, branchID, id int64, write bool) 
 }
 
 // UndoImagePreview says what taking the import back would do, without doing it.
-func (a *App) UndoImagePreview(ctx context.Context, branchID, id int64) (*UndoResult, error) {
+func (a *App) UndoImagePreview(ctx context.Context, own ImportOwner, id int64) (*UndoResult, error) {
 	var res *UndoResult
 	err := a.inTx(ctx, func(tx pgx.Tx) (err error) {
-		res, err = undoImport(ctx, tx, branchID, id, false)
+		res, err = undoImport(ctx, tx, own, id, false)
 		return err
 	})
 	return res, err
@@ -1321,9 +1421,14 @@ func (a *App) UndoImagePreview(ctx context.Context, branchID, id int64) (*UndoRe
 
 // UndoImageImport takes an applied import back. Orders are never touched:
 // they carry their own prices.
-func (a *App) UndoImageImport(ctx context.Context, branchID, id int64, actor Actor) (*ImageImport, error) {
+func (a *App) UndoImageImport(ctx context.Context, own ImportOwner, id int64, actor Actor) (*ImageImport, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		res, err := undoImport(ctx, tx, branchID, id, true)
+		if own.HQ != 0 {
+			if err := lockHQ(ctx, tx, own.HQ); err != nil {
+				return err
+			}
+		}
+		res, err := undoImport(ctx, tx, own, id, true)
 		if err != nil {
 			return err
 		}
@@ -1336,15 +1441,18 @@ func (a *App) UndoImageImport(ctx context.Context, branchID, id int64, actor Act
 			id, by, rb); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, branchID, 0, actor, "menu.image_import_undone", map[string]any{"import_id": id, "result": res}); err != nil {
+		if own.HQ != 0 {
+			return hqLog(ctx, tx, own.HQ, actor.ID, "items.image_import_undone", map[string]any{"import_id": id, "result": res})
+		}
+		if err := audit(ctx, tx, own.Branch, 0, actor, "menu.image_import_undone", map[string]any{"import_id": id, "result": res}); err != nil {
 			return err
 		}
-		return branchChanged(ctx, tx, branchID)
+		return branchChanged(ctx, tx, own.Branch)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return a.GetImageImport(ctx, branchID, id)
+	return a.GetImageImport(ctx, own, id)
 }
 
 // ---- the history both kinds of import share ----
@@ -1372,15 +1480,15 @@ type ImportRecord struct {
 
 // ImportHistory lists the store's recent imports of both kinds. A picture
 // import nothing was uploaded to is left out.
-func (a *App) ImportHistory(ctx context.Context, branchID int64) ([]ImportRecord, error) {
+func (a *App) ImportHistory(ctx context.Context, own ImportOwner) ([]ImportRecord, error) {
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.kind, m.filename, m.status, m.error, m.total_rows, m.valid_rows, m.created_count,
 			m.updated_count, m.price_count,
 			CASE WHEN m.uploader <> '' THEN m.uploader ELSE COALESCE((SELECT display_name FROM users WHERE id = m.uploaded_by), '') END,
 			m.created_at, m.applied_at, g.n, g.reading, g.failed
 		FROM menu_imports m, LATERAL (SELECT count(*) AS n, count(*) FILTER (WHERE status IN ('queued','reading')) AS reading,
 			count(*) FILTER (WHERE status = 'failed') AS failed FROM menu_import_images WHERE import_id = m.id) g
-		WHERE m.branch_id=$1 AND m.hq_merchant_id IS NULL AND (m.kind = 'excel' OR g.n > 0 OR m.status IN ('applied', 'undone'))
-		ORDER BY m.id DESC LIMIT 50`, branchID)
+		WHERE `+own.match("m", 1)+` AND (m.kind = 'excel' OR g.n > 0 OR m.status IN ('applied', 'undone'))
+		ORDER BY m.id DESC LIMIT 50`, own.arg())
 	if err != nil {
 		return nil, err
 	}

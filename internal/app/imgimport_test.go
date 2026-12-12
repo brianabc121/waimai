@@ -92,15 +92,15 @@ func runReads(t *testing.T, importID int64) {
 func readPictures(t *testing.T, branchID int64, names ...string) *app.ImageImport {
 	t.Helper()
 	ctx, a := context.Background(), testApp
-	id, err := a.CreateImageImport(ctx, branchID, app.Actor{Type: "staff"})
+	id, err := a.CreateImageImport(ctx, app.StoreImports(branchID), app.Actor{Type: "staff"})
 	noErr(t, err)
 	for _, n := range names {
 		picSeq++
-		_, err := a.AddImportImage(ctx, branchID, id, n, picture(t, picSeq))
+		_, err := a.AddImportImage(ctx, app.StoreImports(branchID), id, n, picture(t, picSeq))
 		noErr(t, err)
 	}
 	runReads(t, id)
-	m, err := a.GetImageImport(ctx, branchID, id)
+	m, err := a.GetImageImport(ctx, app.StoreImports(branchID), id)
 	noErr(t, err)
 	return m
 }
@@ -168,14 +168,14 @@ func TestImageImportFlow(t *testing.T) {
 		t.Fatalf("plan: %+v", m.Plan)
 	}
 	// "chicken rice" has no decision yet: nothing is written.
-	_, err := a.ApplyImageImport(ctx, s.branchID, m.ID, false, s.staff)
+	_, err := a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m.ID, false, s.staff)
 	wantCode(t, err, "IMPORT_BLOCKED")
 	if _, ok := itemsByName(t, s.branchID)["牛肉面"]; ok {
 		t.Fatal("a blocked import wrote an item")
 	}
 	// The merchant: chicken rice is a new item, tea takes the printed price and code.
 	yes := true
-	m, err = a.SaveImportRows(ctx, s.branchID, m.ID, app.RowsPatch{Edit: []app.RowEdit{
+	m, err = a.SaveImportRows(ctx, app.StoreImports(s.branchID), m.ID, app.RowsPatch{Edit: []app.RowEdit{
 		{ID: rowByName(t, m, "chicken rice").ID, Decision: str("create")},
 		{ID: rowByName(t, m, "tea").ID, Decision: str("update"), SetCode: &yes},
 	}})
@@ -183,7 +183,7 @@ func TestImageImportFlow(t *testing.T) {
 	if m.Plan != (app.ImportPlan{Create: 2, UpdatePrice: 1, UpdateCode: 1, Skip: 2, NewCategories: 1}) {
 		t.Fatalf("plan after the choices: %+v", m.Plan)
 	}
-	m, err = a.ApplyImageImport(ctx, s.branchID, m.ID, false, s.staff)
+	m, err = a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m.ID, false, s.staff)
 	noErr(t, err)
 	if m.Status != "applied" || m.CreatedCount != 2 || !m.CanUndo {
 		t.Fatalf("applied: %+v", m)
@@ -200,16 +200,16 @@ func TestImageImportFlow(t *testing.T) {
 		t.Fatalf("after the import: tea %+v", items["tea"])
 	}
 	// A second click does not write twice.
-	_, err = a.ApplyImageImport(ctx, s.branchID, m.ID, false, s.staff)
+	_, err = a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m.ID, false, s.staff)
 	wantCode(t, err, "INVALID_STATE")
-	hist, err := a.ImportHistory(ctx, s.branchID)
+	hist, err := a.ImportHistory(ctx, app.StoreImports(s.branchID))
 	noErr(t, err)
 	if len(hist) != 1 || hist[0].Kind != "image" || hist[0].CreatedCount != 2 || hist[0].PriceCount != 1 || !hist[0].CanUndo || hist[0].Images != 1 {
 		t.Fatalf("history: %+v", hist)
 	}
 
 	// Taking it back: the two new items and the new category go, tea is 69.00 without a code again.
-	pre, err := a.UndoImagePreview(ctx, s.branchID, m.ID)
+	pre, err := a.UndoImagePreview(ctx, app.StoreImports(s.branchID), m.ID)
 	noErr(t, err)
 	if pre.Removed != 2 || pre.PricesRestored != 1 || pre.CategoriesRemove != 1 || pre.KeptItems != 0 {
 		t.Fatalf("undo preview: %+v", pre)
@@ -217,7 +217,7 @@ func TestImageImportFlow(t *testing.T) {
 	if itemsByName(t, s.branchID)["tea"].Price != 7400 {
 		t.Fatal("the preview changed a price")
 	}
-	m, err = a.UndoImageImport(ctx, s.branchID, m.ID, s.staff)
+	m, err = a.UndoImageImport(ctx, app.StoreImports(s.branchID), m.ID, s.staff)
 	noErr(t, err)
 	items = itemsByName(t, s.branchID)
 	if _, ok := items["牛肉面"]; ok || items["tea"].Price != 6900 || items["tea"].Code != "" || m.Status != "undone" ||
@@ -229,7 +229,7 @@ func TestImageImportFlow(t *testing.T) {
 	if len(menu.Categories) != 1 {
 		t.Fatalf("the new category should be gone: %d categories", len(menu.Categories))
 	}
-	_, err = a.UndoImageImport(ctx, s.branchID, m.ID, s.staff)
+	_, err = a.UndoImageImport(ctx, app.StoreImports(s.branchID), m.ID, s.staff)
 	wantCode(t, err, "INVALID_STATE")
 }
 
@@ -245,7 +245,7 @@ func TestImageImportCatalogueChanged(t *testing.T) {
 		t.Fatalf("rows: %+v", m.Rows)
 	}
 	setPrice(t, s.water, 3500)
-	got, err := a.ApplyImageImport(ctx, s.branchID, m.ID, false, s.staff)
+	got, err := a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m.ID, false, s.staff)
 	wantCode(t, err, "CATALOG_CHANGED")
 	if _, ok := itemsByName(t, s.branchID)["juice"]; ok {
 		t.Fatal("written although the goods changed")
@@ -261,14 +261,14 @@ func TestImageImportCatalogueChanged(t *testing.T) {
 		t.Fatalf("water should be marked: %+v", r)
 	}
 	// Seen now: the second confirmation goes through, water keeps the store's price.
-	m, err = a.ApplyImageImport(ctx, s.branchID, m.ID, true, s.staff)
+	m, err = a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m.ID, true, s.staff)
 	noErr(t, err)
 	items := itemsByName(t, s.branchID)
 	if items["juice"].Price != 5500 || !items["juice"].Published || items["water"].Price != 3500 {
 		t.Fatalf("after the import: %+v", items["juice"])
 	}
 	// Published by the import and untouched: taking it back removes it.
-	res, err := a.UndoImagePreview(ctx, s.branchID, m.ID)
+	res, err := a.UndoImagePreview(ctx, app.StoreImports(s.branchID), m.ID)
 	noErr(t, err)
 	if res.Removed != 1 {
 		t.Fatalf("undo preview: %+v", res)
@@ -282,10 +282,10 @@ func TestImageImportUndoKeepsTouched(t *testing.T) {
 	useReader(t, &fakeReader{pages: map[string]*app.MenuReadResult{"p.jpg": {
 		Items: []app.ReadItem{ri("", "C", "tea", "74"), ri("", "C", "water", "32"), ri("", "新", "juice", "55"), ri("", "新", "soda", "40")}}}})
 	m := readPictures(t, s.branchID, "p.jpg")
-	m, err := a.SaveImportRows(ctx, s.branchID, m.ID, app.RowsPatch{Edit: []app.RowEdit{
+	m, err := a.SaveImportRows(ctx, app.StoreImports(s.branchID), m.ID, app.RowsPatch{Edit: []app.RowEdit{
 		{ID: rowByName(t, m, "tea").ID, Decision: str("update")}, {ID: rowByName(t, m, "water").ID, Decision: str("update")}}})
 	noErr(t, err)
-	m, err = a.ApplyImageImport(ctx, s.branchID, m.ID, false, s.staff)
+	m, err = a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m.ID, false, s.staff)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE menu_imports SET applied_at = applied_at - interval '1 hour' WHERE id=$1`, m.ID)
 	noErr(t, err)
@@ -295,7 +295,7 @@ func TestImageImportUndoKeepsTouched(t *testing.T) {
 	yes := true
 	noErr(t, a.PatchItem(ctx, s.branchID, itemsByName(t, s.branchID)["juice"].ID, app.ItemPatch{Published: &yes}, app.Actor{Type: "system"}))
 	setPrice(t, s.tea, 8000)
-	m, err = a.UndoImageImport(ctx, s.branchID, m.ID, s.staff)
+	m, err = a.UndoImageImport(ctx, app.StoreImports(s.branchID), m.ID, s.staff)
 	noErr(t, err)
 	r := m.UndoResult
 	if r.Removed != 1 || r.KeptItems != 1 || r.PricesRestored != 1 || r.PricesKept != 1 || r.CategoriesRemove != 0 || len(r.Kept) != 2 {
@@ -307,11 +307,11 @@ func TestImageImportUndoKeepsTouched(t *testing.T) {
 	}
 	// Past a week it cannot be taken back.
 	m2 := readPictures(t, s.branchID, "p.jpg")
-	m2, err = a.ApplyImageImport(ctx, s.branchID, m2.ID, false, s.staff)
+	m2, err = a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m2.ID, false, s.staff)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE menu_imports SET applied_at = now() - interval '8 days' WHERE id=$1`, m2.ID)
 	noErr(t, err)
-	_, err = a.UndoImageImport(ctx, s.branchID, m2.ID, s.staff)
+	_, err = a.UndoImageImport(ctx, app.StoreImports(s.branchID), m2.ID, s.staff)
 	wantCode(t, err, "UNDO_EXPIRED")
 }
 
@@ -349,9 +349,9 @@ func TestImageImportFailuresAndLimits(t *testing.T) {
 			down = g.ID
 		}
 	}
-	noErr(t, a.RetryImportImage(ctx, s.branchID, m.ID, down))
+	noErr(t, a.RetryImportImage(ctx, app.StoreImports(s.branchID), m.ID, down))
 	runReads(t, m.ID)
-	m, err := a.GetImageImport(ctx, s.branchID, m.ID)
+	m, err := a.GetImageImport(ctx, app.StoreImports(s.branchID), m.ID)
 	noErr(t, err)
 	if len(m.Rows) != 3 {
 		t.Fatalf("after the retry: %+v", m.Rows)
@@ -363,63 +363,63 @@ func TestImageImportFailuresAndLimits(t *testing.T) {
 			two = g.ID
 		}
 	}
-	noErr(t, a.RemoveImportImage(ctx, s.branchID, m.ID, two))
-	m, err = a.GetImageImport(ctx, s.branchID, m.ID)
+	noErr(t, a.RemoveImportImage(ctx, app.StoreImports(s.branchID), m.ID, two))
+	m, err = a.GetImageImport(ctx, app.StoreImports(s.branchID), m.ID)
 	noErr(t, err)
 	if len(m.Rows) != 2 || len(rowByName(t, m, "juice").Images) != 1 {
 		t.Fatalf("after removing a picture: %+v", m.Rows)
 	}
 	// The same picture again within a day is not read again and does not count.
 	before := f.reads
-	id2, err := a.CreateImageImport(ctx, s.branchID, s.staff)
+	id2, err := a.CreateImageImport(ctx, app.StoreImports(s.branchID), s.staff)
 	noErr(t, err)
 	var content []byte
 	noErr(t, a.DB.QueryRow(ctx, `SELECT content FROM menu_import_images WHERE import_id=$1 AND filename='busy.jpg'`, m.ID).Scan(&content))
-	img, err := a.AddImportImage(ctx, s.branchID, id2, "again.jpg", content)
+	img, err := a.AddImportImage(ctx, app.StoreImports(s.branchID), id2, "again.jpg", content)
 	noErr(t, err)
 	runReads(t, id2)
 	if !img.Cached || f.reads != before {
 		t.Fatalf("the same picture was read again: cached=%v reads %d -> %d", img.Cached, before, f.reads)
 	}
-	m2, err := a.GetImageImport(ctx, s.branchID, id2)
+	m2, err := a.GetImageImport(ctx, app.StoreImports(s.branchID), id2)
 	noErr(t, err)
 	if len(m2.Rows) != 1 || m2.Rows[0].Name != "juice" {
 		t.Fatalf("rows of the cached picture: %+v", m2.Rows)
 	}
 	// Not a picture, too large, and a picture of another store's import.
-	_, err = a.AddImportImage(ctx, s.branchID, id2, "x.jpg", []byte("hello"))
+	_, err = a.AddImportImage(ctx, app.StoreImports(s.branchID), id2, "x.jpg", []byte("hello"))
 	wantCode(t, err, "VALIDATION")
 	other := newStore(t, false)
-	_, err = a.AddImportImage(ctx, other.branchID, id2, "x.jpg", picture(t, 77))
+	_, err = a.AddImportImage(ctx, app.StoreImports(other.branchID), id2, "x.jpg", picture(t, 77))
 	wantCode(t, err, "NOT_FOUND")
-	_, err = a.GetImageImport(ctx, other.branchID, id2)
+	_, err = a.GetImageImport(ctx, app.StoreImports(other.branchID), id2)
 	wantCode(t, err, "NOT_FOUND")
 	// 20 pictures an import.
-	id3, err := a.CreateImageImport(ctx, other.branchID, other.staff)
+	id3, err := a.CreateImageImport(ctx, app.StoreImports(other.branchID), other.staff)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `INSERT INTO menu_import_images (import_id, branch_id, seq, filename, media_type, sha256, cached)
 		SELECT $1, $2, n, 'f', 'image/jpeg', 'x' || n, true FROM generate_series(1, 20) n`, id3, other.branchID)
 	noErr(t, err)
-	_, err = a.AddImportImage(ctx, other.branchID, id3, "x.jpg", picture(t, 78))
+	_, err = a.AddImportImage(ctx, app.StoreImports(other.branchID), id3, "x.jpg", picture(t, 78))
 	wantCode(t, err, "TOO_MANY_IMAGES")
 	// 60 pictures a store a day.
-	id4, err := a.CreateImageImport(ctx, other.branchID, other.staff)
+	id4, err := a.CreateImageImport(ctx, app.StoreImports(other.branchID), other.staff)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `INSERT INTO menu_import_images (import_id, branch_id, seq, filename, media_type, sha256)
 		SELECT $1, $2, 100 + n, 'f', 'image/jpeg', 'y' || n FROM generate_series(1, 60) n`, id3, other.branchID)
 	noErr(t, err)
-	_, err = a.AddImportImage(ctx, other.branchID, id4, "x.jpg", picture(t, 79))
+	_, err = a.AddImportImage(ctx, app.StoreImports(other.branchID), id4, "x.jpg", picture(t, 79))
 	wantCode(t, err, "VISION_LIMIT")
-	st, err := a.ImageImportStatus(ctx, other.branchID)
+	st, err := a.ImageImportStatus(ctx, app.StoreImports(other.branchID))
 	noErr(t, err)
 	if !st.Enabled || st.Used != 60 || st.Limit != 60 {
 		t.Fatalf("status: %+v", st)
 	}
 	// Given up: nothing more can be added and the pictures are gone.
-	noErr(t, a.CancelImageImport(ctx, s.branchID, m.ID))
-	_, err = a.AddImportImage(ctx, s.branchID, m.ID, "x.jpg", picture(t, 80))
+	noErr(t, a.CancelImageImport(ctx, app.StoreImports(s.branchID), m.ID))
+	_, err = a.AddImportImage(ctx, app.StoreImports(s.branchID), m.ID, "x.jpg", picture(t, 80))
 	wantCode(t, err, "INVALID_STATE")
-	_, _, err = a.ImportImageContent(ctx, s.branchID, m.ID, down)
+	_, _, err = a.ImportImageContent(ctx, app.StoreImports(s.branchID), m.ID, down)
 	wantCode(t, err, "NOT_FOUND")
 	// The spreadsheet import does not see picture imports.
 	_, err = a.GetMenuImport(ctx, s.branchID, m.ID)
@@ -433,7 +433,7 @@ func TestImageImportEditRows(t *testing.T) {
 	useReader(t, &fakeReader{pages: map[string]*app.MenuReadResult{"p.jpg": {
 		Items: []app.ReadItem{noodle, ri("", "面", "时价鱼", "时价"), ri("", "面", "汤", "20")}}}})
 	m := readPictures(t, s.branchID, "p.jpg")
-	m, err := a.SaveImportRows(ctx, s.branchID, m.ID, app.RowsPatch{
+	m, err := a.SaveImportRows(ctx, app.StoreImports(s.branchID), m.ID, app.RowsPatch{
 		Edit:   []app.RowEdit{{ID: rowByName(t, m, "时价鱼").ID, PriceText: str("1,280"), Name: str("清蒸鱼")}},
 		Add:    []app.RowEdit{{Name: str("白饭"), Category: str("面"), PriceText: str("15"), Code: str("r1")}},
 		Split:  []int{rowByName(t, m, "牛肉面").ID},
@@ -453,7 +453,7 @@ func TestImageImportEditRows(t *testing.T) {
 	if *small.Price != 18000 || *big.Price != 24000 || small.Code != "N1" || big.Code != "" || len(big.Variants) != 0 {
 		t.Fatalf("split: %+v / %+v", small, big)
 	}
-	m, err = a.ApplyImageImport(ctx, s.branchID, m.ID, false, s.staff)
+	m, err = a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m.ID, false, s.staff)
 	noErr(t, err)
 	items := itemsByName(t, s.branchID)
 	if m.CreatedCount != 4 || items["牛肉面（大份）"].Price != 24000 || len(items["牛肉面（大份）"].Groups) != 0 || items["白饭"].Code != "R1" {
@@ -471,9 +471,9 @@ func TestAdminImageImport(t *testing.T) {
 	noErr(t, err)
 	_, err = a.AdminImportActor(ctx, admin, 1<<40)
 	wantCode(t, err, "NOT_FOUND")
-	id, err := a.CreateImageImport(ctx, s.branchID, act)
+	id, err := a.CreateImageImport(ctx, app.StoreImports(s.branchID), act)
 	noErr(t, err)
-	_, err = a.AddImportImage(ctx, s.branchID, id, "p.jpg", picture(t, 90))
+	_, err = a.AddImportImage(ctx, app.StoreImports(s.branchID), id, "p.jpg", picture(t, 90))
 	noErr(t, err)
 	runReads(t, id)
 	before := auditCount(t, "menu.image_import")
@@ -511,7 +511,7 @@ func TestPricingSampleS21_ImageImport(t *testing.T) {
 		"second.jpg": {Items: []app.ReadItem{ri("N1", "面", "牛肉面", "190")}}, // the price went up
 	}})
 	m := readPictures(t, s.branchID, "first.jpg")
-	m, err := a.ApplyImageImport(ctx, s.branchID, m.ID, true, s.staff)
+	m, err := a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m.ID, true, s.staff)
 	noErr(t, err)
 	it := itemsByName(t, s.branchID)["牛肉面"]
 	if it.Price != 18000 || !it.Published || it.Groups[0].Options[1].Name != "大份" || it.Groups[0].Options[1].PriceDelta != 6000 {
@@ -545,9 +545,9 @@ func TestPricingSampleS21_ImageImport(t *testing.T) {
 	if r.Status != "price" || r.Match.Price != 18000 || *r.Price != 19000 || r.Decision != "skip" {
 		t.Fatalf("second import: %+v", r)
 	}
-	m2, err = a.SaveImportRows(ctx, s.branchID, m2.ID, app.RowsPatch{Edit: []app.RowEdit{{ID: r.ID, Decision: str("update")}}})
+	m2, err = a.SaveImportRows(ctx, app.StoreImports(s.branchID), m2.ID, app.RowsPatch{Edit: []app.RowEdit{{ID: r.ID, Decision: str("update")}}})
 	noErr(t, err)
-	m2, err = a.ApplyImageImport(ctx, s.branchID, m2.ID, false, s.staff)
+	m2, err = a.ApplyImageImport(ctx, app.StoreImports(s.branchID), m2.ID, false, s.staff)
 	noErr(t, err)
 	o2 := order(1)
 	checked(t, "one 大份 after the price change", o2.ID)
@@ -562,7 +562,7 @@ func TestPricingSampleS21_ImageImport(t *testing.T) {
 	}
 
 	// The price change is taken back: 180.00 again; both orders stay as placed.
-	_, err = a.UndoImageImport(ctx, s.branchID, m2.ID, s.staff)
+	_, err = a.UndoImageImport(ctx, app.StoreImports(s.branchID), m2.ID, s.staff)
 	noErr(t, err)
 	o3 := order(1)
 	checked(t, "one 大份 after the undo", o3.ID)
@@ -577,7 +577,7 @@ func TestPricingSampleS21_ImageImport(t *testing.T) {
 		t.Fatalf("the second order moved: %+v", again.Totals)
 	}
 	// The first import cannot take the item away any more: it was sold.
-	res, err := a.UndoImagePreview(ctx, s.branchID, m.ID)
+	res, err := a.UndoImagePreview(ctx, app.StoreImports(s.branchID), m.ID)
 	noErr(t, err)
 	if res.Removed != 0 || res.KeptItems != 1 {
 		t.Fatalf("a sold item must stay: %+v", res)

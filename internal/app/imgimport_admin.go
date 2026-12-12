@@ -25,7 +25,7 @@ func (a *App) AdminApplyImageImport(ctx context.Context, actor AdminActor, branc
 	if err != nil {
 		return nil, err
 	}
-	m, err := a.ApplyImageImport(ctx, branchID, id, publish, act)
+	m, err := a.ApplyImageImport(ctx, StoreImports(branchID), id, publish, act)
 	if err != nil {
 		return m, err
 	}
@@ -38,7 +38,7 @@ func (a *App) AdminUndoImageImport(ctx context.Context, actor AdminActor, branch
 	if err != nil {
 		return nil, err
 	}
-	m, err := a.UndoImageImport(ctx, branchID, id, act)
+	m, err := a.UndoImageImport(ctx, StoreImports(branchID), id, act)
 	if err != nil {
 		return nil, err
 	}

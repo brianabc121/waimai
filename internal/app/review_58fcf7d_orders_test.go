@@ -636,20 +636,20 @@ func TestReviewVisionLimitCountsRetries(t *testing.T) {
 	s := newStore(t, false)
 	ctx, a := context.Background(), testApp
 	useReader(t, &fakeReader{pages: map[string]*app.MenuReadResult{}})
-	id, err := a.CreateImageImport(ctx, s.branchID, s.staff)
+	id, err := a.CreateImageImport(ctx, app.StoreImports(s.branchID), s.staff)
 	noErr(t, err)
 	// 59 pictures today, one of them read three times: 61 readings of 60
 	_, err = a.DB.Exec(ctx, `INSERT INTO menu_import_images (import_id, branch_id, seq, filename, media_type, sha256, status, attempts)
 		SELECT $1, $2, n, 'f', 'image/jpeg', 'r' || n, 'done', CASE WHEN n = 1 THEN 3 ELSE 1 END FROM generate_series(1, 59) n`, id, s.branchID)
 	noErr(t, err)
-	st, err := a.ImageImportStatus(ctx, s.branchID)
+	st, err := a.ImageImportStatus(ctx, app.StoreImports(s.branchID))
 	noErr(t, err)
 	if st.Used != 61 {
 		t.Fatalf("used: %d", st.Used)
 	}
-	id2, err := a.CreateImageImport(ctx, s.branchID, s.staff)
+	id2, err := a.CreateImageImport(ctx, app.StoreImports(s.branchID), s.staff)
 	noErr(t, err)
-	_, err = a.AddImportImage(ctx, s.branchID, id2, "x.jpg", picture(t, 91))
+	_, err = a.AddImportImage(ctx, app.StoreImports(s.branchID), id2, "x.jpg", picture(t, 91))
 	wantCode(t, err, "VISION_LIMIT")
 }
 

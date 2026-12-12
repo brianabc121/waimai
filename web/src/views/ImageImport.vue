@@ -3,7 +3,8 @@
 // (docs/MENU_IMAGE_IMPORT_DESIGN.md): upload the pictures, wait while they
 // are read, go through the rows next to the picture, confirm. Nothing is
 // written to the store before the confirmation. The store's back office and
-// the platform use it with their own API base.
+// the platform use it with their own API base; the head office (hq) for its
+// goods, which reach the stores when it hands them down (§24.9).
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, blob, get, post, put, del, upload } from '../api'
 import { hqErr } from '../hqMenu'
@@ -11,7 +12,7 @@ import { money, t } from '../i18n'
 import '../bulkImport'
 import { shrinkPicture, type ImgImport, type ImgPic, type ImgRow, type UndoResult } from '../bulkImport'
 
-const props = defineProps<{ base: string; cur: string; id: number; cats: string[] }>()
+const props = defineProps<{ base: string; cur: string; id: number; cats: string[]; hq?: boolean }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 
 const data = ref<ImgImport | null>(null)
@@ -239,12 +240,18 @@ async function doUndo() {
   busy.value = false
 }
 async function giveUp() {
-  if (data.value?.images.length && !confirm(t('bi.cancel_q'))) return
+  if (data.value?.images.length && !confirm(tx('bi.cancel_q'))) return
   try { await post(`${path.value}/cancel`) } catch { /* nothing to give up */ }
   emit('changed')
   emit('close')
 }
-const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.blockers.map(x => t('bi.b.' + x))].join('；')
+// the head office's words where the store's say "store"
+const hqWords: Record<string, string> = { 'bi.in_store': 'ls.bi.in_hq', 'bi.cmp_store': 'ls.bi.cmp_hq', 'bi.on_sale': 'ls.bi.handed',
+  'bi.draft': 'ls.bi.not_handed', 'bi.moved': 'ls.bi.moved', 'bi.cmp_title': 'ls.bi.cmp_title', 'bi.o.update': 'ls.bi.o.update',
+  'bi.o.create': 'ls.bi.o.create', 'bi.o.skip': 'ls.bi.o.skip', 'bi.r.code_conflict': 'ls.bi.r.code_conflict',
+  'bi.b.code_taken': 'ls.bi.b.code_taken', 'bi.code_used': 'ls.bi.code_used', 'bi.cancel_q': 'ls.bi.cancel_q' }
+const tx = (key: string, vars?: Record<string, string | number>) => t(props.hq && hqWords[key] ? hqWords[key] : key, vars)
+const reasonText = (r: ImgRow) => [...r.reasons.map(x => tx('bi.r.' + x)), ...r.blockers.map(x => tx('bi.b.' + x))].join('；')
 </script>
 
 <template>
@@ -271,6 +278,7 @@ const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.b
         <div v-if="data.status === 'applied'" class="banner ok bi-done" data-testid="bi-done">
           <b>{{ t('bi.done') }}</b>
           <span>{{ t('bi.done_counts', { c: data.created_count, u: data.updated_count }) }}</span>
+          <span v-if="hq" data-testid="bi-hq-done"> {{ t('ls.bi.done_hint') }}</span>
         </div>
         <div v-else-if="data.status === 'undone'" class="banner info" data-testid="bi-undone">
           <b>{{ t('bi.undone') }}</b>
@@ -339,7 +347,7 @@ const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.b
 
       <!-- step 2: the rows next to the picture -->
       <template v-else-if="data">
-        <div v-if="moved" class="banner warn" data-testid="bi-moved">{{ t('bi.moved') }}</div>
+        <div v-if="moved" class="banner warn" data-testid="bi-moved">{{ tx('bi.moved') }}</div>
         <div v-if="data.reading" class="banner info">{{ t('bi.reading', { done, total: data.images.length }) }}</div>
         <div class="bi-rev">
           <aside class="bi-view" :class="{ open: showPic }">
@@ -399,7 +407,7 @@ const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.b
                         <input :value="r.price != null ? (r.price / 100) : r.price_text" inputmode="decimal" :placeholder="t('price')" :class="{ err: r.reasons.includes('price_missing'), unsure: r.unsure.includes('price') || r.price_unchecked }" data-f="price" @change="edit(r, { price_text: val($event) })" />
                         <button class="link small" @click.stop="openSizes(r)">{{ t('bi.sizes_add') }}</button>
                       </template>
-                      <small v-if="r.match && r.status !== 'fix'" class="was" :class="{ diff: basePrice(r) !== r.match.price }">{{ t('bi.in_store') }} {{ money(r.match.price, cur) }}</small>
+                      <small v-if="r.match && r.status !== 'fix'" class="was" :class="{ diff: basePrice(r) !== r.match.price }">{{ tx('bi.in_store') }} {{ money(r.match.price, cur) }}</small>
                     </span>
                     <span class="dc">
                       <span v-if="r.status === 'fix'" class="why" data-testid="bi-why">{{ reasonText(r) }}</span>
@@ -446,14 +454,14 @@ const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.b
     <!-- the row against the store's item -->
     <div v-if="cmp.row && cmp.row.match" class="sheet-mask" @click.self="cmp.row = null">
       <div class="sheet center bi-dlg" data-testid="bi-cmp">
-        <div class="sheet-head"><h2>{{ t('bi.cmp_title') }}</h2></div>
+        <div class="sheet-head"><h2>{{ tx('bi.cmp_title') }}</h2></div>
         <div class="sheet-body">
           <div class="bi-cmp">
             <div class="box"><h3>{{ t('bi.cmp_pic') }}</h3><div class="n">{{ cmp.row.name }}</div>
               <div>{{ t('bi.c.code') }}：{{ cmp.row.code || '—' }}</div><div>{{ t('category') }}：{{ cmp.row.category }}</div>
               <div class="ox-money">{{ basePrice(cmp.row) != null ? money(basePrice(cmp.row)!, cur) : '—' }}</div></div>
             <div class="vs">{{ cmp.row.match.by === 'name' ? '=' : '≈' }}</div>
-            <div class="box"><h3>{{ t('bi.cmp_store') }}<span class="bi-tag" :class="cmp.row.match.published ? 'new' : 'same'">{{ t(cmp.row.match.published ? 'bi.on_sale' : 'bi.draft') }}</span></h3><div class="n">{{ cmp.row.match.name }}</div>
+            <div class="box"><h3>{{ tx('bi.cmp_store') }}<span class="bi-tag" :class="cmp.row.match.published ? 'new' : 'same'">{{ tx(cmp.row.match.published ? 'bi.on_sale' : 'bi.draft') }}</span></h3><div class="n">{{ cmp.row.match.name }}</div>
               <div>{{ t('bi.c.code') }}：{{ cmp.row.match.code || '—' }}</div><div>{{ t('category') }}：{{ cmp.row.match.category }}</div>
               <div class="ox-money">{{ money(cmp.row.match.price, cur) }}</div></div>
           </div>
@@ -461,14 +469,14 @@ const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.b
             <label v-for="d in options(cmp.row)" :key="d" class="opt" :class="{ on: cmp.decision === d }" :data-opt="d">
               <input v-model="cmp.decision" type="radio" :value="d" />
               <span><b>{{ decisionText(cmp.row, d) }}</b>
-                <small v-if="d === 'update'">{{ basePrice(cmp.row) !== cmp.row.match.price ? t('bi.o.update', { from: money(cmp.row.match.price, cur), to: basePrice(cmp.row) != null ? money(basePrice(cmp.row)!, cur) : '' }) : t('bi.o.same') }}</small>
-                <small v-else-if="d === 'create'">{{ t('bi.o.create') }}</small>
-                <small v-else>{{ t('bi.o.skip') }}</small></span>
+                <small v-if="d === 'update'">{{ basePrice(cmp.row) !== cmp.row.match.price ? tx('bi.o.update', { from: money(cmp.row.match.price, cur), to: basePrice(cmp.row) != null ? money(basePrice(cmp.row)!, cur) : '' }) : t('bi.o.same') }}</small>
+                <small v-else-if="d === 'create'">{{ tx('bi.o.create') }}</small>
+                <small v-else>{{ tx('bi.o.skip') }}</small></span>
             </label>
           </div>
           <label v-if="cmp.decision === 'update' && cmp.row.match.code_differs && cmp.row.match.code_free" class="row" style="margin-top:10px">
             <input v-model="cmp.setCode" type="checkbox" data-testid="bi-set-code" /> {{ t('bi.set_code', { code: cmp.row.code }) }}</label>
-          <p v-else-if="cmp.row.match.code_differs && !cmp.row.match.code_free" class="muted small">{{ t('bi.code_used', { code: cmp.row.code }) }}</p>
+          <p v-else-if="cmp.row.match.code_differs && !cmp.row.match.code_free" class="muted small">{{ tx('bi.code_used', { code: cmp.row.code }) }}</p>
         </div>
         <div class="sheet-foot row"><button class="btn grow" @click="cmp.row = null">{{ t('cancel') }}</button>
           <button class="btn primary grow" :disabled="!cmp.decision" data-testid="bi-cmp-ok" @click="saveCompare">{{ t('bi.ok') }}</button></div>
@@ -493,8 +501,11 @@ const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.b
             <b>{{ t('bi.code_changes') }}</b>
             <div v-for="r in codeChanges" :key="r.id"><span>{{ r.match!.name }}</span><span class="muted strike">{{ r.match!.code || '—' }}</span><span class="ox-code">{{ r.code }}</span></div>
           </div>
-          <label class="row" style="margin-top:12px"><input v-model="publish" type="checkbox" data-testid="bi-publish" /> {{ t('bi.publish') }}</label>
-          <p class="muted small">{{ t(publish ? 'bi.publish_on' : 'bi.publish_off') }}</p>
+          <p v-if="hq" class="muted small" style="margin-top:12px" data-testid="bi-hq-note">{{ t('ls.bi.no_publish') }}</p>
+          <template v-else>
+            <label class="row" style="margin-top:12px"><input v-model="publish" type="checkbox" data-testid="bi-publish" /> {{ t('bi.publish') }}</label>
+            <p class="muted small">{{ t(publish ? 'bi.publish_on' : 'bi.publish_off') }}</p>
+          </template>
           <p class="bi-note">{{ t('bi.confirm_note') }}</p>
         </div>
         <div class="sheet-foot row"><button class="btn grow" @click="confirming = false">{{ t('bi.back_review') }}</button>
@@ -510,6 +521,7 @@ const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.b
           <p>{{ t('bi.undo_will', { r: undo.res.removed, p: undo.res.prices_restored }) }}</p>
           <p v-if="undo.res.kept_items + undo.res.prices_kept > 0" class="bi-note">{{ t('bi.undo_keep', { n: undo.res.kept_items + undo.res.prices_kept }) }}{{ undo.res.kept.join('、') }}</p>
           <p class="muted small">{{ t('bi.undo_orders') }}</p>
+          <p v-if="hq" class="muted small">{{ t('ls.bi.undo_note') }}</p>
         </div>
         <div class="sheet-foot row"><button class="btn grow" @click="undo.open = false">{{ t('cancel') }}</button>
           <button class="btn primary grow" :disabled="busy" data-testid="bi-undo-ok" @click="doUndo">{{ t('bi.undo') }}</button></div>

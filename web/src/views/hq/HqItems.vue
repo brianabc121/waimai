@@ -13,7 +13,7 @@ import { hqErr } from '../../hqMenu'
 import { itemRule, pctText, type HQCategory, type HQItem, type HQItemsView } from '../../hqItems'
 import { mark, markColor } from '../../hq'
 import HqPublishDrawer from './HqPublishDrawer.vue'
-import MenuImportDialog from '../MenuImportDialog.vue'
+import BulkImport from '../BulkImport.vue'
 
 const hq = computed(() => currentHQ()!)
 const route = useRoute(), router = useRouter()
@@ -100,8 +100,8 @@ async function setLocal(on: boolean) {
 }
 const open = (it: HQItem | null) => router.push(it ? `/hq/items/${it.id}` : { path: '/hq/items/new', query: cat.value ? { cat: cat.value } : {} })
 const otherCur = computed(() => (data.value?.stores ?? []).filter(s => s.currency !== cur.value))
-// the head office's goods by Excel (§7.1): the store's import dialog with the head office's base
-const excel = ref(false)
+// the head office's goods by Excel and from pictures (§7.1, §24.9): the store's bulk import panel with the head office's base
+const bulk = ref(false)
 </script>
 
 <template>
@@ -110,7 +110,7 @@ const excel = ref(false)
     <div class="ox-head">
       <div><h1>{{ t('ls.i.title') }}</h1><p class="ox-sub">{{ t('ls.i.sub', { n: data?.items.length ?? 0 }) }}</p></div>
       <div v-if="may" class="ox-acts">
-        <button class="btn" data-testid="hq-excel" @click="excel = true">⤓ {{ t('ls.xi.btn') }}</button>
+        <button class="btn" data-testid="hq-import" @click="bulk = true">⤓ {{ t('ls.bi.btn') }}</button>
         <button class="btn" data-testid="hq-cat-new" @click="newCat">{{ t('ls.i.new_cat') }}</button>
         <button class="btn" data-testid="hq-item-new" :disabled="!data?.categories.length" :title="data && !data.categories.length ? t('ls.ie.e.cat') : ''" @click="open(null)">+ {{ t('ls.i.new') }}</button>
         <button class="btn primary" data-testid="hq-publish" :disabled="!data?.items.length" @click="publishing = picked.size ? [...picked] : []">
@@ -206,7 +206,12 @@ const excel = ref(false)
     </section>
 
     <HqPublishDrawer v-if="publishing" :mid="hq.merchant_id" :item-ids="publishing" :view="data" @close="publishing = null" @done="published" />
-    <MenuImportDialog v-if="excel" hq :base="base" :cur="cur" :title="t('ls.xi.title')" @imported="load" @close="excel = false; load()" />
+    <div v-if="bulk" class="sheet-mask" @click.self="bulk = false; load()">
+      <div class="sheet center warm" style="max-width:980px;width:100%" data-testid="hq-bulk">
+        <div class="sheet-head row"><h2 class="grow">{{ t('ls.bi.title') }}</h2><button class="btn small" data-testid="hq-bulk-close" @click="bulk = false; load()">×</button></div>
+        <div class="sheet-body"><BulkImport hq :base="base" :cur="cur" :cats="(data?.categories ?? []).map(c => c.name)" :can-edit="may" @changed="load" /></div>
+      </div>
+    </div>
   </div>
   </div>
 </template>

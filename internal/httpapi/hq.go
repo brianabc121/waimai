@@ -58,6 +58,8 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.POST("/hq/:mid/menu-imports", s.withHQ(app.PermHQItems, s.hqUploadMenuImport))
 	auth.GET("/hq/:mid/menu-imports/:id", s.withHQ(app.PermHQItems, s.hqGetMenuImport))
 	auth.POST("/hq/:mid/menu-imports/:id/apply", s.withHQ(app.PermHQItems, s.hqApplyMenuImport))
+	// and from pictures of a price list (§24.9): the store's picture import with the head office's goods
+	s.hqImageImportRoutes(auth)
 	auth.POST("/hq/:mid/publish/preview", s.withHQ(app.PermHQItems, s.hqPublishPreview))
 	auth.POST("/hq/:mid/publish", s.withHQ(app.PermHQItems, s.hqPublish))
 	auth.GET("/hq/:mid/publishes", s.withHQ(app.PermHQItems, s.hqPublishes))
@@ -83,37 +85,45 @@ const hqBoss = "boss"
 // sign-in does not reach the head office; the platform reads only.
 func (s *Server) withHQ(perm string, h func(*gin.Context, *app.HQScope)) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		mid, ok := idParam(c, "mid")
-		if !ok {
-			return
+		if sc, ok := s.hqScopeOf(c, perm); ok {
+			h(c, sc)
 		}
-		u := currentUser(c)
-		sc, err := s.App.HQScopeFor(c, u, mid)
-		if err != nil {
-			fail(c, err)
-			return
-		}
-		if sc.ReadOnly && c.Request.Method != http.MethodGet {
-			fail(c, app.Err(http.StatusForbidden, "READ_ONLY", "the platform view of a head office is read-only"))
-			return
-		}
-		if !sc.ReadOnly && u.Entry == app.EntryWork {
-			fail(c, app.Err(http.StatusForbidden, "WORK_SESSION", "sign in to the back office for this"))
-			return
-		}
-		switch {
-		case perm == "":
-		case perm == hqBoss:
-			if sc.Role != app.HQBoss {
-				fail(c, app.Err(http.StatusForbidden, "BOSS_ONLY", "only the boss can do this"))
-				return
-			}
-		case !sc.Can(perm):
-			fail(c, app.Err(http.StatusForbidden, "FORBIDDEN", "your head office role cannot do this"))
-			return
-		}
-		h(c, sc)
 	}
+}
+
+// hqScopeOf is withHQ's check, for a handler the stores share (the picture
+// import); on false the reply is sent.
+func (s *Server) hqScopeOf(c *gin.Context, perm string) (*app.HQScope, bool) {
+	mid, ok := idParam(c, "mid")
+	if !ok {
+		return nil, false
+	}
+	u := currentUser(c)
+	sc, err := s.App.HQScopeFor(c, u, mid)
+	if err != nil {
+		fail(c, err)
+		return nil, false
+	}
+	if sc.ReadOnly && c.Request.Method != http.MethodGet {
+		fail(c, app.Err(http.StatusForbidden, "READ_ONLY", "the platform view of a head office is read-only"))
+		return nil, false
+	}
+	if !sc.ReadOnly && u.Entry == app.EntryWork {
+		fail(c, app.Err(http.StatusForbidden, "WORK_SESSION", "sign in to the back office for this"))
+		return nil, false
+	}
+	switch {
+	case perm == "":
+	case perm == hqBoss:
+		if sc.Role != app.HQBoss {
+			fail(c, app.Err(http.StatusForbidden, "BOSS_ONLY", "only the boss can do this"))
+			return nil, false
+		}
+	case !sc.Can(perm):
+		fail(c, app.Err(http.StatusForbidden, "FORBIDDEN", "your head office role cannot do this"))
+		return nil, false
+	}
+	return sc, true
 }
 
 func (s *Server) hqOverview(c *gin.Context, sc *app.HQScope) {
