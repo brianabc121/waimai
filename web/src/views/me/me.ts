@@ -9,6 +9,7 @@ import { couponTitle } from '../../coupons'
 import { HOME_DIAL, splitPhone } from '../../dial'
 import './messageStrings'
 import type { Promotion } from '../../types'
+import type { ChainRef } from '../../mallBrand'
 
 export interface Wallet { currency: string; balance: number; bonus: number }
 export interface Profile {
@@ -22,7 +23,8 @@ export interface Profile {
   inbox_unread: number
 }
 export interface StoreRef { slug: string; name: string; name_en: string; logo_url: string }
-export interface MyStore extends StoreRef { phone: string; address: string; currency: string; favorite: boolean; last_order_at: string | null }
+export interface MyStore extends StoreRef { phone: string; address: string; currency: string; favorite: boolean; last_order_at: string | null
+  chain?: ChainRef }
 export interface StoreOffers { store: StoreRef; currency: string; promotions: Promotion[] }
 export interface MyReview {
   id: number; rating: number; taste: number; packaging: number; delivery: number | null; comment: string

@@ -181,7 +181,9 @@ async function toggleFavorite() {
   try {
     await setFavorite(props.slug, !favorite.value)
     favorite.value = !favorite.value
-    toast.value = t(favorite.value ? 'mf.fav_on' : 'mf.fav_off')
+    // an outlet keeps its head office brand, every outlet of it (§8.3)
+    const brand = store.value?.chain ? pick(store.value.chain.name, store.value.chain.name_en) : ''
+    toast.value = brand ? t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand }) : t(favorite.value ? 'mf.fav_on' : 'mf.fav_off')
     setTimeout(() => { toast.value = '' }, 2000)
   } catch { /* stays as it was */ }
 }

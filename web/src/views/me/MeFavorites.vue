@@ -9,18 +9,30 @@ import CustomerTabs from './CustomerTabs.vue'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import { describe, me, myStores, setFavorite, type MyStore } from './me'
+import '../../mallBrand' // its texts (ls.fv.*)
 
 const stores = ref<MyStore[] | null>(null)
 const error = ref('')
-const kept = computed(() => (stores.value ?? []).filter(s => s.favorite))
-const visited = computed(() => (stores.value ?? []).filter(s => !s.favorite))
+// a head office brand once: its outlets kept or ordered from go by the
+// brand, to its page (docs/CHAIN_DESIGN.md §8.3)
+const once = (list: MyStore[]) => list.filter((s, i) => !s.chain || list.findIndex(x => x.chain?.id === s.chain!.id) === i)
+const kept = computed(() => once((stores.value ?? []).filter(s => s.favorite)))
+const visited = computed(() => once((stores.value ?? []).filter(s => !s.favorite)))
+const title = (s: MyStore) => s.chain ? pick(s.chain.name, s.chain.name_en) : sn(s)
+const where = (s: MyStore) => s.chain ? `/mall/b/${s.chain.slug}` : storePath(s.slug)
+const sub = (s: MyStore) => s.chain ? t('ls.fv.outlets', { n: s.chain.outlets ?? 1 }) : s.address
 watch(() => me.profile?.id, async id => {
   if (!id) return
   try { stores.value = await myStores() } catch (e) { error.value = describe(e) }
 }, { immediate: true })
 
 async function toggle(s: MyStore) {
-  try { await setFavorite(s.slug, !s.favorite); s.favorite = !s.favorite; if (me.profile) me.profile.favorites += s.favorite ? 1 : -1 }
+  try {
+    await setFavorite(s.slug, !s.favorite)
+    const on = !s.favorite
+    for (const x of stores.value ?? []) if (x === s || (s.chain && x.chain?.id === s.chain.id)) x.favorite = on
+    if (me.profile) me.profile.favorites += on ? 1 : -1
+  }
   catch (e) { error.value = describe(e) }
 }
 </script>
@@ -33,10 +45,10 @@ async function toggle(s: MyStore) {
     <template v-else-if="stores">
       <div v-if="!kept.length" class="card empty" data-testid="fav-empty">{{ t(visited.length ? 'mf.none' : 'mf.no_store') }}</div>
       <div v-else class="card list">
-        <div v-for="s in kept" :key="s.slug" class="store" data-testid="fav-store">
-          <router-link :to="storePath(s.slug)" class="lnk">
-            <img v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ sn(s).slice(0, 1) }}</span>
-            <span class="grow"><b>{{ sn(s) }}</b><span class="small muted">{{ s.address }}</span></span>
+        <div v-for="s in kept" :key="s.slug" class="store" :data-chain="s.chain?.slug" data-testid="fav-store">
+          <router-link :to="where(s)" class="lnk">
+            <img v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ title(s).slice(0, 1) }}</span>
+            <span class="grow"><b>{{ title(s) }}</b><span class="small muted">{{ sub(s) }}</span></span>
           </router-link>
           <button class="pill" data-testid="fav-remove" @click="toggle(s)">{{ t('mf.unfav') }}</button>
         </div>
@@ -44,10 +56,10 @@ async function toggle(s: MyStore) {
       <template v-if="visited.length">
         <h3 class="me-sec">{{ t('mf.visited') }}</h3>
         <div class="card list">
-          <div v-for="s in visited" :key="s.slug" class="store" data-testid="visited-store">
-            <router-link :to="storePath(s.slug)" class="lnk">
-              <img v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ sn(s).slice(0, 1) }}</span>
-              <span class="grow"><b>{{ sn(s) }}</b><span class="small muted">{{ s.address }}</span></span>
+          <div v-for="s in visited" :key="s.slug" class="store" :data-chain="s.chain?.slug" data-testid="visited-store">
+            <router-link :to="where(s)" class="lnk">
+              <img v-if="s.logo_url" :src="s.logo_url" alt="" class="me-logo" /><span v-else class="me-logo">{{ title(s).slice(0, 1) }}</span>
+              <span class="grow"><b>{{ title(s) }}</b><span class="small muted">{{ sub(s) }}</span></span>
             </router-link>
             <button class="pill red" data-testid="fav-add" @click="toggle(s)">{{ t('mf.fav') }}</button>
           </div>

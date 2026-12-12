@@ -31,10 +31,12 @@ type Tab = 'stores' | 'items' | 'channels' | 'hours'
 const tab = ref<Tab>('stores')
 const group = ref(0)
 const channel = ref('')
+const brand = ref(0)
 const picked = ref<number[]>([])
 function togglePick(id: number) { picked.value = picked.value.includes(id) ? picked.value.filter(x => x !== id) : [...picked.value, id] }
 const query = computed(() => `from=${from.value}&to=${to.value}${group.value ? `&group=${group.value}` : ''}` +
-  `${picked.value.length ? `&stores=${picked.value.join(',')}` : ''}${channel.value ? `&channel=${channel.value}` : ''}`)
+  `${picked.value.length ? `&stores=${picked.value.join(',')}` : ''}${channel.value ? `&channel=${channel.value}` : ''}` +
+  `${brand.value ? `&brand=${brand.value}` : ''}`)
 const exportHref = computed(() => `/api/v1/hq/${hq.value.merchant_id}/sales?${query.value}&format=xlsx&lang=${locale.value}`)
 
 async function load() {
@@ -121,6 +123,10 @@ const hourRows = computed(() => hours.value.filter(h => h.count))
       <select v-model="channel" data-testid="hq-sales-channel" :aria-label="t('ls.sa.ch_all')" :title="t('ls.sa.ch_note')">
         <option value="">{{ t('ls.sa.ch_all') }}</option>
         <option v-for="c in HQ_CHANNELS" :key="c" :value="c">{{ t('ls.sa.ch.' + c) }}</option>
+      </select>
+      <select v-if="data?.brands?.length" v-model.number="brand" data-testid="hq-sales-brand" :aria-label="t('ls.sa.brand_all')" :title="t('ls.sa.brand_note')">
+        <option :value="0">{{ t('ls.sa.brand_all') }}</option>
+        <option v-for="b in data.brands" :key="b.id" :value="b.id">{{ b.name }}</option>
       </select>
       <span class="grow"></span>
       <div v-if="currencies.length > 1" class="hq-seg cur" data-testid="hq-sales-cur">

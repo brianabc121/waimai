@@ -20,6 +20,8 @@ extend({
   'ls.sa.ch.staff': ['代客下单', 'Taken by staff'],
   'ls.sa.ch.service': ['服务订单', 'Service orders'],
   'ls.sa.ch.parcel': ['集运', 'Parcels'],
+  'ls.sa.brand_all': ['品牌：全部', 'Brand: all'],
+  'ls.sa.brand_note': ['选了品牌，四个标签都只算这个品牌各分店的单', 'With a brand picked, all four tabs count only that brand\'s orders at its outlets'],
   'ls.sa.ch_note': ['渠道只筛“按商品”和“按时段”；按店对比、按渠道总是各店对账的整份', 'The channel narrows the goods and the hours; by store and by channel are always the stores\' whole takings'],
   'ls.sa.stores': ['按店对比', 'By store'],
   'ls.sa.stores_hint': ['和门店“对账”同一个数，按付款那天算', 'The stores\' takings pages\' figures, by the day paid'],
@@ -54,5 +56,7 @@ export interface HQSalesHour { currency: string; hour: number; count: number; am
 export interface HQSalesItemStore { branch_id: number; qty: number; amount: number }
 export interface HQSalesItem { currency: string; hq_item_id: number; branch_id: number; item_id: number; code: string; name: string
   qty: number; amount: number; stores: HQSalesItemStore[] }
-export interface HQSales { from: string; to: string; channel: string; stores: HQSalesStore[]; sums: HQSalesSum[]
+export interface HQSalesBrand { id: number; name: string }
+export interface HQSales { from: string; to: string; channel: string; brand: number; brands: HQSalesBrand[]
+  stores: HQSalesStore[]; sums: HQSalesSum[]
   channels: HQSalesChannel[]; hours: HQSalesHour[]; items: HQSalesItem[] }
