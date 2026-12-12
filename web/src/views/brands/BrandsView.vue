@@ -29,7 +29,7 @@ onMounted(load)
 const dineTaken = (id: number) => brands.value.some(b => b.dine_in && b.status === 'active' && b.id !== id)
 
 // ---- the form ----
-const empty = () => ({ id: 0, is_main: false, name: '', name_en: '', code: '', dine_in: false, delivery: true, color: COLORS[1],
+const empty = () => ({ id: 0, is_main: false, chain: false, name: '', name_en: '', code: '', dine_in: false, delivery: true, color: COLORS[1],
   own_hours: false, open_time: '11:00', close_time: '22:00', paused: false, mall_visible: true, status: 'active' as 'active' | 'disabled',
   logo_url: '', cover_url: '', intro: '' })
 const f = reactive({ open: false, saving: false, error: '', ...empty() })
@@ -37,7 +37,7 @@ function add() {
   Object.assign(f, empty(), { open: true, error: '', color: COLORS[brands.value.length % COLORS.length] })
 }
 function edit(b: Brand) {
-  Object.assign(f, { open: true, error: '', saving: false, id: b.id, is_main: b.is_main, name: b.name, name_en: b.name_en, code: b.code,
+  Object.assign(f, { open: true, error: '', saving: false, id: b.id, is_main: b.is_main, chain: !!b.chain_brand_id, name: b.name, name_en: b.name_en, code: b.code,
     dine_in: b.dine_in, delivery: b.delivery, color: b.color, own_hours: !!b.open_time, open_time: b.open_time || '11:00',
     close_time: b.close_time || '22:00', paused: b.paused, mall_visible: b.mall_visible, status: b.status,
     logo_url: b.logo_url ?? '', cover_url: b.cover_url ?? '', intro: b.intro ?? '' })
@@ -97,6 +97,7 @@ const hours = (b: Brand) => b.open_time ? `${b.open_time}–${b.close_time}` : t
           <div class="logo">{{ [...b.name][0] }}</div>
           <div class="grow">
             <b class="bn" data-testid="brand-name">{{ b.name }}</b> <span v-if="b.is_main" class="tag gold">{{ t('br.main') }}</span>
+            <span v-if="b.chain_brand_id" class="tag gold" data-testid="brand-hq">{{ t('br.hq_tag') }}</span>
             <div class="muted small">{{ t('br.code') }} <span class="ox-code" data-testid="brand-code">{{ b.code || '—' }}</span>
               <template v-if="b.code"> · {{ b.code }}000001</template></div>
           </div>
@@ -123,8 +124,10 @@ const hours = (b: Brand) => b.open_time ? `${b.open_time}–${b.close_time}` : t
       <div class="sheet-mask" @click.self="f.open = false">
       <form class="sheet center bsheet" data-testid="brand-form" @submit.prevent="save()">
         <div class="sheet-head row between"><h2>{{ f.id ? t('br.edit') : t('br.add') }}</h2>
-          <LangsButton :base="base" :scope="!f.id ? null : f.is_main ? `branch/${session.branchId}` : `brand/${f.id}`" :name="f.name" /></div>
+          <LangsButton :base="base" :scope="!f.id ? null : f.is_main && !f.chain ? `branch/${session.branchId}` : `brand/${f.id}`" :name="f.name" /></div>
         <div class="sheet-body stack">
+          <div v-if="f.chain" class="banner info small" data-testid="brand-f-hq">{{ t('br.hq_note') }}</div>
+          <fieldset :disabled="f.chain" class="bfs stack">
           <label class="field">{{ t('br.name') }}<input v-model="f.name" maxlength="40" required data-testid="brand-f-name" @input="suggest" /></label>
           <label class="field">{{ t('br.code') }}<input v-model="f.code" maxlength="8" required class="mono" style="text-transform:uppercase" data-testid="brand-f-code" />
             <span class="muted small">{{ t('br.code_hint') }}</span><span class="small" data-testid="brand-f-preview">{{ preview }}</span></label>
@@ -137,12 +140,13 @@ const hours = (b: Brand) => b.open_time ? `${b.open_time}–${b.close_time}` : t
               <span v-if="!f.dine_in && dineTaken(f.id)" class="muted small">（{{ t('br.dine_taken') }}）</span></label>
             <label class="check"><input v-model="f.delivery" type="checkbox" data-testid="brand-f-delivery" />{{ t('br.delivery') }}</label>
           </div>
+          </fieldset>
           <div class="field">{{ t('br.hours') }}
             <label class="check"><input v-model="f.own_hours" type="radio" :value="false" />{{ t('br.hours_store') }}</label>
             <label class="check"><input v-model="f.own_hours" type="radio" :value="true" />{{ t('br.hours_own') }}
               <template v-if="f.own_hours"><input v-model="f.open_time" type="time" /> – <input v-model="f.close_time" type="time" /></template></label>
           </div>
-          <template v-if="!f.is_main && f.delivery">
+          <template v-if="!f.is_main && f.delivery && !f.chain">
             <div class="field">{{ t('br.look') }}<span class="muted small">{{ t('br.look_hint') }}</span></div>
             <ImageUpload v-model="f.logo_url" :base="base" :ratio="1" :width="400" :label="t('br.logo')" testid="brand-f-logo" />
             <ImageUpload v-model="f.cover_url" :base="base" :ratio="16 / 9" :width="1280" :label="t('br.cover')" testid="brand-f-cover" />
@@ -153,7 +157,7 @@ const hours = (b: Brand) => b.open_time ? `${b.open_time}–${b.close_time}` : t
           <div v-if="f.error" class="banner bad" data-testid="brand-f-error">{{ f.error }}</div>
         </div>
         <div class="row between bfoot">
-          <button v-if="f.id && !f.is_main" type="button" class="btn" :class="{ danger: f.status === 'active' }" data-testid="brand-f-toggle" @click="toggle">
+          <button v-if="f.id && !f.is_main && !f.chain" type="button" class="btn" :class="{ danger: f.status === 'active' }" data-testid="brand-f-toggle" @click="toggle">
             {{ f.status === 'active' ? t('br.disable') : t('br.enable') }}</button>
           <span v-else></span>
           <span class="row" style="gap:8px">
@@ -182,4 +186,5 @@ const hours = (b: Brand) => b.open_time ? `${b.open_time}–${b.close_time}` : t
 .bfoot { padding: 12px 16px; border-top: 1px solid var(--line); }
 .field { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
 .field .check { font-weight: 400; }
+.bfs { border: 0; padding: 0; margin: 0; min-width: 0; }
 </style>

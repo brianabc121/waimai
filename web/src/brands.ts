@@ -15,6 +15,8 @@ extend({
   'br.add': ['新建外卖品牌', 'New delivery brand'],
   'br.edit': ['编辑品牌', 'Edit brand'],
   'br.main': ['主品牌', 'Main brand'],
+  'br.hq_tag': ['总部品牌的分店', 'Head office brand outlet'],
+  'br.hq_note': ['这是总部品牌的分店：名字、代码、颜色、经营方式和图片由总部在“品牌”页定；这里能改营业时间、暂停和是否在商城显示', 'An outlet of the head office\'s brand: its name, code, colour, how it sells and pictures are set on the head office\'s Brands page; here you set its hours, pause and whether it shows in the mall'],
   'br.code': ['品牌代码', 'Brand code'],
   'br.code_hint': ['2–8 位字母或数字，全平台唯一；代客单号以它开头', '2–8 letters or digits, unique on the platform; staff order numbers start with it'],
   'br.preview': ['代客单号预览：{no}，同日第二单 {no2}', 'Staff order numbers: {no}, the second that day {no2}'],

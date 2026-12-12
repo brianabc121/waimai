@@ -1185,7 +1185,7 @@ func (a *App) MessageSettings(ctx context.Context, customerID int64) (*MessageSe
 	if err := a.DB.QueryRow(ctx, `SELECT promo_off_at IS NULL, push_preview FROM customers WHERE id=$1`, customerID).Scan(&out.PromoOn, &out.PushPreview); err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT x.brand_id, CASE WHEN br.is_main THEN b.name ELSE br.name END, CASE WHEN br.is_main THEN b.slug ELSE br.slug END, x.at
+	rows, err := a.DB.Query(ctx, `SELECT x.brand_id, CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END, CASE WHEN br.is_main THEN b.slug ELSE br.slug END, x.at
 		FROM card_optouts x JOIN brands br ON br.id = x.brand_id JOIN branches b ON b.id = x.branch_id
 		WHERE x.customer_id=$1 AND b.deleted_at IS NULL ORDER BY x.at DESC LIMIT 200`, customerID)
 	if err != nil {

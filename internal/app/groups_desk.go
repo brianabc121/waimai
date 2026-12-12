@@ -697,8 +697,8 @@ func (a *App) GroupMembers(ctx context.Context, branchID int64, u *User, id int6
 					(SELECT y.id FROM chat_group_messages y WHERE y.group_id = m.group_id AND y.author = 'staff')))
 		FROM chat_group_members m JOIN customers c ON c.id = m.customer_id
 		LEFT JOIN community_profiles p ON p.customer_id = m.customer_id
-		LEFT JOIN LATERAL (SELECT member_no FROM store_members s WHERE s.branch_id = $2 AND s.brand_id = $3 AND s.phone = c.phone
-			AND s.status = 'active' ORDER BY s.id LIMIT 1) sm ON true
+		LEFT JOIN LATERAL (SELECT member_no FROM store_members s WHERE s.brand_id = `+memberBrandSQL("$3")+` AND s.phone = c.phone
+			AND s.status = 'active' AND $2::bigint > 0 ORDER BY s.id LIMIT 1) sm ON true
 		LEFT JOIN LATERAL (SELECT count(*) n, max(created_at) last FROM orders WHERE customer_id = m.customer_id AND brand_id = $3
 			AND fulfillment_status IN ('delivered', 'picked_up')) o ON true
 		WHERE m.group_id=$1 AND `+cond+` AND ($4 = '' OR c.nickname ILIKE '%' || $4 || '%' OR sm.member_no::text = $4)

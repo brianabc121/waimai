@@ -600,7 +600,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		AND (` + plazaTopicSQL + `)
 		AND ($6 = '' OR strpos(lower(p.body), lower($6)) > 0 OR strpos(lower(p.tag_items::text), lower($6)) > 0
 			OR EXISTS (SELECT 1 FROM brands br JOIN branches b ON b.id = br.branch_id WHERE br.id IN (p.brand_id, p.tag_brand_id)
-				AND strpos(lower(CASE WHEN br.is_main THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0))`
+				AND strpos(lower(CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0))`
 	order := `p.publish_at DESC, p.id DESC`
 	switch {
 	case far:

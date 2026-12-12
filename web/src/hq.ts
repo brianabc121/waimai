@@ -129,6 +129,7 @@ extend({
   'ls.perm.hq.stores': ['门店和门店组', 'Stores and groups'],
   'ls.perm.hq.open': ['开分店、关店', 'Open and close stores'],
   'ls.perm.hq.items': ['商品库、价格方案、下发', 'Goods, price plans, handing down'],
+  'ls.perm.hq.brands': ['品牌、分店、会员', 'Brands, outlets, members'],
   'ls.perm.hq.staff': ['人员（加到别的店）', 'People (add to another store)'],
   'ls.perm.hq.perms': ['门店权限表', 'Store role permissions'],
   'ls.perm.hq.finance': ['对账、账单', 'Reconciliation, bills'],

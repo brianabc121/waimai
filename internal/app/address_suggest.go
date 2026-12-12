@@ -172,12 +172,19 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 	if err != nil {
 		return nil, err
 	}
+	// a head office brand's: the phone's orders at every outlet are its
+	// own (§9.1, Q14); other deliveries only this store's, as places
+	outlets, err := memberOutlets(ctx, a.DB, brandID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := a.DB.Query(ctx, `SELECT line, unit, note, lat, lng, mine, addr_key(line), pname, pid, pin FROM (
 			SELECT DISTINCT ON (addr_key(line)) line, unit, note, lat, lng, mine, at, pname, pid, pin FROM (
 				SELECT address_line AS line, address_unit AS unit, address_note AS note, dest_lat AS lat, dest_lng AS lng,
-					($3 <> '' AND customer_phone = $3 AND brand_id = $4) AS mine, created_at AS at, place_name AS pname, place_id AS pid,
+					($3 <> '' AND customer_phone = $3) AS mine, created_at AS at, place_name AS pname, place_id AS pid,
 					pin_source AS pin
-				FROM orders WHERE branch_id=$1 AND brand_id=$4 AND service_type='delivery' AND address_line <> ''
+				FROM orders WHERE brand_id = ANY($6) AND (branch_id=$1 OR ($3 <> '' AND customer_phone = $3))
+					AND service_type='delivery' AND address_line <> ''
 					AND ($2 = '' OR address_line ILIKE $5 OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
 				UNION ALL
 				SELECT address_line, address_unit, address_note, lat, lng, ($3 <> '' AND phone = $3), updated_at, place_name, place_id,
@@ -192,7 +199,7 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 					OR addr_key(a.address_line) LIKE '%' || addr_key($2) || '%')
 			) x WHERE addr_key(line) <> '' AND ($2 <> '' OR mine)
 			ORDER BY addr_key(line), mine DESC, (lat IS NOT NULL) DESC, at DESC
-		) y ORDER BY mine DESC, pin = 'rider' DESC, at DESC LIMIT 12`, branchID, q, phone, brandID, like(q))
+		) y ORDER BY mine DESC, pin = 'rider' DESC, at DESC LIMIT 12`, branchID, q, phone, brandID, like(q), outlets)
 	if err != nil {
 		return nil, err
 	}

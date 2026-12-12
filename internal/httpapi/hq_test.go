@@ -345,6 +345,42 @@ func TestHQRoutes(t *testing.T) {
 	owner.want(200, "", "PUT", base+"/items-settings", map[string]any{"local_items": false})
 	owner.want(200, "", "DELETE", fmt.Sprintf("%s/items/%v", base, hid), nil)
 
+	// the head office's brands (§8.1, §24.11): the first store's brand goes
+	// up, the second opens it as itself; one list of members; the area
+	// manager may not, the workbench does not reach it, the platform looks
+	desk.want(403, "FORBIDDEN", "GET", base+"/brands", nil)
+	var mainBrand int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, f.branchID).Scan(&mainBrand); err != nil {
+		t.Fatal(err)
+	}
+	bcode := fmt.Sprintf("HB%05d", time.Now().UnixNano()/1000%100000)
+	chain := map[string]any{"name": "总部牌", "name_en": "Zong Bu Pai", "code": bcode, "color": "#a02c20", "from_brand_id": mainBrand}
+	admin.want(403, "READ_ONLY", "POST", base+"/brands", chain)
+	chb := owner.want(200, "", "POST", base+"/brands", chain)
+	chainID := int64(chb["id"].(float64))
+	owner.want(409, "CHAIN_OUTLET", "POST", base+"/brands", chain)
+	work.want(403, "WORK_SESSION", "GET", base+"/brands", nil)
+	if pv := owner.want(200, "", "GET", fmt.Sprintf("%s/brands/%d/preview?branch_id=%d", base, chainID, b2), nil); pv["first"] != false {
+		t.Fatalf("outlet preview: %v", pv)
+	}
+	outlet := map[string]any{"branch_id": b2, "how": "main", "name": "总部牌（二店）", "delivery": true, "open_time": "09:00", "close_time": "21:00"}
+	ob := owner.want(200, "", "POST", fmt.Sprintf("%s/brands/%d/outlets", base, chainID), outlet)
+	owner.want(409, "OUTLET_TAKEN", "POST", fmt.Sprintf("%s/brands/%d/outlets", base, chainID), outlet)
+	outlet["name"], outlet["paused"] = "总部牌 二店", true
+	owner.want(200, "", "PUT", fmt.Sprintf("%s/brands/%d/outlets/%v", base, chainID, ob["brand_id"]), outlet)
+	bl := admin.want(200, "", "GET", base+"/brands", nil)
+	if l := bl["brands"].([]any); len(l) != 1 || len(l[0].(map[string]any)["outlets"].([]any)) != 2 || len(bl["stores"].([]any)) != 2 {
+		t.Fatalf("the brands page: %v", bl)
+	}
+	chain["name"], chain["color"] = "总部牌二", "#1f6f50"
+	owner.want(200, "", "PUT", fmt.Sprintf("%s/brands/%d", base, chainID), chain)
+	owner.want(409, "BRAND_CODE_TAKEN", "POST", fmt.Sprintf("/merchant/branches/%d/brands", b2),
+		map[string]any{"name": "撞号", "code": bcode, "delivery": true})
+	if ms := owner.want(200, "", "GET", fmt.Sprintf("%s/members?brand_id=%d&q=zz", base, chainID), nil); ms["total"].(float64) != 0 {
+		t.Fatalf("members: %v", ms)
+	}
+	desk.want(403, "FORBIDDEN", "GET", base+"/members", nil)
+
 	// the boss's own role cannot be taken away by themselves
 	var boss int64
 	if err := a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, f.owner).Scan(&boss); err != nil {

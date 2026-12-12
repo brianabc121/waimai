@@ -605,8 +605,8 @@ func brandFaces(ctx context.Context, q Querier, ids []int64) (map[int64]PostFace
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `SELECT br.id, CASE WHEN br.is_main THEN b.slug ELSE coalesce(nullif(br.slug, ''), b.slug) END,
-			CASE WHEN br.is_main THEN b.name ELSE br.name END, CASE WHEN br.is_main THEN b.name_en ELSE br.name_en END,
-			coalesce(nullif(CASE WHEN br.is_main THEN '' ELSE br.logo_url END, ''), (SELECT t.published->>'logo_url' FROM channel_templates t
+			CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END, CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name_en ELSE br.name_en END,
+			coalesce(nullif(CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN '' ELSE br.logo_url END, ''), (SELECT t.published->>'logo_url' FROM channel_templates t
 				WHERE t.branch_id = b.id AND t.channel = 'delivery'), ''), br.color
 		FROM brands br JOIN branches b ON b.id = br.branch_id WHERE br.id = ANY($1)`, ids)
 	if err != nil {

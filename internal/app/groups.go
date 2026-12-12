@@ -554,7 +554,7 @@ func (a *App) JoinGroup(ctx context.Context, customerID int64, in GroupJoinIn) (
 		var branchID int64
 		var cc, brandStatus, brandName string
 		var phone string
-		if err := tx.QueryRow(ctx, `SELECT b.id, b.country_code, br.status, CASE WHEN br.is_main THEN b.name ELSE br.name END,
+		if err := tx.QueryRow(ctx, `SELECT b.id, b.country_code, br.status, CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END,
 				(SELECT phone FROM customers WHERE id=$2)
 			FROM brands br JOIN branches b ON b.id = br.branch_id WHERE br.id=$1`, brandID, customerID).
 			Scan(&branchID, &cc, &brandStatus, &brandName, &phone); err != nil {

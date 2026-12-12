@@ -65,16 +65,21 @@ var memberColsM = func() string {
 	return strings.Join(parts, ", ")
 }()
 
+// A head office brand's member is the brand's (docs/CHAIN_DESIGN.md §9.1):
+// their orders are those at every outlet of it, the store is where they
+// joined, and what they spent is in that store's currency.
 const memberRowFrom = `FROM store_members m
 	JOIN branches b ON b.id = m.branch_id
 	JOIN brands br ON br.id = m.brand_id
+	LEFT JOIN chain_brands cb ON cb.id = br.chain_brand_id
 	JOIN merchants mc ON mc.id = b.merchant_id
-	LEFT JOIN LATERAL (SELECT count(*) AS n, COALESCE(sum(o.total), 0) AS spent, max(o.created_at) AS last
-		FROM orders o WHERE o.branch_id = m.branch_id AND o.brand_id = m.brand_id
+	LEFT JOIN LATERAL (SELECT count(*) AS n, COALESCE(sum(o.total) FILTER (WHERE o.currency = b.currency), 0) AS spent,
+			max(o.created_at) AS last
+		FROM orders o WHERE o.brand_id IN (SELECT x.id FROM brands x WHERE x.id = m.brand_id OR x.chain_brand_id = br.chain_brand_id)
 			AND (o.member_id = m.id OR (m.phone <> '' AND o.customer_phone = m.phone))
 			AND o.acceptance_status NOT IN ('rejected','cancelled')) s ON true`
 
-const memberRowCols = `, b.id, b.name, br.name, br.code, mc.name, b.currency, s.n, s.spent, s.last,
+const memberRowCols = `, b.id, b.name, COALESCE(cb.name, br.name), br.code, mc.name, b.currency, s.n, s.spent, s.last,
 	(SELECT count(*) FROM store_member_addresses ad WHERE ad.member_id = m.id)`
 
 func scanMemberRow(row interface{ Scan(...any) error }) (*MemberRow, error) {
@@ -92,20 +97,24 @@ func scanMemberRow(row interface{ Scan(...any) error }) (*MemberRow, error) {
 // ListMembers pages through live members (temporary ones only while their
 // hour lasts).
 func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, error) {
-	where := []string{`(m.status = 'active' OR m.expires_at > now())`, `b.deleted_at IS NULL`}
+	// a head office brand's members stay its own when the store they joined at closes
+	where := []string{`(m.status = 'active' OR m.expires_at > now())`,
+		`(b.deleted_at IS NULL OR EXISTS (SELECT 1 FROM chain_brands c WHERE c.member_brand_id = m.brand_id))`}
 	args := []any{}
 	arg := func(v any) string {
 		args = append(args, v)
 		return "$" + strconv.Itoa(len(args))
 	}
 	if f.BranchID != 0 {
-		where = append(where, "m.branch_id = "+arg(f.BranchID))
+		// the store's brands' members: a head office brand's whichever
+		// outlet they joined at
+		where = append(where, "m.brand_id IN "+storeMemberBrands(arg(f.BranchID)))
 	}
 	if f.MerchantID != 0 {
 		where = append(where, "b.merchant_id = "+arg(f.MerchantID))
 	}
 	if f.BrandID != 0 {
-		where = append(where, "m.brand_id = "+arg(f.BrandID))
+		where = append(where, "m.brand_id = "+memberBrandSQL(arg(f.BrandID)))
 	}
 	if f.Source != "" {
 		where = append(where, "m.source = "+arg(f.Source))
@@ -203,6 +212,10 @@ type MemberOrder struct {
 	AddressLine       string    `json:"address_line"`
 	// Linked: kept against the member; otherwise it only shares the phone.
 	Linked bool `json:"linked"`
+	// BranchID, StoreName: the store the order was at (a head office
+	// brand's member orders at several).
+	BranchID  int64  `json:"branch_id"`
+	StoreName string `json:"store_name"`
 }
 
 type MemberOrders struct {
@@ -212,21 +225,27 @@ type MemberOrders struct {
 
 // MemberOrderHistory lists a member's orders at their store, newest first,
 // with declined and cancelled ones too.
+//
+// A head office brand's member's orders are those at every outlet of it,
+// each with the store it was at (Q14).
 func (a *App) MemberOrderHistory(ctx context.Context, memberID int64, p Page) (*MemberOrders, error) {
-	var branchID, brandID int64
+	var brandID int64
 	var phone string
-	err := a.DB.QueryRow(ctx, `SELECT branch_id, brand_id, phone FROM store_members WHERE id=$1`, memberID).
-		Scan(&branchID, &brandID, &phone)
+	err := a.DB.QueryRow(ctx, `SELECT brand_id, phone FROM store_members WHERE id=$1`, memberID).
+		Scan(&brandID, &phone)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	mine := `o.branch_id=$1 AND (o.member_id=$2 OR ($3 <> '' AND o.customer_phone=$3)) AND o.brand_id=` +
-		strconv.FormatInt(brandID, 10)
+	outlets, err := memberOutlets(ctx, a.DB, brandID)
+	if err != nil {
+		return nil, err
+	}
+	const mine = `o.brand_id = ANY($1) AND (o.member_id=$2 OR ($3 <> '' AND o.customer_phone=$3))`
 	out := &MemberOrders{Items: []MemberOrder{}}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE `+mine, branchID, memberID, phone).
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE `+mine, outlets, memberID, phone).
 		Scan(&out.Total); err != nil {
 		return nil, err
 	}
@@ -235,16 +254,17 @@ func (a *App) MemberOrderHistory(ctx context.Context, memberID int64, p Page) (*
 			o.acceptance_status, o.fulfillment_status, o.total, o.currency, o.address_line,
 			COALESCE(o.member_id = $2, false),
 			COALESCE((SELECT string_agg(i.name || ' ×' || i.qty, '、' ORDER BY i.id) FROM order_items i
-				WHERE i.order_id = o.id AND i.void_reason = ''), '')
-		FROM orders o WHERE `+mine+` ORDER BY o.created_at DESC, o.id DESC LIMIT $4 OFFSET $5`,
-		branchID, memberID, phone, limit, offset)
+				WHERE i.order_id = o.id AND i.void_reason = ''), ''), o.branch_id, b.name
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+mine+` ORDER BY o.created_at DESC, o.id DESC LIMIT $4 OFFSET $5`,
+		outlets, memberID, phone, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	out.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (MemberOrder, error) {
 		var o MemberOrder
 		err := r.Scan(&o.ID, &o.PublicNo, &o.CreatedAt, &o.Channel, &o.OrderSource, &o.ServiceType,
-			&o.AcceptanceStatus, &o.FulfillmentStatus, &o.Total, &o.Currency, &o.AddressLine, &o.Linked, &o.Items)
+			&o.AcceptanceStatus, &o.FulfillmentStatus, &o.Total, &o.Currency, &o.AddressLine, &o.Linked, &o.Items,
+			&o.BranchID, &o.StoreName)
 		return o, err
 	})
 	if err != nil {
@@ -273,7 +293,10 @@ func (a *App) MemberIDByNo(ctx context.Context, branchID, brandID int64, no int)
 func (a *App) AdminSaveMember(ctx context.Context, actor AdminActor, id int64, in MemberInput) (*MemberRow, error) {
 	var branchID, brandID int64
 	var no int
-	err := a.DB.QueryRow(ctx, `SELECT branch_id, brand_id, member_no FROM store_members WHERE id=$1 AND `+liveMember, id).
+	// the store of the brand they are kept under (a head office brand's
+	// first outlet's, wherever they joined)
+	err := a.DB.QueryRow(ctx, `SELECT br.branch_id, m.brand_id, m.member_no FROM store_members m JOIN brands br ON br.id = m.brand_id
+		WHERE m.id=$1 AND `+liveMemberM, id).
 		Scan(&branchID, &brandID, &no)
 	if isNoRows(err) {
 		return nil, ErrNotFound

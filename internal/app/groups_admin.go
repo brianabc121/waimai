@@ -56,7 +56,7 @@ type AdminGroupFilter struct {
 func (a *App) AdminGroups(ctx context.Context, f AdminGroupFilter) ([]AdminGroup, error) {
 	f.Country = strings.ToUpper(strings.TrimSpace(f.Country))
 	f.Q = strings.TrimSpace(f.Q)
-	rows, err := a.DB.Query(ctx, `SELECT g.id, g.branch_id, b.name, CASE WHEN br.is_main THEN b.name ELSE br.name END, b.country_code,
+	rows, err := a.DB.Query(ctx, `SELECT g.id, g.branch_id, b.name, CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END, b.country_code,
 			coalesce(nullif(b.city, ''), b.province, ''), g.name, g.members,
 			(SELECT count(*) FROM chat_group_log l WHERE l.group_id = g.id AND l.action = 'join' AND l.at > now() - interval '7 days'),
 			(SELECT count(*) FROM chat_group_log l WHERE l.group_id = g.id AND l.action IN ('leave', 'move', 'remove', 'ban') AND l.at > now() - interval '7 days'),

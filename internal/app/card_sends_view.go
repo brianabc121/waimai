@@ -52,7 +52,8 @@ func (a *App) CardRecipients(ctx context.Context, branchID int64, q string, prom
 				    OR (NOT $3 AND (c.nickname ILIKE '%' || $2 || '%'
 				      OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND o.customer_name ILIKE '%' || $2 || '%')))
 				    OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND upper(o.public_no) = upper($2))
-				    OR ($4 > 0 AND EXISTS (SELECT 1 FROM store_members sm WHERE sm.branch_id=$1 AND sm.member_no=$4 AND sm.phone <> '' AND sm.phone = c.phone)))
+				    OR ($4 > 0 AND EXISTS (SELECT 1 FROM store_members sm WHERE sm.brand_id IN `+storeMemberBrands("$1")+`
+				      AND sm.member_no=$4 AND sm.phone <> '' AND sm.phone = c.phone)))
 				GROUP BY c.id) x
 			ORDER BY at DESC NULLS LAST, id DESC LIMIT $5`, branchID, q, digits, no, cardRecipientMax)
 	}

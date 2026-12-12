@@ -253,7 +253,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 		var c brandCard
 		if err := crows.Scan(&br.ID, &br.BranchID, &br.Name, &br.NameEn, &br.Code, &br.StoreNo, &br.Slug, &br.DineIn, &br.Delivery,
 			&br.IsMain, &br.Color, &br.OpenTime, &br.CloseTime, &br.Paused, &br.MallVisible, &br.Status, &br.Sort, &br.OwnMenu,
-			&br.LogoURL, &br.CoverURL, &br.Intro, &br.CreatedAt, &c.reviews, &c.rating, &c.sales); err != nil {
+			&br.LogoURL, &br.CoverURL, &br.Intro, &br.CreatedAt, &br.ChainBrandID, &c.reviews, &c.rating, &c.sales); err != nil {
 			crows.Close()
 			return nil, err
 		}
