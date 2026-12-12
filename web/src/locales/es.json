@@ -14885,5 +14885,10 @@
  "ls.os.later": "El envío y las ofertas se calculan al pagar",
  "ls.os.go": "Cambiar a {name}",
  "ls.os.empty": "El carrito está vacío: cambiar directamente",
- "ls.os.none": "No hay otra sucursal cerca"
+ "ls.os.none": "No hay otra sucursal cerca",
+ "ls.sa.brand_all": "Marca: todas",
+ "ls.sa.brand_note": "Con una marca elegida, las cuatro pestañas cuentan solo sus pedidos en sus sucursales",
+ "ls.fv.on": "{brand} guardada: todas sus sucursales",
+ "ls.fv.off": "{brand} quitada de favoritos (todas las sucursales)",
+ "ls.fv.outlets": "{n} sucursales"
 }

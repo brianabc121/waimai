@@ -14885,5 +14885,10 @@
 "ls.os.later":"配送費和優惠到結算頁再算",
 "ls.os.go":"換到{name}",
 "ls.os.empty":"購物車是空的，直接換過去",
-"ls.os.none":"附近沒有別的分店"
+"ls.os.none":"附近沒有別的分店",
+"ls.sa.brand_all":"品牌：全部",
+"ls.sa.brand_note":"選了品牌，四個標籤都只算這個品牌各分店的單",
+"ls.fv.on":"已收藏{brand}，所有分店都算",
+"ls.fv.off":"已取消收藏{brand}（所有分店）",
+"ls.fv.outlets":"{n} 家分店"
 }

@@ -559,9 +559,12 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
 	// what is in the city's plaza: by its own stores and its own posts while
 	// it has no middle; on "关注", the posts of the stores the customer keeps
+	// (a head office brand kept at one outlet: every outlet's posts)
 	in := `((p.author = 'brand' AND p.branch_id = ANY($2)) OR (p.author = 'customer' AND p.plaza_id = $1 AND $3))`
 	if q.Tab == "follow" {
-		in = `(p.author = 'brand' AND EXISTS (SELECT 1 FROM customer_favorites f WHERE f.customer_id = $4 AND f.brand_id = p.brand_id))`
+		in = `(p.author = 'brand' AND EXISTS (SELECT 1 FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id
+			JOIN brands pb ON pb.id = p.brand_id
+			WHERE f.customer_id = $4 AND (f.brand_id = p.brand_id OR fb.chain_brand_id = pb.chain_brand_id)))`
 	}
 	// the distance of a post from the city's middle, in km (flat: fine within some hundred km)
 	dist := ""

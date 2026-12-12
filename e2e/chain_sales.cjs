@@ -8,6 +8,8 @@
 // (酸梅汤 5 from both, a row opening each store's part, each store's own goods
 // on their own), by channel (dine-in and taken by staff adding up to the
 // total), by hour (the peak), the channel narrowing the goods, and the Excel.
+// Then 3下② (§24.14): 总店's own brand goes up as 一品湘, and the brand
+// filter counts its orders only (总店 ₱280; BGC 店 has no outlet of it).
 // Usage: BASE_URL=http://localhost:8080 node e2e/chain_sales.cjs   (needs seed data, OTP_DEV_ECHO)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -200,6 +202,21 @@ const xlsx = await boss.evaluate(async (u) => { const r = await fetch(u); return
 expect(xlsx[0], 200, 'the export')
 ok(/spreadsheet/.test(xlsx[1]), 'an Excel file')
 step('渠道 堂食: 酸梅汤 3 份 ₱214.29, 按店对比 still the whole ₱610; Excel export')
+
+// ---- 品牌筛选 (3下②): 总店's own brand goes up as 一品湘; BGC 店 has no outlet of it ----
+const mainBrand = must(await api(boss, 'GET', `/merchant/branches/${mainID}/brands`), 'the brands').brands.find(b => b.is_main).id
+const chainID = must(await api(boss, 'POST', `/hq/${mid}/brands`, { name: '一品湘', name_en: 'Yi Pin Xiang', code: `R${tag}`,
+  from_brand_id: mainBrand }), '一品湘').id
+await boss.reload()
+await boss.locator(tid('hq-sales')).waitFor()
+await boss.click('[data-period="today"]')
+await boss.selectOption(tid('hq-sales-brand'), String(chainID))
+await byStore.locator(`tr[data-store="${mainID}"] [data-f="total"]:has-text("₱280")`).waitFor()
+await boss.locator(`${tid('hq-sales-sum')} [data-f="total"]:has-text("₱280")`).waitFor()
+expect(await byStore.locator(`tr[data-store="${bgcID}"]`).count(), 0, 'BGC 店 has no outlet of the brand')
+ok((await boss.locator(tid('hq-sales-export')).getAttribute('href')).includes(`brand=${chainID}`), 'the export has the brand')
+await shot(boss, 'lsr06-brand')
+step('品牌 一品湘: 只算 总店 ₱280, BGC 店 没有这个品牌不列')
 
 // a phone
 const phone = await signIn(OWNER, { width: 390, height: 844 })

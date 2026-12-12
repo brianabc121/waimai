@@ -272,7 +272,12 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 				urls = append(urls, u)
 			}
 		}
-		return urlset(urls), true, nil
+		// the head office brands' pages (docs/CHAIN_DESIGN.md §8.3)
+		brands, err := a.brandURLs(ctx, reqOrigin)
+		if err != nil {
+			return "", false, err
+		}
+		return urlset(append(urls, brands...)), true, nil
 	case "/sitemap-jobs.xml":
 		urls, err := a.jobURLs(ctx, origin)
 		if err != nil {

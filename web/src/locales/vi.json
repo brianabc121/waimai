@@ -14885,5 +14885,10 @@
  "ls.os.later": "Phí giao và ưu đãi được tính ở trang thanh toán",
  "ls.os.go": "Đổi sang {name}",
  "ls.os.empty": "Giỏ hàng trống: đổi luôn",
- "ls.os.none": "Gần bạn không có chi nhánh khác"
+ "ls.os.none": "Gần bạn không có chi nhánh khác",
+ "ls.sa.brand_all": "Thương hiệu: tất cả",
+ "ls.sa.brand_note": "Khi chọn thương hiệu, cả bốn thẻ chỉ tính đơn của thương hiệu này tại các chi nhánh",
+ "ls.fv.on": "Đã lưu {brand}, tính cho mọi chi nhánh",
+ "ls.fv.off": "Đã bỏ lưu {brand} (mọi chi nhánh)",
+ "ls.fv.outlets": "{n} chi nhánh"
 }
