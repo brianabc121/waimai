@@ -40,9 +40,15 @@ const query = computed(() => `from=${from.value}&to=${to.value}${group.value ? `
   `${brand.value ? `&brand=${brand.value}` : ''}`)
 const exportHref = computed(() => `/api/v1/hq/${hq.value.merchant_id}/sales?${query.value}&format=xlsx&lang=${locale.value}`)
 
+// only the last asked is shown: an earlier answer coming late does not write over it
+let asked = 0
 async function load() {
   error.value = ''
-  try { data.value = await get<HQSales>(`/hq/${hq.value.merchant_id}/sales?${query.value}`) } catch (e) { error.value = hqError(e) }
+  const n = ++asked
+  try {
+    const d = await get<HQSales>(`/hq/${hq.value.merchant_id}/sales?${query.value}`)
+    if (n === asked) data.value = d
+  } catch (e) { if (n === asked) error.value = hqError(e) }
 }
 onMounted(async () => {
   try {

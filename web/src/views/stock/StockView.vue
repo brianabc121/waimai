@@ -78,7 +78,9 @@ const items = computed(() => (ov.value?.items ?? []).filter(x => {
   if (filter.value === 'out' && s !== 'out') return false
   if (filter.value === 'negative' && s !== 'negative') return false
   if (cat.value && x.category_id !== cat.value) return false
-  return !q.value.trim() || x.name.toLowerCase().includes(q.value.trim().toLowerCase())
+  const w = q.value.trim().toLowerCase()
+  // by its name, its own code or the initials of its pinyin (芋圆粉 yyf)
+  return !w || x.name.toLowerCase().includes(w) || (x.code ?? '').toLowerCase().includes(w) || (x.py ?? '').startsWith(w)
 }))
 const catName = (id: number | null) => ov.value?.categories.find(c => c.id === id)?.name ?? ''
 const pill = (s?: string) => s === 'negative' || s === 'out' ? 'bad' : s === 'low' ? 'warn' : 'ok'
@@ -330,7 +332,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
               <th>{{ t('kc.col.stop') }}</th><th></th></tr></thead>
             <tbody>
               <tr v-for="x in items" :key="x.id" :data-stock="x.name" :data-status="x.level?.status">
-                <td><b>{{ x.name }}</b>
+                <td><span v-if="x.code" class="ox-code" data-testid="stock-code">{{ x.code }}</span> <b>{{ x.name }}</b>
                   <div class="small muted"><span v-if="catName(x.category_id)">{{ catName(x.category_id) }} · </span>
                     <span v-if="x.for_item">{{ t('kc.for_item') }}</span><span v-else-if="x.used">{{ t('kc.used', { n: x.used }) }}</span></div></td>
                 <td :data-label="t('kc.col.class')">{{ t('kc.class.' + x.class) }}</td>
@@ -515,7 +517,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
       <StockItemForm v-if="(editing || creating) && ov" :item="editing" :overview="ov" :base="base" @close="editing = null; creating = false" @saved="saved" />
       <ReceiveForm v-if="(receiving || receiveOrder || fixing) && ov" :overview="ov" :base="base" :cur="cur" :order="receiveOrder" :fix="fixing"
-        @close="receiving = false; receiveOrder = null; fixing = null" @done="received" />
+        :can-new="manage" @close="receiving = false; receiveOrder = null; fixing = null" @done="received" @reload="load" />
       <OpeningSheet v-if="opening" :base="base" :cur="cur" @close="opening = false" @done="opened" />
       <RecipeSheet v-if="recipes" :base="base" @close="recipes = false" @done="s => recipesTaken(s.items)" />
       <CountSheetForm v-if="(sheetEdit || sheetNew) && ov" :base="base" :sheet="sheetEdit" :overview="ov" :people="people" :abc="abc"

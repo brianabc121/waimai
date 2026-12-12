@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -39,6 +40,7 @@ var stockUnits = []string{"g", "kg", "ml", "l", "pc"}
 
 const (
 	stockNameMax  = 60
+	stockCodeMax  = 20
 	stockUnitMax  = 12
 	stockUnitsMax = 6
 	stockPartsMax = 20
@@ -355,9 +357,14 @@ type StockPart struct {
 // StockItem is a stock item of the merchant, with the store's book of it
 // when read for a store.
 type StockItem struct {
-	ID          int64  `json:"id"`
-	Class       string `json:"class"`
-	Name        string `json:"name"`
+	ID    int64  `json:"id"`
+	Class string `json:"class"`
+	Name  string `json:"name"`
+	// Code is the merchant's own code (编号, §14.4 of the form design), Py the
+	// initials of the pinyin of the Chinese in its name (芋圆粉 yyf): what
+	// it is found by in the grid as well as its name and barcodes
+	Code        string `json:"code"`
+	Py          string `json:"py,omitempty"`
 	CategoryID  *int64 `json:"category_id"`
 	Unit        string `json:"unit"`
 	SemiMode    string `json:"semi_mode"`
@@ -378,6 +385,9 @@ type StockItem struct {
 	Level    *StockLevel `json:"level,omitempty"`
 	// Used is how many of the store's items take it (by recipe or by the piece).
 	Used int `json:"used"`
+	// Recent: on a document of the store in the last 30 days (first in the
+	// grid's list after the supplier's own)
+	Recent bool `json:"recent,omitempty"`
 }
 
 // StockLevel is one store's book of a stock item. Amounts are nil for
@@ -409,6 +419,9 @@ type StockLevel struct {
 	Status string `json:"status"`
 	// Pending is what orders took that the kitchen has not finished.
 	Pending int64 `json:"pending"`
+	// OnWay is what is ordered and not come, or sent by another store and
+	// not taken in (the overview only; F7's 按标准量补齐)
+	OnWay int64 `json:"on_way,omitempty"`
 }
 
 // unitPrice is the price of one base unit in thousandths of a cent.
@@ -433,13 +446,15 @@ func levelStatus(l *StockLevel) string {
 // StockItemInput writes a stock item; the store's settings go with it for
 // the store it is written in.
 type StockItemInput struct {
-	Class       string `json:"class"`
-	Name        string `json:"name"`
-	CategoryID  *int64 `json:"category_id"`
-	Unit        string `json:"unit"`
-	SemiMode    string `json:"semi_mode"`
-	BatchQty    int64  `json:"batch_qty"`
-	StopDefault bool   `json:"stop_default"`
+	Class string `json:"class"`
+	Name  string `json:"name"`
+	// Code: nil leaves it as it was ("" takes it away)
+	Code        *string `json:"code"`
+	CategoryID  *int64  `json:"category_id"`
+	Unit        string  `json:"unit"`
+	SemiMode    string  `json:"semi_mode"`
+	BatchQty    int64   `json:"batch_qty"`
+	StopDefault bool    `json:"stop_default"`
 	// 管保质期 (§13); nil: off for a new one, as it was for one written before
 	Expiry    *bool       `json:"expiry"`
 	ShelfDays *int        `json:"shelf_days"`
@@ -473,6 +488,13 @@ func (in *StockItemInput) clean() error {
 	}
 	if utf8.RuneCountInString(in.Note) > 200 {
 		return ErrValidation("the note is up to 200 characters")
+	}
+	if in.Code != nil {
+		c := strings.TrimSpace(*in.Code)
+		if utf8.RuneCountInString(c) > stockCodeMax || strings.ContainsFunc(c, unicode.IsSpace) {
+			return ErrValidation("a code is up to 20 letters or digits, without spaces")
+		}
+		in.Code = &c
 	}
 	if in.SemiMode == "" {
 		in.SemiMode = "expand"
@@ -550,6 +572,9 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 			if err := saveStockExpiry(ctx, tx, id, in); err != nil {
 				return err
 			}
+			if err := saveStockCode(ctx, tx, mid, id, in.Code); err != nil {
+				return err
+			}
 		} else {
 			var unit string
 			err := tx.QueryRow(ctx, `SELECT unit FROM stock_items WHERE id=$1 AND merchant_id=$2 FOR UPDATE`, id, mid).Scan(&unit)
@@ -578,6 +603,9 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 			if err := saveStockExpiry(ctx, tx, id, in); err != nil {
 				return err
 			}
+			if err := saveStockCode(ctx, tx, mid, id, in.Code); err != nil {
+				return err
+			}
 		}
 		units, err := saveStockUnits(ctx, tx, id, in.Units)
 		if err != nil {
@@ -595,6 +623,28 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 		return branchChanged(ctx, tx, branchID)
 	})
 	return id, err
+}
+
+// saveStockCode writes a stock item's own code (nil: as it was); no two
+// of a merchant's stock items have the same one, letters in either case
+// being the same (STOCK_CODE_TAKEN, with the other one's name).
+func saveStockCode(ctx context.Context, tx pgx.Tx, merchantID, id int64, code *string) error {
+	if code == nil {
+		return nil
+	}
+	if *code != "" {
+		var other string
+		err := tx.QueryRow(ctx, `SELECT name FROM stock_items WHERE merchant_id=$1 AND lower(code)=lower($2) AND id<>$3`,
+			merchantID, *code, id).Scan(&other)
+		if err == nil {
+			return ErrD(http.StatusConflict, "STOCK_CODE_TAKEN", "another stock item has this code",
+				map[string]any{"code": *code, "name": other})
+		} else if !isNoRows(err) {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `UPDATE stock_items SET code=$2 WHERE id=$1`, id, *code)
+	return err
 }
 
 // saveStockExpiry writes 管保质期 (§13): turned on, every store's book is
@@ -867,7 +917,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT s.id, s.class, s.name, s.category_id, s.unit, s.semi_mode, s.batch_qty, s.stop_default,
+	rows, err := q.Query(ctx, `SELECT s.id, s.class, s.name, s.code, s.category_id, s.unit, s.semi_mode, s.batch_qty, s.stop_default,
 		s.expiry, s.shelf_days, s.near_days, COALESCE(s.for_item, s.for_hq_item), s.note, s.archived,
 		COALESCE(l.qty, 0), COALESCE(l.amount, 0), COALESCE(l.last_amt, 0), COALESCE(l.last_qty, 0),
 		l.stop, COALESCE(l.unused, false), l.alert_qty, l.alert_days, l.par_qty, l.par_days, COALESCE(l.places, '{}'), l.refill_to, l.daily_use,
@@ -885,7 +935,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		var l StockLevel
 		var amt, lastAmt, lastQty int64
 		var stop *bool
-		if err := r.Scan(&s.ID, &s.Class, &s.Name, &s.CategoryID, &s.Unit, &s.SemiMode, &s.BatchQty, &s.StopDefault,
+		if err := r.Scan(&s.ID, &s.Class, &s.Name, &s.Code, &s.CategoryID, &s.Unit, &s.SemiMode, &s.BatchQty, &s.StopDefault,
 			&s.Expiry, &s.ShelfDays, &s.NearDays, &s.ForItem, &s.Note, &s.Archived, &l.Qty, &amt, &lastAmt, &lastQty, &stop, &l.Unused, &l.AlertQty, &l.AlertDays,
 			&l.ParQty, &l.ParDays, &l.Places, &l.RefillTo, &l.DailyUse, &s.Used); err != nil {
 			return s, err
@@ -911,6 +961,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		}
 		s.Level = &l
 		s.Units, s.Parts, s.Barcodes = []StockUnit{}, []StockPart{}, []string{}
+		_, s.Py = pinyinOf(s.Name)
 		return s, nil
 	})
 	if err != nil || len(out) == 0 {

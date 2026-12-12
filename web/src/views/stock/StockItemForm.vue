@@ -7,16 +7,18 @@ import { del, get, post, put } from '../../api'
 import { t } from '../../i18n'
 import { qtyNum, qtyText, STOCK_CLASSES, stockError, toMilli, type StockBatch, type StockClass, type StockItem, type StockOverview } from '../../stock'
 import '../../stockMake'
+import '../../stockGridMore'
 import { daysText } from '../../stockExpiry'
 
-const props = defineProps<{ item: StockItem | null; overview: StockOverview; base: string }>()
-const emit = defineEmits<{ close: []; saved: [] }>()
+// name: a new one's, typed in the grid (新建库存品, Alt+N)
+const props = defineProps<{ item: StockItem | null; overview: StockOverview; base: string; name?: string }>()
+const emit = defineEmits<{ close: []; saved: [id?: number] }>()
 
 const it = props.item
 // the class decides whether it stops selling by default (按件 yes, 原料 no)
 const stopDefault = (c: StockClass) => c === 'product'
 const f = reactive({
-  class: (it?.class ?? 'raw') as StockClass, name: it?.name ?? '', category_id: it?.category_id ?? null as number | null, unit: it?.unit ?? 'g',
+  class: (it?.class ?? 'raw') as StockClass, name: it?.name ?? props.name ?? '', code: it?.code ?? '', category_id: it?.category_id ?? null as number | null, unit: it?.unit ?? 'g',
   note: it?.note ?? '',
   units: (it?.units ?? []).map(u => ({ id: u.id, name: u.name, factor: qtyNum(u.factor), buy_default: u.buy_default, barcode: u.barcode ?? '' })),
   barcodes: (it?.barcodes ?? []).join(', '),
@@ -50,7 +52,7 @@ async function save() {
   error.value = ''
   const units = f.units.filter(u => u.name.trim())
   const body = {
-    class: f.class, name: f.name, category_id: f.category_id, unit: f.unit, note: f.note, semi_mode: f.class === 'semi' ? f.semi_mode : 'expand',
+    class: f.class, name: f.name, code: f.code.trim(), category_id: f.category_id, unit: f.unit, note: f.note, semi_mode: f.class === 'semi' ? f.semi_mode : 'expand',
     units: units.map(u => ({ id: u.id, name: u.name.trim(), factor: toMilli(u.factor), buy_default: u.buy_default, barcode: u.barcode.trim() })),
     barcodes: f.barcodes.split(/[,，\s]+/).map(c => c.trim()).filter(Boolean),
     parts: f.class === 'semi' ? f.parts.filter(p => p.stock_item_id).map(p => ({ stock_item_id: p.stock_item_id, qty: toMilli(p.qty) })) : [],
@@ -64,8 +66,8 @@ async function save() {
   }
   busy.value = true
   try {
-    await (it ? put(`${props.base}/stock/items/${it.id}`, body) : post(`${props.base}/stock/items`, body))
-    emit('saved')
+    const saved = await (it ? put<StockItem>(`${props.base}/stock/items/${it.id}`, body) : post<StockItem>(`${props.base}/stock/items`, body))
+    emit('saved', saved?.id)
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }
 }
 async function archive() {
@@ -87,6 +89,8 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
         </div>
         <div class="grid2">
           <label class="field"><span>{{ t('kc.it.name') }}</span><input v-model="f.name" maxlength="60" required data-testid="stock-item-name" /></label>
+          <label class="field"><span>{{ t('kc.gm.code') }}</span><input v-model="f.code" maxlength="20" :placeholder="t('kc.gm.code_ph')"
+            data-testid="stock-item-code" /></label>
           <label class="field"><span>{{ t('kc.it.cat') }}</span><select v-model="f.category_id">
             <option :value="null">{{ t('kc.it.no_cat') }}</option>
             <option v-for="c in overview.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>

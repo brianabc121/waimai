@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -33,8 +34,11 @@ const (
 // becomes (new: a stock item made; exists: one the merchant has) or why
 // not (error, Code a key of openingErrors).
 type StockOpeningRow struct {
-	Row      int         `json:"row"`
-	Name     string      `json:"name"`
+	Row  int    `json:"row"`
+	Name string `json:"name"`
+	// ItemCode is the stock item's own code (编号): a row is put to the
+	// stock item of its code before one of its name
+	ItemCode string      `json:"item_code,omitempty"`
 	Class    string      `json:"class,omitempty"`
 	Category string      `json:"category,omitempty"`
 	Unit     string      `json:"unit,omitempty"`
@@ -88,6 +92,9 @@ var openingErrors = map[string]string{
 	"category":      "a category is up to 40 characters",
 	"place":         "a place is up to 30 characters",
 	"for_item":      "an item sold by the piece: set its quantity on the item",
+	"item_code":     "a code is up to 20 letters or digits, without spaces",
+	"code_taken":    "the code is another stock item's than the one of this name",
+	"code_differs":  "the stock item has another code",
 }
 
 func (r *StockOpeningRow) fail(code string) {
@@ -98,6 +105,7 @@ func (r *StockOpeningRow) fail(code string) {
 }
 
 var stockOpeningCols = map[string][]string{
+	"code":     {"编号", "库存品编号", "代码", "code", "item code", "sku"},
 	"name":     {"名称", "库存品", "名字", "品名", "name", "item", "stock item"},
 	"class":    {"种类", "类", "类别", "class", "kind", "type"},
 	"category": {"分类", "category"},
@@ -177,11 +185,11 @@ func StockOpeningTemplate() ([]byte, error) {
 	f := excelize.NewFile()
 	defer f.Close()
 	sheet := f.GetSheetName(0)
-	head := []any{"名称 Name", "种类 Kind", "分类 Category", "基本单位 Base unit", "包装单位 Packing units", "条码 Barcodes",
+	head := []any{"编号 Code", "名称 Name", "种类 Kind", "分类 Category", "基本单位 Base unit", "包装单位 Packing units", "条码 Barcodes",
 		"存放位置 Place", "期初数量 Opening qty", "数量单位 Qty unit", "单价 Price", "预警量 Alert below", "标准量 Usual"}
 	rows := [][]any{
-		{"鲜奶", "原料", "乳制品", "ml", "盒=1000; 箱=12000", "", "冷藏柜", 24, "盒", 95, 5000, 20000},
-		{"瓶装水", "成品", "饮料", "pc", "箱=24", "4800016644290", "仓库", 48, "pc", 12, 24, ""},
+		{"R001", "鲜奶", "原料", "乳制品", "ml", "盒=1000; 箱=12000", "", "冷藏柜", 24, "盒", 95, 5000, 20000},
+		{"", "瓶装水", "成品", "饮料", "pc", "箱=24", "4800016644290", "仓库", 48, "pc", 12, 24, ""},
 	}
 	if err := f.SetSheetRow(sheet, "A1", &head); err != nil {
 		return nil, err
@@ -192,8 +200,8 @@ func StockOpeningTemplate() ([]byte, error) {
 			return nil, err
 		}
 	}
-	_ = f.SetColWidth(sheet, "A", "L", 16)
-	_ = f.SetColWidth(sheet, "E", "E", 22)
+	_ = f.SetColWidth(sheet, "A", "M", 16)
+	_ = f.SetColWidth(sheet, "F", "F", 22)
 	var buf bytes.Buffer
 	if err := f.Write(&buf); err != nil {
 		return nil, err
@@ -321,6 +329,10 @@ func readOpeningRow(c []string, col map[string]int, line int) StockOpeningRow {
 	if r.Name == "" || utf8.RuneCountInString(r.Name) > stockNameMax {
 		r.fail("name")
 	}
+	r.ItemCode = cellOf(c, col, "code")
+	if utf8.RuneCountInString(r.ItemCode) > stockCodeMax || strings.ContainsFunc(r.ItemCode, unicode.IsSpace) {
+		r.fail("item_code")
+	}
 	if w := cellOf(c, col, "class"); w != "" {
 		if r.Class = stockClassWords[strings.ToLower(w)]; r.Class == "" {
 			r.fail("class")
@@ -391,19 +403,31 @@ func readOpeningRow(c []string, col map[string]int, line int) StockOpeningRow {
 func checkOpeningRows(ctx context.Context, q Querier, branchID, merchantID int64, rows []StockOpeningRow) error {
 	type known struct {
 		id      int64
+		name    string
+		code    string
 		unit    string
 		forItem bool
 		units   []StockUnit
 	}
 	items := map[string]known{}
-	if err := rowsEach(ctx, q, `SELECT id, name, unit, for_item IS NOT NULL OR for_hq_item IS NOT NULL FROM stock_items WHERE merchant_id=$1 AND NOT archived`,
+	byCode := map[string]string{}  // a code (lower case) to its stock item's name
+	takenCode := map[string]bool{} // the codes of archived stock items
+	if err := rowsEach(ctx, q, `SELECT id, name, code, unit, for_item IS NOT NULL OR for_hq_item IS NOT NULL, archived FROM stock_items
+		WHERE merchant_id=$1 AND (NOT archived OR code <> '')`,
 		[]any{merchantID}, func(r pgx.Rows) error {
 			var k known
-			var name string
-			if err := r.Scan(&k.id, &name, &k.unit, &k.forItem); err != nil {
+			var archived bool
+			if err := r.Scan(&k.id, &k.name, &k.code, &k.unit, &k.forItem, &archived); err != nil {
 				return err
 			}
-			items[name] = k
+			if archived {
+				takenCode[strings.ToLower(k.code)] = true
+				return nil
+			}
+			items[k.name] = k
+			if k.code != "" {
+				byCode[strings.ToLower(k.code)] = k.name
+			}
 			return nil
 		}); err != nil {
 		return err
@@ -438,13 +462,33 @@ func checkOpeningRows(ctx context.Context, q Querier, branchID, merchantID int64
 	}
 	seen := map[string]bool{}
 	mine := map[string]string{} // a code to the row's name that has it
+	ownCodes := map[string]bool{}
 	for i := range rows {
 		r := &rows[i]
+		// a stock item of its code first, then of its name; a code of no
+		// stock item goes to the one of the name (or the new one)
+		lc := strings.ToLower(r.ItemCode)
+		if name, ok := byCode[lc]; ok && lc != "" {
+			if k, has := items[r.Name]; has && k.name != name {
+				r.fail("code_taken")
+			} else {
+				r.Name = name
+			}
+		} else if lc != "" && takenCode[lc] {
+			r.fail("code_taken")
+		}
+		if lc != "" && ownCodes[lc] {
+			r.fail("same")
+		}
+		ownCodes[lc] = lc != ""
 		if r.Name != "" && seen[r.Name] {
 			r.fail("same")
 		}
 		seen[r.Name] = true
 		k, exists := items[r.Name]
+		if exists && lc != "" && k.code != "" && strings.ToLower(k.code) != lc {
+			r.fail("code_differs")
+		}
 		units := r.Units
 		if exists {
 			if r.Result != "error" {
@@ -536,14 +580,22 @@ func takeOpeningRow(ctx context.Context, tx pgx.Tx, branchID, merchantID int64, 
 		cat = &id
 	}
 	if r.stockID == 0 {
-		if err := tx.QueryRow(ctx, `INSERT INTO stock_items (merchant_id, class, name, category_id, unit, stop_default, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, merchantID, r.Class, r.Name, cat, r.Unit, r.Class == "product",
+		if err := tx.QueryRow(ctx, `INSERT INTO stock_items (merchant_id, class, name, code, category_id, unit, stop_default, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, merchantID, r.Class, r.Name, r.ItemCode, cat, r.Unit, r.Class == "product",
 			nullID(actor.ID)).Scan(&r.stockID); err != nil {
 			return err
 		}
-	} else if cat != nil {
-		if _, err := tx.Exec(ctx, `UPDATE stock_items SET category_id=$2, updated_at=now() WHERE id=$1`, r.stockID, cat); err != nil {
-			return err
+	} else {
+		if cat != nil {
+			if _, err := tx.Exec(ctx, `UPDATE stock_items SET category_id=$2, updated_at=now() WHERE id=$1`, r.stockID, cat); err != nil {
+				return err
+			}
+		}
+		// the code written for a stock item that has none
+		if r.ItemCode != "" {
+			if _, err := tx.Exec(ctx, `UPDATE stock_items SET code=$2 WHERE id=$1 AND code=''`, r.stockID, r.ItemCode); err != nil {
+				return err
+			}
 		}
 	}
 	// the packing units it has not yet; the quantity's unit by its id

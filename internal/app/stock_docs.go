@@ -164,6 +164,18 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 	if out.Items, err = stockItems(ctx, a.DB, branchID, nil, costs); err != nil {
 		return nil, err
 	}
+	if err := markRecentItems(ctx, a.DB, branchID, out.Items); err != nil {
+		return nil, err
+	}
+	way, err := onTheWay(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Items {
+		if l := out.Items[i].Level; l != nil {
+			l.OnWay = way[out.Items[i].ID]
+		}
+	}
 	mid, err := merchantOfBranch(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err
@@ -270,4 +282,23 @@ func (a *App) LastPrices(ctx context.Context, branchID int64, supplierID *int64)
 		return nil
 	})
 	return out, err
+}
+
+// markRecentItems marks the stock items written on a document of the store
+// in the last 30 days.
+func markRecentItems(ctx context.Context, q Querier, branchID int64, items []StockItem) error {
+	recent := map[int64]bool{}
+	if err := rowsEach(ctx, q, `SELECT DISTINCT l.stock_item_id FROM stock_docs d JOIN stock_doc_lines l ON l.doc_id = d.id
+		WHERE d.branch_id = $1 AND d.created_at > now() - interval '30 days'`, []any{branchID}, func(r pgx.Rows) error {
+		var id int64
+		err := r.Scan(&id)
+		recent[id] = true
+		return err
+	}); err != nil {
+		return err
+	}
+	for i := range items {
+		items[i].Recent = recent[items[i].ID]
+	}
+	return nil
 }

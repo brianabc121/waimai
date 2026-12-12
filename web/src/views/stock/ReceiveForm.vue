@@ -28,11 +28,18 @@ import { dearer, reasonText, REJECT_CODES, unitPrice, type LastPrice } from '../
 import StockPhotos from './StockPhotos.vue'
 import StockGrid from './StockGrid.vue'
 import '../../stockExpiry'
-import { type InvoiceResult } from '../../stockTools'
+import { type InvoiceLine, type InvoiceResult } from '../../stockTools'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
+import { parsePaste } from '../../gridPaste'
+import { clearDraft, loadDraft, saveDraft, type ItemBuying } from '../../stockGridMore'
+import StockPick, { type Picked } from './StockPick.vue'
+import StockPaste, { type PasteRow } from './StockPaste.vue'
+import StockItemForm from './StockItemForm.vue'
 
-const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null }>()
-const emit = defineEmits<{ close: []; done: [StockDoc] }>()
+// canNew: a new stock item may be made from the grid (inventory.manage)
+const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null; canNew?: boolean }>()
+// reload: the overview again (a stock item made from the grid)
+const emit = defineEmits<{ close: []; done: [StockDoc]; reload: [] }>()
 
 interface Line {
   stock_item_id: number; unit_id: number; qty: string; price: string; amount: string; byAmount: boolean
@@ -424,6 +431,8 @@ async function save() {
   try {
     const url = props.fix ? `${props.base}/stock/receipts/${props.fix.id}/correct` : `${props.base}/stock/receipts`
     const d = await post<StockDoc>(url, body, { 'Idempotency-Key': key })
+    clearTimeout(timer)
+    if (!props.fix && !props.work) clearDraft('receive', branchKey, draftRef)
     // something was off against the order: what came of it, the owner told
     if (order && offLines.value.length) { posted.value = d; step.value = 'done' } else emit('done', d)
   } catch (e) {
@@ -554,6 +563,162 @@ const itemMeta = (it: StockItem) => {
   return [u?.name ?? it.unit, it.level ? t('kc.gd.r.have') + ' ' + qtyNum(it.level.qty) + ' ' + it.unit : '', per > 0 ? fine(per) : ''].filter(Boolean).join(' · ')
 }
 function gridSend() { void save() }
+
+// ---- the grid's tools (§14.4–14.5, Q27–Q30) ----
+// F7: many stock items at once, not against an order (its lines are the order's)
+const picking = ref(false)
+function onPick() { if (!byOrder.value) picking.value = true }
+// the line a stock item goes to: the next empty one from row at, else a new one
+function freeLine(at: number): Line | null {
+  for (let i = Math.max(0, at); i < f.lines.length; i++) if (!f.lines[i].stock_item_id && !f.lines[i].order_line) return f.lines[i]
+  for (const l of f.lines) if (!l.stock_item_id && !l.order_line) return l
+  if (f.lines.length >= 100) return null
+  f.lines.push(blank())
+  return f.lines[f.lines.length - 1]
+}
+function setItem(l: Line, id: number, unit: number | null) {
+  l.stock_item_id = id
+  pick(l)
+  if (unit != null && unit !== l.unit_id) {
+    l.unit_id = unit
+    if (l.auto) { l.price = ''; startPrice(l) }
+  }
+}
+function pickedIn(list: Picked[]) {
+  picking.value = false
+  for (const p of list) {
+    // already in the grid in that unit: the quantity is added
+    const same = f.lines.find(l => l.stock_item_id === p.stock_item_id && l.unit_id === (p.unit_id ?? 0) && !l.order_line)
+    if (same) { same.qty = qtyNum(toMilli(same.qty) + toMilli(p.qty)); continue }
+    const l = freeLine(row.value)
+    if (!l) break
+    setItem(l, p.stock_item_id, p.unit_id ?? 0)
+    l.qty = p.qty
+  }
+}
+
+// rows pasted from Excel or a chat: put to stock items by the server, checked, then in
+const pasted = ref<{ lines: InvoiceLine[]; labels: string[]; at: number } | null>(null)
+async function onPaste(text: string, at: number) {
+  if (byOrder.value) return
+  const rows = parsePaste(text)
+  if (!rows.length) { error.value = t('kc.gm.paste_none'); return }
+  error.value = ''
+  try {
+    const r = await post<{ lines: InvoiceLine[] }>(`${props.base}/stock/paste`, {
+      supplier_id: f.supplier_id > 0 ? f.supplier_id : null,
+      rows: rows.map(x => ({ name: x.name, qty: x.qty, unit: x.unit, price: x.price, amount: x.amount })),
+    })
+    pasted.value = { lines: r.lines, labels: rows.map(x => x.label ?? x.name), at }
+  } catch (e) { error.value = stockError(e) }
+}
+async function pasteIn(rows: PasteRow[]) {
+  const at = pasted.value?.at ?? f.lines.length
+  pasted.value = null
+  for (const p of rows) {
+    const l = freeLine(at)
+    if (!l) break
+    setItem(l, p.stock_item_id, p.unit_id ?? 0)
+    l.qty = p.qty
+    if (p.price) { l.price = p.price; l.auto = false }
+    l.invoice = p.invoice
+    l.match = p.hand ? undefined : l.match
+  }
+  // what was put by hand is remembered for the next time, sent or not
+  const hand = rows.filter(r => r.hand && r.invoice)
+  if (hand.length) {
+    try {
+      await post(`${props.base}/stock/paste/names`, { supplier_id: f.supplier_id > 0 ? f.supplier_id : null,
+        names: hand.map(r => ({ name: r.invoice, stock_item_id: r.stock_item_id, unit_id: r.unit_id })) })
+    } catch { /* remembered when the receipt goes in */ }
+  }
+}
+
+// Alt+N, or the list's last line: a new stock item named as typed, put in the row
+const creating = ref<{ at: number; name: string } | null>(null)
+const waiting = ref<{ at: number; id: number } | null>(null)
+function onCreate(at: number, name: string) { if (props.canNew && !byOrder.value) creating.value = { at, name } }
+function created(id?: number) {
+  const at = creating.value?.at ?? row.value
+  creating.value = null
+  if (!id) return
+  waiting.value = { at, id }
+  emit('reload')
+}
+// once the overview has it, it goes in the row it was made from
+follow(items, list => {
+  const w = waiting.value
+  if (!w || !list.some(x => x.id === w.id)) return
+  waiting.value = null
+  const l = f.lines[w.at] && !f.lines[w.at].stock_item_id && !f.lines[w.at].order_line ? f.lines[w.at] : freeLine(w.at)
+  if (l) { setItem(l, w.id, null); sheetRef.value?.focusAt(f.lines.indexOf(l), 'qty') }
+})
+
+// the grid copied out as a table, for Excel or the supplier
+const copied = ref('')
+async function copyOut() {
+  const text = sheetRef.value?.asText((l: Line) => !!l.stock_item_id) ?? ''
+  try { await navigator.clipboard.writeText(text) } catch {
+    const ta = document.createElement('textarea')
+    ta.value = text; document.body.appendChild(ta); ta.select()
+    try { document.execCommand('copy') } catch { /* nothing */ }
+    ta.remove()
+  }
+  copied.value = t('kc.gm.copied')
+  setTimeout(() => { copied.value = '' }, 4000)
+}
+
+// what the row's stock item has on the way and its last three prices
+const buying = ref(new Map<number, ItemBuying>())
+follow(() => page.value ? rowLine.value?.stock_item_id ?? 0 : 0, async id => {
+  if (!id || buying.value.has(id)) return
+  try {
+    const b = await get<ItemBuying>(`${props.base}/stock/items/${id}/buying`)
+    buying.value = new Map(buying.value).set(id, b)
+  } catch { /* none shown */ }
+}, { immediate: true })
+const rowBuying = computed(() => rowLine.value ? buying.value.get(rowLine.value.stock_item_id) ?? null : null)
+const day = (at: string) => at.slice(5, 10)
+
+// a receipt not sent is kept on this computer (Q30): not a correction, not on the workbench
+const branchKey = props.base.replace(/\D+/g, '')
+const draftRef = props.order?.id ?? 0
+const keeps = computed(() => page.value && !props.fix && !props.work && step.value === 'edit')
+interface Kept { supplier: string; supplier_id: number; request_id: number; note: string; fee: string; lines: Line[] }
+const kept = ref<{ at: number; data: Kept } | null>(null)
+let asked = false
+onMounted(() => {
+  if (props.fix || props.work) return
+  const d = loadDraft<Kept>('receive', branchKey, draftRef)
+  if (!d || !d.data.lines?.some(l => l.stock_item_id)) return
+  // against an order the lines must still be the order's as it is now
+  if (props.order) {
+    const now = new Map(f.lines.map(l => [l.order_line, l.left]))
+    if (!d.data.lines.every(l => !l.order_line || now.get(l.order_line) === l.left)) { clearDraft('receive', branchKey, draftRef); return }
+  }
+  kept.value = d
+})
+function takeDraft() {
+  const d = kept.value
+  kept.value = null; asked = true
+  if (!d) return
+  Object.assign(f, { supplier: d.data.supplier, supplier_id: d.data.supplier_id, request_id: d.data.request_id, note: d.data.note, fee: d.data.fee })
+  f.lines = d.data.lines.map(l => ({ ...blank(), ...l }))
+  void loadPrices()
+}
+function dropDraft() { kept.value = null; asked = true; clearDraft('receive', branchKey, draftRef) }
+let timer = 0
+follow(() => [f.supplier, f.supplier_id, f.request_id, f.note, f.fee, f.lines], () => {
+  // a draft found is asked about first, so it is not written over
+  if (!keeps.value || kept.value) return
+  clearTimeout(timer)
+  timer = window.setTimeout(() => {
+    if (!f.lines.some(l => l.stock_item_id && (l.qty || l.price || l.order_line))) return
+    if (props.order && !asked && !f.note && !f.fee && !f.lines.some(l => isOff(l) || l.price !== l.orderPrice)) return
+    saveDraft<Kept>('receive', branchKey, draftRef, { supplier: f.supplier, supplier_id: f.supplier_id, request_id: f.request_id, note: f.note, fee: f.fee, lines: f.lines })
+  }, 600)
+}, { deep: true })
+const draftTime = (at: number) => new Date(at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.no }) : props.order ? t('kc.b.r.title', { name: supName.value }) : t('kc.rc.new'))
 </script>
 
@@ -573,6 +738,9 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
       </div>
     </header>
     <div v-if="error" class="banner bad" data-testid="receive-error">{{ error }}</div>
+    <div v-if="kept" class="banner info rp-draft" data-testid="grid-draft"><span>{{ t('kc.gm.draft', { time: draftTime(kept.at) }) }}</span>
+      <button type="button" class="btn small primary" data-testid="grid-draft-on" @click="takeDraft">{{ t('kc.gm.draft_on') }}</button>
+      <button type="button" class="btn small" data-testid="grid-draft-drop" @click="dropDraft">{{ t('kc.gm.draft_drop') }}</button></div>
     <div v-if="step === 'done' && posted" class="rp-done stack">
       <section class="card okc" data-testid="receive-done"><b>✓ {{ t('kc.rv.done', { no: posted.no }) }}</b><span>{{ cameText }}</span></section>
       <section class="card"><b>🔔 {{ t('kc.rv.told') }}</b>
@@ -604,9 +772,14 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
       <div class="rp-body">
         <div class="rp-main">
           <StockGrid ref="sheetRef" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
-            :can-add="!byOrder && f.lines.length < 100" test="receive-grid" @add="addRow" @remove="dropRow" @submit="gridSend" @focus="i => row = i" />
+            :can-add="!byOrder && f.lines.length < 100" :can-new="canNew && !byOrder" test="receive-grid" @add="addRow" @remove="dropRow"
+            @submit="gridSend" @focus="i => row = i" @pick="onPick" @create="onCreate" @paste="onPaste" />
           <div class="rp-sum">
-            <button v-if="!byOrder && f.lines.length < 100" type="button" class="btn small" data-testid="receive-add" @click="addRow">＋ {{ t('kc.rc.add_line') }}</button>
+            <span class="tools">
+              <button v-if="!byOrder && f.lines.length < 100" type="button" class="btn small" data-testid="receive-add" @click="addRow">＋ {{ t('kc.rc.add_line') }}</button>
+              <button v-if="!byOrder" type="button" class="btn small" data-testid="grid-pick" @click="onPick">{{ t('kc.gm.pick_btn') }}</button>
+              <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
+              <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small></span>
             <label class="field inl"><span>{{ t('kc.b.r.fee') }}</span><input v-model="f.fee" type="number" min="0" step="0.01" data-testid="receive-fee" /></label>
             <b class="total" data-testid="receive-total">{{ t('kc.rc.total', { amount: money(total, cur) }) }}</b>
           </div>
@@ -637,13 +810,21 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
               <span>{{ qtyNum(itemOf(rowLine.stock_item_id)!.level!.par_qty!) }} {{ itemOf(rowLine.stock_item_id)!.unit }}</span></div>
             <div v-if="lastOf(rowLine)" class="kv small"><span class="muted">{{ t('kc.gd.r.last') }}</span>
               <span>{{ fine(lastOf(rowLine)!.per) }} / {{ unitName(rowLine) }}<template v-if="!lastOf(rowLine)!.own"> · {{ t('kc.gd.r.store') }}</template></span></div>
+            <div v-if="rowBuying?.on_way" class="kv small" data-testid="grid-row-way"><span class="muted">{{ t('kc.gm.r.way') }}</span>
+              <span>{{ qtyNum(Math.round(rowBuying.on_way * MILLI / factorOf(rowLine))) }} {{ unitName(rowLine) }}</span></div>
+            <div v-if="rowBuying?.prices.length" class="prices small" data-testid="grid-row-prices"><span class="muted">{{ t('kc.gm.r.prices') }}</span>
+              <span v-for="p in rowBuying.prices" :key="p.doc_no" class="pr">{{ money(p.price, cur) }} / {{ p.unit_name }}
+                <span class="muted">· {{ day(p.at) }}{{ p.supplier ? ' · ' + p.supplier : '' }}</span></span></div>
             <button v-if="byOrder && rowLine.order_line" type="button" class="btn small" data-testid="grid-off" @click="openOff(row)">{{ t('kc.gd.off') }}</button>
             <span v-if="byOrder && rowLine.order_line" class="small muted">{{ t('kc.gd.off_hint') }}</span>
           </section>
-          <p class="small muted keys">{{ t('kc.gd.keys') }}</p>
+          <p class="small muted keys">{{ t('kc.gd.keys') }}<br />{{ t('kc.gm.keys') }}<template v-if="!fix"><br />{{ t('kc.gm.draft_kept') }}</template></p>
         </aside>
       </div>
     </template>
+    <StockPick v-if="picking" :items="items" :categories="overview.categories" :first="firstItems" @close="picking = false" @add="pickedIn" />
+    <StockPaste v-if="pasted" :lines="pasted.lines" :labels="pasted.labels" :items="items" prices @close="pasted = null" @add="pasteIn" />
+    <StockItemForm v-if="creating" :item="null" :overview="overview" :base="base" :name="creating.name" @close="creating = null" @saved="created" />
   </div>
   <div v-else class="sheet-mask" @click.self="emit('close')">
     <form class="sheet center wide" data-testid="receive-form" :data-order="order?.no" :data-step="step" @submit.prevent="byOrder && step === 'edit' ? toCheck() : save()">
@@ -989,7 +1170,10 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
 .rp-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
 .rp-main { display: grid; gap: 10px; }
 .rp-sum { display: flex; align-items: center; gap: 16px; justify-content: flex-end; flex-wrap: wrap; }
-.rp-sum .btn { margin-inline-end: auto; }
+.rp-sum .tools { margin-inline-end: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rp-draft { display: flex; align-items: center; gap: 10px; }
+.rp-draft span { flex: 1; }
+.rp-side .prices { display: grid; gap: 2px; }
 .rp-sum .field { display: flex; align-items: center; gap: 6px; }
 .rp-sum .field input { width: 110px; }
 .rp-side { display: grid; gap: 10px; position: sticky; top: 0; }
