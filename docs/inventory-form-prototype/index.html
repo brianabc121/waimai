@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>库存出入库填表优化效果图</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="../checklist-prototype/checklist.css" />
+<link rel="stylesheet" href="../inventory-prototype/inventory.css" />
+<link rel="stylesheet" href="form.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 库存出入库填表优化 · 效果图原型。?s=1..15 每一张图（docs/INVENTORY_FORM_DESIGN.md）。店名、人名、数量、价钱都是示意数据。
+// 示意的门店：马卡蒂小馆（菲律宾，比索 ₱，餐饮 + 奶茶）。员工：后厨 阿明、吧台 小红；店主 owner1。今天 12-14 周一。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  right: sv('<path d="m9 6 6 6-6 6"/>', 14, 2.4),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.6),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  cam: (s = 14) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 2),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2),
+  scan: (s = 15) => sv('<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 12h10"/>', s, 2),
+  truck: (s = 15) => sv('<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>', s, 1.9),
+  box: (s = 15) => sv('<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>', s, 1.9),
+  eyeoff: (s = 14) => sv('<path d="M3 3l18 18M10.6 6.2A9.6 9.6 0 0 1 12 6c5 0 8.5 4.5 9.5 6-.5.8-1.6 2.3-3.2 3.6M6.5 7.6C4.5 9 3.1 10.9 2.5 12c1 1.5 4.5 6 9.5 6 1.4 0 2.7-.3 3.8-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>', s, 1.9),
+  coin: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.2c-.5-.8-1.4-1.2-2.5-1.2-1.5 0-2.6.8-2.6 2s1 1.6 2.6 2c1.6.4 2.7.9 2.7 2.1s-1.2 2-2.7 2c-1.2 0-2.2-.5-2.7-1.4M12 6.5V8M12 16v1.5"/>', s, 1.8),
+  bell: (s = 15) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>', s, 1.9),
+  back2: (s = 14) => sv('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', s, 2),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  users: (s = 14) => sv('<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14c2.4.2 4 1.7 4.5 4"/>', s, 1.8),
+}
+const sb = (cls = 'wht', t = '10:12') => `<div class="sb ${cls}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, st2 = '') => `<div class="phone" style="${st2}">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`
+const cbx = (on) => `<span class="cbx ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span>`
+const AV = { 明: '#c2410c', 红: '#be185d', 店: '#7a1f16', 王: '#4b5563', 杰: '#0f766e' }
+const av = (n, sm) => `<span class="av2 ${sm ? 'sm' : ''}" style="background:${AV[n] || '#888'}">${n}</span>`
+const st = (c, t) => `<span class="k-st ${c}">${t}</span>`
+const nm = (ic, n, sub = '') => `<div class="k-nm"><span class="k-ic">${ic}</span><div><b>${n}</b>${sub ? `<small>${sub}</small>` : ''}</div></div>`
+const ic = (e, s = 26) => `<span class="k-ic" style="width:${s}px;height:${s}px;font-size:${Math.round(s * .58)}px">${e}</span>`
+const pho = (e, g = '', st2 = '') => `<div class="pho ${g}" style="${st2}">${e}</div>`
+const fl = (lab, val, o = {}) => `<div class="f-fl"><label>${lab}</label><div class="f-in ${o.c || ''}">${val}${o.u ? `<span class="sp"></span><small>${o.u}</small>` : ''}</div></div>`
+
+// 商家后台左侧导航（照现在的顺序，节选）
+function side(on) {
+  const nav = [['点单'], ['商品订单'], ['客户管理'], ['桌台'], ['后厨'], ['消息'], ['商品'], ['库存', ['库存总览', '收货入库', '进货', '盘点', '损耗', '加工', '模板', '库存流水', '报表', '库存设置']], ['店铺装修'], ['市场营销'], ['财务'], ['员工']]
+  const badge = { 收货入库: 3, 进货: 1, 盘点: 1 }
+  let h = `<aside class="side"><div class="shop">马卡蒂小馆<small>餐饮 · Makati · 店主</small></div>`
+  for (const [g, subs] of nav) {
+    h += `<div class="it ${g === on ? 'on' : ''}">${g}</div>`
+    if (subs) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${badge[s] ? `<span class="navn">${badge[s]}</span>` : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const pc = (on, inner, st2 = '') => `<div class="pc" style="${st2}">${side(on)}<div class="main">${inner}</div></div>`
+const head = (t, sub, acts = '') => `<div class="ohd"><div><h1>${t}</h1><p>${sub}</p></div><span class="sp"></span>${acts}</div>`
+const tabs = (list, on) => `<div class="ox-tabs2">${list.map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n ? `<span class="n">${n}</span>` : ''}</span>`).join('')}</div>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+// 员工工作台（手机）
+const wkh = (who = '后厨 阿明') => `<div class="wkh"><div><b>员工工作台</b><small>${who} · 马卡蒂小馆</small></div><span class="idp">店内 ▾</span></div>`
+const wt = (on, n = {}) => `<div class="wtabs" style="grid-template-columns:repeat(4,1fr)">${['任务', '已完成', '学习', '我的'].map(t => `<span class="${t === on ? 'on' : ''}">${t}${n[t] ? `<em>${n[t]}</em>` : ''}</span>`).join('')}</div>`
+const rtop = (t, right = '') => `<div class="rtop"><div class="row"><span>${I.back}</span><b>${t}</b><span class="sp"></span>${right}</div></div>`
+
+const S = {}
+
+// ===================== 01 调研对照 =====================
+S[1] = () => {
+  const R = [
+    ['按订货单收货', '订货数先填好，一个“全部收到”就完；只改不一样的行，每行的结果只有“收下 / 少送 / 拒收”三种。没到的货当场选“还会送（留着订单）”还是“不要了（关掉）”。', 'Lightspeed、QuoteToMe、Supy', '订货数先填好了，但没有“全部收到”；少送和拒收挤在一个“短 N”里（订 36、收 34、拒收 1 显示“短 2”）；没到的要回后台关。', '一键“全部照单收到”；哪行不对点“不对”，四个选项（少送、坏了拒收、送成别的、价钱不对）；收完先看小结，问没到的还送不送。'],
+    ['差异和索赔', '差异当场记、当场拍、当场让送货的人认，过后再要钱基本要不回来；每行差异有状态（待处理、已扣款、已退钱）。', 'Supy、Edify', '只按实收记欠款，没有“差异”这个东西；对账单看不出哪次少送、哪次拒收，也没要求拍照。', '入库单带差异小结（拒收 1、少送 1），进欠供应商和对账单；有差异必须拍送货单；店主收到推送。'],
+    ['价钱', '按订货价或上次价核对，超出容差（成箱的约 1%、称重的约 5%）标出来、通知采购；改价可以不动标准价。', 'Toast xtraCHEF、Supy、Tabology', '有订货单按订货价；<b class="r">没订货单的单价可以空着，按 ₱0 入库</b>（实测平均成本被拉低、欠供应商少记）；涨价只在后台标黄。', '单价默认这家上次的价；要 ₱0 必须勾“送的，不要钱”；比上次贵超过店里的线（默认 10%）推送店主。'],
+    ['现结付款', '小店常见“送货当场给现金”：收货单上直接记“已付、从哪付”，钱箱和交班对得上。', '国内门店收银 + 进销存常见做法', '“当场付”只在后台、只有“进货”权限的人能用；店员在手机上收了现结的货，系统挂成欠款、钱箱对不上。', '店主可以给店员“收货时从钱箱付”，每次有上限（默认 ₱2,000），要拍收据。'],
+    ['盘点', '按存放位置、照货架顺序走（shelf-to-sheet）；每个单位分开填；数字键盘带加减乘除；几个人分区同时盘、没网也能盘；明盘 / 暗盘；也有语音盘点。', 'Restaurant365、WISK、Craftable、哗啦啦门店宝', '按位置分组、盲盘、几盒加零头、扫条码、没网补交都有了；没有计算器，不能按位置分给几个人，顺序不能按自己走的路线排。', '盘点键盘带“+ × −”和“没有了”键；盘点表按位置分人，几个人同时盘；拖动排路线，下次照这个顺序。'],
+    ['报损', '坏了当场记，别等收工；记“什么、多少、为什么、谁”；按岗位准备好常报的东西。', 'Toast 报损指南、美国环保署报损表、Restaurant365', '要从全部库存品下拉里找；原因、拍照、审批线都有；报错了只能等经理撤。', '“常报的”快捷格和常用份量，三下报完；报的人 10 分钟内可以自己撤。'],
+    ['半成品', '系统按最近用量、保质期、现有量算“今天该做多少”，列成备料单。', 'Restaurant365 Suggest Prep、PrepFlow', '“管库存”的半成品全靠员工记得点“做了一批”，忘了就成负数或被自动停售。', '工作台“今天该做”：快不够了就提醒，点一下记一批；设成管库存时默认给预警量。'],
+    ['入口和权限', '手机优先，到货、该盘、该做推到人；权限按动作细分。', '各家手机 App', '库存卡在“我的”最下面；一个勾“能收货、盘点、报损”管全部，说明还漏了报损和做一批。', '“任务”页顶部出“库存待办”；员工页库存权限按动作分开勾。'],
+    ['模板', '常用的单子存成模板：订货按供应商（订货指南），报损按工位，调拨也有；点“用模板”整张填好，数量留空、填“通常订多少”或按标准量算；可以定订货日、照货架顺序拖。', 'Restaurant365、Toast xtraCHEF、MarginEdge', '只有盘点表和“订货建议”；收货、报损、要货、调拨每次从空白一样一样加。', '“库存 → 模板”：订货、收货、要货和调拨、报损都能存；交完一张单“存成模板”，没模板也能“照上次”；每样补到标准量 / 固定数 / 空着；挂每日清单定时，订货跟供应商的订货时间。'],
+  ]
+  const tb = `<table class="f-cmp"><tr><th style="width:120px">环节</th><th style="width:420px">业内常见做法</th><th style="width:420px">我们现在</th><th>这次怎么改</th></tr>
+    ${R.map(r => `<tr><td class="kk">${r[0]}</td><td>${r[1]}<span class="src">参考：${r[2]}</span></td><td class="now">${r[3]}</td><td class="new">${r[4]}</td></tr>`).join('')}</table>`
+  return board('01 · 调研结论：业内怎么设计出入库填表，我们差在哪', '国外几家餐饮库存系统（Restaurant365、MarketMan、Toast xtraCHEF、WISK、Lightspeed、Supy 等）和国内门店系统的共同点：照单默认、只改例外；差异当场记、当场拍；价钱有底、超线提醒；盘点按货架路线走；常用的单子存成模板；该做的事推到人。我们流程是全的，差在“例外”没有单独处理、价钱可以空着、几件事要靠人记得。',
+    `<div style="width:1640px">${tb}<div class="f-legend"><span>红底一列 = 我们现在</span><span>绿底一列 = 这次的方案</span><span>来源链接见方案文档第 2 节</span></div></div>`)
+}
+
+// ===================== 02 入口 =====================
+S[2] = () => {
+  const todo = (e, t, m, btn, pri) => `<div class="wcard">${ic(e, 34)}<div style="flex:1;min-width:0"><div class="t" style="font-size:14.5px">${t}</div><div class="m">${m}</div></div><span class="wbtn sm ${pri ? 'pri' : ''}">${btn}</span></div>`
+  const p1 = phone(`${sb('wkc')}${wkh()}
+    <div class="wpb">
+      <div class="wsec">${I.box(13)} 库存待办 <span class="f-pill y" style="margin-left:4px">4</span></div>
+      ${todo('🚚', '马尼拉乳业 到货', 'DH-0031 · 鲜奶 36 盒、果糖 6 盒 · 今天 10:00 前', '收货', 1)}
+      ${todo('⚫', '熟珍珠快不够了', '剩 300 g · 照最近 7 天，晚高峰前还要约 1,800 g', '做一批')}
+      ${todo('📦', 'BGC 店调来 1 张', 'DB-0004 · 生珍珠 5 kg · 昨天 18:20 发出', '收货')}
+      ${todo('🌙', '21:30 收档盘点', '每天收档：贵的几样 · 5 样 · 盲盘', '去盘')}
+      <div class="wsec" style="margin-top:6px">今天的清单</div>
+      <div class="wcard">${ic('🧹', 34)}<div style="flex:1"><div class="t" style="font-size:14.5px">开店清单</div><div class="m">3 / 5 · 10:30 截止</div></div><span class="k-hint">${I.right}</span></div>
+      <div class="wcard">${ic('🧊', 34)}<div style="flex:1"><div class="t" style="font-size:14.5px">冰箱温度</div><div class="m">14:00 拍照</div></div><span class="k-hint">${I.right}</span></div>
+    </div>${wt('任务', { 任务: 6 })}`)
+  const big = (e, t, m, pri) => `<div style="border:1px solid ${pri ? 'var(--wk)' : '#ececec'};background:${pri ? 'var(--wk-soft)' : '#fff'};border-radius:12px;padding:10px;display:grid;gap:2px;justify-items:start"><span style="font-size:22px">${e}</span><b style="font-size:14.5px;color:${pri ? 'var(--wk)' : '#1f2328'}">${t}</b><span class="k-hint">${m}</span></div>`
+  const p2 = phone(`${sb('wkc')}${wkh()}
+    <div class="wpb">
+      <div class="wcard" style="display:grid;gap:10px;align-items:stretch">
+        <div class="row" style="gap:8px"><span style="font-size:18px">📦</span><b style="font-size:16px">库存</b><span class="sp"></span><span class="wbtn sm">${I.scan(14)} 扫一扫</span></div>
+        <div class="f-g2">${big('🚚', '收货', '有 1 张订货单在等', 1)}${big('🗑️', '报损', '坏了、洒了、员工餐')}${big('🔢', '盘点', '21:30 收档盘点')}${big('🍳', '做了一批', '熟珍珠快不够了')}</div>
+        <div class="f-tip" style="margin:0">${I.scan(14)}<span>扫一扫：扫库存品的条码，直接选“收货 / 报损 / 查数量”；扫送货单上的订货单二维码，直接打开那张单收货。</span></div>
+      </div>
+      <div class="wsec">最近我做的</div>
+      <div class="f-mini">${ic('🚚', 24)}RK-0011 鸿发干货 · 2 样<span class="q" style="font-weight:600;color:#6b7280;font-size:12px">昨天 09:40</span></div>
+      <div class="f-mini">${ic('🗑️', 24)}BS-0003 鲜奶 300 ml · 掉了洒了<span class="q" style="font-weight:600;color:#6b7280;font-size:12px">昨天 15:02</span></div>
+      <div class="f-mini">${ic('🔢', 24)}PD-0001 收档盘点 · 已交<span class="q" style="font-weight:600;color:#6b7280;font-size:12px">昨天 21:44</span></div>
+    </div>${wt('我的')}`)
+  return board('02 · 入口：库存的事推到“任务”页，“我的”里四个大按钮', '左：工作台“任务”页顶部多一块“库存待办”：今天到货的订货单、调拨待收、快不够的半成品、到点的盘点，点右边按钮直接进那张表。右：“我的”里的库存卡改成四个大按钮（收货、报损、盘点、做了一批），加“扫一扫”。现在这张卡在“我的”最下面，四件事挤成一排小按钮。',
+    `<div class="frames">${col(p1, '<b>任务页</b>：今天要做的库存事，一行一件')}${col(p2, '<b>我的 → 库存</b>：四个大按钮 + 扫一扫')}</div>`)
+}
+
+// ===================== 03 按订货单收货 =====================
+S[3] = () => {
+  const line = (cls, e, n, ord, got, u, right, acts, m) => `<div class="f-line ${cls}"><div class="t">${ic(e)}${n}<span class="sp"></span>${right}</div>
+    <div class="f-ordrow"><span class="o">订 ${ord} ${u}</span><span class="arr">→</span><span>收到</span><span class="got">${got}</span><span>${u}</span></div>
+    ${acts ? `<div class="f-acts">${acts}</div>` : ''}${m ? `<div class="m">${m}</div>` : ''}</div>`
+  const p1 = phone(`${sb()}${rtop('收货 · 马尼拉乳业', '<span class="k-hint">DH-0031</span>')}
+    <div class="wpb">
+      <div class="f-tip">${I.info(14)}<span>数量都按订货单填好了。<b>全对就点底下“全部照单收到”</b>；哪一样不对，点那一行的“不对”。</span></div>
+      ${line('warn', '🥛', '鲜奶', 36, 34, '盒', '<span class="f-pill r">还差 2</span>', '<span class="on">少送 1</span><span class="on">坏了拒收 1 📷</span><span>到期日 12-22</span>', '还差 2 = 少送 1 + 拒收 1')}
+      ${line('ok', '🍯', '果糖', 6, 6, '盒', '<span class="f-ok">' + I.check(13) + ' 对</span>', '<span>不对</span><span>到期日 01-30</span>')}
+      ${line('ok', '🧋', '奶精', 4, 4, '包', '<span class="f-ok">' + I.check(13) + ' 对</span>', '<span>不对</span>')}
+      <div class="f-line"><div class="t">${I.cam(15)} 送货单 <span class="f-pill r" style="margin-left:4px">有不对的要拍</span></div><div style="display:flex;gap:8px">${pho('🧾', 'g2', 'width:64px;height:64px')}<div class="pho" style="width:64px;height:64px;background:#fff;border:1.5px dashed #d6d3d1;color:#a8a29e">${I.cam(18)}</div></div></div>
+    </div>
+    <div class="rfoot"><span class="wbtn">全部照单收到</span><span class="wbtn pri" style="flex:1.6">下一步：核对</span></div>`)
+  const opt = (on, h, body) => `<div class="f-opt ${on ? 'on' : ''}"><div class="h">${cbx(on)}${h}</div>${on && body ? body : ''}</div>`
+  const p2 = phone(`${sb()}${rtop('收货 · 马尼拉乳业', '<span class="k-hint">DH-0031</span>')}
+    <div class="wpb" style="opacity:.6">${line('', '🥛', '鲜奶', 36, 36, '盒', '', '<span>不对</span>')}</div>
+    <div class="f-mask"><div class="f-sheet">
+      <div class="grab"></div>
+      <h4>${ic('🥛')}鲜奶 · 订 36 盒，哪里不对？</h4>
+      ${opt(1, '少送了 <small>送来的比订的少</small>', `<div class="row" style="gap:10px"><span class="k-hint">实际送来</span><span class="f-step"><span>−</span><b>35</b><span>+</span></span><span class="k-hint">盒 · 少 1</span></div>`)}
+      ${opt(1, '有坏的，拒收 <small>不入库，退给送货的</small>', `<div class="row" style="gap:10px"><span class="k-hint">拒收</span><span class="f-step"><span>−</span><b>1</b><span>+</span></span><span class="k-hint">盒</span></div>
+        <div class="f-acts"><span class="on">破了漏了</span><span>过期</span><span>不新鲜</span><span>不是订的牌子</span></div>
+        <div class="row" style="gap:8px">${pho('📷', 'g1', 'width:48px;height:48px;font-size:18px')}<span class="k-hint">拒收要拍一张，给供应商看</span></div>`)}
+      ${opt(0, '送成别的了 <small>订 A 来了 B</small>')}
+      ${opt(0, '价钱和订货单不一样 <small>照送货单上的写</small>')}
+      <div class="f-tip" style="margin:0">${I.info(14)}<span>入库 <b>34 盒</b>（36 − 少送 1 − 拒收 1）。欠供应商只记 34 盒的钱。</span></div>
+      <div class="row" style="gap:10px"><span class="wbtn" style="flex:1">取消</span><span class="wbtn pri" style="flex:2">好了</span></div>
+    </div></div>`)
+  return board('03 · 按订货单收货：全对一键收，哪行不对才点', '左：阿明收马尼拉乳业的货。数量按订货单填好了，全对就点“全部照单收到”；鲜奶不对，点“不对”。右：弹出这一行哪里不对，四种情况各自填：少送了几盒、拒收几盒（选原因、拍照）、送成别的、价钱不一样。现在的表单每行是几个没有名字的框，少送和拒收混成一个“短 N”。',
+    `<div class="frames">${col(p1, '<b>收货单</b>：订 → 收到，每行一眼看出对不对')}${col(p2, '<b>“不对”弹出</b>：少送、拒收、换货、价钱')}</div>`)
+}
+
+// ===================== 04 收货小结 =====================
+S[4] = () => {
+  const p1 = phone(`${sb()}${rtop('核对一下再入库', '<span class="k-hint">DH-0031</span>')}
+    <div class="wpb">
+      <div class="f-sum"><h5>${I.check(14)} 照单收到 2 样</h5><div class="r"><span class="l">果糖</span><b>6 盒</b></div><div class="r"><span class="l">奶精</span><b>4 包</b></div></div>
+      <div class="f-sum" style="border-color:#f0b37e"><h5 style="color:#c2410c">${I.warn(14)} 不对 1 样</h5>
+        <div class="r"><span class="l">鲜奶</span><span>订 36 · 收 <b>34</b> 盒</span></div>
+        <div class="r"><span class="l"></span><span class="f-pill y">少送 1</span><span class="f-pill r">拒收 1 · 破了漏了 📷</span></div></div>
+      <div class="f-sum"><h5>还差的 2 盒（少送 1、拒收 1）怎么办？</h5>
+        <div class="f-radio"><i class="on"></i>还会补：订货单留着，下次送来再收</div>
+        <div class="f-radio"><i></i>不要了：关掉这张订货单</div>
+        <div class="k-hint">选“不要了”，订货单就关了，“在途”里也不再算这 2 盒。</div></div>
+      <div class="f-sum"><h5>${I.cam(14)} 送货单 <span class="f-ok" style="margin-left:4px">${I.check(12)} 已拍</span></h5><div style="display:flex;gap:8px">${pho('🧾', 'g2', 'width:54px;height:54px')}${pho('🥛', 'g1', 'width:54px;height:54px')}</div></div>
+    </div>
+    <div class="rfoot"><span class="wbtn">返回改</span><span class="wbtn pri" style="flex:2">确认入库 · 3 样</span></div>`)
+  const p2 = phone(`${sb()}${rtop('收货 · 马尼拉乳业')}
+    <div class="wpb">
+      <div class="f-done"><b>${I.check(16)} RK-0012 已入库</b><span style="font-size:13px">鲜奶 34 盒、果糖 6 盒、奶精 4 包</span></div>
+      <div class="f-sum"><h5>${I.bell(14)} 已经告诉店主</h5><div style="font-size:13px;line-height:1.6">马尼拉乳业 DH-0031：鲜奶少送 1 盒、拒收 1 盒（破了漏了，有照片）。订货单还开着，等补货。</div></div>
+      <div class="f-sum"><h5>送货的人还在吗？</h5><div style="font-size:13px;line-height:1.6">让他看一眼拒收的那盒，带走。拒收的东西没入库，不用再报损。</div></div>
+      <div class="k-hint" style="padding:0 2px">写错了：7 天内经理可以在后台更正一次。</div>
+    </div>
+    <div class="rfoot"><span class="wbtn pri">好的</span></div>`)
+  return board('04 · 收完先看小结：差异说清楚、没到的问一句、照片拍了才入库', '左：入库前的核对页：照单收到几样、哪样不对（少送 1、拒收 1 分开写），没送来的还要不要（现在要回后台关订货单），有不对时送货单必须拍。右：入库后告诉阿明已通知店主；送货的人还在就当场把拒收的带走。',
+    `<div class="frames">${col(p1, '<b>核对小结</b>：差异、没到的、照片')}${col(p2, '<b>入库以后</b>：自动通知店主')}</div>`)
+}
+
+// ===================== 05 没订货单收货 =====================
+S[5] = () => {
+  const old = `<div class="f-old f-now" data-tag="现在">
+      <div class="bx s">生珍珠 <span>${I.chev}</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><div class="bx">2</div><div class="bx s">袋 <span>${I.chev}</span></div><div class="bx" style="color:#c4bdb5">单价</div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="bx">0.00</div><div class="bx x">×</div></div>
+      <div class="k-hint" style="color:#b3261e">单价空着也能入库 → 按 ₱0 记，成本被拉低、欠供应商少记；四个框没有名字，单价和小计容易填反</div></div>`
+  const ln = (e, n, q, u, price, sub, note, cls = '') => `<div class="f-line ${cls}"><div class="t">${ic(e)}${n}<span class="sp"></span>${note}</div>
+    <div class="f-g3">${fl('数量', q, { u })}${fl('单价 ₱ / ' + u, price.v, { c: price.c })}${fl('小计 ₱', sub)}</div>${price.m ? `<div class="m">${price.m}</div>` : ''}</div>`
+  const p1 = phone(`${sb()}${rtop('收货（没有订货单）')}
+    <div class="wpb" style="gap:8px">
+      <div class="f-g2">${fl('供应商', '鸿发干货 <small style="margin-left:auto">现结</small>')}${fl('　', `${I.cam(14)} <span style="font-size:13px">拍送货单自动填</span>`, { c: 'ro' })}</div>
+      ${ln('⚫', '生珍珠', 2, '袋', { v: '120' , m: '默认填这家上次的价 ₱120 · 改了也行' }, '240.00', '')}
+      ${ln('🟤', '黑糖', 1, '袋', { v: '115', c: 'on', m: '<span class="k-up">上次 ₱100 · 贵了 15%</span> · 照送货单核对一下' }, '115.00', '<span class="f-pill y">贵 15%</span>')}
+      <div class="f-line"><div class="t">${ic('🥤')}吸管<span class="sp"></span><span class="f-pill p">送的</span></div>
+        <div class="f-g3">${fl('数量', 1, { u: '包' })}${fl('单价 ₱ / 包', '0', { c: 'ro' })}${fl('小计 ₱', '0.00', { c: 'ro' })}</div>
+        <div class="row" style="gap:8px;font-size:13px">${cbx(1)} 送的，不要钱 <span class="k-hint">勾了才能按 ₱0 入库</span></div></div>
+      <div class="f-paybox"><div class="h">${I.coin(15)} 鸿发干货是现结 · 合计 ₱355.00</div>
+        <div class="row" style="gap:8px;font-size:13.5px">${sw(1)} 我从钱箱付了 <b>₱355.00</b></div>
+        <div class="row" style="gap:8px">${pho('🧾', 'g2', 'width:44px;height:44px;font-size:16px')}<span class="k-hint">拍收据 · 记进钱箱和交班点钞 · 你每次最多能付 ₱2,000</span></div></div>
+    </div>
+    <div class="rfoot"><span class="wbtn">＋ 加一行</span><span class="wbtn pri" style="flex:2">确认入库 · 付 ₱355</span></div>`)
+  const p2 = phone(`${sb()}${rtop('收货（没有订货单）')}
+    <div class="wpb" style="gap:10px">
+      ${old}
+      <div class="f-line warn f-now f-new" data-tag="改后"><div class="t">${ic('⚫')}生珍珠<span class="sp"></span><span class="f-pill r">单价没填</span></div>
+        <div class="f-g3">${fl('数量', 2, { u: '袋' })}${fl('单价 ₱ / 袋', '', { c: 'bad e' })}${fl('小计 ₱', '', { c: 'e' })}</div>
+        <div class="m f-bad" style="font-weight:600">这家没有上次的价，照送货单填单价或小计；真是送的就勾“送的，不要钱”。</div></div>
+      <div class="f-tip">${I.info(14)}<span>格子上面都写名字：<b>数量、单价、小计</b>；单价按“每袋”还是“每盒”跟着单位变。填了单价自动算小计；菜市场只有总价的，直接填小计，单价自动倒算。</span></div>
+    </div>
+    <div class="rfoot"><span class="wbtn pri" style="flex:1;opacity:.45">确认入库</span></div>`)
+  return board('05 · 没有订货单的收货：格子有名字、单价有底、送的要勾、现结当场付', '左：阿明收鸿发干货（现结）：每个格子上面写着数量、单价、小计；单价默认这家上次的价，黑糖比上次贵 15% 标黄（推送店主）；吸管是送的，勾“送的，不要钱”才能 ₱0；店主给过权限的话，可以记“我从钱箱付了 ₱355”并拍收据。右：现在和改后对比，单价空着时不让入库。',
+    `<div class="frames">${col(p1, '<b>改后</b>：栏名、默认上次价、涨价、送的、现结付款')}${col(p2, '<b>现在 vs 改后</b>：单价空着不再按 ₱0 入库')}</div>`)
+}
+
+// ===================== 06 后台：收货差异和提醒 =====================
+S[6] = () => {
+  const rows = [
+    ['RK-0012', '今天 10:14', '马尼拉乳业', 'DH-0031', '3 样', '₱3,230.00', '<span class="f-pill y">少送 1</span> <span class="f-pill r">拒收 1 📷</span>', '月结 · 1-13 到期', '明'],
+    ['RK-0011', '今天 09:40', '鸿发干货', '—', '3 样', '₱355.00', '<span class="f-pill y">黑糖贵 15%</span> <span class="f-pill p">吸管送的</span>', '<span class="f-ok">' + I.check(12) + ' 阿明从钱箱付了</span>', '明'],
+    ['RK-0010', '昨天 16:20', '菜市场', '—', '5 样', '₱1,284.00', '', '店主自己付', '店'],
+    ['RK-0009', '12-12 10:02', '马尼拉乳业', 'DH-0029', '2 样', '₱3,420.00', '<span class="f-ok">' + I.check(12) + ' 照单</span>', '月结', '红'],
+  ]
+  const tb = `<table class="ot"><tr><th>入库单</th><th>时间</th><th>供应商</th><th>订货单</th><th class="r">几样</th><th class="r">金额</th><th>差异 / 提醒</th><th>付钱</th><th>谁收的</th></tr>
+    ${rows.map((r, i) => `<tr class="${i < 2 ? 'k-hl' : ''}"><td><b style="color:var(--red)">${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td class="r">${r[4]}</td><td class="r num"><b>${r[5]}</b></td><td>${r[6] || '—'}</td><td style="font-size:12.5px">${r[7]}</td><td>${av(r[8], 1)}</td></tr>`).join('')}</table>`
+  const todo = (tag, t, m, a) => `<div class="k-todo"><div class="t">${tag}${t}</div><div class="m">${m}</div>${a ? `<div class="a">${a}</div>` : ''}</div>`
+  const right = `<div class="k-card"><div class="hd"><h3>${I.bell(15)} 收货要你看的 <span class="navn" style="margin-left:2px">4</span></h3></div><div class="bd" style="gap:0;padding-top:2px">
+    ${todo('<span class="f-pill r">差异</span>', '马尼拉乳业 · 鲜奶少送 1、拒收 1', '阿明 10:14 · 拒收照片 1 张 · 订货单 DH-0031 还开着等补 2 盒', '<span class="ob sm">看照片</span><span class="ob sm">发给供应商</span><span class="ob sm">不等了，关掉</span>')}
+    ${todo('<span class="f-pill y">涨价</span>', '鸿发干货 · 黑糖 ₱100 → ₱115（+15%）', '超过店里设的 10%。平均成本已经按 ₱115 算', '<span class="ob sm">知道了</span><span class="ob sm">问问别家</span>')}
+    ${todo('<span class="f-pill p">送的</span>', '鸿发干货 · 吸管 1 包按 ₱0 入库', '阿明勾了“送的，不要钱”。不对就更正，填上价钱', '<span class="ob sm">没问题</span><span class="ob sm">更正</span>')}
+    ${todo('<span class="f-pill g">付款</span>', '阿明从钱箱付了鸿发干货 ₱355', '有收据照片 · 已进钱箱和今天早班的点钞应有', '<span class="ob sm">看收据</span>')}
+  </div></div>`
+  const inner = `${head('收货入库', '谁收的、收了什么、和订货单差多少、价钱有没有变、付没付钱。', '<span class="ob">导出</span><span class="ob pri">' + I.plus(14) + ' 收货入库</span>')}
+    ${tabs([['全部', 12], ['有差异', 1], ['涨价', 1], ['送的', 1], ['现结当场付', 1]], '全部')}
+    <div class="k-two" style="grid-template-columns:minmax(0,1fr) 400px"><div class="k-card"><div class="bd np">${tb}</div>
+      <div class="hd" style="border-top:1px solid var(--o-line);border-bottom:0;display:block">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px">这个月各家送货准不准</div>
+        <table class="ot"><tr><th>供应商</th><th class="r">送了几次</th><th class="r">照单</th><th class="r">少送</th><th class="r">拒收</th><th class="r">涨价</th><th class="r">差异金额</th></tr>
+        <tr><td>马尼拉乳业</td><td class="r">6</td><td class="r">4</td><td class="r">1</td><td class="r">1</td><td class="r">0</td><td class="r">₱190.00</td></tr>
+        <tr><td>鸿发干货</td><td class="r">9</td><td class="r">8</td><td class="r">0</td><td class="r">0</td><td class="r">1</td><td class="r">+₱15.00</td></tr></table></div></div>
+      ${right}</div>`
+  return board('06 · 后台“收货入库”：差异、涨价、送的、现结付款一眼看到', '店主在后台看到每张入库单的差异和提醒，右边是要处理的：拒收看照片、发给供应商、不等补货就关订货单；涨价超过线；按 ₱0 入库的“送的”要确认；店员从钱箱付的钱带收据。下面按供应商统计这个月送货准不准。对账单（欠供应商 → 对账单）里也写上每次的少送和拒收。',
+    `<div class="frames">${pc('收货入库', inner, 'width:1640px;height:900px')}</div>`)
+}
+</script>
+<script src="screens2.js"></script>
+<script src="screens3.js"></script>
+<script>
+const R = new URLSearchParams(location.search).get('s') || '1'
+document.getElementById('app').innerHTML = S[R] ? S[R]() : ''
+</script>
+</body>
+</html>
