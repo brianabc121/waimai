@@ -92,7 +92,7 @@ defineExpose({ create: () => open(null) })
           <th class="right">{{ t('kc.tp.col.n') }}</th><th>{{ t('kc.tp.col.how') }}</th><th>{{ t('kc.tp.col.last') }}</th><th></th></tr></thead>
         <tbody>
           <tr v-for="x in shown" :key="x.id" class="click" data-testid="tpl-row" :data-name="x.name" :data-kind="x.kind" @click="editable(x) && open(x)">
-            <td><b>{{ x.name }}</b></td>
+            <td><b>{{ x.name }}</b> <span v-if="x.remind" class="pill info small" data-testid="tpl-reminds" :title="t('kc.tp.remind_hint')">⏰ {{ t('kc.tp.remind_on') }}</span></td>
             <td :data-label="t('kc.tp.kind')"><span class="ox-pill" :class="'k-' + x.kind">{{ t('kc.tp.ks.' + x.kind) }}</span></td>
             <td :data-label="t('kc.tp.col.for')">{{ forText(x) }}</td>
             <td class="right" :data-label="t('kc.tp.col.n')">{{ x.lines.length - offN(x) }}<small v-if="offN(x)" class="muted" data-testid="tpl-row-off"> ({{ t('kc.tp.off', { n: offN(x) }) }})</small></td>

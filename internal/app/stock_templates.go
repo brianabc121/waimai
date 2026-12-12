@@ -101,6 +101,8 @@ type StockTemplate struct {
 	UsedAt       *time.Time          `json:"used_at"`
 	UpdatedAt    time.Time           `json:"updated_at"`
 	Lines        []StockTemplateLine `json:"lines"`
+	// an order's: a draft from it on the supplier's order day (§13.6)
+	Remind bool `json:"remind"`
 }
 
 type StockTemplateLineInput struct {
@@ -118,6 +120,8 @@ type StockTemplateInput struct {
 	OtherBranch  *int64                   `json:"other_branch"`
 	ReasonID     *int64                   `json:"reason_id"`
 	Lines        []StockTemplateLineInput `json:"lines"`
+	// an order's 到订货日提醒; nil keeps it as it is
+	Remind *bool `json:"remind"`
 }
 
 // TemplateFill is a document started from a template, or from the last
@@ -182,13 +186,13 @@ func stockTemplates(ctx context.Context, q Querier, u *User, branchID int64, kin
 	byID := map[int64]int{}
 	var ids []int64
 	err := rowsEach(ctx, q, `SELECT t.id, t.kind, t.name, t.supplier_id, COALESCE(s.name, t.supplier_name), t.other_branch, COALESCE(b.name, ''),
-		t.reason_id, t.uses, t.used_at, t.updated_at
+		t.reason_id, t.uses, t.used_at, t.updated_at, t.remind
 		FROM stock_templates t LEFT JOIN suppliers s ON s.id = t.supplier_id LEFT JOIN branches b ON b.id = t.other_branch
 		WHERE t.branch_id=$1 AND NOT t.archived AND ($2 = '' OR t.kind = $2) AND ($3 = 0 OR t.id = $3)
 		ORDER BY t.used_at DESC NULLS LAST, t.id`, []any{branchID, kind, id}, func(r pgx.Rows) error {
 		var t StockTemplate
 		if err := r.Scan(&t.ID, &t.Kind, &t.Name, &t.SupplierID, &t.SupplierName, &t.OtherBranch, &t.OtherName, &t.ReasonID,
-			&t.Uses, &t.UsedAt, &t.UpdatedAt); err != nil {
+			&t.Uses, &t.UsedAt, &t.UpdatedAt, &t.Remind); err != nil {
 			return err
 		}
 		if !mayUseTemplate(u, branchID, t.Kind) {
@@ -314,6 +318,9 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 			}
 			in.SupplierID, in.SupplierName, in.OtherBranch = nil, "", nil
 		}
+		if in.Kind != "order" {
+			in.Remind = nil
+		}
 		// the levels the usual level is of: the other store's for a transfer
 		at := branchID
 		if in.Kind == "transfer" {
@@ -377,14 +384,15 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 			supID = &sup.ID
 		}
 		if id == 0 {
-			if err := tx.QueryRow(ctx, `INSERT INTO stock_templates (branch_id, kind, name, supplier_id, supplier_name, other_branch, reason_id, created_by)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, branchID, in.Kind, in.Name, supID, in.SupplierName, in.OtherBranch, in.ReasonID,
-				nullID(actor.ID)).Scan(&id); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO stock_templates (branch_id, kind, name, supplier_id, supplier_name, other_branch, reason_id, created_by,
+				remind) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9, false)) RETURNING id`, branchID, in.Kind, in.Name, supID, in.SupplierName,
+				in.OtherBranch, in.ReasonID, nullID(actor.ID), in.Remind).Scan(&id); err != nil {
 				return err
 			}
 		} else {
 			if _, err := tx.Exec(ctx, `UPDATE stock_templates SET name=$2, supplier_id=$3, supplier_name=$4, other_branch=$5, reason_id=$6,
-				updated_at=now() WHERE id=$1`, id, in.Name, supID, in.SupplierName, in.OtherBranch, in.ReasonID); err != nil {
+				remind=COALESCE($7, remind), updated_at=now() WHERE id=$1`, id, in.Name, supID, in.SupplierName, in.OtherBranch, in.ReasonID,
+				in.Remind); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM stock_template_lines WHERE template_id=$1`, id); err != nil {
@@ -607,22 +615,29 @@ func (a *App) LastStockDoc(ctx context.Context, u *User, branchID int64, kind st
 
 // useTemplate records the template a document was made from, once: how
 // often it is used and when last. A template archived meanwhile still is.
-func useTemplate(ctx context.Context, tx pgx.Tx, branchID, docID int64, kind string, tplID *int64) error {
+func useTemplate(ctx context.Context, tx pgx.Tx, branchID, docID int64, kind string, tplID *int64, actor Actor) error {
 	if tplID == nil || *tplID <= 0 {
 		return nil
 	}
-	var ok bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_templates WHERE id=$1 AND branch_id=$2 AND kind=$3)`,
-		*tplID, branchID, kind).Scan(&ok); err != nil {
-		return err
-	}
-	if !ok {
+	var name string
+	err := tx.QueryRow(ctx, `SELECT name FROM stock_templates WHERE id=$1 AND branch_id=$2 AND kind=$3`, *tplID, branchID, kind).Scan(&name)
+	if isNoRows(err) {
 		return ErrValidation("no such template")
+	} else if err != nil {
+		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE stock_docs SET template_id=$1 WHERE id=$2 AND template_id IS NULL`, *tplID, docID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE stock_templates SET uses = uses + 1, used_at = now() WHERE id=$1`, *tplID)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE stock_templates SET uses = uses + 1, used_at = now() WHERE id=$1`, *tplID); err != nil {
+		return err
+	}
+	// the checklist's "按模板做一张单" of this template is done (§13.6)
+	var dk string
+	var seq int
+	if err := tx.QueryRow(ctx, `SELECT kind, seq FROM stock_docs WHERE id=$1`, docID).Scan(&dk, &seq); err != nil {
+		return err
+	}
+	return tickStockMarks(ctx, tx, branchID, "template", name, kind, docID, docNo(dk, seq), actor)
 }

@@ -26,6 +26,7 @@ import MakePanel from './MakePanel.vue'
 import TransferPanel from './TransferPanel.vue'
 import TemplatesPanel from './TemplatesPanel.vue'
 import TplOffer from './TplOffer.vue'
+import type { TransferPrefill } from '../../stockTransfer'
 import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import '../../officeStrings'
 import '../../stockForce'
@@ -65,8 +66,7 @@ watch(tab, async () => {
     const s = sheets.value.find(x => x.id === sheet)
     if (s) { if (s.open) running.value = s.open.id; else await startCount(s) }
   }
-  if (tab.value === 'receive' && route.query.new) receiving.value = true
-  if (sheet || route.query.new) void router.replace({ query: {} })
+  if (sheet) void router.replace({ query: {} })
 }, { immediate: true })
 
 // ---- overview ----
@@ -187,6 +187,22 @@ async function wasted(w: Waste) {
   await Promise.all([load(), wpanel.value?.load()])
 }
 
+// ---- from a checklist item (§27.7; docs/INVENTORY_FORM_DESIGN.md §13.6):
+// ?new=<kind> opens a new document, ?tpl= filled from that template, ?mark=
+// the item (a write-off's 今天没有 ticks it) ----
+const asked = ref<{ tpl: number | null; mark: number | null }>({ tpl: null, mark: null })
+const tstart = ref<TransferPrefill | null>(null)
+watch([tab, () => route.query.new], () => {
+  const what = String(route.query.new ?? '')
+  if (!what) return
+  asked.value = { tpl: Number(route.query.tpl) || null, mark: Number(route.query.mark) || null }
+  if (tab.value === 'receive') receiving.value = true
+  if (tab.value === 'waste') { wprefill.value = null; wasting.value = true }
+  if (tab.value === 'transfer') tstart.value = { kind: what === 'request' ? 'request' : 'transfer', lines: [], tpl: asked.value.tpl }
+  void router.replace({ query: {} })
+}, { immediate: true })
+function noneToday() { wasting.value = false; asked.value = { tpl: null, mark: null }; notice.value = t('kc.tp.none_done') }
+
 // ---- moves ----
 const moves = ref<StockMove[]>([])
 const kind = ref('')
@@ -261,11 +277,11 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <div class="ox-head">
         <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : tab === 'transfer' ? t('kc.tf.sub') : tab === 'templates' ? t('kc.tp.sub') : t('kc.sub') }}</p></div>
         <div class="ox-acts">
-          <button v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
+          <button v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true; asked.tpl = null">＋ {{ t('kc.rc.new') }}</button>
           <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
           <button v-if="manage && ov?.settings.enabled && tab === 'home'" class="btn" data-testid="stock-recipes" @click="recipes = true; notice = ''">{{ t('kc.rs.btn') }}</button>
           <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
-          <button v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; notice = ''">＋ {{ t('kc.ws.new') }}</button>
+          <button v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; asked = { tpl: null, mark: null }; notice = ''">＋ {{ t('kc.ws.new') }}</button>
           <button v-if="tab === 'templates' && ov?.settings.enabled && manage" class="btn primary" data-testid="tpl-new" @click="tpanel?.create()">＋ {{ t('kc.tp.new') }}</button>
         </div>
       </div>
@@ -415,7 +431,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <!-- moves -->
       <ReportPanel v-else-if="tab === 'report' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" />
       <MakePanel v-else-if="tab === 'make' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" @changed="load" />
-      <TransferPanel v-else-if="tab === 'transfer' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" @changed="load" />
+      <TransferPanel v-else-if="tab === 'transfer' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" :start="tstart"
+        @changed="load" />
       <TemplatesPanel v-else-if="tab === 'templates' && ov?.settings.enabled && manage" ref="tpanel" :base="base" :cur="cur" :overview="ov" @count="go('count')" />
       <template v-else-if="tab === 'moves'">
         <div class="ox-tools">
@@ -523,13 +540,16 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
       <StockItemForm v-if="(editing || creating) && ov" :item="editing" :overview="ov" :base="base" @close="editing = null; creating = false" @saved="saved" />
       <ReceiveForm v-if="(receiving || receiveOrder || fixing) && ov" :overview="ov" :base="base" :cur="cur" :order="receiveOrder" :fix="fixing"
-        :can-new="manage" @close="receiving = false; receiveOrder = null; fixing = null" @done="received" @reload="load" />
+        :can-new="manage" :tpl="receiveOrder || fixing ? null : asked.tpl" @close="receiving = false; receiveOrder = null; fixing = null; asked.tpl = null"
+        @done="d => { asked.tpl = null; received(d) }" @reload="load" />
       <OpeningSheet v-if="opening" :base="base" :cur="cur" @close="opening = false" @done="opened" />
       <RecipeSheet v-if="recipes" :base="base" @close="recipes = false" @done="s => recipesTaken(s.items)" />
       <CountSheetForm v-if="(sheetEdit || sheetNew) && ov" :base="base" :sheet="sheetEdit" :overview="ov" :people="people" :abc="abc"
         @close="sheetEdit = null; sheetNew = false" @saved="sheetSaved" />
       <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" :prefill="wprefill" :overview="ov" :can-new="manage"
-        @close="wasting = false; wprefill = null" @done="wasted" @reload="load" />
+        :tpl="wprefill ? null : asked.tpl" :mark="wprefill ? null : asked.mark"
+        @close="wasting = false; wprefill = null; asked = { tpl: null, mark: null }" @done="w => { asked = { tpl: null, mark: null }; wasted(w) }"
+        @none="noneToday" @reload="load" />
       <CountRun v-if="running" :base="base" :id="running" @close="running = 0; loadCounts()" @done="v => countDone(v)" />
       <CountReview v-if="reviewing" :base="base" :id="reviewing" :cur="cur" :people="people" @close="reviewing = 0"
         @done="(v, m) => countDone(v, m)" @count="running = reviewing; reviewing = 0" />

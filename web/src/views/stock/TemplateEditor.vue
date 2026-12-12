@@ -30,7 +30,7 @@ const x = props.template
 const f = reactive({
   kind: (x?.kind ?? props.kind ?? props.kinds[0] ?? 'order') as TplKind,
   name: x?.name ?? '', supplier_id: x?.supplier_id ?? 0, supplier_name: x?.supplier_name && !x.supplier_id ? x.supplier_name : '',
-  other_branch: x?.other_branch ?? 0, reason_id: x?.reason_id ?? 0,
+  other_branch: x?.other_branch ?? 0, reason_id: x?.reason_id ?? 0, remind: !!x?.remind,
   lines: x?.lines.length ? x.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, how: l.how,
     qty: l.unit_qty != null ? qtyNum(l.unit_qty) : '', off: l.off } as Line)) : [blank()],
 })
@@ -129,7 +129,7 @@ async function save() {
   error.value = ''; busy.value = true
   const body = {
     kind: f.kind, name: f.name.trim(), supplier_id: f.supplier_id || null, supplier_name: f.supplier_id ? '' : f.supplier_name.trim(),
-    other_branch: f.other_branch || null, reason_id: f.reason_id || null,
+    other_branch: f.other_branch || null, reason_id: f.reason_id || null, remind: f.kind === 'order' ? f.remind : null,
     lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, how: l.how, unit_qty: l.how === 'fixed' ? toMilli(l.qty) : null })),
   }
   try {
@@ -179,6 +179,8 @@ const title = computed(() => x ? t('kc.tp.edit') : t('kc.tp.new'))
         <select v-model="f.supplier_id" data-testid="tpl-supplier">
           <option :value="0" :disabled="f.kind === 'order'">{{ f.kind === 'order' ? t('kc.b.r.pick') : t('kc.b.r.other') }}</option>
           <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option></select></label>
+      <label v-if="f.kind === 'order'" class="field remind wide2" :title="t('kc.tp.remind_hint')"><span>{{ t('kc.tp.remind') }}</span>
+        <span class="row gap small"><input v-model="f.remind" type="checkbox" data-testid="tpl-remind" /> {{ t('kc.tp.remind_hint') }}</span></label>
       <label v-if="f.kind === 'receive' && !f.supplier_id" class="field"><span>{{ t('kc.tp.for_name') }}</span>
         <input v-model="f.supplier_name" maxlength="60" data-testid="tpl-supplier-name" /></label>
       <label v-if="f.kind === 'request' || f.kind === 'transfer'" class="field"><span>{{ t('kc.tp.for_store') }}</span>
@@ -219,6 +221,8 @@ const title = computed(() => x ? t('kc.tp.edit') : t('kc.tp.new'))
             <select v-model="f.supplier_id" data-testid="tpl-supplier">
               <option :value="0" :disabled="f.kind === 'order'">{{ f.kind === 'order' ? t('kc.b.r.pick') : t('kc.b.r.other') }}</option>
               <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option></select></label>
+          <label v-if="f.kind === 'order'" class="field remind wide2" :title="t('kc.tp.remind_hint')"><span>{{ t('kc.tp.remind') }}</span>
+            <span class="row gap small"><input v-model="f.remind" type="checkbox" data-testid="tpl-remind" /> {{ t('kc.tp.remind_hint') }}</span></label>
           <label v-if="f.kind === 'receive' && !f.supplier_id" class="field"><span>{{ t('kc.tp.for_name') }}</span>
             <input v-model="f.supplier_name" maxlength="60" data-testid="tpl-supplier-name" /></label>
           <label v-if="f.kind === 'request' || f.kind === 'transfer'" class="field"><span>{{ t('kc.tp.for_store') }}</span>

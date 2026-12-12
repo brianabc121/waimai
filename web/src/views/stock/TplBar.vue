@@ -9,8 +9,9 @@ import { t } from '../../i18n'
 import { stockError } from '../../stock'
 import { type StockTemplate, type TemplateFill, type TplKind } from '../../stockTemplates'
 
-// last: what 照上次 asks for (the supplier, its name, the other store) as a query
-const props = defineProps<{ base: string; kind: TplKind; last?: () => Record<string, string | number | null | undefined> }>()
+// last: what 照上次 asks for (the supplier, its name, the other store) as a query;
+// start: a template to fill at once (a checklist item's, §13.6)
+const props = defineProps<{ base: string; kind: TplKind; last?: () => Record<string, string | number | null | undefined>; start?: number | null }>()
 const emit = defineEmits<{ use: [TemplateFill, StockTemplate | null]; skip: [] }>()
 const list = ref<StockTemplate[]>([])
 const all = ref(false)
@@ -18,6 +19,8 @@ const busy = ref(false)
 const note = ref('')
 onMounted(async () => {
   try { list.value = (await get<{ templates: StockTemplate[] }>(`${props.base}/stock/templates?kind=${props.kind}`)).templates } catch { /* none shown */ }
+  const first = props.start ? list.value.find(x => x.id === props.start) : null
+  if (first) await use(first)
 })
 const shown = computed(() => all.value ? list.value : list.value.slice(0, 4))
 async function use(x: StockTemplate) {

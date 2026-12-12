@@ -722,7 +722,7 @@ func (a *App) SubmitCount(ctx context.Context, u *User, branchID, docID int64, a
 			return err
 		}
 		// handed in: the checklist's 收档盘点 of this sheet is done
-		return tickStockMarks(ctx, tx, branchID, "count", name, docID, docNo("count", seq), actor)
+		return tickStockMarks(ctx, tx, branchID, "count", name, "", docID, docNo("count", seq), actor)
 	})
 	if err != nil {
 		return nil, err

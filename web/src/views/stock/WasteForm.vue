@@ -31,9 +31,12 @@ import '../../stockGridMore'
 // prefill: lines to write off as they are, a batch each (临期和过期, §13);
 // overview (the back office): its categories for F7, a new stock item from
 // the grid when canNew (inventory.manage)
+// tpl: a template to fill at once, and mark the checklist item it is for
+// (docs/INVENTORY_FORM_DESIGN.md §13.6): a template's with nothing written is
+// 今天没有, no document, and the item is ticked
 const props = defineProps<{ base: string; cur: string; items: StockItem[]; work?: boolean; prefill?: WastePrefill | null
-  overview?: StockOverview | null; canNew?: boolean }>()
-const emit = defineEmits<{ close: []; done: [Waste]; reload: [] }>()
+  overview?: StockOverview | null; canNew?: boolean; tpl?: number | null; mark?: number | null }>()
+const emit = defineEmits<{ close: []; done: [Waste]; reload: []; none: [] }>()
 
 // a line of one batch takes from it (the date shown), not the first to expire
 // tpl: put by a template (blank there: not a line to mind)
@@ -136,7 +139,19 @@ const keepTpl = ref(false)
 const tplDiffers = computed(() => mode.value === 'stock' && !!used.value?.tpl && tplKeeper.value && differs('waste', f.lines, used.value.tpl, itemOf))
 const blankN = computed(() => mode.value !== 'stock' ? 0 : f.lines.filter(l => l.stock_item_id && l.tpl && !(toMilli(l.qty) > 0)).length)
 
+// a template's with nothing written (§13.3, §13.6): 今天没有
+const none = computed(() => mode.value === 'stock' && !!used.value?.tpl && !ready.value)
+const sendText = computed(() => none.value ? t('kc.tp.none_today') : t('kc.ws.post'))
+async function noneToday() {
+  error.value = ''; busy.value = true
+  try {
+    if (props.mark) await post(`/work/checklist-marks/${props.mark}${props.work ? '' : '?via=desk'}`, { text: '', none: true })
+    tools.clearKept()
+    emit('none')
+  } catch (e) { error.value = stockError(e) } finally { busy.value = false }
+}
 async function save() {
+  if (none.value) return noneToday()
   if (!ready.value) { error.value = mode.value === 'item' ? t('kc.ws.pick_item') : t('kc.ws.need_line'); return }
   if (!f.reason_id) { error.value = t('kc.ws.need_reason'); return }
   if (reason.value?.photo && !photos.value.length) { error.value = t('kc.err.PHOTO_REQUIRED'); return }
@@ -249,7 +264,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
 
 <template>
   <!-- the back office on a computer: a page with a grid (§14.6) -->
-  <StockPage v-if="page" test="waste-form" :signs="[t('kc.gd.sign.waste'), t('kc.gd.sign.check')]" prefix="waste" :title="t('kc.ws.new')" :send="t('kc.ws.post')" :busy="busy || shooting" :error="error"
+  <StockPage v-if="page" test="waste-form" :signs="[t('kc.gd.sign.waste'), t('kc.gd.sign.check')]" prefix="waste" :title="t('kc.ws.new')" :send="sendText" :busy="busy || shooting" :error="error"
     :kept-at="kept?.at" :drafts="!prefill" :watch="watchList" :row="row" :item="rowItem"
     :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null" :cur="cur"
     @close="emit('close')" @cards="switchTo(false)" @send="save" @draft-on="takeDraft" @draft-drop="dropDraft" @goto="goto">
@@ -275,7 +290,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
       </div>
     </template>
     <template v-if="mode === 'stock'">
-      <TplBar v-if="bar" :base="base" kind="waste" @use="useFill" @skip="bar = false" />
+      <TplBar v-if="bar" :base="base" kind="waste" :start="tpl" @use="useFill" @skip="bar = false" />
       <div v-if="notice" class="banner ok small" data-testid="waste-notice">{{ notice }}</div>
       <StockGrid ref="sheetRef" kind="waste" :cols="cols" :rows="f.lines" :items="items" :meta="itemMeta" :foot="foot"
         :can-add="f.lines.length < MAX" :can-new="canNew && !!overview" test="waste-grid" @add="addRow" @remove="dropRow" @submit="save" @focus="i => row = i"
@@ -334,7 +349,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
         </div>
 
         <template v-if="mode === 'stock'">
-          <TplBar v-if="bar" :base="base" kind="waste" @use="useFill" @skip="bar = false" />
+          <TplBar v-if="bar" :base="base" kind="waste" :start="tpl" @use="useFill" @skip="bar = false" />
           <div v-if="notice" class="banner ok small" data-testid="waste-notice">{{ notice }}</div>
           <div v-for="(l, i) in f.lines" :key="i" class="wline" data-testid="waste-line">
             <select v-model="l.stock_item_id" class="it" data-testid="waste-item" @change="pickItem(l)">
@@ -397,7 +412,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
       </div>
       <div class="sheet-foot row">
         <button type="button" class="btn grow" @click="emit('close')">{{ t('cancel') }}</button>
-        <button class="btn primary grow2" :disabled="busy || shooting" data-testid="waste-post">{{ t('kc.ws.post') }}</button>
+        <button class="btn primary grow2" :disabled="busy || shooting" data-testid="waste-post" :data-none="none ? '1' : null">{{ sendText }}</button>
       </div>
     </form>
   </div>

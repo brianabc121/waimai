@@ -194,7 +194,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
         </select></label>
       <label class="field wide2"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="200" data-testid="transfer-note" /></label>
     </template>
-    <TplBar v-if="bar" :base="base" :kind="kind" :last="() => ({ branch: f.store })" @use="useFill" @skip="bar = false" />
+    <TplBar v-if="bar" :base="base" :kind="kind" :last="() => ({ branch: f.store })" :start="prefill.tpl" @use="useFill" @skip="bar = false" />
     <div v-if="notice" class="banner ok small" data-testid="transfer-notice">{{ notice }}</div>
     <StockGrid ref="sheetRef" :kind="asking ? 'request' : 'transfer'" :cols="cols" :rows="f.lines" :items="picks" :meta="itemMeta" :foot="foot"
       :can-add="f.lines.length < MAX" :can-new="canNew" test="transfer-grid" @add="addRow" @remove="dropRow" @submit="save" @focus="i => row = i"
@@ -221,7 +221,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
         <button v-if="wide" type="button" class="btn small" data-testid="transfer-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button></div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad" data-testid="transfer-error">{{ error }}</div>
-        <TplBar v-if="bar" :base="base" :kind="kind" :last="() => ({ branch: f.store })" @use="useFill" @skip="bar = false" />
+        <TplBar v-if="bar" :base="base" :kind="kind" :last="() => ({ branch: f.store })" :start="prefill.tpl" @use="useFill" @skip="bar = false" />
         <div v-if="notice" class="banner ok small" data-testid="transfer-notice">{{ notice }}</div>
         <div class="grid2">
           <label class="field"><span>{{ asking ? t('kc.tf.form.from') : t('kc.tf.form.to') }}</span>

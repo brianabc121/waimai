@@ -320,7 +320,7 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 			branchID, seq, note, total, key, nullID(actor.ID), user, in.ToBranch, in.RequestID).Scan(&docID); err != nil {
 			return err
 		}
-		if err := useTemplate(ctx, tx, branchID, docID, "transfer", in.TemplateID); err != nil {
+		if err := useTemplate(ctx, tx, branchID, docID, "transfer", in.TemplateID, actor); err != nil {
 			return err
 		}
 		doc := docID
@@ -589,7 +589,7 @@ func (a *App) AskGoods(ctx context.Context, u *User, branchID int64, in GoodsReq
 			Scan(&docID); err != nil {
 			return err
 		}
-		if err := useTemplate(ctx, tx, branchID, docID, "request", in.TemplateID); err != nil {
+		if err := useTemplate(ctx, tx, branchID, docID, "request", in.TemplateID, actor); err != nil {
 			return err
 		}
 		for i, l := range lines {
