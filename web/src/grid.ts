@@ -14,8 +14,9 @@ export interface GridCol {
   // like 3×12); text, date, check, select; show: worked out, not written
   kind: 'item' | 'num' | 'text' | 'date' | 'check' | 'select' | 'show'
   calc?: boolean
-  // on the Enter route (the cells to write, row after row)
-  stop?: boolean
+  // on the Enter route (the cells to write, row after row); a row may say
+  // (the stock item of a row not filled in yet)
+  stop?: boolean | ((row: any, i: number) => boolean)
   get: (row: any, i: number) => Cell
   set?: (row: any, v: Cell, i: number) => void
   // not to be written on this row (shown grey)

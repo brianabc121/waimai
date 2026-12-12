@@ -28,13 +28,13 @@ import { dearer, reasonText, REJECT_CODES, unitPrice, type LastPrice } from '../
 import StockPhotos from './StockPhotos.vue'
 import StockGrid from './StockGrid.vue'
 import '../../stockExpiry'
-import { type InvoiceLine, type InvoiceResult } from '../../stockTools'
+import { type InvoiceResult } from '../../stockTools'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
-import { parsePaste } from '../../gridPaste'
-import { clearDraft, loadDraft, saveDraft, type ItemBuying } from '../../stockGridMore'
-import StockPick, { type Picked } from './StockPick.vue'
-import StockPaste, { type PasteRow } from './StockPaste.vue'
+import { useGridTools } from '../../stockGridTools'
+import StockPick from './StockPick.vue'
+import StockPaste from './StockPaste.vue'
 import StockItemForm from './StockItemForm.vue'
+import StockPage from './StockPage.vue'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null; canNew?: boolean }>()
@@ -431,8 +431,7 @@ async function save() {
   try {
     const url = props.fix ? `${props.base}/stock/receipts/${props.fix.id}/correct` : `${props.base}/stock/receipts`
     const d = await post<StockDoc>(url, body, { 'Idempotency-Key': key })
-    clearTimeout(timer)
-    if (!props.fix && !props.work) clearDraft('receive', branchKey, draftRef)
+    if (!props.fix && !props.work) tools.clearKept()
     // something was off against the order: what came of it, the owner told
     if (order && offLines.value.length) { posted.value = d; step.value = 'done' } else emit('done', d)
   } catch (e) {
@@ -564,268 +563,123 @@ const itemMeta = (it: StockItem) => {
 }
 function gridSend() { void save() }
 
-// ---- the grid's tools (§14.4–14.5, Q27–Q30) ----
-// F7: many stock items at once, not against an order (its lines are the order's)
-const picking = ref(false)
-function onPick() { if (!byOrder.value) picking.value = true }
-// the line a stock item goes to: the next empty one from row at, else a new one
-function freeLine(at: number): Line | null {
-  for (let i = Math.max(0, at); i < f.lines.length; i++) if (!f.lines[i].stock_item_id && !f.lines[i].order_line) return f.lines[i]
-  for (const l of f.lines) if (!l.stock_item_id && !l.order_line) return l
-  if (f.lines.length >= 100) return null
-  f.lines.push(blank())
-  return f.lines[f.lines.length - 1]
-}
-function setItem(l: Line, id: number, unit: number | null) {
-  l.stock_item_id = id
-  pick(l)
-  if (unit != null && unit !== l.unit_id) {
-    l.unit_id = unit
-    if (l.auto) { l.price = ''; startPrice(l) }
-  }
-}
-function pickedIn(list: Picked[]) {
-  picking.value = false
-  for (const p of list) {
-    // already in the grid in that unit: the quantity is added
-    const same = f.lines.find(l => l.stock_item_id === p.stock_item_id && l.unit_id === (p.unit_id ?? 0) && !l.order_line)
-    if (same) { same.qty = qtyNum(toMilli(same.qty) + toMilli(p.qty)); continue }
-    const l = freeLine(row.value)
-    if (!l) break
-    setItem(l, p.stock_item_id, p.unit_id ?? 0)
-    l.qty = p.qty
-  }
-}
-
-// rows pasted from Excel or a chat: put to stock items by the server, checked, then in
-const pasted = ref<{ lines: InvoiceLine[]; labels: string[]; at: number } | null>(null)
-async function onPaste(text: string, at: number) {
-  if (byOrder.value) return
-  const rows = parsePaste(text)
-  if (!rows.length) { error.value = t('kc.gm.paste_none'); return }
-  error.value = ''
-  try {
-    const r = await post<{ lines: InvoiceLine[] }>(`${props.base}/stock/paste`, {
-      supplier_id: f.supplier_id > 0 ? f.supplier_id : null,
-      rows: rows.map(x => ({ name: x.name, qty: x.qty, unit: x.unit, price: x.price, amount: x.amount })),
-    })
-    pasted.value = { lines: r.lines, labels: rows.map(x => x.label ?? x.name), at }
-  } catch (e) { error.value = stockError(e) }
-}
-async function pasteIn(rows: PasteRow[]) {
-  const at = pasted.value?.at ?? f.lines.length
-  pasted.value = null
-  for (const p of rows) {
-    const l = freeLine(at)
-    if (!l) break
-    setItem(l, p.stock_item_id, p.unit_id ?? 0)
-    l.qty = p.qty
-    if (p.price) { l.price = p.price; l.auto = false }
-    l.invoice = p.invoice
-    l.match = p.hand ? undefined : l.match
-  }
-  // what was put by hand is remembered for the next time, sent or not
-  const hand = rows.filter(r => r.hand && r.invoice)
-  if (hand.length) {
-    try {
-      await post(`${props.base}/stock/paste/names`, { supplier_id: f.supplier_id > 0 ? f.supplier_id : null,
-        names: hand.map(r => ({ name: r.invoice, stock_item_id: r.stock_item_id, unit_id: r.unit_id })) })
-    } catch { /* remembered when the receipt goes in */ }
-  }
-}
-
-// Alt+N, or the list's last line: a new stock item named as typed, put in the row
-const creating = ref<{ at: number; name: string } | null>(null)
-const waiting = ref<{ at: number; id: number } | null>(null)
-function onCreate(at: number, name: string) { if (props.canNew && !byOrder.value) creating.value = { at, name } }
-function created(id?: number) {
-  const at = creating.value?.at ?? row.value
-  creating.value = null
-  if (!id) return
-  waiting.value = { at, id }
-  emit('reload')
-}
-// once the overview has it, it goes in the row it was made from
-follow(items, list => {
-  const w = waiting.value
-  if (!w || !list.some(x => x.id === w.id)) return
-  waiting.value = null
-  const l = f.lines[w.at] && !f.lines[w.at].stock_item_id && !f.lines[w.at].order_line ? f.lines[w.at] : freeLine(w.at)
-  if (l) { setItem(l, w.id, null); sheetRef.value?.focusAt(f.lines.indexOf(l), 'qty') }
-})
-
-// the grid copied out as a table, for Excel or the supplier
-const copied = ref('')
-async function copyOut() {
-  const text = sheetRef.value?.asText((l: Line) => !!l.stock_item_id) ?? ''
-  try { await navigator.clipboard.writeText(text) } catch {
-    const ta = document.createElement('textarea')
-    ta.value = text; document.body.appendChild(ta); ta.select()
-    try { document.execCommand('copy') } catch { /* nothing */ }
-    ta.remove()
-  }
-  copied.value = t('kc.gm.copied')
-  setTimeout(() => { copied.value = '' }, 4000)
-}
-
-// what the row's stock item has on the way and its last three prices
-const buying = ref(new Map<number, ItemBuying>())
-follow(() => page.value ? rowLine.value?.stock_item_id ?? 0 : 0, async id => {
-  if (!id || buying.value.has(id)) return
-  try {
-    const b = await get<ItemBuying>(`${props.base}/stock/items/${id}/buying`)
-    buying.value = new Map(buying.value).set(id, b)
-  } catch { /* none shown */ }
-}, { immediate: true })
-const rowBuying = computed(() => rowLine.value ? buying.value.get(rowLine.value.stock_item_id) ?? null : null)
-const day = (at: string) => at.slice(5, 10)
-
-// a receipt not sent is kept on this computer (Q30): not a correction, not on the workbench
-const branchKey = props.base.replace(/\D+/g, '')
-const draftRef = props.order?.id ?? 0
-const keeps = computed(() => page.value && !props.fix && !props.work && step.value === 'edit')
+// ---- the grid's tools (§14.4–14.5, Q27–Q30): F7, pasted, Alt+N, copied, the row's buying, kept here ----
+// a receipt not sent is kept on this computer: not a correction, not on the workbench
 interface Kept { supplier: string; supplier_id: number; request_id: number; note: string; fee: string; lines: Line[] }
-const kept = ref<{ at: number; data: Kept } | null>(null)
-let asked = false
-onMounted(() => {
-  if (props.fix || props.work) return
-  const d = loadDraft<Kept>('receive', branchKey, draftRef)
-  if (!d || !d.data.lines?.some(l => l.stock_item_id)) return
-  // against an order the lines must still be the order's as it is now
-  if (props.order) {
-    const now = new Map(f.lines.map(l => [l.order_line, l.left]))
-    if (!d.data.lines.every(l => !l.order_line || now.get(l.order_line) === l.left)) { clearDraft('receive', branchKey, draftRef); return }
-  }
-  kept.value = d
+const tools = useGridTools<Line, Kept>({
+  base: props.base, lines: () => f.lines, blank, max: 100, items: () => items.value, row, sheet: sheetRef,
+  put: (l, id, unit) => {
+    l.stock_item_id = id
+    pick(l)
+    if (unit != null && unit !== l.unit_id) { l.unit_id = unit; if (l.auto) { l.price = ''; startPrice(l) } }
+  },
+  locked: l => !!l.order_line, off: () => byOrder.value, supplier: () => f.supplier_id,
+  pasted: (l, p) => { if (p.price) { l.price = p.price; l.auto = false } l.invoice = p.invoice; if (p.hand) l.match = undefined },
+  page: () => page.value, reload: () => emit('reload'), error,
+  draft: {
+    kind: 'receive', ref: () => props.order?.id ?? 0, on: () => page.value && !props.fix && !props.work && step.value === 'edit',
+    snap: () => ({ supplier: f.supplier, supplier_id: f.supplier_id, request_id: f.request_id, note: f.note, fee: f.fee, lines: f.lines }),
+    restore: d => {
+      Object.assign(f, { supplier: d.supplier, supplier_id: d.supplier_id, request_id: d.request_id, note: d.note, fee: d.fee })
+      f.lines = d.lines.map(l => ({ ...blank(), ...l }))
+      void loadPrices()
+    },
+    // against an order the lines must still be the order's as it is now
+    fits: d => {
+      if (!d.lines?.some(l => l.stock_item_id)) return false
+      if (!props.order) return true
+      const now = new Map(f.lines.map(l => [l.order_line, l.left]))
+      return d.lines.every(l => !l.order_line || now.get(l.order_line) === l.left)
+    },
+    worth: () => props.order ? !!f.note || !!f.fee || f.lines.some(l => isOff(l) || l.price !== l.orderPrice)
+      : f.lines.some(l => l.stock_item_id && (l.qty || l.price)),
+  },
 })
-function takeDraft() {
-  const d = kept.value
-  kept.value = null; asked = true
-  if (!d) return
-  Object.assign(f, { supplier: d.data.supplier, supplier_id: d.data.supplier_id, request_id: d.data.request_id, note: d.data.note, fee: d.data.fee })
-  f.lines = d.data.lines.map(l => ({ ...blank(), ...l }))
-  void loadPrices()
-}
-function dropDraft() { kept.value = null; asked = true; clearDraft('receive', branchKey, draftRef) }
-let timer = 0
-follow(() => [f.supplier, f.supplier_id, f.request_id, f.note, f.fee, f.lines], () => {
-  // a draft found is asked about first, so it is not written over
-  if (!keeps.value || kept.value) return
-  clearTimeout(timer)
-  timer = window.setTimeout(() => {
-    if (!f.lines.some(l => l.stock_item_id && (l.qty || l.price || l.order_line))) return
-    if (props.order && !asked && !f.note && !f.fee && !f.lines.some(l => isOff(l) || l.price !== l.orderPrice)) return
-    saveDraft<Kept>('receive', branchKey, draftRef, { supplier: f.supplier, supplier_id: f.supplier_id, request_id: f.request_id, note: f.note, fee: f.fee, lines: f.lines })
-  }, 600)
-}, { deep: true })
-const draftTime = (at: number) => new Date(at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const { picking, onPick, pickedIn, pasting, onPaste, pasteIn, creating, onCreate, created, copied, copyOut, rowBuying, kept, takeDraft, dropDraft, draftTime } = tools
+const day = (at: string) => at.slice(5, 10)
 const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.no }) : props.order ? t('kc.b.r.title', { name: supName.value }) : t('kc.rc.new'))
 </script>
 
 <template>
   <!-- a computer in the back office: the receipt is a page with a grid (§14, 效果图 17) -->
-  <div v-if="page" class="rpage" data-testid="receive-form" data-mode="grid" :data-order="order?.no" :data-step="step">
-    <header class="rp-head">
-      <div class="rp-title">
-        <button type="button" class="btn small" data-testid="receive-close" @click="emit('close')">← {{ t('kc.gd.back') }}</button>
-        <h2>{{ title }}</h2><span v-if="order" class="ox-code">{{ order.no }}</span>
-      </div>
-      <div class="rp-acts">
-        <span class="seg"><button type="button" class="on">{{ t('kc.gd.table') }}</button><button type="button" data-testid="receive-mode-cards"
-          @click="switchTo(false)">{{ t('kc.gd.cards') }}</button></span>
-        <button v-if="step !== 'done'" type="button" class="btn primary" :disabled="busy || shooting" data-testid="receive-post" @click="gridSend">
-          {{ postText }} <kbd>Ctrl+Enter</kbd></button>
-      </div>
-    </header>
-    <div v-if="error" class="banner bad" data-testid="receive-error">{{ error }}</div>
-    <div v-if="kept" class="banner info rp-draft" data-testid="grid-draft"><span>{{ t('kc.gm.draft', { time: draftTime(kept.at) }) }}</span>
-      <button type="button" class="btn small primary" data-testid="grid-draft-on" @click="takeDraft">{{ t('kc.gm.draft_on') }}</button>
-      <button type="button" class="btn small" data-testid="grid-draft-drop" @click="dropDraft">{{ t('kc.gm.draft_drop') }}</button></div>
-    <div v-if="step === 'done' && posted" class="rp-done stack">
-      <section class="card okc" data-testid="receive-done"><b>✓ {{ t('kc.rv.done', { no: posted.no }) }}</b><span>{{ cameText }}</span></section>
-      <section class="card"><b>🔔 {{ t('kc.rv.told') }}</b>
-        <span>{{ supName }} {{ order?.no }}：{{ toldText }}。{{ anyLeft && f.close ? t('kc.rv.told_closed') : anyLeft ? t('kc.rv.told_open') : '' }}</span></section>
-      <p class="small muted">{{ t('kc.rv.fix_later') }}</p>
-      <button type="button" class="btn primary" data-testid="receive-done-ok" @click="emit('done', posted)">{{ t('kc.rv.done_ok') }}</button>
-    </div>
-    <template v-else>
-      <section class="rp-fields">
-        <label v-if="!byOrder && !order" class="field"><span>{{ t('kc.rc.supplier') }}</span>
-          <select v-model="f.supplier_id" data-testid="receive-supplier-pick" :disabled="!!fix?.staff_request_id" @change="supplierPicked">
-            <option :value="0">{{ t('kc.b.r.other') }}</option>
-            <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option>
-            <option v-if="purchases.length" :value="-1">{{ t('kc.b.r.from_buy') }}</option></select></label>
-        <div v-else class="field"><span>{{ t('kc.rc.supplier') }}</span><b class="sup">{{ supName }}</b></div>
-        <label v-if="f.supplier_id === -1" class="field"><span>{{ t('kc.b.r.from_buy') }}</span>
-          <select v-model="f.request_id" data-testid="receive-purchase">
-            <option :value="0" disabled>{{ t('kc.b.r.from_buy') }}</option>
-            <option v-for="p in purchases" :key="p.id" :value="p.id">{{ p.no }} {{ p.title }} · {{ p.name }}</option></select></label>
-        <label v-else-if="!byOrder && !f.supplier_id" class="field"><span>{{ t('kc.rc.supplier_ph') }}</span>
-          <input v-model="f.supplier" maxlength="60" data-testid="receive-supplier" /></label>
-        <label class="field"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" data-testid="receive-note" /></label>
-        <label v-if="!byOrder" class="field"><span>{{ t('kc.rc.scan') }}</span>
-          <input v-model="code" inputmode="numeric" autocomplete="off" maxlength="32" :placeholder="t('kc.rc.scan_ph')" data-testid="receive-scan"
-            @keydown.enter.prevent="scan" /><small v-if="scanNote" class="muted" data-testid="receive-scan-note">{{ scanNote }}</small></label>
-        <div class="field photos"><span>{{ t('kc.b.r.photos') }}</span>
-          <StockPhotos v-model="f.photos" :base="base" :label="''" @error="e => error = e" @busy="b => shooting = b" /></div>
-      </section>
-      <div class="rp-body">
-        <div class="rp-main">
-          <StockGrid ref="sheetRef" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
-            :can-add="!byOrder && f.lines.length < 100" :can-new="canNew && !byOrder" test="receive-grid" @add="addRow" @remove="dropRow"
-            @submit="gridSend" @focus="i => row = i" @pick="onPick" @create="onCreate" @paste="onPaste" />
-          <div class="rp-sum">
-            <span class="tools">
-              <button v-if="!byOrder && f.lines.length < 100" type="button" class="btn small" data-testid="receive-add" @click="addRow">＋ {{ t('kc.rc.add_line') }}</button>
-              <button v-if="!byOrder" type="button" class="btn small" data-testid="grid-pick" @click="onPick">{{ t('kc.gm.pick_btn') }}</button>
-              <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
-              <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small></span>
-            <label class="field inl"><span>{{ t('kc.b.r.fee') }}</span><input v-model="f.fee" type="number" min="0" step="0.01" data-testid="receive-fee" /></label>
-            <b class="total" data-testid="receive-total">{{ t('kc.rc.total', { amount: money(total, cur) }) }}</b>
-          </div>
-          <section v-if="canPay" class="paybox" data-testid="receive-pay">
-            <label class="check"><input v-model="pay.on" type="checkbox" data-testid="receive-pay-on" /><b>{{ t('kc.b.p.on_spot') }}</b>
-              <span class="small muted">{{ t('kc.b.p.on_spot_hint') }}</span></label>
-            <div v-if="pay.on" class="grid3">
-              <select v-model="pay.way" :aria-label="t('kc.b.p.way')" data-testid="receive-pay-way">
-                <option v-for="w in PAY_WAYS" :key="w" :value="w">{{ t('kc.b.p.w.' + w) }}</option></select>
-              <input v-model="pay.amount" type="number" min="0" step="0.01" :placeholder="(total / 100).toFixed(2)" :aria-label="t('kc.b.p.amount')" data-testid="receive-pay-amount" />
-              <input v-if="pay.way === 'bank'" v-model="pay.ref" maxlength="60" :placeholder="t('kc.b.p.ref')" data-testid="receive-pay-ref" />
-              <small class="muted full">{{ t('kc.b.p.w_hint.' + pay.way) }}</small>
-            </div>
-          </section>
-        </div>
-        <aside class="rp-side">
-          <section class="card" data-testid="grid-watch"><b>{{ t('kc.gd.watch') }}</b>
-            <button v-for="(w, k) in watch" :key="k" type="button" class="wline" :class="w.kind" data-testid="grid-watch-item" :data-row="w.i"
-              @click="sheetRef?.focusAt(w.i, w.col)">{{ w.text }}</button>
-            <span v-if="!watch.length" class="small muted">{{ t('kc.gd.w.none') }}</span></section>
-          <section v-if="byOrder && anyLeft" class="card" data-testid="receive-rest"><b>{{ t('kc.rv.rest') }}</b>
-            <label class="check"><input v-model="f.close" type="radio" :value="false" data-testid="receive-keep" />{{ t('kc.rv.rest_keep') }}</label>
-            <label class="check"><input v-model="f.close" type="radio" :value="true" data-testid="receive-close-rest" />{{ t('kc.rv.rest_close') }}</label></section>
-          <section v-if="rowLine?.stock_item_id" class="card" data-testid="grid-row-info"><b>{{ t('kc.gd.row', { n: row + 1 }) }} · {{ itemOf(rowLine.stock_item_id)?.name }}</b>
-            <div class="kv small"><span class="muted">{{ t('kc.gd.r.have') }}</span>
-              <span>{{ itemOf(rowLine.stock_item_id)?.level ? qtyNum(itemOf(rowLine.stock_item_id)!.level!.qty) + ' ' + itemOf(rowLine.stock_item_id)!.unit : '—' }}</span></div>
-            <div v-if="itemOf(rowLine.stock_item_id)?.level?.par_qty" class="kv small"><span class="muted">{{ t('kc.gd.r.par') }}</span>
-              <span>{{ qtyNum(itemOf(rowLine.stock_item_id)!.level!.par_qty!) }} {{ itemOf(rowLine.stock_item_id)!.unit }}</span></div>
-            <div v-if="lastOf(rowLine)" class="kv small"><span class="muted">{{ t('kc.gd.r.last') }}</span>
-              <span>{{ fine(lastOf(rowLine)!.per) }} / {{ unitName(rowLine) }}<template v-if="!lastOf(rowLine)!.own"> · {{ t('kc.gd.r.store') }}</template></span></div>
-            <div v-if="rowBuying?.on_way" class="kv small" data-testid="grid-row-way"><span class="muted">{{ t('kc.gm.r.way') }}</span>
-              <span>{{ qtyNum(Math.round(rowBuying.on_way * MILLI / factorOf(rowLine))) }} {{ unitName(rowLine) }}</span></div>
-            <div v-if="rowBuying?.prices.length" class="prices small" data-testid="grid-row-prices"><span class="muted">{{ t('kc.gm.r.prices') }}</span>
-              <span v-for="p in rowBuying.prices" :key="p.doc_no" class="pr">{{ money(p.price, cur) }} / {{ p.unit_name }}
-                <span class="muted">· {{ day(p.at) }}{{ p.supplier ? ' · ' + p.supplier : '' }}</span></span></div>
-            <button v-if="byOrder && rowLine.order_line" type="button" class="btn small" data-testid="grid-off" @click="openOff(row)">{{ t('kc.gd.off') }}</button>
-            <span v-if="byOrder && rowLine.order_line" class="small muted">{{ t('kc.gd.off_hint') }}</span>
-          </section>
-          <p class="small muted keys">{{ t('kc.gd.keys') }}<br />{{ t('kc.gm.keys') }}<template v-if="!fix"><br />{{ t('kc.gm.draft_kept') }}</template></p>
-        </aside>
+  <StockPage v-if="page" test="receive-form" prefix="receive" :title="title" :no="order?.no" :data-order="order?.no" :data-step="step"
+    :send="postText" :busy="busy || shooting" :error="error" :kept-at="kept?.at" :drafts="!fix" :watch="watch" :row="row"
+    :item="rowLine?.stock_item_id ? itemOf(rowLine.stock_item_id) : null" :unit="rowLine ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null"
+    :buying="rowBuying" :cur="cur" :done="step === 'done' && !!posted"
+    @close="emit('close')" @cards="switchTo(false)" @send="gridSend" @draft-on="takeDraft" @draft-drop="dropDraft" @goto="(i, c) => sheetRef?.focusAt(i, c)">
+    <template #done>
+      <div v-if="posted" class="rp-done stack">
+        <section class="card okc" data-testid="receive-done"><b>✓ {{ t('kc.rv.done', { no: posted.no }) }}</b><span>{{ cameText }}</span></section>
+        <section class="card"><b>🔔 {{ t('kc.rv.told') }}</b>
+          <span>{{ supName }} {{ order?.no }}：{{ toldText }}。{{ anyLeft && f.close ? t('kc.rv.told_closed') : anyLeft ? t('kc.rv.told_open') : '' }}</span></section>
+        <p class="small muted">{{ t('kc.rv.fix_later') }}</p>
+        <button type="button" class="btn primary" data-testid="receive-done-ok" @click="emit('done', posted)">{{ t('kc.rv.done_ok') }}</button>
       </div>
     </template>
-    <StockPick v-if="picking" :items="items" :categories="overview.categories" :first="firstItems" @close="picking = false" @add="pickedIn" />
-    <StockPaste v-if="pasted" :lines="pasted.lines" :labels="pasted.labels" :items="items" prices @close="pasted = null" @add="pasteIn" />
-    <StockItemForm v-if="creating" :item="null" :overview="overview" :base="base" :name="creating.name" @close="creating = null" @saved="created" />
-  </div>
+    <template #fields>
+      <label v-if="!byOrder && !order" class="field"><span>{{ t('kc.rc.supplier') }}</span>
+        <select v-model="f.supplier_id" data-testid="receive-supplier-pick" :disabled="!!fix?.staff_request_id" @change="supplierPicked">
+          <option :value="0">{{ t('kc.b.r.other') }}</option>
+          <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option>
+          <option v-if="purchases.length" :value="-1">{{ t('kc.b.r.from_buy') }}</option></select></label>
+      <div v-else class="field"><span>{{ t('kc.rc.supplier') }}</span><b class="sup">{{ supName }}</b></div>
+      <label v-if="f.supplier_id === -1" class="field"><span>{{ t('kc.b.r.from_buy') }}</span>
+        <select v-model="f.request_id" data-testid="receive-purchase">
+          <option :value="0" disabled>{{ t('kc.b.r.from_buy') }}</option>
+          <option v-for="p in purchases" :key="p.id" :value="p.id">{{ p.no }} {{ p.title }} · {{ p.name }}</option></select></label>
+      <label v-else-if="!byOrder && !f.supplier_id" class="field"><span>{{ t('kc.rc.supplier_ph') }}</span>
+        <input v-model="f.supplier" maxlength="60" data-testid="receive-supplier" /></label>
+      <label class="field"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" data-testid="receive-note" /></label>
+      <label v-if="!byOrder" class="field"><span>{{ t('kc.rc.scan') }}</span>
+        <input v-model="code" inputmode="numeric" autocomplete="off" maxlength="32" :placeholder="t('kc.rc.scan_ph')" data-testid="receive-scan"
+          @keydown.enter.prevent="scan" /><small v-if="scanNote" class="muted" data-testid="receive-scan-note">{{ scanNote }}</small></label>
+      <div class="field photos"><span>{{ t('kc.b.r.photos') }}</span>
+        <StockPhotos v-model="f.photos" :base="base" :label="''" @error="e => error = e" @busy="b => shooting = b" /></div>
+    </template>
+    <StockGrid ref="sheetRef" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
+      :can-add="!byOrder && f.lines.length < 100" :can-new="canNew && !byOrder" test="receive-grid" @add="addRow" @remove="dropRow"
+      @submit="gridSend" @focus="i => row = i" @pick="onPick" @create="onCreate" @paste="onPaste" />
+    <div class="rp-sum">
+      <span class="tools">
+        <button v-if="!byOrder && f.lines.length < 100" type="button" class="btn small" data-testid="receive-add" @click="addRow">＋ {{ t('kc.rc.add_line') }}</button>
+        <button v-if="!byOrder" type="button" class="btn small" data-testid="grid-pick" @click="onPick">{{ t('kc.gm.pick_btn') }}</button>
+        <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
+        <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small></span>
+      <label class="field inl"><span>{{ t('kc.b.r.fee') }}</span><input v-model="f.fee" type="number" min="0" step="0.01" data-testid="receive-fee" /></label>
+      <b class="total" data-testid="receive-total">{{ t('kc.rc.total', { amount: money(total, cur) }) }}</b>
+    </div>
+    <section v-if="canPay" class="paybox" data-testid="receive-pay">
+      <label class="check"><input v-model="pay.on" type="checkbox" data-testid="receive-pay-on" /><b>{{ t('kc.b.p.on_spot') }}</b>
+        <span class="small muted">{{ t('kc.b.p.on_spot_hint') }}</span></label>
+      <div v-if="pay.on" class="grid3">
+        <select v-model="pay.way" :aria-label="t('kc.b.p.way')" data-testid="receive-pay-way">
+          <option v-for="w in PAY_WAYS" :key="w" :value="w">{{ t('kc.b.p.w.' + w) }}</option></select>
+        <input v-model="pay.amount" type="number" min="0" step="0.01" :placeholder="(total / 100).toFixed(2)" :aria-label="t('kc.b.p.amount')" data-testid="receive-pay-amount" />
+        <input v-if="pay.way === 'bank'" v-model="pay.ref" maxlength="60" :placeholder="t('kc.b.p.ref')" data-testid="receive-pay-ref" />
+        <small class="muted full">{{ t('kc.b.p.w_hint.' + pay.way) }}</small>
+      </div>
+    </section>
+    <template #side>
+      <section v-if="byOrder && anyLeft" class="card" data-testid="receive-rest"><b>{{ t('kc.rv.rest') }}</b>
+        <label class="check"><input v-model="f.close" type="radio" :value="false" data-testid="receive-keep" />{{ t('kc.rv.rest_keep') }}</label>
+        <label class="check"><input v-model="f.close" type="radio" :value="true" data-testid="receive-close-rest" />{{ t('kc.rv.rest_close') }}</label></section>
+    </template>
+    <template #row>
+      <div v-if="rowLine && lastOf(rowLine)" class="kv small"><span class="muted">{{ t('kc.gd.r.last') }}</span>
+        <span>{{ fine(lastOf(rowLine)!.per) }} / {{ unitName(rowLine) }}<template v-if="!lastOf(rowLine)!.own"> · {{ t('kc.gd.r.store') }}</template></span></div>
+    </template>
+    <template #row-end>
+      <template v-if="byOrder && rowLine?.order_line">
+        <button type="button" class="btn small" data-testid="grid-off" @click="openOff(row)">{{ t('kc.gd.off') }}</button>
+        <span class="small muted">{{ t('kc.gd.off_hint') }}</span>
+      </template>
+    </template>
+    <template #after>
+      <StockPick v-if="picking" :items="items" :categories="overview.categories" :first="firstItems" @close="picking = false" @add="pickedIn" />
+      <StockPaste v-if="pasting" :lines="pasting.lines" :labels="pasting.labels" :items="items" prices @close="pasting = null" @add="pasteIn" />
+      <StockItemForm v-if="creating" :item="null" :overview="overview" :base="base" :name="creating.name" @close="creating = null" @saved="created" />
+    </template>
+  </StockPage>
   <div v-else class="sheet-mask" @click.self="emit('close')">
     <form class="sheet center wide" data-testid="receive-form" :data-order="order?.no" :data-step="step" @submit.prevent="byOrder && step === 'edit' ? toCheck() : save()">
       <div class="sheet-head row between"><span class="row hd"><h2>{{ step === 'check' ? t('kc.rv.check_title') : title }}</h2>
@@ -1152,38 +1006,6 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
 .stepper select { width: auto; }
 .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 14px; }
 .chip.on { border-color: var(--brand); color: var(--brand); background: var(--pink); }
-.rpage { position: fixed; inset: 0; z-index: 60; background: #f7f4ee; overflow: auto; padding: 14px 20px 40px; display: grid; gap: 12px;
-  align-content: start; }
-.rp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.rp-title { display: flex; align-items: center; gap: 10px; }
-.rp-title h2 { margin: 0; font-size: 18px; }
-.rp-acts { display: flex; align-items: center; gap: 10px; }
-.rp-acts kbd { font-size: 11px; opacity: .8; margin-inline-start: 4px; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
-.seg button { border: 0; background: transparent; color: var(--ink); padding: 5px 12px; border-radius: 0; cursor: pointer; font: inherit; }
-.seg button.on { background: #c8102e; color: #fff; }
-.rp-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 14px; background: #fff; border: 1px solid var(--line);
-  border-radius: 10px; padding: 10px 14px; }
-.rp-fields .field { margin: 0; }
-.rp-fields .sup { display: block; padding: 6px 0; }
-.rp-fields .photos { grid-column: span 2; }
-.rp-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
-.rp-main { display: grid; gap: 10px; }
-.rp-sum { display: flex; align-items: center; gap: 16px; justify-content: flex-end; flex-wrap: wrap; }
-.rp-sum .tools { margin-inline-end: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.rp-draft { display: flex; align-items: center; gap: 10px; }
-.rp-draft span { flex: 1; }
-.rp-side .prices { display: grid; gap: 2px; }
-.rp-sum .field { display: flex; align-items: center; gap: 6px; }
-.rp-sum .field input { width: 110px; }
-.rp-side { display: grid; gap: 10px; position: sticky; top: 0; }
-.rp-side .card { gap: 6px; }
-.rp-side .keys { margin: 0; line-height: 1.6; }
-.wline { text-align: start; border: 0; background: transparent; padding: 3px 0; cursor: pointer; font: inherit; font-size: 13px; }
-.wline.bad { color: var(--brand); }
-.wline.warn { color: #a15c07; }
-.wline:hover { text-decoration: underline; }
-.rp-done { max-width: 640px; }
 .hd { gap: 8px; align-items: center; }
 .hd h2 { margin: 0; }
 @media (max-width: 640px) {

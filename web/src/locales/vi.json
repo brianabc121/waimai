@@ -15197,5 +15197,22 @@
  "kc.gm.draft_drop": "Bỏ đi",
  "kc.gm.draft_kept": "Phần chưa gửi được lưu trên máy này",
  "kc.gm.r.way": "Đang về",
- "kc.gm.r.prices": "Ba giá nhập gần nhất"
+ "kc.gm.r.prices": "Ba giá nhập gần nhất",
+ "kc.gd.col.par": "Mức chuẩn",
+ "kc.gd.col.have": "Hiện có",
+ "kc.gd.col.way": "Đang về",
+ "kc.gd.col.order": "Đặt bao nhiêu",
+ "kc.gd.col.est": "Giá ước tính",
+ "kc.gd.col.back": "Trả bao nhiêu",
+ "kc.gd.col.bill": "NCC trừ",
+ "kc.gd.col.waste": "Hủy bao nhiêu",
+ "kc.gd.col.cost": "Giá vốn",
+ "kc.gd.col.batch": "Lô hết hạn",
+ "kc.gd.w.noqty": "Dòng {row} {name}: chưa nhập số lượng",
+ "kc.gd.w.twice": "Dòng {row} {name}: ghi hai lần",
+ "kc.gd.w.more": "Dòng {row} {name}: nhiều hơn hiện có",
+ "kc.gd.w.reason": "Chưa chọn lý do",
+ "kc.gd.w.photo": "Lý do này cần chụp ảnh",
+ "kc.gd.w.wait": "Vượt hạn mức cửa hàng: chờ quản lý duyệt",
+ "kc.gd.max": "Mỗi phiếu tối đa {n} dòng"
 }

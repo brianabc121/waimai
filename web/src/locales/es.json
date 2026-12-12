@@ -15197,5 +15197,22 @@
  "kc.gm.draft_drop": "Descartar",
  "kc.gm.draft_kept": "Se guarda en este ordenador hasta enviarlo",
  "kc.gm.r.way": "En camino",
- "kc.gm.r.prices": "Últimos tres precios"
+ "kc.gm.r.prices": "Últimos tres precios",
+ "kc.gd.col.par": "Habitual",
+ "kc.gd.col.have": "En stock",
+ "kc.gd.col.way": "En camino",
+ "kc.gd.col.order": "A pedir",
+ "kc.gd.col.est": "Precio estimado",
+ "kc.gd.col.back": "A devolver",
+ "kc.gd.col.bill": "Descontado",
+ "kc.gd.col.waste": "Merma",
+ "kc.gd.col.cost": "Coste",
+ "kc.gd.col.batch": "Lote caduca",
+ "kc.gd.w.noqty": "Fila {row} {name}: sin cantidad",
+ "kc.gd.w.twice": "Fila {row} {name}: escrito dos veces",
+ "kc.gd.w.more": "Fila {row} {name}: más que lo que hay",
+ "kc.gd.w.reason": "Falta elegir el motivo",
+ "kc.gd.w.photo": "Este motivo pide una foto",
+ "kc.gd.w.wait": "Supera el límite: espera a un encargado",
+ "kc.gd.max": "Hasta {n} filas"
 }

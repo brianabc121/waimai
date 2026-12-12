@@ -12,7 +12,8 @@ import { calcQty } from '../../gridCalc'
 import { MILLI, qtyNum, type StockCategory, type StockItem } from '../../stock'
 import '../../stockGridMore'
 
-export interface Picked { stock_item_id: number; unit_id: number | null; qty: string }
+import type { Picked } from '../../stockGridTools'
+export type { Picked }
 
 const props = defineProps<{ items: StockItem[]; categories: StockCategory[]; first?: Set<number> }>()
 const emit = defineEmits<{ close: []; add: [Picked[]] }>()

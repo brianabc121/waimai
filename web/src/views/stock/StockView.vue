@@ -522,7 +522,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <RecipeSheet v-if="recipes" :base="base" @close="recipes = false" @done="s => recipesTaken(s.items)" />
       <CountSheetForm v-if="(sheetEdit || sheetNew) && ov" :base="base" :sheet="sheetEdit" :overview="ov" :people="people" :abc="abc"
         @close="sheetEdit = null; sheetNew = false" @saved="sheetSaved" />
-      <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" :prefill="wprefill" @close="wasting = false; wprefill = null" @done="wasted" />
+      <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" :prefill="wprefill" :overview="ov" :can-new="manage"
+        @close="wasting = false; wprefill = null" @done="wasted" @reload="load" />
       <CountRun v-if="running" :base="base" :id="running" @close="running = 0; loadCounts()" @done="v => countDone(v)" />
       <CountReview v-if="reviewing" :base="base" :id="reviewing" :cur="cur" :people="people" @close="reviewing = 0"
         @done="(v, m) => countDone(v, m)" @count="running = reviewing; reviewing = 0" />

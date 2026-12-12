@@ -10,7 +10,8 @@ import { qtyNum, type StockItem } from '../../stock'
 import type { InvoiceLine } from '../../stockTools'
 import '../../stockGridMore'
 
-export interface PasteRow { stock_item_id: number; unit_id: number | null; qty: string; price: string; invoice: string; hand: boolean }
+import type { PasteRow } from '../../stockGridTools'
+export type { PasteRow }
 
 const props = defineProps<{ lines: InvoiceLine[]; labels: string[]; items: StockItem[]; prices?: boolean }>()
 const emit = defineEmits<{ close: []; add: [PasteRow[]] }>()

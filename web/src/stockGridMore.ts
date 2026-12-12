@@ -87,4 +87,22 @@ extend({
   // the row's stock item
   'kc.gm.r.way': ['在途', 'On the way'],
   'kc.gm.r.prices': ['最近三次进价', 'Last three prices'],
+  // the order, return and waste grids (§14.6)
+  'kc.gd.col.par': ['标准量', 'Usual'],
+  'kc.gd.col.have': ['现有', 'In stock'],
+  'kc.gd.col.way': ['在途', 'On the way'],
+  'kc.gd.col.order': ['订多少', 'Order'],
+  'kc.gd.col.est': ['估价', 'Est. price'],
+  'kc.gd.col.back': ['退多少', 'Back'],
+  'kc.gd.col.bill': ['供应商认', 'Taken off'],
+  'kc.gd.col.waste': ['报多少', 'Wasted'],
+  'kc.gd.col.cost': ['成本', 'Cost'],
+  'kc.gd.col.batch': ['批次到期', 'Batch expires'],
+  'kc.gd.w.noqty': ['第 {row} 行 {name}：数量没填', 'Row {row} {name}: no quantity'],
+  'kc.gd.w.twice': ['第 {row} 行 {name}：写了两次', 'Row {row} {name}: written twice'],
+  'kc.gd.w.more': ['第 {row} 行 {name}：比现有的多', 'Row {row} {name}: more than in stock'],
+  'kc.gd.w.reason': ['还没选原因', 'No reason picked yet'],
+  'kc.gd.w.photo': ['这个原因要拍照', 'This reason needs a photo'],
+  'kc.gd.w.wait': ['超过本店上限，要等经理批', 'Over the store\'s line: waits for a manager'],
+  'kc.gd.max': ['一张最多 {n} 行', 'At most {n} rows on one'],
 })

@@ -15197,5 +15197,22 @@
 "kc.gm.draft_drop":"不要了",
 "kc.gm.draft_kept":"沒交的會存在這臺電腦上",
 "kc.gm.r.way":"在途",
-"kc.gm.r.prices":"最近三次進價"
+"kc.gm.r.prices":"最近三次進價",
+"kc.gd.col.par":"標準量",
+"kc.gd.col.have":"現有",
+"kc.gd.col.way":"在途",
+"kc.gd.col.order":"訂多少",
+"kc.gd.col.est":"估價",
+"kc.gd.col.back":"退多少",
+"kc.gd.col.bill":"供應商認",
+"kc.gd.col.waste":"報多少",
+"kc.gd.col.cost":"成本",
+"kc.gd.col.batch":"批次到期",
+"kc.gd.w.noqty":"第 {row} 行 {name}：數量沒填",
+"kc.gd.w.twice":"第 {row} 行 {name}：寫了兩次",
+"kc.gd.w.more":"第 {row} 行 {name}：比現有的多",
+"kc.gd.w.reason":"還沒選原因",
+"kc.gd.w.photo":"這個原因要拍照",
+"kc.gd.w.wait":"超過本店上限，要等經理批",
+"kc.gd.max":"一張最多 {n} 行"
 }

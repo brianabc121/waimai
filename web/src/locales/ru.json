@@ -15197,5 +15197,22 @@
  "kc.gm.draft_drop": "Удалить",
  "kc.gm.draft_kept": "Хранится на этом компьютере, пока не отправлено",
  "kc.gm.r.way": "В пути",
- "kc.gm.r.prices": "Три последние цены"
+ "kc.gm.r.prices": "Три последние цены",
+ "kc.gd.col.par": "Обычно",
+ "kc.gd.col.have": "Есть",
+ "kc.gd.col.way": "В пути",
+ "kc.gd.col.order": "Заказать",
+ "kc.gd.col.est": "Ориент. цена",
+ "kc.gd.col.back": "Вернуть",
+ "kc.gd.col.bill": "Спишет поставщик",
+ "kc.gd.col.waste": "Списать",
+ "kc.gd.col.cost": "Себестоимость",
+ "kc.gd.col.batch": "Партия до",
+ "kc.gd.w.noqty": "Строка {row} {name}: нет количества",
+ "kc.gd.w.twice": "Строка {row} {name}: записано дважды",
+ "kc.gd.w.more": "Строка {row} {name}: больше, чем есть",
+ "kc.gd.w.reason": "Причина не выбрана",
+ "kc.gd.w.photo": "Для этой причины нужно фото",
+ "kc.gd.w.wait": "Выше лимита: ждёт управляющего",
+ "kc.gd.max": "Не больше {n} строк"
 }

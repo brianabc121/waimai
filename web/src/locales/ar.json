@@ -15197,5 +15197,22 @@
  "kc.gm.draft_drop": "تجاهله",
  "kc.gm.draft_kept": "يُحفظ على هذا الحاسوب حتى يُرسل",
  "kc.gm.r.way": "في الطريق",
- "kc.gm.r.prices": "آخر ثلاثة أسعار"
+ "kc.gm.r.prices": "آخر ثلاثة أسعار",
+ "kc.gd.col.par": "المعتاد",
+ "kc.gd.col.have": "المتوفر",
+ "kc.gd.col.way": "في الطريق",
+ "kc.gd.col.order": "الكمية المطلوبة",
+ "kc.gd.col.est": "السعر التقديري",
+ "kc.gd.col.back": "كمية الإرجاع",
+ "kc.gd.col.bill": "يخصمه المورد",
+ "kc.gd.col.waste": "كمية التالف",
+ "kc.gd.col.cost": "التكلفة",
+ "kc.gd.col.batch": "انتهاء الدفعة",
+ "kc.gd.w.noqty": "الصف {row} {name}: لا توجد كمية",
+ "kc.gd.w.twice": "الصف {row} {name}: مكتوب مرتين",
+ "kc.gd.w.more": "الصف {row} {name}: أكثر من المتوفر",
+ "kc.gd.w.reason": "لم يُختر سبب بعد",
+ "kc.gd.w.photo": "هذا السبب يتطلب صورة",
+ "kc.gd.w.wait": "فوق حد المتجر: ينتظر موافقة المدير",
+ "kc.gd.max": "حتى {n} صفًا في الواحدة"
 }

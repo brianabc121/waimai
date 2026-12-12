@@ -36,7 +36,8 @@ const emit = defineEmits<{
 const shown = computed(() => props.cols)
 const table = ref<HTMLTableElement | null>(null)
 const editable = (c: GridCol, r: number) => c.kind !== 'show' && !!c.set && !c.ro?.(props.rows[r], r)
-const stops = (r: number) => shown.value.map((c, j) => (c.stop && editable(c, r) ? j : -1)).filter(j => j >= 0)
+const stopAt = (c: GridCol, r: number) => typeof c.stop === 'function' ? c.stop(props.rows[r], r) : !!c.stop
+const stops = (r: number) => shown.value.map((c, j) => (stopAt(c, r) && editable(c, r) ? j : -1)).filter(j => j >= 0)
 const cells = (r: number) => shown.value.map((c, j) => (editable(c, r) ? j : -1)).filter(j => j >= 0)
 
 // the cell being written: its text as typed (a sum, a name searched)
