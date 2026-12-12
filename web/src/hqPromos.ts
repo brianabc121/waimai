@@ -9,7 +9,7 @@ import type { Promotion } from './types'
 extend({
   'ls.nav.promos_h': ['市场营销', 'Marketing'],
   'ls.nav.promos': ['活动', 'Promotions'],
-  'ls.perm.hq.promos': ['活动和优惠券', 'Promotions and coupons'],
+  'ls.perm.hq.promos': ['活动、优惠券和储值方案', 'Promotions, coupons and top-up offers'],
   'ls.hp.title': ['活动', 'Promotions'],
   'ls.hp.sub': ['总部活动 {n} 个 · 门店自己的活动 {m} 个', '{n} head office promotions · {m} of the stores\' own'],
   'ls.hp.hq': ['总部活动', 'Head office promotions'],
