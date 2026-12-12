@@ -5,7 +5,7 @@
 // price) and what a store may change. The prices are worked out here while it
 // is written (hqPrice.ts, as the server does); the stores get them when it is
 // handed down.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, t, toMajor, toMinor } from '../../i18n'
@@ -13,6 +13,8 @@ import { currentHQ, hqCan, session } from '../../session'
 import { hqErr } from '../../hqMenu'
 import { pctText, planRule, type HQGroupIn, type HQItem, type HQItemsView, type HQPlan } from '../../hqItems'
 import { localPriceOK, planPrice, priceRange } from '../../hqPrice'
+import { lineOf } from '../../optionTemplates'
+import type { OptionOverride, OptionTemplate } from '../../types'
 import ImageUpload from '../ImageUpload.vue'
 import HqPublishDrawer from './HqPublishDrawer.vue'
 
@@ -33,6 +35,7 @@ const f = reactive({
   needs_prep: true, dine_in_available: true, delivery_available: true, pickup_available: true, groups: [] as GroupF[],
   price: 0, no_plan: false, price_rule: 'range' as 'locked' | 'range' | 'free', range_pct: 10, must_sell: false,
   all: true, scope_groups: [] as number[], scope_stores: [] as number[], fixed: {} as Record<number, number | ''>, sort: 0,
+  template_ids: [] as number[],
 })
 const picking = ref(false)
 
@@ -46,18 +49,49 @@ function fill(it: HQItem) {
     price: toMajor(it.price), no_plan: it.no_plan, price_rule: it.price_rule, range_pct: it.range_bp / 100, must_sell: it.must_sell,
     all: it.scope.all, scope_groups: [...(it.scope.groups ?? [])], scope_stores: [...(it.scope.stores ?? [])], sort: it.sort,
     fixed: Object.fromEntries(Object.entries(it.plan_prices ?? {}).map(([k, v]) => [Number(k), toMajor(v)])),
+    template_ids: [...(it.template_ids ?? [])],
   })
+  for (const k of Object.keys(ov)) delete ov[Number(k)]
+  for (const v of it.template_overrides ?? []) ov[v.template_item_id] = { price: v.price == null ? '' : toMajor(v.price), hidden: v.hidden }
   picking.value = !it.scope.all && (it.scope.stores ?? []).length > 0
 }
 async function load() {
   error.value = ''
   try {
+    templates.value = (await get<{ templates: OptionTemplate[] }>(`${base.value}/option-templates`)).templates
     view.value = await get<HQItemsView>(`${base.value}/items`)
     if (id.value && item.value) fill(item.value)
     else if (!f.category_id) f.category_id = view.value.categories[0]?.id ?? 0
   } catch (e) { error.value = hqErr(e) }
 }
 onMounted(load)
+
+// the head office's option templates on it (§7.6), up to ten, in the order
+// customers see them, and what it changes of their priced choices (单品改价):
+// its own price ('' follows the template) or left off. A plan does not
+// change a choice's price; a store may change it as it may the good's.
+const MAX_TEMPLATES = 10
+const templates = ref<OptionTemplate[]>([])
+const tplOf = (id: number) => templates.value.find(x => x.id === id)
+const unused = computed(() => templates.value.filter(x => !f.template_ids.includes(x.id)))
+interface OvForm { price: number | ''; hidden: boolean }
+const ov = reactive<Record<number, OvForm>>({})
+const ovOf = (id: number): OvForm => ov[id] ?? { price: '', hidden: false }
+const pricedOn = computed(() => f.template_ids.map(tplOf).filter((x): x is OptionTemplate => !!x && x.priced))
+// every choice shown has its row, so the inputs bind to something
+watch(pricedOn, l => { for (const x of l) for (const i of x.items) ov[i.id] ??= { price: '', hidden: false } }, { immediate: true })
+const adding = ref(false)
+function addTemplate(id: number) { if (f.template_ids.length < MAX_TEMPLATES && !f.template_ids.includes(id)) f.template_ids.push(id); adding.value = false }
+function moveTemplate(i: number, d: number) {
+  const j = i + d
+  if (j < 0 || j >= f.template_ids.length) return
+  const ids = f.template_ids; [ids[i], ids[j]] = [ids[j], ids[i]]
+}
+function overrides(): OptionOverride[] {
+  const on = new Set(pricedOn.value.flatMap(x => x.items.map(i => i.id)))
+  return Object.entries(ov).filter(([id, v]) => on.has(Number(id)) && (v.price !== '' || v.hidden))
+    .map(([id, v]) => ({ template_item_id: Number(id), price: v.price === '' ? null : toMinor(Number(v.price)), hidden: v.hidden }))
+}
 
 // which stores, and what each sells it for
 const plans = computed<HQPlan[]>(() => view.value?.plans ?? [])
@@ -91,6 +125,7 @@ function body() {
       options: g.options.map(o => ({ name: o.name, name_en: o.name_en, price_delta: toMinor(o.extra) })) })),
     price: hqPrice.value, no_plan: f.no_plan, price_rule: f.price_rule, range_bp: rangeBP.value, must_sell: f.must_sell,
     scope: { all: f.all, groups: f.all ? [] : f.scope_groups, stores: f.all ? [] : f.scope_stores }, plan_prices,
+    template_ids: f.template_ids, template_overrides: overrides(),
   }
 }
 const publishing = ref<number[] | null>(null)
@@ -171,6 +206,32 @@ function published(msg: string) { publishing.value = null; notice.value = msg; v
         </div>
         <button type="button" class="btn small" data-testid="hq-group-add"
           @click="f.groups.push({ name: '', name_en: '', min_select: 1, max_select: 1, options: [{ name: '', name_en: '', extra: 0 }] })">{{ t('ls.ie.add_group') }}</button>
+
+        <div class="field" data-testid="hq-item-templates"><span>{{ t('ls.ie.tpls') }}</span><small class="muted">{{ t('ls.ie.tpls_hint') }}</small></div>
+        <div v-for="(id, i) in f.template_ids" :key="id" class="hq-ie-tpl" :data-testid="'hq-item-tpl-' + (tplOf(id)?.name ?? id)">
+          <div class="grow"><b>{{ tplOf(id)?.icon }} {{ tplOf(id)?.name ?? '—' }}</b><small v-if="tplOf(id)" class="muted"> {{ tplOf(id)!.title }} · {{ lineOf(tplOf(id)!) }}</small></div>
+          <button type="button" class="btn small" :disabled="i === 0" :aria-label="t('mx.move_up')" @click="moveTemplate(i, -1)">↑</button>
+          <button type="button" class="btn small" :disabled="i === f.template_ids.length - 1" :aria-label="t('mx.move_down')" @click="moveTemplate(i, 1)">↓</button>
+          <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.template_ids.splice(i, 1)">×</button>
+        </div>
+        <div class="row" style="gap:12px;flex-wrap:wrap">
+          <select v-if="adding" class="grow" data-testid="hq-item-tpl-pick" @change="addTemplate(Number(($event.target as HTMLSelectElement).value))">
+            <option value="" selected disabled>{{ t('ot.add_tpl') }}</option>
+            <option v-for="x in unused" :key="x.id" :value="x.id">{{ x.icon }} {{ x.name }} · {{ x.title }}</option>
+          </select>
+          <button v-else-if="unused.length && f.template_ids.length < MAX_TEMPLATES" type="button" class="btn small" data-testid="hq-item-tpl-add" @click="adding = true">{{ t('ot.add_tpl') }}</button>
+          <router-link to="/hq/templates" class="small">{{ t('ot.manage') }} ›</router-link>
+        </div>
+        <div v-for="x in pricedOn" :key="x.id" class="hq-ie-grp" :data-testid="'hq-item-ov-' + x.name">
+          <b class="small">{{ t('ot.ov') }} · {{ x.name }}</b>
+          <small class="muted">{{ t('ls.ie.ov_hint') }}</small>
+          <div v-for="o in x.items.filter(i => i.active)" :key="o.id" class="row" style="gap:6px" :data-testid="'hq-item-ov-row-' + o.name">
+            <span class="grow" :class="{ muted: ovOf(o.id).hidden }">{{ o.name }} <small class="muted">+{{ money(o.price, cur) }}</small></span>
+            <input v-model="ovOf(o.id).price" type="number" min="0" step="0.01" class="num" :placeholder="toMajor(o.price).toFixed(2)" :disabled="ovOf(o.id).hidden"
+              :aria-label="t('tp.col_price')" data-testid="hq-item-ov-price" />
+            <label class="check small"><input v-model="ovOf(o.id).hidden" type="checkbox" data-testid="hq-item-ov-hide" />{{ t('ot.ov_hidden') }}</label>
+          </div>
+        </div>
 
         <h3>{{ t('ls.ie.scope') }}</h3>
         <div class="ox-chips" data-testid="hq-item-scope">
@@ -268,6 +329,8 @@ function published(msg: string) { publishing.value = null; notice.value = msg; v
 .hq-ie input.num { width: 84px; }
 .hq-ie-grp { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 6px; background: #fffaf2; }
 .hq-ie-stores { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.hq-ie-tpl { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; }
+.hq-ie-tpl .grow { min-width: 0; overflow-wrap: anywhere; }
 .hq-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 640px) { .hq-steps { grid-template-columns: 1fr; } }
 .hq-step { border: 1px solid #ecd9bd; background: #fffaf2; border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }

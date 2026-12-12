@@ -44,7 +44,7 @@ func TestMyCommissionPeriod(t *testing.T) {
 // R12: a reorder names no more templates than a store may have.
 func TestReorderTemplatesBounded(t *testing.T) {
 	s := newStore(t, false)
-	ids := make([]int64, 60)
+	ids := make([]int64, 110) // 50 of its own, 50 copies of the head office's and the item note
 	for i := range ids {
 		ids[i] = int64(i + 1)
 	}

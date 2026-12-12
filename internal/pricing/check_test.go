@@ -907,4 +907,37 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	if PlanPrice(38000, 1500, 500, nil) != 44000 || !LocalPriceOK("range", 44000, 1000, 47000) {
 		t.Fatal("going back keeps T3's own price")
 	}
+
+	// LS-S1b (the head office's option templates, rule LS9): 珍珠奶茶 120.00 at T3 is
+	// 120.00 × 1.15 = 138.00 → 140.00, 红茶 80.00 × 1.15 = 92.00 → 95.00; the choices keep
+	// the head office's prices (a plan does not touch them): 大杯 +6.00 (the good's own),
+	// 珍珠 +10.00, 芝士奶盖 +15.00
+	if PlanPrice(12000, 1500, 500, nil) != 14000 || PlanPrice(8000, 1500, 500, nil) != 9500 {
+		t.Fatal("珍珠奶茶 140.00, 红茶 95.00")
+	}
+	// T3's own prices within ±10% of the head office's: 珍珠 10.00 → 9.00–11.00, 9.50 may
+	// stand; 芝士奶盖 15.00 → 13.50–16.50, 17.00 may not, 16.00 may
+	if low, high := PriceRange(1000, 1000); low != 900 || high != 1100 || !LocalPriceOK("range", 1000, 1000, 950) {
+		t.Fatalf("珍珠 range %d–%d, hand-worked 900–1100", low, high)
+	}
+	if low, high := PriceRange(1500, 1000); low != 1350 || high != 1650 || LocalPriceOK("range", 1500, 1000, 1700) ||
+		!LocalPriceOK("range", 1500, 1000, 1600) {
+		t.Fatalf("芝士奶盖 range %d–%d, hand-worked 1350–1650", low, high)
+	}
+	// two 珍珠奶茶 大杯 + 珍珠 + 芝士奶盖 and a 红茶 + 珍珠: (140.00 + 6.00 + 9.50 + 16.00) × 2
+	// = 343.00, 95.00 + 10.00 = 105.00, 448.00 in all
+	if (14000+600+950+1600)*2 != 34300 || 34300+9500+1000 != 44800 {
+		t.Fatal("448.00")
+	}
+	// 珍珠 becomes 12.00 → 10.80–13.20: T3's 9.50 goes back to 12.00; 芝士奶盖 16.00 stays
+	if low, high := PriceRange(1200, 1000); low != 1080 || high != 1320 || LocalPriceOK("range", 1200, 1000, 950) {
+		t.Fatalf("珍珠 new range %d–%d, hand-worked 1080–1320", low, high)
+	}
+	if 14000+600+1200+1600 != 17400 {
+		t.Fatal("174.00")
+	}
+	// locked: no price of the store's own for a choice
+	if LocalPriceOK("locked", 1200, 0, 1250) {
+		t.Fatal("locked")
+	}
 }

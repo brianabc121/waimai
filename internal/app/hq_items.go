@@ -70,12 +70,16 @@ type HQItemInput struct {
 	DeliveryAvailable bool               `json:"delivery_available"`
 	PickupAvailable   bool               `json:"pickup_available"`
 	Groups            []OptionGroupInput `json:"groups"`
-	Price             int64              `json:"price"`
-	NoPlan            bool               `json:"no_plan"`
-	PriceRule         string             `json:"price_rule"`
-	RangeBP           int64              `json:"range_bp"`
-	MustSell          bool               `json:"must_sell"`
-	Scope             HQItemScope        `json:"scope"`
+	// Templates are the head office's option templates the good uses, in
+	// order; OptionPrices what it changes of their choices (单品改价, §7.6).
+	Templates    []int64          `json:"template_ids"`
+	OptionPrices []OptionOverride `json:"template_overrides"`
+	Price        int64            `json:"price"`
+	NoPlan       bool             `json:"no_plan"`
+	PriceRule    string           `json:"price_rule"`
+	RangeBP      int64            `json:"range_bp"`
+	MustSell     bool             `json:"must_sell"`
+	Scope        HQItemScope      `json:"scope"`
 	// PlanPrices are prices written for the good in some price plans, by
 	// plan id, instead of the plan's percentage (§7.4); nil keeps them.
 	PlanPrices *map[int64]int64 `json:"plan_prices"`
@@ -188,6 +192,8 @@ type hqCopyRow struct {
 	rangeBP                        int64
 	mustSell                       bool
 	groups                         []OptionGroupInput
+	tpls                           []int64          // the store's templates it uses
+	ovs                            map[int64]copyOv // by the store's choice
 }
 
 type hqLocalRow struct {
@@ -210,6 +216,14 @@ type hqBook struct {
 	members    map[int64][]int64 // group → stores
 	copies     map[[2]int64]*hqCopyRow
 	locals     map[int64][]hqLocalRow // store → its own goods
+	// the head office's option templates, the stores' copies of them (by
+	// head office template and store, and by the copy's id), and the copies
+	// a hand-down has brought in step
+	tpls        map[int64]*OptionTemplate
+	tplList     []OptionTemplate
+	tplCopies   map[[2]int64]*tplCopy
+	tplCopyByID map[int64]*tplCopy
+	copyDone    map[[2]int64]*copyDone
 }
 
 // hqCurrency is the head office's currency: its goods' when it has some,
@@ -223,7 +237,7 @@ func hqCurrency(ctx context.Context, q Querier, merchantID int64) (string, error
 
 func loadHQBook(ctx context.Context, q Querier, merchantID int64) (*hqBook, error) {
 	b := &hqBook{merchantID: merchantID, members: map[int64][]int64{},
-		copies: map[[2]int64]*hqCopyRow{}, locals: map[int64][]hqLocalRow{}}
+		copies: map[[2]int64]*hqCopyRow{}, locals: map[int64][]hqLocalRow{}, copyDone: map[[2]int64]*copyDone{}}
 	var err error
 	if b.currency, err = hqCurrency(ctx, q, merchantID); err != nil {
 		return nil, err
@@ -316,6 +330,16 @@ func loadHQBook(ctx context.Context, q Querier, merchantID int64) (*hqBook, erro
 			return nil, err
 		}
 		c.groups = g
+	}
+	if b.tplList, err = loadHQTemplates(ctx, q, merchantID); err != nil {
+		return nil, err
+	}
+	b.tpls = hqTemplateMap(b.tplList)
+	if b.tplCopies, b.tplCopyByID, err = loadTplCopies(ctx, q, merchantID); err != nil {
+		return nil, err
+	}
+	if err := loadCopyOptions(ctx, q, b); err != nil {
+		return nil, err
 	}
 	// the stores' own goods a hand-down may take over (关联)
 	if err := rowsEach(ctx, q, `SELECT i.id, i.branch_id, i.code, i.name, i.price, i.published, i.sold_out
@@ -419,6 +443,8 @@ type hqAfter struct {
 	Rule      string `json:"price_rule"`
 	RangeBP   int64  `json:"range_bp"`
 	MustSell  bool   `json:"must_sell"`
+	// Options: what each choice of its priced templates sells for (LS9).
+	Options []hqOptAfter `json:"options"`
 }
 
 // HQChange is one thing a hand-down changes at a store.
@@ -450,10 +476,14 @@ type HQPublishLine struct {
 	// price is locked now), range (outside the new range).
 	Local     *int64 `json:"local"`
 	LocalNext string `json:"local_next,omitempty"`
-	after     hqAfter
-	copy      *hqCopyRow
-	link      *hqLocalRow
-	item      *HQItem
+	// OptKept and OptReset: the store's own prices of choices that stay and
+	// go (as Local does, §7.6).
+	OptKept  int `json:"opt_kept,omitempty"`
+	OptReset int `json:"opt_reset,omitempty"`
+	after    hqAfter
+	copy     *hqCopyRow
+	link     *hqLocalRow
+	item     *HQItem
 }
 
 // HQOverride is a store's own price the boss overrides this once.
@@ -530,6 +560,9 @@ func (b *hqBook) line(it *HQItem, s *HQItemsStore, override bool) HQPublishLine 
 	if a.Local != nil {
 		a.Price = *a.Local
 	}
+	opts, optChanged, optKept, optReset := b.optionsLine(it, s, cp, override)
+	a.Options = opts
+	ln.OptKept, ln.OptReset = optKept, optReset
 	ln.PlanPrice, ln.Price, ln.after = a.PlanPrice, a.Price, a
 	cat := b.category(it.CategoryID)
 	catName := ""
@@ -584,7 +617,7 @@ func (b *hqBook) line(it *HQItem, s *HQItemsStore, override bool) HQPublishLine 
 	if cp.needsPrep != it.NeedsPrep || cp.dineIn != it.DineInAvailable || cp.deliv != it.DeliveryAvailable || cp.pick != it.PickupAvailable {
 		ch("supply", "", "")
 	}
-	if !sameGroups(cp.groups, it.Groups) {
+	if !sameGroups(cp.groups, it.Groups) || optChanged {
 		ch("options", "", "")
 	}
 	if cp.Price != a.Price {
@@ -598,7 +631,7 @@ func (b *hqBook) line(it *HQItem, s *HQItemsStore, override bool) HQPublishLine 
 	if cp.Archived {
 		ch("back", "", "")
 	}
-	if len(ln.Changes) > 0 || ln.LocalNext == "locked" || ln.LocalNext == "range" || ln.LocalNext == "override" {
+	if len(ln.Changes) > 0 || ln.LocalNext == "locked" || ln.LocalNext == "range" || ln.LocalNext == "override" || ln.OptReset > 0 {
 		ln.Action = "update"
 	}
 	return ln
@@ -634,9 +667,10 @@ func (b *hqBook) plan(in HQPublishInput, reach func(int64) bool) *HQPublishPlan 
 	}
 	out := &HQPublishPlan{Lines: []HQPublishLine{}}
 	items, stores := map[int64]bool{}, map[int64]bool{}
+	picked := b.widen(in.ItemIDs, reach)
 	for i := range b.items {
 		it := &b.items[i]
-		if len(in.ItemIDs) > 0 && !slices.Contains(in.ItemIDs, it.ID) {
+		if len(picked) > 0 && !slices.Contains(picked, it.ID) {
 			continue
 		}
 		for j := range b.stores {
@@ -658,6 +692,8 @@ func (b *hqBook) plan(in HQPublishInput, reach func(int64) bool) *HQPublishPlan 
 			case "locked", "range", "override":
 				out.Reset++
 			}
+			out.Kept += ln.OptKept
+			out.Reset += ln.OptReset
 		}
 	}
 	out.Items, out.Stores = len(items), len(stores)
@@ -857,6 +893,9 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 func saveHQItemTx(ctx context.Context, tx pgx.Tx, merchantID, byID, id int64, in HQItemInput, back bool) (int64, error) {
 	groups, _ := json.Marshal(in.Groups)
 	err := func() error {
+		if err := cleanHQOptions(ctx, tx, merchantID, &in); err != nil {
+			return err
+		}
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hq_categories WHERE id=$1 AND merchant_id=$2 AND NOT archived)`,
 			in.CategoryID, merchantID).Scan(&ok); err != nil {
@@ -897,22 +936,23 @@ func saveHQItemTx(ctx context.Context, tx pgx.Tx, merchantID, byID, id int64, in
 			}
 			err = tx.QueryRow(ctx, `INSERT INTO hq_items (merchant_id, category_id, code, name, name_en, description, image_url, photos, details,
 					needs_prep, dine_in_available, delivery_available, pickup_available, groups, currency, price, no_plan, price_rule, range_bp,
-					must_sell, scope_all, sort, updated_by)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id`,
+					must_sell, scope_all, sort, updated_by, template_ids, option_prices)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING id`,
 				merchantID, in.CategoryID, in.Code, in.Name, in.NameEn, in.Description, in.ImageURL, in.Photos, in.Details,
 				in.NeedsPrep, in.DineInAvailable, in.DeliveryAvailable, in.PickupAvailable, groups, cur, in.Price, in.NoPlan, in.PriceRule,
-				in.RangeBP, in.MustSell, in.Scope.All, in.Sort, byID).Scan(&id)
+				in.RangeBP, in.MustSell, in.Scope.All, in.Sort, byID, in.Templates, jsonOf(in.OptionPrices)).Scan(&id)
 			if err != nil {
 				return err
 			}
 		} else {
 			tag, err := tx.Exec(ctx, `UPDATE hq_items SET category_id=$3, code=$4, name=$5, name_en=$6, description=$7, image_url=$8,
 					photos=$9, details=$10, needs_prep=$11, dine_in_available=$12, delivery_available=$13, pickup_available=$14, groups=$15,
-					price=$16, no_plan=$17, price_rule=$18, range_bp=$19, must_sell=$20, scope_all=$21, sort=$22, updated_by=$23, changed_at=now()
+					price=$16, no_plan=$17, price_rule=$18, range_bp=$19, must_sell=$20, scope_all=$21, sort=$22, updated_by=$23, changed_at=now(),
+					template_ids=$25, option_prices=$26
 				WHERE id=$1 AND merchant_id=$2 AND (NOT archived OR $24)`,
 				id, merchantID, in.CategoryID, in.Code, in.Name, in.NameEn, in.Description, in.ImageURL, in.Photos, in.Details,
 				in.NeedsPrep, in.DineInAvailable, in.DeliveryAvailable, in.PickupAvailable, groups, in.Price, in.NoPlan, in.PriceRule,
-				in.RangeBP, in.MustSell, in.Scope.All, in.Sort, byID, back)
+				in.RangeBP, in.MustSell, in.Scope.All, in.Sort, byID, back, in.Templates, jsonOf(in.OptionPrices))
 			if err != nil {
 				return err
 			}
@@ -1285,6 +1325,9 @@ func applyHQLine(ctx context.Context, tx pgx.Tx, b *hqBook, ln *HQPublishLine, c
 			if err := writeGroups(ctx, tx, ln.MenuItemID, groups); err != nil {
 				return err
 			}
+		}
+		if err := applyOptions(ctx, tx, b, ln); err != nil {
+			return err
 		}
 		if err := syncItemTemplates(ctx, tx, ln.MenuItemID); err != nil {
 			return err

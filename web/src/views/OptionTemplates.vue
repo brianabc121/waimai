@@ -7,7 +7,11 @@
 // template is an option group of every item using it, kept in step; a free
 // one is tags; a note for the whole order (整单备注) is tags offered at
 // checkout, in the ways of ordering ticked. The platform back office uses it
-// too, with its own `base`.
+// too, with its own `base`, and so does the head office (base /hq/:mid,
+// docs/CHAIN_DESIGN.md §7.6): there choices are never sold out (that is each
+// store's) and there are no ready-made templates, notes for the whole order or
+// translations. A store's copy of a head office template is locked but for
+// choices sold out.
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, del, get, post, put } from '../api'
 import { currencySymbol, money, t, toMajor, toMinor } from '../i18n'
@@ -18,6 +22,8 @@ import { rule } from '../notes'
 import '../menuPage'
 import MxIcon from './MxIcon.vue'
 import TemplateStock from './stock/TemplateStock.vue'
+import '../hqMenu'
+import '../hqItems'
 import '../stock'
 import { can } from '../session'
 import type { Category, OptionTemplate, OrderNoteMode, StarterSet, StarterTemplate, TemplatePurpose } from '../types'
@@ -25,6 +31,9 @@ import type { Category, OptionTemplate, OrderNoteMode, StarterSet, StarterTempla
 const props = defineProps<{ base: string; cats: Category[]; canEdit: boolean; cur: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const stockBase = /^\/merchant\/branches\/\d+$/.test(props.base) && (can('menu.edit') || can('inventory.manage'))
+const isHQ = /^\/hq\/\d+$/.test(props.base)
+// what a new template starts from: the head office's are on goods only
+const starts = isHQ ? PURPOSES.filter(p => p === 'spec' || p === 'addon' || p === 'flavor') : PURPOSES
 
 const ICONS = ['🧋', '☕', '🍟', '🍜', '🍚', '🥩', '🥬', '🌶️', '🧊', '🧂', '🥢', '🍰', '🥤', '💆', '⏱️', '➕', '📝', '⭐']
 
@@ -46,6 +55,9 @@ const dirty = ref(false)
 const busy = ref(false)
 const blankRow = (): Row => ({ id: 0, code: '', name: '', name_en: '', price: null, sold_out: false, off: false, mins: null, preset: false })
 const isNote = computed(() => form.purpose === 'item_note')
+// the store's copy of a head office template: only sold out changes here
+const locked = computed(() => !isHQ && !!list.value.find(x => x.id === form.id)?.hq)
+const editable = computed(() => props.canEdit && !locked.value)
 // a note for the whole order: free tags, never required, offered by way of ordering
 const isOrder = computed(() => form.purpose === 'order_note')
 // choices may cost, add minutes, be picked to start with
@@ -121,6 +133,7 @@ function errText(e: unknown) {
     if (e.code === 'TEMPLATE_FREE') return t('ot.free_price')
     if (e.code === 'ITEM_TEMPLATES_FULL') return t('ot.full', { names: (e.details?.names ?? []).join('、') })
     if (e.code === 'TEMPLATE_PRESETS') return t('ot.presets_over')
+    if (e.code === 'HQ_TEMPLATE') return t('ls.e.HQ_TEMPLATE')
   }
   return (e as Error).message
 }
@@ -233,7 +246,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 
 <template>
   <div class="tp-page" data-testid="option-templates">
-    <p class="tp-intro">{{ t('ot.intro') }}</p>
+    <p class="tp-intro">{{ t(isHQ ? 'ls.ot.intro' : 'ot.intro') }}</p>
     <div class="tp-wrap">
       <!-- the templates -->
       <div class="tp-side">
@@ -248,7 +261,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
             <div class="tp-sh">{{ t('ot.p.' + s.p) }}</div>
             <button v-for="x in s.list" :key="x.id" class="tp-li" :class="{ on: sel === x.id }" :data-testid="`ot-item-${x.name}`" @click="choose(x.id)">
               <span class="tp-ico">{{ x.icon || '➕' }}</span>
-              <span class="grow"><b>{{ x.name }}</b><small>{{ lineOf(x) }}</small>
+              <span class="grow"><b>{{ x.name }}<em v-if="x.hq" class="tp-hq" data-testid="ot-hq-tag">{{ t('ls.ot.hq') }}</em></b><small>{{ lineOf(x) }}</small>
                 <small v-if="x.purpose === 'order_note'" class="tp-useline">{{ modesOf(x) }}</small>
                 <small v-else class="tp-useline">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
             </button>
@@ -256,7 +269,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
           <button v-if="sel === -1" class="tp-li on"><span class="tp-ico">{{ form.icon || '➕' }}</span><span class="grow"><b>{{ form.name || t('ot.new_title') }}</b></span></button>
           <div v-if="canEdit" class="tp-foot">
             <button class="btn tp-newbtn" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
-            <button class="btn link" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
+            <button v-if="!isHQ" class="btn link" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
           </div>
         </aside>
         <div class="tp-why"><b><MxIcon name="info" /> {{ t('ot.why_title') }}</b><br />{{ t('ot.why') }}</div>
@@ -265,57 +278,58 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
       <!-- the chosen template -->
       <section v-if="sel !== 0" class="tp-card tp-edit" data-testid="ot-editor">
         <div class="tp-eh"><h2>{{ form.id ? t('ot.edit') : t('ot.new_title') }}</h2><span class="tp-kind">{{ purposeName(form.purpose) }}</span><span class="grow"></span>
-          <LangsButton :base="base" :scope="form.id ? `option_template/${form.id}` : null" :name="form.name" :readonly="!canEdit" />
+          <LangsButton v-if="!isHQ" :base="base" :scope="form.id ? `option_template/${form.id}` : null" :name="form.name" :readonly="!canEdit" />
           <span v-if="form.id && !dirty" class="tp-saved">✓ {{ t('mx.saved') }}</span>
           <span v-else-if="canEdit" class="tp-dirty">{{ t('mx.unsaved') }}</span></div>
         <div class="tp-eb">
           <div v-if="!form.id" class="ot-starts" data-testid="ot-start">
             <span class="muted small">{{ t('ot.start') }}</span>
-            <button v-for="p in PURPOSES" :key="p" type="button" class="ot-start" :class="{ on: form.purpose === p }" :data-testid="`ot-start-${p}`" @click="startFrom(p)">
+            <button v-for="p in starts" :key="p" type="button" class="ot-start" :class="{ on: form.purpose === p }" :data-testid="`ot-start-${p}`" @click="startFrom(p)">
               <b>{{ t('ot.p.' + p) }}</b><small>{{ t('ot.p.' + p + '_hint') }}</small></button>
           </div>
           <div v-if="isNote" class="banner small" data-testid="ot-note-fixed">🔒 {{ t('ot.note_fixed') }}</div>
+          <div v-if="locked" class="banner small" data-testid="ot-hq-locked">🔒 {{ t('ls.ot.locked') }}</div>
           <div class="grid3">
             <label class="field"><span>{{ t('ot.name') }}</span>
               <div class="tp-namebox">
                 <details class="tp-icons">
                   <summary :title="t('mx.icon')">{{ form.icon || (isNote ? '📝' : '➕') }}</summary>
-                  <div class="tp-iconlist"><button v-for="i in ICONS" :key="i" type="button" :class="{ on: form.icon === i }" :disabled="!canEdit"
+                  <div class="tp-iconlist"><button v-for="i in ICONS" :key="i" type="button" :class="{ on: form.icon === i }" :disabled="!editable"
                     @click="form.icon = i; ($event.target as HTMLElement).closest('details')?.removeAttribute('open')">{{ i }}</button></div>
                 </details>
-                <input v-model="form.name" maxlength="30" :disabled="!canEdit" data-testid="ot-name" /></div>
-              <small class="muted">{{ t('mx.only_store') }}</small></label>
-            <label class="field"><span>{{ t('ot.title') }}</span><input v-model="form.title" maxlength="20" :disabled="!canEdit" data-testid="ot-title" /></label>
+                <input v-model="form.name" maxlength="30" :disabled="!editable" data-testid="ot-name" /></div>
+              <small class="muted">{{ t(isHQ ? 'ls.ot.name_hint' : 'mx.only_store') }}</small></label>
+            <label class="field"><span>{{ t('ot.title') }}</span><input v-model="form.title" maxlength="20" :disabled="!editable" data-testid="ot-title" /></label>
             <template v-if="isNote">
-              <label class="field"><span>{{ t('ot.max_chars') }}</span><input v-model.number="form.max_chars" type="number" min="1" max="200" :disabled="!canEdit" data-testid="ot-max-chars" /></label>
-              <label class="field wide"><span>{{ t('ot.placeholder') }}</span><input v-model="form.placeholder" maxlength="40" :disabled="!canEdit" data-testid="ot-placeholder" /></label>
+              <label class="field"><span>{{ t('ot.max_chars') }}</span><input v-model.number="form.max_chars" type="number" min="1" max="200" :disabled="!editable" data-testid="ot-max-chars" /></label>
+              <label class="field wide"><span>{{ t('ot.placeholder') }}</span><input v-model="form.placeholder" maxlength="40" :disabled="!editable" data-testid="ot-placeholder" /></label>
             </template>
             <template v-else-if="isOrder">
               <label class="field"><span>{{ t('ot.max') }}</span>
-                <select v-model.number="form.max_select" :disabled="!canEdit" data-testid="ot-max">
+                <select v-model.number="form.max_select" :disabled="!editable" data-testid="ot-max">
                   <option :value="0">{{ t('tp.max_any') }}</option>
                   <option v-for="n in counts" :key="n" :value="n">{{ t('tp.max_n', { n }) }}</option>
                 </select></label>
               <div class="wide ot-modes" data-testid="ot-modes"><span class="ot-ml">{{ t('ot.modes') }}</span>
                 <label v-for="md in NOTE_MODES" :key="md" class="ot-mode" :class="{ on: form.modes.includes(md) }" :data-testid="`ot-mode-${md}`">
-                  <input type="checkbox" :checked="form.modes.includes(md)" :disabled="!canEdit" @change="toggleMode(md)" />{{ t('ot.m.' + md) }}</label>
+                  <input type="checkbox" :checked="form.modes.includes(md)" :disabled="!editable" @change="toggleMode(md)" />{{ t('ot.m.' + md) }}</label>
                 <small class="muted">{{ t('ot.modes_hint') }}</small></div>
             </template>
             <template v-else>
               <label class="field"><span>{{ t('ot.min') }}</span>
-                <select v-model.number="form.min_select" :disabled="!canEdit" data-testid="ot-min">
+                <select v-model.number="form.min_select" :disabled="!editable" data-testid="ot-min">
                   <option :value="0">{{ t('ot.min_0') }}</option>
                   <option v-for="n in counts" :key="n" :value="n">{{ t('tp.max_n', { n }) }}</option>
                 </select></label>
               <label class="field"><span>{{ t('ot.max') }}</span>
-                <select v-model.number="form.max_select" :disabled="!canEdit" data-testid="ot-max">
+                <select v-model.number="form.max_select" :disabled="!editable" data-testid="ot-max">
                   <option :value="0">{{ t('tp.max_any') }}</option>
                   <option v-for="n in counts" :key="n" :value="n">{{ t('tp.max_n', { n }) }}</option>
                 </select></label>
-              <label class="check wide"><input v-model="form.priced" type="checkbox" :disabled="!canEdit" data-testid="ot-priced" />{{ t('ot.priced') }}
+              <label class="check wide"><input v-model="form.priced" type="checkbox" :disabled="!editable" data-testid="ot-priced" />{{ t('ot.priced') }}
                 <small class="muted">{{ t('ot.priced_hint') }}</small></label>
-              <label v-if="form.priced && form.max_select !== 1" class="check wide"><input v-model="form.allow_qty" type="checkbox" :disabled="!canEdit" data-testid="ot-qty" />{{ t('ot.allow_qty') }}</label>
-              <label v-if="canTime" class="check wide"><input v-model="form.timed" type="checkbox" :disabled="!canEdit" data-testid="ot-timed" />{{ t('ot.timed') }}
+              <label v-if="form.priced && form.max_select !== 1" class="check wide"><input v-model="form.allow_qty" type="checkbox" :disabled="!editable" data-testid="ot-qty" />{{ t('ot.allow_qty') }}</label>
+              <label v-if="canTime" class="check wide"><input v-model="form.timed" type="checkbox" :disabled="!editable" data-testid="ot-timed" />{{ t('ot.timed') }}
                 <small class="muted">{{ t('ot.timed_hint') }}</small></label>
             </template>
           </div>
@@ -327,29 +341,29 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
                 <th v-if="priced" class="pr">{{ t('tp.col_price') }} ({{ cur }})</th>
                 <th v-if="canTime && form.timed" class="mn">{{ t('ot.col_min') }}</th>
                 <th v-if="priced" class="so">{{ t('ot.col_preset') }}</th>
-                <th v-if="!isNote" class="so">{{ t('tp.col_sold') }}</th><th class="so">{{ t('ot.col_off') }}</th><th class="x"></th></tr></thead>
+                <th v-if="!isNote && !isHQ" class="so">{{ t('tp.col_sold') }}</th><th class="so">{{ t('ot.col_off') }}</th><th class="x"></th></tr></thead>
               <tbody>
                 <tr v-for="(r, i) in form.rows" :key="i" :class="{ sold: r.sold_out || r.off }" data-testid="ot-row">
-                  <td v-if="priced" class="cd"><input v-model="r.code" maxlength="12" placeholder="T01" :disabled="!canEdit" data-testid="ot-code" @input="r.code = r.code.toUpperCase().replace(/\s/g, '')" /></td>
-                  <td><input v-model="r.name" maxlength="30" :disabled="!canEdit" data-testid="ot-row-name" @keydown.enter.prevent="!priced && enterRow(i)" /></td>
-                  <td v-if="priced" class="pr"><span class="tp-money"><em>{{ sym }}</em><input v-model.number="r.price" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!canEdit"
+                  <td v-if="priced" class="cd"><input v-model="r.code" maxlength="12" placeholder="T01" :disabled="!editable" data-testid="ot-code" @input="r.code = r.code.toUpperCase().replace(/\s/g, '')" /></td>
+                  <td><input v-model="r.name" maxlength="30" :disabled="!editable" data-testid="ot-row-name" @keydown.enter.prevent="!priced && enterRow(i)" /></td>
+                  <td v-if="priced" class="pr"><span class="tp-money"><em>{{ sym }}</em><input v-model.number="r.price" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!editable"
                     data-testid="ot-price" @keydown.enter.prevent="enterRow(i)" /></span></td>
-                  <td v-if="canTime && form.timed" class="mn"><input v-model.number="r.mins" type="number" min="0" max="600" step="5" placeholder="0" :disabled="!canEdit"
+                  <td v-if="canTime && form.timed" class="mn"><input v-model.number="r.mins" type="number" min="0" max="600" step="5" placeholder="0" :disabled="!editable"
                     data-testid="ot-mins" /></td>
-                  <td v-if="priced" class="so"><input v-model="r.preset" type="checkbox" :disabled="!canEdit || !r.name.trim() || r.off || r.sold_out" :aria-label="t('ot.col_preset')"
+                  <td v-if="priced" class="so"><input v-model="r.preset" type="checkbox" :disabled="!editable || !r.name.trim() || r.off || r.sold_out" :aria-label="t('ot.col_preset')"
                     data-testid="ot-preset" @change="setPreset(i)" /></td>
-                  <td v-if="!isNote" class="so"><input v-model="r.sold_out" type="checkbox" :disabled="!canEdit || !r.name.trim()" :aria-label="t('tp.col_sold')" data-testid="ot-sold" /></td>
-                  <td class="so"><input v-model="r.off" type="checkbox" :disabled="!canEdit || !r.name.trim()" :aria-label="t('ot.col_off')" data-testid="ot-off" /></td>
-                  <td class="x"><button v-if="canEdit" class="tp-rm" :title="t('delete')" :aria-label="t('delete')" @click="removeRow(i)">✕</button></td>
+                  <td v-if="!isNote && !isHQ" class="so"><input v-model="r.sold_out" type="checkbox" :disabled="!canEdit || !r.name.trim()" :aria-label="t('tp.col_sold')" data-testid="ot-sold" /></td>
+                  <td class="so"><input v-model="r.off" type="checkbox" :disabled="!editable || !r.name.trim()" :aria-label="t('ot.col_off')" data-testid="ot-off" /></td>
+                  <td class="x"><button v-if="editable" class="tp-rm" :title="t('delete')" :aria-label="t('delete')" @click="removeRow(i)">✕</button></td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <button v-if="canEdit && form.rows.length < (isNote ? 20 : 50)" type="button" class="tp-addrow" data-testid="ot-add-row" @click="addRow">＋ {{ t('ot.add_row') }}</button>
+          <button v-if="editable && form.rows.length < (isNote ? 20 : 50)" type="button" class="tp-addrow" data-testid="ot-add-row" @click="addRow">＋ {{ t('ot.add_row') }}</button>
 
           <div v-if="current && !isNote && !isOrder" class="tp-use">
             <div class="tp-sec"><h3>{{ t('mx.linked') }}</h3><span class="tp-count">{{ t('mx.linked_n', { n: current.item_ids.length }) }}</span><span class="grow"></span>
-              <button v-if="canEdit" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button></div>
+              <button v-if="editable" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button></div>
             <div class="tp-chiprow" data-testid="ot-use">
               <span v-for="it in linked" :key="it.id" class="tp-dish">{{ it.name }}</span>
               <span v-if="!linked.length" class="muted small">{{ t('tp.unused') }}</span>
@@ -363,10 +377,10 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
         </div>
         <div v-if="canEdit" class="tp-ef">
           <div class="grow">
-            <button v-if="form.id && !isNote" class="tp-del" data-testid="ot-delete" @click="remove">{{ t('tp.delete') }}</button>
-            <div class="muted small">{{ t('mx.sync_hint') }}</div>
+            <button v-if="form.id && !isNote && !locked" class="tp-del" data-testid="ot-delete" @click="remove">{{ t('tp.delete') }}</button>
+            <div class="muted small">{{ t(isHQ ? 'ls.ot.sync_hint' : 'mx.sync_hint') }}</div>
           </div>
-          <button v-if="form.id && !isNote && !isOrder" class="btn" :disabled="dirty" data-testid="ot-apply" @click="startApply">{{ t('mx.apply_items') }}</button>
+          <button v-if="form.id && !isNote && !isOrder && !locked" class="btn" :disabled="dirty" data-testid="ot-apply" @click="startApply">{{ t('mx.apply_items') }}</button>
           <button class="btn primary" :disabled="busy || !form.name.trim() || !form.title.trim()" data-testid="ot-save" @click="save">{{ t('mx.save_changes') }}</button>
         </div>
       </section>
@@ -399,12 +413,12 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
         </div>
         <div v-if="current && !isNote && !isOrder" class="tp-card tp-linked">
           <div class="tp-pvh"><b>{{ t('mx.linked') }} <span class="muted" style="font-weight:500">{{ t('mx.linked_n', { n: linked.length }) }}</span></b>
-            <button v-if="canEdit" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.manage') }}</button></div>
+            <button v-if="editable" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.manage') }}</button></div>
           <div v-for="it in linked.slice(0, 6)" :key="it.id" class="tp-lk">
             <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="ph">🍽</span><span>{{ it.name }}</span></div>
           <div v-if="linked.length > 6" class="muted small" style="padding:6px 0">… +{{ linked.length - 6 }}</div>
           <div v-if="!linked.length" class="muted small" style="padding:10px 0">{{ t('mx.no_linked') }}</div>
-          <button v-if="canEdit" class="btn block tp-adjust" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button>
+          <button v-if="editable" class="btn block tp-adjust" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button>
         </div>
       </div>
     </div>
@@ -463,6 +477,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 <style scoped>
 .tp-page { container-type: inline-size; --pink: #fbeae3; --pink-line: #efb9a8; --card: #fffdf9; --line: #eadfce; }
 .tp-intro { color: #5b4636; margin: 0 0 12px; font-size: 14.5px; }
+.tp-hq { font-style: normal; font-size: 11px; font-weight: 600; color: #8a5a00; background: #fbefd5; border-radius: 6px; padding: 1px 6px; margin-inline-start: 6px; }
 .tp-wrap { display: grid; grid-template-columns: 280px minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
 .tp-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .tp-side, .tp-right { display: grid; gap: 14px; min-width: 0; }

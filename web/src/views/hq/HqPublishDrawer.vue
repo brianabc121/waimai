@@ -51,8 +51,10 @@ function toggle(l: HQPublishLine) {
   s.has(k) ? s.delete(k) : s.add(k)
   over.value = s; void load()
 }
-const choosable = (l: HQPublishLine) => l.local != null && (l.local_next === 'keep' || l.local_next === 'override')
-const storeOver = (ls: HQPublishLine[]) => ls.filter(choosable).length > 0 && ls.filter(choosable).every(l => l.local_next === 'override')
+// a store's own price of the good or of its choices (§7.6) the boss may override
+const isOver = (l: HQPublishLine) => over.value.has(key(l.item_id, l.branch_id))
+const choosable = (l: HQPublishLine) => l.local != null && (l.local_next === 'keep' || l.local_next === 'override') || !!l.opt_kept || isOver(l) && !!l.opt_reset
+const storeOver = (ls: HQPublishLine[]) => ls.filter(choosable).length > 0 && ls.filter(choosable).every(isOver)
 function toggleStore(ls: HQPublishLine[]) {
   const on = !storeOver(ls), s = new Set(over.value)
   for (const l of ls.filter(choosable)) on ? s.add(key(l.item_id, l.branch_id)) : s.delete(key(l.item_id, l.branch_id))
@@ -151,7 +153,9 @@ const nothing = computed(() => plan.value && !plan.value.lines.some(l => l.actio
               </span>
               <span v-if="l.local_next" class="ox-tag" :class="l.local_next === 'keep' ? 'gold' : 'brand'" data-testid="hq-pub-local">
                 {{ l.local_next === 'keep' ? t('ls.pb.keep') + ' ' + money(l.local!, cur) : t('ls.pb.next.' + l.local_next) }}</span>
-              <label v-if="choosable(l)" class="opt small"><input type="checkbox" :checked="l.local_next === 'override'" data-testid="hq-pub-over" @change="toggle(l)" />{{ t('ls.pb.next.override') }}</label>
+              <span v-if="l.opt_kept" class="ox-tag gold" data-testid="hq-pub-opt-kept">{{ t('ls.pb.opt_kept', { n: l.opt_kept }) }}</span>
+              <span v-if="l.opt_reset" class="ox-tag brand" data-testid="hq-pub-opt-reset">{{ t('ls.pb.opt_reset', { n: l.opt_reset }) }}</span>
+              <label v-if="choosable(l)" class="opt small"><input type="checkbox" :checked="isOver(l)" data-testid="hq-pub-over" @change="toggle(l)" />{{ t('ls.pb.next.override') }}</label>
             </div>
           </section>
           <section v-if="!nothing" class="hq-ps hq-when">

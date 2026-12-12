@@ -14601,5 +14601,22 @@
  "ls.pr.why.stopped": "đã ngừng trước giờ gửi",
  "ls.pr.why.newer": "sau đó đã gửi bản mới hơn",
  "ls.pr.new_store": "Gửi tới {store} khi mở cửa hàng",
- "ls.pr.retry": "Lần trước gửi không được, thử lại {at}: {note}"
+ "ls.pr.retry": "Lần trước gửi không được, thử lại {at}: {note}",
+ "ls.mi.lp.opts": "Giá lựa chọn của cửa hàng",
+ "ls.mi.lp.opts_hint": "Để trống = giá tổng bộ; khoảng được sửa giống món",
+ "ls.mi.lp.opt_hq": "Tổng bộ {p}",
+ "ls.mi.lp.opt_over": "{name} phải trong khoảng {low} – {high}",
+ "ls.e.HQ_TEMPLATE": "Mẫu này của tổng bộ: chỉ tổng bộ sửa được, và món riêng của cửa hàng không dùng được",
+ "ls.nav.templates": "Mẫu lựa chọn",
+ "ls.ot.sub": "Cỡ, topping, vị viết một lần, gắn vào món của tổng bộ và gửi xuống cùng món",
+ "ls.ot.intro": "Mẫu lựa chọn của tổng bộ gắn vào món của tổng bộ và đến cửa hàng khi gửi món; cửa hàng không sửa được, chỉ đánh dấu hết một lựa chọn. Phương án giá không đổi giá lựa chọn; giá riêng của lựa chọn trên một món, hoặc không bán lựa chọn đó, đặt ở trang sửa món.",
+ "ls.ot.name_hint": "Chỉ tổng bộ và trang quản lý cửa hàng thấy",
+ "ls.ot.sync_hint": "Sửa mẫu xong, các món dùng mẫu sẽ mang thay đổi xuống cửa hàng ở lần gửi sau",
+ "ls.ot.hq": "Tổng bộ",
+ "ls.ot.locked": "Mẫu này của tổng bộ, chỉ tổng bộ sửa được; cửa hàng có thể đánh dấu hết một lựa chọn",
+ "ls.ie.tpls": "Mẫu lựa chọn",
+ "ls.ie.tpls_hint": "Mẫu cỡ, topping, vị của tổng bộ; gửi xuống cùng món, cửa hàng không sửa được",
+ "ls.ie.ov_hint": "Chỉ món này: giá riêng của lựa chọn (để trống = giá mẫu) hoặc không bán. Phương án giá không đổi giá này; cửa hàng sửa được như giá món",
+ "ls.pb.opt_kept": "Giữ {n} giá lựa chọn của cửa hàng",
+ "ls.pb.opt_reset": "Trả lại {n} giá lựa chọn của cửa hàng"
 }

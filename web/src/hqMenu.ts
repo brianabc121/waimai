@@ -36,9 +36,14 @@ extend({
   'ls.mi.lp.price': ['本店卖价', 'The store sells it for'],
   'ls.mi.lp.over': ['超出允许范围（{low} – {high}）', 'Outside what is allowed ({low} – {high})'],
   'ls.mi.lp.note': ['总部以后改价不会覆盖本店价，下发时总部会看到“门店改过”。', 'HQ’s later prices leave the store’s own price, and HQ sees “changed by the store” when it hands goods down.'],
+  'ls.mi.lp.opts': ['选项本店价', 'The store’s prices of choices'],
+  'ls.mi.lp.opts_hint': ['空着 = 总部价；能改的范围和商品一样', 'Empty: the head office’s price; the same range as the good'],
+  'ls.mi.lp.opt_hq': ['总部 {p}', 'HQ {p}'],
+  'ls.mi.lp.opt_over': ['{name} 要在 {low} – {high} 之间', '{name} must be between {low} and {high}'],
   'ls.mi.lp.reset': ['恢复方案价', 'Back to the plan price'],
   // the head office's errors, at the head office and at the stores
   'ls.e.HQ_ITEM': ['这件商品来自总部，门店只能改价、上下架和售罄', 'This good comes from HQ: the store changes only its price, on sale and sold out'],
+  'ls.e.HQ_TEMPLATE': ['这个模板来自总部，只有总部能改，也不能套在本店自己的商品上', 'This template comes from the head office: only it changes it, and the store’s own goods cannot use it'],
   'ls.e.HQ_LOCAL_OFF': ['总部只让卖总部的商品，门店不能加本地商品', 'HQ lets the stores sell only its goods'],
   'ls.e.HQ_MUST_SELL': ['总部定了每家店都卖这件商品，不能下架', 'HQ has every store sell this good: it stays on sale'],
   'ls.e.HQ_PRICE_LOCKED': ['总部定了这件商品的价格门店不能改', 'HQ fixes this good’s price'],
@@ -55,7 +60,10 @@ extend({
 export interface ItemHQ {
   item_id: number; plan_price: number; local_price: number | null; price_rule: 'locked' | 'range' | 'free'; range_bp: number; must_sell: boolean
   low: number; high: number
+  // the choices of the head office's priced templates on it (§7.6, LS9)
+  options?: ItemHQOption[]
 }
+export interface ItemHQOption { template_item_id: number; template: string; name: string; hq_price: number; local_price: number | null; low: number; high: number }
 // the line on top of a store's goods page (app.StoreHQMenu)
 export interface StoreHQMenu { items: number; local: number; local_items: boolean; published_at: string | null; upcoming: HQUpcoming[] }
 // a change a scheduled hand-down makes at the store (§7.8)

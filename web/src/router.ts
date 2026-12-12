@@ -352,6 +352,7 @@ export const router = createRouter({
         { path: 'items', component: () => import('./views/hq/HqItems.vue') },
         { path: 'items/:id', component: () => import('./views/hq/HqItemEdit.vue') },
         { path: 'plans', component: () => import('./views/hq/HqPlans.vue') },
+        { path: 'templates', component: () => import('./views/hq/HqTemplates.vue') },
         { path: 'publishes', component: () => import('./views/hq/HqPublishes.vue') },
       ],
     },

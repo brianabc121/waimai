@@ -27,3 +27,17 @@ test('the store\'s own price', () => {
   assert.ok(!localPriceOK('locked', 44000, 1000, 44000))
   assert.ok(localPriceOK('free', 44000, 1000, 1))
 })
+
+// LS-S1b: the store's own price of a choice of a head office template, around
+// the head office's price of the choice (a plan does not touch it)
+test('the store\'s own price of a choice', () => {
+  assert.equal(planPrice(12000, 1500, 500), 14000) // 珍珠奶茶 138.00 → 140.00
+  assert.equal(planPrice(8000, 1500, 500), 9500) // 红茶 92.00 → 95.00
+  assert.deepEqual(priceRange(1000, 1000), [900, 1100]) // 珍珠 10.00
+  assert.ok(localPriceOK('range', 1000, 1000, 950))
+  assert.deepEqual(priceRange(1500, 1000), [1350, 1650]) // 芝士奶盖 15.00
+  assert.ok(!localPriceOK('range', 1500, 1000, 1700))
+  assert.ok(localPriceOK('range', 1500, 1000, 1600))
+  assert.deepEqual(priceRange(1200, 1000), [1080, 1320]) // 珍珠 12.00: 9.50 goes back
+  assert.ok(!localPriceOK('range', 1200, 1000, 950))
+})

@@ -14601,5 +14601,22 @@
  "ls.pr.why.stopped": "retirado antes de la hora",
  "ls.pr.why.newer": "se envió de nuevo después",
  "ls.pr.new_store": "A {store} al abrir",
- "ls.pr.retry": "Falló; se vuelve a intentar {at}: {note}"
+ "ls.pr.retry": "Falló; se vuelve a intentar {at}: {note}",
+ "ls.mi.lp.opts": "Precios de opciones del local",
+ "ls.mi.lp.opts_hint": "Vacío: precio de la central; mismo rango que el producto",
+ "ls.mi.lp.opt_hq": "Central {p}",
+ "ls.mi.lp.opt_over": "{name} debe estar entre {low} y {high}",
+ "ls.e.HQ_TEMPLATE": "Esta plantilla es de la central: solo la central la cambia y los productos propios del local no pueden usarla",
+ "ls.nav.templates": "Plantillas de opciones",
+ "ls.ot.sub": "Tamaños, extras y sabores se escriben una vez, se ponen en los productos y se envían con ellos",
+ "ls.ot.intro": "Las plantillas de opciones de la central van en sus productos y llegan a los locales al enviar los productos; el local no puede cambiarlas, solo marcar una opción agotada. Los planes de precios no cambian el precio de una opción; el precio propio de una opción en un producto, o quitarla, se define en el producto.",
+ "ls.ot.name_hint": "Solo lo ven la central y los paneles de los locales",
+ "ls.ot.sync_hint": "Los productos que la usan llevan el cambio a los locales en su próximo envío",
+ "ls.ot.hq": "Central",
+ "ls.ot.locked": "Esta plantilla es de la central y solo ella la cambia; el local puede marcar una opción agotada",
+ "ls.ie.tpls": "Plantillas de opciones",
+ "ls.ie.tpls_hint": "Plantillas de tamaños, extras y sabores de la central; van con el producto y los locales no pueden cambiarlas",
+ "ls.ie.ov_hint": "Solo este producto: precio propio de una opción (vacío: el de la plantilla) o quitarla. Los planes de precios no lo cambian; el local puede cambiarlo igual que el precio del producto",
+ "ls.pb.opt_kept": "{n} precios de opciones del local se mantienen",
+ "ls.pb.opt_reset": "{n} precios de opciones del local vuelven"
 }

@@ -32,19 +32,22 @@ func hqItemsWhere(ctx context.Context, q Querier, merchantID int64, named bool, 
 	}
 	if err := rowsEach(ctx, q, `SELECT i.id, i.category_id, i.code, i.name, i.name_en, i.description, i.image_url, i.photos, i.details,
 			i.needs_prep, i.dine_in_available, i.delivery_available, i.pickup_available, i.groups, i.currency, i.price, i.no_plan,
-			i.price_rule, i.range_bp, i.must_sell, i.scope_all, i.sort, i.changed_at, i.published_at,
+			i.price_rule, i.range_bp, i.must_sell, i.scope_all, i.sort, i.changed_at, i.published_at, i.template_ids, i.option_prices,
 			COALESCE((SELECT array_agg(s.group_id ORDER BY s.group_id) FROM hq_item_scopes s WHERE s.hq_item_id = i.id AND s.group_id IS NOT NULL), '{}'),
 			COALESCE((SELECT array_agg(s.branch_id ORDER BY s.branch_id) FROM hq_item_scopes s WHERE s.hq_item_id = i.id AND s.branch_id IS NOT NULL), '{}')
 		FROM hq_items i WHERE i.merchant_id=$1 AND `+where+` ORDER BY i.sort, i.id`, args, func(r pgx.Rows) error {
 		var it HQItem
-		var groups []byte
+		var groups, ovs []byte
 		if err := r.Scan(&it.ID, &it.CategoryID, &it.Code, &it.Name, &it.NameEn, &it.Description, &it.ImageURL, &it.Photos, &it.Details,
 			&it.NeedsPrep, &it.DineInAvailable, &it.DeliveryAvailable, &it.PickupAvailable, &groups, &it.Currency, &it.Price, &it.NoPlan,
-			&it.PriceRule, &it.RangeBP, &it.MustSell, &it.Scope.All, &it.Sort, &it.ChangedAt, &it.PublishedAt,
+			&it.PriceRule, &it.RangeBP, &it.MustSell, &it.Scope.All, &it.Sort, &it.ChangedAt, &it.PublishedAt, &it.Templates, &ovs,
 			&it.Scope.Groups, &it.Scope.Stores); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(groups, &it.Groups); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(ovs, &it.OptionPrices); err != nil {
 			return err
 		}
 		if it.Groups == nil {
@@ -59,11 +62,18 @@ func hqItemsWhere(ctx context.Context, q Querier, merchantID int64, named bool, 
 	}); err != nil {
 		return nil, err
 	}
+	// what is left of the templates the goods use (one taken out is gone)
+	tpls, err := loadHQTemplates(ctx, q, merchantID)
+	if err != nil {
+		return nil, err
+	}
+	live := hqTemplateMap(tpls)
 	at := map[int64]*HQItem{}
 	for i := range items {
 		at[items[i].ID] = &items[i]
+		liveOptions(live, &items[i].HQItemInput)
 	}
-	err := rowsEach(ctx, q, `SELECT pi.hq_item_id, pi.plan_id, pi.price FROM price_plan_items pi
+	err = rowsEach(ctx, q, `SELECT pi.hq_item_id, pi.plan_id, pi.price FROM price_plan_items pi
 		JOIN price_plans p ON p.id = pi.plan_id WHERE p.merchant_id=$1`, []any{merchantID}, func(r pgx.Rows) error {
 		var item, plan, price int64
 		if err := r.Scan(&item, &plan, &price); err != nil {
@@ -189,6 +199,7 @@ func (b *hqBook) useVersions(vs map[int64]hqVersion) (ids, gone []int64, left []
 		if it.Groups == nil {
 			it.Groups = []OptionGroupInput{}
 		}
+		liveOptions(b.tpls, &it.HQItemInput)
 		it.PlanPrices, it.Currency = pp, v.Currency
 		ids = append(ids, id)
 	}
@@ -265,12 +276,14 @@ func applyHQPlan(ctx context.Context, tx pgx.Tx, b *hqBook, p *HQPublishPlan, pu
 		}
 		touched[ln.BranchID] = true
 	}
+	stores := []int64{}
 	for id := range touched {
 		if err := branchChanged(ctx, tx, id); err != nil {
 			return err
 		}
+		stores = append(stores, id)
 	}
-	return nil
+	return dropUnusedCopies(ctx, tx, stores)
 }
 
 // handedDown marks the goods as handed down now.
@@ -804,6 +817,11 @@ func keepWhatIsLeft(ctx context.Context, tx pgx.Tx, merchantID int64, v hqVersio
 		}
 	}
 	in.PlanPrices = &pp
+	tpls, err := loadHQTemplates(ctx, tx, merchantID)
+	if err != nil {
+		return in, err
+	}
+	liveOptions(hqTemplateMap(tpls), &in)
 	return in, nil
 }
 

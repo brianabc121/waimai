@@ -419,8 +419,8 @@ func (a *App) HQCopyPreview(ctx context.Context, s *HQScope, branchID int64) (*H
 	err := a.DB.QueryRow(ctx, `SELECT b.currency, b.tax_rate_bp, b.tax_inclusive, b.service_charge_bp, b.packaging_fee,
 			b.open_time, b.close_time,
 			(SELECT count(*) FROM menu_items i JOIN menu_categories c ON c.id = i.category_id
-				WHERE i.branch_id = b.id AND NOT i.archived AND NOT c.archived),
-			(SELECT count(*) FROM option_templates t WHERE t.branch_id = b.id AND t.purpose <> 'item_note'),
+				WHERE i.branch_id = b.id AND NOT i.archived AND NOT c.archived AND i.hq_item_id IS NULL),
+			(SELECT count(*) FROM option_templates t WHERE t.branch_id = b.id AND t.purpose <> 'item_note' AND t.hq_template_id IS NULL),
 			(SELECT count(*) FROM dining_tables d WHERE d.branch_id = b.id),
 			EXISTS (SELECT 1 FROM branch_role_perms p WHERE p.branch_id = b.id),
 			EXISTS (SELECT 1 FROM hq_role_perms h WHERE h.merchant_id = b.merchant_id)
@@ -548,7 +548,7 @@ func (cp *storeCopy) copyTemplates(ctx context.Context, tx pgx.Tx, from, to int6
 		}
 		cp.templates[oldNote] = newNote
 	}
-	if err := copyEach(ctx, tx, cp.templates, `SELECT id FROM option_templates WHERE branch_id=$1 AND purpose <> 'item_note' ORDER BY id`, []any{from},
+	if err := copyEach(ctx, tx, cp.templates, `SELECT id FROM option_templates WHERE branch_id=$1 AND purpose <> 'item_note' AND hq_template_id IS NULL ORDER BY id`, []any{from},
 		`INSERT INTO option_templates (branch_id, purpose, name, title, title_en, icon, min_select, max_select, allow_qty, priced,
 			free_text, max_chars, placeholder, sort, timed)
 		SELECT $2, purpose, name, title, title_en, icon, min_select, max_select, allow_qty, priced, free_text, max_chars,

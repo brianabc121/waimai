@@ -85,6 +85,9 @@ type OptionTemplate struct {
 	// pickup, dine_in, manual, booking).
 	Modes     []string `json:"modes"`
 	UpdatedAt string   `json:"updated_at"`
+	// HQ: the store's copy of a head office template, locked at the store
+	// but for choices sold out (docs/CHAIN_DESIGN.md §7.6).
+	HQ bool `json:"hq,omitempty"`
 }
 
 // NoteTag is a choice of a free template as an item offers it.
@@ -143,7 +146,7 @@ func loadOptionTemplates(ctx context.Context, q Querier, branchID int64) ([]Opti
 	rows, err := q.Query(ctx, `SELECT id, purpose, name, title, title_en, icon, min_select, max_select, allow_qty, priced, free_text,
 		max_chars, placeholder, sort, to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SSOF'), timed,
 		COALESCE((SELECT array_agg(m.mode ORDER BY array_position(ARRAY['delivery','pickup','dine_in','manual','booking'], m.mode))
-			FROM option_template_modes m WHERE m.template_id = t.id), '{}')
+			FROM option_template_modes m WHERE m.template_id = t.id), '{}'), hq_template_id IS NOT NULL
 		FROM option_templates t WHERE branch_id=$1 ORDER BY purpose <> 'item_note', sort, id`, branchID)
 	if err != nil {
 		return nil, err
@@ -153,7 +156,7 @@ func loadOptionTemplates(ctx context.Context, q Querier, branchID int64) ([]Opti
 	for rows.Next() {
 		t := OptionTemplate{Items: []OptionItem{}, ItemIDs: []int64{}}
 		if err := rows.Scan(&t.ID, &t.Purpose, &t.Name, &t.Title, &t.TitleEn, &t.Icon, &t.MinSelect, &t.MaxSelect, &t.AllowQty, &t.Priced,
-			&t.FreeText, &t.MaxChars, &t.Placeholder, &t.Sort, &t.UpdatedAt, &t.Timed, &t.Modes); err != nil {
+			&t.FreeText, &t.MaxChars, &t.Placeholder, &t.Sort, &t.UpdatedAt, &t.Timed, &t.Modes, &t.HQ); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -633,10 +636,15 @@ func (a *App) SaveOptionTemplate(ctx context.Context, branchID, id int64, in Opt
 func saveOptionTemplate(ctx context.Context, tx pgx.Tx, branchID, id int64, in OptionTemplateInput) (int64, error) {
 	purpose := in.Purpose
 	if id != 0 {
-		if err := tx.QueryRow(ctx, `SELECT purpose FROM option_templates WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&purpose); isNoRows(err) {
+		var hq bool
+		if err := tx.QueryRow(ctx, `SELECT purpose, hq_template_id IS NOT NULL FROM option_templates WHERE id=$1 AND branch_id=$2`,
+			id, branchID).Scan(&purpose, &hq); isNoRows(err) {
 			return 0, ErrNotFound
 		} else if err != nil {
 			return 0, err
+		}
+		if hq {
+			return id, soldOutOnCopy(ctx, tx, branchID, id, in.Items)
 		}
 	} else if !slices.Contains(newPurposes, purpose) {
 		return 0, ErrValidation("a template is to choose a spec, add something, choose a flavour or note the whole order")
@@ -655,8 +663,8 @@ func saveOptionTemplate(ctx context.Context, tx pgx.Tx, branchID, id int64, in O
 		}
 		if id == 0 {
 			var n int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM option_templates WHERE branch_id=$1 AND purpose <> 'item_note'`,
-				branchID).Scan(&n); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM option_templates WHERE branch_id=$1 AND purpose <> 'item_note'
+				AND hq_template_id IS NULL`, branchID).Scan(&n); err != nil {
 				return err
 			}
 			if n >= maxOptionTemplates {
@@ -704,6 +712,25 @@ func saveOptionTemplate(ctx context.Context, tx pgx.Tx, branchID, id int64, in O
 		return branchChanged(ctx, tx, branchID)
 	}()
 	return id, err
+}
+
+// soldOutOnCopy is all a store changes of its copy of a head office
+// template: which choices are sold out (by the choice's id), every good using
+// it following at once.
+func soldOutOnCopy(ctx context.Context, tx pgx.Tx, branchID, id int64, items []OptionItemInput) error {
+	for _, x := range items {
+		if x.ID == 0 {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE option_template_items SET sold_out=$3, preset = preset AND NOT $3 WHERE id=$1 AND template_id=$2`,
+			x.ID, id, x.SoldOut); err != nil {
+			return err
+		}
+	}
+	if err := syncTemplateUsers(ctx, tx, id); err != nil {
+		return err
+	}
+	return branchChanged(ctx, tx, branchID)
 }
 
 func saveTemplateItems(ctx context.Context, tx pgx.Tx, tplID int64, items []OptionItemInput) error {
@@ -755,13 +782,18 @@ var errItemNoteStays = Err(http.StatusConflict, "ITEM_NOTE_STAYS", "every item h
 // Orders keep what they were placed with. The item note stays.
 func (a *App) DeleteOptionTemplate(ctx context.Context, branchID, id int64) error {
 	var purpose string
-	if err := a.DB.QueryRow(ctx, `SELECT purpose FROM option_templates WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&purpose); isNoRows(err) {
+	var hq bool
+	if err := a.DB.QueryRow(ctx, `SELECT purpose, hq_template_id IS NOT NULL FROM option_templates WHERE id=$1 AND branch_id=$2`,
+		id, branchID).Scan(&purpose, &hq); isNoRows(err) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
 	}
 	if purpose == PurposeItemNote {
 		return errItemNoteStays
+	}
+	if hq {
+		return errHQTemplate
 	}
 	// the items' option groups made from it go with it (ON DELETE CASCADE)
 	if _, err := a.DB.Exec(ctx, `DELETE FROM option_templates WHERE id=$1 AND branch_id=$2`, id, branchID); err != nil {
@@ -772,8 +804,9 @@ func (a *App) DeleteOptionTemplate(ctx context.Context, branchID, id int64) erro
 
 // ReorderOptionTemplates sets the order of the template list.
 func (a *App) ReorderOptionTemplates(ctx context.Context, branchID int64, ids []int64) error {
-	// a store has at most maxOptionTemplates and the item note (review R12)
-	if len(ids) > maxOptionTemplates+1 {
+	// a store has at most maxOptionTemplates of its own, as many copies of
+	// the head office's and the item note (review R12)
+	if len(ids) > 2*maxOptionTemplates+1 {
 		return ErrValidation(fmt.Sprintf("a store has at most %d templates", maxOptionTemplates))
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
@@ -793,13 +826,18 @@ func (a *App) ReorderOptionTemplates(ctx context.Context, branchID int64, ids []
 func (a *App) SetOptionTemplateItems(ctx context.Context, branchID, tplID int64, itemIDs []int64) error {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var purpose string
-		if err := tx.QueryRow(ctx, `SELECT purpose FROM option_templates WHERE id=$1 AND branch_id=$2`, tplID, branchID).Scan(&purpose); isNoRows(err) {
+		var hq bool
+		if err := tx.QueryRow(ctx, `SELECT purpose, hq_template_id IS NOT NULL FROM option_templates WHERE id=$1 AND branch_id=$2`,
+			tplID, branchID).Scan(&purpose, &hq); isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
 		}
 		if purpose == PurposeItemNote {
 			return errItemNoteStays
+		}
+		if hq {
+			return errHQTemplate
 		}
 		// a note for the whole order goes with ways of ordering, not items
 		if purpose == PurposeOrderNote {
@@ -881,13 +919,17 @@ func setItemTemplates(ctx context.Context, tx pgx.Tx, branchID, itemID int64, id
 	if len(clean) > maxItemOptionTemplates {
 		return ErrValidation(fmt.Sprintf("an item uses at most %d templates", maxItemOptionTemplates))
 	}
-	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM option_templates WHERE id = ANY($1) AND branch_id=$2 AND purpose IN ('spec','addon','flavor')`,
-		clean, branchID).Scan(&n); err != nil {
+	var n, hq int
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(hq_template_id) FROM option_templates WHERE id = ANY($1) AND branch_id=$2
+		AND purpose IN ('spec','addon','flavor')`, clean, branchID).Scan(&n, &hq); err != nil {
 		return err
 	}
 	if n != len(clean) {
 		return ErrValidation("template not found")
+	}
+	// the head office's templates are on its goods only
+	if hq > 0 {
+		return errHQTemplate
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM menu_item_option_templates WHERE item_id=$1`, itemID); err != nil {
 		return err
