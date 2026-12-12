@@ -38,6 +38,8 @@ type stockMove struct {
 	// batch first (an expired batch written off)
 	expires *string
 	batch   *int64
+	// goods given for nothing (送的): in at 0, the last price left as it was
+	gift bool
 }
 
 // postMove writes a move; the book follows (the trigger). The batches of a
@@ -49,9 +51,9 @@ func postMove(ctx context.Context, tx pgx.Tx, m stockMove) error {
 	}
 	var expiry bool
 	err := tx.QueryRow(ctx, `INSERT INTO stock_moves (branch_id, stock_item_id, kind, qty, amount, order_id, order_item_id,
-		portions, doc_id, user_id, note, idem, forced) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		portions, doc_id, user_id, note, idem, forced, gift) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 		RETURNING (SELECT expiry FROM stock_items WHERE id = $2)`,
-		m.branch, m.item, m.kind, m.qty, m.amount, m.orderID, m.lineID, m.portions, m.docID, m.userID, m.note, idem, m.forced).Scan(&expiry)
+		m.branch, m.item, m.kind, m.qty, m.amount, m.orderID, m.lineID, m.portions, m.docID, m.userID, m.note, idem, m.forced, m.gift).Scan(&expiry)
 	if err != nil {
 		return wrap("stock move", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -45,6 +46,15 @@ type ReceiptLineInput struct {
 	// the line's name on the delivery note (as read off its photo, §9.3):
 	// remembered against the stock item and unit it was taken in as
 	InvoiceName string `json:"invoice_name"`
+	// against an order (docs/INVENTORY_FORM_DESIGN.md §5): how much less
+	// came than was still to come (少送, thousandths of the unit), apart from
+	// what was refused; why it was refused and its photos (the workbench
+	// must show one)
+	Short        int64   `json:"short"`
+	RejectReason string  `json:"reject_reason"`
+	PhotoIDs     []int64 `json:"photo_ids"`
+	// given for nothing (送的, §6): at ₱0, the only way a line is (KC16)
+	Gift bool `json:"gift"`
 }
 
 type ReceiptInput struct {
@@ -60,6 +70,9 @@ type ReceiptInput struct {
 	Pay *ReceiptPay `json:"pay"`
 	// what a staff purchase bought (一并入库, §9.7): no supplier, no bill
 	StaffRequestID *int64 `json:"staff_request_id"`
+	// what is still to come of the order will not come (不要了, §5): the
+	// order is closed once this is taken in
+	CloseOrder bool `json:"close_order"`
 }
 
 // ReceiptPay is what was paid for a receipt when it came.
@@ -67,6 +80,9 @@ type ReceiptPay struct {
 	Way    string `json:"way"`
 	Amount int64  `json:"amount"`
 	Ref    string `json:"ref"`
+	// the receipt of the money (a workbench person paying from the drawer
+	// must show one, docs/INVENTORY_FORM_DESIGN.md §6)
+	PhotoIDs []int64 `json:"photo_ids"`
 }
 
 // StockDoc is a document of the store's stock: a receipt, an opening, a
@@ -145,6 +161,16 @@ type StockDocLine struct {
 	GotAmount *int64 `json:"got_amount,omitempty"`
 	// a receipt line: its name on the delivery note
 	InvoiceName string `json:"invoice_name,omitempty"`
+	// a receipt line against an order: how much less came (base
+	// thousandths), why what was refused was refused, its photos; goods
+	// given for nothing (docs/INVENTORY_FORM_DESIGN.md §5, §6)
+	Short        int64   `json:"short,omitempty"`
+	RejectReason string  `json:"reject_reason,omitempty"`
+	Photos       []int64 `json:"photos,omitempty"`
+	Gift         bool    `json:"gift,omitempty"`
+	// an order line with no price (0): whoever takes it in writes the one
+	// on the delivery note (the workbench sees no prices)
+	NoPrice bool `json:"no_price,omitempty"`
 }
 
 var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG", "make": "SC", "transfer": "DB", "request": "YH"}
@@ -160,7 +186,38 @@ const (
 	receiptFixDays = 7
 )
 
-var errFixLate = Err(http.StatusConflict, "STOCK_FIX_LATE", "a receipt can be corrected within 7 days of taking the goods in")
+var (
+	errFixLate = Err(http.StatusConflict, "STOCK_FIX_LATE", "a receipt can be corrected within 7 days of taking the goods in")
+	// a receipt photo of money paid from the drawer on the workbench
+	errPayPhoto = Err(http.StatusUnprocessableEntity, "PAY_PHOTO", "take a photo of the receipt of the money")
+	// on the workbench, what came wrong is shown (§5, Q5)
+	errNotePhoto   = Err(http.StatusUnprocessableEntity, "NOTE_PHOTO", "something is off: take a photo of the delivery note")
+	errRejectPhoto = Err(http.StatusUnprocessableEntity, "REJECT_PHOTO", "take a photo of what was refused")
+)
+
+// rejectReasonMax is how long the store's reason for refusing goods is.
+const rejectReasonMax = 40
+
+// errPriceRequired: a line taken in at nothing that is not marked given for
+// nothing (KC16, docs/INVENTORY_FORM_DESIGN.md §6, Q2).
+func errPriceRequired(line int) error {
+	return ErrD(http.StatusUnprocessableEntity, "PRICE_REQUIRED", "write the price or the amount on the delivery note; goods given for nothing are marked so",
+		map[string]any{"line": line})
+}
+
+// stockPayLimit is how much a workbench person may pay a supplier from the
+// drawer at a time when taking its goods in (nil: may not).
+func stockPayLimit(u *User, branchID int64) *int64 {
+	if u == nil || u.Entry != EntryWork {
+		return nil
+	}
+	for _, r := range u.Roles {
+		if r.BranchID == branchID && r.Role == "staff" && r.StockDaily {
+			return r.StockPayLimit
+		}
+	}
+	return nil
+}
 
 // docLine is a line of goods coming in: so many of a unit as written, in
 // base units, and what it cost; of an order line, with what was refused.
@@ -179,6 +236,13 @@ type docLine struct {
 	expires *string
 	// its name on the delivery note
 	invoiceName string
+	// less than was still to come, why refused, its photos; given for nothing
+	short        int64
+	rejectReason *string
+	photos       []int64
+	gift         bool
+	// base thousandths in one of the unit
+	factor int64
 }
 
 // docHead is what a document of goods coming in says besides its lines.
@@ -188,6 +252,8 @@ type docHead struct {
 	corrects                 *int64
 	fee                      int64
 	key                      *string
+	// the lines' photos were taken by this person (nil: anyone's)
+	photoBy *int64
 }
 
 // postDoc writes a document of goods coming in (a receipt, the opening
@@ -218,23 +284,35 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 	user := moveUser(actor)
 	no := docNo(h.kind, seq)
 	for i, l := range lines {
-		if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
-			order_line, sub_for, rejected, price, price_up, expires_on, invoice_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
-			NULLIF($15, ''))`,
+		var lineID int64
+		if err := tx.QueryRow(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
+			order_line, sub_for, rejected, price, price_up, expires_on, invoice_name, short, reject_reason, gift)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NULLIF($15, ''),$16,$17,$18) RETURNING id`,
 			docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i, l.orderLine, l.subFor, l.rejected, l.price, l.priceUp,
-			l.expires, l.invoiceName); err != nil {
+			l.expires, l.invoiceName, l.short, l.rejectReason, l.gift).Scan(&lineID); err != nil {
 			return 0, "", err
+		}
+		if len(l.photos) > 0 {
+			tag, err := tx.Exec(ctx, `UPDATE stock_photos SET doc_id=$1, doc_line_id=$2 WHERE id = ANY($3) AND branch_id=$4
+				AND doc_id IS NULL AND move_id IS NULL AND ($5::bigint IS NULL OR created_by=$5)`, docID, lineID, l.photos, branchID, h.photoBy)
+			if err != nil {
+				return 0, "", err
+			}
+			if tag.RowsAffected() != int64(len(l.photos)) {
+				return 0, "", ErrValidation("no such photo")
+			}
 		}
 		if l.qty == 0 {
 			continue
 		}
 		lv := levels[l.item]
 		var adj int64
-		lv.Level, adj = stock.In(lv.Level, l.qty, l.amt, true)
+		// goods given for nothing are no purchase: the last price stays (KC16)
+		lv.Level, adj = stock.In(lv.Level, l.qty, l.amt, !l.gift)
 		levels[l.item] = lv
 		doc := docID
 		if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "receive", qty: l.qty, amount: l.amt,
-			docID: &doc, userID: user, note: no, expires: l.expires}); err != nil {
+			docID: &doc, userID: user, note: no, expires: l.expires, gift: l.gift}); err != nil {
 			return 0, "", err
 		}
 		if adj != 0 {
@@ -281,14 +359,29 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 	if len(in.PhotoIDs) > receiptPhotoMax {
 		return nil, ErrValidation("up to 3 photos")
 	}
+	// a workbench person ticked may pay from the drawer, up to a line (§6, Q3)
+	var staffLimit *int64
 	if in.Pay != nil && in.Pay.Amount != 0 {
 		if fix != nil {
 			return nil, ErrValidation("a correction pays nothing: pay in the supplier's book")
 		}
 		if !mayPaySuppliers(u, branchID) {
-			return nil, errNoPurchasePerm
+			if staffLimit = stockPayLimit(u, branchID); staffLimit == nil {
+				return nil, errNoPurchasePerm
+			}
+			if in.Pay.Way != "cash" {
+				return nil, ErrValidation("on the workbench a supplier is paid from the drawer")
+			}
+			if len(in.Pay.PhotoIDs) == 0 {
+				return nil, errPayPhoto
+			}
 		}
 	}
+	if in.Pay != nil && len(in.Pay.PhotoIDs) > receiptPhotoMax {
+		return nil, ErrValidation("up to 3 photos")
+	}
+	// on the workbench the photos must show what came wrong (§5, Q5)
+	work := u != nil && u.Entry == EntryWork
 	if in.StaffRequestID != nil && (in.SupplierID != nil || in.OrderID != nil || in.Pay != nil) {
 		return nil, ErrValidation("what a staff purchase bought has no supplier: the money is the purchase's")
 	}
@@ -405,10 +498,17 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			return ErrValidation("pick the supplier that was paid")
 		}
 		dl := make([]docLine, len(in.Lines))
+		// something came wrong against the order: less, refused, something
+		// else, at another price (§5)
+		off := false
 		for i, x := range in.Lines {
 			if x.UnitQty < 0 || x.UnitQty > 1_000_000_000 || x.Rejected < 0 || x.Rejected > 1_000_000_000 || x.Price < 0 ||
-				(x.Amount != nil && *x.Amount < 0) {
+				(x.Amount != nil && *x.Amount < 0) || x.Short < 0 || x.Short > 1_000_000_000 {
 				return ErrValidation("every line needs how many and a price from 0")
+			}
+			x.RejectReason = strings.TrimSpace(x.RejectReason)
+			if utf8.RuneCountInString(x.RejectReason) > rejectReasonMax || len(x.PhotoIDs) > receiptPhotoMax {
+				return ErrValidation("why goods were refused is up to 40 characters, with up to 3 photos")
 			}
 			var factor int64 = stock.Milli
 			var unit string
@@ -437,6 +537,8 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				}
 			}
 			price := x.Price
+			// the order's price of one of the unit taken in, when it is what was ordered
+			var atOrder *int64
 			if x.OrderLine != nil {
 				ol, ok := lines[*x.OrderLine]
 				if !ok {
@@ -451,9 +553,26 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 					// at the order's price, in the unit taken in
 					price = stock.MulDiv(*ol.price, factor, ol.factor)
 				}
+				if ol.item == x.StockItemID && ol.price != nil && *ol.price > 0 {
+					p := stock.MulDiv(*ol.price, factor, ol.factor)
+					atOrder = &p
+				}
+			} else if x.Short != 0 || x.Rejected != 0 {
+				return ErrValidation("only goods of an order come short or are refused at the door")
 			}
+			l.factor = factor
 			l.qty = stock.MulDiv(x.UnitQty, factor, stock.Milli)
 			l.rejected = stock.MulDiv(x.Rejected, factor, stock.Milli)
+			if l.subFor == nil {
+				l.short = stock.MulDiv(x.Short, factor, stock.Milli)
+			} else if x.Short != 0 {
+				return ErrValidation("something else came: nothing of it came short")
+			}
+			if l.rejected > 0 && x.RejectReason != "" {
+				r := x.RejectReason
+				l.rejectReason = &r
+			}
+			l.photos = x.PhotoIDs
 			l.amt = stock.MulDiv(x.UnitQty, price, stock.Milli)
 			if x.Amount != nil {
 				l.amt = *x.Amount
@@ -461,13 +580,34 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				p := price
 				l.price = &p
 			}
-			if l.qty <= 0 && (l.rejected <= 0 || l.orderLine == nil) {
+			if x.Gift {
+				// given for nothing: at ₱0 and said so (KC16)
+				if x.Price != 0 || x.Amount != nil && *x.Amount != 0 {
+					return ErrValidation("goods given for nothing are at 0")
+				}
+				var zero int64
+				l.amt, l.price, l.gift = 0, &zero, true
+			}
+			// against an order a line may say only that none came, or all was refused
+			if l.qty <= 0 && (l.orderLine == nil || l.rejected <= 0 && l.short <= 0) {
 				return ErrValidation("every line needs how many")
 			}
 			if l.qty == 0 && l.amt != 0 {
 				return ErrValidation("a line all refused costs nothing")
 			}
+			if l.qty > 0 && l.amt <= 0 && !l.gift {
+				return errPriceRequired(i)
+			}
+			if l.short > 0 || l.rejected > 0 || l.subFor != nil || atOrder != nil && !l.gift && l.amt != stock.MulDiv(x.UnitQty, *atOrder, stock.Milli) {
+				off = true
+			}
+			if work && l.rejected > 0 && len(l.photos) == 0 {
+				return errRejectPhoto
+			}
 			dl[i] = l
+		}
+		if work && off && fix == nil && len(in.PhotoIDs) == 0 {
+			return errNotePhoto
 		}
 		// the old receipt goes back out at what it came in at, its bill reversed
 		var oldNo string
@@ -501,8 +641,12 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			return err
 		}
 		var no string
+		var photoBy *int64
+		if u != nil {
+			photoBy = &u.ID
+		}
 		if docID, no, err = postDoc(ctx, tx, branchID, docHead{kind: "receive", supplierName: in.SupplierName, note: in.Note,
-			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key}, dl, actor); err != nil {
+			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key, photoBy: photoBy}, dl, actor); err != nil {
 			return err
 		}
 		if in.SupplierID != nil {
@@ -513,7 +657,25 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			if err := billReceipt(ctx, tx, branchID, docID, *in.SupplierID, no, total+in.Fee, actor); err != nil {
 				return err
 			}
-			// paid when it came: the bill first, then the money (KC15)
+			// paid when it came: the bill first, then the money (KC15); from
+			// the workbench, from the drawer, all of it, up to the line, for
+			// a supplier paid on the spot (§6, Q3)
+			if in.Pay != nil && in.Pay.Amount > 0 && staffLimit != nil {
+				s, err := supplierOf(ctx, tx, branchID, *in.SupplierID)
+				if err != nil {
+					return err
+				}
+				if s.Terms != "cash" {
+					return ErrValidation("only a supplier paid on the spot is paid when its goods come")
+				}
+				if in.Pay.Amount != total+in.Fee {
+					return ErrD(http.StatusConflict, "PAY_NOT_TOTAL", "pay the whole of this receipt", map[string]any{"total": total + in.Fee})
+				}
+				if in.Pay.Amount > *staffLimit {
+					return ErrD(http.StatusConflict, "PAY_OVER_LIMIT", "more than you may pay at a time: let the owner pay",
+						map[string]any{"limit": *staffLimit})
+				}
+			}
 			if in.Pay != nil && in.Pay.Amount > 0 {
 				var pk *string
 				if key != nil {
@@ -522,7 +684,8 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				}
 				doc := docID
 				if _, err := supplierMoveTx(ctx, tx, u, branchID, SupplierMoveInput{SupplierID: *in.SupplierID, Kind: "pay",
-					Amount: in.Pay.Amount, Way: in.Pay.Way, Ref: in.Pay.Ref, Docs: []int64{docID}}, &doc, pk, actor); err != nil {
+					Amount: in.Pay.Amount, Way: in.Pay.Way, Ref: in.Pay.Ref, Docs: []int64{docID}, PhotoIDs: in.Pay.PhotoIDs}, &doc, pk,
+					actor); err != nil {
 					return err
 				}
 			}
@@ -538,8 +701,20 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 		if err := rememberInvoiceNames(ctx, tx, mid, in.SupplierID, dl); err != nil {
 			return err
 		}
+		orderOpen := false
 		if in.OrderID != nil {
 			if err := orderProgress(ctx, tx, *in.OrderID); err != nil {
+				return err
+			}
+			// the rest will not come (不要了, §5): the order is closed
+			if in.CloseOrder && fix == nil {
+				if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='closed', voided_at=now() WHERE id=$1
+					AND status IN ('sent', 'partial')`, *in.OrderID); err != nil {
+					return err
+				}
+			}
+			if err := tx.QueryRow(ctx, `SELECT status IN ('sent', 'partial') FROM stock_docs WHERE id=$1`, *in.OrderID).
+				Scan(&orderOpen); err != nil {
 				return err
 			}
 		}
@@ -554,8 +729,15 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				return err
 			}
 		}
+		// what came wrong against the order is told to the owner and
+		// whoever buys (§5)
+		if fix == nil && in.OrderID != nil && off {
+			if err := pushShort(ctx, tx, branchID, docID, no, in.SupplierName, *in.OrderID, orderOpen, dl); err != nil {
+				return err
+			}
+		}
 		if len(ups) > 0 {
-			who, err := stockPeople(ctx, tx, branchID, PermInventoryCost)
+			who, err := stockPeople(ctx, tx, branchID, PermInventoryCost, PermInventoryPurchase)
 			if err != nil {
 				return err
 			}
@@ -570,6 +752,79 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 		return nil, err
 	}
 	return a.StockDocOne(ctx, u, branchID, docID)
+}
+
+// pushShort tells the owner and whoever buys what came wrong against an
+// order (docs/INVENTORY_FORM_DESIGN.md §5): of each line, how much came
+// short (−), what was refused (✕) and why, what came in place of what (→);
+// and whether the order still waits for the rest.
+func pushShort(ctx context.Context, tx pgx.Tx, branchID, docID int64, no, supplier string, orderID int64, open bool, lines []docLine) error {
+	var parts []string
+	for _, l := range lines {
+		if l.short == 0 && l.rejected == 0 && l.subFor == nil {
+			continue
+		}
+		var name string
+		if err := tx.QueryRow(ctx, `SELECT name FROM stock_items WHERE id=$1`, l.item).Scan(&name); err != nil {
+			return err
+		}
+		f := max(l.factor, 1)
+		in := func(q int64) string { return milliText(stock.MulDiv(q, stock.Milli, f)) + l.unitName }
+		bits := []string{name}
+		if l.subFor != nil {
+			var was string
+			if err := tx.QueryRow(ctx, `SELECT name FROM stock_items WHERE id=$1`, *l.subFor).Scan(&was); err != nil {
+				return err
+			}
+			bits = []string{was, "→", name}
+		}
+		if l.short > 0 {
+			bits = append(bits, "−"+in(l.short))
+		}
+		if l.rejected > 0 {
+			r := "✕" + in(l.rejected)
+			if l.rejectReason != nil && rejectReasonText(*l.rejectReason) != "" {
+				r += " " + rejectReasonText(*l.rejectReason)
+			}
+			if len(l.photos) > 0 {
+				r += " 📷"
+			}
+			bits = append(bits, r)
+		}
+		parts = append(parts, strings.Join(bits, " "))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	var seq int
+	if err := tx.QueryRow(ctx, `SELECT seq FROM stock_docs WHERE id=$1`, orderID).Scan(&seq); err != nil {
+		return err
+	}
+	who, err := stockPeople(ctx, tx, branchID, PermInventoryPurchase)
+	if err != nil {
+		return err
+	}
+	body := "sys.push.kc.short_closed"
+	if open {
+		body = "sys.push.kc.short_open"
+	}
+	return pushStock(ctx, tx, who, PushMessage{TitleKey: "sys.push.kc.short", BodyKey: body,
+		Args: []string{"supplier", supplier, "no", no, "order", docNo("order", seq), "lines", nameList(parts)},
+		Tag:  fmt.Sprintf("stock-short-%d", docID), URL: "/merchant/stock/receive"})
+}
+
+// rejectReasonCodes are the reasons the system gives for refusing goods,
+// by their codes (the page says them in the person's language); a store may
+// write its own instead (inventory_settings.reject_reasons).
+var rejectReasonCodes = []string{"broken", "expired", "stale", "wrong"}
+
+// rejectReasonText is a reason as a push says it: the store's own words;
+// one of the system's codes is left to the receipt itself.
+func rejectReasonText(r string) string {
+	if slices.Contains(rejectReasonCodes, r) {
+		return ""
+	}
+	return "(" + r + ")"
 }
 
 // receiveBack takes a corrected receipt's lines back out at what they came
@@ -784,7 +1039,9 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 			WHERE r.order_line = l.id AND x.status = 'posted') END,
 		d.kind = 'order' AND EXISTS (SELECT 1 FROM stock_doc_lines r JOIN stock_docs x ON x.id = r.doc_id
 			WHERE r.order_line = l.id AND x.status = 'posted' AND r.sub_for IS NOT NULL),
-		COALESCE(to_char(l.expires_on, 'YYYY-MM-DD'), ''), COALESCE(l.invoice_name, '')
+		COALESCE(to_char(l.expires_on, 'YYYY-MM-DD'), ''), COALESCE(l.invoice_name, ''), l.short, COALESCE(l.reject_reason, ''), l.gift,
+		d.kind = 'order' AND COALESCE(l.price, 0) = 0,
+		ARRAY(SELECT p.id FROM stock_photos p WHERE p.doc_line_id = l.id ORDER BY p.id)
 		FROM stock_doc_lines l JOIN stock_items s ON s.id = l.stock_item_id JOIN stock_docs d ON d.id = l.doc_id
 		LEFT JOIN stock_items sf ON sf.id = l.sub_for
 		WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, ids)
@@ -799,7 +1056,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		var l StockDocLine
 		if err := lrows.Scan(&did, &l.ID, &l.StockItemID, &l.Name, &l.Unit, &l.UnitID, &l.UnitName, &l.UnitQty, &l.Qty, &amt,
 			&l.OrderLine, &l.SubFor, &l.SubForName, &l.Rejected, &price, &up, &bill, &l.Reason, &l.Received, &l.Subbed,
-			&l.ExpiresOn, &l.InvoiceName); err != nil {
+			&l.ExpiresOn, &l.InvoiceName, &l.Short, &l.RejectReason, &l.Gift, &l.NoPrice, &l.Photos); err != nil {
 			return nil, err
 		}
 		if costs {
@@ -810,12 +1067,13 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 	if err := lrows.Err(); err != nil {
 		return nil, err
 	}
-	return out, rowsEach(ctx, q, `SELECT doc_id, id FROM stock_photos WHERE doc_id = ANY($1) ORDER BY id`, []any{ids}, func(r pgx.Rows) error {
-		var did, pid int64
-		if err := r.Scan(&did, &pid); err != nil {
-			return err
-		}
-		out[idx[did]].Photos = append(out[idx[did]].Photos, pid)
-		return nil
-	})
+	return out, rowsEach(ctx, q, `SELECT doc_id, id FROM stock_photos WHERE doc_id = ANY($1) AND doc_line_id IS NULL ORDER BY id`, []any{ids},
+		func(r pgx.Rows) error {
+			var did, pid int64
+			if err := r.Scan(&did, &pid); err != nil {
+				return err
+			}
+			out[idx[did]].Photos = append(out[idx[did]].Photos, pid)
+			return nil
+		})
 }

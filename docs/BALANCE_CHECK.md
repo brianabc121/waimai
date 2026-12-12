@@ -41,7 +41,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 全账本检查 | `wallet_check.go` 的 `CheckWallet`，在 `zz_pricecheck_test.go` 最后跑 | app 包所有测试留下的整本账满足 W1–W20 |
 | 逐单检查 | `money_check.go` 调 `checkOrderCredit` | 每个 `checked(t, …)` 都验这张单的 W3–W13 |
 | 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`discipline_money_test.go`、`codex_review_08d6ec0_test.go` | 第 4 节 B-S24–B-S32、B-S35、B-S36 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记、罚款和奖金的凭证能被 W28–W36 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`、`TestDisciplineMoneyCheckCatchesTampering`） |
-| 欠供应商 | `internal/app/stock_purchase_test.go`、`supplier_pay_test.go` | 第 4 节 B-S33、B-S34 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`）；改坏付款金额、付款方式、手动标撤销、勾别家的入库单能被 W37、W41–W43 抓到（`TestSupplierMoveChecksCatchTampering`） |
+| 欠供应商 | `internal/app/stock_purchase_test.go`、`supplier_pay_test.go` | 第 4 节 B-S33、B-S34 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`）；改坏付款金额、付款方式、手动标撤销、勾别家的入库单能被 W37、W41–W43 抓到（`TestSupplierMoveChecksCatchTampering`）；`internal/app/stock_receive_check_test.go` B-S41、B-S42 逐分相等，店员从钱箱付的各种拒绝什么都不记（W53），接口 `TestStockReceiveCheckOverHTTP` |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -175,7 +175,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05），店员收货时从钱箱付货款的 W53（出入库填表优化第一批；W47–W52 留给连锁店第五批）。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -226,6 +226,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W44 | 员工往来的币种：按申请付的钱（`staff_money_moves` 挂着申请单的）币种 = 申请单的币种，挂着罚款、奖金的（`action_id`）币种 = 那张罚款、奖金的币种，都不跟着门店现在的币种走；同一家店同一个员工的往来不会在两种币种上都不是 0。门店有没结清的员工往来（任一员工 `staff_due` 不是 0、借钱/报销/采购还在等批或打回、批准了还有没付完的；带钱的罚款、奖金发出了还没生效或撤销（说明期、等复核、等店主确认），或者生效了的现金罚款、奖金还没交完、付完的，第四批下补；草稿不算，草稿发出时按门店当时的币种写）时，改店铺位置换了国家（`SaveLocation`）或平台后台改门店币种（`UpdateBranch`）会换币种的，一律拒（`STAFF_MONEY_OPEN`），先结清再改（2026-12-11 codex 审查 H05，样例 B-S35；罚款和奖金 B-S36） | 全账本（`checkStaffMoney`）+ 运行时拦 |
 | W45 | 关店不留顾客的钱（连锁店第一批下①，docs/CHAIN_DESIGN.md 第 6.4 节）：总部“关店”（`HQCloseStore`）前这家店顾客的余额（`store_credit`、`stored_principal`、`stored_bonus`、`pack_principal`）合计是 0、员工往来结清（`staffMoneyOpen`）、欠供应商（`supplier_due`）是 0、没有没做完的订单，任一不满足一律拒（`CLOSE_BLOCKED`，列出各项）；平台删门店照旧按顾客余额拦（`CREDIT_OWED`）。关店、拒绝关店都不记凭证、不改任何账户（样例 B-S37） | 运行时拦 |
 | W46 | 调店照离职的规矩（连锁店第一批下②，docs/CHAIN_DESIGN.md 第 11.1 节）：总部“加到别的店”勾了“从哪家店移走”（`HQAddToStore` 的 `move_from`）时，从老店拿掉这个人走和门店删人同一段代码（`removeStaffTx`）：这个人和老店的员工往来（`staff_due`）不是 0 一律拒（`STAFF_UNSETTLED`），整笔不生效，新店也不加；结清了才调。往来按门店记，调店不搬账、不记凭证，新店从 0 开始；只加到别的店（不移走）也不记凭证（样例 B-S38） | 运行时拦 + 全账本（`checkStaffMoney`） |
+| W53 | 店员收货时从钱箱付（出入库填表优化第一批，docs/INVENTORY_FORM_DESIGN.md 第 6 节；Q3）：工作台登录的人只有是店员（`staff`）、勾了“收货”（`stock_daily`）、店主给了“收货时从钱箱付现结货款”上限（`user_branch_roles.stock_pay_limit`，只有店主能给和改、经理改是 `OWNER_ONLY`，取消“收货”勾选时一起清掉）才能在收货时当场付，否则 `FORBIDDEN`；只能付**现金**（从钱箱）、只能付**现结**的供应商、一次付清这张单（合计 + 杂费，`PAY_NOT_TOTAL`）、不超过上限（`PAY_OVER_LIMIT`）、要拍收据（`PAY_PHOTO`），拒绝的什么都不记；付了就是一条普通的现金付款记录（付款人是这个店员、收据照片挂在记录上），凭证、钱箱和对账和后台付的一样（W41–W43，PRICING_CHECK.md KC15），同一个键只付一次。送的行金额 0，不进欠款（W38） | 运行时拦（付了以后的记录由 W41–W43 全账本查） |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -728,6 +729,35 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 
 - 第一家店 +200.00 − 200.00 = 0 = −小林；拒绝前后 `wallet_postings` 行数一样；调店本身不记凭证，第二家店没有小林的往来
 - 每步 `staffChecked` 过（W34：小林离开第一家店时往来是 0，不需要“离职未结”记录）；最后 `walletClean` 全账本无问题。
+
+### B-S41 送的不进欠款（`TestBalanceSampleStaffPaysOnTheSpot` 前半，规则 W37、W38；PRICING_CHECK.md KC12、KC16）
+
+供应商 Dairy 月结 30 天。后台店主收货：珍珠 2 袋 × ₱120.00、白糖 1,000 g 金额写 ₱115.00、吸管 100 个勾“送的”。
+
+| 行 | 手算 | 金额 |
+|---|---|---|
+| 珍珠 | 2 × 120.00 | 240.00 |
+| 白糖 | 写的金额 | 115.00 |
+| 吸管（送的） | 0 | **0.00** |
+| 合计 | 240.00 + 115.00 + 0 | **355.00** |
+
+凭证 `supplier_bill` 355.00：欠 Dairy `supplier_due` **+355.00**，`store_purchase` **−355.00**；吸管账面 100 个、0.00（送的不进欠款、不改最近进价）。
+
+### B-S42 店员收货时从钱箱付现结的货款（`TestBalanceSampleStaffPaysOnTheSpot` 后半，规则 W41–W43、W53；PRICING_CHECK.md KC15）
+
+同一家店开着早晚班。供应商“鸿发干货”现结。店主给店员阿明的上限 ₱2,000.00、给小王 ₱300.00，另一个店员没给上限。同样三行（合计 **355.00**），都在工作台登录。
+
+| 步骤 | 结果 | 欠鸿发 | `store_supplier_cash` | `store_purchase` 变化 |
+|---|---|---|---|---|
+| 没给上限的店员付现金 355.00 | `FORBIDDEN` | 0 | 0 | 0 |
+| 阿明付现金 355.00、没拍收据 | `PAY_PHOTO` | 0 | 0 | 0 |
+| 阿明付转账 | `VALIDATION`（只能现金） | 0 | 0 | 0 |
+| 阿明付现金 300.00 | `PAY_NOT_TOTAL`（total 355.00） | 0 | 0 | 0 |
+| 阿明在月结的 Dairy 收货时付 | `VALIDATION`（只能现结的） | 0 | 0 | 0 |
+| 小王付 355.00 | `PAY_OVER_LIMIT`（limit 300.00） | 0 | 0 | 0 |
+| 阿明付现金 355.00、拍了收据；同一个键再点一次还是这一张 | `supplier_bill` 355.00 + `supplier_pay` 355.00（cash） | 355.00 − 355.00 = **0** | **355.00** | **−355.00** |
+
+入库单“已付 355.00”；付款记录付款人是阿明、方式现金、1 张收据照片。当班对账：进货付款现金 **355.00**，钱箱“付供应商” **355.00**（KC15）。门店 −355.00 + 355.00 + 0 = 0 ✓；最后全账本无问题。
 
 ---
 

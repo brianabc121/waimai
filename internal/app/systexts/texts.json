@@ -7489,6 +7489,48 @@
   "my": "ဝင်ငွေစာရွက် {no} သည် ယခင်ထက် ဈေးကြီးသည်၊ ပေးသွင်းသူကို မေးကြည့်မလား",
   "km": "ប័ណ្ណទទួល {no} ថ្លៃជាងលើកមុន សួរអ្នកផ្គត់ផ្គង់ទេ?"
  },
+ "sys.push.kc.short": {
+  "zh": "{supplier} 送货不对",
+  "en": "{supplier}: the delivery was off",
+  "zh-Hant": "{supplier} 送貨不對",
+  "th": "{supplier}: ของที่ส่งมาไม่ตรง",
+  "vi": "{supplier}: giao hàng không đúng",
+  "fr": "{supplier} : livraison non conforme",
+  "ar": "{supplier}: التسليم غير مطابق",
+  "es": "{supplier}: la entrega no cuadra",
+  "ru": "{supplier}: поставка не сходится",
+  "ja": "{supplier} の納品が合いません",
+  "my": "{supplier}: ပို့ထားတာ မကိုက်ညီပါ",
+  "km": "{supplier}: ការដឹកជញ្ជូនមិនត្រូវ"
+ },
+ "sys.push.kc.short_open": {
+  "zh": "订货单 {order} 收货 {no}：{lines}。还在等剩下的",
+  "en": "Order {order}, receipt {no}: {lines}. Still waiting for the rest",
+  "zh-Hant": "訂貨單 {order} 收貨 {no}：{lines}。還在等剩下的",
+  "th": "ใบสั่งซื้อ {order} รับของ {no}: {lines} ยังรอของที่เหลือ",
+  "vi": "Đơn đặt {order}, phiếu nhập {no}: {lines}. Vẫn đang chờ phần còn lại",
+  "fr": "Commande {order}, réception {no} : {lines}. Le reste est encore attendu",
+  "ar": "طلب الشراء {order}، الاستلام {no}: {lines}. ما زلنا ننتظر الباقي",
+  "es": "Pedido {order}, entrada {no}: {lines}. Aún se espera el resto",
+  "ru": "Заказ {order}, приход {no}: {lines}. Остальное ещё ждём",
+  "ja": "発注書 {order} 入庫 {no}：{lines}。残りはまだ待っています",
+  "my": "မှာစာ {order}၊ လက်ခံ {no}: {lines}။ ကျန်တာ စောင့်နေဆဲ",
+  "km": "បញ្ជាទិញ {order} ទទួល {no}: {lines}។ នៅរង់ចាំនៅសល់"
+ },
+ "sys.push.kc.short_closed": {
+  "zh": "订货单 {order} 收货 {no}：{lines}。剩下的不要了，订货单已关",
+  "en": "Order {order}, receipt {no}: {lines}. The rest is not wanted; the order is closed",
+  "zh-Hant": "訂貨單 {order} 收貨 {no}：{lines}。剩下的不要了，訂貨單已關",
+  "th": "ใบสั่งซื้อ {order} รับของ {no}: {lines} ที่เหลือไม่เอาแล้ว ปิดใบสั่งซื้อแล้ว",
+  "vi": "Đơn đặt {order}, phiếu nhập {no}: {lines}. Không cần phần còn lại, đã đóng đơn",
+  "fr": "Commande {order}, réception {no} : {lines}. Le reste n’est plus voulu, commande close",
+  "ar": "طلب الشراء {order}، الاستلام {no}: {lines}. لا حاجة للباقي، أُغلق الطلب",
+  "es": "Pedido {order}, entrada {no}: {lines}. El resto ya no se quiere; pedido cerrado",
+  "ru": "Заказ {order}, приход {no}: {lines}. Остальное не нужно, заказ закрыт",
+  "ja": "発注書 {order} 入庫 {no}：{lines}。残りは不要、発注書を閉じました",
+  "my": "မှာစာ {order}၊ လက်ခံ {no}: {lines}။ ကျန်တာ မလိုတော့ပါ၊ မှာစာ ပိတ်ပြီး",
+  "km": "បញ្ជាទិញ {order} ទទួល {no}: {lines}។ នៅសល់មិនយកទៀតទេ បិទបញ្ជាទិញហើយ"
+ },
  "sys.kc.po.head": {
   "zh": "{store} 订货单 {no}",
   "en": "{store} purchase order {no}",

@@ -138,6 +138,10 @@ type StockOverview struct {
 	// CanPay: may pay suppliers (进货付款, not on the workbench): a receipt
 	// paid on the spot, a return's money taken back
 	CanPay bool `json:"can_pay"`
+	// PayLimit: a workbench person may pay a supplier paid on the spot from
+	// the drawer when taking its goods in, at most so much at a time
+	// (docs/INVENTORY_FORM_DESIGN.md §6, Q3)
+	PayLimit *int64 `json:"pay_limit,omitempty"`
 }
 
 type StockSoldOut struct {
@@ -151,7 +155,8 @@ type StockSoldOut struct {
 func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*StockOverview, error) {
 	costs := canCost(u, branchID)
 	out := &StockOverview{Counts: map[string]int{"low": 0, "out": 0, "negative": 0, "near": 0, "expired": 0},
-		SoldOut: []StockSoldOut{}, CanCost: costs, Platforms: []string{}, CanPay: mayPaySuppliers(u, branchID)}
+		SoldOut: []StockSoldOut{}, CanCost: costs, Platforms: []string{}, CanPay: mayPaySuppliers(u, branchID),
+		PayLimit: stockPayLimit(u, branchID)}
 	var err error
 	if out.Settings, err = inventorySettings(ctx, a.DB, branchID); err != nil {
 		return nil, err
@@ -231,3 +236,38 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 }
 
 var errNoInventory = Err(http.StatusConflict, "INVENTORY_OFF", "turn inventory on in the settings first")
+
+// LastPrice is what a stock item was last bought at: Amount for Qty base
+// thousandths, in UnitID (nil: the base unit). Own: from the supplier asked
+// of; else the store's last purchase from anyone. A line given for nothing
+// is no purchase (docs/INVENTORY_FORM_DESIGN.md §6, Q2).
+type LastPrice struct {
+	StockItemID int64  `json:"stock_item_id"`
+	Amount      int64  `json:"amount"`
+	Qty         int64  `json:"qty"`
+	UnitID      *int64 `json:"unit_id,omitempty"`
+	Own         bool   `json:"own"`
+}
+
+// LastPrices are the prices a receipt starts from: what this supplier was
+// last paid for each stock item, or what the store last paid anyone.
+func (a *App) LastPrices(ctx context.Context, branchID int64, supplierID *int64) ([]LastPrice, error) {
+	out := []LastPrice{}
+	err := rowsEach(ctx, a.DB, `WITH own AS (SELECT DISTINCT ON (l.stock_item_id) l.stock_item_id, l.amount, l.qty, l.unit_id
+			FROM stock_doc_lines l JOIN stock_docs d ON d.id = l.doc_id
+			WHERE d.branch_id = $1 AND d.kind = 'receive' AND d.status = 'posted' AND d.supplier_id = $2
+				AND l.qty > 0 AND l.amount > 0 AND NOT l.gift
+			ORDER BY l.stock_item_id, d.id DESC, l.id DESC)
+		SELECT v.stock_item_id, COALESCE(o.amount, v.last_amt), COALESCE(o.qty, v.last_qty), o.unit_id, o.stock_item_id IS NOT NULL
+		FROM stock_levels v LEFT JOIN own o ON o.stock_item_id = v.stock_item_id
+		WHERE v.branch_id = $1 AND (o.stock_item_id IS NOT NULL OR v.last_qty > 0 AND v.last_amt > 0)
+		ORDER BY v.stock_item_id`, []any{branchID, supplierID}, func(r pgx.Rows) error {
+		var p LastPrice
+		if err := r.Scan(&p.StockItemID, &p.Amount, &p.Qty, &p.UnitID, &p.Own); err != nil {
+			return err
+		}
+		out = append(out, p)
+		return nil
+	})
+	return out, err
+}

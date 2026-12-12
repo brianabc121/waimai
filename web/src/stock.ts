@@ -38,6 +38,8 @@ export interface InventorySettings {
   waste_approve?: number
   // a price this % above the last is marked and pushed (§9.3); 0 none
   price_alert?: number
+  // the reasons to tap when refusing goods (docs/INVENTORY_FORM_DESIGN.md §5): the system's codes or the store's own words
+  reject_reasons?: string[]
 }
 export interface StockSoldOut { item_id: number; name: string; why: string; options?: string[] }
 export interface StockOverview {
@@ -51,6 +53,8 @@ export interface StockOverview {
   stores?: number
   // a photo of a delivery note can be read into a receipt (§9.3)
   invoice_read?: boolean
+  // a workbench person may pay a cash supplier from the drawer, up to this (cents) a time (docs/INVENTORY_FORM_DESIGN.md §6)
+  pay_limit?: number
 }
 // goods of one batch left (§13): days until it expires (0 the last day, below 0 expired)
 export interface StockBatch {
@@ -76,6 +80,9 @@ export interface StockDocLine {
   expires_on?: string
   // a transfer line (§12): what the other store took in (base thousandths), at what
   got?: number; got_amount?: number
+  // a receipt line (docs/INVENTORY_FORM_DESIGN.md §5–§6): how much came short (base thousandths), why some was
+  // refused and its photos, given for nothing; an order line with no price
+  short?: number; reject_reason?: string; photos?: number[]; gift?: boolean; no_price?: boolean
 }
 export interface StockDoc {
   id: number; no: string; kind: string; status: string; supplier_name: string; note: string; total: number | null
