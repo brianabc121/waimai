@@ -33,6 +33,8 @@ type orderCoupon struct {
 	FundedBy string
 	Name     string
 	NameEn   string
+	// HQFunded: the head office pays for it (LS4), as when the order took it.
+	HQFunded bool
 	// Amount is what it took off when last priced; a repricing uses it as
 	// the most it can take off (a coupon never grows back).
 	Amount int64
@@ -120,7 +122,7 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = q.Query(ctx, `SELECT coupon_id, kind, funded_by, name, name_en, amount, promotion_id, rule
+	rows, err = q.Query(ctx, `SELECT coupon_id, kind, funded_by, name, name_en, amount, promotion_id, rule, hq_funded
 		FROM order_discounts WHERE order_id=$1 ORDER BY id`, orderID)
 	if err != nil {
 		return nil, err
@@ -129,12 +131,13 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 	// held is the promotion's terms as the order recorded them
 	var held *orderRule
 	var heldName, heldNameEn string
+	var heldHQ bool
 	var others int64
 	for rows.Next() {
 		var c orderCoupon
 		var pid *int64
 		var rule []byte
-		if err := rows.Scan(&c.CouponID, &c.Kind, &c.FundedBy, &c.Name, &c.NameEn, &c.Amount, &pid, &rule); err != nil {
+		if err := rows.Scan(&c.CouponID, &c.Kind, &c.FundedBy, &c.Name, &c.NameEn, &c.Amount, &pid, &rule, &c.HQFunded); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -142,6 +145,7 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 			m.DishAmount += c.Amount
 			if pid != nil {
 				if p, ok := promoFromRule(*pid, c.Name, c.NameEn, rule); ok {
+					p.HQFunded = c.HQFunded // who pays, as when it applied (LS4)
 					m.Dish = append(m.Dish, p)
 				}
 			}
@@ -149,6 +153,7 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 		}
 		if c.Kind == "promotion" {
 			havePromoRow = true
+			heldHQ = c.HQFunded
 			m.PromoAmount += c.Amount
 			if r, ok := readOrderRule(rule); ok {
 				held, heldName, heldNameEn = &r, c.Name, c.NameEn
@@ -192,6 +197,10 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 			// changed on the promotion since is for new orders (D7c).
 			if held != nil {
 				m.Promo.Kind, m.Promo.Threshold, m.Promo.Value, m.Promo.MaxDiscount = held.Kind, held.Threshold, held.Value, held.MaxDiscount
+			}
+			// and who pays for it, as then (LS4)
+			if havePromoRow {
+				m.Promo.HQFunded = heldHQ
 			}
 			// it applied to the order's brand when the order took it, and an
 			// order keeps what it took
@@ -670,9 +679,10 @@ func saveDiscountRows(ctx context.Context, tx pgx.Tx, branchID, orderID int64, p
 		}
 	} else if p.Promo != nil && t.PromotionDiscount > 0 {
 		if _, err := tx.Exec(ctx, `INSERT INTO order_discounts (order_id, branch_id, kind, funded_by, name, name_en,
-			amount, promotion_id, per_line, brand_ids, rule, created_at) VALUES ($1,$2,'promotion','store',$3,$4,$5,$6,$7,$8,$9,
+			amount, promotion_id, per_line, brand_ids, rule, hq_funded, created_at) VALUES ($1,$2,'promotion','store',$3,$4,$5,$6,$7,$8,$9,$10,
 			(SELECT created_at FROM orders WHERE id=$1))`, orderID, branchID, t.PromotionName,
-			t.PromotionNameEn, t.PromotionDiscount, p.Promo.ID, perLine(p.promoShare, p.ids), p.Promo.BrandIDs, orderRuleOf(p.Promo)); err != nil {
+			t.PromotionNameEn, t.PromotionDiscount, p.Promo.ID, perLine(p.promoShare, p.ids), p.Promo.BrandIDs, orderRuleOf(p.Promo),
+			p.Promo.HQFunded); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE promotion_redemptions SET amount=$2 WHERE order_id=$1 AND status='applied'`,
@@ -682,17 +692,17 @@ func saveDiscountRows(ctx context.Context, tx pgx.Tx, branchID, orderID int64, p
 	}
 	for _, d := range p.dish {
 		if _, err := tx.Exec(ctx, `INSERT INTO order_discounts (order_id, branch_id, kind, funded_by, name, name_en,
-			amount, promotion_id, per_line, rule, brand_ids, created_at) VALUES ($1,$2,'dish_promotion','store',$3,$4,$5,$6,$7,$8,$9,
+			amount, promotion_id, per_line, rule, brand_ids, hq_funded, created_at) VALUES ($1,$2,'dish_promotion','store',$3,$4,$5,$6,$7,$8,$9,$10,
 			(SELECT created_at FROM orders WHERE id=$1))`, orderID, branchID, d.Promo.Name, d.Promo.NameEn, d.Off,
-			d.Promo.ID, perLine(d.Applied, p.ids), ruleOf(d.Promo), d.Promo.BrandIDs); err != nil {
+			d.Promo.ID, perLine(d.Applied, p.ids), ruleOf(d.Promo), d.Promo.BrandIDs, d.Promo.HQFunded); err != nil {
 			return fmt.Errorf("dish promotion row: %w", err)
 		}
 	}
 	for _, c := range p.Coupons {
 		if _, err := tx.Exec(ctx, `INSERT INTO order_discounts (order_id, branch_id, kind, funded_by, name, name_en,
-			amount, coupon_id, per_line, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
+			amount, coupon_id, per_line, hq_funded, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
 			(SELECT created_at FROM orders WHERE id=$1))`, orderID, branchID, c.Kind, c.FundedBy, c.Name, c.NameEn,
-			c.Amount, c.CouponID, perLine(c.share, p.ids)); err != nil {
+			c.Amount, c.CouponID, perLine(c.share, p.ids), c.HQFunded && c.FundedBy == "store"); err != nil {
 			return fmt.Errorf("discount row: %w", err)
 		}
 	}

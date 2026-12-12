@@ -121,6 +121,36 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if otherPromos > 0 || otherCoupons > 0 {
 		fail("D13 %d promotions and %d store coupons of another brand", otherPromos, otherCoupons)
 	}
+	// LS2 a promotion the order took is its store's: the store's own, or the
+	// store's copy of a head office promotion, made only while the store
+	// was one of its stores (hq_promos.go); the head office's and the
+	// store's are chosen from together, so one on the whole order at most.
+	// LS4 who pays: only a discount the store gives may be the head
+	// office's; a store's own promotion is the store's, and so is any
+	// coupon but a head office's (docs/CHAIN_DESIGN.md §10).
+	var otherStore, wholeOrder, hqNotStore, hqOwn int
+	if err := a.DB.QueryRow(ctx, `SELECT
+		count(*) FILTER (WHERE d.promotion_id IS NOT NULL AND p.branch_id IS DISTINCT FROM o.branch_id),
+		count(*) FILTER (WHERE d.kind = 'promotion'),
+		count(*) FILTER (WHERE d.hq_funded AND d.funded_by <> 'store'),
+		count(*) FILTER (WHERE d.hq_funded AND ((d.kind IN ('promotion','dish_promotion') AND p.hq_promotion_id IS NULL)
+			OR (d.coupon_id IS NOT NULL AND c.issuer IS DISTINCT FROM 'hq')
+			OR (d.coupon_id IS NULL AND d.kind NOT IN ('promotion','dish_promotion'))))
+		FROM order_discounts d JOIN orders o ON o.id = d.order_id
+		LEFT JOIN promotions p ON p.id = d.promotion_id
+		LEFT JOIN customer_coupons c ON c.id = d.coupon_id
+		WHERE d.order_id = $1`, orderID).Scan(&otherStore, &wholeOrder, &hqNotStore, &hqOwn); err != nil {
+		return nil, err
+	}
+	if otherStore > 0 {
+		fail("LS2 %d promotions of another store", otherStore)
+	}
+	if wholeOrder > 1 {
+		fail("LS2 %d promotions on the whole order", wholeOrder)
+	}
+	if hqNotStore > 0 || hqOwn > 0 {
+		fail("LS4 %d discounts the head office pays for are not the store's, %d are the store's own", hqNotStore, hqOwn)
+	}
 	// D14 a platform order was taken by a shop its brand has on the platform,
 	// and its commission is that platform's (the rate on the row is the
 	// brand's shop's when placed, docs/MULTI_BRAND_DESIGN.md §11.2).

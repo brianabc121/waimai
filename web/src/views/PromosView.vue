@@ -20,6 +20,8 @@ import './langsStrings'
 import '../gifts'
 import type { CardRef } from '../cards'
 import SendTo from './chat/SendTo.vue'
+import '../hqPromos'
+import { hqErr } from '../hqMenu'
 
 // Three tabs: delivery promotions, dine-in promotions (the two never mix,
 // docs/CHECKOUT_DISCOUNT_DESIGN.md §4) and coupons. The tab is kept in the address.
@@ -48,7 +50,15 @@ const promos = ref<Promotion[]>([])
 const error = ref('')
 
 const all = ref<Promotion[]>([])
-async function load() { all.value = (await get<{ promotions: Promotion[] }>(`/merchant/branches/${bid}/promotions`)).promotions }
+// the head office may keep the store to its promotions (docs/CHAIN_DESIGN.md §10.1);
+// its own promotions' copies are read only here, marked "总部"
+const localPromos = ref(true)
+async function load() {
+  const r = await get<{ promotions: Promotion[]; local_promos?: boolean }>(`/merchant/branches/${bid}/promotions`)
+  all.value = r.promotions
+  localPromos.value = r.local_promos !== false
+}
+const fromHQ = (p: Promotion) => p.hq_promotion_id != null
 // Each promotion applies to the brands it lists (docs/MULTI_BRAND_DESIGN.md §10);
 // the page shows one brand's, or all of them.
 const { pick: brandPick } = useBrandPick('promos', brandsHere, true)
@@ -66,7 +76,7 @@ onMounted(() => { void load(); void loadMenu() })
 
 async function run(fn: () => Promise<unknown>) {
   error.value = ''
-  try { await fn(); await load(); return true } catch (e) { error.value = (e as Error).message; return false }
+  try { await fn(); await load(); return true } catch (e) { error.value = hqErr(e, cur); return false }
 }
 
 // Amounts are typed in major units and percentages as "10" for 10% off.
@@ -202,7 +212,7 @@ async function runTrial() {
   <div class="page ox-page">
     <div class="ox-head">
       <div><h1>{{ items ? t('ip.page') : t('cr.page') }}</h1><p class="ox-sub">{{ items ? t('ip.sub') : t('ox.pr.sub') }}</p></div>
-      <div class="ox-acts"><button v-if="tab !== 'coupons'" class="btn primary" data-testid="promo-new" @click="edit(null)">＋ {{ items ? t('ip.new') : dine ? t('ck.new_dine') : t('new_promo') }}</button></div>
+      <div class="ox-acts"><button v-if="tab !== 'coupons' && (localPromos || items)" class="btn primary" data-testid="promo-new" @click="edit(null)">＋ {{ items ? t('ip.new') : dine ? t('ck.new_dine') : t('new_promo') }}</button></div>
     </div>
     <div class="ox-tabs" role="tablist">
       <button v-if="!parcelOnly || items" type="button" role="tab" :class="{ on: tab === 'promos' }" data-testid="promo-tab" @click="setTab('promos')">{{ t('ck.tab_delivery') }}</button>
@@ -215,6 +225,7 @@ async function runTrial() {
     <div v-if="tab === 'coupons'" class="ox-panel"><CouponRules :brand="brandPick || mainId()" /></div>
     <template v-else>
     <div v-if="error && !form.open" class="banner bad">{{ error }}</div>
+    <div v-if="!localPromos" class="banner info" data-testid="promo-hq-only">{{ t('ls.hp.store_local_off') }}</div>
 
     <div class="ox-body">
       <aside class="ox-rail">
@@ -236,8 +247,10 @@ async function runTrial() {
             <table class="data">
               <thead><tr><th>{{ t('promo_name') }}</th><th>{{ t('promo_rule') }}</th><th>{{ t('promo_when') }}</th><th class="num">{{ t('promo_usage') }}</th><th>{{ t('ox.pr.state') }}</th><th class="right">{{ t('ox.ops') }}</th></tr></thead>
               <tbody>
-                <tr v-for="p in picked" :key="p.id">
-                  <td><b class="ox-strong">{{ p.name }}</b><div class="muted small">{{ p.name_en }}</div>
+                <tr v-for="p in picked" :key="p.id" :data-hq="fromHQ(p) ? 1 : undefined">
+                  <td><b class="ox-strong">{{ p.name }}</b> <span v-if="fromHQ(p)" class="ox-tag pr-hq" data-testid="promo-hq-tag" :title="t('ls.hp.store_hq')">{{ t('ls.hp.store_tag') }}</span>
+                    <div v-if="fromHQ(p)" class="muted small" data-testid="promo-funder">{{ p.hq_funded ? t('ls.hp.f.hq') : t('ls.hp.f.store') }}</div>
+                    <div v-else class="muted small">{{ p.name_en }}</div>
                     <div v-if="multiBrand()" class="row wrap" style="gap:4px;margin-top:2px" data-testid="promo-brands"><BrandTag v-for="b in brandsOf(p)" :key="b.id" :name="b.name" :color="b.color" /></div></td>
                   <td><span class="ox-tag brand" data-testid="promo-rule">{{ isGift(p.kind) ? t('gf.rule', { name: itemName(p.gift_item_id), n: p.value }) : promoLabel(p, cur) }}</span>
                     <div class="muted small" v-if="isItemKind(p.kind)" data-testid="promo-dishes">{{ dishNames(p) }}</div>
@@ -248,11 +261,12 @@ async function runTrial() {
                     <div class="muted small" v-if="p.per_phone_limit">{{ t('per_customer_n', { n: p.per_phone_limit }) }}</div></td>
                   <td><span class="tag ox-pill" :class="statusTag(p)">{{ statusText(p) }}</span></td>
                   <td class="right">
-                    <span v-if="p.status !== 'ended'" class="ox-ops">
-                      <button v-if="p.status === 'draft'" class="op red" @click="setStatus(p, 'active')">{{ t('publish') }}</button>
+                    <span v-if="fromHQ(p)" class="muted small">{{ t('ls.hp.store_hq') }}</span>
+                    <span v-else-if="p.status !== 'ended'" class="ox-ops">
+                      <button v-if="p.status === 'draft' && localPromos" class="op red" @click="setStatus(p, 'active')">{{ t('publish') }}</button>
                       <button v-if="p.status === 'active' && !notDelivery && can('chat.reply')" class="op red" data-testid="promo-send" @click="sendRefs = [{ k: 'promo', id: p.id }]">{{ t('sd.send_to') }}</button>
                       <button v-if="p.status === 'active'" class="op" @click="setStatus(p, 'paused')">{{ t('pause') }}</button>
-                      <button v-if="p.status === 'paused'" class="op red" @click="setStatus(p, 'active')">{{ t('resume') }}</button>
+                      <button v-if="p.status === 'paused' && localPromos" class="op red" @click="setStatus(p, 'active')">{{ t('resume') }}</button>
                       <button class="op red" @click="edit(p)">{{ t('edit') }}</button>
                       <button class="op bad" @click="setStatus(p, 'ended')">{{ t('end') }}</button>
                     </span>
@@ -387,6 +401,7 @@ async function runTrial() {
 <style scoped>
 .trial-total { font-size: 16px; padding: 4px 2px 0; }
 .pr-brands { margin: 0 0 12px; }
+.pr-hq { background: #fbf0d6; color: #8a5a00; border-color: #ecd49a; font-size: 11.5px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: center; }
 .dishpick { margin: 8px 0; }
 .dishlist { max-height: 240px; overflow: auto; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; padding: 4px 10px; }

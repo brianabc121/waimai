@@ -609,6 +609,10 @@ func (a *App) OpenChainOutlet(ctx context.Context, s *HQScope, chainID int64, in
 		if err := syncOutletMenus(ctx, tx, []int64{in.BranchID}); err != nil {
 			return err
 		}
+		// and the head office's promotions for the brand (§10.1)
+		if err := syncHQPromosAt(ctx, tx, []int64{in.BranchID}); err != nil {
+			return err
+		}
 		if err := branchChanged(ctx, tx, in.BranchID); err != nil {
 			return err
 		}

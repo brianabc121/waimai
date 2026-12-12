@@ -1050,4 +1050,33 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 		t1+s2 != 28500 || 3*8000 != 24000 {
 		t.Fatal("160.00, 125.00, 330.00, 285.00")
 	}
+
+	// LS-S2 (the head office's promotion, fourth batch ①, rules LS2 and LS4): BGC, pickup, no
+	// tax or packaging. 小炒黄牛肉 400.00 + 农家小炒肉 320.00 = 720.00. One on the whole order: the
+	// head office's 满500减60 beats the store's own 满500减50, so 60.00; the coupon 满300减40 on
+	// the goods' 720.00, 40.00; to pay 720.00 − 60.00 − 40.00 = 620.00. Shares (D9, largest
+	// remainder): 6,000 × 400/720 = 3,333.3 and 2,666.7 → 3,333 + 2,666 = 5,999, the cent to the
+	// bigger remainder → 33.33 / 26.67; 4,000 → 2,222.2 and 1,777.8 → 2,222 + 1,777 = 3,999 →
+	// 22.22 / 17.78. Each line 55.55 and 44.45, together 100.00, all the store's (D3); of it the
+	// head office pays its 60.00 and the stores 40.00 (LS4: 60.00 + 40.00 = the 100.00)
+	ls2, err := Price(Input{Lines: []Line{{Key: "beef", Amount: 40000}, {Key: "pork", Amount: 32000}},
+		Adjustments: []Adjustment{
+			{Kind: "promotion", Stage: StageOrder, Amount: 6000, FundedBy: "store"},
+			{Kind: "store_threshold", Stage: StageOrder, Amount: 4000, FundedBy: "store"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ls2.Totals.Subtotal != 72000 || ls2.Totals.GoodsDiscount != 10000 || ls2.Totals.Total != 62000 {
+		t.Fatalf("LS-S2 totals %+v, hand-worked 720.00 − 100.00 = 620.00", ls2.Totals)
+	}
+	if p, c := ls2.Applied[0], ls2.Applied[1]; p.Off != 6000 || p.PerLine["beef"] != 3333 || p.PerLine["pork"] != 2667 ||
+		c.Off != 4000 || c.PerLine["beef"] != 2222 || c.PerLine["pork"] != 1778 {
+		t.Fatalf("LS-S2 shares %v / %v, hand-worked 33.33 / 26.67 and 22.22 / 17.78", p.PerLine, c.PerLine)
+	}
+	if b, k := ls2.Lines[0], ls2.Lines[1]; b.Discount != 5555 || k.Discount != 4445 || b.Net != 34445 || k.Net != 27555 {
+		t.Fatalf("LS-S2 lines %+v %+v, hand-worked 55.55 / 44.45 off, 344.45 / 275.55 left", b, k)
+	}
+	if hq, store := int64(6000), int64(4000); hq+store != ls2.Totals.GoodsDiscount {
+		t.Fatal("LS4: the head office's part and the stores' part are the store's discounts")
+	}
 }

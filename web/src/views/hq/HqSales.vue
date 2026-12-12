@@ -11,6 +11,7 @@ import { money } from '../../moneyFmt'
 import { currentHQ, enterStore, session } from '../../session'
 import { hqError, hqSpan, mark, markAt, type HQGroup, type HQPeriod } from '../../hq'
 import { type HQFinRecon } from '../../hqStaff'
+import '../../hqPromos'
 import { HQ_CHANNELS, type HQSales, type HQSalesCell, type HQSalesItem } from '../../hqSales'
 
 const hq = computed(() => currentHQ()!)
@@ -149,25 +150,26 @@ const hourRows = computed(() => hours.value.filter(h => h.count))
       <div class="ox-scroll">
         <table class="data hq-fin">
           <thead><tr><th>{{ t('ls.fn.col.store') }}</th><th class="num">{{ t('ls.sa.col.total') }}</th><th class="num">{{ t('ls.fn.col.count') }}</th>
-            <th class="num">{{ t('ls.fn.col.avg') }}</th><th class="num">{{ t('ls.fn.col.discounts') }}</th><th class="num">{{ t('ls.fn.col.refunds') }}</th>
+            <th class="num">{{ t('ls.fn.col.avg') }}</th><th class="num">{{ t('ls.fn.col.disc_hq') }}</th><th class="num">{{ t('ls.fn.col.disc_store') }}</th><th class="num">{{ t('ls.fn.col.refunds') }}</th>
             <th class="num">{{ t('ls.fn.col.commission') }}</th><th class="num">{{ t('ls.fn.col.stored_in') }}</th><th class="num">{{ t('ls.fn.col.stored_spent') }}</th></tr></thead>
           <tbody>
-            <tr v-if="data && !rows.length"><td colspan="9" class="ox-empty">{{ t('ls.fn.empty') }}</td></tr>
+            <tr v-if="data && !rows.length"><td colspan="10" class="ox-empty">{{ t('ls.fn.empty') }}</td></tr>
             <tr v-for="s in rows" :key="s.branch_id" :data-store="s.branch_id" :class="{ link: !!myRole(s.branch_id) }" :title="myRole(s.branch_id) ? t('ls.fn.open') : ''" @click="open(s.branch_id, '/merchant/reconcile')">
               <td><div class="hq-store"><span class="mk" :style="{ background: color(s.branch_id) }">{{ mark(s.name) }}</span><b>{{ s.name }}</b></div></td>
               <td class="num" data-f="total">{{ m(s.recon.total) }}</td><td class="num" data-f="count">{{ s.recon.count }}</td><td class="num">{{ avg(s.recon) }}</td>
-              <td class="num">{{ m(s.recon.discounts) }}</td><td class="num">{{ m(s.recon.refunds) }}</td><td class="num">{{ m(s.recon.commission) }}</td>
+              <td class="num" data-f="disc_hq">{{ m(s.recon.hq_discounts) }}</td><td class="num" data-f="disc_store">{{ m(s.recon.discounts - s.recon.hq_discounts) }}</td><td class="num">{{ m(s.recon.refunds) }}</td><td class="num">{{ m(s.recon.commission) }}</td>
               <td class="num">{{ m(s.recon.stored_in) }}</td><td class="num">{{ m(s.recon.stored_spent) }}</td>
             </tr>
           </tbody>
           <tfoot v-if="sum">
             <tr class="sum" data-testid="hq-sales-sum"><td><b>{{ t('ls.fn.sum', { n: sum.stores }) }}</b></td>
               <td class="num" data-f="total">{{ m(sum.recon.total) }}</td><td class="num" data-f="count">{{ sum.recon.count }}</td><td class="num">{{ avg(sum.recon) }}</td>
-              <td class="num">{{ m(sum.recon.discounts) }}</td><td class="num">{{ m(sum.recon.refunds) }}</td><td class="num">{{ m(sum.recon.commission) }}</td>
+              <td class="num" data-f="disc_hq">{{ m(sum.recon.hq_discounts) }}</td><td class="num" data-f="disc_store">{{ m(sum.recon.discounts - sum.recon.hq_discounts) }}</td><td class="num">{{ m(sum.recon.refunds) }}</td><td class="num">{{ m(sum.recon.commission) }}</td>
               <td class="num">{{ m(sum.recon.stored_in) }}</td><td class="num">{{ m(sum.recon.stored_spent) }}</td></tr>
           </tfoot>
         </table>
       </div>
+      <p class="small muted pad hq-disc-note" data-testid="hq-disc-note">{{ t('ls.fn.disc_note') }}</p>
     </section>
 
     <div v-if="tab !== 'stores' && rows.length > 1" class="hq-sa-legend" data-testid="hq-sales-legend">
@@ -253,6 +255,7 @@ const hourRows = computed(() => hours.value.filter(h => h.count))
 </template>
 
 <style>
+.hq-disc-note { margin: 0; padding: 8px 14px 12px; }
 /* the same as the takings page's (HqFinance.vue), for when this page is opened first */
 .hq-fin th, .hq-fin td { white-space: nowrap; }
 .hq-fin .num { text-align: end; }

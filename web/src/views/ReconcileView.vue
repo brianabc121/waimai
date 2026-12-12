@@ -25,6 +25,7 @@ import '../packs'
 import './service/classStrings'
 import '../workShifts'
 import '../overpaid'
+import '../hqPromos'
 import './request/moneyStrings'
 
 interface Row { pay_type: string; channel_id: number; platform_id: number; name: string; names: Record<string, string>; count: number; amount: number
@@ -53,7 +54,7 @@ interface Summary { timezone: string; from: string; to: string; currency: string
     by_staff: { staff_id: number | null; name: string; count: number; amount: number }[] }
   // parcel claims paid (JY12): into balances (not cash), outside the app, and balance payments turned into cash
   claims?: { count: number; to_balance: number; offline: number; offline_cash: number; revoked: number; revoked_cash: number; total: number }
-  discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number }
+  discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number; hq?: number }
   cash_count: CashCount | null; shift_counts?: { shifts: number; expected: number; counted: number }; platforms: ReconPlatform[]; types: ReconType[]
   whole: boolean; brands: { brand_id: number; name: string; code: string; count: number; amount: number; refunds: number; platform: number; commission: number }[] }
 interface Payment { order_id: number; public_no: string; paid_at: string; service_type: string; table_name: string; channel_id: number
@@ -205,7 +206,8 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <small class="s">{{ t('rc.c.count', { n: r.count }) }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('rc.c.discount') }}</span><b class="v neg">{{ m(sum.discounts.total) }}</b>
           <small class="s">{{ t('rc.d.promo') }} {{ m(sum.discounts.promotion) }} · {{ t('rc.d.staff') }} {{ m(sum.discounts.staff) }} · {{ t('rc.d.round') }} {{ m(sum.discounts.round_off) }}<template v-if="sum.discounts.platform_merchant">
-            · {{ t('po.merchant') }} {{ m(sum.discounts.platform_merchant) }}</template></small></div>
+            · {{ t('po.merchant') }} {{ m(sum.discounts.platform_merchant) }}</template></small>
+          <small v-if="sum.discounts.hq" class="s" data-testid="rc-hq-part">{{ t('ls.rc.hq_part', { m: m(sum.discounts.hq) }) }}</small></div>
         <div v-if="sum.refunds.count" class="ox-stat" data-testid="rc-refunds"><span class="l">{{ t('rc.c.refunds') }}</span><b class="v neg">-{{ m(sum.refunds.total) }}</b>
           <small class="s">{{ t('rc.c.count', { n: sum.refunds.count }) }} · {{ t('rc.c.net', { v: m(sum.net) }) }}</small>
           <small v-if="sum.refunds.to_credit" class="s" data-testid="rc-to-credit">{{ t('rc.c.to_credit', { v: m(sum.refunds.to_credit) }) }}</small>

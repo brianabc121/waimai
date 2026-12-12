@@ -48,6 +48,12 @@ type Promotion struct {
 	// GiftItemID is the item a gift promotion gives (gifts.go): Value of it
 	// for each one bought of ItemIDs.
 	GiftItemID *int64 `json:"gift_item_id"`
+	// HQPromotionID marks a store's copy of a head office promotion
+	// (hq_promos.go): the store cannot change it, and its quota and limit per
+	// customer count over every store's copy. HQFunded says the head office
+	// pays for it (LS4); on the order it is still the store's discount.
+	HQPromotionID *int64 `json:"hq_promotion_id,omitempty"`
+	HQFunded      bool   `json:"hq_funded"`
 
 	phoneUsed int // redemptions by the quoting customer, when known
 }
@@ -131,10 +137,13 @@ func bestPromotion(ps []Promotion, now time.Time, loc *time.Location, service st
 	return best, bestD
 }
 
+// A head office promotion's copy counts its uses at every store (its quota is
+// the head office's): used_count is the head office row's.
 const promoCols = `p.id, p.name, p.name_en, p.kind, p.threshold, p.value, p.max_discount, p.applies_delivery,
 	p.applies_pickup, p.starts_at, p.ends_at, p.daily_start, p.daily_end, p.total_quota, p.per_phone_limit,
-	p.used_count, p.status, p.scope, ARRAY(SELECT pi.item_id FROM promotion_items pi WHERE pi.promotion_id = p.id ORDER BY pi.item_id),
-	p.brand_ids, p.gift_item_id, p.parcel_lines`
+	COALESCE((SELECT h.used_count FROM hq_promotions h WHERE h.id = p.hq_promotion_id), p.used_count),
+	p.status, p.scope, ARRAY(SELECT pi.item_id FROM promotion_items pi WHERE pi.promotion_id = p.id ORDER BY pi.item_id),
+	p.brand_ids, p.gift_item_id, p.parcel_lines, p.hq_promotion_id, p.hq_funded`
 
 // scanDest is where a row of promoCols followed by the phone-use count goes.
 // Every query built on promoCols scans through it, so adding a column to
@@ -142,15 +151,19 @@ const promoCols = `p.id, p.name, p.name_en, p.kind, p.threshold, p.value, p.max_
 func (p *Promotion) scanDest(before ...any) []any {
 	return append(before, &p.ID, &p.Name, &p.NameEn, &p.Kind, &p.Threshold, &p.Value, &p.MaxDiscount,
 		&p.AppliesDelivery, &p.AppliesPickup, &p.StartsAt, &p.EndsAt, &p.DailyStart, &p.DailyEnd,
-		&p.TotalQuota, &p.PerPhoneLimit, &p.UsedCount, &p.Status, &p.Scope, &p.ItemIDs, &p.BrandIDs, &p.GiftItemID, &p.ParcelLines, &p.phoneUsed)
+		&p.TotalQuota, &p.PerPhoneLimit, &p.UsedCount, &p.Status, &p.Scope, &p.ItemIDs, &p.BrandIDs, &p.GiftItemID, &p.ParcelLines,
+		&p.HQPromotionID, &p.HQFunded, &p.phoneUsed)
 }
 
 // loadPromotions returns a branch's promotions, oldest first. With a phone,
-// each one also carries how often that customer has used it.
+// each one also carries how often that customer has used it (a head office
+// promotion: at any store).
 func loadPromotions(ctx context.Context, q Querier, branchID int64, where, phone string) ([]Promotion, error) {
 	rows, err := q.Query(ctx, `SELECT `+promoCols+`,
-		(SELECT count(*) FROM promotion_redemptions r WHERE r.promotion_id = p.id AND r.status='applied'
-			AND $2 <> '' AND r.phone = $2)
+		CASE WHEN $2 = '' THEN 0 WHEN p.hq_promotion_id IS NULL THEN
+			(SELECT count(*) FROM promotion_redemptions r WHERE r.promotion_id = p.id AND r.status='applied' AND r.phone = $2)
+		ELSE (SELECT count(*) FROM promotion_redemptions r WHERE r.hq_promotion_id = p.hq_promotion_id AND r.status='applied'
+			AND r.phone = $2) END
 		FROM promotions p WHERE p.branch_id=$1 AND `+where+` ORDER BY p.id`, branchID, phone)
 	if err != nil {
 		return nil, err
@@ -327,6 +340,11 @@ func (a *App) SavePromotion(ctx context.Context, branchID, id int64, in Promotio
 		in.BrandIDs = []int64{}
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// a head office promotion's copy is the head office's to change, and
+		// the head office may keep the stores to its own (hq_promos.go)
+		if err := storePromoFree(ctx, tx, branchID, id, in.Kind); err != nil {
+			return err
+		}
 		// the brands: this store's own (none = the main brand)
 		if len(in.BrandIDs) > 0 {
 			slices.Sort(in.BrandIDs)
@@ -444,15 +462,27 @@ func (a *App) PromotionBrands(ctx context.Context, branchID, id int64) ([]int64,
 
 func (a *App) SetPromotionStatus(ctx context.Context, branchID, id int64, to string, actor Actor) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var from string
-		err := tx.QueryRow(ctx, `SELECT status FROM promotions WHERE id=$1 AND branch_id=$2 FOR UPDATE`, id, branchID).Scan(&from)
+		var from, kind string
+		var hq bool
+		err := tx.QueryRow(ctx, `SELECT status, kind, hq_promotion_id IS NOT NULL FROM promotions WHERE id=$1 AND branch_id=$2 FOR UPDATE`,
+			id, branchID).Scan(&from, &kind, &hq)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
 		}
+		if hq {
+			return errHQPromo
+		}
 		if from == to {
 			return nil
+		}
+		// with the stores kept to the head office's promotions, theirs can
+		// be paused and ended, not started again
+		if to == "active" {
+			if err := storePromoFree(ctx, tx, branchID, 0, kind); err != nil {
+				return err
+			}
 		}
 		ok := false
 		switch to {
@@ -574,27 +604,55 @@ func claimPromotion(ctx context.Context, tx pgx.Tx, branchID, promoID, orderID i
 // limit per guest still count.
 func claimPromotionAs(ctx context.Context, tx pgx.Tx, branchID, promoID, orderID int64, phone string, amount int64, held bool) error {
 	changed := Err(http.StatusConflict, "QUOTE_CHANGED", "the promotion is no longer available, please confirm the new amount")
-	var limit *int
-	err := tx.QueryRow(ctx, `UPDATE promotions SET used_count = used_count + 1
-		WHERE id=$1 AND branch_id=$2 AND (status='active' OR $3) AND (total_quota IS NULL OR used_count < total_quota)
-		RETURNING per_phone_limit`, promoID, branchID, held).Scan(&limit)
-	if isNoRows(err) {
+	// A head office promotion's copy: its quota and its limit per customer
+	// are over every store's copy, counted on the head office row, which is
+	// locked first (as the head office locks it to change the copies).
+	var hqID *int64
+	if err := tx.QueryRow(ctx, `SELECT hq_promotion_id FROM promotions WHERE id=$1 AND branch_id=$2`, promoID, branchID).
+		Scan(&hqID); isNoRows(err) {
 		return changed
 	} else if err != nil {
 		return err
 	}
+	var limit *int
+	if hqID != nil {
+		err := tx.QueryRow(ctx, `UPDATE hq_promotions SET used_count = used_count + 1
+			WHERE id=$1 AND (total_quota IS NULL OR used_count < total_quota) RETURNING per_phone_limit`, *hqID).Scan(&limit)
+		if isNoRows(err) {
+			return changed
+		} else if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE promotions SET used_count = used_count + 1 WHERE id=$1 AND branch_id=$2 AND (status='active' OR $3)`,
+			promoID, branchID, held)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return changed
+		}
+	} else {
+		err := tx.QueryRow(ctx, `UPDATE promotions SET used_count = used_count + 1
+			WHERE id=$1 AND branch_id=$2 AND (status='active' OR $3) AND (total_quota IS NULL OR used_count < total_quota)
+			RETURNING per_phone_limit`, promoID, branchID, held).Scan(&limit)
+		if isNoRows(err) {
+			return changed
+		} else if err != nil {
+			return err
+		}
+	}
 	if limit != nil {
 		var used int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM promotion_redemptions
-			WHERE promotion_id=$1 AND phone=$2 AND status='applied'`, promoID, phone).Scan(&used); err != nil {
+			WHERE (promotion_id=$1 OR hq_promotion_id=$3) AND phone=$2 AND status='applied'`, promoID, phone, hqID).Scan(&used); err != nil {
 			return err
 		}
 		if used >= *limit {
 			return changed
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO promotion_redemptions (promotion_id, branch_id, order_id, phone, amount)
-		VALUES ($1,$2,$3,$4,$5)`, promoID, branchID, orderID, phone, amount)
+	_, err := tx.Exec(ctx, `INSERT INTO promotion_redemptions (promotion_id, branch_id, order_id, phone, amount, hq_promotion_id)
+		VALUES ($1,$2,$3,$4,$5,$6)`, promoID, branchID, orderID, phone, amount, hqID)
 	return err
 }
 
@@ -602,12 +660,18 @@ func claimPromotionAs(ctx context.Context, tx pgx.Tx, branchID, promoID, orderID
 // times out. It is a no-op for orders without a promotion or already released.
 func releasePromotion(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	var promoID int64
+	var hqID *int64
 	err := tx.QueryRow(ctx, `UPDATE promotion_redemptions SET status='released', released_at=now()
-		WHERE order_id=$1 AND status='applied' RETURNING promotion_id`, orderID).Scan(&promoID)
+		WHERE order_id=$1 AND status='applied' RETURNING promotion_id, hq_promotion_id`, orderID).Scan(&promoID, &hqID)
 	if isNoRows(err) {
 		return nil
 	} else if err != nil {
 		return err
+	}
+	if hqID != nil {
+		if _, err := tx.Exec(ctx, `UPDATE hq_promotions SET used_count = used_count - 1 WHERE id=$1 AND used_count > 0`, *hqID); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE promotions SET used_count = used_count - 1 WHERE id=$1 AND used_count > 0`, promoID)
 	return err

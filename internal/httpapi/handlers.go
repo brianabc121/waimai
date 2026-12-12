@@ -1446,7 +1446,13 @@ func (s *Server) listPromotions(c *gin.Context) {
 			mine = append(mine, p)
 		}
 	}
-	c.JSON(200, gin.H{"promotions": mine})
+	// whether the head office lets the store run its own (docs/CHAIN_DESIGN.md §10.1)
+	local, err := s.App.StoreLocalPromos(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"promotions": mine, "local_promos": local})
 }
 
 func (s *Server) savePromotion(c *gin.Context) {

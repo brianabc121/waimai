@@ -359,6 +359,10 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 				return err
 			}
 		}
+		// and the head office's promotions for every store (§10.1)
+		if err := syncHQPromos(ctx, tx, s.MerchantID); err != nil {
+			return err
+		}
 		people := in.People
 		if in.Manager != nil {
 			m := *in.Manager

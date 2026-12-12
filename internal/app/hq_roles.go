@@ -41,15 +41,16 @@ const (
 	PermHQFinance = "hq.finance" // 对账、账单（合并看）
 	PermHQItems   = "hq.items"   // 商品库、价格方案、下发（第二批）
 	PermHQBrands  = "hq.brands"  // 品牌、分店、会员（第三批）
+	// PermHQPromos (hq_promos.go): 活动和优惠券（第四批）
 )
 
 // HQPermCatalog is every permission the boss can give an administrator, in
 // the order the page lists them.
-var HQPermCatalog = []string{PermHQStores, PermHQOpen, PermHQItems, PermHQBrands, PermHQStaff, PermHQPerms, PermHQFinance}
+var HQPermCatalog = []string{PermHQStores, PermHQOpen, PermHQItems, PermHQBrands, PermHQPromos, PermHQStaff, PermHQPerms, PermHQFinance}
 
 // what an administrator has until the boss changes it: not opening or
 // closing stores (§5.1)
-var hqAdminDefault = []string{PermHQStores, PermHQItems, PermHQBrands, PermHQStaff, PermHQPerms, PermHQFinance}
+var hqAdminDefault = []string{PermHQStores, PermHQItems, PermHQBrands, PermHQPromos, PermHQStaff, PermHQPerms, PermHQFinance}
 
 func hqPermsFor(role string, ticked []string) []string {
 	switch role {
