@@ -286,7 +286,11 @@ func applyHQPlan(ctx context.Context, tx pgx.Tx, b *hqBook, p *HQPublishPlan, pu
 		}
 		stores = append(stores, id)
 	}
-	return dropUnusedCopies(ctx, tx, stores)
+	if err := dropUnusedCopies(ctx, tx, stores); err != nil {
+		return err
+	}
+	// the brand menus the head office hands down follow the stores' copies (LS13)
+	return syncOutletMenus(ctx, tx, stores)
 }
 
 // handedDown marks the goods as handed down now.

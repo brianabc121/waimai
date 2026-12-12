@@ -16,6 +16,65 @@ func (s *Server) hqBrandRoutes(auth *gin.RouterGroup) {
 	auth.POST("/hq/:mid/brands/:id/outlets", s.withHQ(app.PermHQBrands, s.hqOpenOutlet))
 	auth.PUT("/hq/:mid/brands/:id/outlets/:bid", s.withHQ(app.PermHQBrands, s.hqSaveOutlet))
 	auth.GET("/hq/:mid/members", s.withHQ(app.PermHQBrands, s.hqMembers))
+	// the brand's menu the head office writes and hands down (§8.2, §24.12)
+	auth.GET("/hq/:mid/brands/:id/menu", s.withHQ(app.PermHQBrands, s.hqBrandMenu))
+	auth.PUT("/hq/:mid/brands/:id/menu", s.withHQ(app.PermHQBrands, s.hqSaveBrandMenu))
+	auth.GET("/hq/:mid/brands/:id/menu/from/:bid", s.withHQ(app.PermHQBrands, s.hqBrandMenuFrom))
+	auth.POST("/hq/:mid/brands/:id/menu/preview", s.withHQ(app.PermHQBrands, s.hqBrandMenuPreview))
+	auth.POST("/hq/:mid/brands/:id/menu/publish", s.withHQ(app.PermHQBrands, s.hqPublishBrandMenu))
+}
+
+func (s *Server) hqBrandMenu(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HQBrandMenuOf(c, sc, id)
+	reply(c, out, err)
+}
+
+func (s *Server) hqSaveBrandMenu(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.HQBrandMenuInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HQSaveBrandMenu(c, sc, id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) hqBrandMenuFrom(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	out, err := s.App.HQBrandMenuFromOutlet(c, sc, id, bid)
+	reply(c, out, err)
+}
+
+func (s *Server) hqBrandMenuPreview(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HQBrandMenuPreview(c, sc, id)
+	reply(c, out, err)
+}
+
+func (s *Server) hqPublishBrandMenu(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HQPublishBrandMenu(c, sc, c.GetHeader("Idempotency-Key"), id)
+	reply(c, out, err)
 }
 
 func (s *Server) hqBrands(c *gin.Context, sc *app.HQScope) {

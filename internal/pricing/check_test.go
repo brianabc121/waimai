@@ -994,6 +994,36 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 		t.Fatal("410.00, 95.00, 80.00")
 	}
 
+	// LS-S1f (the head office's brand menu, LS13): 好吃党's brand prices go through the plan the
+	// store's copy of the good was handed down with, never a price the plan writes for the good.
+	// 小炒黄牛肉 380.00 / brand 招牌黄牛肉 350.00, 米饭 3.00 (no plan) / brand 2.00, 柠檬茶 42.00 no
+	// brand price. Makati (no plan): 350.00, 2.00, 42.00. T3 (+15%, up to 5.00): the store
+	// 380.00 × 1.15 = 437.00 → 440.00, 42.00 × 1.15 = 48.30 → 50.00 (its own 52.00, within
+	// 45.00–55.00); the brand 350.00 × 1.15 = 402.50 → 405.00, 米饭 2.00, 柠檬茶 the store's 52.00
+	if PlanPrice(38000, 1500, 500, nil) != 44000 || PlanPrice(4200, 1500, 500, nil) != 5000 ||
+		PlanPrice(35000, 1500, 500, nil) != 40500 || PlanPrice(35000, 0, 1, nil) != 35000 || PlanPrice(200, 0, 1, nil) != 200 {
+		t.Fatal("440.00, 50.00; 405.00, 350.00, 2.00")
+	}
+	if lo, hi := PriceRange(5000, 1000); lo != 4500 || hi != 5500 || !LocalPriceOK("range", 5000, 1000, 5200) {
+		t.Fatalf("T3's 柠檬茶 own price range %d–%d, hand-worked 45.00–55.00", lo, hi)
+	}
+	// T3 好吃党: 2 × 405.00 + 2.00 + 52.00 = 864.00; the same cart at T3 itself 2 × 440.00 + 3.00 + 52.00 = 935.00
+	if 2*40500+200+5200 != 86400 || 2*44000+300+5200 != 93500 {
+		t.Fatal("864.00, 935.00")
+	}
+	// the brand price 360.00 handed down: Makati 360.00, T3 360.00 × 1.15 = 414.00 → 415.00
+	if PlanPrice(36000, 0, 1, nil) != 36000 || PlanPrice(36000, 1500, 500, nil) != 41500 {
+		t.Fatal("360.00, 415.00")
+	}
+	// the airport plan +20%, only 柠檬茶 handed down: its plan 42.00 × 1.2 = 50.40 → 55.00, own
+	// 52.00 within 49.50–60.50 stays; 招牌黄牛肉 still 415.00 (its copy still at +15%). Then 小炒黄牛肉
+	// handed down: the store 380.00 × 1.2 = 456.00 → 460.00, the brand 360.00 × 1.2 = 432.00 → 435.00;
+	// 1 × 招牌黄牛肉 + 1 × 柠檬茶 at T3 好吃党 = 435.00 + 52.00 = 487.00
+	if lo, hi := PriceRange(PlanPrice(4200, 2000, 500, nil), 1000); PlanPrice(4200, 2000, 500, nil) != 5500 || lo != 4950 || hi != 6050 ||
+		PlanPrice(38000, 2000, 500, nil) != 46000 || PlanPrice(36000, 2000, 500, nil) != 43500 || 43500+5200 != 48700 {
+		t.Fatal("55.00 (49.50–60.50), 460.00, 435.00, 487.00")
+	}
+
 	// LS6 (the sales report, second batch ⑥): a good's sales are its lines before tax (BK5),
 	// added up store by store. T's table, tax 12% inside: 2 × 酸梅汤 160.00 + water 30.00 =
 	// 190.00, tax 190.00 × 12/112 = 20.357 → 20.36, shared 17.145 / 3.215 → 17.14 + 3.21 short

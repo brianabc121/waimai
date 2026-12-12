@@ -354,6 +354,10 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 			if out.Brand, err = outletLikeFrom(ctx, tx, in.From, bid, in.Name); err != nil {
 				return err
 			}
+			// with its brand's menu, when the head office writes it (§8.2)
+			if err := syncOutletMenus(ctx, tx, []int64{bid}); err != nil {
+				return err
+			}
 		}
 		people := in.People
 		if in.Manager != nil {

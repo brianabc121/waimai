@@ -45,6 +45,10 @@ type ChainBrand struct {
 	// Members: live members of the brand, at every outlet.
 	Members int           `json:"members"`
 	Outlets []ChainOutlet `json:"outlets"`
+	// MenuHQ: the head office set the brand's catalog when it last handed
+	// it down (§8.2), and when
+	MenuHQ          bool       `json:"menu_hq"`
+	MenuPublishedAt *time.Time `json:"menu_published_at"`
 }
 
 // ChainOutlet is a store's outlet of a chain brand.
@@ -143,11 +147,12 @@ func (a *App) HQBrandsOf(ctx context.Context, s *HQScope) (*HQBrands, error) {
 	out := &HQBrands{Brands: []ChainBrand{}, Stores: []HQBrandStore{}}
 	idx := map[int64]int{}
 	if err := rowsEach(ctx, a.DB, `SELECT `+chainBrandCols+`,
-			(SELECT count(*) FROM store_members m WHERE m.brand_id = c.member_brand_id AND `+liveMemberM+`)
+			(SELECT count(*) FROM store_members m WHERE m.brand_id = c.member_brand_id AND `+liveMemberM+`),
+			COALESCE((c.menu_live->>'own_menu')::bool, false), c.menu_published_at
 		FROM chain_brands c WHERE merchant_id=$1 ORDER BY sort, id`, []any{s.MerchantID}, func(r pgx.Rows) error {
 		var c ChainBrand
 		if err := r.Scan(&c.ID, &c.Name, &c.NameEn, &c.Code, &c.Slug, &c.Color, &c.LogoURL, &c.CoverURL, &c.Intro,
-			&c.Status, &c.MemberBrandID, &c.Members); err != nil {
+			&c.Status, &c.MemberBrandID, &c.Members, &c.MenuHQ, &c.MenuPublishedAt); err != nil {
 			return err
 		}
 		c.Outlets = []ChainOutlet{}
@@ -599,6 +604,10 @@ func (a *App) OpenChainOutlet(ctx context.Context, s *HQScope, chainID int64, in
 			if _, err := tx.Exec(ctx, `UPDATE chain_brands SET member_brand_id=$2 WHERE id=$1`, chainID, brandID); err != nil {
 				return err
 			}
+		}
+		// the brand's menu, when the head office writes it (§8.2)
+		if err := syncOutletMenus(ctx, tx, []int64{in.BranchID}); err != nil {
+			return err
 		}
 		if err := branchChanged(ctx, tx, in.BranchID); err != nil {
 			return err

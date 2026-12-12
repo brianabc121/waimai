@@ -6,9 +6,10 @@
 // opening the brand at a store with members of its own merges them in.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
-import { t } from '../../i18n'
+import { t, whenText } from '../../i18n'
 import { currentHQ, hqCan, session } from '../../session'
 import { hqError, mark, markColor } from '../../hq'
+import '../../hqBrandMenu'
 import { BRAND_COLORS, type ChainBrand, type ChainOutlet, type HQBrandStore, type HQBrandsView, type OutletPreview } from '../../hqBrands'
 
 const hq = computed(() => currentHQ()!)
@@ -173,6 +174,9 @@ const storeHours = computed(() => { const s = pickedStore.value; return s ? `${s
         </div>
         <div class="row between bd-foot small"><span class="muted">{{ t('ls.bd.members_row') }}</span>
           <span>{{ t('ls.bd.members_one', { n: b.outlets.length }) }}</span></div>
+        <div class="row between bd-foot small"><span class="muted" data-testid="hq-brand-menu-state">{{ b.menu_hq ? t('ls.bm.card_hq') : t('ls.bm.card_store') }}<template
+          v-if="b.menu_hq && b.menu_published_at"> · {{ whenText(b.menu_published_at) }}</template></span>
+          <router-link class="btn small" :to="`/hq/brands/${b.id}/menu`" data-testid="hq-brand-menu">{{ t('ls.bm.link') }} ›</router-link></div>
       </section>
     </div>
 
