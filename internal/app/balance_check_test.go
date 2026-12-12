@@ -1208,3 +1208,118 @@ func TestBalanceSampleHQStored(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S44 (W50): 店间往来, what each store of the shared wallet took in, used,
+// paid out and is given of the clawback, adding up with what customers hold
+// to 0.
+//
+//	the stores keep their own wallets:
+//	  B pays 330.00 in cash at Makati, 50.00 of it refunded into the balance (Makati's own book)
+//	  B tops up 100.00 at BGC (no bonus; BGC's own book)
+//	together: merge_in at Makati refund balance 50.00 (Makati takes in 50.00), at BGC principal 100.00 (BGC 100.00)
+//	the head office's offer: 300.00 + 100.00, or any amount from 100.00 with no bonus
+//	A takes 300.00 + 100.00 at Makati: Makati takes in 300.00
+//	A spends 330.00 at BGC: bonus ⌊33,000 × 10,000 ÷ 40,000⌋ = 82.50, principal 247.50 (W9): BGC uses 247.50;
+//	  A has 52.50 + 17.50
+//	A tops up 300.00 at Ortigas: Ortigas takes in 300.00; A has 352.50 + 17.50
+//	A spends 330.00 at Ortigas: bonus ⌊33,000 × 1,750 ÷ 37,000⌋ = ⌊1,560.81⌋ = 15.60, principal 314.40:
+//	  Ortigas uses 314.40; A has 38.10 + 1.90
+//	B pays 330.00 in cash at Ortigas, 80.00 refunded into the balance: Ortigas takes in 80.00;
+//	  then the store pays it in cash instead: Ortigas pays out 80.00
+//	B spends at BGC: refund balance 50.00, principal 100.00 (180.00 in cash): BGC uses 150.00
+//	the report now: Makati in 350.00, net −350.00; BGC in 100.00, used 397.50, net +297.50;
+//	  Ortigas in 380.00, used 314.40, out 80.00, net +14.40; together −38.10; customers hold
+//	  38.10 (A's principal; the bonus is not in it): −38.10 + 38.10 = 0
+//	A's payback at Makati, the customer's reasons: bonus given 100.00, 1.90 left, used 98.10;
+//	  paid max(0, 38.10 − 98.10) = 0, clawback 38.10, void 1.90 (W14)
+//	the clawback by the bonus used: BGC ⌊3,810 × 8,250 ÷ 9,810⌋ = ⌊3,204.13⌋ = 32.04,
+//	  Ortigas ⌊3,810 × 1,560 ÷ 9,810⌋ = ⌊605.87⌋ = 6.05, the cent left to BGC (used the most): 32.05 + 6.05
+//	the report then: Makati −350.00; BGC 397.50 + 32.05 − 100.00 = +329.55;
+//	  Ortigas 314.40 + 80.00 + 6.05 − 380.00 = +20.45; together 0, customers hold 0
+func TestBalanceSampleInterStore(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	w := newWalletChain(t)
+	custB, phoneB := customer(t)
+	o := w.order(t, w.makati, phoneB, false, "B-S44 B pays in cash at Makati")
+	o = finishPickup(t, o, w.staff)
+	_, _, err := a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(o.Items[0].ID, 1), Reason: "凉了", ToCredit: true,
+		Consent: "in_person", Amount: i64(5000)}, w.staff)
+	noErr(t, err)
+	checked(t, "B-S44 50.00 kept as a balance at Makati", o.ID)
+	w.topup(t, w.bgc, custB, app.TopupInput{Amount: 10000})
+	_, err = a.HQSetWallet(ctx, w.boss, w.chain.boss, "PHP", "chain", uniq("w"))
+	noErr(t, err)
+	if h := held(t, custB, -w.mid); h["store_credit"] != 5000 || h["stored_principal"] != 10000 || len(h) != 2 {
+		t.Fatalf("B-S44 B's balances went together as %+v, hand-worked 5000 + 10000", h)
+	}
+	_, plan := w.hqPlan(t, app.StoredCampaignInput{Name: "总部充300送100", CustomOK: true, CustomMin: 10000,
+		Tiers: []app.StoredTierInput{{Pay: 30000, Bonus: 10000}}})
+
+	custA, phoneA := customer(t)
+	w.topup(t, w.makati, custA, app.TopupInput{TierID: plan[30000]})
+	o = w.order(t, w.bgc, phoneA, true, "B-S44 A spends at BGC")
+	if o.StoredPrincipalPaid != 24750 || o.StoredBonusPaid != 8250 {
+		t.Fatalf("B-S44 A at BGC: principal %d + bonus %d, hand-worked 24750 + 8250", o.StoredPrincipalPaid, o.StoredBonusPaid)
+	}
+	w.topup(t, w.ortigas, custA, app.TopupInput{Amount: 30000})
+	o = w.order(t, w.ortigas, phoneA, true, "B-S44 A spends at Ortigas")
+	if o.StoredPrincipalPaid != 31440 || o.StoredBonusPaid != 1560 {
+		t.Fatalf("B-S44 A at Ortigas: principal %d + bonus %d, hand-worked 31440 + 1560", o.StoredPrincipalPaid, o.StoredBonusPaid)
+	}
+	if h := held(t, custA, -w.mid); h["stored_principal"] != 3810 || h["stored_bonus"] != 190 || len(h) != 2 {
+		t.Fatalf("B-S44 A holds %+v, hand-worked 3810 + 190", h)
+	}
+
+	o = w.order(t, w.ortigas, phoneB, false, "B-S44 B pays in cash at Ortigas")
+	o = finishPickup(t, o, w.owner[w.ortigas])
+	rq, _, err := a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(o.Items[0].ID, 1), Reason: "凉了", ToCredit: true,
+		Consent: "in_person", Amount: i64(8000)}, w.owner[w.ortigas])
+	noErr(t, err)
+	checked(t, "B-S44 80.00 kept as a balance at Ortigas", o.ID)
+	noErr(t, a.RevokeCreditRefund(ctx, rq.RefundID, uniq("rv"), w.owner[w.ortigas]))
+	checked(t, "B-S44 Ortigas pays the 80.00 in cash instead", o.ID)
+	o = w.order(t, w.bgc, phoneB, true, "B-S44 B spends at BGC")
+	if o.CreditPaid != 15000 || o.StoredPrincipalPaid != 10000 || o.StoredBonusPaid != 0 {
+		t.Fatalf("B-S44 B at BGC: %d = principal %d + bonus %d, hand-worked 15000 = 10000 + 0", o.CreditPaid,
+			o.StoredPrincipalPaid, o.StoredBonusPaid)
+	}
+	if h := held(t, custB, -w.mid); len(h) != 0 {
+		t.Fatalf("B-S44 B still holds %+v", h)
+	}
+
+	report := func(step string, want map[int64]app.InterFlows, sum app.InterFlows, heldTo int64) {
+		t.Helper()
+		span := today()
+		r, err := a.HQInterStoreOf(ctx, w.boss, "PHP", span.From, span.To)
+		noErr(t, err)
+		if len(r.Stores) != 3 || r.Partial || r.Currency != "PHP" {
+			t.Fatalf("%s: %+v", step, r)
+		}
+		for _, s := range r.Stores {
+			if s.InterFlows != want[s.BranchID] {
+				t.Fatalf("%s: store %d %+v, hand-worked %+v", step, s.BranchID, s.InterFlows, want[s.BranchID])
+			}
+		}
+		if r.Sum != sum || r.HeldFrom != 0 || r.HeldTo != heldTo || r.Sum.Net+r.HeldTo-r.HeldFrom != 0 {
+			t.Fatalf("%s: together %+v, customers hold %d → %d; hand-worked %+v, 0 → %d", step, r.Sum, r.HeldFrom, r.HeldTo, sum, heldTo)
+		}
+	}
+	report("B-S44 before A's payback", map[int64]app.InterFlows{
+		w.makati:  {In: 35000, Net: -35000},
+		w.bgc:     {In: 10000, Used: 39750, Net: 29750},
+		w.ortigas: {In: 38000, Used: 31440, Out: 8000, Net: 1440},
+	}, app.InterFlows{In: 83000, Used: 71190, Out: 8000, Net: -3810}, 3810)
+
+	q, err := a.StoredCashout(ctx, w.makati, custA, app.CashoutInput{Reason: "customer", PayType: "cash", Consent: "in_person",
+		Expect: i64(0), IdemKey: uniq("bs44")}, w.owner[w.makati])
+	noErr(t, err)
+	if q.BonusGiven != 10000 || q.BonusUsed != 9810 || q.PaidOut != 0 || q.Clawback != 3810 || q.Bonus != 190 {
+		t.Fatalf("B-S44 payback %+v, hand-worked given 10000, used 9810, paid 0, kept 3810, void 190", q)
+	}
+	report("B-S44 after A's payback", map[int64]app.InterFlows{
+		w.makati:  {In: 35000, Net: -35000},
+		w.bgc:     {In: 10000, Used: 39750, Clawback: 3205, Net: 32955},
+		w.ortigas: {In: 38000, Used: 31440, Out: 8000, Clawback: 605, Net: 2045},
+	}, app.InterFlows{In: 83000, Used: 71190, Out: 8000, Clawback: 3810}, 0)
+	walletClean(t)
+}
