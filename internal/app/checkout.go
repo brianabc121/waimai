@@ -245,7 +245,15 @@ func (a *App) SavePaySettings(ctx context.Context, branchID int64, in PaySetting
 		in.Off = []int64{}
 	}
 	raw, _ := json.Marshal(PaySettings{Cash: &in.Cash, Card: &in.Card, Off: in.Off})
+	pay, _ := cleanSetting("pay", SettingValue{Cash: &in.Cash, Card: &in.Card, Off: in.Off})
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// the payment methods the head office locks stay as it handed them (docs/CHAIN_DESIGN.md §13)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+			return err
+		}
+		if err := checkHQLocks(ctx, tx, branchID, map[string]SettingValue{"pay": pay}); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE branches SET pay_settings=$2, discount_reasons=$3 WHERE id=$1`, branchID, raw, reasons)
 		if err != nil {
 			return err
