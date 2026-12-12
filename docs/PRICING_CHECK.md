@@ -17,7 +17,7 @@
 - 服务费、包装费、配送费、税（含税 / 不含税）
 - 改单：加单、退菜（顾客原因 / 店铺原因）、按菜退款、换桌、堂食加菜和结账
 - 对账、账单、金额流水、退款记录、币种
-- `internal/pricing/`、`internal/app/money.go`、`rules.go`、`promos.go`、`coupons.go`、`checkout.go`、`addon.go`、`voids.go`、`dinein.go`、`quote.go`、`order.go`、`members.go`（代客下单）、`reconcile.go`、`bills.go`、`gifts.go`（买赠），以及 `web/src/dishPromo.ts`
+- `internal/pricing/`、`internal/app/money.go`、`rules.go`、`promos.go`、`coupons.go`、`checkout.go`、`addon.go`、`voids.go`、`dinein.go`、`quote.go`、`order.go`、`members.go`（代客下单）、`reconcile.go`、`bills.go`、`gifts.go`（买赠）、`hq_items.go` 和 `hq_store_items.go`（总部商品下发、门店价）、`internal/pricing/chain.go`，以及 `web/src/dishPromo.ts`、`web/src/hqPrice.ts`
 - 任何直接改 `orders` 金额列、`order_items` 分摊列、`order_discounts`、`order_refunds`、`order_money_events` 的迁移或 SQL
 
 拿不准算不算，就当算。
@@ -38,7 +38,7 @@ make pricing-check
 |---|---|---|
 | 计价引擎 | `internal/pricing/check.go`、`check_test.go` | 第 4 节手算样例逐分相等；5 万组随机订单全部满足第 2.1 节；第 3 节的“换个写法结果不变”；验算器自己能抓出故意改错的金额 |
 | 真库上的订单 | `internal/app/money_check.go`、`pricecheck_chain_test.go`、`zz_pricecheck_test.go`（以及已有的 `pricing_fix_test.go`、`zz_ledger_test.go`） | app 包所有测试建出来的每一张订单（下单、代客下单、堂食、加单、退菜、退款、结账优惠、券、菜品活动）都满足第 2.2 节，并且**重放**结果和库里存的一分不差；一张订单从下单到全部退款每一步都验 |
-| 前端预估 | `web/tests/dishpromo.test.mjs` | 购物车用的 `web/src/dishPromo.ts` 和后端算法给出一样的数 |
+| 前端预估 | `web/tests/dishpromo.test.mjs`、`web/tests/hqprice.test.mjs` | 购物车用的 `web/src/dishPromo.ts` 和后端算法给出一样的数；总部商品编辑页、门店“改价”用的 `web/src/hqPrice.ts` 和 `internal/pricing/chain.go` 给出一样的方案价和范围（LS-S1 的数） |
 
 CI（`.github/workflows/ci.yml` 的 backend）每个 PR 都会跑 `go test ./...`，上面的 Go 部分都在里面，失败就不能合并。
 
@@ -49,7 +49,7 @@ DATABASE_URL='postgres://...' make pricing-check-db          # 最近 30 天的�
 DATABASE_URL='postgres://...' make pricing-check-db DAYS=0   # 全部订单
 ```
 
-有问题的订单会逐条列出违反的规则编号（如 `R2`、`D4`），退出码为 1。上线新版本前后各跑一次，结果应该都是 `0 broken`。
+有问题的订单会逐条列出违反的规则编号（如 `R2`、`D4`），退出码为 1。连锁店的门店商品（LS1）也一起查，不对的一行写 `LS1 store … item …`，最后一行是 `head office goods at the stores checked, N broken`。上线新版本前后各跑一次，结果应该都是 `0 broken`。
 
 河马平台月结（codex 第二次审查 H4）：`go run ./cmd/pricecheck -settlement-audit`（同样要 `DATABASE_URL`，只读）列出把外卖平台自己出的优惠算进去的旧月结，每张写明金额、应为多少、多算多少，已付的要手动更正。
 
@@ -260,10 +260,14 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 ### 2.2h 连锁店（编号 LS，“连锁”的拼音；docs/CHAIN_DESIGN.md 第 17 节）
 
-连锁店第一批加的规则。**总部只看、不另算**：总部首页、合并对账和账单里的每个数都来自各家门店自己现有的算法（对账 `App.Reconciliation`，订单的应收 `receivableSQL`），总部只把它们按币种加起来，不写订单、不改金额。LS8 是第一批下①（开分店）加的，LS6 在第一批下②扩到总部的“对账和账单”；LS1–LS5、LS7 跟着第二到四批加进来。
+连锁店第一批加的规则。**总部只看、不另算**：总部首页、合并对账和账单里的每个数都来自各家门店自己现有的算法（对账 `App.Reconciliation`，订单的应收 `receivableSQL`），总部只把它们按币种加起来，不写订单、不改金额。LS8 是第一批下①（开分店）加的，LS6 在第一批下②扩到总部的“对账和账单”；LS1、LS7 是第二批上（总部商品库、价格方案、下发、门店改价）加的；LS2–LS5 跟着第三、四批加进来。
+
+第二批上**不改计价引擎**：总部商品下发到门店，是在门店自己的商品目录里写一行（`menu_items.hq_item_id` 指向总部商品），价格在下发那一刻算好写进这一行的 `price`，下单、报价、后厨、库存、品牌菜单照旧读门店商品，订单照旧存快照。所以第 2.1、2.2 节各条不变，新加的只是“门店商品的价格是不是按规则算出来的”（LS1）和“下发不动旧单”（LS7）。
 
 | 编号 | 规则 |
 |---|---|
+| LS1 | **门店卖的总部商品，价格按规则算**（`pricing.PlanPrice`、`PriceRange`、`LocalPriceOK`，检查 `App.CheckHQPrices`，第二批上）：**方案价** = 总部价按这家店的价格方案加减百分比（`price_plans.pct_bp`，万分之一：+1500 是 +15%）再向上取整到 `round_to` 分的倍数（1 = 不取整，500 = 到 ₱5）；算的时候全用整数分，总部价 × (10000 + pct_bp) 再除以 10000 × round_to 向上取整；方案里给这件商品写死了价（`price_plan_items`）就直接用写死的；这家店不在任何有方案的门店组里、或者商品勾了“不参加价格方案”（`no_plan`）= 总部价；一家店在几个有方案的组里，用排在最前面的方案（`sort`、`id`）。**门店价** = 门店改过的价（`local_price`），没改过就是方案价；`menu_items.price` 永远 = 门店价。门店改的价要在总部允许的范围里：“不能改”（`locked`）没有门店价；“±N%”（`range`，`range_bp`）从 方案价 × (1 − N%) 向上取整到分 到 方案价 × (1 + N%) 向下取整到分，两头都算；“随便改”（`free`）不小于 0。数据库约束 `menu_items_hq_price` 拦住任何写法（商品页、Excel、图片导入、平台后台、迁移）写出不对的价；门店接口超出范围报 `HQ_PRICE_RANGE`（带 low、high），锁了报 `HQ_PRICE_LOCKED`；`CheckHQPrices` 再拿最后一次下发记录（`hq_publish_lines.after` 存了总部价、百分比、取整、写死的价）重新算一遍方案价核对。**下发时**门店价还在新范围里就保留（Q9，预览标“门店改过”）；总部这次勾了“覆盖”、改成“不能改”、或者门店价超出了新范围，改回方案价。**只下发到和总部同币种的门店**（总部的币种 = 总部商品的币种，第一件商品按第一家门店的币种），币种不同的门店预览列“币种不同，不下发”，价格不跨币种换算。门店原来自己的同编号（没编号按同名）商品下发时“关联”：改成总部商品、价格按上面重算，商品编号 `id` 不变，旧单照旧指着它。前端 `web/src/hqPrice.ts` 是同一套算法（`web/tests/hqprice.test.mjs` 用 LS-S1 的数）（样例 LS-S1） |
+| LS7 | **下发、改价、改价格方案不动已有的单**：下发只改门店商品这一行，订单存的是下单那一刻的快照（第 2.2 节 R1–R3），所以下发前下的单重放结果一分不变；停用的总部商品和移出适用门店的门店是“下架”，不删门店商品，旧单还指着它（样例 LS-S1 第 6、8 步，`TestHQItems` 每步 `checked`） |
 | LS8 | **开分店复制的商品是新店自己的**（`App.HQOpenStore`，第一批下①）：从老店复制商品时，商品、规格和选项的价格、单品改价（`menu_item_option_overrides`）、选项模板的价格照老店抄一份，复制过去就是新店的本地商品，以后两家各改各的；勾了“店铺设置”时税、服务费、包装费也照抄。计价引擎和订单快照都不动，所以同一张购物车在两家店报价逐分相同、新店的订单照常过第 2.2 节各条；新店币种和老店不同时设置、模板、商品一律不复制（`COPY_CURRENCY`），价格不跨币种（样例：`TestHQOpenStore` 鸡 169.00 + 辣 10.00 两份 + 芝士奶盖 150.00 大杯单品改价 +30.00 = 小计 538.00，两家店小计、服务费、税、合计逐分相同，新店下单 `checked`） |
 | LS6 | **合起来 = 一家家相加**（`App.HQOverviewOf`，第一批上）：总部首页每家门店的营业额、单数、退款 = 这家店同一时段 `Reconciliation` 的合计（`Total`、`Count`、`Refunds`）；“几家店合计”一行 = 同币种各家店的数相加，不同币种分开列、不换算；客单价 = 合计营业额 ÷ 合计单数（四舍五入到分）；区域经理和按组筛选只是少加几家店，每家店自己的数不变；“比上周/上月同期”只是比较，不进合计（样例：`TestHQOverview` 两家店各下单，合计 = 两家 `Reconciliation` 之和）。**第一批下②扩到“对账和账单”**（`App.HQFinanceOf`）：每家店的对账一行就是这家店同一时段的 `Reconciliation`（收款合计、单数、优惠、退款、净收、储值收进和用掉、平台佣金），账单一行就是 `BillSummary`（完成单数、商品原价、店铺优惠、平台优惠、顾客实付、实收），总部不重算；合计行、按付款方式（同一种付款方式同名相加）都是同币种各店相加；导出 Excel 和页面同一份数；钱箱、交班点钞、班次报表不合并，只在门店看（样例：`TestHQFinance` 总店含税 12%、服务费 5%，两桌各 2 × 30.00 = 60.00 + 服务费 3.00 = 63.00 现金；BGC 店汤 120.00 刷卡、饭 2 × 45.00 = 90.00 现金；手算总店 126.00、BGC 店 210.00、合计 336.00 共 4 单，现金 126.00 + 90.00 = 216.00 共 3 单、刷卡 120.00 共 1 单；总店一张已取走的自取单 1 × 30.00 进账单商品原价 30.00；每家店的数和它自己的 `Reconciliation`、`BillSummary` 逐项相等） |
 
@@ -312,6 +316,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 37 | 库存（库存第一批，规则 KC1–KC8）：打开库存和起步模板；配方按规格、选项“加”和“调整 %”、外卖才扣的包材、半成品展开；下单扣（顾客、代客、堂食、加单、平台单、服务单的商品）、拒单取消全部冲回、退货没做的冲回、做了的冲回再记退货损耗，都按原来扣的金额；账面不够照卖（卖完就停关着）、入库成本补差；卖完就停：还能做（按规格）、自动售罄、仅剩 N 份、超出整单拒绝什么都不扣、选项自己售罄；赠品不够不送；按件限量（以前的 `stock_qty`）在商品页快速改、Excel 导入导出；改坏流水能被 KC2–KC6 抓到；第一批下：店员仍然卖（代客、加单、堂食，没权限 403，顾客照旧拒绝）、每张外卖单另扣（外卖、自取各扣一次，加单不重复，堂食不扣，取消冲回）、每天补到 N 份（开店前两小时、一天一次、按最近进价）（e2e `stock.cjs`）；第一批下②：商品单独改选项用料（覆盖、不扣、恢复模板、模板再存不动商品的）、服务项目耗材结账时扣（预约、到店不扣，取消爽约不扣，不够照样预约和结账）；第一批下③：Excel 期初（先看再导入、有错一行都不导入、同一个键只导入一次、新库存品连单位条码位置预警量一起建、已有的按名称对上、7 天内整张撤销按当时平均成本退出、过期或撤过的不能再撤）、工作台“库存”（只看数量不看金额、照送货单收货，同一个键只收一次）；第二批上：盘点（盘点表、盲盘看不到账面、营业中盘按写下那一刻的账面并加回已下单未出餐、混着单位写、超线标红、复盘保留第一次、确认生效记盘盈盘亏、账面为负的盘盈按最近进价补差、交了就生效、24 小时没交作废、ABC 建议、工作台手机盘点，e2e `stock.cjs`）；第二批下：损耗（报损单按库存品或按商品配方展开、原因和必须拍照、“其他”要写说明、超过线待经理批按批准那一刻的平均成本、驳回要写原因、撤回、经理 7 天内撤销按原来的金额退回、退货损耗进报表、本周按原因 / 库存品 / 人、占进货、工作台报损看不到金额，e2e `stock.cjs`）；第三批上：进货（供应商按商户共用、菜市场 / 零买自动有、订货建议补到标准量减账面减在途按进货单位向上取整和最低起订、一个供应商一张订货单、按供应商语言生成文字不带价钱、发出后算在途、按订货单收货短缺拒收换货、单价默认订货单的、杂费不摊、送货单照片、贵了 10% 标黄推送、7 天内更正冲回再入、退回供应商按平均成本出按认的金额减欠款、欠供应商账本、还欠着不能停用、工作台只看要收的订货单看不到价钱，e2e `stock_buy.cjs`）；第三批下：付供应商（KC15：供应商账本付款可勾入库单、部分付、多付变成供应商欠店里、折让最多到欠的、退钱最多到供应商欠的、7 天内撤销记一笔反冲、同一个键只付一次、收货当场付、退回当场退钱、钱箱现金按付和撤销那一刻进对账和交班点钞、转账和店主自付只列出来、工作台不能付、经理默认不能付；到期前 3 天提醒每张一次；对账单期初期末和每行；员工采购一并入库不记欠款、只入一次、更正保留来源、工作台只看自己的；让员工去买推送打开填好的采购申请，e2e `stock_pay.cjs`）；第四批上报表（KC13）：进销存每种流水正好一栏、期初 + 各栏 = 期末 = 账面，理论 vs 实际按每行写下那一刻、两张盘点单自己的流水当作那一刻生效，销售额用订单已分摊好的不含税金额，经理只看数量、毛利和进价只给能看成本的人；第四批下：半成品管库存和加工单（KC11，按配方做几批、实际做出、手写用料、出成率、原料不够照做按最近进价、做之前已经卖到负数的补差、7 天内撤销原样退回、同一个键只记一次、进销存“加工入”“加工用掉”两栏），保质期批次（KC2：收货写到期日或生产日期 + 保质天数，先到期先出，报损指定批次，撤销补回原批次，账面 < 0 时批次清空，关掉再打开按账面起一批没日期的，临期过期按门店当地日期、提醒每批每天一次），做法卡从配方带出用料（不碰金额）；第五批上：调拨和要货（KC10，发出按平均成本、实收少了记途中损耗算调出店或调入店进损耗报表、调入记最近进价和补差、收了不能撤销、没收前撤回原样加回、一张要货单只发一次、在途 3 天提醒两边、管保质期的带最早到期日、工作台收货看不到金额、进销存“调入调出”一栏、订货建议的在途含别的店发来的），全部门店（每家店的库存金额、进货、损耗、销售、成本率，金额只给能看成本的人）（e2e `stock_transfer.cjs`）；第五批下：拍送货单识别（只填收货表单的草稿，入库仍按 KC1、KC12）、配方 Excel（只改配方，不动库存数量和金额）、平台起步模板，都不动订单金额，没有新规则（e2e `stock_tools.cjs`） | 样例 KC-S1–KC-S7、KC-S9–KC-S17；`TestStockSampleKCS6_Transfer`、`TestStockTransferOverHTTP`；`TestStockSampleKCS7_Make`、`TestStockExpiryBatches`、`TestItemRecipeTable`；`TestStockSampleKCS16_Correction`、`TestBalanceSampleSupplierBooks`、`TestPricingSampleKCS9_SupplierCashInShifts`、`TestBalanceSampleSupplierPay`、`TestStockReturnMoneyBackAll`、`TestSupplierDueTold`、`TestStockReceiveStaffPurchase`、`TestAskToBuy`、`TestSupplierMoveChecksCatchTampering`、`TestSupplierPayOverHTTP`、`TestStockOrders`、`TestSupplierChecksCatchTampering`、`TestStockPurchaseOverHTTP`；`TestStockSampleKCS15_Waste`、`TestStockWasteRules`、`TestStockWasteOverHTTP`、`TestStockSampleKCS5_Count`、`TestStockCountOverHTTP`、`TestStockSampleKCS14_Opening`、`TestStockOpeningOverHTTP`、`TestStockWorkbenchOverHTTP`、`TestStockSampleKCS12_ItemOwnChoice`、`TestStockSampleKCS13_ServiceConsumables`、`TestStockSampleKCS11_ForceAndBag`、`TestStockDailyRefill`、`TestStockForceOverHTTP`；`TestStockCheckSamples`、`TestStockReplay`、`TestExpandAndLoops`（`internal/stock`）、`TestStockSampleKCS1_RecipeSale`、`TestStockStopAndLeft`、`TestStockSampleKCS3_BelowZero`、`TestStockSampleKCS4_Voids`、`TestStockSampleKCS17_Reports`、`TestStockMoveKindsReported`、`TestStockReportsOverHTTP`、`TestStockSampleKCS10_GiftShort`、`TestStockItemLimit`、`TestStockCheckOverAll`、`TestVoidStockAndPromotionRelease`；样例 KC-S20；`TestStockSampleKCS20_EachWayItsOwn`、`TestStockRefillGoesWithItem` |
 | 38 | 开分店复制商品（连锁店第一批下①，规则 LS8）：从老店复制商品、规格、单品改价、选项模板和店铺设置；同一张购物车两家店报价逐分相同；新店下单、拒单照常验算；币种不同不复制（`COPY_CURRENCY`） | `TestHQOpenStore` |
 | 39 | 总部对账和账单（连锁店第一批下②，规则 LS6）：两家店各自下单付款，总部看一家、几家、按组、区域经理只看自己的店；每家店一行 = 它自己的对账和账单，合计 = 相加，按付款方式相加；日期不对报 `VALIDATION` | `TestHQFinance` |
+| 40 | 总部商品库和下发（连锁店第二批上，规则 LS1、LS7）：两个价格方案（+15% 到 ₱5、−5% 到 ₱5）、没方案的门店、币种不同的门店不下发；预览逐店算价；关联门店自己的同编号商品；门店改价在范围里能存、超出报 `HQ_PRICE_RANGE`、锁了报 `HQ_PRICE_LOCKED`；绕过接口直接写库被约束拦住；按门店价下单 `checked`；总部改价下发后门店价保留、旧单重放不变；覆盖一次改回方案价；“不能改”和“必卖”；缩小适用门店下架；新开的门店直接拿到；停用；门店只卖总部的商品时不能新建；区域经理不能下发；平台后台只读 | 样例 LS-S1；`TestPricingCheckSamplesChain`、`TestHQItems`、`TestHQPricesOverAll`、`TestHQRoutes`（接口）、`web/tests/hqprice.test.mjs`；e2e `chain_items.cjs` |
 
 ---
 
@@ -1374,6 +1379,23 @@ S20 的店（服务费 5%、外卖和自取包装费 10.00、税 12% 另加）�
 | 之后 | 两种都售罄 | 库存总览“售罄”列出牛肉面，缺的是打包盒 |
 
 金额就是不管库存时的金额（KC7）；每张单扣的只有那种方式的行（KC6）。
+
+### LS-S1 价格方案、门店改价、总部改价不覆盖门店价（`TestPricingCheckSamplesChain`、真库测试 `TestHQItems`，规则 LS1、LS7，docs/CHAIN_DESIGN.md 第 17.4 节）
+
+税率 0、没有服务费和包装费，只看连锁的规则。一个商户四家店：T3 店（在“机场店”组）、宿务店（在“宿务区”组，原来自己卖“牛肉”编号 A02 ₱350.00）、BGC 店（不在有方案的组）、新加坡店（新币）。门店改价范围 ±10%（以方案价为准）。
+
+| 步骤 | 手算 | 结果 |
+|---|---|---|
+| 1. 总部写“小炒黄牛肉”A02，总部价 ₱380.00 | T3：380.00 × 1.15 = 437.00，向上到 ₱5 的倍数 → **440.00**；宿务：380.00 × 0.95 = 361.00 → **365.00**；BGC：没有方案 → **380.00**；新加坡：币种不同 | 预览 3 家店，新加坡“币种不同，不下发” |
+| 2. 下发 | 宿务店自己的 A02 ₱350.00 被关联，改成 365.00；T3、BGC 新加 | 三家店的 `price` = 440.00、365.00、380.00 |
+| 3. T3 店想改成 ₱490.00 | 范围 440.00 × 0.9 = 396.00 到 440.00 × 1.1 = 484.00；490.00 > 484.00 | `HQ_PRICE_RANGE`（low 396.00、high 484.00） |
+| 4. 宿务店想改成 ₱320.00 | 范围 365.00 × 0.9 = 328.50 到 365.00 × 1.1 = 401.50；320.00 < 328.50 | `HQ_PRICE_RANGE`（低于 328.50） |
+| 5. T3 店改成 ₱470.00 | 396.00 ≤ 470.00 ≤ 484.00 | 门店价 470.00 |
+| 6. T3 店下单 2 份 | 2 × 470.00 | **940.00**，`checked` |
+| 7. 总部价改成 ₱400.00 再下发 | BGC 400.00；宿务 400.00 × 0.95 = 380.00（正好是 5 的倍数）；T3 方案价 400.00 × 1.15 = 460.00，新范围 414.00 到 506.00，470.00 还在里面 | BGC **400.00**、宿务 **380.00**、T3 **保留 470.00**（预览“门店改过 · 保留”，方案价 440.00 → 460.00） |
+| 8. 第 6 步那张单重放 | 订单存的是下单时的 470.00 | 仍是 **940.00**（LS7） |
+
+另外几处边界（`TestPricingCheckSamplesChain`）：方案里给这件商品写死 ₱410.00，方案价就是 410.00；“不能改”不允许任何门店价，“随便改”允许 0.01；99.99 × 1.07 = 106.9893，不取整（round_to 1 分）向上到 **106.99**。
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

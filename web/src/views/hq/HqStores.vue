@@ -213,8 +213,6 @@ async function remove() {
 .hq-panels { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; align-items: start; }
 .hq-panels > .ox-panel { margin: 0; }
 @media (max-width: 1100px) { .hq-panels { grid-template-columns: 1fr; } }
-.hq-krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #f0e6d8; font-size: 14px; }
-.hq-krow b.good { color: #0f766e; } .hq-krow b.bad { color: #b42318; }
 .hq-blk { margin: 6px 0 0; padding-left: 18px; }
 td.nowrap { white-space: nowrap; }
 .btn.link.bad { color: #b42318; }

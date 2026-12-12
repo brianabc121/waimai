@@ -162,6 +162,58 @@ func TestHQRoutes(t *testing.T) {
 	}
 	work.want(403, "WORK_SESSION", "GET", base+"/finance", nil)
 
+	// the head office's goods (§7): a category, a good, a plan, the preview,
+	// the hand-down; the store sets its own price within the range; the
+	// area manager may not; the platform looks
+	desk.want(403, "FORBIDDEN", "GET", base+"/items", nil)
+	hc := owner.want(200, "", "POST", base+"/item-categories", map[string]any{"name": "招牌"})
+	good := map[string]any{"category_id": hc["id"], "code": "HQ1", "name": "总部饭", "price": 10000, "pickup_available": true,
+		"delivery_available": true, "scope": map[string]any{"all": true}}
+	hi := owner.want(200, "", "POST", base+"/items", good)
+	hid := hi["id"].(float64)
+	owner.want(409, "CODE_TAKEN", "POST", base+"/items", good)
+	owner.want(200, "", "POST", base+"/price-plans", map[string]any{"group_id": gid, "pct_bp": 1000, "round_to": 100})
+	owner.want(409, "PLAN_TAKEN", "POST", base+"/price-plans", map[string]any{"group_id": gid, "pct_bp": 500})
+	pv := owner.want(200, "", "POST", base+"/publish/preview", map[string]any{})
+	if pv["items"].(float64) != 1 || pv["stores"].(float64) != 2 {
+		t.Fatalf("preview: %v", pv)
+	}
+	for _, l := range pv["lines"].([]any) {
+		ln := l.(map[string]any)
+		// 100.00 at the first store, 100.00 × 1.10 = 110.00 at the second
+		if want := map[float64]float64{float64(f.branchID): 10000, float64(b2): 11000}[ln["branch_id"].(float64)]; ln["price"].(float64) != want {
+			t.Fatalf("line: %v", ln)
+		}
+	}
+	admin.want(403, "READ_ONLY", "POST", base+"/publish", map[string]any{}, "Idempotency-Key", uniq("p"))
+	key := uniq("p")
+	pub := owner.want(200, "", "POST", base+"/publish", map[string]any{}, "Idempotency-Key", key)
+	if again := owner.want(200, "", "POST", base+"/publish", map[string]any{}, "Idempotency-Key", key); again["id"] != pub["id"] {
+		t.Fatalf("replayed: %v %v", pub, again)
+	}
+	owner.want(409, "NOTHING_TO_PUBLISH", "POST", base+"/publish", map[string]any{}, "Idempotency-Key", uniq("p"))
+	if recs := owner.want(200, "", "GET", base+"/publishes", nil); len(recs["publishes"].([]any)) != 1 {
+		t.Fatalf("records: %v", recs)
+	}
+	owner.want(200, "", "GET", fmt.Sprintf("%s/publishes/%v", base, pub["id"]), nil)
+	admin.want(200, "", "GET", base+"/items", nil)
+	var copyID int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM menu_items WHERE branch_id=$1 AND hq_item_id=$2`, b2, int64(hid)).Scan(&copyID); err != nil {
+		t.Fatal(err)
+	}
+	menu := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/menu", b2), nil)
+	if h, _ := menu["hq"].(map[string]any); h == nil || h["local_items"] != true {
+		t.Fatalf("the store's menu says what comes from the head office: %v", menu["hq"])
+	}
+	lp := fmt.Sprintf("/merchant/branches/%d/items/%d/local-price", b2, copyID)
+	owner.want(409, "HQ_PRICE_RANGE", "PUT", lp, map[string]any{"price": 13000}) // over 121.00
+	if h := owner.want(200, "", "PUT", lp, map[string]any{"price": 12000}); h["local_price"].(float64) != 12000 {
+		t.Fatalf("own price: %v", h)
+	}
+	owner.want(409, "HQ_ITEM", "PUT", fmt.Sprintf("/merchant/branches/%d/items/%d", b2, copyID), map[string]any{"name": "x", "price": 1})
+	owner.want(200, "", "PUT", base+"/items-settings", map[string]any{"local_items": false})
+	owner.want(200, "", "DELETE", fmt.Sprintf("%s/items/%v", base, hid), nil)
+
 	// the boss's own role cannot be taken away by themselves
 	var boss int64
 	if err := a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, f.owner).Scan(&boss); err != nil {

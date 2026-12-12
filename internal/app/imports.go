@@ -495,11 +495,20 @@ type importContext struct {
 	notes    map[string]int64  // option template name -> id
 	// platforms are the delivery platforms by prefix (lower case)
 	platforms map[string]int64
+	// hq: the store's goods that come from the head office, which an import
+	// does not change; localOff: the store may not add goods of its own
+	// (docs/CHAIN_DESIGN.md §7.3, Q6)
+	hq       map[int64]bool
+	localOff bool
 }
 
 func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importContext, error) {
 	ic := &importContext{cats: map[string]int64{}, items: map[string]int64{}, prices: map[int64]int64{}, stations: map[string]*int64{},
-		notes: map[string]int64{}, platforms: map[string]int64{}}
+		notes: map[string]int64{}, platforms: map[string]int64{}, hq: map[int64]bool{}}
+	if err := q.QueryRow(ctx, `SELECT NOT m.local_items FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`,
+		branchID).Scan(&ic.localOff); err != nil && !isNoRows(err) {
+		return nil, err
+	}
 	prows, err := q.Query(ctx, `SELECT id, lower(prefix) FROM delivery_platforms`)
 	if err != nil {
 		return nil, err
@@ -528,19 +537,21 @@ func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importC
 		ic.cats[name] = id // oldest wins when names repeat
 	}
 	rows.Close()
-	rows, err = q.Query(ctx, `SELECT id, category_id, name, price FROM menu_items WHERE branch_id=$1 AND NOT archived ORDER BY id DESC`, branchID)
+	rows, err = q.Query(ctx, `SELECT id, category_id, name, price, hq_item_id IS NOT NULL FROM menu_items WHERE branch_id=$1 AND NOT archived ORDER BY id DESC`, branchID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var id, cat, price int64
 		var name string
-		if err := rows.Scan(&id, &cat, &name, &price); err != nil {
+		var hq bool
+		if err := rows.Scan(&id, &cat, &name, &price, &hq); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		ic.items[fmt.Sprintf("%d\x00%s", cat, name)] = id
 		ic.prices[id] = price
+		ic.hq[id] = hq
 	}
 	rows.Close()
 	rows, err = q.Query(ctx, `SELECT id, name FROM kitchen_stations WHERE branch_id=$1 AND active`, branchID)
@@ -602,13 +613,24 @@ func (ic *importContext) resolve(r *ImportRow) int64 {
 	r.Action = "create"
 	cat, ok := ic.cats[r.Category]
 	if !ok {
+		if ic.localOff {
+			r.Action, r.Errors = "", append(r.Errors, "hq_local_off")
+			return 0
+		}
 		r.NewCategory = true
 		return 0
 	}
 	if id, ok := ic.items[fmt.Sprintf("%d\x00%s", cat, r.Name)]; ok {
+		if ic.hq[id] {
+			r.Action, r.Errors = "", append(r.Errors, "hq_item")
+			return 0
+		}
 		old := ic.prices[id]
 		r.Action, r.OldPrice = "update", &old
 		return id
+	}
+	if ic.localOff {
+		r.Action, r.Errors = "", append(r.Errors, "hq_local_off")
 	}
 	return 0
 }

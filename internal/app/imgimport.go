@@ -1072,6 +1072,26 @@ func (a *App) ApplyImageImport(ctx context.Context, branchID, id int64, publish 
 		if plan.Create+plan.UpdatePrice+plan.UpdateCode == 0 {
 			return ErrValidation("there is nothing to import")
 		}
+		// the head office's goods change at the head office; a store that
+		// sells only those adds none of its own (docs/CHAIN_DESIGN.md §7.3, Q6)
+		if plan.Create > 0 {
+			if err := storeItemFree(ctx, tx, branchID, 0); err != nil {
+				return err
+			}
+		}
+		var matched []int64
+		for _, r := range rows {
+			if r.Match != nil {
+				matched = append(matched, r.Match.ItemID)
+			}
+		}
+		var hqName string
+		if err := tx.QueryRow(ctx, `SELECT name FROM menu_items WHERE id = ANY($1) AND hq_item_id IS NOT NULL LIMIT 1`, matched).
+			Scan(&hqName); err == nil {
+			return errHQItem(hqName)
+		} else if !isNoRows(err) {
+			return err
+		}
 		byID := make(map[int64]catItem, len(items))
 		for _, it := range items {
 			byID[it.ID] = it

@@ -8,6 +8,7 @@ import { get, post, upload } from '../api'
 import { importError, money, t } from '../i18n'
 import type { ImportRow, MenuImport } from '../types'
 import '../optionTemplates'
+import '../hqMenu'
 
 const props = defineProps<{ base: string; cur: string; title?: string }>()
 const emit = defineEmits<{ close: []; imported: [] }>()

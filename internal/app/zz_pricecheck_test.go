@@ -55,3 +55,16 @@ func TestStockCheckOverAll(t *testing.T) {
 	}
 	t.Logf("%d stores' books checked, %d broken", len(branches), len(broken))
 }
+
+// Every store's copies of head office goods the tests of the package handed
+// down (docs/PRICING_CHECK.md §2.2h, LS1): each sells at its own price or the
+// plan price, its own price is allowed, and the plan price is what the last
+// hand-down worked out.
+func TestHQPricesOverAll(t *testing.T) {
+	need(t)
+	bad, err := testApp.CheckHQPrices(context.Background())
+	noErr(t, err)
+	if len(bad) > 0 {
+		t.Errorf("head office goods:\n  %s", strings.Join(bad, "\n  "))
+	}
+}

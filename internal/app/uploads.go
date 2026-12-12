@@ -715,6 +715,8 @@ var objectRefs = [][2]string{
 var imageRefs = [][2]string{
 	{"menu_items", "image_url"},
 	{"menu_items", "photos"},
+	{"hq_items", "image_url"}, // a head office good not handed down yet
+	{"hq_items", "photos"},
 	{"brands", "logo_url"},
 	{"brands", "cover_url"},
 	{"brand_items", "image_url"},

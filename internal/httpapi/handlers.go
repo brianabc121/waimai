@@ -1843,3 +1843,21 @@ func (s *Server) orderProofPhoto(c *gin.Context) {
 	image, err := s.App.OrderProof(c, id)
 	sendPhoto(c, image, err)
 }
+
+// a store's own price for a head office good (docs/CHAIN_DESIGN.md §7.3, LS1)
+func (s *Server) setLocalPrice(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.LocalPriceInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SetLocalPrice(c, bid, id, in, staffActor(c))
+	reply(c, out, err)
+}

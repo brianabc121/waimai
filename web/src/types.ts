@@ -66,6 +66,9 @@ export interface OptionOverride { template_item_id: number; price: number | null
 export interface Item {
   id: number; category_id: number; name: string; name_en: string; description: string; image_url: string
   price: number; published: boolean; sold_out: boolean; needs_prep: boolean
+  // a good handed down by the head office (docs/CHAIN_DESIGN.md §7.8): its
+  // plan price and what the store may change
+  hq?: import('./hqMenu').ItemHQ
   // what its stock allows (docs/INVENTORY_DESIGN.md §8): how many more can be
   // made (customers: only from the store's hint down), sold out by itself and
   // what ran out (the store's pages), how the store takes it from stock

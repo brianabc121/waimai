@@ -11,6 +11,7 @@ import { get } from '../../api'
 import { t } from '../../i18n'
 import { currentHQ, enterStore, hqCan, logout, session, setAdminView } from '../../session'
 import '../../hqStaff'
+import '../../hqItems'
 import { useShell } from '../../shell'
 import { mark, markColor, type HQStore } from '../../hq'
 
@@ -86,6 +87,12 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <div class="shell-links">
         <router-link to="/hq" exact-active-class="router-link-active" active-class="" data-testid="hq-nav-home">{{ t('ls.nav.home') }}</router-link>
         <router-link to="/hq/stores" data-testid="hq-nav-stores">{{ t('ls.nav.stores') }}</router-link>
+        <template v-if="hqCan('hq.items')">
+          <div class="hq-nav-h">{{ t('ls.nav.catalog') }}</div>
+          <router-link to="/hq/items" data-testid="hq-nav-items">{{ t('ls.nav.items') }}</router-link>
+          <router-link to="/hq/plans" data-testid="hq-nav-plans">{{ t('ls.nav.plans') }}</router-link>
+          <router-link to="/hq/publishes" data-testid="hq-nav-publishes">{{ t('ls.nav.publishes') }}</router-link>
+        </template>
         <div class="hq-nav-h">{{ t('ls.nav.staff') }}</div>
         <router-link v-if="hqCan('hq.staff')" to="/hq/people" data-testid="hq-nav-people">{{ t('ls.nav.people') }}</router-link>
         <router-link to="/hq/roles" data-testid="hq-nav-roles">{{ t('ls.nav.roles') }}</router-link>
@@ -158,6 +165,9 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
 .hq-drawer .opt { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .hq-drawer input:not([type=checkbox]):not([type=radio]), .hq-drawer select { width: 100%; }
 .hq-drawer small, .hq-drawer .hq-form p { font-weight: 400; }
+/* label and value lines in a panel (门店, 编辑总部商品) */
+.hq-krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #f0e6d8; font-size: 14px; }
+.hq-krow b.good { color: #0f766e; } .hq-krow b.bad { color: #b42318; }
 /* a two or three way switch (门店权限表, 对账账单's currencies) */
 .hq-seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 6px 0; background: #fff; }
 .hq-seg button { flex: 1; border: 0; background: #fff; padding: 7px 10px; font: inherit; cursor: pointer; }

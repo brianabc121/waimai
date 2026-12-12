@@ -850,3 +850,48 @@ func TestPricingCheckSamplesTimed(t *testing.T) {
 		[]blk{{17, 30, false, 70000}, {18, 30, true, 90000}},
 		[]BlockGroup{{Peak: false, Price: 70000, Count: 1}, {Peak: true, Price: 90000, Count: 1}})
 }
+
+// LS-S1 (docs/PRICING_CHECK.md §4, rule LS1): a head office good at ₱380.00;
+// the airport plan +15% rounded up to ₱5, the Cebu plan −5% up to ₱5, BGC no
+// plan; the stores may change the price ±10% of their plan price. All hand-worked.
+func TestPricingCheckSamplesChain(t *testing.T) {
+	// 380.00 × 1.15 = 437.00 → ₱440.00; 380.00 × 0.95 = 361.00 → ₱365.00; BGC ₱380.00
+	if PlanPrice(38000, 1500, 500, nil) != 44000 || PlanPrice(38000, -500, 500, nil) != 36500 || PlanPrice(38000, 0, 1, nil) != 38000 {
+		t.Fatalf("plan prices: %d %d %d, hand-worked 44000 36500 38000",
+			PlanPrice(38000, 1500, 500, nil), PlanPrice(38000, -500, 500, nil), PlanPrice(38000, 0, 1, nil))
+	}
+	// a price written for the good in the plan is taken as it is
+	if fixed := int64(41000); PlanPrice(38000, 1500, 500, &fixed) != 41000 {
+		t.Fatal("a written price")
+	}
+	// T3 ±10% of 440.00: 396.00 to 484.00, so 470.00 may stand and 490.00 not
+	if low, high := PriceRange(44000, 1000); low != 39600 || high != 48400 {
+		t.Fatalf("T3 range %d–%d, hand-worked 39600–48400", low, high)
+	}
+	if !LocalPriceOK("range", 44000, 1000, 47000) || LocalPriceOK("range", 44000, 1000, 49000) {
+		t.Fatal("T3 470.00 allowed, 490.00 not")
+	}
+	// Cebu ±10% of 365.00: 328.50 to 401.50, so 320.00 may not
+	if low, high := PriceRange(36500, 1000); low != 32850 || high != 40150 {
+		t.Fatalf("Cebu range %d–%d, hand-worked 32850–40150", low, high)
+	}
+	if LocalPriceOK("range", 36500, 1000, 32000) || !LocalPriceOK("range", 36500, 1000, 32850) {
+		t.Fatal("Cebu 320.00 not allowed, 328.50 is")
+	}
+	// the head office's price becomes 400.00: BGC 400.00; Cebu 400.00 × 0.95 = 380.00 (a
+	// multiple of 5 already); T3 400.00 × 1.15 = 460.00, range 414.00 to 506.00, 470.00 stays
+	if PlanPrice(40000, 0, 1, nil) != 40000 || PlanPrice(40000, -500, 500, nil) != 38000 || PlanPrice(40000, 1500, 500, nil) != 46000 {
+		t.Fatal("plan prices after the change")
+	}
+	if low, high := PriceRange(46000, 1000); low != 41400 || high != 50600 || !LocalPriceOK("range", 46000, 1000, 47000) {
+		t.Fatalf("T3 new range %d–%d, hand-worked 41400–50600", low, high)
+	}
+	// locked allows no price of the store's own; free any
+	if LocalPriceOK("locked", 44000, 0, 44000) || !LocalPriceOK("free", 44000, 0, 1) {
+		t.Fatal("locked and free")
+	}
+	// rounding to the cent: 99.99 × 1.07 = 106.9893 → 106.99 (round_to 1 is one cent)
+	if PlanPrice(9999, 700, 1, nil) != 10699 {
+		t.Fatalf("106.9893 rounds up to 106.99: %d", PlanPrice(9999, 700, 1, nil))
+	}
+}

@@ -5,7 +5,7 @@
 // to reorder) and the option templates (OptionTemplates.vue).
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { get, patch, post, put } from '../api'
-import { mn, money, t } from '../i18n'
+import { mn, money, t, whenText } from '../i18n'
 import { can, currentRole, sellsGoods, sellsServices, session } from '../session'
 import './service/svcStrings'
 import type { Category, Item, Station } from '../types'
@@ -26,6 +26,8 @@ import type { CardRef } from '../cards'
 import '../cardSends'
 import { useRoute, useRouter } from 'vue-router'
 import '../views/training/itemStrings'
+import { hqErr, ruleText, type StoreHQMenu } from '../hqMenu'
+import StoreLocalPrice from './StoreLocalPrice.vue'
 
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
@@ -49,10 +51,16 @@ onMounted(loadTpls)
 const stations = ref<Station[]>([])
 const platforms = ref<BranchPlatform[]>([])
 const error = ref('')
+// the head office's goods at this store (docs/CHAIN_DESIGN.md §7.8): which
+// they are, the store's own price, whether the store may add its own
+const hqm = ref<StoreHQMenu | null>(null)
+const canNew = computed(() => !hqm.value || hqm.value.local_items)
+const lp = ref<Item | null>(null)
+const srcSel = ref<'' | 'hq' | 'local'>('')
 
 async function load() {
   const m = await get(`${base}/menu`)
-  cats.value = m.categories; stations.value = m.stations; platforms.value = m.platforms ?? []; loaded.value = true
+  cats.value = m.categories; stations.value = m.stations; platforms.value = m.platforms ?? []; hqm.value = m.hq ?? null; loaded.value = true
   void loadManuals()
 }
 onMounted(load)
@@ -82,7 +90,7 @@ const stationOf = (it: Item) => stations.value.find(s => s.id === it.station_id)
 
 async function run(fn: () => Promise<unknown>) {
   error.value = ''
-  try { await fn(); await load(); return true } catch (e) { error.value = (e as Error).message; await load().catch(() => {}); return false }
+  try { await fn(); await load(); return true } catch (e) { error.value = hqErr(e, cur); await load().catch(() => {}); return false }
 }
 
 const quick = (it: Item, body: Record<string, unknown>) => run(() => patch(`${base}/items/${it.id}`, body))
@@ -135,8 +143,8 @@ const view = ref<'list' | 'grid'>((() => { try { return localStorage.getItem(VIE
 watch(view, v => { try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } })
 const PAGE = 20
 const pageNo = ref(1)
-const filtering = computed(() => !!(q.value.trim() || status.value || station.value || kindSel.value || manualsSel.value))
-watch([catSel, q, status, station, view, kindSel, manualsSel], () => { pageNo.value = 1; picked.value = new Set() })
+const filtering = computed(() => !!(q.value.trim() || status.value || station.value || kindSel.value || manualsSel.value || srcSel.value))
+watch([catSel, q, status, station, view, kindSel, manualsSel, srcSel], () => { pageNo.value = 1; picked.value = new Set() })
 
 function matches(it: Item) {
   const s = q.value.trim().toLowerCase()
@@ -151,6 +159,8 @@ function matches(it: Item) {
   if (/^\d+$/.test(station.value) && !(it.needs_prep && it.station_id === Number(station.value))) return false
   if (manualsSel.value === 'has' && !books(it)) return false
   if (manualsSel.value === 'none' && books(it)) return false
+  if (srcSel.value === 'hq' && !it.hq) return false
+  if (srcSel.value === 'local' && it.hq) return false
   return true
 }
 const shownCats = computed(() => cats.value.filter(c => !catSel.value || c.id === catSel.value)
@@ -177,7 +187,7 @@ const pageList = computed(() => {
   for (const x of [...set].sort((a, b) => a - b)) { if (x - last > 1) out.push(0); out.push(x); last = x }
   return out
 })
-function clearFilters() { q.value = ''; status.value = ''; station.value = ''; kindSel.value = ''; manualsSel.value = '' }
+function clearFilters() { q.value = ''; status.value = ''; station.value = ''; kindSel.value = ''; manualsSel.value = ''; srcSel.value = '' }
 
 // ---- picking several dishes ----
 const picked = ref<Set<number>>(new Set())
@@ -272,7 +282,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
           <template v-if="manager">
             <button class="btn" data-testid="open-bulk" @click="setTab('import')">{{ t('bi.tab') }}</button>
             <button class="btn" @click="newCategory">{{ t('new_category') }}</button>
-            <button class="btn primary" :disabled="cats.length === 0" data-guide="item-new" @click="edit(null)">＋ {{ t('new_item') }}</button>
+            <button v-if="canNew" class="btn primary" :disabled="cats.length === 0" data-guide="item-new" @click="edit(null)">＋ {{ t('new_item') }}</button>
           </template>
         </div>
       </div>
@@ -282,6 +292,9 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
         <button v-if="manager" :class="{ on: tab === 'import' }" data-testid="tab-import" @click="setTab('import')">{{ t('bi.tab') }}</button>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
+      <div v-if="hqm && tab === 'items'" class="banner info mx-hq" data-testid="menu-hq">
+        <span>{{ t('ls.mi.banner', { n: hqm.items, m: hqm.local }) }}<template v-if="hqm.published_at"> {{ t('ls.mi.last', { at: whenText(hqm.published_at) }) }}</template></span>
+        <span v-if="!hqm.local_items" class="small">{{ t('ls.mi.local_off') }}</span></div>
       <div v-if="trnNote" class="banner ok" data-testid="menu-trn-note">{{ trnNote }} <router-link to="/merchant/training">{{ t('trn.nav') }} ›</router-link></div>
 
       <OptionTemplates v-if="tab === 'templates'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadTpls()" />
@@ -330,6 +343,9 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
             <select v-if="trn" v-model="manualsSel" data-testid="menu-manuals">
               <option value="">{{ t('trn.mx.f_all') }}</option><option value="has">{{ t('trn.mx.f_has') }}</option><option value="none">{{ t('trn.mx.f_none') }}</option>
             </select>
+            <select v-if="hqm" v-model="srcSel" data-testid="menu-source">
+              <option value="">{{ t('ls.mi.src_all') }}</option><option value="hq">{{ t('ls.mi.hq') }}</option><option value="local">{{ t('ls.mi.local') }}</option>
+            </select>
             <span class="grow"></span>
             <span class="mx-views">
               <button :class="{ on: view === 'list' }" :title="t('mx.view_list')" :aria-label="t('mx.view_list')" data-testid="view-list" @click="view = 'list'"><MxIcon name="list" :size="20" /></button>
@@ -370,7 +386,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                   <LangsButton small :base="base" :scope="`category/${x.c.id}`" :name="x.c.name" />
                   <template v-if="manager">
                     <button class="btn small" :title="t('cat_required_hint')" data-testid="toggle-required" @click="setRequired(x.c)">{{ x.c.required ? t('cat_required_off') : t('cat_required_on') }}</button>
-                    <button class="btn small" @click="edit(null, x.c.id)">＋ {{ t('new_item') }}</button>
+                    <button v-if="canNew" class="btn small" @click="edit(null, x.c.id)">＋ {{ t('new_item') }}</button>
                   </template>
                 </div></td></tr>
               <tr v-for="it in x.items" :key="it.id" class="mx-row" :class="{ off: !it.published || it.sold_out, over: over === 'i' + it.id, picked: picked.has(it.id) }"
@@ -381,23 +397,28 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                 <td class="c-img"><img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
                 <td class="c-info">
                   <div class="mx-nm"><span v-if="it.code" class="code" data-testid="item-code-tag">{{ it.code }}</span><b>{{ it.name }}</b>
+                    <span v-if="hqm" class="src" :class="it.hq ? 'hq' : 'loc'" :title="it.hq ? t('ls.mi.lock') : ''" data-testid="item-src">{{ it.hq ? '🔒 ' + t('ls.mi.hq') : t('ls.mi.local') }}</span>
                     <span v-if="it.kind === 'service'" class="svc" data-testid="item-svc-tag">{{ t('bk.it.service') }} · {{ t('bk.minutes', { n: svcMin(it) }) }}</span>
                     <span v-if="books(it)" class="mx-book" :title="t('trn.mx.book', { n: books(it) })" data-testid="item-books"><MxIcon name="book" :size="15" />{{ books(it) }}</span></div>
-                  <div class="mx-en">{{ it.code ? it.code + ' / ' : '' }}{{ it.name_en }}</div>
+                  <div class="mx-en">{{ [it.code, it.name_en].filter(Boolean).join(' / ') }}</div>
                   <div v-if="it.template_ids?.length" class="mx-tpls">
                     <span class="tag warn" data-testid="item-templates-tag">{{ t('ot.on', { names: it.template_ids.map(tplName).join('、') }) }}</span>
                   </div>
                 </td>
                 <td class="c-price price">{{ money(it.price, cur) }}
+                  <span v-if="it.hq?.local_price != null" class="tag warn" data-testid="item-own-price">{{ t('ls.mi.own_price') }}</span>
+                  <div v-if="it.hq" class="hqp" data-testid="item-plan">{{ t('ls.mi.plan', { p: money(it.hq.plan_price, cur) }) }} · {{ ruleText(it.hq.price_rule, it.hq.range_bp) }}</div>
                   <div v-for="p in platforms" :key="p.id" class="pfline" :data-platform="p.prefix" :class="{ own: it.platform_prices?.[p.id] != null }">
                     <i :style="{ background: p.color }"></i>{{ p.prefix }} {{ money(it.platform_prices?.[p.id] ?? it.platform_auto?.[p.id] ?? it.price, cur) }}</div></td>
                 <td class="c-stock"><span :class="stockCls(it)" data-testid="item-left">{{ stockText(it) }}</span></td>
                 <td class="c-stn"><span v-if="!it.needs_prep" class="muted">{{ t('no_prep') }}</span><template v-else-if="stationOf(it)">{{ mn(stationOf(it)!) }}</template>
                   <span v-else-if="stations.length" class="tag warn">{{ t('unassigned') }}</span><span v-else class="muted">—</span></td>
                 <td class="c-st"><span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('published') : t('draft') }}</span>
-                  <span v-if="it.sold_out && !it.published" class="pill draft">{{ t('draft') }}</span></td>
+                  <span v-if="it.sold_out && !it.published" class="pill draft">{{ t('draft') }}</span>
+                  <span v-if="it.hq?.must_sell" class="pill must" :title="t('ls.mi.must_hint')" data-testid="item-must">{{ t('ls.mi.must') }}</span></td>
                 <td class="c-ops"><div class="mx-ops">
-                  <button v-if="manager" class="op red" @click="edit(it)">{{ t('edit') }}</button>
+                  <button v-if="manager && !it.hq" class="op red" @click="edit(it)">{{ t('edit') }}</button>
+                  <button v-else-if="manager && it.hq && it.hq.price_rule !== 'locked'" class="op red" data-testid="item-local-price" @click="lp = it">{{ t('ls.mi.price_btn') }}</button>
                   <button v-if="soldOut" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
                   <LangsButton small :base="base" :scope="`item/${it.id}`" :name="it.name" />
                   <button v-if="manager || soldOut || canSend" class="op dots" :aria-label="t('mx.more')" :data-testid="'item-more-' + it.id" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
@@ -414,7 +435,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
               <div class="mx-gh-in mx-ggh"><h2>{{ x.c.name }} <span class="cnt">({{ x.total }})</span>
                   <span v-if="x.c.required" class="tag brand">{{ t('cat_required') }}</span></h2><span class="grow"></span>
                 <LangsButton small :base="base" :scope="`category/${x.c.id}`" :name="x.c.name" />
-                <button v-if="manager" class="btn small" @click="edit(null, x.c.id)">＋ {{ t('new_item') }}</button></div>
+                <button v-if="manager && canNew" class="btn small" @click="edit(null, x.c.id)">＋ {{ t('new_item') }}</button></div>
               <div class="mx-grid">
                 <div v-for="it in x.items" :key="it.id" class="mx-card" :class="{ off: !it.published || it.sold_out, picked: picked.has(it.id) }" :data-testid="'item-card-' + it.id">
                   <div class="pic"><img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span>
@@ -422,13 +443,15 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                     <span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('published') : t('draft') }}</span></div>
                   <div class="bd">
                     <div class="mx-nm"><span v-if="it.code" class="code">{{ it.code }}</span><b>{{ it.name }}</b>
+                      <span v-if="hqm" class="src" :class="it.hq ? 'hq' : 'loc'">{{ it.hq ? '🔒 ' + t('ls.mi.hq') : t('ls.mi.local') }}</span>
                       <span v-if="it.kind === 'service'" class="svc">{{ t('bk.it.service') }}</span>
                       <span v-if="books(it)" class="mx-book" :title="t('trn.mx.book', { n: books(it) })"><MxIcon name="book" :size="15" />{{ books(it) }}</span></div>
                     <div class="mx-en">{{ it.name_en }}</div>
                     <div class="row between"><span class="price">{{ money(it.price, cur) }}</span>
                       <small :class="stockCls(it)">{{ stockText(it) }}</small></div>
                     <div class="mx-ops">
-                      <button v-if="manager" class="op red" @click="edit(it)">{{ t('edit') }}</button>
+                      <button v-if="manager && !it.hq" class="op red" @click="edit(it)">{{ t('edit') }}</button>
+                      <button v-else-if="manager && it.hq && it.hq.price_rule !== 'locked'" class="op red" @click="lp = it">{{ t('ls.mi.price_btn') }}</button>
                       <button v-if="soldOut" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
                       <LangsButton small :base="base" :scope="`item/${it.id}`" :name="it.name" />
                       <button v-if="manager || soldOut || canSend" class="op dots" :aria-label="t('mx.more')" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
@@ -463,21 +486,22 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
       <button v-if="canSend && menuItem.published && !menuItem.sold_out" data-testid="item-send" @click="act(() => { sendRefs = [{ k: 'item', id: menuItem!.id }] })">{{ t('sd.send_to') }}</button>
       <button v-if="soldOut" @click="act(() => setStock(menuItem!))">{{ t('mx.stock_set') }}</button>
       <template v-if="manager">
-        <button @click="act(() => quick(menuItem!, { published: !menuItem!.published }))">{{ menuItem.published ? t('unpublish') : t('publish') }}</button>
+        <button v-if="!menuItem.hq?.must_sell || !menuItem.published" @click="act(() => quick(menuItem!, { published: !menuItem!.published }))">{{ menuItem.published ? t('unpublish') : t('publish') }}</button>
         <button :disabled="filtering" data-act="up" @click="act(() => step(menuItem!, -1))">{{ t('mx.move_up') }}</button>
         <button :disabled="filtering" data-act="down" @click="act(() => step(menuItem!, 1))">{{ t('mx.move_down') }}</button>
-        <button class="bad" @click="act(() => archive(menuItem!))">{{ t('archive') }}</button>
+        <button v-if="!menuItem.hq" class="bad" @click="act(() => archive(menuItem!))">{{ t('archive') }}</button>
       </template>
     </div>
     <div v-if="menuCat" class="mx-pop" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" data-testid="cat-menu" @click.stop>
       <button @click="act(() => renameCategory(menuCat!))">{{ t('mx.rename') }}</button>
       <button @click="act(() => setRequired(menuCat!))">{{ menuCat.required ? t('cat_required_off') : t('cat_required_on') }}</button>
-      <button @click="act(() => edit(null, menuCat!.id))">＋ {{ t('new_item') }}</button>
+      <button v-if="canNew" @click="act(() => edit(null, menuCat!.id))">＋ {{ t('new_item') }}</button>
       <button @click="act(() => stepCat(menuCat!, -1))">{{ t('mx.move_up') }}</button>
       <button @click="act(() => stepCat(menuCat!, 1))">{{ t('mx.move_down') }}</button>
     </div>
 
 
+    <StoreLocalPrice v-if="lp" :item="lp" :base="base" :cur="cur" @close="lp = null" @saved="lp = null; load()" />
     <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
     <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
       :platforms="platforms" :base="base" :services="sellsServices()" :kind="kindSel === 'service' || !sellsGoods() ? 'service' : 'goods'" @saved="saved" @close="form.open = false; loadManuals()" @manage-templates="form.open = false; setTab('templates')" />
@@ -485,6 +509,11 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
 </template>
 
 <style scoped>
+.mx-hq { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.mx-nm .src { font-size: 11.5px; font-weight: 700; border-radius: 5px; padding: 0 6px; margin-inline-start: 6px; vertical-align: middle; white-space: nowrap; }
+.mx-nm .src.hq { background: #fbecc8; color: #8a5a00; } .mx-nm .src.loc { background: #e7eefb; color: #2556a8; }
+.hqp { font-size: 12px; color: var(--muted); font-weight: 400; white-space: nowrap; }
+.pill.must { background: #fbe3df; color: #b42318; }
 .mx-nm .mx-book { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: 6px; color: #8a6a12; font-size: 12px; font-weight: 600; vertical-align: middle; }
 .mx-nm .svc { font-size: 12px; color: var(--brand); border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; margin-inline-start: 6px; white-space: nowrap; font-weight: 500; }
 .mx { --pink: #fbeae3; --pink-line: #efb9a8; --card: #fffdf9; --line: #eadfce; --bg: #f7f1e7;
