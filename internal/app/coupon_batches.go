@@ -220,6 +220,14 @@ func listBatches(ctx context.Context, q Querier, where string, args ...any) ([]B
 // quota and budget atomically and keeps to its per-customer limit (platform
 // coupons: one each). It returns 0 when nothing may be given.
 func issueCoupon(ctx context.Context, tx pgx.Tx, batchID, customerID int64) (int64, error) {
+	return issueCouponAt(ctx, tx, batchID, customerID, nil, 0)
+}
+
+// issueCouponAt is issueCoupon claimed on the page of a store and brand: a
+// head office coupon (issuer hq) is given there, lasts by that store's clock
+// and keeps where it works as the head office says now: every store, or the
+// stores it names and those of its groups (docs/CHAIN_DESIGN.md §10.2).
+func issueCouponAt(ctx context.Context, tx pgx.Tx, batchID, customerID int64, at *Branch, atBrand int64) (int64, error) {
 	// one customer at a time, so two quick taps do not both pass the limit
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, customerID); err != nil {
 		return 0, err
@@ -233,6 +241,9 @@ func issueCoupon(ctx context.Context, tx pgx.Tx, batchID, customerID int64) (int
 		return 0, ErrNotFound
 	} else if err != nil {
 		return 0, err
+	}
+	if bt.Issuer == "hq" && at == nil {
+		return 0, ErrValidation("a head office coupon is claimed at one of its stores")
 	}
 	limit := 1
 	if bt.PerCustomer != nil {
@@ -270,6 +281,22 @@ func issueCoupon(ctx context.Context, tx pgx.Tx, batchID, customerID int64) (int
 		exp = expiryFor(now, b.location(), bt.ValidDays)
 	}
 	var id int64
+	if bt.Issuer == "hq" {
+		exp = expiryFor(now, at.location(), bt.ValidDays)
+		stores := []int64{}
+		if bt.Scope == "only" {
+			if err := tx.QueryRow(ctx, `SELECT `+hqBatchStoresSQL+` FROM coupon_batches b WHERE b.id=$1`, bt.ID).Scan(&stores); err != nil {
+				return 0, err
+			}
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO customer_coupons (batch_id, customer_id, issuer, kind, branch_id, brand_id, currency, name,
+			name_en, value, threshold, scope, scope_branch_ids, source, expires_at, merchant_id, hq_group_ids, main_brand,
+			chain_brand_ids, hq_funded)
+			VALUES ($1,$2,'hq',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+			bt.ID, customerID, bt.Kind, at.ID, atBrand, bt.Currency, bt.Name, bt.NameEn, bt.Value, bt.Threshold, bt.Scope, stores,
+			bt.Source, exp, bt.MerchantID, bt.HQGroupIDs, bt.MainBrand, bt.ChainBrandIDs, bt.HQFunded).Scan(&id)
+		return id, err
+	}
 	err = tx.QueryRow(ctx, `INSERT INTO customer_coupons (batch_id, customer_id, issuer, kind, branch_id, currency, name,
 		name_en, value, threshold, scope, scope_branch_ids, source, expires_at, country_code, country, province)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
@@ -352,7 +379,7 @@ func (a *App) StoreBatchBrand(ctx context.Context, branchID, id int64) (int64, e
 	err := a.DB.QueryRow(ctx, `SELECT brand_id FROM coupon_batches WHERE id=$1 AND branch_id=$2 AND source IN ('claim', 'group')`,
 		id, branchID).Scan(&brand)
 	if isNoRows(err) {
-		return 0, ErrNotFound
+		return 0, storeHQBatch(ctx, a.DB, branchID, id)
 	}
 	if brand == nil {
 		return 0, err
@@ -389,7 +416,7 @@ func (a *App) SaveStoreBatch(ctx context.Context, branchID, id int64, in CouponB
 			err := tx.QueryRow(ctx, `SELECT status, issued_count FROM coupon_batches WHERE id=$1 AND branch_id=$2
 				AND source='claim' FOR UPDATE`, id, branchID).Scan(&status, &issued)
 			if isNoRows(err) {
-				return ErrNotFound
+				return storeHQBatch(ctx, tx, branchID, id)
 			} else if err != nil {
 				return err
 			}
@@ -438,6 +465,9 @@ func setBatchStatus(ctx context.Context, tx pgx.Tx, where string, id int64, to s
 func (a *App) SetStoreBatchStatus(ctx context.Context, branchID, id int64, to string, actor Actor) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		from, err := setBatchStatus(ctx, tx, `branch_id=$2 AND source IN ('claim', 'group')`, id, to, branchID)
+		if err == ErrNotFound {
+			return storeHQBatch(ctx, tx, branchID, id)
+		}
 		if err != nil || from == to {
 			return err
 		}
@@ -463,10 +493,13 @@ type ClaimableCoupon struct {
 	// Claimed says the customer reached their limit; Gone that none are left.
 	Claimed bool `json:"claimed"`
 	Gone    bool `json:"gone"`
+	// Chain: a head office coupon, and where it works (docs/CHAIN_DESIGN.md §10.2).
+	Chain *CouponChain `json:"chain,omitempty"`
 }
 
-// StoreCoupons lists what a store's page offers to claim. customerID 0 is
-// someone not logged in.
+// StoreCoupons lists what a store's page offers to claim: the brand's own
+// and the head office's for this store and brand. customerID 0 is someone
+// not logged in.
 func (a *App) StoreCoupons(ctx context.Context, slug string, customerID int64) ([]ClaimableCoupon, error) {
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
@@ -476,27 +509,48 @@ func (a *App) StoreCoupons(ctx context.Context, slug string, customerID int64) (
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT id, kind, name, name_en, value, threshold, valid_days,
-			(SELECT count(*) FROM customer_coupons c WHERE c.batch_id = b.id AND c.customer_id = $2) >= COALESCE(per_customer, 1),
-			total_quota IS NOT NULL AND issued_count >= total_quota
-		FROM coupon_batches b WHERE branch_id=$1 AND brand_id=$3 AND source='claim' AND status='active'
-		ORDER BY value DESC, id`, b.ID, customerID, br.ID)
+	out := []ClaimableCoupon{}
+	var hq []CustomerCoupon // the head office's, to say where they work
+	err = rowsEach(ctx, a.DB, `SELECT b.id, b.kind, b.name, b.name_en, b.value, b.threshold, b.valid_days,
+			(SELECT count(*) FROM customer_coupons c WHERE c.batch_id = b.id AND c.customer_id = $2) >= COALESCE(b.per_customer, 1),
+			b.total_quota IS NOT NULL AND b.issued_count >= b.total_quota,
+			b.issuer, b.merchant_id, b.scope, CASE WHEN b.issuer = 'hq' AND b.scope = 'only' THEN `+hqBatchStoresSQL+` ELSE '{}' END,
+			b.hq_group_ids, b.main_brand, b.chain_brand_ids
+		FROM coupon_batches b WHERE ((b.issuer = 'store' AND b.branch_id=$1 AND b.brand_id=$3) OR `+hqBatchFor("$1", "$4", "$5::bigint")+`)
+			AND b.source='claim' AND b.status='active'
+		ORDER BY b.value DESC, b.id`, []any{b.ID, customerID, br.ID, br.IsMain, br.ChainBrandID}, func(r pgx.Rows) error {
+		var c ClaimableCoupon
+		var h CustomerCoupon
+		if err := r.Scan(&c.ID, &c.Kind, &c.Name, &c.NameEn, &c.Value, &c.Threshold, &c.ValidDays, &c.Claimed, &c.Gone,
+			&h.Issuer, &h.merchantID, &h.scope, &h.scopeBranchIDs, &h.hqGroupIDs, &h.mainBrand, &h.chainBrandIDs); err != nil {
+			return err
+		}
+		h.ID = c.ID
+		if h.Issuer == "hq" {
+			hq = append(hq, h)
+		}
+		out = append(out, c)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []ClaimableCoupon{}
-	for rows.Next() {
-		var c ClaimableCoupon
-		if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.NameEn, &c.Value, &c.Threshold, &c.ValidDays, &c.Claimed, &c.Gone); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
+	if err := fillChains(ctx, a.DB, hq); err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	for _, h := range hq {
+		for i := range out {
+			if out[i].ID == h.ID {
+				out[i].Chain = h.Chain
+			}
+		}
+	}
+	return out, nil
 }
 
-// ClaimCoupon gives the customer one coupon of a store's batch.
+// ClaimCoupon gives the customer one coupon of a batch the store's page
+// offers: the brand's own, or the head office's for this store and brand,
+// given here (issueCouponAt).
 func (a *App) ClaimCoupon(ctx context.Context, slug string, batchID, customerID int64) (*CustomerCoupon, error) {
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
@@ -509,14 +563,15 @@ func (a *App) ClaimCoupon(ctx context.Context, slug string, batchID, customerID 
 	var id int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM coupon_batches WHERE id=$1 AND branch_id=$2 AND brand_id=$3 AND source='claim')`,
-			batchID, b.ID, br.ID).Scan(&ok); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM coupon_batches b WHERE b.id=$1 AND b.source='claim'
+			AND ((b.issuer = 'store' AND b.branch_id=$2 AND b.brand_id=$3) OR `+hqBatchFor("$2", "$4", "$5::bigint")+`))`,
+			batchID, b.ID, br.ID, br.IsMain, br.ChainBrandID).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
 			return ErrNotFound
 		}
-		id, err = issueCoupon(ctx, tx, batchID, customerID)
+		id, err = issueCouponAt(ctx, tx, batchID, customerID, b, br.ID)
 		if err != nil {
 			return err
 		}

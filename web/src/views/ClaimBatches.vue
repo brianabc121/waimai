@@ -12,10 +12,15 @@ import { kindsOf, kindsValue } from '../orderKind'
 import type { CardRef } from '../cards'
 import SendTo from './chat/SendTo.vue'
 import type { CouponBatch, CouponKind } from '../types'
+import type { HQStoreCoupon } from '../hqCoupons'
+import '../hqCoupons'
+import '../hqPromos'
 
 const props = defineProps<{ currency: string; brand?: number }>()
 const bid = session.branchId!
 const list = ref<CouponBatch[]>([])
+// the head office's coupons for this store, read only (docs/CHAIN_DESIGN.md §10.2)
+const hq = ref<HQStoreCoupon[]>([])
 const error = ref(''), busy = ref(false), editing = ref(false)
 const blank = () => ({ id: 0, name: '', kind: 'store_threshold' as CouponKind, value: 15 as number | string, threshold: 100 as number | string,
   valid_days: 7 as number | string, total_quota: 100 as number | string, per_customer: 1 as number | string, kinds: kindChoices.value[0] })
@@ -33,9 +38,10 @@ const sendRefs = ref<CardRef[] | null>(null)
 
 async function load() {
   try {
-    const all = (await get<{ batches: CouponBatch[] }>(`/merchant/branches/${bid}/coupons/batches`)).batches
+    const r = await get<{ batches: CouponBatch[]; hq?: HQStoreCoupon[] }>(`/merchant/branches/${bid}/coupons/batches`)
     // one brand's batches (docs/MULTI_BRAND_DESIGN.md §10)
-    list.value = props.brand ? all.filter(b => !b.brand_id || b.brand_id === props.brand) : all
+    list.value = props.brand ? r.batches.filter(b => !b.brand_id || b.brand_id === props.brand) : r.batches
+    hq.value = r.hq ?? []
   } catch (e) { error.value = (e as Error).message }
 }
 watch(() => props.brand, load)
@@ -104,6 +110,17 @@ const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshol
         <button class="btn small danger" @click="status(b, 'ended')">{{ t('cb.end') }}</button>
       </div>
     </div>
+    <template v-if="hq.length">
+      <div class="cb-hq-h" data-testid="claim-hq"><b>{{ t('ls.hc.store_title') }}</b> <span class="muted small">{{ t('ls.hc.store_hint') }}</span></div>
+      <div v-for="b in hq" :key="'hq' + b.id" class="cb-row" :class="b.status" data-testid="claim-hq-row">
+        <div class="grow"><b>{{ b.name || couponTitle(b, b.currency) }}</b><span class="tag cb-hq" data-testid="claim-hq-tag">{{ t('ls.hp.store_tag') }}</span>
+          <span class="tag" :class="b.hq_funded ? 'cb-hqpay' : 'cb-storepay'">{{ b.hq_funded ? t('ls.hp.f.hq') : t('ls.hp.f.store') }}</span>
+          <div class="small muted">{{ couponTitle(b, b.currency) }} · {{ t('cb.days_n', { n: b.valid_days }) }} ·
+            {{ b.total_quota ? t('cb.left', { n: b.total_quota - b.issued_count, of: b.total_quota }) : t('cb.no_quota') }}</div>
+          <div class="small">{{ t('ls.hc.here', { claimed: b.here.claimed, used: b.here.used, spent: money(b.here.spent, b.currency) }) }}</div></div>
+        <span class="tag" :class="{ ok: b.status === 'active' }">{{ t('cb.st.' + b.status) }}</span>
+      </div>
+    </template>
     <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
   </div>
 </template>
@@ -114,4 +131,7 @@ const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshol
 .cb-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
 .cb-row.ended { opacity: .6; } .cb-group { margin-inline-start: 6px; background: #fbe7b3; color: #8a3b12; } .cb-row .grow { flex: 1 1 220px; min-width: 0; }
 .acts { display: flex; gap: 6px; }
+.cb-hq-h { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.cb-hq { margin-inline-start: 6px; background: #fbe7b3; color: #8a3b12; }
+.cb-hqpay { margin-inline-start: 4px; background: #fbf0d6; color: #8a5a00; } .cb-storepay { margin-inline-start: 4px; background: #e8f0fb; color: #2556a8; }
 </style>

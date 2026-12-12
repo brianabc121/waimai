@@ -5,7 +5,7 @@ import { storePath } from '../site'
 import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
-import { couponName, couponStub } from '../coupons'
+import { chainPlace, couponName, couponStub } from '../coupons'
 import { money, t } from '../i18n'
 import { loadCustomer, loginRoute } from '../customer'
 import { copyCard } from '../cardClip'
@@ -46,7 +46,7 @@ async function claim(c: ClaimableCoupon) {
         <button type="button" class="cc" :aria-label="t('cc.copy')" :title="t('cc.copy')" data-testid="claim-copy-card" @click="copy(c)">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg></button>
         <span class="amt"><b>{{ couponStub(c, currency)[0] }}</b><small>{{ couponStub(c, currency)[1] }}</small></span>
-        <span class="nm">{{ couponName(c) }}</span>
+        <span class="nm"><span>{{ couponName(c) }}</span><em v-if="c.chain" class="chain" :title="t('cp.chain_usable', { place: chainPlace(c) })" data-testid="claim-chain">{{ t('cp.chain_usable', { place: chainPlace(c) }) }}</em></span>
         <button type="button" :disabled="c.claimed || c.gone || busy === c.id" data-testid="claim-btn" @click="claim(c)">
           {{ c.claimed ? t('cb.claimed') : c.gone ? t('cb.gone') : t('cb.claim') }}</button>
       </div>
@@ -65,6 +65,9 @@ async function claim(c: ClaimableCoupon) {
 .scp-c button { border: 0; border-radius: 6px; background: #b8392a; color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
 .scp-c.done { opacity: .65; } .scp-c button:disabled { background: #c9b8a8; cursor: default; }
 .scp-note { color: #18794e; margin-top: 4px; }
+.scp-c .nm { display: flex; flex-direction: column; }
+.scp-c .nm > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scp-c .nm .chain { font-style: normal; font-size: 10.5px; color: #8a5a00; }
 .scp-list { padding-top: 6px; }
 .scp-c .cc { position: absolute; top: -6px; inset-inline-end: -4px; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid #b8392a; background: #fff; color: #b8392a; display: grid; place-items: center; }
 .scp-c.done .cc { opacity: 1; }

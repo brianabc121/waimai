@@ -151,6 +151,27 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if hqNotStore > 0 || hqOwn > 0 {
 		fail("LS4 %d discounts the head office pays for are not the store's, %d are the store's own", hqNotStore, hqOwn)
 	}
+	// LS3 a head office coupon works at the order's store: a store of its
+	// merchant, in its currency, one of the stores it was for when claimed,
+	// and the order's brand is one it is for (docs/CHAIN_DESIGN.md §10.2);
+	// who pays is the coupon's (LS4).
+	var hqElsewhere, hqPayer int
+	if err := a.DB.QueryRow(ctx, `SELECT
+		count(*) FILTER (WHERE NOT (c.currency = o.currency AND `+hqCouponAt("c", "o.branch_id")+`
+			AND ((c.main_brand AND COALESCE(ob.is_main, o.brand_id IS NULL)) OR COALESCE(ob.chain_brand_id = ANY(c.chain_brand_ids), false)))),
+		count(*) FILTER (WHERE d.hq_funded <> c.hq_funded)
+		FROM order_discounts d JOIN orders o ON o.id = d.order_id
+		JOIN customer_coupons c ON c.id = d.coupon_id AND c.issuer = 'hq'
+		LEFT JOIN brands ob ON ob.id = o.brand_id
+		WHERE d.order_id = $1`, orderID).Scan(&hqElsewhere, &hqPayer); err != nil {
+		return nil, err
+	}
+	if hqElsewhere > 0 {
+		fail("LS3 %d head office coupons that do not work at the order's store or brand", hqElsewhere)
+	}
+	if hqPayer > 0 {
+		fail("LS4 %d head office coupons whose payer is not the coupon's", hqPayer)
+	}
 	// D14 a platform order was taken by a shop its brand has on the platform,
 	// and its commission is that platform's (the rate on the row is the
 	// brand's shop's when placed, docs/MULTI_BRAND_DESIGN.md §11.2).

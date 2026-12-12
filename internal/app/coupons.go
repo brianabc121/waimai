@@ -75,9 +75,36 @@ type CustomerCoupon struct {
 	// OrderKinds are the orders it is for: goods, service or both
 	// (docs/ORDER_KIND_DESIGN.md K3), as its batch said when it was given.
 	OrderKinds []string `json:"order_kinds"`
+	// Chain says where a head office coupon works (issuer hq): its store
+	// is the one where it was claimed.
+	Chain *CouponChain `json:"chain,omitempty"`
 
 	scope          string
 	scopeBranchIDs []int64
+	// a head office coupon's merchant, brands, groups and who pays (LS3, LS4)
+	merchantID    *int64
+	mainBrand     bool
+	chainBrandIDs []int64
+	hqGroupIDs    []int64
+	hqFunded      bool
+	// notHere: a head office coupon of the store's merchant that does not
+	// work at this store or brand (shown, not usable)
+	notHere bool
+}
+
+// CouponChain is where a head office coupon works, in words: "一品湘全部门店"
+// or "马尼拉区 4 家店" (docs/CHAIN_DESIGN.md §10.2).
+type CouponChain struct {
+	// Name is the merchant's.
+	Name string `json:"name"`
+	// All: every store of it; else Stores stores, those of Groups (and some
+	// more) when it was claimed.
+	All    bool     `json:"all"`
+	Groups []string `json:"groups"`
+	Stores int      `json:"stores"`
+	// Brands: the head office brands whose outlets it is for, when it is
+	// not for the stores' main brands.
+	Brands []string `json:"brands"`
 }
 
 // CouponChoice is a coupon as the checkout offers it: whether it can be used
@@ -85,7 +112,8 @@ type CustomerCoupon struct {
 type CouponChoice struct {
 	CustomerCoupon
 	Usable bool `json:"usable"`
-	// Reason is "" when usable, else below_threshold, delivery_only or no_saving.
+	// Reason is "" when usable, else not_here (a head office coupon for
+	// other stores or brands), below_threshold, delivery_only or no_saving.
 	Reason string `json:"reason"`
 	// Short is how much more food is needed when below the threshold.
 	Short    int64 `json:"short"`
@@ -101,6 +129,8 @@ type AppliedCoupon struct {
 	NameEn   string `json:"name_en"`
 	Amount   int64  `json:"amount"`
 	FundedBy string `json:"funded_by"`
+	// HQFunded: a head office coupon the head office pays for (LS4).
+	HQFunded bool `json:"hq_funded,omitempty"`
 }
 
 // OrderDiscount is one thing taken off an order: the promotion or a coupon.
@@ -124,7 +154,8 @@ const couponCols = `c.id, c.kind, c.issuer, c.branch_id, c.brand_id, COALESCE(br
 	COALESCE(br.name_en, b.name_en, ''),
 	c.currency, c.name, c.name_en, c.value, c.threshold, c.source, c.issued_at, c.expires_at,
 	CASE WHEN c.status = 'used' THEN 'used' WHEN c.status = 'void' OR c.expires_at <= now() THEN 'expired' ELSE 'available' END,
-	c.order_id, c.used_at, c.country, c.country_code, c.province, c.scope, c.scope_branch_ids, c.order_kinds`
+	c.order_id, c.used_at, c.country, c.country_code, c.province, c.scope, c.scope_branch_ids, c.order_kinds,
+	c.merchant_id, c.main_brand, c.chain_brand_ids, c.hq_group_ids, c.hq_funded`
 
 func queryCoupons(ctx context.Context, q Querier, where string, args ...any) ([]CustomerCoupon, error) {
 	rows, err := q.Query(ctx, `SELECT `+couponCols+` FROM customer_coupons c LEFT JOIN branches b ON b.id = c.branch_id
@@ -139,18 +170,85 @@ func queryCoupons(ctx context.Context, q Querier, where string, args ...any) ([]
 		var c CustomerCoupon
 		if err := rows.Scan(&c.ID, &c.Kind, &c.Issuer, &c.BranchID, &c.BrandID, &c.StoreSlug, &c.StoreName, &c.StoreNameEn,
 			&c.Currency, &c.Name, &c.NameEn, &c.Value, &c.Threshold, &c.Source, &c.IssuedAt, &c.ExpiresAt, &c.Status,
-			&c.OrderID, &c.UsedAt, &c.Country, &c.CountryCode, &c.Province, &c.scope, &c.scopeBranchIDs, &c.OrderKinds); err != nil {
+			&c.OrderID, &c.UsedAt, &c.Country, &c.CountryCode, &c.Province, &c.scope, &c.scopeBranchIDs, &c.OrderKinds,
+			&c.merchantID, &c.mainBrand, &c.chainBrandIDs, &c.hqGroupIDs, &c.hqFunded); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, fillChains(ctx, q, out)
 }
 
-// worksAt says whether a platform coupon covers the store.
+// fillChains says in words where each head office coupon works: its
+// merchant's name, and the groups and brands it is for.
+func fillChains(ctx context.Context, q Querier, cs []CustomerCoupon) error {
+	var ms, gs, bs []int64
+	for _, c := range cs {
+		if c.Issuer == "hq" && c.merchantID != nil {
+			ms = append(ms, *c.merchantID)
+			gs = append(gs, c.hqGroupIDs...)
+			bs = append(bs, c.chainBrandIDs...)
+		}
+	}
+	if len(ms) == 0 {
+		return nil
+	}
+	merchants, groups, brands := map[int64]string{}, map[int64]string{}, map[int64]string{}
+	if err := rowsEach(ctx, q, `SELECT 'm', id, name FROM merchants WHERE id = ANY($1)
+		UNION ALL SELECT 'g', id, name FROM store_groups WHERE id = ANY($2)
+		UNION ALL SELECT 'b', id, name FROM chain_brands WHERE id = ANY($3)`, []any{uniqueIDs(ms), uniqueIDs(gs), uniqueIDs(bs)},
+		func(r pgx.Rows) error {
+			var k, name string
+			var id int64
+			if err := r.Scan(&k, &id, &name); err != nil {
+				return err
+			}
+			map[string]map[int64]string{"m": merchants, "g": groups, "b": brands}[k][id] = name
+			return nil
+		}); err != nil {
+		return err
+	}
+	for i := range cs {
+		c := &cs[i]
+		if c.Issuer != "hq" || c.merchantID == nil {
+			continue
+		}
+		ch := &CouponChain{Name: merchants[*c.merchantID], All: c.scope == "all", Groups: []string{}, Brands: []string{}}
+		if !ch.All {
+			ch.Stores = len(c.scopeBranchIDs)
+			for _, g := range c.hqGroupIDs {
+				if n, ok := groups[g]; ok {
+					ch.Groups = append(ch.Groups, n)
+				}
+			}
+		}
+		if !c.mainBrand {
+			for _, b := range c.chainBrandIDs {
+				if n, ok := brands[b]; ok {
+					ch.Brands = append(ch.Brands, n)
+				}
+			}
+		}
+		c.Chain = ch
+	}
+	return nil
+}
+
+// worksAt says whether a store's, the platform's or the head office's
+// coupon covers the store. A head office coupon works at the stores of its
+// merchant, of its currency, it was for when claimed (LS3); fitsBrand says
+// whether it is for the brand too.
 func (c *CustomerCoupon) worksAt(b *Branch) bool {
 	if c.Issuer == "store" {
 		return c.BranchID != nil && *c.BranchID == b.ID
+	}
+	if c.Issuer == "hq" {
+		return c.merchantID != nil && *c.merchantID == b.MerchantID && c.Currency == b.Currency &&
+			(c.scope == "all" || slices.Contains(c.scopeBranchIDs, b.ID))
 	}
 	if c.Currency != b.Currency {
 		return false
@@ -174,24 +272,51 @@ func (c *CustomerCoupon) worksAt(b *Branch) bool {
 	return true
 }
 
+// fitsBrand says whether a head office coupon is for a store's brand: the
+// store's main brand, or an outlet of one of its head office brands. Every
+// other coupon is checked by its store (worksAt, D13).
+func (c *CustomerCoupon) fitsBrand(isMain bool, chainBrand *int64) bool {
+	if c.Issuer != "hq" {
+		return true
+	}
+	return c.mainBrand && isMain || chainBrand != nil && slices.Contains(c.chainBrandIDs, *chainBrand)
+}
+
 // walletFor lists the customer's unused, unexpired coupons that work at the
 // store. On the store's own page only the store's coupons do: platform
 // coupons are for the mall (docs/ORDER_TYPES_DESIGN.md §9.4).
 //
 // A store coupon works only at the brand that gave it
-// (docs/MULTI_BRAND_DESIGN.md §10); platform coupons at every brand.
+// (docs/MULTI_BRAND_DESIGN.md §10); platform coupons at every brand. A head
+// office coupon works at the stores and brands it is for, on the mall and
+// on the store's own page alike (docs/CHAIN_DESIGN.md §10.2); one of the
+// store's merchant that is for other stores or brands is listed too, marked
+// notHere, so the checkout can say why it cannot be used.
 func walletFor(ctx context.Context, q Querier, phone string, b *Branch, brandID int64, ownSite bool) ([]CustomerCoupon, error) {
 	if phone == "" {
 		return nil, nil
 	}
 	cs, err := queryCoupons(ctx, q, `c.customer_id = (SELECT id FROM customers WHERE phone=$1) AND c.status='unused'
-		AND c.expires_at > now() AND ((c.branch_id = $2 AND c.brand_id = $4) OR (c.issuer = 'platform' AND c.currency = $3))
-		ORDER BY c.expires_at, c.id`, phone, b.ID, b.Currency, brandID)
+		AND c.expires_at > now() AND ((c.issuer = 'store' AND c.branch_id = $2 AND c.brand_id = $4)
+			OR (c.issuer = 'platform' AND c.currency = $3) OR (c.issuer = 'hq' AND c.merchant_id = $5 AND c.currency = $3))
+		ORDER BY c.expires_at, c.id`, phone, b.ID, b.Currency, brandID, b.MerchantID)
 	if err != nil {
 		return nil, err
 	}
+	isMain, chainBrand := true, (*int64)(nil)
+	if brandID != 0 {
+		if err := q.QueryRow(ctx, `SELECT is_main, chain_brand_id FROM brands WHERE id=$1`, brandID).Scan(&isMain, &chainBrand); err != nil &&
+			!isNoRows(err) {
+			return nil, err
+		}
+	}
 	out := cs[:0]
 	for _, c := range cs {
+		if c.Issuer == "hq" {
+			c.notHere = !c.worksAt(b) || !c.fitsBrand(isMain, chainBrand)
+			out = append(out, c)
+			continue
+		}
 		if c.worksAt(b) && !(ownSite && (c.Issuer == "platform" || fundedBy(c.Kind) == "platform")) {
 			out = append(out, c)
 		}
@@ -252,6 +377,8 @@ func pickCoupons(wallet []CustomerCoupon, want []int64, auto bool, service strin
 			}
 			ch := CouponChoice{CustomerCoupon: c}
 			switch {
+			case c.notHere:
+				ch.Reason = "not_here"
 			case kind == CouponStoreDelivery && service != "delivery" && service != promoParcelHome:
 				ch.Reason = "delivery_only"
 			case subtotal < c.Threshold:
@@ -308,7 +435,7 @@ func pickCoupons(wallet []CustomerCoupon, want []int64, auto bool, service strin
 			}
 			if kind != CouponPlatformFree {
 				res.applied = append(res.applied, AppliedCoupon{ID: ch.ID, Kind: kind, Name: ch.Name, NameEn: ch.NameEn,
-					Amount: ch.Saves, FundedBy: "store"})
+					Amount: ch.Saves, FundedBy: "store", HQFunded: ch.hqFunded})
 			}
 		}
 		res.choices = append(res.choices, group...)
@@ -317,6 +444,24 @@ func pickCoupons(wallet []CustomerCoupon, want []int64, auto bool, service strin
 		}
 	}
 	return res, nil
+}
+
+// used is what the pick takes off, as an order records it: the store's
+// coupons (a head office coupon with who pays for it, LS4), then the
+// platform's.
+func (p *couponPick) used() []orderCoupon {
+	out := []orderCoupon{}
+	for _, c := range p.applied {
+		id := c.ID
+		out = append(out, orderCoupon{CouponID: &id, Kind: c.Kind, FundedBy: c.FundedBy, Name: c.Name, NameEn: c.NameEn,
+			Amount: c.Amount, HQFunded: c.HQFunded})
+	}
+	if pl := p.platform; pl != nil {
+		id := pl.ID
+		out = append(out, orderCoupon{CouponID: &id, Kind: pl.Kind, FundedBy: "platform", Name: pl.Name, NameEn: pl.NameEn,
+			Amount: pl.Value})
+	}
+	return out
 }
 
 // applyCoupons prices the cart with its promotion and coupons: the store's
@@ -340,19 +485,8 @@ func applyCoupons(quote *Quote, wallet []CustomerCoupon, cfg TaxConfig, dish []*
 	if err != nil {
 		return err
 	}
-	used := []orderCoupon{}
-	for _, c := range pick.applied {
-		id := c.ID
-		used = append(used, orderCoupon{CouponID: &id, Kind: c.Kind, FundedBy: c.FundedBy, Name: c.Name, NameEn: c.NameEn,
-			Amount: c.Amount})
-	}
-	if p := pick.platform; p != nil {
-		id := p.ID
-		used = append(used, orderCoupon{CouponID: &id, Kind: p.Kind, FundedBy: "platform", Name: p.Name, NameEn: p.NameEn,
-			Amount: p.Value})
-	}
 	pr, err := priceMoney(moneyIn{Lines: lines, Fees: cfg, Delivery: fee, Dish: dishAdj, DishPromos: dish, Promo: promo,
-		PromoOff: promoD, Coupons: used})
+		PromoOff: promoD, Coupons: pick.used()})
 	if err != nil {
 		return err
 	}
@@ -369,7 +503,7 @@ func applyCoupons(quote *Quote, wallet []CustomerCoupon, cfg TaxConfig, dish []*
 			}
 		}
 		quote.Coupons = append(quote.Coupons, AppliedCoupon{ID: *c.CouponID, Kind: c.Kind, Name: c.Name, NameEn: c.NameEn,
-			Amount: c.Amount, FundedBy: c.FundedBy})
+			Amount: c.Amount, FundedBy: c.FundedBy, HQFunded: c.HQFunded})
 		ids = append(ids, *c.CouponID)
 	}
 	quote.CouponChoices = pick.choices
@@ -430,7 +564,7 @@ func quotePriced(q *Quote, lineIDs []int64) *priced {
 		for _, c := range q.Coupons {
 			id := c.ID
 			p.Coupons = append(p.Coupons, orderCoupon{CouponID: &id, Kind: c.Kind, FundedBy: c.FundedBy, Name: c.Name,
-				NameEn: c.NameEn, Amount: c.Amount})
+				NameEn: c.NameEn, Amount: c.Amount, HQFunded: c.HQFunded})
 		}
 	}
 	if p.Promo == nil && q.Totals.PromotionID != 0 {
@@ -594,7 +728,7 @@ func (a *App) RemindExpiringCoupons(ctx context.Context) (int, error) {
 			WHERE c.status='unused' AND c.reminded_at IS NULL AND c.expires_at > now()
 				AND c.expires_at <= now() + interval '3 days' AND c.issued_at < now() - interval '1 day'
 			RETURNING c.customer_id, c.kind, c.value, c.threshold, c.currency, c.expires_at,
-				COALESCE((SELECT name FROM branches b WHERE b.id = c.branch_id), '')`)
+				COALESCE((SELECT name FROM merchants m WHERE m.id = c.merchant_id), (SELECT name FROM branches b WHERE b.id = c.branch_id), '')`)
 		if err != nil {
 			return err
 		}

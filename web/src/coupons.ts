@@ -2,7 +2,7 @@
 // and the merchant's coupon settings (docs/COUPON_DESIGN.md).
 import { extend, intlTag, money, pick, t } from './i18n'
 import { couponText } from './offerText.ts'
-import type { CouponKind, CustomerCoupon, OrderDiscount } from './types'
+import type { CouponChain, CouponKind, CustomerCoupon, OrderDiscount } from './types'
 
 extend({
   'cp.kind.store_threshold': ['商家满减券', 'Store spend-and-save coupon'],
@@ -36,6 +36,14 @@ extend({
   'cp.gift': ['送你一张{what}', 'A coupon for you: {what}'],
   'cp.gift_sub': ['{store} · {d}前下单可用', '{store} · use it by {d}'],
   'cp.repurchase': ['复购礼券', 'Welcome-back coupon'],
+  // a head office coupon (连锁券, docs/CHAIN_DESIGN.md §10.2)
+  'cp.chain_all': ['{name}全部门店', 'every {name} store'],
+  'cp.chain_groups': ['{groups} {n} 家店', '{n} stores in {groups}'],
+  'cp.chain_n': ['{n} 家店', '{n} stores'],
+  'cp.chain_brands': ['{place}的{brands}', '{brands} at {place}'],
+  'cp.chain_usable': ['{place}可用', 'Usable at {place}'],
+  'cp.not_here': ['这张券只能在{place}用', 'Only at {place}'],
+  'cp.sep': ['、', ', '],
 })
 
 extend({
@@ -101,8 +109,19 @@ export function countryName(code: string, fallback = ''): string {
 export const regionName = (c: { country_code: string; country: string; province: string }) =>
   [countryName(c.country_code, c.country), c.province].filter(Boolean).join(' · ')
 
-// where: a store's name, or for a platform coupon the country (and province) whose stores take it
-export const whereUsable = (c: CustomerCoupon) => c.issuer !== 'platform' ? pick(c.store_name, c.store_name_en)
+// chainPlace is where a head office coupon works: "一品湘全部门店", "马尼拉区 4 家店"
+export function chainPlace(c: { chain?: CouponChain }): string {
+  const ch = c.chain
+  if (!ch) return ''
+  const place = ch.all ? t('cp.chain_all', { name: ch.name }) : ch.groups.length ? t('cp.chain_groups', { groups: ch.groups.join(t('cp.sep')), n: ch.stores })
+    : t('cp.chain_n', { n: ch.stores })
+  return ch.brands.length ? t('cp.chain_brands', { place, brands: ch.brands.join(t('cp.sep')) }) : place
+}
+
+// where: a store's name; for a head office coupon its stores ("马尼拉区 4 家店可用"); for a
+// platform coupon the country (and province) whose stores take it
+export const whereUsable = (c: CustomerCoupon) => c.issuer === 'hq' && c.chain ? t('cp.chain_usable', { place: chainPlace(c) })
+  : c.issuer !== 'platform' ? pick(c.store_name, c.store_name_en)
   : c.country_code ? t('cp.in_region', { r: regionName(c) }) : t('cp.all_stores')
 
 function day(iso: string): string {

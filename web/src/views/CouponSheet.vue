@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The checkout's coupon picker: one coupon of each kind, all used together.
 import { computed, ref } from 'vue'
-import { couponName, couponStub, kindName, validity, whereUsable } from '../coupons'
+import { chainPlace, couponName, couponStub, kindName, validity, whereUsable } from '../coupons'
 import { money, t } from '../i18n'
 import type { CouponChoice, CouponKind } from '../types'
 
@@ -21,6 +21,7 @@ const ids = computed(() => Object.values(picked.value).filter((x): x is number =
 const estimate = computed(() => props.choices.filter(c => ids.value.includes(c.id)).reduce((s, c) => s + c.saves, 0))
 function why(c: CouponChoice): string {
   switch (c.reason) {
+    case 'not_here': return t('cp.not_here', { place: chainPlace(c) })
     case 'below_threshold': return t('cp.short_by', { amt: money(c.short, props.currency) })
     case 'delivery_only': return t('cp.delivery_only')
     case 'no_saving': return t('cp.no_saving')
@@ -43,7 +44,7 @@ function why(c: CouponChoice): string {
             <span class="body">
               <b>{{ couponName(c) }}</b>
               <span v-if="!c.usable" class="why">{{ why(c) }}</span>
-              <span v-else :class="{ soon: validity(c).soon }">{{ c.kind === 'platform_free' ? whereUsable(c) + ' · ' : '' }}{{ validity(c).text }}</span>
+              <span v-else :class="{ soon: validity(c).soon }">{{ c.kind === 'platform_free' || c.issuer === 'hq' ? whereUsable(c) + ' · ' : '' }}{{ validity(c).text }}</span>
             </span>
             <i class="radio" :class="{ on: picked[c.kind] === c.id }"></i>
           </button>

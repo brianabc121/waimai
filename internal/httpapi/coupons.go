@@ -40,6 +40,10 @@ func (s *Server) listStoreBatches(c *gin.Context) {
 		return
 	}
 	list, err := s.App.ListStoreBatches(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	mine := list[:0]
 	for _, b := range list {
 		var brand []int64
@@ -50,7 +54,9 @@ func (s *Server) listStoreBatches(c *gin.Context) {
 			mine = append(mine, b)
 		}
 	}
-	reply(c, gin.H{"batches": mine}, err)
+	// the head office's, read only (docs/CHAIN_DESIGN.md §10.2)
+	hq, err := s.App.StoreHQCoupons(c, bid)
+	reply(c, gin.H{"batches": mine, "hq": hq}, err)
 }
 
 func (s *Server) saveStoreBatch(c *gin.Context) {
