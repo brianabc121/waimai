@@ -65,7 +65,9 @@ export interface Application extends ApplicationPlace {
 export interface StoreCredit { account_id: number; branch_id: number; store_name: string; slug: string; currency: string; balance: number; frozen: boolean; closed: boolean
   credit?: number; principal?: number; bonus?: number
   // what the customer's session cards at the store hold (docs/BOOKING_DESIGN.md §11), apart from the balance
-  packs?: number }
+  packs?: number
+  // the balance is a chain's shared wallet, good at all its stores (docs/CHAIN_DESIGN.md §9.2)
+  chain?: { merchant_id: number; name: string; stores: number } }
 export interface CreditEntry { id: number; at: string; kind: 'refund' | 'spend' | 'return' | 'revoke'; amount: number; balance: number; order_id: number; public_no: string; brand_name: string; refund_id: number }
 export interface WalletEntry { id: number; account: string; currency: string; amount: number; note: string; created_at: string }
 export type PlatformInfo = Record<'name' | 'about' | 'about_en' | 'support_phone' | 'support_email' | 'support_hours' | 'support_chat', string>

@@ -993,3 +993,140 @@ func TestBalanceSampleParcelTransferRefused(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// bookAccounts is every side account (not a customer's) of a book: a
+// store's id, or minus a merchant's for its shared wallet.
+func bookAccounts(t *testing.T, scope int64) map[string]int64 {
+	t.Helper()
+	return kv(t, `SELECT kind, sum(balance)::bigint FROM wallet_accounts WHERE scope_id=$1 AND customer_id IS NULL GROUP BY kind`, scope)
+}
+
+// B-S39 (W47–W49): one wallet for the chain; Makati tops up, BGC spends,
+// Ortigas pays back.
+//
+//	Makati: top-up 1,000.00 + 100.00 into the shared wallet:
+//	  principal +1,000.00, bonus +100.00; store_topup −1,000.00, store_bonus −100.00
+//	BGC: 330.00 all from stored value, in proportion (W9):
+//	  principal 330.00 × 1,000 ÷ 1,100 = 300.00, bonus 30.00; store_stored_sales +330.00
+//	  left: principal 700.00, bonus 70.00
+//	Ortigas: paid back for the customer's reasons (W14): bonus used 100.00 − 70.00 = 30.00,
+//	  paid out 700.00 − 30.00 = 670.00, kept back 30.00, void 70.00
+//	the shared wallet: −1,000 − 100 + 330 + 670 + 30 + 70 = 0; the customer holds 0
+//
+// Each journal names the store that did it; the stores' own books are untouched.
+func TestBalanceSampleChainWallet(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	w := newWalletChain(t)
+	mv, err := a.HQSetWallet(ctx, w.boss, w.chain.boss, "PHP", "chain", uniq("w"))
+	noErr(t, err)
+	if mv.Customers != 0 || mv.Moved != 0 {
+		t.Fatalf("nothing to put together: %+v", mv)
+	}
+	book := -w.mid
+	cust, phone := customer(t)
+	tp := w.topup(t, w.makati, cust, app.TopupInput{TierID: w.tiers[w.makati][100000]})
+	wantJournal(t, "B-S39 top-up at Makati", `j.topup_id = $1 AND j.kind = 'topup'`, tp.ID, w.makati, w.mid,
+		map[string]int64{"stored_principal": 100000, "stored_bonus": 10000, "store_topup": -100000, "store_bonus": -10000})
+	wantBooks(t, "B-S39 top-up", bookAccounts(t, book), map[string]int64{"store_topup": -100000, "store_bonus": -10000})
+
+	o := w.order(t, w.bgc, phone, true, "B-S39 BGC spends from the wallet topped up at Makati")
+	if o.CreditPaid != 33000 || o.StoredPrincipalPaid != 30000 || o.StoredBonusPaid != 3000 {
+		t.Fatalf("B-S39 spend: %d = principal %d + bonus %d; hand-worked 33000 = 30000 + 3000",
+			o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid)
+	}
+	wantJournal(t, "B-S39 spend at BGC", `j.order_id = $1 AND j.kind = 'stored_spend'`, o.ID, w.bgc, w.mid,
+		map[string]int64{"stored_principal": -30000, "stored_bonus": -3000, "store_stored_sales": 33000})
+	if h := held(t, cust, book); h["stored_principal"] != 70000 || h["stored_bonus"] != 7000 {
+		t.Fatalf("B-S39 left %+v, hand-worked 70000 + 7000", h)
+	}
+
+	q, err := a.StoredCashout(ctx, w.ortigas, cust, app.CashoutInput{Reason: "customer", PayType: "cash", Consent: "in_person",
+		Expect: i64(67000), IdemKey: uniq("bs39")}, w.owner[w.ortigas])
+	noErr(t, err)
+	if q.BonusUsed != 3000 || q.PaidOut != 67000 || q.Clawback != 3000 || q.Bonus != 7000 {
+		t.Fatalf("B-S39 payback %+v, hand-worked used 3000, paid 67000, kept 3000, void 7000", q)
+	}
+	var cashout int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM stored_cashouts WHERE customer_id=$1 AND branch_id=$2`, cust, w.ortigas).Scan(&cashout))
+	wantJournal(t, "B-S39 payback at Ortigas", `j.cashout_id = $1 AND j.kind = 'stored_cashout'`, cashout, w.ortigas, w.mid,
+		map[string]int64{"stored_principal": -70000, "stored_bonus": -7000, "store_cashout": 67000, "store_clawback": 3000,
+			"store_bonus_void": 7000})
+	wantBooks(t, "B-S39 the shared wallet", bookAccounts(t, book), map[string]int64{"store_topup": -100000, "store_bonus": -10000,
+		"store_stored_sales": 33000, "store_cashout": 67000, "store_clawback": 3000, "store_bonus_void": 7000})
+	for _, id := range []int64{w.makati, w.bgc, w.ortigas, book} {
+		if h := held(t, cust, id); len(h) != 0 {
+			t.Fatalf("B-S39 the customer still holds in book %d: %+v", id, h)
+		}
+	}
+	for _, id := range []int64{w.makati, w.bgc, w.ortigas} {
+		wantBooks(t, "B-S39 a store's own book", bookAccounts(t, id), map[string]int64{})
+	}
+	walletClean(t)
+}
+
+// B-S40 (W51): the wallets put together.
+//
+//	before: Makati principal 200.00, bonus 20.00, refund balance 50.00; BGC principal 100.00
+//	Makati merge_out: principal −200.00, bonus −20.00, refund balance −50.00, store_merge +270.00
+//	  merge_in (the shared wallet, done at Makati): +200.00, +20.00, +50.00, store_merge −270.00
+//	BGC merge_out: principal −100.00, store_merge +100.00
+//	  merge_in (done at BGC): principal +100.00, store_merge −100.00
+//	after: the shared wallet holds principal 300.00, bonus 20.00, refund balance 50.00 for the
+//	  customer, store_merge −370.00; Makati's book store_merge +270.00 against the refund of
+//	  −50.00 and the top-up of −200.00 − 20.00; BGC's +100.00 against −100.00: each adds up to 0
+//	asked again with the same key: nothing more is written
+func TestBalanceSampleChainMerge(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	w := newWalletChain(t)
+	cust, phone := customer(t)
+	o := w.order(t, w.makati, phone, false, "B-S40 paid in cash at Makati")
+	o = finishPickup(t, o, w.staff)
+	_, _, err := a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(o.Items[0].ID, 1), Reason: "凉了", ToCredit: true,
+		Consent: "in_person", Amount: i64(5000)}, w.staff)
+	noErr(t, err)
+	checked(t, "B-S40 50.00 kept as a balance at Makati", o.ID)
+	w.topup(t, w.makati, cust, app.TopupInput{TierID: w.tiers[w.makati][20000]})
+	w.topup(t, w.bgc, cust, app.TopupInput{Amount: 10000})
+	wantBooks(t, "B-S40 Makati before", bookAccounts(t, w.makati), map[string]int64{"store_refund": -5000, "store_topup": -20000,
+		"store_bonus": -2000})
+	wantBooks(t, "B-S40 BGC before", bookAccounts(t, w.bgc), map[string]int64{"store_topup": -10000})
+
+	key := uniq("w")
+	before := journalCount(t)
+	mv, err := a.HQSetWallet(ctx, w.boss, w.chain.boss, "PHP", "chain", key)
+	noErr(t, err)
+	if mv.Customers != 1 || mv.Moved != 37000 {
+		t.Fatalf("B-S40 moved %d for %d customers, hand-worked 37000 for the one customer (at two stores)", mv.Moved, mv.Customers)
+	}
+	out := func(id int64) string { return `j.kind = 'merge_out' AND j.branch_id = ` + itoa(id) + ` AND j.id > $1` }
+	in := func(id int64) string { return `j.kind = 'merge_in' AND j.branch_id = ` + itoa(id) + ` AND j.id > $1` }
+	wantStoreJournal(t, "B-S40 Makati merge_out", out(w.makati), before, w.makati,
+		map[string]int64{"stored_principal": -20000, "stored_bonus": -2000, "store_credit": -5000, "store_merge": 27000})
+	wantJournal(t, "B-S40 Makati merge_in", in(w.makati), before, w.makati, w.mid,
+		map[string]int64{"stored_principal": 20000, "stored_bonus": 2000, "store_credit": 5000, "store_merge": -27000})
+	wantStoreJournal(t, "B-S40 BGC merge_out", out(w.bgc), before, w.bgc,
+		map[string]int64{"stored_principal": -10000, "store_merge": 10000})
+	wantJournal(t, "B-S40 BGC merge_in", in(w.bgc), before, w.bgc, w.mid,
+		map[string]int64{"stored_principal": 10000, "store_merge": -10000})
+	if h := held(t, cust, -w.mid); h["stored_principal"] != 30000 || h["stored_bonus"] != 2000 || h["store_credit"] != 5000 || len(h) != 3 {
+		t.Fatalf("B-S40 the shared wallet holds %+v, hand-worked 30000 + 2000 + 5000", h)
+	}
+	for _, id := range []int64{w.makati, w.bgc} {
+		if h := held(t, cust, id); len(h) != 0 {
+			t.Fatalf("B-S40 store %d still holds %+v", id, h)
+		}
+	}
+	wantBooks(t, "B-S40 Makati after", bookAccounts(t, w.makati), map[string]int64{"store_refund": -5000, "store_topup": -20000,
+		"store_bonus": -2000, "store_merge": 27000})
+	wantBooks(t, "B-S40 BGC after", bookAccounts(t, w.bgc), map[string]int64{"store_topup": -10000, "store_merge": 10000})
+	wantBooks(t, "B-S40 the shared wallet", bookAccounts(t, -w.mid), map[string]int64{"store_merge": -37000})
+	if n := journalCount(t) - before; n != 4 {
+		t.Fatalf("B-S40 wrote %d journals, hand-worked 4", n)
+	}
+	again, err := a.HQSetWallet(ctx, w.boss, w.chain.boss, "PHP", "chain", key)
+	noErr(t, err)
+	if again.ID != mv.ID || journalCount(t)-before != 4 {
+		t.Fatalf("B-S40 asked again it merged again: %+v", again)
+	}
+	walletClean(t)
+}

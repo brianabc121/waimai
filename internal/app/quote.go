@@ -163,10 +163,13 @@ type Quote struct {
 	// StoreCredit is what the logged-in customer holds in their balance at
 	// this store, and Credit how much of it would pay this order
 	// (docs/REFUND_BALANCE_DESIGN.md §5.2). Neither changes the amount.
-	StoreCredit int64      `json:"store_credit"`
-	Credit      int64      `json:"credit"`
-	ExpiresAt   time.Time  `json:"expires_at"`
-	Input       QuoteInput `json:"input"`
+	StoreCredit int64 `json:"store_credit"`
+	Credit      int64 `json:"credit"`
+	// CreditChain: the balance is the chain's shared wallet, good at all its
+	// stores (CHAIN_DESIGN §9.2)
+	CreditChain *ChainWallet `json:"credit_chain,omitempty"`
+	ExpiresAt   time.Time    `json:"expires_at"`
+	Input       QuoteInput   `json:"input"`
 	// address is the saved address named by Input.AddressID, as it is now.
 	address *Address
 	// promo is the promotion applied, nil when none; pr the engine's pricing.
@@ -602,6 +605,9 @@ func (a *App) CreateQuote(ctx context.Context, slug string, in QuoteInput, phone
 		return nil, err
 	}
 	quote.Credit = min(quote.StoreCredit, quote.Totals.Total)
+	if quote.CreditChain, err = chainWalletOf(ctx, a.DB, b.ID); err != nil {
+		return nil, err
+	}
 	quote.ExpiresAt = time.Now().Add(quoteTTL).UTC().Truncate(time.Second)
 	payload, _ := json.Marshal(quote)
 	err = a.DB.QueryRow(ctx, `INSERT INTO quotes (id, branch_id, payload, total, expires_at)

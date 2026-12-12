@@ -48,7 +48,19 @@ const (
 	acctPlatformBalance = "platform_balance"
 	acctPlatformBonus   = "platform_bonus"
 	acctPlatformIssued  = "platform_issued"
+
+	// What moved between a store's book and its merchant's when the
+	// wallets were put together (chain_wallet.go).
+	acctMerge = "store_merge"
 )
+
+// bookKinds are the accounts of the refund balance and stored value: a
+// store's own, or its merchant's when the merchant's stores of the currency
+// share one wallet (chain_wallet.go). Session cards, the staff's and the
+// suppliers' accounts are always the store's.
+var bookKinds = map[string]bool{acctCredit: true, acctRefund: true, acctSales: true, acctPrincipal: true, acctBonus: true,
+	acctTopup: true, acctBonusFund: true, acctStoredSales: true, acctCashout: true, acctClawback: true, acctBonusVoid: true,
+	acctMerge: true}
 
 // customerAcct says whether an account kind belongs to a customer.
 func customerAcct(kind string) bool {
@@ -68,8 +80,27 @@ type walletAcct struct {
 // other's accounts in a different order (docs/BALANCE_REVIEW.md M4). The
 // store's accounts are locked after them, in the order store_sales,
 // store_refund, store_stored_sales (docs/BALANCE_CHECK.md §6). branchID 0
-// is the platform's.
+// is the platform's. The refund balance and stored value of a store whose
+// merchant shares one wallet in the currency are the merchant's
+// (walletBook, rule W49); the journal still names the store.
 func walletAccount(ctx context.Context, tx pgx.Tx, kind string, branchID, customerID int64, currency string) (*walletAcct, error) {
+	var merchant int64
+	if branchID != 0 && bookKinds[kind] {
+		m, chain, err := walletBook(ctx, tx, branchID, currency)
+		if err != nil {
+			return nil, err
+		}
+		if chain {
+			merchant = m
+		}
+	}
+	return bookAccount(ctx, tx, kind, branchID, merchant, customerID, currency)
+}
+
+// bookAccount is walletAccount in a book named: the merchant's when
+// merchantID is not 0 (branchID is then the store it is opened at), else
+// the store's (0: the platform's).
+func bookAccount(ctx context.Context, tx pgx.Tx, kind string, branchID, merchantID, customerID int64, currency string) (*walletAcct, error) {
 	var cust *int64
 	if customerAcct(kind) {
 		if customerID == 0 {
@@ -80,21 +111,30 @@ func walletAccount(ctx context.Context, tx pgx.Tx, kind string, branchID, custom
 			return nil, err
 		}
 	}
-	var branch *int64
-	if branchID != 0 {
+	var branch, merchant *int64
+	if merchantID != 0 {
+		merchant = &merchantID
+	} else if branchID != 0 {
 		branch = &branchID
 	}
 	// a customer's account opened at a store whose balances are frozen starts frozen (J5)
-	if _, err := tx.Exec(ctx, `INSERT INTO wallet_accounts (kind, branch_id, customer_id, currency, frozen)
-		VALUES ($1,$2,$3,$4, $3::bigint IS NOT NULL AND COALESCE((SELECT credit_frozen FROM branches WHERE id=$2), false))
-		ON CONFLICT DO NOTHING`, kind, branch, cust, currency); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO wallet_accounts (kind, branch_id, merchant_id, customer_id, currency, frozen)
+		VALUES ($1,$2,$5,$3,$4, $3::bigint IS NOT NULL AND COALESCE((SELECT credit_frozen FROM branches WHERE id=$6), false))
+		ON CONFLICT DO NOTHING`, kind, branch, cust, currency, merchant, branchID); err != nil {
 		return nil, wrap("open wallet account", err)
 	}
 	var w walletAcct
 	err := tx.QueryRow(ctx, `SELECT id, balance, frozen FROM wallet_accounts
-		WHERE kind=$1 AND COALESCE(branch_id, 0)=$2 AND COALESCE(customer_id, 0)=$3 AND currency=$4 FOR UPDATE`,
-		kind, branchID, customerID, currency).Scan(&w.ID, &w.Balance, &w.Frozen)
+		WHERE kind=$1 AND COALESCE(branch_id, 0)=$2 AND COALESCE(merchant_id, 0)=$5 AND COALESCE(customer_id, 0)=$3 AND currency=$4
+		FOR UPDATE`, kind, ptrOr(branch), customerID, currency, merchantID).Scan(&w.ID, &w.Balance, &w.Frozen)
 	return &w, err
+}
+
+func ptrOr(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }
 
 // lockCustomer queues every change to one customer's balances. NO KEY
@@ -538,12 +578,16 @@ func creditRefund(ctx context.Context, tx pgx.Tx, orderID, refundID, customerID,
 		return err
 	}
 	amt := fmtMoney(amount, o.Currency)
+	args := map[string]string{"store": storeName, "amount": amt, "no": publicNo}
+	body, bodyEn, err := walletNote(ctx, tx, o.BranchID, publicNo, args)
+	if err != nil {
+		return err
+	}
 	return tell(ctx, tx, customerID, Message{Kind: "wallet",
 		Title:   fmt.Sprintf("%s 退款 %s 已存入你在本店的余额", storeName, amt),
 		TitleEn: fmt.Sprintf("%s refunded %s into your balance at the store", storeName, amt),
-		Body:    "只能在本店使用。订单 " + publicNo, BodyEn: "It can only be spent at this store. Order " + publicNo,
-		Link: fmt.Sprintf("/me/store-credit/%d", o.BranchID), Key: "store_credit_refund",
-		Args: map[string]string{"store": storeName, "amount": amt, "no": publicNo}})
+		Body:    body, BodyEn: bodyEn,
+		Link: fmt.Sprintf("/me/store-credit/%d", o.BranchID), Key: "store_credit_refund", Args: args})
 }
 
 // creditRefundLimits holds back a refund of cash into a store balance above
@@ -597,7 +641,7 @@ func storeCreditOf(ctx context.Context, q Querier, branchID int64, phone, curren
 	}
 	var bal int64
 	err := q.QueryRow(ctx, `SELECT COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN customers c ON c.id = w.customer_id
-		WHERE w.kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND w.branch_id=$1 AND c.phone=$2
+		WHERE w.kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND `+inBook("w", "$1")+` AND c.phone=$2
 			AND w.currency=$3 AND NOT w.frozen), 0)`,
 		branchID, phone, currency).Scan(&bal)
 	return bal, err

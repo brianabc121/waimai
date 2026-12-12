@@ -1,9 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -62,6 +64,10 @@ type StoreCredit struct {
 	Frozen bool  `json:"frozen"`
 	// Closed: the store no longer takes orders (§7.3).
 	Closed bool `json:"closed"`
+	// Chain: the balance is the merchant's shared wallet, good at every
+	// store of the currency (CHAIN_DESIGN §9.2); BranchID and Slug are then
+	// its first open store's, StoreName the merchant's.
+	Chain *ChainWallet `json:"chain,omitempty"`
 }
 
 func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([]StoreCredit, error) {
@@ -79,15 +85,59 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StoreCredit, error) {
+	stores, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StoreCredit, error) {
 		var s StoreCredit
 		return s, r.Scan(&s.AccountID, &s.BranchID, &s.StoreName, &s.Slug, &s.Currency, &s.Balance, &s.Credit, &s.Principal,
 			&s.Bonus, &s.Packs, &s.Frozen, &s.Closed)
 	})
-	if out == nil {
-		out = []StoreCredit{}
+	if err != nil {
+		return nil, err
 	}
-	return out, err
+	// a merchant's shared wallet is one row, at its first open store
+	rows, err = q.Query(ctx, `SELECT min(w.id), COALESCE(rep.id, 0), m.name, COALESCE(rep.slug, ''), w.currency,
+			COALESCE(sum(w.balance), 0),
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'store_credit'), 0),
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_principal'), 0),
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_bonus'), 0), bool_or(w.frozen),
+			rep.id IS NULL OR rep.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.status = 'suspended',
+			m.id, (SELECT count(*) FROM branches x WHERE x.merchant_id = m.id AND x.currency = w.currency AND x.deleted_at IS NULL)::int
+		FROM wallet_accounts w JOIN merchants m ON m.id = w.merchant_id
+		LEFT JOIN LATERAL (SELECT x.id, x.slug, x.deleted_at FROM branches x WHERE x.merchant_id = w.merchant_id
+			AND x.currency = w.currency ORDER BY x.deleted_at IS NOT NULL, x.id LIMIT 1) rep ON true
+		WHERE w.kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND w.customer_id=$1
+		GROUP BY m.id, w.currency, rep.id, rep.slug, rep.deleted_at HAVING $2 OR sum(w.balance) <> 0`, customerID, all)
+	if err != nil {
+		return nil, err
+	}
+	chains, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StoreCredit, error) {
+		s := StoreCredit{Chain: &ChainWallet{}}
+		return s, r.Scan(&s.AccountID, &s.BranchID, &s.StoreName, &s.Slug, &s.Currency, &s.Balance, &s.Credit, &s.Principal,
+			&s.Bonus, &s.Frozen, &s.Closed, &s.Chain.MerchantID, &s.Chain.Stores)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := []StoreCredit{}
+	for i := range chains {
+		chains[i].Chain.Name = chains[i].StoreName
+		// the cards bought at the store it is shown at go with it
+		stores = slices.DeleteFunc(stores, func(s StoreCredit) bool {
+			if s.BranchID != chains[i].BranchID || s.Currency != chains[i].Currency {
+				return false
+			}
+			chains[i].Packs += s.Packs
+			chains[i].Frozen = chains[i].Frozen || s.Frozen
+			return true
+		})
+	}
+	out = append(append(out, chains...), stores...)
+	slices.SortStableFunc(out, func(x, y StoreCredit) int {
+		if x.Balance != y.Balance {
+			return cmp.Compare(y.Balance, x.Balance)
+		}
+		return cmp.Compare(x.AccountID, y.AccountID)
+	})
+	return out, nil
 }
 
 // MyStoreCredits is the customer's balances at stores, largest first.
@@ -100,7 +150,7 @@ func (a *App) MyStoreCreditEntries(ctx context.Context, customerID, branchID int
 	rows, err := a.DB.Query(ctx, `SELECT `+creditEntryCols+`
 		FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id JOIN wallet_journals j ON j.id = p.journal_id
 		LEFT JOIN orders o ON o.id = j.order_id
-		WHERE w.kind='store_credit' AND w.customer_id=$1 AND w.branch_id=$2 ORDER BY p.id DESC LIMIT 200`, customerID, branchID)
+		WHERE w.kind='store_credit' AND w.customer_id=$1 AND `+curBook("w", "$2")+` ORDER BY p.id DESC LIMIT 200`, customerID, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +197,9 @@ type BranchCredit struct {
 	Holders []CreditHolder `json:"holders"`
 	Entries []CreditEntry  `json:"entries"`
 	Alerts  []CreditAlert  `json:"alerts"`
+	// Chain: the balances are the chain's shared wallet: Owed, Customers
+	// and Holders are every store's, the entries what was done here
+	Chain *ChainWallet `json:"chain,omitempty"`
 	// Limits are the owner's (§6.4).
 	ApproveOver int64 `json:"approve_over"`
 	DailyLimit  int64 `json:"daily_limit"`
@@ -191,6 +244,10 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 		return nil, err
 	}
 	out := &BranchCredit{From: f.From, To: f.To, Holders: []CreditHolder{}, Entries: []CreditEntry{}, Alerts: []CreditAlert{}}
+	var err error
+	if out.Chain, err = chainWalletOf(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT currency, credit_approve_over, credit_daily_limit FROM branches WHERE id=$1`, branchID).
 		Scan(&out.Currency, &out.ApproveOver, &out.DailyLimit); err != nil {
 		if isNoRows(err) {
@@ -200,7 +257,7 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 	}
 	rows, err := a.DB.Query(ctx, `SELECT w.customer_id, c.phone, w.balance, w.frozen, w.created_at
 		FROM wallet_accounts w JOIN customers c ON c.id = w.customer_id
-		WHERE w.kind='store_credit' AND w.branch_id=$1 AND w.currency=$2 AND w.balance > 0 ORDER BY w.balance DESC, w.id LIMIT 500`,
+		WHERE w.kind='store_credit' AND `+inBook("w", "$1")+` AND w.currency=$2 AND w.balance > 0 ORDER BY w.balance DESC, w.id LIMIT 500`,
 		branchID, out.Currency)
 	if err != nil {
 		return nil, err
@@ -221,8 +278,8 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 		return nil, err
 	}
 	// the owed total over every holder, not only those listed
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(balance), 0), count(*) FILTER (WHERE balance > 0) FROM wallet_accounts
-		WHERE kind='store_credit' AND branch_id=$1 AND currency=$2`, branchID, out.Currency).Scan(&out.Owed, &out.Customers); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0), count(*) FILTER (WHERE w.balance > 0) FROM wallet_accounts w
+		WHERE w.kind='store_credit' AND `+inBook("w", "$1")+` AND w.currency=$2`, branchID, out.Currency).Scan(&out.Owed, &out.Customers); err != nil {
 		return nil, err
 	}
 	rows, err = a.DB.Query(ctx, `SELECT `+creditEntryCols+`, w.customer_id, c.phone,
@@ -232,7 +289,7 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
 			JOIN customers c ON c.id = w.customer_id JOIN branches b ON b.id = j.branch_id
 			LEFT JOIN orders o ON o.id = j.order_id LEFT JOIN order_refunds r ON r.id = j.refund_id
-		WHERE j.branch_id=$1 AND w.kind='store_credit'
+		WHERE j.branch_id=$1 AND w.kind='store_credit' AND j.kind NOT IN ('merge_out', 'merge_in')
 			AND (j.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
 			AND ($5 = 0 OR (j.actor_type = 'staff' AND j.actor_id = $5))
@@ -474,7 +531,7 @@ func (a *App) AdminFreezeCredit(ctx context.Context, actor AdminActor, accountID
 		// the refund balance, stored value and cards of the customer at the store go together
 		tag, err := tx.Exec(ctx, `UPDATE wallet_accounts w SET frozen=$2, frozen_note=$3, updated_at=now()
 			FROM wallet_accounts a WHERE a.id=$1 AND a.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')
-			AND w.customer_id = a.customer_id AND w.branch_id = a.branch_id
+			AND w.customer_id = a.customer_id AND w.scope_id = a.scope_id AND w.currency = a.currency
 			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')`, accountID, frozen, note)
 		if err != nil {
 			return err
@@ -505,8 +562,11 @@ func (a *App) AdminFreezeBranchCredits(ctx context.Context, actor AdminActor, br
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		if err := tx.QueryRow(ctx, `WITH u AS (UPDATE wallet_accounts SET frozen=$2, frozen_note=$3, updated_at=now()
-			WHERE branch_id=$1 AND kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal') RETURNING balance)
+		// a store's customers' balances in its merchant's shared wallet are
+		// every store's of the currency: they freeze with it (CHAIN_DESIGN §24.17)
+		if err := tx.QueryRow(ctx, `WITH u AS (UPDATE wallet_accounts w SET frozen=$2, frozen_note=$3, updated_at=now()
+			WHERE `+inBook("w", "$1")+` AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')
+				AND w.customer_id IS NOT NULL RETURNING w.balance)
 			SELECT count(*) FILTER (WHERE balance > 0) FROM u`, branchID, frozen, note).Scan(&n); err != nil {
 			return err
 		}
@@ -516,11 +576,15 @@ func (a *App) AdminFreezeBranchCredits(ctx context.Context, actor AdminActor, br
 	return n, err
 }
 
-// branchCreditOwed is what a store owes customers in balances.
+// branchCreditOwed is what a store owes customers in balances: its own, and
+// its merchant's shared wallet's when no other store of the currency is
+// open to take them (CHAIN_DESIGN §24.17).
 func branchCreditOwed(ctx context.Context, q Querier, branchID int64) (int64, error) {
 	var owed int64
-	err := q.QueryRow(ctx, `SELECT COALESCE(sum(balance), 0) FROM wallet_accounts
-		WHERE kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal') AND branch_id=$1`,
+	err := q.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0) FROM wallet_accounts w
+		WHERE w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal') AND (w.branch_id=$1
+			OR (`+inBook("w", "$1")+` AND NOT EXISTS (SELECT 1 FROM branches o JOIN branches me ON me.id = $1
+				WHERE o.merchant_id = me.merchant_id AND o.currency = me.currency AND o.id <> me.id AND o.deleted_at IS NULL)))`,
 		branchID).Scan(&owed)
 	return owed, err
 }

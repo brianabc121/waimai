@@ -15,6 +15,7 @@ import type { Storefront } from '../types'
 import MePage from './me/MePage.vue'
 import StoreCoupons from './StoreCoupons.vue'
 import './storeStrings'
+import '../hqWallet'
 import {
   bonusRate, cancelMyTopup, createTopup, myTopup, storedErr, storeStored, tierCoupon, tierLimits, type StoredOffers, type Topup,
 } from '../stored'
@@ -134,7 +135,7 @@ const ready = computed(() => !!camp.value && (chosen.value ? !chosen.value.close
         <p v-if="camp.note" class="small muted">{{ camp.note_tr || camp.note }}</p>
         <button class="btn primary go" :disabled="busy || !ready" data-testid="offers-go" @click="go">{{ t('sv.c.go') }}</button>
         <div class="rules"><b class="small">{{ t('sv.c.rules') }}</b>
-          <ol class="small muted"><li>{{ t('sv.c.rule1') }}</li><li>{{ t('sv.c.rule2') }}</li><li>{{ t('sv.c.rule3') }}</li></ol></div>
+          <ol class="small muted"><li>{{ data?.chain ? t('ls.wl.offer_rule', { chain: data.chain.name, n: data.chain.stores }) : t('sv.c.rule1') }}</li><li>{{ t('sv.c.rule2') }}</li><li>{{ t('sv.c.rule3') }}</li></ol></div>
       </div>
 
       <!-- coupons and order offers -->

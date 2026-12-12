@@ -21,6 +21,7 @@ import { cameAI, cameFrom } from '../cameFrom'
 import type { Item, Quote, Storefront } from '../types'
 import { discountLabel, kindBadge } from '../coupons'
 import './storeStrings'
+import '../hqWallet'
 
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
 const CouponSheet = defineAsyncComponent(() => import('./CouponSheet.vue'))
@@ -395,7 +396,8 @@ async function submit() {
         </div>
         <label v-if="quote?.store_credit" class="co-credit" data-testid="use-credit">
           <input v-model="useCredit" type="checkbox" />
-          <span class="grow"><b>{{ t('co.use_credit') }}</b><small>{{ t('co.credit_have', { amt: money(quote.store_credit, cur) }) }}</small></span>
+          <span class="grow"><b>{{ t('co.use_credit') }}</b><small>{{ quote.credit_chain ? t('ls.wl.co_have', { amt: money(quote.store_credit, cur), chain: quote.credit_chain.name })
+            : t('co.credit_have', { amt: money(quote.store_credit, cur) }) }}</small></span>
           <b v-if="useCredit && quote.credit" class="off">−{{ money(quote.credit, cur) }}</b>
         </label>
         <router-link v-if="upsell" class="co-upsell" :to="offersPath(slug)" data-testid="co-upsell">

@@ -519,7 +519,7 @@ func (a *App) DecideClaim(ctx context.Context, branchID, claimID int64, in Claim
 				if cust == 0 {
 					return Err(http.StatusConflict, "NO_ACCOUNT", "the customer has no account here: pay outside the system")
 				}
-				acct, err := walletAccount(ctx, tx, acctCredit, branchID, cust, currency)
+				acct, err := claimCreditAccount(ctx, tx, branchID, cust, currency)
 				if err != nil {
 					return err
 				}
@@ -622,7 +622,7 @@ func (a *App) RevokeClaim(ctx context.Context, branchID, claimID int64, in Claim
 		}
 		// the customer's balance first, then the claim (as every change
 		// to a balance queues on the customer)
-		acct, err := walletAccount(ctx, tx, acctCredit, branchID, cust, currency)
+		acct, err := claimCreditAccount(ctx, tx, branchID, cust, currency)
 		if err != nil {
 			return err
 		}
@@ -806,4 +806,17 @@ func checkClaimSuggestions(ctx context.Context, q Querier, orderID int64) []stri
 		}
 	}
 	return bad
+}
+
+// claimCreditAccount is the customer's refund balance at a parcel store, the
+// store's own: a claim paid into it is the store's claims account's
+// (claim_credit), which a chain's shared wallet cannot take (W47; a parcel
+// store keeps the merchant's wallet one per store, WALLET_PARCEL).
+func claimCreditAccount(ctx context.Context, tx pgx.Tx, branchID, customerID int64, currency string) (*walletAcct, error) {
+	if _, chain, err := walletBook(ctx, tx, branchID, currency); err != nil {
+		return nil, err
+	} else if chain {
+		return nil, errWalletParcel
+	}
+	return walletAccount(ctx, tx, acctCredit, branchID, customerID, currency)
 }
