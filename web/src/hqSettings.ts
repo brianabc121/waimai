@@ -1,0 +1,130 @@
+// 设置下发 (docs/CHAIN_DESIGN.md §13, §24.20): the head office keeps one
+// template of store settings; each is locked (the store cannot change it),
+// suggested (written at the hand-down, the store may change it) or left to
+// the stores. Texts ([zh, en]; the other languages are in locales/), what the
+// pages read, and how a setting's value reads.
+import { extend, money, t } from './i18n'
+import { channelName } from './checkout'
+import type { PayChannel } from './types'
+
+export type SettingKey = 'tax' | 'service' | 'packaging' | 'min_order' | 'accept' | 'addon' | 'prep' | 'cook_target' | 'kitchen_slow' | 'hours' | 'pay'
+export type SettingMode = '' | 'lock' | 'suggest'
+export interface SettingValue {
+  rate_bp?: number; inclusive?: boolean; amount?: number; minutes?: number; open?: string; close?: string
+  cash?: boolean; card?: boolean; off?: number[]
+}
+export interface HQSettingRow { key: SettingKey; mode: SettingMode; value: SettingValue; stores: { value: SettingValue; branches: number[] }[] }
+export interface HQSettingStore { branch_id: number; name: string; currency: string; in: boolean }
+export interface HQSettingPublish { id: number; at: string; by: string; stores: number; changed: number; override: boolean; for_branch: number | null; for_name: string }
+export interface HQSettings {
+  currency: string; country: string; rows: HQSettingRow[]; stores: HQSettingStore[]; channels: PayChannel[]
+  publishes: HQSettingPublish[]; unpublished: boolean; can_edit: boolean
+}
+export interface HQSettingLine {
+  branch_id: number; name: string; key: SettingKey; mode: SettingMode; action: 'set' | 'same' | 'kept' | 'released' | 'skipped'
+  why: string; before: SettingValue | null; after: SettingValue | null
+}
+export interface HQSettingsPlan { currency: string; lines: HQSettingLine[]; stores: number; changed: number; kept: number; away: HQSettingStore[] }
+export interface HQSettingRecord extends HQSettingPublish { lines: HQSettingLine[] }
+export interface StoreHQSettings { locks: Partial<Record<SettingKey, SettingValue>>; suggested: Partial<Record<SettingKey, SettingValue>> }
+
+// the page's groups, in its order
+export const SETTING_GROUPS: { id: string; keys: SettingKey[] }[] = [
+  { id: 'money', keys: ['tax', 'service', 'packaging', 'min_order'] },
+  { id: 'timing', keys: ['accept', 'addon', 'prep', 'cook_target', 'kitchen_slow'] },
+  { id: 'hours', keys: ['hours'] },
+  { id: 'pay', keys: ['pay'] },
+]
+
+// how a value reads: 12%（含税）, ₱15, 20 分钟, 全天, 现金 · GCash
+export function fmtSetting(key: SettingKey, v: SettingValue | null | undefined, cur: string, channels: PayChannel[] = []): string {
+  if (!v) return '—'
+  switch (key) {
+    case 'tax': return `${(v.rate_bp ?? 0) / 100}%（${t(v.inclusive ? 'ls.st.v.incl' : 'ls.st.v.excl')}）`
+    case 'service': return `${(v.rate_bp ?? 0) / 100}%`
+    case 'packaging': case 'min_order': return money(v.amount ?? 0, cur)
+    case 'hours': return v.open === v.close ? t('ls.st.v.allday') : `${v.open}–${v.close}`
+    case 'pay': {
+      const on = [v.cash !== false ? t('ls.st.v.cash') : '', v.card !== false ? t('ls.st.v.card') : '',
+        ...channels.filter(c => !(v.off ?? []).includes(c.id)).map(c => channelName(c))].filter(Boolean)
+      return on.join(' · ') || '—'
+    }
+    default: return t('ls.st.v.min', { n: v.minutes ?? 0 })
+  }
+}
+
+extend({
+  'ls.nav.hq_settings': ['下发设置', 'Store settings'],
+  'ls.perm.hq.settings': ['下发设置（税、服务费、接单、付款方式等）', 'Store settings handed down (tax, service charge, orders, payment…)'],
+  'ls.st.title': ['下发设置', 'Store settings for every store'],
+  'ls.st.sub': ['定一份门店设置，下发到全部 {cur} 门店。每一项选“锁定”（门店改不了）、“建议”（下发时填进去，门店可以改）或“不管”（门店自己定）。保存不动门店，点“下发”才写进去。', 'One set of store settings for every {cur} store. Each is locked (the stores cannot change it), suggested (written in when handed down, the stores may change it) or left to the stores. Saving changes no store; handing down writes it in.'],
+  'ls.st.g.money': ['金额', 'Money'],
+  'ls.st.g.timing': ['接单和出餐', 'Orders and the kitchen'],
+  'ls.st.g.hours': ['营业时间', 'Opening hours'],
+  'ls.st.g.pay': ['付款方式', 'Payment'],
+  'ls.st.c.setting': ['设置', 'Setting'],
+  'ls.st.c.mode': ['怎么下发', 'Handed down as'],
+  'ls.st.c.value': ['总部定的', 'The head office\'s'],
+  'ls.st.c.now': ['各店现在', 'The stores now'],
+  'ls.st.c.store': ['门店', 'Store'],
+  'ls.st.c.before': ['原来', 'Before'],
+  'ls.st.c.after': ['下发后', 'After'],
+  'ls.st.m.none': ['不管', 'Stores\''],
+  'ls.st.m.suggest': ['建议', 'Suggest'],
+  'ls.st.m.lock': ['锁定', 'Lock'],
+  'ls.st.k.tax': ['税率', 'Tax'],
+  'ls.st.k.service': ['服务费', 'Service charge'],
+  'ls.st.k.packaging': ['包装费', 'Packaging fee'],
+  'ls.st.k.min_order': ['起送金额', 'Minimum order'],
+  'ls.st.k.accept': ['接单超时', 'Time to accept'],
+  'ls.st.k.addon': ['加单等确认', 'Add-on answer time'],
+  'ls.st.k.prep': ['备餐提前量', 'Preparation lead time'],
+  'ls.st.k.cook_target': ['出餐目标', 'Cooking target'],
+  'ls.st.k.kitchen_slow': ['商品算超时', 'An item is slow after'],
+  'ls.st.k.hours': ['营业时间', 'Opening hours'],
+  'ls.st.k.pay': ['付款方式', 'Payment methods'],
+  'ls.st.v.incl': ['含税', 'included'],
+  'ls.st.v.excl': ['另加', 'on top'],
+  'ls.st.v.min': ['{n} 分钟', '{n} min'],
+  'ls.st.v.allday': ['全天', 'All day'],
+  'ls.st.v.cash': ['现金', 'Cash'],
+  'ls.st.v.card': ['刷卡', 'Card'],
+  'ls.st.stores_n': ['{n} 家', '{n}'],
+  'ls.st.hours_hint': ['营业时间只能建议，各店可以改', 'Opening hours can only be suggested: each store may change them'],
+  'ls.st.online': ['在线付款（{country}）', 'Online ({country})'],
+  'ls.st.save': ['保存', 'Save'],
+  'ls.st.saved': ['已保存，还没下发', 'Saved, not handed down yet'],
+  'ls.st.unpublished': ['改了还没下发：门店还是上次下发的样子', 'Changed since the last hand-down: the stores still have the last one'],
+  'ls.st.preview': ['预览下发', 'Preview the hand-down'],
+  'ls.st.override': ['门店改过的建议值也改回总部的', 'Also put back suggestions the stores changed'],
+  'ls.st.pv.title': ['下发设置', 'Hand the settings down'],
+  'ls.st.pv.sum': ['{stores} 家门店改 {changed} 项；门店改过的建议保留 {kept} 项', '{changed} changes at {stores} stores; {kept} suggestions the stores changed kept'],
+  'ls.st.pv.nothing': ['没有要改的', 'Nothing changes'],
+  'ls.st.a.set': ['改', 'Changes'],
+  'ls.st.a.same': ['一样', 'Already so'],
+  'ls.st.a.kept': ['门店改过，保留', 'Changed by the store, kept'],
+  'ls.st.a.released': ['不再下发', 'No longer handed down'],
+  'ls.st.a.skipped': ['跳过', 'Skipped'],
+  'ls.st.why.licence': ['执照限定了营业时间', 'its licence limits the hours'],
+  'ls.st.away': ['币种不同，不下发：{names}', 'Another currency, not handed down: {names}'],
+  'ls.st.publish': ['下发', 'Hand down'],
+  'ls.st.done': ['已下发：{stores} 家门店改了 {changed} 项', 'Handed down: {changed} changes at {stores} stores'],
+  'ls.st.records': ['下发记录', 'Hand-downs'],
+  'ls.st.r.at': ['时间', 'When'],
+  'ls.st.r.by': ['谁', 'By'],
+  'ls.st.r.to': ['下发到', 'To'],
+  'ls.st.r.all': ['全部门店', 'Every store'],
+  'ls.st.r.new': ['新店 {name}', 'New store {name}'],
+  'ls.st.r.changed': ['改了几项', 'Changes'],
+  'ls.st.r.override': ['改回门店改过的', 'Stores\' own put back'],
+  'ls.st.r.none': ['还没下发过', 'Nothing handed down yet'],
+  'ls.st.r.view': ['查看', 'View'],
+  'ls.st.read_only': ['只有管全部门店、有“下发设置”权限的人能改', 'Only someone with “Store settings” over every store changes these'],
+  'ls.st.new_store': ['新开的门店直接拿最后一次下发的设置。', 'A store that opens gets the last hand-down.'],
+  'ls.e.HQ_SETTING': ['总部锁定了这一项，门店改不了', 'The head office locks this setting: the store cannot change it'],
+  'ls.e.HQ_SETTINGS_EMPTY': ['还没有要下发的设置', 'There is nothing to hand down yet'],
+  // the store's pages
+  'ls.st.locked': ['总部锁定', 'Head office'],
+  'ls.st.locked_hint': ['总部锁定：门店改不了，要改请找总部', 'Locked by the head office: the store cannot change it'],
+  'ls.st.suggested': ['总部建议 {v}', 'Head office suggests {v}'],
+})

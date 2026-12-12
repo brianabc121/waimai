@@ -1098,4 +1098,40 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 		cebu.Lines[0].Net != 36667 || cebu.Lines[1].Net != 29333 {
 		t.Fatalf("LS-S2 at Cebu %+v %+v, hand-worked 660.00, 366.67 / 293.33", cebu.Totals, cebu.Lines)
 	}
+
+	// LS-S4 设置下发 (fifth batch 下①, rule LS14): the head office locks tax 12% included,
+	// suggests a 5% service charge and locks a 15.00 packaging fee; a pickup of one 330.00 good:
+	//   service charge 330.00 × 5% = 16.50
+	//   tax ⌊(330.00 + 15.00 + 16.50) × 12 ÷ 112 + ½⌋ = ⌊3,873.21⌋ = 38.73, included
+	//   total 330.00 + 15.00 + 16.50 = 361.50
+	fees := func(taxBP int, incl bool, svcBP int) Input {
+		return Input{Lines: []Line{{Key: "w01", Amount: 33000}}, Fees: Fees{TaxRateBP: taxBP, TaxInclusive: incl,
+			ServiceChargeBP: svcBP, Packaging: 1500}}
+	}
+	ls4, err := Price(fees(1200, true, 500))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := ls4.Totals; x.ServiceCharge != 1650 || x.Tax != 3873 || x.Packaging != 1500 || x.Total != 36150 {
+		t.Fatalf("LS-S4 the first hand-down %+v, hand-worked 16.50 service, 38.73 tax in 361.50", x)
+	}
+	// the head office then hands tax 12% on top down; the store had changed the suggested
+	// service charge to 8%, kept:
+	//   service 330.00 × 8% = 26.40; base 330.00 + 15.00 + 26.40 = 371.40
+	//   tax 371.40 × 12% = 44.568 → 44.57; total 371.40 + 44.57 = 415.97
+	ls4b, err := Price(fees(1200, false, 800))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := ls4b.Totals; x.ServiceCharge != 2640 || x.Tax != 4457 || x.Total != 41597 {
+		t.Fatalf("LS-S4 the second hand-down %+v, hand-worked 26.40 service, 44.57 tax, 415.97", x)
+	}
+	// overridden, the 5% again: base 361.50, tax 43.38, total 404.88
+	ls4c, err := Price(fees(1200, false, 500))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := ls4c.Totals; x.ServiceCharge != 1650 || x.Tax != 4338 || x.Total != 40488 {
+		t.Fatalf("LS-S4 overridden %+v, hand-worked 16.50 service, 43.38 tax, 404.88", x)
+	}
 }

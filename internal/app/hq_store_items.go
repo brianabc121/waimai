@@ -367,5 +367,11 @@ func (a *App) CheckHQPrices(ctx context.Context) ([]string, error) {
 		return bad, err
 	}
 	more, err = a.checkBrandMenus(ctx)
-	return append(bad, more...), err
+	bad = append(bad, more...)
+	if err != nil {
+		return bad, err
+	}
+	// the settings the head office locks (LS14, hq_settings.go)
+	err = checkHQSettings(ctx, a.DB, &bad)
+	return bad, err
 }

@@ -4,7 +4,7 @@ import '../addon'
 import '../progress'
 import { computed, onMounted, reactive, ref } from 'vue'
 import '../officeStrings'
-import { get, patch, post, put } from '../api'
+import { ApiError, get, patch, post, put } from '../api'
 import { both, extend, money, pick, t, toMajor, toMinor } from '../i18n'
 import { can, currentRole, isOwner, reloadUser, session } from '../session'
 import { GOODS_MODES, SERVICE_MODES } from '../orderKind'
@@ -20,6 +20,8 @@ import WorkShiftsCard from './WorkShiftsCard.vue'
 import '../workShifts'
 import PlatformsCard from './PlatformsCard.vue'
 import StoreFactsCard from './StoreFactsCard.vue'
+import { fmtSetting } from '../hqSettings'
+import type { SettingKey, SettingValue, StoreHQSettings } from '../hqSettings'
 
 const bid = session.branchId!
 const branch = ref<Branch | null>(null)
@@ -33,6 +35,34 @@ const s = reactive({ name: '', name_en: '', address: '', phone: '', tax: 12, tax
   min_order: 0, accept_timeout_minutes: 10, addon_confirm_minutes: 5, cook_target_minutes: 15, delivery_enabled: true, pickup_enabled: true, paused: false, open_time: '00:00', close_time: '00:00', notify_sms: true, scheduling_enabled: false, prep_minutes: 30,
   kitchen_slow_minutes: 15, detour_percent: 30, detour_km: 1, notice: '', intro: '', baskets_enabled: true, contact_fields: [] as string[] })
 const st = reactive({ id: 0, name: '', name_en: '', active: true })
+
+// what the head office hands this store (docs/CHAIN_DESIGN.md §13): a
+// locked setting is shown and not changed here; a suggestion the store has
+// changed shows what the head office suggests
+const hqs = ref<StoreHQSettings | null>(null)
+const locked = (k: SettingKey) => !!hqs.value?.locks[k]
+function formVal(k: SettingKey): SettingValue {
+  switch (k) {
+    case 'tax': return { rate_bp: Math.round(s.tax * 100), inclusive: s.tax_inclusive }
+    case 'service': return { rate_bp: Math.round(s.service * 100) }
+    case 'packaging': return { amount: toMinor(s.packaging) }
+    case 'min_order': return { amount: toMinor(s.min_order) }
+    case 'accept': return { minutes: s.accept_timeout_minutes }
+    case 'addon': return { minutes: s.addon_confirm_minutes }
+    case 'prep': return { minutes: s.prep_minutes }
+    case 'cook_target': return { minutes: s.cook_target_minutes }
+    case 'kitchen_slow': return { minutes: s.kitchen_slow_minutes }
+    case 'hours': return { open: s.open_time, close: s.close_time }
+    default: return {}
+  }
+}
+function hqMark(k: SettingKey): string {
+  if (locked(k)) return t('ls.st.locked')
+  const v = hqs.value?.suggested[k]
+  if (!v || !branch.value) return ''
+  const cur = branch.value.currency
+  return fmtSetting(k, v, cur) === fmtSetting(k, formVal(k), cur) ? '' : t('ls.st.suggested', { v: fmtSetting(k, v, cur) })
+}
 
 // ---- how the store shows in the marketplace ----
 interface Listing { listed: boolean; hidden: boolean; tagline: string; category_ids: number[]
@@ -71,6 +101,7 @@ extend({
 
 async function load() {
   if (!listing.value && can('mall')) void get(`/merchant/branches/${bid}/mall`).then(setListing).catch(() => null)
+  void get<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).then(x => { hqs.value = x }).catch(() => null)
   const m = await get(`/merchant/branches/${bid}/menu`)
   const b: Branch = m.branch
   branch.value = b; zones.value = m.zones; stations.value = m.stations
@@ -87,7 +118,10 @@ onMounted(load)
 
 async function run(fn: () => Promise<unknown>) {
   error.value = ''; saved.value = false
-  try { await fn(); await load(); saved.value = true; return true } catch (e) { error.value = (e as Error).message; return false }
+  try { await fn(); await load(); saved.value = true; return true } catch (e) {
+    error.value = e instanceof ApiError && e.code === 'HQ_SETTING' ? t('ls.e.HQ_SETTING') : (e as Error).message
+    return false
+  }
 }
 
 const saveSettings = () => run(() => put(`/merchant/branches/${bid}/settings`, {
@@ -196,24 +230,24 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
         <label class="field"><span>{{ t('mtr.store_name') }}</span><input v-model="s.name" name="store_name" required /></label>
         <label class="field"><span>{{ t('address') }}</span><input v-model="s.address" /></label>
         <label class="field" data-guide="set-phone"><span>{{ t('phone') }}</span><input v-model="s.phone" name="phone" /></label>
-        <label class="field" data-guide="set-hours"><span>{{ t('open_time') }}</span><input type="time" v-model="s.open_time" required /></label>
-        <label class="field" data-guide="set-hours"><span>{{ t('close_time') }}</span><input type="time" v-model="s.close_time" required /></label>
+        <label class="field" data-guide="set-hours"><span>{{ t('open_time') }} <span v-if="hqMark('hours')" class="hq-mark" :class="{ lock: locked('hours') }" :data-hq="'hours'" :title="locked('hours') ? t('ls.st.locked_hint') : ''">{{ hqMark('hours') }}</span></span><input type="time" v-model="s.open_time" required :disabled="locked('hours')" /></label>
+        <label class="field" data-guide="set-hours"><span>{{ t('close_time') }}</span><input type="time" v-model="s.close_time" required :disabled="locked('hours')" /></label>
       </div>
       <h3>{{ t('ox.set.fees') }}</h3>
       <div class="grid2">
-        <label class="field"><span>{{ t('tax_rate') }}</span><input type="number" min="0" max="50" step="0.01" v-model.number="s.tax" /></label>
-        <label class="field"><span>{{ t('service_rate') }}</span><input type="number" min="0" max="50" step="0.01" v-model.number="s.service" /></label>
-        <label class="field"><span>{{ t('packaging_fee') }} ({{ branch.currency }})</span><input type="number" min="0" step="0.01" v-model.number="s.packaging" /></label>
-        <label class="field"><span>{{ t('min_order') }} ({{ branch.currency }})</span><input type="number" min="0" step="0.01" v-model.number="s.min_order" /></label>
-        <label class="check"><input type="checkbox" v-model="s.tax_inclusive" />{{ t('tax_inclusive') }}</label>
+        <label class="field"><span>{{ t('tax_rate') }} <span v-if="hqMark('tax')" class="hq-mark" :class="{ lock: locked('tax') }" :data-hq="'tax'" :title="locked('tax') ? t('ls.st.locked_hint') : ''">{{ hqMark('tax') }}</span></span><input type="number" min="0" max="50" step="0.01" name="tax" v-model.number="s.tax" :disabled="locked('tax')" /></label>
+        <label class="field"><span>{{ t('service_rate') }} <span v-if="hqMark('service')" class="hq-mark" :class="{ lock: locked('service') }" :data-hq="'service'" :title="locked('service') ? t('ls.st.locked_hint') : ''">{{ hqMark('service') }}</span></span><input type="number" min="0" max="50" step="0.01" name="service" v-model.number="s.service" :disabled="locked('service')" /></label>
+        <label class="field"><span>{{ t('packaging_fee') }} ({{ branch.currency }}) <span v-if="hqMark('packaging')" class="hq-mark" :class="{ lock: locked('packaging') }" :data-hq="'packaging'" :title="locked('packaging') ? t('ls.st.locked_hint') : ''">{{ hqMark('packaging') }}</span></span><input type="number" min="0" step="0.01" name="packaging" v-model.number="s.packaging" :disabled="locked('packaging')" /></label>
+        <label class="field"><span>{{ t('min_order') }} ({{ branch.currency }}) <span v-if="hqMark('min_order')" class="hq-mark" :class="{ lock: locked('min_order') }" :data-hq="'min_order'" :title="locked('min_order') ? t('ls.st.locked_hint') : ''">{{ hqMark('min_order') }}</span></span><input type="number" min="0" step="0.01" name="min_order" v-model.number="s.min_order" :disabled="locked('min_order')" /></label>
+        <label class="check"><input type="checkbox" v-model="s.tax_inclusive" :disabled="locked('tax')" />{{ t('tax_inclusive') }}</label>
       </div>
       <h3>{{ t('ox.set.timing') }}</h3>
       <div class="grid2">
-        <label class="field"><span>{{ t('accept_timeout') }}</span><input type="number" min="1" max="120" v-model.number="s.accept_timeout_minutes" /></label>
-        <label class="field"><span>{{ t('ao.set.minutes') }}</span><input type="number" min="1" max="60" data-testid="addon-minutes" v-model.number="s.addon_confirm_minutes" :title="t('ao.set.minutes_hint')" /></label>
-        <label class="field"><span>{{ t('prep_minutes') }}</span><input type="number" min="5" max="240" v-model.number="s.prep_minutes" /></label>
-        <label class="field"><span>{{ t('kp.set.target') }}</span><input type="number" min="5" max="90" name="cook_target_minutes" data-testid="cook-target" v-model.number="s.cook_target_minutes" :title="t('kp.set.target_hint')" /></label>
-        <label class="field"><span>{{ t('set.slow_minutes') }}</span><input type="number" min="1" max="120" name="kitchen_slow_minutes" v-model.number="s.kitchen_slow_minutes" /></label>
+        <label class="field"><span>{{ t('accept_timeout') }} <span v-if="hqMark('accept')" class="hq-mark" :class="{ lock: locked('accept') }" :data-hq="'accept'" :title="locked('accept') ? t('ls.st.locked_hint') : ''">{{ hqMark('accept') }}</span></span><input type="number" min="1" max="120" name="accept_timeout_minutes" v-model.number="s.accept_timeout_minutes" :disabled="locked('accept')" /></label>
+        <label class="field"><span>{{ t('ao.set.minutes') }} <span v-if="hqMark('addon')" class="hq-mark" :class="{ lock: locked('addon') }" :data-hq="'addon'" :title="locked('addon') ? t('ls.st.locked_hint') : ''">{{ hqMark('addon') }}</span></span><input type="number" min="1" max="60" data-testid="addon-minutes" v-model.number="s.addon_confirm_minutes" :title="t('ao.set.minutes_hint')" :disabled="locked('addon')" /></label>
+        <label class="field"><span>{{ t('prep_minutes') }} <span v-if="hqMark('prep')" class="hq-mark" :class="{ lock: locked('prep') }" :data-hq="'prep'" :title="locked('prep') ? t('ls.st.locked_hint') : ''">{{ hqMark('prep') }}</span></span><input type="number" min="5" max="240" name="prep_minutes" v-model.number="s.prep_minutes" :disabled="locked('prep')" /></label>
+        <label class="field"><span>{{ t('kp.set.target') }} <span v-if="hqMark('cook_target')" class="hq-mark" :class="{ lock: locked('cook_target') }" :data-hq="'cook_target'" :title="locked('cook_target') ? t('ls.st.locked_hint') : ''">{{ hqMark('cook_target') }}</span></span><input type="number" min="5" max="90" name="cook_target_minutes" data-testid="cook-target" v-model.number="s.cook_target_minutes" :title="t('kp.set.target_hint')" :disabled="locked('cook_target')" /></label>
+        <label class="field"><span>{{ t('set.slow_minutes') }} <span v-if="hqMark('kitchen_slow')" class="hq-mark" :class="{ lock: locked('kitchen_slow') }" :data-hq="'kitchen_slow'" :title="locked('kitchen_slow') ? t('ls.st.locked_hint') : ''">{{ hqMark('kitchen_slow') }}</span></span><input type="number" min="1" max="120" name="kitchen_slow_minutes" v-model.number="s.kitchen_slow_minutes" :disabled="locked('kitchen_slow')" /></label>
         <label class="field"><span>{{ t('set.detour_percent') }}</span><input type="number" min="5" max="300" name="detour_percent" v-model.number="s.detour_percent" /></label>
         <label class="field"><span>{{ t('set.detour_km') }}</span><input type="number" min="0.1" max="20" step="0.1" name="detour_km" v-model.number="s.detour_km" /></label>
       </div>
@@ -317,6 +351,9 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
 .setpage h3 { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px; color: #2f1810; }
 .setpage .ox-panel-h + h3 { border-top: 0; padding-top: 0; margin-top: 0; }
 .setpage .ox-panel h2 { font-size: 18px; color: #2f1810; }
+.hq-mark { display: inline-block; margin-inline-start: 6px; padding: 0 6px; border-radius: 6px; background: #f6ead6; color: #8a5a12; font-size: 11px; font-weight: 500; }
+.hq-mark.lock { background: #8b1e1e; color: #fff; }
+.field input:disabled { background: #f5efe6; color: #8b7b6b; cursor: not-allowed; }
 .modes-g { display: grid; gap: 4px; }
 .setmain > [id] { scroll-margin-top: 16px; }
 .setmain :deep(.card) { background: var(--card); border-color: var(--line); }
