@@ -24,6 +24,8 @@ type AdminMenu struct {
 	// Platforms are the delivery platforms the store sells on; each dish
 	// carries its hand-set prices on them (docs/ORDER_TYPES_DESIGN.md §6).
 	Platforms []BranchPlatform `json:"platforms"`
+	// HQ: the store's menu comes partly from the head office (§7.8).
+	HQ *StoreHQMenu `json:"hq,omitempty"`
 }
 
 func (a *App) AdminMenu(ctx context.Context, branchID int64) (*AdminMenu, error) {
@@ -64,7 +66,11 @@ func (a *App) AdminMenu(ctx context.Context, branchID int64) (*AdminMenu, error)
 			}
 		}
 	}
-	return &AdminMenu{Branch: b, Zones: zones, Stations: stations, Categories: cats, Platforms: platforms}, nil
+	out := &AdminMenu{Branch: b, Zones: zones, Stations: stations, Categories: cats, Platforms: platforms}
+	if out.HQ, err = storeHQMenu(ctx, a.DB, branchID, out.Categories); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func branchChanged(ctx context.Context, q Querier, branchID int64) error {
@@ -83,6 +89,17 @@ type CategoryInput struct {
 func (a *App) SaveCategory(ctx context.Context, branchID, id int64, in CategoryInput) (int64, error) {
 	if strings.TrimSpace(in.Name) == "" {
 		return 0, ErrValidation("name is required")
+	}
+	if id != 0 {
+		// a category from the head office keeps its name (§7.3)
+		var hqName *string
+		if err := a.DB.QueryRow(ctx, `SELECT CASE WHEN hq_category_id IS NOT NULL THEN name END FROM menu_categories
+			WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&hqName); err != nil && !isNoRows(err) {
+			return 0, err
+		}
+		if hqName != nil && *hqName != in.Name {
+			return 0, errHQItem(*hqName)
+		}
 	}
 	var err error
 	if id == 0 {
@@ -219,6 +236,11 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 		}
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// a good from the head office changes only at the head office; the
+		// store sets its price, on sale and sold out (docs/CHAIN_DESIGN.md §7.3)
+		if err := storeItemFree(ctx, tx, branchID, id); err != nil {
+			return err
+		}
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM menu_categories WHERE id=$1 AND branch_id=$2 AND NOT archived)`,
 			in.CategoryID, branchID).Scan(&ok); err != nil {
@@ -336,6 +358,22 @@ func (a *App) PatchItem(ctx context.Context, branchID, id int64, p ItemPatch, ac
 		}
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var hq, mustSell bool
+		var name string
+		if err := tx.QueryRow(ctx, `SELECT hq_item_id IS NOT NULL, must_sell, name FROM menu_items WHERE id=$1 AND branch_id=$2`,
+			id, branchID).Scan(&hq, &mustSell, &name); isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		// the head office's goods: the store takes them off sale unless it
+		// must sell them, never deletes them (§7.3)
+		if hq && p.Archived != nil {
+			return errHQItem(name)
+		}
+		if hq && mustSell && p.Published != nil && !*p.Published {
+			return errHQMustSell
+		}
 		tag, err := tx.Exec(ctx, `UPDATE menu_items SET
 			sold_out  = coalesce($3::bool, sold_out),
 			published = coalesce($4::bool, published),
@@ -917,6 +955,15 @@ func (a *App) ReorderMenu(ctx context.Context, branchID int64, cats []MenuOrderC
 				return bad
 			}
 			for ii, id := range c.ItemIDs {
+				// the store orders the head office's goods but keeps them in their category (§7.3)
+				var name string
+				err := tx.QueryRow(ctx, `SELECT name FROM menu_items WHERE id=$1 AND branch_id=$2 AND hq_item_id IS NOT NULL AND category_id<>$3`,
+					id, branchID, c.ID).Scan(&name)
+				if err == nil {
+					return errHQItem(name)
+				} else if !isNoRows(err) {
+					return err
+				}
 				tag, err := tx.Exec(ctx, `UPDATE menu_items SET sort=$4, category_id=$3 WHERE id=$1 AND branch_id=$2 AND NOT archived`, id, branchID, c.ID, ii)
 				if err != nil {
 					return err

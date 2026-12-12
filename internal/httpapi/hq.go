@@ -32,6 +32,25 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.GET("/hq/:mid/perms", s.withHQ(app.PermHQPerms, s.hqPerms))
 	auth.PUT("/hq/:mid/perms", s.withHQ(app.PermHQPerms, s.hqPushPerms))
 	auth.GET("/hq/:mid/finance", s.withHQ(app.PermHQFinance, s.hqFinance))
+	auth.GET("/hq/:mid/items", s.withHQ(app.PermHQItems, s.hqItems))
+	auth.POST("/hq/:mid/items", s.withHQ(app.PermHQItems, s.hqSaveItem))
+	auth.PUT("/hq/:mid/items/:id", s.withHQ(app.PermHQItems, s.hqSaveItem))
+	auth.DELETE("/hq/:mid/items/:id", s.withHQ(app.PermHQItems, s.hqArchiveItem))
+	auth.PUT("/hq/:mid/items-settings", s.withHQ(app.PermHQItems, s.hqItemsSettings))
+	auth.POST("/hq/:mid/item-categories", s.withHQ(app.PermHQItems, s.hqSaveCategory))
+	auth.PUT("/hq/:mid/item-categories/:id", s.withHQ(app.PermHQItems, s.hqSaveCategory))
+	auth.POST("/hq/:mid/price-plans", s.withHQ(app.PermHQItems, s.hqSavePlan))
+	auth.PUT("/hq/:mid/price-plans/:id", s.withHQ(app.PermHQItems, s.hqSavePlan))
+	auth.DELETE("/hq/:mid/price-plans/:id", s.withHQ(app.PermHQItems, s.hqDeletePlan))
+	auth.PUT("/hq/:mid/price-plans-order", s.withHQ(app.PermHQItems, s.hqSortPlans))
+	auth.POST("/hq/:mid/publish/preview", s.withHQ(app.PermHQItems, s.hqPublishPreview))
+	auth.POST("/hq/:mid/publish", s.withHQ(app.PermHQItems, s.hqPublish))
+	auth.GET("/hq/:mid/publishes", s.withHQ(app.PermHQItems, s.hqPublishes))
+	auth.GET("/hq/:mid/publishes/:id", s.withHQ(app.PermHQItems, s.hqPublishes))
+	// the head office's pictures are kept with its first store's
+	auth.POST("/hq/:mid/images", s.withHQ(app.PermHQItems, s.hqUploadImage))
+	auth.POST("/hq/:mid/uploads", s.withHQ(app.PermHQItems, s.hqBeginUpload))
+	auth.POST("/hq/:mid/uploads/:token/complete", s.withHQ(app.PermHQItems, s.hqCompleteUpload))
 	auth.GET("/hq/:mid/roles", s.withHQ("", s.hqRoles))
 	auth.GET("/hq/:mid/roles/candidates", s.withHQ(hqBoss, s.hqCandidates))
 	auth.POST("/hq/:mid/roles", s.withHQ(hqBoss, s.hqSaveRole))
@@ -329,4 +348,152 @@ func (s *Server) hqFinance(c *gin.Context, sc *app.HQScope) {
 	}
 	sendXLSX(c, fmt.Sprintf("hq_finance_%s_%s", from, to), xlsx.Sheet{Name: w("按店对比", "By store"), Rows: rows},
 		xlsx.Sheet{Name: w("按付款方式", "By payment"), Rows: pay})
+}
+
+// ---- the head office's goods and handing them down (docs/CHAIN_DESIGN.md §7) ----
+
+func (s *Server) hqItems(c *gin.Context, sc *app.HQScope) {
+	out, err := s.App.HQItems(c, sc)
+	reply(c, out, err)
+}
+
+// optID reads an optional id path parameter: 0 when the route has none.
+func optID(c *gin.Context, name string) (int64, bool) {
+	if c.Param(name) == "" {
+		return 0, true
+	}
+	return idParam(c, name)
+}
+
+func (s *Server) hqSaveItem(c *gin.Context, sc *app.HQScope) {
+	id, ok := optID(c, "id")
+	if !ok {
+		return
+	}
+	var in app.HQItemInput
+	if !bind(c, &in) {
+		return
+	}
+	id, err := s.App.HQSaveItem(c, sc, currentUser(c), id, in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) hqArchiveItem(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HQArchiveItem(c, sc, currentUser(c), id))
+}
+
+func (s *Server) hqItemsSettings(c *gin.Context, sc *app.HQScope) {
+	var in app.HQItemsSettingsInput
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HQSaveItemsSettings(c, sc, currentUser(c), in))
+}
+
+func (s *Server) hqSaveCategory(c *gin.Context, sc *app.HQScope) {
+	id, ok := optID(c, "id")
+	if !ok {
+		return
+	}
+	var in app.HQCategoryInput
+	if !bind(c, &in) {
+		return
+	}
+	id, err := s.App.HQSaveCategory(c, sc, currentUser(c), id, in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) hqSavePlan(c *gin.Context, sc *app.HQScope) {
+	id, ok := optID(c, "id")
+	if !ok {
+		return
+	}
+	var in app.HQPlanInput
+	if !bind(c, &in) {
+		return
+	}
+	id, err := s.App.HQSavePlan(c, sc, currentUser(c), id, in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) hqDeletePlan(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HQDeletePlan(c, sc, currentUser(c), id))
+}
+
+func (s *Server) hqSortPlans(c *gin.Context, sc *app.HQScope) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HQSortPlans(c, sc, currentUser(c), in.IDs))
+}
+
+func (s *Server) hqPublishPreview(c *gin.Context, sc *app.HQScope) {
+	var in app.HQPublishInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HQPublishPreview(c, sc, in)
+	reply(c, out, err)
+}
+
+func (s *Server) hqPublish(c *gin.Context, sc *app.HQScope) {
+	var in app.HQPublishInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HQPublish(c, sc, currentUser(c), c.GetHeader("Idempotency-Key"), in)
+	reply(c, out, err)
+}
+
+func (s *Server) hqPublishes(c *gin.Context, sc *app.HQScope) {
+	id, ok := optID(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HQPublishes(c, sc, id)
+	if err == nil && id != 0 {
+		reply(c, out[0], nil)
+		return
+	}
+	reply(c, gin.H{"publishes": out}, err)
+}
+
+func (s *Server) hqMediaStore(c *gin.Context, sc *app.HQScope) (int64, bool) {
+	bid, err := s.App.HQMediaStore(c, sc.MerchantID)
+	if err != nil {
+		fail(c, err)
+		return 0, false
+	}
+	return bid, true
+}
+
+func (s *Server) hqUploadImage(c *gin.Context, sc *app.HQScope) {
+	if bid, ok := s.hqMediaStore(c, sc); ok {
+		s.saveImage(c, bid, uploadActor(c, "staff"))
+	}
+}
+
+func (s *Server) hqBeginUpload(c *gin.Context, sc *app.HQScope) {
+	if bid, ok := s.hqMediaStore(c, sc); ok {
+		s.beginUpload(c, bid, uploadActor(c, "staff"))
+	}
+}
+
+func (s *Server) hqCompleteUpload(c *gin.Context, sc *app.HQScope) {
+	if bid, ok := s.hqMediaStore(c, sc); ok {
+		actor := uploadActor(c, "staff")
+		actor.Branch = bid
+		s.completeUpload(c, actor)
+	}
 }

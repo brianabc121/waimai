@@ -811,6 +811,10 @@ func (a *App) CreateBranch(ctx context.Context, actor AdminActor, merchantID int
 		if _, err := hqPermsToNewStore(ctx, tx, 0, merchantID, id); err != nil {
 			return err
 		}
+		// and the head office's goods for every store (§7.2)
+		if _, err := a.hqToNewStore(ctx, tx, merchantID, id, 0); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "branch.create", "branch", id, in)
 	})
 	return id, err

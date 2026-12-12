@@ -123,6 +123,15 @@ func main() {
 		}
 	}
 	fmt.Printf("%d stores with several brands checked, %d broken\n", stores, len(bad))
+	// LS1: every store's copies of head office goods (docs/PRICING_CHECK.md §2.2h)
+	hqBad, err := app.New(pool, "").CheckHQPrices(ctx)
+	if err != nil {
+		log.Fatalf("check head office goods: %v", err)
+	}
+	for _, l := range hqBad {
+		fmt.Printf("  %s\n", l)
+	}
+	fmt.Printf("head office goods at the stores checked, %d broken\n", len(hqBad))
 	// W1–W20: the balance books as a whole, every store and the platform (docs/BALANCE_CHECK.md)
 	books, err := app.New(pool, "").CheckWallet(ctx)
 	if err != nil {
@@ -132,7 +141,7 @@ func main() {
 		fmt.Printf("  %s\n", l)
 	}
 	fmt.Printf("balance books: %d problems\n", len(books))
-	if len(broken) > 0 || len(bad) > 0 || len(books) > 0 {
+	if len(broken) > 0 || len(bad) > 0 || len(hqBad) > 0 || len(books) > 0 {
 		os.Exit(1)
 	}
 }

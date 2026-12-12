@@ -58,6 +58,7 @@ type HQOpened struct {
 	Slug      string `json:"slug"`
 	Currency  string `json:"currency"`
 	Items     int    `json:"items"`
+	HQItems   int    `json:"hq_items"`
 	Templates int    `json:"templates"`
 	Tables    int    `json:"tables"`
 	People    int    `json:"people"`
@@ -312,6 +313,10 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 			}
 		}
 		if err := syncHQRoles(ctx, tx, s.MerchantID); err != nil {
+			return err
+		}
+		// the head office's goods for this store, at its groups' prices (§7.2)
+		if out.HQItems, err = a.hqToNewStore(ctx, tx, s.MerchantID, bid, s.UserID); err != nil {
 			return err
 		}
 		people := in.People
@@ -586,13 +591,14 @@ func (cp *storeCopy) copyTemplates(ctx context.Context, tx pgx.Tx, from, to int6
 // own prices there, recipes and what they take from the stock.
 func (cp *storeCopy) copyItems(ctx context.Context, tx pgx.Tx, from, to int64) (int, error) {
 	if err := copyEach(ctx, tx, cp.cats, `SELECT id FROM menu_categories WHERE branch_id=$1 AND NOT archived ORDER BY id`, []any{from},
-		`INSERT INTO menu_categories (branch_id, name, name_en, sort, archived, required)
-		SELECT $2, name, name_en, sort, archived, required FROM menu_categories WHERE id=$1 RETURNING id`, to); err != nil {
+		`INSERT INTO menu_categories (branch_id, name, name_en, sort, archived, required, hq_category_id)
+		SELECT $2, name, name_en, sort, archived, required, hq_category_id FROM menu_categories WHERE id=$1 RETURNING id`, to); err != nil {
 		return 0, err
 	}
 	catOld, catNew := idPairs(cp.cats)
 	stOld, stNew := idPairs(cp.stations)
-	if err := copyEach(ctx, tx, cp.items, `SELECT id FROM menu_items WHERE branch_id=$1 AND NOT archived
+	// the store's own goods; the head office's come from the head office (§7.2)
+	if err := copyEach(ctx, tx, cp.items, `SELECT id FROM menu_items WHERE branch_id=$1 AND NOT archived AND hq_item_id IS NULL
 			AND category_id = ANY($2) ORDER BY id`, []any{from, catOld},
 		`INSERT INTO menu_items (branch_id, category_id, name, name_en, description, image_url, price, published, sold_out,
 			needs_prep, delivery_available, pickup_available, sort, archived, station_id, photos, details, dine_in_available, code,

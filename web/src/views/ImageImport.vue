@@ -6,6 +6,7 @@
 // the platform use it with their own API base.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, blob, get, post, put, del, upload } from '../api'
+import { hqErr } from '../hqMenu'
 import { money, t } from '../i18n'
 import '../bulkImport'
 import { shrinkPicture, type ImgImport, type ImgPic, type ImgRow, type UndoResult } from '../bulkImport'
@@ -90,7 +91,7 @@ function dropped(e: DragEvent) { over.value = false; void addFiles(e.dataTransfe
 
 async function act(fn: () => Promise<unknown>) {
   error.value = ''
-  try { await fn(); take(await get<ImgImport>(path.value)) } catch (e) { error.value = (e as Error).message }
+  try { await fn(); take(await get<ImgImport>(path.value)) } catch (e) { error.value = hqErr(e) }
 }
 const retry = (g: ImgPic) => act(() => post(`${path.value}/images/${g.id}/retry`))
 const removePic = (g: ImgPic) => { if (confirm(t('bi.pic_remove_q'))) void act(() => del(`${path.value}/images/${g.id}`)) }

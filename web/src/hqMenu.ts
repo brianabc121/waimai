@@ -1,0 +1,70 @@
+// A store's side of the head office's goods (docs/CHAIN_DESIGN.md §7.3, §7.8,
+// mockup 07): the texts of the store's goods page and of the head office's
+// errors ([zh, en]; the other languages are in locales/), and what a store's
+// good keeps of the head office's.
+import { ApiError } from './api'
+import { extend, has, money, t } from './i18n'
+
+extend({
+  'ls.mi.banner': ['本店商品目录由总部管理：总部商品 {n} 件、本地商品 {m} 件。', 'HQ runs this store’s goods: {n} from HQ, {m} of the store’s own.'],
+  'ls.mi.last': ['上次下发 {at}', 'Last handed down {at}'],
+  'ls.mi.local_off': ['总部只让卖总部的商品，本店不能加本地商品。', 'HQ lets the store sell only its goods: no goods of the store’s own.'],
+  'ls.mi.src': ['来源', 'From'],
+  'ls.mi.src_all': ['来源：全部', 'From: all'],
+  'ls.mi.hq': ['总部', 'HQ'],
+  'ls.mi.local': ['本地', 'Own'],
+  'ls.mi.lock': ['名称、图片、选项由总部改', 'Name, picture and options change at HQ'],
+  'ls.mi.own_price': ['本店价', 'Store price'],
+  'ls.mi.plan': ['方案价 {p}', 'Plan price {p}'],
+  'ls.mi.rule.locked': ['不能改', 'fixed'],
+  'ls.mi.rule.range': ['±{n}%', '±{n}%'],
+  'ls.mi.rule.free': ['随便改', 'any price'],
+  'ls.mi.must': ['必卖', 'Must sell'],
+  'ls.mi.must_hint': ['总部定了每家店都卖，不能下架；售罄还能点', 'HQ has every store sell it: it stays on sale, sold out still works'],
+  'ls.mi.price_btn': ['改价', 'Price'],
+  'ls.mi.lp.title': ['改本店价', 'Store price'],
+  'ls.mi.lp.from': ['来自总部', 'From HQ'],
+  'ls.mi.lp.plan': ['方案价（总部下发的）', 'Plan price (from HQ)'],
+  'ls.mi.lp.range': ['允许范围（±{n}%）', 'Allowed (±{n}%)'],
+  'ls.mi.lp.free': ['总部让本店随便改', 'HQ lets the store set any price'],
+  'ls.mi.lp.price': ['本店卖价', 'The store sells it for'],
+  'ls.mi.lp.over': ['超出允许范围（{low} – {high}）', 'Outside what is allowed ({low} – {high})'],
+  'ls.mi.lp.note': ['总部以后改价不会覆盖本店价，下发时总部会看到“门店改过”。', 'HQ’s later prices leave the store’s own price, and HQ sees “changed by the store” when it hands goods down.'],
+  'ls.mi.lp.reset': ['恢复方案价', 'Back to the plan price'],
+  // the head office's errors, at the head office and at the stores
+  'ls.e.HQ_ITEM': ['这件商品来自总部，门店只能改价、上下架和售罄', 'This good comes from HQ: the store changes only its price, on sale and sold out'],
+  'ls.e.HQ_LOCAL_OFF': ['总部只让卖总部的商品，门店不能加本地商品', 'HQ lets the stores sell only its goods'],
+  'ls.e.HQ_MUST_SELL': ['总部定了每家店都卖这件商品，不能下架', 'HQ has every store sell this good: it stays on sale'],
+  'ls.e.HQ_PRICE_LOCKED': ['总部定了这件商品的价格门店不能改', 'HQ fixes this good’s price'],
+  'ls.e.HQ_PRICE_RANGE': ['超出总部允许的范围', 'Outside what HQ allows'],
+  'ls.e.NOTHING_TO_PUBLISH': ['门店已经是最新的，没有要下发的', 'The stores have every change already'],
+  'ls.e.PLAN_TAKEN': ['这个门店组已经有价格方案了', 'That group has a price plan already'],
+  'ls.e.CODE_TAKEN': ['这个编号已经有商品用了', 'Another good has that code'],
+  'ls.e.NOT_EMPTY': ['分类里还有商品，先把商品移走', 'The category still has goods: move them first'],
+  'ie.hq_item': ['这件商品来自总部，只能在总部改', 'This good comes from HQ: change it there'],
+  'ie.hq_local_off': ['总部只让卖总部的商品，不能新建', 'HQ lets the store sell only its goods: nothing new'],
+})
+
+// what a store's good keeps of the head office's (app.ItemHQ)
+export interface ItemHQ {
+  item_id: number; plan_price: number; local_price: number | null; price_rule: 'locked' | 'range' | 'free'; range_bp: number; must_sell: boolean
+  low: number; high: number
+}
+// the line on top of a store's goods page (app.StoreHQMenu)
+export interface StoreHQMenu { items: number; local: number; local_items: boolean; published_at: string | null }
+
+// "±10%" / "不能改" / "随便改"
+export function ruleText(rule: string, rangeBP: number): string {
+  return rule === 'range' ? t('ls.mi.rule.range', { n: rangeBP / 100 }) : t('ls.mi.rule.' + rule)
+}
+
+// the head office's error, said for people; HQ_PRICE_RANGE with its range
+export function hqErr(e: unknown, cur = 'PHP'): string {
+  if (e instanceof ApiError) {
+    if (e.code === 'HQ_PRICE_RANGE' && e.details?.low != null)
+      return t('ls.mi.lp.over', { low: money(Number(e.details.low), cur), high: money(Number(e.details.high), cur) })
+    const k = 'ls.e.' + e.code
+    if (has(k)) return t(k)
+  }
+  return (e as Error).message
+}

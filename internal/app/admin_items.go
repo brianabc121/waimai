@@ -118,8 +118,11 @@ func (a *App) AdminBulkItems(ctx context.Context, actor AdminActor, branchID int
 	}
 	n := 0
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// the head office's goods are never deleted from a store and those the
+		// stores must sell stay on sale (docs/CHAIN_DESIGN.md §7.3)
 		tag, err := tx.Exec(ctx, `UPDATE menu_items SET `+set+`, updated_at = now()
-			WHERE branch_id=$1 AND id = ANY($2) AND NOT archived`, branchID, ids)
+			WHERE branch_id=$1 AND id = ANY($2) AND NOT archived
+				AND ($3 <> 'archive' OR hq_item_id IS NULL) AND ($3 <> 'unpublish' OR NOT must_sell)`, branchID, ids, action)
 		if err != nil {
 			return err
 		}
