@@ -10,9 +10,9 @@ import SendTo from '../chat/SendTo.vue'
 import type { CardRef } from '../../cards'
 import '../../cardSends'
 import CampaignEditor from './CampaignEditor.vue'
-import { dayOf } from '../staff/time'
+import CampaignCard from './CampaignCard.vue'
 import {
-  acceptStoredTerms, bonusRate, branchTopups, revokeTopup, setCampaignStatus, storedErr, storedOverview, tierCoupon, tierLimits,
+  acceptStoredTerms, branchTopups, revokeTopup, setCampaignStatus, storedErr, storedOverview, tierCoupon,
   type StoredCampaign, type StoredOverview, type Topup,
 } from '../../stored'
 
@@ -52,9 +52,6 @@ async function revoke(x: Topup, headers?: Record<string, string>) {
   try { await revokeTopup(bid, x.id, '', headers); notice.value = t('sv.revoked'); await load() } catch (e) { error.value = storedErr(e) }
 }
 function approved(tok: string) { const x = revoking.value!; revoking.value = null; void revoke(x, { 'X-Approval': tok }) }
-const period = (c: StoredCampaign) => !c.starts_at && !c.ends_at ? t('sv.m.always')
-  : t('sv.m.period', { from: c.starts_at ? dayOf(c.starts_at, tz.value) : '…', to: c.ends_at ? dayOf(c.ends_at, tz.value) : '…' })
-const stateCls: Record<string, string> = { running: 'ok', upcoming: 'gold', ended: 'off', paused: 'off' }
 function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); void load() }
 </script>
 
@@ -65,7 +62,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
       <div><h1>{{ t('mk.campaigns') }}</h1><p class="ox-sub">{{ t('sv.m.hint') }}</p></div>
       <div class="ox-acts">
         <router-link v-if="can('promo')" class="btn" to="/merchant/promos">{{ t('promos') }} ›</router-link>
-        <button v-if="data?.enabled && data.terms_at && can('promo')" class="btn primary" data-testid="mk-new" @click="editing = null">＋ {{ t('sv.m.new') }}</button>
+        <button v-if="data?.enabled && data.terms_at && !data.hq && can('promo')" class="btn primary" data-testid="mk-new" @click="editing = null">＋ {{ t('sv.m.new') }}</button>
       </div>
     </div>
     <div v-if="error" class="banner bad" data-testid="mk-error">{{ error }}</div>
@@ -73,6 +70,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
 
     <template v-if="data">
       <div v-if="!data.enabled" class="banner warn" data-testid="mk-off">{{ t('sv.m.off') }}</div>
+      <div v-else-if="data.hq" class="ox-tip terms" data-testid="mk-hq-note"><b>{{ t('sv.m.hq_t') }}</b><p>{{ t('sv.m.hq') }}</p></div>
       <div v-else-if="!data.terms_at" class="ox-tip terms" data-testid="mk-terms">
         <b>{{ t('sv.m.terms_t') }}</b>
         <p>{{ t('sv.m.terms', { cap: m(data.cap) }) }}</p>
@@ -89,33 +87,26 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
           <small class="s">{{ t('sv.m.month_spent_s', { b: m(data.month_spent_bonus) }) }}</small></div>
       </div>
 
-      <section class="ox-panel">
-        <div class="ox-panel-h"><h2 class="grow">{{ t('sv.m.campaigns') }}</h2>
+      <!-- the stores share one wallet: the head office's offers, sold here (CHAIN_DESIGN §24.18) -->
+      <section v-if="data.hq" class="ox-panel" data-testid="mk-hq">
+        <div class="ox-panel-h"><h2 class="grow">{{ t('sv.m.hq_campaigns') }}</h2>
           <span class="small muted">{{ t('sv.m.approve_over') }}: {{ m(data.approve_over) }}</span></div>
+        <div v-if="!data.terms_at" class="ox-empty" data-testid="mk-hq-terms">{{ t('sv.m.hq_terms') }}</div>
+        <div v-else-if="!data.hq_campaigns.length" class="ox-empty">{{ t('sv.m.none') }}</div>
+        <CampaignCard v-for="c in data.hq_campaigns" :key="c.id" :campaign="c" :currency="cur" :timezone="tz" />
+      </section>
+
+      <section class="ox-panel">
+        <div class="ox-panel-h"><h2 class="grow">{{ t(data.hq ? 'sv.m.own' : 'sv.m.campaigns') }}</h2>
+          <span v-if="!data.hq" class="small muted">{{ t('sv.m.approve_over') }}: {{ m(data.approve_over) }}</span></div>
         <div v-if="!data.campaigns.length" class="ox-empty">{{ t('sv.m.none') }}</div>
-        <div v-for="c in data.campaigns" :key="c.id" class="camp" data-testid="mk-campaign">
-          <div class="camp-h">
-            <b class="nm">{{ c.name }}</b>
-            <span class="tag" :class="stateCls[c.state]" data-testid="mk-state">{{ t('sv.st.' + c.state) }}</span>
-            <span class="small muted grow">{{ period(c) }}</span>
-            <template v-if="can('promo')">
-              <button class="btn small" data-testid="mk-edit" @click="editing = c">{{ t('sv.m.edit') }}</button>
-              <button v-if="c.state !== 'ended'" class="btn small" data-testid="mk-toggle" @click="toggle(c)">{{ t(c.status === 'active' ? 'sv.m.pause' : 'sv.m.resume') }}</button>
-            </template>
-          </div>
-          <div class="tiers">
-            <div v-for="x in c.tiers" :key="x.id" class="tier" data-testid="mk-tier">
-              <span v-if="x.label" class="hot">{{ x.label }}</span>
-              <div class="pay">{{ t('sv.t.pay', { amt: '' }) }}<b>{{ m(x.pay) }}</b></div>
-              <div class="give">{{ t('sv.t.give', { amt: m(x.bonus) }) }} <small v-if="bonusRate(x)">{{ t('sv.t.rate', { pct: bonusRate(x) }) }}</small></div>
-              <div v-if="x.coupon_qty" class="cp">{{ tierCoupon(x, cur) }}</div>
-              <div v-if="tierLimits(x).length" class="lim">{{ tierLimits(x).join(' · ') }}</div>
-              <button v-if="c.state === 'running' && can('chat.reply')" type="button" class="btn small tier-send" data-testid="mk-tier-send" @click="sendRefs = [{ k: 'tier', id: x.id }]">{{ t('sd.send_to') }}</button>
-            </div>
-            <div v-if="c.custom_ok" class="tier other"><div class="pay">{{ t('sv.t.custom', { min: m(c.custom_min) }) }}</div></div>
-          </div>
-          <div class="small muted">{{ t('sv.m.stats', { n: c.count, paid: m(c.paid), given: m(c.given) }) }}</div>
-        </div>
+        <CampaignCard v-for="c in data.campaigns" :key="c.id" :campaign="c" :currency="cur" :timezone="tz" :send="!data.hq && can('chat.reply')"
+          @send="id => sendRefs = [{ k: 'tier', id }]">
+          <template v-if="can('promo') && !data.hq">
+            <button class="btn small" data-testid="mk-edit" @click="editing = c">{{ t('sv.m.edit') }}</button>
+            <button v-if="c.state !== 'ended'" class="btn small" data-testid="mk-toggle" @click="toggle(c)">{{ t(c.status === 'active' ? 'sv.m.pause' : 'sv.m.resume') }}</button>
+          </template>
+        </CampaignCard>
         <p class="small muted" style="margin:10px 0 0">{{ t('sv.m.promos') }}</p>
       </section>
 
@@ -154,17 +145,5 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
 <style scoped>
 .terms { display: grid; gap: 8px; justify-items: start; }
 .terms p { margin: 0; line-height: 1.6; }
-.camp { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; background: #fff; margin-bottom: 12px; }
-.camp-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.camp-h .nm { font-size: 15px; }
 .tag.ok { background: #e3f4ea; color: #18794e; } .tag.gold { background: #fbe7b3; color: #7a3e00; } .tag.off { background: #eee; color: #666; }
-.tiers { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-.tier { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fffaf2; }
-.tier .pay { font-size: 13px; color: var(--muted); } .tier .pay b { font-size: 19px; color: #2f1810; margin-inline-start: 2px; }
-.tier .give { color: var(--brand, #a02c20); font-weight: 700; margin-top: 2px; } .tier .give small { font-weight: 600; color: #b45309; }
-.tier .cp { font-size: 12px; color: #7a3e00; margin-top: 4px; }
-.tier .lim { font-size: 12px; color: var(--muted); margin-top: 4px; }
-.tier .hot { position: absolute; top: -9px; inset-inline-end: 8px; background: #f4cf73; color: #5a3200; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 0 6px; }
-.tier.other { display: grid; place-items: center; border-style: dashed; }
-.tier .tier-send { margin-top: 8px; }
 </style>

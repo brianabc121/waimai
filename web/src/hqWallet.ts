@@ -42,7 +42,7 @@ extend({
   'ls.wl.b.WALLET_HELD': ['还有顾客在全连锁钱包里有钱，合起来的钱分不回各店；等顾客都用完或退完才能改回。', 'Customers still hold money in the shared wallet, which cannot be split back between the stores: it goes back only when they have spent it or been paid back.'],
   'ls.wl.confirm_chain': ['改成全连锁通用？', 'Share one wallet?'],
   'ls.wl.confirm_chain_1': ['每位顾客在各店的余额合成一个钱包：{n} 位顾客，合计 {amt}。', 'Each customer\'s balances at the stores become one wallet: {n} customers, {amt} in all.'],
-  'ls.wl.confirm_chain_2': ['以后在任何一家 {cur} 门店都能用、都能退；储值活动暂时还是各店自己的。', 'From now on they are spent and paid back at any {cur} store; top-up offers stay each store\'s for now.'],
+  'ls.wl.confirm_chain_2': ['以后在任何一家 {cur} 门店都能用、都能退；各店自己的储值方案会暂停，改由总部在“市场营销 → 储值方案”统一定。', 'From now on they are spent and paid back at any {cur} store; each store\'s own top-up offers are paused and the head office sets them under Marketing → Top-up offers.'],
   'ls.wl.confirm_chain_3': ['合起来的钱分不回去：改回各店分开要等全部顾客余额用完或退完。', 'The money cannot be split back: going back to one per store waits until every customer holds nothing.'],
   'ls.wl.confirm_store': ['改回各店分开？以后顾客在哪家店充的只能在那家店用。', 'Back to one per store? From now on what is topped up at a store is spent there only.'],
   'ls.wl.do_chain': ['合并钱包', 'Put them together'],

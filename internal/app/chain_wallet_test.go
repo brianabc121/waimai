@@ -87,6 +87,30 @@ func (w *walletChain) topup(t *testing.T, id, cust int64, in app.TopupInput) *ap
 	return tp
 }
 
+// hqPlan is the head office's top-up offer for the shared wallet (W52,
+// hq_stored.go), the terms agreed first: its id and pay → tier.
+func (w *walletChain) hqPlan(t *testing.T, in app.StoredCampaignInput) (int64, map[int64]int64) {
+	t.Helper()
+	ctx := context.Background()
+	noErr(t, testApp.HQAcceptStoredTerms(ctx, w.boss, w.chain.boss, "PHP"))
+	id, err := testApp.HQSaveStoredCampaign(ctx, w.boss, w.chain.boss, "PHP", 0, in)
+	noErr(t, err)
+	p, err := testApp.HQStoredOf(ctx, w.boss)
+	noErr(t, err)
+	tiers := map[int64]int64{}
+	for _, c := range p.Currencies[0].Campaigns {
+		if c.ID == id {
+			for _, tr := range c.Tiers {
+				tiers[tr.Pay] = tr.ID
+			}
+		}
+	}
+	if len(tiers) != len(in.Tiers) {
+		t.Fatalf("the head office's offer %d: %+v", id, p)
+	}
+	return id, tiers
+}
+
 // order is a pickup order of the 330.00 good, paid from the balance or not.
 func (w *walletChain) order(t *testing.T, id int64, phone string, useCredit bool, step string) *app.Order {
 	t.Helper()
@@ -263,9 +287,11 @@ func TestChainWallet(t *testing.T) {
 	}
 	walletClean(t)
 
-	// a top-up in the shared wallet tells the customer where it is good
+	// a top-up in the shared wallet (by the head office's offer, W52) tells
+	// the customer where it is good
 	custB, _ := customer(t)
-	tp := w.topup(t, makati, custB, app.TopupInput{TierID: w.tiers[makati][20000]})
+	_, plan := w.hqPlan(t, app.StoredCampaignInput{Name: "总部充200送20", Tiers: []app.StoredTierInput{{Pay: 20000, Bonus: 2000}}})
+	tp := w.topup(t, makati, custB, app.TopupInput{TierID: plan[20000]})
 	var body string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT body FROM customer_messages WHERE customer_id=$1 AND msg_key='stored_topup' ORDER BY id DESC LIMIT 1`,
 		custB).Scan(&body))

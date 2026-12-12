@@ -217,7 +217,7 @@ func (a *App) assistOffersOf(ctx context.Context, w *assistWorld) ([]assistOffer
 	}
 	var terms *time.Time
 	if on {
-		if err := a.DB.QueryRow(ctx, `SELECT stored_terms_at FROM branches WHERE id=$1`, b.ID).Scan(&terms); err != nil {
+		if terms, err = storedTermsAt(ctx, a.DB, b.ID); err != nil {
 			return nil, err
 		}
 	}

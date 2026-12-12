@@ -227,6 +227,11 @@ type StoredOverview struct {
 	MonthSpentP int64             `json:"month_spent_principal"`
 	MonthSpentB int64             `json:"month_spent_bonus"`
 	Campaigns   []*StoredCampaign `json:"campaigns"`
+	// HQ: the stores share one wallet and top up by the head office's
+	// offers (HQCampaigns, read only here); TermsAt is then the head
+	// office's agreeing to the terms (W52).
+	HQ          bool              `json:"hq"`
+	HQCampaigns []*StoredCampaign `json:"hq_campaigns"`
 }
 
 func (a *App) StoredOverview(ctx context.Context, branchID int64) (*StoredOverview, error) {
@@ -264,7 +269,19 @@ func (a *App) StoredOverview(ctx context.Context, branchID int64) (*StoredOvervi
 		&out.Holders, &out.NewHolders, &out.MonthCount, &out.MonthPaid, &out.MonthGiven, &out.MonthSpentP, &out.MonthSpentB); err != nil {
 		return nil, err
 	}
-	out.Campaigns, err = loadCampaigns(ctx, a.DB, `c.branch_id=$1`, branchID)
+	if out.Campaigns, err = loadCampaigns(ctx, a.DB, `c.branch_id=$1`, branchID); err != nil {
+		return nil, err
+	}
+	out.HQCampaigns = []*StoredCampaign{}
+	m, cur, chain, err := storeWallet(ctx, a.DB, branchID)
+	if err != nil || !chain {
+		return out, err
+	}
+	out.HQ = true
+	if out.TermsAt, err = storedTermsAt(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	out.HQCampaigns, err = loadCampaigns(ctx, a.DB, hqCampaignsWhere, m, cur)
 	return out, err
 }
 
@@ -379,6 +396,10 @@ func (a *App) SaveStoredCampaign(ctx context.Context, branchID, id int64, in Sto
 	if !on {
 		return 0, errStoredOff()
 	}
+	// the stores sharing one wallet top up by the head office's offers (W52)
+	if err := storeCampaignFree(ctx, a.DB, branchID); err != nil {
+		return 0, err
+	}
 	// a new store does not sell stored value (docs/MERCHANT_SIGNUP_DESIGN.md §8.2, §16 Q6),
 	// nor a parcel forwarder the platform has not checked (docs/PARCEL_DESIGN.md §6.1)
 	if id == 0 {
@@ -432,31 +453,7 @@ func (a *App) SaveStoredCampaign(ctx context.Context, branchID, id int64, in Sto
 		if err := oneRunningCampaign(ctx, tx, branchID, id); err != nil {
 			return err
 		}
-		keep := []int64{}
-		for i, t := range in.Tiers {
-			if t.ID != 0 {
-				tag, err := tx.Exec(ctx, `UPDATE stored_tiers SET pay=$3, bonus=$4, coupon_kind=$5, coupon_value=$6, coupon_min=$7,
-					coupon_days=$8, coupon_qty=$9, label=$10, per_customer=$11, first_only=$12, quota=$13, sort=$14
-					WHERE id=$1 AND campaign_id=$2 AND NOT removed`, t.ID, id, t.Pay, t.Bonus, t.CouponKind, t.CouponValue,
-					t.CouponMin, t.CouponDays, t.CouponQty, t.Label, t.PerCustomer, t.FirstOnly, t.Quota, i)
-				if err != nil {
-					return err
-				}
-				if tag.RowsAffected() == 1 {
-					keep = append(keep, t.ID)
-					continue
-				}
-			}
-			var tid int64
-			if err := tx.QueryRow(ctx, `INSERT INTO stored_tiers (campaign_id, pay, bonus, coupon_kind, coupon_value, coupon_min,
-				coupon_days, coupon_qty, label, per_customer, first_only, quota, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-				RETURNING id`, id, t.Pay, t.Bonus, t.CouponKind, t.CouponValue, t.CouponMin, t.CouponDays, t.CouponQty, t.Label,
-				t.PerCustomer, t.FirstOnly, t.Quota, i).Scan(&tid); err != nil {
-				return err
-			}
-			keep = append(keep, tid)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE stored_tiers SET removed=true WHERE campaign_id=$1 AND NOT (id = ANY($2))`, id, keep); err != nil {
+		if err := saveStoredTiers(ctx, tx, id, in.Tiers); err != nil {
 			return err
 		}
 		if in.ApproveOver != nil && *in.ApproveOver >= 0 {
@@ -467,6 +464,37 @@ func (a *App) SaveStoredCampaign(ctx context.Context, branchID, id int64, in Sto
 		return audit(ctx, tx, branchID, 0, actor, "stored.campaign_saved", map[string]any{"id": id, "name": in.Name, "tiers": in.Tiers})
 	})
 	return id, err
+}
+
+// saveStoredTiers writes a campaign's tiers; one dropped from the list stays
+// (removed) for the top-ups that used it.
+func saveStoredTiers(ctx context.Context, tx pgx.Tx, id int64, tiers []StoredTierInput) error {
+	keep := []int64{}
+	for i, t := range tiers {
+		if t.ID != 0 {
+			tag, err := tx.Exec(ctx, `UPDATE stored_tiers SET pay=$3, bonus=$4, coupon_kind=$5, coupon_value=$6, coupon_min=$7,
+				coupon_days=$8, coupon_qty=$9, label=$10, per_customer=$11, first_only=$12, quota=$13, sort=$14
+				WHERE id=$1 AND campaign_id=$2 AND NOT removed`, t.ID, id, t.Pay, t.Bonus, t.CouponKind, t.CouponValue,
+				t.CouponMin, t.CouponDays, t.CouponQty, t.Label, t.PerCustomer, t.FirstOnly, t.Quota, i)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 1 {
+				keep = append(keep, t.ID)
+				continue
+			}
+		}
+		var tid int64
+		if err := tx.QueryRow(ctx, `INSERT INTO stored_tiers (campaign_id, pay, bonus, coupon_kind, coupon_value, coupon_min,
+			coupon_days, coupon_qty, label, per_customer, first_only, quota, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+			RETURNING id`, id, t.Pay, t.Bonus, t.CouponKind, t.CouponValue, t.CouponMin, t.CouponDays, t.CouponQty, t.Label,
+			t.PerCustomer, t.FirstOnly, t.Quota, i).Scan(&tid); err != nil {
+			return err
+		}
+		keep = append(keep, tid)
+	}
+	_, err := tx.Exec(ctx, `UPDATE stored_tiers SET removed=true WHERE campaign_id=$1 AND NOT (id = ANY($2))`, id, keep)
+	return err
 }
 
 // oneRunningCampaign keeps campaigns that are on from overlapping in time:
@@ -492,6 +520,11 @@ func (a *App) SetStoredCampaignStatus(ctx context.Context, branchID, id int64, s
 	if status != "active" && status != "paused" {
 		return ErrValidation("status is active or paused")
 	}
+	if status == "active" {
+		if err := storeCampaignFree(ctx, a.DB, branchID); err != nil {
+			return err
+		}
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE stored_campaigns SET status=$3, updated_at=now() WHERE id=$1 AND branch_id=$2`, id, branchID, status)
 		if err != nil {
@@ -512,8 +545,18 @@ func (a *App) SetStoredCampaignStatus(ctx context.Context, branchID, id int64, s
 // runningCampaign is the campaign on now at the store, shown on the brand's
 // page (nil when there is none).
 func runningCampaign(ctx context.Context, q Querier, branchID, brandID int64) (*StoredCampaign, error) {
-	cs, err := loadCampaigns(ctx, q, `c.branch_id=$1 AND c.status='active' AND (c.starts_at IS NULL OR c.starts_at <= now())
-		AND (c.ends_at IS NULL OR c.ends_at > now()) AND (c.brand_ids = '{}' OR $2 = ANY(c.brand_ids))`, branchID, brandID)
+	const on = ` AND c.status='active' AND (c.starts_at IS NULL OR c.starts_at <= now()) AND (c.ends_at IS NULL OR c.ends_at > now())`
+	m, cur, chain, err := storeWallet(ctx, q, branchID)
+	if err != nil {
+		return nil, err
+	}
+	var cs []*StoredCampaign
+	if chain {
+		// the stores share one wallet: the head office's offer, on every brand's page (W52)
+		cs, err = loadCampaigns(ctx, q, hqCampaignsWhere+on, m, cur)
+	} else {
+		cs, err = loadCampaigns(ctx, q, `c.branch_id=$1`+on+` AND (c.brand_ids = '{}' OR $2 = ANY(c.brand_ids))`, branchID, brandID)
+	}
 	if err != nil || len(cs) == 0 {
 		return nil, err
 	}
@@ -578,8 +621,8 @@ func (a *App) StoredOffers(ctx context.Context, slug string, customerID int64) (
 	if out.Enabled, _, err = storedRules(ctx, a.DB, b); err != nil {
 		return nil, err
 	}
-	var terms *time.Time
-	if err := a.DB.QueryRow(ctx, `SELECT stored_terms_at FROM branches WHERE id=$1`, b.ID).Scan(&terms); err != nil {
+	terms, err := storedTermsAt(ctx, a.DB, b.ID)
+	if err != nil {
 		return nil, err
 	}
 	if out.Enabled && terms != nil {
@@ -620,7 +663,11 @@ func tierOpen(ctx context.Context, q Querier, branchID, customerID int64, t *Sto
 	if err = q.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM topups WHERE tier_id=$1 AND customer_id=$2 AND id <> $4
 				AND (status='paid' OR (status='pending' AND expires_at > now())))::int,
-			(SELECT count(*) FROM topups WHERE branch_id=$3 AND customer_id=$2 AND status='paid' AND id <> $4)::int`,
+			(SELECT count(*) FROM topups x WHERE x.customer_id=$2 AND x.status='paid' AND x.id <> $4 AND (x.branch_id=$3
+				-- a head office offer's "first top-up" is the first at any of the merchant's stores of its currency
+				OR EXISTS (SELECT 1 FROM stored_tiers st JOIN stored_campaigns sc ON sc.id = st.campaign_id
+					JOIN branches xb ON xb.id = x.branch_id
+					WHERE st.id = $1 AND sc.merchant_id = xb.merchant_id AND sc.currency = x.currency)))::int`,
 		t.ID, customerID, branchID, except).Scan(&mine, &before); err != nil {
 		return
 	}
@@ -1078,6 +1125,20 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 		}
 		if currency != b.Currency {
 			return ErrInvalidState("the store's currency changed")
+		}
+		// a top-up goes into the wallet its offer is for: the head office's
+		// offers into the shared wallet, a store's into its own (W52)
+		_, chain, err := walletBook(ctx, tx, branchID, currency)
+		if err != nil {
+			return err
+		}
+		var hqOffer bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT c.merchant_id IS NOT NULL FROM topups t JOIN stored_campaigns c
+			ON c.id = t.campaign_id WHERE t.id=$1), false)`, id).Scan(&hqOffer); err != nil {
+			return err
+		}
+		if hqOffer != chain {
+			return errStoredGone
 		}
 		on, cap, err := storedRules(ctx, tx, b)
 		if err != nil {

@@ -1,15 +1,19 @@
 <script setup lang="ts">
 // A top-up offer and its tiers (docs/STORED_VALUE_DESIGN.md §4.3): pay X get
 // Y free, maybe coupons too, with limits per customer, first top-up only and
-// a quota. A tier taken off stays for the top-ups that used it.
+// a quota. A tier taken off stays for the top-ups that used it. With hq it
+// is the head office's offer for the shared wallet (CHAIN_DESIGN §24.18): on
+// every store's pages, so no brands, no store's approval line.
 import { computed, reactive, ref } from 'vue'
 import { currencySymbol, t, toMajor, toMinor } from '../../i18n'
 import LangsButton from '../LangsButton.vue'
 import { brandsHere, multiBrand } from '../../brands'
+import { post, put } from '../../api'
 import { saveCampaign, storedErr, type StoredCampaign } from '../../stored'
 import { addDays, dayOf, fromInput } from '../staff/time'
 
-const props = defineProps<{ branchId: number; currency: string; timezone: string; campaign: StoredCampaign | null; isOwner: boolean; approveOver: number }>()
+const props = defineProps<{ branchId: number; currency: string; timezone: string; campaign: StoredCampaign | null; isOwner: boolean; approveOver: number
+  hq?: { mid: number; err: (e: unknown) => string } }>()
 const emit = defineEmits<{ (e: 'saved'): void; (e: 'close'): void }>()
 
 interface TierForm {
@@ -49,18 +53,21 @@ const int = (s: string) => s.trim() ? Math.round(Number(s)) : null
 async function save() {
   busy.value = true; error.value = ''
   try {
-    await saveCampaign(props.branchId, c?.id ?? 0, {
+    const body = {
       name: f.name, name_en: f.name_en, starts_at: toDate(f.starts), ends_at: toDate(f.ends, true), custom_ok: f.custom_ok,
-      custom_min: f.custom_ok ? toMinor(f.custom_min) : 0, brand_ids: f.brand_ids, note: f.note,
-      approve_over: props.isOwner ? toMinor(f.approve_over) : undefined,
+      custom_min: f.custom_ok ? toMinor(f.custom_min) : 0, brand_ids: props.hq ? [] : f.brand_ids, note: f.note,
+      approve_over: props.isOwner && !props.hq ? toMinor(f.approve_over) : undefined,
       tiers: f.tiers.map(x => ({
         id: x.id, pay: toMinor(x.pay), bonus: toMinor(x.bonus), coupon_kind: x.coupon_qty ? x.coupon_kind || 'store_free' : '',
         coupon_value: x.coupon_qty ? toMinor(x.coupon_value) : 0, coupon_min: x.coupon_qty ? toMinor(x.coupon_min) : 0,
         coupon_qty: x.coupon_qty, coupon_days: x.coupon_days, label: x.label, per_customer: int(x.per_customer), first_only: x.first_only, quota: int(x.quota),
       })),
-    })
+    }
+    if (!props.hq) await saveCampaign(props.branchId, c?.id ?? 0, body)
+    else if (c) await put(`/hq/${props.hq.mid}/stored-campaigns/${c.id}`, { ...body, currency: props.currency })
+    else await post(`/hq/${props.hq.mid}/stored-campaigns`, { ...body, currency: props.currency })
     emit('saved')
-  } catch (e) { error.value = storedErr(e) } finally { busy.value = false }
+  } catch (e) { error.value = props.hq ? props.hq.err(e) : storedErr(e) } finally { busy.value = false }
 }
 </script>
 
@@ -68,7 +75,7 @@ async function save() {
   <div class="ce-mask" @click.self="emit('close')">
     <form class="ce" data-testid="campaign-editor" @submit.prevent="save">
       <div class="ce-h"><h2>{{ t(c ? 'sv.e.edit' : 'sv.e.new') }}</h2><span style="flex:1"></span>
-        <LangsButton :base="`/merchant/branches/${branchId}`" :scope="c ? `stored_campaign/${c.id}` : null" :name="f.name" /><button type="button" class="x" :aria-label="t('close')" @click="emit('close')">✕</button></div>
+        <LangsButton v-if="!hq" :base="`/merchant/branches/${branchId}`" :scope="c ? `stored_campaign/${c.id}` : null" :name="f.name" /><button type="button" class="x" :aria-label="t('close')" @click="emit('close')">✕</button></div>
       <div class="ce-b">
         <div class="ce-g2">
           <label class="field"><span>{{ t('sv.e.name') }}</span><input v-model="f.name" maxlength="60" required data-testid="ce-name" /></label>
@@ -107,12 +114,13 @@ async function save() {
           <label class="check"><input v-model="f.custom_ok" type="checkbox" />{{ t('sv.e.custom') }}</label>
           <label v-if="f.custom_ok" class="field sm"><span>{{ t('sv.e.custom_min') }}</span><input v-model="f.custom_min" inputmode="decimal" /></label>
         </div>
-        <div v-if="multiBrand()">
+        <p v-if="hq" class="small muted" data-testid="ce-hq-note">{{ t('ls.hs.limits_all') }}</p>
+        <div v-if="multiBrand() && !hq">
           <div class="ce-lbl">{{ t('sv.e.brands') }}</div>
           <div class="ce-row"><label v-for="b in brandsHere()" :key="b.id" class="check"><input v-model="f.brand_ids" type="checkbox" :value="b.id" />{{ b.name }}</label></div>
         </div>
         <label class="field"><span>{{ t('sv.e.note') }}</span><textarea v-model="f.note" maxlength="500" rows="2"></textarea></label>
-        <label v-if="isOwner" class="field"><span>{{ t('sv.m.approve_over') }} ({{ currencySymbol(currency) }})</span>
+        <label v-if="isOwner && !hq" class="field"><span>{{ t('sv.m.approve_over') }} ({{ currencySymbol(currency) }})</span>
           <input v-model="f.approve_over" inputmode="decimal" data-testid="ce-approve-over" /></label>
         <div v-if="error" class="banner bad small" data-testid="ce-error">{{ error }}</div>
       </div>
