@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type LocationQuery } from 'vue-router'
-import { can, homeFor, loadSession, officeRoles, scopeFor, useScope } from './session'
+import { can, homeFor, hqRoles, loadSession, officeRoles, scopeFor, useScope } from './session'
 import { adminScope } from './i18n'
 import { get } from './api'
 import { ownSite, ownSiteRedirect, ownSlug, site, storeURL } from './site'
@@ -339,6 +339,15 @@ export const router = createRouter({
         { path: 'view-logs', component: () => import('./views/admin/AdminViewLogs.vue'), meta: { title: 'ad.views' } },
       ],
     },
+    // the head office of a chain (docs/CHAIN_DESIGN.md §5.3)
+    {
+      path: '/hq', component: () => import('./views/hq/HqLayout.vue'), meta: { staff: true, hq: true },
+      children: [
+        { path: '', component: () => import('./views/hq/HqHome.vue') },
+        { path: 'stores', component: () => import('./views/hq/HqStores.vue') },
+        { path: 'roles', component: () => import('./views/hq/HqRoles.vue') },
+      ],
+    },
     { path: '/ticket/:id', component: () => import('./views/TicketView.vue'), props: true, meta: { staff: true } },
     { path: '/:rest(.*)*', component: () => import('./views/NotFound.vue') },
   ],
@@ -348,7 +357,7 @@ export const router = createRouter({
 // goes to the page that asks for the password again (docs/STAFF_ACCESS_DESIGN.md
 // §5.4), and someone without a back-office role goes to the workbench. The
 // kitchen screen and the printed ticket belong to the workbench too.
-const officePage = (p: string) => /^\/merchant(\/|$)/.test(p)
+const officePage = (p: string) => /^\/(merchant|hq)(\/|$)/.test(p)
 
 router.beforeEach(async to => {
   const own = ownSiteRedirect(to.path)
@@ -369,8 +378,11 @@ router.beforeEach(async to => {
     }
     if (!u) return { path: '/login', query: { next: to.fullPath } }
     if (officePage(to.path)) {
-      if (!officeRoles(u).length) return '/work'
+      if (!officeRoles(u).length && !hqRoles(u).length) return '/work'
       if (u.entry === 'work') return { path: '/login/pick', query: { next: to.fullPath } }
+      // the head office of a merchant with two or more stores (Q2)
+      if (to.meta.hq && !hqRoles(u).length) return homeFor(u)
+      if (to.path.startsWith('/merchant') && !officeRoles(u).length) return '/hq'
     }
     if (to.path === '/merchant/orders/new') return oldOrderPage(to.query)
   }

@@ -14,7 +14,8 @@ import { locale, setLocale, t } from '../i18n'
 import './service/homeStrings'
 import '../parcel'
 import './service/classStrings'
-import { can, currentRole, logout, reloadUser, sellsGoods, sellsHome, sellsParcel, sellsServices, session, setAdminView } from '../session'
+import { can, currentRole, hqOfStore, logout, openHQ, reloadUser, sellsGoods, sellsHome, sellsParcel, sellsServices, session, setAdminView } from '../session'
+import '../hq'
 import './loginStrings'
 import './request/strings'
 import './rota/strings'
@@ -313,6 +314,8 @@ const onOpened = () => { if (session.branchId && owner.value) void loadGuide(ses
 onMounted(() => window.addEventListener('store-opened', onOpened))
 onBeforeUnmount(() => window.removeEventListener('store-opened', onOpened))
 function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' }
+// the head office of this store's chain, one click away (docs/CHAIN_DESIGN.md §5.2)
+const myHQ = computed(() => viewing.value ? null : hqOfStore())
 </script>
 
 <template>
@@ -346,7 +349,8 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <button v-if="!shell.narrow.value" class="shell-fold" data-testid="nav-fold" :title="t('nav_fold')" :aria-label="t('nav_fold')" @click="shell.fold()">«</button>
         <button v-else class="shell-fold" :aria-label="t('close')" @click="shell.open.value = false">×</button>
       </div>
-      <div v-if="role && !viewing" class="shell-role" data-testid="nav-role"><span class="rtag" :class="role">{{ t('role.' + role) }}</span><span class="who">{{ session.user?.display_name }}</span></div>
+      <button v-if="myHQ" class="hq-back" data-testid="nav-hq-back" @click="openHQ(myHQ.merchant_id)"><span class="rtl-flip">‹</span> {{ t('ls.back') }}</button>
+      <div v-if="role && !viewing" class="shell-role" data-testid="nav-role"><span class="rtag" :class="role">{{ t('role.' + role) }}</span><span class="who">{{ session.user?.display_name }}<small v-if="currentRole()?.via" class="muted"> · {{ t('ls.from_hq') }}</small></span></div>
       <component :is="mayCount ? 'button' : 'div'" v-if="workShifts?.now && !viewing" class="shell-shift" :class="{ act: mayCount }" data-testid="nav-shift"
         :title="mayCount ? t('wc.title') : t('ws.now')" @click="mayCount && (counting = true)">
         <i :style="{ background: workShifts.now.shift?.color || OUTSIDE_COLOR }"></i>
@@ -560,6 +564,9 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
 
 <style>
 .tsuggest { color: #c2410c; }
+.hq-back { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 10px; background: none; border: 1px dashed #6e5a3e; border-radius: 9px; color: #f3c969;
+  font: inherit; font-weight: 600; padding: 7px 10px; cursor: pointer; }
+.hq-back:hover { background: #262c34; }
 .mb-banner { border-radius: 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .navstart { display: flex !important; align-items: center; gap: 8px; background: rgba(248, 210, 122, .14); border-radius: 8px; font-weight: 600; }
 .navstart .navprog { font-size: 12px; background: #f8d27a; color: #5c1a0f; border-radius: 99px; padding: 1px 8px; font-weight: 700; }

@@ -18,6 +18,7 @@ import './request/strings'
 import './request/moneyStrings'
 import '../requests'
 import '../stock'
+import { hqError } from '../hq'
 
 const bid = session.branchId!
 const staff = ref<StaffMember[]>([])
@@ -48,7 +49,7 @@ onMounted(() => load().catch(e => (error.value = (e as Error).message)))
 const errText = (e: unknown) => {
   const code = e instanceof ApiError ? e.code : ''
   const k = 'st.e.' + code
-  return t(k) !== k ? t(k) : (e as Error).message
+  return t(k) !== k ? t(k) : hqError(e)
 }
 const has = (m: StaffMember, kind: Post['kind'], station?: number) => m.posts.some(p => p.kind === kind && (station === undefined || p.station_id === station))
 const hasCustom = (m: StaffMember, id: number) => m.posts.some(p => p.kind === 'custom' && p.custom_post_id === id)
@@ -241,6 +242,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
                   <span v-for="p in m.posts" :key="p.kind + (p.station_id ?? '') + (p.custom_post_id ?? '')" class="post" :class="p.kind">{{ postName(p) }}</span>
                   <span v-if="!m.posts.length" class="post none">{{ t('st.no_posts') }}</span></td>
                 <td><span class="rtag" :class="m.role" :data-role="m.role">{{ m.role === 'staff' ? t('st.role.none') : t('role.' + m.role) }}</span>
+                  <span v-if="m.via" class="ox-tag" :title="t('ls.via.hint')" data-testid="staff-via">{{ t('ls.via.tag') }}</span>
                   <div v-if="multiBrand() && m.brand_ids" class="muted small" data-testid="staff-brand-names">{{ brandNames(m) }}</div></td>
                 <td><span class="ox-pill" :class="!m.active ? 'bad' : busy(m) ? 'ok' : ''">{{ nowText(m) }}</span></td>
                 <td class="right"><span class="ox-ops">

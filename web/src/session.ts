@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import { ApiError, apiScope, get, post } from './api'
-import type { BranchRole, Entry, User } from './types'
+import type { BranchRole, Entry, HQRole, User } from './types'
 import { signOut } from './retry'
 import { t } from './i18n'
 
@@ -61,6 +61,34 @@ export async function loadSession(): Promise<User | null> {
 
 // The stores where this person has a back-office role.
 export const officeRoles = (u: User | null = session.user) => (u?.roles ?? []).filter(r => r.role !== 'staff')
+
+// The head offices of chains the person works at (docs/CHAIN_DESIGN.md §5):
+// a merchant with two or more stores. The one opened last is remembered.
+export const HQ_KEY = 'hq_id'
+export const hqRoles = (u: User | null = session.user): HQRole[] => u?.hq ?? []
+export function currentHQ(): HQRole | null {
+  const all = hqRoles()
+  const id = Number(localStorage.getItem(HQ_KEY)) || 0
+  return all.find(h => h.merchant_id === id) ?? all[0] ?? null
+}
+export const hqCan = (perm: string) => !!currentHQ()?.perms.includes(perm)
+// the head office of the store the person is in, for "返回总部" (§5.2)
+export function hqOfStore(): HQRole | null {
+  const mid = currentRole()?.merchant_id
+  return mid ? hqRoles().find(h => h.merchant_id === mid) ?? null : null
+}
+// Opening the head office, or one of its stores from there: a full load, so
+// every page starts on it (as choosing a store does).
+export function openHQ(mid: number) {
+  localStorage.setItem(HQ_KEY, String(mid))
+  localStorage.setItem('pick_last', 'hq:' + mid)
+  location.href = '/hq'
+}
+export function enterStore(r: BranchRole) {
+  setBranch(r.branch_id)
+  localStorage.setItem('pick_last', 'store:' + r.branch_id)
+  location.href = landing(r)
+}
 
 // In the back office the current store is one where the person has a role there.
 function pickBranch() {
@@ -207,8 +235,10 @@ export async function logout(): Promise<boolean> {
 export function homeFor(u: User): string {
   const entry: Entry = u.entry ?? (u.is_platform_admin ? 'admin' : 'office')
   if (entry === 'admin') return '/admin'
-  if (entry === 'work' || !officeRoles(u).length) return '/work'
-  return officeRoles(u).length > 1 ? '/login/pick' : landing(officeRoles(u)[0])
+  const hq = hqRoles(u).length
+  if (entry === 'work' || !officeRoles(u).length && !hq) return '/work'
+  if (!officeRoles(u).length && hq === 1) return '/hq'
+  return officeRoles(u).length + hq > 1 ? '/login/pick' : landing(officeRoles(u)[0])
 }
 
 // landing is the first page of a store's back office: the opening guide for

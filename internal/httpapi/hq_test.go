@@ -1,0 +1,92 @@
+package httpapi_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+)
+
+// The head office over HTTP (docs/CHAIN_DESIGN.md §5, §18.2): it shows from
+// the second store on, the boss gives roles, others find nothing, a
+// workbench sign-in does not reach it and the platform only looks.
+func TestHQRoutes(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	admin := adminClient(t)
+	var mid int64
+	if err := a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, f.branchID).Scan(&mid); err != nil {
+		t.Fatal(err)
+	}
+	base := fmt.Sprintf("/hq/%d", mid)
+	owner := login(t, f.owner)
+	if me := owner.want(200, "", "GET", "/auth/me", nil); len(me["hq"].([]any)) != 0 {
+		t.Fatalf("one store, no head office: %v", me["hq"])
+	}
+	owner.want(404, "NOT_FOUND", "GET", base+"/overview", nil)
+
+	b := admin.want(200, "", "POST", fmt.Sprintf("/admin/merchants/%d/branches", mid), map[string]any{"name": "Two", "slug": uniq("two")})
+	b2 := int64(b["id"].(float64))
+	owner = login(t, f.owner)
+	me := owner.want(200, "", "GET", "/auth/me", nil)
+	hq := me["hq"].([]any)
+	if len(hq) != 1 || hq[0].(map[string]any)["role"] != "boss" {
+		t.Fatalf("the boss of two stores: %v", hq)
+	}
+	ov := owner.want(200, "", "GET", base+"/overview?period=today", nil)
+	if len(ov["stores"].([]any)) != 2 {
+		t.Fatalf("overview: %v", ov)
+	}
+	owner.want(422, "VALIDATION", "GET", base+"/overview?period=year", nil)
+	g := owner.want(200, "", "POST", base+"/groups", map[string]any{"name": "二店", "branches": []int64{b2}})
+	gid := int64(g["id"].(float64))
+	st := owner.want(200, "", "GET", base+"/stores", nil)
+	if len(st["stores"].([]any)) != 2 || len(st["groups"].([]any)) != 1 {
+		t.Fatalf("stores: %v", st)
+	}
+
+	// the cashier: nothing at the head office until the boss gives a role
+	desk := login(t, f.cashier)
+	desk.want(404, "NOT_FOUND", "GET", base+"/overview", nil)
+	var cashier int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, f.cashier).Scan(&cashier); err != nil {
+		t.Fatal(err)
+	}
+	cands := owner.want(200, "", "GET", base+"/roles/candidates?q=cash", nil)
+	if len(cands["people"].([]any)) != 1 {
+		t.Fatalf("candidates: %v", cands)
+	}
+	owner.want(200, "", "POST", base+"/roles", map[string]any{"user_id": cashier, "role": "area", "group_ids": []int64{gid}})
+	if c := owner.want(200, "", "GET", base+"/roles/candidates?q=cash", nil); len(c["people"].([]any)) != 0 {
+		t.Fatalf("someone with a head office role is no candidate: %v", c)
+	}
+	desk = login(t, f.cashier)
+	ov = desk.want(200, "", "GET", base+"/overview", nil)
+	if s := ov["stores"].([]any); len(s) != 1 || int64(s[0].(map[string]any)["branch_id"].(float64)) != b2 {
+		t.Fatalf("the area manager's stores: %v", ov["stores"])
+	}
+	// what only the boss does, and what the area manager may not
+	desk.want(403, "BOSS_ONLY", "POST", base+"/roles", map[string]any{"user_id": cashier, "role": "boss"})
+	desk.want(403, "BOSS_ONLY", "GET", base+"/roles/candidates", nil)
+	desk.want(403, "FORBIDDEN", "PUT", fmt.Sprintf("%s/groups/%d", base, gid), map[string]any{"name": "x", "branches": []int64{}})
+	desk.want(200, "", "GET", base+"/roles", nil)
+	// the store's staff page leaves the head office's role alone
+	owner.want(409, "HQ_ROLE", "PATCH", fmt.Sprintf("/merchant/branches/%d/staff/%d", b2, cashier), map[string]any{"role": "staff"})
+
+	// a workbench sign-in does not reach the head office
+	work := newClient(t)
+	work.want(200, "", "POST", "/auth/login", map[string]string{"username": f.owner, "password": "password1", "entry": "work"})
+	work.want(403, "WORK_SESSION", "GET", base+"/overview", nil)
+
+	// the platform looks, read only
+	admin.want(200, "", "GET", base+"/stores", nil)
+	admin.want(403, "READ_ONLY", "POST", base+"/groups", map[string]any{"name": "y", "branches": []int64{}})
+
+	// the boss's own role cannot be taken away by themselves
+	var boss int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, f.owner).Scan(&boss); err != nil {
+		t.Fatal(err)
+	}
+	owner.want(422, "VALIDATION", "DELETE", fmt.Sprintf("%s/roles/%d", base, boss), nil)
+	owner.want(200, "", "DELETE", fmt.Sprintf("%s/roles/%d", base, cashier), nil)
+	owner.want(200, "", "DELETE", fmt.Sprintf("%s/groups/%d", base, gid), nil)
+}
