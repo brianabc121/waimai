@@ -13,6 +13,7 @@ import { hqErr } from '../../hqMenu'
 import { itemRule, pctText, type HQCategory, type HQItem, type HQItemsView } from '../../hqItems'
 import { mark, markColor } from '../../hq'
 import HqPublishDrawer from './HqPublishDrawer.vue'
+import MenuImportDialog from '../MenuImportDialog.vue'
 
 const hq = computed(() => currentHQ()!)
 const route = useRoute(), router = useRouter()
@@ -99,6 +100,8 @@ async function setLocal(on: boolean) {
 }
 const open = (it: HQItem | null) => router.push(it ? `/hq/items/${it.id}` : { path: '/hq/items/new', query: cat.value ? { cat: cat.value } : {} })
 const otherCur = computed(() => (data.value?.stores ?? []).filter(s => s.currency !== cur.value))
+// the head office's goods by Excel (§7.1): the store's import dialog with the head office's base
+const excel = ref(false)
 </script>
 
 <template>
@@ -107,6 +110,7 @@ const otherCur = computed(() => (data.value?.stores ?? []).filter(s => s.currenc
     <div class="ox-head">
       <div><h1>{{ t('ls.i.title') }}</h1><p class="ox-sub">{{ t('ls.i.sub', { n: data?.items.length ?? 0 }) }}</p></div>
       <div v-if="may" class="ox-acts">
+        <button class="btn" data-testid="hq-excel" @click="excel = true">⤓ {{ t('ls.xi.btn') }}</button>
         <button class="btn" data-testid="hq-cat-new" @click="newCat">{{ t('ls.i.new_cat') }}</button>
         <button class="btn" data-testid="hq-item-new" :disabled="!data?.categories.length" :title="data && !data.categories.length ? t('ls.ie.e.cat') : ''" @click="open(null)">+ {{ t('ls.i.new') }}</button>
         <button class="btn primary" data-testid="hq-publish" :disabled="!data?.items.length" @click="publishing = picked.size ? [...picked] : []">
@@ -202,6 +206,7 @@ const otherCur = computed(() => (data.value?.stores ?? []).filter(s => s.currenc
     </section>
 
     <HqPublishDrawer v-if="publishing" :mid="hq.merchant_id" :item-ids="publishing" :view="data" @close="publishing = null" @done="published" />
+    <MenuImportDialog v-if="excel" hq :base="base" :cur="cur" :title="t('ls.xi.title')" @imported="load" @close="excel = false; load()" />
   </div>
   </div>
 </template>

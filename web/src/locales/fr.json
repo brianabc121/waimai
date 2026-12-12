@@ -14636,5 +14636,19 @@
  "ls.ie.stock_off": "Une boutique qui ne gère pas son stock ne déduit rien encore et peut limiter le produit elle-même ; ensuite cette recette est déduite",
  "ls.ie.stock_tpl": "Ce que consomme chaque choix d’un modèle s’écrit sur la page des modèles d’options",
  "ls.pb.f.stock": "Consommation de stock",
- "kc.rs.e.hq": "Produit du siège : sa recette est celle du siège"
+ "kc.rs.e.hq": "Produit du siège : sa recette est celle du siège",
+ "ie.code_invalid": "Un code fait au plus 12 caractères, sans espace",
+ "ie.scope_unknown": "Aucun groupe de boutiques ni boutique nommé {n}",
+ "ie.price_rule_invalid": "Prix boutique : « fixe », « ±10 % » ou « prix libre »",
+ "ie.code_conflict": "Le code est celui d’un autre produit que le nom",
+ "ls.xi.btn": "Excel",
+ "ls.xi.title": "Produits du siège par Excel",
+ "ls.xi.hint": "Téléchargez le modèle, ou exportez les produits du siège et modifiez-les, puis importez. Un aperçu s’affiche d’abord : rien ne change avant votre confirmation, et les boutiques seulement quand vous envoyez. L’export d’une boutique s’importe ici tel quel.",
+ "ls.xi.export_hint": "Exporter les produits du siège avec le prix actuel de chaque boutique (« Prix des boutiques » est seulement affiché, pas relu)",
+ "ls.xi.scope": "Boutiques · prix boutique",
+ "ls.xi.all": "Toutes les boutiques",
+ "ls.xi.keep": "Inchangé",
+ "ls.xi.must": "Vente obligatoire",
+ "ls.xi.no_plan": "Hors plans de prix",
+ "ls.xi.done": "{c} produits du siège ajoutés, {u} modifiés. Les boutiques changent quand vous envoyez."
 }

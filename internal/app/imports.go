@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,10 +58,22 @@ type ImportRow struct {
 	// PlatformPrices are the 平台价:Grab cells by platform prefix (lower
 	// case): a price, or nil for "无" (back to the price with the markup).
 	PlatformPrices map[string]*int64 `json:"platform_prices,omitempty"`
-	Action         string            `json:"action"` // create or update; empty when the row has errors
-	OldPrice       *int64            `json:"old_price,omitempty"`
-	NewCategory    bool              `json:"new_category,omitempty"` // the category does not exist yet and will be made
-	Errors         []string          `json:"errors"`
+	// The head office's sheet (hq_import.go, docs/CHAIN_DESIGN.md §7.1):
+	// a blank cell keeps what the good has, on a new good the default.
+	// Scope are the names in the 适用门店 cell (groups or stores), ScopeAll
+	// for 全部门店; PriceRule and RangeBP the 门店改价 cell.
+	Code        string   `json:"code,omitempty"`
+	Scope       []string `json:"scope,omitempty"`
+	ScopeAll    bool     `json:"scope_all,omitempty"`
+	ScopeSet    bool     `json:"scope_set,omitempty"`
+	PriceRule   string   `json:"price_rule,omitempty"`
+	RangeBP     int64    `json:"range_bp,omitempty"`
+	MustSell    *bool    `json:"must_sell,omitempty"`
+	NoPlan      *bool    `json:"no_plan,omitempty"`
+	Action      string   `json:"action"` // create or update; empty when the row has errors
+	OldPrice    *int64   `json:"old_price,omitempty"`
+	NewCategory bool     `json:"new_category,omitempty"` // the category does not exist yet and will be made
+	Errors      []string `json:"errors"`
 }
 
 // MenuImport is an uploaded spreadsheet and its parse result.
@@ -149,25 +160,12 @@ func isClear(s string) bool {
 
 // CreateMenuImport stores an uploaded .xlsx and queues it for parsing.
 func (a *App) CreateMenuImport(ctx context.Context, branchID int64, filename string, content []byte, actor Actor) (int64, error) {
-	filename = strings.TrimSpace(filename)
-	if filename == "" || len(filename) > 200 || !utf8.ValidString(filename) {
-		filename = "menu.xlsx"
-	}
-	if !strings.HasSuffix(strings.ToLower(filename), ".xlsx") {
-		return 0, ErrValidation("please upload an .xlsx file")
-	}
-	if len(content) == 0 {
-		return 0, ErrValidation("the file is empty")
-	}
-	if len(content) > importMaxBytes {
-		return 0, ErrValidation("the file is larger than 2 MB")
-	}
-	// .xlsx is a zip archive; anything else is refused before it is stored.
-	if !bytes.HasPrefix(content, []byte("PK\x03\x04")) {
-		return 0, ErrValidation("this is not an .xlsx file")
+	filename, err := checkXLSX(filename, content)
+	if err != nil {
+		return 0, err
 	}
 	var id int64
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var uploader *int64
 		if actor.ID != 0 {
 			uploader = &actor.ID
@@ -186,9 +184,15 @@ const importCols = `id, filename, status, error, total_rows, valid_rows, error_r
 
 // GetMenuImport returns one import with its rows.
 func (a *App) GetMenuImport(ctx context.Context, branchID, id int64) (*MenuImport, error) {
+	return getMenuImport(ctx, a.DB, `branch_id=$2 AND hq_merchant_id IS NULL`, id, branchID)
+}
+
+// getMenuImport reads a spreadsheet import whose owner where says ($2: the
+// store or, hq_import.go, the head office).
+func getMenuImport(ctx context.Context, q Querier, where string, id, owner int64) (*MenuImport, error) {
 	var m MenuImport
 	var rows []byte
-	err := a.DB.QueryRow(ctx, `SELECT `+importCols+`, rows FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='excel'`, id, branchID).
+	err := q.QueryRow(ctx, `SELECT `+importCols+`, rows FROM menu_imports WHERE id=$1 AND kind='excel' AND `+where, id, owner).
 		Scan(&m.ID, &m.Filename, &m.Status, &m.Error, &m.TotalRows, &m.ValidRows, &m.ErrorRows, &m.CreatedCount,
 			&m.UpdatedCount, &m.CreatedAt, &m.AppliedAt, &rows)
 	if isNoRows(err) {
@@ -212,21 +216,22 @@ func (a *App) GetMenuImport(ctx context.Context, branchID, id int64) (*MenuImpor
 
 // ListMenuImports returns the branch's recent imports without their rows.
 func (a *App) ListMenuImports(ctx context.Context, branchID int64) ([]MenuImport, error) {
-	rows, err := a.DB.Query(ctx, `SELECT `+importCols+` FROM menu_imports WHERE branch_id=$1 AND kind='excel' ORDER BY id DESC LIMIT 10`, branchID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	return listMenuImports(ctx, a.DB, `branch_id=$1 AND hq_merchant_id IS NULL`, branchID)
+}
+
+func listMenuImports(ctx context.Context, q Querier, where string, owner int64) ([]MenuImport, error) {
 	out := []MenuImport{}
-	for rows.Next() {
-		m := MenuImport{Rows: []ImportRow{}}
-		if err := rows.Scan(&m.ID, &m.Filename, &m.Status, &m.Error, &m.TotalRows, &m.ValidRows, &m.ErrorRows,
-			&m.CreatedCount, &m.UpdatedCount, &m.CreatedAt, &m.AppliedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	err := rowsEach(ctx, q, `SELECT `+importCols+` FROM menu_imports WHERE kind='excel' AND `+where+` ORDER BY id DESC LIMIT 10`,
+		[]any{owner}, func(r pgx.Rows) error {
+			m := MenuImport{Rows: []ImportRow{}}
+			if err := r.Scan(&m.ID, &m.Filename, &m.Status, &m.Error, &m.TotalRows, &m.ValidRows, &m.ErrorRows,
+				&m.CreatedCount, &m.UpdatedCount, &m.CreatedAt, &m.AppliedAt); err != nil {
+				return err
+			}
+			out = append(out, m)
+			return nil
+		})
+	return out, err
 }
 
 func parseYesNo(s string) (*bool, bool) {
@@ -288,12 +293,24 @@ func splitPhotos(s string) []string {
 
 // parseMenuSheet reads the rows of the first sheet (read by the media
 // worker, App.sheetRows). A file-level problem (missing header) is returned
-// as an error; row problems go into each row's Errors.
-func parseMenuSheet(sheet [][]string) ([]ImportRow, error) {
+// as an error; row problems go into each row's Errors. hq: the head office's
+// sheet, which has its own columns and skips a store's (上架, 工作台, 限量库存,
+// 平台价), so that a store's export can be imported at the head office.
+func parseMenuSheet(sheet [][]string, hq bool) ([]ImportRow, error) {
 	names := map[string]string{} // normalised header -> column key
 	for key, list := range importColumns {
+		if hq && storeOnlyColumns[key] {
+			continue
+		}
 		for _, n := range list {
 			names[normHeader(n)] = key
+		}
+	}
+	if hq {
+		for key, list := range hqImportColumns {
+			for _, n := range list {
+				names[normHeader(n)] = key
+			}
 		}
 	}
 	col := map[string]int{}
@@ -320,7 +337,7 @@ func parseMenuSheet(sheet [][]string) ([]ImportRow, error) {
 					if _, dup := col[key]; !dup {
 						col[key] = i
 					}
-				} else if prefix, ok := platformHeader(c); ok {
+				} else if prefix, ok := platformHeader(c); ok && !hq {
 					if _, dup := platCol[prefix]; !dup {
 						platCol[prefix] = i
 					}
@@ -466,11 +483,24 @@ func parseMenuSheet(sheet [][]string) ([]ImportRow, error) {
 				bad("platform_price_invalid")
 			}
 		}
+		if hq {
+			hqCells(&r, get)
+		}
+		keys := []string{}
 		if r.Category != "" && r.Name != "" {
-			key := r.Category + "\x00" + r.Name
+			keys = append(keys, r.Category+"\x00"+r.Name)
+		}
+		if r.Code != "" {
+			keys = append(keys, "\x01"+r.Code)
+		}
+		for _, key := range keys {
 			if first, dup := seen[key]; dup {
 				r.Errors = append(r.Errors, fmt.Sprintf("duplicate_of_line:%d", first))
-			} else {
+				break
+			}
+		}
+		for _, key := range keys {
+			if _, dup := seen[key]; !dup {
 				seen[key] = line
 			}
 		}
@@ -668,20 +698,27 @@ func (ic *importContext) templateIDs(r *ImportRow) []int64 {
 func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var branchID int64
+		var hq *int64 // the head office's import (hq_import.go)
 		var status string
 		var content []byte
-		err := tx.QueryRow(ctx, `SELECT branch_id, status, content FROM menu_imports WHERE id=$1 FOR UPDATE`, id).
-			Scan(&branchID, &status, &content)
+		err := tx.QueryRow(ctx, `SELECT branch_id, hq_merchant_id, status, content FROM menu_imports WHERE id=$1 FOR UPDATE`, id).
+			Scan(&branchID, &hq, &status, &content)
 		if isNoRows(err) || (err == nil && status != "pending") {
 			return nil // gone or already handled: nothing to retry
 		} else if err != nil {
 			return err
 		}
+		changed := func() error {
+			if hq != nil {
+				return nil // no store's menu is touched
+			}
+			return branchChanged(ctx, tx, branchID)
+		}
 		var rows []ImportRow
 		sheet, perr := a.media.Sheet(ctx, content, true)
 		switch e := media.AsError(perr); {
 		case perr == nil:
-			rows, perr = parseMenuSheet(sheet)
+			rows, perr = parseMenuSheet(sheet, hq != nil)
 		case e != nil:
 			perr = errors.New(e.Msg)
 		default:
@@ -692,15 +729,25 @@ func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 			if err != nil {
 				return err
 			}
-			return branchChanged(ctx, tx, branchID)
+			return changed()
 		}
-		ic, err := loadImportContext(ctx, tx, branchID)
-		if err != nil {
-			return err
+		var resolve func(*ImportRow)
+		if hq != nil {
+			hc, err := loadHQImportContext(ctx, tx, *hq)
+			if err != nil {
+				return err
+			}
+			resolve = func(r *ImportRow) { hc.resolve(r) }
+		} else {
+			ic, err := loadImportContext(ctx, tx, branchID)
+			if err != nil {
+				return err
+			}
+			resolve = func(r *ImportRow) { ic.resolve(r) }
 		}
 		valid := 0
 		for i := range rows {
-			ic.resolve(&rows[i])
+			resolve(&rows[i])
 			if len(rows[i].Errors) == 0 {
 				valid++
 			}
@@ -710,7 +757,7 @@ func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 			error_rows=$5, content=NULL WHERE id=$1`, id, b, len(rows), valid, len(rows)-valid); err != nil {
 			return err
 		}
-		return branchChanged(ctx, tx, branchID)
+		return changed()
 	})
 }
 
@@ -749,7 +796,7 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
 		var raw []byte
-		err := tx.QueryRow(ctx, `SELECT status, rows FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='excel' FOR UPDATE`, id, branchID).
+		err := tx.QueryRow(ctx, `SELECT status, rows FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='excel' AND hq_merchant_id IS NULL FOR UPDATE`, id, branchID).
 			Scan(&status, &raw)
 		if isNoRows(err) {
 			return ErrNotFound

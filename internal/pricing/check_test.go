@@ -958,4 +958,25 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	if 800+1140+320+90+600 != 2950 || 400+280+90+480 != 1250 || 800+1235+320+90 != 2445 {
 		t.Fatal("29.50, 12.50, 24.45")
 	}
+	// LS-S1d (the head office's goods by Excel, LS11): the sheet writes the head office's price and
+	// nothing else; the stores' prices are LS1's. T3 (+15%, up to 5.00): 小炒黄牛肉 380.00 × 1.15 =
+	// 437.00 → 440.00, 酸梅汤 80.00 × 1.15 = 92.00 → 95.00; Second (−5%, up to 5.00): 380.00 × 0.95 =
+	// 361.00 → 365.00, 80.00 × 0.95 = 76.00 → 80.00; 米饭 not in price plans 25.00 at both
+	if PlanPrice(38000, 1500, 500, nil) != 44000 || PlanPrice(8000, 1500, 500, nil) != 9500 ||
+		PlanPrice(38000, -500, 500, nil) != 36500 || PlanPrice(8000, -500, 500, nil) != 8000 {
+		t.Fatal("440.00, 95.00, 365.00, 80.00")
+	}
+	// T3's own 470.00 is within 440.00 ± 10% (396.00–484.00); an order of a 小炒黄牛肉 and two
+	// 米饭 is 440.00 + 50.00 = 490.00
+	if lo, hi := PriceRange(44000, 1000); lo != 39600 || hi != 48400 || !LocalPriceOK("range", 44000, 1000, 47000) || 44000+2*2500 != 49000 {
+		t.Fatal("396.00–484.00, 490.00")
+	}
+	// the sheet again with 400.00: T3 400.00 × 1.15 = 460.00, its 470.00 within 414.00–506.00 stays;
+	// Second 400.00 × 0.95 = 380.00
+	if PlanPrice(40000, 1500, 500, nil) != 46000 || PlanPrice(40000, -500, 500, nil) != 38000 {
+		t.Fatal("460.00, 380.00")
+	}
+	if lo, hi := PriceRange(46000, 1000); lo != 41400 || hi != 50600 || !LocalPriceOK("range", 46000, 1000, 47000) {
+		t.Fatal("414.00–506.00")
+	}
 }

@@ -412,6 +412,9 @@ export interface ImportRow {
   image_url: string; image_set: boolean; photos: string[]; photos_set: boolean; details: string; details_set: boolean
   specs: ImportSpecGroup[]; specs_set: boolean; new_category?: boolean
   templates?: string[]; templates_set?: boolean
+  // the head office's sheet (docs/CHAIN_DESIGN.md §7.1): blank keeps, on a new good the default
+  code?: string; scope?: string[]; scope_all?: boolean; scope_set?: boolean
+  price_rule?: '' | 'locked' | 'range' | 'free'; range_bp?: number; must_sell?: boolean | null; no_plan?: boolean | null
   action: string; old_price?: number; errors: string[]
 }
 export interface MenuImport {

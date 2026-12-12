@@ -1379,7 +1379,7 @@ func (a *App) ImportHistory(ctx context.Context, branchID int64) ([]ImportRecord
 			m.created_at, m.applied_at, g.n, g.reading, g.failed
 		FROM menu_imports m, LATERAL (SELECT count(*) AS n, count(*) FILTER (WHERE status IN ('queued','reading')) AS reading,
 			count(*) FILTER (WHERE status = 'failed') AS failed FROM menu_import_images WHERE import_id = m.id) g
-		WHERE m.branch_id=$1 AND (m.kind = 'excel' OR g.n > 0 OR m.status IN ('applied', 'undone'))
+		WHERE m.branch_id=$1 AND m.hq_merchant_id IS NULL AND (m.kind = 'excel' OR g.n > 0 OR m.status IN ('applied', 'undone'))
 		ORDER BY m.id DESC LIMIT 50`, branchID)
 	if err != nil {
 		return nil, err
