@@ -393,7 +393,8 @@ func (s *Server) hqFinance(c *gin.Context, sc *app.HQScope) {
 func (s *Server) hqSales(c *gin.Context, sc *app.HQScope) {
 	group, picked := hqStoresPicked(c)
 	from, to := c.Query("from"), c.Query("to")
-	out, err := s.App.HQSalesOf(c, sc, group, picked, from, to, c.Query("channel"))
+	brand, _ := strconv.ParseInt(c.Query("brand"), 10, 64)
+	out, err := s.App.HQSalesOf(c, sc, group, picked, from, to, c.Query("channel"), brand)
 	if err != nil || !wantsXLSX(c) {
 		reply(c, out, err)
 		return
@@ -482,6 +483,9 @@ func (s *Server) hqSales(c *gin.Context, sc *app.HQScope) {
 	name := fmt.Sprintf("hq_sales_%s_%s", from, to)
 	if out.Channel != "" {
 		name += "_" + out.Channel
+	}
+	if out.Brand != 0 {
+		name += fmt.Sprintf("_brand%d", out.Brand)
 	}
 	sendXLSX(c, name, xlsx.Sheet{Name: w("按店对比", "By store"), Rows: stores}, xlsx.Sheet{Name: w("按商品", "By good"), Rows: goods},
 		xlsx.Sheet{Name: w("按渠道", "By channel"), Rows: chans}, xlsx.Sheet{Name: w("按时段", "By hour"), Rows: hours})

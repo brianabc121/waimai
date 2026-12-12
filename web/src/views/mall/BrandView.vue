@@ -14,6 +14,8 @@ import { cart, useCart } from '../../cart'
 import { storePath } from '../../site'
 import { pageTitle } from '../../seo'
 import MePage from '../me/MePage.vue'
+import { isFavorite, setFavorite } from '../me/me'
+import { loadCustomer, loginRoute } from '../../customer'
 
 const props = defineProps<{ slug: string }>()
 const router = useRouter()
@@ -34,6 +36,22 @@ async function load() {
   } catch { if (n === seq) { missing.value = true; page.value = null } }
 }
 watch(() => [props.slug, spot.value?.lat, spot.value?.lng, locale.value].join('|'), () => void load(), { immediate: true })
+
+// keeping the brand: kept at any outlet is kept at all of them (§8.3); the
+// calls go by an outlet's address
+const favorite = ref(false)
+const toast = ref('')
+const favSlug = computed(() => chosen.value || page.value?.outlets[0]?.slug || '')
+watch(favSlug, sl => { if (sl) void isFavorite(sl).then(on => { favorite.value = on }).catch(() => null) })
+async function toggleFavorite() {
+  if (!(await loadCustomer())) { void router.push(loginRoute(`/mall/b/${props.slug}`)); return }
+  try {
+    await setFavorite(favSlug.value, !favorite.value)
+    favorite.value = !favorite.value
+    toast.value = t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand: name.value })
+    setTimeout(() => { toast.value = '' }, 2000)
+  } catch { /* stays as it was */ }
+}
 
 const name = computed(() => page.value ? pick(page.value.name, page.value.name_en) : '')
 const picked = computed(() => page.value?.outlets.find(o => o.slug === chosen.value) ?? null)
@@ -69,7 +87,12 @@ function go() {
           </p>
           <p v-if="page.intro" class="intro">{{ page.intro }}</p>
         </div>
+        <button v-if="favSlug" type="button" class="fav" :class="{ on: favorite }" :aria-label="t(favorite ? 'mf.faved' : 'mf.fav')" :aria-pressed="favorite"
+          data-testid="brand-favorite" @click="toggleFavorite">
+          <svg viewBox="0 0 24 24" width="22" height="22" :fill="favorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.500l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.900z" /></svg>
+          <span>{{ t(favorite ? 'mf.faved' : 'mf.fav') }}</span></button>
       </section>
+      <div v-if="toast" class="bp-toast" role="status" data-testid="brand-toast">{{ toast }}</div>
 
       <div class="bp-h2"><b>{{ t('ls.bp.pick_title') }}</b>
         <span v-if="spot && place" class="muted small">📍 {{ t('ls.bp.to', { place }) }}</span></div>
@@ -113,6 +136,9 @@ function go() {
 .bp-head .meta { margin: 0; color: var(--muted); font-size: 13px; }
 .bp-head .rate { color: #c58a00; }
 .bp-head .intro { margin: 6px 0 0; font-size: 13px; color: #5c4a3c; }
+.bp-head .fav { flex: none; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 4px; }
+.bp-head .fav.on { color: var(--star, #e0a100); }
+.bp-toast { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); z-index: 30; background: rgba(40, 24, 16, .88); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 80vw; text-align: center; }
 .grow { flex: 1; min-width: 0; }
 .bp-h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 16px; }
 .bp-o { display: flex; flex-direction: column; gap: 6px; text-align: start; width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font: inherit; color: var(--ink); cursor: pointer; }

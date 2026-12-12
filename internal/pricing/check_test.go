@@ -1040,4 +1040,14 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 		bases[0]+pick[0]+8000+16000+8000 != 53428 || pick[0]+16000 != 23143 {
 		t.Fatalf("shares %v, bases %v, pickup %v; hand-worked 17.15 / 3.21, 142.85 / 26.79, 71.43", shares, bases, pick)
 	}
+
+	// LS6 narrowed to a head office brand (third batch ③ part ②): only the brand's outlets'
+	// orders, each store's line its takings page for that brand. T (its own brand gone up):
+	// pickup 2 × 酸梅汤 80.00 = 160.00. S: its own brand's 饭 45.00, the outlet's 酸梅汤 +
+	// 饭 = 125.00. Whole: T 160.00, S 170.00 from 2, together 330.00 from 3; 一品湘: T 160.00,
+	// S 125.00 from 1, together 285.00 from 2; 酸梅汤 3 for 240.00, 饭 1 for 45.00
+	if t1, s1, s2 := int64(2*8000), int64(4500), int64(8000+4500); t1 != 16000 || s2 != 12500 || t1+s1+s2 != 33000 ||
+		t1+s2 != 28500 || 3*8000 != 24000 {
+		t.Fatal("160.00, 125.00, 330.00, 285.00")
+	}
 }

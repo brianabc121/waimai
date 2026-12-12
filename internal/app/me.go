@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -68,7 +70,7 @@ func (a *App) CustomerProfile(ctx context.Context, customerID int64) (*Profile, 
 	p := &Profile{ID: customerID, MemberNo: MemberNo(customerID)}
 	err := a.DB.QueryRow(ctx, `SELECT phone, nickname, avatar_at,
 		(SELECT count(*) FROM customer_messages m WHERE m.customer_id = c.id AND m.read_at IS NULL),
-		(SELECT count(*) FROM customer_favorites f JOIN branches b ON b.id = f.branch_id
+		(SELECT count(DISTINCT coalesce(-br.chain_brand_id, br.id)) FROM customer_favorites f JOIN branches b ON b.id = f.branch_id
 			JOIN brands br ON br.id = f.brand_id AND br.status = 'active'
 			WHERE f.customer_id = c.id AND b.deleted_at IS NULL),
 		EXISTS (SELECT 1 FROM hire_posts j WHERE j.customer_id = c.id AND j.status <> 'deleted'),
@@ -214,39 +216,80 @@ type MyStore struct {
 	Currency    string     `json:"currency"`
 	Favorite    bool       `json:"favorite"`
 	LastOrderAt *time.Time `json:"last_order_at"`
+	// Chain is the head office brand of an outlet: keeping one outlet keeps
+	// the brand, all its outlets (docs/CHAIN_DESIGN.md §8.3).
+	Chain *ChainRef `json:"chain,omitempty"`
 }
 
+// favKept is whether the customer ($1) keeps the brand br: itself, or as an
+// outlet of a head office brand kept at any of its outlets (收藏品牌).
+const favKept = `EXISTS (SELECT 1 FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id
+	WHERE f.customer_id = $1 AND (f.brand_id = br.id OR (br.chain_brand_id IS NOT NULL AND fb.chain_brand_id = br.chain_brand_id)))`
+
 // MyStores lists the stores the customer keeps and those they ordered from,
-// the most recently used first. With favoritesOnly, only the kept ones.
+// the most recently used first. With favoritesOnly, only the kept ones. An
+// outlet of a head office brand is listed when kept there or ordered from,
+// marked kept when the brand is kept at any outlet.
 func (a *App) MyStores(ctx context.Context, customerID int64, favoritesOnly bool) ([]MyStore, error) {
-	rows, err := a.DB.Query(ctx, `SELECT `+brandRefCols+`, b.phone, b.address, b.currency, f.customer_id IS NOT NULL, lo.at
+	rows, err := a.DB.Query(ctx, `SELECT `+brandRefCols+`, b.phone, b.address, b.currency, `+favKept+`, lo.at, br.chain_brand_id
 		FROM brands br JOIN branches b ON b.id = br.branch_id
 		LEFT JOIN customer_favorites f ON f.brand_id = br.id AND f.customer_id = $1
 		LEFT JOIN (SELECT brand_id, max(created_at) AS at FROM orders WHERE customer_id = $1 GROUP BY 1) lo ON lo.brand_id = br.id
 		WHERE b.deleted_at IS NULL AND br.status = 'active' AND EXISTS (SELECT 1 FROM merchants m WHERE m.id = b.merchant_id AND m.deleted_at IS NULL)
-			AND (f.customer_id IS NOT NULL OR (lo.at IS NOT NULL AND NOT $2))
+			AND (f.customer_id IS NOT NULL OR (lo.at IS NOT NULL AND (NOT $2 OR `+favKept+`)))
 		ORDER BY greatest(lo.at, f.created_at) DESC NULLS LAST LIMIT 50`, customerID, favoritesOnly)
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (MyStore, error) {
+	chains := map[int64][]int{}
+	out := []MyStore{}
+	for rows.Next() {
 		var s MyStore
-		return s, r.Scan(&s.Slug, &s.Name, &s.NameEn, &s.LogoURL, &s.Phone, &s.Address, &s.Currency, &s.Favorite, &s.LastOrderAt)
-	})
-	if out == nil {
-		out = []MyStore{}
+		var chain *int64
+		if err := rows.Scan(&s.Slug, &s.Name, &s.NameEn, &s.LogoURL, &s.Phone, &s.Address, &s.Currency, &s.Favorite, &s.LastOrderAt, &chain); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if chain != nil {
+			chains[*chain] = append(chains[*chain], len(out))
+		}
+		out = append(out, s)
 	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(chains) == 0 {
+		return out, nil
+	}
+	err = rowsEach(ctx, a.DB, `SELECT c.id, c.slug, c.name, c.name_en,
+			(SELECT count(*) FROM brands br JOIN branches b ON b.id = br.branch_id
+			 WHERE br.chain_brand_id = c.id AND br.status = 'active' AND b.deleted_at IS NULL)
+		FROM chain_brands c WHERE c.id = ANY($1) AND c.status = 'active'`, []any{slices.Collect(maps.Keys(chains))}, func(r pgx.Rows) error {
+		var c ChainRef
+		if err := r.Scan(&c.ID, &c.Slug, &c.Name, &c.NameEn, &c.Outlets); err != nil {
+			return err
+		}
+		for _, i := range chains[c.ID] {
+			ref := c
+			out[i].Chain = &ref
+		}
+		return nil
+	})
 	return out, err
 }
 
+// IsFavorite is whether the customer keeps the store: for an outlet of a
+// head office brand, whether they keep the brand at any of its outlets.
 func (a *App) IsFavorite(ctx context.Context, customerID int64, slug string) (bool, error) {
 	var on bool
-	err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_favorites f JOIN brands br ON br.id = f.brand_id
-		WHERE f.customer_id=$1 AND br.slug=$2)`, customerID, slug).Scan(&on)
+	err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands br WHERE br.slug = $2 AND `+favKept+`)`, customerID, slug).Scan(&on)
 	return on, err
 }
 
-// SetFavorite keeps a store or lets it go.
+// SetFavorite keeps a store or lets it go. An outlet of a head office brand
+// keeps the brand: kept once, at the outlet it was kept at, and let go at
+// every outlet (docs/CHAIN_DESIGN.md §8.3).
 func (a *App) SetFavorite(ctx context.Context, customerID int64, slug string, on bool) error {
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
@@ -257,10 +300,12 @@ func (a *App) SetFavorite(ctx context.Context, customerID int64, slug string, on
 		return err
 	}
 	if on {
-		_, err = a.DB.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id) VALUES ($1,$2,$3)
+		_, err = a.DB.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id)
+			SELECT $1, $2, br.id FROM brands br WHERE br.id = $3 AND NOT `+favKept+`
 			ON CONFLICT DO NOTHING`, customerID, b.ID, br.ID)
 	} else {
-		_, err = a.DB.Exec(ctx, `DELETE FROM customer_favorites WHERE customer_id=$1 AND brand_id=$2`, customerID, br.ID)
+		_, err = a.DB.Exec(ctx, `DELETE FROM customer_favorites f USING brands fb WHERE f.customer_id = $1 AND fb.id = f.brand_id
+			AND (f.brand_id = $2 OR fb.chain_brand_id = (SELECT chain_brand_id FROM brands WHERE id = $2))`, customerID, br.ID)
 	}
 	return err
 }

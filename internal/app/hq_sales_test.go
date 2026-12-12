@@ -115,7 +115,7 @@ func TestHQSales(t *testing.T) {
 	noErr(t, err)
 	loc, _ := time.LoadLocation(b.Timezone)
 	today := time.Now().In(loc).Format(time.DateOnly)
-	rep, err := a.HQSalesOf(ctx, boss, 0, nil, today, today, "")
+	rep, err := a.HQSalesOf(ctx, boss, 0, nil, today, today, "", 0)
 	noErr(t, err)
 	if len(rep.Stores) != 2 || len(rep.Sums) != 1 || rep.Sums[0].Stores != 2 {
 		t.Fatalf("two stores, one currency: %+v", rep)
@@ -224,7 +224,7 @@ func TestHQSales(t *testing.T) {
 
 	// pickup only: 酸梅汤 T 1 (71.43) + S 2 (160.00) = 3, 231.43; hours
 	// of the two pickups; the stores and the channels stay whole
-	pk, err := a.HQSalesOf(ctx, boss, 0, nil, today, today, "pickup")
+	pk, err := a.HQSalesOf(ctx, boss, 0, nil, today, today, "pickup", 0)
 	noErr(t, err)
 	if len(pk.Items) != 1 || pk.Items[0].HQItemID != plum || pk.Items[0].Qty != 3 || pk.Items[0].Amount != 23143 {
 		t.Fatalf("pickup goods: %+v", pk.Items)
@@ -240,14 +240,154 @@ func TestHQSales(t *testing.T) {
 	}
 
 	// one store picked; a channel that is not one; a period backwards
-	one, err := a.HQSalesOf(ctx, boss, 0, []int64{s}, today, today, "")
+	one, err := a.HQSalesOf(ctx, boss, 0, []int64{s}, today, today, "", 0)
 	noErr(t, err)
 	if len(one.Stores) != 1 || one.Sums[0].Recon.Total != 41000 || len(one.Items) != 2 || one.Items[0].Qty != 4 {
 		t.Fatalf("S only: %+v", one)
 	}
-	_, err = a.HQSalesOf(ctx, boss, 0, nil, today, today, "drone")
+	_, err = a.HQSalesOf(ctx, boss, 0, nil, today, today, "drone", 0)
 	wantCode(t, err, "VALIDATION")
-	_, err = a.HQSalesOf(ctx, boss, 0, nil, today, "2020-01-01", "")
+	_, err = a.HQSalesOf(ctx, boss, 0, nil, today, "2020-01-01", "", 0)
 	wantCode(t, err, "VALIDATION")
 	checked(t, "合并营业报表 T 桌重放", t1.ID)
+}
+
+// TestHQSalesByBrand is the sales report narrowed to one head office brand
+// (docs/CHAIN_DESIGN.md §24.14, rule LS6): 一品湘 is T's own brand gone up
+// and an outlet S opened beside its own brand. Narrowed to 一品湘, T's line
+// is all of T (its only brand is the outlet) and S's line only the outlet's
+// order, the reconciliation S's takings page shows for that brand (rule R);
+// the channels, hours and goods are those orders'. Every order is checked.
+func TestHQSalesByBrand(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	c := newChain(t)
+	boss := c.scope(t, c.boss)
+	tt, s := c.branchID, c.b2
+	for _, id := range []int64{tt, s} {
+		_, err := a.SaveSettings(ctx, id, app.SettingsInput{Name: uniq("store"), AcceptTimeoutMinutes: 10, PickupEnabled: true,
+			DeliveryEnabled: true, OpenTime: "00:00", CloseTime: "00:00"})
+		noErr(t, err)
+	}
+	// the head office's 酸梅汤 80.00 at both; S's own 饭 45.00
+	drinks, err := a.HQSaveCategory(ctx, boss, c.boss, 0, app.HQCategoryInput{Name: "饮品"})
+	noErr(t, err)
+	plum, err := a.HQSaveItem(ctx, boss, c.boss, 0, app.HQItemInput{CategoryID: drinks, Code: "D01", Name: "酸梅汤", Price: 8000,
+		DeliveryAvailable: true, PickupAvailable: true, Scope: app.HQItemScope{All: true}})
+	noErr(t, err)
+	_, err = a.HQPublish(ctx, boss, c.boss, uniq("pub"), app.HQPublishInput{})
+	noErr(t, err)
+	tPlum, sPlum := hqCopy(t, tt, plum), hqCopy(t, s, plum)
+	cat, err := a.SaveCategory(ctx, s, 0, app.CategoryInput{Name: "C"})
+	noErr(t, err)
+	rice, err := a.SaveItem(ctx, s, 0, app.ItemInput{Name: "饭", Price: 4500, CategoryID: cat, Published: true, PickupAvailable: true,
+		DeliveryAvailable: true})
+	noErr(t, err)
+
+	// 一品湘: T's own brand up; S opens it beside its own
+	var tMain, sMain int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, tt).Scan(&tMain))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, s).Scan(&sMain))
+	chain, err := a.SaveChainBrand(ctx, boss, 0, app.ChainBrandInput{Name: "一品湘", Code: brandCode("Y"), FromBrandID: tMain})
+	noErr(t, err)
+	_, err = a.OpenChainOutlet(ctx, boss, chain, app.OutletInput{BranchID: s, How: "new", Name: "一品湘（S）", Delivery: true})
+	noErr(t, err)
+	var sOutlet int64
+	var sMainSlug, sOutletSlug string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id, slug FROM brands WHERE branch_id=$1 AND chain_brand_id=$2`, s, chain).Scan(&sOutlet, &sOutletSlug))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT slug FROM brands WHERE id=$1`, sMain).Scan(&sMainSlug))
+
+	pickup := func(slug string, lines ...app.QuoteLineInput) *app.Order {
+		t.Helper()
+		q, err := a.CreateQuote(ctx, slug, app.QuoteInput{ServiceType: "pickup", Items: lines}, "+639170000003")
+		noErr(t, err)
+		p, err := a.PlaceOrder(ctx, slug, "+639170000003", uniq("k"), app.PlaceOrderInput{QuoteID: q.ID, CustomerName: "Cy"})
+		noErr(t, err)
+		o, err := a.OrderByToken(ctx, p.AccessToken)
+		noErr(t, err)
+		o = pickupDone(t, o)
+		checked(t, "营业报表按品牌 "+slug, o.ID)
+		return o
+	}
+	// T (一品湘): 2 × 80.00 = 160.00; S itself: 饭 45.00; S's 一品湘: 80.00 + 45.00 = 125.00
+	t1 := pickup(c.slug, app.QuoteLineInput{ItemID: tPlum.ID, Qty: 2})
+	s1 := pickup(sMainSlug, app.QuoteLineInput{ItemID: rice, Qty: 1})
+	s2 := pickup(sOutletSlug, app.QuoteLineInput{ItemID: sPlum.ID, Qty: 1}, app.QuoteLineInput{ItemID: rice, Qty: 1})
+	for _, x := range []struct {
+		o           *app.Order
+		brand, want int64
+	}{{t1, tMain, 16000}, {s1, sMain, 4500}, {s2, sOutlet, 12500}} {
+		if x.o.Totals.Total != x.want || x.o.BrandID != x.brand {
+			t.Fatalf("order %d: %d of brand %v, hand-worked %d of %d", x.o.ID, x.o.Totals.Total, x.o.BrandID, x.want, x.brand)
+		}
+	}
+
+	b, err := a.BranchByID(ctx, tt)
+	noErr(t, err)
+	loc, _ := time.LoadLocation(b.Timezone)
+	today := time.Now().In(loc).Format(time.DateOnly)
+	line := func(rep *app.HQSalesView, id int64) *app.HQSalesStore {
+		for i := range rep.Stores {
+			if rep.Stores[i].BranchID == id {
+				return &rep.Stores[i]
+			}
+		}
+		return nil
+	}
+	// every order: T 160.00 from 1, S 170.00 from 2, 330.00 from 3; 一品湘 to pick
+	all, err := a.HQSalesOf(ctx, boss, 0, nil, today, today, "", 0)
+	noErr(t, err)
+	if len(all.Brands) != 1 || all.Brands[0].ID != chain || all.Brand != 0 ||
+		line(all, tt).Recon.Total != 16000 || line(all, s).Recon.Total != 17000 || line(all, s).Recon.Count != 2 ||
+		len(all.Sums) != 1 || all.Sums[0].Recon.Total != 33000 || all.Sums[0].Recon.Count != 3 {
+		t.Fatalf("every order: %+v", all)
+	}
+	// 一品湘 only: T 160.00, S 125.00 (its outlet), 285.00 from 2
+	rep, err := a.HQSalesOf(ctx, boss, 0, nil, today, today, "", chain)
+	noErr(t, err)
+	if rep.Brand != chain || len(rep.Stores) != 2 || line(rep, tt).Recon.Total != 16000 || line(rep, s).Recon.Total != 12500 ||
+		line(rep, s).Recon.Count != 1 || rep.Sums[0].Recon.Total != 28500 || rep.Sums[0].Recon.Count != 2 {
+		t.Fatalf("一品湘: %+v", rep)
+	}
+	// S's line is S's takings page read for the outlet (rule R)
+	sr, err := a.Reconciliation(ctx, s, []int64{sOutlet}, today, today)
+	noErr(t, err)
+	if sr.Total != line(rep, s).Recon.Total || sr.Count != line(rep, s).Recon.Count {
+		t.Fatalf("S for 一品湘 %d/%d, its takings page %d/%d", line(rep, s).Recon.Total, line(rep, s).Recon.Count, sr.Total, sr.Count)
+	}
+	// the channels and the hours: those two orders
+	chanSum, chanN, hourN := int64(0), 0, 0
+	for _, ch := range rep.Channels {
+		chanSum += ch.Amount
+		chanN += ch.Count
+	}
+	for _, h := range rep.Hours {
+		hourN += h.Count
+	}
+	if chanSum != 28500 || chanN != 2 || hourN != 2 || len(rep.Channels) != 1 || rep.Channels[0].Channel != "pickup" {
+		t.Fatalf("channels %+v, hours %+v", rep.Channels, rep.Hours)
+	}
+	// the goods: 酸梅汤 3 (T 2, S 1) 240.00; 饭 1 at S 45.00 (no tax, no discounts)
+	goods := map[string][2]int64{}
+	for _, it := range rep.Items {
+		goods[it.Name] = [2]int64{int64(it.Qty), it.Amount}
+	}
+	if len(goods) != 2 || goods["酸梅汤"] != [2]int64{3, 24000} || goods["饭"] != [2]int64{1, 4500} {
+		t.Fatalf("goods of 一品湘: %+v", rep.Items)
+	}
+	// S alone, and a brand that is not the head office's
+	one, err := a.HQSalesOf(ctx, boss, 0, []int64{s}, today, today, "", chain)
+	noErr(t, err)
+	if len(one.Stores) != 1 || one.Stores[0].Recon.Total != 12500 {
+		t.Fatalf("S alone for 一品湘: %+v", one.Stores)
+	}
+	other := newChain(t)
+	otherBoss := other.scope(t, other.boss)
+	var otherMain int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, other.branchID).Scan(&otherMain))
+	theirs, err := a.SaveChainBrand(ctx, otherBoss, 0, app.ChainBrandInput{Name: "别家", Code: brandCode("Z"), FromBrandID: otherMain})
+	noErr(t, err)
+	_, err = a.HQSalesOf(ctx, boss, 0, nil, today, today, "", theirs)
+	wantCode(t, err, "BRAND_UNKNOWN")
+	checked(t, "营业报表按品牌 S 一品湘重放", s2.ID)
 }

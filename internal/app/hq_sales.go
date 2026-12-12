@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"net/http"
 	"slices"
 	"strconv"
 
@@ -97,9 +98,13 @@ type HQSalesItem struct {
 }
 
 type HQSalesView struct {
-	From     string           `json:"from"`
-	To       string           `json:"to"`
-	Channel  string           `json:"channel"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Channel string `json:"channel"`
+	// Brand is the head office brand the report is narrowed to (0 every
+	// order); Brands the head office's brands to pick from.
+	Brand    int64            `json:"brand"`
+	Brands   []HQSalesBrand   `json:"brands"`
 	Stores   []HQSalesStore   `json:"stores"`
 	Sums     []HQSalesSum     `json:"sums"`
 	Channels []HQSalesChannel `json:"channels"`
@@ -107,10 +112,20 @@ type HQSalesView struct {
 	Items    []HQSalesItem    `json:"items"`
 }
 
+// HQSalesBrand is a head office brand the report can be narrowed to.
+type HQSalesBrand struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 // HQSalesOf reads the report. channel ("" all) narrows the goods and the
 // hours; the stores and the channels are always every order, as the
-// stores' takings pages.
-func (a *App) HQSalesOf(ctx context.Context, s *HQScope, groupID int64, picked []int64, from, to, channel string) (*HQSalesView, error) {
+// stores' takings pages. brand (0 none) narrows everything to the orders of
+// one head office brand: each store that has an outlet of it, its line that
+// outlet's reconciliation (the store's takings page read for that brand,
+// docs/MULTI_BRAND_DESIGN.md §12, rule R), its channels, hours and goods
+// those orders' (docs/CHAIN_DESIGN.md §24.14).
+func (a *App) HQSalesOf(ctx context.Context, s *HQScope, groupID int64, picked []int64, from, to, channel string, brand int64) (*HQSalesView, error) {
 	if !s.Can(PermHQFinance) {
 		return nil, errHQForbidden
 	}
@@ -124,12 +139,48 @@ func (a *App) HQSalesOf(ctx context.Context, s *HQScope, groupID int64, picked [
 	if err != nil {
 		return nil, err
 	}
-	out := &HQSalesView{From: from, To: to, Channel: channel, Stores: []HQSalesStore{}, Sums: []HQSalesSum{},
-		Channels: []HQSalesChannel{}, Hours: []HQSalesHour{}, Items: []HQSalesItem{}}
+	out := &HQSalesView{From: from, To: to, Channel: channel, Brand: brand, Brands: []HQSalesBrand{}, Stores: []HQSalesStore{},
+		Sums: []HQSalesSum{}, Channels: []HQSalesChannel{}, Hours: []HQSalesHour{}, Items: []HQSalesItem{}}
+	if err := rowsEach(ctx, a.DB, `SELECT id, name FROM chain_brands WHERE merchant_id = $1 AND status = 'active' ORDER BY sort, id`,
+		[]any{s.MerchantID}, func(r pgx.Rows) error {
+			var b HQSalesBrand
+			if err := r.Scan(&b.ID, &b.Name); err != nil {
+				return err
+			}
+			out.Brands = append(out.Brands, b)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// a brand's outlets at each store (brands the store has, outlets of it)
+	var outlets map[int64][]int64
+	if brand != 0 {
+		if !slices.ContainsFunc(out.Brands, func(b HQSalesBrand) bool { return b.ID == brand }) {
+			return nil, Err(http.StatusNotFound, "BRAND_UNKNOWN", "no such brand at the head office")
+		}
+		outlets = map[int64][]int64{}
+		if err := rowsEach(ctx, a.DB, `SELECT branch_id, id FROM brands WHERE chain_brand_id = $1 AND branch_id = ANY($2) ORDER BY id`,
+			[]any{brand, ids}, func(r pgx.Rows) error {
+				var b, id int64
+				if err := r.Scan(&b, &id); err != nil {
+					return err
+				}
+				outlets[b] = append(outlets[b], id)
+				return nil
+			}); err != nil {
+			return nil, err
+		}
+	}
 	items := map[string]*HQSalesItem{}
 	var itemKeys []string
 	for _, id := range ids {
-		r, err := a.Reconciliation(ctx, id, nil, from, to)
+		var only []int64 // nil: every order of the store
+		if brand != 0 {
+			if only = outlets[id]; only == nil {
+				continue // the brand has no outlet here
+			}
+		}
+		r, err := a.Reconciliation(ctx, id, only, from, to)
 		if err != nil {
 			return nil, err
 		}
@@ -148,7 +199,7 @@ func (a *App) HQSalesOf(ctx context.Context, s *HQScope, groupID int64, picked [
 		out.Sums[i].Stores++
 		out.Sums[i].Recon.add(st.Recon)
 
-		chans, err := salesCells(ctx, a.DB, id, from, to, "", hqChannelSQL)
+		chans, err := salesCells(ctx, a.DB, id, only, from, to, "", hqChannelSQL)
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +218,7 @@ func (a *App) HQSalesOf(ctx context.Context, s *HQScope, groupID int64, picked [
 			x.Amount += c.Amount
 			x.Stores = append(x.Stores, c)
 		}
-		hours, err := salesCells(ctx, a.DB, id, from, to, channel, `extract(hour FROM o.created_at AT TIME ZONE b.timezone)::int::text`)
+		hours, err := salesCells(ctx, a.DB, id, only, from, to, channel, `extract(hour FROM o.created_at AT TIME ZONE b.timezone)::int::text`)
 		if err != nil {
 			return nil, err
 		}
@@ -186,7 +237,7 @@ func (a *App) HQSalesOf(ctx context.Context, s *HQScope, groupID int64, picked [
 			x.Amount += c.Amount
 			x.Stores = append(x.Stores, c)
 		}
-		lines, err := goodsSold(ctx, a.DB, id, from, to, channel)
+		lines, err := goodsSold(ctx, a.DB, id, only, from, to, channel)
 		if err != nil {
 			return nil, err
 		}
@@ -240,13 +291,14 @@ func (a *App) HQSalesOf(ctx context.Context, s *HQScope, groupID int64, picked [
 // salesCells splits a store's orders paid in the period (the takings page's
 // orders, paidInPeriod) by a key, with how many and what they came to
 // (receivableSQL): every order falls under one key, so the keys add up to
-// the store's reconciliation. channel ("" all) narrows them to one channel.
-func salesCells(ctx context.Context, q Querier, branchID int64, from, to, channel, key string) (map[string]HQSalesCell, error) {
+// the store's reconciliation. brands (nil all) narrows them to some of the
+// store's brands, as the reconciliation; channel ("" all) to one channel.
+func salesCells(ctx context.Context, q Querier, branchID int64, brands []int64, from, to, channel, key string) (map[string]HQSalesCell, error) {
 	out := map[string]HQSalesCell{}
 	err := rowsEach(ctx, q, `SELECT `+key+`, count(*), COALESCE(sum(`+receivableSQL+`), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE `+paidInPeriod+` AND ($5::text = '' OR `+hqChannelSQL+` = $5)
-		GROUP BY 1`, []any{branchID, from, to, []int64(nil), channel}, func(r pgx.Rows) error {
+		GROUP BY 1`, []any{branchID, from, to, brands, channel}, func(r pgx.Rows) error {
 		var k string
 		c := HQSalesCell{BranchID: branchID}
 		if err := r.Scan(&k, &c.Count, &c.Amount); err != nil {
@@ -272,8 +324,9 @@ type goodSold struct {
 // gifts left out, each at what it brought in: its net after the store's
 // discounts, less its tax when prices include tax, less its share of the
 // round-off (pricing.StaffBases, the same as the margin report and the
-// commissions). A line of a head office good carries that good.
-func goodsSold(ctx context.Context, q Querier, branchID int64, from, to, channel string) ([]goodSold, error) {
+// commissions). A line of a head office good carries that good. brands
+// (nil all) narrows the orders to some of the store's brands.
+func goodsSold(ctx context.Context, q Querier, branchID int64, brands []int64, from, to, channel string) ([]goodSold, error) {
 	type ord struct {
 		round int64
 		incl  bool
@@ -289,7 +342,7 @@ func goodsSold(ctx context.Context, q Querier, branchID int64, from, to, channel
 			LEFT JOIN menu_items m ON m.id = i.item_id LEFT JOIN hq_items h ON h.id = m.hq_item_id
 		WHERE `+paidInPeriod+` AND o.kind <> 'parcel' AND ($5::text = '' OR `+hqChannelSQL+` = $5)
 			AND i.prep_status <> 'cancelled' AND NOT i.is_gift
-		ORDER BY o.id, i.id`, []any{branchID, from, to, []int64(nil), channel}, func(r pgx.Rows) error {
+		ORDER BY o.id, i.id`, []any{branchID, from, to, brands, channel}, func(r pgx.Rows) error {
 		var id, round, net, tax int64
 		var incl bool
 		var l goodSold

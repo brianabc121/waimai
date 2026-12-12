@@ -14885,5 +14885,10 @@
  "ls.os.later": "Livraison et offres calculées au paiement",
  "ls.os.go": "Passer chez {name}",
  "ls.os.empty": "Le panier est vide : changer directement",
- "ls.os.none": "Aucune autre boutique près de vous"
+ "ls.os.none": "Aucune autre boutique près de vous",
+ "ls.sa.brand_all": "Marque : toutes",
+ "ls.sa.brand_note": "Avec une marque choisie, les quatre onglets ne comptent que ses commandes dans ses boutiques",
+ "ls.fv.on": "{brand} en favori : toutes ses boutiques",
+ "ls.fv.off": "{brand} retiré des favoris (toutes les boutiques)",
+ "ls.fv.outlets": "{n} boutiques"
 }

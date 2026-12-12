@@ -473,6 +473,7 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 		}
 		return true
 	}
+	var frequent []*MallStore
 	if q.CustomerID != 0 && len(delivers) > 0 {
 		if err := a.mallMine(ctx, q.CustomerID, delivers); err != nil {
 			return nil, err
@@ -484,11 +485,7 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 			}
 		}
 		sort.SliceStable(mine, func(i, j int) bool { return mine[i].lastUsed.After(*mine[j].lastUsed) })
-		for i, s := range mine {
-			if i < 8 {
-				out.Frequent = append(out.Frequent, s.Slug)
-			}
-		}
+		frequent = mine
 	}
 	if err := a.mallChains(ctx, listed); err != nil {
 		return nil, err
@@ -515,6 +512,21 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 				cardOf[c.ID] = len(out.Stores)
 			}
 			out.Stores = append(out.Stores, card)
+		}
+	}
+	// the stores the customer knows: an outlet goes by its brand's card, the
+	// brand once (收藏品牌, §8.3)
+	for _, s := range frequent {
+		slug := s.Slug
+		if s.Chain != nil {
+			i, ok := cardOf[s.Chain.ID]
+			if !ok {
+				continue
+			}
+			slug = out.Stores[i].Slug
+		}
+		if len(out.Frequent) < 8 && !slices.Contains(out.Frequent, slug) {
+			out.Frequent = append(out.Frequent, slug)
 		}
 	}
 	return out, nil
@@ -809,8 +821,13 @@ func (a *App) mallMine(ctx context.Context, customerID int64, list []*MallStore)
 			byID[s.brand.ID] = s
 		}
 	}
+	// a head office brand kept at one outlet is kept at all of them
 	rows, err := a.DB.Query(ctx, `SELECT brand_id, max(at) FROM (
 			SELECT brand_id, created_at AS at FROM customer_favorites WHERE customer_id = $1 AND branch_id = ANY($2)
+			UNION ALL
+			SELECT br.id, f.created_at FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id
+				JOIN brands br ON br.chain_brand_id = fb.chain_brand_id
+			WHERE f.customer_id = $1 AND br.branch_id = ANY($2)
 			UNION ALL
 			SELECT brand_id, created_at FROM orders WHERE customer_id = $1 AND branch_id = ANY($2)) u
 		WHERE brand_id IS NOT NULL GROUP BY 1`,
