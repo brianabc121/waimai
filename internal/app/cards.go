@@ -711,9 +711,10 @@ func (a *App) viewTiers(ctx context.Context, v CardViewer, cs []*CardView, lang 
 		var t StoredTier
 		var removed, running bool
 		var name string
+		// a head office offer's tier (no store, hq_stored.go) is not sent as a card
 		err := a.DB.QueryRow(ctx, `SELECT c.branch_id, c.brand_ids, c.name, t.pay, t.bonus, t.coupon_kind, t.coupon_value, t.coupon_min, t.coupon_qty, t.removed,
 				c.status='active' AND (c.starts_at IS NULL OR c.starts_at <= now()) AND (c.ends_at IS NULL OR c.ends_at > now())
-			FROM stored_tiers t JOIN stored_campaigns c ON c.id=t.campaign_id WHERE t.id=$1`, c.ID).
+			FROM stored_tiers t JOIN stored_campaigns c ON c.id=t.campaign_id WHERE t.id=$1 AND c.branch_id IS NOT NULL`, c.ID).
 			Scan(&bid, &brands, &name, &t.Pay, &t.Bonus, &t.CouponKind, &t.CouponValue, &t.CouponMin, &t.CouponQty, &removed, &running)
 		if isNoRows(err) {
 			continue

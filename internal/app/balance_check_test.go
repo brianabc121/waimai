@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -1004,7 +1005,7 @@ func bookAccounts(t *testing.T, scope int64) map[string]int64 {
 // B-S39 (W47–W49): one wallet for the chain; Makati tops up, BGC spends,
 // Ortigas pays back.
 //
-//	Makati: top-up 1,000.00 + 100.00 into the shared wallet:
+//	Makati: top-up 1,000.00 + 100.00 by the head office's offer (W52) into the shared wallet:
 //	  principal +1,000.00, bonus +100.00; store_topup −1,000.00, store_bonus −100.00
 //	BGC: 330.00 all from stored value, in proportion (W9):
 //	  principal 330.00 × 1,000 ÷ 1,100 = 300.00, bonus 30.00; store_stored_sales +330.00
@@ -1023,8 +1024,9 @@ func TestBalanceSampleChainWallet(t *testing.T) {
 		t.Fatalf("nothing to put together: %+v", mv)
 	}
 	book := -w.mid
+	_, plan := w.hqPlan(t, app.StoredCampaignInput{Name: "总部充1000送100", Tiers: []app.StoredTierInput{{Pay: 100000, Bonus: 10000}}})
 	cust, phone := customer(t)
-	tp := w.topup(t, w.makati, cust, app.TopupInput{TierID: w.tiers[w.makati][100000]})
+	tp := w.topup(t, w.makati, cust, app.TopupInput{TierID: plan[100000]})
 	wantJournal(t, "B-S39 top-up at Makati", `j.topup_id = $1 AND j.kind = 'topup'`, tp.ID, w.makati, w.mid,
 		map[string]int64{"stored_principal": 100000, "stored_bonus": 10000, "store_topup": -100000, "store_bonus": -10000})
 	wantBooks(t, "B-S39 top-up", bookAccounts(t, book), map[string]int64{"store_topup": -100000, "store_bonus": -10000})
@@ -1127,6 +1129,82 @@ func TestBalanceSampleChainMerge(t *testing.T) {
 	noErr(t, err)
 	if again.ID != mv.ID || journalCount(t)-before != 4 {
 		t.Fatalf("B-S40 asked again it merged again: %+v", again)
+	}
+	walletClean(t)
+}
+
+// B-S43 (W52): the head office's top-up offer at every store of the shared
+// wallet; its limits count over all of them.
+//
+//	the offer: X 1,000.00 + 100.00, 2 in all, 1 for each customer; Y 500.00 + 30.00, first top-up only
+//	A takes X at Makati: principal +1,000.00, bonus +100.00; store_topup −1,000.00, store_bonus −100.00 (done at Makati)
+//	B takes X at BGC: the same, done at BGC
+//	C asks X at Ortigas: refused, 2 of 2 taken; A asks Y at BGC: refused, A topped up before (at Makati);
+//	  A asks X at Ortigas: refused, A took it
+//	C takes Y at Ortigas: principal +500.00, bonus +30.00; store_topup −500.00, store_bonus −30.00
+//	the shared wallet: store_topup −2,500.00, store_bonus −230.00; the customers hold
+//	  1,100.00 + 1,100.00 + 530.00 = 2,730.00 = 2,500.00 + 230.00; the stores' own books are untouched
+//	the head office's page: 3 top-ups, 2,500.00 paid, 230.00 given; Makati 1 / 1,000.00 / 100.00,
+//	  BGC 1 / 1,000.00 / 100.00, Ortigas 1 / 500.00 / 30.00
+func TestBalanceSampleHQStored(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	w := newWalletChain(t)
+	_, err := a.HQSetWallet(ctx, w.boss, w.chain.boss, "PHP", "chain", uniq("w"))
+	noErr(t, err)
+	book := -w.mid
+	camp, plan := w.hqPlan(t, app.StoredCampaignInput{Name: "总部储值", Tiers: []app.StoredTierInput{
+		{Pay: 100000, Bonus: 10000, PerCustomer: ptr(1), Quota: ptr(2)}, {Pay: 50000, Bonus: 3000, FirstOnly: true}}})
+	x, y := plan[100000], plan[50000]
+	custA, _ := customer(t)
+	custB, _ := customer(t)
+	custC, _ := customer(t)
+
+	tp := w.topup(t, w.makati, custA, app.TopupInput{TierID: x})
+	wantJournal(t, "B-S43 A takes X at Makati", `j.topup_id = $1 AND j.kind = 'topup'`, tp.ID, w.makati, w.mid,
+		map[string]int64{"stored_principal": 100000, "stored_bonus": 10000, "store_topup": -100000, "store_bonus": -10000})
+	tp = w.topup(t, w.bgc, custB, app.TopupInput{TierID: x})
+	wantJournal(t, "B-S43 B takes X at BGC", `j.topup_id = $1 AND j.kind = 'topup'`, tp.ID, w.bgc, w.mid,
+		map[string]int64{"stored_principal": 100000, "stored_bonus": 10000, "store_topup": -100000, "store_bonus": -10000})
+	refused := func(step string, id, cust, tier int64, why string) {
+		t.Helper()
+		_, err := a.CreateTopup(ctx, w.slugOf(t, id), cust, app.TopupInput{TierID: tier})
+		var e *app.Error
+		if !errors.As(err, &e) || e.Code != "STORED_TIER_CLOSED" || e.Details.(map[string]any)["why"] != why {
+			t.Fatalf("%s: %v, hand-worked closed by %s", step, err, why)
+		}
+	}
+	refused("B-S43 C asks X at Ortigas", w.ortigas, custC, x, "quota")
+	refused("B-S43 A asks Y at BGC", w.bgc, custA, y, "first_only")
+	refused("B-S43 A asks X at Ortigas", w.ortigas, custA, x, "per_customer")
+	tp = w.topup(t, w.ortigas, custC, app.TopupInput{TierID: y})
+	wantJournal(t, "B-S43 C takes Y at Ortigas", `j.topup_id = $1 AND j.kind = 'topup'`, tp.ID, w.ortigas, w.mid,
+		map[string]int64{"stored_principal": 50000, "stored_bonus": 3000, "store_topup": -50000, "store_bonus": -3000})
+
+	wantBooks(t, "B-S43 the shared wallet", bookAccounts(t, book), map[string]int64{"store_topup": -250000, "store_bonus": -23000})
+	var heldAll int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT COALESCE(sum(balance), 0)::bigint FROM wallet_accounts WHERE scope_id=$1 AND customer_id = ANY($2)`,
+		book, []int64{custA, custB, custC}).Scan(&heldAll))
+	if heldAll != 273000 {
+		t.Fatalf("B-S43 the customers hold %d, hand-worked 273000", heldAll)
+	}
+	for _, id := range []int64{w.makati, w.bgc, w.ortigas} {
+		wantBooks(t, "B-S43 a store's own book", bookAccounts(t, id), map[string]int64{})
+	}
+	p, err := a.HQStoredOf(ctx, w.boss)
+	noErr(t, err)
+	cur := p.Currencies[0]
+	if len(cur.Campaigns) != 1 || cur.Campaigns[0].ID != camp || cur.Campaigns[0].Count != 3 || cur.Campaigns[0].Paid != 250000 ||
+		cur.Campaigns[0].Given != 23000 {
+		t.Fatalf("B-S43 the offer: %+v, hand-worked 3 top-ups, 250000 paid, 23000 given", cur.Campaigns)
+	}
+	want := map[int64][3]int64{w.makati: {1, 100000, 10000}, w.bgc: {1, 100000, 10000}, w.ortigas: {1, 50000, 3000}}
+	if len(cur.ByStore) != 3 {
+		t.Fatalf("B-S43 by store: %+v", cur.ByStore)
+	}
+	for _, s := range cur.ByStore {
+		if got := [3]int64{int64(s.Count), s.Paid, s.Given}; got != want[s.BranchID] {
+			t.Fatalf("B-S43 store %d sold %v, hand-worked %v", s.BranchID, got, want[s.BranchID])
+		}
 	}
 	walletClean(t)
 }

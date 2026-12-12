@@ -348,6 +348,10 @@ func (a *App) HQSetWallet(ctx context.Context, s *HQScope, by *User, currency, m
 			s.MerchantID, currency, mode, tz); err != nil {
 			return err
 		}
+		// top-ups by the offers of the wallet they go into (W52)
+		if err := storedModeChanged(ctx, tx, s.MerchantID, currency, mode, Actor{Type: "staff", ID: by.ID}); err != nil {
+			return err
+		}
 		var customers int
 		var moved int64
 		if mode == "chain" {
@@ -586,6 +590,26 @@ func checkWalletBooks(ctx context.Context, q Querier, sinceJ int64) ([]string, e
 		fail("W49 journal %d (%s) at store %d is in %s, the wallet was %s", id, kind, b, where[chain], mode)
 		return nil
 	})
+	if err != nil {
+		return bad, err
+	}
+	// W52 a top-up is paid by an offer of the wallet it went into: the head
+	// office's of the merchant and currency into the shared wallet, the
+	// store's own into the store's; and at the store that took the money
+	err = rowsEach(ctx, q, `SELECT j.id, t.id, COALESCE(c.id, 0) FROM wallet_journals j JOIN topups t ON t.id = j.topup_id
+		LEFT JOIN stored_campaigns c ON c.id = t.campaign_id
+		WHERE j.id > $1 AND j.kind = 'topup' AND (t.branch_id IS DISTINCT FROM j.branch_id OR t.currency <> j.currency
+			OR (c.id IS NULL AND j.merchant_id IS NOT NULL)
+			OR (c.id IS NOT NULL AND (c.merchant_id IS NULL) <> (j.merchant_id IS NULL))
+			OR c.merchant_id <> j.merchant_id OR c.currency <> j.currency OR c.branch_id <> t.branch_id)`,
+		[]any{sinceJ}, func(r pgx.Rows) error {
+			var j, t, c int64
+			if err := r.Scan(&j, &t, &c); err != nil {
+				return err
+			}
+			fail("W52 top-up %d (journal %d) by offer %d is not an offer of the wallet it went into, or not of the store that took it", t, j, c)
+			return nil
+		})
 	return bad, err
 }
 

@@ -16,6 +16,7 @@ import '../../hqBrands'
 import '../../hqPromos'
 import '../../hqCoupons'
 import '../../hqWallet'
+import '../../hqStored'
 import { useShell } from '../../shell'
 import { mark, markColor, type HQStore } from '../../hq'
 
@@ -107,6 +108,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <div class="hq-nav-h">{{ t('ls.nav.promos_h') }}</div>
           <router-link to="/hq/promos" data-testid="hq-nav-promos">{{ t('ls.nav.promos') }}</router-link>
           <router-link to="/hq/coupons" data-testid="hq-nav-coupons">{{ t('ls.nav.coupons') }}</router-link>
+          <router-link to="/hq/stored" data-testid="hq-nav-stored">{{ t('ls.nav.stored') }}</router-link>
         </template>
         <div class="hq-nav-h">{{ t('ls.nav.staff') }}</div>
         <router-link v-if="hqCan('hq.staff')" to="/hq/people" data-testid="hq-nav-people">{{ t('ls.nav.people') }}</router-link>

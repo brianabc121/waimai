@@ -23,6 +23,8 @@ export interface StoredOverview {
   currency: string; timezone: string; enabled: boolean; cap: number; terms_at: string | null; approve_over: number; principal: number; bonus: number
   holders: number; new_holders: number; month_count: number; month_paid: number; month_given: number
   month_spent_principal: number; month_spent_bonus: number; campaigns: StoredCampaign[]
+  // the stores share one wallet: customers top up by the head office's offers (CHAIN_DESIGN §24.18)
+  hq: boolean; hq_campaigns: StoredCampaign[]
 }
 export interface StoredBalance { credit: number; principal: number; bonus: number; total: number; frozen: boolean }
 export interface Topup {
@@ -266,4 +268,12 @@ extend({
   'sv.err.STORED_NONE': ['这位顾客在本店没有储值', 'This customer holds no stored value here'],
   'sv.err.STORED_CHANGED': ['顾客的储值刚变过，请重新看一下金额', 'Their stored value just changed. Check the amount again.'],
   'sv.err.STORED_CASHOUT_OWNER': ['金额较大，要店主授权', 'This much needs the owner to approve'],
+  // the stores sharing one wallet (docs/CHAIN_DESIGN.md §24.18)
+  'sv.err.HQ_STORED': ['钱包全连锁通用，储值方案由总部定，门店不能自己做', 'The chain shares one wallet: the head office sets the top-up offers, not the store'],
+  'sv.err.STORED_CAMPAIGN_GONE': ['这个储值方案在这里已经不能用了，请让顾客重新充值', 'This top-up offer is no longer on here: ask the customer to start a new top-up'],
+  'sv.m.hq_t': ['储值方案由总部定', 'The head office sets the top-up offers'],
+  'sv.m.hq': ['钱包全连锁通用：顾客在哪家店充都一样，储值方案由总部统一定，本店照着卖。本店原来的方案已暂停。', 'The chain shares one wallet: a top-up is the same at every store, so the head office sets the offers and this store sells them. The store\'s own offers are paused.'],
+  'sv.m.hq_terms': ['总部还没开通全连锁储值，现在充不了值', 'The head office has not turned on stored value for the chain yet: no top-ups for now'],
+  'sv.m.hq_campaigns': ['总部的储值方案', 'The head office\'s offers'],
+  'sv.m.own': ['本店原来的方案（已暂停）', 'This store\'s own offers (paused)'],
 })
