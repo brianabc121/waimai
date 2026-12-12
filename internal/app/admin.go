@@ -172,7 +172,12 @@ func createMerchant(ctx context.Context, tx pgx.Tx, in NewMerchant) (*MerchantSu
 	if out.BranchID, err = insertBranch(ctx, tx, out.MerchantID, br); err != nil {
 		return nil, err
 	}
-	if _, err := createUser(ctx, tx, in.Owner, out.BranchID); err != nil {
+	uid, err := createUser(ctx, tx, in.Owner, out.BranchID)
+	if err != nil {
+		return nil, err
+	}
+	// the owner is the boss of the merchant (docs/CHAIN_DESIGN.md §5.1)
+	if err := makeBoss(ctx, tx, out.MerchantID, uid); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -698,7 +703,10 @@ func dropSessions(ctx context.Context, tx pgx.Tx) error {
 		AND NOT EXISTS (SELECT 1 FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id
 			JOIN merchants m ON m.id = b.merchant_id
 			WHERE r.user_id = u.id AND b.deleted_at IS NULL AND m.deleted_at IS NULL)
-		AND NOT EXISTS (SELECT 1 FROM news_editors e WHERE e.user_id = u.id AND e.active)`)
+		AND NOT EXISTS (SELECT 1 FROM news_editors e WHERE e.user_id = u.id AND e.active)
+		AND NOT EXISTS (SELECT 1 FROM merchant_roles mr JOIN merchants m ON m.id = mr.merchant_id
+			WHERE mr.user_id = u.id AND m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM branches b
+				WHERE b.merchant_id = m.id AND b.deleted_at IS NULL))`)
 	return err
 }
 
@@ -789,9 +797,9 @@ func (a *App) CreateBranch(ctx context.Context, actor AdminActor, merchantID int
 		if id, err = insertBranch(ctx, tx, merchantID, in); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO user_branch_roles (user_id, branch_id, role)
-			SELECT DISTINCT r.user_id, $2::bigint, 'owner' FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id
-			WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND r.role='owner'`, merchantID, id); err != nil {
+		// the merchant's bosses own the new store, its head office people
+		// reach it (docs/CHAIN_DESIGN.md §5.1)
+		if err := syncHQRoles(ctx, tx, merchantID); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "branch.create", "branch", id, in)
@@ -898,6 +906,11 @@ func (a *App) AdminCreateUser(ctx context.Context, actor AdminActor, branchID in
 		var err error
 		if id, err = createUser(ctx, tx, in, branchID); err != nil {
 			return err
+		}
+		if in.Role == "owner" {
+			if err := oneStoreBosses(ctx, tx, branchID); err != nil {
+				return err
+			}
 		}
 		return adminAudit(ctx, tx, actor, "user.create", "user", id, map[string]any{
 			"username": strings.ToLower(strings.TrimSpace(in.Username)), "role": in.Role, "branch_id": branchID})

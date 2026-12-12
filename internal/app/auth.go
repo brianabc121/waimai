@@ -34,8 +34,14 @@ const (
 type BranchRole struct {
 	BranchID   int64  `json:"branch_id"`
 	BranchName string `json:"branch_name"`
-	Slug       string `json:"slug"`
-	Currency   string `json:"currency"`
+	// MerchantID is the store's merchant: its head office, when it has one,
+	// is a step away (docs/CHAIN_DESIGN.md §5.2).
+	MerchantID int64 `json:"merchant_id"`
+	// Via: the role comes from the head office (boss, admin or area), not
+	// from the store's own staff page.
+	Via      string `json:"via,omitempty"`
+	Slug     string `json:"slug"`
+	Currency string `json:"currency"`
 	// Role is back-office access: owner, manager, cashier or staff (none).
 	// What the person works on is in Posts.
 	Role  string `json:"role"`
@@ -104,6 +110,9 @@ type User struct {
 	// one who is not a platform administrator signs in to the platform's
 	// back office and sees the news only.
 	NewsEditor *NewsEditorRole `json:"news_editor,omitempty"`
+	// HQ is the person's head office roles (docs/CHAIN_DESIGN.md §5): of
+	// merchants with two or more stores.
+	HQ []HQRole `json:"hq"`
 }
 
 // PlatformView says the sign-in is the platform's administrator's, who looks
@@ -120,6 +129,9 @@ const (
 
 // InOffice reports whether the person has a back-office role in any store.
 func (u *User) InOffice() bool {
+	if len(u.HQ) > 0 {
+		return true
+	}
 	for _, r := range u.Roles {
 		if r.Role != "staff" {
 			return true
@@ -168,7 +180,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.slug, b.currency, r.role,
+	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.merchant_id, COALESCE(r.via, ''), b.slug, b.currency, r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
 			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
@@ -183,7 +195,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	for rows.Next() {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
 		var modes []string
-		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
+		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
 			&modes, &r.Tables, &r.Classes, &r.stockTicked); err != nil {
 			return nil, err
 		}
@@ -197,6 +209,9 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		return nil, err
 	}
 	if u.NewsEditor, err = loadNewsRole(ctx, a.DB, id); err != nil {
+		return nil, err
+	}
+	if u.HQ, err = loadHQRoles(ctx, a.DB, id); err != nil {
 		return nil, err
 	}
 	posts, err := loadPosts(ctx, a.DB, `p.user_id=$1`, id)

@@ -419,6 +419,8 @@ export interface Post { kind: 'station' | 'packing' | 'rider' | 'warehouse' | 'p
   warehouse_id?: number; warehouse_name?: string; point_id?: number; point_name?: string; partner?: boolean }
 // role is back-office access (owner, manager, cashier, staff); posts say what the person works on.
 export interface BranchRole { branch_id: number; branch_name: string; slug: string; currency: string; role: string; posts: Post[]; perms?: string[]; platforms?: boolean; brand_ids?: number[] | null; brands?: BrandRef[]
+  // the store's merchant; via: the role comes from its head office (docs/CHAIN_DESIGN.md §5)
+  merchant_id?: number; via?: '' | 'boss' | 'admin' | 'area'
   // preparing: the store is getting ready, not open yet (docs/MERCHANT_SIGNUP_DESIGN.md §6)
   preparing?: boolean
   // hire_only: a business that only hires, with a slim back office (docs/OPEN_HIRING_DESIGN.md §4.3)
@@ -438,7 +440,9 @@ export interface StaffMember { id: number; username: string; display_name: strin
   // the day they started, for annual leave (docs/STAFF_REQUEST_DESIGN.md §6.3); "" not given
   hired_on?: string
   // a workbench person ticked 能收货、盘点、报损 (docs/INVENTORY_DESIGN.md §15)
-  stock_daily?: boolean }
+  stock_daily?: boolean
+  // the role comes from the head office (docs/CHAIN_DESIGN.md §11): changed there
+  via?: '' | 'boss' | 'admin' | 'area' }
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean
@@ -447,7 +451,11 @@ export interface User { id: number; username: string; display_name: string; is_p
   // two-step sign-in is on (docs/SECURITY_DESIGN.md SEC-6)
   two_step?: boolean
   // works on the news (docs/NEWS_DESIGN.md §6.10)
-  news_editor?: { name: string; slug: string; can_review: boolean } }
+  news_editor?: { name: string; slug: string; can_review: boolean }
+  // head office roles, of merchants with two or more stores (docs/CHAIN_DESIGN.md §5)
+  hq?: HQRole[] }
+export type HQRoleName = 'boss' | 'admin' | 'area' | 'finance'
+export interface HQRole { merchant_id: number; merchant_name: string; role: HQRoleName; perms: string[]; group_ids: number[]; branches: number[]; stores: number; groups: string[] }
 // Where a sign-in leads (docs/STAFF_ACCESS_DESIGN.md §5).
 export type Entry = 'office' | 'work' | 'admin'
 

@@ -26,6 +26,7 @@ cardsends.cjs  Sending cards to customers
 supportcards.cjs  Support sends cards
 assistant.cjs  The message assistant
 signup.cjs  Merchants open a store themselves
+chain.cjs  Chain stores, the head office: pick it on signing in, its home page, store groups, HQ roles (an area manager, finance), into a store and back
 
 [2]
 assistant-debug.cjs  Message assistant models and debug page

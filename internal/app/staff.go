@@ -246,6 +246,9 @@ type StaffMember struct {
 	// StockDaily: a workbench person ticked 能收货、盘点、报损
 	// (docs/INVENTORY_DESIGN.md §15)
 	StockDaily bool `json:"stock_daily"`
+	// Via: the role comes from the head office (boss, admin, area;
+	// docs/CHAIN_DESIGN.md §11): it is changed there, not on this page.
+	Via string `json:"via,omitempty"`
 }
 
 // ListStaff returns everyone with a role in the branch, active people first.
@@ -270,7 +273,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 			AND sh.ended_at IS NULL AND NOT sh.voided)
 		OR (coalesce((SELECT rs.on_duty FROM rider_status rs WHERE rs.user_id = u.id), false) AND EXISTS (SELECT 1
 			FROM staff_posts p WHERE p.user_id = u.id AND p.branch_id = r.branch_id AND p.kind = 'rider')),
-		r.brand_ids, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), ''), r.stock_daily
+		r.brand_ids, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), ''), r.stock_daily, COALESCE(r.via, '')
 		FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 		WHERE r.branch_id=$1 AND u.deleted_at IS NULL`+extra+` ORDER BY u.active DESC, u.id`, branchID)
 	if err != nil {
@@ -281,7 +284,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 	for rows.Next() {
 		s := StaffMember{Posts: []Post{}}
 		if err := rows.Scan(&s.ID, &s.Username, &s.DisplayName, &s.Phone, &s.Role, &s.Active, &s.OpenTasks, &s.ActiveDeliveries, &s.OnDuty, &s.BrandIDs, &s.HiredOn,
-			&s.StockDaily); err != nil {
+			&s.StockDaily, &s.Via); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -349,6 +352,11 @@ func (a *App) CreateStaffBy(ctx context.Context, branchID int64, in NewUser, by 
 				return err
 			}
 		}
+		if in.Role == "owner" {
+			if err := oneStoreBosses(ctx, tx, branchID); err != nil {
+				return err
+			}
+		}
 		return staffChanged(ctx, tx, branchID, id)
 	})
 	return id, err
@@ -372,15 +380,21 @@ type lockedStaff struct {
 	role     string
 	active   bool
 	username string
+	// via: the role comes from the head office
+	via string
 }
+
+// errHQRole: the person's role here comes from the head office
+// (docs/CHAIN_DESIGN.md §11): it changes there.
+var errHQRole = Err(http.StatusConflict, "HQ_ROLE", "this person's role here comes from the head office: change it there")
 
 // lockStaff locks the person's account row and returns their standing in the
 // branch. People of other branches, and deleted ones, are not found.
 func lockStaff(ctx context.Context, tx pgx.Tx, branchID, userID int64) (*lockedStaff, error) {
 	s := &lockedStaff{}
-	err := tx.QueryRow(ctx, `SELECT r.role, u.active, u.username FROM user_branch_roles r JOIN users u ON u.id = r.user_id
+	err := tx.QueryRow(ctx, `SELECT r.role, u.active, u.username, COALESCE(r.via, '') FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 		WHERE r.branch_id=$1 AND r.user_id=$2 AND u.deleted_at IS NULL FOR UPDATE OF u`, branchID, userID).
-		Scan(&s.role, &s.active, &s.username)
+		Scan(&s.role, &s.active, &s.username, &s.via)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -482,6 +496,11 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 		}
 		changed := map[string]any{"user_id": userID}
 		if in.Role != nil && *in.Role != cur.role {
+			if cur.via != "" {
+				if err := hqRowHere(ctx, tx, branchID, userID); err != nil {
+					return err
+				}
+			}
 			if !staffRole(*in.Role) {
 				return ErrValidation("unknown role")
 			}
@@ -501,6 +520,10 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 				return err
 			}
 			changed["role"] = *in.Role
+			// a one-store merchant's owners are its bosses
+			if err := oneStoreBosses(ctx, tx, branchID); err != nil {
+				return err
+			}
 		}
 		if in.Active != nil && *in.Active != cur.active {
 			if !*in.Active {
@@ -659,6 +682,11 @@ func (a *App) DeleteStaffWith(ctx context.Context, branchID, userID int64, by *U
 		if senior(cur.role) && by.RoleIn(branchID) != "owner" {
 			return errOwnerOnly
 		}
+		if cur.via != "" {
+			if err := hqRowHere(ctx, tx, branchID, userID); err != nil {
+				return err
+			}
+		}
 		if cur.role == "owner" {
 			if cur.active {
 				if err := keepAnOwner(ctx, tx, branchID, userID); err != nil {
@@ -678,7 +706,20 @@ func (a *App) DeleteStaffWith(ctx context.Context, branchID, userID int64, by *U
 		if err := leaveSquare(ctx, tx, b, userID, by, unsettled, now); err != nil {
 			return err
 		}
-		return retireStaffTx(ctx, tx, b, userID, cur.username, Actor{Type: "staff", ID: by.ID}, b.today(now), now)
+		// leaving a one-store merchant's only store, the person leaves its bosses too
+		mid, one, err := storeMerchant(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		if one {
+			if _, err := tx.Exec(ctx, `DELETE FROM merchant_roles WHERE merchant_id=$1 AND user_id=$2`, mid, userID); err != nil {
+				return err
+			}
+		}
+		if err := retireStaffTx(ctx, tx, b, userID, cur.username, Actor{Type: "staff", ID: by.ID}, b.today(now), now); err != nil {
+			return err
+		}
+		return oneStoreBosses(ctx, tx, branchID)
 	})
 }
 
@@ -705,7 +746,8 @@ func retireStaffTx(ctx context.Context, tx pgx.Tx, b *rqBranch, userID int64, us
 		return err
 	}
 	var elsewhere bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles WHERE user_id=$1)`, userID).Scan(&elsewhere); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles WHERE user_id=$1)
+		OR EXISTS (SELECT 1 FROM merchant_roles WHERE user_id=$1)`, userID).Scan(&elsewhere); err != nil {
 		return err
 	}
 	if !elsewhere {

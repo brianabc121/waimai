@@ -430,6 +430,9 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 			userID, out.BranchID); err != nil {
 			return err
 		}
+		if err := makeBoss(ctx, tx, merchantID, userID); err != nil {
+			return err
+		}
 		if err := attempt("created", &merchantID); err != nil {
 			return err
 		}

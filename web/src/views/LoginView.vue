@@ -9,7 +9,7 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api'
 import { t } from '../i18n'
-import { ENTRY_KEY, landing, login, officeRoles, session, setBranch, type SignInStep } from '../session'
+import { ENTRY_KEY, hqRoles, landing, login, officeRoles, openHQ, session, setBranch, type SignInStep } from '../session'
 import { native } from './work/native'
 import TwoStepForm from './TwoStepForm.vue'
 import './twoStepStrings'
@@ -48,8 +48,10 @@ function go() {
     router.replace(next && toWork(next) ? next : '/work')
     return
   }
-  const roles = officeRoles(u)
-  if (roles.length > 1) { router.replace({ path: '/login/pick', query: next ? { next } : {} }); return }
+  const roles = officeRoles(u), hq = hqRoles(u)
+  if (roles.length + hq.length > 1) { router.replace({ path: '/login/pick', query: next ? { next } : {} }); return }
+  // only the head office, finance say (docs/CHAIN_DESIGN.md §5.2)
+  if (!roles.length && hq.length) { openHQ(hq[0].merchant_id); return }
   setBranch(roles[0].branch_id)
   router.replace(next && !toWork(next) ? next : landing(roles[0]))
 }
