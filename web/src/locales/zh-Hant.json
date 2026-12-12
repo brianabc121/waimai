@@ -14601,5 +14601,22 @@
 "ls.pr.why.stopped":"到點時已停用",
 "ls.pr.why.newer":"之後已經下發過更新的",
 "ls.pr.new_store":"開店時下發到 {store}",
-"ls.pr.retry":"上次沒下發成功，{at} 再試：{note}"
+"ls.pr.retry":"上次沒下發成功，{at} 再試：{note}",
+"ls.mi.lp.opts":"選項本店價",
+"ls.mi.lp.opts_hint":"空著 = 總部價；能改的範圍和商品一樣",
+"ls.mi.lp.opt_hq":"總部 {p}",
+"ls.mi.lp.opt_over":"{name} 要在 {low} – {high} 之間",
+"ls.e.HQ_TEMPLATE":"這個模板來自總部，只有總部能改，也不能套在本店自己的商品上",
+"ls.nav.templates":"選項模板",
+"ls.ot.sub":"規格、加料、口味寫一次，套在總部商品上，隨商品一起下發",
+"ls.ot.intro":"總部的選項模板套在總部商品上，下發商品時一起到門店；門店裡鎖定，只能點售罄。選項價不跟價格方案走；某件商品單獨改選項價或不賣某個選項，在商品編輯頁設。",
+"ls.ot.name_hint":"只有總部和門店後臺看得到",
+"ls.ot.sync_hint":"改了模板，用它的商品下次下發時一起改到門店",
+"ls.ot.hq":"總部",
+"ls.ot.locked":"這個模板來自總部，只有總部能改；本店只能點某個選項售罄",
+"ls.ie.tpls":"選項模板",
+"ls.ie.tpls_hint":"總部的規格、加料、口味模板，隨商品一起下發，門店不能改",
+"ls.ie.ov_hint":"只對這件商品：單獨定價（空著 = 模板價）或不賣。價格方案不改選項價；門店能不能改選項價，和這件商品的價格一樣",
+"ls.pb.opt_kept":"門店選項價保留 {n} 個",
+"ls.pb.opt_reset":"門店選項價改回 {n} 個"
 }

@@ -43,6 +43,12 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.PUT("/hq/:mid/price-plans/:id", s.withHQ(app.PermHQItems, s.hqSavePlan))
 	auth.DELETE("/hq/:mid/price-plans/:id", s.withHQ(app.PermHQItems, s.hqDeletePlan))
 	auth.PUT("/hq/:mid/price-plans-order", s.withHQ(app.PermHQItems, s.hqSortPlans))
+	auth.GET("/hq/:mid/option-templates", s.withHQ(app.PermHQItems, s.hqTemplates))
+	auth.POST("/hq/:mid/option-templates", s.withHQ(app.PermHQItems, s.hqSaveTemplate))
+	auth.PUT("/hq/:mid/option-templates/:id", s.withHQ(app.PermHQItems, s.hqSaveTemplate))
+	auth.DELETE("/hq/:mid/option-templates/:id", s.withHQ(app.PermHQItems, s.hqDeleteTemplate))
+	auth.PUT("/hq/:mid/option-template-order", s.withHQ(app.PermHQItems, s.hqSortTemplates))
+	auth.PUT("/hq/:mid/option-templates/:id/items", s.withHQ(app.PermHQItems, s.hqTemplateItems))
 	auth.POST("/hq/:mid/publish/preview", s.withHQ(app.PermHQItems, s.hqPublishPreview))
 	auth.POST("/hq/:mid/publish", s.withHQ(app.PermHQItems, s.hqPublish))
 	auth.GET("/hq/:mid/publishes", s.withHQ(app.PermHQItems, s.hqPublishes))
@@ -439,6 +445,59 @@ func (s *Server) hqSortPlans(c *gin.Context, sc *app.HQScope) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.HQSortPlans(c, sc, currentUser(c), in.IDs))
+}
+
+// the head office's option templates (§7.6), in the shape of the store's
+// template routes so the same page serves both
+
+func (s *Server) hqTemplates(c *gin.Context, sc *app.HQScope) {
+	l, err := s.App.HQOptionTemplates(c, sc)
+	reply(c, gin.H{"templates": l}, err)
+}
+
+func (s *Server) hqSaveTemplate(c *gin.Context, sc *app.HQScope) {
+	id, ok := optID(c, "id")
+	if !ok {
+		return
+	}
+	var in app.OptionTemplateInput
+	if !bind(c, &in) {
+		return
+	}
+	id, err := s.App.HQSaveOptionTemplate(c, sc, currentUser(c), id, in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) hqDeleteTemplate(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HQDeleteOptionTemplate(c, sc, currentUser(c), id))
+}
+
+func (s *Server) hqSortTemplates(c *gin.Context, sc *app.HQScope) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HQReorderOptionTemplates(c, sc, currentUser(c), in.IDs))
+}
+
+func (s *Server) hqTemplateItems(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		ItemIDs []int64 `json:"item_ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HQSetOptionTemplateItems(c, sc, currentUser(c), id, in.ItemIDs))
 }
 
 func (s *Server) hqPublishPreview(c *gin.Context, sc *app.HQScope) {

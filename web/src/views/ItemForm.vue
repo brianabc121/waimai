@@ -107,7 +107,8 @@ onMounted(async () => {
 const tplOf = (id: number) => templates.value?.find(x => x.id === id)
 const itemNoteTpl = computed(() => templates.value?.find(x => x.purpose === 'item_note'))
 // notes for the whole order go with ways of ordering, not items
-const unused = computed(() => (templates.value ?? []).filter(x => x.purpose !== 'item_note' && x.purpose !== 'order_note' && !f.template_ids.includes(x.id)))
+// a copy of a head office template is on the head office's goods only (§7.6)
+const unused = computed(() => (templates.value ?? []).filter(x => x.purpose !== 'item_note' && x.purpose !== 'order_note' && !x.hq && !f.template_ids.includes(x.id)))
 
 // What this item changes of its priced templates' choices (T3): its own
 // price (in major units; '' follows the template) or left off.

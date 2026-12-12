@@ -9,6 +9,14 @@ extend({
   'ls.nav.items': ['总部商品', 'HQ goods'],
   'ls.nav.plans': ['价格方案', 'Price plans'],
   'ls.nav.publishes': ['下发记录', 'Hand-downs'],
+  'ls.nav.templates': ['选项模板', 'Option templates'],
+  'ls.ot.sub': ['规格、加料、口味写一次，套在总部商品上，随商品一起下发', 'Specs, add-ons and flavours written once, put on goods and handed down with them'],
+  'ls.ot.intro': ['总部的选项模板套在总部商品上，下发商品时一起到门店；门店里锁定，只能点售罄。选项价不跟价格方案走；某件商品单独改选项价或不卖某个选项，在商品编辑页设。',
+    'The head office’s option templates go on its goods and reach the stores when the goods are handed down; a store cannot change them but can mark a choice sold out. Price plans do not change a choice’s price; a good’s own price of a choice, or a choice left off it, is set on the good.'],
+  'ls.ot.name_hint': ['只有总部和门店后台看得到', 'Only the head office and the stores’ back offices see it'],
+  'ls.ot.sync_hint': ['改了模板，用它的商品下次下发时一起改到门店', 'The goods using it take the change to the stores at their next hand-down'],
+  'ls.ot.hq': ['总部', 'HQ'],
+  'ls.ot.locked': ['这个模板来自总部，只有总部能改；本店只能点某个选项售罄', 'This template comes from the head office and only it changes it; the store can mark a choice sold out'],
   // the goods page (mockup 04)
   'ls.i.title': ['总部商品', 'HQ goods'],
   'ls.i.sub': ['{n} 件 · 适用门店、各店价格、门店能改什么都在这里定；改完点“下发”', '{n} goods · their stores, each store’s price and what a store may change are set here; then “Hand down”'],
@@ -85,6 +93,10 @@ extend({
   'ls.ie.groups': ['规格和选项', 'Sizes and options'],
   'ls.ie.groups_hint': ['这件商品自己的选项，下发时一起到门店', 'This good’s own options, handed down with it'],
   'ls.ie.add_group': ['+ 加一组', '+ A group'],
+  'ls.ie.tpls': ['选项模板', 'Option templates'],
+  'ls.ie.tpls_hint': ['总部的规格、加料、口味模板，随商品一起下发，门店不能改', 'The head office’s templates of specs, add-ons and flavours; they go down with the good and the stores cannot change them'],
+  'ls.ie.ov_hint': ['只对这件商品：单独定价（空着 = 模板价）或不卖。价格方案不改选项价；门店能不能改选项价，和这件商品的价格一样',
+    'This good only: its own price of a choice (empty: the template’s) or left off. Price plans do not change it; a store may change it as it may the good’s price'],
   'ls.ie.add_opt': ['+ 加选项', '+ An option'],
   'ls.ie.group_name': ['组名，比如 辣度', 'Group, say Spiciness'],
   'ls.ie.opt_name': ['选项', 'Option'],
@@ -156,6 +168,8 @@ extend({
   'ls.pb.k.kept_d': ['默认保留门店价', 'Kept unless overridden'],
   'ls.pb.k.reset': ['改回方案价', 'Back to plan'],
   'ls.pb.k.reset_d': ['锁了价或超出新范围', 'Locked or out of the new range'],
+  'ls.pb.opt_kept': ['门店选项价保留 {n} 个', '{n} store prices of choices kept'],
+  'ls.pb.opt_reset': ['门店选项价改回 {n} 个', '{n} store prices of choices go back'],
   'ls.pb.n_changes': ['{n} 处改动', '{n} changes'],
   'ls.pb.a.add': ['新加', 'New'],
   'ls.pb.a.link': ['关联本店的“{name}”', 'Takes over the store’s “{name}”'],
@@ -271,6 +285,8 @@ export interface HQItem {
   price: number; no_plan: boolean; price_rule: 'locked' | 'range' | 'free'; range_bp: number; must_sell: boolean; scope: HQItemScope
   plan_prices: Record<string, number>; sort: number; currency: string; changed_at: string; published_at: string | null
   stores: HQItemStore[]; pending: number; local: number
+  // the head office's option templates it uses and what it changes of their choices (§7.6)
+  template_ids?: number[]; template_overrides?: import('./types').OptionOverride[]
 }
 export interface HQPlan { id: number; group_id: number; group_name: string; pct_bp: number; round_to: number; sort: number; stores: number[] }
 export interface HQItemsStore { id: number; name: string; currency: string; groups: number[] }
@@ -285,6 +301,8 @@ export interface HQPublishLine {
   branch_id: number; store: string; item_id: number; item: string; action: 'add' | 'link' | 'update' | 'off' | 'currency'; menu_item_id: number
   link_name?: string; changes: HQChange[]; plan_name: string; plan_price: number; price: number; old_price: number | null
   local: number | null; local_next?: '' | 'keep' | 'override' | 'locked' | 'range'
+  // the store's own prices of choices that stay and go (§7.6)
+  opt_kept?: number; opt_reset?: number
 }
 export interface HQPublishPlan { lines: HQPublishLine[]; items: number; stores: number; kept: number; reset: number }
 export interface HQPublished { id: number; status: 'scheduled' | 'done'; run_at?: string; items: number; stores: number; lines: number }

@@ -322,11 +322,12 @@ func TestImageRefsComplete(t *testing.T) {
 	}
 	// Columns that match the pattern and never hold an uploaded picture.
 	notPictures := map[string]bool{
-		"option_templates.icon":  true, // an emoji
-		"store_categories.icon":  true, // an emoji
-		"hire_industries.icon":   true, // the name of a drawn icon (docs/OPEN_HIRING_DESIGN.md §3)
-		"hire_posts.poster":      true, // store or person (docs/OPEN_HIRING_DESIGN.md §4)
-		"hire_posts.poster_name": true, // what a person posting a job goes by
+		"option_templates.icon":    true, // an emoji
+		"hq_option_templates.icon": true, // an emoji
+		"store_categories.icon":    true, // an emoji
+		"hire_industries.icon":     true, // the name of a drawn icon (docs/OPEN_HIRING_DESIGN.md §3)
+		"hire_posts.poster":        true, // store or person (docs/OPEN_HIRING_DESIGN.md §4)
+		"hire_posts.poster_name":   true, // what a person posting a job goes by
 		// the token of a group's picture, kept in chat_group_images (docs/CUSTOMER_GROUP_DESIGN.md §17.1)
 		"chat_group_messages.image": true,
 		// an http(s) link to a photo a partner warehouse keeps on its own

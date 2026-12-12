@@ -252,6 +252,29 @@ func TestHQRoutes(t *testing.T) {
 		t.Fatalf("own price: %v", h)
 	}
 	owner.want(409, "HQ_ITEM", "PUT", fmt.Sprintf("/merchant/branches/%d/items/%d", b2, copyID), map[string]any{"name": "x", "price": 1})
+
+	// the head office's option templates (§7.6): written at the head office, put on
+	// the good, handed down; the store's copy is locked; the platform looks
+	desk.want(403, "FORBIDDEN", "GET", base+"/option-templates", nil)
+	tplIn := map[string]any{"purpose": "addon", "name": "加料", "title": "加料", "priced": true,
+		"items": []map[string]any{{"name": "蛋", "price": 1500}}}
+	tpl := owner.want(200, "", "POST", base+"/option-templates", tplIn)
+	tid := tpl["id"].(float64)
+	owner.want(200, "", "PUT", fmt.Sprintf("%s/option-templates/%v", base, tid), tplIn)
+	admin.want(403, "READ_ONLY", "POST", base+"/option-templates", tplIn)
+	owner.want(200, "", "PUT", fmt.Sprintf("%s/option-templates/%v/items", base, tid), map[string]any{"item_ids": []float64{hid}})
+	owner.want(200, "", "PUT", base+"/option-template-order", map[string]any{"ids": []float64{tid}})
+	if l := admin.want(200, "", "GET", base+"/option-templates", nil)["templates"].([]any); len(l) != 1 ||
+		len(l[0].(map[string]any)["item_ids"].([]any)) != 1 {
+		t.Fatalf("the template on the good: %v", l)
+	}
+	owner.want(200, "", "POST", base+"/publish", map[string]any{}, "Idempotency-Key", uniq("p"))
+	var copyTpl int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM option_templates WHERE branch_id=$1 AND hq_template_id=$2`, b2, int64(tid)).Scan(&copyTpl); err != nil {
+		t.Fatal(err)
+	}
+	owner.want(409, "HQ_TEMPLATE", "DELETE", fmt.Sprintf("/merchant/branches/%d/option-templates/%d", b2, copyTpl), nil)
+	owner.want(200, "", "DELETE", fmt.Sprintf("%s/option-templates/%v", base, tid), nil)
 	owner.want(200, "", "PUT", base+"/items-settings", map[string]any{"local_items": false})
 	owner.want(200, "", "DELETE", fmt.Sprintf("%s/items/%v", base, hid), nil)
 

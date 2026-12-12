@@ -14601,5 +14601,22 @@
  "ls.pr.why.stopped": "arrêté avant l’heure",
  "ls.pr.why.newer": "renvoyé depuis",
  "ls.pr.new_store": "À {store} à son ouverture",
- "ls.pr.retry": "Échec ; nouvel essai {at} : {note}"
+ "ls.pr.retry": "Échec ; nouvel essai {at} : {note}",
+ "ls.mi.lp.opts": "Prix des options en boutique",
+ "ls.mi.lp.opts_hint": "Vide : prix du siège ; même plage que le produit",
+ "ls.mi.lp.opt_hq": "Siège {p}",
+ "ls.mi.lp.opt_over": "{name} doit être entre {low} et {high}",
+ "ls.e.HQ_TEMPLATE": "Ce modèle vient du siège : seul le siège le modifie, et les produits propres de la boutique ne peuvent pas l’utiliser",
+ "ls.nav.templates": "Modèles d’options",
+ "ls.ot.sub": "Tailles, suppléments et saveurs écrits une fois, mis sur les produits et envoyés avec eux",
+ "ls.ot.intro": "Les modèles d’options du siège vont sur ses produits et arrivent dans les magasins avec l’envoi des produits ; une boutique ne peut pas les modifier, seulement marquer une option épuisée. Les plans de prix ne changent pas le prix d’une option ; le prix propre d’une option sur un produit, ou l’option retirée, se règle sur le produit.",
+ "ls.ot.name_hint": "Visible seulement par le siège et les back-offices des magasins",
+ "ls.ot.sync_hint": "Les produits qui l’utilisent emportent le changement dans les magasins à leur prochain envoi",
+ "ls.ot.hq": "Siège",
+ "ls.ot.locked": "Ce modèle vient du siège et seul le siège le modifie ; la boutique peut marquer une option épuisée",
+ "ls.ie.tpls": "Modèles d’options",
+ "ls.ie.tpls_hint": "Modèles de tailles, suppléments et saveurs du siège ; envoyés avec le produit, les magasins ne peuvent pas les modifier",
+ "ls.ie.ov_hint": "Ce produit seulement : prix propre d’une option (vide : celui du modèle) ou option retirée. Les plans de prix ne le changent pas ; une boutique peut le changer comme le prix du produit",
+ "ls.pb.opt_kept": "{n} prix d’options de la boutique gardés",
+ "ls.pb.opt_reset": "{n} prix d’options de la boutique rétablis"
 }

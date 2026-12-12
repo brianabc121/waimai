@@ -91,6 +91,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <div class="hq-nav-h">{{ t('ls.nav.catalog') }}</div>
           <router-link to="/hq/items" data-testid="hq-nav-items">{{ t('ls.nav.items') }}</router-link>
           <router-link to="/hq/plans" data-testid="hq-nav-plans">{{ t('ls.nav.plans') }}</router-link>
+          <router-link to="/hq/templates" data-testid="hq-nav-templates">{{ t('ls.nav.templates') }}</router-link>
           <router-link to="/hq/publishes" data-testid="hq-nav-publishes">{{ t('ls.nav.publishes') }}</router-link>
         </template>
         <div class="hq-nav-h">{{ t('ls.nav.staff') }}</div>

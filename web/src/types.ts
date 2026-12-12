@@ -55,7 +55,10 @@ export interface OptionTemplate { id: number; purpose: TemplatePurpose; name: st
   // timed: the choices may add minutes (services); modes: where a note for
   // the whole order is offered
   timed?: boolean; modes?: OrderNoteMode[]
-  sort: number; items: OptionTemplateItem[]; item_ids: number[]; updated_at: string }
+  sort: number; items: OptionTemplateItem[]; item_ids: number[]; updated_at: string
+  // the store's copy of a head office template (docs/CHAIN_DESIGN.md §7.6):
+  // locked at the store but for choices sold out
+  hq?: boolean }
 export interface StarterTemplate { key: string; icon: string; purpose: TemplatePurpose; name: string; title: string; timed?: boolean
   items: OptionTemplateItem[]; modes?: OrderNoteMode[]; added: boolean }
 // An industry's examples: its templates and the item note's title and tags.
