@@ -9,7 +9,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { get } from '../../api'
 import { t } from '../../i18n'
-import { currentHQ, enterStore, logout, session } from '../../session'
+import { currentHQ, enterStore, logout, session, setAdminView } from '../../session'
 import { useShell } from '../../shell'
 import { mark, markColor, type HQStore } from '../../hq'
 
@@ -43,6 +43,9 @@ function closeMenu(e: MouseEvent) { if (!(e.target as HTMLElement).closest('.hq-
 onMounted(() => document.addEventListener('click', closeMenu))
 onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 
+// the platform's read-only look (§15)
+const viewing = computed(() => !!session.user?.is_platform_admin)
+function backToAdmin() { const mid = hq.value?.merchant_id; setAdminView(null); location.href = mid ? `/admin/merchants/${mid}` : '/admin/merchants' }
 async function out() { if (!(await logout())) return; session.loaded = true; router.replace('/login') }
 </script>
 
@@ -85,11 +88,15 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <span class="small grow who">{{ session.user?.display_name }}</span>
           <LangButton class="lang" />
         </div>
-        <router-link class="btn link" to="/login/pick" data-testid="switch-identity">{{ t('lg.switch') }}</router-link>
-        <button class="btn link" @click="out">{{ t('sign_out') }}</button>
+        <template v-if="!viewing">
+          <router-link class="btn link" to="/login/pick" data-testid="switch-identity">{{ t('lg.switch') }}</router-link>
+          <button class="btn link" @click="out">{{ t('sign_out') }}</button>
+        </template>
       </div>
     </nav>
     <main class="shell-main">
+      <div v-if="viewing" class="banner info no-print" style="border-radius:0" data-testid="admin-viewing">
+        {{ t('ls.admin_viewing') }} <button class="btn small" style="margin-inline-start:8px" @click="backToAdmin">{{ t('admin_back') }}</button></div>
       <router-view v-if="hq" :key="hq.merchant_id" />
     </main>
   </div>

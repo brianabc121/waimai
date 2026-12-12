@@ -470,6 +470,8 @@ type MerchantDetail struct {
 	Users    []MerchantUser `json:"users"`
 	// Reports are customers' complaints about this merchant's stores, newest first.
 	Reports []StoreReport `json:"reports"`
+	// Chain is its head office (docs/CHAIN_DESIGN.md §15).
+	Chain *AdminChain `json:"chain"`
 }
 
 func (a *App) merchantRow(ctx context.Context, q Querier, id int64) (*MerchantRow, error) {
@@ -569,7 +571,10 @@ func (a *App) GetMerchant(ctx context.Context, id int64) (*MerchantDetail, error
 		return nil, err
 	}
 	rows.Close()
-	d.Reports, err = a.MerchantReports(ctx, id)
+	if d.Reports, err = a.MerchantReports(ctx, id); err != nil {
+		return nil, err
+	}
+	d.Chain, err = a.adminChain(ctx, id)
 	return d, err
 }
 
@@ -858,8 +863,9 @@ func (a *App) DeleteBranch(ctx context.Context, actor AdminActor, id int64) erro
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var name string
 		var open int
-		err := tx.QueryRow(ctx, `SELECT b.name, `+openWork+` FROM branches b
-			WHERE b.id=$1 AND b.deleted_at IS NULL FOR UPDATE`, id).Scan(&name, &open)
+		var merchantID int64
+		err := tx.QueryRow(ctx, `SELECT b.name, `+openWork+`, b.merchant_id FROM branches b
+			WHERE b.id=$1 AND b.deleted_at IS NULL FOR UPDATE`, id).Scan(&name, &open, &merchantID)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -877,6 +883,10 @@ func (a *App) DeleteBranch(ctx context.Context, actor AdminActor, id int64) erro
 			return errCreditOwed(owed)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE branches SET deleted_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		// a chain's head office lets the store go (docs/CHAIN_DESIGN.md §6.4)
+		if err := storeGone(ctx, tx, merchantID, id); err != nil {
 			return err
 		}
 		if err := dropSessions(ctx, tx); err != nil {

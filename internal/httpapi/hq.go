@@ -15,6 +15,11 @@ import (
 func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.GET("/hq/:mid/overview", s.withHQ("", s.hqOverview))
 	auth.GET("/hq/:mid/stores", s.withHQ("", s.hqStores))
+	auth.POST("/hq/:mid/stores", s.withHQ(app.PermHQOpen, s.hqOpenStore))
+	auth.GET("/hq/:mid/stores/:bid/copy", s.withHQ(app.PermHQOpen, s.hqCopyPreview))
+	auth.GET("/hq/:mid/people", s.withHQ(app.PermHQOpen, s.hqPeople))
+	auth.GET("/hq/:mid/stores/:bid/close", s.withHQ(app.PermHQOpen, s.hqCloseCheck))
+	auth.POST("/hq/:mid/stores/:bid/close", s.withHQ(app.PermHQOpen, s.hqCloseStore))
 	auth.POST("/hq/:mid/groups", s.withHQ(app.PermHQStores, s.hqSaveGroup))
 	auth.PUT("/hq/:mid/groups/:gid", s.withHQ(app.PermHQStores, s.hqSaveGroup))
 	auth.DELETE("/hq/:mid/groups/:gid", s.withHQ(app.PermHQStores, s.hqDeleteGroup))
@@ -157,6 +162,66 @@ func (s *Server) hqDeleteRole(c *gin.Context, sc *app.HQScope) {
 		return
 	}
 	if err := s.App.DeleteHQRole(c, sc, uid); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
+}
+
+func (s *Server) hqOpenStore(c *gin.Context, sc *app.HQScope) {
+	var in app.HQOpenInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HQOpenStore(c, sc, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+func (s *Server) hqCopyPreview(c *gin.Context, sc *app.HQScope) {
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	out, err := s.App.HQCopyPreview(c, sc, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+func (s *Server) hqPeople(c *gin.Context, sc *app.HQScope) {
+	out, err := s.App.HQPeople(c, sc, c.Query("q"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"people": out})
+}
+
+func (s *Server) hqCloseCheck(c *gin.Context, sc *app.HQScope) {
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	b, err := s.App.HQCloseCheck(c, sc, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, b)
+}
+
+func (s *Server) hqCloseStore(c *gin.Context, sc *app.HQScope) {
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	if err := s.App.HQCloseStore(c, sc, bid); err != nil {
 		fail(c, err)
 		return
 	}

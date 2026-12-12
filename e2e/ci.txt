@@ -27,6 +27,7 @@ supportcards.cjs  Support sends cards
 assistant.cjs  The message assistant
 signup.cjs  Merchants open a store themselves
 chain.cjs  Chain stores, the head office: pick it on signing in, its home page, store groups, HQ roles (an area manager, finance), into a store and back
+chain_open.cjs  Chain stores, opening and closing: a store opened from the head office in three steps copying goods, settings and tables with people brought along, a store closed, the platform stops it and looks read-only
 
 [2]
 assistant-debug.cjs  Message assistant models and debug page
