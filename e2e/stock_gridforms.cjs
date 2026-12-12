@@ -9,7 +9,8 @@
 // over what is in stock pointed at and fixed, what the supplier takes off (the last price unless typed); the
 // supplier paid on the spot offers the money back. A write-off: the reason
 // for the whole of it, what each row costs, kept on this computer over a
-// reload, Ctrl+Enter writes it off.
+// reload, Ctrl+Enter writes it off. The columns each person keeps; printing
+// on A4.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock_gridforms.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -126,6 +127,30 @@ expect(await oc(ti, 'grid-amount').innerText(), '₱300', '3 bags × ₱100')
 expect(await oc(ci, 'grid-amount').innerText(), '₱100', '5 tins × ₱20')
 expect(await order.locator(`${tid('order-grid')} tfoot [data-col="amount"]`).innerText(), '₱400', '₱300 + ₱100')
 await shot(owner, 'kgf01-order')
+
+// ---- the columns kept: one hidden, one moved, one wider; kept for the next time ----
+await order.locator(tid('grid-cols')).click()
+const colset = order.locator(tid('grid-colset'))
+await colset.waitFor()
+ok(await colset.locator('[data-col="item"] input').isDisabled(), 'the stock item always shows')
+ok(await colset.locator('[data-col="qty"] input').isDisabled(), 'and how many')
+await colset.locator('[data-col="par"] input').uncheck()
+await colset.locator('[data-col="price"] [data-act=up]').click()
+await colset.locator(tid('grid-cols-done')).click()
+const heads = () => order.locator(`${tid('order-grid')} thead th[data-col]`).evaluateAll(ths => ths.map(th => th.getAttribute('data-col')).join(','))
+expect(await heads(), 'item,unit,have,way,price,qty,amount', 'the usual level hidden, the estimate before how many')
+const edge = await order.locator(`${tid('order-grid')} thead th[data-col="unit"] .rs`).boundingBox()
+const wide0 = (await order.locator(`${tid('order-grid')} thead th[data-col="unit"]`).boundingBox()).width
+await owner.mouse.move(edge.x + 3, edge.y + 5)
+await owner.mouse.down()
+await owner.mouse.move(edge.x + 63, edge.y + 5, { steps: 4 })
+await owner.mouse.up()
+const wide1 = (await order.locator(`${tid('order-grid')} thead th[data-col="unit"]`).boundingBox()).width
+ok(wide1 > wide0 + 40, `the unit column wider: ${wide0} → ${wide1}`)
+const colsKept = await owner.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('kc.cols.') && k.endsWith('.order'))?.[1])
+ok(colsKept && JSON.parse(colsKept).hidden.includes('par') && JSON.parse(colsKept).width.unit > 0, `kept for this person: ${colsKept}`)
+step('列设置: 标准量 hidden, 估价 moved before 订多少, 单位 dragged wider; kept on this computer for this person')
+
 const saved = owner.waitForResponse(r => r.url().endsWith('/stock/orders') && r.request().method() === 'POST')
 await key('Control+Enter')
 const po = await (await saved).json()
@@ -136,6 +161,18 @@ expect(po.lines.length, 2, 'two lines')
 expect(po.lines.find(l => l.stock_item_id === taro.id).unit_qty, 3 * M, '3 bags')
 expect(po.lines.find(l => l.stock_item_id === coco.id).unit_qty, 5 * M, '5 tins')
 step(`Enter went down how many; Ctrl+Enter saved ${po.no} (3 bags, 5 tins, ≈ ₱400) and its text for ${HE} shows`)
+
+// ---- printed on A4: the head, the grid, the lines to sign; not the buttons or the right column ----
+await owner.emulateMedia({ media: 'print' })
+ok(!(await order.locator('.rp-side').isVisible()), 'the right column is not printed')
+ok(!(await order.locator(tid('order-post')).isVisible()), 'nor the buttons')
+ok(await order.locator(tid('grid-signs')).isVisible(), 'the lines to sign are')
+expect(await order.locator(`${tid('order-grid')} tbody tr:visible`).count(), 2, 'two rows on paper')
+await shot(owner, 'kgf04-print')
+await owner.emulateMedia({ media: 'screen' })
+const pdf = await owner.pdf({ format: 'A4' })
+ok(pdf.length > 5000, 'an A4 page')
+step('打印: A4 with the head, two rows, 下单人 / 审核 to sign; no buttons, no right column')
 
 await order.locator(tid('order-send')).click()
 const sent = owner.locator(`${tid('order-sheet')}[data-status=sent]`)

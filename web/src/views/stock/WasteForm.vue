@@ -214,7 +214,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
 
 <template>
   <!-- the back office on a computer: a page with a grid (§14.6) -->
-  <StockPage v-if="page" test="waste-form" prefix="waste" :title="t('kc.ws.new')" :send="t('kc.ws.post')" :busy="busy || shooting" :error="error"
+  <StockPage v-if="page" test="waste-form" :signs="[t('kc.gd.sign.waste'), t('kc.gd.sign.check')]" prefix="waste" :title="t('kc.ws.new')" :send="t('kc.ws.post')" :busy="busy || shooting" :error="error"
     :kept-at="kept?.at" :drafts="!prefill" :watch="watchList" :row="row" :item="rowItem"
     :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null" :cur="cur"
     @close="emit('close')" @cards="switchTo(false)" @send="save" @draft-on="takeDraft" @draft-drop="dropDraft" @goto="goto">
@@ -240,7 +240,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
       </div>
     </template>
     <template v-if="mode === 'stock'">
-      <StockGrid ref="sheetRef" :cols="cols" :rows="f.lines" :items="items" :meta="itemMeta" :foot="foot"
+      <StockGrid ref="sheetRef" kind="waste" :cols="cols" :rows="f.lines" :items="items" :meta="itemMeta" :foot="foot"
         :can-add="f.lines.length < MAX" :can-new="canNew && !!overview" test="waste-grid" @add="addRow" @remove="dropRow" @submit="save" @focus="i => row = i"
         @pick="onPick" @create="onCreate" @paste="onPaste" />
       <div class="rp-sum">
@@ -253,7 +253,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
       </div>
       <p v-if="preview && takes && preview.lines.length !== body.lines?.length" class="small muted" data-testid="waste-takes">{{ t('kc.ws.takes', { list: takes }) }}</p>
     </template>
-    <div v-else class="pbox" :class="{ chosen: !!f.item_id }">
+    <div v-else class="pbox rp-keep" :class="{ chosen: !!f.item_id }">
       <div class="row prow">
         <select v-model="f.item_id" class="grow" data-testid="waste-product" @change="pickProduct">
           <option :value="0" disabled>{{ t('kc.ws.pick_item') }}</option>

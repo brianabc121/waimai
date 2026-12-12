@@ -186,7 +186,7 @@ function gridSave() { void save() }
 
 <template>
   <!-- a draft on a computer: a page with a grid (§14.6) -->
-  <StockPage v-if="page" test="order-sheet" prefix="order" :data-no="doc?.no" :data-status="doc?.status ?? 'new'"
+  <StockPage v-if="page" test="order-sheet" :signs="[t('kc.gd.sign.order'), t('kc.gd.sign.check')]" prefix="order" :data-no="doc?.no" :data-status="doc?.status ?? 'new'"
     :title="doc ? t('kc.b.o.title', { no: doc.no }) : t('kc.b.o.new')" :send="t('kc.b.o.save')" :busy="busy" :error="error"
     :watch="watchList" :row="row" :item="rowItem" :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null"
     :buying="rowBuying" :cur="cur" @close="emit('close')" @cards="switchTo(false)" @send="gridSave" @goto="(i, c) => sheetRef?.focusAt(i, c)">
@@ -202,7 +202,7 @@ function gridSave() { void save() }
       <label class="field wide2"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" data-testid="order-note" /></label>
     </template>
     <div v-if="notice && !error" class="banner ok small" data-testid="order-notice">{{ notice }}</div>
-    <StockGrid ref="sheetRef" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
+    <StockGrid ref="sheetRef" kind="order" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
       :can-add="f.lines.length < 100" :can-new="canNew" test="order-grid" @add="addRow" @remove="dropRow" @submit="gridSave" @focus="i => row = i"
       @pick="onPick" @create="onCreate" @paste="onPaste" />
     <div class="rp-sum">

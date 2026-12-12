@@ -636,7 +636,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
       <div class="field photos"><span>{{ t('kc.b.r.photos') }}</span>
         <StockPhotos v-model="f.photos" :base="base" :label="''" @error="e => error = e" @busy="b => shooting = b" /></div>
     </template>
-    <StockGrid ref="sheetRef" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
+    <StockGrid ref="sheetRef" :kind="byOrder ? 'receive-order' : 'receive'" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
       :can-add="!byOrder && f.lines.length < 100" :can-new="canNew && !byOrder" test="receive-grid" @add="addRow" @remove="dropRow"
       @submit="gridSend" @focus="i => row = i" @pick="onPick" @create="onCreate" @paste="onPaste" />
     <div class="rp-sum">

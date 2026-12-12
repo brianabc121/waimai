@@ -6,7 +6,11 @@
 // what to look at before sending (a click goes to the cell) and the row's
 // stock item: in stock, its usual level, on the way, its last three prices.
 // The form gives what goes in each part; the testids are the form's own
-// (prefix-close, prefix-mode-cards, prefix-post, prefix-error).
+// (prefix-close, prefix-mode-cards, prefix-post, prefix-error, prefix-print).
+// It goes straight under <body>, so that it prints on A4 alone (Q29): the
+// head, the grid without its empty rows, the totals, the lines to sign;
+// not the buttons, the right column or what to look at.
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, t } from '../../i18n'
 import { MILLI, qtyNum, type StockItem } from '../../stock'
 import type { ItemBuying } from '../../stockGridMore'
@@ -14,6 +18,7 @@ import '../../stockGridMore'
 import '../../stockReceipts'
 
 export interface Watch { i: number; col: string; text: string; kind: string }
+defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
   test: string; prefix: string; title: string; no?: string
@@ -25,16 +30,35 @@ const props = defineProps<{
   buying?: ItemBuying | null; cur: string
   // the document done: what came of it instead of the form
   done?: boolean
+  // who signs the printed paper (送货人, 收货人, 经手人 by default)
+  signs?: string[]
 }>()
 const emit = defineEmits<{ close: []; cards: []; send: []; draftOn: []; draftDrop: []; goto: [number, string] }>()
 const inUnit = (milli: number) => props.unit ? qtyNum(Math.round(milli * MILLI / (props.unit.factor || MILLI))) + ' ' + props.unit.name
   : qtyNum(milli) + ' ' + (props.item?.unit ?? '')
 const base = (milli?: number | null) => milli == null ? '—' : qtyNum(milli) + ' ' + (props.item?.unit ?? '')
 const draftTime = (at: number) => new Date(at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+// printed on A4: when it was printed goes on the paper
+const printedAt = ref('')
+const stamp = () => { printedAt.value = new Date().toLocaleString([], { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
+stamp()
+function print() { stamp(); setTimeout(() => window.print(), 50) }
+const signers = () => props.signs ?? [t('kc.gd.sign.deliver'), t('kc.gd.sign.receive'), t('kc.gd.sign.handle')]
+// Ctrl+Enter sends from anywhere on the page (the grid's own comes first)
+function onKey(e: KeyboardEvent) {
+  if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter' || e.defaultPrevented) return
+  if (!props.send || props.done || props.busy) return
+  if (document.querySelector('.rpage .sheet-mask')) return
+  e.preventDefault()
+  emit('send')
+}
+onMounted(() => { window.addEventListener('keydown', onKey); window.addEventListener('beforeprint', stamp) })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.removeEventListener('beforeprint', stamp) })
 </script>
 
 <template>
-  <div class="rpage" :data-testid="test" data-mode="grid">
+  <Teleport to="body">
+  <div v-bind="$attrs" class="rpage" :data-testid="test" data-mode="grid">
     <header class="rp-head">
       <div class="rp-title">
         <button type="button" class="btn small" :data-testid="prefix + '-close'" @click="emit('close')">← {{ t('kc.gd.back') }}</button>
@@ -44,6 +68,7 @@ const draftTime = (at: number) => new Date(at).toLocaleString([], { month: 'nume
         <span class="seg"><button type="button" class="on">{{ t('kc.gd.table') }}</button><button type="button" :data-testid="prefix + '-mode-cards'"
           @click="emit('cards')">{{ t('kc.gd.cards') }}</button></span>
         <slot name="acts" />
+        <button v-if="!done" type="button" class="btn" :data-testid="prefix + '-print'" @click="print">{{ t('kc.gd.print') }}</button>
         <button v-if="send && !done" type="button" class="btn primary" :disabled="busy" :data-testid="prefix + '-post'" @click="emit('send')">
           {{ send }} <kbd>Ctrl+Enter</kbd></button>
       </div>
@@ -78,15 +103,40 @@ const draftTime = (at: number) => new Date(at).toLocaleString([], { month: 'nume
           <p class="small muted keys">{{ t('kc.gd.keys') }}<br />{{ t('kc.gm.keys') }}<template v-if="drafts"><br />{{ t('kc.gm.draft_kept') }}</template></p>
         </aside>
       </div>
+      <!-- only on paper -->
+      <div class="rp-sign" data-testid="grid-signs"><span v-for="x in signers()" :key="x">{{ x }}</span></div>
+      <p class="rp-printed">{{ t('kc.gd.printed', { time: printedAt }) }}</p>
     </template>
     <slot name="after" />
   </div>
+  </Teleport>
 </template>
 
 <style>
 /* not scoped: the parts the form puts in are laid out here too */
 .rpage { position: fixed; inset: 0; z-index: 60; background: #f7f4ee; overflow: auto; padding: 14px 20px 40px; display: grid; gap: 12px;
   align-content: start; }
+.rpage .rp-sign, .rpage .rp-printed { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body > *:not(.rpage) { display: none !important; }
+  .rpage { position: static; overflow: visible; background: #fff; padding: 0; gap: 8px; }
+  .rpage .rp-acts, .rpage .rp-side, .rpage .rp-sum, .rpage .rp-draft, .rpage > .banner, .rpage .rp-title > button, .rpage .sheet-mask { display: none !important; }
+  .rpage .rp-body { display: block; }
+  .rpage .rp-main > :not(.sgrid-wrap):not(.rp-keep) { display: none; }
+  .rpage .rp-fields { border: 0; padding: 0; }
+  .rpage input, .rpage select, .rpage textarea { border: 0 !important; background: none !important; appearance: none; -webkit-appearance: none;
+    box-shadow: none !important; padding-inline: 0 !important; color: #000 !important; }
+  .rpage input::placeholder { color: transparent; }
+  .rpage .sgrid th, .rpage .sgrid tfoot td { position: static; }
+  .rpage .sgrid tr.blank, .rpage .sgrid .rs { display: none; }
+  .rpage .sgrid .colbtn { visibility: hidden; }
+  .rpage .sgrid tr.cur td.rn { background: none; color: inherit; }
+  .rpage .sgrid td.warn, .rpage .sgrid td.bad, .rpage .sgrid td.ro { background: none; }
+  .rpage .rp-sign { display: flex; gap: 28px; margin-top: 36px; }
+  .rpage .rp-sign span { flex: 1; border-bottom: 1px solid #333; padding-bottom: 22px; font-size: 12px; }
+  .rpage .rp-printed { display: block; margin: 6px 0 0; font-size: 11px; color: #555; }
+}
 .rpage .rp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rpage .rp-title { display: flex; align-items: center; gap: 10px; }
 .rpage .rp-title h2 { margin: 0; font-size: 18px; }

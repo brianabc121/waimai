@@ -11,9 +11,13 @@
 // (§14.4); a quantity may be a sum (3×12). F7 asks the form to pick many at
 // once, Alt+N for a new stock item, rows pasted from Excel go to the form
 // (§14.5). The grid only writes cells: what a row is worth, what is wrong
-// with it and the sending stay with the form.
+// with it and the sending stay with the form. Given its kind of document,
+// each person keeps which columns show, in what order and how wide (Q29: on
+// this computer, by the person signed in); the stock item and the cells on
+// the Enter route always show.
 import { computed, nextTick, ref } from 'vue'
 import { t } from '../../i18n'
+import { session } from '../../session'
 import { calcQty } from '../../gridCalc'
 import { manyCells } from '../../gridPaste'
 import { type Cell, type GridCol } from '../../grid'
@@ -27,13 +31,71 @@ const props = defineProps<{
   first?: Set<number>; meta?: (it: StockItem) => string
   // the last row's Enter adds one; the totals under each column; a new stock item may be made from the list
   canAdd?: boolean; foot?: Record<string, string>; test?: string; canNew?: boolean
+  // the kind of document, for the columns kept (receive, order, waste…)
+  kind?: string
 }>()
 const emit = defineEmits<{
   add: []; remove: [number]; submit: []; focus: [number]
   // F7 at a row; Alt+N (or the list's last line) with what was typed; rows pasted at a row
   pick: [number]; create: [number, string]; paste: [string, number]
 }>()
-const shown = computed(() => props.cols)
+// ---- the columns each person keeps (Q29) ----
+interface ColSet { order: string[]; hidden: string[]; width: Record<string, number> }
+const colKey = props.kind ? `kc.cols.${session.user?.id ?? 0}.${props.kind}` : ''
+function readCols(): ColSet {
+  try {
+    const v = colKey ? JSON.parse(localStorage.getItem(colKey) || 'null') : null
+    if (v) return { order: v.order ?? [], hidden: v.hidden ?? [], width: v.width ?? {} }
+  } catch { /* the default */ }
+  return { order: [], hidden: [], width: {} }
+}
+const colSet = ref<ColSet>(readCols())
+function keepCols() {
+  if (!colKey) return
+  const s = colSet.value
+  if (!s.order.length && !s.hidden.length && !Object.keys(s.width).length) localStorage.removeItem(colKey)
+  else localStorage.setItem(colKey, JSON.stringify(s))
+}
+// the stock item and the cells on the Enter route are not hidden
+const must = (c: GridCol) => c.key === 'item' || c.stop === true || typeof c.stop === 'function'
+// every column in the order kept (a column the form adds later goes last)
+const ordered = computed(() => {
+  const o = colSet.value.order
+  if (!o.length) return props.cols
+  const at = (c: GridCol, i: number) => { const k = o.indexOf(c.key); return k < 0 ? 1000 + i : k }
+  return props.cols.map((c, i) => ({ c, at: at(c, i) })).sort((a, b) => a.at - b.at).map(x => x.c)
+})
+const shown = computed(() => ordered.value.filter(c => must(c) || !colSet.value.hidden.includes(c.key)))
+const widthOf = (c: GridCol) => colSet.value.width[c.key] ? colSet.value.width[c.key] + 'px' : c.width
+const colsOpen = ref(false)
+function toggleCol(c: GridCol) {
+  const h = colSet.value.hidden
+  colSet.value.hidden = h.includes(c.key) ? h.filter(k => k !== c.key) : [...h, c.key]
+  keepCols()
+}
+function moveCol(k: number, dir: -1 | 1) {
+  const keys = ordered.value.map(c => c.key)
+  const j = k + dir
+  if (j < 0 || j >= keys.length) return
+  ;[keys[k], keys[j]] = [keys[j], keys[k]]
+  colSet.value.order = keys
+  keepCols()
+}
+function resetCols() { colSet.value = { order: [], hidden: [], width: {} }; keepCols() }
+// a column's head dragged at its edge: its width
+function startResize(c: GridCol, e: MouseEvent) {
+  const th = (e.target as HTMLElement).closest('th')
+  if (!th) return
+  const from = e.clientX
+  const w0 = th.getBoundingClientRect().width
+  const rtl = getComputedStyle(th).direction === 'rtl'
+  const move = (ev: MouseEvent) => { colSet.value.width = { ...colSet.value.width, [c.key]: Math.max(48, Math.round(w0 + (rtl ? from - ev.clientX : ev.clientX - from))) } }
+  const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); keepCols() }
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', up)
+}
+// a row with no stock item yet is not printed
+const blank = (row: any) => row && typeof row === 'object' && 'stock_item_id' in row && !row.stock_item_id
 const table = ref<HTMLTableElement | null>(null)
 const editable = (c: GridCol, r: number) => c.kind !== 'show' && !!c.set && !c.ro?.(props.rows[r], r)
 const stopAt = (c: GridCol, r: number) => typeof c.stop === 'function' ? c.stop(props.rows[r], r) : !!c.stop
@@ -292,10 +354,13 @@ defineExpose({ focusAt, asText })
   <div class="sgrid-wrap">
     <table ref="table" class="sgrid" :data-testid="test ?? 'grid'" @keydown="onKey" @focusin="focusIn" @focusout="focusOut" @mouseup="mouseUp"
       @paste="onPaste">
-      <colgroup><col class="rn" /><col v-for="c in shown" :key="c.key" :style="c.width ? { width: c.width } : undefined" /></colgroup>
-      <thead><tr><th class="rn">#</th><th v-for="c in shown" :key="c.key" :class="{ right: c.right }" :data-col="c.key">{{ c.label }}</th></tr></thead>
+      <colgroup><col class="rn" /><col v-for="c in shown" :key="c.key" :style="widthOf(c) ? { width: widthOf(c) } : undefined" /></colgroup>
+      <thead><tr><th class="rn"><button v-if="kind" type="button" class="colbtn" data-testid="grid-cols" :title="t('kc.gd.cols')" :aria-label="t('kc.gd.cols')"
+        @click="colsOpen = !colsOpen">⚙</button><template v-else>#</template></th>
+        <th v-for="c in shown" :key="c.key" :class="{ right: c.right }" :data-col="c.key">{{ c.label }}<span v-if="kind" class="rs" aria-hidden="true"
+          @mousedown.prevent="startResize(c, $event)" /></th></tr></thead>
       <tbody>
-        <tr v-for="(row, i) in rows" :key="i" :class="{ cur: i === at.r }" data-testid="grid-row" :data-row="i">
+        <tr v-for="(row, i) in rows" :key="i" :class="{ cur: i === at.r, blank: blank(row) }" data-testid="grid-row" :data-row="i">
           <td class="rn">{{ i + 1 }}</td>
           <td v-for="(c, j) in shown" :key="c.key" :data-col="c.key"
             :class="[c.mark?.(row, i) ?? '', { right: c.right, ro: !editable(c, i), bad: bad === key(i, j) }]">
@@ -328,11 +393,34 @@ defineExpose({ focusAt, asText })
           <td v-for="c in shown" :key="c.key" :class="{ right: c.right }" :data-col="c.key">{{ foot[c.key] ?? '' }}</td></tr>
       </tfoot>
     </table>
+    <div v-if="colsOpen" class="colset" data-testid="grid-colset">
+      <b>{{ t('kc.gd.cols_title') }}</b>
+      <div v-for="(c, k) in ordered" :key="c.key" class="crow" :data-col="c.key">
+        <label><input type="checkbox" :checked="must(c) || !colSet.hidden.includes(c.key)" :disabled="must(c)" data-testid="grid-col-show" @change="toggleCol(c)" />
+          {{ c.label }}<small v-if="must(c)" class="muted"> · {{ t('kc.gd.cols_must') }}</small></label>
+        <span class="mv"><button type="button" :disabled="k === 0" data-act="up" :aria-label="t('kc.gd.cols_up')" @click="moveCol(k, -1)">↑</button>
+          <button type="button" :disabled="k === ordered.length - 1" data-act="down" :aria-label="t('kc.gd.cols_down')" @click="moveCol(k, 1)">↓</button></span>
+      </div>
+      <small class="muted">{{ t('kc.gd.cols_hint') }}</small>
+      <div class="cfoot"><button type="button" class="btn small" data-testid="grid-cols-reset" @click="resetCols">{{ t('kc.gd.cols_reset') }}</button>
+        <button type="button" class="btn small primary" data-testid="grid-cols-done" @click="colsOpen = false">{{ t('kc.gd.cols_done') }}</button></div>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.sgrid-wrap { border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.sgrid-wrap { border: 1px solid var(--line); border-radius: 8px; background: #fff; position: relative; }
+.sgrid .colbtn { border: 0; background: transparent; cursor: pointer; font-size: 14px; color: var(--muted); padding: 0; width: 100%; }
+.sgrid .colbtn:hover { color: #c8102e; }
+.sgrid .rs { position: absolute; top: 0; bottom: 0; inset-inline-end: -3px; width: 7px; cursor: col-resize; z-index: 2; }
+.sgrid .rs:hover { background: rgba(200, 16, 46, .25); }
+.colset { position: absolute; z-index: 30; top: 34px; inset-inline-start: 4px; width: 280px; background: #fff; border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .14); padding: 10px 12px; display: grid; gap: 6px; }
+.colset .crow { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.colset .crow label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.colset .mv button { border: 1px solid var(--line); background: #fff; border-radius: 6px; width: 26px; height: 24px; cursor: pointer; color: var(--ink); }
+.colset .mv button:disabled { opacity: .35; cursor: default; }
+.colset .cfoot { display: flex; justify-content: space-between; gap: 8px; }
 .sgrid { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
 .sgrid col.rn { width: 36px; }
 .sgrid th { position: sticky; top: 0; background: #f6f2ea; font-weight: 600; text-align: start; padding: 6px 8px; border-bottom: 1px solid var(--line);

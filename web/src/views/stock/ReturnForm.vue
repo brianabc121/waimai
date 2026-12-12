@@ -150,7 +150,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
 
 <template>
   <!-- on a computer: a page with a grid (§14.6) -->
-  <StockPage v-if="page" test="return-form" prefix="return" :title="t('kc.b.t.new')" :send="t('kc.b.t.post')" :busy="busy || shooting" :error="error"
+  <StockPage v-if="page" test="return-form" :signs="[t('kc.gd.sign.handle'), t('kc.gd.sign.supplier')]" prefix="return" :title="t('kc.b.t.new')" :send="t('kc.b.t.post')" :busy="busy || shooting" :error="error"
     :kept-at="kept?.at" drafts :watch="watchList" :row="row" :item="rowItem"
     :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null" :buying="rowBuying" :cur="cur"
     @close="emit('close')" @cards="switchTo(false)" @send="save" @draft-on="takeDraft" @draft-drop="dropDraft" @goto="(i, c) => sheetRef?.focusAt(i, c)">
@@ -160,7 +160,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
           <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option></select></label>
       <label class="field wide2"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" data-testid="return-note" /></label>
     </template>
-    <StockGrid ref="sheetRef" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
+    <StockGrid ref="sheetRef" kind="return" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
       :can-add="f.lines.length < MAX" :can-new="canNew" test="return-grid" @add="addRow" @remove="dropRow" @submit="save" @focus="i => row = i"
       @pick="onPick" @create="onCreate" @paste="onPaste" />
     <div class="rp-sum">
