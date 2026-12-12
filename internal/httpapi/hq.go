@@ -52,6 +52,12 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.GET("/hq/:mid/option-templates/:id/stock", s.withHQ(app.PermHQItems, s.hqTemplateStock))
 	auth.PUT("/hq/:mid/option-templates/:id/stock", s.withHQ(app.PermHQItems, s.hqSaveTemplateStock))
 	auth.GET("/hq/:mid/stock-picks", s.withHQ(app.PermHQItems, s.hqStockPicks))
+	// the head office's goods by Excel (§7.1): the store's import dialog with the head office's base
+	auth.GET("/hq/:mid/menu-imports", s.withHQ(app.PermHQItems, s.hqMenuImports))
+	auth.GET("/hq/:mid/menu-imports/template", s.withHQ(app.PermHQItems, s.hqMenuTemplate))
+	auth.POST("/hq/:mid/menu-imports", s.withHQ(app.PermHQItems, s.hqUploadMenuImport))
+	auth.GET("/hq/:mid/menu-imports/:id", s.withHQ(app.PermHQItems, s.hqGetMenuImport))
+	auth.POST("/hq/:mid/menu-imports/:id/apply", s.withHQ(app.PermHQItems, s.hqApplyMenuImport))
 	auth.POST("/hq/:mid/publish/preview", s.withHQ(app.PermHQItems, s.hqPublishPreview))
 	auth.POST("/hq/:mid/publish", s.withHQ(app.PermHQItems, s.hqPublish))
 	auth.GET("/hq/:mid/publishes", s.withHQ(app.PermHQItems, s.hqPublishes))
@@ -545,6 +551,54 @@ func (s *Server) hqSaveTemplateStock(c *gin.Context, sc *app.HQScope) {
 func (s *Server) hqStockPicks(c *gin.Context, sc *app.HQScope) {
 	l, err := s.App.HQStockPicks(c, sc)
 	reply(c, gin.H{"items": l}, err)
+}
+
+func (s *Server) hqMenuImports(c *gin.Context, sc *app.HQScope) {
+	l, err := s.App.HQListMenuImports(c, sc)
+	reply(c, gin.H{"imports": l}, err)
+}
+
+// hqMenuTemplate sends the head office's sheet; ?with=menu fills in every good.
+func (s *Server) hqMenuTemplate(c *gin.Context, sc *app.HQScope) {
+	withMenu := c.Query("with") == "menu"
+	b, err := s.App.HQMenuTemplate(c, sc, withMenu)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	name := "hq-goods-template.xlsx"
+	if withMenu {
+		name = "hq-goods-" + time.Now().Format("20060102") + ".xlsx"
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+	c.Data(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", b)
+}
+
+func (s *Server) hqUploadMenuImport(c *gin.Context, sc *app.HQScope) {
+	body, ok := readImportFile(c)
+	if !ok {
+		return
+	}
+	id, err := s.App.HQCreateMenuImport(c, sc, currentUser(c), c.Query("filename"), body)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) hqGetMenuImport(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	m, err := s.App.HQGetMenuImport(c, sc, id)
+	reply(c, m, err)
+}
+
+func (s *Server) hqApplyMenuImport(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	m, err := s.App.HQApplyMenuImport(c, sc, currentUser(c), id)
+	reply(c, m, err)
 }
 
 func (s *Server) hqPublishPreview(c *gin.Context, sc *app.HQScope) {

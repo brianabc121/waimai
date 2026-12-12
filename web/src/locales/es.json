@@ -14636,5 +14636,19 @@
  "ls.ie.stock_off": "Una tienda sin inventario aún no descuenta y puede limitar el producto; cuando lo lleve, se descuenta esta receta",
  "ls.ie.stock_tpl": "Lo que consume cada opción de una plantilla se escribe en la página de plantillas de opciones",
  "ls.pb.f.stock": "Consumo de inventario",
- "kc.rs.e.hq": "Producto de la central: la receta es de la central"
+ "kc.rs.e.hq": "Producto de la central: la receta es de la central",
+ "ie.code_invalid": "El código tiene como máximo 12 caracteres, sin espacios",
+ "ie.scope_unknown": "No hay ningún grupo de tiendas ni tienda llamado {n}",
+ "ie.price_rule_invalid": "Precio de tienda: «fijo», «±10%» o «precio libre»",
+ "ie.code_conflict": "El código es de otro producto distinto al del nombre",
+ "ls.xi.btn": "Excel",
+ "ls.xi.title": "Productos de la central por Excel",
+ "ls.xi.hint": "Descarga la plantilla, o exporta los productos de la central y edítalos, y súbelos. Primero verás una vista previa: nada cambia hasta que confirmes, y las tiendas solo cuando envíes. La exportación de una tienda se puede importar aquí tal cual.",
+ "ls.xi.export_hint": "Exportar los productos de la central con el precio actual de cada tienda («Precios de tiendas» solo se muestra, no se lee al importar)",
+ "ls.xi.scope": "Tiendas · precio de tienda",
+ "ls.xi.all": "Todas las tiendas",
+ "ls.xi.keep": "Sin cambios",
+ "ls.xi.must": "Venta obligatoria",
+ "ls.xi.no_plan": "Fuera de los planes de precio",
+ "ls.xi.done": "{c} productos de la central nuevos y {u} cambiados. Las tiendas cambian cuando envíes."
 }

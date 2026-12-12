@@ -14636,5 +14636,19 @@
  "ls.ie.stock_off": "Cửa hàng chưa quản lý kho thì chưa trừ và có thể tự giới hạn; khi bật kho sẽ trừ theo công thức này",
  "ls.ie.stock_tpl": "Mỗi lựa chọn trong mẫu dùng gì thì viết ở trang mẫu tùy chọn",
  "ls.pb.f.stock": "Nguyên liệu",
- "kc.rs.e.hq": "Hàng của trụ sở: công thức do trụ sở quyết định"
+ "kc.rs.e.hq": "Hàng của trụ sở: công thức do trụ sở quyết định",
+ "ie.code_invalid": "Mã tối đa 12 ký tự, không có khoảng trắng",
+ "ie.scope_unknown": "Không có nhóm cửa hàng hay cửa hàng nào tên {n}",
+ "ie.price_rule_invalid": "Giá cửa hàng: “không được đổi”, “±10%” hoặc “giá tùy ý”",
+ "ie.code_conflict": "Mã này là của một sản phẩm khác với tên",
+ "ls.xi.btn": "Excel",
+ "ls.xi.title": "Hàng trụ sở qua Excel",
+ "ls.xi.hint": "Tải mẫu, hoặc xuất hàng trụ sở rồi sửa, sau đó tải lên. Bạn sẽ thấy bản xem trước: chưa xác nhận thì chưa đổi gì, và cửa hàng chỉ đổi khi bạn gửi. Bảng hàng xuất từ cửa hàng cũng nhập thẳng vào đây được.",
+ "ls.xi.export_hint": "Xuất hàng trụ sở kèm giá hiện tại của từng cửa hàng (“Giá các cửa hàng” chỉ để xem, khi nhập không đọc)",
+ "ls.xi.scope": "Cửa hàng áp dụng · giá cửa hàng",
+ "ls.xi.all": "Tất cả cửa hàng",
+ "ls.xi.keep": "Không đổi",
+ "ls.xi.must": "Bắt buộc bán",
+ "ls.xi.no_plan": "Không theo phương án giá",
+ "ls.xi.done": "Thêm {c} và sửa {u} hàng trụ sở. Cửa hàng sẽ đổi khi bạn gửi."
 }

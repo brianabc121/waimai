@@ -63,6 +63,22 @@ extend({
   'ls.e.NOT_EMPTY': ['分类里还有商品，先把商品移走', 'The category still has goods: move them first'],
   'ie.hq_item': ['这件商品来自总部，只能在总部改', 'This good comes from HQ: change it there'],
   'ie.hq_local_off': ['总部只让卖总部的商品，不能新建', 'HQ lets the store sell only its goods: nothing new'],
+  // the head office's goods by Excel (§7.1)
+  'ie.code_invalid': ['编号最多 12 个字，不能有空格', 'A code is at most 12 characters, no spaces'],
+  'ie.scope_unknown': ['没有这个门店组或门店：{n}', 'No store group or store named {n}'],
+  'ie.price_rule_invalid': ['门店改价填“不能改”“±10%”或“随便改”', 'Store price: “fixed”, “±10%” or “any”'],
+  'ie.code_conflict': ['编号是另一件商品的，和商品名对不上', 'The code is another good’s than the name’s'],
+  'ls.xi.btn': ['Excel', 'Excel'],
+  'ls.xi.title': ['总部商品 Excel', 'HQ goods by Excel'],
+  'ls.xi.hint': ['下载模板，或导出现有的总部商品改好后上传。系统先给出预览，确认后才写进总部商品库；门店要等你点“下发”才会变。门店导出的商品表也能直接导进来。',
+    'Download the template, or export the HQ goods and edit them, then upload. You see a preview first; nothing changes until you confirm, and the stores only when you hand down. A store’s own export can be imported here as it is.'],
+  'ls.xi.export_hint': ['导出现有的总部商品，带每家店现在卖的价（“各店价格”只看，导入时不读）', 'Export the HQ goods with each store’s price now (shown only, not read back)'],
+  'ls.xi.scope': ['适用门店 · 门店改价', 'Stores · store price'],
+  'ls.xi.all': ['全部门店', 'Every store'],
+  'ls.xi.keep': ['不变', 'Unchanged'],
+  'ls.xi.must': ['必卖', 'Must sell'],
+  'ls.xi.no_plan': ['不参加价格方案', 'Not in price plans'],
+  'ls.xi.done': ['新建 {c} 件、改了 {u} 件总部商品。门店要等你点“下发”才会变。', '{c} new and {u} changed HQ goods. The stores change when you hand them down.'],
 })
 
 // what a store's good keeps of the head office's (app.ItemHQ)

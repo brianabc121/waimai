@@ -279,6 +279,34 @@ func TestHQRoutes(t *testing.T) {
 	if p := owner.want(200, "", "GET", base+"/stock-picks", nil); p["items"] == nil {
 		t.Fatalf("the stock items a good can take: %v", p)
 	}
+	// the head office's goods by Excel (§7.1): the sheet with every good, uploaded back, read in the
+	// background, applied; kept with the first store but never on its pages; the platform looks
+	code, hdr, sheetB := owner.raw(base + "/menu-imports/template?with=menu")
+	if code != 200 || !strings.Contains(hdr.Get("Content-Disposition"), "hq-goods-") {
+		t.Fatalf("the head office's sheet: %d %v", code, hdr)
+	}
+	desk.want(403, "FORBIDDEN", "GET", base+"/menu-imports", nil)
+	if code, out := admin.postFile(base+"/menu-imports?filename=hq.xlsx", sheetB); code != 403 || errCode(out) != "READ_ONLY" {
+		t.Fatalf("the platform reads only: %d %v", code, out)
+	}
+	code, up := owner.postFile(base+"/menu-imports?filename=hq.xlsx", sheetB)
+	if code != 200 {
+		t.Fatalf("upload: %d %v", code, up)
+	}
+	impURL := fmt.Sprintf("%s/menu-imports/%v", base, up["id"])
+	if err := a.RunJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if m := owner.want(200, "", "GET", impURL, nil); m["status"] != "parsed" || m["valid_rows"].(float64) != 1 {
+		t.Fatalf("read: %v", m)
+	}
+	owner.want(404, "NOT_FOUND", "GET", fmt.Sprintf("/merchant/branches/%d/menu-imports/%v", f.branchID, up["id"]), nil)
+	if m := owner.want(200, "", "POST", impURL+"/apply", nil); m["status"] != "applied" {
+		t.Fatalf("applied: %v", m)
+	}
+	if l := admin.want(200, "", "GET", base+"/menu-imports", nil)["imports"].([]any); len(l) != 1 {
+		t.Fatalf("the head office's imports: %v", l)
+	}
 	owner.want(200, "", "PUT", base+"/option-template-order", map[string]any{"ids": []float64{tid}})
 	if l := admin.want(200, "", "GET", base+"/option-templates", nil)["templates"].([]any); len(l) != 1 ||
 		len(l[0].(map[string]any)["item_ids"].([]any)) != 1 {

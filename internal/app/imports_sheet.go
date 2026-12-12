@@ -202,7 +202,9 @@ var templateExamples = [][]any{
 }
 
 // MenuImportTemplate builds the blank template with three example rows.
-func MenuImportTemplate() ([]byte, error) { return buildTemplate("", nil, nil, nil, nil, nil) }
+func MenuImportTemplate() ([]byte, error) {
+	return buildTemplate(storeSheet("", nil, nil, nil, nil, nil))
+}
 
 // MenuTemplate builds the template for one store: its currency in the price
 // header, its categories and stations on the help sheet, and with withMenu
@@ -302,21 +304,69 @@ func (a *App) MenuTemplate(ctx context.Context, branchID int64, withMenu bool) (
 	if withMenu && rows == nil {
 		rows = [][]any{}
 	}
-	return buildTemplate(m.Branch.Currency, rows, cats, stations, notes, extra)
+	return buildTemplate(storeSheet(m.Branch.Currency, rows, cats, stations, notes, extra))
+}
+
+// sheetSpec is what a goods sheet holds: its columns, its rows (nil: the
+// examples), the 怎么用 part of the help sheet and the lists of names it ends
+// with. A store's sheet and the head office's (hq_import.go) differ only here.
+type sheetSpec struct {
+	cols     []templateCol
+	rows     [][]any
+	examples [][]any
+	help     [][]any // first cell of a line in titles is shown bold
+	titles   []string
+	lists    []sheetList
+}
+
+type sheetList struct {
+	title string
+	names []string
+}
+
+// storeSheet is a store's goods sheet.
+func storeSheet(currency string, rows [][]any, cats, stations, notes []string, extra []templateCol) sheetSpec {
+	return sheetSpec{cols: append(templateCols(currency), extra...), rows: rows, examples: templateExamples,
+		help: [][]any{
+			{"怎么用"},
+			{"1. 在“商品”表里一行填一个商品，第一行表头不要改。带 * 的列必填，其余可以留空。"},
+			{"2. 保存后回到商品页点“导入 Excel”上传。系统先给出预览，有错的行会标出原因，确认后才会写入。"},
+			{"3. 同一分类里商品名相同就更新这个商品，留空的格子保持原样；否则新建。新商品默认是草稿，上架列填“是”会直接上架。"},
+			{"4. 想批量改价或改图：先点“导出现有商品”，改完再导入。"},
+			{""},
+		},
+		titles: []string{"怎么用"},
+		lists:  []sheetList{{"店里现有的分类", cats}, {"店里的工作台", stations}, {"店里现有的选项模板", notes}}}
+}
+
+// specHelp is how the 规格 cell and the pictures are written, in every sheet.
+var specHelp = [][]any{
+	{"规格怎么写"},
+	{"一行一组：组名：选项，选项+加价。例如："},
+	{"辣度：不辣，小辣，大辣", "必选一项（默认）"},
+	{"饮料[可选]：可乐+20，雪碧+20", "最多选一项，可以不选"},
+	{"加料[多选]：加蛋+10，芝士+15", "随便选几项，可以不选"},
+	{"小菜[选1-3]：泡菜，海带，豆芽", "至少选 1 项，最多 3 项"},
+	{"多组用换行（Alt+Enter）或分号隔开。更新时填“无”会清空规格，留空保持原样。"},
+	{""},
+	{"图片"},
+	{"填图片网址（https:// 开头），例如 https://example.com/dish.jpg。更多图片最多 8 张，每行一个或用逗号隔开。"},
+	{"图片也可以导入后在商品编辑里上传和裁剪。"},
+	{""},
 }
 
 // buildTemplate writes the 商品 sheet (rows nil: the examples) and the
 // 填写说明 sheet.
-func buildTemplate(currency string, rows [][]any, cats, stations, notes []string, extra []templateCol) ([]byte, error) {
+func buildTemplate(sp sheetSpec) ([]byte, error) {
 	f := excelize.NewFile()
 	defer f.Close()
 	const sheet, help = "商品", "填写说明"
 	if err := f.SetSheetName("Sheet1", sheet); err != nil {
 		return nil, err
 	}
-	cols := append(templateCols(currency), extra...)
+	cols, rows := sp.cols, sp.rows
 	if rows == nil {
-		rows = templateExamples
+		rows = sp.examples
 	}
 	head, _ := f.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true},
 		Fill:      excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"F3EAD8"}},
@@ -367,27 +417,7 @@ func buildTemplate(currency string, rows [][]any, cats, stations, notes []string
 		return nil, err
 	}
 	bold, _ := f.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true, Size: 12}})
-	lines := [][]any{
-		{"怎么用"},
-		{"1. 在“商品”表里一行填一个商品，第一行表头不要改。带 * 的列必填，其余可以留空。"},
-		{"2. 保存后回到商品页点“导入 Excel”上传。系统先给出预览，有错的行会标出原因，确认后才会写入。"},
-		{"3. 同一分类里商品名相同就更新这个商品，留空的格子保持原样；否则新建。新商品默认是草稿，上架列填“是”会直接上架。"},
-		{"4. 想批量改价或改图：先点“导出现有商品”，改完再导入。"},
-		{""},
-		{"规格怎么写"},
-		{"一行一组：组名：选项，选项+加价。例如："},
-		{"辣度：不辣，小辣，大辣", "必选一项（默认）"},
-		{"饮料[可选]：可乐+20，雪碧+20", "最多选一项，可以不选"},
-		{"加料[多选]：加蛋+10，芝士+15", "随便选几项，可以不选"},
-		{"小菜[选1-3]：泡菜，海带，豆芽", "至少选 1 项，最多 3 项"},
-		{"多组用换行（Alt+Enter）或分号隔开。更新时填“无”会清空规格，留空保持原样。"},
-		{""},
-		{"图片"},
-		{"填图片网址（https:// 开头），例如 https://example.com/dish.jpg。更多图片最多 8 张，每行一个或用逗号隔开。"},
-		{"图片也可以导入后在商品编辑里上传和裁剪。"},
-		{""},
-		{"各列说明"},
-	}
+	lines := append(append(append([][]any{}, sp.help...), specHelp...), []any{"各列说明"})
 	for _, c := range cols {
 		h := c.head
 		if c.required {
@@ -395,16 +425,16 @@ func buildTemplate(currency string, rows [][]any, cats, stations, notes []string
 		}
 		lines = append(lines, []any{h, c.note})
 	}
-	if len(cats) > 0 {
-		lines = append(lines, []any{""}, []any{"店里现有的分类"}, []any{strings.Join(cats, "、")})
+	titles := map[string]bool{"规格怎么写": true, "图片": true, "各列说明": true}
+	for _, t := range sp.titles {
+		titles[t] = true
 	}
-	if len(stations) > 0 {
-		lines = append(lines, []any{""}, []any{"店里的工作台"}, []any{strings.Join(stations, "、")})
+	for _, l := range sp.lists {
+		if len(l.names) > 0 {
+			lines = append(lines, []any{""}, []any{l.title}, []any{strings.Join(l.names, "、")})
+			titles[l.title] = true
+		}
 	}
-	if len(notes) > 0 {
-		lines = append(lines, []any{""}, []any{"店里现有的选项模板"}, []any{strings.Join(notes, "、")})
-	}
-	titles := map[string]bool{"怎么用": true, "规格怎么写": true, "图片": true, "各列说明": true, "店里现有的分类": true, "店里的工作台": true, "店里现有的选项模板": true}
 	for i, l := range lines {
 		cell, _ := excelize.CoordinatesToCellName(1, i+1)
 		l := l
