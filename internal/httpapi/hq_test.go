@@ -263,6 +263,22 @@ func TestHQRoutes(t *testing.T) {
 	owner.want(200, "", "PUT", fmt.Sprintf("%s/option-templates/%v", base, tid), tplIn)
 	admin.want(403, "READ_ONLY", "POST", base+"/option-templates", tplIn)
 	owner.want(200, "", "PUT", fmt.Sprintf("%s/option-templates/%v/items", base, tid), map[string]any{"item_ids": []float64{hid}})
+	// what the template's choices take from stock (§7.7), from the merchant's stock items
+	tsURL := fmt.Sprintf("%s/option-templates/%v/stock", base, tid)
+	ts := owner.want(200, "", "GET", tsURL, nil)
+	chs, _ := ts["choices"].([]any)
+	if len(chs) != 1 || ts["items"] == nil {
+		t.Fatalf("the template's 用料: %v", ts)
+	}
+	cid := chs[0].(map[string]any)["id"]
+	owner.want(422, "VALIDATION", "PUT", tsURL, map[string]any{"choices": []map[string]any{{"id": cid,
+		"lines": []map[string]any{{"stock_item_id": 999999999, "mode": "add", "qty": 1000}}}}})
+	admin.want(403, "READ_ONLY", "PUT", tsURL, map[string]any{"choices": []map[string]any{}})
+	owner.want(200, "", "PUT", tsURL, map[string]any{"choices": []map[string]any{{"id": cid, "lines": []any{}}}})
+	desk.want(403, "FORBIDDEN", "GET", base+"/stock-picks", nil)
+	if p := owner.want(200, "", "GET", base+"/stock-picks", nil); p["items"] == nil {
+		t.Fatalf("the stock items a good can take: %v", p)
+	}
 	owner.want(200, "", "PUT", base+"/option-template-order", map[string]any{"ids": []float64{tid}})
 	if l := admin.want(200, "", "GET", base+"/option-templates", nil)["templates"].([]any); len(l) != 1 ||
 		len(l[0].(map[string]any)["item_ids"].([]any)) != 1 {

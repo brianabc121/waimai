@@ -43,6 +43,15 @@ extend({
   'ls.mi.lp.reset': ['恢复方案价', 'Back to the plan price'],
   // the head office's errors, at the head office and at the stores
   'ls.e.HQ_ITEM': ['这件商品来自总部，门店只能改价、上下架和售罄', 'This good comes from HQ: the store changes only its price, on sale and sold out'],
+  'ls.e.HQ_STOCK': ['这件商品的用料由总部定：门店只能填有几份；总部配方在本店扣库存时，不能自己限量', 'HQ sets what this good takes from stock: the store only says how many it has, and cannot limit it while HQ’s recipe is taken here'],
+  // the 用料 of a head office good at a store (§7.7)
+  'ls.us.count': ['总部定了按件卖。本店只填现在有几份、每天补到几份；没填之前显示售罄。', 'HQ sells it by the piece: the store fills in how many it has and the daily refill; until then it shows sold out.'],
+  'ls.us.none': ['总部定了不扣库存。本店要限量，可以选“本店限量”设仅剩几份。', 'HQ takes nothing from stock for it. The store may still sell only so many: pick “Store limit”.'],
+  'ls.us.recipe': ['总部定了按配方扣库存，配方本店不能改。', 'HQ takes it by its recipe; the store cannot change the recipe.'],
+  'ls.us.recipe_on': ['本店开了库存，卖一份就按这个配方扣。', 'This store manages stock: each sale takes this.'],
+  'ls.us.recipe_off': ['本店没开库存，配方先不扣；要限量可以选“本店限量”，打开库存后自动改回总部配方。', 'This store does not manage stock, so the recipe is not taken yet; it may sell only so many (“Store limit”) until it does.'],
+  'ls.us.own': ['本店限量', 'Store limit'],
+  'ls.us.hq_recipe': ['总部配方', 'HQ recipe'],
   'ls.e.HQ_TEMPLATE': ['这个模板来自总部，只有总部能改，也不能套在本店自己的商品上', 'This template comes from the head office: only it changes it, and the store’s own goods cannot use it'],
   'ls.e.HQ_LOCAL_OFF': ['总部只让卖总部的商品，门店不能加本地商品', 'HQ lets the stores sell only its goods'],
   'ls.e.HQ_MUST_SELL': ['总部定了每家店都卖这件商品，不能下架', 'HQ has every store sell this good: it stays on sale'],

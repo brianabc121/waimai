@@ -396,7 +396,7 @@ func checkOpeningRows(ctx context.Context, q Querier, branchID, merchantID int64
 		units   []StockUnit
 	}
 	items := map[string]known{}
-	if err := rowsEach(ctx, q, `SELECT id, name, unit, for_item IS NOT NULL FROM stock_items WHERE merchant_id=$1 AND NOT archived`,
+	if err := rowsEach(ctx, q, `SELECT id, name, unit, for_item IS NOT NULL OR for_hq_item IS NOT NULL FROM stock_items WHERE merchant_id=$1 AND NOT archived`,
 		[]any{merchantID}, func(r pgx.Rows) error {
 			var k known
 			var name string

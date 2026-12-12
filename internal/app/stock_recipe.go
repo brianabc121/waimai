@@ -215,7 +215,10 @@ type RecipeChoice struct {
 
 // ItemStock is the 用料 tab of an item.
 type ItemStock struct {
-	Enabled     bool           `json:"enabled"`
+	Enabled bool `json:"enabled"`
+	// HQ: a head office good's, what the head office handed down (none,
+	// count, recipe): the store sets only how many it has (§7.7)
+	HQ          string         `json:"hq,omitempty"`
 	Mode        string         `json:"mode"` // "", count, recipe
 	StockItemID *int64         `json:"stock_item_id"`
 	Qty         int64          `json:"qty"` // by the piece: the book
@@ -260,12 +263,18 @@ type ItemChoiceInput struct {
 func (a *App) ItemStockTab(ctx context.Context, u *User, branchID, itemID int64) (*ItemStock, error) {
 	out := &ItemStock{Lines: []RecipeRow{}, Choices: []RecipeChoice{}, NoPrice: []string{}}
 	var archived bool
-	err := a.DB.QueryRow(ctx, `SELECT name, price, archived FROM menu_items WHERE id=$1 AND branch_id=$2`, itemID, branchID).
-		Scan(&out.ItemName, &out.ItemPrice, &archived)
+	var hq bool
+	err := a.DB.QueryRow(ctx, `SELECT name, price, archived, hq_item_id IS NOT NULL, hq_stock FROM menu_items WHERE id=$1 AND branch_id=$2`,
+		itemID, branchID).Scan(&out.ItemName, &out.ItemPrice, &archived, &hq, &out.HQ)
 	if isNoRows(err) || archived {
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, err
+	}
+	if hq && out.HQ == "" {
+		out.HQ = "none"
+	} else if !hq {
+		out.HQ = ""
 	}
 	set, err := inventorySettings(ctx, a.DB, branchID)
 	if err != nil {
@@ -527,6 +536,15 @@ func (a *App) SaveItemStock(ctx context.Context, branchID, itemID int64, in Item
 		} else if err != nil {
 			return err
 		}
+		// a head office good: its 用料 is the head office's (§7.7)
+		if h, err := storeHQStock(ctx, tx, branchID, itemID); err != nil {
+			return err
+		} else if h != nil {
+			if err := saveHQItemStock(ctx, tx, branchID, itemID, in, h, actor); err != nil {
+				return err
+			}
+			return branchChanged(ctx, tx, branchID)
+		}
 		switch {
 		case in.Mode == "" || kind == ItemGoods:
 		case kind == ItemService && in.Mode == "recipe":
@@ -663,6 +681,11 @@ func itemCount(ctx context.Context, tx pgx.Tx, branchID, merchantID, itemID int6
 // setItemLimit is the quick 限量 of the menu list and the Excel import: so
 // many left by the piece, or (nil) not limited any more.
 func setItemLimit(ctx context.Context, tx pgx.Tx, branchID, itemID int64, n *int64, actor Actor) error {
+	if h, err := storeHQStock(ctx, tx, branchID, itemID); err != nil {
+		return err
+	} else if h != nil {
+		return hqLimit(ctx, tx, branchID, itemID, n, h, actor)
+	}
 	if n == nil {
 		var was int64
 		err := tx.QueryRow(ctx, `DELETE FROM menu_item_stock WHERE item_id=$1 AND mode='count' RETURNING stock_item_id`, itemID).Scan(&was)
@@ -825,7 +848,7 @@ type StockPick struct {
 // ones that stand for an item sold by the piece.
 func StockPicks(ctx context.Context, q Querier, branchID int64) ([]StockPick, error) {
 	rows, err := q.Query(ctx, `SELECT s.id, s.name, s.unit, s.class FROM stock_items s JOIN branches b ON b.merchant_id = s.merchant_id
-		WHERE b.id=$1 AND NOT s.archived AND s.for_item IS NULL ORDER BY s.class, s.name, s.id`, branchID)
+		WHERE b.id=$1 AND NOT s.archived AND s.for_item IS NULL AND s.for_hq_item IS NULL ORDER BY s.class, s.name, s.id`, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -877,6 +900,13 @@ func (a *App) SaveTemplateStock(ctx context.Context, branchID, templateID int64,
 		}
 		if purpose != "addon" && purpose != "flavor" && purpose != "spec" {
 			return ErrValidation("notes take nothing from stock")
+		}
+		var hq bool
+		if err := tx.QueryRow(ctx, `SELECT hq_template_id IS NOT NULL FROM option_templates WHERE id=$1`, templateID).Scan(&hq); err != nil {
+			return err
+		}
+		if hq {
+			return errHQTemplate
 		}
 		mid, err := merchantOfBranch(ctx, tx, branchID)
 		if err != nil {

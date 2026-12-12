@@ -47,7 +47,9 @@ export interface OptionGroup { id: number; name: string; name_en: string; min_se
 // names itself; purpose is where it started, item_note the note every item has.
 export type TemplatePurpose = 'spec' | 'addon' | 'flavor' | 'order_note' | 'item_note'
 export interface OptionTemplateItem { id: number; code: string; name: string; name_en: string; price: number; sold_out: boolean; active: boolean
-  extra_min?: number; preset?: boolean }
+  extra_min?: number; preset?: boolean
+  // the head office's: what the choice takes from stock (docs/CHAIN_DESIGN.md §7.7)
+  stock?: import('./stock').OptionStockRow[] }
 // Where a note for the whole order is offered.
 export type OrderNoteMode = 'delivery' | 'pickup' | 'dine_in' | 'manual' | 'booking'
 export interface OptionTemplate { id: number; purpose: TemplatePurpose; name: string; title: string; title_en: string; icon: string

@@ -59,6 +59,8 @@ type OptionItem struct {
 	// services); Preset: picked to start with (中杯).
 	ExtraMin int  `json:"extra_min"`
 	Preset   bool `json:"preset"`
+	// Stock: what it takes from stock, a head office template's (§7.7)
+	Stock []OptionStockRow `json:"stock,omitempty"`
 }
 
 type OptionTemplate struct {

@@ -32,15 +32,15 @@ func hqItemsWhere(ctx context.Context, q Querier, merchantID int64, named bool, 
 	}
 	if err := rowsEach(ctx, q, `SELECT i.id, i.category_id, i.code, i.name, i.name_en, i.description, i.image_url, i.photos, i.details,
 			i.needs_prep, i.dine_in_available, i.delivery_available, i.pickup_available, i.groups, i.currency, i.price, i.no_plan,
-			i.price_rule, i.range_bp, i.must_sell, i.scope_all, i.sort, i.changed_at, i.published_at, i.template_ids, i.option_prices,
+			i.price_rule, i.range_bp, i.must_sell, i.scope_all, i.sort, i.changed_at, i.published_at, i.template_ids, i.option_prices, i.stock,
 			COALESCE((SELECT array_agg(s.group_id ORDER BY s.group_id) FROM hq_item_scopes s WHERE s.hq_item_id = i.id AND s.group_id IS NOT NULL), '{}'),
 			COALESCE((SELECT array_agg(s.branch_id ORDER BY s.branch_id) FROM hq_item_scopes s WHERE s.hq_item_id = i.id AND s.branch_id IS NOT NULL), '{}')
 		FROM hq_items i WHERE i.merchant_id=$1 AND `+where+` ORDER BY i.sort, i.id`, args, func(r pgx.Rows) error {
 		var it HQItem
-		var groups, ovs []byte
+		var groups, ovs, stock []byte
 		if err := r.Scan(&it.ID, &it.CategoryID, &it.Code, &it.Name, &it.NameEn, &it.Description, &it.ImageURL, &it.Photos, &it.Details,
 			&it.NeedsPrep, &it.DineInAvailable, &it.DeliveryAvailable, &it.PickupAvailable, &groups, &it.Currency, &it.Price, &it.NoPlan,
-			&it.PriceRule, &it.RangeBP, &it.MustSell, &it.Scope.All, &it.Sort, &it.ChangedAt, &it.PublishedAt, &it.Templates, &ovs,
+			&it.PriceRule, &it.RangeBP, &it.MustSell, &it.Scope.All, &it.Sort, &it.ChangedAt, &it.PublishedAt, &it.Templates, &ovs, &stock,
 			&it.Scope.Groups, &it.Scope.Stores); err != nil {
 			return err
 		}
@@ -48,6 +48,9 @@ func hqItemsWhere(ctx context.Context, q Querier, merchantID int64, named bool, 
 			return err
 		}
 		if err := json.Unmarshal(ovs, &it.OptionPrices); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(stock, &it.Stock); err != nil {
 			return err
 		}
 		if it.Groups == nil {
@@ -822,7 +825,7 @@ func keepWhatIsLeft(ctx context.Context, tx pgx.Tx, merchantID int64, v hqVersio
 		return in, err
 	}
 	liveOptions(hqTemplateMap(tpls), &in)
-	return in, nil
+	return in, keepLiveStock(ctx, tx, merchantID, now, &in)
 }
 
 // HQRollbackPreview shows what going back to the version before hand-down id

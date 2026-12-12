@@ -3,6 +3,7 @@
 // read. The store's side is in hqMenu.ts.
 import { extend, money, t } from './i18n'
 import './hqMenu'
+import { qtyNum, toMilli, type Channel, type OptionStockRow } from './stock'
 
 extend({
   'ls.nav.catalog': ['商品库', 'Goods'],
@@ -136,6 +137,15 @@ extend({
   'ls.ie.may': ['门店能改什么', 'What the stores may change'],
   'ls.ie.lock1': ['名称、图片、详情、分类', 'Name, picture, details, category'],
   'ls.ie.lock2': ['规格和选项', 'Sizes and options'],
+  'ls.ie.lock3': ['配方和用料', 'Recipe and stock it takes'],
+  // what it takes from stock (§7.7)
+  'ls.ie.stock_hint': ['随商品下发，门店不能改；有几份、进货、盘点还是各店自己的', 'Handed down with the good and locked at the stores; how much each has, takes in and counts stays its own'],
+  'ls.ie.stock_item': ['按哪个库存品卖', 'Sold as'],
+  'ls.ie.stock_own': ['这件商品自己的（各店各自的数量）', 'Its own (each store its own quantity)'],
+  'ls.ie.stock_count': ['卖一份扣一份。各店先填有几份，没填的店显示售罄', 'Each sale takes one. Each store fills in how many it has; until then it shows sold out'],
+  'ls.ie.stock_none': ['门店要限量，可以自己设仅剩几份', 'A store may still sell only so many'],
+  'ls.ie.stock_off': ['没开库存的门店先不扣，可以自己限量；打开库存后按这个配方扣', 'A store not managing stock does not take it yet and may limit the good itself; once it does, this is taken'],
+  'ls.ie.stock_tpl': ['模板里每个选项扣什么，在“选项模板”页写', 'What each template choice takes is written on the option templates page'],
   'ls.ie.locked': ['锁定', 'Locked'],
   'ls.ie.r.price': ['价格', 'Price'],
   'ls.ie.r.locked': ['不能改', 'Fixed'],
@@ -184,6 +194,7 @@ extend({
   'ls.pb.f.image': ['图片', 'Pictures'],
   'ls.pb.f.supply': ['供应方式', 'Sold for'],
   'ls.pb.f.options': ['选项', 'Options'],
+  'ls.pb.f.stock': ['用料', 'Stock it takes'],
   'ls.pb.f.price': ['价格', 'Price'],
   'ls.pb.f.plan_price': ['方案价', 'Plan price'],
   'ls.pb.f.rules': ['门店能改什么', 'What the store may change'],
@@ -287,6 +298,12 @@ export interface HQItem {
   stores: HQItemStore[]; pending: number; local: number
   // the head office's option templates it uses and what it changes of their choices (§7.6)
   template_ids?: number[]; template_overrides?: import('./types').OptionOverride[]
+  // what it takes from stock (§7.7): not at all, by the piece (0: its own stock item), by recipe
+  stock?: HQStock
+}
+export interface HQStock {
+  mode: '' | 'count' | 'recipe'; stock_item_id: number; lines: import('./stock').RecipeRow[]
+  choices: { id: number; lines: import('./stock').OptionStockRow[] }[]
 }
 export interface HQPlan { id: number; group_id: number; group_name: string; pct_bp: number; round_to: number; sort: number; stores: number[] }
 export interface HQItemsStore { id: number; name: string; currency: string; groups: number[] }
@@ -331,4 +348,37 @@ export function itemRule(it: Pick<HQItem, 'price_rule' | 'range_bp' | 'must_sell
   if (it.must_sell) out.push(t('ls.i.rule.must'))
   if (it.no_plan) out.push(t('ls.i.rule.no_plan'))
   return out.join(' · ')
+}
+
+// The head office's 用料 of a good as the edit page holds it (§7.7): the
+// recipe's quantities as typed, and its own rows for template choices (a
+// choice there has its own, maybe none; not there follows the template).
+export interface HQStockRow { stock_item_id: number; spec_id: number | null; qty: string; only: Channel }
+export interface HQOptRow { stock_item_id: number; mode: 'add' | 'adjust'; qty: string; pct: string; only: Channel }
+export interface HQStockForm { mode: '' | 'count' | 'recipe'; stock_item_id: number; rows: HQStockRow[]; own: Record<number, HQOptRow[]> }
+
+export const optForm = (lines: OptionStockRow[]): HQOptRow[] => lines.map(l => ({ stock_item_id: l.stock_item_id, mode: l.mode,
+  qty: l.qty ? qtyNum(l.qty) : '', pct: l.pct ? String(l.pct) : '', only: l.only }))
+
+export function stockForm(s?: HQStock): HQStockForm {
+  return {
+    mode: s?.mode ?? '', stock_item_id: s?.stock_item_id ?? 0,
+    rows: (s?.lines ?? []).map(l => ({ stock_item_id: l.stock_item_id, spec_id: l.spec_id ?? null, qty: qtyNum(l.qty), only: l.only })),
+    own: Object.fromEntries((s?.choices ?? []).map(c => [c.id, optForm(c.lines)])),
+  }
+}
+
+const keepOpt = (r: HQOptRow) => !!r.stock_item_id && (r.mode === 'add' ? Number(r.qty) > 0 : Number(r.pct) !== 0)
+
+// stockBody is what is sent: specs and choices only of the templates it uses
+export function stockBody(f: HQStockForm, specs: Set<number>, choices: Set<number>): HQStock {
+  if (f.mode !== 'recipe') return { mode: f.mode, stock_item_id: f.mode === 'count' ? f.stock_item_id : 0, lines: [], choices: [] }
+  return {
+    mode: 'recipe', stock_item_id: 0,
+    lines: f.rows.filter(r => r.stock_item_id && Number(r.qty) > 0 && (r.spec_id == null || specs.has(r.spec_id)))
+      .map(r => ({ stock_item_id: r.stock_item_id, spec_id: r.spec_id, qty: toMilli(r.qty), yield_pct: null, only: r.only })),
+    choices: Object.entries(f.own).filter(([id]) => choices.has(Number(id))).map(([id, rows]) => ({ id: Number(id),
+      lines: rows.filter(keepOpt).map(r => ({ stock_item_id: r.stock_item_id, mode: r.mode, qty: r.mode === 'add' ? toMilli(r.qty) : 0,
+        pct: r.mode === 'adjust' ? Math.round(Number(r.pct)) : 0, only: r.only })) })),
+  }
 }

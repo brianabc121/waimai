@@ -286,14 +286,15 @@ func checkRecipeSheet(ctx context.Context, q Querier, branchID, merchantID int64
 	type item struct {
 		id         int64
 		kind, mode string
+		hq         bool
 	}
 	byCode := map[string]item{}
 	byName := map[string][]item{}
-	if err := rowsEach(ctx, q, `SELECT i.id, i.code, i.name, i.kind, COALESCE(m.mode, '') FROM menu_items i
+	if err := rowsEach(ctx, q, `SELECT i.id, i.code, i.name, i.kind, COALESCE(m.mode, ''), i.hq_item_id IS NOT NULL FROM menu_items i
 		LEFT JOIN menu_item_stock m ON m.item_id = i.id WHERE i.branch_id=$1 AND NOT i.archived`, []any{branchID}, func(r pgx.Rows) error {
 		var code, name string
 		var it item
-		if err := r.Scan(&it.id, &code, &name, &it.kind, &it.mode); err != nil {
+		if err := r.Scan(&it.id, &code, &name, &it.kind, &it.mode, &it.hq); err != nil {
 			return err
 		}
 		if code != "" {
@@ -312,7 +313,7 @@ func checkRecipeSheet(ctx context.Context, q Querier, branchID, merchantID int64
 	}
 	stocks := map[string]*stockItem{}
 	byID := map[int64]*stockItem{}
-	if err := rowsEach(ctx, q, `SELECT id, name, unit FROM stock_items WHERE merchant_id=$1 AND NOT archived ORDER BY for_item IS NULL DESC, id`,
+	if err := rowsEach(ctx, q, `SELECT id, name, unit FROM stock_items WHERE merchant_id=$1 AND NOT archived ORDER BY for_item IS NULL AND for_hq_item IS NULL DESC, id`,
 		[]any{merchantID}, func(r pgx.Rows) error {
 			s := &stockItem{units: map[string]int64{}}
 			var name string
@@ -398,6 +399,10 @@ func checkRecipeSheet(ctx context.Context, q Querier, branchID, merchantID int64
 			continue
 		}
 		switch {
+		case it.hq:
+			// a head office good's recipe is the head office's (docs/CHAIN_DESIGN.md §7.7)
+			r.fail("hq")
+			continue
 		case it.mode == "count":
 			r.fail("count")
 			continue

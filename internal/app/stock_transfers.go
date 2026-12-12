@@ -180,7 +180,7 @@ func transferLines(ctx context.Context, q Querier, merchantID int64, in []Transf
 		}
 		var unit, class, mode string
 		var forItem *int64
-		if err := q.QueryRow(ctx, `SELECT unit, class, semi_mode, for_item FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived`,
+		if err := q.QueryRow(ctx, `SELECT unit, class, semi_mode, COALESCE(for_item, for_hq_item) FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived`,
 			x.StockItemID, merchantID).Scan(&unit, &class, &mode, &forItem); err != nil {
 			if isNoRows(err) {
 				return nil, ErrValidation("no such stock item")

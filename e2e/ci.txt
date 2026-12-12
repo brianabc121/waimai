@@ -31,6 +31,7 @@ chain_open.cjs  Chain stores, opening and closing: a store opened from the head 
 chain_items.cjs  Chain stores, HQ goods: two price plans, a good written at HQ with each store's price shown, previewed and handed down taking over a store's own good, the store's own price refused over the range and kept inside it, HQ's new price keeping it, the records, stores selling only HQ's goods
 chain_schedule.cjs  Chain stores, HQ goods at a set time: the hand-down set for two hours on, shown waiting on the goods page, the records and the store's goods page, called off, handed down now and gone back on to the version before
 chain_templates.cjs  Chain stores, HQ option templates: an extras template written at HQ, a good using two templates with its own price for a choice, handed down; the store's copy locked but for sold out, the store's own price of a choice refused over the range and kept inside it, HQ's new choice price shown in the preview and handed down
+chain_stock.cjs  Chain stores, HQ recipes: what an extras choice takes written on HQ's template, a good's recipe by size with its own choice written in its editor and handed down; the store's copy locked with nothing to save, the template copy's stock not editable, a good by the piece taking the store's count, a store without stock selling only five
 
 [2]
 assistant-debug.cjs  Message assistant models and debug page
