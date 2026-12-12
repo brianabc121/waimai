@@ -444,6 +444,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link to="/merchant/stock/count" class="navsub" data-testid="nav-stock-count">{{ t('kc.n.count') }}</router-link>
             <router-link to="/merchant/stock/waste" class="navsub" data-testid="nav-stock-waste">{{ t('kc.n.waste') }}</router-link>
             <router-link to="/merchant/stock/make" class="navsub" data-testid="nav-stock-make">{{ t('kc.n.make') }}</router-link>
+            <router-link v-if="can('inventory.manage')" to="/merchant/stock/templates" class="navsub" data-testid="nav-stock-templates">{{ t('kc.n.templates') }}</router-link>
             <router-link to="/merchant/stock/moves" class="navsub" data-testid="nav-stock-moves">{{ t('kc.n.moves') }}</router-link>
             <router-link v-if="can('inventory.manage')" to="/merchant/stock/report" class="navsub" data-testid="nav-stock-report">{{ t('kc.n.report') }}</router-link>
             <router-link to="/merchant/stock/settings" class="navsub" data-testid="nav-stock-settings">{{ t('kc.n.settings') }}</router-link>

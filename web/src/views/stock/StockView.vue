@@ -24,12 +24,14 @@ import BuyPanel from './BuyPanel.vue'
 import ReportPanel from './ReportPanel.vue'
 import MakePanel from './MakePanel.vue'
 import TransferPanel from './TransferPanel.vue'
+import TemplatesPanel from './TemplatesPanel.vue'
+import TplOffer from './TplOffer.vue'
 import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import '../../officeStrings'
 import '../../stockForce'
 import '../../stockTools'
 
-const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'make' | 'transfer' | 'moves' | 'report' | 'settings' }>()
+const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'make' | 'transfer' | 'templates' | 'moves' | 'report' | 'settings' }>()
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
@@ -40,10 +42,11 @@ const manage = computed(() => can('inventory.manage'))
 // 进货 (§9) for who may buy
 // 调拨 (§12) once the merchant has another store
 const TABS = computed(() => ['home', 'receive', ...(can('inventory.purchase') ? ['buy'] : []), 'count', 'waste', 'make',
-  ...(ov.value?.stores ? ['transfer'] : []), 'moves', ...(manage.value ? ['report'] : []), 'settings'])
+  ...(ov.value?.stores ? ['transfer'] : []), ...(manage.value && ov.value?.settings.enabled ? ['templates'] : []), 'moves', ...(manage.value ? ['report'] : []), 'settings'])
 // transfers to take in, requests to answer
 const transferN = computed(() => (ov.value?.counts.transfer_in ?? 0) + (manage.value ? ov.value?.counts.request_in ?? 0 : 0))
 const go = (x: string) => router.push(x === 'home' ? '/merchant/stock' : '/merchant/stock/' + x)
+const tpanel = ref<InstanceType<typeof TemplatesPanel> | null>(null)
 
 const ov = ref<StockOverview | null>(null)
 const error = ref('')
@@ -256,13 +259,14 @@ async function drop(kind: 'categories' | 'places', id: number) {
   <div class="ox warm">
     <div class="page ox-page stockpage" data-testid="stock-page" :data-tab="tab">
       <div class="ox-head">
-        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : tab === 'transfer' ? t('kc.tf.sub') : t('kc.sub') }}</p></div>
+        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : tab === 'transfer' ? t('kc.tf.sub') : tab === 'templates' ? t('kc.tp.sub') : t('kc.sub') }}</p></div>
         <div class="ox-acts">
           <button v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true">＋ {{ t('kc.rc.new') }}</button>
           <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
           <button v-if="manage && ov?.settings.enabled && tab === 'home'" class="btn" data-testid="stock-recipes" @click="recipes = true; notice = ''">{{ t('kc.rs.btn') }}</button>
           <button v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
           <button v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; notice = ''">＋ {{ t('kc.ws.new') }}</button>
+          <button v-if="tab === 'templates' && ov?.settings.enabled && manage" class="btn primary" data-testid="tpl-new" @click="tpanel?.create()">＋ {{ t('kc.tp.new') }}</button>
         </div>
       </div>
       <nav class="ox-tabs">
@@ -271,6 +275,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       </nav>
       <div v-if="error" class="banner bad" data-testid="stock-error">{{ error }}</div>
       <div v-if="notice" class="banner ok" data-testid="stock-notice">{{ notice }}</div>
+      <TplOffer />
 
       <div v-if="ov && !ov.settings.enabled && tab !== 'settings'" class="ox-panel offbox" data-testid="stock-off">
         <b>{{ t('kc.off.title') }}</b><p class="small muted">{{ t('kc.off.body') }}</p>
@@ -411,6 +416,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <ReportPanel v-else-if="tab === 'report' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" />
       <MakePanel v-else-if="tab === 'make' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" @changed="load" />
       <TransferPanel v-else-if="tab === 'transfer' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" @changed="load" />
+      <TemplatesPanel v-else-if="tab === 'templates' && ov?.settings.enabled && manage" ref="tpanel" :base="base" :cur="cur" :overview="ov" @count="go('count')" />
       <template v-else-if="tab === 'moves'">
         <div class="ox-tools">
           <select v-model="kind" data-testid="moves-kind"><option value="">{{ t('kc.mv.all') }}</option>
