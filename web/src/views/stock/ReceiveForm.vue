@@ -15,15 +15,21 @@
 // an order shows: a price left empty against an order is the order's. A
 // photo of the delivery note can be read into the lines (§9.3, when the
 // platform turned it on). A staff purchase (一并入库, §9.7) has no supplier.
+// On a computer in the back office the same receipt is a whole page with a
+// grid (docs/INVENTORY_FORM_DESIGN.md §14): a head, one line a row, the
+// totals, what to look at on the right, sent with Ctrl+Enter; the cards are
+// a tap away and the choice is kept.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
-import { finePrice, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockOverview } from '../../stock'
+import { finePrice, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
 import { leftOf, PAY_WAYS, supplierName, type PayWay, type StaffPurchase, type Supplier } from '../../stockBuy'
 import { dearer, reasonText, REJECT_CODES, unitPrice, type LastPrice } from '../../stockReceive'
 import StockPhotos from './StockPhotos.vue'
+import StockGrid from './StockGrid.vue'
 import '../../stockExpiry'
 import { type InvoiceResult } from '../../stockTools'
+import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 
 const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null }>()
 const emit = defineEmits<{ close: []; done: [StockDoc] }>()
@@ -441,13 +447,207 @@ const toldText = computed(() => offLines.value.map(l => {
   const bits = offPills(l).map(p => p.text).join(t('kc.sep'))
   return `${l.sub ? subName(l) : itemOf(l.stock_item_id)?.name ?? ''} ${bits}`
 }).join('；'))
+
+// ---- the grid on a computer (§14) ----
+const wide = useWide()
+const prefer = ref(gridPrefer())
+const page = computed(() => !props.work && wide.value && prefer.value)
+function switchTo(grid: boolean) { prefer.value = grid; setGridPrefer(grid); if (!grid) step.value = 'edit' }
+const sheetRef = ref<InstanceType<typeof StockGrid> | null>(null)
+const row = ref(0)
+const rowLine = computed(() => f.lines[row.value] ?? null)
+const str = (v: Cell) => v == null ? '' : String(v)
+const anyExpiry = computed(() => f.lines.some(l => !!itemOf(l.stock_item_id)?.expiry))
+const unitOpts = (l: Line) => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' },
+  ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))]
+const expiryCol: GridCol = { key: 'expires', label: t('kc.gd.col.expires'), kind: 'date', width: '140px', test: 'grid-expires',
+  get: l => l.expires, set: (l, v) => { l.expires = str(v); l.byMade = false }, ro: l => !itemOf(l.stock_item_id)?.expiry }
+const cols = computed<GridCol[]>(() => {
+  if (byOrder.value) {
+    const list: GridCol[] = [
+      { key: 'item', label: t('kc.gd.col.item'), kind: 'show', width: '22%', text: l => (subName(l) ? subName(l) + ' → ' : '') + (itemOf(l.stock_item_id)?.name ?? ''), get: l => l.stock_item_id },
+      { key: 'unit', label: t('kc.gd.col.unit'), kind: 'show', width: '64px', get: l => unitName(l) },
+      { key: 'ordered', label: t('kc.gd.col.ordered'), kind: 'show', width: '80px', right: true, get: l => qtyNum(l.left ?? 0) },
+      { key: 'came', label: t('kc.gd.col.came'), kind: 'num', calc: true, stop: true, width: '80px', right: true, test: 'grid-came',
+        get: l => l.came, set: (l, v) => { l.came = str(v); l.bad = false } },
+      { key: 'short', label: t('kc.gd.col.short'), kind: 'show', width: '70px', right: true, test: 'grid-short',
+        get: l => shortOf(l) > 0 ? qtyNum(shortOf(l)) : '', mark: l => shortOf(l) > 0 ? 'warn' : '' },
+      { key: 'rejected', label: t('kc.gd.col.rejected'), kind: 'num', calc: true, width: '70px', right: true, test: 'grid-rejected',
+        get: l => l.rejected, set: (l, v) => { l.rejected = str(v); if (toMilli(l.rejected) > 0 && !l.reason) l.reason = reasons.value[0] },
+        mark: l => toMilli(l.rejected) > 0 ? 'bad' : '' },
+      { key: 'reason', label: t('kc.gd.col.reason'), kind: 'select', width: '110px', test: 'grid-reason', ro: l => toMilli(l.rejected) <= 0,
+        options: () => reasons.value.map(r => ({ value: r as Cell, label: reasonText(r) })), get: l => l.reason, set: (l, v) => { l.reason = str(v) },
+        text: l => l.reason ? reasonText(l.reason) : '' },
+      { key: 'in', label: t('kc.gd.col.in'), kind: 'show', width: '70px', right: true, test: 'grid-in', get: l => qtyNum(inQty(l)) },
+      { key: 'price', label: t('kc.gd.col.price'), kind: 'num', width: '96px', right: true, test: 'grid-price', ph: l => l.noPrice ? t('kc.rv.no_price') : '',
+        get: l => l.price, set: (l, v) => { l.price = str(v); l.priced = !l.noPrice && toMinor(l.price) > 0 && l.price !== l.orderPrice; l.bad = false },
+        mark: l => l.bad ? 'bad' : l.priced ? 'warn' : '' },
+      { key: 'amount', label: t('kc.gd.col.amount'), kind: 'show', width: '100px', right: true, test: 'grid-amount', get: l => money(lineAmount(l), props.cur) },
+    ]
+    if (anyExpiry.value) list.push(expiryCol)
+    return list
+  }
+  const list: GridCol[] = [
+    { key: 'item', label: t('kc.gd.col.item'), kind: 'item', stop: true, width: '24%', test: 'grid-item', ro: l => !!l.order_line && !l.sub,
+      get: l => l.stock_item_id || null, set: (l, v) => { l.stock_item_id = Number(v) || 0; pick(l) } },
+    { key: 'unit', label: t('kc.gd.col.unit'), kind: 'select', width: '80px', test: 'grid-unit', ro: l => !l.stock_item_id,
+      options: unitOpts, get: l => l.unit_id, text: l => unitName(l),
+      set: (l, v) => { l.unit_id = Number(v) || 0; if (l.auto) { l.price = ''; startPrice(l) } } },
+    { key: 'qty', label: t('kc.gd.col.qty'), kind: 'num', calc: true, stop: true, width: '84px', right: true, test: 'grid-qty',
+      get: l => l.qty, set: (l, v) => { l.qty = str(v); l.bad = false } },
+    { key: 'price', label: t('kc.gd.col.price'), kind: 'num', stop: true, width: '96px', right: true, test: 'grid-price', ro: l => l.gift,
+      get: l => l.gift ? '' : l.byAmount ? (priceOf(l) / 100).toFixed(2) : l.price, set: (l, v) => { l.price = str(v); typed(l) },
+      mark: l => l.bad ? 'bad' : upOf(l) ? 'warn' : '' },
+    { key: 'amount', label: t('kc.gd.col.amount'), kind: 'num', width: '100px', right: true, test: 'grid-amount', ro: l => l.gift,
+      get: l => l.gift ? '0.00' : l.byAmount ? l.amount : (lineAmount(l) / 100).toFixed(2),
+      set: (l, v) => { l.amount = str(v); l.byAmount = true; l.auto = false; l.bad = false } },
+    { key: 'last', label: t('kc.gd.col.last'), kind: 'show', width: '120px', right: true, test: 'grid-last',
+      get: l => { const lp = lastOf(l); return lp ? fine(lp.per) : '' }, mark: l => upOf(l) ? 'warn' : '',
+      text: l => { const lp = lastOf(l); return lp ? fine(lp.per) + (upOf(l) ? ` ↑${upOf(l)}%` : '') : '' } },
+  ]
+  if (props.fix) {
+    list.push({ key: 'rejected', label: t('kc.gd.col.rejected'), kind: 'num', width: '70px', right: true, ro: l => !l.order_line,
+      get: l => l.rejected, set: (l, v) => { l.rejected = str(v) } })
+    list.push({ key: 'short', label: t('kc.gd.col.short'), kind: 'num', width: '70px', right: true, ro: l => !l.order_line || l.sub,
+      get: l => l.short, set: (l, v) => { l.short = str(v) } })
+  }
+  if (anyExpiry.value) list.push(expiryCol)
+  list.push({ key: 'gift', label: t('kc.gd.col.gift'), kind: 'check', width: '56px', test: 'grid-gift', get: l => l.gift,
+    set: (l, v) => { l.gift = !!v; giftTicked(l) } })
+  return list
+})
+const linesTotal = computed(() => f.lines.reduce((s, l) => s + (l.stock_item_id ? lineAmount(l) : 0), 0))
+const foot = computed<Record<string, string>>(() => ({
+  item: t('kc.gd.lines', { n: f.lines.filter(l => l.stock_item_id && (inQty(l) > 0 || l.gift)).length }),
+  amount: money(linesTotal.value, props.cur),
+}))
+function addRow() { if (f.lines.length < 100) f.lines.push(blank()) }
+function dropRow(i: number) {
+  const l = f.lines[i]
+  if (!l || (l.order_line && !props.fix)) return
+  f.lines.splice(i, 1)
+  if (!f.lines.length) f.lines.push(blank())
+}
+// what to look at before sending (要注意的): a click goes to the cell
+const watch = computed(() => {
+  const out: { i: number; col: string; text: string; kind: string }[] = []
+  f.lines.forEach((l, i) => {
+    if (!l.stock_item_id) return
+    const name = itemOf(l.stock_item_id)?.name ?? ''
+    const row = i + 1
+    if (l.bad || noPrice(l)) out.push({ i, col: 'price', kind: 'bad', text: t('kc.gd.w.noprice', { row, name }) })
+    if (upOf(l)) out.push({ i, col: 'price', kind: 'warn', text: t('kc.gd.w.up', { row, name, pct: upOf(l) }) })
+    if (l.gift) out.push({ i, col: 'gift', kind: 'info', text: t('kc.gd.w.gift', { row, name }) })
+    if (byOrder.value && l.order_line && shortOf(l) > 0) out.push({ i, col: 'came', kind: 'warn', text: t('kc.gd.w.short', { row, name, n: qtyNum(shortOf(l)) }) })
+    if (toMilli(l.rejected) > 0) out.push({ i, col: 'rejected', kind: 'bad', text: t('kc.gd.w.rejected', { row, name, n: qtyNum(toMilli(l.rejected)), why: reasonText(l.reason) }) })
+  })
+  return out
+})
+// this supplier's stock items come first in the list
+const firstItems = computed(() => new Set([...lastPrices.value.values()].filter(p => p.own).map(p => p.stock_item_id)))
+const itemMeta = (it: StockItem) => {
+  const lp = lastPrices.value.get(it.id)
+  const u = it.units.find(x => x.buy_default) ?? null
+  const per = lp ? unitPrice(lp, u?.factor ?? MILLI) : 0
+  return [u?.name ?? it.unit, it.level ? t('kc.gd.r.have') + ' ' + qtyNum(it.level.qty) + ' ' + it.unit : '', per > 0 ? fine(per) : ''].filter(Boolean).join(' · ')
+}
+function gridSend() { void save() }
+const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.no }) : props.order ? t('kc.b.r.title', { name: supName.value }) : t('kc.rc.new'))
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="emit('close')">
+  <!-- a computer in the back office: the receipt is a page with a grid (§14, 效果图 17) -->
+  <div v-if="page" class="rpage" data-testid="receive-form" data-mode="grid" :data-order="order?.no" :data-step="step">
+    <header class="rp-head">
+      <div class="rp-title">
+        <button type="button" class="btn small" data-testid="receive-close" @click="emit('close')">← {{ t('kc.gd.back') }}</button>
+        <h2>{{ title }}</h2><span v-if="order" class="ox-code">{{ order.no }}</span>
+      </div>
+      <div class="rp-acts">
+        <span class="seg"><button type="button" class="on">{{ t('kc.gd.table') }}</button><button type="button" data-testid="receive-mode-cards"
+          @click="switchTo(false)">{{ t('kc.gd.cards') }}</button></span>
+        <button v-if="step !== 'done'" type="button" class="btn primary" :disabled="busy || shooting" data-testid="receive-post" @click="gridSend">
+          {{ postText }} <kbd>Ctrl+Enter</kbd></button>
+      </div>
+    </header>
+    <div v-if="error" class="banner bad" data-testid="receive-error">{{ error }}</div>
+    <div v-if="step === 'done' && posted" class="rp-done stack">
+      <section class="card okc" data-testid="receive-done"><b>✓ {{ t('kc.rv.done', { no: posted.no }) }}</b><span>{{ cameText }}</span></section>
+      <section class="card"><b>🔔 {{ t('kc.rv.told') }}</b>
+        <span>{{ supName }} {{ order?.no }}：{{ toldText }}。{{ anyLeft && f.close ? t('kc.rv.told_closed') : anyLeft ? t('kc.rv.told_open') : '' }}</span></section>
+      <p class="small muted">{{ t('kc.rv.fix_later') }}</p>
+      <button type="button" class="btn primary" data-testid="receive-done-ok" @click="emit('done', posted)">{{ t('kc.rv.done_ok') }}</button>
+    </div>
+    <template v-else>
+      <section class="rp-fields">
+        <label v-if="!byOrder && !order" class="field"><span>{{ t('kc.rc.supplier') }}</span>
+          <select v-model="f.supplier_id" data-testid="receive-supplier-pick" :disabled="!!fix?.staff_request_id" @change="supplierPicked">
+            <option :value="0">{{ t('kc.b.r.other') }}</option>
+            <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option>
+            <option v-if="purchases.length" :value="-1">{{ t('kc.b.r.from_buy') }}</option></select></label>
+        <div v-else class="field"><span>{{ t('kc.rc.supplier') }}</span><b class="sup">{{ supName }}</b></div>
+        <label v-if="f.supplier_id === -1" class="field"><span>{{ t('kc.b.r.from_buy') }}</span>
+          <select v-model="f.request_id" data-testid="receive-purchase">
+            <option :value="0" disabled>{{ t('kc.b.r.from_buy') }}</option>
+            <option v-for="p in purchases" :key="p.id" :value="p.id">{{ p.no }} {{ p.title }} · {{ p.name }}</option></select></label>
+        <label v-else-if="!byOrder && !f.supplier_id" class="field"><span>{{ t('kc.rc.supplier_ph') }}</span>
+          <input v-model="f.supplier" maxlength="60" data-testid="receive-supplier" /></label>
+        <label class="field"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" data-testid="receive-note" /></label>
+        <label v-if="!byOrder" class="field"><span>{{ t('kc.rc.scan') }}</span>
+          <input v-model="code" inputmode="numeric" autocomplete="off" maxlength="32" :placeholder="t('kc.rc.scan_ph')" data-testid="receive-scan"
+            @keydown.enter.prevent="scan" /><small v-if="scanNote" class="muted" data-testid="receive-scan-note">{{ scanNote }}</small></label>
+        <div class="field photos"><span>{{ t('kc.b.r.photos') }}</span>
+          <StockPhotos v-model="f.photos" :base="base" :label="''" @error="e => error = e" @busy="b => shooting = b" /></div>
+      </section>
+      <div class="rp-body">
+        <div class="rp-main">
+          <StockGrid ref="sheetRef" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
+            :can-add="!byOrder && f.lines.length < 100" test="receive-grid" @add="addRow" @remove="dropRow" @submit="gridSend" @focus="i => row = i" />
+          <div class="rp-sum">
+            <button v-if="!byOrder && f.lines.length < 100" type="button" class="btn small" data-testid="receive-add" @click="addRow">＋ {{ t('kc.rc.add_line') }}</button>
+            <label class="field inl"><span>{{ t('kc.b.r.fee') }}</span><input v-model="f.fee" type="number" min="0" step="0.01" data-testid="receive-fee" /></label>
+            <b class="total" data-testid="receive-total">{{ t('kc.rc.total', { amount: money(total, cur) }) }}</b>
+          </div>
+          <section v-if="canPay" class="paybox" data-testid="receive-pay">
+            <label class="check"><input v-model="pay.on" type="checkbox" data-testid="receive-pay-on" /><b>{{ t('kc.b.p.on_spot') }}</b>
+              <span class="small muted">{{ t('kc.b.p.on_spot_hint') }}</span></label>
+            <div v-if="pay.on" class="grid3">
+              <select v-model="pay.way" :aria-label="t('kc.b.p.way')" data-testid="receive-pay-way">
+                <option v-for="w in PAY_WAYS" :key="w" :value="w">{{ t('kc.b.p.w.' + w) }}</option></select>
+              <input v-model="pay.amount" type="number" min="0" step="0.01" :placeholder="(total / 100).toFixed(2)" :aria-label="t('kc.b.p.amount')" data-testid="receive-pay-amount" />
+              <input v-if="pay.way === 'bank'" v-model="pay.ref" maxlength="60" :placeholder="t('kc.b.p.ref')" data-testid="receive-pay-ref" />
+              <small class="muted full">{{ t('kc.b.p.w_hint.' + pay.way) }}</small>
+            </div>
+          </section>
+        </div>
+        <aside class="rp-side">
+          <section class="card" data-testid="grid-watch"><b>{{ t('kc.gd.watch') }}</b>
+            <button v-for="(w, k) in watch" :key="k" type="button" class="wline" :class="w.kind" data-testid="grid-watch-item" :data-row="w.i"
+              @click="sheetRef?.focusAt(w.i, w.col)">{{ w.text }}</button>
+            <span v-if="!watch.length" class="small muted">{{ t('kc.gd.w.none') }}</span></section>
+          <section v-if="byOrder && anyLeft" class="card" data-testid="receive-rest"><b>{{ t('kc.rv.rest') }}</b>
+            <label class="check"><input v-model="f.close" type="radio" :value="false" data-testid="receive-keep" />{{ t('kc.rv.rest_keep') }}</label>
+            <label class="check"><input v-model="f.close" type="radio" :value="true" data-testid="receive-close-rest" />{{ t('kc.rv.rest_close') }}</label></section>
+          <section v-if="rowLine?.stock_item_id" class="card" data-testid="grid-row-info"><b>{{ t('kc.gd.row', { n: row + 1 }) }} · {{ itemOf(rowLine.stock_item_id)?.name }}</b>
+            <div class="kv small"><span class="muted">{{ t('kc.gd.r.have') }}</span>
+              <span>{{ itemOf(rowLine.stock_item_id)?.level ? qtyNum(itemOf(rowLine.stock_item_id)!.level!.qty) + ' ' + itemOf(rowLine.stock_item_id)!.unit : '—' }}</span></div>
+            <div v-if="itemOf(rowLine.stock_item_id)?.level?.par_qty" class="kv small"><span class="muted">{{ t('kc.gd.r.par') }}</span>
+              <span>{{ qtyNum(itemOf(rowLine.stock_item_id)!.level!.par_qty!) }} {{ itemOf(rowLine.stock_item_id)!.unit }}</span></div>
+            <div v-if="lastOf(rowLine)" class="kv small"><span class="muted">{{ t('kc.gd.r.last') }}</span>
+              <span>{{ fine(lastOf(rowLine)!.per) }} / {{ unitName(rowLine) }}<template v-if="!lastOf(rowLine)!.own"> · {{ t('kc.gd.r.store') }}</template></span></div>
+            <button v-if="byOrder && rowLine.order_line" type="button" class="btn small" data-testid="grid-off" @click="openOff(row)">{{ t('kc.gd.off') }}</button>
+            <span v-if="byOrder && rowLine.order_line" class="small muted">{{ t('kc.gd.off_hint') }}</span>
+          </section>
+          <p class="small muted keys">{{ t('kc.gd.keys') }}</p>
+        </aside>
+      </div>
+    </template>
+  </div>
+  <div v-else class="sheet-mask" @click.self="emit('close')">
     <form class="sheet center wide" data-testid="receive-form" :data-order="order?.no" :data-step="step" @submit.prevent="byOrder && step === 'edit' ? toCheck() : save()">
-      <div class="sheet-head"><h2>{{ fix ? t('kc.b.r.fix_title', { no: fix.no }) : step === 'check' ? t('kc.rv.check_title') : order ? t('kc.b.r.title', { name: supName }) : t('kc.rc.new') }}</h2>
-        <span v-if="order" class="ox-code">{{ order.no }}</span></div>
+      <div class="sheet-head row between"><span class="row hd"><h2>{{ step === 'check' ? t('kc.rv.check_title') : title }}</h2>
+        <span v-if="order" class="ox-code">{{ order.no }}</span></span>
+        <button v-if="wide && !work && step === 'edit'" type="button" class="btn small" data-testid="receive-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button></div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad" data-testid="receive-error">{{ error }}</div>
 
@@ -648,6 +848,7 @@ const toldText = computed(() => offLines.value.map(l => {
         </template>
       </div>
     </form>
+  </div>
 
     <!-- "不对" (效果图 03 右): what is off of one line -->
     <div v-if="off && offLine" class="sheet-mask top" @click.self="off = null">
@@ -708,7 +909,6 @@ const toldText = computed(() => offLines.value.map(l => {
         </div>
       </div>
     </div>
-  </div>
 </template>
 
 <style scoped>
@@ -769,6 +969,37 @@ const toldText = computed(() => offLines.value.map(l => {
 .stepper select { width: auto; }
 .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 14px; }
 .chip.on { border-color: var(--brand); color: var(--brand); background: var(--pink); }
+.rpage { position: fixed; inset: 0; z-index: 60; background: #f7f4ee; overflow: auto; padding: 14px 20px 40px; display: grid; gap: 12px;
+  align-content: start; }
+.rp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rp-title { display: flex; align-items: center; gap: 10px; }
+.rp-title h2 { margin: 0; font-size: 18px; }
+.rp-acts { display: flex; align-items: center; gap: 10px; }
+.rp-acts kbd { font-size: 11px; opacity: .8; margin-inline-start: 4px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.seg button { border: 0; background: transparent; color: var(--ink); padding: 5px 12px; border-radius: 0; cursor: pointer; font: inherit; }
+.seg button.on { background: #c8102e; color: #fff; }
+.rp-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 14px; background: #fff; border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 14px; }
+.rp-fields .field { margin: 0; }
+.rp-fields .sup { display: block; padding: 6px 0; }
+.rp-fields .photos { grid-column: span 2; }
+.rp-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+.rp-main { display: grid; gap: 10px; }
+.rp-sum { display: flex; align-items: center; gap: 16px; justify-content: flex-end; flex-wrap: wrap; }
+.rp-sum .btn { margin-inline-end: auto; }
+.rp-sum .field { display: flex; align-items: center; gap: 6px; }
+.rp-sum .field input { width: 110px; }
+.rp-side { display: grid; gap: 10px; position: sticky; top: 0; }
+.rp-side .card { gap: 6px; }
+.rp-side .keys { margin: 0; line-height: 1.6; }
+.wline { text-align: start; border: 0; background: transparent; padding: 3px 0; cursor: pointer; font: inherit; font-size: 13px; }
+.wline.bad { color: var(--brand); }
+.wline.warn { color: #a15c07; }
+.wline:hover { text-decoration: underline; }
+.rp-done { max-width: 640px; }
+.hd { gap: 8px; align-items: center; }
+.hd h2 { margin: 0; }
 @media (max-width: 640px) {
   .grid2 { grid-template-columns: 1fr; }
   .fields { grid-template-columns: 1fr 1fr; }

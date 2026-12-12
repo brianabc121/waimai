@@ -124,6 +124,19 @@ type StockDoc struct {
 	// (money moves not undone, costs only)
 	StaffRequestID *int64 `json:"staff_request_id,omitempty"`
 	Paid           *int64 `json:"paid,omitempty"`
+	// a receipt (docs/INVENTORY_FORM_DESIGN.md §7): paid on the spot how
+	// (cash from the drawer, bank, the owner's pocket), by whom, with the
+	// photos of the money's receipt; for a month's supplier the day it falls
+	// due; when what was off was looked at and by whom; its order still waits
+	// for the rest
+	PayWay    string     `json:"pay_way,omitempty"`
+	PayBy     string     `json:"pay_by,omitempty"`
+	PayPhotos []int64    `json:"pay_photos,omitempty"`
+	DueOn     string     `json:"due_on,omitempty"`
+	SeenAt    *time.Time `json:"seen_at,omitempty"`
+	SeenBy    string     `json:"seen_by,omitempty"`
+	OrderOpen bool       `json:"order_open,omitempty"`
+	payMove   *int64
 }
 
 type StockDocLine struct {
@@ -977,9 +990,17 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 	rows, err := q.Query(ctx, `SELECT d.id, d.kind, d.seq, d.status, d.supplier_name, d.note, d.total, COALESCE(u.display_name, ''), d.created_at,
 		d.voided_at, d.supplier_id, COALESCE(s.market, false), d.order_id, COALESCE(o.seq, 0), d.corrects, COALESCE(c.seq, 0),
 		COALESCE((SELECT x.seq FROM stock_docs x WHERE x.corrects = d.id), 0), d.fee, to_char(d.deliver_on, 'YYYY-MM-DD'), d.sent_at,
-		d.staff_request_id, (SELECT COALESCE(sum(m.amount), 0) FROM supplier_moves m WHERE m.doc_id = d.id AND m.kind = 'pay' AND m.undone_at IS NULL)
-		FROM stock_docs d LEFT JOIN users u ON u.id = d.created_by LEFT JOIN suppliers s ON s.id = d.supplier_id
+		d.staff_request_id, (SELECT COALESCE(sum(m.amount), 0) FROM supplier_moves m WHERE m.doc_id = d.id AND m.kind = 'pay' AND m.undone_at IS NULL),
+		COALESCE(pm.way, ''), COALESCE(pu.display_name, ''), pm.id,
+		CASE WHEN d.kind = 'receive' AND s.terms = 'month' AND d.total + d.fee > 0
+			THEN to_char((d.created_at AT TIME ZONE b.timezone)::date + s.terms_days, 'YYYY-MM-DD') END,
+		d.seen_at, COALESCE(su.display_name, ''), COALESCE(o.status IN ('sent', 'partial'), false)
+		FROM stock_docs d JOIN branches b ON b.id = d.branch_id LEFT JOIN users u ON u.id = d.created_by LEFT JOIN suppliers s ON s.id = d.supplier_id
 		LEFT JOIN stock_docs o ON o.id = d.order_id LEFT JOIN stock_docs c ON c.id = d.corrects
+		LEFT JOIN users su ON su.id = d.seen_by
+		LEFT JOIN LATERAL (SELECT m.id, m.way, m.by_user FROM supplier_moves m WHERE m.doc_id = d.id AND m.kind = 'pay' AND m.undone_at IS NULL
+			ORDER BY m.id LIMIT 1) pm ON d.kind = 'receive'
+		LEFT JOIN users pu ON pu.id = pm.by_user
 		WHERE d.branch_id=$1 AND ($2::bigint IS NULL OR d.id=$2) AND ($3 = '' OR d.kind=$3) AND ($4::text[] IS NULL OR d.status = ANY($4))
 		ORDER BY d.id DESC LIMIT $5`,
 		branchID, id, kind, status, limit)
@@ -991,10 +1012,14 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		d := StockDoc{Lines: []StockDocLine{}}
 		var seq, oseq, cseq, fixedSeq int
 		var total, fee, paid int64
+		var dueOn *string
 		if err := r.Scan(&d.ID, &d.Kind, &seq, &d.Status, &d.SupplierName, &d.Note, &total, &d.By, &d.CreatedAt, &d.VoidedAt,
 			&d.SupplierID, &d.Market, &d.OrderID, &oseq, &d.Corrects, &cseq, &fixedSeq, &fee, &d.DeliverOn, &d.SentAt,
-			&d.StaffRequestID, &paid); err != nil {
+			&d.StaffRequestID, &paid, &d.PayWay, &d.PayBy, &d.payMove, &dueOn, &d.SeenAt, &d.SeenBy, &d.OrderOpen); err != nil {
 			return d, err
+		}
+		if dueOn != nil && d.Status == "posted" {
+			d.DueOn = *dueOn
 		}
 		d.No = docNo(d.Kind, seq)
 		if d.OrderID != nil {
@@ -1067,13 +1092,36 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 	if err := lrows.Err(); err != nil {
 		return nil, err
 	}
-	return out, rowsEach(ctx, q, `SELECT doc_id, id FROM stock_photos WHERE doc_id = ANY($1) AND doc_line_id IS NULL ORDER BY id`, []any{ids},
+	if err := rowsEach(ctx, q, `SELECT doc_id, id FROM stock_photos WHERE doc_id = ANY($1) AND doc_line_id IS NULL ORDER BY id`, []any{ids},
 		func(r pgx.Rows) error {
 			var did, pid int64
 			if err := r.Scan(&did, &pid); err != nil {
 				return err
 			}
 			out[idx[did]].Photos = append(out[idx[did]].Photos, pid)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// the receipt of the money paid on the spot
+	byMove := map[int64]int{}
+	var moves []int64
+	for i, d := range out {
+		if d.payMove != nil {
+			byMove[*d.payMove] = i
+			moves = append(moves, *d.payMove)
+		}
+	}
+	if len(moves) == 0 {
+		return out, nil
+	}
+	return out, rowsEach(ctx, q, `SELECT move_id, id FROM stock_photos WHERE move_id = ANY($1) ORDER BY id`, []any{moves},
+		func(r pgx.Rows) error {
+			var mid, pid int64
+			if err := r.Scan(&mid, &pid); err != nil {
+				return err
+			}
+			out[byMove[mid]].PayPhotos = append(out[byMove[mid]].PayPhotos, pid)
 			return nil
 		})
 }

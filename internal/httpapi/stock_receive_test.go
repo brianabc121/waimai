@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -135,4 +136,58 @@ func TestStockReceiveCheckOverHTTP(t *testing.T) {
 			t.Fatalf("the limit stays: %v", m)
 		}
 	}
+}
+
+// The back office's 收货入库 (docs/INVENTORY_FORM_DESIGN.md §7): looked at
+// once, the photos sent to the supplier by a link anyone opens, how each
+// supplier delivered this month.
+func TestStockReceiptsPageOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	milk := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-鲜奶"), "unit": "ml"})
+	dairy := owner.want(200, "", "POST", base+"/stock/suppliers", map[string]any{"name": uniq("t-乳业"), "terms": "month", "terms_days": 30})
+	jpeg := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{8}, 2000)...)
+	st, ph := raw(t, owner, base+"/stock/photos", jpeg)
+	if st != 200 {
+		t.Fatalf("the note's photo: %d %v", st, ph)
+	}
+	rk := owner.want(200, "", "POST", base+"/stock/receipts", map[string]any{"supplier_id": dairy["id"], "photo_ids": []any{ph["id"]},
+		"lines": []map[string]any{{"stock_item_id": milk["id"], "unit_qty": 2000000, "price": 12}}}, "Idempotency-Key", uniq("kcr"))
+	one := owner.want(200, "", "GET", fmt.Sprintf("%s/stock/receipts/%v", base, rk["id"]), nil)
+	if one["due_on"] == nil || one["seen_at"] != nil {
+		t.Fatalf("a month's supplier's receipt: due %v, seen %v", one["due_on"], one["seen_at"])
+	}
+
+	// looked at: the owner and whoever runs the stock, not the kitchen
+	login(t, f.kitchen).want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/stock/receipts/%v/seen", base, rk["id"]), nil)
+	owner.want(200, "", "POST", fmt.Sprintf("%s/stock/receipts/%v/seen", base, rk["id"]), nil)
+	owner.want(200, "", "POST", fmt.Sprintf("%s/stock/receipts/%v/seen", base, rk["id"]), nil)
+	if one = owner.want(200, "", "GET", fmt.Sprintf("%s/stock/receipts/%v", base, rk["id"]), nil); one["seen_at"] == nil || one["seen_by"] == "" {
+		t.Fatalf("looked at: %v %v", one["seen_at"], one["seen_by"])
+	}
+	owner.want(404, "NOT_FOUND", "POST", base+"/stock/receipts/999999999/seen", nil)
+
+	// the note's photo by a link anyone opens; changed, it does not
+	links := owner.want(200, "", "GET", fmt.Sprintf("%s/stock/receipts/%v/links", base, rk["id"]), nil)["links"].(map[string]any)
+	link, _ := links[fmt.Sprint(ph["id"])].(string)
+	if len(links) != 1 || !strings.HasPrefix(link, "/api/v1/stock-photos/") {
+		t.Fatalf("links %v", links)
+	}
+	anyone := newClient(t)
+	if st, _, b := anyone.raw(strings.TrimPrefix(link, "/api/v1")); st != 200 || !bytes.Equal(b, jpeg) {
+		t.Fatalf("the shared photo: %d (%d bytes)", st, len(b))
+	}
+	if st, _, _ := anyone.raw(strings.TrimPrefix(link, "/api/v1") + "x"); st != 404 {
+		t.Fatalf("a changed link: %d", st)
+	}
+
+	// how each supplier delivered this month
+	d := owner.want(200, "", "GET", base+"/stock/deliveries", nil)
+	rows := d["suppliers"].([]any)
+	if d["month"] == "" || len(rows) != 1 || rows[0].(map[string]any)["receipts"] != 1.0 || rows[0].(map[string]any)["off"] != 0.0 {
+		t.Fatalf("deliveries %v", d)
+	}
+	owner.want(422, "VALIDATION", "GET", base+"/stock/deliveries?month=2026", nil)
 }

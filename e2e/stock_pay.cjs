@@ -23,6 +23,8 @@ const errors = []
 
 async function open(viewport) {
   const ctx = await browser.newContext({ viewport, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  // the back office's receipts as cards here (e2e/stock_grid.cjs writes them in the grid)
+  await ctx.addInitScript(() => { try { localStorage.setItem('kc.grid', 'cards') } catch { /* none */ } })
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'])
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))

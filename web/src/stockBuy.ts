@@ -27,7 +27,10 @@ export interface SuggestGroup { supplier: Supplier | null; next_delivery?: strin
 export interface SupplierEntry {
   at: string; kind: string; amount: number; balance: number; doc_id?: number; doc_no?: string
   move_id?: number; move_kind?: MoveKind; way?: PayWay; ref?: string; note: string; by: string
+  // a receipt: what of it was short, refused or something else (§7)
+  off?: EntryOff[]
 }
+export interface EntryOff { name: string; unit: string; short?: number; rejected?: number; reason?: string; sub_for?: string }
 // paying a supplier (third batch, second part): from the drawer, by transfer,
 // or the owner's own money; money given back; a discount
 export type MoveKind = 'pay' | 'refund' | 'discount'

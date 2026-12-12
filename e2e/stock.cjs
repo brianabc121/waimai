@@ -33,6 +33,8 @@ const errors = []
 
 async function open(viewport) {
   const ctx = await browser.newContext({ viewport, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  // the back office's receipts as cards here (e2e/stock_grid.cjs writes them in the grid)
+  await ctx.addInitScript(() => { try { localStorage.setItem('kc.grid', 'cards') } catch { /* none */ } })
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
   page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
@@ -496,7 +498,7 @@ one = (await api(owner, 'GET', `${base}/stock/counts/${countId}`)).body
 expect(lineOf(MATCHA).first_qty, 1200 * M, 'the first count is kept')
 expect(lineOf(MATCHA).diff, 50 * M, 'counted again: 50 g more')
 await rv.locator(tid('count-post')).click()
-await owner.locator(`${tid('count-list')} tr[data-status=posted]`).first().waitFor()
+await owner.locator(`${tid('count-list')} tr[data-doc="${one.no}"][data-status=posted]`).waitFor()
 expect((await book(MATCHA)).level.qty, 1050 * M, 'the matcha\'s book is what was counted')
 expect((await book('鲜奶')).level.qty, milkCounted - lineOf('鲜奶').pending, 'the milk\'s book: counted, less what orders not made yet hold')
 const mv = (await api(owner, 'GET', `${base}/stock/moves?kind=count_gain&item=${matchaNow.id}&before=0&limit=5`)).body.moves[0]
