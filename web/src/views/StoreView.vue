@@ -19,6 +19,7 @@ import '../addon'
 import { dishPromoOf, dishSavings, isDishPromo } from '../dishPromo'
 import { giftsOf } from '../gifts'
 import CartPanel from './CartPanel.vue'
+import '../mallBrand'
 import DishDetail from './DishDetail.vue'
 import MediaCarousel from './MediaCarousel.vue'
 import MenuList from './MenuList.vue'
@@ -296,6 +297,10 @@ const name = computed(() => store.value ? sn(store.value.branch) : '')
 const one = (n: number) => n.toFixed(1).replace(/\.0$/, '')
 const salesText = computed(() => { const n = store.value?.sales ?? 0; return n >= 1000 ? Math.floor(n / 100) * 100 + '+' : String(n) })
 const showPromos = ref(false)
+// 换分店: an outlet of a head office brand with others (docs/CHAIN_DESIGN.md §8.3)
+const showOutlets = ref(false)
+const OutletSwitch = defineAsyncComponent(() => import('./OutletSwitch.vue'))
+const chain = computed(() => !ownSite() && store.value?.chain && (store.value.chain.outlets ?? 0) > 1 ? store.value.chain : null)
 const toast = ref('')
 async function share() {
   // on its own page the store shares that page, never the mall
@@ -418,7 +423,9 @@ async function sendReport() {
           <img v-if="tpl.logo_url" :src="tpl.logo_url" alt="" class="logo" />
           <div v-else class="logo ph">{{ name.slice(0, 1) }}</div>
           <div class="grow">
-            <h1>{{ name }}</h1>
+            <div class="nameline"><h1>{{ name }}</h1>
+              <span v-if="chain?.store && chain.store !== name" class="outlet" data-testid="outlet-name">{{ chain.store }}</span>
+              <button v-if="chain" type="button" class="switch" data-testid="outlet-switch-open" @click="showOutlets = true">⇄ {{ t('ls.os.switch') }}</button></div>
             <div class="meta">
               <span v-if="store.rating.count" class="score" data-testid="score"><i>★</i>{{ one(store.rating.average) }}</span>
               <span v-else class="muted">{{ t('sf.no_rating') }}</span>
@@ -602,6 +609,7 @@ async function sendReport() {
         </div>
       </div>
 
+      <OutletSwitch v-if="showOutlets && chain && store" :chain="chain" :slug="slug" :items="items" :currency="cur" @close="showOutlets = false" />
       <!-- every offer -->
       <div class="sheet-mask" v-if="showPromos" @click.self="showPromos = false">
         <div class="sheet promosheet" data-testid="promo-sheet">
@@ -695,6 +703,9 @@ async function sendReport() {
 .lang { color: var(--muted); margin-inline-start: 4px; }
 .ident { display: flex; gap: 12px; align-items: flex-start; }
 .logo { width: 76px; height: 76px; border-radius: 10px; border: 1px solid var(--line); object-fit: cover; flex: none; background: var(--paper); }
+.nameline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nameline .outlet { padding: 2px 8px; border-radius: 6px; background: #f3eee7; color: #6f5a48; font-size: 13px; }
+.nameline .switch { flex: none; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--red, #b8322a); background: #fff; color: var(--red, #b8322a); font-size: 13px; cursor: pointer; }
 .logo.ph { display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-dark); font-size: 34px; font-weight: 700; border-color: transparent; }
 .ident h1 { font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; font-size: 14px; }

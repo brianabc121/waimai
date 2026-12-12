@@ -4,7 +4,11 @@
 // What it says about delivery is only the fee, the minimum and the time. A
 // store near the customer that does not deliver to them keeps its colours and
 // says "no delivery" next to the distance; opening it starts its cart on pickup when it offers that.
+// A head office brand has one card, its nearest outlet's, named by the brand
+// with the outlet's store, and leads to the brand's page when it has more
+// outlets listed (docs/CHAIN_DESIGN.md §8.3).
 import { storePath } from '../../site'
+import { brandPath } from '../../mallBrand'
 import { computed } from 'vue'
 import { money, pick, promoLabel, t, mn, sn } from '../../i18n'
 import { cart, useCart } from '../../cart'
@@ -27,13 +31,17 @@ const cover = computed(() => s.value.cover_url || s.value.logo_url)
 // a store in its first weeks says so (docs/MERCHANT_SIGNUP_DESIGN.md §8.2), as does one nobody rated or bought from yet
 const isNew = computed(() => s.value.new || (s.value.rating == null && !s.value.monthly_sales))
 const nodel = computed(() => s.value.no_delivery)
+const chain = computed(() => s.value.chain ?? null)
+const to = computed(() => chain.value?.more ? brandPath(chain.value.slug) : storePath(s.value.slug))
+const title = computed(() => chain.value ? pick(chain.value.name, chain.value.name_en) : sn(s.value))
 function opened() {
-  if (nodel.value && s.value.pickup) { useCart(s.value.slug); cart.service = 'pickup' }
+  if (nodel.value && s.value.pickup && !chain.value?.more) { useCart(s.value.slug); cart.service = 'pickup' }
 }
 </script>
 
 <template>
-  <router-link :to="storePath(s.slug)" class="mcard" :class="{ off: !open, nodel }" data-testid="mall-store" :data-slug="s.slug" :data-nodelivery="nodel || undefined" @click="opened">
+  <router-link :to="to" class="mcard" :class="{ off: !open, nodel }" data-testid="mall-store" :data-slug="s.slug" :data-nodelivery="nodel || undefined"
+    :data-chain="chain?.slug" @click="opened">
     <div class="cover" :style="cover ? { backgroundImage: `url(${cover})` } : {}">
       <span v-if="eta" class="eta">{{ eta }}</span>
       <span v-if="!open" class="veil">{{ shut }}<template v-if="opens"> · {{ opens }}</template></span>
@@ -45,7 +53,7 @@ function opened() {
       <i v-if="inCart" class="n" data-testid="mall-cart-count"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h2.500l2 10h10l2-7H7" /><circle cx="9.5" cy="19" r="1.2" /><circle cx="16.5" cy="19" r="1.2" /></svg>{{ inCart }}</i>
     </div>
     <div class="body">
-      <h3><span>{{ sn(s) }}</span><em v-if="isNew" class="new" data-testid="mall-new" :data-self="s.new ? '1' : undefined">{{ t('ml.new') }}</em></h3>
+      <h3><span>{{ title }}</span><em v-if="isNew" class="new" data-testid="mall-new" :data-self="s.new ? '1' : undefined">{{ t('ml.new') }}</em></h3>
       <p v-if="s.rating != null || s.monthly_sales || kinds" class="l1">
         <span v-if="s.rating != null" class="rate">★ {{ s.rating.toFixed(1) }}</span>
         <span v-if="s.monthly_sales">{{ t('ml.monthly', { n: s.monthly_sales }) }}</span>
@@ -53,6 +61,7 @@ function opened() {
       </p>
       <p class="l2">
         <span v-if="far" class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path fill-rule="evenodd" d="M12 22s7-6.3 7-11.800a7 7 0 1 0-14 0C5 15.7 12 22 12 22zm0-9.200a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.200z" /></svg>{{ far }}</span>
+        <span v-if="chain && s.store" class="outlet" data-testid="mall-outlet">{{ s.store }}</span>
         <span v-if="eta" class="etatext">{{ eta }}</span>
         <span v-if="opens" class="opens">{{ opens }}</span>
         <span v-if="nodel" class="nod" data-testid="mall-no-delivery">{{ t('ml.no_delivery') }}</span>
@@ -69,6 +78,7 @@ function opened() {
       <div class="tags">
         <span v-for="(p, i) in s.promos" :key="i" class="tag promo">{{ pick(p.name, p.name_en) || promoLabel(p, s.currency) }}</span>
         <span v-if="s.scheduling" class="tag gold">{{ t('ml.can_schedule') }}</span>
+        <span v-if="chain?.more" class="tag gold" data-testid="mall-chain-more">{{ t('ls.bp.more', { n: chain.more }) }} ›</span>
       </div>
       <div v-if="s.dishes.length" class="dishes">
         <div v-for="(d, i) in s.dishes" :key="i" class="dish">

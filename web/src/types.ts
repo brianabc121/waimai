@@ -153,7 +153,9 @@ export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zo
   // the address search engines should know the page by (docs/SEO_DESIGN.md §5.2)
   canonical?: string
   // the brand's posts: the "动态" tab shows when there are any (docs/FEED_PLAZA_DESIGN.md §6.1)
-  feed?: { count: number; latest?: string | null } }
+  feed?: { count: number; latest?: string | null }
+  // the head office brand this is an outlet of (docs/CHAIN_DESIGN.md §8.3)
+  chain?: { id: number; slug: string; name: string; name_en: string; outlets?: number; more: number; store?: string } | null }
 export interface Crop { x: number; y: number; w: number; h: number }
 // A promotional picture, GIF or video at the top of the store page.
 export interface PromoMedia { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster_url: string; title: string; title_tr?: string

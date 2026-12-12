@@ -17,7 +17,43 @@ func (s *Server) mallRoutes(api *gin.RouterGroup) {
 	api.GET("/mall/stores", s.limit(s.mallLimit), s.cdnImages, s.mallStores)
 	api.GET("/mall/regions", s.mallRegions)
 	api.GET("/mall/banners/:token", s.mallBannerImage)
+	// a head office brand's page and the outlet switch (docs/CHAIN_DESIGN.md §8.3)
+	api.GET("/mall/b/:slug", s.limit(s.mallLimit), s.cdnImages, s.mallBrand)
+	api.POST("/mall/b/:slug/carry", s.limit(s.publicWrites), s.mallCarry)
 	s.cityRoutes(api)
+}
+
+func (s *Server) mallBrand(c *gin.Context) {
+	at, ok := spotOf(c)
+	if !ok {
+		return
+	}
+	p, err := s.App.MallBrand(c, c.Param("slug"), at, reqLang(c))
+	reply(c, p, err)
+}
+
+func (s *Server) mallCarry(c *gin.Context) {
+	var in app.CarryInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.CarryCart(c, c.Param("slug"), in)
+	reply(c, out, err)
+}
+
+// spotOf reads ?lat=&lng=: nil when neither is given; false (answered) when
+// they are not numbers.
+func spotOf(c *gin.Context) (*app.LatLng, bool) {
+	if c.Query("lat") == "" && c.Query("lng") == "" {
+		return nil, true
+	}
+	lat, err1 := strconv.ParseFloat(c.Query("lat"), 64)
+	lng, err2 := strconv.ParseFloat(c.Query("lng"), 64)
+	if err1 != nil || err2 != nil {
+		fail(c, app.ErrValidation("invalid coordinates"))
+		return nil, false
+	}
+	return &app.LatLng{lat, lng}, true
 }
 
 func (s *Server) mallHome(c *gin.Context) {
@@ -35,15 +71,11 @@ func (s *Server) mallStores(c *gin.Context) {
 	if f := c.Query("filter"); f != "" {
 		q.Filters = strings.Split(f, ",")
 	}
-	if c.Query("lat") != "" || c.Query("lng") != "" {
-		lat, err1 := strconv.ParseFloat(c.Query("lat"), 64)
-		lng, err2 := strconv.ParseFloat(c.Query("lng"), 64)
-		if err1 != nil || err2 != nil {
-			fail(c, app.ErrValidation("invalid coordinates"))
-			return
-		}
-		q.At = &app.LatLng{lat, lng}
+	at, ok := spotOf(c)
+	if !ok {
+		return
 	}
+	q.At = at
 	// Someone logged in also gets the stores they use; anyone else just the list.
 	if cu, err := s.customer(c); err == nil {
 		q.CustomerID = cu.ID

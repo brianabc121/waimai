@@ -29,6 +29,8 @@ export const router = createRouter({
     { path: '/checkout', component: () => import('./views/CheckoutView.vue'), props: () => ({ slug: ownSlug() }),
       beforeEnter: () => ownSite() || '/' },
     { path: '/mall/s/:slug', component: () => import('./views/StoreView.vue'), props: true },
+    // a head office brand's page: its outlets, one picked (docs/CHAIN_DESIGN.md §8.3)
+    { path: '/mall/b/:slug', component: () => import('./views/mall/BrandView.vue'), props: true },
     { path: '/mall/:cc([a-z]{2})/:city?/:cat?', component: () => import('./views/mall/MallCity.vue'), props: true },
     { path: '/mall/s/:slug/checkout', component: () => import('./views/CheckoutView.vue'), props: true },
     // the store's offers: top-ups, coupons, order offers (docs/STORED_VALUE_DESIGN.md §5)

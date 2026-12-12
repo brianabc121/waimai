@@ -1,0 +1,135 @@
+<script setup lang="ts">
+// A head office brand's page (docs/CHAIN_DESIGN.md §8.3, §24.13, 效果图 09):
+// the brand, its rating over every outlet, then its outlets near where the
+// customer is — the ones that deliver to them first, open ones before
+// closed, nearest first — with the nearest open one that delivers picked.
+// The customer may pick another; the button goes to the picked outlet's
+// page. An outlet's own address, code and table codes lead there as before.
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { locale, money, pick, t } from '../../i18n'
+import { distanceText, mall, mallSpot, shortPlace } from '../../mall'
+import { mallBrand, type BrandOutlet, type MallBrandPage } from '../../mallBrand'
+import { cart, useCart } from '../../cart'
+import { storePath } from '../../site'
+import { pageTitle } from '../../seo'
+import MePage from '../me/MePage.vue'
+
+const props = defineProps<{ slug: string }>()
+const router = useRouter()
+const page = ref<MallBrandPage | null>(null)
+const missing = ref(false)
+const chosen = ref('')
+
+const spot = computed(() => mall.loc?.source === 'region' ? null : mallSpot())
+let seq = 0
+async function load() {
+  const n = ++seq
+  try {
+    const p = await mallBrand(props.slug, spot.value)
+    if (n !== seq) return
+    page.value = p; missing.value = false
+    if (!p.outlets.some(o => o.slug === chosen.value)) chosen.value = p.pick || p.outlets[0]?.slug || ''
+    pageTitle(`${pick(p.name, p.name_en)} - ${t('ml.brand')}`)
+  } catch { if (n === seq) { missing.value = true; page.value = null } }
+}
+watch(() => [props.slug, spot.value?.lat, spot.value?.lng, locale.value].join('|'), () => void load(), { immediate: true })
+
+const name = computed(() => page.value ? pick(page.value.name, page.value.name_en) : '')
+const picked = computed(() => page.value?.outlets.find(o => o.slug === chosen.value) ?? null)
+const outletName = (o: BrandOutlet) => o.store || o.name_tr || pick(o.name, o.name_en)
+const place = computed(() => mall.loc?.name ? shortPlace(mall.loc.name) : '')
+function shut(o: BrandOutlet) { return o.status === 'paused' ? t('ml.paused') : o.status === 'closed' ? t('ml.closed') : '' }
+function opens(o: BrandOutlet) {
+  return o.status === 'closed' && o.opens_at ? t(o.opens_tomorrow ? 'ml.opens_tomorrow' : 'ml.opens_today', { t: o.opens_at }) : ''
+}
+function go() {
+  const o = picked.value
+  if (!o) return
+  // an outlet that does not deliver here is for picking up
+  if (o.no_delivery && o.pickup) { useCart(o.slug); cart.service = 'pickup' }
+  void router.push(storePath(o.slug))
+}
+</script>
+
+<template>
+  <MePage :title="name || t('ml.brand')" open back="/" active="home" layout="one">
+    <div v-if="missing" class="card empty" data-testid="brand-missing">{{ t('ls.bp.missing') }}</div>
+    <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
+    <div v-else class="bp" data-testid="brand-page" :data-pick="page.pick">
+      <section class="bp-head" :style="{ '--bc': page.color }">
+        <img v-if="page.logo_url" :src="page.logo_url" alt="" class="logo" />
+        <span v-else class="logo ph">{{ name.slice(0, 1) }}</span>
+        <div class="grow">
+          <h1 data-testid="brand-name">{{ name }}</h1>
+          <p class="meta">
+            <span data-testid="brand-outlets">{{ t('ls.bp.outlets', { n: page.outlets.length + page.far }) }}</span>
+            <template v-if="page.rating != null"> · <b class="rate">★ {{ page.rating.toFixed(1) }}</b></template>
+            <template v-if="page.reviews"> · <span data-testid="brand-reviews">{{ t('ls.bp.reviews', { n: page.reviews }) }}</span></template>
+          </p>
+          <p v-if="page.intro" class="intro">{{ page.intro }}</p>
+        </div>
+      </section>
+
+      <div class="bp-h2"><b>{{ t('ls.bp.pick_title') }}</b>
+        <span v-if="spot && place" class="muted small">📍 {{ t('ls.bp.to', { place }) }}</span></div>
+      <p v-if="!spot" class="bp-note" data-testid="brand-no-spot">{{ t('ls.bp.no_spot') }}</p>
+      <p v-if="!page.outlets.length" class="card empty">{{ t('ls.bp.none') }}</p>
+      <button v-for="o in page.outlets" :key="o.slug" type="button" class="bp-o" :class="{ on: o.slug === chosen, off: o.status !== 'open' || o.no_delivery }"
+        data-testid="brand-outlet" :data-slug="o.slug" :aria-pressed="o.slug === chosen" @click="chosen = o.slug">
+        <span class="row1"><b class="nm">{{ outletName(o) }}</b>
+          <span v-if="o.distance_m != null" class="km">{{ distanceText(o.distance_m) }}</span></span>
+        <span class="row2">
+          <span class="st" :class="o.status">{{ shut(o) || t('open') }}</span>
+          <template v-if="o.no_delivery"><span data-testid="brand-outlet-far">{{ o.pickup ? t('ls.bp.too_far_pickup') : t('ls.bp.too_far') }}</span></template>
+          <template v-else-if="o.delivery">
+            <span>{{ o.delivery.fee ? `${t('ml.fee_word')} ${money(o.delivery.fee, o.currency)}` : t('ml.fee_free') }}</span>
+            <span v-if="o.delivery.min_order">{{ t('ml.min', { amt: money(o.delivery.min_order, o.currency) }) }}</span>
+            <span v-if="o.delivery.eta_minutes">{{ t('ml.minutes', { n: o.delivery.eta_minutes }) }}</span>
+          </template>
+          <span v-else-if="o.min_order_from">{{ t('ml.min_from', { amt: money(o.min_order_from, o.currency) }) }}</span>
+          <span v-if="opens(o)">{{ opens(o) }}</span>
+          <em v-if="o.slug === page.pick" class="mine" data-testid="brand-picked">{{ t('ls.bp.picked') }}</em>
+        </span>
+      </button>
+      <p v-if="page.outlets.length || page.far" class="bp-note">ⓘ {{ t('ls.bp.auto') }}<template v-if="page.far"> {{ t('ls.bp.far', { n: page.far }) }}</template></p>
+
+      <div v-if="picked" class="bp-go">
+        <span class="grow"><small v-if="picked.delivery?.eta_minutes">{{ t('ls.bp.go_eta', { name: outletName(picked), n: picked.delivery.eta_minutes }) }}</small>
+          <small v-else>{{ outletName(picked) }}</small>
+          <b v-if="picked.delivery">{{ picked.delivery.fee ? `${t('ml.fee_word')} ${money(picked.delivery.fee, picked.currency)}` : t('ml.fee_free') }}</b></span>
+        <button class="btn primary" data-testid="brand-go" @click="go">{{ t('ls.bp.go', { name: outletName(picked) }) }}</button>
+      </div>
+    </div>
+  </MePage>
+</template>
+
+<style scoped>
+.bp { display: flex; flex-direction: column; gap: 10px; padding-bottom: 84px; }
+.bp-head { display: flex; gap: 14px; align-items: flex-start; background: var(--paper, #fffaf2); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+.bp-head .logo { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; flex: none; }
+.bp-head .logo.ph { display: grid; place-items: center; background: var(--bc, #a02c20); color: #fff; font-size: 30px; font-weight: 700; }
+.bp-head h1 { margin: 0 0 4px; font-size: 20px; color: #2f1810; }
+.bp-head .meta { margin: 0; color: var(--muted); font-size: 13px; }
+.bp-head .rate { color: #c58a00; }
+.bp-head .intro { margin: 6px 0 0; font-size: 13px; color: #5c4a3c; }
+.grow { flex: 1; min-width: 0; }
+.bp-h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 16px; }
+.bp-o { display: flex; flex-direction: column; gap: 6px; text-align: start; width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font: inherit; color: var(--ink); cursor: pointer; }
+.bp-o.on { border-color: var(--red, #a02c20); box-shadow: 0 0 0 1.5px var(--red, #a02c20) inset; background: #fffaf6; }
+.bp-o.off .nm { color: #6f625a; }
+.bp-o .row1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.bp-o .nm { font-size: 16px; overflow-wrap: anywhere; }
+.bp-o .km { color: var(--red, #a02c20); font-weight: 700; white-space: nowrap; }
+.bp-o .row2 { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.bp-o .st { padding: 1px 8px; border-radius: 6px; background: #e8f5ee; color: #1f7a4a; font-size: 12px; }
+.bp-o .st.closed, .bp-o .st.paused { background: #f1ece6; color: #8a7d72; }
+.bp-o .mine { font-style: normal; padding: 1px 8px; border-radius: 6px; border: 1px solid #e0b25a; background: #fff6e0; color: #9a6400; font-size: 12px; }
+.bp-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fff6e0; border: 1px dashed #e8c98a; color: #7a5a20; font-size: 13px; }
+.bp-go { position: fixed; inset-inline: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fffdf9; border-top: 1px solid var(--line); }
+.bp-go .grow { display: flex; flex-direction: column; }
+.bp-go small { color: var(--muted); }
+.bp-go b { color: var(--red, #a02c20); font-size: 17px; }
+.bp-go .btn { border-radius: 999px; padding: 10px 22px; }
+@media (min-width: 900px) { .bp-go { position: sticky; bottom: 0; border: 1px solid var(--line); border-radius: 14px; } }
+</style>

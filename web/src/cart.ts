@@ -44,7 +44,7 @@ export function useCart(slug: string) {
 
 watch(cart, c => { if (c.slug) localStorage.setItem('cart:' + c.slug, JSON.stringify(c)) }, { deep: true })
 
-const lineKey = (basket: number, itemId: number, ids: number[], note: string, tags: number[] = []) =>
+export const lineKey = (basket: number, itemId: number, ids: number[], note: string, tags: number[] = []) =>
   `${basket}|${itemId}:${ids.join(',')}:${[...tags].sort((a, b) => a - b).join(',')}:${note.trim()}`
 
 export function addLine(item: Item, optionIds: number[], qty: number, note: string, tags: number[] = []) {

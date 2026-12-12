@@ -298,6 +298,9 @@ export function pct(bp: number | null): string {
   return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + '%'
 }
 // the first letter or two of a store, for its square mark
+// the days of a period on the head office's clock (hqDays.ts)
+export { hqSpan, type HQPeriod } from './hqDays'
+
 export function mark(name: string): string {
   const s = name.replace(/店$/, '').trim()
   const latin = s.match(/^[A-Za-z0-9]+/)

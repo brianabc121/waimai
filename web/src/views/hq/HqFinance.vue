@@ -9,7 +9,7 @@ import { get } from '../../api'
 import { locale, t } from '../../i18n'
 import { money } from '../../moneyFmt'
 import { currentHQ, enterStore, session } from '../../session'
-import { hqError, mark, markColor, type HQGroup } from '../../hq'
+import { hqError, hqSpan, mark, markColor, type HQGroup, type HQPeriod } from '../../hq'
 import { type HQFinance, type HQFinRecon } from '../../hqStaff'
 
 const hq = computed(() => currentHQ()!)
@@ -19,23 +19,13 @@ const stores = ref<{ id: number; name: string }[]>([])
 const error = ref('')
 const busy = ref(false)
 
-// the days: today, yesterday, this week (from Monday), this month, or picked
-type Period = 'today' | 'yesterday' | 'week' | 'month' | 'custom'
-const period = ref<Period>('month')
-const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-function span(p: Period): [string, string] {
-  const now = new Date()
-  const d = new Date(now)
-  switch (p) {
-    case 'yesterday': d.setDate(d.getDate() - 1); return [day(d), day(d)]
-    case 'week': d.setDate(d.getDate() - (d.getDay() + 6) % 7); return [day(d), day(now)]
-    case 'month': return [day(new Date(now.getFullYear(), now.getMonth(), 1)), day(now)]
-  }
-  return [day(now), day(now)]
-}
-const from = ref(span('month')[0])
-const to = ref(span('month')[1])
-watch(period, p => { if (p !== 'custom') [from.value, to.value] = span(p) })
+// the days: today, yesterday, this week (from Monday), this month, or picked,
+// on the first store's clock once the stores are read (hqSpan)
+const tz = ref('')
+const period = ref<HQPeriod>('month')
+const from = ref(hqSpan('month', '')[0])
+const to = ref(hqSpan('month', '')[1])
+watch(period, p => { if (p !== 'custom') [from.value, to.value] = hqSpan(p, tz.value) })
 
 const group = ref(0)
 const picked = ref<number[]>([])
@@ -50,9 +40,15 @@ async function load() {
 }
 onMounted(async () => {
   try {
-    const s = await get<{ stores: { id: number; name: string }[]; groups: HQGroup[] }>(`/hq/${hq.value.merchant_id}/stores`)
+    const s = await get<{ stores: { id: number; name: string; timezone: string }[]; groups: HQGroup[] }>(`/hq/${hq.value.merchant_id}/stores`)
     stores.value = s.stores; groups.value = s.groups
+    tz.value = s.stores[0]?.timezone ?? ''
   } catch (e) { error.value = hqError(e) }
+  if (period.value !== 'custom') {
+    const [f, l] = hqSpan(period.value, tz.value)
+    // on the stores' clock it is another day: the query changes and loads
+    if (f !== from.value || l !== to.value) { from.value = f; to.value = l; return }
+  }
   await load()
 })
 watch(query, load)

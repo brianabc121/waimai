@@ -563,7 +563,10 @@ func loadMenu(ctx context.Context, q Querier, branchID int64, publishedOnly bool
 type Storefront struct {
 	Branch *Branch `json:"branch"`
 	// Brand is the brand whose menu and promotions these are.
-	Brand      *BrandRef   `json:"brand"`
+	Brand *BrandRef `json:"brand"`
+	// Chain is the head office brand this brand is an outlet of: the page
+	// offers to switch outlets when it has more than one (docs/CHAIN_DESIGN.md §8.3).
+	Chain      *ChainRef   `json:"chain,omitempty"`
 	Zones      []Zone      `json:"zones"`
 	Categories []Category  `json:"categories"`
 	Promotions []Promotion `json:"promotions"`
@@ -731,7 +734,11 @@ func (a *App) StorefrontFor(ctx context.Context, slug string, brandID int64, ser
 	if err != nil {
 		return nil, err
 	}
+	chain, err := storeChain(ctx, a.DB, brand)
+	if err != nil {
+		return nil, err
+	}
 	ref := brand.Ref()
-	return &Storefront{Brand: &ref, Branch: b, Zones: zones, Categories: cats, Promotions: promos, DinePromotions: dinePromos, ItemLimits: limits, DineItemLimits: dineLimits, ItemGifts: gifts, DineItemGifts: dineGifts, Slots: b.Slots(time.Now()), Templates: tpl,
+	return &Storefront{Brand: &ref, Chain: chain, Branch: b, Zones: zones, Categories: cats, Promotions: promos, DinePromotions: dinePromos, ItemLimits: limits, DineItemLimits: dineLimits, ItemGifts: gifts, DineItemGifts: dineGifts, Slots: b.Slots(time.Now()), Templates: tpl,
 		Sales: sales, Rating: *rating, Media: media, Feed: feed, OrderNotes: notes}, nil
 }
