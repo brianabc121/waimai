@@ -19,7 +19,7 @@
 // grid (docs/INVENTORY_FORM_DESIGN.md §14): a head, one line a row, the
 // totals, what to look at on the right, sent with Ctrl+Enter; the cards are
 // a tap away and the choice is kept.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch as follow } from 'vue'
 import { ApiError, get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
 import { finePrice, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
@@ -452,6 +452,8 @@ const toldText = computed(() => offLines.value.map(l => {
 const wide = useWide()
 const prefer = ref(gridPrefer())
 const page = computed(() => !props.work && wide.value && prefer.value)
+// the "a line has no price" note goes once every such line has a price or is ticked given
+follow(() => f.lines.some(l => l.bad), bad => { if (!bad && error.value === t('kc.err.PRICE_REQUIRED')) error.value = '' })
 function switchTo(grid: boolean) { prefer.value = grid; setGridPrefer(grid); if (!grid) step.value = 'edit' }
 const sheetRef = ref<InstanceType<typeof StockGrid> | null>(null)
 const row = ref(0)
