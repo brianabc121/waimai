@@ -52,6 +52,8 @@ extend({
   'ls.i.st.done': ['已下发', 'Handed down'],
   'ls.i.st.pending': ['{n} 家没下发', '{n} stores not yet'],
   'ls.i.st.never': ['没下发过', 'Never handed down'],
+  'ls.i.st.at': ['{at} 定时下发', 'Set for {at}'],
+  'ls.i.scheduled': ['{at} 定时下发 {n} 件商品，到点以前门店照旧', '{n} goods are set to go down {at}; the stores stay as they are until then'],
   'ls.i.empty': ['还没有总部商品', 'No HQ goods yet'],
   'ls.i.none': ['没有符合的商品', 'No goods match'],
   'ls.i.link_note': ['开连锁前各店自己建的商品，下发时会按编号（没有编号按名字）关联到总部商品，关联以后由总部管，订单记录不变。', 'Goods the stores made themselves are taken over at the hand-down by the same code (or the same name when there is none); HQ runs them from then on and their orders stay as they are.'],
@@ -185,6 +187,24 @@ extend({
   'ls.pb.done': ['下发好了：{lines} 处改动，{stores} 家门店', 'Handed down: {lines} changes at {stores} stores'],
   'ls.pb.nothing': ['门店已经是最新的，没有要下发的', 'The stores have every change already'],
   'ls.pb.footer': ['下发后留一条记录，在“下发记录”看', 'Each hand-down is kept in “Hand-downs”'],
+  // at a set time (§7.5)
+  'ls.pb.when': ['什么时候到门店', 'When the stores get it'],
+  'ls.pb.when_now': ['立即', 'Now'],
+  'ls.pb.when_at': ['定个时间', 'At a time'],
+  'ls.pb.at_hint': ['到点自动下发。到点以前门店照旧卖，门店的商品页会看到“几点起改价”；之后再改这些商品不影响这次，这次按现在的样子下发。', 'It goes down by itself at that time. Until then the stores sell as they do and see “from … the price is …” on their goods page; later edits to these goods do not change this one.'],
+  'ls.pb.go_at': ['定时下发', 'Hand down at that time'],
+  'ls.pb.scheduled': ['定好了：{at} 下发到 {stores} 家门店', 'Set: handed down to {stores} stores {at}'],
+  'ls.pb.e.at': ['选一个至少 1 分钟以后、90 天以内的时间', 'Pick a time from a minute to 90 days from now'],
+  // going back to the version before (§7.5)
+  'ls.rb.title': ['退回上一版', 'Back to the version before'],
+  'ls.rb.sub': ['把这次下发的商品改回上一次下发时的样子，再立即下发到门店', 'This hand-down’s goods go back to how the one before gave them, and down to the stores now'],
+  'ls.rb.c.back': ['退回到', 'Goes back to'],
+  'ls.rb.why.new': ['这次是第一次下发，没有上一版，不动', 'First handed down here: no version before, stays'],
+  'ls.rb.why.stopped': ['上一版是停用的，不动', 'It was stopped before: stays'],
+  'ls.rb.note': ['只退商品本身（名称、价格、选项、门店能改什么）；价格方案的百分比不退。门店改过的价在允许范围里照样保留。', 'Only the goods go back (name, price, options, what stores may change); price plans stay. A store’s own price stays while it is allowed.'],
+  'ls.rb.go': ['退回并下发', 'Go back and hand down'],
+  'ls.rb.done': ['退回好了：{lines} 处改动，{stores} 家门店', 'Gone back: {lines} changes at {stores} stores'],
+  'ls.rb.nothing': ['没有能退回的商品', 'Nothing can go back'],
   // price plans
   'ls.pl.sub': ['价格方案按门店组：总部价加减百分比再取整，比如机场店 +15%、向上取整到 ₱5。改了方案要到“总部商品”点下发才到门店。', 'A plan is a store group’s: the HQ price moved by a percentage and rounded up, airport stores +15% up to ₱5, say. Changes reach the stores at the next hand-down.'],
   'ls.pl.new': ['新建价格方案', 'New price plan'],
@@ -209,6 +229,24 @@ extend({
   'ls.pr.sub': ['每次下发谁、什么时候、几件商品、几家店', 'Each hand-down: who, when, how many goods and stores'],
   'ls.pr.row': ['{items} 件商品 · {stores} 家门店 · {lines} 处改动', '{items} goods · {stores} stores · {lines} changes'],
   'ls.pr.now': ['立即', 'Now'],
+  'ls.pr.at': ['定时 {at}', 'Set for {at}'],
+  'ls.pr.st.scheduled': ['等着下发', 'Waiting'],
+  'ls.pr.st.done': ['已下发', 'Handed down'],
+  'ls.pr.st.cancelled': ['已取消', 'Called off'],
+  'ls.pr.st.failed': ['没下发成功', 'Failed'],
+  'ls.pr.will': ['到点会下发 {items} 件商品到 {stores} 家门店（{lines} 处改动，按现在门店的样子算）', 'At that time: {items} goods to {stores} stores ({lines} changes, as the stores are now)'],
+  'ls.pr.cancel': ['取消定时', 'Call off'],
+  'ls.pr.cancel_q': ['取消 {at} 的定时下发？门店照旧，不会改。', 'Call off the hand-down set for {at}? The stores stay as they are.'],
+  'ls.pr.cancelled': ['取消了', 'Called off'],
+  'ls.pr.back': ['退回上一版…', 'Back to the version before…'],
+  'ls.pr.back_of': ['退回 #{id} 那次的上一版', 'Went back on #{id}'],
+  'ls.pr.skipped': ['没下发：{names}', 'Not handed down: {names}'],
+  'ls.pr.skip_ahead': ['到点不会下发：{names}', 'Will not go down: {names}'],
+  'ls.pr.why.stopped': ['到点时已停用', 'stopped by then'],
+  'ls.pr.why.newer': ['之后已经下发过更新的', 'handed down again since'],
+  'ls.pr.retry': ['上次没下发成功，{at} 再试：{note}', 'It failed; trying again {at}: {note}'],
+  'ls.pr.new_store': ['开店时下发到 {store}', 'To {store} as it opened'],
+  'ls.pr.goods': ['商品：{names}', 'Goods: {names}'],
   'ls.pr.detail': ['明细', 'Details'],
   'ls.pr.link': ['关联本店已有的', 'Took over the store’s own'],
   'ls.pr.empty': ['还没有下发过', 'Nothing handed down yet'],
@@ -238,8 +276,10 @@ export interface HQPlan { id: number; group_id: number; group_name: string; pct_
 export interface HQItemsStore { id: number; name: string; currency: string; groups: number[] }
 export interface HQItemsView {
   currency: string; local_items: boolean; published_at: string | null; categories: HQCategory[]; items: HQItem[]; plans: HQPlan[]
-  stores: HQItemsStore[]; groups: { id: number; name: string }[]; pending: number
+  stores: HQItemsStore[]; groups: { id: number; name: string }[]; pending: number; scheduled: HQScheduledRef[]
 }
+// a hand-down set for a time that has not come
+export interface HQScheduledRef { id: number; run_at: string; created_at: string; item_ids: number[] }
 export interface HQChange { field: string; from: unknown; to: unknown }
 export interface HQPublishLine {
   branch_id: number; store: string; item_id: number; item: string; action: 'add' | 'link' | 'update' | 'off' | 'currency'; menu_item_id: number
@@ -247,9 +287,16 @@ export interface HQPublishLine {
   local: number | null; local_next?: '' | 'keep' | 'override' | 'locked' | 'range'
 }
 export interface HQPublishPlan { lines: HQPublishLine[]; items: number; stores: number; kept: number; reset: number }
-export interface HQPublished { id: number; items: number; stores: number; lines: number }
+export interface HQPublished { id: number; status: 'scheduled' | 'done'; run_at?: string; items: number; stores: number; lines: number }
+export interface HQBackItem { item_id: number; name: string; price: number; back: number; why?: 'new' | 'stopped' | 'newer' }
+export interface HQRollbackPlan extends HQPublishPlan { back: HQBackItem[]; skipped: HQBackItem[] }
 export interface HQRecordLine { branch_id: number; store: string; item_id: number; item: string; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }
-export interface HQPublishRecord { id: number; by: string; created_at: string; items: number; stores: number; lines: number; detail?: HQRecordLine[] }
+export interface HQPublishRecord {
+  id: number; by: string; created_at: string; status: 'scheduled' | 'done' | 'cancelled' | 'failed'; run_at: string | null; done_at: string | null
+  rollback_of: number | null; for_store: string; note: string; skipped: HQBackItem[]; names: string[]; items: number; stores: number; lines: number
+  can_go_back: boolean
+  detail?: HQRecordLine[]; plan?: HQPublishPlan
+}
 
 // "+15%" / "−5%"
 export function pctText(bp: number): string {

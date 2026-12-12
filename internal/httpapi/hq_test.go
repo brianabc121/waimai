@@ -196,6 +196,47 @@ func TestHQRoutes(t *testing.T) {
 		t.Fatalf("records: %v", recs)
 	}
 	owner.want(200, "", "GET", fmt.Sprintf("%s/publishes/%v", base, pub["id"]), nil)
+
+	// a hand-down at a set time, called off; one now, and going back on it (§7.6)
+	good["price"] = 10500
+	owner.want(200, "", "PUT", fmt.Sprintf("%s/items/%v", base, hid), good)
+	owner.want(422, "VALIDATION", "POST", base+"/publish", map[string]any{"at": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)},
+		"Idempotency-Key", uniq("p"))
+	sch := owner.want(200, "", "POST", base+"/publish", map[string]any{"at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)},
+		"Idempotency-Key", uniq("p"))
+	if sch["status"] != "scheduled" || sch["lines"].(float64) != 2 {
+		t.Fatalf("scheduled: %v", sch)
+	}
+	if rec := owner.want(200, "", "GET", fmt.Sprintf("%s/publishes/%v", base, sch["id"]), nil); rec["plan"] == nil || rec["status"] != "scheduled" {
+		t.Fatalf("the scheduled record shows what it will do: %v", rec)
+	}
+	if it := owner.want(200, "", "GET", base+"/items", nil); len(it["scheduled"].([]any)) != 1 {
+		t.Fatalf("the goods page shows the time: %v", it["scheduled"])
+	}
+	if menu := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/menu", b2), nil); len(menu["hq"].(map[string]any)["upcoming"].([]any)) != 1 {
+		t.Fatalf("the store sees what is coming: %v", menu["hq"])
+	}
+	cancel := fmt.Sprintf("%s/publishes/%v/cancel", base, sch["id"])
+	admin.want(403, "READ_ONLY", "POST", cancel, nil)
+	owner.want(200, "", "POST", cancel, nil)
+	owner.want(409, "NOT_SCHEDULED", "POST", cancel, nil)
+	pub2 := owner.want(200, "", "POST", base+"/publish", map[string]any{}, "Idempotency-Key", uniq("p"))
+	back := owner.want(200, "", "POST", fmt.Sprintf("%s/publishes/%v/rollback/preview", base, pub2["id"]), map[string]any{})
+	if bs := back["back"].([]any); len(bs) != 1 || bs[0].(map[string]any)["price"].(float64) != 10500 || bs[0].(map[string]any)["back"].(float64) != 10000 {
+		t.Fatalf("going back: %v", back)
+	}
+	owner.want(409, "NOT_DONE", "POST", fmt.Sprintf("%s/publishes/%v/rollback", base, sch["id"]), map[string]any{}, "Idempotency-Key", uniq("r"))
+	rk := uniq("r")
+	rb := owner.want(200, "", "POST", fmt.Sprintf("%s/publishes/%v/rollback", base, pub2["id"]), map[string]any{}, "Idempotency-Key", rk)
+	if again := owner.want(200, "", "POST", fmt.Sprintf("%s/publishes/%v/rollback", base, pub2["id"]), map[string]any{}, "Idempotency-Key", rk); again["id"] != rb["id"] {
+		t.Fatalf("replayed: %v %v", rb, again)
+	}
+	if rec := owner.want(200, "", "GET", fmt.Sprintf("%s/publishes/%v", base, rb["id"]), nil); rec["rollback_of"] != pub2["id"] {
+		t.Fatalf("the record says what it went back on: %v", rec)
+	}
+	if hi := owner.want(200, "", "GET", base+"/items", nil); hi["items"].([]any)[0].(map[string]any)["price"].(float64) != 10000 {
+		t.Fatalf("the head office price is back: %v", hi["items"])
+	}
 	admin.want(200, "", "GET", base+"/items", nil)
 	var copyID int64
 	if err := a.DB.QueryRow(ctx, `SELECT id FROM menu_items WHERE branch_id=$1 AND hq_item_id=$2`, b2, int64(hid)).Scan(&copyID); err != nil {

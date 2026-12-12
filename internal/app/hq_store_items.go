@@ -36,6 +36,9 @@ type StoreHQMenu struct {
 	Local       int        `json:"local"`
 	LocalItems  bool       `json:"local_items"`
 	PublishedAt *time.Time `json:"published_at"`
+	// Upcoming: what the head office's hand-downs set for a time will
+	// change here (§7.8).
+	Upcoming []HQUpcoming `json:"upcoming"`
 }
 
 // storeHQMenu marks the store's goods that come from the head office; nil
@@ -63,7 +66,11 @@ func storeHQMenu(ctx context.Context, q Querier, branchID int64, cats []Category
 		WHERE b.id=$1`, branchID).Scan(&out.LocalItems, &out.PublishedAt); err != nil {
 		return nil, err
 	}
-	if len(hq) == 0 && out.LocalItems {
+	var err error
+	if out.Upcoming, err = storeUpcoming(ctx, q, branchID); err != nil {
+		return nil, err
+	}
+	if len(hq) == 0 && out.LocalItems && len(out.Upcoming) == 0 {
 		return nil, nil
 	}
 	for ci := range cats {

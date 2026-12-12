@@ -26,7 +26,7 @@ import type { CardRef } from '../cards'
 import '../cardSends'
 import { useRoute, useRouter } from 'vue-router'
 import '../views/training/itemStrings'
-import { hqErr, ruleText, type StoreHQMenu } from '../hqMenu'
+import { hqErr, ruleText, upcomingText, type StoreHQMenu } from '../hqMenu'
 import StoreLocalPrice from './StoreLocalPrice.vue'
 
 const bid = session.branchId!
@@ -294,7 +294,9 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
       <div v-if="error" class="banner bad">{{ error }}</div>
       <div v-if="hqm && tab === 'items'" class="banner info mx-hq" data-testid="menu-hq">
         <span>{{ t('ls.mi.banner', { n: hqm.items, m: hqm.local }) }}<template v-if="hqm.published_at"> {{ t('ls.mi.last', { at: whenText(hqm.published_at) }) }}</template></span>
-        <span v-if="!hqm.local_items" class="small">{{ t('ls.mi.local_off') }}</span></div>
+        <span v-if="!hqm.local_items" class="small">{{ t('ls.mi.local_off') }}</span>
+        <ul v-if="hqm.upcoming?.length" class="mx-hq-up" data-testid="menu-hq-upcoming">
+          <li v-for="(u, i) in hqm.upcoming" :key="i" :data-item="u.item_id">{{ upcomingText(u, cur) }}</li></ul></div>
       <div v-if="trnNote" class="banner ok" data-testid="menu-trn-note">{{ trnNote }} <router-link to="/merchant/training">{{ t('trn.nav') }} ›</router-link></div>
 
       <OptionTemplates v-if="tab === 'templates'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadTpls()" />
@@ -510,6 +512,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
 
 <style scoped>
 .mx-hq { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.mx-hq-up { flex-basis: 100%; margin: 2px 0 0; padding-inline-start: 18px; font-size: 13px; color: #2556a8; }
 .mx-nm .src { font-size: 11.5px; font-weight: 700; border-radius: 5px; padding: 0 6px; margin-inline-start: 6px; vertical-align: middle; white-space: nowrap; }
 .mx-nm .src.hq { background: #fbecc8; color: #8a5a00; } .mx-nm .src.loc { background: #e7eefb; color: #2556a8; }
 .hqp { font-size: 12px; color: var(--muted); font-weight: 400; white-space: nowrap; }

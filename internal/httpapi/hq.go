@@ -47,6 +47,9 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.POST("/hq/:mid/publish", s.withHQ(app.PermHQItems, s.hqPublish))
 	auth.GET("/hq/:mid/publishes", s.withHQ(app.PermHQItems, s.hqPublishes))
 	auth.GET("/hq/:mid/publishes/:id", s.withHQ(app.PermHQItems, s.hqPublishes))
+	auth.POST("/hq/:mid/publishes/:id/cancel", s.withHQ(app.PermHQItems, s.hqCancelPublish))
+	auth.POST("/hq/:mid/publishes/:id/rollback/preview", s.withHQ(app.PermHQItems, s.hqRollbackPreview))
+	auth.POST("/hq/:mid/publishes/:id/rollback", s.withHQ(app.PermHQItems, s.hqRollback))
 	// the head office's pictures are kept with its first store's
 	auth.POST("/hq/:mid/images", s.withHQ(app.PermHQItems, s.hqUploadImage))
 	auth.POST("/hq/:mid/uploads", s.withHQ(app.PermHQItems, s.hqBeginUpload))
@@ -467,6 +470,46 @@ func (s *Server) hqPublishes(c *gin.Context, sc *app.HQScope) {
 		return
 	}
 	reply(c, gin.H{"publishes": out}, err)
+}
+
+func (s *Server) hqCancelPublish(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HQCancelPublish(c, sc, currentUser(c), id))
+}
+
+// hqRollbackInput is going back to the version before a hand-down, with the
+// stores' own prices to override this once.
+type hqRollbackInput struct {
+	Overrides []app.HQOverride `json:"overrides"`
+}
+
+func (s *Server) hqRollbackPreview(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in hqRollbackInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HQRollbackPreview(c, sc, currentUser(c), id, in.Overrides)
+	reply(c, out, err)
+}
+
+func (s *Server) hqRollback(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in hqRollbackInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HQRollback(c, sc, currentUser(c), c.GetHeader("Idempotency-Key"), id, in.Overrides)
+	reply(c, out, err)
 }
 
 func (s *Server) hqMediaStore(c *gin.Context, sc *app.HQScope) (int64, bool) {
