@@ -122,3 +122,26 @@
 .f-perm { display:grid; grid-template-columns:22px minmax(0,1fr) auto; gap:4px 8px; align-items:start; padding:8px 0; border-bottom:1px solid #f1e8da; font-size:13.5px; }
 .f-perm:last-child { border-bottom:0; } .f-perm small { grid-column:2; font-size:12px; color:var(--o-muted); line-height:1.45; }
 .f-perm .new { font-size:10.5px; background:#e3f1ea; color:#1f7a35; border-radius:4px; padding:0 5px; font-weight:700; margin-left:6px; }
+
+/* 模板（效果图 13–15） */
+.f-tpls { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.f-tpl { background:#fff; border:1px solid #e7e5e4; border-radius:12px; padding:9px 10px; display:grid; gap:3px; align-content:start; }
+.f-tpl b { font-size:14px; display:flex; gap:6px; align-items:center; }
+.f-tpl small { font-size:11.5px; color:#6b7280; line-height:1.4; }
+.f-tpl.on { border-color:var(--wk); background:var(--wk-soft); box-shadow:0 0 0 2px var(--wk-soft); }
+.f-tpl.last { border-style:dashed; border-color:#c9b9a6; background:#fffdf9; }
+.f-tpl.blank { background:#f7f6f4; color:#57534e; }
+.f-trow { display:grid; grid-template-columns:30px minmax(0,1fr) 74px; gap:8px; align-items:center; background:#fff; border:1px solid #ececec; border-radius:10px; padding:6px 9px; font-size:14px; font-weight:600; }
+.f-trow .f-in { min-height:34px; font-size:15px; padding:0 8px; }
+.f-trow.dn { border-color:#f0b37e; background:#fffaf6; }
+.f-trow small { display:block; font-size:11.5px; color:#8b8f96; font-weight:500; }
+.f-mode { font-size:11.5px; font-weight:700; border-radius:6px; padding:1px 7px; white-space:nowrap; }
+.f-mode.par { background:#e4eef8; color:#2f5f8a; } .f-mode.fix { background:#fdeccb; color:#b45309; } .f-mode.nil { background:#f1efec; color:#6b7280; }
+.f-edl { display:grid; grid-template-columns:18px minmax(0,1.3fr) 64px 150px 118px; gap:8px; align-items:center; padding:7px 10px; border:1px solid var(--o-line); border-radius:9px; background:#fff; font-size:13px; }
+.f-edl .hd { color:#b3a595; letter-spacing:-2px; font-weight:800; }
+.f-edl.th { background:transparent; border:0; padding:0 10px; color:var(--o-muted); font-size:12px; font-weight:600; }
+.f-edl.off { opacity:.55; }
+.f-calc { font-size:12px; color:#6b7280; font-variant-numeric:tabular-nums; }
+.f-calc b { color:#1f2328; }
+.f-lock { display:inline-flex; gap:4px; align-items:center; font-size:11.5px; font-weight:700; color:#6d28d9; background:#efe7fd; border-radius:6px; padding:1px 7px; white-space:nowrap; }
+.f-sug { display:flex; gap:10px; align-items:center; background:#fffaf0; border:1px solid #f0d38a; border-radius:10px; padding:9px 12px; font-size:13px; color:#5b3f00; margin-bottom:12px; }

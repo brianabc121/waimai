@@ -11,7 +11,7 @@
 <body>
 <div id="app"></div>
 <script>
-// 库存出入库填表优化 · 效果图原型。?s=1..12 每一张图（docs/INVENTORY_FORM_DESIGN.md）。店名、人名、数量、价钱都是示意数据。
+// 库存出入库填表优化 · 效果图原型。?s=1..15 每一张图（docs/INVENTORY_FORM_DESIGN.md）。店名、人名、数量、价钱都是示意数据。
 // 示意的门店：马卡蒂小馆（菲律宾，比索 ₱，餐饮 + 奶茶）。员工：后厨 阿明、吧台 小红；店主 owner1。今天 12-14 周一。
 const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 const I = {
@@ -49,7 +49,7 @@ const fl = (lab, val, o = {}) => `<div class="f-fl"><label>${lab}</label><div cl
 
 // 商家后台左侧导航（照现在的顺序，节选）
 function side(on) {
-  const nav = [['点单'], ['商品订单'], ['客户管理'], ['桌台'], ['后厨'], ['消息'], ['商品'], ['库存', ['库存总览', '收货入库', '进货', '盘点', '损耗', '加工', '库存流水', '报表', '库存设置']], ['店铺装修'], ['市场营销'], ['财务'], ['员工']]
+  const nav = [['点单'], ['商品订单'], ['客户管理'], ['桌台'], ['后厨'], ['消息'], ['商品'], ['库存', ['库存总览', '收货入库', '进货', '盘点', '损耗', '加工', '模板', '库存流水', '报表', '库存设置']], ['店铺装修'], ['市场营销'], ['财务'], ['员工']]
   const badge = { 收货入库: 3, 进货: 1, 盘点: 1 }
   let h = `<aside class="side"><div class="shop">马卡蒂小馆<small>餐饮 · Makati · 店主</small></div>`
   for (const [g, subs] of nav) {
@@ -80,10 +80,11 @@ S[1] = () => {
     ['报损', '坏了当场记，别等收工；记“什么、多少、为什么、谁”；按岗位准备好常报的东西。', 'Toast 报损指南、美国环保署报损表、Restaurant365', '要从全部库存品下拉里找；原因、拍照、审批线都有；报错了只能等经理撤。', '“常报的”快捷格和常用份量，三下报完；报的人 10 分钟内可以自己撤。'],
     ['半成品', '系统按最近用量、保质期、现有量算“今天该做多少”，列成备料单。', 'Restaurant365 Suggest Prep、PrepFlow', '“管库存”的半成品全靠员工记得点“做了一批”，忘了就成负数或被自动停售。', '工作台“今天该做”：快不够了就提醒，点一下记一批；设成管库存时默认给预警量。'],
     ['入口和权限', '手机优先，到货、该盘、该做推到人；权限按动作细分。', '各家手机 App', '库存卡在“我的”最下面；一个勾“能收货、盘点、报损”管全部，说明还漏了报损和做一批。', '“任务”页顶部出“库存待办”；员工页库存权限按动作分开勾。'],
+    ['模板', '常用的单子存成模板：订货按供应商（订货指南），报损按工位，调拨也有；点“用模板”整张填好，数量留空、填“通常订多少”或按标准量算；可以定订货日、照货架顺序拖。', 'Restaurant365、Toast xtraCHEF、MarginEdge', '只有盘点表和“订货建议”；收货、报损、要货、调拨每次从空白一样一样加。', '“库存 → 模板”：订货、收货、要货和调拨、报损都能存；交完一张单“存成模板”，没模板也能“照上次”；每样补到标准量 / 固定数 / 空着；挂每日清单定时，订货跟供应商的订货时间。'],
   ]
   const tb = `<table class="f-cmp"><tr><th style="width:120px">环节</th><th style="width:420px">业内常见做法</th><th style="width:420px">我们现在</th><th>这次怎么改</th></tr>
     ${R.map(r => `<tr><td class="kk">${r[0]}</td><td>${r[1]}<span class="src">参考：${r[2]}</span></td><td class="now">${r[3]}</td><td class="new">${r[4]}</td></tr>`).join('')}</table>`
-  return board('01 · 调研结论：业内怎么设计出入库填表，我们差在哪', '国外几家餐饮库存系统（Restaurant365、MarketMan、Toast xtraCHEF、WISK、Lightspeed、Supy 等）和国内门店系统的共同点：照单默认、只改例外；差异当场记、当场拍；价钱有底、超线提醒；盘点按货架路线走；该做的事推到人。我们流程是全的，差在“例外”没有单独处理、价钱可以空着、几件事要靠人记得。',
+  return board('01 · 调研结论：业内怎么设计出入库填表，我们差在哪', '国外几家餐饮库存系统（Restaurant365、MarketMan、Toast xtraCHEF、WISK、Lightspeed、Supy 等）和国内门店系统的共同点：照单默认、只改例外；差异当场记、当场拍；价钱有底、超线提醒；盘点按货架路线走；常用的单子存成模板；该做的事推到人。我们流程是全的，差在“例外”没有单独处理、价钱可以空着、几件事要靠人记得。',
     `<div style="width:1640px">${tb}<div class="f-legend"><span>红底一列 = 我们现在</span><span>绿底一列 = 这次的方案</span><span>来源链接见方案文档第 2 节</span></div></div>`)
 }
 
@@ -244,6 +245,7 @@ S[6] = () => {
 }
 </script>
 <script src="screens2.js"></script>
+<script src="screens3.js"></script>
 <script>
 const R = new URLSearchParams(location.search).get('s') || '1'
 document.getElementById('app').innerHTML = S[R] ? S[R]() : ''
