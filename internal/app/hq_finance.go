@@ -106,12 +106,9 @@ func (a *App) HQFinanceOf(ctx context.Context, s *HQScope, groupID int64, picked
 	if err := billDays(from, to); err != nil {
 		return nil, err
 	}
-	ids, err := a.storesOf(ctx, s, groupID)
+	ids, err := a.pickedStores(ctx, s, groupID, picked)
 	if err != nil {
 		return nil, err
-	}
-	if len(picked) > 0 {
-		ids = slices.DeleteFunc(ids, func(id int64) bool { return !slices.Contains(picked, id) })
 	}
 	out := &HQFinanceView{From: from, To: to, Stores: []HQFinStore{}, Sums: []HQFinSum{}}
 	for _, id := range ids {
@@ -142,6 +139,29 @@ func (a *App) HQFinanceOf(ctx context.Context, s *HQScope, groupID int64, picked
 	return out, nil
 }
 
+// pickedStores is the stores in reach, narrowed to a group and to the
+// stores picked (none picked: all of them).
+func (a *App) pickedStores(ctx context.Context, s *HQScope, groupID int64, picked []int64) ([]int64, error) {
+	ids, err := a.storesOf(ctx, s, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if len(picked) > 0 {
+		ids = slices.DeleteFunc(ids, func(id int64) bool { return !slices.Contains(picked, id) })
+	}
+	return ids, nil
+}
+
+// finRecon is a store's reconciliation in short, word for word.
+func finRecon(r *Reconcile) HQFinRecon {
+	x := HQFinRecon{Count: r.Count, Total: r.Total, Refunds: r.Refunds.Total, Net: r.Net, Discounts: r.Discounts.Total,
+		StoredIn: r.Stored.Paid - r.Stored.Revoked, StoredSpent: r.Stored.SpentPrincipal + r.Stored.SpentBonus, Problems: r.Problems}
+	for _, p := range r.Platforms {
+		x.Commission += p.Commission
+	}
+	return x
+}
+
 // hqFinStore is one store's reconciliation and bill, the whole store (every
 // brand), as its own pages give them.
 func (a *App) hqFinStore(ctx context.Context, branchID int64, from, to string) (*HQFinStore, error) {
@@ -157,14 +177,9 @@ func (a *App) hqFinStore(ctx context.Context, branchID int64, from, to string) (
 	if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&name); err != nil {
 		return nil, err
 	}
-	st := &HQFinStore{BranchID: branchID, Name: name, Currency: r.Currency, Methods: []HQFinMethod{},
-		Recon: HQFinRecon{Count: r.Count, Total: r.Total, Refunds: r.Refunds.Total, Net: r.Net, Discounts: r.Discounts.Total,
-			StoredIn: r.Stored.Paid - r.Stored.Revoked, StoredSpent: r.Stored.SpentPrincipal + r.Stored.SpentBonus, Problems: r.Problems},
+	st := &HQFinStore{BranchID: branchID, Name: name, Currency: r.Currency, Methods: []HQFinMethod{}, Recon: finRecon(r),
 		Bill: HQFinBill{Orders: b.Orders, Cancelled: b.Cancelled, Food: b.Food, MerchantDiscount: b.MerchantDiscount,
 			PlatformDiscount: b.PlatformDiscount, Paid: b.Paid, Takings: b.Takings, Refunded: b.Refunded}}
-	for _, p := range r.Platforms {
-		st.Recon.Commission += p.Commission
-	}
 	for _, row := range r.Rows {
 		// the rows of the store's page: cash, card, each online channel and
 		// platform by name, store balances, stored value, session cards

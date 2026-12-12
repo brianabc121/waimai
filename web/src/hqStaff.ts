@@ -8,6 +8,8 @@ extend({
   'ls.nav.perms': ['门店权限表', 'Store permissions'],
   'ls.nav.finance': ['财务', 'Finance'],
   'ls.nav.recon': ['对账和账单', 'Takings and bills'],
+  'ls.nav.reports': ['报表', 'Reports'],
+  'ls.nav.sales': ['营业报表', 'Sales report'],
   'ls.nav.ops': ['各店共用', 'Shared by the stores'],
   'ls.nav.stock': ['库存', 'Stock'],
   'ls.nav.training': ['培训手册', 'Training'],

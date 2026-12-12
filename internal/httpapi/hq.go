@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/pricing"
 	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
@@ -32,6 +33,7 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.GET("/hq/:mid/perms", s.withHQ(app.PermHQPerms, s.hqPerms))
 	auth.PUT("/hq/:mid/perms", s.withHQ(app.PermHQPerms, s.hqPushPerms))
 	auth.GET("/hq/:mid/finance", s.withHQ(app.PermHQFinance, s.hqFinance))
+	auth.GET("/hq/:mid/sales", s.withHQ(app.PermHQFinance, s.hqSales))
 	auth.GET("/hq/:mid/items", s.withHQ(app.PermHQItems, s.hqItems))
 	auth.POST("/hq/:mid/items", s.withHQ(app.PermHQItems, s.hqSaveItem))
 	auth.PUT("/hq/:mid/items/:id", s.withHQ(app.PermHQItems, s.hqSaveItem))
@@ -334,7 +336,8 @@ func (s *Server) hqPushPerms(c *gin.Context, sc *app.HQScope) {
 }
 
 // reconciliation and bills of one store or several together (§12.3)
-func (s *Server) hqFinance(c *gin.Context, sc *app.HQScope) {
+// hqStoresPicked reads the group and the stores picked of a head office page.
+func hqStoresPicked(c *gin.Context) (int64, []int64) {
 	group, _ := strconv.ParseInt(c.Query("group"), 10, 64)
 	var picked []int64
 	for _, x := range strings.Split(c.Query("stores"), ",") {
@@ -342,6 +345,11 @@ func (s *Server) hqFinance(c *gin.Context, sc *app.HQScope) {
 			picked = append(picked, id)
 		}
 	}
+	return group, picked
+}
+
+func (s *Server) hqFinance(c *gin.Context, sc *app.HQScope) {
+	group, picked := hqStoresPicked(c)
 	from, to := c.Query("from"), c.Query("to")
 	out, err := s.App.HQFinanceOf(c, sc, group, picked, from, to)
 	if err != nil || !wantsXLSX(c) {
@@ -376,6 +384,106 @@ func (s *Server) hqFinance(c *gin.Context, sc *app.HQScope) {
 	}
 	sendXLSX(c, fmt.Sprintf("hq_finance_%s_%s", from, to), xlsx.Sheet{Name: w("按店对比", "By store"), Rows: rows},
 		xlsx.Sheet{Name: w("按付款方式", "By payment"), Rows: pay})
+}
+
+// hqSales is the sales report (docs/CHAIN_DESIGN.md §12.2), or its Excel:
+// by store, by good (each store's part in a column), by channel and by hour,
+// the same figures as the page.
+func (s *Server) hqSales(c *gin.Context, sc *app.HQScope) {
+	group, picked := hqStoresPicked(c)
+	from, to := c.Query("from"), c.Query("to")
+	out, err := s.App.HQSalesOf(c, sc, group, picked, from, to, c.Query("channel"))
+	if err != nil || !wantsXLSX(c) {
+		reply(c, out, err)
+		return
+	}
+	w := words(c)
+	m := func(v int64) float64 { return float64(v) / 100 }
+	avg := func(total int64, n int) any {
+		if n == 0 {
+			return ""
+		}
+		return m(pricing.MulDivRound(total, 1, int64(n)))
+	}
+	head := []any{w("门店", "Store"), w("币种", "Currency"), w("营业额", "Takings"), w("单数", "Orders"), w("客单价", "Average"),
+		w("优惠", "Discounts"), w("退款", "Refunds"), w("净收", "Net"), w("平台佣金", "Platform commission"),
+		w("储值收进", "Stored value in"), w("储值用掉", "Stored value spent")}
+	line := func(name, cur string, r app.HQFinRecon) []any {
+		return []any{name, cur, m(r.Total), r.Count, avg(r.Total, r.Count), m(r.Discounts), m(r.Refunds), m(r.Net), m(r.Commission),
+			m(r.StoredIn), m(r.StoredSpent)}
+	}
+	stores := [][]any{head}
+	names := map[int64]string{}
+	for _, st := range out.Stores {
+		names[st.BranchID] = st.Name
+		stores = append(stores, line(st.Name, st.Currency, st.Recon))
+	}
+	for _, sum := range out.Sums {
+		stores = append(stores, line(fmt.Sprintf(w("%d 家店合计", "%d stores together"), sum.Stores), sum.Currency, sum.Recon))
+	}
+	// a column of each store: its portions, then what they brought in
+	cols := []any{}
+	for _, st := range out.Stores {
+		cols = append(cols, st.Name+w(" 份数", " portions"), st.Name+w(" 销售额", " sales"))
+	}
+	goods := [][]any{append([]any{w("商品", "Good"), w("编号", "Code"), w("来源", "From"), w("币种", "Currency"), w("份数", "Portions"),
+		w("销售额（不含税）", "Sales (before tax)")}, cols...)}
+	for _, it := range out.Items {
+		from := w("总部", "Head office")
+		if it.HQItemID == 0 {
+			from = names[it.BranchID] + w(" 本地", " own")
+		}
+		row := []any{it.Name, it.Code, from, it.Currency, it.Qty, m(it.Amount)}
+		for _, st := range out.Stores {
+			var q, a int64
+			for _, x := range it.Stores {
+				if x.BranchID == st.BranchID {
+					q, a = int64(x.Qty), x.Amount
+				}
+			}
+			if q == 0 && a == 0 {
+				row = append(row, "", "")
+				continue
+			}
+			row = append(row, q, m(a))
+		}
+		goods = append(goods, row)
+	}
+	chName := map[string]string{"dine_in": w("堂食", "Dine-in"), "delivery": w("外卖（自己配送）", "Delivery (own riders)"),
+		"pickup": w("自取", "Pickup"), "platform": w("外卖平台", "Delivery platforms"), "staff": w("代客下单", "Taken by staff"),
+		"service": w("服务订单", "Service orders"), "parcel": w("集运", "Parcels")}
+	cells := func(list []app.HQSalesCell) []any {
+		row := []any{}
+		for _, st := range out.Stores {
+			var n int
+			var a int64
+			for _, x := range list {
+				if x.BranchID == st.BranchID {
+					n, a = x.Count, x.Amount
+				}
+			}
+			row = append(row, n, m(a))
+		}
+		return row
+	}
+	cols = []any{}
+	for _, st := range out.Stores {
+		cols = append(cols, st.Name+w(" 单数", " orders"), st.Name+w(" 营业额", " takings"))
+	}
+	chans := [][]any{append([]any{w("渠道", "Channel"), w("币种", "Currency"), w("单数", "Orders"), w("营业额", "Takings")}, cols...)}
+	for _, x := range out.Channels {
+		chans = append(chans, append([]any{chName[x.Channel], x.Currency, x.Count, m(x.Amount)}, cells(x.Stores)...))
+	}
+	hours := [][]any{append([]any{w("钟点", "Hour"), w("币种", "Currency"), w("单数", "Orders"), w("营业额", "Takings")}, cols...)}
+	for _, x := range out.Hours {
+		hours = append(hours, append([]any{fmt.Sprintf("%02d:00", x.Hour), x.Currency, x.Count, m(x.Amount)}, cells(x.Stores)...))
+	}
+	name := fmt.Sprintf("hq_sales_%s_%s", from, to)
+	if out.Channel != "" {
+		name += "_" + out.Channel
+	}
+	sendXLSX(c, name, xlsx.Sheet{Name: w("按店对比", "By store"), Rows: stores}, xlsx.Sheet{Name: w("按商品", "By good"), Rows: goods},
+		xlsx.Sheet{Name: w("按渠道", "By channel"), Rows: chans}, xlsx.Sheet{Name: w("按时段", "By hour"), Rows: hours})
 }
 
 // ---- the head office's goods and handing them down (docs/CHAIN_DESIGN.md §7) ----

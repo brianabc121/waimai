@@ -162,6 +162,19 @@ func TestHQRoutes(t *testing.T) {
 	}
 	work.want(403, "WORK_SESSION", "GET", base+"/finance", nil)
 
+	// the sales report (§12.2): the same stores, by good, by channel, by hour, and its Excel
+	sales := owner.want(200, "", "GET", fmt.Sprintf("%s/sales?from=%s&to=%s&channel=pickup", base, today, today), nil)
+	if len(sales["stores"].([]any)) != 2 || len(sales["sums"].([]any)) != 1 || sales["channel"] != "pickup" || sales["items"] == nil ||
+		sales["hours"] == nil || sales["channels"] == nil {
+		t.Fatalf("sales: %v", sales)
+	}
+	owner.want(422, "VALIDATION", "GET", fmt.Sprintf("%s/sales?from=%s&to=%s&channel=drone", base, today, today), nil)
+	if code, h, body := owner.raw(fmt.Sprintf("%s/sales?from=%s&to=%s&format=xlsx", base, today, today)); code != 200 ||
+		!strings.Contains(h.Get("Content-Type"), "spreadsheet") || len(body) < 100 {
+		t.Fatalf("sales export: %d %s", code, h.Get("Content-Type"))
+	}
+	work.want(403, "WORK_SESSION", "GET", base+"/sales", nil)
+
 	// the head office's goods (§7): a category, a good, a plan, the preview,
 	// the hand-down; the store sets its own price within the range; the
 	// area manager may not; the platform looks
