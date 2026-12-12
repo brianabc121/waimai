@@ -1,0 +1,200 @@
+// Chain stores, fifth batch, lower ① (docs/CHAIN_DESIGN.md §13, §24.20; rule
+// LS14), in a real browser. A merchant of its own with two stores in the
+// Philippines. The head office's 设置 → 下发设置 shows what each store has
+// now; the boss locks the tax at 12% included, the packaging fee at ₱15 and
+// payment to cash only, suggests a 5% service charge, saves (nothing at the
+// stores yet), previews and hands it down. At BGC 店 the settings page shows
+// 总部锁定 on the tax and the packaging fee with their boxes greyed, the pay
+// card locked, and the service charge changed to 8% there shows what the head
+// office suggests. Back at the head office the next preview keeps BGC 店's 8%
+// unless the boss ticks putting it back; handed down that way, BGC 店 has 5%
+// again. The records, and a phone.
+// Usage: BASE_URL=http://localhost:8080 node e2e/chain_settings.cjs   (needs seed data)
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+;(async () => {
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+async function open(viewport) {
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  const page = await ctx.newPage()
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept())
+  return page
+}
+const api = (page, method, path, body) => page.evaluate(async ([method, path, body]) => {
+  const r = await fetch('/api/v1' + path, { method, headers: { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json',
+    'Idempotency-Key': 'lsg-' + Date.now() + '-' + Math.random() }, body: body ? JSON.stringify(body) : undefined })
+  return { status: r.status, body: await r.json().catch(() => null) }
+}, [method, path, body])
+const tid = (s) => `[data-testid="${s}"]`
+const step = (s) => console.log('✓ ' + s)
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true })
+const ok = (cond, what) => { if (!cond) throw new Error(what) }
+const must = (r, what) => { ok(r.status < 300, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body }
+const text = async (page, sel) => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ').trim()
+const tag = String(Date.now()).slice(-6)
+const OWNER = `e2elsg${tag}`
+const CHAIN = `E2E 设置下发 ${tag}`
+
+// ---- the platform makes a merchant with two stores ----
+const admin = await open({ width: 1280, height: 800 })
+await admin.goto(BASE + '/admin/login')
+// sign-ins are rate limited: the scripts before this one may have used them up
+async function patient(page, call, what) {
+  for (let i = 0; ; i++) {
+    const r = await call()
+    if (r.status !== 429 || i >= 6) return must(r, what)
+    await page.waitForTimeout(10000)
+  }
+}
+const first = await patient(admin, () => api(admin, 'POST', '/admin/auth/login', { username: 'admin', password: 'demo1234' }), 'the platform sign-in')
+await patient(admin, () => api(admin, 'POST', '/auth/login/code', { ticket: first.ticket, code: first.dev_code }), 'the second step')
+const m = must(await api(admin, 'POST', '/admin/merchants', { merchant_name: CHAIN, branch_name: '总店', slug: `e2elsg-${tag}`,
+  timezone: 'Asia/Manila', currency: 'PHP', owner: { username: OWNER, password: 'demo1234', display_name: '林老板' } }), 'the merchant')
+const mainID = m.branch_id
+const bgcID = must(await api(admin, 'POST', `/admin/merchants/${m.merchant_id}/branches`, { name: 'BGC 店', slug: `e2elsg-bgc-${tag}`,
+  timezone: 'Asia/Manila', currency: 'PHP' }), 'BGC 店').id
+await admin.close()
+async function signIn(user, viewport = { width: 1440, height: 900 }) {
+  const page = await open(viewport)
+  await page.goto(BASE + '/login')
+  for (let i = 0; ; i++) {
+    await page.fill('input[autocomplete=username]', user)
+    await page.fill('input[type=password]', 'demo1234')
+    const res = page.waitForResponse(r => r.url().includes('/auth/login') && r.request().method() === 'POST')
+    await page.click('button.primary')
+    if ((await res).status() !== 429 || i >= 6) break
+    await page.waitForTimeout(10000)
+  }
+  await page.waitForURL(u => !u.pathname.endsWith('/login'))
+  return page
+}
+
+const boss = await signIn(OWNER)
+await boss.waitForURL('**/login/pick**')
+// the two stores start different: 总店 no tax, BGC 店 10% on top
+for (const [id, name, tax, incl] of [[mainID, '总店', 0, true], [bgcID, 'BGC 店', 1000, false]]) {
+  must(await api(boss, 'PUT', `/merchant/branches/${id}/settings`, { name, accept_timeout_minutes: 10, delivery_enabled: true, pickup_enabled: true,
+    open_time: '00:00', close_time: '00:00', tax_rate_bp: tax, tax_inclusive: incl, prep_minutes: 30 }), `${name} settings`)
+}
+
+// ---- 设置 → 下发设置: what the stores have now ----
+await boss.goto(BASE + '/login/pick')
+await boss.click(tid('pick-hq'))
+await boss.locator(tid('hq-home')).waitFor()
+await boss.click(tid('hq-nav-settings'))
+await boss.locator(tid('hq-settings')).waitFor()
+ok(await boss.locator(tid('hq-st-row')).count() === 11, 'eleven settings')
+const rowOf = (k) => boss.locator(`${tid('hq-st-row')}[data-key="${k}"]`)
+const now = await text(boss, `${tid('hq-st-row')}[data-key="tax"] ${tid('hq-st-now')}`)
+ok(/0%（含税）/.test(now) && /10%（另加）/.test(now), `each store's tax now: ${now}`)
+ok(await boss.locator(`${tid('hq-st-records')} .ox-empty`).count() === 1, 'nothing handed down yet')
+await shot(boss, 'lsg01-page')
+step('下发设置: 11 项, 各店现在 (税率 0% 含税 · 1 家, 10% 另加 · 1 家), 还没下发过')
+
+// ---- the template: tax, packaging and payment locked, the service charge suggested ----
+await rowOf('tax').locator('[data-mode="lock"]').click()
+await rowOf('tax').locator('[data-f="pct"]').fill('12')
+await rowOf('tax').locator('[data-f="inclusive"]').check()
+await rowOf('packaging').locator('[data-mode="lock"]').click()
+await rowOf('packaging').locator('[data-f="amount"]').fill('15')
+await rowOf('service').locator('[data-mode="suggest"]').click()
+await rowOf('service').locator('[data-f="pct"]').fill('5')
+await rowOf('pay').locator('[data-mode="lock"]').click()
+await rowOf('pay').locator('[data-f="cash"]').check()
+await rowOf('pay').locator('[data-f="card"]').uncheck()
+ok(await rowOf('hours').locator('[data-mode="lock"]').count() === 0, 'opening hours cannot be locked')
+await boss.click(tid('hq-st-save'))
+await boss.locator(tid('hq-st-notice')).waitFor()
+await boss.locator(tid('hq-st-unpublished')).waitFor()
+const bgcNow = must(await api(boss, 'GET', `/merchant/branches/${bgcID}/hq-settings`), 'BGC 店 hq settings')
+ok(Object.keys(bgcNow.locks).length === 0, `saving changes no store: ${JSON.stringify(bgcNow)}`)
+step('锁定 税率 12% 含税、包装费 ₱15、付款只收现金, 建议 服务费 5%; 营业时间只能建议; 保存后门店还没变 (改了还没下发)')
+
+// ---- the preview and the hand-down ----
+await boss.click(tid('hq-st-preview'))
+await boss.locator(tid('hq-st-drawer')).waitFor()
+const line = (store, k) => boss.locator(`${tid('hq-st-store')}[data-store="${store}"] ${tid('hq-st-line')}[data-key="${k}"]`)
+ok(await line(bgcID, 'tax').getAttribute('data-action') === 'set', 'BGC 店 tax changes')
+ok(/10%（另加）/.test(await line(bgcID, 'tax').innerText()) && /12%（含税）/.test(await line(bgcID, 'tax').innerText()), 'BGC 店 tax before and after')
+ok(await line(mainID, 'pay').getAttribute('data-action') === 'set', '总店 payment changes')
+ok(/2 家门店改 8 项/.test(await text(boss, tid('hq-st-sum'))), `the sum: ${await text(boss, tid('hq-st-sum'))}`)
+await shot(boss, 'lsg02-preview')
+await boss.click(tid('hq-st-publish'))
+await boss.locator(`${tid('hq-st-notice')}:has-text("已下发")`).waitFor()
+await boss.locator(tid('hq-st-record')).first().waitFor()
+ok(await boss.locator(tid('hq-st-unpublished')).count() === 0, 'nothing left to hand down')
+step('预览: BGC 店 税率 10% 另加 → 12% 含税; 2 家门店改 8 项; 下发, 记录一条')
+
+// ---- at BGC 店: the locks greyed, the pay card locked, a suggestion changed ----
+await boss.goto(BASE + '/login/pick')
+await boss.click(`${tid('pick-row')}[data-branch="${bgcID}"]`)
+await boss.waitForURL(u => u.pathname.startsWith('/merchant'))
+await boss.goto(BASE + '/merchant/settings')
+await boss.locator('[data-hq="tax"]').waitFor()
+ok(/总部锁定/.test(await text(boss, '[data-hq="tax"]')) && /总部锁定/.test(await text(boss, '[data-hq="packaging"]')), 'tax and packaging locked')
+ok(await boss.locator('input[name="tax"]').isDisabled() && await boss.locator('input[name="packaging"]').isDisabled(), 'their boxes greyed')
+ok(await boss.locator('input[name="tax"]').inputValue() === '12' && await boss.locator('input[name="packaging"]').inputValue() === '15', '12% and ₱15 written in')
+ok(await boss.locator('input[name="service"]').inputValue() === '5' && !(await boss.locator('input[name="service"]').isDisabled()), 'the suggested 5% may change')
+await boss.locator(`${tid('pay-settings')} [data-hq="pay"]`).waitFor()
+ok(await boss.locator(tid('pay-set-card')).isDisabled() && !(await boss.locator(tid('pay-set-card')).isChecked()), 'the card box locked off')
+await boss.fill('input[name="service"]', '8')
+await boss.click(tid('settings-save'))
+await boss.locator('.banner.ok').first().waitFor()
+await boss.locator('[data-hq="service"]').waitFor()
+ok(/总部建议 5%/.test(await text(boss, '[data-hq="service"]')), `the head office's suggestion shown: ${await text(boss, '[data-hq="service"]')}`)
+// the API turns a locked value away too
+const s = must(await api(boss, 'GET', `/merchant/branches/${bgcID}/menu`), 'BGC 店').branch
+const tried = await api(boss, 'PUT', `/merchant/branches/${bgcID}/settings`, { name: s.name, accept_timeout_minutes: 10, delivery_enabled: true,
+  pickup_enabled: true, open_time: '00:00', close_time: '00:00', tax_rate_bp: 0, tax_inclusive: true, packaging_fee: 1500, service_charge_bp: 800, prep_minutes: 30 })
+ok(tried.status === 409 && tried.body?.error?.code === 'HQ_SETTING', `a locked tax refused: ${JSON.stringify(tried)}`)
+await shot(boss, 'lsg03-store')
+step('BGC 店 设置: 税率、包装费 “总部锁定” 灰着 (12%、₱15), 付款方式卡锁定不收刷卡; 服务费改 8% 能保存, 旁边显示“总部建议 5%”; 接口改税率报 HQ_SETTING')
+
+// ---- the next preview keeps the store's 8% unless put back ----
+await boss.goto(BASE + '/login/pick')
+await boss.click(tid('pick-hq'))
+await boss.locator(tid('hq-home')).waitFor()
+await boss.goto(BASE + '/hq/settings')
+await boss.locator(tid('hq-settings')).waitFor()
+await rowOf('accept').locator('[data-mode="suggest"]').click()
+await rowOf('accept').locator('[data-f="minutes"]').fill('8')
+await boss.click(tid('hq-st-save'))
+await boss.locator(tid('hq-st-unpublished')).waitFor()
+await boss.click(tid('hq-st-preview'))
+await boss.locator(tid('hq-st-drawer')).waitFor()
+ok(await line(bgcID, 'service').getAttribute('data-action') === 'kept', 'BGC 店 service kept')
+ok(/保留 1 项/.test(await text(boss, tid('hq-st-sum'))), `one kept: ${await text(boss, tid('hq-st-sum'))}`)
+await shot(boss, 'lsg04-kept')
+await boss.check(tid('hq-st-override'))
+await boss.locator(`${tid('hq-st-store')}[data-store="${bgcID}"] ${tid('hq-st-line')}[data-key="service"][data-action="set"]`).waitFor()
+await boss.click(tid('hq-st-publish'))
+await boss.locator(`${tid('hq-st-notice')}:has-text("已下发")`).waitFor()
+await boss.locator(tid('hq-st-record')).nth(1).waitFor()
+ok(/改回门店改过的/.test(await text(boss, tid('hq-st-record'))), 'the latest record put the stores\' own back')
+const after = must(await api(boss, 'GET', `/merchant/branches/${bgcID}/menu`), 'BGC 店 after').branch
+ok(after.service_charge_bp === 500 && after.accept_timeout_minutes === 8, `BGC 店 has 5% and 8 minutes: ${after.service_charge_bp} ${after.accept_timeout_minutes}`)
+await boss.click(tid('hq-st-view'))
+await boss.locator(`${tid('hq-st-drawer')} ${tid('hq-st-line')}`).first().waitFor()
+await shot(boss, 'lsg05-record')
+step('再下发: 接单超时建议 8 分钟; BGC 店 改过的服务费 8% 默认保留, 勾“门店改过的建议值也改回总部的”后改回 5%; 记录标“改回门店改过的”')
+
+// ---- on a phone ----
+const phone = await signIn(OWNER, { width: 390, height: 844 })
+await phone.goto(BASE + '/login/pick')
+await phone.click(tid('pick-hq'))
+await phone.locator(tid('hq-home')).waitFor()
+await phone.goto(BASE + '/hq/settings')
+await phone.locator(`${tid('hq-st-row')}[data-key="tax"]`).waitFor()
+await shot(phone, 'lsg06-phone')
+step('手机上也能看')
+
+if (errors.length) throw new Error(errors.join('\n'))
+await browser.close()
+console.log('chain settings e2e ok')
+})().catch(e => { console.error(e); process.exit(1) })

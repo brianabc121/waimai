@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // The store's payment methods and discount reasons (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.1).
 import { onMounted, reactive, ref } from 'vue'
-import { get, put } from '../../api'
+import { ApiError, get, put } from '../../api'
 import { t } from '../../i18n'
 import { channelName } from '../../checkout'
 import type { PayOptions } from '../../types'
+import type { StoreHQSettings } from '../../hqSettings'
+import '../../hqSettings'
 
 const props = defineProps<{ branchId: number }>()
 const opts = ref<PayOptions | null>(null)
@@ -16,6 +18,9 @@ function load(o: PayOptions) {
   Object.assign(f, { cash: o.cash, card: o.card, off: [...o.off], reasons: (o.reasons ?? []).join('\n') })
 }
 onMounted(async () => { try { load(await get<PayOptions>(`/merchant/branches/${props.branchId}/pay-options`)) } catch (e) { error.value = (e as Error).message } })
+// the head office may lock the payment methods (docs/CHAIN_DESIGN.md §13); the reasons stay the store's
+const locked = ref(false)
+onMounted(() => { void get<StoreHQSettings>(`/merchant/branches/${props.branchId}/hq-settings`).then(x => { locked.value = !!x.locks.pay }).catch(() => null) })
 function toggle(id: number) { f.off = f.off.includes(id) ? f.off.filter(x => x !== id) : [...f.off, id] }
 async function save() {
   error.value = ''; saved.value = false
@@ -23,15 +28,16 @@ async function save() {
   try {
     load(await put<PayOptions>(`/merchant/branches/${props.branchId}/pay-settings`, { cash: f.cash, card: f.card, off: f.off, reasons }))
     saved.value = true
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = e instanceof ApiError && e.code === 'HQ_SETTING' ? t('ls.e.HQ_SETTING') : (e as Error).message }
 }
 </script>
 
 <template>
   <form class="card stack" data-testid="pay-settings" @submit.prevent="save">
-    <h2>{{ t('ck.set_title') }}</h2>
+    <h2>{{ t('ck.set_title') }} <span v-if="locked" class="hq-mark lock" data-hq="pay" :title="t('ls.st.locked_hint')">{{ t('ls.st.locked') }}</span></h2>
     <p class="muted small" style="margin:0">{{ t('ck.pay_set_hint') }}</p>
     <template v-if="opts">
+      <fieldset :disabled="locked" class="pay-fs">
       <div class="row wrap" style="gap:16px" data-guide="pay-basic">
         <label class="check"><input v-model="f.cash" type="checkbox" data-testid="pay-set-cash" />{{ t('ck.set_cash') }}</label>
         <label class="check"><input v-model="f.card" type="checkbox" data-testid="pay-set-card" />{{ t('ck.set_card') }}</label>
@@ -41,6 +47,7 @@ async function save() {
         <label v-for="c in opts.all" :key="c.id" class="check" data-testid="pay-set-channel">
           <input type="checkbox" :checked="!f.off.includes(c.id)" @change="toggle(c.id)" />{{ channelName(c) }}</label>
       </div>
+      </fieldset>
       <label class="field"><span>{{ t('ck.set_reasons') }}</span>
         <textarea v-model="f.reasons" rows="4" :placeholder="t('ck.set_reasons_hint')" data-testid="pay-set-reasons"></textarea></label>
     </template>
@@ -51,3 +58,9 @@ async function save() {
     </div>
   </form>
 </template>
+
+<style scoped>
+.pay-fs { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.hq-mark { display: inline-block; margin-inline-start: 6px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 500; vertical-align: middle; }
+.hq-mark.lock { background: #8b1e1e; color: #fff; }
+</style>

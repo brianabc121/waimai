@@ -363,6 +363,10 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 		if err := syncHQPromos(ctx, tx, s.MerchantID); err != nil {
 			return err
 		}
+		// and the settings it last handed down, over those copied (§13)
+		if err := hqSettingsForNewStore(ctx, tx, s.MerchantID, bid, s.UserID); err != nil {
+			return err
+		}
 		people := in.People
 		if in.Manager != nil {
 			m := *in.Manager
