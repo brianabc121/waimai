@@ -312,13 +312,14 @@ func setLocalOptionPrices(ctx context.Context, tx pgx.Tx, branchID, itemID int64
 	return syncItemTemplates(ctx, tx, itemID)
 }
 
-// CheckHQPrices checks rules LS1 and LS9 of docs/PRICING_CHECK.md §2.2h over
+// CheckHQPrices checks rules LS1, LS9 and LS13 of docs/PRICING_CHECK.md §2.2h over
 // every store's copies of head office goods: each sells at its own price or
 // the plan price, its own price is one the head office allows, and the plan
 // price is what the last hand-down worked out from the head office's price
 // and the store's plan (pricing.PlanPrice); every choice of a head office
-// template on them likewise (checkHQOptions). It only reads and returns one
-// line per broken copy or choice.
+// template on them likewise (checkHQOptions), and every outlet's brand menu
+// row the head office handed down (checkBrandMenus). It only reads and
+// returns one line per broken copy, choice or row.
 func (a *App) CheckHQPrices(ctx context.Context) ([]string, error) {
 	bad := []string{}
 	err := rowsEach(ctx, a.DB, `SELECT i.id, i.branch_id, i.name, i.price, i.plan_price, i.local_price, i.price_rule, i.range_bp::bigint,
@@ -361,5 +362,10 @@ func (a *App) CheckHQPrices(ctx context.Context) ([]string, error) {
 		return bad, err
 	}
 	more, err := a.checkHQOptions(ctx)
+	bad = append(bad, more...)
+	if err != nil {
+		return bad, err
+	}
+	more, err = a.checkBrandMenus(ctx)
 	return append(bad, more...), err
 }

@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -22,6 +24,8 @@ type BrandCategory struct {
 	Name   string `json:"name"`
 	NameEn string `json:"name_en"`
 	Sort   int    `json:"sort"`
+	// HQ: an outlet's category the head office handed down (locked)
+	HQ bool `json:"hq,omitempty"`
 }
 
 // BrandItem is a dish on a brand's own menu; empty name, picture and a nil
@@ -35,6 +39,10 @@ type BrandItem struct {
 	Price      *int64 `json:"price"`
 	Published  bool   `json:"published"`
 	Sort       int    `json:"sort"`
+	// HQ: a row the head office handed down (locked); HQPrice the head
+	// office's brand price its price was worked out from (LS13)
+	HQ      bool   `json:"hq,omitempty"`
+	HQPrice *int64 `json:"hq_price,omitempty"`
 }
 
 // BrandMenu is a brand's own menu as the back office edits it.
@@ -43,6 +51,11 @@ type BrandMenu struct {
 	OwnMenu    bool            `json:"own_menu"`
 	Categories []BrandCategory `json:"categories"`
 	Items      []BrandItem     `json:"items"`
+	// HQ: the head office writes this outlet's menu (§8.2); OutletLocal: the
+	// store may add its own goods to it; PublishedAt: when it last handed it down
+	HQ          bool       `json:"hq"`
+	OutletLocal bool       `json:"outlet_local"`
+	PublishedAt *time.Time `json:"published_at"`
 }
 
 func loadBrandMenu(ctx context.Context, q Querier, brandID int64) (*BrandMenu, error) {
@@ -53,13 +66,13 @@ func loadBrandMenu(ctx context.Context, q Querier, brandID int64) (*BrandMenu, e
 		}
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT id, name, name_en, sort FROM brand_categories WHERE brand_id=$1 ORDER BY sort, id`, brandID)
+	rows, err := q.Query(ctx, `SELECT id, name, name_en, sort, hq_category_id IS NOT NULL FROM brand_categories WHERE brand_id=$1 ORDER BY sort, id`, brandID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var c BrandCategory
-		if err := rows.Scan(&c.ID, &c.Name, &c.NameEn, &c.Sort); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.NameEn, &c.Sort, &c.HQ); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -69,7 +82,8 @@ func loadBrandMenu(ctx context.Context, q Querier, brandID int64) (*BrandMenu, e
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = q.Query(ctx, `SELECT bi.item_id, bi.category_id, bi.name, bi.name_en, bi.image_url, bi.price, bi.published, bi.sort
+	rows, err = q.Query(ctx, `SELECT bi.item_id, bi.category_id, bi.name, bi.name_en, bi.image_url, bi.price, bi.published, bi.sort,
+			bi.hq, bi.hq_price
 		FROM brand_items bi JOIN menu_items i ON i.id = bi.item_id
 		WHERE bi.brand_id=$1 AND NOT i.archived ORDER BY bi.sort, bi.item_id`, brandID)
 	if err != nil {
@@ -78,7 +92,8 @@ func loadBrandMenu(ctx context.Context, q Querier, brandID int64) (*BrandMenu, e
 	defer rows.Close()
 	for rows.Next() {
 		var it BrandItem
-		if err := rows.Scan(&it.ItemID, &it.CategoryID, &it.Name, &it.NameEn, &it.ImageURL, &it.Price, &it.Published, &it.Sort); err != nil {
+		if err := rows.Scan(&it.ItemID, &it.CategoryID, &it.Name, &it.NameEn, &it.ImageURL, &it.Price, &it.Published, &it.Sort,
+			&it.HQ, &it.HQPrice); err != nil {
 			return nil, err
 		}
 		m.Items = append(m.Items, it)
@@ -91,7 +106,19 @@ func (a *App) GetBrandMenu(ctx context.Context, branchID, brandID int64) (*Brand
 	if _, err := loadBrand(ctx, a.DB, branchID, brandID); err != nil {
 		return nil, err
 	}
-	return loadBrandMenu(ctx, a.DB, brandID)
+	return backOfficeBrandMenu(ctx, a.DB, brandID)
+}
+
+// backOfficeBrandMenu is loadBrandMenu with what the head office says of it.
+func backOfficeBrandMenu(ctx context.Context, q Querier, brandID int64) (*BrandMenu, error) {
+	m, err := loadBrandMenu(ctx, q, brandID)
+	if err != nil {
+		return nil, err
+	}
+	if m.HQ, m.OutletLocal, m.PublishedAt, err = outletMenuHQ(ctx, q, brandID); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
 // BrandMenuInput replaces a brand's own menu. Categories are matched to
@@ -169,6 +196,11 @@ func (a *App) SaveBrandMenu(ctx context.Context, branchID, brandID int64, actor 
 		if n != len(ids) {
 			return Err(http.StatusUnprocessableEntity, "ITEM_UNKNOWN", "a dish is not on the store's menu")
 		}
+		if hq, local, _, err := outletMenuHQ(ctx, tx, brandID); err != nil {
+			return err
+		} else if hq {
+			return saveOutletOwnRows(ctx, tx, branchID, brandID, actor, in, local)
+		}
 		if in.OwnMenu && len(ids) == 0 {
 			return Err(http.StatusUnprocessableEntity, "BRAND_MENU_EMPTY", "pick at least one dish")
 		}
@@ -213,7 +245,103 @@ func (a *App) SaveBrandMenu(ctx context.Context, branchID, brandID int64, actor 
 	if err != nil {
 		return nil, wrap("save brand menu", err)
 	}
-	return loadBrandMenu(ctx, a.DB, brandID)
+	return backOfficeBrandMenu(ctx, a.DB, brandID)
+}
+
+// saveOutletOwnRows saves the store's part of an outlet's menu the head
+// office writes (§8.2, §24.12): the head office's categories and rows stay
+// as they are (whatever the page sends for them); the store's own goods
+// (never a head office good) and categories are written anew after them, as
+// long as the head office lets the outlets add their own.
+func saveOutletOwnRows(ctx context.Context, tx pgx.Tx, branchID, brandID int64, actor Actor, in BrandMenuInput, local bool) error {
+	hqRows := map[int64]bool{}
+	hqCats := map[string]int64{}
+	if err := rowsEach(ctx, tx, `SELECT item_id FROM brand_items WHERE brand_id=$1 AND hq`, []any{brandID}, func(r pgx.Rows) error {
+		var id int64
+		if err := r.Scan(&id); err != nil {
+			return err
+		}
+		hqRows[id] = true
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := rowsEach(ctx, tx, `SELECT id FROM brand_categories WHERE brand_id=$1 AND hq_category_id IS NOT NULL`, []any{brandID},
+		func(r pgx.Rows) error {
+			var id int64
+			if err := r.Scan(&id); err != nil {
+				return err
+			}
+			hqCats[fmt.Sprintf("c%d", id)] = id
+			return nil
+		}); err != nil {
+		return err
+	}
+	own := in.Items[:0:0]
+	for _, it := range in.Items {
+		if !hqRows[it.ItemID] {
+			own = append(own, it)
+		}
+	}
+	ids := make([]int64, 0, len(own))
+	for _, it := range own {
+		ids = append(ids, it.ItemID)
+	}
+	var hqGoods int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM menu_items WHERE branch_id=$1 AND id = ANY($2) AND hq_item_id IS NOT NULL`,
+		branchID, ids).Scan(&hqGoods); err != nil {
+		return err
+	}
+	if hqGoods > 0 {
+		return Err(http.StatusConflict, "HQ_BRAND_MENU", "the head office puts its goods on this brand's menu")
+	}
+	ownCats := in.Categories[:0:0]
+	for _, c := range in.Categories {
+		if _, ok := hqCats[c.Key]; !ok {
+			ownCats = append(ownCats, c)
+		}
+	}
+	if !local && (len(own) > 0 || len(ownCats) > 0) {
+		return Err(http.StatusConflict, "HQ_BRAND_MENU", "the head office lets this brand's outlets sell only its menu")
+	}
+	catsBefore, err := brandCategoryNames(ctx, tx, brandID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM brand_items WHERE brand_id=$1 AND NOT hq`, brandID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM brand_categories WHERE brand_id=$1 AND hq_category_id IS NULL`, brandID); err != nil {
+		return err
+	}
+	catID := map[string]int64{}
+	for k, id := range hqCats {
+		catID[k] = id
+	}
+	for i, c := range ownCats {
+		var id int64
+		if err := tx.QueryRow(ctx, `INSERT INTO brand_categories (brand_id, name, name_en, sort) VALUES ($1,$2,$3,$4) RETURNING id`,
+			brandID, c.Name, c.NameEn, len(hqCats)+1+i).Scan(&id); err != nil {
+			return err
+		}
+		catID[c.Key] = id
+	}
+	for i, it := range own {
+		var cat *int64
+		if id, ok := catID[it.CategoryKey]; ok {
+			cat = &id
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO brand_items (brand_id, item_id, category_id, name, name_en, image_url, price, published, sort)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, brandID, it.ItemID, cat, it.Name, it.NameEn, it.ImageURL, it.Price, it.Published,
+			len(hqRows)+1+i); err != nil {
+			return err
+		}
+	}
+	if err := carryBrandTranslations(ctx, tx, brandID, catsBefore); err != nil {
+		return err
+	}
+	return audit(ctx, tx, branchID, 0, actor, "brand.menu", map[string]any{"brand_id": brandID, "hq": true,
+		"categories": len(ownCats), "items": len(own)})
 }
 
 // brandItems is the store's dishes as the brand sells them: all of them as

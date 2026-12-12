@@ -723,6 +723,8 @@ var imageRefs = [][2]string{
 	{"chain_brands", "logo_url"}, // the head office's brand, copied to every outlet
 	{"chain_brands", "cover_url"},
 	{"brand_items", "image_url"},
+	{"hq_brand_items", "image_url"}, // a head office brand menu's draft
+	{"chain_brands", "menu_live"},   // the brand menu as handed down, for outlets opened later
 	{"channel_templates", "published"},
 	{"channel_templates", "draft"},
 	{"pay_channels", "icon_url"},

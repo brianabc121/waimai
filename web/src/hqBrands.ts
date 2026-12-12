@@ -36,7 +36,7 @@ extend({
   'ls.bd.what_brand': ['品牌（总部管）', 'Brand (head office)'],
   'ls.bd.what_brand_1': ['名字、品牌代码（代客单号 {code}000112）、颜色、简介', 'Name, code (staff order numbers {code}000112), colour, introduction'],
   'ls.bd.what_brand_2': ['会员和会员号：在哪家分店登记都是同一个号', 'Members and their numbers: the same number at every outlet'],
-  'ls.bd.what_brand_3': ['品牌菜单、品牌页、商城里的那张卡（下一步）', 'The brand menu, brand page and mall card (next step)'],
+  'ls.bd.what_brand_3': ['品牌商品目录（总部可以统一定、下发到各分店）；品牌页、商城里的那张卡（下一步）', 'The brand catalog (the head office may set it for every outlet); the brand page and mall card (next step)'],
   'ls.bd.what_outlet': ['分店（每家店）', 'Outlet (each store)'],
   'ls.bd.what_outlet_1': ['店铺号网址、桌上的二维码、专属页面', 'Its page, the QR codes on its tables, its own pages'],
   'ls.bd.what_outlet_2': ['营业时间（默认跟门店）、暂停营业', 'Hours (the store\'s unless set), pause'],
@@ -120,6 +120,7 @@ export interface ChainOutlet {
 export interface ChainBrand {
   id: number; name: string; name_en: string; code: string; slug: string; color: string; logo_url: string; cover_url: string; intro: string
   status: string; member_brand_id: number | null; members: number; outlets: ChainOutlet[]
+  menu_hq: boolean; menu_published_at: string | null
 }
 export interface HQStoreBrand {
   id: number; name: string; name_en: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean

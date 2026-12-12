@@ -2,21 +2,27 @@
 // A brand's own menu (docs/MULTI_BRAND_DESIGN.md §5): which of the store's
 // dishes the brand sells, in its own categories, under its own names,
 // pictures and prices. Options, toppings, notes, stations and sold-out stay
-// on the store's dish.
+// on the store's dish. An outlet of a head office brand whose catalog the
+// head office sets (docs/CHAIN_DESIGN.md §8.2, §24.12) shows the head
+// office's categories and goods locked; the store may add its own goods after
+// them when the head office lets it.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, put } from '../../api'
-import { money, t, toMajor, toMinor } from '../../i18n'
+import { money, t, toMajor, toMinor, whenText } from '../../i18n'
 import { currentRole, session } from '../../session'
 import { brandById, brandsHere } from '../../brands'
 import type { Category, Item } from '../../types'
 import ImageUpload from '../ImageUpload.vue'
 import LangsButton from '../LangsButton.vue'
 import '../../officeStrings'
+import '../../hqBrandMenu'
+import '../../hqMenu'
 
-interface Menu { own_menu: boolean; categories: { id: number; name: string; name_en: string }[]
-  items: { item_id: number; category_id: number | null; name: string; name_en: string; image_url: string; price: number | null; published: boolean }[] }
-interface Row { on: boolean; cat: string; name: string; name_en: string; image_url: string; price: number | ''; published: boolean }
+interface Menu { own_menu: boolean; hq?: boolean; outlet_local?: boolean; published_at?: string | null
+  categories: { id: number; name: string; name_en: string; hq?: boolean }[]
+  items: { item_id: number; category_id: number | null; name: string; name_en: string; image_url: string; price: number | null; published: boolean; hq?: boolean }[] }
+interface Row { on: boolean; cat: string; name: string; name_en: string; image_url: string; price: number | ''; published: boolean; hq: boolean }
 
 const route = useRoute()
 const id = Number(route.params.id)
@@ -26,7 +32,9 @@ const cur = computed(() => currentRole()?.currency ?? 'PHP')
 const brand = computed(() => brandById(id))
 const lib = ref<Category[]>([])
 const own = ref(false)
-const cats = ref<{ key: string; name: string; name_en: string }[]>([])
+const cats = ref<{ key: string; name: string; name_en: string; hq: boolean }[]>([])
+// the head office sets this outlet's catalog: its rows locked, the store's own goods after them
+const hqMenu = ref(false), localOK = ref(true), hqAt = ref<string | null>(null)
 // the items whose own name here is saved: only those have translations yet
 const named = ref(new Set<number>())
 const rows = reactive<Record<number, Row>>({})
@@ -37,13 +45,14 @@ let nextKey = 1
 const dishes = computed<Item[]>(() => lib.value.flatMap(c => c.items))
 function fill(m: Menu) {
   own.value = m.own_menu
-  cats.value = m.categories.map(c => ({ key: 'c' + c.id, name: c.name, name_en: c.name_en }))
+  hqMenu.value = !!m.hq; localOK.value = m.outlet_local ?? true; hqAt.value = m.published_at ?? null
+  cats.value = m.categories.map(c => ({ key: 'c' + c.id, name: c.name, name_en: c.name_en, hq: !!c.hq }))
   named.value = new Set(m.items.filter(i => i.name).map(i => i.item_id))
   const picked = new Map(m.items.map(i => [i.item_id, i]))
   for (const d of dishes.value) {
     const p = picked.get(d.id)
     rows[d.id] = { on: !!p, cat: p?.category_id ? 'c' + p.category_id : '', name: p?.name ?? '', name_en: p?.name_en ?? '',
-      image_url: p?.image_url ?? '', price: p?.price != null ? toMajor(p.price) : '', published: p?.published ?? true }
+      image_url: p?.image_url ?? '', price: p?.price != null ? toMajor(p.price) : '', published: p?.published ?? true, hq: !!p?.hq }
   }
   // the brand's order first, then the rest of the store's dishes
   order.value = [...m.items.map(i => i.item_id).filter(i => rows[i]), ...dishes.value.map(d => d.id).filter(i => !picked.has(i))]
@@ -57,22 +66,25 @@ async function load() {
 onMounted(load)
 
 const byId = computed(() => new Map(dishes.value.map(d => [d.id, d])))
+// with the head office's catalog: its rows, and the store's own goods when it may add them
+const listed = (d: Item) => !hqMenu.value || rows[d.id]?.hq || !d.hq && localOK.value
 const shown = computed(() => {
   const k = q.value.trim().toLowerCase()
-  return order.value.map(i => byId.value.get(i)!).filter(d => d && (!k || [d.name, d.name_en, d.code, rows[d.id]?.name].some(s => (s ?? '').toLowerCase().includes(k))))
+  return order.value.map(i => byId.value.get(i)!).filter(d => d && listed(d) && (!k || [d.name, d.name_en, d.code, rows[d.id]?.name].some(s => (s ?? '').toLowerCase().includes(k))))
 })
+const locked = (id: number) => !!rows[id]?.hq
 const pickedN = computed(() => order.value.filter(i => rows[i]?.on).length)
-function addCat() { cats.value.push({ key: 'n' + nextKey++, name: '', name_en: '' }) }
+function addCat() { cats.value.push({ key: 'n' + nextKey++, name: '', name_en: '', hq: false }) }
 function dropCat(k: string) {
   cats.value = cats.value.filter(c => c.key !== k)
   for (const r of Object.values(rows)) if (r.cat === k) r.cat = ''
 }
 function moveCat(i: number, d: number) {
   const j = i + d
-  if (j < 0 || j >= cats.value.length) return
+  if (j < 0 || j >= cats.value.length || cats.value[i].hq || cats.value[j].hq) return
   const c = cats.value.splice(i, 1)[0]; cats.value.splice(j, 0, c)
 }
-function pickAll(on: boolean) { for (const d of shown.value) rows[d.id].on = on }
+function pickAll(on: boolean) { for (const d of shown.value) if (!locked(d.id)) rows[d.id].on = on }
 
 // copy another brand's menu, then change it
 const copyFrom = ref(0)
@@ -105,7 +117,11 @@ async function save() {
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="bm-notice">{{ notice }}</div>
 
-    <section class="ox-panel stack">
+    <div v-if="hqMenu" class="banner info stack" data-testid="bm-hq">
+      <span>{{ t('ls.bm.st.hq', { at: hqAt ? whenText(hqAt) : '—' }) }}</span>
+      <span>{{ localOK ? t('ls.bm.st.local') : t('ls.bm.st.local_off') }}</span>
+    </div>
+    <section v-if="!hqMenu" class="ox-panel stack">
       <label class="check"><input v-model="own" type="checkbox" data-testid="bm-own" /><b>{{ t('bm.own') }}</b></label>
       <p class="muted small" style="margin:0">{{ own ? t('bm.own_hint') : t('bm.store_hint') }}</p>
       <div v-if="own" class="row wrap" style="gap:8px">
@@ -119,13 +135,16 @@ async function save() {
 
     <template v-if="own">
       <section class="ox-panel stack">
-        <div class="row between"><b>{{ t('bm.cats') }}</b><button type="button" class="btn small" data-testid="bm-add-cat" @click="addCat">＋ {{ t('bm.add_cat') }}</button></div>
-        <div v-for="(c, i) in cats" :key="c.key" class="row wrap catrow">
-          <input v-model="c.name" :placeholder="t('bm.cat_name')" maxlength="40" data-testid="bm-cat-name" />
+        <div class="row between"><b>{{ t('bm.cats') }}</b><button v-if="!hqMenu || localOK" type="button" class="btn small" data-testid="bm-add-cat" @click="addCat">＋ {{ t('bm.add_cat') }}</button></div>
+        <div v-for="(c, i) in cats" :key="c.key" class="row wrap catrow" :data-hq="c.hq || undefined">
+          <span v-if="c.hq" class="tag gold">🔒 {{ t('ls.mi.hq') }}</span>
+          <input v-model="c.name" :placeholder="t('bm.cat_name')" maxlength="40" :disabled="c.hq" data-testid="bm-cat-name" />
           <LangsButton small :base="base" :scope="c.key.startsWith('c') ? `brand_category/${c.key.slice(1)}` : null" :name="c.name" />
-          <button type="button" class="btn small" :disabled="i === 0" @click="moveCat(i, -1)">↑</button>
-          <button type="button" class="btn small" :disabled="i === cats.length - 1" @click="moveCat(i, 1)">↓</button>
-          <button type="button" class="btn small danger" @click="dropCat(c.key)">{{ t('delete') }}</button>
+          <template v-if="!c.hq">
+            <button type="button" class="btn small" :disabled="i === 0 || cats[i - 1].hq" @click="moveCat(i, -1)">↑</button>
+            <button type="button" class="btn small" :disabled="i === cats.length - 1" @click="moveCat(i, 1)">↓</button>
+            <button type="button" class="btn small danger" @click="dropCat(c.key)">{{ t('delete') }}</button>
+          </template>
         </div>
         <p v-if="!cats.length" class="muted small" style="margin:0">{{ t('bm.no_cats') }}</p>
       </section>
@@ -142,17 +161,17 @@ async function save() {
           <table class="data bmtable">
             <thead><tr><th></th><th>{{ t('bm.dish') }}</th><th>{{ t('bm.brand_name') }}</th><th>{{ t('bm.price') }} ({{ cur }})</th><th>{{ t('bm.cat') }}</th><th>{{ t('bm.on_sale') }}</th><th></th></tr></thead>
             <tbody>
-              <tr v-for="d in shown" :key="d.id" :class="{ off: !rows[d.id].on }" :data-dish="d.id">
-                <td><input v-model="rows[d.id].on" type="checkbox" :aria-label="d.name" data-testid="bm-pick" /></td>
-                <td><span v-if="d.code" class="muted">{{ d.code }} </span><b>{{ d.name }}</b><div class="muted small">{{ money(d.price, cur) }}</div></td>
-                <td><input v-model="rows[d.id].name" :placeholder="d.name" :disabled="!rows[d.id].on" maxlength="80" data-testid="bm-name" />
+              <tr v-for="d in shown" :key="d.id" :class="{ off: !rows[d.id].on, hqrow: locked(d.id) }" :data-dish="d.id" :data-hq="locked(d.id) || undefined">
+                <td><input v-model="rows[d.id].on" type="checkbox" :disabled="locked(d.id)" :aria-label="d.name" data-testid="bm-pick" /></td>
+                <td><span v-if="locked(d.id)" class="tag gold">🔒 {{ t('ls.mi.hq') }}</span> <span v-if="d.code" class="muted">{{ d.code }} </span><b>{{ d.name }}</b><div class="muted small">{{ money(d.price, cur) }}</div></td>
+                <td><input v-model="rows[d.id].name" :placeholder="d.name" :disabled="!rows[d.id].on || locked(d.id)" maxlength="80" data-testid="bm-name" />
                   <LangsButton v-if="rows[d.id].on && rows[d.id].name" small :base="base" :scope="named.has(d.id) ? `brand_item/${id * 4294967296 + d.id}` : null" :name="rows[d.id].name" /></td>
-                <td><input v-model="rows[d.id].price" type="number" min="0" step="0.01" :placeholder="String(toMajor(d.price))" :disabled="!rows[d.id].on" class="price" data-testid="bm-price" /></td>
-                <td><select v-model="rows[d.id].cat" :disabled="!rows[d.id].on">
+                <td><input v-model="rows[d.id].price" type="number" min="0" step="0.01" :placeholder="String(toMajor(d.price))" :disabled="!rows[d.id].on || locked(d.id)" class="price" data-testid="bm-price" /></td>
+                <td><select v-model="rows[d.id].cat" :disabled="!rows[d.id].on || locked(d.id)">
                   <option value="">{{ t('bm.cat_more') }}</option>
                   <option v-for="c in cats" :key="c.key" :value="c.key">{{ c.name || '—' }}</option></select></td>
-                <td><input v-model="rows[d.id].published" type="checkbox" :disabled="!rows[d.id].on" :aria-label="t('bm.on_sale')" /></td>
-                <td><button type="button" class="btn small" :disabled="!rows[d.id].on" @click="pic = d.id">{{ rows[d.id].image_url ? t('bm.pic_own') : t('bm.pic') }}</button></td>
+                <td><input v-model="rows[d.id].published" type="checkbox" :disabled="!rows[d.id].on || locked(d.id)" :aria-label="t('bm.on_sale')" /></td>
+                <td><button type="button" class="btn small" :disabled="!rows[d.id].on || locked(d.id)" @click="pic = d.id">{{ rows[d.id].image_url ? t('bm.pic_own') : t('bm.pic') }}</button></td>
               </tr>
             </tbody>
           </table>
@@ -185,4 +204,5 @@ async function save() {
 .bmtable input:not([type=checkbox]), .bmtable select { width: 100%; min-width: 90px; }
 .bmtable input.price { max-width: 110px; }
 .bmtable tr.off td { color: #9a8f84; }
+.bmtable tr.hqrow td { background: #fffaf0; }
 </style>

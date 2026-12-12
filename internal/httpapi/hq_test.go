@@ -381,6 +381,36 @@ func TestHQRoutes(t *testing.T) {
 	}
 	desk.want(403, "FORBIDDEN", "GET", base+"/members", nil)
 
+	// the brand's menu the head office writes and hands down (§8.2, §24.12): the outlet's row
+	// locked at the store; the platform looks
+	g2 := owner.want(200, "", "POST", base+"/items", map[string]any{"category_id": hc["id"], "code": "HQ2", "name": "总部面", "price": 8000,
+		"pickup_available": true, "delivery_available": true, "scope": map[string]any{"all": true}})
+	owner.want(200, "", "POST", base+"/publish", map[string]any{}, "Idempotency-Key", uniq("p"))
+	menuURL := fmt.Sprintf("%s/brands/%d/menu", base, chainID)
+	desk.want(403, "FORBIDDEN", "GET", menuURL, nil)
+	bmenu := map[string]any{"own_menu": true, "outlet_local": true, "categories": []any{map[string]any{"key": "a", "name": "招牌"}},
+		"items": []any{map[string]any{"hq_item_id": g2["id"], "category_key": "a", "name": "品牌面", "price": 7000, "published": true}}}
+	admin.want(403, "READ_ONLY", "PUT", menuURL, bmenu)
+	if m := owner.want(200, "", "PUT", menuURL, bmenu); m["unpublished"] != true || len(m["goods"].([]any)) != 1 || len(m["outlets"].([]any)) != 2 {
+		t.Fatalf("the brand's menu: %v", m)
+	}
+	if pv := owner.want(200, "", "POST", menuURL+"/preview", nil); pv["changes"].(float64) != 2 || pv["menu"] != true {
+		t.Fatalf("the brand menu's preview: %v", pv)
+	}
+	admin.want(403, "READ_ONLY", "POST", menuURL+"/publish", nil, "Idempotency-Key", uniq("bm"))
+	if out := owner.want(200, "", "POST", menuURL+"/publish", nil, "Idempotency-Key", uniq("bm")); out["outlets"].(float64) != 2 {
+		t.Fatalf("handed down: %v", out)
+	}
+	owner.want(409, "NOTHING_TO_PUBLISH", "POST", menuURL+"/publish", nil, "Idempotency-Key", uniq("bm"))
+	sm := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/brands/%v/menu", b2, ob["brand_id"]), nil)
+	if l := sm["items"].([]any); sm["hq"] != true || len(l) != 1 || l[0].(map[string]any)["hq"] != true || l[0].(map[string]any)["name"] != "品牌面" {
+		t.Fatalf("the outlet's menu at the store: %v", sm)
+	}
+	if d := owner.want(200, "", "GET", fmt.Sprintf("%s/from/%v", menuURL, ob["brand_id"]), nil); len(d["items"].([]any)) != 1 {
+		t.Fatalf("the outlet's menu as a draft: %v", d)
+	}
+	admin.want(200, "", "GET", menuURL, nil)
+
 	// the boss's own role cannot be taken away by themselves
 	var boss int64
 	if err := a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, f.owner).Scan(&boss); err != nil {
