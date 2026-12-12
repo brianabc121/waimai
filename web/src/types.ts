@@ -482,17 +482,20 @@ export type Entry = 'office' | 'work' | 'admin'
 
 // ---- coupons (docs/COUPON_DESIGN.md) ----
 export type CouponKind = 'store_threshold' | 'store_free' | 'store_delivery' | 'platform_free'
+// where a head office coupon works (docs/CHAIN_DESIGN.md §10.2): every store of the chain, or
+// the stores of some groups (as when claimed), maybe only the outlets of some head office brands
+export interface CouponChain { name: string; all: boolean; groups: string[]; stores: number; brands: string[] }
 export interface CustomerCoupon {
-  id: number; kind: CouponKind; issuer: 'store' | 'platform'; branch_id: number | null
+  id: number; kind: CouponKind; issuer: 'store' | 'platform' | 'hq'; branch_id: number | null; chain?: CouponChain
   store_slug: string; store_name: string; store_name_en: string; currency: string
   name: string; name_en: string; name_tr?: string; value: number; threshold: number; source: string
   issued_at: string; expires_at: string; status: 'available' | 'used' | 'expired'; used_at: string | null
   country: string; country_code: string; province: string
 }
 export interface CouponChoice extends CustomerCoupon {
-  usable: boolean; reason: '' | 'below_threshold' | 'delivery_only' | 'no_saving'; short: number; saves: number; selected: boolean
+  usable: boolean; reason: '' | 'not_here' | 'below_threshold' | 'delivery_only' | 'no_saving'; short: number; saves: number; selected: boolean
 }
-export interface AppliedCoupon { id: number; kind: CouponKind; name: string; name_en: string; amount: number; funded_by: 'store' | 'platform' }
+export interface AppliedCoupon { id: number; kind: CouponKind; name: string; name_en: string; amount: number; funded_by: 'store' | 'platform'; hq_funded?: boolean }
 export interface OrderDiscount { kind: 'promotion' | 'dish_promotion' | 'platform_merchant_promo' | 'platform_promo' | CouponKind; funded_by: 'store' | 'platform'; name: string; name_en: string; amount: number; coupon_id: number | null }
 export interface RepurchaseRule {
   enabled: boolean; kind: CouponKind; value: number; threshold: number; valid_days: number; min_order: number
@@ -500,16 +503,19 @@ export interface RepurchaseRule {
   stats: { issued: number; used: number; open: number; expired: number; cost: number; sales: number }
 }
 export interface CouponBatch {
-  id: number; issuer: 'store' | 'platform'; branch_id: number | null; kind: CouponKind; source: 'repurchase' | 'claim' | 'new_customer' | 'manual' | 'topup' | 'group'
+  id: number; issuer: 'store' | 'platform' | 'hq'; branch_id: number | null; kind: CouponKind; source: 'repurchase' | 'claim' | 'new_customer' | 'manual' | 'topup' | 'group'
   name: string; name_en: string; currency: string; value: number; threshold: number; valid_days: number
   total_quota: number | null; per_customer: number | null; budget: number | null
   country_code: string; country: string; province: string; issued_count: number; status: 'active' | 'paused' | 'ended'
   brand_id?: number | null
   // which orders its coupons are for (docs/ORDER_KIND_DESIGN.md K3)
   order_kinds?: ('goods' | 'service' | 'parcel')[]
+  // a head office batch (docs/CHAIN_DESIGN.md §10.2)
+  merchant_id?: number | null; scope?: string; scope_branch_ids?: number[]; hq_group_ids?: number[]; main_brand?: boolean
+  chain_brand_ids?: number[]; hq_funded?: boolean
   stats: { issued: number; used: number; open: number; spent: number }
 }
-export interface ClaimableCoupon { id: number; kind: CouponKind; name: string; name_en: string; name_tr?: string; value: number; threshold: number; valid_days: number; claimed: boolean; gone: boolean }
+export interface ClaimableCoupon { id: number; kind: CouponKind; name: string; name_en: string; name_tr?: string; value: number; threshold: number; valid_days: number; claimed: boolean; gone: boolean; chain?: CouponChain }
 export interface CouponCountry { country_code: string; country: string; currency: string; stores: number; provinces: string[] }
 export interface PlatformCouponSummary { currency: string; month_spent: number; month_orders: number; open_count: number; open_value: number }
 export interface BillDiscount extends OrderDiscount { source: string }

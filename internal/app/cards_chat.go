@@ -419,7 +419,7 @@ func (a *App) PasteTargets(ctx context.Context, customerID int64, card CardRef) 
 	case "coupon":
 		err = a.DB.QueryRow(ctx, `SELECT branch_id FROM coupon_batches WHERE id=$1 AND issuer='store'`, card.ID).Scan(&bid)
 	case "mycoupon":
-		err = a.DB.QueryRow(ctx, `SELECT COALESCE(branch_id, 0) FROM customer_coupons WHERE id=$1 AND customer_id=$2 AND issuer='store'`, card.ID, customerID).Scan(&bid)
+		err = a.DB.QueryRow(ctx, `SELECT COALESCE(branch_id, 0) FROM customer_coupons WHERE id=$1 AND customer_id=$2 AND issuer IN ('store', 'hq')`, card.ID, customerID).Scan(&bid)
 	case "order":
 		err = a.DB.QueryRow(ctx, `SELECT branch_id FROM orders WHERE id=$1 AND customer_id=$2`, card.ID, customerID).Scan(&bid)
 	}

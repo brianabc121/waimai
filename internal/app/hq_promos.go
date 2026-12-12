@@ -224,42 +224,12 @@ func (a *App) HQPromotions(ctx context.Context, s *HQScope) (*HQPromos, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if out.Stores, out.Groups, out.Brands, err = hqPickers(ctx, a.DB, s); err != nil {
+		return nil, err
+	}
 	names := map[int64]string{}
-	if err := rowsEach(ctx, a.DB, `SELECT b.id, b.name, b.currency,
-			ARRAY(SELECT gm.group_id FROM store_group_members gm WHERE gm.branch_id = b.id ORDER BY gm.group_id)
-		FROM branches b WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND b.id = ANY($2) ORDER BY b.id`,
-		[]any{s.MerchantID, s.Branches}, func(r pgx.Rows) error {
-			var x HQPromoStore
-			if err := r.Scan(&x.ID, &x.Name, &x.Currency, &x.Groups); err != nil {
-				return err
-			}
-			names[x.ID] = x.Name
-			out.Stores = append(out.Stores, x)
-			return nil
-		}); err != nil {
-		return nil, err
-	}
-	if err := rowsEach(ctx, a.DB, `SELECT id, name FROM store_groups WHERE merchant_id=$1 ORDER BY position, id`,
-		[]any{s.MerchantID}, func(r pgx.Rows) error {
-			var g HQPromoGroup
-			if err := r.Scan(&g.ID, &g.Name); err != nil {
-				return err
-			}
-			out.Groups = append(out.Groups, g)
-			return nil
-		}); err != nil {
-		return nil, err
-	}
-	if err := rowsEach(ctx, a.DB, `SELECT id, name, color FROM chain_brands WHERE merchant_id=$1 AND status='active' ORDER BY sort, id`,
-		[]any{s.MerchantID}, func(r pgx.Rows) error {
-			var b HQPromoBrand
-			if err := r.Scan(&b.ID, &b.Name, &b.Color); err != nil {
-				return err
-			}
-			out.Brands = append(out.Brands, b)
-			return nil
-		}); err != nil {
-		return nil, err
+	for _, x := range out.Stores {
+		names[x.ID] = x.Name
 	}
 	// the copies, store by store
 	idx := map[int64]int{}
@@ -346,6 +316,84 @@ func (in *HQPromotionInput) clean() error {
 	return nil
 }
 
+// hqPickers are the stores (of the scope), groups and head office brands a
+// promotion or a coupon may be for.
+func hqPickers(ctx context.Context, q Querier, s *HQScope) ([]HQPromoStore, []HQPromoGroup, []HQPromoBrand, error) {
+	stores, groups, brands := []HQPromoStore{}, []HQPromoGroup{}, []HQPromoBrand{}
+	if err := rowsEach(ctx, q, `SELECT b.id, b.name, b.currency,
+			ARRAY(SELECT gm.group_id FROM store_group_members gm WHERE gm.branch_id = b.id ORDER BY gm.group_id)
+		FROM branches b WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND b.id = ANY($2) ORDER BY b.id`,
+		[]any{s.MerchantID, s.Branches}, func(r pgx.Rows) error {
+			var x HQPromoStore
+			if err := r.Scan(&x.ID, &x.Name, &x.Currency, &x.Groups); err != nil {
+				return err
+			}
+			stores = append(stores, x)
+			return nil
+		}); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT id, name FROM store_groups WHERE merchant_id=$1 ORDER BY position, id`,
+		[]any{s.MerchantID}, func(r pgx.Rows) error {
+			var g HQPromoGroup
+			if err := r.Scan(&g.ID, &g.Name); err != nil {
+				return err
+			}
+			groups = append(groups, g)
+			return nil
+		}); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT id, name, color FROM chain_brands WHERE merchant_id=$1 AND status='active' ORDER BY sort, id`,
+		[]any{s.MerchantID}, func(r pgx.Rows) error {
+			var b HQPromoBrand
+			if err := r.Scan(&b.ID, &b.Name, &b.Color); err != nil {
+				return err
+			}
+			brands = append(brands, b)
+			return nil
+		}); err != nil {
+		return nil, nil, nil, err
+	}
+	return stores, groups, brands, nil
+}
+
+// checkHQTargets checks what a head office promotion or coupon is for: a
+// currency some store sells in, and the merchant's own groups, stores and
+// head office brands.
+func checkHQTargets(ctx context.Context, tx pgx.Tx, merchantID int64, currency string, stores HQItemScope, chainBrands []int64) error {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM branches WHERE merchant_id=$1 AND deleted_at IS NULL AND currency=$2`,
+		merchantID, currency).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrValidation("no store sells in this currency")
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM store_groups WHERE merchant_id=$1 AND id = ANY($2)`,
+		merchantID, stores.Groups).Scan(&n); err != nil {
+		return err
+	}
+	if n != len(stores.Groups) {
+		return ErrValidation("a group is not this merchant's")
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM branches WHERE merchant_id=$1 AND deleted_at IS NULL AND id = ANY($2)`,
+		merchantID, stores.Stores).Scan(&n); err != nil {
+		return err
+	}
+	if n != len(stores.Stores) {
+		return ErrValidation("a store is not this merchant's")
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM chain_brands WHERE merchant_id=$1 AND id = ANY($2)`,
+		merchantID, chainBrands).Scan(&n); err != nil {
+		return err
+	}
+	if n != len(chainBrands) {
+		return Err(http.StatusUnprocessableEntity, "BRAND_UNKNOWN", "a brand is not this head office's")
+	}
+	return nil
+}
+
 // HQSavePromotion creates (id 0, as a draft) or changes a head office
 // promotion. Its stores' copies follow at once; orders that took it keep
 // their own terms (D7c) and who paid then (LS4).
@@ -367,35 +415,10 @@ func (a *App) HQSavePromotion(ctx context.Context, s *HQScope, by *User, id int6
 			}
 			in.Currency = cur
 		}
+		if err := checkHQTargets(ctx, tx, s.MerchantID, in.Currency, in.Stores, in.ChainBrandIDs); err != nil {
+			return err
+		}
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM branches WHERE merchant_id=$1 AND deleted_at IS NULL AND currency=$2`,
-			s.MerchantID, in.Currency).Scan(&n); err != nil {
-			return err
-		}
-		if n == 0 {
-			return ErrValidation("no store sells in this currency")
-		}
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM store_groups WHERE merchant_id=$1 AND id = ANY($2)`,
-			s.MerchantID, in.Stores.Groups).Scan(&n); err != nil {
-			return err
-		}
-		if n != len(in.Stores.Groups) {
-			return ErrValidation("a group is not this merchant's")
-		}
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM branches WHERE merchant_id=$1 AND deleted_at IS NULL AND id = ANY($2)`,
-			s.MerchantID, in.Stores.Stores).Scan(&n); err != nil {
-			return err
-		}
-		if n != len(in.Stores.Stores) {
-			return ErrValidation("a store is not this merchant's")
-		}
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chain_brands WHERE merchant_id=$1 AND id = ANY($2)`,
-			s.MerchantID, in.ChainBrandIDs).Scan(&n); err != nil {
-			return err
-		}
-		if n != len(in.ChainBrandIDs) {
-			return Err(http.StatusUnprocessableEntity, "BRAND_UNKNOWN", "a brand is not this head office's")
-		}
 		// the goods: the head office's, of the promotion's currency
 		if len(in.ItemIDs) > 0 {
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM hq_items WHERE merchant_id=$1 AND id = ANY($2) AND NOT archived AND currency=$3`,
