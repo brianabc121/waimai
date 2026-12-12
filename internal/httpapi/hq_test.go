@@ -3,7 +3,9 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 )
 
 // The head office over HTTP (docs/CHAIN_DESIGN.md §5, §18.2): it shows from
@@ -112,6 +114,53 @@ func TestHQRoutes(t *testing.T) {
 	if st := owner.want(200, "", "GET", base+"/stores", nil); len(st["closed"].([]any)) != 1 {
 		t.Fatalf("closed stores: %v", st["closed"])
 	}
+
+	// the people page (§11.1): a new account at one store, then moved to
+	// the other; the area manager reaches their store only; the platform looks
+	ppl := owner.want(200, "", "GET", base+"/staff", nil)
+	if len(ppl["people"].([]any)) < 3 || len(ppl["stores"].([]any)) != 2 {
+		t.Fatalf("people: %v", ppl)
+	}
+	nu := owner.want(200, "", "POST", base+"/staff", map[string]any{"branch_id": f.branchID, "role": "staff", "posts": []string{"rider"},
+		"new": map[string]any{"username": uniq("joy"), "password": "password1", "display_name": "Joy"}})
+	joy := int64(nu["user_id"].(float64))
+	owner.want(422, "VALIDATION", "POST", base+"/staff", map[string]any{"branch_id": f.branchID, "role": "staff"})
+	owner.want(200, "", "POST", fmt.Sprintf("%s/staff/%d/stores", base, joy), map[string]any{"branch_id": b2, "role": "staff",
+		"posts": []string{"rider"}, "move_from": f.branchID})
+	owner.want(409, "ALREADY_THERE", "POST", fmt.Sprintf("%s/staff/%d/stores", base, joy), map[string]any{"branch_id": b2, "role": "staff"})
+	desk.want(404, "NOT_FOUND", "POST", fmt.Sprintf("%s/staff/%d/stores", base, joy), map[string]any{"branch_id": f.branchID, "role": "staff"})
+	admin.want(200, "", "GET", base+"/staff", nil)
+	admin.want(403, "READ_ONLY", "POST", fmt.Sprintf("%s/staff/%d/stores", base, joy), map[string]any{"branch_id": f.branchID, "role": "staff"})
+
+	// the store role permissions from the head office (§11.3): the store
+	// cannot change its own while the boss keeps it
+	pt := owner.want(200, "", "GET", base+"/perms", nil)
+	if pt["set"] != false || len(pt["stores"].([]any)) != 2 {
+		t.Fatalf("perms page: %v", pt)
+	}
+	desk.want(403, "FORBIDDEN", "GET", base+"/perms", nil)
+	owner.want(200, "", "PUT", base+"/perms", map[string]any{"cashier": pt["cashier"], "manager": pt["manager"], "store_own": false})
+	rp := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/role-perms", f.branchID), nil)
+	if h, _ := rp["hq"].(map[string]any); h == nil || h["locked"] != true {
+		t.Fatalf("the store's table says the head office keeps it: %v", rp["hq"])
+	}
+	owner.want(409, "HQ_PERMS", "PUT", fmt.Sprintf("/merchant/branches/%d/role-perms", f.branchID),
+		map[string]any{"cashier": rp["cashier"], "manager": rp["manager"]})
+
+	// reconciliation and bills together (§12.3)
+	today := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
+	fin := owner.want(200, "", "GET", fmt.Sprintf("%s/finance?from=%s&to=%s", base, today, today), nil)
+	if len(fin["stores"].([]any)) != 2 || len(fin["sums"].([]any)) != 1 {
+		t.Fatalf("finance: %v", fin)
+	}
+	if one := owner.want(200, "", "GET", fmt.Sprintf("%s/finance?from=%s&to=%s&stores=%d", base, today, today, b2), nil); len(one["stores"].([]any)) != 1 {
+		t.Fatalf("one store: %v", one)
+	}
+	if code, h, body := owner.raw(fmt.Sprintf("%s/finance?from=%s&to=%s&format=xlsx", base, today, today)); code != 200 ||
+		!strings.Contains(h.Get("Content-Type"), "spreadsheet") || len(body) < 100 {
+		t.Fatalf("finance export: %d %s", code, h.Get("Content-Type"))
+	}
+	work.want(403, "WORK_SESSION", "GET", base+"/finance", nil)
 
 	// the boss's own role cannot be taken away by themselves
 	var boss int64

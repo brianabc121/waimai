@@ -233,7 +233,9 @@ const steps = ['ls.o.step1', 'ls.o.step2', 'ls.o.step3']
               <span><b>{{ t('ls.o.c.items', { name: fromStore?.name ?? '' }) }}</b><small>{{ t('ls.o.c.items_d', { n: preview?.items ?? 0 }) }}</small></span></label>
             <label class="hq-ck" :class="{ off: curOff }"><input v-model="copy.templates" type="checkbox" :disabled="curOff || copy.items" data-copy="templates" />
               <span><b>{{ t('ls.o.c.templates') }}</b><small>{{ t('ls.o.c.templates_d', { n: preview?.templates ?? 0 }) }}</small></span></label>
-            <label class="hq-ck"><input v-model="copy.perms" type="checkbox" data-copy="perms" />
+            <label v-if="preview?.hq_perms" class="hq-ck"><input type="checkbox" checked disabled data-copy="perms" />
+              <span><b>{{ t('ls.o.c.perms') }}</b><small>{{ t('ls.o.c.perms_hq') }}</small></span></label>
+            <label v-else class="hq-ck"><input v-model="copy.perms" type="checkbox" data-copy="perms" />
               <span><b>{{ t('ls.o.c.perms') }}</b><small>{{ preview?.perms_own ? t('ls.o.c.perms_own', { name: fromStore?.name ?? '' }) : t('ls.o.c.perms_def') }}</small></span></label>
             <label class="hq-ck"><input v-model="copy.tables" type="checkbox" data-copy="tables" />
               <span><b>{{ t('ls.o.c.tables') }}</b><small>{{ t('ls.o.c.tables_d', { n: preview?.tables ?? 0 }) }}</small></span></label>
@@ -304,7 +306,6 @@ const steps = ['ls.o.step1', 'ls.o.step2', 'ls.o.step3']
 .hq-steps li.ok .n { background: #0f766e; color: #fff; }
 .hq-place { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 10px 12px; border: 1px solid #e5d6c2; border-radius: 10px; background: #fff; font-weight: 400; }
 .hq-place .lines { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.hq-drawer small, .hq-drawer .hq-form p { font-weight: 400; }
 .hq-hint { display: block; margin-top: -2px; }
 .hq-place .chg { color: #a63a1f; font-size: 13px; flex: none; }
 .hq-modes { display: flex; flex-wrap: wrap; gap: 8px 16px; }

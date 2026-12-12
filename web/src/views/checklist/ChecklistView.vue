@@ -41,7 +41,8 @@ onMounted(async () => {
 })
 // several stores: "today" and the numbers of all of them in one table (§9.5)
 const multi = computed(() => officeRoles().length > 1)
-const allStores = ref(false)
+// the head office's "每日清单" opens it on every store (docs/CHAIN_DESIGN.md §5.3)
+const allStores = ref(route.query.scope === 'all')
 
 function blank(): Checklist {
   return { id: 0, branch_id: bid, name: '', icon: '', status: 'on', split: 'shared', days_kind: 'daily', weekdays: [], monthdays: [], once_day: '',

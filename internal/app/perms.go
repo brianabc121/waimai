@@ -310,6 +310,9 @@ type RolePerms struct {
 	// Who changed it last; empty while the store uses the defaults.
 	UpdatedBy string     `json:"updated_by,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	// HQ: the head office hands the store its table (docs/CHAIN_DESIGN.md
+	// §11.3); nil when it does not.
+	HQ *StorePermsHQ `json:"hq,omitempty"`
 }
 
 func (a *App) RolePerms(ctx context.Context, branchID int64) (*RolePerms, error) {
@@ -332,6 +335,9 @@ func (a *App) RolePerms(ctx context.Context, branchID int64) (*RolePerms, error)
 	} else if !isNoRows(err) {
 		return nil, err
 	}
+	if out.HQ, err = storePermsHQ(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -351,13 +357,19 @@ func (a *App) SaveRolePerms(ctx context.Context, actor int64, branchID int64, in
 			return nil, ErrValidation("unknown permission " + c)
 		}
 	}
-	if err := a.inTx(ctx, func(tx pgx.Tx) error { return saveRolePerms(ctx, tx, actor, branchID, in) }); err != nil {
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := storePermsLocked(ctx, tx, branchID); err != nil {
+			return err
+		}
+		return saveRolePerms(ctx, tx, actor, branchID, in)
+	}); err != nil {
 		return nil, err
 	}
 	return a.RolePerms(ctx, branchID)
 }
 
-// saveRolePerms writes one store's table in the caller's transaction.
+// saveRolePerms writes one store's table in the caller's transaction; actor
+// 0 is the platform (a store it opened takes the head office's table).
 func saveRolePerms(ctx context.Context, tx pgx.Tx, actor int64, branchID int64, in RolePermsInput) error {
 	conf, err := branchPerms(ctx, tx, []int64{branchID})
 	if err != nil {
@@ -373,12 +385,12 @@ func saveRolePerms(ctx context.Context, tx pgx.Tx, actor int64, branchID int64, 
 			continue
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO branch_role_perms (branch_id, role, perms, updated_by, updated_at)
-			VALUES ($1,$2,$3,$4,now()) ON CONFLICT (branch_id, role) DO UPDATE SET perms=EXCLUDED.perms,
+			VALUES ($1,$2,$3,NULLIF($4::bigint, 0),now()) ON CONFLICT (branch_id, role) DO UPDATE SET perms=EXCLUDED.perms,
 			updated_by=EXCLUDED.updated_by, updated_at=now()`, branchID, role, next, actor); err != nil {
 			return err
 		}
 		added, removed := diffPerms(prev, next)
-		if _, err := tx.Exec(ctx, `INSERT INTO role_perm_log (branch_id, role, actor_id, added, removed) VALUES ($1,$2,$3,$4,$5)`,
+		if _, err := tx.Exec(ctx, `INSERT INTO role_perm_log (branch_id, role, actor_id, added, removed) VALUES ($1,$2,NULLIF($3::bigint, 0),$4,$5)`,
 			branchID, role, actor, added, removed); err != nil {
 			return err
 		}
@@ -424,6 +436,9 @@ func (a *App) CopyRolePerms(ctx context.Context, u *User, from int64, to []int64
 		for _, b := range to {
 			if b == from || slices.Contains(done, b) {
 				continue
+			}
+			if err := storePermsLocked(ctx, tx, b); err != nil {
+				return err
 			}
 			if err := saveRolePerms(ctx, tx, u.ID, b, in); err != nil {
 				return err

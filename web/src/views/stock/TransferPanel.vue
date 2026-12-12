@@ -7,6 +7,7 @@
 // back, send for a request or say no, withdraw its own request, transfer
 // back what was taken in. 全部门店 (§17) is a table of every store.
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { get, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { qtyText, stockError, type StockOverview } from '../../stock'
@@ -26,13 +27,15 @@ const filter = ref<'all' | 'out' | 'in' | 'req'>('all')
 const form = ref<TransferPrefill | null>(null)
 const taking = ref<TransferDoc | null>(null)
 const view = ref<'docs' | 'stores'>('docs')
+// the head office's "库存" opens on every store (docs/CHAIN_DESIGN.md §5.3)
+const route = useRoute()
 async function load() {
   try {
     list.value = await get<TransferList>(`${props.base}/stock/transfers`); error.value = ''
     if (!open.value && all.value.length) open.value = all.value[0].id
   } catch (e) { error.value = stockError(e) }
 }
-onMounted(load)
+onMounted(() => { void load(); if (route.query.view === 'stores') showStores() })
 
 const all = computed(() => [...(list.value?.docs ?? []), ...(list.value?.requests ?? [])]
   .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id))

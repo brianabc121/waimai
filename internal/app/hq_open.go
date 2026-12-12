@@ -250,9 +250,14 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 				return err
 			}
 		}
-		if in.Copy.Perms {
-			// the old store's table as it works there, through the store's
-			// own save (its change log too); defaults stay defaults
+		// the head office's table when it has one (Q22); otherwise the old
+		// store's as it works there, through the store's own save (its
+		// change log too); defaults stay defaults
+		hqPerms, err := hqPermsToNewStore(ctx, tx, s.UserID, s.MerchantID, bid)
+		if err != nil {
+			return err
+		}
+		if in.Copy.Perms && !hqPerms {
 			conf, err := branchPerms(ctx, tx, []int64{in.From})
 			if err != nil {
 				return err
@@ -397,6 +402,8 @@ type HQCopyFrom struct {
 	Templates       int    `json:"templates"`
 	Tables          int    `json:"tables"`
 	PermsOwn        bool   `json:"perms_own"`
+	// HQPerms: the head office hands new stores its own table (Q22).
+	HQPerms bool `json:"hq_perms"`
 }
 
 func (a *App) HQCopyPreview(ctx context.Context, s *HQScope, branchID int64) (*HQCopyFrom, error) {
@@ -410,10 +417,11 @@ func (a *App) HQCopyPreview(ctx context.Context, s *HQScope, branchID int64) (*H
 				WHERE i.branch_id = b.id AND NOT i.archived AND NOT c.archived),
 			(SELECT count(*) FROM option_templates t WHERE t.branch_id = b.id AND t.purpose <> 'item_note'),
 			(SELECT count(*) FROM dining_tables d WHERE d.branch_id = b.id),
-			EXISTS (SELECT 1 FROM branch_role_perms p WHERE p.branch_id = b.id)
+			EXISTS (SELECT 1 FROM branch_role_perms p WHERE p.branch_id = b.id),
+			EXISTS (SELECT 1 FROM hq_role_perms h WHERE h.merchant_id = b.merchant_id)
 		FROM branches b WHERE b.id=$1 AND b.merchant_id=$2 AND b.deleted_at IS NULL`, branchID, s.MerchantID).
 		Scan(&c.Currency, &c.TaxRateBP, &c.TaxInclusive, &c.ServiceChargeBP, &c.PackagingFee, &c.OpenTime, &c.CloseTime,
-			&c.Items, &c.Templates, &c.Tables, &c.PermsOwn)
+			&c.Items, &c.Templates, &c.Tables, &c.PermsOwn, &c.HQPerms)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}

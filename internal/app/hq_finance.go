@@ -1,0 +1,174 @@
+package app
+
+import (
+	"context"
+	"slices"
+)
+
+// The head office's reconciliation and bills (docs/CHAIN_DESIGN.md §12.3,
+// mockup 13): one store, or several stores together. Each store's figures
+// are its own reconciliation page's (Reconciliation) and bill's
+// (BillSummary) for the same days, word for word; several stores together
+// are those added up, store by store, in each currency on its own, never
+// converted (rule LS6, rule R of the brands carried over to stores). The
+// cash drawer and the shift counts stay with each store.
+
+// HQFinRecon is a store's reconciliation in short (by the day orders were paid).
+type HQFinRecon struct {
+	Count       int   `json:"count"`
+	Total       int64 `json:"total"`
+	Refunds     int64 `json:"refunds"`
+	Net         int64 `json:"net"`
+	Discounts   int64 `json:"discounts"`
+	StoredIn    int64 `json:"stored_in"`    // stored value taken in, less top-ups undone
+	StoredSpent int64 `json:"stored_spent"` // stored value spent: principal and bonus
+	Commission  int64 `json:"commission"`   // the delivery platforms' commission
+	Problems    int   `json:"problems"`     // online payments marked wrong
+}
+
+func (r *HQFinRecon) add(x HQFinRecon) {
+	r.Count += x.Count
+	r.Total += x.Total
+	r.Refunds += x.Refunds
+	r.Net += x.Net
+	r.Discounts += x.Discounts
+	r.StoredIn += x.StoredIn
+	r.StoredSpent += x.StoredSpent
+	r.Commission += x.Commission
+	r.Problems += x.Problems
+}
+
+// HQFinBill is a store's bill in short (completed delivery, pickup and
+// service orders, by the day they were placed or booked for).
+type HQFinBill struct {
+	Orders           int   `json:"orders"`
+	Cancelled        int   `json:"cancelled"`
+	Food             int64 `json:"food"`
+	MerchantDiscount int64 `json:"merchant_discount"`
+	PlatformDiscount int64 `json:"platform_discount"`
+	Paid             int64 `json:"paid"`
+	Takings          int64 `json:"takings"`
+	Refunded         int64 `json:"refunded"`
+}
+
+func (b *HQFinBill) add(x HQFinBill) {
+	b.Orders += x.Orders
+	b.Cancelled += x.Cancelled
+	b.Food += x.Food
+	b.MerchantDiscount += x.MerchantDiscount
+	b.PlatformDiscount += x.PlatformDiscount
+	b.Paid += x.Paid
+	b.Takings += x.Takings
+	b.Refunded += x.Refunded
+}
+
+// HQFinMethod is what one way of paying brought, in a store or added up.
+type HQFinMethod struct {
+	PayType string            `json:"pay_type"`
+	Name    string            `json:"name"`
+	Names   map[string]string `json:"names"`
+	Count   int               `json:"count"`
+	Amount  int64             `json:"amount"`
+}
+
+// HQFinStore is one store's line.
+type HQFinStore struct {
+	BranchID int64         `json:"branch_id"`
+	Name     string        `json:"name"`
+	Currency string        `json:"currency"`
+	Recon    HQFinRecon    `json:"recon"`
+	Bill     HQFinBill     `json:"bill"`
+	Methods  []HQFinMethod `json:"methods"`
+}
+
+// HQFinSum is the stores of one currency added up.
+type HQFinSum struct {
+	Currency string        `json:"currency"`
+	Stores   int           `json:"stores"`
+	Recon    HQFinRecon    `json:"recon"`
+	Bill     HQFinBill     `json:"bill"`
+	Methods  []HQFinMethod `json:"methods"`
+}
+
+type HQFinanceView struct {
+	From   string       `json:"from"`
+	To     string       `json:"to"`
+	Stores []HQFinStore `json:"stores"`
+	Sums   []HQFinSum   `json:"sums"`
+}
+
+// HQFinanceOf reads the stores in reach, narrowed to a group and to the
+// stores picked (none picked: all of them).
+func (a *App) HQFinanceOf(ctx context.Context, s *HQScope, groupID int64, picked []int64, from, to string) (*HQFinanceView, error) {
+	if !s.Can(PermHQFinance) {
+		return nil, errHQForbidden
+	}
+	if err := billDays(from, to); err != nil {
+		return nil, err
+	}
+	ids, err := a.storesOf(ctx, s, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if len(picked) > 0 {
+		ids = slices.DeleteFunc(ids, func(id int64) bool { return !slices.Contains(picked, id) })
+	}
+	out := &HQFinanceView{From: from, To: to, Stores: []HQFinStore{}, Sums: []HQFinSum{}}
+	for _, id := range ids {
+		st, err := a.hqFinStore(ctx, id, from, to)
+		if err != nil {
+			return nil, err
+		}
+		out.Stores = append(out.Stores, *st)
+		i := slices.IndexFunc(out.Sums, func(x HQFinSum) bool { return x.Currency == st.Currency })
+		if i < 0 {
+			out.Sums = append(out.Sums, HQFinSum{Currency: st.Currency, Methods: []HQFinMethod{}})
+			i = len(out.Sums) - 1
+		}
+		sum := &out.Sums[i]
+		sum.Stores++
+		sum.Recon.add(st.Recon)
+		sum.Bill.add(st.Bill)
+		for _, m := range st.Methods {
+			j := slices.IndexFunc(sum.Methods, func(x HQFinMethod) bool { return x.PayType == m.PayType && x.Name == m.Name })
+			if j < 0 {
+				sum.Methods = append(sum.Methods, HQFinMethod{PayType: m.PayType, Name: m.Name, Names: m.Names})
+				j = len(sum.Methods) - 1
+			}
+			sum.Methods[j].Count += m.Count
+			sum.Methods[j].Amount += m.Amount
+		}
+	}
+	return out, nil
+}
+
+// hqFinStore is one store's reconciliation and bill, the whole store (every
+// brand), as its own pages give them.
+func (a *App) hqFinStore(ctx context.Context, branchID int64, from, to string) (*HQFinStore, error) {
+	r, err := a.Reconciliation(ctx, branchID, nil, from, to)
+	if err != nil {
+		return nil, err
+	}
+	b, err := a.BillSummary(ctx, branchID, nil, from, to)
+	if err != nil {
+		return nil, err
+	}
+	var name string
+	if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&name); err != nil {
+		return nil, err
+	}
+	st := &HQFinStore{BranchID: branchID, Name: name, Currency: r.Currency, Methods: []HQFinMethod{},
+		Recon: HQFinRecon{Count: r.Count, Total: r.Total, Refunds: r.Refunds.Total, Net: r.Net, Discounts: r.Discounts.Total,
+			StoredIn: r.Stored.Paid - r.Stored.Revoked, StoredSpent: r.Stored.SpentPrincipal + r.Stored.SpentBonus, Problems: r.Problems},
+		Bill: HQFinBill{Orders: b.Orders, Cancelled: b.Cancelled, Food: b.Food, MerchantDiscount: b.MerchantDiscount,
+			PlatformDiscount: b.PlatformDiscount, Paid: b.Paid, Takings: b.Takings, Refunded: b.Refunded}}
+	for _, p := range r.Platforms {
+		st.Recon.Commission += p.Commission
+	}
+	for _, row := range r.Rows {
+		// the rows of the store's page: cash, card, each online channel and
+		// platform by name, store balances, stored value, session cards
+		st.Methods = append(st.Methods, HQFinMethod{PayType: row.PayType, Name: row.Name, Names: row.Names, Count: row.Count, Amount: row.Amount})
+	}
+	return st, nil
+}

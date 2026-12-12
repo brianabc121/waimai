@@ -682,45 +682,53 @@ func (a *App) DeleteStaffWith(ctx context.Context, branchID, userID int64, by *U
 		if senior(cur.role) && by.RoleIn(branchID) != "owner" {
 			return errOwnerOnly
 		}
-		if cur.via != "" {
-			if err := hqRowHere(ctx, tx, branchID, userID); err != nil {
-				return err
-			}
-		}
-		if cur.role == "owner" {
-			if cur.active {
-				if err := keepAnOwner(ctx, tx, branchID, userID); err != nil {
-					return err
-				}
-			}
-		}
-		if n, err := openDeliveries(ctx, tx, userID, branchID); err != nil {
-			return err
-		} else if n > 0 {
-			return errHasDeliveries
-		}
-		b, err := loadRqBranch(ctx, tx, branchID)
-		if err != nil {
-			return err
-		}
-		if err := leaveSquare(ctx, tx, b, userID, by, unsettled, now); err != nil {
-			return err
-		}
-		// leaving a one-store merchant's only store, the person leaves its bosses too
-		mid, one, err := storeMerchant(ctx, tx, branchID)
-		if err != nil {
-			return err
-		}
-		if one {
-			if _, err := tx.Exec(ctx, `DELETE FROM merchant_roles WHERE merchant_id=$1 AND user_id=$2`, mid, userID); err != nil {
-				return err
-			}
-		}
-		if err := retireStaffTx(ctx, tx, b, userID, cur.username, Actor{Type: "staff", ID: by.ID}, b.today(now), now); err != nil {
-			return err
-		}
-		return oneStoreBosses(ctx, tx, branchID)
+		return removeStaffTx(ctx, tx, branchID, userID, cur, by, unsettled, now)
 	})
+}
+
+// removeStaffTx takes a person off a store once the caller checked it may:
+// not a role the head office gave, not the store's last owner, no delivery
+// on the way, their account with the store square (or written down as
+// unsettled); an account with no store left is retired.
+func removeStaffTx(ctx context.Context, tx pgx.Tx, branchID, userID int64, cur *lockedStaff, by *User, unsettled bool, now time.Time) error {
+	if cur.via != "" {
+		if err := hqRowHere(ctx, tx, branchID, userID); err != nil {
+			return err
+		}
+	}
+	if cur.role == "owner" {
+		if cur.active {
+			if err := keepAnOwner(ctx, tx, branchID, userID); err != nil {
+				return err
+			}
+		}
+	}
+	if n, err := openDeliveries(ctx, tx, userID, branchID); err != nil {
+		return err
+	} else if n > 0 {
+		return errHasDeliveries
+	}
+	b, err := loadRqBranch(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	if err := leaveSquare(ctx, tx, b, userID, by, unsettled, now); err != nil {
+		return err
+	}
+	// leaving a one-store merchant's only store, the person leaves its bosses too
+	mid, one, err := storeMerchant(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	if one {
+		if _, err := tx.Exec(ctx, `DELETE FROM merchant_roles WHERE merchant_id=$1 AND user_id=$2`, mid, userID); err != nil {
+			return err
+		}
+	}
+	if err := retireStaffTx(ctx, tx, b, userID, cur.username, Actor{Type: "staff", ID: by.ID}, b.today(now), now); err != nil {
+		return err
+	}
+	return oneStoreBosses(ctx, tx, branchID)
 }
 
 // retireStaffTx takes a person off a store: their role, their place at the
