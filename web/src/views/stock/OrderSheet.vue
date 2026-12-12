@@ -4,15 +4,28 @@
 // WhatsApp / WeChat / LINE and the order marked sent: from then on what has
 // not come counts as on the way. Goods come in against it (收货) until all
 // came or what is left is not wanted any more (关闭). The system never
-// reaches the supplier itself.
+// reaches the supplier itself. On a computer a draft is a whole page with a
+// grid (docs/INVENTORY_FORM_DESIGN.md §14.6): the usual level, in stock and
+// on the way beside how many to order, Enter going down that column, F7
+// filling each up to its usual level; Ctrl+Enter saves it. The server keeps
+// the draft, not this computer.
 import { computed, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { locale, money, t, toMinor, whenText } from '../../i18n'
-import { qtyNum, stockError, toMilli, type StockDoc, type StockOverview } from '../../stock'
+import { MILLI, qtyNum, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
 import { dayText, LANG_CHOICES, leftOf, orderPill, supplierName, type Supplier } from '../../stockBuy'
+import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
+import { useGridTools } from '../../stockGridTools'
+import StockGrid from './StockGrid.vue'
+import StockPage, { type Watch } from './StockPage.vue'
+import StockPick from './StockPick.vue'
+import StockPaste from './StockPaste.vue'
+import StockItemForm from './StockItemForm.vue'
+import '../../stockGridMore'
 
-const props = defineProps<{ base: string; cur: string; overview: StockOverview; order: StockDoc | null; suppliers: Supplier[] }>()
-const emit = defineEmits<{ close: []; changed: [StockDoc | null, string?]; receive: [StockDoc] }>()
+// canNew: a new stock item may be made from the grid (inventory.manage)
+const props = defineProps<{ base: string; cur: string; overview: StockOverview; order: StockDoc | null; suppliers: Supplier[]; canNew?: boolean }>()
+const emit = defineEmits<{ close: []; changed: [StockDoc | null, string?]; receive: [StockDoc]; reload: [] }>()
 
 const doc = ref<StockDoc | null>(props.order)
 const draft = computed(() => !doc.value || doc.value.status === 'draft')
@@ -63,7 +76,7 @@ async function save(): Promise<StockDoc | null> {
 // the text for the supplier, in its language unless another is picked
 const lang = ref('')
 const text = ref('')
-const copied = ref(false)
+const copied2 = ref(false)
 async function loadText() {
   if (!doc.value) return
   try { text.value = (await get<{ text: string }>(`${props.base}/stock/orders/${doc.value.id}/text?lang=${encodeURIComponent(lang.value)}`)).text } catch (e) { error.value = stockError(e) }
@@ -71,7 +84,7 @@ async function loadText() {
 watch(lang, loadText)
 if (doc.value && doc.value.status !== 'voided') void loadText()
 async function copy() {
-  try { await navigator.clipboard.writeText(text.value); copied.value = true; setTimeout(() => { copied.value = false }, 2000) } catch { /* select it by hand */ }
+  try { await navigator.clipboard.writeText(text.value); copied2.value = true; setTimeout(() => { copied2.value = false }, 2000) } catch { /* select it by hand */ }
 }
 
 async function act(what: 'send' | 'close' | 'drop') {
@@ -91,14 +104,139 @@ async function act(what: 'send' | 'close' | 'drop') {
 const total = computed(() => f.lines.reduce((s, l) => s + Math.round(Number(l.qty || 0) * toMinor(l.price)), 0))
 const gotText = (l: StockDoc['lines'][number]) => qtyNum(Math.round((l.received ?? 0) * l.unit_qty / (l.qty || 1)))
 const supLang = computed(() => sup.value?.lang || '')
+
+// ---- the page and its grid on a computer (§14) ----
+const wide = useWide()
+const prefer = ref(gridPrefer())
+const page = computed(() => wide.value && prefer.value && draft.value)
+function switchTo(grid: boolean) { prefer.value = grid; setGridPrefer(grid) }
+const sheetRef = ref<InstanceType<typeof StockGrid> | null>(null)
+const row = ref(0)
+const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '' })
+const unitOf = (l: Line) => itemOf(l.stock_item_id)?.units.find(u => u.id === l.unit_id)
+const factorOf = (l: Line) => unitOf(l)?.factor ?? MILLI
+const unitName = (l: Line) => unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit ?? ''
+// so many of the base unit in the line's unit
+const inUnit = (milli: number | null | undefined, l: Line) => milli == null || !l.stock_item_id ? '' : qtyNum(Math.round(milli * MILLI / factorOf(l)))
+const str = (v: Cell) => v == null ? '' : String(v)
+// what the store last paid this supplier for the line's unit (cents; the
+// server's price is a thousandth of a cent per base unit): what the price starts from
+const supPrice = (l: Line) => {
+  const p = sup.value?.items.find(x => x.stock_item_id === l.stock_item_id)?.last_price
+  return p == null || !l.stock_item_id ? null : Math.round(p * factorOf(l) / 1_000_000)
+}
+const lineAmount = (l: Line) => Math.round(toMilli(l.qty) / MILLI * (l.price === '' ? supPrice(l) ?? 0 : toMinor(l.price)))
+const cols = computed<GridCol[]>(() => {
+  const list: GridCol[] = [
+    { key: 'item', label: t('kc.gd.col.item'), kind: 'item', stop: l => !l.stock_item_id, width: '24%', test: 'grid-item',
+      get: l => l.stock_item_id || null, set: (l, v) => { l.stock_item_id = Number(v) || 0; pick(l) } },
+    { key: 'unit', label: t('kc.gd.col.unit'), kind: 'select', width: '80px', test: 'grid-unit', ro: l => !l.stock_item_id,
+      options: l => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))],
+      get: l => l.unit_id, text: l => unitName(l), set: (l, v) => { l.unit_id = Number(v) || 0 } },
+    { key: 'par', label: t('kc.gd.col.par'), kind: 'show', width: '72px', right: true, test: 'grid-par', get: l => inUnit(itemOf(l.stock_item_id)?.level?.par_qty, l) },
+    { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(itemOf(l.stock_item_id)?.level?.qty, l) },
+    { key: 'way', label: t('kc.gd.col.way'), kind: 'show', width: '72px', right: true, test: 'grid-way',
+      get: l => itemOf(l.stock_item_id)?.level?.on_way ? inUnit(itemOf(l.stock_item_id)!.level!.on_way, l) : '' },
+    { key: 'qty', label: t('kc.gd.col.order'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-qty',
+      get: l => l.qty, set: (l, v) => { l.qty = str(v) }, mark: l => l.stock_item_id && !(toMilli(l.qty) > 0) ? 'warn' : '' },
+  ]
+  if (costs.value) {
+    list.push({ key: 'price', label: t('kc.gd.col.est'), kind: 'num', width: '96px', right: true, test: 'grid-price',
+      ph: l => supPrice(l) != null ? String(supPrice(l)! / 100) : '', get: l => l.price, set: (l, v) => { l.price = str(v) } })
+    list.push({ key: 'amount', label: t('kc.gd.col.amount'), kind: 'show', width: '100px', right: true, test: 'grid-amount',
+      get: l => l.stock_item_id && lineAmount(l) ? money(lineAmount(l), props.cur) : '' })
+  }
+  return list
+})
+const foot = computed<Record<string, string>>(() => ({
+  item: t('kc.gd.lines', { n: f.lines.filter(l => l.stock_item_id && toMilli(l.qty) > 0).length }),
+  ...(costs.value ? { amount: money(f.lines.reduce((s, l) => s + (l.stock_item_id ? lineAmount(l) : 0), 0), props.cur) } : {}),
+}))
+function addRow() { if (f.lines.length < 100) f.lines.push(blank()) }
+function dropRow(i: number) { f.lines.splice(i, 1); if (!f.lines.length) f.lines.push(blank()) }
+// what to look at before saving: a line with no quantity, a stock item twice
+const watchList = computed<Watch[]>(() => {
+  const out: Watch[] = []
+  const seen = new Set<string>()
+  f.lines.forEach((l, i) => {
+    if (!l.stock_item_id) return
+    const name = itemOf(l.stock_item_id)?.name ?? ''
+    if (!(toMilli(l.qty) > 0)) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) })
+    const k = `${l.stock_item_id}:${l.unit_id}`
+    if (seen.has(k)) out.push({ i, col: 'item', kind: 'warn', text: t('kc.gd.w.twice', { row: i + 1, name }) })
+    seen.add(k)
+  })
+  return out
+})
+// this supplier's stock items first in the list
+const firstItems = computed(() => new Set(sup.value?.items.map(x => x.stock_item_id) ?? []))
+const itemMeta = (it: StockItem) => [it.units.find(x => x.buy_default)?.name ?? it.unit,
+  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(it.level.qty) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+const items = computed(() => props.overview.items.filter(x => !x.for_item || firstItems.value.has(x.id)))
+const tools = useGridTools<Line>({
+  base: props.base, lines: () => f.lines, blank, max: 100, items: () => props.overview.items, row, sheet: sheetRef,
+  put: (l, id, unit) => { l.stock_item_id = id; pick(l); if (unit != null) l.unit_id = unit },
+  supplier: () => f.supplier_id, pasted: (l, p) => { if (p.price) l.price = p.price },
+  page: () => page.value, reload: () => emit('reload'), error,
+})
+const { picking, onPick, pickedIn, pasting, onPaste, pasteIn, creating, onCreate, created, copied, copyOut, rowLine, rowBuying } = tools
+const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.value.stock_item_id) ?? null : null)
+function gridSave() { void save() }
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="emit('close')">
+  <!-- a draft on a computer: a page with a grid (§14.6) -->
+  <StockPage v-if="page" test="order-sheet" :signs="[t('kc.gd.sign.order'), t('kc.gd.sign.check')]" prefix="order" :data-no="doc?.no" :data-status="doc?.status ?? 'new'"
+    :title="doc ? t('kc.b.o.title', { no: doc.no }) : t('kc.b.o.new')" :send="t('kc.b.o.save')" :busy="busy" :error="error"
+    :watch="watchList" :row="row" :item="rowItem" :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null"
+    :buying="rowBuying" :cur="cur" @close="emit('close')" @cards="switchTo(false)" @send="gridSave" @goto="(i, c) => sheetRef?.focusAt(i, c)">
+    <template #acts>
+      <button v-if="doc" type="button" class="btn danger" :disabled="busy" data-testid="order-drop" @click="act('drop')">{{ t('kc.b.o.drop') }}</button>
+      <button v-if="doc" type="button" class="btn" :disabled="busy" data-testid="order-send" @click="act('send')">{{ t('kc.b.o.send') }}</button>
+    </template>
+    <template #fields>
+      <label class="field"><span>{{ t('kc.rc.supplier') }}</span>
+        <select v-model="f.supplier_id" data-testid="order-supplier"><option :value="0" disabled>{{ t('kc.b.r.pick') }}</option>
+          <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option></select></label>
+      <label class="field"><span>{{ t('kc.b.o.deliver') }}</span><input v-model="f.deliver_on" type="date" data-testid="order-deliver" /></label>
+      <label class="field wide2"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="300" data-testid="order-note" /></label>
+    </template>
+    <div v-if="notice && !error" class="banner ok small" data-testid="order-notice">{{ notice }}</div>
+    <StockGrid ref="sheetRef" kind="order" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
+      :can-add="f.lines.length < 100" :can-new="canNew" test="order-grid" @add="addRow" @remove="dropRow" @submit="gridSave" @focus="i => row = i"
+      @pick="onPick" @create="onCreate" @paste="onPaste" />
+    <div class="rp-sum">
+      <span class="tools">
+        <button v-if="f.lines.length < 100" type="button" class="btn small" data-testid="order-add" @click="addRow">＋ {{ t('kc.rc.add_line') }}</button>
+        <button type="button" class="btn small" data-testid="grid-pick" @click="onPick">{{ t('kc.gm.pick_btn') }}</button>
+        <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
+        <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small></span>
+    </div>
+    <section v-if="doc" class="sendbox" data-testid="order-text-box">
+      <div class="row between">
+        <b>{{ t('kc.b.o.text') }}</b>
+        <label class="row lang"><span class="small muted">{{ t('kc.b.o.lang') }}</span>
+          <select v-model="lang" data-testid="order-lang"><option value="">{{ (LANG_CHOICES.find(x => x.code === (supLang || locale))?.name ?? '') + (supLang ? ' ' + t('kc.b.o.lang_sup') : '') }}</option>
+            <option v-for="l in LANG_CHOICES" :key="l.code" :value="l.code">{{ l.name }}</option></select></label>
+      </div>
+      <pre class="text" data-testid="order-text">{{ text }}</pre>
+      <div class="row between">
+        <button type="button" class="btn small" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
+      </div>
+      <p class="small muted">{{ t('kc.b.o.send_hint') }}</p>
+    </section>
+    <template #after>
+      <StockPick v-if="picking" :items="items" :categories="overview.categories" :first="firstItems" @close="picking = false" @add="pickedIn" />
+      <StockPaste v-if="pasting" :lines="pasting.lines" :labels="pasting.labels" :items="items" :prices="costs" @close="pasting = null" @add="pasteIn" />
+      <StockItemForm v-if="creating" :item="null" :overview="overview" :base="base" :name="creating.name" @close="creating = null" @saved="created" />
+    </template>
+  </StockPage>
+  <div v-else class="sheet-mask" @click.self="emit('close')">
     <div class="sheet center wide" data-testid="order-sheet" :data-no="doc?.no" :data-status="doc?.status ?? 'new'">
       <div class="sheet-head row between">
         <h2>{{ doc ? t('kc.b.o.title', { no: doc.no }) : t('kc.b.o.new') }}<span v-if="sup"> · {{ supplierName(sup) }}</span></h2>
-        <span v-if="doc" class="ox-pill" :class="orderPill(doc.status)" data-testid="order-status">{{ t('kc.b.o.st.' + doc.status) }}</span>
+        <span class="row hd"><span v-if="doc" class="ox-pill" :class="orderPill(doc.status)" data-testid="order-status">{{ t('kc.b.o.st.' + doc.status) }}</span>
+          <button v-if="wide && draft" type="button" class="btn small" data-testid="order-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button></span>
       </div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad" data-testid="order-error">{{ error }}</div>
@@ -156,7 +294,7 @@ const supLang = computed(() => sup.value?.lang || '')
           </div>
           <pre class="text" data-testid="order-text">{{ text }}</pre>
           <div class="row between">
-            <button type="button" class="btn small" data-testid="order-copy" @click="copy">{{ copied ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
+            <button type="button" class="btn small" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
           </div>
           <p v-if="draft" class="small muted">{{ t('kc.b.o.send_hint') }}</p>
         </section>
@@ -186,6 +324,7 @@ const supLang = computed(() => sup.value?.lang || '')
 .text { margin: 0; white-space: pre-wrap; font: inherit; background: #eaf7ea; border-radius: 10px; padding: 10px 12px; }
 .sendbox p { margin: 0; }
 .sheet.wide { max-width: 760px; }
+.hd { gap: 8px; align-items: center; }
 @media (max-width: 640px) {
   .grid3 { grid-template-columns: 1fr; }
   .oline { grid-template-columns: 1fr 1fr 1fr; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }

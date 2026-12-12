@@ -2,13 +2,19 @@
 // 收货 of a transfer from another store (docs/INVENTORY_DESIGN.md §12): what
 // came of each line (what was sent, unless changed), and who bears what did
 // not (the sending store by default; the workbench does not choose). Once
-// taken in it is not undone.
-import { reactive, ref } from 'vue'
+// taken in it is not undone. In the back office on a computer it is a whole
+// page with a grid (docs/INVENTORY_FORM_DESIGN.md §14.6): sent, came, short,
+// Enter going down what came.
+import { computed, reactive, ref } from 'vue'
 import { post } from '../../api'
 import { t } from '../../i18n'
 import { qtyNum, qtyText, stockError, toMilli } from '../../stock'
 import '../../stockTransfer'
 import type { TransferDoc } from '../../stockTransfer'
+import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
+import StockGrid from './StockGrid.vue'
+import StockPage, { type Watch } from './StockPage.vue'
+import '../../stockGridMore'
 
 const props = defineProps<{ base: string; doc: TransferDoc; work?: boolean }>()
 const emit = defineEmits<{ close: []; done: [TransferDoc] }>()
@@ -36,12 +42,52 @@ async function save() {
     emit('done', d)
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }
 }
+
+// ---- the page and its grid on a computer, in the back office (§14.6) ----
+const wide = useWide()
+const prefer = ref(gridPrefer())
+const page = computed(() => wide.value && prefer.value && !props.work)
+function switchTo(grid: boolean) { prefer.value = grid; setGridPrefer(grid) }
+const sheetRef = ref<InstanceType<typeof StockGrid> | null>(null)
+type Line = TransferDoc['lines'][number]
+const expiring = props.doc.lines.some(l => l.expires_on)
+const cols = computed<GridCol[]>(() => [
+  { key: 'item', label: t('kc.gd.col.item'), kind: 'show', width: '30%', test: 'grid-item', get: (l: Line) => l.name },
+  { key: 'unit', label: t('kc.gd.col.unit'), kind: 'show', width: '70px', test: 'grid-unit', get: (l: Line) => l.unit },
+  ...(expiring ? [{ key: 'expires', label: t('kc.gd.col.batch'), kind: 'show', width: '100px', test: 'grid-expires', get: (l: Line) => l.expires_on ?? '' } as GridCol] : []),
+  { key: 'sent', label: t('kc.tf.col.sent'), kind: 'show', width: '90px', right: true, test: 'grid-sent', get: (l: Line) => qtyNum(l.qty) },
+  { key: 'got', label: t('kc.tf.col.got'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-got',
+    get: (l: Line) => got[l.id!] ?? '', set: (l: Line, v: Cell) => { got[l.id!] = v == null ? '' : String(v) },
+    mark: (l: Line) => shortOf(l.id!, l.qty) > 0 ? 'warn' : '' },
+  { key: 'short', label: t('kc.gd.col.lost'), kind: 'show', width: '90px', right: true, test: 'grid-short',
+    get: (l: Line) => shortOf(l.id!, l.qty) > 0 ? qtyNum(shortOf(l.id!, l.qty)) : '' },
+])
+const watchList = computed<Watch[]>(() => props.doc.lines.flatMap((l, i) => {
+  const s = shortOf(l.id!, l.qty)
+  if (s < 0) return [{ i, col: 'got', kind: 'bad', text: t('kc.gd.w.over', { row: i + 1, name: l.name }) }]
+  return s > 0 ? [{ i, col: 'got', kind: 'warn', text: t('kc.tf.rc.short', { qty: qtyText(s, l.unit) }) + ' · ' + l.name }] : []
+}))
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="emit('close')">
+  <!-- the back office on a computer: a page with a grid (§14.6) -->
+  <StockPage v-if="page" test="transfer-receive" :signs="[t('kc.gd.sign.send'), t('kc.gd.sign.receive')]" prefix="transfer-receive" :title="t('kc.tf.rc.title', { no: doc.no })" :send="t('kc.tf.rc.ok')"
+    :busy="busy" :error="error" :watch="watchList" cur="" @close="emit('close')" @cards="switchTo(false)" @send="save"
+    @goto="(i, c) => sheetRef?.focusAt(i, c)">
+    <template #fields>
+      <div class="field wide2"><span>{{ t('kc.tf.route', { from: doc.from_name, to: doc.to_name }) }}</span><span class="sup small muted">{{ t('kc.tf.rc.hint') }}</span></div>
+      <label class="field"><span>{{ t('kc.tf.rc.loss_by') }}</span>
+        <select v-model="lossBy" data-testid="transfer-loss-by">
+          <option value="from">{{ t('kc.tf.rc.by_from', { store: doc.from_name }) }}</option>
+          <option value="to">{{ t('kc.tf.rc.by_to') }}</option></select></label>
+    </template>
+    <StockGrid ref="sheetRef" kind="transfer-receive" :cols="cols" :rows="doc.lines" test="transfer-receive-grid" @submit="save" />
+    <small class="muted">{{ t('kc.tf.locked') }}</small>
+  </StockPage>
+  <div v-else class="sheet-mask" @click.self="emit('close')">
     <form class="sheet center" data-testid="transfer-receive" @submit.prevent="save">
-      <div class="sheet-head"><h2>{{ t('kc.tf.rc.title', { no: doc.no }) }}</h2></div>
+      <div class="sheet-head row between"><h2>{{ t('kc.tf.rc.title', { no: doc.no }) }}</h2>
+        <button v-if="wide && !work" type="button" class="btn small" data-testid="transfer-receive-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button></div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad">{{ error }}</div>
         <div class="small muted">{{ t('kc.tf.route', { from: doc.from_name, to: doc.to_name }) }} · {{ t('kc.tf.rc.hint') }}</div>

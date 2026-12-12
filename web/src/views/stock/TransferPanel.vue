@@ -228,7 +228,8 @@ defineExpose({ load })
         </div>
       </div>
     </template>
-    <TransferForm v-if="form && list" :base="base" :overview="overview" :stores="list.stores" :prefill="form" @close="form = null" @done="sent" />
+    <TransferForm v-if="form && list" :base="base" :cur="cur" :overview="overview" :stores="list.stores" :prefill="form" :can-new="manage"
+      @close="form = null" @done="sent" @reload="emit('changed')" />
     <TransferReceive v-if="taking" :base="base" :doc="taking" @close="taking = null" @done="d => done(d, t('kc.tf.taken_ok', { no: d.no }))" />
   </div>
 </template>

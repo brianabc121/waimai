@@ -193,7 +193,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
     <ReceiveForm v-if="(receiving || order) && ov" :overview="ov" :base="base" :cur="cur" work :order="order"
       @close="receiving = false; order = null" @done="received" />
     <TransferReceive v-if="taking" :base="base" :doc="taking" work @close="taking = null" @done="taken" />
-    <CountRun v-if="running" :base="base" :id="running" @close="running = 0; load()" @done="counted" />
+    <CountRun v-if="running" :base="base" :id="running" work @close="running = 0; load()" @done="counted" />
     <MakeForm v-if="making && ov && makes" :base="base" :semis="makes.semis" :items="ov.items" work @close="making = false" @done="made" />
     <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work :prefill="wprefill" @close="wasting = false; wprefill = null" @done="wasted" />
   </div>

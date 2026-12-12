@@ -15,6 +15,7 @@ import OrderSheet from './OrderSheet.vue'
 import SupplierBook from './SupplierBook.vue'
 import SupplierForm from './SupplierForm.vue'
 import ReturnForm from './ReturnForm.vue'
+import { can } from '../../session'
 
 const props = defineProps<{ base: string; cur: string; overview: StockOverview }>()
 const emit = defineEmits<{ receive: [StockDoc]; changed: [] }>()
@@ -268,10 +269,11 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
       </section>
     </template>
 
-    <OrderSheet v-if="editing || creating" :base="base" :cur="cur" :overview="overview" :order="editing" :suppliers="suppliers"
-      @close="editing = null; creating = false" @changed="orderChanged" @receive="receive" />
+    <OrderSheet v-if="editing || creating" :base="base" :cur="cur" :overview="overview" :order="editing" :suppliers="suppliers" :can-new="can('inventory.manage')"
+      @close="editing = null; creating = false" @changed="orderChanged" @receive="receive" @reload="emit('changed')" />
     <SupplierForm v-if="supEdit || supNew" :supplier="supEdit" :overview="overview" :base="base" :cur="cur" @close="supEdit = null; supNew = false" @saved="supSaved" />
-    <ReturnForm v-if="returning" :base="base" :cur="cur" :overview="overview" :suppliers="suppliers" @close="returning = false" @done="returned" />
+    <ReturnForm v-if="returning" :base="base" :cur="cur" :overview="overview" :suppliers="suppliers" :can-new="can('inventory.manage')"
+      @close="returning = false" @done="returned" @reload="emit('changed')" />
     <SupplierBook v-if="book" :key="book" :base="base" :cur="cur" :supplier-id="book" @close="book = 0" @changed="load" />
     <div v-if="ask" class="sheet-mask" @click.self="ask = null">
       <form class="sheet center" data-testid="ask-form" @submit.prevent="sendAsk">
