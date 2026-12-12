@@ -44,6 +44,8 @@ export interface Knowledge {
   items: KBItem[]; events: KBEvent[]; styles: KBStyle[]; usage: KBUsage; runs: KBRun[]
   week: { learned: number; updated: number; paused: number; blocked: number; reasons: Record<string, number> }
   learn_on: boolean; review: boolean
+  // the head office's questions, read as well, not the store's to change (docs/CHAIN_DESIGN.md §24.21)
+  hq?: { id: number; question: string; answer: string }[]
 }
 export interface AssistGap { question: string; count: number; examples: string[] }
 export interface AssistWeek {

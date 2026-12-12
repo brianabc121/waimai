@@ -7,6 +7,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { t } from '../../i18n'
 import { saveStoreFAQ } from '../../assist'
+import '../../hqSettings' // 总部通用问答's texts
 import { actOnKB, reasonText, storeKnowledge, undoStoreRun, type KBEvent, type KBItem, type KBRun, type Knowledge } from './kb'
 
 const props = defineProps<{ bid: number }>()
@@ -130,6 +131,14 @@ const evClass = (e: KBEvent) => e.kind === 'learned' || e.kind === 'resumed' || 
             <button type="button" class="btn small" @click="adding = null">{{ t('cancel') }}</button></div>
         </form>
       </div>
+      <div v-if="view === 'faqs' && k?.hq?.length" class="kb-hq" data-testid="kb-hq">
+        <div class="kb-ev-h"><b>{{ t('kb.hq.title') }}</b><span class="small muted grow">{{ t('kb.hq.hint') }}</span></div>
+        <div v-for="f in k.hq" :key="f.id" class="kb-item" data-testid="kb-hq-item" :data-id="f.id">
+          <div class="kb-ev-h"><span class="ox-tag brand">{{ t('kb.hq.tag') }}</span></div>
+          <div class="kb-q">{{ f.question }}</div>
+          <div class="kb-a">{{ f.answer }}</div>
+        </div>
+      </div>
       <p v-if="!lists[view].length" class="ox-empty">{{ t('kb.empty.' + view) }}</p>
       <div v-for="i in lists[view]" :key="i.id" class="kb-item" data-testid="kb-item" :data-id="i.id" :data-origin="i.origin" :data-status="i.status">
         <template v-if="editing?.id === i.id">
@@ -236,4 +245,6 @@ const evClass = (e: KBEvent) => e.kind === 'learned' || e.kind === 'resumed' || 
 .kb-group summary { cursor: pointer; font-size: 13.5px; }
 .kb-group ul { margin: 4px 0; padding-inline-start: 18px; font-size: 13.5px; }
 .kb-group p { margin: 4px 0; font-size: 13.5px; }
+.kb-hq { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; background: #fffaf2; }
+.kb-hq .kb-item:first-of-type { border-top: 1px solid var(--line); }
 </style>

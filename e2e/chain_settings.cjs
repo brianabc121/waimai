@@ -8,7 +8,10 @@
 // card locked, and the service charge changed to 8% there shows what the head
 // office suggests. Back at the head office the next preview keeps BGC 店's 8%
 // unless the boss ticks putting it back; handed down that way, BGC 店 has 5%
-// again. The records, and a phone.
+// again. Lower ②: the head office writes a question every store's message
+// assistant uses (live at once, no hand-down) and locks the assistant off;
+// BGC 店's assistant page shows the switch locked and its knowledge tab the
+// head office's question, read-only. The records, and a phone.
 // Usage: BASE_URL=http://localhost:8080 node e2e/chain_settings.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -89,13 +92,14 @@ await boss.click(tid('pick-hq'))
 await boss.locator(tid('hq-home')).waitFor()
 await boss.click(tid('hq-nav-settings'))
 await boss.locator(tid('hq-settings')).waitFor()
-ok(await boss.locator(tid('hq-st-row')).count() === 11, 'eleven settings')
+await boss.locator(`${tid('hq-st-row')}[data-key="assist"]`).waitFor()
+ok(await boss.locator(tid('hq-st-row')).count() === 12, `twelve settings: ${await boss.locator(tid('hq-st-row')).count()}`)
 const rowOf = (k) => boss.locator(`${tid('hq-st-row')}[data-key="${k}"]`)
 const now = await text(boss, `${tid('hq-st-row')}[data-key="tax"] ${tid('hq-st-now')}`)
 ok(/0%（含税）/.test(now) && /10%（另加）/.test(now), `each store's tax now: ${now}`)
 ok(await boss.locator(`${tid('hq-st-records')} .ox-empty`).count() === 1, 'nothing handed down yet')
 await shot(boss, 'lsg01-page')
-step('下发设置: 11 项, 各店现在 (税率 0% 含税 · 1 家, 10% 另加 · 1 家), 还没下发过')
+step('下发设置: 12 项, 各店现在 (税率 0% 含税 · 1 家, 10% 另加 · 1 家), 还没下发过')
 
 // ---- the template: tax, packaging and payment locked, the service charge suggested ----
 await rowOf('tax').locator('[data-mode="lock"]').click()
@@ -184,6 +188,56 @@ await boss.locator(`${tid('hq-st-drawer')} ${tid('hq-st-line')}`).first().waitFo
 await shot(boss, 'lsg05-record')
 step('再下发: 接单超时建议 8 分钟; BGC 店 改过的服务费 8% 默认保留, 勾“门店改过的建议值也改回总部的”后改回 5%; 记录标“改回门店改过的”')
 
+// ---- 5下②: a head-office question for every store, the assistant switch locked off ----
+await boss.click(`${tid('hq-st-drawer')} .ckdesk-h button`)
+await boss.locator(tid('hq-st-drawer')).waitFor({ state: 'detached' })
+await boss.click(tid('hq-af-add'))
+await boss.fill(tid('hq-af-q'), '可以开发票吗')
+await boss.fill(tid('hq-af-a'), '可以，下单时在备注写抬头和税号，各店都能开。')
+await boss.click(tid('hq-af-save'))
+await boss.locator(tid('hq-af-note')).waitFor()
+await boss.locator(tid('hq-af-item')).first().waitFor()
+ok(/1 \/ 100 条/.test(await text(boss, tid('hq-af-count'))), `one of 100: ${await text(boss, tid('hq-af-count'))}`)
+const kb = must(await api(boss, 'GET', `/merchant/branches/${bgcID}/assistant/knowledge`), 'BGC 店 knowledge')
+ok(kb.hq?.length === 1 && kb.hq[0].question === '可以开发票吗', `live at the stores without a hand-down: ${JSON.stringify(kb.hq)}`)
+await rowOf('assist').locator('[data-mode="lock"]').click()
+await rowOf('assist').locator('[data-f="on"]').uncheck()
+ok(await rowOf('assist').locator('[data-f="when"]').isDisabled(), 'no when for an assistant that is off')
+await boss.click(tid('hq-st-save'))
+await boss.locator(tid('hq-st-unpublished')).waitFor()
+await boss.click(tid('hq-st-preview'))
+await boss.locator(tid('hq-st-drawer')).waitFor()
+ok(await line(bgcID, 'assist').getAttribute('data-action') === 'set' && await line(mainID, 'assist').getAttribute('data-action') === 'set', 'both assistants change')
+ok(/开启 · 立即接待/.test(await line(bgcID, 'assist').innerText()) && /关闭/.test(await line(bgcID, 'assist').innerText()), 'on → off')
+await shot(boss, 'lsg06-assist')
+await boss.click(tid('hq-st-publish'))
+await boss.locator(tid('hq-st-record')).nth(2).waitFor()
+step('总部通用问答写一条 (1 / 100 条), 门店不用下发就能读到; 消息助手开关锁定“关闭”, 预览 两家 开启 · 立即接待 → 关闭, 下发')
+
+// ---- at BGC 店: the assistant locked off, the head office's question read-only ----
+await boss.goto(BASE + '/login/pick')
+await boss.click(`${tid('pick-row')}[data-branch="${bgcID}"]`)
+await boss.waitForURL(u => u.pathname.startsWith('/merchant'))
+await boss.goto(BASE + '/merchant/assistant')
+await boss.locator('[data-hq="assist"]').waitFor()
+ok(/总部锁定/.test(await text(boss, '[data-hq="assist"]')), 'the switch marked locked')
+ok(await boss.locator(tid('as-enabled')).isDisabled() && !(await boss.locator(tid('as-enabled')).isChecked()), 'the switch greyed off')
+await boss.fill(tid('as-name'), '小河')
+await boss.click(tid('as-save'))
+await boss.locator(tid('as-note')).waitFor()
+const st = must(await api(boss, 'GET', `/merchant/branches/${bgcID}/assistant`), 'BGC 店 assistant').settings
+ok(st.enabled === false && st.name === '小河', `the name is the store's own: ${JSON.stringify(st)}`)
+const turnOn = await api(boss, 'PUT', `/merchant/branches/${bgcID}/assistant`, { ...st, enabled: true })
+ok(turnOn.status === 409 && turnOn.body?.error?.code === 'HQ_SETTING', `turning it on refused: ${JSON.stringify(turnOn)}`)
+await shot(boss, 'lsg07-store-assist')
+await boss.click(tid('as-tab-knowledge'))
+await boss.click(tid('kb-view-faqs'))
+await boss.locator(tid('kb-hq-item')).first().waitFor()
+ok(/可以开发票吗/.test(await text(boss, tid('kb-hq'))) && /总部/.test(await text(boss, tid('kb-hq-item'))), 'the head office question listed, tagged')
+ok(await boss.locator(`${tid('kb-hq')} button`).count() === 0, 'nothing to edit on it')
+await shot(boss, 'lsg08-store-kb')
+step('BGC 店 消息助手: 开关“总部锁定”灰着关闭, 名字改“小河”能保存, 接口打开报 HQ_SETTING; 知识库 问答里列出总部通用问答 (标“总部”, 不能改)')
+
 // ---- on a phone ----
 const phone = await signIn(OWNER, { width: 390, height: 844 })
 await phone.goto(BASE + '/login/pick')
@@ -191,7 +245,7 @@ await phone.click(tid('pick-hq'))
 await phone.locator(tid('hq-home')).waitFor()
 await phone.goto(BASE + '/hq/settings')
 await phone.locator(`${tid('hq-st-row')}[data-key="tax"]`).waitFor()
-await shot(phone, 'lsg06-phone')
+await shot(phone, 'lsg09-phone')
 step('手机上也能看')
 
 if (errors.length) throw new Error(errors.join('\n'))

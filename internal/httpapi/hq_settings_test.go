@@ -24,7 +24,7 @@ func TestHQSettingsRoutes(t *testing.T) {
 	owner := login(t, f.owner)
 
 	p := owner.want(200, "", "GET", base+"/settings", nil)
-	if len(p["rows"].([]any)) != 11 || p["can_edit"] != true || p["unpublished"] != false {
+	if len(p["rows"].([]any)) != 12 || p["can_edit"] != true || p["unpublished"] != false {
 		t.Fatalf("the page: %v", p)
 	}
 	owner.want(409, "HQ_SETTINGS_EMPTY", "POST", base+"/settings/publish", map[string]any{})
