@@ -21,6 +21,7 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	s.hqPromoRoutes(auth)
 	s.hqWalletRoutes(auth)
 	s.hqStoredRoutes(auth)
+	s.hqInterStoreRoutes(auth)
 	auth.GET("/hq/:mid/overview", s.withHQ("", s.hqOverview))
 	auth.GET("/hq/:mid/stores", s.withHQ("", s.hqStores))
 	auth.POST("/hq/:mid/stores", s.withHQ(app.PermHQOpen, s.hqOpenStore))

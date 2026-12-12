@@ -284,6 +284,11 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 		return nil, err
 	}
 	bad = append(bad, more...)
+	// 店间往来 adds up (W50)
+	if more, err = checkInterstore(ctx, a.DB); err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
 	// the session cards (W21, W23, W24)
 	if more, err = checkPacks(ctx, a.DB); err != nil {
 		return nil, err
