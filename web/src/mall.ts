@@ -5,6 +5,7 @@ import { listAddresses, type Address } from './addresses'
 import { loadCustomer } from './customer'
 import { extend, locale, pick, t } from './i18n'
 import { mapsKey, placeName } from './maps'
+import type { ChainRef } from './mallBrand'
 
 export interface MallCategory { id: number; code: string; name: string; name_en: string; name_tr?: string; icon: string; sort: number; active: boolean }
 export interface MallBanner { id: number; title: string; title_en: string; subtitle: string; subtitle_en: string; title_tr?: string; subtitle_tr?: string; link_slug: string; link_url: string; image_url: string; sort: number; active: boolean }
@@ -21,6 +22,10 @@ export interface MallStore {
   min_order_from: number; distance_m: number | null; promos: MallPromo[]; dishes: MallDish[]
   // signed up itself and within its time as a new store
   new?: boolean
+  // an outlet of a head office brand: the store's own name, and the brand,
+  // whose one card this is with how many more outlets (docs/CHAIN_DESIGN.md §8.3)
+  store?: string
+  chain?: ChainRef
 }
 export interface RegionRef { country_code: string; country?: string; province?: string; city: string; district: string }
 export interface MallList { region: RegionRef | null; stores: MallStore[]; frequent: string[] }
