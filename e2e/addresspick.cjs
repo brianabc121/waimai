@@ -298,8 +298,12 @@ expect(await page.inputValue(tid('af-note')), '到楼下打电话', 'the rest is
 for (const x of ['name', 'phone', 'unit', 'note']) await page.waitForSelector(tid('af-got-' + x))
 await page.click(tid('af-label-parents'))
 await page.screenshot({ path: `${SHOTS}/ap12-paste-filled.png` })
+// the form sends what was saved to the report without waiting for it (pasteSaved), so the
+// platform's page below waits for that note to land
+const savedNote = page.waitForResponse(r => /\/address-parse\/\d+\/saved$/.test(new URL(r.url()).pathname))
 await page.click(tid('af-save'))
 await page.waitForSelector(tid('address-form'), { state: 'detached' })
+await savedNote
 await page.click(tid('checkout-address'))
 await page.locator(`${tid('address-row')}:has-text("父母家"):has-text("${garden.name}")`).waitFor()
 step('the book\'s place picked: the pin goes there, confirmed the form has it all; "父母家" is kept')
