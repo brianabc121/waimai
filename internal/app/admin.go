@@ -807,6 +807,10 @@ func (a *App) CreateBranch(ctx context.Context, actor AdminActor, merchantID int
 		if err := syncHQRoles(ctx, tx, merchantID); err != nil {
 			return err
 		}
+		// and the head office's table of store role permissions (Q22)
+		if _, err := hqPermsToNewStore(ctx, tx, 0, merchantID, id); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "branch.create", "branch", id, in)
 	})
 	return id, err
