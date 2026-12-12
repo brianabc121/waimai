@@ -64,22 +64,31 @@ type InventorySettings struct {
 	// a price above the last by this many percent is marked and told
 	// (§9.3); nil keeps what is set, 0 never
 	PriceAlert *int `json:"price_alert"`
+	// why goods are refused at the door (docs/INVENTORY_FORM_DESIGN.md §5):
+	// the system's codes (broken, expired, stale, wrong) unless the store
+	// wrote its own; nil keeps what is set, empty goes back to the codes
+	RejectReasons []string `json:"reject_reasons"`
 }
 
 const takeoutExtrasMax = 10
 
 func inventorySettings(ctx context.Context, q Querier, branchID int64) (InventorySettings, error) {
 	amt, pct, waste, up := int64(50000), 10, int64(50000), 10
-	s := InventorySettings{LeftHint: 5, TakeoutExtras: []StockPart{}, CountAmount: &amt, CountPct: &pct, WasteApprove: &waste, PriceAlert: &up}
+	s := InventorySettings{LeftHint: 5, TakeoutExtras: []StockPart{}, CountAmount: &amt, CountPct: &pct, WasteApprove: &waste, PriceAlert: &up,
+		RejectReasons: slices.Clone(rejectReasonCodes)}
 	var extras []byte
+	var reasons []string
 	err := q.QueryRow(ctx, `SELECT enabled, enabled_at, left_hint, takeout_extras, count_amount, count_pct, waste_approve,
-		price_alert FROM inventory_settings WHERE branch_id=$1`, branchID).Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint, &extras, s.CountAmount,
-		s.CountPct, s.WasteApprove, s.PriceAlert)
+		price_alert, reject_reasons FROM inventory_settings WHERE branch_id=$1`, branchID).Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint, &extras,
+		s.CountAmount, s.CountPct, s.WasteApprove, s.PriceAlert, &reasons)
 	if isNoRows(err) {
 		return s, nil
 	}
 	if err != nil {
 		return s, err
+	}
+	if len(reasons) > 0 {
+		s.RejectReasons = reasons
 	}
 	_ = json.Unmarshal(extras, &s.TakeoutExtras)
 	return s, stockPartNames(ctx, q, s.TakeoutExtras)
@@ -136,6 +145,28 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 	if len(in.TakeoutExtras) > takeoutExtrasMax {
 		return InventorySettings{}, ErrValidation("at most 10 things for each takeout order")
 	}
+	// the store's reasons for refusing goods; the system's codes are kept
+	// as no list of the store's own
+	var reasons []string
+	if in.RejectReasons != nil {
+		reasons = []string{}
+		for _, r := range in.RejectReasons {
+			r = strings.TrimSpace(r)
+			if r == "" || slices.Contains(reasons, r) {
+				continue
+			}
+			if utf8.RuneCountInString(r) > rejectReasonMax {
+				return InventorySettings{}, ErrValidation("a reason is up to 40 characters")
+			}
+			reasons = append(reasons, r)
+		}
+		if len(reasons) > 12 {
+			return InventorySettings{}, ErrValidation("at most 12 reasons")
+		}
+		if slices.Equal(reasons, rejectReasonCodes) {
+			reasons = []string{}
+		}
+	}
 	extras := []map[string]int64{}
 	seen := map[int64]bool{}
 	for _, x := range in.TakeoutExtras {
@@ -162,14 +193,16 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 		}
 		ex, _ := json.Marshal(extras)
 		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled, enabled_at, left_hint, takeout_extras, updated_by,
-				count_amount, count_pct, waste_approve, price_alert)
-			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $5, $4, COALESCE($6, 50000), COALESCE($7, 10), COALESCE($8, 50000), COALESCE($9, 10))
+				count_amount, count_pct, waste_approve, price_alert, reject_reasons)
+			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $5, $4, COALESCE($6, 50000), COALESCE($7, 10), COALESCE($8, 50000), COALESCE($9, 10),
+				NULLIF($10::text[], '{}'))
 			ON CONFLICT (branch_id) DO UPDATE SET enabled=$2,
 				enabled_at = CASE WHEN $2 AND NOT inventory_settings.enabled THEN now() ELSE inventory_settings.enabled_at END,
 				left_hint=$3, takeout_extras=$5, updated_by=$4, updated_at=now(),
 				count_amount=COALESCE($6, inventory_settings.count_amount), count_pct=COALESCE($7, inventory_settings.count_pct),
-				waste_approve=COALESCE($8, inventory_settings.waste_approve), price_alert=COALESCE($9, inventory_settings.price_alert)`,
-			branchID, in.Enabled, in.LeftHint, nullID(actor.ID), ex, in.CountAmount, in.CountPct, in.WasteApprove, in.PriceAlert); err != nil {
+				waste_approve=COALESCE($8, inventory_settings.waste_approve), price_alert=COALESCE($9, inventory_settings.price_alert),
+				reject_reasons = CASE WHEN $10::text[] IS NULL THEN inventory_settings.reject_reasons ELSE NULLIF($10::text[], '{}') END`,
+			branchID, in.Enabled, in.LeftHint, nullID(actor.ID), ex, in.CountAmount, in.CountPct, in.WasteApprove, in.PriceAlert, reasons); err != nil {
 			return err
 		}
 		if in.Enabled {

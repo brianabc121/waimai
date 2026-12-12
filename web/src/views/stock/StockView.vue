@@ -10,6 +10,7 @@ import { can, currentRole, session } from '../../session'
 import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
   type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview, type StockBatch, type Waste } from '../../stock'
 import StockItemForm from './StockItemForm.vue'
+import { reasonText, REJECT_CODES } from '../../stockReceive'
 import ReceiveForm from './ReceiveForm.vue'
 import OpeningSheet from './OpeningSheet.vue'
 import RecipeSheet from './RecipeSheet.vue'
@@ -242,12 +243,18 @@ const wasteApprove = ref('')
 const priceAlert = ref<number>(10)
 // what every takeout order takes once (a bag, a set of cutlery), §5.4
 const extras = ref<{ stock_item_id: number; qty: string }[]>([])
+// the reasons to refuse goods (docs/INVENTORY_FORM_DESIGN.md §5): one a line, the system's said in the person's language
+const rejects = ref('')
+const rejectsText = (rs: string[]) => rs.map(reasonText).join('\n')
+const rejectsOf = (text: string) => text.split('\n').map(x => x.trim()).filter(Boolean)
+  .map(x => REJECT_CODES.find(c => reasonText(c) === x) ?? x)
 watch(() => ov.value?.settings, s => {
   if (!s) return
   set.value = { ...s }
   countAmount.value = s.count_amount != null ? String(s.count_amount / 100) : ''
   wasteApprove.value = s.waste_approve != null ? String(s.waste_approve / 100) : ''
   priceAlert.value = s.price_alert ?? 10
+  rejects.value = rejectsText(s.reject_reasons?.length ? s.reject_reasons : REJECT_CODES)
   extras.value = (s.takeout_extras ?? []).map(x => ({ stock_item_id: x.stock_item_id, qty: qtyNum(x.qty) }))
 }, { immediate: true })
 const extraPicks = computed(() => (ov.value?.items ?? []).filter(x => !x.for_item))
@@ -255,7 +262,8 @@ const unitOf = (id: number) => ov.value?.items.find(x => x.id === id)?.unit ?? '
 async function saveSettings() {
   const body = { ...set.value, takeout_extras: extras.value.filter(x => x.stock_item_id && Number(x.qty) > 0)
     .map(x => ({ stock_item_id: x.stock_item_id, qty: toMilli(x.qty) })), count_amount: toMinor(countAmount.value),
-    waste_approve: toMinor(wasteApprove.value), price_alert: Number(priceAlert.value) || 0 }
+    waste_approve: toMinor(wasteApprove.value), price_alert: Number(priceAlert.value) || 0,
+    reject_reasons: rejectsOf(rejects.value) }
   try { await put(`${base}/stock/settings`, body); notice.value = t('kc.set.saved'); await load() } catch (e) { error.value = stockError(e) }
 }
 const newCat = ref('')
@@ -566,6 +574,12 @@ async function drop(kind: 'categories' | 'places', id: number) {
             <label class="field"><span>{{ t('kc.set.price_alert') }}</span>
               <input v-model.number="priceAlert" type="number" min="0" max="100" :disabled="!manage" data-testid="stock-set-price-alert" /></label>
             <small class="muted">{{ t('kc.set.price_hint') }}</small>
+          </fieldset>
+          <fieldset class="xbox" data-testid="stock-set-rejects">
+            <legend>{{ t('kc.rv.reasons') }}</legend>
+            <textarea v-model="rejects" rows="4" :disabled="!manage" data-testid="stock-set-rejects-text"></textarea>
+            <div class="row between"><small class="muted">{{ t('kc.rv.reasons_hint') }}</small>
+              <button v-if="manage" type="button" class="btn small link" @click="rejects = rejectsText(REJECT_CODES)">{{ t('kc.rv.reasons_reset') }}</button></div>
           </fieldset>
           <div v-if="manage"><button class="btn primary" data-testid="stock-set-save" @click="saveSettings">{{ t('save') }}</button></div>
         </section>

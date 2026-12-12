@@ -23,6 +23,8 @@ type checkMove struct {
 	lineQty     int
 	lineGone    bool
 	orderClosed bool
+	// goods given for nothing: no purchase, the last price left alone
+	gift bool
 }
 
 // CheckStock checks one store's books (KC1–KC5): every book is the sum of
@@ -32,22 +34,28 @@ type checkMove struct {
 // is the average cost of the moment (the last of it taking all), every cost
 // adjustment is the one the arithmetic gives, and the end is what is stored.
 func (a *App) CheckStock(ctx context.Context, branchID int64) ([]string, error) {
+	return checkStock(ctx, a.DB, branchID)
+}
+
+// checkStock is CheckStock on any connection (a test may check inside a
+// transaction it then rolls back, since stock moves can't be taken away).
+func checkStock(ctx context.Context, q Querier, branchID int64) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	var frozen bool
-	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='stock_moves_frozen')`).Scan(&frozen); err != nil {
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='stock_moves_frozen')`).Scan(&frozen); err != nil {
 		return nil, err
 	}
 	if !frozen {
 		fail("KC1 stock moves can be changed: the trigger is gone")
 	}
-	rows, err := a.DB.Query(ctx, `SELECT l.stock_item_id, l.qty, l.amount, l.last_amt, l.last_qty,
+	rows, err := q.Query(ctx, `SELECT l.stock_item_id, l.qty, l.amount, l.last_amt, l.last_qty,
 		COALESCE((SELECT sum(m.qty) FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id), 0),
 		COALESCE((SELECT sum(m.amount) FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id), 0),
 		COALESCE((SELECT m.amount FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id
-			AND m.kind IN ('receive', 'make_in', 'transfer_in') AND m.qty > 0 ORDER BY m.id DESC LIMIT 1), 0),
+			AND m.kind IN ('receive', 'make_in', 'transfer_in') AND m.qty > 0 AND NOT m.gift ORDER BY m.id DESC LIMIT 1), 0),
 		COALESCE((SELECT m.qty FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id
-			AND m.kind IN ('receive', 'make_in', 'transfer_in') AND m.qty > 0 ORDER BY m.id DESC LIMIT 1), 0)
+			AND m.kind IN ('receive', 'make_in', 'transfer_in') AND m.qty > 0 AND NOT m.gift ORDER BY m.id DESC LIMIT 1), 0)
 		FROM stock_levels l WHERE l.branch_id = $1 ORDER BY l.stock_item_id`, branchID)
 	if err != nil {
 		return nil, err
@@ -80,7 +88,7 @@ func (a *App) CheckStock(ctx context.Context, branchID int64) ([]string, error) 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	mrows, err := a.DB.Query(ctx, `SELECT id, stock_item_id, kind, qty, amount, COALESCE(idem, '') FROM stock_moves
+	mrows, err := q.Query(ctx, `SELECT id, stock_item_id, kind, qty, amount, COALESCE(idem, ''), gift FROM stock_moves
 		WHERE branch_id=$1 ORDER BY stock_item_id, id`, branchID)
 	if err != nil {
 		return nil, err
@@ -88,7 +96,7 @@ func (a *App) CheckStock(ctx context.Context, branchID int64) ([]string, error) 
 	byItem := map[int64][]checkMove{}
 	for mrows.Next() {
 		var m checkMove
-		if err := mrows.Scan(&m.id, &m.item, &m.kind, &m.qty, &m.amt, &m.idem); err != nil {
+		if err := mrows.Scan(&m.id, &m.item, &m.kind, &m.qty, &m.amt, &m.idem, &m.gift); err != nil {
 			mrows.Close()
 			return nil, err
 		}
@@ -112,24 +120,24 @@ func (a *App) CheckStock(ctx context.Context, branchID int64) ([]string, error) 
 			fail("KC5 stock item %d: replayed %d / %d, stored %d / %d", item, end.Qty, end.Amount, l.Qty, l.Amount)
 		}
 	}
-	msg, err := checkWastes(ctx, a.DB, branchID)
+	msg, err := checkWastes(ctx, q, branchID)
 	if err != nil {
 		return nil, err
 	}
 	bad = append(bad, msg...)
-	if msg, err = checkPurchases(ctx, a.DB, branchID); err != nil {
+	if msg, err = checkPurchases(ctx, q, branchID); err != nil {
 		return nil, err
 	}
 	bad = append(bad, msg...)
-	if msg, err = checkMakes(ctx, a.DB, branchID); err != nil {
+	if msg, err = checkMakes(ctx, q, branchID); err != nil {
 		return nil, err
 	}
 	bad = append(bad, msg...)
-	if msg, err = checkTransfers(ctx, a.DB, branchID); err != nil {
+	if msg, err = checkTransfers(ctx, q, branchID); err != nil {
 		return nil, err
 	}
 	bad = append(bad, msg...)
-	if msg, err = checkBatches(ctx, a.DB, branchID); err != nil {
+	if msg, err = checkBatches(ctx, q, branchID); err != nil {
 		return nil, err
 	}
 	return append(bad, msg...), nil
@@ -301,8 +309,11 @@ func replayStock(ms []checkMove) (stock.Level, []string) {
 		case (m.kind == "receive" || m.kind == "make_in" || m.kind == "transfer_in") && m.qty > 0:
 			// goods in, a batch made at what its parts were worth (KC11), or
 			// goods taken in from another store at what was sent (KC10): all
-			// set the last price
-			l, adj = stock.In(l, m.qty, m.amt, true)
+			// set the last price, but goods given for nothing (KC16)
+			if m.gift && m.amt != 0 {
+				fail("KC16 move %d: goods given for nothing came in at %d", m.id, m.amt)
+			}
+			l, adj = stock.In(l, m.qty, m.amt, !m.gift)
 			expect = adj != 0
 		case (m.kind == "sale" || m.kind == "adjust" || m.kind == "count_loss" || m.kind == "waste" || m.kind == "supplier_return" ||
 			m.kind == "make_out" || m.kind == "transfer_out") && m.qty < 0:

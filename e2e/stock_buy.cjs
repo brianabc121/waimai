@@ -3,7 +3,7 @@
 // and a supplier paid by the month that supplies it; 订货建议 suggests 12
 // boxes from that supplier; the owner makes the order, sets ₱80 a box,
 // sees the text for the supplier and marks it sent, and it is no longer
-// suggested. Goods come in against the order: 10 boxes, 1 refused at the
+// suggested. Goods come in against the order: 11 of 12 boxes, 1 refused at the
 // door, 2 short, with ₱20 of delivery: the book is 10 boxes at ₱800 and the
 // store owes the supplier ₱820. The receipt is corrected to ₱78 a box (the
 // old one reversed, a new one in): ₱780 on the book, ₱800 owed. A damaged
@@ -129,14 +129,29 @@ await owner.locator(`${tid('stock-waiting')} [data-doc="${dh}"] [data-act=receiv
 const rf = owner.locator(`${tid('receive-form')}[data-order="${dh}"]`)
 await rf.waitFor()
 const rl = rf.locator(tid('receive-line')).first()
-expect(await rl.locator(tid('receive-qty')).inputValue(), '12', 'what is still to come')
-await rl.locator(tid('receive-qty')).fill('10')
-await rl.locator(tid('receive-rejected')).fill('1')
-await rl.locator(`${tid('receive-short')}:has-text("短 2")`).waitFor()
+expect(await rl.locator(tid('receive-got')).innerText(), '12', 'what is still to come')
+// not right: 11 came, 1 of them refused (docs/INVENTORY_FORM_DESIGN.md §5)
+await rl.locator(tid('receive-off')).click()
+const sh = owner.locator(tid('receive-off-sheet'))
+await sh.locator(tid('receive-off-short')).check()
+await sh.locator(tid('receive-came')).fill('11')
+await sh.locator(tid('receive-off-reject')).check()
+await sh.locator(tid('receive-rejected')).fill('1')
+await sh.locator(`${tid('receive-reason')}[data-reason=broken]`).click()
+await sh.locator(`${tid('receive-off-sum')}:has-text("入库 10 盒")`).waitFor()
+await sh.locator(tid('receive-off-ok')).click()
+await sh.waitFor({ state: 'detached' })
+await rl.locator(`${tid('receive-short')}:has-text("少送 1")`).waitFor()
+await rl.locator(`${tid('receive-left')}:has-text("还差 2")`).waitFor()
 await rf.locator(tid('receive-fee')).fill('20')
+await rf.locator(tid('receive-next')).click()
+await rf.locator(tid('receive-check')).waitFor()
 await rf.locator(`${tid('receive-total')}:has-text("820")`).waitFor()
 await shot(owner, 'kb04-receive')
 await rf.locator(tid('receive-post')).click()
+// something was off: what came of it, the owner told
+await rf.locator(tid('receive-done')).waitFor()
+await rf.locator(tid('receive-done-ok')).click()
 const posted = owner.locator(`${tid('stock-notice')}:has-text("已入库")`)
 await posted.waitFor()
 const rk = (await posted.textContent()).match(/RK-\d+/)[0]

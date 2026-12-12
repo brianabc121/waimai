@@ -87,6 +87,10 @@ type BranchRole struct {
 	// workbench person.
 	StockDaily  bool `json:"stock_daily"`
 	stockTicked bool
+	// StockPayLimit: the owner let this workbench person pay a supplier
+	// paid on the spot from the drawer when taking its goods in, at most so
+	// much at a time (docs/INVENTORY_FORM_DESIGN.md §6, Q3)
+	StockPayLimit *int64 `json:"stock_pay_limit,omitempty"`
 }
 
 type User struct {
@@ -184,7 +188,8 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		EXISTS (SELECT 1 FROM branch_platforms bp
 			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
-		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_daily
+		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_daily,
+		r.stock_pay_limit
 		FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
 		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id)
@@ -196,7 +201,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
 		var modes []string
 		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
-			&modes, &r.Tables, &r.Classes, &r.stockTicked); err != nil {
+			&modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit); err != nil {
 			return nil, err
 		}
 		mb := Branch{ServiceModes: modes}
@@ -233,6 +238,9 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		u.Roles[i].Perms = permsFor(conf, u.Roles[i].BranchID, u.Roles[i].Role)
 		u.Roles[i].StockDaily = u.Roles[i].Role == "staff" && u.Roles[i].stockTicked ||
 			slices.Contains(u.Roles[i].Perms, PermInventoryDaily) || slices.Contains(u.Roles[i].Perms, PermInventoryManage)
+		if u.Roles[i].Role != "staff" || !u.Roles[i].stockTicked {
+			u.Roles[i].StockPayLimit = nil
+		}
 		if ps := posts[postKey{id, u.Roles[i].BranchID}]; ps != nil {
 			u.Roles[i].Posts = ps
 		}

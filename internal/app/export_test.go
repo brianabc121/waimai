@@ -432,3 +432,18 @@ func (a *App) StockAlertsAt(ctx context.Context, now time.Time) (int, error) {
 func (a *App) StockSellBatch(ctx context.Context, batchID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error { return stockSell(ctx, tx, batchID, Actor{Type: "system"}, false) })
 }
+
+// CheckStockTampered writes one move by hand inside a transaction, checks
+// the store's books there and rolls back: stock moves can't be taken away,
+// so a test that writes one wrong must not leave it behind.
+func (a *App) CheckStockTampered(ctx context.Context, branchID int64, tamper string, args ...any) ([]string, error) {
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, tamper, args...); err != nil {
+		return nil, err
+	}
+	return checkStock(ctx, tx, branchID)
+}
