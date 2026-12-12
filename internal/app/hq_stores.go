@@ -78,6 +78,9 @@ type HQStores struct {
 	Merchant HQMerchant `json:"merchant"`
 	Stores   []HQStore  `json:"stores"`
 	Groups   []HQGroup  `json:"groups"`
+	// Closed: the stores the merchant closed (§6.4), for those who reach
+	// every store
+	Closed []HQClosedStore `json:"closed"`
 }
 
 func storeStatus(paused, preparing bool, merchantStatus string) string {
@@ -247,6 +250,12 @@ func (a *App) HQStoreList(ctx context.Context, s *HQScope) (*HQStores, error) {
 	}
 	if out.Groups, err = a.hqGroups(ctx, s.MerchantID); err != nil {
 		return nil, err
+	}
+	out.Closed = []HQClosedStore{}
+	if s.All {
+		if out.Closed, err = hqClosedStores(ctx, a.DB, s.MerchantID); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

@@ -652,15 +652,25 @@ type HQPlace struct {
 // office role yet (q narrows by name, sign-in or number), for "加入" on the
 // roles page; those who have one are changed on their own row.
 func (a *App) HQCandidates(ctx context.Context, s *HQScope, q string) ([]HQCandidate, error) {
+	return a.storePeople(ctx, s.MerchantID, q, true)
+}
+
+// HQPeople lists the people of the merchant's stores and where they are,
+// those with a head office role too (the opening wizard's step 3, §6.3).
+func (a *App) HQPeople(ctx context.Context, s *HQScope, q string) ([]HQCandidate, error) {
+	return a.storePeople(ctx, s.MerchantID, q, false)
+}
+
+func (a *App) storePeople(ctx context.Context, merchantID int64, q string, notHQ bool) ([]HQCandidate, error) {
 	q = strings.TrimSpace(q)
 	out := []HQCandidate{}
 	idx := map[int64]int{}
 	err := rowsEach(ctx, a.DB, `SELECT u.id, u.display_name, u.username, u.phone, b.id, b.name, r.role, COALESCE(r.via, '')
 		FROM user_branch_roles r JOIN users u ON u.id = r.user_id JOIN branches b ON b.id = r.branch_id
 		WHERE b.merchant_id = $1 AND b.deleted_at IS NULL AND u.deleted_at IS NULL AND u.active
-		  AND NOT EXISTS (SELECT 1 FROM merchant_roles mr WHERE mr.merchant_id = $1 AND mr.user_id = u.id)
+		  AND NOT ($3 AND EXISTS (SELECT 1 FROM merchant_roles mr WHERE mr.merchant_id = $1 AND mr.user_id = u.id))
 		  AND ($2 = '' OR u.display_name ILIKE '%' || $2 || '%' OR u.username ILIKE '%' || $2 || '%' OR u.phone LIKE '%' || $2 || '%')
-		ORDER BY u.display_name, u.id, b.id LIMIT 400`, []any{s.MerchantID, likeEscape(q)}, func(r pgx.Rows) error {
+		ORDER BY u.display_name, u.id, b.id LIMIT 400`, []any{merchantID, likeEscape(q), notHQ}, func(r pgx.Rows) error {
 		var c HQCandidate
 		var p HQPlace
 		if err := r.Scan(&c.UserID, &c.DisplayName, &c.Username, &c.Phone, &p.BranchID, &p.BranchName, &p.Role, &p.Via); err != nil {

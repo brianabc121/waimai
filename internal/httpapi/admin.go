@@ -54,6 +54,7 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/merchants", s.createMerchant)
 	admin.GET("/merchants/:id", s.getMerchant)
 	admin.PUT("/merchants/:id", s.updateMerchant)
+	admin.PUT("/merchants/:id/chain", s.adminSetChain)
 	admin.POST("/merchants/:id/:action", s.merchantAction) // suspend, resume, restore
 	admin.DELETE("/merchants/:id", s.deleteMerchant)
 	admin.POST("/merchants/:id/branches", s.adminCreateBranch)
@@ -206,6 +207,20 @@ func (s *Server) updateMerchant(c *gin.Context) {
 		return
 	}
 	ok(c, s.App.UpdateMerchant(c, adminActor(c), id, in))
+}
+
+// adminSetChain sets whether the merchant opens stores itself and at most
+// how many (docs/CHAIN_DESIGN.md §15).
+func (s *Server) adminSetChain(c *gin.Context) {
+	id, found := idParam(c, "id")
+	if !found {
+		return
+	}
+	var in app.AdminChainInput
+	if !bind(c, &in) {
+		return
+	}
+	ok(c, s.App.AdminSetChain(c, adminActor(c), id, in))
 }
 
 func (s *Server) merchantAction(c *gin.Context) {

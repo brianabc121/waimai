@@ -4,9 +4,11 @@
 // stores an area manager runs. A store can be in several groups.
 import { computed, onMounted, ref } from 'vue'
 import { del, get, post, put } from '../../api'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
+import { money } from '../../moneyFmt'
 import { currentHQ, enterStore, hqCan, session } from '../../session'
-import { hqError, mark, markColor, type HQGroup, type HQStore, type HQStores } from '../../hq'
+import { hqError, mark, markColor, type HQCloseBlock, type HQGroup, type HQStore, type HQStores } from '../../hq'
+import HqOpenDrawer from './HqOpenDrawer.vue'
 
 const hq = computed(() => currentHQ()!)
 const data = ref<HQStores | null>(null)
@@ -19,6 +21,29 @@ async function load() {
 onMounted(load)
 
 const mayEdit = computed(() => hqCan('hq.stores'))
+const mayOpen = computed(() => hqCan('hq.open'))
+// the platform's rules (Q3): it may stop the merchant opening stores, or cap them
+const merchant = computed(() => data.value?.merchant)
+const canOpen = computed(() => !!merchant.value?.self_open && (merchant.value.max_stores == null || merchant.value.stores < merchant.value.max_stores))
+const opening = ref(false)
+const day = (s: string) => new Date(s).toLocaleDateString(intlTag())
+
+// closing a store (§6.4): what is still open comes first
+const closing = ref<{ store: HQStore; block: HQCloseBlock | null } | null>(null)
+const closeErr = ref('')
+async function askClose(s: HQStore) {
+  closeErr.value = ''
+  closing.value = { store: s, block: null }
+  try { closing.value.block = await get<HQCloseBlock>(`/hq/${hq.value.merchant_id}/stores/${s.id}/close`) } catch (e) { closeErr.value = hqError(e) }
+}
+const blocked = (b: HQCloseBlock) => b.orders > 0 || b.credit !== 0 || b.staff || b.supplier !== 0
+async function closeStore() {
+  const c = closing.value
+  if (!c?.block || blocked(c.block)) return
+  busy.value = true; closeErr.value = ''
+  try { await post(`/hq/${hq.value.merchant_id}/stores/${c.store.id}/close`, {}); closing.value = null; await load() } catch (e) { closeErr.value = hqError(e) }
+  busy.value = false
+}
 const groupOf = (id: number) => data.value?.groups.find(g => g.id === id)
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase()
@@ -67,6 +92,7 @@ async function remove() {
       <div><h1>{{ t('ls.s.title') }}</h1><p class="ox-sub">{{ t('ls.s.sub', { n: data?.stores.length ?? 0 }) }}</p></div>
       <div class="ox-acts">
         <button v-if="mayEdit" class="btn" data-testid="hq-group-new" @click="edit()">{{ t('ls.g.new') }}</button>
+        <button v-if="mayOpen" class="btn primary" data-testid="hq-open-store" :disabled="!data || !canOpen" :title="data && !canOpen ? t(merchant?.self_open ? 'ls.e.MAX_STORES' : 'ls.e.SELF_OPEN_OFF') : ''" @click="opening = true">+ {{ t('ls.o.open') }}</button>
       </div>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
@@ -92,12 +118,14 @@ async function remove() {
               <td><span v-for="b in s.brands" :key="b.id" class="ox-tag brand">{{ b.name }}</span></td>
               <td class="small">{{ leaderText(s) }}</td>
               <td><span class="st" :class="s.status">{{ s.status === 'paused' ? t('ls.st.paused0') : t('ls.st.' + s.status) }}</span></td>
-              <td class="right"><button v-if="myRole(s.id)" class="btn small" data-testid="hq-store-enter" @click="open(s)">{{ t('ls.s.enter') }}</button></td>
+              <td class="right nowrap"><button v-if="mayOpen && (data?.stores.length ?? 0) > 1" class="btn link small bad" data-testid="hq-store-close" @click="askClose(s)">{{ t('ls.x.close') }}</button>
+                <button v-if="myRole(s.id)" class="btn small" data-testid="hq-store-enter" @click="open(s)">{{ t('ls.s.enter') }}</button></td>
             </tr>
           </tbody>
         </table>
       </div>
     </section>
+    <div class="hq-panels">
     <section class="ox-panel" data-testid="hq-groups">
       <div class="ox-panel-h"><h2>{{ t('ls.g.title') }}</h2><span class="small muted">{{ t('ls.g.hint') }}</span></div>
       <p v-if="data && !data.groups.length" class="muted small">{{ t('ls.g.empty') }}</p>
@@ -108,6 +136,51 @@ async function remove() {
         <button v-if="mayEdit" class="btn small" data-testid="hq-group-edit" @click="edit(g)">{{ t('edit') }}</button>
       </div>
     </section>
+    <section class="ox-panel" data-testid="hq-closed">
+      <div class="ox-panel-h"><h2>{{ t('ls.x.panel') }}</h2></div>
+      <p class="small muted">{{ t('ls.x.panel_d') }}</p>
+      <p v-if="data && !data.closed?.length" class="small muted">{{ t('ls.x.none') }}</p>
+      <div v-for="c in data?.closed ?? []" :key="c.id" class="hq-krow" :data-closed="c.id">
+        <span><b>{{ c.name }}</b> <small class="muted">{{ c.city }}</small></span><span class="small muted">{{ t('ls.x.closed_at', { date: day(c.closed_at) }) }}</span>
+      </div>
+    </section>
+    <section class="ox-panel" data-testid="hq-rules">
+      <div class="ox-panel-h"><h2>{{ t('ls.ru.title') }}</h2></div>
+      <p class="small muted">{{ t('ls.ru.d') }}</p>
+      <div class="hq-krow"><span>{{ t('ls.ru.self') }}</span><b :class="merchant?.self_open ? 'good' : 'bad'" data-testid="hq-rule-self">{{ merchant?.self_open ? t('ls.ru.on') : t('ls.ru.off') }}</b></div>
+      <div class="hq-krow"><span>{{ t('ls.ru.max') }}</span><b>{{ merchant?.max_stores == null ? t('ls.ru.nolimit') : t('ls.o.limit', { n: merchant.max_stores, m: merchant.stores }) }}</b></div>
+      <div class="hq-krow"><span>{{ t('ls.ru.newstore') }}</span><span class="small">{{ t('ls.ru.newstore_d') }}</span></div>
+      <div class="hq-krow"><span>{{ t('ls.ru.watch') }}</span><span class="small">{{ t('ls.ru.watch_d') }}</span></div>
+    </section>
+    </div>
+
+    <HqOpenDrawer v-if="opening && data" :mid="hq.merchant_id" :data="data" @close="opening = false" @opened="load" />
+
+    <div v-if="closing" class="ckdesk-mask" data-testid="hq-close" @click.self="closing = null">
+      <aside class="ckdesk hq-drawer">
+        <div class="row between ckdesk-h"><b>{{ t('ls.x.title', { name: closing.store.name }) }}</b><button class="btn link" :aria-label="t('close')" @click="closing = null">×</button></div>
+        <div class="stack hq-form">
+          <p class="small">{{ t('ls.x.d') }}</p>
+          <template v-if="closing.block">
+            <div v-if="!blocked(closing.block)" class="banner ok" data-testid="hq-close-ok">{{ t('ls.x.ok') }}</div>
+            <div v-else class="banner warn" data-testid="hq-close-blocked">
+              <b>{{ t('ls.x.first') }}</b>
+              <ul class="hq-blk">
+                <li v-if="closing.block.orders">{{ t('ls.x.orders', { n: closing.block.orders }) }}</li>
+                <li v-if="closing.block.credit">{{ t('ls.x.credit', { amt: money(closing.block.credit, closing.block.currency) }) }}</li>
+                <li v-if="closing.block.staff">{{ t('ls.x.staff') }}</li>
+                <li v-if="closing.block.supplier">{{ t('ls.x.supplier', { amt: money(closing.block.supplier, closing.block.currency) }) }}</li>
+              </ul>
+            </div>
+          </template>
+          <div v-if="closeErr" class="banner bad">{{ closeErr }}</div>
+          <div class="row between">
+            <button class="btn" @click="closing = null">{{ t('cancel') }}</button>
+            <button class="btn primary bad" :disabled="busy || !closing.block || blocked(closing.block)" data-testid="hq-close-confirm" @click="closeStore">{{ t('ls.x.confirm') }}</button>
+          </div>
+        </div>
+      </aside>
+    </div>
 
     <div v-if="editing" class="ckdesk-mask" data-testid="hq-group-form" @click.self="editing = null">
       <aside class="ckdesk hq-drawer">
@@ -137,4 +210,12 @@ async function remove() {
 <style>
 .hq-grow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid #f0e6d8; }
 .ox-tag.brand { background: #fff; border: 1px solid #e5d6c2; }
+.hq-panels { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; align-items: start; }
+.hq-panels > .ox-panel { margin: 0; }
+@media (max-width: 1100px) { .hq-panels { grid-template-columns: 1fr; } }
+.hq-krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #f0e6d8; font-size: 14px; }
+.hq-krow b.good { color: #0f766e; } .hq-krow b.bad { color: #b42318; }
+.hq-blk { margin: 6px 0 0; padding-left: 18px; }
+td.nowrap { white-space: nowrap; }
+.btn.link.bad { color: #b42318; }
 </style>

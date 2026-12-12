@@ -1,0 +1,884 @@
+package app
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Opening and closing stores from the head office (docs/CHAIN_DESIGN.md
+// §6.3, §6.4, Q3, Q4): the boss, or an administrator ticked for it, opens a
+// store in three steps (where it is, what to copy from a store of theirs,
+// who runs it) and closes one once nothing is owed.
+
+// HQCopy is what step 2 copies from the store From. Settings, Templates and
+// Items carry prices, so they are copied only into a store of the same
+// money (errCopyCurrency); Items needs the templates they use and takes
+// them along.
+type HQCopy struct {
+	Settings  bool `json:"settings"`
+	Items     bool `json:"items"`
+	Templates bool `json:"templates"`
+	Perms     bool `json:"perms"`
+	Tables    bool `json:"tables"`
+}
+
+// HQOpenPerson is someone who goes to the new store: a person of the
+// merchant's stores or head office (UserID), or a new account (New); Role
+// is manager, cashier or staff (the store manager is a manager).
+type HQOpenPerson struct {
+	UserID int64    `json:"user_id"`
+	New    *NewUser `json:"new"`
+	Role   string   `json:"role"`
+}
+
+type HQOpenInput struct {
+	Name   string      `json:"name"`
+	Phone  string      `json:"phone"`
+	Modes  []string    `json:"modes"`
+	Place  SignupPlace `json:"place"`
+	From   int64       `json:"from"`
+	Copy   HQCopy      `json:"copy"`
+	Groups []int64     `json:"groups"`
+	// Manager runs the store (step 3); People come along from other stores.
+	Manager *HQOpenPerson  `json:"manager"`
+	People  []HQOpenPerson `json:"people"`
+}
+
+// HQOpened is the new store and what went into it.
+type HQOpened struct {
+	BranchID  int64  `json:"branch_id"`
+	Slug      string `json:"slug"`
+	Currency  string `json:"currency"`
+	Items     int    `json:"items"`
+	Templates int    `json:"templates"`
+	Tables    int    `json:"tables"`
+	People    int    `json:"people"`
+}
+
+var (
+	errSelfOpenOff  = Err(http.StatusForbidden, "SELF_OPEN_OFF", "the platform opens this merchant's stores: ask the platform")
+	errMaxStores    = Err(http.StatusConflict, "MAX_STORES", "the merchant has as many stores as the platform allows")
+	errCopyCurrency = Err(http.StatusConflict, "COPY_CURRENCY", "settings, option templates and goods carry prices: copy them only between stores of the same money")
+)
+
+var openModes = []string{"delivery", "pickup", "dine_in", "visit", "home", "parcel"}
+
+func (in *HQOpenInput) clean() error {
+	p := &in.Place
+	for _, s := range []*string{&in.Name, &in.Phone, &p.CountryCode, &p.Country, &p.Province, &p.City, &p.District, &p.PostalCode, &p.Address, &p.Unit} {
+		*s = strings.TrimSpace(*s)
+	}
+	p.CountryCode = strings.ToUpper(p.CountryCode)
+	modes := []string{}
+	for _, m := range openModes {
+		if slices.Contains(in.Modes, m) {
+			modes = append(modes, m)
+		}
+	}
+	for _, m := range in.Modes {
+		if !slices.Contains(openModes, m) {
+			return ErrValidation("modes are delivery, pickup, dine_in, visit, home or parcel")
+		}
+	}
+	in.Modes = modes
+	n := utf8.RuneCountInString
+	switch {
+	case in.Name == "" || n(in.Name) > 40:
+		return ErrValidation("enter the store's name, in up to 40 characters")
+	case len(in.Modes) == 0:
+		return ErrValidation("choose at least one way of selling")
+	case (p.Lat == nil) != (p.Lng == nil) || p.Lat != nil && !validLatLng(LatLng{*p.Lat, *p.Lng}):
+		return ErrValidation("pick where the store is on the map")
+	case p.Lat == nil && (p.City == "" || p.Address == ""):
+		return ErrValidation("enter the store's city and address")
+	case len(p.CountryCode) != 2 || CurrencyOf(p.CountryCode) == "":
+		return ErrValidation("choose the country the store is in")
+	case n(in.Phone) > 40 || n(p.Country) > 100 || n(p.Province) > 100 || n(p.City) > 100 || n(p.District) > 100 ||
+		n(p.PostalCode) > 20 || n(p.Address) > 240 || n(p.Unit) > 50:
+		return ErrValidation("one of the fields is too long")
+	case in.From == 0:
+		return ErrValidation("choose the store to copy from")
+	}
+	if in.Copy.Items {
+		in.Copy.Templates = true
+	}
+	return nil
+}
+
+// HQOpenStore opens a store of the merchant (§6.3). It starts getting ready
+// (筹备中) with the opening guide, as a store opened by sign-up does.
+func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQOpened, error) {
+	if s.ReadOnly || !s.Can(PermHQOpen) {
+		return nil, errHQForbidden
+	}
+	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	out := &HQOpened{}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		_, status, deletedAt, err := lockMerchant(ctx, tx, s.MerchantID)
+		if err != nil {
+			return err
+		}
+		if deletedAt != nil {
+			return ErrNotFound
+		}
+		if status != "active" {
+			return errMerchantSuspended
+		}
+		var selfOpen bool
+		var maxStores *int
+		var stores int
+		if err := tx.QueryRow(ctx, `SELECT m.self_open, m.max_stores,
+				(SELECT count(*) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL)
+			FROM merchants m WHERE m.id=$1`, s.MerchantID).Scan(&selfOpen, &maxStores, &stores); err != nil {
+			return err
+		}
+		if !selfOpen {
+			return errSelfOpenOff
+		}
+		if maxStores != nil && stores >= *maxStores {
+			return errMaxStores
+		}
+		// the store copied from
+		var from struct {
+			currency, businessType, menuLang string
+		}
+		err = tx.QueryRow(ctx, `SELECT currency, business_type, menu_lang FROM branches
+			WHERE id=$1 AND merchant_id=$2 AND deleted_at IS NULL`, in.From, s.MerchantID).
+			Scan(&from.currency, &from.businessType, &from.menuLang)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		p := in.Place
+		cur := CurrencyOf(p.CountryCode)
+		if cur != from.currency && (in.Copy.Settings || in.Copy.Templates || in.Copy.Items) {
+			return errCopyCurrency
+		}
+		lat, lng := 0.0, 0.0
+		if p.Lat != nil {
+			lat, lng = *p.Lat, *p.Lng
+		}
+		address := p.Address
+		if p.Unit != "" {
+			address = strings.TrimSpace(p.Unit + " " + address)
+		}
+		var storeNo int
+		if err := tx.QueryRow(ctx, `SELECT nextval('branch_store_no_seq')`).Scan(&storeNo); err != nil {
+			return err
+		}
+		slug, err := freeSlug(ctx, tx, in.Name, storeNo)
+		if err != nil {
+			return err
+		}
+		code, err := freeStoreCode(ctx, tx, in.Name, storeNo)
+		if err != nil {
+			return err
+		}
+		has := func(m string) bool { return slices.Contains(in.Modes, m) }
+		// the same defaults as a store opened by sign-up (docs/MERCHANT_SIGNUP_DESIGN.md
+		// §5.5); not open to customers until its owner opens it
+		if err := tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, timezone, currency, address, phone,
+			tax_rate_bp, tax_inclusive, service_charge_bp, packaging_fee, min_order_amount, open_time, close_time,
+			delivery_enabled, pickup_enabled, notify_sms, lat, lng, country_code, country, province, city, district, postal_code,
+			menu_lang, store_code, store_no, business_type, service_modes, opened_at, try_nonce)
+			VALUES ($1,$2,$3,$4,$5,$6,$7, 0, true, 0, 0, 0, '10:00', '22:00', $8, $9, false, $10, $11, $12, $13, $14, $15, $16, $17,
+			$18, $19, $20, $21, $22, NULL, $23) RETURNING id`,
+			s.MerchantID, slug, in.Name, TimezoneOf(p.CountryCode, lat, lng), cur, address, in.Phone, has("delivery"), has("pickup"),
+			p.Lat, p.Lng, p.CountryCode, p.Country, p.Province, p.City, p.District, p.PostalCode, from.menuLang, code, storeNo,
+			from.businessType, in.Modes, randomBytes(16)).Scan(&out.BranchID); err != nil {
+			return err
+		}
+		out.Slug, out.Currency = slug, cur
+		bid := out.BranchID
+		if _, err := tx.Exec(ctx, `INSERT INTO branch_categories (branch_id, category_id)
+			SELECT $1, category_id FROM branch_categories WHERE branch_id=$2 ON CONFLICT DO NOTHING`, bid, in.From); err != nil {
+			return err
+		}
+		if in.Copy.Settings {
+			if err := copyStoreSettings(ctx, tx, in.From, bid); err != nil {
+				return err
+			}
+		} else {
+			if err := askHome(ctx, tx, bid, in.Modes); err != nil {
+				return err
+			}
+			if has("visit") || has("home") {
+				if _, err := tx.Exec(ctx, `UPDATE branches SET booking_settings=$2 WHERE id=$1`, bid,
+					bookingDefaultsJSON(from.businessType)); err != nil {
+					return err
+				}
+			}
+		}
+		if has("visit") || has("home") {
+			if err := seedForms(ctx, tx, bid, from.businessType); err != nil {
+				return err
+			}
+		}
+		if has("parcel") && !in.Copy.Settings {
+			if err := seedParcelStore(ctx, tx, bid); err != nil {
+				return err
+			}
+		}
+		cp := newStoreCopy()
+		if in.Copy.Settings || in.Copy.Items {
+			if err := cp.stationsOf(ctx, tx, in.From, bid); err != nil {
+				return err
+			}
+		}
+		if in.Copy.Templates {
+			if out.Templates, err = cp.copyTemplates(ctx, tx, in.From, bid); err != nil {
+				return err
+			}
+		} else if set := starterSetOf(from.businessType); set != nil {
+			if _, err := addStarters(ctx, tx, bid, set.Templates, set.Key); err != nil {
+				return err
+			}
+		}
+		if in.Copy.Items {
+			if out.Items, err = cp.copyItems(ctx, tx, in.From, bid); err != nil {
+				return err
+			}
+		}
+		if in.Copy.Perms {
+			// the old store's table as it works there, through the store's
+			// own save (its change log too); defaults stay defaults
+			conf, err := branchPerms(ctx, tx, []int64{in.From})
+			if err != nil {
+				return err
+			}
+			if err := saveRolePerms(ctx, tx, s.UserID, bid, RolePermsInput{Cashier: permsFor(conf, in.From, "cashier"),
+				Manager: permsFor(conf, in.From, "manager")}); err != nil {
+				return err
+			}
+		}
+		if in.Copy.Tables {
+			rows, err := tx.Query(ctx, `SELECT name, active, sort, area, seats FROM dining_tables WHERE branch_id=$1 ORDER BY sort, id`, in.From)
+			if err != nil {
+				return err
+			}
+			type table struct {
+				name, area  string
+				active      bool
+				sort, seats int
+			}
+			var tables []table
+			for rows.Next() {
+				var t table
+				if err := rows.Scan(&t.name, &t.active, &t.sort, &t.area, &t.seats); err != nil {
+					rows.Close()
+					return err
+				}
+				tables = append(tables, t)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			for _, t := range tables {
+				if _, err := tx.Exec(ctx, `INSERT INTO dining_tables (branch_id, name, qr_token, active, sort, area, seats)
+					VALUES ($1,$2,$3,$4,$5,$6,$7)`, bid, t.name, base64.RawURLEncoding.EncodeToString(randomBytes(12)),
+					t.active, t.sort, t.area, t.seats); err != nil {
+					return err
+				}
+			}
+			out.Tables = len(tables)
+		}
+		// the groups it is in, then the head office's people (bosses own it,
+		// administrators and the groups' area managers manage it)
+		if g := uniqueIDs(in.Groups); len(g) > 0 {
+			tag, err := tx.Exec(ctx, `INSERT INTO store_group_members (group_id, branch_id)
+				SELECT id, $2 FROM store_groups WHERE merchant_id=$1 AND id = ANY($3)`, s.MerchantID, bid, g)
+			if err != nil {
+				return err
+			}
+			if int(tag.RowsAffected()) != len(g) {
+				return ErrNotFound
+			}
+		}
+		if err := syncHQRoles(ctx, tx, s.MerchantID); err != nil {
+			return err
+		}
+		people := in.People
+		if in.Manager != nil {
+			m := *in.Manager
+			m.Role = "manager"
+			people = append([]HQOpenPerson{m}, people...)
+		}
+		for _, x := range people {
+			added, err := addToStore(ctx, tx, s.MerchantID, bid, in.From, x)
+			if err != nil {
+				return err
+			}
+			if added {
+				out.People++
+			}
+		}
+		if err := branchChanged(ctx, tx, bid); err != nil {
+			return err
+		}
+		return hqLog(ctx, tx, s.MerchantID, s.UserID, "store.open", map[string]any{"branch_id": bid, "name": in.Name,
+			"from": in.From, "copy": in.Copy, "items": out.Items, "templates": out.Templates})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+var errMerchantSuspended = Err(http.StatusForbidden, "MERCHANT_SUSPENDED", "the platform has stopped this merchant")
+
+// addToStore puts someone of the merchant into one of its stores at a role
+// (docs/CHAIN_DESIGN.md §11.1, Q21): a person of its stores or head office,
+// or a new account. Someone already there (by the head office too) stays as
+// they are; added is false then.
+func addToStore(ctx context.Context, tx pgx.Tx, merchantID, branchID, from int64, x HQOpenPerson) (added bool, err error) {
+	switch x.Role {
+	case "manager", "cashier", "staff":
+	default:
+		return false, ErrValidation("the role at the store is manager, cashier or staff")
+	}
+	if x.New != nil {
+		nu := *x.New
+		nu.Role = x.Role
+		_, err := createUser(ctx, tx, nu, branchID)
+		return err == nil, err
+	}
+	var ours bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE u.id=$2 AND u.deleted_at IS NULL AND u.active AND (
+			EXISTS (SELECT 1 FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id
+				WHERE r.user_id = u.id AND b.merchant_id=$1 AND b.deleted_at IS NULL)
+			OR EXISTS (SELECT 1 FROM merchant_roles m WHERE m.user_id = u.id AND m.merchant_id=$1)))`,
+		merchantID, x.UserID).Scan(&ours); err != nil {
+		return false, err
+	}
+	if !ours {
+		return false, ErrNotFound
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO user_branch_roles (user_id, branch_id, role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+		x.UserID, branchID, x.Role)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	// a rider or packer at the store copied from rides or packs here too;
+	// kitchen stations and the store's own posts are set at the new store
+	if x.Role == "staff" && from != 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO staff_posts (user_id, branch_id, kind)
+			SELECT DISTINCT user_id, $2::bigint, kind FROM staff_posts WHERE user_id=$1 AND branch_id=$3 AND kind IN ('rider', 'packing')
+			ON CONFLICT DO NOTHING`, x.UserID, branchID, from); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// HQCopyFrom is what a store would give a new one (§6.3 step 2): its
+// settings in short and how many goods, templates and tables it has.
+type HQCopyFrom struct {
+	BranchID        int64  `json:"branch_id"`
+	Currency        string `json:"currency"`
+	TaxRateBP       int    `json:"tax_rate_bp"`
+	TaxInclusive    bool   `json:"tax_inclusive"`
+	ServiceChargeBP int    `json:"service_charge_bp"`
+	PackagingFee    int64  `json:"packaging_fee"`
+	OpenTime        string `json:"open_time"`
+	CloseTime       string `json:"close_time"`
+	Items           int    `json:"items"`
+	Templates       int    `json:"templates"`
+	Tables          int    `json:"tables"`
+	PermsOwn        bool   `json:"perms_own"`
+}
+
+func (a *App) HQCopyPreview(ctx context.Context, s *HQScope, branchID int64) (*HQCopyFrom, error) {
+	if !s.Can(PermHQOpen) {
+		return nil, errHQForbidden
+	}
+	c := &HQCopyFrom{BranchID: branchID}
+	err := a.DB.QueryRow(ctx, `SELECT b.currency, b.tax_rate_bp, b.tax_inclusive, b.service_charge_bp, b.packaging_fee,
+			b.open_time, b.close_time,
+			(SELECT count(*) FROM menu_items i JOIN menu_categories c ON c.id = i.category_id
+				WHERE i.branch_id = b.id AND NOT i.archived AND NOT c.archived),
+			(SELECT count(*) FROM option_templates t WHERE t.branch_id = b.id AND t.purpose <> 'item_note'),
+			(SELECT count(*) FROM dining_tables d WHERE d.branch_id = b.id),
+			EXISTS (SELECT 1 FROM branch_role_perms p WHERE p.branch_id = b.id)
+		FROM branches b WHERE b.id=$1 AND b.merchant_id=$2 AND b.deleted_at IS NULL`, branchID, s.MerchantID).
+		Scan(&c.Currency, &c.TaxRateBP, &c.TaxInclusive, &c.ServiceChargeBP, &c.PackagingFee, &c.OpenTime, &c.CloseTime,
+			&c.Items, &c.Templates, &c.Tables, &c.PermsOwn)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return c, err
+}
+
+// storeSettings are the columns of a store copied with its settings (§6.3
+// step 2: tax, service charge, packaging fee, order taking, payment
+// methods, opening hours and the like); where it is, its name, numbers and
+// codes, and its state are its own.
+const storeSettings = `tax_rate_bp, tax_inclusive, service_charge_bp, packaging_fee, min_order_amount, accept_timeout_minutes,
+	open_time, close_time, scheduling_enabled, prep_minutes, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent,
+	detour_meters, notice, intro, baskets_enabled, contact_fields, tagline, chat_enabled, chat_auto_reply_on, chat_auto_reply,
+	menu_langs_off, dine_presets, addon_confirm_minutes, cook_target_minutes, pay_settings, discount_reasons, queue_settings,
+	day_reset_time, credit_approve_over, credit_daily_limit, topup_approve_over, work_shifts_on, meet_spot, chat_reply_time,
+	staff_langs, features, booking_settings, service_fee_on_service, pack_approve_over, parcel_settings, notify_sms`
+
+func copyStoreSettings(ctx context.Context, tx pgx.Tx, from, to int64) error {
+	_, err := tx.Exec(ctx, `UPDATE branches n SET (`+storeSettings+`) = (SELECT `+storeSettings+` FROM branches s WHERE s.id=$1)
+		WHERE n.id=$2`, from, to)
+	return err
+}
+
+// storeCopy keeps the new ids of what was copied, to point the copies of
+// the next tables at.
+type storeCopy struct {
+	stations, templates, tplItems, cats, items, groups, options map[int64]int64
+}
+
+func newStoreCopy() *storeCopy {
+	return &storeCopy{stations: map[int64]int64{}, templates: map[int64]int64{}, tplItems: map[int64]int64{},
+		cats: map[int64]int64{}, items: map[int64]int64{}, groups: map[int64]int64{}, options: map[int64]int64{}}
+}
+
+// stationsOf copies the store's kitchen stations, which goods go to.
+func (cp *storeCopy) stationsOf(ctx context.Context, tx pgx.Tx, from, to int64) error {
+	return copyEach(ctx, tx, cp.stations, `SELECT id FROM kitchen_stations WHERE branch_id=$1 ORDER BY id`, []any{from},
+		`INSERT INTO kitchen_stations (branch_id, name, name_en, active, sort)
+		SELECT $2, name, name_en, active, sort FROM kitchen_stations WHERE id=$1 RETURNING id`, to)
+}
+
+// copyEach copies the rows the first query lists, one by one, with insert
+// (whose $1 is the row's id, the rest args), and keeps old id → new id.
+func copyEach(ctx context.Context, tx pgx.Tx, ids map[int64]int64, list string, listArgs []any, insert string, args ...any) error {
+	rows, err := tx.Query(ctx, list, listArgs...)
+	if err != nil {
+		return err
+	}
+	var old []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		old = append(old, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range old {
+		var n int64
+		if err := tx.QueryRow(ctx, insert, append([]any{id}, args...)...).Scan(&n); err != nil {
+			return fmt.Errorf("copy %d: %w", id, err)
+		}
+		ids[id] = n
+	}
+	return nil
+}
+
+// keys and values of an id map, as two lists for unnest.
+func idPairs(m map[int64]int64) (olds, news []int64) {
+	for k, v := range m {
+		olds = append(olds, k)
+		news = append(news, v)
+	}
+	return
+}
+
+// copyTranslations copies the translations of entity's rows to their
+// copies at the new store.
+func copyTranslations(ctx context.Context, tx pgx.Tx, entity string, ids map[int64]int64, to int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	olds, news := idPairs(ids)
+	_, err := tx.Exec(ctx, `INSERT INTO content_translations (entity, entity_id, field, lang, branch_id, text, status, source_hash,
+			provider, updated_by, updated_at, prev_text)
+		SELECT t.entity, m.n, t.field, t.lang, $4, t.text, t.status, t.source_hash, t.provider, t.updated_by, now(), t.prev_text
+		FROM content_translations t JOIN unnest($2::bigint[], $3::bigint[]) AS m(o, n) ON m.o = t.entity_id
+		WHERE t.entity=$1 ON CONFLICT DO NOTHING`, entity, olds, news, to)
+	return err
+}
+
+// templates copies the store's option templates (sizes, extras, flavours,
+// notes), their items and the ways of selling they are used for.
+func (cp *storeCopy) copyTemplates(ctx context.Context, tx pgx.Tx, from, to int64) (int, error) {
+	// every store has its item note (商品备注, made with the store): the new
+	// store's takes the old one's wording and tags
+	var oldNote, newNote int64
+	err := tx.QueryRow(ctx, `SELECT o.id, n.id FROM option_templates o, option_templates n
+		WHERE o.branch_id=$1 AND o.purpose='item_note' AND n.branch_id=$2 AND n.purpose='item_note'`, from, to).Scan(&oldNote, &newNote)
+	if err != nil && !isNoRows(err) {
+		return 0, err
+	}
+	if oldNote != 0 {
+		if _, err := tx.Exec(ctx, `UPDATE option_templates n SET (name, title, title_en, icon, min_select, max_select, allow_qty,
+				priced, free_text, max_chars, placeholder, sort, timed) = (SELECT name, title, title_en, icon, min_select, max_select,
+				allow_qty, priced, free_text, max_chars, placeholder, sort, timed FROM option_templates WHERE id=$1)
+			WHERE n.id=$2`, oldNote, newNote); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM option_template_items WHERE template_id=$1`, newNote); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM option_template_modes WHERE template_id=$1`, newNote); err != nil {
+			return 0, err
+		}
+		cp.templates[oldNote] = newNote
+	}
+	if err := copyEach(ctx, tx, cp.templates, `SELECT id FROM option_templates WHERE branch_id=$1 AND purpose <> 'item_note' ORDER BY id`, []any{from},
+		`INSERT INTO option_templates (branch_id, purpose, name, title, title_en, icon, min_select, max_select, allow_qty, priced,
+			free_text, max_chars, placeholder, sort, timed)
+		SELECT $2, purpose, name, title, title_en, icon, min_select, max_select, allow_qty, priced, free_text, max_chars,
+			placeholder, sort, timed FROM option_templates WHERE id=$1 RETURNING id`, to); err != nil {
+		return 0, err
+	}
+	for old, n := range cp.templates {
+		if _, err := tx.Exec(ctx, `INSERT INTO option_template_modes (template_id, mode)
+			SELECT $2, mode FROM option_template_modes WHERE template_id=$1`, old, n); err != nil {
+			return 0, err
+		}
+		items := map[int64]int64{}
+		if err := copyEach(ctx, tx, items, `SELECT id FROM option_template_items WHERE template_id=$1 ORDER BY id`, []any{old},
+			`INSERT INTO option_template_items (template_id, code, name, name_en, price, sold_out, active, sort, extra_min, preset)
+			SELECT $2, code, name, name_en, price, sold_out, active, sort, extra_min, preset
+			FROM option_template_items WHERE id=$1 RETURNING id`, n); err != nil {
+			return 0, err
+		}
+		for k, v := range items {
+			cp.tplItems[k] = v
+		}
+	}
+	// what an option uses from the stock, for every item that does not set
+	// its own (item_id is null; the items' own come with the items)
+	olds, news := idPairs(cp.tplItems)
+	if _, err := tx.Exec(ctx, `INSERT INTO option_stock_lines (template_item_id, stock_item_id, mode, qty, pct, channel)
+		SELECT m.n, l.stock_item_id, l.mode, l.qty, l.pct, l.channel
+		FROM option_stock_lines l JOIN unnest($1::bigint[], $2::bigint[]) AS m(o, n) ON m.o = l.template_item_id
+		WHERE l.item_id IS NULL`, olds, news); err != nil {
+		return 0, err
+	}
+	if err := copyTranslations(ctx, tx, "option_template", cp.templates, to); err != nil {
+		return 0, err
+	}
+	return len(cp.templates), copyTranslations(ctx, tx, "option_item", cp.tplItems, to)
+}
+
+// items copies the store's goods on sale or put away (not those deleted):
+// categories, goods, their own options, the templates they use and their
+// own prices there, recipes and what they take from the stock.
+func (cp *storeCopy) copyItems(ctx context.Context, tx pgx.Tx, from, to int64) (int, error) {
+	if err := copyEach(ctx, tx, cp.cats, `SELECT id FROM menu_categories WHERE branch_id=$1 AND NOT archived ORDER BY id`, []any{from},
+		`INSERT INTO menu_categories (branch_id, name, name_en, sort, archived, required)
+		SELECT $2, name, name_en, sort, archived, required FROM menu_categories WHERE id=$1 RETURNING id`, to); err != nil {
+		return 0, err
+	}
+	catOld, catNew := idPairs(cp.cats)
+	stOld, stNew := idPairs(cp.stations)
+	if err := copyEach(ctx, tx, cp.items, `SELECT id FROM menu_items WHERE branch_id=$1 AND NOT archived
+			AND category_id = ANY($2) ORDER BY id`, []any{from, catOld},
+		`INSERT INTO menu_items (branch_id, category_id, name, name_en, description, image_url, price, published, sold_out,
+			needs_prep, delivery_available, pickup_available, sort, archived, station_id, photos, details, dine_in_available, code,
+			kind, dur_do, dur_wait, dur_do2, buffer_min, online_bookable, price_from, staff_need, chosen_fee, book_shape, svc_where)
+		SELECT $2, c.n, i.name, i.name_en, i.description, i.image_url, i.price, i.published, false, i.needs_prep,
+			i.delivery_available, i.pickup_available, i.sort, false, s.n, i.photos, i.details, i.dine_in_available, i.code,
+			i.kind, i.dur_do, i.dur_wait, i.dur_do2, i.buffer_min, i.online_bookable, i.price_from, i.staff_need, i.chosen_fee,
+			i.book_shape, i.svc_where
+		FROM menu_items i JOIN unnest($3::bigint[], $4::bigint[]) AS c(o, n) ON c.o = i.category_id
+		LEFT JOIN unnest($5::bigint[], $6::bigint[]) AS s(o, n) ON s.o = i.station_id
+		WHERE i.id=$1 RETURNING id`, to, catOld, catNew, stOld, stNew); err != nil {
+		return 0, err
+	}
+	itOld, itNew := idPairs(cp.items)
+	tOld, tNew := idPairs(cp.templates)
+	tiOld, tiNew := idPairs(cp.tplItems)
+	// an item's own option groups and options
+	if err := copyEach(ctx, tx, cp.groups, `SELECT id FROM option_groups WHERE item_id = ANY($1) ORDER BY id`, []any{itOld},
+		`INSERT INTO option_groups (item_id, name, name_en, min_select, max_select, sort, template_id)
+		SELECT m.n, g.name, g.name_en, g.min_select, g.max_select, g.sort, t.n
+		FROM option_groups g JOIN unnest($2::bigint[], $3::bigint[]) AS m(o, n) ON m.o = g.item_id
+		LEFT JOIN unnest($4::bigint[], $5::bigint[]) AS t(o, n) ON t.o = g.template_id
+		WHERE g.id=$1 RETURNING id`, itOld, itNew, tOld, tNew); err != nil {
+		return 0, err
+	}
+	gOld, gNew := idPairs(cp.groups)
+	if err := copyEach(ctx, tx, cp.options, `SELECT id FROM options WHERE group_id = ANY($1) ORDER BY id`, []any{gOld},
+		`INSERT INTO options (group_id, name, name_en, price_delta, sold_out, sort, code, template_item_id, extra_min, preset, price_custom)
+		SELECT g.n, o.name, o.name_en, o.price_delta, false, o.sort, o.code, ti.n, o.extra_min, o.preset, o.price_custom
+		FROM options o JOIN unnest($2::bigint[], $3::bigint[]) AS g(o, n) ON g.o = o.group_id
+		LEFT JOIN unnest($4::bigint[], $5::bigint[]) AS ti(o, n) ON ti.o = o.template_item_id
+		WHERE o.id=$1 RETURNING id`, gOld, gNew, tiOld, tiNew); err != nil {
+		return 0, err
+	}
+	// each statement takes the goods' ids, then the templates' or their items'
+	type step struct {
+		q    string
+		args []any
+	}
+	byTpl := []any{itOld, itNew, tOld, tNew}
+	byTplItem := []any{itOld, itNew, tiOld, tiNew}
+	for _, x := range []step{
+		{`INSERT INTO menu_item_option_templates (item_id, template_id, sort)
+		SELECT i.n, t.n, x.sort FROM menu_item_option_templates x
+		JOIN unnest($1::bigint[], $2::bigint[]) AS i(o, n) ON i.o = x.item_id
+		JOIN unnest($3::bigint[], $4::bigint[]) AS t(o, n) ON t.o = x.template_id`, byTpl},
+		{`INSERT INTO menu_item_option_overrides (item_id, template_item_id, price, hidden)
+		SELECT i.n, t.n, x.price, x.hidden FROM menu_item_option_overrides x
+		JOIN unnest($1::bigint[], $2::bigint[]) AS i(o, n) ON i.o = x.item_id
+		JOIN unnest($3::bigint[], $4::bigint[]) AS t(o, n) ON t.o = x.template_item_id`, byTplItem},
+		{`INSERT INTO item_choice_stock (item_id, template_item_id)
+		SELECT i.n, t.n FROM item_choice_stock x
+		JOIN unnest($1::bigint[], $2::bigint[]) AS i(o, n) ON i.o = x.item_id
+		JOIN unnest($3::bigint[], $4::bigint[]) AS t(o, n) ON t.o = x.template_item_id`, byTplItem},
+		{`INSERT INTO option_stock_lines (template_item_id, stock_item_id, mode, qty, pct, channel, item_id)
+		SELECT t.n, x.stock_item_id, x.mode, x.qty, x.pct, x.channel, i.n FROM option_stock_lines x
+		JOIN unnest($1::bigint[], $2::bigint[]) AS i(o, n) ON i.o = x.item_id
+		JOIN unnest($3::bigint[], $4::bigint[]) AS t(o, n) ON t.o = x.template_item_id`, byTplItem},
+		{`INSERT INTO menu_item_stock (item_id, mode, stock_item_id, updated_by, updated_at)
+		SELECT i.n, x.mode, x.stock_item_id, x.updated_by, now() FROM menu_item_stock x
+		JOIN unnest($1::bigint[], $2::bigint[]) AS i(o, n) ON i.o = x.item_id`, []any{itOld, itNew}},
+		// a recipe line for one size (spec) goes with the size's copy
+		{`INSERT INTO recipe_lines (item_id, spec_id, stock_item_id, qty, yield_pct, channel, sort)
+		SELECT i.n, t.n, x.stock_item_id, x.qty, x.yield_pct, x.channel, x.sort FROM recipe_lines x
+		JOIN unnest($1::bigint[], $2::bigint[]) AS i(o, n) ON i.o = x.item_id
+		LEFT JOIN unnest($3::bigint[], $4::bigint[]) AS t(o, n) ON t.o = x.spec_id
+		WHERE x.spec_id IS NULL OR t.n IS NOT NULL`, byTplItem},
+	} {
+		if _, err := tx.Exec(ctx, x.q, x.args...); err != nil {
+			return 0, err
+		}
+	}
+	for entity, ids := range map[string]map[int64]int64{"category": cp.cats, "item": cp.items, "group": cp.groups, "option": cp.options} {
+		if err := copyTranslations(ctx, tx, entity, ids, to); err != nil {
+			return 0, err
+		}
+	}
+	return len(cp.items), nil
+}
+
+// ---- closing a store (§6.4) ----
+
+// HQCloseBlock is what keeps a store from closing: orders not finished,
+// money customers hold there, money between it and its staff or its
+// suppliers. All are settled at the store first.
+type HQCloseBlock struct {
+	Orders   int    `json:"orders"`
+	Credit   int64  `json:"credit"`
+	Staff    bool   `json:"staff"`
+	Supplier int64  `json:"supplier"`
+	Currency string `json:"currency"`
+}
+
+func (b HQCloseBlock) any() bool { return b.Orders > 0 || b.Credit != 0 || b.Staff || b.Supplier != 0 }
+
+var errLastStore = Err(http.StatusConflict, "LAST_STORE", "a merchant keeps at least one store: the platform closes a merchant")
+
+func closeBlocks(ctx context.Context, q Querier, branchID int64) (HQCloseBlock, error) {
+	var b HQCloseBlock
+	if err := q.QueryRow(ctx, `SELECT b.currency, `+openWork+`,
+			(SELECT COALESCE(sum(balance), 0) FROM wallet_accounts WHERE kind = 'supplier_due' AND branch_id = b.id)
+		FROM branches b WHERE b.id=$1`, branchID).Scan(&b.Currency, &b.Orders, &b.Supplier); err != nil {
+		return b, err
+	}
+	var err error
+	if b.Credit, err = branchCreditOwed(ctx, q, branchID); err != nil {
+		return b, err
+	}
+	b.Staff, err = staffMoneyOpen(ctx, q, branchID)
+	return b, err
+}
+
+// HQCloseCheck tells the head office what still keeps a store from closing.
+func (a *App) HQCloseCheck(ctx context.Context, s *HQScope, branchID int64) (*HQCloseBlock, error) {
+	if !s.Can(PermHQOpen) {
+		return nil, errHQForbidden
+	}
+	if err := hqOwnStore(ctx, a.DB, s.MerchantID, branchID); err != nil {
+		return nil, err
+	}
+	b, err := closeBlocks(ctx, a.DB, branchID)
+	return &b, err
+}
+
+func hqOwnStore(ctx context.Context, q Querier, merchantID, branchID int64) error {
+	var ok bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE id=$1 AND merchant_id=$2 AND deleted_at IS NULL)`,
+		branchID, merchantID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// HQCloseStore closes a store: it takes no more orders and leaves the
+// customers' pages, its records stay. Its people who are at no other store
+// of the merchant (nor at its head office) are signed out, as when the
+// platform deletes a store.
+func (a *App) HQCloseStore(ctx context.Context, s *HQScope, branchID int64) error {
+	if s.ReadOnly || !s.Can(PermHQOpen) {
+		return errHQForbidden
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockHQ(ctx, tx, s.MerchantID); err != nil {
+			return err
+		}
+		var name string
+		var left int
+		err := tx.QueryRow(ctx, `SELECT b.name, (SELECT count(*) FROM branches x WHERE x.merchant_id = b.merchant_id AND x.deleted_at IS NULL)
+			FROM branches b WHERE b.id=$1 AND b.merchant_id=$2 AND b.deleted_at IS NULL FOR UPDATE`, branchID, s.MerchantID).Scan(&name, &left)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if left <= 1 {
+			return errLastStore
+		}
+		b, err := closeBlocks(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		if b.any() {
+			return ErrD(http.StatusConflict, "CLOSE_BLOCKED", "settle what is still open at the store first", map[string]any{
+				"orders": b.Orders, "credit": b.Credit, "staff": b.Staff, "supplier": b.Supplier, "currency": b.Currency})
+		}
+		if _, err := tx.Exec(ctx, `UPDATE branches SET deleted_at=now() WHERE id=$1`, branchID); err != nil {
+			return err
+		}
+		if err := storeGone(ctx, tx, s.MerchantID, branchID); err != nil {
+			return err
+		}
+		if err := dropSessions(ctx, tx); err != nil {
+			return err
+		}
+		if err := branchChanged(ctx, tx, branchID); err != nil {
+			return err
+		}
+		return hqLog(ctx, tx, s.MerchantID, s.UserID, "store.close", map[string]any{"branch_id": branchID, "name": name})
+	})
+}
+
+// storeGone tidies the head office after a store closed (or the platform
+// deleted it): it leaves its groups, the head office's rows there go, and
+// the store's own staff keep their roles there as its records.
+func storeGone(ctx context.Context, tx pgx.Tx, merchantID, branchID int64) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM store_group_members WHERE branch_id=$1`, branchID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM user_branch_roles WHERE branch_id=$1 AND via IS NOT NULL AND base_role IS NULL`,
+		branchID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE user_branch_roles SET role=base_role, via=NULL, base_role=NULL
+		WHERE branch_id=$1 AND via IS NOT NULL`, branchID); err != nil {
+		return err
+	}
+	return syncHQRoles(ctx, tx, merchantID)
+}
+
+// HQClosedStore is a store the merchant closed, listed under its open ones.
+type HQClosedStore struct {
+	ID       int64     `json:"id"`
+	Name     string    `json:"name"`
+	City     string    `json:"city"`
+	ClosedAt time.Time `json:"closed_at"`
+}
+
+func hqClosedStores(ctx context.Context, q Querier, merchantID int64) ([]HQClosedStore, error) {
+	out := []HQClosedStore{}
+	err := rowsEach(ctx, q, `SELECT id, name, city, deleted_at FROM branches WHERE merchant_id=$1 AND deleted_at IS NOT NULL
+		ORDER BY deleted_at DESC LIMIT 50`, []any{merchantID}, func(r pgx.Rows) error {
+		var c HQClosedStore
+		if err := r.Scan(&c.ID, &c.Name, &c.City, &c.ClosedAt); err != nil {
+			return err
+		}
+		out = append(out, c)
+		return nil
+	})
+	return out, err
+}
+
+// ---- the platform's side (§15) ----
+
+// AdminChain is the head office block of the platform's merchant page:
+// whether the merchant opens stores itself and how many it may have, its
+// store groups and head office people, and its closed stores.
+type AdminChain struct {
+	SelfOpen  bool            `json:"self_open"`
+	MaxStores *int            `json:"max_stores"`
+	Stores    int             `json:"stores"`
+	Groups    []HQGroup       `json:"groups"`
+	People    []AdminHQPerson `json:"people"`
+	Closed    []HQClosedStore `json:"closed"`
+}
+
+type AdminHQPerson struct {
+	UserID   int64  `json:"user_id"`
+	Name     string `json:"name"`
+	Username string `json:"username"`
+	Role     string `json:"role"`
+}
+
+func (a *App) adminChain(ctx context.Context, merchantID int64) (*AdminChain, error) {
+	c := &AdminChain{People: []AdminHQPerson{}}
+	if err := a.DB.QueryRow(ctx, `SELECT m.self_open, m.max_stores,
+			(SELECT count(*) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL)
+		FROM merchants m WHERE m.id=$1`, merchantID).Scan(&c.SelfOpen, &c.MaxStores, &c.Stores); err != nil {
+		return nil, err
+	}
+	var err error
+	if c.Groups, err = a.hqGroups(ctx, merchantID); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT u.id, u.display_name, u.username, m.role FROM merchant_roles m JOIN users u ON u.id = m.user_id
+		WHERE m.merchant_id=$1 AND u.deleted_at IS NULL
+		ORDER BY CASE m.role WHEN 'boss' THEN 0 WHEN 'admin' THEN 1 WHEN 'area' THEN 2 ELSE 3 END, u.id`, []any{merchantID},
+		func(r pgx.Rows) error {
+			var p AdminHQPerson
+			if err := r.Scan(&p.UserID, &p.Name, &p.Username, &p.Role); err != nil {
+				return err
+			}
+			c.People = append(c.People, p)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	c.Closed, err = hqClosedStores(ctx, a.DB, merchantID)
+	return c, err
+}
+
+// AdminChainInput is what the platform sets for a merchant's stores (Q3):
+// whether it opens stores itself, and at most how many it may have (nil:
+// any number).
+type AdminChainInput struct {
+	SelfOpen  bool `json:"self_open"`
+	MaxStores *int `json:"max_stores"`
+}
+
+func (a *App) AdminSetChain(ctx context.Context, actor AdminActor, merchantID int64, in AdminChainInput) error {
+	if in.MaxStores != nil && (*in.MaxStores < 1 || *in.MaxStores > 10000) {
+		return ErrValidation("at most how many stores: 1 or more, or no limit")
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE merchants SET self_open=$2, max_stores=$3 WHERE id=$1 AND deleted_at IS NULL`,
+			merchantID, in.SelfOpen, in.MaxStores)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return adminAudit(ctx, tx, actor, "merchant.chain", "merchant", merchantID, in)
+	})
+}

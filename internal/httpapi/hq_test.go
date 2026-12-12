@@ -81,6 +81,38 @@ func TestHQRoutes(t *testing.T) {
 	admin.want(200, "", "GET", base+"/stores", nil)
 	admin.want(403, "READ_ONLY", "POST", base+"/groups", map[string]any{"name": "y", "branches": []int64{}})
 
+	// opening a store (§6.3): the boss does, the area manager may not; the
+	// platform can stop it; closing asks first what is still open (§6.4)
+	open := map[string]any{"name": "Three", "modes": []string{"pickup"}, "from": f.branchID,
+		"place": map[string]any{"country_code": "PH", "country": "Philippines", "city": "Makati", "address": "1 Ayala Ave",
+			"lat": 14.5547, "lng": 121.0244},
+		"copy": map[string]any{"settings": true, "items": true, "perms": true}}
+	desk.want(403, "FORBIDDEN", "POST", base+"/stores", open)
+	admin.want(403, "READ_ONLY", "POST", base+"/stores", open)
+	admin.want(200, "", "PUT", fmt.Sprintf("/admin/merchants/%d/chain", mid), map[string]any{"self_open": false})
+	owner.want(403, "SELF_OPEN_OFF", "POST", base+"/stores", open)
+	admin.want(422, "VALIDATION", "PUT", fmt.Sprintf("/admin/merchants/%d/chain", mid), map[string]any{"self_open": true, "max_stores": 0})
+	admin.want(200, "", "PUT", fmt.Sprintf("/admin/merchants/%d/chain", mid), map[string]any{"self_open": true, "max_stores": 3})
+	opened := owner.want(200, "", "POST", base+"/stores", open)
+	b3 := int64(opened["branch_id"].(float64))
+	if opened["items"].(float64) < 1 {
+		t.Fatalf("opened: %v", opened)
+	}
+	owner.want(409, "MAX_STORES", "POST", base+"/stores", open)
+	md := admin.want(200, "", "GET", fmt.Sprintf("/admin/merchants/%d", mid), nil)
+	if ch := md["chain"].(map[string]any); ch["stores"].(float64) != 3 || ch["max_stores"].(float64) != 3 {
+		t.Fatalf("the platform's chain block: %v", ch)
+	}
+	if blk := owner.want(200, "", "GET", fmt.Sprintf("%s/stores/%d/close", base, b3), nil); blk["orders"].(float64) != 0 {
+		t.Fatalf("close check: %v", blk)
+	}
+	desk.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/stores/%d/close", base, b3), nil)
+	owner.want(200, "", "POST", fmt.Sprintf("%s/stores/%d/close", base, b3), nil)
+	owner.want(404, "NOT_FOUND", "POST", fmt.Sprintf("%s/stores/%d/close", base, b3), nil)
+	if st := owner.want(200, "", "GET", base+"/stores", nil); len(st["closed"].([]any)) != 1 {
+		t.Fatalf("closed stores: %v", st["closed"])
+	}
+
 	// the boss's own role cannot be taken away by themselves
 	var boss int64
 	if err := a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, f.owner).Scan(&boss); err != nil {

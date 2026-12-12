@@ -20,8 +20,21 @@ export function setAdminView(b: { id: number; name: string; slug: string; curren
   session.loaded = false
 }
 
+// The platform's read-only look at a merchant's head office (docs/CHAIN_DESIGN.md
+// §15): its pages as the boss sees them, nothing to change (no permission
+// ticked; the server refuses changes anyway) and no store to go into.
+export function setAdminHQView(m: { id: number; name: string; stores: number; branches: number[] }) {
+  const hq: HQRole = { merchant_id: m.id, merchant_name: m.name, role: 'boss', perms: [], group_ids: [], branches: m.branches, stores: m.stores, groups: [] }
+  localStorage.setItem(VIEW_KEY, JSON.stringify({ hq }))
+  localStorage.setItem(HQ_KEY, String(m.id))
+  session.loaded = false
+}
+export const adminHQView = (): HQRole | null => (adminView() as { hq?: HQRole } | null)?.hq ?? null
+
 function applyAdminView() {
   const v = session.user?.entry === 'admin' ? adminView() : null
+  const hq = adminHQView()
+  if (v && hq && session.user) { session.user.roles = []; session.user.hq = [hq]; return }
   if (v && session.user) { session.user.roles = [v]; session.branchId = v.branch_id }
 }
 

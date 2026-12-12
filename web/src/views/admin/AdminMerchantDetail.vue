@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { del, get, patch, post, put } from '../../api'
 import { money, t } from '../../i18n'
-import { setAdminView } from '../../session'
+import { setAdminHQView, setAdminView } from '../../session'
 import MerchantEdit from './MerchantEdit.vue'
 import { deleteMerchant, restoreMerchant, resumeMerchant, suspendMerchant } from './merchantActions'
 import type { AdminBranch, MerchantDetail, MerchantRow, MerchantUser } from './types'
@@ -12,6 +12,7 @@ import type { MembershipState } from '../../stickers'
 import './stickerAdminStrings'
 import './trainingAdminStrings'
 import './stockAdminStrings'
+import './chainAdminStrings'
 import type { MerchantTraining } from './trainingAdminStrings'
 import { sizeText } from '../../training'
 
@@ -76,6 +77,24 @@ function freezeCredits(b: AdminBranch, frozen: boolean) {
 function removeBranch(b: AdminBranch) { if (confirm(t('ad.delete_branch_confirm', { name: b.name }))) void run(() => del(`/admin/branches/${b.id}`)) }
 function viewStore(b: AdminBranch) { setAdminView(b); location.href = '/merchant/orders' }
 const branchState = (b: AdminBranch) => b.paused ? ['warn', 'ad.b.paused'] : b.open_now ? ['ok', 'ad.b.open'] : ['', 'ad.b.closed']
+
+// ---- the chain (docs/CHAIN_DESIGN.md §15, Q3) ----
+const chain = reactive({ open: false, error: '', self: true, max: '' as string | number })
+function editChain() {
+  const c = d.value?.chain
+  Object.assign(chain, { open: true, error: '', self: c?.self_open ?? true, max: c?.max_stores ?? '' })
+}
+async function saveChain() {
+  chain.error = ''
+  const max = chain.max === '' || chain.max === null ? null : Number(chain.max)
+  try { await put(`/admin/merchants/${props.id}/chain`, { self_open: chain.self, max_stores: max }); chain.open = false; await load() } catch (e) { chain.error = (e as Error).message }
+}
+function viewHQ() {
+  if (!d.value || !m.value) return
+  setAdminHQView({ id: m.value.id, name: m.value.name, stores: d.value.branches.length, branches: d.value.branches.map(b => b.id) })
+  location.href = '/hq'
+}
+const groupStores = (ids: number[]) => (d.value?.branches ?? []).filter(b => ids.includes(b.id)).map(b => b.name).join('、')
 
 // ---- accounts ----
 const acct = reactive({ open: false, error: '', f: { branch_id: 0, username: '', display_name: '', password: '', role: 'owner' } })
@@ -180,6 +199,26 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
             <tr v-if="d.branches.length === 0"><td colspan="9" class="muted">{{ t('ad.empty') }}</td></tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="d.chain" class="card" data-testid="merchant-chain">
+        <div class="head"><h2>{{ t('ad.ch.title') }}</h2><span class="small muted grow" style="margin-inline-start:8px">{{ t('ad.ch.hint') }}</span>
+          <button v-if="d.branches.length > 1" class="btn small" data-testid="view-hq" @click="viewHQ">{{ t('ad.ch.view') }} ↗</button>
+          <button v-if="live" class="btn small" data-testid="chain-edit" @click="editChain">{{ t('ad.ch.edit') }}</button></div>
+        <dl class="kv">
+          <dt>{{ t('ad.ch.self') }}</dt><dd data-f="self"><span class="tag" :class="d.chain.self_open ? 'ok' : 'warn'">{{ d.chain.self_open ? t('ad.ch.self_on') : t('ad.ch.self_off') }}</span></dd>
+          <dt>{{ t('ad.ch.max') }}</dt><dd data-f="max">{{ d.chain.max_stores == null ? t('ad.ch.nolimit_n', { m: d.chain.stores }) : t('ad.ch.max_n', { n: d.chain.max_stores, m: d.chain.stores }) }}</dd>
+          <dt>{{ t('ad.ch.groups') }}</dt><dd><template v-if="d.chain.groups.length"><div v-for="g in d.chain.groups" :key="g.id">{{ g.name }}：<span class="small muted">{{ groupStores(g.branches) || '—' }}</span></div></template><template v-else>—</template></dd>
+          <dt>{{ t('ad.ch.people') }}</dt><dd data-f="people"><template v-if="d.chain.people.length"><span v-for="p in d.chain.people" :key="p.user_id" class="tag" style="margin-inline-end:4px">{{ p.name }} · {{ t('ad.ch.role.' + p.role) }}</span></template><template v-else>—</template></dd>
+          <dt>{{ t('ad.ch.closed') }}</dt><dd data-f="closed"><template v-if="d.chain.closed.length"><div v-for="c in d.chain.closed" :key="c.id">{{ c.name }} <span class="small muted">{{ c.city }} · {{ fmtDate(c.closed_at) }}</span></div></template><template v-else>—</template></dd>
+        </dl>
+        <form v-if="chain.open" class="row wrap" style="gap:10px;margin-top:10px" data-testid="chain-form" @submit.prevent="saveChain">
+          <label class="row" style="gap:6px"><input v-model="chain.self" type="checkbox" data-f="self" />{{ t('ad.ch.self') }}</label>
+          <label class="row" style="gap:6px">{{ t('ad.ch.max') }}<input v-model="chain.max" type="number" min="1" max="10000" style="width:100px" :placeholder="t('ad.ch.max_ph')" data-f="max" /></label>
+          <button class="btn small primary" data-testid="chain-save">{{ t('save') }}</button>
+          <button type="button" class="btn small link" @click="chain.open = false">{{ t('cancel') }}</button>
+          <span v-if="chain.error" class="banner bad" style="flex-basis:100%">{{ chain.error }}</span>
+        </form>
       </div>
 
       <div v-if="members.length" class="card flush" data-testid="merchant-memberships">

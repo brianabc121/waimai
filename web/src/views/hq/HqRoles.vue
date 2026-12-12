@@ -10,7 +10,7 @@ import { hqError, type HQCandidate, type HQGroup, type HQPerson, type HQRoles } 
 import type { HQRoleName } from '../../types'
 
 const hq = computed(() => currentHQ()!)
-const boss = computed(() => hq.value.role === 'boss')
+const boss = computed(() => hq.value.role === 'boss' && !session.user?.is_platform_admin)
 const data = ref<HQRoles | null>(null)
 const groups = ref<HQGroup[]>([])
 const error = ref('')
