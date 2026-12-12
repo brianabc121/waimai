@@ -32,6 +32,16 @@ export interface TemplateFill {
 }
 // a draft order written from a template for the next delivery day, not sent yet (到订货日提醒, §13.6)
 export interface OrderDue { doc_id: number; no: string; template: string; supplier: string; deliver_on: string; before: string }
+// a document written again and again with no template yet (存成模板？, §13.4):
+// who it is for (target, the key 不用 turns down), how often in the last 4
+// weeks, and the template the latest makes
+export interface TemplateSuggestion {
+  kind: TplKind; target: string; supplier_id: number | null; supplier_name: string
+  other_branch: number | null; other_name: string; reason_id: number | null; docs: number; last: string; lines: FillLine[]
+}
+// how copying a template to one store went (复制到别的店, §13.7): the copy and
+// how many lines were left blank there (no usual level), or why not
+export interface TemplateCopy { branch_id: number; name: string; id?: number; code?: string; blank?: number }
 // a template a form was started from: what it was, to change it after (下次也这样)
 export interface TplUsed { tpl: StockTemplate | null; fill: TemplateFill }
 
@@ -215,5 +225,24 @@ extend({
   'kc.tp.remind_on': ['订货日提醒', 'Reminds'],
   'kc.tp.due_line': ['该订货了：“{name}” · {supplier} · {day} 送 · {time} 前发出', 'Time to order: "{name}" · {supplier} · for {day} · send by {time}'],
   'kc.tp.due_open': ['看草稿 {no}', 'Open draft {no}'],
+  // 存成模板？ on the templates page (§13.4)
+  'kc.tp.sg.title': ['存成模板？', 'Keep as a template?'],
+  'kc.tp.sg.line': ['{kind} · {who}：最近 4 周写了 {n} 张差不多的，存成模板，下次点一下就填好', '{kind} · {who}: {n} much the same in the last 4 weeks. Keep it as a template and one tap fills it next time'],
+  'kc.tp.sg.items': ['照最近一张：{items}', 'As the latest: {items}'],
+  'kc.tp.sg.save': ['存成模板', 'Keep as template'],
+  'kc.tp.sg.no': ['不用', 'No thanks'],
+  'kc.tp.sg.dropped': ['好的，这一组不再提', 'OK, not asked about this one again'],
+  // 复制到别的店 (§13.7)
+  'kc.tp.cp.btn': ['复制到别的店', 'Copy to other stores'],
+  'kc.tp.cp.title': ['把“{name}”复制到', 'Copy “{name}” to'],
+  'kc.tp.cp.hint': ['东西和数量照这张；“补到标准量”的按那家店的标准量算，那家店没设标准量的改成空着', 'The same items and numbers; “up to usual level” uses that store’s level, and is left blank where it has none'],
+  'kc.tp.cp.go': ['复制', 'Copy'],
+  'kc.tp.cp.pick': ['选要复制到的店', 'Choose the stores'],
+  'kc.tp.cp.off': ['没开库存', 'Stock not on'],
+  'kc.tp.cp.done': ['已复制到 {name}', 'Copied to {name}'],
+  'kc.tp.cp.blank': ['已复制到 {name}，其中 {n} 行那家店没设标准量，改成空着', 'Copied to {name}; {n} lines left blank (no usual level there)'],
+  'kc.tp.cp.failed': ['{name} 没复制：{why}', '{name} not copied: {why}'],
+  'kc.tp.cp.why': ['那家店用不了这张模板', 'that store cannot use it'],
+  'kc.err.TEMPLATE_EXISTS': ['已经有同名的模板', 'There is a template by that name already'],
   'kc.err.TEMPLATE_PAR': ['这样库存品还没设标准量：先设标准量，或者改成固定数', 'This stock item has no usual level: set one, or use a fixed number'],
 })

@@ -15539,5 +15539,22 @@
  "ls.e.HQ_SETTINGS_EMPTY": "Aún no hay nada que enviar",
  "ls.st.locked": "Central",
  "ls.st.locked_hint": "Bloqueado por la central: la tienda no puede cambiarlo",
- "ls.st.suggested": "La central sugiere {v}"
+ "ls.st.suggested": "La central sugiere {v}",
+ "kc.tp.sg.title": "¿Guardar como plantilla?",
+ "kc.tp.sg.line": "{kind} · {who}: {n} casi iguales en las últimas 4 semanas. Guárdalo como plantilla y la próxima vez se rellena con un toque",
+ "kc.tp.sg.items": "Según el último: {items}",
+ "kc.tp.sg.save": "Guardar como plantilla",
+ "kc.tp.sg.no": "No, gracias",
+ "kc.tp.sg.dropped": "De acuerdo, no volveremos a preguntar por esto",
+ "kc.tp.cp.btn": "Copiar a otras tiendas",
+ "kc.tp.cp.title": "Copiar «{name}» a",
+ "kc.tp.cp.hint": "Mismos artículos y cantidades; «hasta el nivel habitual» usa el nivel de esa tienda y queda en blanco si no tiene",
+ "kc.tp.cp.go": "Copiar",
+ "kc.tp.cp.pick": "Elige las tiendas",
+ "kc.tp.cp.off": "Inventario no activado",
+ "kc.tp.cp.done": "Copiado a {name}",
+ "kc.tp.cp.blank": "Copiado a {name}; {n} líneas en blanco (sin nivel habitual allí)",
+ "kc.tp.cp.failed": "{name} no copiado: {why}",
+ "kc.tp.cp.why": "esa tienda no puede usarla",
+ "kc.err.TEMPLATE_EXISTS": "Ya hay una plantilla con ese nombre"
 }

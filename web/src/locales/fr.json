@@ -15539,5 +15539,22 @@
  "ls.e.HQ_SETTINGS_EMPTY": "Rien à envoyer pour l’instant",
  "ls.st.locked": "Siège",
  "ls.st.locked_hint": "Verrouillé par le siège : la boutique ne peut pas le changer",
- "ls.st.suggested": "Le siège suggère {v}"
+ "ls.st.suggested": "Le siège suggère {v}",
+ "kc.tp.sg.title": "En faire un modèle ?",
+ "kc.tp.sg.line": "{kind} · {who} : {n} presque identiques ces 4 dernières semaines. Faites-en un modèle : la prochaine fois, un clic suffit",
+ "kc.tp.sg.items": "D’après le dernier : {items}",
+ "kc.tp.sg.save": "En faire un modèle",
+ "kc.tp.sg.no": "Non merci",
+ "kc.tp.sg.dropped": "D’accord, on ne vous le redemandera pas",
+ "kc.tp.cp.btn": "Copier vers d’autres boutiques",
+ "kc.tp.cp.title": "Copier « {name} » vers",
+ "kc.tp.cp.hint": "Mêmes articles et quantités ; « jusqu’au niveau habituel » prend le niveau de cette boutique, et reste vide si elle n’en a pas",
+ "kc.tp.cp.go": "Copier",
+ "kc.tp.cp.pick": "Choisissez les boutiques",
+ "kc.tp.cp.off": "Stock non activé",
+ "kc.tp.cp.done": "Copié vers {name}",
+ "kc.tp.cp.blank": "Copié vers {name} ; {n} lignes laissées vides (pas de niveau habituel là-bas)",
+ "kc.tp.cp.failed": "{name} non copié : {why}",
+ "kc.tp.cp.why": "cette boutique ne peut pas l’utiliser",
+ "kc.err.TEMPLATE_EXISTS": "Un modèle porte déjà ce nom"
 }

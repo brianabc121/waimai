@@ -15539,5 +15539,22 @@
 "ls.e.HQ_SETTINGS_EMPTY":"還沒有要下發的設定",
 "ls.st.locked":"總部鎖定",
 "ls.st.locked_hint":"總部鎖定：門店改不了，要改請找總部",
-"ls.st.suggested":"總部建議 {v}"
+"ls.st.suggested":"總部建議 {v}",
+"kc.tp.sg.title":"存成模板？",
+"kc.tp.sg.line":"{kind} · {who}：最近 4 周寫了 {n} 張差不多的，存成模板，下次點一下就填好",
+"kc.tp.sg.items":"照最近一張：{items}",
+"kc.tp.sg.save":"存成模板",
+"kc.tp.sg.no":"不用",
+"kc.tp.sg.dropped":"好的，這一組不再提",
+"kc.tp.cp.btn":"複製到別的店",
+"kc.tp.cp.title":"把“{name}”複製到",
+"kc.tp.cp.hint":"東西和數量照這張；“補到標準量”的按那家店的標準量算，那家店沒設標準量的改成空著",
+"kc.tp.cp.go":"複製",
+"kc.tp.cp.pick":"選要複製到的店",
+"kc.tp.cp.off":"沒開庫存",
+"kc.tp.cp.done":"已複製到 {name}",
+"kc.tp.cp.blank":"已複製到 {name}，其中 {n} 行那家店沒設標準量，改成空著",
+"kc.tp.cp.failed":"{name} 沒複製：{why}",
+"kc.tp.cp.why":"那家店用不了這張模板",
+"kc.err.TEMPLATE_EXISTS":"已經有同名的模板"
 }

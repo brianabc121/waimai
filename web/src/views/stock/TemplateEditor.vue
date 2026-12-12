@@ -20,18 +20,20 @@ import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
 import '../../stockGridMore'
 
-const props = defineProps<{ base: string; cur: string; overview: StockOverview; template: StockTemplate | null; kind?: TplKind
+// seed: a new template filled in to start with (存成模板？ of a document written again and again)
+const props = defineProps<{ base: string; cur: string; overview: StockOverview; template: StockTemplate | null; kind?: TplKind; seed?: StockTemplate | null
   suppliers: Supplier[]; stores: StockStore[]; reasons: WasteReason[]; kinds: TplKind[] }>()
 const emit = defineEmits<{ close: []; saved: [StockTemplate] }>()
 
 interface Line { stock_item_id: number; unit_id: number; how: TplHow; qty: string; off?: boolean }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, how: 'fixed', qty: '' })
 const x = props.template
+const src = x ?? props.seed ?? null
 const f = reactive({
-  kind: (x?.kind ?? props.kind ?? props.kinds[0] ?? 'order') as TplKind,
-  name: x?.name ?? '', supplier_id: x?.supplier_id ?? 0, supplier_name: x?.supplier_name && !x.supplier_id ? x.supplier_name : '',
-  other_branch: x?.other_branch ?? 0, reason_id: x?.reason_id ?? 0, remind: !!x?.remind,
-  lines: x?.lines.length ? x.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, how: l.how,
+  kind: (src?.kind ?? props.kind ?? props.kinds[0] ?? 'order') as TplKind,
+  name: src?.name ?? '', supplier_id: src?.supplier_id ?? 0, supplier_name: src?.supplier_name && !src.supplier_id ? src.supplier_name : '',
+  other_branch: src?.other_branch ?? 0, reason_id: src?.reason_id ?? 0, remind: !!src?.remind,
+  lines: src?.lines.length ? src.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, how: l.how,
     qty: l.unit_qty != null ? qtyNum(l.unit_qty) : '', off: l.off } as Line)) : [blank()],
 })
 const MAX = computed(() => f.kind === 'waste' ? 20 : 100)

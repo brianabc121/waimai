@@ -3,15 +3,17 @@
 // templates by kind, who each is for, how many stock items, how their numbers
 // are worked out and when it was last used. The count sheets are the counts'
 // templates: listed here too, changed under 盘点 as before. One opens in the
-// editor; a new one starts from its kind.
-import { computed, onMounted, ref } from 'vue'
-import { del, get } from '../../api'
-import { t, whenText } from '../../i18n'
+// editor; a new one starts from its kind. Above, the documents written
+// again and again with no template yet (存成模板？); each row copies to the
+// other stores (复制到别的店, §13.7).
+import { computed, onMounted, reactive, ref } from 'vue'
+import { del, get, post } from '../../api'
+import { has, t, whenText } from '../../i18n'
 import { can } from '../../session'
 import { reasonName, stockError, type CountSheet, type StockOverview, type WasteReason } from '../../stock'
 import type { Supplier } from '../../stockBuy'
 import type { StockStore, TransferList } from '../../stockTransfer'
-import { TPL_KINDS, type StockTemplate, type TplHow, type TplKind } from '../../stockTemplates'
+import { TPL_KINDS, tplKindName, type StockTemplate, type TemplateCopy, type TemplateSuggestion, type TplHow, type TplKind } from '../../stockTemplates'
 import TemplateEditor from './TemplateEditor.vue'
 
 const props = defineProps<{ base: string; cur: string; overview: StockOverview }>()
@@ -36,6 +38,10 @@ async function load() {
     list.value = l.templates; sheets.value = s.sheets; reasons.value = r.reasons.filter(x => !x.archived); suppliers.value = sp.suppliers
     if (props.overview.stores) stores.value = (await get<TransferList>(`${props.base}/stock/transfers`)).stores
     error.value = ''
+    // only who keeps templates is asked
+    if (can('inventory.manage')) {
+      try { suggestions.value = (await get<{ suggestions: TemplateSuggestion[] }>(`${props.base}/stock/template-suggestions`)).suggestions } catch { suggestions.value = [] }
+    }
   } catch (e) { error.value = stockError(e) } finally { loaded.value = true }
 }
 onMounted(load)
@@ -44,6 +50,7 @@ onMounted(load)
 const kinds = computed<TplKind[]>(() => TPL_KINDS.filter(k => k === 'order' ? can('inventory.purchase')
   : k === 'request' || k === 'transfer' ? !!props.overview.stores : true))
 const editable = (x: StockTemplate) => x.kind !== 'order' || can('inventory.purchase')
+const copyable = (x: StockTemplate) => editable(x) && can('inventory.manage') && copyStores(x).length > 0
 
 const FILTERS = ['all', 'order', 'receive', 'move', 'waste', 'count'] as const
 type Filter = (typeof FILTERS)[number]
@@ -68,13 +75,59 @@ const newKind = computed<TplKind | undefined>(() => {
   const f = filter.value
   return f === 'move' ? kinds.value.find(k => k === 'request' || k === 'transfer') : kinds.value.find(k => k === f)
 })
-function open(x: StockTemplate | null) { notice.value = ''; editing.value = x; creating.value = !x }
-async function saved() { editing.value = null; creating.value = false; notice.value = t('kc.tp.saved'); await load() }
+function open(x: StockTemplate | null) { notice.value = ''; seed.value = null; editing.value = x; creating.value = !x }
+async function saved() { editing.value = null; creating.value = false; seed.value = null; notice.value = t('kc.tp.saved'); await load() }
 async function drop(x: StockTemplate) {
   if (!confirm(t('kc.tp.drop_confirm', { name: x.name }))) return
   try { await del(`${props.base}/stock/templates/${x.id}`); notice.value = t('kc.tp.dropped'); await load() } catch (e) { error.value = stockError(e) }
 }
 defineExpose({ create: () => open(null) })
+
+// ---- 存成模板？ (§13.4): the latest as 照上次 fills it, a write-off's blank ----
+const suggestions = ref<TemplateSuggestion[]>([])
+const seed = ref<StockTemplate | null>(null)
+const whoOf = (x: { kind: TplKind; supplier_name: string; other_name: string; reason_id: number | null }) => forText(x as StockTemplate)
+const itemsText = (s: TemplateSuggestion) => {
+  const names = s.lines.map(l => props.overview.items.find(i => i.id === l.stock_item_id)?.name ?? '').filter(Boolean)
+  return names.slice(0, 4).join('、') + (names.length > 4 ? ' … ' + t('kc.tp.lines', { n: names.length }) : '')
+}
+function keep(s: TemplateSuggestion) {
+  notice.value = ''; editing.value = null
+  const who = whoOf(s)
+  seed.value = { id: 0, kind: s.kind, name: `${who} · ${tplKindName(s.kind)}`.slice(0, 40), supplier_id: s.supplier_id, supplier_name: s.supplier_name,
+    other_branch: s.other_branch, other_name: s.other_name, reason_id: s.reason_id, uses: 0, used_at: null, updated_at: '',
+    lines: s.lines.map(l => ({ ...l, unit_name: '' })) } as unknown as StockTemplate
+  creating.value = true
+}
+async function dismiss(s: TemplateSuggestion) {
+  try {
+    await post(`${props.base}/stock/template-suggestions/dismiss`, { kind: s.kind, target: s.target })
+    suggestions.value = suggestions.value.filter(x => x !== s); notice.value = t('kc.tp.sg.dropped')
+  } catch (e) { error.value = stockError(e) }
+}
+
+// ---- 复制到别的店 (§13.7) ----
+// the stores it can go to: not a request's or a transfer's other store itself
+const copyStores = (x: StockTemplate) => stores.value.filter(s => s.id !== x.other_branch)
+const copying = ref<StockTemplate | null>(null)
+const picked = reactive(new Set<number>())
+const copyBusy = ref(false)
+const copyError = ref('')
+function startCopy(x: StockTemplate) { copying.value = x; picked.clear(); copyError.value = ''; notice.value = '' }
+function toggle(id: number) { if (picked.has(id)) picked.delete(id); else picked.add(id); copyError.value = '' }
+const whyText = (code: string) => has('kc.err.' + code) && code !== 'VALIDATION' ? t('kc.err.' + code) : t('kc.tp.cp.why')
+async function doCopy() {
+  const x = copying.value
+  if (!x) return
+  if (!picked.size) { copyError.value = t('kc.tp.cp.pick'); return }
+  copyBusy.value = true; copyError.value = ''
+  try {
+    const r = await post<{ copies: TemplateCopy[] }>(`${props.base}/stock/templates/${x.id}/copy`, { branches: [...picked] })
+    notice.value = r.copies.map(c => c.code ? t('kc.tp.cp.failed', { name: c.name, why: whyText(c.code) })
+      : c.blank ? t('kc.tp.cp.blank', { name: c.name, n: c.blank }) : t('kc.tp.cp.done', { name: c.name })).join('；')
+    copying.value = null
+  } catch (e) { copyError.value = stockError(e) } finally { copyBusy.value = false }
+}
 </script>
 
 <template>
@@ -83,6 +136,15 @@ defineExpose({ create: () => open(null) })
       <button v-for="f in FILTERS" :key="f" :class="{ on: filter === f }" :data-filter="f" @click="filter = f">{{ t('kc.tp.f.' + f) }}
         <span class="n muted">{{ countOf(f) }}</span></button>
     </nav>
+    <div v-for="s in suggestions.slice(0, 3)" :key="s.kind + s.target" class="ox-panel suggest" data-testid="tpl-suggest" :data-kind="s.kind" :data-target="s.target">
+      <div class="grow">
+        <b>💡 {{ t('kc.tp.sg.title') }}</b>
+        <div>{{ t('kc.tp.sg.line', { kind: tplKindName(s.kind), who: whoOf(s), n: s.docs }) }}</div>
+        <div class="small muted">{{ t('kc.tp.sg.items', { items: itemsText(s) }) }}</div>
+      </div>
+      <button class="btn small" data-testid="tpl-suggest-save" @click="keep(s)">{{ t('kc.tp.sg.save') }}</button>
+      <button class="btn small ghost" data-testid="tpl-suggest-no" @click="dismiss(s)">{{ t('kc.tp.sg.no') }}</button>
+    </div>
     <div v-if="error" class="banner bad" data-testid="tpl-panel-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="tpl-notice">{{ notice }}</div>
     <p v-if="loaded && !list.length && filter !== 'count'" class="ox-panel empty muted" data-testid="tpl-empty">{{ t('kc.tp.empty') }}</p>
@@ -101,6 +163,7 @@ defineExpose({ create: () => open(null) })
             <td class="right" @click.stop>
               <template v-if="editable(x)">
                 <button class="btn small link" data-testid="tpl-edit" @click="open(x)">{{ t('edit') }}</button>
+                <button v-if="copyable(x)" class="btn small link" data-testid="tpl-copy" @click="startCopy(x)">{{ t('kc.tp.cp.btn') }}</button>
                 <button class="btn small link danger" data-testid="tpl-drop" @click="drop(x)">{{ t('delete') }}</button></template></td>
           </tr>
           <template v-if="showSheets">
@@ -118,8 +181,24 @@ defineExpose({ create: () => open(null) })
       </table>
       <p v-if="showSheets" class="small muted note">{{ t('kc.tp.count_note') }}</p>
     </div>
-    <TemplateEditor v-if="editing || creating" :base="base" :cur="cur" :overview="overview" :template="editing" :kind="newKind"
-      :suppliers="suppliers" :stores="stores" :reasons="reasons" :kinds="kinds" @close="editing = null; creating = false" @saved="saved" />
+    <TemplateEditor v-if="editing || creating" :base="base" :cur="cur" :overview="overview" :template="editing" :kind="newKind" :seed="seed"
+      :suppliers="suppliers" :stores="stores" :reasons="reasons" :kinds="kinds" @close="editing = null; creating = false; seed = null" @saved="saved" />
+    <div v-if="copying" class="sheet-mask" @click.self="copying = null">
+      <form class="sheet center" data-testid="tpl-copy-sheet" @submit.prevent="doCopy">
+        <div class="sheet-head"><h2>{{ t('kc.tp.cp.title', { name: copying.name }) }}</h2></div>
+        <div class="sheet-body stack">
+          <p class="small muted">{{ t('kc.tp.cp.hint') }}</p>
+          <label v-for="st in copyStores(copying)" :key="st.id" class="row gap pick" :class="{ muted: !st.enabled }" data-testid="tpl-copy-store" :data-name="st.name">
+            <input type="checkbox" :disabled="!st.enabled" :checked="picked.has(st.id)" @change="toggle(st.id)" />
+            {{ st.name }} <small v-if="!st.enabled">（{{ t('kc.tp.cp.off') }}）</small></label>
+          <div v-if="copyError" class="banner bad" data-testid="tpl-copy-error">{{ copyError }}</div>
+        </div>
+        <div class="sheet-foot row">
+          <button type="button" class="btn grow" @click="copying = null">{{ t('cancel') }}</button>
+          <button class="btn primary grow" data-testid="tpl-copy-go" :disabled="copyBusy">{{ t('kc.tp.cp.go') }}</button>
+        </div>
+      </form>
+    </div>
   </div>
 </template>
 
@@ -135,4 +214,8 @@ tr.click { cursor: pointer; }
 .k-waste { background: #fdecea; color: #b3261e; }
 .k-count { background: #fdf3e1; color: #9a5b00; }
 .note { margin: 8px 12px; }
+.suggest { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-inline-start: 4px solid #e0a100; background: #fffbea; }
+.suggest .grow { flex: 1; display: grid; gap: 2px; }
+.pick { padding: 6px 0; cursor: pointer; align-items: center; }
+.stack { display: grid; gap: 8px; }
 </style>
