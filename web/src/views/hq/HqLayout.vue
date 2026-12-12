@@ -99,6 +99,8 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
         <router-link to="/hq/roles" data-testid="hq-nav-roles">{{ t('ls.nav.roles') }}</router-link>
         <router-link v-if="hqCan('hq.perms')" to="/hq/perms" data-testid="hq-nav-perms">{{ t('ls.nav.perms') }}</router-link>
         <template v-if="hqCan('hq.finance')">
+          <div class="hq-nav-h">{{ t('ls.nav.reports') }}</div>
+          <router-link to="/hq/sales" data-testid="hq-nav-sales">{{ t('ls.nav.sales') }}</router-link>
           <div class="hq-nav-h">{{ t('ls.nav.finance') }}</div>
           <router-link to="/hq/finance" data-testid="hq-nav-finance">{{ t('ls.nav.recon') }}</router-link>
         </template>

@@ -349,6 +349,7 @@ export const router = createRouter({
         { path: 'people', component: () => import('./views/hq/HqPeople.vue') },
         { path: 'perms', component: () => import('./views/hq/HqPerms.vue') },
         { path: 'finance', component: () => import('./views/hq/HqFinance.vue') },
+        { path: 'sales', component: () => import('./views/hq/HqSales.vue') },
         { path: 'items', component: () => import('./views/hq/HqItems.vue') },
         { path: 'items/:id', component: () => import('./views/hq/HqItemEdit.vue') },
         { path: 'plans', component: () => import('./views/hq/HqPlans.vue') },

@@ -304,3 +304,7 @@ export function mark(name: string): string {
 }
 const MARKS = ['#a63a1f', '#c2410c', '#a16207', '#0f766e', '#1d4ed8', '#7c3aed', '#be185d', '#4d7c0f']
 export const markColor = (id: number) => MARKS[id % MARKS.length]
+// the i-th colour of the marks, for the stores of one page (bars, legends):
+// neighbours far apart, so two stores side by side tell apart
+const APART = [0, 3, 4, 2, 5, 1, 6, 7]
+export const markAt = (i: number) => MARKS[APART[i % APART.length]]

@@ -993,4 +993,21 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	if 21000+6000+2*7000 != 41000 || PlanPrice(8000, 1500, 500, nil) != 9500 || PlanPrice(8000, -500, 500, nil) != 8000 {
 		t.Fatal("410.00, 95.00, 80.00")
 	}
+
+	// LS6 (the sales report, second batch ⑥): a good's sales are its lines before tax (BK5),
+	// added up store by store. T's table, tax 12% inside: 2 × 酸梅汤 160.00 + water 30.00 =
+	// 190.00, tax 190.00 × 12/112 = 20.357 → 20.36, shared 17.145 / 3.215 → 17.14 + 3.21 short
+	// a cent, 酸梅汤's fraction bigger → 17.15 / 3.21; bases 142.85 and 26.79. T's pickup 80.00:
+	// tax 8.571 → 8.57, base 71.43. S has no tax: 80.00 + 160.00 + 80.00. 酸梅汤 together
+	// 142.85 + 71.43 + 320.00 = 534.28; the pickups 71.43 + 160.00 = 231.43
+	if tax := MulDivRound(19000, 1200, 11200); tax != 2036 {
+		t.Fatalf("T's table's tax %d, hand-worked 20.36", tax)
+	}
+	shares := Share(2036, []int64{16000, 3000}, []bool{true, true})
+	bases, _ := StaffBases([]int64{16000, 3000}, shares, 0, true)
+	pick, _ := StaffBases([]int64{8000}, []int64{MulDivRound(8000, 1200, 11200)}, 0, true)
+	if shares[0] != 1715 || shares[1] != 321 || bases[0] != 14285 || bases[1] != 2679 || pick[0] != 7143 ||
+		bases[0]+pick[0]+8000+16000+8000 != 53428 || pick[0]+16000 != 23143 {
+		t.Fatalf("shares %v, bases %v, pickup %v; hand-worked 17.15 / 3.21, 142.85 / 26.79, 71.43", shares, bases, pick)
+	}
 }

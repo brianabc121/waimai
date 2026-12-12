@@ -64,6 +64,7 @@ news.cjs  News: an editor writes and publishes, a customer comments and passes i
 news2.cjs  News, second batch: inbox, links, topics, AI draft, complaints, licences, Traditional Chinese
 news3.cjs  News, third batch: pushes, share codes, today on the mall, fan groups, the data page
 chain_staff.cjs  Chain stores, people and money: the head office adds an order taker to a second store with one account and moves a rider over, sends one roles table to every store (the store's page is locked), and sees both stores' takings added up with an Excel export
+chain_sales.cjs  Chain stores, the sales report: a head office good handed down and sold at two stores with their own goods, by store each its own takings and the sum, the good across the stores with each store's part (before tax), by channel and by hour adding up, the channel narrowing the goods, the Excel, a phone
 
 [3]
 optiontemplates.cjs  Option templates: sizes, extras and flavours written once, the item note on every item, a different note a line of its own
