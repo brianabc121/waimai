@@ -500,6 +500,8 @@ func (s *Server) Router() *gin.Engine {
 	api.GET("/customer/orders/:token/tracking", s.customerTracking)
 	api.GET("/images/:token", s.image)
 	api.GET("/media/:token", s.mediaFile)
+	// a receipt's photo sent to the supplier (docs/INVENTORY_FORM_DESIGN.md §7)
+	api.GET("/stock-photos/:id/:until/:sig", s.limit(s.mallLimit), s.sharedStockPhoto)
 	api.GET("/media/:token/poster", s.mediaPoster)
 	api.GET("/stores/:slug/reviews", s.storeReviews)
 	api.GET("/stores/:slug/coupons", s.storeCoupons)

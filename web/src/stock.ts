@@ -97,6 +97,11 @@ export interface StockDoc {
   // paying (second part): what a staff purchase it was taken in with (CG-),
   // what of it was paid (with costs)
   staff_request_id?: number; paid?: number
+  // 收货入库 (docs/INVENTORY_FORM_DESIGN.md §7): paid on the spot how and by
+  // whom, the money's receipt; a month's supplier's day; looked at by whom;
+  // the order still waits for the rest
+  pay_way?: 'cash' | 'bank' | 'owner'; pay_by?: string; pay_photos?: number[]; due_on?: string
+  seen_at?: string; seen_by?: string; order_open?: boolean
 }
 // a row of the opening sheet (Excel 期初, §5.6)
 export interface StockOpeningRow {

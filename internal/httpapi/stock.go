@@ -43,6 +43,10 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(b+"/stock/receipts/:id", s.withBranch(pInvDaily, s.stockReceipt))
 	auth.POST(b+"/stock/receipts", s.withBranch(pInvDaily, s.postReceipt))
 	auth.GET(b+"/stock/last-prices", s.withBranch(pInvDaily, s.lastPrices))
+	// 收货入库 (docs/INVENTORY_FORM_DESIGN.md §7)
+	auth.POST(b+"/stock/receipts/:id/seen", s.withBranch(pInvManage, s.seeReceipt))
+	auth.GET(b+"/stock/receipts/:id/links", s.withBranch(pInvManage, s.receiptLinks))
+	auth.GET(b+"/stock/deliveries", s.withBranch(pInvManage, s.supplierDeliveries))
 	auth.GET(b+"/stock/opening/template", s.withBranch(pInvManage, s.stockOpeningTemplate))
 	auth.POST(b+"/stock/opening", s.withBranch(pInvManage, s.importStockOpening))
 	auth.GET(b+"/stock/openings", s.withBranch(pInvDaily, s.stockOpenings))
@@ -217,6 +221,40 @@ func (s *Server) addStockPhoto(by string) func(*gin.Context, int64) {
 		id, err := s.App.AddStockPhoto(c, currentUser(c), bid, up)
 		reply(c, gin.H{"id": id}, err)
 	}
+}
+
+func (s *Server) seeReceipt(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SeeReceipt(c, currentUser(c), bid, id))
+}
+
+// receiptLinks: links to the receipt's photos anyone may open for 30 days,
+// to send the supplier
+func (s *Server) receiptLinks(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.ReceiptPhotoLinks(c, bid, id)
+	reply(c, gin.H{"links": v}, err)
+}
+
+func (s *Server) supplierDeliveries(c *gin.Context, bid int64) {
+	v, month, err := s.App.SupplierDeliveries(c, currentUser(c), bid, c.Query("month"))
+	reply(c, gin.H{"month": month, "suppliers": v}, err)
+}
+
+// sharedStockPhoto is a receipt's photo by a link sent to the supplier.
+func (s *Server) sharedStockPhoto(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	f, err := s.App.SharedStockPhoto(c, id, c.Param("until"), c.Param("sig"))
+	sendPhoto(c, f, err)
 }
 
 func (s *Server) stockPhoto(c *gin.Context, bid int64) {

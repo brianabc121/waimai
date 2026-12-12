@@ -118,6 +118,9 @@ type SupplierEntry struct {
 	Ref      string    `json:"ref,omitempty"`
 	Note     string    `json:"note"`
 	By       string    `json:"by"`
+	// a receipt: what of it was short, refused or something else (§7 of
+	// docs/INVENTORY_FORM_DESIGN.md)
+	Off []EntryOff `json:"off,omitempty"`
 }
 
 // SupplierBook is a supplier's account at a store (欠供应商): what is owed,
@@ -174,7 +177,10 @@ func supplierEntries(ctx context.Context, q Querier, branchID, supplierID int64,
 			out = append(out, e)
 			return nil
 		})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, entriesOff(ctx, q, out)
 }
 
 // SupplierBookOf is a supplier's account at a store, the newest first.

@@ -14,6 +14,7 @@ import {
   type MoveKind, type PayWay, type SupplierBook, type SupplierMove, type SupplierStatement,
 } from '../../stockBuy'
 import StockPhotos from './StockPhotos.vue'
+import { entryOffText } from '../../stockReceipts'
 
 const props = defineProps<{ base: string; cur: string; supplierId: number }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
@@ -93,7 +94,8 @@ async function statement() {
 const stText = computed(() => {
   const s = st.value
   if (!s) return ''
-  const rows = s.entries.map(e => `${day(e.at)} ${entryKind(e)}${e.doc_no ? ' ' + e.doc_no : ''}${e.ref ? ' ' + e.ref : ''}  ${m(e.amount)}  → ${m(e.balance)}`)
+  const rows = s.entries.map(e => `${day(e.at)} ${entryKind(e)}${e.doc_no ? ' ' + e.doc_no : ''}${e.ref ? ' ' + e.ref : ''}  ${m(e.amount)}  → ${m(e.balance)}` +
+    (e.off ?? []).map(o => '\n    ' + entryOffText(o)).join(''))
   return [t('kc.b.st.title', { name: supplierName(s.supplier) }), `${s.from} ~ ${s.to}`,
     `${t('kc.b.st.opening')} ${m(s.opening)}`, ...rows, `${t('kc.b.st.closing')} ${m(s.closing)}`].join('\n')
 })
@@ -168,7 +170,8 @@ const print = () => window.print()
           <table class="data">
             <tbody>
               <tr v-for="(e, i) in st.entries" :key="i" data-testid="st-entry" :data-kind="e.kind">
-                <td class="nowrap">{{ day(e.at) }}</td><td>{{ entryKind(e) }}</td><td><span v-if="e.doc_no" class="ox-code">{{ e.doc_no }}</span> {{ e.ref }}</td>
+                <td class="nowrap">{{ day(e.at) }}</td><td>{{ entryKind(e) }}</td><td><span v-if="e.doc_no" class="ox-code">{{ e.doc_no }}</span> {{ e.ref }}
+                  <div v-for="(o, k) in e.off ?? []" :key="k" class="small offl" data-testid="st-off">{{ entryOffText(o) }}</div></td>
                 <td class="right ox-money">{{ m(e.amount) }}</td><td class="right ox-money">{{ m(e.balance) }}</td></tr>
               <tr v-if="!st.entries.length"><td colspan="5" class="ox-empty">{{ t('kc.b.st.none') }}</td></tr>
             </tbody>
@@ -211,7 +214,8 @@ const print = () => window.print()
           <tbody>
             <tr v-for="(e, i) in book.entries" :key="i" data-testid="book-entry" :data-kind="e.kind">
               <td class="nowrap">{{ whenText(e.at) }}</td><td>{{ entryKind(e) }}</td>
-              <td><span v-if="e.doc_no" class="ox-code">{{ e.doc_no }}</span> <span v-if="e.ref" class="small muted">{{ e.ref }}</span></td>
+              <td><span v-if="e.doc_no" class="ox-code">{{ e.doc_no }}</span> <span v-if="e.ref" class="small muted">{{ e.ref }}</span>
+                <div v-for="(o, k) in e.off ?? []" :key="k" class="small offl" data-testid="book-off">{{ entryOffText(o) }}</div></td>
               <td class="right ox-money">{{ m(e.amount) }}</td><td class="right ox-money">{{ m(e.balance) }}</td><td>{{ e.by }}</td>
             </tr>
             <tr v-if="!book.entries.length"><td colspan="6" class="ox-empty">{{ t('kc.b.d.none') }}</td></tr>
@@ -225,6 +229,7 @@ const print = () => window.print()
 </template>
 
 <style scoped>
+.offl { color: #a15c07; }
 .stack { display: grid; gap: 12px; }
 .acts { gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 .grow { flex: 1; }

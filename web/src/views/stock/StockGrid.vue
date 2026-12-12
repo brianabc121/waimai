@@ -1,0 +1,304 @@
+<script setup lang="ts">
+// A document written as a grid, like a finance program's (docs/
+// INVENTORY_FORM_DESIGN.md §14): one line a row, the columns named on top,
+// the row's number on the left, the cells nobody writes grey, the totals at
+// the bottom. The keyboard runs it: Enter goes to the next cell to write
+// (each kind of document has its route), Shift+Enter back, ↑ ↓ the same
+// column, → ← on past a cell's end, F8 copies the cell above, Ctrl+Delete
+// takes the row away, Ctrl+Enter sends the document, Esc closes the list or
+// puts the cell back. A stock item is found by typing its name or scanning
+// its code; a quantity may be a sum (3×12). The grid only writes cells:
+// what a row is worth, what is wrong with it and the sending stay with the
+// form.
+import { computed, nextTick, ref } from 'vue'
+import { t } from '../../i18n'
+import { calcQty } from '../../gridCalc'
+import { type Cell, type GridCol } from '../../grid'
+import { scanned, type StockItem } from '../../stock'
+import '../../stockReceipts'
+
+const props = defineProps<{
+  cols: GridCol[]; rows: any[]; items?: StockItem[]
+  // stock items listed first (this supplier's); what a stock item's line in the list says
+  first?: Set<number>; meta?: (it: StockItem) => string
+  // the last row's Enter adds one; the totals under each column
+  canAdd?: boolean; foot?: Record<string, string>; test?: string
+}>()
+const emit = defineEmits<{ add: []; remove: [number]; submit: []; focus: [number] }>()
+const shown = computed(() => props.cols)
+const table = ref<HTMLTableElement | null>(null)
+const editable = (c: GridCol, r: number) => c.kind !== 'show' && !!c.set && !c.ro?.(props.rows[r], r)
+const stops = (r: number) => shown.value.map((c, j) => (c.stop && editable(c, r) ? j : -1)).filter(j => j >= 0)
+const cells = (r: number) => shown.value.map((c, j) => (editable(c, r) ? j : -1)).filter(j => j >= 0)
+
+// the cell being written: its text as typed (a sum, a name searched)
+const draft = ref<{ r: number; c: number; text: string } | null>(null)
+const at = ref({ r: -1, c: -1 })
+let orig: Cell = null
+const bad = ref('')
+const key = (r: number, c: number) => `${r}:${c}`
+const itemName = (id: Cell) => props.items?.find(x => x.id === id)?.name ?? ''
+function cellText(c: GridCol, row: any, i: number, j: number): string {
+  const d = draft.value
+  if (d && d.r === i && d.c === j) return d.text
+  const v = c.get(row, i)
+  if (c.kind === 'item') return itemName(v)
+  return v == null || v === false ? '' : String(v)
+}
+const roText = (c: GridCol, row: any, i: number) => c.text ? c.text(row, i) : c.kind === 'item' ? itemName(c.get(row, i)) : String(c.get(row, i) ?? '')
+
+// ---- the stock item list ----
+const hl = ref(0)
+const hits = computed<StockItem[]>(() => {
+  const d = draft.value
+  if (!d || shown.value[d.c]?.kind !== 'item') return []
+  const q = d.text.trim().toLowerCase()
+  if (!q) return []
+  const all = props.items ?? []
+  const code = scanned(all, d.text)
+  if (code) return [code.item]
+  const found = all.filter(x => x.name.toLowerCase().includes(q))
+  const first = props.first
+  found.sort((a, b) => Number(!!first?.has(b.id)) - Number(!!first?.has(a.id)) ||
+    Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)))
+  return found.slice(0, 8)
+})
+const listAt = computed(() => draft.value && shown.value[draft.value.c]?.kind === 'item' && draft.value.text.trim() ? key(draft.value.r, draft.value.c) : '')
+function pick(it: StockItem) {
+  const d = draft.value
+  if (!d) return
+  shown.value[d.c].set?.(props.rows[d.r], it.id, d.r)
+  draft.value = null
+  void go(d.r, d.c, 1)
+}
+
+// ---- writing ----
+function typed(c: GridCol, i: number, j: number, e: Event) {
+  const text = (e.target as HTMLInputElement).value
+  draft.value = { r: i, c: j, text }
+  bad.value = ''
+  if (c.kind === 'item') { hl.value = 0; return }
+  if (c.kind === 'num' && c.calc) {
+    const v = calcQty(text)
+    if (!text.trim()) c.set?.(props.rows[i], '', i)
+    else if (v != null) c.set?.(props.rows[i], String(v), i)
+    return
+  }
+  c.set?.(props.rows[i], text, i)
+}
+// a sum that makes no number stays to be put right
+function settle(): boolean {
+  const d = draft.value
+  if (!d) return true
+  const c = shown.value[d.c]
+  if (c?.kind === 'num' && c.calc && d.text.trim() && calcQty(d.text) == null) { bad.value = key(d.r, d.c); return false }
+  if (c?.kind === 'item') { draft.value = null; return true }
+  draft.value = null
+  return true
+}
+function chose(c: GridCol, i: number, e: Event) {
+  const el = e.target as HTMLSelectElement
+  const o = c.options?.(props.rows[i])[el.selectedIndex]
+  if (o) c.set?.(props.rows[i], o.value, i)
+}
+
+// ---- moving ----
+function el(r: number, c: number): HTMLElement | null {
+  return table.value?.querySelector<HTMLElement>(`[data-r="${r}"][data-c="${c}"]`) ?? null
+}
+function focusCell(r: number, c: number) {
+  const x = el(r, c)
+  if (!x) return
+  x.focus()
+  if (x instanceof HTMLInputElement && x.type === 'text') x.select()
+}
+async function go(r: number, c: number, dir: 1 | -1) {
+  if (dir > 0) {
+    const next = stops(r).find(j => j > c)
+    if (next != null) return focusCell(r, next)
+    for (let i = r + 1; i < props.rows.length; i++) if (stops(i).length) return focusCell(i, stops(i)[0])
+    if (props.canAdd) {
+      emit('add')
+      await nextTick()
+      const i = props.rows.length - 1
+      if (stops(i).length) focusCell(i, stops(i)[0])
+    }
+    return
+  }
+  const prev = stops(r).filter(j => j < c).pop()
+  if (prev != null) return focusCell(r, prev)
+  for (let i = r - 1; i >= 0; i--) if (stops(i).length) return focusCell(i, stops(i)[stops(i).length - 1])
+}
+function upDown(r: number, c: number, dir: 1 | -1) {
+  for (let i = r + dir; i >= 0 && i < props.rows.length; i += dir) if (editable(shown.value[c], i)) return focusCell(i, c)
+}
+function side(r: number, c: number, dir: 1 | -1) {
+  const list = cells(r)
+  const j = dir > 0 ? list.find(x => x > c) : list.filter(x => x < c).pop()
+  if (j != null) focusCell(r, j)
+}
+function atEdge(x: HTMLElement, dir: 1 | -1): boolean {
+  if (!(x instanceof HTMLInputElement) || x.type !== 'text') return true
+  const s = x.selectionStart ?? 0
+  const e = x.selectionEnd ?? 0
+  if (s === 0 && e === x.value.length) return true
+  return dir > 0 ? e === x.value.length : s === 0
+}
+
+function onKey(e: KeyboardEvent) {
+  const x = e.target as HTMLElement
+  const r = Number(x.dataset.r)
+  const c = Number(x.dataset.c)
+  if (Number.isNaN(r) || Number.isNaN(c)) return
+  const col = shown.value[c]
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault()
+    if (settle()) emit('submit')
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Delete') {
+    e.preventDefault()
+    draft.value = null
+    emit('remove', r)
+    void nextTick(() => { const i = Math.min(r, props.rows.length - 1); if (i >= 0) focusCell(i, cells(i).includes(c) ? c : cells(i)[0] ?? c) })
+    return
+  }
+  if (e.key === 'F8') {
+    e.preventDefault()
+    if (r > 0 && editable(col, r)) {
+      draft.value = null
+      col.set?.(props.rows[r], col.get(props.rows[r - 1], r - 1), r)
+      void nextTick(() => focusCell(r, c))
+    }
+    return
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    if (listAt.value) { draft.value = null; return }
+    draft.value = null
+    bad.value = ''
+    if (editable(col, r) && col.get(props.rows[r], r) !== orig) col.set?.(props.rows[r], orig, r)
+    return
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    if (listAt.value) {
+      const it = hits.value[hl.value]
+      if (it) pick(it)
+      return
+    }
+    if (x instanceof HTMLInputElement && x.type === 'checkbox' && !e.shiftKey) col.set?.(props.rows[r], !x.checked, r)
+    if (settle()) void go(r, c, e.shiftKey ? -1 : 1)
+    return
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const dir = e.key === 'ArrowDown' ? 1 : -1
+    e.preventDefault()
+    if (listAt.value) { hl.value = Math.max(0, Math.min(hits.value.length - 1, hl.value + dir)); return }
+    if (settle()) upDown(r, c, dir)
+    return
+  }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const dir = e.key === 'ArrowRight' ? 1 : -1
+    if (!atEdge(x, dir)) return
+    e.preventDefault()
+    if (settle()) side(r, c, dir)
+  }
+}
+// a cell clicked into is taken whole, as in a spreadsheet: typing writes over it
+let fresh = false
+function focusIn(e: FocusEvent) {
+  const x = e.target as HTMLElement
+  const r = Number(x.dataset.r)
+  const c = Number(x.dataset.c)
+  if (Number.isNaN(r) || Number.isNaN(c)) return
+  if (at.value.r !== r || at.value.c !== c) orig = shown.value[c].get(props.rows[r], r)
+  at.value = { r, c }
+  if (x instanceof HTMLInputElement && x.type === 'text') { x.select(); fresh = true }
+  emit('focus', r)
+}
+function mouseUp(e: MouseEvent) {
+  if (fresh) e.preventDefault()
+  fresh = false
+}
+function focusOut(e: FocusEvent) {
+  const x = e.target as HTMLElement
+  const d = draft.value
+  if (!d || Number(x.dataset.r) !== d.r || Number(x.dataset.c) !== d.c) return
+  settle()
+  draft.value = null
+}
+// the form sends the eye to a cell (要注意的)
+function focusAt(r: number, colKey: string) {
+  const j = shown.value.findIndex(c => c.key === colKey)
+  const c = j >= 0 && editable(shown.value[j], r) ? j : stops(r)[0] ?? cells(r)[0]
+  if (c != null) focusCell(r, c)
+}
+defineExpose({ focusAt })
+</script>
+
+<template>
+  <div class="sgrid-wrap">
+    <table ref="table" class="sgrid" :data-testid="test ?? 'grid'" @keydown="onKey" @focusin="focusIn" @focusout="focusOut" @mouseup="mouseUp">
+      <colgroup><col class="rn" /><col v-for="c in shown" :key="c.key" :style="c.width ? { width: c.width } : undefined" /></colgroup>
+      <thead><tr><th class="rn">#</th><th v-for="c in shown" :key="c.key" :class="{ right: c.right }" :data-col="c.key">{{ c.label }}</th></tr></thead>
+      <tbody>
+        <tr v-for="(row, i) in rows" :key="i" :class="{ cur: i === at.r }" data-testid="grid-row" :data-row="i">
+          <td class="rn">{{ i + 1 }}</td>
+          <td v-for="(c, j) in shown" :key="c.key" :data-col="c.key"
+            :class="[c.mark?.(row, i) ?? '', { right: c.right, ro: !editable(c, i), bad: bad === key(i, j) }]">
+            <span v-if="!editable(c, i)" class="rot" :data-testid="c.test">{{ roText(c, row, i) }}</span>
+            <input v-else-if="c.kind === 'check'" type="checkbox" :checked="!!c.get(row, i)" :data-r="i" :data-c="j" :data-testid="c.test"
+              @change="c.set?.(row, ($event.target as HTMLInputElement).checked, i)" />
+            <select v-else-if="c.kind === 'select'" :data-r="i" :data-c="j" :data-testid="c.test" @change="chose(c, i, $event)">
+              <option v-for="(o, k) in c.options?.(row) ?? []" :key="k" :selected="o.value === c.get(row, i)">{{ o.label }}</option></select>
+            <div v-else-if="c.kind === 'item'" class="itc">
+              <input type="text" autocomplete="off" :value="cellText(c, row, i, j)" :placeholder="c.ph?.(row, i) ?? t('kc.gd.find')"
+                :data-r="i" :data-c="j" :data-testid="c.test" @input="typed(c, i, j, $event)" />
+              <ul v-if="listAt === key(i, j)" class="hits" data-testid="grid-hits">
+                <li v-for="(it, k) in hits" :key="it.id" :class="{ on: k === hl }" :data-item="it.name" @mousedown.prevent="pick(it)">
+                  <b>{{ it.name }}</b><span class="small muted">{{ meta?.(it) ?? it.unit }}</span></li>
+                <li v-if="!hits.length" class="none small muted">{{ t('kc.gd.none', { q: draft?.text ?? '' }) }}</li>
+              </ul>
+            </div>
+            <input v-else :type="c.kind === 'date' ? 'date' : 'text'" :inputmode="c.kind === 'num' ? 'decimal' : undefined" autocomplete="off"
+              :value="cellText(c, row, i, j)" :placeholder="c.ph?.(row, i)" :data-r="i" :data-c="j" :data-testid="c.test"
+              :title="bad === key(i, j) ? t('kc.gd.calc_bad') : undefined" @input="typed(c, i, j, $event)" />
+          </td>
+        </tr>
+      </tbody>
+      <tfoot v-if="foot">
+        <tr data-testid="grid-foot"><td class="rn">Σ</td>
+          <td v-for="c in shown" :key="c.key" :class="{ right: c.right }" :data-col="c.key">{{ foot[c.key] ?? '' }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+</template>
+
+<style scoped>
+.sgrid-wrap { border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.sgrid { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.sgrid col.rn { width: 36px; }
+.sgrid th { position: sticky; top: 0; background: #f6f2ea; font-weight: 600; text-align: start; padding: 6px 8px; border-bottom: 1px solid var(--line);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 1; }
+.sgrid td { border-bottom: 1px solid #eee5d8; border-inline-start: 1px solid #f1ebe1; padding: 0; height: 32px; position: relative; }
+.sgrid td.rn, .sgrid th.rn { text-align: center; color: var(--muted); background: #faf7f1; border-inline-start: 0; }
+.sgrid td.ro { background: #f7f5f2; }
+.sgrid .rot { display: block; padding: 0 8px; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #555; }
+.sgrid .right, .sgrid .right input { text-align: end; }
+.sgrid input[type=text], .sgrid input[type=date], .sgrid select { width: 100%; height: 32px; border: 0; border-radius: 0; padding: 0 8px; background: transparent;
+  font: inherit; box-shadow: none; min-width: 0; }
+.sgrid input[type=checkbox] { margin: 0 auto; display: block; }
+.sgrid input:focus, .sgrid select:focus { outline: 2px solid #c8102e; outline-offset: -2px; background: #fffdf8; }
+.sgrid tr.cur td.rn { background: #c8102e; color: #fff; }
+.sgrid td.warn { background: #fff6dd; }
+.sgrid td.bad { background: #fdecea; }
+.sgrid td.ok { color: #1d7a3a; }
+.sgrid tfoot td { position: sticky; bottom: 0; background: #f6f2ea; font-weight: 600; padding: 6px 8px; border-top: 2px solid var(--line); }
+.itc { position: relative; }
+.hits { position: absolute; z-index: 20; inset-inline-start: 0; top: 32px; min-width: 280px; max-height: 300px; overflow: auto; margin: 0; padding: 4px 0;
+  list-style: none; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .12); }
+.hits li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; cursor: pointer; }
+.hits li.on, .hits li:hover { background: #fdf1e6; }
+.hits li.none { cursor: default; }
+</style>
