@@ -358,7 +358,17 @@ func TestStockAlerts(t *testing.T) {
 	if len(low) != 1 || !strings.Contains(low[0]["names"], "t-milk") || low[0]["url"] != "/merchant/stock?filter=low" {
 		t.Fatalf("one low reminder for milk: %v", low)
 	}
-	alerts(now.Add(time.Minute))
+	// a minute on, the same day at the store: not over its midnight (CI once
+	// ran this at 23:59 in Manila and was told again for the new day)
+	var tz string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, s.branchID).Scan(&tz))
+	loc, err := time.LoadLocation(tz)
+	noErr(t, err)
+	later := now.Add(time.Minute)
+	if later.In(loc).Format(time.DateOnly) != now.In(loc).Format(time.DateOnly) {
+		later = now.Add(-time.Minute)
+	}
+	alerts(later)
 	if n := len(pushArgs(t, owner, "sys.push.kc.low")); n != 1 {
 		t.Fatalf("once a day: %d", n)
 	}
