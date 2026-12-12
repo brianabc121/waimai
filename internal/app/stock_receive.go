@@ -73,6 +73,8 @@ type ReceiptInput struct {
 	// what is still to come of the order will not come (不要了, §5): the
 	// order is closed once this is taken in
 	CloseOrder bool `json:"close_order"`
+	// the template it was made from (§13, goods in without an order)
+	TemplateID *int64 `json:"template_id"`
 }
 
 // ReceiptPay is what was paid for a receipt when it came.
@@ -136,7 +138,9 @@ type StockDoc struct {
 	SeenAt    *time.Time `json:"seen_at,omitempty"`
 	SeenBy    string     `json:"seen_by,omitempty"`
 	OrderOpen bool       `json:"order_open,omitempty"`
-	payMove   *int64
+	// the template it was made from (docs/INVENTORY_FORM_DESIGN.md §13)
+	TemplateID *int64 `json:"template_id,omitempty"`
+	payMove    *int64
 }
 
 type StockDocLine struct {
@@ -662,6 +666,11 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key, photoBy: photoBy}, dl, actor); err != nil {
 			return err
 		}
+		if fix == nil && in.OrderID == nil {
+			if err := useTemplate(ctx, tx, branchID, docID, "receive", in.TemplateID); err != nil {
+				return err
+			}
+		}
 		if in.SupplierID != nil {
 			var total int64
 			for _, l := range dl {
@@ -994,7 +1003,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		COALESCE(pm.way, ''), COALESCE(pu.display_name, ''), pm.id,
 		CASE WHEN d.kind = 'receive' AND s.terms = 'month' AND d.total + d.fee > 0
 			THEN to_char((d.created_at AT TIME ZONE b.timezone)::date + s.terms_days, 'YYYY-MM-DD') END,
-		d.seen_at, COALESCE(su.display_name, ''), COALESCE(o.status IN ('sent', 'partial'), false)
+		d.seen_at, COALESCE(su.display_name, ''), COALESCE(o.status IN ('sent', 'partial'), false), d.template_id
 		FROM stock_docs d JOIN branches b ON b.id = d.branch_id LEFT JOIN users u ON u.id = d.created_by LEFT JOIN suppliers s ON s.id = d.supplier_id
 		LEFT JOIN stock_docs o ON o.id = d.order_id LEFT JOIN stock_docs c ON c.id = d.corrects
 		LEFT JOIN users su ON su.id = d.seen_by
@@ -1015,7 +1024,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		var dueOn *string
 		if err := r.Scan(&d.ID, &d.Kind, &seq, &d.Status, &d.SupplierName, &d.Note, &total, &d.By, &d.CreatedAt, &d.VoidedAt,
 			&d.SupplierID, &d.Market, &d.OrderID, &oseq, &d.Corrects, &cseq, &fixedSeq, &fee, &d.DeliverOn, &d.SentAt,
-			&d.StaffRequestID, &paid, &d.PayWay, &d.PayBy, &d.payMove, &dueOn, &d.SeenAt, &d.SeenBy, &d.OrderOpen); err != nil {
+			&d.StaffRequestID, &paid, &d.PayWay, &d.PayBy, &d.payMove, &dueOn, &d.SeenAt, &d.SeenBy, &d.OrderOpen, &d.TemplateID); err != nil {
 			return d, err
 		}
 		if dueOn != nil && d.Status == "posted" {

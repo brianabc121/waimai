@@ -33,11 +33,15 @@ const props = defineProps<{
   canAdd?: boolean; foot?: Record<string, string>; test?: string; canNew?: boolean
   // the kind of document, for the columns kept (receive, order, waste…)
   kind?: string
+  // a row may be moved up and down (Alt+↑ / Alt+↓): a template's shelf order
+  canMove?: boolean
 }>()
 const emit = defineEmits<{
   add: []; remove: [number]; submit: []; focus: [number]
   // F7 at a row; Alt+N (or the list's last line) with what was typed; rows pasted at a row
   pick: [number]; create: [number, string]; paste: [string, number]
+  // a row moved one up (−1) or down (1)
+  move: [number, -1 | 1]
 }>()
 // ---- the columns each person keeps (Q29) ----
 interface ColSet { order: string[]; hidden: string[]; width: Record<string, number> }
@@ -181,9 +185,10 @@ function chose(c: GridCol, i: number, e: Event) {
 function el(r: number, c: number): HTMLElement | null {
   return table.value?.querySelector<HTMLElement>(`[data-r="${r}"][data-c="${c}"]`) ?? null
 }
-function focusCell(r: number, c: number) {
+function focusCell(r: number, c: number, again = true) {
   const x = el(r, c)
-  if (!x) return
+  // a cell that only now takes input (a template's 怎么填 once its stock item is chosen) is drawn on the next tick
+  if (!x) { if (again) void nextTick(() => focusCell(r, c, false)); return }
   x.focus()
   if (x instanceof HTMLInputElement && x.type === 'text') x.select()
 }
@@ -283,6 +288,13 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     const dir = e.key === 'ArrowDown' ? 1 : -1
     e.preventDefault()
+    if (e.altKey && props.canMove && !listAt.value) {
+      const to = r + dir
+      if (to < 0 || to >= props.rows.length || !settle()) return
+      emit('move', r, dir)
+      void nextTick(() => focusCell(to, c))
+      return
+    }
     if (listAt.value) { hl.value = Math.max(0, Math.min(hits.value.length - 1, hl.value + dir)); return }
     if (settle()) upDown(r, c, dir)
     return

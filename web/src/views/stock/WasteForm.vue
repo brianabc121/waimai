@@ -23,6 +23,9 @@ import StockPage, { type Watch } from './StockPage.vue'
 import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
 import StockItemForm from './StockItemForm.vue'
+import TplBar from './TplBar.vue'
+import { can } from '../../session'
+import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
 import '../../stockGridMore'
 
 // prefill: lines to write off as they are, a batch each (临期和过期, §13);
@@ -33,11 +36,12 @@ const props = defineProps<{ base: string; cur: string; items: StockItem[]; work?
 const emit = defineEmits<{ close: []; done: [Waste]; reload: [] }>()
 
 // a line of one batch takes from it (the date shown), not the first to expire
-interface Line { stock_item_id: number; unit_id: number; qty: string; batch_id?: number; expires_on?: string }
+// tpl: put by a template (blank there: not a line to mind)
+interface Line { stock_item_id: number; unit_id: number; qty: string; batch_id?: number; expires_on?: string; tpl?: boolean }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '' })
 const mode = ref<'stock' | 'item'>('stock')
-const f = reactive({ lines: props.prefill?.lines.length ? props.prefill.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: 0, qty: qtyNum(l.qty),
-  batch_id: l.batch_id, expires_on: l.expires_on })) : [blank()] as Line[], item_id: 0, choices: [] as number[], portions: '1', reason_id: 0, note: '' })
+const f = reactive({ lines: (props.prefill?.lines.length ? props.prefill.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: 0, qty: qtyNum(l.qty),
+  batch_id: l.batch_id, expires_on: l.expires_on })) : [blank()]) as Line[], item_id: 0, choices: [] as number[], portions: '1', reason_id: 0, note: '' })
 const reasons = ref<WasteReason[]>([])
 const products = ref<WasteProduct[]>([])
 const photos = ref<{ id: number; url: string }[]>([])
@@ -110,15 +114,45 @@ async function addPhoto(ev: Event) {
   } catch (e) { error.value = stockError(e) } finally { shooting.value = false }
 }
 
+// ---- from a template or the person's last (docs/INVENTORY_FORM_DESIGN.md §13.5) ----
+const used = ref<TplUsed | null>(null)
+const bar = ref(!props.prefill)
+const notice = ref('')
+const tplKeeper = computed(() => !props.work && can('inventory.manage'))
+function useFill(x: TemplateFill, tpl: StockTemplate | null) {
+  if (f.lines.some(l => l.stock_item_id) && !confirm(t('kc.tp.replace'))) return
+  mode.value = 'stock'
+  if (x.reason_id && reasons.value.some(r => r.id === x.reason_id)) f.reason_id = x.reason_id
+  const on = x.lines.filter(l => !l.off && itemOf(l.stock_item_id)).slice(0, MAX)
+  f.lines = on.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: fillQty(l), tpl: true }))
+  if (!f.lines.length) f.lines.push(blank())
+  const off = x.lines.length - on.length
+  used.value = { tpl, fill: x }
+  bar.value = false
+  notice.value = [tpl ? t('kc.tp.used', { name: tpl.name }) : x.from ? t('kc.tp.last_from', { no: x.from }) : '', off ? t('kc.tp.off', { n: off }) : '']
+    .filter(Boolean).join(' · ')
+}
+const keepTpl = ref(false)
+const tplDiffers = computed(() => mode.value === 'stock' && !!used.value?.tpl && tplKeeper.value && differs('waste', f.lines, used.value.tpl, itemOf))
+const blankN = computed(() => mode.value !== 'stock' ? 0 : f.lines.filter(l => l.stock_item_id && l.tpl && !(toMilli(l.qty) > 0)).length)
+
 async function save() {
   if (!ready.value) { error.value = mode.value === 'item' ? t('kc.ws.pick_item') : t('kc.ws.need_line'); return }
   if (!f.reason_id) { error.value = t('kc.ws.need_reason'); return }
   if (reason.value?.photo && !photos.value.length) { error.value = t('kc.err.PHOTO_REQUIRED'); return }
   error.value = ''; busy.value = true
   try {
+    const byTpl = mode.value === 'stock' ? used.value?.fill.template_id ?? null : null
     const w = await post<Waste>(`${props.base}/stock/wastes`, { ...body.value, reason_id: f.reason_id, note: f.note,
-      photo_ids: photos.value.map(p => p.id) }, { 'Idempotency-Key': key })
+      photo_ids: photos.value.map(p => p.id), template_id: byTpl }, { 'Idempotency-Key': key })
     tools.clearKept()
+    const tpl = used.value?.tpl
+    if (tpl && keepTpl.value && tplDiffers.value) {
+      try { await keepAsSent(props.base, tpl, f.lines, itemOf) } catch { /* kept as it was */ }
+    } else if (!used.value && mode.value === 'stock' && !props.prefill && tplKeeper.value) {
+      offerTemplate({ base: props.base, kind: 'waste', name: reason.value ? reasonName(reason.value) : '', reason_id: f.reason_id || null,
+        lines: f.lines.map(l => ({ ...l })), items: props.items })
+    }
     emit('done', w)
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }
 }
@@ -180,13 +214,14 @@ const watchList = computed<Watch[]>(() => {
       if (!l.stock_item_id) return
       const it = itemOf(l.stock_item_id)
       const name = it?.name ?? ''
-      if (!(toMilli(l.qty) > 0)) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) })
+      if (!(toMilli(l.qty) > 0)) { if (!l.tpl) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) }) }
       else if (it?.level && toMilli(l.qty) * factorOf(l) / MILLI > it.level.qty) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.more', { row: i + 1, name }) })
       const k = `${l.stock_item_id}:${l.unit_id}:${l.batch_id ?? 0}`
       if (seen.has(k)) out.push({ i, col: 'item', kind: 'warn', text: t('kc.gd.w.twice', { row: i + 1, name }) })
       seen.add(k)
     })
   }
+  if (blankN.value) out.push({ i: -1, col: '', kind: 'info', text: t('kc.tp.blank_n', { n: blankN.value }) })
   if (!f.reason_id) out.push({ i: -1, col: '', kind: 'bad', text: t('kc.gd.w.reason') })
   else if (reason.value?.photo && !photos.value.length) out.push({ i: -1, col: '', kind: 'bad', text: t('kc.gd.w.photo') })
   if (preview.value?.wait) out.push({ i: -1, col: '', kind: 'warn', text: t('kc.gd.w.wait') })
@@ -240,6 +275,8 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
       </div>
     </template>
     <template v-if="mode === 'stock'">
+      <TplBar v-if="bar" :base="base" kind="waste" @use="useFill" @skip="bar = false" />
+      <div v-if="notice" class="banner ok small" data-testid="waste-notice">{{ notice }}</div>
       <StockGrid ref="sheetRef" kind="waste" :cols="cols" :rows="f.lines" :items="items" :meta="itemMeta" :foot="foot"
         :can-add="f.lines.length < MAX" :can-new="canNew && !!overview" test="waste-grid" @add="addRow" @remove="dropRow" @submit="save" @focus="i => row = i"
         @pick="onPick" @create="onCreate" @paste="onPaste" />
@@ -250,6 +287,8 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
           <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
           <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small>
           <small class="muted">{{ t('kc.gd.max', { n: MAX }) }}</small></span>
+        <label v-if="tplDiffers" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
+          {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label>
       </div>
       <p v-if="preview && takes && preview.lines.length !== body.lines?.length" class="small muted" data-testid="waste-takes">{{ t('kc.ws.takes', { list: takes }) }}</p>
     </template>
@@ -295,6 +334,8 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
         </div>
 
         <template v-if="mode === 'stock'">
+          <TplBar v-if="bar" :base="base" kind="waste" @use="useFill" @skip="bar = false" />
+          <div v-if="notice" class="banner ok small" data-testid="waste-notice">{{ notice }}</div>
           <div v-for="(l, i) in f.lines" :key="i" class="wline" data-testid="waste-line">
             <select v-model="l.stock_item_id" class="it" data-testid="waste-item" @change="pickItem(l)">
               <option :value="0" disabled>{{ t('kc.it.pick') }}</option>
@@ -307,6 +348,9 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
             <small v-if="l.expires_on" class="muted batch" data-testid="waste-batch">{{ t('kc.ex.expires') }} {{ l.expires_on }}</small>
           </div>
           <button v-if="f.lines.length < 20" type="button" class="btn small add" data-testid="waste-add" @click="f.lines.push(blank())">＋ {{ t('kc.rc.add_line') }}</button>
+          <small v-if="blankN" class="muted" data-testid="tpl-blank">{{ t('kc.tp.blank_n', { n: blankN }) }}</small>
+          <label v-if="tplDiffers" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
+            {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label>
           <p v-if="preview && takes && preview.lines.length !== body.lines?.length" class="small muted">{{ t('kc.ws.takes', { list: takes }) }}</p>
         </template>
 
@@ -366,6 +410,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
 .rpage .mode { margin-inline-start: 8px; white-space: nowrap; }
 .wline { display: grid; grid-template-columns: minmax(0, 1fr) 90px 80px auto; gap: 6px; align-items: center; }
 .add { justify-self: start; }
+.keep { gap: 6px; align-items: center; }
 .batch { grid-column: 1 / -1; margin-top: -2px; }
 .pbox { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
 .pbox.chosen { border-color: var(--brand); }

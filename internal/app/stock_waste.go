@@ -213,6 +213,8 @@ type WasteInput struct {
 	Portions  int              `json:"portions"`
 	Note      string           `json:"note"`
 	PhotoIDs  []int64          `json:"photo_ids"`
+	// the template it was made from (§13)
+	TemplateID *int64 `json:"template_id"`
 }
 
 // WastePreview is what a waste would take out, at the average cost of now
@@ -593,6 +595,9 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 				item_id, item_name, portions, on_work)
 			VALUES ($1, 'waste', $2, 'waiting', $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
 			branchID, seq, in.Note, total, key, nullID(actor.ID), in.ReasonID, item, label, portions, onWork).Scan(&docID); err != nil {
+			return err
+		}
+		if err := useTemplate(ctx, tx, branchID, docID, "waste", in.TemplateID); err != nil {
 			return err
 		}
 		for i, l := range lines {

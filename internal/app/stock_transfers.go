@@ -46,6 +46,8 @@ type TransferInput struct {
 	Lines     []TransferLineInput `json:"lines"`
 	Note      string              `json:"note"`
 	RequestID *int64              `json:"request_id"`
+	// the template it was made from (§13)
+	TemplateID *int64 `json:"template_id"`
 }
 
 // GoodsRequestInput is a request of goods from another store of the merchant.
@@ -53,6 +55,7 @@ type GoodsRequestInput struct {
 	FromBranch int64               `json:"from_branch"`
 	Lines      []TransferLineInput `json:"lines"`
 	Note       string              `json:"note"`
+	TemplateID *int64              `json:"template_id"`
 }
 
 // TransferGot is what came of a line (base thousandths).
@@ -315,6 +318,9 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, total, idem, created_by, posted_at,
 			posted_by, other_branch, request_id) VALUES ($1, 'transfer', $2, 'sent', $3, $4, $5, $6, now(), $7, $8, $9) RETURNING id`,
 			branchID, seq, note, total, key, nullID(actor.ID), user, in.ToBranch, in.RequestID).Scan(&docID); err != nil {
+			return err
+		}
+		if err := useTemplate(ctx, tx, branchID, docID, "transfer", in.TemplateID); err != nil {
 			return err
 		}
 		doc := docID
@@ -581,6 +587,9 @@ func (a *App) AskGoods(ctx context.Context, u *User, branchID int64, in GoodsReq
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, idem, created_by, other_branch)
 			VALUES ($1, 'request', $2, 'sent', $3, $4, $5, $6) RETURNING id`, branchID, seq, note, key, nullID(actor.ID), in.FromBranch).
 			Scan(&docID); err != nil {
+			return err
+		}
+		if err := useTemplate(ctx, tx, branchID, docID, "request", in.TemplateID); err != nil {
 			return err
 		}
 		for i, l := range lines {

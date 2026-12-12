@@ -35,6 +35,9 @@ import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
 import StockItemForm from './StockItemForm.vue'
 import StockPage from './StockPage.vue'
+import TplBar from './TplBar.vue'
+import { can } from '../../session'
+import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null; canNew?: boolean }>()
@@ -59,6 +62,8 @@ interface Line {
   reason: string; rphotos: number[]
   // given for nothing (送的); the price is the last one, filled in; the server found no price
   gift: boolean; auto: boolean; bad: boolean
+  // put by a template (blank there: not a line to mind)
+  tpl?: boolean
 }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '', amount: '', byAmount: false, rejected: '', sub: false,
   expires: '', byMade: false, came: '', priced: false, orderPrice: '', short: '', reason: '', rphotos: [], gift: false, auto: false, bad: false })
@@ -106,6 +111,35 @@ function fill() {
   if (!f.lines.length) f.lines.push(blank())
 }
 fill()
+// ---- from a template or the last one (docs/INVENTORY_FORM_DESIGN.md §13.5): goods in without an order ----
+const used = ref<TplUsed | null>(null)
+const bar = ref(!props.order && !props.fix)
+const tplNote = ref('')
+const tplKeeper = computed(() => !props.work && can('inventory.manage'))
+async function useFill(x: TemplateFill, tpl: StockTemplate | null) {
+  if (f.lines.some(l => l.stock_item_id) && !confirm(t('kc.tp.replace'))) return
+  f.supplier_id = x.supplier_id ?? 0
+  f.supplier = x.supplier_id ? '' : x.supplier_name
+  const on = x.lines.filter(l => !l.off && itemOf(l.stock_item_id))
+  f.lines = on.map(l => {
+    const line: Line = { ...blank(), stock_item_id: l.stock_item_id, tpl: true }
+    pick(line)
+    line.unit_id = l.unit_id ?? 0
+    line.qty = fillQty(l)
+    return line
+  })
+  if (!f.lines.length) f.lines.push(blank())
+  const off = x.lines.length - on.length
+  used.value = { tpl, fill: x }
+  bar.value = false
+  tplNote.value = [tpl ? t('kc.tp.used', { name: tpl.name }) : x.from ? t('kc.tp.last_from', { no: x.from }) : '', off ? t('kc.tp.off', { n: off }) : '']
+    .filter(Boolean).join(' · ')
+  supplierPicked()
+}
+const keepTpl = ref(false)
+const tplDiffers = computed(() => !!used.value?.tpl && tplKeeper.value && differs('receive', f.lines, used.value.tpl, itemOf))
+const blankN = computed(() => f.lines.filter(l => l.stock_item_id && l.tpl && !(toMilli(l.qty) > 0)).length)
+const lastAsk = () => ({ supplier_id: f.supplier_id > 0 ? f.supplier_id : null, supplier: f.supplier_id ? '' : f.supplier.trim() })
 const purchases = ref<StaffPurchase[]>([])
 onMounted(async () => {
   try { suppliers.value = (await get<{ suppliers: Supplier[] }>(`${props.base}/stock/suppliers`)).suppliers } catch { /* free text only */ }
@@ -416,6 +450,7 @@ async function save() {
   const body = {
     supplier_name: f.supplier_id ? '' : f.supplier, supplier_id: f.supplier_id > 0 ? f.supplier_id : null, order_id: props.order?.id ?? null,
     staff_request_id: f.supplier_id === -1 ? f.request_id : null, pay: paid, close_order: order && anyLeft.value && f.close,
+    template_id: !order && !props.fix ? used.value?.fill.template_id ?? null : null,
     note: f.note, fee: toMinor(f.fee), photo_ids: f.photos,
     lines: lines.map(l => {
       const own = !order || !l.order_line || l.sub || l.priced || l.noPrice
@@ -432,6 +467,16 @@ async function save() {
     const url = props.fix ? `${props.base}/stock/receipts/${props.fix.id}/correct` : `${props.base}/stock/receipts`
     const d = await post<StockDoc>(url, body, { 'Idempotency-Key': key })
     if (!props.fix && !props.work) tools.clearKept()
+    if (!order && !props.fix) {
+      const tpl = used.value?.tpl
+      if (tpl && keepTpl.value && tplDiffers.value) {
+        try { await keepAsSent(props.base, tpl, f.lines, itemOf) } catch { /* kept as it was */ }
+      } else if (!used.value && f.supplier_id !== -1 && tplKeeper.value) {
+        offerTemplate({ base: props.base, kind: 'receive', name: f.supplier_id > 0 ? supName.value : f.supplier.trim(),
+          supplier_id: f.supplier_id > 0 ? f.supplier_id : null, supplier_name: f.supplier_id ? '' : f.supplier.trim(),
+          lines: f.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id, qty: l.qty })), items: items.value })
+      }
+    }
     // something was off against the order: what came of it, the owner told
     if (order && offLines.value.length) { posted.value = d; step.value = 'done' } else emit('done', d)
   } catch (e) {
@@ -551,6 +596,7 @@ const watch = computed(() => {
     if (byOrder.value && l.order_line && shortOf(l) > 0) out.push({ i, col: 'came', kind: 'warn', text: t('kc.gd.w.short', { row, name, n: qtyNum(shortOf(l)) }) })
     if (toMilli(l.rejected) > 0) out.push({ i, col: 'rejected', kind: 'bad', text: t('kc.gd.w.rejected', { row, name, n: qtyNum(toMilli(l.rejected)), why: reasonText(l.reason) }) })
   })
+  if (blankN.value) out.push({ i: -1, col: '', kind: 'info', text: t('kc.tp.blank_n', { n: blankN.value }) })
   return out
 })
 // this supplier's stock items come first in the list
@@ -636,6 +682,8 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
       <div class="field photos"><span>{{ t('kc.b.r.photos') }}</span>
         <StockPhotos v-model="f.photos" :base="base" :label="''" @error="e => error = e" @busy="b => shooting = b" /></div>
     </template>
+    <TplBar v-if="bar && !byOrder && !fix" :base="base" kind="receive" :last="lastAsk" @use="useFill" @skip="bar = false" />
+    <div v-if="tplNote" class="banner ok small" data-testid="receive-tpl-note">{{ tplNote }}</div>
     <StockGrid ref="sheetRef" :kind="byOrder ? 'receive-order' : 'receive'" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
       :can-add="!byOrder && f.lines.length < 100" :can-new="canNew && !byOrder" test="receive-grid" @add="addRow" @remove="dropRow"
       @submit="gridSend" @focus="i => row = i" @pick="onPick" @create="onCreate" @paste="onPaste" />
@@ -644,7 +692,9 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
         <button v-if="!byOrder && f.lines.length < 100" type="button" class="btn small" data-testid="receive-add" @click="addRow">＋ {{ t('kc.rc.add_line') }}</button>
         <button v-if="!byOrder" type="button" class="btn small" data-testid="grid-pick" @click="onPick">{{ t('kc.gm.pick_btn') }}</button>
         <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
-        <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small></span>
+        <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small>
+        <label v-if="tplDiffers" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
+          {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label></span>
       <label class="field inl"><span>{{ t('kc.b.r.fee') }}</span><input v-model="f.fee" type="number" min="0" step="0.01" data-testid="receive-fee" /></label>
       <b class="total" data-testid="receive-total">{{ t('kc.rc.total', { amount: money(total, cur) }) }}</b>
     </div>
@@ -702,6 +752,8 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
         <div v-show="step === 'edit'" class="stack">
         <p v-if="fix" class="small muted">{{ t('kc.b.r.fix_hint') }}</p>
         <div v-if="byOrder" class="banner info small">{{ t('kc.rv.order_tip') }}</div>
+        <TplBar v-if="bar && !byOrder && !fix" :base="base" kind="receive" :last="lastAsk" @use="useFill" @skip="bar = false" />
+        <div v-if="tplNote" class="banner ok small" data-testid="receive-tpl-note">{{ tplNote }}</div>
         <section v-if="canRead" class="ivbox" data-testid="invoice-box">
           <b>📄 {{ t('kc.iv.title') }}</b>
           <p class="small muted">{{ t('kc.iv.hint') }}</p>
@@ -814,6 +866,9 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
         </template>
         <div v-if="!byOrder" class="row between">
           <button v-if="f.lines.length < 100" type="button" class="btn small" data-testid="receive-add" @click="f.lines.push(blank())">＋ {{ t('kc.rc.add_line') }}</button>
+          <small v-if="blankN" class="muted" data-testid="tpl-blank">{{ t('kc.tp.blank_n', { n: blankN }) }}</small>
+          <label v-if="tplDiffers" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
+            {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label>
         </div>
         <label class="field fee"><span>{{ t('kc.b.r.fee') }}</span>
           <input v-model="f.fee" type="number" min="0" step="0.01" data-testid="receive-fee" /></label>
@@ -949,6 +1004,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
 </template>
 
 <style scoped>
+.keep { gap: 6px; align-items: center; display: inline-flex; }
 .stack { display: grid; gap: 10px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .grid2 .field select + input { margin-top: 6px; }
