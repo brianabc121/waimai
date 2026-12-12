@@ -143,7 +143,7 @@ export interface HQPermsStore { branch_id: number; name: string; same: boolean; 
 export interface HQPerms { catalog: PermDef[]; cashier: string[]; manager: string[]; set: boolean; from: number; store_own: boolean
   updated_by?: string; pushed_at?: string; stores: HQPermsStore[] }
 
-export interface HQFinRecon { count: number; total: number; refunds: number; net: number; discounts: number; stored_in: number; stored_spent: number; commission: number; problems: number }
+export interface HQFinRecon { count: number; total: number; refunds: number; net: number; discounts: number; hq_discounts: number; stored_in: number; stored_spent: number; commission: number; problems: number }
 export interface HQFinBill { orders: number; cancelled: number; food: number; merchant_discount: number; platform_discount: number; paid: number; takings: number; refunded: number }
 export interface HQFinMethod { pay_type: string; name: string; names: Record<string, string>; count: number; amount: number }
 export interface HQFinStore { branch_id: number; name: string; currency: string; recon: HQFinRecon; bill: HQFinBill; methods: HQFinMethod[] }

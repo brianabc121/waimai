@@ -331,6 +331,10 @@ func (a *App) SaveStoreGroup(ctx context.Context, s *HQScope, id int64, in Store
 		if err := syncHQRoles(ctx, tx, s.MerchantID); err != nil {
 			return err
 		}
+		// the head office's promotions for the group follow its stores
+		if err := syncHQPromos(ctx, tx, s.MerchantID); err != nil {
+			return err
+		}
 		return hqLog(ctx, tx, s.MerchantID, s.UserID, "group.save", map[string]any{"group_id": id, "name": in.Name, "kind": in.Kind,
 			"branches": in.Branches})
 	})
@@ -377,6 +381,9 @@ func (a *App) DeleteStoreGroup(ctx context.Context, s *HQScope, id int64) error 
 			return err
 		}
 		if err := syncHQRoles(ctx, tx, s.MerchantID); err != nil {
+			return err
+		}
+		if err := syncHQPromos(ctx, tx, s.MerchantID); err != nil {
 			return err
 		}
 		return hqLog(ctx, tx, s.MerchantID, s.UserID, "group.delete", map[string]any{"group_id": id, "name": name})

@@ -355,6 +355,7 @@ export const router = createRouter({
         { path: 'brands', component: () => import('./views/hq/HqBrands.vue') },
         { path: 'brands/:id/menu', component: () => import('./views/hq/HqBrandMenu.vue') },
         { path: 'members', component: () => import('./views/hq/HqMembers.vue') },
+        { path: 'promos', component: () => import('./views/hq/HqPromos.vue') },
         { path: 'items', component: () => import('./views/hq/HqItems.vue') },
         { path: 'items/:id', component: () => import('./views/hq/HqItemEdit.vue') },
         { path: 'plans', component: () => import('./views/hq/HqPlans.vue') },

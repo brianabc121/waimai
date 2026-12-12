@@ -253,6 +253,9 @@ type ReconDiscounts struct {
 	PlatformMerchant int64 `json:"platform_merchant"`
 	PlatformSubsidy  int64 `json:"platform_subsidy"`
 	Total            int64 `json:"total"`
+	// HQ is the part of Total the head office pays for (its promotions and
+	// coupons, LS4); the rest is the store's own.
+	HQ int64 `json:"hq"`
 }
 
 type Reconcile struct {
@@ -524,11 +527,14 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
 		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut - out.Cash.StaffOut + out.Cash.StaffIn -
 		out.Cash.SupplierOut + out.Cash.SupplierIn
-	// coupons the store paid for
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(d.amount), 0) FROM order_discounts d
-		JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
-		WHERE `+paidInPeriod+` AND d.kind NOT IN ('promotion','dish_promotion','platform_merchant_promo') AND d.funded_by = 'store'`,
-		branchID, from, to, brands).Scan(&out.Discounts.Coupon); err != nil {
+	// coupons the store paid for; and of what the store gave, what the head
+	// office pays for (LS4, docs/CHAIN_DESIGN.md §10.1)
+	if err := a.DB.QueryRow(ctx, `SELECT
+			COALESCE(sum(d.amount) FILTER (WHERE d.kind NOT IN ('promotion','dish_promotion','platform_merchant_promo')), 0),
+			COALESCE(sum(d.amount) FILTER (WHERE d.hq_funded), 0)
+		FROM order_discounts d JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
+		WHERE `+paidInPeriod+` AND d.funded_by = 'store'`,
+		branchID, from, to, brands).Scan(&out.Discounts.Coupon, &out.Discounts.HQ); err != nil {
 		return nil, err
 	}
 	// the two discounts of platform orders

@@ -138,6 +138,10 @@ export interface Promotion {
   brand_ids?: number[]
   // a parcel offer's lines; none = every line (docs/PARCEL_DESIGN.md JY10)
   parcel_lines?: number[]
+  // a store's copy of a head office promotion: read only at the store;
+  // hq_funded, the head office pays for it (docs/CHAIN_DESIGN.md §10.1, LS4)
+  hq_promotion_id?: number | null
+  hq_funded?: boolean
 }
 export interface Template { layout: 'list' | 'featured' | 'grid'; theme_color: string; logo_url: string; cover_url: string }
 export type Channel = 'delivery' | 'qr' | 'ipad'
