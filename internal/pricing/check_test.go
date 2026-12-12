@@ -1079,4 +1079,23 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	if hq, store := int64(6000), int64(4000); hq+store != ls2.Totals.GoodsDiscount {
 		t.Fatal("LS4: the head office's part and the stores' part are the store's discounts")
 	}
+
+	// LS-S2 with the chain coupon (fourth batch ②, rule LS3): the 满300减40 is the head
+	// office's, claimed at Makati for 马尼拉区 (BGC and Makati), the head office paying. At BGC
+	// the same 620.00 and shares as above; the head office pays all of the 100.00 (its
+	// promotion 60.00 + its coupon 40.00), the store none. At Cebu, not in 马尼拉区, the coupon
+	// does not apply ("only at 马尼拉区"): 720.00 − 60.00 = 660.00, the promotion shared as
+	// above, 33.33 / 26.67, leaving 400.00 − 33.33 = 366.67 and 320.00 − 26.67 = 293.33
+	if hq, store := int64(6000+4000), int64(0); hq+store != ls2.Totals.GoodsDiscount || ls2.Totals.Total != 62000 {
+		t.Fatal("LS4 with the chain coupon: 100.00 the head office's, 0 the store's")
+	}
+	cebu, err := Price(Input{Lines: []Line{{Key: "beef", Amount: 40000}, {Key: "pork", Amount: 32000}},
+		Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 6000, FundedBy: "store"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cebu.Totals.Total != 66000 || cebu.Applied[0].PerLine["beef"] != 3333 || cebu.Applied[0].PerLine["pork"] != 2667 ||
+		cebu.Lines[0].Net != 36667 || cebu.Lines[1].Net != 29333 {
+		t.Fatalf("LS-S2 at Cebu %+v %+v, hand-worked 660.00, 366.67 / 293.33", cebu.Totals, cebu.Lines)
+	}
 }

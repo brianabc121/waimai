@@ -41,16 +41,25 @@ type CouponBatch struct {
 	// OrderKinds are the orders its coupons are for: goods, service or both
 	// (docs/ORDER_KIND_DESIGN.md K3).
 	OrderKinds []string `json:"order_kinds"`
+	// A head office batch (issuer hq, docs/CHAIN_DESIGN.md §10.2): its
+	// merchant, the groups it is for besides ScopeIDs, its brands and who
+	// pays (LS4).
+	MerchantID    *int64  `json:"merchant_id,omitempty"`
+	HQGroupIDs    []int64 `json:"hq_group_ids"`
+	MainBrand     bool    `json:"main_brand"`
+	ChainBrandIDs []int64 `json:"chain_brand_ids"`
+	HQFunded      bool    `json:"hq_funded"`
 }
 
 const batchCols = `id, issuer, branch_id, kind, source, name, name_en, currency, value, threshold, valid_days, min_order,
 	monthly_cap, total_quota, per_customer, budget, scope, scope_branch_ids, country_code, country, province, issued_count, status, brand_id,
-	order_kinds`
+	order_kinds, merchant_id, hq_group_ids, main_brand, chain_brand_ids, hq_funded`
 
 func (b *CouponBatch) scan() []any {
 	return []any{&b.ID, &b.Issuer, &b.BranchID, &b.Kind, &b.Source, &b.Name, &b.NameEn, &b.Currency, &b.Value,
 		&b.Threshold, &b.ValidDays, &b.MinOrder, &b.MonthlyCap, &b.TotalQuota, &b.PerCustomer, &b.Budget, &b.Scope,
-		&b.ScopeIDs, &b.CountryCode, &b.Country, &b.Province, &b.IssuedCount, &b.Status, &b.BrandID, &b.OrderKinds}
+		&b.ScopeIDs, &b.CountryCode, &b.Country, &b.Province, &b.IssuedCount, &b.Status, &b.BrandID, &b.OrderKinds,
+		&b.MerchantID, &b.HQGroupIDs, &b.MainBrand, &b.ChainBrandIDs, &b.HQFunded}
 }
 
 func pickName(en, zh string) string {

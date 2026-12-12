@@ -218,7 +218,8 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		args := []any{r.ID, s.CustomerID}
 		if s.BranchID != 0 {
 			args = append(args, s.BranchID)
-			where += ` AND ((c.issuer='store' AND c.branch_id=$3) OR (c.issuer='platform' AND ` + platformCouponAt("c", "$3") + `))`
+			where += ` AND ((c.issuer='store' AND c.branch_id=$3) OR (c.issuer='platform' AND ` + platformCouponAt("c", "$3") + `)
+				OR (c.issuer='hq' AND ` + hqCouponAt("c", "$3") + `))`
 		}
 		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_coupons c WHERE `+where+`)`, args...).Scan(&ok)
 	case "loc":
@@ -868,7 +869,8 @@ func (a *App) viewMyCoupons(ctx context.Context, v CardViewer, cs []*CardView, l
 		case "store":
 			var ok bool
 			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_coupons c WHERE c.id=$1
-				AND ((c.issuer='store' AND c.branch_id=$2) OR (c.issuer='platform' AND `+platformCouponAt("c", "$2")+`)))
+				AND ((c.issuer='store' AND c.branch_id=$2) OR (c.issuer='platform' AND `+platformCouponAt("c", "$2")+`)
+					OR (c.issuer='hq' AND `+hqCouponAt("c", "$2")+`)))
 				AND EXISTS (SELECT 1 FROM chat_threads t WHERE t.branch_id=$2 AND t.customer_id=$3)`, c.ID, v.BranchID, owner).Scan(&ok); err != nil {
 				return err
 			}

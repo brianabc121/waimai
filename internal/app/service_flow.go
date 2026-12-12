@@ -1494,16 +1494,7 @@ func withCoupons(ctx context.Context, q Querier, b *Branch, orderID int64, ids [
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	for _, c := range pick.applied {
-		id := c.ID
-		m.Coupons = append(m.Coupons, orderCoupon{CouponID: &id, Kind: c.Kind, FundedBy: c.FundedBy, Name: c.Name, NameEn: c.NameEn,
-			Amount: c.Amount})
-	}
-	if pl := pick.platform; pl != nil {
-		id := pl.ID
-		m.Coupons = append(m.Coupons, orderCoupon{CouponID: &id, Kind: pl.Kind, FundedBy: "platform", Name: pl.Name, NameEn: pl.NameEn,
-			Amount: pl.Value})
-	}
+	m.Coupons = append(m.Coupons, pick.used()...)
 	if len(pick.applied) > 0 || pick.platform != nil {
 		if p, _, err = m.reprice(ctx, q, b, nil, svcPolicy(m)); err != nil {
 			return nil, nil, nil, err
