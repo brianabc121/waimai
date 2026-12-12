@@ -94,7 +94,7 @@ func (a *App) SaveOrder(ctx context.Context, u *User, branchID, id int64, in Ord
 				return err
 			}
 		}
-		if err := useTemplate(ctx, tx, branchID, id, "order", in.TemplateID); err != nil {
+		if err := useTemplate(ctx, tx, branchID, id, "order", in.TemplateID, actor); err != nil {
 			return err
 		}
 		levels := map[int64]stock.Level{}

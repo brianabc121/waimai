@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -23,6 +24,7 @@ func (s *Server) stockTemplateRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.DELETE(b+"/stock/templates/:id", s.withBranch(pInvManage, s.archiveStockTemplate))
 	auth.GET(b+"/stock/templates/:id/fill", s.withBranch(pInvAny, s.fillStockTemplate))
 	auth.GET(b+"/stock/last", s.withBranch(pInvAny, s.lastStockDoc))
+	auth.GET(b+"/stock/order-dues", s.withBranch(need(app.PermInventoryPurchase), s.orderDues))
 	auth.GET(w+"/stock/templates", s.workStock(s.stockTemplates))
 	auth.GET(w+"/stock/templates/:id/fill", s.workStock(s.fillStockTemplate))
 	auth.GET(w+"/stock/last", s.workStock(s.lastStockDoc))
@@ -74,4 +76,11 @@ func (s *Server) lastStockDoc(c *gin.Context, bid int64) {
 	}
 	v, err := s.App.LastStockDoc(c, currentUser(c), bid, c.Query("kind"), num("supplier_id"), c.Query("supplier"), num("branch"))
 	reply(c, v, err)
+}
+
+// the drafts written from order templates for the next delivery days, not
+// sent yet (§13.6)
+func (s *Server) orderDues(c *gin.Context, bid int64) {
+	v, err := s.App.OrderDues(c, bid, time.Now())
+	reply(c, gin.H{"dues": v}, err)
 }

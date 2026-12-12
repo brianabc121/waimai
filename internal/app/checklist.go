@@ -36,7 +36,7 @@ const (
 // Item methods: how an item is proven (§5.4); scanning a code comes with the
 // third batch; a count sheet handed in or goods taken in, with inventory
 // (docs/INVENTORY_DESIGN.md §27.7).
-var ckMethods = []string{"tick", "photo", "text", "number", "okfail", "scan", "count", "receive"}
+var ckMethods = []string{"tick", "photo", "text", "number", "okfail", "scan", "count", "receive", "template"}
 
 // Limits of the second batch's item settings.
 const (
@@ -88,6 +88,11 @@ type ChecklistItem struct {
 	// CountSheet: a count item's count sheet, by its name in each store
 	// ("" any of the store's sheets)
 	CountSheet string `json:"count_sheet"`
+	// TplKind, TplName: a "按模板做一张单" item's stock template (goods in, a
+	// write-off, a request, a transfer), by its name in each store
+	// (docs/INVENTORY_FORM_DESIGN.md §13.6)
+	TplKind string `json:"tpl_kind"`
+	TplName string `json:"tpl_name"`
 }
 
 // Checklist is what the owner writes.
@@ -187,14 +192,14 @@ func loadChecklists(ctx context.Context, q Querier, where string, args ...any) (
 	if err := rowsEach(ctx, q, `SELECT i.checklist_id, i.id, i.name, i.note, i.at_min, i.method, i.min_photos, i.max_photos,
 			i.album, i.selfie, ARRAY(SELECT r.id FROM checklist_refs r WHERE r.item_id = i.id ORDER BY r.sort, r.id),
 			i.unit, i.low, i.high, i.fixes, i.retest_min, i.tell_boss, i.skippable, i.skip_reasons, COALESCE(i.scan_code, ''),
-			i.manual_id, i.manual_step, i.count_sheet
+			i.manual_id, i.manual_step, i.count_sheet, i.tpl_kind, i.tpl_name
 		FROM checklist_items i WHERE i.checklist_id = ANY($1) AND i.deleted_at IS NULL ORDER BY i.checklist_id, i.sort, i.id`,
 		[]any{ids}, func(r pgx.Rows) error {
 			var id int64
 			var it ChecklistItem
 			if err := r.Scan(&id, &it.ID, &it.Name, &it.Note, &it.AtMin, &it.Method, &it.MinPhotos, &it.MaxPhotos,
 				&it.Album, &it.Selfie, &it.Refs, &it.Unit, &it.Low, &it.High, &it.Fixes, &it.RetestMin, &it.TellBoss,
-				&it.Skippable, &it.SkipReasons, &it.ScanCode, &it.ManualID, &it.ManualStep, &it.CountSheet); err != nil {
+				&it.Skippable, &it.SkipReasons, &it.ScanCode, &it.ManualID, &it.ManualStep, &it.CountSheet, &it.TplKind, &it.TplName); err != nil {
 				return err
 			}
 			byID[id].Items = append(byID[id].Items, it)
@@ -534,6 +539,11 @@ func cleanChecklist(c *Checklist, stores map[int64]ckStoreRef) error {
 		if utf8.RuneCountInString(it.CountSheet) > 40 {
 			return ErrValidation("a count sheet's name is at most 40 characters")
 		}
+		if it.TplName = strings.TrimSpace(it.TplName); it.Method != "template" {
+			it.TplKind, it.TplName = "", ""
+		} else if !slices.Contains(ckTplKinds, it.TplKind) || it.TplName == "" || utf8.RuneCountInString(it.TplName) > 40 {
+			return ErrValidation("pick the kind of document and write its template's name")
+		}
 		if err := cleanItemChecks(it); err != nil {
 			return err
 		}
@@ -795,17 +805,19 @@ func saveChecklistItems(ctx context.Context, tx pgx.Tx, id int64, branches []int
 		if itemID != 0 && slices.Contains(cur, itemID) {
 			if _, err := tx.Exec(ctx, `UPDATE checklist_items SET sort=$2, name=$3, note=$4, at_min=$5, method=$6, min_photos=$7,
 				max_photos=$8, album=$9, selfie=$10, unit=$11, low=$12, high=$13, fixes=$14, retest_min=$15, tell_boss=$16,
-				skippable=$17, skip_reasons=$18, manual_id=$19, manual_step=$20, count_sheet=$21 WHERE id=$1`, itemID, i, it.Name, it.Note,
+				skippable=$17, skip_reasons=$18, manual_id=$19, manual_step=$20, count_sheet=$21, tpl_kind=$22, tpl_name=$23 WHERE id=$1`, itemID, i, it.Name, it.Note,
 				it.AtMin, it.Method, it.MinPhotos, it.MaxPhotos, it.Album, it.Selfie, it.Unit, it.Low, it.High, it.Fixes, it.RetestMin,
-				it.TellBoss, it.Skippable, it.SkipReasons, it.ManualID, it.ManualStep, it.CountSheet); err != nil {
+				it.TellBoss, it.Skippable, it.SkipReasons, it.ManualID, it.ManualStep, it.CountSheet, it.TplKind, it.TplName); err != nil {
 				return err
 			}
 		} else {
 			if err := tx.QueryRow(ctx, `INSERT INTO checklist_items (checklist_id, sort, name, note, at_min, method, min_photos,
 				max_photos, album, selfie, unit, low, high, fixes, retest_min, tell_boss, skippable, skip_reasons, manual_id, manual_step,
-				count_sheet) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`, id, i, it.Name,
+				count_sheet, tpl_kind, tpl_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+				RETURNING id`, id, i, it.Name,
 				it.Note, it.AtMin, it.Method, it.MinPhotos, it.MaxPhotos, it.Album, it.Selfie, it.Unit, it.Low, it.High, it.Fixes,
-				it.RetestMin, it.TellBoss, it.Skippable, it.SkipReasons, it.ManualID, it.ManualStep, it.CountSheet).Scan(&itemID); err != nil {
+				it.RetestMin, it.TellBoss, it.Skippable, it.SkipReasons, it.ManualID, it.ManualStep, it.CountSheet, it.TplKind,
+				it.TplName).Scan(&itemID); err != nil {
 				return err
 			}
 		}

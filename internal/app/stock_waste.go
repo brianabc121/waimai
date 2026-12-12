@@ -597,7 +597,7 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 			branchID, seq, in.Note, total, key, nullID(actor.ID), in.ReasonID, item, label, portions, onWork).Scan(&docID); err != nil {
 			return err
 		}
-		if err := useTemplate(ctx, tx, branchID, docID, "waste", in.TemplateID); err != nil {
+		if err := useTemplate(ctx, tx, branchID, docID, "waste", in.TemplateID, actor); err != nil {
 			return err
 		}
 		for i, l := range lines {

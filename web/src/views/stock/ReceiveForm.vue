@@ -40,7 +40,9 @@ import { can } from '../../session'
 import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
-const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null; canNew?: boolean }>()
+// tpl: a template to fill at once (a checklist item's, docs/INVENTORY_FORM_DESIGN.md §13.6)
+const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null; canNew?: boolean
+  tpl?: number | null }>()
 // reload: the overview again (a stock item made from the grid)
 const emit = defineEmits<{ close: []; done: [StockDoc]; reload: [] }>()
 
@@ -682,7 +684,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
       <div class="field photos"><span>{{ t('kc.b.r.photos') }}</span>
         <StockPhotos v-model="f.photos" :base="base" :label="''" @error="e => error = e" @busy="b => shooting = b" /></div>
     </template>
-    <TplBar v-if="bar && !byOrder && !fix" :base="base" kind="receive" :last="lastAsk" @use="useFill" @skip="bar = false" />
+    <TplBar v-if="bar && !byOrder && !fix" :base="base" kind="receive" :last="lastAsk" :start="tpl" @use="useFill" @skip="bar = false" />
     <div v-if="tplNote" class="banner ok small" data-testid="receive-tpl-note">{{ tplNote }}</div>
     <StockGrid ref="sheetRef" :kind="byOrder ? 'receive-order' : 'receive'" :cols="cols" :rows="f.lines" :items="items" :first="firstItems" :meta="itemMeta" :foot="foot"
       :can-add="!byOrder && f.lines.length < 100" :can-new="canNew && !byOrder" test="receive-grid" @add="addRow" @remove="dropRow"
@@ -752,7 +754,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
         <div v-show="step === 'edit'" class="stack">
         <p v-if="fix" class="small muted">{{ t('kc.b.r.fix_hint') }}</p>
         <div v-if="byOrder" class="banner info small">{{ t('kc.rv.order_tip') }}</div>
-        <TplBar v-if="bar && !byOrder && !fix" :base="base" kind="receive" :last="lastAsk" @use="useFill" @skip="bar = false" />
+        <TplBar v-if="bar && !byOrder && !fix" :base="base" kind="receive" :last="lastAsk" :start="tpl" @use="useFill" @skip="bar = false" />
         <div v-if="tplNote" class="banner ok small" data-testid="receive-tpl-note">{{ tplNote }}</div>
         <section v-if="canRead" class="ivbox" data-testid="invoice-box">
           <b>📄 {{ t('kc.iv.title') }}</b>

@@ -683,11 +683,13 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			m.unit, m.low, m.high, m.fixes, m.retest_min, m.skippable, m.skip_reasons, m.value, m.ok, m.abnormal, m.fix,
 			m.retest_of, m.redo_of, m.review, COALESCE(v.display_name, ''), m.review_at, m.review_note, m.flags, m.offline,
 			i.manual_id, i.manual_step, COALESCE(i.count_sheet, ''),
-			CASE WHEN m.method IN ('count', 'receive') THEN COALESCE((SELECT st.enabled FROM inventory_settings st
+			CASE WHEN m.method IN ('count', 'receive', 'template') THEN COALESCE((SELECT st.enabled FROM inventory_settings st
 				WHERE st.branch_id = r.branch_id), false) ELSE false END,
 			CASE WHEN m.method = 'count' AND COALESCE(i.count_sheet, '') <> '' THEN (SELECT cs.id FROM count_sheets cs
 				WHERE cs.branch_id = r.branch_id AND cs.name = i.count_sheet AND NOT cs.archived ORDER BY cs.id LIMIT 1) END,
-			m.stock_doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0)
+			m.stock_doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0), COALESCE(i.tpl_kind, ''), COALESCE(i.tpl_name, ''),
+			CASE WHEN m.method = 'template' THEN (SELECT t.id FROM stock_templates t WHERE t.branch_id = r.branch_id
+				AND t.kind = i.tpl_kind AND t.name = i.tpl_name AND NOT t.archived ORDER BY t.used_at DESC NULLS LAST, t.id LIMIT 1) END
 		FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id LEFT JOIN checklist_items i ON i.id = m.item_id
 			LEFT JOIN users u ON u.id = m.done_by LEFT JOIN users v ON v.id = m.review_by LEFT JOIN stock_docs d ON d.id = m.stock_doc_id
 		WHERE m.run_id = ANY($1) ORDER BY m.run_id, m.sort, m.id`, []any{ids}, func(row pgx.Rows) error {
@@ -700,7 +702,8 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			&m.AtTime, &m.DueAt, &m.Status, &m.DoneBy, &m.DoneByName, &m.DoneAt, &m.LateMin, &m.Text, &m.Distance, &m.Via,
 			&m.Photos, &m.Purged, &m.Refs, &m.Unit, &m.Low, &m.High, &m.Fixes, &m.RetestMin, &m.Skippable, &m.SkipReasons,
 			&m.Value, &m.OK, &m.Abnormal, &m.Fix, &m.RetestOf, &m.RedoOf, &m.Review, &m.ReviewBy, &m.ReviewAt, &m.ReviewNote,
-			&m.Flags, &m.Offline, &m.manualID, &m.manualStep, &st.Sheet, &st.On, &st.SheetID, &st.DocID, &docKind, &docSeq); err != nil {
+			&m.Flags, &m.Offline, &m.manualID, &m.manualStep, &st.Sheet, &st.On, &st.SheetID, &st.DocID, &docKind, &docSeq,
+			&st.TplKind, &st.TplName, &st.TplID); err != nil {
 			return err
 		}
 		if ckStockMethod(m.Method) {
@@ -1049,6 +1052,9 @@ type CkMarkInput struct {
 	// sent when the signal came back (§7.7)
 	Offline bool       `json:"offline"`
 	At      *time.Time `json:"at"`
+	// None: a template item done with nothing to write today (今天没有,
+	// docs/INVENTORY_FORM_DESIGN.md §13.6)
+	None bool `json:"none"`
 	// scanned: the code where it is done was scanned (ScanChecklist)
 	scanned bool
 }
@@ -1199,10 +1205,15 @@ func (a *App) DoChecklistMark(ctx context.Context, u *User, markID int64, in CkM
 			if !in.scanned {
 				return ErrValidation("scan the code where it is done")
 			}
-		case "count", "receive":
-			// done by the count handed in or the goods taken in since the
-			// time started; a store without inventory ticks it
+		case "count", "receive", "template":
+			// done by the count handed in, the goods taken in or a document
+			// made from the template since the time started; a store without
+			// inventory ticks it; 今天没有 a template's with none
 			on, docID, no, err := ckStockDoc(ctx, tx, m)
+			if errors.Is(err, errCkStockFirst) && m.method == "template" && in.None {
+				on, err = false, nil
+				in.Text = ""
+			}
 			if err != nil {
 				return err
 			}

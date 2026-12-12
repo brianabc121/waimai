@@ -207,7 +207,12 @@ func (a *App) stockAlertsAt(ctx context.Context, now time.Time) (int, error) {
 		return n + m + k, err
 	}
 	t, err := a.transitAlertsAt(ctx, now)
-	return n + m + k + t, err
+	if err != nil {
+		return n + m + k + t, err
+	}
+	// order templates on the order day (docs/INVENTORY_FORM_DESIGN.md §13.6)
+	o, err := a.orderDueAt(ctx, now)
+	return n + m + k + t + o, err
 }
 
 // stockPeople is who hears of a store's stock: the owners, and the

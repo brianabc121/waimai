@@ -59,6 +59,11 @@ func TestStockTemplatesOverHTTP(t *testing.T) {
 
 	owner.want(200, "", "PUT", fmt.Sprintf("%s/stock/templates/%v", base, tpl["id"]), map[string]any{"name": "早上 · 菜市场", "supplier_name": market,
 		"lines": []map[string]any{{"stock_item_id": rice["id"], "how": "blank"}}})
+	// 到订货日提醒: nothing yet; who does not buy does not see it
+	if d := owner.want(200, "", "GET", base+"/stock/order-dues", nil)["dues"].([]any); len(d) != 0 {
+		t.Fatalf("order dues %v", d)
+	}
+	kitchen.want(403, "FORBIDDEN", "GET", base+"/stock/order-dues", nil)
 	owner.want(200, "", "DELETE", fmt.Sprintf("%s/stock/templates/%v", base, tpl["id"]), nil)
 	if n := len(owner.want(200, "", "GET", base+"/stock/templates", nil)["templates"].([]any)); n != 0 {
 		t.Fatalf("taken away, still %d", n)

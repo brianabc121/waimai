@@ -667,7 +667,7 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			return err
 		}
 		if fix == nil && in.OrderID == nil {
-			if err := useTemplate(ctx, tx, branchID, docID, "receive", in.TemplateID); err != nil {
+			if err := useTemplate(ctx, tx, branchID, docID, "receive", in.TemplateID, actor); err != nil {
 				return err
 			}
 		}
@@ -747,7 +747,7 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 		}
 		if fix == nil {
 			// goods taken in: the checklist's 收货 is done
-			if err := tickStockMarks(ctx, tx, branchID, "receive", "", docID, no, actor); err != nil {
+			if err := tickStockMarks(ctx, tx, branchID, "receive", "", "", docID, no, actor); err != nil {
 				return err
 			}
 		}

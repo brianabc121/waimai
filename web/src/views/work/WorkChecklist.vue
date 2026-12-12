@@ -116,7 +116,7 @@ const markSub = (m: CkMark) => {
   const how = m.method === 'photo' ? `${t('dk.photos_n', { n: m.min_photos })} · ${t(m.album ? 'dk.album_ok' : 'dk.live_only')}`
     : m.method === 'text' ? t('dk.m.text') : m.method === 'number' ? (rangeText(m.low, m.high, m.unit) ? t('dk.w.normal', { r: rangeText(m.low, m.high, m.unit) }) : t('dk.m.number'))
       : m.method === 'okfail' ? t('dk.m.okfail') : m.method === 'scan' ? t('dk.w.scan_sub')
-        : stockItem(m) ? (m.method === 'count' ? t('dk.w.count_sub', { name: m.stock!.sheet || t('dk.stock.any') }) : t('dk.w.receive_sub')) : t('dk.w.tap_circle')
+        : stockItem(m) ? stockSub(m) : t('dk.w.tap_circle')
   return m.state === 'late' ? `${t('dk.st.late')} · ${how}` : m.at_time && m.state === 'soon' ? `${t('dk.w.time_now')} · ${how}` : how
 }
 // an item sent back: who and why, and the redo waiting for it
@@ -124,13 +124,22 @@ const returnedOf = (m: CkMark) => m.redo_of ? run.value?.marks?.find(x => x.id =
 const returned = computed(() => (run.value?.marks ?? []).filter(m => m.redo_of && m.status !== 'done' && m.status !== 'skipped'))
 const actLabel = (m: CkMark) => m.method === 'photo' ? (m.redo_of ? t('dk.w.reshoot') : t('dk.w.shoot')) : m.method === 'number' ? t('dk.w.fill')
   : m.method === 'okfail' ? t('dk.w.answer') : m.method === 'scan' ? t('dk.m.scan') : m.method === 'count' ? t('dk.w.go_count')
-    : m.method === 'receive' ? t('dk.w.go_receive') : t('dk.w.write')
+    : m.method === 'receive' ? t('dk.w.go_receive') : m.method === 'template' ? t(m.stock?.tpl_id ? 'dk.w.go_tpl' : 'dk.w.go_tpl_plain') : t('dk.w.write')
+// what a stock item asks for: the sheet to count, goods in, a document from a template
+function stockSub(m: CkMark) {
+  if (m.method === 'count') return t('dk.w.count_sub', { name: m.stock!.sheet || t('dk.stock.any') })
+  if (m.method !== 'template') return t('dk.w.receive_sub')
+  return m.stock!.tpl_id ? t('dk.w.tpl_sub', { name: m.stock!.tpl_name ?? '' }) : t('dk.w.tpl_missing', { name: m.stock!.tpl_name ?? '' })
+}
+// a template item's document is made here: the workbench makes goods in and write-offs only (§13.6)
+const tplHere = (m: CkMark) => m.method !== 'template' || props.desk || m.stock?.tpl_kind === 'receive' || m.stock?.tpl_kind === 'waste'
 // a count or goods-in item (docs/INVENTORY_DESIGN.md §27.7) opens 库存: on
 // the workbench under 我的 (for whoever does the store's 库存日常), on the
 // desk the back office's page; handing the count in ticks it
 const stockDaily = computed(() => props.desk ? can('inventory.daily') : !!currentRole()?.stock_daily)
 function goStock(m: CkMark) {
   const count = m.method === 'count'
+  if (m.method === 'template') return goTemplate(m)
   if (props.desk) {
     void router.push(count ? { path: '/merchant/stock/count', query: m.stock?.sheet_id ? { sheet: String(m.stock.sheet_id) } : {} }
       : { path: '/merchant/stock/receive', query: { new: '1' } })
@@ -138,6 +147,19 @@ function goStock(m: CkMark) {
   }
   sheet.value = null
   void router.push({ path: '/work', query: { tab: 'me', stock: count ? (m.stock?.sheet_id ? 'count:' + m.stock.sheet_id : 'count') : 'receive', at: String(Date.now()) } })
+}
+// a template item (§13.6): the document filled from the store's template;
+// on the desk the back office's page, on the workbench under 我的
+function goTemplate(m: CkMark) {
+  const kind = m.stock?.tpl_kind ?? 'receive'
+  const tpl = String(m.stock?.tpl_id ?? 0)
+  if (props.desk) {
+    const path = kind === 'receive' ? '/merchant/stock/receive' : kind === 'waste' ? '/merchant/stock/waste' : '/merchant/stock/transfer'
+    void router.push({ path, query: { new: kind, tpl, mark: String(m.id) } })
+    return
+  }
+  sheet.value = null
+  void router.push({ path: '/work', query: { tab: 'me', stock: `tpl:${kind}:${tpl}:${m.id}`, at: String(Date.now()) } })
 }
 async function act(fn: () => Promise<CkRun>) {
   busy.value = true; error.value = ''
@@ -537,11 +559,12 @@ async function dropPhoto(id: number) {
               </template>
             </template>
             <template v-else-if="stockItem(sheet)">
-              <div class="ckscan small" data-testid="ck-stock-hint">{{ sheet.method === 'count'
-                ? t('dk.w.count_sub', { name: sheet.stock!.sheet || t('dk.stock.any') }) : t('dk.w.receive_sub') }}</div>
+              <div class="ckscan small" data-testid="ck-stock-hint">{{ stockSub(sheet) }}</div>
               <div v-if="!stockDaily" class="banner warn small">{{ t('dk.w.no_daily') }}</div>
-              <button class="btn primary block big" :disabled="busy || !stockDaily" data-testid="ck-go-stock" @click="goStock(sheet)">{{ actLabel(sheet) }}</button>
+              <button v-if="tplHere(sheet)" class="btn primary block big" :disabled="busy || !stockDaily" data-testid="ck-go-stock" @click="goStock(sheet)">{{ actLabel(sheet) }}</button>
+              <div v-else class="small muted" data-testid="ck-tpl-desk">{{ t('dk.w.tpl_desk_only') }}</div>
               <button class="btn block" :disabled="busy" data-testid="ck-stock-done" @click="done(sheet)">{{ t('dk.w.stock_done') }}</button>
+              <button v-if="sheet.method === 'template'" class="btn block" :disabled="busy" data-testid="ck-stock-none" @click="done(sheet, '', { none: true })">{{ t('dk.w.none_today') }}</button>
             </template>
             <button v-else class="btn primary block big" :disabled="busy" data-testid="ck-done" @click="done(sheet)">{{ t('dk.w.finish') }}</button>
             <template v-if="sheet.skippable">

@@ -22,12 +22,16 @@ export interface StockTemplate {
   id: number; kind: TplKind; name: string; supplier_id: number | null; supplier_name: string
   other_branch: number | null; other_name: string; reason_id: number | null
   uses: number; used_at: string | null; updated_at: string; lines: TplLine[]
+  // 到订货日提醒 (an order template's, §13.6)
+  remind?: boolean
 }
 export interface FillLine { stock_item_id: number; unit_id: number | null; how: TplHow; unit_qty: number | null; off?: boolean }
 export interface TemplateFill {
   template_id: number | null; kind: TplKind; supplier_id: number | null; supplier_name: string
   other_branch: number | null; reason_id: number | null; from?: string; lines: FillLine[]
 }
+// a draft order written from a template for the next delivery day, not sent yet (到订货日提醒, §13.6)
+export interface OrderDue { doc_id: number; no: string; template: string; supplier: string; deliver_on: string; before: string }
 // a template a form was started from: what it was, to change it after (下次也这样)
 export interface TplUsed { tpl: StockTemplate | null; fill: TemplateFill }
 
@@ -203,5 +207,13 @@ extend({
   'kc.tp.offer_save': ['存成模板', 'Keep'],
   'kc.tp.offer_no': ['不用', 'No thanks'],
   'kc.tp.offer_done': ['存好了，在“库存 → 模板”里能改', 'Kept: change it in Stock → Templates'],
+  // 今天没有 and 到订货日提醒 (§13.3, §13.6)
+  'kc.tp.none_today': ['今天没有', 'None today'],
+  'kc.tp.none_done': ['今天没有，没有建单', 'None today: no document made'],
+  'kc.tp.remind': ['到订货日提醒', 'Remind on order days'],
+  'kc.tp.remind_hint': ['送货日前一天、“几点前订”前 1 小时，按这张模板生成订货草稿，推给管进货的人；不会自动发给供应商', 'The day before a delivery day, an hour before "order by", a draft order is written from this template and whoever buys is told; nothing is sent to the supplier'],
+  'kc.tp.remind_on': ['订货日提醒', 'Reminds'],
+  'kc.tp.due_line': ['该订货了：“{name}” · {supplier} · {day} 送 · {time} 前发出', 'Time to order: "{name}" · {supplier} · for {day} · send by {time}'],
+  'kc.tp.due_open': ['看草稿 {no}', 'Open draft {no}'],
   'kc.err.TEMPLATE_PAR': ['这样库存品还没设标准量：先设标准量，或者改成固定数', 'This stock item has no usual level: set one, or use a fixed number'],
 })

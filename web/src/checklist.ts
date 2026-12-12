@@ -4,7 +4,10 @@
 import { extend, t } from './i18n'
 import { clock } from './views/staff/time'
 
-export type CkMethod = 'tick' | 'photo' | 'text' | 'number' | 'okfail' | 'scan' | 'count' | 'receive'
+export type CkMethod = 'tick' | 'photo' | 'text' | 'number' | 'okfail' | 'scan' | 'count' | 'receive' | 'template'
+// the kinds of stock document a "按模板做一张单" item makes (docs/INVENTORY_FORM_DESIGN.md §13.6)
+export type CkTplKind = 'receive' | 'waste' | 'request' | 'transfer'
+export const CK_TPL_KINDS: CkTplKind[] = ['receive', 'waste', 'request', 'transfer']
 export interface CkTarget { kind: string; user_id?: number | null; name?: string }
 export interface CkItem {
   id: number; name: string; note: string; at_min: number | null; method: CkMethod
@@ -17,6 +20,8 @@ export interface CkItem {
   manual_id: number | null; manual_step: number | null
   // a count item's count sheet, by its name in each store ("" any)
   count_sheet: string
+  // a template item's kind and template, by its name in each store
+  tpl_kind: CkTplKind | ''; tpl_name: string
 }
 // a manual to hang on an item, on the editor
 export interface CkManualRef { id: number; title: string; status: 'draft' | 'published' | 'off'; see_all: boolean; steps: { id: number; title: string }[] }
@@ -53,11 +58,18 @@ export interface CkMark {
   // a count or goods-in item: the store keeps stock (else it is a tick), its sheet here, what ticked it
   stock?: CkStock
 }
-export interface CkStock { on: boolean; sheet: string; sheet_id: number | null; doc_id: number | null; doc_no: string }
-// an item done by counting or taking goods in, in a store that keeps stock
-export const stockItem = (m: CkMark) => (m.method === 'count' || m.method === 'receive') && !!m.stock?.on
-// an item done with one tap: a tick, or a count / goods-in item where there is no stock
-export const tickItem = (m: CkMark) => m.method === 'tick' || ((m.method === 'count' || m.method === 'receive') && !m.stock?.on)
+export interface CkStock {
+  on: boolean; sheet: string; sheet_id: number | null; doc_id: number | null; doc_no: string
+  // a template item: the kind and name, and this store's template of them (none: the store has no such template)
+  tpl_kind?: CkTplKind; tpl_name?: string; tpl_id?: number | null
+}
+const STOCK_METHODS: CkMethod[] = ['count', 'receive', 'template']
+// an item done by counting, taking goods in or a document from a template, in a store that keeps stock
+export const stockItem = (m: CkMark) => STOCK_METHODS.includes(m.method) && !!m.stock?.on
+// an item done with one tap: a tick, or a stock item where there is no stock
+export const tickItem = (m: CkMark) => m.method === 'tick' || (STOCK_METHODS.includes(m.method) && !m.stock?.on)
+// a template item ticked with 今天没有: done, with no document
+export const noneToday = (m: CkMark) => m.method === 'template' && m.status === 'done' && !!m.stock?.on && !m.stock.doc_id
 export type CkFlag = 'away' | 'no_pos' | 'fast' | 'same_photo' | 'not_live' | 'same_number' | 'offline'
 // the flags that are more than "sent later"
 export const suspectFlags = (fs: CkFlag[] | undefined) => (fs ?? []).filter(f => f !== 'offline')
@@ -123,6 +135,7 @@ export function answerText(m: CkMark): string {
   const parts: string[] = []
   if (m.method === 'number' && m.value !== null) parts.push(withUnit(m.value, m.unit))
   if (m.method === 'okfail' && m.ok !== null) parts.push(t(m.ok ? 'dk.ok' : 'dk.abn'))
+  if (noneToday(m)) parts.push(t('dk.w.none_today'))
   if (m.fix) parts.push(m.fix)
   if (m.text) parts.push(m.status === 'skipped' ? t('dk.skip_why', { why: m.text }) : `“${m.text}”`)
   return parts.join(' · ')
@@ -149,7 +162,7 @@ export function ckAttention(runs: CkRun[]): CkAttention[] {
 // a blank item, as the editor adds one
 export const blankItem = (): CkItem => ({ id: 0, name: '', note: '', at_min: null, method: 'tick', min_photos: 1, max_photos: 3, album: false, selfie: false,
   refs: [], unit: '', low: null, high: null, fixes: [], retest_min: 0, tell_boss: true, skippable: false, skip_reasons: [], scan_code: '',
-  manual_id: null, manual_step: null, count_sheet: '' })
+  manual_id: null, manual_step: null, count_sheet: '', tpl_kind: '', tpl_name: '' })
 
 // the link a scan item's code opens on the workbench
 export const scanURL = (code: string) => `${location.origin}/work?tab=checklist&scan=${code}`

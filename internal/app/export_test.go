@@ -426,6 +426,11 @@ func (a *App) StockAlertsAt(ctx context.Context, now time.Time) (int, error) {
 	return a.stockAlertsAt(ctx, now)
 }
 
+// OrderDueAt runs 到订货日提醒 as at now.
+func (a *App) OrderDueAt(ctx context.Context, now time.Time) (int, error) {
+	return a.orderDueAt(ctx, now)
+}
+
 // StockSellBatch takes what an order batch's lines take from stock now, as
 // placing it does (codex review 08d6ec0 M02: a gift the books cannot give at
 // that moment is left out, the order goes on).

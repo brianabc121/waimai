@@ -24,7 +24,9 @@ import TransferReceive from '../stock/TransferReceive.vue'
 import type { TransferDoc } from '../../stockTransfer'
 
 // from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
-// "count" shows the sheets, "receive" takes goods in
+// "count" shows the sheets, "receive" takes goods in; "tpl:<kind>:<template
+// id>:<item id>" a goods in or write-off filled from that template
+// (docs/INVENTORY_FORM_DESIGN.md §13.6)
 const props = defineProps<{ open?: string | null }>()
 const emit = defineEmits<{ opened: [] }>()
 const bid = session.branchId!
@@ -89,6 +91,9 @@ async function counted(v: StockCount) {
   await load()
 }
 const card = ref<HTMLElement | null>(null)
+// the template a checklist item asked for, and the item (今天没有 ticks it)
+const asked = ref<{ tpl: number | null; mark: number | null } | null>(null)
+function noneToday() { wasting.value = false; asked.value = null; notice.value = t('kc.tp.none_done') }
 async function openAsked() {
   const what = props.open
   if (!what || !ov.value) return
@@ -96,6 +101,14 @@ async function openAsked() {
   await nextTick()
   card.value?.scrollIntoView({ block: 'start' })
   if (what === 'receive') { receiving.value = true; return }
+  const tp = /^tpl:(receive|waste):(\d+):(\d+)$/.exec(what)
+  if (tp) {
+    asked.value = { tpl: Number(tp[2]) || null, mark: Number(tp[3]) || null }
+    notice.value = ''
+    if (tp[1] === 'receive') receiving.value = true
+    else wasting.value = true
+    return
+  }
   const s = sheets.value.find(x => what === 'count:' + x.id)
   if (s) await startCount(s)
 }
@@ -119,8 +132,8 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
       <b>📦 {{ t('kc.wk.title') }}</b>
       <span v-if="ov" class="row btns">
         <button v-if="makes?.semis.length" class="btn small" data-testid="work-stock-make" @click="making = true; notice = ''">{{ t('kc.wk.make') }}</button>
-        <button class="btn small" data-testid="work-stock-waste" @click="wasting = true; notice = ''">{{ t('kc.wk.waste') }}</button>
-        <button class="btn small primary" data-testid="work-stock-receive" @click="receiving = true; notice = ''">＋ {{ t('kc.wk.receive') }}</button></span>
+        <button class="btn small" data-testid="work-stock-waste" @click="wasting = true; asked = null; notice = ''">{{ t('kc.wk.waste') }}</button>
+        <button class="btn small primary" data-testid="work-stock-receive" @click="receiving = true; asked = null; notice = ''">＋ {{ t('kc.wk.receive') }}</button></span>
     </div>
     <div class="small muted">{{ t('kc.wk.hint') }}</div>
     <div v-if="error" class="banner bad small">{{ error }}</div>
@@ -190,12 +203,13 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
         </div>
       </template>
     </template>
-    <ReceiveForm v-if="(receiving || order) && ov" :overview="ov" :base="base" :cur="cur" work :order="order"
-      @close="receiving = false; order = null" @done="received" />
+    <ReceiveForm v-if="(receiving || order) && ov" :overview="ov" :base="base" :cur="cur" work :order="order" :tpl="order ? null : asked?.tpl"
+      @close="receiving = false; order = null; asked = null" @done="d => { asked = null; received(d) }" />
     <TransferReceive v-if="taking" :base="base" :doc="taking" work @close="taking = null" @done="taken" />
     <CountRun v-if="running" :base="base" :id="running" work @close="running = 0; load()" @done="counted" />
     <MakeForm v-if="making && ov && makes" :base="base" :semis="makes.semis" :items="ov.items" work @close="making = false" @done="made" />
-    <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work :prefill="wprefill" @close="wasting = false; wprefill = null" @done="wasted" />
+    <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work :prefill="wprefill" :tpl="asked?.tpl" :mark="asked?.mark"
+      @close="wasting = false; wprefill = null; asked = null" @done="w => { asked = null; wasted(w) }" @none="noneToday" />
   </div>
 </template>
 
