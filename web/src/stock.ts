@@ -3,7 +3,7 @@
 // thousandths of the base unit (1 g is 1000), amounts in cents, unit
 // prices in thousandths of a cent (₱0.095 / ml is 9500).
 import { ApiError } from './api'
-import { extend, t } from './i18n'
+import { extend, has, t } from './i18n'
 import { moneyShape } from './moneyFmt'
 
 export const MILLI = 1000
@@ -105,6 +105,8 @@ export interface ItemStockTab {
   enabled: boolean; mode: '' | 'count' | 'recipe'; stock_item_id: number | null; qty: number; refill_to: number | null; stop: boolean
   lines: RecipeRow[]; choices: RecipeChoice[]; cost?: Record<string, number>; left?: Record<string, number>
   no_price: string[]; item_name: string; item_price: number
+  // a head office good's: what the head office handed down (docs/CHAIN_DESIGN.md §7.7)
+  hq?: '' | 'none' | 'count' | 'recipe'
 }
 export interface TemplateStockChoice { id: number; name: string; lines: OptionStockRow[] }
 
@@ -142,7 +144,9 @@ export function stockError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error).message
   const k = 'kc.err.' + e.code
   const s = t(k, (e.details ?? {}) as Record<string, string | number>)
-  return s === k ? e.message : s
+  if (s !== k) return s
+  // the head office's (HQ_STOCK, HQ_TEMPLATE: hqMenu.ts)
+  return has('ls.e.' + e.code) ? t('ls.e.' + e.code) : e.message
 }
 
 // scanned finds what a code names among the stock items: the item and the

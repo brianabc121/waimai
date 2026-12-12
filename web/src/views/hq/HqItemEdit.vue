@@ -11,11 +11,12 @@ import { del, get, post, put } from '../../api'
 import { money, t, toMajor, toMinor } from '../../i18n'
 import { currentHQ, hqCan, session } from '../../session'
 import { hqErr } from '../../hqMenu'
-import { pctText, planRule, type HQGroupIn, type HQItem, type HQItemsView, type HQPlan } from '../../hqItems'
+import { pctText, planRule, stockBody, stockForm, type HQGroupIn, type HQItem, type HQItemsView, type HQPlan } from '../../hqItems'
 import { localPriceOK, planPrice, priceRange } from '../../hqPrice'
 import { lineOf } from '../../optionTemplates'
 import type { OptionOverride, OptionTemplate } from '../../types'
 import ImageUpload from '../ImageUpload.vue'
+import HqItemStock from './HqItemStock.vue'
 import HqPublishDrawer from './HqPublishDrawer.vue'
 
 const hq = computed(() => currentHQ()!)
@@ -36,6 +37,8 @@ const f = reactive({
   price: 0, no_plan: false, price_rule: 'range' as 'locked' | 'range' | 'free', range_pct: 10, must_sell: false,
   all: true, scope_groups: [] as number[], scope_stores: [] as number[], fixed: {} as Record<number, number | ''>, sort: 0,
   template_ids: [] as number[],
+  // what it takes from stock (§7.7)
+  stock: stockForm(),
 })
 const picking = ref(false)
 
@@ -50,6 +53,7 @@ function fill(it: HQItem) {
     all: it.scope.all, scope_groups: [...(it.scope.groups ?? [])], scope_stores: [...(it.scope.stores ?? [])], sort: it.sort,
     fixed: Object.fromEntries(Object.entries(it.plan_prices ?? {}).map(([k, v]) => [Number(k), toMajor(v)])),
     template_ids: [...(it.template_ids ?? [])],
+    stock: stockForm(it.stock),
   })
   for (const k of Object.keys(ov)) delete ov[Number(k)]
   for (const v of it.template_overrides ?? []) ov[v.template_item_id] = { price: v.price == null ? '' : toMajor(v.price), hidden: v.hidden }
@@ -77,7 +81,8 @@ const unused = computed(() => templates.value.filter(x => !f.template_ids.includ
 interface OvForm { price: number | ''; hidden: boolean }
 const ov = reactive<Record<number, OvForm>>({})
 const ovOf = (id: number): OvForm => ov[id] ?? { price: '', hidden: false }
-const pricedOn = computed(() => f.template_ids.map(tplOf).filter((x): x is OptionTemplate => !!x && x.priced))
+const onTemplates = computed(() => f.template_ids.map(tplOf).filter((x): x is OptionTemplate => !!x))
+const pricedOn = computed(() => onTemplates.value.filter(x => x.priced))
 // every choice shown has its row, so the inputs bind to something
 watch(pricedOn, l => { for (const x of l) for (const i of x.items) ov[i.id] ??= { price: '', hidden: false } }, { immediate: true })
 const adding = ref(false)
@@ -126,6 +131,8 @@ function body() {
     price: hqPrice.value, no_plan: f.no_plan, price_rule: f.price_rule, range_bp: rangeBP.value, must_sell: f.must_sell,
     scope: { all: f.all, groups: f.all ? [] : f.scope_groups, stores: f.all ? [] : f.scope_stores }, plan_prices,
     template_ids: f.template_ids, template_overrides: overrides(),
+    stock: stockBody(f.stock, new Set(onTemplates.value.filter(x => x.purpose === 'spec').flatMap(x => x.items.map(i => i.id))),
+      new Set(onTemplates.value.flatMap(x => x.items.map(i => i.id)))),
   }
 }
 const publishing = ref<number[] | null>(null)
@@ -233,6 +240,8 @@ function published(msg: string) { publishing.value = null; notice.value = msg; v
           </div>
         </div>
 
+        <HqItemStock v-model="f.stock" :base="base" :templates="onTemplates" />
+
         <h3>{{ t('ls.ie.scope') }}</h3>
         <div class="ox-chips" data-testid="hq-item-scope">
           <button type="button" :class="{ on: f.all }" data-scope="all" @click="setAll">{{ t('ls.ie.scope_all') }}</button>
@@ -287,6 +296,7 @@ function published(msg: string) { publishing.value = null; notice.value = msg; v
         <h2 class="hq-ie-h">{{ t('ls.ie.may') }}</h2>
         <div class="hq-krow"><span>🔒 {{ t('ls.ie.lock1') }}</span><small class="muted">{{ t('ls.ie.locked') }}</small></div>
         <div class="hq-krow"><span>🔒 {{ t('ls.ie.lock2') }}</span><small class="muted">{{ t('ls.ie.locked') }}</small></div>
+        <div class="hq-krow"><span>🔒 {{ t('ls.ie.lock3') }}</span><small class="muted">{{ t('ls.ie.locked') }}</small></div>
         <div><b class="small">{{ t('ls.ie.r.price') }}</b>
           <div class="hq-seg" role="radiogroup" data-testid="hq-item-rule">
             <button type="button" :class="{ on: f.price_rule === 'locked' }" data-rule="locked" @click="f.price_rule = 'locked'">{{ t('ls.ie.r.locked') }}</button>

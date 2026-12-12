@@ -2,6 +2,11 @@
 // The item's 用料 (docs/INVENTORY_DESIGN.md §6.2–§6.4): not from stock, by
 // the piece (the old 限量), or by recipe, per size, with what its choices
 // add. The item form saves it after the item (save()).
+//
+// A head office good's (docs/CHAIN_DESIGN.md §7.7, tab.hq) is the head
+// office's, locked: the store sets how many it has of one sold by the piece,
+// and may sell only so many (its own 仅剩 N 份) where the head office takes
+// nothing from stock, or its recipe is not taken here (no inventory).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, put } from '../../api'
 import { money, t } from '../../i18n'
@@ -41,6 +46,18 @@ onMounted(load)
 // a service takes supplies by recipe only
 watch(() => props.service, v => { if (v && f.mode === 'count') f.mode = '' })
 
+// the head office's: what the store may pick (StoreHQStock.vue opens it)
+const hq = computed(() => tab.value?.hq ?? '')
+function modeOK(m: '' | 'count' | 'recipe') {
+  const v = tab.value
+  if (!v) return false
+  switch (hq.value) {
+    case '': return m === '' || (m === 'count' ? !props.service : v.enabled || f.mode === 'recipe')
+    case 'count': return m === 'count'
+    case 'none': return m !== 'recipe'
+    default: return v.enabled ? m === 'recipe' : m !== ''
+  }
+}
 const specs = computed(() => (tab.value?.choices ?? []).filter(c => c.spec))
 const extras = computed(() => (tab.value?.choices ?? []).filter(c => !c.spec))
 function ownOn(c: RecipeChoice) { f.own[c.id] = { own: true, rows: optRows(c.base) } }
@@ -60,15 +77,17 @@ async function save(): Promise<boolean> {
     qty: f.mode === 'count' && (f.haveTouched || tab.value.mode !== 'count') && f.have !== '' ? Math.max(0, Math.floor(Number(f.have))) : null,
     // 每天开店前自动补到 N 份 (今日限量, §6.4)
     refill_to: f.mode === 'count' && f.refill !== '' ? Math.max(0, Math.floor(Number(f.refill))) : null,
-    lines: f.mode === 'recipe' ? f.rows.filter(r => r.stock_item_id && Number(r.qty) > 0)
+    lines: f.mode === 'recipe' && !hq.value ? f.rows.filter(r => r.stock_item_id && Number(r.qty) > 0)
       .map(r => ({ stock_item_id: r.stock_item_id, spec_id: r.spec_id, qty: toMilli(r.qty), yield_pct: null, only: r.only })) : [],
-    choices: f.mode === 'recipe' ? Object.entries(f.own).filter(([id, o]) => o.own || tab.value?.choices.find(c => c.id === Number(id))?.own)
+    choices: f.mode === 'recipe' && !hq.value ? Object.entries(f.own).filter(([id, o]) => o.own || tab.value?.choices.find(c => c.id === Number(id))?.own)
       .map(([id, o]) => ({ id: Number(id), own: o.own, lines: o.own ? o.rows.filter(keepRow).map(r => ({ stock_item_id: r.stock_item_id, mode: r.mode,
         qty: r.mode === 'add' ? toMilli(r.qty) : 0, pct: r.mode === 'adjust' ? Math.round(Number(r.pct)) : 0, only: r.only })) : [] })) : null,
   }
   try { await put(`${props.base}/items/${props.itemId}/stock`, body); await load(); return true } catch (e) { error.value = stockError(e); return false }
 }
-defineExpose({ save })
+// the head office's recipe taken here: nothing for the store to set
+const settable = computed(() => !(hq.value === 'recipe' && tab.value?.enabled))
+defineExpose({ save, settable })
 </script>
 
 <template>
@@ -76,13 +95,15 @@ defineExpose({ save })
     <h3>{{ t(service ? 'kc.us.svc_title' : 'kc.us.title') }}</h3>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <template v-if="tab">
+      <div v-if="hq" class="banner small hqlock" data-testid="item-stock-hq">🔒 {{ t('ls.us.' + hq) }}
+        <template v-if="hq === 'recipe'"> {{ t(tab.enabled ? 'ls.us.recipe_on' : 'ls.us.recipe_off') }}</template></div>
       <div class="kinds" role="radiogroup" data-testid="item-stock-mode">
-        <button type="button" role="radio" :aria-checked="f.mode === ''" :class="{ on: f.mode === '' }" data-mode="none" @click="f.mode = ''">{{ t('kc.us.none') }}</button>
-        <button v-if="!service" type="button" role="radio" :aria-checked="f.mode === 'count'" :class="{ on: f.mode === 'count' }" data-mode="count" @click="f.mode = 'count'">{{ t('kc.us.count') }}</button>
-        <button type="button" role="radio" :aria-checked="f.mode === 'recipe'" :class="{ on: f.mode === 'recipe' }" data-mode="recipe" :disabled="!tab.enabled && f.mode !== 'recipe'"
-          @click="f.mode = 'recipe'">{{ t('kc.us.recipe') }}</button>
+        <button type="button" role="radio" :aria-checked="f.mode === ''" :class="{ on: f.mode === '' }" data-mode="none" :disabled="!modeOK('')" @click="f.mode = ''">{{ t('kc.us.none') }}</button>
+        <button v-if="!service" type="button" role="radio" :aria-checked="f.mode === 'count'" :class="{ on: f.mode === 'count' }" data-mode="count" :disabled="!modeOK('count')" @click="f.mode = 'count'">{{ t(hq === 'none' || hq === 'recipe' ? 'ls.us.own' : 'kc.us.count') }}</button>
+        <button type="button" role="radio" :aria-checked="f.mode === 'recipe'" :class="{ on: f.mode === 'recipe' }" data-mode="recipe" :disabled="!modeOK('recipe')"
+          @click="f.mode = 'recipe'">{{ t(hq === 'recipe' ? 'ls.us.hq_recipe' : 'kc.us.recipe') }}</button>
       </div>
-      <div v-if="!tab.enabled" class="small muted">{{ t('kc.us.recipe_off') }}</div>
+      <div v-if="!tab.enabled && !hq" class="small muted">{{ t('kc.us.recipe_off') }}</div>
 
       <template v-if="f.mode === 'count'">
         <div class="small muted">{{ t('kc.us.count_hint') }}</div>
@@ -93,8 +114,8 @@ defineExpose({ save })
           <small class="muted">{{ t('kc.us.refill_hint') }}</small></label>
       </template>
 
-      <template v-else-if="f.mode === 'recipe'">
-        <div class="small muted">{{ t(service ? 'kc.us.svc_hint' : 'kc.us.recipe_hint') }}</div>
+      <fieldset v-else-if="f.mode === 'recipe'" class="recipe" :disabled="!!hq">
+        <div v-if="!hq" class="small muted">{{ t(service ? 'kc.us.svc_hint' : 'kc.us.recipe_hint') }}</div>
         <div v-for="(r, i) in f.rows" :key="i" class="rrow" data-testid="item-stock-row">
           <select v-model="r.stock_item_id" data-testid="item-stock-item"><option :value="0" disabled>{{ t('kc.it.pick') }}</option>
             <option v-for="x in tab.items" :key="x.id" :value="x.id">{{ x.name }}</option></select>
@@ -105,7 +126,7 @@ defineExpose({ save })
             <option v-for="o in (['', 'takeout', 'dine_in'] as const)" :key="o" :value="o">{{ t('kc.us.only.' + o) }}</option></select>
           <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.rows.splice(i, 1)">×</button>
         </div>
-        <button v-if="f.rows.length < 40" type="button" class="btn small" data-testid="item-stock-add" @click="addRow">＋ {{ t('kc.us.add_row') }}</button>
+        <button v-if="f.rows.length < 40 && !hq" type="button" class="btn small" data-testid="item-stock-add" @click="addRow">＋ {{ t('kc.us.add_row') }}</button>
         <div v-if="tab.mode === 'recipe' && (tab.cost || (tab.left && !service))" class="sum small" data-testid="item-stock-sum">
           <div v-for="(c, k) in tab.cost ?? {}" :key="'c' + k" :data-spec="k">{{ t('kc.us.cost_spec', { spec: specName(String(k)), cost: money(c, cur) }) }}
             <span v-if="!service && tab.left?.[k] != null" class="muted"> · {{ t('kc.us.left', { n: tab.left[k] }) }}</span></div>
@@ -121,8 +142,8 @@ defineExpose({ save })
               <span v-if="!f.own[c.id].own" class="muted">{{ c.base.length ? c.base.map(lineText).join('；') : t('kc.us.takes_none') }}</span>
               <span v-if="!f.own[c.id].own && c.cost != null" class="muted"> · {{ money(c.cost, cur) }}</span>
               <span class="grow"></span>
-              <button v-if="!f.own[c.id].own" type="button" class="btn small link" data-testid="item-stock-own" @click="ownOn(c)">{{ t('kc.us.own_btn') }}</button>
-              <button v-else type="button" class="btn small link" data-testid="item-stock-own-back" @click="f.own[c.id] = { own: false, rows: [] }">{{ t('kc.us.own_back') }}</button>
+              <template v-if="!hq"><button v-if="!f.own[c.id].own" type="button" class="btn small link" data-testid="item-stock-own" @click="ownOn(c)">{{ t('kc.us.own_btn') }}</button>
+              <button v-else type="button" class="btn small link" data-testid="item-stock-own-back" @click="f.own[c.id] = { own: false, rows: [] }">{{ t('kc.us.own_back') }}</button></template>
             </div>
             <template v-if="f.own[c.id].own">
               <div v-for="(r, i) in f.own[c.id].rows" :key="i" class="rrow" data-testid="item-stock-own-row">
@@ -139,7 +160,7 @@ defineExpose({ save })
             </template>
           </div>
         </div>
-      </template>
+      </fieldset>
     </template>
   </section>
 </template>
@@ -163,4 +184,8 @@ defineExpose({ save })
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: #f1ede6; color: var(--muted); }
 .tag.own { background: #fdecea; color: var(--brand); }
 .warnline { color: var(--warn); }
+.recipe { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 8px; }
+.recipe:disabled select, .recipe:disabled input { background: #f6f3ee; color: var(--ink, #2f1810); opacity: 1; }
+.recipe:disabled .btn.danger, .recipe:disabled .chead .btn { display: none; }
+.hqlock { background: #fbecc8; color: #6b4600; border-color: #ecd9bd; }
 </style>

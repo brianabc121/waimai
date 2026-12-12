@@ -28,12 +28,16 @@ import { useRoute, useRouter } from 'vue-router'
 import '../views/training/itemStrings'
 import { hqErr, ruleText, upcomingText, type StoreHQMenu } from '../hqMenu'
 import StoreLocalPrice from './StoreLocalPrice.vue'
+import StoreHQStock from './StoreHQStock.vue'
 
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
 const manager = computed(() => can('menu.edit'))
 const soldOut = computed(() => can('menu.soldout', 'menu.edit', 'kitchen'))
+// a head office good's 用料 (docs/CHAIN_DESIGN.md §7.7): the head office's, locked; the store sets how many it has
+const stockCan = computed(() => can('menu.edit', 'inventory.manage'))
+const hs = ref<Item | null>(null)
 // "发给顾客" (docs/CARD_MESSAGE_DESIGN.md §7.1): a product on sale goes out as a card.
 const canSend = computed(() => can('chat.reply'))
 const sendRefs = ref<CardRef[] | null>(null)
@@ -98,7 +102,8 @@ const quick = (it: Item, body: Record<string, unknown>) => run(() => patch(`${ba
 // 限量 (by the piece, docs/INVENTORY_DESIGN.md §6.4): how many there are now;
 // an item taken by recipe is changed in its 用料
 function setStock(it: Item) {
-  if (it.stock_mode === 'recipe') { alert(t('kc.mx.recipe_edit')); return }
+  // a head office good: the server says whether the store may limit it (HQ_STOCK)
+  if (it.stock_mode === 'recipe' && !it.hq) { alert(t('kc.mx.recipe_edit')); return }
   const v = prompt(`${t('stock')} (${t('unlimited')}: ${t('clear')})`, it.stock_mode === 'count' && it.left != null ? String(it.left) : '')
   if (v === null) return
   void quick(it, { limit_set: true, limit: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
@@ -423,7 +428,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                   <button v-else-if="manager && it.hq && it.hq.price_rule !== 'locked'" class="op red" data-testid="item-local-price" @click="lp = it">{{ t('ls.mi.price_btn') }}</button>
                   <button v-if="soldOut" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
                   <LangsButton small :base="base" :scope="`item/${it.id}`" :name="it.name" />
-                  <button v-if="manager || soldOut || canSend" class="op dots" :aria-label="t('mx.more')" :data-testid="'item-more-' + it.id" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
+                  <button v-if="manager || soldOut || canSend || (it.hq && stockCan)" class="op dots" :aria-label="t('mx.more')" :data-testid="'item-more-' + it.id" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
                 </div></td>
               </tr>
               <tr v-if="!x.items.length"><td colspan="9" class="muted mx-emptyrow">{{ t('mx.empty_cat') }}</td></tr>
@@ -456,7 +461,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                       <button v-else-if="manager && it.hq && it.hq.price_rule !== 'locked'" class="op red" @click="lp = it">{{ t('ls.mi.price_btn') }}</button>
                       <button v-if="soldOut" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
                       <LangsButton small :base="base" :scope="`item/${it.id}`" :name="it.name" />
-                      <button v-if="manager || soldOut || canSend" class="op dots" :aria-label="t('mx.more')" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
+                      <button v-if="manager || soldOut || canSend || (it.hq && stockCan)" class="op dots" :aria-label="t('mx.more')" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
                     </div>
                   </div>
                 </div>
@@ -493,6 +498,9 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
         <button :disabled="filtering" data-act="down" @click="act(() => step(menuItem!, 1))">{{ t('mx.move_down') }}</button>
         <button v-if="!menuItem.hq" class="bad" @click="act(() => archive(menuItem!))">{{ t('archive') }}</button>
       </template>
+      <template v-if="menuItem.hq && stockCan">
+        <button data-testid="item-hq-stock" @click="act(() => { hs = menuItem })">{{ t('kc.us.title') }}</button>
+      </template>
     </div>
     <div v-if="menuCat" class="mx-pop" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" data-testid="cat-menu" @click.stop>
       <button @click="act(() => renameCategory(menuCat!))">{{ t('mx.rename') }}</button>
@@ -504,6 +512,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
 
 
     <StoreLocalPrice v-if="lp" :item="lp" :base="base" :cur="cur" @close="lp = null" @saved="lp = null; load()" />
+    <StoreHQStock v-if="hs" :item="hs" :base="base" :cur="cur" @close="hs = null" @saved="hs = null; load()" />
     <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
     <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
       :platforms="platforms" :base="base" :services="sellsServices()" :kind="kindSel === 'service' || !sellsGoods() ? 'service' : 'goods'" @saved="saved" @close="form.open = false; loadManuals()" @manage-templates="form.open = false; setTab('templates')" />

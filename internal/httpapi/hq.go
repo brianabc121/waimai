@@ -49,6 +49,9 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.DELETE("/hq/:mid/option-templates/:id", s.withHQ(app.PermHQItems, s.hqDeleteTemplate))
 	auth.PUT("/hq/:mid/option-template-order", s.withHQ(app.PermHQItems, s.hqSortTemplates))
 	auth.PUT("/hq/:mid/option-templates/:id/items", s.withHQ(app.PermHQItems, s.hqTemplateItems))
+	auth.GET("/hq/:mid/option-templates/:id/stock", s.withHQ(app.PermHQItems, s.hqTemplateStock))
+	auth.PUT("/hq/:mid/option-templates/:id/stock", s.withHQ(app.PermHQItems, s.hqSaveTemplateStock))
+	auth.GET("/hq/:mid/stock-picks", s.withHQ(app.PermHQItems, s.hqStockPicks))
 	auth.POST("/hq/:mid/publish/preview", s.withHQ(app.PermHQItems, s.hqPublishPreview))
 	auth.POST("/hq/:mid/publish", s.withHQ(app.PermHQItems, s.hqPublish))
 	auth.GET("/hq/:mid/publishes", s.withHQ(app.PermHQItems, s.hqPublishes))
@@ -498,6 +501,50 @@ func (s *Server) hqTemplateItems(c *gin.Context, sc *app.HQScope) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.HQSetOptionTemplateItems(c, sc, currentUser(c), id, in.ItemIDs))
+}
+
+// what the head office's goods and templates take from stock (§7.7), in the
+// shape of the store's 用料 routes
+
+func (s *Server) hqTemplateStock(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	s.replyHQTemplateStock(c, sc, id)
+}
+
+func (s *Server) replyHQTemplateStock(c *gin.Context, sc *app.HQScope, id int64) {
+	v, err := s.App.HQTemplateStock(c, sc, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	picks, err := s.App.HQStockPicks(c, sc)
+	reply(c, gin.H{"choices": v, "items": picks, "enabled": true}, err)
+}
+
+func (s *Server) hqSaveTemplateStock(c *gin.Context, sc *app.HQScope) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Choices []app.TemplateStockChoice `json:"choices"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.HQSaveTemplateStock(c, sc, currentUser(c), id, in.Choices); err != nil {
+		fail(c, err)
+		return
+	}
+	s.replyHQTemplateStock(c, sc, id)
+}
+
+func (s *Server) hqStockPicks(c *gin.Context, sc *app.HQScope) {
+	l, err := s.App.HQStockPicks(c, sc)
+	reply(c, gin.H{"items": l}, err)
 }
 
 func (s *Server) hqPublishPreview(c *gin.Context, sc *app.HQScope) {

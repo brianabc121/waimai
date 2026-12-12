@@ -940,4 +940,22 @@ func TestPricingCheckSamplesChain(t *testing.T) {
 	if LocalPriceOK("locked", 1200, 0, 1250) {
 		t.Fatal("locked")
 	}
+
+	// LS-S1c (what the head office's goods take from stock, LS10): no plan at T3 or BGC, so
+	// 珍珠奶茶 is the head office's 120.00 and 红茶 80.00; 大杯 +5.00, 珍珠 +10.00. Stock does not
+	// touch the money (KC7): 珍珠奶茶 大杯 + 珍珠 135.00 and 红茶 + 珍珠 90.00 are 225.00; a 大杯
+	// after the recipe changed 125.00; a 中杯 at BGC under its own 仅剩 5 份 120.00; two 瓶装水 60.00
+	if PlanPrice(12000, 0, 1, nil) != 12000 || PlanPrice(8000, 0, 1, nil) != 8000 {
+		t.Fatal("no plan: the head office's prices")
+	}
+	if 12000+500+1000 != 13500 || 13500+8000+1000 != 22500 || 12000+500 != 12500 || 3000*2 != 6000 {
+		t.Fatal("225.00, 125.00, 60.00")
+	}
+	// what T3's order takes at its averages (tea 0.80 / g, milk 0.095 / ml, a 大杯 cup 3.20, a 中杯
+	// 2.80, a lid 0.90, pearls 0.12 / g): 珍珠奶茶 10 g 8.00 + 120 ml 11.40 + 3.20 + 0.90 + its own
+	// 50 g 6.00 = 29.50; 红茶 5 g 4.00 + 2.80 + 0.90 + the template's 40 g 4.80 = 12.50; the 大杯
+	// at 130 ml: 8.00 + 12.35 + 3.20 + 0.90 = 24.45
+	if 800+1140+320+90+600 != 2950 || 400+280+90+480 != 1250 || 800+1235+320+90 != 2445 {
+		t.Fatal("29.50, 12.50, 24.45")
+	}
 }

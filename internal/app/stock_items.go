@@ -176,6 +176,10 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 			if err := a.stockStarter(ctx, tx, branchID, actor); err != nil {
 				return err
 			}
+			// the head office's recipes are taken here from now on (§7.7)
+			if err := hqRecipesBack(ctx, tx, branchID); err != nil {
+				return err
+			}
 		}
 		return branchChanged(ctx, tx, branchID)
 	})
@@ -799,7 +803,14 @@ func (a *App) ArchiveStockItem(ctx context.Context, branchID, id int64) error {
 				WHERE r.stock_item_id=$1 AND NOT i.archived)
 			OR EXISTS (SELECT 1 FROM menu_item_stock m JOIN menu_items i ON i.id = m.item_id WHERE m.stock_item_id=$1 AND NOT i.archived)
 			OR EXISTS (SELECT 1 FROM option_stock_lines WHERE stock_item_id=$1)
-			OR EXISTS (SELECT 1 FROM stock_semi_parts WHERE part_id=$1)`, id).Scan(&used); err != nil {
+			OR EXISTS (SELECT 1 FROM stock_semi_parts WHERE part_id=$1)
+			-- the head office's goods and templates (docs/CHAIN_DESIGN.md §7.7), handed down or not yet
+			OR EXISTS (SELECT 1 FROM hq_items h WHERE h.merchant_id=$2 AND NOT h.archived
+				AND jsonb_path_exists(h.stock, '$.** ? (@.stock_item_id == $id)', jsonb_build_object('id', $1::bigint)))
+			OR EXISTS (SELECT 1 FROM hq_option_template_items x JOIN hq_option_templates t ON t.id = x.template_id
+				WHERE t.merchant_id=$2 AND NOT t.archived
+				AND jsonb_path_exists(x.stock, '$[*] ? (@.stock_item_id == $id)', jsonb_build_object('id', $1::bigint)))`,
+			id, mid).Scan(&used); err != nil {
 			return err
 		}
 		if used {
@@ -824,7 +835,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT s.id, s.class, s.name, s.category_id, s.unit, s.semi_mode, s.batch_qty, s.stop_default,
-		s.expiry, s.shelf_days, s.near_days, s.for_item, s.note, s.archived,
+		s.expiry, s.shelf_days, s.near_days, COALESCE(s.for_item, s.for_hq_item), s.note, s.archived,
 		COALESCE(l.qty, 0), COALESCE(l.amount, 0), COALESCE(l.last_amt, 0), COALESCE(l.last_qty, 0),
 		l.stop, COALESCE(l.unused, false), l.alert_qty, l.alert_days, l.par_qty, l.par_days, COALESCE(l.places, '{}'), l.refill_to, l.daily_use,
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id=$1 AND NOT i.archived AND (

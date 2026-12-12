@@ -140,7 +140,7 @@ func (a *App) stockStarter(ctx context.Context, tx pgx.Tx, branchID int64, actor
 		return err
 	}
 	var has bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items WHERE merchant_id=$1 AND for_item IS NULL)
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items WHERE merchant_id=$1 AND for_item IS NULL AND for_hq_item IS NULL)
 		OR EXISTS (SELECT 1 FROM stock_categories WHERE merchant_id=$1)`, b.MerchantID).Scan(&has); err != nil {
 		return err
 	}

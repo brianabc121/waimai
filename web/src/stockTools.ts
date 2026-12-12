@@ -66,6 +66,7 @@ extend({
   'kc.rs.only.dine_in': ['只在堂食', 'Dine-in only'],
   'kc.rs.e.item': ['没有这个编号或名称的商品', 'No item has this code or name'],
   'kc.rs.e.item_same': ['有几件商品叫这个名字，请写商品编号', 'Several items have this name: write the item code'],
+  'kc.rs.e.hq': ['这是总部的商品，配方由总部定', 'A head office good: its recipe is the head office\'s'],
   'kc.rs.e.count': ['这件商品按件扣，先在商品的“用料”里改成按配方', 'This item is counted by the piece: change it to a recipe on the item first'],
   'kc.rs.e.kind': ['只有商品和服务的耗材能扣库存', 'Only goods, and the supplies of a service, take stock'],
   'kc.rs.e.stock': ['没有这个名称的库存品', 'No stock item has this name'],

@@ -30,8 +30,9 @@ import type { Category, OptionTemplate, OrderNoteMode, StarterSet, StarterTempla
 
 const props = defineProps<{ base: string; cats: Category[]; canEdit: boolean; cur: string }>()
 const emit = defineEmits<{ changed: [] }>()
-const stockBase = /^\/merchant\/branches\/\d+$/.test(props.base) && (can('menu.edit') || can('inventory.manage'))
 const isHQ = /^\/hq\/\d+$/.test(props.base)
+// what the choices take from stock: the store's, or the head office's for its goods (§7.7)
+const stockBase = isHQ || /^\/merchant\/branches\/\d+$/.test(props.base) && (can('menu.edit') || can('inventory.manage'))
 // what a new template starts from: the head office's are on goods only
 const starts = isHQ ? PURPOSES.filter(p => p === 'spec' || p === 'addon' || p === 'flavor') : PURPOSES
 
@@ -369,9 +370,9 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
               <span v-if="!linked.length" class="muted small">{{ t('tp.unused') }}</span>
             </div>
           </div>
-          <!-- what its choices take from stock (docs/INVENTORY_DESIGN.md §6.2); the store's own back office only -->
+          <!-- what its choices take from stock (docs/INVENTORY_DESIGN.md §6.2): the store's, and the head office's (locked in the copies, CHAIN_DESIGN §7.7) -->
           <TemplateStock v-if="current && stockBase && (form.purpose === 'addon' || form.purpose === 'flavor' || form.purpose === 'spec')"
-            :base="base" :template-id="current.id" :can-edit="canEdit || can('inventory.manage')" />
+            :base="base" :template-id="current.id" :can-edit="isHQ ? canEdit : (canEdit || can('inventory.manage')) && !locked" />
           <div v-if="error" class="banner bad small" data-testid="ot-error">{{ error }}</div>
           <div v-if="notice && !dirty" class="banner ok small" data-testid="ot-notice">{{ notice }}</div>
         </div>

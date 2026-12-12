@@ -49,12 +49,16 @@ func loadHQTemplates(ctx context.Context, q Querier, merchantID int64) ([]Option
 	if len(out) == 0 {
 		return out, nil
 	}
-	if err := rowsEach(ctx, q, `SELECT x.template_id, x.id, x.code, x.name, x.name_en, x.price, x.active, x.extra_min, x.preset
+	if err := rowsEach(ctx, q, `SELECT x.template_id, x.id, x.code, x.name, x.name_en, x.price, x.active, x.extra_min, x.preset, x.stock
 		FROM hq_option_template_items x JOIN hq_option_templates t ON t.id = x.template_id
 		WHERE t.merchant_id=$1 AND NOT t.archived ORDER BY x.sort, x.id`, []any{merchantID}, func(r pgx.Rows) error {
 		var tid int64
 		var x OptionItem
-		if err := r.Scan(&tid, &x.ID, &x.Code, &x.Name, &x.NameEn, &x.Price, &x.Active, &x.ExtraMin, &x.Preset); err != nil {
+		var stock []byte
+		if err := r.Scan(&tid, &x.ID, &x.Code, &x.Name, &x.NameEn, &x.Price, &x.Active, &x.ExtraMin, &x.Preset, &stock); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(stock, &x.Stock); err != nil {
 			return err
 		}
 		if i, ok := idx[tid]; ok {
@@ -113,6 +117,7 @@ func liveOptions(tpls map[int64]*OptionTemplate, in *HQItemInput) {
 		}
 	}
 	in.OptionPrices = ovs
+	liveStock(tpls, in)
 }
 
 // cleanHQOptions checks the templates a head office good uses and what it
@@ -440,6 +445,8 @@ type tplCopy struct {
 	order    []int64              // the head office's choices in the store's order
 	byHQ     map[int64]int64      // head office choice → the store's
 	stray    bool                 // a choice of the store's not of the head office's
+	// stock: what each choice takes (the template's rows, §7.7), by the head office's choice
+	stock map[int64][]OptionStockRow
 }
 
 // loadTplCopies reads every store's copies of the head office's templates.
@@ -450,7 +457,7 @@ func loadTplCopies(ctx context.Context, q Querier, merchantID int64) (map[[2]int
 			t.allow_qty, t.priced, t.timed
 		FROM option_templates t JOIN branches b ON b.id = t.branch_id
 		WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND t.hq_template_id IS NOT NULL`, []any{merchantID}, func(r pgx.Rows) error {
-		c := &tplCopy{byHQ: map[int64]int64{}, choices: map[int64]OptionItem{}}
+		c := &tplCopy{byHQ: map[int64]int64{}, choices: map[int64]OptionItem{}, stock: map[int64][]OptionStockRow{}}
 		if err := r.Scan(&c.ID, &c.BranchID, &c.HQID, &c.Name, &c.t.Title, &c.t.TitleEn, &c.t.Icon, &c.t.MinSelect, &c.t.MaxSelect,
 			&c.t.AllowQty, &c.t.Priced, &c.t.Timed); err != nil {
 			return err
@@ -487,12 +494,33 @@ func loadTplCopies(ctx context.Context, q Querier, merchantID int64) (map[[2]int
 			c.order = append(c.order, *hq)
 			return nil
 		})
+	if err != nil {
+		return nil, nil, err
+	}
+	// what the copies' choices take from stock
+	err = rowsEach(ctx, q, `SELECT x.template_id, x.hq_item_id, o.stock_item_id, o.mode, o.qty, o.pct, o.channel
+		FROM option_stock_lines o JOIN option_template_items x ON x.id = o.template_item_id
+		JOIN option_templates t ON t.id = x.template_id JOIN branches b ON b.id = t.branch_id
+		WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND t.hq_template_id IS NOT NULL AND o.item_id IS NULL ORDER BY o.id`,
+		[]any{merchantID}, func(r pgx.Rows) error {
+			var tid int64
+			var hq *int64
+			var l OptionStockRow
+			if err := r.Scan(&tid, &hq, &l.StockItemID, &l.Mode, &l.Qty, &l.Pct, &l.Only); err != nil {
+				return err
+			}
+			if c := byID[tid]; c != nil && hq != nil {
+				c.stock[*hq] = append(c.stock[*hq], l)
+			}
+			return nil
+		})
 	return out, byID, err
 }
 
 // sameCopy says whether a store's copy is the head office's template as it
-// is now (choices sold out are the store's and do not count).
-func sameCopy(c *tplCopy, t *OptionTemplate) bool {
+// is now (choices sold out are the store's and do not count), what its
+// choices take from stock (rows, by the head office's choice) included.
+func sameCopy(c *tplCopy, t *OptionTemplate, rows map[int64][]OptionStockRow) bool {
 	if c == nil {
 		return false
 	}
@@ -504,7 +532,7 @@ func sameCopy(c *tplCopy, t *OptionTemplate) bool {
 	for i, x := range t.Items {
 		y, ok := c.choices[x.ID]
 		if !ok || c.order[i] != x.ID || y.Code != x.Code || y.Name != x.Name || y.NameEn != x.NameEn || y.Price != x.Price ||
-			y.Active != x.Active || y.ExtraMin != x.ExtraMin || y.Preset != x.Preset && !y.SoldOut {
+			y.Active != x.Active || y.ExtraMin != x.ExtraMin || y.Preset != x.Preset && !y.SoldOut || !sameOptRows(c.stock[x.ID], rows[x.ID]) {
 			return false
 		}
 	}
@@ -532,7 +560,7 @@ func ensureCopy(ctx context.Context, tx pgx.Tx, b *hqBook, hqID, branchID int64)
 	}
 	c := b.tplCopies[key]
 	d := &copyDone{byHQ: map[int64]int64{}}
-	if sameCopy(c, t) {
+	if sameCopy(c, t, b.tplStock) {
 		d.id = c.ID
 		for k, v := range c.byHQ {
 			d.byHQ[k] = v
@@ -586,6 +614,9 @@ func ensureCopy(ctx context.Context, tx pgx.Tx, b *hqBook, hqID, branchID int64)
 		}
 		d.byHQ[x.ID] = id
 		keep = append(keep, id)
+		if err := writeOptRows(ctx, tx, id, 0, b.tplStock[x.ID]); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM option_template_items WHERE template_id=$1 AND NOT id = ANY($2)`, d.id, keep); err != nil {
 		return nil, err
@@ -683,7 +714,7 @@ func (b *hqBook) optionsLine(it *HQItem, s *HQItemsStore, cp *hqCopyRow, overrid
 	for _, id := range live.Templates {
 		t := b.tpls[id]
 		c := b.tplCopies[[2]int64{id, s.ID}]
-		if cp != nil && !sameCopy(c, t) {
+		if cp != nil && !sameCopy(c, t, b.tplStock) {
 			changed = true
 		}
 		if !t.Priced {
@@ -812,7 +843,7 @@ func (b *hqBook) widen(ids []int64, reach func(int64) bool) []int64 {
 	stale := map[int64]bool{}
 	for id, t := range b.tpls {
 		for _, st := range b.stores {
-			if c := b.tplCopies[[2]int64{id, st.ID}]; c != nil && reach(st.ID) && !sameCopy(c, t) {
+			if c := b.tplCopies[[2]int64{id, st.ID}]; c != nil && reach(st.ID) && !sameCopy(c, t, b.tplStock) {
 				stale[id] = true
 				break
 			}
