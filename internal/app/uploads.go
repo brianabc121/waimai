@@ -720,6 +720,8 @@ var imageRefs = [][2]string{
 	{"hq_publish_items", "spec"}, // a version to go back to (退回上一版)
 	{"brands", "logo_url"},
 	{"brands", "cover_url"},
+	{"chain_brands", "logo_url"}, // the head office's brand, copied to every outlet
+	{"chain_brands", "cover_url"},
 	{"brand_items", "image_url"},
 	{"channel_templates", "published"},
 	{"channel_templates", "draft"},

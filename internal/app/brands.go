@@ -49,6 +49,10 @@ type Brand struct {
 	CoverURL  string    `json:"cover_url"`
 	Intro     string    `json:"intro"`
 	CreatedAt time.Time `json:"created_at"`
+	// ChainBrandID: the head office's brand this is an outlet of
+	// (docs/CHAIN_DESIGN.md §8.1); its name, code, colour and pictures are
+	// the head office's, the store only sets its hours and pause.
+	ChainBrandID *int64 `json:"chain_brand_id"`
 	// Today is the brand's orders today (the brand list only).
 	Today *BrandDay `json:"today,omitempty"`
 }
@@ -77,13 +81,13 @@ func (b *Brand) Ref() BrandRef {
 }
 
 const brandCols = `id, branch_id, name, name_en, code, store_no, slug, dine_in, delivery, is_main, color,
-	open_time, close_time, paused, mall_visible, status, sort, own_menu, logo_url, cover_url, intro, created_at`
+	open_time, close_time, paused, mall_visible, status, sort, own_menu, logo_url, cover_url, intro, created_at, chain_brand_id`
 
 func scanBrand(row interface{ Scan(...any) error }) (*Brand, error) {
 	var b Brand
 	err := row.Scan(&b.ID, &b.BranchID, &b.Name, &b.NameEn, &b.Code, &b.StoreNo, &b.Slug, &b.DineIn, &b.Delivery,
 		&b.IsMain, &b.Color, &b.OpenTime, &b.CloseTime, &b.Paused, &b.MallVisible, &b.Status, &b.Sort, &b.OwnMenu,
-		&b.LogoURL, &b.CoverURL, &b.Intro, &b.CreatedAt)
+		&b.LogoURL, &b.CoverURL, &b.Intro, &b.CreatedAt, &b.ChainBrandID)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -134,11 +138,12 @@ func (b *Branch) forBrand(br *Brand) *Branch {
 		return b
 	}
 	b.Paused = b.Paused || br.Paused || br.Status != "active"
-	b.brandID, b.brandNamed, b.brandIntro = br.ID, !br.IsMain, br.Intro
+	b.brandID, b.brandNamed, b.brandIntro = br.ID, !br.IsMain || br.isOutlet(), br.Intro
 	if br.OpenTime != "" && br.OpenTime != br.CloseTime {
 		b.OpenTime, b.CloseTime = br.OpenTime, br.CloseTime
 	}
-	if !br.IsMain {
+	// an outlet goes by its own name, the store's main brand too
+	if !br.IsMain || br.isOutlet() {
 		b.Name, b.NameEn, b.Slug, b.StoreNo = br.Name, br.NameEn, br.Slug, br.StoreNo
 	}
 	return b
@@ -357,6 +362,13 @@ func (a *App) UpdateBrand(ctx context.Context, branchID, brandID int64, actor Ac
 		if err != nil {
 			return err
 		}
+		if old.isOutlet() {
+			// the head office's: the store sets the outlet's hours, pause
+			// and whether it shows in the mall (docs/CHAIN_DESIGN.md §8.1)
+			in.Name, in.NameEn, in.Code, in.Color, in.Status = old.Name, old.NameEn, old.Code, old.Color, old.Status
+			in.DineIn, in.Delivery = old.DineIn, old.Delivery
+			in.LogoURL, in.CoverURL, in.Intro = old.LogoURL, old.CoverURL, old.Intro
+		}
 		if old.IsMain && in.Status != "active" {
 			return Err(http.StatusConflict, "MAIN_BRAND", "the main brand cannot be switched off")
 		}
@@ -365,13 +377,13 @@ func (a *App) UpdateBrand(ctx context.Context, branchID, brandID int64, actor Ac
 				return err
 			}
 		}
-		if old.IsMain {
+		if old.IsMain && !old.isOutlet() {
 			if _, err := tx.Exec(ctx, `UPDATE branches SET name=$2, name_en=$3, store_code=$4 WHERE id=$1`,
 				branchID, in.Name, in.NameEn, in.Code); err != nil {
 				return brandErr(err)
 			}
 		}
-		if old.IsMain {
+		if old.IsMain && !old.isOutlet() {
 			// the main brand looks like the store: its page design has the pictures
 			in.LogoURL, in.CoverURL, in.Intro = "", "", ""
 		}
@@ -429,7 +441,7 @@ func (a *App) SuggestBrandCode(ctx context.Context, nameEn string) (string, erro
 		}
 		var taken bool
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands WHERE code=$1)
-			OR EXISTS (SELECT 1 FROM branches WHERE store_code=$1)`, c).Scan(&taken); err != nil {
+			OR EXISTS (SELECT 1 FROM branches WHERE store_code=$1) OR EXISTS (SELECT 1 FROM chain_brands WHERE code=$1)`, c).Scan(&taken); err != nil {
 			return "", err
 		}
 		if !taken {

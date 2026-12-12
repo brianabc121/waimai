@@ -551,8 +551,8 @@ brian 的要求：
 | `price_plans`（merchant_id, name, group_id, mode `pct`/`fixed`, pct_bp, round_to, sort）、`price_plan_items`（plan_id, hq_item_id, price） | 价格方案 | 二 |
 | `menu_items.hq_item_id`、`menu_items.local_price`、`option_templates.hq_template_id` | 门店商品关联总部、门店改价 | 二 |
 | `hq_publishes`（merchant_id, by, at, effective_at, status）、`hq_publish_lines`（publish_id, branch_id, hq_item_id, before, after） | 下发和定时下发、记录 | 二 |
-| `brands.merchant_id`、`brand_outlets`（brand_id, branch_id, store_no, slug, 营业时间, paused, mall_visible…） | 品牌升到总部、分店（现在的 `brands` 行拆成品牌和分店两张表；项目没上线，不写数据搬运） | 三 |
-| `store_members.brand_id`（去掉 `branch_id` 的唯一），会员号按品牌唯一 | 会员全品牌 | 三 |
+| `brands.merchant_id`、`brand_outlets`（brand_id, branch_id, store_no, slug, 营业时间, paused, mall_visible…） | 品牌升到总部、分店（现在的 `brands` 行拆成品牌和分店两张表；项目没上线，不写数据搬运）。**实现时改了**：加总部品牌表 `chain_brands`，分店仍是 `brands` 的一行加 `chain_brand_id`，见第 24.11 节 | 三 |
+| `store_members.brand_id`（去掉 `branch_id` 的唯一），会员号按品牌唯一 | 会员全品牌。**实现时**：名单记在第一家分店名下（`chain_brands.member_brand_id`），并号改号的旧号存 `store_members.former_nos`，见第 24.11 节 | 三 |
 | `promotions.merchant_id`、`promotions.branch_id` 可空、`promotions.scope_groups`、`scope_branches`、`funded_by` | 总部活动 | 四 |
 | `coupon_batches.issuer` 加 `merchant`，`customer_coupons.merchant_id`、适用门店 | 连锁券 | 四 |
 | `order_discounts.funded_by`（`hq`/`store`/`platform`）、`order_discounts.store_scope` 快照 | 出钱方、适用门店快照 | 四 |
@@ -948,3 +948,35 @@ brian 的要求：
 还没做：品牌筛选（第三批）、优惠拆分（第四批）、店间往来（第五批）。
 
 测试：`TestPricingCheckSamplesChain`（LS6 一段手算）、`TestHQSales`（两家店、一家含税：按店 = 各店对账、渠道和钟点相加 = 对账、没付款的单不算、总部商品各店相加和每家店的份、本地商品按店、只看自取、选一家店、渠道写错和日期倒着报错，每张单 `checked`）、`TestHQRoutes`（接口、渠道写错、Excel、工作台登录不能看），e2e `e2e/chain_sales.cjs`（截图前缀 lsr，在 `e2e/ci.txt` 第 2 组）。
+
+### 24.11 第三批上：品牌升到总部、分店、会员全品牌一个号（迁移 00233）
+
+做了：
+
+- **总部侧栏“品牌 → 品牌和分店”**（`/hq/brands`，第 8.1 节、效果图 08）：一个品牌一张卡（名字、代码、颜色、几家分店、几位会员），下面列出它的分店（分店名、哪家门店、营业时间、外卖/堂食、暂停、停用）；“新建品牌”可以从头建，也可以**把某家门店现有的品牌升上来**（它就是第一家分店，会员和会员号原样）；“在门店开通”选一家门店，选“这家店就是这个品牌”（门店的主品牌变成分店）或“在这家店多开一个品牌”（多一个分店），开之前先预览会员会怎么并；分店名默认“品牌名（门店名）”。上面一块写清楚“品牌和分店各管什么”。
+- **总部侧栏“品牌 → 会员”**（`/hq/members`，第 9.1 节）：全部总部品牌的会员一张表，按品牌、常去哪家店、最近在哪家店下单筛选，搜名字、手机号、会员号；每行写在哪家店入会、几单、常去哪家、最近哪家。
+- **门店这边**：门店“品牌”页里的分店标“总部品牌”，名字、代码、颜色、标志、简介、堂食/外卖改不了（灰掉，写“由总部管理”），门店只能改这家分店的营业时间和暂停；门店自己新建品牌不能用总部品牌的代码。会员详情的订单列表里，别的分店的单标上店名。
+- 新权限“品牌、分店、会员”（`hq.brands`），老板和总部管理员有，区域经理和财务默认没有；平台只能看。
+- 接口：`GET/POST /hq/:mid/brands`、`PUT /hq/:mid/brands/:id`、`GET /hq/:mid/brands/:id/preview?branch_id=`、`POST /hq/:mid/brands/:id/outlets`、`PUT /hq/:mid/brands/:id/outlets/:bid`、`GET /hq/:mid/members`。
+
+动钱的地方：
+
+- 金额一分不动：分店还是门店里的一个品牌，下单、报价、品牌价、活动和券、订单快照全照旧。动的是代客单的会员和单号，PRICING_CHECK.md 第 2.2h 节加 LS5（D15 扩到总部品牌和旧号），第 3 节加第 47 格，第 4 节加样例 LS-S3。
+- 余额不动（储值、退款余额第五批才全连锁通用），BALANCE_CHECK.md 不改。
+
+定下的（方案没写细的，我定的）：
+
+- **数据表和第 18.1 节不一样**：没有把 `brands` 拆成“品牌 + 分店”两张表，而是加一张总部品牌表 `chain_brands`，分店仍是 `brands` 的一行、多一列 `chain_brand_id`。原因：订单、会员、券、活动、评价、聊天、外卖平台店、品牌菜单几十处都指着 `brands.id`，拆表要全改一遍；现在这样分店就是原来的品牌，那些地方一行不用改。
+- **分店跟总部走的**：代码、颜色、标志、封面、简介（总部改了所有分店一起换）；**分店自己的**：分店名、营业时间、暂停、堂食/外卖、停用。门店的主品牌开成分店以后，门店名字和门店代码不再跟着品牌名改（主品牌同步触发器对分店跳过名字和代码），网址和店铺号照旧跟门店。
+- **会员名单记在第一家分店名下**（`chain_brands.member_brand_id`）：哪家分店都读写这一份，编号时锁住名单那一行，两家店同时新建不会撞号。
+- **门店开成分店时它的会员怎么办**：按号从小到大，手机号和名单里某位正常会员一样的并成那一位（订单、课位、地址跟过去，那一位资料空着的才补），其余接着名单最大号编；两种都把原来的号记进 `store_members.former_nos`，旧单单号里的号还能对上（D15）。多开一个分店没有会员，不用并。
+- **代客单号**：总部品牌的代码 + 会员号，“当天第二单 `-2`”按总部品牌数，不分哪家分店（计数记在名单那家分店名下，营业日按下单那家店）；门店品牌升上来那天，它当天的计数跟着带过来，当天下过单的会员下一单还是 `-2`，不会出现两张同号的单。
+- **两个总部品牌之间会员不通**（一店多品牌“会员不合并”照旧）；一家门店的主品牌只能是一个总部品牌的分店，再开别的品牌只能“多开一个”。
+- **开新店**：从一家“门店就是分店”的店复制开新店时，新店也是这个品牌的分店，名字“品牌名（新店名）”。
+- **集运门店不能开总部品牌**：集运的会员号是唛头，不能并号改号（`CHAIN_BRAND_PARCEL`）。
+- 总部品牌代码在整个平台唯一，门店自己的品牌、别的商户的门店代码都不能用它。
+- 总部品牌的网址名（`slug`）现在先存着，品牌页（`/mall/b/…`）在第三批下做。
+
+还没做：总部品牌菜单（第三批中）、顾客端品牌页、换分店、商城一个品牌一张卡、收藏品牌、评价合计、营业报表的品牌筛选（第三批下）；停用整个总部品牌、把分店退回成门店自己的品牌（以后看需要）。
+
+测试：`TestChainBrands`（升品牌、预览、并号和改号、旧单 `checked`、开新店是分店、LS-S3 三家分店的单号、任何分店查会员和全品牌的单、新会员号、总部会员页筛选、第二个品牌、改代码、门店不能占代码只能改营业时间和暂停、主品牌分店不能停用、集运门店不能开，每张单 `checked` 且金额 80.00）、`TestHQRoutes`（接口、区域经理不能、工作台登录不能、平台只能看），e2e `e2e/chain_brands.cjs`。

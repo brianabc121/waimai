@@ -12,6 +12,7 @@ import { t } from '../../i18n'
 import { currentHQ, enterStore, hqCan, logout, session, setAdminView } from '../../session'
 import '../../hqStaff'
 import '../../hqItems'
+import '../../hqBrands'
 import { useShell } from '../../shell'
 import { mark, markColor, type HQStore } from '../../hq'
 
@@ -93,6 +94,11 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <router-link to="/hq/plans" data-testid="hq-nav-plans">{{ t('ls.nav.plans') }}</router-link>
           <router-link to="/hq/templates" data-testid="hq-nav-templates">{{ t('ls.nav.templates') }}</router-link>
           <router-link to="/hq/publishes" data-testid="hq-nav-publishes">{{ t('ls.nav.publishes') }}</router-link>
+        </template>
+        <template v-if="hqCan('hq.brands')">
+          <div class="hq-nav-h">{{ t('ls.nav.brands_h') }}</div>
+          <router-link to="/hq/brands" data-testid="hq-nav-brands">{{ t('ls.nav.brands') }}</router-link>
+          <router-link to="/hq/members" data-testid="hq-nav-members">{{ t('ls.nav.members') }}</router-link>
         </template>
         <div class="hq-nav-h">{{ t('ls.nav.staff') }}</div>
         <router-link v-if="hqCan('hq.staff')" to="/hq/people" data-testid="hq-nav-people">{{ t('ls.nav.people') }}</router-link>

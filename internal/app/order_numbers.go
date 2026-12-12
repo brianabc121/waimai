@@ -83,19 +83,32 @@ func nextOrderNo(ctx context.Context, tx pgx.Tx, b *Branch, brand *Brand, typ st
 // and the member number, and -2, -3 for the member's next orders that
 // business day (docs/MULTI_BRAND_DESIGN.md §6). The main brand's code is the
 // store code.
+//
+// An outlet of a head office brand numbers with the brand's code, and the
+// member's orders count over every outlet: the second that business day
+// (the ordering store's) is -2 whichever outlet took the first (LS5,
+// docs/CHAIN_DESIGN.md §9.1). The count is kept under the store of the
+// brand's first outlet, where its members are.
 func staffOrderNo(ctx context.Context, tx pgx.Tx, b *Branch, brand *Brand, memberNo int) (orderNo, error) {
-	code, kind := brand.Code, "staff:"
-	if brand.IsMain {
+	code, kind, at := brand.Code, "staff:", b.ID
+	switch {
+	case brand.isOutlet():
+		kind = fmt.Sprintf("staff:c%d:", *brand.ChainBrandID)
+		if err := tx.QueryRow(ctx, `SELECT mb.branch_id FROM chain_brands c JOIN brands mb ON mb.id = c.member_brand_id
+			WHERE c.id=$1`, *brand.ChainBrandID).Scan(&at); err != nil {
+			return orderNo{}, err
+		}
+	case brand.IsMain:
 		var err error
 		if code, err = ensureStoreCode(ctx, tx, b); err != nil {
 			return orderNo{}, err
 		}
-	} else {
+	default:
 		kind = fmt.Sprintf("staff:%d:", brand.ID)
 	}
 	biz := b.businessDay(time.Now()).Format("2006-01-02")
 	no := fmt.Sprintf("%06d", memberNo)
-	n, err := counter(ctx, tx, b.ID, kind+no, biz)
+	n, err := counter(ctx, tx, at, kind+no, biz)
 	if err != nil {
 		return orderNo{}, err
 	}
@@ -147,7 +160,9 @@ func ensureStoreCode(ctx context.Context, tx pgx.Tx, b *Branch) (string, error) 
 	}
 	for _, c := range []string{base, fmt.Sprintf("%s%d", base, b.ID)} {
 		tag, err := tx.Exec(ctx, `UPDATE branches SET store_code=$2 WHERE id=$1 AND NOT EXISTS
-			(SELECT 1 FROM branches o WHERE o.store_code=$2 AND o.id<>$1)`, b.ID, c)
+			(SELECT 1 FROM branches o WHERE o.store_code=$2 AND o.id<>$1)
+			AND NOT EXISTS (SELECT 1 FROM brands br WHERE br.code=$2 AND br.branch_id<>$1)
+			AND NOT EXISTS (SELECT 1 FROM chain_brands cb WHERE cb.code=$2)`, b.ID, c)
 		if err != nil {
 			return "", err
 		}

@@ -160,7 +160,7 @@ func (a *App) cityDataOf(ctx context.Context, plazaID int64, stores int, from, t
 	d.PeakFrom, d.PeakShare = peakHours(hours)
 
 	// the stores most ordered from, as the brand the customer saw
-	rows, err = a.DB.Query(ctx, `SELECT coalesce((SELECT CASE WHEN br.is_main THEN b.name ELSE br.name END FROM brands br WHERE br.id = o.brand_id), b.name)
+	rows, err = a.DB.Query(ctx, `SELECT coalesce((SELECT CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END FROM brands br WHERE br.id = o.brand_id), b.name)
 		FROM `+cityOrders+` GROUP BY b.id, b.name, o.brand_id ORDER BY count(*) DESC, b.id, o.brand_id LIMIT `+strconv.Itoa(cityDataTop),
 		plazaID, from, to)
 	if err != nil {
@@ -172,7 +172,7 @@ func (a *App) cityDataOf(ctx context.Context, plazaID int64, stores int, from, t
 
 	// the products sold most: portions, the ones taken back and the free ones (gifts, cutlery) aside
 	rows, err = a.DB.Query(ctx, `SELECT (array_agg(oi.name ORDER BY o.created_at DESC))[1],
-			coalesce((SELECT CASE WHEN br.is_main THEN b.name ELSE br.name END FROM brands br WHERE br.id = o.brand_id), b.name)
+			coalesce((SELECT CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name ELSE br.name END FROM brands br WHERE br.id = o.brand_id), b.name)
 		FROM `+cityOrdersFrom+` JOIN order_items oi ON oi.order_id = o.id AND oi.prep_status <> 'cancelled' AND oi.unit_price > 0
 		`+cityOrdersWhere+`
 		GROUP BY b.id, b.name, o.brand_id, oi.item_id ORDER BY sum(oi.qty) DESC, b.id, oi.item_id LIMIT `+strconv.Itoa(cityDataTop),

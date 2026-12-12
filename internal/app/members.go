@@ -179,6 +179,10 @@ func (a *App) NewMember(ctx context.Context, branchID, brandID, staffID int64) (
 		if err != nil {
 			return err
 		}
+		// a head office brand's outlets number in one list
+		if err := lockMemberList(ctx, tx, brandID); err != nil {
+			return err
+		}
 		if err := recycleMembers(ctx, tx, branchID); err != nil {
 			return err
 		}
@@ -255,23 +259,29 @@ func (a *App) GetMember(ctx context.Context, branchID, brandID int64, no int) (*
 
 func memberStats(ctx context.Context, q Querier, branchID int64, m *Member) (*MemberStats, error) {
 	st := &MemberStats{Favorites: []string{}}
-	// Orders of the member's own brand only: brands do not share members.
-	const mine = `o.branch_id=$1 AND o.brand_id=(SELECT brand_id FROM store_members WHERE id=$2)
+	// Orders of the member's own brand only: brands do not share members. A
+	// head office brand's member's are those at every outlet of it (§9.1).
+	outlets, err := memberOutlets(ctx, q, m.BrandID)
+	if err != nil {
+		return nil, err
+	}
+	const mine = `o.brand_id = ANY($1)
 		AND (o.member_id=$2 OR ($3 <> '' AND o.customer_phone=$3))
 		AND o.acceptance_status NOT IN ('rejected','cancelled')`
-	err := q.QueryRow(ctx, `SELECT
+	err = q.QueryRow(ctx, `SELECT
 			count(*) FILTER (WHERE o.created_at >= date_trunc('week', now() AT TIME ZONE b.timezone) AT TIME ZONE b.timezone),
 			count(*) FILTER (WHERE o.created_at >= date_trunc('month', now() AT TIME ZONE b.timezone) AT TIME ZONE b.timezone),
 			count(*) FILTER (WHERE o.created_at >= now() - interval '3 months'),
-			count(*), COALESCE(sum(o.total), 0), max(o.created_at)
-		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+mine, branchID, m.ID, m.Phone).
+			count(*), COALESCE(sum(o.total) FILTER (WHERE o.currency = (SELECT currency FROM branches WHERE id = $4)), 0),
+			max(o.created_at)
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+mine, outlets, m.ID, m.Phone, branchID).
 		Scan(&st.Week, &st.Month, &st.Quarter, &st.Orders, &st.Spent, &st.LastAt)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT i.name FROM order_items i JOIN orders o ON o.id = i.order_id
 		WHERE `+mine+` AND i.void_reason = '' GROUP BY i.name ORDER BY sum(i.qty) DESC, max(o.created_at) DESC LIMIT 3`,
-		branchID, m.ID, m.Phone)
+		outlets, m.ID, m.Phone)
 	if err != nil {
 		return nil, err
 	}
@@ -313,6 +323,9 @@ func upsertMember(ctx context.Context, tx pgx.Tx, branchID, brandID, staffID int
 	}
 	brandID, err := memberBrand(ctx, tx, branchID, brandID)
 	if err != nil {
+		return nil, err
+	}
+	if err := lockMemberList(ctx, tx, brandID); err != nil {
 		return nil, err
 	}
 	if err := recycleMembers(ctx, tx, branchID); err != nil {
@@ -715,11 +728,23 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	return &StaffOrder{Order: o, Member: m, AccessToken: token}, nil
 }
 
+// lockMemberList holds the brand's member numbers while one is taken: a
+// head office brand's outlets are several stores numbering in one list.
+func lockMemberList(ctx context.Context, tx pgx.Tx, memberBrandID int64) error {
+	_, err := tx.Exec(ctx, `SELECT id FROM brands WHERE id=$1 FOR UPDATE`, memberBrandID)
+	return err
+}
+
 // memberBrand is the brand members are looked up and numbered in: brandID
-// when it is one of the store's brands, the main brand for 0.
+// when it is one of the store's brands, the main brand for 0; for an outlet
+// of a head office brand, the outlet the brand's members are kept under
+// (one list for every outlet, docs/CHAIN_DESIGN.md §9.1). Given that
+// outlet itself, when the store has an outlet of the brand, it stays.
 func memberBrand(ctx context.Context, q Querier, branchID, brandID int64) (int64, error) {
 	var id int64
-	err := q.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND (id=$2 OR $2 = 0 AND is_main)`,
+	err := q.QueryRow(ctx, `SELECT COALESCE(c.member_brand_id, br.id) FROM brands br
+		LEFT JOIN chain_brands c ON c.id = br.chain_brand_id
+		WHERE br.branch_id=$1 AND (br.id=$2 OR $2 = 0 AND br.is_main OR c.member_brand_id = $2)`,
 		branchID, brandID).Scan(&id)
 	if isNoRows(err) {
 		return 0, Err(http.StatusUnprocessableEntity, "BRAND_UNKNOWN", "no such brand in this store")

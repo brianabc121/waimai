@@ -217,8 +217,8 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 			LEFT JOIN orders po ON po.id = g.pin_id
 			JOIN branches b ON b.id = g.branch_id JOIN merchants mc ON mc.id = b.merchant_id
 			LEFT JOIN LATERAL (SELECT sm.member_no FROM store_members sm
-				WHERE sm.branch_id = g.branch_id AND (sm.status = 'active' OR sm.expires_at > now())
-					AND (sm.id = lo.member_id OR (lo.customer_phone <> '' AND sm.phone = lo.customer_phone))
+				WHERE (sm.status = 'active' OR sm.expires_at > now())
+					AND (sm.id = lo.member_id OR (sm.branch_id = g.branch_id AND lo.customer_phone <> '' AND sm.phone = lo.customer_phone))
 				ORDER BY (sm.id = lo.member_id) DESC NULLS LAST LIMIT 1) mb ON true
 		ORDER BY `+order+` LIMIT `+args.add(limit)+` OFFSET `+args.add(offset), args...)
 	if err != nil {

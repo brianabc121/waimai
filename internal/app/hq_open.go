@@ -62,6 +62,35 @@ type HQOpened struct {
 	Templates int    `json:"templates"`
 	Tables    int    `json:"tables"`
 	People    int    `json:"people"`
+	// Brand: the head office brand the new store is an outlet of, as the
+	// store copied from is ("" none).
+	Brand string `json:"brand"`
+}
+
+// outletLikeFrom makes the new store's main brand an outlet of the head
+// office brand the store copied from is itself (its main brand): named
+// 品牌名（门店名）, selling as the store does.
+func outletLikeFrom(ctx context.Context, tx pgx.Tx, from, to int64, storeName string) (string, error) {
+	var chainID int64
+	var name, code, color, logo, cover, intro, status string
+	err := tx.QueryRow(ctx, `SELECT c.id, c.name, c.code, c.color, c.logo_url, c.cover_url, c.intro, c.status
+		FROM brands br JOIN chain_brands c ON c.id = br.chain_brand_id WHERE br.branch_id=$1 AND br.is_main`, from).
+		Scan(&chainID, &name, &code, &color, &logo, &cover, &intro, &status)
+	if isNoRows(err) || err == nil && status != "active" {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	outlet := []rune(name + "（" + storeName + "）")
+	if len(outlet) > 40 {
+		outlet = outlet[:40]
+	}
+	if _, err := tx.Exec(ctx, `UPDATE brands SET chain_brand_id=$2, code=$3, name=$4, name_en='', color=$5, logo_url=$6,
+			cover_url=$7, intro=$8
+		WHERE branch_id=$1 AND is_main`, to, chainID, code, string(outlet), color, logo, cover, intro); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 var (
@@ -318,6 +347,13 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 		// the head office's goods for this store, at its groups' prices (§7.2)
 		if out.HQItems, err = a.hqToNewStore(ctx, tx, s.MerchantID, bid, s.UserID); err != nil {
 			return err
+		}
+		// the store copied from is an outlet of a head office brand: so is
+		// the new one (§8.1, §24.11)
+		if !has("parcel") {
+			if out.Brand, err = outletLikeFrom(ctx, tx, in.From, bid, in.Name); err != nil {
+				return err
+			}
 		}
 		people := in.People
 		if in.Manager != nil {

@@ -34,6 +34,8 @@ interface Address { id: number; line: string; place_name?: string; unit: string;
 interface MemberOrder {
   id: number; public_no: string; created_at: string; channel: string; order_source: string; service_type: string
   acceptance_status: string; fulfillment_status: string; total: number; currency: string; items: string; address_line: string; linked: boolean
+  // the store it was at: a head office brand's member orders at its every outlet (docs/CHAIN_DESIGN.md §9.1)
+  branch_id?: number; store_name?: string
 }
 interface Branch { id: number; name: string; merchant_id: number; merchant_name: string }
 
@@ -309,6 +311,7 @@ async function save() {
                 <b class="mono">{{ o.public_no }}</b><span class="muted">{{ when(o.created_at) }}</span>
                 <span class="tag">{{ t(o.service_type) }}</span><span class="tag info">{{ orderTag(o) }}</span>
                 <span v-if="!o.linked" class="tag">{{ t('sm.d.by_phone') }}</span>
+                <span v-if="o.branch_id && o.branch_id !== session.branchId && !admin" class="tag gold" data-testid="member-order-store">{{ o.store_name }}</span>
                 <span class="grow"></span>
                 <span :class="{ muted: o.acceptance_status === 'rejected' || o.acceptance_status === 'cancelled' }">{{ orderState(o) }}</span>
                 <b>{{ money(o.total, o.currency) }}</b>

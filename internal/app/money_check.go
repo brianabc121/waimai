@@ -83,13 +83,17 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	// D15 a staff order and its member are of one brand, and its number ends
 	// with the member's number (docs/MULTI_BRAND_DESIGN.md §11.2). Orders
 	// numbered before store codes (docs/ORDER_TYPES_DESIGN.md) keep their old
-	// numbers and are only held to the brand.
+	// numbers and are only held to the brand. LS5: at an outlet of a head
+	// office brand the member is the brand's (kept under its first outlet),
+	// and a member who joined the brand's list with a new number, or was
+	// merged into another, still has the orders numbered with the old one
+	// (store_members.former_nos, docs/CHAIN_DESIGN.md §24.11).
 	if o.otype == TypeStaff {
 		var sameBrand, numbered bool
-		err := a.DB.QueryRow(ctx, `SELECT m.brand_id = o.brand_id,
-			o.public_no !~ '^[A-Z0-9]{2,8}[0-9]{6}' OR o.public_no ~ ('^[A-Z0-9]{2,8}'
-				|| CASE WHEN m.member_no < 1000000 THEN lpad(m.member_no::text, 6, '0') ELSE m.member_no::text END
-				|| '(-[0-9]+)?$')
+		err := a.DB.QueryRow(ctx, `SELECT m.brand_id = `+memberBrandSQL("o.brand_id")+`,
+			o.public_no !~ '^[A-Z0-9]{2,8}[0-9]{6}' OR EXISTS (SELECT 1 FROM unnest(m.member_no || m.former_nos) n
+				WHERE o.public_no ~ ('^[A-Z0-9]{2,8}' || CASE WHEN n < 1000000 THEN lpad(n::text, 6, '0') ELSE n::text END
+					|| '(-[0-9]+)?$'))
 			FROM orders o JOIN store_members m ON m.id = o.member_id WHERE o.id = $1`, orderID).Scan(&sameBrand, &numbered)
 		switch {
 		case isNoRows(err): // no member on it

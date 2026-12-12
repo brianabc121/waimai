@@ -17,6 +17,7 @@ import (
 // The head office of a chain (docs/CHAIN_DESIGN.md §5, §18.2): /hq/:mid/…,
 // for the merchant's head office people; the platform looks, read only.
 func (s *Server) hqRoutes(auth *gin.RouterGroup) {
+	s.hqBrandRoutes(auth)
 	auth.GET("/hq/:mid/overview", s.withHQ("", s.hqOverview))
 	auth.GET("/hq/:mid/stores", s.withHQ("", s.hqStores))
 	auth.POST("/hq/:mid/stores", s.withHQ(app.PermHQOpen, s.hqOpenStore))

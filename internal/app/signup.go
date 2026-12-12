@@ -556,7 +556,7 @@ func freeStoreCode(ctx context.Context, q Querier, name string, storeNo int) (st
 	for _, c := range cands {
 		var taken bool
 		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands WHERE code=$1)
-			OR EXISTS (SELECT 1 FROM branches WHERE store_code=$1)`, c).Scan(&taken); err != nil {
+			OR EXISTS (SELECT 1 FROM branches WHERE store_code=$1) OR EXISTS (SELECT 1 FROM chain_brands WHERE code=$1)`, c).Scan(&taken); err != nil {
 			return "", err
 		}
 		if !taken {
