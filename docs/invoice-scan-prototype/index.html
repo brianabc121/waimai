@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>供应商票据拍照识别效果图 v0.2</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="../checklist-prototype/checklist.css" />
+<link rel="stylesheet" href="../inventory-prototype/inventory.css" />
+<link rel="stylesheet" href="../inventory-form-prototype/form.css" />
+<link rel="stylesheet" href="scan.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 供应商票据拍照识别 · 效果图原型 v0.2（只做手机）。?s=1..6 每一张图（docs/INVOICE_SCAN_DESIGN.md）。
+// 图 01 是真实截图；其余店名、人名、数量、价钱都是示意数据。示意的门店：马卡蒂小馆（菲律宾，比索 ₱）。
+// 员工：后厨 阿明；店主 owner1。今天 12-14 周一。供应商：鸿发干货（现结）、马尼拉乳业（月结）。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  cam: (s = 14) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 2),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2),
+  eye: (s = 13) => sv('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>', s, 2),
+  search: (s = 14) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>', s, 2),
+  pic: (s = 14) => sv('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/>', s, 1.9),
+  pen: (s = 16) => sv('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', s, 2),
+}
+const sb = (cls = 'wht', t = '10:30') => `<div class="sb ${cls}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, st2 = '') => `<div class="phone" style="${st2}">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const cbx = (on) => `<span class="cbx ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span>`
+const ic = (e, s = 26) => `<span class="k-ic" style="width:${s}px;height:${s}px;font-size:${Math.round(s * .58)}px">${e}</span>`
+const fl = (lab, val, o = {}) => `<div class="f-fl"><label>${lab}</label><div class="f-in ${o.c || ''}">${val}${o.u ? `<span class="sp"></span><small>${o.u}</small>` : ''}</div></div>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const rtop = (t, right = '') => `<div class="rtop"><div class="row"><span>${I.back}</span><b>${t}</b><span class="sp"></span>${right}</div></div>`
+
+// ---------- 票据（示意） ----------
+// 一行：[数量, 单位, 品名, 单价, 金额]
+const paper = (o) => `<div class="n-paper" style="${o.st || ''}">
+  <div class="h"><b>${o.co}</b><small>${o.addr}</small></div>
+  <div class="no"><span class="kd">${o.kind}</span><span>No. <span class="v">${o.no}</span></span></div>
+  <div class="meta"><span>Sold to: 马卡蒂小馆 Makati</span><span>${o.terms ? o.terms + ' · ' : ''}Date: ${o.date}</span></div>
+  <div class="n-pr th"><span>QTY</span><span>UNIT</span><span>DESCRIPTION</span><span>PRICE</span><span>AMOUNT</span></div>
+  ${o.rows.map(r => `<div class="n-pr"><span>${r[0]}</span><span class="cjk">${r[1]}</span><span class="cjk">${r[2]}</span><span>${r[3]}</span><span>${r[4]}</span></div>`).join('')}
+  <div class="n-pf">${o.foot.map(f => `<div class="${f[2] || ''}"><span>${f[0]}</span><b>${f[1]}</b></div>`).join('')}</div>
+  ${o.extra || ''}</div>`
+const ink = (t, st2 = '') => `<span class="n-ink" style="${st2}">${t}</span>`
+// 鸿发干货 HF-88213：第 5 行金额印的是 285.00，识别读成了 258.00
+const HF = {
+  co: '鸿发干货 HUNG FAT TRADING', addr: '588 Ongpin St., Binondo, Manila · Tel 0917-555-0182', kind: 'DELIVERY RECEIPT', no: 'HF-88213', date: '12/14/2026', terms: 'COD',
+  rows: [
+    ['2', '袋', '生珍珠 Tapioca Pearl 1kg', '120.00', '240.00'],
+    ['12', 'pc', 'Fresh Milk 1L', '92.00', '1,104.00'],
+    ['1', '包', '黑糖 1kg', '115.00', '115.00'],
+    ['2', 'CS', '椰果 Nata de Coco', '200.00', '400.00'],
+    ['3', '袋', '芋圆粉 Taro Powder', '95.00', '285.00'],
+    ['1', 'pk', '吸管 Straw', '', ink('FOC', 'font-size:13px')],
+  ],
+  foot: [['SUB-TOTAL', '2,144.00'], ['Delivery charge', '50.00'], ['TOTAL', '2,194.00', 't']],
+  extra: `<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:12px;font-size:10.5px">
+    <span>Received the above in good order:<br>${ink('阿明 12/14', 'font-size:15px')}</span><span style="text-align:right">Checked by: ________<br>Thank you!</span></div>`,
+}
+// 鸿发干货 HF-88240：运费 + 整单优惠（样例 KC-S22）
+const HF2 = {
+  ...HF, no: 'HF-88240', date: '12/10/2026',
+  rows: [['2', '袋', '生珍珠 Tapioca Pearl 1kg', '120.00', '240.00'], ['1', '袋', '黑糖 1kg', '115.00', '115.00'], ['2', 'CS', '椰果 Nata de Coco', '200.00', '400.00']],
+  foot: [['SUB-TOTAL', '755.00'], ['Delivery charge', '50.00'], ['Less: Discount', '(20.00)'], ['TOTAL', '785.00', 't']],
+}
+// 缩小的票据（照片缩略图）
+const mini = (note, w, h, s, pg = '', on = false, rot = -2) => `<div class="n-mini ${on ? 'on' : ''}" style="width:${w}px;height:${h}px">${paper({ ...note, st: `transform:translate(-50%,-50%) scale(${s}) rotate(${rot}deg)` })}${pg ? `<span class="pg">${pg}</span>` : ''}</div>`
+// 照片上那一行的截图；mk = 第几格圈出来（0 起）
+const crop = (r, mk = -1, lg = false) => `<div class="n-crop ${lg ? 'lg' : ''}">${r.slice(0, 5).map((c, i) => `<span class="${i === 1 || i === 2 ? 'cjk' : ''}">${i === mk ? `<mark>${c}</mark>` : c}</span>`).join('')}</div>`
+const okc = `<span class="okc">${I.check(12)}</span>`
+const line = (n, raw, tag = '') => `<div class="n-line">${okc}<b>${n}</b>${tag}<small>票据上：${raw}</small></div>`
+const look = (kind, body) => `<div class="n-look"><div class="hd">${I.eye(13)} 要看 · ${kind}</div>${body}</div>`
+const acts = (...a) => `<div class="n-acts">${a.map((x, i) => `<span class="${i === 0 ? 'pri' : ''}">${x}</span>`).join('')}</div>`
+const headBox = (note, sub, pages = 2) => `<div class="n-head">${mini(note, 34, 42, .085, '1', true)}${pages > 1 ? mini(note, 34, 42, .085, '2', false, 3) : ''}<div class="tx"><b>${note.co.split(' ')[0]} <span class="n-ok">${I.check(13)}</span></b><small>${sub}</small></div></div>`
+const S = {}
+
+// ===================== 01 现在的最小版（真截图） =====================
+S[1] = () => {
+  const pin = (n, x, y) => `<span class="g-pin" style="left:${x - 13}px;top:${y - 13}px">${n}</span>`
+  const notes = [
+    '<b>藏着、默认关</b>：开关在平台后台“库存起步模板”页，默认关，店里看不到。打开后只有“没有订货单的收货”有，<b>一次只读一张照片</b>。',
+    '<b>只认完全同名</b>：生珍珠一模一样才对上；“Fresh Milk 1L”“黑糖 1kg”对不上鲜奶、黑糖，显示“请选库存品”，要在全部库存品里翻。',
+    '<b>单位空着</b>：票据写 pc、包，库存品叫盒、袋，单位就空着，单价写成“单价 / —”。',
+    '<b>运费 ₱50 没读</b>，“进货杂费”空着；合计只算对上的一行（₱240），不帮你对票据合计。',
+    '<b>单号没存</b>：同一张送货单拍两次能入两次库、欠供应商记两次。',
+  ]
+  const A = `<div class="n-shot"><div class="lab">手机 · 收货（没有订货单）· 上半</div><div style="position:relative"><img src="now-phone-a.png" alt="" />${pin(1, 168, 223)}${pin(2, 262, 618)}${pin(5, 112, 535)}</div></div>`
+  const B = `<div class="n-shot"><div class="lab">手机 · 同一页往下</div><div style="position:relative"><img src="now-phone-b.png" alt="" />${pin(2, 338, 34)}${pin(2, 318, 338)}${pin(3, 322, 146)}${pin(4, 210, 712)}${pin(4, 262, 778)}</div></div>`
+  const C = `<div class="g-notes" style="grid-template-columns:1fr;align-content:start">${notes.map((t2, i) => `<div class="g-note"><i>${i + 1}</i><span>${t2}</span></div>`).join('')}
+    <div class="kp" style="margin-top:6px">${I.info(14)}<span>账是平的，不是现有算法算错。差在认完以后：对库存品、单位、运费、合计、重复，以及藏着。</span></div></div>`
+  return board('01 · 现在的“拍送货单，自动填”：认出 3 行，2 行对不上、运费漏掉', '2026-12-13 在演示库上打开平台开关（测试用的假识别器），在手机上收货，拍一张鸿发干货送货单：生珍珠 2 袋 ₱240、Fresh Milk 1L 12 瓶 ₱1,104、黑糖 1kg 1 包 ₱115、运费 ₱50、合计 ₱1,509。真实截图。',
+    `<div class="n-shots" style="width:1300px;grid-template-columns:372px 372px minmax(0,1fr)">${A}${B}${C}</div>`)
+}
+
+// ===================== 02 第一步：拍 =====================
+S[2] = () => {
+  const p1 = phone(`${sb()}${rtop('收货')}
+    <div class="wpb" style="gap:12px">
+      <div class="n-bigbtn"><span class="ic">${I.cam(30)}</span><b>拍票据</b><small>送货单、发票、收据都行，拍完自动填好</small></div>
+      <div class="k-hint" style="text-align:center;margin-top:-4px">今天这家店还能拍 28 张</div>
+      <div class="n-or">或者自己填</div>
+      <div class="n-fade">
+        ${fl('供应商', '选供应商 <span class="sp"></span>' + I.chev)}
+        <div class="f-line"><div class="t">${ic('📦')}选库存品<span class="sp"></span>${I.chev}</div><div class="f-g2" style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${fl('数量', '')}${fl('单价 ₱', '')}</div></div>
+        <span class="wbtn sm" style="justify-self:start">＋ 加一行</span>
+        ${fl('进货杂费（运费等）', '')}
+      </div>
+    </div>
+    <div class="rfoot"><span class="wbtn">取消</span><span class="wbtn pri" style="opacity:.45">确认入库</span></div>`)
+  const p2 = phone(`${sb('wht', '10:30')}
+    <div class="n-cam"><div class="vf">${paper(HF)}
+      <span class="cr a"></span><span class="cr b"></span><span class="cr c"></span><span class="cr d"></span>
+      <div class="tip">${I.info(15)}<span>整张票据放进框里，亮一点。两页的、长收据点“再拍一页”。</span></div></div>
+      <div class="cbar">
+        <div class="thumbs">${mini(HF, 46, 58, .12, '1', true)}<div class="addp">＋</div><span style="color:#a8a29e;font-size:12px;line-height:1.4">再拍一页<br>一张票据最多 3 页</span></div>
+        <div class="shut"><span>${I.pic(16)} 从相册选</span><i></i><span class="go">好了 · 1 页</span></div>
+      </div></div>`)
+  const p3 = phone(`${sb()}${rtop('拍票据')}
+    <div class="wpb" style="gap:12px">
+      <div class="n-wait">
+        <div class="n-strip" style="justify-content:center">${mini(HF, 120, 150, .3, '1', true)}</div>
+        <b>正在认…</b>
+        <div class="n-prog"><i style="width:58%"></i></div>
+        <small>一般 10–20 秒</small>
+      </div>
+      <div class="f-tip" style="margin:0">${I.info(14)}<span>送货的人还在？趁这会儿<b>先点一下数</b>：票据说 12 盒鲜奶，数数是不是 12 盒。</span></div>
+      <div class="wsec" style="margin:4px 0 -2px">走开也没事，回到收货页顶上是这样：</div>
+      <div class="wcard" style="border-color:#f3c98f;box-shadow:0 0 0 2px #fff3df">${mini(HF, 40, 50, .1)}<div style="flex:1;min-width:0"><div class="t" style="font-size:14px">鸿发干货的票据认好了</div><div class="m">6 行 · 3 行要看 · 10:31 拍的</div></div><span class="wbtn sm pri">接着看</span></div>
+      <div class="k-hint" style="padding:0 2px">不是票据、太糊，马上说“看不清，请重拍”；连不上或今天的次数用完了，说“请手填”，照片留在单子上照着看。</div>
+    </div>`)
+  return board('02 · 第一步 拍：收货页一个大按钮，拍完等十几秒', '左：收货页最上面就是“拍票据”，下面照旧能自己填。中：用手机相机拍，两页的点“再拍一页”（最多 3 页），也能从相册选 WhatsApp、微信发来的照片。右：传上去在服务器读，一般 10–20 秒；走开也没事，回到收货页接着看。',
+    `<div class="frames">${col(p1, '<b>收货页</b>：拍票据是第一个按钮')}${col(p2, '<b>拍</b>：可以再拍一页、从相册选')}${col(p3, '<b>等</b>：十几秒，先去点数')}</div>`)
+}
+
+// ===================== 03 第二步：看 =====================
+S[3] = () => {
+  const N = HF.rows
+  const p1 = phone(`${sb()}${rtop('收货 · 拍的票据', '<span class="k-hint">HF-88213</span>')}
+    <div class="wpb" style="gap:8px">
+      ${headBox(HF, '单号 HF-88213 · 12-14 · 现结')}
+      <div class="n-sum y">${I.eye(15)} 6 行 · 3 行要看<span class="sp"></span><span style="font-weight:600;font-size:12px">点一下“对”或改</span></div>
+      ${look('是哪样？', `${crop(N[1], 2)}<div class="t">${ic('🥛', 24)}鲜奶 · 12 盒 · ₱1,104.00<span class="sp"></span><span class="n-tag ai">模型挑的</span></div>
+        <div class="why">这家第一次这样写。是鲜奶，1 pc = 1 盒？</div>${acts('是鲜奶', '换一个')}`)}
+      ${look('单位', `<div class="t">${ic('🟤', 24)}黑糖 · 1 包 · ₱115.00</div>
+        <div class="why">票据写“包”，库存品是“袋”。1 包 = 1 袋？</div>${acts('对', '不对')}`)}
+      ${look('数字', `${crop(N[4], 4)}<div class="t">${ic('🟣', 24)}芋圆粉 · 3 袋 · @95.00 · ₱258.00</div>
+        <div class="why">3 × 95.00 = 285.00，认出的小计是 258.00</div>${acts('改成 285.00', '自己改')}`)}
+      <div class="n-fold"><b>${I.check(14)}</b><span><b style="color:#1f2328">没问题的 3 行</b> · 生珍珠、椰果、吸管</span><span class="sp"></span>${I.chev}</div>
+    </div>
+    <div class="rfoot"><span class="wbtn" style="flex:1">取消</span><span class="wbtn pri" style="flex:2;opacity:.45">还有 3 行要看</span></div>`)
+  const p2 = phone(`${sb()}${rtop('收货 · 拍的票据', '<span class="k-hint">HF-88213</span>')}
+    <div class="wpb" style="gap:7px">
+      ${headBox(HF, '单号 HF-88213 · 12-14 · 现结')}
+      <div class="n-sum g">${I.check(15)} 6 行都看过了</div>
+      ${line('⚫ 生珍珠 · 2 袋 · ₱240.00', '生珍珠 Tapioca Pearl 1kg · 2 袋', '<span class="n-tag mem">记住的</span>')}
+      ${line('🥛 鲜奶 · 12 盒 · ₱1,104.00', 'Fresh Milk 1L · 12 pc', '<span class="n-tag mem">你刚点的</span>')}
+      ${line('🟤 黑糖 · 1 袋 · ₱115.00', '黑糖 1kg · 1 包', '<span class="n-tag mem">1 包 = 1 袋</span>')}
+      ${line('🥥 椰果 · 2 箱 · ₱400.00', '椰果 Nata de Coco · 2 CS', '<span class="n-tag up">贵 11%</span>')}
+      ${line('🟣 芋圆粉 · 3 袋 · ₱285.00', '芋圆粉 Taro Powder · 3 袋 · 改成 285.00', '<span class="n-tag mem">改了</span>')}
+      ${line('🥤 吸管 · 1 包 · 送的', '吸管 Straw · 1 pk · FOC', '<span class="n-tag gift">送的</span>')}
+      <div class="n-tot good"><h5>${I.check(14)} 合计和票据一样</h5>
+        <div class="r"><span>6 行</span><b>₱2,144.00</b></div><div class="r"><span>运费 → 进货杂费</span><b>₱50.00</b></div>
+        <div class="r s2"><span>= 票据合计</span><b>₱2,194.00</b></div></div>
+    </div>
+    <div class="rfoot"><span class="wbtn" style="flex:1">取消</span><span class="wbtn pri" style="flex:2">确认入库 · 6 样</span></div>`)
+  const R = [
+    ['是哪样？', '这家第一次这样写，库存品是模型从本店库存品里挑的', '是 / 换一个'],
+    ['选库存品', '模型也挑不出来', '选 / 搜 / 这行不入库'],
+    ['单位', '票据的单位第一次见（1 包 = 1 袋？1 CS = 几罐？）', '对 / 改数'],
+    ['数字', '数量 × 单价 和小计对不上、有数没认出来、划掉改过、比平常多 5 倍', '照照片改 / 是对的'],
+    ['没写价钱', '送货单只有数量，单价先填这家上次的价', '对 / 改价'],
+  ]
+  const leg = `<div class="ocard" style="width:440px;display:grid;gap:10px;font-size:13.5px;line-height:1.55">
+    <h3 style="font-size:16px">什么时候标“要看”（全是程序查的）</h3>
+    <table class="ot" style="font-size:12.5px"><tr><th style="width:74px">要看</th><th>什么情况</th><th style="width:92px">点什么</th></tr>
+      ${R.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
+    <div class="kp">${I.info(14)}<span>其余的折起来<b>不用看</b>。比上次贵只挂个标签“贵 11%”，不用点，入库后照现有规则告诉店主。</span></div>
+    <div class="kp" style="background:#eef4fb;border-color:#cfe0f3;color:#24507a">${I.info(14)}<span>每处“要看”点一下才能入库；全看完也要店员自己点“确认入库”，<b>不自动入库</b>。确认过的叫法和单位记住，同一家下次直接对上。</span></div></div>`
+  return board('03 · 第二步 看：认好的就填在收货单里，只点标了“要看”的几行', '左：认好了。供应商、单号、每一行都填好了；3 行标了“要看”排在前面，旁边就是照片上那一行，点“是”“对”或者改一下。其余 3 行折起来，不用看。右：都点过了，合计自动和票据对上，点“确认入库”。',
+    `<div class="frames">${col(p1, '<b>认好了</b>：3 行要看排前面')}${col(p2, '<b>点完</b>：合计对上，确认入库')}${leg}</div>`)
+}
+
+// ===================== 04 点开“要看”的那一行 =====================
+S[4] = () => {
+  const N = HF.rows
+  const bg = `<div class="wpb" style="gap:8px;opacity:.5">${headBox(HF, '单号 HF-88213 · 12-14')}<div class="n-sum y">${I.eye(15)} 6 行 · 3 行要看</div></div>`
+  const cand = (on, n, tag, m) => `<div class="n-cand ${on ? 'on' : ''}"><span class="rd"></span><b>${n}</b>${tag}<small>${m}</small></div>`
+  const p1 = phone(`${sb()}${rtop('收货 · 拍的票据')}${bg}
+    <div class="f-mask"><div class="f-sheet" style="gap:9px">
+      <div class="grab"></div>
+      <h4>第 2 行是哪样？</h4>
+      ${crop(N[1], 2)}
+      ${cand(1, '🥛 鲜奶 · 盒', '<span class="n-tag ai">模型挑的</span>', '“Fresh Milk 1L”就是鲜奶，1 盒 = 1,000 ml')}
+      ${cand(0, '🥫 淡奶 · 罐', '', '也是奶，但 1L 不像罐装')}
+      ${cand(0, '🧋 奶精 · 包', '', '')}
+      <div class="f-in" style="font-size:13px;font-weight:500;color:#a8a29e;min-height:38px">${I.search(14)} 搜：名称、拼音首字母、编号</div>
+      <div class="k-hint">都不是？<b style="color:#57534e">这行不入库</b>（押金、不是我们的货）。</div>
+      <div class="n-chk">${I.check(13)} 记住：鸿发干货写“Fresh Milk 1L”就是鲜奶</div>
+      <div class="row" style="gap:10px"><span class="wbtn" style="flex:1">取消</span><span class="wbtn pri" style="flex:2">是鲜奶</span></div>
+    </div></div>`)
+  const p2 = phone(`${sb()}${rtop('收货 · 拍的票据')}${bg}
+    <div class="f-mask"><div class="f-sheet">
+      <div class="grab"></div>
+      <h4>${ic('🥛')}鲜奶 · 票据写“12 pc”</h4>
+      <div class="n-unit">鸿发干货的 1 pc = <span class="f-step"><span>−</span><b>1</b><span>+</span></span> 盒</div>
+      <div class="f-tip" style="margin:0">${I.info(14)}<span>从品名里的“<b>1L</b>”猜的：鲜奶 1 盒 = 1,000 ml。</span></div>
+      <div class="f-sum" style="gap:3px"><div class="r"><span class="l">入库</span><b>12 盒</b></div><div class="r"><span class="l">单价</span><b>₱92.00 / 盒</b><span class="k-hint">上次 ₱90.00</span></div></div>
+      <div class="n-chk">${I.check(13)} 点“对”就记住，下次不问</div>
+      <div class="k-hint">库存品上没有这个包装（比如 1 CTN = 48 罐），点“对”时当场建一个，名字照票据写。</div>
+      <div class="row" style="gap:10px"><span class="wbtn" style="flex:1">取消</span><span class="wbtn pri" style="flex:2">对</span></div>
+    </div></div>`)
+  const p3 = phone(`${sb()}${rtop('收货 · 拍的票据')}${bg}
+    <div class="f-mask"><div class="f-sheet">
+      <div class="grab"></div>
+      <h4>${ic('🟣')}第 5 行 · 芋圆粉</h4>
+      ${crop(N[4], 4, true)}
+      <div style="display:grid;grid-template-columns:.8fr .8fr 1fr 1.15fr;gap:6px">${fl('数量', '3')}${fl('单位', '袋')}${fl('单价 ₱', '95.00')}${fl('小计 ₱', '<b>285.00</b>', { c: 'on' })}</div>
+      <div class="n-chk">${I.check(13)} 3 × 95.00 = 285.00，对上了</div>
+      <div class="k-hint">照片可以点开全屏放大。改了的地方入库时记下来（谁改的、原来认的是多少）。</div>
+      <div class="row" style="gap:10px"><span class="wbtn" style="flex:1">取消</span><span class="wbtn pri" style="flex:2">好了</span></div>
+    </div></div>`)
+  return board('04 · 点开“要看”的那一行：换库存品、单位问一次、照着照片改数', '每个都是从底下弹出来的一小块，照片上那一行就在上面。左：Fresh Milk 1L 是模型从本店库存品里挑的鲜奶，点“是鲜奶”就记住。中：票据写“pc”，从品名“1L”猜好 1 pc = 1 盒，点“对”记住，下次不问。右：芋圆粉小计认错了，照着照片改成 285.00。',
+    `<div class="frames">${col(p1, '<b>是哪样</b>：模型挑的放第一个，点了才算')}${col(p2, '<b>单位</b>：问一次，记住')}${col(p3, '<b>数字</b>：照着照片改')}</div>`)
+}
+
+// ===================== 05 第三步：入库 =====================
+S[5] = () => {
+  const p1 = phone(`${sb()}${rtop('收货 · 拍的票据', '<span class="k-hint">HF-88240</span>')}
+    <div class="wpb" style="gap:7px">
+      ${headBox(HF2, '单号 HF-88240 · 12-10 · 现结', 1)}
+      <div class="n-sum g">${I.check(15)} 3 行都对上了</div>
+      ${line('⚫ 生珍珠 · 2 袋 · ₱240.00', '生珍珠 Tapioca Pearl 1kg · 2 袋', '<span class="n-tag mem">记住的</span>')}
+      ${line('🟤 黑糖 · 1 袋 · ₱115.00', '黑糖 1kg · 1 袋', '<span class="n-tag mem">记住的</span>')}
+      ${line('🥥 椰果 · 2 箱 · ₱400.00', '椰果 Nata de Coco · 2 CS', '<span class="n-tag mem">记住的</span>')}
+      <div class="n-tot good"><h5>${I.check(14)} 合计和票据一样</h5>
+        <div class="r"><span>3 行</span><b>₱755.00</b></div>
+        <div class="r"><span>整单优惠，已按金额摊进各行</span><b>−₱20.00</b></div>
+        <div class="n-al"><span>生珍珠</span><span class="o">240.00</span><b>233.64</b><span>黑糖</span><span class="o">115.00</span><b>111.95</b><span>椰果</span><span class="o">400.00</span><b>389.41</b></div>
+        <div class="r"><span>运费 → 进货杂费</span><b>₱50.00</b></div>
+        <div class="r s2"><span>= 票据合计</span><b>₱785.00</b></div></div>
+      <div class="n-eq">入库 <b>₱735.00</b> + 杂费 <b>₱50.00</b> = 欠鸿发干货 <b>₱785.00</b></div>
+    </div>
+    <div class="rfoot"><span class="wbtn" style="flex:1">取消</span><span class="wbtn pri" style="flex:2">确认入库 · 3 样</span></div>`)
+  const p2 = phone(`${sb()}${rtop('收货 · 拍的票据', '<span class="k-hint">HF-88213</span>')}
+    <div class="wpb" style="gap:7px">
+      ${headBox(HF, '单号 HF-88213 · 12-14 · 现结')}
+      <div class="n-sum g">${I.check(15)} 6 行都看过了</div>
+      ${line('⚫ 生珍珠 · 2 袋 · ₱240.00', '生珍珠 Tapioca Pearl 1kg · 2 袋')}
+      ${line('🥛 鲜奶 · 12 盒 · ₱1,104.00', 'Fresh Milk 1L · 12 pc')}
+      <div class="n-tot bad"><h5>${I.warn(14)} 合计和票据差 ₱50.00</h5>
+        <div class="r"><span>6 行（杂费没填）</span><b>₱2,144.00</b></div><div class="r"><span>票据合计</span><b>₱2,194.00</b></div></div>
+    </div>
+    <div class="n-dlgm"><div class="n-dlg">
+      <h4>${I.warn(18)} 合计和票据差 ₱50.00</h4>
+      <p>各行加杂费 ₱2,144.00，票据合计 ₱2,194.00。可能有一行没认出来，或者票据上有运费、优惠没填。</p>
+      <div class="bt"><span class="wbtn pri">回去看</span><span class="wbtn">就这样入库</span></div>
+    </div></div>
+    <div class="rfoot"><span class="wbtn" style="flex:1">取消</span><span class="wbtn pri" style="flex:2">确认入库 · 6 样</span></div>`)
+  const p3 = phone(`${sb('wht', '15:05')}${rtop('收货 · 拍的票据', '<span class="k-hint">HF-88213</span>')}
+    <div class="wpb" style="gap:8px">
+      <div class="n-dup"><div class="t">${I.warn(17)} 这张票据入过库了</div>
+        <div class="rk"><b>RK-0123 · ₱2,194.00</b><small>鸿发干货 HF-88213 · 今天 10:40 阿明入库 · 6 样</small></div>
+        <div class="row" style="gap:8px"><span class="wbtn sm pri">看那张</span><span class="wbtn sm">不收了</span></div>
+        <div class="k-hint" style="color:#7a4b44">真是另一张（有的供应商单号会重复）？<b>店主、经理</b>可以点“不是同一张，继续”，会记下是谁点的。</div></div>
+      <div style="opacity:.45;display:grid;gap:7px">
+        ${headBox(HF, '单号 HF-88213 · 12-14 · 现结')}
+        ${line('⚫ 生珍珠 · 2 袋 · ₱240.00', '生珍珠 Tapioca Pearl 1kg · 2 袋')}
+        ${line('🥛 鲜奶 · 12 盒 · ₱1,104.00', 'Fresh Milk 1L · 12 pc')}
+        ${line('🟤 黑糖 · 1 袋 · ₱115.00', '黑糖 1kg · 1 包')}
+      </div>
+    </div>
+    <div class="rfoot"><span class="wbtn pri" style="opacity:.45">不能再入库</span></div>`)
+  return board('05 · 第三步 入库：合计自动对，运费和优惠自动处理，同一张不能入两次', '左：票据上有运费和整单优惠。每行照票据印的小计；优惠 −₱20.00 按金额摊进 3 行（店员不用管，点开能看怎么摊的）；运费进“进货杂费”。欠鸿发干货 ₱785.00 正好是票据合计。中：合计对不上时问一次。右：同一家、同一个单号已经入过库，拦下来。',
+    `<div class="frames">${col(p1, '<b>运费和优惠</b>：自动处理，合计一分不差')}${col(p2, '<b>对不上</b>：入库前问一次')}${col(p3, '<b>重复</b>：同一张不能入两次')}</div>`)
+}
+
+// ===================== 06 第二批：有订货单 =====================
+S[6] = () => {
+  const MN = {
+    co: '马尼拉乳业 MANILA DAIRY', addr: 'Pasig City', kind: 'SALES INVOICE', no: 'SI-10251', date: '12/14/2026', terms: '',
+    rows: [['34', 'box', 'Fresh Milk 1L', '92.00', '3,128.00'], ['6', 'box', 'Fructose 2.5kg', '195.00', '1,170.00']],
+    foot: [['TOTAL', '4,734.00', 't']],
+  }
+  const p1 = phone(`${sb()}${rtop('收货 · 拍的票据', '<span class="k-hint">SI-10251</span>')}
+    <div class="wpb" style="gap:9px">
+      ${headBox(MN, '单号 SI-10251 · 12-14 · 月结', 1)}
+      <div class="n-ask"><b>马尼拉乳业有一张订货单没到齐</b>
+        <p>DH-0031 · 今天 10:00 前送 · 鲜奶 36 盒、果糖 6 盒、奶精 4 包、黑糖糖浆 2 瓶。按它收吗？</p>
+        <div class="row" style="gap:8px"><span class="wbtn pri" style="flex:1">按订货单收</span><span class="wbtn" style="flex:1">不按</span></div></div>
+      <div style="opacity:.45;display:grid;gap:7px">
+        <div class="n-sum">4 行</div>
+        ${line('🥛 鲜奶 · 34 盒 · ₱3,128.00', 'Fresh Milk 1L · 34 box')}
+        ${line('🍯 果糖 · 6 盒 · ₱1,170.00', 'Fructose 2.5kg · 6 box')}
+      </div>
+    </div>`)
+  const po = (e, n, ord, right = '') => `<div class="n-line" style="grid-template-columns:22px minmax(0,1fr) auto">${okc}<b>${e} ${n}</b>${right}<small style="white-space:normal"><span class="n-ord" style="display:inline-flex">${ord}</span></small></div>`
+  const p2 = phone(`${sb()}${rtop('按订货单收货 · DH-0031', '<span class="k-hint">SI-10251</span>')}
+    <div class="wpb" style="gap:7px">
+      <div class="n-sum y">${I.eye(15)} 5 样 · 3 样要看<span class="sp"></span><span style="font-weight:600;font-size:12px">送来 = 票据上的数</span></div>
+      ${look('少送了', `<div class="t">${ic('🥛', 24)}鲜奶 · 订 36 盒 · 票据 34 盒</div><div class="why">你点一下是不是 34 盒；坏的照样“拒收”（要拍照）。</div>${acts('对，送来 34', '改数')}`)}
+      ${look('票据上没有', `<div class="t">${ic('🧋', 24)}奶精 · 订 4 包 · 票据没有</div><div class="why">真的没送？</div>${acts('没送', '送了，我点到 _ 包')}`)}
+      ${look('没订的', `<div class="t">${ic('🥫', 24)}炼乳 · 票据 2 罐 @68.00</div><div class="why">订货单上没有。</div>${acts('收下', '不要，退给送货的')}`)}
+      ${po('🍯', '果糖 · 6 盒', '<span>订 ₱180.00</span><span>·</span><span>票据</span><b>₱195.00</b>', '<span class="n-tag up">价钱不一样</span>')}
+      ${po('🟤', '黑糖糖浆 · 2 瓶', '<span>照单</span>')}
+    </div>
+    <div class="rfoot"><span class="wbtn pri" style="opacity:.45">还有 3 样要看</span></div>`)
+  const note = `<div class="ocard" style="width:400px;display:grid;gap:10px;font-size:13.5px;line-height:1.6">
+    <h3 style="font-size:16px">第二批：按订货单收货时也能拍</h3>
+    <div>按订货单收货那一页顶上也有“拍票据”。认好以后按库存品对上订货单的行，<b>“送来”填成票据上的数</b>，和订货单不一样的照现有“不对”标出来：少送了、价钱不一样、票据上没有、没订的。</div>
+    <div>从没订货单的收货页拍，认出的供应商有今天到、没到齐的订货单，问一句“按它收吗？”。</div>
+    <div class="kp">${I.info(14)}<span><b>点数还是店员自己点</b>：票据是供应商说送了多少，店员看到的才算。收完照现有规则：没到的问“还会补 / 不要了”，价钱不一样推送店主。</span></div></div>`
+  return board('06 · 第二批：按订货单收货时也能拍，和订货单不一样的标出来', '左：拍马尼拉乳业的发票，认出这家有一张今天到、没到齐的订货单，问一句按不按它收。右：按订货单收，“送来”照票据填好；少送、票据上没有、没订的标“要看”，价钱不一样只挂标签，入库后告诉店主。',
+    `<div class="frames">${col(p1, '<b>问一句</b>：按订货单收吗')}${col(p2, '<b>按订货单收</b>：不一样的标出来')}${note}</div>`)
+}
+const R = new URLSearchParams(location.search).get('s') || '1'
+document.getElementById('app').innerHTML = S[R] ? S[R]() : ''
+</script>
+</body>
+</html>
