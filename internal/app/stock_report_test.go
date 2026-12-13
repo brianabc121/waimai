@@ -103,7 +103,7 @@ func TestStockSampleKCS17_Reports(t *testing.T) {
 	s.clean(t, "KC-S17")
 
 	// 理论 vs 实际: by default the last count and the one before it
-	g, err := a.StockGapReport(ctx, nil, s.branchID, 0, 0)
+	g, err := a.StockGapReport(ctx, nil, s.branchID, 0, 0, false)
 	noErr(t, err)
 	if g.From == nil || g.To == nil || g.From.ID != first.ID || g.To.ID != second.ID || len(g.Rows) != 1 {
 		t.Fatalf("KC-S17 the counts %+v → %+v, %d rows", g.From, g.To, len(g.Rows))
@@ -136,7 +136,7 @@ func TestStockSampleKCS17_Reports(t *testing.T) {
 		t.Fatalf("KC-S17 where to look %+v", h)
 	}
 	// counts the wrong way round
-	if _, err := a.StockGapReport(ctx, nil, s.branchID, second.ID, first.ID); codeOf(err) != "VALIDATION" {
+	if _, err := a.StockGapReport(ctx, nil, s.branchID, second.ID, first.ID, false); codeOf(err) != "VALIDATION" {
 		t.Fatalf("the second count before the first: %v", err)
 	}
 

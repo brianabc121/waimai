@@ -19,9 +19,11 @@ import (
 // shelves. Each line keeps the book of the moment it was written down and
 // what orders not made yet had taken of it then (已下单未出餐: taken from the
 // book, still on the shelf), so selling on while counting changes nothing:
-// the difference is what was counted − (that book + that pending). Taken
-// (生效), each difference is one move, 盘盈 in at what it is worth, 盘亏 out at
-// the average cost of that moment (KC4); later moves stay as they are.
+// the difference is what was counted − (that book + that pending − what
+// wastes waiting to be approved held then: off the shelf, still on the book,
+// 27.18). Taken (生效), each difference is one move, 盘盈 in at what it is
+// worth, 盘亏 out at the average cost of that moment (KC4); later moves stay
+// as they are. Counting while the store is open: stock_count_live.go.
 
 const (
 	countSheetsMax  = 50
@@ -46,6 +48,11 @@ type CountSheet struct {
 	People     []PlacePerson `json:"people"`
 	// how many stock items it covers now
 	Items int `json:"items"`
+	// RotateDays: counted in turn (轮着盘, Q5), every item once in so many
+	// days, the A class every time; PerDay: how many a count of it covers
+	// today
+	RotateDays *int `json:"rotate_days"`
+	PerDay     int  `json:"per_day,omitempty"`
 	// the count of it going on or waiting to be checked, and when it was
 	// last taken
 	Open     *StockCountBrief `json:"open,omitempty"`
@@ -62,6 +69,8 @@ type CountSheetInput struct {
 	// Blind: the one who counts does not see the book (default)
 	Blind    *bool `json:"blind"`
 	AutoPost bool  `json:"auto_post"`
+	// RotateDays: 轮着盘 (2–60 days; nil: everything each time)
+	RotateDays *int `json:"rotate_days"`
 }
 
 type StockCountBrief struct {
@@ -100,6 +109,8 @@ type StockCount struct {
 	// Overtaken: the lines another count taken since has counted first
 	// (KC9): they change nothing when this one is taken
 	Overtaken int `json:"overtaken"`
+	// Cutoff: what to look at before counting (截点, Q2), while it is counted
+	Cutoff []CountHint `json:"cutoff"`
 }
 
 type CountLimits struct {
@@ -121,9 +132,23 @@ type StockCountLine struct {
 	CountedBy   string      `json:"counted_by,omitempty"`
 	Recount     bool        `json:"recount"`
 	RecountBy   *int64      `json:"recount_by,omitempty"`
-	// what is seen only when the books show
+	// Parts: kept in several places, what was counted in each (G4); the
+	// line is what they add up to once each is written
+	Parts []CountPart `json:"parts,omitempty"`
+	// WrittenAt: written with no network, when it was written on the
+	// phone (its book is of then); Late: a day or more before it came in,
+	// its book is of when it came in (G3)
+	WrittenAt *time.Time `json:"written_at,omitempty"`
+	Late      bool       `json:"late,omitempty"`
+	// Hints: what to look at before counting it (Q2), while it is counted
+	Hints []CountHint `json:"hints,omitempty"`
+	// what is seen only when the books show; Making: of what orders not
+	// made yet hold, what is being made (G6); Waiting: what wastes waiting
+	// to be approved hold (G1)
 	Book     *int64 `json:"book,omitempty"`
 	Pending  *int64 `json:"pending,omitempty"`
+	Making   *int64 `json:"making,omitempty"`
+	Waiting  *int64 `json:"waiting,omitempty"`
 	FirstQty *int64 `json:"first_qty,omitempty"`
 	Diff     *int64 `json:"diff,omitempty"`
 	// Pct: the difference as a share of what there should have been, in
@@ -179,7 +204,7 @@ func (a *App) CountSheets(ctx context.Context, u *User, branchID int64, mine boo
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT id, name, full_count, item_ids, place_ids, category_ids, user_ids, blind, auto_post,
-		(SELECT max(d.posted_at) FROM stock_docs d WHERE d.sheet_id = c.id AND d.status = 'posted'), place_order, item_order
+		(SELECT max(d.posted_at) FROM stock_docs d WHERE d.sheet_id = c.id AND d.status = 'posted'), place_order, item_order, rotate_days
 		FROM count_sheets c WHERE branch_id=$1 AND NOT archived ORDER BY sort, id`, branchID)
 	if err != nil {
 		return nil, err
@@ -188,7 +213,7 @@ func (a *App) CountSheets(ctx context.Context, u *User, branchID int64, mine boo
 		var c CountSheet
 		c.People = []PlacePerson{}
 		err := r.Scan(&c.ID, &c.Name, &c.Full, &c.ItemIDs, &c.PlaceIDs, &c.CategoryIDs, &c.UserIDs, &c.Blind, &c.AutoPost, &c.LastDone,
-			&c.PlaceOrder, &c.ItemOrder)
+			&c.PlaceOrder, &c.ItemOrder, &c.RotateDays)
 		return c, err
 	})
 	if err != nil {
@@ -206,6 +231,12 @@ func (a *App) CountSheets(ctx context.Context, u *User, branchID int64, mine boo
 			return nil, err
 		}
 		out[i].Items = len(items)
+		if d := out[i].RotateDays; d != nil {
+			if items, err = rotatePick(ctx, a.DB, branchID, items, *d); err != nil {
+				return nil, err
+			}
+			out[i].PerDay = len(items)
+		}
 	}
 	open, err := countBriefs(ctx, a.DB, branchID, `d.status IN ('counting', 'submitted') AND d.sheet_id IS NOT NULL`, 100, canCost(u, branchID))
 	if err != nil {
@@ -263,6 +294,9 @@ func (a *App) SaveCountSheet(ctx context.Context, branchID, id int64, in CountSh
 		return nil, ErrValidation("too many in one count sheet")
 	}
 	blind := in.Blind == nil || *in.Blind
+	if d := in.RotateDays; d != nil && (*d < 2 || *d > 60) {
+		return nil, ErrValidation("a sheet counted in turn goes round in 2 to 60 days")
+	}
 	mid, err := merchantOfBranch(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err
@@ -289,14 +323,14 @@ func (a *App) SaveCountSheet(ctx context.Context, branchID, id int64, in CountSh
 				return ErrValidation("at most 50 count sheets")
 			}
 			return tx.QueryRow(ctx, `INSERT INTO count_sheets (branch_id, name, full_count, item_ids, place_ids, category_ids, user_ids,
-				blind, auto_post, sort, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-				(SELECT COALESCE(max(sort), 0) + 1 FROM count_sheets WHERE branch_id=$1), $10) RETURNING id`,
+				blind, auto_post, sort, created_by, rotate_days) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
+				(SELECT COALESCE(max(sort), 0) + 1 FROM count_sheets WHERE branch_id=$1), $10, $11) RETURNING id`,
 				branchID, in.Name, in.Full, in.ItemIDs, in.PlaceIDs, in.CategoryIDs, in.UserIDs, blind, in.AutoPost,
-				nullID(actor.ID)).Scan(&id)
+				nullID(actor.ID), in.RotateDays).Scan(&id)
 		}
 		tag, err := tx.Exec(ctx, `UPDATE count_sheets SET name=$3, full_count=$4, item_ids=$5, place_ids=$6, category_ids=$7, user_ids=$8,
-			blind=$9, auto_post=$10, updated_at=now() WHERE id=$1 AND branch_id=$2 AND NOT archived`,
-			id, branchID, in.Name, in.Full, in.ItemIDs, in.PlaceIDs, in.CategoryIDs, in.UserIDs, blind, in.AutoPost)
+			blind=$9, auto_post=$10, rotate_days=$11, updated_at=now() WHERE id=$1 AND branch_id=$2 AND NOT archived`,
+			id, branchID, in.Name, in.Full, in.ItemIDs, in.PlaceIDs, in.CategoryIDs, in.UserIDs, blind, in.AutoPost, in.RotateDays)
 		if err == nil && tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
@@ -393,9 +427,10 @@ func (a *App) StartCount(ctx context.Context, u *User, branchID, sheetID int64, 
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var c CountSheet
-		err := tx.QueryRow(ctx, `SELECT id, name, full_count, item_ids, place_ids, category_ids, user_ids, blind, auto_post, place_order, item_order
-			FROM count_sheets WHERE id=$1 AND branch_id=$2 AND NOT archived FOR UPDATE`, sheetID, branchID).
-			Scan(&c.ID, &c.Name, &c.Full, &c.ItemIDs, &c.PlaceIDs, &c.CategoryIDs, &c.UserIDs, &c.Blind, &c.AutoPost, &c.PlaceOrder, &c.ItemOrder)
+		err := tx.QueryRow(ctx, `SELECT id, name, full_count, item_ids, place_ids, category_ids, user_ids, blind, auto_post, place_order, item_order,
+			rotate_days FROM count_sheets WHERE id=$1 AND branch_id=$2 AND NOT archived FOR UPDATE`, sheetID, branchID).
+			Scan(&c.ID, &c.Name, &c.Full, &c.ItemIDs, &c.PlaceIDs, &c.CategoryIDs, &c.UserIDs, &c.Blind, &c.AutoPost, &c.PlaceOrder, &c.ItemOrder,
+				&c.RotateDays)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -419,6 +454,12 @@ func (a *App) StartCount(ctx context.Context, u *User, branchID, sheetID int64, 
 		if err != nil {
 			return err
 		}
+		// counted in turn: today's part (Q5)
+		if c.RotateDays != nil {
+			if items, err = rotatePick(ctx, tx, branchID, items, *c.RotateDays); err != nil {
+				return err
+			}
+		}
 		if len(items) == 0 {
 			return Err(http.StatusUnprocessableEntity, "COUNT_EMPTY", "the count sheet covers no stock item")
 		}
@@ -437,7 +478,8 @@ func (a *App) StartCount(ctx context.Context, u *User, branchID, sheetID int64, 
 				return err
 			}
 		}
-		return nil
+		// kept in several places: counted in each (G4)
+		return addParts(ctx, tx, branchID, docID)
 	})
 	if err != nil {
 		return nil, err
@@ -520,7 +562,7 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 	if len(bs) == 0 {
 		return nil, ErrNotFound
 	}
-	c := &StockCount{StockCountBrief: bs[0], Lines: []StockCountLine{}}
+	c := &StockCount{StockCountBrief: bs[0], Lines: []StockCountLine{}, Cutoff: []CountHint{}}
 	c.CanCheck = canManageStock(u, branchID)
 	c.SeeBook = !c.Blind || c.Status != "counting" && c.CanCheck
 	c.Recounting = c.Status == "counting" && c.SubmittedAt != nil
@@ -538,20 +580,21 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 	type raw struct {
 		StockCountLine
 		book, pending, first, diff, amount *int64
-		pendingV, seq                      int64
+		pendingV, making, waiting, seq     int64
 		taken                              *int
 	}
 	var rs []raw
 	err = rowsEach(ctx, q, `SELECT l.stock_item_id, s.name, s.unit, l.place, COALESCE(l.place_id, 0), l.qty, l.typed, l.counted_at,
 		COALESCE(u.display_name, ''), l.recount, l.recount_by, l.book, l.pending, l.first_qty, l.diff, l.amount,
-		COALESCE(l.count_seq, 0), od.seq
+		COALESCE(l.count_seq, 0), od.seq, l.making, l.waiting, l.written_at, l.late
 		FROM stock_count_lines l JOIN stock_items s ON s.id = l.stock_item_id LEFT JOIN users u ON u.id = l.counted_by
 		LEFT JOIN stock_docs od ON od.id = l.overtaken_by
 		WHERE l.doc_id=$1 ORDER BY l.sort, l.id`, []any{docID}, func(r pgx.Rows) error {
 		var x raw
 		x.Units, x.Barcodes = []StockUnit{}, []string{}
 		if err := r.Scan(&x.StockItemID, &x.Name, &x.Unit, &x.Place, &x.PlaceID, &x.Qty, &x.Typed, &x.CountedAt, &x.CountedBy, &x.Recount,
-			&x.RecountBy, &x.book, &x.pendingV, &x.first, &x.diff, &x.amount, &x.seq, &x.taken); err != nil {
+			&x.RecountBy, &x.book, &x.pendingV, &x.first, &x.diff, &x.amount, &x.seq, &x.taken, &x.making, &x.waiting, &x.WrittenAt,
+			&x.Late); err != nil {
 			return err
 		}
 		rs = append(rs, x)
@@ -580,10 +623,27 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 			return nil, err
 		}
 	}
-	// not written yet, the books showing: what orders not made yet hold now
-	var pendingNow map[int64]int64
+	// not written yet, the books showing: what orders not made yet hold
+	// now, and wastes waiting
+	var pendingNow map[int64]pend
+	var waitingNow map[int64]int64
 	if c.SeeBook && c.Status == "counting" && len(open) > 0 {
-		if pendingNow, err = pendingFor(ctx, q, branchID, open); err != nil {
+		if pendingNow, err = pendingAt(ctx, q, branchID, open, nil); err != nil {
+			return nil, err
+		}
+		if waitingNow, err = waitingFor(ctx, q, branchID, open); err != nil {
+			return nil, err
+		}
+	}
+	// kept in several places (G4); while it is counted, what to look at
+	// first (Q2)
+	parts, err := countParts(ctx, q, docID)
+	if err != nil {
+		return nil, err
+	}
+	var hints map[int64][]CountHint
+	if c.Status == "counting" {
+		if c.Cutoff, hints, err = countHints(ctx, q, branchID, ids); err != nil {
 			return nil, err
 		}
 	}
@@ -595,6 +655,7 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 		if cs := codes[l.StockItemID]; cs != nil {
 			l.Barcodes = cs
 		}
+		l.Parts, l.Hints = parts[l.StockItemID], hints[l.StockItemID]
 		if x.taken != nil { // taken: left as it was, another count took it first
 			l.Overtaken = docNo("count", *x.taken)
 		} else if m, ok := counted[l.StockItemID]; ok && l.Qty != nil && m.seq != x.seq {
@@ -606,21 +667,24 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 		if c.SeeBook {
 			l.FirstQty = x.first
 			if x.book != nil {
-				b, p := *x.book, x.pendingV
-				l.Book, l.Pending = &b, &p
+				b, p, mk, w := *x.book, x.pendingV, x.making, x.waiting
+				l.Book, l.Pending, l.Making, l.Waiting = &b, &p, &mk, &w
 			} else if c.Status == "counting" {
 				// not written yet: the book of now, for who counts with it,
-				// and what orders not made yet hold of it now
+				// what orders not made yet hold of it now and wastes waiting
 				b := levels[l.StockItemID].Avail()
 				l.Book = &b
-				if p := pendingNow[l.StockItemID]; p != 0 {
-					l.Pending = &p
+				if p := pendingNow[l.StockItemID]; p.qty != 0 {
+					l.Pending, l.Making = &p.qty, &p.making
+				}
+				if w := waitingNow[l.StockItemID]; w != 0 {
+					l.Waiting = &w
 				}
 			}
 			// a line another count got to first comes to nothing: no
 			// difference, no amount (taken, it is stored as 0)
 			if l.Qty != nil && x.book != nil && l.Overtaken == "" {
-				expected := *x.book + x.pendingV
+				expected := countSnap{book: *x.book, pending: x.pendingV, waiting: x.waiting}.expected()
 				diff := *l.Qty - expected
 				amt := levels[l.StockItemID].Worth(diff)
 				if x.diff != nil { // taken: as it was taken
@@ -693,39 +757,11 @@ type CountLineInput struct {
 	// Qty: what was counted, in thousandths of the base unit; nil clears it
 	Qty   *int64 `json:"qty"`
 	Typed string `json:"typed"`
-}
-
-// pendingFor is what orders not made yet (taken, not refused or cancelled)
-// hold of stock items: taken from the book, still on the shelf (§10). An
-// item's own lines while they wait or are being made; what a takeout order
-// takes besides its items (a bag, §5.4) while any of its lines does (27.17:
-// it is packed when its items are made).
-func pendingFor(ctx context.Context, q Querier, branchID int64, itemIDs []int64) (map[int64]int64, error) {
-	out := map[int64]int64{}
-	err := rowsEach(ctx, q, `SELECT stock_item_id, COALESCE(-sum(qty), 0) FROM (
-			SELECT m.stock_item_id, m.qty FROM order_items oi JOIN orders o ON o.id = oi.order_id
-			JOIN stock_moves m ON m.order_item_id = oi.id AND m.stock_item_id = ANY($2) AND m.kind IN ('sale', 'sale_back')
-			WHERE oi.branch_id = $1 AND oi.prep_status IN ('pending', 'preparing') AND o.acceptance_status NOT IN ('rejected', 'cancelled')
-			UNION ALL
-			SELECT m.stock_item_id, m.qty FROM orders o
-			JOIN stock_moves m ON m.order_id = o.id AND m.order_item_id IS NULL AND m.stock_item_id = ANY($2) AND m.kind IN ('sale', 'sale_back')
-			WHERE o.id IN (SELECT oi.order_id FROM order_items oi WHERE oi.branch_id = $1 AND oi.prep_status IN ('pending', 'preparing'))
-				AND o.acceptance_status NOT IN ('rejected', 'cancelled')
-		) x GROUP BY stock_item_id`, []any{branchID, itemIDs}, func(r pgx.Rows) error {
-		var item, n int64
-		if err := r.Scan(&item, &n); err != nil {
-			return err
-		}
-		out[item] = n
-		return nil
-	})
-	return out, err
-}
-
-// pendingOf is what orders not made yet hold of one stock item.
-func pendingOf(ctx context.Context, q Querier, branchID, itemID int64) (int64, error) {
-	m, err := pendingFor(ctx, q, branchID, []int64{itemID})
-	return m[itemID], err
+	// PlaceID: of a stock item kept in several places, the place counted (G4)
+	PlaceID *int64 `json:"place_id"`
+	// Ago: how many milliseconds before it was sent it was written (no
+	// network, G3); nil or within a minute: now
+	Ago *int64 `json:"ago"`
 }
 
 // blindCounted are the store's stock items on a blind count being counted
@@ -788,9 +824,10 @@ func (a *App) CountLine(ctx context.Context, u *User, branchID, docID, itemID in
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
-		var submitted *time.Time
-		err := tx.QueryRow(ctx, `SELECT status, submitted_at FROM stock_docs WHERE id=$1 AND branch_id=$2 AND kind='count' FOR UPDATE`,
-			docID, branchID).Scan(&status, &submitted)
+		var created time.Time
+		var submitted, recountAt *time.Time
+		err := tx.QueryRow(ctx, `SELECT status, created_at, submitted_at, recount_at FROM stock_docs WHERE id=$1 AND branch_id=$2 AND kind='count'
+			FOR UPDATE`, docID, branchID).Scan(&status, &created, &submitted, &recountAt)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -810,34 +847,13 @@ func (a *App) CountLine(ctx context.Context, u *User, branchID, docID, itemID in
 		if submitted != nil && !recount {
 			return Err(http.StatusConflict, "COUNT_CLOSED", "only the lines asked again are counted now")
 		}
-		if in.Qty == nil {
-			_, err := tx.Exec(ctx, `UPDATE stock_count_lines SET qty=NULL, typed='', counted_at=NULL, counted_by=NULL, book=NULL, pending=0,
-				count_seq=NULL WHERE doc_id=$1 AND stock_item_id=$2`, docID, itemID)
-			return err
+		// written with no network: not before the count was begun, nor a
+		// line asked again before it was asked (G3)
+		since := created
+		if recount && recountAt != nil {
+			since = *recountAt
 		}
-		// the book less what transfers on the way hold: they are not on the
-		// shelf (待扣减); with it, how often counts changed it (one row,
-		// one moment: a count taken later shows, KC9)
-		var book, seq int64
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(qty - held), 0), COALESCE(max(count_seq), 0) FROM stock_levels
-			WHERE branch_id=$1 AND stock_item_id=$2`, branchID, itemID).Scan(&book, &seq); err != nil {
-			return err
-		}
-		pending, err := pendingOf(ctx, tx, branchID, itemID)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE stock_count_lines SET qty=$3, typed=$4, counted_at=clock_timestamp(), counted_by=$5, book=$6, pending=$7,
-			count_seq=$8 WHERE doc_id=$1 AND stock_item_id=$2`, docID, itemID, *in.Qty, in.Typed, moveUser(actor), book, pending, seq); err != nil {
-			return err
-		}
-		// the first to count in a place takes it (Q10)
-		if by := moveUser(actor); by != nil {
-			_, err = tx.Exec(ctx, `INSERT INTO stock_count_claims (doc_id, place_id, user_id)
-				SELECT $1, COALESCE(place_id, 0), $3 FROM stock_count_lines WHERE doc_id=$1 AND stock_item_id=$2 ON CONFLICT DO NOTHING`,
-				docID, itemID, by)
-		}
-		return err
+		return writeLine(ctx, tx, branchID, docID, itemID, in, since, actor)
 	})
 	if err != nil {
 		return nil, err
@@ -934,13 +950,19 @@ func (a *App) RecountCount(ctx context.Context, u *User, branchID, docID int64, 
 			}
 		}
 		tag, err := tx.Exec(ctx, `UPDATE stock_count_lines SET recount=true, recount_by=$3, first_qty=COALESCE(first_qty, qty),
-			qty=NULL, typed='', counted_at=NULL, counted_by=NULL, book=NULL, pending=0, count_seq=NULL
+			qty=NULL, typed='', counted_at=NULL, counted_by=NULL, book=NULL, pending=0, count_seq=NULL, waiting=0, making=0,
+			written_at=NULL, late=false
 			WHERE doc_id=$1 AND stock_item_id = ANY($2) AND qty IS NOT NULL`, docID, itemIDs, by)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() != int64(len(itemIDs)) {
 			return ErrValidation("only counted lines of the count are counted again")
+		}
+		// kept in several places: each counted again (G4)
+		if _, err := tx.Exec(ctx, `UPDATE stock_count_parts SET qty=NULL, typed='', counted_at=NULL, counted_by=NULL, written_at=NULL,
+			late=false WHERE doc_id=$1 AND stock_item_id = ANY($2)`, docID, itemIDs); err != nil {
+			return err
 		}
 		var seq int
 		var name string
@@ -988,7 +1010,8 @@ func (a *App) postCount(ctx context.Context, u *User, branchID, docID int64, act
 			id, item, diff, seq int64
 		}
 		var lines []line
-		if err := rowsEach(ctx, tx, `SELECT id, stock_item_id, qty - book - pending, COALESCE(count_seq, 0) FROM stock_count_lines
+		// what was counted − what there should have been (KC9, 27.18)
+		if err := rowsEach(ctx, tx, `SELECT id, stock_item_id, qty - book - pending + waiting, COALESCE(count_seq, 0) FROM stock_count_lines
 			WHERE doc_id=$1 AND qty IS NOT NULL ORDER BY sort, id`, []any{docID}, func(r pgx.Rows) error {
 			var l line
 			err := r.Scan(&l.id, &l.item, &l.diff, &l.seq)
@@ -1115,17 +1138,35 @@ type StockABCRow struct {
 
 func (a *App) StockABC(ctx context.Context, u *User, branchID int64) ([]StockABCRow, error) {
 	costs := canCost(u, branchID)
-	type row struct {
-		id, amt int64
+	rs, err := stockABC(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
 	}
-	var rs []row
+	out := make([]StockABCRow, len(rs))
+	for i, x := range rs {
+		out[i] = StockABCRow{StockItemID: x.id, Class: x.class}
+		if costs {
+			amt := x.amt
+			out[i].Amount = &amt
+		}
+	}
+	return out, nil
+}
+
+type abcRow struct {
+	id, amt int64
+	class   string
+}
+
+func stockABC(ctx context.Context, q Querier, branchID int64) ([]abcRow, error) {
+	var rs []abcRow
 	var total int64
-	err := rowsEach(ctx, a.DB, `SELECT s.id, COALESCE(-(SELECT sum(m.amount) FROM stock_moves m WHERE m.branch_id=$1 AND m.stock_item_id = s.id
+	err := rowsEach(ctx, q, `SELECT s.id, COALESCE(-(SELECT sum(m.amount) FROM stock_moves m WHERE m.branch_id=$1 AND m.stock_item_id = s.id
 			AND m.kind IN ('sale', 'sale_back', 'void_waste') AND m.created_at > now() - interval '30 days'), 0) AS out
 		FROM stock_items s JOIN branches b ON b.merchant_id = s.merchant_id AND b.id = $1
 		WHERE NOT s.archived AND NOT (s.class = 'semi' AND s.semi_mode = 'expand') ORDER BY out DESC, s.id`, []any{branchID},
 		func(r pgx.Rows) error {
-			var x row
+			var x abcRow
 			if err := r.Scan(&x.id, &x.amt); err != nil {
 				return err
 			}
@@ -1138,7 +1179,6 @@ func (a *App) StockABC(ctx context.Context, u *User, branchID int64) ([]StockABC
 	if err != nil {
 		return nil, err
 	}
-	out := make([]StockABCRow, len(rs))
 	var before int64
 	for i, x := range rs {
 		class := "C"
@@ -1152,11 +1192,7 @@ func (a *App) StockABC(ctx context.Context, u *User, branchID int64) ([]StockABC
 			}
 			before += x.amt
 		}
-		out[i] = StockABCRow{StockItemID: x.id, Class: class}
-		if costs {
-			amt := x.amt
-			out[i].Amount = &amt
-		}
+		rs[i].class = class
 	}
-	return out, nil
+	return rs, nil
 }

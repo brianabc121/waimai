@@ -13,6 +13,8 @@ export interface GapRow {
   stock_item_id: number; name: string; unit: string; category_id: number | null
   open: QtyAmt; in: QtyAmt; close: QtyAmt; theory: QtyAmt; actual: QtyAmt; waste: QtyAmt; unknown: QtyAmt
   pct_bp: number | null; flag: boolean
+  // by item: between which counts
+  from_no?: string; to_no?: string; from_at?: string; to_at?: string
 }
 export interface GapWindow { from_no: string; to_no: string; start: string; end: string; sales: number | null; theory_bp: number | null; actual_bp: number | null }
 export interface StockGap {
@@ -20,6 +22,8 @@ export interface StockGap {
   rows: GapRow[]; can_cost: boolean; sales: number | null; theory: number | null; actual: number | null; waste: number | null
   unknown: number | null; theory_bp: number | null; actual_bp: number | null; windows: GapWindow[]
   top: { stock_item_id: number; name: string; receipts: number; products: number; sheets: string[] } | null
+  // each stock item between its own last two counts (轮着盘, docs/INVENTORY_DESIGN.md 27.18)
+  by_item: boolean
 }
 export interface FlowRow { stock_item_id: number; name: string; unit: string; category_id: number | null; open: QtyAmt; cols: Record<string, QtyAmt>; close: QtyAmt }
 export interface StockFlow {

@@ -5,6 +5,7 @@
 import { ApiError } from './api'
 import { extend, has, t } from './i18n'
 import { moneyShape } from './moneyFmt'
+import type { CountHint, CountPart } from './countRows'
 
 export const MILLI = 1000
 
@@ -24,6 +25,8 @@ export interface StockLevel {
   // 待扣减: what transfers sent from here hold until the other store takes
   // them in; the book gives them then (docs/INVENTORY_DESIGN.md §12)
   held?: number
+  // when it was last counted in a count taken (the overview's; 27.18)
+  last_counted?: string
 }
 // what is there to use: the book less what transfers on the way hold
 export function haveOf(l: StockLevel): number
@@ -210,6 +213,8 @@ export interface CountSheet {
   blind: boolean; auto_post: boolean; items: number; open?: StockCountBrief; last_done?: string
   // the route and who counts each place (docs/INVENTORY_FORM_DESIGN.md §9; stockCount.ts)
   place_order: number[]; item_order: number[]; people: { place_id: number; user_id: number }[]
+  // 轮着盘 (27.18): every item once in so many days, the A ones every time; how many a count covers today
+  rotate_days: number | null; per_day?: number
 }
 export interface CountPerson { id: number; name: string; role: string }
 export interface StockCountLine {
@@ -221,6 +226,11 @@ export interface StockCountLine {
   // another count (its number) taken after this line was written changed its
   // book: taking this one leaves the line as it is (KC9); counted again, it counts
   overtaken?: string
+  // counting while open (docs/INVENTORY_DESIGN.md 27.18; stockCountLive.ts):
+  // kept in several places, counted in each; written with no network, when
+  // (late: a day or more before it came in); what to look at first; of what
+  // orders hold, what is being made; what wastes waiting to be approved hold
+  parts?: CountPart[]; written_at?: string; late?: boolean; hints?: CountHint[]; making?: number; waiting?: number
 }
 export interface StockCount extends Omit<StockCountBrief, 'lines'> {
   see_book: boolean; recounting: boolean; can_check: boolean; lines: StockCountLine[]
@@ -229,6 +239,8 @@ export interface StockCount extends Omit<StockCountBrief, 'lines'> {
   places: CountPlace[]; split: boolean
   // lines another count took first
   overtaken: number
+  // what to look at before counting (截点, 27.18)
+  cutoff: CountHint[]
 }
 export interface CountPlace {
   place_id: number; name: string; lines: number; counted: number; items: string[]

@@ -3,11 +3,14 @@
 // the book of the moment it was written (plus what orders not made yet held
 // then), its difference and its worth; the lines past the store's line are
 // red and may be counted again by someone else; taking it makes the book
-// what was counted (KC9).
+// what was counted (KC9). Counting while open (27.18): less what wastes
+// waiting to be approved held then, of what orders held what was being made,
+// each place of a stock item kept in several, a line written with no network.
 import { computed, onMounted, ref } from 'vue'
 import { get, post } from '../../api'
 import { locale, money, t, whenText } from '../../i18n'
-import { pctText, qtyText, signedQty, stockError, type CountPerson, type StockCount } from '../../stock'
+import { pctText, qtyText, signedQty, stockError, type CountPerson, type StockCount, type StockCountLine } from '../../stock'
+import '../../stockCountLive'
 
 const props = defineProps<{ base: string; id: number; cur: string; people: CountPerson[] }>()
 const emit = defineEmits<{ close: []; done: [StockCount, string]; count: [] }>()
@@ -32,6 +35,9 @@ onMounted(load)
 const waiting = computed(() => c.value?.status === 'submitted' && c.value.can_check)
 const hm = (s?: string) => s ? new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
 const pending = computed(() => (c.value?.lines ?? []).filter(l => l.pending))
+const waitingAny = computed(() => (c.value?.lines ?? []).some(l => l.waiting))
+const day = (s?: string) => s ? new Date(s).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
+const partsText = (l: StockCountLine) => (l.parts ?? []).map(p => p.place + ' ' + (p.qty == null ? '—' : p.typed || qtyText(p.qty, l.unit))).join(' + ')
 const over = computed(() => (c.value?.lines ?? []).filter(l => l.over).length)
 // the count as Excel, as this page shows it
 const exportHref = computed(() => `/api/v1${url.value}?format=xlsx&lang=${locale.value}`)
@@ -72,16 +78,21 @@ async function recount() {
           <table class="data" data-testid="count-lines">
             <thead><tr><th v-if="waiting"></th><th>{{ t('kc.col.name') }}</th><th>{{ t('kc.ct.v.time') }}</th>
               <th class="right">{{ t('kc.ct.v.book') }}</th><th class="right">{{ t('kc.ct.v.pending') }}</th>
+              <th class="right">{{ t('kc.lv.v.waiting') }}</th>
               <th class="right">{{ t('kc.ct.v.qty') }}</th><th class="right">{{ t('kc.ct.v.diff') }}</th>
               <th v-if="c.loss != null" class="right">{{ t('kc.ct.v.amount') }}</th><th class="right">{{ t('kc.ct.v.pct') }}</th></tr></thead>
             <tbody>
               <tr v-for="l in c.lines" :key="l.stock_item_id" :class="{ over: l.over }" :data-stock="l.name" :data-over="l.over ? 1 : 0">
                 <td v-if="waiting"><input v-if="l.qty != null" v-model="pick" type="checkbox" :value="l.stock_item_id" :aria-label="l.name" /></td>
                 <td><b>{{ l.name }}</b><div v-if="l.counted_by" class="small muted">{{ t('kc.ct.v.by', { name: l.counted_by }) }}</div>
-                  <div v-if="l.overtaken" class="small taken" data-testid="line-overtaken">⚠ {{ t('kc.ct.v.overtaken', { no: l.overtaken }) }}</div></td>
+                  <div v-if="l.overtaken" class="small taken" data-testid="line-overtaken">⚠ {{ t('kc.ct.v.overtaken', { no: l.overtaken }) }}</div>
+                  <div v-if="l.parts?.length" class="small muted" data-testid="line-parts">{{ t('kc.lv.v.parts') }}：{{ partsText(l) }}</div>
+                  <div v-if="l.written_at" class="small muted" data-testid="line-offline">📵 {{ t(l.late ? 'kc.lv.late' : 'kc.lv.offline', { at: day(l.written_at) }) }}</div></td>
                 <td :data-label="t('kc.ct.v.time')">{{ hm(l.counted_at) }}</td>
                 <td class="right" :data-label="t('kc.ct.v.book')" data-testid="line-book">{{ l.book != null && l.qty != null ? qtyText(l.book, l.unit) : '' }}</td>
-                <td class="right blue" :data-label="t('kc.ct.v.pending')">{{ l.pending ? '+ ' + qtyText(l.pending, l.unit) : '—' }}</td>
+                <td class="right blue" :data-label="t('kc.ct.v.pending')" data-testid="line-pending">{{ l.pending ? '+ ' + qtyText(l.pending, l.unit) : '—' }}
+                  <div v-if="l.making" class="small muted">{{ t('kc.lv.v.making', { q: qtyText(l.making, l.unit) }) }}</div></td>
+                <td class="right" :class="{ red: !!l.waiting }" :data-label="t('kc.lv.v.waiting')" data-testid="line-waiting">{{ l.waiting ? '− ' + qtyText(l.waiting, l.unit) : '—' }}</td>
                 <td class="right" :data-label="t('kc.ct.v.qty')" data-testid="line-qty">
                   <template v-if="l.qty != null"><b>{{ l.typed || qtyText(l.qty, l.unit) }}</b>
                     <div v-if="l.first_qty != null" class="small muted">{{ t('kc.ct.v.first', { q: qtyText(l.first_qty, l.unit) }) }}</div></template>
@@ -95,7 +106,7 @@ async function recount() {
               </tr>
             </tbody>
             <tfoot v-if="c.loss != null && c.status !== 'counting'"><tr class="total">
-              <td :colspan="waiting ? 7 : 6">{{ t('kc.ct.v.total') }}</td>
+              <td :colspan="waiting ? 8 : 7">{{ t('kc.ct.v.total') }}</td>
               <td class="right ox-money" data-testid="count-total"><b>{{ money(c.loss ?? 0, cur) }} / +{{ money(c.gain ?? 0, cur) }}</b></td><td></td></tr></tfoot>
           </table>
         </div>
@@ -103,6 +114,7 @@ async function recount() {
           <div v-if="over && c?.limits" class="banner warn small" data-testid="count-over">⚠ {{ t('kc.ct.v.over_note', { n: over, amount: money(c.limits.amount, cur), pct: c.limits.pct }) }}</div>
           <div v-if="c?.overtaken" class="banner warn small" data-testid="count-overtaken">⚠ {{ t('kc.ct.v.overtaken_note', { n: c.overtaken }) }}</div>
           <div v-if="pending.length" class="banner small info">ⓘ {{ t('kc.ct.v.live_note') }}</div>
+          <div v-if="waitingAny" class="banner small info" data-testid="count-waiting-note">ⓘ {{ t('kc.lv.v.note') }}</div>
         </div>
       </div>
       <div class="sheet-foot row foot">

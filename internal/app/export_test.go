@@ -473,3 +473,11 @@ func (a *App) StockTodoAt(ctx context.Context, u *User, branchID int64, now time
 func (a *App) NotesTidyAt(ctx context.Context, now time.Time) (int, error) {
 	return a.notesTidyAt(ctx, now)
 }
+
+// CountSnapshot is the book of a stock item at a moment (nil: now) as a
+// count line written then keeps it (27.18): book, not made, being made,
+// wastes waiting, count_seq.
+func (a *App) CountSnapshot(ctx context.Context, branchID, itemID int64, at *time.Time) ([5]int64, error) {
+	s, err := countSnapshot(ctx, a.DB, branchID, itemID, at)
+	return [5]int64{s.book, s.pending, s.making, s.waiting, s.seq}, err
+}
