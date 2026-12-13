@@ -197,10 +197,12 @@ export interface StockCountBrief {
 export interface CountSheet {
   id: number; name: string; full: boolean; item_ids: number[]; place_ids: number[]; category_ids: number[]; user_ids: number[]
   blind: boolean; auto_post: boolean; items: number; open?: StockCountBrief; last_done?: string
+  // the route and who counts each place (docs/INVENTORY_FORM_DESIGN.md §9; stockCount.ts)
+  place_order: number[]; item_order: number[]; people: { place_id: number; user_id: number }[]
 }
 export interface CountPerson { id: number; name: string; role: string }
 export interface StockCountLine {
-  stock_item_id: number; name: string; unit: string; units: StockUnit[]; barcodes: string[]; place: string
+  stock_item_id: number; name: string; unit: string; units: StockUnit[]; barcodes: string[]; place: string; place_id: number
   qty: number | null; typed: string; counted_at?: string; counted_by?: string; recount: boolean; recount_by?: number
   // only when the books show: the book of the moment it was written, what
   // orders not made yet held then, the first count of a line asked again
@@ -209,6 +211,12 @@ export interface StockCountLine {
 export interface StockCount extends Omit<StockCountBrief, 'lines'> {
   see_book: boolean; recounting: boolean; can_check: boolean; lines: StockCountLine[]
   limits?: { amount: number; pct: number }
+  // its places in order, who counts and took each; split: the sheet gives places to people
+  places: CountPlace[]; split: boolean
+}
+export interface CountPlace {
+  place_id: number; name: string; lines: number; counted: number; items: string[]
+  user_id: number | null; user: string; by_id: number | null; by: string; names: string[]; mine: boolean
 }
 export interface StockABCRow { stock_item_id: number; class: 'A' | 'B' | 'C'; amount?: number }
 

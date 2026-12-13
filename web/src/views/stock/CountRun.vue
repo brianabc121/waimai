@@ -11,11 +11,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post, put } from '../../api'
 import { t } from '../../i18n'
-import { countUnits, joinCount, qtyText, signedQty, splitCount, stockError, type StockCount, type StockCountLine } from '../../stock'
+import { countUnits, joinCount, qtyText, signedQty, splitCount, stockError, type CountPlace, type StockCount, type StockCountLine } from '../../stock'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import StockGrid from './StockGrid.vue'
 import StockPage, { type Watch } from './StockPage.vue'
 import '../../stockGridMore'
+import { calcQty } from '../../gridCalc'
+import { PAD, hasOp, press, type PadKey } from '../../stockCount'
 
 // work: on the workbench (always the phone's cards)
 const props = defineProps<{ base: string; id: number; work?: boolean }>()
@@ -58,22 +60,143 @@ onMounted(() => { void load(); window.addEventListener('online', flush) })
 onBeforeUnmount(() => window.removeEventListener('online', flush))
 
 const counting = computed(() => c.value?.status === 'counting')
+// ---- 按位置分人 (docs/INVENTORY_FORM_DESIGN.md §9, Q10): a sheet giving
+// places to people starts from its places (counted, being counted by whom,
+// nobody yet: 我来盘这里); a place opened shows its lines, the places on top ----
+const split = computed(() => !!c.value?.split && counting.value && !c.value.recounting && (c.value.places.length ?? 0) > 1)
+const view = ref<number | null>(null)
+const placeState = (p: CountPlace) => p.counted >= p.lines ? 'done' : p.counted > 0 || p.by_id ? 'doing' : 'nobody'
+const placesLeft = computed(() => (c.value?.places ?? []).filter(p => p.counted < p.lines).length)
+async function takePlace(p: CountPlace) {
+  error.value = ''
+  try { take(await post<StockCount>(`${url.value}/claim`, { place_id: p.place_id })) } catch (e) { error.value = stockError(e); return }
+  await openPlace(p.place_id)
+}
+async function openPlace(id: number | null) {
+  view.value = id
+  const l = mine.value.find(x => x.place_id === id && !written(x)) ?? mine.value.find(x => x.place_id === id)
+  if (l) await focus(l.stock_item_id)
+}
 const editable = (l: StockCountLine) => counting.value && (!c.value!.recounting || l.recount)
 const written = (l: StockCountLine) => l.qty != null || queue.value[l.stock_item_id]?.qty != null
 const mine = computed(() => (c.value?.lines ?? []).filter(editable))
 const done = computed(() => mine.value.filter(written).length)
 // the lines place by place, in the order of the sheet
 const groups = computed(() => {
-  const out: { place: string; lines: StockCountLine[] }[] = []
-  for (const l of c.value?.lines ?? []) {
+  const out: { place: string; id: number; lines: StockCountLine[] }[] = []
+  for (const l of ordered.value) {
     if (c.value?.recounting && !l.recount) continue
+    if (split.value && l.place_id !== view.value) continue
     const p = l.place || t('kc.ct.r.no_place')
     const g = out[out.length - 1]
-    if (g && g.place === p) g.lines.push(l)
-    else out.push({ place: p, lines: [l] })
+    if (g && g.id === l.place_id) g.lines.push(l)
+    else out.push({ place: p, id: l.place_id, lines: [l] })
   }
   return out
 })
+// a place's lines counted (the chips on top)
+const placeDone = (id: number) => mine.value.filter(l => l.place_id === id && written(l)).length
+const placeAll = (id: number) => mine.value.filter(l => l.place_id === id).length
+
+// ---- 路线顺序 (Q11): the lines put as the shelves have them, ↑ ↓ (a place's
+// lines within it, a whole place); for this count, and for the sheet if a
+// manager says so ----
+const reordering = ref(false)
+const order = ref<number[]>([])
+const ordered = computed(() => {
+  const ls = c.value?.lines ?? []
+  if (!reordering.value) return ls
+  return order.value.map(id => ls.find(l => l.stock_item_id === id)!).filter(Boolean)
+})
+function startReorder() { order.value = (c.value?.lines ?? []).map(l => l.stock_item_id); reordering.value = true }
+function moveLine(l: StockCountLine, by: number) {
+  const ls = ordered.value
+  const i = ls.findIndex(x => x.stock_item_id === l.stock_item_id)
+  const j = i + by
+  if (j < 0 || j >= ls.length || ls[j].place_id !== l.place_id) return
+  const o = [...order.value];
+  [o[i], o[j]] = [o[j], o[i]]
+  order.value = o
+}
+function movePlace(id: number, by: number) {
+  const ids = [...new Set(ordered.value.map(l => l.place_id))]
+  const i = ids.indexOf(id)
+  const j = i + by
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]]
+  order.value = ids.flatMap(p => ordered.value.filter(l => l.place_id === p).map(l => l.stock_item_id))
+}
+async function endReorder() {
+  const items = [...order.value]
+  const same = items.every((id, i) => c.value?.lines[i]?.stock_item_id === id)
+  reordering.value = false
+  if (same || !c.value) return
+  error.value = ''
+  try { take(await put<StockCount>(`${url.value}/order`, { items })) } catch (e) { error.value = stockError(e); return }
+  note.value = t('kc.cr.this_only')
+  const sheet = c.value.sheet_id
+  if (!c.value.can_check || props.work || !sheet || !confirm(t('kc.cr.keep_route'))) return
+  const lines = c.value.lines
+  try {
+    await put(`${props.base}/stock/count-sheets/${sheet}/route`, { place_order: [...new Set(lines.map(l => l.place_id))].filter(Boolean),
+      item_order: lines.map(l => l.stock_item_id) })
+    note.value = t('kc.cr.kept_route')
+  } catch (e) { error.value = stockError(e) }
+}
+
+// ---- 盘点键盘 (Q9): digits, + × − worked out (3×3 = 9), 没有了 (0, not
+// "not counted"), 下一个; on the workbench and on phones, no phone keyboard ----
+const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+const pad = computed(() => (props.work || coarse) && counting.value && !reordering.value)
+const act = ref<{ item: number; unit: number } | null>(null)
+const calcNote = reactive<Record<number, string>>({})
+const lineOf = (item: number) => c.value?.lines.find(l => l.stock_item_id === item)
+// another box: the one left is worked out and sent
+function onFocus(l: StockCountLine, unit: number) {
+  const prev = act.value
+  act.value = { item: l.stock_item_id, unit }
+  const was = prev && (prev.item !== l.stock_item_id || prev.unit !== unit) ? lineOf(prev.item) : null
+  if (was) void save(was)
+}
+// a box with + × − worked out; the line says what was typed
+function workOut(l: StockCountLine): boolean {
+  const b = boxes[l.stock_item_id] ?? {}
+  for (const u of countUnits(l)) {
+    const v = (b[u.id] ?? '').toString().trim()
+    if (!v || !hasOp(v)) continue
+    const n = calcQty(v)
+    if (n == null) { error.value = t('kc.cr.calc_bad', { expr: v }); return false }
+    b[u.id] = String(n)
+    const w = joinCount(l, b)
+    calcNote[l.stock_item_id] = t('kc.cr.calc', { expr: v, unit: u.name, sum: String(n) }) +
+      (l.units.length && w.qty != null ? ' · ' + t('kc.cr.total', { q: qtyText(w.qty, l.unit) }) : '')
+  }
+  return true
+}
+async function key(k: PadKey) {
+  if (!act.value) {
+    const l = mine.value.find(x => !written(x) && (!split.value || x.place_id === view.value))
+    if (l) await focus(l.stock_item_id)
+    if (!act.value) return
+  }
+  const l = lineOf(act.value.item)
+  if (!l || !editable(l)) return
+  if (k === 'none') {
+    boxes[l.stock_item_id] = { 0: '0' }
+    calcNote[l.stock_item_id] = t('kc.cr.calc_none')
+    await save(l)
+    await next()
+    return
+  }
+  const b = (boxes[l.stock_item_id] ??= {})
+  b[act.value.unit] = press(String(b[act.value.unit] ?? ''), k)
+}
+async function padNext() {
+  const l = act.value ? lineOf(act.value.item) : null
+  if (l) await save(l)
+  await next()
+}
+const keyText = (k: PadKey) => k === 'none' ? t('kc.cr.none') : k === 'back' ? '⌫' : k
 
 const offline = (e: unknown) => !(e instanceof ApiError)
 async function send(item: number, w: Write) {
@@ -100,7 +223,7 @@ function track<T>(p: Promise<T>): Promise<T> {
   return p
 }
 async function save(l: StockCountLine) {
-  if (!editable(l)) return
+  if (!editable(l) || !workOut(l)) return
   const w = joinCount(l, boxes[l.stock_item_id] ?? {})
   const was = queue.value[l.stock_item_id] ?? { qty: l.qty, typed: l.typed }
   if (w.qty === was.qty && w.typed === was.typed) return
@@ -129,14 +252,20 @@ async function flush() {
   } finally { flushing = false }
 }
 
-// 下一个: the next line not written yet, after the one in hand
+// 下一个: the next line not written yet, after the one in hand (in the place
+// open, when the places are given to people: done there, back to them)
 async function next() {
-  const lines = mine.value
+  const lines = split.value ? mine.value.filter(l => l.place_id === view.value) : mine.value
   const at = document.activeElement?.closest('[data-line]')?.getAttribute('data-line')
   const from = lines.findIndex(l => String(l.stock_item_id) === at)
-  const order = [...lines.slice(from + 1), ...lines.slice(0, from + 1)]
-  const l = order.find(x => !written(x))
-  if (l) await focus(l.stock_item_id)
+  const after = [...lines.slice(from + 1), ...lines.slice(0, from + 1)]
+  const l = after.find(x => !written(x))
+  if (l) { await focus(l.stock_item_id); return }
+  if (split.value && view.value != null && lines.length) {
+    note.value = t('kc.cr.place_done', { place: lines[0].place || t('kc.ct.r.no_place') })
+    act.value = null
+    view.value = null
+  }
 }
 async function focus(item: number) {
   await nextTick()
@@ -180,7 +309,9 @@ async function submit() {
   await flush()
   if (Object.keys(queue.value).length) { error.value = t('kc.ct.r.offline'); return }
   const left = mine.value.length - done.value
-  if (left > 0 && !confirm(t('kc.ct.r.submit_left', { n: left }))) return
+  if (split.value && placesLeft.value > 0) {
+    if (!confirm(t('kc.cr.submit_places', { n: placesLeft.value }))) return
+  } else if (left > 0 && !confirm(t('kc.ct.r.submit_left', { n: left }))) return
   busy.value = true
   try {
     const v = await post<StockCount>(`${url.value}/submit`, {})
@@ -274,7 +405,7 @@ const watchList = computed<Watch[]>(() => {
       <label class="field wide2"><span>{{ t('kc.rc.scan') }}</span>
         <input v-model="code" :placeholder="'⌗ ' + t('kc.rc.scan')" data-testid="count-scan" @keydown.enter.prevent="scan" /></label>
     </template>
-    <div v-if="note" class="banner small" data-testid="count-note">{{ note }}</div>
+    <div v-if="note" class="banner info small" data-testid="count-note">{{ note }}</div>
     <div v-if="c && c.recounting" class="banner warn small" data-testid="count-recounting">{{ t('kc.ct.r.recounting') }}</div>
     <div v-else-if="c && !c.see_book" class="banner warn small" data-testid="count-blind">🙈 {{ t('kc.ct.r.blind') }}</div>
     <StockGrid v-if="c" ref="sheetRef" kind="count" :cols="cols" :rows="rows" :foot="foot" test="count-grid" @submit="submit" />
@@ -286,45 +417,85 @@ const watchList = computed<Watch[]>(() => {
           <button class="btn small link" :aria-label="t('back')" @click="emit('close')">‹</button>
           <b class="grow title">{{ c?.name }} <span v-if="c" class="muted small">{{ c.no }}</span></b>
           <span class="muted small" data-testid="count-progress">{{ done }} / {{ mine.length }}</span>
+          <button v-if="counting && !c?.recounting && !(split && view === null)" type="button" class="btn small" :class="{ primary: reordering }"
+            data-testid="count-reorder" @click="reordering ? endReorder() : startReorder()">{{ reordering ? t('kc.cr.reorder_done') : t('kc.cr.reorder') }}</button>
           <button v-if="wide && !work" type="button" class="btn small" data-testid="count-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button>
         </div>
         <div class="bar"><i :style="{ width: (mine.length ? done / mine.length * 100 : 0) + '%' }" /></div>
       </div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad small" data-testid="count-error">{{ error }}</div>
-        <div v-if="note" class="banner small" data-testid="count-note">{{ note }}</div>
+        <div v-if="note" class="banner info small" data-testid="count-note">{{ note }}</div>
         <div v-if="c && c.recounting" class="banner warn small" data-testid="count-recounting">{{ t('kc.ct.r.recounting') }}</div>
-        <div v-else-if="c && !c.see_book" class="banner warn small" data-testid="count-blind">🙈 {{ t('kc.ct.r.blind') }}</div>
-        <template v-for="g in groups" :key="g.place">
-          <div class="place small muted">{{ g.place }}</div>
+        <div v-else-if="c && !c.see_book && !(split && view === null)" class="banner warn small" data-testid="count-blind">🙈 {{ t('kc.ct.r.blind') }}</div>
+        <!-- the places given to people (Q10) -->
+        <template v-if="split && view === null && c">
+          <div class="banner info small" data-testid="count-split">👥 {{ t('kc.cr.split_hint') }}</div>
+          <div v-for="p in c.places" :key="p.place_id" class="pcard" :class="['p-' + placeState(p), { 'p-mine': p.mine && placeState(p) !== 'done' }]" data-testid="count-place" :data-place="p.name || t('kc.ct.r.no_place')"
+            :data-state="placeState(p)" :data-mine="p.mine ? '1' : null" @click="openPlace(p.place_id)">
+            <div class="row between"><b>{{ p.name || t('kc.ct.r.no_place') }}</b>
+              <span class="pill" :class="'ps-' + placeState(p)">{{ t('kc.cr.' + placeState(p)) }}</span></div>
+            <div class="small muted">
+              {{ p.by && p.counted < p.lines ? t('kc.cr.by', { name: p.by }) : p.mine ? t('kc.cr.yours') : p.user ? t('kc.cr.given', { name: p.user }) : t('kc.cr.anyone') }}
+              · {{ p.items.join('、') }}{{ p.lines > p.items.length ? '…' : '' }} · {{ t('kc.cr.progress', { n: p.counted, all: p.lines }) }}</div>
+            <div class="pbar"><i :style="{ width: (p.lines ? p.counted / p.lines * 100 : 0) + '%' }" /></div>
+            <button v-if="placeState(p) === 'nobody'" type="button" class="btn small primary take" data-testid="count-take" @click.stop="takePlace(p)">{{ p.mine ? t('kc.cr.start') : t('kc.cr.take') }}</button>
+            <button v-else-if="placeState(p) === 'doing'" type="button" class="btn small take" data-testid="count-go" @click.stop="openPlace(p.place_id)">{{ t('kc.cr.go') }}</button>
+          </div>
+          <small class="muted">{{ t('kc.cr.left_places', { n: placesLeft }) }}</small>
+        </template>
+        <div v-if="split && view !== null && c" class="ptabs" role="tablist">
+          <button type="button" class="ptab" data-testid="count-places" @click="view = null; act = null">‹ {{ t('kc.cr.places') }}</button>
+          <button v-for="p in c.places" :key="p.place_id" type="button" class="ptab" :class="{ on: view === p.place_id, ok: placeDone(p.place_id) >= placeAll(p.place_id) }"
+            data-testid="count-place-tab" :data-place="p.name || t('kc.ct.r.no_place')" @click="openPlace(p.place_id)">
+            {{ placeDone(p.place_id) >= placeAll(p.place_id) ? '✓ ' : '' }}{{ p.name || t('kc.ct.r.no_place') }} {{ placeDone(p.place_id) }}/{{ placeAll(p.place_id) }}</button>
+        </div>
+        <small v-if="reordering" class="muted" data-testid="count-reorder-hint">{{ t('kc.cr.reorder_hint') }}</small>
+        <template v-for="g in groups" :key="g.id + g.place">
+          <div class="place small muted row between">{{ g.place }}
+            <span v-if="reordering && !split" class="row mv">
+              <button type="button" class="btn small" data-act="place-up" :aria-label="t('kc.cr.up')" @click="movePlace(g.id, -1)">↑</button>
+              <button type="button" class="btn small" data-act="place-down" :aria-label="t('kc.cr.down')" @click="movePlace(g.id, 1)">↓</button></span></div>
           <div v-for="l in g.lines" :key="l.stock_item_id" class="cline" :class="{ on: written(l) }" :data-line="l.stock_item_id"
             :data-stock="l.name">
             <div class="row between">
               <b>{{ l.name }} <span v-if="l.recount" class="tag">{{ t('kc.ct.r.recount_tag') }}</span></b>
-              <span v-if="written(l)" class="ok">✓</span>
+              <span v-if="reordering" class="row mv">
+                <button type="button" class="btn small" data-act="up" :aria-label="t('kc.cr.up')" @click="moveLine(l, -1)">↑</button>
+                <button type="button" class="btn small" data-act="down" :aria-label="t('kc.cr.down')" @click="moveLine(l, 1)">↓</button></span>
+              <span v-else-if="written(l)" class="ok">✓</span>
             </div>
             <div v-if="c?.see_book && l.book != null" class="small muted" data-testid="count-book">
               {{ t('kc.ct.r.book', { q: qtyText(l.book, l.unit) }) }}
               <span v-if="l.diff != null" :class="{ red: l.diff < 0, green: l.diff > 0 }"> · {{ t('kc.ct.r.diff', { q: signedQty(l.diff, l.unit) }) }}</span>
             </div>
             <div v-if="c?.see_book && l.pending" class="small muted">{{ t('kc.ct.r.pending', { q: qtyText(l.pending, l.unit) }) }}</div>
-            <div v-if="l.units.length && editable(l) && !written(l)" class="small muted">{{ t('kc.ct.r.mixed', { unit: l.units[0].name }) }}</div>
-            <div class="row boxes">
-              <label v-for="u in countUnits(l)" :key="u.id" class="box">
-                <input v-model="boxes[l.stock_item_id][u.id]" type="number" inputmode="decimal" min="0" step="any" :disabled="!editable(l)"
-                  :data-unit="u.id === 0 ? 'base' : u.name" @change="save(l)" @keydown.enter.prevent="($event.target as HTMLInputElement).blur(); next()" />
+            <div v-if="l.units.length && editable(l) && !written(l) && !reordering" class="small muted">{{ t('kc.ct.r.mixed', { unit: l.units[0].name }) }}</div>
+            <div v-if="!reordering" class="row boxes">
+              <label v-for="u in countUnits(l)" :key="u.id" class="box" :class="{ act: pad && act?.item === l.stock_item_id && act.unit === u.id }">
+                <input v-model="boxes[l.stock_item_id][u.id]" :type="pad ? 'text' : 'number'" :inputmode="pad ? 'none' : 'decimal'" min="0" step="any"
+                  :disabled="!editable(l)" :data-unit="u.id === 0 ? 'base' : u.name" @focus="onFocus(l, u.id)" @change="save(l)"
+                  @keydown.enter.prevent="($event.target as HTMLInputElement).blur(); next()" />
                 <span>{{ u.name }}</span>
               </label>
             </div>
+            <div v-if="calcNote[l.stock_item_id] && !reordering" class="small calc" data-testid="count-calc">{{ calcNote[l.stock_item_id] }}</div>
           </div>
         </template>
         <button v-if="c?.status === 'counting'" class="btn small link danger dropbtn" data-testid="count-drop" @click="drop">{{ t('kc.ct.r.drop') }}</button>
       </div>
+      <!-- the keypad (Q9): a key keeps the box in hand -->
+      <div v-if="pad && !(split && view === null)" class="pad" data-testid="count-pad">
+        <button v-for="k in PAD" :key="k" type="button" class="pk" :class="{ op: '+×−'.includes(k) && k.length === 1, none: k === 'none' }" :data-key="k"
+          :aria-label="k === 'back' ? t('kc.cr.back') : undefined" @mousedown.prevent @click="key(k)">{{ keyText(k) }}</button>
+      </div>
       <div v-if="counting" class="sheet-foot row foot">
         <input v-model="code" class="scan" :placeholder="'⌗ ' + t('kc.rc.scan')" :aria-label="t('kc.rc.scan')" data-testid="count-scan"
           @keydown.enter.prevent="scan" />
-        <button v-if="done < mine.length" class="btn" data-testid="count-next" @click="next">{{ t('kc.ct.r.next') }}</button>
-        <button class="btn primary" :disabled="busy || !done" data-testid="count-submit" @click="submit">{{ t('kc.ct.r.submit') }}</button>
+        <button v-if="done < mine.length && !(split && view === null)" class="btn" :class="{ primary: pad, grow: pad }" data-testid="count-next"
+          @mousedown.prevent @click="pad ? padNext() : next()">{{ t('kc.ct.r.next') }}</button>
+        <button class="btn" :class="{ primary: !pad }" :disabled="busy || !done" data-testid="count-submit" @click="submit">
+          {{ split && placesLeft ? t('kc.cr.submit_left', { n: placesLeft }) : t('kc.ct.r.submit') }}</button>
       </div>
     </div>
   </div>
@@ -349,6 +520,32 @@ const watchList = computed<Watch[]>(() => {
 .red { color: var(--brand); }
 .green { color: #1e7b3c; }
 .foot { gap: 8px; }
+/* 按位置分人 (Q10) */
+.pcard { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 6px; background: #fff; cursor: pointer; }
+.pcard.p-done { border-color: #cfe7d6; }
+.pcard.p-mine { border-color: var(--brand); box-shadow: 0 0 0 2px #fbe3da; }
+.pcard .take { justify-self: start; }
+.pill.ps-done { background: #e6f4ea; color: #1e7b3c; }
+.pill.ps-doing { background: #e8f0fe; color: #1a56c4; }
+.pill.ps-nobody { background: #fff4e0; color: #9a5b00; }
+.pbar { height: 5px; background: #f1ece4; border-radius: 3px; overflow: hidden; }
+.pbar i { display: block; height: 100%; background: var(--brand); }
+.p-done .pbar i { background: #1e7b3c; }
+.ptabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.ptab { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.ptab.ok { border-color: #cfe7d6; color: #1e7b3c; background: #eefaf3; }
+.ptab.on { background: #2b211c; border-color: #2b211c; color: #fff; }
+/* 路线顺序 (Q11) */
+.mv { gap: 4px; }
+.mv .btn { min-width: 36px; }
+/* the keypad (Q9) */
+.box.act { border-color: var(--brand); box-shadow: 0 0 0 2px #fbe3da; }
+.calc { color: #6b5a4e; }
+.pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 10px; background: #efebe6; }
+.pk { min-height: 46px; border: 0; border-radius: 10px; background: #fff; font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; color: var(--ink, #222); }
+.pk.op { background: #ddd7d0; }
+.pk.none { background: #fdf0e6; color: var(--brand); font-size: 15px; }
+.pk:active { filter: brightness(.92); }
 .scan { flex: 1; min-width: 0; }
 .dropbtn { justify-self: start; }
 </style>

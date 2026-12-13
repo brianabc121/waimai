@@ -7223,6 +7223,34 @@
   "my": "“{name}” ၏ ကွာခြားချက်ကို စစ်ပြီး အတည်ပြုရန် စောင့်နေသည်",
   "km": "«{name}» កំពុងរង់ចាំអ្នកពិនិត្យភាពខុសគ្នា និងបញ្ជាក់"
  },
+ "sys.push.kc.count_place": {
+  "zh": "该盘点了：{sheet}",
+  "en": "Time to count: {sheet}",
+  "zh-Hant": "該盤點了：{sheet}",
+  "th": "ถึงเวลานับสต็อก: {sheet}",
+  "vi": "Đến giờ kiểm kê: {sheet}",
+  "fr": "C’est l’heure de l’inventaire : {sheet}",
+  "ar": "حان وقت الجرد: {sheet}",
+  "es": "Hora de contar: {sheet}",
+  "ru": "Пора считать: {sheet}",
+  "ja": "棚卸の時間です：{sheet}",
+  "my": "စာရင်းစစ်ချိန် ရောက်ပြီ: {sheet}",
+  "km": "ដល់ម៉ោងរាប់ស្តុកហើយ៖ {sheet}"
+ },
+ "sys.push.kc.count_place_body": {
+  "zh": "分给你的位置：{places}",
+  "en": "Your places: {places}",
+  "zh-Hant": "分給你的位置：{places}",
+  "th": "ตำแหน่งที่มอบให้คุณ: {places}",
+  "vi": "Vị trí giao cho bạn: {places}",
+  "fr": "Vos emplacements : {places}",
+  "ar": "الأماكن المسندة إليك: {places}",
+  "es": "Tus ubicaciones: {places}",
+  "ru": "Ваши места: {places}",
+  "ja": "担当の場所：{places}",
+  "my": "သင့်တာဝန် နေရာများ: {places}",
+  "km": "ទីតាំងដែលចាត់ឱ្យអ្នក៖ {places}"
+ },
  "sys.push.kc.recount": {
   "zh": "请复盘 {n} 行：{no}",
   "en": "Count {n} lines again: {no}",
