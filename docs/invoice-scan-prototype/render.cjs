@@ -5,8 +5,8 @@ const { mkdirSync } = require('fs')
 const { execFileSync } = require('child_process')
 const { chromium } = require('playwright')
 
-const names = ['now', 'research', 'capture', 'review-phone', 'review-pc', 'match', 'order', 'money', 'inbox', 'later', 'platform', 'flow']
-const widths = { 1: 1720, 2: 1720, 3: 1320, 4: 1380, 5: 1720, 6: 1720, 7: 1500, 8: 1720, 9: 1720, 10: 1720, 11: 1720, 12: 1720 }
+const names = ['now', 'capture', 'review', 'fix', 'submit', 'order']
+const widths = { 1: 1360, 2: 1380, 3: 1420, 4: 1380, 5: 1380, 6: 1380 }
 const only = process.argv.slice(2).map(Number)
 const out = process.env.OUT || path.resolve(__dirname, '../invoice-scan-screens')
 mkdirSync(out, { recursive: true })
