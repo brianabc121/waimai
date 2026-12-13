@@ -40,6 +40,10 @@ type CountSheet struct {
 	UserIDs     []int64 `json:"user_ids"`
 	Blind       bool    `json:"blind"`
 	AutoPost    bool    `json:"auto_post"`
+	// the route (Q11) and who counts each place (Q10): stock_count_route.go
+	PlaceOrder []int64       `json:"place_order"`
+	ItemOrder  []int64       `json:"item_order"`
+	People     []PlacePerson `json:"people"`
 	// how many stock items it covers now
 	Items int `json:"items"`
 	// the count of it going on or waiting to be checked, and when it was
@@ -88,7 +92,11 @@ type StockCount struct {
 	Recounting bool             `json:"recounting"`
 	CanCheck   bool             `json:"can_check"`
 	Lines      []StockCountLine `json:"lines"`
-	Settings   *CountLimits     `json:"limits,omitempty"`
+	// the places of its lines in their order: who counts and took each (Q10)
+	Places []CountPlace `json:"places"`
+	// Split: the sheet gives places to people (the phone starts from the places)
+	Split    bool         `json:"split"`
+	Settings *CountLimits `json:"limits,omitempty"`
 }
 
 type CountLimits struct {
@@ -103,6 +111,7 @@ type StockCountLine struct {
 	Units       []StockUnit `json:"units"`
 	Barcodes    []string    `json:"barcodes"`
 	Place       string      `json:"place"`
+	PlaceID     int64       `json:"place_id"`
 	Qty         *int64      `json:"qty"`
 	Typed       string      `json:"typed"`
 	CountedAt   *time.Time  `json:"counted_at,omitempty"`
@@ -163,14 +172,16 @@ func (a *App) CountSheets(ctx context.Context, u *User, branchID int64, mine boo
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT id, name, full_count, item_ids, place_ids, category_ids, user_ids, blind, auto_post,
-		(SELECT max(d.posted_at) FROM stock_docs d WHERE d.sheet_id = c.id AND d.status = 'posted')
+		(SELECT max(d.posted_at) FROM stock_docs d WHERE d.sheet_id = c.id AND d.status = 'posted'), place_order, item_order
 		FROM count_sheets c WHERE branch_id=$1 AND NOT archived ORDER BY sort, id`, branchID)
 	if err != nil {
 		return nil, err
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (CountSheet, error) {
 		var c CountSheet
-		err := r.Scan(&c.ID, &c.Name, &c.Full, &c.ItemIDs, &c.PlaceIDs, &c.CategoryIDs, &c.UserIDs, &c.Blind, &c.AutoPost, &c.LastDone)
+		c.People = []PlacePerson{}
+		err := r.Scan(&c.ID, &c.Name, &c.Full, &c.ItemIDs, &c.PlaceIDs, &c.CategoryIDs, &c.UserIDs, &c.Blind, &c.AutoPost, &c.LastDone,
+			&c.PlaceOrder, &c.ItemOrder)
 		return c, err
 	})
 	if err != nil {
@@ -178,6 +189,9 @@ func (a *App) CountSheets(ctx context.Context, u *User, branchID int64, mine boo
 	}
 	if mine && u != nil {
 		out = slices.DeleteFunc(out, func(c CountSheet) bool { return len(c.UserIDs) > 0 && !slices.Contains(c.UserIDs, u.ID) })
+	}
+	if err := sheetPeople(ctx, a.DB, out); err != nil {
+		return nil, err
 	}
 	for i := range out {
 		items, err := sheetItems(ctx, a.DB, branchID, &out[i])
@@ -307,27 +321,33 @@ func (a *App) ArchiveCountSheet(ctx context.Context, branchID, id int64) error {
 }
 
 type countItem struct {
-	id    int64
-	place string
+	id      int64
+	place   string
+	placeID *int64
+	name    string
+	unit    string
 }
 
 // sheetItems are the stock items a count sheet covers in the store, in the
-// order one walks the store: by the first place each is kept, then by
-// category and name. A prepared item made as it is sold has no book of its
-// own and is not counted; nor what the store does not use.
+// order one walks the store: by the first place each is kept, the places in
+// the sheet's route (then as the store sorts them), the items of a place as
+// the route has them (then by category and name). A prepared item made as it
+// is sold has no book of its own and is not counted; nor what the store does
+// not use.
 func sheetItems(ctx context.Context, q Querier, branchID int64, c *CountSheet) ([]countItem, error) {
 	var out []countItem
-	err := rowsEach(ctx, q, `SELECT s.id, COALESCE(p.name, '')
+	err := rowsEach(ctx, q, `SELECT s.id, COALESCE(p.name, ''), p.id, s.name, s.unit
 		FROM stock_items s JOIN branches b ON b.merchant_id = s.merchant_id AND b.id = $1
 		LEFT JOIN stock_levels l ON l.branch_id = b.id AND l.stock_item_id = s.id
 		LEFT JOIN stock_places p ON p.id = l.places[1] AND NOT p.archived
 		LEFT JOIN stock_categories c ON c.id = s.category_id
 		WHERE NOT s.archived AND NOT (s.class = 'semi' AND s.semi_mode = 'expand') AND NOT COALESCE(l.unused, false)
 			AND ($2 OR s.id = ANY($3) OR l.places && $4::bigint[] OR s.category_id = ANY($5))
-		ORDER BY p.sort NULLS LAST, p.id NULLS LAST, c.sort NULLS LAST, s.name, s.id`,
-		[]any{branchID, c.Full, c.ItemIDs, c.PlaceIDs, c.CategoryIDs}, func(r pgx.Rows) error {
+		ORDER BY p.id IS NULL, array_position($6::bigint[], p.id) NULLS LAST, p.sort, p.id,
+			array_position($7::bigint[], s.id) NULLS LAST, c.sort NULLS LAST, s.name, s.id`,
+		[]any{branchID, c.Full, c.ItemIDs, c.PlaceIDs, c.CategoryIDs, c.PlaceOrder, c.ItemOrder}, func(r pgx.Rows) error {
 			var x countItem
-			if err := r.Scan(&x.id, &x.place); err != nil {
+			if err := r.Scan(&x.id, &x.place, &x.placeID, &x.name, &x.unit); err != nil {
 				return err
 			}
 			out = append(out, x)
@@ -361,9 +381,9 @@ func (a *App) StartCount(ctx context.Context, u *User, branchID, sheetID int64, 
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var c CountSheet
-		err := tx.QueryRow(ctx, `SELECT id, name, full_count, item_ids, place_ids, category_ids, user_ids, blind, auto_post
+		err := tx.QueryRow(ctx, `SELECT id, name, full_count, item_ids, place_ids, category_ids, user_ids, blind, auto_post, place_order, item_order
 			FROM count_sheets WHERE id=$1 AND branch_id=$2 AND NOT archived FOR UPDATE`, sheetID, branchID).
-			Scan(&c.ID, &c.Name, &c.Full, &c.ItemIDs, &c.PlaceIDs, &c.CategoryIDs, &c.UserIDs, &c.Blind, &c.AutoPost)
+			Scan(&c.ID, &c.Name, &c.Full, &c.ItemIDs, &c.PlaceIDs, &c.CategoryIDs, &c.UserIDs, &c.Blind, &c.AutoPost, &c.PlaceOrder, &c.ItemOrder)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -400,8 +420,8 @@ func (a *App) StartCount(ctx context.Context, u *User, branchID, sheetID int64, 
 			return err
 		}
 		for i, x := range items {
-			if _, err := tx.Exec(ctx, `INSERT INTO stock_count_lines (doc_id, stock_item_id, sort, place) VALUES ($1,$2,$3,$4)`,
-				docID, x.id, i, x.place); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO stock_count_lines (doc_id, stock_item_id, sort, place, place_id) VALUES ($1,$2,$3,$4,$5)`,
+				docID, x.id, i, x.place, x.placeID); err != nil {
 				return err
 			}
 		}
@@ -509,13 +529,13 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 		pendingV                           int64
 	}
 	var rs []raw
-	err = rowsEach(ctx, q, `SELECT l.stock_item_id, s.name, s.unit, l.place, l.qty, l.typed, l.counted_at, COALESCE(u.display_name, ''),
-		l.recount, l.recount_by, l.book, l.pending, l.first_qty, l.diff, l.amount
+	err = rowsEach(ctx, q, `SELECT l.stock_item_id, s.name, s.unit, l.place, COALESCE(l.place_id, 0), l.qty, l.typed, l.counted_at,
+		COALESCE(u.display_name, ''), l.recount, l.recount_by, l.book, l.pending, l.first_qty, l.diff, l.amount
 		FROM stock_count_lines l JOIN stock_items s ON s.id = l.stock_item_id LEFT JOIN users u ON u.id = l.counted_by
 		WHERE l.doc_id=$1 ORDER BY l.sort, l.id`, []any{docID}, func(r pgx.Rows) error {
 		var x raw
 		x.Units, x.Barcodes = []StockUnit{}, []string{}
-		if err := r.Scan(&x.StockItemID, &x.Name, &x.Unit, &x.Place, &x.Qty, &x.Typed, &x.CountedAt, &x.CountedBy, &x.Recount,
+		if err := r.Scan(&x.StockItemID, &x.Name, &x.Unit, &x.Place, &x.PlaceID, &x.Qty, &x.Typed, &x.CountedAt, &x.CountedBy, &x.Recount,
 			&x.RecountBy, &x.book, &x.pendingV, &x.first, &x.diff, &x.amount); err != nil {
 			return err
 		}
@@ -573,6 +593,9 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 			}
 		}
 		c.Lines = append(c.Lines, l)
+	}
+	if err := countPlaces(ctx, q, u, c); err != nil {
+		return nil, err
 	}
 	// handed in: what it would come to, for who checks it and may see costs
 	if costs && c.SeeBook && c.Status == "submitted" {
@@ -681,8 +704,16 @@ func (a *App) CountLine(ctx context.Context, u *User, branchID, docID, itemID in
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE stock_count_lines SET qty=$3, typed=$4, counted_at=clock_timestamp(), counted_by=$5, book=$6, pending=$7
-			WHERE doc_id=$1 AND stock_item_id=$2`, docID, itemID, *in.Qty, in.Typed, moveUser(actor), book, pending)
+		if _, err = tx.Exec(ctx, `UPDATE stock_count_lines SET qty=$3, typed=$4, counted_at=clock_timestamp(), counted_by=$5, book=$6, pending=$7
+			WHERE doc_id=$1 AND stock_item_id=$2`, docID, itemID, *in.Qty, in.Typed, moveUser(actor), book, pending); err != nil {
+			return err
+		}
+		// the first to count in a place takes it (Q10)
+		if by := moveUser(actor); by != nil {
+			_, err = tx.Exec(ctx, `INSERT INTO stock_count_claims (doc_id, place_id, user_id)
+				SELECT $1, COALESCE(place_id, 0), $3 FROM stock_count_lines WHERE doc_id=$1 AND stock_item_id=$2 ON CONFLICT DO NOTHING`,
+				docID, itemID, by)
+		}
 		return err
 	})
 	if err != nil {

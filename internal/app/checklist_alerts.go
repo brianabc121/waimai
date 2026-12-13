@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,17 @@ type ckAlertMark struct {
 	// retest: a number out of range checked again, reminded at its time
 	// whatever the checklist says; redo: sent back, told when it was
 	retest, redo bool
+	// a count item: its count sheet, and the people the sheet gives
+	// places to (docs/INVENTORY_FORM_DESIGN.md §9, Q10), told at its time
+	sheetID  int64
+	sheet    string
+	counters []ckCounter
+}
+
+// ckCounter is a place of a count sheet given to someone.
+type ckCounter struct {
+	user  int64
+	place string
 }
 
 type ckAlertRun struct {
@@ -101,9 +113,29 @@ func (a *App) remindChecklists(ctx context.Context, now time.Time) (int, error) 
 			}
 			for i := range r.marks {
 				m := &r.marks[i]
+				// a count item whose sheet gives places to people: they are
+				// told their places at its time (its own, else the time's
+				// start), in place of the plain reminder
+				placed := map[int64]bool{}
+				if len(m.counters) > 0 && !m.redo {
+					when, on := r.starts, r.remindStart
+					if m.at != nil {
+						when, on = *m.at, r.remindAt || m.retest
+					}
+					if on && fresh(when) && now.Before(m.due) {
+						for _, c := range m.counters {
+							if duty.at(c.user) && !placed[c.user] {
+								placed[c.user] = true
+								alerts = append(alerts, ckAlert{run: r, mark: m, kind: "count", user: c.user})
+							}
+						}
+					}
+				}
 				if (r.remindAt || m.retest) && !m.redo && m.at != nil && fresh(*m.at) && now.Before(m.due) {
 					for _, u := range who {
-						alerts = append(alerts, ckAlert{run: r, mark: m, kind: "at", user: u})
+						if !placed[u] {
+							alerts = append(alerts, ckAlert{run: r, mark: m, kind: "at", user: u})
+						}
 					}
 				}
 				if r.remindLate && fresh(m.due) {
@@ -169,16 +201,54 @@ func loadAlertRuns(ctx context.Context, q Querier, where string, args ...any) ([
 	for _, r := range runs {
 		ids = append(ids, r.id)
 	}
-	err = rowsEach(ctx, q, `SELECT run_id, id, item_id, name, at_time, due_at, retest_of IS NOT NULL, redo_of IS NOT NULL FROM checklist_marks
-		WHERE run_id = ANY($1) AND status IN ('todo', 'redo') ORDER BY run_id, sort, id`, []any{ids}, func(row pgx.Rows) error {
-		var runID int64
-		var m ckAlertMark
-		if err := row.Scan(&runID, &m.id, &m.itemID, &m.name, &m.at, &m.due, &m.retest, &m.redo); err != nil {
+	sheets := map[int64]bool{}
+	err = rowsEach(ctx, q, `SELECT m.run_id, m.id, m.item_id, m.name, m.at_time, m.due_at, m.retest_of IS NOT NULL, m.redo_of IS NOT NULL,
+			COALESCE((SELECT cs.id FROM checklist_items i JOIN checklist_runs r ON r.id = m.run_id JOIN count_sheets cs
+				ON cs.branch_id = r.branch_id AND cs.name = i.count_sheet AND NOT cs.archived
+				WHERE i.id = m.item_id AND m.method = 'count' AND i.count_sheet <> '' ORDER BY cs.id LIMIT 1), 0)
+		FROM checklist_marks m WHERE m.run_id = ANY($1) AND m.status IN ('todo', 'redo') ORDER BY m.run_id, m.sort, m.id`, []any{ids},
+		func(row pgx.Rows) error {
+			var runID int64
+			var m ckAlertMark
+			if err := row.Scan(&runID, &m.id, &m.itemID, &m.name, &m.at, &m.due, &m.retest, &m.redo, &m.sheetID); err != nil {
+				return err
+			}
+			if m.sheetID != 0 {
+				sheets[m.sheetID] = true
+			}
+			byID[runID].marks = append(byID[runID].marks, m)
+			return nil
+		})
+	if err != nil || len(sheets) == 0 {
+		return runs, err
+	}
+	// the people the count sheets give places to, in the sheets' order
+	sheetIDs := make([]int64, 0, len(sheets))
+	for id := range sheets {
+		sheetIDs = append(sheetIDs, id)
+	}
+	names := map[int64]string{}
+	counters := map[int64][]ckCounter{}
+	err = rowsEach(ctx, q, `SELECT cs.id, cs.name, sp.user_id, p.name FROM count_sheet_places sp JOIN count_sheets cs ON cs.id = sp.sheet_id
+		JOIN stock_places p ON p.id = sp.place_id WHERE sp.sheet_id = ANY($1)
+		ORDER BY cs.id, array_position(cs.place_order, p.id) NULLS LAST, p.sort, p.id`, []any{sheetIDs}, func(row pgx.Rows) error {
+		var id int64
+		var n string
+		var c ckCounter
+		if err := row.Scan(&id, &n, &c.user, &c.place); err != nil {
 			return err
 		}
-		byID[runID].marks = append(byID[runID].marks, m)
+		names[id] = n
+		counters[id] = append(counters[id], c)
 		return nil
 	})
+	for _, r := range runs {
+		for i := range r.marks {
+			if m := &r.marks[i]; m.sheetID != 0 {
+				m.sheet, m.counters = names[m.sheetID], counters[m.sheetID]
+			}
+		}
+	}
 	return runs, err
 }
 
@@ -355,6 +425,26 @@ func (a *App) pushAlerts(ctx context.Context, tx pgx.Tx, alerts []ckAlert, now t
 		case "manual":
 			msg.TitleKey, msg.BodyKey = "sys.push.ck.manual", "sys.push.ck.manual_body"
 			msg.Args = []string{"list", joinNames(lists, 2), "n", strconv.Itoa(pending)}
+		case "count":
+			var sheets, places []string
+			var sheetIDs []int64
+			for _, x := range list {
+				if !slices.Contains(sheetIDs, x.mark.sheetID) {
+					sheetIDs, sheets = append(sheetIDs, x.mark.sheetID), append(sheets, x.mark.sheet)
+				}
+				for _, c := range x.mark.counters {
+					if c.user == g.user && !slices.Contains(places, c.place) {
+						places = append(places, c.place)
+					}
+				}
+			}
+			// one sheet: straight to its count on the workbench
+			msg.URL = "/work?tab=me"
+			if len(sheetIDs) == 1 {
+				msg.URL = fmt.Sprintf("/work?tab=me&stock=count:%d", sheetIDs[0])
+			}
+			msg.TitleKey, msg.BodyKey = "sys.push.kc.count_place", "sys.push.kc.count_place_body"
+			msg.Args = []string{"sheet", joinNames(sheets, 2), "places", joinNames(places, 3)}
 		}
 		if err := enqueue(ctx, tx, "push", pushJob{UserID: g.user, Message: msg}); err != nil {
 			return 0, err

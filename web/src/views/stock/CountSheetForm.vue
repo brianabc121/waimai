@@ -3,8 +3,10 @@
 // items of some places or categories, and some picked), who counts it,
 // blind or not, taken as soon as it is handed in or not. The ABC classes
 // help pick what to count every day.
-import { computed, reactive, ref } from 'vue'
-import { post, put } from '../../api'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { get, post, put } from '../../api'
+import type { CountRoute, RoutePlace } from '../../stockCount'
+import '../../stockCount'
 import { t } from '../../i18n'
 import { stockError, type CountPerson, type CountSheet, type StockABCRow, type StockOverview } from '../../stock'
 
@@ -30,6 +32,33 @@ const shown = computed(() => {
 })
 function pickA() { f.item_ids = [...new Set([...f.item_ids, ...aItems.value.map(x => x.id)])] }
 
+// ---- 路线和谁来盘 (docs/INVENTORY_FORM_DESIGN.md §9, Q10, Q11, 效果图 09):
+// the places and their stock items as the shelves have them, ↑ ↓; who
+// counts each place. A sheet saved first. ----
+const route = ref<RoutePlace[] | null>(null)
+const routeWas = ref('')
+const routeKey = () => JSON.stringify(route.value)
+onMounted(async () => {
+  if (!s) return
+  try { route.value = (await get<CountRoute>(`${props.base}/stock/count-sheets/${s.id}/route`)).places; routeWas.value = routeKey() } catch (e) { error.value = stockError(e) }
+})
+function swap<T>(xs: T[], i: number, j: number) { if (j < 0 || j >= xs.length) return; [xs[i], xs[j]] = [xs[j], xs[i]] }
+// the places kept nowhere stay last
+function movePlace(i: number, by: number) {
+  const ps = route.value!
+  if (!ps[i].place_id || !ps[i + by]?.place_id) return
+  swap(ps, i, i + by)
+}
+async function saveRoute() {
+  if (!s || !route.value || routeKey() === routeWas.value) return
+  const ps = route.value
+  await put(`${props.base}/stock/count-sheets/${s.id}/route`, {
+    place_order: ps.filter(p => p.place_id).map(p => p.place_id),
+    item_order: ps.flatMap(p => p.items.map(x => x.id)),
+    people: ps.filter(p => p.place_id && p.user_id).map(p => ({ place_id: p.place_id, user_id: p.user_id })),
+  })
+}
+
 async function save() {
   error.value = ''
   if (!f.name.trim()) { error.value = t('kc.ct.f.name'); return }
@@ -37,6 +66,7 @@ async function save() {
   busy.value = true
   try {
     const v = s ? await put<CountSheet>(`${props.base}/stock/count-sheets/${s.id}`, f) : await post<CountSheet>(`${props.base}/stock/count-sheets`, f)
+    await saveRoute()
     emit('saved', v)
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }
 }
@@ -75,6 +105,29 @@ async function save() {
           <small class="muted">{{ t('kc.ct.f.who_hint') }}</small>
           <div class="chips"><label v-for="p in people" :key="p.id" class="chip" :data-person="p.name"><input v-model="f.user_ids" type="checkbox" :value="p.id" />{{ p.name }}</label></div>
         </fieldset>
+        <fieldset class="box" data-testid="count-route">
+          <legend>{{ t('kc.cr.route') }}</legend>
+          <small class="muted">{{ s ? t('kc.cr.route_hint') : t('kc.cr.route_new') }}</small>
+          <small v-if="route && !route.length" class="muted">{{ t('kc.cr.route_none') }}</small>
+          <div v-for="(p, i) in route ?? []" :key="p.place_id" class="rplace" data-testid="count-route-place" :data-place="p.name || t('kc.cr.no_place')">
+            <div class="row between rhead">
+              <b>{{ i + 1 }}. {{ p.name || t('kc.cr.no_place') }} <span class="muted small">{{ t('kc.ct.items_n', { n: p.items.length }) }}</span></b>
+              <span class="row rbtns">
+                <select v-if="p.place_id" v-model="p.user_id" :aria-label="t('kc.cr.who')" data-testid="count-route-who">
+                  <option :value="null">{{ t('kc.cr.anyone_opt') }}</option>
+                  <option v-for="x in people" :key="x.id" :value="x.id">{{ x.name }}</option></select>
+                <button v-if="p.place_id" type="button" class="btn small" data-act="place-up" :disabled="i === 0" @click="movePlace(i, -1)">↑</button>
+                <button v-if="p.place_id" type="button" class="btn small" data-act="place-down" :disabled="!route![i + 1]?.place_id" @click="movePlace(i, 1)">↓</button>
+              </span>
+            </div>
+            <div v-for="(x, k) in p.items" :key="x.id" class="row between ritem" :data-stock="x.name">
+              <span>{{ x.name }} <span class="muted small">{{ x.unit }}</span></span>
+              <span class="row rbtns">
+                <button type="button" class="btn small" data-act="up" :disabled="k === 0" @click="swap(p.items, k, k - 1)">↑</button>
+                <button type="button" class="btn small" data-act="down" :disabled="k === p.items.length - 1" @click="swap(p.items, k, k + 1)">↓</button></span>
+            </div>
+          </div>
+        </fieldset>
         <label class="check"><input v-model="f.blind" type="checkbox" data-testid="count-sheet-blind" />{{ t('kc.ct.blind') }}</label>
         <small class="muted">{{ t('kc.ct.f.blind_hint') }}</small>
         <label class="check"><input v-model="f.auto_post" type="checkbox" data-testid="count-sheet-auto" />{{ t('kc.ct.auto') }}</label>
@@ -101,4 +154,9 @@ async function save() {
 .abc.A { background: #fdecea; color: #b3261e; }
 .abc.B { background: #fff4e0; color: #9a5b00; }
 .end { justify-content: flex-end; gap: 8px; }
+.rplace { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
+.rhead { gap: 8px; align-items: center; flex-wrap: wrap; }
+.rbtns { gap: 4px; align-items: center; }
+.rbtns .btn { min-width: 32px; padding-inline: 6px; }
+.ritem { padding: 2px 0 2px 14px; border-top: 1px dashed var(--line); align-items: center; }
 </style>

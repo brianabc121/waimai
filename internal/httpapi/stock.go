@@ -65,11 +65,15 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/stock/count-sheets", s.withBranch(pInvManage, s.saveCountSheet))
 	auth.PUT(b+"/stock/count-sheets/:id", s.withBranch(pInvManage, s.saveCountSheet))
 	auth.DELETE(b+"/stock/count-sheets/:id", s.withBranch(pInvManage, s.archiveCountSheet))
+	auth.GET(b+"/stock/count-sheets/:id/route", s.withBranch(pInvManage, s.countRoute))
+	auth.PUT(b+"/stock/count-sheets/:id/route", s.withBranch(pInvManage, s.saveCountRoute))
 	auth.GET(b+"/stock/abc", s.withBranch(pInvManage, s.stockABC))
 	auth.GET(b+"/stock/counts", s.withBranch(pInvDaily, s.stockCounts))
 	auth.POST(b+"/stock/counts", s.withBranch(pInvDaily, s.startCount))
 	auth.GET(b+"/stock/counts/:id", s.withBranch(pInvDaily, s.stockCount))
 	auth.PUT(b+"/stock/counts/:id/lines/:item", s.withBranch(pInvDaily, s.countLine))
+	auth.POST(b+"/stock/counts/:id/claim", s.withBranch(pInvDaily, s.claimCountPlace))
+	auth.PUT(b+"/stock/counts/:id/order", s.withBranch(pInvDaily, s.orderCount))
 	auth.POST(b+"/stock/counts/:id/submit", s.withBranch(pInvDaily, s.countAct("submit")))
 	auth.POST(b+"/stock/counts/:id/void", s.withBranch(pInvDaily, s.countAct("void")))
 	auth.POST(b+"/stock/counts/:id/post", s.withBranch(pInvManage, s.countAct("post")))
@@ -114,6 +118,8 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(w+"/stock/counts", s.workStock(s.startCount))
 	auth.GET(w+"/stock/counts/:id", s.workStock(s.stockCount))
 	auth.PUT(w+"/stock/counts/:id/lines/:item", s.workStock(s.countLine))
+	auth.POST(w+"/stock/counts/:id/claim", s.workStock(s.claimCountPlace))
+	auth.PUT(w+"/stock/counts/:id/order", s.workStock(s.orderCount))
 	auth.POST(w+"/stock/counts/:id/submit", s.workStock(s.countAct("submit")))
 	auth.POST(w+"/stock/counts/:id/void", s.workStock(s.countAct("void")))
 	auth.GET(w+"/stock/waste-reasons", s.workStock(s.wasteReasons))
@@ -457,6 +463,59 @@ func (s *Server) countLine(c *gin.Context, bid int64) {
 		return
 	}
 	v, err := s.App.CountLine(c, currentUser(c), bid, id, item, in, staffActor(c))
+	reply(c, v, err)
+}
+
+// 盘点的路线和分人 (docs/INVENTORY_FORM_DESIGN.md §9, Q10, Q11)
+func (s *Server) countRoute(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.CountSheetRoute(c, bid, id)
+	reply(c, v, err)
+}
+
+func (s *Server) saveCountRoute(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.CountRouteInput
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SaveCountRoute(c, bid, id, in)
+	reply(c, v, err)
+}
+
+func (s *Server) claimCountPlace(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		PlaceID int64 `json:"place_id"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.ClaimCountPlace(c, currentUser(c), bid, id, in.PlaceID, staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) orderCount(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Items []int64 `json:"items"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.OrderCountLines(c, currentUser(c), bid, id, in.Items)
 	reply(c, v, err)
 }
 
