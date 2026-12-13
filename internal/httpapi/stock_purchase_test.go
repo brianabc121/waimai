@@ -53,7 +53,7 @@ func TestStockPurchaseOverHTTP(t *testing.T) {
 			kid = m["id"]
 		}
 	}
-	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": true})
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": allStockActs})
 	kitchen := login(t, f.kitchen)
 	open := kitchen.want(200, "", "GET", work+"/stock/orders", nil)["docs"].([]any)
 	if len(open) != 1 || open[0].(map[string]any)["total"] != nil {

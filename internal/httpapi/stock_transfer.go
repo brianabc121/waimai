@@ -20,8 +20,8 @@ func (s *Server) transferRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.POST(b+"/stock/requests/:id/close", s.withBranch(pInvManage, s.closeRequest))
 	auth.GET(b+"/stock/stores", s.withBranch(pInvDaily, s.stockStores))
 	// the workbench takes in what another store sent
-	auth.GET(w+"/stock/transfers", s.workStock(s.transfersToTake))
-	auth.POST(w+"/stock/transfers/:id/receive", s.workStock(s.receiveTransfer))
+	auth.GET(w+"/stock/transfers", s.workStock("receive", s.transfersToTake))
+	auth.POST(w+"/stock/transfers/:id/receive", s.workStock("receive", s.receiveTransfer))
 }
 
 func (s *Server) stockTransfers(c *gin.Context, bid int64) {

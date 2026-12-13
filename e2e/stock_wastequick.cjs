@@ -81,7 +81,7 @@ await owner.waitForURL(u => !u.pathname.startsWith('/login'))
 await owner.evaluate(() => { localStorage.setItem('kc.grid', 'cards'); for (const k of Object.keys(localStorage)) if (k.startsWith('kc.draft.')) localStorage.removeItem(k) })
 must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hint: 5 }), 'stock on')
 const ming = must(await api(owner, 'POST', `${base}/staff`, { username: MING, password: 'demo1234', display_name: '阿明', role: 'staff' }), '阿明')
-must(await api(owner, 'PATCH', `${base}/staff/${ming.id ?? ming.user_id}`, { stock_daily: true }), '阿明 does daily stock work')
+must(await api(owner, 'PATCH', `${base}/staff/${ming.id ?? ming.user_id}`, { stock_acts: ['view', 'receive', 'waste', 'count', 'make'] }), '阿明 does daily stock work')
 
 const milk = must(await api(owner, 'POST', `${base}/stock/items`, { class: 'raw', name: MILK, unit: 'ml', units: [{ name: '盒', factor: 1000 * M }] }), 'the milk')
 const box = milk.units[0].id
@@ -178,6 +178,8 @@ const cupHead = wf.locator(`${tid('waste-done-head')}[data-status=posted]`)
 await cupHead.waitFor()
 const cno = await cupHead.getAttribute('data-doc')
 ok(cno !== no, 'a new write-off')
+// mine of today is read again after the write-off is shown: wait for it
+await wf.locator(`${tid('waste-mine')}[data-doc="${cno}"]`).waitFor()
 expect(await wf.locator(tid('waste-mine')).count(), 2, 'mine of today: the milk (undone) and the cups')
 await wf.locator(tid('waste-done-ok')).click()
 await card.locator(`${tid('work-stock-notice')}:has-text("${cno}")`).waitFor()

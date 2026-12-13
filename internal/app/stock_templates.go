@@ -48,7 +48,7 @@ func mayUseTemplate(u *User, branchID int64, kind string) bool {
 		return true
 	}
 	if u.Entry == EntryWork {
-		return (kind == "receive" || kind == "waste") && u.StockDaily(branchID)
+		return (kind == "receive" || kind == "waste") && u.StockCan(branchID, kind)
 	}
 	switch kind {
 	case "order":

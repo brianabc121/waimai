@@ -20,7 +20,7 @@ func TestChecklistStockItems(t *testing.T) {
 	name := uniq("w")
 	wid, err := a.CreateStaff(ctx, s.branchID, app.NewUser{Username: name, Password: "password1", DisplayName: "小林", Role: "staff"})
 	noErr(t, err)
-	_, err = a.DB.Exec(ctx, `UPDATE user_branch_roles SET stock_daily=true WHERE user_id=$1 AND branch_id=$2`, wid, s.branchID)
+	_, err = a.DB.Exec(ctx, `UPDATE user_branch_roles SET stock_acts='{view,receive,waste,count,make,return}' WHERE user_id=$1 AND branch_id=$2`, wid, s.branchID)
 	noErr(t, err)
 	worker := userByLogin(t, name)
 	wa, oa := app.Actor{Type: "staff", ID: wid}, app.Actor{Type: "staff", ID: owner.ID}

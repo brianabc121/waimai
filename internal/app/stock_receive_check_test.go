@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,8 +147,8 @@ func (b *buyer) worker(t *testing.T, limit int64) (*app.User, app.Actor) {
 	name := uniq("w")
 	wid, err := a.CreateStaff(ctx, b.branchID, app.NewUser{Username: name, Password: "password1", DisplayName: "阿明", Role: "staff"})
 	noErr(t, err)
-	yes := true
-	noErr(t, a.UpdateStaff(ctx, b.branchID, wid, app.StaffPatch{StockDaily: &yes}, b.owner))
+	allActs := slices.Clone(app.StockActs)
+	noErr(t, a.UpdateStaff(ctx, b.branchID, wid, app.StaffPatch{StockActs: &allActs}, b.owner))
 	if limit > 0 {
 		noErr(t, a.UpdateStaff(ctx, b.branchID, wid, app.StaffPatch{StockPayLimit: &limit}, b.owner))
 	}

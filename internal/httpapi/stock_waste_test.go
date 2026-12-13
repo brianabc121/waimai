@@ -28,7 +28,7 @@ func TestStockWasteOverHTTP(t *testing.T) {
 			kid = m["id"]
 		}
 	}
-	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": true})
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": allStockActs})
 	kitchen := login(t, f.kitchen)
 	send := func(c *client, path string, body []byte) (int, map[string]any) {
 		req, _ := http.NewRequest("POST", server.URL+"/api/v1"+path, bytes.NewReader(body))

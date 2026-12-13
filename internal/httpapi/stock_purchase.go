@@ -48,11 +48,11 @@ func (s *Server) purchaseRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.GET(b+"/stock/staff-purchases", s.withBranch(pInvDaily, s.staffPurchases))
 
 	// the workbench: the orders waiting for goods, the suppliers to pick
-	auth.GET(w+"/stock/suppliers", s.workStock(s.suppliers))
-	auth.GET(w+"/stock/orders", s.workStock(s.stockOrders))
-	auth.GET(w+"/stock/staff-purchases", s.workStock(s.staffPurchases))
-	auth.POST(w+"/stock/photos", s.workStock(s.addStockPhoto("rider")))
-	auth.GET(w+"/stock/photos/:id", s.workStock(s.stockPhoto))
+	auth.GET(w+"/stock/suppliers", s.workStock("receive", s.suppliers))
+	auth.GET(w+"/stock/orders", s.workStock("receive", s.stockOrders))
+	auth.GET(w+"/stock/staff-purchases", s.workStock("receive", s.staffPurchases))
+	auth.POST(w+"/stock/photos", s.workStock("", s.addStockPhoto("rider")))
+	auth.GET(w+"/stock/photos/:id", s.workStock("", s.stockPhoto))
 }
 
 func (s *Server) suppliers(c *gin.Context, bid int64) {

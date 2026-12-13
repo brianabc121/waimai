@@ -60,6 +60,8 @@ export interface StockOverview {
   invoice_read?: boolean
   // a workbench person may pay a cash supplier from the drawer, up to this (cents) a time (docs/INVENTORY_FORM_DESIGN.md §6)
   pay_limit?: number
+  // how much is left shows (the workbench person ticked 查库存; docs/INVENTORY_FORM_DESIGN.md §12, Q15): without it no levels
+  see_qty?: boolean
 }
 // goods of one batch left (§13): days until it expires (0 the last day, below 0 expired)
 export interface StockBatch {
@@ -528,8 +530,6 @@ extend({
   'kc.wk.more': ['还有 {n} 样，搜一下', '{n} more: search'],
   'kc.wk.recent': ['最近收货', 'Lately taken in'],
   // the staff page
-  'kc.staff.daily': ['能收货、盘点、报损', 'May take goods in, count and write off'],
-  'kc.staff.daily_hint': ['工作台“我的”里会有“库存”：查库存（只看数量）、收货、盘点', 'The workbench shows 库存 under 我的: the quantities, taking goods in and counting'],
   // counts (§10)
   'kc.ct.sheets': ['盘点表', 'Count sheets'],
   'kc.ct.sheets_hint': ['盘什么、谁来盘，比如“每天收档：贵的 8 样”“每周日全盘”', 'What to count and who counts it, such as “closing: the 8 dear ones” or “everything on Sundays”'],

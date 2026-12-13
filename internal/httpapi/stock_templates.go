@@ -28,9 +28,9 @@ func (s *Server) stockTemplateRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.GET(b+"/stock/template-suggestions", s.withBranch(pInvManage, s.templateSuggestions))
 	auth.POST(b+"/stock/template-suggestions/dismiss", s.withBranch(pInvManage, s.dismissTemplateSuggestion))
 	auth.GET(b+"/stock/order-dues", s.withBranch(need(app.PermInventoryPurchase), s.orderDues))
-	auth.GET(w+"/stock/templates", s.workStock(s.stockTemplates))
-	auth.GET(w+"/stock/templates/:id/fill", s.workStock(s.fillStockTemplate))
-	auth.GET(w+"/stock/last", s.workStock(s.lastStockDoc))
+	auth.GET(w+"/stock/templates", s.workStock("", s.stockTemplates))
+	auth.GET(w+"/stock/templates/:id/fill", s.workStock("", s.fillStockTemplate))
+	auth.GET(w+"/stock/last", s.workStock("", s.lastStockDoc))
 }
 
 // ?kind=; ?manage=1 (库存 → 模板): the head office's templates all, to

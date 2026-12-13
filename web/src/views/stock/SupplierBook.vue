@@ -145,7 +145,8 @@ const print = () => window.print()
               <input v-model="form.ref" maxlength="60" data-testid="money-ref" /></label>
             <label class="field"><span>{{ t('kc.b.p.note') }}</span><input v-model="form.note" maxlength="200" data-testid="money-note" /></label>
           </div>
-          <StockPhotos v-if="form.kind !== 'discount'" v-model="form.photos" :base="base" :label="t('kc.b.r.photos')" @error="e => error = e" @busy="b => shooting = b" />
+          <StockPhotos v-if="form.kind !== 'discount'" v-model="form.photos" :base="base"
+            :label="t(form.kind === 'pay' ? 'kc.b.p.shot' : form.kind === 'refund' ? 'kc.b.p.shot_back' : 'kc.b.r.photos')" @error="e => error = e" @busy="b => shooting = b" />
           <div class="row acts">
             <button type="button" class="btn" @click="form.open = false">{{ t('cancel') }}</button>
             <button class="btn primary" :disabled="busy || shooting" data-testid="money-save">{{ t('kc.b.p.save') }}</button>

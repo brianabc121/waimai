@@ -13,7 +13,7 @@ import (
 func (s *Server) stockToolRoutes(auth, admin *gin.RouterGroup) {
 	b, w := "/merchant/branches/:bid", "/work/branches/:bid"
 	auth.POST(b+"/stock/invoice-read", s.withBranch(pInvDaily, s.readStockInvoice))
-	auth.POST(w+"/stock/invoice-read", s.workStock(s.readStockInvoice))
+	auth.POST(w+"/stock/invoice-read", s.workStock("receive", s.readStockInvoice))
 	auth.GET(b+"/stock/recipes/sheet", s.withBranch(pInvManage, s.recipeSheet))
 	auth.POST(b+"/stock/recipes/sheet", s.withBranch(pInvManage, s.importRecipeSheet))
 

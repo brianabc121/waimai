@@ -373,8 +373,7 @@ const ckMark = async (name) => {
 // ---- the workbench's 库存: the owner ticks the cook ----
 await owner.goto(BASE + '/merchant/staff')
 await owner.click('[data-staff=kitchen1] button.op')
-const daily = owner.locator(tid('staff-stock-daily'))
-if (!(await daily.getAttribute('class')).includes('on')) await daily.click()
+await owner.click(tid('staff-stock-all'))
 await owner.click(tid('staff-save'))
 await owner.waitForSelector(tid('staff-notice'))
 const cook = await open({ width: 390, height: 844 })
@@ -587,7 +586,7 @@ await panel.locator(`${tid('waste-list')} tr[data-doc="${wno}"][data-status=void
 expect((await book(MATCHA)).level.qty, matchaOld.level.qty, 'undone: the matcha is back')
 expect((await book(MATCHA)).level.amount, matchaOld.level.amount, 'undone: at what it went out at')
 step(`the owner approved ${wno} (₱525), wrote off two large milk teas made wrong by the recipe, and undid ${wno}`)
-await api(owner, 'PATCH', `${base}/staff/${cookId}`, { stock_daily: false })
+await api(owner, 'PATCH', `${base}/staff/${cookId}`, { stock_acts: [] })
 await api(owner, 'DELETE', `${base}/stock/count-sheets/${(await api(owner, 'GET', `${base}/stock/count-sheets`)).body.sheets.find(x => x.name === SHEET).id}`)
 const ckGone = await api(owner, 'DELETE', `${base}/checklists/${ckList.body.id}`)
 if (ckGone.status !== 204 && ckGone.status !== 200) await api(owner, 'POST', `${base}/checklists/${ckList.body.id}/status`, { on: false })

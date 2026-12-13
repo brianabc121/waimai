@@ -83,10 +83,13 @@ type BranchRole struct {
 	// timetable (课表) shows.
 	Classes bool `json:"classes"`
 	// StockDaily: the workbench's 库存 shows (docs/INVENTORY_DESIGN.md §15):
-	// the role may do the store's 库存日常, or the owner ticked this
-	// workbench person.
-	StockDaily  bool `json:"stock_daily"`
-	stockTicked bool
+	// the role may do the store's 库存日常, or the owner ticked something
+	// for this workbench person; StockActs: what it may do there
+	// (docs/INVENTORY_FORM_DESIGN.md §12, Q15): view (查库存), receive,
+	// waste, count, make (做了一批), return (申请退货)
+	StockDaily  bool     `json:"stock_daily"`
+	StockActs   []string `json:"stock_acts"`
+	stockTicked []string
 	// StockPayLimit: the owner let this workbench person pay a supplier
 	// paid on the spot from the drawer when taking its goods in, at most so
 	// much at a time (docs/INVENTORY_FORM_DESIGN.md §6, Q3)
@@ -188,7 +191,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		EXISTS (SELECT 1 FROM branch_platforms bp
 			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
-		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_daily,
+		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_acts,
 		r.stock_pay_limit
 		FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
@@ -236,9 +239,14 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	}
 	for i := range u.Roles {
 		u.Roles[i].Perms = permsFor(conf, u.Roles[i].BranchID, u.Roles[i].Role)
-		u.Roles[i].StockDaily = u.Roles[i].Role == "staff" && u.Roles[i].stockTicked ||
-			slices.Contains(u.Roles[i].Perms, PermInventoryDaily) || slices.Contains(u.Roles[i].Perms, PermInventoryManage)
-		if u.Roles[i].Role != "staff" || !u.Roles[i].stockTicked {
+		u.Roles[i].StockActs = []string{}
+		if slices.Contains(u.Roles[i].Perms, PermInventoryDaily) || slices.Contains(u.Roles[i].Perms, PermInventoryManage) {
+			u.Roles[i].StockActs = slices.Clone(StockActs)
+		} else if u.Roles[i].Role == "staff" {
+			u.Roles[i].StockActs = ckStockActs(u.Roles[i].stockTicked)
+		}
+		u.Roles[i].StockDaily = len(u.Roles[i].StockActs) > 0
+		if u.Roles[i].Role != "staff" || !slices.Contains(u.Roles[i].stockTicked, "receive") {
 			u.Roles[i].StockPayLimit = nil
 		}
 		if ps := posts[postKey{id, u.Roles[i].BranchID}]; ps != nil {

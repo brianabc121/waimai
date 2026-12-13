@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -243,9 +244,10 @@ type StaffMember struct {
 	// HiredOn is the day they started in the store, "" not given: leave is
 	// due after so many months (docs/STAFF_REQUEST_DESIGN.md §6.3)
 	HiredOn string `json:"hired_on"`
-	// StockDaily: a workbench person ticked 能收货、盘点、报损
-	// (docs/INVENTORY_DESIGN.md §15)
-	StockDaily bool `json:"stock_daily"`
+	// StockActs: what a workbench person was ticked to do with the stock
+	// (docs/INVENTORY_FORM_DESIGN.md §12, Q15): view, receive, waste,
+	// count, make, return
+	StockActs []string `json:"stock_acts"`
 	// StockPayLimit: and may pay a supplier paid on the spot from the drawer
 	// when taking its goods in, up to so much at a time (nil: may not;
 	// docs/INVENTORY_FORM_DESIGN.md §6, Q3)
@@ -277,7 +279,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 			AND sh.ended_at IS NULL AND NOT sh.voided)
 		OR (coalesce((SELECT rs.on_duty FROM rider_status rs WHERE rs.user_id = u.id), false) AND EXISTS (SELECT 1
 			FROM staff_posts p WHERE p.user_id = u.id AND p.branch_id = r.branch_id AND p.kind = 'rider')),
-		r.brand_ids, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), ''), r.stock_daily, COALESCE(r.via, ''), r.stock_pay_limit
+		r.brand_ids, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), ''), r.stock_acts, COALESCE(r.via, ''), r.stock_pay_limit
 		FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 		WHERE r.branch_id=$1 AND u.deleted_at IS NULL`+extra+` ORDER BY u.active DESC, u.id`, branchID)
 	if err != nil {
@@ -288,7 +290,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 	for rows.Next() {
 		s := StaffMember{Posts: []Post{}}
 		if err := rows.Scan(&s.ID, &s.Username, &s.DisplayName, &s.Phone, &s.Role, &s.Active, &s.OpenTasks, &s.ActiveDeliveries, &s.OnDuty, &s.BrandIDs, &s.HiredOn,
-			&s.StockDaily, &s.Via, &s.StockPayLimit); err != nil {
+			&s.StockActs, &s.Via, &s.StockPayLimit); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -376,8 +378,9 @@ type StaffPatch struct {
 	Active      *bool        `json:"active"`
 	// HiredOn: YYYY-MM-DD, or "" to clear
 	HiredOn *string `json:"hired_on"`
-	// StockDaily: 能收货、盘点、报损 on the workbench (staff only)
-	StockDaily *bool `json:"stock_daily"`
+	// StockActs: what a workbench person may do with the stock (staff
+	// only; Q15): the whole set ticked, [] takes them all away
+	StockActs *[]string `json:"stock_acts"`
 	// StockPayLimit: 收货时从钱箱付现结货款, at most so much at a time
 	// (cents, staff ticked for the stock only); 0 takes it away
 	StockPayLimit *int64 `json:"stock_pay_limit"`
@@ -620,15 +623,23 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 				changed["hired_on"] = day
 			}
 		}
-		if in.StockDaily != nil {
-			// what an account of the back office may do comes from its role
-			tag, err := tx.Exec(ctx, `UPDATE user_branch_roles SET stock_daily=$3 WHERE branch_id=$1 AND user_id=$2
-				AND stock_daily <> $3 AND (role = 'staff' OR NOT $3)`, branchID, userID, *in.StockDaily)
+		if in.StockActs != nil {
+			for _, x := range *in.StockActs {
+				if !slices.Contains(StockActs, x) {
+					return ErrValidation("no such thing to do with the stock: " + x)
+				}
+			}
+			acts := ckStockActs(*in.StockActs)
+			// what an account of the back office may do comes from its role;
+			// no 收货, no paying for it from the drawer
+			tag, err := tx.Exec(ctx, `UPDATE user_branch_roles SET stock_acts=$3,
+				stock_pay_limit = CASE WHEN 'receive' = ANY ($3::text[]) THEN stock_pay_limit END WHERE branch_id=$1 AND user_id=$2
+				AND stock_acts <> $3::text[] AND (role = 'staff' OR cardinality($3::text[]) = 0)`, branchID, userID, acts)
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() > 0 {
-				changed["stock_daily"] = *in.StockDaily
+				changed["stock_acts"] = acts
 			}
 		}
 		if in.StockPayLimit != nil {
@@ -642,12 +653,12 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 			// only a workbench person who takes goods in pays for them there
 			var ok bool
 			var was *int64
-			if err := tx.QueryRow(ctx, `SELECT role = 'staff' AND stock_daily, stock_pay_limit FROM user_branch_roles WHERE branch_id=$1 AND user_id=$2`,
-				branchID, userID).Scan(&ok, &was); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT role = 'staff' AND 'receive' = ANY (stock_acts), stock_pay_limit FROM user_branch_roles
+				WHERE branch_id=$1 AND user_id=$2`, branchID, userID).Scan(&ok, &was); err != nil {
 				return err
 			}
 			if limit != nil && !ok {
-				return ErrValidation("tick 能收货、盘点、报损 first: only a workbench person pays from the drawer")
+				return ErrValidation("tick 收货 first: only a workbench person who takes goods in pays from the drawer")
 			}
 			// the drawer's money is the owner's to hand out (W53)
 			if byRole != "owner" && (limit == nil) != (was == nil) || byRole != "owner" && limit != nil && was != nil && *limit != *was {
@@ -660,13 +671,6 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 			}
 			if tag.RowsAffected() > 0 {
 				changed["stock_pay_limit"] = limit
-			}
-		}
-		if in.StockDaily != nil && !*in.StockDaily {
-			// no stock, no paying for it
-			if _, err := tx.Exec(ctx, `UPDATE user_branch_roles SET stock_pay_limit=NULL WHERE branch_id=$1 AND user_id=$2`,
-				branchID, userID); err != nil {
-				return err
 			}
 		}
 		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: by.ID}, "staff.update", changed); err != nil {
