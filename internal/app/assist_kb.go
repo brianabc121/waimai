@@ -484,13 +484,19 @@ type AssistKnowledge struct {
 		Reasons map[string]int `json:"reasons"`
 	} `json:"week"`
 	LearnOn bool `json:"learn_on"`
-	Review  bool `json:"review"`
+	// HQ: the head office's questions, read as well and not the store's to
+	// change (docs/CHAIN_DESIGN.md §24.21)
+	HQ     []AssistFAQ `json:"hq"`
+	Review bool        `json:"review"`
 }
 
 // AssistKnowledgeOf reads a store's knowledge tab.
 func (a *App) AssistKnowledgeOf(ctx context.Context, branchID int64) (*AssistKnowledge, error) {
 	k := &AssistKnowledge{LearnOn: a.learnOn()}
 	var err error
+	if k.HQ, err = storeHQFAQs(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
 	if k.Items, err = a.kbItems(ctx, `f.branch_id=$1 ORDER BY f.kind, CASE f.status WHEN 'review' THEN 0 WHEN 'watch' THEN 1
 			WHEN 'active' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, f.sort, f.id DESC`, branchID); err != nil {
 		return nil, err
@@ -684,12 +690,14 @@ type kbPiece struct {
 }
 
 // assistKB reads what the assistant answers from: the store's live
-// questions and rules for the brand the customer wrote to, or the
+// questions and rules for the brand the customer wrote to and its head
+// office's questions (总部通用问答, docs/CHAIN_DESIGN.md §24.21), or the
 // platform's questions (branchID 0).
 func (a *App) assistKB(ctx context.Context, branchID, brandID int64) ([]kbPiece, error) {
-	where, args := `f.branch_id IS NULL AND f.kind='faq'`, []any{}
+	where, args := `f.branch_id IS NULL AND f.merchant_id IS NULL AND f.kind='faq'`, []any{}
 	if branchID != 0 {
-		where, args = `f.branch_id=$1 AND f.status IN `+kbLive+` AND (f.brand_id IS NULL OR f.brand_id=$2)`, []any{branchID, brandID}
+		where, args = `(f.branch_id=$1 AND f.status IN `+kbLive+` AND (f.brand_id IS NULL OR f.brand_id=$2))
+			OR f.merchant_id = (SELECT merchant_id FROM branches WHERE id=$1)`, []any{branchID, brandID}
 	}
 	rows, err := a.DB.Query(ctx, `SELECT f.id, f.kind, f.question, f.answer, f.variants, f.origin, f.used_count,
 			COALESCE(NULLIF(u.display_name,''), u.username, ''), COALESCE(f.created_at, f.updated_at)

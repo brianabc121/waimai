@@ -297,13 +297,25 @@ func (a *App) SaveAssistSettings(ctx context.Context, branchID, userID int64, in
 	if !cur.PromoteDefault || in.Promote != a.promoteDefault() {
 		promote = &in.Promote
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode, idle_minutes, name, greeting, intents, booking_questions,
-			handoff_words, promote, learn_review, remember, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$12, now())
-		ON CONFLICT (branch_id) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, idle_minutes=EXCLUDED.idle_minutes,
-			name=EXCLUDED.name, greeting=EXCLUDED.greeting, intents=EXCLUDED.intents, booking_questions=EXCLUDED.booking_questions,
-			handoff_words=EXCLUDED.handoff_words, promote=EXCLUDED.promote, learn_review=EXCLUDED.learn_review, remember=EXCLUDED.remember,
-			updated_by=EXCLUDED.updated_by, updated_at=now()`,
-		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, promote, in.LearnReview, userID, in.Remember)
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		// the switch and when it answers may be the head office's (设置下发,
+		// docs/CHAIN_DESIGN.md §24.21); the store's row is held against a
+		// hand-down at the same time
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+			return err
+		}
+		if err := checkHQLocks(ctx, tx, branchID, map[string]SettingValue{"assist": {On: ptr(in.Enabled), When: in.Mode}}); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode, idle_minutes, name, greeting, intents, booking_questions,
+				handoff_words, promote, learn_review, remember, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$12, now())
+			ON CONFLICT (branch_id) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, idle_minutes=EXCLUDED.idle_minutes,
+				name=EXCLUDED.name, greeting=EXCLUDED.greeting, intents=EXCLUDED.intents, booking_questions=EXCLUDED.booking_questions,
+				handoff_words=EXCLUDED.handoff_words, promote=EXCLUDED.promote, learn_review=EXCLUDED.learn_review, remember=EXCLUDED.remember,
+				updated_by=EXCLUDED.updated_by, updated_at=now()`,
+			branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, promote, in.LearnReview, userID, in.Remember)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +333,7 @@ type AssistFAQ struct {
 }
 
 func assistFAQs(ctx context.Context, q Querier, branchID int64) ([]AssistFAQ, error) {
-	where, args := `branch_id IS NULL`, []any{}
+	where, args := `branch_id IS NULL AND merchant_id IS NULL`, []any{}
 	if branchID != 0 {
 		where, args = `branch_id=$1 AND kind='faq' AND origin='manual'`, []any{branchID}
 	}
@@ -362,8 +374,8 @@ func (a *App) SaveAssistFAQ(ctx context.Context, branchID, userID int64, f Assis
 	}
 	if f.ID == 0 {
 		var n int
-		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM assist_faqs WHERE branch_id IS NOT DISTINCT FROM $1 AND kind='faq' AND origin='manual'
-				AND status <> 'archived'`, branch).Scan(&n); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM assist_faqs WHERE branch_id IS NOT DISTINCT FROM $1 AND merchant_id IS NULL
+				AND kind='faq' AND origin='manual' AND status <> 'archived'`, branch).Scan(&n); err != nil {
 			return nil, err
 		}
 		if n >= most {
@@ -371,7 +383,7 @@ func (a *App) SaveAssistFAQ(ctx context.Context, branchID, userID int64, f Assis
 		}
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
 			err := tx.QueryRow(ctx, `INSERT INTO assist_faqs (branch_id, question, answer, sort, updated_by)
-				VALUES ($1,$2,$3, COALESCE((SELECT max(sort)+1 FROM assist_faqs WHERE branch_id IS NOT DISTINCT FROM $1), 0), $4)
+				VALUES ($1,$2,$3, COALESCE((SELECT max(sort)+1 FROM assist_faqs WHERE branch_id IS NOT DISTINCT FROM $1 AND merchant_id IS NULL), 0), $4)
 				RETURNING id, sort`, branch, f.Question, f.Answer, userID).Scan(&f.ID, &f.Sort)
 			if err != nil || branchID == 0 {
 				return err
@@ -385,7 +397,7 @@ func (a *App) SaveAssistFAQ(ctx context.Context, branchID, userID int64, f Assis
 		err := tx.QueryRow(ctx, `UPDATE assist_faqs SET question=$3, answer=$4, origin='manual', updated_by=$5, updated_at=now(),
 				prev = CASE WHEN branch_id IS NULL THEN NULL ELSE jsonb_build_object('question', question, 'answer', answer, 'origin', origin,
 					'status', status, 'paused_reason', paused_reason, 'taught_by', taught_by, 'at', now()) END
-			WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND kind='faq' RETURNING COALESCE(brand_id, 0)`,
+			WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND merchant_id IS NULL AND kind='faq' RETURNING COALESCE(brand_id, 0)`,
 			f.ID, branch, f.Question, f.Answer, userID).Scan(&brand)
 		if isNoRows(err) {
 			return ErrNotFound
@@ -414,7 +426,7 @@ func (a *App) DeleteAssistFAQ(ctx context.Context, branchID, userID, id int64) e
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var q, ans string
 		var brand int64
-		err := tx.QueryRow(ctx, `DELETE FROM assist_faqs WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND kind='faq'
+		err := tx.QueryRow(ctx, `DELETE FROM assist_faqs WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND merchant_id IS NULL AND kind='faq'
 			RETURNING question, answer, COALESCE(brand_id, 0)`, id, branch).Scan(&q, &ans, &brand)
 		if isNoRows(err) {
 			return ErrNotFound

@@ -1,19 +1,20 @@
 <script setup lang="ts">
-// 设置下发 (docs/CHAIN_DESIGN.md §13, §24.20): the head office's template of
+// 设置下发 (docs/CHAIN_DESIGN.md §13, §24.20, §24.21): the head office's template of
 // store settings, each locked, suggested or left to the stores, with what
 // the stores have now; the preview of a hand-down (what changes at each
 // store, the suggestions a store changed kept unless put back), the hand-down
 // and its records.
 import { computed, onMounted, ref } from 'vue'
-import { get, post, put } from '../../api'
+import { del, get, post, put } from '../../api'
 import { t, toMajor, toMinor } from '../../i18n'
 import { currentHQ } from '../../session'
 import { hqErr } from '../../hqMenu'
 import { mark, markColor } from '../../hq'
 import { channelName } from '../../checkout'
 import { SETTING_GROUPS, fmtSetting } from '../../hqSettings'
-import type { HQSettingLine, HQSettingRecord, HQSettings, HQSettingsPlan, SettingKey, SettingMode, SettingValue } from '../../hqSettings'
+import type { HQAssistFAQ, HQAssistFAQs, HQSettingLine, HQSettingRecord, HQSettings, HQSettingsPlan, SettingKey, SettingMode, SettingValue } from '../../hqSettings'
 import '../../hqSettings'
+import '../../assist' // the assistant's 立即接待 / 没人回复时接待 / 只在打烊时接待
 
 const hq = computed(() => currentHQ()!)
 const base = computed(() => `/hq/${hq.value.merchant_id}`)
@@ -25,12 +26,13 @@ const busy = ref(false)
 interface FormRow {
   key: SettingKey; mode: SettingMode
   pct: number; inclusive: boolean; amount: number; minutes: number; open: string; close: string
-  cash: boolean; card: boolean; off: number[]
+  cash: boolean; card: boolean; off: number[]; on: boolean; when: 'instant' | 'idle' | 'closed'
 }
 const form = ref<FormRow[]>([])
 function toForm(key: SettingKey, mode: SettingMode, v: SettingValue): FormRow {
   return { key, mode, pct: (v.rate_bp ?? 0) / 100, inclusive: !!v.inclusive, amount: toMajor(v.amount ?? 0), minutes: v.minutes ?? 0,
-    open: v.open ?? '00:00', close: v.close ?? '00:00', cash: v.cash !== false, card: v.card !== false, off: [...(v.off ?? [])] }
+    open: v.open ?? '00:00', close: v.close ?? '00:00', cash: v.cash !== false, card: v.card !== false, off: [...(v.off ?? [])],
+    on: v.on !== false, when: v.when ?? 'instant' }
 }
 function toValue(r: FormRow): SettingValue {
   switch (r.key) {
@@ -39,6 +41,7 @@ function toValue(r: FormRow): SettingValue {
     case 'packaging': case 'min_order': return { amount: toMinor(r.amount) }
     case 'hours': return { open: r.open, close: r.close }
     case 'pay': return { cash: r.cash, card: r.card, off: r.off }
+    case 'assist': return { on: r.on, when: r.when }
     default: return { minutes: r.minutes }
   }
 }
@@ -59,6 +62,7 @@ const nameOf = (id: number) => data.value?.stores.find(s => s.branch_id === id)?
 const fmt = (k: SettingKey, v: SettingValue | null | undefined) => fmtSetting(k, v, cur.value, data.value?.channels ?? [])
 // the minutes each may take (as the store's settings page)
 const MIN_RANGE: Partial<Record<SettingKey, [number, number]>> = { accept: [1, 120], addon: [1, 60], prep: [5, 240], cook_target: [5, 90], kitchen_slow: [1, 120] }
+const WHEN = ['instant', 'idle', 'closed'] as const
 const modes = (k: SettingKey): SettingMode[] => k === 'hours' ? ['', 'suggest'] : ['', 'suggest', 'lock']
 function toggleOff(r: FormRow, id: number) { r.off = r.off.includes(id) ? r.off.filter(x => x !== id) : [...r.off, id] }
 
@@ -97,6 +101,32 @@ function byStore(lines: HQSettingLine[]) {
   }
   return out
 }
+// the head office's questions for every store's assistant: live once saved (§24.21)
+const faqs = ref<HQAssistFAQs | null>(null)
+const faqForm = ref<HQAssistFAQ | null>(null)
+const faqError = ref(''), faqNote = ref('')
+async function loadFAQs() {
+  try { faqs.value = await get<HQAssistFAQs>(`${base.value}/assist-faqs`) } catch (e) { faqError.value = hqErr(e) }
+}
+onMounted(loadFAQs)
+async function saveFAQ() {
+  const f = faqForm.value
+  if (!f) return
+  busy.value = true; faqError.value = ''; faqNote.value = ''
+  try {
+    const body = { question: f.question, answer: f.answer }
+    if (f.id) await put(`${base.value}/assist-faqs/${f.id}`, body)
+    else await post(`${base.value}/assist-faqs`, body)
+    faqForm.value = null
+    faqNote.value = t('ls.af.saved')
+    await loadFAQs()
+  } catch (e) { faqError.value = hqErr(e) } finally { busy.value = false }
+}
+async function delFAQ(id: number) {
+  if (!confirm(t('ls.af.del_confirm'))) return
+  busy.value = true; faqError.value = ''; faqNote.value = ''
+  try { await del(`${base.value}/assist-faqs/${id}`); await loadFAQs() } catch (e) { faqError.value = hqErr(e) } finally { busy.value = false }
+}
 const record = ref<HQSettingRecord | null>(null)
 async function view(id: number) {
   try { record.value = await get<HQSettingRecord>(`${base.value}/settings/publishes/${id}`) } catch (e) { error.value = hqErr(e) }
@@ -130,7 +160,8 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
             <tbody>
               <tr v-for="k in g.keys" :key="k" :data-key="k" data-testid="hq-st-row">
                 <td :data-label="t('ls.st.c.setting')"><b>{{ t('ls.st.k.' + k) }}</b>
-                  <div v-if="k === 'hours'" class="muted small">{{ t('ls.st.hours_hint') }}</div></td>
+                  <div v-if="k === 'hours'" class="muted small">{{ t('ls.st.hours_hint') }}</div>
+                  <div v-if="k === 'assist'" class="muted small">{{ t('ls.st.assist_hint') }}</div></td>
                 <td :data-label="t('ls.st.c.mode')">
                   <div class="seg" role="radiogroup">
                     <button v-for="m in modes(k)" :key="m" type="button" :class="{ on: row(k).mode === m, lock: m === 'lock' }" :data-mode="m || 'none'"
@@ -156,6 +187,12 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
                       <label v-for="c in data.channels" :key="c.id" class="check"><input type="checkbox" :checked="!row(k).off.includes(c.id)"
                         :data-channel="c.id" @change="toggleOff(row(k), c.id)" />{{ channelName(c) }}</label>
                     </div>
+                    <div v-else-if="k === 'assist'" class="st-pay">
+                      <label class="check"><input v-model="row(k).on" type="checkbox" data-f="on" />{{ t('ls.st.v.on') }}</label>
+                      <select v-model="row(k).when" :disabled="!row(k).on" data-f="when">
+                        <option v-for="w in WHEN" :key="w" :value="w">{{ t('ast.s.mode_' + w) }}</option>
+                      </select>
+                    </div>
                     <label v-else class="inl"><input v-model.number="row(k).minutes" type="number" :min="MIN_RANGE[k]?.[0]" :max="MIN_RANGE[k]?.[1]" data-f="minutes" />{{ t('ls.st.v.min', { n: '' }).trim() }}</label>
                   </fieldset>
                 </td>
@@ -166,6 +203,43 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
               </tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section class="ox-panel flush" data-testid="hq-af">
+        <div class="row between st-h"><h2 class="st-h0">{{ t('ls.af.title') }}</h2>
+          <span v-if="faqs" class="muted small" data-testid="hq-af-count">{{ t('ls.af.count', { n: faqs.faqs.length, max: faqs.max }) }}</span></div>
+        <p class="muted small st-pad">{{ t('ls.af.sub') }}</p>
+        <div v-if="faqError" class="banner bad st-pad" data-testid="hq-af-error">{{ faqError }}</div>
+        <div v-if="faqNote" class="banner ok st-pad" data-testid="hq-af-note">{{ faqNote }}</div>
+        <div class="st-faqs">
+          <p v-if="faqs && !faqs.faqs.length && !faqForm" class="ox-empty">{{ t('ls.af.none') }}</p>
+          <div v-for="f in faqs?.faqs ?? []" :key="f.id" class="st-faq" data-testid="hq-af-item" :data-id="f.id">
+            <template v-if="faqForm?.id === f.id">
+              <form class="st-faq-form" data-testid="hq-af-form" @submit.prevent="saveFAQ">
+                <input v-model="faqForm.question" maxlength="200" :placeholder="t('ls.af.q')" data-testid="hq-af-q" />
+                <textarea v-model="faqForm.answer" rows="2" maxlength="1000" :placeholder="t('ls.af.a')" data-testid="hq-af-a"></textarea>
+                <div class="row" style="gap:8px"><button class="btn primary small" :disabled="busy || !faqForm.question.trim() || !faqForm.answer.trim()" data-testid="hq-af-save">{{ t('save') }}</button>
+                  <button type="button" class="btn small" @click="faqForm = null">{{ t('cancel') }}</button></div>
+              </form>
+            </template>
+            <template v-else>
+              <div class="st-faq-q">{{ f.question }}</div>
+              <div class="st-faq-a">{{ f.answer }}</div>
+              <div v-if="faqs?.can_edit" class="row" style="gap:4px">
+                <button class="btn link small" data-testid="hq-af-edit" @click="faqForm = { ...f }">{{ t('ls.af.edit') }}</button>
+                <button class="btn link small danger" data-testid="hq-af-del" @click="delFAQ(f.id)">{{ t('ls.af.del') }}</button>
+              </div>
+            </template>
+          </div>
+          <form v-if="faqForm && !faqForm.id" class="st-faq-form" data-testid="hq-af-form" @submit.prevent="saveFAQ">
+            <input v-model="faqForm.question" maxlength="200" :placeholder="t('ls.af.q')" data-testid="hq-af-q" />
+            <textarea v-model="faqForm.answer" rows="2" maxlength="1000" :placeholder="t('ls.af.a')" data-testid="hq-af-a"></textarea>
+            <div class="row" style="gap:8px"><button class="btn primary small" :disabled="busy || !faqForm.question.trim() || !faqForm.answer.trim()" data-testid="hq-af-save">{{ t('save') }}</button>
+              <button type="button" class="btn small" @click="faqForm = null">{{ t('cancel') }}</button></div>
+          </form>
+          <button v-else-if="faqs?.can_edit && !faqForm && faqs.faqs.length < faqs.max" class="btn small" data-testid="hq-af-add"
+            @click="faqForm = { id: 0, question: '', answer: '', sort: 0 }">+ {{ t('ls.af.add') }}</button>
         </div>
       </section>
 
@@ -231,6 +305,14 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
 <style scoped>
 .st-h { margin: 0; padding: 14px 16px 6px; font-size: 16px; }
 .st-pad { margin: 0; padding: 0 16px 8px; }
+.banner.st-pad { margin: 0 16px 10px; padding: 8px 12px; }
+.st-h0 { margin: 0; font-size: 16px; }
+.st-faqs { display: grid; gap: 10px; padding: 0 16px 16px; }
+.st-faq { border: 1px solid #eee3d3; border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+.st-faq-q { font-weight: 600; }
+.st-faq-a { color: #4a3a2e; white-space: pre-wrap; }
+.st-faq-form { display: grid; gap: 8px; }
+.st-faq-form textarea { resize: vertical; }
 .st-table td { vertical-align: top; }
 .st-table td.off .st-val { opacity: .45; }
 .st-val { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }

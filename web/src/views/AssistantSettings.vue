@@ -15,6 +15,8 @@ import KnowledgeTab from './assist/KnowledgeTab.vue'
 import WeeklyTab from './assist/WeeklyTab.vue'
 import { STORE_INTENTS, intentName, saveStoreAssistant, storeAssistTry, storeAssistant, storeAssistStats, storeMemoryPeople,
   type AssistPlatform, type AssistSettings, type AssistStats, type AssistTryLine, type AssistTryOut, type MemoryPerson } from '../assist'
+import { get } from '../api'
+import { fmtSetting, type StoreHQSettings } from '../hqSettings'
 
 const bid = session.branchId!
 const set = ref<AssistSettings | null>(null), platform = ref<AssistPlatform | null>(null)
@@ -27,9 +29,22 @@ async function load() {
     const r = await storeAssistant(bid)
     set.value = r.settings; platform.value = r.platform
   } catch (e) { error.value = (e as Error).message }
+  hqs.value = await get<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).catch(() => null)
   stats.value = await storeAssistStats(bid).catch(() => null)
 }
 onMounted(load)
+
+// the head office may lock the switch and when it answers, or suggest them
+// (docs/CHAIN_DESIGN.md §24.21)
+const hqs = ref<StoreHQSettings | null>(null)
+const hqLocked = computed(() => !!hqs.value?.locks.assist)
+const hqSuggest = computed(() => {
+  const v = hqs.value?.suggested.assist
+  const s = set.value
+  if (!v || !s || hqLocked.value) return ''
+  const mine = fmtSetting('assist', { on: s.enabled, when: s.mode as 'instant' | 'idle' | 'closed' }, '')
+  return fmtSetting('assist', v, '') === mine ? '' : t('ls.st.suggested', { v: fmtSetting('assist', v, '') })
+})
 
 // the tab is in the address, so a link can open the knowledge or the report
 type Tab = 'settings' | 'knowledge' | 'weekly' | 'try'
@@ -40,7 +55,7 @@ watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'set
 
 function fail(e: unknown) {
   const code = (e as { code?: string }).code ?? ''
-  error.value = code === 'ASSIST_NEEDS_AI' ? t('ast.s.needs_ai') : (e as Error).message
+  error.value = code === 'ASSIST_NEEDS_AI' ? t('ast.s.needs_ai') : code === 'HQ_SETTING' ? t('ls.e.HQ_SETTING') : (e as Error).message
 }
 async function save() {
   if (!set.value) return
@@ -111,12 +126,14 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
       <div class="ox-stack">
         <section class="ox-panel as-main">
           <label class="as-on">
-            <input v-model="set.enabled" type="checkbox" class="as-switch" data-testid="as-enabled" />
+            <input v-model="set.enabled" type="checkbox" class="as-switch" data-testid="as-enabled" :disabled="hqLocked" />
             <b>{{ t('ast.s.on') }}</b>
+            <span v-if="hqLocked" class="hq-mark lock" data-hq="assist" :title="t('ls.st.locked_hint')">{{ t('ls.st.locked') }}</span>
+            <span v-else-if="hqSuggest" class="hq-mark" data-hq="assist">{{ hqSuggest }}</span>
             <span v-if="platform?.on" class="small muted">{{ t('ast.s.platform_on', { n: platform.daily_cases }) }}</span>
           </label>
           <div class="as-two">
-            <fieldset class="as-modes" :disabled="!set.enabled">
+            <fieldset class="as-modes" :disabled="!set.enabled || hqLocked">
               <legend>{{ t('ast.s.mode') }}</legend>
               <label><input v-model="set.mode" type="radio" value="instant" data-testid="as-mode-instant" /> <span>{{ t('ast.s.mode_instant') }}<small>{{ t('ast.s.mode_instant_hint') }}</small></span></label>
               <label><input v-model="set.mode" type="radio" value="idle" data-testid="as-mode-idle" /> <span>{{ t('ast.s.mode_idle') }}
@@ -234,6 +251,8 @@ input[type=checkbox].as-switch { appearance: none; width: 42px; height: 24px; bo
 input[type=checkbox].as-switch::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: inset-inline-start .15s; }
 input[type=checkbox].as-switch:checked { background: var(--brand); } input[type=checkbox].as-switch:checked::after { inset-inline-start: 21px; }
 .as-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 18px; }
+.hq-mark { display: inline-block; padding: 0 6px; border-radius: 6px; background: #f6ead6; color: #8a5a12; font-size: 11px; font-weight: 500; }
+.hq-mark.lock { background: #8b1e1e; color: #fff; }
 .as-modes { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; min-width: 0; }
 .as-modes legend, .as-fields > label { font-size: 13.5px; color: var(--muted); padding: 0; margin-bottom: 4px; }
 .as-modes label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
