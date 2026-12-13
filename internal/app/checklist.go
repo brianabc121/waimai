@@ -89,7 +89,7 @@ type ChecklistItem struct {
 	// ("" any of the store's sheets)
 	CountSheet string `json:"count_sheet"`
 	// TplKind, TplName: a "按模板做一张单" item's stock template (goods in, a
-	// write-off, a request, a transfer), by its name in each store
+	// write-off, a transfer), by its name in each store
 	// (docs/INVENTORY_FORM_DESIGN.md §13.6)
 	TplKind string `json:"tpl_kind"`
 	TplName string `json:"tpl_name"`

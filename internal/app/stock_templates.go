@@ -2,8 +2,7 @@ package app
 
 // Templates of the documents a store writes again and again (出入库模板,
 // docs/INVENTORY_FORM_DESIGN.md §13, Q16–Q23): an order to one supplier,
-// goods in without an order, a request of or a transfer to another store, a
-// write-off. A template keeps who it is for, the stock items in their order
+// goods in without an order, a transfer to another store, a write-off. A template keeps who it is for, the stock items in their order
 // and unit and how many each starts with: up to the usual level (补到标准量:
 // the level less the book less what is on the way, rounded up in the line's
 // unit), so many every time (固定数), or blank (空着每次填). It keeps no
@@ -34,14 +33,14 @@ var (
 // templateKind says what a kind of template is.
 func templateKind(k string) bool {
 	switch k {
-	case "order", "receive", "request", "transfer", "waste":
+	case "order", "receive", "transfer", "waste":
 		return true
 	}
 	return false
 }
 
 // mayUseTemplate says whether u writes documents of a kind of template: an
-// order who buys, a request or a transfer who manages the stock, goods in
+// order who buys, a transfer who manages the stock, goods in
 // and a write-off who does the store's daily stock (on the workbench too).
 func mayUseTemplate(u *User, branchID int64, kind string) bool {
 	if u == nil {
@@ -53,7 +52,7 @@ func mayUseTemplate(u *User, branchID int64, kind string) bool {
 	switch kind {
 	case "order":
 		return u.Can(branchID, PermInventoryPurchase)
-	case "request", "transfer":
+	case "transfer":
 		return u.Can(branchID, PermInventoryManage)
 	}
 	return u.Can(branchID, PermInventoryDaily) || u.Can(branchID, PermInventoryManage)
@@ -338,11 +337,11 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 				return ErrValidation("an order's template is for a supplier")
 			}
 			in.OtherBranch, in.ReasonID = nil, nil
-		case "request", "transfer":
+		case "transfer":
 			if in.OtherBranch == nil {
 				return ErrValidation("choose the other store")
 			}
-			// the head office's: asking of or sending to any store but itself
+			// the head office's: sending to any store but itself
 			if hq && *in.OtherBranch == branchID {
 				var on bool
 				if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM inventory_settings WHERE branch_id=$1), false)`, branchID).Scan(&on); err != nil {
@@ -398,7 +397,7 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 			if it == nil || it.Archived {
 				return atLine(ErrValidation("no such stock item"), i)
 			}
-			if (in.Kind == "request" || in.Kind == "transfer") && (it.ForItem != nil || it.Class == "semi" && it.SemiMode == "expand") {
+			if in.Kind == "transfer" && (it.ForItem != nil || it.Class == "semi" && it.SemiMode == "expand") {
 				return atLine(ErrValidation("a stock item without a book of its own is not sent between stores"), i)
 			}
 			if l.UnitID != nil {
@@ -600,10 +599,10 @@ func sameUnit(a, b *int64) bool {
 }
 
 // LastStockDoc starts a document from the last one of its kind (照上次,
-// Q19): an order or goods in from that supplier (or that name), a request
-// of or a transfer to that store, the person's own last write-off of stock
-// items; the store's last of the kind when none is named. An order, a
-// request or a transfer is filled up to the usual level again where one is
+// Q19): an order or goods in from that supplier (or that name), a
+// transfer to that store, the person's own last write-off of stock
+// items; the store's last of the kind when none is named. An order or a
+// transfer is filled up to the usual level again where one is
 // set; the rest as it was. Nothing is kept.
 func (a *App) LastStockDoc(ctx context.Context, u *User, branchID int64, kind string, supplierID *int64, supplierName string, other *int64) (*TemplateFill, error) {
 	if !templateKind(kind) {

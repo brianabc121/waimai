@@ -247,15 +247,14 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 		return nil, err
 	}
 	out.ExpiryDefault = b.BusinessType == "mart" || b.BusinessType == "bakery"
-	// other stores; transfers to take in, requests to answer (§12)
-	var in, asked int
+	// other stores; transfers to take in (§12)
+	var in int
 	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM branches WHERE merchant_id=$2 AND id <> $1 AND deleted_at IS NULL),
-		count(*) FILTER (WHERE kind='transfer'), count(*) FILTER (WHERE kind='request')
-		FROM stock_docs WHERE other_branch=$1 AND kind IN ('transfer', 'request') AND status='sent'`, branchID, mid).
-		Scan(&out.Stores, &in, &asked); err != nil {
+		count(*) FROM stock_docs WHERE other_branch=$1 AND kind = 'transfer' AND status='sent'`, branchID, mid).
+		Scan(&out.Stores, &in); err != nil {
 		return nil, err
 	}
-	out.Counts["transfer_in"], out.Counts["request_in"] = in, asked
+	out.Counts["transfer_in"] = in
 	out.InvoiceRead = out.Settings.Enabled && a.invoiceReading(ctx)
 	return out, nil
 }

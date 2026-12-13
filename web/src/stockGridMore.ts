@@ -105,10 +105,8 @@ extend({
   'kc.gd.w.photo': ['这个原因要拍照', 'This reason needs a photo'],
   'kc.gd.w.wait': ['超过本店上限，要等经理批', 'Over the store\'s line: waits for a manager'],
   'kc.gd.max': ['一张最多 {n} 行', 'At most {n} rows on one'],
-  // the request, transfer and count grids (§14.6)
-  'kc.gd.col.want': ['对方要', 'They asked'],
+  // the transfer and count grids (§14.6)
   'kc.gd.col.mine': ['本店现有', 'Here'],
-  'kc.gd.col.ask': ['要多少', 'Ask for'],
   'kc.gd.col.send': ['发出', 'Send'],
   'kc.gd.col.lost': ['少了', 'Short'],
   'kc.gd.col.place': ['位置', 'Place'],
@@ -141,7 +139,6 @@ extend({
   'kc.gd.sign.check': ['审核', 'Checked by'],
   'kc.gd.sign.supplier': ['供应商签收', 'Supplier signs'],
   'kc.gd.sign.waste': ['报损人', 'Written off by'],
-  'kc.gd.sign.ask': ['要货人', 'Asked by'],
   'kc.gd.sign.send': ['发货人', 'Sent by'],
   'kc.gd.sign.count': ['盘点人', 'Counted by'],
   'kc.gd.sign.recheck': ['复核人', 'Rechecked by'],

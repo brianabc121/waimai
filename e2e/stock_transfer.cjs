@@ -2,9 +2,9 @@
 // 效果图 09), in a real browser. A merchant of its own with two stores, 总店
 // and BGC 店 (made through the platform's API, so that the demo owners keep
 // one store each). 生珍珠: 总店 has 10,000 g at ₱0.12 a gram, BGC 店 2,000 g
-// at ₱0.13. BGC 店 asks 总店 for 5 kg on 库存 → 调拨 (YH-0001); 总店 sees
-// the request waiting and sends it as asked (DB-0001, ₱600.00 out at the
-// average, on the way); BGC 店 takes in 4,800 g (a bag broke): ₱576.00 in,
+// at ₱0.13. 总店 writes a transfer of 5 kg to BGC 店 on 库存 → 调拨 (no
+// 要货单 since 2026-12-13: DB-0001, ₱600.00 out at the average, on the
+// way); BGC 店 takes in 4,800 g (a bag broke): ₱576.00 in,
 // 200 g / ₱24.00 lost on the way, the sender's (KC-S6, KC10). 全部门店 shows
 // both stores, the ₱24.00 in 总店's waste.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock_transfer.cjs   (needs seed data, OTP_DEV_ECHO)
@@ -82,53 +82,38 @@ must(await api(bgc, 'POST', `${bgcBase}/stock/receipts`, { supplier_name: 'E2E �
 const level = async (page, b) => (await api(page, 'GET', `${b}/stock`)).body.items.find(x => x.id === raw).level
 step('a merchant of two stores: 总店 10,000 g at ₱1,200.00, BGC 店 2,000 g at ₱260.00')
 
-// ---- BGC 店 asks 总店 for 5 kg ----
-await bgc.goto(BASE + '/merchant/stock/transfer')
-const bp = bgc.locator(tid('transfer-panel'))
-await bp.waitFor()
-await bp.locator(tid('transfer-ask')).click()
-const af = bgc.locator(`${tid('transfer-form')}[data-kind=request]`)
-await af.waitFor()
-await af.locator(tid('transfer-store')).selectOption(String(hqID))
-await af.locator(tid('transfer-item')).selectOption(String(raw))
-expect(await af.locator(tid('transfer-unit')).inputValue() !== '0', true, 'the unit bought in, kg, is chosen')
-await af.locator(tid('transfer-qty')).fill('5')
-await af.locator(tid('transfer-note')).fill('周末要多')
-await shot(bgc, 'kt01-ask')
-await af.locator(tid('transfer-post')).click()
-await bp.locator(`${tid('transfer-notice')}:has-text("YH-0001")`).waitFor()
-await bp.locator(`${tid('transfer-row')}[data-doc="YH-0001"][data-status="sent"]`).waitFor()
-await bp.locator(`${tid('transfer-lines')}:has-text("5 kg")`).waitFor()
-step('BGC 店 asked 总店 for 5 kg: YH-0001, waiting')
-
-// ---- 总店 sends it as asked ----
-await hq.goto(BASE + '/merchant/stock')
-await hq.locator(`${tid('stock-transfer-due')}:has-text("1 张要货单")`).waitFor()
-await hq.locator(`${tid('stock-transfer-n')}:has-text("1")`).waitFor()
+// ---- 总店 writes the transfer: 5 kg to BGC 店 ----
 await hq.goto(BASE + '/merchant/stock/transfer')
 const hp = hq.locator(tid('transfer-panel'))
-await hp.locator(`${tid('transfer-row')}[data-doc="YH-0001"]`).click()
-await hp.locator('[data-act=send-for]').click()
+await hp.waitFor()
+expect(await hp.locator(tid('transfer-ask')).count(), 0, 'no 要货 button')
+await hp.locator(tid('transfer-new')).click()
 const sf = hq.locator(`${tid('transfer-form')}[data-kind=transfer]`)
 await sf.waitFor()
-expect(await sf.locator(tid('transfer-qty')).inputValue(), '5', 'the form has what was asked')
+await sf.locator(tid('transfer-store')).selectOption(String(bgcID))
+await sf.locator(tid('transfer-item')).selectOption(String(raw))
+expect(await sf.locator(tid('transfer-unit')).inputValue() !== '0', true, 'the unit bought in, kg, is chosen')
+await sf.locator(tid('transfer-qty')).fill('5')
+await sf.locator(tid('transfer-note')).fill('周末要多')
+await shot(hq, 'kt01-new')
 await sf.locator(tid('transfer-post')).click()
 await hp.locator(`${tid('transfer-notice')}:has-text("DB-0001")`).waitFor()
 const row = hp.locator(`${tid('transfer-row')}[data-doc="DB-0001"]`)
 await row.locator(`${tid('transfer-status')}:has-text("在途")`).waitFor()
 await row.click()
 await hp.locator(`${tid('transfer-total')}:has-text("₱600")`).waitFor()
-await hp.locator(`${tid('transfer-row')}[data-doc="YH-0001"][data-status="done"]`).waitFor()
+await hp.locator(`${tid('transfer-lines')}:has-text("5000 g")`).waitFor()
 let l = await level(hq, hqBase)
 expect(l.qty, 5000 * M, '总店 sent 5,000 g')
 expect(l.amount, 60000, '总店 has ₱600.00 left: out at the average (KC4)')
 await shot(hq, 'kt02-sent')
-step('总店 sent DB-0001 as asked: 5,000 g out at ₱600.00, on the way')
+step('总店 wrote and sent DB-0001: 5,000 g out at ₱600.00, on the way')
 
 // ---- BGC 店 takes in 4,800 g ----
 await bgc.goto(BASE + '/merchant/stock')
 await bgc.locator(`${tid('stock-transfer-due')}:has-text("1 张调拨单")`).waitFor()
 await bgc.goto(BASE + '/merchant/stock/transfer')
+const bp = bgc.locator(tid('transfer-panel'))
 await bp.locator(`${tid('transfer-row')}[data-doc="DB-0001"]`).click()
 await bp.locator('[data-act=receive]').click()
 const rf = bgc.locator(tid('transfer-receive'))

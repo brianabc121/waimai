@@ -44,8 +44,8 @@ const MAX = computed(() => f.kind === 'waste' ? 20 : 100)
 const error = ref('')
 const busy = ref(false)
 const itemOf = (id: number) => props.overview.items.find(i => i.id === id)
-// what each kind can hold: a request or a transfer what keeps a book of its own
-const items = computed(() => props.overview.items.filter(i => f.kind !== 'request' && f.kind !== 'transfer' || !i.for_item && !(i.class === 'semi' && i.semi_mode === 'expand')))
+// what each kind can hold: a transfer what keeps a book of its own
+const items = computed(() => props.overview.items.filter(i => f.kind !== 'transfer' || !i.for_item && !(i.class === 'semi' && i.semi_mode === 'expand')))
 const sup = computed(() => props.suppliers.find(s => s.id === f.supplier_id) ?? null)
 const firstItems = computed(() => new Set(sup.value?.items.map(i => i.stock_item_id) ?? []))
 function pick(l: Line) {
@@ -129,7 +129,7 @@ const watchList = computed<Watch[]>(() => {
 
 async function save() {
   const lines = f.lines.filter(l => l.stock_item_id && !l.off)
-  const target = f.kind === 'order' ? !!f.supplier_id : f.kind === 'request' || f.kind === 'transfer' ? !!f.other_branch : true
+  const target = f.kind === 'order' ? !!f.supplier_id : f.kind === 'transfer' ? !!f.other_branch : true
   if (!f.name.trim() || !lines.length || !target) { error.value = t('kc.tp.need'); return }
   if (f.hq && !f.all && !f.groups.length && !f.branches.length) { error.value = t('kc.tp.hq.pick'); return }
   const noQty = lines.find(l => l.how === 'fixed' && !(toMilli(l.qty) > 0))
@@ -213,7 +213,7 @@ const title = computed(() => x ? t('kc.tp.edit') : t('kc.tp.new'))
         <span class="row gap small"><input v-model="f.remind" type="checkbox" data-testid="tpl-remind" /> {{ t('kc.tp.remind_hint') }}</span></label>
       <label v-if="f.kind === 'receive' && !f.supplier_id" class="field"><span>{{ t('kc.tp.for_name') }}</span>
         <input v-model="f.supplier_name" maxlength="60" data-testid="tpl-supplier-name" /></label>
-      <label v-if="f.kind === 'request' || f.kind === 'transfer'" class="field"><span>{{ t('kc.tp.for_store') }}</span>
+      <label v-if="f.kind === 'transfer'" class="field"><span>{{ t('kc.tp.for_store') }}</span>
         <select v-model="f.other_branch" data-testid="tpl-store"><option :value="0" disabled>{{ t('kc.tf.form.pick') }}</option>
           <option v-for="s in otherStores" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.name }}</option></select></label>
       <label v-if="f.kind === 'waste'" class="field"><span>{{ t('kc.tp.for_reason') }}</span>
@@ -271,7 +271,7 @@ const title = computed(() => x ? t('kc.tp.edit') : t('kc.tp.new'))
             <span class="row gap small"><input v-model="f.remind" type="checkbox" data-testid="tpl-remind" /> {{ t('kc.tp.remind_hint') }}</span></label>
           <label v-if="f.kind === 'receive' && !f.supplier_id" class="field"><span>{{ t('kc.tp.for_name') }}</span>
             <input v-model="f.supplier_name" maxlength="60" data-testid="tpl-supplier-name" /></label>
-          <label v-if="f.kind === 'request' || f.kind === 'transfer'" class="field"><span>{{ t('kc.tp.for_store') }}</span>
+          <label v-if="f.kind === 'transfer'" class="field"><span>{{ t('kc.tp.for_store') }}</span>
             <select v-model="f.other_branch" data-testid="tpl-store"><option :value="0" disabled>{{ t('kc.tf.form.pick') }}</option>
               <option v-for="s in otherStores" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.name }}</option></select></label>
           <label v-if="f.kind === 'waste'" class="field"><span>{{ t('kc.tp.for_reason') }}</span>

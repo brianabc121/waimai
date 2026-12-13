@@ -6,8 +6,8 @@ import { clock } from './views/staff/time'
 
 export type CkMethod = 'tick' | 'photo' | 'text' | 'number' | 'okfail' | 'scan' | 'count' | 'receive' | 'template'
 // the kinds of stock document a "按模板做一张单" item makes (docs/INVENTORY_FORM_DESIGN.md §13.6)
-export type CkTplKind = 'receive' | 'waste' | 'request' | 'transfer'
-export const CK_TPL_KINDS: CkTplKind[] = ['receive', 'waste', 'request', 'transfer']
+export type CkTplKind = 'receive' | 'waste' | 'transfer'
+export const CK_TPL_KINDS: CkTplKind[] = ['receive', 'waste', 'transfer']
 export interface CkTarget { kind: string; user_id?: number | null; name?: string }
 export interface CkItem {
   id: number; name: string; note: string; at_min: number | null; method: CkMethod

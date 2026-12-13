@@ -49,9 +49,9 @@ async function load() {
 }
 onMounted(load)
 
-// what may be made here: orders by who buys, requests and transfers once there is another store
+// what may be made here: orders by who buys, transfers once there is another store
 const kinds = computed<TplKind[]>(() => TPL_KINDS.filter(k => k === 'order' ? can('inventory.purchase')
-  : k === 'request' || k === 'transfer' ? !!props.overview.stores : true))
+  : k === 'transfer' ? !!props.overview.stores : true))
 const editable = (x: StockTemplate) => x.edit ?? (x.kind !== 'order' || can('inventory.purchase'))
 const copyable = (x: StockTemplate) => !x.hq && editable(x) && can('inventory.manage') && copyStores(x).length > 0
 // a head office's the store cannot change: 复制一份
@@ -72,14 +72,14 @@ async function ownCopy(x: StockTemplate) {
 const FILTERS = ['all', 'order', 'receive', 'move', 'waste', 'count'] as const
 type Filter = (typeof FILTERS)[number]
 const filter = ref<Filter>('all')
-const inFilter = (x: StockTemplate, f: Filter) => f === 'all' || f === x.kind || f === 'move' && (x.kind === 'request' || x.kind === 'transfer')
+const inFilter = (x: StockTemplate, f: Filter) => f === 'all' || f === x.kind || f === 'move' && x.kind === 'transfer'
 const countOf = (f: Filter) => f === 'count' ? sheets.value.length : list.value.filter(x => inFilter(x, f)).length + (f === 'all' ? sheets.value.length : 0)
 const shown = computed(() => filter.value === 'count' ? [] : list.value.filter(x => inFilter(x, filter.value))
   .sort((a, b) => TPL_KINDS.indexOf(a.kind) - TPL_KINDS.indexOf(b.kind)))
 const showSheets = computed(() => filter.value === 'all' || filter.value === 'count')
 
 const forText = (x: StockTemplate) => x.kind === 'order' || x.kind === 'receive' ? x.supplier_name
-  : x.kind === 'request' || x.kind === 'transfer' ? x.other_name
+  : x.kind === 'transfer' ? x.other_name
   : x.reason_id ? reasonName(reasons.value.find(r => r.id === x.reason_id) ?? { code: '', name: '' }) : t('kc.tp.no_reason')
 const hows = (x: StockTemplate) => [...new Set(x.lines.filter(l => !l.off).map(l => l.how))] as TplHow[]
 const offN = (x: StockTemplate) => x.lines.filter(l => l.off).length
@@ -90,7 +90,7 @@ const editing = ref<StockTemplate | null>(null)
 const creating = ref(false)
 const newKind = computed<TplKind | undefined>(() => {
   const f = filter.value
-  return f === 'move' ? kinds.value.find(k => k === 'request' || k === 'transfer') : kinds.value.find(k => k === f)
+  return f === 'move' ? kinds.value.find(k => k === 'transfer') : kinds.value.find(k => k === f)
 })
 function open(x: StockTemplate | null) { notice.value = ''; seed.value = null; editing.value = x; creating.value = !x }
 async function saved() { editing.value = null; creating.value = false; seed.value = null; notice.value = t('kc.tp.saved'); await load() }
@@ -124,7 +124,7 @@ async function dismiss(s: TemplateSuggestion) {
 }
 
 // ---- 复制到别的店 (§13.7) ----
-// the stores it can go to: not a request's or a transfer's other store itself
+// the stores it can go to: not a transfer's other store itself
 const copyStores = (x: StockTemplate) => stores.value.filter(s => s.id !== x.other_branch)
 const copying = ref<StockTemplate | null>(null)
 const picked = reactive(new Set<number>())

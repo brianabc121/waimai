@@ -2,9 +2,9 @@
 // 到订货日提醒, docs/INVENTORY_FORM_DESIGN.md §13.6, the third batch, part
 // two), in a real browser. The owner puts three items on the cook's closing
 // checklist: 按模板做单 (a write-off from the bar's template, goods in from
-// the market's, a request). On the phone the write-off item opens the form
+// the market's, a transfer). On the phone the write-off item opens the form
 // filled from the template; written, it ticks the item with the document.
-// The market's: 今天没有, done with none. A request is made in the back
+// The market's: 今天没有, done with none. A transfer is made in the back
 // office only. In the back office the write-off from the template with
 // nothing written is 今天没有. An order template set to remind on order
 // days: its draft is on top of 进货 and the push's link opens it.
@@ -108,7 +108,7 @@ const ckList = must(await api(owner, 'POST', `${base}/checklists`, { name: CK, i
   start_anchor: 'fixed', start_at: '00:00', due_min: 1439, close_min: 0, grace_min: 10, branches: [1], targets: [{ kind: 'user', user_id: cookId }],
   items: [{ name: '吧台报损', method: 'template', tpl_kind: 'waste', tpl_name: BAR },
     { name: '菜市场收货', method: 'template', tpl_kind: 'receive', tpl_name: MARKET },
-    { name: '跟总店要货', method: 'template', tpl_kind: 'request', tpl_name: '要货 · 每天' }] }), 'the closing checklist')
+    { name: '调给分店', method: 'template', tpl_kind: 'transfer', tpl_name: '调拨 · 每天' }] }), 'the closing checklist')
 expect(ckList.items[0].tpl_name, BAR, 'the item keeps its template')
 await owner.goto(BASE + '/merchant/checklists')
 await owner.click('[data-tab=lists]')
@@ -119,7 +119,7 @@ expect(await editor.locator(`${tid('ck-tpl')} [data-f=tpl-name]`).first().inputV
 await editor.locator('[data-item="0"]').scrollIntoViewIfNeeded()
 await shot(owner, 'ktd02-ck-editor')
 await owner.goto(BASE + '/merchant/stock')
-step(`${CK} for the cook: 吧台报损 from ${BAR}, 菜市场收货 from ${MARKET}, 跟总店要货 (a request)`)
+step(`${CK} for the cook: 吧台报损 from ${BAR}, 菜市场收货 from ${MARKET}, 调给分店 (a transfer)`)
 
 const cook = await open({ width: 390, height: 844 })
 await login(cook, 'kitchen1', '?next=/work')
@@ -162,7 +162,7 @@ const wasteTick = (await ckMark('吧台报损')).find(m => m.status === 'done')
 ok(wasteTick && /^BS-/.test(wasteTick.text) && wasteTick.stock.doc_no === wasteTick.text, 'the write-off ticked 吧台报损: ' + JSON.stringify(wasteTick))
 step(`the cook opened 吧台报损 on the phone: the write-off filled from ${BAR} (今天没有 while blank), 3 lemons written off: ${wasteTick.text} ticked it`)
 
-// ---- 菜市场收货: nothing bought today; 跟总店要货 is the back office's ----
+// ---- 菜市场收货: nothing bought today; 调给分店 is the back office's ----
 await openRun()
 await cook.locator('[data-mark="菜市场收货"] [data-act=template]').click()
 await cook.click(tid('ck-stock-none'))
@@ -170,12 +170,12 @@ await cook.locator('[data-mark="菜市场收货"][data-state=done]').waitFor()
 const none = (await ckMark('菜市场收货')).find(m => m.status === 'done')
 ok(none && none.text === '' && !none.stock.doc_id, '今天没有: done with no document ' + JSON.stringify(none))
 ok((await cook.locator('[data-mark="菜市场收货"]').innerText()).includes('今天没有'), 'the item says 今天没有')
-await cook.locator('[data-mark="跟总店要货"] [data-act=template]').click()
+await cook.locator('[data-mark="调给分店"] [data-act=template]').click()
 await cook.locator(tid('ck-tpl-desk')).waitFor()
-ok(await cook.locator(tid('ck-go-stock')).count() === 0, 'no request made on the workbench')
+ok(await cook.locator(tid('ck-go-stock')).count() === 0, 'no transfer made on the workbench')
 await shot(cook, 'ktd05-ck-none')
 await cook.keyboard.press('Escape')
-step('菜市场收货: 今天没有, done with no document; 跟总店要货 is made in the back office')
+step('菜市场收货: 今天没有, done with no document; 调给分店 is made in the back office')
 
 // ---- the back office: a write-off from the bar's template, nothing written ----
 await owner.goto(`${BASE}/merchant/stock/waste?new=waste&tpl=${bar.id}`)
