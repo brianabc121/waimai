@@ -178,6 +178,8 @@ const cupHead = wf.locator(`${tid('waste-done-head')}[data-status=posted]`)
 await cupHead.waitFor()
 const cno = await cupHead.getAttribute('data-doc')
 ok(cno !== no, 'a new write-off')
+// mine of today is read again after the write-off is shown: wait for it
+await wf.locator(`${tid('waste-mine')}[data-doc="${cno}"]`).waitFor()
 expect(await wf.locator(tid('waste-mine')).count(), 2, 'mine of today: the milk (undone) and the cups')
 await wf.locator(tid('waste-done-ok')).click()
 await card.locator(`${tid('work-stock-notice')}:has-text("${cno}")`).waitFor()
