@@ -1197,3 +1197,16 @@ brian 的要求（2026-12-09）：
 - **G2 关店**：`HQCloseBlock` 加 `transfers`（两个方向在途）、`loss_open`（`asked`/`disputed`）、`stock_items` 和 `stock_amount`（开着库存时账面或金额不是 0 的库存品）、`movable`（能调走的：不是归档、不是商品自己的、不是展开的半成品，能用的 > 0）、`targets`（同币种、开着库存的别的店）；有任何一项都不让关（`CLOSE_BLOCKED` 带这些数）。总部关店抽屉列出来，并有“剩货全部调到 [店] / 全部调走”：`POST /hq/:mid/stores/:bid/stock-out {to_branch}`（`hq.open`，只读的平台不行），用总部这个人的身份按普通调拨单开（每张最多 100 行，数量 = 能用的，备注“关店，剩货全部调走”，带 `Idempotency-Key` 再点返回同一批单）；对方收货后账面才清、才能关。调不走的（商品自己的库存等）在门店报损或盘点清零。
 - **核对**：`checkTransfers` 加：有 `loss_state` 的必须是收了、少了的单；`asked`/`agreed`/`disputed` 时 `loss_by` 必须是调出店。金额规则见 PRICING_CHECK.md KC10（样例 KC-S6 加拍照一步、新加 KC-S25），真库测试 `TestStockSampleKCS25_SameMoneyNoMore`、`TestStockTransferShortAsked`、`TestHQCloseStoreStock`，接口 `TestStockTransferOverHTTP`，e2e `stock_transfer.cjs`（超量报错、少收拍照、调出店认）、`stock_gridtransfer.cjs`（表格收货拍照）。
 - **没做**（brian 没选）：总部调拨总表（G3）、反向调拨按原单金额（G5）、总部商品自己的库存品调拨（G6）、加价结算（G7）、审批（G8）。
+
+### 27.17 盘点修四处、盘点单导出 Excel（迁移 00257）
+
+2026-12-13 brian 问“现在库存盘存是如何操作的”，只读检查时查出一处现有金额错误和三处漏洞，brian 在决定卡上选 A：“全修，盲盘时查库存不显示数量”；接着又要“盘点表需要能够导出 Excel”。
+
+- **两张盘点单盘同一样**（现有金额错误）：以前两张还没生效的盘点单都盘了红茶叶，生效时各按自己存的差异加减，同一个差异扣两次，`CheckStock` 查不出（每条流水自己都对）。现在 `stock_levels.count_seq` 记这一样的账面被盘点改过几次（`postCount` 在差异 ≠ 0 的行加 1，同时记 `count_doc` 是哪张单，这两列不经流水，触发器 `stock_levels_guard` 不管），`CountLine` 写下时和 book 在同一句 SQL 里读出来存进 `stock_count_lines.count_seq`；`postCount` 锁住账面后对一遍，不一样就这一行不记流水、`diff`、`amount` 存 0、`overtaken_by` = 先生效的那张单（页面和 Excel 上差异、金额空着）。页面：盘点中这一行写“PD-xxxx 刚盘过这一样，再数一次”（表格在右栏“要注意的”），重新写下就按那一刻的账面算；查看页每行写“写下以后 PD-xxxx 先生效改过账面：生效时这一行不改账面”，顶上一条提示，这几行默认勾上复盘；`StockCount.overtaken` 是这种行数，有就算“交了就生效”也等人核；不算超线、不进合计，“理论 vs 实际”（KC13）也不拿这一行配对。手算样例 KC-S26。
+- **外卖袋算“已下单没出餐”**：`pendingFor` 除了按行扣的，还加上挂在订单上的“每张外卖单另扣”（`order_item_id` 为空的 `sale`/`sale_back`），只要这张单还有一行在等做或在做（没拒、没取消）。以前没打包的单会假盘盈、打包后又盘亏。不是盲盘的单子，还没写的行也显示现在的账面和没出餐的数（以前只有账面）。手算样例 KC-S27。
+- **复盘不再整单作废**：`stock_docs.recount_at` 记打回复盘的时间；`dropStaleCounts` 按 开盘、打回、最后一次写数 三者最晚的那一刻过 24 小时才作废。
+- **盲盘中不显示数量**：`blindCounted` 找本店正在盘（`counting`）的盲盘单上的库存品；不是管库存的人（后台有 `inventory.manage` 的照看，工作台一律不看）在库存总览、单个库存品、批次里看不到这几样的账面（`StockItem.counting`，页面写“🙈 盘点中”，不进“低/没有了”筛选，临期列表也不列）。盘完交上就恢复。
+- **盘点单导出 Excel**（brian 要）：`GET …/stock/counts/:id?format=xlsx&lang=zh`（后台和工作台同一个接口，权限照看这张单），第一行是表头：位置、库存品、单位、写的、实盘，看得到账面的再加 写下时账面、已下单没出餐、差、差 %、超线、第一次，看得到金额的加 金额，最后 谁盘的、几点盘的、备注（已被盘过、要复盘、复盘）；表下面是盘亏盘盈合计和单子信息（单号、门店、状态、盲不盲、开始 / 交上 / 生效时间、已盘几行）。盲盘中导出的也看不到账面。按钮在盘点页（电脑表格和卡片，工作台不放）和查看页底部，文案 `kc.rp.export`。只读，不动钱。
+- **顺手修**：库存流水页直接打开是空的（`StockView` 里 `watch(tab, …, { immediate: true })` 在 `moves`/`kind` 声明之前就调 `loadMoves`）；盘点表“谁来盘”的提示改成“工作台员工要在员工页‘库存（工作台）’勾‘盘点’”。
+- **金额**：PRICING_CHECK.md KC9 加两段，样例 KC-S26、KC-S27；不动订单金额（KC7）和余额。真库测试 `TestStockSampleKCS26_TwoCounts`、`TestStockSampleKCS27_TakeoutBag`、`TestStockCountRecountLate`、`TestStockCountBlindHides`，接口 `TestStockCountOverHTTP`（加 Excel）。
+- **没改**：没网补交仍按补交那一刻的账面（27.5）。

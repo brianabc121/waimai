@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/xlsx"
@@ -346,6 +347,19 @@ func TestStockCountOverHTTP(t *testing.T) {
 	if l["qty"] != 900000.0 || l["book"] != nil || l["diff"] != nil || l["amount"] != nil {
 		t.Fatalf("a blind line: %v", l)
 	}
+	// as Excel (27.17): a blind count being counted shows no book
+	xl := func(cl *client, path string) string {
+		st, h, body := cl.raw(path + "?format=xlsx&lang=zh")
+		if st != 200 || h.Get("Content-Type") != xlsx.ContentType {
+			t.Fatalf("the count as Excel: %d %v %s", st, h, body)
+		}
+		_, sh := sheets(t, body)
+		return sh[0]
+	}
+	if s := xl(kitchen, fmt.Sprintf("%s/stock/counts/%v", work, c["id"])); !strings.Contains(s, "900 g") || !strings.Contains(s, "盘点中") ||
+		strings.Contains(s, "写下时账面") || strings.Contains(s, "金额") {
+		t.Fatalf("the blind count as Excel: %s", s)
+	}
 	w = kitchen.want(200, "", "POST", fmt.Sprintf("%s/stock/counts/%v/submit", work, c["id"]), nil)
 	if w["status"] != "submitted" || w["see_book"] != false || w["lines"].([]any)[0].(map[string]any)["book"] != nil {
 		t.Fatalf("handed in, on the workbench: %v", w)
@@ -381,6 +395,10 @@ func TestStockCountOverHTTP(t *testing.T) {
 	if lv := owner.want(200, "", "GET", fmt.Sprintf("%s/stock/items/%v", base, item["id"]), nil)["level"].(map[string]any); lv["qty"] != 950000.0 ||
 		lv["amount"] != 9500.0 {
 		t.Fatalf("950 g at ₱0.10: %v", lv)
+	}
+	if s := xl(owner, fmt.Sprintf("%s/stock/counts/%v", base, c["id"])); !strings.Contains(s, "已生效") || !strings.Contains(s, "写下时账面") ||
+		!strings.Contains(s, "金额") || !strings.Contains(s, "合计盘亏") || !strings.Contains(s, `<c r="A1" s="1" t="inlineStr"><is><t xml:space="preserve">位置`) {
+		t.Fatalf("the taken count as Excel: %s", s)
 	}
 	owner.want(409, "COUNT_CLOSED", "POST", fmt.Sprintf("%s/stock/counts/%v/void", base, c["id"]), nil)
 	list := owner.want(200, "", "GET", base+"/stock/counts", nil)["counts"].([]any)

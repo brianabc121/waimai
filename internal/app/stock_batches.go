@@ -240,12 +240,17 @@ func expiringBatches(ctx context.Context, q Querier, branchID int64, now time.Ti
 
 // StockItemBatches are a stock item's batches with goods left in the
 // store, the first to expire first (no date first).
-func (a *App) StockItemBatches(ctx context.Context, branchID, itemID int64) ([]StockBatch, error) {
+func (a *App) StockItemBatches(ctx context.Context, u *User, branchID, itemID int64) ([]StockBatch, error) {
+	out := []StockBatch{}
+	// on a blind count being counted: what is left does not show (27.17)
+	hide, err := blindCounted(ctx, a.DB, u, branchID)
+	if err != nil || hide[itemID] {
+		return out, err
+	}
 	today, err := storeToday(ctx, a.DB, branchID, time.Now())
 	if err != nil {
 		return nil, err
 	}
-	out := []StockBatch{}
 	err = rowsEach(ctx, a.DB, `SELECT b.id, s.name, s.unit, b.expires_on, b.left_qty, COALESCE(b.expires_on - $3::date, 0), s.near_days,
 		COALESCE(d.kind, ''), COALESCE(d.seq, 0)
 		FROM stock_batches b JOIN stock_items s ON s.id = b.stock_item_id LEFT JOIN stock_docs d ON d.id = b.doc_id

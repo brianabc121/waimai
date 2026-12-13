@@ -395,7 +395,8 @@ type gapCalc struct {
 // from the moment it was written down in the first to the moment it was
 // written down in the second (KC9: the count's difference is as of then).
 // The counts' own moves (盘盈 / 盘亏 and their 成本补差) are the books put
-// right at those moments, whenever they were taken:
+// right at those moments, whenever they were taken. A line another count
+// was taken over (overtaken_by, 27.17) put nothing right: left out.
 //
 //	期初 = the moves up to the first moment + the first count's
 //	期末 = the moves up to the second moment + both counts'
@@ -406,7 +407,8 @@ func gapOf(ctx context.Context, q Querier, branchID, from, to int64) (*gapCalc, 
 	at := map[int64]moment{}
 	if err := rowsEach(ctx, q, `SELECT la.stock_item_id, la.counted_at, lb.counted_at
 		FROM stock_count_lines la JOIN stock_count_lines lb ON lb.stock_item_id = la.stock_item_id AND lb.doc_id = $2
-		WHERE la.doc_id = $1 AND la.qty IS NOT NULL AND lb.qty IS NOT NULL AND la.counted_at < lb.counted_at`,
+		WHERE la.doc_id = $1 AND la.qty IS NOT NULL AND lb.qty IS NOT NULL AND la.counted_at < lb.counted_at
+			AND la.overtaken_by IS NULL AND lb.overtaken_by IS NULL`,
 		[]any{from, to}, func(r pgx.Rows) error {
 			var id int64
 			var m moment

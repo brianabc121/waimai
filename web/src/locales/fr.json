@@ -13211,7 +13211,7 @@
  "kc.ct.f.abc": "Choisir les articles A ({n})",
  "kc.ct.f.abc_hint": "Les articles A font les premiers 80 % des sorties des 30 derniers jours : à compter chaque jour ; B chaque semaine, C chaque mois",
  "kc.ct.f.who": "Qui compte",
- "kc.ct.f.who_hint": "Si personne n’est choisi, tout le monde peut compter. Le personnel de l’espace de travail doit avoir « Peut réceptionner, inventorier et déclarer des pertes » coché sur la page du personnel",
+ "kc.ct.f.who_hint": "Si personne n’est choisi, tout le monde peut compter. Le personnel du poste de travail doit avoir « Inventaire » coché sous « Stock (poste de travail) » sur la page du personnel",
  "kc.ct.f.blind_hint": "La personne qui compte ne voit pas le stock ; celle qui contrôle voit les écarts après la remise (recommandé)",
  "kc.ct.f.auto_hint": "Sans ligne hors seuil, il est validé dès qu’il est remis",
  "kc.ct.f.need": "Choisissez tout, ou au moins un emplacement, une catégorie ou un article",
@@ -15825,5 +15825,9 @@
  "kc.nt.o.ask": "{name} a une commande {no} pas encore livrée en entier : réceptionner selon cette commande ?",
  "kc.nt.o.yes": "Selon la commande",
  "kc.nt.o.no": "Non",
- "kc.nt.o.gone": "Cette commande est déjà réceptionnée ou close"
+ "kc.nt.o.gone": "Cette commande est déjà réceptionnée ou close",
+ "kc.ct.v.overtaken": "{no} a été validé après cette saisie : en validant cet inventaire, la ligne reste telle quelle ; recomptez-la pour qu’elle compte",
+ "kc.ct.v.overtaken_note": "{n} lignes ont été saisies avant qu’un autre inventaire ne modifie leur stock. À la validation, elles restent telles quelles (rien n’est déduit deux fois) ; elles sont cochées pour être recomptées, et recomptées elles comptent.",
+ "kc.ct.r.overtaken": "{no} vient de le compter : recomptez-le",
+ "kc.gd.w.overtaken": "Ligne {row} {name} : {no} vient de le compter, recomptez-le"
 }

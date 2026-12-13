@@ -391,6 +391,9 @@ type StockItem struct {
 	// Recent: on a document of the store in the last 30 days (first in the
 	// grid's list after the supplier's own)
 	Recent bool `json:"recent,omitempty"`
+	// Counting: on a blind count being counted, so how much is left does
+	// not show (no Level) to who may count it (27.17)
+	Counting bool `json:"counting,omitempty"`
 }
 
 // StockLevel is one store's book of a stock item. Amounts are nil for
@@ -1089,6 +1092,13 @@ func (a *App) StockItemOne(ctx context.Context, u *User, branchID, id int64) (*S
 	}
 	if len(out) == 0 {
 		return nil, ErrNotFound
+	}
+	hide, err := blindCounted(ctx, a.DB, u, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if hide[id] {
+		out[0].Level, out[0].Counting = nil, true
 	}
 	return &out[0], nil
 }

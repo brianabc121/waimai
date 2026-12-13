@@ -56,6 +56,11 @@ async function load() {
   try { ov.value = await get<StockOverview>(`${base}/stock`); error.value = '' } catch (e) { error.value = stockError(e) }
 }
 onMounted(load)
+// the moves (tab 库存流水): declared before the watch below opens the tab
+const moves = ref<StockMove[]>([])
+const kind = ref('')
+const mvItem = ref(Number(route.query.item) || 0)
+const more = ref(false)
 watch(tab, async () => {
   notice.value = ''
   if (tab.value === 'moves') void loadMoves(true)
@@ -76,7 +81,8 @@ const filter = ref<(typeof FILTERS)[number]>(FILTERS.find(x => x === route.query
 const cat = ref(0)
 const q = ref('')
 const items = computed(() => (ov.value?.items ?? []).filter(x => {
-  const s = x.level?.status ?? 'out'
+  // on a blind count now: no book to filter by (27.17)
+  const s = x.counting ? 'counting' : x.level?.status ?? 'out'
   if (filter.value === 'low' && s !== 'low') return false
   if (filter.value === 'out' && s !== 'out') return false
   if (filter.value === 'negative' && s !== 'negative') return false
@@ -204,10 +210,6 @@ watch([tab, () => route.query.new], () => {
 function noneToday() { wasting.value = false; asked.value = { tpl: null, mark: null }; notice.value = t('kc.tp.none_done') }
 
 // ---- moves ----
-const moves = ref<StockMove[]>([])
-const kind = ref('')
-const mvItem = ref(Number(route.query.item) || 0)
-const more = ref(false)
 async function loadMoves(fresh: boolean) {
   const before = fresh ? 0 : moves.value[moves.value.length - 1]?.id ?? 0
   try {
@@ -354,12 +356,13 @@ async function drop(kind: 'categories' | 'places', id: number) {
               <th v-if="ov.can_cost" class="right">{{ t('kc.col.avg') }}</th><th v-if="ov.can_cost" class="right">{{ t('kc.col.amount') }}</th>
               <th>{{ t('kc.col.stop') }}</th><th></th></tr></thead>
             <tbody>
-              <tr v-for="x in items" :key="x.id" :data-stock="x.name" :data-status="x.level?.status">
+              <tr v-for="x in items" :key="x.id" :data-stock="x.name" :data-status="x.counting ? 'counting' : x.level?.status">
                 <td><span v-if="x.code" class="ox-code" data-testid="stock-code">{{ x.code }}</span> <b>{{ x.name }}</b>
                   <div class="small muted"><span v-if="catName(x.category_id)">{{ catName(x.category_id) }} · </span>
                     <span v-if="x.for_item">{{ t('kc.for_item') }}</span><span v-else-if="x.used">{{ t('kc.used', { n: x.used }) }}</span></div></td>
                 <td :data-label="t('kc.col.class')">{{ t('kc.class.' + x.class) }}</td>
                 <td class="right" :data-label="t('kc.col.book')"><span v-if="x.level?.status === 'made'" class="small muted" data-testid="stock-book">{{ t('kc.status.made') }}</span>
+                  <span v-else-if="x.counting" class="ox-pill info" data-testid="stock-book">🙈 {{ t('kc.ct.status.counting') }}</span>
                   <span v-else class="ox-pill" :class="pill(x.level?.status)" data-testid="stock-book">{{ bookText(x, x.level?.qty ?? 0) }}</span>
                   <div v-if="x.level?.held" class="small held" data-testid="stock-held">{{ t('kc.held', { n: qtyText(x.level.held, x.unit), m: qtyText(haveOf(x.level), x.unit) }) }}</div>
                   <div v-if="x.level?.pending" class="small muted">{{ t('kc.pending', { n: qtyText(x.level.pending, x.unit) }) }}</div></td>

@@ -35,6 +35,8 @@ async function lookUp(raw: string) {
 }
 function go() { const v = typed.value; typed.value = ''; void lookUp(v) }
 const level = () => props.items.find(x => x.id === hit.value?.stock_item_id)?.level
+// on a blind count now: no number until it is handed in (27.17)
+const counting = () => !!props.items.find(x => x.id === hit.value?.stock_item_id)?.counting
 
 // ---- the camera ----
 const canDetect = typeof window !== 'undefined' && 'BarcodeDetector' in window
@@ -89,7 +91,7 @@ onBeforeUnmount(stopScan)
         <div v-if="error" class="banner bad small" data-testid="stock-scan-error">{{ error }}</div>
         <div v-if="hit" class="card stack found" data-testid="stock-scan-hit" :data-stock="hit.name">
           <b>{{ hit.name }}<span v-if="hit.unit_name" class="muted small"> · {{ hit.unit_name }}</span></b>
-          <div v-if="looked" class="small" data-testid="stock-scan-qty">{{ level() ? t('kc.sc.have', { qty: qtyText(haveOf(level()!), hit.unit) }) : '—' }}</div>
+          <div v-if="looked" class="small" data-testid="stock-scan-qty">{{ counting() ? '🙈 ' + t('kc.ct.status.counting') : level() ? t('kc.sc.have', { qty: qtyText(haveOf(level()!), hit.unit) }) : '—' }}</div>
           <div class="row btns">
             <button v-if="can.receive" type="button" class="btn primary" data-act="receive" @click="emit('receive', { id: hit.stock_item_id, unit: hit.unit_id })">{{ t('kc.wk.receive') }}</button>
             <button v-if="can.waste" type="button" class="btn" data-act="waste" @click="emit('waste', hit.stock_item_id)">{{ t('kc.wk.waste') }}</button>

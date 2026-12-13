@@ -34,6 +34,8 @@ export interface StockItem {
   // its own code (编号) and the initials of its name's pinyin (芋圆粉 yyf), found by in the grid;
   // recent: written on a document of the store in the last 30 days (docs/INVENTORY_FORM_DESIGN.md §14.4)
   code?: string; py?: string; recent?: boolean
+  // on a blind count being counted: how much is left does not show (no level) to who may count it
+  counting?: boolean
   semi_mode: 'expand' | 'stock'; batch_qty: number; stop_default: boolean; for_item?: number; note: string
   // kept by its expiry (§13): the days it keeps (null: written each time), told so many days before
   expiry?: boolean; shelf_days?: number | null; near_days?: number
@@ -216,12 +218,17 @@ export interface StockCountLine {
   // only when the books show: the book of the moment it was written, what
   // orders not made yet held then, the first count of a line asked again
   book?: number; pending?: number; first_qty?: number; diff?: number; pct?: number; over?: boolean; amount?: number
+  // another count (its number) taken after this line was written changed its
+  // book: taking this one leaves the line as it is (KC9); counted again, it counts
+  overtaken?: string
 }
 export interface StockCount extends Omit<StockCountBrief, 'lines'> {
   see_book: boolean; recounting: boolean; can_check: boolean; lines: StockCountLine[]
   limits?: { amount: number; pct: number }
   // its places in order, who counts and took each; split: the sheet gives places to people
   places: CountPlace[]; split: boolean
+  // lines another count took first
+  overtaken: number
 }
 export interface CountPlace {
   place_id: number; name: string; lines: number; counted: number; items: string[]
@@ -579,7 +586,7 @@ extend({
   'kc.ct.f.abc': ['选 A 类（{n} 样）', 'Pick the A items ({n})'],
   'kc.ct.f.abc_hint': ['A 类是最近 30 天出库金额占前 80% 的库存品，建议每天盘；B 类每周、C 类每月', 'A items took the first 80% of what went out in the last 30 days: count them daily; B weekly, C monthly'],
   'kc.ct.f.who': ['谁来盘', 'Who counts'],
-  'kc.ct.f.who_hint': ['不选就是谁都可以盘；工作台员工要在员工页勾“能收货、盘点、报损”', 'None chosen: anyone may count. Workbench staff need “may take goods in, count and write off” ticked on the staff page'],
+  'kc.ct.f.who_hint': ['不选就是谁都可以盘；工作台员工要在员工页“库存（工作台）”勾“盘点”', 'None chosen: anyone may count. Workbench staff need “Count” ticked under “Stock (workbench)” on the staff page'],
   'kc.ct.f.blind_hint': ['盘的人看不到账面数，交上来以后核的人才看差异（建议）', 'Who counts does not see the book; who checks sees the differences once it is handed in (recommended)'],
   'kc.ct.f.auto_hint': ['没有超线的行就不用核对，交上就改账面', 'With no line past the line, it is taken as soon as it is handed in'],
   'kc.ct.f.need': ['选全盘，或者至少选一个位置、分类或库存品', 'Choose everything, or at least one place, category or item'],
@@ -627,6 +634,11 @@ extend({
   'kc.ct.v.void': ['作废', 'Drop'],
   'kc.ct.v.posted': ['{no} 已生效', '{no} taken'],
   'kc.ct.v.asked': ['已让人复盘 {n} 行', 'Asked for {n} lines again'],
+  // another count was taken after a line was written (KC9, docs/INVENTORY_DESIGN.md 27.17)
+  'kc.ct.v.overtaken': ['写下以后 {no} 先生效改过账面：生效时这一行不改账面，要算就复盘', '{no} was taken after this was written: taking this count leaves the line as it is; count it again to take it'],
+  'kc.ct.v.overtaken_note': ['{n} 行写下以后，另一张盘点单先生效改过账面。这几行生效时不改账面（不会重复扣），已勾上复盘；重新数过的照常算。', '{n} lines were written before another count changed their books. Taking this count leaves them as they are (nothing is taken twice); they are ticked to be counted again, and counted again they count.'],
+  'kc.ct.r.overtaken': ['{no} 刚盘过这一样，再数一次', '{no} has just counted this: count it again'],
+  'kc.gd.w.overtaken': ['第 {row} 行 {name}：{no} 刚盘过，再数一次', 'Row {row} {name}: {no} has just counted it, count it again'],
   'kc.ct.v.counting': ['还在盘，交上以后才能核对', 'Still being counted; it can be checked once handed in'],
   'kc.err.COUNT_WAITING': ['这张盘点表上一次的盘点还等着核对，先核对或作废', 'The last count of this sheet waits to be checked; check or drop it first'],
   'kc.err.COUNT_EMPTY': ['这张盘点表现在没有库存品', 'The count sheet covers no stock item now'],
