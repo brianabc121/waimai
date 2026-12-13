@@ -129,9 +129,10 @@ func TestStockWasteOverHTTP(t *testing.T) {
 		t.Fatalf("approved: %v", v)
 	}
 	level(500000, 5000)
-	// a manager undoes; the workbench may not
-	kitchen.want(404, "NOT_FOUND", "POST", fmt.Sprintf("%s/stock/wastes/%v/undo", work, at["id"]), nil)
-	if v := owner.want(200, "", "POST", fmt.Sprintf("%s/stock/wastes/%v/undo", base, at["id"]), nil); v["status"] != "voided" {
+	// the one who wrote it off undoes it on the workbench within ten minutes
+	// (docs/INVENTORY_FORM_DESIGN.md Q8); someone else may not; then it is undone
+	desk.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/stock/wastes/%v/undo", base, at["id"]), nil)
+	if v := kitchen.want(200, "", "POST", fmt.Sprintf("%s/stock/wastes/%v/undo", work, at["id"]), nil); v["status"] != "voided" {
 		t.Fatalf("undone: %v", v)
 	}
 	owner.want(409, "DOC_UNDONE", "POST", fmt.Sprintf("%s/stock/wastes/%v/undo", base, at["id"]), nil)

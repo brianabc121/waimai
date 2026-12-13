@@ -182,7 +182,7 @@ function writeOffBatches(bs: StockBatch[]) { wprefill.value = writeOff(bs); wast
 const wpanel = ref<InstanceType<typeof WastePanel> | null>(null)
 async function wasted(w: Waste) {
   wasting.value = false; wprefill.value = null
-  notice.value = t(w.status === 'waiting' ? 'kc.ws.waiting_sent' : 'kc.ws.posted', { no: w.no })
+  notice.value = t(w.status === 'waiting' ? 'kc.ws.waiting_sent' : w.status === 'voided' ? 'kc.ws.undone' : 'kc.ws.posted', { no: w.no })
   wpanel.value?.quiet()
   await Promise.all([load(), wpanel.value?.load()])
 }

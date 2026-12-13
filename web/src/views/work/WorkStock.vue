@@ -73,11 +73,17 @@ const wprefill = ref<WastePrefill | null>(null)
 function writeOffBatch(b: StockBatch) { wprefill.value = writeOff([b]); wasting.value = true; notice.value = '' }
 async function wasted(w: Waste) {
   wasting.value = false; wprefill.value = null
-  notice.value = t(w.status === 'waiting' ? 'kc.ws.waiting_sent' : 'kc.ws.posted', { no: w.no })
+  notice.value = t(w.status === 'waiting' ? 'kc.ws.waiting_sent' : w.status === 'voided' ? 'kc.ws.undone' : 'kc.ws.posted', { no: w.no })
   await load()
 }
 async function drop(w: Waste) {
   try { await post(`${base}/stock/wastes/${w.id}/drop`, {}); notice.value = t('kc.ws.dropped', { no: w.no }); await load() } catch (e) { error.value = stockError(e) }
+}
+// who wrote it undoes it for 10 minutes (docs/INVENTORY_FORM_DESIGN.md §8, Q8)
+const undoable = (w: Waste) => w.status === 'posted' && !!w.undo_until && new Date(w.undo_until).getTime() > Date.now()
+async function undo(w: Waste) {
+  if (!confirm(t('kc.ws.undo_confirm', { no: w.no }))) return
+  try { await post(`${base}/stock/wastes/${w.id}/undo`, {}); notice.value = t('kc.ws.undone', { no: w.no }); await load() } catch (e) { error.value = stockError(e) }
 }
 async function startCount(s: CountSheet) {
   notice.value = ''; error.value = ''
@@ -176,7 +182,8 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
           <div class="row between">
             <span><span class="code">{{ w.no }}</span> {{ wasteWhat(w) }} · {{ reasonName(w.reason) }}</span>
             <span class="row btns"><span class="pill" :class="'w-' + w.status">{{ t('kc.ws.st.' + w.status) }}</span>
-              <button v-if="w.status === 'waiting'" class="btn small link" data-act="drop" @click="drop(w)">{{ t('kc.ws.drop') }}</button></span>
+              <button v-if="w.status === 'waiting'" class="btn small link" data-act="drop" @click="drop(w)">{{ t('kc.ws.drop') }}</button>
+              <button v-else-if="undoable(w)" class="btn small link" data-act="undo" @click="undo(w)">{{ t('kc.ws.undo') }}</button></span>
           </div>
           <div v-if="w.status === 'rejected'" class="bad" data-testid="work-waste-back">{{ t('kc.ws.back_by', { name: w.voided_by, note: w.reject_note }) }}</div>
         </div>
@@ -208,7 +215,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
     <TransferReceive v-if="taking" :base="base" :doc="taking" work @close="taking = null" @done="taken" />
     <CountRun v-if="running" :base="base" :id="running" work @close="running = 0; load()" @done="counted" />
     <MakeForm v-if="making && ov && makes" :base="base" :semis="makes.semis" :items="ov.items" work @close="making = false" @done="made" />
-    <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work :prefill="wprefill" :tpl="asked?.tpl" :mark="asked?.mark"
+    <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work :prefill="wprefill" :tpl="asked?.tpl" :mark="asked?.mark" :expiring="ov.expiring"
       @close="wasting = false; wprefill = null; asked = null" @done="w => { asked = null; wasted(w) }" @none="noneToday" />
   </div>
 </template>
