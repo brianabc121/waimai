@@ -452,3 +452,14 @@ func (a *App) CheckStockTampered(ctx context.Context, branchID int64, tamper str
 	}
 	return checkStock(ctx, tx, branchID)
 }
+
+// AssistKBQuestions are the questions a store's assistant answers from (0:
+// the platform's), as assistKB reads them for a reply.
+func (a *App) AssistKBQuestions(ctx context.Context, branchID, brandID int64) ([]string, error) {
+	ps, err := a.assistKB(ctx, branchID, brandID)
+	out := []string{}
+	for _, p := range ps {
+		out = append(out, p.q)
+	}
+	return out, err
+}

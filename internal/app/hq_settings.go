@@ -33,13 +33,14 @@ const PermHQSettings = "hq.settings"
 // hqSettingKeys are the settings the head office can hand down, in the
 // page's order.
 var hqSettingKeys = []string{"tax", "service", "packaging", "min_order", "accept", "addon", "prep", "cook_target",
-	"kitchen_slow", "hours", "pay"}
+	"kitchen_slow", "hours", "pay", "assist"}
 
 // SettingValue is one setting's value; each key uses its own fields:
 // tax rate_bp + inclusive; service rate_bp; packaging, min_order amount (in
 // the head office's currency); accept, addon, prep, cook_target,
 // kitchen_slow minutes; hours open + close; pay cash + card + off (the online
-// methods turned off).
+// methods turned off); assist on + when (the message assistant on or off,
+// and when it answers: instant, idle or closed; 第五批下②).
 type SettingValue struct {
 	RateBP    *int    `json:"rate_bp,omitempty"`
 	Inclusive *bool   `json:"inclusive,omitempty"`
@@ -50,6 +51,8 @@ type SettingValue struct {
 	Cash      *bool   `json:"cash,omitempty"`
 	Card      *bool   `json:"card,omitempty"`
 	Off       []int64 `json:"off,omitempty"`
+	On        *bool   `json:"on,omitempty"`
+	When      string  `json:"when,omitempty"`
 }
 
 func (v SettingValue) json() string {
@@ -103,6 +106,15 @@ func cleanSetting(key string, v SettingValue) (SettingValue, error) {
 			}
 		}
 		slices.Sort(out.Off)
+	case "assist":
+		out.On, out.When = ptr(v.On == nil || *v.On), v.When
+		switch out.When {
+		case "":
+			out.When = "instant"
+		case "instant", "idle", "closed":
+		default:
+			return bad("the assistant answers instant, idle or closed")
+		}
 	default:
 		return bad("no such setting")
 	}
@@ -117,11 +129,14 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 	var pack, minOrder int64
 	var open, close string
 	var raw []byte
-	err := q.QueryRow(ctx, `SELECT tax_rate_bp, tax_inclusive, service_charge_bp, packaging_fee, min_order_amount,
-			accept_timeout_minutes, addon_confirm_minutes, prep_minutes, cook_target_minutes, kitchen_slow_minutes,
-			open_time, close_time, pay_settings
-		FROM branches WHERE id=$1`, branchID).Scan(&tax, &incl, &service, &pack, &minOrder, &accept, &addon, &prep, &cook,
-		&slow, &open, &close, &raw)
+	var assistOn bool
+	var assistWhen string
+	// the assistant's switch as its page shows it: on, at once, until the store saves it
+	err := q.QueryRow(ctx, `SELECT b.tax_rate_bp, b.tax_inclusive, b.service_charge_bp, b.packaging_fee, b.min_order_amount,
+			b.accept_timeout_minutes, b.addon_confirm_minutes, b.prep_minutes, b.cook_target_minutes, b.kitchen_slow_minutes,
+			b.open_time, b.close_time, b.pay_settings, COALESCE(a.enabled, true), COALESCE(a.mode, 'instant')
+		FROM branches b LEFT JOIN assist_settings a ON a.branch_id = b.id WHERE b.id=$1`, branchID).Scan(&tax, &incl, &service,
+		&pack, &minOrder, &accept, &addon, &prep, &cook, &slow, &open, &close, &raw, &assistOn, &assistWhen)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -145,6 +160,7 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 		"kitchen_slow": {Minutes: ptr(slow)},
 		"hours":        {Open: open, Close: close},
 		"pay":          pay,
+		"assist":       {On: ptr(assistOn), When: assistWhen},
 	}, nil
 }
 
@@ -180,6 +196,12 @@ func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key strin
 		}
 		raw, _ := json.Marshal(PaySettings{Cash: v.Cash, Card: v.Card, Off: off})
 		sql, args = `pay_settings=$2`, []any{raw}
+	case "assist":
+		// the store's own assistant settings keep the rest (name, greeting, ...)
+		_, err := tx.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode) VALUES ($1,$2,$3)
+			ON CONFLICT (branch_id) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, updated_at=now()`,
+			branchID, *v.On, v.When)
+		return err
 	default:
 		return fmt.Errorf("no such setting %q", key)
 	}

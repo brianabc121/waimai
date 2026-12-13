@@ -7,11 +7,13 @@ import { extend, money, t } from './i18n'
 import { channelName } from './checkout'
 import type { PayChannel } from './types'
 
-export type SettingKey = 'tax' | 'service' | 'packaging' | 'min_order' | 'accept' | 'addon' | 'prep' | 'cook_target' | 'kitchen_slow' | 'hours' | 'pay'
+export type SettingKey = 'tax' | 'service' | 'packaging' | 'min_order' | 'accept' | 'addon' | 'prep' | 'cook_target' | 'kitchen_slow' | 'hours' | 'pay' | 'assist'
 export type SettingMode = '' | 'lock' | 'suggest'
 export interface SettingValue {
   rate_bp?: number; inclusive?: boolean; amount?: number; minutes?: number; open?: string; close?: string
   cash?: boolean; card?: boolean; off?: number[]
+  // assist (第五批下②): the message assistant on, and when it answers
+  on?: boolean; when?: 'instant' | 'idle' | 'closed'
 }
 export interface HQSettingRow { key: SettingKey; mode: SettingMode; value: SettingValue; stores: { value: SettingValue; branches: number[] }[] }
 export interface HQSettingStore { branch_id: number; name: string; currency: string; in: boolean }
@@ -34,7 +36,12 @@ export const SETTING_GROUPS: { id: string; keys: SettingKey[] }[] = [
   { id: 'timing', keys: ['accept', 'addon', 'prep', 'cook_target', 'kitchen_slow'] },
   { id: 'hours', keys: ['hours'] },
   { id: 'pay', keys: ['pay'] },
+  { id: 'assist', keys: ['assist'] },
 ]
+
+// the head office's questions and answers for every store's assistant (§24.21)
+export interface HQAssistFAQ { id: number; question: string; answer: string; sort: number }
+export interface HQAssistFAQs { faqs: HQAssistFAQ[]; max: number; can_edit: boolean }
 
 // how a value reads: 12%（含税）, ₱15, 20 分钟, 全天, 现金 · GCash
 export function fmtSetting(key: SettingKey, v: SettingValue | null | undefined, cur: string, channels: PayChannel[] = []): string {
@@ -49,6 +56,7 @@ export function fmtSetting(key: SettingKey, v: SettingValue | null | undefined, 
         ...channels.filter(c => !(v.off ?? []).includes(c.id)).map(c => channelName(c))].filter(Boolean)
       return on.join(' · ') || '—'
     }
+    case 'assist': return v.on === false ? t('ls.st.v.off') : t('ls.st.v.w.' + (v.when || 'instant'))
     default: return t('ls.st.v.min', { n: v.minutes ?? 0 })
   }
 }
@@ -127,4 +135,27 @@ extend({
   'ls.st.locked': ['总部锁定', 'Head office'],
   'ls.st.locked_hint': ['总部锁定：门店改不了，要改请找总部', 'Locked by the head office: the store cannot change it'],
   'ls.st.suggested': ['总部建议 {v}', 'Head office suggests {v}'],
+  // 第五批下②: the message assistant
+  'ls.st.g.assist': ['消息助手', 'Message assistant'],
+  'ls.st.k.assist': ['消息助手开关', 'The assistant on or off'],
+  'ls.st.v.on': ['开启', 'On'],
+  'ls.st.v.off': ['关闭', 'Off'],
+  'ls.st.v.w.instant': ['开启 · 立即接待', 'On · right away'],
+  'ls.st.v.w.idle': ['开启 · 没人回复时接待', 'On · when nobody answers'],
+  'ls.st.v.w.closed': ['开启 · 只在打烊时接待', 'On · only while closed'],
+  'ls.st.assist_hint': ['店铺自己的问答、名字、开场白还是各店自己写', 'Each store keeps its own questions, name and first sentence'],
+  'ls.af.title': ['总部通用问答', 'Questions for every store'],
+  'ls.af.sub': ['写一次，各店的消息助手都会用（和店铺自己的问答一起）。保存就生效，不用下发；门店改不了。', 'Written once, every store\'s assistant answers from them as well as from the store\'s own. They work once saved, with no hand-down; the stores cannot change them.'],
+  'ls.af.count': ['{n} / {max} 条', '{n} of {max}'],
+  'ls.af.add': ['加一条', 'Add one'],
+  'ls.af.q': ['顾客会怎么问', 'What customers ask'],
+  'ls.af.a': ['助手怎么回答', 'What the assistant answers'],
+  'ls.af.none': ['还没有总部通用问答', 'No questions for every store yet'],
+  'ls.af.edit': ['修改', 'Edit'],
+  'ls.af.del': ['删除', 'Delete'],
+  'ls.af.del_confirm': ['删掉这条？各店的消息助手马上不再用它。', 'Delete it? No store\'s assistant will use it from now on.'],
+  'ls.af.saved': ['已保存，各店的消息助手马上就用', 'Saved: every store\'s assistant uses it now'],
+  'kb.hq.title': ['总部通用问答', 'From the head office'],
+  'kb.hq.hint': ['总部写的，各店的消息助手都会用；门店改不了，要改请找总部。', 'Written by the head office for every store\'s assistant; the store cannot change them.'],
+  'kb.hq.tag': ['总部', 'Head office'],
 })
