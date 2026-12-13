@@ -8,7 +8,7 @@
 import { computed, reactive, ref } from 'vue'
 import { post, put } from '../../api'
 import { t } from '../../i18n'
-import { MILLI, qtyNum, reasonName, stockError, toMilli, type StockItem, type StockOverview, type WasteReason } from '../../stock'
+import { haveOf, MILLI, qtyNum, reasonName, stockError, toMilli, type StockItem, type StockOverview, type WasteReason } from '../../stock'
 import { supplierName, type Supplier } from '../../stockBuy'
 import type { StockStore } from '../../stockTransfer'
 import { fillUp, hasPar, howFor, parOf, TPL_KINDS, tplKindName, type StockTemplate, type TemplateHQ, type TplHow, type TplKind } from '../../stockTemplates'
@@ -96,7 +96,7 @@ const cols = computed<GridCol[]>(() => {
   ]
   if (ownLevel.value) {
     list.push({ key: 'par', label: t('kc.tp.col.par'), kind: 'show', width: '80px', right: true, test: 'grid-par', get: l => inUnit(parOf(itemOf(l.stock_item_id)), l) })
-    list.push({ key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '80px', right: true, test: 'grid-have', get: l => inUnit(itemOf(l.stock_item_id)?.level?.qty, l) })
+    list.push({ key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '80px', right: true, test: 'grid-have', get: l => inUnit(haveOf(itemOf(l.stock_item_id)?.level), l) })
   }
   list.push({ key: 'today', label: t('kc.tp.col.today'), kind: 'show', width: '110px', right: true, test: 'grid-today',
     get: l => l.off ? t('kc.tp.off_line') : today(l) })
@@ -164,7 +164,7 @@ function switchTo(grid: boolean) { prefer.value = grid; setGridPrefer(grid) }
 const sheetRef = ref<InstanceType<typeof StockGrid> | null>(null)
 const row = ref(0)
 const itemMeta = (it: StockItem) => [it.units.find(u => u.buy_default)?.name ?? it.unit,
-  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(it.level.qty) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
 // F7 and pasting give a number: a line given one takes so many, the rest fill up as their kind does
 const given = (l: Line) => { if (toMilli(l.qty) > 0) l.how = 'fixed' }
 const tools = useGridTools<Line>({

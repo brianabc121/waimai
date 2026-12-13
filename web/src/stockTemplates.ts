@@ -8,7 +8,7 @@
 import { shallowRef } from 'vue'
 import { extend, t } from './i18n'
 import { get, put } from './api'
-import { MILLI, qtyNum, toMilli, type StockItem } from './stock'
+import { haveOf, MILLI, qtyNum, toMilli, type StockItem } from './stock'
 
 export type TplKind = 'order' | 'receive' | 'transfer' | 'waste'
 export const TPL_KINDS: TplKind[] = ['order', 'receive', 'transfer', 'waste']
@@ -65,7 +65,7 @@ export const hasPar = (it: StockItem | undefined) => it?.level?.par_qty != null 
 export function fillUp(it: StockItem | undefined, factor: number): number | null {
   const par = parOf(it)
   if (par == null) return null
-  const need = par - (it?.level?.qty ?? 0) - (it?.level?.on_way ?? 0)
+  const need = par - (haveOf(it?.level) ?? 0) - (it?.level?.on_way ?? 0)
   return need <= 0 ? 0 : Math.ceil(need / factor) * MILLI
 }
 // how a new line of a kind starts (§13.2): an order filled up to the usual

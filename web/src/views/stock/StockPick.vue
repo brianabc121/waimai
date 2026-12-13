@@ -9,7 +9,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { t } from '../../i18n'
 import { calcQty } from '../../gridCalc'
-import { MILLI, qtyNum, type StockCategory, type StockItem } from '../../stock'
+import { haveOf, MILLI, qtyNum, type StockCategory, type StockItem } from '../../stock'
 import '../../stockGridMore'
 
 import type { Picked } from '../../stockGridTools'
@@ -55,7 +55,7 @@ function fill() {
   for (const x of shown.value) {
     const par = x.level?.par_qty
     if (par == null) continue
-    const need = par - (x.level?.qty ?? 0) - (x.level?.on_way ?? 0)
+    const need = par - (haveOf(x.level) ?? 0) - (x.level?.on_way ?? 0)
     const n = need > 0 ? Math.ceil(need / factorOf(x)) : 0
     qty[x.id] = n > 0 ? String(n) : ''
   }
@@ -90,7 +90,7 @@ function key(e: KeyboardEvent) {
                 <td><select v-model.number="unit[x.id]" data-testid="pick-unit">
                   <option :value="0">{{ x.unit }}</option>
                   <option v-for="u in x.units" :key="u.id" :value="u.id">{{ u.name }}</option></select></td>
-                <td class="right small">{{ base(x, x.level?.qty) }}</td>
+                <td class="right small">{{ base(x, haveOf(x.level)) }}</td>
                 <td class="right small">{{ base(x, x.level?.par_qty) }}</td>
                 <td class="right small">{{ x.level?.on_way ? base(x, x.level.on_way) : '' }}</td>
                 <td class="right"><input v-model="qty[x.id]" class="q" inputmode="decimal" autocomplete="off" data-testid="pick-qty" /></td>

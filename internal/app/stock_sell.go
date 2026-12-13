@@ -81,7 +81,7 @@ func lockLevels(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64) (ma
 		ON CONFLICT (branch_id, stock_item_id) DO NOTHING`, branchID, ids); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT l.stock_item_id, l.qty, l.amount, l.last_amt, l.last_qty, COALESCE(l.stop, s.stop_default), s.name
+	rows, err := tx.Query(ctx, `SELECT l.stock_item_id, l.qty, l.amount, l.last_amt, l.last_qty, COALESCE(l.stop, s.stop_default), s.name, l.held
 		FROM stock_levels l JOIN stock_items s ON s.id = l.stock_item_id
 		WHERE l.branch_id=$1 AND l.stock_item_id = ANY($2) ORDER BY l.stock_item_id FOR UPDATE OF l`, branchID, ids)
 	if err != nil {
@@ -92,7 +92,7 @@ func lockLevels(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64) (ma
 	for rows.Next() {
 		var id int64
 		var l levelInfo
-		if err := rows.Scan(&id, &l.Qty, &l.Amount, &l.LastAmt, &l.LastQty, &l.Stop, &l.Name); err != nil {
+		if err := rows.Scan(&id, &l.Qty, &l.Amount, &l.LastAmt, &l.LastQty, &l.Stop, &l.Name, &l.Held); err != nil {
 			return nil, err
 		}
 		out[id] = l
@@ -260,7 +260,7 @@ func sellLines(ctx context.Context, tx pgx.Tx, orderID, branchID int64, service,
 	var gone []int64
 	var why []string
 	for id, q := range total {
-		if l := levels[id]; l.Stop && q > l.Qty && !force {
+		if l := levels[id]; l.Stop && q > l.Avail() && !force {
 			why = append(why, l.Name)
 			for _, s := range sell {
 				if s.need[id] > 0 && !slices.Contains(gone, s.item) {
@@ -283,7 +283,7 @@ func sellLines(ctx context.Context, tx pgx.Tx, orderID, branchID int64, service,
 		slices.Sort(ids)
 		for _, id := range ids {
 			l := levels[id]
-			forced := force && !quiet && l.Stop && s.need[id] > l.Qty
+			forced := force && !quiet && l.Stop && s.need[id] > l.Avail()
 			var amt int64
 			l.Level, amt = stock.Out(l.Level, s.need[id])
 			levels[id] = l
@@ -307,7 +307,7 @@ func sellLines(ctx context.Context, tx pgx.Tx, orderID, branchID int64, service,
 func dropShortGifts(ctx context.Context, tx pgx.Tx, sell []sellLine, total map[int64]int64, levels map[int64]levelInfo) ([]sellLine, error) {
 	short := func(s sellLine) bool {
 		for id, q := range s.need {
-			if l := levels[id]; q > 0 && l.Stop && total[id] > l.Qty {
+			if l := levels[id]; q > 0 && l.Stop && total[id] > l.Avail() {
 				return true
 			}
 		}

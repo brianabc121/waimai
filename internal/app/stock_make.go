@@ -125,7 +125,7 @@ func makeSemis(ctx context.Context, q Querier, branchID, id int64) ([]MakeSemi, 
 	}
 	var out []MakeSemi
 	var ids []int64
-	if err := rowsEach(ctx, q, `SELECT s.id, s.name, s.unit, s.batch_qty, COALESCE(l.qty, 0) FROM stock_items s
+	if err := rowsEach(ctx, q, `SELECT s.id, s.name, s.unit, s.batch_qty, COALESCE(l.qty - l.held, 0) FROM stock_items s
 		LEFT JOIN stock_levels l ON l.stock_item_id = s.id AND l.branch_id = $2
 		WHERE s.merchant_id=$1 AND s.class='semi' AND s.semi_mode='stock' AND NOT s.archived AND ($3 = 0 OR s.id = $3)
 		AND NOT COALESCE(l.unused, false) ORDER BY s.name, s.id`, []any{mid, branchID, id}, func(r pgx.Rows) error {

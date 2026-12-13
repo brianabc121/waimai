@@ -223,8 +223,9 @@ func TestStockCheckSamples(t *testing.T) {
 	})
 
 	t.Run("KC-S6 调拨，路上少了", func(t *testing.T) {
-		// 总店 生珍珠 10,000 g for 1,200.00 (0.12 / g); 5,000 g sent at
-		// the average: 600.00 (KC4), 5,000 g / 600.00 left
+		// 总店 生珍珠 10,000 g for 1,200.00 (0.12 / g); 5,000 g sent and
+		// held, taken in with nothing between: out at the average then,
+		// 600.00 (KC4), 5,000 g / 600.00 left
 		hq := Level{Qty: g(10000), Amount: 120000, LastAmt: 120000, LastQty: g(10000)}
 		hq, sent := Out(hq, g(5000))
 		if sent != 60000 || hq.Qty != g(5000) || hq.Amount != 60000 {
@@ -254,12 +255,49 @@ func TestStockCheckSamples(t *testing.T) {
 		if adj != 100 || neg.Qty != g(4700) || neg.Amount != 56400 {
 			t.Fatalf("on −100 g: adj %d, %+v", adj, neg)
 		}
-		// 总店 sends 1,000 g more (120.00) and calls it back before it is
-		// taken in: back at what it went out at, the last price as it was
-		hq2, out := Out(hq, g(1000))
-		hq2, adj = In(hq2, g(1000), out, false)
-		if out != 12000 || adj != 0 || hq2 != hq {
-			t.Fatalf("called back: %d, adj %d, %+v", out, adj, hq2)
+		// 总店 sends 1,000 g more and calls it back before it is taken in:
+		// only held (待扣减), nothing left the book, nothing comes back
+		// (2026-12-13: the sender's book gives it only when it is taken in)
+	})
+
+	t.Run("KC-S24 在途期间进了货、盘了点，收货时才扣发货店", func(t *testing.T) {
+		// 总店 生珍珠 5,000 g for 600.00 (0.12 / g); DB-0001 2,000 g to BGC
+		// 店: the book stays, 2,000 g held, 3,000 g there; about 240.00
+		hq := Level{Qty: g(5000), Amount: 60000, LastAmt: 60000, LastQty: g(5000)}
+		held := g(2000)
+		if _, about := Out(hq, held); about != 24000 || hq.Qty-held != g(3000) {
+			t.Fatalf("about %d, there %d", about, hq.Qty-held)
+		}
+		// buys 5,000 g for 750.00: 10,000 g / 1,350.00 (0.135 / g); about
+		// 270.00 now
+		hq, adj := In(hq, g(5000), 75000, true)
+		if adj != 0 || hq.Qty != g(10000) || hq.Amount != 135000 {
+			t.Fatalf("bought: adj %d, %+v", adj, hq)
+		}
+		if _, about := Out(hq, held); about != 27000 {
+			t.Fatalf("about %d after buying", about)
+		}
+		// counts 7,900 g on the shelf: there should be 10,000 − 2,000 =
+		// 8,000, short 100 g at 1,350.00 ÷ 10,000 = 13.50: 9,900 g / 1,336.50
+		diff := g(7900) - (hq.Qty - held)
+		hq, short := Out(hq, -diff)
+		if diff != g(-100) || short != 1350 || hq.Qty != g(9900) || hq.Amount != 133650 {
+			t.Fatalf("counted: %d, short %d, %+v", diff, short, hq)
+		}
+		// BGC 店 takes all 2,000 g in: 总店 gives 2,000 × 1,336.50 ÷ 9,900 =
+		// 270.00, 7,900 g / 1,066.50 left, nothing held; BGC 店 2,000 g /
+		// 270.00
+		hq, sent := Out(hq, held)
+		if sent != 27000 || hq.Qty != g(7900) || hq.Amount != 106650 {
+			t.Fatalf("taken in: sent %d, %+v", sent, hq)
+		}
+		bgc, adj := In(Level{}, g(2000), MulDiv(sent, g(2000), g(2000)), true)
+		if adj != 0 || bgc.Qty != g(2000) || bgc.Amount != 27000 {
+			t.Fatalf("BGC 店 adj %d, %+v", adj, bgc)
+		}
+		// every cent: 600.00 + 750.00 = 13.50 + 270.00 + 1,066.50
+		if 60000+75000 != 1350+27000+106650 {
+			t.Fatal("the sums")
 		}
 	})
 

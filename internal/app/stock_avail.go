@@ -155,7 +155,7 @@ func leftWhy(need map[int64]int64, levels map[int64]levelInfo) (int64, bool, []s
 	var why []string
 	if ok && left == 0 {
 		for id, q := range need {
-			if l := levels[id]; l.Stop && q > 0 && l.Qty < q {
+			if l := levels[id]; l.Stop && q > 0 && l.Avail() < q {
 				why = append(why, l.Name)
 			}
 		}

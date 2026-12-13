@@ -580,7 +580,7 @@ func fillLines(ctx context.Context, q Querier, branchID int64, f *TemplateFill) 
 				}
 			}
 		}
-		n := fillUp(target, it.Level.Qty, transit[l.StockItemID], factor)
+		n := fillUp(target, it.Level.Avail(), transit[l.StockItemID], factor)
 		if s, ok := least[l.StockItemID]; ok && n > 0 && s.MinQty > n && sameUnit(s.UnitID, l.UnitID) {
 			n = s.MinQty
 		}

@@ -16,15 +16,19 @@ import (
 // Transfers between the stores of one merchant (调拨 DB-,
 // docs/INVENTORY_DESIGN.md §12, Q18, KC10). There are no requests (要货单 was
 // taken away, §12): a store short of something tells the other store, which
-// writes the transfer. A transfer is the sending store's: sent, every line leaves its book at the average cost of
-// the moment (transfer_out, KC4) and is on the way; the other store takes
-// it in as it came (transfer_in at the amount sent × what came ÷ what was
-// sent, setting its last price like a purchase); the rest was lost on the
-// way (途中损耗), borne by the sender unless the receiver says it is theirs:
-// the amount sent = the amount in + the amount lost (KC10). Before it is
-// taken in, the sender may call it back: every line back at what it went
-// out at. A taken-in transfer is not undone: a transfer the other way puts
-// it right.
+// writes the transfer. A transfer is the sending store's: sent, every line
+// is held there (待扣减, stock_levels.held) and on the way; the sending
+// store's book does not move until the other store takes it in (brian
+// 2026-12-13), but what is held is not there to sell, make with, count or
+// fill up (可用 = 账面 − 待扣减). Taken in, every line leaves the sending
+// store's book at its average cost of that moment (transfer_out, KC4) and
+// the hold is let go; the other store takes it in as it came (transfer_in at
+// the amount sent × what came ÷ what was sent, setting its last price like
+// a purchase); the rest was lost on the way (途中损耗), borne by the sender
+// unless the receiver says it is theirs: the amount sent = the amount in +
+// the amount lost (KC10). Before it is taken in, the sender may call it
+// back: the hold is let go, nothing moved. A taken-in transfer is not
+// undone: a transfer the other way puts it right.
 
 const (
 	transferLinesMax = 100
@@ -81,8 +85,11 @@ type TransferDoc struct {
 	ToName   string         `json:"to_name"`
 	Mine     bool           `json:"mine"` // this store's own (it sends)
 	Lines    []StockDocLine `json:"lines"`
-	// sent, taken in, lost on the way
+	// sent, taken in, lost on the way. On the way (and called back) the
+	// lines and the total are what it would leave the sending store at now,
+	// its average cost: Estimated
 	Total      *int64     `json:"total"`
+	Estimated  bool       `json:"estimated,omitempty"`
 	GotTotal   *int64     `json:"got_total,omitempty"`
 	LossTotal  *int64     `json:"loss_total,omitempty"`
 	LossBy     string     `json:"loss_by,omitempty"`
@@ -214,8 +221,8 @@ func stockKey(branchID int64, kind, idemKey string) *string {
 }
 
 // SendTransfer sends goods to another store of the merchant: every line
-// out of this store's book at the average cost of the moment, on the way
-// until taken in. The same idempotency key gives back the same transfer.
+// held at this store (待扣减), its book as it was, on the way until taken
+// in. The same idempotency key gives back the same transfer.
 func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in TransferInput, idemKey string, actor Actor) (*TransferDoc, error) {
 	note, err := transferNote(in.Note)
 	if err != nil {
@@ -253,16 +260,10 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 		for i, l := range lines {
 			ids[i] = l.item
 		}
-		levels, err := lockLevels(ctx, tx, branchID, ids)
-		if err != nil {
+		if _, err := lockLevels(ctx, tx, branchID, ids); err != nil {
 			return err
 		}
-		var total int64
 		for i := range lines {
-			lv := levels[lines[i].item]
-			lv.Level, lines[i].amt = stock.Out(lv.Level, lines[i].qty)
-			levels[lines[i].item] = lv
-			total += lines[i].amt
 			// kept by its expiry: what goes carries the earliest date there
 			// is (§13), the safe side
 			var on *time.Time
@@ -282,23 +283,19 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 		no := docNo("transfer", seq)
 		user := moveUser(actor)
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, total, idem, created_by, posted_at,
-			posted_by, other_branch) VALUES ($1, 'transfer', $2, 'sent', $3, $4, $5, $6, now(), $7, $8) RETURNING id`,
-			branchID, seq, note, total, key, nullID(actor.ID), user, in.ToBranch).Scan(&docID); err != nil {
+			posted_by, other_branch) VALUES ($1, 'transfer', $2, 'sent', $3, 0, $4, $5, now(), $6, $7) RETURNING id`,
+			branchID, seq, note, key, nullID(actor.ID), user, in.ToBranch).Scan(&docID); err != nil {
 			return err
 		}
 		if err := useTemplate(ctx, tx, branchID, docID, "transfer", in.TemplateID, actor); err != nil {
 			return err
 		}
-		doc := docID
 		for i, l := range lines {
-			var lineID int64
-			if err := tx.QueryRow(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
-				expires_on) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i,
-				l.expires).Scan(&lineID); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
+				expires_on) VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8)`, docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, i, l.expires); err != nil {
 				return err
 			}
-			if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "transfer_out", qty: -l.qty, amount: -l.amt,
-				docID: &doc, userID: user, note: no, idem: fmt.Sprintf("transfer-out:%d", lineID)}); err != nil {
+			if err := holdStock(ctx, tx, branchID, l.item, l.qty); err != nil {
 				return err
 			}
 		}
@@ -322,10 +319,12 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 	return a.TransferOne(ctx, u, branchID, docID)
 }
 
-// ReceiveTransfer takes a transfer in at the receiving store: each line as
-// it came, at the amount sent × what came ÷ what was sent (KC10), setting
-// the last price; a book below zero is made good with a cost adjustment
-// (KC5). What did not come is lost on the way, borne as said.
+// ReceiveTransfer takes a transfer in at the receiving store. Each line
+// leaves the sending store's book now, all that was sent, at its average
+// cost of the moment (KC4), and its hold there is let go; it comes into this
+// store as it came, at the amount sent × what came ÷ what was sent (KC10),
+// setting the last price; a book below zero is made good with a cost
+// adjustment (KC5). What did not come is lost on the way, borne as said.
 func (a *App) ReceiveTransfer(ctx context.Context, u *User, branchID, docID int64, in TransferReceiveInput, actor Actor) (*TransferDoc, error) {
 	if in.LossBy == "" {
 		in.LossBy = "from"
@@ -359,10 +358,10 @@ func (a *App) ReceiveTransfer(ctx context.Context, u *User, branchID, docID int6
 			expires                 *string
 		}
 		var ls []line
-		if err := rowsEach(ctx, tx, `SELECT id, stock_item_id, qty, amount, to_char(expires_on, 'YYYY-MM-DD') FROM stock_doc_lines
+		if err := rowsEach(ctx, tx, `SELECT id, stock_item_id, qty, to_char(expires_on, 'YYYY-MM-DD') FROM stock_doc_lines
 			WHERE doc_id=$1 ORDER BY sort, id`, []any{docID}, func(r pgx.Rows) error {
 			var l line
-			err := r.Scan(&l.id, &l.item, &l.qty, &l.amt, &l.expires)
+			err := r.Scan(&l.id, &l.item, &l.qty, &l.expires)
 			l.got = l.qty
 			ls = append(ls, l)
 			return err
@@ -387,15 +386,39 @@ func (a *App) ReceiveTransfer(ctx context.Context, u *User, branchID, docID int6
 		for i, l := range ls {
 			ids[i] = l.item
 		}
-		levels, err := lockLevels(ctx, tx, branchID, ids)
-		if err != nil {
-			return err
+		// both stores' books, the lower store first (a fixed lock order)
+		var levels, sender map[int64]levelInfo
+		for _, b := range []int64{min(branchID, from), max(branchID, from)} {
+			got, err := lockLevels(ctx, tx, b, ids)
+			if err != nil {
+				return err
+			}
+			if b == branchID {
+				levels = got
+			} else {
+				sender = got
+			}
 		}
 		user, no := moveUser(actor), docNo("transfer", seq)
 		doc := docID
+		var total int64
+		for i := range ls {
+			l := &ls[i]
+			sv := sender[l.item]
+			sv.Level, l.amt = stock.Out(sv.Level, l.qty)
+			sender[l.item] = sv
+			total += l.amt
+			if err := postMove(ctx, tx, stockMove{branch: from, item: l.item, kind: "transfer_out", qty: -l.qty, amount: -l.amt,
+				docID: &doc, userID: user, note: no, idem: fmt.Sprintf("transfer-out:%d", l.id)}); err != nil {
+				return err
+			}
+			if err := holdStock(ctx, tx, from, l.item, -l.qty); err != nil {
+				return err
+			}
+		}
 		for _, l := range ls {
 			gotAmt := stock.MulDiv(l.amt, l.got, l.qty)
-			if _, err := tx.Exec(ctx, `UPDATE stock_doc_lines SET got=$2, got_amount=$3 WHERE id=$1`, l.id, l.got, gotAmt); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE stock_doc_lines SET amount=$2, got=$3, got_amount=$4 WHERE id=$1`, l.id, l.amt, l.got, gotAmt); err != nil {
 				return err
 			}
 			if l.got == 0 {
@@ -417,8 +440,8 @@ func (a *App) ReceiveTransfer(ctx context.Context, u *User, branchID, docID int6
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='done', received_at=now(), received_by=$2, loss_by=$3 WHERE id=$1`,
-			docID, nullID(actor.ID), in.LossBy); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='done', total=$4, received_at=now(), received_by=$2, loss_by=$3 WHERE id=$1`,
+			docID, nullID(actor.ID), in.LossBy, total); err != nil {
 			return err
 		}
 		if err := branchChanged(ctx, tx, from); err != nil {
@@ -432,16 +455,14 @@ func (a *App) ReceiveTransfer(ctx context.Context, u *User, branchID, docID int6
 	return a.TransferOne(ctx, u, branchID, docID)
 }
 
-// CallBackTransfer calls a transfer back before it is taken in: every line
-// back into the sending store at what it went out at (stock.In; below zero
-// a cost adjustment). The moves stay; the transfer is marked called back.
+// CallBackTransfer calls a transfer back before it is taken in: its holds
+// at this store are let go; nothing moved, the book is as it was. The
+// transfer is marked called back.
 func (a *App) CallBackTransfer(ctx context.Context, u *User, branchID, docID int64, actor Actor) (*TransferDoc, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
-		var seq int
-		var to int64
-		err := tx.QueryRow(ctx, `SELECT status, seq, other_branch FROM stock_docs WHERE id=$1 AND kind='transfer' AND branch_id=$2 FOR UPDATE`,
-			docID, branchID).Scan(&status, &seq, &to)
+		err := tx.QueryRow(ctx, `SELECT status FROM stock_docs WHERE id=$1 AND kind='transfer' AND branch_id=$2 FOR UPDATE`,
+			docID, branchID).Scan(&status)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -450,43 +471,20 @@ func (a *App) CallBackTransfer(ctx context.Context, u *User, branchID, docID int
 		if status != "sent" {
 			return errTransferClosed
 		}
-		type back struct{ line, item, qty, amt int64 }
-		var bs []back
-		if err := rowsEach(ctx, tx, `SELECT l.id, l.stock_item_id, -m.qty, -m.amount FROM stock_doc_lines l
-			JOIN stock_moves m ON m.idem = 'transfer-out:' || l.id WHERE l.doc_id=$1 ORDER BY l.sort, l.id`, []any{docID},
+		type line struct{ item, qty int64 }
+		var ls []line
+		if err := rowsEach(ctx, tx, `SELECT stock_item_id, qty FROM stock_doc_lines WHERE doc_id=$1 ORDER BY stock_item_id`, []any{docID},
 			func(r pgx.Rows) error {
-				var b back
-				err := r.Scan(&b.line, &b.item, &b.qty, &b.amt)
-				bs = append(bs, b)
+				var l line
+				err := r.Scan(&l.item, &l.qty)
+				ls = append(ls, l)
 				return err
 			}); err != nil {
 			return err
 		}
-		ids := make([]int64, len(bs))
-		for i, b := range bs {
-			ids[i] = b.item
-		}
-		levels, err := lockLevels(ctx, tx, branchID, ids)
-		if err != nil {
-			return err
-		}
-		user, no := moveUser(actor), docNo("transfer", seq)
-		doc := docID
-		for _, b := range bs {
-			lv := levels[b.item]
-			var adj int64
-			lv.Level, adj = stock.In(lv.Level, b.qty, b.amt, false)
-			levels[b.item] = lv
-			idem := fmt.Sprintf("transfer-back:%d", b.line)
-			if err := postMove(ctx, tx, stockMove{branch: branchID, item: b.item, kind: "transfer_out", qty: b.qty, amount: b.amt,
-				docID: &doc, userID: user, note: no, idem: idem}); err != nil {
+		for _, l := range ls {
+			if err := holdStock(ctx, tx, branchID, l.item, -l.qty); err != nil {
 				return err
-			}
-			if adj != 0 {
-				if err := postMove(ctx, tx, stockMove{branch: branchID, item: b.item, kind: "cost_adjust", amount: adj,
-					docID: &doc, userID: user, note: no, idem: idem + ":adj"}); err != nil {
-					return err
-				}
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='voided', voided_at=now(), voided_by=$2 WHERE id=$1`,
@@ -499,6 +497,18 @@ func (a *App) CallBackTransfer(ctx context.Context, u *User, branchID, docID int
 		return nil, err
 	}
 	return a.TransferOne(ctx, u, branchID, docID)
+}
+
+// holdStock holds so much more (less, below zero) of a stock item at the
+// store for the transfers it sent that are on the way (待扣减). The book
+// (qty, amount) is not touched: only a move changes that (KC2).
+func holdStock(ctx context.Context, tx pgx.Tx, branchID, item, qty int64) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO stock_levels (branch_id, stock_item_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, branchID, item); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE stock_levels SET held = held + $3, updated_at = now() WHERE branch_id=$1 AND stock_item_id=$2`,
+		branchID, item, qty)
+	return err
 }
 
 // StockTransfers is the store's transfers, both ways.
@@ -549,11 +559,12 @@ func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, where
 			&d.By, &d.CreatedAt, &d.ReceivedAt, &d.ReceivedBy)
 		d.No = docNo("transfer", seq)
 		d.Mine = d.FromID == branchID
-		if costs {
+		if costs && d.Status == "done" {
 			d.Total = &total
 		}
 		if d.Status == "sent" {
 			d.Days = int(now.Sub(d.CreatedAt).Hours() / 24)
+			d.Estimated = costs
 		}
 		return d, err
 	})
@@ -579,7 +590,7 @@ func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, where
 			}
 			l.ID = id
 			d := &out[idx[did]]
-			if costs {
+			if costs && d.Status == "done" {
 				l.Amount = &amt
 				l.GotAmount = gotAmt
 				if gotAmt != nil {
@@ -591,7 +602,56 @@ func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, where
 			d.Lines = append(d.Lines, l)
 			return nil
 		})
-	return out, err
+	if err != nil || !costs {
+		return out, err
+	}
+	return out, estimateTransfers(ctx, q, out)
+}
+
+// estimateTransfers puts on the lines of the transfers on the way what
+// each would leave the sending store's book at now (its average cost, as
+// taking it in would, KC4), and their total: only an estimate, the book is
+// taken from when it is taken in.
+func estimateTransfers(ctx context.Context, q Querier, docs []TransferDoc) error {
+	type key struct{ branch, item int64 }
+	books := map[key]stock.Level{}
+	var branches, items []int64
+	for _, d := range docs {
+		if d.Status != "sent" {
+			continue
+		}
+		for _, l := range d.Lines {
+			branches, items = append(branches, d.FromID), append(items, l.StockItemID)
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	if err := rowsEach(ctx, q, `SELECT l.branch_id, l.stock_item_id, l.qty, l.amount, l.last_amt, l.last_qty FROM stock_levels l
+		JOIN unnest($1::bigint[], $2::bigint[]) AS x(b, i) ON l.branch_id = x.b AND l.stock_item_id = x.i`, []any{branches, items},
+		func(r pgx.Rows) error {
+			var k key
+			var lv stock.Level
+			err := r.Scan(&k.branch, &k.item, &lv.Qty, &lv.Amount, &lv.LastAmt, &lv.LastQty)
+			books[k] = lv
+			return err
+		}); err != nil {
+		return err
+	}
+	for i := range docs {
+		d := &docs[i]
+		if d.Status != "sent" {
+			continue
+		}
+		var total int64
+		for j := range d.Lines {
+			_, amt := stock.Out(books[key{d.FromID, d.Lines[j].StockItemID}], d.Lines[j].Qty)
+			d.Lines[j].Amount = &amt
+			total += amt
+		}
+		d.Total = &total
+	}
+	return nil
 }
 
 func zeroIfNil(p *int64) int64 {
@@ -664,13 +724,11 @@ func (a *App) TransitAlertsAt(ctx context.Context, now time.Time) (int, error) {
 
 // ---- checked ----
 
-// checkTransfers checks the store's transfers (KC10): a transfer's total is
-// its lines'; each line went out in exactly one transfer_out of its
-// quantity and amount; one on the way has nothing taken in or back; one
-// taken in has 0 ≤ what came ≤ what was sent, at the amount sent × what
-// came ÷ what was sent, in one transfer_in at the other store (none when
-// nothing came), so the amount sent = the amount in + the amount lost; one
-// called back has every line back at what it went out at, and nothing in.
+// checkTransfers checks every transfer the store sent (KC10): on the way
+// or called back, its lines held and nothing moved; taken in, each line out
+// of the sending store once, at what the line says, and into the other
+// store once, at the amount sent × what came ÷ what was sent; the total is
+// its lines'. What the store holds is what its transfers on the way hold.
 func checkTransfers(ctx context.Context, q Querier, branchID int64) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
@@ -698,39 +756,32 @@ func checkTransfers(ctx context.Context, q Querier, branchID int64) ([]string, e
 		if err := rowsEach(ctx, q, `SELECT l.id, l.stock_item_id, l.qty, l.amount, l.got, l.got_amount,
 			(SELECT count(*) FROM stock_moves m WHERE m.idem = 'transfer-out:' || l.id AND m.branch_id=$2 AND m.kind='transfer_out'
 				AND m.stock_item_id = l.stock_item_id AND m.qty = -l.qty AND m.amount = -l.amount),
-			(SELECT count(*) FROM stock_moves m WHERE m.idem = 'transfer-back:' || l.id AND m.branch_id=$2 AND m.kind='transfer_out'
-				AND m.stock_item_id = l.stock_item_id AND m.qty = l.qty AND m.amount = l.amount),
 			(SELECT count(*) FROM stock_moves m WHERE m.idem = 'transfer-in:' || l.id AND m.branch_id=$3 AND m.kind='transfer_in'
 				AND m.stock_item_id = l.stock_item_id AND m.qty = l.got AND m.amount = l.got_amount),
-			(SELECT count(*) FROM stock_moves m WHERE m.idem IN ('transfer-back:' || l.id, 'transfer-in:' || l.id))
+			(SELECT count(*) FROM stock_moves m WHERE m.idem IN ('transfer-out:' || l.id, 'transfer-back:' || l.id, 'transfer-in:' || l.id))
 			FROM stock_doc_lines l WHERE l.doc_id=$1 ORDER BY l.id`, []any{d.doc, branchID, d.to}, func(r pgx.Rows) error {
 			var id, item, qty, amt int64
 			var got, gotAmt *int64
-			var outs, backs, ins, any int
-			if err := r.Scan(&id, &item, &qty, &amt, &got, &gotAmt, &outs, &backs, &ins, &any); err != nil {
+			var outs, ins, any int
+			if err := r.Scan(&id, &item, &qty, &amt, &got, &gotAmt, &outs, &ins, &any); err != nil {
 				return err
 			}
-			if outs != 1 {
-				fail("KC10 %s line %d: went out %d times at its quantity and amount", no, id, outs)
-			}
 			switch d.status {
-			case "sent":
-				if any != 0 || got != nil {
-					fail("KC10 %s line %d: on the way, but taken in or back", no, id)
+			case "sent", "voided":
+				if any != 0 || got != nil || amt != 0 {
+					fail("KC10 %s line %d: %s, but %d moves, came %v, at %d", no, id, d.status, any, got, amt)
 				}
 			case "done":
 				switch {
+				case outs != 1:
+					fail("KC10 %s line %d: went out %d times at its quantity and amount", no, id, outs)
 				case got == nil || gotAmt == nil || *got < 0 || *got > qty:
 					fail("KC10 %s line %d: what came %v of %d", no, id, got, qty)
 				case *gotAmt != stock.MulDiv(amt, *got, qty):
 					fail("KC10 %s line %d: came in at %d, the amount sent × what came ÷ what was sent is %d", no, id, *gotAmt,
 						stock.MulDiv(amt, *got, qty))
-				case *got > 0 && (ins != 1 || any != 1), *got == 0 && any != 0:
+				case *got > 0 && (ins != 1 || any != 2), *got == 0 && any != 1:
 					fail("KC10 %s line %d: taken in %d times (%d moves)", no, id, ins, any)
-				}
-			case "voided":
-				if backs != 1 || any != 1 {
-					fail("KC10 %s line %d: called back %d times (%d moves)", no, id, backs, any)
 				}
 			default:
 				fail("KC10 %s: status %s", no, d.status)
@@ -739,6 +790,21 @@ func checkTransfers(ctx context.Context, q Querier, branchID int64) ([]string, e
 		}); err != nil {
 			return nil, err
 		}
+	}
+	// 待扣减: what the store holds is what its transfers on the way hold
+	if err := rowsEach(ctx, q, `SELECT COALESCE(h.item, w.item), COALESCE(h.held, 0), COALESCE(w.qty, 0)
+		FROM (SELECT stock_item_id AS item, held FROM stock_levels WHERE branch_id=$1 AND held <> 0) h
+		FULL JOIN (SELECT l.stock_item_id AS item, sum(l.qty) AS qty FROM stock_docs d JOIN stock_doc_lines l ON l.doc_id = d.id
+			WHERE d.branch_id=$1 AND d.kind='transfer' AND d.status='sent' GROUP BY l.stock_item_id) w ON w.item = h.item
+		WHERE COALESCE(h.held, 0) <> COALESCE(w.qty, 0) ORDER BY 1`, []any{branchID}, func(r pgx.Rows) error {
+		var item, held, way int64
+		if err := r.Scan(&item, &held, &way); err != nil {
+			return err
+		}
+		fail("KC10 stock item %d: held %d, its transfers on the way %d", item, held, way)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return bad, nil
 }

@@ -55,7 +55,7 @@ func TestStockTransferOverHTTP(t *testing.T) {
 	key := uniq("kt")
 	d := owner.want(200, "", "POST", hq+"/stock/transfers", body, "Idempotency-Key", key)
 	d2 := owner.want(200, "", "POST", hq+"/stock/transfers", body, "Idempotency-Key", key)
-	if d["id"] != d2["id"] || d["no"] != "DB-0001" || d["status"] != "sent" || d["total"] != 6000.0 {
+	if d["id"] != d2["id"] || d["no"] != "DB-0001" || d["status"] != "sent" || d["total"] != 6000.0 || d["estimated"] != true {
 		t.Fatalf("the transfer: %v / %v", d, d2)
 	}
 
@@ -87,7 +87,7 @@ func TestStockTransferOverHTTP(t *testing.T) {
 	kitchen.want(409, "TRANSFER_CLOSED", "POST", fmt.Sprintf("%s/stock/transfers/%v/receive", work, d["id"]), map[string]any{})
 	// the owner sees 60.00 = 54.00 + 6.00 (KC10)
 	seen := owner.want(200, "", "GET", fmt.Sprintf("%s/stock/transfers/%v", hq, d["id"]), nil)
-	if seen["total"] != 6000.0 || seen["got_total"] != 5400.0 || seen["loss_total"] != 600.0 || seen["loss_by"] != "from" {
+	if seen["total"] != 6000.0 || seen["estimated"] != nil || seen["got_total"] != 5400.0 || seen["loss_total"] != 600.0 || seen["loss_by"] != "from" {
 		t.Fatalf("the transfer taken in: %v", seen)
 	}
 	owner.want(409, "TRANSFER_CLOSED", "POST", fmt.Sprintf("%s/stock/transfers/%v/back", hq, d["id"]), nil)
