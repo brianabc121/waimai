@@ -4,7 +4,10 @@
 // into one order per supplier; the orders; what went back to suppliers; the
 // suppliers; and what the store owes each of them, by when, with its book
 // to pay from (second part). What has no supplier of its own (the market)
-// someone can be sent to buy (让员工去买).
+// someone can be sent to buy (让员工去买). On top of the returns, what the
+// staff asked to send back (docs/INVENTORY_FORM_DESIGN.md §11): who decides
+// those but does not buy (确认店员的退货申请, managers by default) sees that
+// only.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, newKey, post } from '../../api'
@@ -15,6 +18,8 @@ import OrderSheet from './OrderSheet.vue'
 import SupplierBook from './SupplierBook.vue'
 import SupplierForm from './SupplierForm.vue'
 import ReturnForm from './ReturnForm.vue'
+import ReturnAsks from './ReturnAsks.vue'
+import type { ReturnAskList } from '../../stockReturnAsk'
 import { can } from '../../session'
 import type { OrderDue } from '../../stockTemplates'
 
@@ -24,8 +29,10 @@ const route = useRoute()
 const router = useRouter()
 const VIEWS = ['suggest', 'orders', 'returns', 'suppliers', 'dues'] as const
 type View = (typeof VIEWS)[number]
-const view = computed<View>(() => VIEWS.find(x => x === route.query.v) ?? 'suggest')
-const go = (v: View) => router.replace({ query: v === 'suggest' ? {} : { v } })
+const buys = computed(() => can('inventory.purchase'))
+const views = computed<View[]>(() => buys.value ? [...VIEWS] : ['returns'])
+const view = computed<View>(() => views.value.find(x => x === route.query.v) ?? views.value[0])
+const go = (v: View) => router.replace({ query: v === views.value[0] ? {} : { v } })
 const costs = computed(() => props.overview.can_cost)
 const error = ref('')
 const notice = ref('')
@@ -41,19 +48,23 @@ async function load() {
     await Promise.all([loadSuppliers(),
       v === 'suggest' ? get<{ groups: SuggestGroup[] }>(`${props.base}/stock/suggest`).then(r => { groups.value = r.groups; pickAll() }) : null,
       v === 'orders' ? get<{ docs: StockDoc[] }>(`${props.base}/stock/orders`).then(r => { orders.value = r.docs }) : null,
-      v === 'returns' ? get<{ docs: StockDoc[] }>(`${props.base}/stock/returns`).then(r => { returns.value = r.docs }) : null])
+      v === 'returns' && buys.value ? get<{ docs: StockDoc[] }>(`${props.base}/stock/returns`).then(r => { returns.value = r.docs }) : null])
     error.value = ''
   } catch (e) { error.value = stockError(e) }
 }
 // 到订货日提醒 (docs/INVENTORY_FORM_DESIGN.md §13.6): drafts written from
 // templates, not sent yet, for the next delivery day; a push opens one (?order=)
 const dues = ref<OrderDue[]>([])
-async function loadDues() { try { dues.value = (await get<{ dues: OrderDue[] }>(`${props.base}/stock/order-dues`)).dues } catch { dues.value = [] } }
+async function loadDues() { if (!buys.value) return; try { dues.value = (await get<{ dues: OrderDue[] }>(`${props.base}/stock/order-dues`)).dues } catch { dues.value = [] } }
 async function openOrder(id: number) {
   try { editing.value = await get<StockDoc>(`${props.base}/stock/orders/${id}`); notice.value = '' } catch (e) { error.value = stockError(e) }
 }
+// the staff's asks waiting (the tab's number)
+const askN = ref(0)
+async function loadAskN() { try { askN.value = (await get<ReturnAskList>(`${props.base}/stock/return-requests`)).pending } catch { askN.value = 0 } }
 onMounted(async () => {
   void loadDues()
+  if (view.value !== 'returns') void loadAskN()
   await load()
   const asked = Number(route.query.order) || 0
   if (asked) { void router.replace({ query: view.value === 'suggest' ? {} : { v: view.value } }); await openOrder(asked) }
@@ -141,13 +152,15 @@ async function sendAsk() {
 const returning = ref(false)
 const shown = ref(0)
 async function returned(d: StockDoc) { returning.value = false; notice.value = t('kc.b.t.posted', { no: d.no }); await load(); emit('changed') }
+async function askDone() { await load(); emit('changed') }
 const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
 </script>
 
 <template>
   <div class="buy" data-testid="buy-panel" :data-view="view">
     <nav class="ox-tabs sub">
-      <button v-for="v in VIEWS" :key="v" :class="{ on: view === v }" :data-view="v" @click="go(v)">{{ t('kc.b.v.' + v) }}
+      <button v-for="v in views" :key="v" :class="{ on: view === v }" :data-view="v" @click="go(v)">{{ t('kc.b.v.' + v) }}
+        <span v-if="v === 'returns' && askN" class="n warnline" data-testid="buy-ask-n">{{ askN }}</span>
         <span v-if="v === 'suggest' && lineCount" class="n">{{ lineCount }}</span>
         <span v-if="v === 'suppliers'" class="n muted">{{ suppliers.length }}</span>
         <span v-if="v === 'dues' && dueTotal" class="n muted" data-testid="buy-due-total">{{ money(dueTotal, cur) }}</span></button>
@@ -225,8 +238,11 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
 
     <!-- returns -->
     <template v-else-if="view === 'returns'">
-      <div class="row acts"><button class="btn primary small" data-testid="return-new" @click="returning = true">＋ {{ t('kc.b.t.new') }}</button></div>
-      <div class="ox-scroll">
+      <ReturnAsks :base="base" :cur="cur" :overview="overview" :suppliers="suppliers"
+        @count="n => askN = n" @notice="m => notice = m" @changed="askDone" />
+      <p v-if="!buys" class="small muted" data-testid="return-no-buy">{{ t('kc.ra.no_buy') }}</p>
+      <div v-if="buys" class="row acts"><button class="btn primary small" data-testid="return-new" @click="returning = true">＋ {{ t('kc.b.t.new') }}</button></div>
+      <div v-if="buys" class="ox-scroll">
         <table class="data" data-testid="return-list">
           <thead><tr><th>{{ t('kc.col.ref') }}</th><th>{{ t('kc.col.time') }}</th><th>{{ t('kc.rc.supplier') }}</th><th v-if="costs" class="right">{{ t('kc.b.t.bill') }}</th><th>{{ t('kc.col.by') }}</th></tr></thead>
           <tbody>

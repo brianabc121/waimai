@@ -311,7 +311,7 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 		}
 		if len(l.photos) > 0 {
 			tag, err := tx.Exec(ctx, `UPDATE stock_photos SET doc_id=$1, doc_line_id=$2 WHERE id = ANY($3) AND branch_id=$4
-				AND doc_id IS NULL AND move_id IS NULL AND ($5::bigint IS NULL OR created_by=$5)`, docID, lineID, l.photos, branchID, h.photoBy)
+				AND doc_id IS NULL AND move_id IS NULL AND request_id IS NULL AND ($5::bigint IS NULL OR created_by=$5)`, docID, lineID, l.photos, branchID, h.photoBy)
 			if err != nil {
 				return 0, "", err
 			}
@@ -940,7 +940,7 @@ func attachStockPhotos(ctx context.Context, tx pgx.Tx, u *User, branchID, docID 
 	if u != nil {
 		by = &u.ID
 	}
-	tag, err := tx.Exec(ctx, `UPDATE stock_photos SET doc_id=$1 WHERE id = ANY($2) AND branch_id=$3 AND doc_id IS NULL
+	tag, err := tx.Exec(ctx, `UPDATE stock_photos SET doc_id=$1 WHERE id = ANY($2) AND branch_id=$3 AND doc_id IS NULL AND request_id IS NULL
 		AND ($4::bigint IS NULL OR created_by=$4)`, docID, ids, branchID, by)
 	if err != nil {
 		return err

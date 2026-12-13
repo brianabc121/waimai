@@ -440,7 +440,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
           <template v-if="isOpen('stock')">
             <router-link to="/merchant/stock" class="navsub" active-class="nav-under" exact-active-class="router-link-active" data-testid="nav-stock-home">{{ t('kc.n.home') }}</router-link>
             <router-link to="/merchant/stock/receive" class="navsub" data-testid="nav-stock-receive">{{ t('kc.n.receive') }}</router-link>
-            <router-link v-if="can('inventory.purchase')" to="/merchant/stock/buy" class="navsub" data-testid="nav-stock-buy">{{ t('kc.n.buy') }}</router-link>
+            <router-link v-if="can('inventory.purchase') || can('inventory.return_confirm')" to="/merchant/stock/buy" class="navsub" data-testid="nav-stock-buy">{{ t('kc.n.buy') }}</router-link>
             <router-link to="/merchant/stock/count" class="navsub" data-testid="nav-stock-count">{{ t('kc.n.count') }}</router-link>
             <router-link to="/merchant/stock/waste" class="navsub" data-testid="nav-stock-waste">{{ t('kc.n.waste') }}</router-link>
             <router-link to="/merchant/stock/make" class="navsub" data-testid="nav-stock-make">{{ t('kc.n.make') }}</router-link>

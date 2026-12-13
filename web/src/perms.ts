@@ -72,7 +72,8 @@ const pages: [string, string[]][] = [
   ['/merchant/checklists', ['checklist.view', 'checklist.manage']],
   // stock (docs/INVENTORY_DESIGN.md §16): the settings tab shows to everyone who sees stock, changes need inventory.manage
   // 进货 (§9): suppliers, orders, returns and what is owed
-  ['/merchant/stock/buy', ['inventory.purchase']],
+  // 店员申请退货 (docs/INVENTORY_FORM_DESIGN.md §11): who decides the staff's asks sees 退回供应商 only
+  ['/merchant/stock/buy', ['inventory.purchase', 'inventory.return_confirm']],
   ['/merchant/stock/templates', ['inventory.manage']],
   ['/merchant/stock/report', ['inventory.manage']],
   ['/merchant/stock', ['inventory.daily', 'inventory.manage']],
@@ -215,6 +216,8 @@ extend({
   'rp.d.inventory.cost': ['看进价、平均成本、库存金额和商品成本', 'See purchase prices, average costs, stock value and what items cost'],
   'rp.p.inventory.purchase': ['进货和付款', 'Buying and paying'],
   'rp.d.inventory.purchase': ['向供应商订货、付款（第三批开放）', 'Order from suppliers and pay them (from the third batch)'],
+  'rp.p.inventory.return_confirm': ['确认店员的退货申请', "Decide the staff's asks to send back"],
+  'rp.d.inventory.return_confirm': ['店员在工作台拍照申请退货：确认退回供应商、改记报损或驳回', 'The staff ask on the workbench with photos: send back to the supplier, write off, or say no'],
   'rp.p.checklist.view': ['看每日清单', 'See daily checklists'],
   'rp.d.checklist.view': ['在“员工 → 每日清单”看今天谁做了、几点做的、留痕照片，催一下没做的人', 'See on Staff → Daily checklists who did what and when, the proof photos, and remind people'],
   'rp.p.checklist.manage': ['管理每日清单', 'Manage daily checklists'],

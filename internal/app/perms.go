@@ -186,6 +186,7 @@ var PermCatalog = []PermDef{
 	{Code: PermInventoryManage, Group: "stock", Cashier: false, Manager: true, Requires: []string{PermInventoryDaily}},
 	{Code: PermInventoryCost, Group: "stock", Cashier: false, Manager: false, Requires: []string{PermInventoryDaily}},
 	{Code: PermInventoryPurchase, Group: "stock", Cashier: false, Manager: false, Requires: []string{PermInventoryDaily}},
+	{Code: PermInventoryReturnConfirm, Group: "stock", Cashier: false, Manager: true, Requires: []string{PermInventoryDaily}},
 	{Code: PermSettings, Group: "branch", Cashier: false, Manager: true},
 	{Code: PermKitchenScreen, Group: "branch", Cashier: true, Manager: true},
 	{Code: PermBrandManage, Group: "branch", Cashier: false, Manager: false},

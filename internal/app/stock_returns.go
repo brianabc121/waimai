@@ -43,6 +43,14 @@ type ReturnInput struct {
 // PostReturn returns goods to a supplier. The same idempotency key gives
 // back the same return.
 func (a *App) PostReturn(ctx context.Context, u *User, branchID int64, in ReturnInput, idemKey string, actor Actor) (*StockDoc, error) {
+	return a.postReturn(ctx, u, branchID, in, idemKey, actor, nil)
+}
+
+// docHook runs in the transaction that writes a stock doc, once the doc is
+// written: a staff ask it settles (店员申请退货, docs/INVENTORY_FORM_DESIGN.md §11).
+type docHook func(ctx context.Context, tx pgx.Tx, docID int64, no string) error
+
+func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in ReturnInput, idemKey string, actor Actor, hook docHook) (*StockDoc, error) {
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.Note) > 300 {
 		return nil, ErrValidation("the note is up to 300 characters")
@@ -201,6 +209,11 @@ func (a *App) PostReturn(ctx context.Context, u *User, branchID int64, in Return
 		}
 		if err := attachStockPhotos(ctx, tx, u, branchID, docID, in.PhotoIDs); err != nil {
 			return err
+		}
+		if hook != nil {
+			if err := hook(ctx, tx, docID, no); err != nil {
+				return err
+			}
 		}
 		return branchChanged(ctx, tx, branchID)
 	})

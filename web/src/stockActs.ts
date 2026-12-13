@@ -4,8 +4,8 @@ import { extend } from './i18n'
 import type { BranchRole } from './types'
 
 export type StockAct = 'view' | 'receive' | 'waste' | 'count' | 'make' | 'return'
-// the ticks on the staff page, in their order (申请退货 comes with the returns)
-export const STAFF_ACTS: StockAct[] = ['view', 'receive', 'waste', 'count', 'make']
+// the ticks on the staff page, in their order
+export const STAFF_ACTS: StockAct[] = ['view', 'receive', 'waste', 'count', 'make', 'return']
 
 // what the role may do with the stock on the workbench
 export const stockCan = (r: BranchRole | null | undefined, act: StockAct) => !!r?.stock_acts?.includes(act)

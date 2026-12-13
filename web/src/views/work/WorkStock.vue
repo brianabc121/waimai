@@ -24,6 +24,7 @@ import TransferReceive from '../stock/TransferReceive.vue'
 import type { TransferDoc } from '../../stockTransfer'
 import { stockCan, type StockAct } from '../../stockActs'
 import StockScan from '../stock/StockScan.vue'
+import WorkReturnAsks from './WorkReturnAsks.vue'
 import '../../stockTodo'
 
 // from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
@@ -31,7 +32,8 @@ import '../../stockTodo'
 // id>:<item id>" a goods in or write-off filled from that template
 // (docs/INVENTORY_FORM_DESIGN.md §13.6); from 库存待办 on the task page or
 // an order's code scanned with the phone's camera (§12): "order:<id>" takes
-// that order in, "transfer:<id>" that transfer, "make:<item id>" a batch of it
+// that order in, "transfer:<id>" that transfer, "make:<item id>" a batch of it.
+// 申请退货 (§11) for who was ticked it: WorkReturnAsks
 const props = defineProps<{ open?: string | null }>()
 const emit = defineEmits<{ opened: [] }>()
 const bid = session.branchId!
@@ -206,6 +208,8 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
     <div v-if="may('view') && may('receive')" class="small muted">{{ t('kc.wk.hint') }}</div>
     <div v-if="error" class="banner bad small">{{ error }}</div>
     <div v-if="notice" class="banner ok small" data-testid="work-stock-notice">{{ notice }}</div>
+    <!-- 申请退货 (docs/INVENTORY_FORM_DESIGN.md §11, Q13) -->
+    <WorkReturnAsks v-if="ov && may('return')" :base="base" @notice="m => notice = m" />
     <template v-if="ov">
       <template v-if="orders.length">
         <b class="small recent">{{ t('kc.b.o.waiting') }}</b>
