@@ -19,6 +19,7 @@ import MyLearning from './training/MyLearning.vue'
 import WorkRota from './work/WorkRota.vue'
 import WorkDiscipline from './work/WorkDiscipline.vue'
 import WorkStock from './work/WorkStock.vue'
+import WorkStockTodo from './work/WorkStockTodo.vue'
 import { get, post } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
@@ -59,6 +60,9 @@ const rqOpen = ref<number | null>(Number(route.query.request) || null)
 const roWeek = ref<string | null>(typeof route.query.rota === 'string' ? route.query.rota : null)
 // a checklist item opens 库存 to count a sheet or take goods in (docs/INVENTORY_DESIGN.md §27.7)
 const stockOpen = ref<string | null>(typeof route.query.stock === 'string' ? route.query.stock : null)
+// 库存待办 on the task page (docs/INVENTORY_FORM_DESIGN.md §12, Q14): its number joins the tab's; a row opens its form under 我的 → 库存
+const stockLeft = ref(0)
+function openStock(what: string) { stockOpen.value = what; if (hasTasks.value || ck.any) tab.value = 'me' }
 const rqTodo = ref(0)
 // a warning or praise's push opens it (§8.2); the dot: letters to sign, rules to read again
 const jgOpen = ref<number | null>(Number(route.query.action) || null)
@@ -191,6 +195,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
       <WorkRequests v-if="!isOwner" :open-id="rqOpen" />
       <WorkDiscipline v-if="!isOwner" :open-id="jgOpen" />
+      <WorkStockTodo v-if="role?.stock_daily" active @open="openStock" />
       <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
       <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
@@ -211,6 +216,9 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
           <router-link class="btn small primary" to="/work/practice?mode=daily">{{ t('exm.d.go') }}</router-link>
           <button class="x" :aria-label="t('exm.d.close')" :title="t('exm.d.close')" data-act="daily-close" @click="closeDaily">×</button></div>
       </div>
+      <!-- someone with checklists and no post: under the checklists -->
+      <WorkStockTodo v-if="role?.stock_daily" v-show="tab === (hasTasks ? 'tasks' : 'checklist')" :active="tab === (hasTasks ? 'tasks' : 'checklist')"
+        @open="openStock" @count="stockLeft = $event" />
       <MyServiceDay v-if="serves" v-show="tab === 'tasks'" @count="svcLeft = $event" />
       <div v-if="parcelPages.length" v-show="tab === 'tasks'" class="section" data-testid="work-parcel-links">
         <div class="card parcel-links">
@@ -227,10 +235,10 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <div v-if="tab === 'learn'" class="section" data-testid="learn"><MyLearning mode="work" @count="learn.left = $event" /></div>
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
+        <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
         <WorkRequests v-if="!isOwner" :open-id="rqOpen" @count="rqTodo = $event" />
         <WorkDiscipline v-if="!isOwner" :open-id="jgOpen" @count="jgTodo = $event" />
         <WorkRota :open-week="roWeek" />
-        <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
           <div v-if="ids.length" class="row between"><span class="muted">{{ t('wk.identity') }}</span><b>{{ t('wk.id.' + identity + '_long') }}</b></div>
@@ -262,7 +270,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       </div>
 
       <nav class="wk-tabs">
-        <button v-if="hasTasks" :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft">{{ counts[identity] + svcLeft }}</em></button>
+        <button v-if="hasTasks" :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft + stockLeft">{{ counts[identity] + svcLeft + stockLeft }}</em></button>
         <button v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
         <button v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
         <button :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}<em v-if="learn.left">{{ learn.left }}</em></button>

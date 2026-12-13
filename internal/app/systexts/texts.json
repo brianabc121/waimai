@@ -6957,6 +6957,34 @@
   "my": "သတိပေးမှတ်အောက် ရောက်ပြီ၊ ထပ်ဝယ်ရမလား ကြည့်ပါ",
   "km": "ក្រោមកម្រិតជូនដំណឹងហើយ ត្រូវទិញបន្ថែមទេ?"
  },
+ "sys.push.kc.make_due": {
+  "zh": "该做了：{names}",
+  "en": "Time to make: {names}",
+  "zh-Hant": "該做了：{names}",
+  "th": "ถึงเวลาทำแล้ว: {names}",
+  "vi": "Đến lúc làm: {names}",
+  "fr": "À préparer : {names}",
+  "ar": "حان وقت التحضير: {names}",
+  "es": "Hay que preparar: {names}",
+  "ru": "Пора приготовить: {names}",
+  "ja": "仕込みの時間です：{names}",
+  "my": "လုပ်ရမယ့်အချိန်ပြီ: {names}",
+  "km": "ដល់ពេលធ្វើហើយ: {names}"
+ },
+ "sys.push.kc.make_due_body": {
+  "zh": "快不够了，做好了在工作台“任务”页点一下记一批",
+  "en": "Running short: once made, tap to record a batch on the workbench's task page",
+  "zh-Hant": "快不夠了，做好了在工作台「任務」頁點一下記一批",
+  "th": "ใกล้ไม่พอแล้ว ทำเสร็จแล้วแตะบันทึกหนึ่งชุดที่หน้างานของแอปพนักงาน",
+  "vi": "Sắp không đủ: làm xong thì bấm ghi một mẻ ở trang công việc",
+  "fr": "Bientôt insuffisant : une fois prêt, touchez pour noter une fournée sur la page des tâches",
+  "ar": "أوشك ألا يكفي: بعد التحضير اضغط لتسجيل دفعة في صفحة المهام",
+  "es": "Se está acabando: cuando esté hecho, toca para anotar una tanda en la página de tareas",
+  "ru": "Скоро не хватит: когда приготовите, отметьте партию на странице задач",
+  "ja": "足りなくなりそうです。作ったらタスク画面でタップして1回分を記録してください",
+  "my": "မလောက်တော့ဘူး၊ လုပ်ပြီးရင် အလုပ်စာမျက်နှာမှာ တစ်သုတ် မှတ်ပါ",
+  "km": "ជិតមិនគ្រប់ហើយ ធ្វើរួចចុចកត់មួយបាច់នៅទំព័រការងារ"
+ },
  "sys.push.kc.out": {
   "zh": "因为库存自动售罄：{names}",
   "en": "Sold out by their stock: {names}",

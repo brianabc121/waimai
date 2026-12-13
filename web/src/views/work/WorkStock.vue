@@ -23,11 +23,15 @@ import type { StockBatch } from '../../stock'
 import TransferReceive from '../stock/TransferReceive.vue'
 import type { TransferDoc } from '../../stockTransfer'
 import { stockCan, type StockAct } from '../../stockActs'
+import StockScan from '../stock/StockScan.vue'
+import '../../stockTodo'
 
 // from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
 // "count" shows the sheets, "receive" takes goods in; "tpl:<kind>:<template
 // id>:<item id>" a goods in or write-off filled from that template
-// (docs/INVENTORY_FORM_DESIGN.md §13.6)
+// (docs/INVENTORY_FORM_DESIGN.md §13.6); from 库存待办 on the task page or
+// an order's code scanned with the phone's camera (§12): "order:<id>" takes
+// that order in, "transfer:<id>" that transfer, "make:<item id>" a batch of it
 const props = defineProps<{ open?: string | null }>()
 const emit = defineEmits<{ opened: [] }>()
 const bid = session.branchId!
@@ -55,6 +59,31 @@ const making = ref(false)
 // transfers from another store on the way here (§12)
 const coming = ref<TransferDoc[]>([])
 const taking = ref<TransferDoc | null>(null)
+// 我的 → 库存 (docs/INVENTORY_FORM_DESIGN.md §12, Q14): four big buttons and
+// 扫一扫; 收货 with orders or transfers waiting, and 盘点 with more than one
+// sheet, ask which first
+const choosing = ref<'receive' | 'count' | null>(null)
+const scanning = ref(false)
+// a stock item scanned: the form starts with it
+const startRc = ref<{ id: number; unit: number | null } | null>(null)
+const startWs = ref<number | null>(null)
+const makePick = ref<number | undefined>(undefined)
+function bigReceive() {
+  notice.value = ''; asked.value = null; startRc.value = null
+  if (orders.value.length || coming.value.length) choosing.value = 'receive'
+  else receiving.value = true
+}
+function bigWaste() { notice.value = ''; asked.value = null; startWs.value = null; wasting.value = true }
+async function bigCount() {
+  notice.value = ''
+  if (sheets.value.length === 1) await startCount(sheets.value[0])
+  else choosing.value = 'count'
+}
+function bigMake() { notice.value = ''; makePick.value = undefined; making.value = true }
+const counting = computed(() => sheets.value.find(s => s.open?.status === 'counting'))
+function scannedOrder(d: StockDoc) { scanning.value = false; order.value = d; notice.value = '' }
+function scannedReceive(x: { id: number; unit: number | null }) { scanning.value = false; startRc.value = x; asked.value = null; receiving.value = true }
+function scannedWaste(id: number) { scanning.value = false; startWs.value = id; asked.value = null; wprefill.value = null; wasting.value = true }
 async function load() {
   try {
     // only what the person may do (Q15)
@@ -123,6 +152,21 @@ async function openAsked() {
     else wasting.value = true
     return
   }
+  const by = /^(order|transfer|make):(\d+)$/.exec(what)
+  if (by) {
+    const id = Number(by[2])
+    notice.value = ''
+    if (by[1] !== 'make' && !orders.value.some(x => x.id === id) && !coming.value.some(x => x.id === id)) await load()
+    if (by[1] === 'order') {
+      const d = orders.value.find(x => x.id === id)
+      if (d) order.value = d
+      else notice.value = t('kc.sc.order_done', { no: '#' + id })
+    } else if (by[1] === 'transfer') {
+      const d = coming.value.find(x => x.id === id)
+      if (d) taking.value = d
+    } else if (makes.value?.semis.some(x => x.id === id)) { makePick.value = id; making.value = true }
+    return
+  }
   const s = sheets.value.find(x => what === 'count:' + x.id)
   if (s) await startCount(s)
 }
@@ -144,10 +188,20 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
   <div v-if="ov?.settings.enabled || error" ref="card" class="card stack wstock" data-testid="work-stock">
     <div class="row between">
       <b>📦 {{ t('kc.wk.title') }}</b>
-      <span v-if="ov" class="row btns">
-        <button v-if="makes?.semis.length" class="btn small" data-testid="work-stock-make" @click="making = true; notice = ''">{{ t('kc.wk.make') }}</button>
-        <button v-if="may('waste')" class="btn small" data-testid="work-stock-waste" @click="wasting = true; asked = null; notice = ''">{{ t('kc.wk.waste') }}</button>
-        <button v-if="may('receive')" class="btn small primary" data-testid="work-stock-receive" @click="receiving = true; asked = null; notice = ''">＋ {{ t('kc.wk.receive') }}</button></span>
+      <button v-if="ov && (may('receive') || may('waste') || may('view'))" class="btn small" data-testid="work-stock-scan" @click="scanning = true; notice = ''">⌗ {{ t('kc.sc.scan') }}</button>
+    </div>
+    <!-- four big buttons (docs/INVENTORY_FORM_DESIGN.md §12, Q14) -->
+    <div v-if="ov" class="bigs">
+      <button v-if="may('receive')" class="bb" :class="{ hot: orders.length || coming.length }" data-testid="work-stock-receive" @click="bigReceive">
+        <span class="bi">🚚</span><b>{{ t('kc.wk.receive') }}</b>
+        <small>{{ orders.length ? t('kc.bb.receive_sub', { n: orders.length }) : t('kc.bb.receive_sub0') }}</small></button>
+      <button v-if="may('waste')" class="bb" data-testid="work-stock-waste" @click="bigWaste">
+        <span class="bi">🗑️</span><b>{{ t('kc.wk.waste') }}</b><small>{{ t('kc.bb.waste_sub') }}</small></button>
+      <button v-if="may('count')" class="bb" :disabled="!sheets.length" data-testid="work-stock-count" @click="bigCount">
+        <span class="bi">🔢</span><b>{{ t('kc.wk.count') }}</b>
+        <small>{{ counting ? t('kc.bb.count_on', { name: counting.name }) : sheets.length ? t('kc.bb.count_sub', { n: sheets.length }) : t('kc.bb.count_none') }}</small></button>
+      <button v-if="makes?.semis.length" class="bb" data-testid="work-stock-make" @click="bigMake">
+        <span class="bi">🍳</span><b>{{ t('kc.wk.make') }}</b><small>{{ t('kc.bb.make_sub', { n: makes.semis.length }) }}</small></button>
     </div>
     <div v-if="may('view') && may('receive')" class="small muted">{{ t('kc.wk.hint') }}</div>
     <div v-if="error" class="banner bad small">{{ error }}</div>
@@ -221,12 +275,37 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
       </template>
     </template>
     <ReceiveForm v-if="(receiving || order) && ov" :overview="ov" :base="base" :cur="cur" work :order="order" :tpl="order ? null : asked?.tpl"
-      @close="receiving = false; order = null; asked = null" @done="d => { asked = null; received(d) }" />
+      :start="order ? null : startRc"
+      @close="receiving = false; order = null; asked = null; startRc = null" @done="d => { asked = null; startRc = null; received(d) }" />
     <TransferReceive v-if="taking" :base="base" :doc="taking" work @close="taking = null" @done="taken" />
     <CountRun v-if="running" :base="base" :id="running" work @close="running = 0; load()" @done="counted" />
-    <MakeForm v-if="making && ov && makes" :base="base" :semis="makes.semis" :items="ov.items" work @close="making = false" @done="made" />
+    <MakeForm v-if="making && ov && makes" :base="base" :semis="makes.semis" :items="ov.items" :pick="makePick" work @close="making = false" @done="made" />
     <WasteForm v-if="wasting && ov" :base="base" :cur="cur" :items="ov.items" work :prefill="wprefill" :tpl="asked?.tpl" :mark="asked?.mark" :expiring="ov.expiring"
-      @close="wasting = false; wprefill = null; asked = null" @done="w => { asked = null; wasted(w) }" @none="noneToday" />
+      :start="startWs"
+      @close="wasting = false; wprefill = null; asked = null; startWs = null" @done="w => { asked = null; startWs = null; wasted(w) }" @none="noneToday" />
+    <StockScan v-if="scanning && ov" :base="base" :orders="orders" :items="ov.items" :can="{ receive: may('receive'), waste: may('waste'), view: ov.see_qty !== false }"
+      @close="scanning = false" @order="scannedOrder" @receive="scannedReceive" @waste="scannedWaste" />
+    <!-- 收货 with orders or transfers waiting, 盘点 with more than one sheet: which one -->
+    <div v-if="choosing" class="sheet-mask" @click.self="choosing = null">
+      <div class="sheet center" data-testid="work-stock-choose" :data-what="choosing">
+        <div class="sheet-head"><h2>{{ t(choosing === 'receive' ? 'kc.bb.pick_order' : 'kc.bb.pick_sheet') }}</h2></div>
+        <div class="sheet-body stack">
+          <template v-if="choosing === 'receive'">
+            <button v-for="d in orders" :key="'o' + d.id" class="btn block choice" :data-doc="d.no" @click="choosing = null; order = d">
+              <b>{{ d.no }} {{ docSupplier(d) }}</b> <span class="muted small">{{ t('kc.b.o.line_n', { n: leftN(d) }) }}<span v-if="d.deliver_on"> · {{ d.deliver_on.slice(5) }}</span></span></button>
+            <button v-for="d in coming" :key="'t' + d.id" class="btn block choice" :data-doc="d.no" @click="choosing = null; taking = d">
+              <b>{{ d.no }} {{ t('kc.tf.wk.from', { store: d.from_name }) }}</b></button>
+            <button class="btn block" data-act="direct" @click="choosing = null; receiving = true">{{ t('kc.bb.no_order') }}</button>
+          </template>
+          <template v-else>
+            <button v-for="x in sheets" :key="x.id" class="btn block choice" :data-sheet="x.name" :disabled="x.open?.status === 'submitted'"
+              @click="choosing = null; startCount(x)"><b>{{ x.name }}</b>
+              <span class="muted small">{{ x.open?.status === 'submitted' ? t('kc.ct.status.submitted') : x.open ? t('kc.ct.continue') : t('kc.ct.items_n', { n: x.items }) }}</span></button>
+          </template>
+        </div>
+        <div class="sheet-foot row"><button type="button" class="btn" @click="choosing = null">{{ t('close') }}</button></div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -245,4 +324,14 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
 .pill.w-rejected { background: #fdecea; color: #b3261e; }
 .pill.w-voided { background: #eee; color: #666; }
 .bad { color: #b3261e; }
+.bigs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bb { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 14px 12px; border: 1px solid var(--line);
+  border-radius: 14px; background: #fff; cursor: pointer; color: inherit; font: inherit; min-height: 96px; }
+.bb b { font-size: 16px; }
+.bb small { color: var(--muted); font-size: 12px; }
+.bb .bi { font-size: 24px; line-height: 1; margin-bottom: 4px; }
+.bb.hot { border-color: #e8692e; background: #fff1e8; }
+.bb.hot b { color: #c2410c; }
+.bb:disabled { opacity: .55; cursor: default; }
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; }
 </style>

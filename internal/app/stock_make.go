@@ -195,6 +195,12 @@ func (a *App) StockMakes(ctx context.Context, u *User, branchID int64, mine bool
 		var me int64
 		if u != nil {
 			me = u.ID
+			// how much is left: to who is ticked 查库存 (docs/INVENTORY_FORM_DESIGN.md §12)
+			if u.Entry == EntryWork && !u.StockCan(branchID, "view") {
+				for i := range out.Semis {
+					out.Semis[i].Qty = 0
+				}
+			}
 		}
 		out.Docs, err = makeDocs(ctx, a.DB, u, branchID, "d.created_by=$2", 10, me)
 	} else {

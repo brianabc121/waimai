@@ -212,7 +212,12 @@ func (a *App) stockAlertsAt(ctx context.Context, now time.Time) (int, error) {
 	}
 	// order templates on the order day (docs/INVENTORY_FORM_DESIGN.md §13.6)
 	o, err := a.orderDueAt(ctx, now)
-	return n + m + k + t + o, err
+	if err != nil {
+		return n + m + k + t + o, err
+	}
+	// semi-finished items due to be made (docs/INVENTORY_FORM_DESIGN.md §10)
+	d, err := a.makeDueAt(ctx, now)
+	return n + m + k + t + o + d, err
 }
 
 // stockPeople is who hears of a store's stock: the owners, and the

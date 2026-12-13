@@ -41,8 +41,9 @@ import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type T
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 // tpl: a template to fill at once (a checklist item's, docs/INVENTORY_FORM_DESIGN.md §13.6)
+// start: a stock item scanned (扫一扫, §12): the first line, in the unit its code names
 const props = defineProps<{ overview: StockOverview; base: string; cur: string; work?: boolean; order?: StockDoc | null; fix?: StockDoc | null; canNew?: boolean
-  tpl?: number | null }>()
+  tpl?: number | null; start?: { id: number; unit: number | null } | null }>()
 // reload: the overview again (a stock item made from the grid)
 const emit = defineEmits<{ close: []; done: [StockDoc]; reload: [] }>()
 
@@ -113,6 +114,12 @@ function fill() {
   if (!f.lines.length) f.lines.push(blank())
 }
 fill()
+// its price comes with the others' (loadPrices)
+if (!props.order && !props.fix && props.start) {
+  const it = props.overview.items.find(x => x.id === props.start!.id)
+  f.lines[0].stock_item_id = props.start.id
+  f.lines[0].unit_id = props.start.unit ?? (it?.units.find(u => u.buy_default) ?? it?.units[0])?.id ?? 0
+}
 // ---- from a template or the last one (docs/INVENTORY_FORM_DESIGN.md §13.5): goods in without an order ----
 const used = ref<TplUsed | null>(null)
 const bar = ref(!props.order && !props.fix)
