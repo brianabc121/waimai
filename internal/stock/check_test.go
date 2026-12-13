@@ -301,6 +301,32 @@ func TestStockCheckSamples(t *testing.T) {
 		}
 	})
 
+	t.Run("KC-S25 送的生珍珠调出去，调入店不改最近进价", func(t *testing.T) {
+		// 总店 1,000 g given for nothing (KC16): 1,000 g / 0.00, no last price
+		hq, adj := In(Level{}, g(1000), 0, false)
+		if adj != 0 || hq.Qty != g(1000) || hq.Amount != 0 || hq.LastQty != 0 {
+			t.Fatalf("given: adj %d, %+v", adj, hq)
+		}
+		// (1,001 g and, with 600 g held, 500 g do not go: E2, in the real
+		// store test.) DB-0003 1,000 g taken in: 总店 gives 1,000 g at 0.00
+		hq, sent := Out(hq, g(1000))
+		if sent != 0 || hq.Qty != 0 || hq.Amount != 0 {
+			t.Fatalf("sent %d, %+v", sent, hq)
+		}
+		// BGC 店 had 1,000 g bought for 300.00; in at 0.00 × 1,000 ÷ 1,000 =
+		// 0.00 as goods given: 2,000 g / 300.00 (0.15 / g), the last price
+		// still 300.00 for 1,000 g, not 0.00
+		bgc := Level{Qty: g(1000), Amount: 30000, LastAmt: 30000, LastQty: g(1000)}
+		in := MulDiv(sent, g(1000), g(1000))
+		bgc, adj = In(bgc, g(1000), in, in != 0)
+		if adj != 0 || bgc.Qty != g(2000) || bgc.Amount != 30000 || bgc.LastAmt != 30000 || bgc.LastQty != g(1000) {
+			t.Fatalf("BGC 店 adj %d, %+v", adj, bgc)
+		}
+		if avg := MulDiv(bgc.Amount, g(1), bgc.Qty); avg != 15 {
+			t.Fatalf("0.15 a gram, got %d", avg)
+		}
+	})
+
 	t.Run("KC-S16 更正入库单：价格录错、数量录错", func(t *testing.T) {
 		// 鲜奶 RK 10 盒 × ₱95 = 950.00, sold 4,000 ml at 380.00; the price
 		// was ₱98: back out at 950.00 (−4,000 at the last price 0.095 is

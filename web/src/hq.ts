@@ -68,6 +68,7 @@ extend({
   'ls.todo.checklist': ['{store} 每日清单逾期 {n} 项', '{store}: {n} checklist item(s) late'],
   'ls.todo.requests': ['{store} 待批的申请 {n} 张', '{store}: {n} request(s) waiting'],
   'ls.todo.stock': ['{store} 库存不够 {n} 种：{names}', '{store}: {n} item(s) running low: {names}'],
+  'ls.todo.transfer_loss': ['{store} 发出的调拨单有 {n} 张少收、它不认，等总部定算谁的', '{store}: {n} transfer(s) it sent came short and it does not agree; the head office says who bears it'],
   'ls.todo.go': ['进门店看', 'Open the store'],
   'ls.dur': ['{h} 小时 {m} 分', '{h} h {m} min'],
   'ls.dur_m': ['{m} 分钟', '{m} min'],
@@ -210,9 +211,19 @@ extend({
   'ls.x.credit': ['顾客在这家店的余额 {amt}', 'Customers hold {amt} at this store'],
   'ls.x.staff': ['员工往来没结清（借钱、报销、罚款、奖金）', 'Money with staff not settled (loans, expenses, fines, bonuses)'],
   'ls.x.supplier': ['欠供应商 {amt}', '{amt} owed to suppliers'],
+  'ls.x.transfers': ['在途的调拨单 {n} 张：对方收货或撤回后再关', '{n} transfer(s) on the way: taken in or called back first'],
+  'ls.x.loss_open': ['少收还没认的调拨单 {n} 张', '{n} transfer(s) came short and are not settled'],
+  'ls.x.stock': ['店里还有库存 {n} 种，共 {amt}', '{n} stock item(s) still on the book, {amt}'],
+  'ls.x.move_to': ['剩货全部调到', 'Send what is left to'],
+  'ls.x.move': ['全部调走', 'Send it all'],
+  'ls.x.move_pick': ['选门店', 'Choose a store'],
+  'ls.x.move_confirm': ['把 {from} 能用的库存全部调到 {to}？会开调拨单，{to} 确认收货后才从 {from} 扣', 'Send all {from} has to use to {to}? Transfers are written; the goods leave {from} when {to} takes them in'],
+  'ls.x.moved': ['已发出 {nos}，{store} 确认收货后就能关', '{nos} sent; the store can close once {store} takes them in'],
+  'ls.x.move_none': ['没有能调去的门店（要同币种、开了库存）：在门店报损或盘点清零', 'No store to send it to (the same money, stock on): write it off or count it to zero at the store'],
+  'ls.x.move_rest': ['调不走的（商品自带的库存等）在门店报损或盘点清零', 'What cannot be sent (a good’s own stock and such): write it off or count it to zero at the store'],
   'ls.x.confirm': ['确认关店', 'Close the store'],
   'ls.x.panel': ['关店', 'Closing'],
-  'ls.x.panel_d': ['关店后不再接单、顾客端看不到，数据留着。关之前先列出没结清的：没做完的订单、顾客余额、员工往来、欠供应商。', 'A closed store takes no orders and customers no longer see it; its records stay. What is still open comes first: unfinished orders, customer balances, money with staff, money owed to suppliers.'],
+  'ls.x.panel_d': ['关店后不再接单、顾客端看不到，数据留着。关之前先列出没结清的：没做完的订单、顾客余额、员工往来、欠供应商、在途调拨和剩下的库存。', 'A closed store takes no orders and customers no longer see it; its records stay. What is still open comes first: unfinished orders, customer balances, money with staff, money owed to suppliers, transfers on the way and the stock left.'],
   'ls.x.closed_at': ['{date} 关', 'closed {date}'],
   'ls.x.none': ['还没有关过店', 'No store closed'],
   // the platform's rules for opening (§15, Q3)
@@ -267,7 +278,12 @@ export interface HQCopyFrom {
   open_time: string; close_time: string; items: number; templates: number; tables: number; perms_own: boolean; hq_perms?: boolean
 }
 export interface HQOpened { branch_id: number; slug: string; currency: string; items: number; templates: number; tables: number; people: number }
-export interface HQCloseBlock { orders: number; credit: number; staff: boolean; supplier: number; currency: string }
+// transfers on the way, loss_open of transfers whose loss is not settled, the stock left (movable of it can be sent to targets) (G2)
+export interface HQCloseBlock {
+  orders: number; credit: number; staff: boolean; supplier: number; currency: string
+  transfers?: number; loss_open?: number; stock_items?: number; stock_amount?: number; movable?: number
+  targets?: { id: number; name: string }[]
+}
 
 export interface HQStoreDay {
   branch_id: number; name: string; city: string; currency: string; status: HQStore['status']; paused_at: string | null; groups: number[]
@@ -278,7 +294,7 @@ export interface HQTotal {
   currency: string; stores: number; sales: number; orders: number; avg: number; refunds: number; refund_count: number
   change_bp: number | null; in_progress: number; timeouts: number; bad_reviews: number
 }
-export interface HQTodo { kind: 'paused' | 'drop' | 'voids' | 'checklist' | 'requests' | 'stock'; branch_id: number; store: string; n: number; minutes?: number; names?: string[]; warn: boolean }
+export interface HQTodo { kind: 'paused' | 'drop' | 'voids' | 'checklist' | 'requests' | 'transfer_loss' | 'stock'; branch_id: number; store: string; n: number; minutes?: number; names?: string[]; warn: boolean }
 export interface HQOverview { period: string; group: number; stores: HQStoreDay[]; totals: HQTotal[]; todos: HQTodo[]; groups: HQGroup[]; at: string }
 
 export interface HQPerson { user_id: number; username: string; display_name: string; phone: string; active: boolean; role: string; group_ids: number[]; perms: string[]; stores: number }

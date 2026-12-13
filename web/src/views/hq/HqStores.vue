@@ -3,7 +3,7 @@
 // §6.2, mockup 03): a store a row; the groups below, which decide which
 // stores an area manager runs. A store can be in several groups.
 import { computed, onMounted, ref } from 'vue'
-import { del, get, post, put } from '../../api'
+import { del, get, newKey, post, put } from '../../api'
 import { intlTag, t } from '../../i18n'
 import { money } from '../../moneyFmt'
 import { currentHQ, enterStore, hqCan, session } from '../../session'
@@ -32,11 +32,28 @@ const day = (s: string) => new Date(s).toLocaleDateString(intlTag())
 const closing = ref<{ store: HQStore; block: HQCloseBlock | null } | null>(null)
 const closeErr = ref('')
 async function askClose(s: HQStore) {
-  closeErr.value = ''
+  closeErr.value = ''; moved.value = ''; moveTo.value = 0
   closing.value = { store: s, block: null }
   try { closing.value.block = await get<HQCloseBlock>(`/hq/${hq.value.merchant_id}/stores/${s.id}/close`) } catch (e) { closeErr.value = hqError(e) }
 }
-const blocked = (b: HQCloseBlock) => b.orders > 0 || b.credit !== 0 || b.staff || b.supplier !== 0
+const blocked = (b: HQCloseBlock) => b.orders > 0 || b.credit !== 0 || b.staff || b.supplier !== 0 ||
+  !!b.transfers || !!b.loss_open || !!b.stock_items
+// the stock left goes to another store in one go (G2): transfers it takes in
+const moveTo = ref(0)
+const moved = ref('')
+async function moveOut() {
+  const c = closing.value
+  const to = c?.block?.targets?.find(x => x.id === moveTo.value)
+  if (!c || !to || !confirm(t('ls.x.move_confirm', { from: c.store.name, to: to.name }))) return
+  busy.value = true; closeErr.value = ''; moved.value = ''
+  try {
+    const r = await post<{ transfers: { no: string }[] }>(`/hq/${hq.value.merchant_id}/stores/${c.store.id}/stock-out`, { to_branch: to.id },
+      { 'Idempotency-Key': newKey() })
+    moved.value = t('ls.x.moved', { nos: r.transfers.map(d => d.no).join('、'), store: to.name })
+    c.block = await get<HQCloseBlock>(`/hq/${hq.value.merchant_id}/stores/${c.store.id}/close`)
+  } catch (e) { closeErr.value = hqError(e) }
+  busy.value = false
+}
 async function closeStore() {
   const c = closing.value
   if (!c?.block || blocked(c.block)) return
@@ -170,8 +187,24 @@ async function remove() {
                 <li v-if="closing.block.credit">{{ t('ls.x.credit', { amt: money(closing.block.credit, closing.block.currency) }) }}</li>
                 <li v-if="closing.block.staff">{{ t('ls.x.staff') }}</li>
                 <li v-if="closing.block.supplier">{{ t('ls.x.supplier', { amt: money(closing.block.supplier, closing.block.currency) }) }}</li>
+                <li v-if="closing.block.transfers" data-testid="hq-close-transfers">{{ t('ls.x.transfers', { n: closing.block.transfers }) }}</li>
+                <li v-if="closing.block.loss_open">{{ t('ls.x.loss_open', { n: closing.block.loss_open }) }}</li>
+                <li v-if="closing.block.stock_items" data-testid="hq-close-stock">{{ t('ls.x.stock', { n: closing.block.stock_items,
+                  amt: money(closing.block.stock_amount ?? 0, closing.block.currency) }) }}</li>
               </ul>
+              <div v-if="closing.block.movable" class="row hq-move">
+                <template v-if="closing.block.targets?.length">
+                  <label class="field"><span>{{ t('ls.x.move_to') }}</span>
+                    <select v-model="moveTo" data-testid="hq-close-to">
+                      <option :value="0" disabled>{{ t('ls.x.move_pick') }}</option>
+                      <option v-for="x in closing.block.targets" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
+                  <button class="btn" :disabled="busy || !moveTo" data-testid="hq-close-move" @click="moveOut">{{ t('ls.x.move') }}</button>
+                </template>
+                <small v-else class="muted">{{ t('ls.x.move_none') }}</small>
+              </div>
+              <small v-if="(closing.block.stock_items ?? 0) > (closing.block.movable ?? 0)" class="muted">{{ t('ls.x.move_rest') }}</small>
             </div>
+            <div v-if="moved" class="banner ok small" data-testid="hq-close-moved">{{ moved }}</div>
           </template>
           <div v-if="closeErr" class="banner bad">{{ closeErr }}</div>
           <div class="row between">
@@ -208,6 +241,7 @@ async function remove() {
 </template>
 
 <style>
+.hq-move { gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-top: 8px; }
 .hq-grow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid #f0e6d8; }
 .ox-tag.brand { background: #fff; border: 1px solid #e5d6c2; }
 .hq-panels { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; align-items: start; }

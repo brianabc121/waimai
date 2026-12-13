@@ -9,7 +9,8 @@
 import { extend, t } from './i18n'
 import { qtyText, type StockDocLine } from './stock'
 
-export interface StockStore { id: number; name: string; enabled: boolean }
+// currency: goods go only between stores of the same money (E1, 2026-12-13)
+export interface StockStore { id: number; name: string; enabled: boolean; currency?: string }
 export interface TransferDoc {
   id: number; no: string; status: string
   from_id: number; from_name: string; to_id: number; to_name: string
@@ -22,12 +23,21 @@ export interface TransferDoc {
   note: string; by: string; created_at: string; received_at?: string; received_by?: string
   // whole days on the way so far
   days: number
+  // photos of what came (taken when something came short)
+  photos?: number[]
+  // what came short, the sending store to bear it (G1, 2026-12-13): it says
+  // whether it agrees (认); one it does not is for the head office to decide
+  loss_state?: 'asked' | 'agreed' | 'disputed' | 'decided'
+  loss_note?: string; loss_answered_by?: string; loss_answered_at?: string; loss_decided_by?: string; loss_decided_at?: string
 }
-export interface TransferList { stores: StockStore[]; docs: TransferDoc[]; can_cost: boolean }
+// can_decide: the person says who bears what the sending store did not agree to (the head office)
+export interface TransferList { stores: StockStore[]; docs: TransferDoc[]; can_cost: boolean; can_decide?: boolean }
 export interface StoreRow {
   id: number; name: string; here: boolean; enabled: boolean; counts: Record<string, number>
   amount: number | null; purchases: number | null; waste: number | null; sales: number | null; cost: number | null; cost_bp: number | null
   transit_in: number; transit_out: number
+  // each store's own money
+  currency?: string
 }
 export interface StoreList { preset: string; from: string; to: string; stores: StoreRow[] }
 // what the form starts from
@@ -109,8 +119,10 @@ extend({
   'kc.tf.form.pick': ['选门店', 'Choose a store'],
   'kc.tf.form.need': ['选门店，至少写一行', 'Choose a store and write at least one line'],
   'kc.tf.form.send': ['发出', 'Send'],
-  'kc.tf.form.hint': ['发出后本店记“待扣减”，账面不动，能用的少了；对方确认收货才从账面扣，按那一刻的平均成本', 'Once sent it is held here (to deduct): the book stays, less is free to use; it leaves the book when the other store takes it in, at the average cost then'],
+  'kc.tf.form.hint': ['只能调到同币种的门店，最多发本店能用的。发出后本店记“待扣减”，账面不动，能用的少了；对方确认收货才从账面扣，按那一刻的平均成本', 'Only to a store of the same money, at most what this store has to use. Once sent it is held here (to deduct): the book stays, less is free to use; it leaves the book when the other store takes it in, at the average cost then'],
   'kc.tf.form.off': ['{name}（没开库存）', '{name} (stock off)'],
+  'kc.tf.form.money': ['{name}（币种不同：{cur}）', '{name} (another money: {cur})'],
+  'kc.tf.form.over': ['第 {row} 行 {name}：本店能用的只有 {have}，发不了这么多', 'Row {row} {name}: this store has only {have} to use; that many cannot go'],
   'kc.tf.rc.title': ['收货 {no}', 'Take in {no}'],
   'kc.tf.rc.hint': ['照实写收到多少，少了的记途中损耗', 'Write what actually came; what did not is lost on the way'],
   'kc.tf.rc.loss_by': ['途中损耗算谁的', 'Who bears what was lost'],
@@ -118,6 +130,24 @@ extend({
   'kc.tf.rc.by_to': ['本店', 'This store'],
   'kc.tf.rc.short': ['少了 {qty}', '{qty} short'],
   'kc.tf.rc.ok': ['确认收货', 'Take it in'],
+  'kc.tf.rc.photo': ['少了要拍照：拍下收到的货', 'Something came short: take a photo of what came'],
+  'kc.tf.rc.ask_hint': ['少了的算调出店的，会请调出店确认', 'What came short is the sending store’s; it will be asked to agree'],
+  'kc.tf.photos': ['收货照片', 'Photos of what came'],
+  'kc.tf.ls.asked': ['少收的等 {store} 认', 'What came short waits for {store} to agree'],
+  'kc.tf.ls.agreed': ['{store} 认了少收的', '{store} agreed to what came short'],
+  'kc.tf.ls.disputed': ['{store} 不认：{note}。等总部定算谁的', '{store} does not agree: {note}. The head office says who bears it'],
+  'kc.tf.ls.decided': ['总部定了：途中损耗算 {store}', 'The head office decided: {store} bears what was lost'],
+  'kc.tf.ls.by': ['{who} · {when}', '{who} · {when}'],
+  'kc.tf.ls.agree': ['认', 'Agree'],
+  'kc.tf.ls.dispute': ['不认', 'Do not agree'],
+  'kc.tf.ls.why': ['为什么不认（必填）', 'Why not (required)'],
+  'kc.tf.ls.send': ['提交', 'Send'],
+  'kc.tf.ls.decide_by': ['算 {store}', '{store} bears it'],
+  'kc.tf.ls.decide_confirm': ['途中损耗定为算 {store}？定了不能再改', 'Put what was lost on {store}? It cannot be changed afterwards'],
+  'kc.tf.ls.agree_confirm': ['认了 {no} 少收的？途中损耗算本店', 'Agree to what came short of {no}? This store bears it'],
+  'kc.tf.ls.wait': ['有 {n} 张调拨单少收了，等本店认', '{n} transfer(s) came short: this store is to agree'],
+  'kc.tf.ls.answered': ['{no} 已回复', '{no} answered'],
+  'kc.tf.ls.decided_ok': ['{no} 已定算谁的', '{no} decided'],
   'kc.tf.wk.title': ['调拨收货', 'Transfers to take in'],
   'kc.tf.wk.from': ['{store} 发来', 'From {store}'],
   'kc.st2.title': ['全部门店', 'All stores'],
@@ -138,4 +168,8 @@ extend({
   'kc.rp.f.c.transfer': ['调入调出', 'Transfers'],
   'kc.err.TRANSFER_CLOSED': ['这张调拨单已经收货或撤回了', 'This transfer was taken in or called back already'],
   'kc.err.STORE_NO_STOCK': ['那家店还没打开库存', 'That store has not turned stock on'],
+  'kc.err.TRANSFER_CURRENCY': ['那家店的币种和本店不同，不能调货', 'That store keeps another money: goods cannot go there'],
+  'kc.err.TRANSFER_OVER': ['{name} 本店能用的只有 {have}，发不了 {want}。先记收货、做了一批或盘点', '{name}: this store has only {have} to use, not {want}. Take in, make a batch or count first'],
+  'kc.err.TRANSFER_PHOTO': ['少了要拍照：拍下收到的货再确认收货', 'Something came short: take a photo of what came first'],
+  'kc.err.TRANSFER_LOSS_CLOSED': ['这张调拨单已经回复过了', 'This was answered already'],
 })

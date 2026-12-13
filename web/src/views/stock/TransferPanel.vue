@@ -5,11 +5,14 @@
 // came in at and what was lost on the way (to who may see costs; KC10), and
 // what this store may do with it: take it in, call it back, transfer back
 // what was taken in. There are no requests (要货单 was taken away
-// 2026-12-13): the sending store writes the transfer. 全部门店 (§17) is a
-// table of every store.
+// 2026-12-13): the sending store writes the transfer. What came short comes
+// with photos; when the sending store is to bear it, it agrees (认) or not
+// (不认, why), and one it does not is for the head office to decide (G1,
+// 2026-12-13). 全部门店 (§17) is a table of every store, each in its own
+// money.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { get, post } from '../../api'
+import { blob, get, newKey, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { qtyText, stockError, type StockOverview } from '../../stock'
 import { PERIODS } from '../../stockReport'
@@ -51,6 +54,42 @@ const amt = (v: number | null | undefined) => v != null ? money(v, props.cur) : 
 const est = (d: TransferDoc, v: number | null | undefined) => v != null && d.estimated ? t('kc.tf.about', { v: amt(v) }) : amt(v)
 const sumAmt = (d: TransferDoc) => d.total != null ? ' · ' + est(d, d.total) : ''
 
+// ---- what came short: photos, the sending store's word, the head office's (G1) ----
+const pics = ref<Record<number, string>>({})
+watch(doc, async d => {
+  for (const id of d?.photos ?? []) {
+    if (!pics.value[id]) try { pics.value[id] = await blob(`${props.base}/stock/photos/${id}`) } catch { /* gone */ }
+  }
+}, { immediate: true })
+const asking = computed(() => (list.value?.docs ?? []).filter(d => d.mine && d.loss_state === 'asked'))
+const lossText = (d: TransferDoc) => d.loss_state === 'asked' ? t('kc.tf.ls.asked', { store: d.from_name })
+  : d.loss_state === 'agreed' ? t('kc.tf.ls.agreed', { store: d.from_name })
+    : d.loss_state === 'disputed' ? t('kc.tf.ls.disputed', { store: d.from_name, note: d.loss_note ?? '' })
+      : d.loss_state === 'decided' ? t('kc.tf.ls.decided', { store: d.loss_by === 'to' ? d.to_name : d.from_name }) : ''
+const lossBy = (d: TransferDoc) => d.loss_state === 'decided' && d.loss_decided_at
+  ? t('kc.tf.ls.by', { who: d.loss_decided_by ?? '', when: whenText(d.loss_decided_at) })
+  : d.loss_answered_at ? t('kc.tf.ls.by', { who: d.loss_answered_by ?? '', when: whenText(d.loss_answered_at) }) : ''
+const why = ref('')
+const disputing = ref(false)
+watch(open, () => { disputing.value = false; why.value = '' })
+async function answer(d: TransferDoc, agree: boolean) {
+  if (agree && !confirm(t('kc.tf.ls.agree_confirm', { no: d.no }))) return
+  if (!agree && !why.value.trim()) { error.value = t('kc.tf.ls.why'); return }
+  error.value = ''; notice.value = ''
+  try {
+    done(await post<TransferDoc>(`${props.base}/stock/transfers/${d.id}/loss`, { agree, note: agree ? '' : why.value.trim() },
+      { 'Idempotency-Key': newKey() }), t('kc.tf.ls.answered', { no: d.no }))
+  } catch (e) { error.value = stockError(e) }
+}
+async function decide(d: TransferDoc, by: 'from' | 'to') {
+  if (!confirm(t('kc.tf.ls.decide_confirm', { store: by === 'to' ? d.to_name : d.from_name }))) return
+  error.value = ''; notice.value = ''
+  try {
+    done(await post<TransferDoc>(`${props.base}/stock/transfers/${d.id}/loss-decide`, { by }, { 'Idempotency-Key': newKey() }),
+      t('kc.tf.ls.decided_ok', { no: d.no }))
+  } catch (e) { error.value = stockError(e) }
+}
+
 function done(d: TransferDoc, msg: string) {
   form.value = null; taking.value = null
   notice.value = msg
@@ -78,6 +117,8 @@ const stores = ref<StoreList | null>(null)
 async function loadStores() {
   try { stores.value = await get<StoreList>(`${props.base}/stock/stores?period=${period.value}`); error.value = '' } catch (e) { error.value = stockError(e) }
 }
+// each store in its own money
+const amtOf = (v: number | null | undefined, cur?: string) => v != null ? money(v, cur || props.cur) : '—'
 const rate = (bp: number | null) => bp == null ? '—' : (bp / 100).toFixed(1) + '%'
 function showStores() { view.value = 'stores'; void loadStores() }
 defineExpose({ load })
@@ -110,8 +151,8 @@ defineExpose({ load })
               <tr v-for="s in stores.stores" :key="s.id" :data-store="s.name" data-testid="store-row">
                 <td><b>{{ s.name }}</b> <span v-if="s.here" class="pill info">{{ t('kc.st2.here') }}</span></td>
                 <template v-if="s.enabled">
-                  <td class="num" data-testid="store-worth">{{ amt(s.amount) }}</td><td class="num">{{ amt(s.purchases) }}</td>
-                  <td class="num" data-testid="store-waste">{{ amt(s.waste) }}</td><td class="num">{{ amt(s.sales) }}</td><td class="num">{{ rate(s.cost_bp) }}</td>
+                  <td class="num" data-testid="store-worth">{{ amtOf(s.amount, s.currency) }}</td><td class="num">{{ amtOf(s.purchases, s.currency) }}</td>
+                  <td class="num" data-testid="store-waste">{{ amtOf(s.waste, s.currency) }}</td><td class="num">{{ amtOf(s.sales, s.currency) }}</td><td class="num">{{ rate(s.cost_bp) }}</td>
                   <td class="num">{{ s.counts.low ?? 0 }}</td><td class="num">{{ s.counts.out ?? 0 }}</td><td class="num">{{ s.transit_in }} / {{ s.transit_out }}</td>
                 </template>
                 <td v-else colspan="8" class="muted">{{ t('kc.st2.off') }}</td>
@@ -125,6 +166,7 @@ defineExpose({ load })
 
     <template v-else-if="list">
       <div v-if="!list.stores.length" class="ox-panel muted" data-testid="transfer-alone">{{ t('kc.tf.no_stores') }}</div>
+      <div v-if="asking.length" class="banner warn small" data-testid="transfer-asking">⚠ {{ t('kc.tf.ls.wait', { n: asking.length }) }}</div>
       <div v-for="d in late" :key="'late' + d.id" class="banner warn small" data-testid="transfer-late">
         ⚠ {{ t('kc.tf.late', { no: d.no, n: d.days, from: d.from_name }) }}</div>
       <div class="cols">
@@ -181,6 +223,26 @@ defineExpose({ load })
             <p v-if="costs && doc.estimated" class="small muted" data-testid="transfer-est">{{ t('kc.tf.est_hint') }}</p>
             <p v-if="doc.status === 'done' && doc.loss_total" class="small" data-testid="transfer-loss-by-text">
               {{ doc.loss_by === 'to' ? t('kc.tf.loss_to', { store: doc.to_name }) : t('kc.tf.loss_from', { store: doc.from_name }) }}</p>
+            <div v-if="doc.photos?.length" class="pics" data-testid="transfer-pics"><span class="small muted">{{ t('kc.tf.photos') }}</span>
+              <img v-for="id in doc.photos" :key="id" :src="pics[id]" alt="" /></div>
+            <div v-if="doc.loss_state" class="loss" :class="doc.loss_state" data-testid="transfer-loss-state" :data-state="doc.loss_state">
+              <span>{{ lossText(doc) }}<span v-if="lossBy(doc)" class="small muted"> · {{ lossBy(doc) }}</span></span>
+              <span v-if="doc.loss_state === 'asked' && doc.mine && manage" class="row btns">
+                <template v-if="!disputing">
+                  <button class="btn small primary" data-act="loss-agree" @click="answer(doc, true)">{{ t('kc.tf.ls.agree') }}</button>
+                  <button class="btn small" data-act="loss-dispute" @click="disputing = true">{{ t('kc.tf.ls.dispute') }}</button>
+                </template>
+                <template v-else>
+                  <input v-model="why" maxlength="200" :placeholder="t('kc.tf.ls.why')" :aria-label="t('kc.tf.ls.why')" data-testid="transfer-loss-why" />
+                  <button class="btn small primary" data-act="loss-dispute-send" @click="answer(doc, false)">{{ t('kc.tf.ls.send') }}</button>
+                  <button class="btn small" @click="disputing = false">{{ t('cancel') }}</button>
+                </template>
+              </span>
+              <span v-if="doc.loss_state === 'disputed' && list.can_decide" class="row btns">
+                <button class="btn small" data-act="decide-from" @click="decide(doc, 'from')">{{ t('kc.tf.ls.decide_by', { store: doc.from_name }) }}</button>
+                <button class="btn small" data-act="decide-to" @click="decide(doc, 'to')">{{ t('kc.tf.ls.decide_by', { store: doc.to_name }) }}</button>
+              </span>
+            </div>
             <div class="row between acts">
               <small v-if="doc.status === 'done'" class="muted">🔒 {{ t('kc.tf.locked') }}</small><span v-else></span>
               <span class="row btns">
@@ -230,5 +292,11 @@ tr.sum td { font-weight: 600; background: #f6efe3; }
 .acts { margin-top: 10px; gap: 8px; flex-wrap: wrap; }
 .bar { gap: 8px; flex-wrap: wrap; }
 .banner.warn { background: #fff4e0; color: #7a4a00; }
+.pics { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.pics img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.loss { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; padding: 8px 10px;
+  border-radius: 8px; background: #f6efe3; }
+.loss.asked, .loss.disputed { background: #fff4e0; color: #7a4a00; }
+.loss input { min-width: 180px; }
 @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
 </style>

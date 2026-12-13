@@ -1082,7 +1082,9 @@ func (a *App) AddStockPhoto(ctx context.Context, u *User, branchID int64, up Upl
 
 // StockPhotoFile answers a photo of the store's.
 func (a *App) StockPhotoFile(ctx context.Context, branchID, id int64) (File, error) {
-	return a.fileBy(ctx, ErrNotFound, `SELECT image, object FROM stock_photos WHERE id=$1 AND branch_id=$2`, id, branchID)
+	// a transfer's photos (taken by the store taking it in) show to both its stores
+	return a.fileBy(ctx, ErrNotFound, `SELECT p.image, p.object FROM stock_photos p WHERE p.id=$1 AND (p.branch_id=$2
+		OR EXISTS (SELECT 1 FROM stock_docs d WHERE d.id = p.doc_id AND d.kind = 'transfer' AND $2 IN (d.branch_id, d.other_branch)))`, id, branchID)
 }
 
 // ---- the report (§11) ----

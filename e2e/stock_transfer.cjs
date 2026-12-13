@@ -5,8 +5,10 @@
 // at ₱0.13. 总店 writes a transfer of 5 kg to BGC 店 on 库存 → 调拨 (no
 // 要货单 since 2026-12-13: DB-0001, ₱600.00 out at the average, on the
 // way); BGC 店 takes in 4,800 g (a bag broke): ₱576.00 in,
-// 200 g / ₱24.00 lost on the way, the sender's (KC-S6, KC10). 全部门店 shows
-// both stores, the ₱24.00 in 总店's waste.
+// 200 g / ₱24.00 lost on the way, the sender's (KC-S6, KC10), with a photo
+// of what came (G1, 2026-12-13); 总店 agrees (认). More than 总店 has to use
+// does not go (E2). 全部门店 shows both stores, the ₱24.00 in 总店's waste.
+// The head office closes BGC 店 only after its stock went back to 总店 (G2).
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock_transfer.cjs   (needs seed data, OTP_DEV_ECHO)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -40,6 +42,16 @@ const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png`, ful
 const expect = (got, want, what) => { if (got !== want) throw new Error(`${what}: want ${want}, got ${got}`) }
 const ok = (cond, what) => { if (!cond) throw new Error(what) }
 const must = (r, what) => { ok(r.status < 300, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body }
+// a photo of what came, drawn in the page
+const photo = async (page, words) => {
+  const url = await page.evaluate((w) => {
+    const c = document.createElement('canvas'); c.width = 480; c.height = 320
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 480, 320)
+    g.fillStyle = '#000'; g.font = '22px sans-serif'; g.fillText(w, 20, 50)
+    return c.toDataURL('image/jpeg', 0.9)
+  }, words)
+  return { name: 'p.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(url.split(',')[1], 'base64') }
+}
 
 const tag = String(Date.now()).slice(-6)
 const OWNER = `e2etf${tag}`
@@ -93,6 +105,10 @@ await sf.waitFor()
 await sf.locator(tid('transfer-store')).selectOption(String(bgcID))
 await sf.locator(tid('transfer-item')).selectOption(String(raw))
 expect(await sf.locator(tid('transfer-unit')).inputValue() !== '0', true, 'the unit bought in, kg, is chosen')
+// 11 kg: 总店 has only 10,000 g to use (E2)
+await sf.locator(tid('transfer-qty')).fill('11')
+await sf.locator(tid('transfer-post')).click()
+await sf.locator(`${tid('transfer-error')}:has-text("10000 g")`).waitFor()
 await sf.locator(tid('transfer-qty')).fill('5')
 await sf.locator(tid('transfer-note')).fill('周末要多')
 await shot(hq, 'kt01-new')
@@ -127,6 +143,11 @@ await rf.waitFor()
 expect(await rf.locator(tid('transfer-got')).inputValue(), '5000', 'what was sent is filled in')
 await rf.locator(tid('transfer-got')).fill('4800')
 await rf.locator(`${tid('transfer-short')}:has-text("200 g")`).waitFor()
+// short: not without a photo of what came (G1)
+await rf.locator(tid('transfer-receive-ok')).click()
+await rf.locator('.banner.bad:has-text("拍")').waitFor()
+await rf.locator(tid('stock-photo-input')).setInputFiles(await photo(bgc, 'A BAG BROKE'))
+await rf.locator(tid('stock-photo')).waitFor()
 await shot(bgc, 'kt03-receive')
 await rf.locator(tid('transfer-receive-ok')).click()
 await bp.locator(`${tid('transfer-notice')}:has-text("DB-0001")`).waitFor()
@@ -143,7 +164,19 @@ l = await level(bgc, bgcBase)
 expect(l.qty, 6800 * M, 'BGC 店 has 6,800 g')
 expect(l.amount, 83600, 'BGC 店: ₱260.00 + ₱576.00 (600.00 × 4,800 ÷ 5,000) = ₱836.00 (KC10)')
 await shot(bgc, 'kt04-taken')
-step('BGC 店 took in 4,800 g at ₱576.00; 200 g, ₱24.00 lost on the way, 总店\'s: 600.00 = 576.00 + 24.00')
+step('BGC 店 took in 4,800 g at ₱576.00 with a photo; 200 g, ₱24.00 lost on the way, 总店\'s: 600.00 = 576.00 + 24.00')
+
+// ---- 总店 is asked to agree (认) to what came short ----
+await hq.goto(BASE + '/merchant/stock/transfer')
+await hp.locator(tid('transfer-asking')).waitFor()
+await hp.locator(`${tid('transfer-row')}[data-doc="DB-0001"]`).click()
+await hp.locator(`${tid('transfer-loss-state')}[data-state=asked]`).waitFor()
+await hp.locator(`${tid('transfer-pics')} img`).waitFor()
+await shot(hq, 'kt04b-asked')
+await hp.locator('[data-act=loss-agree]').click()
+await hp.locator(`${tid('transfer-loss-state')}[data-state=agreed]:has-text("总店")`).waitFor()
+expect(await hp.locator(tid('transfer-asking')).count(), 0, 'nothing more to agree to')
+step('总店 saw the photo and agreed: the ₱24.00 stays its own')
 
 // ---- 全部门店 ----
 await hq.goto(BASE + '/merchant/stock/transfer')
@@ -155,6 +188,28 @@ await st.locator(`${tid('store-row')}[data-store="总店"] ${tid('store-worth')}
 await st.locator(`${tid('store-row')}[data-store="BGC 店"] ${tid('store-worth')}:has-text("₱836")`).waitFor()
 await shot(hq, 'kt05-stores')
 step('全部门店: 总店 ₱600.00 left, ₱24.00 lost on the way in its waste; BGC 店 ₱836.00')
+
+// ---- closing BGC 店 at the head office: its stock goes to 总店 first (G2) ----
+await hq.goto(BASE + '/hq/stores')
+await hq.locator(`${tid('hq-store-list')} tr[data-store="${bgcID}"] ${tid('hq-store-close')}`).click()
+const cl = hq.locator(tid('hq-close'))
+await cl.locator(`${tid('hq-close-stock')}:has-text("₱836")`).waitFor()
+ok(await cl.locator(tid('hq-close-confirm')).isDisabled(), 'BGC 店 does not close with stock left')
+await cl.locator(tid('hq-close-to')).selectOption(String(hqID))
+await shot(hq, 'kt06-close')
+await cl.locator(tid('hq-close-move')).click()
+await cl.locator(`${tid('hq-close-moved')}:has-text("DB-")`).waitFor()
+await cl.locator(tid('hq-close-transfers')).waitFor()
+ok(await cl.locator(tid('hq-close-confirm')).isDisabled(), 'not while it is on the way')
+const back = (await api(hq, 'GET', `${hqBase}/stock/transfers`)).body.docs.find(d => d.from_id === bgcID && d.status === 'sent')
+ok(back && back.lines.length === 1 && back.lines[0].qty === 6800 * M, 'all 6,800 g of BGC 店 on the way to 总店')
+must(await api(hq, 'POST', `${hqBase}/stock/transfers/${back.id}/receive`, {}), '总店 takes it in')
+await hq.reload()
+await hq.locator(`${tid('hq-store-list')} tr[data-store="${bgcID}"] ${tid('hq-store-close')}`).click()
+await cl.locator(tid('hq-close-ok')).waitFor()
+await cl.locator(tid('hq-close-confirm')).click()
+await cl.waitFor({ state: 'detached' })
+step('closing BGC 店: ₱836 of stock left, sent all to 总店, closed once 总店 took it in')
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 await browser.close()

@@ -66,7 +66,7 @@ type HQTotal struct {
 
 // HQTodo is one thing that needs the head office (要处理的).
 type HQTodo struct {
-	// Kind: paused, drop, voids, checklist, requests, stock
+	// Kind: paused, drop, voids, checklist, requests, transfer_loss, stock
 	Kind     string   `json:"kind"`
 	BranchID int64    `json:"branch_id"`
 	Store    string   `json:"store"`
@@ -338,6 +338,16 @@ func (a *App) hqTodos(ctx context.Context, st HQStore, u *User, period string, o
 		if n > 0 {
 			out = append(out, HQTodo{Kind: "requests", BranchID: st.ID, Store: st.Name, N: n})
 		}
+	}
+	// transfers sent from here that came short and the store did not agree
+	// to bear: the head office says who bears it (G1)
+	var disputed int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM stock_docs WHERE branch_id=$1 AND kind='transfer' AND loss_state='disputed'`,
+		st.ID).Scan(&disputed); err != nil {
+		return nil, err
+	}
+	if disputed > 0 {
+		out = append(out, HQTodo{Kind: "transfer_loss", BranchID: st.ID, Store: st.Name, N: disputed, Warn: true})
 	}
 	var low []string
 	if err := rowsEach(ctx, a.DB, `SELECT s.name FROM stock_levels l

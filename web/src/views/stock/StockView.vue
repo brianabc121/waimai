@@ -45,7 +45,7 @@ const manage = computed(() => can('inventory.manage'))
 const TABS = computed(() => ['home', 'receive', ...(can('inventory.purchase') || can('inventory.return_confirm') ? ['buy'] : []), 'count', 'waste', 'make',
   ...(ov.value?.stores ? ['transfer'] : []), ...(manage.value && ov.value?.settings.enabled ? ['templates'] : []), 'moves', ...(manage.value ? ['report'] : []), 'settings'])
 // transfers to take in
-const transferN = computed(() => ov.value?.counts.transfer_in ?? 0)
+const transferN = computed(() => (ov.value?.counts.transfer_in ?? 0) + (ov.value?.counts.transfer_short ?? 0))
 const go = (x: string) => router.push(x === 'home' ? '/merchant/stock' : '/merchant/stock/' + x)
 const tpanel = ref<InstanceType<typeof TemplatesPanel> | null>(null)
 
@@ -312,6 +312,10 @@ async function drop(kind: 'categories' | 'places', id: number) {
         </div>
         <div v-if="ov.counts.transfer_in" class="ox-panel transferbox row between" data-testid="stock-transfer-due">
           <span>{{ t('kc.tf.to_take', { n: ov.counts.transfer_in }) }}</span>
+          <button class="btn small primary" @click="go('transfer')">{{ t('kc.n.transfer') }}</button>
+        </div>
+        <div v-if="ov.counts.transfer_short" class="ox-panel transferbox row between" data-testid="stock-transfer-short">
+          <span>{{ t('kc.tf.ls.wait', { n: ov.counts.transfer_short }) }}</span>
           <button class="btn small primary" @click="go('transfer')">{{ t('kc.n.transfer') }}</button>
         </div>
         <section v-if="ov.sold_out.length" class="ox-panel soldout" data-testid="stock-soldout">

@@ -38,6 +38,16 @@ const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
 const expect = (got, want, what) => { if (got !== want) throw new Error(`${what}: want ${want}, got ${got}`) }
 const ok = (cond, what) => { if (!cond) throw new Error(what) }
 const must = (r, what) => { ok(r.status < 300, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body }
+// a photo of what came, drawn in the page
+const photo = async (page, words) => {
+  const url = await page.evaluate((w) => {
+    const c = document.createElement('canvas'); c.width = 480; c.height = 320
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 480, 320)
+    g.fillStyle = '#000'; g.font = '22px sans-serif'; g.fillText(w, 20, 50)
+    return c.toDataURL('image/jpeg', 0.9)
+  }, words)
+  return { name: 'p.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(url.split(',')[1], 'base64') }
+}
 
 const tag = String(Date.now()).slice(-6)
 const OWNER = `e2egt${tag}`
@@ -132,6 +142,9 @@ await bgc.keyboard.type('4800')
 await key(bgc, 'Tab')
 expect(await rc(0, 'grid-short').innerText(), '200', '200 g short')
 await rf.locator(`${tid('grid-watch-item')}:has-text("200 g")`).waitFor()
+// short: with a photo of what came (G1)
+await rf.locator(tid('stock-photo-input')).setInputFiles(await photo(bgc, 'SHORT 200 G'))
+await rf.locator(tid('stock-photo')).waitFor()
 await shot(bgc, 'kgt03-receive')
 const taken = bgc.waitForResponse(r => r.url().endsWith(`/stock/transfers/${db.id}/receive`))
 await rc(0, 'grid-got').click()
