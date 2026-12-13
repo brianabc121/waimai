@@ -91,7 +91,10 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/stock/wastes/:id/drop", s.withBranch(pInvDaily, s.wasteAct("drop")))
 	auth.POST(b+"/stock/wastes/:id/approve", s.withBranch(pInvManage, s.wasteAct("approve")))
 	auth.POST(b+"/stock/wastes/:id/reject", s.withBranch(pInvManage, s.wasteAct("reject")))
-	auth.POST(b+"/stock/wastes/:id/undo", s.withBranch(pInvManage, s.wasteAct("undo")))
+	auth.POST(b+"/stock/wastes/:id/undo", s.withBranch(pInvDaily, s.wasteAct("undo")))
+	// 常报的 (docs/INVENTORY_FORM_DESIGN.md §8)
+	auth.GET(b+"/stock/waste-quick", s.withBranch(pInvDaily, s.wasteQuick))
+	auth.PUT(b+"/stock/waste-pins", s.withBranch(pInvManage, s.saveWastePins))
 	// batches made (加工单 SC-, §6.3)
 	auth.GET(b+"/stock/makes", s.withBranch(pInvDaily, s.stockMakes(false)))
 	auth.POST(b+"/stock/makes", s.withBranch(pInvDaily, s.makeBatch))
@@ -121,6 +124,8 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(w+"/stock/wastes/preview", s.workStock(s.previewWaste))
 	auth.POST(w+"/stock/wastes", s.workStock(s.createWaste))
 	auth.POST(w+"/stock/wastes/:id/drop", s.workStock(s.wasteAct("drop")))
+	auth.POST(w+"/stock/wastes/:id/undo", s.workStock(s.wasteAct("undo")))
+	auth.GET(w+"/stock/waste-quick", s.workStock(s.wasteQuick))
 	auth.GET(w+"/stock/makes", s.workStock(s.stockMakes(true)))
 	auth.POST(w+"/stock/makes", s.workStock(s.makeBatch))
 	s.purchaseRoutes(auth, b, w)
@@ -798,4 +803,21 @@ func (s *Server) forceStockOrder(c *gin.Context, orderID int64, force bool) bool
 		return false
 	}
 	return forceStockOK(c, bid, force)
+}
+
+// 常报的: the first cells of a write-off and the person's of today
+func (s *Server) wasteQuick(c *gin.Context, bid int64) {
+	v, err := s.App.WasteQuick(c, currentUser(c), bid)
+	reply(c, v, err)
+}
+
+// {pins: [{stock_item_id} | {item_id}]}, in order
+func (s *Server) saveWastePins(c *gin.Context, bid int64) {
+	var in struct {
+		Pins []app.WastePin `json:"pins"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SaveWastePins(c, bid, in.Pins))
 }

@@ -216,8 +216,9 @@ func TestStockSampleKCS15_Waste(t *testing.T) {
 	if w1.UndoUntil == nil {
 		t.Fatal("KC-S15 the owner may undo")
 	}
-	if wv, _ := a.WasteOne(ctx, worker, s.branchID, w1.ID); wv.UndoUntil != nil {
-		t.Fatal("KC-S15 the workbench may not undo")
+	// who wrote it undoes it for 10 minutes (docs/INVENTORY_FORM_DESIGN.md Q8), a manager for 7 days
+	if wv, _ := a.WasteOne(ctx, worker, s.branchID, w1.ID); wv.UndoUntil == nil || wv.UndoUntil.Sub(wv.CreatedAt) != 10*time.Minute {
+		t.Fatal("KC-S15 the workbench undoes its own for 10 minutes")
 	}
 	w1, err = a.UndoWaste(ctx, owner, s.branchID, w1.ID, oa)
 	noErr(t, err)

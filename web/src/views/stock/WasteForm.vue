@@ -9,13 +9,14 @@
 // (docs/INVENTORY_FORM_DESIGN.md §14.6): the stock items, how many, the
 // batch, what each costs; the reason, photos and note above it, one for the
 // whole write-off (the server keeps one reason a write-off); at most 20 rows.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { get, newKey, post } from '../../api'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { get, newKey, post, put } from '../../api'
 import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
-import type { WastePrefill } from '../../stockExpiry'
+import { writeOff, type WastePrefill } from '../../stockExpiry'
 import { sendFile } from '../../directUpload'
-import { MILLI, qtyNum, qtyText, reasonName, stockError, toMilli, type StockItem, type StockOverview, type Waste, type WastePreview, type WasteProduct, type WasteReason } from '../../stock'
+import { MILLI, qtyNum, qtyText, reasonName, stockError, toMilli, wasteWhat, type StockBatch, type StockItem, type StockOverview, type Waste, type WastePreview, type WasteProduct, type WasteReason } from '../../stock'
+import { CELLS, leftText, type QuickAmount, type QuickCell, type WasteQuick } from '../../stockWaste'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import { useGridTools } from '../../stockGridTools'
 import StockGrid from './StockGrid.vue'
@@ -34,8 +35,10 @@ import '../../stockGridMore'
 // tpl: a template to fill at once, and mark the checklist item it is for
 // (docs/INVENTORY_FORM_DESIGN.md §13.6): a template's with nothing written is
 // 今天没有, no document, and the item is ticked
+// expiring: the store's batches near and past expiry, written off from the
+// workbench's done view in one tap (§8)
 const props = defineProps<{ base: string; cur: string; items: StockItem[]; work?: boolean; prefill?: WastePrefill | null
-  overview?: StockOverview | null; canNew?: boolean; tpl?: number | null; mark?: number | null }>()
+  overview?: StockOverview | null; canNew?: boolean; tpl?: number | null; mark?: number | null; expiring?: StockBatch[] }>()
 const emit = defineEmits<{ close: []; done: [Waste]; reload: []; none: [] }>()
 
 // a line of one batch takes from it (the date shown), not the first to expire
@@ -52,12 +55,14 @@ const preview = ref<WastePreview | null>(null)
 const error = ref('')
 const busy = ref(false)
 const shooting = ref(false)
-const key = newKey()
+let key = newKey()
+// the lines came written (临期和过期), not from the cells
+const pre = ref<WastePrefill | null>(props.prefill ?? null)
 
 onMounted(async () => {
   try {
     const [r, p] = await Promise.all([get<{ reasons: WasteReason[] }>(`${props.base}/stock/waste-reasons`),
-      get<{ products: WasteProduct[] }>(`${props.base}/stock/waste-products`)])
+      get<{ products: WasteProduct[] }>(`${props.base}/stock/waste-products`), loadQuick()])
     reasons.value = r.reasons; products.value = p.products
     const want = props.prefill?.reason
     if (want) f.reason_id = r.reasons.find(x => x.code === want)?.id ?? 0
@@ -117,6 +122,79 @@ async function addPhoto(ev: Event) {
   } catch (e) { error.value = stockError(e) } finally { shooting.value = false }
 }
 
+// ---- 常报的 (docs/INVENTORY_FORM_DESIGN.md §8, Q7): 8 cells, the store's
+// pinned first, then the most written off; a stock item's usual amounts one
+// tap each; the owner pins ----
+const quick = ref<WasteQuick | null>(null)
+async function loadQuick() {
+  try { quick.value = await get<WasteQuick>(`${props.base}/stock/waste-quick`) } catch { quick.value = null }
+}
+// a cell is one the form can write: a stock item kept here, a product with a recipe
+const cells = computed(() => (quick.value?.cells ?? []).filter(c => c.stock_item_id ? !!itemOf(c.stock_item_id) : products.value.some(p => p.id === c.item_id)))
+const quickOn = computed(() => !pre.value && !used.value && cells.value.length > 0)
+const cellOf = (stockID: number) => cells.value.find(c => c.stock_item_id === stockID)
+const cellOn = (c: QuickCell) => c.item_id ? mode.value === 'item' && f.item_id === c.item_id
+  : mode.value === 'stock' && active.value >= 0 && f.lines[active.value]?.stock_item_id === c.stock_item_id
+// the line whose amounts show
+const active = ref(-1)
+const formRef = ref<HTMLElement | null>(null)
+function pickCell(c: QuickCell) {
+  if (c.item_id) {
+    mode.value = 'item'; f.item_id = c.item_id; f.portions = '1'; pickProduct(); active.value = -1
+    return
+  }
+  mode.value = 'stock'
+  let i = f.lines.findIndex(l => l.stock_item_id === c.stock_item_id && !l.batch_id)
+  if (i < 0) {
+    i = f.lines.findIndex(l => !l.stock_item_id)
+    if (i < 0) {
+      if (f.lines.length >= MAX) return
+      f.lines.push(blank()); i = f.lines.length - 1
+    }
+    f.lines[i].stock_item_id = c.stock_item_id!; pickItem(f.lines[i])
+  }
+  active.value = i
+  if (page.value) setTimeout(() => sheetRef.value?.focusAt(i, 'qty'))
+}
+function pickOther() {
+  mode.value = 'stock'
+  let i = f.lines.findIndex(l => !l.stock_item_id)
+  if (i < 0) {
+    if (f.lines.length >= MAX) return
+    f.lines.push(blank()); i = f.lines.length - 1
+  }
+  active.value = i
+  setTimeout(() => (formRef.value?.querySelectorAll<HTMLSelectElement>('[data-testid=waste-item]')[i])?.focus())
+}
+const activeLine = computed(() => mode.value === 'stock' && active.value >= 0 ? f.lines[active.value] ?? null : null)
+const activeCell = computed(() => activeLine.value?.stock_item_id ? cellOf(activeLine.value.stock_item_id) ?? null : null)
+const amtOn = (l: Line, a: QuickAmount) => (l.unit_id || 0) === (a.unit_id ?? 0) && toMilli(l.qty) === a.unit_qty
+function pickAmount(l: Line, a: QuickAmount) { l.unit_id = a.unit_id ?? 0; l.qty = qtyNum(a.unit_qty) }
+function otherAmount() {
+  const i = active.value
+  setTimeout(() => (formRef.value?.querySelectorAll<HTMLInputElement>('[data-testid=waste-qty]')[i])?.focus())
+}
+// the owner and managers pin, in the back office
+const pinner = computed(() => !props.work && can('inventory.manage'))
+const pinned = computed(() => (quick.value?.cells ?? []).filter(c => c.pinned))
+const isPinned = (x: { stock_item_id?: number; item_id?: number }) => pinned.value.some(c => x.stock_item_id ? c.stock_item_id === x.stock_item_id : c.item_id === x.item_id)
+const pinNote = ref('')
+async function togglePin(x: { stock_item_id?: number; item_id?: number }, name: string) {
+  error.value = ''; pinNote.value = ''
+  const on = isPinned(x)
+  const list = pinned.value.filter(c => x.stock_item_id ? c.stock_item_id !== x.stock_item_id : c.item_id !== x.item_id)
+    .map(c => ({ stock_item_id: c.stock_item_id ?? null, item_id: c.item_id ?? null }))
+  if (!on) {
+    if (list.length >= CELLS) { error.value = t('kc.wq.pin_full'); return }
+    list.push({ stock_item_id: x.stock_item_id ?? null, item_id: x.item_id ?? null })
+  }
+  try {
+    await put(`${props.base}/stock/waste-pins`, { pins: list })
+    pinNote.value = t(on ? 'kc.wq.unpinned' : 'kc.wq.pinned', { name })
+    await loadQuick()
+  } catch (e) { error.value = stockError(e) }
+}
+
 // ---- from a template or the person's last (docs/INVENTORY_FORM_DESIGN.md §13.5) ----
 const used = ref<TplUsed | null>(null)
 const bar = ref(!props.prefill)
@@ -141,7 +219,15 @@ const blankN = computed(() => mode.value !== 'stock' ? 0 : f.lines.filter(l => l
 
 // a template's with nothing written (§13.3, §13.6): 今天没有
 const none = computed(() => mode.value === 'stock' && !!used.value?.tpl && !ready.value)
-const sendText = computed(() => none.value ? t('kc.tp.none_today') : t('kc.ws.post'))
+// 报损 · 鲜奶 300 ml: what goes, written on the button (§8)
+const sendWhat = computed(() => {
+  if (!ready.value) return ''
+  if (mode.value === 'item') return `${product.value?.name ?? ''} × ${Number(f.portions) || 1}`
+  const ls = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
+  if (ls.length > 1) return t('kc.wq.n_lines', { n: ls.length })
+  return `${itemOf(ls[0].stock_item_id)?.name ?? ''} ${qtyText(toMilli(ls[0].qty), unitName(ls[0]))}`
+})
+const sendText = computed(() => none.value ? t('kc.tp.none_today') : sendWhat.value ? t('kc.wq.send', { what: sendWhat.value }) : t('kc.ws.post'))
 async function noneToday() {
   error.value = ''; busy.value = true
   try {
@@ -168,9 +254,47 @@ async function save() {
       offerTemplate({ base: props.base, kind: 'waste', name: reason.value ? reasonName(reason.value) : '', reason_id: f.reason_id || null,
         lines: f.lines.map(l => ({ ...l })), items: props.items })
     }
-    emit('done', w)
+    if (!props.work) { emit('done', w); return }
+    // the workbench: what was written, the 10 minutes to undo it, mine of today (§8)
+    gone.value.push(...f.lines.map(l => l.batch_id ?? 0).filter(Boolean))
+    doneW.value = w
+    await loadQuick()
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }
 }
+
+// ---- written, on the workbench (§8, Q8): undone by the person for 10
+// minutes, one waiting taken back; mine of today; 临期和过期 in one tap ----
+const doneW = ref<Waste | null>(null)
+const gone = ref<number[]>([])
+const now = ref(Date.now())
+const ticker = window.setInterval(() => { now.value = Date.now() }, 1000)
+onUnmounted(() => clearInterval(ticker))
+const mine = computed(() => quick.value?.mine ?? [])
+const doneNow = computed(() => mine.value.find(w => w.id === doneW.value?.id) ?? doneW.value)
+const manager = computed(() => can('inventory.manage'))
+const selfLeft = (w: Waste) => w.status === 'posted' && !manager.value ? leftText(w.undo_until, now.value) : ''
+const canUndo = (w: Waste) => w.status === 'posted' && !!w.undo_until && (manager.value || !!selfLeft(w))
+const expiringLeft = computed(() => (props.expiring ?? []).filter(b => !gone.value.includes(b.id)))
+const hhmm = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+async function act(w: Waste, what: 'undo' | 'drop') {
+  if (what === 'undo' && !confirm(t('kc.ws.undo_confirm', { no: w.no }))) return
+  error.value = ''; busy.value = true
+  try {
+    const x = await post<Waste>(`${props.base}/stock/wastes/${w.id}/${what}`, {})
+    if (doneW.value?.id === x.id) doneW.value = x
+    await loadQuick()
+  } catch (e) { error.value = stockError(e) } finally { busy.value = false }
+}
+// a new write-off, blank or of a batch
+function again(p: WastePrefill | null = null) {
+  pre.value = p; doneW.value = null; error.value = ''; notice.value = ''; preview.value = null
+  mode.value = 'stock'; active.value = -1; used.value = null; bar.value = !p; keepTpl.value = false
+  f.lines = p?.lines.length ? p.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: 0, qty: qtyNum(l.qty), batch_id: l.batch_id, expires_on: l.expires_on })) : [blank()]
+  f.item_id = 0; f.choices = []; f.portions = '1'; f.note = ''; photos.value = []
+  f.reason_id = p?.reason ? reasons.value.find(x => x.code === p.reason)?.id ?? 0 : 0
+  key = newKey()
+}
+function close() { if (doneW.value) emit('done', doneNow.value!); else emit('close') }
 
 // ---- the page and its grid on a computer, in the back office (§14.6) ----
 const wide = useWide()
@@ -289,6 +413,11 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
         <button type="button" :class="{ on: mode === 'item' }" data-mode="item" @click="mode = 'item'">{{ t('kc.ws.mode.item') }}</button>
       </div>
     </template>
+    <div v-if="quickOn" class="qstrip" data-testid="waste-quick">
+      <small class="muted">{{ t('kc.wq.title') }}</small>
+      <button v-for="c in cells" :key="(c.stock_item_id ? 's' : 'i') + (c.stock_item_id ?? c.item_id)" type="button" class="chip" :class="{ on: cellOn(c) }"
+        :data-cell="c.name" :data-pinned="c.pinned ? '1' : null" data-testid="waste-cell" @click="pickCell(c)">{{ c.pinned ? '📌 ' : '' }}{{ c.name }}</button>
+    </div>
     <template v-if="mode === 'stock'">
       <TplBar v-if="bar" :base="base" kind="waste" :start="tpl" @use="useFill" @skip="bar = false" />
       <div v-if="notice" class="banner ok small" data-testid="waste-notice">{{ notice }}</div>
@@ -301,6 +430,9 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
           <button type="button" class="btn small" data-testid="grid-pick" @click="onPick">{{ t('kc.gm.pick_btn') }}</button>
           <button type="button" class="btn small" data-testid="grid-copy" @click="copyOut">{{ t('kc.gm.copy') }}</button>
           <small v-if="copied" class="muted" data-testid="grid-copied">{{ copied }}</small>
+          <button v-if="pinner && rowItem" type="button" class="btn small" data-testid="waste-pin" @click="togglePin({ stock_item_id: rowItem.id }, rowItem.name)">
+            {{ isPinned({ stock_item_id: rowItem.id }) ? t('kc.wq.unpin') + ' ' + rowItem.name : '📌 ' + t('kc.wq.pin') + ' · ' + rowItem.name }}</button>
+          <small v-if="pinNote" class="muted" data-testid="waste-pin-note">{{ pinNote }}</small>
           <small class="muted">{{ t('kc.gd.max', { n: MAX }) }}</small></span>
         <label v-if="tplDiffers" class="row keep small" data-testid="tpl-keep"><input v-model="keepTpl" type="checkbox" />
           {{ t('kc.tp.keep', { name: used!.tpl!.name }) }}</label>
@@ -316,6 +448,8 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
           <span class="muted small">{{ t('kc.ws.portions') }}</span></label>
       </div>
       <p v-if="!products.length" class="small muted">{{ t('kc.ws.no_products') }}</p>
+      <button v-if="pinner && f.item_id" type="button" class="btn small link pinp" data-testid="waste-pin"
+        @click="togglePin({ item_id: f.item_id }, product?.name ?? '')">{{ isPinned({ item_id: f.item_id }) ? t('kc.wq.unpin') : '📌 ' + t('kc.wq.pin') }}</button>
       <div v-for="g in groups" :key="g.template" class="grp">
         <span class="small muted">{{ g.name }}</span>
         <span class="chips">
@@ -337,12 +471,70 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
       <StockItemForm v-if="creating && overview" :item="null" :overview="overview" :base="base" :name="creating.name" @close="creating = null" @saved="created" />
     </template>
   </StockPage>
-  <div v-else class="sheet-mask" @click.self="emit('close')">
-    <form class="sheet center wform" data-testid="waste-form" @submit.prevent="save">
+  <div v-else class="sheet-mask" @click.self="close">
+    <form ref="formRef" class="sheet center wform" data-testid="waste-form" @submit.prevent="save">
       <div class="sheet-head row between"><h2>{{ t('kc.ws.new') }}</h2>
         <button v-if="wide && !work" type="button" class="btn small" data-testid="waste-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button></div>
-      <div class="sheet-body stack">
+      <!-- written, on the workbench (§8, Q8) -->
+      <div v-if="doneNow" class="sheet-body stack" data-testid="waste-done">
         <div v-if="error" class="banner bad" data-testid="waste-error">{{ error }}</div>
+        <div class="done" :class="'w-' + doneNow.status" data-testid="waste-done-head" :data-doc="doneNow.no" :data-status="doneNow.status">
+          <b>{{ doneNow.status === 'voided' ? t('kc.ws.undone', { no: doneNow.no }) : doneNow.status === 'waiting' ? t('kc.wq.done_wait', { no: doneNow.no })
+            : '✓ ' + t('kc.wq.done', { no: doneNow.no }) }}</b>
+          <span>{{ wasteWhat(doneNow) }} · {{ reasonName(doneNow.reason) }}</span>
+        </div>
+        <div v-if="selfLeft(doneNow)" class="undo-bar row between" data-testid="waste-undo-bar">
+          <span>↶ {{ t('kc.wq.undo_bar') }}</span>
+          <button type="button" class="btn small" :disabled="busy" data-testid="waste-undo" @click="act(doneNow, 'undo')">{{ t('kc.wq.undo_left', { left: selfLeft(doneNow) }) }}</button>
+        </div>
+        <b class="small muted">{{ t('kc.wq.mine') }}</b>
+        <div v-for="w in mine" :key="w.id" class="mine row between" data-testid="waste-mine" :data-doc="w.no" :data-status="w.status">
+          <span>{{ wasteWhat(w) }} · {{ reasonName(w.reason) }}<span v-if="w.photos.length" aria-hidden="true"> 📷</span></span>
+          <span class="row btns">
+            <span v-if="w.status !== 'posted'" class="pill" :class="'w-' + w.status">{{ t('kc.ws.st.' + w.status) }}</span>
+            <button v-if="w.status === 'waiting' && w.mine" type="button" class="btn small link" data-act="drop" :disabled="busy" @click="act(w, 'drop')">{{ t('kc.ws.drop') }}</button>
+            <button v-else-if="canUndo(w) && w.id !== doneNow.id" type="button" class="btn small link" data-act="undo" :disabled="busy" @click="act(w, 'undo')">
+              {{ selfLeft(w) ? t('kc.wq.undo_left', { left: selfLeft(w) }) : t('kc.ws.undo') }}</button>
+            <small class="muted">{{ hhmm(w.created_at) }}</small></span>
+        </div>
+        <p v-if="!manager" class="banner info small" data-testid="waste-late">{{ t('kc.wq.late') }}</p>
+        <template v-if="expiringLeft.length">
+          <b class="small muted">{{ t('kc.wq.expiring') }}</b>
+          <div v-for="b in expiringLeft" :key="b.id" class="mine row between" data-testid="waste-expiring" :data-stock="b.name" :data-batch="b.id">
+            <span>{{ b.name }} {{ qtyText(b.left, b.unit) }} · {{ b.expires_on }}</span>
+            <button type="button" class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="again(writeOff([b]))">{{ t('kc.ex.write_off') }}</button>
+          </div>
+        </template>
+      </div>
+      <div v-else class="sheet-body stack">
+        <div v-if="error" class="banner bad" data-testid="waste-error">{{ error }}</div>
+        <section v-if="quickOn" class="wquick" data-testid="waste-quick">
+          <div><b>{{ t('kc.wq.title') }}</b> <small class="muted">{{ t('kc.wq.hint') }}</small></div>
+          <div class="cells">
+            <button v-for="c in cells" :key="(c.stock_item_id ? 's' : 'i') + (c.stock_item_id ?? c.item_id)" type="button" class="cell" :class="{ on: cellOn(c) }"
+              :data-cell="c.name" :data-pinned="c.pinned ? '1' : null" data-testid="waste-cell" @click="pickCell(c)">
+              <span v-if="c.pinned" class="pin" aria-hidden="true">📌</span>
+              <b>{{ c.name }}</b><small class="muted">{{ c.item_id ? t('kc.wq.item') : t('kc.wq.stock') }}</small></button>
+            <button type="button" class="cell" data-testid="waste-cell-other" @click="pickOther">
+              <b>🔍 {{ t('kc.wq.other') }}</b><small class="muted">{{ t('kc.wq.other_sub') }}</small></button>
+          </div>
+        </section>
+        <div v-if="activeLine && activeLine.stock_item_id && !pre && !used" class="qcard" data-testid="waste-amounts" :data-stock="itemOf(activeLine.stock_item_id)?.name">
+          <div class="row between">
+            <span class="qname"><b>{{ itemOf(activeLine.stock_item_id)?.name }}</b>
+              <small v-if="itemOf(activeLine.stock_item_id)?.level" class="muted">{{ t('kc.wq.have', { qty: qtyText(itemOf(activeLine.stock_item_id)!.level!.qty, itemOf(activeLine.stock_item_id)!.unit) }) }}</small></span>
+            <button v-if="pinner" type="button" class="btn small link" data-testid="waste-pin"
+              @click="togglePin({ stock_item_id: activeLine.stock_item_id }, itemOf(activeLine.stock_item_id)?.name ?? '')">
+              {{ isPinned({ stock_item_id: activeLine.stock_item_id }) ? t('kc.wq.unpin') : '📌 ' + t('kc.wq.pin') }}</button>
+          </div>
+          <div class="chips">
+            <button v-for="a in activeCell?.amounts ?? []" :key="(a.unit_id ?? 0) + ':' + a.unit_qty" type="button" class="chip big" :class="{ on: amtOn(activeLine, a) }"
+              :data-amount="qtyText(a.unit_qty, a.unit_name)" data-testid="waste-amount" @click="pickAmount(activeLine, a)">{{ qtyText(a.unit_qty, a.unit_name) }}</button>
+            <button type="button" class="chip big" data-testid="waste-amount-other" @click="otherAmount">{{ t('kc.wq.amt_other') }}</button>
+          </div>
+          <small v-if="activeCell?.amounts.length" class="muted">{{ t('kc.wq.amt_hint', { name: itemOf(activeLine.stock_item_id)?.name ?? '' }) }}</small>
+        </div>
+        <small v-if="pinNote" class="muted" data-testid="waste-pin-note">{{ pinNote }}</small>
         <div class="seg light mode" role="tablist">
           <button type="button" :class="{ on: mode === 'stock' }" data-mode="stock" @click="mode = 'stock'">{{ t('kc.ws.mode.stock') }}</button>
           <button type="button" :class="{ on: mode === 'item' }" data-mode="item" @click="mode = 'item'">{{ t('kc.ws.mode.item') }}</button>
@@ -352,7 +544,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
           <TplBar v-if="bar" :base="base" kind="waste" :start="tpl" @use="useFill" @skip="bar = false" />
           <div v-if="notice" class="banner ok small" data-testid="waste-notice">{{ notice }}</div>
           <div v-for="(l, i) in f.lines" :key="i" class="wline" data-testid="waste-line">
-            <select v-model="l.stock_item_id" class="it" data-testid="waste-item" @change="pickItem(l)">
+            <select v-model="l.stock_item_id" class="it" data-testid="waste-item" @change="pickItem(l); active = i">
               <option :value="0" disabled>{{ t('kc.it.pick') }}</option>
               <option v-for="x in items" :key="x.id" :value="x.id">{{ x.name }}</option></select>
             <input v-model="l.qty" type="number" min="0" step="any" inputmode="decimal" :placeholder="t('kc.rc.qty')" :aria-label="t('kc.rc.qty')" data-testid="waste-qty" />
@@ -378,6 +570,8 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
               <span class="muted small">{{ t('kc.ws.portions') }}</span></label>
           </div>
           <p v-if="!products.length" class="small muted">{{ t('kc.ws.no_products') }}</p>
+          <button v-if="pinner && f.item_id" type="button" class="btn small link pinp" data-testid="waste-pin"
+            @click="togglePin({ item_id: f.item_id }, product?.name ?? '')">{{ isPinned({ item_id: f.item_id }) ? t('kc.wq.unpin') : '📌 ' + t('kc.wq.pin') }}</button>
           <div v-for="g in groups" :key="g.template" class="grp">
             <span class="small muted">{{ g.name }}</span>
             <span class="chips">
@@ -388,7 +582,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
         </div>
 
         <div class="field"><span>{{ t('kc.ws.reason') }}</span>
-          <div class="chips">
+          <div class="chips rbig">
             <button v-for="r in reasons" :key="r.id" type="button" class="chip" :class="{ on: f.reason_id === r.id }" :data-reason="r.code || r.name"
               @click="f.reason_id = r.id">{{ reasonName(r) }}<span v-if="r.photo" aria-hidden="true"> 📷</span></button>
           </div></div>
@@ -410,7 +604,11 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
           <p v-else-if="work" class="small muted">{{ t('kc.ws.no_cost') }}</p>
         </div>
       </div>
-      <div class="sheet-foot row">
+      <div v-if="doneNow" class="sheet-foot row">
+        <button type="button" class="btn grow" data-testid="waste-again" @click="again()">{{ t('kc.wq.again') }}</button>
+        <button type="button" class="btn primary grow2" data-testid="waste-done-ok" @click="close">{{ t('kc.wq.ok') }}</button>
+      </div>
+      <div v-else class="sheet-foot row">
         <button type="button" class="btn grow" @click="emit('close')">{{ t('cancel') }}</button>
         <button class="btn primary grow2" :disabled="busy || shooting" data-testid="waste-post" :data-none="none ? '1' : null">{{ sendText }}</button>
       </div>
@@ -422,6 +620,8 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
 .wform { max-width: 560px; }
 .stack { display: grid; gap: 12px; }
 .mode { justify-self: start; }
+/* the workbench's .seg hides its overflow: kept its height in a full sheet */
+.stack > .mode { min-height: max-content; }
 .rpage .mode { margin-inline-start: 8px; white-space: nowrap; }
 .wline { display: grid; grid-template-columns: minmax(0, 1fr) 90px 80px auto; gap: 6px; align-items: center; }
 .add { justify-self: start; }
@@ -445,6 +645,35 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
 .cost.wait { background: #fff4e0; }
 .cost p { margin: 0; }
 .grow2 { flex: 2; }
+/* 常报的 (§8) */
+.wquick { display: grid; gap: 8px; }
+.cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.cell { position: relative; display: grid; gap: 2px; justify-items: center; align-content: center; min-height: 64px; padding: 8px 4px;
+  border: 1px solid var(--line); border-radius: 12px; background: #fff; font: inherit; color: var(--ink, #222); cursor: pointer; text-align: center; }
+.cell b { font-weight: 600; font-size: 14px; line-height: 1.25; word-break: break-word; }
+.cell small { font-size: 12px; }
+.cell.on { border-color: var(--brand); background: #fdf0ec; color: var(--brand); }
+.cell .pin { position: absolute; top: 4px; inset-inline-end: 6px; font-size: 11px; }
+.qname { display: inline-flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.qcard { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; background: #fff; }
+.chip.big { padding: 8px 16px; font-size: 15px; border-radius: 10px; }
+.chips.rbig { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.chips.rbig .chip { border-radius: 10px; padding: 10px 4px; text-align: center; }
+.chips.rbig .chip.on { background: var(--brand); color: #fff; }
+.qstrip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.pinp { justify-self: start; }
+/* written (§8) */
+.done { display: grid; gap: 4px; border: 1px solid #9bd8b4; background: #eefaf3; color: #17663a; border-radius: 12px; padding: 12px 14px; }
+.done b { font-size: 17px; }
+.done.w-waiting { border-color: #f0c987; background: #fff7e8; color: #8a5a00; }
+.done.w-voided { border-color: var(--line); background: #f6f6f6; color: var(--muted); }
+.undo-bar { background: #2b211c; color: #fff; border-radius: 12px; padding: 10px 12px; gap: 8px; align-items: center; }
+.undo-bar .btn { background: transparent; color: #fff; border-color: #fff8; white-space: nowrap; }
+.mine { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; gap: 8px; align-items: center; background: #fff; }
+.btns { gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pill.w-waiting { background: #fff1dc; color: #a35f00; }
+.pill.w-voided { background: #eee; color: var(--muted); }
+.pill.w-rejected { background: #fde8e8; color: #b3261e; }
 @media (max-width: 640px) {
   .wline { grid-template-columns: 1fr 1fr auto; }
   .wline .it { grid-column: 1 / -1; }

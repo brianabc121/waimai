@@ -798,14 +798,27 @@ func (a *App) DropWaste(ctx context.Context, u *User, branchID, docID int64, act
 	return a.WasteOne(ctx, u, branchID, docID)
 }
 
-// UndoWaste undoes a waste that took effect, within 7 days: each stock item
+// UndoWaste undoes a waste that took effect, within 7 days by a manager,
+// within 10 minutes of writing it by who wrote it (Q8): each stock item
 // comes back at what it went out at (as a void's giving back does), a book
 // below zero made good with a cost adjustment; the waste's moves stay.
 func (a *App) UndoWaste(ctx context.Context, u *User, branchID, docID int64, actor Actor) (*Waste, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		status, seq, _, posted, err := lockWaste(ctx, tx, branchID, docID)
+		status, seq, by, posted, err := lockWaste(ctx, tx, branchID, docID)
 		if err != nil {
 			return err
+		}
+		if !canManageStock(u, branchID) {
+			var at time.Time
+			if err := tx.QueryRow(ctx, `SELECT created_at FROM stock_docs WHERE id=$1`, docID).Scan(&at); err != nil {
+				return err
+			}
+			if by == nil || *by != u.ID {
+				return errStockForbidden
+			}
+			if time.Since(at) > wasteSelfUndo {
+				return errWasteUndoLate
+			}
 		}
 		if status == "voided" && posted != nil {
 			return Err(http.StatusConflict, "DOC_UNDONE", "the waste was undone already")
@@ -936,8 +949,13 @@ func wasteDocs(ctx context.Context, q Querier, u *User, branchID int64, where st
 		if costs {
 			w.Total = &total
 		}
+		// a manager for 7 days; who wrote it for 10 minutes (Q8)
 		if manage && w.Status == "posted" && w.PostedAt != nil {
 			if until := w.PostedAt.Add(wasteUndoDays * 24 * time.Hour); time.Now().Before(until) {
+				w.UndoUntil = &until
+			}
+		} else if w.Mine && w.Status == "posted" && w.PostedAt != nil {
+			if until := w.CreatedAt.Add(wasteSelfUndo); time.Now().Before(until) {
 				w.UndoUntil = &until
 			}
 		}
