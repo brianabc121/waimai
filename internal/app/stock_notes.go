@@ -70,8 +70,19 @@ type StockNote struct {
 	// number, one of the same supplier, day and total (said, not stopped)
 	Dup  *NoteDup `json:"dup,omitempty"`
 	Twin *NoteDup `json:"twin,omitempty"`
+	// an order of its supplier waiting for goods, due by today (§8, second
+	// batch): one taking the note in without an order is asked whether to
+	// take it in against this one
+	Order *NoteOrder `json:"order,omitempty"`
 	// how many more notes the store may have read today
 	Left int `json:"left"`
+}
+
+// NoteOrder is an order a note may be taken in against.
+type NoteOrder struct {
+	ID    int64  `json:"id"`
+	No    string `json:"no"`
+	DueOn string `json:"due_on"`
 }
 
 // noteRead is what a note says, made ready for the receipt (kept as the
@@ -973,6 +984,9 @@ func (a *App) StockNoteOne(ctx context.Context, u *User, branchID, id int64) (*S
 	if err := noteDups(ctx, a.DB, u, branchID, n); err != nil {
 		return nil, err
 	}
+	if err := a.noteOrder(ctx, u, branchID, n, time.Now()); err != nil {
+		return nil, err
+	}
 	p, err := a.stockPlatform(ctx)
 	if err != nil {
 		return nil, err
@@ -1071,6 +1085,37 @@ func noteDups(ctx context.Context, q Querier, u *User, branchID int64, n *StockN
 			branchID, *n.SupplierID, *n.Total)
 	}
 	return err
+}
+
+// noteOrder finds the order of a note's supplier still waiting for goods
+// and due by the store's today (as 库存待办 has it), the one due first: one
+// whose goods came on this note, likely (§8).
+func (a *App) noteOrder(ctx context.Context, u *User, branchID int64, n *StockNote, now time.Time) error {
+	if n.Status != "ready" || n.SupplierID == nil {
+		return nil
+	}
+	docs, err := a.StockDocs(ctx, u, branchID, "order", "sent", "partial")
+	if err != nil {
+		return err
+	}
+	b, err := loadCkBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return err
+	}
+	today := b.today(now).Format(time.DateOnly)
+	for _, d := range docs {
+		if d.SupplierID == nil || *d.SupplierID != *n.SupplierID {
+			continue
+		}
+		on, err := orderDueOn(ctx, a.DB, &d, b.loc)
+		if err != nil {
+			return err
+		}
+		if on != "" && on <= today && (n.Order == nil || on < n.Order.DueOn || on == n.Order.DueOn && d.ID < n.Order.ID) {
+			n.Order = &NoteOrder{ID: d.ID, No: d.No, DueOn: on}
+		}
+	}
+	return nil
 }
 
 // DropStockNote puts away one's note not taken in (重拍, 不用了).

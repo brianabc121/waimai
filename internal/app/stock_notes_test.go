@@ -384,3 +384,106 @@ func TestBalanceSampleNoteOnce(t *testing.T) {
 	bad("a note not marked taken in", "W54", `UPDATE stock_notes SET status = 'ready' WHERE id=$1`, `UPDATE stock_notes SET status = 'used' WHERE id=$1`, n3.ID)
 	owed("B-S46 after", 157000)
 }
+
+// KC-S23 (docs/PRICING_CHECK.md, KC12, KC17; second batch, §8): a note
+// taken in against an order. 鸿发干货's DH due 1-02: 鲜奶 36 盒 at ₱95.00,
+// 白糖 2,000 g at ₱0.12, 糖浆 1,000 ml at ₱0.30; another DH due 2099 is not
+// offered. Note HF-2001: 鲜奶 35 盒 ₱3,325.00, 白糖 2 kg at ₱125.00 =
+// ₱250.00, 杯盖 50 个 ₱50.00 (not ordered), 运费 ₱40.00, 优惠 −₱15.00,
+// 合计 ₱3,650.00. 阿明 counts 35 盒, 1 broken refused: 鲜奶 34 盒 at the
+// note's 3,325.00 × 34 ÷ 35 = 3,230.00; 白糖 at the note's 250.00 (not
+// the order's 240.00); 糖浆 not on the note: 0 came, 1,000 ml short; 杯盖
+// taken. The discount over 3,230.00 + 250.00 + 50.00 = 3,530.00:
+//
+//	鲜奶 −1500 × 323000 ÷ 353000 = −1372.52 → −1372, −1 (.52) = −13.73 → 3,216.27
+//	白糖 −1500 × 25000 ÷ 353000 = −106.23 → −1.06 → 248.94
+//	杯盖 −1500 × 5000 ÷ 353000 = −21.25 → −0.21 → 49.79
+//
+// taken in 3,515.00 + 40.00 = owed 3,555.00 (the note's 3,650.00 less the
+// refused 盒 95.00); 糖浆 still to come, the order partly come.
+func TestStockNoteOrder(t *testing.T) {
+	b := buying(t)
+	ctx, a := context.Background(), testApp
+	stub := noteReader(t)
+	hf := b.supplier(t, app.SupplierInput{Name: "鸿发干货", Terms: "month", TermsDays: 30})
+	other := b.supplier(t, app.SupplierInput{Name: "马尼拉乳业", Terms: "month", TermsDays: 30})
+	order := func(sup int64, on string, lines ...app.OrderLineInput) *app.StockDoc {
+		d, err := a.SaveOrder(ctx, b.owner, b.branchID, 0, app.OrderInput{SupplierID: sup, DeliverOn: on, Lines: lines}, b.oa)
+		noErr(t, err)
+		d, err = a.OrderAct(ctx, b.owner, b.branchID, d.ID, "send")
+		noErr(t, err)
+		return d
+	}
+	later := order(hf, "2099-12-31", app.OrderLineInput{StockItemID: b.ids["lid"], UnitQty: 100 * milli, Price: i64p(100)})
+	order(other, "2026-01-01", app.OrderLineInput{StockItemID: b.ids["milk"], UnitID: &b.box, UnitQty: 10 * milli, Price: i64p(9500)})
+	dh := order(hf, "2026-01-02", app.OrderLineInput{StockItemID: b.ids["milk"], UnitID: &b.box, UnitQty: 36 * milli, Price: i64p(9500)},
+		app.OrderLineInput{StockItemID: b.ids["sugar"], UnitQty: 2000 * milli, Price: i64p(12)},
+		app.OrderLineInput{StockItemID: b.ids["syrup"], UnitQty: 1000 * milli, Price: i64p(30)})
+	amin, aa := b.worker(t, 0)
+	n := readNote(t, stub, amin, b.branchID, b.photo(t, amin,
+		"SUP=鸿发干货;NO=HF-2001;LINE=t-milk|35|box|95|3325;LINE=t-sugar|2|kg|125|250;LINE=t-lid|50|pc|1|50;FEE=40;DISC=15;TOTAL=3650"))
+	if n.Order == nil || n.Order.ID != dh.ID || n.Order.No != dh.No || n.Order.DueOn != "2026-01-02" || n.Order.ID == later.ID {
+		t.Fatalf("the order offered %+v", n.Order)
+	}
+	if l := n.Lines[1]; l.StockItemID != b.ids["sugar"] || l.UnitID != nil || l.UnitQty != 2000*milli || *l.Amount != 25000 {
+		t.Fatalf("the sugar %+v", l)
+	}
+	// another supplier's note: no order of its offered
+	if x := readNote(t, stub, amin, b.branchID, b.photo(t, amin, "SUP=马尼拉乳业;LINE=t-milk|1|box|95|95")); x.Order == nil || x.Order.ID == dh.ID {
+		t.Fatalf("马尼拉乳业's order %+v", x.Order)
+	}
+	if x := readNote(t, stub, amin, b.branchID, b.photo(t, amin, "LINE=t-milk|1|box|95|95")); x.Order != nil {
+		t.Fatalf("no supplier, an order %+v", x.Order)
+	}
+
+	mLine, sLine, yLine := dh.Lines[0].ID, dh.Lines[1].ID, dh.Lines[2].ID
+	broken := b.photo(t, amin, "box")
+	rk, err := a.PostReceipt(ctx, amin, b.branchID, app.ReceiptInput{OrderID: &dh.ID, NoteID: &n.ID, NoteNo: n.No, Fee: 4000, Adjust: -1500,
+		Lines: []app.ReceiptLineInput{
+			{StockItemID: b.ids["milk"], UnitID: &b.box, UnitQty: 34 * milli, Rejected: milli, Short: milli, RejectReason: "broken",
+				PhotoIDs: []int64{broken}, OrderLine: &mLine, Amount: i64p(323000), InvoiceName: "t-milk", NoteUnit: "box", Ratio: milli},
+			{StockItemID: b.ids["sugar"], UnitQty: 2000 * milli, OrderLine: &sLine, Amount: i64p(25000), InvoiceName: "t-sugar", NoteUnit: "kg"},
+			{StockItemID: b.ids["syrup"], Short: 1000 * milli, OrderLine: &yLine},
+			{StockItemID: b.ids["lid"], UnitQty: 50 * milli, Amount: i64p(5000), InvoiceName: "t-lid", NoteUnit: "pc", Ratio: milli},
+		}}, uniq("r"), aa)
+	noErr(t, err)
+	if rk.Total != nil {
+		t.Fatalf("the workbench sees the amounts %+v", rk)
+	}
+	rk, err = a.StockDocOne(ctx, b.owner, b.branchID, rk.ID)
+	noErr(t, err)
+	if *rk.Total != 351500 || *rk.Fee != 4000 || *rk.Adjust != -1500 || rk.NoteNo != "HF-2001" || rk.OrderNo != dh.No || len(rk.Photos) != 1 {
+		t.Fatalf("KC-S23 the receipt %+v", rk)
+	}
+	or0 := func(p *int64) int64 {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}
+	for i, want := range [][2]int64{{321627, -1373}, {24894, -106}, {0, 0}, {4979, -21}} {
+		if l := rk.Lines[i]; or0(l.Amount) != want[0] || or0(l.Alloc) != want[1] {
+			t.Fatalf("KC-S23 line %d %+v", i+1, l)
+		}
+	}
+	if l := rk.Lines[0]; l.Short != 1000*milli || l.Rejected != 1000*milli || l.Qty != 34000*milli {
+		t.Fatalf("KC-S23 the milk %+v", l)
+	}
+	for k, want := range map[string][2]int64{"milk": {34000 * milli, 321627}, "sugar": {2000 * milli, 24894}, "lid": {50 * milli, 4979}, "syrup": {0, 0}} {
+		if q, amt := b.level(t, k); q != want[0] || amt != want[1] {
+			t.Fatalf("KC-S23 %s %d / %d", k, q, amt)
+		}
+	}
+	b.books(t, "KC-S23 taken in")
+	if d := b.dues(t)[hf]; d != 355500 || b.purchases(t) != -355500 {
+		t.Fatalf("KC-S23 owed %d", d)
+	}
+	var status string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT status FROM stock_docs WHERE id=$1`, dh.ID).Scan(&status))
+	if status != "partial" {
+		t.Fatalf("the order is %s", status)
+	}
+	if x, _ := stub.StockNoteOne(ctx, amin, b.branchID, n.ID); x.Status != "used" || x.DocNo != rk.No {
+		t.Fatalf("the note %+v", x)
+	}
+}

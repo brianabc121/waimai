@@ -15807,5 +15807,16 @@
  "kc.err.NOTE_LIMIT": "Hoy no quedan lecturas: rellénalo según la foto",
  "kc.err.NOTE_USED": "Este albarán ya tuvo entrada",
  "kc.err.NOTE_DUPLICATE": "Este albarán ya tuvo entrada: {no}",
- "kc.err.NOTE_ADJUST": "El descuento de todo el albarán supera las líneas: revísalo"
+ "kc.err.NOTE_ADJUST": "El descuento de todo el albarán supera las líneas: revísalo",
+ "kc.nt.o.tip": "Las cantidades del albarán ya están en «Recibido»: cuenta la mercancía y, si cuadra, no cambies nada",
+ "kc.nt.o.count": "Cuenta: ¿son {n} {unit}?",
+ "kc.nt.o.missing": "No está en el albarán",
+ "kc.nt.l.extra": "No está en el pedido: ¿lo recibes o no?",
+ "kc.nt.o.take": "Recibirlo",
+ "kc.nt.o.leave": "No recibirlo",
+ "kc.nt.o.extra_n": "{n} sin pedir, recibido(s)",
+ "kc.nt.o.ask": "{name} tiene un pedido {no} que no ha llegado completo: ¿recibir según ese pedido?",
+ "kc.nt.o.yes": "Según el pedido",
+ "kc.nt.o.no": "No",
+ "kc.nt.o.gone": "Ese pedido ya se recibió o se cerró"
 }
