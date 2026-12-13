@@ -47,7 +47,9 @@ const statusText = (s: HQStoreDay) => s.status === 'paused' && s.paused_at
   : s.status === 'paused' ? t('ls.st.paused0') : t('ls.st.' + s.status)
 const groupNames = (ids: number[]) => (data.value?.groups ?? []).filter(g => ids.includes(g.id)).map(g => g.name).join('、')
 const myRole = (bid: number) => session.user?.roles.find(r => r.branch_id === bid && r.role !== 'staff') ?? null
-function open(bid: number) { const r = myRole(bid); if (r) enterStore(r) }
+// a transfer whose loss waits for the head office opens on the store's transfers (G1)
+const todoPath: Partial<Record<HQTodo['kind'], string>> = { transfer_loss: '/merchant/stock/transfer' }
+function open(bid: number, kind?: HQTodo['kind']) { const r = myRole(bid); if (r) enterStore(r, kind ? todoPath[kind] : undefined) }
 
 function todoText(x: HQTodo) {
   switch (x.kind) {
@@ -174,7 +176,7 @@ const hours = computed(() => {
         <p v-if="data && !data.todos.length" class="muted small">{{ t('ls.todo.none') }}</p>
         <div v-for="(x, i) in data?.todos ?? []" :key="i" class="hq-todo" :class="{ warn: x.warn }" :data-kind="x.kind" :data-store="x.branch_id">
           <b>{{ x.warn ? '⚠' : 'ⓘ' }} {{ todoText(x) }}</b>
-          <button v-if="myRole(x.branch_id)" class="btn small" @click="open(x.branch_id)">{{ t('ls.todo.go') }}</button>
+          <button v-if="myRole(x.branch_id)" class="btn small" @click="open(x.branch_id, x.kind)">{{ t('ls.todo.go') }}</button>
         </div>
       </section>
     </div>

@@ -731,16 +731,45 @@ func (cp *storeCopy) copyItems(ctx context.Context, tx pgx.Tx, from, to int64) (
 
 // HQCloseBlock is what keeps a store from closing: orders not finished,
 // money customers hold there, money between it and its staff or its
-// suppliers. All are settled at the store first.
+// suppliers, transfers on the way to or from it or whose loss is still
+// asked about, and the stock left on its book (G2). All are settled at the
+// store first; the stock can be sent to another store in one go
+// (HQStockOut).
 type HQCloseBlock struct {
 	Orders   int    `json:"orders"`
 	Credit   int64  `json:"credit"`
 	Staff    bool   `json:"staff"`
 	Supplier int64  `json:"supplier"`
 	Currency string `json:"currency"`
+	// Transfers on the way to or from the store; LossOpen of its transfers
+	// whose loss on the way is still asked about or disputed
+	Transfers int `json:"transfers"`
+	LossOpen  int `json:"loss_open"`
+	// StockItems on the book (not nothing), StockAmount their cost; Movable
+	// of them can be sent (HQStockOut), the rest are written off or counted
+	StockItems  int   `json:"stock_items"`
+	StockAmount int64 `json:"stock_amount"`
+	Movable     int   `json:"movable"`
+	// Targets: the stores the stock can go to (the same money, stock on)
+	Targets []StockStore `json:"targets"`
 }
 
-func (b HQCloseBlock) any() bool { return b.Orders > 0 || b.Credit != 0 || b.Staff || b.Supplier != 0 }
+func (b HQCloseBlock) any() bool {
+	return b.Orders > 0 || b.Credit != 0 || b.Staff || b.Supplier != 0 || b.Transfers > 0 || b.LossOpen > 0 || b.StockItems > 0
+}
+
+func (b HQCloseBlock) details() map[string]any {
+	return map[string]any{"orders": b.Orders, "credit": b.Credit, "staff": b.Staff, "supplier": b.Supplier, "currency": b.Currency,
+		"transfers": b.Transfers, "loss_open": b.LossOpen, "stock_items": b.StockItems, "stock_amount": b.StockAmount,
+		"movable": b.Movable}
+}
+
+// movableStock is what of the store's book can be sent to another store:
+// what is there and not held, of stock items that keep a book and are not
+// a good's own (as transferLines takes them).
+const movableStock = `SELECT l.stock_item_id, l.qty - l.held FROM stock_levels l JOIN stock_items i ON i.id = l.stock_item_id
+	WHERE l.branch_id=$1 AND l.qty - l.held > 0 AND NOT i.archived AND i.for_item IS NULL AND i.for_hq_item IS NULL
+		AND NOT (i.class = 'semi' AND i.semi_mode = 'expand')`
 
 var errLastStore = Err(http.StatusConflict, "LAST_STORE", "a merchant keeps at least one store: the platform closes a merchant")
 
@@ -755,8 +784,105 @@ func closeBlocks(ctx context.Context, q Querier, branchID int64) (HQCloseBlock, 
 	if b.Credit, err = branchCreditOwed(ctx, q, branchID); err != nil {
 		return b, err
 	}
-	b.Staff, err = staffMoneyOpen(ctx, q, branchID)
-	return b, err
+	if b.Staff, err = staffMoneyOpen(ctx, q, branchID); err != nil {
+		return b, err
+	}
+	if err := q.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM stock_docs WHERE kind='transfer' AND status='sent' AND $1 IN (branch_id, other_branch)),
+			(SELECT count(*) FROM stock_docs WHERE kind='transfer' AND loss_state IN ('asked', 'disputed') AND $1 IN (branch_id, other_branch))`,
+		branchID).Scan(&b.Transfers, &b.LossOpen); err != nil {
+		return b, err
+	}
+	b.Targets = []StockStore{}
+	on, err := stockEnabled(ctx, q, branchID)
+	if err != nil || !on {
+		// a store not keeping stock has no book to settle
+		return b, err
+	}
+	if err := q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(amount), 0) FROM stock_levels WHERE branch_id=$1 AND (qty <> 0 OR amount <> 0)`,
+		branchID).Scan(&b.StockItems, &b.StockAmount); err != nil {
+		return b, err
+	}
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM (`+movableStock+`) m`, branchID).Scan(&b.Movable); err != nil {
+		return b, err
+	}
+	others, err := otherStores(ctx, q, branchID)
+	if err != nil {
+		return b, err
+	}
+	for _, o := range others {
+		if o.Enabled && o.Currency == b.Currency {
+			b.Targets = append(b.Targets, o)
+		}
+	}
+	return b, nil
+}
+
+// HQStockOut sends all the stock that can go from a store to another of
+// the merchant, as transfers written by the head office person (up to 100
+// lines each): before the store closes. The other store takes them in as
+// any transfer; the store closes once they are taken in.
+func (a *App) HQStockOut(ctx context.Context, s *HQScope, branchID, toBranch int64, idemKey string) ([]TransferDoc, error) {
+	if s.ReadOnly || !s.Can(PermHQOpen) {
+		return nil, errHQForbidden
+	}
+	if err := hqOwnStore(ctx, a.DB, s.MerchantID, branchID); err != nil {
+		return nil, err
+	}
+	if err := hqOwnStore(ctx, a.DB, s.MerchantID, toBranch); err != nil {
+		return nil, err
+	}
+	// sent already with this key (a retry): the same transfers
+	out := []TransferDoc{}
+	if idemKey != "" {
+		var ids []int64
+		prefix := fmt.Sprintf("%d:transfer:hq-out:%s:", branchID, idemKey)
+		if err := rowsEach(ctx, a.DB, `SELECT id FROM stock_docs WHERE branch_id=$1 AND kind='transfer' AND left(idem, length($2)) = $2
+			ORDER BY id`, []any{branchID, prefix}, func(r pgx.Rows) error {
+			var id int64
+			err := r.Scan(&id)
+			ids = append(ids, id)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			d, err := a.TransferOne(ctx, nil, branchID, id)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, *d)
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+	}
+	var lines []TransferLineInput
+	if err := rowsEach(ctx, a.DB, movableStock+` ORDER BY i.id`, []any{branchID}, func(r pgx.Rows) error {
+		var l TransferLineInput
+		err := r.Scan(&l.StockItemID, &l.UnitQty)
+		lines = append(lines, l)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if len(lines) == 0 {
+		return nil, ErrValidation("nothing left that can be sent")
+	}
+	actor := Actor{Type: "staff", ID: s.UserID}
+	for i := 0; i < len(lines); i += transferLinesMax {
+		part := lines[i:min(i+transferLinesMax, len(lines))]
+		key := ""
+		if idemKey != "" {
+			key = fmt.Sprintf("hq-out:%s:%d", idemKey, i/transferLinesMax)
+		}
+		d, err := a.SendTransfer(ctx, nil, branchID, TransferInput{ToBranch: toBranch, Note: "关店，剩货全部调走", Lines: part}, key, actor)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, *d)
+	}
+	return out, nil
 }
 
 // HQCloseCheck tells the head office what still keeps a store from closing.
@@ -812,8 +938,7 @@ func (a *App) HQCloseStore(ctx context.Context, s *HQScope, branchID int64) erro
 			return err
 		}
 		if b.any() {
-			return ErrD(http.StatusConflict, "CLOSE_BLOCKED", "settle what is still open at the store first", map[string]any{
-				"orders": b.Orders, "credit": b.Credit, "staff": b.Staff, "supplier": b.Supplier, "currency": b.Currency})
+			return ErrD(http.StatusConflict, "CLOSE_BLOCKED", "settle what is still open at the store first", b.details())
 		}
 		if _, err := tx.Exec(ctx, `UPDATE branches SET deleted_at=now() WHERE id=$1`, branchID); err != nil {
 			return err

@@ -56,7 +56,7 @@ export interface InventorySettings {
 export interface StockSoldOut { item_id: number; name: string; why: string; options?: string[] }
 export interface StockOverview {
   settings: InventorySettings; items: StockItem[]; categories: StockCategory[]; places: StockPlace[]
-  counts: { low: number; out: number; negative: number; near?: number; expired?: number; transfer_in?: number }
+  counts: { low: number; out: number; negative: number; near?: number; expired?: number; transfer_in?: number; transfer_short?: number }
   amount: number | null
   sold_out: StockSoldOut[]; platforms: string[]; can_cost: boolean; can_pay?: boolean
   // batches near or past their expiry (§13); a new stock item kept by its expiry by default (a grocery, a bakery)

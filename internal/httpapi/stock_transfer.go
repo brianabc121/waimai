@@ -16,6 +16,9 @@ func (s *Server) transferRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.POST(b+"/stock/transfers", s.withBranch(pInvManage, s.sendTransfer))
 	auth.POST(b+"/stock/transfers/:id/receive", s.withBranch(pInvDaily, s.receiveTransfer))
 	auth.POST(b+"/stock/transfers/:id/back", s.withBranch(pInvManage, s.callBackTransfer))
+	// what came short: the sending store agrees or not, the head office decides
+	auth.POST(b+"/stock/transfers/:id/loss", s.withBranch(pInvManage, s.answerTransferLoss))
+	auth.POST(b+"/stock/transfers/:id/loss-decide", s.withBranch(pInvDaily, s.decideTransferLoss))
 	auth.GET(b+"/stock/stores", s.withBranch(pInvDaily, s.stockStores))
 	// the workbench takes in what another store sent
 	auth.GET(w+"/stock/transfers", s.workStock("receive", s.transfersToTake))
@@ -69,6 +72,34 @@ func (s *Server) callBackTransfer(c *gin.Context, bid int64) {
 		return
 	}
 	v, err := s.App.CallBackTransfer(c, currentUser(c), bid, id, staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) answerTransferLoss(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.TransferLossAnswer
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.AnswerTransferLoss(c, currentUser(c), bid, id, in, staffActor(c))
+	reply(c, v, err)
+}
+
+func (s *Server) decideTransferLoss(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		By string `json:"by"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.DecideTransferLoss(c, currentUser(c), bid, id, in.By, staffActor(c))
 	reply(c, v, err)
 }
 

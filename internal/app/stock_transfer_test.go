@@ -154,9 +154,18 @@ func TestStockSampleKCS6_Transfer(t *testing.T) {
 		Got: 5001 * milli}}}, sys)
 	wantCode(t, err, "VALIDATION")
 
-	got, err := a.ReceiveTransfer(ctx, nil, bgc, d.ID, app.TransferReceiveInput{Lines: []app.TransferGot{{LineID: d.Lines[0].ID,
+	// short: taken in with a photo of what came (G1)
+	_, err = a.ReceiveTransfer(ctx, nil, bgc, d.ID, app.TransferReceiveInput{Lines: []app.TransferGot{{LineID: d.Lines[0].ID,
 		Got: 4800 * milli}}}, sys)
+	wantCode(t, err, "TRANSFER_PHOTO")
+	photo, err := a.AddStockPhoto(ctx, nil, bgc, fakeJPEG("4800 g"))
 	noErr(t, err)
+	got, err := a.ReceiveTransfer(ctx, nil, bgc, d.ID, app.TransferReceiveInput{Lines: []app.TransferGot{{LineID: d.Lines[0].ID,
+		Got: 4800 * milli}}, PhotoIDs: []int64{photo}}, sys)
+	noErr(t, err)
+	if got.LossState != "asked" || len(got.Photos) != 1 || got.Photos[0] != photo {
+		t.Fatalf("KC-S6 DB-0001: 总店 is asked to agree %+v", got)
+	}
 	if got.Status != "done" || got.Mine || got.LossBy != "from" || got.GotTotal == nil || *got.GotTotal != 57600 ||
 		*got.LossTotal != 2400 || *got.Lines[0].Got != 4800*milli || *got.Lines[0].GotAmount != 57600 || got.ReceivedAt == nil {
 		t.Fatalf("KC-S6 DB-0001 taken in %+v", got)

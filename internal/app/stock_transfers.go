@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -64,13 +65,26 @@ type TransferGot struct {
 type TransferReceiveInput struct {
 	Lines  []TransferGot `json:"lines"`
 	LossBy string        `json:"loss_by"`
+	// photos of what came (uploaded to …/stock/photos by the same person):
+	// one at least when anything came short (G1, 2026-12-13)
+	PhotoIDs []int64 `json:"photo_ids"`
 }
 
-// StockStore is another store of the merchant.
+// TransferLossAnswer is the sending store's word on what came short and is
+// for it to bear: it agrees, or it does not and says why (the head office
+// then says who bears it).
+type TransferLossAnswer struct {
+	Agree bool   `json:"agree"`
+	Note  string `json:"note"`
+}
+
+// StockStore is another store of the merchant: whether stock is on there,
+// and its money (goods go only between stores of the same money, E1).
 type StockStore struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Enabled  bool   `json:"enabled"`
+	Currency string `json:"currency"`
 }
 
 // TransferDoc is a transfer as one of its two stores sees it. Amounts show
@@ -100,6 +114,17 @@ type TransferDoc struct {
 	ReceivedBy string     `json:"received_by,omitempty"`
 	// whole days on the way so far
 	Days int `json:"days"`
+	// photos of what came (the receiving store's)
+	Photos []int64 `json:"photos,omitempty"`
+	// what came short, the sending store to bear it (G1): asked (waits for
+	// it), agreed, disputed (waits for the head office), decided; why it did
+	// not agree, who answered and who decided
+	LossState      string     `json:"loss_state,omitempty"`
+	LossNote       string     `json:"loss_note,omitempty"`
+	LossAnsweredBy string     `json:"loss_answered_by,omitempty"`
+	LossAnsweredAt *time.Time `json:"loss_answered_at,omitempty"`
+	LossDecidedBy  string     `json:"loss_decided_by,omitempty"`
+	LossDecidedAt  *time.Time `json:"loss_decided_at,omitempty"`
 }
 
 // TransferList is a store's transfers, both ways, and the other stores of
@@ -108,29 +133,54 @@ type TransferList struct {
 	Stores  []StockStore  `json:"stores"`
 	Docs    []TransferDoc `json:"docs"`
 	CanCost bool          `json:"can_cost"`
+	// the person says who bears what came short when the sending store does
+	// not agree (the head office's boss, or an administrator of the stores)
+	CanDecide bool `json:"can_decide"`
 }
 
 var (
 	errTransferClosed = Err(http.StatusConflict, "TRANSFER_CLOSED", "this transfer was taken in or called back already")
 	errStoreNoStock   = Err(http.StatusConflict, "STORE_NO_STOCK", "that store has not turned inventory on")
+	// 2026-12-13 (E1): the amounts would move as they are, ₱600 becoming S$600
+	errTransferPhoto    = Err(http.StatusUnprocessableEntity, "TRANSFER_PHOTO", "something came short: take a photo of what came")
+	errTransferLossDone = Err(http.StatusConflict, "TRANSFER_LOSS_CLOSED", "this was answered already")
+	errTransferCurrency = Err(http.StatusConflict, "TRANSFER_CURRENCY", "that store keeps another money: goods go only between stores of the same money")
 )
+
+// errTransferOver: more than this store has to use (its book less what
+// transfers on the way hold) cannot go (E2, 2026-12-13): what is not on the
+// book would go at the last price, or at nothing, and the cost would stay
+// with this store.
+func errTransferOver(name, unit string, have, want int64) error {
+	return ErrD(http.StatusConflict, "TRANSFER_OVER", "more than this store has to use", map[string]any{
+		"name": name, "have": qtyWords(have, unit), "want": qtyWords(want, unit)})
+}
+
+// qtyWords writes thousandths of a unit as people read them: "3000 g", "1.5 kg".
+func qtyWords(v int64, unit string) string {
+	if v < 0 {
+		return "-" + milliText(-v) + " " + unit
+	}
+	return milliText(v) + " " + unit
+}
 
 // otherStores are the merchant's other stores, with whether stock is on.
 func otherStores(ctx context.Context, q Querier, branchID int64) ([]StockStore, error) {
 	out := []StockStore{}
-	err := rowsEach(ctx, q, `SELECT b.id, b.name, COALESCE(i.enabled, false) FROM branches b
+	err := rowsEach(ctx, q, `SELECT b.id, b.name, COALESCE(i.enabled, false), b.currency FROM branches b
 		LEFT JOIN inventory_settings i ON i.branch_id = b.id
 		WHERE b.merchant_id = (SELECT merchant_id FROM branches WHERE id=$1) AND b.id <> $1 AND b.deleted_at IS NULL
 		ORDER BY b.id`, []any{branchID}, func(r pgx.Rows) error {
 		var s StockStore
-		err := r.Scan(&s.ID, &s.Name, &s.Enabled)
+		err := r.Scan(&s.ID, &s.Name, &s.Enabled, &s.Currency)
 		out = append(out, s)
 		return err
 	})
 	return out, err
 }
 
-// sameMerchantStore checks the other store is the merchant's, with stock on.
+// sameMerchantStore checks the other store is the merchant's, with stock
+// on, keeping the same money as this one (E1).
 func sameMerchantStore(ctx context.Context, q Querier, branchID, other int64) error {
 	if other == branchID {
 		return ErrValidation("choose another store")
@@ -139,8 +189,15 @@ func sameMerchantStore(ctx context.Context, q Querier, branchID, other int64) er
 	if err != nil {
 		return err
 	}
+	var cur string
+	if err := q.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&cur); err != nil {
+		return err
+	}
 	for _, s := range stores {
 		if s.ID == other {
+			if s.Currency != cur {
+				return errTransferCurrency
+			}
 			if !s.Enabled {
 				return errStoreNoStock
 			}
@@ -260,8 +317,18 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 		for i, l := range lines {
 			ids[i] = l.item
 		}
-		if _, err := lockLevels(ctx, tx, branchID, ids); err != nil {
+		levels, err := lockLevels(ctx, tx, branchID, ids)
+		if err != nil {
 			return err
+		}
+		for _, l := range lines {
+			if lv := levels[l.item]; l.qty > lv.Avail() {
+				var name, unit string
+				if err := tx.QueryRow(ctx, `SELECT name, unit FROM stock_items WHERE id=$1`, l.item).Scan(&name, &unit); err != nil {
+					return err
+				}
+				return errTransferOver(name, unit, lv.Avail(), l.qty)
+			}
 		}
 		for i := range lines {
 			// kept by its expiry: what goes carries the earliest date there
@@ -399,6 +466,22 @@ func (a *App) ReceiveTransfer(ctx context.Context, u *User, branchID, docID int6
 				sender = got
 			}
 		}
+		short := false
+		for _, l := range ls {
+			short = short || l.got < l.qty
+		}
+		if short && len(in.PhotoIDs) == 0 {
+			return errTransferPhoto
+		}
+		if err := attachStockPhotos(ctx, tx, u, branchID, docID, in.PhotoIDs); err != nil {
+			return err
+		}
+		// short and the sender's to bear: it says whether it agrees (G1)
+		var lossState *string
+		if short && in.LossBy == "from" {
+			asked := "asked"
+			lossState = &asked
+		}
 		user, no := moveUser(actor), docNo("transfer", seq)
 		doc := docID
 		var total int64
@@ -426,11 +509,15 @@ func (a *App) ReceiveTransfer(ctx context.Context, u *User, branchID, docID int6
 			}
 			lv := levels[l.item]
 			var adj int64
-			lv.Level, adj = stock.In(lv.Level, l.got, gotAmt, true)
+			// worth nothing where it came from (given for nothing there, or
+			// never bought): in at 0 like goods given (KC16), the last price
+			// left as it was (E2, 2026-12-13)
+			free := gotAmt == 0
+			lv.Level, adj = stock.In(lv.Level, l.got, gotAmt, !free)
 			levels[l.item] = lv
 			idem := fmt.Sprintf("transfer-in:%d", l.id)
 			if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "transfer_in", qty: l.got, amount: gotAmt,
-				docID: &doc, userID: user, note: no, idem: idem, expires: l.expires}); err != nil {
+				docID: &doc, userID: user, note: no, idem: idem, expires: l.expires, gift: free}); err != nil {
 				return err
 			}
 			if adj != 0 {
@@ -440,9 +527,23 @@ func (a *App) ReceiveTransfer(ctx context.Context, u *User, branchID, docID int6
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='done', total=$4, received_at=now(), received_by=$2, loss_by=$3 WHERE id=$1`,
-			docID, nullID(actor.ID), in.LossBy, total); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='done', total=$4, received_at=now(), received_by=$2, loss_by=$3, loss_state=$5
+			WHERE id=$1`, docID, nullID(actor.ID), in.LossBy, total, lossState); err != nil {
 			return err
+		}
+		if lossState != nil {
+			to, err := readBranch(ctx, tx, branchID)
+			if err != nil {
+				return err
+			}
+			who, err := stockPeople(ctx, tx, from, PermInventoryManage)
+			if err != nil {
+				return err
+			}
+			if err := pushStock(ctx, tx, who, PushMessage{TitleKey: "sys.push.kc.transfer_short", BodyKey: "sys.push.kc.transfer_short_body",
+				Args: []string{"store", to.Name, "no", no}, Tag: fmt.Sprintf("stock-transfer-%d", docID), URL: "/merchant/stock/transfer"}); err != nil {
+				return err
+			}
 		}
 		if err := branchChanged(ctx, tx, from); err != nil {
 			return err
@@ -499,6 +600,118 @@ func (a *App) CallBackTransfer(ctx context.Context, u *User, branchID, docID int
 	return a.TransferOne(ctx, u, branchID, docID)
 }
 
+// AnswerTransferLoss is the sending store's word on what came short of a
+// transfer it is to bear (G1): it agrees, or it does not and says why, and
+// the head office says who bears it. Nothing of the amounts changes.
+func (a *App) AnswerTransferLoss(ctx context.Context, u *User, branchID, docID int64, in TransferLossAnswer, actor Actor) (*TransferDoc, error) {
+	in.Note = strings.TrimSpace(in.Note)
+	if !in.Agree && in.Note == "" {
+		return nil, ErrValidation("say why it is not agreed")
+	}
+	if utf8.RuneCountInString(in.Note) > 200 {
+		return nil, ErrValidation("at most 200 characters")
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var state *string
+		var seq int
+		var to int64
+		err := tx.QueryRow(ctx, `SELECT loss_state, seq, other_branch FROM stock_docs WHERE id=$1 AND kind='transfer' AND branch_id=$2 FOR UPDATE`,
+			docID, branchID).Scan(&state, &seq, &to)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if state == nil || *state != "asked" {
+			return errTransferLossDone
+		}
+		next := "agreed"
+		if !in.Agree {
+			next = "disputed"
+		}
+		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET loss_state=$2, loss_note=$3, loss_answered_by=$4, loss_answered_at=now() WHERE id=$1`,
+			docID, next, in.Note, nullID(actor.ID)); err != nil {
+			return err
+		}
+		if !in.Agree {
+			from, err := readBranch(ctx, tx, branchID)
+			if err != nil {
+				return err
+			}
+			who, err := stockPeople(ctx, tx, to, PermInventoryManage)
+			if err != nil {
+				return err
+			}
+			if err := pushStock(ctx, tx, who, PushMessage{TitleKey: "sys.push.kc.transfer_disputed", BodyKey: "sys.push.kc.transfer_disputed_body",
+				Args: []string{"store", from.Name, "no", docNo("transfer", seq)}, Tag: fmt.Sprintf("stock-transfer-%d", docID),
+				URL: "/merchant/stock/transfer"}); err != nil {
+				return err
+			}
+		}
+		if err := branchChanged(ctx, tx, to); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.TransferOne(ctx, u, branchID, docID)
+}
+
+// mayDecideLoss: the head office's boss, or an administrator who runs the
+// stores (hq.stores), says who bears what the sending store did not agree to.
+func mayDecideLoss(u *User, merchantID int64) bool {
+	if u == nil {
+		return false
+	}
+	r := u.HQRoleOf(merchantID)
+	return r != nil && (r.Role == HQBoss || slices.Contains(r.Perms, PermHQStores))
+}
+
+// DecideTransferLoss is the head office saying who bears what came short of
+// a transfer the sending store did not agree to: from (the sending store) or
+// to (the receiving one). It moves in the waste reports; no move is posted
+// and no amount changes (KC10).
+func (a *App) DecideTransferLoss(ctx context.Context, u *User, branchID, docID int64, by string, actor Actor) (*TransferDoc, error) {
+	if by != "from" && by != "to" {
+		return nil, ErrValidation("who bears it: from or to")
+	}
+	mid, err := merchantOfBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if !mayDecideLoss(u, mid) {
+		return nil, Err(http.StatusForbidden, "FORBIDDEN", "the head office says who bears it")
+	}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		var state *string
+		var from, to int64
+		err := tx.QueryRow(ctx, `SELECT loss_state, branch_id, other_branch FROM stock_docs WHERE id=$1 AND kind='transfer'
+			AND $2 IN (branch_id, other_branch) FOR UPDATE`, docID, branchID).Scan(&state, &from, &to)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if state == nil || *state != "disputed" {
+			return errTransferLossDone
+		}
+		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET loss_by=$2, loss_state='decided', loss_decided_by=$3, loss_decided_at=now() WHERE id=$1`,
+			docID, by, nullID(actor.ID)); err != nil {
+			return err
+		}
+		if err := branchChanged(ctx, tx, from); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, to)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.TransferOne(ctx, u, branchID, docID)
+}
+
 // holdStock holds so much more (less, below zero) of a stock item at the
 // store for the transfers it sent that are on the way (待扣减). The book
 // (qty, amount) is not touched: only a move changes that (KC2).
@@ -518,6 +731,11 @@ func (a *App) StockTransfers(ctx context.Context, u *User, branchID int64) (*Tra
 	if out.Stores, err = otherStores(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
+	mid, err := merchantOfBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out.CanDecide = mayDecideLoss(u, mid)
 	out.Docs, err = transferDocs(ctx, a.DB, u, branchID, "true", 100)
 	return out, err
 }
@@ -542,9 +760,12 @@ func (a *App) TransferOne(ctx context.Context, u *User, branchID, docID int64) (
 func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, where string, limit int, args ...any) ([]TransferDoc, error) {
 	costs := canCost(u, branchID)
 	rows, err := q.Query(ctx, `SELECT d.id, d.seq, d.status, d.branch_id, fb.name, d.other_branch, tb.name, d.note, d.total,
-		COALESCE(d.loss_by, ''), `+fmt.Sprintf(personName, "u")+`, d.created_at, d.received_at, `+fmt.Sprintf(personName, "ru")+`
+		COALESCE(d.loss_by, ''), `+fmt.Sprintf(personName, "u")+`, d.created_at, d.received_at, `+fmt.Sprintf(personName, "ru")+`,
+		COALESCE(d.loss_state, ''), d.loss_note, `+fmt.Sprintf(personName, "au")+`, d.loss_answered_at, `+fmt.Sprintf(personName, "du")+`,
+		d.loss_decided_at
 		FROM stock_docs d JOIN branches fb ON fb.id = d.branch_id JOIN branches tb ON tb.id = d.other_branch
 		LEFT JOIN users u ON u.id = d.created_by LEFT JOIN users ru ON ru.id = d.received_by
+		LEFT JOIN users au ON au.id = d.loss_answered_by LEFT JOIN users du ON du.id = d.loss_decided_by
 		WHERE $1 IN (d.branch_id, d.other_branch) AND d.kind = 'transfer' AND `+where+` ORDER BY d.id DESC LIMIT `+fmt.Sprint(limit),
 		append([]any{branchID}, args...)...)
 	if err != nil {
@@ -556,7 +777,8 @@ func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, where
 		var seq int
 		var total int64
 		err := r.Scan(&d.ID, &seq, &d.Status, &d.FromID, &d.FromName, &d.ToID, &d.ToName, &d.Note, &total, &d.LossBy,
-			&d.By, &d.CreatedAt, &d.ReceivedAt, &d.ReceivedBy)
+			&d.By, &d.CreatedAt, &d.ReceivedAt, &d.ReceivedBy, &d.LossState, &d.LossNote, &d.LossAnsweredBy, &d.LossAnsweredAt,
+			&d.LossDecidedBy, &d.LossDecidedAt)
 		d.No = docNo("transfer", seq)
 		d.Mine = d.FromID == branchID
 		if costs && d.Status == "done" {
@@ -602,8 +824,23 @@ func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, where
 			d.Lines = append(d.Lines, l)
 			return nil
 		})
-	if err != nil || !costs {
+	if err != nil {
 		return out, err
+	}
+	if err := rowsEach(ctx, q, `SELECT doc_id, id FROM stock_photos WHERE doc_id = ANY($1) AND doc_line_id IS NULL ORDER BY id`, []any{ids},
+		func(r pgx.Rows) error {
+			var did, id int64
+			if err := r.Scan(&did, &id); err != nil {
+				return err
+			}
+			d := &out[idx[did]]
+			d.Photos = append(d.Photos, id)
+			return nil
+		}); err != nil {
+		return out, err
+	}
+	if !costs {
+		return out, nil
 	}
 	return out, estimateTransfers(ctx, q, out)
 }
@@ -733,16 +970,18 @@ func checkTransfers(ctx context.Context, q Querier, branchID int64) ([]string, e
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	type row struct {
-		seq                 int
-		status              string
-		doc, to, total, sum int64
+		seq                   int
+		status, state, lossBy string
+		doc, to, total, sum   int64
+		short                 bool
 	}
 	var docs []row
 	if err := rowsEach(ctx, q, `SELECT d.id, d.seq, d.status, d.other_branch, d.total,
-		COALESCE((SELECT sum(l.amount) FROM stock_doc_lines l WHERE l.doc_id = d.id), 0)
+		COALESCE((SELECT sum(l.amount) FROM stock_doc_lines l WHERE l.doc_id = d.id), 0), COALESCE(d.loss_state, ''), COALESCE(d.loss_by, ''),
+		EXISTS (SELECT 1 FROM stock_doc_lines l WHERE l.doc_id = d.id AND l.got < l.qty)
 		FROM stock_docs d WHERE d.branch_id=$1 AND d.kind='transfer' ORDER BY d.id`, []any{branchID}, func(r pgx.Rows) error {
 		var x row
-		err := r.Scan(&x.doc, &x.seq, &x.status, &x.to, &x.total, &x.sum)
+		err := r.Scan(&x.doc, &x.seq, &x.status, &x.to, &x.total, &x.sum, &x.state, &x.lossBy, &x.short)
 		docs = append(docs, x)
 		return err
 	}); err != nil {
@@ -752,6 +991,15 @@ func checkTransfers(ctx context.Context, q Querier, branchID int64) ([]string, e
 		no := docNo("transfer", d.seq)
 		if d.total != d.sum {
 			fail("KC10 %s: the total %d, its lines %d", no, d.total, d.sum)
+		}
+		// who bears what came short (G1): asked of the sending store only
+		// when it came short and is the sender's; the head office decides
+		// either way
+		switch {
+		case d.state != "" && (d.status != "done" || !d.short):
+			fail("KC10 %s: %s, nothing short, yet %s", no, d.status, d.state)
+		case (d.state == "asked" || d.state == "agreed" || d.state == "disputed") && d.lossBy != "from":
+			fail("KC10 %s: %s by the sending store, borne by %s", no, d.state, d.lossBy)
 		}
 		if err := rowsEach(ctx, q, `SELECT l.id, l.stock_item_id, l.qty, l.amount, l.got, l.got_amount,
 			(SELECT count(*) FROM stock_moves m WHERE m.idem = 'transfer-out:' || l.id AND m.branch_id=$2 AND m.kind='transfer_out'
@@ -816,10 +1064,12 @@ func checkTransfers(ctx context.Context, q Querier, branchID int64) ([]string, e
 // worth, what it bought, lost (with what was lost on the way that it
 // bears) and sold in the period, and its cost rate (KC13).
 type StockStoreRow struct {
-	ID        int64          `json:"id"`
-	Name      string         `json:"name"`
-	Here      bool           `json:"here"`
-	Enabled   bool           `json:"enabled"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Here    bool   `json:"here"`
+	Enabled bool   `json:"enabled"`
+	// each store's amounts are in its own money (E1)
+	Currency  string         `json:"currency"`
 	Counts    map[string]int `json:"counts"`
 	Amount    *int64         `json:"amount"`
 	Purchases *int64         `json:"purchases"`
@@ -858,7 +1108,7 @@ func (a *App) StockStores(ctx context.Context, u *User, branchID int64, preset s
 	if err != nil {
 		return nil, err
 	}
-	all := append([]StockStore{{ID: branchID, Name: here.Name, Enabled: set.Enabled}}, others...)
+	all := append([]StockStore{{ID: branchID, Name: here.Name, Enabled: set.Enabled, Currency: here.Currency}}, others...)
 	for _, s := range all {
 		if u != nil && s.ID != branchID && !u.Can(s.ID, PermInventoryDaily) {
 			continue
@@ -870,7 +1120,7 @@ func (a *App) StockStores(ctx context.Context, u *User, branchID int64, preset s
 		if s.ID == branchID {
 			out.From, out.To = from, to
 		}
-		row := StockStoreRow{ID: s.ID, Name: s.Name, Here: s.ID == branchID, Enabled: s.Enabled, Counts: map[string]int{}}
+		row := StockStoreRow{ID: s.ID, Name: s.Name, Here: s.ID == branchID, Enabled: s.Enabled, Currency: s.Currency, Counts: map[string]int{}}
 		if s.Enabled {
 			ov, err := a.StockOverview(ctx, u, s.ID)
 			if err != nil {

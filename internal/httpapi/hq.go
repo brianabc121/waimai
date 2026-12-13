@@ -30,6 +30,7 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.GET("/hq/:mid/people", s.withHQ(app.PermHQOpen, s.hqPeople))
 	auth.GET("/hq/:mid/stores/:bid/close", s.withHQ(app.PermHQOpen, s.hqCloseCheck))
 	auth.POST("/hq/:mid/stores/:bid/close", s.withHQ(app.PermHQOpen, s.hqCloseStore))
+	auth.POST("/hq/:mid/stores/:bid/stock-out", s.withHQ(app.PermHQOpen, s.hqStockOut))
 	auth.POST("/hq/:mid/groups", s.withHQ(app.PermHQStores, s.hqSaveGroup))
 	auth.PUT("/hq/:mid/groups/:gid", s.withHQ(app.PermHQStores, s.hqSaveGroup))
 	auth.DELETE("/hq/:mid/groups/:gid", s.withHQ(app.PermHQStores, s.hqDeleteGroup))
@@ -290,6 +291,22 @@ func (s *Server) hqCloseStore(c *gin.Context, sc *app.HQScope) {
 		return
 	}
 	c.JSON(200, gin.H{"ok": true})
+}
+
+// 剩货全部调到 another store, before a store closes (G2)
+func (s *Server) hqStockOut(c *gin.Context, sc *app.HQScope) {
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return
+	}
+	var in struct {
+		To int64 `json:"to_branch"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HQStockOut(c, sc, bid, in.To, c.GetHeader("Idempotency-Key"))
+	reply(c, gin.H{"transfers": out}, err)
 }
 
 // the people page (§11.1): everyone at the stores in reach

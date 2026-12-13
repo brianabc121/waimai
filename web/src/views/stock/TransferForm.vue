@@ -5,7 +5,8 @@
 // It leaves this store's book at once, at the average cost. On a computer it
 // is a whole page with a grid (docs/INVENTORY_FORM_DESIGN.md §14.6): what
 // this store has, how many, what it costs; Enter goes down how many; kept on
-// this computer until sent.
+// this computer until sent. Only to a store of the same money, and no more
+// than this store has to use (E1, E2, 2026-12-13).
 import { computed, reactive, ref } from 'vue'
 import { newKey, post } from '../../api'
 import { money, t } from '../../i18n'
@@ -30,8 +31,12 @@ const emit = defineEmits<{ close: []; done: [TransferDoc]; reload: [] }>()
 interface Line { stock_item_id: number; unit_id: number; qty: string; tpl?: boolean }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '' })
 const itemOf = (id: number) => props.overview.items.find(x => x.id === id)
+// a store goods can go to: stock on there, the same money as here
+const open = (s: StockStore) => s.enabled && (!s.currency || !props.cur || s.currency === props.cur)
+const storeText = (s: StockStore) => !s.enabled ? t('kc.tf.form.off', { name: s.name })
+  : open(s) ? s.name : t('kc.tf.form.money', { name: s.name, cur: s.currency ?? '' })
 const f = reactive({
-  store: props.prefill.store ?? (props.stores.length === 1 && props.stores[0].enabled ? props.stores[0].id : 0),
+  store: props.prefill.store ?? (props.stores.length === 1 && open(props.stores[0]) ? props.stores[0].id : 0),
   note: '',
   lines: props.prefill.lines.length
     ? props.prefill.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: qtyNum(l.unit_qty) } as Line))
@@ -72,6 +77,8 @@ const blankN = computed(() => f.lines.filter(l => l.stock_item_id && l.tpl && !(
 async function save() {
   const lines = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
   if (!f.store || !lines.length) { error.value = t('kc.tf.form.need'); return }
+  const over = overLines.value[0]
+  if (over) { error.value = t('kc.tf.form.over', over); return }
   error.value = ''; busy.value = true
   const body = {
     note: f.note, template_id: used.value?.fill.template_id ?? null,
@@ -122,7 +129,8 @@ const cols = computed<GridCol[]>(() => {
   ]
   list.push({ key: 'have', label: t('kc.gd.col.mine'), kind: 'show', width: '80px', right: true, test: 'grid-have', get: l => inUnit(haveOf(itemOf(l.stock_item_id)?.level), l) })
   list.push({ key: 'qty', label: t('kc.gd.col.send'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-qty',
-    get: l => l.qty, set: (l, v) => { l.qty = str(v) }, mark: l => l.stock_item_id && !(toMilli(l.qty) > 0) ? 'warn' : '' })
+    get: l => l.qty, set: (l, v) => { l.qty = str(v) },
+    mark: l => !l.stock_item_id ? '' : !(toMilli(l.qty) > 0) ? 'warn' : overLines.value.some(o => f.lines[o.i] === l) ? 'bad' : '' })
   if (costs.value) list.push({ key: 'cost', label: t('kc.gd.col.cost'), kind: 'show', width: '100px', right: true, test: 'grid-cost',
     get: l => costOf(l) != null ? money(costOf(l)!, props.cur ?? '') : '' })
   return list
@@ -134,7 +142,14 @@ const foot = computed<Record<string, string>>(() => {
 })
 function addRow() { if (f.lines.length < MAX) f.lines.push(blank()) }
 function dropRow(i: number) { f.lines.splice(i, 1); if (!f.lines.length) f.lines.push(blank()) }
-// what to look at before sending: no quantity, more than this store has (sending), twice
+// lines of more than this store has to use: they cannot go (E2)
+const overLines = computed(() => f.lines.flatMap((l, i) => {
+  const it = l.stock_item_id ? itemOf(l.stock_item_id) : undefined
+  const have = haveOf(it?.level) ?? 0
+  if (!it || !(toMilli(l.qty) > 0) || baseQty(l) <= have) return []
+  return [{ i, row: i + 1, name: it.name, have: qtyNum(have) + ' ' + it.unit }]
+}))
+// what to look at before sending: no quantity, more than this store has (it cannot go), twice
 const watchList = computed<Watch[]>(() => {
   const out: Watch[] = []
   const seen = new Set<string>()
@@ -143,7 +158,7 @@ const watchList = computed<Watch[]>(() => {
     const it = itemOf(l.stock_item_id)
     const name = it?.name ?? ''
     if (!(toMilli(l.qty) > 0)) { if (!l.tpl) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) }) }
-    else if (it?.level && baseQty(l) > haveOf(it.level)) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.more', { row: i + 1, name }) })
+    else { const o = overLines.value.find(x => x.i === i); if (o) out.push({ i, col: 'qty', kind: 'bad', text: t('kc.tf.form.over', o) }) }
     const k = `${l.stock_item_id}:${l.unit_id}`
     if (seen.has(k)) out.push({ i, col: 'item', kind: 'warn', text: t('kc.gd.w.twice', { row: i + 1, name }) })
     seen.add(k)
@@ -182,7 +197,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
       <label class="field"><span>{{ t('kc.tf.form.to') }}</span>
         <select v-model="f.store" data-testid="transfer-store">
           <option :value="0" disabled>{{ t('kc.tf.form.pick') }}</option>
-          <option v-for="s in stores" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.enabled ? s.name : t('kc.tf.form.off', { name: s.name }) }}</option>
+          <option v-for="s in stores" :key="s.id" :value="s.id" :disabled="!open(s)">{{ storeText(s) }}</option>
         </select></label>
       <label class="field wide2"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="200" data-testid="transfer-note" /></label>
     </template>
@@ -219,7 +234,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
           <label class="field"><span>{{ t('kc.tf.form.to') }}</span>
             <select v-model="f.store" data-testid="transfer-store">
               <option :value="0" disabled>{{ t('kc.tf.form.pick') }}</option>
-              <option v-for="s in stores" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.enabled ? s.name : t('kc.tf.form.off', { name: s.name }) }}</option>
+              <option v-for="s in stores" :key="s.id" :value="s.id" :disabled="!open(s)">{{ storeText(s) }}</option>
             </select></label>
           <label class="field"><span>{{ t('kc.rc.note') }}</span><input v-model="f.note" maxlength="200" data-testid="transfer-note" /></label>
         </div>
