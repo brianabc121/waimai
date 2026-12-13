@@ -62,7 +62,10 @@ func TestStockReceiveCheckOverHTTP(t *testing.T) {
 	}
 	staff := fmt.Sprintf("%s/staff/%v", base, kid)
 	owner.want(422, "VALIDATION", "PATCH", staff, map[string]any{"stock_pay_limit": 200000})
-	owner.want(200, "", "PATCH", staff, map[string]any{"stock_daily": true})
+	// paying from the drawer goes with 收货 (Q15)
+	owner.want(200, "", "PATCH", staff, map[string]any{"stock_acts": []string{"view", "waste"}})
+	owner.want(422, "VALIDATION", "PATCH", staff, map[string]any{"stock_pay_limit": 200000})
+	owner.want(200, "", "PATCH", staff, map[string]any{"stock_acts": allStockActs})
 	// the drawer's money is the owner's to hand out, not a manager's
 	mgrName := uniq("t-mgr")
 	owner.want(200, "", "POST", base+"/staff", map[string]any{"username": mgrName, "password": "password1", "display_name": "Chen", "role": "manager"})
@@ -129,8 +132,8 @@ func TestStockReceiveCheckOverHTTP(t *testing.T) {
 	if p := price(owner, fmt.Sprintf("%s/stock/last-prices?supplier_id=%v", base, cash["id"])); p["amount"] != 13000.0 || p["qty"] != 1000000.0 {
 		t.Fatalf("the market's last price now: %v", p)
 	}
-	// clearing the tick clears the limit
-	owner.want(200, "", "PATCH", staff, map[string]any{"stock_daily": false})
+	// clearing 收货 clears the limit
+	owner.want(200, "", "PATCH", staff, map[string]any{"stock_acts": []string{"view", "waste", "count"}})
 	for _, x := range owner.want(200, "", "GET", base+"/staff", nil)["staff"].([]any) {
 		if m := x.(map[string]any); m["id"] == kid && m["stock_pay_limit"] != nil {
 			t.Fatalf("the limit stays: %v", m)

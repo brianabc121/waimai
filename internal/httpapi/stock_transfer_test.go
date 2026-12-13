@@ -67,7 +67,7 @@ func TestStockTransferOverHTTP(t *testing.T) {
 			cid = m["id"]
 		}
 	}
-	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", bgc, cid), map[string]any{"stock_daily": true})
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", bgc, cid), map[string]any{"stock_acts": allStockActs})
 	kitchen := login(t, cook)
 	work := fmt.Sprintf("/work/branches/%d", b2)
 	coming := kitchen.want(200, "", "GET", work+"/stock/transfers", nil)["docs"].([]any)

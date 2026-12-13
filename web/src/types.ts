@@ -450,8 +450,9 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   classes?: boolean
   // parcel: the store sends parcels (docs/PARCEL_DESIGN.md §5.8)
   parcel?: boolean
-  // stock_daily: the workbench shows 库存 (docs/INVENTORY_DESIGN.md §15); paying cash suppliers from the drawer up to so much
-  stock_daily?: boolean; stock_pay_limit?: number }
+  // stock_daily: the workbench shows 库存 (docs/INVENTORY_DESIGN.md §15); stock_acts: what may be done there
+  // (docs/INVENTORY_FORM_DESIGN.md §12, Q15); paying cash suppliers from the drawer up to so much
+  stock_daily?: boolean; stock_acts?: string[]; stock_pay_limit?: number }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number }
@@ -460,8 +461,8 @@ export interface Brand { id: number; branch_id: number; name: string; name_en: s
 export interface StaffMember { id: number; username: string; display_name: string; phone: string; role: string; active: boolean; posts: Post[]; open_tasks: number; active_deliveries: number; on_duty: boolean; brand_ids?: number[] | null
   // the day they started, for annual leave (docs/STAFF_REQUEST_DESIGN.md §6.3); "" not given
   hired_on?: string
-  // a workbench person ticked 能收货、盘点、报损 (docs/INVENTORY_DESIGN.md §15)
-  stock_daily?: boolean
+  // what a workbench person is ticked to do with the stock (docs/INVENTORY_FORM_DESIGN.md §12, Q15)
+  stock_acts?: string[]
   // and may pay a cash supplier from the drawer, up to so much a time (cents; docs/INVENTORY_FORM_DESIGN.md §6)
   stock_pay_limit?: number | null
   // the role comes from the head office (docs/CHAIN_DESIGN.md §11): changed there

@@ -142,6 +142,10 @@ type StockOverview struct {
 	// the drawer when taking its goods in, at most so much at a time
 	// (docs/INVENTORY_FORM_DESIGN.md §6, Q3)
 	PayLimit *int64 `json:"pay_limit,omitempty"`
+	// SeeQty: how much is left shows (on the workbench, ticked 查库存;
+	// docs/INVENTORY_FORM_DESIGN.md §12, Q15); without it the stock
+	// items come without their levels
+	SeeQty bool `json:"see_qty"`
 }
 
 type StockSoldOut struct {
@@ -201,6 +205,15 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 	}
 	if costs {
 		out.Amount = &sum
+	}
+	out.SeeQty = u == nil || u.Entry != EntryWork || u.StockCan(branchID, "view")
+	if !out.SeeQty {
+		for i := range out.Items {
+			out.Items[i].Level = nil
+		}
+		for k := range out.Counts {
+			out.Counts[k] = 0
+		}
 	}
 	items, err := loadItems(ctx, a.DB, branchID, false)
 	if err != nil {

@@ -23,7 +23,7 @@ func TestStockTemplatesOverHTTP(t *testing.T) {
 			kid = m["id"]
 		}
 	}
-	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": true})
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": allStockActs})
 	kitchen := login(t, f.kitchen)
 
 	market := uniq("t-菜市场")

@@ -102,8 +102,8 @@ step(`${DAILY} reminds on order days: ⏰ on the list`)
 
 // ---- the closing checklist: three items made from templates ----
 const cookId = (await api(owner, 'GET', `${base}/staff`)).body.staff.find(x => x.username === 'kitchen1').id
-const wasDaily = (await api(owner, 'GET', `${base}/staff`)).body.staff.find(x => x.username === 'kitchen1').stock_daily
-must(await api(owner, 'PATCH', `${base}/staff/${cookId}`, { stock_daily: true }), 'the cook does daily stock work')
+const wasDaily = (await api(owner, 'GET', `${base}/staff`)).body.staff.find(x => x.username === 'kitchen1').stock_acts
+must(await api(owner, 'PATCH', `${base}/staff/${cookId}`, { stock_acts: ['view', 'receive', 'waste', 'count', 'make'] }), 'the cook does daily stock work')
 const ckList = must(await api(owner, 'POST', `${base}/checklists`, { name: CK, icon: '📦', status: 'on', split: 'shared', days_kind: 'daily',
   start_anchor: 'fixed', start_at: '00:00', due_min: 1439, close_min: 0, grace_min: 10, branches: [1], targets: [{ kind: 'user', user_id: cookId }],
   items: [{ name: '吧台报损', method: 'template', tpl_kind: 'waste', tpl_name: BAR },
@@ -209,7 +209,7 @@ await owner.locator(`${tid('order-sheet')}[data-no="${draft.no}"]`).waitFor()
 step(`the push's link opens ${draft.no}`)
 
 // ---- leave things as they were (the templates out of the next runs' first four) ----
-await api(owner, 'PATCH', `${base}/staff/${cookId}`, { stock_daily: !!wasDaily })
+await api(owner, 'PATCH', `${base}/staff/${cookId}`, { stock_acts: wasDaily ?? [] })
 for (const x of (await api(owner, 'GET', `${base}/stock/templates`)).body.templates.filter(x => x.name.endsWith(tag))) {
   await api(owner, 'DELETE', `${base}/stock/templates/${x.id}`)
 }

@@ -78,7 +78,7 @@ must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hin
 const staff = {}
 for (const [user, name] of [[MING, '阿明'], [HONG, '小红']]) {
   const id = must(await api(owner, 'POST', `${base}/staff`, { username: user, password: 'demo1234', display_name: name, role: 'staff' }), name).id
-  must(await api(owner, 'PATCH', `${base}/staff/${id}`, { stock_daily: true }), `${name} does daily stock work`)
+  must(await api(owner, 'PATCH', `${base}/staff/${id}`, { stock_acts: ['view', 'receive', 'waste', 'count', 'make'] }), `${name} does daily stock work`)
   staff[name] = id
 }
 const place = {}

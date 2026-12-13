@@ -81,7 +81,7 @@ await owner.waitForURL(u => !u.pathname.startsWith('/login'))
 await owner.evaluate(() => { localStorage.setItem('kc.grid', 'cards'); for (const k of Object.keys(localStorage)) if (k.startsWith('kc.draft.')) localStorage.removeItem(k) })
 must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hint: 5 }), 'stock on')
 const ming = must(await api(owner, 'POST', `${base}/staff`, { username: MING, password: 'demo1234', display_name: '阿明', role: 'staff' }), '阿明')
-must(await api(owner, 'PATCH', `${base}/staff/${ming.id ?? ming.user_id}`, { stock_daily: true }), '阿明 does daily stock work')
+must(await api(owner, 'PATCH', `${base}/staff/${ming.id ?? ming.user_id}`, { stock_acts: ['view', 'receive', 'waste', 'count', 'make'] }), '阿明 does daily stock work')
 
 const milk = must(await api(owner, 'POST', `${base}/stock/items`, { class: 'raw', name: MILK, unit: 'ml', units: [{ name: '盒', factor: 1000 * M }] }), 'the milk')
 const box = milk.units[0].id

@@ -277,6 +277,9 @@ extend({
   'kc.b.p.w_hint.owner': ['不进钱箱，只记下来', 'Not the drawer; only noted'],
   'kc.b.p.ref': ['参考号', 'Reference'],
   'kc.b.p.note': ['备注', 'Note'],
+  // docs/INVENTORY_FORM_DESIGN.md §3 (8), §12: what is photographed when paying is the payment
+  'kc.b.p.shot': ['付款截图', 'Payment screenshot'],
+  'kc.b.p.shot_back': ['退款截图', 'Refund screenshot'],
   'kc.b.p.bills': ['付的是哪几张入库单', 'The receipts paid'],
   'kc.b.p.bills_hint': ['勾上的合计带进金额，可以改成部分付', 'The ticked add up to the amount; change it to pay part'],
   'kc.b.p.discount_hint': ['供应商同意抹掉的零头、补偿：冲减欠款，进货成本跟着少', 'What the supplier agrees to take off: owed less, and the cost of buying'],

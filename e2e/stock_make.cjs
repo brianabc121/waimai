@@ -114,12 +114,9 @@ step(`${no} undone: everything back where it was`)
 // ---- the cook makes a batch on the workbench, no cost shown ----
 await owner.goto(BASE + '/merchant/staff')
 await owner.click('[data-staff=kitchen1] button.op')
-const daily = owner.locator(tid('staff-stock-daily'))
-if (!(await daily.getAttribute('class')).includes('on')) {
-  await daily.click()
-  await owner.click(tid('staff-save'))
-  await owner.waitForSelector(tid('staff-notice'))
-}
+await owner.click(tid('staff-stock-all'))
+await owner.click(tid('staff-save'))
+await owner.waitForSelector(tid('staff-notice'))
 const cook = await open({ width: 390, height: 844 })
 await login(cook, 'kitchen1', '?next=/work')
 await cook.waitForURL('**/work**')

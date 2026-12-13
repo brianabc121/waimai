@@ -10,6 +10,11 @@ import (
 
 // Inventory over HTTP (docs/INVENTORY_DESIGN.md §17, §21.2): who may see and
 // change what; goods in once for one key; a manager sees no costs by default.
+
+// allStockActs ticks everything a workbench person may do with the stock
+// (docs/INVENTORY_FORM_DESIGN.md §12, Q15).
+var allStockActs = []string{"view", "receive", "waste", "count", "make", "return"}
+
 func TestStockOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	owner := login(t, f.owner)
@@ -189,24 +194,26 @@ func TestStockWorkbenchOverHTTP(t *testing.T) {
 			deskID = m["id"]
 		}
 	}
-	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": true})
-	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, deskID), map[string]any{"stock_daily": true})
+	owner.want(422, "VALIDATION", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": []string{"waste", "pay"}})
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": allStockActs})
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, deskID), map[string]any{"stock_acts": allStockActs})
 	var ticked, deskTicked any
 	for _, x := range owner.want(200, "", "GET", base+"/staff", nil)["staff"].([]any) {
 		m := x.(map[string]any)
 		if m["id"] == kid {
-			ticked = m["stock_daily"]
+			ticked = fmt.Sprint(m["stock_acts"])
 		} else if m["id"] == deskID {
-			deskTicked = m["stock_daily"]
+			deskTicked = fmt.Sprint(m["stock_acts"])
 		}
 	}
-	if ticked != true || deskTicked != false {
+	// the order taker's role is the back office's: what it may do comes from there
+	if ticked != "[view receive waste count make return]" || deskTicked != "[]" {
 		t.Fatalf("ticked: the kitchen %v, the order taker %v", ticked, deskTicked)
 	}
 	kitchen = login(t, f.kitchen)
 	me := kitchen.want(200, "", "GET", "/auth/me", nil)
 	for _, r := range me["roles"].([]any) {
-		if m := r.(map[string]any); m["branch_id"] == float64(f.branchID) && m["stock_daily"] != true {
+		if m := r.(map[string]any); m["branch_id"] == float64(f.branchID) && (m["stock_daily"] != true || len(m["stock_acts"].([]any)) != 6) {
 			t.Fatalf("the workbench person's role: %v", m)
 		}
 	}
@@ -248,7 +255,26 @@ func TestStockWorkbenchOverHTTP(t *testing.T) {
 	if v := ow.want(200, "", "GET", work+"/stock", nil); v["can_cost"] != false || v["amount"] != nil {
 		t.Fatalf("the owner's workbench shows costs: %v", v)
 	}
-	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": false})
+	// only 报损 (Q15): no quantities, no counting, no taking goods in
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": []string{"waste"}})
+	kitchen = login(t, f.kitchen)
+	v := kitchen.want(200, "", "GET", work+"/stock", nil)
+	if v["see_qty"] != false || len(v["items"].([]any)) == 0 || v["items"].([]any)[0].(map[string]any)["level"] != nil {
+		t.Fatalf("报损 only sees how much is left: %v", v)
+	}
+	kitchen.want(200, "", "GET", work+"/stock/waste-quick", nil)
+	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/count-sheets", nil)
+	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/receipts", nil)
+	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/makes", nil)
+	// 查库存 and 盘点
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": []string{"count", "view"}})
+	kitchen = login(t, f.kitchen)
+	if v := kitchen.want(200, "", "GET", work+"/stock", nil); v["see_qty"] != true || v["items"].([]any)[0].(map[string]any)["level"] == nil {
+		t.Fatalf("查库存 sees how much is left: %v", v)
+	}
+	kitchen.want(200, "", "GET", work+"/stock/count-sheets", nil)
+	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/waste-quick", nil)
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": []string{}})
 	kitchen = login(t, f.kitchen)
 	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock", nil)
 }
@@ -275,7 +301,7 @@ func TestStockCountOverHTTP(t *testing.T) {
 			kid = m["id"]
 		}
 	}
-	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_daily": true})
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": allStockActs})
 	kitchen := login(t, f.kitchen)
 
 	desk.want(403, "FORBIDDEN", "GET", base+"/stock/counts", nil)

@@ -1086,12 +1086,39 @@ func canCost(u *User, branchID int64) bool {
 	return u == nil || u.Entry != EntryWork && u.Can(branchID, PermInventoryCost)
 }
 
-// StockDaily reports whether the person may do the store's 库存日常 on the
-// workbench: take goods in and look at the quantities (§15).
+// StockDaily reports whether the person may do anything of the store's
+// 库存日常 on the workbench (§15): the workbench's 库存 shows.
 func (u *User) StockDaily(branchID int64) bool {
 	for _, r := range u.Roles {
 		if r.BranchID == branchID {
 			return r.StockDaily
+		}
+	}
+	return false
+}
+
+// StockActs are the things a workbench person may be let do with the stock
+// (docs/INVENTORY_FORM_DESIGN.md §12, Q15), each a tick on the staff page;
+// paying a supplier from the drawer is the limit beside 收货.
+var StockActs = []string{"view", "receive", "waste", "count", "make", "return"}
+
+// ckStockActs keeps the acts known, in their order.
+func ckStockActs(in []string) []string {
+	out := []string{}
+	for _, a := range StockActs {
+		if slices.Contains(in, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// StockCan reports whether the person may do act with the store's stock on
+// the workbench (Q15).
+func (u *User) StockCan(branchID int64, act string) bool {
+	for _, r := range u.Roles {
+		if r.BranchID == branchID {
+			return slices.Contains(r.StockActs, act)
 		}
 	}
 	return false

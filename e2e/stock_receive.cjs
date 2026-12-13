@@ -95,8 +95,7 @@ step(`${SUGAR} bought by the bag (₱100 from ${HF} last time), ${STRAW} by the 
 // ---- the owner lets the cook pay from the drawer ----
 await owner.goto(BASE + '/merchant/staff')
 await owner.click('[data-staff=kitchen1] button.op')
-const daily = owner.locator(tid('staff-stock-daily'))
-if (!(await daily.getAttribute('class')).includes('on')) await daily.click()
+await owner.click(tid('staff-stock-all'))
 const pays = owner.locator(tid('staff-stock-pay'))
 if (!(await pays.getAttribute('class')).includes('on')) await pays.click()
 await owner.locator(tid('staff-stock-pay-limit')).fill('2000')

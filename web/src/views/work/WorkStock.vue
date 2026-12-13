@@ -22,6 +22,7 @@ import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import type { StockBatch } from '../../stock'
 import TransferReceive from '../stock/TransferReceive.vue'
 import type { TransferDoc } from '../../stockTransfer'
+import { stockCan, type StockAct } from '../../stockActs'
 
 // from a checklist item (§27.7): "count:<sheet id>" counts that sheet,
 // "count" shows the sheets, "receive" takes goods in; "tpl:<kind>:<template
@@ -39,6 +40,8 @@ const notice = ref('')
 const receiving = ref(false)
 const q = ref('')
 const SHOW = 30
+// what this person is ticked to do with the stock (docs/INVENTORY_FORM_DESIGN.md §12, Q15)
+const may = (a: StockAct) => stockCan(currentRole(), a)
 
 const sheets = ref<CountSheet[]>([])
 const running = ref(0)
@@ -54,10 +57,15 @@ const coming = ref<TransferDoc[]>([])
 const taking = ref<TransferDoc | null>(null)
 async function load() {
   try {
-    const [o, r, s, w, po, mk, tf] = await Promise.all([get<StockOverview>(`${base}/stock`), get<{ docs: StockDoc[] }>(`${base}/stock/receipts`),
-      get<{ sheets: CountSheet[] }>(`${base}/stock/count-sheets`), get<{ wastes: Waste[] }>(`${base}/stock/wastes`),
-      get<{ docs: StockDoc[] }>(`${base}/stock/orders`), get<MakeList>(`${base}/stock/makes`),
-      get<{ docs: TransferDoc[] }>(`${base}/stock/transfers`)])
+    // only what the person may do (Q15)
+    const none = <T,>(v: T) => Promise.resolve(v)
+    const [o, r, s, w, po, mk, tf] = await Promise.all([get<StockOverview>(`${base}/stock`),
+      may('receive') ? get<{ docs: StockDoc[] }>(`${base}/stock/receipts`) : none({ docs: [] as StockDoc[] }),
+      may('count') ? get<{ sheets: CountSheet[] }>(`${base}/stock/count-sheets`) : none({ sheets: [] as CountSheet[] }),
+      may('waste') ? get<{ wastes: Waste[] }>(`${base}/stock/wastes`) : none({ wastes: [] as Waste[] }),
+      may('receive') ? get<{ docs: StockDoc[] }>(`${base}/stock/orders`) : none({ docs: [] as StockDoc[] }),
+      may('make') ? get<MakeList>(`${base}/stock/makes`) : none(null),
+      may('receive') ? get<{ docs: TransferDoc[] }>(`${base}/stock/transfers`) : none({ docs: [] as TransferDoc[] })])
     ov.value = o; docs.value = r.docs.slice(0, 5); sheets.value = s.sheets; wastes.value = w.wastes.slice(0, 5); orders.value = po.docs
     makes.value = mk; coming.value = tf.docs; error.value = ''
   } catch (e) { error.value = stockError(e) }
@@ -138,10 +146,10 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
       <b>📦 {{ t('kc.wk.title') }}</b>
       <span v-if="ov" class="row btns">
         <button v-if="makes?.semis.length" class="btn small" data-testid="work-stock-make" @click="making = true; notice = ''">{{ t('kc.wk.make') }}</button>
-        <button class="btn small" data-testid="work-stock-waste" @click="wasting = true; asked = null; notice = ''">{{ t('kc.wk.waste') }}</button>
-        <button class="btn small primary" data-testid="work-stock-receive" @click="receiving = true; asked = null; notice = ''">＋ {{ t('kc.wk.receive') }}</button></span>
+        <button v-if="may('waste')" class="btn small" data-testid="work-stock-waste" @click="wasting = true; asked = null; notice = ''">{{ t('kc.wk.waste') }}</button>
+        <button v-if="may('receive')" class="btn small primary" data-testid="work-stock-receive" @click="receiving = true; asked = null; notice = ''">＋ {{ t('kc.wk.receive') }}</button></span>
     </div>
-    <div class="small muted">{{ t('kc.wk.hint') }}</div>
+    <div v-if="may('view') && may('receive')" class="small muted">{{ t('kc.wk.hint') }}</div>
     <div v-if="error" class="banner bad small">{{ error }}</div>
     <div v-if="notice" class="banner ok small" data-testid="work-stock-notice">{{ notice }}</div>
     <template v-if="ov">
@@ -161,21 +169,21 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
           <button class="btn small primary" data-act="receive" @click="taking = d; notice = ''">{{ t('kc.tf.receive') }}</button>
         </div>
       </template>
-      <template v-if="ov.expiring?.length">
+      <template v-if="may('waste') && ov.expiring?.length">
         <b class="small recent">{{ t('kc.ex.title') }}</b>
         <div v-for="b in ov.expiring" :key="b.id" class="row between line" :data-stock="b.name" :data-batch="b.id" data-testid="work-expiring">
           <span>{{ b.name }} {{ qtyText(b.left, b.unit) }} <span class="pill" :class="b.days < 0 ? 'out' : 'low'">{{ daysText(b) }}</span></span>
           <button class="btn small" :class="{ primary: b.days < 0 }" data-act="write-off" @click="writeOffBatch(b)">{{ t('kc.ex.write_off') }}</button>
         </div>
       </template>
-      <b class="small recent">{{ t('kc.wk.count') }}</b>
+      <b v-if="may('count')" class="small recent">{{ t('kc.wk.count') }}</b>
       <div v-for="s in sheets" :key="s.id" class="row between line" :data-sheet="s.name">
         <span>{{ s.name }} <span class="muted small">{{ t('kc.ct.items_n', { n: s.items }) }}</span></span>
         <span v-if="s.open?.status === 'submitted'" class="muted small">{{ t('kc.ct.status.submitted') }}</span>
         <button v-else class="btn small" :class="{ primary: !s.open }" data-act="count" @click="startCount(s)">
           {{ s.open ? t('kc.ct.continue') : t('kc.ct.start') }}</button>
       </div>
-      <div v-if="!sheets.length" class="muted small">{{ t('kc.wk.count_none') }}</div>
+      <div v-if="may('count') && !sheets.length" class="muted small">{{ t('kc.wk.count_none') }}</div>
       <template v-if="wastes.length">
         <b class="small recent">{{ t('kc.wk.waste_mine') }}</b>
         <div v-for="w in wastes" :key="w.id" class="line small" :data-doc="w.no" :data-status="w.status">
@@ -195,13 +203,15 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
           <span class="muted">{{ d.status === 'voided' ? t('kc.mk.st.voided') : t('kc.mk.col.yield') + ' ' + yieldText(d.yield_bp) }}</span>
         </div>
       </template>
-      <input v-model="q" class="look" type="search" :placeholder="t('kc.wk.search')" data-testid="work-stock-search" />
-      <div v-for="x in shown" :key="x.id" class="row between line" :data-stock="x.name" :data-status="x.level?.status">
-        <span>{{ x.name }}</span>
-        <span class="pill" :class="x.level?.status ?? 'out'" data-testid="work-stock-qty">{{ bookText(x, x.level?.qty ?? 0) }}</span>
-      </div>
-      <div v-if="!found.length" class="muted small">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</div>
-      <div v-else-if="found.length > SHOW" class="muted small">{{ t('kc.wk.more', { n: found.length - SHOW }) }}</div>
+      <template v-if="ov.see_qty !== false">
+        <input v-model="q" class="look" type="search" :placeholder="t('kc.wk.search')" data-testid="work-stock-search" />
+        <div v-for="x in shown" :key="x.id" class="row between line" :data-stock="x.name" :data-status="x.level?.status">
+          <span>{{ x.name }}</span>
+          <span class="pill" :class="x.level?.status ?? 'out'" data-testid="work-stock-qty">{{ bookText(x, x.level?.qty ?? 0) }}</span>
+        </div>
+        <div v-if="!found.length" class="muted small">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</div>
+        <div v-else-if="found.length > SHOW" class="muted small">{{ t('kc.wk.more', { n: found.length - SHOW }) }}</div>
+      </template>
       <template v-if="docs.length">
         <b class="small recent">{{ t('kc.wk.recent') }}</b>
         <div v-for="d in docs" :key="d.id" class="row between small" :data-doc="d.no">

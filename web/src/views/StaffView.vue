@@ -19,6 +19,7 @@ import './request/moneyStrings'
 import '../requests'
 import '../stock'
 import '../stockReceive'
+import { STAFF_ACTS } from '../stockActs'
 import { hqError } from '../hq'
 
 const bid = session.branchId!
@@ -98,7 +99,7 @@ const fileOf = ref<number | null>(null)
 
 // ---- drawer ----
 const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], customs: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
-  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[], hired: '', stock: false, pays: false, payLimit: '' })
+  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[], hired: '', acts: [] as string[], pays: false, payLimit: '' })
 const postOf = (m: StaffMember | null, kind: Post['kind']) => m?.posts.find(p => p.kind === kind)
 function edit(m: StaffMember | null) {
   Object.assign(f, { open: true, id: m?.id ?? 0, username: m?.username ?? '', display_name: m?.display_name ?? '', phone: m?.phone ?? '', password: '',
@@ -108,7 +109,7 @@ function edit(m: StaffMember | null) {
     wh: postOf(m, 'warehouse')?.warehouse_id ?? 0, pt: postOf(m, 'pickup_point')?.point_id ?? 0,
     partner: !!(postOf(m, 'warehouse')?.partner || postOf(m, 'pickup_point')?.partner),
     active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [], hired: m?.hired_on ?? '',
-    stock: !!m?.stock_daily, pays: !!m?.stock_pay_limit, payLimit: m?.stock_pay_limit ? String(m.stock_pay_limit / 100) : '2000' })
+    acts: [...(m?.stock_acts ?? [])], pays: !!m?.stock_pay_limit, payLimit: m?.stock_pay_limit ? String(m.stock_pay_limit / 100) : '2000' })
   notice.value = ''
   void loadPerms()
 }
@@ -159,6 +160,10 @@ async function act(fn: () => Promise<unknown>, done = t('st.saved')) {
   try { await fn(); await load(); f.open = false; notice.value = done } catch (e) { f.error = errText(e) }
   f.busy = false
 }
+// a tick of the stock (Q15), kept in their order
+function toggleAct(a: string) {
+  f.acts = f.acts.includes(a) ? f.acts.filter(x => x !== a) : STAFF_ACTS.filter(x => x === a || f.acts.includes(x))
+}
 function save() {
   const posts = [...f.stations.map(id => ({ kind: 'station', station_id: id })), ...(f.packing ? [{ kind: 'packing' }] : []), ...(f.rider ? [{ kind: 'rider' }] : []),
     ...f.customs.map(id => ({ kind: 'custom', custom_post_id: id })),
@@ -168,14 +173,14 @@ function save() {
   if (!self.value) body.role = f.role
   return act(async () => {
     let id = f.id
-    // 能收货、盘点、报损 is for workbench people (docs/INVENTORY_DESIGN.md §15)
-    const stock = f.role === 'staff' && f.stock
-    // paying cash suppliers from the drawer: the owner hands it out (docs/INVENTORY_FORM_DESIGN.md §6)
-    const pays = isOwner() && stock ? { stock_pay_limit: f.pays ? toMinor(f.payLimit) : 0 } : {}
-    if (id) await patch(`/merchant/branches/${bid}/staff/${id}`, { ...body, hired_on: f.hired, stock_daily: stock, ...pays })
+    // what a workbench person may do with the stock (docs/INVENTORY_FORM_DESIGN.md §12, Q15)
+    const acts = f.role === 'staff' ? f.acts : []
+    // paying cash suppliers from the drawer goes with 收货; the owner hands it out (docs/INVENTORY_FORM_DESIGN.md §6)
+    const pays = isOwner() && acts.includes('receive') ? { stock_pay_limit: f.pays ? toMinor(f.payLimit) : 0 } : {}
+    if (id) await patch(`/merchant/branches/${bid}/staff/${id}`, { ...body, hired_on: f.hired, stock_acts: acts, ...pays })
     else {
       id = (await post<{ id: number }>(`/merchant/branches/${bid}/staff`, { ...body, role: f.role, password: f.password })).id
-      if (f.hired || stock) await patch(`/merchant/branches/${bid}/staff/${id}`, { hired_on: f.hired, stock_daily: stock, ...pays })
+      if (f.hired || acts.length) await patch(`/merchant/branches/${bid}/staff/${id}`, { hired_on: f.hired, stock_acts: acts, ...pays })
     }
     // the brands are only sent when the form showed them: a form without them must not lift a limit
     if (!showBrands.value) return
@@ -337,10 +342,13 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
         </div>
 
         <div v-if="f.role === 'staff'" class="grp" data-testid="staff-stock">
-          <div class="gh"><b>{{ t('kc.wk.title') }}</b> <span class="muted small">{{ t('kc.staff.daily_hint') }}</span></div>
-          <div class="opts"><button type="button" class="opt" :class="{ on: f.stock }" data-testid="staff-stock-daily" @click="f.stock = !f.stock"><i></i>{{ t('kc.staff.daily') }}</button>
-            <button v-if="f.stock && isOwner()" type="button" class="opt" :class="{ on: f.pays }" data-testid="staff-stock-pay" @click="f.pays = !f.pays"><i></i>{{ t('kc.rv.pay_tick') }}</button></div>
-          <label v-if="f.stock && f.pays && isOwner()" class="field paylim"><span class="small">{{ t('kc.rv.pay_limit') }}</span>
+          <div class="gh"><b>{{ t('kc.sa.title') }}</b> <span class="muted small">{{ t('kc.sa.hint') }}</span>
+            <button type="button" class="btn small link" data-testid="staff-stock-all" @click="f.acts = [...STAFF_ACTS]">{{ t('kc.sa.all') }}</button></div>
+          <div class="opts"><button v-for="a in STAFF_ACTS" :key="a" type="button" class="opt" :class="{ on: f.acts.includes(a) }" data-testid="staff-stock-act"
+              :data-act="a" @click="toggleAct(a)"><i></i>{{ t('kc.sa.' + a) }}</button>
+            <button v-if="f.acts.includes('receive') && isOwner()" type="button" class="opt" :class="{ on: f.pays }" data-testid="staff-stock-pay" @click="f.pays = !f.pays"><i></i>{{ t('kc.rv.pay_tick') }}</button></div>
+          <small v-if="isOwner() && f.acts.length && !f.acts.includes('receive')" class="muted">{{ t('kc.sa.pay_needs') }}</small>
+          <label v-if="f.acts.includes('receive') && f.pays && isOwner()" class="field paylim"><span class="small">{{ t('kc.rv.pay_limit') }}</span>
             <input v-model="f.payLimit" type="number" min="1" step="1" data-testid="staff-stock-pay-limit" />
             <small class="muted">{{ t('kc.rv.pay_tick_hint') }}</small></label>
         </div>

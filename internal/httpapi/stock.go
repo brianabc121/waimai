@@ -108,32 +108,32 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 
 	// the workbench's 库存 (§15): quantities only, goods in, counts
 	w := "/work/branches/:bid"
-	auth.GET(w+"/stock", s.workStock(s.stockOverview))
-	auth.GET(w+"/stock/barcodes/:code", s.workStock(s.stockBarcode))
-	auth.GET(w+"/stock/items/:id/batches", s.workStock(s.stockBatches))
-	auth.GET(w+"/stock/receipts", s.workStock(s.stockReceipts))
-	auth.POST(w+"/stock/receipts", s.workStock(s.postReceipt))
-	auth.GET(w+"/stock/last-prices", s.workStock(s.lastPrices))
-	auth.GET(w+"/stock/count-sheets", s.workStock(s.countSheets(true)))
-	auth.POST(w+"/stock/counts", s.workStock(s.startCount))
-	auth.GET(w+"/stock/counts/:id", s.workStock(s.stockCount))
-	auth.PUT(w+"/stock/counts/:id/lines/:item", s.workStock(s.countLine))
-	auth.POST(w+"/stock/counts/:id/claim", s.workStock(s.claimCountPlace))
-	auth.PUT(w+"/stock/counts/:id/order", s.workStock(s.orderCount))
-	auth.POST(w+"/stock/counts/:id/submit", s.workStock(s.countAct("submit")))
-	auth.POST(w+"/stock/counts/:id/void", s.workStock(s.countAct("void")))
-	auth.GET(w+"/stock/waste-reasons", s.workStock(s.wasteReasons))
-	auth.GET(w+"/stock/waste-products", s.workStock(s.wasteProducts))
-	auth.POST(w+"/stock/waste-photos", s.workStock(s.addStockPhoto("rider")))
-	auth.GET(w+"/stock/waste-photos/:id", s.workStock(s.stockPhoto))
-	auth.GET(w+"/stock/wastes", s.workStock(s.stockWastes(true)))
-	auth.POST(w+"/stock/wastes/preview", s.workStock(s.previewWaste))
-	auth.POST(w+"/stock/wastes", s.workStock(s.createWaste))
-	auth.POST(w+"/stock/wastes/:id/drop", s.workStock(s.wasteAct("drop")))
-	auth.POST(w+"/stock/wastes/:id/undo", s.workStock(s.wasteAct("undo")))
-	auth.GET(w+"/stock/waste-quick", s.workStock(s.wasteQuick))
-	auth.GET(w+"/stock/makes", s.workStock(s.stockMakes(true)))
-	auth.POST(w+"/stock/makes", s.workStock(s.makeBatch))
+	auth.GET(w+"/stock", s.workStock("", s.stockOverview))
+	auth.GET(w+"/stock/barcodes/:code", s.workStock("", s.stockBarcode))
+	auth.GET(w+"/stock/items/:id/batches", s.workStock("", s.stockBatches))
+	auth.GET(w+"/stock/receipts", s.workStock("receive", s.stockReceipts))
+	auth.POST(w+"/stock/receipts", s.workStock("receive", s.postReceipt))
+	auth.GET(w+"/stock/last-prices", s.workStock("receive", s.lastPrices))
+	auth.GET(w+"/stock/count-sheets", s.workStock("count", s.countSheets(true)))
+	auth.POST(w+"/stock/counts", s.workStock("count", s.startCount))
+	auth.GET(w+"/stock/counts/:id", s.workStock("count", s.stockCount))
+	auth.PUT(w+"/stock/counts/:id/lines/:item", s.workStock("count", s.countLine))
+	auth.POST(w+"/stock/counts/:id/claim", s.workStock("count", s.claimCountPlace))
+	auth.PUT(w+"/stock/counts/:id/order", s.workStock("count", s.orderCount))
+	auth.POST(w+"/stock/counts/:id/submit", s.workStock("count", s.countAct("submit")))
+	auth.POST(w+"/stock/counts/:id/void", s.workStock("count", s.countAct("void")))
+	auth.GET(w+"/stock/waste-reasons", s.workStock("waste", s.wasteReasons))
+	auth.GET(w+"/stock/waste-products", s.workStock("waste", s.wasteProducts))
+	auth.POST(w+"/stock/waste-photos", s.workStock("waste", s.addStockPhoto("rider")))
+	auth.GET(w+"/stock/waste-photos/:id", s.workStock("waste", s.stockPhoto))
+	auth.GET(w+"/stock/wastes", s.workStock("waste", s.stockWastes(true)))
+	auth.POST(w+"/stock/wastes/preview", s.workStock("waste", s.previewWaste))
+	auth.POST(w+"/stock/wastes", s.workStock("waste", s.createWaste))
+	auth.POST(w+"/stock/wastes/:id/drop", s.workStock("waste", s.wasteAct("drop")))
+	auth.POST(w+"/stock/wastes/:id/undo", s.workStock("waste", s.wasteAct("undo")))
+	auth.GET(w+"/stock/waste-quick", s.workStock("waste", s.wasteQuick))
+	auth.GET(w+"/stock/makes", s.workStock("make", s.stockMakes(true)))
+	auth.POST(w+"/stock/makes", s.workStock("make", s.makeBatch))
 	s.purchaseRoutes(auth, b, w)
 	s.transferRoutes(auth, b, w)
 	s.stockTemplateRoutes(auth, b, w)
@@ -559,7 +559,9 @@ func (s *Server) recountCount(c *gin.Context, bid int64) {
 // workStock lets in whoever may do the store's 库存日常 on the workbench: a
 // role with inventory.daily, or a workbench person the owner ticked. No costs
 // show there (app.canCost).
-func (s *Server) workStock(h func(*gin.Context, int64)) gin.HandlerFunc {
+// act: what the person must be let do with the stock there (Q15: receive,
+// waste, count, make, return); "" anything.
+func (s *Server) workStock(act string, h func(*gin.Context, int64)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		bid, ok := idParam(c, "bid")
 		if !ok {
@@ -570,7 +572,7 @@ func (s *Server) workStock(h func(*gin.Context, int64)) gin.HandlerFunc {
 			fail(c, app.ErrNotFound)
 			return
 		}
-		if !u.StockDaily(bid) {
+		if !u.StockDaily(bid) || act != "" && !u.StockCan(bid, act) {
 			fail(c, errForbidden)
 			return
 		}

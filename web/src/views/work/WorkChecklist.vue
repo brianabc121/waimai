@@ -14,6 +14,7 @@ import { locale, t } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { useLive } from '../../live'
 import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, stockItem, tickItem, withUnit, type CkBoard, type CkHow, type CkMark, type CkRun, type WorkDay } from '../../checklist'
+import { stockCan } from '../../stockActs'
 import { here } from './duty'
 import { watermark } from './proofPhoto'
 import { ckQueue, ownCkQueue, queueMark, queuedIn, sendCkQueue } from './ckOffline'
@@ -136,7 +137,9 @@ const tplHere = (m: CkMark) => m.method !== 'template' || props.desk || m.stock?
 // a count or goods-in item (docs/INVENTORY_DESIGN.md §27.7) opens 库存: on
 // the workbench under 我的 (for whoever does the store's 库存日常), on the
 // desk the back office's page; handing the count in ticks it
-const stockDaily = computed(() => props.desk ? can('inventory.daily') : !!currentRole()?.stock_daily)
+// (the workbench person ticked for that: counting, taking goods in, writing off; Q15)
+const stockOk = (m: CkMark) => props.desk ? can('inventory.daily')
+  : stockCan(currentRole(), m.method === 'count' ? 'count' : m.method === 'template' && m.stock?.tpl_kind === 'waste' ? 'waste' : 'receive')
 function goStock(m: CkMark) {
   const count = m.method === 'count'
   if (m.method === 'template') return goTemplate(m)
@@ -560,8 +563,8 @@ async function dropPhoto(id: number) {
             </template>
             <template v-else-if="stockItem(sheet)">
               <div class="ckscan small" data-testid="ck-stock-hint">{{ stockSub(sheet) }}</div>
-              <div v-if="!stockDaily" class="banner warn small">{{ t('dk.w.no_daily') }}</div>
-              <button v-if="tplHere(sheet)" class="btn primary block big" :disabled="busy || !stockDaily" data-testid="ck-go-stock" @click="goStock(sheet)">{{ actLabel(sheet) }}</button>
+              <div v-if="!stockOk(sheet)" class="banner warn small">{{ t('dk.w.no_daily') }}</div>
+              <button v-if="tplHere(sheet)" class="btn primary block big" :disabled="busy || !stockOk(sheet)" data-testid="ck-go-stock" @click="goStock(sheet)">{{ actLabel(sheet) }}</button>
               <div v-else class="small muted" data-testid="ck-tpl-desk">{{ t('dk.w.tpl_desk_only') }}</div>
               <button class="btn block" :disabled="busy" data-testid="ck-stock-done" @click="done(sheet)">{{ t('dk.w.stock_done') }}</button>
               <button v-if="sheet.method === 'template'" class="btn block" :disabled="busy" data-testid="ck-stock-none" @click="done(sheet, '', { none: true })">{{ t('dk.w.none_today') }}</button>

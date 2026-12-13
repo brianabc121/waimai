@@ -132,7 +132,7 @@ extend({
   'dk.w.go_count': ['去盘点', 'Count'],
   'dk.w.go_receive': ['去收货', 'Take in'],
   'dk.w.stock_done': ['已经交了，打勾', 'Done already: tick it'],
-  'dk.w.no_daily': ['你还没有“库存日常”权限，请店长在员工页勾上', 'You do not have daily stock work yet: ask the manager to tick it on the staff page'],
+  'dk.w.no_daily': ['你还没有这一项的库存权限，请店长在员工页勾上', 'You are not ticked for this stock work yet: ask the manager to tick it on the staff page'],
   // a document from a stock template (docs/INVENTORY_FORM_DESIGN.md §13.6)
   'dk.m.template': ['按模板做单', 'From a template'],
   'dk.stock.tpl_kind': ['哪种单', 'Kind'],

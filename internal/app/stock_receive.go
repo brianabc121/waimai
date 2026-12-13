@@ -229,7 +229,7 @@ func stockPayLimit(u *User, branchID int64) *int64 {
 		return nil
 	}
 	for _, r := range u.Roles {
-		if r.BranchID == branchID && r.Role == "staff" && r.StockDaily {
+		if r.BranchID == branchID && r.Role == "staff" && slices.Contains(r.StockActs, "receive") {
 			return r.StockPayLimit
 		}
 	}
