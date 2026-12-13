@@ -15,7 +15,7 @@ import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
 import { writeOff, type WastePrefill } from '../../stockExpiry'
 import { sendFile } from '../../directUpload'
-import { MILLI, qtyNum, qtyText, reasonName, stockError, toMilli, wasteWhat, type StockBatch, type StockItem, type StockOverview, type Waste, type WastePreview, type WasteProduct, type WasteReason } from '../../stock'
+import { haveOf, MILLI, qtyNum, qtyText, reasonName, stockError, toMilli, wasteWhat, type StockBatch, type StockItem, type StockOverview, type Waste, type WastePreview, type WasteProduct, type WasteReason } from '../../stock'
 import { CELLS, leftText, type QuickAmount, type QuickCell, type WasteQuick } from '../../stockWaste'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import { useGridTools } from '../../stockGridTools'
@@ -329,7 +329,7 @@ const cols = computed<GridCol[]>(() => {
     { key: 'unit', label: t('kc.gd.col.unit'), kind: 'select', width: '80px', test: 'grid-unit', ro: l => !l.stock_item_id,
       options: l => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))],
       get: l => l.unit_id, text: l => unitName(l), set: (l, v) => { l.unit_id = Number(v) || 0 } },
-    { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(itemOf(l.stock_item_id)?.level?.qty, l) },
+    { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(haveOf(itemOf(l.stock_item_id)?.level), l) },
     { key: 'qty', label: t('kc.gd.col.waste'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-qty',
       get: l => l.qty, set: (l, v) => { l.qty = str(v) }, mark: l => l.stock_item_id && !(toMilli(l.qty) > 0) ? 'warn' : '' },
   ]
@@ -356,7 +356,7 @@ const watchList = computed<Watch[]>(() => {
       const it = itemOf(l.stock_item_id)
       const name = it?.name ?? ''
       if (!(toMilli(l.qty) > 0)) { if (!l.tpl) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) }) }
-      else if (it?.level && toMilli(l.qty) * factorOf(l) / MILLI > it.level.qty) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.more', { row: i + 1, name }) })
+      else if (it?.level && toMilli(l.qty) * factorOf(l) / MILLI > haveOf(it.level)) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.more', { row: i + 1, name }) })
       const k = `${l.stock_item_id}:${l.unit_id}:${l.batch_id ?? 0}`
       if (seen.has(k)) out.push({ i, col: 'item', kind: 'warn', text: t('kc.gd.w.twice', { row: i + 1, name }) })
       seen.add(k)
@@ -369,7 +369,7 @@ const watchList = computed<Watch[]>(() => {
   return out
 })
 function goto(i: number, c: string) { if (i >= 0) sheetRef.value?.focusAt(i, c) }
-const itemMeta = (it: StockItem) => [it.unit, it.level ? t('kc.gd.r.have') + ' ' + qtyNum(it.level.qty) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+const itemMeta = (it: StockItem) => [it.unit, it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
 interface Kept { reason_id: number; note: string; lines: Line[] }
 const tools = useGridTools<Line, Kept>({
   base: props.base, lines: () => f.lines, blank, max: MAX, items: () => props.items, row, sheet: sheetRef,
@@ -524,7 +524,7 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
         <div v-if="activeLine && activeLine.stock_item_id && !pre && !used" class="qcard" data-testid="waste-amounts" :data-stock="itemOf(activeLine.stock_item_id)?.name">
           <div class="row between">
             <span class="qname"><b>{{ itemOf(activeLine.stock_item_id)?.name }}</b>
-              <small v-if="itemOf(activeLine.stock_item_id)?.level" class="muted">{{ t('kc.wq.have', { qty: qtyText(itemOf(activeLine.stock_item_id)!.level!.qty, itemOf(activeLine.stock_item_id)!.unit) }) }}</small></span>
+              <small v-if="itemOf(activeLine.stock_item_id)?.level" class="muted">{{ t('kc.wq.have', { qty: qtyText(haveOf(itemOf(activeLine.stock_item_id)!.level!), itemOf(activeLine.stock_item_id)!.unit) }) }}</small></span>
             <button v-if="pinner" type="button" class="btn small link" data-testid="waste-pin"
               @click="togglePin({ stock_item_id: activeLine.stock_item_id }, itemOf(activeLine.stock_item_id)?.name ?? '')">
               {{ isPinned({ stock_item_id: activeLine.stock_item_id }) ? t('kc.wq.unpin') : '📌 ' + t('kc.wq.pin') }}</button>

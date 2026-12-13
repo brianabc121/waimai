@@ -15,7 +15,7 @@
 import { computed, reactive, ref } from 'vue'
 import { newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
-import { MILLI, qtyNum, qtyText, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
+import { haveOf, MILLI, qtyNum, qtyText, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
 import type { ReturnAsk } from '../../stockReturnAsk'
 import '../../stockReturnAsk'
 import { supplierName, type Supplier } from '../../stockBuy'
@@ -118,7 +118,7 @@ const cols = computed<GridCol[]>(() => [
   { key: 'unit', label: t('kc.gd.col.unit'), kind: 'select', width: '80px', test: 'grid-unit', ro: l => !l.stock_item_id,
     options: l => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))],
     get: l => l.unit_id, text: l => unitName(l), set: (l, v) => { l.unit_id = Number(v) || 0 } },
-  { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(itemOf(l.stock_item_id)?.level?.qty, l) },
+  { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(haveOf(itemOf(l.stock_item_id)?.level), l) },
   { key: 'qty', label: t('kc.gd.col.back'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-qty',
     get: l => l.qty, set: (l, v) => { l.qty = str(v) }, mark: l => l.stock_item_id && !(toMilli(l.qty) > 0) ? 'warn' : '' },
   { key: 'reason', label: t('kc.b.t.reason'), kind: 'select', stop: true, width: '110px', test: 'grid-reason', ro: l => !l.stock_item_id,
@@ -144,7 +144,7 @@ const watchList = computed<Watch[]>(() => {
     const it = itemOf(l.stock_item_id)
     const name = it?.name ?? ''
     if (!(toMilli(l.qty) > 0)) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.noqty', { row: i + 1, name }) })
-    else if (it?.level && toMilli(l.qty) * factorOf(l) / MILLI > it.level.qty) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.more', { row: i + 1, name }) })
+    else if (it?.level && toMilli(l.qty) * factorOf(l) / MILLI > haveOf(it.level)) out.push({ i, col: 'qty', kind: 'warn', text: t('kc.gd.w.more', { row: i + 1, name }) })
     const k = `${l.stock_item_id}:${l.unit_id}`
     if (seen.has(k)) out.push({ i, col: 'item', kind: 'warn', text: t('kc.gd.w.twice', { row: i + 1, name }) })
     seen.add(k)
@@ -153,7 +153,7 @@ const watchList = computed<Watch[]>(() => {
 })
 const firstItems = computed(() => new Set(sup.value?.items.map(x => x.stock_item_id) ?? []))
 const itemMeta = (it: StockItem) => [it.units.find(x => x.buy_default)?.name ?? it.unit,
-  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(it.level.qty) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
 const items = computed(() => props.overview.items)
 interface Kept { supplier_id: number; note: string; lines: Line[] }
 const tools = useGridTools<Line, Kept>({

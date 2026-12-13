@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
-import { bookText, finePrice, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
+import { bookText, finePrice, haveOf, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
   type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview, type StockBatch, type Waste } from '../../stock'
 import StockItemForm from './StockItemForm.vue'
 import { reasonText, REJECT_CODES } from '../../stockReceive'
@@ -357,6 +357,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
                 <td :data-label="t('kc.col.class')">{{ t('kc.class.' + x.class) }}</td>
                 <td class="right" :data-label="t('kc.col.book')"><span v-if="x.level?.status === 'made'" class="small muted" data-testid="stock-book">{{ t('kc.status.made') }}</span>
                   <span v-else class="ox-pill" :class="pill(x.level?.status)" data-testid="stock-book">{{ bookText(x, x.level?.qty ?? 0) }}</span>
+                  <div v-if="x.level?.held" class="small held" data-testid="stock-held">{{ t('kc.held', { n: qtyText(x.level.held, x.unit), m: qtyText(haveOf(x.level), x.unit) }) }}</div>
                   <div v-if="x.level?.pending" class="small muted">{{ t('kc.pending', { n: qtyText(x.level.pending, x.unit) }) }}</div></td>
                 <td v-if="ov.can_cost" class="right" :data-label="t('kc.col.avg')"><template v-if="x.level?.avg_price || x.level?.last_price">{{ finePrice(x.level?.avg_price || x.level?.last_price, cur) }}<span class="muted"> / {{ x.unit }}</span></template><span v-else class="muted">—</span></td>
                 <td v-if="ov.can_cost" class="right ox-money" :data-label="t('kc.col.amount')">{{ x.level?.amount != null ? money(x.level.amount, cur) : '—' }}</td>
@@ -556,6 +557,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
 </template>
 
 <style scoped>
+.held { color: #9a5b00; }
 .xbox { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; display: grid; gap: 8px; margin: 0; }
 .xbox legend { font-weight: 600; padding: 0 4px; }
 .xbox > .btn { justify-self: start; }

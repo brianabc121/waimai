@@ -289,8 +289,8 @@ func (a *App) lowStockAt(ctx context.Context, now time.Time) (int, error) {
 		JOIN inventory_settings i ON i.branch_id = l.branch_id AND i.enabled
 		JOIN branches b ON b.id = l.branch_id
 		WHERE NOT s.archived AND NOT l.unused
-			AND ((l.alert_qty IS NOT NULL AND l.qty < l.alert_qty)
-				OR (l.alert_days IS NOT NULL AND l.daily_use > 0 AND l.qty < l.alert_days * l.daily_use))
+			AND ((l.alert_qty IS NOT NULL AND l.qty - l.held < l.alert_qty)
+				OR (l.alert_days IS NOT NULL AND l.daily_use > 0 AND l.qty - l.held < l.alert_days * l.daily_use))
 		ORDER BY l.branch_id, s.name, l.stock_item_id`, nil, func(r pgx.Rows) error {
 		var x low
 		if err := r.Scan(&x.branch, &x.item, &x.name, &x.tz); err != nil {

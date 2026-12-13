@@ -47,7 +47,9 @@ const doc = computed(() => all.value.find(d => d.id === open.value) ?? null)
 const late = computed(() => (list.value?.docs ?? []).filter(d => d.status === 'sent' && d.days >= TRANSIT_DAYS))
 const costs = computed(() => !!list.value?.can_cost)
 const amt = (v: number | null | undefined) => v != null ? money(v, props.cur) : '—'
-const sumAmt = (d: TransferDoc) => d.total != null ? ' · ' + money(d.total, props.cur) : ''
+// on the way, an estimate: 约 ₱600.00
+const est = (d: TransferDoc, v: number | null | undefined) => v != null && d.estimated ? t('kc.tf.about', { v: amt(v) }) : amt(v)
+const sumAmt = (d: TransferDoc) => d.total != null ? ' · ' + est(d, d.total) : ''
 
 function done(d: TransferDoc, msg: string) {
   form.value = null; taking.value = null
@@ -166,16 +168,17 @@ defineExpose({ load })
                     <td>{{ l.name }}<span v-if="l.expires_on" class="small muted"> · {{ t('kc.tf.expires', { day: l.expires_on }) }}</span></td>
                     <td class="num">{{ qtyText(l.qty, l.unit) }}</td>
                     <td class="num" data-testid="transfer-line-got"><b v-if="l.got != null">{{ qtyText(l.got, l.unit) }}</b><span v-else class="muted">—</span></td>
-                    <template v-if="costs"><td class="num">{{ amt(l.amount) }}</td><td class="num">{{ amt(l.got_amount) }}</td></template>
+                    <template v-if="costs"><td class="num" :class="{ muted: doc.estimated }">{{ est(doc, l.amount) }}</td><td class="num">{{ amt(l.got_amount) }}</td></template>
                     <td class="num" :class="{ bad: shortOf(l) > 0 }" data-testid="transfer-line-loss">{{ shortOf(l) > 0
                       ? qtyText(shortOf(l), l.unit) + (costs && l.amount != null && l.got_amount != null ? ' · ' + amt(l.amount - l.got_amount) : '') : '—' }}</td>
                   </tr>
                   <tr v-if="costs" class="sum">
-                    <td>{{ t('kc.tf.total') }}</td><td></td><td></td><td class="num" data-testid="transfer-total">{{ amt(doc.total) }}</td>
+                    <td>{{ t('kc.tf.total') }}</td><td></td><td></td><td class="num" data-testid="transfer-total">{{ est(doc, doc.total) }}</td>
                     <td class="num">{{ amt(doc.got_total) }}</td><td class="num" data-testid="transfer-loss-total">{{ amt(doc.loss_total) }}</td></tr>
                 </tbody>
               </table>
             </div>
+            <p v-if="costs && doc.estimated" class="small muted" data-testid="transfer-est">{{ t('kc.tf.est_hint') }}</p>
             <p v-if="doc.status === 'done' && doc.loss_total" class="small" data-testid="transfer-loss-by-text">
               {{ doc.loss_by === 'to' ? t('kc.tf.loss_to', { store: doc.to_name }) : t('kc.tf.loss_from', { store: doc.from_name }) }}</p>
             <div class="row between acts">

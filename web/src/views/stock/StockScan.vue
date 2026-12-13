@@ -7,7 +7,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { get } from '../../api'
 import { t } from '../../i18n'
-import { qtyText, type StockDoc, type StockItem } from '../../stock'
+import { haveOf, qtyText, type StockDoc, type StockItem } from '../../stock'
 import { scanned } from '../../stockTodo'
 
 const props = defineProps<{ base: string; orders: StockDoc[]; items: StockItem[]; can: { receive: boolean; waste: boolean; view: boolean } }>()
@@ -89,7 +89,7 @@ onBeforeUnmount(stopScan)
         <div v-if="error" class="banner bad small" data-testid="stock-scan-error">{{ error }}</div>
         <div v-if="hit" class="card stack found" data-testid="stock-scan-hit" :data-stock="hit.name">
           <b>{{ hit.name }}<span v-if="hit.unit_name" class="muted small"> · {{ hit.unit_name }}</span></b>
-          <div v-if="looked" class="small" data-testid="stock-scan-qty">{{ level() ? t('kc.sc.have', { qty: qtyText(level()!.qty, hit.unit) }) : '—' }}</div>
+          <div v-if="looked" class="small" data-testid="stock-scan-qty">{{ level() ? t('kc.sc.have', { qty: qtyText(haveOf(level()!), hit.unit) }) : '—' }}</div>
           <div class="row btns">
             <button v-if="can.receive" type="button" class="btn primary" data-act="receive" @click="emit('receive', { id: hit.stock_item_id, unit: hit.unit_id })">{{ t('kc.wk.receive') }}</button>
             <button v-if="can.waste" type="button" class="btn" data-act="waste" @click="emit('waste', hit.stock_item_id)">{{ t('kc.wk.waste') }}</button>

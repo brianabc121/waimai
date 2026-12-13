@@ -215,7 +215,7 @@ func (g *giftBooks) give(itemID int64, n int) bool {
 	}
 	need := g.m.need(itemID, nil, g.takeout)
 	for id, q := range need {
-		if l, ok := g.levels[id]; ok && l.Stop && q > 0 && g.used[id]+q*int64(n) > l.Qty {
+		if l, ok := g.levels[id]; ok && l.Stop && q > 0 && g.used[id]+q*int64(n) > l.Avail() {
 			return false
 		}
 	}

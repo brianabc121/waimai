@@ -27,7 +27,7 @@
 import { computed, onMounted, reactive, ref, watch as follow } from 'vue'
 import { ApiError, get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
-import { finePrice, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
+import { finePrice, haveOf, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
 import { leftOf, PAY_WAYS, supplierName, type PayWay, type StaffPurchase, type Supplier } from '../../stockBuy'
 import { dearer, reasonText, REJECT_CODES, unitPrice, type LastPrice } from '../../stockReceive'
 import StockPhotos from './StockPhotos.vue'
@@ -762,7 +762,7 @@ const itemMeta = (it: StockItem) => {
   const lp = lastPrices.value.get(it.id)
   const u = it.units.find(x => x.buy_default) ?? null
   const per = lp ? unitPrice(lp, u?.factor ?? MILLI) : 0
-  return [u?.name ?? it.unit, it.level ? t('kc.gd.r.have') + ' ' + qtyNum(it.level.qty) + ' ' + it.unit : '', per > 0 ? fine(per) : ''].filter(Boolean).join(' · ')
+  return [u?.name ?? it.unit, it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : '', per > 0 ? fine(per) : ''].filter(Boolean).join(' · ')
 }
 function gridSend() { void save() }
 

@@ -344,9 +344,9 @@ func (a *App) hqTodos(ctx context.Context, st HQStore, u *User, period string, o
 		JOIN stock_items s ON s.id = l.stock_item_id
 		JOIN inventory_settings i ON i.branch_id = l.branch_id AND i.enabled
 		WHERE l.branch_id = $1 AND NOT s.archived AND NOT l.unused
-			AND ((l.alert_qty IS NOT NULL AND l.qty < l.alert_qty)
-				OR (l.alert_days IS NOT NULL AND l.daily_use > 0 AND l.qty < l.alert_days * l.daily_use))
-		ORDER BY l.qty, s.name`, []any{st.ID}, func(r pgx.Rows) error {
+			AND ((l.alert_qty IS NOT NULL AND l.qty - l.held < l.alert_qty)
+				OR (l.alert_days IS NOT NULL AND l.daily_use > 0 AND l.qty - l.held < l.alert_days * l.daily_use))
+		ORDER BY l.qty - l.held, s.name`, []any{st.ID}, func(r pgx.Rows) error {
 		var n string
 		if err := r.Scan(&n); err != nil {
 			return err

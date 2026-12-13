@@ -468,17 +468,22 @@ func itemChoices(ctx context.Context, q Querier, itemID int64) ([]RecipeChoice, 
 	return out, nil
 }
 
-// levelInfo is a book with its 卖完就停.
+// levelInfo is a book with its 卖完就停 and what transfers on the way hold
+// of it (待扣减, not there to sell or make with).
 type levelInfo struct {
 	stock.Level
+	Held int64
 	Stop bool
 	Name string
 }
 
+// Avail is what is there to sell or make with: the book less what is held.
+func (l levelInfo) Avail() int64 { return l.Qty - l.Held }
+
 // readLevels are the store's books of every stock item of the merchant.
 func readLevels(ctx context.Context, q Querier, branchID int64) (map[int64]levelInfo, error) {
 	rows, err := q.Query(ctx, `SELECT s.id, s.name, COALESCE(l.qty, 0), COALESCE(l.amount, 0), COALESCE(l.last_amt, 0),
-		COALESCE(l.last_qty, 0), COALESCE(l.stop, s.stop_default)
+		COALESCE(l.last_qty, 0), COALESCE(l.stop, s.stop_default), COALESCE(l.held, 0)
 		FROM stock_items s JOIN branches b ON b.merchant_id = s.merchant_id
 		LEFT JOIN stock_levels l ON l.stock_item_id = s.id AND l.branch_id = b.id WHERE b.id=$1`, branchID)
 	if err != nil {
@@ -489,7 +494,7 @@ func readLevels(ctx context.Context, q Querier, branchID int64) (map[int64]level
 	for rows.Next() {
 		var id int64
 		var l levelInfo
-		if err := rows.Scan(&id, &l.Name, &l.Qty, &l.Amount, &l.LastAmt, &l.LastQty, &l.Stop); err != nil {
+		if err := rows.Scan(&id, &l.Name, &l.Qty, &l.Amount, &l.LastAmt, &l.LastQty, &l.Stop, &l.Held); err != nil {
 			return nil, err
 		}
 		out[id] = l
@@ -506,7 +511,7 @@ func leftOf(need map[int64]int64, levels map[int64]levelInfo) (int64, bool) {
 		if !ok || !l.Stop || q <= 0 {
 			continue
 		}
-		n := stock.Left(l.Qty, q)
+		n := stock.Left(l.Avail(), q)
 		if !found || n < left {
 			left = n
 		}

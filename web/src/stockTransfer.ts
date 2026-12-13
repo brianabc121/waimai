@@ -1,8 +1,10 @@
 // Transfers between the stores of one merchant (调拨 DB-, written by the
 // sending store; no 要货单 since 2026-12-13, docs/INVENTORY_DESIGN.md §12,
-// 效果图 09, fifth batch) and 全部门店 (§17). A transfer leaves the sending store at its average cost, is on the
-// way until the other store takes in what came, and what did not come is
-// lost on the way (KC10). Quantities in thousandths of the base unit,
+// 效果图 09, fifth batch) and 全部门店 (§17). A transfer is held at the
+// sending store (待扣减) while it is on the way; only when the other store
+// takes in what came does it leave the sending store's book, at its average
+// cost then (2026-12-13), and what did not come is lost on the way (KC10).
+// On the way, its amounts are an estimate (estimated) at today's average. Quantities in thousandths of the base unit,
 // amounts in cents (null without 看进价和成本).
 import { extend, t } from './i18n'
 import { qtyText, type StockDocLine } from './stock'
@@ -15,6 +17,8 @@ export interface TransferDoc {
   mine: boolean
   lines: StockDocLine[]
   total: number | null; got_total?: number; loss_total?: number; loss_by?: 'from' | 'to'
+  // on the way: total and the lines' amounts are what the sending store's book would give now
+  estimated?: boolean
   note: string; by: string; created_at: string; received_at?: string; received_by?: string
   // whole days on the way so far
   days: number
@@ -58,7 +62,7 @@ export function statusTone(d: TransferDoc): string {
 
 extend({
   'kc.n.transfer': ['调拨', 'Transfers'],
-  'kc.tf.sub': ['同一个老板的门店之间调货：调出店写调拨单发出 → 在途 → 对方收货。按调出店的平均成本调，不加价', 'Goods between the owner’s stores: the sending store writes the transfer → on the way → taken in, at the sending store’s average cost, no markup'],
+  'kc.tf.sub': ['同一个老板的门店之间调货：调出店写调拨单发出 → 在途（调出店记“待扣减”）→ 对方确认收货才从调出店扣。按那一刻调出店的平均成本调，不加价', 'Goods between the owner’s stores: the sending store writes the transfer → on the way (held there, to deduct) → it leaves the sending store only when taken in, at its average cost then, no markup'],
   'kc.tf.new': ['新建调拨', 'New transfer'],
   'kc.tf.stores': ['全部门店', 'All stores'],
   'kc.tf.f.all': ['全部', 'All'],
@@ -94,7 +98,9 @@ extend({
   'kc.tf.reverse': ['开反向调拨', 'Transfer back'],
   'kc.tf.receive': ['收货', 'Take in'],
   'kc.tf.back': ['撤回', 'Call back'],
-  'kc.tf.back_confirm': ['撤回 {no}？货按发出时的金额回到本店账上', 'Call {no} back? The goods come back into this store at what they went out at'],
+  'kc.tf.back_confirm': ['撤回 {no}？本店的待扣减放开，账面本来就没扣', 'Call {no} back? What it holds here is let go; the book was never taken from'],
+  'kc.tf.about': ['约 {v}', '≈ {v}'],
+  'kc.tf.est_hint': ['在途：金额按调出店现在的平均成本估的，对方确认收货那一刻才从调出店账面扣，按那时的平均成本', 'On the way: the amounts are an estimate at the sending store’s average cost today; the goods leave its book when they are taken in, at the average cost then'],
   'kc.tf.backed': ['{no} 已撤回', '{no} called back'],
   'kc.tf.sent_ok': ['{no} 已发出，{store} 收货前都算在途', '{no} sent; it is on the way until {store} takes it in'],
   'kc.tf.taken_ok': ['{no} 已收货', '{no} taken in'],
@@ -103,7 +109,7 @@ extend({
   'kc.tf.form.pick': ['选门店', 'Choose a store'],
   'kc.tf.form.need': ['选门店，至少写一行', 'Choose a store and write at least one line'],
   'kc.tf.form.send': ['发出', 'Send'],
-  'kc.tf.form.hint': ['发出后本店账面马上减，按现在的平均成本；对方收货前算在途', 'Once sent it leaves this store’s book at today’s average cost; it is on the way until taken in'],
+  'kc.tf.form.hint': ['发出后本店记“待扣减”，账面不动，能用的少了；对方确认收货才从账面扣，按那一刻的平均成本', 'Once sent it is held here (to deduct): the book stays, less is free to use; it leaves the book when the other store takes it in, at the average cost then'],
   'kc.tf.form.off': ['{name}（没开库存）', '{name} (stock off)'],
   'kc.tf.rc.title': ['收货 {no}', 'Take in {no}'],
   'kc.tf.rc.hint': ['照实写收到多少，少了的记途中损耗', 'Write what actually came; what did not is lost on the way'],

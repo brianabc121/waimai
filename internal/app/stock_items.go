@@ -396,7 +396,11 @@ type StockItem struct {
 // StockLevel is one store's book of a stock item. Amounts are nil for
 // whoever cannot see costs (inventory.cost).
 type StockLevel struct {
-	Qty    int64  `json:"qty"`
+	Qty int64 `json:"qty"`
+	// Held is what the store's transfers on the way hold (待扣减): still on
+	// the book until the other store takes it in, but not there to sell,
+	// make with, count or fill up
+	Held   int64  `json:"held,omitempty"`
 	Amount *int64 `json:"amount"`
 	// LastPrice is the last purchase price of one base unit, in
 	// thousandths of a cent (₱0.095 / ml is 9500).
@@ -432,15 +436,20 @@ func unitPrice(amt, qty int64) int64 {
 	return stock.MulDiv(amt, stock.Milli*1000, qty)
 }
 
+// Avail is what is there: the book less what transfers on the way hold.
+func (l *StockLevel) Avail() int64 { return l.Qty - l.Held }
+
+// levelStatus is by what is there (the book less what is held).
 func levelStatus(l *StockLevel) string {
+	q := l.Avail()
 	switch {
-	case l.Qty < 0:
+	case q < 0:
 		return "negative"
-	case l.Qty == 0:
+	case q == 0:
 		return "out"
-	case l.AlertQty != nil && l.Qty < *l.AlertQty:
+	case l.AlertQty != nil && q < *l.AlertQty:
 		return "low"
-	case l.AlertDays != nil && l.DailyUse != nil && *l.DailyUse > 0 && l.Qty < int64(*l.AlertDays)**l.DailyUse:
+	case l.AlertDays != nil && l.DailyUse != nil && *l.DailyUse > 0 && q < int64(*l.AlertDays)**l.DailyUse:
 		return "low"
 	}
 	return "ok"
@@ -928,7 +937,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 	}
 	rows, err := q.Query(ctx, `SELECT s.id, s.class, s.name, s.code, s.category_id, s.unit, s.semi_mode, s.batch_qty, s.stop_default,
 		s.expiry, s.shelf_days, s.near_days, COALESCE(s.for_item, s.for_hq_item), s.note, s.archived,
-		COALESCE(l.qty, 0), COALESCE(l.amount, 0), COALESCE(l.last_amt, 0), COALESCE(l.last_qty, 0),
+		COALESCE(l.qty, 0), COALESCE(l.held, 0), COALESCE(l.amount, 0), COALESCE(l.last_amt, 0), COALESCE(l.last_qty, 0),
 		l.stop, COALESCE(l.unused, false), l.alert_qty, l.alert_days, l.par_qty, l.par_days, COALESCE(l.places, '{}'), l.refill_to, l.daily_use,
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id=$1 AND NOT i.archived AND (
 			EXISTS (SELECT 1 FROM recipe_lines r WHERE r.item_id = i.id AND r.stock_item_id = s.id)
@@ -945,7 +954,7 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		var amt, lastAmt, lastQty int64
 		var stop *bool
 		if err := r.Scan(&s.ID, &s.Class, &s.Name, &s.Code, &s.CategoryID, &s.Unit, &s.SemiMode, &s.BatchQty, &s.StopDefault,
-			&s.Expiry, &s.ShelfDays, &s.NearDays, &s.ForItem, &s.Note, &s.Archived, &l.Qty, &amt, &lastAmt, &lastQty, &stop, &l.Unused, &l.AlertQty, &l.AlertDays,
+			&s.Expiry, &s.ShelfDays, &s.NearDays, &s.ForItem, &s.Note, &s.Archived, &l.Qty, &l.Held, &amt, &lastAmt, &lastQty, &stop, &l.Unused, &l.AlertQty, &l.AlertDays,
 			&l.ParQty, &l.ParDays, &l.Places, &l.RefillTo, &l.DailyUse, &s.Used); err != nil {
 			return s, err
 		}

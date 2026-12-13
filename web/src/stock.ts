@@ -21,7 +21,14 @@ export interface StockLevel {
   status: 'ok' | 'low' | 'out' | 'negative' | 'made'; pending: number
   // ordered and not come, sent by another store and not taken in (the overview's)
   on_way?: number
+  // 待扣减: what transfers sent from here hold until the other store takes
+  // them in; the book gives them then (docs/INVENTORY_DESIGN.md §12)
+  held?: number
 }
+// what is there to use: the book less what transfers on the way hold
+export function haveOf(l: StockLevel): number
+export function haveOf(l?: StockLevel | null): number | undefined
+export function haveOf(l?: StockLevel | null) { return l ? l.qty - (l.held ?? 0) : undefined }
 export interface StockItem {
   id: number; class: StockClass; name: string; category_id: number | null; unit: string
   // its own code (编号) and the initials of its name's pinyin (芋圆粉 yyf), found by in the grid;
@@ -332,6 +339,7 @@ extend({
   'kc.col.ref': ['单号', 'Number'],
   'kc.col.by': ['操作人', 'By'],
   'kc.pending': ['其中 {n} 已下单还没做', '{n} ordered, not made yet'],
+  'kc.held': ['待扣减 {n}（调拨在途）· 能用 {m}', 'To deduct {n} (transfers on the way) · free {m}'],
   'kc.used': ['{n} 个商品在用', 'Used by {n} items'],
   'kc.for_item': ['按件卖的商品', 'Item sold by the piece'],
   'kc.empty': ['还没有库存品', 'No stock items yet'],

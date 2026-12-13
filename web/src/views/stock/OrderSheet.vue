@@ -12,7 +12,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { locale, money, t, toMinor, whenText } from '../../i18n'
-import { MILLI, qtyNum, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
+import { haveOf, MILLI, qtyNum, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
 import { dayText, LANG_CHOICES, leftOf, orderPill, supplierName, type Supplier } from '../../stockBuy'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import { useGridTools } from '../../stockGridTools'
@@ -177,7 +177,7 @@ const cols = computed<GridCol[]>(() => {
       options: l => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))],
       get: l => l.unit_id, text: l => unitName(l), set: (l, v) => { l.unit_id = Number(v) || 0 } },
     { key: 'par', label: t('kc.gd.col.par'), kind: 'show', width: '72px', right: true, test: 'grid-par', get: l => inUnit(itemOf(l.stock_item_id)?.level?.par_qty, l) },
-    { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(itemOf(l.stock_item_id)?.level?.qty, l) },
+    { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(haveOf(itemOf(l.stock_item_id)?.level), l) },
     { key: 'way', label: t('kc.gd.col.way'), kind: 'show', width: '72px', right: true, test: 'grid-way',
       get: l => itemOf(l.stock_item_id)?.level?.on_way ? inUnit(itemOf(l.stock_item_id)!.level!.on_way, l) : '' },
     { key: 'qty', label: t('kc.gd.col.order'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-qty',
@@ -215,7 +215,7 @@ const watchList = computed<Watch[]>(() => {
 // this supplier's stock items first in the list
 const firstItems = computed(() => new Set(sup.value?.items.map(x => x.stock_item_id) ?? []))
 const itemMeta = (it: StockItem) => [it.units.find(x => x.buy_default)?.name ?? it.unit,
-  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(it.level.qty) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
 const items = computed(() => props.overview.items.filter(x => !x.for_item || firstItems.value.has(x.id)))
 const tools = useGridTools<Line>({
   base: props.base, lines: () => f.lines, blank, max: 100, items: () => props.overview.items, row, sheet: sheetRef,

@@ -350,7 +350,7 @@ func (a *App) OrderSuggest(ctx context.Context, u *User, branchID int64, now tim
 		case l.AlertDays != nil && l.DailyUse != nil:
 			target = int64(*l.AlertDays) * *l.DailyUse
 		}
-		if target-l.Qty-transit[s.ID] <= 0 {
+		if target-l.Avail()-transit[s.ID] <= 0 {
 			continue
 		}
 		m, has := main[s.ID]
@@ -368,11 +368,11 @@ func (a *App) OrderSuggest(ctx context.Context, u *User, branchID int64, now tim
 			}
 		}
 		// whole units, rounded up
-		n := fillUp(target, l.Qty, transit[s.ID], factor)
+		n := fillUp(target, l.Avail(), transit[s.ID], factor)
 		if has && m.it.MinQty > n {
 			n = m.it.MinQty
 		}
-		line := SuggestLine{StockItemID: s.ID, Name: s.Name, Unit: s.Unit, UnitID: unitID, UnitName: unitName, UnitQty: n, Book: l.Qty,
+		line := SuggestLine{StockItemID: s.ID, Name: s.Name, Unit: s.Unit, UnitID: unitID, UnitName: unitName, UnitQty: n, Book: l.Avail(),
 			Transit: transit[s.ID], Target: target, Status: l.Status}
 		var key int64
 		if has {

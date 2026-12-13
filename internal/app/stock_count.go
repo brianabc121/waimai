@@ -568,7 +568,7 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 				l.Book, l.Pending = &b, &p
 			} else if c.Status == "counting" {
 				// not written yet: the book of now, for who counts with it
-				b := levels[l.StockItemID].Qty
+				b := levels[l.StockItemID].Avail()
 				l.Book = &b
 			}
 			if l.Qty != nil && x.book != nil {
@@ -696,7 +696,8 @@ func (a *App) CountLine(ctx context.Context, u *User, branchID, docID, itemID in
 			return err
 		}
 		var book int64
-		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT qty FROM stock_levels WHERE branch_id=$1 AND stock_item_id=$2), 0)`,
+		// the book less what transfers on the way hold: they are not on the shelf (待扣减)
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT qty - held FROM stock_levels WHERE branch_id=$1 AND stock_item_id=$2), 0)`,
 			branchID, itemID).Scan(&book); err != nil {
 			return err
 		}

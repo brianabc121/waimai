@@ -12,7 +12,7 @@
 // not the buttons, the right column or what to look at.
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, t } from '../../i18n'
-import { MILLI, qtyNum, type StockItem } from '../../stock'
+import { haveOf, MILLI, qtyNum, type StockItem } from '../../stock'
 import type { ItemBuying } from '../../stockGridMore'
 import '../../stockGridMore'
 import '../../stockReceipts'
@@ -90,7 +90,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.rem
             <span v-if="!watch.length" class="small muted">{{ t('kc.gd.w.none') }}</span></section>
           <slot name="side" />
           <section v-if="item" class="card" data-testid="grid-row-info"><b>{{ t('kc.gd.row', { n: (row ?? 0) + 1 }) }} · {{ item.name }}</b>
-            <div class="kv small"><span class="muted">{{ t('kc.gd.r.have') }}</span><span>{{ item.level ? base(item.level.qty) : '—' }}</span></div>
+            <div class="kv small"><span class="muted">{{ t('kc.gd.r.have') }}</span><span>{{ item.level ? base(haveOf(item.level)) : '—' }}</span></div>
             <div v-if="item.level?.par_qty" class="kv small"><span class="muted">{{ t('kc.gd.r.par') }}</span><span>{{ base(item.level.par_qty) }}</span></div>
             <slot name="row" />
             <div v-if="buying?.on_way" class="kv small" data-testid="grid-row-way"><span class="muted">{{ t('kc.gm.r.way') }}</span>
