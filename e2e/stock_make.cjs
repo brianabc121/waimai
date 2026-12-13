@@ -157,8 +157,12 @@ const rf = owner.locator(tid('receive-form'))
 await rf.waitFor()
 await rf.locator(tid('receive-supplier')).fill('E2E 干货')
 await rf.locator(tid('receive-item')).first().selectOption({ label: RAW })
+// the last price comes a moment after the pick and redraws the amount: typed
+// before it, the amount would read 60.0060
+await rf.locator(tid('receive-last')).first().waitFor()
 await rf.locator(tid('receive-qty')).first().fill('500')
 await rf.locator(tid('receive-amount')).first().fill('60')
+expect(await rf.locator(tid('receive-amount')).first().inputValue(), '60', 'the amount as typed')
 await rf.locator(tid('receive-expiry')).waitFor()
 await rf.locator(tid('receive-expires')).first().fill(yesterday)
 await shot(owner, 'km04-receive-expiry')
