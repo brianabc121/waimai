@@ -285,7 +285,7 @@ func TestStockSampleKCS6_Transfer(t *testing.T) {
 	}
 	_, err = a.ReceiveTransfer(ctx, nil, bgc, d3.ID, app.TransferReceiveInput{LossBy: "to"}, sys)
 	noErr(t, err)
-	bs, err := a.StockItemBatches(ctx, bgc, sugar)
+	bs, err := a.StockItemBatches(ctx, nil, bgc, sugar)
 	noErr(t, err)
 	if len(bs) != 1 || bs[0].ExpiresOn != day || bs[0].Left != 300*milli {
 		t.Fatalf("KC-S6 BGC 店's 黑糖 batches %+v", bs)

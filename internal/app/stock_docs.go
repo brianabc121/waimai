@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -207,6 +208,16 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 		out.Amount = &sum
 	}
 	out.SeeQty = u == nil || u.Entry != EntryWork || u.StockCan(branchID, "view")
+	// on a blind count being counted: how much is left does not show (27.17)
+	hide, err := blindCounted(ctx, a.DB, u, branchID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Items {
+		if hide[out.Items[i].ID] {
+			out.Items[i].Level, out.Items[i].Counting = nil, true
+		}
+	}
 	if !out.SeeQty {
 		for i := range out.Items {
 			out.Items[i].Level = nil
@@ -239,6 +250,7 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 	if out.Expiring, err = expiringBatches(ctx, a.DB, branchID, time.Now()); err != nil {
 		return nil, err
 	}
+	out.Expiring = slices.DeleteFunc(out.Expiring, func(b StockBatch) bool { return hide[b.StockItemID] })
 	for _, b := range out.Expiring {
 		out.Counts[b.Status]++
 	}

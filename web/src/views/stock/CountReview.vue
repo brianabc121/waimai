@@ -6,7 +6,7 @@
 // what was counted (KC9).
 import { computed, onMounted, ref } from 'vue'
 import { get, post } from '../../api'
-import { money, t, whenText } from '../../i18n'
+import { locale, money, t, whenText } from '../../i18n'
 import { pctText, qtyText, signedQty, stockError, type CountPerson, type StockCount } from '../../stock'
 
 const props = defineProps<{ base: string; id: number; cur: string; people: CountPerson[] }>()
@@ -21,8 +21,9 @@ const url = computed(() => `${props.base}/stock/counts/${props.id}`)
 async function load() {
   try {
     c.value = await get<StockCount>(url.value)
-    // the lines past the line are ticked to be counted again
-    pick.value = c.value.lines.filter(l => l.over).map(l => l.stock_item_id)
+    // the lines past the line, and those another count took first (KC9),
+    // are ticked to be counted again
+    pick.value = c.value.lines.filter(l => l.over || l.overtaken).map(l => l.stock_item_id)
     error.value = ''
   } catch (e) { error.value = stockError(e) }
 }
@@ -32,6 +33,8 @@ const waiting = computed(() => c.value?.status === 'submitted' && c.value.can_ch
 const hm = (s?: string) => s ? new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
 const pending = computed(() => (c.value?.lines ?? []).filter(l => l.pending))
 const over = computed(() => (c.value?.lines ?? []).filter(l => l.over).length)
+// the count as Excel, as this page shows it
+const exportHref = computed(() => `/api/v1${url.value}?format=xlsx&lang=${locale.value}`)
 
 async function act(what: 'post' | 'void') {
   if (!c.value) return
@@ -74,7 +77,8 @@ async function recount() {
             <tbody>
               <tr v-for="l in c.lines" :key="l.stock_item_id" :class="{ over: l.over }" :data-stock="l.name" :data-over="l.over ? 1 : 0">
                 <td v-if="waiting"><input v-if="l.qty != null" v-model="pick" type="checkbox" :value="l.stock_item_id" :aria-label="l.name" /></td>
-                <td><b>{{ l.name }}</b><div v-if="l.counted_by" class="small muted">{{ t('kc.ct.v.by', { name: l.counted_by }) }}</div></td>
+                <td><b>{{ l.name }}</b><div v-if="l.counted_by" class="small muted">{{ t('kc.ct.v.by', { name: l.counted_by }) }}</div>
+                  <div v-if="l.overtaken" class="small taken" data-testid="line-overtaken">⚠ {{ t('kc.ct.v.overtaken', { no: l.overtaken }) }}</div></td>
                 <td :data-label="t('kc.ct.v.time')">{{ hm(l.counted_at) }}</td>
                 <td class="right" :data-label="t('kc.ct.v.book')" data-testid="line-book">{{ l.book != null && l.qty != null ? qtyText(l.book, l.unit) : '' }}</td>
                 <td class="right blue" :data-label="t('kc.ct.v.pending')">{{ l.pending ? '+ ' + qtyText(l.pending, l.unit) : '—' }}</td>
@@ -97,11 +101,13 @@ async function recount() {
         </div>
         <div class="notes">
           <div v-if="over && c?.limits" class="banner warn small" data-testid="count-over">⚠ {{ t('kc.ct.v.over_note', { n: over, amount: money(c.limits.amount, cur), pct: c.limits.pct }) }}</div>
+          <div v-if="c?.overtaken" class="banner warn small" data-testid="count-overtaken">⚠ {{ t('kc.ct.v.overtaken_note', { n: c.overtaken }) }}</div>
           <div v-if="pending.length" class="banner small info">ⓘ {{ t('kc.ct.v.live_note') }}</div>
         </div>
       </div>
       <div class="sheet-foot row foot">
         <span class="small muted grow">{{ waiting ? t('kc.ct.v.foot') : '' }}</span>
+        <a v-if="c" class="btn" :href="exportHref" data-testid="count-export">⬇ {{ t('kc.rp.export') }}</a>
         <button class="btn" @click="emit('close')">{{ t('close') }}</button>
         <template v-if="waiting">
           <button class="btn danger" :disabled="busy" data-testid="count-void" @click="act('void')">{{ t('kc.ct.v.void') }}</button>
@@ -121,6 +127,7 @@ async function recount() {
 .review h2 { margin: 0; font-size: 18px; }
 .review .ox-pill { margin-left: 6px; font-size: 12px; vertical-align: middle; }
 tr.over td { background: #fdecea; }
+.taken { color: #a15c00; }
 .red { color: var(--brand); }
 .green { color: #1e7b3c; }
 .blue { color: #2a5ea8; }

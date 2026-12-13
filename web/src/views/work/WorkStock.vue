@@ -263,9 +263,11 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
       </template>
       <template v-if="ov.see_qty !== false">
         <input v-model="q" class="look" type="search" :placeholder="t('kc.wk.search')" data-testid="work-stock-search" />
-        <div v-for="x in shown" :key="x.id" class="row between line" :data-stock="x.name" :data-status="x.level?.status">
+        <div v-for="x in shown" :key="x.id" class="row between line" :data-stock="x.name" :data-status="x.counting ? 'counting' : x.level?.status">
           <span>{{ x.name }}</span>
-          <span class="pill" :class="x.level?.status ?? 'out'" data-testid="work-stock-qty">{{ bookText(x, x.level?.qty ?? 0) }}</span>
+          <!-- on a blind count now: no number until it is handed in (27.17) -->
+          <span v-if="x.counting" class="pill counting" data-testid="work-stock-qty">🙈 {{ t('kc.ct.status.counting') }}</span>
+          <span v-else class="pill" :class="x.level?.status ?? 'out'" data-testid="work-stock-qty">{{ bookText(x, x.level?.qty ?? 0) }}</span>
         </div>
         <div v-if="!found.length" class="muted small">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</div>
         <div v-else-if="found.length > SHOW" class="muted small">{{ t('kc.wk.more', { n: found.length - SHOW }) }}</div>
@@ -320,6 +322,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
 .pill { font-size: 12.5px; padding: 1px 8px; border-radius: 999px; background: #e8f5ec; color: #1e7b3c; white-space: nowrap; }
 .pill.low { background: #fff4e0; color: #9a5b00; }
 .pill.out, .pill.negative { background: #fdecea; color: #b3261e; }
+.pill.counting { background: #eef0f6; color: #4a5470; }
 .recent { margin-top: 8px; }
 .look { margin-top: 8px; }
 .code { font-family: ui-monospace, monospace; font-size: 12px; }

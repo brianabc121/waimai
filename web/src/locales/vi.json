@@ -13211,7 +13211,7 @@
  "kc.ct.f.abc": "Chọn nhóm A ({n} món)",
  "kc.ct.f.abc_hint": "Nhóm A là các mặt hàng chiếm 80% đầu tiên giá trị xuất kho 30 ngày qua: nên đếm mỗi ngày; B mỗi tuần, C mỗi tháng",
  "kc.ct.f.who": "Ai đếm",
- "kc.ct.f.who_hint": "Không chọn thì ai cũng đếm được. Nhân viên dùng ứng dụng nhân viên cần được tích “Được nhận hàng, kiểm kê, báo hủy” ở trang nhân viên",
+ "kc.ct.f.who_hint": "Không chọn thì ai cũng đếm được. Nhân viên cần được tích “Kiểm kê” trong “Kho (bàn làm việc)” ở trang nhân viên",
  "kc.ct.f.blind_hint": "Người đếm không thấy tồn sổ; người kiểm tra thấy chênh lệch sau khi nộp (nên dùng)",
  "kc.ct.f.auto_hint": "Không có dòng nào vượt ngưỡng thì nộp xong là áp dụng ngay",
  "kc.ct.f.need": "Chọn toàn bộ, hoặc ít nhất một vị trí, nhóm hay mặt hàng",
@@ -15825,5 +15825,9 @@
  "kc.nt.o.ask": "{name} có đơn đặt hàng {no} chưa giao đủ: nhập kho theo đơn này?",
  "kc.nt.o.yes": "Theo đơn đặt hàng",
  "kc.nt.o.no": "Không",
- "kc.nt.o.gone": "Đơn đặt hàng này đã nhận đủ hoặc đã đóng"
+ "kc.nt.o.gone": "Đơn đặt hàng này đã nhận đủ hoặc đã đóng",
+ "kc.ct.v.overtaken": "{no} đã có hiệu lực sau khi ghi dòng này: khi xác nhận phiếu này, dòng này giữ nguyên; muốn tính thì đếm lại",
+ "kc.ct.v.overtaken_note": "{n} dòng được ghi trước khi một phiếu kiểm kê khác có hiệu lực và đổi sổ. Khi xác nhận, các dòng này giữ nguyên (không trừ hai lần); đã được tích để đếm lại, dòng đếm lại sẽ tính như thường.",
+ "kc.ct.r.overtaken": "{no} vừa đếm món này: đếm lại lần nữa",
+ "kc.gd.w.overtaken": "Dòng {row} {name}: {no} vừa đếm, đếm lại lần nữa"
 }

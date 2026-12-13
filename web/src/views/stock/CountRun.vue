@@ -10,7 +10,7 @@
 // shows), Enter going on row after row as the paper has them.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post, put } from '../../api'
-import { t } from '../../i18n'
+import { locale, t } from '../../i18n'
 import { countUnits, joinCount, qtyText, signedQty, splitCount, stockError, type CountPlace, type StockCount, type StockCountLine } from '../../stock'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import StockGrid from './StockGrid.vue'
@@ -44,6 +44,8 @@ function keepQueue() {
 }
 
 const url = computed(() => `${props.base}/stock/counts/${props.id}`)
+// the count as an Excel file (back office only)
+const exportHref = computed(() => `/api/v1${url.value}?format=xlsx&lang=${locale.value}`)
 function take(v: StockCount, only?: number) {
   c.value = v
   for (const l of v.lines) {
@@ -385,6 +387,10 @@ const watchList = computed<Watch[]>(() => {
   const left = rows.value.map((l, i) => ({ l, i })).filter(x => editable(x.l) && !written(x.l))
   for (const x of left.slice(0, 8)) out.push({ i: x.i, col: x.l.units.length ? 'pack0' : 'loose', kind: 'warn', text: t('kc.gd.w.uncounted', { row: x.i + 1, name: x.l.name }) })
   if (left.length > 8) out.push({ i: left[8].i, col: 'loose', kind: 'warn', text: t('kc.gd.w.left', { n: left.length - 8 }) })
+  // written before another count changed the book: count it again (that count is not taken twice)
+  if (counting.value) rows.value.forEach((l, i) => {
+    if (l.overtaken) out.push({ i, col: 'loose', kind: 'warn', text: t('kc.gd.w.overtaken', { row: i + 1, name: l.name, no: l.overtaken }) })
+  })
   if (c.value?.see_book) rows.value.forEach((l, i) => {
     if (l.over && l.diff != null) out.push({ i, col: 'loose', kind: 'bad', text: t('kc.gd.w.diff', { row: i + 1, name: l.name, q: signedQty(l.diff, l.unit) }) })
   })
@@ -399,6 +405,7 @@ const watchList = computed<Watch[]>(() => {
     @close="emit('close')" @cards="switchTo(false)" @send="submit" @goto="(i, col) => sheetRef?.focusAt(i, col)">
     <template #title><span class="muted small" data-testid="count-progress">{{ done }} / {{ mine.length }}</span></template>
     <template #acts>
+      <a v-if="c" class="btn" :href="exportHref" data-testid="count-export">⬇ {{ t('kc.rp.export') }}</a>
       <button v-if="c?.status === 'counting'" type="button" class="btn danger" data-testid="count-drop" @click="drop">{{ t('kc.ct.r.drop') }}</button>
     </template>
     <template v-if="counting" #fields>
@@ -420,6 +427,7 @@ const watchList = computed<Watch[]>(() => {
           <button v-if="counting && !c?.recounting && !(split && view === null)" type="button" class="btn small" :class="{ primary: reordering }"
             data-testid="count-reorder" @click="reordering ? endReorder() : startReorder()">{{ reordering ? t('kc.cr.reorder_done') : t('kc.cr.reorder') }}</button>
           <button v-if="wide && !work" type="button" class="btn small" data-testid="count-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button>
+          <a v-if="c && wide && !work && !reordering" class="btn small" :href="exportHref" data-testid="count-export">⬇ {{ t('kc.rp.export') }}</a>
         </div>
         <div class="bar"><i :style="{ width: (mine.length ? done / mine.length * 100 : 0) + '%' }" /></div>
       </div>
@@ -470,6 +478,7 @@ const watchList = computed<Watch[]>(() => {
               <span v-if="l.diff != null" :class="{ red: l.diff < 0, green: l.diff > 0 }"> · {{ t('kc.ct.r.diff', { q: signedQty(l.diff, l.unit) }) }}</span>
             </div>
             <div v-if="c?.see_book && l.pending" class="small muted">{{ t('kc.ct.r.pending', { q: qtyText(l.pending, l.unit) }) }}</div>
+            <div v-if="l.overtaken && counting" class="small taken" data-testid="count-overtaken">⚠ {{ t('kc.ct.r.overtaken', { no: l.overtaken }) }}</div>
             <div v-if="l.units.length && editable(l) && !written(l) && !reordering" class="small muted">{{ t('kc.ct.r.mixed', { unit: l.units[0].name }) }}</div>
             <div v-if="!reordering" class="row boxes">
               <label v-for="u in countUnits(l)" :key="u.id" class="box" :class="{ act: pad && act?.item === l.stock_item_id && act.unit === u.id }">
@@ -519,6 +528,7 @@ const watchList = computed<Watch[]>(() => {
 .box span { color: var(--muted); font-size: 13px; }
 .red { color: var(--brand); }
 .green { color: #1e7b3c; }
+.taken { color: #a15c00; }
 .foot { gap: 8px; }
 /* 按位置分人 (Q10) */
 .pcard { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 6px; background: #fff; cursor: pointer; }

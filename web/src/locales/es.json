@@ -13211,7 +13211,7 @@
  "kc.ct.f.abc": "Elegir los de clase A ({n})",
  "kc.ct.f.abc_hint": "Los de clase A suman el primer 80% de lo que salió en los últimos 30 días: cuéntalos a diario; B cada semana, C cada mes",
  "kc.ct.f.who": "Quién cuenta",
- "kc.ct.f.who_hint": "Si no eliges a nadie, cualquiera puede contar. El personal del área de trabajo necesita marcado «Puede recibir, contar y dar de baja» en la página de personal",
+ "kc.ct.f.who_hint": "Si no eliges a nadie, cualquiera puede contar. El personal de la mesa de trabajo necesita marcado «Recuento» en «Inventario (mesa de trabajo)» en la página de personal",
  "kc.ct.f.blind_hint": "Quien cuenta no ve las existencias; quien revisa ve las diferencias al entregarse (recomendado)",
  "kc.ct.f.auto_hint": "Si ninguna línea pasa el límite, se aplica en cuanto se entrega",
  "kc.ct.f.need": "Elige todo, o al menos un lugar, una categoría o un artículo",
@@ -15825,5 +15825,9 @@
  "kc.nt.o.ask": "{name} tiene un pedido {no} que no ha llegado completo: ¿recibir según ese pedido?",
  "kc.nt.o.yes": "Según el pedido",
  "kc.nt.o.no": "No",
- "kc.nt.o.gone": "Ese pedido ya se recibió o se cerró"
+ "kc.nt.o.gone": "Ese pedido ya se recibió o se cerró",
+ "kc.ct.v.overtaken": "{no} se aplicó después de anotar esto: al aplicar este recuento la línea queda igual; vuelve a contarla para que cuente",
+ "kc.ct.v.overtaken_note": "{n} líneas se anotaron antes de que otro recuento cambiara su existencia. Al aplicar, quedan igual (nada se descuenta dos veces); están marcadas para volver a contarlas, y las que se vuelvan a contar cuentan.",
+ "kc.ct.r.overtaken": "{no} acaba de contarlo: vuelve a contarlo",
+ "kc.gd.w.overtaken": "Fila {row} {name}: {no} acaba de contarlo, vuelve a contarlo"
 }

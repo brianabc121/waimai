@@ -148,7 +148,7 @@ func (s *Server) stockBatches(c *gin.Context, bid int64) {
 	if !ok {
 		return
 	}
-	v, err := s.App.StockItemBatches(c, bid, id)
+	v, err := s.App.StockItemBatches(c, currentUser(c), bid, id)
 	reply(c, gin.H{"batches": v}, err)
 }
 
@@ -462,7 +462,11 @@ func (s *Server) stockCount(c *gin.Context, bid int64) {
 		return
 	}
 	v, err := s.App.StockCountOne(c, currentUser(c), bid, id)
-	reply(c, v, err)
+	if err != nil || !wantsXLSX(c) {
+		reply(c, v, err)
+		return
+	}
+	s.countXLSX(c, bid, v)
 }
 
 func (s *Server) countLine(c *gin.Context, bid int64) {

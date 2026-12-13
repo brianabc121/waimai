@@ -34,7 +34,7 @@ func TestStockExpiryBatches(t *testing.T) {
 	}
 	batches := func(step string, want ...any) []app.StockBatch {
 		t.Helper()
-		bs, err := a.StockItemBatches(ctx, s.branchID, milk)
+		bs, err := a.StockItemBatches(ctx, nil, s.branchID, milk)
 		noErr(t, err)
 		if len(bs) != len(want)/2 {
 			t.Fatalf("%s: %d batches %+v, want %v", step, len(bs), bs, want)
