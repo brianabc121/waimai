@@ -236,7 +236,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
       </template>
       <b v-if="may('count')" class="small recent">{{ t('kc.wk.count') }}</b>
       <div v-for="s in sheets" :key="s.id" class="row between line" :data-sheet="s.name">
-        <span>{{ s.name }} <span class="muted small">{{ t('kc.ct.items_n', { n: s.items }) }}</span></span>
+        <span>{{ s.name }} <span class="muted small">{{ t('kc.ct.items_n', { n: s.rotate_days ? s.per_day ?? s.items : s.items }) }}</span></span>
         <span v-if="s.open?.status === 'submitted'" class="muted small">{{ t('kc.ct.status.submitted') }}</span>
         <button v-else class="btn small" :class="{ primary: !s.open }" data-act="count" @click="startCount(s)">
           {{ s.open ? t('kc.ct.continue') : t('kc.ct.start') }}</button>
@@ -306,7 +306,7 @@ const leftN = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).length
           <template v-else>
             <button v-for="x in sheets" :key="x.id" class="btn block choice" :data-sheet="x.name" :disabled="x.open?.status === 'submitted'"
               @click="choosing = null; startCount(x)"><b>{{ x.name }}</b>
-              <span class="muted small">{{ x.open?.status === 'submitted' ? t('kc.ct.status.submitted') : x.open ? t('kc.ct.continue') : t('kc.ct.items_n', { n: x.items }) }}</span></button>
+              <span class="muted small">{{ x.open?.status === 'submitted' ? t('kc.ct.status.submitted') : x.open ? t('kc.ct.continue') : t('kc.ct.items_n', { n: x.rotate_days ? x.per_day ?? x.items : x.items }) }}</span></button>
           </template>
         </div>
         <div class="sheet-foot row"><button type="button" class="btn" @click="choosing = null">{{ t('close') }}</button></div>

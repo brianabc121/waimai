@@ -18,6 +18,7 @@ import RecipeSheet from './RecipeSheet.vue'
 import CountRun from './CountRun.vue'
 import CountReview from './CountReview.vue'
 import CountSheetForm from './CountSheetForm.vue'
+import { daysSince } from '../../stockCountLive'
 import WasteForm from './WasteForm.vue'
 import WastePanel from './WastePanel.vue'
 import BuyPanel from './BuyPanel.vue'
@@ -76,7 +77,16 @@ watch(tab, async () => {
 
 // ---- overview ----
 // a reminder opens the list filtered (?filter=low)
-const FILTERS = ['all', 'low', 'out', 'negative'] as const
+const FILTERS = ['all', 'low', 'out', 'negative', 'stale'] as const
+// 上次盘点 (27.18): not counted in so many days (or never)
+const STALE_DAYS = 30
+const lastDays = (x: StockItem) => daysSince(x.level?.last_counted)
+const stale = (x: StockItem) => !!x.level && x.level.status !== 'made' && !x.level.unused && (lastDays(x) ?? Infinity) > STALE_DAYS
+const lastText = (x: StockItem) => {
+  if (!x.level || x.level.status === 'made') return '—'
+  const d = lastDays(x)
+  return d == null ? t('kc.lv.never') : d <= 0 ? t('kc.lv.today') : t('kc.lv.days_ago', { n: d })
+}
 const filter = ref<(typeof FILTERS)[number]>(FILTERS.find(x => x === route.query.filter) ?? 'all')
 const cat = ref(0)
 const q = ref('')
@@ -86,6 +96,7 @@ const items = computed(() => (ov.value?.items ?? []).filter(x => {
   if (filter.value === 'low' && s !== 'low') return false
   if (filter.value === 'out' && s !== 'out') return false
   if (filter.value === 'negative' && s !== 'negative') return false
+  if (filter.value === 'stale' && !stale(x)) return false
   if (cat.value && x.category_id !== cat.value) return false
   const w = q.value.trim().toLowerCase()
   // by its name, its own code or the initials of its pinyin (芋圆粉 yyf)
@@ -343,8 +354,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
         </section>
         <div class="ox-tools">
           <div class="ox-chips">
-            <button v-for="f in (['all', 'low', 'out', 'negative'] as const)" :key="f" :class="{ on: filter === f }" :data-filter="f" @click="filter = f">
-              {{ f === 'all' ? t('kc.f.all') : t('kc.status.' + f) }}</button>
+            <button v-for="f in FILTERS" :key="f" :class="{ on: filter === f }" :data-filter="f" @click="filter = f">
+              {{ f === 'all' ? t('kc.f.all') : f === 'stale' ? t('kc.lv.stale', { n: STALE_DAYS }) : t('kc.status.' + f) }}</button>
           </div>
           <select v-if="ov.categories.length" v-model="cat"><option :value="0">{{ t('kc.f.cat_all') }}</option>
             <option v-for="c in ov.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select>
@@ -353,6 +364,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
         <div class="ox-scroll">
           <table class="data" data-testid="stock-items">
             <thead><tr><th>{{ t('kc.col.name') }}</th><th>{{ t('kc.col.class') }}</th><th class="right">{{ t('kc.col.book') }}</th>
+              <th>{{ t('kc.lv.last') }}</th>
               <th v-if="ov.can_cost" class="right">{{ t('kc.col.avg') }}</th><th v-if="ov.can_cost" class="right">{{ t('kc.col.amount') }}</th>
               <th>{{ t('kc.col.stop') }}</th><th></th></tr></thead>
             <tbody>
@@ -366,6 +378,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
                   <span v-else class="ox-pill" :class="pill(x.level?.status)" data-testid="stock-book">{{ bookText(x, x.level?.qty ?? 0) }}</span>
                   <div v-if="x.level?.held" class="small held" data-testid="stock-held">{{ t('kc.held', { n: qtyText(x.level.held, x.unit), m: qtyText(haveOf(x.level), x.unit) }) }}</div>
                   <div v-if="x.level?.pending" class="small muted">{{ t('kc.pending', { n: qtyText(x.level.pending, x.unit) }) }}</div></td>
+                <td :data-label="t('kc.lv.last')" data-testid="stock-last" :class="{ stale: stale(x) }">{{ lastText(x) }}</td>
                 <td v-if="ov.can_cost" class="right" :data-label="t('kc.col.avg')"><template v-if="x.level?.avg_price || x.level?.last_price">{{ finePrice(x.level?.avg_price || x.level?.last_price, cur) }}<span class="muted"> / {{ x.unit }}</span></template><span v-else class="muted">—</span></td>
                 <td v-if="ov.can_cost" class="right ox-money" :data-label="t('kc.col.amount')">{{ x.level?.amount != null ? money(x.level.amount, cur) : '—' }}</td>
                 <td :data-label="t('kc.col.stop')">{{ x.level?.stop ? '✓' : '' }}</td>
@@ -373,7 +386,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
                   <button class="btn small link" data-act="moves" @click="movesOf(x)">{{ t('kc.n.moves') }}</button>
                   <button v-if="manage" class="btn small" data-act="edit" @click="edit(x)">{{ t('edit') }}</button></td>
               </tr>
-              <tr v-if="!items.length"><td colspan="7" class="ox-empty">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</td></tr>
+              <tr v-if="!items.length"><td colspan="8" class="ox-empty">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -391,7 +404,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
           <div v-for="s in sheets" :key="s.id" class="row between srow" :data-sheet="s.name">
             <div class="grow"><b>{{ s.name }}</b>
               <div class="small muted">{{ s.full ? t('kc.ct.full') + ' · ' : '' }}{{ t('kc.ct.items_n', { n: s.items }) }} · {{ s.blind ? t('kc.ct.blind') : t('kc.ct.not_blind') }}
-                <span v-if="s.auto_post"> · {{ t('kc.ct.auto') }}</span> · {{ whoText(s) }} ·
+                <span v-if="s.auto_post"> · {{ t('kc.ct.auto') }}</span>
+                <span v-if="s.rotate_days" data-testid="count-sheet-rotating"> · {{ t('kc.lv.rotate', { d: s.rotate_days, n: s.per_day ?? s.items }) }}</span> · {{ whoText(s) }} ·
                 {{ s.last_done ? t('kc.ct.last', { when: whenText(s.last_done) }) : t('kc.ct.never') }}</div></div>
             <span class="row acts">
               <button v-if="s.open?.status === 'submitted'" class="btn small" :class="{ primary: manage }" data-act="check" @click="openCount(s.open)">
@@ -565,6 +579,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
 <style scoped>
 .held { color: #9a5b00; }
+td.stale { color: #9a5b00; font-weight: 600; }
 .xbox { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; display: grid; gap: 8px; margin: 0; }
 .xbox legend { font-weight: 600; padding: 0 4px; }
 .xbox > .btn { justify-self: start; }

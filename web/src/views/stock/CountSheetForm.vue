@@ -2,11 +2,13 @@
 // 盘点表 (docs/INVENTORY_DESIGN.md §10): what to count (everything, or the
 // items of some places or categories, and some picked), who counts it,
 // blind or not, taken as soon as it is handed in or not. The ABC classes
-// help pick what to count every day.
+// help pick what to count every day; 轮着盘 (27.18) counts a part of it a
+// day, the A items every time, every item once in so many days.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { get, post, put } from '../../api'
 import type { CountRoute, RoutePlace } from '../../stockCount'
 import '../../stockCount'
+import '../../stockCountLive'
 import { t } from '../../i18n'
 import { stockError, type CountPerson, type CountSheet, type StockABCRow, type StockOverview } from '../../stock'
 
@@ -17,7 +19,10 @@ const s = props.sheet
 const f = reactive({
   name: s?.name ?? '', full: s?.full ?? false, item_ids: [...(s?.item_ids ?? [])], place_ids: [...(s?.place_ids ?? [])],
   category_ids: [...(s?.category_ids ?? [])], user_ids: [...(s?.user_ids ?? [])], blind: s?.blind ?? true, auto_post: s?.auto_post ?? false,
+  rotate_days: s?.rotate_days ?? null as number | null,
 })
+const rotate = ref(f.rotate_days != null)
+function setRotate(on: boolean) { rotate.value = on; f.rotate_days = on ? f.rotate_days ?? 7 : null }
 const error = ref('')
 const busy = ref(false)
 const q = ref('')
@@ -128,6 +133,10 @@ async function save() {
             </div>
           </div>
         </fieldset>
+        <label class="check"><input :checked="rotate" type="checkbox" data-testid="count-sheet-rotate" @change="setRotate(($event.target as HTMLInputElement).checked)" />{{ t('kc.lv.f.rotate') }}</label>
+        <small class="muted">{{ t('kc.lv.f.rotate_hint') }}</small>
+        <label v-if="rotate" class="field rdays"><span>{{ t('kc.lv.f.rotate_days') }}</span>
+          <input v-model.number="f.rotate_days" type="number" min="2" max="60" step="1" data-testid="count-sheet-rotate-days" /></label>
         <label class="check"><input v-model="f.blind" type="checkbox" data-testid="count-sheet-blind" />{{ t('kc.ct.blind') }}</label>
         <small class="muted">{{ t('kc.ct.f.blind_hint') }}</small>
         <label class="check"><input v-model="f.auto_post" type="checkbox" data-testid="count-sheet-auto" />{{ t('kc.ct.auto') }}</label>
@@ -158,5 +167,6 @@ async function save() {
 .rhead { gap: 8px; align-items: center; flex-wrap: wrap; }
 .rbtns { gap: 4px; align-items: center; }
 .rbtns .btn { min-width: 32px; padding-inline: 6px; }
+.rdays input { width: 100px; }
 .ritem { padding: 2px 0 2px 14px; border-top: 1px dashed var(--line); align-items: center; }
 </style>

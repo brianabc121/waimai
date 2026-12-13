@@ -65,31 +65,54 @@ func sheetPeople(ctx context.Context, q Querier, sheets []CountSheet) error {
 		})
 }
 
-// countPlaces sums a count's lines up by place, in the order of its lines.
+// countPlaces sums a count's lines up by place, in the order of its lines:
+// a stock item kept in several places is a line in each (its parts, G4),
+// a place only such parts are in after the others.
 func countPlaces(ctx context.Context, q Querier, u *User, c *StockCount) error {
 	c.Places = []CountPlace{}
 	at := map[int64]int{}
 	names := map[int64]map[string]bool{}
-	for _, l := range c.Lines {
-		i, ok := at[l.PlaceID]
+	add := func(pid int64, place, name string, qty *int64, by string) {
+		i, ok := at[pid]
 		if !ok {
 			i = len(c.Places)
-			at[l.PlaceID] = i
-			c.Places = append(c.Places, CountPlace{PlaceID: l.PlaceID, Name: l.Place, Items: []string{}, Names: []string{}})
-			names[l.PlaceID] = map[string]bool{}
+			at[pid] = i
+			c.Places = append(c.Places, CountPlace{PlaceID: pid, Name: place, Items: []string{}, Names: []string{}})
+			names[pid] = map[string]bool{}
 		}
 		p := &c.Places[i]
 		p.Lines++
 		if len(p.Items) < 4 {
-			p.Items = append(p.Items, l.Name)
+			p.Items = append(p.Items, name)
 		}
-		if l.Qty != nil {
+		if qty != nil {
 			p.Counted++
-			if l.CountedBy != "" && !names[l.PlaceID][l.CountedBy] {
-				names[l.PlaceID][l.CountedBy] = true
-				p.Names = append(p.Names, l.CountedBy)
+			if by != "" && !names[pid][by] {
+				names[pid][by] = true
+				p.Names = append(p.Names, by)
 			}
 		}
+	}
+	for _, l := range c.Lines {
+		if len(l.Parts) == 0 {
+			add(l.PlaceID, l.Place, l.Name, l.Qty, l.CountedBy)
+		} else if _, ok := at[l.PlaceID]; !ok {
+			// its first place takes its turn as a line would
+			at[l.PlaceID] = len(c.Places)
+			c.Places = append(c.Places, CountPlace{PlaceID: l.PlaceID, Name: l.Place, Items: []string{}, Names: []string{}})
+			names[l.PlaceID] = map[string]bool{}
+		}
+	}
+	for _, l := range c.Lines {
+		for _, p := range l.Parts {
+			add(p.PlaceID, p.Place, l.Name, p.Qty, p.CountedBy)
+		}
+	}
+	// a place with nothing to count in it (the first place of a stock item
+	// no longer kept there)
+	c.Places = slices.DeleteFunc(c.Places, func(p CountPlace) bool { return p.Lines == 0 })
+	for i, p := range c.Places {
+		at[p.PlaceID] = i
 	}
 	me := int64(0)
 	if u != nil {
@@ -142,8 +165,8 @@ func (a *App) ClaimCountPlace(ctx context.Context, u *User, branchID, docID, pla
 			return err
 		}
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM stock_count_lines WHERE doc_id=$1 AND COALESCE(place_id, 0)=$2`, docID, placeID).
-			Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM stock_count_lines WHERE doc_id=$1 AND COALESCE(place_id, 0)=$2)
+			+ (SELECT count(*) FROM stock_count_parts WHERE doc_id=$1 AND place_id=$2)`, docID, placeID).Scan(&n); err != nil {
 			return err
 		}
 		if n == 0 {

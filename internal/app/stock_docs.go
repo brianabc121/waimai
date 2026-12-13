@@ -176,9 +176,16 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 	if err != nil {
 		return nil, err
 	}
+	last, err := lastCounted(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out.Items {
 		if l := out.Items[i].Level; l != nil {
 			l.OnWay = way[out.Items[i].ID]
+			if t, ok := last[out.Items[i].ID]; ok {
+				l.LastCounted = &t
+			}
 		}
 	}
 	mid, err := merchantOfBranch(ctx, a.DB, branchID)

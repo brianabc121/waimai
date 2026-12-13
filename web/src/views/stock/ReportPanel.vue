@@ -10,6 +10,7 @@ import { get } from '../../api'
 import { intlTag, locale, money, t, whenText } from '../../i18n'
 import { finePrice, reasonName, stockError, type StockOverview, type WasteReport } from '../../stock'
 import { bpSigned, bpText, PERIODS, type Period, type PriceRow, type StockBuyReport, type StockFlow, type StockGap, type StockMargin } from '../../stockReport'
+import '../../stockCountLive'
 
 const props = defineProps<{ base: string; cur: string; overview: StockOverview }>()
 const route = useRoute()
@@ -27,8 +28,10 @@ function pick(p: Period) { query({ v: view.value === 'gap' ? '' : view.value, p:
 function setDays() {
   if (days.value.from && days.value.to) query({ v: view.value, from: days.value.from, to: days.value.to })
 }
+// 理论 vs 实际 each item by its own last two counts (轮着盘, 27.18)
+const byItem = computed(() => route.query.by === 'item')
 const q = computed(() => {
-  if (view.value === 'gap') return `from=${route.query.f ?? ''}&to=${route.query.t ?? ''}`
+  if (view.value === 'gap') return byItem.value ? 'by=item' : `from=${route.query.f ?? ''}&to=${route.query.t ?? ''}`
   if (route.query.from) return `from=${route.query.from}&to=${route.query.to ?? route.query.from}`
   return `period=${period.value}`
 })
@@ -133,7 +136,11 @@ defineExpose({ load })
     </nav>
     <div class="row tools">
       <template v-if="view === 'gap'">
-        <template v-if="gap?.counts.length">
+        <div class="chips">
+          <button class="chip" :class="{ on: !byItem }" data-testid="gap-by-two" @click="query({})">{{ t('kc.lv.g.by_two') }}</button>
+          <button class="chip" :class="{ on: byItem }" data-testid="gap-by-item" @click="query({ by: 'item' })">{{ t('kc.lv.g.by_item') }}</button>
+        </div>
+        <template v-if="gap?.counts.length && !byItem">
           <select :value="fromID" data-testid="gap-from" @change="setCounts(Number(($event.target as HTMLSelectElement).value), toID)">
             <option :value="0" disabled>{{ t('kc.rp.g.from') }}</option>
             <option v-for="c in gap.counts" :key="c.id" :value="c.id" :disabled="gap.to != null && c.at >= gap.to.at">{{ pickText(c) }}</option></select>
@@ -162,15 +169,16 @@ defineExpose({ load })
 
     <!-- 理论 vs 实际 -->
     <template v-if="view === 'gap' && gap">
-      <div v-if="!gap.from || !gap.to" class="ox-empty" data-testid="gap-none">{{ t('kc.rp.g.none') }}</div>
+      <p v-if="gap.by_item" class="banner warnish small" data-testid="gap-by-item-hint">{{ t('kc.lv.g.by_item_hint') }}</p>
+      <div v-if="!gap.by_item && (!gap.from || !gap.to) || gap.by_item && !gap.rows.length" class="ox-empty" data-testid="gap-none">{{ t('kc.rp.g.none') }}</div>
       <div v-else-if="!gap.rows.length" class="ox-empty" data-testid="gap-none">{{ t('kc.rp.g.none_common') }}</div>
       <template v-else>
         <div class="ox-stats" data-testid="gap-stats">
-          <div v-if="costs" class="ox-stat"><span class="l">{{ t('kc.rp.g.sales') }}</span><b class="v" data-testid="gap-sales">{{ amt(gap.sales) }}</b><span class="s">{{ t('kc.rp.g.sales_s') }}</span></div>
+          <div v-if="costs && !gap.by_item" class="ox-stat"><span class="l">{{ t('kc.rp.g.sales') }}</span><b class="v" data-testid="gap-sales">{{ amt(gap.sales) }}</b><span class="s">{{ t('kc.rp.g.sales_s') }}</span></div>
           <div class="ox-stat"><span class="l">{{ t('kc.rp.g.theory') }}</span><b class="v" data-testid="gap-theory">{{ costs ? amt(gap.theory) : gap.rows.length }}</b>
-            <span class="s">{{ costs ? t('kc.rp.g.theory_s', { pct: bpText(gap.theory_bp) }) : t('kc.rp.g.theory_q') }}</span></div>
+            <span class="s">{{ costs && !gap.by_item ? t('kc.rp.g.theory_s', { pct: bpText(gap.theory_bp) }) : t('kc.rp.g.theory_q') }}</span></div>
           <div v-if="costs" class="ox-stat"><span class="l">{{ t('kc.rp.g.actual') }}</span><b class="v red" data-testid="gap-actual">{{ amt(gap.actual) }}</b>
-            <span class="s">{{ t('kc.rp.g.actual_s', { pct: bpText(gap.actual_bp) }) }}</span></div>
+            <span v-if="!gap.by_item" class="s">{{ t('kc.rp.g.actual_s', { pct: bpText(gap.actual_bp) }) }}</span></div>
           <div v-if="costs" class="ox-stat"><span class="l">{{ t('kc.rp.g.waste') }}</span><b class="v" data-testid="gap-waste">{{ amt(gap.waste) }}</b><span class="s">{{ t('kc.rp.g.waste_s') }}</span></div>
           <div v-if="costs" class="ox-stat"><span class="l">{{ t('kc.rp.g.unknown') }}</span><b class="v red" data-testid="gap-unknown">{{ amt(gap.unknown) }}</b><span class="s">{{ t('kc.rp.g.unknown_s') }}</span></div>
         </div>
@@ -185,7 +193,7 @@ defineExpose({ load })
                     <th v-if="costs" class="right">{{ t('kc.rp.g.col.amount') }}</th><th class="right">{{ t('kc.rp.g.col.pct') }}</th></tr></thead>
                   <tbody>
                     <tr v-for="r in shown" :key="r.stock_item_id" class="click" :class="{ flag: r.flag }" :data-stock="r.name" data-testid="gap-row" @click="moves(r.stock_item_id)">
-                      <td>{{ r.name }}</td>
+                      <td>{{ r.name }}<div v-if="r.from_no" class="small muted" data-testid="gap-span">{{ r.from_no }} {{ whenText(r.from_at!) }} → {{ r.to_no }} {{ whenText(r.to_at!) }}</div></td>
                       <td class="right" :data-label="t('kc.rp.g.col.theory')">{{ qty(r.theory.qty, r.unit) }}<div v-if="costs" class="small muted">{{ amt(r.theory.amount) }}</div></td>
                       <td class="right" :data-label="t('kc.rp.g.col.actual')">{{ qty(r.actual.qty, r.unit) }}<div v-if="costs" class="small muted">{{ amt(r.actual.amount) }}</div></td>
                       <td class="right" :data-label="t('kc.rp.g.col.waste')"><template v-if="r.waste.qty">{{ qty(r.waste.qty, r.unit) }}<span v-if="costs"> · {{ amt(r.waste.amount) }}</span></template><span v-else class="muted">—</span></td>

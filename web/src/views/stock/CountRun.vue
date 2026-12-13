@@ -8,6 +8,12 @@
 // a whole page with a grid (docs/INVENTORY_FORM_DESIGN.md §14.6): place,
 // stock item, the packs, what is loose, the sum (the book only when it
 // shows), Enter going on row after row as the paper has them.
+//
+// Counting while open (docs/INVENTORY_DESIGN.md 27.18): what to look at
+// before counting on top (截点); a stock item kept in several places is a row
+// under each (stockCountLive.ts: countRows), the line what they add up to;
+// a row kept on the phone goes with how long ago it was written, so its book
+// is of then; what wastes waiting and orders being made hold is shown.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post, put } from '../../api'
 import { locale, t } from '../../i18n'
@@ -18,24 +24,29 @@ import StockPage, { type Watch } from './StockPage.vue'
 import '../../stockGridMore'
 import { calcQty } from '../../gridCalc'
 import { PAD, hasOp, press, type PadKey } from '../../stockCount'
+import { agoOf, countRows, hintText, otherPlaces, parseKey, scanRow, walkRows, type CountRow } from '../../stockCountLive'
+
+// a row: a line, or one place of a line kept in several (keyed "item:place")
+type Row = CountRow<StockCountLine>
 
 // work: on the workbench (always the phone's cards)
 const props = defineProps<{ base: string; id: number; work?: boolean }>()
 const emit = defineEmits<{ close: []; done: [StockCount] }>()
 
 const c = ref<StockCount | null>(null)
-// what is in each line's boxes: line → unit id (0 the base unit) → typed
-const boxes = reactive<Record<number, Record<number, string>>>({})
+// what is in each row's boxes: row → unit id (0 the base unit) → typed
+const boxes = reactive<Record<string, Record<number, string>>>({})
 const error = ref('')
 const note = ref('')
 const busy = ref(false)
 const root = ref<HTMLElement | null>(null)
 
-// lines written with no network, kept on this phone until sent
-interface Write { qty: number | null; typed: string }
+// rows written with no network, kept on this phone until sent, with when
+// they were written (this phone's clock)
+interface Write { qty: number | null; typed: string; at?: number }
 const QKEY = `kc-count:${props.base}:${props.id}`
-const queue = ref<Record<number, Write>>(readQueue())
-function readQueue(): Record<number, Write> {
+const queue = ref<Record<string, Write>>(readQueue())
+function readQueue(): Record<string, Write> {
   try { return JSON.parse(localStorage.getItem(QKEY) || '{}') } catch { return {} }
 }
 function keepQueue() {
@@ -46,14 +57,17 @@ function keepQueue() {
 const url = computed(() => `${props.base}/stock/counts/${props.id}`)
 // the count as an Excel file (back office only)
 const exportHref = computed(() => `/api/v1${url.value}?format=xlsx&lang=${locale.value}`)
-function take(v: StockCount, only?: number) {
+function take(v: StockCount, only?: string) {
   c.value = v
-  for (const l of v.lines) {
-    if (only != null && l.stock_item_id !== only) continue
-    const w = queue.value[l.stock_item_id]
-    boxes[l.stock_item_id] = splitCount(w ? { ...l, ...w } : l)
+  for (const r of countRows(v.lines)) {
+    if (only != null && r.key !== only) continue
+    const w = queue.value[r.key]
+    boxes[r.key] = splitCount(w ? { ...r, ...w } : r)
   }
 }
+// the rows place by place
+const allRows = computed<Row[]>(() => c.value ? walkRows(countRows(c.value.lines), c.value.places) : [])
+const lineRow = (l: StockCountLine): Row => ({ ...l, key: String(l.stock_item_id), part: null, line: l })
 async function load() {
   try { take(await get<StockCount>(url.value)); error.value = '' } catch (e) { error.value = stockError(e) }
   void flush()
@@ -77,16 +91,16 @@ async function takePlace(p: CountPlace) {
 async function openPlace(id: number | null) {
   view.value = id
   const l = mine.value.find(x => x.place_id === id && !written(x)) ?? mine.value.find(x => x.place_id === id)
-  if (l) await focus(l.stock_item_id)
+  if (l) await focus(l.key)
 }
-const editable = (l: StockCountLine) => counting.value && (!c.value!.recounting || l.recount)
-const written = (l: StockCountLine) => l.qty != null || queue.value[l.stock_item_id]?.qty != null
-const mine = computed(() => (c.value?.lines ?? []).filter(editable))
+const editable = (l: Row) => counting.value && (!c.value!.recounting || l.recount)
+const written = (l: Row) => l.qty != null || queue.value[l.key]?.qty != null
+const mine = computed(() => allRows.value.filter(editable))
 const done = computed(() => mine.value.filter(written).length)
-// the lines place by place, in the order of the sheet
+// the rows place by place, in the order of the sheet
 const groups = computed(() => {
-  const out: { place: string; id: number; lines: StockCountLine[] }[] = []
-  for (const l of ordered.value) {
+  const out: { place: string; id: number; lines: Row[] }[] = []
+  for (const l of reordering.value ? ordered.value : allRows.value) {
     if (c.value?.recounting && !l.recount) continue
     if (split.value && l.place_id !== view.value) continue
     const p = l.place || t('kc.ct.r.no_place')
@@ -105,13 +119,13 @@ const placeAll = (id: number) => mine.value.filter(l => l.place_id === id).lengt
 // manager says so ----
 const reordering = ref(false)
 const order = ref<number[]>([])
-const ordered = computed(() => {
+// reordering: the lines, each at its first place
+const ordered = computed<Row[]>(() => {
   const ls = c.value?.lines ?? []
-  if (!reordering.value) return ls
-  return order.value.map(id => ls.find(l => l.stock_item_id === id)!).filter(Boolean)
+  return order.value.map(id => ls.find(l => l.stock_item_id === id)!).filter(Boolean).map(lineRow)
 })
 function startReorder() { order.value = (c.value?.lines ?? []).map(l => l.stock_item_id); reordering.value = true }
-function moveLine(l: StockCountLine, by: number) {
+function moveLine(l: Row, by: number) {
   const ls = ordered.value
   const i = ls.findIndex(x => x.stock_item_id === l.stock_item_id)
   const j = i + by
@@ -150,19 +164,19 @@ async function endReorder() {
 // "not counted"), 下一个; on the workbench and on phones, no phone keyboard ----
 const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 const pad = computed(() => (props.work || coarse) && counting.value && !reordering.value)
-const act = ref<{ item: number; unit: number } | null>(null)
-const calcNote = reactive<Record<number, string>>({})
-const lineOf = (item: number) => c.value?.lines.find(l => l.stock_item_id === item)
+const act = ref<{ key: string; unit: number } | null>(null)
+const calcNote = reactive<Record<string, string>>({})
+const lineOf = (key: string) => allRows.value.find(l => l.key === key)
 // another box: the one left is worked out and sent
-function onFocus(l: StockCountLine, unit: number) {
+function onFocus(l: Row, unit: number) {
   const prev = act.value
-  act.value = { item: l.stock_item_id, unit }
-  const was = prev && (prev.item !== l.stock_item_id || prev.unit !== unit) ? lineOf(prev.item) : null
+  act.value = { key: l.key, unit }
+  const was = prev && (prev.key !== l.key || prev.unit !== unit) ? lineOf(prev.key) : null
   if (was) void save(was)
 }
 // a box with + × − worked out; the line says what was typed
-function workOut(l: StockCountLine): boolean {
-  const b = boxes[l.stock_item_id] ?? {}
+function workOut(l: Row): boolean {
+  const b = boxes[l.key] ?? {}
   for (const u of countUnits(l)) {
     const v = (b[u.id] ?? '').toString().trim()
     if (!v || !hasOp(v)) continue
@@ -170,7 +184,7 @@ function workOut(l: StockCountLine): boolean {
     if (n == null) { error.value = t('kc.cr.calc_bad', { expr: v }); return false }
     b[u.id] = String(n)
     const w = joinCount(l, b)
-    calcNote[l.stock_item_id] = t('kc.cr.calc', { expr: v, unit: u.name, sum: String(n) }) +
+    calcNote[l.key] = t('kc.cr.calc', { expr: v, unit: u.name, sum: String(n) }) +
       (l.units.length && w.qty != null ? ' · ' + t('kc.cr.total', { q: qtyText(w.qty, l.unit) }) : '')
   }
   return true
@@ -178,43 +192,46 @@ function workOut(l: StockCountLine): boolean {
 async function key(k: PadKey) {
   if (!act.value) {
     const l = mine.value.find(x => !written(x) && (!split.value || x.place_id === view.value))
-    if (l) await focus(l.stock_item_id)
+    if (l) await focus(l.key)
     if (!act.value) return
   }
-  const l = lineOf(act.value.item)
+  const l = lineOf(act.value.key)
   if (!l || !editable(l)) return
   if (k === 'none') {
-    boxes[l.stock_item_id] = { 0: '0' }
-    calcNote[l.stock_item_id] = t('kc.cr.calc_none')
+    boxes[l.key] = { 0: '0' }
+    calcNote[l.key] = t('kc.cr.calc_none')
     await save(l)
     await next()
     return
   }
-  const b = (boxes[l.stock_item_id] ??= {})
+  const b = (boxes[l.key] ??= {})
   b[act.value.unit] = press(String(b[act.value.unit] ?? ''), k)
 }
 async function padNext() {
-  const l = act.value ? lineOf(act.value.item) : null
+  const l = act.value ? lineOf(act.value.key) : null
   if (l) await save(l)
   await next()
 }
 const keyText = (k: PadKey) => k === 'none' ? t('kc.cr.none') : k === 'back' ? '⌫' : k
 
 const offline = (e: unknown) => !(e instanceof ApiError)
-async function send(item: number, w: Write) {
-  const v = await put<StockCount>(`${url.value}/lines/${item}`, { qty: w.qty, typed: w.typed })
-  delete queue.value[item]
+// a row goes with its place (a line kept in several) and how long ago it
+// was written (with no network, its book is of then)
+async function send(key: string, w: Write) {
+  const { item, part } = parseKey(key)
+  const v = await put<StockCount>(`${url.value}/lines/${item}`, { qty: w.qty, typed: w.typed, place_id: part, ago: agoOf(w.at, Date.now()) })
+  delete queue.value[key]
   keepQueue()
-  // what was typed into the line while this was on its way (the rest in ml
+  // what was typed into the row while this was on its way (the rest in ml
   // after the boxes) stays in the boxes, and goes next
-  const l = v.lines.find(x => x.stock_item_id === item)
-  const now = l && boxes[item] ? joinCount(l, boxes[item]) : null
+  const l = countRows(v.lines).find(x => x.key === key)
+  const now = l && boxes[key] ? joinCount(l, boxes[key]) : null
   if (l && now && (now.qty !== w.qty || now.typed !== w.typed)) {
     c.value = v
     void save(l)
     return v
   }
-  take(v, item)
+  take(v, key)
   return v
 }
 // the lines on their way: handing in waits for them
@@ -224,17 +241,17 @@ function track<T>(p: Promise<T>): Promise<T> {
   p.then(() => sending.delete(p), () => sending.delete(p))
   return p
 }
-async function save(l: StockCountLine) {
+async function save(l: Row) {
   if (!editable(l) || !workOut(l)) return
-  const w = joinCount(l, boxes[l.stock_item_id] ?? {})
-  const was = queue.value[l.stock_item_id] ?? { qty: l.qty, typed: l.typed }
+  const w: Write = { ...joinCount(l, boxes[l.key] ?? {}), at: Date.now() }
+  const was = queue.value[l.key] ?? { qty: l.qty, typed: l.typed }
   if (w.qty === was.qty && w.typed === was.typed) return
   try {
-    await track(send(l.stock_item_id, w))
+    await track(send(l.key, w))
     note.value = ''; error.value = ''
   } catch (e) {
     if (!offline(e)) { error.value = stockError(e); return }
-    queue.value[l.stock_item_id] = w
+    queue.value[l.key] = w
     keepQueue()
     note.value = t('kc.ct.r.offline')
   }
@@ -244,10 +261,10 @@ async function flush() {
   if (flushing || !c.value || !counting.value) return
   flushing = true
   try {
-    for (const [item, w] of Object.entries(queue.value)) {
-      try { await send(Number(item), w) } catch (e) {
+    for (const [key, w] of Object.entries(queue.value)) {
+      try { await send(key, w) } catch (e) {
         if (offline(e)) { note.value = t('kc.ct.r.offline'); return }
-        delete queue.value[Number(item)]; keepQueue(); error.value = stockError(e)
+        delete queue.value[key]; keepQueue(); error.value = stockError(e)
       }
     }
     if (!Object.keys(queue.value).length) note.value = ''
@@ -259,19 +276,19 @@ async function flush() {
 async function next() {
   const lines = split.value ? mine.value.filter(l => l.place_id === view.value) : mine.value
   const at = document.activeElement?.closest('[data-line]')?.getAttribute('data-line')
-  const from = lines.findIndex(l => String(l.stock_item_id) === at)
+  const from = lines.findIndex(l => l.key === at)
   const after = [...lines.slice(from + 1), ...lines.slice(0, from + 1)]
   const l = after.find(x => !written(x))
-  if (l) { await focus(l.stock_item_id); return }
+  if (l) { await focus(l.key); return }
   if (split.value && view.value != null && lines.length) {
     note.value = t('kc.cr.place_done', { place: lines[0].place || t('kc.ct.r.no_place') })
     act.value = null
     view.value = null
   }
 }
-async function focus(item: number) {
+async function focus(key: string) {
   await nextTick()
-  const el = root.value?.querySelector<HTMLElement>(`[data-line="${item}"]`)
+  const el = root.value?.querySelector<HTMLElement>(`[data-line="${key}"]`)
   el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   el?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
 }
@@ -282,11 +299,15 @@ async function scan() {
   const s = code.value.trim()
   code.value = ''
   if (!s || !c.value) return
-  let hit: { l: StockCountLine; unit: number } | null = null
+  // of a stock item kept in several places: the place in hand
+  let hit: { l: Row; unit: number } | null = null
+  const here = split.value ? view.value : act.value ? lineOf(act.value.key)?.place_id ?? null : null
   for (const l of c.value.lines) {
-    if (l.barcodes.includes(s)) { hit = { l, unit: 0 }; break }
-    const u = l.units.find(x => x.barcode === s)
-    if (u) { hit = { l, unit: u.id }; break }
+    const u = l.barcodes.includes(s) ? 0 : l.units.find(x => x.barcode === s)?.id
+    if (u == null) continue
+    const r = scanRow(allRows.value, l.stock_item_id, here, written)
+    if (r) hit = { l: r, unit: u }
+    break
   }
   if (!hit) {
     try {
@@ -297,12 +318,12 @@ async function scan() {
   }
   const { l, unit } = hit
   if (!editable(l)) { note.value = t('kc.ct.r.scan_not_here', { name: l.name }); return }
-  const b = (boxes[l.stock_item_id] ??= {})
+  const b = (boxes[l.key] ??= {})
   b[unit] = String(Number(b[unit] || 0) + 1)
   const uname = countUnits(l).find(x => x.id === unit)?.name ?? l.unit
-  note.value = t('kc.rc.scan_hit', { name: l.name, unit: uname })
+  note.value = t('kc.rc.scan_hit', { name: l.name + (l.part != null ? ' · ' + l.place : ''), unit: uname })
   await save(l)
-  await focus(l.stock_item_id)
+  await focus(l.key)
 }
 
 async function submit() {
@@ -335,48 +356,50 @@ const prefer = ref(gridPrefer())
 const page = computed(() => wide.value && prefer.value && !props.work)
 function switchTo(grid: boolean) { prefer.value = grid; setGridPrefer(grid) }
 const sheetRef = ref<InstanceType<typeof StockGrid> | null>(null)
-// the lines in the order of the sheet (only those asked again when recounting)
-const rows = computed(() => (c.value?.lines ?? []).filter(l => !c.value?.recounting || l.recount))
+// the rows in the order of the sheet (only those asked again when recounting)
+const rows = computed(() => allRows.value.filter(l => !c.value?.recounting || l.recount))
 // a line's k-th pack (the largest first)
-const packOf = (l: StockCountLine, k: number) => k < l.units.length ? countUnits(l)[k] : null
+const packOf = (l: Row, k: number) => k < l.units.length ? countUnits(l)[k] : null
 const twoPacks = computed(() => rows.value.some(l => l.units.length > 1))
-const boxOf = (l: StockCountLine, unit: number) => boxes[l.stock_item_id]?.[unit] ?? ''
-function setBox(l: StockCountLine, unit: number, v: Cell) {
-  const b = (boxes[l.stock_item_id] ??= {})
+const boxOf = (l: Row, unit: number) => boxes[l.key]?.[unit] ?? ''
+// a line kept in several places: its book and difference on its last place
+const lastPart = (l: Row) => l.part == null || l.line.parts?.[l.line.parts.length - 1]?.place_id === l.part
+function setBox(l: Row, unit: number, v: Cell) {
+  const b = (boxes[l.key] ??= {})
   b[unit] = v == null ? '' : String(v)
   void save(l)
 }
 const packCol = (k: number, label: string): GridCol => ({
   key: 'pack' + k, label, kind: 'num', calc: true, stop: true, width: '96px', right: true, test: 'grid-pack' + k,
-  ro: (l: StockCountLine) => !editable(l) || !packOf(l, k), ph: (l: StockCountLine) => packOf(l, k)?.name ?? '',
-  get: (l: StockCountLine) => packOf(l, k) ? boxOf(l, packOf(l, k)!.id) : '',
-  set: (l: StockCountLine, v: Cell) => { const u = packOf(l, k); if (u) setBox(l, u.id, v) },
-  text: (l: StockCountLine) => packOf(l, k) && boxOf(l, packOf(l, k)!.id) ? boxOf(l, packOf(l, k)!.id) + ' ' + packOf(l, k)!.name : '',
+  ro: (l: Row) => !editable(l) || !packOf(l, k), ph: (l: Row) => packOf(l, k)?.name ?? '',
+  get: (l: Row) => packOf(l, k) ? boxOf(l, packOf(l, k)!.id) : '',
+  set: (l: Row, v: Cell) => { const u = packOf(l, k); if (u) setBox(l, u.id, v) },
+  text: (l: Row) => packOf(l, k) && boxOf(l, packOf(l, k)!.id) ? boxOf(l, packOf(l, k)!.id) + ' ' + packOf(l, k)!.name : '',
 })
-const sumText = (l: StockCountLine) => {
-  const w = joinCount(l, boxes[l.stock_item_id] ?? {})
+const sumText = (l: Row) => {
+  const w = joinCount(l, boxes[l.key] ?? {})
   return w.qty == null ? '' : qtyText(w.qty, l.unit)
 }
 const cols = computed<GridCol[]>(() => {
   const list: GridCol[] = [
     { key: 'place', label: t('kc.gd.col.place'), kind: 'show', width: '110px', test: 'grid-place',
-      get: (l: StockCountLine, i: number) => i > 0 && rows.value[i - 1].place === l.place ? '' : l.place || t('kc.ct.r.no_place') },
+      get: (l: Row, i: number) => i > 0 && rows.value[i - 1].place === l.place ? '' : l.place || t('kc.ct.r.no_place') },
     { key: 'item', label: t('kc.gd.col.item'), kind: 'show', width: '26%', test: 'grid-item',
-      get: (l: StockCountLine) => l.name + (l.recount ? ' · ' + t('kc.ct.r.recount_tag') : '') },
+      get: (l: Row) => l.name + (l.part != null ? ' · ' + t('kc.lv.part_tag') : '') + (l.recount ? ' · ' + t('kc.ct.r.recount_tag') : '') },
     packCol(0, t('kc.gd.col.packs')),
   ]
   if (twoPacks.value) list.push(packCol(1, t('kc.gd.col.packs2')))
   list.push({ key: 'loose', label: t('kc.gd.col.loose'), kind: 'num', calc: true, stop: true, width: '96px', right: true, test: 'grid-loose',
-    ro: (l: StockCountLine) => !editable(l), ph: (l: StockCountLine) => l.unit,
-    get: (l: StockCountLine) => boxOf(l, 0), set: (l: StockCountLine, v: Cell) => setBox(l, 0, v),
-    text: (l: StockCountLine) => boxOf(l, 0) ? boxOf(l, 0) + ' ' + l.unit : '' })
+    ro: (l: Row) => !editable(l), ph: (l: Row) => l.unit,
+    get: (l: Row) => boxOf(l, 0), set: (l: Row, v: Cell) => setBox(l, 0, v),
+    text: (l: Row) => boxOf(l, 0) ? boxOf(l, 0) + ' ' + l.unit : '' })
   list.push({ key: 'sum', label: t('kc.gd.col.sum'), kind: 'show', width: '110px', right: true, test: 'grid-sum', get: sumText,
-    mark: (l: StockCountLine) => written(l) ? 'ok' : '' })
+    mark: (l: Row) => written(l) ? 'ok' : '' })
   if (c.value?.see_book) {
     list.push({ key: 'book', label: t('kc.gd.col.book'), kind: 'show', width: '100px', right: true, test: 'grid-book',
-      get: (l: StockCountLine) => l.book != null ? qtyText(l.book, l.unit) : '' })
+      get: (l: Row) => l.book != null && lastPart(l) ? qtyText(l.book, l.unit) : '' })
     list.push({ key: 'diff', label: t('kc.gd.col.diff'), kind: 'show', width: '100px', right: true, test: 'grid-diff',
-      get: (l: StockCountLine) => l.diff != null ? signedQty(l.diff, l.unit) : '', mark: (l: StockCountLine) => l.over ? 'bad' : '' })
+      get: (l: Row) => l.diff != null && lastPart(l) ? signedQty(l.diff, l.unit) : '', mark: (l: Row) => l.over && lastPart(l) ? 'bad' : '' })
   }
   return list
 })
@@ -385,17 +408,22 @@ const foot = computed<Record<string, string>>(() => ({ item: t('kc.gd.counted', 
 const watchList = computed<Watch[]>(() => {
   const out: Watch[] = []
   const left = rows.value.map((l, i) => ({ l, i })).filter(x => editable(x.l) && !written(x.l))
-  for (const x of left.slice(0, 8)) out.push({ i: x.i, col: x.l.units.length ? 'pack0' : 'loose', kind: 'warn', text: t('kc.gd.w.uncounted', { row: x.i + 1, name: x.l.name }) })
+  for (const x of left.slice(0, 8)) out.push({ i: x.i, col: x.l.units.length ? 'pack0' : 'loose', kind: 'warn', text: t('kc.gd.w.uncounted', { row: x.i + 1, name: x.l.name + (x.l.part != null ? ' · ' + x.l.place : '') }) })
   if (left.length > 8) out.push({ i: left[8].i, col: 'loose', kind: 'warn', text: t('kc.gd.w.left', { n: left.length - 8 }) })
   // written before another count changed the book: count it again (that count is not taken twice)
   if (counting.value) rows.value.forEach((l, i) => {
-    if (l.overtaken) out.push({ i, col: 'loose', kind: 'warn', text: t('kc.gd.w.overtaken', { row: i + 1, name: l.name, no: l.overtaken }) })
+    for (const h of lastPart(l) ? l.hints ?? [] : []) out.push({ i, col: 'item', kind: 'warn', text: `${l.name}：${hintText(h, l.unit)}` })
+    if (l.overtaken && lastPart(l)) out.push({ i, col: 'loose', kind: 'warn', text: t('kc.gd.w.overtaken', { row: i + 1, name: l.name, no: l.overtaken }) })
   })
   if (c.value?.see_book) rows.value.forEach((l, i) => {
-    if (l.over && l.diff != null) out.push({ i, col: 'loose', kind: 'bad', text: t('kc.gd.w.diff', { row: i + 1, name: l.name, q: signedQty(l.diff, l.unit) }) })
+    if (l.over && l.diff != null && lastPart(l)) out.push({ i, col: 'loose', kind: 'bad', text: t('kc.gd.w.diff', { row: i + 1, name: l.name, q: signedQty(l.diff, l.unit) }) })
   })
   return out
 })
+// written with no network: when (this device's clock)
+const hm = (s?: string) => s ? new Date(s).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
+const alsoText = (l: Row) => t('kc.lv.also', { list: otherPlaces(l).map(p => p.qty == null ? t('kc.lv.also_left', { place: p.place })
+  : t('kc.lv.also_done', { place: p.place, q: qtyText(p.qty, l.unit) })).join('、') })
 </script>
 
 <template>
@@ -415,6 +443,11 @@ const watchList = computed<Watch[]>(() => {
     <div v-if="note" class="banner info small" data-testid="count-note">{{ note }}</div>
     <div v-if="c && c.recounting" class="banner warn small" data-testid="count-recounting">{{ t('kc.ct.r.recounting') }}</div>
     <div v-else-if="c && !c.see_book" class="banner warn small" data-testid="count-blind">🙈 {{ t('kc.ct.r.blind') }}</div>
+    <div v-if="c && counting && !c.recounting" class="banner small cut" data-testid="count-cutoff">
+      <b v-if="c.cutoff.length">{{ t('kc.lv.cutoff') }}</b>
+      <div v-for="h in c.cutoff" :key="h.kind + h.no" data-testid="count-cut" :data-kind="h.kind">· {{ hintText(h) }}</div>
+      <div class="muted">{{ t('kc.lv.tip') }}</div>
+    </div>
     <StockGrid v-if="c" ref="sheetRef" kind="count" :cols="cols" :rows="rows" :foot="foot" test="count-grid" @submit="submit" />
   </StockPage>
   <div v-else class="sheet-mask" @click.self="emit('close')">
@@ -436,6 +469,11 @@ const watchList = computed<Watch[]>(() => {
         <div v-if="note" class="banner info small" data-testid="count-note">{{ note }}</div>
         <div v-if="c && c.recounting" class="banner warn small" data-testid="count-recounting">{{ t('kc.ct.r.recounting') }}</div>
         <div v-else-if="c && !c.see_book && !(split && view === null)" class="banner warn small" data-testid="count-blind">🙈 {{ t('kc.ct.r.blind') }}</div>
+        <div v-if="c && counting && !c.recounting && !reordering && view === null" class="banner small cut" data-testid="count-cutoff">
+          <b v-if="c.cutoff.length">{{ t('kc.lv.cutoff') }}</b>
+          <div v-for="h in c.cutoff" :key="h.kind + h.no" data-testid="count-cut" :data-kind="h.kind">· {{ hintText(h) }}</div>
+          <div class="muted">{{ t('kc.lv.tip') }}</div>
+        </div>
         <!-- the places given to people (Q10) -->
         <template v-if="split && view === null && c">
           <div class="banner info small" data-testid="count-split">👥 {{ t('kc.cr.split_hint') }}</div>
@@ -464,31 +502,39 @@ const watchList = computed<Watch[]>(() => {
             <span v-if="reordering && !split" class="row mv">
               <button type="button" class="btn small" data-act="place-up" :aria-label="t('kc.cr.up')" @click="movePlace(g.id, -1)">↑</button>
               <button type="button" class="btn small" data-act="place-down" :aria-label="t('kc.cr.down')" @click="movePlace(g.id, 1)">↓</button></span></div>
-          <div v-for="l in g.lines" :key="l.stock_item_id" class="cline" :class="{ on: written(l) }" :data-line="l.stock_item_id"
-            :data-stock="l.name">
+          <div v-for="l in g.lines" :key="l.key" class="cline" :class="{ on: written(l) }" :data-line="l.key"
+            :data-stock="l.name" :data-part="l.part != null ? l.place : null">
             <div class="row between">
-              <b>{{ l.name }} <span v-if="l.recount" class="tag">{{ t('kc.ct.r.recount_tag') }}</span></b>
+              <b>{{ l.name }} <span v-if="l.part != null && !reordering" class="tag ptag">{{ t('kc.lv.part_tag') }}</span>
+                <span v-if="l.recount" class="tag">{{ t('kc.ct.r.recount_tag') }}</span></b>
               <span v-if="reordering" class="row mv">
                 <button type="button" class="btn small" data-act="up" :aria-label="t('kc.cr.up')" @click="moveLine(l, -1)">↑</button>
                 <button type="button" class="btn small" data-act="down" :aria-label="t('kc.cr.down')" @click="moveLine(l, 1)">↓</button></span>
               <span v-else-if="written(l)" class="ok">✓</span>
             </div>
             <div v-if="c?.see_book && l.book != null" class="small muted" data-testid="count-book">
-              {{ t('kc.ct.r.book', { q: qtyText(l.book, l.unit) }) }}
+              {{ l.part != null ? t('kc.lv.all_book', { q: qtyText(l.book, l.unit) }) : t('kc.ct.r.book', { q: qtyText(l.book, l.unit) }) }}
               <span v-if="l.diff != null" :class="{ red: l.diff < 0, green: l.diff > 0 }"> · {{ t('kc.ct.r.diff', { q: signedQty(l.diff, l.unit) }) }}</span>
             </div>
-            <div v-if="c?.see_book && l.pending" class="small muted">{{ t('kc.ct.r.pending', { q: qtyText(l.pending, l.unit) }) }}</div>
+            <div v-if="c?.see_book && l.pending" class="small muted" data-testid="count-pending">{{ l.making ? t('kc.lv.making', { q: qtyText(l.pending, l.unit), m: qtyText(l.making, l.unit) })
+              : t('kc.ct.r.pending', { q: qtyText(l.pending, l.unit) }) }}</div>
+            <div v-if="c?.see_book && l.waiting" class="small muted" data-testid="count-waiting">{{ t('kc.lv.waiting', { q: qtyText(l.waiting, l.unit) }) }}</div>
+            <template v-if="counting && !reordering">
+              <div v-for="h in l.hints ?? []" :key="h.kind + h.no" class="small hint" data-testid="count-hint" :data-kind="h.kind">⚠ {{ hintText(h, l.unit) }}</div>
+              <div v-if="l.part != null" class="small muted" data-testid="count-also">{{ alsoText(l) }} · {{ t('kc.lv.together') }}</div>
+            </template>
+            <div v-if="l.written_at" class="small muted" data-testid="count-offline">📵 {{ t(l.late ? 'kc.lv.late' : 'kc.lv.offline', { at: hm(l.written_at) }) }}</div>
             <div v-if="l.overtaken && counting" class="small taken" data-testid="count-overtaken">⚠ {{ t('kc.ct.r.overtaken', { no: l.overtaken }) }}</div>
             <div v-if="l.units.length && editable(l) && !written(l) && !reordering" class="small muted">{{ t('kc.ct.r.mixed', { unit: l.units[0].name }) }}</div>
             <div v-if="!reordering" class="row boxes">
-              <label v-for="u in countUnits(l)" :key="u.id" class="box" :class="{ act: pad && act?.item === l.stock_item_id && act.unit === u.id }">
-                <input v-model="boxes[l.stock_item_id][u.id]" :type="pad ? 'text' : 'number'" :inputmode="pad ? 'none' : 'decimal'" min="0" step="any"
+              <label v-for="u in countUnits(l)" :key="u.id" class="box" :class="{ act: pad && act?.key === l.key && act.unit === u.id }">
+                <input v-model="boxes[l.key][u.id]" :type="pad ? 'text' : 'number'" :inputmode="pad ? 'none' : 'decimal'" min="0" step="any"
                   :disabled="!editable(l)" :data-unit="u.id === 0 ? 'base' : u.name" @focus="onFocus(l, u.id)" @change="save(l)"
                   @keydown.enter.prevent="($event.target as HTMLInputElement).blur(); next()" />
                 <span>{{ u.name }}</span>
               </label>
             </div>
-            <div v-if="calcNote[l.stock_item_id] && !reordering" class="small calc" data-testid="count-calc">{{ calcNote[l.stock_item_id] }}</div>
+            <div v-if="calcNote[l.key] && !reordering" class="small calc" data-testid="count-calc">{{ calcNote[l.key] }}</div>
           </div>
         </template>
         <button v-if="c?.status === 'counting'" class="btn small link danger dropbtn" data-testid="count-drop" @click="drop">{{ t('kc.ct.r.drop') }}</button>
@@ -529,6 +575,9 @@ const watchList = computed<Watch[]>(() => {
 .red { color: var(--brand); }
 .green { color: #1e7b3c; }
 .taken { color: #a15c00; }
+.hint { color: #a15c00; }
+.ptag { background: #e8f0fe; color: #1a56c4; }
+.cut { background: #fbf6ec; color: #6b5a4e; display: grid; gap: 2px; }
 .foot { gap: 8px; }
 /* 按位置分人 (Q10) */
 .pcard { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 6px; background: #fff; cursor: pointer; }

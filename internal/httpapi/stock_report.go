@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"strconv"
 	"time"
 
@@ -92,7 +93,8 @@ func (s *Server) stockFlowReport(c *gin.Context, bid int64) {
 func (s *Server) stockGapReport(c *gin.Context, bid int64) {
 	from, _ := strconv.ParseInt(c.Query("from"), 10, 64)
 	to, _ := strconv.ParseInt(c.Query("to"), 10, 64)
-	v, err := s.App.StockGapReport(c, currentUser(c), bid, from, to)
+	// ?by=item: each stock item between its own last two counts (轮着盘, 27.18)
+	v, err := s.App.StockGapReport(c, currentUser(c), bid, from, to, c.Query("by") == "item")
 	if err != nil || !wantsXLSX(c) {
 		reply(c, v, err)
 		return
@@ -102,13 +104,28 @@ func (s *Server) stockGapReport(c *gin.Context, bid int64) {
 		w("理论用量", "Should have used"), w("理论金额", "Should have used, amount"), w("实际用量", "Used"), w("实际金额", "Used, amount"),
 		w("登记的损耗", "Waste written down"), w("损耗金额", "Waste amount"), w("说不清的", "Unexplained"),
 		w("说不清的金额", "Unexplained amount"), w("占该用的 %", "Of what it should have used, %")}}
+	if v.ByItem {
+		rows[0] = append(rows[0], w("从", "From"), w("到", "To"))
+	}
+	b, err := s.App.BranchByID(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	loc := zone(b.Timezone)
 	for _, r := range v.Rows {
-		rows = append(rows, []any{r.Name, r.Unit, qtyOf(r.Open.Qty), qtyOf(r.In.Qty), qtyOf(r.Close.Qty), qtyOf(r.Theory.Qty),
+		row := []any{r.Name, r.Unit, qtyOf(r.Open.Qty), qtyOf(r.In.Qty), qtyOf(r.Close.Qty), qtyOf(r.Theory.Qty),
 			amountOrNil(r.Theory.Amount), qtyOf(r.Actual.Qty), amountOrNil(r.Actual.Amount), qtyOf(r.Waste.Qty),
-			amountOrNil(r.Waste.Amount), qtyOf(r.Unknown.Qty), amountOrNil(r.Unknown.Amount), pctOrNil(r.PctBP)})
+			amountOrNil(r.Waste.Amount), qtyOf(r.Unknown.Qty), amountOrNil(r.Unknown.Amount), pctOrNil(r.PctBP)}
+		if v.ByItem {
+			row = append(row, fmt.Sprint(r.FromNo, " ", stamp(r.FromAt, loc)), fmt.Sprint(r.ToNo, " ", stamp(r.ToAt, loc)))
+		}
+		rows = append(rows, row)
 	}
 	name := "stock-gap"
-	if v.From != nil && v.To != nil {
+	if v.ByItem {
+		name += "-by-item"
+	} else if v.From != nil && v.To != nil {
 		name += "-" + v.From.No + "-" + v.To.No
 	}
 	sendXLSX(c, name, xlsx.Sheet{Name: w("理论 vs 实际", "Should vs used"), Rows: rows})

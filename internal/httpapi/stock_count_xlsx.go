@@ -1,6 +1,10 @@
 package httpapi
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -38,10 +42,18 @@ func (s *Server) countXLSX(c *gin.Context, bid int64, v *app.StockCount) {
 		{w("已盘", "Counted"), v.Counted, w("共", "of"), len(v.Lines)},
 	}
 	amounts := v.Loss != nil || anyAmount(v.Lines)
+	parts := false
+	for _, l := range v.Lines {
+		parts = parts || len(l.Parts) > 0
+	}
 	head := []any{w("位置", "Place"), w("库存品", "Stock item"), w("单位", "Unit"), w("写的", "Written"), w("实盘", "Counted")}
+	if parts {
+		head = append(head, w("各处", "In each place"))
+	}
+	// 27.18: what there should have been = book + not made − wastes waiting
 	if v.SeeBook {
-		head = append(head, w("写下时账面", "Book then"), w("已下单没出餐", "Ordered, not made"), w("差", "Off by"),
-			w("差 %", "Off by, %"), w("超线", "Past the line"), w("第一次", "First count"))
+		head = append(head, w("写下时账面", "Book then"), w("已下单没出餐", "Ordered, not made"), w("其中在做", "Of it, being made"),
+			w("待批报损", "Waste waiting"), w("差", "Off by"), w("差 %", "Off by, %"), w("超线", "Past the line"), w("第一次", "First count"))
 	}
 	if amounts {
 		head = append(head, w("金额", "Amount"))
@@ -55,6 +67,20 @@ func (s *Server) countXLSX(c *gin.Context, bid int64, v *app.StockCount) {
 			p = place
 		}
 		row := []any{p, l.Name, l.Unit, l.Typed, qtyOrNil(l.Qty)}
+		if parts {
+			var each []string
+			for _, x := range l.Parts {
+				n := w("没数", "not counted")
+				if x.Qty != nil {
+					n = strconv.FormatFloat(qtyOf(*x.Qty), 'f', -1, 64)
+					if x.Typed != "" {
+						n = x.Typed
+					}
+				}
+				each = append(each, x.Place+" "+n)
+			}
+			row = append(row, strings.Join(each, " + "))
+		}
 		if v.SeeBook {
 			over := ""
 			if l.Over {
@@ -64,7 +90,8 @@ func (s *Server) countXLSX(c *gin.Context, bid int64, v *app.StockCount) {
 			if l.Pct != nil {
 				pct = float64(*l.Pct) / 10
 			}
-			row = append(row, qtyOrNil(l.Book), qtyOrNil(l.Pending), qtyOrNil(l.Diff), pct, over, qtyOrNil(l.FirstQty))
+			row = append(row, qtyOrNil(l.Book), qtyOrNil(l.Pending), qtyOrNil(l.Making), qtyOrNil(l.Waiting), qtyOrNil(l.Diff), pct, over,
+				qtyOrNil(l.FirstQty))
 		}
 		if amounts {
 			row = append(row, amountOrNil(l.Amount))
@@ -79,6 +106,16 @@ func (s *Server) countXLSX(c *gin.Context, bid int64, v *app.StockCount) {
 			note = w("要复盘", "To count again")
 		case l.Recount:
 			note = w("复盘", "Counted again")
+		}
+		// written with no network (G3)
+		if l.WrittenAt != nil {
+			at := fmt.Sprint(stamp(l.WrittenAt, loc))
+			off := w("没网时 "+at+" 写的，按那一刻的账面", "Written with no network at "+at+": the book of then")
+			if l.Late {
+				off = w("没网时 "+at+" 写的，过了 24 小时才交上，按交上那一刻的账面",
+					"Written with no network at "+at+", in a day later: the book of when it came in")
+			}
+			note = strings.TrimPrefix(note+"；"+off, "；")
 		}
 		row = append(row, l.CountedBy, stamp(l.CountedAt, loc), note)
 		rows = append(rows, row)

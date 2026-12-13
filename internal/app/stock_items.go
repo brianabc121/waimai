@@ -432,6 +432,9 @@ type StockLevel struct {
 	// OnWay is what is ordered and not come, or sent by another store and
 	// not taken in (the overview only; F7's 按标准量补齐)
 	OnWay int64 `json:"on_way,omitempty"`
+	// LastCounted: when it was last counted in a count taken (the overview
+	// only; 上次盘点, 27.18)
+	LastCounted *time.Time `json:"last_counted,omitempty"`
 }
 
 // unitPrice is the price of one base unit in thousandths of a cent.

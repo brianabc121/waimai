@@ -336,6 +336,11 @@ type StockGapRow struct {
 	PctBP       *int   `json:"pct_bp"`
 	// Flag: more than 5% of what it should have used is unexplained
 	Flag bool `json:"flag"`
+	// each by its own last two counts (G5): between which and when
+	FromNo string     `json:"from_no,omitempty"`
+	ToNo   string     `json:"to_no,omitempty"`
+	FromAt *time.Time `json:"from_at,omitempty"`
+	ToAt   *time.Time `json:"to_at,omitempty"`
 }
 
 // StockGapWindow is one span between two counts of a sheet, for the cost
@@ -380,6 +385,9 @@ type StockGap struct {
 	ActualBP *int             `json:"actual_bp"`
 	Windows  []StockGapWindow `json:"windows"`
 	Top      *StockGapHint    `json:"top"`
+	// ByItem: each stock item between its own last two counts taken
+	// (counted in turn, Q5), not between two counts
+	ByItem bool `json:"by_item"`
 }
 
 type gapItem struct {
@@ -389,6 +397,14 @@ type gapItem struct {
 type gapCalc struct {
 	start, end time.Time
 	items      map[int64]*gapItem
+}
+
+// gapPair is a stock item between two lines of counts taken: the counts
+// and the moments the lines were written down.
+type gapPair struct {
+	item, docA, docB int64
+	ta, tb           time.Time
+	noA, noB         string
 }
 
 // gapOf works 理论 vs 实际 out for the items counted in both counts, each
@@ -402,34 +418,42 @@ type gapCalc struct {
 //	期末 = the moves up to the second moment + both counts'
 //	实际用量 = 期初 + in − 期末
 func gapOf(ctx context.Context, q Querier, branchID, from, to int64) (*gapCalc, error) {
-	g := &gapCalc{items: map[int64]*gapItem{}}
-	type moment struct{ a, b time.Time }
-	at := map[int64]moment{}
+	var pairs []gapPair
 	if err := rowsEach(ctx, q, `SELECT la.stock_item_id, la.counted_at, lb.counted_at
 		FROM stock_count_lines la JOIN stock_count_lines lb ON lb.stock_item_id = la.stock_item_id AND lb.doc_id = $2
 		WHERE la.doc_id = $1 AND la.qty IS NOT NULL AND lb.qty IS NOT NULL AND la.counted_at < lb.counted_at
 			AND la.overtaken_by IS NULL AND lb.overtaken_by IS NULL`,
 		[]any{from, to}, func(r pgx.Rows) error {
-			var id int64
-			var m moment
-			if err := r.Scan(&id, &m.a, &m.b); err != nil {
-				return err
-			}
-			at[id] = m
-			if m.a.After(g.start) {
-				g.start = m.a
-			}
-			if m.b.After(g.end) {
-				g.end = m.b
-			}
-			return nil
+			p := gapPair{docA: from, docB: to}
+			err := r.Scan(&p.item, &p.ta, &p.tb)
+			pairs = append(pairs, p)
+			return err
 		}); err != nil {
 		return nil, err
 	}
-	if len(at) == 0 {
+	return gapOfPairs(ctx, q, branchID, pairs)
+}
+
+// gapOfPairs works 理论 vs 实际 out for stock items each between two lines
+// of counts taken (gapOf: of the same two counts; by item: each its own
+// last two, G5).
+func gapOfPairs(ctx context.Context, q Querier, branchID int64, pairs []gapPair) (*gapCalc, error) {
+	g := &gapCalc{items: map[int64]*gapItem{}}
+	if len(pairs) == 0 {
 		return g, nil
 	}
-	ids := keysOf(at)
+	n := len(pairs)
+	ids, docA, docB := make([]int64, n), make([]int64, n), make([]int64, n)
+	ta, tb := make([]time.Time, n), make([]time.Time, n)
+	for i, p := range pairs {
+		ids[i], docA[i], docB[i], ta[i], tb[i] = p.item, p.docA, p.docB, p.ta, p.tb
+		if p.ta.After(g.start) {
+			g.start = p.ta
+		}
+		if p.tb.After(g.end) {
+			g.end = p.tb
+		}
+	}
 	type part struct {
 		early, dA, dB qa
 		window        map[string]qa
@@ -439,14 +463,12 @@ func gapOf(ctx context.Context, q Querier, branchID, from, to int64) (*gapCalc, 
 		parts[id] = &part{window: map[string]qa{}}
 	}
 	if err := rowsEach(ctx, q, `WITH l AS (
-			SELECT la.stock_item_id, la.counted_at AS ta, lb.counted_at AS tb
-			FROM stock_count_lines la JOIN stock_count_lines lb ON lb.stock_item_id = la.stock_item_id AND lb.doc_id = $3
-			WHERE la.doc_id = $2 AND la.stock_item_id = ANY($4))
-		SELECT m.stock_item_id, CASE WHEN m.doc_id = $2 THEN 'A' WHEN m.doc_id = $3 THEN 'B' ELSE `+moveKey+` END,
+			SELECT * FROM unnest($2::bigint[], $3::bigint[], $4::bigint[], $5::timestamptz[], $6::timestamptz[]) AS l(stock_item_id, da, db, ta, tb))
+		SELECT m.stock_item_id, CASE WHEN m.doc_id = l.da THEN 'A' WHEN m.doc_id = l.db THEN 'B' ELSE `+moveKey+` END,
 			m.created_at <= l.ta, sum(m.qty), sum(m.amount)
 		FROM stock_moves m JOIN l ON l.stock_item_id = m.stock_item_id LEFT JOIN stock_docs d ON d.id = m.doc_id
-		WHERE m.branch_id = $1 AND (m.created_at <= l.tb OR m.doc_id IN ($2, $3))
-		GROUP BY 1, 2, 3`, []any{branchID, from, to, ids}, func(r pgx.Rows) error {
+		WHERE m.branch_id = $1 AND (m.created_at <= l.tb OR m.doc_id IN (l.da, l.db))
+		GROUP BY 1, 2, 3`, []any{branchID, ids, docA, docB, ta, tb}, func(r pgx.Rows) error {
 		var id int64
 		var key string
 		var early bool
@@ -605,16 +627,20 @@ func countBefore(list []StockCountPick, c StockCountPick) *StockCountPick {
 }
 
 // StockGapReport is 理论 vs 实际 between counts from and to (0: the latest
-// taken and the one before it, of the same sheet when there is one).
-func (a *App) StockGapReport(ctx context.Context, u *User, branchID, from, to int64) (*StockGap, error) {
+// taken and the one before it, of the same sheet when there is one), or,
+// byItem, each stock item between its own last two counts taken (G5).
+func (a *App) StockGapReport(ctx context.Context, u *User, branchID, from, to int64, byItem bool) (*StockGap, error) {
 	costs := canCost(u, branchID)
-	out := &StockGap{Counts: []StockCountPick{}, Rows: []StockGapRow{}, Windows: []StockGapWindow{}, CanCost: costs}
+	out := &StockGap{Counts: []StockCountPick{}, Rows: []StockGapRow{}, Windows: []StockGapWindow{}, CanCost: costs, ByItem: byItem}
 	var err error
 	if out.Counts, err = countPicks(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
 	if out.Counts == nil {
 		out.Counts = []StockCountPick{}
+	}
+	if byItem {
+		return a.gapByItem(ctx, branchID, costs, out)
 	}
 	find := func(id int64) *StockCountPick {
 		for i := range out.Counts {
@@ -656,9 +682,35 @@ func (a *App) StockGapReport(ctx context.Context, u *User, branchID, from, to in
 		return out, nil
 	}
 	out.Start, out.End = &g.start, &g.end
-	names, err := stockNames(ctx, a.DB, keysOf(g.items))
+	theory, actual, err := gapRows(ctx, a.DB, costs, g, nil, out)
 	if err != nil {
 		return nil, err
+	}
+	if costs {
+		ls, err := salesLines(ctx, a.DB, branchID, g.start, g.end, 0, true)
+		if err != nil {
+			return nil, err
+		}
+		sales := salesTotal(ls)
+		out.Sales = &sales
+		out.TheoryBP, out.ActualBP = bpOf(theory.a, sales), bpOf(actual.a, sales)
+		if out.Windows, err = a.gapWindows(ctx, branchID, out.Counts, *out.To); err != nil {
+			return nil, err
+		}
+	}
+	if err := a.gapTop(ctx, branchID, g, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// gapRows are the rows of 理论 vs 实际, the most unexplained first, and the
+// totals (by item: each row says between which counts); theory and actual
+// in all.
+func gapRows(ctx context.Context, q Querier, costs bool, g *gapCalc, pairs map[int64]gapPair, out *StockGap) (qa, qa, error) {
+	names, err := stockNames(ctx, q, keysOf(g.items))
+	if err != nil {
+		return qa{}, qa{}, err
 	}
 	var theory, actual, waste, unknown qa
 	for id, x := range g.items {
@@ -667,6 +719,10 @@ func (a *App) StockGapReport(ctx context.Context, u *User, branchID, from, to in
 			In: x.in.show(costs), Close: x.close.show(costs), Theory: x.theory.show(costs), Actual: x.actual.show(costs),
 			Waste: x.waste.show(costs), Unknown: x.unknown.show(costs), PctBP: bpOf(x.unknown.q, x.theory.q+x.waste.q)}
 		row.Flag = row.PctBP != nil && *row.PctBP > 500 || row.PctBP == nil && x.unknown.q != 0
+		if p, ok := pairs[id]; ok {
+			ta, tb := p.ta, p.tb
+			row.FromNo, row.ToNo, row.FromAt, row.ToAt = p.noA, p.noB, &ta, &tb
+		}
 		theory, actual, waste, unknown = theory.plus(x.theory), actual.plus(x.actual), waste.plus(x.waste), unknown.plus(x.unknown)
 		out.Rows = append(out.Rows, row)
 	}
@@ -694,30 +750,76 @@ func (a *App) StockGapReport(ctx context.Context, u *User, branchID, from, to in
 	})
 	out.Theory, out.Actual = showAmt(costs, theory.a), showAmt(costs, actual.a)
 	out.Waste, out.Unknown = showAmt(costs, waste.a), showAmt(costs, unknown.a)
-	if costs {
-		ls, err := salesLines(ctx, a.DB, branchID, g.start, g.end, 0, true)
-		if err != nil {
-			return nil, err
+	return theory, actual, nil
+}
+
+// gapByItem is 理论 vs 实际 of each stock item between its own last two
+// lines of counts taken (a line another count took first not counting): a
+// store counting in turn has no two counts of everything (Q5). Each row its
+// own span, so no sales and cost rates.
+func (a *App) gapByItem(ctx context.Context, branchID int64, costs bool, out *StockGap) (*StockGap, error) {
+	last := map[int64][]gapPair{}
+	if err := rowsEach(ctx, a.DB, `SELECT stock_item_id, doc_id, seq, counted_at FROM (
+			SELECT l.stock_item_id, l.doc_id, d.seq, l.counted_at,
+				row_number() OVER (PARTITION BY l.stock_item_id ORDER BY l.counted_at DESC, l.id DESC) AS n
+			FROM stock_count_lines l JOIN stock_docs d ON d.id = l.doc_id
+			WHERE d.branch_id = $1 AND d.kind = 'count' AND d.status = 'posted' AND l.qty IS NOT NULL AND l.overtaken_by IS NULL) x
+		WHERE n <= 2 ORDER BY stock_item_id, n`, []any{branchID}, func(r pgx.Rows) error {
+		var item, doc int64
+		var seq int
+		var at time.Time
+		if err := r.Scan(&item, &doc, &seq, &at); err != nil {
+			return err
 		}
-		sales := salesTotal(ls)
-		out.Sales = &sales
-		out.TheoryBP, out.ActualBP = bpOf(theory.a, sales), bpOf(actual.a, sales)
-		if out.Windows, err = a.gapWindows(ctx, branchID, out.Counts, *out.To); err != nil {
-			return nil, err
-		}
+		last[item] = append(last[item], gapPair{item: item, docB: doc, tb: at, noB: docNo("count", seq)})
+		return nil
+	}); err != nil {
+		return nil, err
 	}
+	var pairs []gapPair
+	byID := map[int64]gapPair{}
+	for id, ls := range last {
+		if len(ls) < 2 || !ls[1].tb.Before(ls[0].tb) || ls[0].docB == ls[1].docB {
+			continue
+		}
+		p := gapPair{item: id, docA: ls[1].docB, ta: ls[1].tb, noA: ls[1].noB, docB: ls[0].docB, tb: ls[0].tb, noB: ls[0].noB}
+		pairs = append(pairs, p)
+		byID[id] = p
+	}
+	g, err := gapOfPairs(ctx, a.DB, branchID, pairs)
+	if err != nil {
+		return nil, err
+	}
+	if len(g.items) == 0 {
+		return out, nil
+	}
+	if _, _, err := gapRows(ctx, a.DB, costs, g, byID, out); err != nil {
+		return nil, err
+	}
+	if err := a.gapTop(ctx, branchID, g, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// gapTop is where to look first for the item with the most unexplained.
+func (a *App) gapTop(ctx context.Context, branchID int64, g *gapCalc, out *StockGap) error {
 	if top := out.Rows[0]; top.Unknown.Qty > 0 {
 		h := &StockGapHint{StockItemID: top.StockItemID, Name: top.Name, Sheets: []string{}}
+		start, end := g.start, g.end
+		if top.FromAt != nil {
+			start, end = *top.FromAt, *top.ToAt
+		}
 		if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT d.id) FROM stock_docs d JOIN stock_doc_lines l ON l.doc_id = d.id
 			WHERE d.branch_id = $1 AND d.kind = 'receive' AND l.stock_item_id = $2 AND d.created_at > $3 AND d.created_at <= $4`,
-			branchID, top.StockItemID, g.start, g.end).Scan(&h.Receipts); err != nil {
-			return nil, err
+			branchID, top.StockItemID, start, end).Scan(&h.Receipts); err != nil {
+			return err
 		}
 		if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT i.id) FROM menu_items i
 			LEFT JOIN recipe_lines r ON r.item_id = i.id LEFT JOIN menu_item_stock s ON s.item_id = i.id
 			WHERE i.branch_id = $1 AND NOT i.archived AND (r.stock_item_id = $2 OR s.stock_item_id = $2)`,
 			branchID, top.StockItemID).Scan(&h.Products); err != nil {
-			return nil, err
+			return err
 		}
 		if err := rowsEach(ctx, a.DB, `SELECT name FROM count_sheets WHERE branch_id = $1 AND NOT archived
 			AND (full_count OR $2 = ANY(item_ids)) ORDER BY sort, id`, []any{branchID, top.StockItemID}, func(r pgx.Rows) error {
@@ -726,11 +828,11 @@ func (a *App) StockGapReport(ctx context.Context, u *User, branchID, from, to in
 			h.Sheets = append(h.Sheets, n)
 			return err
 		}); err != nil {
-			return nil, err
+			return err
 		}
 		out.Top = h
 	}
-	return out, nil
+	return nil
 }
 
 // gapWindows are the cost rates of the spans between the last counts of
