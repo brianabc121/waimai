@@ -37,8 +37,9 @@ import '../../stockGridMore'
 // 今天没有, no document, and the item is ticked
 // expiring: the store's batches near and past expiry, written off from the
 // workbench's done view in one tap (§8)
+// start: a stock item scanned (扫一扫, docs/INVENTORY_FORM_DESIGN.md §12): the first line, its usual amounts shown
 const props = defineProps<{ base: string; cur: string; items: StockItem[]; work?: boolean; prefill?: WastePrefill | null
-  overview?: StockOverview | null; canNew?: boolean; tpl?: number | null; mark?: number | null; expiring?: StockBatch[] }>()
+  overview?: StockOverview | null; canNew?: boolean; tpl?: number | null; mark?: number | null; expiring?: StockBatch[]; start?: number | null }>()
 const emit = defineEmits<{ close: []; done: [Waste]; reload: []; none: [] }>()
 
 // a line of one batch takes from it (the date shown), not the first to expire
@@ -136,7 +137,8 @@ const cellOf = (stockID: number) => cells.value.find(c => c.stock_item_id === st
 const cellOn = (c: QuickCell) => c.item_id ? mode.value === 'item' && f.item_id === c.item_id
   : mode.value === 'stock' && active.value >= 0 && f.lines[active.value]?.stock_item_id === c.stock_item_id
 // the line whose amounts show
-const active = ref(-1)
+const active = ref(props.start && !props.prefill ? 0 : -1)
+if (props.start && !props.prefill) f.lines[0].stock_item_id = props.start
 const formRef = ref<HTMLElement | null>(null)
 function pickCell(c: QuickCell) {
   if (c.item_id) {

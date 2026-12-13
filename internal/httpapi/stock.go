@@ -134,6 +134,9 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.GET(w+"/stock/waste-quick", s.workStock("waste", s.wasteQuick))
 	auth.GET(w+"/stock/makes", s.workStock("make", s.stockMakes(true)))
 	auth.POST(w+"/stock/makes", s.workStock("make", s.makeBatch))
+	// 库存待办 on the task page, 已经够了 (docs/INVENTORY_FORM_DESIGN.md §10, §12)
+	auth.GET(w+"/stock/todo", s.workStock("", s.stockTodo))
+	auth.POST(w+"/stock/makes/enough/:item", s.workStock("make", s.makeEnough))
 	s.purchaseRoutes(auth, b, w)
 	s.transferRoutes(auth, b, w)
 	s.stockTemplateRoutes(auth, b, w)
@@ -156,6 +159,19 @@ func (s *Server) stockMakes(mine bool) func(*gin.Context, int64) {
 		v, err := s.App.StockMakes(c, currentUser(c), bid, mine)
 		reply(c, v, err)
 	}
+}
+
+func (s *Server) stockTodo(c *gin.Context, bid int64) {
+	v, err := s.App.StockTodo(c, currentUser(c), bid)
+	reply(c, v, err)
+}
+
+func (s *Server) makeEnough(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "item")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.MakeEnough(c, currentUser(c), bid, id))
 }
 
 func (s *Server) makeBatch(c *gin.Context, bid int64) {

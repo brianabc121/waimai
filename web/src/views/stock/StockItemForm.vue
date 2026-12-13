@@ -2,12 +2,13 @@
 // One stock item: what it is, its base and packing units, what a prepared
 // item's batch takes, and this store's settings (卖完就停, alert, usual
 // level). docs/INVENTORY_DESIGN.md §6.1.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { del, get, post, put } from '../../api'
 import { t } from '../../i18n'
 import { qtyNum, qtyText, STOCK_CLASSES, stockError, toMilli, type StockBatch, type StockClass, type StockItem, type StockOverview } from '../../stock'
 import '../../stockMake'
 import '../../stockGridMore'
+import '../../stockTodo'
 import { daysText } from '../../stockExpiry'
 
 // name: a new one's, typed in the grid (新建库存品, Alt+N)
@@ -33,6 +34,16 @@ const f = reactive({
   alert: it?.level?.alert_qty != null ? qtyNum(it.level.alert_qty) : '',
   alertDays: it?.level?.alert_days != null ? String(it.level.alert_days) : '',
   par: it?.level?.par_qty != null ? qtyNum(it.level.par_qty) : '',
+})
+// a semi-finished item kept in stock: the alert line starts at half a batch
+// (docs/INVENTORY_FORM_DESIGN.md §10, Q12) while nobody wrote one
+const alertHalf = ref(false)
+watch(() => [f.class, f.semi_mode, String(f.batch ?? '')] as const, ([c, m, b]) => {
+  const kept = c === 'semi' && m === 'stock' && Number(b) > 0
+  if (!kept) { if (alertHalf.value) { f.alert = ''; alertHalf.value = false } return }
+  if ((String(f.alert ?? '') === '' || alertHalf.value) && String(f.alertDays ?? '') === '') {
+    f.alert = qtyNum(Math.round(toMilli(b) / 2)); alertHalf.value = true
+  }
 })
 const stopTouched = ref(!!it?.level?.stop_set)
 function pickClass(c: StockClass) { f.class = c; if (!stopTouched.value) f.stop = stopDefault(c) }
@@ -145,6 +156,7 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
             <label class="row mode"><input v-model="f.semi_mode" type="radio" value="expand" data-testid="stock-semi-expand" />{{ t('kc.it.semi_mode.expand') }}</label>
             <label class="row mode"><input v-model="f.semi_mode" type="radio" value="stock" data-testid="stock-semi-stock" />{{ t('kc.it.semi_mode.stock') }}</label></div>
           <small class="muted">{{ f.semi_mode === 'stock' ? t('kc.it.semi_stock_hint') : t('kc.it.semi_hint') }}</small>
+          <small v-if="f.semi_mode === 'stock'" class="muted" data-testid="stock-semi-unsure">{{ t('kc.it.semi_unsure') }}</small>
           <label class="field"><span>{{ t('kc.it.batch') }} ({{ f.unit }})</span><input v-model="f.batch" type="number" min="0" step="any" data-testid="stock-semi-batch" /></label>
           <div v-for="(p, i) in f.parts" :key="i" class="row unitrow">
             <select v-model="p.stock_item_id" class="grow" data-testid="stock-part-item"><option :value="0" disabled>{{ t('kc.it.pick') }}</option>
@@ -159,7 +171,8 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
         <label class="check"><input v-model="f.stop" type="checkbox" data-testid="stock-item-stop" @change="stopTouched = true" />{{ t('kc.it.stop') }}</label>
         <small class="muted">{{ t('kc.it.stop_hint') }}</small>
         <div class="grid2">
-          <label class="field"><span>{{ t('kc.it.alert') }} ({{ f.unit }})</span><input v-model="f.alert" type="number" min="0" step="any" data-testid="stock-item-alert" /></label>
+          <label class="field"><span>{{ t('kc.it.alert') }} ({{ f.unit }})</span><input v-model="f.alert" type="number" min="0" step="any" data-testid="stock-item-alert" @input="alertHalf = false" />
+            <small v-if="alertHalf" class="muted" data-testid="stock-item-alert-half">{{ t('kc.it.alert_half') }}</small></label>
           <label class="field"><span>{{ t('kc.it.alert_days') }}</span><input v-model="f.alertDays" type="number" min="1" max="60" step="1" data-testid="stock-item-alert-days" />
             <small class="muted" data-testid="stock-item-use">{{ it?.level?.daily_use ? t('kc.it.daily_use', { q: qtyNum(it.level.daily_use) + ' ' + f.unit }) : t('kc.it.no_use') }}</small></label>
           <label class="field"><span>{{ t('kc.it.par') }} ({{ f.unit }})</span><input v-model="f.par" type="number" min="0" step="any" /></label>

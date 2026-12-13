@@ -463,3 +463,8 @@ func (a *App) AssistKBQuestions(ctx context.Context, branchID, brandID int64) ([
 	}
 	return out, err
 }
+
+// StockTodoAt is the workbench's 库存待办 as at now.
+func (a *App) StockTodoAt(ctx context.Context, u *User, branchID int64, now time.Time) (*StockTodo, error) {
+	return a.stockTodoAt(ctx, u, branchID, now)
+}

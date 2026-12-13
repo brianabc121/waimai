@@ -25,6 +25,8 @@ import TplBar from './TplBar.vue'
 import { can } from '../../session'
 import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
 import '../../stockGridMore'
+import QRCode from 'qrcode'
+import { orderLink } from '../../stockTodo'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 const props = defineProps<{ base: string; cur: string; overview: StockOverview; order: StockDoc | null; suppliers: Supplier[]; canNew?: boolean }>()
@@ -108,6 +110,13 @@ async function loadText() {
 }
 watch(lang, loadText)
 if (doc.value && doc.value.status !== 'voided') void loadText()
+// 收货码 (docs/INVENTORY_FORM_DESIGN.md §12, Q14): printed on the order or
+// on the supplier's delivery note; the workbench's 扫一扫 opens the order to
+// take it in (the phone's camera opens the same link)
+const qr = ref('')
+watch(() => doc.value?.id, async id => {
+  qr.value = id ? await QRCode.toDataURL(orderLink(location.origin, id), { width: 240, margin: 1 }).catch(() => '') : ''
+}, { immediate: true })
 async function copy() {
   try { await navigator.clipboard.writeText(text.value); copied2.value = true; setTimeout(() => { copied2.value = false }, 2000) } catch { /* select it by hand */ }
 }
@@ -262,6 +271,9 @@ function gridSave() { void save() }
         <button type="button" class="btn small" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
       </div>
       <p class="small muted">{{ t('kc.b.o.send_hint') }}</p>
+      <div v-if="qr" class="row oqr" data-testid="order-qr"><img :src="qr" :alt="t('kc.oq.title')" width="96" height="96" />
+        <span class="small"><b>{{ t('kc.oq.title') }}</b><br /><span class="muted">{{ t('kc.oq.hint') }}</span><br />
+          <a :href="qr" :download="`${doc?.no}.png`">{{ t('kc.oq.save') }}</a></span></div>
     </section>
     <template #after>
       <StockPick v-if="picking" :items="items" :categories="overview.categories" :first="firstItems" @close="picking = false" @add="pickedIn" />
@@ -339,6 +351,9 @@ function gridSave() { void save() }
             <button type="button" class="btn small" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
           </div>
           <p v-if="draft" class="small muted">{{ t('kc.b.o.send_hint') }}</p>
+          <div v-if="qr" class="row oqr" data-testid="order-qr"><img :src="qr" :alt="t('kc.oq.title')" width="96" height="96" />
+            <span class="small"><b>{{ t('kc.oq.title') }}</b><br /><span class="muted">{{ t('kc.oq.hint') }}</span><br />
+              <a :href="qr" :download="`${doc?.no}.png`">{{ t('kc.oq.save') }}</a></span></div>
         </section>
       </div>
       <div class="sheet-foot row">
@@ -373,4 +388,6 @@ function gridSave() { void save() }
   .oline { grid-template-columns: 1fr 1fr 1fr; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
   .oline .it { grid-column: 1 / -1; }
 }
+.oqr { gap: 10px; align-items: flex-start; margin-top: 6px; }
+.oqr img { flex: none; border: 1px solid var(--line); border-radius: 6px; }
 </style>

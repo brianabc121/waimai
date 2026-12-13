@@ -266,6 +266,12 @@ func TestStockWorkbenchOverHTTP(t *testing.T) {
 	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/count-sheets", nil)
 	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/receipts", nil)
 	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/makes", nil)
+	// 库存待办 (docs/INVENTORY_FORM_DESIGN.md §12): what 报损 alone has to do
+	if v := kitchen.want(200, "", "GET", work+"/stock/todo", nil); v["enabled"] != true || v["n"] != float64(0) ||
+		len(v["orders"].([]any)) != 0 || len(v["makes"].([]any)) != 0 {
+		t.Fatalf("报损 only, the to-do: %v", v)
+	}
+	kitchen.want(403, "FORBIDDEN", "POST", work+"/stock/makes/enough/1", nil)
 	// 查库存 and 盘点
 	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": []string{"count", "view"}})
 	kitchen = login(t, f.kitchen)
@@ -274,9 +280,15 @@ func TestStockWorkbenchOverHTTP(t *testing.T) {
 	}
 	kitchen.want(200, "", "GET", work+"/stock/count-sheets", nil)
 	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/waste-quick", nil)
+	// 做了一批: 已经够了 for a semi-finished item made in batches only
+	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": []string{"make"}})
+	kitchen = login(t, f.kitchen)
+	kitchen.want(404, "NOT_FOUND", "POST", fmt.Sprintf("%s/stock/makes/enough/%v", work, item["id"]), nil)
+	kitchen.want(404, "NOT_FOUND", "POST", work+"/stock/makes/enough/x", nil)
 	owner.want(200, "", "PATCH", fmt.Sprintf("%s/staff/%v", base, kid), map[string]any{"stock_acts": []string{}})
 	kitchen = login(t, f.kitchen)
 	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock", nil)
+	kitchen.want(403, "FORBIDDEN", "GET", work+"/stock/todo", nil)
 }
 
 // Counts over HTTP (docs/INVENTORY_DESIGN.md §10): the owner sets a count
