@@ -146,6 +146,8 @@ await shot(bgc, 'kt04-taken')
 step('BGC 店 took in 4,800 g at ₱576.00; 200 g, ₱24.00 lost on the way, 总店\'s: 600.00 = 576.00 + 24.00')
 
 // ---- 全部门店 ----
+await hq.goto(BASE + '/merchant/stock/transfer')
+await hp.waitFor()
 await hp.locator(tid('transfer-stores')).click()
 const st = hq.locator(tid('transfer-store-table'))
 await st.locator(`${tid('store-row')}[data-store="总店"] ${tid('store-waste')}:has-text("₱24")`).waitFor()
