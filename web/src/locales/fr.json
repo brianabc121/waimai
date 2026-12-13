@@ -15807,5 +15807,16 @@
  "kc.err.NOTE_LIMIT": "Plus de lectures aujourd’hui : remplissez d’après la photo",
  "kc.err.NOTE_USED": "Ce bon a déjà été entré",
  "kc.err.NOTE_DUPLICATE": "Ce bon a déjà été entré : {no}",
- "kc.err.NOTE_ADJUST": "La remise sur tout le bon dépasse les lignes : vérifiez"
+ "kc.err.NOTE_ADJUST": "La remise sur tout le bon dépasse les lignes : vérifiez",
+ "kc.nt.o.tip": "Les quantités du bon sont reportées dans « Reçu » : comptez la marchandise, ne changez rien si tout concorde",
+ "kc.nt.o.count": "Comptez : est-ce bien {n} {unit} ?",
+ "kc.nt.o.missing": "Absent du bon",
+ "kc.nt.l.extra": "Absent de la commande : on le prend ou pas ?",
+ "kc.nt.o.take": "Le prendre",
+ "kc.nt.o.leave": "Ne pas le prendre",
+ "kc.nt.o.extra_n": "{n} article(s) non commandé(s), pris",
+ "kc.nt.o.ask": "{name} a une commande {no} pas encore livrée en entier : réceptionner selon cette commande ?",
+ "kc.nt.o.yes": "Selon la commande",
+ "kc.nt.o.no": "Non",
+ "kc.nt.o.gone": "Cette commande est déjà réceptionnée ou close"
 }

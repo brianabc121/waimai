@@ -15807,5 +15807,16 @@
 "kc.err.NOTE_LIMIT":"今天認票據的次數用完了，請照著照片手填",
 "kc.err.NOTE_USED":"這張票據已經入過庫了",
 "kc.err.NOTE_DUPLICATE":"這張票據已經入過庫了：{no}",
-"kc.err.NOTE_ADJUST":"整單優惠比各行加起來還多，請看一下"
+"kc.err.NOTE_ADJUST":"整單優惠比各行加起來還多，請看一下",
+"kc.nt.o.tip":"票據上的數已經填進“收到”，你點一下貨，對得上就不用改",
+"kc.nt.o.count":"點一下是不是 {n} {unit}",
+"kc.nt.o.missing":"票據上沒有",
+"kc.nt.l.extra":"訂貨單上沒有：收下還是不要？",
+"kc.nt.o.take":"收下",
+"kc.nt.o.leave":"不要",
+"kc.nt.o.extra_n":"沒訂的，收下 {n} 樣",
+"kc.nt.o.ask":"{name}有一張訂貨單 {no} 沒到齊，按它收嗎？",
+"kc.nt.o.yes":"按訂貨單收",
+"kc.nt.o.no":"不按",
+"kc.nt.o.gone":"這張訂貨單已經收完或關掉了"
 }

@@ -15807,5 +15807,16 @@
  "kc.err.NOTE_LIMIT": "Hôm nay đã hết lượt đọc phiếu: điền theo ảnh",
  "kc.err.NOTE_USED": "Phiếu này đã nhập kho rồi",
  "kc.err.NOTE_DUPLICATE": "Phiếu này đã nhập kho rồi: {no}",
- "kc.err.NOTE_ADJUST": "Giảm giá cả phiếu nhiều hơn các dòng: kiểm tra lại"
+ "kc.err.NOTE_ADJUST": "Giảm giá cả phiếu nhiều hơn các dòng: kiểm tra lại",
+ "kc.nt.o.tip": "Số trên phiếu đã điền vào “Đã nhận”: bạn đếm lại hàng, khớp thì không cần sửa",
+ "kc.nt.o.count": "Đếm lại: có đúng {n} {unit} không",
+ "kc.nt.o.missing": "Không có trên phiếu",
+ "kc.nt.l.extra": "Không có trong đơn đặt hàng: nhận hay không?",
+ "kc.nt.o.take": "Nhận",
+ "kc.nt.o.leave": "Không nhận",
+ "kc.nt.o.extra_n": "{n} món không đặt, đã nhận",
+ "kc.nt.o.ask": "{name} có đơn đặt hàng {no} chưa giao đủ: nhập kho theo đơn này?",
+ "kc.nt.o.yes": "Theo đơn đặt hàng",
+ "kc.nt.o.no": "Không",
+ "kc.nt.o.gone": "Đơn đặt hàng này đã nhận đủ hoặc đã đóng"
 }

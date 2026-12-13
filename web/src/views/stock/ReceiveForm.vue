@@ -16,7 +16,10 @@
 // supplier's note photographed on a phone fills a receipt without an order
 // (docs/INVOICE_SCAN_DESIGN.md v0.2): what is marked is looked at, each line
 // beside its part of the photo, before the goods are taken in; a discount or
-// tax below the lines is shared into them. A staff purchase (一并入库, §9.7) has no supplier.
+// tax below the lines is shared into them. Against an order the note says
+// how many came of each line (one counts them still), what is not on the
+// note and what is not on the order; a note read without an order may be
+// taken in against its supplier's order due today (§8). A staff purchase (一并入库, §9.7) has no supplier.
 // On a computer in the back office the same receipt is a whole page with a
 // grid (docs/INVENTORY_FORM_DESIGN.md §14): a head, one line a row, the
 // totals, what to look at on the right, sent with Ctrl+Enter; the cards are
@@ -30,7 +33,7 @@ import { dearer, reasonText, REJECT_CODES, unitPrice, type LastPrice } from '../
 import StockPhotos from './StockPhotos.vue'
 import StockGrid from './StockGrid.vue'
 import '../../stockExpiry'
-import { type NoteDup, type NoteLine, type NoteLook, type StockNote } from '../../stockNotes'
+import { type NoteDup, type NoteLine, type NoteLook, type NoteOrder, type StockNote } from '../../stockNotes'
 import { spread } from '../../noteSpread'
 import NoteBox from './NoteBox.vue'
 import NotePic from './NotePic.vue'
@@ -75,6 +78,10 @@ interface Line {
   // read off a supplier's note (docs/INVOICE_SCAN_DESIGN.md §6): its line there, what of it is still to be
   // looked at, whether nothing was, left out (这行不入库), so many of the line's unit in one of the note's
   nl?: NoteLine; look?: NoteLook[]; plain?: boolean; skip?: boolean; ratio?: string
+  // against an order (§8): the note's amount (cents) for nQty (thousandths of
+  // the line's unit), so much less for fewer; an order line not on the note;
+  // a note's line not on the order
+  nAmt?: number | null; nQty?: number; missing?: boolean; extra?: boolean
 }
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '', amount: '', byAmount: false, rejected: '', sub: false,
   expires: '', byMade: false, came: '', priced: false, orderPrice: '', short: '', reason: '', rphotos: [], gift: false, auto: false, bad: false })
@@ -88,14 +95,16 @@ const shooting = ref(false)
 const items = computed(() => props.overview.items)
 const itemOf = (id: number) => items.value.find(x => x.id === id)
 const suppliers = ref<Supplier[]>([])
-const against = computed(() => props.order ?? null)
+// the order taken in against: given, or chosen for a note read without one (§8)
+const ord = ref<StockDoc | null>(props.order ?? null)
+const against = computed(() => ord.value)
 // against an order, a new receipt: the cards, a check, what came of it
-const byOrder = computed(() => !!props.order && !props.fix)
+const byOrder = computed(() => !!ord.value && !props.fix)
 const step = ref<'edit' | 'check' | 'done'>('edit')
 const priceText = (p: number | undefined | null) => p == null ? '' : String(p / 100)
 
 function fill() {
-  const o = props.order
+  const o = ord.value
   const x = props.fix
   if (o) {
     f.supplier_id = o.supplier_id ?? 0
@@ -123,14 +132,14 @@ function fill() {
 }
 fill()
 // its price comes with the others' (loadPrices)
-if (!props.order && !props.fix && props.start) {
+if (!ord.value && !props.fix && props.start) {
   const it = props.overview.items.find(x => x.id === props.start!.id)
   f.lines[0].stock_item_id = props.start.id
   f.lines[0].unit_id = props.start.unit ?? (it?.units.find(u => u.buy_default) ?? it?.units[0])?.id ?? 0
 }
 // ---- from a template or the last one (docs/INVENTORY_FORM_DESIGN.md §13.5): goods in without an order ----
 const used = ref<TplUsed | null>(null)
-const bar = ref(!props.order && !props.fix)
+const bar = ref(!ord.value && !props.fix)
 const tplNote = ref('')
 const tplKeeper = computed(() => !props.work && can('inventory.manage'))
 async function useFill(x: TemplateFill, tpl: StockTemplate | null) {
@@ -160,19 +169,19 @@ const lastAsk = () => ({ supplier_id: f.supplier_id > 0 ? f.supplier_id : null, 
 const purchases = ref<StaffPurchase[]>([])
 onMounted(async () => {
   try { suppliers.value = (await get<{ suppliers: Supplier[] }>(`${props.base}/stock/suppliers`)).suppliers } catch { /* free text only */ }
-  if (!props.order && !props.fix) {
+  if (!ord.value && !props.fix) {
     try { purchases.value = (await get<{ purchases: StaffPurchase[] }>(`${props.base}/stock/staff-purchases`)).purchases } catch { /* none */ }
   }
-  if (props.order) pay.on = canPay.value && picked.value?.terms === 'cash'
+  if (ord.value) pay.on = canPay.value && picked.value?.terms === 'cash'
   await loadPrices()
 })
-const picked = computed(() => suppliers.value.find(s => s.id === (f.supplier_id > 0 ? f.supplier_id : props.order?.supplier_id)))
+const picked = computed(() => suppliers.value.find(s => s.id === (f.supplier_id > 0 ? f.supplier_id : ord.value?.supplier_id)))
 // paid on the spot in the back office: who may pay, a supplier picked, not a
 // correction; on for a supplier paid on the spot (现结)
-const canPay = computed(() => !!props.overview.can_pay && !props.work && !props.fix && (f.supplier_id > 0 || !!props.order?.supplier_id))
+const canPay = computed(() => !!props.overview.can_pay && !props.work && !props.fix && (f.supplier_id > 0 || !!ord.value?.supplier_id))
 // a workbench person paying a cash supplier from the drawer (§6, W53):
 // goods without an order, all of it, up to their limit
-const drawer = computed(() => !!props.work && !props.fix && !props.order && !!props.overview.pay_limit && f.supplier_id > 0 &&
+const drawer = computed(() => !!props.work && !props.fix && !ord.value && !!props.overview.pay_limit && f.supplier_id > 0 &&
   picked.value?.terms === 'cash')
 const limit = computed(() => props.overview.pay_limit ?? 0)
 const drawerOk = computed(() => drawer.value && total.value > 0 && total.value <= limit.value)
@@ -181,12 +190,12 @@ function supplierPicked() {
   if (f.supplier_id === -1 && purchases.value.length === 1) f.request_id = purchases.value[0].id
   void loadPrices()
 }
-const supName = computed(() => supplierName(suppliers.value.find(s => s.id === f.supplier_id) ?? (props.order ? { name: props.order.supplier_name, market: props.order.market } : null)))
+const supName = computed(() => supplierName(suppliers.value.find(s => s.id === f.supplier_id) ?? (ord.value ? { name: ord.value.supplier_name, market: ord.value.market } : null)))
 
 // the price a line starts from (§6): this supplier's last, else the store's
 const lastPrices = ref(new Map<number, LastPrice>())
 async function loadPrices() {
-  const sup = f.supplier_id > 0 ? f.supplier_id : props.order?.supplier_id ?? 0
+  const sup = f.supplier_id > 0 ? f.supplier_id : ord.value?.supplier_id ?? 0
   try {
     const r = await get<{ prices: LastPrice[] }>(`${props.base}/stock/last-prices${sup > 0 ? `?supplier_id=${sup}` : ''}`)
     lastPrices.value = new Map(r.prices.map(p => [p.stock_item_id, p]))
@@ -230,6 +239,8 @@ const inQty = (l: Line) => byOrder.value && l.order_line ? Math.max(0, toMilli(l
 function lineAmount(l: Line): number {
   if (l.gift) return 0
   if (l.byAmount) return toMinor(l.amount)
+  // an order line at the note's amount (Q3): for fewer taken in, so much less
+  if (l.nAmt != null && l.nQty) return inQty(l) === l.nQty ? l.nAmt : Math.round(inQty(l) * l.nAmt / l.nQty)
   return Math.round(inQty(l) / MILLI * toMinor(l.price))
 }
 const total = computed(() => f.lines.reduce((s, l) => s + (l.stock_item_id && !l.skip ? lineAmount(l) : 0), 0) + toMinor(f.fee) + adjust.value)
@@ -360,6 +371,8 @@ function offDone() {
   if (rej > came) { o.error = t('kc.rv.too_many'); return }
   if (o.reject && props.work && !o.rphotos.length) { o.error = t('kc.err.REJECT_PHOTO'); return }
   if ((o.priced || o.sub || l.noPrice) && came - rej > 0 && toMinor(o.price) <= 0) { o.error = t('kc.err.PRICE_REQUIRED'); return }
+  // the note's amount stays while its price is left as it was
+  if (l.nAmt != null && (o.sub || o.priced !== l.priced || o.priced && o.price !== l.price)) l.nAmt = null
   l.came = qtyNum(came)
   l.rejected = rej > 0 ? qtyNum(rej) : ''
   l.reason = rej > 0 ? o.reason : ''
@@ -372,8 +385,8 @@ function offDone() {
   off.value = null
 }
 
-// ---- 拍票据 (docs/INVOICE_SCAN_DESIGN.md v0.2, 效果图 02–05): goods in without an order ----
-const canRead = computed(() => !!props.overview.invoice_read && !props.order && !props.fix)
+// ---- 拍票据 (docs/INVOICE_SCAN_DESIGN.md v0.2, 效果图 02–06): goods in, with an order or without ----
+const canRead = computed(() => !!props.overview.invoice_read && !props.fix)
 const note = ref<StockNote | null>(null)
 const noteNo = ref('')
 // below the note's lines (§7.3): taken off the whole note, tax added; shared into the lines (KC17)
@@ -400,10 +413,12 @@ function useNote(n: StockNote) {
   noteNo.value = n.no.slice(0, 40)
   dupOk.value = false; showOk.value = false
   dupAt.value = n.dup ? { d: n.dup, no: n.no } : null
-  if (n.supplier_id) { f.supplier_id = n.supplier_id; f.supplier = '' } else if (!f.supplier_id && !f.supplier.trim() && n.supplier) f.supplier = n.supplier.slice(0, 60)
   if (n.fee) f.fee = (n.fee / 100).toFixed(2)
   disc.value = n.discount ? (n.discount / 100).toFixed(2) : ''
   tax.value = n.tax && !n.tax_in ? (n.tax / 100).toFixed(2) : ''
+  if (byOrder.value) { noteOnOrder(n); return }
+  if (n.supplier_id) { f.supplier_id = n.supplier_id; f.supplier = '' } else if (!f.supplier_id && !f.supplier.trim() && n.supplier) f.supplier = n.supplier.slice(0, 60)
+  askOrder.value = n.order ?? null
   const kept = f.lines.filter(l => !l.nl && l.stock_item_id && (toMilli(l.qty) > 0 || l.price))
   const lines = n.lines.map(noteLine)
   f.lines = [...lines.filter(l => !l.plain), ...lines.filter(l => l.plain), ...kept].slice(0, 100)
@@ -413,9 +428,62 @@ function useNote(n: StockNote) {
 }
 function dropNote() {
   note.value = null
-  noteNo.value = ''; disc.value = ''; tax.value = ''; dupOk.value = false; dupAt.value = null
+  noteNo.value = ''; disc.value = ''; tax.value = ''; dupOk.value = false; dupAt.value = null; askOrder.value = null
+  if (byOrder.value) { fill(); return }
   f.lines = f.lines.filter(l => !l.nl)
   if (!f.lines.length) f.lines.push(blank())
+}
+// so many thousandths of a unit (null: the base) of a stock item, in another of its units
+const unitFactor = (item: number, unit: number | null) => itemOf(item)?.units.find(u => u.id === unit)?.factor ?? MILLI
+// a note against an order (§8, 效果图 06): each order line takes what the note
+// says came of it, at the note's amount (an order price within ₱0.05 is not
+// another price); a line not on the note came 0; a line of the note not on
+// the order is asked about (收下 / 不要). One counts the goods still.
+function noteOnOrder(n: StockNote) {
+  fill()
+  const taken = new Set<number>()
+  for (const l of f.lines) {
+    if (!l.order_line) continue
+    const k = n.lines.findIndex((x, i) => !taken.has(i) && x.stock_item_id > 0 && x.stock_item_id === l.stock_item_id)
+    if (k < 0) { l.came = '0'; l.missing = true; continue }
+    taken.add(k)
+    const x = n.lines[k]
+    const q = Math.round(x.unit_qty * unitFactor(x.stock_item_id, x.unit_id) / unitFactor(l.stock_item_id, l.unit_id || null))
+    l.came = qtyNum(q); l.nl = x; l.gift = x.gift
+    // the stock item is the order's: what is left to look at is the unit and the numbers
+    l.look = x.look.filter(y => y === 'unit' || y === 'num')
+    l.plain = !l.look.length
+    const amt = x.amount ?? (x.price != null ? Math.round(x.qty * x.price / MILLI) : null)
+    if (x.gift || amt == null || q <= 0) continue
+    l.nAmt = amt; l.nQty = q
+    const per = (amt * MILLI / q / 100).toFixed(2)
+    if (l.noPrice) { l.price = per; continue }
+    if (Math.abs(amt - Math.round(q / MILLI * toMinor(l.orderPrice))) > 5) { l.priced = true; l.price = per }
+  }
+  const extra = n.lines.filter((x, i) => !taken.has(i)).map(x => {
+    const l = noteLine(x)
+    l.extra = true; l.look = [...(l.look ?? []), 'extra']; l.plain = false
+    return l
+  })
+  f.lines = [...f.lines, ...extra].slice(0, 100)
+  if (extra.length) void loadPrices()
+}
+// read without an order, from a supplier with an order due (§8): taken in against it
+const askOrder = ref<NoteOrder | null>(null)
+async function takeOrder() {
+  const o = askOrder.value
+  const n = note.value
+  if (!o || !n) return
+  error.value = ''
+  try {
+    const d = (await get<{ docs: StockDoc[] }>(`${props.base}/stock/orders?open=1`)).docs.find(x => x.id === o.id)
+    askOrder.value = null
+    if (!d) { error.value = t('kc.nt.o.gone'); return }
+    ord.value = d
+    bar.value = false; used.value = null; tplNote.value = ''
+    pay.on = canPay.value && picked.value?.terms === 'cash'
+    useNote(n)
+  } catch (e) { error.value = stockError(e) }
 }
 // read, it could not be: its photos stay on the receipt to fill it in by hand
 function notePhotos(ids: number[]) { f.photos = [...f.photos, ...ids.filter(id => !f.photos.includes(id))].slice(0, 3) }
@@ -428,8 +496,10 @@ function lookedAt(l: Line) { if (l.stock_item_id) l.look = [] }
 // 1 of the note's unit is so many of the line's: the quantity follows
 function ratioSet(l: Line) { if (l.nl && toMilli(l.ratio ?? '') > 0) l.qty = qtyNum(Math.round(l.nl.qty * toMilli(l.ratio ?? '') / MILLI)) }
 const lookLeft = computed(() => f.lines.filter(l => l.nl && !l.skip && l.look?.length).length)
-const okCount = computed(() => f.lines.filter(l => l.nl && l.plain).length)
-const firstOk = computed(() => f.lines.findIndex(l => l.nl && l.plain))
+const okCount = computed(() => f.lines.filter(l => l.nl && l.plain && !l.order_line).length)
+const firstOk = computed(() => f.lines.findIndex(l => l.nl && l.plain && !l.order_line))
+// the note's lines not on the order, taken (the check before taking in)
+const extraLines = computed(() => f.lines.filter(l => byOrder.value && l.extra && !l.skip && l.stock_item_id && inQty(l) > 0))
 const unitAsk = (l: Line) => !!l.nl?.unit_text && !l.plain && (l.nl.look.includes('unit') || l.nl.look.includes('choose'))
 function lookText(l: Line, x: NoteLook): string {
   const nl = l.nl!
@@ -437,6 +507,7 @@ function lookText(l: Line, x: NoteLook): string {
   if (x === 'pick') return t('kc.nt.l.pick', { item: itemOf(l.stock_item_id)?.name ?? '' })
   if (x === 'unit') return t('kc.nt.l.unit', { unit: nl.unit_text })
   if (x === 'num') return t('kc.nt.l.num.' + (nl.why || 'sum'))
+  if (x === 'extra') return t('kc.nt.l.extra')
   return l.price ? t('kc.nt.l.noprice') : t('kc.nt.l.noprice_none')
 }
 const linesSum = computed(() => f.lines.reduce((s, l) => s + (l.stock_item_id && !l.skip ? lineAmount(l) : 0), 0))
@@ -494,10 +565,11 @@ async function scan() {
 // line may say only that none came
 const sent = () => f.lines.filter(l => l.stock_item_id && !l.skip && (inQty(l) > 0 || (l.order_line && (toMilli(l.rejected) > 0 || shortOf(l) > 0))))
 // the delivery note's photo is a must on the workbench when something is off (§5, Q5)
-const noteMust = computed(() => !!props.work && offLines.value.length > 0)
+const noteMust = computed(() => !!props.work && offLines.value.length > 0 && !note.value)
 const paying = computed(() => (canPay.value && pay.on) || (drawerOk.value && pay.on))
 function toCheck() {
   error.value = ''
+  if (note.value && lookLeft.value) { error.value = t('kc.nt.post_left', { n: lookLeft.value }); return }
   for (const l of f.lines) if (l.noPrice && !l.sub && inQty(l) > 0 && toMinor(l.price) <= 0) l.bad = true
   if (f.lines.some(l => l.bad)) { error.value = t('kc.err.PRICE_REQUIRED'); return }
   step.value = 'check'
@@ -524,7 +596,7 @@ async function save() {
     : drawerOk.value && pay.on ? { way: 'cash', amount: total.value, ref: '', photo_ids: pay.photos } : null
   const order = byOrder.value
   const body = {
-    supplier_name: f.supplier_id ? '' : f.supplier, supplier_id: f.supplier_id > 0 ? f.supplier_id : null, order_id: props.order?.id ?? null,
+    supplier_name: f.supplier_id ? '' : f.supplier, supplier_id: f.supplier_id > 0 ? f.supplier_id : null, order_id: ord.value?.id ?? null,
     staff_request_id: f.supplier_id === -1 ? f.request_id : null, pay: paid, close_order: order && anyLeft.value && f.close,
     template_id: !order && !props.fix ? used.value?.fill.template_id ?? null : null,
     note: f.note, fee: toMinor(f.fee), photo_ids: f.photos.filter(id => !note.value?.pages.includes(id)),
@@ -534,7 +606,7 @@ async function save() {
       const own = !order || !l.order_line || l.sub || l.priced || l.noPrice
       return {
         stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: inQty(l), price: l.gift || !own ? 0 : toMinor(l.price),
-        amount: l.byAmount && !l.gift ? toMinor(l.amount) : null, order_line: l.order_line ?? null, rejected: toMilli(l.rejected),
+        amount: l.gift ? null : l.byAmount ? toMinor(l.amount) : l.nAmt != null && inQty(l) > 0 ? lineAmount(l) : null, order_line: l.order_line ?? null, rejected: toMilli(l.rejected),
         short: shortOf(l), reject_reason: toMilli(l.rejected) > 0 ? l.reason : '', photo_ids: toMilli(l.rejected) > 0 ? l.rphotos : [], gift: l.gift,
         expires_on: itemOf(l.stock_item_id)?.expiry && !l.byMade ? l.expires : '', made_on: itemOf(l.stock_item_id)?.expiry && l.byMade ? l.expires : '',
         invoice_name: l.invoice ?? '', note_unit: l.nl ? l.nl.unit_text.slice(0, 20) : '', ratio: l.nl ? toMilli(l.ratio ?? '') : 0,
@@ -708,7 +780,7 @@ const tools = useGridTools<Line, Kept>({
   pasted: (l, p) => { if (p.price) { l.price = p.price; l.auto = false } l.invoice = p.invoice; if (p.hand) l.match = undefined },
   page: () => page.value, reload: () => emit('reload'), error,
   draft: {
-    kind: 'receive', ref: () => props.order?.id ?? 0, on: () => page.value && !props.fix && !props.work && step.value === 'edit',
+    kind: 'receive', ref: () => ord.value?.id ?? 0, on: () => page.value && !props.fix && !props.work && step.value === 'edit',
     snap: () => ({ supplier: f.supplier, supplier_id: f.supplier_id, request_id: f.request_id, note: f.note, fee: f.fee, lines: f.lines }),
     restore: d => {
       Object.assign(f, { supplier: d.supplier, supplier_id: d.supplier_id, request_id: d.request_id, note: d.note, fee: d.fee })
@@ -718,22 +790,22 @@ const tools = useGridTools<Line, Kept>({
     // against an order the lines must still be the order's as it is now
     fits: d => {
       if (!d.lines?.some(l => l.stock_item_id)) return false
-      if (!props.order) return true
+      if (!ord.value) return true
       const now = new Map(f.lines.map(l => [l.order_line, l.left]))
       return d.lines.every(l => !l.order_line || now.get(l.order_line) === l.left)
     },
-    worth: () => props.order ? !!f.note || !!f.fee || f.lines.some(l => isOff(l) || l.price !== l.orderPrice)
+    worth: () => ord.value ? !!f.note || !!f.fee || f.lines.some(l => isOff(l) || l.price !== l.orderPrice)
       : f.lines.some(l => l.stock_item_id && (l.qty || l.price)),
   },
 })
 const { picking, onPick, pickedIn, pasting, onPaste, pasteIn, creating, onCreate, created, copied, copyOut, rowBuying, kept, takeDraft, dropDraft, draftTime } = tools
 const day = (at: string) => at.slice(5, 10)
-const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.no }) : props.order ? t('kc.b.r.title', { name: supName.value }) : t('kc.rc.new'))
+const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.no }) : ord.value ? t('kc.b.r.title', { name: supName.value }) : t('kc.rc.new'))
 </script>
 
 <template>
   <!-- a computer in the back office: the receipt is a page with a grid (§14, 效果图 17) -->
-  <StockPage v-if="page" test="receive-form" prefix="receive" :title="title" :no="order?.no" :data-order="order?.no" :data-step="step"
+  <StockPage v-if="page" test="receive-form" prefix="receive" :title="title" :no="ord?.no" :data-order="ord?.no" :data-step="step"
     :send="postText" :busy="busy || shooting" :error="error" :kept-at="kept?.at" :drafts="!fix" :watch="watch" :row="row"
     :item="rowLine?.stock_item_id ? itemOf(rowLine.stock_item_id) : null" :unit="rowLine ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null"
     :buying="rowBuying" :cur="cur" :done="step === 'done' && !!posted"
@@ -742,13 +814,13 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
       <div v-if="posted" class="rp-done stack">
         <section class="card okc" data-testid="receive-done"><b>✓ {{ t('kc.rv.done', { no: posted.no }) }}</b><span>{{ cameText }}</span></section>
         <section class="card"><b>🔔 {{ t('kc.rv.told') }}</b>
-          <span>{{ supName }} {{ order?.no }}：{{ toldText }}。{{ anyLeft && f.close ? t('kc.rv.told_closed') : anyLeft ? t('kc.rv.told_open') : '' }}</span></section>
+          <span>{{ supName }} {{ ord?.no }}：{{ toldText }}。{{ anyLeft && f.close ? t('kc.rv.told_closed') : anyLeft ? t('kc.rv.told_open') : '' }}</span></section>
         <p class="small muted">{{ t('kc.rv.fix_later') }}</p>
         <button type="button" class="btn primary" data-testid="receive-done-ok" @click="emit('done', posted)">{{ t('kc.rv.done_ok') }}</button>
       </div>
     </template>
     <template #fields>
-      <label v-if="!byOrder && !order" class="field"><span>{{ t('kc.rc.supplier') }}</span>
+      <label v-if="!byOrder && !ord" class="field"><span>{{ t('kc.rc.supplier') }}</span>
         <select v-model="f.supplier_id" data-testid="receive-supplier-pick" :disabled="!!fix?.staff_request_id" @change="supplierPicked">
           <option :value="0">{{ t('kc.b.r.other') }}</option>
           <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option>
@@ -816,9 +888,9 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
     </template>
   </StockPage>
   <div v-else class="sheet-mask" @click.self="emit('close')">
-    <form class="sheet center wide" data-testid="receive-form" :data-order="order?.no" :data-step="step" @submit.prevent="byOrder && step === 'edit' ? toCheck() : save()">
+    <form class="sheet center wide" data-testid="receive-form" :data-order="ord?.no" :data-step="step" @submit.prevent="byOrder && step === 'edit' ? toCheck() : save()">
       <div class="sheet-head row between"><span class="row hd"><h2>{{ step === 'check' ? t('kc.rv.check_title') : title }}</h2>
-        <span v-if="order" class="ox-code">{{ order.no }}</span></span>
+        <span v-if="ord" class="ox-code">{{ ord.no }}</span></span>
         <button v-if="wide && !work && step === 'edit' && !note" type="button" class="btn small" data-testid="receive-mode-grid" @click="switchTo(true)">{{ t('kc.gd.table') }}</button></div>
       <div class="sheet-body stack">
         <div v-if="error" class="banner bad" data-testid="receive-error">{{ error }}</div>
@@ -827,7 +899,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
         <template v-if="step === 'done' && posted">
           <section class="card okc" data-testid="receive-done"><b>✓ {{ t('kc.rv.done', { no: posted.no }) }}</b><span>{{ cameText }}</span></section>
           <section class="card"><b>🔔 {{ t('kc.rv.told') }}</b>
-            <span>{{ supName }} {{ order?.no }}：{{ toldText }}。{{ anyLeft && f.close ? t('kc.rv.told_closed') : anyLeft ? t('kc.rv.told_open') : '' }}</span></section>
+            <span>{{ supName }} {{ ord?.no }}：{{ toldText }}。{{ anyLeft && f.close ? t('kc.rv.told_closed') : anyLeft ? t('kc.rv.told_open') : '' }}</span></section>
           <section v-if="f.lines.some(l => toMilli(l.rejected) > 0)" class="card" data-testid="receive-driver"><b>{{ t('kc.rv.driver') }}</b>
             <span>{{ t('kc.rv.driver_hint') }}</span></section>
           <p class="small muted">{{ t('kc.rv.fix_later') }}</p>
@@ -836,7 +908,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
         <template v-else>
         <div v-show="step === 'edit'" class="stack">
         <p v-if="fix" class="small muted">{{ t('kc.b.r.fix_hint') }}</p>
-        <div v-if="byOrder" class="banner info small">{{ t('kc.rv.order_tip') }}</div>
+        <div v-if="byOrder" class="banner info small" data-testid="receive-order-tip">{{ note ? t('kc.nt.o.tip') : t('kc.rv.order_tip') }}</div>
         <!-- 拍票据 (docs/INVOICE_SCAN_DESIGN.md 效果图 02), then the note it filled the receipt from (效果图 03) -->
         <NoteBox v-if="canRead && !note" :base="base" :supplier-id="f.supplier_id" @ready="useNote" @photos="notePhotos" @busy="b => shooting = b" />
         <section v-if="note" class="card nhead" data-testid="note-head" :data-note="note.id">
@@ -853,11 +925,16 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
             <span v-else> · {{ t('kc.nt.dup_mgr') }}</span></div>
           <div v-else-if="note.twin && !noteNo.trim()" class="banner warn small" data-testid="note-twin">
             {{ t('kc.nt.twin', { at: when(note.twin.at), by: note.twin.by, no: note.twin.no }) }}</div>
+          <!-- its supplier has an order due (§8): against it? -->
+          <div v-if="askOrder && !byOrder" class="banner info small" data-testid="note-order-ask">
+            {{ t('kc.nt.o.ask', { name: supName, no: askOrder.no }) }}
+            <div class="row nact"><button type="button" class="btn small primary" data-testid="note-order-yes" @click="takeOrder">{{ t('kc.nt.o.yes') }}</button>
+              <button type="button" class="btn small" data-testid="note-order-no" @click="askOrder = null">{{ t('kc.nt.o.no') }}</button></div></div>
         </section>
         <TplBar v-if="bar && !byOrder && !fix && !note" :base="base" kind="receive" :last="lastAsk" :start="tpl" @use="useFill" @skip="bar = false" />
         <div v-if="tplNote" class="banner ok small" data-testid="receive-tpl-note">{{ tplNote }}</div>
         <div v-if="!byOrder" class="grid2">
-          <label v-if="!order" class="field"><span>{{ t('kc.rc.supplier') }}</span>
+          <label v-if="!ord" class="field"><span>{{ t('kc.rc.supplier') }}</span>
             <select v-model="f.supplier_id" data-testid="receive-supplier-pick" :disabled="!!fix?.staff_request_id" @change="supplierPicked">
               <option :value="0">{{ t('kc.b.r.other') }}</option>
               <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ supplierName(s) }}</option>
@@ -876,7 +953,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
           <small v-if="scanNote" class="muted" data-testid="receive-scan-note">{{ scanNote }}</small></label>
 
         <template v-for="(l, i) in f.lines" :key="i">
-          <button v-if="note && l.nl && l.plain && i === firstOk" type="button" class="btn small okbar" data-testid="note-ok-toggle" @click="showOk = !showOk">
+          <button v-if="note && l.nl && l.plain && !l.order_line && i === firstOk" type="button" class="btn small okbar" data-testid="note-ok-toggle" @click="showOk = !showOk">
             {{ showOk ? '▾' : '▸' }} ✓ {{ t('kc.nt.ok_n', { n: okCount }) }}</button>
           <!-- an order line (效果图 03 左): 订 → 收到, "不对" only where it is -->
           <div v-if="byOrder && l.order_line" class="card rcard" :class="{ off: isOff(l), bad: l.bad }" data-testid="receive-line" :data-order-line="l.order_line"
@@ -886,6 +963,19 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
               <span v-else-if="!isOff(l)" class="okt">✓ {{ t('kc.rv.ok') }}</span></div>
             <div class="flow"><span class="muted">{{ t('kc.rv.ordered', { n: l.ordered ?? '' }) }}</span><span class="muted">→</span>
               <span>{{ t('kc.rv.got') }} <b class="big" data-testid="receive-got">{{ qtyNum(inQty(l)) }}</b> {{ unitName(l) }}</span></div>
+            <!-- what the note says came of it (效果图 06): one counts them still -->
+            <div v-if="l.missing" class="nline"><span class="ox-pill warn" data-testid="note-missing">{{ t('kc.nt.o.missing') }}</span></div>
+            <div v-else-if="l.nl" class="nline" data-testid="note-line" :data-look="(l.look ?? []).join(',')">
+              <small class="muted">{{ t('kc.nt.on_note', { name: l.nl.name, qty: qtyNum(l.nl.qty), unit: l.nl.unit_text }) }} ·
+                {{ t('kc.nt.o.count', { n: qtyNum(l.nQty || toMilli(l.came)), unit: unitName(l) }) }}</small>
+              <template v-if="l.look?.length">
+                <span v-for="x in l.look" :key="x" class="ox-pill warn" :data-testid="'note-look-' + x">{{ lookText(l, x) }}</span>
+                <NotePic v-if="l.nl.bottom > l.nl.top && note?.pages[l.nl.page - 1]" class="ncrop" :base="base" :id="note.pages[l.nl.page - 1]"
+                  :top="l.nl.top" :bottom="l.nl.bottom" @click="viewer = l.nl.page - 1" />
+                <div class="row nact"><button type="button" class="btn small primary" data-testid="note-ok" @click="lookedAt(l)">{{ t('kc.nt.ok') }}</button></div>
+              </template>
+              <span v-else-if="!l.plain" class="okt small" data-testid="note-seen">✓ {{ t('kc.nt.seen') }}</span>
+            </div>
             <div class="chips">
               <span v-for="p in offPills(l)" :key="p.id" class="ox-pill plain" :class="p.kind" :data-testid="p.id">{{ p.text }}</span>
               <button type="button" class="btn small" data-testid="receive-off" @click="openOff(i)">{{ isOff(l) ? t('edit') : t('kc.rv.off') }}</button>
@@ -893,7 +983,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
             <small v-if="leftWhy(l)" class="muted">{{ leftWhy(l) }}</small>
             <label v-if="l.noPrice && !l.sub && !l.priced" class="field inl"><span class="small">{{ t('kc.rv.order_no_price') }}</span>
               <input v-model="l.price" type="number" min="0" step="any" :placeholder="t('kc.rv.price_per', { unit: unitName(l) })" data-testid="receive-price"
-                @input="l.bad = false" /></label>
+                @input="l.bad = false; l.nAmt = null" /></label>
             <small v-else-if="showTotal && inQty(l) > 0" class="muted">{{ t('kc.rv.price_per', { unit: unitName(l) }) }} {{ money(toMinor(l.price), cur) }} ·
               {{ t('kc.rv.amount') }} {{ money(lineAmount(l), cur) }}</small>
             <div v-if="itemOf(l.stock_item_id)?.expiry && inQty(l) > 0" class="exp small" data-testid="receive-expiry">
@@ -959,8 +1049,8 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
               <b>{{ unitName(l) }}</b></div>
             <div v-if="l.nl && l.look?.length" class="row nact">
               <button type="button" class="btn small primary" :disabled="!l.stock_item_id" data-testid="note-ok" @click="lookedAt(l)">
-                {{ l.look.includes('pick') ? t('kc.nt.ok_pick', { item: itemOf(l.stock_item_id)?.name ?? '' }) : t('kc.nt.ok') }}</button>
-              <button type="button" class="btn small" data-testid="note-skip" @click="l.skip = true">{{ t('kc.nt.skip') }}</button></div>
+                {{ l.extra ? t('kc.nt.o.take') : l.look.includes('pick') ? t('kc.nt.ok_pick', { item: itemOf(l.stock_item_id)?.name ?? '' }) : t('kc.nt.ok') }}</button>
+              <button type="button" class="btn small" data-testid="note-skip" @click="l.skip = true">{{ l.extra ? t('kc.nt.o.leave') : t('kc.nt.skip') }}</button></div>
             <div v-if="fix && l.order_line" class="row rej small">
               <label class="field"><span class="muted">{{ t('kc.b.r.rejected') }}</span>
                 <input v-model="l.rejected" type="number" min="0" step="any" data-testid="receive-rejected" /></label>
@@ -993,6 +1083,8 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
         <div v-if="byOrder" v-show="step === 'check'" class="stack" data-testid="receive-check">
           <section v-if="okLines.length" class="card"><b>✓ {{ t('kc.rv.as_ordered', { n: okLines.length }) }}</b>
             <div v-for="l in okLines" :key="l.order_line" class="kv small"><span class="muted">{{ itemOf(l.stock_item_id)?.name }}</span><b>{{ n(inQty(l), l) }}</b></div></section>
+          <section v-if="extraLines.length" class="card" data-testid="note-extra-check"><b>＋ {{ t('kc.nt.o.extra_n', { n: extraLines.length }) }}</b>
+            <div v-for="(l, k) in extraLines" :key="k" class="kv small"><span class="muted">{{ itemOf(l.stock_item_id)?.name }}</span><b>{{ n(inQty(l), l) }}</b></div></section>
           <section v-if="offLines.length" class="card offc" data-testid="receive-check-off"><b>⚠ {{ t('kc.rv.off_n', { n: offLines.length }) }}</b>
             <div v-for="l in offLines" :key="l.order_line" class="kv small"><span class="muted">{{ subName(l) || itemOf(l.stock_item_id)?.name }}</span>
               <span><span>{{ t('kc.rv.ordered', { n: l.ordered ?? '' }) }} · {{ t('kc.rv.got') }} <b>{{ n(inQty(l), l) }}</b></span>
@@ -1003,7 +1095,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
             <small class="muted">{{ t('kc.rv.rest_hint') }}</small></section>
           <section class="card">
             <div class="row"><b>📷 {{ t('kc.rv.note') }}</b>
-              <span v-if="f.photos.length" class="okt small">✓ {{ t('kc.rv.note_done') }}</span>
+              <span v-if="f.photos.length || note" class="okt small">✓ {{ t('kc.rv.note_done') }}</span>
               <span v-else-if="noteMust" class="ox-pill bad" data-testid="receive-note-must">{{ t('kc.rv.note_must') }}</span></div>
             <StockPhotos v-model="f.photos" :base="base" :label="''" @error="e => error = e" @busy="b => shooting = b" />
           </section>

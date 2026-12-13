@@ -9,6 +9,8 @@ import { extend } from './i18n'
 
 // what is to be looked at on a line (§6.2)
 export type NoteLook = 'choose' | 'pick' | 'unit' | 'num' | 'noprice'
+  // not on the order the note is taken in against (§8): taken or not
+  | 'extra'
 
 // a line of a note: qty thousandths of the note's unit (unit_text) at price
 // cents for one, amount the line's on the note; put to a stock item (match)
@@ -21,13 +23,15 @@ export interface NoteLine {
   match: '' | 'remembered' | 'name' | 'model'; unit_how: 'remembered' | 'same' | 'standard' | 'none' | 'ask'
   look: NoteLook[]; why?: 'sum' | 'blank' | 'fixed' | 'many'; page: number; top: number; bottom: number
 }
+// an order of the note's supplier waiting for goods, due by today (§8)
+export interface NoteOrder { id: number; no: string; due_on: string }
 // a receipt the note may be the same as; may: one may say it is another (owners and managers)
 export interface NoteDup { doc_id: number; no: string; at: string; by: string; total: number; may: boolean }
 export interface StockNote {
   id: number; status: 'reading' | 'ready' | 'failed' | 'used' | 'dropped'; failed?: string; created_at: string; by: string; pages: number[]
   supplier_id: number | null; supplier: string; phone: string; no: string; date: string; total: number | null
   fee: number; discount: number; tax: number; tax_in: boolean; deposit: number; prev: number; paid: boolean
-  lines: NoteLine[]; look: number; doc_id?: number; doc_no?: string; dup?: NoteDup; twin?: NoteDup; left: number
+  lines: NoteLine[]; look: number; doc_id?: number; doc_no?: string; dup?: NoteDup; twin?: NoteDup; order?: NoteOrder; left: number
 }
 
 // the largest a photo of a note may be sent at (the server takes up to 600 KB)
@@ -116,6 +120,18 @@ extend({
   'kc.nt.dup_go': ['不是同一张，继续', 'Not the same note: go on'],
   'kc.nt.dup_mgr': ['真是另一张的话，请店主或经理来点', 'If it really is another note, ask an owner or manager'],
   'kc.nt.twin': ['{at} {by} 入过一张同一家、合计一样的：{no}，看看是不是同一张', '{by} took in one of the same supplier and total at {at}: {no}. The same note?'],
+  // against an order (§8, 效果图 06)
+  'kc.nt.o.tip': ['票据上的数已经填进“收到”，你点一下货，对得上就不用改', 'What the note says came is filled in: count the goods, and change nothing if they agree'],
+  'kc.nt.o.count': ['点一下是不是 {n} {unit}', 'Count: is it {n} {unit}?'],
+  'kc.nt.o.missing': ['票据上没有', 'Not on the note'],
+  'kc.nt.l.extra': ['订货单上没有：收下还是不要？', 'Not on the order: take it or not?'],
+  'kc.nt.o.take': ['收下', 'Take it'],
+  'kc.nt.o.leave': ['不要', 'Do not take it'],
+  'kc.nt.o.extra_n': ['没订的，收下 {n} 样', '{n} not ordered, taken'],
+  'kc.nt.o.ask': ['{name}有一张订货单 {no} 没到齐，按它收吗？', '{name} has an order {no} not all come: take the goods in against it?'],
+  'kc.nt.o.yes': ['按订货单收', 'Against the order'],
+  'kc.nt.o.no': ['不按', 'No'],
+  'kc.nt.o.gone': ['这张订货单已经收完或关掉了', 'That order is taken in or closed already'],
   'kc.err.NOTE_OFF': ['票据识别没有打开', 'Reading notes is not on'],
   'kc.err.NOTE_LIMIT': ['今天认票据的次数用完了，请照着照片手填', 'No more notes may be read today: fill it in from the photo'],
   'kc.err.NOTE_USED': ['这张票据已经入过库了', 'This note was taken in already'],

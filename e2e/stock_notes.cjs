@@ -12,7 +12,11 @@
 // ₱675.00 more. In the back office (a phone) the owner photographs another
 // note numbered "dr <tag>": the milk is remembered, the number is the one
 // taken in already, so it is stopped until the owner says it is another
-// note (Q5, W54). A photo that is not a note is to be taken again.
+// note (Q5, W54). Then 鸿发 has an order due (3 盘 of eggs at ₱180.00,
+// 4 盒 of milk): the cook photographs a note without it and is asked to take
+// it in against the order; the note's 3 盘 at ₱570.00 fill the eggs, the
+// milk is not on the note (4 盒 short), the straws not ordered are left out
+// (second batch, §8). A photo that is not a note is to be taken again.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stock_notes.cjs   (needs seed data, MENU_VISION_MODEL=stub)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -228,6 +232,55 @@ try {
   ok(!!d2.dup_by, 'who said it is another note is kept')
   expect(await due(), owed + 67500 + 19000, `${HF} owed ₱190.00 more`)
   step(`${rk2}: “dr ${tag}” is DR-${tag} taken in already: stopped till the owner said it is another note; the milk remembered`)
+
+  // ---- against an order (second batch, §8): read without one, its order due ----
+  const eggItem = await book(EGG), milkItem = await book(MILK)
+  const hfId = (await api(owner, 'GET', `${base}/stock/suppliers`)).body.suppliers.find(s => s.name === HF).id
+  const dh = must(await api(owner, 'POST', `${base}/stock/orders`, { supplier_id: hfId, deliver_on: '2026-01-02', note: '', lines: [
+    { stock_item_id: egg.id, unit_id: eggItem.units[0].id, unit_qty: 3 * M, price: 18000 },
+    { stock_item_id: milk.id, unit_id: milkItem.units[0].id, unit_qty: 4 * M, price: 9500 }] }), 'the order')
+  must(await api(owner, 'POST', `${base}/stock/orders/${dh.id}/send`, {}), 'the order sent')
+  const owed3 = await due()
+  rf = await receive()
+  await shoot(cook, rf, `SUP=${HF};NO=DR3-${tag};LINE=${EGG}|3|盘|190|570;LINE=Straw ${tag}|1|pc|30|30;TOTAL=600`, `DELIVERY NOTE DR3-${tag}`)
+  const ask = rf.locator(tid('note-order-ask'))
+  await ask.waitFor()
+  ok((await ask.innerText()).includes(dh.no), 'its order asked about: ' + await ask.innerText())
+  await ask.locator(tid('note-order-yes')).click()
+  await cook.locator(`${tid('receive-form')}[data-order="${dh.no}"]`).waitFor()
+  const ol = rf.locator(`${tid('receive-line')}[data-order-line]`)
+  expect(await ol.count(), 2, 'the order’s two lines')
+  const oe = ol.nth(0), om = ol.nth(1)
+  expect(await oe.locator(tid('receive-got')).innerText(), '3', 'the note’s 3 盘 filled in')
+  ok((await oe.locator(tid('note-line')).innerText()).includes('点一下是不是 3 盘'), 'one counts them still')
+  await oe.locator(tid('receive-price-pill')).waitFor()
+  await om.locator(tid('note-missing')).waitFor()
+  expect(await om.locator(tid('receive-got')).innerText(), '0', 'the milk not on the note: none came')
+  await om.locator(tid('receive-short')).waitFor()
+  const ox = rf.locator(tid('receive-line')).filter({ has: cook.locator(tid('note-look-extra')) })
+  expect(await ox.count(), 1, 'the straws not on the order')
+  await shot(cook, 'kn05-order')
+  await rf.locator(tid('receive-next')).click()
+  await rf.locator(`${tid('receive-error')}:has-text("还有 1 行要看")`).waitFor()
+  await ox.locator(tid('note-skip')).click()
+  await rf.locator(tid('note-skipped')).waitFor()
+  await rf.locator(tid('receive-next')).click()
+  await rf.locator(tid('receive-check')).waitFor()
+  ok((await rf.locator(tid('receive-check-off')).innerText()).includes('2'), 'two lines off the order')
+  await rf.locator(tid('receive-post')).click()
+  await rf.locator(tid('receive-done')).waitFor()
+  await rf.locator(tid('receive-done-ok')).click()
+  await cook.locator(tid('work-stock-notice') + ':has-text("已入库")').waitFor()
+  const rk3 = (await cook.locator(tid('work-stock-notice')).innerText()).match(/RK-\d+/)[0]
+  const d3 = (await api(owner, 'GET', `${base}/stock/receipts`)).body.docs.find(d => d.no === rk3)
+  expect(d3.order_no, dh.no, 'taken in against the order')
+  expect(d3.note_no, `DR3-${tag}`, 'the note’s number')
+  const e3 = d3.lines.find(l => l.stock_item_id === egg.id), m3 = d3.lines.find(l => l.stock_item_id === milk.id)
+  expect(e3.amount, 57000, 'the eggs at the note’s ₱570.00, not the order’s ₱540.00')
+  expect(m3.short, 4000 * M, 'the milk: 4 盒 short')
+  expect(d3.lines.length, 2, 'the straws not taken')
+  expect(await due(), owed3 + 57000, `${HF} owed ₱570.00 more`)
+  step(`${rk3} against ${dh.no}: the note’s 3 盘 at ₱570.00 (not ₱540.00), the milk not on it 4 盒 short, the straws not ordered left`)
 
   // ---- not a note: taken again ----
   await owner.click(tid('stock-receive'))
