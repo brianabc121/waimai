@@ -40,9 +40,9 @@ const route = useRoute()
 const router = useRouter()
 const tab = computed(() => props.tab ?? 'home')
 const manage = computed(() => can('inventory.manage'))
-// 进货 (§9) for who may buy
+// 进货 (§9) for who may buy, or decide the staff's asks to send back
 // 调拨 (§12) once the merchant has another store
-const TABS = computed(() => ['home', 'receive', ...(can('inventory.purchase') ? ['buy'] : []), 'count', 'waste', 'make',
+const TABS = computed(() => ['home', 'receive', ...(can('inventory.purchase') || can('inventory.return_confirm') ? ['buy'] : []), 'count', 'waste', 'make',
   ...(ov.value?.stores ? ['transfer'] : []), ...(manage.value && ov.value?.settings.enabled ? ['templates'] : []), 'moves', ...(manage.value ? ['report'] : []), 'settings'])
 // transfers to take in, requests to answer
 const transferN = computed(() => (ov.value?.counts.transfer_in ?? 0) + (manage.value ? ov.value?.counts.request_in ?? 0 : 0))

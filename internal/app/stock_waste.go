@@ -507,6 +507,13 @@ func wasteWhat(item string, portions int, names []string) string {
 // CreateWaste writes a waste: at once, or waiting for a manager. The same
 // idempotency key gives back the same waste.
 func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in WasteInput, idemKey string, actor Actor) (*Waste, error) {
+	return a.createWaste(ctx, u, branchID, in, idemKey, actor, nil, false)
+}
+
+// createWaste: hook runs once the waste is written (a staff ask it settles,
+// whose photos it takes: askPhotos).
+func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in WasteInput, idemKey string, actor Actor, hook docHook,
+	askPhotos bool) (*Waste, error) {
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.Note) > wasteNoteMax {
 		return nil, ErrValidation("the note is up to 200 characters")
@@ -538,7 +545,7 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 	} else if err != nil {
 		return nil, err
 	}
-	if photo && len(in.PhotoIDs) == 0 {
+	if photo && len(in.PhotoIDs) == 0 && !askPhotos {
 		return nil, Err(http.StatusUnprocessableEntity, "PHOTO_REQUIRED", "this reason needs a photo")
 	}
 	if code == "other" && in.Note == "" {
@@ -611,13 +618,18 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 			if u != nil {
 				by = &u.ID
 			}
-			tag, err := tx.Exec(ctx, `UPDATE stock_photos SET doc_id=$1 WHERE id = ANY($2) AND branch_id=$3 AND doc_id IS NULL
+			tag, err := tx.Exec(ctx, `UPDATE stock_photos SET doc_id=$1 WHERE id = ANY($2) AND branch_id=$3 AND doc_id IS NULL AND request_id IS NULL
 				AND ($4::bigint IS NULL OR created_by=$4)`, docID, in.PhotoIDs, branchID, by)
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() != int64(len(in.PhotoIDs)) {
 				return ErrValidation("no such photo")
+			}
+		}
+		if hook != nil {
+			if err := hook(ctx, tx, docID, docNo("waste", int(seq))); err != nil {
+				return err
 			}
 		}
 		what = wasteWhat(label, in.Portions, names)

@@ -85,7 +85,7 @@ const editHong = async () => {
 const act = (a) => owner.locator(`${tid('staff-stock-act')}[data-act="${a}"]`)
 await editHong()
 expect((await owner.locator(tid('staff-stock-act')).evaluateAll(es => es.map(e => e.getAttribute('data-act')))).join(','),
-  'view,receive,waste,count,make', 'the ticks')
+  'view,receive,waste,count,make,return', 'the ticks')
 await act('waste').click()
 ok(await owner.locator(tid('staff-stock-pay')).count() === 0, 'no drawer without 收货')
 await owner.locator(tid('staff-stock')).screenshot({ path: `${SHOTS}/ksa01-staff-waste.png` })

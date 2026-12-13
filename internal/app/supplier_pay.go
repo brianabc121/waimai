@@ -222,7 +222,7 @@ func supplierMoveTx(ctx context.Context, tx pgx.Tx, u *User, branchID int64, in 
 			by = &u.ID
 		}
 		tag, err := tx.Exec(ctx, `UPDATE stock_photos SET move_id=$1 WHERE id = ANY($2) AND branch_id=$3 AND doc_id IS NULL AND move_id IS NULL
-			AND ($4::bigint IS NULL OR created_by=$4)`, id, in.PhotoIDs, branchID, by)
+			AND request_id IS NULL AND ($4::bigint IS NULL OR created_by=$4)`, id, in.PhotoIDs, branchID, by)
 		if err != nil {
 			return 0, err
 		}

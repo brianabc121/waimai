@@ -53,6 +53,7 @@ func (s *Server) purchaseRoutes(auth *gin.RouterGroup, b, w string) {
 	auth.GET(w+"/stock/staff-purchases", s.workStock("receive", s.staffPurchases))
 	auth.POST(w+"/stock/photos", s.workStock("", s.addStockPhoto("rider")))
 	auth.GET(w+"/stock/photos/:id", s.workStock("", s.stockPhoto))
+	s.returnAskRoutes(auth, b, w)
 }
 
 func (s *Server) suppliers(c *gin.Context, bid int64) {

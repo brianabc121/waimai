@@ -29,6 +29,9 @@ const (
 	PermInventoryManage   = "inventory.manage"
 	PermInventoryCost     = "inventory.cost"
 	PermInventoryPurchase = "inventory.purchase"
+	// confirm what the staff asked to send back to a supplier (确认店员的退货申请,
+	// docs/INVENTORY_FORM_DESIGN.md §11, Q13): managers have it unless taken
+	PermInventoryReturnConfirm = "inventory.return_confirm"
 )
 
 // Stock item classes (§5.1).
