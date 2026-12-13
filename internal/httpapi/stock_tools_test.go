@@ -26,15 +26,15 @@ func TestStockToolsOverHTTP(t *testing.T) {
 	// the platform's page
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/stock-templates", nil)
 	page := admin.want(200, "", "GET", "/admin/stock-templates", nil)
-	if sets := page["sets"].([]any); len(sets) < 4 || page["platform"].(map[string]any)["invoice_on"] != false {
+	if sets := page["sets"].([]any); len(sets) < 4 || page["platform"].(map[string]any)["invoice_on"] != true {
 		t.Fatalf("the page: %v", page)
 	}
-	admin.want(422, "VALIDATION", "PUT", "/admin/stock-platform", map[string]any{"invoice_on": true, "invoice_day": 501})
-	on := admin.want(200, "", "PUT", "/admin/stock-platform", map[string]any{"invoice_on": true, "invoice_day": 30})
+	admin.want(422, "VALIDATION", "PUT", "/admin/stock-platform", map[string]any{"invoice_on": true, "note_day": 501})
+	on := admin.want(200, "", "PUT", "/admin/stock-platform", map[string]any{"invoice_on": true, "note_day": 40})
 	t.Cleanup(func() {
-		admin.want(200, "", "PUT", "/admin/stock-platform", map[string]any{"invoice_on": false, "invoice_day": 20})
+		admin.want(200, "", "PUT", "/admin/stock-platform", map[string]any{"invoice_on": true, "note_day": 30})
 	})
-	if on["invoice_on"] != true || on["invoice_day"] != 30.0 || on["line"] != false {
+	if on["invoice_on"] != true || on["note_day"] != 40.0 || on["line"] != false {
 		t.Fatalf("on, no picture model here: %v", on)
 	}
 	set := map[string]any{"name": "汽车美容", "types": []string{"car"}, "sort": 50,
@@ -62,12 +62,15 @@ func TestStockToolsOverHTTP(t *testing.T) {
 	if st != 200 {
 		t.Fatalf("the photo: %d %v", st, ph)
 	}
-	desk.want(403, "FORBIDDEN", "POST", base+"/stock/invoice-read", map[string]any{"photo_id": ph["id"]})
-	owner.want(422, "VALIDATION", "POST", base+"/stock/invoice-read", map[string]any{})
-	owner.want(404, "NOT_FOUND", "POST", base+"/stock/invoice-read", map[string]any{"photo_id": 999999999})
-	if r := owner.want(200, "", "POST", base+"/stock/invoice-read", map[string]any{"photo_id": ph["id"]}); r["failed"] != "off" || r["read"] != nil {
-		t.Fatalf("off: %v", r)
+	desk.want(403, "FORBIDDEN", "POST", base+"/stock/notes", map[string]any{"photo_ids": []any{ph["id"]}})
+	desk.want(403, "FORBIDDEN", "GET", base+"/stock/notes", nil)
+	owner.want(422, "VALIDATION", "POST", base+"/stock/notes", map[string]any{})
+	owner.want(409, "NOTE_OFF", "POST", base+"/stock/notes", map[string]any{"photo_ids": []any{ph["id"]}})
+	if st, _ := owner.do("GET", base+"/stock/notes", nil); st != 200 {
+		t.Fatalf("no notes: %d", st)
 	}
+	owner.want(404, "NOT_FOUND", "GET", base+"/stock/notes/999999999", nil)
+	owner.want(404, "NOT_FOUND", "POST", base+"/stock/notes/999999999/drop", nil)
 
 	// the recipes sheet: who manages stock
 	if st, _, _ := desk.raw(base + "/stock/recipes/sheet"); st != 403 {

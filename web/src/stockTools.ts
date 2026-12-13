@@ -1,21 +1,15 @@
 // The fifth batch's second half (docs/INVENTORY_DESIGN.md §9.3, Q16, §6):
-// a photo of a delivery note read into the lines of a receipt (a draft that
-// people check), and the store's recipes as an Excel sheet and back.
-// Quantities in thousandths, prices in cents.
+// lines pasted from a sheet or a supplier's note put to stock items, and the
+// store's recipes as an Excel sheet and back. (A photo of a supplier's note
+// is read in stockNotes.ts.) Quantities in thousandths, prices in cents.
 import { extend } from './i18n'
 
-// a line of a note made ready for the receipt: so many (thousandths) of the
+// a line pasted, made ready for the receipt: so many (thousandths) of the
 // unit at price cents for one; match: remembered (taken in as it before),
-// name (a stock item of that name), '' (someone picks)
+// name (a stock item of that name), code, barcode, '' (someone picks)
 export interface InvoiceLine {
   name: string; unit_text: string; unit_qty: number; price: number | null; amount: number | null
   stock_item_id: number; unit_id: number | null; match: '' | 'remembered' | 'name' | 'code' | 'barcode'; unit_sure: boolean
-}
-export interface InvoiceResult {
-  photo_id: number
-  read: { kind: 'invoice' | 'not_invoice' | 'unreadable'; supplier: string; date: string; no: string; total: string } | null
-  lines: InvoiceLine[]; total: number | null; supplier_id: number | null; left: number
-  failed?: 'off' | 'limit' | 'service' | 'refused'
 }
 
 export interface RecipeSheetRow {
@@ -25,28 +19,6 @@ export interface RecipeSheetRow {
 export interface RecipeSheet { rows: RecipeSheetRow[]; items: number; counts: Record<string, number>; done: boolean }
 
 extend({
-  // reading a delivery note
-  'kc.iv.title': ['拍送货单，自动填', 'Fill it in from a photo of the delivery note'],
-  'kc.iv.hint': ['拍一张送货单，自动认出品名、数量、单价填进来，核对后再入库', 'Take a photo of the delivery note: the names, quantities and prices are read and filled in for you to check before taking the goods in'],
-  'kc.iv.read': ['识别送货单', 'Read the delivery note'],
-  'kc.iv.read_last': ['识别最后一张照片', 'Read the last photo'],
-  'kc.iv.reading': ['正在识别…', 'Reading…'],
-  'kc.iv.done': ['认出 {n} 行，请逐行核对数量、单位和单价', '{n} lines read: check each quantity, unit and price'],
-  'kc.iv.left': ['今天还能识别 {n} 次', '{n} readings left today'],
-  'kc.iv.f.off': ['送货单识别没有打开', 'Reading delivery notes is not on'],
-  'kc.iv.f.limit': ['今天的识别次数用完了，请手动填', 'No readings left today: fill it in by hand'],
-  'kc.iv.f.service': ['识别服务暂时连不上，请手动填', 'The reading service cannot be reached now: fill it in by hand'],
-  'kc.iv.f.refused': ['这张照片不能识别，请手动填', 'This photo cannot be read: fill it in by hand'],
-  'kc.iv.k.not_invoice': ['这张看起来不是送货单', 'This does not look like a delivery note'],
-  'kc.iv.k.unreadable': ['看不清，请靠近一点、光线亮一点再拍', 'Too hard to read: take it closer, in better light'],
-  'kc.iv.on_note': ['送货单上：{name}', 'On the note: {name}'],
-  'kc.iv.pick': ['送货单上是“{name}”，请选库存品', 'The note says “{name}”: choose the stock item'],
-  'kc.iv.m.remembered': ['上次这样入的', 'As taken in before'],
-  'kc.iv.m.name': ['名称相同', 'Same name'],
-  'kc.iv.unit_check': ['送货单上的单位是“{unit}”，请核对', 'The note’s unit is “{unit}”: check it'],
-  'kc.iv.total_ok': ['和送货单合计 {amount} 对得上', 'Matches the note’s total of {amount}'],
-  'kc.iv.total_off': ['送货单合计 {amount}，按行算 {sum}，请核对', 'The note’s total is {amount}, the lines add up to {sum}: check them'],
-  'kc.iv.remember': ['入库后记住送货单上的品名，下次自动对上', 'Once taken in, the names on the note are remembered and matched next time'],
   // the recipes sheet
   'kc.rs.btn': ['配方 Excel', 'Recipes in Excel'],
   'kc.rs.title': ['用 Excel 导出、导入配方', 'Recipes to and from Excel'],

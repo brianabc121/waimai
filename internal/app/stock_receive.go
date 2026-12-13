@@ -55,6 +55,11 @@ type ReceiptLineInput struct {
 	PhotoIDs     []int64 `json:"photo_ids"`
 	// given for nothing (送的, §6): at ₱0, the only way a line is (KC16)
 	Gift bool `json:"gift"`
+	// a line of a note read (docs/INVOICE_SCAN_DESIGN.md §6.4): the unit
+	// written on the note and how many (thousandths) of UnitID one of it
+	// is, remembered with InvoiceName for the next note
+	NoteUnit string `json:"note_unit"`
+	Ratio    int64  `json:"ratio"`
 }
 
 type ReceiptInput struct {
@@ -75,6 +80,17 @@ type ReceiptInput struct {
 	CloseOrder bool `json:"close_order"`
 	// the template it was made from (§13, goods in without an order)
 	TemplateID *int64 `json:"template_id"`
+	// the supplier note it was read off (docs/INVOICE_SCAN_DESIGN.md): its
+	// number as on the note; a whole-note discount (negative) or tax added
+	// below the lines (positive), shared into the lines (KC17); another note
+	// of a number taken in already, said by an owner or manager (Q5, W54)
+	NoteID *int64 `json:"note_id"`
+	NoteNo string `json:"note_no"`
+	Adjust int64  `json:"adjust"`
+	DupOK  bool   `json:"dup_ok"`
+	// lines of the note not taken in, there being no stock item for them
+	// yet (这行不入库, §6.3): whoever manages stock is told to make them
+	Skipped []string `json:"skipped"`
 }
 
 // ReceiptPay is what was paid for a receipt when it came.
@@ -140,7 +156,13 @@ type StockDoc struct {
 	OrderOpen bool       `json:"order_open,omitempty"`
 	// the template it was made from (docs/INVENTORY_FORM_DESIGN.md §13)
 	TemplateID *int64 `json:"template_id,omitempty"`
-	payMove    *int64
+	// read off a supplier note: its number; what was shared into the lines
+	// (costs only, KC17); said to be another note of a number taken in
+	NoteID  *int64 `json:"note_id,omitempty"`
+	NoteNo  string `json:"note_no,omitempty"`
+	Adjust  *int64 `json:"adjust,omitempty"`
+	DupBy   string `json:"dup_by,omitempty"`
+	payMove *int64
 }
 
 type StockDocLine struct {
@@ -185,6 +207,8 @@ type StockDocLine struct {
 	RejectReason string  `json:"reject_reason,omitempty"`
 	Photos       []int64 `json:"photos,omitempty"`
 	Gift         bool    `json:"gift,omitempty"`
+	// what the line got of its note's discount or tax, in Amount (costs only)
+	Alloc *int64 `json:"alloc,omitempty"`
 	// an order line with no price (0): whoever takes it in writes the one
 	// on the delivery note (the workbench sees no prices)
 	NoPrice bool `json:"no_price,omitempty"`
@@ -251,8 +275,13 @@ type docLine struct {
 	priceUp   *int
 	// the expiry of goods of a stock item kept by it (nil: not known)
 	expires *string
-	// its name on the delivery note
+	// its name on the delivery note; the unit written there and how many
+	// (thousandths) of the line's unit one of it is (remembered, §6.4)
 	invoiceName string
+	noteUnit    string
+	ratio       int64
+	// what it got of the note's whole-note discount or tax (KC17), in amt
+	alloc int64
 	// less than was still to come, why refused, its photos; given for nothing
 	short        int64
 	rejectReason *string
@@ -271,6 +300,8 @@ type docHead struct {
 	key                      *string
 	// the lines' photos were taken by this person (nil: anyone's)
 	photoBy *int64
+	// the supplier note it was read off
+	paper noteIn
 }
 
 // postDoc writes a document of goods coming in (a receipt, the opening
@@ -290,8 +321,9 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 	}
 	var docID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, supplier_name, note, total, idem, created_by, supplier_id,
-		order_id, corrects, fee) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, branchID, h.kind, seq, h.supplierName, h.note,
-		total, h.key, nullID(actor.ID), h.supplierID, h.orderID, h.corrects, h.fee).Scan(&docID); err != nil {
+		order_id, corrects, fee, note_id, note_no, note_key, dup_by, adjust) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+		RETURNING id`, branchID, h.kind, seq, h.supplierName, h.note, total, h.key, nullID(actor.ID), h.supplierID, h.orderID, h.corrects, h.fee,
+		h.paper.id, h.paper.no, h.paper.key, h.paper.dupBy, h.paper.adjust).Scan(&docID); err != nil {
 		return 0, "", err
 	}
 	levels, err := lockLevels(ctx, tx, branchID, ids)
@@ -303,10 +335,10 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 	for i, l := range lines {
 		var lineID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort,
-			order_line, sub_for, rejected, price, price_up, expires_on, invoice_name, short, reject_reason, gift)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NULLIF($15, ''),$16,$17,$18) RETURNING id`,
+			order_line, sub_for, rejected, price, price_up, expires_on, invoice_name, short, reject_reason, gift, alloc)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NULLIF($15, ''),$16,$17,$18,$19) RETURNING id`,
 			docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, l.amt, i, l.orderLine, l.subFor, l.rejected, l.price, l.priceUp,
-			l.expires, l.invoiceName, l.short, l.rejectReason, l.gift).Scan(&lineID); err != nil {
+			l.expires, l.invoiceName, l.short, l.rejectReason, l.gift, l.alloc).Scan(&lineID); err != nil {
 			return 0, "", err
 		}
 		if len(l.photos) > 0 {
@@ -375,6 +407,14 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 	}
 	if len(in.PhotoIDs) > receiptPhotoMax {
 		return nil, ErrValidation("up to 3 photos")
+	}
+	if len(in.Skipped) > receiptLinesMax || (len(in.Skipped) > 0 && (in.NoteID == nil || fix != nil)) {
+		return nil, ErrValidation("the lines left out are a note's, up to 100")
+	}
+	for i, x := range in.Skipped {
+		if in.Skipped[i] = strings.TrimSpace(x); in.Skipped[i] == "" || utf8.RuneCountInString(in.Skipped[i]) > 80 {
+			return nil, ErrValidation("a line left out is named, up to 80 characters")
+		}
 	}
 	// a workbench person ticked may pay from the drawer, up to a line (§6, Q3)
 	var staffLimit *int64
@@ -514,6 +554,11 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 		} else if in.Pay != nil && in.Pay.Amount != 0 {
 			return ErrValidation("pick the supplier that was paid")
 		}
+		// the supplier note it was read off: taken in once (Q5, W54)
+		nt, err := receiptNote(ctx, tx, u, branchID, fix, in)
+		if err != nil {
+			return err
+		}
 		dl := make([]docLine, len(in.Lines))
 		// something came wrong against the order: less, refused, something
 		// else, at another price (§5)
@@ -540,7 +585,12 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			if utf8.RuneCountInString(x.InvoiceName) > invoiceNameMax {
 				return ErrValidation("a name on the delivery note is up to 80 characters")
 			}
-			l := docLine{item: x.StockItemID, unitID: x.UnitID, unitName: unit, unitQty: x.UnitQty, invoiceName: x.InvoiceName}
+			x.NoteUnit = strings.TrimSpace(x.NoteUnit)
+			if utf8.RuneCountInString(x.NoteUnit) > 20 || x.Ratio < 0 || x.Ratio > 1_000_000_000 {
+				return ErrValidation("a unit on the note is up to 20 characters, at 0 to a million of the line's unit")
+			}
+			l := docLine{item: x.StockItemID, unitID: x.UnitID, unitName: unit, unitQty: x.UnitQty, invoiceName: x.InvoiceName,
+				noteUnit: x.NoteUnit, ratio: x.Ratio}
 			if l.expires, err = expiryOf(ctx, tx, branchID, x.StockItemID, x.ExpiresOn, x.MadeOn, time.Now()); err != nil {
 				return err
 			}
@@ -623,8 +673,12 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			}
 			dl[i] = l
 		}
-		if work && off && fix == nil && len(in.PhotoIDs) == 0 {
+		if work && off && fix == nil && len(in.PhotoIDs) == 0 && nt.id == nil {
 			return errNotePhoto
+		}
+		// the note's whole-note discount or tax added, into the lines (KC17)
+		if err := spreadNote(nt.adjust, dl); err != nil {
+			return err
 		}
 		// the old receipt goes back out at what it came in at, its bill reversed
 		var oldNo string
@@ -663,8 +717,17 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			photoBy = &u.ID
 		}
 		if docID, no, err = postDoc(ctx, tx, branchID, docHead{kind: "receive", supplierName: in.SupplierName, note: in.Note,
-			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key, photoBy: photoBy}, dl, actor); err != nil {
+			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key, photoBy: photoBy, paper: nt}, dl, actor); err != nil {
 			return err
+		}
+		if nt.id != nil && fix == nil {
+			// the note is taken in; its pages are the receipt's photos
+			if _, err := tx.Exec(ctx, `UPDATE stock_notes SET status='used', done_at=now() WHERE id=$1`, *nt.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE stock_photos SET doc_id=$1 WHERE note_id=$2 AND doc_id IS NULL`, docID, *nt.id); err != nil {
+				return err
+			}
 		}
 		if fix == nil && in.OrderID == nil {
 			if err := useTemplate(ctx, tx, branchID, docID, "receive", in.TemplateID, actor); err != nil {
@@ -720,7 +783,7 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 		if err := attachStockPhotos(ctx, tx, u, branchID, docID, in.PhotoIDs); err != nil {
 			return err
 		}
-		if err := rememberInvoiceNames(ctx, tx, mid, in.SupplierID, dl); err != nil {
+		if err := rememberInvoiceNames(ctx, tx, mid, in.SupplierID, dl, actor); err != nil {
 			return err
 		}
 		orderOpen := false
@@ -755,6 +818,18 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 		// whoever buys (§5)
 		if fix == nil && in.OrderID != nil && off {
 			if err := pushShort(ctx, tx, branchID, docID, no, in.SupplierName, *in.OrderID, orderOpen, dl); err != nil {
+				return err
+			}
+		}
+		// what the note had that the store has no stock item for (§6.3)
+		if len(in.Skipped) > 0 {
+			who, err := stockPeople(ctx, tx, branchID, PermInventoryManage)
+			if err != nil {
+				return err
+			}
+			if err := pushStock(ctx, tx, who, PushMessage{TitleKey: "sys.push.kc.note_left", BodyKey: "sys.push.kc.note_left_body",
+				Args: []string{"no", no, "n", fmt.Sprint(len(in.Skipped)), "names", nameList(in.Skipped)},
+				Tag:  fmt.Sprintf("stock-note-left-%d", docID), URL: "/merchant/stock"}); err != nil {
 				return err
 			}
 		}
@@ -1003,10 +1078,11 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 		COALESCE(pm.way, ''), COALESCE(pu.display_name, ''), pm.id,
 		CASE WHEN d.kind = 'receive' AND s.terms = 'month' AND d.total + d.fee > 0
 			THEN to_char((d.created_at AT TIME ZONE b.timezone)::date + s.terms_days, 'YYYY-MM-DD') END,
-		d.seen_at, COALESCE(su.display_name, ''), COALESCE(o.status IN ('sent', 'partial'), false), d.template_id
+		d.seen_at, COALESCE(su.display_name, ''), COALESCE(o.status IN ('sent', 'partial'), false), d.template_id,
+		d.note_id, d.note_no, d.adjust, COALESCE(du.display_name, '')
 		FROM stock_docs d JOIN branches b ON b.id = d.branch_id LEFT JOIN users u ON u.id = d.created_by LEFT JOIN suppliers s ON s.id = d.supplier_id
 		LEFT JOIN stock_docs o ON o.id = d.order_id LEFT JOIN stock_docs c ON c.id = d.corrects
-		LEFT JOIN users su ON su.id = d.seen_by
+		LEFT JOIN users su ON su.id = d.seen_by LEFT JOIN users du ON du.id = d.dup_by
 		LEFT JOIN LATERAL (SELECT m.id, m.way, m.by_user FROM supplier_moves m WHERE m.doc_id = d.id AND m.kind = 'pay' AND m.undone_at IS NULL
 			ORDER BY m.id LIMIT 1) pm ON d.kind = 'receive'
 		LEFT JOIN users pu ON pu.id = pm.by_user
@@ -1020,11 +1096,12 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StockDoc, error) {
 		d := StockDoc{Lines: []StockDocLine{}}
 		var seq, oseq, cseq, fixedSeq int
-		var total, fee, paid int64
+		var total, fee, paid, adjust int64
 		var dueOn *string
 		if err := r.Scan(&d.ID, &d.Kind, &seq, &d.Status, &d.SupplierName, &d.Note, &total, &d.By, &d.CreatedAt, &d.VoidedAt,
 			&d.SupplierID, &d.Market, &d.OrderID, &oseq, &d.Corrects, &cseq, &fixedSeq, &fee, &d.DeliverOn, &d.SentAt,
-			&d.StaffRequestID, &paid, &d.PayWay, &d.PayBy, &d.payMove, &dueOn, &d.SeenAt, &d.SeenBy, &d.OrderOpen, &d.TemplateID); err != nil {
+			&d.StaffRequestID, &paid, &d.PayWay, &d.PayBy, &d.payMove, &dueOn, &d.SeenAt, &d.SeenBy, &d.OrderOpen, &d.TemplateID,
+			&d.NoteID, &d.NoteNo, &adjust, &d.DupBy); err != nil {
 			return d, err
 		}
 		if dueOn != nil && d.Status == "posted" {
@@ -1054,6 +1131,9 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 			if d.Kind == "receive" {
 				d.Fee = &fee
 				d.Paid = &paid
+				if adjust != 0 {
+					d.Adjust = &adjust
+				}
 			}
 		}
 		return d, nil
@@ -1075,7 +1155,7 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 			WHERE r.order_line = l.id AND x.status = 'posted' AND r.sub_for IS NOT NULL),
 		COALESCE(to_char(l.expires_on, 'YYYY-MM-DD'), ''), COALESCE(l.invoice_name, ''), l.short, COALESCE(l.reject_reason, ''), l.gift,
 		d.kind = 'order' AND COALESCE(l.price, 0) = 0,
-		ARRAY(SELECT p.id FROM stock_photos p WHERE p.doc_line_id = l.id ORDER BY p.id)
+		ARRAY(SELECT p.id FROM stock_photos p WHERE p.doc_line_id = l.id ORDER BY p.id), l.alloc
 		FROM stock_doc_lines l JOIN stock_items s ON s.id = l.stock_item_id JOIN stock_docs d ON d.id = l.doc_id
 		LEFT JOIN stock_items sf ON sf.id = l.sub_for
 		WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, ids)
@@ -1084,17 +1164,20 @@ func stockDocs(ctx context.Context, q Querier, branchID int64, id *int64, kind s
 	}
 	defer lrows.Close()
 	for lrows.Next() {
-		var did, amt int64
+		var did, amt, alloc int64
 		var price, bill *int64
 		var up *int
 		var l StockDocLine
 		if err := lrows.Scan(&did, &l.ID, &l.StockItemID, &l.Name, &l.Unit, &l.UnitID, &l.UnitName, &l.UnitQty, &l.Qty, &amt,
 			&l.OrderLine, &l.SubFor, &l.SubForName, &l.Rejected, &price, &up, &bill, &l.Reason, &l.Received, &l.Subbed,
-			&l.ExpiresOn, &l.InvoiceName, &l.Short, &l.RejectReason, &l.Gift, &l.NoPrice, &l.Photos); err != nil {
+			&l.ExpiresOn, &l.InvoiceName, &l.Short, &l.RejectReason, &l.Gift, &l.NoPrice, &l.Photos, &alloc); err != nil {
 			return nil, err
 		}
 		if costs {
 			l.Amount, l.Price, l.PriceUp, l.Bill = &amt, price, up, bill
+			if alloc != 0 {
+				l.Alloc = &alloc
+			}
 		}
 		out[idx[did]].Lines = append(out[idx[did]].Lines, l)
 	}

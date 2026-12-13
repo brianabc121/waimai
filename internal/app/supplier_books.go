@@ -210,7 +210,7 @@ func (a *App) SupplierBookOf(ctx context.Context, branchID, supplierID int64) (*
 	return out, err
 }
 
-// ---- the checks (BALANCE_CHECK.md W37–W43) ----
+// ---- the checks (BALANCE_CHECK.md W37–W43, W54) ----
 
 // checkSupplierBooks checks the suppliers' books against the documents
 // they come from.
@@ -352,6 +352,32 @@ func checkSupplierBooks(ctx context.Context, q Querier) ([]string, error) {
 				return err
 			}
 			fail("W40 journal %d (%s) on a supplier's books comes from no receipt, return or money moved", id, kind)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// W54 a supplier note is taken in once (docs/INVOICE_SCAN_DESIGN.md
+	// §7.4, Q5): one standing receipt a note, and the note says it was taken
+	// in; of the standing receipts of a supplier of the same note number, all
+	// but one have an owner's or manager's word that it is another note
+	if err := rowsEach(ctx, q, `SELECT d.branch_id, d.seq, 'note' FROM stock_docs d WHERE d.kind = 'receive' AND d.status = 'posted'
+			AND d.note_id IS NOT NULL AND (d.corrects IS NULL AND NOT EXISTS (SELECT 1 FROM stock_notes n WHERE n.id = d.note_id AND n.status = 'used')
+				OR EXISTS (SELECT 1 FROM stock_docs x WHERE x.note_id = d.note_id AND x.status = 'posted' AND x.id <> d.id))
+		UNION ALL
+		SELECT max(d.branch_id), max(d.seq), 'number' FROM stock_docs d WHERE d.kind = 'receive' AND d.status = 'posted' AND d.note_key <> ''
+			AND d.supplier_id IS NOT NULL GROUP BY d.supplier_id, d.note_key HAVING count(*) - count(d.dup_by) > 1`,
+		nil, func(r pgx.Rows) error {
+			var branch int64
+			var seq int
+			var why string
+			if err := r.Scan(&branch, &seq, &why); err != nil {
+				return err
+			}
+			if why == "note" {
+				fail("W54 store %d %s: its note is taken in by more than one receipt, or not marked taken in", branch, docNo("receive", seq))
+			} else {
+				fail("W54 store %d %s: a note number of the supplier taken in already, and nobody said it is another note", branch, docNo("receive", seq))
+			}
 			return nil
 		}); err != nil {
 		return nil, err

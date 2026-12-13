@@ -10,7 +10,6 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	"github.com/brianabc121/waimai/internal/app"
-	"github.com/brianabc121/waimai/internal/config"
 )
 
 // The fifth batch's second half (docs/INVENTORY_DESIGN.md §9.3, §19, Q16):
@@ -35,7 +34,7 @@ func TestStockStarterSets(t *testing.T) {
 			}
 		}
 	}
-	if tea == nil || len(tea.Items) < 10 || page.Platform.InvoiceOn || len(page.Types) == 0 {
+	if tea == nil || len(tea.Items) < 10 || !page.Platform.InvoiceOn || page.Platform.NoteDay != 30 || len(page.Types) == 0 {
 		t.Fatalf("the sets as the migration gave them: %+v", page)
 	}
 
@@ -151,116 +150,8 @@ func fakeJPEG(words string) app.Upload {
 
 func setInvoiceReading(t *testing.T, on bool, day int) {
 	t.Helper()
-	_, err := testApp.AdminSaveStockPlatform(context.Background(), adminActor(t), app.StockPlatform{InvoiceOn: on, InvoiceDay: day})
+	_, err := testApp.AdminSaveStockPlatform(context.Background(), adminActor(t), app.StockPlatform{InvoiceOn: on, NoteDay: day})
 	noErr(t, err)
-}
-
-// TestStockInvoiceRead (§9.3, Q16): a photo of a delivery note read into the
-// lines of a receipt. Off until the platform turns it on and a picture model
-// is set up; each line put to the stock item it was taken in as the last
-// time, else to one of its name; the supplier of the name printed; so many
-// a merchant a day; every call on the Token usage page. The reading takes
-// nothing in.
-func TestStockInvoiceRead(t *testing.T) {
-	b := buying(t)
-	ctx, a := context.Background(), testApp
-	stub := settingsApp(t, config.Config{MenuVisionModel: "stub"})
-	t.Cleanup(func() { setInvoiceReading(t, false, 20) })
-	sup := b.supplier(t, app.SupplierInput{Name: "t-Dairy", Terms: "cash"})
-	note := "LINE=Fresh Milk 1L|12|box|95;LINE=t-tea|2|kg|800|1600;LINE=Mystery Powder|3||50;SUP=t-Dairy Trading Co;TOTAL=2,980"
-	photo, err := a.AddStockPhoto(ctx, b.owner, b.branchID, fakeJPEG(note))
-	noErr(t, err)
-
-	// the platform has it off; on, but with no picture model: still off
-	setInvoiceReading(t, false, 20)
-	r, err := stub.ReadStockInvoice(ctx, b.owner, b.branchID, photo, nil, b.oa)
-	noErr(t, err)
-	if r.Failed != "off" || r.Read != nil {
-		t.Fatalf("off: %+v", r)
-	}
-	if ov, _ := stub.StockOverview(ctx, b.owner, b.branchID); ov.InvoiceRead {
-		t.Fatal("the overview says a note can be read")
-	}
-	setInvoiceReading(t, true, 20)
-	if r, err = a.ReadStockInvoice(ctx, b.owner, b.branchID, photo, nil, b.oa); err != nil || r.Failed != "off" {
-		t.Fatalf("no picture model: %+v %v", r, err)
-	}
-	if ov, _ := stub.StockOverview(ctx, b.owner, b.branchID); !ov.InvoiceRead {
-		t.Fatal("the overview says no note can be read")
-	}
-
-	// read: t-tea by its name (in kg, not one of its units: not sure), the
-	// others found by nothing; the supplier of the name printed; the total
-	r, err = stub.ReadStockInvoice(ctx, b.owner, b.branchID, photo, nil, b.oa)
-	noErr(t, err)
-	if r.Failed != "" || r.Read == nil || r.Read.Kind != "invoice" || len(r.Lines) != 3 || r.Total == nil || *r.Total != 298000 ||
-		r.SupplierID == nil || *r.SupplierID != sup || r.Left != 19 {
-		t.Fatalf("read: %+v", r)
-	}
-	milk, tea, powder := r.Lines[0], r.Lines[1], r.Lines[2]
-	if milk.StockItemID != 0 || milk.Match != "" || milk.UnitQty != 12*milli || milk.UnitText != "box" || *milk.Price != 9500 {
-		t.Fatalf("Fresh Milk 1L: %+v", milk)
-	}
-	if tea.StockItemID != b.ids["tea"] || tea.Match != "name" || tea.UnitSure || tea.UnitID != nil || *tea.Price != 80000 || *tea.Amount != 160000 {
-		t.Fatalf("t-tea: %+v", tea)
-	}
-	if powder.StockItemID != 0 || *powder.Price != 5000 || powder.Amount != nil || powder.UnitQty != 3*milli {
-		t.Fatalf("Mystery Powder: %+v", powder)
-	}
-	var moves int
-	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM stock_moves WHERE branch_id=$1 AND kind='receive'`, b.branchID).Scan(&moves))
-	if moves != 0 {
-		t.Fatalf("the reading took goods in: %d", moves)
-	}
-
-	// taken in as checked: Fresh Milk 1L is t-milk by the 盒; remembered
-	d, err := a.PostReceipt(ctx, b.owner, b.branchID, app.ReceiptInput{SupplierID: &sup, PhotoIDs: []int64{photo}, Lines: []app.ReceiptLineInput{
-		{StockItemID: b.ids["milk"], UnitID: &b.box, UnitQty: 12 * milli, Price: 9500, InvoiceName: " Fresh Milk 1L "},
-		{StockItemID: b.ids["tea"], UnitQty: 2000 * milli, Price: 80, InvoiceName: "t-tea"}}}, uniq("r"), b.oa)
-	noErr(t, err)
-	if d.Lines[0].InvoiceName != "Fresh Milk 1L" || *d.Total != 12*9500+160000 {
-		t.Fatalf("the receipt: %+v", d)
-	}
-	// the same note again, and for another supplier: Fresh Milk 1L is t-milk
-	// by the 盒, sure; t-tea in g, remembered
-	other := b.supplier(t, app.SupplierInput{Name: "t-Other", Terms: "cash"})
-	for _, s := range []*int64{&sup, &other} {
-		r, err = stub.ReadStockInvoice(ctx, b.owner, b.branchID, photo, s, b.oa)
-		noErr(t, err)
-		milk, tea = r.Lines[0], r.Lines[1]
-		if milk.StockItemID != b.ids["milk"] || milk.Match != "remembered" || milk.UnitID == nil || *milk.UnitID != b.box || !milk.UnitSure {
-			t.Fatalf("remembered for %d: %+v", *s, milk)
-		}
-		if tea.Match != "remembered" || tea.UnitID != nil || !tea.UnitSure || r.SupplierID != nil {
-			t.Fatalf("t-tea remembered for %d: %+v %v", *s, tea, r.SupplierID)
-		}
-	}
-	mid, _ := merchantOf(t, b.branchID)
-	var calls int
-	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM ai_calls WHERE merchant_id=$1 AND feature='stock_invoice' AND ref_kind='stock_photo' AND ref_id=$2`,
-		mid, photo).Scan(&calls))
-	if calls != 3 {
-		t.Fatalf("every reading on the usage page: %d", calls)
-	}
-
-	// not a note; a photo of someone else's; so many a day
-	other2, err := a.AddStockPhoto(ctx, b.owner, b.branchID, fakeJPEG("NOT=1"))
-	noErr(t, err)
-	r, err = stub.ReadStockInvoice(ctx, b.owner, b.branchID, other2, nil, b.oa)
-	noErr(t, err)
-	if r.Read == nil || r.Read.Kind != "not_invoice" || len(r.Lines) != 0 {
-		t.Fatalf("not a note: %+v", r)
-	}
-	if _, err := stub.ReadStockInvoice(ctx, b.owner, b.branchID+1_000_000, photo, nil, b.oa); err == nil {
-		t.Fatal("another store's photo was read")
-	}
-	setInvoiceReading(t, true, 4)
-	r, err = stub.ReadStockInvoice(ctx, b.owner, b.branchID, photo, nil, b.oa)
-	noErr(t, err)
-	if r.Failed != "limit" || r.Left != 0 {
-		t.Fatalf("four a day: %+v", r)
-	}
-	setInvoiceReading(t, false, 20)
 }
 
 // recipeHead is the head of the recipes sheet.

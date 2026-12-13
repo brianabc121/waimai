@@ -468,3 +468,8 @@ func (a *App) AssistKBQuestions(ctx context.Context, branchID, brandID int64) ([
 func (a *App) StockTodoAt(ctx context.Context, u *User, branchID int64, now time.Time) (*StockTodo, error) {
 	return a.stockTodoAt(ctx, u, branchID, now)
 }
+
+// NotesTidyAt runs the putting away of supplier notes not taken in as at now.
+func (a *App) NotesTidyAt(ctx context.Context, now time.Time) (int, error) {
+	return a.notesTidyAt(ctx, now)
+}

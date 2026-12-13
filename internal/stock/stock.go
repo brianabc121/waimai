@@ -138,3 +138,69 @@ func Left(qty, per int64) int64 {
 	}
 	return qty / per
 }
+
+// Spread shares d cents (a note's whole-note discount, negative, or tax
+// added below its lines, positive) among lines of amounts a (cents), in
+// proportion (KC17, docs/INVOICE_SCAN_DESIGN.md §7.3): only the lines in
+// take part (a line given for nothing, all refused or at 0 does not). Each
+// gets d × aᵢ ÷ Σa rounded toward zero; the cents left go one each to the
+// lines of the largest fractions (the same fraction: the larger amount,
+// then the earlier line). What is shared adds up to d to the cent; nil
+// when no line takes part or a line would go below 0.
+func Spread(d int64, a []int64, in []bool) []int64 {
+	out := make([]int64, len(a))
+	if d == 0 {
+		return out
+	}
+	sum := new(big.Int)
+	for i, x := range a {
+		if in[i] && x > 0 {
+			sum.Add(sum, big.NewInt(x))
+		}
+	}
+	if sum.Sign() == 0 {
+		return nil
+	}
+	type part struct {
+		i    int
+		frac *big.Int
+	}
+	var parts []part
+	left := d
+	for i, x := range a {
+		if !in[i] || x <= 0 {
+			continue
+		}
+		n := new(big.Int).Mul(big.NewInt(d), big.NewInt(x))
+		q, r := new(big.Int).QuoRem(n, sum, new(big.Int))
+		out[i] = q.Int64()
+		left -= out[i]
+		parts = append(parts, part{i, r.Abs(r)})
+	}
+	// the cents left, by the largest fraction first
+	for k := 1; k < len(parts); k++ {
+		for j := k; j > 0; j-- {
+			p, q := parts[j-1], parts[j]
+			c := q.frac.Cmp(p.frac)
+			if c > 0 || c == 0 && (a[q.i] > a[p.i] || a[q.i] == a[p.i] && q.i < p.i) {
+				parts[j-1], parts[j] = q, p
+				continue
+			}
+			break
+		}
+	}
+	one := int64(1)
+	if left < 0 {
+		one = -1
+	}
+	for k := 0; left != 0; k++ {
+		out[parts[k%len(parts)].i] += one
+		left -= one
+	}
+	for i, x := range a {
+		if in[i] && x > 0 && x+out[i] < 0 {
+			return nil
+		}
+	}
+	return out
+}
