@@ -103,6 +103,13 @@ type StockTemplate struct {
 	Lines        []StockTemplateLine `json:"lines"`
 	// an order's: a draft from it on the supplier's order day (§13.6)
 	Remind bool `json:"remind"`
+	// the head office's (总部模板, §13.7): the stores it is for; Here says
+	// this store has it (listed to who keeps them when it has not)
+	HQ    bool           `json:"hq,omitempty"`
+	Scope *TemplateScope `json:"scope,omitempty"`
+	Here  bool           `json:"here"`
+	// u may change it (a head office's: its boss and administrators)
+	Edit bool `json:"edit"`
 }
 
 type StockTemplateLineInput struct {
@@ -122,6 +129,9 @@ type StockTemplateInput struct {
 	Lines        []StockTemplateLineInput `json:"lines"`
 	// an order's 到订货日提醒; nil keeps it as it is
 	Remind *bool `json:"remind"`
+	// a new head office's template, the stores it is for; a head office's
+	// changed: nil keeps them as they are
+	HQ *TemplateScope `json:"hq"`
 }
 
 // TemplateFill is a document started from a template, or from the last
@@ -172,31 +182,45 @@ func fillUp(target, book, transit, factor int64) int64 {
 	return (need + factor - 1) / factor * stock.Milli
 }
 
-// StockTemplates lists the store's templates of a kind (all kinds: "") that
-// u writes documents of, the last used first.
-func (a *App) StockTemplates(ctx context.Context, u *User, branchID int64, kind string) ([]StockTemplate, error) {
+// StockTemplates lists the templates of a kind (all kinds: "") the store
+// has that u writes documents of, the last used first: its own and the head
+// office's for it. With all, who keeps the head office's templates sees all
+// of them (库存 → 模板).
+func (a *App) StockTemplates(ctx context.Context, u *User, branchID int64, kind string, all bool) ([]StockTemplate, error) {
 	if kind != "" && !templateKind(kind) {
 		return nil, ErrValidation("no such kind of template")
 	}
-	return stockTemplates(ctx, a.DB, u, branchID, kind, 0)
+	return stockTemplates(ctx, a.DB, u, branchID, kind, 0, all)
 }
 
-func stockTemplates(ctx context.Context, q Querier, u *User, branchID int64, kind string, id int64) ([]StockTemplate, error) {
+func stockTemplates(ctx context.Context, q Querier, u *User, branchID int64, kind string, id int64, all bool) ([]StockTemplate, error) {
 	out := []StockTemplate{}
 	byID := map[int64]int{}
 	var ids []int64
-	err := rowsEach(ctx, q, `SELECT t.id, t.kind, t.name, t.supplier_id, COALESCE(s.name, t.supplier_name), t.other_branch, COALESCE(b.name, ''),
-		t.reason_id, t.uses, t.used_at, t.updated_at, t.remind
+	mid, err := merchantOfBranch(ctx, q, branchID)
+	if err != nil {
+		return nil, err
+	}
+	hq := hqTemplater(u, mid)
+	err = rowsEach(ctx, q, `SELECT t.id, t.kind, t.name, t.supplier_id, COALESCE(s.name, t.supplier_name), t.other_branch, COALESCE(b.name, ''),
+		t.reason_id, t.uses, t.used_at, t.updated_at, t.remind, t.hq_merchant_id IS NOT NULL, t.scope_all, t.scope_groups, t.scope_branches,
+		COALESCE(`+tplAt("$1", true)+`, false)
 		FROM stock_templates t LEFT JOIN suppliers s ON s.id = t.supplier_id LEFT JOIN branches b ON b.id = t.other_branch
-		WHERE t.branch_id=$1 AND NOT t.archived AND ($2 = '' OR t.kind = $2) AND ($3 = 0 OR t.id = $3)
-		ORDER BY t.used_at DESC NULLS LAST, t.id`, []any{branchID, kind, id}, func(r pgx.Rows) error {
+		WHERE NOT t.archived AND ($2 = '' OR t.kind = $2) AND ($3 = 0 OR t.id = $3)
+			AND (`+tplAt("$1", true)+` OR $4 AND t.hq_merchant_id = $5)
+		ORDER BY t.used_at DESC NULLS LAST, t.id`, []any{branchID, kind, id, all && hq, mid}, func(r pgx.Rows) error {
 		var t StockTemplate
+		var sc TemplateScope
 		if err := r.Scan(&t.ID, &t.Kind, &t.Name, &t.SupplierID, &t.SupplierName, &t.OtherBranch, &t.OtherName, &t.ReasonID,
-			&t.Uses, &t.UsedAt, &t.UpdatedAt, &t.Remind); err != nil {
+			&t.Uses, &t.UsedAt, &t.UpdatedAt, &t.Remind, &t.HQ, &sc.All, &sc.Groups, &sc.Branches, &t.Here); err != nil {
 			return err
 		}
 		if !mayUseTemplate(u, branchID, t.Kind) {
 			return nil
+		}
+		t.Edit = mayEditTemplate(u, branchID, t.Kind) && (!t.HQ || hq)
+		if t.HQ {
+			t.Scope = &sc
 		}
 		t.Lines = []StockTemplateLine{}
 		byID[t.ID] = len(out)
@@ -226,9 +250,10 @@ func stockTemplates(ctx context.Context, q Querier, u *User, branchID int64, kin
 	return out, err
 }
 
-// stockTemplate reads one template of the store that u may use.
-func stockTemplate(ctx context.Context, q Querier, u *User, branchID, id int64) (*StockTemplate, error) {
-	list, err := stockTemplates(ctx, q, u, branchID, "", id)
+// stockTemplate reads one template of the store that u may use; with all,
+// any of the head office's to who keeps them.
+func stockTemplate(ctx context.Context, q Querier, u *User, branchID, id int64, all bool) (*StockTemplate, error) {
+	list, err := stockTemplates(ctx, q, u, branchID, "", id, all)
 	if err != nil {
 		return nil, err
 	}
@@ -263,10 +288,12 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 	if err != nil {
 		return nil, err
 	}
+	hq := id == 0 && in.HQ != nil
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if id != 0 {
 			var kind string
-			err := tx.QueryRow(ctx, `SELECT kind FROM stock_templates WHERE id=$1 AND branch_id=$2 AND NOT archived FOR UPDATE`, id, branchID).Scan(&kind)
+			err := tx.QueryRow(ctx, `SELECT kind, hq_merchant_id IS NOT NULL FROM stock_templates
+				WHERE id=$1 AND (branch_id=$2 OR hq_merchant_id=$3) AND NOT archived FOR UPDATE`, id, branchID, mid).Scan(&kind, &hq)
 			if isNoRows(err) {
 				return ErrNotFound
 			} else if err != nil {
@@ -279,6 +306,20 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 		}
 		if !mayEditTemplate(u, branchID, in.Kind) {
 			return errTemplatePerm
+		}
+		// the head office's: its boss and administrators, for the stores chosen; no reminding
+		if hq {
+			if !hqTemplater(u, mid) {
+				return errHQStockTemplate
+			}
+			if in.HQ != nil {
+				if err := cleanScope(ctx, tx, mid, in.HQ); err != nil {
+					return err
+				}
+			}
+			in.Remind = nil
+		} else {
+			in.HQ = nil
 		}
 		if in.Kind == "waste" && len(in.Lines) > wasteLinesMax {
 			return ErrValidation("a write-off's template has up to 20 lines")
@@ -301,7 +342,16 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 			if in.OtherBranch == nil {
 				return ErrValidation("choose the other store")
 			}
-			if err := sameMerchantStore(ctx, tx, branchID, *in.OtherBranch); err != nil {
+			// the head office's: asking of or sending to any store but itself
+			if hq && *in.OtherBranch == branchID {
+				var on bool
+				if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM inventory_settings WHERE branch_id=$1), false)`, branchID).Scan(&on); err != nil {
+					return err
+				}
+				if !on {
+					return errNoInventory
+				}
+			} else if err := sameMerchantStore(ctx, tx, branchID, *in.OtherBranch); err != nil {
 				return err
 			}
 			in.SupplierID, in.SupplierName, in.ReasonID = nil, "", nil
@@ -365,7 +415,8 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 				if in.Kind == "waste" {
 					return atLine(ErrValidation("a write-off is not filled up to a level"), i)
 				}
-				if it.Level == nil || it.Level.ParQty == nil && it.Level.ParDays == nil {
+				// the head office's: each store's own level (blank where it keeps none)
+				if !hq && (it.Level == nil || it.Level.ParQty == nil && it.Level.ParDays == nil) {
 					return atLine(errTemplatePar, i)
 				}
 				in.Lines[i].UnitQty = nil
@@ -384,9 +435,14 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 			supID = &sup.ID
 		}
 		if id == 0 {
+			owner, hqm, sc := &branchID, (*int64)(nil), TemplateScope{Groups: []int64{}, Branches: []int64{}}
+			if hq {
+				owner, hqm, sc = nil, &mid, *in.HQ
+			}
 			if err := tx.QueryRow(ctx, `INSERT INTO stock_templates (branch_id, kind, name, supplier_id, supplier_name, other_branch, reason_id, created_by,
-				remind) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9, false)) RETURNING id`, branchID, in.Kind, in.Name, supID, in.SupplierName,
-				in.OtherBranch, in.ReasonID, nullID(actor.ID), in.Remind).Scan(&id); err != nil {
+				remind, hq_merchant_id, scope_all, scope_groups, scope_branches) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9, false),$10,$11,$12,$13)
+				RETURNING id`, owner, in.Kind, in.Name, supID, in.SupplierName, in.OtherBranch, in.ReasonID, nullID(actor.ID), in.Remind,
+				hqm, sc.All, sc.Groups, sc.Branches).Scan(&id); err != nil {
 				return err
 			}
 		} else {
@@ -394,6 +450,12 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 				remind=COALESCE($7, remind), updated_at=now() WHERE id=$1`, id, in.Name, supID, in.SupplierName, in.OtherBranch, in.ReasonID,
 				in.Remind); err != nil {
 				return err
+			}
+			if in.HQ != nil {
+				if _, err := tx.Exec(ctx, `UPDATE stock_templates SET scope_all=$2, scope_groups=$3, scope_branches=$4 WHERE id=$1`,
+					id, in.HQ.All, in.HQ.Groups, in.HQ.Branches); err != nil {
+					return err
+				}
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM stock_template_lines WHERE template_id=$1`, id); err != nil {
 				return err
@@ -410,14 +472,20 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 	if err != nil {
 		return nil, err
 	}
-	return stockTemplate(ctx, a.DB, u, branchID, id)
+	return stockTemplate(ctx, a.DB, u, branchID, id, true)
 }
 
 // ArchiveStockTemplate takes a template away; the documents made from it
 // keep its id.
 func (a *App) ArchiveStockTemplate(ctx context.Context, u *User, branchID, id int64) error {
+	mid, err := merchantOfBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return err
+	}
 	var kind string
-	err := a.DB.QueryRow(ctx, `SELECT kind FROM stock_templates WHERE id=$1 AND branch_id=$2 AND NOT archived`, id, branchID).Scan(&kind)
+	var hq bool
+	err = a.DB.QueryRow(ctx, `SELECT kind, hq_merchant_id IS NOT NULL FROM stock_templates WHERE id=$1 AND (branch_id=$2 OR hq_merchant_id=$3)
+		AND NOT archived`, id, branchID, mid).Scan(&kind, &hq)
 	if isNoRows(err) {
 		return ErrNotFound
 	} else if err != nil {
@@ -425,6 +493,9 @@ func (a *App) ArchiveStockTemplate(ctx context.Context, u *User, branchID, id in
 	}
 	if !mayEditTemplate(u, branchID, kind) {
 		return errTemplatePerm
+	}
+	if hq && !hqTemplater(u, mid) {
+		return errHQStockTemplate
 	}
 	_, err = a.DB.Exec(ctx, `UPDATE stock_templates SET archived=true, updated_at=now() WHERE id=$1`, id)
 	return err
@@ -434,7 +505,7 @@ func (a *App) ArchiveStockTemplate(ctx context.Context, u *User, branchID, id in
 // (§13.3): up to the usual level, so many, or blank; a stock item not used
 // any more left blank and marked.
 func (a *App) FillStockTemplate(ctx context.Context, u *User, branchID, id int64) (*TemplateFill, error) {
-	t, err := stockTemplate(ctx, a.DB, u, branchID, id)
+	t, err := stockTemplate(ctx, a.DB, u, branchID, id, false)
 	if err != nil {
 		return nil, err
 	}
@@ -583,7 +654,7 @@ func useTemplate(ctx context.Context, tx pgx.Tx, branchID, docID int64, kind str
 		return nil
 	}
 	var name string
-	err := tx.QueryRow(ctx, `SELECT name FROM stock_templates WHERE id=$1 AND branch_id=$2 AND kind=$3`, *tplID, branchID, kind).Scan(&name)
+	err := tx.QueryRow(ctx, `SELECT t.name FROM stock_templates t WHERE t.id=$1 AND t.kind=$3 AND `+tplAt("$2", false), *tplID, branchID, kind).Scan(&name)
 	if isNoRows(err) {
 		return ErrValidation("no such template")
 	} else if err != nil {

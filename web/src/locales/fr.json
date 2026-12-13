@@ -15578,5 +15578,20 @@
  "ls.af.saved": "Enregistré, l’assistant de toutes les boutiques l’utilise déjà",
  "kb.hq.title": "Questions-réponses du siège",
  "kb.hq.hint": "Écrites par le siège, utilisées par l’assistant de toutes les boutiques ; la boutique ne peut pas les modifier, demandez au siège.",
- "kb.hq.tag": "Siège"
+ "kb.hq.tag": "Siège",
+ "kc.tp.hq.pill": "Siège",
+ "kc.tp.hq.for": "Pour",
+ "kc.tp.hq.own": "Cette boutique",
+ "kc.tp.hq.hq": "Modèle du siège (plusieurs boutiques)",
+ "kc.tp.hq.hint": "Les boutiques l’utilisent tel quel ; seuls le patron et les admins du siège le modifient, et les boutiques ouvrent la nouvelle version la fois suivante. « Jusqu’au niveau habituel » prend le niveau de chaque boutique (vide si elle n’en a pas)",
+ "kc.tp.hq.all": "Toutes les boutiques",
+ "kc.tp.hq.groups": "Groupes de boutiques",
+ "kc.tp.hq.stores": "Boutiques",
+ "kc.tp.hq.pick": "Choisissez les boutiques ou groupes concernés",
+ "kc.tp.hq.not_here": "Pas pour cette boutique",
+ "kc.tp.hq.own_copy": "Faire une copie",
+ "kc.tp.hq.own_copy_hint": "La copier comme modèle de la boutique pour la modifier ; la boutique utilise ensuite sa copie, et les changements du siège ne l’atteignent plus",
+ "kc.tp.hq.copied": "Copié : la boutique utilise désormais sa propre copie et peut la modifier",
+ "kc.tp.hq.no_remind": "Un modèle du siège ne rappelle pas : copiez-le dans la boutique pour l’activer",
+ "kc.err.HQ_STOCK_TEMPLATE": "Seuls le patron et les admins du siège modifient un modèle du siège : faites une copie pour le modifier"
 }

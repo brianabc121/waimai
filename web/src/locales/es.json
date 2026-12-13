@@ -15578,5 +15578,20 @@
  "ls.af.saved": "Guardado; el asistente de todas las tiendas ya la usa",
  "kb.hq.title": "Preguntas frecuentes de la central",
  "kb.hq.hint": "Las escribe la central y el asistente de todas las tiendas las usa; la tienda no puede cambiarlas, pide los cambios a la central.",
- "kb.hq.tag": "Central"
+ "kb.hq.tag": "Central",
+ "kc.tp.hq.pill": "Central",
+ "kc.tp.hq.for": "Para",
+ "kc.tp.hq.own": "Esta tienda",
+ "kc.tp.hq.hq": "Plantilla de la central (varias tiendas)",
+ "kc.tp.hq.hint": "Las tiendas la usan tal cual; solo el dueño y los administradores de la central la cambian, y las tiendas abren la nueva la próxima vez. «Hasta el nivel habitual» usa el nivel de cada tienda (en blanco si no tiene)",
+ "kc.tp.hq.all": "Todas las tiendas",
+ "kc.tp.hq.groups": "Grupos de tiendas",
+ "kc.tp.hq.stores": "Tiendas",
+ "kc.tp.hq.pick": "Elige las tiendas o grupos de la plantilla",
+ "kc.tp.hq.not_here": "No es para esta tienda",
+ "kc.tp.hq.own_copy": "Hacer una copia",
+ "kc.tp.hq.own_copy_hint": "Cópiala como plantilla propia para cambiarla; la tienda usa la suya desde entonces y los cambios de la central ya no le llegan",
+ "kc.tp.hq.copied": "Copiada: la tienda usa la suya desde ahora y puede cambiarla",
+ "kc.tp.hq.no_remind": "Una plantilla de la central no recuerda: cópiala a la tienda para activarlo",
+ "kc.err.HQ_STOCK_TEMPLATE": "Solo el dueño y los administradores de la central cambian una plantilla de la central: haz una copia para cambiarla"
 }

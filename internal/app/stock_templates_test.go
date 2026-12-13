@@ -136,7 +136,7 @@ func TestStockTemplatesOrder(t *testing.T) {
 
 	// the workbench: goods in and write-offs only, none kept
 	worker, wa := b.worker(t, 0)
-	list, err := a.StockTemplates(ctx, worker, b.branchID, "")
+	list, err := a.StockTemplates(ctx, worker, b.branchID, "", false)
 	noErr(t, err)
 	if len(list) != 0 {
 		t.Fatalf("6. the workbench sees an order's template %+v", list)
@@ -154,7 +154,7 @@ func TestStockTemplatesOrder(t *testing.T) {
 
 	// taken away: not listed, the order keeps it
 	noErr(t, a.ArchiveStockTemplate(ctx, b.owner, b.branchID, tpl.ID))
-	list, err = a.StockTemplates(ctx, b.owner, b.branchID, "order")
+	list, err = a.StockTemplates(ctx, b.owner, b.branchID, "order", false)
 	noErr(t, err)
 	if len(list) != 0 || *docTemplate(t, dh.ID) != tpl.ID {
 		t.Fatalf("7. archived %+v", list)
@@ -178,7 +178,7 @@ func TestStockTemplatesReceiveWaste(t *testing.T) {
 			tplLine(b.ids["straw"], nil, "blank", 0)}}, b.oa)
 	noErr(t, err)
 	// the workbench uses it
-	list, err := a.StockTemplates(ctx, worker, b.branchID, "")
+	list, err := a.StockTemplates(ctx, worker, b.branchID, "", false)
 	noErr(t, err)
 	if len(list) != 1 || list[0].ID != tpl.ID || list[0].SupplierName != "菜市场" {
 		t.Fatalf("1. the workbench's templates %+v", list)
