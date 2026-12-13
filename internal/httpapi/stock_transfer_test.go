@@ -8,11 +8,10 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// 调拨 and 要货 over HTTP (docs/INVENTORY_DESIGN.md §12): the owner sends
-// from one store; the other store's workbench, ticked for stock, sees what
-// is coming with no amounts and takes in what came; the owner sees the
-// amount lost on the way; a request is said no to with why; the order
-// taker may do none of it; 全部门店 lists both stores.
+// 调拨 over HTTP (docs/INVENTORY_DESIGN.md §12): the owner sends from one
+// store; the other store's workbench, ticked for stock, sees what is coming
+// with no amounts and takes in what came; the owner sees the amount lost on
+// the way; the order taker may do none of it; 全部门店 lists both stores.
 func TestStockTransferOverHTTP(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
@@ -92,18 +91,6 @@ func TestStockTransferOverHTTP(t *testing.T) {
 		t.Fatalf("the transfer taken in: %v", seen)
 	}
 	owner.want(409, "TRANSFER_CLOSED", "POST", fmt.Sprintf("%s/stock/transfers/%v/back", hq, d["id"]), nil)
-
-	// a request from BGC 店, said no to with why
-	rq := owner.want(200, "", "POST", bgc+"/stock/requests", map[string]any{"from_branch": f.branchID,
-		"lines": []map[string]any{{"stock_item_id": raw["id"], "unit_qty": 100000}}}, "Idempotency-Key", uniq("ky"))
-	if rq["no"] != "YH-0001" || rq["status"] != "sent" || rq["from_id"] != float64(f.branchID) {
-		t.Fatalf("the request: %v", rq)
-	}
-	owner.want(422, "VALIDATION", "POST", fmt.Sprintf("%s/stock/requests/%v/close", hq, rq["id"]), map[string]any{})
-	no := owner.want(200, "", "POST", fmt.Sprintf("%s/stock/requests/%v/close", hq, rq["id"]), map[string]any{"note": "不够了"})
-	if no["status"] != "rejected" || no["reject_note"] != "不够了" {
-		t.Fatalf("said no to: %v", no)
-	}
 
 	// 全部门店
 	st := owner.want(200, "", "GET", hq+"/stock/stores", nil)["stores"].([]any)

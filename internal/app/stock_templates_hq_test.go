@@ -22,7 +22,7 @@ func tplIn(list []app.StockTemplate, id int64) *app.StockTemplate {
 // and the copy takes its place there. A store it is not for neither sees
 // nor uses it, but who keeps them sees it from any store. What the head
 // office changes is what the stores open next. A head office's order does
-// not remind; a request of a store is for the others.
+// not remind; a transfer to a store is for the others.
 func TestStockTemplateHQ(t *testing.T) {
 	b := buying(t)
 	ctx, a := context.Background(), testApp
@@ -167,16 +167,16 @@ func TestStockTemplateHQ(t *testing.T) {
 	if o.Remind || !o.Here {
 		t.Fatalf("9. the head office's order %+v", o)
 	}
-	// asking 总店, for every store: not for 总店 itself
-	rq, err := a.SaveStockTemplate(ctx, boss, b.branchID, 0, app.StockTemplateInput{Kind: "request", Name: "跟总店要", OtherBranch: &b.branchID,
+	// sending to 总店, for every store: not for 总店 itself
+	rq, err := a.SaveStockTemplate(ctx, boss, b.branchID, 0, app.StockTemplateInput{Kind: "transfer", Name: "退回总店", OtherBranch: &b.branchID,
 		HQ: &app.TemplateScope{All: true}, Lines: []app.StockTemplateLineInput{tplLine(b.ids["rawPearl"], nil, "fixed", 1000*milli)}}, ba)
 	noErr(t, err)
 	if rq.Here {
-		t.Fatalf("10. asking itself %+v", rq)
+		t.Fatalf("10. sending to itself %+v", rq)
 	}
-	list, err = a.StockTemplates(ctx, boss, bgc, "request", false)
+	list, err = a.StockTemplates(ctx, boss, bgc, "transfer", false)
 	noErr(t, err)
 	if len(list) != 1 || list[0].ID != rq.ID || list[0].OtherName == "" {
-		t.Fatalf("10. BGC asks 总店 %+v", list)
+		t.Fatalf("10. BGC sends to 总店 %+v", list)
 	}
 }

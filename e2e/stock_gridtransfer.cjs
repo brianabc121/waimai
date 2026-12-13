@@ -1,10 +1,9 @@
-// Asking another store, sending to it, taking in what it sent and counting
-// as pages with a grid on a computer (docs/INVENTORY_FORM_DESIGN.md §14.6,
-// the second batch, part three), in a real browser. A merchant of its own
-// with two stores (made through the platform's API). BGC 店 asks 总店 for
-// pearls: the grid shows its usual level and what it has beside how many;
-// 总店 sends for the request: what was asked, what it has, what it costs at
-// the average; BGC 店 takes in 4.8 of the 5 kg: short 200 g shown and
+// Sending to another store, taking in what it sent and counting as pages
+// with a grid on a computer (docs/INVENTORY_FORM_DESIGN.md §14.6, the second
+// batch, part three), in a real browser. A merchant of its own with two
+// stores (made through the platform's API). 总店 writes a transfer of pearls
+// to BGC 店 (no 要货单 since 2026-12-13): what it has and what it costs at
+// the average beside how many; BGC 店 takes in 4.8 of the 5 kg: short 200 g shown and
 // pointed at; 总店 counts a sheet row after row (4 kg and 300 g loose, 12
 // cups), the book and the difference beside it, and hands it in with
 // Ctrl+Enter.
@@ -90,56 +89,37 @@ const focused = (page, grid, r, c) => page.waitForFunction(([g, r, c]) => docume
   document.activeElement?.closest(`[data-testid="${g}"] tr`)?.getAttribute('data-row') === String(r), [grid, r, c])
 const cellOf = (page, grid) => (r, c) => page.locator(`${tid(grid)} tr[data-row="${r}"] ${tid(c)}`)
 
-// ---- BGC 店 asks: its usual level and what it has beside how many ----
-await bgc.goto(BASE + '/merchant/stock/transfer')
-const bp = bgc.locator(tid('transfer-panel'))
-await bp.waitFor()
-await bp.locator(tid('transfer-ask')).click()
-const ask = bgc.locator(`${tid('transfer-form')}[data-kind=request][data-mode=grid]`)
-await ask.waitFor()
-await ask.locator(tid('transfer-store')).selectOption(String(hqID))
-const ac = cellOf(bgc, 'transfer-grid')
-await ac(0, 'grid-item').click()
-await bgc.keyboard.type(`p${tag}`)
-await bgc.locator(`${tid('transfer-grid')} ${tid('grid-hits')} li[data-item="${RAW}"]`).waitFor()
-await key(bgc, 'Enter')
-await focused(bgc, 'transfer-grid', 0, 'grid-qty')
-expect(await ac(0, 'grid-unit').inputValue(), 'kg', 'by the kg')
-expect(await ac(0, 'grid-par').innerText(), '8', 'BGC 店 keeps 8 kg')
-expect(await ac(0, 'grid-have').innerText(), '2', 'and has 2 kg')
-await bgc.keyboard.type('5')
-await key(bgc, 'Tab')
-await shot(bgc, 'kgt01-ask')
-const asked = bgc.waitForResponse(r => r.url().endsWith('/stock/requests') && r.request().method() === 'POST')
-await ac(0, 'grid-qty').click()
-await key(bgc, 'Control+Enter')
-const yh = await (await asked).json()
-expect(yh.lines[0].unit_qty, 5 * M, '5 kg asked for')
-await bp.locator(`${tid('transfer-notice')}:has-text("${yh.no}")`).waitFor()
-step(`BGC 店 asked for 5 kg (usual 8, has 2) on the grid: ${yh.no}`)
-
-// ---- 总店 sends for it: what was asked, what it has, what it costs ----
+// ---- 总店 writes the transfer: what it has, what it costs ----
 await hq.goto(BASE + '/merchant/stock/transfer')
 const hp = hq.locator(tid('transfer-panel'))
-await hp.locator(`${tid('transfer-row')}[data-doc="${yh.no}"]`).click()
-await hp.locator('[data-act=send-for]').click()
+await hp.waitFor()
+await hp.locator(tid('transfer-new')).click()
 const send = hq.locator(`${tid('transfer-form')}[data-kind=transfer][data-mode=grid]`)
 await send.waitFor()
+await send.locator(tid('transfer-store')).selectOption(String(bgcID))
 const sc = cellOf(hq, 'transfer-grid')
-expect(await sc(0, 'grid-want').innerText(), '5 kg', 'what BGC 店 asked for')
+await sc(0, 'grid-item').click()
+await hq.keyboard.type(`p${tag}`)
+await hq.locator(`${tid('transfer-grid')} ${tid('grid-hits')} li[data-item="${RAW}"]`).waitFor()
+await key(hq, 'Enter')
+await focused(hq, 'transfer-grid', 0, 'grid-qty')
+expect(await sc(0, 'grid-unit').inputValue(), 'kg', 'by the kg')
 expect(await sc(0, 'grid-have').innerText(), '10', '总店 has 10 kg')
-expect(await sc(0, 'grid-qty').inputValue(), '5', 'as asked')
+await hq.keyboard.type('5')
+await key(hq, 'Tab')
 expect(await sc(0, 'grid-cost').innerText(), '₱600', '5,000 g at ₱0.12')
 await shot(hq, 'kgt02-send')
 const sent = hq.waitForResponse(r => r.url().endsWith('/stock/transfers') && r.request().method() === 'POST')
 await sc(0, 'grid-qty').click()
 await key(hq, 'Control+Enter')
 const db = await (await sent).json()
+expect(db.lines[0].unit_qty, 5 * M, '5 kg sent')
 await hp.locator(`${tid('transfer-notice')}:has-text("${db.no}")`).waitFor()
-step(`总店 sent ${db.no} for ${yh.no}: 5 kg as asked, ₱600 at the average`)
+step(`总店 wrote and sent ${db.no} on the grid: 5 kg (has 10), ₱600 at the average`)
 
 // ---- BGC 店 takes in 4.8 kg: short 200 g ----
 await bgc.goto(BASE + '/merchant/stock/transfer')
+const bp = bgc.locator(tid('transfer-panel'))
 await bp.locator(`${tid('transfer-row')}[data-doc="${db.no}"]`).click()
 await bp.locator('[data-act=receive]').click()
 const rf = bgc.locator(`${tid('transfer-receive')}[data-mode=grid]`)

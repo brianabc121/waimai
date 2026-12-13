@@ -1,7 +1,7 @@
 // Templates of the documents a store writes again and again (出入库模板,
 // docs/INVENTORY_FORM_DESIGN.md §13, the third batch): an order to one
-// supplier, goods in without an order, a request of or a transfer to
-// another store, a write-off. A form starts from one (用模板), or from the
+// supplier, goods in without an order, a transfer to another store, a
+// write-off. A form starts from one (用模板), or from the
 // last one of its kind (照上次), and is sent as ever; a document sent with
 // none may be kept as one (存成模板), one sent from a template may change it
 // (下次也这样). No prices are kept.
@@ -10,8 +10,8 @@ import { extend, t } from './i18n'
 import { get, put } from './api'
 import { MILLI, qtyNum, toMilli, type StockItem } from './stock'
 
-export type TplKind = 'order' | 'receive' | 'request' | 'transfer' | 'waste'
-export const TPL_KINDS: TplKind[] = ['order', 'receive', 'request', 'transfer', 'waste']
+export type TplKind = 'order' | 'receive' | 'transfer' | 'waste'
+export const TPL_KINDS: TplKind[] = ['order', 'receive', 'transfer', 'waste']
 // par 补到标准量, fixed 固定数, blank 空着每次填
 export type TplHow = 'par' | 'fixed' | 'blank'
 export interface TplLine {
@@ -68,11 +68,11 @@ export function fillUp(it: StockItem | undefined, factor: number): number | null
   const need = par - (it?.level?.qty ?? 0) - (it?.level?.on_way ?? 0)
   return need <= 0 ? 0 : Math.ceil(need / factor) * MILLI
 }
-// how a new line of a kind starts (§13.2): an order, a request filled up to
-// the usual level where one is set, goods in so many, a write-off blank
+// how a new line of a kind starts (§13.2): an order filled up to the usual
+// level where one is set, goods in and a transfer so many, a write-off blank
 export function howFor(kind: TplKind, it: StockItem | undefined): TplHow {
   if (kind === 'waste') return 'blank'
-  if ((kind === 'order' || kind === 'request') && hasPar(it)) return 'par'
+  if (kind === 'order' && hasPar(it)) return 'par'
   return 'fixed'
 }
 // a line's quantity from a fill, as a form writes it
@@ -161,7 +161,6 @@ extend({
   // the kinds
   'kc.tp.k.order': ['订货', 'Orders'],
   'kc.tp.k.receive': ['收货（没有订货单的）', 'Goods in (no order)'],
-  'kc.tp.k.request': ['要货', 'Requests'],
   'kc.tp.k.transfer': ['调拨', 'Transfers'],
   'kc.tp.k.waste': ['报损', 'Write-offs'],
   'kc.tp.count_go': ['去盘点', 'Go to counts'],
@@ -177,12 +176,11 @@ extend({
   'kc.tp.f.all': ['全部', 'All'],
   'kc.tp.f.order': ['订货', 'Orders'],
   'kc.tp.f.receive': ['收货', 'Goods in'],
-  'kc.tp.f.move': ['要货和调拨', 'Requests & transfers'],
+  'kc.tp.f.move': ['调拨', 'Transfers'],
   'kc.tp.f.waste': ['报损', 'Write-offs'],
   'kc.tp.f.count': ['盘点表', 'Count sheets'],
   'kc.tp.ks.order': ['订货', 'Order'],
   'kc.tp.ks.receive': ['收货', 'Goods in'],
-  'kc.tp.ks.request': ['要货', 'Request'],
   'kc.tp.ks.transfer': ['调拨', 'Transfer'],
   'kc.tp.ks.waste': ['报损', 'Write-off'],
   'kc.tp.ks.count': ['盘点表', 'Count sheet'],

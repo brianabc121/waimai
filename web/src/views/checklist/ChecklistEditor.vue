@@ -300,7 +300,7 @@ async function remove() {
                 <span>{{ t('dk.stock.tpl_name') }}</span>
                 <input v-model="it.tpl_name" maxlength="40" :list="'ck-tpl-names-' + it.tpl_kind" :placeholder="t('dk.stock.tpl_name_ph')" data-f="tpl-name" /></label>
               <span class="muted">{{ t('dk.stock.tpl_hint') }}</span>
-              <span v-if="it.tpl_kind === 'request' || it.tpl_kind === 'transfer'" class="muted">{{ t('dk.stock.tpl_desk') }}</span>
+              <span v-if="it.tpl_kind === 'transfer'" class="muted">{{ t('dk.stock.tpl_desk') }}</span>
               <span class="muted">{{ t('dk.stock.need_daily') }}</span>
               <span v-if="!stockOn || tpl" class="muted">{{ t('dk.stock.off_hint') }}</span>
             </div>

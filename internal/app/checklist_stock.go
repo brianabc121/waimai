@@ -37,7 +37,7 @@ var errCkStockFirst = Err(http.StatusUnprocessableEntity, "STOCK_FIRST", "count 
 func ckStockMethod(m string) bool { return m == "count" || m == "receive" || m == "template" }
 
 // the kinds of document a checklist item makes from a template
-var ckTplKinds = []string{"receive", "waste", "request", "transfer"}
+var ckTplKinds = []string{"receive", "waste", "transfer"}
 
 // ckStockDoc finds the document that proves an item done by hand: a count
 // of its sheet handed in, or goods taken in, in the store since the time

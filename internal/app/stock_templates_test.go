@@ -278,8 +278,7 @@ func TestStockTemplatesReceiveWaste(t *testing.T) {
 }
 
 // A transfer's template fills the other store up to its usual level, less
-// what it has on the way; a request's, this store's. 照上次 of a request is
-// of that store.
+// what it has on the way. 照上次 of a transfer is of that store.
 func TestStockTemplatesTransfer(t *testing.T) {
 	b := buying(t)
 	ctx, a := context.Background(), testApp

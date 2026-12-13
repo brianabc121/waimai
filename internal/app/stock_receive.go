@@ -214,7 +214,7 @@ type StockDocLine struct {
 	NoPrice bool `json:"no_price,omitempty"`
 }
 
-var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG", "make": "SC", "transfer": "DB", "request": "YH"}
+var docPrefix = map[string]string{"receive": "RK", "opening": "QC", "count": "PD", "waste": "BS", "order": "DH", "return": "TG", "make": "SC", "transfer": "DB"}
 
 func docNo(kind string, seq int) string {
 	return fmt.Sprintf("%s-%04d", docPrefix[kind], seq)

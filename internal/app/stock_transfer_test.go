@@ -45,13 +45,13 @@ func cleanAt(t *testing.T, step string, branchID int64) {
 // KC-S6 (docs/PRICING_CHECK.md, KC10): 生珍珠 from 总店 to BGC 店.
 //
 //	总店 10,000 g for 1,200.00 (0.12 / g); BGC 店 2,000 g for 260.00
-//	YH-0001: BGC 店 asks for 5,000 g
-//	DB-0001 for it: 5,000 g out at 600.00, 总店 5,000 g / 600.00 left
+//	DB-0001 (总店 writes it, no request: 要货单 was taken away
+//	2026-12-13): 5,000 g out at 600.00, 总店 5,000 g / 600.00 left
 //	BGC 店 takes in 4,800 g: 600.00 × 4,800 ÷ 5,000 = 576.00, lost 24.00
 //	(the sender's): 6,800 g / 836.00; 600.00 = 576.00 + 24.00
 //
-// DB-0002 (1,000 g, 120.00) is called back: 总店 as it was. YH-0002 is said
-// no to, YH-0003 withdrawn. 黑糖 kept by its expiry goes with its date.
+// DB-0002 (1,000 g, 120.00) is called back: 总店 as it was. 黑糖 kept by its
+// expiry goes with its date.
 func TestStockSampleKCS6_Transfer(t *testing.T) {
 	s := stocked(t)
 	ctx, a := context.Background(), testApp
@@ -71,52 +71,39 @@ func TestStockSampleKCS6_Transfer(t *testing.T) {
 		UnitQty: 2000 * milli, Amount: &amt}}}, uniq("r"), sys)
 	noErr(t, err)
 
-	// the store asked is told; a store of another merchant, or one with no
-	// inventory, is not one to ask
+	// a store of another merchant, or nothing to send, is not a transfer
 	other := stocked(t)
-	_, err = a.AskGoods(ctx, nil, bgc, app.GoodsRequestInput{FromBranch: other.branchID,
+	_, err = a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: other.branchID,
 		Lines: []app.TransferLineInput{{StockItemID: pearl, UnitQty: 5000 * milli}}}, "", sys)
 	wantCode(t, err, "VALIDATION")
-	_, err = a.AskGoods(ctx, nil, bgc, app.GoodsRequestInput{FromBranch: hq}, "", sys)
+	_, err = a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc}, "", sys)
 	wantCode(t, err, "VALIDATION")
-	key := uniq("yh")
-	req, err := a.AskGoods(ctx, nil, bgc, app.GoodsRequestInput{FromBranch: hq, Note: "周末要多",
+
+	// 总店 sends it: out at the average; the same key, the same transfer
+	key := uniq("db")
+	d, err := a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc, Note: "周末要多",
 		Lines: []app.TransferLineInput{{StockItemID: pearl, UnitQty: 5000 * milli}}}, key, sys)
 	noErr(t, err)
-	if req.No != "YH-0001" || req.Kind != "request" || req.Status != "sent" || req.FromID != hq || req.ToID != bgc || !req.Mine ||
-		len(req.Lines) != 1 || req.Lines[0].Qty != 5000*milli {
-		t.Fatalf("KC-S6 YH-0001 %+v", req)
+	again, err := a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc,
+		Lines: []app.TransferLineInput{{StockItemID: pearl, UnitQty: 5000 * milli}}}, key, sys)
+	noErr(t, err)
+	if again.ID != d.ID {
+		t.Fatalf("KC-S6 the same key, another transfer")
 	}
-	again, err := a.AskGoods(ctx, nil, bgc, app.GoodsRequestInput{FromBranch: hq,
-		Lines: []app.TransferLineInput{{StockItemID: pearl, UnitQty: 5000 * milli}}}, key, sys)
+	list, err := a.StockTransfers(ctx, nil, hq)
 	noErr(t, err)
-	if again.ID != req.ID {
-		t.Fatalf("KC-S6 the same key, another request")
+	if len(list.Stores) != 1 || list.Stores[0].ID != bgc || len(list.Docs) != 1 || list.Docs[0].ID != d.ID {
+		t.Fatalf("KC-S6 总店's transfers %+v", list)
+	}
+	d = &list.Docs[0]
+	if d.No != "DB-0001" || d.Status != "sent" || !d.Mine || d.FromID != hq || d.ToID != bgc || d.Note != "周末要多" ||
+		d.Total == nil || *d.Total != 60000 || len(d.Lines) != 1 || *d.Lines[0].Amount != 60000 || d.Lines[0].Got != nil {
+		t.Fatalf("KC-S6 DB-0001 %+v", d)
 	}
 	ov, err := a.StockOverview(ctx, nil, hq)
 	noErr(t, err)
-	if ov.Counts["request_in"] != 1 || ov.Stores != 1 {
-		t.Fatalf("KC-S6 总店 is asked: %v, %d other stores", ov.Counts, ov.Stores)
-	}
-
-	// 总店 sends it: out at the average
-	_, err = a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc, RequestID: &req.ID,
-		Lines: []app.TransferLineInput{{StockItemID: pearl, UnitQty: 5000 * milli}}}, "", sys)
-	noErr(t, err)
-	// (the request was answered by it: no second transfer for it)
-	_, err = a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc, RequestID: &req.ID,
-		Lines: []app.TransferLineInput{{StockItemID: pearl, UnitQty: 5000 * milli}}}, "", sys)
-	wantCode(t, err, "REQUEST_CLOSED")
-	list, err := a.StockTransfers(ctx, nil, hq)
-	noErr(t, err)
-	if len(list.Stores) != 1 || list.Stores[0].ID != bgc || len(list.Docs) != 1 || len(list.Requests) != 1 ||
-		list.Requests[0].Status != "done" || list.Requests[0].TransferNo != "DB-0001" {
-		t.Fatalf("KC-S6 总店's transfers %+v", list)
-	}
-	d := list.Docs[0]
-	if d.No != "DB-0001" || d.Status != "sent" || !d.Mine || d.FromID != hq || d.ToID != bgc || d.RequestNo != "YH-0001" ||
-		d.Total == nil || *d.Total != 60000 || len(d.Lines) != 1 || *d.Lines[0].Amount != 60000 || d.Lines[0].Got != nil {
-		t.Fatalf("KC-S6 DB-0001 %+v", d)
+	if ov.Stores != 1 || ov.Counts["transfer_in"] != 0 {
+		t.Fatalf("KC-S6 总店 sent it, has none to take in: %v, %d other stores", ov.Counts, ov.Stores)
 	}
 	level("DB-0001 sent", hq, pearl, 5000, 60000)
 	level("DB-0001 sent", bgc, pearl, 2000, 26000)
@@ -213,29 +200,6 @@ func TestStockSampleKCS6_Transfer(t *testing.T) {
 	_, err = a.ReceiveTransfer(ctx, nil, bgc, d2.ID, app.TransferReceiveInput{}, sys)
 	wantCode(t, err, "TRANSFER_CLOSED")
 	cleanAt(t, "KC-S6 DB-0002 called back", hq)
-
-	// YH-0002 said no to (why is needed), YH-0003 withdrawn
-	r2, err := a.AskGoods(ctx, nil, bgc, app.GoodsRequestInput{FromBranch: hq,
-		Lines: []app.TransferLineInput{{StockItemID: sugar, UnitQty: 300 * milli}}}, "", sys)
-	noErr(t, err)
-	_, err = a.CloseRequest(ctx, nil, hq, r2.ID, "", sys)
-	wantCode(t, err, "VALIDATION")
-	no, err := a.CloseRequest(ctx, nil, hq, r2.ID, "总店也不够", sys)
-	noErr(t, err)
-	if no.Status != "rejected" || no.RejectNote != "总店也不够" {
-		t.Fatalf("KC-S6 YH-0002 %+v", no)
-	}
-	_, err = a.SendTransfer(ctx, nil, hq, app.TransferInput{ToBranch: bgc, RequestID: &r2.ID,
-		Lines: []app.TransferLineInput{{StockItemID: sugar, UnitQty: 300 * milli}}}, "", sys)
-	wantCode(t, err, "REQUEST_CLOSED")
-	r3, err := a.AskGoods(ctx, nil, bgc, app.GoodsRequestInput{FromBranch: hq,
-		Lines: []app.TransferLineInput{{StockItemID: sugar, UnitQty: 300 * milli}}}, "", sys)
-	noErr(t, err)
-	gone, err := a.CloseRequest(ctx, nil, bgc, r3.ID, "", sys)
-	noErr(t, err)
-	if gone.Status != "closed" || gone.No != "YH-0003" {
-		t.Fatalf("KC-S6 YH-0003 %+v", gone)
-	}
 
 	// 黑糖 kept by its expiry: it goes with the earliest date there is, and
 	// comes in as a batch of that date

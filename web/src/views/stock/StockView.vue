@@ -44,8 +44,8 @@ const manage = computed(() => can('inventory.manage'))
 // 调拨 (§12) once the merchant has another store
 const TABS = computed(() => ['home', 'receive', ...(can('inventory.purchase') || can('inventory.return_confirm') ? ['buy'] : []), 'count', 'waste', 'make',
   ...(ov.value?.stores ? ['transfer'] : []), ...(manage.value && ov.value?.settings.enabled ? ['templates'] : []), 'moves', ...(manage.value ? ['report'] : []), 'settings'])
-// transfers to take in, requests to answer
-const transferN = computed(() => (ov.value?.counts.transfer_in ?? 0) + (manage.value ? ov.value?.counts.request_in ?? 0 : 0))
+// transfers to take in
+const transferN = computed(() => ov.value?.counts.transfer_in ?? 0)
 const go = (x: string) => router.push(x === 'home' ? '/merchant/stock' : '/merchant/stock/' + x)
 const tpanel = ref<InstanceType<typeof TemplatesPanel> | null>(null)
 
@@ -198,7 +198,7 @@ watch([tab, () => route.query.new], () => {
   asked.value = { tpl: Number(route.query.tpl) || null, mark: Number(route.query.mark) || null }
   if (tab.value === 'receive') receiving.value = true
   if (tab.value === 'waste') { wprefill.value = null; wasting.value = true }
-  if (tab.value === 'transfer') tstart.value = { kind: what === 'request' ? 'request' : 'transfer', lines: [], tpl: asked.value.tpl }
+  if (tab.value === 'transfer') tstart.value = { lines: [], tpl: asked.value.tpl }
   void router.replace({ query: {} })
 }, { immediate: true })
 function noneToday() { wasting.value = false; asked.value = { tpl: null, mark: null }; notice.value = t('kc.tp.none_done') }
@@ -310,10 +310,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
           <div v-if="ov.counts.near || ov.counts.expired" class="ox-stat"><span class="l">{{ t('kc.st.expired') }}</span><b class="v" :class="{ red: ov.counts.expired }" data-testid="stock-expired">{{ ov.counts.expired ?? 0 }}</b></div>
           <div v-if="ov.amount != null" class="ox-stat"><span class="l">{{ t('kc.st.worth') }}</span><b class="v" data-testid="stock-worth">{{ money(ov.amount, cur) }}</b></div>
         </div>
-        <div v-if="ov.counts.transfer_in || (manage && ov.counts.request_in)" class="ox-panel transferbox row between" data-testid="stock-transfer-due">
-          <span><span v-if="ov.counts.transfer_in">{{ t('kc.tf.to_take', { n: ov.counts.transfer_in }) }}</span>
-            <span v-if="ov.counts.transfer_in && manage && ov.counts.request_in"> · </span>
-            <span v-if="manage && ov.counts.request_in">{{ t('kc.tf.to_send', { n: ov.counts.request_in }) }}</span></span>
+        <div v-if="ov.counts.transfer_in" class="ox-panel transferbox row between" data-testid="stock-transfer-due">
+          <span>{{ t('kc.tf.to_take', { n: ov.counts.transfer_in }) }}</span>
           <button class="btn small primary" @click="go('transfer')">{{ t('kc.n.transfer') }}</button>
         </div>
         <section v-if="ov.sold_out.length" class="ox-panel soldout" data-testid="stock-soldout">

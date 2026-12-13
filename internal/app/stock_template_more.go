@@ -50,7 +50,7 @@ func tplTarget(kind string, sup *int64, supName string, other, reason *int64) st
 			return fmt.Sprintf("s:%d", *sup)
 		}
 		return "n:" + strings.ToLower(strings.TrimSpace(supName))
-	case "request", "transfer":
+	case "transfer":
 		if other != nil {
 			return fmt.Sprintf("b:%d", *other)
 		}
@@ -135,7 +135,7 @@ func (a *App) TemplateSuggestions(ctx context.Context, u *User, branchID int64, 
 			d.reason_id, d.created_at, array_agg(DISTINCT l.stock_item_id)
 		FROM stock_docs d JOIN stock_doc_lines l ON l.doc_id = d.id AND l.unit_qty > 0 AND l.sub_for IS NULL
 			LEFT JOIN suppliers s ON s.id = d.supplier_id LEFT JOIN branches b ON b.id = d.other_branch
-		WHERE d.branch_id=$1 AND d.created_at >= $2 AND d.kind IN ('order', 'receive', 'request', 'transfer', 'waste')
+		WHERE d.branch_id=$1 AND d.created_at >= $2 AND d.kind IN ('order', 'receive', 'transfer', 'waste')
 			AND CASE d.kind
 				WHEN 'receive' THEN d.status = 'posted' AND d.order_id IS NULL AND d.staff_request_id IS NULL
 				WHEN 'waste' THEN d.status IN ('waiting', 'posted') AND d.item_id IS NULL
@@ -218,11 +218,11 @@ func (a *App) DismissTemplateSuggestion(ctx context.Context, u *User, branchID i
 }
 
 // docFill fills a template of a document as it was (照上次): the same stock
-// items and numbers; an order, a request or a transfer up to the usual
+// items and numbers; an order or a transfer up to the usual
 // level where one is set (at the other store for a transfer); a write-off
 // blank, to be written each time.
 func docFill(ctx context.Context, q Querier, branchID, docID int64, f *TemplateFill) error {
-	again := f.Kind == "order" || f.Kind == "request" || f.Kind == "transfer"
+	again := f.Kind == "order" || f.Kind == "transfer"
 	at := branchID
 	if f.Kind == "transfer" && f.OtherBranch != nil {
 		at = *f.OtherBranch

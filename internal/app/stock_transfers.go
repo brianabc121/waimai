@@ -13,9 +13,10 @@ import (
 	"github.com/brianabc121/waimai/internal/stock"
 )
 
-// Transfers and requests between the stores of one merchant (调拨 DB- and
-// 要货 YH-, docs/INVENTORY_DESIGN.md §12, Q18, KC10). A transfer is the
-// sending store's: sent, every line leaves its book at the average cost of
+// Transfers between the stores of one merchant (调拨 DB-,
+// docs/INVENTORY_DESIGN.md §12, Q18, KC10). There are no requests (要货单 was
+// taken away, §12): a store short of something tells the other store, which
+// writes the transfer. A transfer is the sending store's: sent, every line leaves its book at the average cost of
 // the moment (transfer_out, KC4) and is on the way; the other store takes
 // it in as it came (transfer_in at the amount sent × what came ÷ what was
 // sent, setting its last price like a purchase); the rest was lost on the
@@ -23,8 +24,7 @@ import (
 // the amount sent = the amount in + the amount lost (KC10). Before it is
 // taken in, the sender may call it back: every line back at what it went
 // out at. A taken-in transfer is not undone: a transfer the other way puts
-// it right. A request is the asking store's: the store asked sends what it
-// can as a transfer for it, or says no.
+// it right.
 
 const (
 	transferLinesMax = 100
@@ -39,23 +39,13 @@ type TransferLineInput struct {
 	UnitQty     int64  `json:"unit_qty"`
 }
 
-// TransferInput is a transfer sent to another store of the merchant, maybe
-// for its request.
+// TransferInput is a transfer sent to another store of the merchant.
 type TransferInput struct {
-	ToBranch  int64               `json:"to_branch"`
-	Lines     []TransferLineInput `json:"lines"`
-	Note      string              `json:"note"`
-	RequestID *int64              `json:"request_id"`
+	ToBranch int64               `json:"to_branch"`
+	Lines    []TransferLineInput `json:"lines"`
+	Note     string              `json:"note"`
 	// the template it was made from (§13)
 	TemplateID *int64 `json:"template_id"`
-}
-
-// GoodsRequestInput is a request of goods from another store of the merchant.
-type GoodsRequestInput struct {
-	FromBranch int64               `json:"from_branch"`
-	Lines      []TransferLineInput `json:"lines"`
-	Note       string              `json:"note"`
-	TemplateID *int64              `json:"template_id"`
 }
 
 // TransferGot is what came of a line (base thousandths).
@@ -79,51 +69,42 @@ type StockStore struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// TransferDoc is a transfer or a request as one of its two stores sees it.
-// Amounts show to who may see costs.
+// TransferDoc is a transfer as one of its two stores sees it. Amounts show
+// to who may see costs.
 type TransferDoc struct {
 	ID       int64          `json:"id"`
 	No       string         `json:"no"`
-	Kind     string         `json:"kind"`
 	Status   string         `json:"status"`
 	FromID   int64          `json:"from_id"`
 	FromName string         `json:"from_name"`
 	ToID     int64          `json:"to_id"`
 	ToName   string         `json:"to_name"`
-	Mine     bool           `json:"mine"` // this store's own (it sends, or asks)
+	Mine     bool           `json:"mine"` // this store's own (it sends)
 	Lines    []StockDocLine `json:"lines"`
-	// sent, taken in, lost on the way (a transfer)
-	Total     *int64 `json:"total"`
-	GotTotal  *int64 `json:"got_total,omitempty"`
-	LossTotal *int64 `json:"loss_total,omitempty"`
-	LossBy    string `json:"loss_by,omitempty"`
-	Note      string `json:"note"`
-	// a request said no to: why
-	RejectNote string     `json:"reject_note,omitempty"`
+	// sent, taken in, lost on the way
+	Total      *int64     `json:"total"`
+	GotTotal   *int64     `json:"got_total,omitempty"`
+	LossTotal  *int64     `json:"loss_total,omitempty"`
+	LossBy     string     `json:"loss_by,omitempty"`
+	Note       string     `json:"note"`
 	By         string     `json:"by"`
 	CreatedAt  time.Time  `json:"created_at"`
 	ReceivedAt *time.Time `json:"received_at,omitempty"`
 	ReceivedBy string     `json:"received_by,omitempty"`
-	// a transfer for a request; a request's transfer
-	RequestID  *int64 `json:"request_id,omitempty"`
-	RequestNo  string `json:"request_no,omitempty"`
-	TransferNo string `json:"transfer_no,omitempty"`
 	// whole days on the way so far
 	Days int `json:"days"`
 }
 
-// TransferList is a store's transfers and requests, both ways, and the other
-// stores of the merchant.
+// TransferList is a store's transfers, both ways, and the other stores of
+// the merchant.
 type TransferList struct {
-	Stores   []StockStore  `json:"stores"`
-	Docs     []TransferDoc `json:"docs"`
-	Requests []TransferDoc `json:"requests"`
-	CanCost  bool          `json:"can_cost"`
+	Stores  []StockStore  `json:"stores"`
+	Docs    []TransferDoc `json:"docs"`
+	CanCost bool          `json:"can_cost"`
 }
 
 var (
 	errTransferClosed = Err(http.StatusConflict, "TRANSFER_CLOSED", "this transfer was taken in or called back already")
-	errRequestClosed  = Err(http.StatusConflict, "REQUEST_CLOSED", "this request was sent, withdrawn or said no to already")
 	errStoreNoStock   = Err(http.StatusConflict, "STORE_NO_STOCK", "that store has not turned inventory on")
 )
 
@@ -234,8 +215,7 @@ func stockKey(branchID int64, kind, idemKey string) *string {
 
 // SendTransfer sends goods to another store of the merchant: every line
 // out of this store's book at the average cost of the moment, on the way
-// until taken in. For a request, the request is answered by it. The same
-// idempotency key gives back the same transfer.
+// until taken in. The same idempotency key gives back the same transfer.
 func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in TransferInput, idemKey string, actor Actor) (*TransferDoc, error) {
 	note, err := transferNote(in.Note)
 	if err != nil {
@@ -268,20 +248,6 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 		lines, err := transferLines(ctx, tx, mid, in.Lines)
 		if err != nil {
 			return err
-		}
-		if in.RequestID != nil {
-			var status string
-			var asker, asked int64
-			err := tx.QueryRow(ctx, `SELECT status, branch_id, other_branch FROM stock_docs WHERE id=$1 AND kind='request' FOR UPDATE`,
-				*in.RequestID).Scan(&status, &asker, &asked)
-			if isNoRows(err) || err == nil && (asked != branchID || asker != in.ToBranch) {
-				return ErrValidation("no such request of that store")
-			} else if err != nil {
-				return err
-			}
-			if status != "sent" {
-				return errRequestClosed
-			}
 		}
 		ids := make([]int64, len(lines))
 		for i, l := range lines {
@@ -316,8 +282,8 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 		no := docNo("transfer", seq)
 		user := moveUser(actor)
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, total, idem, created_by, posted_at,
-			posted_by, other_branch, request_id) VALUES ($1, 'transfer', $2, 'sent', $3, $4, $5, $6, now(), $7, $8, $9) RETURNING id`,
-			branchID, seq, note, total, key, nullID(actor.ID), user, in.ToBranch, in.RequestID).Scan(&docID); err != nil {
+			posted_by, other_branch) VALUES ($1, 'transfer', $2, 'sent', $3, $4, $5, $6, now(), $7, $8) RETURNING id`,
+			branchID, seq, note, total, key, nullID(actor.ID), user, in.ToBranch).Scan(&docID); err != nil {
 			return err
 		}
 		if err := useTemplate(ctx, tx, branchID, docID, "transfer", in.TemplateID, actor); err != nil {
@@ -333,11 +299,6 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 			}
 			if err := postMove(ctx, tx, stockMove{branch: branchID, item: l.item, kind: "transfer_out", qty: -l.qty, amount: -l.amt,
 				docID: &doc, userID: user, note: no, idem: fmt.Sprintf("transfer-out:%d", lineID)}); err != nil {
-				return err
-			}
-		}
-		if in.RequestID != nil {
-			if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='done' WHERE id=$1`, *in.RequestID); err != nil {
 				return err
 			}
 		}
@@ -532,11 +493,6 @@ func (a *App) CallBackTransfer(ctx context.Context, u *User, branchID, docID int
 			docID, nullID(actor.ID)); err != nil {
 			return err
 		}
-		// a request it answered is open again
-		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='sent' WHERE id = (SELECT request_id FROM stock_docs WHERE id=$1)
-			AND status='done'`, docID); err != nil {
-			return err
-		}
 		return branchChanged(ctx, tx, branchID)
 	})
 	if err != nil {
@@ -545,136 +501,25 @@ func (a *App) CallBackTransfer(ctx context.Context, u *User, branchID, docID int
 	return a.TransferOne(ctx, u, branchID, docID)
 }
 
-// AskGoods writes a request of goods from another store of the merchant,
-// which is told.
-func (a *App) AskGoods(ctx context.Context, u *User, branchID int64, in GoodsRequestInput, idemKey string, actor Actor) (*TransferDoc, error) {
-	note, err := transferNote(in.Note)
-	if err != nil {
-		return nil, err
-	}
-	set, err := inventorySettings(ctx, a.DB, branchID)
-	if err != nil {
-		return nil, err
-	}
-	if !set.Enabled {
-		return nil, errNoInventory
-	}
-	key := stockKey(branchID, "request", idemKey)
-	var docID int64
-	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if key != nil {
-			if err := tx.QueryRow(ctx, `SELECT id FROM stock_docs WHERE idem=$1`, *key).Scan(&docID); err == nil {
-				return nil
-			} else if !isNoRows(err) {
-				return err
-			}
-		}
-		if err := sameMerchantStore(ctx, tx, branchID, in.FromBranch); err != nil {
-			return err
-		}
-		mid, err := merchantOfBranch(ctx, tx, branchID)
-		if err != nil {
-			return err
-		}
-		lines, err := transferLines(ctx, tx, mid, in.Lines)
-		if err != nil {
-			return err
-		}
-		seq, err := nextDocSeq(ctx, tx, branchID, "request")
-		if err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, idem, created_by, other_branch)
-			VALUES ($1, 'request', $2, 'sent', $3, $4, $5, $6) RETURNING id`, branchID, seq, note, key, nullID(actor.ID), in.FromBranch).
-			Scan(&docID); err != nil {
-			return err
-		}
-		if err := useTemplate(ctx, tx, branchID, docID, "request", in.TemplateID, actor); err != nil {
-			return err
-		}
-		for i, l := range lines {
-			if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, sort)
-				VALUES ($1,$2,$3,$4,$5,$6,0,$7)`, docID, l.item, l.unitID, l.unitName, l.unitQty, l.qty, i); err != nil {
-				return err
-			}
-		}
-		asker, err := readBranch(ctx, tx, branchID)
-		if err != nil {
-			return err
-		}
-		who, err := stockPeople(ctx, tx, in.FromBranch, PermInventoryManage)
-		if err != nil {
-			return err
-		}
-		return pushStock(ctx, tx, who, PushMessage{TitleKey: "sys.push.kc.request", BodyKey: "sys.push.kc.request_body",
-			Args: []string{"store", asker.Name, "no", docNo("request", seq)}, Tag: fmt.Sprintf("stock-request-%d", docID),
-			URL: "/merchant/stock/transfer"})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return a.TransferOne(ctx, u, branchID, docID)
-}
-
-// CloseRequest withdraws a request (the asking store) or says no to it
-// (the store asked, with why) while nothing was sent for it.
-func (a *App) CloseRequest(ctx context.Context, u *User, branchID, docID int64, note string, actor Actor) (*TransferDoc, error) {
-	note, err := transferNote(note)
-	if err != nil {
-		return nil, err
-	}
-	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var status string
-		var asker, asked int64
-		err := tx.QueryRow(ctx, `SELECT status, branch_id, other_branch FROM stock_docs WHERE id=$1 AND kind='request'
-			AND $2 IN (branch_id, other_branch) FOR UPDATE`, docID, branchID).Scan(&status, &asker, &asked)
-		if isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if status != "sent" {
-			return errRequestClosed
-		}
-		if branchID == asker {
-			_, err = tx.Exec(ctx, `UPDATE stock_docs SET status='closed', voided_at=now(), voided_by=$2 WHERE id=$1`, docID, nullID(actor.ID))
-			return err
-		}
-		if note == "" {
-			return ErrValidation("say why")
-		}
-		_, err = tx.Exec(ctx, `UPDATE stock_docs SET status='rejected', reject_note=$3, voided_at=now(), voided_by=$2 WHERE id=$1`,
-			docID, nullID(actor.ID), note)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return a.TransferOne(ctx, u, branchID, docID)
-}
-
-// StockTransfers is the store's transfers and requests, both ways.
+// StockTransfers is the store's transfers, both ways.
 func (a *App) StockTransfers(ctx context.Context, u *User, branchID int64) (*TransferList, error) {
 	out := &TransferList{CanCost: canCost(u, branchID)}
 	var err error
 	if out.Stores, err = otherStores(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	if out.Docs, err = transferDocs(ctx, a.DB, u, branchID, "transfer", "true", 100); err != nil {
-		return nil, err
-	}
-	out.Requests, err = transferDocs(ctx, a.DB, u, branchID, "request", "true", 50)
+	out.Docs, err = transferDocs(ctx, a.DB, u, branchID, "true", 100)
 	return out, err
 }
 
 // TransfersToTake are the transfers on the way to the store (the
 // workbench takes them in, §15).
 func (a *App) TransfersToTake(ctx context.Context, u *User, branchID int64) ([]TransferDoc, error) {
-	return transferDocs(ctx, a.DB, u, branchID, "transfer", "d.other_branch = $1 AND d.status = 'sent'", 50)
+	return transferDocs(ctx, a.DB, u, branchID, "d.other_branch = $1 AND d.status = 'sent'", 50)
 }
 
 func (a *App) TransferOne(ctx context.Context, u *User, branchID, docID int64) (*TransferDoc, error) {
-	ds, err := transferDocs(ctx, a.DB, u, branchID, "", "d.id=$2", 1, docID)
+	ds, err := transferDocs(ctx, a.DB, u, branchID, "d.id=$2", 1, docID)
 	if err != nil {
 		return nil, err
 	}
@@ -684,46 +529,31 @@ func (a *App) TransferOne(ctx context.Context, u *User, branchID, docID int64) (
 	return &ds[0], nil
 }
 
-func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, kind, where string, limit int, args ...any) ([]TransferDoc, error) {
+func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, where string, limit int, args ...any) ([]TransferDoc, error) {
 	costs := canCost(u, branchID)
-	rows, err := q.Query(ctx, `SELECT d.id, d.kind, d.seq, d.status, d.branch_id, fb.name, d.other_branch, tb.name, d.note, d.total,
-		COALESCE(d.loss_by, ''), d.reject_note, `+fmt.Sprintf(personName, "u")+`, d.created_at, d.received_at, `+fmt.Sprintf(personName, "ru")+`,
-		d.request_id, COALESCE(rq.seq, 0), COALESCE((SELECT t.seq FROM stock_docs t WHERE t.request_id = d.id AND t.status <> 'voided'
-			ORDER BY t.id DESC LIMIT 1), 0)
+	rows, err := q.Query(ctx, `SELECT d.id, d.seq, d.status, d.branch_id, fb.name, d.other_branch, tb.name, d.note, d.total,
+		COALESCE(d.loss_by, ''), `+fmt.Sprintf(personName, "u")+`, d.created_at, d.received_at, `+fmt.Sprintf(personName, "ru")+`
 		FROM stock_docs d JOIN branches fb ON fb.id = d.branch_id JOIN branches tb ON tb.id = d.other_branch
 		LEFT JOIN users u ON u.id = d.created_by LEFT JOIN users ru ON ru.id = d.received_by
-		LEFT JOIN stock_docs rq ON rq.id = d.request_id
-		WHERE $1 IN (d.branch_id, d.other_branch) AND d.kind IN ('transfer', 'request') AND ($`+fmt.Sprint(len(args)+2)+` = '' OR d.kind = $`+
-		fmt.Sprint(len(args)+2)+`) AND `+where+` ORDER BY d.id DESC LIMIT `+fmt.Sprint(limit), append(append([]any{branchID}, args...), kind)...)
+		WHERE $1 IN (d.branch_id, d.other_branch) AND d.kind = 'transfer' AND `+where+` ORDER BY d.id DESC LIMIT `+fmt.Sprint(limit),
+		append([]any{branchID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (TransferDoc, error) {
 		d := TransferDoc{Lines: []StockDocLine{}}
-		var seq, rseq, tseq int
+		var seq int
 		var total int64
-		err := r.Scan(&d.ID, &d.Kind, &seq, &d.Status, &d.FromID, &d.FromName, &d.ToID, &d.ToName, &d.Note, &total, &d.LossBy, &d.RejectNote,
-			&d.By, &d.CreatedAt, &d.ReceivedAt, &d.ReceivedBy, &d.RequestID, &rseq, &tseq)
-		d.No = docNo(d.Kind, seq)
+		err := r.Scan(&d.ID, &seq, &d.Status, &d.FromID, &d.FromName, &d.ToID, &d.ToName, &d.Note, &total, &d.LossBy,
+			&d.By, &d.CreatedAt, &d.ReceivedAt, &d.ReceivedBy)
+		d.No = docNo("transfer", seq)
 		d.Mine = d.FromID == branchID
-		if d.Kind == "request" {
-			// a request's own store asks, the other sends
-			d.FromID, d.FromName, d.ToID, d.ToName = d.ToID, d.ToName, d.FromID, d.FromName
-			d.Mine = d.ToID == branchID
-			if tseq > 0 {
-				d.TransferNo = docNo("transfer", tseq)
-			}
-		} else {
-			if costs {
-				d.Total = &total
-			}
-			if rseq > 0 {
-				d.RequestNo = docNo("request", rseq)
-			}
-			if d.Status == "sent" {
-				d.Days = int(now.Sub(d.CreatedAt).Hours() / 24)
-			}
+		if costs {
+			d.Total = &total
+		}
+		if d.Status == "sent" {
+			d.Days = int(now.Sub(d.CreatedAt).Hours() / 24)
 		}
 		return d, err
 	})
@@ -749,7 +579,7 @@ func transferDocs(ctx context.Context, q Querier, u *User, branchID int64, kind,
 			}
 			l.ID = id
 			d := &out[idx[did]]
-			if costs && d.Kind == "transfer" {
+			if costs {
 				l.Amount = &amt
 				l.GotAmount = gotAmt
 				if gotAmt != nil {
