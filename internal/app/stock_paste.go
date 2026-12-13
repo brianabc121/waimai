@@ -45,7 +45,7 @@ type PasteName struct {
 
 // RememberPasteNames keeps the stock items the names pasted were put to,
 // for the supplier (nil: for any), as a receipt keeps the names on its
-// delivery note (stock_invoice_names).
+// supplier note (stock_vendor_names, no unit written).
 func (a *App) RememberPasteNames(ctx context.Context, branchID int64, supplierID *int64, names []PasteName) error {
 	if len(names) > pasteRowsMax {
 		return ErrValidation("at most 200 names at a time")
@@ -80,9 +80,10 @@ func (a *App) RememberPasteNames(ctx context.Context, branchID int64, supplierID
 			if !ok {
 				return ErrValidation("no such stock item or unit")
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO stock_invoice_names (merchant_id, supplier_key, name_key, name, stock_item_id, unit_id)
-				VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (merchant_id, supplier_key, name_key) DO UPDATE
-				SET name=EXCLUDED.name, stock_item_id=EXCLUDED.stock_item_id, unit_id=EXCLUDED.unit_id, used_at=now()`,
+			if _, err := tx.Exec(ctx, `INSERT INTO stock_vendor_names (merchant_id, supplier_key, name_key, name, stock_item_id, unit_id)
+				VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (merchant_id, supplier_key, name_key, unit_key) DO UPDATE
+				SET name=EXCLUDED.name, stock_item_id=EXCLUDED.stock_item_id, unit_id=EXCLUDED.unit_id, ratio=1000,
+					uses=stock_vendor_names.uses + 1, used_at=now()`,
 				mid, sup, key, name, n.StockItemID, n.UnitID); err != nil {
 				return err
 			}

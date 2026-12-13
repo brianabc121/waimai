@@ -41,7 +41,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 全账本检查 | `wallet_check.go` 的 `CheckWallet`，在 `zz_pricecheck_test.go` 最后跑 | app 包所有测试留下的整本账满足 W1–W20 |
 | 逐单检查 | `money_check.go` 调 `checkOrderCredit` | 每个 `checked(t, …)` 都验这张单的 W3–W13 |
 | 员工往来 | `internal/app/staff_money_test.go`、`staff_money2_test.go`、`discipline_money_test.go`、`codex_review_08d6ec0_test.go` | 第 4 节 B-S24–B-S32、B-S35、B-S36 逐分相等；改坏付款记录、报销金额、采购结清金额、月结已结、离职不记、罚款和奖金的凭证能被 W28–W36 抓到（`TestStaffMoneyCheckCatchesTampering`、`TestStaffMoney2CheckCatchesTampering`、`TestDisciplineMoneyCheckCatchesTampering`） |
-| 欠供应商 | `internal/app/stock_purchase_test.go`、`supplier_pay_test.go` | 第 4 节 B-S33、B-S34 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`）；改坏付款金额、付款方式、手动标撤销、勾别家的入库单能被 W37、W41–W43 抓到（`TestSupplierMoveChecksCatchTampering`）；`internal/app/stock_receive_check_test.go` B-S41、B-S42 逐分相等，店员从钱箱付的各种拒绝什么都不记（W53），接口 `TestStockReceiveCheckOverHTTP` |
+| 欠供应商 | `internal/app/stock_purchase_test.go`、`supplier_pay_test.go` | 第 4 节 B-S33、B-S34 逐分相等；改坏入库单的欠款凭证、入库行、退回单认的金额能被 W37–W40 抓到（`TestSupplierChecksCatchTampering`）；改坏付款金额、付款方式、手动标撤销、勾别家的入库单能被 W37、W41–W43 抓到（`TestSupplierMoveChecksCatchTampering`）；`internal/app/stock_receive_check_test.go` B-S41、B-S42 逐分相等，店员从钱箱付的各种拒绝什么都不记（W53），接口 `TestStockReceiveCheckOverHTTP`；`internal/app/stock_notes_test.go` B-S46 逐分相等，同一张票据、同一个单号的各种拒绝什么都不记，改坏能被 W54 和 PRICING_CHECK.md KC17 抓到（`TestBalanceSampleNoteOnce`） |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
@@ -186,7 +186,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05），店员收货时从钱箱付货款的 W53（出入库填表优化第一批），全连锁钱包的 W47–W49、W51（连锁店第五批上），总部储值方案的 W52（连锁店第五批中①），店间往来的 W50（连锁店第五批中②）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批），集运理赔的 W26–W27（快递集运第三批），员工往来的 W28–W32（员工申请第三批上）、月结和离职的 W33–W34（第三批下，W28、W30–W32 也跟着扩到采购和月结）、罚款和奖金的 W35–W36（第四批下，W28、W31 也跟着扩），欠供应商的 W37–W40（库存第三批上），付供应商的 W41–W43（库存第三批下，W37、W40 也跟着扩到付款、退钱和折让），员工往来不跨币种的 W44（codex 第三次审查 H05），店员收货时从钱箱付货款的 W53（出入库填表优化第一批），一张供应商票据只入一次的 W54（供应商票据识别第一批），全连锁钱包的 W47–W49、W51（连锁店第五批上），总部储值方案的 W52（连锁店第五批中①），店间往来的 W50（连锁店第五批中②）。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -244,6 +244,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W51 | 合并钱包：每行 `wallet_merges` 正好一对凭证，`merge_out` 在那家门店的账本、`merge_in` 在商户账本，都写那家门店、都在这次改动之后；两张的退款余额、本金、赠送和记录一样（出 −、进 +），`store_merge` 是合计（出 +、进 −），出完以后这位顾客在这家店剩 0；没有不成对的合并凭证；“全连锁通用”的币种各门店自己账本里顾客的钱都是 0，“各店分开”的全连锁钱包里顾客的钱是 0；`merchant_wallets.mode` = 最后一条改动的模式。同一个键再点一次不再搬（样例 B-S40） | 全账本（`checkWalletMerges`，24 小时那次） |
 | W52 | 每笔充值按它要进的那个钱包的储值方案：全连锁通用时是总部的方案（`stored_campaigns.merchant_id` = 凭证的商户、币种一样），各店分开时是收钱那家店自己的方案（`branch_id` = 充值的门店）；充值、凭证、方案三者的门店和币种一致。改模式时取消对不上的等着确认的充值（`storedModeChanged`），确认时再查一次（`STORED_CAMPAIGN_GONE`）；全连锁通用时门店不能新建或继续自己的方案（`HQ_STORED`），总部方案只在全连锁通用的币种上能写（`HQ_STORED_MODE`）。档位的限制按档位数，总部档位天然按全部门店算（样例 B-S43） | 运行时拦 + 全账本（`checkWalletBooks`） |
 | W53 | 店员收货时从钱箱付（出入库填表优化第一批，docs/INVENTORY_FORM_DESIGN.md 第 6 节；Q3）：工作台登录的人只有是店员（`staff`）、勾了“收货”（`stock_daily`）、店主给了“收货时从钱箱付现结货款”上限（`user_branch_roles.stock_pay_limit`，只有店主能给和改、经理改是 `OWNER_ONLY`，取消“收货”勾选时一起清掉）才能在收货时当场付，否则 `FORBIDDEN`；只能付**现金**（从钱箱）、只能付**现结**的供应商、一次付清这张单（合计 + 杂费，`PAY_NOT_TOTAL`）、不超过上限（`PAY_OVER_LIMIT`）、要拍收据（`PAY_PHOTO`），拒绝的什么都不记；付了就是一条普通的现金付款记录（付款人是这个店员、收据照片挂在记录上），凭证、钱箱和对账和后台付的一样（W41–W43，PRICING_CHECK.md KC15），同一个键只付一次。送的行金额 0，不进欠款（W38） | 运行时拦（付了以后的记录由 W41–W43 全账本查） |
+| W54 | 一张供应商票据只入一次（供应商票据识别第一批，docs/INVOICE_SCAN_DESIGN.md 第 7.4 节；Q5）：拍的票据（`stock_notes`）最多变成**一张生效的入库单**（库唯一索引 `stock_docs_note`：同一个 `note_id` 只能有一张 `posted` 的入库单；更正时旧单冲掉、新单接着带这张票据），票据入了库就是 `used`，再拿它入库报 `NOTE_USED`；入库单收货的那一下同一个幂等键只入一次（KC12）。**同一家供应商、同一个票据单号**（去掉空格和符号、不分大小写，`note_key`）已经有生效的入库单时，再入库报 `NOTE_DUPLICATE`（`details` 给那张单的单号、时间、谁入的、合计、能不能继续），只有店主、经理带 `dup_ok` 才能继续，记下是谁点的（`dup_by`）；店员带 `dup_ok` 照样拒绝。拒绝的什么都不记（没有 `supplier_bill`、没有流水）。全账本查（`checkSupplierBooks`）：生效的、带票据的入库单（不是更正单的）它的票据必须是 `used`，一张票据只有一张生效的入库单；同一家同一个单号的生效入库单，没被店主、经理点过“不是同一张”的最多一张，否则报 W54 | `stock_docs_note` 唯一索引；`TestBalanceSampleNoteOnce` 改坏两处能被抓到 |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -860,6 +861,25 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 - 李经理不能“当场退钱”（要“进货和付款”）：带 `refund` 确认会整笔回滚，欠款和账面都不变
 - RK1 那一行还能申请 10 − 3（退回）− 2（报损）= **5** 盒，驳回的 1 盒还回去
 - 两个人同时处理同一张（一个确认退回、一个记报损）：只有一张单据写成，另一个报 `RETURN_ASK_CLOSED`（`TestStockReturnAskOnce`）；每一步 `walletClean` 和库存检查无问题
+
+### B-S46 一张供应商票据只入一次（`TestBalanceSampleNoteOnce`，规则 W37、W38、W54；PRICING_CHECK.md KC12、KC17、样例 KC-S22；供应商票据识别第一批）
+
+鸿发干货月结。店主拍送货单 HF-1203（生珍珠 240.00、黑糖 115.00、椰果 400.00，运费 50.00，整单优惠 −20.00，合计 785.00）。阿明是店员，不是经理。
+
+| 步骤 | 凭证 | 欠鸿发干货 | `store_purchase` |
+|---|---|---|---|
+| 1. 照票据入库：三行摊完 233.64 + 111.95 + 389.41 = 735.00（KC-S22），杂费 50.00 | `supplier_bill` 785.00：`supplier_due` +785.00、`store_purchase` −785.00 | **785.00** | −785.00 |
+| 同一个键再点一次 | 无（还是那张入库单） | 785.00 | −785.00 |
+| 2. 换个键拿这张票据再入 | `NOTE_USED`，无 | 785.00 | −785.00 |
+| 阿明拍了另一张印着“hf 1203”的（折叠后和 HF-1203 一样）：认好的票据上就说“已经入过库”、不能继续（`may` = false）；他带 `dup_ok` 也拒绝 | `NOTE_DUPLICATE`，无 | 785.00 | −785.00 |
+| 店主不带 `dup_ok` 入这张 | `NOTE_DUPLICATE`，无 | 785.00 | −785.00 |
+| 3. 店主说“不是同一张，继续”：黑糖 115.00，记下 `dup_by` = 店主 | `supplier_bill` 115.00 | **900.00** | −900.00 |
+| 4. HF-1204，黑糖整行拒收：生珍珠 232.50、椰果 387.50（摊 −750、−1250），杂费 50.00 | `supplier_bill` 670.00 | **1,570.00** | −1,570.00 |
+| 5. 优惠比各行还多（`NOTE_ADJUST`）、没拍票据带 `adjust`（`VALIDATION`） | 无 | 1,570.00 | −1,570.00 |
+| 6. 更正第 1 步那张（各行照摊好的金额、杂费 50.00）：旧单冲掉、新单带着这张票据 | `supplier_reverse` 785.00，`supplier_bill` 785.00 | 1,570.00 | −1,570.00 |
+
+- 每一步 `walletClean`，欠款 = −`store_purchase`
+- 改坏的：把第 3 步的 `dup_by` 清掉（同一个单号两张都没人说过“不是同一张”）、把 HF-1204 的票据改回 `ready`（入了库的票据不是 `used`），`CheckWallet` 都报 W54
 
 ---
 

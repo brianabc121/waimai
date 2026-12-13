@@ -7629,6 +7629,34 @@
   "my": "ဝင်ငွေစာရွက် {no} သည် ယခင်ထက် ဈေးကြီးသည်၊ ပေးသွင်းသူကို မေးကြည့်မလား",
   "km": "ប័ណ្ណទទួល {no} ថ្លៃជាងលើកមុន សួរអ្នកផ្គត់ផ្គង់ទេ?"
  },
+ "sys.push.kc.note_left": {
+  "zh": "票据上有货还没有库存品",
+  "en": "Goods on a note with no stock item yet",
+  "zh-Hant": "票據上有貨還沒有庫存品",
+  "th": "มีของในบิลที่ยังไม่มีรายการสต็อก",
+  "vi": "Có hàng trên phiếu chưa có mặt hàng kho",
+  "fr": "Des articles du bon n’ont pas encore d’article de stock",
+  "ar": "بضائع في الإيصال بلا صنف مخزون بعد",
+  "es": "Hay artículos del albarán sin artículo de inventario",
+  "ru": "В накладной есть товары без позиции склада",
+  "ja": "伝票に在庫品のない品物があります",
+  "my": "ပြေစာပေါ်တွင် စတော့ပစ္စည်း မရှိသေးသော ပစ္စည်းများ ရှိသည်",
+  "km": "មានទំនិញលើវិក្កយបត្រដែលមិនទាន់មានមុខទំនិញស្តុក"
+ },
+ "sys.push.kc.note_left_body": {
+  "zh": "入库单 {no} 有 {n} 样没入库：{names}。建好库存品，下次就能认出来",
+  "en": "Receipt {no} left out {n}: {names}. Make them stock items and the next note will know them",
+  "zh-Hant": "入庫單 {no} 有 {n} 樣沒入庫：{names}。建好庫存品，下次就能認出來",
+  "th": "ใบรับเข้า {no} มี {n} รายการที่ไม่ได้รับเข้า: {names} สร้างรายการสต็อกไว้ ครั้งหน้าจะอ่านออก",
+  "vi": "Phiếu nhập {no} bỏ qua {n} mục: {names}. Tạo mặt hàng kho để lần sau nhận ra",
+  "fr": "La réception {no} a laissé {n} ligne(s) : {names}. Créez-les en stock, le prochain bon les reconnaîtra",
+  "ar": "إيصال الاستلام {no} ترك {n}: {names}. أنشئ أصناف المخزون ليتعرّف عليها الإيصال القادم",
+  "es": "La entrada {no} dejó fuera {n}: {names}. Créalos en inventario y el próximo albarán los reconocerá",
+  "ru": "В приходе {no} не оприходовано {n}: {names}. Создайте позиции склада — в следующий раз они распознаются",
+  "ja": "入庫伝票 {no} で {n} 品が入庫されませんでした：{names}。在庫品を作ると次から読み取れます",
+  "my": "ဝင်ငွေစာရွက် {no} တွင် {n} ခု မသွင်းရသေး: {names}။ စတော့ပစ္စည်း ဖန်တီးထားပါက နောက်တစ်ကြိမ် သိမည်",
+  "km": "ប័ណ្ណទទួល {no} មិនបានទទួល {n}: {names}។ បង្កើតមុខទំនិញស្តុក នោះលើកក្រោយនឹងស្គាល់"
+ },
  "sys.push.kc.short": {
   "zh": "{supplier} 送货不对",
   "en": "{supplier}: the delivery was off",

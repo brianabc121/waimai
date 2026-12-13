@@ -1,11 +1,7 @@
 // Inventory, fifth batch second half (docs/INVENTORY_DESIGN.md §9.3, §6, §19),
 // in a real browser.
-// 送货单识别: the platform turns reading delivery notes on; the owner takes a
-// photo of a note at a receipt and has it read (the stand-in reader reads
-// the words after the picture: 2 盘 of eggs at ₱180 and 3 boxes of "Fresh
-// Milk" at ₱95, total ₱645). The eggs are found by their name, the milk is
-// chosen by hand; taken in, the eggs are 60 pc worth ₱360.00 and the milk
-// 3,000 ml worth ₱285.00. The same note again: the milk is remembered.
+// 供应商票据识别: the platform keeps reading supplier notes on, 20 a store a
+// day (a note read into a receipt: e2e/stock_notes.cjs).
 // 配方 Excel: a sheet with wrong rows takes nothing; the store's recipes
 // downloaded and taken back change nothing.
 // 库存起步模板: the platform writes a set for pet groomers (a packing unit of
@@ -61,14 +57,12 @@ const ok = (cond, what) => { if (!cond) throw new Error(what) }
 const must = (r, what) => { ok(r.status < 300, `${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body }
 
 const tag = String(Date.now()).slice(-5)
-const EGG = `E2E 鸡蛋 ${tag}`
-const MILK = `E2E 牛奶 ${tag}`
 const SET = `E2E 宠物店 ${tag}`
 const base = '/merchant/branches/1'
 const M = 1000 // quantities are in thousandths of the base unit
 
 try {
-  // ---- the platform: the page, reading delivery notes on ----
+  // ---- the platform: the page, reading supplier notes on ----
   const admin = await open({ width: 1440, height: 900 })
   await login(admin, 'admin')
   // a set an earlier run left behind
@@ -85,96 +79,13 @@ try {
   await admin.click(tid('stt-invoice-save'))
   await admin.locator(tid('stt-done')).waitFor()
   const plat = must(await api(admin, 'admin', 'GET', '/admin/stock-templates'), 'the page').platform
-  ok(plat.invoice_on && plat.invoice_day === 20 && plat.line, 'reading delivery notes is on: ' + JSON.stringify(plat))
+  ok(plat.invoice_on && plat.note_day === 20 && plat.line, 'reading supplier notes is on: ' + JSON.stringify(plat))
   await shot(admin, 'kt01-admin-templates')
-  step('the platform turned reading delivery notes on, 20 a merchant a day')
+  step('the platform keeps reading supplier notes on, 20 a store a day')
 
-  // ---- the owner: a note read into a receipt ----
+  // a supplier's note read into a receipt: e2e/stock_notes.cjs
   const owner = await open({ width: 1440, height: 900 })
   await login(owner, 'owner1')
-  const egg = must(await api(owner, 'staff', 'POST', `${base}/stock/items`, { class: 'raw', name: EGG, unit: 'pc',
-    units: [{ name: '盘', factor: 30 * M, buy_default: true }] }), 'the eggs')
-  const milk = must(await api(owner, 'staff', 'POST', `${base}/stock/items`, { class: 'raw', name: MILK, unit: 'ml',
-    units: [{ name: '盒', factor: 1000 * M, buy_default: true }] }), 'the milk')
-  const level = async (id) => (await api(owner, 'staff', 'GET', `${base}/stock`)).body.items.find(x => x.id === id).level
-  const eggBox = egg.units.find(u => u.name === '盘').id
-  const milkBox = milk.units.find(u => u.name === '盒').id
-
-  // a photo of a note: a white card, made in the page; what the stand-in
-  // reads goes after the picture, put in on the way out (the page makes
-  // every photo smaller before it is sent)
-  let words = ''
-  await owner.route(u => u.pathname.endsWith('/stock/photos'), async (route) => {
-    const req = route.request()
-    if (req.method() !== 'POST' || !words) return route.continue()
-    const body = req.postDataBuffer()
-    return route.continue({ postData: Buffer.concat([body, Buffer.from(' ' + words)]) })
-  })
-  const card = async () => {
-    const url = await owner.evaluate(() => {
-      const c = document.createElement('canvas'); c.width = 600; c.height = 400
-      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 600, 400)
-      g.fillStyle = '#000'; g.font = '22px sans-serif'; g.fillText('送货单 DELIVERY NOTE', 20, 50)
-      return c.toDataURL('image/jpeg', 0.9)
-    })
-    return Buffer.from(url.split(',')[1], 'base64')
-  }
-  const NOTE = `LINE=${EGG}|2|盘|180|360;LINE=Fresh Milk ${tag}|3|box|95|285;SUP=E2E 供货 ${tag};TOTAL=645`
-
-  async function readNote() {
-    await owner.click(tid('stock-receive'))
-    const form = owner.locator(tid('receive-form'))
-    const box = form.locator(tid('invoice-box'))
-    await box.waitFor()
-    words = NOTE
-    await box.locator(tid('stock-photo-input')).setInputFiles({ name: 'note.jpg', mimeType: 'image/jpeg', buffer: await card() })
-    await box.locator(tid('stock-photo')).first().waitFor()
-    await box.locator(tid('invoice-read')).click()
-    await box.locator(`${tid('invoice-msg')}:has-text("认出 2 行")`).waitFor()
-    return form
-  }
-
-  await owner.goto(BASE + '/merchant/stock/receive')
-  let form = await readNote()
-  ok(/还能识别 \d+ 次/.test(await form.locator(tid("invoice-msg")).innerText()), "says how many readings are left")
-  const lines = form.locator(tid('receive-line'))
-  expect(await lines.count(), 2, 'the note’s two lines')
-  const l0 = lines.nth(0), l1 = lines.nth(1)
-  ok((await l0.locator(tid('receive-invoice')).innerText()).includes('名称相同'), 'the eggs found by their name')
-  expect(await l0.locator(tid('receive-item')).inputValue(), String(egg.id), 'the eggs chosen')
-  expect(await l0.locator(tid('receive-unit')).inputValue(), String(eggBox), 'by the 盘')
-  expect(await l0.locator(tid('receive-qty')).inputValue(), '2', '2 盘')
-  expect(await l0.locator(tid('receive-price')).inputValue(), '180', 'at ₱180')
-  ok((await l1.locator(tid('receive-invoice')).innerText()).includes(`送货单上是“Fresh Milk ${tag}”，请选库存品`), 'the milk is chosen by hand')
-  expect(await l1.locator(tid('receive-qty')).inputValue(), '3', '3 of the milk')
-  await l1.locator(tid('receive-item')).selectOption(String(milk.id))
-  expect(await l1.locator(tid('receive-unit')).inputValue(), String(milkBox), 'the milk by the 盒')
-  await l1.locator(tid('receive-unit-check')).waitFor()
-  await form.locator(`${tid('invoice-total')}:has-text("对得上")`).waitFor()
-  expect(await form.locator(tid('receive-supplier')).inputValue(), `E2E 供货 ${tag}`, 'the supplier printed on the note')
-  await form.screenshot({ path: `${SHOTS}/kt02-invoice-read.png` })
-  await form.locator(tid('receive-post')).click()
-  await owner.locator(`${tid('stock-notice')}:has-text("RK-")`).waitFor()
-  const rk = (await owner.locator(tid('stock-notice')).innerText()).match(/RK-\d+/)[0]
-  let e = await level(egg.id), m = await level(milk.id)
-  expect(e.qty, 60 * M, '2 盘 are 60 eggs')
-  expect(e.amount, 36000, 'the eggs at ₱360.00')
-  expect(m.qty, 3000 * M, '3 boxes are 3,000 ml')
-  expect(m.amount, 28500, 'the milk at ₱285.00')
-  step(`${rk}: the note read into 2 盘 of eggs (by name) and 3 boxes of milk (chosen); ₱645.00 as the note says`)
-
-  // the same note again: the milk as it was taken in
-  form = await readNote()
-  const again = form.locator(tid('receive-line')).nth(1)
-  ok((await again.locator(tid('receive-invoice')).innerText()).includes('上次这样入的'), 'the milk remembered')
-  expect(await again.locator(tid('receive-item')).inputValue(), String(milk.id), 'the milk chosen by itself')
-  expect(await again.locator(tid('receive-unit')).inputValue(), String(milkBox), 'by the 盒')
-  ok(await again.locator(tid('receive-unit-check')).count() === 0, 'the unit is the one it was taken in as')
-  await form.screenshot({ path: `${SHOTS}/kt03-invoice-remembered.png` })
-  await form.locator('button:has-text("取消")').first().click()
-  await form.waitFor({ state: 'detached' })
-  words = ''
-  step('the same note again: “Fresh Milk” is the milk by the 盒, remembered')
 
   // ---- 配方 Excel ----
   await owner.goto(BASE + '/merchant/stock')
@@ -277,8 +188,8 @@ try {
   ok((await cell.innerText()).includes('种库存品'), 'the store with stock on says how many stock items')
   step('the merchant’s detail page: stock on, and its stock items')
 
-  // the platform's switch back off for the other runs
-  must(await api(admin, 'admin', 'PUT', '/admin/stock-platform', { invoice_on: false, invoice_day: 20 }), 'reading off')
+  // the platform's switch as it starts, for the other runs
+  must(await api(admin, 'admin', 'PUT', '/admin/stock-platform', { invoice_on: true, note_day: 30 }), 'reading as it starts')
 } catch (e) {
   console.error('FAILED:', e.message)
   for (const x of errors) console.error(x)

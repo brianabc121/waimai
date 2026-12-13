@@ -16,7 +16,7 @@ export interface StarterSet {
   id: number; name: string; types: string[]; cats: StarterCat[]; items: StarterItem[]; reasons: StarterReason[]
   sort: number; used: number; updated_at: string
 }
-export interface StockPlatform { invoice_on: boolean; invoice_day: number; line: boolean }
+export interface StockPlatform { invoice_on: boolean; note_day: number; line: boolean }
 export interface StockTemplatesPage { sets: StarterSet[]; types: string[]; platform: StockPlatform }
 
 extend({
@@ -75,10 +75,10 @@ extend({
   'ad.kc.e.STARTER_TYPE_TAKEN': ['有店铺类型已经在别的模板里了，一个类型只能用一个模板', 'A kind of store is in another set already: a kind has one set at most'],
   'ad.kc.e.STOCK_SEMI_LOOP': ['半成品的用料绕回了它自己', 'A prepared item is made, through others, of itself'],
   // reading delivery notes (§9.3)
-  'ad.kc.iv.title': ['送货单识别', 'Reading delivery notes'],
-  'ad.kc.iv.hint': ['商家收货时拍送货单，用图片识别模型（和价目表图片导入同一个）读出每一行，自动填进收货单，店员核对后再入库。默认关；每次识别都记在 Token 用量页。', 'At a receipt the store takes a photo of the supplier’s note; the picture model (the one price lists are read with) reads its lines into the receipt, and people check them before the goods are taken in. Off until turned on; every reading is on the Token usage page.'],
-  'ad.kc.iv.on': ['让商家拍送货单自动填收货单', 'Let stores have delivery notes read'],
-  'ad.kc.iv.day': ['每个商家 24 小时最多识别', 'Each merchant may have read, in 24 hours, up to'],
+  'ad.kc.iv.title': ['供应商票据识别', 'Reading supplier notes'],
+  'ad.kc.iv.hint': ['店员收货时在手机上拍供应商的送货单、发票（一张最多 3 页），用图片识别模型（和价目表图片导入同一个）读出供应商、单号、每一行和底下的运费、优惠、税，填进收货单，店员看过“要看”的行再入库。默认开；每次识别都记在 Token 用量页。', 'At a receipt, people photograph the supplier’s delivery note or invoice on a phone (up to 3 pages); the picture model (the one price lists are read with) reads the supplier, number, lines and the delivery, discount and tax below them into the receipt, and people look at what is marked before the goods are taken in. On by default; every reading is on the Token usage page.'],
+  'ad.kc.iv.on': ['让门店拍票据自动填收货单', 'Let stores have supplier notes read'],
+  'ad.kc.iv.day': ['每家门店 24 小时最多识别', 'Each store may have read, in 24 hours, up to'],
   'ad.kc.iv.day_unit': ['张', 'notes'],
   'ad.kc.iv.noline': ['还没有配置图片识别模型（MENU_VISION_MODEL），打开了商家也用不了', 'No picture model is set up (MENU_VISION_MODEL): stores cannot use it even when on'],
   'ad.kc.iv.save': ['保存', 'Save'],

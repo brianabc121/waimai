@@ -34,7 +34,7 @@ async function savePlatform() {
   if (!plat.value) return
   busy.value = true; error.value = ''; done.value = ''
   try {
-    const p = await put<StockPlatform>('/admin/stock-platform', { invoice_on: plat.value.invoice_on, invoice_day: Number(plat.value.invoice_day) || 0 })
+    const p = await put<StockPlatform>('/admin/stock-platform', { invoice_on: plat.value.invoice_on, note_day: Number(plat.value.note_day) || 0 })
     plat.value = p; done.value = t('ad.kc.iv.saved')
   } catch (e) { error.value = why(e) } finally { busy.value = false }
 }
@@ -110,7 +110,7 @@ async function remove(s: StarterSet) {
           <label class="row" style="gap:6px">{{ t('ad.kc.iv.on') }}
             <input v-model="plat.invoice_on" type="checkbox" class="switch" data-testid="stt-invoice-on" /></label>
           <label class="row" style="gap:6px">{{ t('ad.kc.iv.day') }}
-            <input v-model.number="plat.invoice_day" type="number" min="0" max="500" class="num" data-testid="stt-invoice-day" /> {{ t('ad.kc.iv.day_unit') }}</label>
+            <input v-model.number="plat.note_day" type="number" min="0" max="500" class="num" data-testid="stt-invoice-day" /> {{ t('ad.kc.iv.day_unit') }}</label>
           <button class="btn primary small" :disabled="busy" data-testid="stt-invoice-save" @click="savePlatform">{{ t('ad.kc.iv.save') }}</button>
         </div>
         <div v-if="!plat.line" class="banner warn small" data-testid="stt-noline">{{ t('ad.kc.iv.noline') }} <router-link to="/admin/ai-relays">→</router-link></div>

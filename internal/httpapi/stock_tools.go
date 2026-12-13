@@ -8,12 +8,21 @@ import (
 )
 
 // The fifth batch's second half (docs/INVENTORY_DESIGN.md §9.3, §19, Q16):
-// a delivery note read off its photo into a receipt, the recipes as a
-// sheet, and the platform's starter sets and switch of the reading.
+// supplier notes read off their photos into receipts (now
+// docs/INVOICE_SCAN_DESIGN.md), the recipes as a sheet, and the platform's
+// starter sets and switch of the reading.
 func (s *Server) stockToolRoutes(auth, admin *gin.RouterGroup) {
 	b, w := "/merchant/branches/:bid", "/work/branches/:bid"
-	auth.POST(b+"/stock/invoice-read", s.withBranch(pInvDaily, s.readStockInvoice))
-	auth.POST(w+"/stock/invoice-read", s.workStock("receive", s.readStockInvoice))
+	for _, at := range []struct {
+		base string
+		wrap func(func(*gin.Context, int64)) gin.HandlerFunc
+	}{{b, func(h func(*gin.Context, int64)) gin.HandlerFunc { return s.withBranch(pInvDaily, h) }},
+		{w, func(h func(*gin.Context, int64)) gin.HandlerFunc { return s.workStock("receive", h) }}} {
+		auth.POST(at.base+"/stock/notes", at.wrap(s.takeStockNote))
+		auth.GET(at.base+"/stock/notes", at.wrap(s.stockNotes))
+		auth.GET(at.base+"/stock/notes/:id", at.wrap(s.stockNote))
+		auth.POST(at.base+"/stock/notes/:id/drop", at.wrap(s.dropStockNote))
+	}
 	auth.GET(b+"/stock/recipes/sheet", s.withBranch(pInvManage, s.recipeSheet))
 	auth.POST(b+"/stock/recipes/sheet", s.withBranch(pInvManage, s.importRecipeSheet))
 
@@ -24,18 +33,40 @@ func (s *Server) stockToolRoutes(auth, admin *gin.RouterGroup) {
 	admin.PUT("/stock-platform", s.adminSaveStockPlatform)
 }
 
-type invoiceReadIn struct {
-	PhotoID    int64  `json:"photo_id" binding:"required"`
-	SupplierID *int64 `json:"supplier_id"`
-}
-
-func (s *Server) readStockInvoice(c *gin.Context, bid int64) {
-	var in invoiceReadIn
+// takeStockNote keeps a note's photos and reads it on the server; the
+// phone asks for the note until it is read.
+func (s *Server) takeStockNote(c *gin.Context, bid int64) {
+	var in app.NoteInput
 	if !bind(c, &in) {
 		return
 	}
-	v, err := s.App.ReadStockInvoice(c, currentUser(c), bid, in.PhotoID, in.SupplierID, staffActor(c))
+	v, err := s.App.TakeStockNote(c, currentUser(c), bid, in)
+	if err == nil && v.Status == "reading" {
+		s.App.ReadStockNoteLater(bid, v.ID)
+	}
 	reply(c, v, err)
+}
+
+func (s *Server) stockNotes(c *gin.Context, bid int64) {
+	v, err := s.App.StockNotes(c, currentUser(c), bid)
+	reply(c, v, err)
+}
+
+func (s *Server) stockNote(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	v, err := s.App.StockNoteOne(c, currentUser(c), bid, id)
+	reply(c, v, err)
+}
+
+func (s *Server) dropStockNote(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.DropStockNote(c, currentUser(c), bid, id))
 }
 
 func (s *Server) recipeSheet(c *gin.Context, bid int64) {

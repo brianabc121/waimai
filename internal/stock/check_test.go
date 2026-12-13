@@ -422,3 +422,57 @@ func TestExpandAndLoops(t *testing.T) {
 		t.Fatal("还能做")
 	}
 }
+
+// KC-S22 (docs/PRICING_CHECK.md, KC17): a note's whole-note discount
+// shared into its lines, worked by hand in docs/INVOICE_SCAN_DESIGN.md §7.3.
+func TestStockSampleKCS22Spread(t *testing.T) {
+	// 生珍珠 240.00, 黑糖 115.00, 椰果 400.00; −20.00 off the note
+	// −2000 × 24000 ÷ 75500 = −635.76…, −2000 × 11500 ÷ 75500 = −304.63…,
+	// −2000 × 40000 ÷ 75500 = −1059.60…: −635, −304, −1059 = −1998; the 2
+	// cents left to the largest fractions, .76 and .63
+	a := []int64{24000, 11500, 40000}
+	got := Spread(-2000, a, []bool{true, true, true})
+	if got[0] != -636 || got[1] != -305 || got[2] != -1059 {
+		t.Fatalf("all taken in: %v", got)
+	}
+	// in at 233.64 + 111.95 + 389.41 = 735.00; + 50.00 delivery = 785.00
+	if a[0]+got[0] != 23364 || a[1]+got[1] != 11195 || a[2]+got[2] != 38941 || 23364+11195+38941+5000 != 78500 {
+		t.Fatalf("the amounts: %v", got)
+	}
+	// 黑糖 all refused: −2000 × 24000 ÷ 64000 = −750, × 40000 ÷ 64000 = −1250
+	got = Spread(-2000, a, []bool{true, false, true})
+	if got[0] != -750 || got[1] != 0 || got[2] != -1250 || 23250+38750+5000 != 67000 {
+		t.Fatalf("黑糖 refused: %v", got)
+	}
+	// tax below the lines, 12% of 755.00 = 90.60: 2880 + 1380 + 4800
+	got = Spread(9060, a, []bool{true, true, true})
+	if got[0] != 2880 || got[1] != 1380 || got[2] != 4800 {
+		t.Fatalf("tax: %v", got)
+	}
+	// one cent among three of the same: the earlier line
+	got = Spread(-1, []int64{100, 100, 100}, []bool{true, true, true})
+	if got[0] != -1 || got[1] != 0 || got[2] != 0 {
+		t.Fatalf("one cent: %v", got)
+	}
+	// 2 cents among 1.00, 3.00: −0.5 and −1.5, 0 and −1; the cent left to
+	// the larger of the same fraction (.5); 5 cents: 1.25 and 3.75, 1 and 3,
+	// the cent left to .75; more off than the lines are worth; no line to
+	// share into
+	got = Spread(-2, []int64{100, 300}, []bool{true, true})
+	if got[0] != 0 || got[1] != -2 {
+		t.Fatalf("two cents: %v", got)
+	}
+	got = Spread(5, []int64{100, 300}, []bool{true, true})
+	if got[0] != 1 || got[1] != 4 {
+		t.Fatalf("five cents: %v", got)
+	}
+	if Spread(-500, []int64{100, 300}, []bool{true, true}) != nil {
+		t.Fatal("more off than the lines")
+	}
+	if Spread(-100, []int64{100, 0}, []bool{false, true}) != nil {
+		t.Fatal("no line takes part")
+	}
+	if got = Spread(0, []int64{100}, []bool{true}); got[0] != 0 {
+		t.Fatal("nothing to share")
+	}
+}

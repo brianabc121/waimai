@@ -148,6 +148,7 @@ func checkStock(ctx context.Context, q Querier, branchID int64) ([]string, error
 // total is its lines', each stock item came in once at its lines' quantity
 // and amount, and one corrected went back out at exactly that; a return's
 // total is its lines', each went out at its lines'; an order moves nothing.
+// A note's discount or tax was shared into a receipt's lines as KC17 says.
 func checkPurchases(ctx context.Context, q Querier, branchID int64) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
@@ -218,6 +219,72 @@ func checkPurchases(ctx context.Context, q Querier, branchID int64) ([]string, e
 			return nil
 		}); err != nil {
 		return nil, err
+	}
+	// a note's whole-note discount or tax shared into the receipt's lines
+	// (KC17): it adds up to the receipt's adjust; replayed off the lines'
+	// amounts before it, each line got what it got; a line given for
+	// nothing, all refused, or at 0 got none; none went below 0
+	type spreadLine struct {
+		amt, alloc, qty int64
+		gift            bool
+	}
+	docs := map[int64]*struct {
+		no     string
+		adjust int64
+		lines  []spreadLine
+	}{}
+	var order []int64
+	if err := rowsEach(ctx, q, `SELECT d.id, d.seq, d.adjust, l.amount, l.alloc, l.qty, l.gift FROM stock_docs d JOIN stock_doc_lines l ON l.doc_id = d.id
+		WHERE d.branch_id = $1 AND d.kind = 'receive' AND (d.adjust <> 0 OR EXISTS (SELECT 1 FROM stock_doc_lines x WHERE x.doc_id = d.id AND x.alloc <> 0))
+		ORDER BY d.id, l.sort, l.id`, []any{branchID}, func(r pgx.Rows) error {
+		var id, adjust int64
+		var seq int
+		var l spreadLine
+		if err := r.Scan(&id, &seq, &adjust, &l.amt, &l.alloc, &l.qty, &l.gift); err != nil {
+			return err
+		}
+		d := docs[id]
+		if d == nil {
+			d = &struct {
+				no     string
+				adjust int64
+				lines  []spreadLine
+			}{no: docNo("receive", seq), adjust: adjust}
+			docs[id] = d
+			order = append(order, id)
+		}
+		d.lines = append(d.lines, l)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	for _, id := range order {
+		d := docs[id]
+		base := make([]int64, len(d.lines))
+		in := make([]bool, len(d.lines))
+		var sum int64
+		for i, l := range d.lines {
+			base[i] = l.amt - l.alloc
+			in[i] = !l.gift && l.qty > 0 && base[i] > 0
+			sum += l.alloc
+			if l.amt < 0 || !in[i] && l.alloc != 0 {
+				fail("KC17 %s line %d: %d shared into a line of %d", d.no, i+1, l.alloc, l.amt)
+			}
+		}
+		if sum != d.adjust {
+			fail("KC17 %s: %d shared into the lines, the note's %d", d.no, sum, d.adjust)
+			continue
+		}
+		want := stock.Spread(d.adjust, base, in)
+		if want == nil {
+			fail("KC17 %s: %d cannot be shared into its lines", d.no, d.adjust)
+			continue
+		}
+		for i, l := range d.lines {
+			if want[i] != l.alloc {
+				fail("KC17 %s line %d: got %d, shared again %d", d.no, i+1, l.alloc, want[i])
+			}
+		}
 	}
 	return bad, nil
 }
