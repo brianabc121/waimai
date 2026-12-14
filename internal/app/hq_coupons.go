@@ -338,7 +338,7 @@ func (a *App) StoreHQCoupons(ctx context.Context, branchID int64) ([]HQStoreCoup
 			(SELECT count(*) FROM customer_coupons c JOIN orders o ON o.id = c.order_id WHERE c.batch_id = b.id AND c.status = 'used'
 				AND o.branch_id = $1),
 			(SELECT COALESCE(sum(d.amount), 0) FROM customer_coupons c JOIN orders o ON o.id = c.order_id
-				JOIN order_discounts d ON d.coupon_id = c.id WHERE c.batch_id = b.id AND c.status = 'used' AND o.branch_id = $1)
+				JOIN order_discounts d ON d.coupon_id = c.id AND d.order_id = c.order_id WHERE c.batch_id = b.id AND c.status = 'used' AND o.branch_id = $1)
 		FROM coupon_batches b WHERE `+hqBatchAt("$1")+` AND b.status <> 'ended' ORDER BY b.id DESC`,
 		[]any{branchID}, func(r pgx.Rows) error {
 			var x HQStoreCoupon

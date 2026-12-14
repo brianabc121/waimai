@@ -166,6 +166,10 @@ type dishRule struct {
 	ItemIDs []int64 `json:"item_ids"`
 	// BrandIDs are the brands it applied to then.
 	BrandIDs []int64 `json:"brand_ids,omitempty"`
+	// Threshold is the least the dishes had to cost for it then; when the
+	// customer's own change leaves less, it no longer applies
+	// (review 5b80f72 B01-2). Orders before that recorded none.
+	Threshold int64 `json:"threshold,omitempty"`
 }
 
 // dishPromo is a dish promotion applied to an order: the promotion and the
@@ -262,12 +266,12 @@ func promoFromRule(id int64, name, nameEn string, raw []byte) (*Promotion, bool)
 		return nil, false
 	}
 	return &Promotion{ID: id, Name: name, NameEn: nameEn, Kind: r.Kind, Value: r.Value, ItemIDs: r.ItemIDs,
-		BrandIDs: r.BrandIDs, Status: "active"}, true
+		BrandIDs: r.BrandIDs, Threshold: r.Threshold, Status: "active"}, true
 }
 
 // ruleOf is what an order records of a dish promotion.
 func ruleOf(p *Promotion) []byte {
-	b, _ := json.Marshal(dishRule{Kind: p.Kind, Value: p.Value, ItemIDs: p.ItemIDs, BrandIDs: p.BrandIDs})
+	b, _ := json.Marshal(dishRule{Kind: p.Kind, Value: p.Value, ItemIDs: p.ItemIDs, BrandIDs: p.BrandIDs, Threshold: p.Threshold})
 	return b
 }
 

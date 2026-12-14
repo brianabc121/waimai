@@ -38,10 +38,62 @@ func splitAny(s string, seps string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(seps, r) })
 }
 
+// specSeps are the characters that part a 规格 cell: groups, then options. In
+// a name they are written with a backslash before them (formatSpecs), so a
+// cell written out reads back as it was (review 5b80f72 B11-10).
+const (
+	specGroupSeps  = "\n\r;；"
+	specOptionSeps = ",，、|"
+)
+
+// splitEsc is splitAny that leaves a separator with a backslash before it
+// alone. With unescape the backslashes before separators (of either kind)
+// and before a backslash are taken off the parts.
+func splitEsc(s, seps string, unescape bool) []string {
+	var out []string
+	var cur strings.Builder
+	r := []rune(s)
+	for i := 0; i < len(r); i++ {
+		c := r[i]
+		if c == '\\' && i+1 < len(r) && (r[i+1] == '\\' || strings.ContainsRune(specGroupSeps+specOptionSeps, r[i+1])) {
+			if !unescape {
+				cur.WriteRune(c)
+			}
+			cur.WriteRune(r[i+1])
+			i++
+			continue
+		}
+		if strings.ContainsRune(seps, c) {
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+			continue
+		}
+		cur.WriteRune(c)
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+// specName is an option's name as formatSpecs writes it.
+func specName(s string) string {
+	var b strings.Builder
+	for _, c := range strings.NewReplacer("\n", " ", "\r", " ").Replace(s) {
+		if c == '\\' || strings.ContainsRune(specGroupSeps+specOptionSeps, c) {
+			b.WriteRune('\\')
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
+
 // parseSpecs reads a 规格 cell. The code is "" or a row error code.
 func parseSpecs(s string) ([]OptionGroupInput, string) {
 	out := []OptionGroupInput{}
-	for _, part := range splitAny(s, "\n\r;；") {
+	for _, part := range splitEsc(s, specGroupSeps, false) {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
@@ -57,7 +109,7 @@ func parseSpecs(s string) ([]OptionGroupInput, string) {
 		if m := specTagRe.FindStringSubmatch(head); m != nil {
 			g.Name, tag = strings.TrimSpace(m[1]), strings.ToLower(strings.TrimSpace(m[2]))
 		}
-		for _, o := range splitAny(body, ",，、|") {
+		for _, o := range splitEsc(body, specOptionSeps, true) {
 			o = strings.TrimSpace(o)
 			if o == "" {
 				continue
@@ -146,9 +198,12 @@ func formatSpecs(groups []OptionGroup) string {
 		}
 		opts := make([]string, 0, n)
 		for _, o := range g.Options {
-			s := o.Name
+			s := specName(o.Name)
 			if o.PriceDelta > 0 {
 				s += "+" + majorText(o.PriceDelta)
+			} else if strings.ContainsAny(o.Name, "+＋") {
+				// "买5+1" would read back as "买5" at +1: say the price
+				s += "+0"
 			}
 			opts = append(opts, s)
 		}

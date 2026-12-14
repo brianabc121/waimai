@@ -46,8 +46,8 @@ func (s *Server) hqInterStore(c *gin.Context, sc *app.HQScope) {
 			[]any{},
 			[]any{w("顾客手里还有的（本金 + 退款余额）期初", "Customers hold (principal + refund balance) at the start"), m(out.HeldFrom)},
 			[]any{w("期末", "At the end"), m(out.HeldTo)},
-			[]any{w("本期多了", "More in the period"), m(out.HeldTo - out.HeldFrom)},
-			[]any{w("门店往来 + 顾客手里多的", "The stores' net + what customers came to hold"), m(out.Sum.Net + out.HeldTo - out.HeldFrom)})
+			[]any{w("本期多了", "More in the period"), m(out.HeldMore())},
+			[]any{w("门店往来 + 顾客手里多的", "The stores' net + what customers came to hold"), m(out.NetAndHeld())})
 	}
 	name := fmt.Sprintf("hq_interstore_%s_%s_%s", out.Currency, out.From, out.To)
 	sendXLSX(c, name, xlsx.Sheet{Name: w("店间往来", "Between stores"), Rows: rows})

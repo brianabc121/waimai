@@ -76,6 +76,8 @@ const m = (v: number) => v ? money(v, cur.value) : '—'
 const off = (v: number) => v ? '−' + money(v, cur.value) : '—'
 const exportHref = computed(() => `/api/v1/merchant/branches/${bid}/bills?from=${from.value}&to=${to.value}&filter=${filter.value}${bq()}&format=xlsx&lang=${locale.value}`)
 const storeCoupons = (o: BillOrder) => o.store_free + o.store_threshold
+// a delivery platform's own discount has a column only when some order of the period has one
+const hasDP = computed(() => !!list.value?.orders.some(o => o.delivery_platform))
 const totalOff = computed(() => sum.value ? sum.value.kinds.reduce((s, k) => s + k.amount, 0) : 0)
 const rate = computed(() => sum.value?.repurchase.issued ? Math.round(sum.value.repurchase.used * 100 / sum.value.repurchase.issued) : 0)
 const FILTERS = ['', 'coupon', 'none', 'promotion', 'dish_promotion', 'store_free', 'store_threshold', 'store_delivery', 'platform_free']
@@ -116,7 +118,7 @@ async function showSettlement(id: number) {
         <table class="data bill" data-testid="bill-table">
           <thead><tr><th>{{ t('bl.no') }}</th><th>{{ t('bl.type') }}</th><th class="r">{{ t('bl.food') }}</th><th class="r">{{ t('bl.fee') }}</th>
             <th class="r">{{ t('bl.promo') }}</th><th class="r">{{ t('bl.store_coupon') }}</th><th class="r">{{ t('bl.fee_coupon') }}</th>
-            <th class="r">{{ t('bl.platform') }}</th><th class="r">{{ t('bl.paid') }}</th><th class="r">{{ t('bl.takings') }}</th><th>{{ t('bl.state') }}</th></tr></thead>
+            <th class="r">{{ t('bl.platform') }}</th><th v-if="hasDP" class="r" data-testid="bill-dp-col">{{ t('bl.dp') }}</th><th class="r">{{ t('bl.paid') }}</th><th class="r">{{ t('bl.takings') }}</th><th>{{ t('bl.state') }}</th></tr></thead>
           <tbody>
             <template v-for="o in list.orders" :key="o.id">
               <tr :class="{ off: o.state !== 'completed', has: o.discounts.length, opened: open === o.id }" data-testid="bill-row"
@@ -126,12 +128,13 @@ async function showSettlement(id: number) {
                 <td class="r">{{ m(o.food) }}</td><td class="r">{{ m(o.delivery_fee) }}</td>
                 <td class="r neg">{{ off(o.promotion + (o.dish_promotion ?? 0)) }}</td><td class="r neg">{{ off(storeCoupons(o)) }}</td><td class="r neg">{{ off(o.store_delivery) }}</td>
                 <td class="r plat">{{ o.platform_free ? '+' + money(o.platform_free, cur) : '—' }}</td>
+                <td v-if="hasDP" class="r plat">{{ o.delivery_platform ? '+' + money(o.delivery_platform, cur) : '—' }}</td>
                 <td class="r">{{ o.state === 'completed' ? money(o.paid, cur) : money(0, cur) }}</td>
                 <td class="r"><b>{{ o.state === 'completed' ? money(o.takings, cur) : money(0, cur) }}</b></td>
                 <td><span class="tag ox-pill" :class="{ ok: o.state === 'completed' }">{{ t('bl.st.' + o.state) }}</span>
                   <span v-if="o.discounts.length" class="chev">{{ open === o.id ? '▾' : '▸' }}</span></td>
               </tr>
-              <tr v-if="open === o.id" class="detail" data-testid="bill-detail"><td colspan="11">
+              <tr v-if="open === o.id" class="detail" data-testid="bill-detail"><td :colspan="hasDP ? 12 : 11">
                 <div v-for="(d, i) in o.discounts" :key="i" class="dline">
                   <span class="badge" :class="d.kind">{{ kindName(d.kind) }}</span>
                   <span>{{ discountLabel(d) }}</span>
@@ -142,13 +145,14 @@ async function showSettlement(id: number) {
                 </div>
               </td></tr>
             </template>
-            <tr v-if="!list.orders.length"><td colspan="11" class="ox-empty">{{ t('bl.none') }}</td></tr>
+            <tr v-if="!list.orders.length"><td :colspan="hasDP ? 12 : 11" class="ox-empty">{{ t('bl.none') }}</td></tr>
           </tbody>
           <tfoot v-if="list.orders.length"><tr data-testid="bill-sum">
             <td colspan="2"><b>{{ t('bl.sum', { n: list.orders.filter(o => o.state === 'completed').length }) }}</b></td>
             <td class="r">{{ m(list.sum.food) }}</td><td class="r">{{ m(list.sum.delivery_fee) }}</td>
             <td class="r neg">{{ off(list.sum.promotion + (list.sum.dish_promotion ?? 0)) }}</td><td class="r neg">{{ off(storeCoupons(list.sum)) }}</td><td class="r neg">{{ off(list.sum.store_delivery) }}</td>
             <td class="r plat">{{ list.sum.platform_free ? '+' + money(list.sum.platform_free, cur) : '—' }}</td>
+            <td v-if="hasDP" class="r plat">{{ list.sum.delivery_platform ? '+' + money(list.sum.delivery_platform, cur) : '—' }}</td>
             <td class="r">{{ money(list.sum.paid, cur) }}</td><td class="r"><b>{{ money(list.sum.takings, cur) }}</b></td><td></td>
           </tr></tfoot>
         </table>
@@ -161,10 +165,11 @@ async function showSettlement(id: number) {
         <div class="ox-stat"><span class="l">{{ t('bl.c.orders') }}</span><b class="v">{{ sum.orders }}</b><small v-if="sum.cancelled" class="s">{{ t('bl.c.cancelled', { n: sum.cancelled }) }}</small>
           <small v-if="(sum.by_kind?.length ?? 0) > 1" class="s" data-testid="bill-by-kind">{{ sum.by_kind!.map(k => t('bl.ok.' + k.kind, { n: k.orders, v: money(k.paid, cur) })).join(' · ') }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('bl.c.food') }}</span><b class="v">{{ money(sum.food, cur) }}</b></div>
-        <div class="ox-stat"><span class="l">{{ t('bl.c.discount') }}</span><b class="v">{{ money(sum.merchant_discount + sum.platform_discount, cur) }}</b>
+        <div class="ox-stat"><span class="l">{{ t('bl.c.discount') }}</span><b class="v">{{ money(sum.merchant_discount + sum.platform_discount + (sum.delivery_platform ?? 0), cur) }}</b>
           <small class="s">{{ t('bl.c.discount_sub', { m: money(sum.merchant_discount, cur), p: money(sum.platform_discount, cur) }) }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('bl.c.paid') }}</span><b class="v">{{ money(sum.paid, cur) }}</b></div>
         <div class="ox-stat"><span class="l">{{ t('bl.c.due') }}</span><b class="v plat">{{ money(sum.platform_discount, cur) }}</b></div>
+        <div v-if="sum.delivery_platform" class="ox-stat" data-testid="bl-dp"><span class="l">{{ t('bl.dp') }}</span><b class="v">{{ money(sum.delivery_platform, cur) }}</b></div>
         <div class="ox-stat"><span class="l">{{ t('bl.c.takings') }}</span><b class="v ok">{{ money(sum.takings, cur) }}</b></div>
         <div v-if="sum.refunded" class="ox-stat" data-testid="bl-refunded"><span class="l">{{ t('bl.c.refunded') }}</span><b class="v neg">-{{ money(sum.refunded, cur) }}</b>
           <small class="s">{{ t('bl.c.refunded_sub') }}</small>

@@ -27,25 +27,30 @@ type BillDiscount struct {
 // (delivery did not happen) or open; only completed orders count in the sums,
 // and the others show 0 for what was paid.
 type BillOrder struct {
-	ID             int64          `json:"id"`
-	BrandID        int64          `json:"brand_id"`
-	PublicNo       string         `json:"public_no"`
-	CreatedAt      time.Time      `json:"created_at"`
-	At             time.Time      `json:"at"`   // when it counts: placed, a service order's booked time
-	Kind           string         `json:"kind"` // goods, service, parcel
-	ServiceType    string         `json:"service_type"`
-	State          string         `json:"state"`
-	Food           int64          `json:"food"` // the dishes at full price
-	DeliveryFee    int64          `json:"delivery_fee"`
-	Promotion      int64          `json:"promotion"`
-	DishPromotion  int64          `json:"dish_promotion"`
-	StoreFree      int64          `json:"store_free"`
-	StoreThreshold int64          `json:"store_threshold"`
-	StoreDelivery  int64          `json:"store_delivery"`
-	PlatformFree   int64          `json:"platform_free"`
-	Paid           int64          `json:"paid"`    // what the customer paid
-	Takings        int64          `json:"takings"` // paid + the platform's coupon
-	Discounts      []BillDiscount `json:"discounts"`
+	ID             int64     `json:"id"`
+	BrandID        int64     `json:"brand_id"`
+	PublicNo       string    `json:"public_no"`
+	CreatedAt      time.Time `json:"created_at"`
+	At             time.Time `json:"at"`   // when it counts: placed, a service order's booked time
+	Kind           string    `json:"kind"` // goods, service, parcel
+	ServiceType    string    `json:"service_type"`
+	State          string    `json:"state"`
+	Food           int64     `json:"food"` // the dishes at full price
+	DeliveryFee    int64     `json:"delivery_fee"`
+	Promotion      int64     `json:"promotion"`
+	DishPromotion  int64     `json:"dish_promotion"`
+	StoreFree      int64     `json:"store_free"`
+	StoreThreshold int64     `json:"store_threshold"`
+	StoreDelivery  int64     `json:"store_delivery"`
+	PlatformFree   int64     `json:"platform_free"`
+	// DeliveryPlatform is what a delivery platform (Grab, foodpanda) gave of
+	// its own on its order. It is the platform's to pay with the order, not
+	// ours: it has its own column and is in no "the platform owes" figure
+	// (review 5b80f72 B05-3).
+	DeliveryPlatform int64          `json:"delivery_platform"`
+	Paid             int64          `json:"paid"`    // what the customer paid
+	Takings          int64          `json:"takings"` // paid + the platform's coupon + a delivery platform's own discount
+	Discounts        []BillDiscount `json:"discounts"`
 }
 
 func (o *BillOrder) add(x *BillOrder) {
@@ -57,6 +62,7 @@ func (o *BillOrder) add(x *BillOrder) {
 	o.StoreThreshold += x.StoreThreshold
 	o.StoreDelivery += x.StoreDelivery
 	o.PlatformFree += x.PlatformFree
+	o.DeliveryPlatform += x.DeliveryPlatform
 	o.Paid += x.Paid
 	o.Takings += x.Takings
 }
@@ -69,7 +75,7 @@ type BillList struct {
 	Orders   []BillOrder `json:"orders"`
 	Sum      BillOrder   `json:"sum"` // completed orders only
 	Count    int         `json:"count"`
-	Shown    int         `json:"shown"` // rows are cut at 2000
+	Shown    int         `json:"shown"` // the page's rows are cut at billPageRows
 }
 
 // orderDoneSQL is "the order is completed": goods and parcels delivered or
@@ -112,6 +118,20 @@ func billDays(from, to string) error {
 // "none" no discount at all, or one kind (promotion, store_free, ...).
 // brands narrows it to some of the store's brands (nil: the whole store).
 func (a *App) Bills(ctx context.Context, branchID int64, brands []int64, from, to, filter string) (*BillList, error) {
+	return a.bills(ctx, branchID, brands, from, to, filter, billPageRows)
+}
+
+// billPageRows is how many orders the page lists; the file has them all.
+const billPageRows = 2000
+
+// BillsFile is Bills with every order of the period, for the Excel file:
+// its total row is of all of them, like the summary sheet beside it (review
+// 5b80f72 B30-9).
+func (a *App) BillsFile(ctx context.Context, branchID int64, brands []int64, from, to, filter string) (*BillList, error) {
+	return a.bills(ctx, branchID, brands, from, to, filter, 0)
+}
+
+func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, to, filter string, limit int) (*BillList, error) {
 	if err := billDays(from, to); err != nil {
 		return nil, err
 	}
@@ -132,7 +152,7 @@ func (a *App) Bills(ctx context.Context, branchID int64, brands []int64, from, t
 		return nil, ErrValidation("unknown filter")
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.public_no, o.created_at, `+billAtSQL+`, o.kind, o.service_type, `+billState+`,
-			o.subtotal, o.delivery_fee, o.total, o.platform_subsidy
+			o.subtotal, o.delivery_fee, o.total, o.platform_subsidy, o.order_type = 'platform'
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE o.branch_id = $1 AND `+billKindsSQL+`
 			AND (`+billAtSQL+` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
@@ -147,18 +167,22 @@ func (a *App) Bills(ctx context.Context, branchID int64, brands []int64, from, t
 	for rows.Next() {
 		var o BillOrder
 		var total, subsidy int64
+		var onPlatform bool
 		if err := rows.Scan(&o.ID, &o.BrandID, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.State, &o.Food, &o.DeliveryFee,
-			&total, &subsidy); err != nil {
+			&total, &subsidy, &onPlatform); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		out.Count++
-		if len(out.Orders) >= 2000 {
+		if limit > 0 && len(out.Orders) >= limit {
 			continue
 		}
 		o.Discounts = []BillDiscount{}
 		if o.State == "completed" {
 			o.Paid, o.Takings = total, total+subsidy
+			if onPlatform {
+				o.DeliveryPlatform = subsidy
+			}
 		}
 		out.Orders = append(out.Orders, o)
 	}
@@ -246,8 +270,12 @@ type BillSummary struct {
 	Food             int64  `json:"food"`
 	MerchantDiscount int64  `json:"merchant_discount"`
 	PlatformDiscount int64  `json:"platform_discount"`
-	Paid             int64  `json:"paid"`
-	Takings          int64  `json:"takings"`
+	// DeliveryPlatform is what delivery platforms gave of their own on their
+	// orders: part of the takings, not of PlatformDiscount, which is what
+	// this platform owes the store (review 5b80f72 B05-3).
+	DeliveryPlatform int64 `json:"delivery_platform"`
+	Paid             int64 `json:"paid"`
+	Takings          int64 `json:"takings"`
 	// Refunded is money given back by dish on the period's completed orders,
 	// RefundedToCredit the part of it that went into store balances; PaidByCredit
 	// is what store balances paid of Paid (docs/REFUND_BALANCE_DESIGN.md §10.2).
@@ -309,18 +337,19 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 			count(*) FILTER (WHERE o.acceptance_status IN ('rejected','cancelled')),
 			COALESCE(sum(o.subtotal) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
 			COALESCE(sum(o.merchant_discount) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
-			COALESCE(sum(o.platform_subsidy) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
+			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type <> 'platform'`+done+`), 0),
+			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type = 'platform'`+done+`), 0),
 			COALESCE(sum(o.total) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
 			COALESCE(sum(o.credit_paid) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
 			COALESCE(sum(o.stored_principal_paid) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0),
 			COALESCE(sum(o.stored_bonus_paid) FILTER (WHERE `+strings.TrimPrefix(done, " AND ")+`), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+in, branchID, from, to, brands).
-		Scan(&s.Orders, &s.Cancelled, &s.Food, &s.MerchantDiscount, &s.PlatformDiscount, &s.Paid, &s.PaidByCredit,
+		Scan(&s.Orders, &s.Cancelled, &s.Food, &s.MerchantDiscount, &s.PlatformDiscount, &s.DeliveryPlatform, &s.Paid, &s.PaidByCredit,
 			&s.StoredPrincipal, &s.StoredBonus)
 	if err != nil {
 		return nil, err
 	}
-	s.Takings = s.Paid + s.PlatformDiscount
+	s.Takings = s.Paid + s.PlatformDiscount + s.DeliveryPlatform
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(r.amount), 0), COALESCE(sum(r.to_credit + r.revoked_credit), 0),
 			COALESCE(sum(r.principal_part + r.bonus_part), 0) FROM order_refunds r
 		JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = o.branch_id WHERE `+in+done, branchID, from, to, brands).
@@ -364,7 +393,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 
 	// the welcome-back coupon: given in the period, and of those, used
 	err = a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE c.status='used'),
-			COALESCE(sum(o.subtotal) FILTER (WHERE c.status='used' AND o.fulfillment_status IN ('delivered','picked_up')), 0)
+			COALESCE(sum(o.subtotal) FILTER (WHERE c.status='used' AND `+orderDoneSQL+`), 0)
 		FROM customer_coupons c JOIN branches b ON b.id = c.branch_id LEFT JOIN orders o ON o.id = c.order_id
 		WHERE c.branch_id=$1 AND c.source='repurchase'
 			AND (c.issued_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
@@ -632,7 +661,7 @@ func (a *App) StoreBills(ctx context.Context, from, to string) ([]StoreBill, err
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, b.slug, o.currency, count(*), sum(o.subtotal), sum(o.merchant_discount),
-			sum(o.platform_subsidy), sum(o.total)
+			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type <> 'platform'), 0), sum(o.total)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE `+billKindsSQL+` AND `+orderDoneSQL+`
 			AND `+billAtSQL+` >= $1::date - interval '1 day' AND `+billAtSQL+` < $2::date + interval '2 days'

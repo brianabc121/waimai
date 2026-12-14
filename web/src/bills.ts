@@ -13,7 +13,7 @@ extend({
   'bl.f.all': ['全部订单', 'All orders'], 'bl.f.coupon': ['用了券的单', 'With a coupon'], 'bl.f.none': ['没有优惠的单', 'No discount'],
   'bl.no': ['订单号 / 时间', 'Order / time'], 'bl.type': ['方式', 'Type'], 'bl.food': ['商品原价', 'Food'], 'bl.fee': ['配送费', 'Delivery'],
   'bl.promo': ['活动', 'Promotion'], 'bl.store_coupon': ['商家券', 'Store coupons'], 'bl.fee_coupon': ['配送费券', 'Delivery coupon'],
-  'bl.platform': ['平台券', 'Platform coupon'], 'bl.paid': ['顾客实付', 'Customer paid'], 'bl.takings': ['商家应收', 'Store takings'],
+  'bl.platform': ['平台券', 'Platform coupon'], 'bl.dp': ['外卖平台优惠', "Delivery app's discount"], 'bl.paid': ['顾客实付', 'Customer paid'], 'bl.takings': ['商家应收', 'Store takings'],
   'bl.state': ['状态', 'Status'], 'bl.sum': ['合计（已完成 {n} 单）', 'Total ({n} completed)'],
   'bl.st.completed': ['已完成', 'Completed'], 'bl.st.cancelled': ['已取消', 'Cancelled'], 'bl.st.failed': ['配送异常', 'Not delivered'], 'bl.st.open': ['进行中', 'In progress'],
   'bl.delivery': ['外卖', 'Delivery'], 'bl.pickup': ['自取', 'Pickup'], 'bl.visit': ['到店服务', 'In-store service'], 'bl.home': ['上门服务', 'Home service'],

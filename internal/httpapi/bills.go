@@ -33,9 +33,15 @@ func (s *Server) bills(c *gin.Context) {
 	if !ok {
 		return
 	}
-	l, err := s.App.Bills(c, bid, brands, from, to, c.Query("filter"))
-	if err != nil || !wantsXLSX(c) {
+	if !wantsXLSX(c) {
+		l, err := s.App.Bills(c, bid, brands, from, to, c.Query("filter"))
 		reply(c, l, err)
+		return
+	}
+	// the file has every order, not the page's first 2000
+	l, err := s.App.BillsFile(c, bid, brands, from, to, c.Query("filter"))
+	if err != nil {
+		fail(c, err)
 		return
 	}
 	sum, err := s.App.BillSummary(c, bid, brands, from, to)
@@ -55,13 +61,14 @@ func (s *Server) bills(c *gin.Context) {
 		"visit": w("到店服务", "in-store service"), "home": w("上门服务", "home service")}
 	state := map[string]string{"completed": w("已完成", "completed"), "cancelled": w("已取消", "cancelled"),
 		"failed": w("配送异常", "not delivered"), "open": w("进行中", "in progress")}
-	kindName := map[string]string{"promotion": w("门店活动", "Store promotion"), app.CouponStoreFree: w("商家无门槛券", "Store coupon"),
+	kindName := map[string]string{"promotion": w("门店活动", "Store promotion"), "dish_promotion": w("商品活动", "Item promotion"),
+		app.CouponStoreFree:      w("商家无门槛券", "Store coupon"),
 		app.CouponStoreThreshold: w("商家满减券", "Spend-and-save coupon"), app.CouponStoreDelivery: w("满减配送费券", "Delivery fee coupon"),
 		app.CouponPlatformFree: w("平台无门槛券", "Platform coupon")}
 	payer := map[string]string{"store": w("商家", "store"), "platform": w("平台", "platform")}
 	head := []any{w("订单号", "Order"), w("下单时间（服务订单为预约时间）", "Placed (a service: booked for)"), w("方式", "Type"), w("状态", "Status"), w("商品原价", "Food"),
-		w("配送费", "Delivery fee"), w("门店活动", "Promotion"), w("商家无门槛券", "Store coupon"), w("商家满减券", "Spend-and-save"),
-		w("满减配送费券", "Delivery coupon"), w("平台券", "Platform coupon"), w("顾客实付", "Customer paid"),
+		w("配送费", "Delivery fee"), w("门店活动和商品活动", "Promotions"), w("商家无门槛券", "Store coupon"), w("商家满减券", "Spend-and-save"),
+		w("满减配送费券", "Delivery coupon"), w("平台券", "Platform coupon"), w("外卖平台优惠", "Delivery app's discount"), w("顾客实付", "Customer paid"),
 		w("商家应收", "Store takings"), w("用了哪些券", "Coupons used")}
 	rows := [][]any{head}
 	for _, o := range l.Orders {
@@ -80,11 +87,11 @@ func (s *Server) bills(c *gin.Context) {
 			used += fmt.Sprintf("%s %s %.2f", kindName[d.Kind], n, m(d.Amount))
 		}
 		rows = append(rows, []any{o.PublicNo, stamp(&o.At, loc), kind[o.ServiceType], state[o.State], m(o.Food), m(o.DeliveryFee),
-			m(o.Promotion), m(o.StoreFree), m(o.StoreThreshold), m(o.StoreDelivery), m(o.PlatformFree), m(o.Paid), m(o.Takings), used})
+			m(o.Promotion + o.DishPromotion), m(o.StoreFree), m(o.StoreThreshold), m(o.StoreDelivery), m(o.PlatformFree), m(o.DeliveryPlatform), m(o.Paid), m(o.Takings), used})
 	}
 	t := l.Sum
-	rows = append(rows, []any{w("合计（已完成）", "Total (completed)"), nil, nil, nil, m(t.Food), m(t.DeliveryFee), m(t.Promotion),
-		m(t.StoreFree), m(t.StoreThreshold), m(t.StoreDelivery), m(t.PlatformFree), m(t.Paid), m(t.Takings), nil})
+	rows = append(rows, []any{w("合计（已完成）", "Total (completed)"), nil, nil, nil, m(t.Food), m(t.DeliveryFee), m(t.Promotion + t.DishPromotion),
+		m(t.StoreFree), m(t.StoreThreshold), m(t.StoreDelivery), m(t.PlatformFree), m(t.DeliveryPlatform), m(t.Paid), m(t.Takings), nil})
 	sums := [][]any{
 		{w("期间", "Period"), sum.From + " ~ " + sum.To},
 		{w("货币", "Currency"), sum.Currency},
@@ -93,6 +100,7 @@ func (s *Server) bills(c *gin.Context) {
 		{w("商品原价合计", "Food at full price"), m(sum.Food)},
 		{w("商家承担的优惠", "Discounts paid by the store"), m(sum.MerchantDiscount)},
 		{w("平台承担的优惠", "Discounts paid by the platform"), m(sum.PlatformDiscount)},
+		{w("外卖平台自己出的优惠", "Discounts paid by delivery apps"), m(sum.DeliveryPlatform)},
 		{w("顾客实付合计", "Customers paid"), m(sum.Paid)},
 		{w("商家实际收入", "Store takings"), m(sum.Takings)},
 		{},

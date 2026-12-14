@@ -530,11 +530,14 @@ type importContext struct {
 	// (docs/CHAIN_DESIGN.md §7.3, Q6)
 	hq       map[int64]bool
 	localOff bool
+	// timed: the services whose time is charged by a table kind's plan; their
+	// own price stays 0 as SaveItem has it (review 5b80f72 B11-9)
+	timed map[int64]bool
 }
 
 func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importContext, error) {
 	ic := &importContext{cats: map[string]int64{}, items: map[string]int64{}, prices: map[int64]int64{}, stations: map[string]*int64{},
-		notes: map[string]int64{}, platforms: map[string]int64{}, hq: map[int64]bool{}}
+		notes: map[string]int64{}, platforms: map[string]int64{}, hq: map[int64]bool{}, timed: map[int64]bool{}}
 	if err := q.QueryRow(ctx, `SELECT NOT m.local_items FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`,
 		branchID).Scan(&ic.localOff); err != nil && !isNoRows(err) {
 		return nil, err
@@ -567,21 +570,22 @@ func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importC
 		ic.cats[name] = id // oldest wins when names repeat
 	}
 	rows.Close()
-	rows, err = q.Query(ctx, `SELECT id, category_id, name, price, hq_item_id IS NOT NULL FROM menu_items WHERE branch_id=$1 AND NOT archived ORDER BY id DESC`, branchID)
+	rows, err = q.Query(ctx, `SELECT id, category_id, name, price, hq_item_id IS NOT NULL, book_shape = 'timed' FROM menu_items WHERE branch_id=$1 AND NOT archived ORDER BY id DESC`, branchID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var id, cat, price int64
 		var name string
-		var hq bool
-		if err := rows.Scan(&id, &cat, &name, &price, &hq); err != nil {
+		var hq, timed bool
+		if err := rows.Scan(&id, &cat, &name, &price, &hq, &timed); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		ic.items[fmt.Sprintf("%d\x00%s", cat, name)] = id
 		ic.prices[id] = price
 		ic.hq[id] = hq
+		ic.timed[id] = timed
 	}
 	rows.Close()
 	rows, err = q.Query(ctx, `SELECT id, name FROM kitchen_stations WHERE branch_id=$1 AND active`, branchID)
@@ -653,6 +657,11 @@ func (ic *importContext) resolve(r *ImportRow) int64 {
 	if id, ok := ic.items[fmt.Sprintf("%d\x00%s", cat, r.Name)]; ok {
 		if ic.hq[id] {
 			r.Action, r.Errors = "", append(r.Errors, "hq_item")
+			return 0
+		}
+		if ic.timed[id] && r.Price != 0 {
+			// what a table's time costs is its kind's plan; a price here would be charged on top
+			r.Action, r.Errors = "", append(r.Errors, "timed_price")
 			return 0
 		}
 		old := ic.prices[id]

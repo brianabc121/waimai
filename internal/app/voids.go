@@ -1045,7 +1045,9 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			for _, l := range q.Lines {
 				names = append(names, fmt.Sprintf("%s ×%d", l.Name, l.Qty))
 			}
-			reply := fmt.Sprintf("%s %s (%s)", strings.Join(names, ", "), b.Currency+" "+fmt.Sprint(amount), in.Method)
+			// the amount in the currency's units, not its hundredths
+			// (review 5b80f72 B02-1: "PHP 12050" for 120.50)
+			reply := fmt.Sprintf("%s %s %d.%02d (%s)", strings.Join(names, ", "), b.Currency, amount/100, amount%100, in.Method)
 			if _, err := tx.Exec(ctx, `UPDATE order_aftersales SET status='resolved', handled_by=$2, handled_at=now(),
 				reply = CASE WHEN reply = '' THEN left($3, 500) ELSE reply END WHERE id=$1 AND status='open'`,
 				*asID, by, reply); err != nil {

@@ -253,6 +253,11 @@ type promoPolicy struct {
 	floor bool
 	// pick moves to another live promotion that saves more.
 	pick bool
+	// live: with current and pick, the order's own promotion stays only
+	// while it is still offered (active, in its hours at at, quota left),
+	// on the terms the order has; one that is gone gives way. A table's
+	// bill has claimed nothing until it is paid (dinePolicy).
+	live bool
 	// prorate scales what keep and floor hold to the dishes left: a void
 	// or refund by the store's fault leaves the promotion its share of
 	// what is still bought, not its whole amount.
@@ -321,12 +326,26 @@ func (m *orderMoney) choosePromo(ctx context.Context, q Querier, b *Branch, sub 
 	// and switching is to another promotion only (review 58fcf7d D1).
 	if m.Promo != nil {
 		others := promos[:0:0]
-		for _, p := range promos {
+		offered := false
+		for i := range promos {
+			p := &promos[i]
 			if p.ID != m.Promo.ID {
-				others = append(others, p)
+				others = append(others, *p)
+				continue
 			}
+			// still offered, whatever its terms are now (its own decide the threshold)
+			w := p.why(pol.at, b.location(), m.promo(), sub)
+			offered = w == "" || w == "below_threshold"
 		}
 		promos = others
+		if pol.live && cur != nil && !offered {
+			// paused, ended or its quota used up since: only what the
+			// store's fault holds of it is left
+			cur, off = nil, Discount{}
+			if held := m.heldPromo(sub, pol); pol.floor && held > 0 {
+				cur, off = m.Promo, promoOn(m.Promo.Kind, held)
+			}
+		}
 	}
 	best, d := bestPromotion(promos, pol.at, b.location(), m.promo(), sub, m.DeliveryFee)
 	if best != nil && (cur == nil || best.ID != cur.ID) && d.total() > off.total() {
@@ -540,14 +559,24 @@ func (m *orderMoney) reprice(ctx context.Context, q Querier, b *Branch, lines []
 	}
 	// the dish promotions first: the order's own as they were, and, when
 	// pol may move to a better offer, those running now on other dishes
-	dish := append([]*Promotion{}, m.Dish...)
+	// Its own stay while the dishes still reach the least they had to cost
+	// (as the whole-order promotion's threshold, choosePromo); the store's
+	// fault (keep, floor) keeps them whatever is left (review 5b80f72 B01-2).
+	dish := make([]*Promotion, 0, len(m.Dish))
+	for _, d := range m.Dish {
+		if pol.keep || pol.floor || sub >= d.Threshold {
+			dish = append(dish, d)
+		}
+	}
 	if pol.pick && !m.Platform {
 		live, err := liveDishPromos(ctx, q, b, m.BrandID, m.promo(), pol.at, sub)
 		if err != nil {
 			return nil, false, err
 		}
+		// the order's own count only on the terms it was placed under,
+		// kept above or not (D7c)
 		for _, p := range live {
-			if !slices.ContainsFunc(dish, func(d *Promotion) bool { return d.ID == p.ID }) {
+			if !slices.ContainsFunc(m.Dish, func(d *Promotion) bool { return d.ID == p.ID }) {
 				dish = append(dish, p)
 			}
 		}

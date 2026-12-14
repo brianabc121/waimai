@@ -68,3 +68,32 @@ func TestImportHeaders(t *testing.T) {
 		}
 	}
 }
+
+// Review 5b80f72 B11-10: an option whose name has a "+number" or a separator
+// in it is written so that it reads back the same, name and price.
+func TestSpecsRoundTripOddNames(t *testing.T) {
+	groups := []OptionGroup{
+		{Name: "套餐", MinSelect: 1, MaxSelect: 1, Options: []Option{{Name: "买5+1"}, {Name: "买10+3", PriceDelta: 2000}, {Name: "普通"}}},
+		{Name: "口味", MinSelect: 0, MaxSelect: 3, Options: []Option{{Name: "葱、姜、蒜"}, {Name: "a,b"}, {Name: "x|y；z"}, {Name: `C:\`, PriceDelta: 150}}},
+	}
+	text := formatSpecs(groups)
+	back, code := parseSpecs(text)
+	if code != "" || len(back) != len(groups) {
+		t.Fatalf("%q: %s %+v", text, code, back)
+	}
+	for i, g := range groups {
+		if len(back[i].Options) != len(g.Options) {
+			t.Fatalf("group %d: %d options from %q, want %d", i, len(back[i].Options), text, len(g.Options))
+		}
+		for j, o := range g.Options {
+			if b := back[i].Options[j]; b.Name != o.Name || b.PriceDelta != o.PriceDelta {
+				t.Fatalf("option %q +%d read back as %q +%d (%q)", o.Name, o.PriceDelta, b.Name, b.PriceDelta, text)
+			}
+		}
+	}
+	// a cell typed by hand reads as before
+	hand, code := parseSpecs("辣度：不辣，大辣+5")
+	if code != "" || len(hand) != 1 || hand[0].Options[1].Name != "大辣" || hand[0].Options[1].PriceDelta != 500 {
+		t.Fatalf("typed by hand: %s %+v", code, hand)
+	}
+}

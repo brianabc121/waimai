@@ -149,7 +149,7 @@ func (a *App) RepurchaseRuleOf(ctx context.Context, branchID, brandID int64) (*R
 			COALESCE(sum(d.amount) FILTER (WHERE c.status='used'), 0),
 			COALESCE(sum(o.subtotal) FILTER (WHERE c.status='used'), 0)
 		FROM customer_coupons c
-		LEFT JOIN order_discounts d ON d.coupon_id = c.id
+		LEFT JOIN order_discounts d ON d.coupon_id = c.id AND d.order_id = c.order_id
 		LEFT JOIN orders o ON o.id = c.order_id
 		WHERE c.batch_id=$1 AND c.issued_at >= $2`, bt.ID, month).
 		Scan(&r.Stats.Issued, &r.Stats.Used, &r.Stats.Open, &r.Stats.Expired, &r.Stats.Cost, &r.Stats.Sales)

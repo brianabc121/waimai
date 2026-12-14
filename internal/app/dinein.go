@@ -448,7 +448,11 @@ func recomputeBill(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) (To
 // promotion even below its threshold, scaled to the dishes still bought
 // (docs/VOID_ITEM_DESIGN.md §6).
 func dinePolicy(m *orderMoney, storeFault bool) promoPolicy {
-	return promoPolicy{at: m.Opened, pick: true, current: storeFault, floor: storeFault, prorate: storeFault}
+	// current: the bill's own promotion is worked out again on its own terms
+	// every time; choosePromo leaves it out of the ones to move to, so
+	// without it every other round dropped it (review 5b80f72 B01-1). live:
+	// only while it is still offered, as the comment above says.
+	return promoPolicy{at: m.Opened, pick: true, current: true, live: true, floor: storeFault, prorate: storeFault}
 }
 
 // repriceTable prices a table bill again and saves it.

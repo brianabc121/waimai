@@ -99,7 +99,7 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 		[]any{w("骑手未交回", "Not yet handed in"), m(r.Cash.RiderPending)},
 		[]any{w("骑手已交回（按交回那天）", "Handed in by riders (on the day handed in)"), m(r.Cash.RiderReturned)},
 		[]any{w("其中是之前收的", "Of which collected before this period"), m(r.Cash.RiderEarlier)},
-		[]any{w("次卡收的现金（减退卡付的现金）", "Cash for session cards (less cards given back in cash)"), m(r.Cash.PacksIn - r.Cash.PacksOut)},
+		[]any{w("次卡收的现金（减退卡付的现金）", "Cash for session cards (less cards given back in cash)"), m(r.Cash.Packs())},
 		[]any{w("代收小费（现金）", "Cash tips held for staff"), m(r.Cash.Tips)},
 		[]any{w("钱箱应有现金", "Cash the drawer should hold"), m(r.Cash.Expected)},
 		[]any{w("活动让利", "Promotions"), m(r.Discounts.Promotion)}, []any{w("商家券", "Store coupons"), m(r.Discounts.Coupon)},
@@ -145,7 +145,7 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 		}
 	}
 	if k := r.CashCount; k != nil {
-		sum = append(sum, []any{w("现金盘点", "Cash count"), m(k.Counted), w("应有", "Expected"), m(k.Expected), w("差额", "Difference"), m(k.Counted - k.Expected), k.Note, k.CountedBy})
+		sum = append(sum, []any{w("现金盘点", "Cash count"), m(k.Counted), w("应有", "Expected"), m(k.Expected), w("差额", "Difference"), m(k.Diff()), k.Note, k.CountedBy})
 	}
 	on := [][]any{{w("付款时间", "Paid at"), w("订单号", "Order"), w("类型", "Type"), w("桌号", "Table"), w("方式", "Method"), w("金额", "Amount"),
 		w("骑手或下单店员", "Rider or staff"), w("核对", "Check"), w("备注", "Note"), w("核对人", "Checked by")}}

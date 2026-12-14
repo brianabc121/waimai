@@ -6,10 +6,10 @@ UPDATE branches b SET currency = c.currency
 FROM (VALUES
     ('AD','EUR'), ('AE','AED'), ('AF','AFN'), ('AG','XCD'), ('AL','ALL'), ('AM','AMD'), ('AO','AOA'), ('AR','ARS'),
     ('AS','USD'), ('AT','EUR'), ('AU','AUD'), ('AW','AWG'), ('AZ','AZN'), ('BA','BAM'), ('BB','BBD'), ('BD','BDT'),
-    ('BE','EUR'), ('BF','XOF'), ('BG','BGN'), ('BH','BHD'), ('BI','BIF'), ('BJ','XOF'), ('BM','BMD'), ('BN','BND'),
+    ('BE','EUR'), ('BF','XOF'), ('BG','EUR'), ('BH','BHD'), ('BI','BIF'), ('BJ','XOF'), ('BM','BMD'), ('BN','BND'),
     ('BO','BOB'), ('BR','BRL'), ('BS','BSD'), ('BT','BTN'), ('BW','BWP'), ('BY','BYN'), ('BZ','BZD'), ('CA','CAD'),
     ('CD','CDF'), ('CF','XAF'), ('CG','XAF'), ('CH','CHF'), ('CI','XOF'), ('CK','NZD'), ('CL','CLP'), ('CM','XAF'),
-    ('CN','CNY'), ('CO','COP'), ('CR','CRC'), ('CU','CUP'), ('CV','CVE'), ('CW','ANG'), ('CY','EUR'), ('CZ','CZK'),
+    ('CN','CNY'), ('CO','COP'), ('CR','CRC'), ('CU','CUP'), ('CV','CVE'), ('CW','XCG'), ('CY','EUR'), ('CZ','CZK'),
     ('DE','EUR'), ('DJ','DJF'), ('DK','DKK'), ('DM','XCD'), ('DO','DOP'), ('DZ','DZD'), ('EC','USD'), ('EE','EUR'),
     ('EG','EGP'), ('ER','ERN'), ('ES','EUR'), ('ET','ETB'), ('FI','EUR'), ('FJ','FJD'), ('FM','USD'), ('FO','DKK'),
     ('FR','EUR'), ('GA','XAF'), ('GB','GBP'), ('GD','XCD'), ('GE','GEL'), ('GH','GHS'), ('GI','GIP'), ('GL','DKK'),

@@ -526,7 +526,7 @@ export interface BillOrder {
   id: number; brand_id?: number; public_no: string; created_at: string; service_type: string; state: 'completed' | 'cancelled' | 'failed' | 'open'
   at?: string; kind?: 'goods' | 'service' | 'parcel' // at: when it counts (a service order: the time booked for)
   food: number; delivery_fee: number; promotion: number; dish_promotion?: number; store_free: number; store_threshold: number; store_delivery: number
-  platform_free: number; paid: number; takings: number; discounts: BillDiscount[]
+  platform_free: number; delivery_platform?: number; paid: number; takings: number; discounts: BillDiscount[]
 }
 export interface BillList { timezone: string; from: string; to: string; currency: string; orders: BillOrder[]; sum: BillOrder; count: number; shown: number }
 export interface Settlement {
@@ -537,7 +537,7 @@ export interface Settlement {
 }
 export interface BillSummary {
   from: string; to: string; currency: string; orders: number; cancelled: number; food: number; merchant_discount: number
-  platform_discount: number; paid: number; takings: number; refunded: number; refunded_to_credit?: number; paid_by_credit?: number
+  platform_discount: number; delivery_platform?: number; paid: number; takings: number; refunded: number; refunded_to_credit?: number; paid_by_credit?: number
   stored_principal?: number; stored_bonus?: number; refunded_to_stored?: number; stored_topups?: number; stored_given?: number
   kinds: { kind: 'promotion' | CouponKind; funded_by: 'store' | 'platform'; orders: number; amount: number }[]
   repurchase: { issued: number; used: number; sales: number }

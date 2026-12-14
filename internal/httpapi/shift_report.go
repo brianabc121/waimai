@@ -150,8 +150,8 @@ func (s *Server) shiftReportDay(c *gin.Context, bid int64) {
 			line(w("店里收的现金", "Cash taken at the store"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Counter) }),
 			line(w("骑手已交回", "Handed in by riders"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.RiderReturned) }),
 			line(w("现金退款", "Cash refunds"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Refunded) }),
-			line(w("储值收的现金", "Cash for stored value"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.StoredIn - x.Takings.Cash.StoredOut) }),
-			line(w("次卡收的现金", "Cash for session cards"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.PacksIn - x.Takings.Cash.PacksOut) }),
+			line(w("储值收的现金", "Cash for stored value"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Stored()) }),
+			line(w("次卡收的现金", "Cash for session cards"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Packs()) }),
 			line(w("代收小费（现金）", "Cash tips held for staff"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Tips) }),
 			line(w("钱箱应有现金", "Cash the drawer should hold"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Expected) }))
 	}

@@ -201,7 +201,7 @@ func (a *App) GroupStatsOf(ctx context.Context, branchID int64, u *User, in Grou
 				COALESCE(sum(d.amount) FILTER (WHERE c.status = 'used'), 0),
 				COALESCE(sum(o.total) FILTER (WHERE c.status = 'used' AND o.acceptance_status NOT IN ('rejected', 'cancelled')), 0)
 			FROM customer_coupons c JOIN coupon_batches bt ON bt.id = c.batch_id
-			LEFT JOIN order_discounts d ON d.coupon_id = c.id LEFT JOIN orders o ON o.id = c.order_id
+			LEFT JOIN order_discounts d ON d.coupon_id = c.id AND d.order_id = c.order_id LEFT JOIN orders o ON o.id = c.order_id
 			WHERE bt.brand_id = $1 AND bt.source = 'group' AND c.issued_at >= $2 AND c.issued_at < $3 AND `+where, br.ID, from, end, groups).
 			Scan(&s.Given, &s.Used, &s.Off, &s.Sales)
 	}

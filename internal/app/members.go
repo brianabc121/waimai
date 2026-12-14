@@ -113,8 +113,15 @@ const liveMember = `(status = 'active' OR expires_at > now())`
 
 var memberPhoneRe = regexp.MustCompile(`^\+?[0-9]{6,15}$`)
 
+// memberPhone is a phone number as it is kept: without the spaces, dashes and
+// brackets staff type between the digits. A quote looks the customer up by
+// the same string as the order (review 5b80f72 B04-10).
+func memberPhone(s string) string {
+	return strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(strings.TrimSpace(s))
+}
+
 func (in *MemberInput) clean(delivery bool) error {
-	in.Phone = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(strings.TrimSpace(in.Phone))
+	in.Phone = memberPhone(in.Phone)
 	in.Name, in.Contact = strings.TrimSpace(in.Name), strings.TrimSpace(in.Contact)
 	in.AddressLine, in.AddressUnit = strings.TrimSpace(in.AddressLine), strings.TrimSpace(in.AddressUnit)
 	in.AddressNote, in.Note = strings.TrimSpace(in.AddressNote), strings.TrimSpace(in.Note)
@@ -479,7 +486,7 @@ func (a *App) StaffQuote(ctx context.Context, branchID int64, in StaffOrderInput
 	if err != nil {
 		return nil, err
 	}
-	phone := strings.TrimSpace(in.Member.Phone)
+	phone := memberPhone(in.Member.Phone)
 	q, err := computeQuote(ctx, a.DB, a.forCustomer(b), in.quoteInput(), phone)
 	if err != nil {
 		return nil, err

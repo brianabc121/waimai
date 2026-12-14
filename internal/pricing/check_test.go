@@ -470,6 +470,43 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S63 服务订单用平台券 Mia", Input{Lines: []Line{{Key: "cut", Amount: 38000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
 			Adjustments: []Adjustment{{Kind: "platform_free", Stage: StagePlatform, Amount: 3000}}},
 			want{tax: 4071, platform: 3000, total: 35000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{4071}}},
+		// S64 (review 5b80f72 B01-1): a table, tax 12% included, service 5%, "spend 300, 30 off" on every round.
+		// Round 1, chicken × 2 338.00 and a tea 69.00 = 407.00: the 30.00 splits 30 × 338/407 = 24.914 → 24.91 and
+		// 30 × 69/407 = 5.086 → 5.09; 313.09 and 63.91 are left, 377.00; service 15.6545 → 15.65 and 3.1955 → 3.20,
+		// 18.85; tax (377.00 + 18.85) × 12/112 = 42.4125 → 42.41: 328.74 × 12/112 = 35.22 and 67.11 × 12/112 = 7.19;
+		// payable 377.00 + 18.85 = 395.85.
+		{"S64 堂食满300减30 第一轮", Input{Lines: []Line{{Key: "chicken", Amount: 33800}, {Key: "tea", Amount: 6900}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, svc: 1885, tax: 4241, total: 39585,
+				disc: []int64{2491, 509}, svcs: []int64{1565, 320}, taxs: []int64{3522, 719}}},
+		// Round 2, the same again, 814.00: the 30.00 is still one 30.00, 30 × 338/814 = 12.457 → 12.46 on each
+		// chicken line and 30 × 69/814 = 2.543 → 2.54 on each tea; 325.54 and 66.46 are left on each pair, 784.00;
+		// service 16.277 → 16.28 and 3.323 → 3.32 a pair, 39.20; tax (784.00 + 39.20) × 12/112 = 88.20 exactly:
+		// 341.82 × 12/112 = 36.6236 and 69.78 × 12/112 = 7.4764, the two larger remainders (the teas) round up:
+		// 36.62, 7.48, 36.62, 7.48; payable 784.00 + 39.20 = 823.20.
+		{"S64 堂食满300减30 第二轮", Input{Lines: []Line{{Key: "chicken", Amount: 33800}, {Key: "tea", Amount: 6900},
+			{Key: "chicken2", Amount: 33800}, {Key: "tea2", Amount: 6900}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, svc: 3920, tax: 8820, total: 82320,
+				disc: []int64{1246, 254, 1246, 254}, svcs: []int64{1628, 332, 1628, 332}, taxs: []int64{3662, 748, 3662, 748}}},
+		// S65 (review 5b80f72 B01-2): pickup, chicken 20% off when the goods reach 350.00. Chicken × 2 338.00 and a
+		// water 30.00 = 368.00: 67.60 off the chicken, 270.40 + 30.00 = 300.40; service 13.52 + 1.50 = 15.02;
+		// tax (300.40 + 10.00 + 15.02) × 12% = 39.0504 → 39.05 (the lines' own: 283.92 × 12% = 34.07 and
+		// 31.50 × 12% = 3.78); payable 300.40 + 15.02 + 10.00 + 39.05 = 364.47.
+		{"S65 鸡8折满350 下单", Input{Lines: two, Fees: pickup, Adjustments: []Adjustment{
+			{Kind: "dish_percent", Stage: StageItem, PercentBP: 2000, Lines: []string{"chicken"}}}},
+			want{goods: 6760, svc: 1502, tax: 3905, total: 36447, disc: []int64{6760, 0}, svcs: []int64{1352, 150}, taxs: []int64{3407, 378}}},
+		// The customer drops the water: 338.00 is under 350.00, nothing off. Service 16.90,
+		// tax (338.00 + 10.00 + 16.90) × 12% = 43.788 → 43.79 (the chicken's own 354.90 × 12% = 42.588 → 42.59): 408.69.
+		{"S65 顾客退水后不到门槛", Input{Lines: []Line{{Key: "chicken", Amount: 33800}}, Fees: pickup},
+			want{svc: 1690, tax: 4379, total: 40869, disc: []int64{0}, svcs: []int64{1690}, taxs: []int64{4259}}},
+		// The store is out of water instead: the 20% stays. 270.40, service 13.52,
+		// tax (270.40 + 10.00 + 13.52) × 12% = 35.2704 → 35.27 (the chicken's own 34.07): 329.19.
+		{"S65 店铺原因退水，活动保留", Input{Lines: []Line{{Key: "chicken", Amount: 33800}}, Fees: pickup, Adjustments: []Adjustment{
+			{Kind: "dish_percent", Stage: StageItem, PercentBP: 2000, Lines: []string{"chicken"}}}},
+			want{goods: 6760, svc: 1352, tax: 3527, total: 32919, disc: []int64{6760}, svcs: []int64{1352}, taxs: []int64{3407}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

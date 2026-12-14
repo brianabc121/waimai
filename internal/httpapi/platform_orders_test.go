@@ -70,7 +70,8 @@ func TestPlatformOrderOverHTTP(t *testing.T) {
 	if got["platform"].(map[string]any)["commission"].(float64) != 3000 {
 		t.Fatalf("typed commission: %v", got["platform"])
 	}
-	got = desk.want(200, "", "POST", ou+"/platform-deductions", map[string]any{"amount": 500, "reason": "漏菜"})
+	got = desk.want(200, "", "POST", ou+"/platform-deductions", map[string]any{"amount": 500, "reason": "漏菜"},
+		"Idempotency-Key", uniq("k"))
 	if got["platform"].(map[string]any)["deducted"].(float64) != 500 || got["refunded"].(float64) != 500 {
 		t.Fatalf("deduction: %v", got["platform"])
 	}

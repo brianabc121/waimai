@@ -25,6 +25,7 @@ package pricing
 
 import (
 	"errors"
+	"math"
 	"math/bits"
 	"slices"
 	"sort"
@@ -138,15 +139,50 @@ var (
 	ErrSetTooBig   = errors.New("the amount to pay cannot be more than the bill")
 )
 
-// MulDivRound returns a*b/d rounded half up (a, b ≥ 0, d > 0).
+// MulDivRound returns a*b/d rounded half up (a, b ≥ 0, d > 0). The product
+// is taken in 128 bits, so two large amounts of a currency with big numbers
+// (dong, rupiah) do not overflow on the way (review 5b80f72 B01-6); a result
+// too big for an int64 is the largest one.
 func MulDivRound(a, b, d int64) int64 {
-	return (a*b + d/2) / d
+	if a < 0 || b < 0 || d <= 0 {
+		return (a*b + d/2) / d
+	}
+	q, r, ok := mulDivWide(a, b, d)
+	if !ok {
+		return math.MaxInt64
+	}
+	if r >= d-d/2 && q < math.MaxInt64 {
+		q++
+	}
+	return q
 }
 
 // MulDivFloor returns a*b/d rounded down (a, b ≥ 0, d > 0): the cash part of
-// a refund is never rounded up (docs/REFUND_BALANCE_DESIGN.md §6.2).
+// a refund is never rounded up (docs/REFUND_BALANCE_DESIGN.md §6.2). It does
+// not overflow on the way either.
 func MulDivFloor(a, b, d int64) int64 {
-	return a * b / d
+	if a < 0 || b < 0 || d <= 0 {
+		return a * b / d
+	}
+	q, _, ok := mulDivWide(a, b, d)
+	if !ok {
+		return math.MaxInt64
+	}
+	return q
+}
+
+// mulDivWide is a*b/d and its remainder with the product in 128 bits
+// (a, b ≥ 0, d > 0); ok is false when the quotient does not fit an int64.
+func mulDivWide(a, b, d int64) (q, r int64, ok bool) {
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	if hi >= uint64(d) {
+		return 0, 0, false
+	}
+	uq, ur := bits.Div64(hi, lo, uint64(d))
+	if uq > math.MaxInt64 {
+		return 0, 0, false
+	}
+	return int64(uq), int64(ur), true
 }
 
 // Price works an order out. Adjustments of one stage are taken in the order

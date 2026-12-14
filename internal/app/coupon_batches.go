@@ -163,15 +163,24 @@ func (in *CouponBatchInput) validate(platform bool) error {
 		in.PerCustomer = &one
 	}
 	r := RepurchaseInput{Kind: in.Kind, Value: in.Value, Threshold: in.Threshold, ValidDays: 1}
-	return r.validate()
+	if err := r.validate(); err != nil {
+		return err
+	}
+	// what the kind's rules made of the minimum is what is saved: a coupon
+	// with no minimum spend has none (review 5b80f72 B01-5)
+	in.Threshold = r.Threshold
+	return nil
 }
 
+// batchStatsSQL counts a batch's coupons. A coupon joins only the discount
+// line of the order it is used on now: an order that was cancelled keeps its
+// line while the coupon went back and was used again (review 5b80f72 B01-4).
 const batchStatsSQL = `SELECT b.id, count(c.id),
 		count(c.id) FILTER (WHERE c.status='used'),
 		count(c.id) FILTER (WHERE c.status='unused' AND c.expires_at > now()),
 		COALESCE(sum(d.amount) FILTER (WHERE c.status='used'), 0)
 	FROM coupon_batches b LEFT JOIN customer_coupons c ON c.batch_id = b.id
-	LEFT JOIN order_discounts d ON d.coupon_id = c.id AND c.status='used'
+	LEFT JOIN order_discounts d ON d.coupon_id = c.id AND d.order_id = c.order_id AND c.status='used'
 	WHERE b.id = ANY($1) GROUP BY b.id`
 
 func listBatches(ctx context.Context, q Querier, where string, args ...any) ([]BatchRow, error) {
