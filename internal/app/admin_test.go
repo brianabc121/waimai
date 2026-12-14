@@ -262,8 +262,8 @@ func TestAdminMenu(t *testing.T) {
 	noErr(t, a.AdminPatchItem(ctx, actor, s.branchID, s.water, app.ItemPatch{SoldOut: &sold}))
 	n, err := a.AdminBulkItems(ctx, actor, s.branchID, []int64{s.chicken, s.limited, 999999999}, "unpublish")
 	noErr(t, err)
-	if n != 2 {
-		t.Fatalf("bulk unpublish changed %d items, want 2", n)
+	if n.Changed != 2 || len(n.Skipped) != 1 || n.Skipped[0].Why != "gone" {
+		t.Fatalf("bulk unpublish: %+v, want 2 changed and the unknown one skipped", n)
 	}
 	_, err = a.AdminBulkItems(ctx, actor, s.branchID, []int64{s.chicken}, "explode")
 	wantCode(t, err, "VALIDATION")

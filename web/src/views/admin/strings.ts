@@ -108,7 +108,7 @@ extend({
   'ad.manage_cats': ['管理分类', 'Categories'], 'ad.pick_store': ['先选一家门店，才能新增商品、管理分类或批量操作。', 'Pick a store to add items, manage categories or change several at once.'],
   'ad.editing_as_admin': ['你正在以平台管理员身份修改 {name} 的商品目录，每次改动都会记入操作记录。', 'You are editing the catalog of {name} as a platform administrator. Every change is recorded.'],
   'ad.item': ['商品', 'Item'], 'ad.on_shelf': ['上架', 'On sale'], 'ad.updated': ['更新时间', 'Updated'], 'ad.n_groups': ['{n} 组规格', '{n} option groups'],
-  'ad.selected_n': ['已选 {n} 项', '{n} selected'], 'ad.bulk_publish': ['批量上架', 'Put on sale'], 'ad.bulk_unpublish': ['批量下架', 'Take off sale'],
+  'ad.selected_n': ['已选 {n} 项', '{n} selected'], 'ad.pick_all': ['选中全部 {n} 项', 'Select all {n}'], 'ad.bulk_publish': ['批量上架', 'Put on sale'], 'ad.bulk_unpublish': ['批量下架', 'Take off sale'],
   'ad.bulk_sold_out': ['批量售罄', 'Mark sold out'], 'ad.bulk_in_stock': ['批量恢复供应', 'Back in stock'],
   'ad.delete_item_confirm': ['删除「{name}」？历史订单不受影响。', 'Delete "{name}"? Past orders are not affected.'],
   'ad.items_foot': ['删除是归档，历史订单里的商品名和价格不受影响。', 'Deleting archives the item. Names and prices on past orders stay as they were.'],

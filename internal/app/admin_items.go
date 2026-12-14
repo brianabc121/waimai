@@ -86,7 +86,7 @@ func (a *App) AdminPatchItem(ctx context.Context, actor AdminActor, branchID, id
 	if err := a.liveBranch(ctx, branchID); err != nil {
 		return err
 	}
-	if err := a.PatchItem(ctx, branchID, id, p, Actor{Type: "system"}); err != nil {
+	if err := a.patchItem(ctx, branchID, id, p, Actor{Type: "system"}, actor.ID); err != nil {
 		return err
 	}
 	action := "item.update"
@@ -94,45 +94,6 @@ func (a *App) AdminPatchItem(ctx context.Context, actor AdminActor, branchID, id
 		action = "item.delete"
 	}
 	return adminAudit(ctx, a.DB, actor, action, "item", id, map[string]any{"branch_id": branchID, "patch": p})
-}
-
-// AdminBulkItems applies one quick change to several items of a branch and
-// returns how many changed. Action is publish, unpublish, sold_out, in_stock
-// or archive.
-func (a *App) AdminBulkItems(ctx context.Context, actor AdminActor, branchID int64, ids []int64, action string) (int, error) {
-	set, ok := map[string]string{
-		"publish":   "published = true",
-		"unpublish": "published = false",
-		"sold_out":  "sold_out = true",
-		"in_stock":  "sold_out = false",
-		"archive":   "archived = true",
-	}[action]
-	if !ok {
-		return 0, ErrValidation("unknown action")
-	}
-	if len(ids) == 0 || len(ids) > 500 {
-		return 0, ErrValidation("pick 1 to 500 items")
-	}
-	if err := a.liveBranch(ctx, branchID); err != nil {
-		return 0, err
-	}
-	n := 0
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		// the head office's goods are never deleted from a store and those the
-		// stores must sell stay on sale (docs/CHAIN_DESIGN.md §7.3)
-		tag, err := tx.Exec(ctx, `UPDATE menu_items SET `+set+`, updated_at = now()
-			WHERE branch_id=$1 AND id = ANY($2) AND NOT archived
-				AND ($3 <> 'archive' OR hq_item_id IS NULL) AND ($3 <> 'unpublish' OR NOT must_sell)`, branchID, ids, action)
-		if err != nil {
-			return err
-		}
-		n = int(tag.RowsAffected())
-		if err := branchChanged(ctx, tx, branchID); err != nil {
-			return err
-		}
-		return adminAudit(ctx, tx, actor, "item.bulk_"+action, "branch", branchID, map[string]any{"ids": ids, "changed": n})
-	})
-	return n, err
 }
 
 // AdminItemRow is one line of the cross-merchant item search.
@@ -164,12 +125,16 @@ type ItemFilter struct {
 	BranchID   int64
 	Status     string // "", on_sale, off, sold_out
 	Page
+	// IDs asks for every matching item's id instead of a page, up to
+	// BulkMax, for 选中全部 (docs/BULK_OFFSALE_DESIGN.md §5); one store only.
+	IDs bool
 }
 
 type ItemList struct {
 	Items  []AdminItemRow `json:"items"`
 	Total  int            `json:"total"`
 	Counts map[string]int `json:"counts"`
+	IDs    []int64        `json:"ids,omitempty"`
 }
 
 // SearchItems finds items across merchants. Sold out includes items by the
@@ -198,6 +163,27 @@ func (a *App) SearchItems(ctx context.Context, f ItemFilter) (*ItemList, error) 
 	out.Total = out.Counts[f.Status]
 	if f.Status == "" {
 		out.Total = all
+	}
+	if f.IDs {
+		if f.BranchID == 0 {
+			return nil, ErrValidation("pick a store first")
+		}
+		rows, err := a.DB.Query(ctx, `SELECT i.id`+from+`
+			AND CASE $4 WHEN 'on_sale' THEN i.published WHEN 'off' THEN NOT i.published WHEN 'sold_out' THEN `+soldOut+` ELSE true END
+			ORDER BY c.sort, c.id, i.sort, i.id LIMIT $5`, pat, f.MerchantID, f.BranchID, f.Status, BulkMax)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out.IDs = []int64{}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return nil, err
+			}
+			out.IDs = append(out.IDs, id)
+		}
+		return out, rows.Err()
 	}
 	limit, offset := f.limitOffset()
 	rows, err := a.DB.Query(ctx, `SELECT i.id, b.id, b.name, m.id, m.name, b.currency, c.id, c.name, coalesce(s.name, ''),

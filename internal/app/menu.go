@@ -342,6 +342,16 @@ type ItemPatch struct {
 }
 
 func (a *App) PatchItem(ctx context.Context, branchID, id int64, p ItemPatch, actor Actor) error {
+	var by int64
+	if actor.Type == "staff" {
+		by = actor.ID
+	}
+	return a.patchItem(ctx, branchID, id, p, actor, by)
+}
+
+// patchItem is PatchItem with who deletes (by, kept for 已删除). A good
+// brought back is off sale until it is checked (docs/BULK_OFFSALE_DESIGN.md §4.4).
+func (a *App) patchItem(ctx context.Context, branchID, id int64, p ItemPatch, actor Actor, by int64) error {
 	if p.LimitSet && p.Limit != nil && (*p.Limit < 0 || *p.Limit > 1_000_000) {
 		return ErrValidation("the limit is a number of pieces from 0")
 	}
@@ -377,15 +387,23 @@ func (a *App) PatchItem(ctx context.Context, branchID, id int64, p ItemPatch, ac
 		}
 		tag, err := tx.Exec(ctx, `UPDATE menu_items SET
 			sold_out  = coalesce($3::bool, sold_out),
-			published = coalesce($4::bool, published),
+			published = CASE WHEN archived AND $5::bool IS FALSE THEN false ELSE coalesce($4::bool, published) END,
+			archived_at = CASE WHEN $5::bool IS NULL OR $5::bool = archived THEN archived_at WHEN $5 THEN now() END,
+			archived_by = CASE WHEN $5::bool IS NULL OR $5::bool = archived THEN archived_by WHEN $5 THEN NULLIF($6::bigint, 0) END,
 			archived  = coalesce($5::bool, archived),
 			updated_at = now()
-			WHERE id=$1 AND branch_id=$2`, id, branchID, p.SoldOut, p.Published, p.Archived)
+			WHERE id=$1 AND branch_id=$2`, id, branchID, p.SoldOut, p.Published, p.Archived, by)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
+		}
+		if p.Archived != nil && !*p.Archived {
+			if _, err := tx.Exec(ctx, `UPDATE menu_categories c SET archived = false FROM menu_items i
+				WHERE i.id=$1 AND c.id = i.category_id AND c.archived`, id); err != nil {
+				return err
+			}
 		}
 		if p.LimitSet {
 			if err := setItemLimit(ctx, tx, branchID, id, p.Limit, actor); err != nil {
