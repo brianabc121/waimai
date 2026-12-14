@@ -28,13 +28,15 @@ import MakePanel from './MakePanel.vue'
 import TransferPanel from './TransferPanel.vue'
 import TemplatesPanel from './TemplatesPanel.vue'
 import TplOffer from './TplOffer.vue'
+import StockOffSale from './StockOffSale.vue'
+import { GOODS_OFF_MAX } from '../../stockGoodsOff'
 import type { TransferPrefill } from '../../stockTransfer'
 import { daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import '../../officeStrings'
 import '../../stockForce'
 import '../../stockTools'
 
-const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'make' | 'transfer' | 'templates' | 'moves' | 'report' | 'settings' }>()
+const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'make' | 'transfer' | 'templates' | 'moves' | 'report' | 'settings' | 'offsale' }>()
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
@@ -114,6 +116,23 @@ async function saved() { editing.value = null; creating.value = false; notice.va
 const idle = (x: StockItem) => !x.used && (!!x.for_item || x.class === 'product')
 const selling = ref<StockItem | null>(null)
 async function sold() { selling.value = null; notice.value = t('kc.sl.done'); await load() }
+// 下架用到它们的商品 (27.21): tick stock items (kept across filters and
+// searches), then a page lists the goods using them to take off sale
+const canOff = computed(() => can('menu.edit'))
+const picked = ref<Set<number>>(new Set())
+const allPicked = computed(() => items.value.length > 0 && items.value.every(x => picked.value.has(x.id)))
+function pick(id: number) { const s = new Set(picked.value); s.has(id) ? s.delete(id) : s.add(id); picked.value = s }
+function pickAll() {
+  const s = new Set(picked.value)
+  if (allPicked.value) items.value.forEach(x => s.delete(x.id)); else items.value.forEach(x => s.add(x.id))
+  picked.value = s
+}
+function goodsOff() {
+  if (picked.value.size > GOODS_OFF_MAX) { error.value = t('kc.gx.max', { n: GOODS_OFF_MAX }); return }
+  error.value = ''
+  void router.push({ path: '/merchant/stock/offsale', query: { ids: [...picked.value].join(',') } })
+}
+const offIds = computed(() => String(route.query.ids ?? '').split(',').map(Number).filter(n => n > 0))
 
 async function enable(on: boolean) {
   if (!ov.value) return
@@ -294,7 +313,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
   <div class="ox warm">
     <div class="page ox-page stockpage" data-testid="stock-page" :data-tab="tab">
       <div class="ox-head">
-        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : tab === 'transfer' ? t('kc.tf.sub') : tab === 'templates' ? t('kc.tp.sub') : t('kc.sub') }}</p></div>
+        <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'offsale' ? t('kc.gx.sub') : tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : tab === 'transfer' ? t('kc.tf.sub') : tab === 'templates' ? t('kc.tp.sub') : t('kc.sub') }}</p></div>
         <div class="ox-acts">
           <button v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true; asked.tpl = null">＋ {{ t('kc.rc.new') }}</button>
           <button v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
@@ -312,7 +331,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <div v-if="notice" class="banner ok" data-testid="stock-notice">{{ notice }}</div>
       <TplOffer />
 
-      <div v-if="ov && !ov.settings.enabled && tab !== 'settings'" class="ox-panel offbox" data-testid="stock-off">
+      <div v-if="ov && !ov.settings.enabled && tab !== 'settings' && tab !== 'offsale'" class="ox-panel offbox" data-testid="stock-off">
         <b>{{ t('kc.off.title') }}</b><p class="small muted">{{ t('kc.off.body') }}</p>
         <button v-if="manage" class="btn primary small" data-testid="stock-enable" @click="enable(true)">{{ t('kc.off.go') }}</button>
         <span v-else class="small muted">{{ t('kc.off.ask') }}</span>
@@ -367,14 +386,23 @@ async function drop(kind: 'categories' | 'places', id: number) {
             <option v-for="c in ov.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select>
           <label class="ox-search"><input v-model="q" type="search" :placeholder="t('kc.search')" data-testid="stock-search" /></label>
         </div>
+        <div v-if="picked.size" class="ox-panel pickbar row" data-testid="stock-picked">
+          <b>{{ t('kc.gx.pick_n', { n: picked.size }) }}</b>
+          <button class="btn small primary" data-testid="stock-goods-off" @click="goodsOff">{{ t('kc.gx.go') }}</button>
+          <span class="grow"></span>
+          <button class="btn small link" data-testid="stock-pick-clear" @click="picked = new Set()">{{ t('cancel') }}</button>
+        </div>
         <div class="ox-scroll">
           <table class="data" data-testid="stock-items">
-            <thead><tr><th>{{ t('kc.col.name') }}</th><th>{{ t('kc.col.class') }}</th><th class="right">{{ t('kc.col.book') }}</th>
+            <thead><tr><th v-if="canOff" class="pickcol"><input type="checkbox" :checked="allPicked" :aria-label="t('kc.gx.pick_all')"
+              :title="t('kc.gx.pick_all')" data-testid="stock-pick-all" @change="pickAll" /></th><th>{{ t('kc.col.name') }}</th><th>{{ t('kc.col.class') }}</th><th class="right">{{ t('kc.col.book') }}</th>
               <th>{{ t('kc.lv.last') }}</th>
               <th v-if="ov.can_cost" class="right">{{ t('kc.col.avg') }}</th><th v-if="ov.can_cost" class="right">{{ t('kc.col.amount') }}</th>
               <th>{{ t('kc.col.stop') }}</th><th></th></tr></thead>
             <tbody>
               <tr v-for="x in items" :key="x.id" :data-stock="x.name" :data-status="x.counting ? 'counting' : x.level?.status">
+                <td v-if="canOff" class="pickcol"><input type="checkbox" :checked="picked.has(x.id)" :aria-label="x.name" data-act="pick"
+                  @change="pick(x.id)" /></td>
                 <td><span v-if="x.code" class="ox-code" data-testid="stock-code">{{ x.code }}</span> <b>{{ x.name }}</b>
                   <div class="small muted"><span v-if="catName(x.category_id)">{{ catName(x.category_id) }} · </span>
                     <span v-if="idle(x)" class="idle" data-testid="stock-idle">{{ t(x.for_item ? 'kc.sl.off' : 'kc.sl.idle') }}<button v-if="manage && !x.for_item"
@@ -394,11 +422,14 @@ async function drop(kind: 'categories' | 'places', id: number) {
                   <button class="btn small link" data-act="moves" @click="movesOf(x)">{{ t('kc.n.moves') }}</button>
                   <button v-if="manage" class="btn small" data-act="edit" @click="edit(x)">{{ t('edit') }}</button></td>
               </tr>
-              <tr v-if="!items.length"><td colspan="8" class="ox-empty">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</td></tr>
+              <tr v-if="!items.length"><td :colspan="canOff ? 9 : 8" class="ox-empty">{{ ov.items.length ? t('kc.none_match') : t('kc.empty') }}</td></tr>
             </tbody>
           </table>
         </div>
       </template>
+
+      <!-- 下架用到它们的商品 (27.21) -->
+      <StockOffSale v-else-if="tab === 'offsale'" :key="offIds.join(',')" :base="base" :ids="offIds" @back="go('home')" />
 
       <!-- goods in -->
       <ReceiptsPanel v-else-if="tab === 'receive' && ov" ref="rpanel" :base="base" :cur="cur" :overview="ov" :manage="manage"
@@ -598,6 +629,8 @@ td.stale { color: #9a5b00; font-weight: 600; }
 .xrow input { width: 90px; }
 .tag.forced { margin-left: 4px; font-size: 12px; padding: 0 6px; border-radius: 4px; background: #fdecea; color: #b3261e; }
 .stockpage .ox-stats { margin-bottom: 14px; }
+.pickbar { margin-bottom: 10px; gap: 10px; align-items: center; background: #fff7e6; }
+.pickcol { width: 32px; }
 .offbox { margin-bottom: 14px; display: grid; gap: 6px; justify-items: start; }
 .offbox p { margin: 0; }
 .soldout, .expiring { margin-bottom: 14px; }

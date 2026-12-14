@@ -25,7 +25,8 @@ const saleLogMax = 5000
 // (a users.id, 0 none) and from where: item (the goods page, one good), form
 // (the good's form), bulk (the goods page, picked), platform (the platform's
 // back office), hq_publish (a hand-down), hq_store_off / hq_store_on (在门店
-// 下架 / 上架), new_store (a store opened), import (Excel), image_import.
+// 下架 / 上架), new_store (a store opened), import (Excel), image_import,
+// stock (库存总览“下架用到它们的商品”), station (按工作台上下架).
 func saleMark(ctx context.Context, tx pgx.Tx, by int64, via string) error {
 	who := ""
 	if by > 0 {

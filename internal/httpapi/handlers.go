@@ -805,6 +805,35 @@ func (s *Server) saleLog(c *gin.Context) {
 	reply(c, out, err)
 }
 
+// stationGoods is 按工作台上下架: the stations, who works them and who is in,
+// and the goods of ?ids= (stations).
+func (s *Server) stationGoods(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	out, err := s.App.StationGoods(c, bid, idList(c.Query("ids")))
+	reply(c, out, err)
+}
+
+// stationSale puts the goods ticked on or off sale for the stations named.
+func (s *Server) stationSale(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	var in struct {
+		ItemIDs    []int64 `json:"item_ids"`
+		StationIDs []int64 `json:"station_ids"`
+		Action     string  `json:"action"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.StationSale(c, bid, in.ItemIDs, in.StationIDs, in.Action, staffActor(c))
+	reply(c, out, err)
+}
+
 func (s *Server) deletedItems(c *gin.Context) {
 	bid, ok := branchScope(c, pMenuEdit)
 	if !ok {

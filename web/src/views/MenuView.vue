@@ -21,6 +21,8 @@ import OptionTemplates from './OptionTemplates.vue'
 import '../optionTemplates'
 import { BULK_MAX, bulkResultText, bulkWhyText, type BulkAction, type BulkResult } from '../menuPage'
 import MenuSaleLog from './MenuSaleLog.vue'
+import MenuStationSale from './MenuStationSale.vue'
+import '../stationSale'
 import MxIcon from './MxIcon.vue'
 import SendTo from './chat/SendTo.vue'
 import type { CardRef } from '../cards'
@@ -45,10 +47,10 @@ const sendRefs = ref<CardRef[] | null>(null)
 const cats = ref<Category[]>([])
 const loaded = ref(false)
 const route = useRoute(), router = useRouter()
-type Tab = 'items' | 'templates' | 'import' | 'log'
+type Tab = 'items' | 'templates' | 'import' | 'log' | 'stations'
 // the old links to the flavour and topping tabs open the templates tab
 const tab = computed<Tab>(() => ['templates', 'notes', 'toppings'].includes(String(route.query.tab)) ? 'templates'
-  : route.query.tab === 'import' || route.query.tab === 'log' ? route.query.tab : 'items')
+  : route.query.tab === 'import' || route.query.tab === 'log' || route.query.tab === 'stations' ? route.query.tab : 'items')
 const setTab = (x: Tab) => router.replace({ query: { ...route.query, tab: x === 'items' ? undefined : x } })
 const tplName = (id: number) => tpls.value.find(x => x.id === id)?.name ?? ''
 const tpls = ref<{ id: number; name: string }[]>([])
@@ -372,6 +374,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
         <button :class="{ on: tab === 'templates' }" data-testid="tab-templates" @click="setTab('templates')">{{ t('ot.tab') }}</button>
         <button v-if="manager" :class="{ on: tab === 'import' }" data-testid="tab-import" @click="setTab('import')">{{ t('bi.tab') }}</button>
         <button v-if="manager" :class="{ on: tab === 'log' }" data-testid="tab-log" @click="setTab('log')">{{ t('mx.tab_log') }}</button>
+        <button v-if="manager && (stations.length || tab === 'stations')" :class="{ on: tab === 'stations' }" data-testid="tab-stations" @click="setTab('stations')">{{ t('mx.tab_stations') }}</button>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
       <div v-if="hqm && tab === 'items'" class="banner info mx-hq" data-testid="menu-hq">
@@ -395,6 +398,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
       <OptionTemplates v-if="tab === 'templates'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadTpls()" />
       <BulkImport v-else-if="tab === 'import' && manager" :base="base" :cur="cur" :cats="cats.map(c => c.name)" :can-edit="manager" @changed="load" />
       <MenuSaleLog v-else-if="tab === 'log' && manager" :base="base" @changed="load" @deleted="setTab('items'); status = 'deleted'" />
+      <MenuStationSale v-else-if="tab === 'stations' && manager" :base="base" @changed="load" />
 
       <div v-else class="mx-body" data-testid="menu-items">
         <!-- the category rail -->

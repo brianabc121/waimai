@@ -36,6 +36,9 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	// sold as it is: a good hung on a stock item by the piece (§27.19)
 	auth.GET(b+"/stock/sell-goods", s.withBranch(pInvManage, s.sellGoods))
 	auth.POST(b+"/stock/items/:id/sell", s.withBranch(pInvManage, s.sellStockItem))
+	// 下架用到它们的商品 (docs/INVENTORY_DESIGN.md 27.21): look with stock, 下架 with the menu editor's
+	auth.GET(b+"/stock/goods-using", s.withBranch(pInvDaily, s.goodsUsing))
+	auth.POST(b+"/stock/goods-off", s.withBranch(pMenuEdit, s.goodsOff))
 	auth.POST(b+"/stock/categories", s.withBranch(pInvManage, s.saveStockCategory))
 	auth.PUT(b+"/stock/categories/:id", s.withBranch(pInvManage, s.saveStockCategory))
 	auth.DELETE(b+"/stock/categories/:id", s.withBranch(pInvManage, s.saveStockCategory))
@@ -692,6 +695,25 @@ func (s *Server) sellStockItem(c *gin.Context, bid int64) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SellStockItem(c, bid, id, in.ItemID, staffActor(c)))
+}
+
+// goodsUsing lists the goods that take any of ?ids= (stock items) as sold now.
+func (s *Server) goodsUsing(c *gin.Context, bid int64) {
+	v, err := s.App.GoodsUsing(c, bid, idList(c.Query("ids")))
+	reply(c, v, err)
+}
+
+// goodsOff takes the goods ticked off sale, for the stock items named.
+func (s *Server) goodsOff(c *gin.Context, bid int64) {
+	var in struct {
+		ItemIDs  []int64 `json:"item_ids"`
+		StockIDs []int64 `json:"stock_item_ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.GoodsOff(c, bid, in.ItemIDs, in.StockIDs, staffActor(c))
+	reply(c, v, err)
 }
 
 func (s *Server) saveStockCategory(c *gin.Context, bid int64) {

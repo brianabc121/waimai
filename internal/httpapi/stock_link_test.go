@@ -52,3 +52,44 @@ func TestStockSellOverHTTP(t *testing.T) {
 		t.Fatalf("tea now: %v", g)
 	}
 }
+
+// 下架用到它们的商品 over HTTP (docs/INVENTORY_DESIGN.md 27.21): who sees
+// stock sees the goods using a stock item; only who edits the menu takes
+// them off sale.
+func TestStockGoodsOffOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner := login(t, f.owner)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	tab := owner.want(200, "", "PUT", fmt.Sprintf("%s/items/%d/stock", base, f.itemID), map[string]any{"mode": "count", "qty": 4})
+	sid := fmt.Sprint(tab["stock_item_id"])
+
+	// the order taker has no stock permission by default; with 日常 they look but cannot 下架
+	desk := login(t, f.cashier)
+	desk.want(403, "FORBIDDEN", "GET", base+"/stock/goods-using?ids="+sid, nil)
+	tb := owner.want(200, "", "GET", base+"/role-perms", nil)
+	cashier := []string{"inventory.daily"}
+	for _, p := range tb["cashier"].([]any) {
+		if p != "menu.edit" {
+			cashier = append(cashier, p.(string))
+		}
+	}
+	owner.want(200, "", "PUT", base+"/role-perms", map[string]any{"cashier": cashier, "manager": tb["manager"]})
+	desk = login(t, f.cashier)
+	out := desk.want(200, "", "GET", base+"/stock/goods-using?ids="+sid+",x", nil)
+	goods := out["goods"].([]any)
+	if len(goods) != 1 || fmt.Sprint(goods[0].(map[string]any)["id"]) != fmt.Sprint(f.itemID) ||
+		goods[0].(map[string]any)["uses"].([]any)[0].(map[string]any)["how"] != "count" || len(out["items"].([]any)) != 1 {
+		t.Fatalf("the goods using it: %v", out)
+	}
+	off := map[string]any{"item_ids": []int64{f.itemID}, "stock_item_ids": []any{tab["stock_item_id"]}}
+	desk.want(403, "FORBIDDEN", "POST", base+"/stock/goods-off", off)
+	owner.want(422, "VALIDATION", "GET", base+"/stock/goods-using?ids=", nil)
+	res := owner.want(200, "", "POST", base+"/stock/goods-off", off)
+	if res["changed"] != 1.0 || res["action"] != "unpublish" {
+		t.Fatalf("taken off sale: %v", res)
+	}
+	if g := owner.want(200, "", "GET", base+"/stock/goods-using?ids="+sid, nil)["goods"].([]any)[0].(map[string]any); g["published"] != false {
+		t.Fatalf("now off sale: %v", g)
+	}
+}
