@@ -8,7 +8,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { newKey, post } from '../../api'
 import { t } from '../../i18n'
-import { qtyNum, qtyText, stockError, toMilli, type StockItem } from '../../stock'
+import { qtyNum, qtyText, stockError, toMilli, type StockItem, unitLabel } from '../../stock'
 import { yieldText, type MakeDoc, type MakeSemi } from '../../stockMake'
 
 const props = defineProps<{ base: string; semis: MakeSemi[]; items: StockItem[]; pick?: number; work?: boolean }>()
@@ -69,7 +69,7 @@ async function save() {
             <label class="field"><span>{{ t('kc.mk.batches') }}</span>
               <input v-model="f.batches" type="number" min="0.1" max="100" step="any" required data-testid="make-batches" />
               <small class="muted">{{ t('kc.mk.batch_is', { qty: qtyText(semi.batch_qty, semi.unit) }) }}</small></label>
-            <label class="field"><span>{{ t('kc.mk.out') }} ({{ semi.unit }})</span>
+            <label class="field"><span>{{ t('kc.mk.out') }} ({{ unitLabel(semi.unit) }})</span>
               <input v-model="f.out" type="number" min="0" step="any" :placeholder="qtyNum(plan)" data-testid="make-out" />
               <small class="muted">{{ t('kc.mk.out_hint', { qty: qtyText(plan, semi.unit) }) }}</small></label>
           </div>
@@ -82,7 +82,7 @@ async function save() {
               <button v-else type="button" class="btn small link" data-act="reset-used" @click="own = false">{{ t('kc.mk.reset_used') }}</button></div>
             <template v-if="!own">
               <div v-for="l in recipe" :key="l.stock_item_id" class="row between used" data-testid="make-used">
-                <span>{{ nameOf(l.stock_item_id)?.name }}</span><span>{{ l.qty }} {{ nameOf(l.stock_item_id)?.unit }}</span></div>
+                <span>{{ nameOf(l.stock_item_id)?.name }}</span><span>{{ l.qty }} {{ unitLabel(nameOf(l.stock_item_id)?.unit) }}</span></div>
             </template>
             <template v-else>
               <div v-for="(l, i) in lines" :key="i" class="uline" data-testid="make-line">
@@ -90,7 +90,7 @@ async function save() {
                   <option :value="0" disabled>—</option>
                   <option v-for="x in usable" :key="x.id" :value="x.id">{{ x.name }}</option></select>
                 <input v-model="l.qty" type="number" min="0" step="any" />
-                <span class="muted small">{{ nameOf(l.stock_item_id)?.unit }}</span>
+                <span class="muted small">{{ unitLabel(nameOf(l.stock_item_id)?.unit) }}</span>
                 <button type="button" class="btn small link" :aria-label="t('kc.mk.reset_used')" @click="lines.splice(i, 1)">×</button>
               </div>
               <button type="button" class="btn small add" data-act="add-used" @click="lines.push({ stock_item_id: 0, qty: '' })">{{ t('kc.mk.add_used') }}</button>

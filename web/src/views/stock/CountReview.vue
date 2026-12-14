@@ -9,7 +9,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { get, post } from '../../api'
 import { locale, money, t, whenText } from '../../i18n'
-import { pctText, qtyText, signedQty, stockError, type CountPerson, type StockCount, type StockCountLine } from '../../stock'
+import { pctText, qtyText, signedQty, stockError, type CountPerson, type StockCount, type StockCountLine, typedText } from '../../stock'
 import '../../stockCountLive'
 
 const props = defineProps<{ base: string; id: number; cur: string; people: CountPerson[] }>()
@@ -37,7 +37,7 @@ const hm = (s?: string) => s ? new Date(s).toLocaleTimeString([], { hour: '2-dig
 const pending = computed(() => (c.value?.lines ?? []).filter(l => l.pending))
 const waitingAny = computed(() => (c.value?.lines ?? []).some(l => l.waiting))
 const day = (s?: string) => s ? new Date(s).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
-const partsText = (l: StockCountLine) => (l.parts ?? []).map(p => p.place + ' ' + (p.qty == null ? '—' : p.typed || qtyText(p.qty, l.unit))).join(' + ')
+const partsText = (l: StockCountLine) => (l.parts ?? []).map(p => p.place + ' ' + (p.qty == null ? '—' : typedText(p.typed) || qtyText(p.qty, l.unit))).join(' + ')
 const over = computed(() => (c.value?.lines ?? []).filter(l => l.over).length)
 // the count as Excel, as this page shows it
 const exportHref = computed(() => `/api/v1${url.value}?format=xlsx&lang=${locale.value}`)
@@ -94,7 +94,7 @@ async function recount() {
                   <div v-if="l.making" class="small muted">{{ t('kc.lv.v.making', { q: qtyText(l.making, l.unit) }) }}</div></td>
                 <td class="right" :class="{ red: !!l.waiting }" :data-label="t('kc.lv.v.waiting')" data-testid="line-waiting">{{ l.waiting ? '− ' + qtyText(l.waiting, l.unit) : '—' }}</td>
                 <td class="right" :data-label="t('kc.ct.v.qty')" data-testid="line-qty">
-                  <template v-if="l.qty != null"><b>{{ l.typed || qtyText(l.qty, l.unit) }}</b>
+                  <template v-if="l.qty != null"><b>{{ typedText(l.typed) || qtyText(l.qty, l.unit) }}</b>
                     <div v-if="l.first_qty != null" class="small muted">{{ t('kc.ct.v.first', { q: qtyText(l.first_qty, l.unit) }) }}</div></template>
                   <span v-else class="small muted">{{ t('kc.ct.v.not_counted') }}</span></td>
                 <td class="right" :class="{ red: (l.diff ?? 0) < 0, green: (l.diff ?? 0) > 0 }" :data-label="t('kc.ct.v.diff')" data-testid="line-diff">

@@ -9,7 +9,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { t } from '../../i18n'
 import { calcQty } from '../../gridCalc'
-import { haveOf, MILLI, qtyNum, type StockCategory, type StockItem } from '../../stock'
+import { haveOf, MILLI, qtyNum, type StockCategory, type StockItem, unitLabel } from '../../stock'
 import '../../stockGridMore'
 
 import type { Picked } from '../../stockGridTools'
@@ -31,7 +31,9 @@ const q = ref('')
 // what is written, by stock item: the quantity typed and the unit (0 the base unit)
 const qty = reactive<Record<number, string>>({})
 const unit = reactive<Record<number, number>>({})
-const usable = computed(() => props.items.filter(x => !x.for_item && !(x.class === 'semi' && x.semi_mode === 'expand')))
+// what the form lets be written, as typing finds it: the stock items of goods
+// sold by the piece too (a transfer leaves those out itself)
+const usable = computed(() => props.items.filter(x => !(x.class === 'semi' && x.semi_mode === 'expand')))
 const shown = computed(() => {
   const w = q.value.trim().toLowerCase()
   return usable.value.filter(x => {
@@ -63,7 +65,7 @@ function fill() {
 function put() {
   emit('add', picked.value.map(x => ({ stock_item_id: x.id, unit_id: unit[x.id] || null, qty: String(calcQty(qty[x.id]) ?? '') })))
 }
-const base = (x: StockItem, v?: number | null) => v == null ? '' : `${qtyNum(v)} ${x.unit}`
+const base = (x: StockItem, v?: number | null) => v == null ? '' : `${qtyNum(v)} ${unitLabel(x.unit)}`
 function key(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (picked.value.length) put() }
   else if (e.key === 'Escape') { e.preventDefault(); emit('close') }
@@ -88,8 +90,8 @@ function key(e: KeyboardEvent) {
               <tr v-for="x in shown" :key="x.id" data-testid="pick-row" :data-item="x.name" :class="{ on: (calcQty(qty[x.id] ?? '') ?? 0) > 0 }">
                 <td><span v-if="x.code" class="ox-code">{{ x.code }}</span> {{ x.name }}</td>
                 <td><select v-model.number="unit[x.id]" data-testid="pick-unit">
-                  <option :value="0">{{ x.unit }}</option>
-                  <option v-for="u in x.units" :key="u.id" :value="u.id">{{ u.name }}</option></select></td>
+                  <option :value="0">{{ unitLabel(x.unit) }}</option>
+                  <option v-for="u in x.units" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select></td>
                 <td class="right small">{{ base(x, haveOf(x.level)) }}</td>
                 <td class="right small">{{ base(x, x.level?.par_qty) }}</td>
                 <td class="right small">{{ x.level?.on_way ? base(x, x.level.on_way) : '' }}</td>

@@ -9,7 +9,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { blob, get, newKey, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
-import { qtyNum, qtyText, reasonName, stockError, toMilli, type StockOverview, type WasteReason } from '../../stock'
+import { qtyNum, qtyText, reasonName, stockError, toMilli, type StockOverview, type WasteReason, unitLabel } from '../../stock'
 import type { Supplier } from '../../stockBuy'
 import type { ReturnAsk, ReturnAskList } from '../../stockReturnAsk'
 import '../../stockReturnAsk'
@@ -129,7 +129,7 @@ const stPill = (s: string) => s === 'returned' ? 'ok' : s === 'rejected' ? 'bad'
         <div class="sheet-body stack">
           <div v-if="wasting.error" class="banner bad small" data-testid="return-ask-error">{{ wasting.error }}</div>
           <b>{{ wasting.ask.name }}</b>
-          <label class="field"><span>{{ t('kc.ra.qty') }} ({{ wasting.ask.unit_name || wasting.ask.unit }})</span>
+          <label class="field"><span>{{ t('kc.ra.qty') }} ({{ unitLabel(wasting.ask.unit_name || wasting.ask.unit) }})</span>
             <input v-model="wasting.qty" type="number" min="0" step="any" data-testid="return-ask-qty" /></label>
           <small class="muted">{{ t('kc.ra.more', { qty: qtyOf(wasting.ask) }) }}</small>
           <label class="field"><span>{{ t('kc.ra.reason') }}</span>

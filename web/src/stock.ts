@@ -155,19 +155,40 @@ export function qtyNum(milli: number): string {
   const v = milli / MILLI
   return Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
 }
-export const qtyText = (milli: number, unit: string) => `${qtyNum(milli)} ${unit}`
+// the base units with a name in every language (stockUnits in
+// internal/app/stock_items.go): kept as these codes, shown as 克、毫升、个 in
+// Chinese; any other unit is the merchant's own word and shows as written
+export const UNIT_CODES = ['g', 'kg', 'ml', 'l', 'pc'] as const
+const codeOf = (u: string) => {
+  const c = u.trim().toLowerCase()
+  return (UNIT_CODES as readonly string[]).includes(c) ? c : ''
+}
+export function unitLabel(u: string | null | undefined): string {
+  const c = codeOf(u ?? '')
+  return c ? t('kc.u.' + c) : (u ?? '')
+}
+// what was typed for a base unit back into its code: 个 / PC / pc → pc
+export function unitCode(typed: string): string {
+  const v = typed.trim()
+  const c = codeOf(v)
+  if (c) return c
+  return UNIT_CODES.find(k => t('kc.u.' + k) === v) ?? v
+}
+// a count written as "8 盒 300 ml" with the base unit's code shown in the reader's language
+export const typedText = (s: string) => s.replace(/(\d)\s+([A-Za-z]+)(?=\s|$)/g, (m, d: string, u: string) => codeOf(u) ? `${d} ${unitLabel(u)}` : m)
+export const qtyText = (milli: number, unit: string) => `${qtyNum(milli)} ${unitLabel(unit)}`
 // what a typed number of base units is in thousandths
 export const toMilli = (v: number | string) => Math.round(Number(v || 0) * MILLI)
 
 // how much of the item a packing unit is: "1 盒 = 1000 ml"
-export const unitText = (u: StockUnit, base: string) => `1 ${u.name} = ${qtyText(u.factor, base)}`
+export const unitText = (u: StockUnit, base: string) => `1 ${unitLabel(u.name)} = ${qtyText(u.factor, base)}`
 
 // the book in the buying unit too: "12,300 ml（≈ 12.3 盒）"
 export function bookText(it: StockItem, qty: number): string {
   const u = it.units.find(x => x.buy_default) ?? it.units[0]
   const base = qtyText(qty, it.unit)
   if (!u || Math.abs(qty) < u.factor) return base
-  return `${base}（≈ ${(qty / u.factor).toFixed(1).replace(/\.0$/, '')} ${u.name}）`
+  return `${base}（≈ ${(qty / u.factor).toFixed(1).replace(/\.0$/, '')} ${unitLabel(u.name)}）`
 }
 
 // a unit price in thousandths of a cent, with as many decimals as it has (up to 4)
@@ -183,7 +204,9 @@ export function finePrice(p: number | null | undefined, cur: string): string {
 export function stockError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error).message
   const k = 'kc.err.' + e.code
-  const s = t(k, (e.details ?? {}) as Record<string, string | number>)
+  // quantities the server wrote ("10000 g") with the unit in the reader's language
+  const d = Object.fromEntries(Object.entries(e.details ?? {}).map(([n, v]) => [n, typeof v === 'string' ? typedText(v) : v]))
+  const s = t(k, d as Record<string, string | number>)
   if (s !== k) return s
   // the head office's (HQ_STOCK, HQ_TEMPLATE: hqMenu.ts)
   return has('ls.e.' + e.code) ? t('ls.e.' + e.code) : e.message
@@ -366,6 +389,12 @@ extend({
   'kc.held': ['待扣减 {n}（调拨在途）· 能用 {m}', 'To deduct {n} (transfers on the way) · free {m}'],
   'kc.used': ['{n} 个商品在用', 'Used by {n} items'],
   'kc.for_item': ['按件卖的商品', 'Item sold by the piece'],
+  // the base units' names (UNIT_CODES)
+  'kc.u.g': ['克', 'g'],
+  'kc.u.kg': ['千克', 'kg'],
+  'kc.u.ml': ['毫升', 'ml'],
+  'kc.u.l': ['升', 'L'],
+  'kc.u.pc': ['个', 'pc'],
   'kc.empty': ['还没有库存品', 'No stock items yet'],
   'kc.none_match': ['没有符合的库存品', 'Nothing matches'],
   'kc.status.ok': ['正常', 'OK'],

@@ -12,7 +12,7 @@
 // not the buttons, the right column or what to look at.
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, t } from '../../i18n'
-import { haveOf, MILLI, qtyNum, type StockItem } from '../../stock'
+import { haveOf, MILLI, qtyNum, type StockItem, unitLabel } from '../../stock'
 import type { ItemBuying } from '../../stockGridMore'
 import '../../stockGridMore'
 import '../../stockReceipts'
@@ -96,7 +96,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.rem
             <div v-if="buying?.on_way" class="kv small" data-testid="grid-row-way"><span class="muted">{{ t('kc.gm.r.way') }}</span>
               <span>{{ inUnit(buying.on_way) }}</span></div>
             <div v-if="buying?.prices.length" class="prices small" data-testid="grid-row-prices"><span class="muted">{{ t('kc.gm.r.prices') }}</span>
-              <span v-for="p in buying.prices" :key="p.doc_no" class="pr">{{ money(p.price, cur) }} / {{ p.unit_name }}
+              <span v-for="p in buying.prices" :key="p.doc_no" class="pr">{{ money(p.price, cur) }} / {{ unitLabel(p.unit_name) }}
                 <span class="muted">· {{ p.at.slice(5, 10) }}{{ p.supplier ? ' · ' + p.supplier : '' }}</span></span></div>
             <slot name="row-end" />
           </section>

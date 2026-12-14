@@ -17,7 +17,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post, put } from '../../api'
 import { locale, t } from '../../i18n'
-import { countUnits, joinCount, qtyText, signedQty, splitCount, stockError, type CountPlace, type StockCount, type StockCountLine } from '../../stock'
+import { countUnits, joinCount, qtyText, signedQty, splitCount, stockError, type CountPlace, type StockCount, type StockCountLine, unitLabel } from '../../stock'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import StockGrid from './StockGrid.vue'
 import StockPage, { type Watch } from './StockPage.vue'
@@ -321,7 +321,7 @@ async function scan() {
   const b = (boxes[l.key] ??= {})
   b[unit] = String(Number(b[unit] || 0) + 1)
   const uname = countUnits(l).find(x => x.id === unit)?.name ?? l.unit
-  note.value = t('kc.rc.scan_hit', { name: l.name + (l.part != null ? ' · ' + l.place : ''), unit: uname })
+  note.value = t('kc.rc.scan_hit', { name: l.name + (l.part != null ? ' · ' + l.place : ''), unit: unitLabel(uname) })
   await save(l)
   await focus(l.key)
 }
@@ -371,7 +371,7 @@ function setBox(l: Row, unit: number, v: Cell) {
 }
 const packCol = (k: number, label: string): GridCol => ({
   key: 'pack' + k, label, kind: 'num', calc: true, stop: true, width: '96px', right: true, test: 'grid-pack' + k,
-  ro: (l: Row) => !editable(l) || !packOf(l, k), ph: (l: Row) => packOf(l, k)?.name ?? '',
+  ro: (l: Row) => !editable(l) || !packOf(l, k), ph: (l: Row) => unitLabel(packOf(l, k)?.name ?? ''),
   get: (l: Row) => packOf(l, k) ? boxOf(l, packOf(l, k)!.id) : '',
   set: (l: Row, v: Cell) => { const u = packOf(l, k); if (u) setBox(l, u.id, v) },
   text: (l: Row) => packOf(l, k) && boxOf(l, packOf(l, k)!.id) ? boxOf(l, packOf(l, k)!.id) + ' ' + packOf(l, k)!.name : '',
@@ -390,9 +390,9 @@ const cols = computed<GridCol[]>(() => {
   ]
   if (twoPacks.value) list.push(packCol(1, t('kc.gd.col.packs2')))
   list.push({ key: 'loose', label: t('kc.gd.col.loose'), kind: 'num', calc: true, stop: true, width: '96px', right: true, test: 'grid-loose',
-    ro: (l: Row) => !editable(l), ph: (l: Row) => l.unit,
+    ro: (l: Row) => !editable(l), ph: (l: Row) => unitLabel(l.unit),
     get: (l: Row) => boxOf(l, 0), set: (l: Row, v: Cell) => setBox(l, 0, v),
-    text: (l: Row) => boxOf(l, 0) ? boxOf(l, 0) + ' ' + l.unit : '' })
+    text: (l: Row) => boxOf(l, 0) ? boxOf(l, 0) + ' ' + unitLabel(l.unit) : '' })
   list.push({ key: 'sum', label: t('kc.gd.col.sum'), kind: 'show', width: '110px', right: true, test: 'grid-sum', get: sumText,
     mark: (l: Row) => written(l) ? 'ok' : '' })
   if (c.value?.see_book) {
@@ -531,7 +531,7 @@ const alsoText = (l: Row) => t('kc.lv.also', { list: otherPlaces(l).map(p => p.q
                 <input v-model="boxes[l.key][u.id]" :type="pad ? 'text' : 'number'" :inputmode="pad ? 'none' : 'decimal'" min="0" step="any"
                   :disabled="!editable(l)" :data-unit="u.id === 0 ? 'base' : u.name" @focus="onFocus(l, u.id)" @change="save(l)"
                   @keydown.enter.prevent="($event.target as HTMLInputElement).blur(); next()" />
-                <span>{{ u.name }}</span>
+                <span>{{ unitLabel(u.name) }}</span>
               </label>
             </div>
             <div v-if="calcNote[l.key] && !reordering" class="small calc" data-testid="count-calc">{{ calcNote[l.key] }}</div>

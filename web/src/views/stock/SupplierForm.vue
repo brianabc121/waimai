@@ -8,7 +8,7 @@
 import { computed, reactive, ref } from 'vue'
 import { post, put } from '../../api'
 import { t, toMinor } from '../../i18n'
-import { finePrice, qtyNum, stockError, toMilli, type StockOverview } from '../../stock'
+import { finePrice, qtyNum, stockError, toMilli, type StockOverview, unitLabel } from '../../stock'
 import { CHATS, dayName, LANG_CHOICES, WEEKDAYS, type Supplier } from '../../stockBuy'
 
 const props = defineProps<{ supplier: Supplier | null; overview: StockOverview; base: string; cur: string }>()
@@ -95,8 +95,8 @@ async function save() {
             <input v-model="r.code" maxlength="30" :placeholder="t('kc.b.s.code')" :aria-label="t('kc.b.s.code')" />
             <input v-model="r.name" maxlength="60" :placeholder="t('kc.b.s.their_name')" :aria-label="t('kc.b.s.their_name')" />
             <select v-model="r.unit_id" :aria-label="t('kc.rc.unit')" data-testid="supplier-item-unit">
-              <option :value="0">{{ itemOf(r.stock_item_id)?.unit }}</option>
-              <option v-for="u in itemOf(r.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select>
+              <option :value="0">{{ unitLabel(itemOf(r.stock_item_id)?.unit) }}</option>
+              <option v-for="u in itemOf(r.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select>
             <input v-model="r.min_qty" type="number" min="0" step="any" :placeholder="t('kc.b.s.min_qty')" :aria-label="t('kc.b.s.min_qty')" />
             <label class="check"><input v-model="r.main" type="checkbox" data-testid="supplier-item-main" />{{ t('kc.b.s.main') }}</label>
             <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.items.splice(i, 1)">×</button>

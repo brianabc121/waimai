@@ -10,7 +10,7 @@ import { computed, onMounted, ref } from 'vue'
 import { get } from '../../api'
 import { t } from '../../i18n'
 import { optForm, type HQStockForm } from '../../hqItems'
-import { qtyText, type Channel, type OptionStockRow } from '../../stock'
+import { qtyText, type Channel, type OptionStockRow, unitLabel } from '../../stock'
 import type { OptionTemplate } from '../../types'
 
 interface Pick { id: number; name: string; unit: string; class: string }
@@ -23,7 +23,7 @@ onMounted(async () => {
   try { picks.value = (await get<{ items: Pick[] }>(`${props.base}/stock-picks`)).items } catch (e) { error.value = (e as Error).message }
 })
 const pick = (id: number) => picks.value.find(x => x.id === id)
-const unitOf = (id: number) => pick(id)?.unit ?? ''
+const unitOf = (id: number) => unitLabel(pick(id)?.unit)
 // the specs it is made in, and the choices of its other templates
 const specs = computed(() => props.templates.filter(x => x.purpose === 'spec').flatMap(x => x.items.filter(i => i.active)))
 const extras = computed(() => props.templates.filter(x => x.purpose === 'addon' || x.purpose === 'flavor')

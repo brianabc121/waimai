@@ -10,7 +10,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { get, newKey, post } from '../../api'
 import { t } from '../../i18n'
 import { session } from '../../session'
-import { qtyNum, qtyText, stockError, type StockDoc } from '../../stock'
+import { qtyNum, qtyText, stockError, type StockDoc, unitLabel } from '../../stock'
 import { docSupplier, leftOf } from '../../stockBuy'
 import type { MakeDoc } from '../../stockMake'
 import type { MakeDue, StockTodo } from '../../stockTodo'
@@ -41,7 +41,7 @@ const orderTitle = (d: StockDoc) => {
   const on = todo.value?.due[d.id] ?? ''
   return on && on < (todo.value?.today ?? '') ? t('kc.td.order_late', { supplier: docSupplier(d), day: on.slice(5) }) : t('kc.td.order', { supplier: docSupplier(d) })
 }
-const orderLines = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).map(l => `${l.name} ${qtyNum(leftOf(l))} ${l.unit_name}`).join('、')
+const orderLines = (d: StockDoc) => d.lines.filter(l => leftOf(l) > 0).map(l => `${l.name} ${qtyNum(leftOf(l))} ${unitLabel(l.unit_name)}`).join('、')
 const makeWhy = (m: MakeDue) => {
   if (m.qty == null) return m.why === 'use' ? t('kc.td.need_blind') : m.why === 'low' ? t('kc.td.low_blind') : ''
   const parts = [t('kc.td.left', { qty: qtyText(m.qty, m.unit) })]

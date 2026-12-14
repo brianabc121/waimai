@@ -10,7 +10,7 @@ import type { CountRoute, RoutePlace } from '../../stockCount'
 import '../../stockCount'
 import '../../stockCountLive'
 import { t } from '../../i18n'
-import { stockError, type CountPerson, type CountSheet, type StockABCRow, type StockOverview } from '../../stock'
+import { stockError, type CountPerson, type CountSheet, type StockABCRow, type StockOverview, unitLabel } from '../../stock'
 
 const props = defineProps<{ base: string; sheet: CountSheet | null; overview: StockOverview; people: CountPerson[]; abc: StockABCRow[] }>()
 const emit = defineEmits<{ close: []; saved: [CountSheet] }>()
@@ -126,7 +126,7 @@ async function save() {
               </span>
             </div>
             <div v-for="(x, k) in p.items" :key="x.id" class="row between ritem" :data-stock="x.name">
-              <span>{{ x.name }} <span class="muted small">{{ x.unit }}</span></span>
+              <span>{{ x.name }} <span class="muted small">{{ unitLabel(x.unit) }}</span></span>
               <span class="row rbtns">
                 <button type="button" class="btn small" data-act="up" :disabled="k === 0" @click="swap(p.items, k, k - 1)">↑</button>
                 <button type="button" class="btn small" data-act="down" :disabled="k === p.items.length - 1" @click="swap(p.items, k, k + 1)">↓</button></span>

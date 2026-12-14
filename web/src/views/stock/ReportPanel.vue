@@ -8,7 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../../api'
 import { intlTag, locale, money, t, whenText } from '../../i18n'
-import { finePrice, reasonName, stockError, type StockOverview, type WasteReport } from '../../stock'
+import { finePrice, reasonName, stockError, type StockOverview, type WasteReport, unitLabel } from '../../stock'
 import { bpSigned, bpText, PERIODS, type Period, type PriceRow, type StockBuyReport, type StockFlow, type StockGap, type StockMargin } from '../../stockReport'
 import '../../stockCountLive'
 
@@ -64,7 +64,7 @@ watch(() => route.fullPath, () => { if (route.params.tab === 'report') void load
 
 const amt = (v: number | null | undefined) => (v != null ? money(v, props.cur) : '—')
 // a quantity in its base unit, grouped: 124,000 ml
-const qty = (milli: number, unit: string) => `${(milli / 1000).toLocaleString(intlTag(), { maximumFractionDigits: 3 })} ${unit}`
+const qty = (milli: number, unit: string) => `${(milli / 1000).toLocaleString(intlTag(), { maximumFractionDigits: 3 })} ${unitLabel(unit)}`
 const signed = (milli: number, unit: string) => (milli > 0 ? '+' : milli < 0 ? '−' : '') + qty(Math.abs(milli), unit)
 const moves = (id: number) => router.push({ path: '/merchant/stock/moves', query: { item: String(id) } })
 
@@ -124,7 +124,7 @@ function spark(r: PriceRow) {
 }
 const pointText = (r: PriceRow, i: number) => {
   const p = r.points[i]
-  return t('kc.rp.b.point', { at: whenText(p.at), supplier: p.supplier, price: `${finePrice(p.price, props.cur)} / ${r.unit}` })
+  return t('kc.rp.b.point', { at: whenText(p.at), supplier: p.supplier, price: `${finePrice(p.price, props.cur)} / ${unitLabel(r.unit)}` })
 }
 defineExpose({ load })
 </script>
@@ -371,7 +371,7 @@ defineExpose({ load })
                 <polyline v-if="r.points.length > 1" :points="spark(r).line" />
                 <circle v-for="(p, i) in spark(r).pts" :key="i" :cx="p.x" :cy="p.y" :r="i === r.points.length - 1 ? 3 : 2"><title>{{ pointText(r, i) }}</title></circle>
               </svg></td>
-              <td class="right" :data-label="t('kc.rp.b.col.last')">{{ finePrice(r.last, cur) }}<span class="small muted"> / {{ r.unit }}</span></td>
+              <td class="right" :data-label="t('kc.rp.b.col.last')">{{ finePrice(r.last, cur) }}<span class="small muted"> / {{ unitLabel(r.unit) }}</span></td>
               <td class="right small" :data-label="t('kc.rp.b.col.range')">{{ finePrice(r.min, cur) }} – {{ finePrice(r.max, cur) }}</td>
               <td class="right" :class="{ neg: (r.change_bp ?? 0) > 0 }" :data-label="t('kc.rp.b.col.change')" data-testid="rb-change">{{ bpSigned(r.change_bp) }}</td>
               <td class="right ox-money" :data-label="t('kc.rp.b.col.spent')">{{ amt(r.spent) }}</td>

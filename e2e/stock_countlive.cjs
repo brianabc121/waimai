@@ -152,7 +152,7 @@ const write = async (r, qty) => {
 await write(row('鲜奶', '吧台冰箱'), 1000)
 let c = await until('吧台冰箱 saved', async () => { const x = await getCount(); return lineOf(x, '鲜奶').parts.find(p => p.place === '吧台冰箱').qty === 1000 * M && x })
 expect(lineOf(c, '鲜奶').qty, null, 'one place of two: the line not counted yet')
-await row('鲜奶', '后仓').locator(`${tid('count-also')}:has-text("还放在：吧台冰箱（1000 ml）")`).waitFor()
+await row('鲜奶', '后仓').locator(`${tid('count-also')}:has-text("还放在：吧台冰箱（1000 毫升）")`).waitFor()
 await write(row('鲜奶', '后仓'), 1800)
 await write(row('红茶叶'), 500)
 c = await until('鲜奶 and 红茶叶 saved', async () => { const x = await getCount(); return lineOf(x, '鲜奶').qty != null && lineOf(x, '红茶叶').qty != null && x })

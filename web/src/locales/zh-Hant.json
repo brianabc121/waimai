@@ -16019,5 +16019,10 @@
 "kc.sl.link":"掛到商品",
 "kc.err.STOCK_ITEM_OWN":"這是別的商品自己的份數，不能拿來扣",
 "kc.err.STOCK_SEMI_EXPAND":"現做現扣的半成品沒有賬面，不能按件賣",
-"kc.err.ITEM_TAKES_STOCK":"這個商品已經在扣庫存了，到商品的“用料”裡改"
+"kc.err.ITEM_TAKES_STOCK":"這個商品已經在扣庫存了，到商品的“用料”裡改",
+"kc.u.g":"克",
+"kc.u.kg":"公斤",
+"kc.u.ml":"毫升",
+"kc.u.l":"公升",
+"kc.u.pc":"個"
 }

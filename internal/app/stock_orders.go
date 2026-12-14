@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -252,7 +253,7 @@ func (a *App) OrderText(ctx context.Context, branchID, id int64, lang string) (s
 				name = "[" + t[0] + "] " + name
 			}
 		}
-		fmt.Fprintf(&sb, "%d. %s × %s %s\n", i+1, name, milliText(l.UnitQty), l.UnitName)
+		fmt.Fprintf(&sb, "%d. %s × %s %s\n", i+1, name, milliText(l.UnitQty), a.unitWord(ctx, lang, l.UnitName))
 	}
 	if d.Note != "" {
 		sb.WriteString("\n")
@@ -262,6 +263,15 @@ func (a *App) OrderText(ctx context.Context, branchID, id int64, lang string) (s
 	sb.WriteString("\n")
 	sb.WriteString(a.sysText(ctx, lang, "sys.kc.po.thanks"))
 	return sb.String(), nil
+}
+
+// unitWord is a base unit with a name in every language (stockUnits) in
+// lang: pc is 个 to a Chinese supplier; any other unit is as written.
+func (a *App) unitWord(ctx context.Context, lang, unit string) string {
+	if c := strings.ToLower(strings.TrimSpace(unit)); slices.Contains(stockUnits, c) {
+		return a.sysText(ctx, lang, "sys.kc.u."+c)
+	}
+	return unit
 }
 
 // milliText writes thousandths as a plain number: 12000 is "12", 1500 "1.5".

@@ -14,7 +14,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, put } from '../../api'
 import { money, t } from '../../i18n'
-import { qtyNum, qtyText, stockError, toMilli, type Channel, type CountPick, type ItemStockTab, type OptionStockRow, type RecipeChoice } from '../../stock'
+import { qtyNum, qtyText, stockError, toMilli, type Channel, type CountPick, type ItemStockTab, type OptionStockRow, type RecipeChoice, unitLabel } from '../../stock'
 
 interface Pick { id: number; name: string; unit: string; class: string }
 // service: a service's supplies (耗材, §6.1), by recipe only, taken at checkout
@@ -92,7 +92,7 @@ const specs = computed(() => (tab.value?.choices ?? []).filter(c => c.spec))
 const extras = computed(() => (tab.value?.choices ?? []).filter(c => !c.spec))
 function ownOn(c: RecipeChoice) { f.own[c.id] = { own: true, rows: optRows(c.base) } }
 const keepRow = (r: OptRow) => r.stock_item_id && (r.mode === 'add' ? Number(r.qty) > 0 : Number(r.pct) !== 0)
-const unitOf = (id: number) => tab.value?.items.find(x => x.id === id)?.unit ?? ''
+const unitOf = (id: number) => unitLabel(tab.value?.items.find(x => x.id === id)?.unit)
 const specName = (k: string) => k === '' ? t('kc.us.all_specs') : specs.value.find(s => String(s.id) === k)?.name ?? k
 const lineText = (l: { mode: string; qty: number; pct: number; name?: string; unit?: string }) =>
   l.mode === 'add' ? t('kc.us.add_qty', { qty: `${qtyText(l.qty, l.unit ?? '')} ${l.name ?? ''}` })
@@ -147,7 +147,7 @@ defineExpose({ save, settable })
             <option :value="0">{{ ownLabel }}</option>
             <option v-for="x in others" :key="x.id" :value="x.id">{{ x.name }} · {{ t('kc.us.src_have', { q: qtyText(x.qty, x.unit) }) }}</option>
           </select>
-          <small class="muted">{{ picked ? t('kc.us.src_hint', { unit: picked.unit }) : t('kc.us.src_own_hint') }}</small></label>
+          <small class="muted">{{ picked ? t('kc.us.src_hint', { unit: unitLabel(picked.unit) }) : t('kc.us.src_own_hint') }}</small></label>
         <div v-if="namedTip && named" class="small warnline" data-testid="item-stock-src-tip">{{ t('kc.us.src_tip', { name: named.name, q: qtyText(named.qty, named.unit) }) }}
           <button type="button" class="btn small link" data-testid="item-stock-src-use" @click="f.src = named.id">{{ t('kc.us.src_use') }}</button></div>
         <template v-if="picked">

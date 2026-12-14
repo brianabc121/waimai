@@ -364,6 +364,12 @@ func TestStockOrders(t *testing.T) {
 	if strings.Contains(text, "161") {
 		t.Fatalf("the order's text tells the price:\n%s", text)
 	}
+	// in Chinese the base unit is 毫升 (kc.u.*), the merchant's own 盒 as written
+	text, err = a.OrderText(ctx, b.branchID, dh.ID, "zh")
+	noErr(t, err)
+	if !strings.Contains(text, "× 17 盒") || !strings.Contains(text, "2. t-syrup × 1000 毫升") {
+		t.Fatalf("the order's text in Chinese:\n%s", text)
+	}
 	dh, err = a.OrderAct(ctx, b.owner, b.branchID, dh.ID, "send")
 	noErr(t, err)
 	if dh.Status != "sent" || dh.SentAt == nil {

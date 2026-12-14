@@ -15,7 +15,7 @@ import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
 import { writeOff, type WastePrefill } from '../../stockExpiry'
 import { sendFile } from '../../directUpload'
-import { haveOf, MILLI, qtyNum, qtyText, reasonName, stockError, toMilli, wasteWhat, type StockBatch, type StockItem, type StockOverview, type Waste, type WastePreview, type WasteProduct, type WasteReason } from '../../stock'
+import { haveOf, MILLI, qtyNum, qtyText, reasonName, stockError, toMilli, wasteWhat, type StockBatch, type StockItem, type StockOverview, type Waste, type WastePreview, type WasteProduct, type WasteReason, unitLabel } from '../../stock'
 import { CELLS, leftText, type QuickAmount, type QuickCell, type WasteQuick } from '../../stockWaste'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import { useGridTools } from '../../stockGridTools'
@@ -308,7 +308,7 @@ const row = ref(0)
 const MAX = 20
 const unitOf = (l: Line) => itemOf(l.stock_item_id)?.units.find(u => u.id === l.unit_id)
 const factorOf = (l: Line) => unitOf(l)?.factor ?? MILLI
-const unitName = (l: Line) => unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit ?? ''
+const unitName = (l: Line) => unitLabel(unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit)
 const inUnit = (milli: number | null | undefined, l: Line) => milli == null || !l.stock_item_id ? '' : qtyNum(Math.round(milli * MILLI / factorOf(l)))
 const str = (v: Cell) => v == null ? '' : String(v)
 // what each row costs: when what it takes is the rows as written, one for one
@@ -327,7 +327,7 @@ const cols = computed<GridCol[]>(() => {
     { key: 'item', label: t('kc.gd.col.item'), kind: 'item', stop: l => !l.stock_item_id, width: '30%', test: 'grid-item',
       get: l => l.stock_item_id || null, set: (l, v) => { l.stock_item_id = Number(v) || 0; pickItem(l) } },
     { key: 'unit', label: t('kc.gd.col.unit'), kind: 'select', width: '80px', test: 'grid-unit', ro: l => !l.stock_item_id,
-      options: l => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))],
+      options: l => [{ value: 0 as Cell, label: unitLabel(itemOf(l.stock_item_id)?.unit) }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: unitLabel(u.name) }))],
       get: l => l.unit_id, text: l => unitName(l), set: (l, v) => { l.unit_id = Number(v) || 0 } },
     { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(haveOf(itemOf(l.stock_item_id)?.level), l) },
     { key: 'qty', label: t('kc.gd.col.waste'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-qty',
@@ -369,7 +369,7 @@ const watchList = computed<Watch[]>(() => {
   return out
 })
 function goto(i: number, c: string) { if (i >= 0) sheetRef.value?.focusAt(i, c) }
-const itemMeta = (it: StockItem) => [it.unit, it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+const itemMeta = (it: StockItem) => [unitLabel(it.unit), it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + unitLabel(it.unit) : ''].filter(Boolean).join(' · ')
 interface Kept { reason_id: number; note: string; lines: Line[] }
 const tools = useGridTools<Line, Kept>({
   base: props.base, lines: () => f.lines, blank, max: MAX, items: () => props.items, row, sheet: sheetRef,
@@ -551,8 +551,8 @@ const rowItem = computed(() => mode.value === 'stock' && rowLine.value?.stock_it
               <option v-for="x in items" :key="x.id" :value="x.id">{{ x.name }}</option></select>
             <input v-model="l.qty" type="number" min="0" step="any" inputmode="decimal" :placeholder="t('kc.rc.qty')" :aria-label="t('kc.rc.qty')" data-testid="waste-qty" />
             <select v-model="l.unit_id" :aria-label="t('kc.rc.unit')" data-testid="waste-unit">
-              <option :value="0">{{ itemOf(l.stock_item_id)?.unit ?? '' }}</option>
-              <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select>
+              <option :value="0">{{ unitLabel(itemOf(l.stock_item_id)?.unit) }}</option>
+              <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select>
             <button v-if="f.lines.length > 1" type="button" class="btn small danger" :aria-label="t('delete')" @click="f.lines.splice(i, 1)">×</button>
             <small v-if="l.expires_on" class="muted batch" data-testid="waste-batch">{{ t('kc.ex.expires') }} {{ l.expires_on }}</small>
           </div>

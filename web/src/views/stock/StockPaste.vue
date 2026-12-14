@@ -6,7 +6,7 @@
 // they go in. What is picked by hand is remembered for the next time.
 import { computed, reactive } from 'vue'
 import { t } from '../../i18n'
-import { qtyNum, type StockItem } from '../../stock'
+import { qtyNum, type StockItem, unitLabel } from '../../stock'
 import type { InvoiceLine } from '../../stockTools'
 import '../../stockGridMore'
 
@@ -24,7 +24,8 @@ const rows = reactive(props.lines.map((l, i) => ({
   qty: l.unit_qty ? qtyNum(l.unit_qty) : '', price: l.price != null ? String(l.price / 100) : '',
   match: l.match as string, hand: false, gone: false,
 })))
-const usable = computed(() => props.items.filter(x => !x.for_item))
+// as the form gives them (a transfer leaves out those of goods sold by the piece)
+const usable = computed(() => props.items)
 const itemOf = (id: number) => props.items.find(x => x.id === id)
 const live = computed(() => rows.filter(r => !r.gone))
 const ready = computed(() => live.value.length > 0 && live.value.every(r => r.stock_item_id > 0))
@@ -58,8 +59,8 @@ function put() {
                   <option v-for="x in usable" :key="x.id" :value="x.id">{{ x.code ? x.code + ' ' : '' }}{{ x.name }}</option></select>
                   <span v-if="r.match" class="tag" data-testid="paste-match">{{ t('kc.gm.m.' + r.match) }}</span></td>
                 <td><select v-model.number="r.unit_id" :disabled="!r.stock_item_id" data-testid="paste-unit">
-                  <option :value="0">{{ itemOf(r.stock_item_id)?.unit ?? '' }}</option>
-                  <option v-for="u in itemOf(r.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select></td>
+                  <option :value="0">{{ unitLabel(itemOf(r.stock_item_id)?.unit) }}</option>
+                  <option v-for="u in itemOf(r.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select></td>
                 <td class="right"><input v-model="r.qty" class="n" inputmode="decimal" data-testid="paste-qty" /></td>
                 <td v-if="prices" class="right"><input v-model="r.price" class="n" inputmode="decimal" data-testid="paste-price" /></td>
                 <td><button type="button" class="btn small link" data-testid="paste-drop" @click="r.gone = true">{{ t('kc.gm.paste_drop') }}</button></td>

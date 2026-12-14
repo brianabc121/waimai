@@ -7,7 +7,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
-import { stockError, type SellGood, type StockItem } from '../../stock'
+import { stockError, type SellGood, type StockItem, unitLabel } from '../../stock'
 
 const props = defineProps<{ base: string; item: StockItem }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -45,7 +45,7 @@ const why = (g: SellGood) => g.hq ? t('kc.sl.hq', { name: g.name }) : g.mode ===
     <div class="sheet center" data-testid="stock-sell-sheet">
       <div class="sheet-head"><h2>{{ t('kc.sl.sheet', { name: item.name }) }}</h2></div>
       <div class="sheet-body stack">
-        <div class="small muted">{{ t('kc.sl.sheet_hint', { unit: item.unit }) }}</div>
+        <div class="small muted">{{ t('kc.sl.sheet_hint', { unit: unitLabel(item.unit) }) }}</div>
         <div v-if="error" class="banner bad" data-testid="stock-sell-error">{{ error }}</div>
         <label class="ox-search"><input v-model="q" type="search" :placeholder="t('kc.sl.search')" data-testid="stock-sell-q" /></label>
         <div v-if="goods" class="list">

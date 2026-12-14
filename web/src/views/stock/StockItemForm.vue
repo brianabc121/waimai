@@ -9,7 +9,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { del, get, post, put } from '../../api'
 import { t } from '../../i18n'
-import { qtyNum, qtyText, STOCK_CLASSES, stockError, toMilli, type SellGood, type StockBatch, type StockClass, type StockItem, type StockOverview } from '../../stock'
+import { qtyNum, qtyText, STOCK_CLASSES, stockError, toMilli, type SellGood, type StockBatch, type StockClass, type StockItem, type StockOverview, unitCode, unitLabel } from '../../stock'
 import '../../stockMake'
 import '../../stockGridMore'
 import '../../stockTodo'
@@ -89,10 +89,15 @@ let lookTimer = 0
 watch(() => f.name, () => { clearTimeout(lookTimer); lookTimer = window.setTimeout(look, 300) })
 onMounted(look)
 const others = computed(() => props.overview.items.filter(x => x.id !== it?.id && !x.for_item))
-const unitOf = (id: number) => props.overview.items.find(x => x.id === id)?.unit ?? ''
+const unitOf = (id: number) => unitLabel(props.overview.items.find(x => x.id === id)?.unit)
 const error = ref('')
 const busy = ref(false)
-const BASE_UNITS = ['g', 'ml', 'pc', 'kg', 'L']
+const BASE_UNITS = ['g', 'ml', 'pc', 'kg', 'l']
+// the base unit as the reader writes it (克、个 for g, pc): what is typed
+// goes back to the code at once, the box is tidied when left
+const unitBox = ref(unitLabel(f.unit))
+function typeUnit() { unitTouched.value = true; f.unit = unitCode(unitBox.value) }
+watch(() => f.unit, u => { if (unitCode(unitBox.value) !== u) unitBox.value = unitLabel(u) })
 // the batches left of one kept by its expiry, the first to go out first
 const batches = ref<StockBatch[] | null>(null)
 onMounted(async () => {
@@ -147,9 +152,9 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
           <label class="field"><span>{{ t('kc.it.cat') }}</span><select v-model="f.category_id">
             <option :value="null">{{ t('kc.it.no_cat') }}</option>
             <option v-for="c in overview.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
-          <label class="field"><span>{{ t('kc.it.unit') }}</span><input v-model="f.unit" maxlength="12" required list="kc-base-units" :disabled="!!it?.used"
-            data-testid="stock-item-unit" @input="unitTouched = true" />
-            <datalist id="kc-base-units"><option v-for="u in BASE_UNITS" :key="u" :value="u" /></datalist>
+          <label class="field"><span>{{ t('kc.it.unit') }}</span><input v-model="unitBox" maxlength="12" required list="kc-base-units" :disabled="!!it?.used"
+            data-testid="stock-item-unit" @input="typeUnit" @blur="unitBox = unitLabel(f.unit)" />
+            <datalist id="kc-base-units"><option v-for="u in BASE_UNITS" :key="u" :value="unitLabel(u)" /></datalist>
             <small class="muted">{{ t('kc.it.unit_hint') }}</small></label>
         </div>
 
@@ -157,7 +162,7 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
           <legend>{{ t('kc.sl.title') }}</legend>
           <template v-for="g in goods" :key="g.id">
             <label v-if="free(g) && sellable" class="check" :data-good="g.name"><input v-model="sell[g.id]" type="checkbox" data-testid="stock-sell-item" />
-              {{ t('kc.sl.each', { name: g.name, unit: f.unit }) }}</label>
+              {{ t('kc.sl.each', { name: g.name, unit: unitLabel(f.unit) }) }}</label>
             <small v-else class="muted" :data-good="g.name">{{ free(g) ? t('kc.sl.semi') : g.hq ? t('kc.sl.hq', { name: g.name })
               : g.mode === 'recipe' ? t('kc.sl.recipe', { name: g.name }) : t('kc.sl.count', { name: g.name, stock: g.stock ?? '' }) }}</small>
           </template>
@@ -189,8 +194,8 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
           <div v-for="(u, i) in f.units" :key="i" class="row unitrow">
             <input v-model="u.name" maxlength="12" :placeholder="t('kc.it.unit_name')" :aria-label="t('kc.it.unit_name')" data-testid="stock-unit-name" />
             <span>=</span>
-            <input v-model="u.factor" type="number" min="0" step="any" :aria-label="t('kc.it.factor', { unit: f.unit })" data-testid="stock-unit-factor" />
-            <span>{{ f.unit }}</span>
+            <input v-model="u.factor" type="number" min="0" step="any" :aria-label="t('kc.it.factor', { unit: unitLabel(f.unit) })" data-testid="stock-unit-factor" />
+            <span>{{ unitLabel(f.unit) }}</span>
             <input v-model="u.barcode" class="code" maxlength="32" :placeholder="t('kc.it.unit_code')" :aria-label="t('kc.it.unit_code')" data-testid="stock-unit-code" />
             <label class="check small"><input type="radio" :checked="u.buy_default" @change="buyDefault(i)" />{{ t('kc.it.buy_default') }}</label>
             <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.units.splice(i, 1)">×</button>
@@ -210,7 +215,7 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
             <label class="row mode"><input v-model="f.semi_mode" type="radio" value="stock" data-testid="stock-semi-stock" />{{ t('kc.it.semi_mode.stock') }}</label></div>
           <small class="muted">{{ f.semi_mode === 'stock' ? t('kc.it.semi_stock_hint') : t('kc.it.semi_hint') }}</small>
           <small v-if="f.semi_mode === 'stock'" class="muted" data-testid="stock-semi-unsure">{{ t('kc.it.semi_unsure') }}</small>
-          <label class="field"><span>{{ t('kc.it.batch') }} ({{ f.unit }})</span><input v-model="f.batch" type="number" min="0" step="any" data-testid="stock-semi-batch" /></label>
+          <label class="field"><span>{{ t('kc.it.batch') }} ({{ unitLabel(f.unit) }})</span><input v-model="f.batch" type="number" min="0" step="any" data-testid="stock-semi-batch" /></label>
           <div v-for="(p, i) in f.parts" :key="i" class="row unitrow">
             <select v-model="p.stock_item_id" class="grow" data-testid="stock-part-item"><option :value="0" disabled>{{ t('kc.it.pick') }}</option>
               <option v-for="x in others" :key="x.id" :value="x.id">{{ x.name }}</option></select>
@@ -224,11 +229,11 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
         <label class="check"><input v-model="f.stop" type="checkbox" data-testid="stock-item-stop" @change="stopTouched = true" />{{ t('kc.it.stop') }}</label>
         <small class="muted">{{ t('kc.it.stop_hint') }}</small>
         <div class="grid2">
-          <label class="field"><span>{{ t('kc.it.alert') }} ({{ f.unit }})</span><input v-model="f.alert" type="number" min="0" step="any" data-testid="stock-item-alert" @input="alertHalf = false" />
+          <label class="field"><span>{{ t('kc.it.alert') }} ({{ unitLabel(f.unit) }})</span><input v-model="f.alert" type="number" min="0" step="any" data-testid="stock-item-alert" @input="alertHalf = false" />
             <small v-if="alertHalf" class="muted" data-testid="stock-item-alert-half">{{ t('kc.it.alert_half') }}</small></label>
           <label class="field"><span>{{ t('kc.it.alert_days') }}</span><input v-model="f.alertDays" type="number" min="1" max="60" step="1" data-testid="stock-item-alert-days" />
-            <small class="muted" data-testid="stock-item-use">{{ it?.level?.daily_use ? t('kc.it.daily_use', { q: qtyNum(it.level.daily_use) + ' ' + f.unit }) : t('kc.it.no_use') }}</small></label>
-          <label class="field"><span>{{ t('kc.it.par') }} ({{ f.unit }})</span><input v-model="f.par" type="number" min="0" step="any" /></label>
+            <small class="muted" data-testid="stock-item-use">{{ it?.level?.daily_use ? t('kc.it.daily_use', { q: qtyNum(it.level.daily_use) + ' ' + unitLabel(f.unit) }) : t('kc.it.no_use') }}</small></label>
+          <label class="field"><span>{{ t('kc.it.par') }} ({{ unitLabel(f.unit) }})</span><input v-model="f.par" type="number" min="0" step="any" /></label>
         </div>
         <label class="field"><span>{{ t('kc.it.note') }}</span><input v-model="f.note" maxlength="200" /></label>
       </div>

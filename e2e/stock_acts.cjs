@@ -136,7 +136,7 @@ await openStock()
 await card.locator(tid('work-stock-receive')).waitFor()
 await card.locator(`[data-stock="${MILK}"] ${tid('work-stock-qty')}`).waitFor()
 const milkQty = await card.locator(`[data-stock="${MILK}"] ${tid('work-stock-qty')}`).innerText()
-ok(/^5,?000 ml/.test(milkQty), 'the milk: 5,000 ml: ' + milkQty)
+ok(/^5,?000 毫升/.test(milkQty), 'the milk: 5,000 ml: ' + milkQty)
 ok(await card.locator('[data-act=count]').count() === 0, 'still no counts')
 step('查库存 and 收货 ticked, the drawer up to ₱500: the quantities and 收货 show, counts do not')
 

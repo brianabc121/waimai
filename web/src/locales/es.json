@@ -16019,5 +16019,10 @@
  "kc.sl.link": "Vender como producto",
  "kc.err.STOCK_ITEM_OWN": "Ese es el conteo propio de otro producto y no se puede usar",
  "kc.err.STOCK_SEMI_EXPAND": "Un semielaborado que se prepara al momento no tiene existencias y no se puede vender por unidad",
- "kc.err.ITEM_TAKES_STOCK": "Este producto ya descuenta inventario; cámbialo en el inventario del producto"
+ "kc.err.ITEM_TAKES_STOCK": "Este producto ya descuenta inventario; cámbialo en el inventario del producto",
+ "kc.u.g": "g",
+ "kc.u.kg": "kg",
+ "kc.u.ml": "ml",
+ "kc.u.l": "L",
+ "kc.u.pc": "ud."
 }
