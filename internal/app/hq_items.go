@@ -37,6 +37,10 @@ var (
 	}
 	errHQLocalOff = Err(http.StatusConflict, "HQ_LOCAL_OFF", "the head office lets the stores sell only its goods")
 	errHQMustSell = Err(http.StatusConflict, "HQ_MUST_SELL", "the head office says every store sells this good")
+	errHQOff      = func(name string) error {
+		return ErrD(http.StatusConflict, "HQ_OFF", "the head office took this good off sale at this store; it puts it back",
+			map[string]any{"name": name})
+	}
 )
 
 // HQCategory is a category of the head office's goods.
@@ -137,6 +141,9 @@ type HQStoreCopy struct {
 	Published  bool   `json:"published"`
 	SoldOut    bool   `json:"sold_out"`
 	Archived   bool   `json:"archived"`
+	// HQOff: the head office took it off sale at this store (在门店下架,
+	// docs/BULK_OFFSALE_DESIGN.md §6.3); Published is false meanwhile.
+	HQOff bool `json:"hq_off"`
 }
 
 // HQPlan is a price plan: a store group's percentage and rounding.
@@ -318,13 +325,13 @@ func loadHQBook(ctx context.Context, q Querier, merchantID int64) (*hqBook, erro
 	// the stores' copies, archived ones too (a good back in scope takes its old copy)
 	if err := rowsEach(ctx, q, `SELECT i.id, i.branch_id, i.hq_item_id, i.category_id, COALESCE(c.hq_category_id, 0), i.name, i.name_en, i.code,
 			i.description, i.image_url, i.photos, i.details, i.needs_prep, i.dine_in_available, i.delivery_available, i.pickup_available,
-			i.price, i.plan_price, i.local_price, i.published, i.sold_out, i.archived, i.price_rule, i.range_bp, i.must_sell, i.hq_stock
+			i.price, i.plan_price, i.local_price, i.published, i.sold_out, i.archived, i.hq_off, i.price_rule, i.range_bp, i.must_sell, i.hq_stock
 		FROM menu_items i JOIN menu_categories c ON c.id = i.category_id JOIN branches b ON b.id = i.branch_id
 		WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND i.hq_item_id IS NOT NULL`, []any{merchantID}, func(r pgx.Rows) error {
 		var c hqCopyRow
 		if err := r.Scan(&c.ItemID, &c.branchID, &c.hqItemID, &c.categoryID, &c.hqCategoryID, &c.name, &c.nameEn, &c.code,
 			&c.desc, &c.img, &c.photos, &c.details, &c.needsPrep, &c.dineIn, &c.deliv, &c.pick,
-			&c.Price, &c.PlanPrice, &c.LocalPrice, &c.Published, &c.SoldOut, &c.Archived, &c.rule, &c.rangeBP, &c.mustSell, &c.hqStock); err != nil {
+			&c.Price, &c.PlanPrice, &c.LocalPrice, &c.Published, &c.SoldOut, &c.Archived, &c.HQOff, &c.rule, &c.rangeBP, &c.mustSell, &c.hqStock); err != nil {
 			return err
 		}
 		if c.photos == nil {
@@ -1314,7 +1321,10 @@ func applyHQLine(ctx context.Context, tx pgx.Tx, b *hqBook, ln *HQPublishLine, c
 	switch ln.Action {
 	case "off":
 		var price int64
-		if err := tx.QueryRow(ctx, `UPDATE menu_items SET archived=true, published=false, updated_at=now()
+		// 从门店删除: off the store's list; taken off sale by the head office
+		// before or not, a copy back in scope later is on sale again
+		if err := tx.QueryRow(ctx, `UPDATE menu_items SET archived=true, published=false,
+				hq_off=false, hq_off_prev=NULL, hq_off_at=NULL, hq_off_by=NULL, updated_at=now()
 			WHERE id=$1 AND branch_id=$2 RETURNING price`, ln.MenuItemID, ln.BranchID).Scan(&price); err != nil {
 			return err
 		}
@@ -1347,11 +1357,13 @@ func applyHQLine(ctx context.Context, tx pgx.Tx, b *hqBook, ln *HQPublishLine, c
 				before = map[string]any{"price": ln.copy.Price, "plan_price": ln.copy.PlanPrice, "local_price": ln.copy.LocalPrice}
 				groups = carrySoldOut(ln.copy.groups, it.Groups)
 			}
-			// a copy back in scope is on sale again; one the stores must sell is on sale
+			// a copy back in scope is on sale again; one the stores must sell is
+			// on sale; one the head office took off sale at this store stays off
+			// (docs/BULK_OFFSALE_DESIGN.md §6.3), must-sell or not
 			tag, err := tx.Exec(ctx, `UPDATE menu_items SET category_id=$3, name=$4, name_en=$5, description=$6, image_url=$7,
 					price=$8, needs_prep=$9, delivery_available=$10, pickup_available=$11, photos=$12, details=$13, dine_in_available=$14,
 					code=$15, hq_item_id=$16, plan_price=$17, local_price=$18, price_rule=$19, range_bp=$20, must_sell=$21,
-					published = published OR archived OR $21 OR $22, archived=false, updated_at=now()
+					published = NOT hq_off AND (published OR archived OR $21 OR $22), archived=false, updated_at=now()
 				WHERE id=$1 AND branch_id=$2`,
 				ln.MenuItemID, ln.BranchID, catID, it.Name, it.NameEn, it.Description, it.ImageURL, a.Price, it.NeedsPrep,
 				it.DeliveryAvailable, it.PickupAvailable, it.Photos, it.Details, it.DineInAvailable, it.Code, it.ID, a.PlanPrice, a.Local,

@@ -276,6 +276,9 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 			}
 		}
 		if in.Copy.Items {
+			if err := saleMark(ctx, tx, s.UserID, "new_store"); err != nil {
+				return err
+			}
 			if out.Items, err = cp.copyItems(ctx, tx, in.From, bid); err != nil {
 				return err
 			}

@@ -14,7 +14,9 @@ import { hqErr } from '../../hqMenu'
 import { type HQChange, type HQItemsView, type HQPublished, type HQPublishLine, type HQPublishPlan, type HQRollbackPlan } from '../../hqItems'
 import { mark, markColor } from '../../hq'
 
-const props = defineProps<{ mid: number; itemIds: number[]; view: HQItemsView | null; back?: number; cur?: string }>()
+// stopped: the goods just stopped (批量停用, docs/BULK_OFFSALE_DESIGN.md §6.2): the
+// hand-down deletes them from the stores, said on top
+const props = defineProps<{ mid: number; itemIds: number[]; view: HQItemsView | null; back?: number; cur?: string; stopped?: { n: number; names: string } | null }>()
 const emit = defineEmits<{ close: []; done: [msg: string] }>()
 const cur = computed(() => props.view?.currency ?? props.cur ?? 'PHP')
 const plan = ref<HQPublishPlan | null>(null)
@@ -127,6 +129,7 @@ const nothing = computed(() => plan.value && !plan.value.lines.some(l => l.actio
               <span class="nm">{{ b.name }}</span><span class="grow">{{ t('ls.rb.why.' + b.why) }}</span></div>
             <p class="small muted hq-rb-note">{{ t('ls.rb.note') }}</p>
           </section>
+          <div v-if="stopped" class="banner warn" data-testid="hq-publish-stopped">{{ t('ls.pb.stopped', { n: stopped.n, names: stopped.names }) }}</div>
           <div v-if="nothing" class="banner ok" data-testid="hq-publish-nothing">{{ back ? t('ls.rb.nothing') : t('ls.pb.nothing') }}</div>
           <div class="hq-pk">
             <div><small>{{ t('ls.pb.k.change') }}</small><b data-testid="hq-pk-change">{{ changed }}</b><small>{{ t('ls.pb.k.change_d', { n: changed }) }}</small></div>

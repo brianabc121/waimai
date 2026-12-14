@@ -74,6 +74,7 @@ func (a *App) AdminSaveItem(ctx context.Context, actor AdminActor, branchID, id 
 	if id == 0 {
 		action = "item.create"
 	}
+	in.By, in.Via = actor.ID, "platform"
 	id, err := a.SaveItem(ctx, branchID, id, in)
 	if err != nil {
 		return 0, err

@@ -25,8 +25,9 @@ func BulkSoldOut(action string) bool { return action == "sold_out" || action == 
 
 // BulkSkip is one good the action left alone and why: hq_must_sell (下架 a
 // good the head office says every store sells), hq_item (删除 or 恢复 a head
-// office good), code_taken (恢复 when a good on the list has its code; Other
-// names it), gone (not in this store, or deleted meanwhile).
+// office good), hq_off (上架 a good the head office took off sale here),
+// code_taken (恢复 when a good on the list has its code; Other names it),
+// gone (not in this store, or deleted meanwhile).
 type BulkSkip struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
@@ -48,6 +49,9 @@ type BulkResult struct {
 func (a *App) BulkItems(ctx context.Context, branchID int64, ids []int64, action string, actor Actor) (*BulkResult, error) {
 	var res *BulkResult
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := saleMark(ctx, tx, staffID(actor), "bulk"); err != nil {
+			return err
+		}
 		var err error
 		if res, err = bulkItemsTx(ctx, tx, branchID, ids, action, actor.ID); err != nil {
 			return err
@@ -64,6 +68,9 @@ func (a *App) AdminBulkItems(ctx context.Context, actor AdminActor, branchID int
 	}
 	var res *BulkResult
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := saleMark(ctx, tx, actor.ID, "platform"); err != nil {
+			return err
+		}
 		var err error
 		if res, err = bulkItemsTx(ctx, tx, branchID, ids, action, actor.ID); err != nil {
 			return err
@@ -82,8 +89,8 @@ func (r *BulkResult) detail(ids []int64) map[string]any {
 }
 
 type bulkItem struct {
-	name, code                             string
-	published, soldOut, archived, hq, must bool
+	name, code                                    string
+	published, soldOut, archived, hq, must, hqOff bool
 }
 
 // bulkItemsTx does the work in the caller's transaction; by is the user who
@@ -104,7 +111,7 @@ func bulkItemsTx(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64, ac
 		return nil, ErrValidation("pick 1 to 1000 goods")
 	}
 	// the fees an order carries (服务费, 集运费用) are not goods on the list
-	rows, err := tx.Query(ctx, `SELECT id, name, code, published, sold_out, archived, hq_item_id IS NOT NULL, must_sell
+	rows, err := tx.Query(ctx, `SELECT id, name, code, published, sold_out, archived, hq_item_id IS NOT NULL, must_sell, hq_off
 		FROM menu_items WHERE branch_id=$1 AND id = ANY($2) AND kind <> 'fee' ORDER BY id FOR UPDATE`, branchID, order)
 	if err != nil {
 		return nil, err
@@ -113,7 +120,7 @@ func bulkItemsTx(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64, ac
 	for rows.Next() {
 		var id int64
 		var it bulkItem
-		if err := rows.Scan(&id, &it.name, &it.code, &it.published, &it.soldOut, &it.archived, &it.hq, &it.must); err != nil {
+		if err := rows.Scan(&id, &it.name, &it.code, &it.published, &it.soldOut, &it.archived, &it.hq, &it.must, &it.hqOff); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -159,6 +166,11 @@ func bulkItemsTx(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64, ac
 		switch action {
 		case "publish":
 			same = it.published
+			// taken off sale here by the head office: only it puts it back (§6.3)
+			if it.hqOff {
+				skip(id, it, "hq_off", "")
+				continue
+			}
 		case "unpublish":
 			same = !it.published
 			if !same && it.hq && it.must {

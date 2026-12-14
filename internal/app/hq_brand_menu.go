@@ -496,7 +496,7 @@ func storeCopies(ctx context.Context, q Querier, branchID int64) (map[int64]good
 	err := rowsEach(ctx, q, `SELECT i.id, i.hq_item_id, i.price, i.name,
 			COALESCE((l.after->>'pct_bp')::bigint, 0), COALESCE((l.after->>'round_to')::bigint, 1)
 		FROM menu_items i
-		LEFT JOIN LATERAL (SELECT after FROM hq_publish_lines WHERE menu_item_id = i.id AND action <> 'off' ORDER BY id DESC LIMIT 1) l ON true
+		LEFT JOIN LATERAL (SELECT after FROM hq_publish_lines WHERE menu_item_id = i.id AND action IN ('add', 'link', 'update') ORDER BY id DESC LIMIT 1) l ON true
 		WHERE i.branch_id=$1 AND i.hq_item_id IS NOT NULL AND NOT i.archived`, []any{branchID}, func(r pgx.Rows) error {
 		var c goodCopy
 		var hq int64
@@ -944,7 +944,7 @@ func (a *App) checkBrandMenus(ctx context.Context) ([]string, error) {
 			COALESCE((l.after->>'pct_bp')::bigint, 0), COALESCE((l.after->>'round_to')::bigint, 1)
 		FROM brand_items bi JOIN menu_items i ON i.id = bi.item_id JOIN brands br ON br.id = bi.brand_id
 		LEFT JOIN chain_brands c ON c.id = br.chain_brand_id
-		LEFT JOIN LATERAL (SELECT after FROM hq_publish_lines WHERE menu_item_id = i.id AND action <> 'off' ORDER BY id DESC LIMIT 1) l ON true
+		LEFT JOIN LATERAL (SELECT after FROM hq_publish_lines WHERE menu_item_id = i.id AND action IN ('add', 'link', 'update') ORDER BY id DESC LIMIT 1) l ON true
 		WHERE bi.hq ORDER BY bi.brand_id, bi.item_id`, nil, func(r pgx.Rows) error {
 		var brandID, itemID, wantPct, wantRound int64
 		var name string

@@ -13,6 +13,7 @@ import { hqErr } from '../../hqMenu'
 import { itemRule, pctText, type HQCategory, type HQItem, type HQItemsView } from '../../hqItems'
 import { mark, markColor } from '../../hq'
 import HqPublishDrawer from './HqPublishDrawer.vue'
+import HqStoreSale from './HqStoreSale.vue'
 import BulkImport from '../BulkImport.vue'
 
 const hq = computed(() => currentHQ()!)
@@ -64,6 +65,19 @@ function status(it: HQItem): [string, string] {
   if (it.pending) return ['warn', t('ls.i.st.pending', { n: it.pending })]
   return ['ok', t('ls.i.st.done')]
 }
+// how the stores sell it now (docs/BULK_OFFSALE_DESIGN.md §6.3): 3 家在售 · 1 家总部下架 · …
+function saleLine(it: HQItem): { k: string; text: string }[] {
+  const n = { on: 0, hq_off: 0, store_off: 0, sold: 0 }
+  for (const s of it.stores) {
+    const c = s.now
+    if (!c || c.archived) continue
+    if (c.hq_off) n.hq_off++
+    else if (!c.published) n.store_off++
+    else if (c.sold_out) n.sold++
+    else n.on++
+  }
+  return (['on', 'hq_off', 'store_off', 'sold'] as const).filter(k => n[k]).map(k => ({ k, text: t('ls.i.sale.' + k, { n: n[k] }) }))
+}
 
 // the stores' prices when they are not the same everywhere
 const pop = ref(0)
@@ -75,7 +89,29 @@ function togglePick(id: number) { const s = new Set(picked.value); s.has(id) ? s
 const allPicked = computed(() => shown.value.length > 0 && shown.value.every(it => picked.value.has(it.id)))
 function togglePage() { picked.value = allPicked.value ? new Set() : new Set(shown.value.map(it => it.id)) }
 const publishing = ref<number[] | null>(null)
-function published(msg: string) { publishing.value = null; picked.value = new Set(); notice.value = msg; void load() }
+function published(msg: string) { publishing.value = null; stopped.value = null; picked.value = new Set(); notice.value = msg; void load() }
+const pickedItems = computed(() => (data.value?.items ?? []).filter(it => picked.value.has(it.id)))
+
+// 在门店下架 / 上架 at once, and 停用 several then the hand-down that deletes
+// them from the stores (docs/BULK_OFFSALE_DESIGN.md §6.2, §6.3)
+const sale = ref<'off' | 'on' | null>(null)
+function saleDone(msg: string) { sale.value = null; picked.value = new Set(); notice.value = msg; void load() }
+const stopped = ref<{ n: number; names: string } | null>(null)
+async function stop() {
+  const list = pickedItems.value
+  const names = list.slice(0, 6).map(it => [it.code, it.name].filter(Boolean).join(' ')).join('、') + (list.length > 6 ? '…' : '')
+  if (!list.length || !window.confirm(t('ls.i.stop_q', { n: list.length, names }))) return
+  error.value = ''; notice.value = ''
+  try {
+    await post(`${base.value}/items/stop`, { item_ids: list.map(it => it.id) })
+    stopped.value = { n: list.length, names }
+    publishing.value = list.map(it => it.id)
+  } catch (e) { error.value = hqErr(e) }
+}
+function closePublish() {
+  publishing.value = null
+  if (stopped.value) { stopped.value = null; picked.value = new Set(); void load() }
+}
 
 // categories
 async function newCat() {
@@ -148,6 +184,15 @@ const bulk = ref(false)
       <div class="ox-search"><input v-model="q" type="search" :placeholder="t('ls.i.search')" :aria-label="t('ls.i.search')" /></div>
     </div>
 
+    <div v-if="may && picked.size" class="hq-pickbar" data-testid="hq-pickbar">
+      <b>{{ t('ls.i.picked', { n: picked.size }) }}</b>
+      <button class="btn small" data-testid="hq-store-off" @click="sale = 'off'">{{ t('ls.i.store_off') }}</button>
+      <button class="btn small" data-testid="hq-store-on" @click="sale = 'on'">{{ t('ls.i.store_on') }}</button>
+      <button class="btn small bad" data-testid="hq-stop" @click="stop">{{ t('ls.i.stop') }}</button>
+      <span class="grow"></span>
+      <button class="btn link small" data-testid="hq-pick-clear" @click="picked = new Set()">{{ t('cancel') }}</button>
+    </div>
+
     <section class="ox-panel flush">
       <div class="ox-scroll">
         <table class="data hq-items" data-testid="hq-item-list">
@@ -186,7 +231,8 @@ const bulk = ref(false)
               <td><span v-for="s in locals(it)" :key="s.branch_id" class="ox-tag gold" data-testid="hq-item-local">{{ t('ls.i.local_tag', { store: s.name, p: money(s.now!.local_price!, it.currency) }) }}</span>
                 <span v-if="!locals(it).length" class="muted">—</span></td>
               <td><span class="ox-pill" :class="status(it)[0]" data-testid="hq-item-status">{{ status(it)[1] }}</span>
-                <small v-if="sched(it) && !(it.pending && covered(it))" class="hq-at-tag" data-testid="hq-item-scheduled">{{ t('ls.i.st.at', { at: whenText(sched(it)!.run_at) }) }}</small></td>
+                <small v-if="sched(it) && !(it.pending && covered(it))" class="hq-at-tag" data-testid="hq-item-scheduled">{{ t('ls.i.st.at', { at: whenText(sched(it)!.run_at) }) }}</small>
+                <small v-if="saleLine(it).length" class="hq-sale" data-testid="hq-item-sale"><template v-for="(x, i) in saleLine(it)" :key="x.k">{{ i ? ' · ' : '' }}<span :class="x.k">{{ x.text }}</span></template></small></td>
             </tr>
           </tbody>
         </table>
@@ -205,7 +251,8 @@ const bulk = ref(false)
       <span v-if="data.published_at" class="small muted">{{ t('ls.mi.last', { at: whenText(data.published_at) }) }}</span>
     </section>
 
-    <HqPublishDrawer v-if="publishing" :mid="hq.merchant_id" :item-ids="publishing" :view="data" @close="publishing = null" @done="published" />
+    <HqPublishDrawer v-if="publishing" :mid="hq.merchant_id" :item-ids="publishing" :view="data" :stopped="stopped" @close="closePublish" @done="published" />
+    <HqStoreSale v-if="sale && data" :mid="hq.merchant_id" :view="data" :items="pickedItems" :on="sale === 'on'" @close="sale = null" @done="saleDone" />
     <div v-if="bulk" class="sheet-mask" @click.self="bulk = false; load()">
       <div class="sheet center warm" style="max-width:980px;width:100%" data-testid="hq-bulk">
         <div class="sheet-head row"><h2 class="grow">{{ t('ls.bi.title') }}</h2><button class="btn small" data-testid="hq-bulk-close" @click="bulk = false; load()">×</button></div>
@@ -220,6 +267,12 @@ const bulk = ref(false)
 .hq-items td.ck, .hq-items th.ck { width: 34px; }
 .hq-items tr.picked { background: #fdf6ea; }
 .hq-at-tag { display: block; margin-top: 4px; color: #2556a8; white-space: nowrap; }
+.hq-sale { display: block; margin-top: 4px; color: var(--muted); }
+.hq-sale .hq_off { color: #b42318; font-weight: 700; }
+.hq-pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; margin-bottom: 10px; border-radius: 12px;
+  background: #fdf0ec; border: 1px solid #f3c9bd; position: sticky; top: 0; z-index: 5; }
+.hq-pickbar > b { color: var(--brand); margin-inline-end: 4px; }
+.hq-pickbar .btn.bad { color: #b42318; border-color: #f0b8ae; }
 .hq-item { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; min-width: 180px; }
 .hq-item img, .hq-item .noimg { width: 40px; height: 40px; border-radius: 9px; object-fit: cover; flex: none; }
 .hq-item .noimg { display: grid; place-items: center; background: #f3ebdf; color: #8a6a12; font-weight: 800; }

@@ -267,6 +267,11 @@ func changedLines(p *HQPublishPlan) int {
 
 // applyHQPlan writes every line of a plan into the stores' goods.
 func applyHQPlan(ctx context.Context, tx pgx.Tx, b *hqBook, p *HQPublishPlan, publishID int64) error {
+	// 上下架记录: a hand-down, by whoever handed it down (or set it)
+	if _, err := tx.Exec(ctx, `SELECT set_config('waimai.sale_by', COALESCE((SELECT by_user::text FROM hq_publishes WHERE id=$1), ''), true),
+		set_config('waimai.sale_via', 'hq_publish', true)`, publishID); err != nil {
+		return err
+	}
 	touched := map[int64]bool{}
 	cats := map[[2]int64]int64{}
 	for i := range p.Lines {
@@ -693,15 +698,16 @@ type HQRollbackPlan struct {
 // hand-down before it gave the stores, and works out handing those down.
 func (a *App) rollbackTx(ctx context.Context, tx pgx.Tx, s *HQScope, byID, id int64, overrides []HQOverride) (*HQRollbackPlan, *hqBook, error) {
 	var status string
-	var forStore bool
-	err := tx.QueryRow(ctx, `SELECT status, for_branch IS NOT NULL FROM hq_publishes WHERE id=$1 AND merchant_id=$2`, id, s.MerchantID).
-		Scan(&status, &forStore)
+	var forStore, handDown bool
+	err := tx.QueryRow(ctx, `SELECT status, for_branch IS NOT NULL, kind = 'publish' FROM hq_publishes WHERE id=$1 AND merchant_id=$2`,
+		id, s.MerchantID).Scan(&status, &forStore, &handDown)
 	if isNoRows(err) {
 		return nil, nil, ErrNotFound
 	} else if err != nil {
 		return nil, nil, err
 	}
-	if status != "done" || forStore {
+	// 在门店下架 / 上架 are put back with 在门店上架 / 下架, not gone back on
+	if status != "done" || forStore || !handDown {
 		return nil, nil, Err(http.StatusConflict, "NOT_DONE", "only a hand-down that happened can be gone back on")
 	}
 	mine, err := loadVersions(ctx, tx, id)
@@ -918,7 +924,10 @@ func (a *App) HQRollback(ctx context.Context, s *HQScope, by *User, key string, 
 
 // HQPublishRecord is a hand-down as the records list it.
 type HQPublishRecord struct {
-	ID        int64      `json:"id"`
+	ID int64 `json:"id"`
+	// Kind: publish (a hand-down), or store_off / store_on (在门店下架 / 在门店
+	// 上架, at once, docs/BULK_OFFSALE_DESIGN.md §6.3).
+	Kind      string     `json:"kind"`
 	By        string     `json:"by"`
 	CreatedAt time.Time  `json:"created_at"`
 	Status    string     `json:"status"`
@@ -962,10 +971,12 @@ func (a *App) HQPublishes(ctx context.Context, s *HQScope, id int64) ([]HQPublis
 		return nil, errHQForbidden
 	}
 	out := []HQPublishRecord{}
-	err := rowsEach(ctx, a.DB, `SELECT p.id, COALESCE(u.display_name, ''), p.created_at, p.status, p.run_at, p.done_at, p.rollback_of,
+	err := rowsEach(ctx, a.DB, `SELECT p.id, p.kind, COALESCE(u.display_name, ''), p.created_at, p.status, p.run_at, p.done_at, p.rollback_of,
 			COALESCE(b.name, ''), p.note, p.skipped,
 			COALESCE((SELECT array_agg(h.name ORDER BY h.sort, h.id) FROM hq_publish_items pi JOIN hq_items h ON h.id = pi.hq_item_id
-				WHERE pi.publish_id = p.id), '{}'),
+				WHERE pi.publish_id = p.id),
+				(SELECT array_agg(h.name ORDER BY h.sort, h.id) FROM hq_items h
+					WHERE h.id IN (SELECT l.hq_item_id FROM hq_publish_lines l WHERE l.publish_id = p.id)), '{}'),
 			p.items, p.stores, p.lines,
 			p.status = 'done' AND p.for_branch IS NULL AND EXISTS (SELECT 1 FROM hq_publish_items pi WHERE pi.publish_id = p.id AND EXISTS (
 				SELECT 1 FROM hq_publish_items e JOIN hq_publishes q ON q.id = e.publish_id
@@ -976,7 +987,7 @@ func (a *App) HQPublishes(ctx context.Context, s *HQScope, id int64) ([]HQPublis
 		[]any{s.MerchantID, id}, func(r pgx.Rows) error {
 			var p HQPublishRecord
 			var skipped []byte
-			if err := r.Scan(&p.ID, &p.By, &p.CreatedAt, &p.Status, &p.RunAt, &p.DoneAt, &p.RollbackOf, &p.ForStore, &p.Note, &skipped,
+			if err := r.Scan(&p.ID, &p.Kind, &p.By, &p.CreatedAt, &p.Status, &p.RunAt, &p.DoneAt, &p.RollbackOf, &p.ForStore, &p.Note, &skipped,
 				&p.Names, &p.Items, &p.Stores, &p.Lines, &p.CanGoBack); err != nil {
 				return err
 			}
@@ -1049,6 +1060,9 @@ func (a *App) hqToNewStore(ctx context.Context, tx pgx.Tx, merchantID, branchID,
 		return 0, err
 	}
 	if err := saveVersions(ctx, tx, id, vs); err != nil {
+		return 0, err
+	}
+	if err := saleMark(ctx, tx, by, "new_store"); err != nil {
 		return 0, err
 	}
 	cats := map[[2]int64]int64{}

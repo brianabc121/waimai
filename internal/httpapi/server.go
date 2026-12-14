@@ -584,6 +584,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.PATCH("/merchant/branches/:bid/items/:id", s.menuChanged, s.patchItem)
 	auth.POST("/merchant/branches/:bid/items/bulk", s.menuChanged, s.bulkItems)
 	auth.GET("/merchant/branches/:bid/items/deleted", s.deletedItems)
+	auth.GET("/merchant/branches/:bid/items/sale-log", s.saleLog)
 	auth.PUT("/merchant/branches/:bid/items/:id/local-price", s.menuChanged, s.setLocalPrice)
 	auth.PUT("/merchant/branches/:bid/menu-order", s.menuChanged, s.reorderMenu)
 	auth.POST("/merchant/branches/:bid/zones", s.saveZone)

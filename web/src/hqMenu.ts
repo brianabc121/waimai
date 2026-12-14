@@ -104,6 +104,11 @@ extend({
   'ls.bi.b.code_taken': ['编号已被总部别的商品使用，请改编号或清空', 'Another HQ good uses the code. Change or clear it'],
   'ls.bi.code_used': ['编号 {code} 已被总部别的商品使用，不会写入。', 'The code {code} is used by another HQ good and will not be written.'],
   'ls.bi.cancel_q': ['放弃这次导入？已上传的图片会删除，总部的商品不受影响。', 'Give up this import? The uploaded pictures are deleted; the HQ goods are not touched.'],
+  // bulk on and off sale (docs/BULK_OFFSALE_DESIGN.md)
+  'ls.mi.off': ['总部下架', 'Off sale by HQ'],
+  'ls.mi.off_hint': ['总部在本店下架了，门店不能自己上架；要恢复请联系总部', 'HQ took it off sale here: the store cannot put it back; ask HQ'],
+  'ls.mi.off_banner': ['总部在 {at} 让本店下架了 {n} 件：{names}。这几件门店不能自己上架，要恢复请联系总部。', 'On {at} HQ took {n} goods off sale at this store: {names}. The store cannot put them back on sale itself; ask HQ.'],
+  'ls.e.HQ_OFF': ['总部在本店下架了这件商品，门店不能自己上架，要恢复请联系总部', 'HQ took this good off sale at this store: the store cannot put it back; ask HQ'],
 })
 
 // what a store's good keeps of the head office's (app.ItemHQ)
@@ -112,10 +117,14 @@ export interface ItemHQ {
   low: number; high: number
   // the choices of the head office's priced templates on it (§7.6, LS9)
   options?: ItemHQOption[]
+  // taken off sale here by the head office (在门店下架): the store cannot put it on sale
+  off?: boolean; off_at?: string
 }
 export interface ItemHQOption { template_item_id: number; template: string; name: string; hq_price: number; local_price: number | null; low: number; high: number }
 // the line on top of a store's goods page (app.StoreHQMenu)
-export interface StoreHQMenu { items: number; local: number; local_items: boolean; published_at: string | null; upcoming: HQUpcoming[] }
+export interface StoreHQMenu { items: number; local: number; local_items: boolean; published_at: string | null; upcoming: HQUpcoming[]; off?: HQOffItem[] }
+// a good the head office took off sale at the store (docs/BULK_OFFSALE_DESIGN.md §6.3)
+export interface HQOffItem { id: number; code: string; name: string; at: string }
 // a change a scheduled hand-down makes at the store (§7.8)
 export interface HQUpcoming { publish_id: number; run_at: string; item_id: number; name: string; action: string; from: number | null; to: number }
 

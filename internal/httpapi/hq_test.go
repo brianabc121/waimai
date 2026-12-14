@@ -386,6 +386,37 @@ func TestHQRoutes(t *testing.T) {
 	g2 := owner.want(200, "", "POST", base+"/items", map[string]any{"category_id": hc["id"], "code": "HQ2", "name": "总部面", "price": 8000,
 		"pickup_available": true, "delivery_available": true, "scope": map[string]any{"all": true}})
 	owner.want(200, "", "POST", base+"/publish", map[string]any{}, "Idempotency-Key", uniq("p"))
+
+	// 在门店下架 / 上架 and 停用 several (docs/BULK_OFFSALE_DESIGN.md §6): the
+	// area manager may not, the platform only looks, the store sees the lock
+	sale := map[string]any{"item_ids": []any{g2["id"]}, "scope": map[string]any{"stores": []int64{b2}}}
+	desk.want(403, "FORBIDDEN", "POST", base+"/items/store-off", sale)
+	admin.want(403, "READ_ONLY", "POST", base+"/items/store-off", sale)
+	owner.want(422, "VALIDATION", "POST", base+"/items/store-off", map[string]any{"item_ids": []any{}, "scope": map[string]any{"all": true}})
+	if r := owner.want(200, "", "POST", base+"/items/store-off", sale); r["changed"].(float64) != 1 || r["kind"] != "store_off" || r["id"].(float64) == 0 {
+		t.Fatalf("store off: %v", r)
+	}
+	var g2Copy int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM menu_items WHERE branch_id=$1 AND hq_item_id=$2`, b2, int64(g2["id"].(float64))).Scan(&g2Copy); err != nil {
+		t.Fatal(err)
+	}
+	owner.want(409, "HQ_OFF", "PATCH", fmt.Sprintf("/merchant/branches/%d/items/%d", b2, g2Copy), map[string]any{"published": true})
+	if m := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/menu", b2), nil); len(m["hq"].(map[string]any)["off"].([]any)) != 1 {
+		t.Fatalf("the line on top of the store's menu: %v", m["hq"])
+	}
+	if r := owner.want(200, "", "POST", base+"/items/store-on", sale); r["changed"].(float64) != 1 || r["kind"] != "store_on" {
+		t.Fatalf("store on: %v", r)
+	}
+	if l := owner.want(200, "", "GET", base+"/publishes", nil)["publishes"].([]any); l[0].(map[string]any)["kind"] != "store_on" ||
+		l[1].(map[string]any)["kind"] != "store_off" {
+		t.Fatalf("the records: %v", l[:2])
+	}
+	desk.want(403, "FORBIDDEN", "POST", base+"/items/stop", map[string]any{"item_ids": []any{hid}})
+	admin.want(403, "READ_ONLY", "POST", base+"/items/stop", map[string]any{"item_ids": []any{hid}})
+	owner.want(404, "NOT_FOUND", "POST", base+"/items/stop", map[string]any{"item_ids": []any{999999999}})
+	if r := owner.want(200, "", "POST", base+"/items/stop", map[string]any{"item_ids": []any{hid}}); len(r["ids"].([]any)) != 0 || r["same"].(float64) != 1 {
+		t.Fatalf("stopped already: %v", r)
+	}
 	menuURL := fmt.Sprintf("%s/brands/%d/menu", base, chainID)
 	desk.want(403, "FORBIDDEN", "GET", menuURL, nil)
 	bmenu := map[string]any{"own_menu": true, "outlet_local": true, "categories": []any{map[string]any{"key": "a", "name": "招牌"}},
