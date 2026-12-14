@@ -140,9 +140,14 @@ export interface ItemStockTab {
   enabled: boolean; mode: '' | 'count' | 'recipe'; stock_item_id: number | null; qty: number; refill_to: number | null; stop: boolean
   lines: RecipeRow[]; choices: RecipeChoice[]; cost?: Record<string, number>; left?: Record<string, number>
   no_price: string[]; item_name: string; item_price: number
+  // by the piece: its own count (own) or a stock item the store has (§27.19)
+  counts: CountPick[]
   // a head office good's: what the head office handed down (docs/CHAIN_DESIGN.md §7.7)
   hq?: '' | 'none' | 'count' | 'recipe'
 }
+// a good of the store a stock item could be sold as (§27.19)
+export interface SellGood { id: number; name: string; mode: '' | 'count' | 'recipe'; stock?: string; hq: boolean }
+export interface CountPick { id: number; name: string; unit: string; class: StockClass; qty: number; stop: boolean; own?: boolean }
 export interface TemplateStockChoice { id: number; name: string; lines: OptionStockRow[] }
 
 // 1250 → "1.25"; at most three decimals, none when whole
@@ -466,6 +471,35 @@ extend({
   'kc.us.refill': ['每天开店前自动补到几份', 'Fill up to this many before opening each day'],
   'kc.us.refill_ph': ['不补', 'No refill'],
   'kc.us.refill_hint': ['开店前两小时补到这个数（多的不减），按最近进价记一条“每日补满”', 'Two hours before opening it is filled up to this (more is left as it is), at the last purchase price, as a daily refill'],
+  // by the piece out of a stock item the store has; 挂到商品 (docs/INVENTORY_DESIGN.md §27.19)
+  'kc.us.src': ['扣哪一样库存品', 'Taken out of'],
+  'kc.us.src_own': ['单独记份数（不连进货，在这里填有几份）', 'Its own count (not linked to purchases; set how many here)'],
+  'kc.us.src_own_hint': ['适合自己做的、每天限量卖的；进货收到的东西请选下面库存里那一样', 'For things made here and sold in a set number a day; for goods you receive, pick that stock item below'],
+  'kc.us.src_have': ['现有 {q}', '{q} now'],
+  'kc.us.src_hint': ['卖一份扣 1 {unit}；进货、盘点在“库存”里记', 'Each sale takes 1 {unit}; receive and count it under Stock'],
+  'kc.us.src_tip': ['库存里有“{name}”，现有 {q}；卖的是它就改扣它', 'Stock has “{name}” with {q}; if that is what you sell, take it out of that'],
+  'kc.us.src_use': ['改扣它', 'Take it from that'],
+  'kc.us.src_now': ['现在有 {q}（在“库存”里入库、盘点，这里不改）', '{q} now (received and counted under Stock, not here)'],
+  'kc.us.src_nostop': ['“{name}”没勾“卖完就停”，卖完了商品也不会自动售罄；要的话在库存品里勾上', '“{name}” does not stop selling when it runs out, so the item will not sell out by itself; tick it on the stock item if you want that'],
+  'kc.sl.title': ['卖出商品时扣它', 'Sell an item out of it'],
+  'kc.sl.each': ['商品“{name}”卖一份扣 1 {unit}（按件）', 'The item “{name}” takes 1 {unit} a sale (by the piece)'],
+  'kc.sl.hint': ['有同名的商品，默认挂上；以后在商品的“用料”里也能改', 'An item has this name, so it is ticked; you can change it later on the item’s stock settings'],
+  'kc.sl.recipe': ['商品“{name}”已经按配方扣库存，没动它', '“{name}” already takes stock by recipe; left as it is'],
+  'kc.sl.count': ['商品“{name}”已经按件扣“{stock}”，没动它', '“{name}” already takes “{stock}” by the piece; left as it is'],
+  'kc.sl.hq': ['商品“{name}”是总部商品，用料按总部定的', '“{name}” is a head office item; its stock is as the head office set'],
+  'kc.sl.semi': ['现做现扣的半成品不能按件卖', 'A prepared item made as it is used cannot be sold by the piece'],
+  'kc.sl.sheet': ['把“{name}”挂到商品上', 'Sell “{name}” as an item'],
+  'kc.sl.sheet_hint': ['选一个还没扣库存的商品：以后它卖一份扣 1 {unit}（按件），卖完就停开着时卖完自动售罄', 'Pick an item that takes nothing from stock yet: from now on each sale takes 1 {unit} (by the piece), and it sells out by itself when none are left if “stop selling when out” is on'],
+  'kc.sl.search': ['搜商品名称', 'Search items'],
+  'kc.sl.go': ['挂上', 'Use'],
+  'kc.sl.none': ['没有找到商品', 'No items found'],
+  'kc.sl.done': ['已挂到商品上，卖出就扣库存', 'Done: selling the item now takes it from stock'],
+  'kc.sl.idle': ['还没商品在扣', 'No item takes it yet'],
+  'kc.sl.off': ['商品已不按件扣它，可以停用', 'Its item no longer takes it; you can stop using it'],
+  'kc.sl.link': ['挂到商品', 'Sell as an item'],
+  'kc.err.STOCK_ITEM_OWN': ['这是别的商品自己的份数，不能拿来扣', 'That one is another item’s own count and cannot be taken from'],
+  'kc.err.STOCK_SEMI_EXPAND': ['现做现扣的半成品没有账面，不能按件卖', 'A prepared item made as it is used has no stock level and cannot be sold by the piece'],
+  'kc.err.ITEM_TAKES_STOCK': ['这个商品已经在扣库存了，到商品的“用料”里改', 'This item already takes stock; change it on the item’s stock settings'],
   'kc.us.recipe_hint': ['卖一份扣这些原料，可以按规格分别写', 'Each portion takes these; write them per size if they differ'],
   'kc.us.recipe_off': ['按配方扣要先打开库存', 'Turn stock on to take by recipe'],
   'kc.us.save_first': ['先保存商品，再设用料', 'Save the item first, then set what it takes'],

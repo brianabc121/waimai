@@ -7,10 +7,14 @@
 // office's, locked: the store sets how many it has of one sold by the piece,
 // and may sell only so many (its own 仅剩 N 份) where the head office takes
 // nothing from stock, or its recipe is not taken here (no inventory).
+//
+// A store good sold by the piece is taken out of a stock item it picks
+// (§27.19): its own count (0), or one the store receives already — the
+// stock item named as the good is picked for it when it goes over.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, put } from '../../api'
 import { money, t } from '../../i18n'
-import { qtyNum, qtyText, stockError, toMilli, type Channel, type ItemStockTab, type OptionStockRow, type RecipeChoice } from '../../stock'
+import { qtyNum, qtyText, stockError, toMilli, type Channel, type CountPick, type ItemStockTab, type OptionStockRow, type RecipeChoice } from '../../stock'
 
 interface Pick { id: number; name: string; unit: string; class: string }
 // service: a service's supplies (耗材, §6.1), by recipe only, taken at checkout
@@ -20,11 +24,13 @@ interface OptRow { stock_item_id: number; mode: 'add' | 'adjust'; qty: string; p
 const tab = ref<(ItemStockTab & { items: Pick[] }) | null>(null)
 const error = ref('')
 const f = reactive({ mode: '' as '' | 'count' | 'recipe', have: '', haveTouched: false, refill: '',
+  // by the piece: the stock item it is taken out of, 0 its own count
+  src: 0,
   rows: [] as { stock_item_id: number; spec_id: number | null; qty: string; only: Channel }[],
   // the item's own 用料 of a template choice (个别商品单独改, §6.2)
   own: {} as Record<number, { own: boolean; rows: OptRow[] }> })
 let was = ''
-const snap = () => JSON.stringify({ m: f.mode, r: f.rows, h: f.haveTouched ? f.have : null, f: f.refill, o: f.own })
+const snap = () => JSON.stringify({ m: f.mode, s: f.mode === 'count' ? f.src : 0, r: f.rows, h: f.haveTouched ? f.have : null, f: f.refill, o: f.own })
 const optRows = (lines: OptionStockRow[]): OptRow[] => lines.map(l => ({ stock_item_id: l.stock_item_id, mode: l.mode,
   qty: l.qty ? qtyNum(l.qty) : '', pct: l.pct ? String(l.pct) : '', only: l.only }))
 
@@ -36,6 +42,8 @@ async function load() {
     f.have = v.mode === 'count' ? qtyNum(v.qty) : ''
     f.haveTouched = false
     f.refill = v.mode === 'count' && v.refill_to != null ? qtyNum(v.refill_to) : ''
+    const now = v.counts.find(c => c.id === v.stock_item_id)
+    f.src = v.mode === 'count' && now && !now.own ? now.id : 0
     f.rows = v.lines.map(l => ({ stock_item_id: l.stock_item_id, spec_id: l.spec_id, qty: qtyNum(l.qty), only: l.only }))
     f.own = Object.fromEntries(v.choices.filter(c => !c.spec).map(c => [c.id, { own: c.own, rows: c.own ? optRows(c.lines) : [] }]))
     was = snap()
@@ -45,6 +53,28 @@ async function load() {
 onMounted(load)
 // a service takes supplies by recipe only
 watch(() => props.service, v => { if (v && f.mode === 'count') f.mode = '' })
+
+// by the piece: its own count, or a stock item the store has (§27.19)
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+const own = computed(() => tab.value?.counts.find(c => c.own) ?? null)
+const others = computed(() => (tab.value?.counts ?? []).filter(c => !c.own))
+const ownLabel = computed(() => t('kc.us.src_own') + (own.value?.qty ? ' · ' + t('kc.us.src_have', { q: qtyText(own.value.qty, own.value.unit) }) : ''))
+const picked = computed<CountPick | null>(() => f.src ? others.value.find(c => c.id === f.src) ?? null : null)
+// the stock item named as the good: picked when it goes over to 按件, and
+// pointed at while the good's own count is empty and it has some
+const named = computed(() => tab.value ? others.value.find(c => same(c.name, tab.value!.item_name)) ?? null : null)
+const namedTip = computed(() => f.mode === 'count' && !hq.value && !f.src && named.value && named.value.qty > 0 && !(Number(f.have) > 0))
+watch(() => f.mode, (m, was) => {
+  if (m !== 'count' || was === 'count' || !tab.value || hq.value) return
+  if (tab.value.mode !== 'count') f.src = named.value?.id ?? 0
+})
+watch(() => f.src, (v, was) => {
+  if (v === was || !tab.value || v) return
+  // back to its own count: what it has of its own
+  const o = own.value
+  f.have = tab.value.mode === 'count' && tab.value.stock_item_id === o?.id ? qtyNum(tab.value.qty) : o && o.qty ? qtyNum(o.qty) : ''
+  f.haveTouched = false
+})
 
 // the head office's: what the store may pick (StoreHQStock.vue opens it)
 const hq = computed(() => tab.value?.hq ?? '')
@@ -72,11 +102,16 @@ function addRow() { f.rows.push({ stock_item_id: 0, spec_id: null, qty: '', only
 // save writes the tab when it changed; the item form calls it after saving the item
 async function save(): Promise<boolean> {
   if (!tab.value || snap() === was) return true
+  // out of a stock item the store has: its book is kept under 库存 (received,
+  // counted), as is a daily refill some other good may have put on it
+  const linked = f.mode === 'count' && !hq.value && f.src !== 0
   const body = {
     mode: f.mode,
-    qty: f.mode === 'count' && (f.haveTouched || tab.value.mode !== 'count') && f.have !== '' ? Math.max(0, Math.floor(Number(f.have))) : null,
+    stock_item_id: f.mode === 'count' && !hq.value ? f.src : 0,
+    qty: !linked && f.mode === 'count' && (f.haveTouched || tab.value.mode !== 'count') && f.have !== '' ? Math.max(0, Math.floor(Number(f.have))) : null,
     // 每天开店前自动补到 N 份 (今日限量, §6.4)
-    refill_to: f.mode === 'count' && f.refill !== '' ? Math.max(0, Math.floor(Number(f.refill))) : null,
+    refill_to: linked ? (tab.value.stock_item_id === f.src && tab.value.refill_to != null ? Math.round(tab.value.refill_to / 1000) : null)
+      : f.mode === 'count' && f.refill !== '' ? Math.max(0, Math.floor(Number(f.refill))) : null,
     lines: f.mode === 'recipe' && !hq.value ? f.rows.filter(r => r.stock_item_id && Number(r.qty) > 0)
       .map(r => ({ stock_item_id: r.stock_item_id, spec_id: r.spec_id, qty: toMilli(r.qty), yield_pct: null, only: r.only })) : [],
     choices: f.mode === 'recipe' && !hq.value ? Object.entries(f.own).filter(([id, o]) => o.own || tab.value?.choices.find(c => c.id === Number(id))?.own)
@@ -107,11 +142,25 @@ defineExpose({ save, settable })
 
       <template v-if="f.mode === 'count'">
         <div class="small muted">{{ t('kc.us.count_hint') }}</div>
-        <label class="field"><span>{{ t('kc.us.have') }}</span>
-          <input v-model="f.have" type="number" min="0" step="1" data-testid="item-stock-have" @input="f.haveTouched = true" /></label>
-        <label class="field"><span>{{ t('kc.us.refill') }}</span>
-          <input v-model="f.refill" type="number" min="0" step="1" :placeholder="t('kc.us.refill_ph')" data-testid="item-stock-refill" />
-          <small class="muted">{{ t('kc.us.refill_hint') }}</small></label>
+        <label v-if="!hq" class="field"><span>{{ t('kc.us.src') }}</span>
+          <select v-model="f.src" data-testid="item-stock-src">
+            <option :value="0">{{ ownLabel }}</option>
+            <option v-for="x in others" :key="x.id" :value="x.id">{{ x.name }} · {{ t('kc.us.src_have', { q: qtyText(x.qty, x.unit) }) }}</option>
+          </select>
+          <small class="muted">{{ picked ? t('kc.us.src_hint', { unit: picked.unit }) : t('kc.us.src_own_hint') }}</small></label>
+        <div v-if="namedTip && named" class="small warnline" data-testid="item-stock-src-tip">{{ t('kc.us.src_tip', { name: named.name, q: qtyText(named.qty, named.unit) }) }}
+          <button type="button" class="btn small link" data-testid="item-stock-src-use" @click="f.src = named.id">{{ t('kc.us.src_use') }}</button></div>
+        <template v-if="picked">
+          <div class="small" data-testid="item-stock-src-now">{{ t('kc.us.src_now', { q: qtyText(picked.qty, picked.unit) }) }}</div>
+          <div v-if="!picked.stop" class="small warnline" data-testid="item-stock-src-nostop">{{ t('kc.us.src_nostop', { name: picked.name }) }}</div>
+        </template>
+        <template v-else>
+          <label class="field"><span>{{ t('kc.us.have') }}</span>
+            <input v-model="f.have" type="number" min="0" step="1" data-testid="item-stock-have" @input="f.haveTouched = true" /></label>
+          <label class="field"><span>{{ t('kc.us.refill') }}</span>
+            <input v-model="f.refill" type="number" min="0" step="1" :placeholder="t('kc.us.refill_ph')" data-testid="item-stock-refill" />
+            <small class="muted">{{ t('kc.us.refill_hint') }}</small></label>
+        </template>
       </template>
 
       <fieldset v-else-if="f.mode === 'recipe'" class="recipe" :disabled="!!hq">

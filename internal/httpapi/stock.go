@@ -33,6 +33,9 @@ func (s *Server) stockRoutes(auth *gin.RouterGroup) {
 	auth.POST(b+"/stock/items", s.withBranch(pInvManage, s.saveStockItem))
 	auth.PUT(b+"/stock/items/:id", s.withBranch(pInvManage, s.saveStockItem))
 	auth.DELETE(b+"/stock/items/:id", s.withBranch(pInvManage, s.archiveStockItem))
+	// sold as it is: a good hung on a stock item by the piece (§27.19)
+	auth.GET(b+"/stock/sell-goods", s.withBranch(pInvManage, s.sellGoods))
+	auth.POST(b+"/stock/items/:id/sell", s.withBranch(pInvManage, s.sellStockItem))
 	auth.POST(b+"/stock/categories", s.withBranch(pInvManage, s.saveStockCategory))
 	auth.PUT(b+"/stock/categories/:id", s.withBranch(pInvManage, s.saveStockCategory))
 	auth.DELETE(b+"/stock/categories/:id", s.withBranch(pInvManage, s.saveStockCategory))
@@ -670,6 +673,25 @@ func (s *Server) archiveStockItem(c *gin.Context, bid int64) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.ArchiveStockItem(c, bid, id))
+}
+
+func (s *Server) sellGoods(c *gin.Context, bid int64) {
+	v, err := s.App.SellGoods(c, bid, c.Query("q"))
+	reply(c, gin.H{"goods": v}, err)
+}
+
+func (s *Server) sellStockItem(c *gin.Context, bid int64) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		ItemID int64 `json:"item_id"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SellStockItem(c, bid, id, in.ItemID, staffActor(c)))
 }
 
 func (s *Server) saveStockCategory(c *gin.Context, bid int64) {
