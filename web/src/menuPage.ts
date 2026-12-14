@@ -145,6 +145,7 @@ extend({
   'mx.sl.v.new_store': ['开店时复制', 'Copied when the store opened'],
   'mx.sl.v.import': ['Excel 导入', 'Excel import'],
   'mx.sl.v.image_import': ['图片识别导入', 'Image import'],
+  'mx.sl.v.stock': ['库存总览（下架用到的商品）', 'Stock overview (items using it)'],
   'mx.sl.platform': ['平台', 'Platform'],
   'mx.sl.system': ['系统', 'System'],
   'mx.sl.empty': ['还没有上下架变化', 'No changes yet'],
