@@ -233,14 +233,49 @@ type ItemStock struct {
 	NoPrice []string         `json:"no_price"`
 	// Items are the stock items a row can take (the merchant's, not those
 	// of other items sold by the piece).
-	Items     []StockPick `json:"items"`
+	Items []StockPick `json:"items"`
+	// Counts are what a store good can be sold by the piece out of (§27.19):
+	// its own (Own, made when first wanted) or one the store has already
+	Counts    []CountPick `json:"counts"`
 	ItemName  string      `json:"item_name"`
 	ItemPrice int64       `json:"item_price"`
 }
 
+// CountPick is a stock item a good can be sold by the piece out of, with
+// this store's book of it (thousandths) and whether it stops selling.
+type CountPick struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Unit  string `json:"unit"`
+	Class string `json:"class"`
+	Qty   int64  `json:"qty"`
+	Stop  bool   `json:"stop"`
+	Own   bool   `json:"own,omitempty"`
+}
+
+// pieceSources: the item's own stock item (stopped or not) and the
+// merchant's others that stand for no item and have a book (not a
+// semi-finished item made as it is used); 成品 first.
+func pieceSources(ctx context.Context, q Querier, branchID, itemID int64) ([]CountPick, error) {
+	rows, err := q.Query(ctx, `SELECT s.id, s.name, s.unit, s.class, COALESCE(l.qty, 0), COALESCE(l.stop, s.stop_default), s.for_item IS NOT NULL
+		FROM stock_items s JOIN branches b ON b.merchant_id = s.merchant_id
+		LEFT JOIN stock_levels l ON l.stock_item_id = s.id AND l.branch_id = b.id
+		WHERE b.id=$1 AND s.for_hq_item IS NULL AND (s.for_item=$2
+			OR s.for_item IS NULL AND NOT s.archived AND NOT (s.class = 'semi' AND s.semi_mode = 'expand'))
+		ORDER BY s.for_item IS NULL, s.class <> 'product', s.name, s.id`, branchID, itemID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (CountPick, error) {
+		var x CountPick
+		return x, r.Scan(&x.ID, &x.Name, &x.Unit, &x.Class, &x.Qty, &x.Stop, &x.Own)
+	})
+}
+
 // ItemStockInput writes the 用料 tab. By the piece: StockItemID names the
-// stock item (0 makes one named as the item), Qty sets the book to so many
-// pieces (nil leaves it), RefillTo is 每天补到 N 份.
+// stock item (0 the item's own, made named as the item; or one of Counts),
+// Qty sets the book to so many base units (nil leaves it), RefillTo is
+// 每天补到 N 份.
 type ItemStockInput struct {
 	Mode        string      `json:"mode"`
 	StockItemID int64       `json:"stock_item_id"`
@@ -283,6 +318,12 @@ func (a *App) ItemStockTab(ctx context.Context, u *User, branchID, itemID int64)
 	out.Enabled = set.Enabled
 	if out.Items, err = StockPicks(ctx, a.DB, branchID); err != nil {
 		return nil, err
+	}
+	out.Counts = []CountPick{}
+	if out.HQ == "" {
+		if out.Counts, err = pieceSources(ctx, a.DB, branchID, itemID); err != nil {
+			return nil, err
+		}
 	}
 	var sid *int64
 	err = a.DB.QueryRow(ctx, `SELECT mode, stock_item_id FROM menu_item_stock WHERE item_id=$1`, itemID).Scan(&out.Mode, &sid)
@@ -597,6 +638,9 @@ func (a *App) SaveItemStock(ctx context.Context, branchID, itemID int64, in Item
 				return err
 			}
 		}
+		if err := dropOwnStock(ctx, tx, itemID); err != nil {
+			return err
+		}
 		if err := saveRecipe(ctx, tx, mid, itemID, in.Lines); err != nil {
 			return err
 		}
@@ -648,6 +692,30 @@ func saveItemChoices(ctx context.Context, tx pgx.Tx, merchantID, itemID int64, i
 // the item's own (made once, renamed with it). The store's book of it is
 // made too.
 func itemCount(ctx context.Context, tx pgx.Tx, branchID, merchantID, itemID int64, name string, sid int64, actor Actor) (int64, error) {
+	if sid != 0 {
+		// one the store has already, a received 椰子水 (§6.1, 27.19): not
+		// the own one of another item or of a head office good, nor a
+		// semi-finished item made as it is used (it has no book)
+		var forItem *int64
+		var hq, archived, expand bool
+		err := tx.QueryRow(ctx, `SELECT for_item, for_hq_item IS NOT NULL, archived, class = 'semi' AND semi_mode = 'expand'
+			FROM stock_items WHERE id=$1 AND merchant_id=$2`, sid, merchantID).Scan(&forItem, &hq, &archived, &expand)
+		if isNoRows(err) {
+			return 0, ErrValidation("no such stock item")
+		} else if err != nil {
+			return 0, err
+		}
+		switch {
+		case forItem != nil && *forItem == itemID:
+			sid = 0 // its own, made again if it was stopped
+		case forItem != nil || hq:
+			return 0, Err(http.StatusConflict, "STOCK_ITEM_OWN", "that stock item stands for another item")
+		case archived:
+			return 0, ErrValidation("no such stock item")
+		case expand:
+			return 0, Err(http.StatusConflict, "STOCK_SEMI_EXPAND", "a semi-finished item made as it is used has no book to sell from")
+		}
+	}
 	if sid == 0 {
 		err := tx.QueryRow(ctx, `SELECT id FROM stock_items WHERE for_item=$1`, itemID).Scan(&sid)
 		if isNoRows(err) {
@@ -660,15 +728,6 @@ func itemCount(ctx context.Context, tx pgx.Tx, branchID, merchantID, itemID int6
 		}
 		if _, err := tx.Exec(ctx, `UPDATE stock_items SET archived=false WHERE id=$1`, sid); err != nil {
 			return 0, err
-		}
-	} else {
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived)`,
-			sid, merchantID).Scan(&ok); err != nil {
-			return 0, err
-		}
-		if !ok {
-			return 0, ErrValidation("no such stock item")
 		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO menu_item_stock (item_id, mode, stock_item_id, updated_by) VALUES ($1, 'count', $2, $3)
@@ -699,7 +758,10 @@ func setItemLimit(ctx context.Context, tx pgx.Tx, branchID, itemID int64, n *int
 		} else if err != nil {
 			return err
 		}
-		return dropRefill(ctx, tx, branchID, was)
+		if err := dropRefill(ctx, tx, branchID, was); err != nil {
+			return err
+		}
+		return dropOwnStock(ctx, tx, itemID)
 	}
 	var name, kind string
 	if err := tx.QueryRow(ctx, `SELECT name, kind FROM menu_items WHERE id=$1 AND branch_id=$2`, itemID, branchID).Scan(&name, &kind); err != nil {
@@ -729,6 +791,25 @@ func setItemLimit(ctx context.Context, tx pgx.Tx, branchID, itemID int64, n *int
 func dropRefill(ctx context.Context, tx pgx.Tx, branchID, stockItemID int64) error {
 	_, err := tx.Exec(ctx, `UPDATE stock_levels l SET refill_to=NULL, updated_at=now()
 		WHERE l.branch_id=$1 AND l.stock_item_id=$2 AND l.refill_to IS NOT NULL AND NOT EXISTS (`+refillUserSQL+`)`, branchID, stockItemID)
+	return err
+}
+
+// dropOwnStock stops (停用) the stock item made for an item sold by the
+// piece once nothing takes it and nothing is left of it (§27.19): the item
+// went over to its recipe, to nothing, or to a stock item the store has
+// already, and its own one stands empty in the overview as a second 椰子水
+// nobody sells. Not while any book of it holds something, nor while an
+// order that took from it is still open (rejecting or cancelling it gives
+// back to it). Taking it by the piece again makes it again (itemCount).
+func dropOwnStock(ctx context.Context, tx pgx.Tx, itemID int64) error {
+	_, err := tx.Exec(ctx, `UPDATE stock_items s SET archived=true, updated_at=now() WHERE s.for_item=$1 AND NOT s.archived
+		AND NOT EXISTS (SELECT 1 FROM menu_item_stock m WHERE m.stock_item_id = s.id)
+		AND NOT EXISTS (SELECT 1 FROM recipe_lines r WHERE r.stock_item_id = s.id)
+		AND NOT EXISTS (SELECT 1 FROM option_stock_lines o WHERE o.stock_item_id = s.id)
+		AND NOT EXISTS (SELECT 1 FROM stock_levels l WHERE l.stock_item_id = s.id AND (l.qty <> 0 OR l.amount <> 0 OR l.held <> 0))
+		AND NOT EXISTS (SELECT 1 FROM stock_moves v JOIN orders o ON o.id = v.order_id
+			WHERE v.stock_item_id = s.id AND v.kind = 'sale' AND o.acceptance_status NOT IN ('rejected', 'cancelled')
+			AND o.completed_at IS NULL AND o.closed_at IS NULL)`, itemID)
 	return err
 }
 

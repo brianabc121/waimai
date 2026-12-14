@@ -10,6 +10,7 @@ import { can, currentRole, session } from '../../session'
 import { bookText, finePrice, haveOf, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
   type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview, type StockBatch, type Waste } from '../../stock'
 import StockItemForm from './StockItemForm.vue'
+import StockSellSheet from './StockSellSheet.vue'
 import { reasonText, REJECT_CODES } from '../../stockReceive'
 import ReceiveForm from './ReceiveForm.vue'
 import ReceiptsPanel from './ReceiptsPanel.vue'
@@ -108,6 +109,11 @@ const editing = ref<StockItem | null>(null)
 const creating = ref(false)
 function edit(x: StockItem | null) { editing.value = x; creating.value = !x; notice.value = '' }
 async function saved() { editing.value = null; creating.value = false; notice.value = t('kc.it.saved'); await load() }
+// 还没商品在扣 (§27.19): a 成品 no good of the store takes, or a good's own
+// count it went off; a 成品 is hung on a good from here (挂到商品)
+const idle = (x: StockItem) => !x.used && (!!x.for_item || x.class === 'product')
+const selling = ref<StockItem | null>(null)
+async function sold() { selling.value = null; notice.value = t('kc.sl.done'); await load() }
 
 async function enable(on: boolean) {
   if (!ov.value) return
@@ -371,7 +377,9 @@ async function drop(kind: 'categories' | 'places', id: number) {
               <tr v-for="x in items" :key="x.id" :data-stock="x.name" :data-status="x.counting ? 'counting' : x.level?.status">
                 <td><span v-if="x.code" class="ox-code" data-testid="stock-code">{{ x.code }}</span> <b>{{ x.name }}</b>
                   <div class="small muted"><span v-if="catName(x.category_id)">{{ catName(x.category_id) }} · </span>
-                    <span v-if="x.for_item">{{ t('kc.for_item') }}</span><span v-else-if="x.used">{{ t('kc.used', { n: x.used }) }}</span></div></td>
+                    <span v-if="idle(x)" class="idle" data-testid="stock-idle">{{ t(x.for_item ? 'kc.sl.off' : 'kc.sl.idle') }}<button v-if="manage && !x.for_item"
+                      type="button" class="btn small link" data-act="sell" @click="selling = x">{{ t('kc.sl.link') }}</button></span>
+                    <span v-else-if="x.for_item">{{ t('kc.for_item') }}</span><span v-else-if="x.used">{{ t('kc.used', { n: x.used }) }}</span></div></td>
                 <td :data-label="t('kc.col.class')">{{ t('kc.class.' + x.class) }}</td>
                 <td class="right" :data-label="t('kc.col.book')"><span v-if="x.level?.status === 'made'" class="small muted" data-testid="stock-book">{{ t('kc.status.made') }}</span>
                   <span v-else-if="x.counting" class="ox-pill info" data-testid="stock-book">🙈 {{ t('kc.ct.status.counting') }}</span>
@@ -559,6 +567,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       </template>
 
       <StockItemForm v-if="(editing || creating) && ov" :item="editing" :overview="ov" :base="base" @close="editing = null; creating = false" @saved="saved" />
+      <StockSellSheet v-if="selling" :base="base" :item="selling" @close="selling = null" @saved="sold" />
       <ReceiveForm v-if="(receiving || receiveOrder || fixing) && ov" :overview="ov" :base="base" :cur="cur" :order="receiveOrder" :fix="fixing"
         :can-new="manage" :tpl="receiveOrder || fixing ? null : asked.tpl" @close="receiving = false; receiveOrder = null; fixing = null; asked.tpl = null"
         @done="d => { asked.tpl = null; received(d) }" @reload="load" />
@@ -579,6 +588,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
 <style scoped>
 .held { color: #9a5b00; }
+.idle { color: #9a5b00; }
+.idle .btn { margin-left: 4px; }
 td.stale { color: #9a5b00; font-weight: 600; }
 .xbox { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; display: grid; gap: 8px; margin: 0; }
 .xbox legend { font-weight: 600; padding: 0 4px; }

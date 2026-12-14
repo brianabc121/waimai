@@ -489,6 +489,9 @@ type StockItemInput struct {
 	ParDays   *int    `json:"par_days"`
 	Places    []int64 `json:"places"`
 	Unused    bool    `json:"unused"`
+	// SellItems: goods of the store that take nothing from stock yet, sold
+	// by the piece out of it from now on (a new 椰子水 named as a good, §27.19)
+	SellItems []int64 `json:"sell_items"`
 }
 
 func (in *StockItemInput) clean() error {
@@ -523,6 +526,10 @@ func (in *StockItemInput) clean() error {
 	if len(in.Units) > stockUnitsMax {
 		return ErrValidation("at most 6 packing units")
 	}
+	if len(in.SellItems) > 10 {
+		return ErrValidation("at most 10 goods sold out of it")
+	}
+	in.SellItems = slices.Compact(slices.Sorted(slices.Values(in.SellItems)))
 	seen := map[string]bool{}
 	for i := range in.Units {
 		u := &in.Units[i]
@@ -637,6 +644,11 @@ func (a *App) SaveStockItem(ctx context.Context, branchID, id int64, in StockIte
 		}
 		if err := saveStockLevelSettings(ctx, tx, branchID, id, in); err != nil {
 			return err
+		}
+		for _, item := range in.SellItems {
+			if err := sellStockItem(ctx, tx, branchID, mid, id, item, actor); err != nil {
+				return err
+			}
 		}
 		return branchChanged(ctx, tx, branchID)
 	})

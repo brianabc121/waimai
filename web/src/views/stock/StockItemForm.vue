@@ -2,10 +2,14 @@
 // One stock item: what it is, its base and packing units, what a prepared
 // item's batch takes, and this store's settings (卖完就停, alert, usual
 // level). docs/INVENTORY_DESIGN.md §6.1.
+//
+// A new one named as a good that takes nothing from stock yet (a 椰子水
+// typed in the receiving grid) is a 成品 by default, and the good is sold by
+// the piece out of it once it is saved (§27.19, sell_items).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { del, get, post, put } from '../../api'
 import { t } from '../../i18n'
-import { qtyNum, qtyText, STOCK_CLASSES, stockError, toMilli, type StockBatch, type StockClass, type StockItem, type StockOverview } from '../../stock'
+import { qtyNum, qtyText, STOCK_CLASSES, stockError, toMilli, type SellGood, type StockBatch, type StockClass, type StockItem, type StockOverview } from '../../stock'
 import '../../stockMake'
 import '../../stockGridMore'
 import '../../stockTodo'
@@ -46,7 +50,44 @@ watch(() => [f.class, f.semi_mode, String(f.batch ?? '')] as const, ([c, m, b]) 
   }
 })
 const stopTouched = ref(!!it?.level?.stop_set)
-function pickClass(c: StockClass) { f.class = c; if (!stopTouched.value) f.stop = stopDefault(c) }
+// picked by hand, the class and the unit stay as they are
+const classTouched = ref(false)
+const unitTouched = ref(false)
+function pickClass(c: StockClass, byHand = true) { f.class = c; if (byHand) classTouched.value = true; if (!stopTouched.value) f.stop = stopDefault(c) }
+
+// goods named as a new one (§27.19): those taking nothing from stock yet are
+// sold by the piece out of it, ticked to start with
+const goods = ref<SellGood[]>([])
+const sell = reactive<Record<number, boolean>>({})
+const free = (g: SellGood) => !g.mode && !g.hq
+const sellable = computed(() => f.class !== 'semi' || f.semi_mode === 'stock')
+let auto = false // made a 成品 in pc because of a good's name
+let lookAt = 0
+async function look() {
+  const name = f.name.trim()
+  const n = ++lookAt
+  let found: SellGood[] = []
+  if (!it && name) {
+    try {
+      const v = await get<{ goods: SellGood[] }>(`${props.base}/stock/sell-goods?q=${encodeURIComponent(name)}`)
+      found = v.goods.filter(g => g.name.trim().toLowerCase() === name.toLowerCase())
+    } catch { /* not allowed or offline: nothing offered */ }
+  }
+  if (n !== lookAt) return
+  goods.value = found
+  for (const g of found) if (free(g) && !(g.id in sell)) sell[g.id] = true
+  const any = found.some(free)
+  if (any && !classTouched.value && f.class !== 'product') { pickClass('product', false); auto = true }
+  if (any && !unitTouched.value && f.unit === 'g') { f.unit = 'pc'; auto = true }
+  if (!any && auto) {
+    auto = false
+    if (!classTouched.value) pickClass('raw', false)
+    if (!unitTouched.value && f.unit === 'pc') f.unit = 'g'
+  }
+}
+let lookTimer = 0
+watch(() => f.name, () => { clearTimeout(lookTimer); lookTimer = window.setTimeout(look, 300) })
+onMounted(look)
 const others = computed(() => props.overview.items.filter(x => x.id !== it?.id && !x.for_item))
 const unitOf = (id: number) => props.overview.items.find(x => x.id === id)?.unit ?? ''
 const error = ref('')
@@ -74,6 +115,7 @@ async function save() {
     alert_qty: f.alert === '' ? null : toMilli(f.alert), par_qty: f.par === '' ? null : toMilli(f.par),
     alert_days: f.alertDays === '' ? null : Math.round(Number(f.alertDays)), par_days: it?.level?.par_days ?? null,
     places: it?.level?.places ?? [],
+    sell_items: !it && sellable.value ? goods.value.filter(g => free(g) && sell[g.id]).map(g => g.id) : [],
   }
   busy.value = true
   try {
@@ -106,10 +148,21 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
             <option :value="null">{{ t('kc.it.no_cat') }}</option>
             <option v-for="c in overview.categories" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
           <label class="field"><span>{{ t('kc.it.unit') }}</span><input v-model="f.unit" maxlength="12" required list="kc-base-units" :disabled="!!it?.used"
-            data-testid="stock-item-unit" />
+            data-testid="stock-item-unit" @input="unitTouched = true" />
             <datalist id="kc-base-units"><option v-for="u in BASE_UNITS" :key="u" :value="u" /></datalist>
             <small class="muted">{{ t('kc.it.unit_hint') }}</small></label>
         </div>
+
+        <fieldset v-if="goods.length" class="box" data-testid="stock-sell">
+          <legend>{{ t('kc.sl.title') }}</legend>
+          <template v-for="g in goods" :key="g.id">
+            <label v-if="free(g) && sellable" class="check" :data-good="g.name"><input v-model="sell[g.id]" type="checkbox" data-testid="stock-sell-item" />
+              {{ t('kc.sl.each', { name: g.name, unit: f.unit }) }}</label>
+            <small v-else class="muted" :data-good="g.name">{{ free(g) ? t('kc.sl.semi') : g.hq ? t('kc.sl.hq', { name: g.name })
+              : g.mode === 'recipe' ? t('kc.sl.recipe', { name: g.name }) : t('kc.sl.count', { name: g.name, stock: g.stock ?? '' }) }}</small>
+          </template>
+          <small v-if="sellable && goods.some(free)" class="muted">{{ t('kc.sl.hint') }}</small>
+        </fieldset>
 
         <fieldset class="box" data-testid="stock-expiry">
           <label class="row check"><input v-model="f.expiry" type="checkbox" data-testid="stock-expiry-on" /><b>{{ t('kc.ex.on') }}</b></label>
@@ -180,7 +233,7 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
         <label class="field"><span>{{ t('kc.it.note') }}</span><input v-model="f.note" maxlength="200" /></label>
       </div>
       <div class="sheet-foot row">
-        <button v-if="it && !it.for_item" type="button" class="btn danger" data-testid="stock-item-archive" @click="archive">{{ t('kc.it.archive') }}</button>
+        <button v-if="it && (!it.for_item || !it.used)" type="button" class="btn danger" data-testid="stock-item-archive" @click="archive">{{ t('kc.it.archive') }}</button>
         <button type="button" class="btn grow" @click="emit('close')">{{ t('cancel') }}</button>
         <button class="btn primary grow" :disabled="busy" data-testid="stock-item-save">{{ t('save') }}</button>
       </div>

@@ -174,11 +174,13 @@ func TestStockRefillGoesWithItem(t *testing.T) {
 		t.Fatalf("filled up for items gone: %d moves", n)
 	}
 
-	// two items by the piece from one stock item: one leaving keeps it
-	s.pieceItem(t, "water", s.water, &ten)
-	noErr(t, a.SaveItemStock(ctx, s.branchID, s.chicken, app.ItemStockInput{Mode: "count", StockItemID: s.ids["water"], RefillTo: &ten}, sys))
+	// two items by the piece from one stock item: one leaving keeps it. The
+	// stock item is one the store has (docs/INVENTORY_DESIGN.md §27.19): an
+	// item's own count is its alone (STOCK_ITEM_OWN), as at the head office.
+	noErr(t, a.SaveItemStock(ctx, s.branchID, s.water, app.ItemStockInput{Mode: "count", StockItemID: s.ids["cupM"], RefillTo: &ten}, sys))
+	noErr(t, a.SaveItemStock(ctx, s.branchID, s.chicken, app.ItemStockInput{Mode: "count", StockItemID: s.ids["cupM"], RefillTo: &ten}, sys))
 	noErr(t, a.SaveItemStock(ctx, s.branchID, s.water, app.ItemStockInput{Mode: "recipe"}, sys))
-	if to := refill("water"); to == nil || *to != 10*milli {
+	if to := refill("cupM"); to == nil || *to != 10*milli {
 		t.Fatalf("kept for the other item: %v", to)
 	}
 	s.clean(t, "refill")
