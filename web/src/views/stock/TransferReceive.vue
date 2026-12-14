@@ -9,7 +9,7 @@
 import { computed, reactive, ref } from 'vue'
 import { post } from '../../api'
 import { t } from '../../i18n'
-import { qtyNum, qtyText, stockError, toMilli } from '../../stock'
+import { qtyNum, qtyText, stockError, toMilli, unitLabel } from '../../stock'
 import '../../stockTransfer'
 import type { TransferDoc } from '../../stockTransfer'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
@@ -61,7 +61,7 @@ type Line = TransferDoc['lines'][number]
 const expiring = props.doc.lines.some(l => l.expires_on)
 const cols = computed<GridCol[]>(() => [
   { key: 'item', label: t('kc.gd.col.item'), kind: 'show', width: '30%', test: 'grid-item', get: (l: Line) => l.name },
-  { key: 'unit', label: t('kc.gd.col.unit'), kind: 'show', width: '70px', test: 'grid-unit', get: (l: Line) => l.unit },
+  { key: 'unit', label: t('kc.gd.col.unit'), kind: 'show', width: '70px', test: 'grid-unit', get: (l: Line) => unitLabel(l.unit) },
   ...(expiring ? [{ key: 'expires', label: t('kc.gd.col.batch'), kind: 'show', width: '100px', test: 'grid-expires', get: (l: Line) => l.expires_on ?? '' } as GridCol] : []),
   { key: 'sent', label: t('kc.tf.col.sent'), kind: 'show', width: '90px', right: true, test: 'grid-sent', get: (l: Line) => qtyNum(l.qty) },
   { key: 'got', label: t('kc.tf.col.got'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-got',
@@ -107,7 +107,7 @@ const watchList = computed<Watch[]>(() => props.doc.lines.flatMap((l, i) => {
           <span><b>{{ l.name }}</b><span class="small muted"> · {{ t('kc.tf.col.sent') }} {{ qtyText(l.qty, l.unit) }}</span>
             <span v-if="l.expires_on" class="small muted"> · {{ t('kc.tf.expires', { day: l.expires_on }) }}</span></span>
           <label class="got"><input v-model="got[l.id!]" type="number" min="0" step="any" :aria-label="t('kc.tf.col.got')" data-testid="transfer-got" />
-            <span>{{ l.unit }}</span></label>
+            <span>{{ unitLabel(l.unit) }}</span></label>
           <span v-if="shortOf(l.id!, l.qty) > 0" class="short small" data-testid="transfer-short">{{ t('kc.tf.rc.short', { qty: qtyText(shortOf(l.id!, l.qty), l.unit) }) }}</span>
         </div>
         <label v-if="!work" class="field"><span>{{ t('kc.tf.rc.loss_by') }}</span>

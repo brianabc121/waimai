@@ -12,7 +12,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, newKey, post } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
-import { qtyNum, qtyText, stockError, type StockDoc, type StockOverview } from '../../stock'
+import { qtyNum, qtyText, stockError, type StockDoc, type StockOverview, unitLabel } from '../../stock'
 import { dayText, daysText, docSupplier, orderPill, supplierName, termsText, type BuyPerson, type SuggestGroup, type Supplier } from '../../stockBuy'
 import OrderSheet from './OrderSheet.vue'
 import SupplierBook from './SupplierBook.vue'
@@ -129,7 +129,7 @@ const ask = ref<{ people: BuyPerson[]; who: number; title: string; amount: strin
 let askKey = ''
 async function askBuy(g: SuggestGroup) {
   const lines = g.lines.filter(l => ticks.value[tk(g, l.stock_item_id)]?.on && Number(ticks.value[tk(g, l.stock_item_id)].qty) > 0)
-  const title = lines.map(l => `${l.name} ${ticks.value[tk(g, l.stock_item_id)].qty} ${l.unit_name}`).join('、').slice(0, 60)
+  const title = lines.map(l => `${l.name} ${ticks.value[tk(g, l.stock_item_id)].qty} ${unitLabel(l.unit_name)}`).join('、').slice(0, 60)
   try {
     const r = await get<{ people: BuyPerson[] }>(`${props.base}/stock/buy-ask`)
     const amount = groupAmount(g)
@@ -195,7 +195,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
                 <td class="right" :data-label="t('kc.b.sg.col.target')">{{ qtyText(l.target, l.unit) }}</td>
                 <td :data-label="t('kc.b.sg.col.qty')"><span v-if="ticks[tk(g, l.stock_item_id)]" class="row qty">
                   <input v-model="ticks[tk(g, l.stock_item_id)].qty" type="number" min="0" step="any" :disabled="!g.supplier" data-testid="suggest-qty" />
-                  <span>{{ l.unit_name }}</span></span></td>
+                  <span>{{ unitLabel(l.unit_name) }}</span></span></td>
                 <td v-if="costs" class="right ox-money" :data-label="t('kc.b.sg.col.amount')">{{ l.amount != null ? money(l.amount, cur) : '—' }}</td>
               </tr>
             </tbody>

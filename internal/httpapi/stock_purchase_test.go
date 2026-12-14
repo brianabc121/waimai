@@ -41,7 +41,7 @@ func TestStockPurchaseOverHTTP(t *testing.T) {
 		t.Fatalf("the order %v", o)
 	}
 	path := fmt.Sprintf("%s/stock/orders/%v", base, o["id"])
-	if txt := owner.want(200, "", "GET", path+"/text", nil)["text"].(string); !strings.Contains(txt, "鲜奶 1L × 3000 ml") {
+	if txt := owner.want(200, "", "GET", path+"/text", nil)["text"].(string); !strings.Contains(txt, "鲜奶 1L × 3000 毫升") {
 		t.Fatalf("the text %q", txt)
 	}
 	owner.want(200, "", "POST", path+"/send", nil)

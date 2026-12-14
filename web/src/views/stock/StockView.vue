@@ -8,7 +8,7 @@ import { del, get, post, put } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { bookText, finePrice, haveOf, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
-  type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview, type StockBatch, type Waste } from '../../stock'
+  type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview, type StockBatch, type Waste, unitLabel } from '../../stock'
 import StockItemForm from './StockItemForm.vue'
 import StockSellSheet from './StockSellSheet.vue'
 import { reasonText, REJECT_CODES } from '../../stockReceive'
@@ -266,7 +266,7 @@ watch(() => ov.value?.settings, s => {
   extras.value = (s.takeout_extras ?? []).map(x => ({ stock_item_id: x.stock_item_id, qty: qtyNum(x.qty) }))
 }, { immediate: true })
 const extraPicks = computed(() => (ov.value?.items ?? []).filter(x => !x.for_item))
-const unitOf = (id: number) => ov.value?.items.find(x => x.id === id)?.unit ?? ''
+const unitOf = (id: number) => unitLabel(ov.value?.items.find(x => x.id === id)?.unit)
 async function saveSettings() {
   const body = { ...set.value, takeout_extras: extras.value.filter(x => x.stock_item_id && Number(x.qty) > 0)
     .map(x => ({ stock_item_id: x.stock_item_id, qty: toMilli(x.qty) })), count_amount: toMinor(countAmount.value),
@@ -387,7 +387,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
                   <div v-if="x.level?.held" class="small held" data-testid="stock-held">{{ t('kc.held', { n: qtyText(x.level.held, x.unit), m: qtyText(haveOf(x.level), x.unit) }) }}</div>
                   <div v-if="x.level?.pending" class="small muted">{{ t('kc.pending', { n: qtyText(x.level.pending, x.unit) }) }}</div></td>
                 <td :data-label="t('kc.lv.last')" data-testid="stock-last" :class="{ stale: stale(x) }">{{ lastText(x) }}</td>
-                <td v-if="ov.can_cost" class="right" :data-label="t('kc.col.avg')"><template v-if="x.level?.avg_price || x.level?.last_price">{{ finePrice(x.level?.avg_price || x.level?.last_price, cur) }}<span class="muted"> / {{ x.unit }}</span></template><span v-else class="muted">—</span></td>
+                <td v-if="ov.can_cost" class="right" :data-label="t('kc.col.avg')"><template v-if="x.level?.avg_price || x.level?.last_price">{{ finePrice(x.level?.avg_price || x.level?.last_price, cur) }}<span class="muted"> / {{ unitLabel(x.unit) }}</span></template><span v-else class="muted">—</span></td>
                 <td v-if="ov.can_cost" class="right ox-money" :data-label="t('kc.col.amount')">{{ x.level?.amount != null ? money(x.level.amount, cur) : '—' }}</td>
                 <td :data-label="t('kc.col.stop')">{{ x.level?.stop ? '✓' : '' }}</td>
                 <td class="right nowrap">

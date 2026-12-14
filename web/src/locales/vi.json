@@ -16019,5 +16019,10 @@
  "kc.sl.link": "Gắn vào món",
  "kc.err.STOCK_ITEM_OWN": "Đây là số đếm riêng của món khác, không dùng để trừ được",
  "kc.err.STOCK_SEMI_EXPAND": "Bán thành phẩm làm đến đâu trừ đến đó không có tồn sổ sách, không bán theo cái được",
- "kc.err.ITEM_TAKES_STOCK": "Món này đã trừ kho rồi, sửa trong “Nguyên liệu” của món"
+ "kc.err.ITEM_TAKES_STOCK": "Món này đã trừ kho rồi, sửa trong “Nguyên liệu” của món",
+ "kc.u.g": "g",
+ "kc.u.kg": "kg",
+ "kc.u.ml": "ml",
+ "kc.u.l": "lít",
+ "kc.u.pc": "cái"
 }

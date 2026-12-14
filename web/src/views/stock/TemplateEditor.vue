@@ -8,7 +8,7 @@
 import { computed, reactive, ref } from 'vue'
 import { post, put } from '../../api'
 import { t } from '../../i18n'
-import { haveOf, MILLI, qtyNum, reasonName, stockError, toMilli, type StockItem, type StockOverview, type WasteReason } from '../../stock'
+import { haveOf, MILLI, qtyNum, reasonName, stockError, toMilli, type StockItem, type StockOverview, type WasteReason, unitLabel } from '../../stock'
 import { supplierName, type Supplier } from '../../stockBuy'
 import type { StockStore } from '../../stockTransfer'
 import { fillUp, hasPar, howFor, parOf, TPL_KINDS, tplKindName, type StockTemplate, type TemplateHQ, type TplHow, type TplKind } from '../../stockTemplates'
@@ -57,7 +57,7 @@ function pick(l: Line) {
 }
 const unitOf = (l: Line) => itemOf(l.stock_item_id)?.units.find(u => u.id === l.unit_id)
 const factorOf = (l: Line) => unitOf(l)?.factor ?? MILLI
-const unitName = (l: Line) => unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit ?? ''
+const unitName = (l: Line) => unitLabel(unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit)
 const inUnit = (milli: number | null | undefined, l: Line) => milli == null || !l.stock_item_id ? '' : qtyNum(Math.round(milli * MILLI / factorOf(l)))
 const str = (v: Cell) => v == null ? '' : String(v)
 // the other store's levels are not here: a transfer's 补到标准量 is worked out there
@@ -85,7 +85,7 @@ const cols = computed<GridCol[]>(() => {
       get: l => l.stock_item_id || null, set: (l, v) => { l.stock_item_id = Number(v) || 0; pick(l) },
       mark: l => l.off ? 'bad' : '' },
     { key: 'unit', label: t('kc.gd.col.unit'), kind: 'select', width: '80px', test: 'grid-unit', ro: l => !l.stock_item_id,
-      options: l => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))],
+      options: l => [{ value: 0 as Cell, label: unitLabel(itemOf(l.stock_item_id)?.unit) }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: unitLabel(u.name) }))],
       get: l => l.unit_id, text: l => unitName(l), set: (l, v) => { l.unit_id = Number(v) || 0 } },
     { key: 'how', label: t('kc.tp.col.how'), kind: 'select', width: '130px', test: 'grid-how', ro: l => !l.stock_item_id, stop: l => !!l.stock_item_id,
       options: () => hows.value.map(h => ({ value: h as Cell, label: t('kc.tp.how.' + h) })),
@@ -163,8 +163,8 @@ const page = computed(() => wide.value && prefer.value)
 function switchTo(grid: boolean) { prefer.value = grid; setGridPrefer(grid) }
 const sheetRef = ref<InstanceType<typeof StockGrid> | null>(null)
 const row = ref(0)
-const itemMeta = (it: StockItem) => [it.units.find(u => u.buy_default)?.name ?? it.unit,
-  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+const itemMeta = (it: StockItem) => [unitLabel(it.units.find(u => u.buy_default)?.name ?? it.unit),
+  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + unitLabel(it.unit) : ''].filter(Boolean).join(' · ')
 // F7 and pasting give a number: a line given one takes so many, the rest fill up as their kind does
 const given = (l: Line) => { if (toMilli(l.qty) > 0) l.how = 'fixed' }
 const tools = useGridTools<Line>({
@@ -283,8 +283,8 @@ const title = computed(() => x ? t('kc.tp.edit') : t('kc.tp.new'))
             <option :value="0" disabled>{{ t('kc.it.pick') }}</option>
             <option v-for="it in items" :key="it.id" :value="it.id">{{ it.name }}</option></select>
           <select v-model="l.unit_id" :aria-label="t('kc.rc.unit')" data-testid="tpl-unit">
-            <option :value="0">{{ itemOf(l.stock_item_id)?.unit ?? '' }}</option>
-            <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select>
+            <option :value="0">{{ unitLabel(itemOf(l.stock_item_id)?.unit) }}</option>
+            <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select>
           <select v-model="l.how" :aria-label="t('kc.tp.col.how')" data-testid="tpl-how">
             <option v-for="h in hows" :key="h" :value="h">{{ t('kc.tp.how.' + h) }}</option></select>
           <input v-model="l.qty" type="number" min="0" step="any" :disabled="l.how !== 'fixed'" :placeholder="t('kc.rc.qty')" :aria-label="t('kc.rc.qty')" data-testid="tpl-qty" />

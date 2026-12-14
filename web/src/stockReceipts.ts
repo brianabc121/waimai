@@ -3,7 +3,7 @@
 // it was paid, what to look at, the text sent to the supplier, how each
 // supplier delivered. Quantities in thousandths, amounts in cents.
 import { extend, money, t } from './i18n'
-import { qtyNum, type StockDoc, type StockDocLine } from './stock'
+import { qtyNum, unitLabel, type StockDoc, type StockDocLine } from './stock'
 import { reasonText } from './stockReceive'
 import { docSupplier, pctUp, type EntryOff } from './stockBuy'
 
@@ -32,8 +32,8 @@ export const toLook = (d: StockDoc) => d.status === 'posted' && !d.seen_at && (d
 
 // so much of a line in its own unit ("1 盒"), else the stock item's
 export function inUnit(milli: number, l: StockDocLine): string {
-  if (l.qty > 0 && l.unit_qty > 0) return `${qtyNum(Math.round(milli * l.unit_qty / l.qty))} ${l.unit_name}`
-  return `${qtyNum(milli)} ${l.unit}`
+  if (l.qty > 0 && l.unit_qty > 0) return `${qtyNum(Math.round(milli * l.unit_qty / l.qty))} ${unitLabel(l.unit_name)}`
+  return `${qtyNum(milli)} ${unitLabel(l.unit)}`
 }
 
 // the pills of a receipt in the list (差异 / 提醒)
@@ -94,8 +94,8 @@ export function supplierText(d: StockDoc, links: string[], closed: boolean): str
 // what was off of a receipt on the supplier's statement
 export const entryOffText = (o: EntryOff) => [
   o.sub_for ? t('kc.rp.l.sub', { from: o.sub_for, to: o.name }) : o.name,
-  o.short ? t('kc.rv.short', { n: `${qtyNum(o.short)} ${o.unit}` }) : '',
-  o.rejected ? t('kc.rv.rejected', { n: `${qtyNum(o.rejected)} ${o.unit}` }) + (o.reason ? t('kc.rp.l.why', { why: reasonText(o.reason) }) : '') : '',
+  o.short ? t('kc.rv.short', { n: `${qtyNum(o.short)} ${unitLabel(o.unit)}` }) : '',
+  o.rejected ? t('kc.rv.rejected', { n: `${qtyNum(o.rejected)} ${unitLabel(o.unit)}` }) + (o.reason ? t('kc.rp.l.why', { why: reasonText(o.reason) }) : '') : '',
 ].filter(Boolean).join(' · ')
 
 // how a supplier delivered in a month (GET …/stock/deliveries)

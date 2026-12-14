@@ -7,7 +7,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { get, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
-import { finePrice, qtyText, stockError, type StockOverview } from '../../stock'
+import { finePrice, qtyText, stockError, type StockOverview, unitLabel } from '../../stock'
 import { LOW_YIELD, yieldText, type MakeDoc, type MakeList } from '../../stockMake'
 import MakeForm from './MakeForm.vue'
 
@@ -28,7 +28,7 @@ defineExpose({ load })
 const amt = (v: number | null | undefined) => v != null ? money(v, props.cur) : '—'
 // per base unit: "₱0.06 / g" (up to 4 decimals)
 const per = (d: MakeDoc) => d.total == null || d.qty <= 0 ? '—'
-  : t('kc.mk.per', { amount: finePrice(Math.round(d.total * 1e6 / d.qty), props.cur), unit: d.unit })
+  : t('kc.mk.per', { amount: finePrice(Math.round(d.total * 1e6 / d.qty), props.cur), unit: unitLabel(d.unit) })
 async function done(d: MakeDoc) {
   making.value = 0
   notice.value = t('kc.mk.done', { no: d.no, name: d.name, qty: qtyText(d.qty, d.unit) })

@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { newKey, get, post } from '../../api'
 import { t, whenText } from '../../i18n'
-import { qtyNum, qtyText, stockError, toMilli } from '../../stock'
+import { qtyNum, qtyText, stockError, toMilli, unitLabel } from '../../stock'
 import { ASK_REASONS, type AskReceipt, type ReturnAsk, type ReturnAskList } from '../../stockReturnAsk'
 import StockPhotos from '../stock/StockPhotos.vue'
 
@@ -96,7 +96,7 @@ const pill = (s: string) => s === 'returned' ? 'ok' : s === 'rejected' ? 'out' :
             </div>
           </template>
           <template v-if="line">
-            <label class="field"><span>{{ t('kc.ra.qty') }}（{{ line.unit_name }}）</span>
+            <label class="field"><span>{{ t('kc.ra.qty') }}（{{ unitLabel(line.unit_name) }}）</span>
               <input v-model="f.qty" type="number" min="0" step="any" inputmode="decimal" :placeholder="qtyNum(line.left)" data-testid="return-ask-qty" /></label>
             <b class="small">{{ t('kc.ra.reason') }}</b>
             <div class="rchips">

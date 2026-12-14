@@ -16019,5 +16019,10 @@
  "kc.sl.link": "商品に結びつける",
  "kc.err.STOCK_ITEM_OWN": "それは別の商品専用の数なので、引く先にできません",
  "kc.err.STOCK_SEMI_EXPAND": "使うときに作る半製品には帳簿在庫がないため、個数で売れません",
- "kc.err.ITEM_TAKES_STOCK": "この商品はすでに在庫を引いています。商品の「使用材料（在庫）」で変えてください"
+ "kc.err.ITEM_TAKES_STOCK": "この商品はすでに在庫を引いています。商品の「使用材料（在庫）」で変えてください",
+ "kc.u.g": "g",
+ "kc.u.kg": "kg",
+ "kc.u.ml": "ml",
+ "kc.u.l": "L",
+ "kc.u.pc": "個"
 }

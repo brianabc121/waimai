@@ -6,7 +6,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { get, put } from '../../api'
 import { t } from '../../i18n'
-import { qtyNum, qtyText, stockError, toMilli, type Channel, type TemplateStockChoice } from '../../stock'
+import { qtyNum, qtyText, stockError, toMilli, type Channel, type TemplateStockChoice, unitLabel } from '../../stock'
 
 interface Pick { id: number; name: string; unit: string }
 interface Row { stock_item_id: number; mode: 'add' | 'adjust'; qty: string; pct: string; only: Channel }
@@ -29,7 +29,7 @@ async function load() {
 }
 onMounted(load)
 watch(() => props.templateId, () => { editing.value = false; notice.value = ''; void load() })
-const unitOf = (id: number) => items.value.find(x => x.id === id)?.unit ?? ''
+const unitOf = (id: number) => unitLabel(items.value.find(x => x.id === id)?.unit)
 const any = computed(() => choices.value.some(c => c.lines.length))
 const text = (c: TemplateStockChoice) => c.lines.map(l => l.mode === 'add' ? `+${qtyText(l.qty, l.unit ?? '')} ${l.name}` : `${l.name} ${l.pct > 0 ? '+' : ''}${l.pct}%`).join('；')
 

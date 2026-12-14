@@ -27,6 +27,7 @@ import './aiStrings'
 import './examStrings'
 import '../work/strings'
 import '../../parcel'
+import { unitLabel } from '../../stock'
 
 const props = defineProps<{ id: number }>()
 const router = useRouter()
@@ -250,7 +251,7 @@ interface RecipeTable {
   rows: { name: string; unit: string; only?: string; choice?: string; pct?: number; qty: (number | null)[] }[]
 }
 const recipeOf = (bid: number, item: number) => get<RecipeTable>(`${trainingBase(bid)}/items/${item}/recipe`)
-const amount = (q: number, unit: string) => `${Number((q / 1000).toFixed(3))} ${unit}`
+const amount = (q: number, unit: string) => `${Number((q / 1000).toFixed(3))} ${unitLabel(unit)}`
 async function fromRecipe(tb: TTable) {
   const ref = tb.recipe ? m.value?.goods.find(g => g.item_id === tb.recipe!.item_id) : null
   const g = ref ?? m.value?.goods[0]

@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ApiError, del, get, post, put } from '../../api'
 import { has, t } from '../../i18n'
-import { MILLI, STOCK_CLASSES } from '../../stock'
+import { MILLI, STOCK_CLASSES, unitLabel } from '../../stock'
 import { fmtDate } from './util'
 import type { StarterItem, StarterSet, StockPlatform, StockTemplatesPage } from './stockAdminStrings'
 import './stockAdminStrings'
@@ -176,23 +176,23 @@ async function remove(s: StarterSet) {
             <select v-model="it.cat" data-f="cat"><option value="">{{ t('ad.kc.no_cat') }}</option>
               <option v-for="c in form.cats" :key="c.key" :value="c.key">{{ c.zh || c.key }}</option></select></label>
           <label class="fld"><small>{{ t('ad.kc.unit') }}</small>
-            <select v-model="it.unit" data-f="unit"><option v-for="u in UNITS" :key="u" :value="u">{{ u }}</option></select></label>
+            <select v-model="it.unit" data-f="unit"><option v-for="u in UNITS" :key="u" :value="u">{{ unitLabel(u) }}</option></select></label>
           <label class="row" style="gap:4px;align-self:end"><input v-model="it.stop" type="checkbox" /> {{ t('ad.kc.stop') }}</label>
           <button type="button" class="btn small link" style="align-self:end" @click="form.items.splice(i, 1)">{{ t('ad.kc.remove') }}</button>
         </div>
         <div class="row wrap sub" style="gap:6px"><small class="lb">{{ t('ad.kc.packs') }}</small>
           <span v-for="(p, j) in it.packs" :key="j" class="pack row" :data-pack="j">
             <input v-model="p.zh" maxlength="20" class="w5" :placeholder="t('ad.kc.zh')" /><input v-model="p.en" maxlength="20" class="w5" :placeholder="t('ad.kc.en')" />
-            <span>{{ t('ad.kc.pack_is', { unit: '' }) }}</span><input v-model.number="p.factor" type="number" min="0" step="any" class="w6" /><span>{{ it.unit }}</span>
+            <span>{{ t('ad.kc.pack_is', { unit: '' }) }}</span><input v-model.number="p.factor" type="number" min="0" step="any" class="w6" /><span>{{ unitLabel(it.unit) }}</span>
             <button type="button" class="btn small link" @click="it.packs.splice(j, 1)">×</button></span>
           <button v-if="it.packs.length < 6" type="button" class="btn small" data-act="add-pack" @click="it.packs.push({ zh: '', en: '', factor: 1 })">{{ t('ad.kc.add_pack') }}</button>
         </div>
         <div v-if="it.class === 'semi'" class="row wrap sub" style="gap:6px">
-          <small class="lb">{{ t('ad.kc.batch') }}</small><input v-model.number="it.batch" type="number" min="0" step="any" class="w6" data-f="batch" /><span>{{ it.unit }}</span>
+          <small class="lb">{{ t('ad.kc.batch') }}</small><input v-model.number="it.batch" type="number" min="0" step="any" class="w6" data-f="batch" /><span>{{ unitLabel(it.unit) }}</span>
           <small class="lb">{{ t('ad.kc.parts') }}</small>
           <span v-for="(p, j) in it.parts" :key="j" class="pack row">
             <select v-model="p.key"><option value="">{{ t('ad.kc.pick') }}</option><option v-for="o in others(it)" :key="o.key" :value="o.key">{{ o.zh || o.key }}</option></select>
-            <input v-model.number="p.qty" type="number" min="0" step="any" class="w6" /><span>{{ form.items.find(o => o.key === p.key)?.unit }}</span>
+            <input v-model.number="p.qty" type="number" min="0" step="any" class="w6" /><span>{{ unitLabel(form.items.find(o => o.key === p.key)?.unit) }}</span>
             <button type="button" class="btn small link" @click="it.parts.splice(j, 1)">×</button></span>
           <button type="button" class="btn small" @click="it.parts.push({ key: '', qty: 0 })">{{ t('ad.kc.add_part') }}</button>
         </div>

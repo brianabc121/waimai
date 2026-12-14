@@ -21,7 +21,7 @@ import { session } from '../../session'
 import { calcQty } from '../../gridCalc'
 import { manyCells } from '../../gridPaste'
 import { type Cell, type GridCol } from '../../grid'
-import { scanned, type StockItem } from '../../stock'
+import { scanned, type StockItem, unitLabel } from '../../stock'
 import '../../stockReceipts'
 import '../../stockGridMore'
 
@@ -388,7 +388,7 @@ defineExpose({ focusAt, asText })
                 <li v-for="(it, k) in hits" :key="it.id" :class="{ on: k === hl }" :data-item="it.name" @mousedown.prevent="pick(it)">
                   <span class="hn"><span v-if="it.code" class="ox-code">{{ it.code }}</span> <b>{{ it.name }}</b>
                     <em v-if="why(it)" class="why">{{ why(it) }}</em></span>
-                  <span class="small muted">{{ meta?.(it) ?? it.unit }}</span></li>
+                  <span class="small muted">{{ meta?.(it) ?? unitLabel(it.unit) }}</span></li>
                 <li v-if="!hits.length" class="none small muted">{{ t('kc.gd.none', { q: draft?.text ?? '' }) }}</li>
                 <li v-if="canNew" class="new" data-testid="grid-new" @mousedown.prevent="newFromList">＋ {{ t('kc.gm.new', { q: draft?.text.trim() ?? '' }) }}
                   <span class="small muted">Alt+N</span></li>

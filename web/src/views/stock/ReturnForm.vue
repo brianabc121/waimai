@@ -15,7 +15,7 @@
 import { computed, reactive, ref } from 'vue'
 import { newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
-import { haveOf, MILLI, qtyNum, qtyText, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
+import { haveOf, MILLI, qtyNum, qtyText, stockError, toMilli, type StockDoc, type StockItem, type StockOverview, unitLabel } from '../../stock'
 import type { ReturnAsk } from '../../stockReturnAsk'
 import '../../stockReturnAsk'
 import { supplierName, type Supplier } from '../../stockBuy'
@@ -103,7 +103,7 @@ const row = ref(0)
 const MAX = 100
 const unitOf = (l: Line) => itemOf(l.stock_item_id)?.units.find(u => u.id === l.unit_id)
 const factorOf = (l: Line) => unitOf(l)?.factor ?? MILLI
-const unitName = (l: Line) => unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit ?? ''
+const unitName = (l: Line) => unitLabel(unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit)
 const inUnit = (milli: number | null | undefined, l: Line) => milli == null || !l.stock_item_id ? '' : qtyNum(Math.round(milli * MILLI / factorOf(l)))
 const str = (v: Cell) => v == null ? '' : String(v)
 // what the supplier takes off when nothing is typed: what the store last
@@ -116,7 +116,7 @@ const cols = computed<GridCol[]>(() => [
   { key: 'item', label: t('kc.gd.col.item'), kind: 'item', stop: l => !l.stock_item_id, width: '26%', test: 'grid-item',
     get: l => l.stock_item_id || null, set: (l, v) => { l.stock_item_id = Number(v) || 0; pick(l) } },
   { key: 'unit', label: t('kc.gd.col.unit'), kind: 'select', width: '80px', test: 'grid-unit', ro: l => !l.stock_item_id,
-    options: l => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))],
+    options: l => [{ value: 0 as Cell, label: unitLabel(itemOf(l.stock_item_id)?.unit) }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: unitLabel(u.name) }))],
     get: l => l.unit_id, text: l => unitName(l), set: (l, v) => { l.unit_id = Number(v) || 0 } },
   { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(haveOf(itemOf(l.stock_item_id)?.level), l) },
   { key: 'qty', label: t('kc.gd.col.back'), kind: 'num', calc: true, stop: true, width: '90px', right: true, test: 'grid-qty',
@@ -152,8 +152,8 @@ const watchList = computed<Watch[]>(() => {
   return out
 })
 const firstItems = computed(() => new Set(sup.value?.items.map(x => x.stock_item_id) ?? []))
-const itemMeta = (it: StockItem) => [it.units.find(x => x.buy_default)?.name ?? it.unit,
-  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+const itemMeta = (it: StockItem) => [unitLabel(it.units.find(x => x.buy_default)?.name ?? it.unit),
+  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + unitLabel(it.unit) : ''].filter(Boolean).join(' · ')
 const items = computed(() => props.overview.items)
 interface Kept { supplier_id: number; note: string; lines: Line[] }
 const tools = useGridTools<Line, Kept>({
@@ -237,9 +237,9 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
             <option v-for="x in picks" :key="x.id" :value="x.id">{{ x.name }}</option></select>
           <input v-model="l.qty" type="number" min="0" step="any" :placeholder="t('kc.rc.qty')" :aria-label="t('kc.rc.qty')" data-testid="return-qty" />
           <select v-model="l.unit_id" :aria-label="t('kc.rc.unit')" data-testid="return-unit" :disabled="!!ask">
-            <option :value="0">{{ itemOf(l.stock_item_id)?.unit ?? ask?.unit ?? '' }}</option>
-            <option v-if="ask?.unit_id && !itemOf(l.stock_item_id)?.units.some(u => u.id === ask!.unit_id)" :value="ask.unit_id">{{ ask.unit_name }}</option>
-            <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select>
+            <option :value="0">{{ unitLabel(itemOf(l.stock_item_id)?.unit ?? ask?.unit) }}</option>
+            <option v-if="ask?.unit_id && !itemOf(l.stock_item_id)?.units.some(u => u.id === ask!.unit_id)" :value="ask.unit_id">{{ unitLabel(ask.unit_name) }}</option>
+            <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select>
           <select v-model="l.reason" :aria-label="t('kc.b.t.reason')" data-testid="return-reason">
             <option v-for="r in REASONS" :key="r" :value="r">{{ t('kc.b.t.r.' + r) }}</option></select>
           <input v-if="showBill" v-model="l.bill" type="number" min="0" step="0.01" :placeholder="ask?.bill != null ? String(ask.bill / 100) : t('kc.b.t.bill')"

@@ -16019,5 +16019,10 @@
  "kc.sl.link": "Vendre comme article",
  "kc.err.STOCK_ITEM_OWN": "C’est le compteur propre d’un autre article ; impossible de l’utiliser",
  "kc.err.STOCK_SEMI_EXPAND": "Une préparation faite à la demande n’a pas de stock et ne peut pas être vendue à la pièce",
- "kc.err.ITEM_TAKES_STOCK": "Cet article déduit déjà du stock ; modifiez-le dans le stock de l’article"
+ "kc.err.ITEM_TAKES_STOCK": "Cet article déduit déjà du stock ; modifiez-le dans le stock de l’article",
+ "kc.u.g": "g",
+ "kc.u.kg": "kg",
+ "kc.u.ml": "ml",
+ "kc.u.l": "L",
+ "kc.u.pc": "pce"
 }

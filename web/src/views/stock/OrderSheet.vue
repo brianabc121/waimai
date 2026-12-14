@@ -12,7 +12,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { locale, money, t, toMinor, whenText } from '../../i18n'
-import { haveOf, MILLI, qtyNum, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
+import { haveOf, MILLI, qtyNum, stockError, toMilli, type StockDoc, type StockItem, type StockOverview, unitLabel } from '../../stock'
 import { dayText, LANG_CHOICES, leftOf, orderPill, supplierName, type Supplier } from '../../stockBuy'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
 import { useGridTools } from '../../stockGridTools'
@@ -158,7 +158,7 @@ const row = ref(0)
 const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '' })
 const unitOf = (l: Line) => itemOf(l.stock_item_id)?.units.find(u => u.id === l.unit_id)
 const factorOf = (l: Line) => unitOf(l)?.factor ?? MILLI
-const unitName = (l: Line) => unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit ?? ''
+const unitName = (l: Line) => unitLabel(unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit)
 // so many of the base unit in the line's unit
 const inUnit = (milli: number | null | undefined, l: Line) => milli == null || !l.stock_item_id ? '' : qtyNum(Math.round(milli * MILLI / factorOf(l)))
 const str = (v: Cell) => v == null ? '' : String(v)
@@ -174,7 +174,7 @@ const cols = computed<GridCol[]>(() => {
     { key: 'item', label: t('kc.gd.col.item'), kind: 'item', stop: l => !l.stock_item_id, width: '24%', test: 'grid-item',
       get: l => l.stock_item_id || null, set: (l, v) => { l.stock_item_id = Number(v) || 0; pick(l) } },
     { key: 'unit', label: t('kc.gd.col.unit'), kind: 'select', width: '80px', test: 'grid-unit', ro: l => !l.stock_item_id,
-      options: l => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))],
+      options: l => [{ value: 0 as Cell, label: unitLabel(itemOf(l.stock_item_id)?.unit) }, ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: unitLabel(u.name) }))],
       get: l => l.unit_id, text: l => unitName(l), set: (l, v) => { l.unit_id = Number(v) || 0 } },
     { key: 'par', label: t('kc.gd.col.par'), kind: 'show', width: '72px', right: true, test: 'grid-par', get: l => inUnit(itemOf(l.stock_item_id)?.level?.par_qty, l) },
     { key: 'have', label: t('kc.gd.col.have'), kind: 'show', width: '72px', right: true, test: 'grid-have', get: l => inUnit(haveOf(itemOf(l.stock_item_id)?.level), l) },
@@ -214,8 +214,8 @@ const watchList = computed<Watch[]>(() => {
 })
 // this supplier's stock items first in the list
 const firstItems = computed(() => new Set(sup.value?.items.map(x => x.stock_item_id) ?? []))
-const itemMeta = (it: StockItem) => [it.units.find(x => x.buy_default)?.name ?? it.unit,
-  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : ''].filter(Boolean).join(' · ')
+const itemMeta = (it: StockItem) => [unitLabel(it.units.find(x => x.buy_default)?.name ?? it.unit),
+  it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + unitLabel(it.unit) : ''].filter(Boolean).join(' · ')
 const items = computed(() => props.overview.items.filter(x => !x.for_item || firstItems.value.has(x.id)))
 const tools = useGridTools<Line>({
   base: props.base, lines: () => f.lines, blank, max: 100, items: () => props.overview.items, row, sheet: sheetRef,
@@ -306,8 +306,8 @@ function gridSave() { void save() }
               <option v-for="x in picks" :key="x.id" :value="x.id">{{ x.name }}</option></select>
             <input v-model="l.qty" type="number" min="0" step="any" :aria-label="t('kc.rc.qty')" :placeholder="t('kc.rc.qty')" data-testid="order-qty" />
             <select v-model="l.unit_id" :aria-label="t('kc.rc.unit')" data-testid="order-unit">
-              <option :value="0">{{ itemOf(l.stock_item_id)?.unit ?? '' }}</option>
-              <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select>
+              <option :value="0">{{ unitLabel(itemOf(l.stock_item_id)?.unit) }}</option>
+              <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select>
             <input v-if="costs" v-model="l.price" type="number" min="0" step="any" :aria-label="t('kc.rc.price')" :placeholder="t('kc.rc.price')" data-testid="order-price" />
             <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.lines.splice(i, 1)">×</button>
           </div>
@@ -330,9 +330,9 @@ function gridSave() { void save() }
             <tbody>
               <tr v-for="l in doc.lines" :key="l.id" data-testid="order-row" :data-stock="l.name">
                 <td>{{ l.name }}</td>
-                <td class="right">{{ qtyNum(l.unit_qty) }} {{ l.unit_name }}</td>
+                <td class="right">{{ qtyNum(l.unit_qty) }} {{ unitLabel(l.unit_name) }}</td>
                 <td class="right" data-testid="order-got">{{ l.subbed ? t('kc.b.r.sub') : gotText(l) }}</td>
-                <td class="right" data-testid="order-left"><span v-if="leftOf(l)" class="ox-pill warn">{{ qtyNum(leftOf(l)) }} {{ l.unit_name }}</span></td>
+                <td class="right" data-testid="order-left"><span v-if="leftOf(l)" class="ox-pill warn">{{ qtyNum(leftOf(l)) }} {{ unitLabel(l.unit_name) }}</span></td>
                 <td v-if="costs" class="right ox-money">{{ l.price != null ? money(l.price, cur) : '' }}</td>
               </tr>
             </tbody>

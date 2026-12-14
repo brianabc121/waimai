@@ -27,7 +27,7 @@
 import { computed, onMounted, reactive, ref, watch as follow } from 'vue'
 import { ApiError, get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
-import { finePrice, haveOf, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview } from '../../stock'
+import { finePrice, haveOf, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview, unitLabel } from '../../stock'
 import { leftOf, PAY_WAYS, supplierName, type PayWay, type StaffPurchase, type Supplier } from '../../stockBuy'
 import { dearer, reasonText, REJECT_CODES, unitPrice, type LastPrice } from '../../stockReceive'
 import StockPhotos from './StockPhotos.vue'
@@ -110,7 +110,7 @@ function fill() {
     f.supplier_id = o.supplier_id ?? 0
     f.lines = o.lines.filter(l => leftOf(l) > 0).map(l => ({
       ...blank(), stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: qtyNum(leftOf(l)), order_line: l.id, orig: l.stock_item_id, origUnit: l.unit_id ?? 0,
-      ordered: `${qtyNum(l.unit_qty)} ${l.unit_name}`, price: priceText(l.price), orderPrice: priceText(l.price),
+      ordered: `${qtyNum(l.unit_qty)} ${unitLabel(l.unit_name)}`, price: priceText(l.price), orderPrice: priceText(l.price),
       left: leftOf(l), came: qtyNum(leftOf(l)), noPrice: !!l.no_price,
     }))
     for (const l of f.lines) if (l.noPrice) l.price = ''
@@ -204,7 +204,7 @@ async function loadPrices() {
 }
 const unitOf = (l: Line) => itemOf(l.stock_item_id)?.units.find(u => u.id === l.unit_id)
 const factorOf = (l: Line) => unitOf(l)?.factor ?? MILLI
-const unitName = (l: Line) => unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit ?? ''
+const unitName = (l: Line) => unitLabel(unitOf(l)?.name ?? itemOf(l.stock_item_id)?.unit)
 // the last price of one of the line's unit, cents (not rounded)
 function lastOf(l: Line): { per: number; own: boolean } | null {
   const p = lastPrices.value.get(l.stock_item_id)
@@ -343,7 +343,7 @@ const offUnit = computed(() => {
   const o = off.value
   const l = offLine.value
   if (!o || !l) return ''
-  if (o.sub) return itemOf(o.item)?.units.find(u => u.id === o.unit)?.name ?? itemOf(o.item)?.unit ?? ''
+  if (o.sub) return unitLabel(itemOf(o.item)?.units.find(u => u.id === o.unit)?.name ?? itemOf(o.item)?.unit)
   return unitName(l)
 })
 // "入库 34 盒（36 − 少送 1 − 拒收 1）。欠供应商只记 34 盒的钱。"
@@ -558,7 +558,7 @@ async function scan() {
     startPrice(l)
   }
   l.qty = String(Number(l.qty || 0) + 1)
-  scanNote.value = t('kc.rc.scan_hit', { name: item.name, unit: item.units.find(u => u.id === unit)?.name ?? item.unit })
+  scanNote.value = t('kc.rc.scan_hit', { name: item.name, unit: unitLabel(item.units.find(u => u.id === unit)?.name ?? item.unit) })
 }
 
 // the lines sent: a line with nothing in it is left out; against an order a
@@ -670,8 +670,8 @@ const row = ref(0)
 const rowLine = computed(() => f.lines[row.value] ?? null)
 const str = (v: Cell) => v == null ? '' : String(v)
 const anyExpiry = computed(() => f.lines.some(l => !!itemOf(l.stock_item_id)?.expiry))
-const unitOpts = (l: Line) => [{ value: 0 as Cell, label: itemOf(l.stock_item_id)?.unit ?? '' },
-  ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: u.name }))]
+const unitOpts = (l: Line) => [{ value: 0 as Cell, label: unitLabel(itemOf(l.stock_item_id)?.unit) },
+  ...(itemOf(l.stock_item_id)?.units ?? []).map(u => ({ value: u.id as Cell, label: unitLabel(u.name) }))]
 const expiryCol: GridCol = { key: 'expires', label: t('kc.gd.col.expires'), kind: 'date', width: '140px', test: 'grid-expires',
   get: l => l.expires, set: (l, v) => { l.expires = str(v); l.byMade = false }, ro: l => !itemOf(l.stock_item_id)?.expiry }
 const cols = computed<GridCol[]>(() => {
@@ -762,7 +762,7 @@ const itemMeta = (it: StockItem) => {
   const lp = lastPrices.value.get(it.id)
   const u = it.units.find(x => x.buy_default) ?? null
   const per = lp ? unitPrice(lp, u?.factor ?? MILLI) : 0
-  return [u?.name ?? it.unit, it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + it.unit : '', per > 0 ? fine(per) : ''].filter(Boolean).join(' · ')
+  return [unitLabel(u?.name ?? it.unit), it.level ? t('kc.gd.r.have') + ' ' + qtyNum(haveOf(it.level)) + ' ' + unitLabel(it.unit) : '', per > 0 ? fine(per) : ''].filter(Boolean).join(' · ')
 }
 function gridSend() { void save() }
 
@@ -1031,8 +1031,8 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
               <label class="field"><span>{{ t('kc.rv.qty') }}</span>
                 <span class="qu"><input v-model="l.qty" type="number" min="0" step="any" data-testid="receive-qty" />
                   <select v-model="l.unit_id" :aria-label="t('kc.rc.unit')" data-testid="receive-unit" @change="l.auto && (l.price = '', startPrice(l))">
-                    <option :value="0">{{ itemOf(l.stock_item_id)?.unit ?? '' }}</option>
-                    <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select></span></label>
+                    <option :value="0">{{ unitLabel(itemOf(l.stock_item_id)?.unit) }}</option>
+                    <option v-for="u in itemOf(l.stock_item_id)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select></span></label>
               <label class="field"><span>{{ t('kc.rv.price_per', { unit: unitName(l) || '—' }) }}</span>
                 <input v-model="l.price" type="number" min="0" step="any" :disabled="l.gift" :class="{ warnf: upOf(l), badf: l.bad }"
                   :placeholder="l.order_line && !l.sub ? t('kc.b.r.price_order') : l.byAmount && inQty(l) > 0 ? (priceOf(l) / 100).toFixed(2) : ''"
@@ -1203,8 +1203,8 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
               <div class="stepper"><span class="small muted">{{ t('kc.rv.delivered') }}</span>
                 <input v-model="off.came" type="number" min="0" step="any" data-testid="receive-came" />
                 <select v-model="off.unit" :aria-label="t('kc.rc.unit')">
-                  <option :value="0">{{ itemOf(off.item)?.unit ?? '' }}</option>
-                  <option v-for="u in itemOf(off.item)?.units ?? []" :key="u.id" :value="u.id">{{ u.name }}</option></select></div>
+                  <option :value="0">{{ unitLabel(itemOf(off.item)?.unit) }}</option>
+                  <option v-for="u in itemOf(off.item)?.units ?? []" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select></div>
             </template>
           </section>
           <section v-if="!off.sub" class="opt" :class="{ on: off.priced }">
