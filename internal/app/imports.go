@@ -794,6 +794,9 @@ func writeGroups(ctx context.Context, tx pgx.Tx, itemID int64, groups []OptionGr
 // applied once.
 func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Actor) (*MenuImport, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := saleMark(ctx, tx, staffID(actor), "import"); err != nil {
+			return err
+		}
 		var status string
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT status, rows FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='excel' AND hq_merchant_id IS NULL FOR UPDATE`, id, branchID).

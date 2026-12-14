@@ -1,7 +1,7 @@
 // The merchant's menu page (商品管理): the dish list with its category rail,
 // filters and paging, and the frames of the flavour and topping template tabs.
 // Texts are [zh, en]; the other languages are in locales/*.json.
-import { extend } from './i18n'
+import { extend, t } from './i18n'
 
 extend({
   'mx.title': ['商品管理', 'Items'],
@@ -109,4 +109,57 @@ extend({
   'mx.col_deleted': ['删除时间', 'Deleted'],
   'mx.del_confirm': ['删除“{name}”？顾客和后台都看不到，已下的订单不受影响，可以在“已删除”里恢复。', 'Delete "{name}"? Customers and the back office will no longer see it. Past orders are not affected, and you can restore it from "Deleted".'],
   'mx.f_on_sale': ['上架（顾客能看到）', 'On sale (customers can see it)'],
+  // bulk on and off sale (docs/BULK_OFFSALE_DESIGN.md)
+  'mx.why_hq_off': ['总部在本店下架了，要总部在门店上架', 'HQ took it off sale here; HQ puts it back'],
+  'mx.hint_hq_off': ['勾了 {n} 件总部下架的：“上架”会跳过它们。', '{n} of them are off sale by HQ: “Put on sale” will skip them.'],
+  // 上下架记录 (docs/BULK_OFFSALE_DESIGN.md §12)
+  'mx.tab_log': ['上下架记录', 'On/off sale log'],
+  'mx.sl.tip': ['最近 {days} 天里商品的上架、下架、售罄、删除都记在这里，每家店最多 {max} 条。勾选商品可以直接批量上架或下架。', 'Every time an item went on or off sale, sold out or was deleted in the last {days} days, at most {max} lines a store. Tick items to put them on or off sale at once.'],
+  'mx.sl.ch_all': ['全部变化', 'All changes'],
+  'mx.sl.ch_on': ['上架', 'On sale'],
+  'mx.sl.ch_off': ['下架', 'Off sale'],
+  'mx.sl.ch_sold': ['售罄 / 恢复供应', 'Sold out / back in stock'],
+  'mx.sl.ch_deleted': ['删除 / 恢复', 'Deleted / restored'],
+  'mx.sl.latest': ['每件商品只看最近一条', 'Only the latest line of each item'],
+  'mx.sl.refresh': ['刷新', 'Refresh'],
+  'mx.sl.col_at': ['时间', 'Time'],
+  'mx.sl.col_change': ['变化', 'Change'],
+  'mx.sl.col_who': ['操作人', 'By'],
+  'mx.sl.col_via': ['从哪里', 'From'],
+  'mx.sl.col_now': ['现在', 'Now'],
+  'mx.sl.c.new_on': ['新建（在售）', 'New (on sale)'],
+  'mx.sl.c.new_off': ['新建（已下架）', 'New (off sale)'],
+  'mx.sl.c.on': ['上架', 'Put on sale'],
+  'mx.sl.c.off': ['下架', 'Taken off sale'],
+  'mx.sl.c.sold_out': ['售罄', 'Sold out'],
+  'mx.sl.c.in_stock': ['恢复供应', 'Back in stock'],
+  'mx.sl.c.delete': ['删除', 'Deleted'],
+  'mx.sl.c.restore': ['恢复（已下架）', 'Restored (off sale)'],
+  'mx.sl.v.item': ['商品页单件', 'One item'],
+  'mx.sl.v.form': ['商品编辑', 'Item form'],
+  'mx.sl.v.bulk': ['批量操作', 'Bulk'],
+  'mx.sl.v.platform': ['平台后台', 'Platform back office'],
+  'mx.sl.v.hq_publish': ['总部下发', 'HQ publish'],
+  'mx.sl.v.hq_store_off': ['总部在门店下架', 'HQ: off sale at stores'],
+  'mx.sl.v.hq_store_on': ['总部在门店上架', 'HQ: on sale at stores'],
+  'mx.sl.v.new_store': ['开店时复制', 'Copied when the store opened'],
+  'mx.sl.v.import': ['Excel 导入', 'Excel import'],
+  'mx.sl.v.image_import': ['图片识别导入', 'Image import'],
+  'mx.sl.platform': ['平台', 'Platform'],
+  'mx.sl.system': ['系统', 'System'],
+  'mx.sl.empty': ['最近 {days} 天没有上下架变化', 'No changes in the last {days} days'],
+  'mx.sl.deleted': ['已删除', 'Deleted'],
+  'mx.sl.del_hint': ['已删除的商品不能勾选，先到“已删除”里恢复', 'A deleted item cannot be ticked: restore it under “Deleted” first'],
+  'mx.sl.total': ['共 {n} 条', '{n} lines'],
+  'mx.sl.pick_page': ['勾选本页商品', 'Tick the items on this page'],
 })
+
+// one bulk call (POST items/bulk), shared by the goods list and 上下架记录:
+// what changed, what already was, what was skipped and why (§4.3)
+export type BulkAction = 'publish' | 'unpublish' | 'sold_out' | 'in_stock' | 'archive' | 'restore'
+export interface BulkSkip { id: number; name: string; code: string; why: string; other?: string }
+export interface BulkResult { action: BulkAction; changed: number; same: number; skipped: BulkSkip[] }
+export const bulkResultText = (r: BulkResult) => [t('mx.res_' + r.action, { n: r.changed }), r.same ? t('mx.same_' + r.action, { n: r.same }) : '',
+  r.skipped.length ? t('mx.res_skipped', { n: r.skipped.length }) : ''].filter(Boolean).join(' ')
+export const bulkWhyText = (x: BulkSkip) => t('mx.why_' + x.why, { other: x.other ?? '' })
+export const BULK_MAX = 1000

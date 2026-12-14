@@ -1123,6 +1123,9 @@ func latinName(s string) string {
 func (a *App) ApplyImageImport(ctx context.Context, own ImportOwner, id int64, publish bool, actor Actor) (*ImageImport, error) {
 	moved := false
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := saleMark(ctx, tx, staffID(actor), "image_import"); err != nil {
+			return err
+		}
 		if own.HQ != 0 {
 			if err := lockHQ(ctx, tx, own.HQ); err != nil {
 				return err
@@ -1423,6 +1426,9 @@ func (a *App) UndoImagePreview(ctx context.Context, own ImportOwner, id int64) (
 // they carry their own prices.
 func (a *App) UndoImageImport(ctx context.Context, own ImportOwner, id int64, actor Actor) (*ImageImport, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := saleMark(ctx, tx, staffID(actor), "image_import"); err != nil {
+			return err
+		}
 		if own.HQ != 0 {
 			if err := lockHQ(ctx, tx, own.HQ); err != nil {
 				return err

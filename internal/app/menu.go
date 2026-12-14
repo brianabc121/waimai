@@ -132,6 +132,9 @@ type OptionGroupInput struct {
 }
 
 type ItemInput struct {
+	// By and Via: who saves it and from where, for 上下架记录 (menu_salelog.go)
+	By          int64  `json:"-"`
+	Via         string `json:"-"`
 	CategoryID  int64  `json:"category_id"`
 	Code        string `json:"code"`
 	Name        string `json:"name"`
@@ -240,6 +243,13 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 		// a good from the head office changes only at the head office; the
 		// store sets its price, on sale and sold out (docs/CHAIN_DESIGN.md §7.3)
 		if err := storeItemFree(ctx, tx, branchID, id); err != nil {
+			return err
+		}
+		via := in.Via // 上下架记录 (menu_salelog.go)
+		if via == "" {
+			via = "form"
+		}
+		if err := saleMark(ctx, tx, in.By, via); err != nil {
 			return err
 		}
 		var ok bool
@@ -369,10 +379,17 @@ func (a *App) patchItem(ctx context.Context, branchID, id int64, p ItemPatch, ac
 		}
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var hq, mustSell bool
+		via := "item" // 上下架记录 (menu_salelog.go)
+		if actor.Type != "staff" {
+			via = "platform"
+		}
+		if err := saleMark(ctx, tx, by, via); err != nil {
+			return err
+		}
+		var hq, mustSell, hqOff bool
 		var name string
-		if err := tx.QueryRow(ctx, `SELECT hq_item_id IS NOT NULL, must_sell, name FROM menu_items WHERE id=$1 AND branch_id=$2`,
-			id, branchID).Scan(&hq, &mustSell, &name); isNoRows(err) {
+		if err := tx.QueryRow(ctx, `SELECT hq_item_id IS NOT NULL, must_sell, hq_off, name FROM menu_items WHERE id=$1 AND branch_id=$2 FOR UPDATE`,
+			id, branchID).Scan(&hq, &mustSell, &hqOff, &name); isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
@@ -382,8 +399,12 @@ func (a *App) patchItem(ctx context.Context, branchID, id int64, p ItemPatch, ac
 		if hq && p.Archived != nil {
 			return errHQItem(name)
 		}
-		if hq && mustSell && p.Published != nil && !*p.Published {
+		if hq && mustSell && !hqOff && p.Published != nil && !*p.Published {
 			return errHQMustSell
+		}
+		// taken off sale here by the head office: it puts it back (§6.3)
+		if hqOff && p.Published != nil && *p.Published {
+			return errHQOff(name)
 		}
 		tag, err := tx.Exec(ctx, `UPDATE menu_items SET
 			sold_out  = coalesce($3::bool, sold_out),
@@ -920,6 +941,8 @@ func (a *App) Cleanup(ctx context.Context) error {
 		`DELETE FROM customer_address_photos p USING customer_addresses ad
 			WHERE ad.id = p.address_id AND ad.deleted_at < now() - interval '30 days'`,
 		purgeUnusedImages,
+		// 上下架记录: 3 days, at most 5000 a store (menu_salelog.go)
+		saleLogCleanup[0], saleLogCleanup[1],
 	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
 		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...)...)...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {

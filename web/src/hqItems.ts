@@ -80,7 +80,7 @@ extend({
   'ls.ie.save_pub': ['保存并下发…', 'Save and hand down…'],
   'ls.ie.saved': ['已保存，还没下发到门店', 'Saved; not yet handed down'],
   'ls.ie.archive': ['停用这件商品', 'Stop this good'],
-  'ls.ie.archive_q': ['停用“{name}”？下次下发时各店的这件商品会下架（订单记录还在）。', 'Stop “{name}”? The stores take it off sale at the next hand-down (its orders stay).'],
+  'ls.ie.archive_q': ['停用“{name}”？下次下发时各店会删掉这件商品（订单记录还在）。只是想先不卖，请在总部商品页用“在门店下架”。', 'Stop “{name}”? The stores delete it at the next hand-down (its orders stay). To stop selling it for a while, use “Take off sale at stores” on the head office’s goods page.'],
   'ls.ie.basic': ['商品', 'The good'],
   'ls.ie.name': ['名称', 'Name'],
   'ls.ie.code': ['编号', 'Code'],
@@ -184,7 +184,7 @@ extend({
   'ls.pb.a.add': ['新加', 'New'],
   'ls.pb.a.link': ['关联本店的“{name}”', 'Takes over the store’s “{name}”'],
   'ls.pb.a.update': ['改', 'Changes'],
-  'ls.pb.a.off': ['下架', 'Off sale'],
+  'ls.pb.a.off': ['从门店删除', 'Deleted from the store'],
   'ls.pb.a.currency': ['币种不同，不下发', 'Other money: not handed down'],
   'ls.pb.f.name': ['名称', 'Name'],
   'ls.pb.f.name_en': ['英文名', 'English name'],
@@ -279,13 +279,58 @@ extend({
   'ls.pr.c.item': ['商品', 'Good'],
   'ls.pr.c.action': ['做了什么', 'Done'],
   'ls.pr.c.price': ['价格', 'Price'],
+  // bulk on and off sale (docs/BULK_OFFSALE_DESIGN.md)
+  'ls.i.picked': ['已选 {n} 件', '{n} picked'],
+  'ls.i.store_off': ['在门店下架…', 'Take off sale at stores…'],
+  'ls.i.store_on': ['在门店上架…', 'Put on sale at stores…'],
+  'ls.i.stop': ['停用…', 'Stop…'],
+  'ls.i.sale.on': ['{n} 家在售', '{n} on sale'],
+  'ls.i.sale.hq_off': ['{n} 家总部下架', '{n} off sale by HQ'],
+  'ls.i.sale.store_off': ['{n} 家门店下架', '{n} off sale by the store'],
+  'ls.i.sale.sold': ['{n} 家售罄', '{n} sold out'],
+  'ls.i.stop_q': ['停用这 {n} 件商品：{names}？\n停用后会打开下发预览，下发后各店删掉这几件（订单记录还在）。只是想先不卖，请用“在门店下架”。', 'Stop these {n} goods: {names}?\nThe hand-down preview opens next; once handed down the stores delete them (their orders stay). To stop selling for a while, use “Take off sale at stores”.'],
+  'ls.so.title_off': ['在门店下架 {n} 件商品', 'Take {n} goods off sale at stores'],
+  'ls.so.title_on': ['在门店上架 {n} 件商品', 'Put {n} goods back on sale at stores'],
+  'ls.so.goods': ['商品', 'Goods'],
+  'ls.so.where_off': ['在哪些店下架', 'At which stores'],
+  'ls.so.where_on': ['在哪些店上架', 'At which stores'],
+  'ls.so.all': ['全部门店（{n} 家）', 'Every store ({n})'],
+  'ls.so.pick': ['选门店或门店组', 'Pick stores or store groups'],
+  'ls.so.groups': ['门店组', 'Store groups'],
+  'ls.so.st.on': ['{n} 件在售', '{n} on sale'],
+  'ls.so.st.sold': ['{n} 件售罄', '{n} sold out'],
+  'ls.so.st.store_off': ['{n} 件门店下架', '{n} off sale by the store'],
+  'ls.so.st.hq_off': ['{n} 件总部下架', '{n} off sale by HQ'],
+  'ls.so.st.none': ['没有这几件', 'none of these'],
+  'ls.so.off1': ['马上生效，不用再下发；顾客马上看不到，已下的订单不受影响。', 'At once, no hand-down needed: customers stop seeing them now; orders already placed stay as they are.'],
+  'ls.so.off2': ['门店那边显示“🔒 总部下架”，门店不能自己上架，等总部点“在门店上架”。', 'The stores see “🔒 Off sale by HQ” and cannot put them back on sale themselves; HQ uses “Put on sale at stores”.'],
+  'ls.so.off3': ['总部定了“必卖”的商品也能在这里下架。', 'Goods HQ says every store sells can be taken off sale here too.'],
+  'ls.so.off4': ['以后点“在门店上架”，回到总部下架前的样子（门店自己本来就下架的，还是下架）。', '“Put on sale at stores” later puts each store back as it was (what the store had off sale itself stays off sale).'],
+  'ls.so.on1': ['马上生效，不用再下发：回到总部下架前的样子，门店本来在卖的回到在售，门店自己本来就下架的还是下架，必卖的回到在售。', 'At once, no hand-down needed: each store goes back to how it was before HQ took them off sale; what the store had off sale itself stays off sale, must-sell goods go on sale.'],
+  'ls.so.count': ['会改 {s} 家店的 {n} 件商品，记在“下发记录”里。', 'Changes {n} goods at {s} stores, kept in “Hand-downs”.'],
+  'ls.so.count_none': ['选的门店里没有要改的。', 'Nothing to change at the stores picked.'],
+  'ls.so.go_off': ['马上下架', 'Take off sale now'],
+  'ls.so.go_on': ['马上上架', 'Put on sale now'],
+  'ls.so.done_off': ['在 {s} 家店下架了 {n} 件商品', 'Took {n} goods off sale at {s} stores'],
+  'ls.so.done_on': ['在 {s} 家店上架了 {n} 件商品', 'Put {n} goods back at {s} stores'],
+  'ls.so.done_same': ['选的门店都已经是这样了，没有改', 'The stores picked are that way already: nothing changed'],
+  'ls.so.e.stores': ['先选门店', 'Pick the stores first'],
+  'ls.pb.stopped': ['刚停用 {n} 件：{names}。下发后各店删掉这 {n} 件（订单记录还在）；只是想先不卖，请关掉这里，改用“在门店下架”。', 'Just stopped {n}: {names}. Once handed down the stores delete them (their orders stay). To stop selling for a while, close this and use “Take off sale at stores”.'],
+  'ls.pb.a.store_off': ['总部下架', 'Off sale by HQ'],
+  'ls.pb.a.store_on': ['总部上架', 'Back on sale by HQ'],
+  'ls.pr.kind.store_off': ['在门店下架', 'Off sale at stores'],
+  'ls.pr.kind.store_on': ['在门店上架', 'Back on sale at stores'],
+  'ls.pr.row_sale': ['{items} 件商品 · {stores} 家门店 · {lines} 处', '{items} goods · {stores} stores · {lines} in all'],
+  'ls.pr.sale.on': ['在售', 'On sale'],
+  'ls.pr.sale.off': ['已下架', 'Off sale'],
+  'ls.pr.c.sale': ['在售情况', 'On sale'],
 })
 
 export interface HQCategory { id: number; name: string; name_en: string; sort: number; items: number }
 export interface HQItemScope { all: boolean; groups: number[]; stores: number[] }
 export interface HQOption { name: string; name_en: string; price_delta: number; sold_out?: boolean }
 export interface HQGroupIn { name: string; name_en: string; min_select: number; max_select: number; options: HQOption[] }
-export interface HQStoreCopy { item_id: number; price: number; plan_price: number; local_price: number | null; published: boolean; sold_out: boolean; archived: boolean }
+export interface HQStoreCopy { item_id: number; price: number; plan_price: number; local_price: number | null; published: boolean; sold_out: boolean; archived: boolean; hq_off: boolean }
 export interface HQItemStore {
   branch_id: number; name: string; in: boolean; currency: string; plan_id: number; plan_name: string; pct_bp: number; round_to: number
   fixed: number | null; plan_price: number; price: number; now: HQStoreCopy | null; action: string
@@ -327,7 +372,7 @@ export interface HQBackItem { item_id: number; name: string; price: number; back
 export interface HQRollbackPlan extends HQPublishPlan { back: HQBackItem[]; skipped: HQBackItem[] }
 export interface HQRecordLine { branch_id: number; store: string; item_id: number; item: string; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }
 export interface HQPublishRecord {
-  id: number; by: string; created_at: string; status: 'scheduled' | 'done' | 'cancelled' | 'failed'; run_at: string | null; done_at: string | null
+  id: number; kind: 'publish' | 'store_off' | 'store_on'; by: string; created_at: string; status: 'scheduled' | 'done' | 'cancelled' | 'failed'; run_at: string | null; done_at: string | null
   rollback_of: number | null; for_store: string; note: string; skipped: HQBackItem[]; names: string[]; items: number; stores: number; lines: number
   can_go_back: boolean
   detail?: HQRecordLine[]; plan?: HQPublishPlan

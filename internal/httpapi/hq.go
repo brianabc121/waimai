@@ -45,6 +45,10 @@ func (s *Server) hqRoutes(auth *gin.RouterGroup) {
 	auth.POST("/hq/:mid/items", s.withHQ(app.PermHQItems, s.hqSaveItem))
 	auth.PUT("/hq/:mid/items/:id", s.withHQ(app.PermHQItems, s.hqSaveItem))
 	auth.DELETE("/hq/:mid/items/:id", s.withHQ(app.PermHQItems, s.hqArchiveItem))
+	// several at once (docs/BULK_OFFSALE_DESIGN.md §6): 停用, 在门店下架 / 上架
+	auth.POST("/hq/:mid/items/stop", s.withHQ(app.PermHQItems, s.hqStopItems))
+	auth.POST("/hq/:mid/items/store-off", s.withHQ(app.PermHQItems, s.hqStoreSale(false)))
+	auth.POST("/hq/:mid/items/store-on", s.withHQ(app.PermHQItems, s.hqStoreSale(true)))
 	auth.PUT("/hq/:mid/items-settings", s.withHQ(app.PermHQItems, s.hqItemsSettings))
 	auth.POST("/hq/:mid/item-categories", s.withHQ(app.PermHQItems, s.hqSaveCategory))
 	auth.PUT("/hq/:mid/item-categories/:id", s.withHQ(app.PermHQItems, s.hqSaveCategory))
@@ -547,6 +551,28 @@ func (s *Server) hqArchiveItem(c *gin.Context, sc *app.HQScope) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.HQArchiveItem(c, sc, currentUser(c), id))
+}
+
+func (s *Server) hqStopItems(c *gin.Context, sc *app.HQScope) {
+	var in struct {
+		ItemIDs []int64 `json:"item_ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HQArchiveItems(c, sc, currentUser(c), in.ItemIDs)
+	reply(c, out, err)
+}
+
+func (s *Server) hqStoreSale(on bool) func(*gin.Context, *app.HQScope) {
+	return func(c *gin.Context, sc *app.HQScope) {
+		var in app.HQStoreSaleInput
+		if !bind(c, &in) {
+			return
+		}
+		out, err := s.App.HQStoreSale(c, sc, currentUser(c), on, in)
+		reply(c, out, err)
+	}
 }
 
 func (s *Server) hqItemsSettings(c *gin.Context, sc *app.HQScope) {

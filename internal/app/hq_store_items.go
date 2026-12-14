@@ -25,6 +25,11 @@ type ItemHQ struct {
 	Rule       string `json:"price_rule"`
 	RangeBP    int64  `json:"range_bp"`
 	MustSell   bool   `json:"must_sell"`
+	// Off: the head office took it off sale at this store (在门店下架,
+	// docs/BULK_OFFSALE_DESIGN.md §6.3) at OffAt; the store cannot put it
+	// on sale itself.
+	Off   bool       `json:"off,omitempty"`
+	OffAt *time.Time `json:"off_at,omitempty"`
 	// Low and High are the store's own price's range when the rule is range.
 	Low  int64 `json:"low"`
 	High int64 `json:"high"`
@@ -81,6 +86,17 @@ type StoreHQMenu struct {
 	// Upcoming: what the head office's hand-downs set for a time will
 	// change here (§7.8).
 	Upcoming []HQUpcoming `json:"upcoming"`
+	// Off: the goods the head office took off sale here, the latest first
+	// (the line “总部在 … 让本店下架了 N 件”).
+	Off []HQOffItem `json:"off"`
+}
+
+// HQOffItem is a good the head office took off sale at the store.
+type HQOffItem struct {
+	ID   int64     `json:"id"`
+	Code string    `json:"code"`
+	Name string    `json:"name"`
+	At   time.Time `json:"at"`
 }
 
 // storeHQMenu marks the store's goods that come from the head office; nil
@@ -88,12 +104,18 @@ type StoreHQMenu struct {
 // add its own.
 func storeHQMenu(ctx context.Context, q Querier, branchID int64, cats []Category) (*StoreHQMenu, error) {
 	hq := map[int64]*ItemHQ{}
-	if err := rowsEach(ctx, q, `SELECT id, hq_item_id, plan_price, local_price, price_rule, range_bp, must_sell
-		FROM menu_items WHERE branch_id=$1 AND hq_item_id IS NOT NULL AND NOT archived`, []any{branchID}, func(r pgx.Rows) error {
+	off := []HQOffItem{}
+	if err := rowsEach(ctx, q, `SELECT id, hq_item_id, plan_price, local_price, price_rule, range_bp, must_sell, hq_off, hq_off_at, code, name
+		FROM menu_items WHERE branch_id=$1 AND hq_item_id IS NOT NULL AND NOT archived
+		ORDER BY hq_off_at DESC NULLS LAST, id`, []any{branchID}, func(r pgx.Rows) error {
 		var id int64
 		var h ItemHQ
-		if err := r.Scan(&id, &h.ItemID, &h.PlanPrice, &h.LocalPrice, &h.Rule, &h.RangeBP, &h.MustSell); err != nil {
+		var code, name string
+		if err := r.Scan(&id, &h.ItemID, &h.PlanPrice, &h.LocalPrice, &h.Rule, &h.RangeBP, &h.MustSell, &h.Off, &h.OffAt, &code, &name); err != nil {
 			return err
+		}
+		if h.Off && h.OffAt != nil {
+			off = append(off, HQOffItem{ID: id, Code: code, Name: name, At: *h.OffAt})
 		}
 		if h.Rule == "range" {
 			h.Low, h.High = pricing.PriceRange(h.PlanPrice, h.RangeBP)
@@ -112,7 +134,7 @@ func storeHQMenu(ctx context.Context, q Querier, branchID int64, cats []Category
 			h.Options = opts[id]
 		}
 	}
-	out := &StoreHQMenu{}
+	out := &StoreHQMenu{Off: off}
 	if err := q.QueryRow(ctx, `SELECT m.local_items, m.items_published_at FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		WHERE b.id=$1`, branchID).Scan(&out.LocalItems, &out.PublishedAt); err != nil {
 		return nil, err
@@ -323,7 +345,7 @@ func setLocalOptionPrices(ctx context.Context, tx pgx.Tx, branchID, itemID int64
 func (a *App) CheckHQPrices(ctx context.Context) ([]string, error) {
 	bad := []string{}
 	err := rowsEach(ctx, a.DB, `SELECT i.id, i.branch_id, i.name, i.price, i.plan_price, i.local_price, i.price_rule, i.range_bp::bigint,
-			(SELECT l.after FROM hq_publish_lines l WHERE l.menu_item_id = i.id AND l.action <> 'off' ORDER BY l.id DESC LIMIT 1)
+			(SELECT l.after FROM hq_publish_lines l WHERE l.menu_item_id = i.id AND l.action IN ('add', 'link', 'update') ORDER BY l.id DESC LIMIT 1)
 		FROM menu_items i WHERE i.hq_item_id IS NOT NULL ORDER BY i.id`, nil, func(r pgx.Rows) error {
 		var id, branch, price, plan, rangeBP int64
 		var name, rule string

@@ -37,7 +37,10 @@ const pill: Record<string, string> = { scheduled: 'warn', done: 'ok', cancelled:
 const when = (r: HQPublishRecord) => whenText(r.status === 'scheduled' ? r.run_at! : r.done_at ?? r.created_at)
 const names = (r: HQPublishRecord) => r.names.length > 6 ? r.names.slice(0, 6).join('、') + '…' : r.names.join('、')
 const skipped = (r: HQPublishRecord) => r.skipped.map(x => `${x.name}（${t('ls.pr.why.' + x.why)}）`).join('、')
-const how = (r: HQPublishRecord) => r.for_store ? t('ls.pr.new_store', { store: r.for_store }) : r.status === 'scheduled' ? t('ls.pb.go_at')
+// 在门店下架 / 上架 (docs/BULK_OFFSALE_DESIGN.md §6.3) are kept here too: at once, no prices
+const isSale = (r: HQPublishRecord) => r.kind === 'store_off' || r.kind === 'store_on'
+const saleText = (x: Record<string, unknown> | null) => x && typeof x.published === 'boolean' ? t(x.published ? 'ls.pr.sale.on' : 'ls.pr.sale.off') : '—'
+const how = (r: HQPublishRecord) => isSale(r) ? t('ls.pr.kind.' + r.kind) : r.for_store ? t('ls.pr.new_store', { store: r.for_store }) : r.status === 'scheduled' ? t('ls.pb.go_at')
   : r.run_at ? t('ls.pr.at', { at: whenText(r.run_at) }) : t('ls.pr.now')
 
 async function cancel(r: HQPublishRecord) {
@@ -59,10 +62,11 @@ function wentBack(msg: string) { backing.value = 0; open.value = null; notice.va
       <div v-for="r in list ?? []" :key="r.id" class="hq-rec" :class="r.status" :data-publish="r.id" :data-status="r.status">
         <div class="row wrap" style="gap:6px 12px">
           <b class="grow">{{ when(r) }} <small class="muted">{{ r.by }} · {{ how(r) }}</small>
+            <span v-if="isSale(r)" class="ox-tag" :class="r.kind === 'store_off' ? 'brand' : 'gold'" data-testid="hq-rec-kind">{{ t('ls.pr.kind.' + r.kind) }}</span>
             <span v-if="r.rollback_of" class="ox-tag brand" data-testid="hq-rec-back-of">{{ t('ls.pr.back_of', { id: r.rollback_of }) }}</span></b>
           <span class="ox-pill" :class="pill[r.status]" data-testid="hq-rec-status">{{ t('ls.pr.st.' + r.status) }}</span>
         </div>
-        <div class="small muted">{{ t('ls.pr.row', { items: r.items, stores: r.stores, lines: r.lines }) }}<template v-if="r.names.length"> · {{ t('ls.pr.goods', { names: names(r) }) }}</template></div>
+        <div class="small muted">{{ t(isSale(r) ? 'ls.pr.row_sale' : 'ls.pr.row', { items: r.items, stores: r.stores, lines: r.lines }) }}<template v-if="r.names.length"> · {{ t('ls.pr.goods', { names: names(r) }) }}</template></div>
         <div v-if="r.status === 'done' && r.skipped?.length" class="small hq-rec-note" data-testid="hq-rec-skipped">{{ t('ls.pr.skipped', { names: skipped(r) }) }}</div>
         <div v-if="r.status === 'failed' && r.note" class="small hq-rec-note bad" data-testid="hq-rec-failed">{{ r.note }}</div>
         <div v-if="r.status === 'scheduled' && r.note" class="small hq-rec-note bad" data-testid="hq-rec-retry">{{ t('ls.pr.retry', { at: whenText(r.run_at!), note: r.note }) }}</div>
@@ -75,14 +79,15 @@ function wentBack(msg: string) { backing.value = 0; open.value = null; notice.va
           <p v-if="open.plan && open.skipped?.length" class="small hq-rec-note" data-testid="hq-publish-skip">{{ t('ls.pr.skip_ahead', { names: skipped(open) }) }}</p>
           <p v-if="open.plan" class="small muted" data-testid="hq-publish-will">{{ t('ls.pr.will', { items: open.plan.items, stores: open.plan.stores, lines: open.plan.lines.filter(l => l.action !== 'currency').length }) }}</p>
           <table class="data" data-testid="hq-publish-lines">
-            <thead><tr><th>{{ t('ls.pr.c.store') }}</th><th>{{ t('ls.pr.c.item') }}</th><th>{{ t('ls.pr.c.action') }}</th><th class="right">{{ t('ls.pr.c.price') }}</th></tr></thead>
+            <thead><tr><th>{{ t('ls.pr.c.store') }}</th><th>{{ t('ls.pr.c.item') }}</th><th>{{ t('ls.pr.c.action') }}</th><th class="right">{{ t(isSale(open) ? 'ls.pr.c.sale' : 'ls.pr.c.price') }}</th></tr></thead>
             <tbody v-if="open.plan"><tr v-for="(l, i) in open.plan.lines.filter(l => l.action !== 'currency')" :key="i" :data-action="l.action">
               <td>{{ l.store }}</td><td>{{ l.item }}</td><td>{{ actionText(l.action) }}</td>
               <td class="right nowrap"><template v-if="l.old_price != null">{{ money(l.old_price, cur) }} → </template><b>{{ l.action === 'off' ? '—' : money(l.price, cur) }}</b></td>
             </tr></tbody>
             <tbody v-else><tr v-for="(l, i) in open.detail ?? []" :key="i" :data-action="l.action">
               <td>{{ l.store }}</td><td>{{ l.item }}</td><td>{{ actionText(l.action) }}</td>
-              <td class="right nowrap"><template v-if="l.before">{{ price(l.before) }} → </template><b>{{ l.action === 'off' ? '—' : price(l.after) }}</b></td>
+              <td v-if="isSale(open)" class="right nowrap">{{ saleText(l.before) }} → <b>{{ saleText(l.after) }}</b></td>
+              <td v-else class="right nowrap"><template v-if="l.before">{{ price(l.before) }} → </template><b>{{ l.action === 'off' ? '—' : price(l.after) }}</b></td>
             </tr></tbody>
           </table>
         </div>

@@ -910,7 +910,7 @@ func (a *App) checkHQOptions(ctx context.Context) ([]string, error) {
 	afters := map[int64]*hqAfter{}
 	err := rowsEach(ctx, a.DB, `SELECT i.id, i.branch_id, i.name, i.price_rule, i.range_bp::bigint, x.name, x.price, x.hq_item_id,
 			t.hq_template_id IS NOT NULL, o.price_delta, v.price, v.hq_price, v.local_price,
-			(SELECT l.after FROM hq_publish_lines l WHERE l.menu_item_id = i.id AND l.action <> 'off' ORDER BY l.id DESC LIMIT 1)
+			(SELECT l.after FROM hq_publish_lines l WHERE l.menu_item_id = i.id AND l.action IN ('add', 'link', 'update') ORDER BY l.id DESC LIMIT 1)
 		FROM menu_items i JOIN option_groups g ON g.item_id = i.id JOIN options o ON o.group_id = g.id
 		JOIN option_template_items x ON x.id = o.template_item_id JOIN option_templates t ON t.id = x.template_id
 		LEFT JOIN menu_item_option_overrides v ON v.item_id = i.id AND v.template_item_id = x.id

@@ -1,4 +1,4 @@
-# 商品批量下架 · 设计方案 v0.1
+# 商品批量下架 · 设计方案 v0.2
 
 - v0.1（2026-12-14）：现状、方案、10 张效果图，8 个问题。只有文档，不改代码。
 - **brian 2026-12-14 选“全按推荐落实”= Q1–Q8 全按推荐（A）**，分两批（第 9 节），每批一个 PR、CI 过了合并。
@@ -195,3 +195,25 @@ brian 的要求：
 - **叫法**：`mx.st_on` 在售、`mx.st_draft` 已下架、`mx.bulk_publish` 上架、`mx.bulk_draft` 下架、`mx.bulk_archive` 删除；商品编辑页开关“上架（顾客能看到）”（`mx.f_on_sale`）；Excel 说明“新商品默认不上架”、预览“新增（不上架）”；图片导入的“草稿”也改成“已下架 / 不上架”。旧的公用键 `published / draft / unpublish / archive` 只有商品页在用，删掉了；`publish`（发布）还给活动页用，留着。12 种语言一起改（繁体用脚本转，其他 9 种手写）。
 - **测试**：Go `TestBulkItems`（真库：必卖跳过、别家店的找不到、本来就是、售罄、总部商品不能删、删除记人和时间、恢复后已下架、编号被占跳过、同批同编号、平台同一函数、上限、操作记录条数、单件删除和恢复）、`TestBulkItemsOverHTTP`（权限：接单员和后厨只能售罄/恢复供应，其余 403；已删除列表；平台 ids 和批量）；`TestAdminMenu` 改成看结果。端到端 `e2e/bulk_offsale.cjs`（CI 第 3 组，截图前缀 `bo`）；`menuimport.cjs` 的“草稿”改成“已下架”“新增（不上架）”。
 - 不碰价格和金额，不碰余额（第 8 节）。
+
+### 11.2 第二批（连锁总部）和上下架记录
+
+- **迁移 00260**：`menu_items.hq_off`（总部在本店下架了）、`hq_off_prev`（下架前在不在售）、`hq_off_at`、`hq_off_by`，约束 `menu_items_hq_off`：`hq_off` 只能是总部商品、必须已下架、必须记了下架前的样子。`hq_publishes.kind`：`publish`（下发）/ `store_off` / `store_on`；`hq_publish_lines.action` 加 `store_off`、`store_on`。以前“取最近一次下发的 after”的 4 处查询（门店价、模板副本、品牌菜单）从 `action <> 'off'` 改成 `action IN ('add','link','update')`，不会读到上下架的行。
+- **在门店下架 / 上架** `HQStoreSale`（`internal/app/hq_store_off.go`）：`POST /hq/:mid/items/store-off`、`/store-on`，`{item_ids, scope: {all, groups, stores}}`，要“总部商品”权限，一次 1–1000 件，拿总部锁，一个事务。下架：`hq_off=true`、`hq_off_prev=原来的 published`、`published=false`；上架：`published = 必卖 OR hq_off_prev`，四个字段清空。只改要改的（已经是这样的算 `same`），每家店调 `branchChanged`，记一条 `hq_publishes`（kind）和逐行 `hq_publish_lines`（before/after `{"published": …}`），没有商品版本、不能“退回上一版”（`NOT_DONE`）；一件都没改就不记。总部操作记录 `items.store_off / items.store_on`。
+- **门店锁**：单件 PATCH 上架报 `HQ_OFF`；批量上架跳过 `hq_off`（“总部在本店下架了，要总部在门店上架”）；平台后台也一样。下架、售罄、改价照旧能做。必卖商品被总部下架时，门店下架不再报 `HQ_MUST_SELL`。下发的 update 写 `published = NOT hq_off AND (…)`，所以下发不会重新上架（必卖也不会）；`off`（从门店删除）会清掉 `hq_off`。新开的店照常拿到在售的（按“这件商品在这家店”记）。
+- **批量停用** `HQArchiveItems`：`POST /hq/:mid/items/stop {item_ids}`，返回 `{ids, names, same}`，已经停用的算 `same`；前端停用后直接打开下发预览（只有这几件），顶上黄条“刚停用 N 件……只是想先不卖，请关掉这里，改用‘在门店下架’”。预览里 `off` 改叫“从门店删除”。
+- **页面**：总部商品页勾选栏加“在门店下架… / 在门店上架… / 停用…”；弹窗 `HqStoreSale.vue`（全部门店 / 选门店或门店组，每家店写这几件现在的样子，底部“会改 X 家店的 N 件商品”）；状态下面“3 家在售 · 1 家总部下架 · 1 家门店下架 · 1 家售罄”。下发记录有类型标签，明细里写“在售 → 已下架”。门店商品页顶上“总部在 … 让本店下架了 N 件：……”，商品上“🔒 总部下架”，售罄按钮和“上架”菜单不显示，勾了的提示“上架会跳过”。门店的总部商品接口加 `off` 列表。
+- **测试**：Go `TestHQStoreOff`、`TestHQRoutes`（store-off/on/stop 的权限、只读、422、HQ_OFF、记录类型）、`TestItemSaleLog`；端到端 `e2e/bulk_offsale2.cjs`（CI 第 3 组，截图前缀 `bo2`，项目文件 `bulk-offsale-batch2/`）。
+- 不碰价格和金额，不碰余额（第 8 节）。
+
+## 12. 上下架记录（brian 2026-12-14 加）
+
+brian：“再给我新增一个上下架记录的表。可以记录一个所有商品的上下架记录信息。只存3天/最大5000条”；“用户也可以在这个上下架记录的页面，选择最近操作过的商品去批量上架或者下架”。
+
+我的理解（已告诉 brian）：
+
+- **按门店记**，每家店最多 5000 条，只留 3 天（每 10 分钟的 Cleanup 删掉 3 天前的和每店第 5000 条以后的；列表本身也只查 3 天内最新 5000 条）。
+- **记什么**：新建（在售 / 已下架）、上架、下架、售罄、恢复供应、删除、恢复（已下架）。删除和恢复那一下只记删除 / 恢复，不再另记下架；删着的商品不记。收费用的隐藏商品不记。
+- **怎么记**：迁移 00261 表 `item_sale_log`（门店、商品、时间、变化、谁、从哪里），`menu_items` 上的触发器 `menu_items_sale_log` 在 INSERT 和 `published / sold_out / archived` 变了时写，任何改法都漏不掉。“谁”和“从哪里”由事务里的 `saleMark`（`set_config('waimai.sale_by' / 'waimai.sale_via', …, true)`）告诉触发器：`item`（单件）、`form`（商品编辑）、`bulk`（批量）、`platform`（平台后台）、`hq_publish`（总部下发）、`hq_store_off / hq_store_on`（总部在门店下架 / 上架）、`new_store`（开店时复制）、`import`（Excel）、`image_import`（图片识别导入）；没说的显示“系统”。平台的人门店只看到“平台”，看不到名字。
+- **页面**：商品管理加第四个标签“上下架记录”（要“编辑商品”权限），`MenuSaleLog.vue`，接口 `GET /merchant/branches/:bid/items/sale-log?q=&change=on|off|sold|deleted&latest=1&page=`，一页 50 条。列：时间、商品、变化、操作人、从哪里、现在（在售 / 已下架 / 售罄 / 已删除、🔒 总部下架）。可搜商品名和编号、按变化筛、“每件商品只看最近一条”。
+- **从记录里批量上下架**：勾的是商品不是行（同一件商品几行算一件），翻页、换筛选不清空；表头勾本页商品；“上架 / 下架”走同一个 `items/bulk` 接口，结果条和商品页一样（改了几件、本来就是的、跳过的和原因），跳过的还勾着，做完记录马上刷新（新的一行在最上面）。已删除的不能勾，点“恢复 ›”跳到商品页的“已删除”。勾了总部下架、必卖的，按钮下先提示。

@@ -730,6 +730,7 @@ func (s *Server) saveItem(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.By = currentUser(c).ID // 上下架记录
 	id, err := s.App.SaveItem(c, bid, id, in)
 	if err != nil {
 		fail(c, err)
@@ -791,6 +792,19 @@ func (s *Server) bulkItems(c *gin.Context) {
 }
 
 // deletedItems lists the store's own deleted goods (已删除), for bringing back.
+// saleLog is 上下架记录 (docs/BULK_OFFSALE_DESIGN.md §12): the last 3 days,
+// at most 5000; ?q= name or code, change=on|off|sold|deleted, latest=1 one
+// line a good, page=.
+func (s *Server) saleLog(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	page, _ := strconv.Atoi(c.Query("page"))
+	out, err := s.App.ItemSaleLog(c, bid, app.SaleLogFilter{Q: c.Query("q"), Change: c.Query("change"), Latest: c.Query("latest") == "1", Page: page})
+	reply(c, out, err)
+}
+
 func (s *Server) deletedItems(c *gin.Context) {
 	bid, ok := branchScope(c, pMenuEdit)
 	if !ok {
