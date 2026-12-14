@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 )
@@ -60,4 +61,32 @@ func TestBulkItemsOverHTTP(t *testing.T) {
 	// another store's owner reaches nothing here
 	other := newFixture(t)
 	login(t, other.owner).want(404, "NOT_FOUND", "POST", base+"/items/bulk", map[string]any{"ids": ids, "action": "publish"})
+}
+
+// 按工作台上下架 over HTTP (docs/BULK_OFFSALE_DESIGN.md §13): only who edits
+// the menu; the station's goods, off sale and back.
+func TestStationSaleOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner, desk := login(t, f.owner), login(t, f.cashier)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	st := owner.want(200, "", "POST", base+"/stations", map[string]any{"name": "烧烤台", "active": true})
+	sid := fmt.Sprint(st["id"])
+	if _, err := a.DB.Exec(context.Background(), `UPDATE menu_items SET needs_prep = true, station_id = $1 WHERE id = $2`, st["id"], f.itemID); err != nil {
+		t.Fatal(err)
+	}
+
+	desk.want(403, "FORBIDDEN", "GET", base+"/items/station-goods?ids="+sid, nil)
+	desk.want(403, "FORBIDDEN", "POST", base+"/items/station-sale", map[string]any{"item_ids": []int64{f.itemID}, "station_ids": []any{st["id"]}, "action": "unpublish"})
+	v := owner.want(200, "", "GET", base+"/items/station-goods?ids="+sid, nil)
+	goods := v["goods"].([]any)
+	if len(goods) != 1 || fmt.Sprint(goods[0].(map[string]any)["id"]) != fmt.Sprint(f.itemID) || len(v["stations"].([]any)) == 0 {
+		t.Fatalf("the station's goods: %v", v)
+	}
+	for _, act := range []string{"unpublish", "publish"} {
+		res := owner.want(200, "", "POST", base+"/items/station-sale", map[string]any{"item_ids": []int64{f.itemID}, "station_ids": []any{st["id"]}, "action": act})
+		if res["changed"] != 1.0 || res["action"] != act {
+			t.Fatalf("%s: %v", act, res)
+		}
+	}
+	owner.want(422, "VALIDATION", "POST", base+"/items/station-sale", map[string]any{"item_ids": []int64{f.itemID}, "station_ids": []any{}, "action": "unpublish"})
 }
