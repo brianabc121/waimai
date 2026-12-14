@@ -373,7 +373,7 @@ func (s *Server) adminResetPassword(c *gin.Context) {
 
 func (s *Server) adminSearchItems(c *gin.Context) {
 	l, err := s.App.SearchItems(c, app.ItemFilter{Q: c.Query("q"), MerchantID: queryInt(c, "merchant_id"),
-		BranchID: queryInt(c, "branch_id"), Status: c.Query("status"), Page: queryPage(c)})
+		BranchID: queryInt(c, "branch_id"), Status: c.Query("status"), Page: queryPage(c), IDs: c.Query("ids") == "1"})
 	if err != nil {
 		fail(c, err)
 		return
@@ -480,12 +480,12 @@ func (s *Server) adminBulkItems(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	n, err := s.App.AdminBulkItems(c, adminActor(c), bid, in.IDs, in.Action)
+	res, err := s.App.AdminBulkItems(c, adminActor(c), bid, in.IDs, in.Action)
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"changed": n})
+	c.JSON(200, res)
 }
 
 // ---- audit trail ----

@@ -58,15 +58,22 @@ func eater(t *testing.T, s *store) int64 {
 }
 
 // word is a word for the list no other test has: letters only, so that
-// it never reads as a phone number.
+// it never reads as a phone number. The letters a–j can spell "ecig", a
+// thing the market does not let anyone sell (market.go): such a word is
+// passed over, or a listing named with it is turned down (TestMarketChecks
+// failed so on CI, 2026-12-14).
 func word(prefix string) string {
-	n := seq.Add(1) + time.Now().UnixNano()%1e6
-	var b strings.Builder
-	b.WriteString(prefix)
-	for ; n > 0; n /= 10 {
-		b.WriteByte(byte('a' + n%10))
+	for {
+		n := seq.Add(1) + time.Now().UnixNano()%1e6
+		var b strings.Builder
+		b.WriteString(prefix)
+		for ; n > 0; n /= 10 {
+			b.WriteByte(byte('a' + n%10))
+		}
+		if !strings.Contains(b.String(), "ecig") {
+			return b.String()
+		}
 	}
-	return b.String()
 }
 
 func storePost(t *testing.T, s *store, body string) int64 {

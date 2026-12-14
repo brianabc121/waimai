@@ -204,7 +204,7 @@ async function save() {
           <div v-if="!f.dine_in_available && !f.delivery_available && !f.pickup_available" class="small" style="color:var(--warn)">{{ t('it.no_channel') }}</div>
         </div>
         <div class="grid2">
-          <label class="check" data-guide="item-pub"><input type="checkbox" v-model="f.published" data-testid="item-published" />{{ t('published') }}</label>
+          <label class="check" data-guide="item-pub"><input type="checkbox" v-model="f.published" data-testid="item-published" />{{ t('mx.f_on_sale') }}</label>
           <template v-if="!isService">
           <label class="check"><input type="checkbox" v-model="f.needs_prep" />{{ t('needs_prep') }}</label>
           </template>

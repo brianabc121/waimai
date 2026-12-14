@@ -763,6 +763,47 @@ func (s *Server) patchItem(c *gin.Context) {
 	c.JSON(200, gin.H{"ok": true})
 }
 
+// bulkItems puts many goods on or off sale at once (docs/BULK_OFFSALE_DESIGN.md
+// §4.3). 售罄 and 恢复供应 need the sold-out permission, the rest the menu
+// editor's; without it the whole request is refused, not skipped by the good.
+func (s *Server) bulkItems(c *gin.Context) {
+	bid, ok := branchScope(c, pSoldOut)
+	if !ok {
+		return
+	}
+	var in struct {
+		IDs    []int64 `json:"ids"`
+		Action string  `json:"action"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if !app.BulkSoldOut(in.Action) && !currentUser(c).Can(bid, app.PermMenuEdit) {
+		fail(c, app.Err(http.StatusForbidden, "FORBIDDEN", "only people who may edit the menu can put goods on or off sale or delete them"))
+		return
+	}
+	res, err := s.App.BulkItems(c, bid, in.IDs, in.Action, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, res)
+}
+
+// deletedItems lists the store's own deleted goods (已删除), for bringing back.
+func (s *Server) deletedItems(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	items, err := s.App.DeletedItems(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"items": items})
+}
+
 func (s *Server) saveZone(c *gin.Context) {
 	bid, ok := branchScope(c, pMap)
 	if !ok {

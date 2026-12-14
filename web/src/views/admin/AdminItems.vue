@@ -13,6 +13,7 @@ import AllTranslations from '../AllTranslations.vue'
 import OptionTemplates from '../OptionTemplates.vue'
 import '../../optionTemplates'
 import '../translateStrings'
+import '../../menuPage'
 import Pager from './Pager.vue'
 import type { AdminBranch, AdminItemRow } from './types'
 import { fmtDateTime, qs } from './util'
@@ -49,8 +50,7 @@ const store = computed(() => branches.value.find(b => b.id === branchId.value) ?
 
 async function load() {
   try {
-    Object.assign(list, await get('/admin/items' + qs({ q: q.value, merchant_id: merchantId.value, branch_id: branchId.value, status: status.value, page: page.value, page_size: SIZE })))
-    picked.value = picked.value.filter(id => list.items.some(i => i.id === id))
+    Object.assign(list, await get('/admin/items' + qs(query())))
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
@@ -59,9 +59,12 @@ onMounted(async () => {
   await load()
   if (route.query.import === '1' && store.value) importing.value = true
 })
-function reload() { page.value = 1; picked.value = []; void load() }
-function pickMerchant() { if (store.value && store.value.merchant_id !== merchantId.value) branchId.value = 0; reload() }
-function pickStore() { if (store.value) merchantId.value = store.value.merchant_id; reload() }
+const query = () => ({ q: q.value, merchant_id: merchantId.value, branch_id: branchId.value, status: status.value, page: page.value, page_size: SIZE })
+// what is picked stays picked through pages, searches and tabs; another store clears it
+// (docs/BULK_OFFSALE_DESIGN.md §5)
+function reload() { page.value = 1; void load() }
+function pickMerchant() { if (store.value && store.value.merchant_id !== merchantId.value) branchId.value = 0; clearPicks(); reload() }
+function pickStore() { if (store.value) merchantId.value = store.value.merchant_id; clearPicks(); reload() }
 let timer = 0
 watch(q, () => { clearTimeout(timer); timer = window.setTimeout(reload, 250) })
 function tab(s: string) { status.value = s; reload() }
@@ -79,9 +82,35 @@ function setStock(it: AdminItemRow) {
   if (v === null) return
   void quick(it, { limit_set: true, limit: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
 }
-const bulk = (action: string) => run(async () => { await post(`${base(branchId.value)}/items/bulk`, { ids: picked.value, action }); picked.value = [] })
-const allPicked = computed(() => list.items.length > 0 && picked.value.length === list.items.length)
-function toggleAll() { picked.value = allPicked.value ? [] : list.items.map(i => i.id) }
+// one request, one transaction, the same rules and reasons as the store's own
+// page; the skipped stay picked (§4.3, §5)
+interface BulkSkip { id: number; name: string; code: string; why: string; other?: string }
+interface BulkResult { action: string; changed: number; same: number; skipped: BulkSkip[] }
+const result = ref<BulkResult | null>(null)
+const MAX = 1000
+async function bulk(action: string) {
+  if (picked.value.length > MAX) { error.value = t('mx.pick_max', { n: MAX }); return }
+  result.value = null
+  const got: { r?: BulkResult } = {}
+  const ok = await run(async () => { got.r = await post<BulkResult>(`${base(branchId.value)}/items/bulk`, { ids: picked.value, action }) })
+  if (ok && got.r) { result.value = got.r; picked.value = got.r.skipped.map(x => x.id) }
+}
+const resultText = (r: BulkResult) => [t('mx.res_' + r.action, { n: r.changed }), r.same ? t('mx.same_' + r.action, { n: r.same }) : '',
+  r.skipped.length ? t('mx.res_skipped', { n: r.skipped.length }) : ''].filter(Boolean).join(' ')
+const allPicked = computed(() => list.items.length > 0 && list.items.every(i => picked.value.includes(i.id)))
+function toggleAll() {
+  const page = list.items.map(i => i.id)
+  picked.value = allPicked.value ? picked.value.filter(id => !page.includes(id)) : [...new Set([...picked.value, ...page])]
+}
+function clearPicks() { picked.value = []; result.value = null }
+// 选中全部 N 项: every match of this search in this store, like a mailbox
+const canPickAll = computed(() => allPicked.value && list.total > picked.value.length)
+async function pickAll() {
+  await run(async () => {
+    const r = await get<{ ids: number[] }>('/admin/items' + qs({ ...query(), ids: 1 }))
+    picked.value = [...new Set([...picked.value, ...r.ids])]
+  })
+}
 
 // ---- item editor: needs the branch's categories, stations and the full item ----
 const form = reactive<{ open: boolean; bid: number; cur: string; item: Item | null; cats: Category[]; stations: Station[]; platforms: BranchPlatform[] }>({ open: false, bid: 0, cur: 'PHP', item: null, cats: [], stations: [], platforms: [] })
@@ -153,6 +182,13 @@ function removeCat(c: Category) { if (confirm(t('ad.cat_delete_confirm', { name:
     <div v-if="store" class="banner warn" data-testid="editing-banner">{{ t('ad.editing_as_admin', { name: store.merchant_name + ' · ' + store.name }) }}</div>
     <div v-else class="banner info">{{ t('ad.pick_store') }}</div>
     <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="result" class="banner" :class="result.skipped.length ? 'warn' : 'ok'" data-testid="admin-bulk-result">
+      <b>{{ resultText(result) }}</b>
+      <ul v-if="result.skipped.length" style="margin:4px 0 0;padding-inline-start:18px">
+        <li v-for="x in result.skipped.slice(0, 5)" :key="x.id" :data-why="x.why">{{ [x.code, x.name].filter(Boolean).join(' ') || '#' + x.id }} —— {{ t('mx.why_' + x.why, { other: x.other ?? '' }) }}</li>
+        <li v-if="result.skipped.length > 5">{{ t('mx.more_n', { n: result.skipped.length - 5 }) }}</li>
+      </ul>
+    </div>
 
     <div class="card flush">
       <table class="data manycols">
@@ -187,6 +223,8 @@ function removeCat(c: Category) { if (confirm(t('ad.cat_delete_confirm', { name:
     <Pager :total="list.total" :page="page" :size="SIZE" @go="go">
       <template v-if="store">
         <span data-testid="picked">{{ t('ad.selected_n', { n: picked.length }) }}</span>
+        <button v-if="canPickAll" class="btn link small" data-testid="pick-all" @click="pickAll">{{ t('ad.pick_all', { n: Math.min(list.total, MAX) }) }}</button>
+        <button v-if="picked.length" class="btn link small" data-testid="pick-clear" @click="clearPicks">{{ t('cancel') }}</button>
         <button class="btn small" :disabled="!picked.length" data-testid="bulk-publish" @click="bulk('publish')">{{ t('ad.bulk_publish') }}</button>
         <button class="btn small" :disabled="!picked.length" data-testid="bulk-unpublish" @click="bulk('unpublish')">{{ t('ad.bulk_unpublish') }}</button>
         <button class="btn small" :disabled="!picked.length" @click="bulk('sold_out')">{{ t('ad.bulk_sold_out') }}</button>

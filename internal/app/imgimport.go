@@ -1345,7 +1345,7 @@ func undoImport(ctx context.Context, tx pgx.Tx, own ImportOwner, id int64, write
 		res.Removed++
 		gone = append(gone, itemID)
 		if write {
-			if _, err := tx.Exec(ctx, `UPDATE menu_items SET archived=true, updated_at=now() WHERE id=$1`, itemID); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE menu_items SET archived=true, archived_at=now(), updated_at=now() WHERE id=$1`, itemID); err != nil {
 				return nil, err
 			}
 		}

@@ -109,7 +109,7 @@ function setStock(it: Item) {
   void quick(it, { limit_set: true, limit: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
 }
 
-function archive(it: Item) { if (confirm(`${t('archive')}: ${it.name}?`)) void quick(it, { archived: true }) }
+function archive(it: Item) { if (confirm(t('mx.del_confirm', { name: it.name }))) void bulk('archive', [it.id]) }
 
 async function newCategory() {
   const name = prompt(t('lg.name'))
@@ -136,7 +136,7 @@ async function saved() { form.open = false; await load() }
 const allItems = computed(() => cats.value.flatMap(c => c.items))
 const catSel = ref(0)
 const q = ref('')
-const status = ref<'' | 'on' | 'draft' | 'sold' | 'limited'>('')
+const status = ref<'' | 'on' | 'draft' | 'sold' | 'limited' | 'deleted'>('')
 const station = ref<string>('')
 // goods or services (docs/ORDER_KIND_DESIGN.md §8.1), for a store that sells services
 // ?kind=service from the opening guide's "services" step
@@ -148,8 +148,13 @@ const view = ref<'list' | 'grid'>((() => { try { return localStorage.getItem(VIE
 watch(view, v => { try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } })
 const PAGE = 20
 const pageNo = ref(1)
+// the goods picked for a bulk action, and 只看已选 (§4.1)
+const picked = ref<Set<number>>(new Set())
+const pickedOnly = ref(false)
 const filtering = computed(() => !!(q.value.trim() || status.value || station.value || kindSel.value || manualsSel.value || srcSel.value))
-watch([catSel, q, status, station, view, kindSel, manualsSel, srcSel], () => { pageNo.value = 1; picked.value = new Set() })
+// what is picked stays picked through categories, searches, filters and pages
+// (docs/BULK_OFFSALE_DESIGN.md §4.1): only 取消, leaving the page or an action clears it
+watch([catSel, q, status, station, view, kindSel, manualsSel, srcSel], () => { pageNo.value = 1; pickedOnly.value = false })
 
 function matches(it: Item) {
   const s = q.value.trim().toLowerCase()
@@ -168,8 +173,10 @@ function matches(it: Item) {
   if (srcSel.value === 'local' && it.hq) return false
   return true
 }
-const shownCats = computed(() => cats.value.filter(c => !catSel.value || c.id === catSel.value)
-  .map(c => ({ c, items: c.items.filter(matches) })).filter(x => x.items.length || (!filtering.value && catSel.value)))
+const shownCats = computed(() => pickedOnly.value
+  ? cats.value.map(c => ({ c, items: c.items.filter(it => picked.value.has(it.id)) })).filter(x => x.items.length)
+  : cats.value.filter(c => !catSel.value || c.id === catSel.value)
+    .map(c => ({ c, items: c.items.filter(matches) })).filter(x => x.items.length || (!filtering.value && catSel.value)))
 const shownCount = computed(() => shownCats.value.reduce((n, x) => n + x.items.length, 0))
 const pages = computed(() => Math.max(1, Math.ceil(shownCount.value / PAGE)))
 watch(pages, n => { if (pageNo.value > n) pageNo.value = n })
@@ -194,18 +201,81 @@ const pageList = computed(() => {
 })
 function clearFilters() { q.value = ''; status.value = ''; station.value = ''; kindSel.value = ''; manualsSel.value = ''; srcSel.value = '' }
 
-// ---- picking several dishes ----
-const picked = ref<Set<number>>(new Set())
+// ---- picking several goods (docs/BULK_OFFSALE_DESIGN.md §4) ----
+watch(() => picked.value.size, n => { if (!n) pickedOnly.value = false })
 const pageIds = computed(() => pageCats.value.flatMap(x => x.items.map(it => it.id)))
+const shownIds = computed(() => shownCats.value.flatMap(x => x.items.map(it => it.id)))
 const allPicked = computed(() => pageIds.value.length > 0 && pageIds.value.every(id => picked.value.has(id)))
 function togglePick(id: number) { const s = new Set(picked.value); s.has(id) ? s.delete(id) : s.add(id); picked.value = s }
-function togglePage() { picked.value = allPicked.value ? new Set() : new Set(pageIds.value) }
-async function bulk(body: Record<string, unknown>) {
-  const ids = [...picked.value]
-  if (body.archived && !confirm(t('mx.bulk_archive_confirm', { n: ids.length }))) return
-  const ok = await run(async () => { for (const id of ids) await patch(`${base}/items/${id}`, body) })
-  if (ok) picked.value = new Set()
+function togglePage() {
+  const s = new Set(picked.value)
+  if (allPicked.value) pageIds.value.forEach(id => s.delete(id)); else pageIds.value.forEach(id => s.add(id))
+  picked.value = s
 }
+// 其中 N 件不在当前列表: picked in another category or filtered out
+const pickedOut = computed(() => { const on = new Set(shownIds.value); return [...picked.value].filter(id => !on.has(id)).length })
+// 选中全部 N 件 (按现在的分类和筛选), like a mailbox, once the page is picked
+const canPickAll = computed(() => !pickedOnly.value && allPicked.value && shownIds.value.some(id => !picked.value.has(id)))
+function pickAll() { const s = new Set(picked.value); shownIds.value.forEach(id => s.add(id)); picked.value = s }
+function clearPicks() { picked.value = new Set(); pickedOnly.value = false }
+const pickedItems = computed(() => allItems.value.filter(it => picked.value.has(it.id)))
+// told before the button: what will be skipped (§4.2)
+const namesOf = (xs: Item[]) => xs.slice(0, 3).map(it => [it.code, it.name].filter(Boolean).join(' ')).join('、') + (xs.length > 3 ? t('mx.and_more', { n: xs.length }) : '')
+const mustPicked = computed(() => pickedItems.value.filter(it => it.hq?.must_sell && it.published))
+const hqPicked = computed(() => pickedItems.value.filter(it => it.hq))
+const allHQ = computed(() => pickedItems.value.length > 0 && hqPicked.value.length === pickedItems.value.length)
+
+// one request, one transaction; the result says what changed and what was
+// skipped and why; the skipped stay picked (§4.3)
+type BulkAction = 'publish' | 'unpublish' | 'sold_out' | 'in_stock' | 'archive' | 'restore'
+interface BulkSkip { id: number; name: string; code: string; why: string; other?: string }
+interface BulkResult { action: BulkAction; changed: number; same: number; skipped: BulkSkip[] }
+const result = ref<BulkResult | null>(null)
+const MAX = 1000
+async function bulk(action: BulkAction, only?: number[]) {
+  const ids = only ?? [...picked.value]
+  if (!ids.length) return
+  if (ids.length > MAX) { error.value = t('mx.pick_max', { n: MAX }); return }
+  if (action === 'archive' && !only && !confirm(t('mx.bulk_archive_confirm', { n: ids.length }))) return
+  result.value = null
+  const got: { r?: BulkResult } = {}
+  const ok = await run(async () => { got.r = await post<BulkResult>(`${base}/items/bulk`, { ids, action }) })
+  if (!ok || !got.r) return
+  result.value = got.r
+  if (only) return
+  const live = new Set(allItems.value.map(it => it.id))
+  picked.value = new Set(got.r.skipped.map(x => x.id).filter(id => live.has(id)))
+}
+const resultText = (r: BulkResult) => [t('mx.res_' + r.action, { n: r.changed }), r.same ? t('mx.same_' + r.action, { n: r.same }) : '',
+  r.skipped.length ? t('mx.res_skipped', { n: r.skipped.length }) : ''].filter(Boolean).join(' ')
+const whyText = (x: BulkSkip) => t('mx.why_' + x.why, { other: x.other ?? '' })
+function onlySkipped() { pickedOnly.value = true; pageNo.value = 1 }
+
+// ---- 已删除: the store's own deleted goods, brought back off sale (§4.4) ----
+interface Deleted { id: number; category_name: string; code: string; name: string; name_en: string; image_url: string; price: number; at: string | null; by: string; by_platform: boolean }
+const deleted = ref<Deleted[]>([])
+const dPicked = ref<Set<number>>(new Set())
+const showDeleted = computed(() => status.value === 'deleted')
+async function loadDeleted() {
+  if (!manager.value) return
+  deleted.value = (await get<{ items: Deleted[] }>(`${base}/items/deleted`).catch(() => ({ items: [] }))).items
+}
+watch(showDeleted, on => { dPicked.value = new Set(); if (on) void loadDeleted() })
+const deletedShown = computed(() => {
+  const s = q.value.trim().toLowerCase()
+  return deleted.value.filter(d => !s || [d.name, d.name_en, d.code].some(x => x.toLowerCase().includes(s)))
+})
+const dAll = computed(() => deletedShown.value.length > 0 && deletedShown.value.every(d => dPicked.value.has(d.id)))
+function dToggle(id: number) { const s = new Set(dPicked.value); s.has(id) ? s.delete(id) : s.add(id); dPicked.value = s }
+function dToggleAll() { dPicked.value = dAll.value ? new Set() : new Set(deletedShown.value.slice(0, MAX).map(d => d.id)) }
+async function restore(ids: number[]) {
+  await bulk('restore', ids)
+  if (result.value) dPicked.value = new Set(result.value.skipped.map(x => x.id))
+  await loadDeleted()
+}
+const delWhen = (d: Deleted) => d.at ? whenText(d.at) : ''
+const delWho = (d: Deleted) => d.by_platform ? t('mx.del_platform') : d.by
+const delText = (d: Deleted) => { const w = delWhen(d), who = delWho(d); return w || who ? t('mx.del_by', { at: w, who }) : t('mx.del_long_ago') }
 
 // ---- the little "more" menu of a dish or a category ----
 const menu = reactive<{ kind: '' | 'item' | 'cat'; id: number; x: number; y: number }>({ kind: '', id: 0, x: 0, y: 0 })
@@ -302,6 +372,16 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
         <span v-if="!hqm.local_items" class="small">{{ t('ls.mi.local_off') }}</span>
         <ul v-if="hqm.upcoming?.length" class="mx-hq-up" data-testid="menu-hq-upcoming">
           <li v-for="(u, i) in hqm.upcoming" :key="i" :data-item="u.item_id">{{ upcomingText(u, cur) }}</li></ul></div>
+      <div v-if="result && tab === 'items'" class="banner mx-result" :class="result.skipped.length ? 'warn' : 'ok'" data-testid="menu-bulk-result">
+        <div><b>{{ resultText(result) }}</b>
+          <ul v-if="result.skipped.length" class="mx-skips">
+            <li v-for="x in result.skipped.slice(0, 5)" :key="x.id" :data-why="x.why"><b>{{ [x.code, x.name].filter(Boolean).join(' ') || '#' + x.id }}</b> —— {{ whyText(x) }}</li>
+            <li v-if="result.skipped.length > 5" class="muted">{{ t('mx.more_n', { n: result.skipped.length - 5 }) }}</li>
+          </ul></div>
+        <span class="grow"></span>
+        <button v-if="result.skipped.length && picked.size && !showDeleted" class="btn small" data-testid="menu-only-skipped" @click="onlySkipped">{{ t('mx.only_skipped') }}</button>
+        <button class="mx-x" :aria-label="t('close')" @click="result = null">×</button>
+      </div>
       <div v-if="trnNote" class="banner ok" data-testid="menu-trn-note">{{ trnNote }} <router-link to="/merchant/training">{{ t('trn.nav') }} ›</router-link></div>
 
       <OptionTemplates v-if="tab === 'templates'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadTpls()" />
@@ -340,6 +420,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
             <select v-model="status" data-testid="menu-status">
               <option value="">{{ t('mx.st_all') }}</option><option value="on">{{ t('mx.st_on') }}</option><option value="draft">{{ t('mx.st_draft') }}</option>
               <option value="sold">{{ t('mx.st_sold') }}</option><option value="limited">{{ t('mx.st_limited') }}</option>
+              <option v-if="manager" value="deleted">{{ t('mx.st_deleted') }}</option>
             </select>
             <select v-model="station" data-testid="menu-station">
               <option value="">{{ t('mx.stn_all') }}</option>
@@ -360,24 +441,65 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
             </span>
           </div>
 
-          <div v-if="picked.size" class="mx-bulk" data-testid="menu-bulk">
-            <b>{{ t('mx.picked', { n: picked.size }) }}</b>
-            <template v-if="manager">
-              <button class="btn small" @click="bulk({ published: true })">{{ t('mx.bulk_publish') }}</button>
-              <button class="btn small" @click="bulk({ published: false })">{{ t('mx.bulk_draft') }}</button>
-            </template>
-            <template v-if="soldOut">
-              <button class="btn small" data-act="sold" @click="bulk({ sold_out: true })">{{ t('mx.bulk_sold') }}</button>
-              <button class="btn small" data-act="restore" @click="bulk({ sold_out: false })">{{ t('mx.bulk_restore') }}</button>
-            </template>
-            <button v-if="trn" class="btn small" data-act="bulk-recipes" @click="bulkRecipes">📖 {{ t('trn.mx.bulk') }}</button>
-            <button v-if="manager" class="btn small danger" @click="bulk({ archived: true })">{{ t('mx.bulk_archive') }}</button>
-            <span class="grow"></span>
-            <button class="btn link small" @click="picked = new Set()">{{ t('cancel') }}</button>
+          <div v-if="picked.size && !showDeleted" class="mx-bulk" data-testid="menu-bulk">
+            <div class="mx-bulk-row">
+              <b data-testid="menu-picked">{{ t('mx.picked', { n: picked.size }) }}</b>
+              <span v-if="pickedOut && !pickedOnly" class="muted" data-testid="menu-picked-out">{{ t('mx.picked_out', { n: pickedOut }) }} ·
+                <button class="btn link small" data-testid="menu-only-picked" @click="pickedOnly = true; pageNo = 1">{{ t('mx.only_picked') }}</button></span>
+              <button v-else-if="!pickedOnly && picked.size > pageIds.length" class="btn link small" data-testid="menu-only-picked" @click="pickedOnly = true; pageNo = 1">{{ t('mx.only_picked') }}</button>
+              <button v-if="pickedOnly" class="btn link small" data-testid="menu-show-all" @click="pickedOnly = false">{{ t('mx.show_all') }}</button>
+              <button v-if="canPickAll" class="btn link small" data-testid="menu-pick-all" @click="pickAll">{{ t('mx.pick_all', { n: shownIds.length }) }}</button>
+            </div>
+            <div class="mx-bulk-row">
+              <template v-if="manager">
+                <button class="btn small" data-act="publish" @click="bulk('publish')">{{ t('mx.bulk_publish') }}</button>
+                <button class="btn small" data-act="unpublish" @click="bulk('unpublish')">{{ t('mx.bulk_draft') }}</button>
+              </template>
+              <template v-if="soldOut">
+                <button class="btn small" data-act="sold" @click="bulk('sold_out')">{{ t('mx.bulk_sold') }}</button>
+                <button class="btn small" data-act="restore" @click="bulk('in_stock')">{{ t('mx.bulk_restore') }}</button>
+              </template>
+              <button v-if="trn" class="btn small" data-act="bulk-recipes" @click="bulkRecipes">📖 {{ t('trn.mx.bulk') }}</button>
+              <button v-if="manager" class="btn small danger" data-act="archive" :disabled="allHQ" :title="allHQ ? t('mx.hint_hq_all') : ''" @click="bulk('archive')">{{ t('mx.bulk_archive') }}</button>
+              <span class="grow"></span>
+              <button class="btn link small" data-testid="menu-pick-clear" @click="clearPicks">{{ t('cancel') }}</button>
+            </div>
+            <div v-if="manager && (mustPicked.length || hqPicked.length)" class="mx-hints" data-testid="menu-bulk-hints">
+              <div v-if="mustPicked.length" data-hint="must">⚠ {{ t('mx.hint_must', { names: namesOf(mustPicked) }) }}</div>
+              <div v-if="allHQ" data-hint="hq">⚠ {{ t('mx.hint_hq_all') }}</div>
+              <div v-else-if="hqPicked.length" data-hint="hq">⚠ {{ t('mx.hint_hq_some', { n: hqPicked.length }) }}</div>
+            </div>
           </div>
 
+          <!-- 已删除 -->
+          <template v-if="showDeleted">
+            <p class="mx-deltip muted">{{ t('mx.del_tip') }}</p>
+            <div v-if="dPicked.size" class="mx-bulk" data-testid="menu-del-bulk">
+              <div class="mx-bulk-row"><b>{{ t('mx.picked', { n: dPicked.size }) }}</b>
+                <button class="btn small primary" data-act="undelete" @click="restore([...dPicked])">{{ t('mx.undelete') }}</button>
+                <span class="grow"></span><button class="btn link small" @click="dPicked = new Set()">{{ t('cancel') }}</button></div>
+            </div>
+            <table class="data mx-table" data-testid="menu-deleted">
+              <thead><tr><th class="c-ck"><input type="checkbox" :checked="dAll" :aria-label="t('mx.all')" @change="dToggleAll" /></th>
+                <th class="c-info" colspan="2">{{ t('mx.col_info') }}</th><th class="c-price">{{ t('mx.col_price') }}</th>
+                <th>{{ t('mx.col_deleted') }}</th><th class="c-ops">{{ t('mx.col_ops') }}</th></tr></thead>
+              <tbody>
+                <tr v-for="d in deletedShown" :key="d.id" class="mx-row off" :class="{ picked: dPicked.has(d.id) }" :data-testid="'del-row-' + d.id">
+                  <td class="c-ck"><input type="checkbox" :checked="dPicked.has(d.id)" :aria-label="d.name" @change="dToggle(d.id)" /></td>
+                  <td class="c-img"><img v-if="d.image_url" :src="d.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
+                  <td class="c-info"><div class="mx-nm"><span v-if="d.code" class="code">{{ d.code }}</span><b>{{ d.name }}</b></div>
+                    <div class="mx-en">{{ d.category_name }}</div></td>
+                  <td class="c-price price">{{ money(d.price, cur) }}</td>
+                  <td class="muted" data-testid="del-when">{{ delText(d) }}</td>
+                  <td class="c-ops"><div class="mx-ops"><button class="op red" data-act="undelete-one" @click="restore([d.id])">{{ t('mx.undelete') }}</button></div></td>
+                </tr>
+                <tr v-if="!deletedShown.length"><td colspan="6" class="muted mx-emptyrow">{{ t('mx.del_empty') }}</td></tr>
+              </tbody>
+            </table>
+          </template>
+
           <!-- list -->
-          <table v-if="view === 'list'" class="data mx-table">
+          <table v-else-if="view === 'list'" class="data mx-table">
             <thead><tr>
               <th class="c-h"></th>
               <th class="c-ck"><input type="checkbox" :checked="allPicked" :aria-label="t('mx.all')" @change="togglePage" /></th>
@@ -420,8 +542,8 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                 <td class="c-stock"><span :class="stockCls(it)" data-testid="item-left">{{ stockText(it) }}</span></td>
                 <td class="c-stn"><span v-if="!it.needs_prep" class="muted">{{ t('no_prep') }}</span><template v-else-if="stationOf(it)">{{ mn(stationOf(it)!) }}</template>
                   <span v-else-if="stations.length" class="tag warn">{{ t('unassigned') }}</span><span v-else class="muted">—</span></td>
-                <td class="c-st"><span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('published') : t('draft') }}</span>
-                  <span v-if="it.sold_out && !it.published" class="pill draft">{{ t('draft') }}</span>
+                <td class="c-st"><span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('mx.st_on') : t('mx.st_draft') }}</span>
+                  <span v-if="it.sold_out && !it.published" class="pill draft">{{ t('mx.st_draft') }}</span>
                   <span v-if="it.hq?.must_sell" class="pill must" :title="t('ls.mi.must_hint')" data-testid="item-must">{{ t('ls.mi.must') }}</span></td>
                 <td class="c-ops"><div class="mx-ops">
                   <button v-if="manager && !it.hq" class="op red" @click="edit(it)">{{ t('edit') }}</button>
@@ -447,7 +569,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
                 <div v-for="it in x.items" :key="it.id" class="mx-card" :class="{ off: !it.published || it.sold_out, picked: picked.has(it.id) }" :data-testid="'item-card-' + it.id">
                   <div class="pic"><img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span>
                     <input type="checkbox" class="ck" :checked="picked.has(it.id)" :aria-label="it.name" @change="togglePick(it.id)" />
-                    <span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('published') : t('draft') }}</span></div>
+                    <span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('mx.st_on') : t('mx.st_draft') }}</span></div>
                   <div class="bd">
                     <div class="mx-nm"><span v-if="it.code" class="code">{{ it.code }}</span><b>{{ it.name }}</b>
                       <span v-if="hqm" class="src" :class="it.hq ? 'hq' : 'loc'">{{ it.hq ? '🔒 ' + t('ls.mi.hq') : t('ls.mi.local') }}</span>
@@ -469,10 +591,10 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
             </template>
           </div>
 
-          <div v-if="loaded && !shownCount && (filtering || !catSel)" class="mx-none">{{ t('mx.empty') }}
+          <div v-if="loaded && !showDeleted && !shownCount && (filtering || !catSel)" class="mx-none">{{ t('mx.empty') }}
             <button v-if="filtering" class="btn small" @click="clearFilters">{{ t('mx.clear') }}</button></div>
 
-          <div class="mx-foot">
+          <div v-if="!showDeleted" class="mx-foot">
             <span class="muted">{{ t('mx.total', { n: shownCount }) }}</span>
             <span class="grow"></span>
             <nav v-if="pages > 1" class="mx-pager" data-testid="menu-pager">
@@ -493,10 +615,10 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
       <button v-if="canSend && menuItem.published && !menuItem.sold_out" data-testid="item-send" @click="act(() => { sendRefs = [{ k: 'item', id: menuItem!.id }] })">{{ t('sd.send_to') }}</button>
       <button v-if="soldOut" @click="act(() => setStock(menuItem!))">{{ t('mx.stock_set') }}</button>
       <template v-if="manager">
-        <button v-if="!menuItem.hq?.must_sell || !menuItem.published" @click="act(() => quick(menuItem!, { published: !menuItem!.published }))">{{ menuItem.published ? t('unpublish') : t('publish') }}</button>
+        <button v-if="!menuItem.hq?.must_sell || !menuItem.published" @click="act(() => quick(menuItem!, { published: !menuItem!.published }))">{{ menuItem.published ? t('mx.bulk_draft') : t('mx.bulk_publish') }}</button>
         <button :disabled="filtering" data-act="up" @click="act(() => step(menuItem!, -1))">{{ t('mx.move_up') }}</button>
         <button :disabled="filtering" data-act="down" @click="act(() => step(menuItem!, 1))">{{ t('mx.move_down') }}</button>
-        <button v-if="!menuItem.hq" class="bad" @click="act(() => archive(menuItem!))">{{ t('archive') }}</button>
+        <button v-if="!menuItem.hq" class="bad" data-act="archive-one" @click="act(() => archive(menuItem!))">{{ t('mx.bulk_archive') }}</button>
       </template>
       <template v-if="menuItem.hq && stockCan">
         <button data-testid="item-hq-stock" @click="act(() => { hs = menuItem })">{{ t('kc.us.title') }}</button>
@@ -574,8 +696,15 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
 .mx-views { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
 .mx-views button { border: 0; background: none; width: 42px; height: 38px; cursor: pointer; color: #5b4636; display: inline-grid; place-items: center; }
 .mx-views button.on { background: var(--pink); color: var(--brand); }
-.mx-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--pink); border: 1px solid var(--pink-line); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; }
+.mx-bulk { display: grid; gap: 6px; background: var(--pink); border: 1px solid var(--pink-line); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px;
+  position: sticky; top: 0; z-index: 5; box-shadow: 0 2px 6px rgba(60, 30, 10, .08); }
+.mx-bulk-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mx-bulk b { color: var(--brand); }
+.mx-hints { color: #8a5a00; font-size: 13px; display: grid; gap: 2px; }
+.mx-result { display: flex; gap: 10px; align-items: flex-start; }
+.mx-skips { margin: 4px 0 0; padding-inline-start: 18px; font-size: 13.5px; }
+.mx-x { border: 0; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: inherit; opacity: .6; }
+.mx-deltip { margin: 0 0 8px; font-size: 13.5px; }
 
 .mx-table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .mx-table thead th { background: #f4ebde; color: #3b2418; font-weight: 600; font-size: 14px; padding: 11px 10px; text-align: start; border: 0; }
