@@ -17,7 +17,7 @@ func saleRows(t *testing.T, branchID int64, f app.SaleLogFilter) *app.SaleLog {
 // 上下架记录 (docs/BULK_OFFSALE_DESIGN.md §12): every change of on sale, sold
 // out and deleted, by whom and from where (one good, bulk, the form, the
 // platform, the head office's hand-down and 在门店下架), searched and one
-// line a good; 3 days and at most 5000 a store.
+// line a good; the newest 5000 a store, however old.
 func TestItemSaleLog(t *testing.T) {
 	a := need(t)
 	ctx := context.Background()
@@ -44,7 +44,7 @@ func TestItemSaleLog(t *testing.T) {
 	noErr(t, err)
 
 	l := saleRows(t, s, app.SaleLogFilter{})
-	if l.Total != start+7 || l.Days != 3 || l.Max != 5000 {
+	if l.Total != start+7 || l.Max != 5000 {
 		t.Fatalf("7 changes: %d (from %d)", l.Total, start)
 	}
 	want := []struct {
@@ -106,11 +106,13 @@ func TestItemSaleLog(t *testing.T) {
 		t.Fatalf("the other store: only the hand-down: %+v", b2.Rows)
 	}
 
-	// 3 days, at most 5000: an old line is not listed and goes; past 5000 the oldest go
-	_, err = a.DB.Exec(ctx, `INSERT INTO item_sale_log (branch_id, item_id, change, at) VALUES ($1,$2,'off', now() - interval '4 days')`, s, c.tea)
-	noErr(t, err)
-	if saleRows(t, s, app.SaleLogFilter{Q: "tea"}).Total != 1 {
-		t.Fatal("an old line is not listed")
+	// no time limit, the newest 5000 (brian 2026-12-14 09:43): a line of 40
+	// days ago is listed; past 5000 the oldest go
+	var oldID int64
+	noErr(t, a.DB.QueryRow(ctx, `INSERT INTO item_sale_log (branch_id, item_id, change, at) VALUES ($1,$2,'off', now() - interval '40 days') RETURNING id`,
+		s, c.tea).Scan(&oldID))
+	if f := saleRows(t, s, app.SaleLogFilter{Q: "tea"}); f.Total != 2 || f.Rows[0].ID != oldID {
+		t.Fatalf("an old line is listed (tea made, then off 40 days ago): %+v", f.Rows)
 	}
 	_, err = a.DB.Exec(ctx, `INSERT INTO item_sale_log (branch_id, item_id, change) SELECT $1, $2, 'sold_out' FROM generate_series(1, 5000)`, s, c.tea)
 	noErr(t, err)
@@ -119,8 +121,12 @@ func TestItemSaleLog(t *testing.T) {
 	}
 	noErr(t, a.Cleanup(ctx))
 	var n, old int
-	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE at < now() - interval '3 days') FROM item_sale_log WHERE branch_id=$1`, s).Scan(&n, &old))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE id <= $2) FROM item_sale_log WHERE branch_id=$1`, s, oldID).Scan(&n, &old))
 	if n != 5000 || old != 0 {
-		t.Fatalf("kept %d, old %d", n, old)
+		t.Fatalf("kept %d, as old as the 40 days' line %d", n, old)
+	}
+	// the other store keeps its own
+	if saleRows(t, c.b2, app.SaleLogFilter{Q: "黄牛肉"}).Total != 1 {
+		t.Fatal("the other store's lines stay")
 	}
 }

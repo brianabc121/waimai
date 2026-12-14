@@ -1,8 +1,8 @@
 -- +goose Up
 -- 上下架记录 (docs/BULK_OFFSALE_DESIGN.md §12, brian 2026-12-14): every change
 -- of a store's good on sale / off sale, sold out / back, deleted / back, and a
--- good made, kept 3 days and at most 5000 a store (the cleanup trims it; the
--- list never shows more). Written by a trigger, so no way of changing a good
+-- good made, the newest 5000 a store kept however old (the cleanup trims it;
+-- the list never shows more). Written by a trigger, so no way of changing a good
 -- is missed; who and from where the transaction says with set_config
 -- (waimai.sale_by, a users.id; waimai.sale_via), empty when nothing says.
 -- The fees an order carries are not goods on the list.
@@ -16,7 +16,6 @@ CREATE TABLE item_sale_log (
     via       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX item_sale_log_branch ON item_sale_log (branch_id, id DESC);
-CREATE INDEX item_sale_log_at ON item_sale_log (at);
 CREATE INDEX item_sale_log_item ON item_sale_log (item_id);
 
 -- +goose StatementBegin

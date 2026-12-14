@@ -114,7 +114,7 @@ extend({
   'mx.hint_hq_off': ['勾了 {n} 件总部下架的：“上架”会跳过它们。', '{n} of them are off sale by HQ: “Put on sale” will skip them.'],
   // 上下架记录 (docs/BULK_OFFSALE_DESIGN.md §12)
   'mx.tab_log': ['上下架记录', 'On/off sale log'],
-  'mx.sl.tip': ['最近 {days} 天里商品的上架、下架、售罄、删除都记在这里，每家店最多 {max} 条。勾选商品可以直接批量上架或下架。', 'Every time an item went on or off sale, sold out or was deleted in the last {days} days, at most {max} lines a store. Tick items to put them on or off sale at once.'],
+  'mx.sl.tip': ['商品的上架、下架、售罄、删除都记在这里，每家店保留最近 {max} 条。勾选商品可以直接批量上架或下架。', 'Every time an item went on or off sale, sold out or was deleted; each store keeps the latest {max} lines. Tick items to put them on or off sale at once.'],
   'mx.sl.ch_all': ['全部变化', 'All changes'],
   'mx.sl.ch_on': ['上架', 'On sale'],
   'mx.sl.ch_off': ['下架', 'Off sale'],
@@ -147,7 +147,7 @@ extend({
   'mx.sl.v.image_import': ['图片识别导入', 'Image import'],
   'mx.sl.platform': ['平台', 'Platform'],
   'mx.sl.system': ['系统', 'System'],
-  'mx.sl.empty': ['最近 {days} 天没有上下架变化', 'No changes in the last {days} days'],
+  'mx.sl.empty': ['还没有上下架变化', 'No changes yet'],
   'mx.sl.deleted': ['已删除', 'Deleted'],
   'mx.sl.del_hint': ['已删除的商品不能勾选，先到“已删除”里恢复', 'A deleted item cannot be ticked: restore it under “Deleted” first'],
   'mx.sl.total': ['共 {n} 条', '{n} lines'],

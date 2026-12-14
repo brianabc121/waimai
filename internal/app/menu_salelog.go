@@ -2,7 +2,8 @@ package app
 
 // 上下架记录 (docs/BULK_OFFSALE_DESIGN.md §12, brian 2026-12-14): every
 // change of whether a store's good is on sale, sold out or deleted, whoever
-// and wherever made it, kept 3 days and at most 5000 a store. A trigger on
+// and wherever made it, the newest 5000 a store kept, however old (brian
+// 2026-12-14 09:43: no time limit). A trigger on
 // menu_items writes item_sale_log (migration 00261), so no way of changing a
 // good is missed; who and where come from the transaction (saleMark), and
 // are empty (系统) where nothing says. From the list the store picks goods it
@@ -17,10 +18,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const (
-	saleLogDays = 3
-	saleLogMax  = 5000
-)
+// saleLogMax is how many lines a store keeps.
+const saleLogMax = 5000
 
 // saleMark says, for the rest of the transaction, who changes goods' sale
 // (a users.id, 0 none) and from where: item (the goods page, one good), form
@@ -44,13 +43,10 @@ func staffID(actor Actor) int64 {
 	return 0
 }
 
-// saleLogCleanup keeps 3 days and at most 5000 a store (Cleanup, every 10
-// minutes; the list itself never shows more).
-var saleLogCleanup = []string{
-	`DELETE FROM item_sale_log WHERE at < now() - interval '3 days'`,
-	`DELETE FROM item_sale_log l USING (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY branch_id ORDER BY id DESC) AS n
-		FROM item_sale_log) x WHERE x.n > 5000) d WHERE l.id = d.id`,
-}
+// saleLogCleanup keeps the newest 5000 a store (Cleanup, every 10 minutes;
+// the list itself never shows more).
+var saleLogCleanup = `DELETE FROM item_sale_log l USING (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY branch_id ORDER BY id DESC) AS n
+		FROM item_sale_log) x WHERE x.n > 5000) d WHERE l.id = d.id`
 
 // SaleLogFilter is the list's search: a good's name or code, a kind of
 // change (on, off, sold, deleted), only the latest line of each good, a page
@@ -90,7 +86,6 @@ type SaleLog struct {
 	Total int          `json:"total"`
 	Page  int          `json:"page"`
 	Pages int          `json:"pages"`
-	Days  int          `json:"days"`
 	Max   int          `json:"max"`
 }
 
@@ -101,8 +96,8 @@ var saleChanges = map[string][]string{
 	"deleted": {"delete", "restore"},
 }
 
-// ItemSaleLog lists a store's changes of the last 3 days, the newest first
-// (at most the newest 5000).
+// ItemSaleLog lists a store's changes, the newest first (at most the newest
+// 5000).
 func (a *App) ItemSaleLog(ctx context.Context, branchID int64, f SaleLogFilter) (*SaleLog, error) {
 	const per = 50
 	if f.Page < 1 {
@@ -117,9 +112,9 @@ func (a *App) ItemSaleLog(ctx context.Context, branchID int64, f SaleLogFilter) 
 	}
 	q := strings.TrimSpace(f.Q)
 	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
-	out := &SaleLog{Rows: []SaleLogRow{}, Page: f.Page, Days: saleLogDays, Max: saleLogMax}
+	out := &SaleLog{Rows: []SaleLogRow{}, Page: f.Page, Max: saleLogMax}
 	const recent = `WITH recent AS (
-			SELECT l.* FROM item_sale_log l WHERE l.branch_id = $1 AND l.at > now() - interval '3 days' ORDER BY l.id DESC LIMIT 5000),
+			SELECT l.* FROM item_sale_log l WHERE l.branch_id = $1 ORDER BY l.id DESC LIMIT 5000),
 		shown AS (
 			SELECT r.* FROM recent r JOIN menu_items i ON i.id = r.item_id
 			WHERE ($2 = '' OR i.name ILIKE $3 OR i.name_en ILIKE $3 OR i.code ILIKE $3)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 上下架记录 (docs/BULK_OFFSALE_DESIGN.md §12, brian 2026-12-14): every time
-// one of the store's goods went on or off sale, sold out or was deleted in
-// the last 3 days (at most 5000 lines), who did it and from where; the goods
+// one of the store's goods went on or off sale, sold out or was deleted (the
+// newest 5000 lines, however old), who did it and from where; the goods
 // as they are now. Tick the goods changed lately and put them on or off sale
 // at once: the same bulk call as the goods list, skipped ones told why.
 import { computed, onMounted, ref, watch } from 'vue'
@@ -18,7 +18,7 @@ interface Row {
   item_id: number; code: string; name: string; category: string; image_url: string
   published: boolean; sold_out: boolean; archived: boolean; hq: boolean; hq_off: boolean; must_sell: boolean
 }
-interface Log { rows: Row[]; total: number; page: number; pages: number; days: number; max: number }
+interface Log { rows: Row[]; total: number; page: number; pages: number; max: number }
 
 const q = ref('')
 const change = ref<'' | 'on' | 'off' | 'sold' | 'deleted'>('')
@@ -87,7 +87,7 @@ const nowTone = (r: Row) => r.archived ? 'bad' : r.sold_out ? 'warn' : r.publish
 
 <template>
   <section class="ox sl" data-testid="sale-log">
-    <p class="ox-tip sl-tip" data-testid="sale-log-tip">{{ t('mx.sl.tip', { days: log?.days ?? 3, max: log?.max ?? 5000 }) }}</p>
+    <p class="ox-tip sl-tip" data-testid="sale-log-tip">{{ t('mx.sl.tip', { max: log?.max ?? 5000 }) }}</p>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div class="ox-tools">
       <label class="ox-search"><input v-model="q" :placeholder="t('mx.search')" data-testid="sale-log-search" /></label>
@@ -149,7 +149,7 @@ const nowTone = (r: Row) => r.archived ? 'bad' : r.sold_out ? 'warn' : r.publish
               <button v-if="r.archived" class="btn link small" data-testid="sale-go-deleted" @click="emit('deleted')">{{ t('mx.undelete') }} ›</button>
             </td>
           </tr>
-          <tr v-if="log && !log.rows.length"><td colspan="7" class="ox-empty" data-testid="sale-log-empty">{{ t('mx.sl.empty', { days: log.days }) }}</td></tr>
+          <tr v-if="log && !log.rows.length"><td colspan="7" class="ox-empty" data-testid="sale-log-empty">{{ t('mx.sl.empty') }}</td></tr>
         </tbody>
       </table>
     </div>

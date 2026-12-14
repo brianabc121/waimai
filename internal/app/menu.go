@@ -941,8 +941,8 @@ func (a *App) Cleanup(ctx context.Context) error {
 		`DELETE FROM customer_address_photos p USING customer_addresses ad
 			WHERE ad.id = p.address_id AND ad.deleted_at < now() - interval '30 days'`,
 		purgeUnusedImages,
-		// 上下架记录: 3 days, at most 5000 a store (menu_salelog.go)
-		saleLogCleanup[0], saleLogCleanup[1],
+		// 上下架记录: the newest 5000 a store (menu_salelog.go)
+		saleLogCleanup,
 	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
 		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...)...)...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {

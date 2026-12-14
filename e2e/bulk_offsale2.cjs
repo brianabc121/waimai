@@ -167,7 +167,7 @@ expect(await table.locator('tr[data-via="hq_store_off"][data-change="off"]').cou
 expect(await table.locator('tr[data-via="hq_publish"][data-change="new_on"]').count(), 3, '总部下发 ×3')
 expect(await table.locator('tr[data-via="form"][data-change="new_on"]').count(), 1, '本店奶茶 new from its form')
 await table.locator(`tr[data-item="${at[plum].id}"][data-via="hq_store_off"] ${tid('sale-now')}:has-text("总部下架")`).waitFor()
-await boss.locator(`${tid('sale-log-tip')}:has-text("最近 3 天"):has-text("最多 5000 条")`).waitFor()
+await boss.locator(`${tid('sale-log-tip')}:has-text("保留最近 5000 条")`).waitFor()
 await shot(boss, 'bo2-04-log')
 // a kind of change; then one line a good, the page ticked, 上架
 await boss.selectOption(tid('sale-log-change'), 'off')
