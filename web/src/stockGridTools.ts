@@ -210,7 +210,9 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
       clearTimeout(timer)
       timer = window.setTimeout(() => {
         if (!asked && d.worth && !d.worth()) return
-        if (!o.lines().some(l => l.stock_item_id)) return
+        // every line taken out: the draft kept goes too, so it is not
+        // offered back (review 5b80f72 F05b-18)
+        if (!o.lines().some(l => l.stock_item_id)) { clearDraft(d.kind, branch, d.ref()); return }
         saveDraft<D>(d.kind, branch, d.ref(), d.snap(), d.idem?.())
       }, 600)
     }, { deep: true })

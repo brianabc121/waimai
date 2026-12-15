@@ -5,7 +5,7 @@
 // in its unit filled up to the usual level, so many, or blank; beside each
 // what it would fill today. A computer has the grid (F7 and pasting too),
 // a phone the cards. No prices.
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { post, put } from '../../api'
 import { t } from '../../i18n'
 import { haveOf, MILLI, qtyNum, reasonName, stockError, toMilli, type StockItem, type StockOverview, type WasteReason, unitLabel } from '../../stock'
@@ -63,6 +63,15 @@ const str = (v: Cell) => v == null ? '' : String(v)
 // the other store's levels are not here: a transfer's 补到标准量 is worked out there
 const ownLevel = computed(() => f.kind !== 'transfer')
 const hows = computed<TplHow[]>(() => f.kind === 'waste' ? ['fixed', 'blank'] : ['par', 'fixed', 'blank'])
+// the kind changed with lines in: each takes a way the new kind has, and
+// what the new kind cannot hold leaves (review 5b80f72 F05b-11)
+watch(() => f.kind, () => {
+  const ok = new Set(items.value.map(i => i.id))
+  f.lines = f.lines.filter(l => !l.stock_item_id || ok.has(l.stock_item_id))
+  for (const l of f.lines) if (l.stock_item_id && !hows.value.includes(l.how)) l.how = howFor(f.kind, itemOf(l.stock_item_id))
+  if (f.lines.length > MAX.value) f.lines = f.lines.slice(0, MAX.value)
+  if (!f.lines.length) f.lines.push(blank())
+})
 const today = (l: Line) => {
   if (!l.stock_item_id || l.off) return ''
   if (l.how === 'blank') return ''
@@ -128,6 +137,9 @@ const watchList = computed<Watch[]>(() => {
 })
 
 async function save() {
+  // one at a time: a second press while the first is out made a second
+  // template (review 5b80f72 F05b-3)
+  if (busy.value) return
   const lines = f.lines.filter(l => l.stock_item_id && !l.off)
   const target = f.kind === 'order' ? !!f.supplier_id : f.kind === 'transfer' ? !!f.other_branch : true
   if (!f.name.trim() || !lines.length || !target) { error.value = t('kc.tp.need'); return }
@@ -168,7 +180,8 @@ const itemMeta = (it: StockItem) => [unitLabel(it.units.find(u => u.buy_default)
 // F7 and pasting give a number: a line given one takes so many, the rest fill up as their kind does
 const given = (l: Line) => { if (toMilli(l.qty) > 0) l.how = 'fixed' }
 const tools = useGridTools<Line>({
-  base: props.base, lines: () => f.lines, blank, max: 100, items: () => items.value, row, sheet: sheetRef,
+  // a write-off's template holds 20, the others 100 (F05b-10)
+  base: props.base, lines: () => f.lines, blank, get max() { return MAX.value }, items: () => items.value, row, sheet: sheetRef,
   put: (l, id, unit) => { l.stock_item_id = id; pick(l); if (unit != null) l.unit_id = unit },
   pasted: l => given(l), supplier: () => f.supplier_id, page: () => false, reload: () => {}, error,
 })

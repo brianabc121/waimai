@@ -10,9 +10,15 @@ const props = defineProps<{ base: string; id: number; top?: number; bottom?: num
 const url = ref('')
 const w = ref(0)
 const h = ref(0)
+// the page of the id asked last (review 5b80f72 F05a-13)
+let turn = 0
 async function load() {
+  const mine = ++turn
   url.value = ''
-  try { url.value = await notePic(props.base, props.id) } catch { /* gone */ }
+  try {
+    const u = await notePic(props.base, props.id)
+    if (mine === turn) url.value = u
+  } catch { /* gone */ }
 }
 onMounted(load)
 watch(() => props.id, load)

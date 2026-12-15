@@ -3,6 +3,7 @@
 // brand's members are one list at every outlet, one number each; the page
 // says where they joined, where they order most and where last.
 import { computed, onMounted, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { get } from '../../api'
 import { intlTag, t } from '../../i18n'
 import { currentHQ } from '../../session'
@@ -18,7 +19,11 @@ const page = ref(1)
 const PAGE = 50
 const brand = ref(0), usual = ref(0), last = ref(0), q = ref('')
 const error = ref('')
+const brandsError = ref('')
+// (review 5b80f72 F06-5: an older answer that comes last is dropped)
+const loadTurn = latest()
 async function load() {
+  const mine = loadTurn.next()
   error.value = ''
   const p = new URLSearchParams({ page: String(page.value), page_size: String(PAGE) })
   if (brand.value) p.set('brand_id', String(brand.value))
@@ -27,11 +32,13 @@ async function load() {
   if (q.value.trim()) p.set('q', q.value.trim())
   try {
     const r = await get<{ items: HQMember[]; total: number }>(`${base.value}/members?${p}`)
+    if (!mine()) return
     items.value = r.items; total.value = r.total
-  } catch (e) { error.value = hqError(e) }
+  } catch (e) { if (mine()) error.value = hqError(e) }
 }
 onMounted(async () => {
-  try { brands.value = await get<HQBrandsView>(`${base.value}/brands`) } catch (e) { error.value = hqError(e) }
+  // the brands not read stay said, apart from the list's own error (review 5b80f72 F06-17)
+  try { brands.value = await get<HQBrandsView>(`${base.value}/brands`) } catch (e) { brandsError.value = hqError(e) }
   await load()
 })
 let timer = 0
@@ -50,6 +57,7 @@ function go(p: number) { page.value = p; void load() }
       <div><h1>{{ t('ls.nav.members') }}</h1><p class="ox-sub">{{ t('ls.mb.sub') }}</p></div>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="brandsError" class="banner bad" data-testid="hq-members-brands-error">{{ brandsError }}</div>
     <div v-if="brands && !brands.brands.length" class="banner info" data-testid="hq-members-nobrand">{{ t('ls.mb.no_brand') }}
       <router-link to="/hq/brands">{{ t('ls.nav.brands') }} ›</router-link></div>
     <div class="row mb-filters">

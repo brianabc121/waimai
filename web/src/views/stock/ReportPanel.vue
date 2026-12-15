@@ -5,6 +5,7 @@
 // downloads as Excel. The days are the store's: a preset is worked out by
 // the server, in the store's time.
 import { computed, onMounted, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../../api'
 import { intlTag, locale, money, t, whenText } from '../../i18n'
@@ -45,19 +46,23 @@ const flow = ref<StockFlow | null>(null)
 const margin = ref<StockMargin | null>(null)
 const waste = ref<WasteReport & { to_day?: string } | null>(null)
 const buy = ref<StockBuyReport | null>(null)
+// only the report asked last is shown: a view or days switched fast does
+// not end on the one before (review 5b80f72 F05a-13)
+const reportTurn = latest()
 async function load() {
   loading.value = true
+  const mine = reportTurn.next()
   try {
     const url = `${props.base}/stock/report/${view.value}?${q.value}`
     switch (view.value) {
-      case 'gap': { const r = await get<StockGap>(url); gap.value = r; break }
-      case 'flow': { const r = await get<StockFlow>(url); flow.value = r; days.value = { from: r.from, to: r.to }; break }
-      case 'margin': { const r = await get<StockMargin>(url + (brand.value ? `&brand=${brand.value}` : '')); margin.value = r; days.value = { from: r.from, to: r.to }; break }
-      case 'waste': { const r = await get<WasteReport & { to_day?: string }>(url); waste.value = r; days.value = { from: r.from_day, to: r.to_day ?? r.from_day }; break }
-      case 'buy': { const r = await get<StockBuyReport>(url); buy.value = r; days.value = { from: r.from, to: r.to }; break }
+      case 'gap': { const r = await get<StockGap>(url); if (!mine()) return; gap.value = r; break }
+      case 'flow': { const r = await get<StockFlow>(url); if (!mine()) return; flow.value = r; days.value = { from: r.from, to: r.to }; break }
+      case 'margin': { const r = await get<StockMargin>(url + (brand.value ? `&brand=${brand.value}` : '')); if (!mine()) return; margin.value = r; days.value = { from: r.from, to: r.to }; break }
+      case 'waste': { const r = await get<WasteReport & { to_day?: string }>(url); if (!mine()) return; waste.value = r; days.value = { from: r.from_day, to: r.to_day ?? r.from_day }; break }
+      case 'buy': { const r = await get<StockBuyReport>(url); if (!mine()) return; buy.value = r; days.value = { from: r.from, to: r.to }; break }
     }
     error.value = ''
-  } catch (e) { error.value = stockError(e) } finally { loading.value = false }
+  } catch (e) { if (mine()) error.value = stockError(e) } finally { if (mine()) loading.value = false }
 }
 onMounted(load)
 watch(() => route.fullPath, () => { if (route.params.tab === 'report') void load() })

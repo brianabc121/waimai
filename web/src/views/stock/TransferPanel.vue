@@ -22,15 +22,18 @@ import TransferReceive from './TransferReceive.vue'
 
 // start: a transfer to begin from a template (a checklist item's, docs/INVENTORY_FORM_DESIGN.md §13.6)
 const props = defineProps<{ base: string; cur: string; overview: StockOverview; manage: boolean; start?: TransferPrefill | null }>()
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: []; taken: [] }>()
 
 const list = ref<TransferList | null>(null)
 const error = ref('')
 const notice = ref('')
 const open = ref(0)
 const filter = ref<'all' | 'out' | 'in'>('all')
+// the start is taken once: the page forgets it, so coming back to 调拨 does
+// not open the same transfer again (review 5b80f72 F05b-4)
 const form = ref<TransferPrefill | null>(props.start ?? null)
-watch(() => props.start, x => { if (x) { form.value = x; notice.value = '' } })
+if (props.start) emit('taken')
+watch(() => props.start, x => { if (x) { form.value = x; notice.value = ''; emit('taken') } })
 const taking = ref<TransferDoc | null>(null)
 const view = ref<'docs' | 'stores'>('docs')
 // the head office's "库存" opens on every store (docs/CHAIN_DESIGN.md §5.3)

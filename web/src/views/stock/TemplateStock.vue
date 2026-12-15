@@ -4,6 +4,7 @@
 // of the recipe by a percentage (少糖: 果糖 −50%). Written once here, it
 // holds for every item that uses the template.
 import { computed, onMounted, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { get, put } from '../../api'
 import { t } from '../../i18n'
 import { qtyNum, qtyText, stockError, toMilli, type Channel, type TemplateStockChoice, unitLabel } from '../../stock'
@@ -24,8 +25,15 @@ function take(r: { choices: TemplateStockChoice[]; items: Pick[]; enabled: boole
   rows.value = Object.fromEntries(r.choices.map(c => [c.id, c.lines.map(l => ({ stock_item_id: l.stock_item_id, mode: l.mode, qty: l.qty ? qtyNum(l.qty) : '',
     pct: l.pct ? String(l.pct) : '', only: l.only }))]))
 }
+// an answer for a template no longer shown is dropped (review 5b80f72 F05b-15)
+const loadTurn = latest()
 async function load() {
-  try { take(await get(`${props.base}/option-templates/${props.templateId}/stock`)); error.value = '' } catch (e) { error.value = stockError(e) }
+  const mine = loadTurn.next()
+  try {
+    const r = await get<Parameters<typeof take>[0]>(`${props.base}/option-templates/${props.templateId}/stock`)
+    if (!mine()) return
+    take(r); error.value = ''
+  } catch (e) { if (mine()) error.value = stockError(e) }
 }
 onMounted(load)
 watch(() => props.templateId, () => { editing.value = false; notice.value = ''; void load() })

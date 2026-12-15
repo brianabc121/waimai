@@ -15,8 +15,9 @@ const data = ref<HQStores | null>(null)
 const error = ref('')
 const q = ref('')
 const pick = ref(0)
+// a fresh load that works takes an old error away (review 5b80f72 F06-15)
 async function load() {
-  try { data.value = await get<HQStores>(`/hq/${hq.value.merchant_id}/stores`) } catch (e) { error.value = hqError(e) }
+  try { data.value = await get<HQStores>(`/hq/${hq.value.merchant_id}/stores`); error.value = '' } catch (e) { error.value = hqError(e) }
 }
 onMounted(load)
 

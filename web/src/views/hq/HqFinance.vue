@@ -5,6 +5,7 @@
 // those added up, each currency on its own (rule LS6). The cash drawer and
 // the shift counts stay in the stores: a row opens that store.
 import { computed, onMounted, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { get } from '../../api'
 import { locale, t } from '../../i18n'
 import { money } from '../../moneyFmt'
@@ -34,10 +35,16 @@ function togglePick(id: number) { picked.value = picked.value.includes(id) ? pic
 const query = computed(() => `from=${from.value}&to=${to.value}${group.value ? `&group=${group.value}` : ''}${picked.value.length ? `&stores=${picked.value.join(',')}` : ''}`)
 const exportHref = computed(() => `/api/v1/hq/${hq.value.merchant_id}/finance?${query.value}&format=xlsx&lang=${locale.value}`)
 
+// (review 5b80f72 F06-5: an older answer that comes last is dropped)
+const loadTurn = latest()
 async function load() {
+  const mine = loadTurn.next()
   busy.value = true; error.value = ''
-  try { data.value = await get<HQFinance>(`/hq/${hq.value.merchant_id}/finance?${query.value}`) } catch (e) { error.value = hqError(e) }
-  busy.value = false
+  try {
+    const r = await get<HQFinance>(`/hq/${hq.value.merchant_id}/finance?${query.value}`)
+    if (mine()) data.value = r
+  } catch (e) { if (mine()) error.value = hqError(e) }
+  if (mine()) busy.value = false
 }
 onMounted(async () => {
   try {

@@ -147,6 +147,9 @@ type StockOverview struct {
 	// docs/INVENTORY_FORM_DESIGN.md §12, Q15); without it the stock
 	// items come without their levels
 	SeeQty bool `json:"see_qty"`
+	// Timezone: the store's clock, for the days written on the pages (a
+	// receipt's day in the text for the supplier, review 5b80f72 F05a-7)
+	Timezone string `json:"timezone"`
 }
 
 type StockSoldOut struct {
@@ -273,6 +276,7 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 		return nil, err
 	}
 	out.ExpiryDefault = b.BusinessType == "mart" || b.BusinessType == "bakery"
+	out.Timezone = b.Timezone
 	// other stores; transfers to take in (§12); sent ones that came short,
 	// for this store to say whether it bears it (G1)
 	var in, short int

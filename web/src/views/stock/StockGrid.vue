@@ -237,6 +237,9 @@ function atEdge(x: HTMLElement, dir: 1 | -1): boolean {
 }
 
 function onKey(e: KeyboardEvent) {
+  // an input method still putting a word together owns Enter and the
+  // arrows (review 5b80f72 F05b-7)
+  if (e.isComposing || e.keyCode === 229) return
   const x = e.target as HTMLElement
   const r = Number(x.dataset.r)
   const c = Number(x.dataset.c)
@@ -244,7 +247,8 @@ function onKey(e: KeyboardEvent) {
   const col = shown.value[c]
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
     e.preventDefault()
-    if (!settle()) return
+    // held down it repeats: sent once (F05b-3)
+    if (e.repeat || !settle()) return
     const first = [...stuck.keys()][0]
     if (first) { const [sr, sc] = first.split(':').map(Number); focusCell(sr, sc); return }
     emit('submit')

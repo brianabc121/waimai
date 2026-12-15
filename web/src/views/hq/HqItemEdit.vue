@@ -118,6 +118,15 @@ const rangeNote = computed(() => rows.value.filter(r => r.in && r.local != null 
   { store: r.s.name, local: money(r.local!, cur.value), low: money(r.low, cur.value), high: money(r.high, cur.value) })))
 function toggleGroup(g: number) { f.all = false; const i = f.scope_groups.indexOf(g); i < 0 ? f.scope_groups.push(g) : f.scope_groups.splice(i, 1) }
 function setAll() { f.all = true; f.scope_groups = []; f.scope_stores = []; picking.value = false }
+// 选几家店 closed again takes its stores out of the scope too (review
+// 5b80f72 F06-7)
+function pickStores() {
+  if (picking.value) { picking.value = false; f.scope_stores = [] } else { picking.value = true; f.all = false }
+}
+// only the stores and groups the form shows: a store closed since (its
+// box gone) is not sent back, or the item could not be saved (F06-2)
+const scopeStores = () => f.scope_stores.filter(id => (view.value?.stores ?? []).some(s => s.id === id))
+const scopeGroups = () => f.scope_groups.filter(id => (view.value?.groups ?? []).some(g => g.id === id))
 
 function body() {
   const plan_prices: Record<number, number> = {}
@@ -129,7 +138,7 @@ function body() {
     groups: f.groups.map(g => ({ name: g.name, name_en: g.name_en, min_select: Number(g.min_select), max_select: Number(g.max_select),
       options: g.options.map(o => ({ name: o.name, name_en: o.name_en, price_delta: toMinor(o.extra) })) })),
     price: hqPrice.value, no_plan: f.no_plan, price_rule: f.price_rule, range_bp: rangeBP.value, must_sell: f.must_sell,
-    scope: { all: f.all, groups: f.all ? [] : f.scope_groups, stores: f.all ? [] : f.scope_stores }, plan_prices,
+    scope: { all: f.all, groups: f.all ? [] : scopeGroups(), stores: f.all ? [] : scopeStores() }, plan_prices,
     template_ids: f.template_ids, template_overrides: overrides(),
     stock: stockBody(f.stock, new Set(onTemplates.value.filter(x => x.purpose === 'spec').flatMap(x => x.items.map(i => i.id))),
       new Set(onTemplates.value.flatMap(x => x.items.map(i => i.id)))),
@@ -140,7 +149,7 @@ async function save(andPublish: boolean) {
   error.value = ''; notice.value = ''
   if (!f.name.trim()) { error.value = t('ls.ie.e.name'); return }
   if (!f.category_id) { error.value = t('ls.ie.e.cat'); return }
-  if (!f.all && !f.scope_groups.length && !f.scope_stores.length) { error.value = t('ls.ie.e.scope'); return }
+  if (!f.all && !scopeGroups().length && !scopeStores().length) { error.value = t('ls.ie.e.scope'); return }
   // the box left empty is not a price of 0, and a price of 0 is asked about:
   // every store would sell it for nothing (review 5b80f72 F06-8; the buttons
   // do not go through the form, so "required" on the box never held)
@@ -252,7 +261,7 @@ function published(msg: string) { publishing.value = null; notice.value = msg; v
         <div class="ox-chips" data-testid="hq-item-scope">
           <button type="button" :class="{ on: f.all }" data-scope="all" @click="setAll">{{ t('ls.ie.scope_all') }}</button>
           <button v-for="g in view.groups" :key="g.id" type="button" :class="{ on: !f.all && f.scope_groups.includes(g.id) }" :data-scope-group="g.id" @click="toggleGroup(g.id)">{{ g.name }}</button>
-          <button type="button" :class="{ on: !f.all && picking }" data-scope="pick" @click="picking = !picking; f.all = false">{{ t('ls.ie.scope_pick') }}</button>
+          <button type="button" :class="{ on: !f.all && picking }" data-scope="pick" @click="pickStores">{{ t('ls.ie.scope_pick') }}</button>
         </div>
         <div v-if="picking && !f.all" class="hq-ie-stores">
           <label v-for="s in view.stores" :key="s.id" class="check"><input v-model="f.scope_stores" type="checkbox" :value="s.id" :data-store="s.id" />{{ s.name }}</label>

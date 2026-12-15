@@ -186,7 +186,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
   <!-- on a computer: a page with a grid (§14.6) -->
   <StockPage v-if="page" test="return-form" :signs="[t('kc.gd.sign.handle'), t('kc.gd.sign.supplier')]" prefix="return" :title="t('kc.b.t.new')" :send="t('kc.b.t.post')" :busy="busy || shooting" :error="error"
     :kept-at="kept?.at" drafts :watch="watchList" :row="row" :item="rowItem"
-    :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null" :buying="rowBuying" :cur="cur"
+    :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null" :buying="rowBuying" :cur="cur" :tz="overview.timezone"
     @close="emit('close')" @cards="switchTo(false)" @send="save" @draft-on="takeDraft" @draft-drop="dropDraft" @goto="(i, c) => sheetRef?.focusAt(i, c)">
     <template #fields>
       <label class="field"><span>{{ t('kc.rc.supplier') }}</span>

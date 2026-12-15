@@ -4,6 +4,7 @@
 // figures are its own reconciliation; a currency's total is its stores added
 // up, and currencies are not added or converted. A row opens the store.
 import { computed, onMounted, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { get } from '../../api'
 import { t } from '../../i18n'
 import { money } from '../../moneyFmt'
@@ -16,12 +17,16 @@ const group = ref(0)
 const data = ref<HQOverview | null>(null)
 const error = ref('')
 const loading = ref(false)
+// (review 5b80f72 F06-5: an older answer that comes last is dropped)
+const loadTurn = latest()
 async function load() {
+  const mine = loadTurn.next()
   loading.value = true; error.value = ''
   try {
-    data.value = await get<HQOverview>(`/hq/${hq.value.merchant_id}/overview?period=${period.value}&group=${group.value}`)
-  } catch (e) { error.value = hqError(e) }
-  loading.value = false
+    const r = await get<HQOverview>(`/hq/${hq.value.merchant_id}/overview?period=${period.value}&group=${group.value}`)
+    if (mine()) data.value = r
+  } catch (e) { if (mine()) error.value = hqError(e) }
+  if (mine()) loading.value = false
 }
 onMounted(load)
 watch([period, group], load)

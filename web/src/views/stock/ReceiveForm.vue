@@ -25,6 +25,7 @@
 // totals, what to look at on the right, sent with Ctrl+Enter; the cards are
 // a tap away and the choice is kept.
 import { computed, onMounted, reactive, ref, watch as follow } from 'vue'
+import { latest } from '../../retry'
 import { ApiError, get, newKey, post } from '../../api'
 import { money, t, toMinor } from '../../i18n'
 import { finePrice, haveOf, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview, unitLabel } from '../../stock'
@@ -120,10 +121,25 @@ function fill() {
     f.supplier = x.supplier_id ? '' : x.supplier_name
     f.note = x.note
     f.fee = x.fee ? String(x.fee / 100) : ''
-    const inUnit = (n: number | undefined, l: { unit_qty: number; qty: number }) => n ? qtyNum(Math.round(n * l.unit_qty / (l.qty || 1))) : ''
+    // back into the line's unit by the unit's own size: a line none of which
+    // was taken in (all refused or short) has no quantities to go by, and
+    // was dropped (review 5b80f72 F05a-3)
+    const inUnit = (n: number | undefined, l: { stock_item_id: number; unit_id?: number | null; unit_qty: number; qty: number }) => {
+      if (!n) return ''
+      const fac = itemOf(l.stock_item_id)?.units.find(u => u.id === l.unit_id)?.factor
+      return qtyNum(Math.round(fac ? n * MILLI / fac : l.qty > 0 ? n * l.unit_qty / l.qty : n))
+    }
+    // a line that came as something else goes back, when unticked, to the
+    // ordered item in the order line's unit, else its buying unit: never the
+    // unit of what came instead (review 5b80f72 F05a-15)
+    const subUnit = (item: number, line?: number) => {
+      const ol = line ? ord.value?.lines.find(z => z.id === line) : undefined
+      if (ol && ol.stock_item_id === item) return ol.unit_id ?? 0
+      return itemOf(item)?.units.find(u => u.buy_default)?.id ?? 0
+    }
     f.lines = x.lines.map(l => ({
       ...blank(), stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: qtyNum(l.unit_qty), order_line: l.order_line,
-      orig: l.sub_for ?? l.stock_item_id, origUnit: l.unit_id ?? 0, sub: !!l.sub_for, rejected: inUnit(l.rejected, l), short: inUnit(l.short, l),
+      orig: l.sub_for ?? l.stock_item_id, origUnit: l.sub_for ? subUnit(l.sub_for, l.order_line) : l.unit_id ?? 0, sub: !!l.sub_for, rejected: inUnit(l.rejected, l), short: inUnit(l.short, l),
       reason: l.reject_reason ?? '', rphotos: l.photos ?? [], gift: !!l.gift,
       price: l.gift ? '' : l.price != null ? priceText(l.price) : '', amount: !l.gift && l.price == null && l.amount != null ? String(l.amount / 100) : '',
       byAmount: !l.gift && l.price == null && l.amount != null, expires: l.expires_on ?? '', invoice: l.invoice_name || undefined,
@@ -195,12 +211,20 @@ const supName = computed(() => supplierName(suppliers.value.find(s => s.id === f
 
 // the price a line starts from (§6): this supplier's last, else the store's
 const lastPrices = ref(new Map<number, LastPrice>())
+// the prices of the supplier asked last only: one asked before that coming
+// back later does not fill the lines (review 5b80f72 F05a-13)
+const priceTurn = latest()
 async function loadPrices() {
   const sup = f.supplier_id > 0 ? f.supplier_id : ord.value?.supplier_id ?? 0
+  const mine = priceTurn.next()
   try {
     const r = await get<{ prices: LastPrice[] }>(`${props.base}/stock/last-prices${sup > 0 ? `?supplier_id=${sup}` : ''}`)
+    if (!mine()) return
     lastPrices.value = new Map(r.prices.map(p => [p.stock_item_id, p]))
-  } catch { lastPrices.value = new Map() }
+  } catch {
+    if (!mine()) return
+    lastPrices.value = new Map()
+  }
   for (const l of f.lines) startPrice(l)
 }
 const unitOf = (l: Line) => itemOf(l.stock_item_id)?.units.find(u => u.id === l.unit_id)
@@ -811,7 +835,7 @@ const title = computed(() => props.fix ? t('kc.b.r.fix_title', { no: props.fix.n
   <StockPage v-if="page" test="receive-form" prefix="receive" :title="title" :no="ord?.no" :data-order="ord?.no" :data-step="step"
     :send="postText" :busy="busy || shooting" :error="error" :kept-at="kept?.at" :drafts="!fix" :watch="watch" :row="row"
     :item="rowLine?.stock_item_id ? itemOf(rowLine.stock_item_id) : null" :unit="rowLine ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null"
-    :buying="rowBuying" :cur="cur" :done="step === 'done' && !!posted"
+    :buying="rowBuying" :cur="cur" :tz="overview.timezone" :done="step === 'done' && !!posted"
     @close="emit('close')" @cards="switchTo(false)" @send="gridSend" @draft-on="takeDraft" @draft-drop="dropDraft" @goto="(i, c) => sheetRef?.focusAt(i, c)">
     <template #done>
       <div v-if="posted" class="rp-done stack">

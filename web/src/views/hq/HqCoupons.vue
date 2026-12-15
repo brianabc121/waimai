@@ -70,7 +70,11 @@ async function save() {
   const body = { currency: f.currency, name: f.name, kind: f.kind, value: toMinor(f.value), threshold: f.kind === 'store_free' ? 0 : toMinor(f.threshold),
     valid_days: Number(f.days), total_quota: f.quota === '' ? null : Number(f.quota), per_customer: Number(f.per) || 1,
     order_kinds: kindsOf(f.kind === 'store_delivery' ? 'goods' : f.kinds),
-    stores: { all: f.all, groups: f.all ? [] : f.groups, stores: f.all ? [] : f.stores }, main_brand: f.main_brand, chain_brand_ids: f.brands, hq_funded: f.hq_funded }
+    // only the boxes shown: a store closed since or of another currency is
+    // not sent back unseen (review 5b80f72 F06-2)
+    stores: { all: f.all, groups: f.all ? [] : f.groups.filter(id => data.value?.groups.some(g => g.id === id)),
+      stores: f.all ? [] : f.stores.filter(id => data.value?.stores.some(x => x.id === id && x.currency === fcur.value)) },
+    main_brand: f.main_brand, chain_brand_ids: f.brands, hq_funded: f.hq_funded }
   try {
     if (f.id) await put(`${base.value}/coupons/${f.id}`, body)
     else await post(`${base.value}/coupons`, body)

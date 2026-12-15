@@ -24,7 +24,12 @@ const may = computed(() => hqCan('hq.items') && !session.user?.is_platform_admin
 const base = computed(() => `/hq/${hq.value.merchant_id}`)
 async function load() {
   error.value = ''
-  try { data.value = await get<HQItemsView>(`${base.value}/items`) } catch (e) { error.value = hqErr(e) }
+  try {
+    data.value = await get<HQItemsView>(`${base.value}/items`)
+    // goods gone since (an import undone) leave the picked too (review 5b80f72 F06-16)
+    const have = new Set(data.value.items.map(it => it.id))
+    if ([...picked.value].some(id => !have.has(id))) picked.value = new Set([...picked.value].filter(id => have.has(id)))
+  } catch (e) { error.value = hqErr(e) }
 }
 onMounted(load)
 const cur = computed(() => data.value?.currency ?? 'PHP')
@@ -87,7 +92,14 @@ const sellNow = (s: HQItem['stores'][number]) => s.now && !s.now.archived ? s.no
 const picked = ref<Set<number>>(new Set())
 function togglePick(id: number) { const s = new Set(picked.value); s.has(id) ? s.delete(id) : s.add(id); picked.value = s }
 const allPicked = computed(() => shown.value.length > 0 && shown.value.every(it => picked.value.has(it.id)))
-function togglePage() { picked.value = allPicked.value ? new Set() : new Set(shown.value.map(it => it.id)) }
+// the rows shown go in or out; what was picked under another category or
+// filter stays (review 5b80f72 F06-6)
+function togglePage() {
+  const next = new Set(picked.value)
+  const off = allPicked.value
+  for (const it of shown.value) if (off) next.delete(it.id); else next.add(it.id)
+  picked.value = next
+}
 const publishing = ref<number[] | null>(null)
 function published(msg: string) { publishing.value = null; stopped.value = null; picked.value = new Set(); notice.value = msg; void load() }
 const pickedItems = computed(() => (data.value?.items ?? []).filter(it => picked.value.has(it.id)))

@@ -77,9 +77,17 @@ const owed = computed(() => suppliers.value.filter(x => x.due))
 // ---- suggestions: ticked lines and their quantities, per group ----
 const ticks = ref<Record<string, { on: boolean; qty: string }>>({})
 const tk = (g: SuggestGroup, id: number) => `${g.supplier?.id ?? 0}:${id}`
+// a line keeps its tick and quantity across reloads (one group made into an
+// order, an order changed, a supplier saved): only new lines come ticked,
+// and lines gone go (review 5b80f72 F05a-9)
 function pickAll() {
-  ticks.value = {}
-  for (const g of groups.value) for (const l of g.lines) ticks.value[tk(g, l.stock_item_id)] = { on: true, qty: qtyNum(l.unit_qty) }
+  const was = ticks.value
+  const now: Record<string, { on: boolean; qty: string }> = {}
+  for (const g of groups.value) for (const l of g.lines) {
+    const k = tk(g, l.stock_item_id)
+    now[k] = was[k] ?? { on: true, qty: qtyNum(l.unit_qty) }
+  }
+  ticks.value = now
 }
 const groupAmount = (g: SuggestGroup) => g.lines.reduce((s, l) => {
   const x = ticks.value[tk(g, l.stock_item_id)]
@@ -88,17 +96,23 @@ const groupAmount = (g: SuggestGroup) => g.lines.reduce((s, l) => {
 const lineCount = computed(() => groups.value.reduce((s, g) => s + g.lines.length, 0))
 const editing = ref<StockDoc | null>(null)
 const creating = ref(false)
+// making: one order at a time; a second press while one is made makes no
+// second draft (review 5b80f72 F05a-12)
+const making = ref(false)
 async function make(g: SuggestGroup) {
-  if (!g.supplier) return
+  if (!g.supplier || making.value) return
   const lines = g.lines.filter(l => ticks.value[tk(g, l.stock_item_id)]?.on && Number(ticks.value[tk(g, l.stock_item_id)].qty) > 0)
     .map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id, unit_qty: Math.round(Number(ticks.value[tk(g, l.stock_item_id)].qty) * 1000), price: null }))
   if (!lines.length) return
+  making.value = true
   try {
     const d = await post<StockDoc>(`${props.base}/stock/orders`, { supplier_id: g.supplier.id, deliver_on: g.next_delivery ?? '', note: '', lines })
     notice.value = t('kc.b.sg.made', { no: d.no })
     editing.value = d
+    // the group made is done with: its lines go from the ticks with it
+    for (const l of g.lines) delete ticks.value[tk(g, l.stock_item_id)]
     await load()
-  } catch (e) { error.value = stockError(e) }
+  } catch (e) { error.value = stockError(e) } finally { making.value = false }
 }
 async function orderChanged(d: StockDoc | null, msg?: string) {
   if (msg) notice.value = msg
@@ -106,7 +120,8 @@ async function orderChanged(d: StockDoc | null, msg?: string) {
   if (d && !editing.value) editing.value = d
   await load()
 }
-function receive(d: StockDoc) { editing.value = null; emit('receive', d) }
+// the order page closes behind the receipt, a new one too (review 5b80f72 F05a-11)
+function receive(d: StockDoc) { editing.value = null; creating.value = false; emit('receive', d) }
 
 // ---- suppliers ----
 const supEdit = ref<Supplier | null>(null)
@@ -207,7 +222,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
             <span v-if="g.short" class="warnline"> · {{ t('kc.b.short') }}</span></span>
           <span v-if="g.supplier" class="row acts">
             <button v-if="g.supplier.market" class="btn small" data-testid="suggest-ask" @click="askBuy(g)">{{ t('kc.b.ask.go') }}</button>
-            <button class="btn primary small" data-testid="suggest-make" @click="make(g)">{{ t('kc.b.sg.make') }}</button></span>
+            <button class="btn primary small" :disabled="making" data-testid="suggest-make" @click="make(g)">{{ t('kc.b.sg.make') }}</button></span>
           <span v-else class="small muted">{{ t('kc.b.sg.no_sup') }}</span>
         </div>
       </section>
@@ -308,7 +323,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
     <SupplierForm v-if="supEdit || supNew" :supplier="supEdit" :overview="overview" :base="base" :cur="cur" @close="supEdit = null; supNew = false" @saved="supSaved" />
     <ReturnForm v-if="returning" :base="base" :cur="cur" :overview="overview" :suppliers="suppliers" :can-new="can('inventory.manage')"
       @close="returning = false" @done="returned" @reload="emit('changed')" />
-    <SupplierBook v-if="book" :key="book" :base="base" :cur="cur" :supplier-id="book" @close="book = 0" @changed="load" />
+    <SupplierBook v-if="book" :key="book" :base="base" :cur="cur" :supplier-id="book" :tz="overview.timezone" @close="book = 0" @changed="load" />
     <div v-if="ask" class="sheet-mask" @click.self="ask = null">
       <form class="sheet center" data-testid="ask-form" @submit.prevent="sendAsk">
         <div class="sheet-head"><h2>{{ t('kc.b.ask.title') }}</h2></div>

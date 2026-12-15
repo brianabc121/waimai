@@ -8,6 +8,7 @@
 // With back, the same drawer goes back to the version before that hand-down
 // ("退回上一版"): which goods go back to what, then the same lines.
 import { computed, onMounted, ref } from 'vue'
+import { latest } from '../../retry'
 import { newKey, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { hqErr } from '../../hqMenu'
@@ -26,14 +27,22 @@ const over = ref<Set<string>>(new Set())
 const key = (item: number, branch: number) => `${item}:${branch}`
 const overrides = () => [...over.value].map(k => { const [i, b] = k.split(':').map(Number); return { item_id: i, branch_id: b } })
 
+// (review 5b80f72 F06-5: an older answer that comes last is dropped)
+const loadTurn = latest()
 async function load() {
+  const mine = loadTurn.next()
   error.value = ''
   try {
     if (props.back) {
-      rb.value = await post<HQRollbackPlan>(`/hq/${props.mid}/publishes/${props.back}/rollback/preview`, { overrides: overrides() })
-      plan.value = rb.value
-    } else plan.value = await post<HQPublishPlan>(`/hq/${props.mid}/publish/preview`, { item_ids: props.itemIds, overrides: overrides() })
-  } catch (e) { error.value = hqErr(e) }
+      const r = await post<HQRollbackPlan>(`/hq/${props.mid}/publishes/${props.back}/rollback/preview`, { overrides: overrides() })
+      if (!mine()) return
+      rb.value = r
+      plan.value = r
+    } else {
+      const r = await post<HQPublishPlan>(`/hq/${props.mid}/publish/preview`, { item_ids: props.itemIds, overrides: overrides() })
+      if (mine()) plan.value = r
+    }
+  } catch (e) { if (mine()) error.value = hqErr(e) }
 }
 onMounted(load)
 
