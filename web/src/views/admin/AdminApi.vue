@@ -8,10 +8,13 @@ import { errorRateSeries, latencySeries, requestSeries } from './charts/series'
 import { poll } from './monitor'
 import type { ApiError, ApiMetrics, ApiRoute } from './types'
 import { count, fmtDateTime, fmtTime, ms, pct, qs, rate } from './util'
+import './openAdminStrings'
 
 const SIZE = 20
 const ranges = ['1h', '6h', '24h', '7d']
 const range = ref('1h')
+// where the calls came from: the pages, the open API, or all (docs/OPEN_API_DESIGN.md §9.1 来源)
+const source = ref('')
 const m = ref<ApiMetrics | null>(null)
 const error = ref('')
 const loading = ref(false)
@@ -26,8 +29,8 @@ const errors = reactive<{ items: ApiError[]; total: number }>({ items: [], total
 async function load() {
   try {
     const [metrics, errs] = await Promise.all([
-      get<ApiMetrics>('/admin/metrics/api' + qs({ range: range.value })),
-      get<{ items: ApiError[]; total: number }>('/admin/metrics/errors' + qs({ range: range.value, status: errStatus.value, route: errRoute.value, page: errPage.value, page_size: SIZE })),
+      get<ApiMetrics>('/admin/metrics/api' + qs({ range: range.value, source: source.value })),
+      get<{ items: ApiError[]; total: number }>('/admin/metrics/errors' + qs({ range: range.value, source: source.value, status: errStatus.value, route: errRoute.value, page: errPage.value, page_size: SIZE })),
     ])
     m.value = metrics
     Object.assign(errors, errs)
@@ -70,6 +73,9 @@ function showErrors(r: ApiRoute) { errRoute.value = r.route; errStatus.value = 0
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div class="row wrap">
       <div class="tabs"><button v-for="r in ranges" :key="r" :class="{ on: range === r }" :data-range="r" @click="pick(r)">{{ t('ad.range.' + r) }}</button></div>
+      <select v-model="source" style="width:130px" data-testid="api-source" @change="errRoute = ''; pick(range)">
+        <option value="">{{ t('ad.src.all') }}</option><option value="pages">{{ t('ad.src.pages') }}</option><option value="open">{{ t('ad.src.open') }}</option>
+      </select>
       <span class="grow"></span>
       <template v-if="m">
         <span class="small muted" data-testid="streams">{{ t('ad.streams', { n: streams, c: m.streams.customer + m.streams.table, s: m.streams.store, r: m.streams.rider }) }}</span>

@@ -111,6 +111,7 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/overview", s.adminOverview)
 	admin.GET("/metrics/api", s.adminAPIMetrics)
 	admin.GET("/metrics/errors", s.adminAPIErrors)
+	s.openAdminRoutes(admin)
 	admin.GET("/worker", s.adminWorker)
 	admin.GET("/jobs", s.adminListJobs)
 	admin.POST("/jobs/retry-failed", s.adminRetryFailedJobs)
@@ -512,7 +513,7 @@ func (s *Server) adminOverview(c *gin.Context) {
 }
 
 func (s *Server) adminAPIMetrics(c *gin.Context) {
-	m, err := s.App.APIMetrics(c, c.DefaultQuery("range", "1h"))
+	m, err := s.App.APIMetricsOf(c, c.DefaultQuery("range", "1h"), c.Query("source"))
 	if err != nil {
 		fail(c, err)
 		return
@@ -521,7 +522,7 @@ func (s *Server) adminAPIMetrics(c *gin.Context) {
 }
 
 func (s *Server) adminAPIErrors(c *gin.Context) {
-	l, err := s.App.ListAPIErrors(c, app.APIErrorFilter{Route: c.Query("route"), Status: int(queryInt(c, "status")),
+	l, err := s.App.ListAPIErrors(c, app.APIErrorFilter{Route: c.Query("route"), Status: int(queryInt(c, "status")), Source: c.Query("source"),
 		Since: c.Query("range"), Page: queryPage(c)})
 	if err != nil {
 		fail(c, err)

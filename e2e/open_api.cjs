@@ -1,0 +1,267 @@
+// The open API, batch 1 (docs/OPEN_API_DESIGN.md §5.2, §9), in a real
+// browser, at a merchant of its own:
+//  - the owner's 设置 › 开放接口: no key before two-step sign-in, which is
+//    turned on from the page; a key made with 查看订单 only, shown once with
+//    a curl line to try; the key reads orders and is refused members (403);
+//  - 调用记录 lists the calls, 4xx picks out the refusal, a row opens on
+//    its request id; the limits panel counts them;
+//  - the platform's 开放平台: the key among the callers, its drawer, a
+//    pause with a reason the owner sees (403 KEY_PAUSED), resumed; a rule of
+//    1 a second for the key's reads limits the second call (429), removed;
+//    API 监控 shows the open API on its own;
+//  - 换一把新的: the old key works on with its end shown, the new one works;
+//    作废: the key is refused (401); 开发文档 lists the routes.
+// Usage: BASE_URL=http://localhost:8080 node e2e/open_api.cjs   (needs seed data)
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+
+;(async () => {
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+// SOFT=1 goes on after a part fails and says which did; without it the first
+// failure stops the run
+const SOFT = process.env.SOFT === '1'
+const failed = []
+let parts = 0
+const part = async (name, fn) => {
+  parts++
+  try { await fn() } catch (e) {
+    if (!SOFT) throw e
+    failed.push(name)
+    console.log(`✗ ${name}: ${String(e.message).split('\n')[0]}`)
+  }
+}
+
+async function open(viewport) {
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  const page = await ctx.newPage()
+  if (SOFT) page.setDefaultTimeout(8000)
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  // the refusals the test asks for show in the console as failed loads
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource|ERR_/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept())
+  return page
+}
+async function login(page, user) {
+  await page.goto(BASE + '/login')
+  for (let i = 0; ; i++) {
+    await page.fill('input[autocomplete=username]', user)
+    await page.fill('input[type=password]', 'demo1234')
+    const res = page.waitForResponse(r => r.url().endsWith('/auth/login'))
+    await page.click('button.primary')
+    if ((await res).status() !== 429 || i >= 5) break
+    await page.waitForTimeout(7000)
+  }
+  await page.waitForURL(u => !/\/login/.test(u.pathname))
+}
+const api = (page, method, path, body) => page.evaluate(async ([method, path, body]) => {
+  const r = await fetch('/api/v1' + path, { method, headers: { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined })
+  return { status: r.status, body: await r.json().catch(() => null) }
+}, [method, path, body])
+const must = (r, what) => { if (r.status >= 300) throw new Error(`${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body }
+// a call to the open API with a key, as the merchant's own software makes it
+async function call(token, path) {
+  const r = await fetch(BASE + '/open/v1' + path, { headers: { Authorization: 'Bearer ' + token } })
+  return { status: r.status, body: await r.json().catch(() => null), headers: r.headers }
+}
+const tid = (s) => `[data-testid="${s}"]`
+const step = (s) => console.log('✓ ' + s)
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
+const expect = (got, want, what) => { if (got !== want) throw new Error(`${what}: want ${want}, got ${got}`) }
+const until = async (what, fn, ms = 10000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    const v = await fn()
+    if (v) return v
+    if (Date.now() > end) throw new Error('waited for ' + what)
+    await new Promise(r => setTimeout(r, 250))
+  }
+}
+
+const tag = String(Date.now()).slice(-5)
+const OWNER = `e2eoa${tag}`
+const KEY = `ERP 同步 ${tag}`
+
+// ---- a merchant of its own ----
+const admin = await open({ width: 1440, height: 900 })
+await admin.goto(BASE + '/admin/login')
+const first = must(await api(admin, 'POST', '/admin/auth/login', { username: 'admin', password: 'demo1234' }), 'the platform sign-in')
+must(await api(admin, 'POST', '/auth/login/code', { ticket: first.ticket, code: first.dev_code }), 'the second step')
+const m = must(await api(admin, 'POST', '/admin/merchants', { merchant_name: `E2E 开放接口 ${tag}`, branch_name: '总店', slug: `e2eoa-${tag}`,
+  timezone: 'Asia/Manila', currency: 'PHP', owner: { username: OWNER, password: 'demo1234', display_name: '老板' } }), 'the merchant')
+const bid = m.branch_id
+
+const desk = await open({ width: 1440, height: 900 })
+await login(desk, OWNER)
+let token = '', keyId = 0
+
+await part('two-step sign-in first, then a key shown once', async () => {
+  await desk.goto(BASE + '/merchant/settings')
+  await desk.click(tid('nav-open-api'))
+  await desk.waitForURL('**/merchant/open-api')
+  await desk.locator(tid('oa-two-step')).waitFor()
+  expect(await desk.locator(tid('oa-new')).isDisabled(), true, '新建密钥 before two-step sign-in')
+  await shot(desk, 'oap01-two-step-first')
+  await desk.click(tid('oa-two-step-open'))
+  await desk.click(tid('two-step-start'))
+  // OTP_DEV_ECHO fills the code in
+  await until('the code', async () => (await desk.inputValue(tid('two-step-code'))).length === 6)
+  await desk.fill(tid('two-step-password'), 'demo1234')
+  await desk.click(tid('two-step-save'))
+  await desk.click(tid('backup-codes-done'))
+  await desk.locator('.drawer-mask').click({ position: { x: 5, y: 5 } })
+  await desk.locator(tid('oa-two-step')).waitFor({ state: 'detached' })
+  step('新建密钥 waits for two-step sign-in, turned on from the page')
+
+  await desk.click(tid('oa-new'))
+  const form = desk.locator(tid('oa-form'))
+  await form.locator(tid('oa-f-name')).fill(KEY)
+  await form.locator('[data-perm="order.view"] input').check()
+  expect(await desk.locator(tid('oa-f-money')).isChecked(), false, 'money off by default')
+  expect(await desk.locator(tid('oa-f-pii')).isChecked(), false, 'customer contacts off by default')
+  await shot(desk, 'oap02-new-key')
+  await form.locator(tid('oa-f-password')).fill('demo1234')
+  await form.locator(tid('oa-f-save')).click()
+  const shown = desk.locator(tid('oa-shown'))
+  await shown.waitFor()
+  token = await desk.inputValue(tid('oa-token'))
+  if (!/^hm_(live|test)_[0-9A-Za-z]{40}$/.test(token)) throw new Error('the key: ' + token)
+  const curl = await desk.textContent(tid('oa-curl'))
+  if (!curl.includes(`/open/v1/stores/${bid}/orders`) || !curl.includes(token)) throw new Error('the curl line: ' + curl)
+  await shot(desk, 'oap03-key-shown')
+  await desk.click(tid('oa-done'))
+  await shown.waitFor({ state: 'detached' })
+  const row = desk.locator(`${tid('oa-keys')} tr:has-text("${KEY}")`)
+  keyId = Number(await row.getAttribute('data-key'))
+  expect(await row.locator(tid('oa-hint')).textContent(), token.slice(0, 8) + '…' + token.slice(-4), 'the hint in the list')
+  expect(await desk.locator(tid('oa-token')).count(), 0, 'the key after the window closed')
+  step('a key with 查看订单 only, shown once with a curl line; the list shows only its end')
+})
+
+await part('the key reads orders, is refused members, and the calls are in the log', async () => {
+  const orders = await call(token, `/stores/${bid}/orders`)
+  expect(orders.status, 200, 'orders with the key')
+  if (!orders.headers.get('ratelimit')) throw new Error('no RateLimit header')
+  const members = await call(token, `/stores/${bid}/members`)
+  expect(members.status, 403, 'members with the key')
+  expect(members.body?.error?.code, 'FORBIDDEN', 'the refusal')
+  await desk.click(tid('oa-tab-records'))
+  const rows = desk.locator(`${tid('oa-records')} tr.oa-row`)
+  await desk.selectOption(tid('oa-rec-range'), '1h')
+  // the log is written every 10 seconds
+  await until('the two calls', async () => {
+    if ((await rows.count()) >= 2) return true
+    await desk.click(tid('oa-rec-refresh'))
+    await desk.waitForTimeout(1000)
+    return false
+  }, 30000)
+  await desk.selectOption(tid('oa-rec-status'), '4')
+  await until('only the refusal', async () => (await rows.count()) === 1 && (await rows.first().getAttribute('data-status')) === '403')
+  await rows.first().click()
+  const detail = desk.locator(tid('oa-rec-detail'))
+  await detail.waitFor()
+  if (!(await detail.textContent()).includes(members.headers.get('x-request-id'))) throw new Error('the request id in the row')
+  await shot(desk, 'oap04-call-log')
+  await desk.click(tid('oa-tab-keys'))
+  const quarter = await until('the limits panel', async () => {
+    const n = await desk.locator(tid('oa-use-quarter')).textContent().catch(() => null)
+    return n && Number(n.replace(/,/g, '')) >= 2 ? n : null
+  })
+  step(`orders 200, members 403, both in 调用记录 (4xx picks the refusal, its request id); ${quarter} counted this 15 minutes`)
+})
+
+await part('the platform sees the key, pauses it and limits it', async () => {
+  await admin.goto(BASE + `/admin/open-api?tab=callers`)
+  await admin.fill(tid('oa-callers-q'), KEY)
+  await admin.press(tid('oa-callers-q'), 'Enter')
+  const row = admin.locator(`${tid('oa-callers')} tr[data-key="${keyId}"]`)
+  await row.waitFor()
+  await row.click()
+  const drawer = admin.locator(tid('oa-caller'))
+  await drawer.waitFor()
+  await drawer.locator(tid('oa-caller-use')).waitFor()
+  await until('both answers in the codes', async () => /403/.test(await drawer.locator(tid('oa-caller-codes')).textContent()))
+  await shot(admin, 'oap05-platform-caller')
+  await drawer.locator(tid('oa-caller-reason')).fill('调用太频繁，先停一下')
+  await drawer.locator(tid('oa-caller-pause')).click()
+  await drawer.locator(tid('oa-caller-resume')).waitFor()
+  const paused = await call(token, `/stores/${bid}/orders`)
+  expect(paused.status, 403, 'a paused key')
+  expect(paused.body?.error?.code, 'KEY_PAUSED', 'the refusal of a paused key')
+  await desk.goto(BASE + '/merchant/open-api')
+  await desk.locator(`tr[data-key="${keyId}"][data-state="paused"]`).waitFor()
+  if (!(await desk.textContent(`tr[data-key="${keyId}"] ${tid('oa-pause-why')}`)).includes('调用太频繁')) throw new Error('the owner does not see why')
+  await shot(desk, 'oap06-owner-sees-pause')
+  await drawer.locator(tid('oa-caller-reason')).fill('已经和商家说好了')
+  await drawer.locator(tid('oa-caller-resume')).click()
+  await drawer.locator(tid('oa-caller-pause')).waitFor()
+  expect((await call(token, `/stores/${bid}/orders`)).status, 200, 'the key resumed')
+  step('开放平台: the key among the callers; paused with a reason the owner sees (403 KEY_PAUSED); resumed')
+
+  await admin.goto(BASE + `/admin/open-limits?scope=key&id=${keyId}`)
+  const form = admin.locator(tid('ol-form'))
+  await form.waitFor()
+  expect(await form.locator(tid('ol-scope-id')).inputValue(), String(keyId), 'the key from the caller')
+  await form.locator(tid('ol-layer')).selectOption('read')
+  await form.locator(tid('ol-rate')).fill('1')
+  await form.locator(tid('ol-burst')).fill('1')
+  await form.locator(tid('ol-save')).click()
+  await admin.locator(tid(`ol-remove-key-${keyId}-read`)).waitFor()
+  await shot(admin, 'oap07-limit-rule')
+  const a = await call(token, `/stores/${bid}/orders`), b = await call(token, `/stores/${bid}/orders`)
+  expect(a.status, 200, 'the first call under 1 a second')
+  expect(b.status, 429, 'the second call under 1 a second')
+  if (!b.headers.get('retry-after')) throw new Error('no Retry-After on 429')
+  await admin.click(tid(`ol-remove-key-${keyId}-read`))
+  await admin.locator(tid(`ol-remove-key-${keyId}-read`)).waitFor({ state: 'detached' })
+  step('额度规则: 1 a second for the key\'s reads limits the second call (429, Retry-After); removed')
+
+  await admin.goto(BASE + '/admin/api')
+  await admin.locator(tid('api-source')).waitFor()
+  const metrics = admin.waitForResponse(r => r.url().includes('/admin/metrics/api') && r.url().includes('source=open'))
+  await admin.selectOption(tid('api-source'), 'open')
+  expect((await metrics).status(), 200, 'API 监控 of the open API')
+  await shot(admin, 'oap08-api-monitor-open')
+  step('API 监控 picks the open API on its own')
+})
+
+await part('a key replaced works on a day; revoked it is refused', async () => {
+  await desk.goto(BASE + '/merchant/open-api')
+  await desk.click(`tr[data-key="${keyId}"] ${tid('oa-rotate')}`)
+  await desk.fill(tid('oa-ask-password'), 'demo1234')
+  await desk.click(tid('oa-ask-go'))
+  await desk.locator(tid('oa-shown')).waitFor()
+  await desk.locator(tid('oa-rot-old')).waitFor()
+  const fresh = await desk.inputValue(tid('oa-token'))
+  if (fresh === token) throw new Error('the same key again')
+  await desk.click(tid('oa-done'))
+  await desk.locator(`tr[data-key="${keyId}"] ${tid('oa-old')}`).waitFor()
+  expect((await call(token, `/stores/${bid}/orders`)).status, 200, 'the old key the day after it was replaced')
+  expect((await call(fresh, `/stores/${bid}/orders`)).status, 200, 'the new key')
+  await shot(desk, 'oap09-replaced')
+  step('换一把新的: the new key works and the old one too, its end shown')
+
+  await desk.click(`tr[data-key="${keyId}"] ${tid('oa-revoke')}`)
+  await desk.fill(tid('oa-ask-reason'), '换了新的 ERP')
+  await desk.fill(tid('oa-ask-password'), 'demo1234')
+  await desk.click(tid('oa-ask-go'))
+  await desk.locator(`tr[data-key="${keyId}"][data-state="revoked"]`).waitFor()
+  expect((await call(fresh, `/stores/${bid}/orders`)).status, 401, 'a revoked key')
+  step('作废: the key is refused at once (401)')
+
+  await desk.click(tid('oa-tab-docs'))
+  const routes = desk.locator(`${tid('oa-routes')} tbody tr`)
+  await until('the routes', async () => (await routes.count()) > 10)
+  if (!(await desk.textContent(tid('oa-routes'))).includes('/stores/{store}/orders')) throw new Error('no orders route in the docs')
+  await shot(desk, 'oap10-docs')
+  step('开发文档 lists the routes from openapi.json')
+})
+
+await browser.close()
+if (errors.length) { console.log(errors.join('\n')); process.exitCode = 1 }
+if (failed.length) { console.log(`${failed.length} of ${parts} parts failed: ${failed.join(' · ')}`); process.exitCode = 1 }
+})().catch(e => { console.error(e); process.exit(1) })

@@ -109,7 +109,9 @@ func (s *Server) ForgetOpenKey(keyID int64) {
 	s.open.mu.Lock()
 	defer s.open.mu.Unlock()
 	for h, c := range s.open.callers {
-		if c.caller != nil && c.caller.Key.ID == keyID {
+		// a key refused (paused, revoked) is remembered without its id:
+		// every refusal goes, which costs a lookup each at most
+		if c.caller == nil || c.caller.Key.ID == keyID {
 			delete(s.open.callers, h)
 		}
 	}

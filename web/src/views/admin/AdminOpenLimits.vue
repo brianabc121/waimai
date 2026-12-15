@@ -1,0 +1,131 @@
+<script setup lang="ts">
+// 开放平台 → 额度规则 (docs/OPEN_API_DESIGN.md §8.2, Q17): the defaults every
+// key and merchant gets, and the rules of one merchant or one key. A change
+// applies at once on this server, within a minute on the others.
+import './openAdminStrings'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { del, get, put } from '../../api'
+import { t } from '../../i18n'
+import { count, fmtDateTime, qs } from './util'
+
+interface Limit { rate: number; burst: number }
+interface Rule { scope: string; scope_id: number; layer: string; rate: number; burst: number; note: string; updated_by: string; updated_at: string; name: string }
+interface Page { layers: string[]; design: Record<string, Limit>; defaults: Record<string, Limit>; rules: Rule[]; sandbox: boolean }
+
+const route = useRoute()
+const page = ref<Page | null>(null), error = ref(''), busy = ref(false), saved = ref('')
+// the layers whose bucket is a burst (the others count, or run at once)
+const BUCKETS = ['read', 'write', 'heavy', 'merchant', 'merchant_heavy']
+async function load() {
+  try { page.value = await get<Page>('/admin/open-limits'); error.value = '' } catch (e) { error.value = (e as Error).message }
+}
+onMounted(async () => {
+  await load()
+  // from a caller's "调额度": a rule of that key, ready to fill in
+  if (route.query.scope === 'key' || route.query.scope === 'merchant') {
+    Object.assign(f, { scope: route.query.scope, scope_id: String(route.query.id ?? ''), layer: 'read', rate: '', burst: '', note: '' })
+    editing.value = true
+  }
+})
+
+const f = reactive({ scope: 'default', scope_id: '', layer: 'read', rate: '', burst: '', note: '' })
+const editing = ref(false)
+const overrides = computed(() => (page.value?.rules ?? []).filter(r => r.scope !== 'default'))
+const defaultRule = (layer: string) => page.value?.rules.find(r => r.scope === 'default' && r.layer === layer)
+function edit(scope: string, scopeId: number, layer: string) {
+  const r = page.value?.rules.find(x => x.scope === scope && x.scope_id === scopeId && x.layer === layer)
+  const now = scope === 'default' ? page.value?.defaults[layer] : undefined
+  Object.assign(f, { scope, scope_id: scopeId ? String(scopeId) : '', layer, rate: String(r?.rate ?? now?.rate ?? ''),
+    burst: BUCKETS.includes(layer) ? String(r?.burst ?? now?.burst ?? '') : '', note: r?.note ?? '' })
+  editing.value = true; saved.value = ''
+}
+async function save() {
+  busy.value = true; error.value = ''; saved.value = ''
+  try {
+    page.value = await put<Page>('/admin/open-limits', { scope: f.scope, scope_id: Number(f.scope_id) || 0, layer: f.layer,
+      rate: Number(f.rate), burst: BUCKETS.includes(f.layer) ? Number(f.burst) || 0 : 0, note: f.note })
+    editing.value = false; saved.value = t('saved')
+  } catch (e) { error.value = (e as Error).message }
+  busy.value = false
+}
+async function remove(r: { scope: string; scope_id: number; layer: string }) {
+  if (!confirm(t('ad.ol.remove_confirm'))) return
+  busy.value = true; error.value = ''
+  try { page.value = await del<Page>('/admin/open-limits' + qs({ scope: r.scope, scope_id: r.scope_id, layer: r.layer })) } catch (e) { error.value = (e as Error).message }
+  busy.value = false
+}
+const show = (l?: Limit, layer = '') => !l ? '—' : BUCKETS.includes(layer) ? `${count(l.rate)} / ${count(l.burst)}` : count(l.rate)
+</script>
+
+<template>
+  <div class="adm-page">
+    <div class="banner info">{{ t('ad.ol.intro') }}</div>
+    <div v-if="page?.sandbox" class="banner warn">{{ t('ad.ol.sandbox') }}</div>
+    <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="saved" class="banner ok" data-testid="ol-saved">{{ saved }}</div>
+    <template v-if="page">
+      <div class="card flush">
+        <div class="head"><h2>{{ t('ad.ol.defaults') }}</h2></div>
+        <table class="data" data-testid="ol-defaults">
+          <thead><tr><th></th><th class="right">{{ t('ad.ol.design') }}</th><th class="right">{{ t('ad.ol.now') }}</th><th>{{ t('ad.ol.note') }}</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="l in page.layers" :key="l" :data-layer="l">
+              <td>{{ t('ad.ol.layer.' + l) }}</td>
+              <td class="right num muted">{{ show(page.design[l], l) }}</td>
+              <td class="right num"><b v-if="defaultRule(l)">{{ show(page.defaults[l], l) }}</b><template v-else>{{ show(page.defaults[l], l) }}</template></td>
+              <td class="small muted">{{ defaultRule(l)?.note }}<span v-if="defaultRule(l)"> · {{ t('ad.ol.by', { who: defaultRule(l)!.updated_by || '—', at: fmtDateTime(defaultRule(l)!.updated_at) }) }}</span></td>
+              <td class="acts"><button class="btn small" :data-testid="'ol-edit-' + l" @click="edit('default', 0, l)">{{ t('ad.ol.edit') }}</button>
+                <button v-if="defaultRule(l)" class="btn small" :disabled="busy" @click="remove({ scope: 'default', scope_id: 0, layer: l })">{{ t('ad.ol.remove') }}</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card flush">
+        <div class="head"><h2>{{ t('ad.ol.overrides') }}</h2>
+          <button class="btn small" data-testid="ol-add" @click="Object.assign(f, { scope: 'key', scope_id: '', layer: 'read', rate: '', burst: '', note: '' }); editing = true">{{ t('ad.ol.add') }}</button></div>
+        <table class="data" data-testid="ol-rules">
+          <thead><tr><th>{{ t('ad.oa.col.state') }}</th><th></th><th></th><th class="right">{{ t('ad.ol.rate') }}</th><th>{{ t('ad.ol.note') }}</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="r in overrides" :key="r.scope + r.scope_id + r.layer" :data-rule="`${r.scope}:${r.scope_id}:${r.layer}`">
+              <td>{{ t('ad.ol.scope.' + r.scope) }} <span class="muted">#{{ r.scope_id }}</span></td>
+              <td>{{ r.name || '—' }}</td>
+              <td>{{ t('ad.ol.layer.' + r.layer) }}</td>
+              <td class="right num">{{ show(r, r.layer) }}</td>
+              <td class="small muted">{{ r.note }} · {{ t('ad.ol.by', { who: r.updated_by || '—', at: fmtDateTime(r.updated_at) }) }}</td>
+              <td class="acts"><button class="btn small" @click="edit(r.scope, r.scope_id, r.layer)">{{ t('ad.ol.edit') }}</button>
+                <button class="btn small" :disabled="busy" :data-testid="`ol-remove-${r.scope}-${r.scope_id}-${r.layer}`" @click="remove(r)">{{ t('ad.ol.remove') }}</button></td>
+            </tr>
+            <tr v-if="!overrides.length"><td colspan="6" class="muted">{{ t('ad.ol.none') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
+    <template v-if="editing">
+      <div class="adm-mask" @click="!busy && (editing = false)"></div>
+      <aside class="adm-drawer" role="dialog" aria-modal="true" data-testid="ol-form">
+        <div class="dh row"><b class="grow">{{ t(f.scope === 'default' ? 'ad.ol.defaults' : 'ad.ol.add') }}</b><button class="btn small" @click="editing = false">×</button></div>
+        <form class="db olf" @submit.prevent="save">
+          <label v-if="f.scope !== 'default'">{{ t('ad.oa.col.state') }}
+            <select v-model="f.scope" data-testid="ol-scope"><option value="merchant">{{ t('ad.ol.scope.merchant') }}</option><option value="key">{{ t('ad.ol.scope.key') }}</option></select></label>
+          <label v-if="f.scope !== 'default'">{{ t('ad.ol.scope_id') }}<input v-model="f.scope_id" inputmode="numeric" required data-testid="ol-scope-id" /></label>
+          <label>{{ t('ad.oa.r.layer') }}
+            <select v-model="f.layer" data-testid="ol-layer"><option v-for="l in page?.layers ?? []" :key="l" :value="l">{{ t('ad.ol.layer.' + l) }}</option></select></label>
+          <label>{{ t('ad.ol.rate') }}<input v-model="f.rate" inputmode="numeric" required data-testid="ol-rate" /></label>
+          <label v-if="BUCKETS.includes(f.layer)">{{ t('ad.ol.burst') }}<input v-model="f.burst" inputmode="numeric" data-testid="ol-burst" /></label>
+          <p class="small muted">{{ t('ad.ol.burst_hint') }}</p>
+          <label>{{ t('ad.ol.note') }}<input v-model="f.note" maxlength="200" data-testid="ol-note" /></label>
+          <div v-if="error" class="banner bad small">{{ error }}</div>
+          <div class="row" style="gap:8px"><button class="btn primary" :disabled="busy" data-testid="ol-save">{{ t('ad.ol.save') }}</button></div>
+        </form>
+      </aside>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.olf { display: grid; gap: 10px; align-content: start; }
+.olf label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+</style>

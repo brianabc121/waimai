@@ -33,6 +33,7 @@ func (s *Server) openRoutes(r *gin.Engine) {
 	s.openHandle(g, "GET", "/stores/:store/orders", classRead, "orders", "Orders by status, changed since or created between", pOrderView, s.openOrders)
 	s.openHandle(g, "GET", "/orders/:order", classRead, "orders", "One order with its lines, discounts, taxes and refunds", pOrderRead, s.openOrder)
 	s.openHandle(g, "GET", "/orders/:order/money-events", classRead, "orders", "The order's money ledger", pOrderView, s.openMoneyEvents)
+	s.openMoreRoutes(g)
 }
 
 // ---- scope ----
@@ -391,7 +392,7 @@ func (s *Server) openCatalog(c *gin.Context) {
 	if !ok {
 		return
 	}
-	cats, err := s.App.OpenCatalog(c, bid, openLang(c))
+	cats, err := s.App.OpenCatalog(c, bid, queryInt(c, "brand_id"), openLang(c))
 	if err != nil {
 		fail(c, err)
 		return
@@ -405,7 +406,12 @@ func (s *Server) openCatalog(c *gin.Context) {
 			out[i].Items = append(out[i].Items, openItemOf(&cat.Items[j], cur))
 		}
 	}
-	c.JSON(200, gin.H{"data": gin.H{"store_id": sid(bid), "currency": cur, "categories": out}})
+	var brand *string
+	if b := queryInt(c, "brand_id"); b != 0 {
+		brand = new(string)
+		*brand = sid(b)
+	}
+	c.JSON(200, gin.H{"data": gin.H{"store_id": sid(bid), "brand_id": brand, "currency": cur, "categories": out}})
 }
 
 func (s *Server) openItem(c *gin.Context) {
@@ -418,7 +424,7 @@ func (s *Server) openItem(c *gin.Context) {
 		fail(c, app.ErrNotFound)
 		return
 	}
-	cats, err := s.App.OpenCatalog(c, bid, openLang(c))
+	cats, err := s.App.OpenCatalog(c, bid, queryInt(c, "brand_id"), openLang(c))
 	if err != nil {
 		fail(c, err)
 		return

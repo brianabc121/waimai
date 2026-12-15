@@ -61,6 +61,8 @@ const pages: [string, string[]][] = [
   ['/merchant/staff/roles', ['owner']],
   ['/merchant/start', ['owner']],
   ['/merchant/membership', ['owner']],
+  // 开放接口 (docs/OPEN_API_DESIGN.md §5.2): keys are the owner's alone
+  ['/merchant/open-api', ['owner']],
   ['/merchant/staff/attendance', ['staff.attendance']],
   ['/merchant/staff/kitchen', ['staff.reports']],
   ['/merchant/staff/riders', ['staff.reports']],

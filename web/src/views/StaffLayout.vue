@@ -51,6 +51,7 @@ import PrepBanner from './prep/PrepBanner.vue'
 import PhoneBindDialog from './prep/PhoneBindDialog.vue'
 import TwoStepDialog from './TwoStepDialog.vue'
 import './twoStepStrings'
+import './openapi/openApiStrings'
 import './signup/signupStrings'
 import GuideTips from './start/GuideTips.vue'
 import './start/startStrings'
@@ -494,6 +495,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <router-link v-if="show('/merchant/requests')" to="/merchant/requests" class="navsub" data-testid="nav-requests" @click="countRequests">{{ t('rq.nav') }}<span v-if="rqBadge" class="navnum" data-testid="nav-requests-n">{{ rqBadge > 99 ? '99+' : rqBadge }}</span></router-link>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}</router-link>
         <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
+        <router-link v-if="show('/merchant/open-api')" to="/merchant/open-api" class="navsub" data-testid="nav-open-api">{{ t('oa.nav') }}</router-link>
         <router-link v-if="show('/merchant/membership')" to="/merchant/membership" class="navsub" data-testid="nav-membership">{{ t('mbr.nav') }}</router-link>
         <router-link v-if="myGuide?.listed && !guidePinned" to="/merchant/start" class="navsub" data-testid="nav-start-under">{{ t('og.nav') }}</router-link>
         </template>
