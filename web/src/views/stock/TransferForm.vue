@@ -42,7 +42,7 @@ const f = reactive({
     ? props.prefill.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id ?? 0, qty: qtyNum(l.unit_qty) } as Line))
     : [blank()],
 })
-const key = newKey()
+let key = newKey()
 const error = ref('')
 const busy = ref(false)
 // what keeps a book of its own: not a good's own, not taken from its parts
@@ -174,7 +174,7 @@ const tools = useGridTools<Line, Kept>({
   put: (l, id, unit) => { l.stock_item_id = id; pick(l); if (unit != null) l.unit_id = unit },
   page: () => page.value, reload: () => emit('reload'), error,
   draft: {
-    kind: 'transfer', ref: () => 0, on: () => page.value,
+    kind: 'transfer', ref: () => 0, on: () => page.value, idem: () => key, reidem: k => { key = k },
     snap: () => ({ store: f.store, note: f.note, lines: f.lines }),
     restore: d => { f.store = d.store; f.note = d.note; f.lines = d.lines.map(l => ({ ...blank(), ...l })) },
     fits: d => !!d.lines?.some(l => l.stock_item_id),

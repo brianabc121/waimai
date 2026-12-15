@@ -38,6 +38,10 @@ const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', bill: '', re
 const f = reactive({ supplier_id: 0, note: '', photos: [] as number[], lines: [blank()] })
 const back = reactive({ on: false, way: 'cash' as 'cash' | 'bank', amount: '', ref: '' })
 const canBack = computed(() => !!props.overview.can_pay)
+// 当场退钱 with 0 written: the server takes 0 as not written, all the
+// supplier takes off. Nothing given back is the box not ticked (review
+// 5b80f72 F05a-6)
+const backZero = computed(() => canBack.value && back.on && String(back.amount ?? '').trim() !== '' && !(toMinor(back.amount) > 0))
 // a staff ask: fixed but for how many, why and what the supplier takes off
 const ask = props.ask ?? null
 if (ask) {
@@ -45,7 +49,7 @@ if (ask) {
   f.lines = [{ stock_item_id: ask.stock_item_id, unit_id: ask.unit_id ?? 0, qty: qtyNum(ask.unit_qty), bill: '', reason: ask.reason }]
 }
 const showBill = computed(() => !ask || !!props.overview.can_cost)
-const key = newKey()
+let key = newKey()
 const error = ref('')
 const busy = ref(false)
 const shooting = ref(false)
@@ -66,6 +70,7 @@ async function save() {
   if (ask) return saveAsk()
   const lines = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
   if (!f.supplier_id || !lines.length) { error.value = t('kc.b.t.need'); return }
+  if (backZero.value) { error.value = t('kc.b.t.back_zero'); return }
   error.value = ''; busy.value = true
   try {
     const d = await post<StockDoc>(`${props.base}/stock/returns`, {
@@ -83,6 +88,7 @@ async function saveAsk() {
   const l = f.lines[0]
   const q = toMilli(l.qty)
   if (!ask || !(q > 0) || q > ask.unit_qty) { error.value = t('kc.ra.more', { qty: qtyText(ask?.unit_qty ?? 0, ask?.unit_name ?? '') }); return }
+  if (backZero.value) { error.value = t('kc.b.t.back_zero'); return }
   error.value = ''; busy.value = true
   try {
     const r = await post<ReturnAsk>(`${props.base}/stock/return-requests/${ask.id}/return`, {
@@ -161,7 +167,7 @@ const tools = useGridTools<Line, Kept>({
   put: (l, id, unit) => { l.stock_item_id = id; pick(l); if (unit != null) l.unit_id = unit },
   supplier: () => f.supplier_id, page: () => page.value, reload: () => emit('reload'), error,
   draft: {
-    kind: 'return', ref: () => 0, on: () => page.value,
+    kind: 'return', ref: () => 0, on: () => page.value, idem: () => key, reidem: k => { key = k },
     snap: () => ({ supplier_id: f.supplier_id, note: f.note, lines: f.lines }),
     restore: d => {
       f.supplier_id = d.supplier_id; f.note = d.note

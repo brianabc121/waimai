@@ -15,7 +15,7 @@
 // each person keeps which columns show, in what order and how wide (Q29: on
 // this computer, by the person signed in); the stock item and the cells on
 // the Enter route always show.
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { session } from '../../session'
 import { calcQty } from '../../gridCalc'
@@ -112,10 +112,20 @@ const at = ref({ r: -1, c: -1 })
 let orig: Cell = null
 const bad = ref('')
 const key = (r: number, c: number) => `${r}:${c}`
+// sums that make no number, left when the cell was left: the cell keeps
+// what was typed and its mark until it is put right or Esc takes it back,
+// and the page does not send meanwhile (review 5b80f72 F05b-20: the text
+// went, the cell showed the number before it and that was sent)
+const stuck = reactive(new Map<string, string>())
+const isBad = (r: number, c: number) => bad.value === key(r, c) || stuck.has(key(r, c))
+// rows taken out or moved: the marks are of the cells as they were
+watch([() => props.rows, () => props.rows.length], () => stuck.clear())
 const itemName = (id: Cell) => props.items?.find(x => x.id === id)?.name ?? ''
 function cellText(c: GridCol, row: any, i: number, j: number): string {
   const d = draft.value
   if (d && d.r === i && d.c === j) return d.text
+  const left = stuck.get(key(i, j))
+  if (left != null) return left
   const v = c.get(row, i)
   if (c.kind === 'item') return itemName(v)
   return v == null || v === false ? '' : String(v)
@@ -156,6 +166,7 @@ function typed(c: GridCol, i: number, j: number, e: Event) {
   const text = (e.target as HTMLInputElement).value
   draft.value = { r: i, c: j, text }
   bad.value = ''
+  stuck.delete(key(i, j))
   if (c.kind === 'item') { hl.value = 0; return }
   if (c.kind === 'num' && c.calc) {
     const v = calcQty(text)
@@ -233,14 +244,29 @@ function onKey(e: KeyboardEvent) {
   const col = shown.value[c]
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
     e.preventDefault()
-    if (settle()) emit('submit')
+    if (!settle()) return
+    const first = [...stuck.keys()][0]
+    if (first) { const [sr, sc] = first.split(':').map(Number); focusCell(sr, sc); return }
+    emit('submit')
     return
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 'Delete') {
     e.preventDefault()
     draft.value = null
+    bad.value = ''
+    stuck.clear()
     emit('remove', r)
-    void nextTick(() => { const i = Math.min(r, props.rows.length - 1); if (i >= 0) focusCell(i, cells(i).includes(c) ? c : cells(i)[0] ?? c) })
+    void nextTick(() => {
+      const i = Math.min(r, props.rows.length - 1)
+      if (i < 0) return
+      const j = cells(i).includes(c) ? c : cells(i)[0] ?? c
+      // the row that came up is in the same cell, which keeps the focus and
+      // gets no focusin: what Esc puts back is its own value, not that of the
+      // row taken out (review 5b80f72 F05b-1)
+      at.value = { r: i, c: j }
+      orig = shown.value[j]?.get(props.rows[i], i) ?? null
+      focusCell(i, j)
+    })
     return
   }
   if (e.key === 'F7') {
@@ -270,6 +296,7 @@ function onKey(e: KeyboardEvent) {
     if (listAt.value) { draft.value = null; return }
     draft.value = null
     bad.value = ''
+    stuck.delete(key(r, c))
     if (editable(col, r) && col.get(props.rows[r], r) !== orig) col.set?.(props.rows[r], orig, r)
     return
   }
@@ -291,6 +318,7 @@ function onKey(e: KeyboardEvent) {
     if (e.altKey && props.canMove && !listAt.value) {
       const to = r + dir
       if (to < 0 || to >= props.rows.length || !settle()) return
+      stuck.clear()
       emit('move', r, dir)
       void nextTick(() => focusCell(to, c))
       return
@@ -313,7 +341,10 @@ function focusIn(e: FocusEvent) {
   const r = Number(x.dataset.r)
   const c = Number(x.dataset.c)
   if (Number.isNaN(r) || Number.isNaN(c)) return
-  if (at.value.r !== r || at.value.c !== c) orig = shown.value[c].get(props.rows[r], r)
+  // come back to the cell after the grid was left: what Esc puts back is
+  // what it has now, not what it had the first time (F05b-1)
+  if (at.value.r !== r || at.value.c !== c || away) orig = shown.value[c].get(props.rows[r], r)
+  away = false
   at.value = { r, c }
   if (x instanceof HTMLInputElement && x.type === 'text') { x.select(); fresh = true }
   emit('focus', r)
@@ -322,11 +353,23 @@ function mouseUp(e: MouseEvent) {
   if (fresh) e.preventDefault()
   fresh = false
 }
+// the grid left for another part of the page (not the window losing focus,
+// which gives the same cell back)
+let away = false
 function focusOut(e: FocusEvent) {
   const x = e.target as HTMLElement
+  const to = e.relatedTarget as Node | null
+  if (document.hasFocus() && !(to && table.value?.contains(to))) away = true
   const d = draft.value
   if (!d || Number(x.dataset.r) !== d.r || Number(x.dataset.c) !== d.c) return
-  settle()
+  // a sum that makes no number stays in its cell, marked, to be put right;
+  // the row keeps what it had before the cell was written in (not the last
+  // part of the sum that made a number), which is what Esc shows again
+  if (!settle()) {
+    stuck.set(key(d.r, d.c), d.text)
+    const c = shown.value[d.c]
+    if (c && editable(c, d.r) && c.get(props.rows[d.r], d.r) !== orig) c.set?.(props.rows[d.r], orig, d.r)
+  }
   draft.value = null
 }
 // the form sends the eye to a cell (要注意的)
@@ -375,7 +418,7 @@ defineExpose({ focusAt, asText })
         <tr v-for="(row, i) in rows" :key="i" :class="{ cur: i === at.r, blank: blank(row) }" data-testid="grid-row" :data-row="i">
           <td class="rn">{{ i + 1 }}</td>
           <td v-for="(c, j) in shown" :key="c.key" :data-col="c.key"
-            :class="[c.mark?.(row, i) ?? '', { right: c.right, ro: !editable(c, i), bad: bad === key(i, j) }]">
+            :class="[c.mark?.(row, i) ?? '', { right: c.right, ro: !editable(c, i), bad: isBad(i, j) }]">
             <span v-if="!editable(c, i)" class="rot" :data-testid="c.test">{{ roText(c, row, i) }}</span>
             <input v-else-if="c.kind === 'check'" type="checkbox" :checked="!!c.get(row, i)" :data-r="i" :data-c="j" :data-testid="c.test"
               @change="c.set?.(row, ($event.target as HTMLInputElement).checked, i)" />
@@ -396,7 +439,7 @@ defineExpose({ focusAt, asText })
             </div>
             <input v-else :type="c.kind === 'date' ? 'date' : 'text'" :inputmode="c.kind === 'num' ? 'decimal' : undefined" autocomplete="off"
               :value="cellText(c, row, i, j)" :placeholder="c.ph?.(row, i)" :data-r="i" :data-c="j" :data-testid="c.test"
-              :title="bad === key(i, j) ? t('kc.gd.calc_bad') : undefined" @input="typed(c, i, j, $event)" />
+              :title="isBad(i, j) ? t('kc.gd.calc_bad') : undefined" @input="typed(c, i, j, $event)" />
           </td>
         </tr>
       </tbody>

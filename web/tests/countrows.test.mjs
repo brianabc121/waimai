@@ -4,7 +4,7 @@
 // place in hand; what was written with no network is sent with how long ago.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agoOf, countRows, keyOf, otherPlaces, parseKey, scanRow, walkRows } from '../src/countRows.ts'
+import { agoOf, countRows, keyOf, lostNet, otherPlaces, parseKey, scanRow, walkRows } from '../src/countRows.ts'
 
 const milk = {
   stock_item_id: 7, place: '吧台冰箱', place_id: 1, qty: null, typed: '', parts: [
@@ -55,4 +55,19 @@ test('how long ago it was written', () => {
   assert.equal(agoOf(1000, 61000), 60000)
   assert.equal(agoOf(5000, 1000), 0)
   assert.equal(agoOf(undefined, 1000), undefined)
+})
+
+// review 5b80f72 F05a-1: api() gives a failed fetch as an ApiError of status
+// 0, code NETWORK. That is no network: the row is kept on the phone. An
+// answer of the server (422, 409, 500) is not.
+test('a request that got no answer is no network', () => {
+  class ApiError extends Error {
+    constructor(status, code, message) { super(message); this.status = status; this.code = code }
+  }
+  assert.equal(lostNet(new ApiError(0, 'NETWORK', 'network error')), true)
+  assert.equal(lostNet(new TypeError('Failed to fetch')), true)
+  assert.equal(lostNet(undefined), true)
+  assert.equal(lostNet(new ApiError(422, 'VALIDATION', 'no')), false)
+  assert.equal(lostNet(new ApiError(409, 'COUNT_CLOSED', 'handed in')), false)
+  assert.equal(lostNet(new ApiError(500, 'INTERNAL', 'oops')), false)
 })

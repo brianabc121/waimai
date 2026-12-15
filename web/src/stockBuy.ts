@@ -200,6 +200,7 @@ extend({
   'kc.b.t.post': ['确认退回', 'Send back'],
   'kc.b.t.posted': ['{no} 已退回', '{no} sent back'],
   'kc.b.t.need': ['选供应商，至少一行，每行选库存品、填数量', 'Pick a supplier and add at least one line with a stock item and a quantity'],
+  'kc.b.t.back_zero': ['当场退钱的金额不能填 0：供应商没退钱就取消勾选“当场退钱”，全额退就把金额留空', 'The money given back cannot be 0: untick it if the supplier gave nothing back, or leave the amount blank for all of it'],
   // suppliers
   'kc.b.s.new': ['新建供应商', 'New supplier'],
   'kc.b.s.edit': ['改供应商', 'Edit supplier'],

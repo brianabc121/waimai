@@ -126,6 +126,10 @@ async function undo(w: Waste) {
 }
 async function startCount(s: CountSheet) {
   notice.value = ''; error.value = ''
+  // handed in and waiting to be checked: not opened again from the big
+  // button or a checklist item either, as its row and the list of sheets
+  // do not (review 5b80f72 F03-30)
+  if (s.open?.status === 'submitted') { notice.value = t('kc.wk.count_handed', { name: s.name }); return }
   if (s.open) { running.value = s.open.id; return }
   try { running.value = (await post<StockCount>(`${base}/stock/counts`, { sheet_id: s.id })).id } catch (e) { error.value = stockError(e) }
 }

@@ -8,7 +8,7 @@
 import { computed, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { get, post } from './api'
 import { t } from './i18n'
-import { parsePaste } from './gridPaste'
+import { PASTE_MAX, cutPaste, fillRows, parsePaste } from './gridPaste'
 import { stockError, toMilli, qtyNum, type StockItem } from './stock'
 import { clearDraft, loadDraft, saveDraft, type ItemBuying } from './stockGridMore'
 import type { InvoiceLine } from './stockTools'
@@ -48,6 +48,8 @@ export interface GridToolsOptions<L extends ToolLine, D> {
   draft?: {
     kind: string; ref: () => number | string; on: () => boolean
     snap: () => D; restore: (d: D) => void; fits?: (d: D) => boolean; worth?: () => boolean
+    // the form's Idempotency-Key: kept with the document, and put back with it
+    idem?: () => string; reidem?: (key: string) => void
   }
 }
 
@@ -69,22 +71,32 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
   function onPick() { if (!off()) picking.value = true }
   function pickedIn(list: Picked[]) {
     picking.value = false
-    for (const p of list) {
+    const left = fillRows(list, p => {
       // already in the grid in that unit: the quantity is added
       const same = o.lines().find(l => l.stock_item_id === p.stock_item_id && l.unit_id === (p.unit_id ?? 0) && !o.locked?.(l))
-      if (same) { same.qty = qtyNum(toMilli(same.qty) + toMilli(p.qty)); continue }
+      if (same) { same.qty = qtyNum(toMilli(same.qty) + toMilli(p.qty)); return true }
       const l = freeLine(o.row.value)
-      if (!l) break
+      if (!l) return false
       o.put(l, p.stock_item_id, p.unit_id ?? 0)
       l.qty = p.qty
-    }
+      return true
+    })
+    said(left, 0)
+  }
+  // rows that did not go in are said, not dropped without a word (review
+  // 5b80f72 F05b-6): the document is full (left), or more was pasted than
+  // is read at a time (cut)
+  function said(left: number, cut: number) {
+    const parts = [left > 0 ? t('kc.gm.over', { n: left, max: o.max }) : '', cut > 0 ? t('kc.gm.paste_cut', { n: cut, max: PASTE_MAX }) : '']
+      .filter(Boolean)
+    if (parts.length) o.error.value = parts.join(' ')
   }
 
   // ---- pasted from Excel or a chat ----
-  const pasting = ref<{ lines: InvoiceLine[]; labels: string[]; at: number } | null>(null)
+  const pasting = ref<{ lines: InvoiceLine[]; labels: string[]; at: number; cut: number } | null>(null)
   async function onPaste(text: string, at: number) {
     if (off()) return
-    const rows = parsePaste(text)
+    const { rows, cut } = cutPaste(parsePaste(text))
     if (!rows.length) { o.error.value = t('kc.gm.paste_none'); return }
     o.error.value = ''
     const sup = o.supplier?.() ?? 0
@@ -92,19 +104,22 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
       const r = await post<{ lines: InvoiceLine[] }>(`${o.base}/stock/paste`, {
         supplier_id: sup > 0 ? sup : null, rows: rows.map(x => ({ name: x.name, qty: x.qty, unit: x.unit, price: x.price, amount: x.amount })),
       })
-      pasting.value = { lines: r.lines, labels: rows.map(x => x.label ?? x.name), at }
+      pasting.value = { lines: r.lines, labels: rows.map(x => x.label ?? x.name), at, cut }
     } catch (e) { o.error.value = stockError(e) }
   }
   async function pasteIn(rows: PasteRow[]) {
     const at = pasting.value?.at ?? o.lines().length
+    const cut = pasting.value?.cut ?? 0
     pasting.value = null
-    for (const p of rows) {
+    const left = fillRows(rows, p => {
       const l = freeLine(at)
-      if (!l) break
+      if (!l) return false
       o.put(l, p.stock_item_id, p.unit_id ?? 0)
       l.qty = p.qty
       o.pasted?.(l, p)
-    }
+      return true
+    })
+    said(left, cut)
     // what was put by hand is remembered for the next time, sent or not
     const hand = rows.filter(r => r.hand && r.invoice)
     if (!hand.length) return
@@ -165,7 +180,7 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
   // ---- a document not sent, kept on this computer (Q30) ----
   const branch = o.base.replace(/\D+/g, '')
   const d = o.draft
-  const kept = shallowRef<{ at: number; data: D } | null>(null)
+  const kept = shallowRef<{ at: number; data: D; idem?: string } | null>(null)
   let asked = false
   let timer = 0
   onMounted(() => {
@@ -178,7 +193,7 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
   function takeDraft() {
     const x = kept.value
     kept.value = null; asked = true
-    if (x && d) d.restore(x.data)
+    if (x && d) { if (x.idem) d.reidem?.(x.idem); d.restore(x.data) }
   }
   function dropDraft() {
     kept.value = null; asked = true
@@ -196,7 +211,7 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
       timer = window.setTimeout(() => {
         if (!asked && d.worth && !d.worth()) return
         if (!o.lines().some(l => l.stock_item_id)) return
-        saveDraft<D>(d.kind, branch, d.ref(), d.snap())
+        saveDraft<D>(d.kind, branch, d.ref(), d.snap(), d.idem?.())
       }, 600)
     }, { deep: true })
   }

@@ -1,7 +1,7 @@
 // node --test tests/gridpaste.test.mjs: rows pasted into the grid
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parsePaste, manyCells } from '../src/gridPaste.ts'
+import { PASTE_MAX, cutPaste, fillRows, parsePaste, manyCells } from '../src/gridPaste.ts'
 
 const rows = (text) => parsePaste(text).map(r => [r.name, r.qty, r.unit, r.price, r.amount].join('|'))
 
@@ -25,4 +25,40 @@ test('one cell is not a paste for the grid; empty and nameless rows left out', (
   assert.equal(manyCells('115\t3'), true)
   assert.equal(manyCells('a\nb'), true)
   assert.deepEqual(rows('\n\n3\t4\n'), [])
+})
+
+// review 5b80f72 F05b-13: the unit written with the quantity stays when the
+// 单位 cell of the row is blank
+test('3箱 under a head row with the unit cell blank keeps 箱', () => {
+  assert.deepEqual(rows('名称\t数量\t单位\n牛奶\t3箱\t\n糖\t2\t袋\n茶\t5包\t盒\n'), ['牛奶|3|箱||', '糖|2|袋||', '茶|5|盒||'])
+  // the unit column before the quantity: the same
+  assert.deepEqual(rows('名称\t单位\t数量\n牛奶\t\t3箱\n茶\t盒\t5包\n'), ['牛奶|3|箱||', '茶|5|盒||'])
+})
+
+// review 5b80f72 F05b-6: nothing is cut without a word
+test('more rows than are read at a time: the first so many, and how many were left', () => {
+  const text = Array.from({ length: 130 }, (_, i) => `货${i + 1}\t1`).join('\n')
+  const all = parsePaste(text)
+  assert.equal(all.length, 130)
+  const { rows: first, cut } = cutPaste(all)
+  assert.equal(PASTE_MAX, 100)
+  assert.equal(first.length, 100)
+  assert.equal(cut, 30)
+  assert.equal(first[99].name, '货100')
+  assert.deepEqual(cutPaste(all.slice(0, 20)), { rows: all.slice(0, 20), cut: 0 })
+})
+
+test('a list put into a document that fills up: how many were left out', () => {
+  // a write-off holds 20 rows, 1 is free and 19 more can be added: of 30 pasted, 10 are left out
+  const doc = { rows: 1, max: 20, free: 1 }
+  const put = () => {
+    if (doc.free > 0) { doc.free--; return true }
+    if (doc.rows >= doc.max) return false
+    doc.rows++
+    return true
+  }
+  assert.equal(fillRows(Array.from({ length: 30 }, (_, i) => i), put), 10)
+  assert.equal(doc.rows, 20)
+  assert.equal(fillRows([1, 2, 3], () => true), 0)
+  assert.equal(fillRows([], () => false), 0)
 })

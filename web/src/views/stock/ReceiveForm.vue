@@ -89,7 +89,7 @@ const blank = (): Line => ({ stock_item_id: 0, unit_id: 0, qty: '', price: '', a
 // supplier_id −1: a staff purchase (request_id)
 const f = reactive({ supplier: '', supplier_id: 0, request_id: 0, note: '', fee: '', photos: [] as number[], lines: [] as Line[], close: false })
 const pay = reactive({ on: false, way: 'cash' as PayWay, amount: '', ref: '', photos: [] as number[] })
-const key = newKey()
+let key = newKey()
 const error = ref('')
 const busy = ref(false)
 const shooting = ref(false)
@@ -783,6 +783,7 @@ const tools = useGridTools<Line, Kept>({
   page: () => page.value, reload: () => emit('reload'), error,
   draft: {
     kind: 'receive', ref: () => ord.value?.id ?? 0, on: () => page.value && !props.fix && !props.work && step.value === 'edit',
+    idem: () => key, reidem: k => { key = k },
     snap: () => ({ supplier: f.supplier, supplier_id: f.supplier_id, request_id: f.request_id, note: f.note, fee: f.fee, lines: f.lines }),
     restore: d => {
       Object.assign(f, { supplier: d.supplier, supplier_id: d.supplier_id, request_id: d.request_id, note: d.note, fee: d.fee })
