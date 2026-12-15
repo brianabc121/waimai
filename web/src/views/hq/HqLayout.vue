@@ -19,6 +19,7 @@ import '../../hqWallet'
 import '../../hqStored'
 import '../../hqInterstore'
 import '../../hqSettings'
+import '../openapi/openApiStrings'
 import { useShell } from '../../shell'
 import { mark, markColor, type HQStore } from '../../hq'
 
@@ -129,6 +130,9 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <div class="hq-nav-h">{{ t('ls.nav.settings') }}</div>
           <router-link v-if="hqCan('hq.settings')" to="/hq/settings" data-testid="hq-nav-settings">{{ t('ls.nav.hq_settings') }}</router-link>
           <router-link v-if="hqCan('hq.wallet')" to="/hq/wallet" data-testid="hq-nav-wallet">{{ t('ls.nav.wallet') }}</router-link>
+          <!-- the keys are the merchant's, made on a store's page; the boss ticks the head office's work there (open API §5.2) -->
+          <a v-if="hq?.role === 'boss' && opsRole" href="#" data-testid="hq-nav-open-api" :title="t('ls.nav.ops_hint', { store: opsRole.branch_name })"
+            @click.prevent="enterStore(opsRole, '/merchant/open-api')">{{ t('oa.nav') }} <small class="hq-ext">›</small></a>
         </template>
         <!-- shared by the stores already (§5.3): they open in a store, on every store -->
         <template v-if="opsRole">

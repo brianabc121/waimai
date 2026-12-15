@@ -26,6 +26,34 @@ import (
 // keyBackOffice are the parts of the API a key may call.
 var keyBackOffice = []string{"/api/v1/merchant/", "/api/v1/kitchen/"}
 
+// keyHeadOffice is the head office's API: a key the chain's boss gave head
+// office work (api_keys.hq_perms) calls it too, only what is ticked (§5.2).
+const keyHeadOffice = "/api/v1/hq/"
+
+// keyHQNeverParts and keyHQNeverRoutes: at the head office a key never
+// gives roles, adds people or sets the stores' permissions, opens or closes
+// a store, reads a price list with the platform's model or accepts the
+// stored value terms for the merchant (§6.3).
+var keyHQNeverParts = []string{"/roles", "/people", "/perms", "/staff", "/image-imports", "/stored/terms"}
+
+var keyHQNeverRoutes = map[string]bool{
+	"POST /api/v1/hq/:mid/stores":                true,
+	"GET /api/v1/hq/:mid/stores/:bid/copy":       true,
+	"GET /api/v1/hq/:mid/stores/:bid/close":      true,
+	"POST /api/v1/hq/:mid/stores/:bid/close":     true,
+	"POST /api/v1/hq/:mid/stores/:bid/stock-out": true,
+}
+
+// keyHQMoneyRoutes are the head office's writes that move money: the
+// chain's wallet and the stores' accounts with each other settled (§6.6).
+var keyHQMoneyRoutes = map[string]bool{
+	"POST /api/v1/hq/:mid/wallet":             true,
+	"POST /api/v1/hq/:mid/interstore/settled": true,
+}
+
+// keyHQHeavy are the head office's reports over every store: heavy (§7).
+var keyHQHeavy = []string{"/api/v1/hq/:mid/overview", "/api/v1/hq/:mid/sales", "/api/v1/hq/:mid/finance", "/api/v1/hq/:mid/interstore"}
+
 // keyNeverParts: routes with these in them are never a key's (§6.3).
 var keyNeverParts = []string{
 	// the keys themselves and the owner's own
@@ -72,8 +100,12 @@ var keyNoContacts = []string{
 
 // keyNeedsContacts says whether a back-office route can show customers'
 // contacts: everything outside keyNoContacts. Only GET … /branches/:bid
-// itself (the store) is also free.
+// itself (the store) is also free. At the head office only the members
+// show customers.
 func keyNeedsContacts(route string) bool {
+	if strings.HasPrefix(route, keyHeadOffice) {
+		return route == keyHeadOffice+":mid/members"
+	}
 	const base = "/api/v1/merchant/branches/:bid"
 	if route == base {
 		return false
@@ -174,8 +206,26 @@ const (
 	keyMoney         = "money"
 )
 
-// keyRouteRule says whether a key may call the route, and if not why.
-func keyRouteRule(method, route string) string {
+// keyRouteRule says whether a key may call the route, and if not why; hq
+// says the key has head office work.
+func keyRouteRule(method, route string, hq bool) string {
+	mr := method + " " + route
+	if strings.HasPrefix(route, keyHeadOffice) {
+		switch {
+		case !hq:
+			return keyNotBackOffice
+		case keyHQNeverRoutes[mr]:
+			return keyNever
+		case keyHQMoneyRoutes[mr]:
+			return keyMoney
+		}
+		for _, p := range keyHQNeverParts {
+			if strings.Contains(route, p) {
+				return keyNever
+			}
+		}
+		return ""
+	}
 	in := false
 	for _, p := range keyBackOffice {
 		if strings.HasPrefix(route, p) {
@@ -185,7 +235,6 @@ func keyRouteRule(method, route string) string {
 	if !in {
 		return keyNotBackOffice
 	}
-	mr := method + " " + route
 	if keyNeverRoutes[mr] || keyNeverAI[mr] {
 		return keyNever
 	}
@@ -228,7 +277,7 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
 		class = classWrite
 	}
-	if strings.Contains(route, "/export") {
+	if strings.Contains(route, "/export") || wantsXLSX(c) || slices.Contains(keyHQHeavy, route) {
 		class = classHeavy
 	}
 	release, ok := s.openAdmit(c, oc, token, class, start)
@@ -239,9 +288,10 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 	if bid, err := strconv.ParseInt(c.Param("bid"), 10, 64); err == nil {
 		c.Set("open_branch", bid)
 	}
-	switch keyRouteRule(c.Request.Method, route) {
+	hq := oc.caller != nil && oc.caller.User != nil && len(oc.caller.User.HQ) > 0
+	switch keyRouteRule(c.Request.Method, route, hq) {
 	case keyNotBackOffice:
-		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key calls the stable API (/open/v1) and the store's back office (/api/v1/merchant, /api/v1/kitchen) only",
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key calls the stable API (/open/v1), the store's back office (/api/v1/merchant, /api/v1/kitchen) and, with head office work ticked by the chain's boss, the head office (/api/v1/hq) only",
 			map[string]any{"route": c.Request.Method + " " + route, "why": keyNotBackOffice}))
 		return
 	case keyNever:

@@ -16302,5 +16302,7 @@
  "oa.d.limit.none": "Không giới hạn",
  "oa.d.any": "Chỉ cần truy cập được cửa hàng",
  "oa.rec.refresh": "Làm mới",
- "oa.rec.lag": "Nhật ký được ghi mỗi 10 giây: vừa gọi xong thì đợi một chút rồi làm mới."
+ "oa.rec.lag": "Nhật ký được ghi mỗi 10 giây: vừa gọi xong thì đợi một chút rồi làm mới.",
+ "oa.f.hq": "Quyền trụ sở",
+ "oa.f.hq_hint": "Khi đánh dấu, khóa cũng gọi được API của trụ sở (/api/v1/hq/…), chỉ cho các phần đã chọn. Nhân sự, vai trò, quyền cửa hàng, mở hoặc đóng cửa hàng và ví không bao giờ cấp cho khóa. Chỉ ông chủ mới cấp được và chỉ ông chủ mới sửa được khóa này."
 }
