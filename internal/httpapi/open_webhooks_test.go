@@ -423,6 +423,20 @@ func TestOpenWebhooks(t *testing.T) {
 		t.Fatalf("after revoke %d", len(l))
 	}
 
+	// the event that began the failing is older than failing_since: turned
+	// off and on again, it is sent again too (from another address: the
+	// owner has used up the burst of changes)
+	owner.ip = newClient(t).ip
+	hook.status.Store(503)
+	pickupOrder(t, f, cust)
+	tick()
+	onlyOf(t, hook.take(), "order.created")
+	owner.want(200, "", "POST", base+fmt.Sprintf("/%d/disable", wid), map[string]any{"password": "password1"})
+	hook.status.Store(204)
+	owner.want(200, "", "POST", base+fmt.Sprintf("/%d/enable", wid), map[string]any{"backfill": true, "password": "password1"})
+	tick()
+	onlyOf(t, hook.take(), "order.created")
+
 	// turned off by hand and removed: nothing more is sent
 	owner.want(200, "", "POST", base+fmt.Sprintf("/%d/disable", wid), map[string]any{"password": "password1"})
 	pickupOrder(t, f, cust)

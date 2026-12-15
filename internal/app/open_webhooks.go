@@ -528,9 +528,11 @@ func (a *App) SetWebhookOn(ctx context.Context, by WebhookActor, id int64, on, b
 				from = w.FailingFrom
 			}
 			if from != nil {
+				// what failed since then: the event that began the failing
+				// is older than failing_since, its last try is not
 				if _, err := tx.Exec(ctx, `UPDATE webhook_deliveries d SET status='pending', next_at=now(), done_at=NULL, locked_until=NULL
-					FROM open_events e WHERE e.id = d.event_id AND d.endpoint_id=$1 AND d.status='failed' AND e.created_at >= $2
-						AND e.created_at > now() - make_interval(days => $3)`, id, *from, WebhookResendDays); err != nil {
+					FROM open_events e WHERE e.id = d.event_id AND d.endpoint_id=$1 AND d.status='failed'
+						AND (e.created_at >= $2 OR d.last_at >= $2) AND e.created_at > now() - make_interval(days => $3)`, id, *from, WebhookResendDays); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `INSERT INTO webhook_deliveries (endpoint_id, event_id)
