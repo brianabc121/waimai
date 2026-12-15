@@ -191,6 +191,7 @@ export function plazaError(e: unknown): string {
       case 'PERSON_NOT_FOUND': return t('pz.e_person')
       case 'ACCOUNT_HAS_BALANCE': return t('pz.e_close_balance')
       case 'ACCOUNT_HAS_ORDERS': return t('pz.e_close_orders')
+      case 'ACCOUNT_STOPPED': return t('pz.e_close_stopped')
       case 'PHOTO_SAME': return t('pz.e_photo_same')
     }
   }
@@ -359,6 +360,7 @@ extend({
   'pz.e_person': ['找不到这个人', 'Nobody here'],
   'pz.e_close_balance': ['账号里还有余额，用完或退出后才能注销', 'Spend or take out your balance first'],
   'pz.e_close_orders': ['还有正在进行的订单，完成后再注销', 'Wait for the orders under way to finish'],
+  'pz.e_close_stopped': ['你的账号还在平台的禁言或停用期内，到期后再注销', 'Your account is muted or stopped by the platform: close it once that ends'],
   'pz.e_photo_same': ['这张图片别人刚发过', 'Someone posted this picture just now'],
   // "晒一晒" on a finished order (§15)
   'pz.share_order': ['晒到附近广场，别人看了可以点“同款”', 'Show this order in the plaza nearby, where others can order the same'],

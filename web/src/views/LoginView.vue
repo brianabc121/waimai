@@ -52,6 +52,8 @@ function go() {
   if (roles.length + hq.length > 1) { router.replace({ path: '/login/pick', query: next ? { next } : {} }); return }
   // only the head office, finance say (docs/CHAIN_DESIGN.md §5.2)
   if (!roles.length && hq.length) { openHQ(hq[0].merchant_id); return }
+  // nothing to open: say so rather than stop on an error (F03-27)
+  if (!roles.length) { error.value = t('lg.no_place'); return }
   setBranch(roles[0].branch_id)
   router.replace(next && !toWork(next) ? next : landing(roles[0]))
 }
@@ -64,7 +66,7 @@ function go() {
       <button class="btn primary block big" data-testid="login-go-work" @click="router.replace('/work')">{{ t('lg.go_work') }}</button>
     </div>
     <div v-else-if="step" class="section loginbox">
-      <TwoStepForm :step="step" @done="go" @back="step = null; password = ''" />
+      <TwoStepForm :step="step" @done="go" @back="(why?: string) => { step = null; password = ''; error = why ?? '' }" />
     </div>
     <form v-else class="section stack" @submit.prevent="submit">
       <div class="row between"><h1>{{ t('sign_in') }}</h1>

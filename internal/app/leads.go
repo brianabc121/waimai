@@ -134,13 +134,14 @@ func (a *App) SubmitLead(ctx context.Context, in LeadInput) (int64, error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('website_leads'))`); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `UPDATE merchant_applications SET store_name=$2, contact_name=$3, country_code=$4, country=$5,
-			city=$6, store_type=$7, store_count=$8, wants=$9, im_kind=$10, im_handle=$11, email=$12, note=$13, lang=$14,
-			page=$15, referrer=$16
-			WHERE id = (SELECT id FROM merchant_applications WHERE source='website' AND phone=$1 AND status='pending'
-				AND created_at > now() - interval '1 day' ORDER BY id DESC LIMIT 1)
-			RETURNING id`, in.Phone, in.StoreName, in.ContactName, in.CountryCode, in.Country, in.City, in.StoreType,
-			in.StoreCount, wants, in.IMKind, in.IMHandle, in.Email, in.Note, in.Lang, in.Page, in.Referrer).Scan(&id)
+		// The same form sent twice keeps one row. A different form with the
+		// same phone is a new row (B28a-7): the phone alone proves nothing,
+		// so one sender may not change what another wrote.
+		err := tx.QueryRow(ctx, `SELECT id FROM merchant_applications WHERE source='website' AND phone=$1 AND status='pending'
+			AND created_at > now() - interval '1 day' AND store_name=$2 AND contact_name=$3 AND country_code=$4 AND country=$5
+			AND city=$6 AND store_type=$7 AND store_count=$8 AND wants=$9 AND im_kind=$10 AND im_handle=$11 AND email=$12
+			AND note=$13 ORDER BY id DESC LIMIT 1`, in.Phone, in.StoreName, in.ContactName, in.CountryCode, in.Country, in.City,
+			in.StoreType, in.StoreCount, wants, in.IMKind, in.IMHandle, in.Email, in.Note).Scan(&id)
 		if !isNoRows(err) {
 			return err
 		}

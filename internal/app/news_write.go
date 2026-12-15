@@ -1065,7 +1065,10 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 
 // saveNewsTx is SaveNews in the caller's transaction.
 func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, in NewsIn) (int64, error) {
-	if in.Push && !d.lead() {
+	// only one who may push sets it: a news a reviewer marked keeps it when
+	// its writer saves it again (the page sends what it read; review
+	// 5b80f72 B26-1), below
+	if in.Push && !d.lead() && id == 0 {
 		return 0, errNewsLead
 	}
 	err := func() error {
@@ -1103,6 +1106,8 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 				return errNewsRemoved
 			case !d.mayEdit(was):
 				return errNewsMine
+			case in.Push && !was.Push && !d.lead():
+				return errNewsLead
 			case was.Push && !in.Push && !d.lead():
 				in.Push = true // only one who may push takes it off
 			}

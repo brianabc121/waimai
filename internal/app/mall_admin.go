@@ -280,8 +280,10 @@ func (in *MallBannerInput) check(ctx context.Context, q Querier) error {
 	}
 	if in.LinkURL != "" {
 		u, err := url.Parse(in.LinkURL)
-		// a page on this site, or an https address
-		if err != nil || len(in.LinkURL) > 300 || !(strings.HasPrefix(in.LinkURL, "/") && !strings.HasPrefix(in.LinkURL, "//") || u.Scheme == "https" && u.Host != "") {
+		// a page on this site, or an https address; browsers read "/\host"
+		// as "//host", so a backslash or a control character never passes (B28b-11)
+		local := strings.HasPrefix(in.LinkURL, "/") && !strings.HasPrefix(in.LinkURL, "//") && u != nil && u.Host == ""
+		if err != nil || len(in.LinkURL) > 300 || strings.ContainsAny(in.LinkURL, "\\\t\r\n") || !(local || u.Scheme == "https" && u.Host != "") {
 			return ErrValidation("the link must start with / or https://")
 		}
 	}

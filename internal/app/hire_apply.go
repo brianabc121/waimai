@@ -421,7 +421,17 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		case was != "withdrawn":
 			return errApplied
 		default:
-			// applying again after taking it back: a new copy
+			// applying again after taking it back: a new copy, unless the
+			// poster blocked the conversation (it would open it again and
+			// carry the note in: review 5b80f72 B25-2)
+			var blocked bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deal_threads t JOIN hire_applications h ON h.id = t.application_id
+					WHERE h.post_id=$1 AND h.customer_id=$2 AND t.other_blocked_at IS NOT NULL)`, jobID, customerID).Scan(&blocked); err != nil {
+				return err
+			}
+			if blocked {
+				return errDealBlocked
+			}
 			if err := tx.QueryRow(ctx, `UPDATE hire_applications SET card=$3, phone=$4, permit_ok=$5, note=$6, status='new', reject_reason='', interview=NULL,
 					created_at=now(), seen_at=NULL, updated_at=now(), nagged_at=NULL WHERE post_id=$1 AND customer_id=$2 RETURNING id`,
 				jobID, customerID, cardCopy(card), phone, in.PermitOK && permit == "have", in.Note).Scan(&out.ID); err != nil {

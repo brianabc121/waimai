@@ -423,7 +423,7 @@ func listedAgain(ctx context.Context, q Querier, customerID, except int64, key s
 	var same bool
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM market_listings WHERE customer_id=$1 AND id <> $2 AND created_at > now() - interval '1 day'
 			AND $3 <> '' AND same_key = $3)
-		OR EXISTS (SELECT 1 FROM post_photos m JOIN post_photos o ON o.customer_id = $1 AND o.token <> ALL($4) AND o.hash IS NOT NULL
+		OR EXISTS (SELECT 1 FROM post_photos m JOIN post_photos o ON o.customer_id = $1 AND o.hash IS NOT NULL
 				AND bit_count((o.hash # m.hash)::bit(64)) <= $5
 			JOIN market_listings l ON l.customer_id = $1 AND l.id <> $2 AND l.created_at > now() - interval '1 day'
 				AND l.photos @> jsonb_build_array(jsonb_build_object('url', $6 || o.token))
@@ -868,11 +868,16 @@ func (a *App) RenewListing(ctx context.Context, customerID, id int64) error {
 	if err != nil {
 		return err
 	}
+	cr, err := a.communityRules(ctx)
+	if err != nil {
+		return err
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, phase string
 		var expires time.Time
-		err := tx.QueryRow(ctx, `SELECT status, phase, expires_at FROM market_listings WHERE id=$1 AND customer_id=$2 FOR UPDATE`, id, customerID).
-			Scan(&status, &phase, &expires)
+		var lat, lng float64
+		err := tx.QueryRow(ctx, `SELECT status, phase, expires_at, lat, lng FROM market_listings WHERE id=$1 AND customer_id=$2 FOR UPDATE`, id, customerID).
+			Scan(&status, &phase, &expires, &lat, &lng)
 		if isNoRows(err) || status == "removed" || status == "deleted" {
 			return errListingNotFound
 		}
@@ -884,6 +889,23 @@ func (a *App) RenewListing(ctx context.Context, customerID, id int64) error {
 		}
 		if phase != "expired" && time.Until(expires) > 3*24*time.Hour {
 			return Err(http.StatusConflict, "TOO_EARLY", "a listing is renewed in its last three days")
+		}
+		// one that ran out comes back on sale: as for a new one, a seller
+		// the platform stopped, muted or kept out does not, nor past the
+		// number on sale at once (review 5b80f72 B25-3)
+		if phase == "expired" {
+			w, _, _, err := a.mayList(ctx, tx, rules, cr, customerID, LatLng{lat, lng}, false)
+			if err != nil {
+				return err
+			}
+			var live int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM market_listings WHERE customer_id=$1 AND status IN ('pending', 'published', 'folded')
+					AND phase IN ('selling', 'reserved')`, customerID).Scan(&live); err != nil {
+				return err
+			}
+			if lvl := w.level(cr); live >= rules.ListingsLive.of(lvl) {
+				return errDailyLimit("listings_live", rules.ListingsLive.of(lvl))
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE market_listings SET phase = CASE WHEN phase='expired' THEN 'selling' ELSE phase END,
 				expires_at = now() + make_interval(days => $2), reminded_at = NULL, updated_at = now() WHERE id=$1`, id, rules.ListingDays); err != nil {

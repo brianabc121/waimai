@@ -239,6 +239,9 @@ export async function logout(): Promise<boolean> {
   }
   localStorage.removeItem(VIEW_KEY)
   localStorage.removeItem(USER_KEY)
+  // the workbench's lists of tasks and points name customers: gone on every
+  // sign-out, not only the workbench's own (review 5b80f72 F03-35)
+  try { for (const k of Object.keys(localStorage)) if (/^work-(points|tasks)/.test(k)) localStorage.removeItem(k) } catch { /* private mode */ }
   session.user = null
   return true
 }

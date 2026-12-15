@@ -6,6 +6,7 @@ extend({
   'lg.work': ['员工工作台', 'Staff workbench'],
   'lg.hint': ['店主、经理、接单员用商家后台；后厨、打包、骑手用员工工作台', 'Owners, managers and order takers use the back office; kitchen, packing and riders use the workbench.'],
   'lg.staff_only': ['你的账号是普通员工，只能使用员工工作台', 'Your account is a staff account and can only use the staff workbench.'],
+  'lg.no_place': ['这个账号现在没有可以进的门店或总部，请联系店主', 'This account has no store or head office to open: ask the owner.'],
   'lg.go_work': ['进入员工工作台', 'Open the staff workbench'],
   'lg.pick': ['选择身份', 'Choose where to work'],
   'lg.pick_hint': ['选一家门店和角色进入，之后可以在侧栏的“切换身份”里换', 'Pick a store and role. You can change it later with “Switch identity” in the menu.'],

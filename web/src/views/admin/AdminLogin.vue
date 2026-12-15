@@ -38,7 +38,7 @@ function go() {
 
 <template>
   <div class="admlogin">
-    <div v-if="step" class="tsform"><TwoStepForm :step="step" @done="go" @back="step = null; password = ''" /></div>
+    <div v-if="step" class="tsform"><TwoStepForm :step="step" @done="go" @back="(why?: string) => { step = null; password = ''; error = why ?? '' }" /></div>
     <form v-else class="stack" data-testid="admin-login" @submit.prevent="submit">
       <div class="row between"><div><h1>{{ t('lg.admin_title') }}</h1><p class="small">{{ t('lg.admin_hint') }}</p></div>
         <LangButton class="lang" /></div>

@@ -254,8 +254,10 @@ func hasAny(list []string, want ...string) bool {
 func blockedRisk(ctx context.Context, tx pgx.Tx, who int64) error {
 	var n int
 	var msg int64
-	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM deal_threads WHERE kind='listing'
-			AND ((customer_id=$1 AND other_blocked_at IS NOT NULL) OR (seller_id=$1 AND customer_blocked_at IS NOT NULL))),
+	// people, not conversations: one buyer blocking two of a seller's
+	// listings is one (review 5b80f72 B25-4)
+	if err := tx.QueryRow(ctx, `SELECT (SELECT count(DISTINCT CASE WHEN customer_id=$1 THEN seller_id ELSE customer_id END) FROM deal_threads
+			WHERE kind='listing' AND ((customer_id=$1 AND other_blocked_at IS NOT NULL) OR (seller_id=$1 AND customer_blocked_at IS NOT NULL))),
 		coalesce((SELECT max(m.id) FROM deal_messages m JOIN deal_threads d ON d.id = m.thread_id WHERE d.kind='listing'
 			AND ((d.customer_id=$1 AND m.sender='customer') OR (d.seller_id=$1 AND m.sender='other'))), 0)`, who).Scan(&n, &msg); err != nil {
 		return err

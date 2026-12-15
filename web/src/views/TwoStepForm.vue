@@ -12,7 +12,8 @@ import BackupCodes from './BackupCodes.vue'
 import './twoStepStrings'
 
 const props = defineProps<{ step: SignInStep }>()
-const emit = defineEmits<{ (e: 'done'): void; (e: 'back'): void }>()
+// back with a reason: the page before says it, as this form is gone (F03-24)
+const emit = defineEmits<{ (e: 'done'): void; (e: 'back', why?: string): void }>()
 
 const code = ref(props.step.dev_code ?? '')
 const backup = ref(false)
@@ -40,13 +41,14 @@ function errText(e: unknown): string {
 async function submit() {
   busy.value = true; error.value = ''
   try {
-    const got = await loginCode(props.step.ticket, code.value)
+    // what is checked is what is sent: spaces never count (F03-24)
+    const got = await loginCode(props.step.ticket, code.value.replace(/\s/g, ''))
     if (got) codes.value = got
     else emit('done')
   } catch (e) {
-    error.value = errText(e)
     code.value = ''
-    if (e instanceof ApiError && e.code === 'TWO_STEP_EXPIRED') emit('back')
+    if (e instanceof ApiError && e.code === 'TWO_STEP_EXPIRED') { emit('back', errText(e)); return }
+    error.value = errText(e)
   } finally { busy.value = false }
 }
 </script>

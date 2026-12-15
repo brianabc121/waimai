@@ -152,8 +152,9 @@ func locationSendable(ctx context.Context, q Querier, s cardScope, id int64) (bo
 		return false, nil
 	}
 	var ok bool
+	// kept for this store: it was checked to be near it, and only it may open it
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_locations WHERE id=$1 AND customer_id=$2 AND cleared_at IS NULL
-		AND created_at > now() - make_interval(secs => $3))`, id, s.CustomerID, locationFresh.Seconds()).Scan(&ok)
+		AND created_at > now() - make_interval(secs => $3) AND branch_id=$4)`, id, s.CustomerID, locationFresh.Seconds(), s.BranchID).Scan(&ok)
 	return ok, err
 }
 
@@ -165,8 +166,9 @@ func (a *App) viewLocations(ctx context.Context, v CardViewer, cs []*CardView, _
 		var sealed []byte
 		var at time.Time
 		var cleared *time.Time
-		err := a.DB.QueryRow(ctx, `SELECT customer_id, sealed, created_at, cleared_at FROM chat_locations WHERE id=$1`, c.ID).
-			Scan(&owner, &sealed, &at, &cleared)
+		var branch *int64
+		err := a.DB.QueryRow(ctx, `SELECT customer_id, sealed, created_at, cleared_at, branch_id FROM chat_locations WHERE id=$1`, c.ID).
+			Scan(&owner, &sealed, &at, &cleared, &branch)
 		if isNoRows(err) {
 			continue
 		}
@@ -179,6 +181,11 @@ func (a *App) viewLocations(ctx context.Context, v CardViewer, cs []*CardView, _
 				continue
 			}
 		case "store":
+			// only the store it was sent to (B27-8): talking with the
+			// customer is not enough to open what they sent another store
+			if branch == nil || *branch != v.BranchID {
+				continue
+			}
 			var ok bool
 			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_threads WHERE branch_id=$1 AND customer_id=$2)`,
 				v.BranchID, owner).Scan(&ok); err != nil {

@@ -15,6 +15,7 @@ extend({
   'ad.nw.e.two_step_reset': ['重置两步验证', 'Reset two-step'],
   'ad.nw.e.two_step_ask': ['重置后，{name} 下次登录要重新设置验证器（手机丢了才这么做）。确定？', '{name} will set up the authenticator again at the next sign-in (only when the phone was lost). Go ahead?'],
   'ad.nw.e.two_step_done': ['已重置，{name} 下次登录重新设置', 'Reset: {name} sets it up again at the next sign-in'],
+  'ad.nw.e.reset_ask': ['给 {name} 换一个新密码？旧密码马上不能用，新密码要你转告。', 'Give {name} a new password? The old one stops working at once, and you pass the new one on.'],
 })
 
 const list = ref<NewsEditor[]>([])
@@ -58,8 +59,13 @@ async function resetTwoStep(e: NewsEditor) {
   if (!window.confirm(t('ad.nw.e.two_step_ask', { name: e.name }))) return
   try { await post(`/admin/users/${e.user_id}/two-step/reset`, {}); password.value = t('ad.nw.e.two_step_done', { name: e.name }); await load() } catch (err) { error.value = deskError(err) }
 }
+// asked first, like the two-step reset, and once at a time (review 5b80f72 F07b-12)
+const resetting = ref(0)
 async function reset(e: NewsEditor) {
+  if (resetting.value || !window.confirm(t('ad.nw.e.reset_ask', { name: e.name }))) return
+  resetting.value = e.user_id
   try { const r = await resetEditorPassword(e.user_id); password.value = t('ad.nw.e.password', { name: e.username, password: r.password }) } catch (err) { error.value = deskError(err) }
+  resetting.value = 0
 }
 </script>
 
@@ -99,7 +105,7 @@ async function reset(e: NewsEditor) {
             <td class="small">{{ fmtDateTime(e.last_login_at ?? null) }}<div v-if="!e.two_step" class="muted">{{ t('ad.nw.e.two_step_off') }}</div></td>
             <td><a :href="`/news/author/${e.slug}`" target="_blank" rel="noopener" class="small">/news/author/{{ e.slug }}</a></td>
             <td class="ops"><button type="button" class="btn sm" @click="open(e)">{{ t('ad.nw.edit_row') }}</button>
-              <button v-if="!e.admin" type="button" class="btn sm" @click="reset(e)">{{ t('ad.nw.e.reset') }}</button>
+              <button v-if="!e.admin" type="button" class="btn sm" :disabled="resetting !== 0" data-testid="editor-reset" @click="reset(e)">{{ t('ad.nw.e.reset') }}</button>
               <button v-if="e.two_step && e.user_id !== session.user?.id" type="button" class="btn sm" data-testid="editor-two-step-reset" @click="resetTwoStep(e)">{{ t('ad.nw.e.two_step_reset') }}</button></td>
           </tr>
           <tr v-if="!list.length"><td colspan="7" class="muted">—</td></tr>

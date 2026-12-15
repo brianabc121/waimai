@@ -151,18 +151,21 @@ func photoHash(b []byte) (int64, bool) {
 	return int64(h), true
 }
 
-// samePhotos counts the pictures of other posts of the last day that are
+// samePhotos counts the other posts of the last day with a picture that is
 // the same as one of these (§12.3).
-func samePhotos(ctx context.Context, q Querier, tokens []string) (int, error) {
+func samePhotos(ctx context.Context, q Querier, tokens []string, except int64) (int, error) {
 	if len(tokens) == 0 {
 		return 0, nil
 	}
+	// the other posts of the last day with the same picture, uploaded again
+	// or the very same one used again (review 5b80f72 B24-9); the post being
+	// edited is not one of them
 	var n int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM post_photos o JOIN post_photos m ON m.token = ANY($1) AND m.hash IS NOT NULL
-		WHERE o.token <> ALL($1) AND o.hash IS NOT NULL AND o.created_at > now() - interval '1 day'
-		  AND bit_count((o.hash # m.hash)::bit(64)) <= $2
-		  AND EXISTS (SELECT 1 FROM posts p WHERE p.created_at > now() - interval '1 day'
-			AND p.media @> jsonb_build_array(jsonb_build_object('url', $3 || o.token)))`, tokens, photoSameBits, imagePath).Scan(&n)
+	err := q.QueryRow(ctx, `SELECT count(DISTINCT p.id) FROM posts p CROSS JOIN LATERAL jsonb_array_elements(p.media) e
+		JOIN post_photos o ON o.token = substr(e->>'url', length($3) + 1) AND o.hash IS NOT NULL
+		JOIN post_photos m ON m.token = ANY($1) AND m.hash IS NOT NULL AND bit_count((o.hash # m.hash)::bit(64)) <= $2
+		WHERE p.created_at > now() - interval '1 day' AND p.id <> $4 AND jsonb_typeof(p.media) = 'array'
+			AND left(e->>'url', length($3)) = $3`, tokens, photoSameBits, imagePath, except).Scan(&n)
 	return n, err
 }
 
@@ -473,7 +476,7 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		if err != nil {
 			return err
 		}
-		pics, err := samePhotos(ctx, tx, tokens)
+		pics, err := samePhotos(ctx, tx, tokens, 0)
 		if err != nil {
 			return err
 		}
@@ -618,7 +621,7 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		if err != nil {
 			return err
 		}
-		pics, err := samePhotos(ctx, tx, tokens)
+		pics, err := samePhotos(ctx, tx, tokens, postID)
 		if err != nil {
 			return err
 		}

@@ -246,17 +246,22 @@ func (a *App) SaveAddress(ctx context.Context, customerID, id int64, in AddressI
 	return out, err
 }
 
-// DeleteAddress removes an address from the book. Orders sent to it keep their copy.
+// DeleteAddress removes an address from the book. Orders sent to it keep
+// their copy; the photo of the door goes with it, as when the account is
+// closed (review 5b80f72 B27-5: the stores of its old orders still opened it).
 func (a *App) DeleteAddress(ctx context.Context, customerID, id int64) error {
-	tag, err := a.DB.Exec(ctx, `UPDATE customer_addresses SET deleted_at=now(), is_default=false
-		WHERE id=$1 AND customer_id=$2 AND deleted_at IS NULL`, id, customerID)
-	if err != nil {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE customer_addresses SET deleted_at=now(), is_default=false
+			WHERE id=$1 AND customer_id=$2 AND deleted_at IS NULL`, id, customerID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errAddressNotFound
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM customer_address_photos WHERE address_id=$1`, id)
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return errAddressNotFound
-	}
-	return nil
+	})
 }
 
 // ---- photo of the door ----
@@ -360,15 +365,15 @@ func (a *App) AddressPhoto(ctx context.Context, customerID, id int64) (File, err
 // OrderAddressPhoto returns the door photo of the address an order goes to, for the store.
 func (a *App) OrderAddressPhoto(ctx context.Context, orderID int64) (File, error) {
 	return a.doorPhotoBy(ctx, `SELECT p.address_id, p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
-		WHERE o.id=$1`, orderID)
+		JOIN customer_addresses ad ON ad.id = p.address_id WHERE o.id=$1 AND ad.deleted_at IS NULL`, orderID)
 }
 
 // RiderAddressPhoto returns it to the rider carrying the order, and only until
 // the delivery is over.
 func (a *App) RiderAddressPhoto(ctx context.Context, taskID, riderID int64) (File, error) {
 	return a.doorPhotoBy(ctx, `SELECT p.address_id, p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
-		JOIN delivery_tasks t ON t.order_id = o.id
-		WHERE t.id=$1 AND t.rider_id=$2 AND t.status NOT IN ('delivered', 'failed')`, taskID, riderID)
+		JOIN delivery_tasks t ON t.order_id = o.id JOIN customer_addresses ad ON ad.id = p.address_id
+		WHERE t.id=$1 AND t.rider_id=$2 AND t.status NOT IN ('delivered', 'failed') AND ad.deleted_at IS NULL`, taskID, riderID)
 }
 
 // addressOf loads an address for the customer who owns phone.

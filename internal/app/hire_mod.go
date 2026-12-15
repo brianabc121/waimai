@@ -669,9 +669,11 @@ func (a *App) HireSweep(ctx context.Context) (int, error) {
 		}
 		n++
 	}
-	// half a year after a job closed, the store keeps only that someone applied (§10)
+	// half a year after a job closed, the store keeps only that someone
+	// applied (§10); one the platform took down or that was deleted closed
+	// then (review 5b80f72 B25-10: it had no closed_at, and kept the cards)
 	tag, err := a.DB.Exec(ctx, `UPDATE hire_applications x SET card='{}', phone='', note='' FROM hire_posts p
-		WHERE p.id = x.post_id AND p.closed_at < now() - interval '180 days' AND x.card <> '{}'`)
+		WHERE p.id = x.post_id AND coalesce(p.closed_at, p.gone_at) < now() - interval '180 days' AND x.card <> '{}'`)
 	if err != nil {
 		return n, err
 	}

@@ -359,6 +359,9 @@ func (a *App) checkNewName(ctx context.Context, customerID int64, name string) (
 var (
 	errCloseBalance = Err(http.StatusConflict, "ACCOUNT_HAS_BALANCE", "spend or take out the balance first")
 	errCloseOrders  = Err(http.StatusConflict, "ACCOUNT_HAS_ORDERS", "wait for the orders under way to finish")
+	// a mute, or a stop in the market or the jobs, runs out first: the
+	// number signed up again would start with none (review 5b80f72 B24-4)
+	errCloseStopped = Err(http.StatusConflict, "ACCOUNT_STOPPED", "wait for the platform's stop on the account to end")
 )
 
 // CloseAccount closes a customer's account (§9.4): what they wrote and liked
@@ -394,6 +397,15 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 		if orders {
 			return errCloseOrders
 		}
+		var stopped bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1
+				AND (muted_until > now() OR market_off_until > now()))
+			OR EXISTS (SELECT 1 FROM customers WHERE id=$1 AND hire_off_until > now())`, customerID).Scan(&stopped); err != nil {
+			return err
+		}
+		if stopped {
+			return errCloseStopped
+		}
 		for _, q := range []string{
 			// what they liked
 			`UPDATE posts p SET likes = greatest(p.likes - 1, 0) FROM post_likes l WHERE l.post_id = p.id AND l.customer_id = $1`,
@@ -403,6 +415,13 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`UPDATE post_comments SET status='deleted', gone_at=now() WHERE customer_id=$1 AND status NOT IN ('deleted', 'removed')`,
 			`UPDATE posts p SET comments = (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'published')
 				WHERE p.id IN (SELECT DISTINCT post_id FROM post_comments WHERE customer_id=$1)`,
+			// the news' comments too (review 5b80f72 B24-5)
+			`UPDATE news_comments SET status='deleted', gone_at=now() WHERE customer_id=$1 AND status NOT IN ('deleted', 'removed')`,
+			`UPDATE news_articles n SET comments = (SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'published')
+				WHERE n.id IN (SELECT DISTINCT article_id FROM news_comments WHERE customer_id=$1)`,
+			// and what they said in the stores' groups, which they leave (below)
+			`UPDATE chat_group_messages SET status='deleted', deleted_by='self', gone_at=now() WHERE customer_id=$1
+				AND status NOT IN ('deleted', 'removed')`,
 			`UPDATE moderation_cases SET status='closed', closed_at=now(), note='账号已注销' WHERE customer_id=$1 AND status='open'`,
 			`DELETE FROM customer_blocks WHERE customer_id=$1 OR blocked_id=$1`,
 			`DELETE FROM customer_hidden_brands WHERE customer_id=$1`,
@@ -430,6 +449,19 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 				return err
 			}
 		}
+		rows, err := tx.Query(ctx, `SELECT group_id FROM chat_group_members WHERE customer_id=$1 AND left_at IS NULL`, customerID)
+		if err != nil {
+			return err
+		}
+		groups, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		for _, g := range groups {
+			if err := leaveGroup(ctx, tx, g, customerID, "self", 0); err != nil {
+				return err
+			}
+		}
 		// the addresses: orders point at them, so they are marked gone, and the photos of the doors deleted
 		if _, err := tx.Exec(ctx, `DELETE FROM customer_address_photos WHERE address_id IN (SELECT id FROM customer_addresses WHERE customer_id=$1)`,
 			customerID); err != nil {
@@ -442,7 +474,7 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 		if _, err := tx.Exec(ctx, `DELETE FROM customer_sessions WHERE phone=$1`, phone); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE customers SET phone = 'closed:' || id, nickname = '', avatar_at = NULL, closed_at = now() WHERE id=$1`, customerID)
+		_, err = tx.Exec(ctx, `UPDATE customers SET phone = 'closed:' || id, nickname = '', avatar_at = NULL, closed_at = now() WHERE id=$1`, customerID)
 		return err
 	})
 }
