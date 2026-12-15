@@ -99,6 +99,7 @@ export function examErr(e: unknown): string | null {
   switch (e.code) {
     case 'EXAM_LIVE': return t('exm.e.live')
     case 'EXAM_NUDGED': return t('exm.e.nudged')
+    case 'EXAM_ALL_DONE': return t('exm.e.all_done')
     case 'EXAM_NO_QUESTIONS': return t('exm.e.empty')
     case 'EXAM_NOBODY': return t('exm.e.nobody')
     case 'EXAM_PASSED': return t('exm.e.passed')

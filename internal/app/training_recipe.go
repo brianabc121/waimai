@@ -49,55 +49,97 @@ func (a *App) ItemRecipeTable(ctx context.Context, branchID, itemID int64) (*Rec
 		return nil, errNoRecipe
 	}
 	out := &RecipeTable{ItemID: itemID, Cols: []string{}, Rows: []RecipeTableRow{}}
-	// the sizes the recipe has rows for, in the template's order
-	used := map[int64]bool{}
+	// a column for every size once any size has rows of its own: the sizes
+	// without take the row for every size (B17b-6), as stock does
+	anySpec := false
 	for _, l := range tab.Lines {
-		if l.SpecID != nil {
-			used[*l.SpecID] = true
-		}
+		anySpec = anySpec || l.SpecID != nil
 	}
 	var specs []int64
-	for _, c := range tab.Choices {
-		if c.Spec && used[c.ID] && len(specs) < trainingTableCols {
-			specs = append(specs, c.ID)
-			out.Cols = append(out.Cols, firstRunes(c.Name, trainingColMax))
+	if anySpec {
+		for _, c := range tab.Choices {
+			if c.Spec && len(specs) < trainingTableCols {
+				specs = append(specs, c.ID)
+				out.Cols = append(out.Cols, firstRunes(c.Name, trainingColMax))
+			}
 		}
 	}
 	n := max(1, len(specs))
 	type acc struct {
-		row  RecipeTableRow
-		base *int64
-		by   map[int64]int64
+		name, unit string
+		base       []RecipeRow // the rows for every size
+		by         map[int64][]RecipeRow
 	}
 	var order []int64
 	rows := map[int64]*acc{}
 	for _, l := range tab.Lines {
 		r, ok := rows[l.StockItemID]
 		if !ok {
-			r = &acc{row: RecipeTableRow{Name: l.Name, Unit: l.Unit, Only: l.Only}, by: map[int64]int64{}}
+			r = &acc{name: l.Name, unit: l.Unit, by: map[int64][]RecipeRow{}}
 			rows[l.StockItemID] = r
 			order = append(order, l.StockItemID)
 		}
 		if l.SpecID == nil {
-			q := l.Qty
-			r.base = &q
+			r.base = append(r.base, l)
 		} else {
-			r.by[*l.SpecID] = l.Qty
+			r.by[*l.SpecID] = append(r.by[*l.SpecID], l)
 		}
 	}
-	for _, id := range order {
-		r := rows[id]
-		r.row.Qty = make([]*int64, n)
+	// what a size takes of it, for dine-in or takeout: the size's row beats
+	// the row for every size (stock.Need), each only where its channel is
+	pick := func(ls []RecipeRow, takeout bool) *int64 {
+		for _, l := range ls {
+			if l.Only == "" || (l.Only == "takeout") == takeout {
+				q := l.Qty
+				return &q
+			}
+		}
+		return nil
+	}
+	cells := func(r *acc, takeout bool) []*int64 {
+		qty := make([]*int64, n)
 		for j := range n {
 			if j < len(specs) {
-				if q, ok := r.by[specs[j]]; ok {
-					r.row.Qty[j] = &q
+				if q := pick(r.by[specs[j]], takeout); q != nil {
+					qty[j] = q
 					continue
 				}
 			}
-			r.row.Qty[j] = r.base
+			qty[j] = pick(r.base, takeout)
 		}
-		out.Rows = append(out.Rows, r.row)
+		return qty
+	}
+	same := func(a, b []*int64) bool {
+		for j := range a {
+			if (a[j] == nil) != (b[j] == nil) || (a[j] != nil && *a[j] != *b[j]) {
+				return false
+			}
+		}
+		return true
+	}
+	some := func(q []*int64) bool {
+		for _, x := range q {
+			if x != nil {
+				return true
+			}
+		}
+		return false
+	}
+	for _, id := range order {
+		r := rows[id]
+		dine, out2 := cells(r, false), cells(r, true)
+		// one row when dine-in and takeout take the same; else a row for
+		// each, so a takeout-only row is not shown as always (B17b-6)
+		if same(dine, out2) {
+			out.Rows = append(out.Rows, RecipeTableRow{Name: r.name, Unit: r.unit, Qty: dine})
+			continue
+		}
+		if some(dine) {
+			out.Rows = append(out.Rows, RecipeTableRow{Name: r.name, Unit: r.unit, Only: "dine_in", Qty: dine})
+		}
+		if some(out2) {
+			out.Rows = append(out.Rows, RecipeTableRow{Name: r.name, Unit: r.unit, Only: "takeout", Qty: out2})
+		}
 	}
 	for _, c := range tab.Choices {
 		if c.Spec {

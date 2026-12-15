@@ -84,13 +84,18 @@ async function openRules() {
   error.value = ''
   try { rules.value = await get<MyStoreRules>(`/work/store-rules?branch=${bid}&lang=${locale.value}`); view.value = 'rules' } catch (e) { error.value = jgError(e) }
 }
+// read in the words shown: a rule saved again meanwhile is shown anew, not
+// marked read (review 5b80f72 B16-33)
 async function read(ids: number[] | null) {
   busy.value = true; error.value = ''
+  const seen = (rules.value?.rules ?? []).filter(r => ids ? ids.includes(r.id) : !r.read_at).map(r => ({ id: r.id, version: r.version }))
   try {
-    await post(`/work/store-rules/read?branch=${bid}`, { ids: ids ?? [] })
+    await post(`/work/store-rules/read?branch=${bid}`, { seen })
+  } catch (e) { error.value = jgError(e) }
+  try {
     rules.value = await get<MyStoreRules>(`/work/store-rules?branch=${bid}&lang=${locale.value}`)
     await load()
-  } catch (e) { error.value = jgError(e) }
+  } catch (e) { error.value ||= jgError(e) }
   busy.value = false
 }
 const toAck = computed(() => (mine.value?.items ?? []).filter(x => x.can_ack))

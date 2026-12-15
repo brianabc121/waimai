@@ -122,7 +122,7 @@ func (a *App) AdminSaveTrainingPlatform(ctx context.Context, actor AdminActor, i
 }
 
 // trainingAIState is the writing help as the editor of a manual sees it.
-func (a *App) trainingAIState(ctx context.Context, merchant, manualID int64) (*TrainingAIState, error) {
+func (a *App) trainingAIState(ctx context.Context, merchant, branchID, manualID int64) (*TrainingAIState, error) {
 	p, err := a.trainingPlatform(ctx)
 	if err != nil {
 		return nil, err
@@ -132,8 +132,8 @@ func (a *App) trainingAIState(ctx context.Context, merchant, manualID int64) (*T
 		return out, nil
 	}
 	var used int
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT n FROM training_ai_uses WHERE merchant_id=$1 AND day=current_date), 0)`,
-		merchant).Scan(&used); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT n FROM training_ai_uses WHERE merchant_id=$1 AND day=`+trainingAIDay+`), 0)`,
+		merchant, branchID).Scan(&used); err != nil {
 		return nil, err
 	}
 	out.Left = max(p.AIDay-used, 0)
@@ -191,12 +191,16 @@ func (a *App) trainingAIBegin(ctx context.Context, u *User, branchID, id int64) 
 	return m, s, p, model, nil
 }
 
+// trainingAIDay is the day of the store ($2) the help is asked in: the asks
+// a day start again at the store's midnight, not the database's (B17b-13).
+const trainingAIDay = `(now() AT TIME ZONE (SELECT timezone FROM branches WHERE id=$2))::date`
+
 // trainingAICount counts an ask: a call that fails counts too.
-func (a *App) trainingAICount(ctx context.Context, merchant int64, day int) error {
+func (a *App) trainingAICount(ctx context.Context, merchant, branchID int64, day int) error {
 	var n int
-	err := a.DB.QueryRow(ctx, `INSERT INTO training_ai_uses (merchant_id, day, n) VALUES ($1, current_date, 1)
-		ON CONFLICT (merchant_id, day) DO UPDATE SET n = training_ai_uses.n + 1 WHERE training_ai_uses.n < $2 RETURNING n`,
-		merchant, day).Scan(&n)
+	err := a.DB.QueryRow(ctx, `INSERT INTO training_ai_uses (merchant_id, day, n) VALUES ($1, `+trainingAIDay+`, 1)
+		ON CONFLICT (merchant_id, day) DO UPDATE SET n = training_ai_uses.n + 1 WHERE training_ai_uses.n < $3 RETURNING n`,
+		merchant, branchID, day).Scan(&n)
 	if isNoRows(err) {
 		return errAIWriteLimit
 	}
@@ -321,7 +325,7 @@ func (a *App) TrainingAISteps(ctx context.Context, u *User, branchID, id int64, 
 		part = aiPart{Text: in.Text}
 		detail = fmt.Sprintf("%d", n)
 	}
-	if err := a.trainingAICount(ctx, s.merchant, p.AIDay); err != nil {
+	if err := a.trainingAICount(ctx, s.merchant, branchID, p.AIDay); err != nil {
 		return nil, err
 	}
 	ctx = withAIUse(ctx, AIUse{Feature: "training_write", Step: "steps", BranchID: branchID, ActorKind: "staff", ActorID: u.ID,
@@ -502,7 +506,7 @@ func (a *App) TrainingAIQuiz(ctx context.Context, u *User, branchID, id int64) (
 	if utf8.RuneCountInString(words)-utf8.RuneCountInString(m.Title) < trainingAIQuizMin {
 		return nil, errTrainingAIShort
 	}
-	if err := a.trainingAICount(ctx, s.merchant, p.AIDay); err != nil {
+	if err := a.trainingAICount(ctx, s.merchant, branchID, p.AIDay); err != nil {
 		return nil, err
 	}
 	ctx = withAIUse(ctx, AIUse{Feature: "training_write", Step: "quiz", BranchID: branchID, ActorKind: "staff", ActorID: u.ID,

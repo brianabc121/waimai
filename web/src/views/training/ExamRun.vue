@@ -89,6 +89,9 @@ const picked = reactive<Record<string, number[]>>({})
 const marked = ref<string[]>([])
 let skew = 0 // the server's clock less the phone's
 function take(x: ExamTry) {
+  // another try: its own count of leaving the page, none of the last one's
+  // notes (review 5b80f72 F09a-6)
+  if (v.value?.id !== x.id) { leaves.value = x.leaves ?? 0; leftNote.value = false; hopeTold.value = false }
   v.value = x
   skew = Date.parse(x.now) - Date.now()
   for (const k of Object.keys(picked)) delete picked[k]
@@ -146,7 +149,13 @@ async function saveNow(): Promise<void> {
       for (const k of Object.keys(r.picked)) if (JSON.stringify(r.picked[k]) !== JSON.stringify(sent[k])) picked[k] = r.picked[k]
     } catch (e) {
       const m = examErr(e)
-      if (m) { dirty = 0; await loadTry(v.value!.id); return } // handed in, or the time ran out
+      if (m) {
+        // handed in, or the time ran out: read again; refused too (opened on
+        // another phone), said here, not lost (review 5b80f72 F09a-8)
+        dirty = 0
+        try { await loadTry(v.value!.id) } catch (e2) { error.value = examErr(e2) ?? m; unsaved.value = true }
+        return
+      }
       unsaved.value = true
       window.clearTimeout(saveTimer); saveTimer = window.setTimeout(() => void saveNow(), 4000)
     }

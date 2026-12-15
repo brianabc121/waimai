@@ -286,15 +286,12 @@ func (s *Server) readStoreRules(c *gin.Context) {
 		return
 	}
 	var in struct {
-		IDs []int64 `json:"ids"`
+		Seen []app.RuleSeen `json:"seen"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	if in.IDs == nil {
-		in.IDs = []int64{}
-	}
-	n, err := s.App.ReadStoreRules(c, currentUser(c), bid, in.IDs)
+	n, err := s.App.ReadStoreRules(c, currentUser(c), bid, in.Seen)
 	answer(c, gin.H{"read": n}, err)
 }
 

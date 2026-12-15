@@ -99,7 +99,10 @@ func attendanceAgainstRota(ctx context.Context, q Querier, branchID int64, loc *
 		ends   *time.Time
 	}
 	leave := map[int64][]span{}
-	if err := rowsEach(ctx, q, `SELECT user_id, starts_at, ends_at FROM staff_leaves WHERE status='approved' AND branch_id=$1
+	// a leave approved at another of the merchant's stores is a leave here
+	// too (review 5b80f72 B16-2)
+	if err := rowsEach(ctx, q, `SELECT user_id, starts_at, ends_at FROM staff_leaves WHERE status='approved'
+		AND branch_id IN (SELECT id FROM branches WHERE merchant_id = (SELECT merchant_id FROM branches WHERE id=$1))
 		AND starts_at < $3 AND ends_at > $2`, []any{branchID, start.Add(-24 * time.Hour), end.Add(24 * time.Hour)}, func(r pgx.Rows) error {
 		var uid int64
 		var s span

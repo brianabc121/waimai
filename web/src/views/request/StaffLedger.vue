@@ -4,7 +4,7 @@
 // − they owe it), what is still to be paid, money paid they have not said
 // they got; one person's entries, payments and open requests, with paying,
 // taking back and cancelling a payment they did not get.
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { get, post } from '../../api'
 import { stableKey } from '../../retry'
 import { money, t, whenText } from '../../i18n'
@@ -23,10 +23,18 @@ const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + m(Math.abs(v)
 async function load() {
   try { book.value = await get<StaffLedger>(`${props.base}/staff-ledger`); error.value = '' } catch (e) { error.value = rqError(e) }
 }
+// the person picked last is the one shown (review 5b80f72 F09b-12)
+let pickSeq = 0
 async function pick(l: LedgerLine | { user_id: number }) {
-  try { one.value = await get<LedgerOfPerson>(`${props.base}/staff-ledger/${l.user_id}`); error.value = '' } catch (e) { error.value = rqError(e) }
+  const n = ++pickSeq
+  try {
+    const x = await get<LedgerOfPerson>(`${props.base}/staff-ledger/${l.user_id}`)
+    if (n === pickSeq) { one.value = x; error.value = '' }
+  } catch (e) { if (n === pickSeq) error.value = rqError(e) }
 }
 onMounted(async () => { await load(); if (props.user) await pick({ user_id: props.user }) })
+// another person's account asked for while open (a person's file, F09b-4)
+watch(() => props.user, u => { if (u) void pick({ user_id: u }) })
 
 // paying an open request, what the store owes, or taking back what they owe
 const paying = ref<{ mode: 'pay' | 'receive'; max: number; requestId?: number } | null>(null)

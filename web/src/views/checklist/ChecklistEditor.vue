@@ -2,14 +2,15 @@
 // One checklist (docs/CHECKLIST_DESIGN.md §5, mockup 03, 04): when, who, how
 // they are reminded on the left; the items, each with its own clock time
 // and its way of proving it, in the middle; what the phone shows on the right.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { blob, del, get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { t } from '../../i18n'
 import { shrink } from '../../photo'
 import { session } from '../../session'
 import QRCode from 'qrcode'
-import { blankItem, CK_TPL_KINDS, ckError, hhmmToMin, minToHHMM, rangeText, scanURL, whenText, type Checklist, type CkItem, type CkManualRef, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
+import { blankItem, CK_TPL_KINDS, ckError, hhmmToMin, minToHHMM, rangeText, retryPhoto, scanURL, whenText, type Checklist, type CkItem, type CkManualRef, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
+import { readTimes } from '../../clockTimes'
 import LangsButton from '../LangsButton.vue'
 import './strings'
 import './strings2'
@@ -34,8 +35,12 @@ watch(many, m => {
   if (m !== 'every') { c.every_min = 0; c.every_until = '' } else if (!c.every_min) { c.every_min = 120; c.every_until = '21:00' }
   if (m === 'times') { c.start_anchor = 'fixed'; parseTimes() }
 })
+// a piece not read as a time is shown and stops the saving, never dropped
+// without a word (review 5b80f72 F09b-8: "13.00", "0900")
+const timesBad = ref<string[]>([])
 function parseTimes() {
-  c.times = timesText.value.split(/[,，、\s]+/).map(s => s.trim()).filter(s => /^\d{1,2}:\d{2}$/.test(s)).map(s => s.padStart(5, '0'))
+  const x = readTimes(timesText.value)
+  c.times = x.times; timesBad.value = x.bad
 }
 const offsetBefore = ref(c.start_offset < 0)
 const offsetAbs = ref(Math.abs(c.start_offset))
@@ -80,7 +85,7 @@ const METHODS: CkMethod[] = ['tick', 'photo', 'text', 'number', 'okfail', 'scan'
 const words = (v: string) => [...new Set(v.split(/[,，、;；\n]+/).map(x => x.trim()).filter(Boolean))].slice(0, 6)
 function setNum(it: CkItem, end: 'low' | 'high', v: string) { it[end] = v.trim() === '' || isNaN(Number(v)) ? null : Number(v) }
 const hasRange = (it: CkItem) => it.low !== null || it.high !== null
-const showMore = (it: CkItem, i: number) => open.value === i || ['photo', 'number', 'okfail', 'scan', 'count', 'receive', 'template'].includes(it.method) || !!it.note || it.skippable || !!it.manual_id
+const showMore = (it: CkItem) => isOpen(it) || ['photo', 'number', 'okfail', 'scan', 'count', 'receive', 'template'].includes(it.method) || !!it.note || it.skippable || !!it.manual_id
 // "怎么做" (§5.4, Q20): a training manual of the merchant's, the whole of it or one step
 const manuals = ref<CkManualRef[]>([])
 onMounted(async () => {
@@ -115,7 +120,20 @@ function howNote(it: CkItem) {
 }
 const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= c.items.length) return; const [x] = c.items.splice(i, 1); c.items.splice(j, 0, x) }
 const dropItem = (i: number) => c.items.splice(i, 1)
-const open = ref<number | null>(null)
+// the item whose "⋯" is open, and each row's key: the item itself, so that
+// moving or deleting one keeps the panel on its item (review 5b80f72 F09b-9)
+const open = shallowRef<CkItem | null>(null)
+const uids = new WeakMap<object, number>()
+let lastUid = 0
+function uid(it: CkItem) {
+  const raw = toRaw(it)
+  let n = uids.get(raw)
+  if (!n) { n = ++lastUid; uids.set(raw, n) }
+  return n
+}
+const isOpen = (it: CkItem) => !!open.value && toRaw(open.value) === toRaw(it)
+// fewer photos than the least is never the most (review 5b80f72 F09b-10)
+function setMinPhotos(it: CkItem) { it.max_photos = Math.max(it.max_photos || 1, it.min_photos) }
 // a scan item's code, printed and stuck where it is done (§5.4): scanned
 // with the phone's camera, it opens the workbench and does the item
 async function printScan(items: CkItem[]) {
@@ -143,7 +161,7 @@ const refs = ref<Record<number, string>>({})
 async function refUrl(id: number) {
   if (refs.value[id] !== undefined) return
   refs.value[id] = ''
-  try { refs.value[id] = await blob(`${base}/checklist-refs/${id}`) } catch { /* gone */ }
+  try { refs.value[id] = await blob(`${base}/checklist-refs/${id}`) } catch (e) { if (retryPhoto(e)) delete refs.value[id] /* else gone */ }
 }
 watch(() => c.items.flatMap(it => it.refs), ids => { for (const id of ids) void refUrl(id) }, { immediate: true })
 onBeforeUnmount(() => { for (const u of Object.values(refs.value)) if (u) URL.revokeObjectURL(u) })
@@ -157,7 +175,13 @@ async function addRef(it: CkItem, e: Event) {
 const photosNote = computed(() => c.items.filter(it => it.method === 'photo').reduce((n, it) => n + it.min_photos, 0))
 async function save() {
   error.value = ''; busy.value = true
-  if (many.value === 'times') parseTimes()
+  if (many.value === 'times') {
+    parseTimes()
+    if (timesBad.value.length || !c.times.length) {
+      error.value = timesBad.value.length ? t('dk.f.times_bad', { bad: timesBad.value.join(', ') }) : t('dk.f.times_none')
+      busy.value = false; return
+    }
+  }
   const body = { ...c, items: c.items.map(it => ({ ...it, name: it.name.trim() })).filter(it => it.name) }
   if (props.tpl) { emit('submit', body); busy.value = false; return }
   try {
@@ -224,6 +248,7 @@ async function remove() {
         <div class="f"><span class="lb">{{ t('dk.f.many') }}</span>
           <div class="ox-chips"><button v-for="m in ['once', 'times', 'every']" :key="m" :class="{ on: many === m }" :data-many="m" @click="many = m as typeof many">{{ t('dk.many.' + m) }}</button></div>
           <input v-if="many === 'times'" v-model="timesText" :placeholder="t('dk.f.times_ph')" data-testid="ck-times" @change="parseTimes" />
+          <p v-if="many === 'times' && timesBad.length" class="small bad" data-testid="ck-times-bad">{{ t('dk.f.times_bad', { bad: timesBad.join(', ') }) }}</p>
           <div v-if="many === 'every'" class="row gap"><span>{{ t('dk.f.every') }}</span><input v-model.number="c.every_min" type="number" min="15" max="720" class="num" />
             <span>{{ t('dk.f.every_until') }}</span><input v-model="c.every_until" type="time" /></div></div>
 
@@ -262,21 +287,21 @@ async function remove() {
         <datalist v-for="k in CK_TPL_KINDS" :id="'ck-tpl-names-' + k" :key="k"><option v-for="n in tplNames[k] ?? []" :key="n" :value="n" /></datalist>
         <div class="ox-panel-h"><h2>{{ t('dk.f.items') }} <span class="n">{{ t('dk.items_sub', { n: c.items.length, p: photosNote }) }}</span></h2></div>
         <div class="ithead small muted"><span>{{ fixedOnce ? t('dk.f.at') : t('dk.f.at_after') }}</span><span>{{ t('dk.f.item') }} · {{ t('dk.f.method') }}</span></div>
-        <div v-for="(it, i) in c.items" :key="i" class="it" :class="{ on: open === i }" :data-item="i">
+        <div v-for="(it, i) in c.items" :key="uid(it)" class="it" :class="{ on: isOpen(it) }" :data-item="i">
           <div class="itrow">
             <input v-if="fixedOnce" type="time" :value="itemClock(it)" class="at" :title="t('dk.f.at_hint')" @change="setClock(it, ($event.target as HTMLInputElement).value)" />
             <input v-else type="number" min="0" max="1440" :value="it.at_min ?? ''" class="at" :placeholder="t('dk.f.with_list')" @change="setAfter(it, ($event.target as HTMLInputElement).value)" />
             <div class="meth"><button v-for="m in METHODS" :key="m" :class="[m, { on: it.method === m }]" :title="t('dk.m.' + m)" :data-method="m" @click="setMethod(it, m)">{{ t('dk.m.' + m) }}</button></div>
             <input v-model="it.name" maxlength="60" :placeholder="t('dk.f.item_ph')" :data-testid="'ck-item-' + i" />
             <span class="ops"><button :aria-label="t('dk.up')" @click="move(i, -1)">↑</button><button :aria-label="t('dk.down')" @click="move(i, 1)">↓</button>
-              <button :aria-label="t('dk.more')" :class="{ on: open === i }" @click="open = open === i ? null : i">⋯</button>
+              <button :aria-label="t('dk.more')" :class="{ on: isOpen(it) }" @click="open = isOpen(it) ? null : it">⋯</button>
               <button :aria-label="t('dk.delete')" @click="dropItem(i)">×</button></span>
           </div>
-          <div v-if="showMore(it, i)" class="itmore">
-            <textarea v-if="open === i || it.note" v-model="it.note" rows="2" maxlength="300" :placeholder="t('dk.f.note_ph')"></textarea>
+          <div v-if="showMore(it)" class="itmore">
+            <textarea v-if="isOpen(it) || it.note" v-model="it.note" rows="2" maxlength="300" :placeholder="t('dk.f.note_ph')"></textarea>
             <div v-if="it.method === 'photo'" class="row gap wrap small">
               <span>{{ t('dk.f.photos') }}</span>
-              <select v-model.number="it.min_photos"><option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ n }}</option></select>–
+              <select v-model.number="it.min_photos" @change="setMinPhotos(it)"><option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ n }}</option></select>–
               <select v-model.number="it.max_photos"><option v-for="n in [1, 2, 3].filter(n => n >= it.min_photos)" :key="n" :value="n">{{ n }}</option></select>
               <label class="chk"><input v-model="it.album" type="checkbox" /> {{ t('dk.album_ok') }}</label>
               <label class="chk"><input v-model="it.selfie" type="checkbox" /> {{ t('dk.f.selfie') }}</label>
@@ -320,12 +345,12 @@ async function remove() {
                 <label class="chk"><input v-model="it.tell_boss" type="checkbox" data-f="tell" /> {{ t('dk.f.tell_boss') }}</label>
               </div>
             </template>
-            <div v-if="open === i || it.skippable" class="row gap wrap small">
+            <div v-if="isOpen(it) || it.skippable" class="row gap wrap small">
               <label class="chk"><input v-model="it.skippable" type="checkbox" data-f="skippable" /> {{ t('dk.f.skippable') }}</label>
               <input v-if="it.skippable" :value="it.skip_reasons.join('、')" maxlength="200" class="grow" :placeholder="t('dk.f.skips_ph')" data-f="skips"
                 @change="it.skip_reasons = words(($event.target as HTMLInputElement).value)" />
             </div>
-            <div v-if="!tpl && (open === i || it.manual_id)" class="row gap wrap small" data-testid="ck-how">
+            <div v-if="!tpl && (isOpen(it) || it.manual_id)" class="row gap wrap small" data-testid="ck-how">
               <span>📖 {{ t('dk.how') }}</span>
               <select :value="it.manual_id ?? ''" data-f="manual" @change="setManual(it, ($event.target as HTMLSelectElement).value)">
                 <option value="">{{ t('dk.how.none') }}</option>
@@ -340,7 +365,7 @@ async function remove() {
               <span v-if="howNote(it)" class="muted" data-f="how-note">{{ howNote(it) }}</span>
               <span v-else-if="!it.manual_id" class="muted">{{ manuals.length ? t('dk.how.hint') : t('dk.how.no_manuals') }}</span>
             </div>
-            <div v-if="!tpl && (open === i || it.refs.length)" class="refs">
+            <div v-if="!tpl && (isOpen(it) || it.refs.length)" class="refs">
               <span class="small muted">{{ t('dk.f.refs') }}</span>
               <span v-for="(r, k) in it.refs" :key="r" class="ref"><img :src="refs[r] || undefined" alt="" /><button :aria-label="t('dk.delete')" @click="it.refs.splice(k, 1)">×</button></span>
               <label v-if="it.refs.length < 3" class="btn small addref">＋<input type="file" accept="image/*" hidden @change="addRef(it, $event)" /></label>

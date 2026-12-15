@@ -27,6 +27,9 @@ const people = computed(() => (board.value?.people ?? []).filter(p => !postRef.v
 const exportHref = computed(() => `/api/v1${base}/progress?format=xlsx&lang=${locale.value}`)
 
 const md = (iso: string) => { const [, m, d] = iso.slice(0, 10).split('-'); return `${m}-${d}` }
+// a time (done_at) on this device's own day, as the cell's tip shows it;
+// md stays for a date (due_on) (review 5b80f72 F09a-18)
+const mdAt = (iso: string) => { const x = new Date(iso); return `${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` }
 const day = (iso: string | null) => iso ? new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' }) : ''
 const mins = (s: number) => t('trn.pg.min', { n: Math.max(1, Math.round(s / 60)) })
 const cellOf = (p: TPerson, m: TColumn): TCell | undefined => p.cells[String(m.id)]
@@ -97,7 +100,7 @@ const pct = (m: TColumn) => m.must ? Math.round(m.done / m.must * 100) : 0
               <td v-for="m in board.manuals" :key="m.id" class="trp-cell" :class="cellClass(cellOf(p, m))" :data-col="m.id" :data-state="cellClass(cellOf(p, m))"
                 :title="cellTitle(cellOf(p, m), m)">
                 <button v-if="cellOf(p, m)" type="button" @click="open(p, m)">
-                  <template v-if="cellOf(p, m)!.state === 'done'">{{ cellOf(p, m)!.check === 'ok' ? '✓✓' : '✓' }} {{ md(cellOf(p, m)!.done_at!) }}
+                  <template v-if="cellOf(p, m)!.state === 'done'">{{ cellOf(p, m)!.check === 'ok' ? '✓✓' : '✓' }} {{ mdAt(cellOf(p, m)!.done_at!) }}
                     <small v-if="cellOf(p, m)!.check === 'wait'">{{ t('trn.so.s.wait') }}</small></template>
                   <template v-else-if="cellOf(p, m)!.check === 'not_yet'">✗ <small>{{ t('trn.so.not_yet_state') }}</small></template>
                   <template v-else-if="cellOf(p, m)!.state === 'at'"><i class="trp-dot half"></i>{{ cellOf(p, m)!.seen }}/{{ m.steps }}</template>

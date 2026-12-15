@@ -38,6 +38,9 @@ const kept = ref(false)
 
 async function load() {
   error.value = ''
+  // a reload of the same manual (a change of language) stays on the step the
+  // person is on (review 5b80f72 F09a-13)
+  const wasOn = r.value?.id === props.id ? r.value.steps[idx.value]?.id : undefined
   try {
     const lang = encodeURIComponent(locale.value)
     r.value = props.mode === 'preview'
@@ -54,12 +57,15 @@ async function load() {
     }
     r.value = k; kept.value = true
   }
+  shown = ++sent // a note sent before this read is older than it
   const p = r.value.progress
   const asked = askedStep ? r.value.steps.findIndex(s => s.id === askedStep) : -1
   askedStep = 0 // only when it opens: a change of language stays where the person is
   // after an important update: the first step to read again (§6.8)
   const first = p?.again?.length ? r.value.steps.findIndex(s => p.again!.includes(s.id)) : -1
-  const at = asked >= 0 ? asked : first >= 0 ? first : p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
+  const stay = wasOn ? r.value.steps.findIndex(s => s.id === wasOn) : -1
+  const at = asked >= 0 ? asked : stay >= 0 ? stay : wasOn ? Math.min(idx.value, r.value.steps.length - 1)
+    : first >= 0 ? first : p && !p.done && p.at_step ? r.value.steps.findIndex(s => s.id === p.at_step) : -1
   idx.value = Math.max(0, at)
   quizOn.value = false
   enter()
@@ -88,11 +94,20 @@ const file = (id?: number) => (id && r.value?.files[id]) || null
 
 // ---- what was read: a note when a step is left, and each part of a video watched
 let enteredAt = Date.now()
-function note(stepId: number, seconds: number, video?: { file: number; from: number; to: number }) {
-  if (preview.value || !r.value) return
+// each note is numbered: an answer older than the one shown is left, so a
+// late one cannot take back a step seen or "我学会了" (review 5b80f72 F09a-10)
+let sent = 0, shown = 0
+function showProgress(p: TProgress) {
+  if (!r.value) return
+  shown = ++sent
+  r.value.progress = p
+}
+function note(stepId: number, seconds: number, video?: { file: number; from: number; to: number }): Promise<void> {
+  if (preview.value || !r.value) return Promise.resolve()
   const body = { step: stepId, seconds: Math.min(600, Math.round(seconds)), video: video ?? null }
-  post<TProgress>(`/work/training/${props.id}/progress`, body)
-    .then(p => { if (r.value) r.value.progress = p })
+  const n = ++sent
+  return post<TProgress>(`/work/training/${props.id}/progress`, body)
+    .then(p => { if (r.value && n > shown) { shown = n; r.value.progress = p } })
     .catch(e => {
       // without signal it waits on the phone; the step counts as seen here
       if (!offline(e) || props.mode !== 'work' || !r.value) return
@@ -104,9 +119,9 @@ function note(stepId: number, seconds: number, video?: { file: number; from: num
     })
 }
 function enter() { enteredAt = Date.now(); stopTimer(); ended.value = false; full.value = false; if (step.value && !seen.value.has(step.value.id)) note(step.value.id, 0) }
-function leave() {
+function leave(): Promise<void> {
   flushVideo()
-  if (step.value) note(step.value.id, (Date.now() - enteredAt) / 1000)
+  return step.value ? note(step.value.id, (Date.now() - enteredAt) / 1000) : Promise.resolve()
 }
 function go(i: number) {
   if (!r.value || i < 0 || i >= total.value || i === idx.value) return
@@ -187,15 +202,17 @@ function touchEnd(e: TouchEvent) {
 async function done() {
   if (!r.value || preview.value) return
   error.value = ''; busy.value = true
-  leave(); enteredAt = Date.now()
+  // the last step's note first, then "done" (F09a-10)
+  const left = leave(); enteredAt = Date.now()
   try {
-    r.value.progress = await post<TProgress>(`/work/training/${props.id}/done`)
+    await left
+    showProgress(await post<TProgress>(`/work/training/${props.id}/done`))
     notice.value = t('trn.r.done_ok')
     void whoChecks()
   } catch (e) {
-    if (offline(e) && props.mode === 'work' && r.value.progress) {
+    if (offline(e) && props.mode === 'work' && r.value?.progress) {
       queueOp({ id: props.id, path: 'done', at: new Date().toISOString() })
-      r.value.progress = { ...r.value.progress, done: true, done_at: new Date().toISOString(), version: r.value.version }
+      showProgress({ ...r.value.progress, done: true, done_at: new Date().toISOString(), version: r.value.version })
       notice.value = t('trn.my.queued')
     } else error.value = errText(e)
   } finally { busy.value = false }
@@ -207,7 +224,7 @@ async function whoChecks() {
 }
 function quizDone(p: TProgress) {
   if (!r.value) return
-  r.value.progress = p
+  showProgress(p)
   if (p.done) void whoChecks()
 }
 function toStep(n: number) { quizOn.value = false; go(n - 1) }

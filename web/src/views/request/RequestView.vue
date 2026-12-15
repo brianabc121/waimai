@@ -51,11 +51,17 @@ const error = ref(''), notice = ref(''), busy = ref(false)
 const box = ref<RequestBox | null>(null)
 const kind = ref<'' | RqKind>('')
 const status = ref(''), person = ref(0), from = ref(''), to = ref('')
+// each read numbered: only the newest one's answer is shown (review 5b80f72 F09b-12)
+let boxSeq = 0
 async function loadBox() {
   const q = tab.value === 'all'
     ? `box=all&kind=${kind.value}&status=${status.value}&user=${person.value || ''}&from=${from.value}&to=${to.value}`
     : tab.value === 'topay' ? 'box=topay' : 'box=todo'
-  try { box.value = await get<RequestBox>(`${base}/requests?${q}&${lang()}`); error.value = '' } catch (e) { error.value = rqError(e) }
+  const n = ++boxSeq
+  try {
+    const x = await get<RequestBox>(`${base}/requests?${q}&${lang()}`)
+    if (n === boxSeq) { box.value = x; error.value = '' }
+  } catch (e) { if (n === boxSeq) error.value = rqError(e) }
 }
 const items = computed(() => (box.value?.items ?? []).filter(r => tab.value !== 'todo' || !kind.value || r.kind === kind.value))
 watch([kind, status, person, from, to], () => { if (tab.value === 'all') void loadBox() })
@@ -66,14 +72,22 @@ const one = ref<StaffRequest | null>(null)
 const shiftChoices = ref<Record<number, ShiftChoice>>({})
 // the word on each receipt of a claim being approved (§7.2)
 const receiptCalls = ref<Record<number, ReceiptCall>>({})
+// the request opened last is the one shown: an answer to one clicked before
+// it is left, so its shifts and receipts never go with another (review
+// 5b80f72 F09b-2)
+let openSeq = 0
 async function open(id: number) {
-  error.value = ''; note.value = ''; shiftChoices.value = {}; receiptCalls.value = {}
+  const n = ++openSeq
+  error.value = ''; note.value = ''
   try {
-    one.value = await get<StaffRequest>(`${base}/requests/${id}?${lang()}`)
-    for (const s of one.value.leave?.look?.shifts ?? []) if (s.id && !s.how) shiftChoices.value[s.id] = { how: 'open', who: '' }
-    for (const x of one.value.receipts ?? []) receiptCalls.value[x.id] = { id: x.id, ok: x.ok ?? true, note: x.note }
-  } catch (e) { error.value = rqError(e) }
-  if (Number(route.query.id) !== id) void router.replace({ query: { ...route.query, id } })
+    const x = await get<StaffRequest>(`${base}/requests/${id}?${lang()}`)
+    if (n !== openSeq) return
+    const shifts: Record<number, ShiftChoice> = {}, calls: Record<number, ReceiptCall> = {}
+    for (const s of x.leave?.look?.shifts ?? []) if (s.id && !s.how) shifts[s.id] = { how: 'open', who: '' }
+    for (const r of x.receipts ?? []) calls[r.id] = { id: r.id, ok: r.ok ?? true, note: r.note }
+    one.value = x; shiftChoices.value = shifts; receiptCalls.value = calls
+  } catch (e) { if (n === openSeq) error.value = rqError(e) }
+  if (n === openSeq && Number(route.query.id) !== id) void router.replace({ query: { ...route.query, id } })
 }
 const note = ref('')
 // One key for one press of a button that changes a balance or a state
@@ -282,6 +296,16 @@ onMounted(async () => {
     if (!box.value?.items.some(r => r.id === id)) { tab.value = 'all'; await loadBox() }
     await open(id)
   } else if (box.value?.items[0]) await open(box.value.items[0].id)
+})
+// a link from a person's file to a request, a letter or an account on this
+// same page: the address moves and the page follows it (review 5b80f72 F09b-4)
+watch(() => [route.query.id, route.query.tab, route.query.action, route.query.user] as const, ([id, tb, action]) => {
+  if (tb === 'ledger' && mayLedger.value) { if (tab.value !== 'ledger') { tab.value = 'ledger'; void loadBox() }; return }
+  if ((tb === 'discipline' || Number(action)) && mayDiscipline.value) { tab.value = 'discipline'; return }
+  const n = Number(id)
+  if (!n || n === one.value?.id) return
+  if (tab.value !== 'todo' && tab.value !== 'all') tab.value = 'all'
+  void loadBox().then(() => open(n))
 })
 const counts = computed(() => box.value?.counts ?? {})
 const label = (r: StaffRequest) => r.leave ? leaveWhen(r.leave) : r.punch ? dayText(r.punch.day) : r.overtime ? dayText(r.overtime.day)

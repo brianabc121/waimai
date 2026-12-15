@@ -14,7 +14,7 @@ import { useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { t } from '../../i18n'
-import { errText, fileUrl, kindOf, refuse, trainingBase, type QKind, type TFile } from '../../training'
+import { errText, fileName, fileUrl, kindOf, refuse, trainingBase, type QKind, type TFile } from '../../training'
 import BankImport from './BankImport.vue'
 import BankAI from './BankAI.vue'
 import './checkStrings'
@@ -116,7 +116,7 @@ async function pickPic(e: Event) {
   if (why) { error.value = why; return }
   sendingPic.value = true; error.value = ''
   try {
-    const up = await sendFile<TFile>(`${base}/bank/files?name=${encodeURIComponent(file.name.slice(0, 120))}`, 'training_image', file)
+    const up = await sendFile<TFile>(`${base}/bank/files?name=${encodeURIComponent(fileName(file.name))}`, 'training_image', file)
     if (bank.value) bank.value.files = { ...bank.value.files, [up.id]: up }
     f.picture = up.id
   } catch (er) { error.value = errText(er) } finally { sendingPic.value = false }

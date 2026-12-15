@@ -507,6 +507,15 @@ func expandPDFStep(ctx context.Context, tx pgx.Tx, manualID, fileID int64, pages
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return err
 	}
+	// the pages that fit: the steps already written are never the ones
+	// cut, the PDF's last pages are (review 5b80f72 B17b-2)
+	room := trainingMaxSteps - len(doc.Steps) + 1
+	if room < 1 {
+		room = 1
+	}
+	if len(pages) > room {
+		pages = pages[:room]
+	}
 	out := make([]TrainingStep, 0, len(doc.Steps)+len(pages))
 	found := false
 	for _, st := range doc.Steps {
@@ -514,12 +523,16 @@ func expandPDFStep(ctx context.Context, tx pgx.Tx, manualID, fileID int64, pages
 			out = append(out, st)
 			continue
 		}
+		if found {
+			continue // the same PDF twice: its pages once
+		}
 		found = true
 		for i, id := range pages {
 			ps := TrainingStep{Media: &TrainingMedia{File: id, Kind: "page"}}
 			if i == 0 {
-				// the first page keeps the step and what was written on it
-				ps.ID, ps.Title, ps.Body, ps.Points, ps.Timer = st.ID, st.Title, st.Body, st.Points, st.Timer
+				// the first page keeps the step and what was written on it,
+				// its table too (review 5b80f72 B17b-1)
+				ps.ID, ps.Title, ps.Body, ps.Points, ps.Timer, ps.Table = st.ID, st.Title, st.Body, st.Points, st.Timer, st.Table
 			} else if err := tx.QueryRow(ctx, `SELECT nextval('training_step_ids')`).Scan(&ps.ID); err != nil {
 				return err
 			}
@@ -529,10 +542,10 @@ func expandPDFStep(ctx context.Context, tx pgx.Tx, manualID, fileID int64, pages
 	if !found {
 		return nil
 	}
-	if len(out) > trainingMaxSteps {
-		out = out[:trainingMaxSteps]
-	}
-	b, _ := json.Marshal(trainingDoc{Steps: out})
+	// the rest of the draft as it is: its quiz, the trainer's check
+	// (review 5b80f72 B17b-1)
+	doc.Steps = out
+	b, _ := json.Marshal(doc)
 	_, err = tx.Exec(ctx, `UPDATE training_manuals SET draft=$2, draft_changed = (version > 0), updated_at=clock_timestamp() WHERE id=$1`, manualID, b)
 	return err
 }

@@ -7517,6 +7517,20 @@
   "my": "{name} က ရှင်းလင်းချက် ရေးထားသည်",
   "km": "{name} បានសរសេរការពន្យល់"
  },
+ "sys.push.jg.acked": {
+  "zh": "{name} 已签收，可以复核了",
+  "en": "{name} signed for it: it is ready to review",
+  "zh-Hant": "{name} 已簽收，可以複核了",
+  "th": "{name} ลงชื่อรับทราบแล้ว พร้อมให้ตรวจทาน",
+  "vi": "{name} đã ký nhận: có thể xem xét lại",
+  "fr": "{name} a signé : prêt à être revu",
+  "ar": "وقّع {name} بالاستلام: جاهز للمراجعة",
+  "es": "{name} firmó la recepción: lista para revisar",
+  "ru": "{name} подписал(а): можно пересматривать",
+  "ja": "{name} さんが受領しました。見直しできます",
+  "my": "{name} လက်မှတ်ထိုးပြီးပါပြီ၊ ပြန်လည်စစ်ဆေးနိုင်ပါပြီ",
+  "km": "{name} បានចុះហត្ថលេខាទទួល៖ អាចពិនិត្យឡើងវិញបាន"
+ },
  "sys.push.jg.explain_end": {
   "zh": "说明期明天结束，有话要说请尽快写",
   "en": "Your time to explain ends tomorrow: write soon if you want to",

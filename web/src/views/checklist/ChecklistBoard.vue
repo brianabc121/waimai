@@ -9,7 +9,7 @@ import { blob, del, get, post } from '../../api'
 import { t } from '../../i18n'
 import { session } from '../../session'
 import { useLive } from '../../live'
-import { answerText, ckAttention, ckError, hhmm, markName, stateClass, type CkBoard, type CkMark, type CkPerson, type CkRun } from '../../checklist'
+import { answerText, ckAttention, ckError, hhmm, retryPhoto, markName, stateClass, type CkBoard, type CkMark, type CkPerson, type CkRun } from '../../checklist'
 import { addDays, hoursInto } from '../staff/time'
 import CkReview from './CkReview.vue'
 import CkFlags from './CkFlags.vue'
@@ -28,13 +28,23 @@ const notice = ref('')
 const picked = ref<number | null>(null)
 
 let seq = 0
+// a read that fails says so, and a day that could not be read shows no other
+// day's runs (review 5b80f72 F09b-13)
 async function load() {
   const mine = ++seq
-  const b = await get<CkBoard>(`${base}/checklists/today${day.value ? '?day=' + day.value : ''}`)
-  if (mine !== seq) return
-  board.value = b
-  if (!day.value) day.value = b.day
+  try {
+    const b = await get<CkBoard>(`${base}/checklists/today${day.value ? '?day=' + day.value : ''}`)
+    if (mine !== seq) return
+    board.value = b
+    if (!day.value) day.value = b.day
+    if (loadFailed) { error.value = ''; loadFailed = false }
+  } catch (e) {
+    if (mine !== seq) return
+    if (board.value && day.value && board.value.day !== day.value) board.value = null
+    error.value = ckError(e); loadFailed = true
+  }
 }
+let loadFailed = false
 const { refreshNow } = useLive(() => `${base}/events`, load)
 watch(day, (v, old) => { if (old) void refreshNow() })
 const timer = setInterval(() => { void refreshNow() }, 60000)
@@ -133,7 +143,10 @@ const urls = ref<Record<number, string>>({})
 async function photo(id: number) {
   if (urls.value[id] !== undefined) return
   urls.value[id] = ''
-  try { urls.value[id] = await blob(`${base}/checklist-photos/${id}`) } catch { /* purged or not allowed */ }
+  try { urls.value[id] = await blob(`${base}/checklist-photos/${id}`) } catch (e) {
+    // no signal or the server's own trouble: tried again next time (review 5b80f72 F09b-14)
+    if (retryPhoto(e)) delete urls.value[id]
+  }
 }
 watch(() => board.value?.photos, ps => { for (const p of ps ?? []) void photo(p.id) })
 watch(sel, r => { for (const m of r?.marks ?? []) for (const id of m.photos) void photo(id) })
@@ -232,7 +245,7 @@ const bigPhoto = computed(() => board.value?.photos.find(p => p.id === big.value
             <span class="small" :class="m.state === 'late' ? 'bad' : 'muted'">{{ m.done_at ? `${m.done_by_name} ${hhmm(m.done_at, tz)}` : t('dk.st.' + m.state) }}
               <template v-if="m.late_min && m.done_at"> · {{ t('dk.late_n', { n: m.late_min }) }}</template>
               <template v-if="m.via === 'desk'"> · {{ t('dk.rv.desk') }}</template>
-              <template v-else-if="m.distance_m !== null && m.distance_m > 300"> · {{ t('dk.away', { m: m.distance_m }) }}</template>
+              <template v-else-if="m.distance_m !== null"> · {{ t('dk.away', { m: m.distance_m }) }}</template>
               <button v-if="(m.status === 'done' && m.review !== 'redo') || (manage && m.status === 'missed')" class="btn small lookb" data-act="look" @click="look(sel, m)">{{ m.status === 'missed' ? t('dk.rv.note_btn') : t('dk.look') }}</button></span>
           </div>
           <div class="row acts">

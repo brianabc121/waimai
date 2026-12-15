@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -101,6 +102,15 @@ func (a *App) syncTrainingDue(ctx context.Context, tx pgx.Tx, merchantID int64) 
 	now := time.Now()
 	want := map[[2]int64]dueHave{}
 	var order [][2]int64
+	// the stores each (manual, person) matches in, in order: looked up once
+	// rather than the whole list again for every pair (B17b-11)
+	stores := map[[2]int64][]int64{}
+	for _, x := range matches {
+		k := [2]int64{x.manual, x.user}
+		if l := stores[k]; len(l) == 0 || l[len(l)-1] != x.branch {
+			stores[k] = append(l, x.branch)
+		}
+	}
 	for _, x := range matches {
 		k := [2]int64{x.manual, x.user}
 		w, seen := want[k]
@@ -130,20 +140,8 @@ func (a *App) syncTrainingDue(ctx context.Context, tx pgx.Tx, merchantID int64) 
 	}
 	// the branch kept must be one they still match in
 	for k, w := range want {
-		ok := false
-		for _, x := range matches {
-			if x.manual == k[0] && x.user == k[1] && x.branch == w.branch {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			for _, x := range matches {
-				if x.manual == k[0] && x.user == k[1] {
-					w.branch = x.branch
-					break
-				}
-			}
+		if l := stores[k]; !slices.Contains(l, w.branch) {
+			w.branch = l[0]
 			want[k] = w
 		}
 	}
@@ -283,17 +281,26 @@ func (a *App) TrainingDueSweep(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	// a merchant whose sync fails is said, and the others, the reminders
+	// and the exams go on (review 5b80f72 B17b-10); a count is kept once
+	// its transaction is done (B17a-10)
 	n := 0
+	var errs []error
 	for _, id := range merchants {
+		var k int
 		if err := a.inTx(ctx, func(tx pgx.Tx) error {
-			k, err := a.syncTrainingDue(ctx, tx, id)
-			n += k
+			var err error
+			k, err = a.syncTrainingDue(ctx, tx, id)
 			return err
 		}); err != nil {
-			return n, err
+			errs = append(errs, fmt.Errorf("training of merchant %d: %w", id, err))
+			continue
 		}
+		n += k
 	}
+	reminded := 0
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		reminded = 0
 		rows, err := tx.Query(ctx, `SELECT a.manual_id, a.user_id, m.title, a.due_on, (now() AT TIME ZONE b.timezone)::date
 			FROM training_assignments a JOIN training_manuals m ON m.id = a.manual_id JOIN branches b ON b.id = a.branch_id
 			WHERE a.due_on IS NOT NULL AND m.status = 'published' AND m.deleted_at IS NULL
@@ -327,16 +334,19 @@ func (a *App) TrainingDueSweep(ctx context.Context) (int, error) {
 			if _, err := tx.Exec(ctx, `UPDATE training_assignments SET reminded_on=$3 WHERE manual_id=$1 AND user_id=$2`, x.manual, x.user, x.today); err != nil {
 				return err
 			}
-			n++
+			reminded++
 		}
 		return nil
 	})
 	if err != nil {
-		return n, err
+		errs = append(errs, err)
+	} else {
+		n += reminded
 	}
 	// the exams (docs/TRAINING_EXAM_DESIGN.md §13.3: the same turn)
 	k, err := a.examSweep(ctx)
-	return n + k, err
+	errs = append(errs, err)
+	return n + k, errors.Join(errs...)
 }
 
 // ---- Q7: a manual on goods is a must for those who make them ----
@@ -421,6 +431,14 @@ type TrainingBoard struct {
 	Posts   []TrainingTarget `json:"posts"`
 }
 
+// trainingBoardRow is which must-learn rows (a, of the manual m) belong to
+// the table of store b: the person works there (not the owner) and the
+// manual is for that store. The table and the reminder go by it alike, so
+// whoever the table shows as not done is who "提醒" reaches (B17b-5).
+const trainingBoardRow = `EXISTS (SELECT 1 FROM user_branch_roles r JOIN users ru ON ru.id = r.user_id
+		WHERE r.user_id = a.user_id AND r.branch_id = b.id AND r.role <> 'owner' AND ru.active AND ru.deleted_at IS NULL)
+	AND (m.all_branches OR EXISTS (SELECT 1 FROM training_manual_branches mb WHERE mb.manual_id = m.id AND mb.branch_id = b.id))`
+
 // TrainingProgressTable is who of the store's staff learned which of the
 // manuals they have to (§6.4), worked out afresh first.
 func (a *App) TrainingProgressTable(ctx context.Context, u *User, branchID int64) (*TrainingBoard, error) {
@@ -478,8 +496,7 @@ func (a *App) TrainingProgressTable(ctx context.Context, u *User, branchID int64
 			coalesce((SELECT sum(v.seconds) FROM training_views v WHERE v.user_id = a.user_id AND v.manual_id = a.manual_id), 0)
 		FROM training_assignments a JOIN training_manuals m ON m.id = a.manual_id JOIN branches b ON b.id = $1
 		LEFT JOIN training_progress p ON p.user_id = a.user_id AND p.manual_id = a.manual_id
-		WHERE a.user_id = ANY($2) AND m.status = 'published' AND m.deleted_at IS NULL
-			AND (m.all_branches OR EXISTS (SELECT 1 FROM training_manual_branches mb WHERE mb.manual_id = m.id AND mb.branch_id = $1))
+		WHERE a.user_id = ANY($2) AND m.status = 'published' AND m.deleted_at IS NULL AND `+trainingBoardRow+`
 		ORDER BY m.published_at, m.id`, branchID, ids)
 	if err != nil {
 		return nil, err
@@ -660,6 +677,9 @@ func (a *App) TrainingProgressDetail(ctx context.Context, u *User, branchID, man
 // errTrainingNudged: the people were reminded of this manual today.
 var errTrainingNudged = Err(409, "TRAINING_NUDGED", "they were reminded of this manual today")
 
+// errTrainingAllDone: nobody of the store still has to learn the manual.
+var errTrainingAllDone = Err(409, "TRAINING_ALL_DONE", "nobody of the store still has to learn this manual")
+
 // NudgeTraining reminds the store's people who have not learned a manual
 // yet (§6.4 "提醒没学完的人"): once a day. It says how many were reminded.
 func (a *App) NudgeTraining(ctx context.Context, u *User, branchID, manualID int64) (int, error) {
@@ -675,7 +695,7 @@ func (a *App) NudgeTraining(ctx context.Context, u *User, branchID, manualID int
 		rows, err := tx.Query(ctx, `UPDATE training_assignments a SET nudged_on = (now() AT TIME ZONE b.timezone)::date
 			FROM training_manuals m, branches b
 			WHERE a.manual_id = $1 AND m.id = a.manual_id AND m.merchant_id = $3 AND m.status = 'published' AND m.deleted_at IS NULL
-				AND b.id = $2 AND a.branch_id = $2
+				AND b.id = $2 AND `+trainingBoardRow+`
 				AND a.nudged_on IS DISTINCT FROM (now() AT TIME ZONE b.timezone)::date
 				AND NOT EXISTS (SELECT 1 FROM training_progress p WHERE p.user_id = a.user_id AND p.manual_id = a.manual_id AND p.done_at IS NOT NULL)
 			RETURNING a.user_id, m.title, a.due_on, EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id = a.user_id)`, manualID, branchID, s.merchant)
@@ -696,6 +716,19 @@ func (a *App) NudgeTraining(ctx context.Context, u *User, branchID, manualID int
 			return err
 		}
 		if len(list) == 0 {
+			// the same rows as the table: was everyone reminded today, or
+			// has nobody left to learn it (B17b-5)
+			var left bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM training_assignments a JOIN training_manuals m ON m.id = a.manual_id
+					JOIN branches b ON b.id = $2
+				WHERE a.manual_id = $1 AND m.merchant_id = $3 AND m.status = 'published' AND m.deleted_at IS NULL AND `+trainingBoardRow+`
+					AND NOT EXISTS (SELECT 1 FROM training_progress p WHERE p.user_id = a.user_id AND p.manual_id = a.manual_id AND p.done_at IS NOT NULL))`,
+				manualID, branchID, s.merchant).Scan(&left); err != nil {
+				return err
+			}
+			if !left {
+				return errTrainingAllDone
+			}
 			return errTrainingNudged
 		}
 		for _, x := range list {

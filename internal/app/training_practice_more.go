@@ -14,8 +14,10 @@ import (
 const (
 	// the store's hardest questions (§6.1 "易错题")
 	practiceHardMax = 20
-	// a person's mock exams kept (§6.5)
-	mockKeep = 10
+	// a person's mock exams kept (§6.5), each merchant's; and those of the
+	// last 30 days for its table, at most so many
+	mockKeep   = 10
+	mockKeep30 = 300
 	// three questions a day (§6.4)
 	dailyN = 3
 	// a question not done for this long comes before new ones (§6.4)
@@ -102,18 +104,31 @@ func (a *App) practiceMore(ctx context.Context, u *User, out *TrainingPractice, 
 // the wrong ones due again (a day, three days, a week after), then those not
 // done for longest, then new ones. Off when no merchant of theirs has it on.
 func (a *App) practiceDaily(ctx context.Context, u *User, pool []bankQuestion, merchants []int64) (*PracticeDaily, error) {
+	// the day of a store the person works at (not one deleted, not one of
+	// someone else's), and only the questions of merchants that have it on
+	// (review 5b80f72 B17a-14)
 	var merchant int64
 	var tz string
 	err := a.DB.QueryRow(ctx, `SELECT m.id, b.timezone FROM merchants m
-		JOIN branches b ON b.merchant_id = m.id
+		JOIN branches b ON b.merchant_id = m.id AND b.deleted_at IS NULL
+		JOIN user_branch_roles r ON r.branch_id = b.id AND r.user_id = $2
 		WHERE m.id = ANY($1) AND m.training_daily
-		ORDER BY m.id, b.id LIMIT 1`, merchants).Scan(&merchant, &tz)
+		ORDER BY m.id, b.id LIMIT 1`, merchants, u.ID).Scan(&merchant, &tz)
 	if isNoRows(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	rows, err := a.DB.Query(ctx, `SELECT id FROM merchants WHERE id = ANY($1) AND training_daily`, merchants)
+	if err != nil {
+		return nil, err
+	}
+	on, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	pool = slices.DeleteFunc(slices.Clone(pool), func(q bankQuestion) bool { return !slices.Contains(on, q.Merchant) })
 	day := practiceDay(time.Now(), tz)
 	d := &PracticeDaily{Day: day}
 	err = a.DB.QueryRow(ctx, `SELECT keys, closed FROM training_daily WHERE user_id=$1 AND day=$2`, u.ID, day).Scan(&d.Keys, &d.Closed)
@@ -269,8 +284,15 @@ func (a *App) SaveMock(ctx context.Context, u *User, in MockInput) (*MockScore, 
 			Scan(&m.ID, &m.At); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM training_mocks WHERE user_id=$1 AND id NOT IN
-			(SELECT id FROM training_mocks WHERE user_id=$1 ORDER BY at DESC, id DESC LIMIT $2)`, u.ID, mockKeep)
+		// each merchant's own: the latest ten, and those of 30 days its
+		// table counts (at most mockKeep30), so one merchant's mocks do not
+		// push out another's and the month's count is all of them (review
+		// 5b80f72 B17a-13)
+		_, err := tx.Exec(ctx, `DELETE FROM training_mocks WHERE user_id=$1 AND merchant_id=$2 AND id NOT IN
+			(SELECT id FROM training_mocks WHERE user_id=$1 AND merchant_id=$2 ORDER BY at DESC, id DESC LIMIT $3)
+			AND (at <= now() - interval '30 days' OR id NOT IN
+				(SELECT id FROM training_mocks WHERE user_id=$1 AND merchant_id=$2 ORDER BY at DESC, id DESC LIMIT $4))`,
+			u.ID, merchant, mockKeep, mockKeep30)
 		return err
 	})
 	if err != nil {

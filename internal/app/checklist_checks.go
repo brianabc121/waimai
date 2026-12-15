@@ -152,6 +152,10 @@ type CkReview struct {
 
 var errCkReview = Err(http.StatusConflict, "NOT_DONE", "only an item done can be looked at")
 
+// errCkRunSkipped: the time is "not this time": nobody could redo an item
+// of it (B18-8).
+var errCkRunSkipped = Err(http.StatusConflict, "RUN_SKIPPED", "this time is marked not to be done: take that back first")
+
 // ReviewChecklistMark is the manager's look at an item. Sent back, it is
 // added again to its time, due in so many minutes, even after the time
 // closed; the photos taken before stay (§9.2).
@@ -180,6 +184,9 @@ func (a *App) ReviewChecklistMark(ctx context.Context, u *User, branchID, markID
 		case in.Redo:
 			if m.status != "done" || m.review == "redo" {
 				return errCkReview
+			}
+			if m.runStatus == "skipped" {
+				return errCkRunSkipped
 			}
 			if in.Reason == "" {
 				return ErrValidation("say why it is sent back")
@@ -353,7 +360,11 @@ func (a *App) UnskipChecklistRun(ctx context.Context, u *User, branchID, runID i
 		if err := unskipMarks(ctx, tx, runID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "checklist.unskip", map[string]any{"run_id": runID})
+		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "checklist.unskip", map[string]any{"run_id": runID}); err != nil {
+			return err
+		}
+		// the phones and the back office see it is to be done again (B18-13)
+		return notify(ctx, tx, Event{BranchID: branchID})
 	})
 }
 
@@ -530,6 +541,12 @@ func (a *App) summarizeChecklists(ctx context.Context, now time.Time) (int, erro
 }
 
 func (a *App) summarizeDay(ctx context.Context, b *ckBranch, day string, now time.Time) (bool, error) {
+	// sent already: the day's board is not worked out again every minute
+	// of the three hours (B18-14)
+	var done bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM checklist_summaries WHERE branch_id=$1 AND day=$2)`, b.id, day).Scan(&done); err != nil || done {
+		return false, err
+	}
 	board, err := a.ChecklistBoard(ctx, b.id, day, now)
 	if err != nil {
 		return false, err

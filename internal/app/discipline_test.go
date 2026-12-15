@@ -60,12 +60,13 @@ func TestDisciplineRules(t *testing.T) {
 	if mine.Unread != 3 || len(mine.Rules) != 3 || mine.Rules[0].ReadAt != nil {
 		t.Fatalf("mine %+v", mine)
 	}
-	n, err := a.ReadStoreRules(ctx, f.lin, f.s.branchID, nil)
+	seen := rulesSeen(mine)
+	n, err := a.ReadStoreRules(ctx, f.lin, f.s.branchID, seen)
 	noErr(t, err)
 	if mine, _ = a.MyStoreRulesOf(ctx, f.lin, f.s.branchID, "zh"); n != 3 || mine.Unread != 0 || mine.Rules[0].ReadAt == nil {
 		t.Fatalf("read %d %+v", n, mine)
 	}
-	if n, _ = a.ReadStoreRules(ctx, f.lin, f.s.branchID, nil); n != 0 {
+	if n, _ = a.ReadStoreRules(ctx, f.lin, f.s.branchID, seen); n != 0 {
 		t.Fatalf("read again %d", n)
 	}
 	if rulesIn(t, f)["attendance"].Read != 1 {
@@ -122,7 +123,10 @@ func TestDisciplineWarnings(t *testing.T) {
 	})
 	noErr(t, err)
 	att, cash := ids[0], ids[1]
-	noErr(t, func() error { _, err := a.ReadStoreRules(ctx, f.lin, f.s.branchID, []int64{att}); return err }())
+	noErr(t, func() error {
+		_, err := a.ReadStoreRules(ctx, f.lin, f.s.branchID, []app.RuleSeen{{ID: att, Version: 1}})
+		return err
+	}())
 
 	// last week's rota, and 小林's clockings: late on Monday, early on
 	// Tuesday, not there on Wednesday
@@ -363,4 +367,13 @@ func TestDisciplineWarnings(t *testing.T) {
 	noErr(t, err)
 	_, err = a.StaffActionsOf(ctx, userByLogin(t, cashier), f.s.branchID, app.ActionQuery{}, now)
 	wantCode(t, err, "FORBIDDEN")
+}
+
+// rulesSeen is the rules as the page showed them.
+func rulesSeen(m *app.MyStoreRules) []app.RuleSeen {
+	var out []app.RuleSeen
+	for _, r := range m.Rules {
+		out = append(out, app.RuleSeen{ID: r.ID, Version: r.Version})
+	}
+	return out
 }

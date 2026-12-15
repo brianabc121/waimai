@@ -7,7 +7,7 @@ import { ref } from 'vue'
 import { get, post } from '../../api'
 import { session } from '../../session'
 import { fileUrl, type QKind, type TFile } from '../../training'
-import { keepPictures, offline } from './offline'
+import { keepPictures, offline, refused } from './offline'
 
 export interface PChapter { key: string; manual?: number; title: string; clear: number }
 export interface PQuestion {
@@ -120,8 +120,9 @@ export function mark(key: string, what: { star?: boolean; out?: boolean }) {
 
 let sending = false
 // sendPracticeOps sends what waited, in order: answers together, up to 200
-// at once. A refusal drops what was refused (a question no longer practised);
-// no signal stops it until the network is back.
+// at once. A refusal (a 4xx about the answers) drops what was refused (a
+// question no longer practised); no signal, a server error, too many requests
+// or being signed out stops it and keeps the queue.
 export async function sendPracticeOps() {
   const user = me()
   if (!user || sending) return
@@ -146,7 +147,7 @@ export async function sendPracticeOps() {
           const m = await post<PMine>('/work/practice/mark', { key: op.key, star: op.star, out: !!op.out })
           if (practice.value && !pending().slice(1).some(x => x.key === op.key)) practice.value.mine[op.key] = m
         }
-      } catch (e) { if (offline(e)) break }
+      } catch (e) { if (!refused(e)) break }
       writeJSON(opsKey(user), pending().slice(n))
       keepNow()
     }

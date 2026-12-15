@@ -390,8 +390,12 @@ func TestChecklistPlatformTemplates(t *testing.T) {
 	// an English store gets the translation, English when its own is not there
 	var id int64
 	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM checklist_platform_templates WHERE key=$1`, key).Scan(&id))
+	// made from the texts as they are (the hash of the Chinese written): a
+	// translation of an earlier wording is not used (review 5b80f72 B18-10)
 	_, err = a.DB.Exec(ctx, `INSERT INTO content_translations (entity, entity_id, field, lang, branch_id, text, status, source_hash)
-		VALUES ('ck_template', $1, 'name', 'en', NULL, 'Fryer oil', 'machine', ''), ('ck_template', $1, 'i0.fixes', 'en', NULL, 'Turned it off', 'machine', '')`, id)
+		VALUES ('ck_template', $1, 'name', 'en', NULL, 'Fryer oil', 'machine', md5('zh' || chr(31) || '炸炉换油')),
+			('ck_template', $1, 'i0.fixes', 'en', NULL, 'Turned it off', 'machine', md5('zh' || chr(31) || '关火')),
+			('ck_template', $1, 'i0.name', 'en', NULL, 'Old first item', 'machine', md5('zh' || chr(31) || '旧的第一项'))`, id)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE branches SET menu_lang='th' WHERE id=$1`, f.s.branchID)
 	noErr(t, err)

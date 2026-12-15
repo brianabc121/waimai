@@ -252,9 +252,11 @@ func TestTrainingPracticeMore(t *testing.T) {
 	}
 	sc, err := a.ExamScoreTable(ctx, ts.owner, bid)
 	noErr(t, err)
+	// the store counts all twelve of the 30 days, though the person's own
+	// list keeps the last ten (review 5b80f72 B17a-13)
 	for _, row := range sc.People {
-		if row.UserID == ts.cook.ID && (row.Practice.Mocks != 10 || row.Practice.MockBest == nil || *row.Practice.MockBest != 100) {
-			t.Fatalf("the store sees 10, best 100: %+v", row.Practice)
+		if row.UserID == ts.cook.ID && (row.Practice.Mocks != 12 || row.Practice.MockBest == nil || *row.Practice.MockBest != 100) {
+			t.Fatalf("the store sees 12, best 100: %+v", row.Practice)
 		}
 	}
 }

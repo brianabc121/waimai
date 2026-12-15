@@ -41,11 +41,18 @@ watch(() => ask.value.from, f => { if (ask.value.unit !== 'day' || ask.value.to 
 // what the server says, a moment after the last change
 const seen = ref<RequestLeave | null>(null), problem = ref('')
 let timer = 0
+// only the answer to the last change is shown: a slow one for an earlier
+// date is left (review 5b80f72 F09b-12)
+let asked = 0
 watch(ask, a => {
   clearTimeout(timer)
+  const n = ++asked
   if (!props.preview || !a.type_id || !a.from) { seen.value = null; return }
   timer = window.setTimeout(async () => {
-    try { seen.value = await props.preview!(a); problem.value = '' } catch (e) { seen.value = null; problem.value = rqError(e) }
+    try {
+      const x = await props.preview!(a)
+      if (n === asked) { seen.value = x; problem.value = '' }
+    } catch (e) { if (n === asked) { seen.value = null; problem.value = rqError(e) } }
   }, 300)
 }, { deep: true, immediate: true })
 onBeforeUnmount(() => clearTimeout(timer))

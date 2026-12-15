@@ -229,6 +229,7 @@ extend({
   'jg.e.TOO_MANY_PHOTOS': ['最多 6 张照片', 'At most 6 photos'],
   'jg.e.TRANSLATE_OFF': ['平台还没设置翻译', 'Translation is not set up'],
   'jg.e.FINE_NO_MONEY': ['这个国家的罚款不能带金额，只能记录', 'Fines here carry no money: record only'],
+  'jg.e.RULES_CHANGED': ['店规刚改过，请看一遍新的再点已读', 'A rule was just changed: read the new words, then mark it read'],
   // templates (§8.1)
   'jg.tpl.1.body': ['按排班准时到店，超过 5 分钟算迟到；有事提前在工作台请假或换班。', 'Arrive on time for your shift; over 5 minutes is late. Ask for leave or a swap in the app ahead of time.'],
   'jg.tpl.1.suggest': ['一个月迟到 3 次：书面警告；5 次：最后警告', '3 times late in a month: written warning; 5: final warning'],

@@ -300,11 +300,7 @@ func (a *App) ChecklistTemplates(ctx context.Context, branchID int64) ([]CkTempl
 	if err != nil {
 		return nil, err
 	}
-	ids := []int64{}
-	for _, r := range rows {
-		ids = append(ids, r.id)
-	}
-	texts, err := templateTexts(ctx, a.DB, ids, b.MenuLang)
+	texts, err := templateTexts(ctx, a.DB, rows, b.MenuLang)
 	if err != nil {
 		return nil, err
 	}

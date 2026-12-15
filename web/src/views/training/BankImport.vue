@@ -26,7 +26,10 @@ async function send(apply: boolean) {
   } catch (e) { error.value = errText(e) } finally { busy.value = false }
 }
 function pick(e: Event) {
-  file.value = (e.target as HTMLInputElement).files?.[0] ?? null
+  const el = e.target as HTMLInputElement
+  file.value = el.files?.[0] ?? null
+  // the same file chosen again after it was put right reads again (review 5b80f72 F09a-17)
+  el.value = ''
   res.value = null
   if (file.value) void send(false)
 }

@@ -211,6 +211,7 @@ extend({
   // the errors
   'exm.e.live': ['考试已经发布，不能删除，可以“结束”', 'Published: end it instead of deleting'],
   'exm.e.nudged': ['今天已经提醒过了', 'They were reminded today'],
+  'exm.e.all_done': ['这家店没有人还要考这场', 'Nobody at this store still has this exam to take'],
   'exm.e.empty': ['选的手册里还没有题，先在手册里加小测或在题库里加题', 'The manuals chosen have no questions yet'],
   'exm.e.nobody': ['先选“发给谁”', 'Say who takes it first'],
   'exm.e.passed': ['已经合格了', 'Already passed'],

@@ -60,6 +60,12 @@ import { tones } from '../tones'
 import { keepGet } from '../keep'
 
 const router = useRouter(), route = useRoute()
+// a page marked fresh is a page of its own for every address: a copy opened
+// from the manual's editor edits the copy (review 5b80f72 F09a-1)
+const viewKey = computed(() => {
+  const f = route.meta.fresh
+  return f === 'full' ? `${session.branchId}|${route.fullPath}` : f ? `${session.branchId}|${route.path}` : String(session.branchId)
+})
 const shell = useShell('store')
 const role = computed(() => currentRole()?.role ?? '')
 // a page the person's role may not open (docs/STAFF_ACCESS_DESIGN.md §6.4)
@@ -533,7 +539,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
       <PrepBanner v-else-if="session.branchId && officePage && route.path !== '/merchant/start'" :branch="session.branchId" :owner="owner" />
       <div v-if="!session.branchId" class="page"><div class="banner warn">{{ t('not_found') }}</div></div>
       <div v-else-if="blocked" class="page"><div class="banner warn" data-testid="no-perm">{{ t('rp.no_page') }}</div></div>
-      <router-view v-else :key="session.branchId" />
+      <router-view v-else :key="viewKey" />
     </main>
     <div v-if="opening" class="sheet-mask" @click.self="opening = false">
       <form class="sheet" data-testid="open-ordering-sheet" @submit.prevent="openOrdering">

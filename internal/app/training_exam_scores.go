@@ -195,7 +195,9 @@ func (a *App) ExamScoreTable(ctx context.Context, u *User, branchID int64) (*Exa
 				}
 			}
 		}
-		if cell.Best != nil {
+		// the average of those still asked, as the exam list's (review
+		// 5b80f72 B17a-7)
+		if cell.Best != nil && cell.Active {
 			x := sums[c.ID]
 			sums[c.ID] = [2]int{x[0] + *cell.Best, x[1] + 1}
 		}

@@ -195,6 +195,68 @@ type ckRunRow struct {
 	status              string
 }
 
+// ckDayKey is a checklist's day, shared (user 0) or of one person.
+type ckDayKey struct {
+	checklist int64
+	day       string
+	user      int64
+}
+
+type ckHaveRun struct {
+	seq int
+	row ckRunRow
+}
+
+// ckDaySlots are a day's times of a checklist; of tomorrow, only those that
+// start before it does (tonight: an hour before opening), the rest being
+// made tomorrow (B18-4).
+func ckDaySlots(rule ckRule, day, today time.Time, st ckStore) []ckSlot {
+	slots := rule.slots(day, st)
+	if day.After(today) {
+		slots = slices.DeleteFunc(slots, func(sl ckSlot) bool { return !sl.Start.Before(day) })
+	}
+	return slots
+}
+
+// ckNumber numbers a day's slots of a checklist by the times already made
+// for it (shared, or one person's): a slot is the time that starts when it
+// does; a time begun or over keeps its number, so a slot changed or added
+// in the day takes a new number rather than that one; changed again before
+// it begins, a time keeps its number and is made again (B18-3).
+func ckNumber(slots []ckSlot, runs []ckHaveRun, now time.Time) []ckSlot {
+	out := slices.Clone(slots)
+	claimed := map[int]bool{}
+	fixed := map[int]bool{}
+	top := 0
+	for _, r := range runs {
+		top = max(top, r.seq)
+		if r.row.status != "open" || !r.row.starts.After(now) {
+			fixed[r.seq] = true
+		}
+	}
+	matched := make([]bool, len(out))
+	for i, sl := range out {
+		for _, r := range runs {
+			if !claimed[r.seq] && r.row.starts.Equal(sl.Start) {
+				out[i].Seq, matched[i], claimed[r.seq] = r.seq, true, true
+				break
+			}
+		}
+	}
+	for i := range out {
+		if matched[i] {
+			continue
+		}
+		if claimed[out[i].Seq] || fixed[out[i].Seq] {
+			top++
+			out[i].Seq = top
+		}
+		claimed[out[i].Seq] = true
+		top = max(top, out[i].Seq)
+	}
+	return out
+}
+
 // PlanChecklists makes the times of every store's checklists (the worker,
 // every minute). It answers how many were made.
 func (a *App) PlanChecklists(ctx context.Context) (int, error) {
@@ -245,7 +307,9 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 		return 0, err
 	}
 	today := b.today(now)
-	days := []time.Time{today.AddDate(0, 0, -1), today}
+	// tomorrow too, for its times that start tonight (an hour before the
+	// store opens): made ahead like today's, reminded on time (B18-4)
+	days := []time.Time{today.AddDate(0, 0, -1), today, today.AddDate(0, 0, 1)}
 	// no times for the days before a checklist was written: one written at
 	// 00:05 is not yesterday's, though yesterday's would be open till 02:00
 	born := map[int64]string{}
@@ -268,11 +332,12 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 		}
 	}
 	// a day the store is shut makes no times (§6.3)
-	off, err := daysOff(ctx, a.DB, branchID, []string{days[0].Format("2006-01-02"), days[1].Format("2006-01-02")})
+	off, err := daysOff(ctx, a.DB, branchID, []string{days[0].Format("2006-01-02"), days[1].Format("2006-01-02"), days[2].Format("2006-01-02")})
 	if err != nil {
 		return 0, err
 	}
 	have := map[ckRunKey]ckRunRow{}
+	byDay := map[ckDayKey][]ckHaveRun{}
 	if err := rowsEach(ctx, a.DB, `SELECT id, checklist_id, to_char(day, 'YYYY-MM-DD'), seq, COALESCE(user_id, 0), starts_at, due_at,
 			closes_at, status FROM checklist_runs WHERE branch_id=$1 AND day >= $2::date`, []any{branchID, days[0].Format("2006-01-02")},
 		func(r pgx.Rows) error {
@@ -282,6 +347,8 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 				return err
 			}
 			have[k] = row
+			dk := ckDayKey{k.checklist, k.day, k.user}
+			byDay[dk] = append(byDay[dk], ckHaveRun{k.seq, row})
 			return nil
 		}); err != nil {
 		return 0, err
@@ -315,18 +382,21 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 			if _, shut := off[d]; shut || d < born[c.ID] {
 				continue
 			}
-			for _, sl := range rule.slots(day, b.ckStore) {
-				if !sl.Close.After(now) {
+			slots := ckDaySlots(rule, day, today, b.ckStore)
+			if c.Split == "each" {
+				// a person's own time: made once it starts, while they work
+				open := slices.ContainsFunc(slots, func(sl ckSlot) bool { return sl.Close.After(now) && !sl.Start.After(now) })
+				if !open {
 					continue
 				}
-				if c.Split == "each" {
-					if sl.Start.After(now) {
-						continue
-					}
-					if err := load(); err != nil {
-						return made, err
-					}
-					for _, id := range ckAssigned(c.Targets, people) {
+				if err := load(); err != nil {
+					return made, err
+				}
+				for _, id := range ckAssigned(c.Targets, people) {
+					for _, sl := range ckNumber(slots, byDay[ckDayKey{c.ID, d, id}], now) {
+						if !sl.Close.After(now) || sl.Start.After(now) {
+							continue
+						}
 						k := ckRunKey{c.ID, d, sl.Seq, id}
 						want[k] = true
 						if _, ok := have[k]; ok || !duty.at(id) {
@@ -341,6 +411,11 @@ func (a *App) planBranch(ctx context.Context, branchID int64, now time.Time) (in
 							made++
 						}
 					}
+				}
+				continue
+			}
+			for _, sl := range ckNumber(slots, byDay[ckDayKey{c.ID, d, 0}], now) {
+				if !sl.Close.After(now) {
 					continue
 				}
 				k := ckRunKey{c.ID, d, sl.Seq, 0}
@@ -390,7 +465,7 @@ func (a *App) makeRun(ctx context.Context, c *Checklist, branchID int64, day str
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		err := tx.QueryRow(ctx, `INSERT INTO checklist_runs (checklist_id, branch_id, day, seq, user_id, name, icon, starts_at, due_at,
-				closes_at, assignees) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+				closes_at, assignees, closes_planned) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10)
 			ON CONFLICT (checklist_id, branch_id, day, seq, COALESCE(user_id, 0)) DO NOTHING RETURNING id`,
 			c.ID, branchID, day, sl.Seq, user, c.Name, c.Icon, sl.Start, sl.Due, sl.Close, assignees).Scan(&id)
 		if isNoRows(err) {
@@ -887,21 +962,24 @@ func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang 
 	}
 	// today's, and yesterday's still open; the shared ones sent to the
 	// person, their own, and any they did
-	runs, err := scanRuns(ctx, a.DB, now, `r.branch_id=$1 AND (r.day = $2::date OR (r.day = $2::date - 1 AND r.closes_at > $3))
+	// and tomorrow's that start tonight (B18-4)
+	tomorrow := today.AddDate(0, 0, 1)
+	runs, err := scanRuns(ctx, a.DB, now, `r.branch_id=$1 AND (r.day = $2::date OR (r.day = $2::date - 1 AND r.closes_at > $3)
+			OR (r.day = $2::date + 1 AND r.starts_at < $6))
 		AND ((r.user_id IS NULL AND r.checklist_id = ANY($4)) OR r.user_id=$5
 			OR EXISTS (SELECT 1 FROM checklist_marks m WHERE m.run_id = r.id AND m.done_by=$5))`,
-		branchID, out.Day, now, shared, u.ID)
+		branchID, out.Day, now, shared, u.ID, tomorrow)
 	if err != nil {
 		return nil, err
 	}
 	// "each" times not made yet: the person's, later today (none on a day
 	// the store is shut)
-	off, err := daysOff(ctx, a.DB, branchID, []string{out.Day})
+	off, err := daysOff(ctx, a.DB, branchID, []string{out.Day, tomorrow.Format("2006-01-02")})
 	if err != nil {
 		return nil, err
 	}
-	if _, shut := off[out.Day]; shut {
-		each = nil
+	if b.preparing {
+		each = nil // a store not open yet makes no times
 	}
 	// nor in the person's approved leave (docs/STAFF_REQUEST_DESIGN.md §6.5)
 	leaves, err := approvedLeaves(ctx, a.DB, branchID, today, today.AddDate(0, 0, 2), []int64{u.ID})
@@ -916,24 +994,51 @@ func (a *App) WorkChecklists(ctx context.Context, u *User, branchID int64, lang 
 		}
 		return false
 	}
-	madeEach := map[[2]int64]bool{}
+	// a slot is made when the person has their own time of that day that
+	// starts then: not someone else's they helped with, nor yesterday's
+	// (B18-6)
+	type madeKey struct {
+		checklist int64
+		day       string
+		starts    int64
+	}
+	madeEach := map[madeKey]bool{}
+	mineEach := map[ckDayKey][]ckHaveRun{}
 	for _, r := range runs {
-		if r.UserID != nil {
-			madeEach[[2]int64{r.ChecklistID, int64(r.Seq)}] = true
+		if r.UserID != nil && *r.UserID == u.ID {
+			madeEach[madeKey{r.ChecklistID, r.Day, r.StartsAt.Unix()}] = true
+			k := ckDayKey{r.ChecklistID, r.Day, 0}
+			mineEach[k] = append(mineEach[k], ckHaveRun{r.Seq, ckRunRow{id: r.ID, starts: r.StartsAt, status: r.Status}})
 		}
 	}
 	for _, c := range mine {
-		if c.Split != "each" || each == nil {
+		// a checklist switched off makes no more times: its time begun is
+		// still listed, to finish (B18-5)
+		if c.Split != "each" || each == nil || c.Status != "on" {
 			continue
 		}
-		for _, sl := range c.rule().slots(today, b.ckStore) {
-			if madeEach[[2]int64{c.ID, int64(sl.Seq)}] || !sl.Close.After(now) || onLeave(sl.Start) {
+		// none for the days before it was written, as the planner does
+		born := ""
+		var at time.Time
+		if err := a.DB.QueryRow(ctx, `SELECT created_at FROM checklists WHERE id=$1 AND created_at <= $2`, c.ID, now).Scan(&at); err == nil {
+			born = b.today(at).Format("2006-01-02")
+		} else if !isNoRows(err) {
+			return nil, err
+		}
+		for _, day := range []time.Time{today, tomorrow} {
+			d := day.Format("2006-01-02")
+			if _, shut := off[d]; shut || d < born {
 				continue
 			}
-			uid := u.ID
-			runs = append(runs, &CkRun{ChecklistID: c.ID, Name: c.Name, Icon: c.Icon, Day: out.Day, Seq: sl.Seq, Split: "each",
-				UserID: &uid, StartsAt: sl.Start, DueAt: sl.Due, ClosesAt: sl.Close, Status: "open",
-				State: runState(now, "open", sl.Start, sl.Due), Total: len(c.Items), Assignees: []int64{u.ID}, Doers: []int64{}})
+			for _, sl := range ckNumber(ckDaySlots(c.rule(), day, today, b.ckStore), mineEach[ckDayKey{c.ID, d, 0}], now) {
+				if madeEach[madeKey{c.ID, d, sl.Start.Unix()}] || !sl.Close.After(now) || onLeave(sl.Start) {
+					continue
+				}
+				uid := u.ID
+				runs = append(runs, &CkRun{ChecklistID: c.ID, Name: c.Name, Icon: c.Icon, Day: d, Seq: sl.Seq, Split: "each",
+					UserID: &uid, StartsAt: sl.Start, DueAt: sl.Due, ClosesAt: sl.Close, Status: "open",
+					State: runState(now, "open", sl.Start, sl.Due), Total: len(c.Items), Assignees: []int64{u.ID}, Doers: []int64{}})
+			}
 		}
 	}
 	slices.SortStableFunc(runs, func(x, y *CkRun) int { return x.StartsAt.Compare(y.StartsAt) })
@@ -1079,6 +1184,7 @@ type ckMarkRow struct {
 	album, selfie       bool
 	retestOf, redoOf    *int64
 	review              string
+	planned             time.Time // the time's own closing, before any follow-up
 	runName             string
 	runDue              time.Time
 	tz                  string
@@ -1089,13 +1195,13 @@ func lockMark(ctx context.Context, tx pgx.Tx, markID int64) (*ckMarkRow, error) 
 	err := tx.QueryRow(ctx, `SELECT r.id, r.branch_id, r.checklist_id, r.user_id, m.status, m.method, r.status, r.starts_at,
 			r.closes_at, m.due_at, m.min_photos, m.max_photos, m.done_by, m.done_at, m.item_id, m.sort, m.name, m.unit, m.low, m.high,
 			m.fixes, m.skip_reasons, m.retest_min, c.grace_min, m.tell_boss, m.skippable, m.album, m.selfie, m.retest_of, m.redo_of,
-			m.review, r.name, r.due_at, b.timezone
+			m.review, r.name, r.due_at, b.timezone, COALESCE(r.closes_planned, r.closes_at)
 		FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id JOIN checklists c ON c.id = r.checklist_id
 		JOIN branches b ON b.id = r.branch_id WHERE m.id=$1 FOR UPDATE OF m, r`, markID).
 		Scan(&m.runID, &m.branchID, &m.checklistID, &m.user, &m.status, &m.method, &m.runStatus, &m.starts, &m.closes, &m.due,
 			&m.minPhotos, &m.maxPhotos, &m.doneBy, &m.doneAt, &m.itemID, &m.sort, &m.name, &m.unit, &m.low, &m.high, &m.fixes,
 			&m.skipReasons, &m.retestMin, &m.grace, &m.tellBoss, &m.skippable, &m.album, &m.selfie, &m.retestOf, &m.redoOf,
-			&m.review, &m.runName, &m.runDue, &m.tz)
+			&m.review, &m.runName, &m.runDue, &m.tz, &m.planned)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -1300,8 +1406,9 @@ func addFollowUp(ctx context.Context, tx pgx.Tx, m *ckMarkRow, of int64, kind st
 		retestOf, redoOf); err != nil {
 		return err
 	}
-	// it can be done late as long as the checklist lets an item be
-	slack := m.closes.Sub(m.runDue)
+	// it can be done late as long as the checklist lets an item be: the
+	// time's own slack, not one a follow-up before stretched
+	slack := max(m.planned.Sub(m.runDue), 0)
 	_, err := tx.Exec(ctx, `UPDATE checklist_runs SET closes_at = GREATEST(closes_at, $2::timestamptz),
 		status = CASE WHEN status IN ('done', 'late', 'missed') THEN 'open' ELSE status END, done_at = NULL WHERE id=$1`, m.runID, due.Add(slack))
 	return err
@@ -1335,6 +1442,14 @@ func (a *App) UndoChecklistMark(ctx context.Context, u *User, markID int64, now 
 			return errCkUndo
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM checklist_marks WHERE retest_of=$1`, markID); err != nil {
+			return err
+		}
+		// the closing the retest put off comes back: the time's own, or
+		// what the follow-ups still there need (B18-11)
+		if _, err := tx.Exec(ctx, `UPDATE checklist_runs r SET closes_at = GREATEST(COALESCE(r.closes_planned, r.closes_at), r.due_at,
+				(SELECT max(f.due_at) FROM checklist_marks f WHERE f.run_id = r.id AND (f.retest_of IS NOT NULL OR f.redo_of IS NOT NULL))
+				+ (COALESCE(r.closes_planned, r.closes_at) - r.due_at))
+			WHERE r.id=$1`, m.runID); err != nil {
 			return err
 		}
 		status := "todo"
@@ -1415,6 +1530,17 @@ func (a *App) AddChecklistPhotoMeta(ctx context.Context, u *User, markID int64, 
 	if album && !albumOK {
 		return 0, ErrValidation("this item takes photos taken now, not from the album")
 	}
+	// enough photos already: refused before the file is stored. Two phones
+	// at once may still both get here; the file of the one refused below is
+	// used by nothing, and the clean-up of the object store takes it away
+	// (CleanUploads, a week on) (B18-15)
+	var have int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM checklist_photos WHERE mark_id=$1 AND purged_at IS NULL`, markID).Scan(&have); err != nil {
+		return 0, err
+	}
+	if have >= m.maxPhotos {
+		return 0, errCkTooManyPhotos(m.maxPhotos)
+	}
 	f, err := a.place(ctx, "checklist_photo", branchID, up, jpegOnly)
 	if err != nil {
 		return 0, err
@@ -1433,7 +1559,7 @@ func (a *App) AddChecklistPhotoMeta(ctx context.Context, u *User, markID int64, 
 			return err
 		}
 		if n >= lm.maxPhotos {
-			return Err(http.StatusConflict, "TOO_MANY_PHOTOS", fmt.Sprintf("this item takes at most %d photos", lm.maxPhotos))
+			return errCkTooManyPhotos(lm.maxPhotos)
 		}
 		if takenAt != nil && (takenAt.After(now.Add(5*time.Minute)) || takenAt.Before(now.Add(-24*time.Hour))) {
 			takenAt = nil // a phone's clock far off says nothing
@@ -1449,8 +1575,13 @@ func (a *App) AddChecklistPhotoMeta(ctx context.Context, u *User, markID int64, 
 	return id, err
 }
 
+func errCkTooManyPhotos(max int) error {
+	return Err(http.StatusConflict, "TOO_MANY_PHOTOS", fmt.Sprintf("this item takes at most %d photos", max))
+}
+
 // DeleteChecklistPhoto drops a photo of an item not yet done, by the person
-// who took it.
+// who took it (its file, used by nothing then, goes with the clean-up of
+// the object store).
 func (a *App) DeleteChecklistPhoto(ctx context.Context, u *User, photoID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `DELETE FROM checklist_photos p USING checklist_marks m

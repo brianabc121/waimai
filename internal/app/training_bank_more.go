@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -172,9 +173,13 @@ func (a *App) ImportBankSheet(ctx context.Context, u *User, branchID int64, cont
 			byTitle[k] = c
 		}
 	}
+	// what the bank has: an AI draft not taken in is not (review 5b80f72
+	// B17a-16)
 	have := map[string]bool{}
 	for _, q := range bank.Questions {
-		have[strconv.FormatInt(q.Chapter, 10)+"|"+sameText(q.Text)] = true
+		if !q.Draft {
+			have[strconv.FormatInt(q.Chapter, 10)+"|"+sameText(q.Text)] = true
+		}
 	}
 	out := &BankImport{Rows: []BankImportRow{}}
 	seen := map[string]bool{}
@@ -249,8 +254,32 @@ func (a *App) ImportBankSheet(ctx context.Context, u *User, branchID int64, cont
 	}
 	if apply {
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			// looked at again in the transaction: the same file sent twice
+			// at once adds its questions once (review 5b80f72 B17a-16)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(19313, $1::int)`, s.merchant); err != nil {
+				return err
+			}
+			now := map[string]bool{}
+			if err := rowsEach(ctx, tx, `SELECT coalesce(manual_id, 0), text FROM training_bank_questions
+				WHERE merchant_id = $1 AND status = 'live' AND deleted_at IS NULL`, []any{s.merchant}, func(row pgx.Rows) error {
+				var m int64
+				var text string
+				if err := row.Scan(&m, &text); err != nil {
+					return err
+				}
+				now[strconv.FormatInt(m, 10)+"|"+sameText(text)] = true
+				return nil
+			}); err != nil {
+				return err
+			}
 			for i := range out.Rows {
 				r := &out.Rows[i]
+				if r.Result == "same" && !now[strconv.FormatInt(r.Manual, 10)+"|"+sameText(r.Text)] {
+					r.Result = "new" // gone meanwhile: back in
+				}
+				if r.Result == "new" && now[strconv.FormatInt(r.Manual, 10)+"|"+sameText(r.Text)] {
+					r.Result = "same"
+				}
 				if r.Result != "new" {
 					continue
 				}
@@ -431,11 +460,15 @@ func (a *App) TrainingBankAI(ctx context.Context, u *User, branchID int64, in Ba
 			return nil, err
 		}
 		err = a.inTx(ctx, func(tx pgx.Tx) error {
+			// tried again after a deadlock: counted from the start again
+			// (review 5b80f72 B17a-10)
+			seen := maps.Clone(have)
+			r.Made = 0
 			for _, x := range qs {
-				if have[sameText(x.Text)] {
+				if seen[sameText(x.Text)] {
 					continue
 				}
-				have[sameText(x.Text)] = true
+				seen[sameText(x.Text)] = true
 				if err := insertBankQuestion(ctx, tx, s.merchant, branchID, m.ID, x, false, "ai", "draft", u.ID); err != nil {
 					return err
 				}
@@ -459,7 +492,7 @@ func (a *App) bankAIDraft(ctx context.Context, u *User, branchID, merchant int64
 	if utf8.RuneCountInString(words)-utf8.RuneCountInString(m.Title) < trainingAIQuizMin {
 		return nil, errTrainingAIShort
 	}
-	if err := a.trainingAICount(ctx, merchant, p.AIDay); err != nil {
+	if err := a.trainingAICount(ctx, merchant, branchID, p.AIDay); err != nil {
 		return nil, err
 	}
 	ctx = withAIUse(ctx, AIUse{Feature: "training_write", Step: "bank", BranchID: branchID, ActorKind: "staff", ActorID: u.ID,
@@ -537,16 +570,20 @@ func (a *App) KeepBankDrafts(ctx context.Context, u *User, branchID int64, ids [
 		return 0, ErrValidation("one to 200 questions")
 	}
 	n := 0
+	var homes []int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, coalesce(manual_id, 0) FROM training_bank_questions
+		// tried again after a deadlock: counted from the start again
+		// (review 5b80f72 B17a-10)
+		n, homes = 0, []int64{}
+		rows, err := tx.Query(ctx, `SELECT id, coalesce(manual_id, 0), branch_id FROM training_bank_questions
 			WHERE id = ANY($1) AND merchant_id = $2 AND status = 'draft' AND deleted_at IS NULL FOR UPDATE`, ids, s.merchant)
 		if err != nil {
 			return err
 		}
-		type draft struct{ id, chapter int64 }
+		type draft struct{ id, chapter, branch int64 }
 		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (draft, error) {
 			var d draft
-			return d, r.Scan(&d.id, &d.chapter)
+			return d, r.Scan(&d.id, &d.chapter, &d.branch)
 		})
 		if err != nil {
 			return err
@@ -565,6 +602,9 @@ func (a *App) KeepBankDrafts(ctx context.Context, u *User, branchID int64, ids [
 			if _, err := tx.Exec(ctx, `UPDATE training_bank_questions SET status='live', updated_at=now() WHERE id=$1`, d.id); err != nil {
 				return err
 			}
+			if !slices.Contains(homes, d.branch) {
+				homes = append(homes, d.branch)
+			}
 			n++
 		}
 		return nil
@@ -572,7 +612,11 @@ func (a *App) KeepBankDrafts(ctx context.Context, u *User, branchID int64, ids [
 	if err != nil {
 		return 0, err
 	}
-	_ = a.QueueTranslate(ctx, branchID, false)
+	// translated with the store each question was written at, where its
+	// words are read from (review 5b80f72 B17a-11)
+	for _, b := range homes {
+		_ = a.QueueTranslate(ctx, b, false)
+	}
 	return n, nil
 }
 
@@ -819,6 +863,11 @@ func (a *App) ExamScoresExport(ctx context.Context, u *User, branchID int64) (*E
 		titles[id] = t
 	}
 	rows.Close()
+	// cut off half way: an error, not a sheet with titles missing (review
+	// 5b80f72 B17a-17)
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
 	out := []ExamQuestionRate{}
 	for _, e := range table.Exams {
 		list := []*examTally{}

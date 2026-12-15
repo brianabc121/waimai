@@ -48,7 +48,7 @@ func TestChecklistStockItems(t *testing.T) {
 	noErr(t, err)
 	runID := runOf(t, d, "收档清单").ID
 	_, err = a.DB.Exec(ctx, `UPDATE checklist_runs SET starts_at = now() - interval '10 minutes', due_at = now() + interval '1 hour',
-		closes_at = now() + interval '2 hours' WHERE id=$1`, runID)
+		closes_at = now() + interval '2 hours', closes_planned = now() + interval '2 hours' WHERE id=$1`, runID)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE checklist_marks SET due_at = now() + interval '1 hour' WHERE run_id=$1`, runID)
 	noErr(t, err)
