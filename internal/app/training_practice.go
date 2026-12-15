@@ -8,10 +8,13 @@ package app
 // reciting) and sends the answers back, many at a time when it was offline.
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -309,14 +312,17 @@ func (a *App) PracticeAnswers(ctx context.Context, u *User, in []PracticeAnswer)
 	now := time.Now()
 	answers := []PracticeAnswer{}
 	keys := []string{}
+	// an answer whose time cannot be right (none, ahead, too old) is put at
+	// now, each one a microsecond after the one before: two answers to one
+	// question both count, in the order sent (review 5b80f72 B17a-3)
+	fixed := 0
 	for _, x := range in {
 		if _, ok := byKey[x.Key]; !ok {
 			continue
 		}
-		if x.At.IsZero() || x.At.After(now) {
-			x.At = now
-		} else if x.At.Before(now.AddDate(0, 0, -practiceKeepDays)) {
-			x.At = now
+		if x.At.IsZero() || x.At.After(now) || x.At.Before(now.AddDate(0, 0, -practiceKeepDays)) {
+			x.At = now.Add(time.Duration(fixed) * time.Microsecond)
+			fixed++
 		}
 		answers = append(answers, x)
 		keys = append(keys, x.Key)
@@ -325,6 +331,7 @@ func (a *App) PracticeAnswers(ctx context.Context, u *User, in []PracticeAnswer)
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		stats := map[statKey][2]int{}
 		for _, x := range answers {
 			q := byKey[x.Key]
 			right := rightAnswer(q.Q, x.Picked)
@@ -356,23 +363,50 @@ func (a *App) PracticeAnswers(ctx context.Context, u *User, in []PracticeAnswer)
 				rights = 1
 			}
 			day := practiceDay(x.At, zones[q.Branch])
-			if _, err := tx.Exec(ctx, `INSERT INTO training_question_stats (merchant_id, qkey, day, tries, rights) VALUES ($1, $2, $3, 1, $4)
-				ON CONFLICT (merchant_id, qkey, day) DO UPDATE SET tries = training_question_stats.tries + 1,
-					rights = training_question_stats.rights + EXCLUDED.rights`, q.Merchant, q.Key, day, rights); err != nil {
-				return err
-			}
+			k := statKey{q.Merchant, q.Key, day}
+			c := stats[k]
+			c[0]++
+			c[1] += rights
+			stats[k] = c
 			if _, err := tx.Exec(ctx, `INSERT INTO training_practice_days (user_id, merchant_id, day, answered, rights) VALUES ($1, $2, $3, 1, $4)
 				ON CONFLICT (user_id, merchant_id, day) DO UPDATE SET answered = training_practice_days.answered + 1,
 					rights = training_practice_days.rights + EXCLUDED.rights`, u.ID, q.Merchant, day, rights); err != nil {
 				return err
 			}
 		}
-		return nil
+		// the store's counts last, in the order of the keys, as an exam
+		// handed in writes them (review 5b80f72 B17a-4)
+		return writeQuestionStats(ctx, tx, stats)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return practiceMine(ctx, a.DB, u.ID, keys)
+}
+
+// statKey is a row of the store's counts of a question: merchant, question,
+// day.
+type statKey struct {
+	merchant int64
+	key, day string
+}
+
+// writeQuestionStats adds tries and rights to the store's counts, in the
+// order of merchant, question and day.
+func writeQuestionStats(ctx context.Context, tx pgx.Tx, stats map[statKey][2]int) error {
+	keys := slices.Collect(maps.Keys(stats))
+	slices.SortFunc(keys, func(x, y statKey) int {
+		return cmp.Or(cmp.Compare(x.merchant, y.merchant), strings.Compare(x.key, y.key), strings.Compare(x.day, y.day))
+	})
+	for _, k := range keys {
+		c := stats[k]
+		if _, err := tx.Exec(ctx, `INSERT INTO training_question_stats (merchant_id, qkey, day, tries, rights) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (merchant_id, qkey, day) DO UPDATE SET tries = training_question_stats.tries + EXCLUDED.tries,
+				rights = training_question_stats.rights + EXCLUDED.rights`, k.merchant, k.key, k.day, c[0], c[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PracticeMark stars a question or takes it off, or takes it out of the wrong

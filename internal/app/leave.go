@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -251,12 +252,25 @@ func (a *App) SaveLeaveType(ctx context.Context, u *User, branchID int64, in Lea
 				u.ID).Scan(&id)
 		}
 		var code string
-		err := tx.QueryRow(ctx, `SELECT code FROM leave_types WHERE id=$1 AND merchant_id=$2 FOR UPDATE`, in.ID, b.merchantID).Scan(&code)
+		var unit string
+		err := tx.QueryRow(ctx, `SELECT code, unit FROM leave_types WHERE id=$1 AND merchant_id=$2 FOR UPDATE`, in.ID, b.merchantID).Scan(&code, &unit)
 		if isNoRows(err) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		// days and hours are not the same numbers: a kind already given or
+		// taken keeps its unit (review 5b80f72 B16-15)
+		if in.Unit != unit {
+			var used bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_ledger WHERE type_id=$1)
+				OR EXISTS (SELECT 1 FROM staff_leaves WHERE type_id=$1)`, in.ID).Scan(&used); err != nil {
+				return err
+			}
+			if used {
+				return Err(http.StatusConflict, "LEAVE_UNIT_IN_USE", "this kind of leave has been given or taken: its unit stays")
+			}
 		}
 		if code == "" && in.Name == "" {
 			return ErrValidation("a name is required")
@@ -313,7 +327,8 @@ func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
 func parseClock(s string) (int, bool) {
 	var h, m int
-	if len(s) != 5 || s[2] != ':' {
+	// four digits: no sign, no space ("-1:30", " 9:00"; review 5b80f72 B16-17)
+	if len(s) != 5 || s[2] != ':' || strings.IndexFunc(s[:2]+s[3:], func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
 		return 0, false
 	}
 	if _, err := fmt.Sscanf(s, "%02d:%02d", &h, &m); err != nil || h > 23 || m > 59 {
@@ -394,8 +409,10 @@ func spanLeave(ctx context.Context, q Querier, b *rqBranch, userID int64, typ *L
 			s.days = 0.5
 		}
 	case "hour":
+		// at most a day for each day: 12 hours of a long shift are a day
+		// off, not one and a half (review 5b80f72 B16-22)
 		if len(s.workDays) > 0 {
-			s.days = round2(s.ends.Sub(s.starts).Hours() / dayHours)
+			s.days = min(round2(s.ends.Sub(s.starts).Hours()/dayHours), float64(len(s.workDays)))
 		}
 	}
 	if typ.Unit == "hour" {
@@ -430,7 +447,18 @@ func scheduleDays(ctx context.Context, q Querier, b *rqBranch, userID int64, fir
 	}
 	who := rotaWho{user: userID}.key()
 	if !rd.scheduled(who) {
-		return nil, false, nil
+		// no shift in these days is days off, not "no rota", when the person
+		// is on it around them: a store copying its weeks has no template
+		// (review 5b80f72 B16-12, B16-28)
+		var on bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rota_templates WHERE branch_id=$1 AND user_id=$2)
+			OR EXISTS (SELECT 1 FROM rota_shifts WHERE branch_id=$1 AND (user_id=$2 OR from_user_id=$2)
+				AND day BETWEEN $3::date - 28 AND $4::date + 28)`, b.id, userID, first, last).Scan(&on); err != nil {
+			return nil, false, err
+		}
+		if !on {
+			return nil, false, nil
+		}
 	}
 	out := map[string]bool{}
 	for _, s := range rd.shifts {
@@ -483,7 +511,9 @@ func hiredOn(ctx context.Context, q Querier, merchantID, userID int64, loc *time
 // leave would take.
 type leaveSum struct{ left, used, granted, pending float64 }
 
-func leaveSums(ctx context.Context, q Querier, merchantID int64, users []int64, year int) (map[[2]int64]*leaveSum, error) {
+// The year is the store's (tz): a grant made at its midnight on 1 January is
+// that year's, though UTC is still in the last (review 5b80f72 B16-13).
+func leaveSums(ctx context.Context, q Querier, merchantID int64, users []int64, year int, tz string) (map[[2]int64]*leaveSum, error) {
 	out := map[[2]int64]*leaveSum{}
 	get := func(u, t int64) *leaveSum {
 		k := [2]int64{u, t}
@@ -493,9 +523,9 @@ func leaveSums(ctx context.Context, q Querier, merchantID int64, users []int64, 
 		return out[k]
 	}
 	err := rowsEach(ctx, q, `SELECT user_id, type_id, sum(amount)::float8,
-			COALESCE(-sum(amount) FILTER (WHERE kind IN ('use', 'return') AND extract(year FROM at) = $3), 0)::float8,
-			COALESCE(sum(amount) FILTER (WHERE kind IN ('grant', 'overtime') AND extract(year FROM at) = $3), 0)::float8
-		FROM leave_ledger WHERE merchant_id=$1 AND user_id = ANY($2) GROUP BY user_id, type_id`, []any{merchantID, users, year},
+			COALESCE(-sum(amount) FILTER (WHERE kind IN ('use', 'return') AND extract(year FROM at AT TIME ZONE $4) = $3), 0)::float8,
+			COALESCE(sum(amount) FILTER (WHERE kind IN ('grant', 'overtime') AND extract(year FROM at AT TIME ZONE $4) = $3), 0)::float8
+		FROM leave_ledger WHERE merchant_id=$1 AND user_id = ANY($2) GROUP BY user_id, type_id`, []any{merchantID, users, year, tz},
 		func(r pgx.Rows) error {
 			var u, t int64
 			var x leaveSum
@@ -525,7 +555,7 @@ func leaveSums(ctx context.Context, q Querier, merchantID int64, users []int64, 
 }
 
 func (a *App) balancesOf(ctx context.Context, q Querier, b *rqBranch, userID int64, types []*LeaveType, now time.Time) ([]LeaveBalance, error) {
-	sums, err := leaveSums(ctx, q, b.merchantID, []int64{userID}, now.In(b.loc).Year())
+	sums, err := leaveSums(ctx, q, b.merchantID, []int64{userID}, now.In(b.loc).Year(), b.loc.String())
 	if err != nil {
 		return nil, err
 	}
@@ -546,7 +576,7 @@ func (a *App) balancesOf(ctx context.Context, q Querier, b *rqBranch, userID int
 			x.Left = &v
 		}
 		if t.AfterMonths > 0 && !hired.IsZero() {
-			on := hired.AddDate(0, t.AfterMonths, 0)
+			on := addMonths(hired, t.AfterMonths)
 			x.EligibleOn = on.Format("2006-01-02")
 			x.Eligible = !on.After(now)
 		}
@@ -767,7 +797,7 @@ func grantKey(t *LeaveType, hired, today time.Time) (string, time.Time) {
 	if hired.IsZero() {
 		return "", time.Time{}
 	}
-	eligible := hired.AddDate(0, t.AfterMonths, 0)
+	eligible := addMonths(hired, t.AfterMonths)
 	if today.Before(eligible) {
 		return "", time.Time{}
 	}
@@ -799,12 +829,10 @@ func grantKey(t *LeaveType, hired, today time.Time) (string, time.Time) {
 func (a *App) GrantLeave(ctx context.Context) (int, error) {
 	now := time.Now()
 	// people whose last day is over leave the store (§7.7)
-	n, err := a.carryOutResigns(ctx, now)
-	if err != nil {
-		return n, err
-	}
-	m, err := a.grantLeaveAt(ctx, now)
-	return n + m, err
+	// a leaving that fails does not stop the grants (review 5b80f72 B16-32)
+	n, err1 := a.carryOutResigns(ctx, now)
+	m, err2 := a.grantLeaveAt(ctx, now)
+	return n + m, errors.Join(err1, err2)
 }
 
 func (a *App) grantLeaveAt(ctx context.Context, now time.Time) (int, error) {
@@ -828,51 +856,65 @@ func (a *App) grantLeaveAt(ctx context.Context, now time.Time) (int, error) {
 		return 0, err
 	}
 	made := 0
+	// a merchant that fails is said and the others get theirs (review
+	// 5b80f72 B16-32)
+	var errs []error
 	for _, m := range merchants {
-		loc, err := time.LoadLocation(m.tz)
+		n, err := a.grantMerchant(ctx, m.merchantID, m.tz, now)
+		made += n
 		if err != nil {
-			loc = time.UTC
+			errs = append(errs, fmt.Errorf("leave grants of merchant %d: %w", m.merchantID, err))
 		}
-		local := now.In(loc)
-		today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-		rows, err := a.DB.Query(ctx, `SELECT `+leaveTypeCols+` FROM leave_types WHERE merchant_id=$1 AND active AND yearly IS NOT NULL
-			ORDER BY id`, m.merchantID)
-		if err != nil {
-			return made, err
-		}
-		types, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*LeaveType, error) { return scanLeaveType(r) })
-		if err != nil {
-			return made, err
-		}
-		var users []int64
-		if err := rowsEach(ctx, a.DB, `SELECT DISTINCT r.user_id FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id
+	}
+	return made, errors.Join(errs...)
+}
+
+// grantMerchant makes a merchant's grants due today.
+func (a *App) grantMerchant(ctx context.Context, merchantID int64, tz string, now time.Time) (int, error) {
+	made := 0
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		loc = time.UTC
+	}
+	local := now.In(loc)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	rows, err := a.DB.Query(ctx, `SELECT `+leaveTypeCols+` FROM leave_types WHERE merchant_id=$1 AND active AND yearly IS NOT NULL
+			ORDER BY id`, merchantID)
+	if err != nil {
+		return made, err
+	}
+	types, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*LeaveType, error) { return scanLeaveType(r) })
+	if err != nil {
+		return made, err
+	}
+	var users []int64
+	if err := rowsEach(ctx, a.DB, `SELECT DISTINCT r.user_id FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id
 			JOIN users u ON u.id = r.user_id WHERE b.merchant_id=$1 AND r.role <> 'owner' AND u.active AND u.deleted_at IS NULL
-			ORDER BY 1`, []any{m.merchantID}, func(r pgx.Rows) error {
-			var id int64
-			if err := r.Scan(&id); err != nil {
-				return err
-			}
-			users = append(users, id)
-			return nil
-		}); err != nil {
+			ORDER BY 1`, []any{merchantID}, func(r pgx.Rows) error {
+		var id int64
+		if err := r.Scan(&id); err != nil {
+			return err
+		}
+		users = append(users, id)
+		return nil
+	}); err != nil {
+		return made, err
+	}
+	for _, uid := range users {
+		hired, _, err := hiredOn(ctx, a.DB, merchantID, uid, loc)
+		if err != nil {
 			return made, err
 		}
-		for _, uid := range users {
-			hired, _, err := hiredOn(ctx, a.DB, m.merchantID, uid, loc)
+		for _, t := range types {
+			key, _ := grantKey(t, hired, today)
+			if key == "" {
+				continue
+			}
+			n, err := a.grantOne(ctx, merchantID, uid, t, key)
 			if err != nil {
 				return made, err
 			}
-			for _, t := range types {
-				key, _ := grantKey(t, hired, today)
-				if key == "" {
-					continue
-				}
-				n, err := a.grantOne(ctx, m.merchantID, uid, t, key)
-				if err != nil {
-					return made, err
-				}
-				made += n
-			}
+			made += n
 		}
 	}
 	return made, nil
@@ -891,6 +933,17 @@ func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveTy
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_ledger WHERE merchant_id=$1 AND user_id=$2 AND type_id=$3
 			AND kind='grant' AND grant_key=$4)`, merchantID, userID, t.ID, key).Scan(&done); err != nil || done {
 			return err
+		}
+		// a year of service between grants on the anniversary: the hire date
+		// put right (or the account's day taken for it until then) makes
+		// another anniversary, not a second grant that year (review 5b80f72
+		// B16-14)
+		if strings.HasPrefix(key, "H") {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_ledger WHERE merchant_id=$1 AND user_id=$2 AND type_id=$3
+				AND kind='grant' AND grant_key LIKE 'H%' AND at > now() - interval '1 year' + interval '2 days')`,
+				merchantID, userID, t.ID).Scan(&done); err != nil || done {
+				return err
+			}
 		}
 		var left float64
 		var granted bool

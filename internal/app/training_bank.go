@@ -346,8 +346,8 @@ func (a *App) TrainingBankOf(ctx context.Context, u *User, branchID int64) (*Tra
 	if p, err := a.trainingPlatform(ctx); err != nil {
 		return nil, err
 	} else if out.AI = trainingAIModel(p) != ""; out.AI {
-		if err := a.DB.QueryRow(ctx, `SELECT $2 - coalesce((SELECT n FROM training_ai_uses WHERE merchant_id=$1 AND day=current_date), 0)`,
-			s.merchant, p.AIDay).Scan(&out.AILeft); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT $3 - coalesce((SELECT n FROM training_ai_uses WHERE merchant_id=$1 AND day=`+trainingAIDay+`), 0)`,
+			s.merchant, branchID, p.AIDay).Scan(&out.AILeft); err != nil {
 			return nil, err
 		}
 		out.AILeft = max(out.AILeft, 0)

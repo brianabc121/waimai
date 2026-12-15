@@ -6,6 +6,7 @@
 // it belongs to the account: another person on the same phone sees none of
 // it, and signing out, or an account switched off, throws it away.
 import { ApiError, get, post } from '../../api'
+import { refusedStatus } from '../../httpStatus'
 import { session } from '../../session'
 import { fileUrl, type TRead, type TShelf, type TStep } from '../../training'
 
@@ -73,10 +74,21 @@ export async function keepPictures(user: number, urls: string[]) {
   try {
     const c = await caches.open(filesCache(user))
     for (const u of urls) {
-      if (await c.match(u)) continue
-      // the bytes, or the object store's (no CORS there): kept as they come
-      const res = await fetch(u, { credentials: 'include', mode: 'no-cors' })
-      if (res.ok || res.type === 'opaque') await c.put(u, res)
+      // a copy whose status could be read is kept; one that could not (the
+      // object store's, no CORS there) is fetched again each time online, so
+      // a 403 or 404 kept by mistake is replaced (review 5b80f72 F09a-11)
+      const hit = await c.match(u)
+      if (hit && hit.type !== 'opaque') continue
+      let res: Response
+      try {
+        res = await fetch(u, { credentials: 'include' })
+        if (!res.ok) continue
+      } catch {
+        // the redirect to the object store without CORS: only an opaque copy
+        res = await fetch(u, { credentials: 'include', mode: 'no-cors' })
+        if (res.type !== 'opaque') continue
+      }
+      await c.put(u, res)
     }
   } catch { /* storage full or off: they open online */ }
 }
@@ -95,6 +107,10 @@ export async function keepAhead(s: TShelf, lang: string) {
 
 // ---- what is read without signal
 export const offline = (e: unknown) => !(e instanceof ApiError) || e.status === 0
+// refused: the server said no to this one (a 4xx that is about the request).
+// A server error, too many requests or being signed out keeps the queue: it
+// is sent again later (httpStatus.ts).
+export const refused = (e: unknown) => e instanceof ApiError && refusedStatus(e.status)
 
 function ops(user: number): TrainingOp[] {
   try { const v = JSON.parse(localStorage.getItem(opsKey(user)) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
@@ -108,7 +124,8 @@ export function queueOp(op: TrainingOp) {
 }
 let sending = false
 // sendOps sends what waited, in order; a step the server refuses is dropped
-// ("我学会了" before every step was seen, say), a network failure stops it.
+// ("我学会了" before every step was seen, say); no signal, a server error,
+// too many requests or being signed out stops it and keeps the queue.
 export async function sendOps() {
   const user = me()
   if (!user || sending) return
@@ -118,7 +135,7 @@ export async function sendOps() {
       const list = ops(user)
       if (!list.length) break
       const op = list[0]
-      try { await post(`/work/training/${op.id}/${op.path}`, op.body) } catch (e) { if (offline(e)) break }
+      try { await post(`/work/training/${op.id}/${op.path}`, op.body) } catch (e) { if (!refused(e)) break }
       localStorage.setItem(opsKey(user), JSON.stringify(ops(user).slice(1)))
     }
   } finally { sending = false }

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -749,7 +750,12 @@ func (a *App) finishTry(ctx context.Context, tx pgx.Tx, id int64) error {
 		clear = wrongClearDefault
 	}
 	day := practiceDay(at, tz)
-	for _, p := range r.paper {
+	// the store's counts in the order of the questions' keys: people
+	// handing in at once take the rows in one order, not each their paper's
+	// (review 5b80f72 B17a-4)
+	paper := slices.Clone(r.paper)
+	slices.SortFunc(paper, func(x, y examPaperQ) int { return strings.Compare(x.Key, y.Key) })
+	for _, p := range paper {
 		got, answered := r.Picked[p.Key]
 		right := answered && rightAnswer(TrainingQuestion{Answer: p.Answer}, got)
 		n := 0
@@ -761,7 +767,9 @@ func (a *App) finishTry(ctx context.Context, tx pgx.Tx, id int64) error {
 				rights = training_question_stats.rights + EXCLUDED.rights`, r.merchant, p.Key, day, n); err != nil {
 			return err
 		}
-		if answered && !p.ExamOnly {
+		// one left blank is wrong in the score, and in the wrong book too
+		// (§6.3; review 5b80f72 B17a-15)
+		if !p.ExamOnly {
 			if err := bookAnswer(ctx, tx, r.user, r.merchant, p.Key, right, at, clear); err != nil {
 				return err
 			}

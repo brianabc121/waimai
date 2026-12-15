@@ -51,11 +51,15 @@ function build() {
     : props.mode === 'star' ? qs.filter(q => p.mine[q.key]?.star) : qs
   idx.value = where.value ? Math.min(savedAt(where.value), Math.max(0, list.value.length - 1)) : 0
 }
+// built: "no questions" shows only once the round is taken (review 5b80f72
+// F09a-16: the day's three read afresh first)
+const built = ref(false)
 onMounted(async () => {
   try {
     // the day's three come with the questions: read afresh
     if (!practice.value || props.mode === 'daily') await loadPractice(locale.value)
     build()
+    built.value = true
   } catch (e) { error.value = errText(e) }
 })
 watch(locale, () => { void loadPractice(locale.value).catch(() => undefined) })
@@ -108,7 +112,11 @@ function star() {
 }
 function next() {
   if (idx.value < list.value.length - 1) idx.value++
-  else finished.value = true
+  else {
+    finished.value = true
+    // a round done: next time it starts from the first again (review 5b80f72 F09a-15)
+    if (where.value) saveAt(where.value, 0)
+  }
   window.scrollTo({ top: 0 })
 }
 function prev() { if (idx.value > 0) idx.value-- }
@@ -164,7 +172,7 @@ const emptyText = computed(() => props.mode === 'wrong' ? t('exm.empty.wrong') :
     </header>
     <div v-if="practiceKept" class="trd-note" data-testid="practice-kept">{{ t('exm.kept') }}</div>
     <div v-if="error" class="trd-pad"><div class="banner bad">{{ error }}</div></div>
-    <div v-else-if="practice && !list.length" class="exr-empty muted" data-testid="run-empty">{{ emptyText }}</div>
+    <div v-else-if="built && practice && !list.length" class="exr-empty muted" data-testid="run-empty">{{ emptyText }}</div>
 
     <template v-else-if="finished">
       <div class="trq-body exr-done" data-testid="run-done">

@@ -53,7 +53,14 @@ const under = computed(() => {
 // a post or a listing opens in a window; a job is shown beside its list by the list itself
 const overKind = computed(() => /^\/(p|market)\//.exec(route.path)?.[1] as 'p' | 'market' | undefined)
 const view = (page: VNode | undefined) => under.value ? h(under.value.c, under.value.props) : page
-const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => under.value ? keyOf(under.value.path, under.value.c) : keyOf(r.path, page?.type)
+const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => under.value ? keyOf(under.value.path, under.value.c) : freshKey(r) ?? keyOf(r.path, page?.type)
+// a page of its own for every address of a page marked fresh, when it is not
+// in a layout (the layouts key their own): the next try of an exam is not
+// the last one's page (review 5b80f72 F09a-5)
+function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
+  const f = r.matched.length === 1 ? r.matched[0].meta.fresh : undefined
+  return f === 'full' ? r.fullPath : f ? r.path : undefined
+}
 </script>
 
 <template>

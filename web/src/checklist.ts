@@ -1,6 +1,7 @@
 // The daily checklists (docs/CHECKLIST_DESIGN.md): what the back office and
 // the workbench share — the shapes the server answers, times in the store's
 // zone, and the words for states and ways of proving an item.
+import { tryAgainStatus } from './httpStatus'
 import { extend, t } from './i18n'
 import { clock } from './views/staff/time'
 
@@ -279,6 +280,7 @@ extend({
   'dk.e.POST_NAME_TAKEN': ['已经有这个岗位了', 'The store already has that post'],
   'dk.e.NEED_FIX': ['选一个处理办法，或写一句做了什么', 'Pick what was done about it, or write a line'],
   'dk.e.NOT_DONE': ['这一项还没做完，或者已经打回了', 'This item is not done, or it was sent back already'],
+  'dk.e.RUN_SKIPPED': ['这一次已经标了“这次不做”，先收回再打回重做', 'This time is marked not to be done: take that back before sending an item back'],
   // the third batch: scanning, offline, what looks wrong (§10)
   'dk.m.scan': ['扫码', 'Scan'],
   'dk.e.OFFLINE_TOO_OLD': ['没网时做的太久以前了（或手机时间不对），请联网后重做', 'Done offline too long ago (or the phone\'s clock is off): do it again with signal'],
@@ -292,6 +294,14 @@ extend({
   'dk.flag.offline': ['离线补交', 'Sent later (offline)'],
   'dk.watched': ['经理会查看', 'The manager will look at it'],
 })
+
+// retryPhoto: a picture that could not be read for now (no signal, the
+// server's own trouble, too many at once) is read again next time; one
+// purged or not allowed is not (review 5b80f72 F09b-14).
+export function retryPhoto(e: unknown): boolean {
+  const status = (e as { status?: number })?.status
+  return typeof status !== 'number' || tryAgainStatus(status)
+}
 
 // errText words an error of these pages.
 export function ckError(e: unknown): string {

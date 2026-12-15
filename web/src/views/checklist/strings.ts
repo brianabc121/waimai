@@ -70,6 +70,8 @@ extend({
   'dk.many.times': ['几个钟点', 'At set times'],
   'dk.many.every': ['每隔一段时间', 'Every so often'],
   'dk.f.times_ph': ['钟点，用逗号隔开，比如 10:00, 14:00, 18:00', 'Times, e.g. 10:00, 14:00, 18:00'],
+  'dk.f.times_bad': ['这些钟点没看懂：{bad}。请写成 9:00、13:30 这样', 'These times could not be read: {bad}. Write them like 9:00, 13:30'],
+  'dk.f.times_none': ['至少写一个钟点，比如 9:00', 'Write at least one time, like 9:00'],
   'dk.f.every': ['每', 'Every'],
   'dk.f.every_until': ['分钟一次，到', 'min, until'],
   'dk.f.grace': ['宽限', 'Grace'],

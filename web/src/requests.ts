@@ -289,6 +289,7 @@ extend({
   'rq.e.LEAVE_OVERLAP': ['这段时间你已经请过假了', 'You already have leave at this time'],
   'rq.e.LEAVE_BLACKOUT': ['这几天店里不批假（比如店庆、节日）', 'The store takes no leave on these days (a holiday, say)'],
   'rq.e.LEAVE_NO_HOURS': ['这种假不能按小时请', 'This kind of leave is not taken by the hour'],
+  'rq.e.LEAVE_UNIT_IN_USE': ['这种假已经发过或请过，不能再改按天还是按小时', 'This kind of leave has been given or taken: day or hour stays as it is'],
   'rq.e.PUNCH_NO_SHIFT': ['那天找不到对应的打卡记录，改选“整个班”', 'No clocking found that day; choose "the whole shift"'],
   'rq.e.PUNCH_OVERLAP': ['这段时间和已有的打卡记录重叠', 'This overlaps a shift already recorded'],
   'rq.e.PUNCH_FUTURE': ['补卡的时间还没到', 'That time has not come yet'],

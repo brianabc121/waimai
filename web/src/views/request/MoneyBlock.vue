@@ -40,11 +40,19 @@ const dueText = (v: number) => v < 0 ? t('jc.b.owes', { n: m(-v) }) : v > 0 ? t(
 
 // the receipts' photos: fetched with the session, shown as object URLs
 const urls = ref<Record<number, string>>({})
+// a receipt shot again keeps its id: its picture is read again when the
+// request comes back, not the one kept here (review 5b80f72 F09b-6)
+const reshot = new Set<number>()
 async function loadPhotos() {
   for (const x of receipts.value) {
-    if (!x.photo || urls.value[x.id]) continue
+    if (!x.photo || (urls.value[x.id] && !reshot.has(x.id))) continue
+    reshot.delete(x.id)
     const path = office.value ? `/merchant/branches/${props.r.branch_id}/receipts/${x.id}/photo` : `/work/receipts/${x.id}/photo`
-    try { urls.value[x.id] = await blob(path) } catch { /* gone */ }
+    try {
+      const u = await blob(path), old = urls.value[x.id]
+      urls.value[x.id] = u
+      if (old) URL.revokeObjectURL(old)
+    } catch { /* gone */ }
   }
 }
 watch(receipts, loadPhotos, { immediate: true })
@@ -56,7 +64,7 @@ function shoot(id: number, e: Event) {
   const input = e.target as HTMLInputElement
   const f = input.files?.[0]
   input.value = ''
-  if (f) emit('shoot', id, f)
+  if (f) { reshot.add(id); emit('shoot', id, f) }
 }
 const moveState = (x: StaffMove) => x.cancelled_at ? 'cancelled' : x.kind === 'receive' ? '' : x.received_at ? 'got' : x.disputed_at ? 'disputed' : 'waiting'
 const mayAnswer = (x: StaffMove) => !office.value && props.r.mine && x.kind !== 'receive' && !x.received_at && !x.disputed_at && !x.cancelled_at

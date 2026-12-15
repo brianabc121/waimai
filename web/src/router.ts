@@ -221,7 +221,9 @@ export const router = createRouter({
         { path: 'hiring', component: () => import('./views/hiring/HiringView.vue') },
         // training manuals (docs/TRAINING_DESIGN.md §6, §8.4)
         { path: 'training', component: () => import('./views/training/TrainingView.vue') },
-        { path: 'training/edit/:id(\\d+)', component: () => import('./views/training/ManualEditor.vue'), props: r => ({ id: Number(r.params.id) }) },
+        // fresh: a page of its own for every address (a copy opened from the
+        // editor, the next try of an exam) (review 5b80f72 F09a-1, F09a-5)
+        { path: 'training/edit/:id(\\d+)', component: () => import('./views/training/ManualEditor.vue'), meta: { fresh: 'path' }, props: r => ({ id: Number(r.params.id) }) },
         { path: 'training/preview/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'),
           props: r => ({ id: Number(r.params.id), mode: 'preview', backTo: '/merchant/training', version: Number(r.query.version) || 0 }) },
         { path: 'training/read/:id(\\d+)', component: () => import('./views/training/ManualReader.vue'),
@@ -232,11 +234,11 @@ export const router = createRouter({
         // exams (docs/TRAINING_EXAM_DESIGN.md §7)
         { path: 'training/exams/new', component: () => import('./views/training/ExamEditor.vue'), props: { id: 0 } },
         { path: 'training/exams/:id(\\d+)', component: () => import('./views/training/ExamEditor.vue'), props: r => ({ id: Number(r.params.id) }) },
-        { path: 'training/exam/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'),
+        { path: 'training/exam/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'), meta: { fresh: 'path' },
           props: r => ({ exam: Number(r.params.id), place: 'office', backTo: '/merchant/training?tab=mine' }) },
-        { path: 'training/exam-try/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'),
+        { path: 'training/exam-try/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'), meta: { fresh: 'path' },
           props: r => ({ tryId: Number(r.params.id), place: 'office', backTo: '/merchant/training?tab=mine' }) },
-        { path: 'training/mock', component: () => import('./views/training/ExamRun.vue'),
+        { path: 'training/mock', component: () => import('./views/training/ExamRun.vue'), meta: { fresh: 'full' },
           props: r => ({ mock: Number(r.query.exam || 0), place: 'office', backTo: '/merchant/training?tab=mine' }) },
         // daily checklists (docs/CHECKLIST_DESIGN.md §9)
         { path: 'checklists', component: () => import('./views/checklist/ChecklistView.vue') },
@@ -261,12 +263,12 @@ export const router = createRouter({
       props: r => ({ id: Number(r.params.id), mode: 'work', backTo: '/work?tab=learn' }) },
     { path: '/work/practice', component: () => import('./views/training/QuestionRun.vue'), meta: { staff: true },
       props: r => ({ mode: String(r.query.mode || 'order'), chapter: r.query.chapter ? String(r.query.chapter) : undefined, place: 'work', backTo: '/work?tab=learn' }) },
-    { path: '/work/exam/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'), meta: { staff: true },
+    { path: '/work/exam/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'), meta: { staff: true, fresh: 'path' },
       props: r => ({ exam: Number(r.params.id), place: 'work', backTo: '/work?tab=learn&seg=exam' }) },
-    { path: '/work/exam-try/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'), meta: { staff: true },
+    { path: '/work/exam-try/:id(\\d+)', component: () => import('./views/training/ExamRun.vue'), meta: { staff: true, fresh: 'path' },
       props: r => ({ tryId: Number(r.params.id), place: 'work', backTo: '/work?tab=learn&seg=exam' }) },
     // a mock exam (docs/TRAINING_EXAM_DESIGN.md §6.5): ?exam=, none for the whole bank
-    { path: '/work/mock', component: () => import('./views/training/ExamRun.vue'), meta: { staff: true },
+    { path: '/work/mock', component: () => import('./views/training/ExamRun.vue'), meta: { staff: true, fresh: 'full' },
       props: r => ({ mock: Number(r.query.exam || 0), place: 'work', backTo: '/work?tab=learn&seg=practice' }) },
     { path: '/work/chat/:order', component: () => import('./views/chat/RiderChat.vue'), meta: { staff: true }, props: r => ({ order: String(r.params.order), side: 'rider' }) },
     { path: '/rider', redirect: '/work' },

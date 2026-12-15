@@ -89,7 +89,11 @@ async function openViews(m: TListItem) {
 // "用平台模板" copies one of the platform's templates instead (§15).
 type Start = TManual['start'] | 'platform'
 const make = reactive({ open: false, title: '', cat: null as number | null, start: 'steps' as Start, template: 'none' as TTemplate, files: [] as File[], error: '', busy: false, sending: '', tpl: 0 })
-function startNew() { Object.assign(make, { open: true, title: '', cat: cat.value || null, start: 'steps', template: 'none', files: [], error: '', busy: false, sending: '', tpl: 0 }) }
+// what a "开始做" that failed half way made: the manual and the files sent,
+// so that trying again goes on with them instead of a second draft (review
+// 5b80f72 F09a-14)
+let made: { id: number; title: string; sent: Map<File, TStep | null> } | null = null
+function startNew() { made = null; Object.assign(make, { open: true, title: '', cat: cat.value || null, start: 'steps', template: 'none', files: [], error: '', busy: false, sending: '', tpl: 0 }) }
 const starts: Start[] = ['doc', 'video', 'steps', 'platform']
 const startIcon: Record<Start, string> = { doc: '📄', video: '🎬', steps: '📝', platform: '📚' }
 const platformTpls = ref<TPlatformTemplate[] | null>(null)
@@ -124,21 +128,32 @@ async function create() {
   if (!make.title.trim()) { make.error = t('trn.e.title'); return }
   make.error = ''; make.busy = true
   try {
-    let m = await post<TManual>(`${base}/manuals`, { title: make.title.trim(), start: make.start, category_id: make.cat,
-      template: make.start === 'steps' ? make.template : 'none' })
+    let m: TManual
+    if (made && made.title === make.title.trim()) {
+      m = await get<TManual>(`${base}/manuals/${made.id}`)
+    } else {
+      m = await post<TManual>(`${base}/manuals`, { title: make.title.trim(), start: make.start, category_id: make.cat,
+        template: make.start === 'steps' ? make.template : 'none' })
+      made = { id: m.id, title: m.title, sent: new Map() }
+    }
     if (make.files.length) {
       const steps: TStep[] = []
       for (const f of make.files) {
+        // sent before the failure: its step (a picture) or already in the manual (a PDF, a video)
+        if (made.sent.has(f)) { const st = made.sent.get(f); if (st) steps.push(st); continue }
         make.sending = f.name
         const up = await uploadFile(bid, m.id, f)
         if (up.manual) m = up.manual
-        else steps.push({ id: 0, title: '', media: { file: up.file.id, kind: up.file.kind as 'image' } })
+        const st: TStep | null = up.manual ? null : { id: 0, title: '', media: { file: up.file.id, kind: up.file.kind as 'image' } }
+        made.sent.set(f, st)
+        if (st) steps.push(st)
       }
       if (steps.length) {
         m = await put<TManual>(`${base}/manuals/${m.id}`, { title: m.title, category_id: m.category_id, steps: [...m.steps, ...steps],
           all_branches: m.all_branches, branches: m.branches, see_all: m.see_all, rules: m.rules, owner_id: m.owner_id, rev: m.rev })
       }
     }
+    made = null
     make.open = false
     edit(m)
   } catch (e) { make.error = errText(e); void load() } finally { make.busy = false; make.sending = '' }

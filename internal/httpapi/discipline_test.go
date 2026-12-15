@@ -39,7 +39,12 @@ func TestDisciplineOverHTTP(t *testing.T) {
 	if mine["unread"] != 2.0 {
 		t.Fatalf("my rules: %v", mine)
 	}
-	if r := lin.want(200, "", "POST", work("/work/store-rules/read"), map[string]any{}); r["read"] != 2.0 {
+	var seen []map[string]any
+	for _, x := range mine["rules"].([]any) {
+		r := x.(map[string]any)
+		seen = append(seen, map[string]any{"id": r["id"], "version": r["version"]})
+	}
+	if r := lin.want(200, "", "POST", work("/work/store-rules/read"), map[string]any{"seen": seen}); r["read"] != 2.0 {
 		t.Fatalf("read: %v", r)
 	}
 	owner.want(200, "", "PUT", base+"/discipline-settings", map[string]any{"note_months": 3, "written_months": 12, "final_months": 12})

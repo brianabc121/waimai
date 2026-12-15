@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -134,7 +135,8 @@ func freeRotaFrom(ctx context.Context, tx pgx.Tx, branchID, userID int64, from s
 	if _, err := tx.Exec(ctx, `DELETE FROM rota_templates WHERE branch_id=$1 AND user_id=$2`, branchID, userID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE rota_shifts SET open=true, user_id=NULL, from_user_id=$2 WHERE branch_id=$1 AND user_id=$2
+	// open again: the post is told again (review 5b80f72 B16-7)
+	_, err := tx.Exec(ctx, `UPDATE rota_shifts SET open=true, user_id=NULL, from_user_id=$2, announced_at=NULL WHERE branch_id=$1 AND user_id=$2
 		AND day >= $3::date`, branchID, userID, from)
 	return err
 }
@@ -202,10 +204,14 @@ func (a *App) carryOutResigns(ctx context.Context, now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
+	// one that fails is said and the others go on: a leaving stuck every
+	// run does not hold up the ones after it (review 5b80f72 B16-32)
+	var errs []error
 	for _, r := range rows {
 		b, err := loadRqBranch(ctx, a.DB, r.branchID)
 		if err != nil {
-			return n, err
+			errs = append(errs, fmt.Errorf("leaving %d: %w", r.id, err))
+			continue
 		}
 		if r.detail.Resign == nil || b.today(now) <= r.detail.Resign.LastDay {
 			continue
@@ -267,8 +273,8 @@ func (a *App) carryOutResigns(ctx context.Context, now time.Time) (int, error) {
 			return pushRequest(ctx, tx, owners, r, "sys.push.rq.left_unsettled", name, fmtMoney(due, cur), true)
 		})
 		if err != nil {
-			return n, err
+			errs = append(errs, fmt.Errorf("leaving %d: %w", r.id, err))
 		}
 	}
-	return n, nil
+	return n, errors.Join(errs...)
 }

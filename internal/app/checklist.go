@@ -163,7 +163,7 @@ func scanChecklist(r pgx.Row) (*Checklist, error) {
 // targets and items.
 func loadChecklists(ctx context.Context, q Querier, where string, args ...any) ([]*Checklist, error) {
 	rows, err := q.Query(ctx, `SELECT `+ckCols+` FROM checklists c LEFT JOIN users u ON u.id = c.updated_by
-		WHERE `+where+` ORDER BY c.status, c.id`, args...)
+		WHERE `+where+` ORDER BY c.status DESC, c.id`, args...) // on before off (B18-16)
 	if err != nil {
 		return nil, err
 	}
@@ -633,10 +633,10 @@ func (a *App) SaveChecklist(ctx context.Context, u *User, branchID int64, in Che
 		return nil, err
 	}
 	var id int64
+	var cur []int64 // the stores it was in before
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		home := branchID
 		if in.ID != 0 {
-			var cur []int64
 			if err := tx.QueryRow(ctx, `SELECT c.branch_id, ARRAY(SELECT cb.branch_id FROM checklist_branches cb WHERE cb.checklist_id = c.id)
 				FROM checklists c WHERE c.id=$1 AND EXISTS (SELECT 1 FROM checklist_branches cb WHERE cb.checklist_id = c.id AND cb.branch_id=$2)
 				FOR UPDATE`, in.ID, branchID).Scan(&home, &cur); err != nil {
@@ -709,7 +709,9 @@ func (a *App) SaveChecklist(ctx context.Context, u *User, branchID int64, in Che
 		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, action, map[string]any{"checklist_id": id, "name": in.Name}); err != nil {
 			return err
 		}
-		for _, b := range in.Branches {
+		// the stores taken off are told too: their times not started are
+		// gone (B18-12)
+		for _, b := range union(cur, in.Branches) {
 			if err := notify(ctx, tx, Event{BranchID: b}); err != nil {
 				return err
 			}
@@ -728,7 +730,24 @@ func (a *App) SaveChecklist(ctx context.Context, u *User, branchID int64, in Che
 	if err := a.DB.QueryRow(ctx, `SELECT branch_id FROM checklists WHERE id=$1`, id).Scan(&home); err == nil {
 		_ = a.QueueTranslate(ctx, home, false)
 	}
-	return a.Checklist(ctx, u, branchID, id)
+	// read back at a store it is in: saved from a store it is not (any
+	// more) in, it was saved all the same (B18-1)
+	at := branchID
+	if !slices.Contains(in.Branches, at) {
+		at = in.Branches[0]
+	}
+	return a.Checklist(ctx, u, at, id)
+}
+
+// union is the ids of both lists, each once.
+func union(a, b []int64) []int64 {
+	out := slices.Clone(a)
+	for _, x := range b {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func nilIfEmpty(s string) any {
@@ -746,7 +765,7 @@ func checkTargets(ctx context.Context, tx pgx.Tx, branches []int64, targets []Ch
 		}
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles r JOIN users u ON u.id = r.user_id
-			WHERE r.user_id=$1 AND r.branch_id = ANY($2) AND u.deleted_at IS NULL)`, *t.UserID, branches).Scan(&ok); err != nil {
+			WHERE r.user_id=$1 AND r.branch_id = ANY($2) AND u.deleted_at IS NULL AND u.active)`, *t.UserID, branches).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
@@ -835,8 +854,10 @@ func saveChecklistItems(ctx context.Context, tx pgx.Tx, id int64, branches []int
 			return err
 		}
 		for j, ref := range it.Refs {
-			tag, err := tx.Exec(ctx, `UPDATE checklist_refs SET item_id=$2, sort=$3 WHERE id=$1 AND branch_id = ANY($4)
-				AND (item_id IS NULL OR item_id=$2)`, ref, itemID, j, branches)
+			// a photo already on the item stays whichever store it came
+			// from; a new one is of the checklist's stores (B18-2)
+			tag, err := tx.Exec(ctx, `UPDATE checklist_refs SET item_id=$2, sort=$3 WHERE id=$1
+				AND (item_id=$2 OR (item_id IS NULL AND branch_id = ANY($4)))`, ref, itemID, j, branches)
 			if err != nil {
 				return err
 			}
@@ -911,7 +932,10 @@ func (a *App) DeleteChecklist(ctx context.Context, u *User, branchID, id int64) 
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var done bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id
+		// a record of any kind: a time closed (missed ones too, and those
+		// "not this time"), or something done in one still open (B18-9)
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM checklist_runs r WHERE r.checklist_id=$1 AND r.status <> 'open')
+			OR EXISTS (SELECT 1 FROM checklist_marks m JOIN checklist_runs r ON r.id = m.run_id
 			WHERE r.checklist_id=$1 AND m.status IN ('done', 'skipped'))`, id).Scan(&done); err != nil {
 			return err
 		}

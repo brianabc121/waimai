@@ -33,6 +33,7 @@ var (
 	errExamNobody  = Err(http.StatusConflict, "EXAM_NOBODY", "say who takes the exam")
 	errExamPassed  = Err(http.StatusConflict, "EXAM_PASSED", "they passed this exam")
 	errExamNotLive = Err(http.StatusConflict, "EXAM_NOT_LIVE", "the exam is not running")
+	errExamAllDone = Err(http.StatusConflict, "EXAM_ALL_DONE", "nobody here is waiting on this exam")
 )
 
 // ExamScope is a manual questions are drawn from, and how many (§7.1);
@@ -245,7 +246,11 @@ func (a *App) TrainingExamList(ctx context.Context, u *User, branchID int64) (*T
 		}
 	}
 	// the people asked, in the stores the person manages
-	rows, err = a.DB.Query(ctx, `SELECT t.exam_id, t.best, t.passed_at IS NOT NULL, t.tries_left = 0,
+	// out of tries is failed once the last try is handed in: one still
+	// being taken is not (as the score table shows it; review 5b80f72 B17a-6)
+	rows, err = a.DB.Query(ctx, `SELECT t.exam_id, t.best, t.passed_at IS NOT NULL,
+			t.tries_left = 0 AND NOT EXISTS (SELECT 1 FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id
+				AND x.submitted_at IS NULL),
 			EXISTS (SELECT 1 FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id),
 			coalesce(t.due_on < (now() AT TIME ZONE b.timezone)::date, false),
 			t.nudged_on IS NOT DISTINCT FROM (now() AT TIME ZONE b.timezone)::date
@@ -502,6 +507,9 @@ func (a *App) SaveTrainingExam(ctx context.Context, u *User, branchID, id int64,
 		return nil, errForbiddenTraining
 	}
 	live := false
+	// the exam's own store: its words are translated with that store's
+	// (review 5b80f72 B17a-11)
+	home := branchID
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if id != 0 {
 			e, err := examFor(ctx, tx, s, id, true)
@@ -511,7 +519,7 @@ func (a *App) SaveTrainingExam(ctx context.Context, u *User, branchID, id int64,
 			if !e.Editable || e.Status == "ended" {
 				return errForbiddenTraining
 			}
-			live = e.Status == "live"
+			live, home = e.Status == "live", e.BranchID
 		}
 		in, err := cleanExam(ctx, tx, s, in)
 		if err != nil {
@@ -536,18 +544,44 @@ func (a *App) SaveTrainingExam(ctx context.Context, u *User, branchID, id int64,
 			return err
 		}
 		if live {
+			// a live exam stays one that can be taken: someone to take it,
+			// questions to draw, as when it was published (review 5b80f72 B17a-2)
+			e, err := examFor(ctx, tx, s, id, false)
+			if err != nil {
+				return err
+			}
+			if err := examReady(ctx, tx, s.merchant, e); err != nil {
+				return err
+			}
 			_, err = a.syncExamTakers(ctx, tx, s.merchant)
+			return err
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	if live {
-		_ = a.QueueTranslate(ctx, branchID, false)
+		_ = a.QueueTranslate(ctx, home, false)
 	}
 	e, _, err := a.TrainingExamOf(ctx, u, branchID, id)
 	return e, err
+}
+
+// examReady says an exam can be taken: someone it is for, and questions to
+// draw (publishing it, or saving it live).
+func examReady(ctx context.Context, q Querier, merchant int64, e *TrainingExam) error {
+	if len(e.Rules) == 0 {
+		return errExamNobody
+	}
+	n, err := examQuestionCount(ctx, q, merchant, e)
+	if err != nil {
+		return err
+	}
+	if n == 0 || (!e.AllBank && len(e.Scope) == 0) {
+		return errExamEmpty
+	}
+	return nil
 }
 
 // examQuestionCount is how many questions an exam can draw from (any
@@ -581,6 +615,7 @@ func (a *App) PublishTrainingExam(ctx context.Context, u *User, branchID, id int
 	if err != nil {
 		return nil, err
 	}
+	home := branchID
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		e, err := examFor(ctx, tx, s, id, true)
 		if err != nil {
@@ -592,16 +627,10 @@ func (a *App) PublishTrainingExam(ctx context.Context, u *User, branchID, id int
 		if e.Status != "draft" {
 			return errExamLive
 		}
-		if len(e.Rules) == 0 {
-			return errExamNobody
-		}
-		n, err := examQuestionCount(ctx, tx, s.merchant, e)
-		if err != nil {
+		if err := examReady(ctx, tx, s.merchant, e); err != nil {
 			return err
 		}
-		if n == 0 || (!e.AllBank && len(e.Scope) == 0) {
-			return errExamEmpty
-		}
+		home = e.BranchID
 		if _, err := tx.Exec(ctx, `UPDATE training_exams SET status='live', published_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}
@@ -611,7 +640,7 @@ func (a *App) PublishTrainingExam(ctx context.Context, u *User, branchID, id int
 	if err != nil {
 		return nil, err
 	}
-	_ = a.QueueTranslate(ctx, branchID, false)
+	_ = a.QueueTranslate(ctx, home, false)
 	e, _, err := a.TrainingExamOf(ctx, u, branchID, id)
 	return e, err
 }
@@ -678,6 +707,23 @@ func (a *App) CopyTrainingExam(ctx context.Context, u *User, branchID, id int64)
 	in := ExamInput{Title: e.Title, Scope: e.Scope, AllBank: e.AllBank, Questions: e.Questions, Minutes: e.Minutes, Pass: e.Pass,
 		Tries: e.Tries, Review: e.Review, AllBranches: e.AllBranches, Branches: e.Branches, Rules: e.Rules, DueDays: e.DueDays,
 		DueDate: e.DueDate, ValidMonths: e.ValidMonths, LearnFirst: e.LearnFirst}
+	// a manual deleted since is left out of the scope: the copy draws from
+	// what is there (review 5b80f72 B17a-1)
+	scope := []ExamScope{}
+	for _, x := range in.Scope {
+		if x.Manual != 0 {
+			var ok bool
+			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM training_manuals WHERE id=$1 AND merchant_id=$2 AND deleted_at IS NULL)`,
+				x.Manual, s.merchant).Scan(&ok); err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+		}
+		scope = append(scope, ExamScope{Manual: x.Manual, N: x.N})
+	}
+	in.Scope = scope
 	// a store the person does not manage is left out; none left, this store
 	if !s.manages(in.Branches, in.AllBranches) {
 		in.AllBranches = false
@@ -813,11 +859,15 @@ func (a *App) syncExamTakers(ctx context.Context, tx pgx.Tx, merchantID int64) (
 			}
 		}
 	}
-	// a round all failed: the next round on the store's next day (§7.3)
+	// a round all failed: the next round on the store's next day (§7.3).
+	// The round's own tries used is enough: one more given by hand and not
+	// used does not hold the next round back (review 5b80f72 B17a-5)
 	if _, err := tx.Exec(ctx, `UPDATE training_exam_takers t SET round = t.round + 1, tries_left = e.tries
 		FROM training_exams e, branches b
 		WHERE e.id = t.exam_id AND b.id = t.branch_id AND e.merchant_id = $1 AND e.status = 'live' AND e.deleted_at IS NULL
-			AND t.active AND t.passed_at IS NULL AND t.tries_left = 0
+			AND t.active AND t.passed_at IS NULL
+			AND (t.tries_left = 0 OR (SELECT count(*) FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id
+				AND x.round = t.round AND x.submitted_at IS NOT NULL) >= e.tries)
 			AND NOT EXISTS (SELECT 1 FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id AND x.submitted_at IS NULL)
 			AND (SELECT max(x.submitted_at) FROM training_exam_tries x WHERE x.exam_id = t.exam_id AND x.user_id = t.user_id AND x.round = t.round)
 				AT TIME ZONE b.timezone < date_trunc('day', now() AT TIME ZONE b.timezone)`, merchantID); err != nil {
@@ -902,21 +952,27 @@ func (a *App) examSweep(ctx context.Context) (int, error) {
 	if err != nil {
 		return n, err
 	}
+	// counts kept outside a transaction only once it is done: one tried
+	// again is not counted twice (review 5b80f72 B17a-10)
 	for _, id := range merchants {
+		var k int
 		if err := a.inTx(ctx, func(tx pgx.Tx) error {
-			k, err := a.syncExamTakers(ctx, tx, id)
-			n += k
+			var err error
+			k, err = a.syncExamTakers(ctx, tx, id)
 			return err
 		}); err != nil {
 			return n, err
 		}
+		n += k
 	}
 	k, err := a.renewExams(ctx)
 	n += k
 	if err != nil {
 		return n, err
 	}
+	reminded := 0
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		reminded = 0
 		rows, err := tx.Query(ctx, `SELECT t.exam_id, t.user_id, e.title, t.due_on, (now() AT TIME ZONE b.timezone)::date, t.tries_left
 			FROM training_exam_takers t JOIN training_exams e ON e.id = t.exam_id JOIN branches b ON b.id = t.branch_id
 			WHERE t.active AND t.passed_at IS NULL AND t.due_on IS NOT NULL AND e.status = 'live' AND e.deleted_at IS NULL
@@ -955,10 +1011,13 @@ func (a *App) examSweep(ctx context.Context) (int, error) {
 			if _, err := tx.Exec(ctx, `UPDATE training_exam_takers SET reminded_on=$3 WHERE exam_id=$1 AND user_id=$2`, x.exam, x.user, x.today); err != nil {
 				return err
 			}
-			n++
+			reminded++
 		}
 		return nil
 	})
+	if err == nil {
+		n += reminded
+	}
 	return n, err
 }
 
@@ -972,15 +1031,16 @@ const examRenewDays = 14
 func (a *App) renewExams(ctx context.Context) (int, error) {
 	n := 0
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		n = 0
 		rows, err := tx.Query(ctx, `UPDATE training_exam_takers t SET kept_at = t.passed_at, kept_to = t.valid_to, kept_best = t.best,
 				passed_at = NULL, valid_to = NULL, best = NULL, round = t.round + 1, tries_left = e.tries, due_on = t.valid_to,
-				told_at = now(), reminded_on = NULL
+				told_at = CASE WHEN EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id = t.user_id) THEN now() END, reminded_on = NULL
 			FROM training_exams e, branches b
 			WHERE e.id = t.exam_id AND b.id = t.branch_id AND t.active AND e.status = 'live' AND e.deleted_at IS NULL
 				AND t.passed_at IS NOT NULL AND t.valid_to IS NOT NULL
 				AND t.valid_to - (now() AT TIME ZONE b.timezone)::date <= $3
 				AND extract(hour FROM now() AT TIME ZONE b.timezone) >= $1 AND extract(hour FROM now() AT TIME ZONE b.timezone) < $2
-			RETURNING t.exam_id, t.user_id, e.title, t.due_on`, trainingRemindFrom, trainingRemindTo, examRenewDays)
+			RETURNING t.exam_id, t.user_id, e.title, t.due_on, t.told_at IS NOT NULL`, trainingRemindFrom, trainingRemindTo, examRenewDays)
 		if err != nil {
 			return err
 		}
@@ -988,15 +1048,22 @@ func (a *App) renewExams(ctx context.Context) (int, error) {
 			exam, user int64
 			title      string
 			due        time.Time
+			phone      bool
 		}
 		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
 			var x one
-			return x, r.Scan(&x.exam, &x.user, &x.title, &x.due)
+			return x, r.Scan(&x.exam, &x.user, &x.title, &x.due, &x.phone)
 		})
 		if err != nil {
 			return err
 		}
 		for _, x := range list {
+			// only a phone that takes reminders is told, and marked told,
+			// as the exam's other pushes (review 5b80f72 B17a-9)
+			if !x.phone {
+				n++
+				continue
+			}
 			if err := enqueue(ctx, tx, "push", pushJob{UserID: x.user, Message: examPush("sys.push.exm.renew", x.exam, x.title, &x.due)}); err != nil {
 				return err
 			}
@@ -1019,6 +1086,7 @@ func (a *App) NudgeTrainingExam(ctx context.Context, u *User, branchID, id int64
 	}
 	n := 0
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		n = 0
 		rows, err := tx.Query(ctx, `UPDATE training_exam_takers t SET nudged_on = (now() AT TIME ZONE b.timezone)::date
 			FROM training_exams e, branches b
 			WHERE t.exam_id = $1 AND e.id = t.exam_id AND e.merchant_id = $3 AND e.status = 'live' AND e.deleted_at IS NULL
@@ -1042,7 +1110,27 @@ func (a *App) NudgeTrainingExam(ctx context.Context, u *User, branchID, id int64
 			return err
 		}
 		if len(list) == 0 {
-			return errExamNudged
+			// why nobody was reminded: no such exam, not running, nobody
+			// waiting, or reminded today (review 5b80f72 B17a-8)
+			var status string
+			var waiting, today bool
+			err := tx.QueryRow(ctx, `SELECT e.status,
+					EXISTS (SELECT 1 FROM training_exam_takers t WHERE t.exam_id = e.id AND t.branch_id = $2 AND t.active AND t.passed_at IS NULL),
+					EXISTS (SELECT 1 FROM training_exam_takers t JOIN branches b ON b.id = t.branch_id WHERE t.exam_id = e.id AND t.branch_id = $2
+						AND t.active AND t.passed_at IS NULL AND t.nudged_on = (now() AT TIME ZONE b.timezone)::date)
+				FROM training_exams e WHERE e.id = $1 AND e.merchant_id = $3 AND e.deleted_at IS NULL`, id, branchID, s.merchant).
+				Scan(&status, &waiting, &today)
+			switch {
+			case isNoRows(err):
+				return ErrNotFound
+			case err != nil:
+				return err
+			case status != "live":
+				return errExamNotLive
+			case today:
+				return errExamNudged
+			}
+			return errExamAllDone
 		}
 		for _, x := range list {
 			n++

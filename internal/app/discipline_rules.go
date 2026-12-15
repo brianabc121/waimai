@@ -382,9 +382,21 @@ func unreadRules(ctx context.Context, q Querier, merchantID, branchID, userID in
 	return n, err
 }
 
-// ReadStoreRules marks the rules read in their wording now: those named, or
-// every rule of the store.
-func (a *App) ReadStoreRules(ctx context.Context, u *User, branchID int64, ids []int64) (int, error) {
+// errRulesChanged: a rule was saved again while the person read it; they
+// read the new words first (review 5b80f72 B16-33)
+var errRulesChanged = Err(http.StatusConflict, "RULES_CHANGED", "a rule changed since it was shown")
+
+// RuleSeen is a rule as the page showed it: its id and the version of its
+// words.
+type RuleSeen struct {
+	ID      int64 `json:"id"`
+	Version int   `json:"version"`
+}
+
+// ReadStoreRules marks the rules read in the words the page showed: when
+// one was saved again since, nothing is marked (RULES_CHANGED) and the page
+// shows the new words.
+func (a *App) ReadStoreRules(ctx context.Context, u *User, branchID int64, seen []RuleSeen) (int, error) {
 	if u.RoleIn(branchID) == "" {
 		return 0, ErrNotFound
 	}
@@ -392,18 +404,38 @@ func (a *App) ReadStoreRules(ctx context.Context, u *User, branchID int64, ids [
 	if err != nil {
 		return 0, err
 	}
-	if ids == nil {
-		ids = []int64{}
+	if len(seen) == 0 {
+		return 0, ErrValidation("the rules read, as shown")
 	}
-	tag, err := a.DB.Exec(ctx, `INSERT INTO store_rule_reads (rule_id, user_id, version)
-		SELECT r.id, $3, r.version FROM store_rules r
-		WHERE r.merchant_id=$1 AND r.active AND `+ruleHereSQL(2)+` AND (cardinality($4::bigint[]) = 0 OR r.id = ANY($4))
-		ON CONFLICT (rule_id, user_id) DO UPDATE SET version = EXCLUDED.version, read_at = now()
-			WHERE store_rule_reads.version <> EXCLUDED.version`, b.merchantID, branchID, u.ID, ids)
-	if err != nil {
-		return 0, err
+	if len(seen) > rulesMax {
+		return 0, ErrValidation("too many rules")
 	}
-	return int(tag.RowsAffected()), nil
+	ids, vers := make([]int64, len(seen)), make([]int32, len(seen))
+	for i, x := range seen {
+		ids[i], vers[i] = x.ID, int32(x.Version)
+	}
+	n := 0
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		var changed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM unnest($4::bigint[], $5::int[]) AS s(id, version)
+				JOIN store_rules r ON r.id = s.id
+			WHERE r.merchant_id=$1 AND r.active AND `+ruleHereSQL(2)+` AND r.version <> s.version AND $3::bigint > 0)`,
+			b.merchantID, branchID, u.ID, ids, vers).Scan(&changed); err != nil {
+			return err
+		}
+		if changed {
+			return errRulesChanged
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO store_rule_reads (rule_id, user_id, version)
+			SELECT r.id, $3, r.version FROM store_rules r JOIN unnest($4::bigint[], $5::int[]) AS s(id, version)
+				ON s.id = r.id AND s.version = r.version
+			WHERE r.merchant_id=$1 AND r.active AND `+ruleHereSQL(2)+`
+			ON CONFLICT (rule_id, user_id) DO UPDATE SET version = EXCLUDED.version, read_at = now()
+				WHERE store_rule_reads.version <> EXCLUDED.version`, b.merchantID, branchID, u.ID, ids, vers)
+		n = int(tag.RowsAffected())
+		return err
+	})
+	return n, err
 }
 
 // ---- the store's rules for warnings (§8.2, §8.3) ----

@@ -485,7 +485,7 @@ onMounted(async () => {
           <p v-if="giving.from_who" class="small muted">{{ t('ro.from', { name: nameOf(giving.from_who) }) }}</p>
           <select v-model="giveTo" data-testid="ro-give-to">
             <option value="">{{ t('ro.give_who') }}</option>
-            <option v-for="x in takers" :key="x.p.who" :value="x.p.who">{{ x.p.name }} · {{ t('ro.n_hours', { n: trimHours(x.p.hours + hoursOf(giving)) }) }}{{
+            <option v-for="x in takers" :key="x.p.who" :value="x.p.who" :disabled="x.off || x.busy">{{ x.p.name }} · {{ t('ro.n_hours', { n: trimHours(x.p.hours + hoursOf(giving)) }) }}{{
               x.off ? ' · ' + t('ro.leave') : x.busy ? ' · ' + t('ro.has_shift') : '' }}{{ x.fits ? '' : ' · ' + t('ro.other_post') }}</option>
           </select>
           <button class="btn primary block" :disabled="busy || !giveTo" data-testid="ro-give" @click="act(giving, 'assign', giveTo)">{{ t('ro.give') }}</button>

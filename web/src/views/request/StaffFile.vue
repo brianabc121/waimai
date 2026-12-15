@@ -37,18 +37,20 @@ const rows = computed<Row[]>(() => {
   const out: Row[] = []
   for (const r of f.requests ?? []) {
     out.push({ key: 'r' + r.id, at: r.submitted_at, icon: kindIcon[r.kind], title: rqTitle(r), sub: r.no, state: statusText(r), cls: statusClass(r.status),
-      go: () => void router.push({ path: '/merchant/requests', query: { id: r.id } }) })
+      go: () => { emit('close'); void router.push({ path: '/merchant/requests', query: { id: r.id } }) } })
   }
   for (const x of f.actions ?? []) {
     out.push({ key: 'a' + x.id, at: x.sent_at ?? x.created_at, icon: levelIcon[x.level], title: levelText(x.level) + (x.amount ? ' · ' + money(x.amount, x.currency) : ''),
       sub: x.no + (x.facts ? ' · ' + x.facts.slice(0, 40) : ''), state: stateText(x), cls: stateClass(x),
-      go: () => void router.push({ path: '/merchant/requests', query: { tab: 'discipline', action: x.id } }) })
+      go: () => { emit('close'); void router.push({ path: '/merchant/requests', query: { tab: 'discipline', action: x.id } }) } })
   }
   return out.sort((a, b) => b.at.localeCompare(a.at))
 })
 const days = (n: number) => n >= 365 ? t('jg.file.years', { y: Math.floor(n / 365), d: n % 365 }) : t('jg.file.days', { n })
 const leftText = (b: LeaveBalance) => b.left === null ? t('jg.file.no_limit') : t('jg.file.left', { n: Math.round(b.left * 100) / 100 })
-const ledger = () => void router.push({ path: '/merchant/requests', query: { tab: 'ledger', user: props.userId } })
+// the file closes as it goes: on the requests page itself the page then
+// follows the new address (review 5b80f72 F09b-4)
+const ledger = () => { emit('close'); void router.push({ path: '/merchant/requests', query: { tab: 'ledger', user: props.userId } }) }
 </script>
 
 <template>

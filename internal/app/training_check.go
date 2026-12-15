@@ -912,10 +912,15 @@ func (a *App) SaveTrainingTrainers(ctx context.Context, u *User, branchID int64,
 // trainersOf are the names a learner waiting for the check can look for
 // (§8.3 "可以找陈师傅"): the store's trainers of the manual, else its managers.
 func (a *App) trainersOf(ctx context.Context, manualID, userID int64) ([]string, error) {
+	// a trainer still of that store, where the manual is read: one who
+	// could sign (review 5b80f72 B17a-12)
 	rows, err := a.DB.Query(ctx, `SELECT DISTINCT coalesce(nullif(us.display_name, ''), us.username)
 		FROM user_branch_roles me JOIN training_trainers t ON t.branch_id = me.branch_id
 		JOIN users us ON us.id = t.user_id AND us.active AND us.deleted_at IS NULL
+		JOIN training_manuals m ON m.id = $1
 		WHERE me.user_id = $2 AND t.user_id <> $2
+			AND EXISTS (SELECT 1 FROM user_branch_roles tr WHERE tr.user_id = t.user_id AND tr.branch_id = t.branch_id)
+			AND (m.all_branches OR EXISTS (SELECT 1 FROM training_manual_branches mb WHERE mb.manual_id = m.id AND mb.branch_id = t.branch_id))
 			AND (t.posts IS NULL OR EXISTS (SELECT 1 FROM training_rules ru WHERE ru.manual_id = $1 AND ru.target = 'post' AND ru.ref = ANY(t.posts)))
 		ORDER BY 1 LIMIT 5`, manualID, userID)
 	if err != nil {
@@ -928,7 +933,10 @@ func (a *App) trainersOf(ctx context.Context, manualID, userID int64) ([]string,
 	rows, err = a.DB.Query(ctx, `SELECT DISTINCT coalesce(nullif(us.display_name, ''), us.username)
 		FROM user_branch_roles me JOIN user_branch_roles r ON r.branch_id = me.branch_id AND r.role = 'manager'
 		JOIN users us ON us.id = r.user_id AND us.active AND us.deleted_at IS NULL
-		WHERE me.user_id = $1 AND r.user_id <> $1 ORDER BY 1 LIMIT 3`, userID)
+		JOIN training_manuals m ON m.id = $2
+		WHERE me.user_id = $1 AND r.user_id <> $1
+			AND (m.all_branches OR EXISTS (SELECT 1 FROM training_manual_branches mb WHERE mb.manual_id = m.id AND mb.branch_id = r.branch_id))
+		ORDER BY 1 LIMIT 3`, userID, manualID)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -303,11 +304,22 @@ func localTemplate(r *ckTplRow, b *Branch, tr map[string]string) Checklist {
 }
 
 // templateTexts are the translations of the templates written here into the
-// store's language, or into English when the store's is not there.
-func templateTexts(ctx context.Context, q Querier, ids []int64, lang string) (map[int64]map[string]string, error) {
+// store's language, or into English when the store's is not there: only
+// those of the template as it is now. A field is an item's place (i0.name),
+// so a translation made before the items were moved or one was taken out
+// would name another item's (B18-10).
+func templateTexts(ctx context.Context, q Querier, rows []*ckTplRow, lang string) (map[int64]map[string]string, error) {
 	out := map[int64]map[string]string{}
-	if len(ids) == 0 || lang == "zh" {
+	if len(rows) == 0 || lang == "zh" {
 		return out, nil
+	}
+	ids := make([]int64, 0, len(rows))
+	src := map[string]string{} // entity id/field → the text now
+	for _, r := range rows {
+		ids = append(ids, r.id)
+		for _, f := range tplFields(r.id, r.body) {
+			src[strconv.FormatInt(r.id, 10)+"/"+f.Field] = f.Text
+		}
 	}
 	alt := "en"
 	if strings.HasPrefix(lang, "zh") {
@@ -315,13 +327,17 @@ func templateTexts(ctx context.Context, q Querier, ids []int64, lang string) (ma
 	}
 	// a template in one language: the store's when it is there, else English
 	by := map[int64]map[string]map[string]string{}
-	err := rowsEach(ctx, q, `SELECT entity_id, field, lang, text FROM content_translations
+	err := rowsEach(ctx, q, `SELECT entity_id, field, lang, text, status, source_hash FROM content_translations
 		WHERE branch_id IS NULL AND entity='ck_template' AND entity_id = ANY($1) AND lang IN ($2, $3) AND text <> ''`,
 		[]any{ids, lang, alt}, func(row pgx.Rows) error {
 			var id int64
 			var field, l, text string
-			if err := row.Scan(&id, &field, &l, &text); err != nil {
+			var t Translation
+			if err := row.Scan(&id, &field, &l, &text, &t.Status, &t.hash); err != nil {
 				return err
+			}
+			if now, ok := src[strconv.FormatInt(id, 10)+"/"+field]; !ok || !t.shown(platformLang, now) {
+				return nil // of an earlier wording, or of a text gone
 			}
 			if by[id] == nil {
 				by[id] = map[string]map[string]string{}

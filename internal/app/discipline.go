@@ -523,8 +523,12 @@ func (a *App) SaveStaffAction(ctx context.Context, u *User, branchID, id int64, 
 				return err
 			}
 		}
+		// the translations of the words before go with them (review 5b80f72
+		// B16-5)
 		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET level=$2, user_id=$3, rule_id=$4, facts=$5, marks=$6, expect=$7, months=$8,
-				amount=$9, currency=$10, how=$11, hint=$12, updated_at=now() WHERE id=$1`, id, in.Level, in.UserID, ruleID, in.Facts, in.Marks,
+				amount=$9, currency=$10, how=$11, hint=$12,
+				tr = tr - ARRAY(SELECT k FROM jsonb_object_keys(tr) k WHERE k LIKE 'facts:%' OR k LIKE 'expect:%'),
+				updated_at=now() WHERE id=$1`, id, in.Level, in.UserID, ruleID, in.Facts, in.Marks,
 			in.Expect, in.Months, in.Amount, cur, in.How, in.Hint); err != nil {
 			return err
 		}
@@ -601,7 +605,17 @@ func (a *App) sendAction(ctx context.Context, tx pgx.Tx, b *rqBranch, s *Discipl
 // expiresOn: the last day a warning counts, so many months from the day.
 func expiresOn(now time.Time, loc *time.Location, months int) string {
 	d := now.In(loc)
-	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, loc).AddDate(0, months, 0).Format(dayFmt)
+	return addMonths(time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, loc), months).Format(dayFmt)
+}
+
+// addMonths is the same day so many months on, or the last day of that month
+// when it is shorter: 31 August + 6 months is 28 February, not 3 March
+// (review 5b80f72 B16-23).
+func addMonths(t time.Time, months int) time.Time {
+	y, m, d := t.Date()
+	first := time.Date(y, m+time.Month(months), 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	last := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(d, last)-1)
 }
 
 // pushAction tells someone about a warning or praise; office: the link opens
@@ -836,9 +850,16 @@ func (a *App) AckStaffAction(ctx context.Context, u *User, id int64, now time.Ti
 			return err
 		}
 		// a warning or a fine
-		_, err = tx.Exec(ctx, `UPDATE staff_actions SET ack_at=$2, status = CASE WHEN status='explaining' THEN 'review' ELSE status END,
-			updated_at=now() WHERE id=$1`, id, now)
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE staff_actions SET ack_at=$2, status = CASE WHEN status='explaining' THEN 'review' ELSE status END,
+			updated_at=now() WHERE id=$1`, id, now); err != nil {
+			return err
+		}
+		// signed in its days: it goes to review, and whoever gave it is told,
+		// as when it is explained (review 5b80f72 B16-4)
+		if x.Status == "explaining" {
+			return pushAction(ctx, tx, x.IssuedByID, x, "sys.push.jg.acked", []string{"no", x.No, "name", x.UserName}, true)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

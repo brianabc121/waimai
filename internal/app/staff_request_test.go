@@ -189,15 +189,20 @@ func TestStaffRequestLeave(t *testing.T) {
 	noErr(t, a.WithdrawRequest(ctx, f.lin, r.ID, now))
 	wantCode(t, a.WithdrawRequest(ctx, f.lin, r.ID, now), "INVALID_STATE")
 
-	// days without leave stop a planned leave, not a sick one
+	// days without leave mark a planned leave for whoever approves, and do
+	// not stop it (Q7 A, review 5b80f72 B16-24); a sick one is not marked
 	_, err = a.SaveRequestSettings(ctx, f.owner, f.s.branchID, app.RequestSettings{NoticeDays: 3, PunchFlag: 3, ProofDays: 90, DayHours: 8,
 		Blackout: []app.Blackout{{From: f.day(20), To: f.day(22), Note: "店庆"}}})
 	noErr(t, err)
 	_, err = a.SaveRequestSettings(ctx, f.mgr, f.s.branchID, app.RequestSettings{NoticeDays: 3, PunchFlag: 3, ProofDays: 90, DayHours: 8})
 	wantCode(t, err, "OWNER_ONLY")
-	_, err = a.NewRequest(ctx, f.lin, app.RequestInput{BranchID: f.s.branchID, Kind: "leave",
+	marked, err := a.NewRequest(ctx, f.lin, app.RequestInput{BranchID: f.s.branchID, Kind: "leave",
 		Leave: &app.LeaveAsk{TypeID: annual, Unit: "day", From: f.day(21), To: f.day(21)}}, now)
-	wantCode(t, err, "LEAVE_BLACKOUT")
+	noErr(t, err)
+	if len(marked.Leave.Look.Blackout) != 1 || marked.Leave.Look.Blackout[0].Note != "店庆" {
+		t.Fatalf("not marked: %+v", marked.Leave.Look.Blackout)
+	}
+	noErr(t, a.WithdrawRequest(ctx, f.lin, marked.ID, now))
 	sickR, err := a.NewRequest(ctx, f.lin, app.RequestInput{BranchID: f.s.branchID, Kind: "leave",
 		Leave: &app.LeaveAsk{TypeID: sick, Unit: "day", From: f.day(21), To: f.day(22)}}, now)
 	noErr(t, err)

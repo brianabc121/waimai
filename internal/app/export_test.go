@@ -504,3 +504,8 @@ func TypingHeld(key string) bool {
 	v, ok := typingSeen.Load(key)
 	return ok && time.Since(v.(time.Time)) < TypingGap
 }
+
+// ExpiresOn is the last day a warning counts (审查 5b80f72 B16-23).
+func ExpiresOn(now time.Time, loc *time.Location, months int) string {
+	return expiresOn(now, loc, months)
+}

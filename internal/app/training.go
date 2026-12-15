@@ -298,28 +298,44 @@ var defaultTrainingCategories = map[string][]string{
 	"en":      {"New staff", "Store rules", "Food safety", "How we work", "Goods", "Equipment", "Serving guests"},
 }
 
+// ensureTrainingCategories gives a merchant the default shelves once: a
+// merchant that deleted them all keeps none (B17b-16).
 func (a *App) ensureTrainingCategories(ctx context.Context, s *trainingScope) error {
-	var n int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM training_categories WHERE merchant_id=$1`, s.merchant).Scan(&n); err != nil || n > 0 {
+	var made bool
+	if err := a.DB.QueryRow(ctx, `SELECT training_shelves_made FROM merchants WHERE id=$1`, s.merchant).Scan(&made); err != nil || made {
 		return err
 	}
-	var lang string
-	if err := a.DB.QueryRow(ctx, `SELECT menu_lang FROM branches WHERE id=$1`, s.branch).Scan(&lang); err != nil {
-		return err
-	}
-	names, ok := defaultTrainingCategories[lang]
-	if !ok {
-		names = defaultTrainingCategories["en"]
-	}
-	// the fifth is the shelf of the manuals on goods (§5.5)
-	for i, name := range names {
-		if _, err := a.DB.Exec(ctx, `INSERT INTO training_categories (merchant_id, branch_id, name, sort, items) VALUES ($1,$2,$3,$4,$5)
-			ON CONFLICT DO NOTHING`, s.merchant, s.branch, name, i, i == 4); err != nil {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE merchants SET training_shelves_made = true WHERE id=$1 AND NOT training_shelves_made`, s.merchant)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err // another request made them
+		}
+		var have bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM training_categories WHERE merchant_id=$1)`, s.merchant).Scan(&have); err != nil || have {
 			return err
 		}
-	}
-	return nil
+		var lang string
+		if err := tx.QueryRow(ctx, `SELECT menu_lang FROM branches WHERE id=$1`, s.branch).Scan(&lang); err != nil {
+			return err
+		}
+		names, ok := defaultTrainingCategories[lang]
+		if !ok {
+			names = defaultTrainingCategories["en"]
+		}
+		// the fifth is the shelf of the manuals on goods (§5.5)
+		for i, name := range names {
+			if _, err := tx.Exec(ctx, `INSERT INTO training_categories (merchant_id, branch_id, name, sort, items) VALUES ($1,$2,$3,$4,$5)
+				ON CONFLICT DO NOTHING`, s.merchant, s.branch, name, i, i == 4); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
+
+// trainingManaged: the manual m is for a store of $2 (the stores the person
+// manages manuals of).
+const trainingManaged = `(m.all_branches OR EXISTS (SELECT 1 FROM training_manual_branches mb WHERE mb.manual_id = m.id AND mb.branch_id = ANY($2)))`
 
 // TrainingLibrary lists the manuals of the store's merchant that the person
 // manages: those that apply to a store where they may manage manuals.
@@ -341,8 +357,7 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 			(SELECT count(*) FROM training_progress p WHERE p.manual_id = m.id AND p.done_at IS NOT NULL),
 			coalesce(m.review_due <= (now() AT TIME ZONE wb.timezone)::date AND m.status = 'published', false)
 		FROM training_manuals m LEFT JOIN users o ON o.id = m.owner_id JOIN branches wb ON wb.id = m.branch_id
-		WHERE m.merchant_id = $1 AND (m.deleted_at IS NOT NULL) = $3
-			AND (m.all_branches OR EXISTS (SELECT 1 FROM training_manual_branches mb WHERE mb.manual_id = m.id AND mb.branch_id = ANY($2)))
+		WHERE m.merchant_id = $1 AND (m.deleted_at IS NOT NULL) = $3 AND `+trainingManaged+`
 		ORDER BY m.updated_at DESC, m.id DESC`, s.merchant, s.manage, trash)
 	if err != nil {
 		return nil, err
@@ -382,9 +397,12 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 	for i := range out.Manuals {
 		out.Manuals[i].Goods = goodsNames(goods[out.Manuals[i].ID])
 	}
-	cats, err := a.DB.Query(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM training_manuals m WHERE m.category_id = c.id AND m.deleted_at IS NULL),
+	// the counts are of the manuals the list shows: of the stores the person
+	// manages (B17b-14)
+	cats, err := a.DB.Query(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM training_manuals m WHERE m.category_id = c.id AND m.deleted_at IS NULL
+				AND `+trainingManaged+`),
 			c.items
-		FROM training_categories c WHERE c.merchant_id=$1 ORDER BY c.sort, c.id`, s.merchant)
+		FROM training_categories c WHERE c.merchant_id=$1 ORDER BY c.sort, c.id`, s.merchant, s.manage)
 	if err != nil {
 		return nil, err
 	}
@@ -402,9 +420,10 @@ func (a *App) TrainingLibrary(ctx context.Context, u *User, branchID int64, tras
 	if out.Usage, err = a.trainingUsage(ctx, a.DB, s.merchant); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT training_watermark, (SELECT count(*) FROM training_manuals WHERE merchant_id=$1 AND deleted_at IS NOT NULL),
+	if err := a.DB.QueryRow(ctx, `SELECT training_watermark, (SELECT count(*) FROM training_manuals m WHERE m.merchant_id=$1 AND m.deleted_at IS NOT NULL
+				AND `+trainingManaged+`),
 			training_wrong_clear, training_daily
-		FROM merchants WHERE id=$1`, s.merchant).Scan(&out.Watermark, &out.Trash, &out.WrongClear, &out.Daily); err != nil {
+		FROM merchants WHERE id=$1`, s.merchant, s.manage).Scan(&out.Watermark, &out.Trash, &out.WrongClear, &out.Daily); err != nil {
 		return nil, err
 	}
 	if out.Targets, err = a.trainingTargets(ctx, s.branch); err != nil {
@@ -551,6 +570,12 @@ func scanTrainingManual(row pgx.Row) (*TrainingManual, int64, error) {
 func (a *App) manualFor(ctx context.Context, q Querier, s *trainingScope, id int64, lock bool) (*TrainingManual, error) {
 	sql := `SELECT ` + trainingManualCols + trainingManualFrom + `WHERE m.id=$1`
 	if lock {
+		// the merchant's lock of who has to learn what first, then the
+		// manual: the order syncTrainingDue takes them in, so a save and a
+		// sync at once wait instead of deadlocking (review 5b80f72 B17b-7)
+		if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(19311, $1::int)`, s.merchant); err != nil {
+			return nil, err
+		}
 		sql += ` FOR UPDATE OF m`
 	}
 	m, merchant, err := scanTrainingManual(q.QueryRow(ctx, sql, id))
@@ -654,7 +679,7 @@ func (a *App) TrainingManual(ctx context.Context, u *User, branchID, id int64) (
 		m.Goods = []TrainingGood{}
 	}
 	if m.Editable {
-		if m.AI, err = a.trainingAIState(ctx, s.merchant, id); err != nil {
+		if m.AI, err = a.trainingAIState(ctx, s.merchant, branchID, id); err != nil {
 			return nil, err
 		}
 	}
@@ -891,6 +916,11 @@ func checkRules(in []TrainingRule) ([]TrainingRule, error) {
 			if r.Due != nil {
 				return nil, ErrValidation("a due is days or a day, not both")
 			}
+		}
+		if !r.Must && r.Target == "new_hire" {
+			// who may read a manual goes by who they are, not when they
+			// came: a "new staff" rule only says who must learn it (B17b-12)
+			return nil, ErrValidation("new staff is a rule of who must learn it")
 		}
 		if !r.Must {
 			r.Due, r.DueDate = nil, nil
@@ -1265,6 +1295,11 @@ func (a *App) PublishTrainingManualWith(ctx context.Context, u *User, branchID, 
 				continue
 			}
 			f := files[st.Media.File]
+			// a PDF that could not be made pages is replaced, not waited for
+			// (review 5b80f72 B17b-9)
+			if f.State == "failed" {
+				return ErrD(http.StatusUnprocessableEntity, "TRAINING_FILE_FAILED", "a video or document could not be used, replace it", map[string]int{"step": i + 1})
+			}
 			if st.Media.Kind == "pdf" || f.State == "processing" {
 				return ErrD(http.StatusConflict, "TRAINING_PROCESSING", "a video or document is still being processed", map[string]int{"step": i + 1})
 			}
@@ -1383,6 +1418,11 @@ func (a *App) SetTrainingManualState(ctx context.Context, u *User, branchID, id 
 			}
 			_, err = tx.Exec(ctx, `UPDATE training_manuals SET status = CASE WHEN version = 0 THEN 'off' ELSE status END,
 				published = coalesce(published, draft), deleted_at=now(), updated_at=clock_timestamp() WHERE id=$1`, id)
+			// off the goods it was on: a manual in the trash does not fill
+			// a good's three (review 5b80f72 B17b-4)
+			if err == nil {
+				_, err = tx.Exec(ctx, `DELETE FROM training_item_links WHERE manual_id=$1`, id)
+			}
 		case "restore":
 			if m.DeletedAt == nil {
 				return nil

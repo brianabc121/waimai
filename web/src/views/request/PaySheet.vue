@@ -25,9 +25,12 @@ const busy = ref(false), error = ref('')
 const key = stableKey()
 const ok = computed(() => amount.value > 0 && amount.value <= props.max)
 async function go() {
+  // the transfer's number only goes with a transfer: one typed and then left
+  // for cash is not written on the cash (review 5b80f72 F09b-16)
+  const refNo = way.value === 'bank' ? ref_.value.trim() : ''
   const body = props.mode === 'supplier'
-    ? { request_id: props.requestId ?? 0, amount: amount.value, way: way.value, vendor: vendor.value.trim(), ref: ref_.value.trim(), note: note.value.trim() }
-    : { user_id: props.userId, request_id: props.requestId ?? 0, action_id: props.actionId ?? 0, amount: amount.value, way: way.value, ref: ref_.value.trim(),
+    ? { request_id: props.requestId ?? 0, amount: amount.value, way: way.value, vendor: vendor.value.trim(), ref: refNo, note: note.value.trim() }
+    : { user_id: props.userId, request_id: props.requestId ?? 0, action_id: props.actionId ?? 0, amount: amount.value, way: way.value, ref: refNo,
         note: note.value.trim() }
   busy.value = true; error.value = ''
   try {

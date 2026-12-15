@@ -88,11 +88,14 @@ async function loadSettings() {
     photoDays.value = s.photo_days; objects.value = s.objects; kitchenBar.value = s.kitchen_bar; summary.value = s.summary; awayM.value = s.away_m
   } catch (e) { error.value = ckError(e) }
 }
+// setKey: the boxes drawn again after a refusal, so that they show what is
+// saved, not what was tried (review 5b80f72 F09b-11)
+const setKey = ref(0)
 async function saveSettings(body: Partial<CkSettings>) {
   try {
     const s = await put<CkSettings>(`${base}/checklist-settings`, body)
     photoDays.value = s.photo_days; kitchenBar.value = s.kitchen_bar; summary.value = s.summary; awayM.value = s.away_m; notice.value = t('dk.set.saved')
-  } catch (e) { error.value = ckError(e) }
+  } catch (e) { error.value = ckError(e); setKey.value++ }
 }
 const saveDays = (d: number) => saveSettings({ photo_days: d })
 const newPost = ref('')
@@ -199,12 +202,12 @@ function open(which: Tab) {
           </div>
           <div class="ox-panel" data-testid="ck-more-settings">
             <div class="ox-panel-h"><h2>{{ t('dk.set.more') }}</h2></div>
-            <label class="chk setrow"><input type="checkbox" :checked="kitchenBar" data-set="kitchen_bar" @change="saveSettings({ kitchen_bar: ($event.target as HTMLInputElement).checked })" />
+            <label class="chk setrow"><input :key="'kb' + setKey" type="checkbox" :checked="kitchenBar" data-set="kitchen_bar" @change="saveSettings({ kitchen_bar: ($event.target as HTMLInputElement).checked })" />
               <span><b>{{ t('dk.set.kitchen') }}</b><br /><span class="small muted">{{ t('dk.set.kitchen_hint') }}</span></span></label>
-            <label class="chk setrow"><input type="checkbox" :checked="summary" data-set="summary" @change="saveSettings({ summary: ($event.target as HTMLInputElement).checked })" />
+            <label class="chk setrow"><input :key="'sm' + setKey" type="checkbox" :checked="summary" data-set="summary" @change="saveSettings({ summary: ($event.target as HTMLInputElement).checked })" />
               <span><b>{{ t('dk.set.summary') }}</b><br /><span class="small muted">{{ t('dk.set.summary_hint') }}</span></span></label>
             <label class="setrow away"><span><b>{{ t('dk.set.away') }}</b><br /><span class="small muted">{{ t('dk.set.away_hint') }}</span></span>
-              <span class="row gap"><input type="number" min="50" max="5000" step="50" :value="awayM" class="num" data-set="away_m"
+              <span class="row gap"><input :key="'aw' + setKey" type="number" min="50" max="5000" step="50" :value="awayM" class="num" data-set="away_m"
                 @change="saveSettings({ away_m: Number(($event.target as HTMLInputElement).value) })" /> {{ t('dk.set.metres') }}</span></label>
           </div>
           <div class="ox-panel" data-testid="ck-posts">

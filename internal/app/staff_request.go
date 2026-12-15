@@ -318,6 +318,9 @@ type PunchLook struct {
 	// Month: the person's missed clockings this month; Flag past the store's limit
 	Month int  `json:"month"`
 	Flag  bool `json:"flag"`
+	// OffAt is when the clocking off is put, for a night shift ended the next
+	// morning (review 5b80f72 B16-6)
+	OffAt *time.Time `json:"off_at,omitempty"`
 }
 
 // RevokeAsk is the person asking to call off an approved leave, or to come
@@ -687,14 +690,10 @@ func (a *App) leaveFor(ctx context.Context, q Querier, b *rqBranch, userID int64
 	return sp, nil
 }
 
-// checkLeave refuses a leave on days without leave (§6.3) or over another
-// leave of the person's.
+// checkLeave refuses a leave over another leave of the person's. Days
+// without leave do not stop it: the leave is marked with them for whoever
+// approves (Q7 A "提醒但不拦", the look's blackout; review 5b80f72 B16-24).
 func checkLeave(ctx context.Context, q Querier, b *rqBranch, userID int64, sp *leaveSpan, s *RequestSettings, skip int64) error {
-	if !emergencyLeave(sp.typ.Code) {
-		if hits := blackoutHits(s, sp.first, sp.last); len(hits) > 0 {
-			return ErrD(http.StatusConflict, "LEAVE_BLACKOUT", "no leave may be asked for on these days", hits)
-		}
-	}
 	var clash bool
 	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_leaves l WHERE l.merchant_id=$1 AND l.user_id=$2
 		AND l.status IN ('asked', 'approved') AND l.request_id <> $3 AND l.starts_at < $5 AND l.ends_at > $4)`,
@@ -1014,6 +1013,9 @@ func (a *App) approve(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 			return ErrD(http.StatusConflict, "PUNCH_"+strings.ToUpper(look.Problem), "the attendance cannot be put right this way", look)
 		}
 		on, off := punchTimes(b, r.detail.Punch)
+		if look.OffAt != nil {
+			off = look.OffAt
+		}
 		reason := "补卡 " + requestNo(r.kind, r.no)
 		if look.Change == "add" {
 			if _, err := addShiftTx(ctx, tx, r.branchID, ShiftInput{UserID: r.userID, StartedAt: on, EndedAt: off}, reason, by); err != nil {
@@ -1062,15 +1064,21 @@ func punchLook(ctx context.Context, q Querier, b *rqBranch, r *requestRow, now t
 		endReason  string
 		editReason string
 	}
-	var shifts []sh
+	// the day's shifts, and the day before's (a night shift running into this
+	// morning) apart
+	var shifts, before []sh
 	if err := rowsEach(ctx, q, `SELECT id, started_at, ended_at, end_reason, edit_reason FROM staff_shifts
 		WHERE user_id=$1 AND branch_id=$2 AND NOT voided AND started_at >= $3 AND started_at < $4 ORDER BY started_at`,
-		[]any{r.userID, r.branchID, day, day.AddDate(0, 0, 1)}, func(row pgx.Rows) error {
+		[]any{r.userID, r.branchID, day.AddDate(0, 0, -1), day.AddDate(0, 0, 1)}, func(row pgx.Rows) error {
 			var x sh
 			if err := row.Scan(&x.id, &x.start, &x.end, &x.endReason, &x.editReason); err != nil {
 				return err
 			}
-			shifts = append(shifts, x)
+			if x.start.Before(day) {
+				before = append(before, x)
+			} else {
+				shifts = append(shifts, x)
+			}
 			return nil
 		}); err != nil {
 		return nil, err
@@ -1081,9 +1089,13 @@ func punchLook(ctx context.Context, q Querier, b *rqBranch, r *requestRow, now t
 	}
 	// already put right by this request
 	reason := "补卡 " + requestNo(r.kind, r.no)
-	for _, x := range shifts {
+	for _, x := range append(before, shifts...) {
 		if x.editReason == reason {
 			pick(x)
+			if p.Which == "off" && x.end != nil {
+				e := *x.end
+				out.OffAt = &e
+			}
 			return out, nil
 		}
 	}
@@ -1105,6 +1117,28 @@ func punchLook(ctx context.Context, q Querier, b *rqBranch, r *requestRow, now t
 			if x.end == nil || x.endReason == "auto" || x.end.After(*off) || x.end.Before(*off) {
 				pick(x)
 				return out, nil
+			}
+		}
+		// a night shift whose clocking off is missing, ended the next
+		// morning: the day is the shift's (off the day after) or the
+		// morning's (the shift began the day before; review 5b80f72 B16-6)
+		missing := func(x sh) bool { return x.end == nil || x.endReason == "auto" }
+		next := off.AddDate(0, 0, 1)
+		for _, c := range []struct {
+			list []sh
+			at   time.Time
+		}{{shifts, next}, {before, *off}} {
+			for i := len(c.list) - 1; i >= 0; i-- {
+				x := c.list[i]
+				if missing(x) && x.start.Before(c.at) && c.at.Sub(x.start) <= 24*time.Hour {
+					pick(x)
+					at := c.at
+					out.OffAt, off = &at, &at
+					if off.After(now) {
+						out.Problem = "future"
+					}
+					return out, nil
+				}
 			}
 		}
 		out.Problem = "no_shift"
@@ -1974,7 +2008,9 @@ func (a *App) AskRevoke(ctx context.Context, u *User, id int64, from, note strin
 			if _, err := b.day(from); err != nil {
 				return err
 			}
-			if from <= l.first || from > l.last || from < b.today(now) {
+			// back on its first day is the whole leave called off (review
+			// 5b80f72 B16-3)
+			if from < l.first || from > l.last || from < b.today(now) {
 				return ErrValidation("the first day back is a day of the leave, from today on")
 			}
 			back = from
@@ -2348,6 +2384,12 @@ func (a *App) revokeLeave(ctx context.Context, tx pgx.Tx, b *rqBranch, r *reques
 	}
 	if _, err := tx.Exec(ctx, `UPDATE staff_leaves SET orig_ends_at=COALESCE(orig_ends_at, ends_at), ends_at=$2, last_day=$3,
 		amount=$4, back_on=$5 WHERE id=$1`, l.id, sp.ends, sp.last, sp.amount, back); err != nil {
+		return err
+	}
+	// the shifts kept under the leave from the day back are the person's
+	// again (review 5b80f72 B16-31)
+	if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET leave_request_id=NULL WHERE leave_request_id=$1 AND user_id=$2 AND starts_at >= $3`,
+		r.id, r.userID, sp.ends); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE staff_requests SET revoke_asked_at=NULL, revoke_from=NULL, updated_at=$2 WHERE id=$1`, r.id, now); err != nil {

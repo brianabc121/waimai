@@ -90,7 +90,8 @@ func (a *App) leaveShifts(ctx context.Context, q Querier, b *rqBranch, r *reques
 		}
 		off = map[string][]string{}
 		if err := rowsEach(ctx, q, `SELECT user_id, to_char(first_day, 'YYYY-MM-DD'), to_char(last_day, 'YYYY-MM-DD') FROM staff_leaves
-			WHERE branch_id=$1 AND status='approved' AND last_day >= $2::date AND first_day <= $3::date AND request_id <> $4`,
+			WHERE branch_id IN (SELECT id FROM branches WHERE merchant_id = (SELECT merchant_id FROM branches WHERE id=$1))
+			AND status='approved' AND last_day >= $2::date AND first_day <= $3::date AND request_id <> $4`,
 			[]any{b.id, l.first, l.last, r.id}, func(row pgx.Rows) error {
 				var uid int64
 				var f, t string
@@ -165,33 +166,104 @@ func (a *App) leaveShifts(ctx context.Context, q Querier, b *rqBranch, r *reques
 	return out, nil
 }
 
-// applyLeaveShifts does what the approver chose for each shift of a leave
-// being approved; a shift not named is given up for the post (open).
-func applyLeaveShifts(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow, l *leaveRow, choices []ShiftChoice, by *User) error {
-	if err := makeWeeksFor(ctx, tx, b.id, b.loc, mustDay(b, l.first), mustDay(b, l.last), &by.ID); err != nil {
-		return err
+// leaveDefault is what becomes of a shift in a leave nobody chose for: given
+// up for the post (open) when the leave is of whole days or takes the whole
+// shift, kept under the leave when it takes part of it (half a day, some
+// hours: the person still works the rest; review 5b80f72 B16-9).
+func leaveDefault(unit string, leaveStarts, leaveEnds, starts, ends time.Time) string {
+	if unit == "day" || (!starts.Before(leaveStarts) && !ends.After(leaveEnds)) {
+		return "open"
 	}
-	rows, err := tx.Query(ctx, `SELECT id, to_char(day, 'YYYY-MM-DD'), start_min, end_min, starts_at, ends_at FROM rota_shifts
-		WHERE branch_id=$1 AND user_id=$2 AND starts_at < $4 AND ends_at > $3 FOR UPDATE`, b.id, r.userID, l.starts, l.ends)
+	return "keep"
+}
+
+// leaveDefaultShifts gives the person's shifts in stores branchIDs during a
+// leave that have no mark of it what leaveDefault says: the shifts at the
+// merchant's other stores of a leave approved at one (review 5b80f72
+// B16-2), a week filled again during an approved leave (B16-1).
+func leaveDefaultShifts(ctx context.Context, tx pgx.Tx, branchIDs []int64, requestID, userID int64, unit string, starts, ends time.Time) error {
+	rows, err := tx.Query(ctx, `SELECT id, branch_id, starts_at, ends_at FROM rota_shifts WHERE branch_id = ANY($1) AND user_id=$2
+		AND leave_request_id IS NULL AND starts_at < $4 AND ends_at > $3 FOR UPDATE`, branchIDs, userID, starts, ends)
 	if err != nil {
 		return err
 	}
 	type sh struct {
-		id           int64
-		day          string
-		start, end   int
+		id, branch   int64
 		starts, ends time.Time
 	}
 	shifts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sh, error) {
-		var s sh
-		return s, row.Scan(&s.id, &s.day, &s.start, &s.end, &s.starts, &s.ends)
+		var x sh
+		return x, row.Scan(&x.id, &x.branch, &x.starts, &x.ends)
+	})
+	if err != nil {
+		return err
+	}
+	told := map[int64]bool{}
+	for _, x := range shifts {
+		if leaveDefault(unit, starts, ends, x.starts, x.ends) == "open" {
+			if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET open=true, user_id=NULL, from_user_id=$2, leave_request_id=$3, source='leave',
+				announced_at=NULL WHERE id=$1`, x.id, userID, requestID); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET leave_request_id=$2 WHERE id=$1`, x.id, requestID); err != nil {
+			return err
+		}
+		if !told[x.branch] {
+			told[x.branch] = true
+			if err := notify(ctx, tx, Event{BranchID: x.branch}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// personsOtherStores are the merchant's other stores where the person is on the
+// staff, with their time zones.
+func personsOtherStores(ctx context.Context, q Querier, b *rqBranch, userID int64) (map[int64]*time.Location, error) {
+	out := map[int64]*time.Location{}
+	err := rowsEach(ctx, q, `SELECT DISTINCT b.id, b.timezone FROM branches b JOIN user_branch_roles r ON r.branch_id = b.id
+		WHERE b.merchant_id=$1 AND b.id <> $2 AND b.deleted_at IS NULL AND r.user_id=$3`, []any{b.merchantID, b.id, userID},
+		func(r pgx.Rows) error {
+			var id int64
+			var tz string
+			if err := r.Scan(&id, &tz); err != nil {
+				return err
+			}
+			loc, err := time.LoadLocation(tz)
+			if err != nil {
+				loc = b.loc
+			}
+			out[id] = loc
+			return nil
+		})
+	return out, err
+}
+
+// applyLeaveShifts does what the approver chose for each shift of a leave
+// being approved; a shift not named goes the default way (leaveDefault).
+func applyLeaveShifts(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow, l *leaveRow, choices []ShiftChoice, by *User) error {
+	// from the day before: a night shift then runs into the leave (review
+	// 5b80f72 B16-26)
+	first, last := mustDay(b, l.first).AddDate(0, 0, -1), mustDay(b, l.last)
+	if err := makeWeeksFor(ctx, tx, b.id, b.loc, first, last, &by.ID); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT id, to_char(monday, 'YYYY-MM-DD'), to_char(day, 'YYYY-MM-DD'), start_min, end_min, starts_at, ends_at,
+		label, post FROM rota_shifts WHERE branch_id=$1 AND user_id=$2 AND starts_at < $4 AND ends_at > $3 FOR UPDATE`, b.id, r.userID, l.starts, l.ends)
+	if err != nil {
+		return err
+	}
+	shifts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*rotaRow, error) {
+		s := &rotaRow{}
+		return s, row.Scan(&s.id, &s.monday, &s.day, &s.start, &s.end, &s.starts, &s.ends, &s.label, &s.post)
 	})
 	if err != nil {
 		return err
 	}
 	var people *rotaPeople
 	for _, s := range shifts {
-		c := ShiftChoice{How: "open"}
+		c := ShiftChoice{How: leaveDefault(l.unit, l.starts, l.ends, s.starts, s.ends)}
 		for _, x := range choices {
 			if x.ID == s.id {
 				c = x
@@ -199,8 +271,9 @@ func applyLeaveShifts(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 		}
 		switch c.How {
 		case "open":
-			if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET open=true, user_id=NULL, from_user_id=$2, leave_request_id=$3, source='leave'
-				WHERE id=$1`, s.id, r.userID, r.id); err != nil {
+			// open again: the post is told again (review 5b80f72 B16-7)
+			if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET open=true, user_id=NULL, from_user_id=$2, leave_request_id=$3, source='leave',
+				announced_at=NULL WHERE id=$1`, s.id, r.userID, r.id); err != nil {
 				return err
 			}
 		case "assign":
@@ -225,6 +298,11 @@ func applyLeaveShifts(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 				WHERE id=$1`, s.id, r.userID, r.id, who.user); err != nil {
 				return err
 			}
+			// the week they were sent shows it, as the push says (review
+			// 5b80f72 B16-25)
+			if err := patchPublished(ctx, tx, b.id, []snapMove{{s.monday, s.entry(), rotaWho{user: r.userID}.key(), who.key()}}); err != nil {
+				return err
+			}
 			if err := pushRota(ctx, tx, []int64{who.user}, "sys.push.ro.given", s.day, b.id); err != nil {
 				return err
 			}
@@ -237,9 +315,24 @@ func applyLeaveShifts(ctx context.Context, tx pgx.Tx, b *rqBranch, r *requestRow
 		}
 	}
 	if len(shifts) > 0 {
-		return notify(ctx, tx, Event{BranchID: b.id})
+		if err := notify(ctx, tx, Event{BranchID: b.id}); err != nil {
+			return err
+		}
 	}
-	return nil
+	// the person's shifts at the merchant's other stores then (review
+	// 5b80f72 B16-2): the default way, those stores told
+	others, err := personsOtherStores(ctx, tx, b, r.userID)
+	if err != nil || len(others) == 0 {
+		return err
+	}
+	ids := make([]int64, 0, len(others))
+	for id, loc := range others {
+		if err := makeWeeksFor(ctx, tx, id, loc, first, last, &by.ID); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	return leaveDefaultShifts(ctx, tx, ids, r.id, r.userID, l.unit, l.starts, l.ends)
 }
 
 // releaseLeaveShifts: a leave called off takes its mark off the shifts it

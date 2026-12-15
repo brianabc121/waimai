@@ -3,6 +3,7 @@
 // answers, the ways to its files, uploads and the texts.
 import { ApiError } from './api'
 import { sendFile } from './directUpload'
+import { fileName } from './fileName'
 import { extend, intlTag, t } from './i18n'
 
 export type MediaKind = 'image' | 'gif' | 'video' | 'page' | 'pdf' | 'pair'
@@ -145,11 +146,13 @@ export function refuse(f: File): string {
 }
 
 const uploadKinds: Record<UploadKind, string> = { image: 'training_image', video: 'training_video', pdf: 'training_doc' }
+export { fileName }
+
 // uploadFile sends a file of a manual: straight to the object store when
 // there is one. A PDF comes back with the manual, which now has its step.
 export function uploadFile(bid: number, manual: number, f: File, after = 0): Promise<{ file: TFile; manual?: TManual }> {
   const kind = kindOf(f) as UploadKind
-  const target = `${trainingBase(bid)}/manuals/${manual}/files?kind=${kind}&name=${encodeURIComponent(f.name.slice(0, 120))}&after=${after}`
+  const target = `${trainingBase(bid)}/manuals/${manual}/files?kind=${kind}&name=${encodeURIComponent(fileName(f.name))}&after=${after}`
   return sendFile(target, uploadKinds[kind], f)
 }
 
@@ -162,6 +165,8 @@ export function errText(e: unknown): string {
     case 'TRAINING_FILE_FAILED': return t('trn.e.file_failed', { step })
     case 'TRAINING_EMPTY_STEP': return t('trn.e.empty_step', { step })
     case 'TRAINING_FULL': return t('trn.e.full')
+    case 'TRAINING_NUDGED': return t('trn.pg.nudged')
+    case 'TRAINING_ALL_DONE': return t('trn.pg.all_done')
     case 'TRAINING_NOT_READ': return t('trn.e.not_read', { n: (e.details?.steps ?? []).length || 1 })
     case 'TRAINING_VIDEO': return t('trn.e.video')
     case 'TRAINING_PRIVATE': return t('trn.platform_note')

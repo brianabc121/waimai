@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { blob, post } from '../../api'
 import { t } from '../../i18n'
-import { answerText, ckError, hhmm, rangeText, stateClass, type CkMark, type CkRun } from '../../checklist'
+import { answerText, ckError, hhmm, rangeText, retryPhoto, stateClass, type CkMark, type CkRun } from '../../checklist'
 import './strings'
 import './strings2'
 
@@ -23,7 +23,7 @@ async function load(kind: 'photo' | 'ref', id: number) {
   const k = kind + id
   if (urls.value[k] !== undefined) return
   urls.value[k] = ''
-  try { urls.value[k] = await blob(kind === 'photo' ? `${base}/checklist-photos/${id}` : `${base}/checklist-refs/${id}`) } catch { /* purged */ }
+  try { urls.value[k] = await blob(kind === 'photo' ? `${base}/checklist-photos/${id}` : `${base}/checklist-refs/${id}`) } catch (e) { if (retryPhoto(e)) delete urls.value[k] /* else purged */ }
 }
 watch(() => props.mark, m => {
   for (const id of m.photos) void load('photo', id)

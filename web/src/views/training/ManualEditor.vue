@@ -52,7 +52,7 @@ const readonly = computed(() => !!m.value && (!m.value.editable || !!m.value.del
 // ---- loading and saving
 const payload = () => ({ title: d.title, category_id: d.category_id, steps: d.steps, all_branches: d.all_branches, branches: d.branches,
   see_all: d.see_all, rules: d.rules.map(r => ({ target: r.target, ref: r.ref, must: r.must,
-    due_days: r.must && dueOf(r) === 'days' && Number.isInteger(r.due_days) ? r.due_days : undefined, due_date: r.must && r.due_date ? r.due_date : undefined })), owner_id: d.owner_id,
+    due_days: r.must && dueOf(r) === 'days' ? (Number.isInteger(r.due_days) ? r.due_days : 0) : undefined, due_date: r.must && r.due_date ? r.due_date : undefined })), owner_id: d.owner_id,
   quiz: d.quiz ? { pass: d.quiz.pass, questions: d.quiz.questions.map(x => ({ id: x.id, kind: x.kind, text: x.text, picture: x.picture || undefined,
     options: x.kind === 'yesno' ? undefined : x.options, answer: x.answer, explain: x.explain || undefined, step: x.step || undefined })) } : null,
   signoff: d.signoff, review_months: d.review_months })
@@ -98,6 +98,11 @@ async function save(): Promise<boolean> {
   if (timer) { clearTimeout(timer); timer = null }
   if (saving) { await saving; if (state.value !== 'dirty') return !error.value }
   if (!m.value || JSON.stringify(payload()) === synced) { state.value = 'saved'; return true }
+  // "几天内" emptied to type another number: not saved as "no due" (review
+  // 5b80f72 F09a-12); it saves once a number is there
+  if (d.rules.some(r => r.must && dueOf(r) === 'days' && !goodDays(r.due_days))) {
+    state.value = 'dirty'; error.value = t('trn.must.days_bad'); return false
+  }
   saving = (async () => {
     state.value = 'saving'
     const sent = d.steps.slice(), asked = d.quiz?.questions.slice() ?? [], body = payload(), json = JSON.stringify(body)
@@ -136,7 +141,7 @@ async function rebase() {
   })
   const fresh = d.steps.filter(s => !s.id)
   const keep = { title: d.title, category_id: d.category_id, all_branches: d.all_branches, branches: d.branches, see_all: d.see_all, rules: d.rules,
-    quiz: d.quiz, signoff: d.signoff, review_months: d.review_months }
+    quiz: d.quiz, signoff: d.signoff, review_months: d.review_months, owner_id: d.owner_id }
   take(x)
   Object.assign(d, keep, { steps: [...steps, ...fresh] })
   if (!expected) note.value = t('trn.ed.merged')
@@ -183,7 +188,14 @@ let dragFrom = -1
 const onDrop = (i: number) => { if (dragFrom >= 0 && dragFrom !== i) move(dragFrom, i); dragFrom = -1 }
 const thumb = (s: TStep) => s.media && s.media.kind !== 'pdf' && m.value?.files[s.media.file]?.state === 'ready' ? fileUrl(s.media.file, s.media.kind === 'video') : ''
 const fileOf = (s: TStep | null) => (s?.media && m.value?.files[s.media.file]) || null
-watch(cur, () => { pairing.value = null })
+// the step being shown as the editor has it now: the same object, or the one
+// with its id after the draft was read again (a step deleted: none). An
+// upload goes to the step it was chosen on, wherever the editor is when it
+// ends (review 5b80f72 F09a-2)
+const stepNow = (s: TStep) => d.steps.includes(s) ? s : (s.id ? d.steps.find(x => x.id === s.id) : undefined)
+// a pair half chosen stays with its step while another step is shown
+const halfPairs = new WeakMap<TStep, { right: number; wrong: number }>()
+watch(cur, () => { pairing.value = (step.value && halfPairs.get(step.value)) || null })
 
 // ---- the right and wrong pictures (§5.2): both are chosen before the step shows them
 const pairing = ref<{ right: number; wrong: number } | null>(null)
@@ -195,17 +207,32 @@ async function sendPair(e: Event, side: 'right' | 'wrong') {
   const why = refuse(f)
   if (why) { error.value = why; return }
   error.value = ''; sending.value = f.name
+  const chosen = step.value, before = pairing.value ? { ...pairing.value } : null
   try {
     const up = await uploadFile(bid, props.id, f)
     m.value!.files = { ...m.value!.files, [up.file.id]: up.file }
-    const md = step.value.media
-    const p = pairing.value ?? (md?.kind === 'pair' ? { right: md.file, wrong: md.wrong ?? 0 } : { right: 0, wrong: 0 })
+    const target = stepNow(chosen)
+    if (!target) return // the step was deleted meanwhile
+    const shown = step.value === target
+    const md = target.media
+    const p = (shown ? pairing.value : halfPairs.get(target) ?? before) ?? (md?.kind === 'pair' ? { right: md.file, wrong: md.wrong ?? 0 } : { right: 0, wrong: 0 })
     p[side] = up.file.id
-    if (p.right && p.wrong) { step.value.media = { file: p.right, kind: 'pair', wrong: p.wrong }; pairing.value = null }
-    else pairing.value = p
+    if (p.right && p.wrong) {
+      target.media = { file: p.right, kind: 'pair', wrong: p.wrong }
+      halfPairs.delete(target)
+      if (shown) pairing.value = null
+    } else {
+      halfPairs.set(target, p)
+      if (shown) pairing.value = p
+    }
   } catch (er) { error.value = errText(er) } finally { sending.value = '' }
 }
-function startPair() { const md = step.value?.media; pairing.value = { right: md && (md.kind === 'image' || md.kind === 'gif') ? md.file : 0, wrong: 0 } }
+function startPair() {
+  const md = step.value?.media
+  pairing.value = { right: md && (md.kind === 'image' || md.kind === 'gif') ? md.file : 0, wrong: 0 }
+  if (step.value) halfPairs.set(step.value, pairing.value)
+}
+function cancelPair() { if (step.value) halfPairs.delete(step.value); pairing.value = null }
 
 // ---- a long video cut into steps (§5.3): a step plays a part of it
 const edVideo = ref<HTMLVideoElement | null>(null)
@@ -291,6 +318,7 @@ async function send(files: FileList | File[] | null, want: 'media' | 'pdf') {
   const k = kindOf(f)
   if (want === 'media' && k === 'pdf') return send([f], 'pdf')
   error.value = ''; sending.value = f.name
+  const chosen = step.value
   try {
     if (!await save()) return // not saved: the draft and the error stay
     if (k === 'pdf') {
@@ -299,8 +327,9 @@ async function send(files: FileList | File[] | null, want: 'media' | 'pdf') {
       if (up.manual) { take(up.manual); cur.value = Math.max(0, up.manual.steps.findIndex(s => s.media?.file === up.file.id)) }
     } else {
       const up = await uploadFile(bid, props.id, f)
-      m.value.files = { ...m.value.files, [up.file.id]: up.file }
-      if (step.value) step.value.media = { file: up.file.id, kind: up.file.kind as 'image' }
+      m.value!.files = { ...m.value!.files, [up.file.id]: up.file }
+      const target = chosen && stepNow(chosen)
+      if (target) target.media = { file: up.file.id, kind: up.file.kind as 'image' }
     }
   } catch (e) { error.value = errText(e) } finally { sending.value = '' }
 }
@@ -330,6 +359,7 @@ const mustKinds = ['post', 'role', 'user', 'all', 'new_hire'] as const
 const musts = computed(() => d.rules.filter(r => r.must))
 const refsOf = (kind: string) => (lib.value?.targets ?? []).filter(x => x.target === kind)
 const needsRef = (kind: string) => kind === 'post' || kind === 'role' || kind === 'user'
+const goodDays = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 365
 function dueOf(r: TRule): 'days' | 'date' | 'none' { return r.due_date ? 'date' : r.due_days !== undefined && r.due_days !== null ? 'days' : 'none' }
 function addMust() {
   const kind = refsOf('post').length ? 'post' : 'all'
@@ -437,6 +467,9 @@ async function draftQuiz() {
 const reviewChoices = [null, 3, 6, 12] as const
 const reviewHidden = ref(false)
 async function stillRight() {
+  // what was written and not saved yet is saved first: the answer is the
+  // server's copy (review 5b80f72 F09a-3)
+  if (!await save()) return
   busy.value = true; error.value = ''
   try { take(await post<TManual>(`${url}/reviewed`)); note.value = t('trn.rv.ok') } catch (e) { error.value = errText(e) } finally { busy.value = false }
 }
@@ -670,7 +703,7 @@ const longBody = computed(() => (step.value?.body?.length ?? 0) > LIMITS.longBod
                   <b>{{ side === 'right' ? '✓ ' + t('trn.pair.right') : '✗ ' + t('trn.pair.wrong') }}</b>
                   <input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" :data-testid="'ed-pair-' + side" @change="sendPair($event, side)" /></label>
               </div>
-              <button class="btn small link" @click="pairing = null">{{ t('cancel') }}</button>
+              <button class="btn small link" @click="cancelPair">{{ t('cancel') }}</button>
             </div>
             <div v-else-if="!step.media" class="tre-drop">
               <span class="muted small">{{ t('trn.ed.drop') }}</span>

@@ -40,6 +40,7 @@ onMounted(async () => {
         minutes: e.minutes, pass: e.pass, tries: e.tries, review: e.review, all_branches: e.all_branches, branches: [...e.branches],
         rules: e.rules.map(x => ({ target: x.target, ref: x.ref })), due_days: e.due_days, due_date: e.due_date, valid_months: e.valid_months,
         learn_first: e.learn_first })
+      dueKind.value = e.due_date ? 'date' : e.due_days ? 'days' : 'none'
     } else {
       manuals.value = (await get<TExams>(`${base}/exams`)).manuals
       d.branches = [bid]
@@ -78,8 +79,11 @@ function addRule() {
 }
 function setKind(r: TRule, kind: string) { r.target = kind; r.ref = needsRef(kind) ? refsOf(kind)[0]?.ref ?? '' : undefined }
 const dropRule = (r: TRule) => { const i = d.rules.indexOf(r); if (i >= 0) d.rules.splice(i, 1) }
-const dueKind = computed(() => d.due_date ? 'date' : d.due_days ? 'days' : 'none')
+// the kind of due is its own: emptying "几天内" to type another number keeps
+// the box (review 5b80f72 F09a-12)
+const dueKind = ref<'days' | 'date' | 'none'>('days')
 function setDue(k: string) {
+  dueKind.value = k === 'days' || k === 'date' ? k : 'none'
   const day = new Date(Date.now() + 7 * 864e5)
   d.due_days = k === 'days' ? 7 : null
   d.due_date = k === 'date' ? `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}` : null
@@ -88,9 +92,12 @@ const stores = computed(() => lib.value?.stores ?? [])
 function toggleStore(id: number) { const i = d.branches.indexOf(id); if (i >= 0) d.branches.splice(i, 1); else d.branches.push(id) }
 
 // ---- saving
-const body = () => ({ ...d, questions: total.value, scope: d.all_bank ? [] : d.scope, due_days: d.due_days || null, due_date: d.due_date || null })
+const body = () => ({ ...d, questions: total.value, scope: d.all_bank ? [] : d.scope,
+  due_days: dueKind.value === 'days' ? d.due_days : null, due_date: dueKind.value === 'date' ? d.due_date || null : null })
 async function save(then?: 'publish') {
-  error.value = ''; note.value = ''; busy.value = true
+  error.value = ''; note.value = ''
+  if (dueKind.value === 'days' && !(Number.isInteger(d.due_days) && d.due_days! >= 1 && d.due_days! <= 365)) { error.value = t('trn.must.days_bad'); return }
+  busy.value = true
   try {
     let e = savedId.value ? await put<TExam>(`${base}/exams/${savedId.value}`, body()) : await post<TExam>(`${base}/exams`, body())
     // a new one is a draft from here on: if publishing is refused, the next try saves this draft again, not a second one

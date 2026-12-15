@@ -58,6 +58,9 @@ function fromHint(h: DisciplineHint) {
   const f = form.value!
   f.user_id = h.user_id; f.hint = h.key; f.facts = hintFacts(h)
   if (h.kind === 'late') f.rule_id = h.rule_id
+  // a new form, its person and rule set: the clockings go in (the watch
+  // below is for a change in the same form)
+  void loadHint(true)
 }
 async function dropHint(h: DisciplineHint) {
   await act(async () => { await post(`${base}/staff-actions/hints/drop`, { key: h.key }); hints.value = hints.value.filter(x => x.key !== h.key) })
@@ -92,33 +95,45 @@ function startNew(kind: ActKind) {
   one.value = null; draftId.value = null; hint.value = null; levelSet.value = false; tr.value = null; error.value = ''; notice.value = ''
   form.value = blank(kind)
 }
+// the letter opened last is the one shown (as the requests' open)
+let openSeq = 0
 async function open(id: number) {
-  error.value = ''; tr.value = null; review.value = null; refusing.value = null; revoking.value = null; confirming.value = null
+  const n = ++openSeq
+  error.value = ''; review.value = null; refusing.value = null; revoking.value = null; confirming.value = null
   try {
     const x = await get<StaffAction>(`${base}/staff-actions/${id}`)
+    if (n !== openSeq) return
     one.value = x
     if (x.can_edit) {
       draftId.value = x.id; levelSet.value = true
+      // a draft keeps its own months and clockings: the hint only says what it says (review 5b80f72 F09b-1)
       form.value = { kind: x.kind, level: x.level, user_id: x.user_id, rule_id: x.rule?.id ?? null, facts: x.facts, marks: x.marks, expect: x.expect, months: x.months,
         amount: x.amount, how: x.how }
       await loadHint(false)
     } else { form.value = null; draftId.value = null }
-  } catch (e) { error.value = jgError(e) }
+  } catch (e) { if (n === openSeq) error.value = jgError(e) }
 }
 
 // the hint: whether the person read the rule, the same rule before, the clockings
+// fill: the person or the rule was just changed, so the hint's clockings and
+// months go in; a draft opened keeps its own (review 5b80f72 F09b-1)
 async function loadHint(fill: boolean) {
   const f = form.value
   if (!f || !f.user_id) { hint.value = null; return }
   try {
-    hint.value = await get<ActionHint>(`${base}/staff-actions/hint?user=${f.user_id}${f.rule_id ? '&rule=' + f.rule_id : ''}`)
-    if (f.kind !== 'warning') return
-    if (!levelSet.value) f.level = hint.value.level as ActionInput['level']
-    if (fill) f.marks = hint.value.marks
-    f.months = hint.value.months[f.level] ?? null
+    const h = await get<ActionHint>(`${base}/staff-actions/hint?user=${f.user_id}${f.rule_id ? '&rule=' + f.rule_id : ''}`)
+    if (form.value !== f) return
+    hint.value = h
+    if (f.kind !== 'warning' || !fill) return
+    if (!levelSet.value) f.level = h.level as ActionInput['level']
+    f.marks = h.marks
+    f.months = h.months[f.level] ?? null
   } catch (e) { error.value = jgError(e) }
 }
-watch(() => [form.value?.user_id, form.value?.rule_id], (now, was) => { if (form.value && was && (now[0] !== was[0] || now[1] !== was[1])) void loadHint(true) })
+// the person or the rule changed in the same form: not a form replaced (a draft opened)
+watch(() => [form.value, form.value?.user_id, form.value?.rule_id] as const, (now, was) => {
+  if (form.value && was && now[0] === was[0] && (now[1] !== was[1] || now[2] !== was[2])) void loadHint(true)
+})
 function pickLevel(l: ActionInput['level']) {
   if (!form.value) return
   form.value.level = l; levelSet.value = true
@@ -181,9 +196,15 @@ const confirming = ref<{ ok: boolean; note: string } | null>(null)
 const actKey = stableKey()
 const sendConfirm = () => act(async () => {
   const id = one.value!.id
-  const x = await post<StaffAction>(`${base}/staff-actions/${id}/confirm`, confirming.value, { 'Idempotency-Key': actKey.for({ confirm: id, ...confirming.value }) })
-  actKey.done(); await reopen(x)
-  confirming.value = null
+  try {
+    const x = await post<StaffAction>(`${base}/staff-actions/${id}/confirm`, confirming.value, { 'Idempotency-Key': actKey.for({ confirm: id, ...confirming.value }) })
+    actKey.done(); await reopen(x)
+    confirming.value = null
+  } catch (e) {
+    // a "确认" that failed: both buttons back (review 5b80f72 F09b-15); a "不确认" keeps what was written
+    if (confirming.value?.ok) confirming.value = null
+    throw e
+  }
 })
 // money in or out against it: a fine handed in, a bonus paid; a fine revoked
 // with cash in: given back
@@ -233,12 +254,22 @@ const big = ref<string | null>(null)
 // the letter, in the store's language and maybe the person's
 const second = ref<Locale | ''>('')
 const langs = computed<Locale[]>(() => second.value && second.value !== locale.value ? [locale.value, second.value] : [locale.value])
-watch(second, async l => {
+// the second language's words for the letter open: read again when the
+// letter changes too, and an answer for another letter is left (review
+// 5b80f72 F09b-5)
+let trFor = ''
+watch(() => [second.value, one.value?.id, one.value?.state] as const, async ([l, id, state], was) => {
+  if (was && l === was[0] && id === was[1] && state === was[2]) return
+  const want = `${l}|${id ?? 0}`
+  trFor = want
   tr.value = null
   if (!l) return
   await loadLocale(l)
-  if (one.value && one.value.state !== 'draft') {
-    try { tr.value = await post<ActionText>(`/staff-actions/${one.value.id}/translate`, { lang: l }) } catch { /* the letter goes without */ }
+  if (id && state !== 'draft') {
+    try {
+      const x = await post<ActionText>(`/staff-actions/${id}/translate`, { lang: l })
+      if (trFor === want) tr.value = x
+    } catch { /* the letter goes without */ }
   }
 })
 const letter = computed<LetterData | null>(() => {
@@ -274,6 +305,8 @@ onMounted(async () => {
   await Promise.all([load(), loadRules(), loadHints()])
   if (props.openId) await open(props.openId)
 })
+// another letter asked for while the tab is open (a person's file, review 5b80f72 F09b-4)
+watch(() => props.openId, id => { if (id && id !== one.value?.id) void open(id) })
 defineExpose({ load })
 </script>
 

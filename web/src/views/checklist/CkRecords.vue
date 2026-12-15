@@ -8,7 +8,7 @@ import { useRoute } from 'vue-router'
 import { blob, get } from '../../api'
 import { locale, t } from '../../i18n'
 import { session } from '../../session'
-import { answerText, ckError, hhmm, markName, stateClass, type CkMark, type CkRecord, type CkRecords, type CkRun, type CkWallPhoto } from '../../checklist'
+import { answerText, ckError, hhmm, markName, retryPhoto, stateClass, type CkMark, type CkRecord, type CkRecords, type CkRun, type CkWallPhoto } from '../../checklist'
 import { addDays } from '../staff/time'
 import CkFlags from './CkFlags.vue'
 import CkReview from './CkReview.vue'
@@ -73,7 +73,7 @@ const urls = ref<Record<number, string>>({})
 async function loadPhoto(id: number) {
   if (urls.value[id] !== undefined) return
   urls.value[id] = ''
-  try { urls.value[id] = await blob(`${base}/checklist-photos/${id}`) } catch { /* kept its time */ }
+  try { urls.value[id] = await blob(`${base}/checklist-photos/${id}`) } catch (e) { if (retryPhoto(e)) delete urls.value[id] /* else: kept its time */ }
 }
 onBeforeUnmount(() => { for (const u of Object.values(urls.value)) if (u) URL.revokeObjectURL(u) })
 const big = ref<string | null>(null)
@@ -91,15 +91,20 @@ async function looked() {
 const wall = ref<CkWallPhoto[]>([])
 const wallPage = ref(1)
 const wallMore = ref(false)
+// each read numbered: a slow answer for an earlier filter is left (review
+// 5b80f72 F09b-12)
+let wallSeq = 0
 async function loadWall(fresh = false) {
   if (fresh) { wallPage.value = 1; wall.value = [] }
+  const n = ++wallSeq
   try {
     const p = q(); p.set('page', String(wallPage.value))
     const w = await get<{ photos: CkWallPhoto[]; more: boolean }>(`${base}/checklists/wall?${p}`)
+    if (n !== wallSeq) return
     wall.value = fresh ? w.photos : [...wall.value, ...w.photos]
     wallMore.value = w.more
     for (const x of w.photos) void loadPhoto(x.id)
-  } catch (e) { error.value = ckError(e) }
+  } catch (e) { if (n === wallSeq) error.value = ckError(e) }
 }
 const moreWall = () => { wallPage.value++; void loadWall() }
 watch(mode, m => { if (m === 'wall') void loadWall(true) })

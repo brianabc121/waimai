@@ -61,6 +61,7 @@ const practiceText = (x: ExamScoreRow['practice']) => [
 
 // a person's tries at an exam
 const sel = ref<{ user: number; exam: number } | null>(null)
+let openSeq = 0
 const person = ref<ExamPerson | null>(null)
 const tryView = ref<ExamTry | null>(null)
 async function open(p: ExamScoreRow, exam: number) {
@@ -68,14 +69,24 @@ async function open(p: ExamScoreRow, exam: number) {
   if (!c) return
   anal.value = null
   sel.value = { user: p.user_id, exam }; person.value = null; tryView.value = null; note.value = ''
+  // another cell clicked while this one loads: this answer is left (review
+  // 5b80f72 F09a-9, "再给一次" goes by sel). A number, since sel.value is a
+  // proxy and never the object put in
+  const n = ++openSeq
+  const still = () => n === openSeq
   try {
-    person.value = await get<ExamPerson>(`${base}/exams/${exam}/people/${p.user_id}`)
-    const last = person.value.tries.find(x => x.submitted_at)
-    if (last) await openTry(last.id)
-  } catch (e) { error.value = examErr(e) ?? errText(e) }
+    const got = await get<ExamPerson>(`${base}/exams/${exam}/people/${p.user_id}`)
+    if (!still()) return
+    person.value = got
+    const last = got.tries.find(x => x.submitted_at)
+    if (last) await openTry(last.id, still)
+  } catch (e) { if (still()) error.value = examErr(e) ?? errText(e) }
 }
-async function openTry(id: number) {
-  try { tryView.value = await get<ExamTry>(`${base}/exam-tries/${id}?lang=${encodeURIComponent(locale.value)}`) } catch (e) { error.value = examErr(e) ?? errText(e) }
+async function openTry(id: number, still: () => boolean = () => true) {
+  try {
+    const got = await get<ExamTry>(`${base}/exam-tries/${id}?lang=${encodeURIComponent(locale.value)}`)
+    if (still()) tryView.value = got
+  } catch (e) { if (still()) error.value = examErr(e) ?? errText(e) }
 }
 async function again() {
   if (!sel.value) return

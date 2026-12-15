@@ -194,7 +194,9 @@ func (a *App) copyItemPicture(ctx context.Context, it *trainingItem, by int64) (
 	case isNoRows(err):
 		// a picture sent straight to the object store
 		var bucket, key string
-		if err := a.DB.QueryRow(ctx, `SELECT bucket, key, size FROM uploads WHERE token=$1 AND state='ready' AND branch_id=$2`,
+		// a good's picture only (kind image, a JPEG): not another file of
+		// the store's that the address was set to
+		if err := a.DB.QueryRow(ctx, `SELECT bucket, key, size FROM uploads WHERE token=$1 AND state='ready' AND branch_id=$2 AND kind='image'`,
 			token, it.branch).Scan(&bucket, &key, &size); err != nil {
 			return nil, nil
 		}
@@ -216,14 +218,16 @@ func (a *App) copyItemPicture(ctx context.Context, it *trainingItem, by int64) (
 	if err != nil || usage.Used+size > usage.Quota {
 		return nil, err
 	}
-	kept, obj, err := a.keepTrainingOutput(ctx, it.branch, "image/jpeg", r, size)
+	// a good's picture is a JPEG, whichever way it came: AddImage and the
+	// direct upload take nothing else (jpegOnly; review 5b80f72 B17b-17)
+	kept, obj, err := a.keepTrainingOutput(ctx, it.branch, jpegOnly, r, size)
 	if err != nil {
 		return nil, nil // the manual begins without the picture
 	}
 	var id int64
 	if err := a.DB.QueryRow(ctx, `INSERT INTO training_files (merchant_id, branch_id, kind, name, mime, size, data, object, created_by)
-		VALUES ($1,$2,'image',$3,'image/jpeg',$4,$5,$6,$7) RETURNING id`,
-		it.merchant, it.branch, firstRunes(it.name, 100)+".jpg", size, kept, obj, by).Scan(&id); err != nil {
+		VALUES ($1,$2,'image',$3,$8,$4,$5,$6,$7) RETURNING id`,
+		it.merchant, it.branch, firstRunes(it.name, 100)+".jpg", size, kept, obj, by, jpegOnly).Scan(&id); err != nil {
 		return nil, err
 	}
 	return &id, nil
@@ -377,7 +381,15 @@ func (a *App) SetItemTrainingManuals(ctx context.Context, u *User, branchID, ite
 	if !slices.Contains(s.manage, branchID) {
 		return nil, errForbiddenTraining
 	}
-	ids = slices.Compact(ids)
+	// each once, in the order given: [5, 7, 5, 9] is three (review 5b80f72
+	// B17b-15)
+	uniq := []int64{}
+	for _, id := range ids {
+		if !slices.Contains(uniq, id) {
+			uniq = append(uniq, id)
+		}
+	}
+	ids = uniq
 	if len(ids) > trainingItemMax {
 		return nil, errTrainingItemFull
 	}
@@ -528,6 +540,14 @@ func (a *App) CreateItemTrainingManuals(ctx context.Context, u *User, branchID i
 	if len(items) == 0 || len(items) > trainingBatchMax {
 		return nil, ErrValidation("choose 1 to " + strconv.Itoa(trainingBatchMax) + " goods")
 	}
+	// every good looked at first: one gone (archived, of another store)
+	// stops the batch before a card is made, not half way (review 5b80f72
+	// B17b-8)
+	for _, item := range items {
+		if _, err := a.trainingItem(ctx, a.DB, s.branch, item); err != nil {
+			return nil, err
+		}
+	}
 	out := &TrainingBatchResult{Full: []int64{}, Manuals: []int64{}}
 	for _, item := range items {
 		id, err := a.newItemManual(ctx, u, s, item, "")
@@ -536,7 +556,13 @@ func (a *App) CreateItemTrainingManuals(ctx context.Context, u *User, branchID i
 			continue
 		}
 		if err != nil {
-			return nil, err
+			// gone meanwhile: the cards made so far are said, this one is
+			// passed over like a full one
+			if _, ok := err.(*Error); ok {
+				out.Full = append(out.Full, item)
+				continue
+			}
+			return out, err
 		}
 		out.Made++
 		out.Manuals = append(out.Manuals, id)

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -98,10 +99,15 @@ func cleanRotaSpans(in []RotaSpan) ([]RotaSpan, error) {
 	for _, s := range in {
 		s.Label, s.Post = strings.TrimSpace(s.Label), strings.TrimSpace(s.Post)
 		switch {
-		case s.Start < 0 || s.Start > 2879 || s.End <= s.Start || s.End > s.Start+1440:
+		// it starts on its own day: one on the day after is that day's, where
+		// its overlaps are checked (review 5b80f72 B16-35)
+		case s.Start < 0 || s.Start > 1439 || s.End <= s.Start || s.End > s.Start+1440:
 			return nil, ErrValidation("a shift starts within the day and lasts at most a day")
 		case len([]rune(s.Label)) > 20:
 			return nil, ErrValidation("a shift's name is at most 20 characters")
+		// "|" parts the published week's entries (review 5b80f72 B16-36)
+		case strings.Contains(s.Label, "|"):
+			return nil, ErrValidation("a shift's name has no |")
 		case !rotaPostRe.MatchString(s.Post):
 			return nil, ErrValidation("unknown post")
 		}
@@ -171,8 +177,19 @@ func loadRotaTemplates(ctx context.Context, q Querier, branchID int64) (map[stri
 	return out, err
 }
 
+// lockRotaTemplate takes the store's template (and its least per post) for
+// the transaction: two saves of one cell at once would each delete the old
+// rows and both insert theirs (review 5b80f72 B16-8).
+func lockRotaTemplate(ctx context.Context, tx pgx.Tx, branchID int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('rota-template:' || $1::bigint::text))`, branchID)
+	return err
+}
+
 // setTemplateDay replaces a person's template on a weekday.
 func setTemplateDay(ctx context.Context, tx pgx.Tx, branchID int64, who rotaWho, weekday int, spans []RotaSpan) error {
+	if err := lockRotaTemplate(ctx, tx, branchID); err != nil {
+		return err
+	}
 	u, s := who.args()
 	if _, err := tx.Exec(ctx, `DELETE FROM rota_templates WHERE branch_id=$1 AND user_id IS NOT DISTINCT FROM $2
 		AND staff_id IS NOT DISTINCT FROM $3 AND weekday=$4`, branchID, u, s, weekday); err != nil {
@@ -249,6 +266,52 @@ func addRotaShift(ctx context.Context, tx pgx.Tx, branchID int64, loc *time.Loca
 		label, post, source) VALUES ($1,$2::date,$3::date,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, branchID, monday.Format(dayFmt), day.Format(dayFmt),
 		u, s, u == nil && s == nil, sp.Start, sp.End, rotaAt(day, sp.Start, loc), rotaAt(day, sp.End, loc), sp.Label, sp.Post, source)
 	return err
+}
+
+// refilledWeek: a week filled again (copy, template) next to what a leave,
+// a swap, a pickup or overtime made of it, which stayed. A shift filled in
+// that one of those already holds (the same day, times, name and post, the
+// same person's or taken from them) goes; the people on an approved leave
+// then, whose shifts have no mark of it, have them given up or kept as
+// approving does by default (review 5b80f72 B16-1).
+func refilledWeek(ctx context.Context, tx pgx.Tx, branchID int64, loc *time.Location, monday time.Time) error {
+	m := monday.Format(dayFmt)
+	if _, err := tx.Exec(ctx, `DELETE FROM rota_shifts n USING rota_shifts k
+		WHERE n.branch_id=$1 AND n.monday=$2::date AND n.source IN ('template', 'copy') AND n.leave_request_id IS NULL
+			AND k.branch_id=$1 AND k.monday=$2::date AND k.id <> n.id AND (k.leave_request_id IS NOT NULL OR k.source IN ('swap', 'pickup', 'overtime'))
+			AND k.day = n.day AND k.start_min = n.start_min AND k.end_min = n.end_min AND k.label = n.label AND k.post = n.post
+			AND ((n.user_id IS NOT NULL AND (n.user_id = k.user_id OR n.user_id = k.from_user_id))
+				OR (n.staff_id IS NOT NULL AND n.staff_id = k.staff_id)
+				OR (n.open AND k.source = 'pickup'))`, branchID, m); err != nil {
+		return err
+	}
+	sunday := monday.AddDate(0, 0, 7)
+	rows, err := tx.Query(ctx, `SELECT l.request_id, l.user_id, l.unit, l.starts_at, l.ends_at FROM staff_leaves l
+		WHERE l.status='approved' AND l.starts_at < $3 AND l.ends_at > $2
+			AND l.branch_id IN (SELECT id FROM branches WHERE merchant_id = (SELECT merchant_id FROM branches WHERE id=$1))
+			AND EXISTS (SELECT 1 FROM rota_shifts s WHERE s.branch_id=$1 AND s.monday=$4::date AND s.user_id = l.user_id)`,
+		branchID, rotaAt(monday, 0, loc).Add(-24*time.Hour), rotaAt(sunday, 0, loc).Add(24*time.Hour), m)
+	if err != nil {
+		return err
+	}
+	type lv struct {
+		request, user int64
+		unit          string
+		starts, ends  time.Time
+	}
+	leaves, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (lv, error) {
+		var x lv
+		return x, r.Scan(&x.request, &x.user, &x.unit, &x.starts, &x.ends)
+	})
+	if err != nil {
+		return err
+	}
+	for _, l := range leaves {
+		if err := leaveDefaultShifts(ctx, tx, []int64{branchID}, l.request, l.user, l.unit, l.starts, l.ends); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // makeWeeksFor makes the weeks of [first, last] (a leave asked for) where
@@ -862,10 +925,14 @@ func (a *App) rotaLeaves(ctx context.Context, q Querier, branchID int64, lang st
 		types[t.ID] = t
 	}
 	leaves, asks := []RotaLeave{}, []RotaLeave{}
+	// approved at another of the merchant's stores too: the person is away
+	// here as well (review 5b80f72 B16-2)
 	err = rowsEach(ctx, q, `SELECT l.user_id, l.request_id, r.no, r.kind, l.type_id, to_char(l.first_day, 'YYYY-MM-DD'),
 		to_char(l.last_day, 'YYYY-MM-DD'), l.unit, l.starts_at, l.ends_at, l.status
 		FROM staff_leaves l JOIN staff_requests r ON r.id = l.request_id
-		WHERE l.branch_id=$1 AND l.status IN ('asked', 'approved') AND l.starts_at < $3 AND l.ends_at > $2
+		WHERE l.status IN ('asked', 'approved') AND l.starts_at < $3 AND l.ends_at > $2
+		AND (l.branch_id=$1 OR (l.status = 'approved'
+			AND l.branch_id IN (SELECT id FROM branches WHERE merchant_id = (SELECT merchant_id FROM branches WHERE id=$1))))
 		AND (l.status = 'approved' OR r.status = 'pending') ORDER BY l.starts_at`, []any{branchID, from, to}, func(r pgx.Rows) error {
 		var x RotaLeave
 		var uid, typeID int64
@@ -974,25 +1041,26 @@ func (a *App) SetRotaCell(ctx context.Context, u *User, branchID int64, in RotaC
 // one to someone (assign, who), or takes an open one away (delete).
 func (a *App) RotaShiftAct(ctx context.Context, u *User, branchID, id int64, action, whoKey string) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var holder *int64
-		var staff *int64
-		var open bool
-		var day string
-		err := tx.QueryRow(ctx, `SELECT user_id, staff_id, open, to_char(day, 'YYYY-MM-DD') FROM rota_shifts WHERE id=$1 AND branch_id=$2 FOR UPDATE`,
-			id, branchID).Scan(&holder, &staff, &open, &day)
-		if isNoRows(err) {
+		x, err := loadRotaRow(ctx, tx, branchID, id, true)
+		if errors.Is(err, errSwapGone) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		holder, open, day := x.user, x.open, x.day
+		was := whoOf(x.user, x.staff).key()
+		if open {
+			was = "open"
 		}
 		switch action {
 		case "open":
 			if open {
 				return ErrInvalidState("this shift is open already")
 			}
-			if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET open=true, from_user_id=COALESCE(user_id, from_user_id), user_id=NULL, staff_id=NULL
-				WHERE id=$1`, id); err != nil {
+			// open again: the post is told again (review 5b80f72 B16-7)
+			if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET open=true, from_user_id=COALESCE(user_id, from_user_id), user_id=NULL, staff_id=NULL,
+				announced_at=NULL WHERE id=$1`, id); err != nil {
 				return err
 			}
 		case "assign":
@@ -1008,17 +1076,34 @@ func (a *App) RotaShiftAct(ctx context.Context, u *User, branchID, id int64, act
 				return ErrNotFound
 			}
 			uid, sid := who.args()
+			// not to someone at work or on leave then, as a leave's or a
+			// swap's shift is not (review 5b80f72 B16-29)
+			if uid != nil && (holder == nil || *holder != *uid) {
+				if err := freeFor(ctx, tx, *uid, x.starts, x.ends, id); err != nil {
+					return err
+				}
+			}
 			if _, err := tx.Exec(ctx, `UPDATE rota_shifts SET open=false, user_id=$2, staff_id=$3,
 				from_user_id=CASE WHEN user_id IS DISTINCT FROM $2 THEN COALESCE(user_id, from_user_id) ELSE from_user_id END WHERE id=$1`,
 				id, uid, sid); err != nil {
 				return err
 			}
 			if uid != nil && (holder == nil || *holder != *uid) {
+				// the week they were sent shows it, as the push says (review
+				// 5b80f72 B16-25)
+				if err := patchPublished(ctx, tx, branchID, []snapMove{{x.monday, x.entry(), was, who.key()}}); err != nil {
+					return err
+				}
 				if err := pushRota(ctx, tx, []int64{*uid}, "sys.push.ro.given", day, branchID); err != nil {
 					return err
 				}
 			}
 		case "delete":
+			// only an open shift: someone's is given up first (review
+			// 5b80f72 B16-30)
+			if !open {
+				return ErrInvalidState("only an open shift is taken away: let it go first")
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM rota_shifts WHERE id=$1`, id); err != nil {
 				return err
 			}
@@ -1051,11 +1136,18 @@ func (a *App) RotaWeekAct(ctx context.Context, u *User, branchID int64, day, act
 			if err := lockRotaWeek(ctx, tx, branchID, monday); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `DELETE FROM rota_shifts WHERE branch_id=$1 AND monday=$2::date`, branchID, monday.Format(dayFmt)); err != nil {
+			// what a leave, a swap, a pickup or overtime made of the week stays:
+			// filled again, the people on leave are not put back on their shifts
+			// and who took them keeps them (review 5b80f72 B16-1)
+			if _, err := tx.Exec(ctx, `DELETE FROM rota_shifts WHERE branch_id=$1 AND monday=$2::date AND leave_request_id IS NULL
+				AND source NOT IN ('swap', 'pickup', 'overtime')`, branchID, monday.Format(dayFmt)); err != nil {
 				return err
 			}
 			if action == "template" {
 				if err := fillFromTemplate(ctx, tx, branchID, loc, monday); err != nil {
+					return err
+				}
+				if err := refilledWeek(ctx, tx, branchID, loc, monday); err != nil {
 					return err
 				}
 				break
@@ -1070,6 +1162,10 @@ func (a *App) RotaWeekAct(ctx context.Context, u *User, branchID int64, day, act
 				return err
 			}
 			for _, s := range rd.shifts {
+				// overtime was that week's only (review 5b80f72 B16-34)
+				if s.Source == "overtime" {
+					continue
+				}
 				who := s.Who
 				// a shift given up for a leave goes back to its own person
 				if s.LeaveRequestID != nil && s.FromWho != "" {
@@ -1084,7 +1180,13 @@ func (a *App) RotaWeekAct(ctx context.Context, u *User, branchID int64, day, act
 					return err
 				}
 			}
+			if err := refilledWeek(ctx, tx, branchID, loc, monday); err != nil {
+				return err
+			}
 		case "save_template":
+			if err := lockRotaTemplate(ctx, tx, branchID); err != nil {
+				return err
+			}
 			rd, err := loadRotaDays(ctx, tx, branchID, loc, monday, monday.AddDate(0, 0, 6))
 			if err != nil {
 				return err
@@ -1093,6 +1195,10 @@ func (a *App) RotaWeekAct(ctx context.Context, u *User, branchID int64, day, act
 				return err
 			}
 			for _, s := range rd.shifts {
+				// overtime is not the usual week (review 5b80f72 B16-34)
+				if s.Source == "overtime" {
+					continue
+				}
 				who := s.Who
 				if s.LeaveRequestID != nil && s.FromWho != "" {
 					who = s.FromWho
@@ -1199,6 +1305,9 @@ func (a *App) SaveRotaMins(ctx context.Context, u *User, branchID int64, mins []
 		}
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockRotaTemplate(ctx, tx, branchID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM rota_min_staff WHERE branch_id=$1`, branchID); err != nil {
 			return err
 		}
@@ -1269,7 +1378,20 @@ func (a *App) PublishRota(ctx context.Context, u *User, branchID int64, day stri
 		if err != nil {
 			return err
 		}
-		next := snapshotOf(rd.shifts)
+		// the shifts the week shows: of the people still in the store, and
+		// open ones; someone who left is not sent theirs, and the week is not
+		// left showing changes nobody can send (review 5b80f72 B16-16)
+		rp, err := loadRotaPeople(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		shown := make([]*RotaShift, 0, len(rd.shifts))
+		for _, s := range rd.shifts {
+			if s.Open || rp.has(s.Who) {
+				shown = append(shown, s)
+			}
+		}
+		next := snapshotOf(shown)
 		var users []int64
 		for _, k := range unionKeys(snap, next) {
 			if k == "open" || slices.Equal(snap[k], next[k]) {
