@@ -83,6 +83,10 @@ func TestWorkbenchBatchesNeedATick(t *testing.T) {
 			t.Errorf("%s: the milk's batches: %+v, shown should be %v", c.who, bs, c.batches)
 		}
 	}
+	// the milk near its date told now: TestStockExpiryBatches counts what
+	// every store is told
+	_, err = a.ExpiryAlertsAt(ctx, time.Now())
+	noErr(t, err)
 }
 
 // B08-11: how many lines of a blind count are off the books is for whoever
