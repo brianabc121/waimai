@@ -128,9 +128,12 @@ type OpenKey struct {
 	Perms       []string   `json:"perms"`
 	// HQPerms is what it may do at the head office (§5.2), none for a key of
 	// the stores only.
-	HQPerms     []string         `json:"hq_perms"`
-	Money       bool             `json:"money"`
-	MoneyCaps   map[string]int64 `json:"money_caps"`
+	HQPerms   []string         `json:"hq_perms"`
+	Money     bool             `json:"money"`
+	MoneyCaps map[string]int64 `json:"money_caps"`
+	// MoneyToday is what it moved today against the caps (KF6), by currency;
+	// only the keys' list fills it.
+	MoneyToday  map[string]int64 `json:"money_today,omitempty"`
 	PII         bool             `json:"pii"`
 	AllowedIPs  []string         `json:"allowed_ips"`
 	ExpiresAt   *time.Time       `json:"expires_at"`
@@ -320,7 +323,29 @@ func (a *App) OpenKeys(ctx context.Context, u *User, branchID int64) ([]*OpenKey
 		k.CanManage = canManageKey(u, k, all)
 		out = append(out, k)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	ids := []int64{}
+	for _, k := range out {
+		if k.Money {
+			ids = append(ids, k.ID)
+		}
+	}
+	today, err := keyMoneyToday(ctx, a.DB, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range out {
+		if k.Money {
+			k.MoneyToday = today[k.ID]
+			if k.MoneyToday == nil {
+				k.MoneyToday = map[string]int64{}
+			}
+		}
+	}
+	return out, nil
 }
 
 // OpenKeyHQPerms are the head office permissions a key may have (§5.2):

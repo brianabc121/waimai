@@ -16506,5 +16506,7 @@
  "oa.w.t.table.closed": "Mesa cerrada",
  "oa.w.t.stock.doc_posted": "Documento de inventario contabilizado",
  "oa.w.t.stock.low": "Inventario bajo",
- "oa.w.t.review.created": "Nueva reseña"
+ "oa.w.t.review.created": "Nueva reseña",
+ "oa.money_used": "Usado hoy: {used}",
+ "oa.w.t.order.refunded": "Pedido reembolsado (por la vía de pago, a un saldo o retenido por una plataforma)"
 }

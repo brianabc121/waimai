@@ -53,6 +53,8 @@ type openRoute struct {
 	Method, Path, Class, Summary, Tag string
 	Perms                             []string
 	Body                              map[string]any // a write's JSON body, for the description
+	// Money: a write that moves money, for a key with 动钱 on (§6.6)
+	Money bool
 }
 
 // openGate is the state of the door: the buckets, the counts of calls at

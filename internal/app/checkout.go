@@ -421,6 +421,13 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 // SetOrderAdjust gives, changes or takes away a delivery or pickup order's
 // discount at checkout from the order page.
 func (a *App) SetOrderAdjust(ctx context.Context, orderID int64, expectedVersion int, j Adjust, actor Actor) (*Order, error) {
+	return a.SetOrderAdjustExpect(ctx, orderID, expectedVersion, j, nil, actor)
+}
+
+// SetOrderAdjustExpect is SetOrderAdjust with the amount to pay the caller
+// saw (the open API, §6.6): another amount answers 409 QUOTE_CHANGED and
+// changes nothing.
+func (a *App) SetOrderAdjustExpect(ctx context.Context, orderID int64, expectedVersion int, j Adjust, expectTotal *int64, actor Actor) (*Order, error) {
 	if err := j.validate(); err != nil {
 		return nil, err
 	}
@@ -451,6 +458,10 @@ func (a *App) SetOrderAdjust(ctx context.Context, orderID int64, expectedVersion
 			return err
 		}
 		t := p.Totals
+		if expectTotal != nil && *expectTotal != t.Total {
+			return ErrD(http.StatusConflict, "QUOTE_CHANGED", "the order comes to another amount now",
+				map[string]any{"expected_total": *expectTotal, "total": t.Total})
+		}
 		if err := saveMoney(ctx, tx, b, o.ID, p, false); err != nil {
 			return err
 		}
@@ -459,6 +470,10 @@ func (a *App) SetOrderAdjust(ctx context.Context, orderID int64, expectedVersion
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.adjusted", map[string]any{"adjust": j,
 			"total_before": o.Total, "total_after": t.Total, "staff_discount": t.StaffDiscount, "round_off": t.RoundOff}); err != nil {
+			return err
+		}
+		// a key's discount counts against its cap for the day (KF6)
+		if err := keyDiscountMove(ctx, tx, o.ID, t, actor); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})

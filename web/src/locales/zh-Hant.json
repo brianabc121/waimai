@@ -16506,5 +16506,7 @@
 "oa.w.t.table.closed":"清檯",
 "oa.w.t.stock.doc_posted":"庫存單據過賬",
 "oa.w.t.stock.low":"庫存低於下限",
-"oa.w.t.review.created":"新評價"
+"oa.w.t.review.created":"新評價",
+"oa.money_used":"今天已用 {used}",
+"oa.w.t.order.refunded":"訂單退款（原路、餘額、平臺扣回）"
 }

@@ -604,10 +604,17 @@ func creditRefund(ctx context.Context, tx pgx.Tx, orderID, refundID, customerID,
 // approval, a person's total for the day above the daily limit the owner's.
 // The owner is not limited. A refund later paid in cash instead still counts
 // with what it put in, so "refund, revoke, refund again" does not get round
-// the daily limit (review 58fcf7d D3).
+// the daily limit (review 58fcf7d D3). An open API key cannot bring an
+// approval: it has wallet.refund ticked or it could not ask, and its own
+// daily cap for moving money, which only the owner sets, is its limit
+// (keyMoneyMove, docs/OPEN_API_DESIGN.md §6.6).
 func creditRefundLimits(ctx context.Context, tx pgx.Tx, branchID, amount int64, actor Actor) error {
 	owner, err := isOwner(ctx, tx, actor.ID, branchID)
 	if err != nil || owner {
+		return err
+	}
+	var key bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM api_keys WHERE user_id=$1)`, actor.ID).Scan(&key); err != nil || key {
 		return err
 	}
 	// One person's refunds into balances at a store go one at a time: the

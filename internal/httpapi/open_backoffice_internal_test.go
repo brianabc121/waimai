@@ -94,7 +94,7 @@ func TestKeyRouteRules(t *testing.T) {
 	}
 	// every route named is one there is
 	named := []string{}
-	for _, m := range []map[string]bool{keyMoneyRoutes, keyNeverRoutes, keyNeverAI, keyHQNeverRoutes, keyHQMoneyRoutes} {
+	for _, m := range []map[string]bool{keyMoneyRoutes, keyNeverRoutes, keyNeverAI, keyHQNeverRoutes, keyHQMoneyRoutes, keyMoneyOpen} {
 		for mr := range m {
 			named = append(named, mr)
 		}
@@ -113,6 +113,13 @@ func TestKeyRouteRules(t *testing.T) {
 	for _, r := range keyHQHeavy {
 		named = append(named, "GET "+r)
 	}
+	// what a key with 动钱 may call is money, and only those (§6.6)
+	for mr := range keyMoneyOpen {
+		method, route, _ := strings.Cut(mr, " ")
+		if keyRouteRule(method, route, false) != keyMoney && keyMoneyFields[mr] == nil {
+			t.Errorf("keyMoneyOpen names %s, which is not money", mr)
+		}
+	}
 	for _, seg := range keyNoContacts {
 		if !segs[seg] {
 			t.Errorf("keyNoContacts names %q, which no store route has", seg)
@@ -126,7 +133,7 @@ func TestKeyRouteRules(t *testing.T) {
 		{"POST", "/api/v1/merchant/orders/:id/refunds", keyMoney},
 		{"POST", "/api/v1/merchant/branches/:bid/topups", keyMoney},
 		{"PUT", "/api/v1/merchant/orders/:id/adjust", keyMoney},
-		{"POST", "/api/v1/merchant/table-sessions/:id/close", keyMoney},
+		{"POST", "/api/v1/merchant/table-sessions/:id/close", ""}, // money with a discount (keyMoneyFields)
 		{"POST", "/api/v1/merchant/orders/:id/overpaid-refunds", keyMoney},
 		{"POST", "/api/v1/merchant/branches/:bid/open-keys", keyNever},
 		{"GET", "/api/v1/merchant/branches/:bid/open-keys", keyNever},

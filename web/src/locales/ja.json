@@ -16506,5 +16506,7 @@
  "oa.w.t.table.closed": "テーブル終了",
  "oa.w.t.stock.doc_posted": "在庫伝票の計上",
  "oa.w.t.stock.low": "在庫が下限を下回った",
- "oa.w.t.review.created": "新しいレビュー"
+ "oa.w.t.review.created": "新しいレビュー",
+ "oa.money_used": "本日の使用額 {used}",
+ "oa.w.t.order.refunded": "注文の返金（支払い方法へ、残高へ、またはプラットフォームの差し引き）"
 }

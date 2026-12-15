@@ -714,6 +714,12 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			map[string]any{"total": t.Total, "service_type": cur.ServiceType, "member_no": m.No, "source": m.Source}); err != nil {
 			return err
 		}
+		// a key's discount at checkout counts against its cap (KF6)
+		if !in.Adjust.empty() {
+			if err := keyDiscountMove(ctx, tx, orderID, t, actor); err != nil {
+				return err
+			}
+		}
 		if err := idemSave(ctx, tx, scope, idemKey, staffPlaced{OrderID: orderID}); err != nil {
 			return err
 		}

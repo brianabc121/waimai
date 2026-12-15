@@ -17,7 +17,7 @@ import (
 // store takes for a customer (代客下单) and add-ons to an order (加单). Each
 // calls the function the order desk calls, so the amounts come from the
 // pricing engine as they do there; a discount at checkout moves money and
-// waits for batch 4.
+// needs the key's 动钱 (batch 4, open_money.go).
 
 func (s *Server) openWriteRoutes3(g *gin.RouterGroup) {
 	obj := func(props map[string]any, required ...string) map[string]any {
@@ -29,7 +29,7 @@ func (s *Server) openWriteRoutes3(g *gin.RouterGroup) {
 	line := obj(map[string]any{"item_id": str, "qty": integer, "option_ids": map[string]any{"type": "array", "items": str},
 		"note": str, "note_tag_ids": map[string]any{"type": "array", "items": str}}, "item_id", "qty")
 	lines := map[string]any{"type": "array", "items": line}
-	free := map[string]any{"type": "object", "description": "as the order desk sends it: brand_id, member, service_type, zone_id, items, scheduled_for, delivery_fee, note, note_tag_ids, staff_note, accept, force_stock, pay, expected_total; adjust (a discount at checkout) moves money and is refused"}
+	free := map[string]any{"type": "object", "description": "as the order desk sends it: brand_id, member, service_type, zone_id, items, scheduled_for, delivery_fee, note, note_tag_ids, staff_note, accept, force_stock, pay, expected_total; adjust (a discount at checkout) moves money: it needs checkout.discount and 动钱 on the key, and counts against its daily cap"}
 
 	s.openHandle(g, "GET", "/stores/:store/tables", classRead, "dine_in", "The tables and who sits at each", pTable, s.openTables)
 	s.openHandle(g, "GET", "/table-sessions/:session", classRead, "dine_in", "A table's bill", pTable, s.openBill)
@@ -320,7 +320,8 @@ func openAmountsOf(t app.Totals, cur string) openAmounts {
 }
 
 // openManualIn reads the order desk's form; a discount at checkout moves
-// money (§6.6) and waits for the key's 动钱.
+// money (§6.6): it needs checkout.discount and the key's 动钱, and counts
+// against its daily cap when the order is placed.
 func (s *Server) openManualIn(c *gin.Context) (int64, app.StaffOrderInput, bool) {
 	var in app.StaffOrderInput
 	bid, ok := s.openStoreScope(c, pManual)
@@ -328,9 +329,13 @@ func (s *Server) openManualIn(c *gin.Context) (int64, app.StaffOrderInput, bool)
 		return 0, in, false
 	}
 	if in.HasAdjust() {
-		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a discount at checkout moves money; keys cannot give one yet",
-			map[string]any{"why": keyMoney, "fields": []string{"adjust"}}))
-		return 0, in, false
+		if err := s.openPerm(c, bid, pDiscount); err != nil {
+			fail(c, err)
+			return 0, in, false
+		}
+		if !openMoneyOK(c) {
+			return 0, in, false
+		}
 	}
 	return bid, in, true
 }

@@ -172,6 +172,23 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if hqPayer > 0 {
 		fail("LS4 %d head office coupons whose payer is not the coupon's", hqPayer)
 	}
+	// KF6 what a key moved on the order is the order's own refund, platform
+	// deduction or void, for the same amount, in the order's store and
+	// currency: the key went through the back office's function, which
+	// wrote both in one transaction (docs/OPEN_API_DESIGN.md §13.2)
+	var keyMoves int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM api_money_moves m JOIN orders o ON o.id = m.order_id
+		WHERE m.order_id = $1 AND (m.branch_id <> o.branch_id OR m.currency <> o.currency
+			OR (m.kind IN ('refund','platform_deduction') AND NOT EXISTS (SELECT 1 FROM order_refunds r
+				WHERE r.id = m.ref_id AND r.order_id = o.id AND r.amount = m.amount))
+			OR (m.kind = 'void' AND NOT EXISTS (SELECT 1 FROM order_voids v
+				WHERE v.id = m.ref_id AND v.order_id = o.id AND greatest(v.total_before - v.total_after, 0) = m.amount))
+			OR m.kind NOT IN ('refund','platform_deduction','void','discount','platform_fee'))`, orderID).Scan(&keyMoves); err != nil {
+		return nil, err
+	}
+	if keyMoves > 0 {
+		fail("KF6 %d key money moves that are not the order's own refund or void for the same amount", keyMoves)
+	}
 	// D14 a platform order was taken by a shop its brand has on the platform,
 	// and its commission is that platform's (the rate on the row is the
 	// brand's shop's when placed, docs/MULTI_BRAND_DESIGN.md §11.2).

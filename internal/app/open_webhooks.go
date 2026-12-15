@@ -24,11 +24,12 @@ import (
 // as Standard Webhooks sign, tried again for 3 days. GET /open/v1/events
 // reads the same events back for 30 days.
 
-// WebhookTypes are the events of the first version (§6.8): the money ones
-// (order.refunded, wallet.changed) come with batch 4, a platform order's
-// sum not matching (order.amount_mismatch) with batch 5.
+// WebhookTypes are the events (§6.8): money given back on an order
+// (order.refunded) came with batch 4 上, a customer's balance changing
+// (wallet.changed) comes with batch 4 下, a platform order's sum not
+// matching (order.amount_mismatch) with batch 5.
 var WebhookTypes = []string{
-	"order.created", "order.status_changed", "order.items_changed", "order.cancelled",
+	"order.created", "order.status_changed", "order.items_changed", "order.cancelled", "order.refunded",
 	"item.updated", "item.sold_out", "item.back_in_stock",
 	"member.created", "member.updated",
 	"store.status_changed",

@@ -16506,5 +16506,7 @@
  "oa.w.t.table.closed": "Стол закрыт",
  "oa.w.t.stock.doc_posted": "Складской документ проведён",
  "oa.w.t.stock.low": "Остаток ниже минимума",
- "oa.w.t.review.created": "Новый отзыв"
+ "oa.w.t.review.created": "Новый отзыв",
+ "oa.money_used": "Использовано сегодня: {used}",
+ "oa.w.t.order.refunded": "Возврат по заказу (тем же способом, на баланс или удержан платформой)"
 }

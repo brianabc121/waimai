@@ -731,6 +731,10 @@ func (a *App) AddPlatformFee(ctx context.Context, orderID int64, amount int64, r
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.platform_fee", map[string]any{"amount": amount, "reason": reason}); err != nil {
 			return err
 		}
+		// a key's charge counts against its cap for the day (KF6)
+		if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MovePlatformFee, amount, o.ID, 0); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 }
@@ -798,9 +802,10 @@ func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount
 		if actor.ApprovedBy != 0 {
 			approvedBy = &actor.ApprovedBy
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO order_refunds (order_id, branch_id, lines, amount, method, reason, reason_kind,
-			refunded_by, approved_by, pay_type) VALUES ($1,$2,'[]',$3,'platform',$4,'store',$5,$6,'platform')`,
-			o.ID, o.BranchID, amount, reason, by, approvedBy); err != nil {
+		var refundID int64
+		if err := tx.QueryRow(ctx, `INSERT INTO order_refunds (order_id, branch_id, lines, amount, method, reason, reason_kind,
+			refunded_by, approved_by, pay_type) VALUES ($1,$2,'[]',$3,'platform',$4,'store',$5,$6,'platform') RETURNING id`,
+			o.ID, o.BranchID, amount, reason, by, approvedBy).Scan(&refundID); err != nil {
 			return err
 		}
 		if err := bump(ctx, tx, o.ID); err != nil {
@@ -808,6 +813,10 @@ func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.platform_deduction",
 			map[string]any{"amount": amount, "reason": reason}); err != nil {
+			return err
+		}
+		// a key's record counts against its cap for the day (KF6)
+		if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MovePlatformDeduction, amount, o.ID, refundID); err != nil {
 			return err
 		}
 		if err := idemSave(ctx, tx, scope, idemKey, true); err != nil {

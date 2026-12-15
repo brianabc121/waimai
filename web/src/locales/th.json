@@ -16506,5 +16506,7 @@
  "oa.w.t.table.closed": "ปิดโต๊ะ",
  "oa.w.t.stock.doc_posted": "ลงบัญชีเอกสารสต็อก",
  "oa.w.t.stock.low": "สต็อกต่ำกว่าขั้นต่ำ",
- "oa.w.t.review.created": "รีวิวใหม่"
+ "oa.w.t.review.created": "รีวิวใหม่",
+ "oa.money_used": "ใช้ไปวันนี้ {used}",
+ "oa.w.t.order.refunded": "คืนเงินคำสั่งซื้อ (ทางเดิม เข้ายอดเงิน หรือแพลตฟอร์มหักคืน)"
 }

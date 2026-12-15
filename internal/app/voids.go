@@ -478,6 +478,13 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 			return nil, err
 		}
 	}
+	// what a key's void took off the order counts against its cap (KF6);
+	// the gifts that follow change no amount
+	if !in.cascade {
+		if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MoveVoid, q.Less, o.ID, voidID); err != nil {
+			return nil, err
+		}
+	}
 	return q, notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 }
 
@@ -703,6 +710,9 @@ type RefundInput struct {
 	// Verify is a code the customer was texted (§5.3), for an order the
 	// staff entered: it names whose balance takes the refund.
 	Verify *CreditVerify `json:"verify"`
+	// Expect is the amount the caller saw (the open API, §6.6): another
+	// amount now answers 409 QUOTE_CHANGED and refunds nothing.
+	Expect *int64 `json:"expect"`
 	// IdemKey (the Idempotency-Key header) makes a retried refund record nothing twice.
 	IdemKey string `json:"-"`
 }
@@ -975,6 +985,10 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 		if amount < 0 || (amount == 0 && q.PackPart == 0) || amount > q.Suggested {
 			return ErrValidation("the amount must be more than 0 and at most the suggested amount")
 		}
+		if in.Expect != nil && *in.Expect != amount {
+			return ErrD(http.StatusConflict, "QUOTE_CHANGED", "the refund comes to another amount now",
+				map[string]any{"expected": *in.Expect, "amount": amount, "suggested": q.Suggested})
+		}
 		cashPart := refundSplit(q.Received, oc.CreditPaid, paidBack, cashBack, amount)
 		creditPart := amount - cashPart
 		parts := split(amount, cashPart)
@@ -1050,6 +1064,11 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			if err := storedRefund(ctx, tx, o.ID, refundID, creditCustomer, parts, actor); err != nil {
 				return err
 			}
+		}
+		// a key's refund counts against its cap for the day (KF6); over
+		// it, nothing of this refund stays
+		if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MoveRefund, amount, o.ID, refundID); err != nil {
+			return err
 		}
 		if err := idemSave(ctx, tx, scope, in.IdemKey, refundRecord{RefundID: refundID}); err != nil {
 			return err

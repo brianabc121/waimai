@@ -116,7 +116,8 @@ func TestOpenDineInAndDesk(t *testing.T) {
 		t.Fatalf("quote: %v", q)
 	}
 	desk["adjust"] = map[string]any{"percent_bp": 9000}
-	if out := w(o, 403, "KEY_NOT_ALLOWED", "POST", store+"/manual-orders", desk); out["error"].(map[string]any)["details"].(map[string]any)["why"] != "money" {
+	// a discount at checkout needs checkout.discount (and 动钱: TestOpenMoneyWrites)
+	if out := w(o, 403, "FORBIDDEN", "POST", store+"/manual-orders", desk); fmt.Sprint(out["error"].(map[string]any)["details"].(map[string]any)["permissions"]) != "["+app.PermCheckoutDiscount+"]" {
 		t.Fatalf("adjust: %v", out)
 	}
 	delete(desk, "adjust")
