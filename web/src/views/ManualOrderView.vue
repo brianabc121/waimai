@@ -309,7 +309,11 @@ function memberKey(e: KeyboardEvent) {
   else if (e.key === 'Enter') { e.preventDefault(); void findMember() }
   else if (e.key === 'Escape') memberOpen.value = false
 }
-function fill(x: StoreMember) {
+// fill shows member x. The delivery fee the staff set by hand goes with the
+// customer it was agreed with: another member starts from the worked-out fee,
+// the same member saved (same) keeps it (review 5b80f72 F02-11: "save the
+// member" dropped a fee of 15 back to the zone's 49 without a word).
+function fill(x: StoreMember, same = false) {
   const sp = splitPhone(x.phone)
   resetUnit()
   Object.assign(f, { no: x.no, status: x.status, expires: x.expires_at, name: x.name, source: x.source, contact: x.contact,
@@ -320,7 +324,7 @@ function fill(x: StoreMember) {
   wrongAddr.value = false
   stats.value = x.stats ?? null
   showNo(x.no)
-  if (f.line) feeOverride.value = null
+  if (f.line && !same) feeOverride.value = null
 }
 async function openMember(no: number) {
   try {
@@ -372,7 +376,7 @@ const saved = ref(false)
 async function saveMember() {
   error.value = ''
   try {
-    fill(await put<StoreMember>(`${base}/members/${f.no}?${bq()}`, memberBody()))
+    fill(await put<StoreMember>(`${base}/members/${f.no}?${bq()}`, memberBody()), true)
     saved.value = true; setTimeout(() => (saved.value = false), 2500)
   } catch (e) { error.value = errText(e) }
 }

@@ -36,7 +36,10 @@ const url = (s: string) => `/merchant/orders/${props.order.id}/${s}`
 // after a lost answer, sends the same Idempotency-Key until it is saved.
 const keys = stableKey()
 function save() {
-  if (amt.value.trim() === '' || isNaN(Number(amt.value))) { error.value = t('po.o.amount'); return }
+  if (amt.value.trim() === '' || !isFinite(Number(amt.value))) { error.value = t('po.o.amount'); return }
+  // a charge or a deduction is more than nothing, a commission is not less
+  // (the server refuses them too, in English: review 5b80f72 F02-34)
+  if (Number(amt.value) < 0 || (form.value !== 'commission' && toMinor(amt.value) <= 0)) { error.value = t('po.o.amount_pos'); return }
   if (!reason.value.trim()) { error.value = t('reason_required'); return }
   const body = { amount: toMinor(amt.value), reason: reason.value.trim() }
   if (form.value === 'commission') return run(() => put(url('platform-commission'), body))
@@ -45,7 +48,11 @@ function save() {
   return run(async () => { await post(url(path), body, { 'Idempotency-Key': key }); keys.done() })
 }
 const autoCommission = () => run(() => put(url('platform-commission'), { amount: null }))
-const dropFee = (id: number) => run(() => del(url(`platform-fees/${id}`)))
+// a charge is taken off only after being asked: there is no undoing it
+function dropFee(f: { id: number; reason: string; amount: number }) {
+  if (!confirm(t('po.o.delete_ask', { s: f.reason, amt: m(f.amount) }))) return
+  return run(() => del(url(`platform-fees/${f.id}`)))
+}
 </script>
 
 <template>
@@ -58,7 +65,7 @@ const dropFee = (id: number) => run(() => del(url(`platform-fees/${id}`)))
       <small v-if="commission()" class="muted">{{ commission()!.manual ? t('po.manual') + ' · ' + commission()!.reason : bpToPct(commission()!.rate_bp) + '% × ' + m(commission()!.base) }}</small></span>
       <b data-testid="pb-commission">−{{ m(order.platform.commission) }}</b></div>
     <div v-for="f in others()" :key="f.id" class="kv" data-testid="pb-fee"><span>{{ t('po.o.fees') }} · {{ f.reason }}
-      <button v-if="can('order.platform')" class="btn link small" :disabled="busy" data-testid="pb-fee-del" @click="dropFee(f.id)">{{ t('po.o.delete') }}</button></span>
+      <button v-if="can('order.platform')" class="btn link small" :disabled="busy" data-testid="pb-fee-del" @click="dropFee(f)">{{ t('po.o.delete') }}</button></span>
       <b>−{{ m(f.amount) }}</b></div>
     <div v-if="order.platform.deducted" class="kv"><span>{{ t('po.o.deducted') }}</span><b data-testid="pb-deducted">−{{ m(order.platform.deducted) }}</b></div>
     <div class="kv payout"><span>{{ t('po.payout') }}</span><b data-testid="pb-payout">{{ m(order.platform.payout) }}</b></div>

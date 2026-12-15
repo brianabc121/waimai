@@ -168,6 +168,8 @@ extend({
   'ls.ie.e.name': ['写上名称', 'Enter the name'],
   'ls.ie.e.cat': ['先建一个分类', 'Make a category first'],
   'ls.ie.e.scope': ['至少选一家店或一个门店组', 'Choose at least one store or group'],
+  'ls.ie.e.price': ['写上总部价（数字，不能是负数）', 'Enter the head office price (a number, not negative)'],
+  'ls.ie.price_zero_q': ['“{name}”的总部价是 0，下发后各店按 0 元卖。确定吗？', '"{name}" has a head office price of 0: once handed down every store sells it for nothing. Go on?'],
   // the hand-down (mockup 06)
   'ls.pb.title': ['下发预览', 'Hand-down preview'],
   'ls.pb.sub': ['{items} 件商品 · {stores} 家门店', '{items} goods · {stores} stores'],

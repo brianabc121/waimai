@@ -4,7 +4,7 @@
 // the stores have now; the preview of a hand-down (what changes at each
 // store, the suggestions a store changed kept unless put back), the hand-down
 // and its records.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { del, get, post, put } from '../../api'
 import { t, toMajor, toMinor } from '../../i18n'
 import { currentHQ } from '../../session'
@@ -51,8 +51,12 @@ async function load() {
     const d = await get<HQSettings>(`${base.value}/settings`)
     data.value = d
     form.value = d.rows.map(r => toForm(r.key, r.mode, r.value))
+    stored.value = JSON.stringify(rows())
   } catch (e) { error.value = hqErr(e) }
 }
+// the template as the form has it, and as it was read: unsaved when they differ
+const rows = () => form.value.map(r => ({ key: r.key, mode: r.mode, value: r.mode ? toValue(r) : {} }))
+const stored = ref('')
 onMounted(load)
 
 const cur = computed(() => data.value?.currency ?? 'PHP')
@@ -69,7 +73,7 @@ function toggleOff(r: FormRow, id: number) { r.off = r.off.includes(id) ? r.off.
 async function save() {
   busy.value = true; error.value = ''; notice.value = ''
   try {
-    await put(`${base.value}/settings`, { rows: form.value.map(r => ({ key: r.key, mode: r.mode, value: r.mode ? toValue(r) : {} })) })
+    await put(`${base.value}/settings`, { rows: rows() })
     notice.value = t('ls.st.saved')
     await load()
   } catch (e) { error.value = hqErr(e, cur.value) } finally { busy.value = false }
@@ -78,10 +82,23 @@ async function save() {
 // the preview, then the hand-down
 const plan = ref<HQSettingsPlan | null>(null)
 const override = ref(false)
+// The preview, and the hand-down after it, are of the template as saved: what
+// is on screen and not saved yet is saved first, as the brand catalogue's
+// preview does (review 5b80f72 F06-3: a tax changed to 10% and not saved was
+// previewed and handed down as the old 12%, and the change was lost).
 async function preview() {
   error.value = ''; notice.value = ''
-  try { plan.value = await get<HQSettingsPlan>(`${base.value}/settings/preview${override.value ? '?override=1' : ''}`) } catch (e) { error.value = hqErr(e) }
+  try {
+    if (JSON.stringify(rows()) !== stored.value) {
+      await put(`${base.value}/settings`, { rows: rows() })
+      // read again: the page says "changed and not handed down yet" from here on
+      await load()
+    }
+    plan.value = await get<HQSettingsPlan>(`${base.value}/settings/preview${override.value ? '?override=1' : ''}`)
+  } catch (e) { plan.value = null; error.value = hqErr(e, cur.value) }
 }
+// changed after a preview: that preview was of the template before, and is put away
+watch(form, () => { if (plan.value && JSON.stringify(rows()) !== stored.value) plan.value = null }, { deep: true })
 async function publish() {
   busy.value = true; error.value = ''
   try {

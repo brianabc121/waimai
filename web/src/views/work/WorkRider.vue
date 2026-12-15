@@ -138,7 +138,13 @@ async function payOnline() {
 async function deliver(o: Order) {
   const online = due(o) && door.online
   if (online && !door.channel) return
-  if (await act(o, 'deliver', online ? { collected_amount: 0, pay: { type: 'online', channel_id: door.channel } } : { collected_amount: due(o) ? got.value : 0 })) void back()
+  // What is recorded is the cash the rider keeps: the amount due when the
+  // customer handed over more and got change, what was handed over when it was
+  // short. The box and the round notes are what the customer handed over, for
+  // working out the change (review 5b80f72 F03-1, brian: a ₱500 note for ₱379
+  // was recorded as ₱500 collected, ₱121 too much to hand in).
+  const kept = Math.min(got.value, collect(o))
+  if (await act(o, 'deliver', online ? { collected_amount: 0, pay: { type: 'online', channel_id: door.channel } } : { collected_amount: due(o) ? kept : 0 })) void back()
 }
 
 // ---- photo at the door (optional) ----

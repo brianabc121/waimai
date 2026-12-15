@@ -164,6 +164,8 @@ async function loadSlots() {
     if (!slots.value.some(d => d.day === day.value && d.times.length)) day.value = slots.value.find(d => d.times.length)?.day ?? ''
     if (!times.value.includes(time.value)) time.value = ''
     error.value = ''
+    // the time chosen still stands for what is now asked for: its price is asked again
+    if (time.value && !estimate.value) void price()
   } catch (e) { error.value = (e as Error).message }
   loadingSlots.value = false
 }
@@ -173,13 +175,21 @@ watch(book, () => void loadSlots())
 // ---- what it will cost, once a time is chosen ----
 const estimate = ref<BookingEstimate | null>(null)
 const start = computed(() => day.value && time.value ? atZone(day.value, time.value, tz.value) : '')
+// the estimate asked for last: an answer for the time chosen before it is
+// dropped, so the card shows the time that will be booked (review 5b80f72
+// F08-9: 15:00 then 16:00 tapped could end with 15:00's card over a booking
+// for 16:00)
+let pricing = 0
 async function price() {
+  const n = ++pricing
   estimate.value = null
   if (!start.value || !ready.value || (atHome.value && !addressId.value)) return
   try {
-    estimate.value = await post<BookingEstimate>(`/stores/${props.slug}/booking/estimate`, { start: start.value, lines: body(), ...placeBody(), try: tryToken(props.slug) || undefined })
+    const e = await post<BookingEstimate>(`/stores/${props.slug}/booking/estimate`, { start: start.value, lines: body(), ...placeBody(), try: tryToken(props.slug) || undefined })
+    if (n !== pricing) return
+    estimate.value = e
     error.value = ''
-  } catch (e) { error.value = errText(e) }
+  } catch (e) { if (n === pricing) error.value = errText(e) }
 }
 watch([start, addressId, where], () => void price())
 function errText(e: unknown) {
@@ -191,7 +201,7 @@ function errText(e: unknown) {
   if (code === 'STAFF_UNAVAILABLE' && atHome.value) return t('hv.staff_not_home')
   return (e as Error).message
 }
-watch(() => JSON.stringify(body()), () => { estimate.value = null })
+watch(() => JSON.stringify(body()), () => { pricing++; estimate.value = null })
 
 // ---- book ----
 const note = ref(''), busy = ref(false)

@@ -96,8 +96,11 @@ const addonsOf = (l: Line) => optionsOf(l).filter(x => x.n && !isSpec(x.g))
 const hasAddons = (l: Line) => l.item.groups.some(g => !isSpec(g))
 const groupCount = (l: Line, g: OptionGroup) => g.options.reduce((s, o) => s + (l.picks[o.id] ? 1 : 0), 0)
 const count = computed(() => lines.value.reduce((s, l) => s + l.qty, 0))
-// the priced line of each dish line: the quote keeps the order of the lines sent
-const priced = (i: number): QuoteLine | null => quote.value?.lines[i] ?? null
+// the priced line of each dish line: the quote keeps the order of the lines
+// sent, so it is read only while it is the quote of the lines on screen (a
+// line taken out showed the next line at its price until the new quote came:
+// review 5b80f72 F02-33)
+const priced = (i: number): QuoteLine | null => quotedItems.value === itemsNow.value ? quote.value?.lines[i] ?? null : null
 
 function addLine(item: Item, picks: Record<number, number> = {}) {
   const l: Line = { key: nextKey++, item, qty: 1, picks, note: '', tags: [] }
@@ -170,6 +173,13 @@ const quote = ref<PlatformQuote | null>(null)
 const quoteError = ref('')
 const error = ref('')
 const amount = (s: string) => s.trim() === '' ? 0 : toMinor(s)
+// An amount typed that is not one ("20,5", "2o", "-5") is said so and nothing
+// is priced or placed: as JSON it went as null, which the server read as 0
+// (review 5b80f72 F02-5).
+const notAmount = (s: string) => s.trim() !== '' && !(isFinite(Number(s)) && Number(s) >= 0)
+const badAmounts = computed(() => ({ merchant: notAmount(f.merchant), platformPromo: notAmount(f.platformPromo), packaging: notAmount(f.packaging),
+  commission: f.editCommission && notAmount(f.commission) }))
+const anyBad = computed(() => Object.values(badAmounts.value).some(Boolean))
 const commissionTyped = computed(() => f.editCommission && f.commission.trim() !== '' && !isNaN(Number(f.commission)))
 const body = () => ({
   platform_id: platform.value?.id ?? 0, brand_id: shop.value?.brand.id ?? 0, platform_no: f.no.trim(), pickup: f.pickup, scheduled_for: f.when || null,
@@ -181,6 +191,9 @@ const body = () => ({
   commission_reason: commissionTyped.value ? f.commissionReason.trim() : '',
 })
 let quoteTimer = 0, quoteSeq = 0
+// what the quote on screen was asked for: all of it, and its lines
+const itemsNow = computed(() => JSON.stringify(body().items))
+const quotedItems = ref(''), quotedFor = ref('')
 watch(() => JSON.stringify(body()), () => {
   clearTimeout(quoteTimer)
   quoteTimer = window.setTimeout(requote, 300)
@@ -188,11 +201,12 @@ watch(() => JSON.stringify(body()), () => {
 async function requote() {
   const seq = ++quoteSeq
   if (!f.shop || !lines.value.length) { quote.value = null; quoteError.value = ''; return }
+  if (anyBad.value) { quote.value = null; quoteError.value = t('po.bad_amount'); return }
   try {
     // the reason is asked for when placing: a commission being typed is still priced
     const b = body()
     const q = await post<PlatformQuote>(`${base}/platform-orders/quote`, { ...b, commission_reason: b.commission != null ? b.commission_reason || '-' : '' })
-    if (seq === quoteSeq) { quote.value = q; quoteError.value = '' }
+    if (seq === quoteSeq) { quote.value = q; quoteError.value = ''; quotedItems.value = JSON.stringify(b.items); quotedFor.value = JSON.stringify(b) }
   } catch (e) {
     if (seq !== quoteSeq) return
     quote.value = null; quoteError.value = errText(e)
@@ -232,15 +246,25 @@ const placing = ref(false)
 // the same entry sent again (its answer was lost) is the same order
 const placeKeys = stableKey()
 const done = ref<Order | null>(null)
-const dupGone = ref(false)
 async function place() {
   error.value = ''
   if (!f.shop) { error.value = t('po.need_platform'); return }
   if (!f.no.trim()) { error.value = t('po.need_no'); return }
   if (!lines.value.length) { error.value = t('po.need_items'); return }
+  if (anyBad.value) { error.value = t('po.bad_amount'); return }
   if (commissionTyped.value && !f.commissionReason.trim()) { error.value = t('po.need_reason'); return }
   placing.value = true
   try {
+    // The amount confirmed is the one on screen for what is on screen: typed
+    // a moment ago and not priced yet, it is priced first, and a total that
+    // came out different is shown before anything is placed.
+    if (quotedFor.value !== JSON.stringify(body())) {
+      const shown = totals.value?.total ?? null
+      clearTimeout(quoteTimer)
+      await requote()
+      if (!quote.value) { error.value = quoteError.value || t('po.err.QUOTE_CHANGED'); return }
+      if (shown !== quote.value.totals.total) { error.value = t('po.err.QUOTE_CHANGED'); return }
+    }
     const sent = { ...body(), expected_total: totals.value?.total ?? null }
     const r = await post<{ order: Order }>(`${base}/platform-orders`, sent, { 'Idempotency-Key': placeKeys.for(sent) })
     placeKeys.done()
@@ -338,7 +362,7 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
             <div class="nobox"><span class="pre" :style="{ background: platform?.color }">{{ platform?.prefix }}</span>
               <input id="po-no" v-model="f.no" class="inp" maxlength="40" autocomplete="off" data-testid="po-no"
                 :placeholder="platform?.no_hint ? t('po.no_ph', { s: platform.no_hint }) : ''" /></div>
-            <div v-if="quote?.duplicate && !dupGone" class="warn" data-testid="po-dup">{{ t('po.dup', { t: whenText(quote.duplicate.created_at, store?.branch.timezone) }) }}
+            <div v-if="quote?.duplicate" class="warn" data-testid="po-dup">{{ t('po.dup', { t: whenText(quote.duplicate.created_at, store?.branch.timezone) }) }}
               <router-link :to="{ path: '/merchant/orders', query: { order: quote.duplicate.order_id } }">{{ t('po.dup_view') }}</router-link></div>
             <div v-else-if="noOdd" class="hint gold" data-testid="po-no-odd">{{ t('po.no_bad', { s: platform?.no_hint || '' }) }}</div>
           </div>
@@ -377,13 +401,13 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
           <div class="fld">
             <label class="k">{{ t('po.promos') }}</label>
             <div class="two">
-              <div><span class="sk">{{ t('po.merchant') }}</span><input v-model="f.merchant" class="inp" inputmode="decimal" placeholder="0" data-testid="po-merchant" :title="t('po.merchant_hint')" /></div>
-              <div><span class="sk">{{ t('po.platform_funded') }}</span><input v-model="f.platformPromo" class="inp" inputmode="decimal" placeholder="0" data-testid="po-platform-promo" :title="t('po.platform_hint')" /></div>
+              <div><span class="sk">{{ t('po.merchant') }}</span><input v-model="f.merchant" class="inp" :class="{ bad: badAmounts.merchant }" inputmode="decimal" placeholder="0" data-testid="po-merchant" :title="t('po.merchant_hint')" /></div>
+              <div><span class="sk">{{ t('po.platform_funded') }}</span><input v-model="f.platformPromo" class="inp" :class="{ bad: badAmounts.platformPromo }" inputmode="decimal" placeholder="0" data-testid="po-platform-promo" :title="t('po.platform_hint')" /></div>
             </div>
             <div class="hint muted">{{ t('po.merchant_hint') }}；{{ t('po.platform_hint') }}</div>
           </div>
           <div class="fld two">
-            <div><label class="k" for="po-pack">{{ t('po.packaging') }}</label><input id="po-pack" v-model="f.packaging" class="inp" inputmode="decimal" placeholder="0" data-testid="po-packaging" /></div>
+            <div><label class="k" for="po-pack">{{ t('po.packaging') }}</label><input id="po-pack" v-model="f.packaging" class="inp" :class="{ bad: badAmounts.packaging }" inputmode="decimal" placeholder="0" data-testid="po-packaging" /></div>
             <div><label class="k" for="po-check">{{ t('po.check') }}</label><input id="po-check" v-model="f.check" class="inp" inputmode="decimal" :placeholder="t('po.check_ph')" data-testid="po-check" /></div>
           </div>
           <div v-if="checkDiff === 0" class="hint ok" data-testid="po-check-ok">✓ {{ t('po.check_ok') }}</div>
@@ -396,7 +420,7 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
               <b data-testid="po-commission">{{ quote ? '−' + m(quote.commission) : '—' }}</b></div>
             <div v-if="!f.editCommission" class="mrow end"><button type="button" class="btn link small" data-testid="po-edit-commission" @click="startEdit">{{ t('po.edit_commission') }}</button></div>
             <div v-else class="cedit">
-              <input v-model="f.commission" class="inp" inputmode="decimal" :aria-label="t('po.commission_amt')" :placeholder="t('po.commission_amt')" data-testid="po-commission-in" />
+              <input v-model="f.commission" class="inp" :class="{ bad: badAmounts.commission }" inputmode="decimal" :aria-label="t('po.commission_amt')" :placeholder="t('po.commission_amt')" data-testid="po-commission-in" />
               <input v-model="f.commissionReason" class="inp" maxlength="200" :placeholder="t('po.reason_ph')" data-testid="po-commission-reason" />
               <button type="button" class="btn small" @click="backToAuto">{{ t('po.auto_commission') }}</button>
             </div>
@@ -486,6 +510,7 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
 .k { font-weight: 600; font-size: 13.5px; color: #2f1810; } .k em { color: var(--bad); font-style: normal; }
 .sk { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 2px; }
 .inp { width: 100%; background: #fff; }
+.inp.bad { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad-soft); }
 .pfs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .pf { --pc: #888; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 16px; border-radius: 10px;
   border: 2px solid var(--line); background: #fff; font: inherit; font-weight: 700; cursor: pointer; color: var(--pc); }

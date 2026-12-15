@@ -3,7 +3,7 @@
 // takings by order type, and per delivery platform what it owes the store,
 // what it charged and took back, the payout to expect, and what it actually
 // paid as typed in from its statement. Every amount comes from the server.
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { api, get } from '../api'
 import { extend, money, t, toMinor } from '../i18n'
 import { platformName } from '../platforms'
@@ -68,12 +68,14 @@ const typeTotal = computed(() => props.types.reduce((s, x) => s + x.count, 0))
 // the orders under a brand's shop on a platform
 const open = ref('')
 const orders = ref<POrder[]>([])
+let asked = 0
 async function toggle(p: ReconPlatform) {
-  const k = shopKey(p)
+  const k = shopKey(p), n = ++asked
   if (open.value === k) { open.value = ''; return }
   open.value = k; orders.value = []
-  orders.value = (await get<{ orders: POrder[] }>(`/merchant/branches/${props.bid}/reconcile/platform-orders?from=${props.from}&to=${props.to}` +
+  const got = (await get<{ orders: POrder[] }>(`/merchant/branches/${props.bid}/reconcile/platform-orders?from=${props.from}&to=${props.to}` +
     `&platform=${p.platform_id}&brand=${p.brand_id}`)).orders
+  if (n === asked) orders.value = got
 }
 
 // the actual payout, typed in from the platform's statement for the chosen dates
@@ -93,6 +95,15 @@ async function save() {
   } catch (e) { form.error = (e as Error).message }
   form.busy = false
 }
+// Other dates are another statement: the orders shown and the payout being
+// typed were the old dates' and are put away, to be opened again for the new
+// ones (review 5b80f72 F03-7: November's 10,000.00 left in the box was saved
+// over December's 12,000.00).
+watch(() => [props.from, props.to, props.bid], () => {
+  asked++
+  open.value = ''; orders.value = []
+  Object.assign(form, { key: '', amount: '', note: '', error: '' })
+})
 async function drop(x: Payout) {
   try { await api('DELETE', `/merchant/branches/${props.bid}/reconcile/platform-payouts/${x.id}`); emit('changed') }
   catch (e) { form.error = (e as Error).message }

@@ -9,6 +9,7 @@ import { get, post } from '../../api'
 import { money, t } from '../../i18n'
 import type { Order, PayOptions } from '../../types'
 import { session } from '../../session'
+import { allowedPay } from '../../payDefault'
 import { kg, parcelBase, type ParcelBox } from '../../parcel'
 import { labelSettings, printLabels, shelfLabel } from './labels'
 
@@ -21,6 +22,7 @@ const payOpts = ref<PayOptions | null>(null)
 onMounted(async () => {
   void loadWaiting()
   payOpts.value = await get<PayOptions>(`/merchant/branches/${session.branchId}/pay-options`).catch(() => null)
+  pay.value = allowedPay(payOpts.value, pay.value)
   codeIn.value?.focus()
 })
 async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
@@ -100,7 +102,7 @@ async function hand() {
             <b>{{ t('jy.a.due', { amount: money(due, found.currency) }) }}</b>
             <div class="row wrap">
               <span class="muted small">{{ t('jy.a.pay_by') }}</span>
-              <select v-model="pay.type" data-testid="pick-pay">
+              <select v-model="pay.type" data-testid="pick-pay" @change="pay = allowedPay(payOpts, pay)">
                 <option v-if="payOpts?.cash !== false" value="cash">{{ t('jy.a.cash') }}</option>
                 <option v-if="payOpts?.card" value="card">{{ t('jy.a.card') }}</option>
                 <option v-if="payOpts?.channels.length" value="online">{{ t('jy.a.online') }}</option>

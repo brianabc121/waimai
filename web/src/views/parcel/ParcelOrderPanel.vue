@@ -11,6 +11,7 @@ import { get, post, put, upload } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
 import { shrink } from '../../photo'
 import { can } from '../../session'
+import { allowedPay } from '../../payDefault'
 import type { Order, PayOptions } from '../../types'
 import TotalsTable from '../TotalsTable.vue'
 import ScaleButton from './ScaleButton.vue'
@@ -87,6 +88,7 @@ function cancel() {
 const pay = ref({ type: 'cash', channel_id: 0, note: '' }), payOpts = ref<PayOptions | null>(null)
 watch(unpaid, async on => {
   if (on && !payOpts.value && o.value) payOpts.value = await get<PayOptions>(`/merchant/branches/${o.value.branch_id}/pay-options`).catch(() => null)
+  pay.value = allowedPay(payOpts.value, pay.value)
 }, { immediate: true })
 const takePay = () => act('pay', { type: pay.value.type, channel_id: pay.value.type === 'online' ? pay.value.channel_id : 0, note: pay.value.note.trim(), expected_total: o.value?.totals.total })
 const mayPickup = computed(() => can('parcel.pickup', 'pickup_point'))
@@ -265,7 +267,7 @@ const tz = computed(() => o.value?.timezone)
       <section v-if="unpaid && !p.expired && mayPickup && !p.pay_claim" class="sub" data-testid="panel-pay">
         <h3>{{ t('jy.o.take_pay') }}</h3>
         <div class="row wrap">
-          <select v-model="pay.type" data-testid="pay-type">
+          <select v-model="pay.type" data-testid="pay-type" @change="pay = allowedPay(payOpts, pay)">
             <option v-if="payOpts?.cash !== false" value="cash">{{ t('jy.a.cash') }}</option>
             <option v-if="payOpts?.card" value="card">{{ t('jy.a.card') }}</option>
             <option v-if="payOpts?.channels.length" value="online">{{ t('jy.a.online') }}</option>

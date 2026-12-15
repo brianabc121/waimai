@@ -17,8 +17,12 @@ const over = ref<OverpaidOrder[]>([])
 const input = reactive<Record<number, string>>({})
 const error = ref('')
 
+// failed: the list could not be read, which is not "nothing to check": said
+// so, with a retry (review 5b80f72 F03-13)
+const failed = ref(false)
 async function load() {
-  const r = await get<{ collections: Cash[]; overpaid?: OverpaidOrder[] }>(`/merchant/branches/${bid}/cash-collections`)
+  let r: { collections: Cash[]; overpaid?: OverpaidOrder[] }
+  try { r = await get(`/merchant/branches/${bid}/cash-collections`); failed.value = false } catch { failed.value = true; return }
   rows.value = r.collections
   over.value = r.overpaid ?? []
   for (const r of rows.value) if (input[r.id] === undefined) input[r.id] = String(toMajor(r.amount_collected))
@@ -39,9 +43,18 @@ async function gave(_: unknown, amount: number) {
   await load()
 }
 
+// What came back is typed, and checked once: a record cannot be checked
+// again. An empty box is not "nothing came back", and an amount other than
+// what the rider collected is asked about first (review 5b80f72 F03-13: the
+// box cleared to retype 380 and the button pressed recorded 0 handed in).
 async function reconcile(r: Cash) {
   error.value = ''
-  try { await post(`/merchant/cash-collections/${r.id}/reconcile`, { amount_returned: toMinor(input[r.id]) }) }
+  const typed = String(input[r.id] ?? '').trim()
+  if (typed === '' || !isFinite(Number(typed)) || Number(typed) < 0) { error.value = t('cs.back_need'); return }
+  const back = toMinor(typed)
+  if (back !== r.amount_collected && !confirm(t('cs.back_ask', { got: money(r.amount_collected, cur), back: money(back, cur),
+    diff: money(Math.abs(r.amount_collected - back), cur) }))) return
+  try { await post(`/merchant/cash-collections/${r.id}/reconcile`, { amount_returned: back }) }
   catch (e) { error.value = (e as Error).message }
   await load()
 }
@@ -118,7 +131,9 @@ async function settle() {
         <p class="ox-rail-tip">{{ t('ox.cs.tip') }}</p>
       </aside>
       <section class="ox-panel">
-        <div v-if="rows.length === 0" class="ox-empty">{{ t('no_cash') }}</div>
+        <div v-if="failed && rows.length === 0" class="ox-empty" data-testid="cash-failed">{{ t('cs.load_failed') }}
+          <button type="button" class="btn small" @click="load">{{ t('retry') }}</button></div>
+        <div v-else-if="rows.length === 0" class="ox-empty">{{ t('no_cash') }}</div>
         <div v-else class="ox-scroll">
           <table class="data">
             <thead><tr><th>{{ t('order_no') }}</th><th>{{ t('rider') }}</th><th class="num">{{ t('due') }}</th><th class="num">{{ t('collected') }}</th><th>{{ t('returned') }}</th><th class="right">{{ t('ox.pr.state') }}</th></tr></thead>
@@ -137,11 +152,11 @@ async function settle() {
                   <div v-else-if="r.late_cash" class="small muted">{{ t('cs.late_done', { m: money(r.late_cash, cur) }) }}</div>
                   <div v-else-if="r.waived" class="small muted">{{ t('cs.waived_done', { m: money(r.waived, cur) }) }}</div></td>
                 <td style="width:170px">
-                  <input v-if="r.reconcile_status === 'pending'" type="number" min="0" step="0.01" v-model="input[r.id]" />
+                  <input v-if="r.reconcile_status === 'pending'" type="number" min="0" step="0.01" v-model="input[r.id]" data-testid="cash-back" />
                   <span v-else class="ox-money">{{ money(r.amount_returned ?? 0, cur) }}</span>
                 </td>
                 <td class="right">
-                  <button v-if="r.reconcile_status === 'pending'" class="btn small primary" @click="reconcile(r)">{{ t('reconcile') }}</button>
+                  <button v-if="r.reconcile_status === 'pending'" class="btn small primary" data-testid="cash-reconcile" @click="reconcile(r)">{{ t('reconcile') }}</button>
                   <span v-else class="tag ox-pill" :class="r.reconcile_status === 'reconciled' ? 'ok' : 'bad'">{{ t('c.' + r.reconcile_status) }}</span>
                 </td>
               </tr>

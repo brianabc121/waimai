@@ -111,9 +111,16 @@ async function load() {
       if (preset.value !== 'custom') { choose(preset.value); if (q() !== asked) return }
     }
     sum.value = s
-    countDay.value = s.from === s.to ? s.from : ''
-    if (s.cash_count) Object.assign(count, { text: String(s.cash_count.counted / 100), note: s.cash_count.note })
-    else Object.assign(count, { text: '', note: '' })
+    // the count box takes the saved count of the day shown, unless a count
+    // for this same day is being typed and is not saved yet: reading the page
+    // again (after ticking a payment, say) leaves it (review 5b80f72 F03-23)
+    const day = s.from === s.to ? s.from : ''
+    const typing = day === countDay.value && (count.text !== filled.text || count.note !== filled.note)
+    countDay.value = day
+    if (!typing) {
+      filled = { text: s.cash_count ? String(s.cash_count.counted / 100) : '', note: s.cash_count?.note ?? '' }
+      Object.assign(count, filled)
+    }
     if (tab.value === 'online') await loadOnline()
     if (tab.value === 'disc') {
       const d = await get<DiscLog>(`/merchant/branches/${bid}/reconcile/discounts?${q()}`)
@@ -158,12 +165,16 @@ const unchecked = computed(() => (pays.value ?? []).filter(p => !p.status).map(p
 const count = reactive({ text: '', note: '', busy: false })
 // the day the form was filled in for
 const countDay = ref('')
-const counted = computed(() => count.text === '' ? null : toMinor(count.text))
+// what the box was last filled with from the server, to tell a count being typed
+let filled = { text: '', note: '' }
+// the count typed, or null while it is nothing or not an amount: no difference is shown then, and nothing saved
+const counted = computed(() => count.text.trim() === '' || !isFinite(Number(count.text)) || Number(count.text) < 0 ? null : toMinor(count.text))
 async function saveCount() {
   if (counted.value == null || !countDay.value || countDay.value !== from.value || from.value !== to.value) return
   count.busy = true; error.value = ''
   try {
     await api('PUT', `/merchant/branches/${bid}/reconcile/cash-count`, { day: countDay.value, counted: counted.value, note: count.note })
+    filled = { text: count.text, note: count.note }
     await load()
   } catch (e) { error.value = (e as Error).message }
   count.busy = false

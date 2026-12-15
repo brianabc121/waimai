@@ -23,18 +23,44 @@ function fill(r: RepurchaseRule) {
   Object.assign(f, { enabled: r.enabled, kind: r.kind, value: toMajor(r.value), threshold: toMajor(r.threshold), valid_days: r.valid_days,
     min_order: toMajor(r.min_order), monthly_cap: r.monthly_cap ?? '' })
 }
+// the brand asked for last: an answer for the one before is dropped
+let asked = 0
 watch(() => props.brand, async () => {
+  const n = ++asked
   saved.value = false
-  try { fill(await get<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase${bq()}`)) } catch (e) { error.value = (e as Error).message }
+  try {
+    const r = await get<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase${bq()}`)
+    if (n === asked) fill(r)
+  } catch (e) { if (n === asked) error.value = (e as Error).message }
 }, { immediate: true })
 
-async function save(enabled = f.enabled) {
+const typed = () => ({ kind: f.kind, value: toMinor(f.value), threshold: f.kind === 'store_free' ? 0 : toMinor(f.threshold),
+  valid_days: Number(f.valid_days), min_order: toMinor(f.min_order), monthly_cap: f.monthly_cap === '' ? null : Number(f.monthly_cap) })
+// changed in the form and not saved yet
+const unsaved = computed(() => {
+  const r = rule.value, x = typed()
+  return !!r && (x.kind !== r.kind || x.value !== r.value || x.threshold !== r.threshold || x.valid_days !== r.valid_days ||
+    x.min_order !== r.min_order || x.monthly_cap !== (r.monthly_cap ?? null))
+})
+async function save() {
   error.value = ''; saved.value = false; busy.value = true
   try {
-    fill(await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, {
-      brand_id: props.brand ?? 0, enabled, kind: f.kind, value: toMinor(f.value), threshold: f.kind === 'store_free' ? 0 : toMinor(f.threshold),
-      valid_days: Number(f.valid_days), min_order: toMinor(f.min_order), monthly_cap: f.monthly_cap === '' ? null : Number(f.monthly_cap),
-    }))
+    fill(await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: props.brand ?? 0, enabled: f.enabled, ...typed() }))
+    saved.value = true
+  } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+}
+// The switch turns the rule as it is saved on or off. What is being typed in
+// the form is neither saved by it nor lost: it waits for "save" (review
+// 5b80f72 F03-26: a value changed from 20 to 200 and not yet decided on went
+// live with the switch).
+async function toggle() {
+  const r = rule.value
+  if (!r) return
+  error.value = ''; saved.value = false; busy.value = true
+  try {
+    const now = await put<RepurchaseRule>(`/merchant/branches/${bid}/coupons/repurchase`, { brand_id: props.brand ?? 0, enabled: !r.enabled,
+      kind: r.kind, value: r.value, threshold: r.threshold, valid_days: r.valid_days, min_order: r.min_order, monthly_cap: r.monthly_cap ?? null })
+    rule.value = now; f.enabled = now.enabled
     saved.value = true
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
@@ -48,7 +74,7 @@ const rate = computed(() => rule.value?.stats.issued ? Math.round(rule.value.sta
     <form class="card stack" data-testid="repurchase-form" @submit.prevent="save()">
       <div class="row between" style="align-items:flex-start">
         <div><h2 style="margin:0">{{ t('cr.title') }}</h2><div class="muted small">{{ t('cr.hint') }}</div></div>
-        <button type="button" class="sw-row" data-testid="repurchase-switch" :aria-pressed="f.enabled" @click="save(!f.enabled)" :disabled="busy">
+        <button type="button" class="sw-row" data-testid="repurchase-switch" :aria-pressed="f.enabled" @click="toggle" :disabled="busy">
           <b :class="f.enabled ? 'on' : ''">{{ t(f.enabled ? 'cr.on' : 'cr.off') }}</b><i class="sw" :class="{ on: f.enabled }"></i></button>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
@@ -68,7 +94,8 @@ const rate = computed(() => rule.value?.stats.issued ? Math.round(rule.value.sta
         <span class="l">{{ t('cr.cap') }}</span><div><input v-model="f.monthly_cap" type="number" min="1" :placeholder="'—'" /> <span class="h">{{ t('cr.cap_h') }}</span></div>
         <span class="l">{{ t('cr.tell') }}</span><div class="h">{{ t('cr.tell_v') }}</div>
       </div>
-      <div class="row"><button class="btn primary" :disabled="busy" data-testid="repurchase-save">{{ t('save') }}</button></div>
+      <div class="row"><button class="btn primary" :disabled="busy" data-testid="repurchase-save">{{ t('save') }}</button>
+        <span v-if="unsaved" class="small" style="color:var(--warn)" data-testid="repurchase-unsaved">{{ t('cr.unsaved') }}</span></div>
     </form>
     <div class="stack side">
       <div class="card"><div class="muted small" style="margin-bottom:8px">{{ t('cr.preview') }}</div>

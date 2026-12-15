@@ -29,7 +29,7 @@ extend({
   'wk.packed_n': ['已打包，共 {n} 袋。请和柜台核对袋数', 'Packed, {n} bag(s). Check the count at the counter'],
   'wk.confirm_pickup_n': ['确认取餐（{n} 袋）', 'Confirm pickup ({n} bags)'],
   'wk.customer_note': ['顾客备注', 'Customer note'], 'wk.i_arrived': ['我已到达', "I've arrived"],
-  'wk.cannot_deliver': ['送不了 / 有问题', "Can't deliver"], 'wk.due': ['应收', 'Due'], 'wk.received': ['实收金额', 'Amount received'],
+  'wk.cannot_deliver': ['送不了 / 有问题', "Can't deliver"], 'wk.due': ['应收', 'Due'], 'wk.received': ['顾客给了多少', 'Customer handed over'],
   'wk.exact': ['刚好 {amt}', 'Exact {amt}'], 'wk.change': ['收 {got} 找零 {change}', 'Take {got}, give {change} change'],
   'wk.short': ['比应收少 {amt}，会记下差额', '{amt} short; the difference is recorded'],
   'wk.confirm_deliver_cash': ['确认送达并收款 {amt}', 'Delivered, collected {amt}'], 'wk.confirm_deliver': ['确认送达', 'Confirm delivered'],
