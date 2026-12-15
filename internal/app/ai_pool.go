@@ -9,6 +9,7 @@ import (
 	"log"
 	"math"
 	"math/rand"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -180,14 +181,16 @@ func (g *modelGateway) line(keyID int64) *relayLine {
 
 // BatchLine is a line for a batch of the model (§9): a batch is sent and
 // read back on the same line, so its key (KeyID) is kept with the batch.
-// Only a line whose test found the batch endpoint is taken.
+// Only a line whose test found the batch endpoint is taken, and only of the
+// Anthropic format: the batches are sent in it alone (review 5b80f72 B23-1).
 func (g *modelGateway) BatchLine(model string, private bool) *relayLine {
 	if g == nil {
 		return nil
 	}
 	var best *relayLine
 	for _, l := range g.lines {
-		if !l.on() || l.webOnly || (private && !l.chatOK) || !l.serves(model) || l.canBatch == nil || !*l.canBatch || !g.rt.usable(l.keyID) {
+		if !l.on() || l.webOnly || l.protocol != "anthropic" || (private && !l.chatOK) || !l.serves(model) || l.canBatch == nil || !*l.canBatch ||
+			!g.rt.usable(l.keyID) {
 			continue
 		}
 		if best == nil || l.tier < best.tier || (l.tier == best.tier && l.weight > best.weight) {
@@ -216,23 +219,26 @@ type relayRuntime struct {
 
 type keyRun struct {
 	state, stateReason string // ok, auth, quota
-	coolUntil          time.Time
-	coolReason         string
-	coolStep           int  // how many times in a row it was sent to rest
-	probing            bool // a request is finding out whether it is back
-	streak             int  // failures in a row
-	streakStart        time.Time
-	ring               [20]bool // the last outcomes, true for a failure
-	ringN, ringI       int
-	dbReq, dbTok       int64   // the last minute in ai_calls, at the last sync
-	todayUSD           float64 // today, at the last sync
-	marks              []*useMark
-	inflight           int
-	learnedRPM         int // what the response headers said
-	learnedTPM         int
-	softRPM, softTPM   int // what a 429 taught, for a while
-	softUntil          time.Time
-	latency            float64 // ms, a moving average of the successes
+	// stateAt is when this process last changed state (wall clock): a sync
+	// that read the row before then does not put the old state back
+	stateAt          time.Time
+	coolUntil        time.Time
+	coolReason       string
+	coolStep         int  // how many times in a row it was sent to rest
+	probing          bool // a request is finding out whether it is back
+	streak           int  // failures in a row
+	streakStart      time.Time
+	ring             [20]bool // the last outcomes, true for a failure
+	ringN, ringI     int
+	dbReq, dbTok     int64   // the last minute in ai_calls, at the last sync
+	todayUSD         float64 // today, at the last sync
+	marks            []*useMark
+	inflight         int
+	learnedRPM       int // what the response headers said
+	learnedTPM       int
+	softRPM, softTPM int // what a 429 taught, for a while
+	softUntil        time.Time
+	latency          float64 // ms, a moving average of the successes
 }
 
 // useMark is one request of this process since the last sync.
@@ -383,21 +389,31 @@ func (rt *relayRuntime) fits(l *relayLine, k *keyRun, now time.Time, est int64, 
 	if tpm > 0 && tok > 0 && float64(tok+est) > float64(tpm)*factor {
 		return false
 	}
-	if l.maxInflight > 0 && k.inflight >= l.maxInflight {
+	if rt.full(l, k) {
 		return false
 	}
-	if l.dailyUSD > 0 {
-		spent := k.todayUSD
-		for _, m := range k.marks {
-			if !m.synced(rt.syncedAt) {
-				spent += m.usd
-			}
-		}
-		if spent >= l.dailyUSD {
-			return false
+	return !rt.spentOut(l, k)
+}
+
+// full: the key has as many requests out as its line takes at once.
+func (rt *relayRuntime) full(l *relayLine, k *keyRun) bool {
+	return l.maxInflight > 0 && k.inflight >= l.maxInflight
+}
+
+// spentOut: the key spent its day's budget. Both are limits the
+// administrator set, never passed: a key past them is not sent to, even as
+// the only line (review 5b80f72 B23-3).
+func (rt *relayRuntime) spentOut(l *relayLine, k *keyRun) bool {
+	if l.dailyUSD <= 0 {
+		return false
+	}
+	spent := k.todayUSD
+	for _, m := range k.marks {
+		if !m.synced(rt.syncedAt) {
+			spent += m.usd
 		}
 	}
-	return true
+	return spent >= l.dailyUSD
 }
 
 // phase is where a key stands: ok, cooling, probe (rested, the next request
@@ -511,7 +527,7 @@ func (g *modelGateway) candidates(model string, pdf, private bool, tried map[int
 		if tried[l.idx] || skipRelay[l.relayID] || !l.on() || l.webOnly || (private && !l.chatOK) || !l.serves(model) || (pdf && !l.readsPDF()) {
 			continue
 		}
-		if k := g.rt.key(l.keyID); k.state != "ok" {
+		if k := g.rt.key(l.keyID); k.state != "ok" || g.rt.spentOut(l, k) {
 			continue
 		}
 		if until, ok := g.rt.off[offKey(l.relayID, model)]; ok && until.After(now) {
@@ -536,7 +552,7 @@ func (g *modelGateway) noLine(model string, pdf, private bool) *aiError {
 			}
 		}
 	}
-	msg := "every line that has this model is turned off or out of quota"
+	msg := "every line that has this model is turned off, out of quota or spent its day's budget"
 	switch {
 	case !on:
 		msg = "every relay and key is turned off"
@@ -573,7 +589,7 @@ func (g *modelGateway) pick(u AIUse, req aiRequest, prio string, est int64, pdf 
 	if len(cands) == 0 {
 		return nil, "", g.noLine(req.Model, pdf, private)
 	}
-	if len(all) == 1 && len(tried) == 0 {
+	if len(all) == 1 && len(tried) == 0 && !g.rt.full(cands[0], g.rt.key(cands[0].keyID)) {
 		return cands[0], "only", nil
 	}
 	factor := 1.0
@@ -606,7 +622,12 @@ func (g *modelGateway) pick(u AIUse, req aiRequest, prio string, est int64, pdf 
 		return l, route, nil
 	}
 	// Nothing is free: the line whose rest ends first (§5.5), else the one
-	// with the most of its minute left.
+	// with the most of its minute left; never one with as many requests out
+	// as it takes (B23-3)
+	cands = slices.DeleteFunc(cands, func(l *relayLine) bool { return g.rt.full(l, g.rt.key(l.keyID)) })
+	if len(cands) == 0 {
+		return nil, "", &aiError{Code: "busy", Transient: true, Msg: "every line that has this model has as many requests out as it takes"}
+	}
 	var best *relayLine
 	var bestAt time.Time
 	for _, l := range cands {
@@ -808,13 +829,8 @@ func (g *modelGateway) load(merchant int64) (pool, mine float64) {
 	return
 }
 
-// gate holds back a call that is not a customer's message while the pool
-// is busy (§6): background work waits for the job queue's next turn, a
-// normal call up to aiBusyWait.
-func (g *modelGateway) gate(ctx context.Context, u AIUse, prio string) error {
-	if prio == "realtime" {
-		return nil
-	}
+// merchantFor is the merchant of a use that may name only its store.
+func (g *modelGateway) merchantFor(ctx context.Context, u AIUse) int64 {
 	merchant := u.MerchantID
 	if merchant == 0 && u.BranchID > 0 && g.merchantOf != nil {
 		g.rt.mu.Lock()
@@ -827,6 +843,17 @@ func (g *modelGateway) gate(ctx context.Context, u AIUse, prio string) error {
 			g.rt.mu.Unlock()
 		}
 	}
+	return merchant
+}
+
+// gate holds back a call that is not a customer's message while the pool
+// is busy (§6): background work waits for the job queue's next turn, a
+// normal call up to aiBusyWait.
+func (g *modelGateway) gate(ctx context.Context, u AIUse, prio string) error {
+	if prio == "realtime" {
+		return nil
+	}
+	merchant := g.merchantFor(ctx, u)
 	start := time.Now()
 	for {
 		pool, mine := g.load(merchant)
@@ -870,6 +897,12 @@ func (g *modelGateway) Call(ctx context.Context, req aiRequest) (*aiResult, erro
 			return nil, err
 		}
 	}
+	// the marks of this process name the merchant of a use that names only
+	// its store, as gate counts them (review 5b80f72 B23-14)
+	mu := u
+	if req.Line == 0 && mu.MerchantID == 0 {
+		mu.MerchantID = g.merchantFor(ctx, u)
+	}
 	// a customer's details stay here (Q12): the answer gets them back
 	var veil *aiVeil
 	if aiPrivate(u) {
@@ -892,7 +925,7 @@ func (g *modelGateway) Call(ctx context.Context, req aiRequest) (*aiResult, erro
 		tried[l.idx] = true
 		tr.route = route
 		for try := 0; ; try++ {
-			res, last, out, err := g.sendOn(ctx, l, req, &attempt, tr, est, u)
+			res, last, out, err := g.sendOn(ctx, l, req, &attempt, tr, est, mu)
 			next := false
 			if err != nil && out.switchable && ctx.Err() == nil && route != "pinned" && switches < g.rules.MaxSwitch {
 				g.rt.mu.Lock()
@@ -1073,7 +1106,7 @@ func (g *modelGateway) observe(l *relayLine, k *keyRun, model, route string, met
 		}
 		if k.state != "ok" && l.keyID != 0 {
 			// a key turned off answered (its test, the worker's try): back on
-			k.state, k.stateReason = "ok", ""
+			k.state, k.stateReason, k.stateAt = "ok", "", time.Now()
 			ev(lineEvent{Kind: "recovered", Detail: "answered " + route, State: "ok"})
 		}
 		return out
@@ -1121,7 +1154,7 @@ func (g *modelGateway) observe(l *relayLine, k *keyRun, model, route string, met
 			if k.state == ae.Code {
 				e.Kind = "" // already off for the same reason (the worker's try): the row only
 			}
-			k.state, k.stateReason = ae.Code, e.StateReason
+			k.state, k.stateReason, k.stateAt = ae.Code, e.StateReason, time.Now()
 			e.Detail = e.StateReason
 			if ae.Code == "quota" {
 				next := now.Add(time.Duration(g.rules.CheckMinutes) * time.Minute)

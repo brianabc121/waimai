@@ -265,7 +265,11 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 	order := "DESC"
 	switch {
 	case q.ID != "":
-		where += " AND (m.client_msg_id = $3 OR m.im_msg_id = $3)"
+		// the message with that server id, else the first with that
+		// client id: either side makes its own, and a later copy of one
+		// does not stand for it (review 5b80f72 B19-6)
+		where += ` AND m.id = (SELECT x.id FROM ` + msgs + ` x WHERE x.thread_id = m.thread_id AND (x.client_msg_id = $3 OR x.im_msg_id = $3)
+			ORDER BY (x.im_msg_id = $3) DESC, x.id LIMIT 1)`
 		args = append(args, q.ID)
 		limit = 1
 	case q.After > 0:
@@ -274,7 +278,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		order, limit = "ASC", 200
 	case q.Before != "":
 		where += ` AND m.id < COALESCE((SELECT x.id FROM ` + msgs + ` x
-			WHERE x.thread_id = m.thread_id AND (x.client_msg_id = $3 OR x.im_msg_id = $3) LIMIT 1), 0)`
+			WHERE x.thread_id = m.thread_id AND (x.client_msg_id = $3 OR x.im_msg_id = $3) ORDER BY (x.im_msg_id = $3) DESC, x.id LIMIT 1), 0)`
 		args = append(args, q.Before)
 	}
 	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE %s ORDER BY m.id %s LIMIT %d`, cols, table, where, order, limit+1), args...)
@@ -499,8 +503,9 @@ func (a *App) ChatSend(ctx context.Context, self, peer string, staff *ChatStaff,
 	if err != nil {
 		return nil, err
 	}
-	// the message as kept, for the sender's page
-	list, _, err := a.ChatMessages(ctx, self, peer, ChatQuery{ID: h.ClientMsgID})
+	// the message as kept, for the sender's page: by the server's id, which
+	// is this sender's own (review 5b80f72 B19-6)
+	list, _, err := a.ChatMessages(ctx, self, peer, ChatQuery{ID: h.ServerMsgID})
 	if err != nil {
 		return nil, err
 	}

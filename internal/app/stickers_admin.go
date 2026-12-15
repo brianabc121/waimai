@@ -89,7 +89,7 @@ const adminStickerCols = `s.id, s.kind, s.name, s.meaning, s.status,
 
 const adminStickerFrom = ` FROM stickers s
 	LEFT JOIN (SELECT sticker_id, sum(n) FILTER (WHERE side = 'customer') AS c, sum(n) FILTER (WHERE side <> 'customer') AS st
-		FROM sticker_daily WHERE day > current_date - 7 GROUP BY sticker_id) d7 ON d7.sticker_id = s.id
+		FROM sticker_daily WHERE day > (now() AT TIME ZONE 'UTC')::date - 7 GROUP BY sticker_id) d7 ON d7.sticker_id = s.id
 	LEFT JOIN (SELECT sticker_id, sum(n) AS n FROM sticker_daily GROUP BY sticker_id) da ON da.sticker_id = s.id `
 
 func scanAdminSticker(row pgx.Row, extra ...any) (*AdminSticker, error) {
@@ -197,6 +197,8 @@ func (a *App) AdminStickers(ctx context.Context, f StickerAdminFilter) (*AdminSt
 	if f.All {
 		page, size = 1, stickerSheetMaxExport
 	}
+	// "顾客可发送" as customerMay has it: a default GIF goes by the setting
+	// for GIFs, a default static one by its pack (review 5b80f72 B20-4)
 	rows, err := a.DB.Query(ctx, `SELECT `+adminStickerCols+`, count(*) OVER ()`+adminStickerFrom+`
 		WHERE s.kind = $1
 			AND CASE $2
@@ -212,7 +214,9 @@ func (a *App) AdminStickers(ctx context.Context, f StickerAdminFilter) (*AdminSt
 				OR s.name ILIKE '%' || $3 || '%' OR s.id::text = $3)
 			AND ($4 = 0 OR s.pack_id = $4)
 			AND ($5 = 0 OR EXISTS (SELECT 1 FROM sticker_category_items i WHERE i.sticker_id = s.id AND i.category_id = $5))
-			AND ($6 = '' OR ($6 = 'yes') = (s.customer_send = 'yes' OR (s.customer_send = 'default' AND s.kind = 'static')))
+			AND ($6 = '' OR ($6 = 'yes') = (s.customer_send = 'yes' OR (s.customer_send = 'default' AND CASE WHEN s.kind = 'gif'
+				THEN COALESCE((SELECT g.customer_gif FROM sticker_settings g WHERE g.id = 1), true)
+				ELSE COALESCE((SELECT p.customer_ok FROM sticker_packs p WHERE p.id = s.pack_id), true) END)))
 			AND ($7 = '' OR ($7 = 'member') = (s.store_send = 'member' OR (s.store_send = 'default' AND s.kind = 'gif')))
 		ORDER BY `+order+` LIMIT $8 OFFSET $9`,
 		f.Kind, f.Status, like, f.PackID, f.CatID, f.Customer, f.Store, size, (page-1)*size)
@@ -542,7 +546,7 @@ func setStickerCats(ctx context.Context, tx pgx.Tx, id int64, cats []int64) erro
 func (a *App) AdminDiscardSticker(ctx context.Context, actor AdminActor, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var name string
-		err := tx.QueryRow(ctx, `DELETE FROM stickers s WHERE s.id = $1 AND s.builtin IS NULL AND s.status <> 'deleted'
+		err := tx.QueryRow(ctx, `DELETE FROM stickers s WHERE s.id = $1 AND s.builtin IS NULL AND s.status <> 'deleted' AND NOT s.sent_ever
 			AND NOT EXISTS (SELECT 1 FROM sticker_daily d WHERE d.sticker_id = s.id) RETURNING name`, id).Scan(&name)
 		if isNoRows(err) {
 			return ErrInvalidState("only a sticker never sent can be taken back; take it off the shelf instead")
@@ -982,7 +986,7 @@ func (a *App) AdminStickerGroups(ctx context.Context) ([]AdminStickerPack, []Adm
 	rows, err = a.DB.Query(ctx, `SELECT c.id, c.name, c.cover_id, c.sort, c.status, c.show_from, c.show_to, c.filters,
 			(SELECT count(*) FROM sticker_category_items i JOIN stickers s ON s.id = i.sticker_id WHERE i.category_id = c.id AND s.status <> 'deleted'),
 			COALESCE(c.cover_id, (SELECT i.sticker_id FROM sticker_category_items i JOIN stickers s ON s.id = i.sticker_id
-				LEFT JOIN sticker_daily d ON d.sticker_id = i.sticker_id AND d.day > current_date - 7
+				LEFT JOIN sticker_daily d ON d.sticker_id = i.sticker_id AND d.day > (now() AT TIME ZONE 'UTC')::date - 7
 				WHERE i.category_id = c.id AND s.status <> 'deleted' GROUP BY i.sticker_id ORDER BY COALESCE(sum(d.n), 0) DESC, i.sticker_id DESC LIMIT 1), 0),
 			COALESCE((SELECT array_agg(t ORDER BY n DESC, t) FROM (SELECT t, count(*) AS n FROM sticker_category_items i JOIN stickers s ON s.id = i.sticker_id,
 				unnest(s.tags) t WHERE i.category_id = c.id AND s.status <> 'deleted' GROUP BY t ORDER BY n DESC, t LIMIT 5) x), '{}')
@@ -1046,10 +1050,8 @@ func (in *StickerGroupInput) check() error {
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 20 {
 		return ErrValidation("the name is required (20 characters at most)")
 	}
-	if in.Status == "" {
-		in.Status = "on"
-	}
-	if in.Status != "on" && in.Status != "off" {
+	// not given: on for a new one, as it was for one changed (review 5b80f72 B20-15)
+	if in.Status != "" && in.Status != "on" && in.Status != "off" {
 		return ErrValidation("status is on or off")
 	}
 	if in.Show == nil {
@@ -1063,10 +1065,9 @@ func (a *App) AdminSaveStickerPack(ctx context.Context, actor AdminActor, id int
 	if err := in.check(); err != nil {
 		return 0, err
 	}
-	ok := true
-	if in.CustomerOK != nil {
-		ok = *in.CustomerOK
-	}
+	// customer_ok not given: yes for a new pack, as it was for one changed
+	// (review 5b80f72 B20-15)
+	ok := in.CustomerOK
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if in.IconID != nil && *in.IconID != 0 {
 			var fits bool
@@ -1084,11 +1085,12 @@ func (a *App) AdminSaveStickerPack(ctx context.Context, actor AdminActor, id int
 		var err error
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO sticker_packs (name, status, show_from, show_to, icon_id, customer_ok, sort)
-				VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT max(sort) + 1 FROM sticker_packs), 0)) RETURNING id`,
+				VALUES ($1, COALESCE(NULLIF($2, ''), 'on'), $3, $4, $5, COALESCE($6::boolean, true), COALESCE((SELECT max(sort) + 1 FROM sticker_packs), 0)) RETURNING id`,
 				in.Name, in.Status, in.Show.From, in.Show.To, in.IconID, ok).Scan(&id)
 		} else {
-			err = tx.QueryRow(ctx, `UPDATE sticker_packs SET name = $2, status = $3, show_from = $4, show_to = $5, icon_id = $6, customer_ok = $7,
-				updated_at = now() WHERE id = $1 RETURNING id`, id, in.Name, in.Status, in.Show.From, in.Show.To, in.IconID, ok).Scan(&id)
+			err = tx.QueryRow(ctx, `UPDATE sticker_packs SET name = $2, status = COALESCE(NULLIF($3, ''), status), show_from = $4, show_to = $5, icon_id = $6,
+				customer_ok = COALESCE($7::boolean, customer_ok), updated_at = now() WHERE id = $1 RETURNING id`,
+				id, in.Name, in.Status, in.Show.From, in.Show.To, in.IconID, ok).Scan(&id)
 		}
 		if isNoRows(err) {
 			return ErrNotFound
@@ -1163,11 +1165,12 @@ func (a *App) AdminSaveStickerCat(ctx context.Context, actor AdminActor, id int6
 		var err error
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO sticker_categories (name, status, show_from, show_to, cover_id, filters, sort)
-				VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT max(sort) + 1 FROM sticker_categories), 0)) RETURNING id`,
+				VALUES ($1, COALESCE(NULLIF($2, ''), 'on'), $3, $4, $5, $6, COALESCE((SELECT max(sort) + 1 FROM sticker_categories), 0)) RETURNING id`,
 				in.Name, in.Status, in.Show.From, in.Show.To, in.CoverID, filters).Scan(&id)
 		} else {
-			err = tx.QueryRow(ctx, `UPDATE sticker_categories SET name = $2, status = $3, show_from = $4, show_to = $5, cover_id = $6, filters = $7,
-				updated_at = now() WHERE id = $1 RETURNING id`, id, in.Name, in.Status, in.Show.From, in.Show.To, in.CoverID, filters).Scan(&id)
+			err = tx.QueryRow(ctx, `UPDATE sticker_categories SET name = $2, status = COALESCE(NULLIF($3, ''), status), show_from = $4, show_to = $5,
+				cover_id = $6, filters = $7, updated_at = now() WHERE id = $1 RETURNING id`,
+				id, in.Name, in.Status, in.Show.From, in.Show.To, in.CoverID, filters).Scan(&id)
 		}
 		if isNoRows(err) {
 			return ErrNotFound
@@ -1328,7 +1331,9 @@ func (a *App) AdminSaveStickerSynonyms(ctx context.Context, actor AdminActor, id
 				return ErrNotFound
 			}
 		}
-		stickerCache.clear()
+		if err := stickersChanged(ctx, tx); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "sticker_synonyms.save", "sticker_synonyms", id, clean)
 	})
 	return id, err
@@ -1384,8 +1389,8 @@ type StickerWord struct {
 func (a *App) AdminStickerStats(ctx context.Context) (*StickerStats, error) {
 	out := &StickerStats{TopCustomer: []StickerTop{}, TopStore: []StickerTop{}, Missing: []StickerWord{}, Common: []StickerWord{}}
 	if err := a.DB.QueryRow(ctx, `SELECT
-			COALESCE((SELECT sum(d.n) FROM sticker_daily d JOIN stickers s ON s.id = d.sticker_id WHERE d.day > current_date - 7 AND s.kind = 'static'), 0)::int,
-			COALESCE((SELECT sum(d.n) FROM sticker_daily d JOIN stickers s ON s.id = d.sticker_id WHERE d.day > current_date - 7 AND s.kind = 'gif'), 0)::int,
+			COALESCE((SELECT sum(d.n) FROM sticker_daily d JOIN stickers s ON s.id = d.sticker_id WHERE d.day > (now() AT TIME ZONE 'UTC')::date - 7 AND s.kind = 'static'), 0)::int,
+			COALESCE((SELECT sum(d.n) FROM sticker_daily d JOIN stickers s ON s.id = d.sticker_id WHERE d.day > (now() AT TIME ZONE 'UTC')::date - 7 AND s.kind = 'gif'), 0)::int,
 			(SELECT count(DISTINCT customer_id) FROM sticker_uses WHERE customer_id IS NOT NULL AND last_at > now() - interval '7 days')::int,
 			(SELECT count(DISTINCT branch_id) FROM sticker_uses WHERE branch_id IS NOT NULL AND last_at > now() - interval '7 days')::int,
 			(SELECT count(DISTINCT branch_id) FROM branch_memberships WHERE starts_at <= now() AND ends_at > now()
@@ -1407,7 +1412,7 @@ func (a *App) AdminStickerStats(ctx context.Context) (*StickerStats, error) {
 	out.CustomerGIF, out.AISuggest, out.AIReady = set.CustomerGIF, set.AISuggest, a.stickerReader() != nil
 	top := func(sides []string) ([]StickerTop, error) {
 		rows, err := a.DB.Query(ctx, `SELECT s.id, s.kind, s.name, sum(d.n)::int FROM sticker_daily d JOIN stickers s ON s.id = d.sticker_id
-			WHERE d.day > current_date - 7 AND d.side = ANY($1) AND s.status <> 'deleted' GROUP BY s.id ORDER BY 4 DESC, s.id LIMIT 20`, sides)
+			WHERE d.day > (now() AT TIME ZONE 'UTC')::date - 7 AND d.side = ANY($1) AND s.status <> 'deleted' GROUP BY s.id ORDER BY 4 DESC, s.id LIMIT 20`, sides)
 		if err != nil {
 			return nil, err
 		}

@@ -62,13 +62,24 @@ const why = (r: CardRecipient) => r.would === 'promo' ? (r.said_at ? t('sd.silen
 const busy = ref(false)
 const result = ref<CardSendOut | null>(null)
 const showWho = ref(false)
-const pickKey = ref(newKey())
+// a key is for one request: sent again unchanged after an error it is the
+// same sending; with other customers, words or conditions it is another,
+// not the first one's answer again (review 5b80f72 F10a-10)
+function keyFor() {
+  let what = '', key = ''
+  return {
+    of(body: object) { const w = JSON.stringify(body); if (w !== what || !key) { what = w; key = newKey() } return key },
+    done() { what = ''; key = '' },
+  }
+}
+const pickKey = keyFor()
 async function sendPick() {
   if (!picked.value.length || busy.value) return
   busy.value = true; error.value = ''
   try {
-    result.value = await sendCards(props.bid, { mode: 'pick', cards: props.refs, note: note.value.trim(), customers: picked.value }, pickKey.value)
-    picked.value = []; pickKey.value = newKey(); showWho.value = false
+    const body = { mode: 'pick' as const, cards: props.refs, note: note.value.trim(), customers: [...picked.value] }
+    result.value = await sendCards(props.bid, body, pickKey.of(body))
+    picked.value = []; pickKey.done(); showWho.value = false
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
 const sentN = computed(() => result.value?.results?.filter(r => r.status === 'sent').length ?? 0)
@@ -95,7 +106,7 @@ async function dryRun() {
 watch(f, () => { clearTimeout(planTimer); planTimer = window.setTimeout(dryRun, 300) }, { deep: true })
 const reasons = computed(() => skipOrder.filter(k => plan.value?.skipped?.[k]))
 const skippedN = computed(() => Object.values(plan.value?.skipped ?? {}).reduce((a, b) => a + b, 0))
-const targetKey = ref(newKey())
+const targetKey = keyFor()
 const made = ref<CardSendOut | null>(null)
 async function sendTarget() {
   const p = plan.value
@@ -103,8 +114,9 @@ async function sendTarget() {
   if (!confirm(t('sd.confirm', { n: p.send }))) return
   busy.value = true; error.value = ''
   try {
-    made.value = await sendCards(props.bid, { mode: 'target', cards: props.refs, note: note.value.trim(), filters: filters(), brand: f.value.brand }, targetKey.value)
-    targetKey.value = newKey()
+    const body = { mode: 'target' as const, cards: props.refs, note: note.value.trim(), filters: filters(), brand: f.value.brand }
+    made.value = await sendCards(props.bid, body, targetKey.of(body))
+    targetKey.done()
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
 const day = (s?: string) => s ? new Date(s).toLocaleString() : ''

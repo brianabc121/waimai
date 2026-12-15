@@ -56,8 +56,9 @@ export function waitingIn(conv: string): Waiting[] { sync(); return outbox.items
 
 export function queue(w: Waiting) {
   sync()
-  if (outbox.items.some(x => x.cid === w.cid)) return
-  outbox.items.push(w)
+  // one already waiting is kept as it is now: sent again by hand, it is no
+  // longer failed after a reload either (review 5b80f72 F10a-11)
+  if (!outbox.items.some(x => x.cid === w.cid)) outbox.items.push(w)
   save()
 }
 export function drop(cid: string) {

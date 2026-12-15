@@ -198,7 +198,9 @@ func (a *App) RiderChatTyping(ctx context.Context, v RiderChatViewer, orderID in
 		return nil
 	}
 	t, err := riderThreadFor(ctx, a.DB, v, orderID, false)
-	if err != nil || t.former || !t.open(0) {
+	// open as long as a message can still go: the window after the delivery
+	// (review 5b80f72 B19-5)
+	if err != nil || t.former || !t.open(a.riderChatWindow()) {
 		return err
 	}
 	ty := &Typing{Kind: InboxRider, ID: orderID, Who: side}

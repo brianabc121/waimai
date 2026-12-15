@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -209,7 +210,7 @@ func (a *App) AIPool(ctx context.Context, tz string) (*AIPoolView, error) {
 	}
 	stats := map[int64]stat{}
 	srows, err := a.DB.Query(ctx, `SELECT relay_key_id, count(*), count(*) FILTER (WHERE status = 'failed'), COALESCE(sum(cost_usd), 0)::float8,
-			COALESCE(avg(millis) FILTER (WHERE status = 'ok'), 0)::int, COALESCE(sum(cache_read_tokens), 0),
+			COALESCE(avg(millis) FILTER (WHERE status = 'ok' AND NOT batch), 0)::int, COALESCE(sum(cache_read_tokens), 0),
 			COALESCE(sum(input_tokens + cache_read_tokens + cache_write_tokens), 0)
 		FROM ai_calls WHERE relay_key_id IS NOT NULL AND created_at >= $1 GROUP BY 1`, dayStart(tz))
 	if err != nil {
@@ -330,7 +331,8 @@ func (a *App) AIPool(ctx context.Context, tz string) (*AIPoolView, error) {
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT call_group) FILTER (WHERE call_group <> ''),
 			count(*) FILTER (WHERE switched AND EXISTS (SELECT 1 FROM ai_calls n WHERE n.call_group = c.call_group AND n.id > c.id AND n.status = 'ok')),
-			count(*) FILTER (WHERE status = 'failed' AND NOT switched AND attempt = (SELECT max(attempt) FROM ai_calls n WHERE n.call_group = c.call_group)),
+			count(*) FILTER (WHERE status = 'failed' AND NOT switched AND (call_group = ''
+				OR attempt = (SELECT max(attempt) FROM ai_calls n WHERE n.call_group = c.call_group))),
 			COALESCE(sum(cost_usd), 0)::float8
 		FROM ai_calls c WHERE relay_key_id IS NOT NULL AND created_at >= $1`, dayStart(tz)).
 		Scan(&sum.Calls, &sum.Switched, &sum.Failed, &sum.CostUSD); err != nil {
@@ -744,7 +746,8 @@ type AIModelUnion struct {
 
 type AIModelLines struct {
 	Model string `json:"model"`
-	// Lines is how many lines in use can serve it; Relays which relays.
+	// Lines is how many lines in use can serve it (for a model of a private
+	// use, those that may take customers' chats); Relays which relays.
 	Lines  int     `json:"lines"`
 	Relays []int64 `json:"relays"`
 	// Listed: a relay lists it (or its model list has it).
@@ -838,8 +841,12 @@ func (a *App) AIModelUnion(ctx context.Context) (*AIModelUnion, error) {
 		}
 		for m, it := range items {
 			seen := map[int64]bool{}
+			// a model a private use asks for counts only the lines that may
+			// take customers' chats: the others never carry that use
+			// (review 5b80f72 B23-8)
+			private := slices.ContainsFunc(it.Features, func(f string) bool { return aiPrivate(AIUse{Feature: f}) })
 			for _, l := range g.lines {
-				if !l.on() || l.webOnly || !l.serves(m) || g.rt.key(l.keyID).state != "ok" {
+				if !l.on() || l.webOnly || !l.serves(m) || g.rt.key(l.keyID).state != "ok" || (private && !l.chatOK) {
 					continue
 				}
 				if until, ok := g.rt.off[offKey(l.relayID, m)]; ok && until.After(now) {

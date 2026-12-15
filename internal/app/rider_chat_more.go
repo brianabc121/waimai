@@ -142,8 +142,9 @@ func (a *App) runRiderChatTr(ctx context.Context, j riderChatTrJob) error {
 		_, err := a.DB.Exec(ctx, `UPDATE rider_messages SET tr = tr - $2::text WHERE id = ANY($1) AND tr->>$2 = ''`, j.IDs, j.Lang)
 		return err
 	}
+	// a message taken back is not translated (review 5b80f72 B19-4)
 	rows, err := a.DB.Query(ctx, `SELECT id, lang, body, sealed FROM rider_messages WHERE id = ANY($1) AND order_id=$2 AND kind='text'
-		AND COALESCE(tr->>$3, '') = ''`, j.IDs, j.OrderID, j.Lang)
+		AND recalled_at IS NULL AND COALESCE(tr->>$3, '') = ''`, j.IDs, j.OrderID, j.Lang)
 	if err != nil {
 		return err
 	}
@@ -174,11 +175,21 @@ func (a *App) runRiderChatTr(ctx context.Context, j riderChatTrJob) error {
 			texts[i] = m.text
 		}
 		got, err := tr.Translate(ctx, from, j.Lang, texts)
-		if err != nil {
-			return err
+		if err == nil && len(got) != len(list) {
+			err = fmt.Errorf("rider chat: %d translations for %d texts", len(got), len(list))
 		}
-		if len(got) != len(list) {
-			return fmt.Errorf("rider chat: %d translations for %d texts", len(got), len(list))
+		if err != nil {
+			if lastJobTry(ctx) {
+				// tried for the last time: forget it was asked and tell the
+				// pages, so "翻译" can be tapped again instead of "翻译中" for
+				// good, as the store's chat (review 5b80f72 B19-4)
+				if _, uerr := a.DB.Exec(ctx, `UPDATE rider_messages SET tr = tr - $2::text WHERE id = ANY($1) AND tr->>$2 = ''`,
+					j.IDs, j.Lang); uerr != nil {
+					return uerr
+				}
+				a.tellRiderChat(ctx, j.OrderID)
+			}
+			return err
 		}
 		for i, m := range list {
 			s := strings.TrimSpace(got[i])
@@ -193,24 +204,30 @@ func (a *App) runRiderChatTr(ctx context.Context, j riderChatTrJob) error {
 			if _, err := a.DB.Exec(ctx, `UPDATE rider_messages SET tr = tr || jsonb_build_object($2::text, $3::text) WHERE id=$1`, m.id, j.Lang, kept); err != nil {
 				return err
 			}
-			done = done || s != m.text
+			// the same words back are told too: the page stops "翻译中"
+			// (review 5b80f72 B19-4)
+			done = true
 		}
 	}
-	if !done {
-		return nil
-	}
-	t, err := riderThreadFor(ctx, a.DB, RiderChatViewer{Admin: true}, j.OrderID, false)
-	if err != nil {
-		if err == ErrNotFound {
-			return nil
-		}
-		return err
-	}
-	// the store's read-only page hears about it too
-	if err := notify(ctx, a.DB, Event{BranchID: t.BranchID, OrderID: t.OrderID, CustomerID: t.CustomerID, RiderIDs: []int64{t.RiderID}}); err != nil {
-		log.Printf("rider chat: translation of order %d: %v", j.OrderID, err)
+	if done {
+		a.tellRiderChat(ctx, j.OrderID)
 	}
 	return nil
+}
+
+// tellRiderChat tells the pages of an order's rider chat that it changed,
+// the store's read-only page too.
+func (a *App) tellRiderChat(ctx context.Context, orderID int64) {
+	t, err := riderThreadFor(ctx, a.DB, RiderChatViewer{Admin: true}, orderID, false)
+	if err != nil {
+		if err != ErrNotFound {
+			log.Printf("rider chat: telling order %d: %v", orderID, err)
+		}
+		return
+	}
+	if err := notify(ctx, a.DB, Event{BranchID: t.BranchID, OrderID: t.OrderID, CustomerID: t.CustomerID, RiderIDs: []int64{t.RiderID}}); err != nil {
+		log.Printf("rider chat: translation of order %d: %v", orderID, err)
+	}
 }
 
 // ---- blocks ----

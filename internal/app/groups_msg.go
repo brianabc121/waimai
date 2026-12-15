@@ -163,6 +163,21 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 		}
 	}
 	quoted := map[int64]*GroupMsg{}
+	// those the reader hid are not shown in a quote either (review 5b80f72 B21-17)
+	hidden := map[int64]bool{}
+	if len(quotes) > 0 && r.CustomerID != 0 {
+		rows, err := a.DB.Query(ctx, `SELECT hidden_id FROM chat_group_hides WHERE group_id=$1 AND customer_id=$2`, g.ID, r.CustomerID)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			hidden[id] = true
+		}
+	}
 	if len(quotes) > 0 {
 		qs, err := a.queryGroupMsgs(ctx, a.DB, `m.id = ANY($1)`, quotes)
 		if err != nil {
@@ -286,6 +301,9 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			}
 			if q.Status == "removed" || q.Status == "deleted" || (q.Status != "published" && !r.staffSide() && q.customerID != r.CustomerID) {
 				qt.Kind, qt.Text = "deleted", ""
+			}
+			if q.customerID != 0 && hidden[q.customerID] {
+				qt.Name, qt.Kind, qt.Text = "", "deleted", ""
 			}
 			m.Reply = qt
 			if q.customerID == r.CustomerID && r.CustomerID != 0 && m.Who.Kind == "staff" {
@@ -467,9 +485,14 @@ type GroupNews struct {
 // every join and every message.
 func groupState(ctx context.Context, q Querier, groupID, customerID int64) (string, error) {
 	var st string
+	// the platform's rules of the store's country too: a page open when they
+	// change reads itself again (review 5b80f72 B21-5)
 	err := q.QueryRow(ctx, `SELECT md5(concat_ws('|', g.name, g.intro, g.notice, g.notice_cards::text, g.notice_at, g.speak, g.slow_secs,
-			g.muted_until, g.status, g.platform_staff_only, g.offers_paused_until, m.left_at, m.left_how, m.muted_until, m.notify))
-		FROM chat_groups g JOIN chat_group_members m ON m.group_id = g.id AND m.customer_id = $2 WHERE g.id = $1`, groupID, customerID).Scan(&st)
+			g.muted_until, g.status, g.platform_staff_only, g.offers_paused_until, m.left_at, m.left_how, m.muted_until, m.notify,
+			gc.mode, gc.local_only))
+		FROM chat_groups g JOIN chat_group_members m ON m.group_id = g.id AND m.customer_id = $2
+			JOIN branches b ON b.id = g.branch_id LEFT JOIN group_countries gc ON gc.country_code = b.country_code
+		WHERE g.id = $1`, groupID, customerID).Scan(&st)
 	if isNoRows(err) {
 		return "", errNotMember
 	}
@@ -780,7 +803,11 @@ func (a *App) groupCardsOK(ctx context.Context, q Querier, g *chatGroup, sender 
 			return nil, errCardNotHere
 		}
 		if r.K == "news" {
-			// a member passing the news on (docs/NEWS_DESIGN.md §5.5), where the owner lets them
+			// a member passing the news on (docs/NEWS_DESIGN.md §5.5), where the owner lets them;
+			// never the store's, so not in a notice or welcome of a group not made yet (B21-14)
+			if sender != "customer" {
+				return nil, errGroupNoNews
+			}
 			var on bool
 			if err := q.QueryRow(ctx, `SELECT news_on FROM chat_groups WHERE id=$1`, g.ID).Scan(&on); err != nil {
 				return nil, err
@@ -1191,6 +1218,12 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 			return errGroupsOff
 		}
 		if in.ClientID != "" {
+			// one sender's retries wait for each other (B21-11): the second
+			// finds the first one's message instead of hitting the index
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('group_staff_send:' || $1::bigint::text || ':' || $2::bigint::text || ':' || $3, 0))`,
+				groupID, u.ID, in.ClientID); err != nil {
+				return err
+			}
 			err := tx.QueryRow(ctx, `SELECT id FROM chat_group_messages WHERE group_id=$1 AND author='staff' AND user_id=$2 AND client_id=$3`,
 				groupID, u.ID, in.ClientID).Scan(&msgID)
 			if err == nil {
@@ -1327,6 +1360,17 @@ func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
 		return err
 	}
 	if !g.active() {
+		return nil
+	}
+	// a message deleted, taken back or taken down in the wait tells no one (B21-19)
+	var status string
+	if err := a.DB.QueryRow(ctx, `SELECT status FROM chat_group_messages WHERE group_id=$1 AND seq=$2`, g.ID, j.Seq).Scan(&status); err != nil {
+		if isNoRows(err) {
+			return nil
+		}
+		return err
+	}
+	if status != "published" {
 		return nil
 	}
 	tag := fmt.Sprintf("grp-%d", g.ID)

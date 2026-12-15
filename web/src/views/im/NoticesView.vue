@@ -15,7 +15,10 @@ const more = ref(false), error = ref('')
 async function load(reset = false) {
   try {
     const r = await myMessages(reset ? 0 : list.value?.length ?? 0)
-    list.value = reset ? r.messages : [...(list.value ?? []), ...r.messages]
+    // a notice that came meanwhile moves the rest down one: the one read
+    // again is not shown twice (review 5b80f72 F10a-20)
+    const had = new Set((list.value ?? []).map(m => m.id))
+    list.value = reset ? r.messages : [...(list.value ?? []), ...r.messages.filter(m => !had.has(m.id))]
     more.value = r.more
   } catch (e) { error.value = describe(e) }
 }

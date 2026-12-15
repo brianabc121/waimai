@@ -319,7 +319,8 @@ const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image'
 function view(id: number) { picAt.value = pics.value.findIndex(p => p.key === String(id)) }
 function locate(key: string) {
   picAt.value = -1
-  if (scroll.reveal(`[data-mid="${key}"]`)) { lit.value = Number(key); window.setTimeout(() => { if (lit.value === Number(key)) lit.value = 0 }, 2500) }
+  // the key comes from the address: any text is looked for, none breaks the page (review 5b80f72 F10a-13)
+  if (scroll.reveal(`[data-mid="${CSS.escape(key)}"]`)) { lit.value = Number(key); window.setTimeout(() => { if (lit.value === Number(key)) lit.value = 0 }, 2500) }
   else notice.value = t('ix.find_gone')
 }
 // searching this conversation (§6.17), the customer's side

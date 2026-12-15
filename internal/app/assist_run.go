@@ -88,22 +88,26 @@ func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 		return err
 	}
 	ctx = a.assistUse(ctx, c, latest, "reply")
-	last := w.lastCustomer()
-	text := ""
-	if last != nil {
-		text = last.Text
+	// every message since the last answer, not only the newest: "我食物中毒了"
+	// then "怎么办" is still the staff's at once (review 5b80f72 B22a-5)
+	var forget, voice, staff, sensitive bool
+	for _, l := range w.customerSinceAnswer() {
+		forget = forget || forgetAsked(l.Text)
+		voice = voice || l.kind == "voice" || l.kind == "video"
+		staff = staff || wantsStaff(l.Text, w.settings.HandoffWords)
+		sensitive = sensitive || sensitiveKind(l.Text) != ""
 	}
 	// what the code decides, whatever the model would say (§5.5)
 	switch {
-	case act == "" && forgetAsked(text):
+	case act == "" && forget:
 		// "忘掉我的信息": deleted there and then (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.2)
 		return a.assistForget(ctx, w, latest)
-	case act == "" && last != nil && (last.kind == "voice" || last.kind == "video"):
+	case act == "" && voice:
 		// the assistant does not listen: the staff take it at once
 		return a.assistHandOn(ctx, w, latest, handVoice, nil)
-	case act == "staff" || wantsStaff(text, w.settings.HandoffWords):
+	case act == "staff" || staff:
 		return a.assistHandOn(ctx, w, latest, handCustomer, nil)
-	case sensitiveKind(text) != "":
+	case sensitive:
 		c.Urgent = true
 		return a.assistHandOn(ctx, w, latest, handSensitive, nil)
 	case act == "confirm" && c.Status == caseConfirming:
@@ -115,9 +119,21 @@ func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 	// ① a thank-you or an "ok" alone needs no model and no answer (§4)
 	if c.Turns == 0 && act == "" && w.onlyPleasantries() {
 		a.assistGateLog(ctx, c.ID, "pleasantry")
-		_, err := a.DB.Exec(ctx, `UPDATE assist_cases SET status='done', done_at=now(), updated_at=now()
-			WHERE id=$1 AND status='active' AND turns=0`, c.ID)
-		return err
+		// closed with the inquiry held: a question come in meanwhile keeps it
+		// open for its own job (review 5b80f72 B22a-8)
+		return a.inTx(ctx, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM assist_cases WHERE id=$1 FOR UPDATE`, c.ID); err != nil {
+				return err
+			}
+			var newer bool
+			if err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE assist_case_id=$1 AND %s AND id > $2)`,
+				msgTable(c.Kind), customerSide(c.Kind)), c.ID, latest).Scan(&newer); err != nil || newer {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE assist_cases SET status='done', done_at=now(), updated_at=now()
+				WHERE id=$1 AND status='active' AND turns=0`, c.ID)
+			return err
+		})
 	}
 	if over, err := a.assistOverTokens(ctx, a.DB, c.BranchID, w.cfg); err != nil || over || a.assistPaused(ctx, a.DB, c.BranchID) {
 		if err != nil {
@@ -282,8 +298,13 @@ func (a *App) assistHandOn(ctx context.Context, w *assistWorld, upTo int64, reas
 		text = a.sysText(ctx, lang, needs) + "\n" + a.handedLine(ctx, w)
 	case reason == handSensitive:
 		text = a.handedLine(ctx, w)
-		if last := w.lastCustomer(); last != nil && sensitiveKind(last.Text) == "health" {
-			text = a.sysText(ctx, lang, "sys.ast.emergency") + "\n" + text
+		// the emergency numbers for health, in any message since the last
+		// answer (review 5b80f72 B22a-5)
+		for _, l := range w.customerSinceAnswer() {
+			if sensitiveKind(l.Text) == "health" {
+				text = a.sysText(ctx, lang, "sys.ast.emergency") + "\n" + text
+				break
+			}
 		}
 	default:
 		text = a.handedLine(ctx, w)
@@ -625,7 +646,7 @@ func (a *App) runAssistIdle(ctx context.Context, j assistJob) error {
 			return err
 		}
 		var busy bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_messages WHERE thread_id=$1 AND id > $2 AND sender='store')
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_messages WHERE thread_id=$1 AND id > $2 AND `+storeWroteSQL+`)
 			OR EXISTS (SELECT 1 FROM assist_cases WHERE kind='store' AND thread_id=$1 AND status IN `+openStates+`)`, j.Thread, j.Msg).Scan(&busy); err != nil || busy {
 			return err
 		}
@@ -655,8 +676,17 @@ func (a *App) runAssistIdle(ctx context.Context, j assistJob) error {
 // went quiet (handed on), the inquiry the staff handle with nothing new for
 // a day (done).
 func (a *App) AssistSweep(ctx context.Context) (int, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id FROM assist_cases WHERE status IN ('active','confirming')
-		AND updated_at < now() - make_interval(secs => $1) ORDER BY id LIMIT 50`, assistNoReply.Seconds())
+	// not one the customer wrote to within the time, nor one whose answer is
+	// being written: the clock runs from the last word of either side
+	// (review 5b80f72 B22a-4)
+	rows, err := a.DB.Query(ctx, `SELECT c.id FROM assist_cases c WHERE c.status IN ('active','confirming')
+		AND c.updated_at < now() - make_interval(secs => $1)
+		AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE c.kind='store' AND m.assist_case_id=c.id AND m.sender='customer'
+			AND m.sent_at > now() - make_interval(secs => $1))
+		AND NOT EXISTS (SELECT 1 FROM support_messages m WHERE c.kind='support' AND m.assist_case_id=c.id AND m.sender <> 'platform'
+			AND m.sent_at > now() - make_interval(secs => $1))
+		AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind='assist_reply' AND j.status='pending' AND (j.payload->>'case')::bigint = c.id)
+		ORDER BY c.id LIMIT 50`, assistNoReply.Seconds())
 	if err != nil {
 		return 0, err
 	}
@@ -666,26 +696,11 @@ func (a *App) AssistSweep(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, id := range ids {
-		c, err := a.loadAssistCase(ctx, a.DB, id, false)
-		if err != nil {
-			return n, err
-		}
-		w, err := a.assistLoad(ctx, c)
-		if err != nil {
-			return n, err
-		}
-		var upTo int64
-		reason := handNoReply
-		if len(w.lines) > 0 {
-			upTo = w.lines[len(w.lines)-1].msgID
-			if w.lines[len(w.lines)-1].From == "customer" {
-				reason = handDown // the answer never came
-			}
-		}
-		// the inquiry may hold more than the 30 messages read: the latest of all
-		_ = a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT COALESCE(max(id), 0) FROM %s WHERE assist_case_id=$1`, msgTable(c.Kind)), c.ID).Scan(&upTo)
-		if err := a.assistHandOn(ctx, w, upTo, reason, nil); err != nil {
-			return n, err
+		// one that fails is written down; the others and the day's closing
+		// still go on (review 5b80f72 B22a-10)
+		if err := a.sweepAssistCase(ctx, id); err != nil {
+			log.Printf("assist: sweep case %d: %v", id, err)
+			continue
 		}
 		n++
 	}
@@ -698,6 +713,29 @@ func (a *App) AssistSweep(ctx context.Context) (int, error) {
 		return n, err
 	}
 	return n + int(tag.RowsAffected()), nil
+}
+
+// sweepAssistCase hands on an inquiry the customer went quiet in.
+func (a *App) sweepAssistCase(ctx context.Context, id int64) error {
+	c, err := a.loadAssistCase(ctx, a.DB, id, false)
+	if err != nil {
+		return err
+	}
+	w, err := a.assistLoad(ctx, c)
+	if err != nil {
+		return err
+	}
+	var upTo int64
+	reason := handNoReply
+	if len(w.lines) > 0 {
+		upTo = w.lines[len(w.lines)-1].msgID
+		if w.lines[len(w.lines)-1].From == "customer" {
+			reason = handDown // the answer never came
+		}
+	}
+	// the inquiry may hold more than the 30 messages read: the latest of all
+	_ = a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT COALESCE(max(id), 0) FROM %s WHERE assist_case_id=$1`, msgTable(c.Kind)), c.ID).Scan(&upTo)
+	return a.assistHandOn(ctx, w, upTo, reason, nil)
 }
 
 // assistCleanup: what was sent to the model and what came back is kept 7

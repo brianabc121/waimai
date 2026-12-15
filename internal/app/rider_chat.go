@@ -492,13 +492,17 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 	}
 	var out RiderMessage
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := a.riderChatWritable(ctx, tx, v, orderID)
-		if err != nil {
-			return err
-		}
-		if in.ClientID != "" {
+		// a message kept already is answered as kept, though the conversation
+		// has closed or been blocked since: the page's retry of a lost answer
+		// (review 5b80f72 B19-12, as the store's chat)
+		if in.ClientID != "" && side != "staff" {
+			t0, err := riderThreadFor(ctx, tx, v, orderID, true)
+			if err != nil {
+				return err
+			}
 			m, err := a.scanRiderMessage(ctx, tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m
-				WHERE m.order_id=$1 AND m.sender=$3 AND m.client_id=$4`, orderID, t.RiderID, side, in.ClientID))
+				WHERE m.order_id=$1 AND m.sender=$3 AND m.client_id=$4 AND (m.sender <> 'rider' OR m.rider_id = $5)`,
+				orderID, t0.RiderID, side, in.ClientID, v.RiderID))
 			if err == nil {
 				out = m
 				return nil
@@ -506,6 +510,10 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 			if !isNoRows(err) {
 				return err
 			}
+		}
+		t, err := a.riderChatWritable(ctx, tx, v, orderID)
+		if err != nil {
+			return err
 		}
 		var recent int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM rider_messages WHERE order_id=$1 AND sender=$2
@@ -942,8 +950,12 @@ func (a *App) riderChatSMS(ctx context.Context, t *riderThread, url string) erro
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+	// a new store's texts stop at its daily cap: not sent, not marked
+	// (review 5b80f72 B19-10)
 	if ok, err := storeTextOK(ctx, a.DB, branchID); err != nil || !ok {
+		if _, e := a.DB.Exec(ctx, `UPDATE rider_threads SET sms_sent=false WHERE order_id=$1`, t.OrderID); e != nil {
+			return e
+		}
 		return err
 	}
 	msg := a.sysText(ctx, lang, "sys.sms.rider_chat", "no", t.PublicNo)

@@ -26,7 +26,7 @@ export interface EvalSummary {
 }
 export interface EvalState {
   prompt_version: number; learn_version: number; last: EvalSummary | null; current: boolean; running: number | null
-  alert: boolean; weekly: boolean; cases: number; learns: number; hard: number
+  alert: boolean; late?: boolean; weekly: boolean; cases: number; learns: number; hard: number
 }
 export interface Learning {
   days: number; kpi: LearnKPI; stores: LearnStore[]; stores_total: number; recent: PlatformEvent[]
@@ -120,6 +120,7 @@ extend({
   'al.e.cost': ['花费', 'Cost'], 'al.e.open': ['看明细 →', 'Details →'],
   'al.e.bad_why': ['其中：{w}', 'Of them: {w}'],
   'al.e.alert': ['每周评测比上次差：{w}。请先查明原因再改提示或学习规则。', 'The weekly evaluation got worse: {w}. Find out why before changing the prompt or the learning rules.'],
+  'al.e.late': ['每周评测超过 9 天没跑了：多半是当天的调试预算用完了，或者有一次评测还在跑。', 'The weekly evaluation has not run for over 9 days: most likely the day\'s debugging budget was spent, or an evaluation was still running.'],
   'al.e.worse': ['比上次差：{w}', 'Worse than before: {w}'], 'al.e.same': ['没有变差', 'Nothing got worse'],
   'al.e.confirm': ['这次评测大约 {c}，超过单次上限 {cap}，确定要跑？', 'This evaluation costs about {c}, over the cap of {cap}. Run it?'],
   'al.e.need_store': ['先选一家店', 'Choose a store first'],

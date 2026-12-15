@@ -52,11 +52,22 @@ onMounted(async () => {
     } catch { /* nothing kept */ }
   } else if (route.query.new) {
     open(null)
-    const g = Number(route.query.g) || 0
-    if (g) form.groups = [g]
+    // a group's "schedule" button: the page goes to the group's brand, as
+    // the perks page does (review 5b80f72 F10b-10)
+    const g = desk.value?.groups.find(x => x.id === (Number(route.query.g) || 0))
+    if (g) {
+      if (brand.value && g.brand_id !== brand.value) brand.value = g.brand_id
+      form.groups = [g.id]
+    }
   }
 })
-watch(brand, () => { void load(); void loadStats() })
+// another brand: its groups only, in the form and in the numbers
+watch(brand, () => {
+  void load()
+  form.groups = form.groups.filter(id => groups.value.some(g => g.id === id))
+  if (statGroup.value) statGroup.value = 0 // read again by its own watcher
+  else void loadStats()
+})
 
 // ---- the week ----
 const WD = computed(() => t('grpd.pl.wd').split(','))
@@ -94,7 +105,7 @@ function whatLine(w: ScheduleWhat): string {
 }
 const skipLine = (s: GroupSchedule) => {
   const why = s.last_skips[0]?.why
-  return why ? whyNot(why) : t('grpd.pl.r.' + (s.last_result || 'skipped'))
+  return why ? whyNot(why, undefined, why === 'polls' ? desk.value?.max_polls ?? 3 : 0) : t('grpd.pl.r.' + (s.last_result || 'skipped'))
 }
 function when(at: string | null): string {
   if (!at) return ''
@@ -129,7 +140,7 @@ function toggleDay(d: number) { form.weekdays = form.weekdays.includes(d) ? form
 function what(): ScheduleWhat {
   if (form.what === 'text') return { kind: 'text', body: form.body.trim() }
   if (form.what === 'cards') return { kind: 'cards', cards: keptCards }
-  return { kind: 'perk', perk: perkIn(form.what, draft.value, brand.value, form.groups) as GroupPerkIn }
+  return { kind: 'perk', perk: perkIn(form.what, draft.value, brand.value, form.groups, tz.value) as GroupPerkIn }
 }
 function scheduleError(e: unknown): string {
   if (e instanceof ApiError && (e.code === 'SCHEDULE_QUIET' || e.code === 'SCHEDULE_TOO_MANY')) {
@@ -142,7 +153,7 @@ async function save() {
   if (busy.value) return
   busy.value = true; formErr.value = ''
   try {
-    await saveGroupSchedule(bid, editing.value?.id ?? 0, { brand_id: brand.value, group_ids: form.groups, what: what(), at: form.at,
+    await saveGroupSchedule(bid, editing.value?.id ?? 0, { brand_id: brand.value, group_ids: form.groups.filter(id => groups.value.some(g => g.id === id)), what: what(), at: form.at,
       once_on: form.repeat === 'once' ? form.once_on : '', weekdays: form.repeat === 'weekly' ? form.weekdays : [] })
     formOpen.value = false; note.value = t('grpd.pl.saved')
     await load()
@@ -302,7 +313,7 @@ const barMax = computed(() => Math.max(1, ...(stats.value?.days ?? []).map(d => 
           </template>
           <template v-else-if="form.what === 'cards'"><span class="l"></span><div>{{ t('grp.kind_cards') }}</div></template>
         </div>
-        <PerkForm v-if="form.what === 'coupon' || form.what === 'rush' || form.what === 'poll'" v-model="draft" :kind="form.what" :bid="bid" :brand="brand" :max-polls="desk?.max_polls" />
+        <PerkForm v-if="form.what === 'coupon' || form.what === 'rush' || form.what === 'poll'" v-model="draft" :kind="form.what" :bid="bid" :brand="brand" :max-polls="desk?.max_polls" :tz="tz" />
         <div class="pkf">
           <span class="l">{{ t('grpd.pk.to') }}</span>
           <div class="gpk-groups"><label v-for="g in groups" :key="g.id" class="chk"><input v-model="form.groups" type="checkbox" :value="g.id" data-testid="gpl-group" /> {{ g.name }}</label></div>

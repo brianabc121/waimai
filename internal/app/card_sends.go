@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -504,17 +505,16 @@ func cardCandidates(ctx context.Context, q Querier, set *CardSendSettings, branc
 	if f.ChatDays > 0 || f.Stored || f.Expiring {
 		return ids, none, nil
 	}
-	days := set.ReachDays
-	if f.OrderDays > 0 {
-		days = f.OrderDays
-	}
+	// as the customers': the orders counted over the reach, an order in the
+	// last days asked a condition of its own (review 5b80f72 B20-13)
 	rows, err = q.Query(ctx, `SELECT max(o.customer_name), right(o.customer_phone, 4) FROM orders o
 		WHERE o.branch_id=$1 AND o.customer_id IS NULL AND o.customer_phone <> '' AND ($2 = 0 OR o.brand_id = $2)
 		  AND o.created_at > now() - make_interval(days => $3)
 		  AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.phone = o.customer_phone)
 		GROUP BY o.customer_phone
 		HAVING count(*) FILTER (WHERE o.acceptance_status NOT IN ('rejected','cancelled')) >= $4
-		ORDER BY max(o.created_at) DESC LIMIT 100000`, branchID, brand, days, max(f.MinOrders, 0))
+		  AND ($5 = 0 OR max(o.created_at) > now() - make_interval(days => $5))
+		ORDER BY max(o.created_at) DESC LIMIT 100000`, branchID, brand, set.ReachDays, max(f.MinOrders, 0), f.OrderDays)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -575,6 +575,18 @@ func (a *App) SendCards(ctx context.Context, branchID, userID int64, canTarget b
 	if in.Mode == "target" && !canTarget {
 		return nil, Err(http.StatusForbidden, "FORBIDDEN", "sending to conditions needs its permission")
 	}
+	// sent already with this key: that sending, though its cards or the
+	// chat changed since (review 5b80f72 B20-14)
+	if idem = strings.TrimSpace(idem); idem != "" && !in.DryRun {
+		var id int64
+		err := a.DB.QueryRow(ctx, `SELECT id FROM card_sends WHERE branch_id=$1 AND idem_key=$2`, branchID, idem).Scan(&id)
+		if err == nil {
+			return a.cardSendSummary(ctx, branchID, id)
+		}
+		if !isNoRows(err) {
+			return nil, err
+		}
+	}
 	if err := a.checkCards(ctx, a.DB, cardScope{Sender: "store", BranchID: branchID}, refs); err != nil {
 		return nil, err
 	}
@@ -597,16 +609,6 @@ func (a *App) SendCards(ctx context.Context, branchID, userID int64, canTarget b
 			return nil, err
 		}
 	}
-	if idem = strings.TrimSpace(idem); idem != "" && !in.DryRun {
-		var id int64
-		err := a.DB.QueryRow(ctx, `SELECT id FROM card_sends WHERE branch_id=$1 AND idem_key=$2`, branchID, idem).Scan(&id)
-		if err == nil {
-			return a.cardSendSummary(ctx, branchID, id)
-		}
-		if !isNoRows(err) {
-			return nil, err
-		}
-	}
 	plan := &cardPlan{promo: map[int64]bool{}, skip: map[int64]string{}}
 	var ids []int64
 	var quota *CardQuota
@@ -621,7 +623,19 @@ func (a *App) SendCards(ctx context.Context, branchID, userID int64, canTarget b
 		if len(ids) == 0 || len(ids) > cardPickMax {
 			return nil, ErrValidation(fmt.Sprintf("tick 1 to %d customers", cardPickMax))
 		}
+		// an order's card goes to the customer whose order it is (review
+		// 5b80f72 B20-6)
+		if refs[0].K == "order" {
+			for _, id := range ids {
+				if err := a.checkCards(ctx, a.DB, cardScope{Sender: "store", BranchID: branchID, CustomerID: id}, refs); err != nil {
+					return nil, err
+				}
+			}
+		}
 	case "target":
+		if refs[0].K == "order" {
+			return nil, errCardNotHere
+		}
 		if err := in.Filters.clean(set); err != nil {
 			return nil, err
 		}
@@ -727,8 +741,9 @@ func (a *App) SendCards(ctx context.Context, branchID, userID int64, canTarget b
 		}
 		return nil
 	})
-	if isUnique(err, "") && idem != "" {
-		// the same tap twice at once: the other one made it
+	if isUnique(err, "card_sends_branch_id_idem_key_key") && idem != "" {
+		// the same tap twice at once: the other one made it (the key's own
+		// constraint: another one is not this, review 5b80f72 B20-14)
 		var id int64
 		if err := a.DB.QueryRow(ctx, `SELECT id FROM card_sends WHERE branch_id=$1 AND idem_key=$2`, branchID, idem).Scan(&id); err != nil {
 			return nil, err
@@ -881,7 +896,7 @@ func (a *App) runCardSend(ctx context.Context, j cardSendJob) error {
 		loc = time.UTC
 	}
 	if wait := quietLeft(time.Now(), loc, set.QuietFrom, set.QuietTo); wait > 0 {
-		return a.inTx(ctx, func(tx pgx.Tx) error { return enqueueAfter(ctx, tx, "card_send", j, wait) })
+		return a.inTx(ctx, func(tx pgx.Tx) error { return nextCardSend(ctx, tx, j, wait) })
 	}
 	if err := a.cardSendChunk(ctx, s, set, cardSendRate); err != nil {
 		return err
@@ -891,9 +906,22 @@ func (a *App) runCardSend(ctx context.Context, j cardSendJob) error {
 		return err
 	}
 	if left {
-		return a.inTx(ctx, func(tx pgx.Tx) error { return enqueueAfter(ctx, tx, "card_send", j, time.Second) })
+		return a.inTx(ctx, func(tx pgx.Tx) error { return nextCardSend(ctx, tx, j, time.Second) })
 	}
 	return nil
+}
+
+// nextCardSend queues the sending's next step unless one is queued already:
+// a sending paused and resumed has one chain of steps, not one more for each
+// resume (review 5b80f72 B20-3).
+func nextCardSend(ctx context.Context, tx pgx.Tx, j cardSendJob, after time.Duration) error {
+	var queued bool
+	// (not this run's own row, which is pending while it runs)
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE kind='card_send' AND status='pending'
+		AND (payload->>'send')::bigint=$1 AND (locked_until IS NULL OR locked_until < now()))`, j.Send).Scan(&queued); err != nil || queued {
+		return err
+	}
+	return enqueueAfter(ctx, tx, "card_send", j, after)
 }
 
 // cardSendChunk sends to up to n customers of a sending still waiting, and
@@ -921,8 +949,17 @@ func (a *App) cardSendChunk(ctx context.Context, s *cardSend, set *CardSendSetti
 		if err := a.DB.QueryRow(ctx, `SELECT chat_enabled AND deleted_at IS NULL FROM branches WHERE id=$1`, s.BranchID).Scan(&enabled); err != nil {
 			return err
 		}
-		// the cards still sendable, and their names (the pages do not show them)
-		cardOK := a.checkCards(ctx, a.DB, cardScope{Sender: "store", BranchID: s.BranchID}, s.Refs) == nil
+		// the cards still sendable, and their names (the pages do not show them).
+		// The database failing once is not a card gone: the job tries again
+		// (review 5b80f72 B20-2)
+		cardOK := true
+		if err := a.checkCards(ctx, a.DB, cardScope{Sender: "store", BranchID: s.BranchID}, s.Refs); err != nil {
+			var ae *Error
+			if !errors.As(err, &ae) {
+				return err
+			}
+			cardOK = false
+		}
 		names := []map[string]string{}
 		if vs, err := a.CardViews(ctx, CardViewer{Kind: "store", BranchID: s.BranchID}, s.Refs, ""); err == nil {
 			for _, v := range vs {
@@ -1067,6 +1104,12 @@ func (a *App) SetCardSend(ctx context.Context, branchID, sendID int64, action st
 				return errCardPaused
 			}
 			if _, err := tx.Exec(ctx, `UPDATE card_sends SET status='sending', paused_by='' WHERE id=$1`, sendID); err != nil {
+				return err
+			}
+			// the step queued before the pause (in a second, or after the
+			// quiet hours) gives way to one now (review 5b80f72 B20-3)
+			if _, err := tx.Exec(ctx, `DELETE FROM jobs WHERE kind='card_send' AND status='pending' AND (payload->>'send')::bigint=$1
+				AND (locked_until IS NULL OR locked_until < now())`, sendID); err != nil {
 				return err
 			}
 			return enqueue(ctx, tx, "card_send", cardSendJob{Send: sendID})

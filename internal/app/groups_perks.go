@@ -591,8 +591,21 @@ func perkLast(in *GroupPerkIn) string {
 		if in.Note != "" {
 			return cutText(in.Note, 80)
 		}
+		if in.Coupon.Name == "" {
+			// the name the coupon gets, not an empty line in the lists (B21-20)
+			name, _ := perkCouponName(in.Kind)
+			return name
+		}
 		return in.Coupon.Name
 	}
+}
+
+// perkCouponName is a group coupon's name when the store gave none.
+func perkCouponName(kind string) (string, string) {
+	if kind == "rush" {
+		return "粉丝群限时抢券", "Fan group flash coupon"
+	}
+	return "粉丝群专享券", "Fan group coupon"
 }
 
 // SendGroupPerk sends a perk to the brand's groups it names (§10.2–10.4).
@@ -672,10 +685,7 @@ func (a *App) SendGroupPerk(ctx context.Context, branchID int64, u *User, in Gro
 			c := in.Coupon
 			name, nameEn := c.Name, ""
 			if name == "" {
-				name, nameEn = "粉丝群专享券", "Fan group coupon"
-				if in.Kind == "rush" {
-					name, nameEn = "粉丝群限时抢券", "Fan group flash coupon"
-				}
+				name, nameEn = perkCouponName(in.Kind)
 			}
 			var starts *time.Time
 			if in.Kind == "rush" {
@@ -818,7 +828,9 @@ type PerkView struct {
 	GoneSecs int        `json:"gone_secs,omitempty"`
 	Groups   []int64    `json:"groups,omitempty"`
 	SentAt   *time.Time `json:"sent_at,omitempty"`
-	BatchID  int64      `json:"batch_id,omitempty"`
+	// a poll's results went to its groups (B21-15)
+	ResultSent bool  `json:"result_sent,omitempty"`
+	BatchID    int64 `json:"batch_id,omitempty"`
 }
 
 type perkRow struct {
@@ -838,11 +850,14 @@ type perkRow struct {
 	service string
 	serveAt *time.Time
 	cap     *int
+	// a poll's results were posted (B21-15)
+	resultSent bool
 }
 
 func loadPerks(ctx context.Context, q Querier, where string, args ...any) ([]*perkRow, error) {
 	rows, err := q.Query(ctx, `SELECT p.id, p.branch_id, p.brand_id, p.kind, p.status, p.batch_id, p.group_ids, p.question, p.options, p.multi,
-			p.ends_at, p.gone_at, p.created_at, CASE WHEN br.is_main THEN b.slug ELSE br.slug END, p.service, p.serve_at, p.cap
+			p.ends_at, p.gone_at, p.created_at, CASE WHEN br.is_main THEN b.slug ELSE br.slug END, p.service, p.serve_at, p.cap,
+			p.result_posted_at IS NOT NULL
 		FROM group_perks p JOIN brands br ON br.id = p.brand_id JOIN branches b ON b.id = p.branch_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -852,7 +867,7 @@ func loadPerks(ctx context.Context, q Querier, where string, args ...any) ([]*pe
 		var p perkRow
 		var opts []byte
 		if err := rows.Scan(&p.id, &p.branchID, &p.brandID, &p.kind, &p.status, &p.batch, &p.groups, &p.question, &opts, &p.multi,
-			&p.endsAt, &p.goneAt, &p.createdAt, &p.slug, &p.service, &p.serveAt, &p.cap); err != nil {
+			&p.endsAt, &p.goneAt, &p.createdAt, &p.slug, &p.service, &p.serveAt, &p.cap, &p.resultSent); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -890,7 +905,7 @@ func (a *App) perkViews(ctx context.Context, r groupReader, ids []int64) (map[in
 	for _, p := range ps {
 		v := &PerkView{ID: p.id, Kind: p.kind, State: "ok", Slug: p.slug}
 		if r.staffSide() {
-			v.Groups, v.SentAt = p.groups, &p.createdAt
+			v.Groups, v.SentAt, v.ResultSent = p.groups, &p.createdAt, p.resultSent
 		}
 		if p.batch != nil {
 			bt := &p.bt
@@ -1024,6 +1039,13 @@ func (a *App) perkViews(ctx context.Context, r groupReader, ids []int64) (map[in
 // perkFor reads a perk for a member: one sent to a group they are in now.
 func perkFor(ctx context.Context, q Querier, customerID, perkID int64, lock bool) (*perkRow, error) {
 	cond := `p.id=$1`
+	if lock {
+		// Lock before reading (B21-10): a poll closed or ended by another
+		// request while this one waited is read as it is now.
+		if _, err := q.Exec(ctx, `SELECT 1 FROM group_perks WHERE id=$1 FOR UPDATE`, perkID); err != nil {
+			return nil, err
+		}
+	}
 	ps, err := loadPerks(ctx, q, cond, perkID)
 	if err != nil {
 		return nil, err
@@ -1038,11 +1060,6 @@ func perkFor(ctx context.Context, q Querier, customerID, perkID int64, lock bool
 	}
 	if !in {
 		return nil, Err(http.StatusForbidden, "GROUP_PERK_MEMBERS", "only the group's members can take part")
-	}
-	if lock {
-		if _, err := q.Exec(ctx, `SELECT 1 FROM group_perks WHERE id=$1 FOR UPDATE`, perkID); err != nil {
-			return nil, err
-		}
 	}
 	return ps[0], nil
 }
@@ -1285,6 +1302,14 @@ func (a *App) PostPollResult(ctx context.Context, branchID int64, u *User, perkI
 		}
 		if p.kind != "poll" || p.status == "active" && p.endsAt != nil && p.endsAt.After(time.Now()) {
 			return ErrInvalidState("the poll has not ended")
+		}
+		// once (review 5b80f72 B21-15): a double tap or a retry does not post it again
+		tag, err := tx.Exec(ctx, `UPDATE group_perks SET result_posted_at=now() WHERE id=$1 AND result_posted_at IS NULL`, perkID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return Err(http.StatusConflict, "POLL_RESULT_SENT", "the results were sent already")
 		}
 		name, owner, err := staffName(ctx, tx, branchID, u)
 		if err != nil {

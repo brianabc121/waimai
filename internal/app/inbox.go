@@ -429,7 +429,9 @@ func (a *App) SetInboxPref(ctx context.Context, customerID int64, kind string, c
 				if n >= InboxPinMax {
 					return Err(http.StatusConflict, "INBOX_PIN_LIMIT", "at most 3 conversations are pinned")
 				}
-				if err := set(`pinned_at=coalesce(pinned_at, now()), archived_at=NULL`); err != nil {
+				// out of the archive and kept out, as "移出归档": one that went
+				// there by itself would stay there, pin and all (review 5b80f72 B19-8)
+				if err := set(`pinned_at=coalesce(pinned_at, now()), archived_at=NULL, kept_at=now()`); err != nil {
 					return err
 				}
 			} else if err := set(`pinned_at=NULL`); err != nil {

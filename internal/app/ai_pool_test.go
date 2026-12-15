@@ -211,7 +211,9 @@ func TestAIRelayMigration(t *testing.T) {
 	noErr(t, a.SaveRawSetting(ctx, "AI_RELAY_API_KEY", "sk-old-relay-1234"))
 	noErr(t, a.SaveRawSetting(ctx, "ANTHROPIC_API_KEY", "sk-ant-old-5678"))
 
-	b := settingsApp(t, config.Config{})
+	// the relay of the environment took customers' chats: the moved one
+	// does too (review 5b80f72 B23-7)
+	b := settingsApp(t, config.Config{AIRelayChatOK: true})
 	v, err = b.AIPool(ctx, "")
 	noErr(t, err)
 	if len(v.Relays) != 2 {
@@ -219,7 +221,7 @@ func TestAIRelayMigration(t *testing.T) {
 	}
 	r1, r3 := v.Relays[0], v.Relays[1]
 	if r1.Name != "中转站 1" || r1.Kind != "relay" || r1.Tier != 1 || r1.Protocol != "openai" || r1.URL != "https://relay.example.com/v1/chat/completions" ||
-		r1.ModelsMode != "all" || r1.PriceRatio != 1 || len(r1.Keys) != 1 || r1.Keys[0].Hint != "1234" || r1.Keys[0].Status != "ok" {
+		r1.ModelsMode != "all" || r1.PriceRatio != 1 || len(r1.Keys) != 1 || r1.Keys[0].Hint != "1234" || r1.Keys[0].Status != "ok" || !r1.ChatOK {
 		t.Fatalf("the relay: %+v", r1)
 	}
 	if r3.Name != "Anthropic 官方" || r3.Kind != "anthropic" || r3.Tier != 3 || r3.URL != "https://api.anthropic.com/v1/messages" ||

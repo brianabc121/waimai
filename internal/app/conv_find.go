@@ -63,18 +63,24 @@ type convSource struct {
 
 var convSources = []convSource{
 	{kind: InboxStore,
+		// voice and video are this chat's too (chat_media.go); a
+		// conversation deleted keeps what came after (review 5b80f72 B19-3,
+		// B19-11)
 		sel: `'store', t.id, coalesce(m.client_msg_id, ''), m.kind, m.body,
-			CASE WHEN m.kind = 'image' THEN '/api/v1/chat-images/' || m.body ELSE '' END, m.sender = 'customer', m.sent_at,
+			CASE WHEN m.kind = 'image' THEN '/api/v1/chat-images/' || m.body
+				WHEN m.kind IN ('video', 'voice') THEN '/api/v1/chat-media/' || m.body ELSE '' END, m.sender = 'customer', m.sent_at,
 			'chat_messages', m.id, m.sealed`,
-		from: `chat_messages m JOIN chat_threads t ON t.id = m.thread_id WHERE t.customer_id = $1 AND t.customer_hidden_at IS NULL AND m.recalled_at IS NULL`,
-		one:  `t.id = $2`, kindCol: "m.kind", textCol: "m.body", photo: `m.kind = 'image'`, card: `m.kind = 'cards'`, voice: `false`,
+		from: `chat_messages m JOIN chat_threads t ON t.id = m.thread_id WHERE t.customer_id = $1
+			AND m.sent_at > COALESCE(t.customer_hidden_at, '-infinity') AND m.recalled_at IS NULL`,
+		one: `t.id = $2`, kindCol: "m.kind", textCol: "m.body", photo: `m.kind IN ('image', 'video')`, card: `m.kind = 'cards'`, voice: `m.kind = 'voice'`,
 		at: "m.sent_at", order: "m.id"},
 	{kind: InboxSupport,
 		sel: `'support', 0, coalesce(m.client_msg_id, ''), m.kind, m.body,
-			CASE WHEN m.kind = 'image' THEN '/api/v1/chat-images/' || m.body ELSE '' END, m.sender = 'customer', m.sent_at,
+			CASE WHEN m.kind = 'image' THEN '/api/v1/chat-images/' || m.body
+				WHEN m.kind IN ('video', 'voice') THEN '/api/v1/chat-media/' || m.body ELSE '' END, m.sender = 'customer', m.sent_at,
 			'support_messages', m.id, m.sealed`,
 		from: `support_messages m JOIN support_threads t ON t.id = m.thread_id WHERE t.party = 'c_' || $1::bigint AND m.recalled_at IS NULL`,
-		one:  `$2 = 0`, kindCol: "m.kind", textCol: "m.body", photo: `m.kind = 'image'`, card: `m.kind = 'cards'`, voice: `false`,
+		one:  `$2 = 0`, kindCol: "m.kind", textCol: "m.body", photo: `m.kind IN ('image', 'video')`, card: `m.kind = 'cards'`, voice: `m.kind = 'voice'`,
 		at: "m.sent_at", order: "m.id"},
 	{kind: InboxRider,
 		sel: `'rider', t.order_id, m.id::text, m.kind, CASE WHEN m.kind = 'text' THEN m.body ELSE '' END,

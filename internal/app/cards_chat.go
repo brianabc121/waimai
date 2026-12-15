@@ -378,8 +378,10 @@ func (a *App) PasteTargets(ctx context.Context, customerID int64, card CardRef) 
 	} else if ok && card.K != "store" {
 		out = append(out, PasteTarget{Kind: "support"})
 	}
+	// a store that closed its chat since is no place to paste to, as a new
+	// one is not (review 5b80f72 B20-17)
 	rows, err := a.DB.Query(ctx, `SELECT t.branch_id, b.slug, b.name FROM chat_threads t JOIN branches b ON b.id=t.branch_id
-		WHERE t.customer_id=$1 AND b.deleted_at IS NULL ORDER BY t.last_at DESC LIMIT 50`, customerID)
+		WHERE t.customer_id=$1 AND b.deleted_at IS NULL AND b.chat_enabled ORDER BY t.last_at DESC LIMIT 50`, customerID)
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +409,7 @@ func (a *App) PasteTargets(ctx context.Context, customerID int64, card CardRef) 
 		if err != nil {
 			return nil, err
 		}
-		if ok && cardsFor["customer"] != nil && card.K != "store" {
+		if ok && card.K != "store" {
 			out = append(out, PasteTarget{Kind: "store", Slug: t.slug, Name: t.name})
 		}
 	}
