@@ -1,9 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -231,14 +233,24 @@ func (a *App) OpenStores(ctx context.Context, ids []int64, lang string) ([]OpenS
 	return out, nil
 }
 
-// OpenCatalog is a store's categories and goods, in lang when set.
-func (a *App) OpenCatalog(ctx context.Context, branchID int64, lang string) ([]Category, error) {
+// OpenCatalog is a store's categories and goods, in lang when set; with a
+// brand, the brand's own menu with its names and prices when it has one.
+func (a *App) OpenCatalog(ctx context.Context, branchID, brandID int64, lang string) ([]Category, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
 	}
-	cats, err := loadMenu(ctx, a.DB, branchID, false)
-	if err != nil {
+	var cats []Category
+	if brandID != 0 {
+		br, err := loadBrand(ctx, a.DB, branchID, brandID)
+		if err != nil {
+			return nil, err
+		}
+		cats, err = brandMenuCategories(ctx, a.DB, branchID, br, false)
+		if err != nil {
+			return nil, err
+		}
+	} else if cats, err = loadMenu(ctx, a.DB, branchID, false); err != nil {
 		return nil, err
 	}
 	if lang == "" {
@@ -260,3 +272,112 @@ func (a *App) OpenCatalog(ctx context.Context, branchID int64, lang string) ([]C
 	}
 	return cats, nil
 }
+
+// OpenItemSale is what one good sold in the days asked, on the takings
+// page's terms (goodsSold): the lines of orders paid on those days, lines
+// given back and gifts left out, each at what it brought in after the
+// store's discounts and without tax. Lines whose good is gone keep their
+// name and have no item.
+type OpenItemSale struct {
+	ItemID int64  `json:"item_id"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Qty    int    `json:"qty"`
+	Amount int64  `json:"amount"`
+}
+
+// OpenItemSales sums the store's goods sold over its days from..to
+// (YYYY-MM-DD, at most 31 days), the most portions first, as the head
+// office's sales report does for one store.
+func (a *App) OpenItemSales(ctx context.Context, branchID int64, from, to string) ([]OpenItemSale, error) {
+	if err := openDays(from, to); err != nil {
+		return nil, err
+	}
+	lines, err := goodsSold(ctx, a.DB, branchID, nil, from, to, "")
+	if err != nil {
+		return nil, err
+	}
+	out := []OpenItemSale{}
+	at := map[string]int{}
+	for _, l := range lines {
+		key := "item:" + strconv.FormatInt(l.item, 10)
+		if l.item == 0 {
+			key = "line:" + l.name
+		}
+		i, ok := at[key]
+		if !ok {
+			i = len(out)
+			at[key] = i
+			out = append(out, OpenItemSale{ItemID: l.item, Code: l.code, Name: l.name})
+		}
+		out[i].Qty += l.qty
+		out[i].Amount += l.base
+	}
+	slices.SortStableFunc(out, func(x, y OpenItemSale) int {
+		if c := cmp.Compare(y.Qty, x.Qty); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(y.Amount, x.Amount); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.Name, y.Name)
+	})
+	return out, nil
+}
+
+// OpenSalesDay is one of the store's days: the orders paid on it and what
+// they came to (receivableSQL), so the days add up to the period's takings.
+type OpenSalesDay struct {
+	Day     string `json:"business_date"`
+	Orders  int    `json:"orders"`
+	Takings int64  `json:"takings"`
+}
+
+// OpenDaily is the store's takings over its days from..to: the takings
+// page's reconciliation of the whole period and the same orders day by day.
+type OpenDaily struct {
+	*Reconcile
+	Days []OpenSalesDay
+}
+
+// OpenDailySales reads the takings of days from..to (at most 31 days).
+func (a *App) OpenDailySales(ctx context.Context, branchID int64, from, to string) (*OpenDaily, error) {
+	if err := openDays(from, to); err != nil {
+		return nil, err
+	}
+	r, err := a.Reconciliation(ctx, branchID, nil, from, to)
+	if err != nil {
+		return nil, err
+	}
+	cells, err := salesCells(ctx, a.DB, branchID, nil, from, to, "", `(o.paid_at AT TIME ZONE b.timezone)::date::text`)
+	if err != nil {
+		return nil, err
+	}
+	out := &OpenDaily{Reconcile: r, Days: []OpenSalesDay{}}
+	for day, c := range cells {
+		out.Days = append(out.Days, OpenSalesDay{Day: day, Orders: c.Count, Takings: c.Amount})
+	}
+	slices.SortFunc(out.Days, func(x, y OpenSalesDay) int { return cmp.Compare(x.Day, y.Day) })
+	return out, nil
+}
+
+// openDays checks a period of the store's days asked over the open API:
+// both days, in order, at most 31 days.
+func openDays(from, to string) error {
+	f, err1 := time.Parse("2006-01-02", from)
+	t, err2 := time.Parse("2006-01-02", to)
+	switch {
+	case err1 != nil:
+		return OpenFieldError("from", "a day like 2026-12-15")
+	case err2 != nil:
+		return OpenFieldError("to", "a day like 2026-12-15")
+	case t.Before(f):
+		return OpenFieldError("to", "must not be before from")
+	case t.Sub(f) >= OpenRangeMax:
+		return ErrOpenRange
+	}
+	return nil
+}
+
+// OpenDays is openDays for the handlers.
+func OpenDays(from, to string) error { return openDays(from, to) }
