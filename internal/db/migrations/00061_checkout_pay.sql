@@ -70,6 +70,16 @@ CREATE INDEX orders_adjusted ON orders (branch_id, adj_at) WHERE adj_at IS NOT N
 UPDATE orders o SET pay_type = 'online', pay_channel_id = c.id
 FROM branches b, pay_channels c
 WHERE o.branch_id = b.id AND o.pay_method <> '' AND c.country = upper(b.country_code) AND c.name = o.pay_method;
+-- … and the other ways the checkout offered then (docs/DINE_IN_ORDER_DESIGN.md §9: 现金, 刷卡, 电子钱包, 转账):
+-- cash and card by their names; any other way written down is not cash in
+-- the drawer either. A bill left without a type is read as cash by the
+-- reconciliation page, so a card or a transfer left so was counted into the
+-- drawer (review 5b80f72 M1-4).
+UPDATE orders SET pay_type = CASE
+        WHEN lower(pay_method) IN ('cash', '现金', '現金') THEN 'cash'
+        WHEN lower(pay_method) IN ('card', '刷卡', 'credit card', 'debit card', '信用卡', '银行卡', '銀行卡') THEN 'card'
+        ELSE 'online' END
+    WHERE pay_type = '' AND pay_method <> '';
 
 -- Discounts at checkout and the reconciliation page are new permissions:
 -- owners and managers have them, order takers do not.

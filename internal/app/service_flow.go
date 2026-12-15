@@ -323,12 +323,18 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 		opts := l.Options
 		unit := l.Unit
 		m, named := moves[l.ID]
+		// asks: the guest asks for this person now (点钟). Reprice with a room
+		// only is about the room (followRoomFees): whoever the rota then gives
+		// the line was not asked for (review 5b80f72 B13-4)
+		asks := named && m.Reprice && m.StaffID != 0 && staffID != nil
 		if named && m.StaffID != 0 && !l.Chosen && !m.Reprice {
 			// the store gave a guest who asked for nobody someone else: still nobody asked
 			chosen = false
 		}
 		changed := staffID != nil && l.StaffID != nil && *staffID != *l.StaffID
-		if !customer && changed && (l.Chosen || m.Reprice) {
+		// asking for the person the line already has, when nobody was asked for
+		// before, is asking all the same (B13-7)
+		if !customer && (asks && (changed || !l.Chosen) || changed && l.Chosen) {
 			it := bk.items[l.ItemID]
 			var newLevel *LineOption
 			if staffID != nil {
@@ -343,7 +349,7 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 			oldLevel, oldChosen := l.systemDelta(sysLevel), l.systemDelta(sysChosen)
 			base := unit - oldLevel - oldChosen
 			switch {
-			case m.Reprice:
+			case asks:
 				// the guest asked for this person: their price, and the fee for asking
 				if newLevel != nil {
 					keep = append(keep, *newLevel)
@@ -392,7 +398,7 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 		if _, err := tx.Exec(ctx, `UPDATE order_items SET staff_id=$2, staff_chosen=$3, resource_id=$4, starts_at=$5, wait_from=$6,
 			wait_to=$7, ends_at=$8, tidy_to=$9, options=$10, unit_price=$11, line_total=$11::bigint * qty, level_id=$12,
 			booked_unit = CASE WHEN booked_unit IS NULL THEN NULL WHEN $13 THEN $11 ELSE LEAST(booked_unit, $11) END
-			WHERE id=$1`, l.ID, staffID, chosen, resID, p.start, waitFrom, waitTo, p.end, p.tidy, raw, unit, levelID, m.Reprice); err != nil {
+			WHERE id=$1`, l.ID, staffID, chosen, resID, p.start, waitFrom, waitTo, p.end, p.tidy, raw, unit, levelID, asks); err != nil {
 			return err
 		}
 		if err := insertBusy(ctx, tx, b.ID, l.ID, p.busy, bk.force); err != nil {
@@ -464,9 +470,13 @@ func (a *App) followRoomFees(ctx context.Context, tx pgx.Tx, b *Branch, orderID 
 			}
 		}
 	}
-	repriced := false
-	for _, m := range moves {
-		repriced = repriced || (m.Reprice && m.ResourceID != 0)
+	// asked: the guests who asked for the room they now have; only their fee is
+	// today's, everyone else's costs no more than it did (review 5b80f72 B13-4)
+	asked := map[int]bool{}
+	for _, l := range lines {
+		if m, ok := moves[l.ID]; ok && m.Reprice && m.ResourceID != 0 {
+			asked[l.Guest] = true
+		}
 	}
 	for _, l := range lines {
 		if l.Kind != ItemFee || l.TimedID != nil {
@@ -481,7 +491,7 @@ func (a *App) followRoomFees(ctx context.Context, tx pgx.Tx, b *Branch, orderID 
 		}
 		now := fees[*h.ResID]
 		unit := l.Unit
-		if repriced {
+		if asked[l.Guest] {
 			unit = now
 		} else if now < unit {
 			unit = now
@@ -502,15 +512,16 @@ func (a *App) followRoomFees(ctx context.Context, tx pgx.Tx, b *Branch, orderID 
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE order_items SET resource_id=$2, resource_kind_id=$3, unit_price=$4, line_total=$4::bigint * qty,
-			booked_unit = CASE WHEN booked_unit IS NULL THEN NULL ELSE $4 END WHERE id=$1`, l.ID, h.ResID, kindID, unit); err != nil {
+			booked_unit = CASE WHEN booked_unit IS NULL THEN NULL WHEN $5 THEN $4 ELSE LEAST(booked_unit, $4) END WHERE id=$1`,
+			l.ID, h.ResID, kindID, unit, asked[l.Guest]); err != nil {
 			return err
 		}
 	}
 	// a guest who asked for a room that costs, and has none on the bill yet
-	if repriced {
+	if len(asked) > 0 {
 		for g, h := range holds {
 			has := slices.ContainsFunc(lines, func(l *liveLine) bool { return l.Kind == ItemFee && l.TimedID == nil && l.Guest == g })
-			if has || fees[*h.ResID] == 0 {
+			if !asked[g] || has || fees[*h.ResID] == 0 {
 				continue
 			}
 			for _, k := range kinds {
@@ -1021,7 +1032,11 @@ func (a *App) checkIn(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServic
 				continue // not sold as booked any more: the quote stands
 			}
 			q := ql[0]
-			if l.Chosen && l.StaffID != nil {
+			// the level and the fee for asking the line carries, whether the
+			// person was asked for or the store put them there keeping the
+			// lower level (BK2): the estimate and the bill are the same
+			// (review 5b80f72 B13-5)
+			if l.StaffID != nil {
 				var lvl, ch *LineOption
 				if l.systemDelta(sysLevel) != 0 {
 					lvl = levelOption(it, byStaff[*l.StaffID], lv)

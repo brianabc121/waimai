@@ -448,7 +448,17 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 	}))
 	auth.POST(b+"/shipments/:id/hand-over", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
 		var in app.HandOverInput
-		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok && bind(c, &in) {
+		if !bind(c, &in) {
+			return
+		}
+		// a discount, a round-off or a set amount on what is paid at the counter
+		// needs what it needs at any checkout: the permission, or a manager's
+		// approval code. Handing over alone let a pickup point's account set a
+		// collect shipment to any amount, 0 too (review 5b80f72 B31-1).
+		if in.Adjust != nil && (in.Adjust.PercentBP != 0 || in.Adjust.Mode != "") && !s.discountOK(c, bid) {
+			return
+		}
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok {
 			out, err := s.App.HandOver(c, bid, id, in, staffActor(c))
 			replyShipment(c, bid, out, err)
 		}

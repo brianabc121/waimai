@@ -886,6 +886,22 @@ func TestPricingCheckSamplesTimed(t *testing.T) {
 	check("extra block at peak", at(3, 17, 30, 0), at(3, 17, 50, 0), big, 20,
 		[]blk{{17, 30, false, 70000}, {18, 30, true, 90000}},
 		[]BlockGroup{{Peak: false, Price: 70000, Count: 1}, {Peak: true, Price: 90000, Count: 1}})
+	// The grace is given once a visit, on its first stretch: a stretch that goes on after a pause
+	// or on the table moved to is cut with no grace (review 5b80f72 B14-9). 34 minutes, a pause and
+	// 34 more: 14:00–14:34 is one block (4 ≤ 5 of grace), 15:00–15:34 goes on with no grace: 15:00
+	// and 15:30 (4 > 0) → two; three blocks, the same as 68 minutes at a stretch (14:00–15:08: 14:00,
+	// 14:30, 15:00 with 8 > 5).
+	on := BlockPlan{BlockMin: 30, Price: 9000, PeakPrice: 12000, GraceMin: 0, MinBlocks: 1, Peak: peak}
+	check("first stretch 34 minutes", at(3, 14, 0, 0), at(3, 14, 34, 0), table, 34,
+		[]blk{{14, 0, false, 9000}}, []BlockGroup{{Peak: false, Price: 9000, Count: 1}})
+	check("going on 34 minutes", at(3, 15, 0, 0), at(3, 15, 34, 0), on, 34,
+		[]blk{{15, 0, false, 9000}, {15, 30, false, 9000}}, []BlockGroup{{Peak: false, Price: 9000, Count: 2}})
+	check("68 minutes at a stretch", at(3, 14, 0, 0), at(3, 15, 8, 0), table, 68,
+		[]blk{{14, 0, false, 9000}, {14, 30, false, 9000}, {15, 0, false, 9000}}, []BlockGroup{{Peak: false, Price: 9000, Count: 3}})
+	// Going on for 5 minutes is a block (pausing every 5 minutes is not free); for no time, nothing.
+	check("going on 5 minutes", at(3, 15, 0, 0), at(3, 15, 5, 0), on, 5,
+		[]blk{{15, 0, false, 9000}}, []BlockGroup{{Peak: false, Price: 9000, Count: 1}})
+	check("going on, no time", at(3, 15, 0, 0), at(3, 15, 0, 30), on, 0, nil, []BlockGroup{})
 }
 
 // LS-S1 (docs/PRICING_CHECK.md §4, rule LS1): a head office good at ₱380.00;

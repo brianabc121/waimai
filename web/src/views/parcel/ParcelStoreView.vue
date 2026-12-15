@@ -303,7 +303,7 @@ const insurePct = (bp: number) => `${bp / 100}%`
             <input v-model.number="pk.line_id" type="radio" :value="l.id" :disabled="!est(l.id)?.takes || !!est(l.id)?.problem" />
             <span class="grow"><b>{{ lineName(l) }}</b><span class="small muted"> · {{ days(l) }} · {{ departText(l.depart_days) }}</span>
               <span v-if="!est(l.id)?.takes" class="small red"><br />{{ t('jy.c.p.not_take') }}</span>
-              <span v-else-if="est(l.id)?.problem" class="small red"><br />{{ est(l.id)?.problem }}</span></span>
+              <span v-else-if="est(l.id)?.problem" class="small red"><br />{{ t('jy.c.p.problem.' + est(l.id)?.problem) }}</span></span>
             <b v-if="est(l.id)?.takes && !est(l.id)?.problem" class="est">{{ t('jy.c.p.est', { amount: m(est(l.id)!.total) }) }}</b>
           </label>
           <b class="sec">{{ t('jy.c.p.how') }}</b>

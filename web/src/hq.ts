@@ -249,6 +249,7 @@ extend({
   'ls.e.HQ_AREA_GROUPS': ['区域经理至少要管一个门店组', 'An area manager needs at least one store group'],
   'ls.e.BOSS_ONLY': ['只有老板能做这件事', 'Only the boss can do this'],
   'ls.e.GROUP_IN_USE': ['有区域经理只管这一个组，先给这位区域经理换个组', 'An area manager runs only this group: give them another one first'],
+  'ls.e.GROUP_HAS_RULES': ['这个门店组还有价格方案、只给它的商品、活动或券在用，删掉会改变这些门店的价格和优惠。先把它们改到别的范围再删', 'A price plan, goods, promotions or coupons are still set for this group, and deleting it would change those stores’ prices and offers. Move them elsewhere first'],
   'ls.e.GROUP_NAME_TAKEN': ['已经有同名的门店组', 'A group of that name exists already'],
   'ls.e.HQ_ROLE': ['这个人的角色是总部给的，要在总部改', 'This person’s role comes from HQ: change it there'],
   'ls.e.USERNAME_TAKEN': ['这个登录名已经有人用了', 'That sign-in name is taken'],

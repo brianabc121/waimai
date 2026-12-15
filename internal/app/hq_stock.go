@@ -294,7 +294,7 @@ func (a *App) HQTemplateStock(ctx context.Context, s *HQScope, id int64) ([]Temp
 	}
 	n := 0
 	err = rowsEach(ctx, a.DB, `SELECT x.id, x.name, x.stock FROM hq_option_template_items x JOIN hq_option_templates t ON t.id = x.template_id
-		WHERE t.id=$1 AND t.merchant_id=$2 AND NOT t.archived ORDER BY x.sort, x.id`, []any{id, s.MerchantID}, func(r pgx.Rows) error {
+		WHERE t.id=$1 AND t.merchant_id=$2 AND NOT t.archived AND NOT x.removed ORDER BY x.sort, x.id`, []any{id, s.MerchantID}, func(r pgx.Rows) error {
 		c := TemplateStockChoice{}
 		var raw []byte
 		if err := r.Scan(&c.ID, &c.Name, &raw); err != nil {
@@ -376,7 +376,7 @@ func (a *App) HQSaveTemplateStock(ctx context.Context, s *HQScope, by *User, id 
 			return err
 		}
 		for _, c := range in {
-			tag, err := tx.Exec(ctx, `UPDATE hq_option_template_items SET stock=$3 WHERE id=$1 AND template_id=$2`, c.ID, id, jsonOf(c.Lines))
+			tag, err := tx.Exec(ctx, `UPDATE hq_option_template_items SET stock=$3 WHERE id=$1 AND template_id=$2 AND NOT removed`, c.ID, id, jsonOf(c.Lines))
 			if err != nil {
 				return err
 			}
@@ -398,7 +398,7 @@ func (a *App) HQSaveTemplateStock(ctx context.Context, s *HQScope, by *User, id 
 func loadHQChoiceStock(ctx context.Context, q Querier, merchantID int64) (map[int64][]OptionStockRow, error) {
 	out := map[int64][]OptionStockRow{}
 	err := rowsEach(ctx, q, `SELECT x.id, x.stock FROM hq_option_template_items x JOIN hq_option_templates t ON t.id = x.template_id
-		WHERE t.merchant_id=$1 AND NOT t.archived AND x.stock <> '[]'`, []any{merchantID}, func(r pgx.Rows) error {
+		WHERE t.merchant_id=$1 AND NOT t.archived AND NOT x.removed AND x.stock <> '[]'`, []any{merchantID}, func(r pgx.Rows) error {
 		var id int64
 		var raw []byte
 		if err := r.Scan(&id, &raw); err != nil {

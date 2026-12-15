@@ -65,7 +65,8 @@ func TestChainBrandMenu(t *testing.T) {
 	oMk, err := a.OpenChainOutlet(ctx, boss, hcd, app.OutletInput{BranchID: mk, How: "new", Name: "好吃党（马卡蒂）", Delivery: true})
 	noErr(t, err)
 
-	// Makati wrote the outlet's menu itself first: 小炒黄牛肉 at 330.00 and its own 卤蛋, in 本店
+	// Makati wrote the outlet's menu itself first: 小炒黄牛肉 at 345.00 (its 380.00 ±10% is
+	// 342.00–418.00, LS13) and its own 卤蛋, in 本店
 	ownCat, err := a.SaveCategory(ctx, mk, 0, app.CategoryInput{Name: "本店"})
 	noErr(t, err)
 	egg, err := a.SaveItem(ctx, mk, 0, app.ItemInput{CategoryID: ownCat, Name: "卤蛋", Price: 1500, Published: true,
@@ -73,14 +74,14 @@ func TestChainBrandMenu(t *testing.T) {
 	noErr(t, err)
 	var mkMenu app.BrandMenuInput
 	noErr(t, jsonInto(`{"own_menu": true, "categories": [{"key": "a", "name": "本店"}],
-		"items": [{"item_id": `+itoa(hqCopy(t, mk, beef).ID)+`, "category_key": "a", "price": 33000, "published": true},
+		"items": [{"item_id": `+itoa(hqCopy(t, mk, beef).ID)+`, "category_key": "a", "price": 34500, "published": true},
 			{"item_id": `+itoa(egg)+`, "category_key": "a", "price": 1200, "published": true}]}`, &mkMenu))
 	_, err = a.SaveBrandMenu(ctx, mk, oMk, c.staff, mkMenu)
 	noErr(t, err)
 	// the head office starts from it: the head office good at its price, the store's own left out
 	from, err := a.HQBrandMenuFromOutlet(ctx, boss, hcd, oMk)
 	noErr(t, err)
-	if len(from.Items) != 1 || from.Items[0].HQItemID != beef || *from.Items[0].Price != 33000 || from.Skipped != 1 || len(from.Categories) != 1 {
+	if len(from.Items) != 1 || from.Items[0].HQItemID != beef || *from.Items[0].Price != 34500 || from.Skipped != 1 || len(from.Categories) != 1 {
 		t.Fatalf("Makati's menu as a draft: %+v", from)
 	}
 

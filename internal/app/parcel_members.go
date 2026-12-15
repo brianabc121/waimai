@@ -824,13 +824,19 @@ func (a *App) claimPhoto(ctx context.Context, branchID, parcelID int64, up Uploa
 // weights at the warehouse (§4.6): the boxes are not packed yet, so the
 // sizes are not known.
 type ParcelEstimate struct {
-	LineID  int64  `json:"line_id"`
-	ChargeG int64  `json:"charge_g"`
-	Freight int64  `json:"freight"`
-	Fixed   int64  `json:"fixed"`
-	Storage int64  `json:"storage"`
-	Total   int64  `json:"total"`
-	Takes   bool   `json:"takes"` // the line takes every kind of goods chosen
+	LineID  int64 `json:"line_id"`
+	ChargeG int64 `json:"charge_g"`
+	Freight int64 `json:"freight"`
+	// Surcharge is the line's fee for a box over its weight (JY6), the
+	// parcels estimated as one box, as the comparison of stores counts it.
+	Surcharge int64 `json:"surcharge"`
+	Fixed     int64 `json:"fixed"`
+	Storage   int64 `json:"storage"`
+	Total     int64 `json:"total"`
+	Takes     bool  `json:"takes"` // the line takes every kind of goods chosen
+	// Problem says why the line cannot be chosen: other_warehouse, too_large
+	// (cannot be priced), too_big (a parcel alone is over what the line takes
+	// in one box).
 	Problem string `json:"problem,omitempty"`
 }
 
@@ -866,10 +872,11 @@ func (a *App) EstimateParcels(ctx context.Context, slug, try, phone string, parc
 	out := []ParcelEstimate{}
 	for _, l := range lines {
 		e := ParcelEstimate{LineID: l.ID, Takes: true}
-		var weight int64
+		var weight, heaviest int64
 		var days []int
 		for _, p := range ps {
 			weight += *p.WeightG
+			heaviest = max(heaviest, *p.WeightG)
 			if !slices.Contains(l.Goods, p.GoodsType) {
 				e.Takes = false
 			}
@@ -884,7 +891,9 @@ func (a *App) EstimateParcels(ctx context.Context, slug, try, phone string, parc
 		if err != nil {
 			e.Problem = "too_large"
 		} else {
-			e.ChargeG, e.Freight = r.ChargeG, r.Freight
+			// the surcharge counts too, as the comparison and the reference prices
+			// count it for the same weight (review 5b80f72 B15b-14)
+			e.ChargeG, e.Freight, e.Surcharge = r.ChargeG, r.Freight, r.Surcharge
 			if lv != nil {
 				// the member's level's price (JY13)
 				if e.Freight, err = pricing.LevelFreight(r.Freight, lv.RateBP); err != nil {
@@ -892,9 +901,14 @@ func (a *App) EstimateParcels(ctx context.Context, slug, try, phone string, parc
 				}
 			}
 		}
+		// a parcel heavier alone than the line takes in a box cannot go on it
+		// however it is packed (the weights together may yet go in several boxes)
+		if e.Problem == "" && l.Plan.MaxG > 0 && heaviest > l.Plan.MaxG {
+			e.Problem = "too_big"
+		}
 		e.Fixed = l.FixedFee
 		e.Storage = int64(pricing.StorageDays(days, set.FreeDays)) * set.PerDay
-		e.Total = e.Freight + e.Fixed + e.Storage
+		e.Total = e.Freight + e.Surcharge + e.Fixed + e.Storage
 		out = append(out, e)
 	}
 	return out, nil

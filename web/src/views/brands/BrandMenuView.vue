@@ -8,7 +8,7 @@
 // them when the head office lets it.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { get, put } from '../../api'
+import { ApiError, get, put } from '../../api'
 import { money, t, toMajor, toMinor, whenText } from '../../i18n'
 import { currentRole, session } from '../../session'
 import { brandById, brandsHere } from '../../brands'
@@ -104,7 +104,16 @@ async function save() {
         price: r.price === '' ? null : toMinor(r.price), published: r.published }
     }) }
   try { fill(await put<Menu>(`${base}/brands/${id}/menu`, body)); notice.value = t('saved') }
-  catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+  catch (e) { error.value = priceErr(e) } finally { busy.value = false }
+}
+// a head office good's brand price keeps to what the head office lets the store charge (LS13)
+function priceErr(e: unknown): string {
+  if (e instanceof ApiError && e.details?.item != null) {
+    const name = String(e.details.item)
+    if (e.code === 'HQ_PRICE_RANGE') return t('ls.bm.price_over', { name, low: money(Number(e.details.low), cur.value), high: money(Number(e.details.high), cur.value) })
+    if (e.code === 'HQ_PRICE_LOCKED') return t('ls.bm.price_locked', { name })
+  }
+  return (e as Error).message
 }
 </script>
 

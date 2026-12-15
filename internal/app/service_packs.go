@@ -242,6 +242,7 @@ func (a *App) SavePackPlan(ctx context.Context, branchID, id int64, in PackPlanI
 	case in.Status != "on" && in.Status != "off":
 		return 0, ErrValidation("status is on or off")
 	}
+	first := in.ItemIDs[0] // the one the store picked first, before they are put in order (review 5b80f72 B13-12)
 	slices.Sort(in.ItemIDs)
 	in.ItemIDs = slices.Compact(in.ItemIDs)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
@@ -251,7 +252,7 @@ func (a *App) SavePackPlan(ctx context.Context, branchID, id int64, in PackPlanI
 		var base int64
 		if err := tx.QueryRow(ctx, `SELECT count(*)::int, COALESCE(min(price) FILTER (WHERE id = $3), 0)
 			FROM menu_items WHERE branch_id=$1 AND id = ANY($2) AND kind = 'service'`,
-			branchID, in.ItemIDs, in.ItemIDs[0]).Scan(&n, &base); err != nil {
+			branchID, in.ItemIDs, first).Scan(&n, &base); err != nil {
 			return err
 		}
 		if n != len(in.ItemIDs) {

@@ -999,8 +999,9 @@ func (a *App) DeskStart(ctx context.Context, branchID int64, in DeskStartInput, 
 		}
 		var staff, res *int64
 		var status *string
-		if err := tx.QueryRow(ctx, `SELECT staff_id, resource_id, svc_status FROM order_items WHERE id=$1 AND order_id=$2
-			AND line_kind='service' AND prep_status <> 'cancelled'`, in.LineID, s.ID).Scan(&staff, &res, &status); isNoRows(err) {
+		var chosen bool
+		if err := tx.QueryRow(ctx, `SELECT staff_id, resource_id, svc_status, staff_chosen FROM order_items WHERE id=$1 AND order_id=$2
+			AND line_kind='service' AND prep_status <> 'cancelled'`, in.LineID, s.ID).Scan(&staff, &res, &status, &chosen); isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
@@ -1009,7 +1010,9 @@ func (a *App) DeskStart(ctx context.Context, branchID int64, in DeskStartInput, 
 			return errDeskGone
 		}
 		move := LineMove{LineID: in.LineID, Reprice: in.Reprice}
-		if in.StaffID != 0 && (staff == nil || *staff != in.StaffID) {
+		// the guest asking now for the person the booking already gave them is
+		// asking too: the line is priced for it (review 5b80f72 B13-7)
+		if in.StaffID != 0 && (staff == nil || *staff != in.StaffID || in.Reprice && !chosen) {
 			move.StaffID = in.StaffID
 		}
 		if in.ResourceID != 0 && (res == nil || *res != in.ResourceID) {

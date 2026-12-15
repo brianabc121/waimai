@@ -422,10 +422,36 @@ func startTimed(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, actor 
 		by = &actor.ID
 	}
 	started := 0
+	// the order's tables being timed: a second stretch planned on one of them
+	// (two guests at one table) is not opened beside it (B14-1)
+	open := map[int64]bool{}
+	for _, s := range segs {
+		if s.State == TimedRunning {
+			open[s.ResID] = true
+		}
+	}
 	for _, s := range segs {
 		if s.State != TimedPlanned {
 			continue
 		}
+		if open[s.ResID] {
+			if _, err := tx.Exec(ctx, `DELETE FROM order_items WHERE timed_id=$1`, s.ID); err != nil {
+				return err
+			}
+			// taken away, not kept as cancelled: the order's last stretch says whether
+			// its table is paused (held)
+			if _, err := tx.Exec(ctx, `DELETE FROM timed_sessions WHERE id=$1`, s.ID); err != nil {
+				return err
+			}
+			if s.LineID != nil {
+				if _, err := tx.Exec(ctx, `UPDATE order_items SET svc_status='in_service', started_at=$2 WHERE id=$1 AND svc_status='waiting'`,
+					*s.LineID, now); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		open[s.ResID] = true
 		started++
 		k, r := timedTable(kinds, s.ResID)
 		if k == nil || k.Timed == nil || !r.Active {
@@ -457,6 +483,15 @@ func startTimed(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, actor 
 				return err
 			}
 		}
+		// the guests sharing the table are at it too
+		with, err := sharerLines(ctx, tx, orderID, r.ID, segs)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE order_items SET svc_status='in_service', started_at=$2 WHERE id = ANY($1) AND svc_status='waiting'`,
+			with, start); err != nil {
+			return err
+		}
 	}
 	if started == 0 {
 		return nil
@@ -485,11 +520,32 @@ func retableTimed(ctx context.Context, tx pgx.Tx, b *Branch, orderID, resID int6
 		if s.State != TimedPlanned {
 			continue
 		}
+		// only a table of a kind the booked service is for: the booked plan is that
+		// kind's, and K5's "the lower of the two" compares it with today's of the
+		// same kind, not with another kind's (review 5b80f72 B14-10). Once open, the
+		// guest can move to any table at its own price (switch).
+		if s.LineID != nil {
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM order_items oi JOIN menu_item_resource_kinds x ON x.item_id = oi.item_id
+				WHERE oi.id=$1 AND x.kind_id=$2)`, *s.LineID, k.ID).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return Err(http.StatusConflict, "TABLE_KIND", "this booking is for another kind of table")
+			}
+		}
+		with, err := sharerLines(ctx, tx, orderID, s.ResID, segs)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE timed_sessions SET resource_id=$2, resource_name=$3 WHERE id=$1`, s.ID, r.ID, r.Name); err != nil {
 			return err
 		}
 		if s.LineID != nil {
-			if err := moveLineTable(ctx, tx, *s.LineID, r.ID, k.ID); err != nil {
+			with = append(with, *s.LineID)
+		}
+		for _, id := range with {
+			if err := moveLineTable(ctx, tx, id, r.ID, k.ID); err != nil {
 				return err
 			}
 		}
@@ -537,9 +593,16 @@ func endSeg(ctx context.Context, tx pgx.Tx, b *Branch, s *timedSeg, at time.Time
 
 // goingOn is the plan of a stretch that goes on from another of the same
 // visit (resumed after a pause, or on the table moved to): the visit's
-// least number of blocks was charged on its first stretch, so not again.
+// least number of blocks was charged on its first stretch, so not again;
+// and the grace is the visit's, given once, on its first stretch, so not
+// again either. A stretch that goes on is charged from its first minute and
+// its last block whole however short: pausing and going on every few
+// minutes is charged, and 34 minutes, a pause and 34 more come to the three
+// blocks 68 minutes come to (G6; review 5b80f72 B14-9, brian: 宽限时间整场
+// 只算一次).
 func goingOn(p TimedPlan) TimedPlan {
 	p.MinBlocks = 1
+	p.GraceMin = 0
 	return p
 }
 
@@ -680,8 +743,15 @@ func (a *App) TimedAction(ctx context.Context, orderID int64, in TimedInput, act
 			if err := newSeg(ctx, tx, b, s.ID, from.LineID, r, goingOn(*k.Timed), now, actor); err != nil {
 				return err
 			}
+			with, err := sharerLines(ctx, tx, s.ID, from.ResID, segs)
+			if err != nil {
+				return err
+			}
 			if from.LineID != nil {
-				if err := moveLineTable(ctx, tx, *from.LineID, r.ID, k.ID); err != nil {
+				with = append(with, *from.LineID)
+			}
+			for _, id := range with {
+				if err := moveLineTable(ctx, tx, id, r.ID, k.ID); err != nil {
 					return err
 				}
 			}
@@ -709,10 +779,16 @@ func (a *App) TimedAction(ctx context.Context, orderID int64, in TimedInput, act
 				return errServiceState("the table is not being timed")
 			}
 			minutes, blocks, _ := timedQuote(run.Plan, run.Start, now, b.location())
+			mine := segLines(segs)
+			with, err := sharerLines(ctx, tx, s.ID, 0, segs)
+			if err != nil {
+				return err
+			}
+			mine = append(mine, with...)
 			var others bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM order_items WHERE order_id=$1 AND prep_status <> 'cancelled'
 				AND (line_kind='goods' OR timed_id IS NOT NULL OR (line_kind='service' AND NOT id = ANY($2))))`,
-				s.ID, segLines(segs)).Scan(&others); err != nil {
+				s.ID, mine).Scan(&others); err != nil {
 				return err
 			}
 			if len(blocks) > 0 || others || len(segs) > 1 {
@@ -762,10 +838,35 @@ func segLines(segs []*timedSeg) []int64 {
 	return ids
 }
 
+// sharerLines are the lines of the guests who share an order's booked table
+// with the guest whose line has its stretch: lines of a table service with
+// no stretch of their own (one table is timed once, B14-1). resID 0: at any
+// of the order's tables.
+func sharerLines(ctx context.Context, q Querier, orderID, resID int64, segs []*timedSeg) ([]int64, error) {
+	out := []int64{}
+	err := rowsEach(ctx, q, `SELECT oi.id FROM order_items oi JOIN menu_items i ON i.id = oi.item_id
+		WHERE oi.order_id=$1 AND oi.line_kind='service' AND oi.prep_status <> 'cancelled' AND i.book_shape='timed'
+			AND NOT oi.id = ANY($2) AND ($3 = 0 OR oi.resource_id = $3) ORDER BY oi.id`, []any{orderID, segLines(segs), resID},
+		func(r pgx.Rows) error {
+			var id int64
+			if err := r.Scan(&id); err != nil {
+				return err
+			}
+			out = append(out, id)
+			return nil
+		})
+	return out, err
+}
+
 // finishTimedLines ticks off a stopped order's table lines and lets go what
 // they took after now; the bill is next when nothing else is being done.
 func finishTimedLines(ctx context.Context, tx pgx.Tx, orderID int64, segs []*timedSeg) error {
 	ids := segLines(segs)
+	with, err := sharerLines(ctx, tx, orderID, 0, segs)
+	if err != nil {
+		return err
+	}
+	ids = append(ids, with...)
 	if _, err := tx.Exec(ctx, `UPDATE order_items SET svc_status='done', started_at=COALESCE(started_at, LEAST(starts_at, now())),
 		finished_at=now() WHERE id = ANY($1) AND svc_status <> 'done'`, ids); err != nil {
 		return err
@@ -773,7 +874,7 @@ func finishTimedLines(ctx context.Context, tx pgx.Tx, orderID int64, segs []*tim
 	if err := shrinkBusy(ctx, tx, ids, []string{"do", "stay"}); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE orders SET service_status = CASE WHEN NOT EXISTS (SELECT 1 FROM order_items
+	_, err = tx.Exec(ctx, `UPDATE orders SET service_status = CASE WHEN NOT EXISTS (SELECT 1 FROM order_items
 		WHERE order_id=$1 AND line_kind='service' AND prep_status <> 'cancelled' AND svc_status <> 'done') THEN 'to_pay'
 		ELSE service_status END WHERE id=$1`, orderID)
 	return err
@@ -836,10 +937,14 @@ func tableService(ctx context.Context, q Querier, branchID, kindID int64) (int64
 	return id, err
 }
 
-// noTimerRunning refuses the bill of an order with a table still timed.
+// noTimerRunning refuses the bill of an order with a table still timed, or
+// paused and kept: the table is stopped first, which ticks its lines off
+// and lets the table go (G6; review 5b80f72 B14-17). A stretch ended by a
+// pause keeps that reason until the table is stopped or the guest moves.
 func noTimerRunning(ctx context.Context, q Querier, orderID int64) error {
 	var on bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM timed_sessions WHERE order_id=$1 AND state='running')`, orderID).
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM timed_sessions WHERE order_id=$1
+		AND (state='running' OR state='ended' AND end_reason='pause'))`, orderID).
 		Scan(&on); err != nil {
 		return err
 	}

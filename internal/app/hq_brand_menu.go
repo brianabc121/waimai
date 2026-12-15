@@ -990,6 +990,26 @@ func (a *App) checkBrandMenus(ctx context.Context) ([]string, error) {
 		}
 		return nil
 	})
+	if err != nil {
+		return bad, err
+	}
+	// the rows the stores wrote themselves: a head office good's brand price is
+	// one the head office lets the store charge (brandPriceOK)
+	err = rowsEach(ctx, a.DB, `SELECT bi.brand_id, bi.item_id, i.name, bi.price, i.plan_price, i.price_rule, i.range_bp::bigint
+		FROM brand_items bi JOIN menu_items i ON i.id = bi.item_id
+		WHERE NOT bi.hq AND bi.price IS NOT NULL AND i.hq_item_id IS NOT NULL AND NOT i.archived
+		ORDER BY bi.brand_id, bi.item_id`, nil, func(r pgx.Rows) error {
+		var brandID, itemID, price, plan, rangeBP int64
+		var name, rule string
+		if err := r.Scan(&brandID, &itemID, &name, &price, &plan, &rule, &rangeBP); err != nil {
+			return err
+		}
+		if !brandPriceOK(rule, plan, rangeBP, price) {
+			bad = append(bad, fmt.Sprintf("LS13 brand %d item %d (%s): the store's brand price %d is not allowed (%s, plan %d, range %d bp)",
+				brandID, itemID, name, price, rule, plan, rangeBP))
+		}
+		return nil
+	})
 	return bad, err
 }
 

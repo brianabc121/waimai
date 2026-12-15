@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -180,6 +181,14 @@ func (a *App) PayParcel(ctx context.Context, token, phone string, in ParcelPayIn
 		return nil, wrap("customer", err)
 	}
 	actor := Actor{Type: "customer", ID: customerID}
+	out, err := a.payParcel(ctx, orderID, customerID, in, actor)
+	if errors.Is(err, errParcelPromoGone) {
+		return nil, a.parcelPromoGone(ctx, orderID, actor)
+	}
+	return out, err
+}
+
+func (a *App) payParcel(ctx context.Context, orderID, customerID int64, in ParcelPayInput, actor Actor) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		o, s, err := lockShipment(ctx, tx, orderID)
 		if err != nil {
@@ -300,6 +309,9 @@ func commitParcel(ctx context.Context, tx pgx.Tx, b *Branch, s *shipRow, couponI
 	}
 	if promoID != 0 && discount > 0 {
 		if err := claimPromotionAs(ctx, tx, s.BranchID, promoID, s.OrderID, s.Phone, discount, true); err != nil {
+			if isCode(err, "QUOTE_CHANGED") {
+				return 0, errParcelPromoGone
+			}
 			return 0, err
 		}
 	}
@@ -311,6 +323,54 @@ func commitParcel(ctx context.Context, tx pgx.Tx, b *Branch, s *shipRow, couponI
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// errParcelPromoGone is commitParcel finding the quote's promotion cannot be
+// taken any more: its places are used up, or this customer has had their
+// uses of it (on another quote paid first).
+var errParcelPromoGone = Err(http.StatusConflict, "QUOTE_CHANGED", "the promotion is no longer available, please confirm the new amount")
+
+// parcelPromoGone prices a quote again once its promotion cannot be taken
+// (errParcelPromoGone): the payment was undone whole, and the quote would
+// keep the promotion and be refused the same way every time it is paid
+// (review 5b80f72 B15a-3). The best promotion still open to the customer is
+// chosen, or none (as another line or a new quote chooses, JY10), the new
+// amount is saved, and the answer is QUOTE_CHANGED with it: the customer or
+// the store sees the new amount and pays that.
+func (a *App) parcelPromoGone(ctx context.Context, orderID int64, actor Actor) error {
+	changed := *errParcelPromoGone
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		o, s, err := lockShipment(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
+		changed.Details = map[string]any{"total": o.Total}
+		// paid, cancelled or run out meanwhile: nothing to price again
+		if o.Acceptance != "accepted" || s.Status != "quoted" || s.CommittedAt != nil || s.expired(time.Now()) {
+			return nil
+		}
+		b, err := readBranch(ctx, tx, s.BranchID)
+		if err != nil {
+			return err
+		}
+		if err := moneyEvent(ctx, tx, "parcel_requote", 0, actor); err != nil {
+			return err
+		}
+		had := o.Total
+		t, err := repriceParcel(ctx, tx, b, orderID, quotePolicy(), true)
+		if err != nil {
+			return err
+		}
+		changed.Details = map[string]any{"total": t.Total}
+		if err := audit(ctx, tx, s.BranchID, orderID, actor, "parcel.promotion_gone", map[string]any{"from": had, "total": t.Total}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: s.BranchID, OrderID: orderID})
+	})
+	if err != nil {
+		return err
+	}
+	return &changed
+}
 
 // unpayParcel undoes commitParcel for a quote whose transfer the store did
 // not see (docs/PARCEL_DESIGN.md §21.1): the quote is unpaid again, as it
@@ -454,6 +514,14 @@ func (a *App) RecordParcelPay(ctx context.Context, branchID, orderID int64, in P
 	if len([]rune(in.Note)) > 200 {
 		return nil, ErrValidation("note too long")
 	}
+	out, err := a.recordParcelPay(ctx, branchID, orderID, in, actor)
+	if errors.Is(err, errParcelPromoGone) {
+		return nil, a.parcelPromoGone(ctx, orderID, actor)
+	}
+	return out, err
+}
+
+func (a *App) recordParcelPay(ctx context.Context, branchID, orderID int64, in ParcelStaffPay, actor Actor) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		o, s, err := lockShipment(ctx, tx, orderID)
 		if err != nil {

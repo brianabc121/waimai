@@ -51,7 +51,7 @@ func loadHQTemplates(ctx context.Context, q Querier, merchantID int64) ([]Option
 	}
 	if err := rowsEach(ctx, q, `SELECT x.template_id, x.id, x.code, x.name, x.name_en, x.price, x.active, x.extra_min, x.preset, x.stock
 		FROM hq_option_template_items x JOIN hq_option_templates t ON t.id = x.template_id
-		WHERE t.merchant_id=$1 AND NOT t.archived ORDER BY x.sort, x.id`, []any{merchantID}, func(r pgx.Rows) error {
+		WHERE t.merchant_id=$1 AND NOT t.archived AND NOT x.removed ORDER BY x.sort, x.id`, []any{merchantID}, func(r pgx.Rows) error {
 		var tid int64
 		var x OptionItem
 		var stock []byte
@@ -307,9 +307,12 @@ func (a *App) HQSaveOptionTemplate(ctx context.Context, s *HQScope, by *User, id
 }
 
 // saveHQTemplateItems writes a head office template's choices, keeping the
-// ids of those named (the stores' copies follow them by id).
+// ids of those named (the stores' copies follow them by id). A choice taken
+// out stays, marked removed, while a store's copy still has it: the next
+// hand-down takes it out of the copies, and until then the stores' choice
+// still says which of the head office's it is (LS9; review 5b80f72 B09-2).
 func saveHQTemplateItems(ctx context.Context, tx pgx.Tx, tplID int64, items []OptionItemInput) error {
-	own, err := idSet(ctx, tx, `SELECT id FROM hq_option_template_items WHERE template_id=$1`, tplID)
+	own, err := idSet(ctx, tx, `SELECT id FROM hq_option_template_items WHERE template_id=$1 AND NOT removed`, tplID)
 	if err != nil {
 		return err
 	}
@@ -329,7 +332,21 @@ func saveHQTemplateItems(ctx context.Context, tx pgx.Tx, tplID int64, items []Op
 		}
 		keep = append(keep, xid)
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM hq_option_template_items WHERE template_id=$1 AND NOT id = ANY($2)`, tplID, keep)
+	if _, err := tx.Exec(ctx, `UPDATE hq_option_template_items SET removed=true WHERE template_id=$1 AND NOT id = ANY($2) AND NOT removed`,
+		tplID, keep); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM hq_option_template_items x WHERE x.template_id=$1 AND x.removed
+		AND NOT EXISTS (SELECT 1 FROM option_template_items c WHERE c.hq_item_id = x.id)`, tplID)
+	return err
+}
+
+// dropRemovedChoices forgets the choices the head office took out of its
+// templates that no store's copy has any more.
+func dropRemovedChoices(ctx context.Context, tx pgx.Tx, merchantID int64) error {
+	_, err := tx.Exec(ctx, `DELETE FROM hq_option_template_items x USING hq_option_templates t
+		WHERE t.id = x.template_id AND t.merchant_id=$1 AND x.removed
+			AND NOT EXISTS (SELECT 1 FROM option_template_items c WHERE c.hq_item_id = x.id)`, merchantID)
 	return err
 }
 

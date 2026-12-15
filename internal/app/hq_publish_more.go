@@ -185,28 +185,84 @@ func (b *hqBook) useVersions(vs map[int64]hqVersion) (ids, gone []int64, left []
 			gone = append(gone, id)
 			continue
 		}
-		it := b.item(id)
-		if it == nil {
+		if !b.useVersion(id, v) {
 			left = append(left, HQBackItem{ItemID: id, Name: v.Name, Why: "stopped"})
 			continue
 		}
-		cat := it.CategoryID
-		pp := map[int64]int64{}
-		if v.PlanPrices != nil {
-			pp = *v.PlanPrices
-		}
-		it.HQItemInput = v.HQItemInput
-		if b.category(it.CategoryID) == nil {
-			it.CategoryID = cat // its category of then is gone: the one it has now
-		}
-		if it.Groups == nil {
-			it.Groups = []OptionGroupInput{}
-		}
-		liveOptions(b.tpls, &it.HQItemInput)
-		it.PlanPrices, it.Currency = pp, v.Currency
 		ids = append(ids, id)
 	}
 	return ids, gone, left
+}
+
+// useVersion makes the book's good id what version v says; false when the
+// book has no such good.
+func (b *hqBook) useVersion(id int64, v hqVersion) bool {
+	it := b.item(id)
+	if it == nil {
+		return false
+	}
+	cat := it.CategoryID
+	pp := map[int64]int64{}
+	if v.PlanPrices != nil {
+		pp = *v.PlanPrices
+	}
+	it.HQItemInput = v.HQItemInput
+	if b.category(it.CategoryID) == nil {
+		it.CategoryID = cat // its category of then is gone: the one it has now
+	}
+	if it.Groups == nil {
+		it.Groups = []OptionGroupInput{}
+	}
+	liveOptions(b.tpls, &it.HQItemInput)
+	it.PlanPrices, it.Currency = pp, v.Currency
+	return true
+}
+
+// lastVersions are the versions the last hand-down done gave the stores of
+// each of these goods (of every good of the merchant when ids is nil). A
+// store just opened getting the goods is no such hand-down.
+func lastVersions(ctx context.Context, q Querier, merchantID int64, ids []int64) (map[int64]hqVersion, error) {
+	out := map[int64]hqVersion{}
+	err := rowsEach(ctx, q, `SELECT DISTINCT ON (pi.hq_item_id) pi.hq_item_id, pi.spec
+		FROM hq_publish_items pi JOIN hq_publishes p ON p.id = pi.publish_id
+		WHERE p.merchant_id=$1 AND p.status='done' AND p.for_branch IS NULL AND ($2::bigint[] IS NULL OR pi.hq_item_id = ANY($2))
+		ORDER BY pi.hq_item_id, p.done_at DESC, p.id DESC`, []any{merchantID, ids}, func(r pgx.Rows) error {
+		var id int64
+		var raw []byte
+		if err := r.Scan(&id, &raw); err != nil {
+			return err
+		}
+		var v hqVersion
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		out[id] = v
+		return nil
+	})
+	return out, err
+}
+
+// asHandedDown makes these goods of the book (every good when ids is nil)
+// what the last hand-down gave the stores: what the head office has written
+// since is a draft and stays at the head office. A good never handed down,
+// or stopped by its last hand-down, leaves the book.
+func (b *hqBook) asHandedDown(ctx context.Context, q Querier, ids []int64) error {
+	last, err := lastVersions(ctx, q, b.merchantID, ids)
+	if err != nil {
+		return err
+	}
+	if ids == nil {
+		for i := range b.items {
+			ids = append(ids, b.items[i].ID)
+		}
+	}
+	for _, id := range ids {
+		if v, ok := last[id]; ok && !v.Archived && b.useVersion(id, v) {
+			continue
+		}
+		b.items = slices.DeleteFunc(b.items, func(it HQItem) bool { return it.ID == id })
+	}
+	return nil
 }
 
 // offLines takes the stores' copies of good id off sale.
@@ -224,18 +280,40 @@ func (b *hqBook) offLines(id int64, name string, reach func(int64) bool) []HQPub
 }
 
 // versionsPlan is what handing these versions down to the stores in reach
-// does now.
-func (b *hqBook) versionsPlan(vs map[int64]hqVersion, overrides []HQOverride, reach func(int64) bool) (*HQPublishPlan, []HQBackItem) {
+// does now. Bringing a store's copy of a template in step takes the other
+// goods using it along (widen): those go down as their last hand-down gave
+// them, not as the head office has them now, so nobody's draft reaches a
+// store with a hand-down set for another good (review 5b80f72 B09-1). They
+// keep their versions and their time handed down.
+func (b *hqBook) versionsPlan(ctx context.Context, q Querier, vs map[int64]hqVersion, overrides []HQOverride, reach func(int64) bool) (*HQPublishPlan, []HQBackItem, error) {
 	ids, gone, left := b.useVersions(vs)
 	p := &HQPublishPlan{Lines: []HQPublishLine{}}
 	if len(ids) > 0 { // none would be every good
+		// a good as it was handed down may use other templates than its draft, so
+		// the goods brought along are worked out again until none is new
+		seen := map[int64]bool{}
+		for {
+			var more []int64
+			for _, id := range b.widen(ids, reach) {
+				if !slices.Contains(ids, id) && !seen[id] {
+					seen[id] = true
+					more = append(more, id)
+				}
+			}
+			if len(more) == 0 {
+				break
+			}
+			if err := b.asHandedDown(ctx, q, more); err != nil {
+				return nil, nil, err
+			}
+		}
 		p = b.plan(HQPublishInput{ItemIDs: ids, Overrides: overrides}, reach)
 	}
 	for _, id := range gone {
 		p.Lines = append(p.Lines, b.offLines(id, vs[id].Name, reach)...)
 	}
 	recount(p)
-	return p, left
+	return p, left, nil
 }
 
 // recount counts a plan's goods and stores again and puts its lines in order.
@@ -294,8 +372,16 @@ func applyHQPlan(ctx context.Context, tx pgx.Tx, b *hqBook, p *HQPublishPlan, pu
 	if err := dropUnusedCopies(ctx, tx, stores); err != nil {
 		return err
 	}
+	if err := dropRemovedChoices(ctx, tx, b.merchantID); err != nil {
+		return err
+	}
 	// the brand menus the head office hands down follow the stores' copies (LS13)
 	if err := syncOutletMenus(ctx, tx, stores); err != nil {
+		return err
+	}
+	// and the brand prices the stores wrote themselves stay only where the
+	// head office still allows them
+	if err := dropBrandPrices(ctx, tx, stores); err != nil {
 		return err
 	}
 	// and so do its item promotions (hq_promos.go)
@@ -495,7 +581,10 @@ func (a *App) runHQSchedule(ctx context.Context, id, merchantID int64) error {
 		if err != nil {
 			return err
 		}
-		p, left := b.versionsPlan(vs, overrides, func(int64) bool { return true })
+		p, left, err := b.versionsPlan(ctx, tx, vs, overrides, func(int64) bool { return true })
+		if err != nil {
+			return err
+		}
 		skipped = append(skipped, left...)
 		if err := applyHQPlan(ctx, tx, b, p, id); err != nil {
 			return err
@@ -570,7 +659,10 @@ func scheduledPlan(ctx context.Context, q Querier, merchantID, id int64, reach f
 	if err != nil {
 		return nil, nil, err
 	}
-	p, left := b.versionsPlan(vs, overrides, reach)
+	p, left, err := b.versionsPlan(ctx, q, vs, overrides, reach)
+	if err != nil {
+		return nil, nil, err
+	}
 	return p, append(skipped, left...), nil
 }
 
@@ -1031,13 +1123,22 @@ func (a *App) HQPublishes(ctx context.Context, s *HQScope, id int64) ([]HQPublis
 }
 
 // hqToNewStore hands the head office's goods for a store down to it as soon
-// as it is opened (§6.3): the goods for every store, or for its groups.
+// as it is opened (§6.3): the goods for every store, or for its groups, as
+// the last hand-down gave them to the other stores. What the head office has
+// written since, a good never handed down included, is a draft and waits for
+// the next hand-down like at every other store (review 5b80f72 B09-4).
 func (a *App) hqToNewStore(ctx context.Context, tx pgx.Tx, merchantID, branchID, by int64) (int, error) {
 	b, err := loadHQBook(ctx, tx, merchantID)
 	if err != nil {
 		return 0, err
 	}
 	if len(b.items) == 0 {
+		return 0, nil
+	}
+	if err := b.asHandedDown(ctx, tx, nil); err != nil {
+		return 0, err
+	}
+	if len(b.items) == 0 { // none would be every good
 		return 0, nil
 	}
 	s := &HQScope{MerchantID: merchantID, Branches: []int64{branchID}}

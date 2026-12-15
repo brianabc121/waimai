@@ -559,8 +559,17 @@ func insertSvcLines(ctx context.Context, tx pgx.Tx, b *Branch, orderID, batchID 
 		if err := insertBusy(ctx, tx, b.ID, byPlan[l.plan], l.plan.busy, forced); err != nil {
 			return nil, err
 		}
-		if p := l.plan; p.item.Service.BookShape == ShapeTimed {
-			if err := planSeg(ctx, tx, b, orderID, byPlan[p], batchID, p.kind, p.res, p.start, p.end); err != nil {
+		// a table is timed once, whoever came together: the guest whose line holds
+		// it has the stretch, for as long as the last of them stays; the others'
+		// lines only say they are at it (G6; review 5b80f72 B14-1)
+		if p := l.plan; p.item.Service.BookShape == ShapeTimed && p.sharedWith < 0 {
+			to := p.end
+			for _, o := range lines {
+				if q := o.plan; o.kind == ItemService && q != p && q.sharedWith >= 0 && q.res != nil && p.res != nil && q.res.ID == p.res.ID {
+					to = laterOf(to, q.end)
+				}
+			}
+			if err := planSeg(ctx, tx, b, orderID, byPlan[p], batchID, p.kind, p.res, p.start, to); err != nil {
 				return nil, err
 			}
 		}

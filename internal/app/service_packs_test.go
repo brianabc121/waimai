@@ -539,8 +539,35 @@ func TestPricingSampleS50_Tips(t *testing.T) {
 			wantCode(t, testApp.RefundTip(ctx, s.branchID, o.Tips[0].ID, "顾客要回", s.staff0()), "INVALID_STATE")
 			r, err = testApp.Reconciliation(ctx, s.branchID, nil, day, day)
 			noErr(t, err)
-			if r.Tips.Refunded != 10000 || len(r.Tips.ByStaff) != 0 || (pay == "cash" && (r.Tips.RefundedCash != 10000 || r.Cash.Tips != 0)) {
+			// the people add up to the day's total and to what was given back (review 5b80f72 B13-11)
+			if r.Tips.Refunded != 10000 || len(r.Tips.ByStaff) != 1 || r.Tips.ByStaff[0].Amount != 10000 || r.Tips.ByStaff[0].Refunded != 10000 ||
+				(pay == "cash" && (r.Tips.RefundedCash != 10000 || r.Cash.Tips != 0)) {
 				t.Fatalf("G-S4 tip given back %+v cash %+v", r.Tips, r.Cash)
+			}
+			// the same tip given two days before it went back: the day it was given
+			// shows Lily's 100.00, today shows it given back, by her name too
+			_, err = testApp.DB.Exec(ctx, `UPDATE order_tips SET created_at = created_at - interval '2 days' WHERE id=$1`, o.Tips[0].ID)
+			noErr(t, err)
+			then := time.Now().In(s.loc).AddDate(0, 0, -2).Format("2006-01-02")
+			r, err = testApp.Reconciliation(ctx, s.branchID, nil, then, then)
+			noErr(t, err)
+			if r.Tips.Total != 10000 || r.Tips.Refunded != 0 || len(r.Tips.ByStaff) != 1 || r.Tips.ByStaff[0].Name != "Lily" ||
+				r.Tips.ByStaff[0].Amount != 10000 || r.Tips.ByStaff[0].Refunded != 0 {
+				t.Fatalf("the day it was given: %+v", r.Tips)
+			}
+			r, err = testApp.Reconciliation(ctx, s.branchID, nil, day, day)
+			noErr(t, err)
+			if r.Tips.Total != 0 || r.Tips.Refunded != 10000 || len(r.Tips.ByStaff) != 1 || r.Tips.ByStaff[0].Name != "Lily" ||
+				r.Tips.ByStaff[0].Amount != 0 || r.Tips.ByStaff[0].Count != 0 || r.Tips.ByStaff[0].Refunded != 10000 {
+				t.Fatalf("the day it went back: %+v", r.Tips)
+			}
+			tipsOf := func(d string) int64 {
+				c, err := testApp.Commission(ctx, s.branchID, d, d, s.staff["Lily"])
+				noErr(t, err)
+				return c.Total.Tips
+			}
+			if tipsOf(then) != 10000 || tipsOf(day) != -10000 {
+				t.Fatalf("Lily's tips by day: %d then, %d today", tipsOf(then), tipsOf(day))
 			}
 		})
 	}

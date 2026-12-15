@@ -1214,6 +1214,14 @@ func (a *App) HQSortPlans(ctx context.Context, s *HQScope, by *User, ids []int64
 		if n != len(ids) {
 			return ErrValidation("list every plan once")
 		}
+		// a plan listed twice would leave another where it was (review 5b80f72 B09-13)
+		seen := map[int64]bool{}
+		for _, id := range ids {
+			if seen[id] {
+				return ErrValidation("list every plan once")
+			}
+			seen[id] = true
+		}
 		for i, id := range ids {
 			tag, err := tx.Exec(ctx, `UPDATE price_plans SET sort=$3 WHERE id=$1 AND merchant_id=$2`, id, s.MerchantID, i+1)
 			if err != nil {

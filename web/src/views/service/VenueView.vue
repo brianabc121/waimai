@@ -105,6 +105,8 @@ const blockHint = computed(() => {
   const x = selected.value, k = x && kindOf(x)
   if (!k) return ''
   const v = { plain: m(k.plan.price), peak: m(k.plan.peak_price), grace: k.plan.grace_min }
+  // a stretch that goes on after a pause or a move has no grace: the grace is given once a visit (G6)
+  if ((order.value?.segments.length || 0) > 1) return k.plan.peaks.length ? t('vn.blocks_hint_on', v) : t('vn.blocks_hint_on_flat', v)
   return k.plan.peaks.length ? t('vn.blocks_hint', v) : t('vn.blocks_hint_flat', v)
 })
 const withinGrace = computed(() => {
@@ -196,6 +198,7 @@ function changed() { void load() }
               <option v-for="x in freeTables" :key="x.id" :value="x.id">{{ x.name }}</option></select>
             <button class="btn small primary" :disabled="!switchTo || busy" data-testid="venue-switch-go" @click="doSwitch">{{ t('bk.ok') }}</button>
           </div>
+          <p v-if="switching" class="muted small">{{ t('vn.switch_hint') }}</p>
         </div>
         <!-- the order on the table: drinks, the bill -->
         <ServiceOrderPanel v-if="panelId" ref="panel" :id="panelId" :key="panelId" :desk="desk" :tz="tz"

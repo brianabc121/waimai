@@ -391,9 +391,14 @@ func (a *App) Commission(ctx context.Context, branchID int64, from, to string, s
 	}); err != nil {
 		return nil, err
 	}
-	// tips (G8) are shown, never counted in the commission
-	if err := rowsEach(ctx, a.DB, `SELECT t.staff_id, sum(t.amount) FROM order_tips t JOIN branches b ON b.id = t.branch_id
-		WHERE t.branch_id = $1 AND t.staff_id IS NOT NULL AND t.refunded_at IS NULL AND `+w.in("t.created_at")+`
+	// tips (G8) are shown, never counted in the commission: those given in the
+	// period less those given back in it, as the reconciliation counts them
+	// (review 5b80f72 B13-11)
+	if err := rowsEach(ctx, a.DB, `SELECT t.staff_id, COALESCE(sum(t.amount) FILTER (WHERE `+w.in("t.created_at")+`), 0)
+			- COALESCE(sum(t.amount) FILTER (WHERE t.refunded_at IS NOT NULL AND `+w.in("t.refunded_at")+`), 0)
+		FROM order_tips t JOIN branches b ON b.id = t.branch_id
+		WHERE t.branch_id = $1 AND t.staff_id IS NOT NULL
+			AND (`+w.in("t.created_at")+` OR t.refunded_at IS NOT NULL AND `+w.in("t.refunded_at")+`)
 		GROUP BY t.staff_id`, []any{branchID, from, to}, func(rw pgx.Rows) error {
 		var id, amt int64
 		if err := rw.Scan(&id, &amt); err != nil {

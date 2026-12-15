@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -372,6 +373,25 @@ func (a *App) DeleteStoreGroup(ctx context.Context, s *HQScope, id int64) error 
 		}
 		if len(who) > 0 {
 			return Err(http.StatusConflict, "GROUP_IN_USE", "an area manager runs only this group: "+strings.Join(who, ", "))
+		}
+		// what is written for the group goes with it (the price plan, the goods and
+		// promotions only its stores get) and would change those stores' prices and
+		// offers at once or at the next hand-down: not without the head office
+		// moving them first (review 5b80f72 B10-2)
+		var plan bool
+		var goods, promos, coupons int
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM price_plans WHERE group_id=$2),
+				(SELECT count(*) FROM hq_item_scopes x JOIN hq_items h ON h.id = x.hq_item_id WHERE x.group_id=$2 AND NOT h.archived),
+				(SELECT count(*) FROM hq_promotion_scopes x JOIN hq_promotions p ON p.id = x.hq_promotion_id
+					WHERE x.group_id=$2 AND p.status <> 'ended'),
+				(SELECT count(*) FROM coupon_batches b WHERE b.merchant_id=$1 AND b.issuer='hq' AND $2 = ANY(b.hq_group_ids)
+					AND b.status <> 'ended')`, s.MerchantID, id).Scan(&plan, &goods, &promos, &coupons); err != nil {
+			return err
+		}
+		if plan || goods+promos+coupons > 0 {
+			return Err(http.StatusConflict, "GROUP_HAS_RULES", fmt.Sprintf(
+				"the group still has a price plan (%t), %d goods, %d promotions and %d coupons set for it: move them first",
+				plan, goods, promos, coupons))
 		}
 		if _, err := tx.Exec(ctx, `UPDATE merchant_roles SET group_ids = array_remove(group_ids, $2), updated_at=now()
 			WHERE merchant_id=$1 AND $2 = ANY(group_ids)`, s.MerchantID, id); err != nil {

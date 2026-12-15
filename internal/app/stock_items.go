@@ -927,7 +927,7 @@ func (a *App) ArchiveStockItem(ctx context.Context, branchID, id int64) error {
 			OR EXISTS (SELECT 1 FROM hq_items h WHERE h.merchant_id=$2 AND NOT h.archived
 				AND jsonb_path_exists(h.stock, '$.** ? (@.stock_item_id == $id)', jsonb_build_object('id', $1::bigint)))
 			OR EXISTS (SELECT 1 FROM hq_option_template_items x JOIN hq_option_templates t ON t.id = x.template_id
-				WHERE t.merchant_id=$2 AND NOT t.archived
+				WHERE t.merchant_id=$2 AND NOT t.archived AND NOT x.removed
 				AND jsonb_path_exists(x.stock, '$[*] ? (@.stock_item_id == $id)', jsonb_build_object('id', $1::bigint)))`,
 			id, mid).Scan(&used); err != nil {
 			return err
