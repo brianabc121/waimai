@@ -3,7 +3,9 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -288,5 +290,186 @@ func TestOpenMoneyWrites(t *testing.T) {
 	if paths["/orders/{order}/refunds"].(map[string]any)["post"].(map[string]any)["x-hippo-money"] != true ||
 		paths["/orders/{order}/accept"].(map[string]any)["post"].(map[string]any)["x-hippo-money"] != nil {
 		t.Fatalf("x-hippo-money: %v", paths["/orders/{order}/refunds"])
+	}
+}
+
+// The stable API's stored value (batch 4 下, KF-B1): a top-up started by
+// phone, confirmed with the code the customer reads out, a payback, an
+// undone top-up at the back office; the cap counts what was taken in and
+// what went back out; wallet.changed carries no phone.
+func TestOpenStoredWrites(t *testing.T) {
+	ctx := context.Background()
+	f, other := newFixture(t), newFixture(t)
+	b := fmt.Sprint(f.branchID)
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code='PH', currency='PHP' WHERE id=$1`, f.branchID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveStoredCountry(ctx, app.AdminActor{ID: 1}, app.StoredCountry{CountryCode: "PH", Enabled: true, Cap: 5000000}); err != nil {
+		t.Fatal(err)
+	}
+	var ownerID int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, f.owner).Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+	ownerActor := app.Actor{Type: "staff", ID: ownerID}
+	if err := a.AcceptStoredTerms(ctx, f.branchID, ownerActor); err != nil {
+		t.Fatal(err)
+	}
+	over := int64(200000)
+	if _, err := a.SaveStoredCampaign(ctx, f.branchID, 0, app.StoredCampaignInput{Name: "充 1000 送 100", CustomOK: true, CustomMin: 10000,
+		ApproveOver: &over, Tiers: []app.StoredTierInput{{Pay: 100000, Bonus: 10000}}}, ownerActor); err != nil {
+		t.Fatal(err)
+	}
+	ov, err := a.StoredOverview(ctx, f.branchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tier := fmt.Sprint(ov.Campaigns[0].Tiers[0].ID)
+	owner := twoStepOwner(t, f)
+	perms := []string{app.PermStoredTopup, app.PermStoredCashout, app.PermWalletView}
+	moneyID, moneyKey := newOpenKey(t, owner, f.branchID, map[string]any{"perms": perms, "money": true,
+		"money_caps": map[string]any{"PHP": 500000}})
+	_, plainKey := newOpenKey(t, owner, f.branchID, map[string]any{"perms": perms})
+	m, p := newOpenCall(t, moneyKey), newOpenCall(t, plainKey)
+	w := func(oc *openCall, status int, code, method, path string, body any, idem string) map[string]any {
+		t.Helper()
+		_, out, _ := oc.write(status, code, method, path, body, "Idempotency-Key", idem)
+		if d, ok := out["data"].(map[string]any); ok {
+			return d
+		}
+		return out
+	}
+	moved := func() int64 {
+		t.Helper()
+		var v int64
+		if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0) FROM api_money_moves WHERE key_id=$1`, moneyID).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	phone := fmt.Sprintf("+63917%07d", time.Now().UnixNano()%1e7)
+	start := map[string]any{"phone": phone, "tier_id": tier}
+
+	// without 动钱 nothing starts
+	out := w(p, 403, "KEY_NOT_ALLOWED", "POST", "/stores/"+b+"/topups", start, uniq("t"))
+	if out["error"].(map[string]any)["details"].(map[string]any)["why"] != "money_off" {
+		t.Fatalf("plain key: %v", out)
+	}
+	k1 := uniq("t")
+	st := w(m, 201, "", "POST", "/stores/"+b+"/topups", start, k1)
+	if st["status"] != "pending" || st["pay"] != float64(100000) || st["bonus"] != float64(10000) || st["verify_id"] == nil ||
+		st["dev_code"] == "" || st["phone"] == phone {
+		t.Fatalf("started: %v", st)
+	}
+	// the same key with another sum is another request
+	w(m, 409, "IDEMPOTENCY_CONFLICT", "POST", "/stores/"+b+"/topups", map[string]any{"phone": phone, "amount": 200000}, k1)
+	_, l := m.want(200, "", "GET", "/stores/"+b+"/topups?status=pending")
+	if ts := l["data"].([]any); len(ts) != 1 || ts[0].(map[string]any)["id"] != st["id"] {
+		t.Fatalf("pending: %v", l)
+	}
+	tid := st["id"].(string)
+	confirm := map[string]any{"pay_type": "cash", "verify": map[string]any{"id": st["verify_id"], "code": st["dev_code"]}}
+	w(m, 404, "NOT_FOUND", "POST", fmt.Sprintf("/stores/%d/topups/%s/confirm", other.branchID, tid), confirm, uniq("c"))
+	ck := uniq("c")
+	_, _, raw1 := m.write(200, "", "POST", "/stores/"+b+"/topups/"+tid+"/confirm", confirm, "Idempotency-Key", ck)
+	_, _, raw2 := m.write(200, "", "POST", "/stores/"+b+"/topups/"+tid+"/confirm", confirm, "Idempotency-Key", ck)
+	if string(raw1) != string(raw2) || !strings.Contains(string(raw1), `"status":"paid"`) {
+		t.Fatalf("confirmed %s, again %s", raw1, raw2)
+	}
+	if moved() != 100000 {
+		t.Fatalf("moved %d, hand-worked 100000", moved())
+	}
+	_, bal := m.want(200, "", "GET", "/stores/"+b+"/balances")
+	cust := ""
+	for _, r := range bal["data"].(map[string]any)["customers"].([]any) {
+		r := r.(map[string]any)
+		if r["stored_principal"] == float64(100000) && r["stored_bonus"] == float64(10000) {
+			cust = r["customer_id"].(string)
+		}
+	}
+	if cust == "" {
+		t.Fatalf("balances: %v", bal)
+	}
+
+	// wallet.changed: the balance and stored value, never the phone
+	if _, err := a.DB.Exec(ctx, `UPDATE open_events SET created_at = created_at - interval '5 seconds' WHERE branch_id=$1`, f.branchID); err != nil {
+		t.Fatal(err)
+	}
+	_, ev := m.want(200, "", "GET", "/events?types=wallet.changed")
+	if es := ev["data"].([]any); len(es) != 1 {
+		t.Fatalf("wallet events: %v", ev)
+	} else if d := es[0].(map[string]any)["data"].(map[string]any); d["object_id"] != cust ||
+		d["object"].(map[string]any)["stored_principal"] != float64(100000) || d["object"].(map[string]any)["phone"] != nil ||
+		d["previous"].(map[string]any)["kind"] != "topup" {
+		t.Fatalf("wallet.changed: %v", d)
+	}
+
+	// paying it back: what the customer sees, then the money
+	path := "/stores/" + b + "/customers/" + cust + "/stored-cashout"
+	_, qt := m.want(200, "", "GET", path+"?reason=customer")
+	if q := qt["data"].(map[string]any); q["paid_out"] != float64(100000) || q["bonus"] != float64(10000) || q["phone"] != nil {
+		t.Fatalf("payback quote: %v", qt)
+	}
+	pay := map[string]any{"reason": "customer", "pay_type": "cash", "consent": "in_person", "expect": 99999}
+	w(m, 409, "STORED_CHANGED", "POST", path, pay, uniq("p"))
+	pay["expect"] = 100000
+	if d := w(m, 201, "", "POST", path, pay, uniq("p")); d["id"] == nil || d["paid_out"] != float64(100000) {
+		t.Fatalf("paid back: %v", d)
+	}
+	m.want(409, "STORED_NONE", "GET", path+"?reason=customer")
+	if moved() != 200000 {
+		t.Fatalf("moved %d, hand-worked 1,000.00 in + 1,000.00 out = 200000", moved())
+	}
+
+	// 3,500.00 more: 2,000.00 + 3,500.00 > 5,000.00
+	st2 := w(m, 201, "", "POST", "/stores/"+b+"/topups", map[string]any{"phone": phone, "amount": 350000}, uniq("t"))
+	confirm2 := map[string]any{"pay_type": "cash", "verify": map[string]any{"id": st2["verify_id"], "code": st2["dev_code"]}}
+	out = w(m, 403, "API_MONEY_CAP", "POST", "/stores/"+b+"/topups/"+st2["id"].(string)+"/confirm", confirm2, uniq("c"))
+	if d := out["error"].(map[string]any)["details"].(map[string]any); d["used"] != float64(200000) || d["amount"] != float64(350000) {
+		t.Fatalf("over the cap: %v", out)
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE api_keys SET money_caps='{"PHP": 2000000}' WHERE id=$1`, moneyID); err != nil {
+		t.Fatal(err)
+	}
+	w(m, 200, "", "POST", "/stores/"+b+"/topups/"+st2["id"].(string)+"/confirm", confirm2, uniq("c"))
+
+	// a top-up of 1,000.00 more, undone the same day on the stable API
+	st3 := w(m, 201, "", "POST", "/stores/"+b+"/topups", map[string]any{"phone": phone, "amount": 100000}, uniq("t"))
+	w(m, 200, "", "POST", "/stores/"+b+"/topups/"+st3["id"].(string)+"/confirm",
+		map[string]any{"pay_type": "cash", "verify": map[string]any{"id": st3["verify_id"], "code": st3["dev_code"]}}, uniq("c"))
+	if d := w(m, 200, "", "POST", "/stores/"+b+"/topups/"+st3["id"].(string)+"/revoke", map[string]any{"note": "输错了"}, uniq("r")); d["status"] != "revoked" {
+		t.Fatalf("undone: %v", d)
+	}
+	if moved() != 750000 {
+		t.Fatalf("moved %d, hand-worked 2,000.00 + 3,500.00 + 1,000.00 in + 1,000.00 out = 750000", moved())
+	}
+
+	// the 3,500.00 undone at the back office with another key (the back
+	// office's answers show customers: 顾客联系方式 on); the plain key may not
+	time.Sleep(2 * time.Second)
+	boID, boKey := newOpenKey(t, owner, f.branchID, map[string]any{"perms": perms, "money": true,
+		"money_caps": map[string]any{"PHP": 2000000}, "pii": true})
+	_, plainBO := newOpenKey(t, owner, f.branchID, map[string]any{"perms": perms, "pii": true})
+	rv := fmt.Sprintf("/merchant/branches/%s/topups/%s/revoke", b, st2["id"])
+	out = keyed(t, plainBO).want(403, "KEY_NOT_ALLOWED", "POST", rv, map[string]any{"note": "x"},
+		"Authorization", "Bearer "+plainBO, "X-Requested-With", "", "Idempotency-Key", uniq("r"))
+	if out["error"].(map[string]any)["details"].(map[string]any)["why"] != "money_off" {
+		t.Fatalf("plain key at the back office: %v", out)
+	}
+	keyed(t, boKey).want(200, "", "POST", rv, map[string]any{"note": "输错了"},
+		"Authorization", "Bearer "+boKey, "X-Requested-With", "", "Idempotency-Key", uniq("r"))
+	var boMoved int64
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0) FROM api_money_moves WHERE key_id=$1`, boID).Scan(&boMoved); err != nil || boMoved != 350000 {
+		t.Fatalf("the back office key moved %d (%v), hand-worked 350000", boMoved, err)
+	}
+	if bad, err := a.CheckWallet(ctx); err != nil || len(bad) > 0 {
+		t.Fatalf("wallet check: %v %v", bad, err)
+	}
+
+	// the description marks what moves money
+	_, doc := m.want(200, "", "GET", "/openapi.json")
+	paths := doc["paths"].(map[string]any)
+	if paths["/stores/{store}/topups/{topup}/confirm"].(map[string]any)["post"].(map[string]any)["x-hippo-money"] != true {
+		t.Fatalf("x-hippo-money: %v", paths["/stores/{store}/topups/{topup}/confirm"])
 	}
 }

@@ -39,6 +39,7 @@ func (s *Server) openRoutes(r *gin.Engine) {
 	s.openWriteRoutes3(g)
 	s.openStockRoutes(g)
 	s.openMoneyRoutes(g)
+	s.openStoredRoutes(g)
 	s.openWebhookRoutes(g)
 }
 

@@ -16508,5 +16508,7 @@
  "oa.w.t.stock.low": "在庫が下限を下回った",
  "oa.w.t.review.created": "新しいレビュー",
  "oa.money_used": "本日の使用額 {used}",
- "oa.w.t.order.refunded": "注文の返金（支払い方法へ、残高へ、またはプラットフォームの差し引き）"
+ "oa.w.t.order.refunded": "注文の返金（支払い方法へ、残高へ、またはプラットフォームの差し引き）",
+ "oa.w.g.wallet": "残高とチャージ残高",
+ "oa.w.t.wallet.changed": "店舗での顧客の残高またはチャージ残高が変わった（電話番号なし）"
 }

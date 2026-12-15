@@ -25,9 +25,9 @@ import (
 // reads the same events back for 30 days.
 
 // WebhookTypes are the events (§6.8): money given back on an order
-// (order.refunded) came with batch 4 上, a customer's balance changing
-// (wallet.changed) comes with batch 4 下, a platform order's sum not
-// matching (order.amount_mismatch) with batch 5.
+// (order.refunded) came with batch 4 上, a customer's balance or stored
+// value changing (wallet.changed) with batch 4 下, a platform order's sum
+// not matching (order.amount_mismatch) comes with batch 5.
 var WebhookTypes = []string{
 	"order.created", "order.status_changed", "order.items_changed", "order.cancelled", "order.refunded",
 	"item.updated", "item.sold_out", "item.back_in_stock",
@@ -36,6 +36,7 @@ var WebhookTypes = []string{
 	"table.opened", "table.closed",
 	"stock.doc_posted", "stock.low",
 	"review.created",
+	"wallet.changed",
 }
 
 const (
