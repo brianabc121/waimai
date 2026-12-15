@@ -159,9 +159,16 @@ async function runBatch(confirm = false) {
   }
 }
 function poll() { clearTimeout(timer); if (busy.value) timer = setTimeout(() => void refreshBatch(), 2000) }
+// what comes back for a run no longer shown (a new one started meanwhile)
+// is dropped (review 5b80f72 F07a-7)
 async function refreshBatch() {
   if (!batch.value) return
-  try { batch.value = await debugRun(batch.value.id, filter.value, page.value); poll() } catch (e) { fail(e) }
+  const id = batch.value.id
+  try {
+    const r = await debugRun(id, filter.value, page.value)
+    if (batch.value?.id !== id) return
+    batch.value = r; poll()
+  } catch (e) { if (batch.value?.id === id) fail(e) }
 }
 watch([filter, page], () => void refreshBatch())
 onBeforeUnmount(() => clearTimeout(timer))

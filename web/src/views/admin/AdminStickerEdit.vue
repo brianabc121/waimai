@@ -56,7 +56,8 @@ async function askAI() {
   asking.value = true; error.value = ''; asked.value = ''
   try {
     const x = await post<StickerSuggestion>(`/admin/stickers/${s.value.id}/suggest`)
-    f.name = x.name
+    // no name suggested: the one written stays (review 5b80f72 F07a-13)
+    if (x.name) f.name = x.name
     if (x.meaning) f.meaning = x.meaning
     f.tags = [...new Set([...words(f.tags), ...x.tags])].slice(0, 20).join('，')
     if (s.value.kind === 'gif') f.cats = [...new Set([...f.cats, ...x.cats])]

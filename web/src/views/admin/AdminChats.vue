@@ -7,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { extend, money, t } from '../../i18n'
 import { day } from '../../chat'
+import { latest } from '../../retry'
 import './cardAdmin'
 import Pager from './Pager.vue'
 import ChatKinds from './ChatKinds.vue'
@@ -70,13 +71,19 @@ let typing = 0
 watch(() => ask.q, () => { clearTimeout(typing); typing = window.setTimeout(() => { ask.page = 1; void load() }, 300) })
 watch(() => [ask.today, ask.reported, ask.branch_id], () => { ask.page = 1; void load() })
 
+// another conversation clicked since: what comes back for this one is
+// dropped, so the panel and what its buttons act on is the one picked
+// (review 5b80f72 F07a-5)
+const opening = latest()
 async function open(id: number) {
+  const mine = opening.next()
   detail.value = null
   if (!id) return
   try {
     const d = await get<Detail>(`/admin/chats/${id}`)
+    if (!mine()) return
     detail.value = d; more.value = d.messages.length < d.count
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message; return }
   void toMsg()
 }
 watch(selectedId, id => void open(id), { immediate: true })

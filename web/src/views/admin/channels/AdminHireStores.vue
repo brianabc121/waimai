@@ -3,7 +3,7 @@
 // posted jobs, how many are open, how often they were reported; stopping a
 // store's hiring takes its jobs down for 7 or 30 days or for good, while its
 // ordering goes on. The store gets a platform message saying why.
-import { onMounted, reactive, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { countryName } from '../../../coupons'
 import { hireError } from '../../../hiring'
@@ -13,13 +13,22 @@ import { RULES } from '../community/community'
 import { fmtDate } from '../util'
 import { hireStores, resumeHiring, stopHiring, type HireStore } from './channels'
 import AdminHirePersons from './AdminHirePersons.vue'
+import { latest } from '../../../retry'
 
 const q = ref(''), filter = ref('all'), list = ref<HireStore[]>([]), error = ref(''), busy = ref(false), loaded = ref(false)
 let typing = 0
+// the last search asked for is the one shown: an answer to an earlier one
+// that comes later is dropped (review 5b80f72 F07b-11)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
-  try { list.value = (await hireStores(q.value.trim(), filter.value)).stores } catch (e) { error.value = hireError(e) } finally { loaded.value = true }
+  try {
+    const r = (await hireStores(q.value.trim(), filter.value)).stores
+    if (mine()) list.value = r
+  } catch (e) { if (mine()) error.value = hireError(e) } finally { if (mine()) loaded.value = true }
 }
+onUnmounted(() => clearTimeout(typing))
 onMounted(() => { void loadHireTree().catch(() => {}); void load() })
 watch(filter, load)
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })

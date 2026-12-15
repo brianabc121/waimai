@@ -116,19 +116,15 @@ func numbersIn(text string) []string {
 		}
 		tok := string(r[i:j])
 		i = j
-		// A last group of one or two digits after a separator is a decimal part.
+		// A last group of one or two digits after a separator is a decimal
+		// part; every other separator, a dot as much as a comma, is between
+		// thousands: "1.200" is 1200 and "1.200,50" is 1200.5 (review 5b80f72
+		// B11-11)
+		whole, dec := tok, ""
 		if k := strings.LastIndexAny(tok, ",."); k >= 0 && len(tok)-k-1 <= 2 {
-			dec := strings.TrimRight(tok[k+1:], "0")
-			tok = tok[:k]
-			if dec != "" {
-				tok += "." + dec
-			}
+			whole, dec = tok[:k], strings.TrimRight(tok[k+1:], "0")
 		}
-		whole, dec, _ := strings.Cut(tok, ".")
-		if strings.Count(tok, ".") > 1 { // 1.200.000
-			whole, dec = strings.ReplaceAll(tok, ".", ""), ""
-		}
-		whole = strings.TrimLeft(strings.ReplaceAll(whole, ",", ""), "0")
+		whole = strings.TrimLeft(strings.NewReplacer(",", "", ".", "").Replace(whole), "0")
 		if whole == "" {
 			whole = "0"
 		}

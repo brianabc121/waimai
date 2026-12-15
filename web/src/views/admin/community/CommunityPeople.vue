@@ -2,12 +2,13 @@
 // "用户处罚" (docs/FEED_PLAZA_DESIGN.md §11.4, mockup 10): find a customer
 // who writes in the community, see what they wrote and what was decided,
 // mute them, lift it, or take down everything of the last days at once.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { fmtDate, fmtDateTime } from '../util'
 import { cleanup, marketOff, marketOn, MUTE_DAYS, mute, people, person, RULES, unmute, type CommunityPerson, type PeopleRow } from './community'
+import { latest } from '../../../retry'
 
 const route = useRoute(), router = useRouter()
 const q = ref(''), filter = ref('all')
@@ -16,17 +17,30 @@ const id = computed(() => Number(route.query.id) || 0)
 const cur = ref<CommunityPerson | null>(null)
 
 let typing = 0
+// the last search asked for is the one shown (review 5b80f72 F07b-11)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
-  try { list.value = (await people(q.value.trim(), filter.value)).people } catch (e) { error.value = communityError(e) }
+  try {
+    const r = (await people(q.value.trim(), filter.value)).people
+    if (mine()) list.value = r
+  } catch (e) { if (mine()) error.value = communityError(e) }
 }
+onUnmounted(() => clearTimeout(typing))
 onMounted(load)
 watch(filter, load)
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })
+// another person opened meanwhile: what comes back for this one is dropped,
+// so the panel is the person the buttons act on (review 5b80f72 F07b-5)
 async function read() {
+  const at = id.value
   cur.value = null
-  if (!id.value) return
-  try { cur.value = await person(id.value) } catch (e) { error.value = communityError(e) }
+  if (!at) return
+  try {
+    const p = await person(at)
+    if (id.value === at) cur.value = p
+  } catch (e) { if (id.value === at) error.value = communityError(e) }
 }
 watch(id, read, { immediate: true })
 const open = (r: PeopleRow) => router.replace({ query: { id: String(r.customer_id) } })
@@ -34,6 +48,8 @@ const open = (r: PeopleRow) => router.replace({ query: { id: String(r.customer_i
 const m = reactive({ days: 7, rule: 0, note: '' })
 const c = reactive({ days: 7, rule: 0, note: '' })
 const mk = reactive({ days: 7, rule: 0, note: '' })
+// another person: the notes and rules written for the one before go (review 5b80f72 F07b-13)
+watch(id, () => { for (const x of [m, c, mk]) Object.assign(x, { days: 7, rule: 0, note: '' }) })
 const doMarketOff = () => run(async () => { await marketOff(id.value, mk.days, mk.rule, mk.note.trim()) })
 const doMarketOn = () => { if (confirm(t('cy.market_on_confirm'))) void run(async () => { await marketOn(id.value) }) }
 async function run(f: () => Promise<string | void>) {

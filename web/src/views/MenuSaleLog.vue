@@ -8,6 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { get, post } from '../api'
 import { t, whenText } from '../i18n'
 import { hqErr } from '../hqMenu'
+import { latest as newest } from '../retry'
 import { BULK_MAX, bulkResultText, bulkWhyText, type BulkAction, type BulkResult } from '../menuPage'
 
 const props = defineProps<{ base: string }>()
@@ -28,12 +29,22 @@ const log = ref<Log | null>(null)
 const error = ref('')
 const busy = ref(false)
 
+// only the answer to the last ask is shown (a slower search before a
+// filter does not come back over it), and a load that works clears the
+// red line of one that failed (review 5b80f72 F04-3)
+const turn = newest()
 async function load() {
+  const mine = turn.next()
   const p = new URLSearchParams({ page: String(page.value) })
   if (q.value.trim()) p.set('q', q.value.trim())
   if (change.value) p.set('change', change.value)
   if (latest.value) p.set('latest', '1')
-  try { log.value = await get<Log>(`${props.base}/items/sale-log?${p}`) } catch (e) { error.value = hqErr(e) }
+  try {
+    const got = await get<Log>(`${props.base}/items/sale-log?${p}`)
+    if (!mine()) return
+    log.value = got
+    error.value = ''
+  } catch (e) { if (mine()) error.value = hqErr(e) }
 }
 onMounted(load)
 let timer = 0

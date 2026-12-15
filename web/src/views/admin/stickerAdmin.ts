@@ -2,6 +2,7 @@
 import { ApiError } from '../../api'
 import { has, isZh, t } from '../../i18n'
 import './stickerAdminStrings'
+import { storeDay } from '../../storeDay'
 
 export interface AdminSticker {
   id: number; kind: 'static' | 'gif'; name: string; meaning: string; status: string; state: string; builtin?: boolean
@@ -42,7 +43,9 @@ export function size(n: number): string {
   if (n >= 1024) return Math.round(n / 1024) + ' KB'
   return n + ' B'
 }
-// the date of an <input type="date">, and back
-export const dateIn = (s: string | null) => s ? s.slice(0, 10) : ''
+// the date of an <input type="date">, and back: both on this computer's
+// clock, so a day saved reads back as that day east of UTC too (review
+// 5b80f72 F07b-3)
+export const dateIn = (s: string | null) => s ? storeDay(s) : ''
 export const dateOut = (s: string) => s ? new Date(s + 'T00:00:00').toISOString() : null
 export const words = (s: string) => s.split(/[,，、\n]/).map(x => x.trim()).filter(Boolean)

@@ -4,19 +4,28 @@
 // reported or blocked, their warning signs; stopping a person's hiring takes
 // their jobs down for 7 or 30 days or for good, while their ordering and
 // applying go on. They get a message saying why.
-import { onMounted, reactive, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { countryName } from '../../../coupons'
 import { hirePersons, personHireError, resumePersonHiring, stopPersonHiring, type HirePerson } from '../../../personHire'
 import { RULES } from '../community/community'
 import { fmtDate } from '../util'
+import { latest } from '../../../retry'
 
 const q = ref(''), filter = ref('all'), list = ref<HirePerson[]>([]), error = ref(''), busy = ref(false), loaded = ref(false)
 let typing = 0
+// the last search asked for is the one shown: an answer to an earlier one
+// that comes later is dropped (review 5b80f72 F07b-11)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
-  try { list.value = (await hirePersons(q.value.trim(), filter.value)).persons } catch (e) { error.value = personHireError(e) } finally { loaded.value = true }
+  try {
+    const r = (await hirePersons(q.value.trim(), filter.value)).persons
+    if (mine()) list.value = r
+  } catch (e) { if (mine()) error.value = personHireError(e) } finally { if (mine()) loaded.value = true }
 }
+onUnmounted(() => clearTimeout(typing))
 onMounted(load)
 watch(filter, load)
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })

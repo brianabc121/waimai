@@ -373,7 +373,7 @@ export function tIn(l: Locale, key: string, vars: Record<string, string | number
   const e = dict[key]
   void fixVer.value
   let s = fixes[l]?.[key] ?? (l === 'zh' ? e?.[0] : l === 'en' ? e?.[1] : texts[l]?.[key] ?? e?.[1]) ?? key
-  if (s.includes(', plural,')) s = plural(s, vars)
+  if (s.includes(', plural,')) s = plural(s, vars, l)
   if (pseudo.value) s = pseudoText(s)
   for (const k in vars) s = s.split(`{${k}}`).join(String(vars[k]))
   return s
@@ -415,13 +415,15 @@ export function pseudoText(s: string): string {
 const pz = (s: string) => pseudo.value ? pseudoText(s) : s
 
 // plural picks the form for a count: "{n, plural, one {# заказ} few {# заказа} other {# заказов}}".
-function plural(s: string, vars: Record<string, string | number>): string {
+// the plural forms of the language the text is in, not the page's (review
+// 5b80f72 F04-11)
+function plural(s: string, vars: Record<string, string | number>, l: Locale): string {
   return s.replace(/\{(\w+), plural,((?:\s*[=\w]+\s*\{[^{}]*\})+)\s*\}/g, (_, name: string, body: string) => {
     const n = Number(vars[name] ?? 0)
     const forms: Record<string, string> = {}
     for (const m of body.matchAll(/([=\w]+)\s*\{([^{}]*)\}/g)) forms[m[1]] = m[2]
     let cat = 'other'
-    try { cat = new Intl.PluralRules(langInfo(shown.value).tag).select(n) } catch { /* old browser */ }
+    try { cat = new Intl.PluralRules(langInfo(l).tag).select(n) } catch { /* old browser */ }
     return (forms['=' + n] ?? forms[cat] ?? forms.other ?? '').split('#').join(String(n))
   })
 }

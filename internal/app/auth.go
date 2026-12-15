@@ -710,6 +710,7 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 		return "", err
 	}
 	code := fmt.Sprintf("%06d", n.Int64())
+	var sent int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		// Serialise requests per address and per phone so the limits cannot be
 		// raced: many numbers asked for at once from one address would
@@ -749,9 +750,8 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 			WHERE phone=$1 AND purpose=$2 AND consumed_at IS NULL`, phone, purpose); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO phone_verifications (phone, code_hash, expires_at, ip, purpose) VALUES ($1,$2,$3,$4,$5)`,
-			phone, a.otpHash(phone, code), time.Now().Add(otpTTL), ip, purpose)
-		return err
+		return tx.QueryRow(ctx, `INSERT INTO phone_verifications (phone, code_hash, expires_at, ip, purpose) VALUES ($1,$2,$3,$4,$5)
+			RETURNING id`, phone, a.otpHash(phone, code), time.Now().Add(otpTTL), ip, purpose).Scan(&sent)
 	})
 	if err != nil {
 		return "", err
@@ -767,6 +767,11 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 	}
 	if err := a.smsSender().Send(ctx, phone, msg); err != nil {
 		log.Printf("verification code: send: %v", err)
+		// a code that never went out is not counted: no minute to wait,
+		// not one of the day's ten (review 5b80f72 B12a-12)
+		if _, derr := a.DB.Exec(ctx, `DELETE FROM phone_verifications WHERE id=$1`, sent); derr != nil {
+			log.Printf("verification code: forget the unsent: %v", derr)
+		}
 		return "", Err(http.StatusBadGateway, "SMS_FAILED", "the code could not be sent")
 	}
 	if a.OTPDevEcho {

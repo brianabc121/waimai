@@ -83,6 +83,10 @@ export function setScaleBaud(v: number) { try { localStorage.setItem(BAUD_KEY, S
 export class Scale {
   private port: SerialPortLike | null = null
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+  // set by disconnect: the loop takes no new reader and closes the port itself
+  // once its reader is let go (review 5b80f72 F04-6)
+  private stopping = false
+  private loop: Promise<void> | null = null
   private onReading: (r: ScaleReading) => void
   private onWeight: (g: number) => void
   private onGone: () => void
@@ -90,42 +94,50 @@ export class Scale {
     this.onReading = onReading; this.onWeight = onWeight; this.onGone = onGone
   }
 
-  get connected() { return !!this.port }
+  get connected() { return !!this.port && !this.stopping }
 
   async connect(baud = scaleBaud()) {
     const serial = (navigator as unknown as { serial: SerialLike }).serial
     const port = await serial.requestPort()
     await port.open({ baudRate: baud })
     this.port = port
-    void this.read()
+    this.stopping = false
+    this.loop = this.read()
   }
 
   private async read() {
     const split = lineSplitter(), weigh = steadyWeights(), text = new TextDecoder()
     try {
-      while (this.port?.readable) {
-        this.reader = this.port.readable.getReader()
-        for (;;) {
-          const { value, done } = await this.reader.read()
-          if (done) break
-          for (const line of split(text.decode(value, { stream: true }))) {
-            const r = parseScale(line)
-            if (!r) continue
-            this.onReading(r)
-            const g = weigh(r)
-            if (g != null) this.onWeight(g)
+      while (!this.stopping && this.port?.readable) {
+        const reader = this.port.readable.getReader()
+        this.reader = reader
+        try {
+          for (;;) {
+            const { value, done } = await reader.read()
+            if (done || this.stopping) break
+            for (const line of split(text.decode(value, { stream: true }))) {
+              const r = parseScale(line)
+              if (!r) continue
+              this.onReading(r)
+              const g = weigh(r)
+              if (g != null) this.onWeight(g)
+            }
           }
-        }
-        this.reader.releaseLock()
+        } finally { reader.releaseLock() }
       }
     } catch { /* unplugged */ }
+    const port = this.port
     this.port = null; this.reader = null
+    // disconnected: the port is closed only now its reader is let go, so
+    // the same port can be connected again
+    if (this.stopping) { try { await port?.close() } catch { /* already gone */ } }
     this.onGone()
   }
 
   async disconnect() {
+    if (!this.port) return
+    this.stopping = true
     try { await this.reader?.cancel() } catch { /* already gone */ }
-    try { await this.port?.close() } catch { /* already gone */ }
-    this.port = null
+    await this.loop
   }
 }

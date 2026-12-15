@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -579,10 +580,16 @@ type NewStoreList struct {
 	Today OpeningCounts `json:"today"`
 }
 
+// nsStoreOrder picks the store a new merchant's row shows: one that asked
+// to open and waits for the platform first, else the first store. A
+// second store opened from the head office asks too, and its row must show
+// it with the approve button (review 5b80f72 B12b-4).
+const nsStoreOrder = `ORDER BY (b.open_requested_at IS NOT NULL AND b.opened_at IS NULL) DESC, b.id`
+
 // newStoreListSQL selects the merchants that signed up themselves, with
-// their first store; newStoreShow narrows them to one tab.
+// the store nsStoreOrder picks; newStoreShow narrows them to one tab.
 const newStoreListSQL = `FROM merchants m
-	JOIN LATERAL (SELECT * FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL ORDER BY b.id LIMIT 1) b ON true
+	JOIN LATERAL (SELECT * FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL ` + nsStoreOrder + ` LIMIT 1) b ON true
 	WHERE m.source = 'self' AND m.deleted_at IS NULL
 		AND ($1 = '' OR m.name ILIKE $1 OR m.contact_phone ILIKE $1 OR b.name ILIKE $1 OR b.slug ILIKE $1)`
 
@@ -739,7 +746,7 @@ type NewStoreGood struct {
 func (a *App) AdminNewStore(ctx context.Context, merchantID int64) (*NewStoreDetail, error) {
 	var branchID int64
 	err := a.DB.QueryRow(ctx, `SELECT b.id FROM branches b JOIN merchants m ON m.id = b.merchant_id
-		WHERE m.id=$1 AND b.deleted_at IS NULL ORDER BY b.id LIMIT 1`, merchantID).Scan(&branchID)
+		WHERE m.id=$1 AND b.deleted_at IS NULL `+nsStoreOrder+` LIMIT 1`, merchantID).Scan(&branchID)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -838,6 +845,18 @@ func (a *App) ApproveOpen(ctx context.Context, actor AdminActor, merchantID int6
 		name string
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// a merchant stopped or archived since it asked is not opened: as
+		// the owner's own 开始营业 refuses it (review 5b80f72 B12b-3)
+		var stopped bool
+		if err := tx.QueryRow(ctx, `SELECT status = 'suspended' OR archived_at IS NOT NULL OR deleted_at IS NOT NULL
+			FROM merchants WHERE id=$1 FOR UPDATE`, merchantID).Scan(&stopped); isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if stopped {
+			return Err(http.StatusConflict, "MERCHANT_SUSPENDED", "the store is suspended or archived and cannot open")
+		}
 		rows, err := tx.Query(ctx, `SELECT id, name FROM branches WHERE merchant_id=$1 AND opened_at IS NULL
 			AND open_requested_at IS NOT NULL AND deleted_at IS NULL ORDER BY id FOR UPDATE`, merchantID)
 		if err != nil {
@@ -1059,6 +1078,10 @@ func (a *App) SweepNewStores(ctx context.Context) (int, error) {
 		WHERE m.source = 'self' AND m.deleted_at IS NULL AND m.status = 'active' AND m.archived_at IS NULL
 			AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NOT NULL)
 			AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.merchant_id = m.id)
+			-- one that asked to open waits for the platform, not for itself
+			-- (review 5b80f72 B12b-9)
+			AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL
+				AND b.open_requested_at IS NOT NULL)
 			AND CASE WHEN EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND 'hire' = ANY (b.service_modes))
 				THEN coalesce(m.restored_at, m.created_at) < now() - make_interval(days => $2)
 					AND NOT EXISTS (SELECT 1 FROM hire_posts p JOIN branches b ON b.id = p.branch_id
@@ -1075,15 +1098,21 @@ func (a *App) SweepNewStores(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	archived := 0
+	var failed []error
 	for _, id := range ids {
+		// counted once its archive is saved; one that fails is told and the
+		// others go on, or the first one holds back the rest for good
+		// (review 5b80f72 B12b-21)
+		done := false
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			done = false
 			tag, err := tx.Exec(ctx, `UPDATE merchants SET status='suspended', suspend_reason=$2, suspended_at=now(), archived_at=now(),
 				updated_at=now() WHERE id=$1 AND status='active' AND archived_at IS NULL
 				AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.merchant_id = $1)`, id, ArchiveReason)
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
-			archived++
+			done = true
 			if err := merchantChanged(ctx, tx, id); err != nil {
 				return err
 			}
@@ -1094,10 +1123,14 @@ func (a *App) SweepNewStores(ctx context.Context) (int, error) {
 			return audit(ctx, tx, branch, 0, Actor{Type: "system"}, "merchant.archive", map[string]any{"days": set.ArchiveDays})
 		})
 		if err != nil {
-			return archived, err
+			failed = append(failed, fmt.Errorf("merchant %d: %w", id, err))
+			continue
+		}
+		if done {
+			archived++
 		}
 	}
-	return archived, nil
+	return archived, errors.Join(failed...)
 }
 
 // RestoreArchived brings back a store the system archived, still getting

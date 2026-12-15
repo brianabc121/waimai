@@ -114,8 +114,11 @@ async function sendReport() {
 const replyAs = computed(() => drawer.value ? brandName(drawer.value) : '')
 const drawerCount = computed(() => comments.value ? comments.value.length : drawer.value?.comment_count ?? 0)
 // "比上周 +20%"
+// nothing last week: no percent to give, a dash (review 5b80f72 F04-17; the
+// cards show it only when last week had some)
 function vs(a: number, b: number) {
-  const d = b ? Math.round((a - b) * 100 / b) : 0
+  if (!b) return t('ps.vs_last', { d: a ? '—' : '0%' })
+  const d = Math.round((a - b) * 100 / b)
   return t('ps.vs_last', { d: (d > 0 ? '+' : '') + d + '%' })
 }
 const cur = computed(() => currentRole()?.currency || 'PHP')

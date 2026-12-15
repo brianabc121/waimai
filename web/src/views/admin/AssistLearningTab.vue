@@ -88,6 +88,9 @@ async function startEval(confirm = false) {
     error.value = e instanceof ApiError && e.code === 'ASSIST_JUDGE_SAME' ? t('dbg.judge_same') : (e as Error).message
   }
 }
+// a look that fails is tried again, more slowly; after five in a row the
+// progress is let go and the tab read again (review 5b80f72 F07a-9)
+let misses = 0
 function poll() {
   clearTimeout(timer)
   timer = setTimeout(async () => {
@@ -95,10 +98,15 @@ function poll() {
     if (!r) return
     try {
       const run = await get<{ status: string; items: number; items_done: number }>(`/admin/assistant/debug/runs/${r.id}?page=1`)
+      misses = 0
       running.value = { id: r.id, done: run.items_done, items: run.items }
       if (run.status === 'done' || run.status === 'failed') { running.value = null; await load() } else poll()
-    } catch (e) { error.value = (e as Error).message }
-  }, 2000)
+    } catch (e) {
+      error.value = (e as Error).message
+      if (++misses < 5) poll()
+      else { misses = 0; running.value = null; await load() }
+    }
+  }, 2000 * (1 + misses))
 }
 onBeforeUnmount(() => clearTimeout(timer))
 watch(ev, e => {

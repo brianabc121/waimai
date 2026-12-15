@@ -8,6 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError, get, post } from '../api'
 import { mn, t } from '../i18n'
 import { hqErr } from '../hqMenu'
+import { latest } from '../retry'
 import { bulkResultText, bulkWhyText, type BulkResult } from '../menuPage'
 import { type StationBrief, type StationGood, type StationGoods } from '../stationSale'
 
@@ -23,16 +24,28 @@ const busy = ref(false)
 const result = ref<BulkResult | null>(null)
 
 const tickable = (g: StationGood) => mode.value === 'unpublish' ? g.published && !g.hq_off && !g.must_sell : !g.published && !g.hq_off
-const ticksOf = (gs: StationGood[]) => new Set(gs.filter(g => tickable(g) && (mode.value === 'unpublish' || g.off_here)).map(g => g.id))
-async function load(fresh: boolean) {
+const byDefault = (g: StationGood) => mode.value === 'unpublish' || g.off_here
+// reset: the mode changed, every good ticked as the mode has it. Else a
+// good already listed keeps the tick the manager left it with (one unticked
+// to keep stays unticked when another station is picked, or after a
+// confirm); only a new one is ticked as the mode has it (review 5b80f72
+// F04-1). Only the latest answer is shown: a slower one of the stations
+// picked before is dropped (F04-2).
+const turn = latest()
+async function load(reset: boolean) {
+  const mine = turn.next()
   try {
-    v.value = await get<StationGoods>(`${props.base}/items/station-goods?ids=${[...picked.value].join(',')}`)
-    if (fresh) ticked.value = ticksOf(v.value.goods)
+    const got = await get<StationGoods>(`${props.base}/items/station-goods?ids=${[...picked.value].join(',')}`)
+    if (!mine()) return
+    const was = new Map(reset ? [] : (v.value?.goods ?? []).map(g => [g.id, ticked.value.has(g.id)] as const))
+    v.value = got
+    ticked.value = new Set(got.goods.filter(g => tickable(g) && (was.has(g.id) ? was.get(g.id) : byDefault(g))).map(g => g.id))
     error.value = ''
-  } catch (e) { error.value = hqErr(e) }
+  } catch (e) { if (mine()) error.value = hqErr(e) }
 }
 onMounted(() => load(true))
-watch([picked, mode], () => { result.value = null; void load(true) })
+watch(picked, () => { result.value = null; void load(false) })
+watch(mode, () => { result.value = null; void load(true) })
 
 function pick(id: number) { const s = new Set(picked.value); s.has(id) ? s.delete(id) : s.add(id); picked.value = s }
 const inCount = (s: StationBrief) => s.people.filter(p => p.in).length
@@ -56,13 +69,13 @@ async function confirm() {
   busy.value = true; error.value = ''
   try {
     const r = await post<BulkResult>(`${props.base}/items/station-sale`, { item_ids: ids, station_ids: [...picked.value], action: mode.value })
-    await load(true)
+    await load(false)
     result.value = r
     emit('changed')
   } catch (e) {
     error.value = hqErr(e)
     // a good moved to another station meanwhile: the list as it is now
-    if (e instanceof ApiError && e.code === 'STATION_GOODS_CHANGED') await load(true).catch(() => {})
+    if (e instanceof ApiError && e.code === 'STATION_GOODS_CHANGED') await load(false).catch(() => {})
   } finally { busy.value = false }
 }
 </script>

@@ -199,9 +199,14 @@ func (m *Metrics) Run(ctx context.Context) {
 	tick := time.NewTicker(metricsFlush)
 	defer tick.Stop()
 	for {
-		if err := m.Flush(ctx); err != nil && ctx.Err() == nil {
+		// a write is not cut off by the shutdown it races with: Flush has
+		// taken the counts already, and Stop would find none to write
+		// (review 5b80f72 B12b-18)
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		if err := m.Flush(fctx); err != nil {
 			m.logf("metrics: flush: %v", err)
 		}
+		cancel()
 		select {
 		case <-ctx.Done():
 			m.Stop()

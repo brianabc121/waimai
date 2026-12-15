@@ -65,11 +65,13 @@ const isOrder = computed(() => form.purpose === 'order_note')
 const priced = computed(() => form.priced && !isNote.value && !isOrder.value)
 const canTime = computed(() => form.purpose === 'spec' || form.purpose === 'addon')
 
-async function load(keep = sel.value) {
+// repick false: the list only, the form being written is left as it is
+// (review 5b80f72 F04-9)
+async function load(keep = sel.value, repick = true) {
   try {
     list.value = (await get<{ templates: OptionTemplate[] }>(`${props.base}/option-templates`)).templates
     loaded.value = true
-    pick(list.value.some(x => x.id === keep) ? keep : list.value.find(x => x.purpose !== 'item_note')?.id ?? list.value[0]?.id ?? 0)
+    if (repick) pick(list.value.some(x => x.id === keep) ? keep : list.value.find(x => x.purpose !== 'item_note')?.id ?? list.value[0]?.id ?? 0)
   } catch (e) { error.value = (e as Error).message }
 }
 onMounted(() => load())
@@ -213,7 +215,7 @@ async function addStarters() {
   try {
     const r = await post<{ ids: number[] }>(`${props.base}/option-templates/starters`, { keys: starters.chosen, set: starters.set })
     starters.open = false
-    await load(r.ids[0] ?? sel.value)
+    await load(r.ids[0] ?? sel.value, !dirty.value)
     emit('changed')
   } catch (e) { error.value = errText(e) } finally { starters.busy = false }
 }
@@ -239,7 +241,7 @@ async function saveApply() {
   try {
     await put(`${props.base}/option-templates/${form.id}/items`, { item_ids: apply.ids })
     apply.open = false
-    await load(form.id)
+    await load(form.id, !dirty.value)
     emit('changed')
   } catch (e) { apply.error = errText(e) } finally { apply.busy = false }
 }

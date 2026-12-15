@@ -112,7 +112,8 @@ watch(() => props.media.length, () => { index.value = 0; go(0, false); rest() })
 
 <style scoped>
 .promo { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #1c1c1c; color: #fff; }
-.track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+/* left to right in Arabic too: scrollLeft and scrollTo count from the left (review 5b80f72 F04-7) */
+.track { direction: ltr; display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .track::-webkit-scrollbar { display: none; }
 .slide { position: relative; flex: 0 0 100%; height: 100%; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; }
 .slide > img, .slide > video { position: absolute; max-width: none; object-fit: fill; display: block; user-select: none; }

@@ -99,7 +99,13 @@ const stationOf = (it: Item) => stations.value.find(s => s.id === it.station_id)
 
 async function run(fn: () => Promise<unknown>) {
   error.value = ''
-  try { await fn(); await load(); return true } catch (e) { error.value = hqErr(e, cur); await load().catch(() => {}); return false }
+  try { await fn(); await load(); return true } catch (e) { error.value = hqErr(e, cur); await load().catch(() => {}); return false } finally { keepLive() }
+}
+// goods no longer listed (deleted on their own row) leave the picked ones
+// (review 5b80f72 F04-4)
+function keepLive() {
+  const live = new Set(allItems.value.map(it => it.id))
+  if ([...picked.value].some(id => !live.has(id))) picked.value = new Set([...picked.value].filter(id => live.has(id)))
 }
 
 const quick = (it: Item, body: Record<string, unknown>) => run(() => patch(`${base}/items/${it.id}`, body))
@@ -656,7 +662,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
     <StoreHQStock v-if="hs" :item="hs" :base="base" :cur="cur" @close="hs = null" @saved="hs = null; load()" />
     <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
     <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
-      :platforms="platforms" :base="base" :services="sellsServices()" :kind="kindSel === 'service' || !sellsGoods() ? 'service' : 'goods'" @saved="saved" @close="form.open = false; loadManuals()" @manage-templates="form.open = false; setTab('templates')" />
+      :platforms="platforms" :base="base" :services="sellsServices()" :kind="kindSel === 'service' || !sellsGoods() ? 'service' : 'goods'" @saved="saved" @changed="load()" @close="form.open = false; loadManuals()" @manage-templates="form.open = false; setTab('templates')" />
   </div>
 </template>
 

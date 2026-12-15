@@ -29,10 +29,17 @@ const busy = ref(false)
 const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'parcel_track', 'site', 'rider_chat', 'rider_call', 'turnstile', 'seo'] as const
 type Group = typeof groups[number]
 
-function take(v: View) {
+// g: the group just saved. Only its boxes go back to what is saved; a box of
+// another group written and not saved stays (review 5b80f72 F07a-4)
+function take(v: View, g?: Group) {
+  const old = Object.fromEntries((view.value?.items ?? []).map(s => [s.key, s]))
   view.value = v
   if (v.otp_sent_today != null) otpToday.value = v.otp_sent_today
-  for (const s of v.items) draft[s.key] = s.secret ? '' : s.value
+  for (const s of v.items) {
+    const was = old[s.key], d = draft[s.key] ?? ''
+    const written = g !== undefined && s.group !== g && !!was && (was.secret ? d !== '' : d !== was.value)
+    if (!written) draft[s.key] = s.secret ? '' : s.value
+  }
 }
 onMounted(async () => {
   try { take(await get<View>('/admin/settings')) } catch (e) { error.value = (e as Error).message }
@@ -61,7 +68,7 @@ async function send(g: Group, fn: () => Promise<View>) {
   if (busy.value) return
   busy.value = true
   saved.value = ''
-  try { take(await fn()); error.value = ''; failed.value = ''; saved.value = g } catch (e) {
+  try { take(await fn(), g); error.value = ''; failed.value = ''; saved.value = g } catch (e) {
     const refused = e instanceof ApiError && (e.code === 'SETTINGS_INCOMPLETE' || e.code === 'VALIDATION')
     error.value = (refused ? t('ad.set.refused') : '') + (e as Error).message
     failed.value = g

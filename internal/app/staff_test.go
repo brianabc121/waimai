@@ -155,10 +155,10 @@ func TestStaffEditRules(t *testing.T) {
 
 	// Details, username clash, and a password reset that signs the person out.
 	rname := uniq("r")
-	noErr(t, a.UpdateStaff(ctx, s.branchID, s.rider1, app.StaffPatch{Username: str(rname), DisplayName: str("Juan"), Phone: str("0917")}, second))
+	noErr(t, a.UpdateStaff(ctx, s.branchID, s.rider1, app.StaffPatch{Username: str(rname), DisplayName: str("Juan"), Phone: str("0917 123 4560")}, second))
 	wantCode(t, a.UpdateStaff(ctx, s.branchID, s.rider2, app.StaffPatch{Username: str(rname)}, second), "USERNAME_TAKEN")
 	wantCode(t, a.UpdateStaff(ctx, s.branchID, s.rider2, app.StaffPatch{DisplayName: str(" ")}, second), "VALIDATION")
-	if m := staffOf(t, s.branchID, s.rider1); m.Username != rname || m.DisplayName != "Juan" || m.Phone != "0917" {
+	if m := staffOf(t, s.branchID, s.rider1); m.Username != rname || m.DisplayName != "Juan" || m.Phone != "+639171234560" {
 		t.Fatalf("details not saved: %+v", m)
 	}
 	tok, _, err := a.Login(ctx, rname, "password1")

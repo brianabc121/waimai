@@ -140,9 +140,16 @@ const saveSettings = () => run(() => put(`/merchant/branches/${bid}/settings`, {
 function editStation(x: Station | null) {
   Object.assign(st, x ? { id: x.id, name: x.name, name_en: x.name_en, active: x.active } : { id: 0, name: '', name_en: '', active: true })
 }
+// a station saved reads the stations again, not the whole page: settings
+// written above and not saved yet stay (review 5b80f72 F04-10)
 async function saveStation() {
   const body = { name: st.name, name_en: st.name_en, active: st.active, sort: st.id ? stations.value.find(x => x.id === st.id)?.sort ?? 0 : stations.value.length }
-  if (await run(() => st.id ? put(`/merchant/branches/${bid}/stations/${st.id}`, body) : post(`/merchant/branches/${bid}/stations`, body))) editStation(null)
+  error.value = ''; saved.value = false
+  try {
+    await (st.id ? put(`/merchant/branches/${bid}/stations/${st.id}`, body) : post(`/merchant/branches/${bid}/stations`, body))
+    stations.value = (await get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`)).stations
+    editStation(null)
+  } catch (e) { error.value = (e as Error).message }
 }
 
 // the store's own page (docs/ORDER_TYPES_DESIGN.md §5)

@@ -254,7 +254,7 @@ func attachNotes(ctx context.Context, q Querier, branchID int64, items []*Item) 
 		return err
 	}
 	for _, it := range items {
-		for i, l := range bound[it.ID] {
+		for _, l := range bound[it.ID] {
 			t := byID[l.tid]
 			if t == nil {
 				continue
@@ -263,7 +263,10 @@ func attachNotes(ctx context.Context, q Querier, branchID int64, items []*Item) 
 			if t.Priced {
 				continue // an option group of the item (syncItemTemplates)
 			}
-			if g := t.offer(templatePos(i)); len(g.Tags) > 0 {
+			// by the link's own sort, as the priced ones are placed
+			// (syncItemTemplates): a gap left by one taken off does not
+			// put a free one before a priced one (review 5b80f72 B11-13)
+			if g := t.offer(templatePos(l.sort)); len(g.Tags) > 0 {
 				it.Notes = append(it.Notes, g)
 			}
 		}
@@ -311,6 +314,12 @@ func (t *OptionTemplate) offer(pos int) NoteGroup {
 		if x.Active && !x.SoldOut {
 			g.Tags = append(g.Tags, NoteTag{ID: x.ID, Name: x.Name, NameEn: x.NameEn, Active: true})
 		}
+	}
+	// fewer left to choose than it asks for (some sold out): as many as are
+	// left, as syncItemTemplates does for the priced ones, or the item could
+	// not be ordered at all (review 5b80f72 B11-14)
+	if !g.Free && g.MinSelect > len(g.Tags) {
+		g.MinSelect = len(g.Tags)
 	}
 	return g
 }
@@ -883,6 +892,9 @@ func (a *App) SetOptionTemplateItems(ctx context.Context, branchID, tplID int64,
 			gone = append(gone, id)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil { // (review 5b80f72 B11-22)
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO menu_item_option_templates (item_id, template_id, sort)
 			SELECT i, $1, (SELECT count(*) FROM menu_item_option_templates b WHERE b.item_id = i)
 			FROM unnest($2::bigint[]) AS u(i) ON CONFLICT DO NOTHING`, tplID, itemIDs); err != nil {
@@ -904,6 +916,9 @@ func (a *App) SetOptionTemplateItems(ctx context.Context, branchID, tplID int64,
 			full = append(full, s)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		if len(full) > 0 {
 			return ErrD(http.StatusUnprocessableEntity, "ITEM_TEMPLATES_FULL",
 				fmt.Sprintf("an item uses at most %d templates", maxItemOptionTemplates), map[string]any{"names": full})

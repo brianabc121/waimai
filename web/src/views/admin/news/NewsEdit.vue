@@ -8,8 +8,8 @@
 // as 河马新闻) and its versions. A licensed copy names its licence; a link
 // is a title, a sentence and the original's address. "AI 初稿" drafts from
 // the reference text and lists the facts the editor ticks off.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { countryName } from '../../../coupons'
 import { fmtDateTime } from '../util'
@@ -60,17 +60,17 @@ onMounted(async () => {
     const [i, lib, lics] = await Promise.all([deskInfo(), newsSources().catch(() => []), newsLicenses().catch(() => [])])
     info.value = i; library.value = lib.filter(s => s.status !== 'off'); licenses.value = lics
     if (props.id) fill(await deskArticle(Number(props.id)))
-    else {
-      const sec = i.sections.find(s => s.active)
-      f.section_id = sec?.id ?? 0
-      f.country = i.countries[0] ?? ''
-      if (sec?.scope === 'global') f.scope = 'global'
-    }
+    else startNew()
   } catch (e) { state.error = deskError(e) }
   setTimeout(() => { state.dirty = false })
 })
 watch(f, () => { state.dirty = true; state.saved = false }, { deep: true })
-onBeforeRouteLeave(() => !state.dirty || !editable.value || confirm(t('ad.nw.leave_ask')))
+// leaving with changes not saved asks first. A guard on the router, not on
+// the route: news/new and news/:id share this page, and a new story saved
+// moves from one to the other without asking (review 5b80f72 F07b-1)
+let moving = false
+const offLeave = router.beforeEach((to, from) => moving || to.path === from.path || !state.dirty || !editable.value || confirm(t('ad.nw.leave_ask')))
+onUnmounted(offLeave)
 
 // ---- what the story is ----
 const section = computed(() => info.value?.sections.find(s => s.id === f.section_id))
@@ -88,6 +88,8 @@ watch(() => f.section_id, (_, was) => {
   if (s.scope === 'global') f.scope = 'global'
 })
 const places = computed(() => (info.value?.places ?? []).filter(p => !f.country || p.country === f.country))
+// another country: a city of the one before is not kept (review 5b80f72 F07b-8)
+watch(() => f.country, () => { if (info.value && f.plaza_id && !places.value.some(p => p.id === f.plaza_id)) f.plaza_id = 0 })
 function local(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso), p = (n: number) => String(n).padStart(2, '0')
@@ -134,8 +136,15 @@ async function pickBodyPicture(b: NewsBlock, e: Event) {
 // ---- sources ----
 function fromLibrary(s: NewsSource, id: number) {
   const x = library.value.find(l => l.id === id)
-  if (!x) { s.source_id = undefined; return }
-  s.source_id = x.id; s.name = x.name; s.url = s.url || x.url; s.lang = x.lang || undefined
+  // the library's address replaces the one the library gave before (an
+  // address written by hand, a story's own, stays); none picked takes off
+  // what the library gave (review 5b80f72 F07b-2)
+  const was = library.value.find(l => l.id === s.source_id)
+  if (!x) {
+    if (was) { if (s.name === was.name) s.name = ''; if (s.url === was.url) s.url = '' }
+    s.source_id = undefined; return
+  }
+  s.source_id = x.id; s.name = x.name; s.url = !s.url || (was && s.url === was.url) ? x.url : s.url; s.lang = x.lang || undefined
 }
 
 // ---- the cover ----
@@ -217,7 +226,11 @@ async function run(step: () => Promise<NewsDeskArticle | void>) {
       const wasNew = isNew.value
       fill(x)
       state.saved = true
-      if (wasNew) await router.replace(`/admin/news/${x.id}`)
+      if (wasNew) {
+        state.dirty = false
+        moving = true
+        try { await router.replace(`/admin/news/${x.id}`) } finally { moving = false }
+      }
     }
   } catch (e) { state.error = deskError(e) }
   state.busy = false
@@ -251,9 +264,26 @@ async function copy() {
   if (!a.value) return
   try { const { id } = await copyArticle(a.value.id); state.dirty = false; await router.push(`/admin/news/${id}`) } catch (e) { state.error = deskError(e) }
 }
+// a new story: the first open section and its place
+function startNew() {
+  Object.assign(f, blank())
+  const sec = info.value?.sections.find(s => s.active)
+  f.section_id = sec?.id ?? 0
+  f.country = info.value?.countries[0] ?? ''
+  if (sec?.scope === 'global') f.scope = 'global'
+}
+// another story on this same page (写新稿, a copy): nothing of the one before
+// stays, its comments, the AI draft, the tab (review 5b80f72 F07b-10)
+function forget() {
+  a.value = null
+  similar.value = []; comments.value = null; Object.assign(answer, { to: 0, body: '' }); draft.value = null
+  tab.value = 'write'; cfilter.value = ''; Object.assign(mode, { mode: 'open', until: '' })
+  state.saved = false; state.error = ''
+}
 watch(() => props.id, async v => {
-  if (!v) { Object.assign(f, blank()); a.value = null; return }
-  if (a.value?.id === Number(v)) return
+  if (v && a.value?.id === Number(v)) return
+  forget()
+  if (!v) { startNew(); setTimeout(() => { state.dirty = false }); return }
   try { fill(await deskArticle(Number(v))) } catch (e) { state.error = deskError(e) }
 })
 
@@ -270,7 +300,16 @@ async function cAct(f: () => Promise<unknown>) {
   state.error = ''
   try { await f(); await loadComments() } catch (e) { state.error = deskError(e) }
 }
-const saveMode = () => cAct(async () => { await setCommentMode(a.value!.id, mode.mode, iso(mode.until)); a.value!.comment_mode = mode.mode as NewsIn['comment_mode'] })
+// the form says so too, or the next save of the story sets it back (review
+// 5b80f72 F07b-9); a story with nothing else changed stays "saved"
+const saveMode = () => cAct(async () => {
+  await setCommentMode(a.value!.id, mode.mode, iso(mode.until))
+  a.value!.comment_mode = mode.mode as NewsIn['comment_mode']
+  const was = state.dirty
+  f.comment_mode = mode.mode as NewsIn['comment_mode']
+  await nextTick()
+  state.dirty = was
+})
 const sendAnswer = () => cAct(async () => { await replyComment(a.value!.id, answer.body.trim(), answer.to); answer.body = ''; answer.to = 0 })
 const whoIs = (c: NewsDeskComment) => c.author.kind === 'editor' ? (c.editor ? t('ad.nw.c.by_editor', { name: c.editor }) : t('ad.nw.brand')) : c.author.name
 

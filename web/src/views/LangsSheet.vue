@@ -75,9 +75,11 @@ async function send(fn: () => Promise<View>) {
   try { take(await fn()); return true } catch (e) { error.value = (e as Error).message; return false } finally { busy.value = false }
 }
 async function save() {
-  const edits = Object.entries(dirty).filter(([, text]) => text.trim()).map(([k, text]) => {
+  // a text cleared goes as "": handed back to the translation service, as
+  // 恢复 does, not dropped while it says saved (review 5b80f72 F04-14)
+  const edits = Object.entries(dirty).map(([k, text]) => {
     const [entity, id, field, l] = k.split('/')
-    return { entity, entity_id: Number(id), field, lang: l, text }
+    return { entity, entity_id: Number(id), field, lang: l, text: text.trim() ? text : '' }
   })
   if (await send(() => put<View>(url.value, { edits }))) {
     for (const k of Object.keys(dirty)) delete dirty[k]

@@ -317,12 +317,13 @@ func (a *App) CreateBrand(ctx context.Context, branchID int64, actor Actor, in B
 			if i > 0 {
 				c = fmt.Sprintf("%s-%d", base, i+1)
 			}
-			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands WHERE slug=$1)
-				OR EXISTS (SELECT 1 FROM branches WHERE slug=$1)`, c).Scan(&taken); err != nil {
+			// a store's old link still leads to that store (slugFree,
+			// review 5b80f72 B12b-6)
+			ok, err := slugFree(ctx, tx, c)
+			if err != nil {
 				return err
 			}
-			if !taken {
+			if ok {
 				free = c
 			}
 		}

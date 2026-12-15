@@ -104,6 +104,9 @@ async function save(r: CropResult) {
     const m = crop.item
       ? await patch<PromoMedia>(`${base}/${crop.item.id}`, meta)
       : await sendFile<PromoMedia>(`${base}?meta=${encodeURIComponent(JSON.stringify(meta))}`, 'media', crop.file!)
+    // made: saving again (the cover failed) changes this one, not a second
+    // copy (review 5b80f72 F04-8)
+    crop.item = m
     if (r.poster) await sendFile(`${base}/${m.id}/poster`, 'poster', r.poster)
     closeCrop()
     await load()

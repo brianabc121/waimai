@@ -37,6 +37,11 @@ func TestParseMenuPrice(t *testing.T) {
 		"30 K":     3000000,
 		"KRW 3500": 350000, // KRW is a currency, not thousands
 		"₫25k":     2500000,
+		// a short name with a dot, and ",-" for no cents (review 5b80f72 B11-12)
+		"Rs. 95":      9500,
+		"Rp. 25.000":  2500000,
+		"25.000,-":    2500000,
+		"Rp 25.000.-": 2500000,
 	}
 	for text, want := range good {
 		if got, ok := parseMenuPrice(text); !ok || got != want {
@@ -188,7 +193,7 @@ func TestClassifyRows(t *testing.T) {
 }
 
 func TestPricesNotIn(t *testing.T) {
-	if got := numbersIn("₱1,200 95.00 12,50 1.200.000 A1 ０８"); !reflect.DeepEqual(got, []string{"1200", "95", "12.5", "1200000", "1", "8"}) {
+	if got := numbersIn("₱1,200 95.00 12,50 1.200.000 A1 ０８ 1.200 1.200,50 1,200.5"); !reflect.DeepEqual(got, []string{"1200", "95", "12.5", "1200000", "1", "8", "1200", "1200.5", "1200.5"}) {
 		t.Fatalf("numbers: %v", got)
 	}
 	items := []ReadItem{

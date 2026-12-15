@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"math"
 	"net/http"
 	"slices"
 	"sort"
@@ -432,8 +434,14 @@ func (a *App) readSettings(ctx context.Context, q Querier) (map[string]storedSet
 		if settingDefByKey(key) == nil {
 			continue
 		}
-		if st.value, err = a.openSetting(ctx, key, sealed); err != nil {
+		// only one that never opens here is unreadable; a data key that
+		// could not be read for now fails the reload, which is tried
+		// again, instead of falling back to the environment until a
+		// restart (review 5b80f72 B12b-8)
+		if st.value, err = a.openSetting(ctx, key, sealed); sealUnreadable(err) {
 			st.unreadable = true
+		} else if err != nil {
+			return nil, "", err
 		}
 		out[key] = st
 	}
@@ -802,7 +810,8 @@ func checkSetting(key, v string) error {
 			return ErrValidation("SUPPORT_MEMORY_MAX_PEOPLE must be a number of customers from 0 to 100000")
 		}
 	case "ASSISTANT_DEBUG_DAILY_USD", "ASSISTANT_DEBUG_RUN_USD":
-		if f, err := strconv.ParseFloat(v, 64); err != nil || f <= 0 || f > 10000 {
+		// NaN passes both comparisons (review 5b80f72 B12b-16)
+		if f, err := strconv.ParseFloat(v, 64); err != nil || math.IsNaN(f) || f < 0.01 || f > 10000 {
 			return ErrValidation(key + " must be a number of dollars from 0.01 to 10000")
 		}
 	case "AI_MODEL_PRICES":
@@ -894,8 +903,10 @@ func (a *App) AdminSaveSettings(ctx context.Context, actor AdminActor, values ma
 	// The keys are in use here already, so a worker in this process sees no
 	// change: queue the mall's own texts for a new translation service now.
 	if now := translatorName(a.translator()); now != "" && now != before {
+		// the keys are saved and in use, which the page must show: a queue
+		// that failed goes to the log (review 5b80f72 B12b-19)
 		if err := a.QueueTranslatePlatform(ctx); err != nil {
-			return nil, err
+			log.Printf("settings: the mall's texts were not queued for the new translation service: %v", err)
 		}
 	}
 	return a.settingsView(saved), nil

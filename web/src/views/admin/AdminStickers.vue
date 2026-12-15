@@ -149,13 +149,17 @@ function dropped(e: DragEvent) { dragging.value = false; add(e.dataTransfer?.fil
 async function startUpload() {
   if (upBusy.value) return
   upBusy.value = true
-  for (const u of ups.value) {
+  // the kind and the files as the upload started: another tab picked stops
+  // it, the rest never go as the other kind (review 5b80f72 F07a-6)
+  const k = kind.value, list = ups.value
+  for (const u of list) {
+    if (ups.value !== list || kind.value !== k) break
     if (u.state !== 'wait') continue
     u.state = 'busy'
     // what the sheet says for this file comes before what is set for all
     const r = u.row, tags = r?.tags.length ? r.tags : words(common.tags)
-    const q = new URLSearchParams({ kind: kind.value, file: u.file.name, name: u.name, meaning: r?.meaning ?? '', tags: tags.join(','), status: common.on ? 'on' : 'draft' })
-    if (kind.value === 'gif') q.set('cats', (r?.cats.length ? r.cats : common.cats).join(','))
+    const q = new URLSearchParams({ kind: k, file: u.file.name, name: u.name, meaning: r?.meaning ?? '', tags: tags.join(','), status: common.on ? 'on' : 'draft' })
+    if (k === 'gif') q.set('cats', (r?.cats.length ? r.cats : common.cats).join(','))
     else if (r?.pack_id || common.group) q.set('pack', String(r?.pack_id || common.group))
     try {
       u.out = await upload<StickerUploaded>('/admin/stickers/upload?' + q, u.file)
@@ -350,7 +354,8 @@ const catName = (id: number) => cats.value.find(c => c.id === id)?.name ?? ''
         <div v-else-if="list?.items.length" class="row"><button class="btn small" @click="picked = list!.items.map(s => s.id)">{{ t('ad.stk.pick_all') }}</button></div>
       </div>
     </template>
-    <AdminStickerEdit v-if="editing" :id="editing" :packs="packs" :cats="cats" :ai="aiOn" @close="editing = 0" @changed="changed" />
+    <!-- keyed: another sticker clicked while it is open reads that one (review 5b80f72 F07a-12) -->
+    <AdminStickerEdit v-if="editing" :key="editing" :id="editing" :packs="packs" :cats="cats" :ai="aiOn" @close="editing = 0" @changed="changed" />
   </div>
 </template>
 

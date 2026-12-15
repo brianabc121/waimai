@@ -174,7 +174,7 @@ export const emptyCard = (): SeekerCard => ({
 // ---- words ----
 // treeName: what the platform calls an industry or a kind of job in Chinese
 // or English, else the pages' text, else its other name, else the code
-function treeName(key: string, names: Record<string, string> | undefined, code: string): string {
+export function treeName(key: string, names: Record<string, string> | undefined, code: string): string {
   const own = isZh() ? names?.zh : shown.value === 'en' ? names?.en : ''
   if (own) return own
   if (has(key)) return t(key)

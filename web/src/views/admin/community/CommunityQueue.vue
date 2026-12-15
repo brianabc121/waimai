@@ -12,6 +12,7 @@ import '../channels/channels'
 import { fmtDateTime } from '../util'
 import './groupsAdmin'
 import { caseDetail, cleanSame, decide, MUTE_DAYS, PAUSE_DAYS, queue, rules, RULES, SOURCES, translateCase, waited, type ModCase, type ModCaseDetail } from './community'
+import { latest } from '../../../retry'
 
 const route = useRoute(), router = useRouter()
 const status = ref<'open' | 'closed'>('open')
@@ -21,13 +22,17 @@ const error = ref(''), busy = ref(false)
 const openId = computed(() => Number(route.query.case) || 0)
 const cur = ref<ModCaseDetail | null>(null)
 
+// the filters last picked are the ones shown (review 5b80f72 F07b-11)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
   try {
     const r = await queue(status.value, kind.value, source.value)
+    if (!mine()) return
     list.value = r.cases; counts.value = r.counts; total.value = r.total
     if (!openId.value && list.value.length && window.matchMedia('(min-width: 1100px)').matches) show(list.value[0].id)
-  } catch (e) { error.value = communityError(e) }
+  } catch (e) { if (mine()) error.value = communityError(e) }
 }
 const appealDays = ref(14)
 onMounted(() => { void load(); void rules().then(r => { appealDays.value = r.appeal_days }).catch(() => null) })
@@ -36,14 +41,18 @@ watch([status, kind, source], load)
 const d = reactive({ decision: 'remove', rule: 0, note: '', mute: 0, pause: 0, tr: '' })
 // a listing, or a message of a listing's conversation: the stop is in the market, not the community (§8.6)
 const market = computed(() => cur.value?.kind === 'listing' || !!cur.value?.content?.link?.startsWith('/market/'))
+// another case opened meanwhile: what comes back for this one is dropped
+// (review 5b80f72 F07b-5)
 async function read() {
+  const at = openId.value
   cur.value = null; d.tr = ''
-  if (!openId.value) return
+  if (!at) return
   try {
-    const c = await caseDetail(openId.value)
+    const c = await caseDetail(at)
+    if (openId.value !== at) return
     cur.value = c
     Object.assign(d, { decision: c.ai_verdict === 'pass' ? 'keep' : 'remove', rule: c.ai_rule || c.rule || (c.sources.includes('dupe') ? 5 : 0), note: '', mute: 0, pause: 0 })
-  } catch (e) { error.value = communityError(e) }
+  } catch (e) { if (openId.value === at) error.value = communityError(e) }
 }
 watch(openId, read, { immediate: true })
 const show = (id: number) => router.replace({ query: { ...route.query, case: String(id) } })
@@ -56,7 +65,8 @@ async function translate() {
 const customer = computed(() => !!cur.value?.customer_id)
 // the words that were hit; "#flag" is why it was held, shown with the flags
 const words = computed(() => (cur.value?.hit_words ?? []).filter(w => !w.startsWith('#')))
-const excerpt = computed(() => [...(cur.value?.content?.body ?? '')].slice(0, 20).join('') + ((cur.value?.content?.body.length ?? 0) > 20 ? '…' : ''))
+// counted in characters both ways (an emoji is one): … only when cut (review 5b80f72 F07b-21)
+const excerpt = computed(() => { const c = [...(cur.value?.content?.body ?? '')]; return c.slice(0, 20).join('') + (c.length > 20 ? '…' : '') })
 const notice = computed(() => {
   const c = cur.value
   if (!c) return ''
@@ -72,6 +82,8 @@ const notice = computed(() => {
 const choices = computed(() => cur.value?.kind === 'post' ? ['remove', 'out', 'keep', 'severe'] : ['remove', 'keep', 'severe'])
 // "疑似刷屏": every one of the same words of the last two days at once (§12.3)
 const cleaned = ref(-1)
+// the count of another case is not shown on this one (review 5b80f72 F07b-13)
+watch(openId, () => { cleaned.value = -1 })
 async function cleanBatch() {
   const c = cur.value
   if (!c) return
