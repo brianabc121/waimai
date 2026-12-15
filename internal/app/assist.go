@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -268,7 +269,7 @@ func (a *App) SaveAssistSettings(ctx context.Context, branchID, userID int64, in
 		return nil, ErrValidation("the first sentence has 200 characters at most")
 	}
 	// the customer must always be told that it is an AI (§6.2, Q15)
-	if in.Greeting != "" && !strings.Contains(strings.ToUpper(in.Greeting), "AI") {
+	if in.Greeting != "" && !saysAI(in.Greeting) {
 		return nil, Err(http.StatusUnprocessableEntity, "ASSIST_NEEDS_AI", "the first sentence must keep the words 智能助手（AI）")
 	}
 	intents := []string{}
@@ -588,6 +589,40 @@ func (a *App) assistBotEx(ex, from, to, text string) (bool, int64) {
 	return hmac.Equal([]byte(e.Sig), []byte(a.assistSig(e.Case, e.Nonce, e.At, from, to, text, e.C))), e.Case
 }
 
+// storeWroteSQL picks the messages someone at the store wrote: not the
+// assistant's, nor what this system sent for the store (the closed store's
+// answer, the cards of a sending, an offer outside the window) (review
+// 5b80f72 B22a-3). platformWroteSQL is the same for platform support.
+const (
+	storeWroteSQL = `(sender='store' AND NOT bot AND NOT promo AND NOT (ex IS NOT NULL AND ex ? 'send')
+		AND NOT (kind = 'text' AND COALESCE(ex->>'auto', '') = 'true' AND COALESCE(ex->>'uid', '0') IN ('0', '')))`
+	platformWroteSQL = `(sender='platform' AND NOT bot
+		AND NOT (kind = 'text' AND COALESCE(ex->>'auto', '') = 'true' AND COALESCE(ex->>'uid', '0') IN ('0', '')))`
+)
+
+// aiWord is "AI" as a word of its own: not the letters inside "available"
+// or "email" (review 5b80f72 B22a-13); next to Chinese or a bracket it counts.
+var aiWord = regexp.MustCompile(`(?i)(^|[^a-z0-9])ai($|[^a-z0-9])`)
+
+// saysAI says a sentence tells the customer they are talking to an AI.
+func saysAI(s string) bool {
+	return aiWord.MatchString(s) || strings.Contains(s, "智能助手") || strings.Contains(s, "人工智能")
+}
+
+// assistBotLate says a message is the assistant's own, signed by it, that
+// came back after its signature's time (review 5b80f72 B22a-12): the
+// assistant stored it already, so it is not kept again as the staff's.
+func (a *App) assistBotLate(ex, from, to, text string) bool {
+	var e assistEx
+	if !strings.Contains(ex, `"bot"`) || json.Unmarshal([]byte(ex), &e) != nil || !e.Bot {
+		return false
+	}
+	if time.Since(time.Unix(e.At, 0)) <= assistSigFor {
+		return false
+	}
+	return hmac.Equal([]byte(e.Sig), []byte(a.assistSig(e.Case, e.Nonce, e.At, from, to, text, e.C)))
+}
+
 // ---- when a message comes ----
 
 // assistGate is what the assistant decided about a customer's message,
@@ -618,7 +653,10 @@ type assistJob struct {
 func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, threadID, msgID int64, at time.Time) (assistGate, error) {
 	var g assistGate
 	if m.sender == "store" {
-		if m.auto {
+		// what this system sent for the store (the closed store's answer, a
+		// sending of cards, an offer outside the window) is nobody at the
+		// store taking the conversation over (review 5b80f72 B22a-3)
+		if m.auto || m.send != nil || m.promo {
 			return g, nil
 		}
 		return g, a.assistStaffWrote(ctx, tx, "store", threadID, msgID, m.staffID, m.kind, m.body)
@@ -723,9 +761,9 @@ func (a *App) assistMayStart(ctx context.Context, q Querier, kind string, thread
 		return false, nil
 	}
 	msgs := "chat_messages"
-	staff := `sender='store'`
+	staff := storeWroteSQL
 	if kind == "support" {
-		msgs, staff = "support_messages", `sender='platform'`
+		msgs, staff = "support_messages", platformWroteSQL
 	}
 	var staffLately bool
 	var today, storeToday int
@@ -879,6 +917,9 @@ func threadTable(kind string) string {
 func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg, threadID, msgID int64) (assistGate, error) {
 	var g assistGate
 	if m.sender == "platform" {
+		if m.auto {
+			return g, nil // written by this system, not by an administrator (B22a-3)
+		}
 		return g, a.assistStaffWrote(ctx, tx, "support", threadID, msgID, m.staffID, m.kind, m.body)
 	}
 	if m.kind == "customer" {

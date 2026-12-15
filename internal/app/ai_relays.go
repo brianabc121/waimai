@@ -147,8 +147,10 @@ func (a *App) migrateRelaySettings(ctx context.Context) error {
 				protocol = "anthropic"
 			}
 			if _, err := relayBase(protocol, base); err == nil {
+				// it takes the customers' chats as the line it replaces did
+				// (review 5b80f72 B23-7)
 				id, err := insertRelay(ctx, tx, AIRelayInput{Name: "中转站 1", Kind: "relay", Protocol: protocol, BaseURL: base,
-					Tier: 1, Weight: 100, ModelsMode: "all", PriceRatio: 1}, 0)
+					Tier: 1, Weight: 100, ModelsMode: "all", PriceRatio: 1, ChatOK: a.base.AIRelayChatOK || makerHost(base)}, 0)
 				if err != nil {
 					return err
 				}
@@ -343,8 +345,11 @@ func (a *App) SyncRelayPool(ctx context.Context) error {
 		usd      float64
 	}
 	minute, today := map[int64]use{}, map[int64]float64{}
-	rows, err = a.DB.Query(ctx, `SELECT relay_key_id, count(*) FILTER (WHERE created_at > now() - interval '60 seconds'),
-			COALESCE(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) FILTER (WHERE created_at > now() - interval '60 seconds'), 0),
+	// a batch's answers are written when they are read, hours after they
+	// were sent: they are no load of this minute (review 5b80f72 B23-2)
+	rows, err = a.DB.Query(ctx, `SELECT relay_key_id, count(*) FILTER (WHERE created_at > now() - interval '60 seconds' AND NOT batch),
+			COALESCE(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens)
+				FILTER (WHERE created_at > now() - interval '60 seconds' AND NOT batch), 0),
 			COALESCE(sum(cost_usd), 0)::float8
 		FROM ai_calls WHERE relay_key_id IS NOT NULL AND created_at >= LEAST(date_trunc('day', now()), now() - interval '60 seconds')
 		GROUP BY 1`)
@@ -363,7 +368,7 @@ func (a *App) SyncRelayPool(ctx context.Context) error {
 	rows.Close()
 	merchants := map[int64]int64{}
 	rows, err = a.DB.Query(ctx, `SELECT merchant_id, sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens)
-		FROM ai_calls WHERE created_at > now() - interval '60 seconds' AND merchant_id IS NOT NULL AND relay_key_id IS NOT NULL
+		FROM ai_calls WHERE created_at > now() - interval '60 seconds' AND merchant_id IS NOT NULL AND relay_key_id IS NOT NULL AND NOT batch
 		GROUP BY 1`)
 	if err != nil {
 		return err
@@ -399,7 +404,11 @@ func (a *App) SyncRelayPool(ctx context.Context) error {
 	defer rt.mu.Unlock()
 	for id, r := range keys {
 		k := rt.key(id)
-		k.state, k.stateReason = r.state, r.reason
+		// the row was read before this process last turned the key off or
+		// on: its own state is the newer one (the row follows with the event)
+		if k.stateAt.Before(start) {
+			k.state, k.stateReason = r.state, r.reason
+		}
 		if r.cool != nil && r.cool.After(k.coolUntil) {
 			k.coolUntil, k.coolReason = *r.cool, r.coolReason
 			if k.coolStep == 0 {
@@ -916,11 +925,15 @@ func (a *App) AdminTestRelay(ctx context.Context, actor AdminActor, relayID int6
 	if model == "" {
 		model = a.relayTestModel(ctx, relayID)
 	}
-	g := a.aiGateway()
 	var lines []*relayLine
-	for _, l := range g.lines {
-		if l.relayID == relayID {
-			lines = append(lines, l)
+	// no gateway (the settings could not be read): no key either, not a
+	// crash (review 5b80f72 B23-17)
+	g := a.aiGateway()
+	if g != nil {
+		for _, l := range g.lines {
+			if l.relayID == relayID {
+				lines = append(lines, l)
+			}
 		}
 	}
 	if len(lines) == 0 {
@@ -950,8 +963,14 @@ func (a *App) AdminTestRelay(ctx context.Context, actor AdminActor, relayID int6
 	} else {
 		out.ModelsErr = asAIError(err).Error()
 	}
-	if ok, err := probe.probeBatch(tctx); err == nil {
-		out.CanBatch = &ok
+	// an OpenAI-format relay is never sent batches: it is kept as "no"
+	// whatever its /batches says (review 5b80f72 B23-1)
+	switch probeBatchOf(tctx, probe) {
+	case "yes":
+		out.CanBatch = new(bool)
+		*out.CanBatch = true
+	case "no":
+		out.CanBatch = new(bool)
 	}
 	if good != nil {
 		f := false

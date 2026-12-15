@@ -509,3 +509,73 @@ func TypingHeld(key string) bool {
 func ExpiresOn(now time.Time, loc *time.Location, months int) string {
 	return expiresOn(now, loc, months)
 }
+
+// ---- review 5b80f72, batch 10: the assistant's learning and upkeep (B22b) ----
+
+// MemoryKeepItems keeps a customer's memory to items, as a reading does.
+func (a *App) MemoryKeepItems(ctx context.Context, scope, brand, customerID int64, items int) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error { return memoryKeepItems(ctx, tx, scope, brand, customerID, items) })
+}
+
+// AssistNightFor is one store's night as if it were then.
+func (a *App) AssistNightFor(ctx context.Context, branchID int64, now time.Time) error {
+	return a.assistNight(ctx, branchID, now)
+}
+
+// RunAssistWeekly makes a week's report as the job does; last: its last try.
+func (a *App) RunAssistWeekly(ctx context.Context, branchID int64, week string, last bool) error {
+	if last {
+		ctx = context.WithValue(ctx, jobTryKey{}, jobMaxAttempts)
+	}
+	return a.runAssistWeekly(ctx, weeklyJob{Branch: branchID, Week: week})
+}
+
+// LearnApplyStage is the stage of a judged learning not yet written.
+var LearnApplyStage = "apply"
+
+// PutLearnWork writes a learning's work as it stands at a stage.
+func (a *App) PutLearnWork(ctx context.Context, branchID, caseID int64, stage, state string) (int64, error) {
+	var st learnState
+	if err := json.Unmarshal([]byte(state), &st); err != nil {
+		return 0, err
+	}
+	var id int64
+	if err := a.DB.QueryRow(ctx, `INSERT INTO assist_learn_work (branch_id, case_id, stage) VALUES ($1,$2,$3) RETURNING id`,
+		branchID, caseID, stage).Scan(&id); err != nil {
+		return 0, err
+	}
+	return id, a.saveLearnState(ctx, id, &st)
+}
+
+// LearnApplyWork writes a judged learning, as the end of its judging does.
+func (a *App) LearnApplyWork(ctx context.Context, workID int64) error {
+	return a.learnAfter(ctx, workID, "judge")
+}
+
+// EvalTotals counts an evaluation's items.
+func (a *App) EvalTotals(ctx context.Context, r *AssistDebugRun, items []AssistDebugItem) (*AssistEvalSummary, error) {
+	return a.evalTotals(ctx, r, items)
+}
+
+// DebugJudge grades one item with the model named.
+func (a *App) DebugJudge(ctx context.Context, kind string, branch int64, model string, it AssistDebugItem) error {
+	return a.debugJudge(ctx, kind, branch, AssistStep{Model: model}, it, "test")
+}
+
+// KeyOffAfterSyncRead is this process turning a key off after a sync read
+// the key's row (review 5b80f72 B23-13).
+func (a *App) KeyOffAfterSyncRead(keyID int64, state string) {
+	g := a.aiGateway()
+	g.rt.mu.Lock()
+	defer g.rt.mu.Unlock()
+	k := g.rt.key(keyID)
+	k.state, k.stateReason, k.stateAt = state, state+": test", time.Now().Add(time.Minute)
+}
+
+// DropGateway leaves the app with no model service, as when the settings
+// could not be read.
+func (a *App) DropGateway() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.gateway = nil
+}

@@ -35,8 +35,15 @@ onBeforeUnmount(() => window.clearInterval(timer))
 const openId = computed(() => Number(route.query.send) || 0)
 const open = ref<{ send: CardSendRow; targets: CardSendTarget[] } | null>(null)
 async function loadOne() {
-  if (!openId.value) { open.value = null; return }
-  try { open.value = await cardSend(bid, openId.value) } catch (e) { error.value = (e as Error).message }
+  const id = openId.value
+  // another sending's customers are not left under this one while it loads,
+  // nor put under it when they come late (review 5b80f72 F10a-7)
+  if (open.value?.send.id !== id) open.value = null
+  if (!id) return
+  try {
+    const got = await cardSend(bid, id)
+    if (openId.value === id) open.value = got
+  } catch (e) { if (openId.value === id) error.value = (e as Error).message }
 }
 watch(openId, loadOne, { immediate: true })
 const show = (s: CardSendRow) => router.replace({ query: openId.value === s.id ? {} : { send: String(s.id) } })

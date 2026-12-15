@@ -223,8 +223,13 @@ func (a *App) chatSMS(ctx context.Context, threadID, branchID, customerID int64,
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2):
+	// not sent, so not marked, and a later message may text once the day
+	// has turned (review 5b80f72 B19-10)
 	if ok, err := storeTextOK(ctx, a.DB, branchID); err != nil || !ok {
+		if _, e := a.DB.Exec(ctx, `UPDATE chat_threads SET sms_order_id=NULL WHERE id=$1 AND sms_order_id=$2`, threadID, orderID); e != nil {
+			return e
+		}
 		return err
 	}
 	// one language only: the one the customer ordered in

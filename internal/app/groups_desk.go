@@ -415,16 +415,30 @@ func (a *App) UpdateGroup(ctx context.Context, branchID int64, u *User, id int64
 		if in.NewsOn != nil {
 			set("news_on", *in.NewsOn)
 		}
-		if in.Welcome != nil {
+		// the whole form is sent each time: only what differs from what is
+		// kept counts as changed, the notice "new" for every member only
+		// when its words or cards changed (review 5b80f72 B21-2)
+		sameCards := func(a []CardRef, b *[]CardRef) bool {
+			x, _ := json.Marshal(a)
+			y, _ := json.Marshal(*b)
+			return string(x) == string(y) || (len(a) == 0 && len(*b) == 0)
+		}
+		welcomeCards := in.WelcomeCards != nil && !sameCards(g.WelcomeCards, in.WelcomeCards)
+		if in.Welcome != nil && (*in.Welcome != g.Welcome || welcomeCards) {
 			set("welcome", *in.Welcome)
 			changed["welcome"] = true
 		}
-		if in.WelcomeCards != nil {
+		if welcomeCards {
 			b, _ := json.Marshal(*in.WelcomeCards)
 			set("welcome_cards", b)
+			changed["welcome"] = true
+		}
+		noticeCards := in.NoticeCards != nil && !sameCards(g.NoticeCards, in.NoticeCards)
+		if !noticeCards {
+			in.NoticeCards = nil
 		}
 		notice := false
-		if in.Notice != nil && (*in.Notice != g.Notice || in.NoticeCards != nil) {
+		if in.Notice != nil && (*in.Notice != g.Notice || noticeCards) {
 			set("notice", *in.Notice)
 			notice = true
 			if *in.Notice == "" && (in.NoticeCards == nil || len(*in.NoticeCards) == 0) {
@@ -619,6 +633,9 @@ func (a *App) StoreGroupDelete(ctx context.Context, branchID int64, u *User, id,
 		var c int64
 		if cid != nil {
 			c = *cid
+		}
+		if err := groupLastGone(ctx, tx, msgID); err != nil {
+			return err
 		}
 		if err := groupLog(ctx, tx, groupLogIn{GroupID: id, CustomerID: c, Action: "delete", By: u.ID, Detail: map[string]any{"seq": seq}}); err != nil {
 			return err
@@ -840,6 +857,15 @@ func (a *App) BanGroupMember(ctx context.Context, branchID int64, u *User, id, c
 		}
 		if err := groupTell(ctx, tx, customerID, g, "grp.banned", "你不能再加入这家店的粉丝群", "You can no longer join this store's groups", nil); err != nil {
 			return err
+		}
+		// every group they were taken out of shows it, not only this one (B21-16)
+		for _, gid := range in {
+			if gid == g.ID {
+				continue
+			}
+			if err := notify(ctx, tx, Event{GroupID: gid, GroupBranch: g.BranchID}); err != nil {
+				return err
+			}
 		}
 		return groupNotify(ctx, tx, g)
 	})

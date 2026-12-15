@@ -46,7 +46,9 @@ const api = async (page, method, path, data, session = 'staff') => {
   return r.json()
 }
 const stamp = Date.now() % 100000
-const local = (d) => new Date(d).toISOString().slice(0, 16) // a datetime-local field in UTC
+// a datetime-local field of the relay on the store's clock (Manila, UTC+8 with
+// no summer time), whatever the browser's is (review 5b80f72 F10b-13)
+const local = (d) => new Date(new Date(d).getTime() + 8 * 3600_000).toISOString().slice(0, 16)
 
 // ---- the platform: no night hours for this run, room for the offers ----
 const admin = await open({ width: 1440, height: 900 })

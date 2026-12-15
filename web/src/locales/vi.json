@@ -5206,6 +5206,7 @@
  "kb.why.too_long": "Câu trả lời quá dài",
  "kb.why.live_conflict": "Không khớp với dữ liệu quản lý",
  "kb.why.manual_conflict": "Khác với câu trả lời bạn viết",
+ "kb.why.paused_conflict": "Gần giống một câu trả lời bạn đã tắt",
  "kb.why.trial_failed": "Trả lời thử không đạt",
  "kb.why.trial_wrong": "Trả lời thử khác với lời nhân viên",
  "kb.why.daily_max": "Hôm nay đã học đủ",

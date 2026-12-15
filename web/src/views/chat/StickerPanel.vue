@@ -29,7 +29,7 @@ const views = (ids: number[] | undefined) => (ids ?? []).map(view).filter((v): v
 
 const tab = computed(() => props.noGif && stickerPrefs.tab === 'gif' ? 'static' : stickerPrefs.tab)
 const tabs = computed(() => props.noGif ? (['emoji', 'static'] as const) : (['emoji', 'static', 'gif'] as const))
-function pickTab(x: 'emoji' | 'static' | 'gif') { setStickerTab(x); q.value = ''; cat.value = null; void nextTick(() => { if (body.value) body.value.scrollTop = 0 }) }
+function pickTab(x: 'emoji' | 'static' | 'gif') { setStickerTab(x); q.value = ''; cat.value = null; catSeq++; catList.busy = false; void nextTick(() => { if (body.value) body.value.scrollTop = 0 }) }
 
 // ---- stickers: what was sent lately, the favourites, each pack ----
 const group = ref<'recent' | 'fav' | number>('recent')
@@ -50,9 +50,13 @@ const groupItems = computed(() => {
 // ---- GIFs: a category, or the hot list and what comes after it ----
 const cat = ref<StickerCat | null>(null)
 const catList = reactive({ items: [] as StickerView[], tags: [] as string[], tag: '', page: 0, more: false, busy: false })
+// catSeq: each category or tag opened is a list of its own; a page asked for
+// an earlier one is dropped, and the new one is read at once (review 5b80f72 F10a-6)
+let catSeq = 0
 async function openCat(c: StickerCat, tag = '') {
   cat.value = c
-  Object.assign(catList, { items: [], tag, page: 0, more: true })
+  catSeq++
+  Object.assign(catList, { items: [], tag, page: 0, more: true, busy: false })
   if (!tag) catList.tags = []
   if (body.value) body.value.scrollTop = 0
   await moreCat()
@@ -60,13 +64,15 @@ async function openCat(c: StickerCat, tag = '') {
 async function moreCat() {
   if (!cat.value || catList.busy || !catList.more) return
   catList.busy = true
-  const c = cat.value
+  const c = cat.value, n = catSeq
   try {
     const r = await categoryOf(props.side, c.id, catList.tag, catList.page + 1)
-    if (cat.value !== c) return
+    if (n !== catSeq) return
     catList.items.push(...r.items); catList.page++; catList.more = r.more
     if (!catList.tag && r.tags) catList.tags = r.tags
-  } catch (e) { error.value = stickerError(e); catList.more = false } finally { catList.busy = false }
+  } catch (e) {
+    if (n === catSeq) { error.value = stickerError(e); catList.more = false }
+  } finally { if (n === catSeq) catList.busy = false }
 }
 const browse = reactive({ items: [] as StickerView[], page: 0, more: true, busy: false })
 async function moreBrowse() {
@@ -134,8 +140,8 @@ const cellSrc = (v: StickerView) => v.kind === 'gif' ? (inSight.has(v.id) || hov
 const big = ref<StickerView | null>(null)
 let pressTimer = 0, pressed = false, from = ''
 function down(v: StickerView, e: PointerEvent) {
+  pressed = false // a long press before, let go without a click, is over (review 5b80f72 F10a-16)
   if (e.pointerType === 'mouse') return
-  pressed = false
   clearTimeout(pressTimer)
   pressTimer = window.setTimeout(() => { pressed = true; big.value = v; from = q.value.trim() }, 450)
 }
@@ -146,6 +152,7 @@ function tap(v: StickerView) {
   emit('send', v, q.value.trim())
 }
 function bigSend(v: StickerView) { big.value = null; emit('send', v, from) }
+watch(big, v => { if (!v) pressed = false })
 function menu(v: StickerView, e: Event) { e.preventDefault(); clearTimeout(pressTimer); big.value = v; from = q.value.trim() }
 // the mouse resting on one shows it bigger, with its name
 const hovered = ref<StickerView | null>(null)

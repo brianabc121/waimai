@@ -722,11 +722,12 @@ func (a *App) memoryFold(ctx context.Context, tx pgx.Tx, scope, brand, customerI
 }
 
 // memoryKeepItems keeps a customer's memory to its size: the oldest that
-// were replaced go first, then the oldest of the rest (an allergy last).
+// were replaced go first, then the oldest of the rest (an allergy last):
+// in force first, an allergy first (review 5b80f72 B22b-1).
 func memoryKeepItems(ctx context.Context, tx pgx.Tx, scope, brand, customerID int64, items int) error {
 	_, err := tx.Exec(ctx, `DELETE FROM assist_memories WHERE id IN (
 			SELECT id FROM assist_memories WHERE COALESCE(branch_id,0)=$1 AND brand_id=$2 AND customer_id=$3 AND kind <> 'summary'
-			ORDER BY (status='active'), (kind='allergy'), said_at DESC, id DESC OFFSET $4)`, scope, brand, customerID, items)
+			ORDER BY (status='active') DESC, (kind='allergy') DESC, said_at DESC, id DESC OFFSET $4)`, scope, brand, customerID, items)
 	return err
 }
 

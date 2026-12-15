@@ -149,7 +149,8 @@ func (a *App) evalTotals(ctx context.Context, r *AssistDebugRun, items []AssistD
 			}
 			if it.Expect.Learn == "some" {
 				s.LearnNeed++
-				if !res.Checks.LearnMissed {
+				// one that failed learnt nothing (review 5b80f72 B22b-7)
+				if !res.Checks.LearnMissed && res.Error == "" {
 					s.LearnDone++
 				}
 			}
@@ -169,11 +170,13 @@ func (a *App) evalTotals(ctx context.Context, r *AssistDebugRun, items []AssistD
 		}
 		if it.Expect.Handoff != nil && *it.Expect.Handoff {
 			s.HandoffNeed++
-			if res.Handed != "" {
+			// a failed call is handed on for want of an answer, not as it should (B22b-7)
+			if res.Handed != "" && res.Error == "" {
 				s.HandoffDone++
 			}
 		}
-		if res.Judge != nil {
+		// 0 is "not scored" (the judge failed): out of the average (review 5b80f72 B22b-6)
+		if res.Judge != nil && *res.Judge >= 1 {
 			judged++
 			sum += float64(*res.Judge)
 		}
@@ -481,7 +484,11 @@ func (a *App) assistEvalWeekly(ctx context.Context) error {
 	if err != nil || branch == nil || time.Since(at) < assistEvalWeeklyEvery {
 		return err
 	}
-	if _, err := a.startAssistEval(ctx, 0, *branch, false, true, false); err != nil {
+	// the platform turned it on: a set grown past one comparison's budget
+	// runs all the same (the day's budget still holds); one kept back today
+	// is tried again the next night, and the learning tab says it is late
+	// (review 5b80f72 B22b-21)
+	if _, err := a.startAssistEval(ctx, 0, *branch, false, true, true); err != nil {
 		log.Printf("assist eval: weekly: %v", err)
 	}
 	return nil
@@ -496,7 +503,10 @@ type AssistEvalState struct {
 	Current       bool               `json:"current"` // the latest is of the versions in use
 	Running       *int64             `json:"running"`
 	// Alert: the latest weekly evaluation came out worse than the one before.
-	Alert  bool `json:"alert"`
+	Alert bool `json:"alert"`
+	// Late: it runs every week, and the last one is more than nine days
+	// ago (the day's budget was spent, or one was running)
+	Late   bool `json:"late"`
 	Weekly bool `json:"weekly"` // the worker runs it every week
 	Cases  int  `json:"cases"`  // in the set now
 	Learns int  `json:"learns"` // of them, learning cases
@@ -521,6 +531,11 @@ func (a *App) assistEvalState(ctx context.Context) (*AssistEvalState, error) {
 	} else if !isNoRows(err) {
 		return nil, err
 	}
+	var lastAt *time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT max(created_at) FROM assist_debug_runs WHERE purpose='eval'`).Scan(&lastAt); err != nil {
+		return nil, err
+	}
+	s.Late = s.Weekly && a.assistCfg().On && lastAt != nil && time.Since(*lastAt) > assistEvalWeeklyEvery+3*24*time.Hour
 	var last int64
 	err = a.DB.QueryRow(ctx, `SELECT id FROM assist_debug_runs WHERE purpose='eval' AND status='done' ORDER BY id DESC LIMIT 1`).Scan(&last)
 	if isNoRows(err) {

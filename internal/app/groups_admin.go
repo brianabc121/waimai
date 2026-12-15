@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -215,6 +216,24 @@ func (a *App) ActOnGroup(ctx context.Context, actor AdminActor, id int64, in Adm
 		g, err := loadGroup(ctx, tx, id, true)
 		if err != nil {
 			return err
+		}
+		// only what changes something is done, told and written (B21-12)
+		var fits bool
+		switch in.Action {
+		case "restore":
+			fits = g.Status == "dissolved"
+		case "unpause":
+			fits = g.active() && g.OffersPausedUntil != nil
+		case "open_up":
+			fits = g.active() && g.PlatformStaffOnly
+		default:
+			fits = g.active()
+		}
+		if !fits && in.Action != "" {
+			switch in.Action {
+			case "pause", "unpause", "staff_only", "open_up", "dissolve", "restore":
+				return Err(http.StatusConflict, "GROUP_STATE", "the group is not in a state for this")
+			}
 		}
 		var text string
 		switch in.Action {

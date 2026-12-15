@@ -50,6 +50,7 @@ type supportMsg struct {
 	auto    bool  // written by this system as the platform, not by an administrator
 	// the message assistant's own message (assist.go), as in chatMsg
 	claimsBot, bot bool
+	botLate        bool // signed by the assistant, back after the signature's time
 	botCase        int64
 	act            string
 	replyTo        string // the message this one quotes, as in chatMsg
@@ -134,6 +135,7 @@ func (a *App) readSupportChat(h *ChatIn) (*supportMsg, error) {
 	if m.claimsBot {
 		m.bot, m.botCase = a.assistBotEx(h.Ex, h.SendID, h.RecvID, m.body)
 		m.bot = m.bot && m.sender == "platform" && m.msgKind == "text"
+		m.botLate = !m.bot && m.sender == "platform" && m.msgKind == "text" && a.assistBotLate(h.Ex, h.SendID, h.RecvID, m.body)
 	}
 	return m, nil
 }
@@ -264,7 +266,7 @@ func (a *App) supportCheck(ctx context.Context, h ChatIn) error {
 // supportKeep keeps this system's copy of a support message.
 func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 	m, err := a.readSupportChat(&h)
-	if err != nil || m.bot {
+	if err != nil || m.bot || m.botLate {
 		return nil // nothing this system keeps; the assistant stored its own already
 	}
 	if h.ServerMsgID == "" {
@@ -323,7 +325,8 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 		err = tx.QueryRow(ctx, `INSERT INTO support_messages (id, thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
 				client_msg_id, assist_act, ex, reply_to, sealed, has_link)
 			VALUES ($14, $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
-				(SELECT x.id FROM support_messages x WHERE x.thread_id=$1 AND $13 <> '' AND (x.client_msg_id=$13 OR x.im_msg_id=$13) LIMIT 1), $15, $16)
+				(SELECT x.id FROM support_messages x WHERE x.thread_id=$1 AND $13 <> '' AND (x.client_msg_id=$13 OR x.im_msg_id=$13)
+					ORDER BY (x.im_msg_id = $13) DESC, x.id LIMIT 1), $15, $16)
 			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`,
 			threadID, m.sender, staff, m.msgKind, body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act, keptEx(h.Ex), m.replyTo,
 			msgID, sealed, sealsWords(m.msgKind) && hasLink(m.body)).Scan(&msgID)
@@ -355,6 +358,10 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 		if gate.Quiet {
 			// the assistant is on it: the platform is told once the need is clear
 			unread = `party_unread = 0, party_read_at = GREATEST(party_read_at, $5), resolved_at = NULL, resolved_by = NULL`
+			// never unread for the platform (review 5b80f72 B19-7)
+			if _, err := tx.Exec(ctx, `UPDATE support_messages SET quiet=true WHERE id=$1`, msgID); err != nil {
+				return err
+			}
 		}
 		if m.sender == "platform" {
 			unread = `party_unread = party_unread + CASE WHEN party_read_at >= $5 THEN 0 ELSE 1 END,

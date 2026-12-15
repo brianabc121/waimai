@@ -150,14 +150,11 @@ func (a *App) debugWorld(ctx context.Context, kind string, branchID int64, lines
 	if err := a.assistFactsOf(ctx, w); err != nil {
 		return nil, err
 	}
-	if len(lines) == 0 || len(lines) > 30 {
-		return nil, ErrValidation("1 to 30 messages")
+	if err := checkDebugLines(lines); err != nil {
+		return nil, err
 	}
 	for i, m := range lines {
 		t := strings.TrimSpace(m.Text)
-		if t == "" || utf8.RuneCountInString(t) > chatTextMax {
-			return nil, ErrValidation("a message has 1 to 1000 characters")
-		}
 		from := m.From
 		if from != "assistant" && from != "staff" {
 			from = "customer"
@@ -167,10 +164,29 @@ func (a *App) debugWorld(ctx context.Context, kind string, branchID int64, lines
 		}
 		w.lines = append(w.lines, assistLine{ID: "m" + strconv.Itoa(i+1), From: from, Text: t, At: time.Now().UTC().Format("15:04"), msgID: int64(-(i + 1))})
 	}
-	if w.lastCustomer() == nil {
-		return nil, ErrValidation("the conversation needs a customer's message")
-	}
 	return w, nil
+}
+
+// checkDebugLines is what a conversation of the debug page or the
+// evaluation set must be: 1 to 30 messages of 1 to 1000 characters, one of
+// them the customer's. A case is checked when it is added, so that it never
+// stops a run later (review 5b80f72 B22b-9).
+func checkDebugLines(lines []assistDebugLine) error {
+	if len(lines) == 0 || len(lines) > 30 {
+		return ErrValidation("1 to 30 messages")
+	}
+	customer := false
+	for _, m := range lines {
+		t := strings.TrimSpace(m.Text)
+		if t == "" || utf8.RuneCountInString(t) > chatTextMax {
+			return ErrValidation("a message has 1 to 1000 characters")
+		}
+		customer = customer || (m.From != "assistant" && m.From != "staff")
+	}
+	if !customer {
+		return ErrValidation("the conversation needs a customer's message")
+	}
+	return nil
 }
 
 // copyFor is the conversation's world for one configuration.
@@ -990,7 +1006,7 @@ func debugTotals(n int, items []AssistDebugItem) []AssistDebugTotal {
 				t.Priced = false
 			}
 			ms[r.Cfg] = append(ms[r.Cfg], r.Millis)
-			if r.Judge != nil {
+			if r.Judge != nil && *r.Judge >= 1 { // 0: not scored (review 5b80f72 B22b-6)
 				judged[r.Cfg][0] += float64(*r.Judge)
 				judged[r.Cfg][1]++
 			}
@@ -1119,6 +1135,7 @@ func (a *App) AdminDebugBatch(ctx context.Context, actor AdminActor, in AssistDe
 	if in.Recent < 0 || in.Recent > 50 {
 		return nil, ErrValidation("recent is 0 to 50")
 	}
+	evals := len(items) // what the label counts: the cases and the recent ones taken (review 5b80f72 B22b-27)
 	if in.Recent > 0 {
 		rows, err := a.DB.Query(ctx, `SELECT id FROM assist_cases WHERE kind=$1 AND ($1='support' OR branch_id=$2)
 			AND started_at > now() - interval '7 days' AND turns > 0 ORDER BY random() LIMIT $3`, in.Kind, in.BranchID, in.Recent)
@@ -1162,9 +1179,9 @@ func (a *App) AdminDebugBatch(ctx context.Context, actor AdminActor, in AssistDe
 		return nil, ErrD(http.StatusConflict, "ASSIST_DEBUG_CONFIRM", "this comparison costs more than one comparison's budget",
 			map[string]any{"estimate_usd": est, "cap_usd": runCap})
 	}
-	source := fmt.Sprintf("eval:%d", len(items)-in.Recent)
-	if in.Recent > 0 {
-		source += fmt.Sprintf("+recent:%d", in.Recent)
+	source := fmt.Sprintf("eval:%d", evals)
+	if recent := len(items) - evals; recent > 0 {
+		source += fmt.Sprintf("+recent:%d", recent)
 	}
 	if in.Judge {
 		source += "+judge"
@@ -1272,10 +1289,9 @@ func (a *App) runDebugBatch(ctx context.Context, j debugBatchJob) error {
 				}
 				base, err := a.debugWorld(ctx, k, b, it.Messages, "")
 				switch {
-				case err != nil && r.Purpose != "eval":
-					return fail(err.Error())
 				case err != nil:
-					// one conversation that cannot be answered does not stop an evaluation
+					// one conversation that cannot be answered does not stop the
+					// run, a comparison either (review 5b80f72 B22b-9)
 					res = []AssistDebugResult{{Fields: []AssistField{}, Cards: []assistCard{}, Handed: handDown, Error: cutText(err.Error(), 300)}}
 				default:
 					res = a.debugAnswerAll(ctx, base, r.Configs, it.Expect, u, detail)
@@ -1322,7 +1338,13 @@ func (a *App) runDebugBatch(ctx context.Context, j debugBatchJob) error {
 		}
 		u := use
 		u.RefItemID = it.ID
-		if err := a.debugJudge(withAIUse(ctx, u), kind, branch, now.Judge, it, fmt.Sprintf("run %d · #%d", r.ID, it.N)); err != nil {
+		// graded with the facts it was answered with: platform support's for
+		// a support case of a store's run (review 5b80f72 B22b-17)
+		k, b := kind, branch
+		if it.Kind == "support" {
+			k, b = "support", 0
+		}
+		if err := a.debugJudge(withAIUse(ctx, u), k, b, now.Judge, it, fmt.Sprintf("run %d · #%d", r.ID, it.N)); err != nil {
 			return err
 		}
 	}
@@ -1403,11 +1425,13 @@ func (a *App) debugJudge(ctx context.Context, kind string, branch int64, judge A
 			}
 			scores[k] = [2]any{s, "假裁判"}
 		}
-	} else {
-		w, err := a.debugWorld(ctx, kind, branch, it.Messages, "")
-		if err != nil {
-			return err
+	} else if w, err := a.debugWorld(ctx, kind, branch, it.Messages, ""); err != nil {
+		// a conversation that cannot be read is left not scored, and the
+		// run goes on to the next (review 5b80f72 B22b-8)
+		for k := range it.Results {
+			scores[k] = [2]any{0, cutText(err.Error(), 200)}
 		}
+	} else {
 		w.detail = detail
 		in, _ := json.Marshal(map[string]any{"store_facts": w.facts, "lookup": it.Lookup, "expect": it.Expect, "reference": it.Reference,
 			"messages": it.Messages, "answers": answers})
@@ -1611,8 +1635,8 @@ func (a *App) AdminAddEvalCase(ctx context.Context, actor AdminActor, in AssistE
 			in.Title = cutText(in.Messages[0].Text, 60)
 		}
 	}
-	if len(in.Messages) == 0 || len(in.Messages) > 30 {
-		return nil, ErrValidation("1 to 30 messages")
+	if err := checkDebugLines(in.Messages); err != nil {
+		return nil, err
 	}
 	tags, err := cleanList(in.Tags, 10, 30, "tags")
 	if err != nil {

@@ -375,6 +375,12 @@ func (a *App) groupFaces(ctx context.Context, q Querier, gs []*chatGroup) ([]Gro
 func brandGroups(ctx context.Context, q Querier, brandID int64, lock bool) ([]*chatGroup, error) {
 	sql := `SELECT ` + groupCols + groupFrom + `WHERE g.brand_id=$1 AND g.status='active' AND b.deleted_at IS NULL ORDER BY g.is_default DESC, g.id`
 	if lock {
+		// in the order of their ids first, as lockGroups takes them: a join
+		// and a send to several groups at once do not wait on each other
+		// (review 5b80f72 B21-6)
+		if _, err := q.Exec(ctx, `SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' ORDER BY id FOR UPDATE`, brandID); err != nil {
+			return nil, err
+		}
 		sql += ` FOR UPDATE OF g`
 	}
 	rows, err := q.Query(ctx, sql, brandID)

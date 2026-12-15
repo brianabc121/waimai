@@ -591,6 +591,8 @@ type chatMsg struct {
 	claimsBot bool
 	bot       bool
 	botCase   int64
+	// botLate: signed by the assistant, come back after the signature's time
+	botLate bool
 	// act is what a customer's button under an assistant's message meant:
 	// confirm, amend or staff ("talk to staff")
 	act string
@@ -658,6 +660,7 @@ func (a *App) readChat(h *ChatIn) (*chatMsg, error) {
 	if m.claimsBot {
 		m.bot, m.botCase = a.assistBotEx(h.Ex, h.SendID, h.RecvID, m.body)
 		m.bot = m.bot && m.sender == "store" && m.kind == "text"
+		m.botLate = !m.bot && m.sender == "store" && m.kind == "text" && a.assistBotLate(h.Ex, h.SendID, h.RecvID, m.body)
 	}
 	if m.claimsSend && m.sender == "store" && (m.kind == "cards" || m.kind == "text") {
 		if e, _ := a.cardSendOfEx(h.Ex, h.SendID, h.RecvID, m.kind, m.body); e != nil {
@@ -881,7 +884,7 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 		return a.supportKeep(ctx, h)
 	}
 	m, err := a.readChat(&h)
-	if err != nil || m.bot {
+	if err != nil || m.bot || m.botLate {
 		return nil // nothing this system keeps; the assistant stored its own already
 	}
 	if h.ServerMsgID == "" {
@@ -959,7 +962,8 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (id, thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
 				client_msg_id, assist_act, promo, ex, reply_to, sealed, has_link)
 			VALUES ($15, $1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12, $13,
-				(SELECT x.id FROM chat_messages x WHERE x.thread_id=$1 AND $14 <> '' AND (x.client_msg_id=$14 OR x.im_msg_id=$14) LIMIT 1), $16, $17)
+				(SELECT x.id FROM chat_messages x WHERE x.thread_id=$1 AND $14 <> '' AND (x.client_msg_id=$14 OR x.im_msg_id=$14)
+					ORDER BY (x.im_msg_id = $14) DESC, x.id LIMIT 1), $16, $17)
 			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, body, order, h.ServerMsgID, at, brand,
 			h.ClientMsgID, m.act, m.promo, keptEx(h.Ex), m.replyTo, msgID, sealed, sealsWords(m.kind) && hasLink(m.body)).Scan(&msgID)
 		if isNoRows(err) {
@@ -1015,10 +1019,19 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 		if gate.Quiet {
 			// the assistant is on it: the desk is told once the need is clear (§7.2)
 			unread = `customer_unread = 0, customer_read_at = GREATEST(customer_read_at, $5)`
+			// never unread for the store: taken back, it takes nothing off (review 5b80f72 B19-7)
+			if _, err := tx.Exec(ctx, `UPDATE chat_messages SET quiet=true WHERE id=$1`, msgID); err != nil {
+				return err
+			}
 		}
 		if m.sender == "store" {
 			unread = `customer_unread = customer_unread + CASE WHEN customer_read_at >= $5 THEN 0 ELSE 1 END,
 				store_unread = 0, store_read_at = GREATEST(store_read_at, $5)`
+			if m.auto || m.send != nil {
+				// the store's answer while closed, or a card sent to many: nobody
+				// at the store read the customer's words (review 5b80f72 B19-1)
+				unread = `customer_unread = customer_unread + CASE WHEN customer_read_at >= $5 THEN 0 ELSE 1 END`
+			}
 		}
 		if m.sender == "customer" {
 			// the window of the store's answers starts again (§8.1)
@@ -1039,7 +1052,10 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 		// pushed nor texted (§8.4): the first unread message that is not one is.
 		first := (m.sender == "customer" && storeUnread == 1 && !gate.Quiet) || (m.sender == "store" && customerUnread == 1)
 		if m.sender == "store" && customerUnread > 1 && !m.promo && !m.auto {
+			// the store's answer while closed was not told: the first word of
+			// someone at the store after it is (review 5b80f72 B19-2)
 			if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM chat_messages WHERE thread_id=$1 AND sender='store' AND NOT promo
+				AND NOT (kind = 'text' AND COALESCE(ex->>'auto', '') = 'true' AND COALESCE(ex->>'uid', '0') IN ('0', ''))
 				AND id <> $2 AND sent_at > (SELECT COALESCE(customer_read_at, '-infinity') FROM chat_threads WHERE id=$1))`,
 				threadID, msgID).Scan(&first); err != nil {
 				return err

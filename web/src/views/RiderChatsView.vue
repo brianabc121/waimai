@@ -11,6 +11,7 @@ import { can, session } from '../session'
 import type { RiderChat, RiderMsg } from '../riderChat'
 import { deskLastLine, deskStats, storeRiderChat, storeRiderChats, type RiderChatList, type RiderChatRow } from '../riderChatDesk'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
+import { latest } from '../retry'
 import BrandSeg from './brands/BrandSeg.vue'
 import OxPager from './OxPager.vue'
 import RiderChatLog from './chat/RiderChatLog.vue'
@@ -29,12 +30,20 @@ const msgs = ref<RiderMsg[]>([])
 const stats = computed(() => deskStats(msgs.value))
 const pages = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / 20)))
 
+// only the latest reading lands: a slow one for words since changed is
+// dropped (review 5b80f72 F10a-19)
+const listRead = latest()
 async function loadList() {
+  const mine = listRead.next()
   try {
-    data.value = await storeRiderChats(bid, { ...filter, brand: brandPick.value })
+    const got = await storeRiderChats(bid, { ...filter, brand: brandPick.value })
+    if (!mine()) return
+    data.value = got
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
+// a new filter starts on page 1: the page's own watcher reads it then, once
+function firstPage() { if (filter.page !== 1) filter.page = 1; else void loadList() }
 async function loadChat(fresh = false) {
   const id = selectedId.value
   if (!id) { current.value = null; msgs.value = []; return }
@@ -56,8 +65,8 @@ async function loadChat(fresh = false) {
 }
 
 let qTimer: number | undefined
-watch(() => filter.q, () => { clearTimeout(qTimer); qTimer = window.setTimeout(() => { filter.page = 1; void loadList() }, 300) })
-watch(() => [filter.state, filter.missed, filter.rider, brandPick.value], () => { filter.page = 1; void loadList() })
+watch(() => filter.q, () => { clearTimeout(qTimer); qTimer = window.setTimeout(firstPage, 300) })
+watch(() => [filter.state, filter.missed, filter.rider, brandPick.value], firstPage)
 watch(() => filter.page, () => void loadList())
 watch(selectedId, () => void loadChat(true))
 

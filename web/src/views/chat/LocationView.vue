@@ -31,14 +31,17 @@ const initial: View = { center: [props.loc.lat, props.loc.lng], zoom: 16 }
 const me = ref<{ at: LatLng; acc: number } | null>(null), lost = ref(false)
 const ready = ref(false), fitted = ref(false), copied = ref(false)
 const rider = ref<LatLng | null>(null)
-let stop = () => undefined as void, timer = 0
+// gone: closed while the map's key was being read, nothing is started after
+// (review 5b80f72 F10a-8)
+let stop = () => undefined as void, timer = 0, gone = false
 
 onMounted(async () => {
   key.value = await mapsKey()
+  if (gone) return
   stop = watchMe((at, acc) => { me.value = { at, acc }; lost.value = false }, () => { if (!me.value) lost.value = true })
   if (props.track) { void follow(); timer = window.setInterval(follow, 15000) }
 })
-onBeforeUnmount(() => { stop(); clearInterval(timer) })
+onBeforeUnmount(() => { gone = true; stop(); clearInterval(timer) })
 
 // the rider now, from the order's own tracking (asked every 15 seconds, as on the order page)
 async function follow() {

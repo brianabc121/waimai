@@ -253,14 +253,17 @@ func (a *App) GroupStatsOf(ctx context.Context, branchID int64, u *User, in Grou
 		return nil, err
 	}
 	// by day, on the store's calendar
-	rows, err = a.DB.Query(ctx, `WITH days AS (SELECT generate_series($2::timestamptz, $3::timestamptz - interval '1 day', interval '1 day') AS d)
-		SELECT to_char(d AT TIME ZONE $6, 'YYYY-MM-DD'),
-			(SELECT count(*) FROM chat_group_log l WHERE l.group_id = ANY($1) AND l.action = 'join' AND l.at >= d AND l.at < d + interval '1 day'),
-			(SELECT count(*) FROM chat_group_log l WHERE l.group_id = ANY($1) AND l.action = 'leave' AND l.at >= d AND l.at < d + interval '1 day'),
-			(SELECT count(*) FROM chat_group_messages m WHERE m.group_id = ANY($1) AND m.author = 'customer' AND m.created_at >= d AND m.created_at < d + interval '1 day'),
-			(SELECT count(*) FROM orders o WHERE o.branch_id = $4 AND o.brand_id = $5 AND o.created_at >= d AND o.created_at < d + interval '1 day'
+	// each day of the store's calendar from its own midnight to the next, a
+	// day of 23 or 25 hours too (review 5b80f72 B21-7)
+	rows, err = a.DB.Query(ctx, `WITH days AS (SELECT dd::date AS day, (dd::date)::timestamp AT TIME ZONE $6 AS s, (dd::date + 1)::timestamp AT TIME ZONE $6 AS e
+			FROM generate_series(($2::timestamptz AT TIME ZONE $6)::date, ($3::timestamptz AT TIME ZONE $6)::date - 1, interval '1 day') dd)
+		SELECT to_char(day, 'YYYY-MM-DD'),
+			(SELECT count(*) FROM chat_group_log l WHERE l.group_id = ANY($1) AND l.action = 'join' AND l.at >= s AND l.at < e),
+			(SELECT count(*) FROM chat_group_log l WHERE l.group_id = ANY($1) AND l.action = 'leave' AND l.at >= s AND l.at < e),
+			(SELECT count(*) FROM chat_group_messages m WHERE m.group_id = ANY($1) AND m.author = 'customer' AND m.created_at >= s AND m.created_at < e),
+			(SELECT count(*) FROM orders o WHERE o.branch_id = $4 AND o.brand_id = $5 AND o.created_at >= s AND o.created_at < e
 				AND o.acceptance_status NOT IN ('rejected', 'cancelled') AND `+member+`)
-		FROM days ORDER BY d`, groups, from, end, branchID, br.ID, loc.String())
+		FROM days ORDER BY day`, groups, from, end, branchID, br.ID, loc.String())
 	if err != nil {
 		return nil, err
 	}

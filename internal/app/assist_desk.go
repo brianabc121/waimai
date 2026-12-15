@@ -282,6 +282,21 @@ func (a *App) ActOnAssistCase(ctx context.Context, kind string, branchID, caseID
 			tag, err = tx.Exec(ctx, `UPDATE assist_cases SET status='active', taken_by=NULL, taken_at=NULL, waited=true, summary=NULL,
 					handoff_reason='', handed_at=NULL, updated_at=now()
 				WHERE id=$1 AND status IN ('pending','handling')`, caseID)
+			if err == nil && tag.RowsAffected() > 0 {
+				// the customer's words nobody answered get the assistant's
+				// answer now, not the "unavailable" of the clock (review 5b80f72 B22a-9)
+				var latest int64
+				err = tx.QueryRow(ctx, fmt.Sprintf(`SELECT COALESCE((SELECT id FROM %s WHERE assist_case_id=$1 AND %s ORDER BY id DESC LIMIT 1), 0)`,
+					msgTable(kind), customerSide(kind)), caseID).Scan(&latest)
+				var answered bool
+				if err == nil && latest != 0 {
+					err = tx.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE thread_id=$1 AND id > $2 AND NOT (%s))`,
+						msgTable(kind), customerSide(kind)), c.ThreadID, latest).Scan(&answered)
+				}
+				if err == nil && latest != 0 && !answered {
+					err = enqueue(ctx, tx, "assist_reply", assistJob{Case: caseID, Msg: latest})
+				}
+			}
 		case "feedback":
 			if in.Rating != "good" && in.Rating != "bad" {
 				return ErrValidation("rating must be good or bad")
@@ -426,6 +441,10 @@ func (a *App) AssistTry(ctx context.Context, branchID, userID int64, actorKind, 
 		return out, nil
 	case turn.Handoff == "not_taken" && c.Kind == "store":
 		out.Handed, out.Reply = handNotTaken, a.sysText(ctx, lang, "sys.ast.noted")
+		return out, nil
+	case turn.Out == nil:
+		// as a real conversation would (runAssistReply): to a person, unsure (B22a-1)
+		out.Handed, out.Reply = handUnsure, a.handedLine(ctx, w)
 		return out, nil
 	}
 	o := turn.Out

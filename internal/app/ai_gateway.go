@@ -252,13 +252,17 @@ func asAIError(err error) *aiError {
 // quotaWords are in the errors of a key whose money or quota ran out.
 var quotaWords = regexp.MustCompile(`(?i)(insufficient|quota|credit balance|balance is too low|out of credit|billing|余额|额度|欠费)`)
 
+// rateWords: a 429 about requests per minute is a rest of seconds, though
+// it says "quota" (review 5b80f72 B23-6).
+var rateWords = regexp.MustCompile(`(?i)(per (minute|second|hour|min|sec)|rate.?limit|requests? per|tokens? per|\b[rt]pm\b|too many requests|try again in|retry after|每分钟|每秒|频率|限流|过于频繁)`)
+
 // noModelWords are in the errors of a relay that does not have the model.
 var noModelWords = regexp.MustCompile(`(?i)(model[^.]{0,60}(not found|does not exist|not exist|not supported|is not available)|no such model|unknown model|invalid model|模型不存在|不支持该模型|无此模型)`)
 
 func aiErrorForStatus(status int, msg, requestID string) *aiError {
 	e := &aiError{Status: status, Msg: shortError(msg), RequestID: requestID}
 	switch {
-	case status == 402 || ((status == 400 || status == 403 || status == 429) && quotaWords.MatchString(msg)):
+	case status == 402 || ((status == 400 || status == 403 || status == 429) && quotaWords.MatchString(msg) && !(status == 429 && rateWords.MatchString(msg))):
 		e.Code = "quota"
 	case status == 529:
 		e.Code, e.Transient = "overloaded", true
@@ -612,6 +616,9 @@ type reqOpts struct {
 	maxTokens   int
 	cache       bool // Anthropic: the cache points the request asks for
 	web         bool // the web search the request asks for (never left out)
+	// completionTokens: OpenAI, the limit goes as max_completion_tokens (the
+	// reasoning models take no max_tokens)
+	completionTokens bool
 }
 
 func (o reqOpts) dropped(first reqOpts) string {
@@ -633,6 +640,9 @@ func (o reqOpts) dropped(first reqOpts) string {
 	}
 	if first.cache && !o.cache {
 		out = append(out, "cache")
+	}
+	if o.completionTokens && !first.completionTokens {
+		out = append(out, "max_completion_tokens")
 	}
 	return strings.Join(out, ",")
 }
@@ -663,6 +673,7 @@ func (l *relayLine) first(req aiRequest) reqOpts {
 		return o
 	}
 	o.streamUsage = !l.dropped["stream_usage"]
+	o.completionTokens = l.dropped["max_completion_tokens"]
 	if req.Schema != nil {
 		switch {
 		case !l.dropped["schema:json_schema"]:
@@ -731,6 +742,12 @@ func (l *relayLine) degrade(o reqOpts, msg string) (next reqOpts, keys []string,
 		return o, nil, false
 	}
 	switch {
+	case !o.completionTokens && strings.Contains(m, "max_completion_tokens") && strings.Contains(m, "max_tokens"):
+		// "max_tokens is not supported with this model, use
+		// max_completion_tokens": the same limit under the other name,
+		// remembered for this service (review 5b80f72 B23-16)
+		o.completionTokens = true
+		return o, []string{"max_completion_tokens"}, true
 	case (strings.Contains(m, "max_tokens") || strings.Contains(m, "max_completion_tokens")) && o.maxTokens > 4096:
 		o.maxTokens = max(4096, min(o.maxTokens/2, 16384))
 		return o, []string{fmt.Sprintf("max_tokens:%d", o.maxTokens)}, true

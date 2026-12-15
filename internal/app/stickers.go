@@ -50,7 +50,7 @@ var (
 // stickerCleanup: the counts of a day are kept a year and a bit, the words
 // searched 90 days; the reminders of memberships that ended long ago go.
 var stickerCleanup = []string{
-	`DELETE FROM sticker_daily WHERE day < current_date - 400`,
+	`DELETE FROM sticker_daily WHERE day < (now() AT TIME ZONE 'UTC')::date - 400`,
 	`DELETE FROM sticker_search_daily WHERE day < current_date - 90`,
 	`DELETE FROM membership_reminders WHERE ends_at < now() - interval '90 days'`,
 }
@@ -126,11 +126,24 @@ func readStickerSettings(ctx context.Context, q Querier) (stickerSettings, error
 	return s, err
 }
 
-// stickersChanged: every panel reads its data again.
+// stickersChanged: every panel reads its data again. The lists kept a while
+// (the hot list, the row while typing) are kept by the version, so one
+// worked out before this change commits, or by another server, is not read
+// after it (review 5b80f72 B20-8).
 func stickersChanged(ctx context.Context, q Querier) error {
 	_, err := q.Exec(ctx, `UPDATE sticker_settings SET version = version + 1, updated_at = now() WHERE id=1`)
 	stickerCache.clear()
 	return err
+}
+
+// stickerCacheKey is a key of the lists kept a while, under the settings'
+// version now.
+func stickerCacheKey(ctx context.Context, q Querier, k string) (string, error) {
+	var v int64 = 1
+	if err := q.QueryRow(ctx, `SELECT version FROM sticker_settings WHERE id=1`).Scan(&v); err != nil && !isNoRows(err) {
+		return "", err
+	}
+	return "v" + strconv.FormatInt(v, 10) + ":" + k, nil
 }
 
 // stickerRow is what is checked and shown of a sticker.
@@ -307,6 +320,11 @@ func noteStickerSent(ctx context.Context, tx pgx.Tx, side StickerSide, body stri
 	day := at.UTC().Format("2006-01-02")
 	if _, err := tx.Exec(ctx, `INSERT INTO sticker_daily (day, sticker_id, side, n) SELECT $1::date, id, $3, 1 FROM stickers WHERE id=$2
 		ON CONFLICT (day, sticker_id, side) DO UPDATE SET n = sticker_daily.n + 1`, day, id, side.Kind); err != nil {
+		return err
+	}
+	// sent once, never taken back as if it had not been uploaded: the days
+	// counted go after 400 days (review 5b80f72 B20-9)
+	if _, err := tx.Exec(ctx, `UPDATE stickers SET sent_ever = true WHERE id=$1 AND NOT sent_ever`, id); err != nil {
 		return err
 	}
 	col, who := side.owner()
@@ -510,7 +528,7 @@ func (a *App) StickerPanelOf(ctx context.Context, side StickerSide) (*StickerPan
 	// the categories: a festival's first while it shows (§9.4)
 	rows, err = a.DB.Query(ctx, `SELECT c.id, c.name, c.show_to IS NOT NULL, count(s.id),
 			COALESCE(c.cover_id, (SELECT i.sticker_id FROM sticker_category_items i JOIN stickers s2 ON s2.id = i.sticker_id
-				LEFT JOIN sticker_daily d ON d.sticker_id = i.sticker_id AND d.day > current_date - 7
+				LEFT JOIN sticker_daily d ON d.sticker_id = i.sticker_id AND d.day > (now() AT TIME ZONE 'UTC')::date - 7
 				WHERE i.category_id = c.id AND s2.kind = 'gif' AND s2.status = 'on'
 				GROUP BY i.sticker_id ORDER BY COALESCE(sum(d.n), 0) DESC, i.sticker_id DESC LIMIT 1), 0)
 		FROM sticker_categories c JOIN sticker_category_items ci ON ci.category_id = c.id
@@ -590,10 +608,19 @@ func (a *App) StickerPanelOf(ctx context.Context, side StickerSide) (*StickerPan
 	if p.Items, err = a.stickerViews(ctx, side, uniqIDs(want)); err != nil {
 		return nil, err
 	}
-	// what is not shown in the side's language stays out of its own lists
+	// what is not shown in the side's language stays out of its own lists:
+	// a sticker kept for other languages since it was sent or starred too
+	// (review 5b80f72 B20-5)
+	own, err := a.stickerRows(ctx, a.DB, uniqIDs(append(append(append([]int64{}, p.Recent...), p.RecentGIF...), p.Favs...)))
+	if err != nil {
+		return nil, err
+	}
 	keep := func(ids []int64) []int64 {
 		out := []int64{}
 		for _, id := range ids {
+			if r := own[id]; r != nil && !r.showsIn(side.Lang) {
+				continue
+			}
 			if _, ok := p.Items[id]; ok {
 				out = append(out, id)
 			}
@@ -658,7 +685,10 @@ func (c *stickerCacheT) clear() {
 // stickerHot is the list "everybody sends" of a side, worked out at most
 // every ten minutes.
 func (a *App) stickerHot(ctx context.Context, side StickerSide) ([]int64, error) {
-	key := "hot:" + strings.Join(side.rankSide(), ",") + ":" + side.Lang
+	key, err := stickerCacheKey(ctx, a.DB, "hot:"+strings.Join(side.rankSide(), ",")+":"+side.Lang)
+	if err != nil {
+		return nil, err
+	}
 	if ids, ok := stickerCache.get(key); ok {
 		return ids, nil
 	}
@@ -674,11 +704,12 @@ func (a *App) stickerHot(ctx context.Context, side StickerSide) ([]int64, error)
 // counting half two days later; pinned ones first, "not hot" ones never, a
 // new one in every tenth place for its first week.
 func hotStickers(ctx context.Context, q Querier, sides []string, lang string, now time.Time) ([]int64, error) {
+	// the days are UTC days, as noteStickerSent counts them (review 5b80f72 B20-12)
 	rows, err := q.Query(ctx, `SELECT s.id, s.hot = 'pin', s.created_at > $3::timestamptz - interval '7 days',
-			COALESCE(sum(d.n * power(0.5, ($3::date - d.day)::float / $4)), 0)
-		FROM stickers s LEFT JOIN sticker_daily d ON d.sticker_id = s.id AND d.day > $3::date - $5::int AND d.side = ANY($1)
+			COALESCE(sum(d.n * power(0.5, ($6::date - d.day)::float / $4)), 0)
+		FROM stickers s LEFT JOIN sticker_daily d ON d.sticker_id = s.id AND d.day > $6::date - $5::int AND d.side = ANY($1)
 		WHERE s.kind = 'gif' AND `+stickerLive+` AND s.hot <> 'out' AND (cardinality(s.langs) = 0 OR $2 = ANY(s.langs))
-		GROUP BY s.id ORDER BY 2 DESC, 4 DESC, s.id DESC LIMIT 500`, sides, lang, now, stickerHotHalf, stickerHotDays)
+		GROUP BY s.id ORDER BY 2 DESC, 4 DESC, s.id DESC LIMIT 500`, sides, lang, now, stickerHotHalf, stickerHotDays, now.UTC().Format("2006-01-02"))
 	if err != nil {
 		return nil, err
 	}
@@ -713,6 +744,10 @@ func hotStickers(ctx context.Context, q Querier, sides []string, lang string, no
 // tenth place that it has not reached by itself.
 func mixHot(pinned, ranked, fresh []int64, limit int) []int64 {
 	out := append([]int64{}, pinned...)
+	// the pinned ones, as many as the list holds (review 5b80f72 B20-11)
+	if len(out) > limit {
+		out = out[:limit]
+	}
 	placed := map[int64]bool{}
 	for _, id := range out {
 		placed[id] = true
@@ -804,7 +839,7 @@ func (a *App) StickerCategory(ctx context.Context, side StickerSide, id int64, t
 	}
 	tag = strings.TrimSpace(tag)
 	rows, err := a.DB.Query(ctx, `SELECT s.id FROM sticker_category_items i JOIN stickers s ON s.id = i.sticker_id
-			LEFT JOIN (SELECT sticker_id, sum(n) AS n FROM sticker_daily WHERE day > current_date - 7 GROUP BY sticker_id) d ON d.sticker_id = s.id
+			LEFT JOIN (SELECT sticker_id, sum(n) AS n FROM sticker_daily WHERE day > (now() AT TIME ZONE 'UTC')::date - 7 GROUP BY sticker_id) d ON d.sticker_id = s.id
 		WHERE i.category_id = $1 AND s.kind = 'gif' AND `+stickerLive+` AND (cardinality(s.langs) = 0 OR $2 = ANY(s.langs))
 			AND ($3 = '' OR $3 = ANY(s.tags) OR s.name = $3)
 		ORDER BY i.sort, COALESCE(d.n, 0) DESC, s.id DESC LIMIT $4 OFFSET $5`, id, side.Lang, tag, stickerPage+1, (page-1)*stickerPage)
@@ -883,8 +918,14 @@ func (a *App) SetStickerFav(ctx context.Context, side StickerSide, id int64, on 
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// one at a time for each person, and the sticker starred already only
+		// moves up (review 5b80f72 B20-10)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('sticker_favs:' || $1::text || ':' || $2::bigint::text, 0))`,
+			col, who); err != nil {
+			return err
+		}
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM sticker_favs WHERE `+col+` = $1`, who).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM sticker_favs WHERE `+col+` = $1 AND sticker_id <> $2`, who, id).Scan(&n); err != nil {
 			return err
 		}
 		if n >= stickerFavMax {
@@ -1086,8 +1127,7 @@ func (a *App) syncStickerTrTerms(ctx context.Context) error {
 			ON CONFLICT DO NOTHING`, ids, terms, langs); err != nil {
 			return err
 		}
-		stickerCache.clear()
-		return nil
+		return stickersChanged(ctx, tx)
 	})
 }
 
@@ -1171,7 +1211,7 @@ func (a *App) findStickers(ctx context.Context, side StickerSide, word string, e
 			FROM sticker_terms t
 			WHERE t.term = ANY($1) OR (NOT $3 AND (t.term LIKE '%' || $2 || '%' OR ($4 AND t.term % $5)))
 			GROUP BY t.sticker_id)
-		SELECT s.id, s.kind, m.tier, m.named, ln(1 + COALESCE((SELECT sum(n) FROM sticker_daily d WHERE d.sticker_id = s.id AND d.day > current_date - 7), 0))
+		SELECT s.id, s.kind, m.tier, m.named, ln(1 + COALESCE((SELECT sum(n) FROM sticker_daily d WHERE d.sticker_id = s.id AND d.day > (now() AT TIME ZONE 'UTC')::date - 7), 0))
 			+ CASE WHEN EXISTS (SELECT 1 FROM sticker_uses u WHERE u.sticker_id = s.id AND u.`+col+` = $7) THEN 0.5 ELSE 0 END
 		FROM m JOIN stickers s ON s.id = m.sticker_id LEFT JOIN sticker_packs p ON p.id = s.pack_id
 		WHERE `+stickerLive+` AND (s.kind = 'gif' OR (p.status = 'on' AND (p.show_from IS NULL OR p.show_from <= now()) AND (p.show_to IS NULL OR p.show_to > now())
@@ -1328,7 +1368,10 @@ func (a *App) SuggestStickers(ctx context.Context, side StickerSide, q string) (
 	if word == "" || len([]rune(word)) > 12 {
 		return out, nil
 	}
-	key := "sg:" + side.Kind + ":" + side.Lang + ":" + word
+	key, err := stickerCacheKey(ctx, a.DB, "sg:"+side.Kind+":"+side.Lang+":"+word)
+	if err != nil {
+		return nil, err
+	}
 	ids, ok := stickerCache.get(key)
 	if !ok {
 		hits, _, err := a.findStickers(ctx, side, word, true)

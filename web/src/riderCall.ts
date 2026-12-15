@@ -74,7 +74,16 @@ async function join(c: Call) {
     r.on(lk.RoomEvent.TrackUnsubscribed, track => { track.detach().forEach(el => el.remove()) })
     r.on(lk.RoomEvent.Reconnecting, () => { if (room === r) calls.media = 'weak' })
     r.on(lk.RoomEvent.Reconnected, () => { if (room === r && calls.media === 'weak') calls.media = 'on' })
-    r.on(lk.RoomEvent.Disconnected, () => { if (room === r) { room = null; if (calls.call?.state === 'active') calls.media = 'failed'; void ask() } })
+    // gone while it still rang: joined again on the next look or on the
+    // answer, not taken for "already in the room" (review 5b80f72 F10a-4);
+    // gone in the call: "try again"
+    r.on(lk.RoomEvent.Disconnected, () => {
+      if (room !== r) return
+      room = null
+      if (calls.call?.state === 'active') calls.media = 'failed'
+      else { roomFor = 0; calls.media = '' }
+      void ask()
+    })
     await r.connect(c.url, c.pass)
     if (room !== r) { void r.disconnect(); return }
     void r.startAudio().catch(() => null)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A rider conversation as someone outside it reads it: the store's
 // "rider chats" page and the platform's. Nothing here writes.
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { clock } from '../../chat'
 import { t } from '../../i18n'
 import { riderLine, type RiderMsg } from '../../riderChat'
@@ -36,6 +36,10 @@ function play(m: RiderMsg) {
   audio.onerror = () => { gone.value.add(m.id); playing.value = 0 }
   void audio.play().catch(() => { playing.value = 0 })
 }
+// the voice stops with the log, and with another order's log (review 5b80f72 F10a-15)
+function hush() { audio?.pause(); audio = null; playing.value = 0 }
+onBeforeUnmount(hush)
+watch(() => props.messages, l => { if (playing.value && !l.some(m => m.id === playing.value)) hush() })
 function toBottom() { const el = box.value; if (el) el.scrollTop = el.scrollHeight }
 let lastLen = 0
 watch(() => props.messages.length, n => {

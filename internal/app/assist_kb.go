@@ -568,6 +568,18 @@ type kbPrev struct {
 	At           time.Time `json:"at"`
 }
 
+// kbPrevOf reads a piece's prev; nil when it has none.
+func kbPrevOf(raw []byte) *kbPrev {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	p := &kbPrev{}
+	if json.Unmarshal(raw, p) != nil {
+		return nil
+	}
+	return p
+}
+
 // ActOnKB does what the owner chose; it is written in the audit log too.
 func (a *App) ActOnKB(ctx context.Context, branchID, id, userID int64, in KBAction) (*AssistKBItem, error) {
 	deleted := false
@@ -632,14 +644,20 @@ func (a *App) ActOnKB(ctx context.Context, branchID, id, userID int64, in KBActi
 			if in.Do == "reject" && status != kbReview {
 				return Err(http.StatusConflict, "KB_STATE", "it is not waiting")
 			}
-			_, err = tx.Exec(ctx, `DELETE FROM assist_faqs WHERE id=$1`, id)
-			ev.Kind, deleted = map[string]string{"reject": "rejected", "delete": "deleted"}[in.Do], true
-		case "undo":
-			var p *kbPrev
-			if len(prev) > 0 && string(prev) != "null" {
-				p = &kbPrev{}
-				_ = json.Unmarshal(prev, p)
+			ev.Kind = map[string]string{"reject": "rejected", "delete": "deleted"}[in.Do]
+			// an answer in use that the learning wanted to change: rejecting
+			// the change keeps the answer as it was (review 5b80f72 B22b-18)
+			if p := kbPrevOf(prev); in.Do == "reject" && p != nil {
+				_, err = tx.Exec(ctx, `UPDATE assist_faqs SET question=$2, answer=$3, origin=$4, status=$5, paused_reason=$6,
+						paused_at = CASE WHEN $5 IN ('paused','archived') THEN now() END, taught_by=$7, prev=NULL, updated_by=$8, updated_at=now()
+					WHERE id=$1`, id, p.Question, p.Answer, p.Origin, p.Status, p.PausedReason, p.TaughtBy, userID)
+				ev.Question, ev.Answer = p.Question, p.Answer
+				break
 			}
+			_, err = tx.Exec(ctx, `DELETE FROM assist_faqs WHERE id=$1`, id)
+			deleted = true
+		case "undo":
+			p := kbPrevOf(prev)
 			switch {
 			case p != nil && time.Since(p.At) < learnUndoDays*24*time.Hour:
 				_, err = tx.Exec(ctx, `UPDATE assist_faqs SET question=$2, answer=$3, origin=$4, status=$5, paused_reason=$6,

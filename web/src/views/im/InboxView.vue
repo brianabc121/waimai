@@ -143,6 +143,7 @@ const hitRows = computed(() => (hits.value ?? []).map(h => ({ h, r: byKey.value.
 let findTimer = 0, findSeq = 0
 watch([needle, ftype], ([w, ty]) => {
   window.clearTimeout(findTimer)
+  findSeq++ // a search on its way for the words before is not shown under these (review 5b80f72 F10a-17)
   if (!w && !ty) { hits.value = null; finding.value = false; return }
   finding.value = true
   findTimer = window.setTimeout(async () => {
@@ -226,7 +227,9 @@ let tipTimer = 0
 function say(s: string) { tip.value = s; window.clearTimeout(tipTimer); tipTimer = window.setTimeout(() => { tip.value = '' }, 2600) }
 async function act(r: InboxRow, body: InboxPrefIn) {
   sheet.value = null; opened.value = ''
-  try { show(await setInboxPref(r, body)) }
+  // a reading of the list started before this is older than its answer
+  const mine = ++seq
+  try { const got = await setInboxPref(r, body); if (mine === seq) show(got) }
   catch (e) { say((e as { code?: string }).code === 'INBOX_PIN_LIMIT' ? t('ix.pin_limit') : describe(e)) }
 }
 const isUnread = (r: InboxRow) => r.unread > 0 || r.marked

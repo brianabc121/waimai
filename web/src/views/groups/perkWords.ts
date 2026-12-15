@@ -25,7 +25,9 @@ export function offerLine(r: OfferRoom): string {
   return t('grpd.pk.left_today', { n: r.left, day: r.day })
 }
 
-export const checkLine = (c: PerkCheck) => c.ok ? t('grpd.pk.check_ok', { name: c.name, n: c.left }) : `${c.name}：${whyNot(c.why ?? '', c.until)}`
+// polls: the platform's limit of polls at once, the number a poll refused names (review 5b80f72 F10b-17)
+export const checkLine = (c: PerkCheck, polls = 3) => c.ok ? t('grpd.pk.check_ok', { name: c.name, n: c.left })
+  : `${c.name}：${whyNot(c.why ?? '', c.until, c.why === 'polls' ? polls : 0)}`
 
 export const spentLine = (n: number, cur: string) => money(n, cur)
 
@@ -77,7 +79,7 @@ extend({
   'grpd.pk.why.auto_paused': ['退群和举报的人多，这个群的优惠自动暂停到 {t}', 'Many left or reported; offers here stop until {t}'],
   'grpd.pk.why.quiet': ['夜间不发优惠，{t} 后可以发', 'No offers at night; you can send after {t}'],
   'grpd.pk.why.day_limit': ['今天的 {n} 条优惠已发完，{t} 后可以发', "Today's {n} offers are used; you can send after {t}"],
-  'grpd.pk.why.polls': ['进行中的投票已经有 3 个了', 'This group already has as many polls running as it may'],
+  'grpd.pk.why.polls': ['进行中的投票已经有 {n} 个了', 'This group already has as many polls running as it may'],
   'grpd.pk.why.dissolved': ['群已解散', 'The group was closed'],
   'grpd.pk.why.closed': ['当地粉丝群已关闭', 'Groups are closed here'],
   'grpd.pk.why.closed_country': ['当地粉丝群已关闭', 'Groups are closed here'],

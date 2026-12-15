@@ -224,7 +224,10 @@ export function reactsOf(list: { e: string; w: string }[], self: string): MsgRea
 async function open(side: Side, loginPath: string): Promise<void> {
   chat.state = 'connecting'
   let login: ChatLogin
-  try { login = await post<ChatLogin>(loginPath) } catch (e) { chat.state = 'down'; throw ownError(e) }
+  // a sign-in another one (or a sign-out) took the place of while it was on
+  // its way changes nothing (review 5b80f72 F10a-9)
+  try { login = await post<ChatLogin>(loginPath) } catch (e) { if (wanted === loginPath) chat.state = 'down'; throw ownError(e) }
+  if (wanted !== loginPath) return
   own = { side }
   chat.user = login.user_id; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video; chat.translate = !!login.translate
   ownHints()
@@ -243,7 +246,7 @@ export function connect(side?: Side): Promise<void> {
     : side ? `/merchant/branches/${side}/chats/login` : '/customer/chats/login'
   if (pending && wanted === path) return pending
   wanted = path
-  pending = open(side, path).catch(e => { pending = null; wanted = ''; throw e })
+  pending = open(side, path).catch(e => { if (wanted === path) { pending = null; wanted = '' } throw e })
   return pending
 }
 

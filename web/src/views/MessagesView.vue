@@ -94,7 +94,16 @@ async function openChat(id: number) {
   current.value = null; error.value = ''; note.value = ''; infoOpen.value = false
   if (casesFor !== id) { cases.value = []; memories.value = [] }
   if (!id) return
-  try { current.value = await storeChat(bid, id) } catch (e) { error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message }
+  // a reply that comes after another customer was picked is not shown
+  // under that customer (review 5b80f72 F10a-2)
+  try {
+    const c = await storeChat(bid, id)
+    if (selectedId.value !== id) return
+    current.value = c
+  } catch (e) {
+    if (selectedId.value !== id) return
+    error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message
+  }
   void loadCases(); void loadMemories()
 }
 watch(selectedId, id => void openChat(id), { immediate: true })
@@ -107,7 +116,11 @@ async function seen() {
 }
 async function activity() {
   // the order beside the conversation may have moved on
-  if (current.value) current.value = await storeChat(bid, current.value.customer_id!).catch(() => current.value)
+  const id = current.value?.customer_id
+  if (id) {
+    const c = await storeChat(bid, id).catch(() => null)
+    if (c && selectedId.value === id && current.value?.customer_id === id) current.value = c
+  }
   void live.refreshNow()
 }
 

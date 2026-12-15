@@ -5206,6 +5206,7 @@
  "kb.why.too_long": "คำตอบยาวเกินไป",
  "kb.why.live_conflict": "ไม่ตรงกับข้อมูลหลังร้าน",
  "kb.why.manual_conflict": "ไม่ตรงกับคำตอบที่คุณเขียน",
+ "kb.why.paused_conflict": "ใกล้เคียงกับคำตอบที่คุณปิดไว้",
  "kb.why.trial_failed": "ลองตอบไม่ผ่าน",
  "kb.why.trial_wrong": "ลองตอบแล้วไม่ตรงกับที่พนักงานพูด",
  "kb.why.daily_max": "วันนี้เรียนรู้ครบแล้ว",

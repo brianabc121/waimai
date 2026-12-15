@@ -612,7 +612,8 @@ func isPleasantry(s string) bool {
 		}
 	}
 	if !letters {
-		return true // 👍, 🙏, ……
+		// 👍, 🙏, ……; but "？？" and "!!" ask for an answer (review 5b80f72 B22a-7)
+		return !strings.ContainsAny(s, "?？!！¿¡")
 	}
 	t := strings.Join(strings.Fields(b.String()), " ")
 	t = strings.TrimSuffix(strings.TrimSuffix(t, " 啊"), "啊")

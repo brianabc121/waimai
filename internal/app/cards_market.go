@@ -24,11 +24,12 @@ const listingSendableSQL = `SELECT EXISTS (SELECT 1 FROM market_listings l JOIN 
 
 // jobSendableSQL: an open job of the store ($2; 0 any store's, for the platform).
 // A person's job (docs/OPEN_HIRING_DESIGN.md §4.2) is no store's: only the
-// platform's scope names it.
+// platform's scope names it, and only while its poster's account is open and
+// hiring (review 5b80f72 B20-1: the store's half held for it too).
 var jobSendableSQL = `SELECT EXISTS (SELECT 1 FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id LEFT JOIN customers pc ON pc.id = j.customer_id
 	WHERE j.id=$1 AND ` + branchMatch("j.branch_id", 2) + ` AND j.status='published' AND j.phase='open' AND j.expires_at > now()
-	  AND (b.deleted_at IS NULL AND (b.hire_off_until IS NULL OR b.hire_off_until <= now())
-	    OR j.poster = 'person' AND pc.closed_at IS NULL AND (pc.hire_off_until IS NULL OR pc.hire_off_until <= now())))`
+	  AND (j.poster <> 'person' AND b.id IS NOT NULL AND b.deleted_at IS NULL AND (b.hire_off_until IS NULL OR b.hire_off_until <= now())
+	    OR j.poster = 'person' AND pc.id IS NOT NULL AND pc.closed_at IS NULL AND (pc.hire_off_until IS NULL OR pc.hire_off_until <= now())))`
 
 func (a *App) viewListings(ctx context.Context, v CardViewer, cs []*CardView, lang string) error {
 	for _, c := range cs {
