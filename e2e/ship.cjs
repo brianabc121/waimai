@@ -9,7 +9,8 @@
 //   鹏程 空运普货: 1 kg 300.00 + 8 × 0.5 kg × 120.00 = 1,260.00
 // The rules sheet has the platform's new ban; 速达's page shows it checked,
 // 空运特惠's reference prices (1 kg 260.00, 2 kg 480.00, 5 kg 1,140.00,
-// 10 kg 2,240.00) and what the store also refuses. The rows are taken out
+// 10 kg 2,240.00) and what the store also refuses; the same box typed on
+// the store's page (§23) is 1,140.00 there too. The rows are taken out
 // again at the end.
 // Usage: BASE_URL=http://localhost:8080 node e2e/ship.cjs   (needs seed data)
 const { chromium } = require('playwright')
@@ -117,14 +118,37 @@ try {
   // ---- 速达's page ----
   await cust.locator(tid('ship-offer')).first().click()
   await cust.waitForSelector(tid('parcel-home'))
+  await cust.waitForSelector(tid('ph-checked'))
   expect(await cust.locator(tid('ph-checked')).count() === 1, '速达 shows it was checked by the platform')
+  // on a phone the rules are tiles: the store's own refusal is in the sheet 禁寄限寄 opens
+  await cust.click(tid('ph-tile-rules'))
   await cust.waitForSelector(`${tid('ph-store-rule')}:has-text("${OWN}")`)
+  await cust.locator(tid('ph-rule-sheet')).locator('xpath=..').click({ position: { x: 10, y: 10 } })
+  // 5 kg is picked first: each line at its reference price for 5 kg
+  const at5 = minor(await cust.locator(`${tid('ph-line')}[data-line="空运特惠"] ${tid('ph-price')} b`).innerText())
+  expect(at5 === 114000, '空运特惠 at 5 kg is 1,140.00 on the store\'s page: ' + at5)
   await cust.click(`${tid('ph-line')}[data-line="空运特惠"]`)
   await cust.waitForSelector(tid('ph-refs'))
   const refs = (await cust.locator(`${tid('ph-refs')} b`).allInnerTexts()).map(minor)
   expect(JSON.stringify(refs) === JSON.stringify([26000, 48000, 114000, 224000]), 'reference prices 1/2/5/10 kg: ' + refs.join(', '))
   await shot(cust, 'ship-04-store-line')
+  await cust.locator(tid('ph-line-sheet')).locator('xpath=..').click({ position: { x: 10, y: 10 } })
   step('速达\'s page: checked, its own refusal, 空运特惠 at 260.00 / 480.00 / 1,140.00 / 2,240.00')
+
+  // the same box typed on the store's page: the server prices it as the comparison did
+  await cust.click(tid('ph-own'))
+  await cust.fill(`${tid('ph-own-sheet')} ${tid('ph-own-kg')}`, '5')
+  await cust.fill(tid('ph-own-l'), '40')
+  await cust.fill(tid('ph-own-w'), '30')
+  await cust.fill(tid('ph-own-h'), '25')
+  await cust.click(tid('ph-own-go'))
+  await cust.waitForSelector(tid('ph-own-rows'))
+  const typed = minor(await cust.locator(`${tid('ph-own-rows')} ${tid('ph-line')}[data-line="空运特惠"] ${tid('ph-price')} b`).innerText())
+  expect(typed === 114000, 'the store\'s page prices 5 kg 40 × 30 × 25 as the comparison: ' + typed)
+  await shot(cust, 'ship-04b-store-own')
+  await cust.locator(tid('ph-own-sheet')).locator('xpath=..').click({ position: { x: 10, y: 10 } })
+  expect((await cust.locator(tid('ph-est-title')).innerText()).includes('40×30×25'), 'the lines stay priced for the box typed')
+  step('速达\'s page: 5 kg 40 × 30 × 25 typed is 1,140.00 by 空运特惠, as in the comparison')
 
   // ---- on a computer ----
   const pc = await open({ width: 1366, height: 900 })

@@ -1,0 +1,98 @@
+// The forwarder's page, "先估价" (docs/PARCEL_DESIGN.md §23): which price each
+// line shows for the weight the customer picked, and which line is the
+// cheapest and which the quickest. Every amount is the server's: a line's
+// reference prices (lineRefs: 1, 2, 5 and 10 kg; 0.1, 0.5 and 1 m³ by
+// volume) or its quote for a parcel the customer describes (QuoteParcelStore,
+// the comparison's own function). Nothing here works out money: it picks a
+// number the server sent and compares numbers. No imports, so node runs the
+// tests on it (web/tests/parcelpick.test.mjs).
+
+// the weights a customer can tap, in grams: the reference prices the server sends
+export const WEIGHTS = [1000, 2000, 5000, 10000]
+
+export interface PickRef { g?: number; cc?: number; total: number }
+export interface PickLine {
+  id: number; days_min: number; days_max: number; plan: { calc: string }; refs?: PickRef[]
+  stats?: { count: number; median?: number; on_time?: number }
+}
+export interface PickQuote { line_id: number; charge_g: number; cc?: number; box_cc?: number; total: number; too_big?: boolean }
+export interface PickRow {
+  id: number
+  // the estimate to show, null when the line has none for this parcel
+  total: number | null
+  // what the server priced: grams (by weight) or cubic centimetres (by
+  // volume), and the box's own volume before the line's least
+  chargeG?: number; cc?: number; boxCC?: number
+  // a line by volume without a size: its smallest reference ("0.1 m³ 约 ₱900 起")
+  from?: PickRef
+  byVolume: boolean
+  // the line will not take a box this heavy or this big
+  tooBig: boolean
+  cheapest: boolean; fastest: boolean
+}
+
+// pickRows: the lines priced at the weight tapped (g, from WEIGHTS), or by
+// the server's quote for the parcel the customer described.
+export function pickRows(lines: PickLine[], g: number, quotes?: PickQuote[] | null): PickRow[] {
+  const rows: PickRow[] = lines.map(l => {
+    const byVolume = l.plan.calc === 'volume'
+    const row: PickRow = { id: l.id, total: null, byVolume, tooBig: false, cheapest: false, fastest: false }
+    if (quotes) {
+      const q = quotes.find(x => x.line_id === l.id)
+      if (!q) return row
+      row.chargeG = q.charge_g; row.cc = q.cc; row.boxCC = q.box_cc
+      if (q.too_big) row.tooBig = true
+      else row.total = q.total
+      return row
+    }
+    if (byVolume) {
+      row.from = l.refs?.find(r => r.cc)
+      return row
+    }
+    const r = l.refs?.find(x => x.g === g)
+    if (r) { row.total = r.total; row.chargeG = g } else row.tooBig = true
+    return row
+  })
+  const priced = rows.filter(r => r.total != null)
+  if (priced.length < 2) return rows
+  // the cheapest: only when some other line costs more (ties: the first)
+  const low = Math.min(...priced.map(r => r.total!))
+  if (priced.some(r => r.total! > low)) priced.find(r => r.total === low)!.cheapest = true
+  // the quickest: the fewest days at most, then at least; only when some other is slower
+  const byId = new Map(lines.map(l => [l.id, l]))
+  const key = (r: PickRow) => { const l = byId.get(r.id)!; return l.days_max * 1000 + l.days_min }
+  const fast = Math.min(...priced.map(key))
+  if (priced.some(r => key(r) > fast)) priced.find(r => key(r) === fast)!.fastest = true
+  return rows
+}
+
+// topLine: the line the header's numbers speak for, the one with real times
+// (20 shipments or more) that shipped the most; null when none has.
+export function topLine<T extends PickLine>(lines: T[]): T | null {
+  let best: T | null = null
+  for (const l of lines) {
+    if (l.stats?.median == null) continue
+    if (!best || l.stats.count > best.stats!.count) best = l
+  }
+  return best
+}
+
+// parseSize reads what the customer typed: a weight in kg, and either all
+// three sides in cm or none. null with the reason when it cannot be sent.
+export function parseSize(kg: string, l: string, w: string, h: string): { kg: string; l: string; w: string; h: string } | 'sides' | 'empty' | 'number' {
+  const clean = (s: string) => s.trim().replace(',', '.')
+  const v = [clean(kg), clean(l), clean(w), clean(h)]
+  if (v.some(x => x !== '' && !(Number(x) >= 0 && Number.isFinite(Number(x))))) return 'number'
+  const sides = v.slice(1).filter(x => x !== '' && Number(x) > 0).length
+  if (sides !== 0 && sides !== 3) return 'sides'
+  if (!(Number(v[0]) > 0) && sides === 0) return 'empty'
+  return { kg: v[0], l: v[1], w: v[2], h: v[3] }
+}
+
+// splitSides reads one box of sides, "40×30×25" (x, ×, * or spaces between),
+// as three; nothing typed is three blanks, and any other count is null.
+export function splitSides(s: string): [string, string, string] | null {
+  const p = s.trim().split(/\s*[xX×*✕]\s*|\s+/).filter(Boolean)
+  if (!p.length) return ['', '', '']
+  return p.length === 3 ? [p[0], p[1], p[2]] : null
+}
