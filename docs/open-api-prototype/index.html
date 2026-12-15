@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>开放接口效果图</title>
+<link rel="stylesheet" href="../parcel-prototype/proto.css" />
+<link rel="stylesheet" href="../checklist-prototype/checklist.css" />
+<link rel="stylesheet" href="oa.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 开放接口 · 效果图原型。?s=1..12 每一张图（docs/OPEN_API_DESIGN.md）。商户、门店、平台、人名、数字都是示意数据。
+// 示意：商户“一品湘餐饮”，菲律宾，比索 ₱；门店马卡蒂店、BGC 店、机场 T3 店；接入方 Grab、foodpanda、本地小平台 KainNow（虚构）。今天 12-15 周一，现在 18:20。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  key: (s = 15) => sv('<circle cx="7.5" cy="15.5" r="4"/><path d="m10.5 12.5 9-9M16 7l3 3M14 9l2 2"/>', s, 2),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.6),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  copy: (s = 14) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 2),
+  warn: (s = 14) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2),
+  check: (s = 12) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  lock: (s = 13) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2),
+  send: (s = 14) => sv('<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>', s, 2),
+  link: (s = 14) => sv('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', s, 2),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  pause: (s = 14) => sv('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', s, 2),
+  retry: (s = 14) => sv('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>', s, 2),
+  dl: (s = 14) => sv('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>', s, 2),
+  book: (s = 14) => sv('<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/>', s, 2),
+  shield: (s = 14) => sv('<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/>', s, 2),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 13, 2.6),
+}
+const cbx = (on) => `<span class="cbx ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span>`
+const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`
+const tg = (c, t) => `<span class="a-tag ${c}">${t}</span>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const head = (t, sub, acts = '') => `<div class="ohd"><div><h1>${t}</h1><p>${sub}</p></div><span class="sp"></span>${acts}</div>`
+const tabs = (list, on) => `<div class="ox-tabs2">${list.map(([t, n]) => `<span class="${t === on ? 'on' : ''}">${t}${n ? (String(n).startsWith('!') ? `<span class="rd">${n.slice(1)}</span>` : `<span class="n">${n}</span>`) : ''}</span>`).join('')}</div>`
+const pc = (sideHtml, inner, st2 = '') => `<div class="pc" style="${st2}">${sideHtml}<div class="main">${inner}</div></div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const plat = (k) => ({ grab: ['#00b14f', 'G'], fp: ['#d70f64', 'fp'], kn: ['#2f5f8a', 'K'] })[k]
+const pIc = (k, s = 28) => { const [c, t] = plat(k); return `<span class="a-plat" style="background:${c};width:${s}px;height:${s}px">${t}</span>` }
+
+// 门店后台侧栏（照 StaffLayout.vue 的顺序，节选）
+function side(on, o = {}) {
+  const nav = [['点单'], ['商品订单'], ['桌台'], ['后厨'], ['客户管理'], ['消息'], ['商品'], ['库存'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['品牌'], ['设置', ['店铺设置', '外卖平台', '开放接口']]]
+  let h = `<aside class="side"><div class="shop">${o.shop || '一品湘 马卡蒂店'}<small>${o.sub || '餐饮 · Makati · 店主 林老板'}</small></div>`
+  for (const [g, subs] of nav) {
+    h += `<div class="it ${g === on ? 'on' : ''}">${g}${o.badge && o.badge[g] ? `<span class="navn">${o.badge[g]}</span>` : ''}</div>`
+    if (subs && subs.includes(on)) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${s === '开放接口' ? '<span class="nw">新</span>' : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+// 平台后台侧栏（照 AdminLayout.vue 的分组，节选），新加“开放平台”分组
+function aside(on) {
+  const nav = [['监控', ['总览', 'API 监控', 'Worker 和任务']], ['商户', ['商户', '商品', '顾客', '会员', '外卖平台', '付款方式']], ['开放平台', ['调用监控', '接入方', '额度规则']], ['消息', ['平台客服', '聊天']], ['系统', ['密钥设置', '模型接入', 'Token 用量', '存储']]]
+  let h = `<aside class="side adm"><div class="shop">河马点餐<small>平台后台 · 管理员 brian</small></div>`
+  for (const [g, subs] of nav) {
+    h += `<div class="gp">${g}${g === '开放平台' ? '<span class="new">新</span>' : ''}</div>`
+    h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${s === '调用监控' && on !== '调用监控' ? '<span class="navn">2</span>' : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const oaTabs = (on) => tabs([['密钥', '3'], ['Webhook', '2'], ['外卖平台接入', '!1'], ['调用记录'], ['开发文档']], on)
+const oaHead = (acts = '') => head('开放接口', '让你自己的程序、外卖平台连上这家店 · 只有店主看得到这一页', acts)
+
+const S = {}
+
+// ===================== 01 总体结构 =====================
+S[1] = () => board('图 01 总体结构：三类调用方、一道门、同一套业务、往外通知', '所有接口最后都调后台按钮调的那个业务函数；钱只在 money.go / pricing.Price 算。开放接口只是换一种“认人”和“出入格式”，外加限流、记录和 Webhook。', `
+<div class="frames"><div class="a-dia">
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+    <div class="a-box gold"><h4>${I.key()} 商家自己的程序</h4><small>自己的 ERP、财务软件、自助点单机、收银机、临时脚本</small><small><b>凭：</b>商家后台建的密钥 <span class="a-key">hm_live_…7Qx2</span>，归商户，勾门店和权限</small></div>
+    <div class="a-box green"><h4>${pIc('grab', 20)} ${pIc('fp', 20)} ${pIc('kn', 20)} 外卖平台 / 聚合商</h4><small>Grab、foodpanda（拿到授权后用适配器）、本地小平台、聚合商</small><small><b>凭：</b>平台管理员发的客户端编号 + 密钥，换 1 小时令牌；门店靠商家给的绑定码连上</small></div>
+    <div class="a-box" style="border-style:dashed;opacity:.75"><h4>（以后）第三方软件</h4><small>一个软件服务很多家商家，比如记账软件</small><small><b>凭：</b>商家点“授权”给的令牌（OAuth2）。<b>这一版不做，位置留好（Q24）</b></small></div>
+  </div>
+  <div class="a-arrow">▼<small>① 门口总闸：Nginx 按 IP，每秒 50 次</small></div>
+  <div class="a-box dark" style="grid-template-columns:repeat(5,1fr);gap:10px;display:grid">
+    <div><h4>② 认人</h4><small>密钥查哈希 / 令牌；错 10 次锁 IP 15 分钟；作废、过期、IP 不在白名单都拒</small></div>
+    <div><h4>查门店和权限</h4><small>密钥 = 一个不能登录的“接口账号”；复用 branchScope / orderScope；不是自己的门店一律 404</small></div>
+    <div><h4>限流</h4><small>每把密钥读 / 写 / 重活分开，商户合计、每 15 分钟、每天、同时在跑；忙时开放接口先让路</small></div>
+    <div><h4>幂等</h4><small>写操作必须带 Idempotency-Key（24 小时）；推单按平台单号永久去重</small></div>
+    <div><h4>记录</h4><small>每个请求一行：谁、哪个接口、哪家店、结果、耗时、请求号；每 10 秒批量写库</small></div>
+  </div>
+  <div class="a-arrow">▼</div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+    <div class="a-box blue"><h4>稳定接口 /open/v1</h4><small>订单、商品、库存、会员、营业状态、报表……按业内规矩设计、写全文档；只加不改，改出 v2、旧版留 12 个月</small></div>
+    <div class="a-box blue"><h4>后台同款接口 /api/v1/merchant/…</h4><small>后台页面用的那一千多条，密钥也能调 → <b>所有功能第一天就有</b>；跟着后台改，不承诺不变；登录、改密码、开放接口管理、店主专属不开放</small></div>
+    <div class="a-box green"><h4>平台推单 /platform/v1</h4><small>绑定门店、推单、取消、骑手状态、扣款、读商品目录；建的是现有的“平台单”</small></div>
+  </div>
+  <div class="a-arrow">▼</div>
+  <div class="a-box" style="text-align:center"><h4 style="justify-content:center">同一套业务函数（internal/app）· 金额只走 money.go 的 loadMoney → choosePromo → priceMoney → saveMoney 和 pricing.Price · 余额只走 postJournal</h4><small>接单就是 AcceptOrder，平台单就是 PlacePlatformOrder 那一套……操作记录里写“接口：ERP 同步（hm_live_…7Qx2）”</small></div>
+  <div class="a-arrow">▼<small>改了什么，在同一个事务里记一条事件（发件箱）</small></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+    <div class="a-box red"><h4>${I.send()} Worker：Webhook 发送器</h4><small>Standard Webhooks 签名（webhook-id / timestamp / signature）；商家的重试 3 天、平台回调重试 24 小时；3 天一直失败自动停用并通知店主；15 天内可手动重发；另有“事件补拉”接口（30 天）</small></div>
+    <div class="a-box gold"><h4>${I.shield()} 平台后台“开放平台”</h4><small>调用监控（总览、调用方、接口、请求记录、Webhook、平台推单）、接入方、额度规则；告警走现有告警 Webhook。商家后台也能看自己密钥的调用记录。</small></div>
+  </div>
+</div></div>`)
+
+// ===================== 02 密钥列表 + 新建 =====================
+S[2] = () => {
+  const keys = [
+    ['ERP 同步', 'hm_live_…7Qx2', 'live', '全部 3 家门店', ['订单 查看', '商品 编辑', '库存 7 项'], ['money'], '今天 18:19 · 112.204.8.13', '2027-12-01', 'ok'],
+    ['自助点单机（BGC）', 'hm_live_…Lp0d', 'live', 'BGC 店', ['订单 代客下单', '商品 查看'], [], '今天 18:20 · 49.150.2.77', '2026-12-29 <span class="a-amber">14 天后到期</span>', 'ok'],
+    ['旧收银机（换新中）', 'hm_live_…c9Rt', 'live', '马卡蒂店', ['订单 5 项', '会员 2 项'], ['money', 'pii'], '今天 18:02', '<span class="a-amber">明天 18:05 作废（已换新）</span>', 'warn'],
+  ]
+  const list = `<div class="a-card"><h3>密钥 <span class="a-muted">3 把有效 · 最多 20 把 · 只有店主能建、改、作废</span><span class="sp"></span><span class="ob pri">${I.plus(14)} 新建密钥</span></h3>
+    <table class="ot tight"><tr><th>名字</th><th>密钥</th><th>能碰的门店</th><th>权限</th><th>开关</th><th>最后一次用</th><th>到期</th><th></th></tr>
+    ${keys.map(k => `<tr><td><b>${k[0]}</b></td><td><span class="a-key">${k[1]}</span> ${tg('live', '正式')}</td><td>${k[3]}</td><td>${k[4].map(x => `<span class="otag off" style="margin:1px">${x}</span>`).join('')}</td><td>${k[5].includes('money') ? tg('mny', '动钱 ₱20,000/天') : ''} ${k[5].includes('pii') ? tg('pii', '顾客联系方式') : ''}</td><td class="a-muted">${k[6]}</td><td class="a-muted">${k[7]}</td><td><span class="ob sm">管理</span></td></tr>`).join('')}
+    </table>
+    <div class="a-alert info">${I.info()} <span>密钥就像一个<b>不能登录、只能调接口的员工账号</b>：权限就是员工角色权限那几项；永远不是店主，店主专属的事碰不到。操作记录里写“接口：密钥名”。</span></div></div>`
+  const usage = `<div class="a-card"><h3>今天的额度 <span class="a-muted">ERP 同步</span></h3>
+    ${[['读 每秒 10', 4, '峰值 4/秒', ''], ['写 每秒 3', 33, '峰值 1/秒', ''], ['每 15 分钟 5,000', 62, '3,104 次', 'warn'], ['商户今天 100,000', 18, '18,220 次', 'ok']].map(([n, p, t, c]) => `<div class="a-meter"><span>${n}</span><div class="a-bar ${c}"><i style="width:${p}%"></i></div><b class="a-num">${t}</b></div>`).join('')}</div>`
+  const perm = (g, list) => `<div class="g">${g}</div>${list.map(([t, on]) => `<label>${cbx(on)} ${t}</label>`).join('')}`
+  const drawer = `<div class="drawer" style="width:520px"><div class="hd"><h3>新建密钥</h3><span class="sp"></span>${I.x()}</div><div class="bd">
+    <div class="ofield"><label>名字</label><div class="oin">ERP 同步</div></div>
+    <div class="ofield"><label>门店</label><div class="a-row" style="flex-wrap:wrap"><span class="pill on">全部门店（以后新开的也算）</span><span class="pill">马卡蒂店</span><span class="pill">BGC 店</span><span class="pill">机场 T3 店</span></div></div>
+    <div><div class="a-sec">权限（和员工角色权限一样，只能勾你自己有的）</div>
+    <div class="a-perm">${perm('订单', [['查看订单', 1], ['接单出餐', 0], ['代客下单', 0], ['平台下单', 0], ['取消订单', 0], ['售后', 0]])}${perm('商品', [['编辑商品', 1], ['售罄', 1], ['翻译', 0]])}${perm('库存', [['收货入库', 1], ['盘点', 1], ['报损', 1]])}${perm('财务', [['对账', 1], ['账单', 1], ['钱箱', 0]])}</div>
+    <div class="a-muted" style="margin-top:4px">右边会列出“这把密钥能调的接口”（稳定接口 38 个 · 后台同款 214 个）</div></div>
+    <div class="a-sw mny">${sw(true)}<div><b>动钱（默认关）</b><small>退款、退到余额、结账打折/抹零/改实收、储值充值和退储值、记平台扣款。每天上限 <span class="oin" style="display:inline-flex;min-height:24px;padding:1px 8px">₱20,000</span>，超了拒绝</small></div></div>
+    <div class="a-sw">${sw(false)}<div><b>顾客联系方式（默认关）</b><small>不开：手机号只给最后 4 位，地址到街道。开了给全，每次读都留痕</small></div></div>
+    <div class="ofield"><label>只允许这些 IP</label><div class="oin">112.204.8.13</div></div>
+    <div class="ofield"><label>到期</label><div class="oin">1 年后（2027-12-15）</div></div>
+    <div class="a-alert warn">${I.lock()} <span>建之前要<b>开两步验证</b>，还要再输一次密码。</span></div>
+    <div class="a-row"><span class="sp"></span><span class="ob">取消</span><span class="ob pri">输密码并建好</span></div>
+  </div></div>`
+  return board('图 02 商家后台“设置 → 开放接口 → 密钥”：列表和新建', '密钥归商户，店主建；选门店、勾权限（就是员工那 56 项）；“动钱”“顾客联系方式”默认关；可设 IP 白名单和到期；换新的时旧的再用 24 小时（Q2、Q3、Q4、Q5）。', `<div class="frames">${pc(side('开放接口'), `${oaHead(`<span class="ob">${I.book()} 开发文档</span>`)}${oaTabs('密钥')}${list}<div class="a-grid2">${usage}<div class="a-card"><h3>最近的变动</h3><div class="a-muted">12-14 21:05 林老板 换新“旧收银机”的密钥（旧的 12-16 18:05 作废）</div><div class="a-muted">12-01 10:12 林老板 新建“ERP 同步”，打开“动钱”（上限 ₱20,000/天）</div><div class="a-muted">11-30 16:40 林老板 作废“测试脚本”（90 天没用过）</div></div></div>${drawer}`)}</div>`)
+}
+
+// ===================== 03 建好只显示一次 =====================
+S[3] = () => {
+  const dlg = `<div class="mask"><div class="dlg" style="width:720px;display:grid;gap:10px">
+    <h2>${I.key(18)} 密钥建好了</h2>
+    <div class="a-alert warn">${I.warn()} <span><b>只显示这一次。</b>关掉这个窗口以后谁都看不到完整的密钥（我们也只存了它算出来的指纹）。丢了只能作废再建。</span></div>
+    <div class="a-row"><div class="oin a-mono" style="flex:1;font-size:14px">hm_live_8fK2pQ0vXz7aLm3TnB9cRw4sYd6eHj1uG7Qx2</div><span class="ob pri">${I.copy()} 复制</span></div>
+    <div class="a-kv"><span>名字</span><b>ERP 同步</b><span>门店</span><span>全部 3 家（以后新开的也算）</span><span>权限</span><span>查看订单、编辑商品、售罄、收货入库、盘点、报损、对账、账单</span><span>开关</span><span>${tg('mny', '动钱 ₱20,000/天')} 顾客联系方式 关</span><span>只允许 IP</span><span class="a-mono">112.204.8.13</span><span>到期</span><span>2027-12-15</span></div>
+    <div class="a-sec">试一下（在只允许的那台电脑上运行）</div>
+    <div class="a-code"><span class="c"># 读这家商户今天的订单</span>
+curl https://order.hippo.example/open/v1/stores/1203/orders?business_date=2026-12-15 \\
+  -H <span class="s">"Authorization: Bearer hm_live_8fK2…G7Qx2"</span>
+
+<span class="c"># 回来的头里写着还剩多少额度</span>
+<span class="k">HTTP/1.1 200</span>
+<span class="k">X-Request-Id:</span> 7d1c0a9e5b2f4c18
+<span class="k">Hippo-Api-Version:</span> v1
+<span class="k">RateLimit-Policy:</span> "read";q=20;w=2, "15m";q=5000;w=900
+<span class="k">RateLimit:</span> "read";r=19;t=1
+<span class="g">{"data":[{"order_id":"102938","public_no":"Hippo-1532","status":"ready","total":{"amount":37600,"currency":"PHP"}, …}],"next_cursor":"…"}</span></div>
+    <div class="a-row"><span class="a-muted">密钥要像密码一样保管：不要发到群里、不要写进公开的代码</span><span class="sp"></span><span class="ob">${I.book()} 看开发文档</span><span class="ob pri">我已经存好了</span></div>
+  </div></div>`
+  return board('图 03 密钥建好只显示一次', '密钥形如 hm_live_ + 40 位（最后 6 位是校验码，方便扫描有没有泄露）。库里只存 HMAC 指纹；列表只显示 hm_live_…7Qx2。附一条能直接试的命令，回来的头里有额度（第 5.2、8.3 节）。', `<div class="frames">${pc(side('开放接口'), `${oaHead()}${oaTabs('密钥')}<div class="a-card" style="height:620px"></div>${dlg}`)}</div>`)
+}
+
+// ===================== 04 Webhook =====================
+S[4] = () => {
+  const eps = `<div class="a-card"><h3>接收地址 <span class="a-muted">2 个 · 最多 10 个 · 必须 https</span><span class="sp"></span><span class="ob pri">${I.plus(14)} 新加地址</span></h3>
+    <table class="ot tight"><tr><th>地址</th><th>事件</th><th>门店</th><th>近 24 小时</th><th>状态</th><th></th></tr>
+    <tr class="a-hl"><td><span class="a-mono">https://erp.yipinxiang.ph/hippo-hook</span><div class="a-muted">签名密钥 whsec_…a91F · ERP 同步建的</div></td><td>order.* · item.sold_out · stock.low</td><td>全部</td><td><b class="a-green">99.6%</b> <span class="a-muted">1,284 条 · 平均 180 毫秒</span></td><td>${tg('ok', '正常')}</td><td><span class="ob sm">测试</span> <span class="ob sm">改</span></td></tr>
+    <tr class="bad"><td><span class="a-mono">https://pos-bgc.local-shop.ph/notify</span><div class="a-muted">签名密钥 whsec_…77Ze · 自助点单机建的</div></td><td>order.status_changed</td><td>BGC 店</td><td><b class="a-red">0%</b> <span class="a-muted">从 12-14 21:30 起一直失败</span></td><td>${tg('warn', '重试中 · 还剩 2 天 3 小时停用')}</td><td><span class="ob sm">测试</span> <span class="ob sm">改</span></td></tr>
+    </table></div>`
+  const att = [['18:20:04', '第 1 次', '503', '10.0 秒（超时）', 'bad'], ['18:21:05', '第 2 次', '503', '9.8 秒', 'bad'], ['18:26:05', '第 3 次', '—', '连不上（对方服务器没开）', 'bad'], ['18:56:05', '第 4 次', '等待', '30 分钟后', 'off'], ['20:56:05', '第 5 次', '等待', '2 小时后', 'off']]
+  const one = `<div class="a-card"><h3>一条事件的投递 <span class="a-mono a-muted">evt_01JF3Q9X2M7K</span><span class="sp"></span><span class="ob">${I.retry()} 立刻重发</span></h3>
+    <div class="a-kv"><span>事件</span><b>order.status_changed · Hippo-1532 · 在做 → 出餐</b><span>发到</span><span class="a-mono">https://pos-bgc.local-shop.ph/notify</span><span>创建</span><span>18:20:03</span></div>
+    <table class="ot tight"><tr><th>时间</th><th>第几次</th><th>对方回的</th><th>耗时</th></tr>${att.map(a => `<tr><td class="a-num">${a[0]}</td><td>${a[1]}</td><td>${a[2] === '等待' ? tg('off', '等待') : tg(a[4], a[2])}</td><td class="a-muted">${a[3]}</td></tr>`).join('')}</table>
+    <div class="a-muted">重试间隔：1 分钟、5 分钟、30 分钟、2 小时、5 小时、10 小时、之后每 12 小时，一共 3 天；3 天一次都没成功，这个地址自动停用并通知店主。15 天内的事件都能手动重发。</div></div>`
+  const body = `<div class="a-card"><h3>发出去的样子 <span class="a-muted">照 Standard Webhooks 规范</span></h3><div class="a-code"><span class="k">POST</span> https://erp.yipinxiang.ph/hippo-hook
+<span class="k">webhook-id:</span> evt_01JF3Q9X2M7K
+<span class="k">webhook-timestamp:</span> 1797416403
+<span class="k">webhook-signature:</span> v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=
+
+{ <span class="s">"type"</span>: <span class="g">"order.status_changed"</span>,
+  <span class="s">"store_id"</span>: <span class="g">"1203"</span>, <span class="s">"api_version"</span>: <span class="g">"v1"</span>,
+  <span class="s">"data"</span>: { <span class="s">"object"</span>: { <span class="s">"order_id"</span>: <span class="g">"102938"</span>,
+      <span class="s">"status"</span>: <span class="g">"ready"</span>, <span class="s">"version"</span>: 7, … },
+    <span class="s">"previous"</span>: { <span class="s">"status"</span>: <span class="g">"preparing"</span> } } }</div>
+    <div class="a-muted">签名 = HMAC-SHA256(签名密钥, “编号.时间戳.原文”)；对方只认 5 分钟内的。带当时的完整对象和 version，对方收到比手上旧的就丢掉。漏了可以用 GET /open/v1/events?since=… 补拉 30 天。</div></div>`
+  return board('图 04 商家后台“Webhook”：订单一变就通知你的程序', '每个地址勾事件和门店；每次投递记下对方回了什么、花了多久、下次什么时候重试；能测试、能手动重发（第 6.8 节，Q13、Q14）。', `<div class="frames">${pc(side('开放接口'), `${oaHead()}${oaTabs('Webhook')}${eps}<div class="a-grid2">${one}${body}</div>`)}</div>`)
+}
+
+// ===================== 05 外卖平台接入 =====================
+S[5] = () => {
+  const conn = `<div class="a-card"><h3>已连接的平台 <span class="sp"></span><span class="ob pri">${I.link()} 连接一个平台</span></h3>
+    <table class="ot tight"><tr><th>平台</th><th>品牌</th><th>平台店号</th><th>接单方式</th><th>今天推单</th><th>连接于</th><th></th></tr>
+    <tr><td><div class="a-row">${pIc('grab')}<b>Grab</b></div></td><td>一品湘</td><td class="a-mono">GF-4412</td><td>自动接单</td><td><b>38</b> <span class="a-muted">金额不符 1 · 未对应 1</span></td><td class="a-muted">12-02 用绑定码</td><td><span class="ob sm">断开</span></td></tr>
+    <tr><td><div class="a-row">${pIc('grab')}<b>Grab</b></div></td><td>好吃党</td><td class="a-mono">GF-5097</td><td>自动接单</td><td><b>21</b></td><td class="a-muted">12-02 用绑定码</td><td><span class="ob sm">断开</span></td></tr>
+    <tr><td><div class="a-row">${pIc('kn')}<b>KainNow</b></div></td><td>一品湘</td><td class="a-mono">kn-mkt-88</td><td>在河马接单</td><td><b>6</b></td><td class="a-muted">12-10 用绑定码</td><td><span class="ob sm">断开</span></td></tr>
+    <tr><td><div class="a-row">${pIc('fp')}<b>foodpanda</b></div></td><td>一品湘</td><td class="a-muted" colspan="4">还没接推单（foodpanda 要单独授权，见方案 Q12）——照旧在“点单 → 平台下单”手录</td><td></td></tr>
+    </table></div>`
+  const unm = `<div class="a-card"><h3>未对应商品 ${tg('bad', '1')} <span class="a-muted">平台推来、在我们这里找不到的商品</span></h3>
+    <table class="ot tight"><tr><th>平台</th><th>平台上的名字</th><th>平台商品号</th><th>平台单价</th><th>出现</th><th>对上</th></tr>
+    <tr class="bad"><td>${pIc('grab', 20)}</td><td><b>椰子冻</b></td><td class="a-mono">g-555</td><td>₱45.00</td><td>2 张单，最近 GF-128</td><td><div class="oin" style="min-height:28px">选商品…  <span class="a-muted">D07 椰子冻 ₱42.00</span></div></td></tr>
+    </table>
+    <div class="a-muted">对上一次，以后同一个平台商品号自动认。已经下了的单金额不变，库存按对上后补扣（方案 7.5、KF4）。让平台从“商品目录接口”拿我们的编号，就不会再有这种情况。</div></div>`
+  const pushes = `<div class="a-card"><h3>最近推来的单 <span class="sp"></span><span class="a-muted">今天 65 张 · 被拒 0</span></h3>
+    <table class="ot tight"><tr><th>时间</th><th>平台单号</th><th>品牌</th><th>我们算的实付</th><th>平台说的</th><th>核对</th></tr>
+    <tr><td>18:12</td><td class="a-mono">GF-123</td><td>一品湘</td><td class="a-num">₱376.00</td><td class="a-num">₱376.00</td><td>${tg('ok', '一致')}</td></tr>
+    <tr class="bad"><td>18:05</td><td class="a-mono">GF-121</td><td>一品湘</td><td class="a-num">₱376.00</td><td class="a-num">₱375.50</td><td>${tg('bad', '差 ₱0.50')}</td></tr>
+    <tr><td>17:58</td><td class="a-mono">GF-128</td><td>一品湘</td><td class="a-num">₱455.00</td><td class="a-num">₱455.00</td><td>${tg('ok', '一致')} ${tg('warn', '1 行未对应')}</td></tr>
+    <tr><td>17:41</td><td class="a-mono">KN-9031</td><td>一品湘</td><td class="a-num">₱512.00</td><td class="a-num">₱512.00</td><td>${tg('ok', '一致')}</td></tr></table></div>`
+  const dlg = `<div class="drawer" style="width:430px"><div class="hd"><h3>连接一个平台</h3><span class="sp"></span>${I.x()}</div><div class="bd">
+    <div class="ofield"><label>平台</label><div class="a-row"><span class="pill on">${pIc('grab', 18)} Grab</span><span class="pill">${pIc('kn', 18)} KainNow</span></div></div>
+    <div class="ofield"><label>品牌</label><div class="a-row"><span class="pill on">一品湘</span><span class="pill">好吃党</span></div></div>
+    <div class="ofield"><label>门店</label><div class="oin">马卡蒂店</div></div>
+    <div class="a-sec">绑定码</div>
+    <div class="a-bigcode">K7Q4-9MX2</div>
+    <div class="a-muted" style="text-align:center">30 分钟内有效 · 只能用一次 · 还剩 29:41</div>
+    <div class="a-steps">
+      <div class="st2"><span class="n">1</span><span>把这个码填进 Grab 商家后台的“收银系统连接”，或告诉 Grab 的对接人</span></div>
+      <div class="st2"><span class="n">2</span><span>Grab 用它连上你在 Grab 的店（店号会显示在上面的列表里）</span></div>
+      <div class="st2"><span class="n">3</span><span>之后 Grab 上的单自动进订单台、进后厨；出餐时我们告诉 Grab</span></div>
+    </div>
+    <div class="a-alert info">${I.info()} <span>为什么要码：平台填错一个数字，单就进了别人的店；码等于你亲口确认“这家平台店就是我”。随时可以断开。</span></div>
+  </div></div>`
+  return board('图 05 商家后台“外卖平台接入”：用绑定码连上平台，看推单和未对应商品', '商家生成 8 位绑定码交给平台（30 分钟、一次性）；连上后平台的单自动进来。对不上的商品不拒单，挂“未对应商品”，对上一次以后自动认（第 5.4、7.5 节，Q7、Q9）。', `<div class="frames">${pc(side('开放接口'), `${oaHead()}${oaTabs('外卖平台接入')}${conn}<div class="a-grid2">${pushes}${unm}</div>${dlg}`)}</div>`)
+}
+
+// ===================== 06 订单台里推来的单 =====================
+S[6] = () => {
+  const list = `<div style="width:330px;flex:none;display:grid;gap:8px;align-content:start">
+    ${[['GF-128', 'grab', '在做', '辣子鸡 ×2、椰子冻（Grab）×1', '₱455.00', '1 行未对应', 1], ['GF-121', 'grab', '在做', '辣子鸡 ×2、矿泉水 ×1', '₱376.00', '金额不符', 0], ['Hippo-1532', '', '出餐', '小炒肉 ×1、米饭 ×2', '₱182.00', '', 0], ['KN-9031', 'kn', '待接单', '剁椒鱼头 ×1、米饭 ×3', '₱512.00', '在河马接单', 0]].map(([n, p, s, it, t, w, on]) => `<div class="a-card" style="padding:9px 11px;gap:4px;${on ? 'box-shadow:0 0 0 2px #c7402d' : ''}"><div class="a-row">${p ? pIc(p, 22) : '<span class="a-plat" style="background:#a02c20;width:22px;height:22px">河</span>'}<b class="a-mono" style="font-size:14px">${n}</b><span class="sp"></span>${tg(s === '待接单' ? 'warn' : 'info', s)}</div><div class="a-muted">${it}</div><div class="a-row"><b class="a-num">${t}</b><span class="sp"></span>${w ? tg(w === '金额不符' || w.includes('未对应') ? 'bad' : 'warn', w) : ''}</div></div>`).join('')}</div>`
+  const det = `<div class="a-card" style="flex:1"><h3>${pIc('grab', 24)} <span class="a-mono" style="font-size:18px">GF-128</span> ${tg('info', '在做')} <span class="otag off">来源：Grab 接口</span><span class="otag off">一品湘</span><span class="sp"></span><span class="ob">出餐</span></h3>
+    <div class="a-alert bad">${I.warn()} <span><b>有 1 行商品没对上：</b>“椰子冻（Grab）”平台商品号 g-555。后厨照样显示名字，库存先不扣。<u>去对上</u>（对上一次以后自动认）</span></div>
+    <table class="ot tight"><tr><th>商品</th><th>数量</th><th>平台单价</th><th class="r">小计</th><th class="r">分摊的税</th></tr>
+    <tr><td><b>辣子鸡</b> <span class="a-muted">A12 · 大份</span><div class="a-muted">备注：少辣</div></td><td>2</td><td class="a-num">₱205.00 <span class="a-muted">我们的 Grab 价 ₱203.00</span></td><td class="r a-num">₱410.00</td><td class="r a-num">₱43.93</td></tr>
+    <tr class="bad"><td><b>椰子冻（Grab）</b> ${tg('bad', '未对应')}</td><td>1</td><td class="a-num">₱45.00</td><td class="r a-num">₱45.00</td><td class="r a-num">₱4.82</td></tr></table>
+    <div class="calc"><div class="r"><span>商品小计</span><b>₱455.00</b></div><div class="r"><span>商家出资 / 平台出资</span><span>₱0.00 / ₱0.00</span></div><div class="r"><span>其中税（12%，含在价里）</span><span>₱48.75</span></div><div class="r tot"><span>顾客实付（我们算的）</span><span>₱455.00</span></div><div class="r"><span>平台说的顾客实付</span><span class="a-green">₱455.00 ${tg('ok', '一致')}</span></div><div class="r"><span>佣金（30%，按我们设的比例）</span><span>−₱136.50</span></div><div class="r"><span>预计到账</span><b>₱318.50</b></div></div>
+    <div class="a-sec" style="margin-top:4px">另一张：GF-121 金额不符时，订单台这样提示</div>
+    <div class="a-alert warn">${I.warn()} <span><b>金额和平台对不上：</b>平台说顾客实付 ₱375.50，我们按平台单价算是 ₱376.00，差 ₱0.50。单照常做，订单金额不自动改。确认是平台少给了，可以 <u>记一笔平台扣款 ₱0.50</u>（预计到账 ₱277.20 → ₱276.70）。对账页“平台推单金额不符”也会列出来。</span></div>
+    <div class="a-muted">时间线：18:12:03 Grab 推单（自动接单）· 18:12:04 后厨打印 · 18:19 骑手已派（Grab 告诉我们）· 出餐后我们告诉 Grab</div></div>`
+  return board('图 06 订单台：平台推来的单', '推来的单就是现有的“平台单”（单号用平台的），只多了来源、平台单价、金额核对和未对应商品的提示。数字就是方案第 13.3 节的手算样例 KF-S3 和 KF-S2。', `<div class="frames">${pc(side('商品订单'), `${head('商品订单', '今天 18:20 · 进行中 14 张')}${tabs([['进行中', '14'], ['待接单', '!1'], ['已完成', '96'], ['售后']], '进行中')}<div style="display:flex;gap:12px">${list}${det}</div>`)}</div>`)
+}
+
+// ===================== 07 推单流程（时序） =====================
+S[7] = () => {
+  const X = [195, 585, 975, 1365] // 四条生命线的中心
+  const msg = (from, to, text, back = false) => {
+    const l = Math.min(X[from], X[to]), r = Math.max(X[from], X[to]), dir = X[to] > X[from] ? 'r' : 'l'
+    return `<div class="a-msg"><div class="ln ${dir} ${back ? 'back' : ''}" style="left:${l - 22}px;width:${r - l}px"></div><div class="tx" style="left:${l - 22 + 10}px">${text}</div></div>`
+  }
+  const self = (at, text) => `<div class="a-msg" style="height:auto;padding:2px 0 6px"><div class="self" style="position:relative;top:0;margin-left:${X[at] - 22 - 190}px;width:380px;white-space:normal;z-index:1">${text}</div></div>`
+  const sep = (t) => `<div style="text-align:center"><span class="a-sep">${t}</span></div>`
+  const body = [
+    sep('一、推单'),
+    msg(0, 1, '<b>① POST /platform/v1/orders</b>　平台单号 GF-123 · 店号 GF-4412 · 商品和平台单价 · 优惠 · 顾客实付 376.00'),
+    self(1, '认令牌 → 店号找门店（已绑定）→ 平台单号查重 → 对商品（编号 → 以前对上过 → 未对应商品）→ 引擎算钱（单价用平台的）→ 建平台单、自动接单'),
+    msg(1, 2, '新订单：后厨打印、订单台响铃（和现在的平台单一样）'),
+    msg(1, 0, '② 201：order_id、status=accepted、amount_check=ok、unmatched_lines=0', true),
+    msg(0, 1, '网络断了没收到回复？同一个平台单号再推一次 → 回 200 和第一次一样的内容（replayed），不会多一张单'),
+    sep('二、做和取'),
+    msg(2, 1, '店员点“出餐”'),
+    msg(1, 0, '③ 回调 order.ready（签名，失败重试 5 秒、15 秒、1 分钟……到 24 小时）', true),
+    msg(0, 1, '④ POST …/GF-123/rider：已派 → 到店 → 取走 → 送达（带平台时间，旧的忽略）'),
+    msg(1, 2, '订单台显示骑手状态'),
+    sep('三、出事的时候'),
+    msg(0, 1, '⑤ POST …/GF-123/cancel：顾客在平台取消（原因）→ 我们取消，后厨停做，已做的按现有规则记损耗'),
+    msg(0, 1, '⑥ POST …/GF-123/adjustments：平台事后扣商家 ₱80.00（漏送一瓶水）→ 记“平台扣款”（现有功能，D7、D11）'),
+    msg(1, 3, '金额不符、推单被拒、回调连续失败 → 平台后台“开放平台”告警；对账页列出金额不符'),
+    msg(1, 2, '金额不符、未对应商品 → 订单台提示（图 06）'),
+  ].join('')
+  return board('图 07 推单流程：平台推单 → 我们建单 → 后厨 → 回调平台', '默认“自动接单”（平台那边已接过，和现在手录平台单一样）；接入方可改成“在河马接单”，那时 ② 回的是“待接单”，店员接或拒后我们回调 order.accepted / order.rejected（第 7.2–7.8 节，Q8–Q10）。', `
+  <div class="frames"><div class="a-seq"><div class="hd"><div style="background:#e9f5ec">${pIc('grab', 18)} 外卖平台（Grab / KainNow）</div><div style="background:#2b211c;color:#f4cf73">河马：/platform/v1</div><div style="background:#fff7e6">门店（订单台、后厨）</div><div style="background:#e4eef8">平台后台“开放平台”</div></div>
+  <div class="body">${X.map(x => `<div class="lifel" style="left:${x - 22}px"></div>`).join('')}${body}</div></div></div>`)
+}
+
+// ===================== 08 限流五层 =====================
+S[8] = () => {
+  const L = [
+    ['1', '门口总闸', 'Nginx（limit_req），按 IP', '挡最粗的刷：任何人打 /open/、/platform/ 的总次数', '每个 IP 每秒 50 次，突发 100'],
+    ['2', '每个调用方', 'Go 中间件，令牌桶', '每把密钥 / 每个接入方，<b>读、写、重活（报表、导出、批量）分开记</b>；推单单独一个额度，每家门店再限一层', '密钥：读 10/秒、写 3/秒、重活 6/分钟、每 15 分钟 5,000 次<br>推单：每秒 30 单、每家店每分钟 30 单'],
+    ['3', '每个商户合计', '同上，加每天总量', '一个商户所有密钥加起来；每天的总量用监控每 10 秒落库的计数算', '每秒 20 次；每天 100,000 次'],
+    ['4', '同时在跑', '同上', '每把密钥、每个接入方同时最多几个请求；全部开放接口加起来最多占数据库连接池的一半', '密钥 5 个；接入方 20 个'],
+    ['5', '忙时让路', '看数据库连接池和最近 P95', '服务器忙时：开放接口的读和 Webhook 先停 → 开放接口的写 → 平台推单最后才让；顾客下单、店员页面照常', '503 + Retry-After: 5；平台重推靠平台单号去重'],
+  ]
+  return board('图 08 限流五层：先保服务器，再保顾客下单和平台推单', '额度是默认值，平台管理员在“开放平台 → 额度规则”能给某个商户、某把密钥、某个接入方单独调（第 8 节，Q17–Q19）。参照：Toast 每秒 20、每 15 分钟 1 万；Shopify 普通店每秒 2；Stripe 正式每秒 100。', `
+  <div class="frames"><div class="a-dia"><div class="a-layers">${L.map(l => `<div class="a-layer"><span class="no">${l[0]}</span><div><h4>${l[1]}</h4><small>${l[2]}</small></div><small style="font-size:13px;color:#3b2a20">${l[3]}</small><div class="a-tag info" style="white-space:normal;line-height:1.45;padding:4px 10px;border-radius:8px;font-size:12px">${l[4]}</div></div>`).join('')}</div>
+  <div class="a-grid2">
+    <div class="a-card"><h3>每个响应都告诉对方还剩多少（IETF 草案写法）</h3><div class="a-code"><span class="k">RateLimit-Policy:</span> "read";q=20;w=2, "15m";q=5000;w=900
+<span class="k">RateLimit:</span> "read";r=17;t=1</div><div class="a-muted">q 额度、w 窗口秒数（20 次 / 2 秒 = 每秒 10、突发 20）、r 还剩、t 几秒后恢复。另外：每页最多 100 条、时间范围最多 31 天、导出改成后台任务、请求体最大 1 MB、单个请求最长 10 秒；认人失败每个 IP 每分钟 10 次，超了锁 15 分钟。</div></div>
+    <div class="a-card"><h3>被限了，对方收到的</h3><div class="a-code"><span class="r">HTTP/1.1 429 Too Many Requests</span>
+<span class="k">Retry-After:</span> 2
+{"error":{"code":"RATE_LIMITED",
+  "message":"too many requests, slow down",
+  "details":{"limit":"read","retry_after":2},
+  "request_id":"7d1c0a9e5b2f4c18"}}</div><div class="a-muted">limit 写明是哪一层（read / write / heavy / 15m / daily / concurrent / merchant），对方一看就知道等多久。多台服务器时每台按“在线台数”平分额度，不加 Redis（Q18）。</div></div>
+  </div></div></div>`)
+}
+
+// ===================== 09 平台后台总览 =====================
+S[9] = () => {
+  const kp = [['调用次数（24 小时）', '1,284,032', '比昨天 +6%'], ['出错率（5xx）', '0.04%', '512 次'], ['被限流（429）', '18,206', '其中 1 个调用方占 91%', 'warn'], ['P95 耗时', '182 毫秒', 'P50 38 毫秒'], ['在用的密钥 / 接入方', '146 / 3', '商户 61 家'], ['平台推单（今天）', '2,418', '被拒 3 · 金额不符 11 · 未对应 7'], ['Webhook 投递成功率', '99.1%', '重试中 2 个地址', 'warn']]
+  const bars = Array.from({ length: 72 }, (_, i) => { const base = 30 + 45 * Math.sin((i - 18) / 72 * Math.PI * 2) ** 2 + (i > 56 && i < 62 ? 25 : 0); const lim = i > 56 && i < 62 ? 18 : 2; const e4 = 3, e5 = i === 40 ? 4 : 0.4; return `<span><i style="height:${base}px;background:#7fa6c9"></i><i style="height:${e4}px;background:#e0a100"></i><i style="height:${lim}px;background:#d97706"></i><i style="height:${e5}px;background:#c0392b"></i></span>` }).join('')
+  const rank = (t, rows) => `<div class="a-card"><h3>${t}</h3><table class="ot tight">${rows.map(r => `<tr><td>${r[0]}</td><td class="a-muted">${r[1]}</td><td class="r a-num"><b>${r[2]}</b></td></tr>`).join('')}</table></div>`
+  return board('图 09 平台后台“开放平台 → 调用监控”总览', '按“谁调的”看：调用量、出错、限流、耗时、平台推单、Webhook；告警条点进去到对应的调用方。现有“监控 → API 监控”保留，加“来源”筛选（第 9 节，Q20–Q22）。', `<div class="frames">${pc(aside('调用监控'), `${head('调用监控', '开放接口和平台推单 · 每 10 秒刷新', `<span class="oseg"><span>1 小时</span><span class="on">24 小时</span><span>7 天</span><span>30 天</span></span>`)}${tabs([['总览'], ['调用方', '149'], ['接口'], ['请求记录'], ['Webhook', '!2'], ['平台推单']], '总览')}
+    <div class="a-alert bad">${I.warn()} <span><b>被限流暴增：</b>商户“鲜果时光” 的密钥“库存同步”（hm_live_…Qp81）5 分钟 429 达 3,120 次，多半是程序写错了在死循环。<u>看这个调用方</u> · 已发站内消息给店主</span></div>
+    <div class="a-alert warn">${I.warn()} <span><b>金额不符增多：</b>接入方 KainNow 今天金额不符 6.1%（超过 5%），<u>看推单</u></span></div>
+    <div class="c-kpis" style="grid-template-columns:repeat(7,1fr)">${kp.map(k => `<div class="c-kpi ${k[3] || ''}"><span>${k[0]}</span><b style="font-size:19px">${k[1]}</b><em>${k[2]}</em></div>`).join('')}</div>
+    <div class="a-card"><h3>每 20 分钟调用量 <span class="sp"></span><span class="a-legend"><span><i style="background:#7fa6c9"></i>成功</span><span><i style="background:#e0a100"></i>4xx</span><span><i style="background:#d97706"></i>429</span><span><i style="background:#c0392b"></i>5xx</span></span></h3><div class="a-chart">${bars}</div><div class="a-row a-muted"><span>昨天 18:20</span><span class="sp"></span><span>今天 06:00</span><span class="sp"></span><span>现在</span></div></div>
+    <div class="a-grid3">${rank('调用最多', [['一品湘餐饮 · ERP 同步', '商户密钥', '212,880'], ['Grab', '接入方', '96,310'], ['鲜果时光 · 库存同步', '商户密钥', '88,402'], ['KainNow', '接入方', '41,127'], ['湘味小厨 · 收银机', '商户密钥', '30,551']])}${rank('出错最多（5xx）', [['湘味小厨 · 收银机', 'POST …/orders/:id/void', '128'], ['一品湘餐饮 · ERP 同步', 'GET /open/v1/reports/daily', '61'], ['Grab', 'POST /platform/v1/orders', '3']])}${rank('被限流最多', [['鲜果时光 · 库存同步', 'write · 每秒 3', '16,580'], ['老王烧烤 · 脚本', '15m · 5,000', '1,204'], ['KainNow', 'catalog · 每店每分钟 1', '311']])}</div>`)}</div>`)
+}
+
+// ===================== 10 调用方详情 =====================
+S[10] = () => {
+  const lim = [['读 每秒 10', 30, '3/秒', ''], ['写 每秒 3', 100, '3/秒（满）', 'bad'], ['重活 每分钟 6', 0, '0', ''], ['每 15 分钟 5,000', 100, '5,000（满，13 分钟后恢复）', 'bad'], ['商户今天 100,000', 89, '88,402', 'warn'], ['同时在跑 5', 40, '2', '']]
+  const hours = Array.from({ length: 24 * 7 }, (_, i) => { const v = i > 160 ? 120 : 14 + 10 * Math.sin(i / 24 * Math.PI * 2) ** 2; return `<span><i style="height:${Math.min(v, 110)}px;background:${i > 160 ? '#d97706' : '#7fa6c9'}"></i></span>` }).join('')
+  const ops = `<div class="a-card"><h3>操作 <span class="a-muted">每个操作要写原因，进操作记录</span></h3>
+    <div class="a-row" style="flex-wrap:wrap"><span class="ob line">${I.pause()} 暂停（立刻拒，告诉商户为什么）</span><span class="ob">调额度</span><span class="ob">恢复</span><span class="ob" style="color:#b3261e;border-color:#e8a397">作废（泄露或商户要求时）</span></div>
+    <div class="ofield"><label>原因</label><div class="oin">写操作每秒顶满、15 分钟额度用完还在重试，像死循环；已联系店主</div></div></div>`
+  return board('图 10 一个调用方的详情：额度用了多少、调了什么、错在哪', '平台管理员能暂停、调额度、作废；店主在商家后台的“调用记录”看到同样的数（第 9.2 节）。', `<div class="frames">${pc(aside('调用监控'), `${head('库存同步 <span class="a-key">hm_live_…Qp81</span>', '商户：鲜果时光（3 家门店）· 店主 陈小姐 · 建于 11-21 · 门店：全部 · 权限：库存 7 项、商品 售罄 · 动钱 关 · 顾客联系方式 关 · 只允许 IP 未设', `${tg('warn', '被限流中')}`)}
+    <div class="a-grid2"><div class="a-card"><h3>额度（现在）</h3>${lim.map(([n, p, t, c]) => `<div class="a-meter"><span>${n}</span><div class="a-bar ${c}"><i style="width:${p}%"></i></div><b class="a-num">${t}</b></div>`).join('')}</div>
+    <div class="a-card"><h3>近 7 天每小时调用 <span class="sp"></span><span class="a-muted">从 18:05 起突然变成每小时 1 万多次</span></h3><div class="a-chart" style="height:120px;gap:0">${hours}</div><div class="a-row a-muted"><span>12-09</span><span class="sp"></span><span>今天</span></div></div></div>
+    <div class="a-grid2"><div class="a-card"><h3>它调的接口（24 小时）</h3><table class="ot tight"><tr><th>接口</th><th class="r">次数</th><th class="r">429</th><th class="r">4xx</th><th class="r">P95</th></tr>
+      <tr class="bad"><td class="a-mono">PATCH /open/v1/stock/items/:id</td><td class="r a-num">71,204</td><td class="r a-num">16,580</td><td class="r a-num">42</td><td class="r a-num">61 毫秒</td></tr>
+      <tr><td class="a-mono">GET /open/v1/stock/items</td><td class="r a-num">15,980</td><td class="r a-num">0</td><td class="r a-num">0</td><td class="r a-num">88 毫秒</td></tr>
+      <tr><td class="a-mono">POST /open/v1/items/:id/sold-out</td><td class="r a-num">1,218</td><td class="r a-num">0</td><td class="r a-num">3</td><td class="r a-num">44 毫秒</td></tr></table></div>
+    <div class="a-card"><h3>出错（24 小时）</h3><table class="ot tight"><tr><th>错误码</th><th>接口</th><th class="r">次数</th><th>最近一次</th></tr>
+      <tr><td>${tg('warn', 'RATE_LIMITED')}</td><td class="a-mono">PATCH …/stock/items/:id</td><td class="r a-num">16,580</td><td class="a-mono a-muted">18:19:58 · 9be1…</td></tr>
+      <tr><td>${tg('off', 'IDEMPOTENCY_CONFLICT')}</td><td class="a-mono">PATCH …/stock/items/:id</td><td class="r a-num">42</td><td class="a-mono a-muted">18:07:12 · 3a0c…</td></tr>
+      <tr><td>${tg('off', 'VALIDATION')}</td><td class="a-mono">POST …/sold-out</td><td class="r a-num">3</td><td class="a-muted">字段 reason 太长</td></tr></table></div></div>${ops}`)}</div>`)
+}
+
+// ===================== 11 请求记录 =====================
+S[11] = () => {
+  const rows = [['18:20:04.112', 'POST', '/platform/v1/orders', 'Grab', '马卡蒂店', '201', '', '143', 0], ['18:20:03.870', 'PATCH', '/open/v1/stock/items/:id', '鲜果时光 · 库存同步', 'Cubao 店', '429', 'RATE_LIMITED', '1', 2], ['18:20:03.541', 'GET', '/open/v1/stores/:id/orders', '一品湘餐饮 · ERP 同步', '全部', '200', '', '64', 0], ['18:20:02.988', 'POST', '/api/v1/merchant/orders/:id/void', '湘味小厨 · 收银机', 'BGC 店', '500', 'INTERNAL', '2,310', 1], ['18:20:02.400', 'POST', '/platform/v1/orders', 'KainNow', 'Ortigas 店', '403', 'STORE_NOT_BOUND', '9', 2], ['18:20:01.776', 'POST', '/open/v1/orders/:id/refunds', '一品湘餐饮 · ERP 同步', '马卡蒂店', '403', 'API_MONEY_CAP', '21', 2], ['18:20:01.102', 'GET', '/platform/v1/stores/:ref/catalog', 'Grab', 'BGC 店', '200', '', '211', 0]]
+  const cls = (s) => s.startsWith('2') ? 'ok' : s === '429' || s.startsWith('4') ? 'warn' : 'bad'
+  const table = `<div class="a-card"><div class="a-row" style="flex-wrap:wrap"><div class="oin" style="width:260px">${I.search()} 请求号 / 调用方 / 商户</div><span class="pill">接口 ${I.chev}</span><span class="pill">状态 ${I.chev}</span><span class="pill">只看出错的</span><span class="pill">门店 ${I.chev}</span><span class="pill">最近 1 小时 ${I.chev}</span><span class="sp"></span><span class="ob">${I.dl()} 导出 CSV</span></div>
+    <table class="ot tight"><tr><th>时间</th><th>状态</th><th>错误码</th><th>接口</th><th>调用方</th><th>门店</th><th class="r">耗时（毫秒）</th></tr>
+    ${rows.map(r => `<tr class="${r[8] === 1 ? 'a-hl' : ''}"><td class="a-num a-mono">${r[0]}</td><td>${tg(cls(r[5]), r[5])}</td><td class="a-mono" style="font-size:11.5px">${r[6]}</td><td><b style="font-size:11.5px">${r[1]}</b> <span class="a-mono">${r[2]}</span></td><td>${r[3]}</td><td class="a-muted">${r[4]}</td><td class="r a-num">${r[7]}</td></tr>`).join('')}</table>
+    <div class="a-muted">成功的请求留 7 天，出错的留 30 天；只记“谁、哪个接口、哪家店、结果、耗时”，<b>不存请求和响应的正文</b>（里面有顾客手机号、地址），平台推单原文另外加密存 30 天（Q20）。</div></div>`
+  const dr = `<div class="drawer" style="width:440px"><div class="hd"><h3>一条请求</h3><span class="sp"></span>${I.x()}</div><div class="bd">
+    <div class="a-row">${tg('bad', '500 INTERNAL')}<span class="a-muted">后台同款接口</span></div>
+    <div class="a-kv"><span>请求号</span><span class="a-mono">5e2b9f01c7d4a836</span><span>时间</span><span>12-15 18:20:02.988（马尼拉）</span><span>耗时</span><span>2,310 毫秒</span><span>调用方</span><span>湘味小厨 · 收银机 <span class="a-key">hm_live_…r2Vb</span></span><span>门店</span><span>BGC 店</span><span>接口</span><span class="a-mono">POST /api/v1/merchant/orders/:id/void</span><span>对象</span><span>订单 Hippo-1188</span><span>IP</span><span class="a-mono">49.150.2.77（菲律宾）</span><span>幂等键</span><span class="a-mono">c0ffee12-…-77ab · 第一次</span><span>额度</span><span>写 还剩 2/3 · 15 分钟 还剩 4,812</span></div>
+    <div class="a-line"></div>
+    <div class="a-sec">内部错误（只给平台看，商家只看到请求号）</div>
+    <div class="a-code" style="white-space:pre-wrap">void order 88213: refund line 3: deadlock detected (SQLSTATE 40P01)</div>
+    <div class="a-alert info">${I.info()} <span>请求号和服务器日志、商家看到的错误里的号一样，直接拿去查日志。同一把密钥 1 小时内这个接口还错了 6 次，<u>看全部</u>。</span></div>
+  </div></div>`
+  return board('图 11 请求记录：一条一条查', '按请求号、调用方、商户、门店、接口、状态码、错误码、时间筛选；点开一条看详情。商家后台“调用记录”只看自己的密钥，内容一样（第 9.2、9.3 节）。', `<div class="frames">${pc(aside('调用监控'), `${head('调用监控', '开放接口和平台推单')}${tabs([['总览'], ['调用方', '149'], ['接口'], ['请求记录'], ['Webhook', '!2'], ['平台推单']], '请求记录')}${table}${dr}`)}</div>`)
+}
+
+// ===================== 12 接入方 =====================
+S[12] = () => {
+  const rows = [['grab', 'Grab', '外卖平台 · Grab', 'cl_grab_ph_01', '自动接单', '412', '96,310', '99.9%', '0.4%', '99.7%', 'ok'], ['kn', 'KainNow', '外卖平台 · KainNow', 'cl_kainnow_7d2', '在河马接单', '37', '41,127', '99.8%', '6.1%', '98.2%', 'warn'], ['fp', 'foodpanda（测试）', '外卖平台 · foodpanda', 'cl_fp_sandbox', '自动接单', '沙箱 2', '1,204', '100%', '0%', '100%', 'off']]
+  const table = `<div class="a-card"><h3>接入方 <span class="a-muted">外卖平台和聚合商 · 正式 2 · 沙箱 1</span><span class="sp"></span><span class="ob pri">${I.plus(14)} 新建接入方</span></h3>
+    <table class="ot tight"><tr><th>接入方</th><th>关联的外卖平台</th><th>客户端编号</th><th>接单方式</th><th class="r">绑定门店</th><th class="r">24 小时调用</th><th class="r">推单成功</th><th class="r">金额不符</th><th class="r">回调成功</th><th>状态</th></tr>
+    ${rows.map(r => `<tr class="${r[10] === 'warn' ? 'a-hl' : ''}"><td><div class="a-row">${pIc(r[0], 24)}<b>${r[1]}</b></div></td><td class="a-muted">${r[2]}</td><td class="a-mono">${r[3]}</td><td>${r[4]}</td><td class="r a-num">${r[5]}</td><td class="r a-num">${r[6]}</td><td class="r a-num">${r[7]}</td><td class="r a-num ${r[10] === 'warn' ? 'a-red' : ''}">${r[8]}</td><td class="r a-num">${r[9]}</td><td>${r[10] === 'off' ? tg('test', '沙箱') : r[10] === 'warn' ? tg('warn', '金额不符偏多') : tg('ok', '正常')}</td></tr>`).join('')}</table></div>`
+  const form = `<div class="a-card"><h3>KainNow 的设置</h3>
+    <div class="ofield"><label>关联平台</label><div class="a-row"><span class="pill on">${pIc('kn', 18)} KainNow（前缀 KN、菲律宾、佣金 25%）</span></div></div>
+    <div class="ofield"><label>客户端编号</label><div class="a-row"><span class="a-key">cl_kainnow_7d2</span><span class="ob sm">换客户端密钥</span><span class="a-muted">新旧并存 24 小时</span></div></div>
+    <div class="ofield"><label>回调地址</label><div class="oin a-mono">https://api.kainnow.ph/hippo/callback</div></div>
+    <div class="ofield"><label>接单方式</label><div class="a-row"><span class="pill">自动接单</span><span class="pill on">在河马接单</span><span class="a-muted">店员接 / 拒后回调平台</span></div></div>
+    <div class="ofield"><label>来源 IP</label><div class="oin a-mono">203.177.10.0/24</div></div>
+    <div class="ofield"><label>额度</label><div class="a-row"><span class="otag off">推单 每秒 30 · 每店每分钟 30</span><span class="otag off">查询 每秒 20</span><span class="ob sm">单独调</span></div></div>
+    <div class="a-row"><span class="ob line">${I.pause()} 暂停</span><span class="sp"></span><span class="ob pri">保存</span></div></div>`
+  const why = `<div class="a-card"><h3>KainNow 今天的金额不符（6.1%）</h3><table class="ot tight"><tr><th>平台单号</th><th>门店</th><th class="r">平台说的</th><th class="r">我们算的</th><th class="r">差</th></tr>
+    <tr><td class="a-mono">KN-9017</td><td>马卡蒂店</td><td class="r a-num">₱512.00</td><td class="r a-num">₱512.50</td><td class="r a-num a-red">₱0.50</td></tr>
+    <tr><td class="a-mono">KN-8990</td><td>Ortigas 店</td><td class="r a-num">₱298.00</td><td class="r a-num">₱298.50</td><td class="r a-num a-red">₱0.50</td></tr>
+    <tr><td class="a-mono">KN-8871</td><td>BGC 店</td><td class="r a-num">₱180.00</td><td class="r a-num">₱180.50</td><td class="r a-num a-red">₱0.50</td></tr></table>
+    <div class="a-alert warn">${I.info()} <span>都差 ₱0.50：多半是 KainNow 推单时把顾客实付抹掉了零头。<u>看一张推单原文</u>（解密显示，查看留痕），再联系 KainNow 的对接人。订单金额不会自动改（KF3）。</span></div>
+    <div class="a-sec">绑定码连上的门店 37 家 · 最近：12-15 17:02 湘味小厨 BGC 店</div></div>`
+  return board('图 12 平台后台“开放平台 → 接入方”：给外卖平台发凭证、看推单质量', '每个外卖平台（或聚合商）一个接入方：客户端编号 + 密钥换 1 小时令牌、回调地址、接单方式、来源 IP、额度；门店由商家用绑定码连（第 5.3、5.4、7 节，Q6、Q7、Q10）。', `<div class="frames">${pc(aside('接入方'), `${head('接入方', '外卖平台和聚合商用客户端编号 + 密钥调 /platform/v1')}${table}<div class="a-grid2">${form}${why}</div>`)}</div>`)
+}
+
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = (S[n] || S[1])()
+</script>
+</body>
+</html>
