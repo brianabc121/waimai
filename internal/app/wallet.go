@@ -117,9 +117,18 @@ func bookAccount(ctx context.Context, tx pgx.Tx, kind string, branchID, merchant
 	} else if branchID != 0 {
 		branch = &branchID
 	}
-	// a customer's account opened at a store whose balances are frozen starts frozen (J5)
-	if _, err := tx.Exec(ctx, `INSERT INTO wallet_accounts (kind, branch_id, merchant_id, customer_id, currency, frozen)
-		VALUES ($1,$2,$5,$3,$4, $3::bigint IS NOT NULL AND COALESCE((SELECT credit_frozen FROM branches WHERE id=$6), false))
+	// A customer's account opened at a store whose balances are frozen starts
+	// frozen (J5). So does one opened beside the customer's other balances
+	// there that the platform froze on their own: they go together (review
+	// 5b80f72 B04-4).
+	if _, err := tx.Exec(ctx, `INSERT INTO wallet_accounts (kind, branch_id, merchant_id, customer_id, currency, frozen, frozen_own, frozen_note)
+		SELECT $1,$2,$5,$3,$4, $3::bigint IS NOT NULL AND (COALESCE((SELECT credit_frozen FROM branches WHERE id=$6), false) OR sib.own),
+			sib.own, sib.note
+		FROM (SELECT COALESCE(bool_or(s.frozen_own), false) AS own, COALESCE(max(s.frozen_note) FILTER (WHERE s.frozen_own), '') AS note
+			FROM wallet_accounts s WHERE $1 IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')
+				AND s.customer_id = $3 AND s.currency = $4 AND COALESCE(s.branch_id, 0) = COALESCE($2::bigint, 0)
+				AND COALESCE(s.merchant_id, 0) = COALESCE($5::bigint, 0)
+				AND s.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')) sib
 		ON CONFLICT DO NOTHING`, kind, branch, cust, currency, merchant, branchID); err != nil {
 		return nil, wrap("open wallet account", err)
 	}

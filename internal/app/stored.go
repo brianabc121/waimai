@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"strings"
@@ -661,8 +662,9 @@ func (a *App) StoredOffers(ctx context.Context, slug string, customerID int64) (
 func tierOpen(ctx context.Context, q Querier, branchID, customerID int64, t *StoredTier, except int64) (mine int, closed string, err error) {
 	var before int
 	if err = q.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM topups WHERE tier_id=$1 AND customer_id=$2 AND id <> $4
-				AND (status='paid' OR (status='pending' AND expires_at > now())))::int,
+			-- only the paid ones are counted: one still waiting takes no place (asked
+			-- for again it is replaced, and confirming counts again, review 5b80f72 B04-2)
+			(SELECT count(*) FROM topups WHERE tier_id=$1 AND customer_id=$2 AND id <> $4 AND status='paid')::int,
 			(SELECT count(*) FROM topups x WHERE x.customer_id=$2 AND x.status='paid' AND x.id <> $4 AND (x.branch_id=$3
 				-- a head office offer's "first top-up" is the first at any of the merchant's stores of its currency
 				OR EXISTS (SELECT 1 FROM stored_tiers st JOIN stored_campaigns sc ON sc.id = st.campaign_id
@@ -776,13 +778,18 @@ func newTopup(ctx context.Context, tx pgx.Tx, b *Branch, brandID, customerID int
 		return nil, err
 	}
 	// a frozen store value, or a store whose balances are frozen for an
-	// account not opened yet, takes no top-up (J5; ConfirmTopup checks again)
+	// account not opened yet, takes no top-up (J5; ConfirmTopup checks again).
+	// Nor does a customer whose other balances there the platform froze on
+	// their own: the stored value opened beside them starts frozen (review
+	// 5b80f72 B04-4).
 	var frozen bool
 	if err := tx.QueryRow(ctx, `SELECT CASE WHEN EXISTS (SELECT 1 FROM wallet_accounts w WHERE `+inBook("w", "$1")+` AND w.customer_id=$2
 			AND w.kind IN ('stored_principal', 'stored_bonus') AND w.currency=$3)
 		THEN EXISTS (SELECT 1 FROM wallet_accounts w WHERE `+inBook("w", "$1")+` AND w.customer_id=$2
 			AND w.kind IN ('stored_principal', 'stored_bonus') AND w.currency=$3 AND w.frozen)
-		ELSE (SELECT credit_frozen FROM branches WHERE id=$1) END`, b.ID, customerID, b.Currency).Scan(&frozen); err != nil {
+		ELSE (SELECT credit_frozen FROM branches WHERE id=$1) OR EXISTS (SELECT 1 FROM wallet_accounts w
+			WHERE `+inBook("w", "$1")+` AND w.customer_id=$2 AND w.currency=$3 AND w.frozen_own
+			AND w.kind IN ('store_credit', 'pack_principal')) END`, b.ID, customerID, b.Currency).Scan(&frozen); err != nil {
 		return nil, err
 	}
 	if frozen {
@@ -1312,8 +1319,21 @@ func giveTopupCoupons(ctx context.Context, tx pgx.Tx, b *Branch, brandID *int64,
 // RevokeTopup undoes a top-up booked by mistake (§6): only on the day it was
 // paid and while none of it was spent; the money goes back out of the drawer.
 func (a *App) RevokeTopup(ctx context.Context, branchID, id int64, note string, actor Actor) error {
+	return a.RevokeTopupKeyed(ctx, branchID, id, note, "", actor)
+}
+
+// RevokeTopupKeyed is RevokeTopup with the button's Idempotency-Key: sent
+// again with the same key (the answer was lost) it answers as it did, not
+// "only a top-up paid today can be undone" for the top-up it has just undone
+// (review 5b80f72 B04-8).
+func (a *App) RevokeTopupKeyed(ctx context.Context, branchID, id int64, note, idemKey string, actor Actor) error {
 	note = strings.TrimSpace(note)
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		scope := fmt.Sprintf("topup_revoke:%d:%d", branchID, id)
+		var done struct{ ID int64 }
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(note), &done); err != nil || replayed {
+			return err
+		}
 		var custID, pay, bonus int64
 		var status, currency string
 		var today bool
@@ -1337,18 +1357,33 @@ func (a *App) RevokeTopup(ctx context.Context, branchID, id int64, note string, 
 		if err != nil {
 			return err
 		}
+		var orig int64
+		if err := tx.QueryRow(ctx, `SELECT id FROM wallet_journals WHERE topup_id=$1 AND kind='topup'`, id).Scan(&orig); err != nil {
+			return err
+		}
+		// The top-up is undone in the book it was booked in. The stores'
+		// wallets put together (or taken apart) since, its money is in another
+		// book, where what was spent of it before cannot be seen: it is paid
+		// back as stored value instead (review 5b80f72 B04-7).
+		var booked int64
+		if err := tx.QueryRow(ctx, `SELECT p.account_id FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+			WHERE p.journal_id=$1 AND w.kind=$2`, orig, acctPrincipal).Scan(&booked); err != nil {
+			return err
+		}
+		if booked != prin.ID {
+			return Err(http.StatusConflict, "TOPUP_MOVED", "the store's wallet changed since this top-up: pay stored value back instead")
+		}
+		// Spent: money taken out of the stored value since. Another top-up
+		// undone is not spending (review 5b80f72 B04-6: with a later top-up
+		// undone, the earlier one could not be).
 		var spent bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
-			WHERE p.account_id IN ($1, $2) AND p.amount < 0 AND j.id > (SELECT id FROM wallet_journals WHERE topup_id=$3 AND kind='topup'))`,
-			prin.ID, bon.ID, id).Scan(&spent); err != nil {
+			WHERE p.account_id IN ($1, $2) AND p.amount < 0 AND j.kind <> 'topup_revoke' AND j.id > $3)`,
+			prin.ID, bon.ID, orig).Scan(&spent); err != nil {
 			return err
 		}
 		if spent || prin.Balance < pay || bon.Balance < bonus {
 			return Err(http.StatusConflict, "TOPUP_SPENT", "some of this top-up was already spent: pay stored value back instead")
-		}
-		var orig int64
-		if err := tx.QueryRow(ctx, `SELECT id FROM wallet_journals WHERE topup_id=$1 AND kind='topup'`, id).Scan(&orig); err != nil {
-			return err
 		}
 		topAcct, err := walletAccount(ctx, tx, acctTopup, branchID, 0, currency)
 		if err != nil {
@@ -1376,7 +1411,10 @@ func (a *App) RevokeTopup(ctx context.Context, branchID, id int64, note string, 
 		if _, err := tx.Exec(ctx, `UPDATE customer_coupons SET status='void' WHERE topup_id=$1 AND status='unused'`, id); err != nil {
 			return err
 		}
-		return audit(ctx, tx, branchID, 0, actor, "stored.topup_revoked", map[string]any{"topup": id, "pay": pay, "bonus": bonus, "note": note})
+		if err := audit(ctx, tx, branchID, 0, actor, "stored.topup_revoked", map[string]any{"topup": id, "pay": pay, "bonus": bonus, "note": note}); err != nil {
+			return err
+		}
+		return idemSave(ctx, tx, scope, idemKey, struct{ ID int64 }{id})
 	})
 }
 
@@ -1472,8 +1510,25 @@ type CashoutInput struct {
 }
 
 // storedCashoutApproval: the owner is not limited; anyone else paying back
-// more than this needs the owner's code.
+// more than this needs the owner's code. It is ₱2,000.00, and about as much
+// in another currency (storedCashoutApprovalOf).
 const storedCashoutApproval = 200000
+
+// storedCashoutApprovalOf is the line in a store's currency: ₱2,000.00, or
+// what that roughly is there, to two figures (₫860,000, ¥5,200, US$34). One
+// number for every currency made the line 2,000.00 of anything: ₫2,000 is
+// some eight US cents, and every payback in Vietnam needed the owner (review
+// 5b80f72 B04-11). A currency the rough rates do not know keeps 2,000.00.
+func storedCashoutApprovalOf(currency string) int64 {
+	r, ok := usdRate[currency]
+	if !ok || currency == "PHP" {
+		return storedCashoutApproval
+	}
+	x := float64(storedCashoutApproval) / 100 / usdRate["PHP"] * r
+	// two figures: 862,068.97 → 860,000; 34.48 → 34
+	unit := math.Pow(10, math.Floor(math.Log10(x))-1)
+	return int64(math.Round(x/unit)*unit*100 + 0.5)
+}
 
 func (a *App) StoredCashout(ctx context.Context, branchID, customerID int64, in CashoutInput, actor Actor) (*CashoutQuote, error) {
 	switch in.PayType {
@@ -1520,7 +1575,7 @@ func (a *App) StoredCashout(ctx context.Context, branchID, customerID int64, in 
 		if in.Expect != nil && *in.Expect != q.PaidOut {
 			return Err(http.StatusConflict, "STORED_CHANGED", "the amount changed: look again")
 		}
-		if q.PaidOut > storedCashoutApproval {
+		if line := storedCashoutApprovalOf(b.Currency); q.PaidOut > line {
 			owner, err := isOwner(ctx, tx, actor.ID, branchID)
 			if err != nil {
 				return err
@@ -1531,7 +1586,7 @@ func (a *App) StoredCashout(ctx context.Context, branchID, customerID int64, in 
 			}
 			if !owner && !byOwner {
 				return ErrD(http.StatusForbidden, "STORED_CASHOUT_OWNER", "paying back this much needs the owner",
-					map[string]any{"perm": PermStoredCashout, "limit": storedCashoutApproval, "owner": true, "currency": b.Currency})
+					map[string]any{"perm": PermStoredCashout, "limit": line, "owner": true, "currency": b.Currency})
 			}
 		}
 		var by, approved *int64

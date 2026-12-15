@@ -265,6 +265,7 @@ extend({
   'sv.err.STORED_NEEDS_APPROVAL': ['单笔超过 {amt}，要经理授权', 'Above {amt}: a manager has to approve'],
   'sv.err.TOPUP_NOT_REVOCABLE': ['只有当天到账的充值能撤销', 'Only a top-up paid today can be undone'],
   'sv.err.TOPUP_SPENT': ['这笔储值已经用过了，不能撤销，请用“退储值”', 'Some of it was already spent: use "Pay back" instead'],
+  'sv.err.TOPUP_MOVED': ['这笔充值之后门店的钱包合并或分开过，不能撤销，请用“退储值”', 'The store’s wallet was joined or split since this top-up: use "Pay back" instead'],
   'sv.err.STORED_NONE': ['这位顾客在本店没有储值', 'This customer holds no stored value here'],
   'sv.err.STORED_CHANGED': ['顾客的储值刚变过，请重新看一下金额', 'Their stored value just changed. Check the amount again.'],
   'sv.err.STORED_CASHOUT_OWNER': ['金额较大，要店主授权', 'This much needs the owner to approve'],

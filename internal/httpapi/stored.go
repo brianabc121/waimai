@@ -237,6 +237,7 @@ func (s *Server) confirmTopup(c *gin.Context) {
 }
 
 func (s *Server) revokeTopup(c *gin.Context) {
+	replayable(c)
 	bid, ok := s.branchScopeApproving(c, pStoredCashout, pStoredCashout)
 	var in struct {
 		Note string `json:"note"`
@@ -248,7 +249,7 @@ func (s *Server) revokeTopup(c *gin.Context) {
 	if !ok {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.RevokeTopup(c, bid, id, in.Note, staffActor(c)))
+	reply(c, gin.H{"ok": true}, s.App.RevokeTopupKeyed(c, bid, id, in.Note, c.GetHeader("Idempotency-Key"), staffActor(c)))
 }
 
 func (s *Server) branchStored(c *gin.Context) {

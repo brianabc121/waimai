@@ -203,11 +203,9 @@ func TestBalanceSampleTrialBalance(t *testing.T) {
 	// (W19 at the final check over everything).
 	o = finishPickup(t, o, s.staff)
 	checked(t, "B-S4 handed over", o.ID)
-	var tz string
-	noErr(t, a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, s.branchID).Scan(&tz))
-	loc, err := time.LoadLocation(tz)
-	noErr(t, err)
-	day := time.Now().In(loc).Format("2006-01-02")
+	// a day is closed once it has ended (review 5b80f72 M1-6): the day's
+	// journals are dated a day back, as if this were the morning after
+	day := daysBack(t, s.branchID, 1)
 	_, err = a.DB.Exec(ctx, `SELECT wallet_close_day($1, $2::date)`, s.branchID, day)
 	noErr(t, err)
 	tb, err := a.WalletTrialBalance(ctx, s.branchID, false, day)

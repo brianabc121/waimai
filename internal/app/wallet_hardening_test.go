@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -246,11 +245,9 @@ func TestWalletDaysAndAlarm(t *testing.T) {
 	ctx, a := context.Background(), testApp
 	cust, _ := customer(t)
 	s.topupPaid(t, cust, s.big, "cash")
-	var tz string
-	noErr(t, a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, s.branchID).Scan(&tz))
-	loc, err := time.LoadLocation(tz)
-	noErr(t, err)
-	day := time.Now().In(loc).Format("2006-01-02")
+	// a day is closed once it has ended (review 5b80f72 M1-6): the top-up
+	// is dated a day back
+	day := daysBack(t, s.branchID, 1)
 	var rows int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT wallet_close_day($1, $2::date)`, s.branchID, day).Scan(&rows))
 	var closing, opening, credits int64
@@ -264,7 +261,7 @@ func TestWalletDaysAndAlarm(t *testing.T) {
 	if rows != 0 {
 		t.Fatalf("closed again: %d", rows)
 	}
-	_, err = a.CloseWalletDays(ctx)
+	_, err := a.CloseWalletDays(ctx)
 	noErr(t, err)
 	walletClean(t)
 

@@ -741,9 +741,16 @@ func (a *App) DeleteMerchant(ctx context.Context, actor AdminActor, id int64, co
 		if open > 0 {
 			return errOrdersInProgress
 		}
+		// What customers hold at its stores, in any of them or in its shared
+		// wallet: refund balances, stored value (principal and bonus) and what
+		// is left of session cards, as a store's own check counts them
+		// (branchCreditOwed). Only the refund balance was counted, and a
+		// merchant whose customers held stored value could be deleted (review
+		// 5b80f72 B12b-1).
 		var owed int64
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(w.balance), 0) FROM wallet_accounts w LEFT JOIN branches b ON b.id = w.branch_id
-			WHERE (b.merchant_id=$1 OR w.merchant_id=$1) AND w.kind='store_credit'`, id).Scan(&owed); err != nil {
+			WHERE (b.merchant_id=$1 OR w.merchant_id=$1)
+				AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')`, id).Scan(&owed); err != nil {
 			return err
 		}
 		if owed > 0 {

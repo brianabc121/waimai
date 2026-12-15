@@ -213,12 +213,15 @@ func (a *App) Suppliers(ctx context.Context, u *User, branchID int64, archived b
 
 // supplierPrices is what the store last paid each supplier for one base
 // unit of each stock item (thousandths of a cent), from its receipts that
-// stand.
+// stand. A line given free ("buy ten, one free") is not a price paid: read
+// as the last price it made a return's default value 0, and what the store
+// owed did not go down (review 5b80f72 B07-1).
 func supplierPrices(ctx context.Context, q Querier, branchID int64) (map[[2]int64]int64, error) {
 	out := map[[2]int64]int64{}
 	err := rowsEach(ctx, q, `SELECT DISTINCT ON (d.supplier_id, l.stock_item_id) d.supplier_id, l.stock_item_id, l.amount, l.qty
 		FROM stock_doc_lines l JOIN stock_docs d ON d.id = l.doc_id
 		WHERE d.branch_id = $1 AND d.kind = 'receive' AND d.status = 'posted' AND d.supplier_id IS NOT NULL AND l.qty > 0
+			AND NOT l.gift AND l.amount > 0
 		ORDER BY d.supplier_id, l.stock_item_id, d.id DESC, l.id DESC`, []any{branchID}, func(r pgx.Rows) error {
 		var s, it, amt, qty int64
 		if err := r.Scan(&s, &it, &amt, &qty); err != nil {

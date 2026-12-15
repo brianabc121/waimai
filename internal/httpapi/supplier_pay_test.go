@@ -64,8 +64,10 @@ func TestSupplierPayOverHTTP(t *testing.T) {
 	}
 
 	// a discount at most what is owed; money back only what the supplier owes
-	owner.want(409, "SUPPLIER_DISCOUNT_OVER", "POST", money, map[string]any{"kind": "discount", "amount": 20001})
-	owner.want(409, "SUPPLIER_REFUND_OVER", "POST", money, map[string]any{"kind": "refund", "amount": 1, "way": "bank"})
+	owner.want(409, "SUPPLIER_DISCOUNT_OVER", "POST", money, map[string]any{"kind": "discount", "amount": 20001}, "Idempotency-Key", uniq("p"))
+	owner.want(409, "SUPPLIER_REFUND_OVER", "POST", money, map[string]any{"kind": "refund", "amount": 1, "way": "bank"}, "Idempotency-Key", uniq("p"))
+	// without a key nothing is booked: a payment has no upper limit to stop a second copy (review 5b80f72 B05-5)
+	owner.want(422, "VALIDATION", "POST", money, map[string]any{"kind": "pay", "amount": 100, "way": "cash"})
 	owner.want(200, "", "POST", money, map[string]any{"kind": "discount", "amount": 1000, "note": "抹零"}, "Idempotency-Key", uniq("d"))
 	owner.want(200, "", "POST", money, map[string]any{"kind": "pay", "amount": 19000, "way": "bank", "ref": "GCash 1"}, "Idempotency-Key", uniq("p"))
 	st := owner.want(200, "", "GET", fmt.Sprintf("%s/stock/suppliers/%v/statement", base, sup["id"]), nil)

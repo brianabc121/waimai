@@ -117,8 +117,12 @@ func (a *App) returnForfeit(ctx context.Context, tx pgx.Tx, seatID int64, actor 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM customer_packs WHERE id=$1 FOR UPDATE`, packID); err != nil {
+	// the card as it is once it is ours (review 5b80f72 B13-2, as returnPackUses)
+	if err := tx.QueryRow(ctx, `SELECT status FROM customer_packs WHERE id=$1 FOR UPDATE`, packID).Scan(&status); err != nil {
 		return err
+	}
+	if status == "refunded" {
+		return Err(http.StatusConflict, "PACK_REFUNDED", "the card this use was taken from was given back already")
 	}
 	fund, err := walletAccount(ctx, tx, acctPackForfeit, branch, 0, currency)
 	if err != nil {

@@ -211,6 +211,7 @@ extend({
   'ls.x.credit': ['顾客在这家店的余额 {amt}', 'Customers hold {amt} at this store'],
   'ls.x.staff': ['员工往来没结清（借钱、报销、罚款、奖金）', 'Money with staff not settled (loans, expenses, fines, bonuses)'],
   'ls.x.supplier': ['欠供应商 {amt}', '{amt} owed to suppliers'],
+  'ls.x.supplier_over': ['供应商那里还有店里多付的 {amt}', '{amt} paid ahead or too much is still with suppliers'],
   'ls.x.transfers': ['在途的调拨单 {n} 张：对方收货或撤回后再关', '{n} transfer(s) on the way: taken in or called back first'],
   'ls.x.loss_open': ['少收还没认的调拨单 {n} 张', '{n} transfer(s) came short and are not settled'],
   'ls.x.stock': ['店里还有库存 {n} 种，共 {amt}', '{n} stock item(s) still on the book, {amt}'],
@@ -281,7 +282,7 @@ export interface HQCopyFrom {
 export interface HQOpened { branch_id: number; slug: string; currency: string; items: number; templates: number; tables: number; people: number }
 // transfers on the way, loss_open of transfers whose loss is not settled, the stock left (movable of it can be sent to targets) (G2)
 export interface HQCloseBlock {
-  orders: number; credit: number; staff: boolean; supplier: number; currency: string
+  orders: number; credit: number; staff: boolean; supplier: number; supplier_over?: number; currency: string
   transfers?: number; loss_open?: number; stock_items?: number; stock_amount?: number; movable?: number
   targets?: { id: number; name: string }[]
 }

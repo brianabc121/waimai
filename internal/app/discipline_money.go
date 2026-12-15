@@ -142,6 +142,23 @@ func checkMoney(ctx context.Context, q Querier, b *rqBranch, in *ActionInput, se
 func effectAction(ctx context.Context, tx pgx.Tx, x *actRow, by *User, now time.Time) error {
 	var jid *int64
 	if x.Amount > 0 && x.How != "record" {
+		// The platform's switch for the country is read when the money is
+		// booked, not only when the fine was written: turned off since, a
+		// fine with money does not take effect (it is revoked, and written
+		// again to be recorded only; review 5b80f72 B05-13).
+		if x.Level == "fine" {
+			var country string
+			if err := tx.QueryRow(ctx, `SELECT country_code FROM branches WHERE id=$1`, x.branchID).Scan(&country); err != nil {
+				return err
+			}
+			c, err := disciplineCountry(ctx, tx, country)
+			if err != nil {
+				return err
+			}
+			if !c.FineMoney {
+				return Err(http.StatusUnprocessableEntity, "FINE_NO_MONEY", "fines in this country carry no money")
+			}
+		}
 		kind, other, due := "staff_fine", acctStaffFine, -x.Amount
 		if x.Level == "bonus" {
 			kind, other, due = "staff_reward", acctStaffReward, x.Amount

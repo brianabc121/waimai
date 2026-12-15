@@ -963,8 +963,15 @@ func returnPackUses(ctx context.Context, tx pgx.Tx, orderID, refundID int64, lin
 		if err != nil {
 			return 0, err
 		}
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM customer_packs WHERE id=$1 FOR UPDATE`, u.pack); err != nil {
+		// the card as it is once it is ours: given back while this waited
+		// for it, it takes no use back (it was read before the wait; the
+		// database refused the card made active again, as an error nobody
+		// could read: review 5b80f72 B13-2)
+		if err := tx.QueryRow(ctx, `SELECT status FROM customer_packs WHERE id=$1 FOR UPDATE`, u.pack).Scan(&u.status); err != nil {
 			return 0, err
+		}
+		if u.status == "refunded" {
+			return 0, Err(http.StatusConflict, "PACK_REFUNDED", "the card this line was paid with was given back already")
 		}
 		disc, err := walletAccount(ctx, tx, acctPackDiscount, u.branch, 0, u.cur)
 		if err != nil {
