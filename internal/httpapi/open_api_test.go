@@ -252,7 +252,7 @@ func TestOpenLimitsAndRecords(t *testing.T) {
 	}()
 	rule := func(scope string, id int64, layer string, rate, burst int) {
 		t.Helper()
-		if err := a.SaveOpenLimitRule(ctx, 0, app.OpenLimitRule{Scope: scope, ScopeID: id, Layer: layer, Rate: rate, Burst: burst}, false); err != nil {
+		if err := a.SaveOpenLimitRule(ctx, app.AdminActor{}, app.OpenLimitRule{Scope: scope, ScopeID: id, Layer: layer, Rate: rate, Burst: burst}, false); err != nil {
 			t.Fatal(err)
 		}
 		if err := httpSrv.ReloadOpenLimits(ctx); err != nil {

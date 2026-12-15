@@ -756,6 +756,7 @@ func (s *Server) Router() *gin.Engine {
 	s.disciplineRoutes(auth)
 	s.rotaRoutes(auth)
 	s.openKeyRoutes(auth)
+	s.openOwnRoutes(auth)
 	s.seoRoutes(r)
 	// the open API: merchants' programs, with a key (docs/OPEN_API_DESIGN.md)
 	s.openRoutes(r)

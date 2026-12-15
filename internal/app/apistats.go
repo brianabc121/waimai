@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -92,9 +93,36 @@ var apiRanges = map[string]struct {
 	"7d":  {2 * time.Hour, 84},
 }
 
+// APISources are what the API monitor tells apart by the route
+// (docs/OPEN_API_DESIGN.md §9.1 来源): the pages' API under /api/ (and
+// what matched no route), the open API under /open/; "" is all of it.
+var APISources = []string{"", "pages", "open"}
+
+// sourceSQL keeps the rows of a source; checkSource says it is one.
+func sourceSQL(source string) string {
+	switch source {
+	case "pages":
+		return ` AND route NOT LIKE '/open/%'`
+	case "open":
+		return ` AND route LIKE '/open/%'`
+	}
+	return ""
+}
+
+func checkSource(source string) error {
+	if !slices.Contains(APISources, source) {
+		return ErrValidation("unknown source")
+	}
+	return nil
+}
+
 // apiSeries returns n points of the given width ending with the current one,
 // and the totals over them. Points without traffic are zero.
 func (a *App) apiSeries(ctx context.Context, step time.Duration, n int) ([]APIPoint, APITotals, error) {
+	return a.apiSeriesOf(ctx, step, n, "")
+}
+
+func (a *App) apiSeriesOf(ctx context.Context, step time.Duration, n int, source string) ([]APIPoint, APITotals, error) {
 	var tot APITotals
 	stepS := int64(step.Seconds())
 	start := time.Unix(time.Now().Unix()/stepS*stepS-int64(n-1)*stepS, 0)
@@ -105,7 +133,7 @@ func (a *App) apiSeries(ctx context.Context, step time.Duration, n int) ([]APIPo
 		points[i].T = start.Add(time.Duration(i) * step)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT floor((extract(epoch FROM bucket) - $2) / $3)::int, status, sum(count)::bigint,
-		sum(limited)::bigint, max(max_ms), `+histSums+` FROM api_metrics WHERE bucket >= $1 GROUP BY 1, 2`,
+		sum(limited)::bigint, max(max_ms), `+histSums+` FROM api_metrics WHERE bucket >= $1`+sourceSQL(source)+` GROUP BY 1, 2`,
 		start, start.Unix(), stepS)
 	if err != nil {
 		return nil, tot, err
@@ -166,18 +194,26 @@ func (a *App) apiStreams(ctx context.Context) (APIStreams, error) {
 
 // APIMetrics returns the traffic of the last hour, 6 hours, 24 hours or 7 days.
 func (a *App) APIMetrics(ctx context.Context, rng string) (*APIMetrics, error) {
+	return a.APIMetricsOf(ctx, rng, "")
+}
+
+// APIMetricsOf is APIMetrics of one source (APISources).
+func (a *App) APIMetricsOf(ctx context.Context, rng, source string) (*APIMetrics, error) {
 	r, found := apiRanges[rng]
 	if !found {
 		return nil, ErrValidation("unknown range")
 	}
+	if err := checkSource(source); err != nil {
+		return nil, err
+	}
 	out := &APIMetrics{Range: rng, StepSeconds: int(r.step.Seconds()), Routes: []APIRoute{}}
 	var err error
-	if out.Series, out.Totals, err = a.apiSeries(ctx, r.step, r.n); err != nil {
+	if out.Series, out.Totals, err = a.apiSeriesOf(ctx, r.step, r.n, source); err != nil {
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT method, route, sum(count)::bigint, coalesce(sum(count) FILTER (WHERE status = 4), 0)::bigint,
 		coalesce(sum(count) FILTER (WHERE status = 5), 0)::bigint, max(max_ms), `+histSums+`
-		FROM api_metrics WHERE bucket >= $1 GROUP BY method, route ORDER BY 3 DESC`, out.Series[0].T)
+		FROM api_metrics WHERE bucket >= $1`+sourceSQL(source)+` GROUP BY method, route ORDER BY 3 DESC`, out.Series[0].T)
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +238,7 @@ type APIErrorFilter struct {
 	Route  string
 	Status int    // 0 for any; 5 for every 5xx; otherwise the exact code
 	Since  string // one of the ranges of APIMetrics, or "" for everything kept
+	Source string // one of APISources
 	Page
 }
 
@@ -220,8 +257,11 @@ func (a *App) ListAPIErrors(ctx context.Context, f APIErrorFilter) (*APIErrorLis
 		}
 		since = time.Now().Add(-r.step * time.Duration(r.n))
 	}
-	const where = ` FROM api_errors WHERE ($1 = '' OR route = $1) AND at >= $3
-		AND ($2 = 0 OR status = $2 OR ($2 = 5 AND status >= 500))`
+	if err := checkSource(f.Source); err != nil {
+		return nil, err
+	}
+	where := ` FROM api_errors WHERE ($1 = '' OR route = $1) AND at >= $3
+		AND ($2 = 0 OR status = $2 OR ($2 = 5 AND status >= 500))` + sourceSQL(f.Source)
 	out := &APIErrorList{Items: []APIError{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+where, f.Route, f.Status, since).Scan(&out.Total); err != nil {
 		return nil, err

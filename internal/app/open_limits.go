@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The open API's limits (docs/OPEN_API_DESIGN.md §8.2): what each key and
@@ -170,9 +172,10 @@ func (a *App) OpenLimitTable(ctx context.Context) (*OpenLimitTable, error) {
 	return t, nil
 }
 
-// SaveOpenLimitRule sets one layer of the defaults, a merchant or a key; a
-// rule with Delete set goes back to what is above it.
-func (a *App) SaveOpenLimitRule(ctx context.Context, adminID int64, r OpenLimitRule, remove bool) error {
+// SaveOpenLimitRule sets one layer of the defaults, a merchant or a key;
+// removed, the layer goes back to what is above it. The platform's log keeps
+// who changed what (an actor of 0 is a test or a tool).
+func (a *App) SaveOpenLimitRule(ctx context.Context, actor AdminActor, r OpenLimitRule, remove bool) error {
 	if !slices.Contains([]string{"default", "merchant", "key"}, r.Scope) || !slices.Contains(OpenLimitLayers, r.Layer) {
 		return ErrValidation("unknown scope or layer")
 	}
@@ -191,9 +194,21 @@ func (a *App) SaveOpenLimitRule(ctx context.Context, adminID int64, r OpenLimitR
 			return ErrNotFound
 		}
 	}
+	logged := func(tx pgx.Tx, action string) error {
+		if actor.ID == 0 {
+			return nil
+		}
+		return adminAudit(ctx, tx, actor, action, "api_limit_rule", r.ScopeID,
+			map[string]any{"scope": r.Scope, "layer": r.Layer, "rate": r.Rate, "burst": r.Burst, "note": r.Note})
+	}
 	if remove {
-		_, err := a.DB.Exec(ctx, `DELETE FROM api_limit_rules WHERE scope=$1 AND scope_id=$2 AND layer=$3`, r.Scope, r.ScopeID, r.Layer)
-		return err
+		return a.inTx(ctx, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `DELETE FROM api_limit_rules WHERE scope=$1 AND scope_id=$2 AND layer=$3`, r.Scope, r.ScopeID,
+				r.Layer); err != nil {
+				return err
+			}
+			return logged(tx, "open_limit.removed")
+		})
 	}
 	r.Note = strings.TrimSpace(r.Note)
 	if utf8.RuneCountInString(r.Note) > 200 {
@@ -215,9 +230,13 @@ func (a *App) SaveOpenLimitRule(ctx context.Context, adminID int64, r OpenLimitR
 	default:
 		r.Burst = 0
 	}
-	_, err := a.DB.Exec(ctx, `INSERT INTO api_limit_rules (scope, scope_id, layer, rate, burst, note, updated_by, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7::bigint, 0),now()) ON CONFLICT (scope, scope_id, layer) DO UPDATE SET rate=excluded.rate,
-		burst=excluded.burst, note=excluded.note, updated_by=excluded.updated_by, updated_at=now()`,
-		r.Scope, r.ScopeID, r.Layer, r.Rate, r.Burst, r.Note, adminID)
-	return err
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO api_limit_rules (scope, scope_id, layer, rate, burst, note, updated_by, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7::bigint, 0),now()) ON CONFLICT (scope, scope_id, layer) DO UPDATE SET rate=excluded.rate,
+			burst=excluded.burst, note=excluded.note, updated_by=excluded.updated_by, updated_at=now()`,
+			r.Scope, r.ScopeID, r.Layer, r.Rate, r.Burst, r.Note, actor.ID); err != nil {
+			return err
+		}
+		return logged(tx, "open_limit.saved")
+	})
 }
