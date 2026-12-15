@@ -13,6 +13,7 @@ import { endRelay, relayOf } from '../relay'
 import { listAddresses, sorted, usable, whoLine, type Address } from '../addresses'
 import { api, ApiError, get, post } from '../api'
 import { latest, stableKey } from '../retry'
+import { keepDrop, keeper, keepGet, keepSet } from '../keep'
 import { clearLines, linePrice, quoteItems, useCart } from '../cart'
 import { customer, loadCustomer, loginRoute, prettyPhone } from '../customer'
 import { locale, money, pick, t, whenText, mn, sn } from '../i18n'
@@ -101,7 +102,7 @@ function bookChanged(list: Address[]) {
 // choices on this page), not to one price quote: asking the price again
 // after a lost answer, or reloading the page, keeps the key, so the server
 // finds the first try instead of making a second order.
-const keys = stableKey(sessionStorage, 'order-key:' + props.slug)
+const keys = stableKey(keeper('session'), 'order-key:' + props.slug)
 const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: delivery.value ? cart.addressId : null, items: quoteItems(),
   when: scheduled.value || null, coupons: couponIds.value, name: delivery.value ? '' : cart.name, note: cart.note, tags: orderTagIds.value, credit: useCredit.value, relay: relay.value?.id ?? 0 })
 // An order request that was never answered may have gone through. Its key
@@ -111,14 +112,15 @@ function placed(token: string) {
   clearLines()
   endRelay(props.slug)
   keys.done()
-  sessionStorage.removeItem(pendingName)
-  localStorage.setItem('last-order:' + props.slug, token)
+  // the order is placed: storage that is off must not stop the page going to it (F01-6)
+  keepDrop(pendingName, 'session')
+  keepSet('last-order:' + props.slug, token)
   router.replace(`/o/${token}`)
 }
 // Before the customer orders anything else: did the unanswered request make
 // an order? True when it did (the page goes to that order).
 async function confirmPending(sending = ''): Promise<boolean> {
-  const key = sessionStorage.getItem(pendingName)
+  const key = keepGet(pendingName, 'session')
   // the same request again finds its own order
   if (!key || key === sending) return false
   try {
@@ -305,7 +307,7 @@ async function submit() {
       // No answer, or the server failed half way: the order may exist. The
       // key is kept, so pressing again (also after a reload) finds it.
       if (e instanceof ApiError && (e.code === 'NETWORK' || e.status >= 500)) {
-        sessionStorage.setItem(pendingName, idemKey)
+        keepSet(pendingName, idemKey, 'session')
         error.value = t('submit_failed')
       } else error.value = describe(e)
     }

@@ -33,7 +33,9 @@ async function save(reset = false) {
   busy.value = true; error.value = ''
   const body: DinePresets = reset
     ? { table_tags: null, round_tags: null, void_reasons: null, pay_methods: null, long_minutes: 0, stay_after_send: false, show_photos: null }
-    : { ...form.lists, long_minutes: form.long, stay_after_send: form.stay, show_photos: form.photos }
+    // the payment list is not on this panel: it goes back as it was, not
+    // emptied (review 5b80f72 F02-32)
+    : { ...form.lists, pay_methods: props.presets?.pay_methods ?? null, long_minutes: form.long, stay_after_send: form.stay, show_photos: form.photos }
   try {
     await put(`/merchant/branches/${session.branchId}/dine-desk`, body)
     const r = await get<{ presets: DinePresets }>(`/merchant/branches/${session.branchId}/dine-desk`)

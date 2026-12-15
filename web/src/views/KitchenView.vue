@@ -18,6 +18,8 @@ import '../checklist'
 import { orderNoteText } from '../notes'
 import RecipeCard from './training/RecipeCard.vue'
 import './training/itemStrings'
+import { tones } from '../tones'
+import { keepJSON, keepSet } from '../keep'
 
 // Voids (docs/VOID_ITEM_DESIGN.md §8.3): a dish already started stays on top
 // in red until a cook taps "got it"; one not started shows struck for a minute.
@@ -28,16 +30,7 @@ const ack = (id: number) => run(() => post(`/kitchen/voids/${id}/ack`))
 let knownVoids = new Set<number>()
 let firstLoad = true
 function voidBeep() {
-  try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
-    ;[660, 440].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain()
-      o.frequency.value = f; o.connect(g); g.connect(ctx.destination)
-      g.gain.setValueAtTime(0.25, ctx.currentTime + i * 0.3)
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.3 + 0.4)
-      o.start(ctx.currentTime + i * 0.3); o.stop(ctx.currentTime + i * 0.3 + 0.45)
-    })
-  } catch { /* audio not available */ }
+  tones([[660, 0, 0.45, 0.25], [440, 0.3, 0.45, 0.25]])
 }
 
 const bid = session.branchId!
@@ -47,8 +40,10 @@ const target = ref(15)
 const stations = ref<Station[]>([])
 // Station filter for the cooking tab: 'all', 'none' (unassigned) or a station id.
 // Remembered per device, since a screen usually sits at one station.
-const station = ref<'all' | 'none' | number>(JSON.parse(localStorage.getItem(`kds-station-${bid}`) || '"all"'))
-function setStation(v: 'all' | 'none' | number) { station.value = v; localStorage.setItem(`kds-station-${bid}`, JSON.stringify(v)) }
+// a station kept unreadable, or storage off, is "all" (review 5b80f72 F02-26)
+const keptStation = keepJSON<unknown>(`kds-station-${bid}`, 'all')
+const station = ref<'all' | 'none' | number>(keptStation === 'none' || typeof keptStation === 'number' ? keptStation : 'all')
+function setStation(v: 'all' | 'none' | number) { station.value = v; keepSet(`kds-station-${bid}`, JSON.stringify(v)) }
 const tab = ref<'cook' | 'pack' | 'serve'>('cook')
 const error = ref('')
 const now = useNow(30000)
@@ -127,7 +122,9 @@ const openCount = (v: 'none' | number) => cooking.value.reduce((n, o) => n + liv
 const tabs = computed(() => stations.value.filter(s => s.active || openCount(s.id) > 0))
 const unassigned = computed(() => stations.value.length ? openCount('none') : 0)
 function move(it: OrderItem, e: Event) {
-  const v = (e.target as HTMLSelectElement).value
+  const el = e.target as HTMLSelectElement, v = el.value
+  // the list shows where the line is until the server moves it (review 5b80f72 F02-28)
+  el.value = String(it.station_id ?? '')
   void run(() => post(`/kitchen/items/${it.id}/station`, { station_id: v === '' ? null : Number(v), reason: 'kitchen screen' }))
 }
 const missing = (o: Order) => live(o).filter(i => i.prep_status !== 'ready')

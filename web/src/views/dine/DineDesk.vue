@@ -57,10 +57,15 @@ const bill = ref<Bill | null>(null)            // the selected table's bill
 const again = ref<DeskLine | null>(null)       // "one more" from the bill
 const payFirst = ref(false)
 
-async function loadBill(sessionId: number) {
+// loadBill shows a table's bill, if that table is still the one selected
+// when it comes (two tables tapped quickly: the late answer of the first
+// is dropped, review 5b80f72 F02-4). False when it was dropped.
+async function loadBill(sessionId: number): Promise<boolean> {
   const b = await get<Bill>(`/merchant/table-sessions/${sessionId}`)
-  if (bill.value?.session_id === sessionId && b.order.version < bill.value.order.version) return
+  if (tables.value.find(x => x.id === sel.value)?.session?.id !== sessionId) return false
+  if (bill.value?.session_id === sessionId && b.order.version < bill.value.order.version) return true
   bill.value = b
+  return true
 }
 const { online, refreshNow } = useLive(() => `${base}/events`, async () => {
   const r = await get<{ tables: DiningTable[] }>(`${base}/tables`)
@@ -70,14 +75,18 @@ const { online, refreshNow } = useLive(() => `${base}/events`, async () => {
   if (tb?.session && bill.value?.session_id === tb.session.id && bill.value.status === 'open') await loadBill(tb.session.id).catch(() => {})
   else if (tb?.session && bill.value?.session_id !== tb.session.id) await loadBill(tb.session.id).catch(() => {})
   else if (!tb?.session && screen.value === 'tables') bill.value = null
+  // the queue holds tables through the day: read them again (review 5b80f72 F02-16)
+  if (loadedDesk) void loadDesk(true)
 })
-async function loadDesk() {
+let loadedDesk = false
+async function loadDesk(quiet = false) {
   try {
     const r = await get<{ presets: DinePresets; top: number[]; holds?: Record<string, string> }>(`${base}/dine-desk`)
     presets.value = r.presets; top.value = r.top; holds.value = r.holds ?? {}
-  } catch (e) { error.value = (e as Error).message }
+    loadedDesk = true
+  } catch (e) { if (!quiet) error.value = (e as Error).message }
 }
-onMounted(loadDesk)
+onMounted(() => loadDesk())
 
 // ---- areas ----
 const live = computed(() => tables.value.filter(x => x.active || x.session))
@@ -102,14 +111,16 @@ function state(tb: DiningTable) {
 }
 const selTable = computed(() => tables.value.find(x => x.id === sel.value) ?? null)
 
-async function tap(tb: DiningTable) {
+// tap selects a table; true when its bill is on screen
+async function tap(tb: DiningTable): Promise<boolean> {
   error.value = ''
   sel.value = tb.id
-  if (!tb.session) { startOpen(tb); return }
+  if (!tb.session) { startOpen(tb); return false }
   try {
-    await loadBill(tb.session.id)
+    if (!(await loadBill(tb.session.id))) return false
     if (phone.value) { again.value = null; screen.value = 'order' }
-  } catch (e) { error.value = (e as Error).message }
+    return true
+  } catch (e) { if (sel.value === tb.id) error.value = (e as Error).message; return false }
 }
 
 // ---- opening ----
@@ -202,7 +213,8 @@ onMounted(async () => {
     stop()
     const tb = tables.value.find(x => x.id === id)
     if (!tb) return
-    await tap(tb)
+    // the bill did not come: the tables stay, with why (review 5b80f72 F02-30)
+    if (!(await tap(tb))) return
     if (tb.session && route.query.view === 'bill') goBill(route.query.pay === '1')
     else if (tb.session && route.query.view === 'order') goOrder()
   }, { immediate: true })

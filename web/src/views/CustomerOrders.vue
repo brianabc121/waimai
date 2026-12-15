@@ -6,6 +6,7 @@ import LangButton from './LangButton.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api'
+import { keepGet, keepSet } from '../keep'
 import { loadCustomer, loginRoute } from '../customer'
 import { locale, money, pick, setLocale, t, mn, sn } from '../i18n'
 import { cardStatus, closedStatus, finished, orderAgain, shortStamp } from '../orders'
@@ -22,12 +23,12 @@ const router = useRouter(), route = useRoute()
 const linkedNo = typeof route.query.no === 'string' ? route.query.no.slice(0, 50) : ''
 type Tab = 'all' | 'active' | 'review' | 'aftersale'
 const tabs: Tab[] = ['all', 'active', 'review', 'aftersale']
-const saved = sessionStorage.getItem('orders-tab') as Tab | null
+const saved = keepGet('orders-tab', 'session') as Tab | null
 const tab = ref<Tab>(linkedNo ? 'all' : saved && tabs.includes(saved) ? saved : 'all')
 // 商品 | 服务 | 集运 (docs/ORDER_KIND_DESIGN.md §7.2, docs/PARCEL_DESIGN.md §4.9):
 // shown only when the customer has more than one kind
 type Kind = 'goods' | 'service' | 'parcel'
-const savedKind = sessionStorage.getItem('orders-kind') as Kind | null
+const savedKind = keepGet('orders-kind', 'session') as Kind | null
 const kind = ref<Kind>(savedKind === 'service' || savedKind === 'parcel' ? savedKind : 'goods')
 const has = ref({ goods: true, services: false, parcels: false })
 const kinds = computed(() => ([['goods', has.value.goods], ['service', has.value.services], ['parcel', has.value.parcels]] as [Kind, boolean][])
@@ -68,8 +69,8 @@ onMounted(async () => {
   if (!(await loadCustomer())) { router.replace(loginRoute(route.fullPath)); return }
   void load()
 })
-watch(tab, v => { sessionStorage.setItem('orders-tab', v); menu.value = ''; void load() })
-watch(kind, v => { sessionStorage.setItem('orders-kind', v); menu.value = ''; void load() })
+watch(tab, v => { keepSet('orders-tab', v, 'session'); menu.value = ''; void load() })
+watch(kind, v => { keepSet('orders-kind', v, 'session'); menu.value = ''; void load() })
 // the service orders still ahead come first, soonest first (§7.2)
 const ahead = (o: OrderCard) => !!o.service && !closedSvc(o.service.status) && o.service.status !== 'done'
 const shown = computed(() => kind.value !== 'service' ? orders.value

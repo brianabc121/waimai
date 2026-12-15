@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -732,6 +733,22 @@ type TakeTicketInput struct {
 	ItemID  int64  `json:"item_id"`
 	StaffID int64  `json:"staff_id"`
 	Gender  string `json:"gender"`
+	// Key is the request's Idempotency-Key: the same number asked for again
+	// with it (the answer was lost) finds the number given then (review
+	// 5b80f72 F02-19, F02-38).
+	Key string `json:"-"`
+}
+
+// takenBefore finds the number a key already took; takenNow keeps it for
+// the key. Both run in the taking transaction, after the line's lock.
+func takenBefore(ctx context.Context, tx pgx.Tx, branchID int64, in TakeTicketInput, id *int64) (bool, error) {
+	key := in.Key
+	in.Key = ""
+	return idemBegin(ctx, tx, "queue_take:"+strconv.FormatInt(branchID, 10), key, hashJSON(in), id)
+}
+
+func takenNow(ctx context.Context, tx pgx.Tx, branchID int64, key string, id int64) error {
+	return idemSave(ctx, tx, "queue_take:"+strconv.FormatInt(branchID, 10), key, id)
 }
 
 var queuePhoneRe = regexp.MustCompile(`^\+?[0-9]{6,16}$`)
@@ -796,6 +813,9 @@ func (a *App) TakeTicket(ctx context.Context, branchID int64, in TakeTicketInput
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7071, $1::int)`, branchID); err != nil {
 			return err
 		}
+		if again, err := takenBefore(ctx, tx, branchID, in, &id); err != nil || again {
+			return err
+		}
 		tables, err := loadTables(ctx, tx, branchID)
 		if err != nil {
 			return err
@@ -856,6 +876,9 @@ func (a *App) TakeTicket(ctx context.Context, branchID int64, in TakeTicketInput
 			detail["priority"], detail["reason"] = true, in.Reason
 		}
 		if err := queueEvent(ctx, tx, branchID, id, actor, "take", detail); err != nil {
+			return err
+		}
+		if err := takenNow(ctx, tx, branchID, in.Key, id); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: branchID})
@@ -1281,21 +1304,29 @@ type QueueLogEntry struct {
 // QueueLog lists a day's steps, newest first (YYYY-MM-DD on the store's
 // clock; empty for today).
 func (a *App) QueueLog(ctx context.Context, branchID int64, date string) ([]QueueLogEntry, error) {
+	_, l, err := a.QueueLogDay(ctx, branchID, date)
+	return l, err
+}
+
+// QueueLogDay is QueueLog that also says which day it listed, so the page's
+// day arrows step from the store's own day and not from a UTC date the
+// browser made up (review 5b80f72 F02-13).
+func (a *App) QueueLogDay(ctx context.Context, branchID int64, date string) (string, []QueueLogEntry, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if date == "" {
 		date = b.bizDate(time.Now())
 	} else if _, err := time.Parse("2006-01-02", date); err != nil {
-		return nil, ErrValidation("date must be YYYY-MM-DD")
+		return "", nil, ErrValidation("date must be YYYY-MM-DD")
 	}
 	rows, err := a.DB.Query(ctx, `SELECT e.id, t.id, t.letter, t.seq, t.people, e.action,
 		COALESCE((SELECT u.display_name FROM users u WHERE u.id = e.actor_id), ''), e.detail, e.created_at
 		FROM queue_events e JOIN queue_tickets t ON t.id = e.ticket_id
 		WHERE e.branch_id=$1 AND t.biz_date=$2::date ORDER BY e.id DESC LIMIT 1000`, branchID, date)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	defer rows.Close()
 	out := []QueueLogEntry{}
@@ -1304,12 +1335,12 @@ func (a *App) QueueLog(ctx context.Context, branchID int64, date string) ([]Queu
 		var letter string
 		var seq int
 		if err := rows.Scan(&e.ID, &e.TicketID, &letter, &seq, &e.People, &e.Action, &e.Actor, &e.Detail, &e.At); err != nil {
-			return nil, err
+			return "", nil, err
 		}
 		e.Number = ticketNumber(letter, seq)
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	return date, out, rows.Err()
 }
 
 // ---- what guests and screens see ----

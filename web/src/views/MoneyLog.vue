@@ -3,6 +3,7 @@
 // its amounts, written by the database, oldest first.
 import { ref, watch } from 'vue'
 import { get } from '../api'
+import { latest } from '../retry'
 import { extend, money, t, whenText } from '../i18n'
 
 extend({
@@ -41,13 +42,17 @@ async function toggle() {
   if (open.value) await load()
 }
 // an open history follows the order as it changes
-watch(() => props.version, () => { if (open.value) load() })
+watch(() => [props.orderId, props.version], () => { if (open.value) load() })
+// another order opened meanwhile: the late answer is dropped (review 5b80f72 F01-9)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
   try {
-    rows.value = await get<MoneyEvent[]>(`/merchant/orders/${props.orderId}/money-events`)
+    const r = await get<MoneyEvent[]>(`/merchant/orders/${props.orderId}/money-events`)
+    if (mine()) rows.value = r
   } catch (e) {
-    error.value = (e as Error).message
+    if (mine()) error.value = (e as Error).message
   }
 }
 const kind = (k: string) => t(`ml.k.${['placed', 'addon', 'void', 'adjust', 'table', 'close', 'refund', 'opening'].includes(k) ? k : 'change'}`)

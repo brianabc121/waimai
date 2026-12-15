@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { ApiError, post } from '../api'
 import { money, t, toMinor } from '../i18n'
 import { stableKey } from '../retry'
+import { keeper } from '../keep'
 import { can } from '../session'
 import type { Order } from '../types'
 import { methodText, overpaidErr } from '../overpaid'
@@ -20,7 +21,7 @@ const amount = computed(() => amountText.value.trim() ? toMinor(amountText.value
 const ready = computed(() => amount.value > 0 && amount.value <= props.owed && note.value.trim().length <= 200)
 // pressing again, or again after a lost answer, records it once: the same
 // key for as long as what is sent stays the same, even after a reload
-const keys = stableKey(sessionStorage, 'overpaid-key:' + props.orderId)
+const keys = stableKey(keeper('session'), 'overpaid-key:' + props.orderId)
 
 async function go(headers?: Record<string, string>) {
   if (!ready.value || busy.value) return

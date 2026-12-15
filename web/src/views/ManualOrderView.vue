@@ -34,8 +34,9 @@ import './manualStrings'
 import './manual/strings'
 import './dine/strings'
 import NotePicker from './NotePicker.vue'
-import { cartTags, itemNote, presets, toggleTag } from '../notes'
+import { cartTagChips, cartTags, itemNote, presets, toggleTag } from '../notes'
 import { deliveryBrands, useBrandPick } from '../brands'
+import { keepGet, keepSet } from '../keep'
 import BrandSeg from './brands/BrandSeg.vue'
 
 const PlaceDesk = defineAsyncComponent(() => import('./PlaceDesk.vue'))
@@ -499,11 +500,17 @@ function withUnit(kept: string, line: string): string {
 let chosenLine = ''
 const keptFor = (typed: string, span: UnitSpan | null, line: string) =>
   typed === chosenLine ? (span && !inStreet(span.unit, line) ? span.unit : '') : keptUnit(typed, span, line)
+// addrTurn counts what changed the address: a Google place or a street name
+// that comes back after staff typed or chose another is dropped (review
+// 5b80f72 F02-24)
+let addrTurn = 0
 function lineInput() {
+  addrTurn++
   // a typed address is no longer where the pin is
   f.lat = f.lng = null; f.placeId = ''; f.pin = ''; pastedMember.value = 0
   if (!keepsName(lineFree.value, f.placeName)) f.placeName = ''
-  gq.list = []; gq.asked = ''; gq.weak = false; hintAt.value = -1
+  // the "more" row of the last words is not still loading (review 5b80f72 F02-23)
+  gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false; hintAt.value = -1
   clearTimeout(hintTimer); clearTimeout(autoTimer)
   hintTimer = window.setTimeout(loadHints, 250)
 }
@@ -535,6 +542,7 @@ async function loadGoogle() {
   gq.list = r.places; gq.weak = r.weak; gq.loading = false
 }
 function useHint(h: AddressHint) {
+  addrTurn++
   // the building typed stays: an address without it is its compound, whose pin is not the building's (§20)
   const line = withBuilding(h.line, building.value), compound = line !== h.line
   // the unit typed now is the one the customer just said (Q4)
@@ -548,12 +556,14 @@ function useHint(h: AddressHint) {
   if (deskPasted) deskPasted.hinted = true
 }
 async function useGoogle(p: Place) {
+  const mine = ++addrTurn
   hintsOpen.value = false
   const typed = f.line, span = uspan.value, bld = building.value
   // The place's name first, then its full street address (house number,
   // street, district), which only comes once it is chosen. What the list
   // showed beside the name is just enough to tell two places apart.
   const full = p.at ? null : await p.open?.() ?? null
+  if (mine !== addrTurn) return
   const at = p.at ?? full?.at ?? null
   const place = joined(p.label, full?.address || p.detail || '').slice(0, 300)
   // the building typed stays with the place; the place's pin is then its compound's (§20)
@@ -564,7 +574,7 @@ async function useGoogle(p: Place) {
   // a suggestion with a second line is a place by name; a bare street address is not
   f.placeName = (full?.address || p.detail) && keepsName(line, p.label) ? p.label : ''
   f.line = chosenLine = withUnit(keptFor(typed, span, line), line)
-  gq.list = []; gq.asked = ''; gq.weak = false
+  gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false
 }
 function pickRow(r: Row) {
   if (r.k === 'hint') useHint(r.h)
@@ -653,6 +663,7 @@ function useChat() {
 // pinTo puts the pin where the customer said: the words typed stay; with
 // none, the place's name, else the street there (asked of Google once).
 async function pinTo(at: LatLng, pin: PinSource, name = '') {
+  const mine = ++addrTurn
   // a list still on its way would open again over the check card
   clearTimeout(hintTimer); clearTimeout(autoTimer); hintSeq++
   hintsOpen.value = false; wrongAddr.value = false; picking.value = false
@@ -661,7 +672,10 @@ async function pinTo(at: LatLng, pin: PinSource, name = '') {
     if (name) { f.line = name.slice(0, 300); f.placeName = keepsName(f.line, name) ? name : '' }
     else {
       const k = mapKey.value
-      f.line = (k ? await streetAt(k, at).catch(() => '') : '') || `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`
+      const street = k ? await streetAt(k, at).catch(() => '') : ''
+      // staff typed or chose another address meanwhile: theirs stays
+      if (mine !== addrTurn || f.line.trim()) return
+      f.line = street || `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`
     }
   }
 }
@@ -726,7 +740,12 @@ async function fillPaste(r: PasteResult, again: boolean) {
   if (unit && (unitIn || free(f.unit, 'unit'))) { if (!unitIn) f.unit = unit.slice(0, 100); got.push(t('mad.got.unit')) }
   const note = noteWith(r, t('mad.alt'))
   if (note && free(f.addrNote, 'note')) f.addrNote = note.slice(0, 300)
-  if (addr && (!again || free(f.line, 'line'))) { resetUnit(); f.line = unitIn ? withUnit(inStreet(unit, addr) ? '' : unit, addr) : addr.slice(0, 300); f.placeName = ''; f.placeId = ''; f.lat = f.lng = null; f.pin = '' }
+  if (addr && (!again || free(f.line, 'line'))) {
+    resetUnit(); f.line = unitIn ? withUnit(inStreet(unit, addr) ? '' : unit, addr) : addr.slice(0, 300)
+    // the model's second look fills the street; the pin the first one took
+    // from a map link stays (review 5b80f72 F02-10)
+    if (!again) { f.placeName = ''; f.placeId = ''; f.lat = f.lng = null; f.pin = '' }
+  }
   const remember = () => {
     if (r.parse_id) deskPasted = { id: r.parse_id, name: f.name, phone: f.phone, unit: f.unit, note: f.addrNote, line: f.line, hinted: was?.hinted ?? false }
   }
@@ -794,8 +813,9 @@ const orderNote = ref(''), staffNote = ref('')
 // the store's notes for the whole order offered to orders staff take (整单备注)
 const orderTags = ref<number[]>([])
 const manualNotes = computed(() => (store.value?.order_notes ?? []).filter(n => n.modes.includes('manual')))
-const accept = ref(localStorage.getItem('mo-accept') !== 'off')
-watch(accept, v => localStorage.setItem('mo-accept', v ? 'on' : 'off'))
+// storage off (a private window): the page still opens (review 5b80f72 F02-26)
+const accept = ref(keepGet('mo-accept') !== 'off')
+watch(accept, v => keepSet('mo-accept', v ? 'on' : 'off'))
 
 // ---------- the price ----------
 const quote = ref<Quote | null>(null)
@@ -944,7 +964,9 @@ function message(o?: Order, token?: string): string {
     const svc = o?.service_type ?? service.value
     out.push(t('vo.msg.fees', { p: m(tt.packaging_fee), d: tt.discount ? '−' + m(tt.discount) : '—',
       f: svc === 'pickup' ? '—' : tt.delivery_fee ? m(tt.delivery_fee) : t('vo.free') }))
-    out.push(t('vo.msg.total', { s: m(tt.total), pay: t(svc === 'pickup' ? 'pay_at_pickup' : 'cod') }))
+    // paid online already: the message says so, not "cash on delivery" (review 5b80f72 F02-12)
+    const paid = o ? o.pay_type === 'online' || o.payment_status === 'paid' : !!payChannel.value
+    out.push(t('vo.msg.total', { s: m(tt.total), pay: t(paid ? 'ck.paid_online' : svc === 'pickup' ? 'pay_at_pickup' : 'cod') }))
   }
   if (o) {
     if (o.service_type === 'pickup') out.push(t('vo.msg.pickup', { s: o.pickup_code }))
@@ -958,12 +980,16 @@ async function copyDraft() { await copy(message()); flash(t('vo.copied')) }
 
 // ---------- replies (话术) ----------
 const scriptsOpen = ref(false), scriptsEditing = ref(false), scriptsText = ref('')
-const scripts = computed(() => (localStorage.getItem('mo-scripts') ?? t('vo.scripts_default', { store: (deliveryBrands().length > 1 ? brand.value?.name : '') || store.value?.branch.name || '' }))
-  .split('\n').map(s => s.trim()).filter(Boolean))
+// the replies are read again once saved: scriptsVer is read where they are
+// worked out, so a save shows at once (review 5b80f72 F02-9)
 const scriptsVer = ref(0)
-const scriptList = computed(() => { void scriptsVer.value; return scripts.value })
+const scriptList = computed(() => {
+  void scriptsVer.value
+  return (keepGet('mo-scripts') ?? t('vo.scripts_default', { store: (deliveryBrands().length > 1 ? brand.value?.name : '') || store.value?.branch.name || '' }))
+    .split('\n').map(s => s.trim()).filter(Boolean)
+})
 function editScripts() { scriptsText.value = scriptList.value.join('\n'); scriptsEditing.value = true }
-function saveScripts() { localStorage.setItem('mo-scripts', scriptsText.value); scriptsVer.value++; scriptsEditing.value = false }
+function saveScripts() { keepSet('mo-scripts', scriptsText.value); scriptsVer.value++; scriptsEditing.value = false }
 async function copyScript(s: string) { await copy(s); flash(t('vo.copied')); scriptsOpen.value = false }
 
 // ---------- placing ----------
@@ -972,11 +998,16 @@ const placing = ref(false)
 // answer it finds the order the first try made instead of making another.
 const placeKeys = stableKey(), addonKeys = stableKey()
 const done = ref<{ order: Order; token: string; text: string } | null>(null)
+// placing stays on through a second try (sold anyway): the button is not
+// pressable again half way (review 5b80f72 F02-25)
 async function place() {
   error.value = ''
   if (!lines.value.length) { error.value = t('vo.need_items'); return }
-  if (appendId) return placeAddon()
+  if (placing.value) return
   placing.value = true
+  try { await (appendId ? placeAddon() : placeNew()) } finally { placing.value = false }
+}
+async function placeNew(): Promise<void> {
   try {
     // a discount or a payment taken now is checked against the amount the staff saw
     if ((adjust.value || payChannel.value) && !await freshQuote()) return
@@ -991,9 +1022,9 @@ async function place() {
     await copy(text)
     void loadRecent()
   } catch (e) {
-    if (forceAgain(e)) { placing.value = false; return place() }
+    if (forceAgain(e)) return placeNew()
     error.value = errText(e)
-  } finally { placing.value = false }
+  }
 }
 // something just sold out by its stock: sold anyway, asked once
 function forceAgain(e: unknown): boolean {
@@ -1002,8 +1033,7 @@ function forceAgain(e: unknown): boolean {
   return true
 }
 const doneSeq = ref(0)
-async function placeAddon() {
-  placing.value = true
+async function placeAddon(): Promise<void> {
   try {
     if (!await freshQuote()) return
     const body = { items: orderBody().items, round_tags: roundTags.value, expected_total: aq.value!.after.total, force_stock: force.value }
@@ -1018,11 +1048,11 @@ async function placeAddon() {
     lines.value = []; aq.value = null; roundTags.value = []
     await copy(text)
   } catch (e) {
-    if (forceAgain(e)) { placing.value = false; return placeAddon() }
+    if (forceAgain(e)) return placeAddon()
     error.value = addonErr(e)
     if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') void requote()
     if (e instanceof ApiError && e.code === 'ADDON_CLOSED') void loadTarget()
-  } finally { placing.value = false }
+  }
 }
 // The message for the customer after an add-on: what was added and the new total.
 function addonMessage(o: Order, seq: number, token: string): string {
@@ -1043,6 +1073,10 @@ function next() {
   lines.value = []; clearMember()
   feeOverride.value = null; zoneId.value = null; when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
   adjust.value = null; payChannel.value = 0; approvedNote.value = ''
+  // nothing of the last customer's: not their addresses (where the map
+  // starts), nor the manager's approval given for their order (review
+  // 5b80f72 F02-27)
+  hints.value = []; hintsFor.value = ''; hintsOpen.value = false; approval.value = ''; addrTurn++
   quote.value = null; quoteError.value = ''; error.value = ''
   void nextTick(() => document.querySelector<HTMLInputElement>('[data-testid="mo-member"]')?.focus())
 }
@@ -1117,7 +1151,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
               <span class="c"><span class="qty"><button :aria-label="'−'" @click.stop="setQty(l, -1)">−</button><b data-testid="mo-qty">{{ l.qty }}</b><button class="f" data-testid="mo-plus" @click.stop="setQty(l, 1)">+</button></span></span>
               <span class="r">{{ m(unit(l)) }}</span><span class="r b">{{ m(unit(l) * l.qty) }}</span>
               <div class="note-cell" :class="{ open: noteKey === l.key && hasNotes(l.item), tpl: hasNotes(l.item) }" data-testid="mo-note" @click.stop="openNote(l, $event)">
-                <span v-for="(n, ti) in noteTagsOf(l)" :key="ti" class="nchip">{{ n }}<button type="button" aria-label="✕" @click.stop="dropTag(l, l.tags[ti])">✕</button></span>
+                <span v-for="n in cartTagChips(l.item, l.tags)" :key="n.id" class="nchip">{{ n.name }}<button type="button" aria-label="✕" @click.stop="dropTag(l, n.id)">✕</button></span>
                 <input v-model="l.note" class="note-in" :placeholder="l.tags.length ? '' : hasNotes(l.item) ? t('nt.choose') + ' / ' + t('vo.note_ph') : t('vo.note_ph')" :maxlength="noteMax(l.item)"
                   data-testid="mo-note-in" @focus="openNote(l, $event)" @keydown.enter.prevent="noteEnter(l)" @keydown.esc="noteKey = 0" @keydown.tab="noteKey = 0" />
               </div>

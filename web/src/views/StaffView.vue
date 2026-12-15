@@ -183,6 +183,9 @@ function save() {
     if (id) await patch(`/merchant/branches/${bid}/staff/${id}`, { ...body, hired_on: f.hired, stock_acts: acts, ...pays })
     else {
       id = (await post<{ id: number }>(`/merchant/branches/${bid}/staff`, { ...body, role: f.role, password: f.password })).id
+      // the account is there now: saving again after a failure below puts it
+      // right and does not open it a second time (review 5b80f72 F03-12)
+      f.id = id
       if (f.hired || acts.length) await patch(`/merchant/branches/${bid}/staff/${id}`, { hired_on: f.hired, stock_acts: acts, ...pays })
     }
     // the brands are only sent when the form showed them: a form without them must not lift a limit

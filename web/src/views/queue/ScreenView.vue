@@ -76,13 +76,17 @@ let flashTimer = 0
 function react(v: View) {
   const news: { key: string; no: string; text: string }[] = []
   if (screen.value?.mode === 'tea' && v.tea) {
-    for (const r of v.tea.ready) {
+    // newest first from the server: oldest first here, so the newest is the
+    // last one, the one that flashes and is announced (review 5b80f72 F02-22)
+    for (const r of [...v.tea.ready].reverse()) {
       const key = `t${r.order_id}:${r.stamp ?? ''}`
       if (!seen.has(key)) news.push({ key, no: r.code, text: T('qu.sc.say_ready', { no: r.code }) })
     }
   } else if (v.queue) {
     for (const c of [...v.queue.calling].reverse()) {
-      const key = `q${c.number}:${c.calls}`
+      // numbers start again each day: the call's time tells today's A001
+      // from yesterday's (review 5b80f72 F02-1)
+      const key = `q${c.number}:${c.calls}:${c.at}`
       if (!seen.has(key)) news.push({ key, no: c.number, text: sayCall(c.number, c.table, T) })
     }
   }
@@ -161,7 +165,11 @@ const mi = ref(0)
 let mediaTimer = 0
 const cur = computed(() => media.value.length ? media.value[mi.value % media.value.length] : null)
 function nextMedia() { if (media.value.length) mi.value = (mi.value + 1) % media.value.length }
-watch(cur, m => {
+// a live update brings the same picture as a new object: the timer goes on,
+// it starts again only when the picture or the number of them changes
+// (review 5b80f72 F02-18)
+watch(() => [cur.value?.id, cur.value?.kind, media.value.length], () => {
+  const m = cur.value
   window.clearTimeout(mediaTimer)
   if (m && m.kind !== 'video' && media.value.length > 1) mediaTimer = window.setTimeout(nextMedia, 8000)
 }, { immediate: true })

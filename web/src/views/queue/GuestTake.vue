@@ -9,7 +9,9 @@ import '../signup/signupStrings'
 import '../service/svcStrings2'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, get, newKey, post } from '../../api'
+import { ApiError, get, post } from '../../api'
+import { stableKey } from '../../retry'
+import { keeper } from '../../keep'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { locale, pick, t } from '../../i18n'
 import { useLive } from '../../live'
@@ -90,14 +92,18 @@ async function arrive(b: Arrive) {
 }
 const hmOf = (iso: string) => new Date(iso).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })
 
+// one key for the same form: pressing again after a lost answer gets back
+// the number taken, with its link (review 5b80f72 F02-19)
+const takeKeys = stableKey(keeper('session'), 'queue-take:' + props.slug)
 async function take() {
   if (!people.value || !agree.value || (serviceMode.value && !itemId.value)) return
   busy.value = true
   error.value = ''
   try {
     const svcPart = serviceMode.value ? { item_id: itemId.value, staff_id: staffId.value, gender: staffId.value ? '' : gender.value } : {}
-    const r = await post<{ token: string }>(`/queue/${encodeURIComponent(props.slug)}/tickets`,
-      { people: people.value, phone: phone.value.trim(), client: guestClient(), lang: locale.value, ...svcPart }, { 'Idempotency-Key': newKey() })
+    const body = { people: people.value, phone: phone.value.trim(), client: guestClient(), lang: locale.value, ...svcPart }
+    const r = await post<{ token: string }>(`/queue/${encodeURIComponent(props.slug)}/tickets`, body, { 'Idempotency-Key': takeKeys.for(body) })
+    takeKeys.done()
     saveToken(props.slug, r.token)
     void router.replace(`/q/t/${r.token}`)
   } catch (e) {

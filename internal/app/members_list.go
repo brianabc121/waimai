@@ -35,12 +35,14 @@ type MemberFilter struct {
 // leaving out declined and cancelled ones.
 type MemberRow struct {
 	*Member
-	BranchID     int64      `json:"branch_id"`
-	BranchName   string     `json:"branch_name"`
-	BrandName    string     `json:"brand_name"`
-	BrandCode    string     `json:"brand_code"`
-	MerchantName string     `json:"merchant_name"`
-	Currency     string     `json:"currency"`
+	BranchID     int64  `json:"branch_id"`
+	BranchName   string `json:"branch_name"`
+	BrandName    string `json:"brand_name"`
+	BrandCode    string `json:"brand_code"`
+	MerchantName string `json:"merchant_name"`
+	Currency     string `json:"currency"`
+	// Timezone is the store's: the page writes times by its clock (review 5b80f72 F02-37)
+	Timezone     string     `json:"timezone"`
 	Orders       int        `json:"orders"`
 	Spent        int64      `json:"spent"`
 	LastAt       *time.Time `json:"last_at"`
@@ -79,7 +81,7 @@ const memberRowFrom = `FROM store_members m
 			AND (o.member_id = m.id OR (m.phone <> '' AND o.customer_phone = m.phone))
 			AND o.acceptance_status NOT IN ('rejected','cancelled')) s ON true`
 
-const memberRowCols = `, b.id, b.name, COALESCE(cb.name, br.name), br.code, mc.name, b.currency, s.n, s.spent, s.last,
+const memberRowCols = `, b.id, b.name, COALESCE(cb.name, br.name), br.code, mc.name, b.currency, b.timezone, s.n, s.spent, s.last,
 	(SELECT count(*) FROM store_member_addresses ad WHERE ad.member_id = m.id)`
 
 func scanMemberRow(row interface{ Scan(...any) error }) (*MemberRow, error) {
@@ -87,7 +89,7 @@ func scanMemberRow(row interface{ Scan(...any) error }) (*MemberRow, error) {
 	r := &MemberRow{Member: m}
 	err := row.Scan(&m.ID, &m.BrandID, &m.No, &m.Status, &m.Phone, &m.Name, &m.Source, &m.Contact, &m.AddressLine,
 		&m.AddressUnit, &m.AddressNote, &m.Lat, &m.Lng, &m.Note, &m.ExpiresAt, &m.CreatedAt, &m.PlaceName, &m.PlaceID, &m.PinSource,
-		&r.BranchID, &r.BranchName, &r.BrandName, &r.BrandCode, &r.MerchantName, &r.Currency, &r.Orders, &r.Spent, &r.LastAt, &r.AddressCount)
+		&r.BranchID, &r.BranchName, &r.BrandName, &r.BrandCode, &r.MerchantName, &r.Currency, &r.Timezone, &r.Orders, &r.Spent, &r.LastAt, &r.AddressCount)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -216,6 +218,7 @@ type MemberOrder struct {
 	// brand's member orders at several).
 	BranchID  int64  `json:"branch_id"`
 	StoreName string `json:"store_name"`
+	Timezone  string `json:"timezone"` // the store's clock (F02-37)
 }
 
 type MemberOrders struct {
@@ -254,7 +257,7 @@ func (a *App) MemberOrderHistory(ctx context.Context, memberID int64, p Page) (*
 			o.acceptance_status, o.fulfillment_status, o.total, o.currency, o.address_line,
 			COALESCE(o.member_id = $2, false),
 			COALESCE((SELECT string_agg(i.name || ' ×' || i.qty, '、' ORDER BY i.id) FROM order_items i
-				WHERE i.order_id = o.id AND i.void_reason = ''), ''), o.branch_id, b.name
+				WHERE i.order_id = o.id AND i.void_reason = ''), ''), o.branch_id, b.name, b.timezone
 		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+mine+` ORDER BY o.created_at DESC, o.id DESC LIMIT $4 OFFSET $5`,
 		outlets, memberID, phone, limit, offset)
 	if err != nil {
@@ -264,7 +267,7 @@ func (a *App) MemberOrderHistory(ctx context.Context, memberID int64, p Page) (*
 		var o MemberOrder
 		err := r.Scan(&o.ID, &o.PublicNo, &o.CreatedAt, &o.Channel, &o.OrderSource, &o.ServiceType,
 			&o.AcceptanceStatus, &o.FulfillmentStatus, &o.Total, &o.Currency, &o.AddressLine, &o.Linked, &o.Items,
-			&o.BranchID, &o.StoreName)
+			&o.BranchID, &o.StoreName, &o.Timezone)
 		return o, err
 	})
 	if err != nil {

@@ -130,6 +130,7 @@ extend({
   // every industry, and a business that only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
   'su.industry': ['行业', 'Industry'], 'su.ind_more': ['更多 {n} 个', '{n} more'],
   'su.no_licence': ['不用上传营业执照。名称、行业、地址都能以后改。', 'No business licence needed. You can change the name, industry and address later.'],
+  'su.made_retry': ['店已经开好了，只是登录没成功。再点一次就进店；还不行就到登录页登录。', 'Your store is open, but signing in did not finish. Press again to go in, or sign in from the login page.'],
   'su.m.hire': ['只招人', 'Hiring only'],
   'su.m.hire_sub': ['暂时不在平台卖东西：不进商城、不用上架商品，后台只留招聘、员工、消息和店铺资料，以后随时能开通点单', 'Not selling here for now: not in the marketplace, no products; the back office keeps hiring, staff, messages and your profile. Start selling any time'],
   'su.m.hire_hint': ['职位会出现在“求职招聘”频道里。', 'Your jobs show in the Jobs channel.'],

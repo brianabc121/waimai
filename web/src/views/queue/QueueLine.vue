@@ -4,6 +4,7 @@
 import QRCode from 'qrcode'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { post } from '../../api'
+import { stableKey } from '../../retry'
 import { t } from '../../i18n'
 import { can, currentRole } from '../../session'
 import '../service/svcStrings2'
@@ -87,6 +88,7 @@ const takeOpen = ref(false)
 const tk = ref({ people: 0, more: false, phone: '', tags: [] as string[], custom: '', priority: false, reason: '', other: '' })
 const taken = ref<QueueTicket | null>(null)
 watch(() => props.take, () => openTake())
+const takeKeys = stableKey()
 function openTake() {
   tk.value = { people: 0, more: false, phone: '', tags: [], custom: '', priority: false, reason: '', other: '' }
   taken.value = null
@@ -102,7 +104,11 @@ async function giveNumber(print: boolean) {
   error.value = ''
   busy.value = -1
   try {
-    taken.value = await post<QueueTicket>(`${props.base}/tickets`, { people: v.people, phone: v.phone.trim(), tags, priority: v.priority, reason, source: 'paper' })
+    // one key per form: giving the number again after a lost answer gives
+    // the same number, not a second one (review 5b80f72 F02-38)
+    const body = { people: v.people, phone: v.phone.trim(), tags, priority: v.priority, reason, source: 'paper' }
+    taken.value = await post<QueueTicket>(`${props.base}/tickets`, body, { 'Idempotency-Key': takeKeys.for(body) })
+    takeKeys.done()
     emit('reload')
     if (print) await printSlip(taken.value)
   } catch (e) { error.value = qErr(e) } finally { busy.value = 0 }
@@ -115,10 +121,18 @@ async function printSlip(x: QueueTicket) {
   slip.value = { t: x, qr }
   await nextTick()
   document.body.classList.add('print-slip')
-  const off = () => { document.body.classList.remove('print-slip'); window.removeEventListener('afterprint', off) }
+  // the page prints as the slip until printing is over, however long the
+  // dialog stays open (not a second later, which printed the whole page;
+  // review 5b80f72 F02-38)
+  const mq = window.matchMedia('print')
+  const off = () => {
+    document.body.classList.remove('print-slip')
+    window.removeEventListener('afterprint', off); mq.removeEventListener('change', gone)
+  }
+  const gone = (e: MediaQueryListEvent) => { if (!e.matches) off() }
   window.addEventListener('afterprint', off)
+  mq.addEventListener('change', gone)
   window.print()
-  window.setTimeout(off, 1000)
 }
 const store = computed(() => currentRole()?.branch_name ?? '')
 const slipTime = (iso: string) => new Date(iso).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: props.desk.timezone || undefined })

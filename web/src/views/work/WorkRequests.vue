@@ -85,14 +85,19 @@ const latest = computed(() => mine.value?.items.find(going) ?? null)
 
 // one request, with its steps and photos
 const one = ref<StaffRequest | null>(null)
+// opened again after a step on it (a note, a photo, money confirmed): the
+// way back stays, and so do the receipts being filled in (review 5b80f72 F03-29)
 async function openOne(id: number) {
   error.value = ''
+  const again = view.value === 'one' && one.value?.id === id
   try {
-    one.value = await get<StaffRequest>(`/work/requests/${id}?lang=${locale.value}`); back.value = view.value === 'list' || view.value === 'ledger' ? view.value : null; view.value = 'one'
+    const r = await get<StaffRequest>(`/work/requests/${id}?lang=${locale.value}`)
+    if (!again) back.value = view.value === 'list' || view.value === 'ledger' ? view.value : null
+    one.value = r; view.value = 'one'
     // a purchase being bought: its receipts so far, to put right and hand in
-    if (one.value.purchase?.can_settle && one.value.purchase.how !== 'supplier') {
-      const kept = (one.value.receipts ?? []).map(x => ({ id: x.id, amount: x.amount, day: x.day, vendor: x.vendor, category: x.category, file: null, url: '', photo: x.photo }))
-      buyReceipts.value = kept.length ? kept : one.value.purchase.how === 'self' ? [blankReceipt()] : []
+    if (r.purchase?.can_settle && r.purchase.how !== 'supplier' && !(again && buyReceipts.value.length)) {
+      const kept = (r.receipts ?? []).map(x => ({ id: x.id, amount: x.amount, day: x.day, vendor: x.vendor, category: x.category, file: null, url: '', photo: x.photo }))
+      buyReceipts.value = kept.length ? kept : r.purchase.how === 'self' ? [blankReceipt()] : []
     }
   } catch (e) { error.value = rqError(e) }
 }
@@ -233,6 +238,9 @@ async function send() {
   busy.value = true; error.value = ''
   try {
     const r = editing.value ? await put<StaffRequest>(`/work/requests/${editing.value}`, input) : await post<StaffRequest>('/work/requests', input)
+    // it is there now: pressing 提交 again after a failed read below changes
+    // this one and does not hand in a second (review 5b80f72 F03-8)
+    editing.value = r.id
     if (kind.value === 'expense') await sendReceipts(r, receipts.value)
     await load(); await openOne(r.id); back.value = 'list'
     if (failed.value) error.value = t('jc.w.photos_failed', { n: failed.value })
@@ -249,6 +257,8 @@ async function sendReceipts(r: StaffRequest, list: ReceiptDraft[]) {
   let i = 0
   for (const x of list) {
     const rid = x.id ?? fresh[i++]
+    // the receipt is the claim's now: sent again, it is kept, not added twice
+    if (rid) x.id = rid
     if (!x.file || !rid) continue
     try { await sendFile(`/work/requests/${r.id}/receipts/${rid}/photo`, 'staff_receipt', x.file) } catch { failed.value++ }
   }

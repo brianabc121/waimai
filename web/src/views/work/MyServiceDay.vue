@@ -10,6 +10,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { t } from '../../i18n'
+import { latest } from '../../retry'
 import type { Order, OrderItem } from '../../types'
 import { addDays, chosenText, dayLabel, hm, lineName, mapLink, optText, serviceLines, svcStatusText, svcTone, type MyServiceDay } from '../../service'
 import '../service/svcStrings'
@@ -22,12 +23,19 @@ import '../training/itemStrings'
 
 const emit = defineEmits<{ count: [n: number] }>()
 const data = ref<MyServiceDay | null>(null), day = ref(''), today = ref(''), error = ref(''), busy = ref(0)
+// only the day last asked for is shown: a 30-second refresh of the day
+// before that comes back late does not land under the new day (review
+// 5b80f72 F03-31)
+const turn = latest()
 async function load() {
+  const fresh = turn.next()
   try {
-    data.value = await get<MyServiceDay>(`/work/service-day?day=${day.value}`)
-    if (!day.value) { day.value = data.value.day; today.value = data.value.day }
+    const got = await get<MyServiceDay>(`/work/service-day?day=${day.value}`)
+    if (!fresh()) return
+    data.value = got
+    if (!day.value) { day.value = got.day; today.value = got.day }
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (fresh()) error.value = (e as Error).message }
 }
 let timer = 0
 onMounted(() => { void load(); timer = window.setInterval(load, 30000) })
@@ -40,8 +48,9 @@ const rows = computed(() => (data.value?.orders ?? []).flatMap(o => mine(o).map(
 const classes = computed(() => data.value?.classes ?? [])
 const left = computed(() => rows.value.filter(r => r.it.svc?.status !== 'done').length
   + classes.value.filter(c => Date.now() < new Date(c.ends_at).getTime()).length)
-// the count on the tab: what is still to do today
-watch(left, n => emit('count', n), { immediate: true })
+// the count on the tab: what is still to do today, so only today's list
+// sets it (another day looked at leaves it as it was)
+watch(left, n => { if (!data.value || data.value.day === today.value) emit('count', n) }, { immediate: true })
 const here = (o: Order) => ['arrived', 'in_service', 'to_pay'].includes(o.service?.status ?? '')
 async function act(it: OrderItem, a: 'start' | 'finish') {
   busy.value = it.id; error.value = ''
@@ -70,17 +79,23 @@ const isHome = (o: Order) => o.service_type === 'home'
 const firstOf = (o: Order, it: OrderItem) => rows.value.find(r => r.o.id === o.id)?.it.id === it.id
 const myTrip = (o: Order) => (o.service?.trips ?? []).find(x => data.value?.staff_ids.includes(x.staff_id))
 const onVisit = (o: Order) => ['booked', 'arrived', 'in_service'].includes(o.service?.status ?? '')
-function position(): Promise<[number, number] | null> {
+// position: the phone's place, given up after `wait` ms whatever happens (a
+// location prompt nobody answers does not count against the browser's own
+// timeout). 求助 does not wait for it: it goes in 3 seconds, with a place
+// from the last minute if there is one (review 5b80f72 F03-10).
+function position(wait = 10000, maxAge = 0): Promise<[number, number] | null> {
   return new Promise(ok => {
     if (!navigator.geolocation) { ok(null); return }
-    navigator.geolocation.getCurrentPosition(p => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })
+    const stop = setTimeout(() => ok(null), wait + 500)
+    navigator.geolocation.getCurrentPosition(p => { clearTimeout(stop); ok([p.coords.latitude, p.coords.longitude]) },
+      () => { clearTimeout(stop); ok(null) }, { enableHighAccuracy: true, timeout: wait, maximumAge: maxAge })
   })
 }
 async function homeAct(o: Order, a: 'depart' | 'arrive' | 'help') {
   if (a === 'help' && !confirm(t('hv.help_ask'))) return
   busy.value = -o.id; error.value = ''; flash.value = ''
   try {
-    const pos = a === 'depart' ? null : await position()
+    const pos = a === 'depart' ? null : a === 'help' ? await position(3000, 60000) : await position()
     if (a === 'arrive' && !pos) { error.value = t('hv.need_location'); busy.value = 0; return }
     data.value = await post<MyServiceDay>(`/work/home-orders/${o.id}/${a}?day=${day.value}`, pos ? { lat: pos[0], lng: pos[1] } : {})
     if (a === 'help') flash.value = t('hv.help_sent')

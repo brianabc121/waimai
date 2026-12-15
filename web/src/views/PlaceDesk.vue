@@ -124,7 +124,10 @@ async function around(p: LatLng) {
   const pin: Place = { label: t('pp.pin_only'), detail: street?.line ?? `${p[0].toFixed(5)}, ${p[1].toFixed(5)}`, at: p, distance_m: 0 }
   const head = kept ? { ...kept, at: p } : null
   list.value = [...aroundList(ours, google, head), pin]
-  chosen.value = chooseFirst(list.value, head) ?? (head ? list.value[0] : chooseFirst(list.value.slice(0, -1)) ?? pin)
+  // the nearest named place, not the bare pin (it is last, at 0 m, and
+  // would always win; review 5b80f72 F02-7)
+  const named = list.value.slice(0, -1)
+  chosen.value = chooseFirst(named, head) ?? (head ? named[0] ?? pin : pin)
   kept = null
 }
 

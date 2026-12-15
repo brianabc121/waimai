@@ -71,6 +71,9 @@ func (a *App) takeServiceTicket(ctx context.Context, b *Branch, set QueueSetting
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7071, $1::int)`, b.ID); err != nil {
 			return err
 		}
+		if again, err := takenBefore(ctx, tx, b.ID, in, &id); err != nil || again {
+			return err
+		}
 		var category int64
 		var kind string
 		var published, soldOut, archived, online bool
@@ -148,6 +151,9 @@ func (a *App) takeServiceTicket(ctx context.Context, b *Branch, set QueueSetting
 			detail["priority"], detail["reason"] = true, in.Reason
 		}
 		if err := queueEvent(ctx, tx, b.ID, id, actor, "take", detail); err != nil {
+			return err
+		}
+		if err := takenNow(ctx, tx, b.ID, in.Key, id); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: b.ID})

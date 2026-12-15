@@ -2,6 +2,7 @@
 // The reviews tab of the store page: the score, the filters and the list.
 import { reactive, ref, watch } from 'vue'
 import { get } from '../api'
+import { latest } from '../retry'
 import { intlTag, pick, t } from '../i18n'
 import type { Review, ReviewPage, ReviewSummary } from '../types'
 import './parcel/parcelBrief'
@@ -13,14 +14,18 @@ const filter = ref<typeof filters[number]>('all')
 const state = reactive<{ reviews: Review[]; more: boolean; busy: boolean; error: string }>({ reviews: [], more: false, busy: true, error: '' })
 const open = reactive(new Set<number>())
 
+// a page asked for under another filter is dropped (review 5b80f72 F01-9)
+const turn = latest()
 async function load(reset: boolean) {
+  const mine = turn.next()
   state.busy = true; state.error = ''
   try {
     const p = await get<ReviewPage>(`/stores/${props.slug}/reviews?filter=${filter.value}&offset=${reset ? 0 : state.reviews.length}`)
+    if (!mine()) return
     state.reviews = reset ? p.reviews : [...state.reviews, ...p.reviews]
     state.more = p.more
-  } catch (e) { state.error = (e as Error).message }
-  state.busy = false
+  } catch (e) { if (mine()) state.error = (e as Error).message }
+  if (mine()) state.busy = false
 }
 watch(filter, () => load(true), { immediate: true })
 

@@ -6,6 +6,7 @@
 // can be paid back, docs/STORED_VALUE_DESIGN.md §8.3); this page only adds
 // the first two up. Refunds go back in the shares the order paid (W12).
 import { computed, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { useRoute, useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
 import { offersPath, storePath } from '../../site'
@@ -55,19 +56,23 @@ function merge(list: Row[]): Row[] {
   return out
 }
 
+// only the store last opened fills the page (review 5b80f72 F01-9)
+const turn = latest()
 watch(() => [branchID.value, me.profile?.id], async ([bid, id]) => {
   if (!id) return
+  const mine = turn.next()
   error.value = ''
   try {
     items.value ??= await myStoreCredits()
     if (!bid) { rows.value = null; return }
     const [credit, stored, cards] = await Promise.all([myStoreCreditEntries(bid as number), myStoredEntries(bid as number).catch(() => []),
       myPacks(bid as number).catch(() => [])])
+    if (!mine()) return
     packs.value = cards.filter(c => c.status !== 'pending' && c.status !== 'cancelled')
     const list: Row[] = credit.map(e => ({ key: 'c' + e.id, at: e.at, kind: kindOf[e.kind] ?? e.kind, label: '', no: e.public_no, cash: e.amount, bonus: 0 }))
     for (const e of stored) list.push({ key: 's' + e.id, at: e.at, kind: kindOf[e.kind] ?? e.kind, label: '', no: e.public_no, cash: e.principal, bonus: e.bonus })
     rows.value = merge(list).map(r => ({ ...r, label: t(labelOf[r.kind] ?? 'sv.k.' + r.kind) }))
-  } catch (e) { error.value = describe(e) }
+  } catch (e) { if (mine()) error.value = describe(e) }
 }, { immediate: true })
 
 const shown = computed(() => show.value === 'packs' ? [] : (rows.value ?? []).filter(r => show.value === 'all' || (show.value === 'cash' ? r.cash : r.bonus) !== 0))

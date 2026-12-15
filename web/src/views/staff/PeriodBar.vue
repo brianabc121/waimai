@@ -3,7 +3,7 @@
 // shortcuts. Days are those of the store's time zone.
 import { computed, ref, watch } from 'vue'
 import { t } from '../../i18n'
-import { addDays, dayOf, monthStart, weekday } from './time'
+import { addDays, dayOf, monthStart, stepPeriod, weekday } from './time'
 import './strings'
 
 const props = defineProps<{ tz: string }>()
@@ -23,8 +23,9 @@ function choose(p: Preset) {
 }
 const single = computed(() => from.value === to.value)
 const span = computed(() => Math.round((Date.parse(to.value) - Date.parse(from.value)) / 86400000) + 1)
+// a step never goes past today (stepPeriod, review 5b80f72 F03-20)
 function step(n: number) {
-  const days = span.value * n, f = addDays(from.value, days), e = addDays(to.value, days)
+  const [f, e] = stepPeriod(from.value, to.value, n, today.value)
   from.value = f; to.value = e
   preset.value = f === e && e === today.value ? 'today' : f === e && e === addDays(today.value, -1) ? 'yesterday' : 'custom'
 }

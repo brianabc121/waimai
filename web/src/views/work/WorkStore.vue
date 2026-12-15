@@ -70,14 +70,22 @@ const source = (o: Order) => o.service_type === 'dine_in' ? `${t('wk.table', { n
 const readyCount = (o: Order) => live(o).filter(i => i.prep_status === 'ready').length
 const missingCount = (o: Order) => live(o).length - readyCount(o)
 
-async function run(fn: () => Promise<unknown>) {
+// doing: the steps on their way, by line or order. Their buttons wait until
+// the list shows the step, so a second tap on a slow line is not sent again
+// and refused (review 5b80f72 F03-33).
+const doing = reactive(new Set<string>())
+async function run(fn: () => Promise<unknown>, key = '') {
+  if (key && doing.has(key)) return
+  if (key) doing.add(key)
   error.value = ''
-  try { await fn() } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'MANIFEST_CHANGED' ? t('conflict') : (e as Error).message
-  }
-  await refreshNow()
+  try {
+    try { await fn() } catch (e) {
+      error.value = e instanceof ApiError && e.code === 'MANIFEST_CHANGED' ? t('conflict') : (e as Error).message
+    }
+    await refreshNow()
+  } finally { if (key) doing.delete(key) }
 }
-const itemAction = (it: OrderItem, action: string) => run(() => post(`/kitchen/items/${it.id}/${action}?via=work`))
+const itemAction = (it: OrderItem, action: string) => run(() => post(`/kitchen/items/${it.id}/${action}?via=work`), 'item:' + it.id)
 
 // ---- packing sheet: tick every line, count the bags, confirm ----
 const packId = ref(0)
@@ -90,10 +98,10 @@ const tick = (it: OrderItem) => { pk.ticked.has(it.id) ? pk.ticked.delete(it.id)
 const allTicked = computed(() => !!packOrder.value && live(packOrder.value).every(i => pk.ticked.has(i.id)))
 async function confirmPack() {
   const o = packOrder.value!
-  await run(() => post(`/kitchen/orders/${o.id}/pack?via=work`, { bags: pk.bags, manifest_version: o.manifest_version }))
+  await run(() => post(`/kitchen/orders/${o.id}/pack?via=work`, { bags: pk.bags, manifest_version: o.manifest_version }), 'pack:' + o.id)
   if (!error.value) packId.value = 0
 }
-const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`))
+const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`), 'handoff:' + o.id)
 
 // ---- "做法" (docs/TRAINING_DESIGN.md §7.3): the goods with a manual this
 // person may read open its recipe card over the task list
@@ -135,8 +143,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
           <div class="src">{{ x.it.station_name }} · {{ source(x.o) }} · <span :class="{ late: x.waited >= 8 }">{{ t('wk.waited', { n: x.waited }) }}</span></div></div>
         <div class="task-acts">
           <button v-if="howTo(x.it)" class="btn small howto" data-act="how-to" @click="card = { it: x.it }">📖 {{ t('trn.card.' + (howTo(x.it) === 'none' ? 'recipe' : howTo(x.it))) }}</button>
-          <button v-if="x.it.prep_status === 'pending'" class="btn" data-act="start" @click="itemAction(x.it, 'start')">{{ t('wk.start') }}</button>
-          <button v-else class="btn ok" data-act="ready" @click="itemAction(x.it, 'ready')">{{ t('wk.done') }}</button>
+          <button v-if="x.it.prep_status === 'pending'" class="btn" data-act="start" :disabled="doing.has('item:' + x.it.id)" @click="itemAction(x.it, 'start')">{{ t('wk.start') }}</button>
+          <button v-else class="btn ok" data-act="ready" :disabled="doing.has('item:' + x.it.id)" @click="itemAction(x.it, 'ready')">{{ t('wk.done') }}</button>
         </div>
       </div>
 
@@ -149,8 +157,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
               <template v-else-if="missingCount(o)">{{ t('wk.items_short', { n: missingCount(o) }) }}</template>
               <template v-else>{{ t('wk.items_ready', { n: readyCount(o) }) }}</template></div></div>
           <button v-if="o.packing_status === 'ready_to_pack'" class="btn primary" data-act="pack" @click="openPack(o)">{{ t('wk.go_pack') }}</button>
-          <button v-else-if="o.packing_status === 'packed' && o.service_type === 'pickup'" class="btn" data-act="handoff" @click="handoff(o)">{{ t('handoff_customer') }}</button>
-          <button v-else-if="o.packing_status === 'packed'" class="btn" :disabled="!o.delivery" data-act="handoff" @click="handoff(o)">{{ t('handoff_rider') }}</button>
+          <button v-else-if="o.packing_status === 'packed' && o.service_type === 'pickup'" class="btn" data-act="handoff" :disabled="doing.has('handoff:' + o.id)" @click="handoff(o)">{{ t('handoff_customer') }}</button>
+          <button v-else-if="o.packing_status === 'packed'" class="btn" :disabled="!o.delivery || doing.has('handoff:' + o.id)" data-act="handoff" @click="handoff(o)">{{ t('handoff_rider') }}</button>
         </div>
       </template>
       <div v-if="!shownCooking.length && !(showPacking && packing.length)" class="card muted" data-testid="store-empty">{{ t('wk.store_empty') }}</div>
@@ -183,7 +191,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
           <div class="row between"><span>{{ t('bags') }}</span>
             <span class="stepper"><button @click="pk.bags = Math.max(1, pk.bags - 1)">−</button><b>{{ pk.bags }}</b><button class="fill" @click="pk.bags++">+</button></span></div>
         </div>
-        <div class="sheet-foot"><button class="btn primary block big" :disabled="!allTicked || packOrder.packing_status !== 'ready_to_pack'" data-act="confirm-pack" @click="confirmPack">{{ allTicked ? t('confirm_pack') : t('check_all') }}</button></div>
+        <div class="sheet-foot"><button class="btn primary block big" :disabled="!allTicked || packOrder.packing_status !== 'ready_to_pack' || doing.has('pack:' + packOrder.id)" data-act="confirm-pack" @click="confirmPack">{{ allTicked ? t('confirm_pack') : t('check_all') }}</button></div>
       </div>
     </div>
   </div>

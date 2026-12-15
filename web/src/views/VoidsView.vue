@@ -3,6 +3,8 @@
 // by dish, with breakdowns by reason, staff and dish.
 import { ref, watch } from 'vue'
 import { get } from '../api'
+import { latest } from '../retry'
+import { addDays } from './staff/time'
 import { money, t, whenText } from '../i18n'
 import { session } from '../session'
 import '../voids'
@@ -18,12 +20,17 @@ const bid = session.branchId!
 const date = ref('')
 const log = ref<Log | null>(null)
 const error = ref('')
+// only the answer for the day last asked for is shown (review 5b80f72 F01-9)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
   try {
-    log.value = await get<Log>(`/merchant/branches/${bid}/voids${date.value ? `?date=${date.value}` : ''}`)
-    if (!date.value) date.value = log.value.date
-  } catch (e) { error.value = (e as Error).message }
+    const l = await get<Log>(`/merchant/branches/${bid}/voids${date.value ? `?date=${date.value}` : ''}`)
+    if (!mine()) return
+    log.value = l
+    if (!date.value) date.value = l.date
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 void load()
 watch(date, (v, old) => { if (old && v) void load() })
@@ -31,8 +38,9 @@ const m = (v: number) => money(v, log.value?.currency)
 const clock = (iso: string) => whenText(iso, log.value?.timezone).split(' ').pop()
 const where = (r: Row) => r.service_type === 'dine_in' && r.table_name ? `${t('table')} ${r.table_name}` : r.public_no
 function shift(days: number) {
-  const d = new Date(date.value + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + days)
-  date.value = d.toISOString().slice(0, 10)
+  // no day (cleared, or the first read failed): back to today's
+  if (!date.value) { void load(); return }
+  date.value = addDays(date.value, days)
 }
 </script>
 

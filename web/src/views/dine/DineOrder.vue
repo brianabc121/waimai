@@ -47,7 +47,9 @@ const photos = computed(() => props.presets?.show_photos !== false)
 interface Line extends DeskLine { key: string; qty: number }
 // force: something sold out by its stock is sold anyway (仍然卖,
 // docs/INVENTORY_DESIGN.md §7.3)
-interface Saved { lines: Line[]; tags: string[]; key: string; force?: boolean }
+// expect: the new total the waiter confirmed, sent again with the same key
+// after a lost answer (review 5b80f72 F02-3)
+interface Saved { lines: Line[]; tags: string[]; key: string; force?: boolean; expect?: number | null }
 const storeKey = `dd-round:${props.bill.session_id}`
 function restore(): Saved {
   try {
@@ -57,11 +59,15 @@ function restore(): Saved {
   return { lines: [], tags: [], key: newKey() }
 }
 const round = reactive<Saved>(restore())
-watch(() => [round.lines, round.tags], () => { round.key = newKey() }, { deep: true })
+// the new total the server reported, waiting for the waiter's yes
+const changed = ref<number | null>(null)
+// a round changed is another request: a new key, and a total confirmed for
+// it before no longer holds (review 5b80f72 F02-40)
+watch(() => [round.lines, round.tags], () => { round.key = newKey(); round.expect = null; changed.value = null }, { deep: true })
 // A sent or dropped round starts over with a new key. The screen closes right
 // after, before the watcher below runs, so it is saved here at once.
 function reset() {
-  round.lines = []; round.tags = []; round.key = newKey(); round.force = false
+  round.lines = []; round.tags = []; round.key = newKey(); round.force = false; round.expect = null
   try { sessionStorage.removeItem(storeKey) } catch { /* private mode */ }
 }
 watch(round, s => { try { sessionStorage.setItem(storeKey, JSON.stringify(s)) } catch { /* private mode */ } }, { deep: true })
@@ -95,6 +101,13 @@ function optText(l: DeskLine) {
     .map(([o, k]) => mn(o!) + (k > 1 ? ` ×${k}` : '') + (o!.price_delta ? ` +${m(o!.price_delta * k)}` : '')).join(' · ')
 }
 const tagText = (l: DeskLine) => [...cartTags(items.value.get(l.item_id), l.note_tags), l.note].filter(Boolean)
+// − on the phone's list: the plain line of the item, else its last line
+// (one with a note has no plain one; review 5b80f72 F02-15)
+function less(it: Item) {
+  const mine = round.lines.filter(l => l.item_id === it.id)
+  const l = mine.find(l => !l.option_ids.length && !l.note_tags.length && !l.note) ?? mine[mine.length - 1]
+  if (l) setQty(l, -1)
+}
 function setQty(l: Line, d: number) {
   l.qty = Math.min(99, l.qty + d)
   if (l.qty <= 0) round.lines.splice(round.lines.indexOf(l), 1)
@@ -180,7 +193,11 @@ function addWritten() { sheet.note = sheet.text.trim().slice(0, sheetNote.value?
 const minFrom = (it: Item) => it.groups.some(g => g.min_select > 0 && g.options.some(o => o.price_delta > 0))
 
 // "one more" from the bill
-onMounted(() => { if (props.again) addLine(props.again) })
+// "one more": only what is still on sale, or sold anyway when asked (F02-40)
+onMounted(() => {
+  const it = props.again && items.value.get(props.again.item_id)
+  if (props.again && it && forceOK(it)) addLine(props.again)
+})
 
 // ---- by code: a keypad of the letters and digits the menu's codes use ----
 const codeOpen = ref(false)
@@ -201,8 +218,9 @@ function pickCode(it: Item) { codeOpen.value = false; code.value = ''; tapDish(i
 // ---- sending ----
 const busy = ref(false)
 const error = ref('')
-const changed = ref<number | null>(null)
-async function send(expected = total.value, key = round.key) {
+// every try of a round goes with round.key: a new one is kept there first,
+// so pressing again after a lost answer finds the first (review 5b80f72 F02-3)
+async function send(expected = round.expect ?? total.value, key = round.key) {
   if (busy.value || !count.value) return
   busy.value = true; error.value = ''
   try {
@@ -218,13 +236,17 @@ async function send(expected = total.value, key = round.key) {
     if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') changed.value = Number(e.details?.total ?? 0)
     else if (e instanceof ApiError && e.code === 'ITEM_UNAVAILABLE' && !round.force && can('menu.soldout') && confirm(t('kc.force.again'))) {
       // something just sold out by its stock: sold anyway, asked once
-      round.force = true; busy.value = false
-      return send(expected, newKey())
+      round.force = true; round.key = newKey(); busy.value = false
+      return send(expected)
     } else error.value = e instanceof ApiError && e.status === 0 ? t('submit_failed') : (e as Error).message
   }
   busy.value = false
 }
-function sendNew() { if (changed.value !== null) void send(changed.value, newKey()) }
+function sendNew() {
+  if (changed.value === null) return
+  round.key = newKey(); round.expect = changed.value
+  void send()
+}
 function cancel() {
   if (count.value && !confirm(t('dd.discard'))) return
   reset()
@@ -267,7 +289,7 @@ const cartOpen = ref(false)
             <button v-if="mayForce(it)" class="dd-sel r" :data-testid="`dd-force-${it.id}`" @click="tapDish(it)">{{ t('kc.force.tag') }}<b v-if="qtyOf(it)">{{ qtyOf(it) }}</b></button>
             <span v-else-if="it.sold_out" class="muted small r">{{ t('sold_out') }}</span>
             <button v-else-if="needsSheet(it)" class="dd-sel r" :data-testid="`dd-add-${it.id}`" @click="openSheet(it)">{{ it.groups.length ? t('dd.spec') : t('dd.notes') }}<b v-if="qtyOf(it)">{{ qtyOf(it) }}</b></button>
-            <span v-else class="dd-stp r"><button v-if="qtyOf(it)" @click="setQty(round.lines.find(l => l.item_id === it.id && !l.option_ids.length && !l.note_tags.length && !l.note)!, -1)">−</button>
+            <span v-else class="dd-stp r"><button v-if="qtyOf(it)" @click="less(it)">−</button>
               <b v-if="qtyOf(it)">{{ qtyOf(it) }}</b><button class="f" :data-testid="`dd-add-${it.id}`" @click="tapDish(it)">＋</button></span>
           </div>
         </div>

@@ -56,7 +56,9 @@ async function save() {
     const body = {
       name: f.name, name_en: f.name_en, starts_at: toDate(f.starts), ends_at: toDate(f.ends, true), custom_ok: f.custom_ok,
       custom_min: f.custom_ok ? toMinor(f.custom_min) : 0, brand_ids: props.hq ? [] : f.brand_ids, note: f.note,
-      approve_over: props.isOwner && !props.hq ? toMinor(f.approve_over) : undefined,
+      // left empty, the line stays as it was: toMinor('') is 0, which made every
+      // top-up need a manager (review 5b80f72 F03-22)
+      approve_over: props.isOwner && !props.hq && String(f.approve_over).trim() !== '' ? toMinor(f.approve_over) : undefined,
       tiers: f.tiers.map(x => ({
         id: x.id, pay: toMinor(x.pay), bonus: toMinor(x.bonus), coupon_kind: x.coupon_qty ? x.coupon_kind || 'store_free' : '',
         coupon_value: x.coupon_qty ? toMinor(x.coupon_value) : 0, coupon_min: x.coupon_qty ? toMinor(x.coupon_min) : 0,

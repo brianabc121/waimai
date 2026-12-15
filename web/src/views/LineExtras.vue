@@ -16,11 +16,11 @@ defineProps<{ specs: string[]; adds: ExtraRow[]; rows: TagRow[]; cur: string; ti
 <template>
   <div class="lx">
     <div v-if="specs.length || (adds.length && base != null)" class="lx-spec">{{ [...specs, adds.length && base != null ? t('tp.c.unit', { p: money(base, cur) }) : ''].filter(Boolean).join(' · ') }}</div>
-    <div v-for="r in adds" :key="'a' + r.title" class="lx-row" :data-testid="`${tid}-toppings`"><span class="lx-lab add">{{ r.title }}</span>
+    <div v-for="(r, i) in adds" :key="'a' + i + r.title" class="lx-row" :data-testid="`${tid}-toppings`"><span class="lx-lab add">{{ r.title }}</span>
       <div class="lx-adds">
         <div v-for="(x, i) in r.items" :key="i" class="lx-add"><span class="k">+ {{ x.name }}</span><span v-if="x.price" class="p">{{ money(x.price, cur) }}</span></div>
       </div></div>
-    <div v-for="r in rows" :key="(r.note ? 'n' : 't') + r.title" class="lx-row" :data-testid="r.note ? `${tid}-memo` : `${tid}-notes`">
+    <div v-for="(r, i) in rows" :key="(r.note ? 'n' : 't') + i + r.title" class="lx-row" :data-testid="r.note ? `${tid}-memo` : `${tid}-notes`">
       <span class="lx-lab" :class="r.note ? 'nt' : 'fl'">{{ r.title || t('tp.c.note') }}</span>
       <span class="lx-v">{{ r.names.join(' · ') }}</span></div>
   </div>

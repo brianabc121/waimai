@@ -62,9 +62,13 @@ const n = await pf.locator(tid('rc-pf-orders') + ' tbody tr').count()
 if (n !== Number(cells[1])) throw new Error(`orders under Grab: ${n}, row says ${cells[1]}`)
 await page.screenshot({ path: `${SHOTS}/rc-01-platforms.png`, fullPage: true })
 step(`${n} Grab orders listed under the row`)
+// deleting asks first (review 5b80f72 F03-25)
+let asked = ''
+page.once('dialog', d => { asked = d.message(); d.accept() })
 await pf.locator(tid('rc-pf-del')).first().click()
 await row.locator(tid('rc-pf-diff')).waitFor({ state: 'detached' })
-step('statement deleted')
+if (!asked) throw new Error('deleting a payout did not ask first')
+step('statement deleted after asking')
 
 if (errors.length) { console.error(errors.join('\n')); process.exit(1) }
 await browser.close()

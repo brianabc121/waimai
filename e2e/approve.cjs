@@ -81,7 +81,8 @@ await desk.click(`.detail:has-text("${orderNo}") button:has-text("接单")`)
 await desk.locator(tid('cancel-locked')).waitFor()
 step('the order taker accepted the order and sees cancelling locked')
 
-// ---- approval: a wrong code, then the right one ----
+// ---- approval: the reason first (review 5b80f72 F02-29), a wrong code, then the right one ----
+desk.once('dialog', d => d.accept('顾客来电取消'))
 await desk.click(tid('cancel-locked'))
 await desk.locator(tid('approve-dialog')).waitFor()
 await desk.locator('[data-approver] .rtag.owner').waitFor()
@@ -89,7 +90,6 @@ await desk.fill(tid('approve-pin'), '111111')
 await desk.click(tid('approve-go'))
 await desk.locator(tid('approve-error') + ':has-text("还能试 4 次")').waitFor()
 await shot(desk, 'a02-approve')
-desk.once('dialog', d => d.accept('顾客来电取消'))
 await desk.fill(tid('approve-pin'), '246810')
 await desk.click(tid('approve-go'))
 await desk.locator(tid('approved-by')).waitFor()

@@ -536,7 +536,7 @@ export interface Settlement {
   part?: boolean
 }
 export interface BillSummary {
-  from: string; to: string; currency: string; orders: number; cancelled: number; food: number; merchant_discount: number
+  from: string; to: string; currency: string; timezone?: string; orders: number; cancelled: number; food: number; merchant_discount: number
   platform_discount: number; delivery_platform?: number; paid: number; takings: number; refunded: number; refunded_to_credit?: number; paid_by_credit?: number
   stored_principal?: number; stored_bonus?: number; refunded_to_stored?: number; stored_topups?: number; stored_given?: number
   kinds: { kind: 'promotion' | CouponKind; funded_by: 'store' | 'platform'; orders: number; amount: number }[]

@@ -7,6 +7,7 @@ import ChoiceSheet from './ChoiceSheet.vue'
 import NotePicker from './NotePicker.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { newKey } from '../api'
+import { keepGet, keepSet } from '../keep'
 import { linePrice, type CartLine } from '../cart'
 import { money, pick, t, mn } from '../i18n'
 import type { BatchLine, Category, Item, NoteGroup } from '../types'
@@ -24,7 +25,7 @@ const emit = defineEmits<{ submit: [lines: BatchLine[], expectedTotal: number, k
 interface Saved { lines: CartLine[]; key: string; tags: number[] }
 function restore(): Saved {
   try {
-    const v = JSON.parse(sessionStorage.getItem(props.storageKey) || 'null')
+    const v = JSON.parse(keepGet(props.storageKey, 'session') || 'null')
     if (v && Array.isArray(v.lines) && typeof v.key === 'string') return { ...v, tags: Array.isArray(v.tags) ? v.tags : [] }
   } catch { /* ignore */ }
   return { lines: [], key: newKey(), tags: [] }
@@ -36,7 +37,8 @@ const tagIds = computed(() => {
   const live = new Set((props.orderNotes ?? []).flatMap(n => n.tags.map(x => x.id)))
   return state.tags.filter(id => live.has(id))
 })
-watch(state, s => sessionStorage.setItem(props.storageKey, JSON.stringify(s)), { deep: true })
+// storage turned off or full: the cart is not kept, the page goes on (review 5b80f72 F02-26)
+watch(state, s => keepSet(props.storageKey, JSON.stringify(s), 'session'), { deep: true })
 
 // Dishes the store does not offer at the table are left out.
 const cats = computed(() => props.categories.map(c => ({ ...c, items: c.items.filter(i => i.dine_in_available !== false) })))

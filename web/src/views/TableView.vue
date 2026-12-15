@@ -97,12 +97,16 @@ async function submit(lines: BatchLine[], expectedTotal: number, key: string, no
     menu.value?.clear()
     notice.value = t('sent_ok'); tab.value = 'bill'
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('amount_changed'); store.value = await get<Storefront>(`/stores/${access.value!.slug}?service=dine_in&lang=${locale.value}`) }
-    else if (e instanceof ApiError && e.code === 'TABLE_SESSION_CLOSED') { await refreshNow() }
-    else if (e instanceof ApiError && e.status === 0) error.value = t('submit_failed')
-    else { error.value = (e as Error).message; if (access.value) store.value = await get<Storefront>(`/stores/${access.value.slug}?service=dine_in&lang=${locale.value}`).catch(() => store.value) }
-  }
-  busy.value = false
+    // the menu read again may fail too (the wifi): the button comes back
+    // whatever happens (review 5b80f72 F02-20)
+    const reread = async () => { if (access.value) store.value = await get<Storefront>(`/stores/${access.value.slug}?service=dine_in&lang=${locale.value}`).catch(() => store.value) }
+    try {
+      if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('amount_changed'); await reread() }
+      else if (e instanceof ApiError && e.code === 'TABLE_SESSION_CLOSED') { await refreshNow() }
+      else if (e instanceof ApiError && e.status === 0) error.value = t('submit_failed')
+      else { error.value = (e as Error).message; await reread() }
+    } catch { /* what is on screen stays */ }
+  } finally { busy.value = false }
 }
 
 const channel = ipad ? 'ipad' : 'qr'

@@ -55,7 +55,10 @@ export async function flush() {
   } catch (e) {
     const code = e instanceof ApiError ? e.code : ''
     if (code === 'OFF_DUTY') { duty.on = false; duty.since = null; write([]) }
-    else if (code !== 'NETWORK' && (e as ApiError).status < 500) write([]) // the server will never take these
+    // the server will never take these; a sign-in run out (401) or too many
+    // at once (429) is not sent yet, kept as opqueue.ts keeps its steps
+    // (review 5b80f72 F03-32)
+    else if (code !== 'NETWORK' && (e as ApiError).status < 500 && (e as ApiError).status !== 401 && (e as ApiError).status !== 429) write([])
   }
   sending = false
 }

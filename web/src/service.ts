@@ -138,7 +138,9 @@ export function atZone(day: string, time: string, tz: string): string {
 // addDays is a day n days on.
 export function addDays(day: string, n: number) {
   const [y, m, d] = day.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
+  const at = Date.UTC(y, m - 1, d + n)
+  // not a date yet (the page still loading): it stays (review 5b80f72 F03-16)
+  return Number.isNaN(at) ? day : new Date(at).toISOString().slice(0, 10)
 }
 // dayLabel is "12月4日 周五" in the page's language.
 export function dayLabel(day: string) {

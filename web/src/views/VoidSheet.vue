@@ -58,7 +58,12 @@ async function go(headers?: Record<string, string>) {
   try {
     const url = props.bill ? `/merchant/bill-items/${props.item.id}/void` : `/merchant/order-items/${props.item.id}/void`
     emit('done', await post(url, { qty: s.qty, reason: reason.value, reason_kind: s.kind, expected_version: quote.value.version }, headers))
-  } catch (e) { error.value = voidErr(e); void requote() }
+  } catch (e) {
+    // the new quote first, then why the void did not go: a quote that
+    // succeeds clears the message (review 5b80f72 F01-5)
+    await requote()
+    if (!error.value) error.value = voidErr(e)
+  }
   s.busy = false
 }
 function approved(token: string) { approving.value = false; void go({ 'X-Approval': token }) }
