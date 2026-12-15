@@ -39,7 +39,9 @@ const word = computed(() => book.value?.staff_word || t('bk.staff_word'))
 interface Line extends ServiceLineInput { key: number }
 let seq = 0
 const lines = ref<Line[]>([])
-const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).filter(i => i.kind === 'service').map(i => [i.id, i])))
+// classes are booked by session on the timetable, not here (review 5b80f72 F08-8)
+const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items)
+  .filter(i => i.kind === 'service' && i.service?.book_shape !== 'class').map(i => [i.id, i])))
 const bookable = computed(() => [...items.value.values()].filter(i => i.service?.online_bookable && !i.sold_out && doneAt(i, where.value)))
 const itemOf = (l: Line) => items.value.get(l.item_id) as Item
 const guests = computed(() => Math.max(1, ...lines.value.map(l => l.guest)))
@@ -217,7 +219,11 @@ const NAME_KEY = 'book-name'
 const orderNotes = computed(() => (store.value?.order_notes ?? []).filter(n => n.modes.includes('booking')))
 const noteTags = ref<number[]>([])
 const guestName = ref((() => { try { return localStorage.getItem(NAME_KEY) ?? '' } catch { return '' } })())
-const key = newKey()
+// one key per try: a booking whose answer was lost and is sent again is the
+// same booking; told that it may have gone through, the next try is a new
+// one (review 5b80f72 F08-17)
+let key = newKey()
+const maybeBooked = ref(false)
 const notice = computed(() => estimate.value?.notice || book.value?.settings.notice || '')
 const changeHours = computed(() => Math.round((estimate.value?.change.minutes ?? book.value?.settings.change_min ?? 120) / 60 * 10) / 10)
 async function go() {
@@ -227,7 +233,7 @@ async function go() {
     void router.push(loginRoute(backHere(), props.slug)); return
   }
   if (atHome.value && !addressId.value) { error.value = t('hv.pick_address'); return }
-  busy.value = true; error.value = ''
+  busy.value = true; error.value = ''; maybeBooked.value = false
   try {
     const r = await post<BookedOrder>(`/stores/${props.slug}/service-orders`, {
       start: start.value, lines: body(), ...placeBody(), note: note.value.trim(), minors: minorsOn.value && minors.value, note_tag_ids: noteTags.value, customer_name: guestName.value.trim(), lang: locale.value, expected_total: estimate.value.totals.total,
@@ -240,6 +246,7 @@ async function go() {
     else if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('bk.c.price_changed'); void price() }
     else if (e instanceof ApiError && e.code === 'TOO_MANY_BOOKINGS') error.value = t('bk.c.too_many')
     else if (e instanceof ApiError && e.code === 'CARD_EXPIRED') error.value = t('bk.pf.expired_block')
+    else if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { maybeBooked.value = true; key = newKey() }
     else error.value = errText(e)
   }
   busy.value = false
@@ -254,6 +261,8 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
       <div v-if="store" class="shop"><b>{{ mn(store.brand ?? store.branch) }}</b>
         <router-link :to="storePath(slug)" class="small">{{ t('bk.c.back') }} ›</router-link></div>
       <div v-if="error" class="banner bad" data-testid="book-error">{{ error }}</div>
+      <div v-if="maybeBooked" class="banner warn" data-testid="book-maybe">{{ t('bk.c.maybe_booked') }}
+        <router-link to="/orders">{{ t('bk.c.see_orders') }} ›</router-link></div>
 
       <!-- where: at the store or at home (§5.9) -->
       <section v-if="canHome" class="card" data-testid="book-where">

@@ -204,6 +204,8 @@ export interface OrderTip {
 }
 export interface ServiceLine {
   staff_id: number | null; staff_name: string; staff_chosen: boolean; level_id: number | null; guest: number; guest_name: string
+  // the second person of a service done by two (review 5b80f72 B14-11)
+  staff2_id?: number | null; staff2_name?: string
   resource_id: number | null; resource_name: string; room_kind_id: number | null
   starts_at: string | null; wait_from: string | null; wait_to: string | null; ends_at: string | null; tidy_to?: string | null
   status: '' | 'waiting' | 'in_service' | 'done'; started_at: string | null; finished_at: string | null

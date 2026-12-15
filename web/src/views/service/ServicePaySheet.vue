@@ -17,7 +17,7 @@ import ApproveDialog from '../ApproveDialog.vue'
 import '../dine/strings'
 
 const props = defineProps<{ order: Order }>()
-const emit = defineEmits<{ close: []; paid: [] }>()
+const emit = defineEmits<{ close: []; paid: []; stale: [] }>()
 const m = (v: number) => money(v, props.order.currency)
 const error = ref(''), busy = ref(false)
 
@@ -25,7 +25,7 @@ const payOpts = ref<PayOptions | null>(null)
 const choice = ref<PayChoice>({ type: 'cash', channel_id: 0 })
 const coupons = ref<number[]>([])
 const adjust = ref<Adjust | null>(null)
-const bill = ref<ServiceCheckout | null>(null)
+const bill = ref<ServiceCheckout | null>(null), stale = ref(false)
 let turn = 0
 async function price() {
   const mine = ++turn
@@ -39,6 +39,8 @@ onMounted(async () => {
   payOpts.value = await get<PayOptions>(`/merchant/branches/${props.order.branch_id}/pay-options`).catch(() => null)
 })
 watch([coupons, adjust], () => { void price() }, { deep: true })
+// the order read again (it changed while open): priced on what it is now
+watch(() => props.order.manifest_version, () => { void price() })
 const tot = computed<Totals>(() => bill.value?.totals ?? props.order.totals)
 function toggleCoupon(id: number) { coupons.value = coupons.value.includes(id) ? coupons.value.filter(x => x !== id) : [...coupons.value, id] }
 
@@ -95,13 +97,15 @@ const due = computed(() => Math.max(0, tot.value.total - fromCredit.value - pack
 // cash tips paid with a cash bill come in the same hand
 const cashTips = computed(() => choice.value.type === 'cash' && tipWay.value.type === 'cash' ? tipSum.value : 0)
 const recv = ref('')
-const received = computed(() => recv.value ? toMinor(recv.value) : due.value + cashTips.value)
+// what was typed as received counts for cash only: paid another way, the
+// sum is taken as due (review 5b80f72 F08-12)
+const received = computed(() => choice.value.type === 'cash' && recv.value ? toMinor(recv.value) : due.value + cashTips.value)
 const change = computed(() => received.value - due.value - cashTips.value)
 const ready = computed(() => !!bill.value && !busy.value && change.value >= 0 && (choice.value.type !== 'online' || !!choice.value.channel_id)
   && (!tipSum.value || tipWay.value.type !== 'online' || !!tipWay.value.channel_id) && tipList.value.length === tips.value.length)
 async function pay() {
   if (!ready.value) return
-  busy.value = true; error.value = ''
+  busy.value = true; error.value = ''; stale.value = false
   try {
     await post(`/merchant/service-orders/${props.order.id}/pay`, {
       coupon_ids: coupons.value, adjust: adjust.value, expected_total: tot.value.total, expected_manifest_version: props.order.manifest_version,
@@ -111,7 +115,8 @@ async function pay() {
     }, adjust.value && approval.value ? { 'X-Approval': approval.value } : undefined)
     emit('paid')
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') { error.value = t('bk.changed'); void price() }
+    // the order changed under the sheet: it is read again, and the bill with it (review 5b80f72 F08-25)
+    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') { stale.value = true; emit('stale') }
     else error.value = packErr(e)
   }
   busy.value = false
@@ -124,6 +129,7 @@ async function pay() {
       <div class="sheet-head row between"><h2>{{ t('bk.pay_title', { no: order.public_no }) }}</h2><button class="btn link" @click="emit('close')">✕</button></div>
       <div class="sheet-body sps-body">
       <div v-if="error" class="banner bad">{{ error }}</div>
+      <div v-if="stale" class="banner warn" data-testid="svc-pay-stale">{{ t('bk.changed') }}</div>
       <div class="kv"><span>{{ t('bk.subtotal') }}</span><span>{{ m(tot.subtotal) }}</span></div>
       <div v-if="tot.promotion_discount || tot.discount" class="kv promo"><span>{{ t('ok.tab_service') }} · {{ pick(tot.promotion_name, tot.promotion_name_en) }}</span>
         <span>−{{ m(tot.promotion_discount ?? tot.discount) }}</span></div>

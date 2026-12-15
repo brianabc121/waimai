@@ -5,6 +5,11 @@ import { askViewReason, viewParams, withParams } from './viewReason'
 import './gifts'
 
 extend({
+  // refusals added in review 5b80f72 batch 8, said in the page's language
+  'e.KIND_IN_USE': ['这种房间或台位还有没做完的预约、在计时的台，先处理完再停用', 'Bookings or timed tables still use this kind: finish them first'],
+  'e.INSURED_WAITING': ['还有保价的集运单等着打包或付款，先处理完再关掉保价', 'Insured shipments are waiting to be packed or paid: deal with them first'],
+  'e.RIDER_HAS_IT': ['骑手已经取走这单了，不能再改给快递', 'A rider has picked this up already: it cannot go to a courier now'],
+  'e.NOT_GOODS': ['这里只能加商品；服务请用“加项目”', 'Only goods can be added here; add services with “Add services”'],
   'lim.order': ['“{name}”每单限购 {n} 件', '"{name}": at most {n} per order'],
   'lim.day': ['“{name}”每人每天限购 {n} 件，今天还可以买 {left} 件', '"{name}": at most {n} per person per day; {left} more today'],
   // a new store's limits (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
@@ -64,7 +69,9 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
 
 // limitText is what a purchase limit that refused the order says (ITEM_LIMIT),
 // so that every page shows it without a case of its own.
+const SAID = new Set(['KIND_IN_USE', 'INSURED_WAITING', 'RIDER_HAS_IT', 'NOT_GOODS'])
 function limitText(e: { code?: string; details?: any }): string | undefined {
+  if (e.code && SAID.has(e.code)) return t('e.' + e.code)
   if (e.code === 'GIFT_HAS_OPTIONS') return t('gf.has_options')
   if (e.code === 'GIFT_NO_REFUND') return t('gf.no_refund')
   if (e.code === 'CARD_SEND_PAUSED') return t('sd.e_paused') // its text comes with cardSends.ts, which every sending page loads

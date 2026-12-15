@@ -174,7 +174,7 @@ func rqNoSQL(r string) string {
 	for _, k := range requestKinds {
 		b.WriteString(" WHEN '" + k + "' THEN '" + requestPrefix[k] + "-'")
 	}
-	b.WriteString(" END || lpad(" + r + ".no::text, 4, '0')")
+	b.WriteString(" END || lpad(" + r + ".no::text, greatest(4, length(" + r + ".no::text)), '0')")
 	return b.String()
 }
 
@@ -1143,7 +1143,7 @@ func (a *App) ledgerOf(ctx context.Context, u *User, branchID, userID int64, now
 			COALESCE(m.id, c.id), COALESCE(m.way, c.way, ''),
 			COALESCE((SELECT `+rqNoSQL("r")+` FROM staff_requests r
 				WHERE r.id = COALESCE(m.request_id, c.request_id) OR r.journal_id = j.id LIMIT 1),
-				(SELECT CASE x.kind WHEN 'fine' THEN 'FK-' ELSE 'JL-' END || lpad(x.no::text, 4, '0') FROM staff_actions x
+				(SELECT CASE x.kind WHEN 'fine' THEN 'FK-' ELSE 'JL-' END || lpad(x.no::text, greatest(4, length(x.no::text)), '0') FROM staff_actions x
 				WHERE x.id = COALESCE(m.action_id, c.action_id) OR x.journal_id = j.id OR x.reverse_journal = j.id LIMIT 1), '')
 		FROM wallet_accounts w JOIN wallet_postings p ON p.account_id = w.id JOIN wallet_journals j ON j.id = p.journal_id
 		LEFT JOIN staff_money_moves m ON m.journal_id = j.id LEFT JOIN staff_money_moves c ON c.cancel_journal = j.id

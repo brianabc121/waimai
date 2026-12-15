@@ -70,6 +70,11 @@ func (u *User) ParcelScope(branchID int64) ParcelScope {
 // kept says the scope keeps the person to some warehouses or points.
 func (sc ParcelScope) kept() bool { return len(sc.WarehouseIDs) > 0 || len(sc.PointIDs) > 0 }
 
+// unkept says a post of the person covers every warehouse or every point.
+func (sc ParcelScope) unkept() bool {
+	return (sc.Warehouse && len(sc.WarehouseIDs) == 0) || (sc.Point && len(sc.PointIDs) == 0)
+}
+
 // InWarehouse says a warehouse is one the person works in.
 func (sc ParcelScope) InWarehouse(id int64) bool {
 	return len(sc.WarehouseIDs) == 0 || slices.Contains(sc.WarehouseIDs, id)
@@ -88,18 +93,18 @@ func (sc ParcelScope) parcelsWhere(args *[]any) string {
 	if !sc.kept() {
 		return ""
 	}
+	// every warehouse or every point is every parcel: said before an
+	// argument is added, so the query has no argument it does not use
+	// (review 5b80f72 B15b-1)
+	if sc.unkept() {
+		return ""
+	}
 	var parts []string
 	if sc.Warehouse {
-		if len(sc.WarehouseIDs) == 0 {
-			return ""
-		}
 		*args = append(*args, sc.WarehouseIDs)
 		parts = append(parts, `p.warehouse_id = ANY($`+strconv.Itoa(len(*args))+`)`)
 	}
 	if sc.Point {
-		if len(sc.PointIDs) == 0 {
-			return ""
-		}
 		*args = append(*args, sc.PointIDs)
 		parts = append(parts, `p.shipment_id IN (SELECT order_id FROM parcel_shipments WHERE point_id = ANY($`+strconv.Itoa(len(*args))+`))`)
 	}
@@ -112,19 +117,16 @@ func (sc ParcelScope) shipmentsWhere(args *[]any) string {
 	if !sc.kept() {
 		return ""
 	}
+	if sc.unkept() {
+		return ""
+	}
 	var parts []string
 	if sc.Warehouse {
-		if len(sc.WarehouseIDs) == 0 {
-			return ""
-		}
 		*args = append(*args, sc.WarehouseIDs)
 		parts = append(parts, `o.id IN (SELECT shipment_id FROM parcels WHERE warehouse_id = ANY($`+strconv.Itoa(len(*args))+`)
 			AND shipment_id IS NOT NULL)`)
 	}
 	if sc.Point {
-		if len(sc.PointIDs) == 0 {
-			return ""
-		}
 		*args = append(*args, sc.PointIDs)
 		parts = append(parts, `o.id IN (SELECT order_id FROM parcel_shipments WHERE point_id = ANY($`+strconv.Itoa(len(*args))+`))`)
 	}

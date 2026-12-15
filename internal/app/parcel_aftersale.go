@@ -371,10 +371,13 @@ func (a *App) ParcelClock(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// one that fails is said and the others go on: a row stuck every run
+	// does not stop every row after it (review 5b80f72 B15a-5)
+	var errs []error
 	for _, id := range expired {
 		var e *Error
 		if _, err := a.CancelShipment(ctx, id, "quote_expired", Actor{Type: "system"}); err != nil && !errors.As(err, &e) {
-			return err
+			errs = append(errs, fmt.Errorf("return %d: %w", id, err))
 		}
 	}
 	type due struct {
@@ -432,29 +435,31 @@ func (a *App) ParcelClock(ctx context.Context) error {
 				}
 				return a.tellParcel(ctx, tx, b, *d.Member, event, d.Tracking)
 			}},
-		// kept nearly as long as the store keeps parcels: 7 days before, then 2
+		// kept nearly as long as the store keeps parcels: 7 days before, then
+		// 2; a parcel past it already (the store keeps parcels less long than
+		// it did) is told it has 2 days (review 5b80f72 B15a-9)
 		{`p.status IN ('stored', 'problem') AND p.member_id IS NOT NULL AND p.stored_at IS NOT NULL
 			AND ((p.expiry_reminded = 0 AND p.stored_at < now() - ` + maxDays + ` + interval '7 days')
-				OR (p.expiry_reminded <> 2 AND p.stored_at < now() - ` + maxDays + ` + interval '2 days'))
-			AND p.stored_at >= now() - ` + maxDays,
+				OR (p.expiry_reminded <> 2 AND p.stored_at < now() - ` + maxDays + ` + interval '2 days'))`,
 			func(tx pgx.Tx, b *Branch, d due) error {
 				left := int(time.Until(d.Stored.AddDate(0, 0, d.Days)).Hours()/24) + 1
 				mark := 7
 				if left <= 2 {
-					mark = 2
+					mark, left = 2, 2 // let go 2 days after this at the soonest
 				}
-				if _, err := tx.Exec(ctx, `UPDATE parcels SET expiry_reminded=$2 WHERE id=$1`, d.ID, mark); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE parcels SET expiry_reminded=$2, expiry_reminded_at=now() WHERE id=$1`, d.ID, mark); err != nil {
 					return err
 				}
 				if err := parcelEvent(ctx, tx, b.ID, "parcel", d.ID, "reminded", "expiry:"+strconv.Itoa(mark), system); err != nil {
 					return err
 				}
-				return a.tellParcel(ctx, tx, b, *d.Member, "parcel_expiry", d.Tracking, "days", strconv.Itoa(max(left, 1)))
+				return a.tellParcel(ctx, tx, b, *d.Member, "parcel_expiry", d.Tracking, "days", strconv.Itoa(left))
 			}},
 		// kept as long as the store keeps parcels: let go (not while someone
-		// asks for a parcel nobody owns)
+		// asks for a parcel nobody owns), an owner told 2 days before
 		{`p.status IN ('stored', 'problem') AND p.stored_at IS NOT NULL AND p.claim_member_id IS NULL
-			AND p.stored_at < now() - ` + maxDays,
+			AND p.stored_at < now() - ` + maxDays + `
+			AND (p.member_id IS NULL OR (p.expiry_reminded = 2 AND p.expiry_reminded_at <= now() - interval '2 days'))`,
 			func(tx pgx.Tx, b *Branch, d due) error {
 				if err := decideProblem(ctx, tx, b.ID, d.ID, d.Problem, "dispose", "auto", system); err != nil {
 					return err
@@ -475,11 +480,13 @@ func (a *App) ParcelClock(ctx context.Context) error {
 		rows, err := a.DB.Query(ctx, `SELECT p.id FROM parcels p JOIN branches b ON b.id = p.branch_id WHERE `+st.where+`
 			ORDER BY p.id LIMIT 500`)
 		if err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 		if err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		for _, id := range ids {
 			err := a.inTx(ctx, func(tx pgx.Tx) error {
@@ -501,9 +508,9 @@ func (a *App) ParcelClock(ctx context.Context) error {
 				return notify(ctx, tx, Event{BranchID: d.BranchID})
 			})
 			if err != nil {
-				return fmt.Errorf("parcel %d: %w", id, err)
+				errs = append(errs, fmt.Errorf("parcel %d: %w", id, err))
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }

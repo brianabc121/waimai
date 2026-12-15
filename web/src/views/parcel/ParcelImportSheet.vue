@@ -21,11 +21,13 @@ interface Result { rows: Row[]; counts: Record<string, number>; done: boolean }
 
 const file = ref<File | null>(null), res = ref<Result | null>(null), error = ref(''), busy = ref(false)
 const wh = ref(props.warehouses?.[0]?.id ?? 0)
-const good = computed(() => res.value ? res.value.rows.filter(r => r.result !== 'error').length : 0)
+const good = computed(() => res.value ? res.value.rows.filter(r => r.result !== 'error' && r.result !== 'had').length : 0)
 const path = (apply: boolean) => `${parcelBase()}/import/${props.kind}?apply=${apply ? 1 : 0}${props.kind === 'inbound' && wh.value ? `&warehouse_id=${wh.value}` : ''}`
 
+// one request at a time; once in, the sheet is not read again for another
+// warehouse (review 5b80f72 F08-19)
 async function send(apply: boolean) {
-  if (!file.value) return
+  if (!file.value || busy.value || res.value?.done) return
   busy.value = true; error.value = ''
   try {
     res.value = await upload<Result>(path(apply), file.value)
@@ -40,7 +42,7 @@ function pick(e: Event) {
 }
 // why a row cannot be taken, in the page's language when the reason is known
 const why = (r: Row) => r.code && r.code !== 'other' && has('jy.im.e.' + r.code) ? t('jy.im.e.' + r.code) : r.error ?? ''
-const tone = (r: string) => r === 'error' ? 'bad' : r === 'unknown' ? 'warn' : 'ok'
+const tone = (r: string) => r === 'error' ? 'bad' : r === 'unknown' || r === 'had' ? 'warn' : 'ok'
 const when = (iso?: string) => iso ? iso.slice(0, 16).replace('T', ' ') : ''
 </script>
 
@@ -54,7 +56,7 @@ const when = (iso?: string) => iso ? iso.slice(0, 16).replace('T', ' ') : ''
         <div class="row wrap">
           <a class="btn small" :href="`/api/v1${parcelBase()}/import/${kind}/template`" download data-testid="import-template">{{ t('jy.im.template') }}</a>
           <label v-if="kind === 'inbound' && (warehouses?.length ?? 0) > 1" class="field inline"><span>{{ t('jy.d.warehouse') }}</span>
-            <select v-model.number="wh" @change="file && send(false)"><option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.name }}</option></select></label>
+            <select v-model.number="wh" :disabled="busy || !!res?.done" @change="file && send(false)"><option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.name }}</option></select></label>
           <label class="btn small primary"><input type="file" accept=".xlsx" hidden data-testid="import-file" @change="pick" />{{ t('jy.im.choose') }}</label>
           <span v-if="file" class="small muted">{{ file.name }}</span>
         </div>

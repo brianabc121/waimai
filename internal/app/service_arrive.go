@@ -123,7 +123,7 @@ func (a *App) pushLineStaff(ctx context.Context, tx pgx.Tx, orderID int64, event
 	}
 	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (s.user_id) s.user_id, i.starts_at, b.timezone, o.customer_name, i.guest_name, i.name
 		FROM order_items i JOIN orders o ON o.id = i.order_id JOIN branches b ON b.id = o.branch_id
-		JOIN service_staff s ON s.id = i.staff_id
+		JOIN service_staff s ON s.id IN (i.staff_id, i.staff2_id)
 		WHERE i.order_id=$1 AND i.line_kind='service' AND i.prep_status <> 'cancelled' AND s.user_id IS NOT NULL
 			AND (cardinality($2::bigint[]) = 0 OR i.id = ANY($2))
 			AND EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id = s.user_id)

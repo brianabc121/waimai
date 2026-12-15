@@ -190,8 +190,8 @@ func (t *track17) info(ctx context.Context, numbers []string) (map[string]trackR
 // ---- the stand-in for tests ----
 
 // stubTracker answers without a network call: a number with BAD cannot be
-// registered (no courier found), one with DLV is delivered, any other is on
-// its way.
+// registered (no courier found), one with QUOTA not now (the quota used up),
+// one with DLV is delivered, any other is on its way.
 type stubTracker struct{}
 
 func (stubTracker) register(_ context.Context, numbers []string) (map[string]string, error) {
@@ -200,6 +200,8 @@ func (stubTracker) register(_ context.Context, numbers []string) (map[string]str
 		out[n] = ""
 		if strings.Contains(n, "BAD") {
 			out[n] = "-18019903"
+		} else if strings.Contains(n, "QUOTA") {
+			out[n] = "-18019908"
 		}
 	}
 	return out, nil
@@ -220,6 +222,29 @@ func (stubTracker) info(_ context.Context, numbers []string) (map[string]trackRe
 }
 
 // ---- the worker ----
+
+// trackNever are the errors of 17TRACK's register that do not go away by
+// asking again: no courier found for the number, a wrong courier code, a
+// number it cannot read, a courier that needs more than the number. Any other
+// (quota used up, a service error, a courier busy) is asked again later.
+var trackNever = map[string]bool{
+	"-18019903": true, "-18019910": true, "-18010011": true, "-18010012": true, "-18010013": true,
+	"-18010015": true, "-18010016": true, "-18010018": true, "-18010019": true, "-18010020": true, "-18010022": true,
+}
+
+// trackKey is a number as 17TRACK gives it back: capitals, no spaces.
+func trackKey(no string) string {
+	return strings.ToUpper(strings.Join(strings.Fields(no), ""))
+}
+
+// trackKeys keys a reply by trackKey.
+func trackKeys[T any](got map[string]T) map[string]T {
+	out := make(map[string]T, len(got))
+	for k, v := range got {
+		out[trackKey(k)] = v
+	}
+	return out
+}
 
 // trackDone are the states a number is not asked after again in.
 var trackDone = []string{"rejected", "Delivered", "Expired"}
@@ -253,9 +278,12 @@ func (a *App) TrackLastMiles(ctx context.Context) (int, error) {
 		return out, rows.Err()
 	}
 	n := 0
+	// a number tried before and not taken waits an hour and goes behind the
+	// untried ones (review 5b80f72 B15b-8, B15b-9)
 	fresh, err := read(`SELECT s.order_id, s.branch_id, s.last_mile, s.track_status FROM parcel_shipments s JOIN orders o ON o.id = s.order_id
 		WHERE s.last_mile <> '' AND s.track_at IS NULL AND o.fulfillment_status = 'out_for_delivery'
-		ORDER BY o.handed_off_at NULLS LAST, s.order_id LIMIT 40`)
+			AND (s.track_checked_at IS NULL OR s.track_checked_at < now() - interval '1 hour')
+		ORDER BY s.track_checked_at NULLS FIRST, o.handed_off_at NULLS LAST, s.order_id LIMIT 40`)
 	if err != nil {
 		return 0, err
 	}
@@ -268,9 +296,15 @@ func (a *App) TrackLastMiles(ctx context.Context) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		got = trackKeys(got)
 		for _, r := range fresh {
-			why, ok := got[r.no]
-			if !ok {
+			why, ok := got[trackKey(r.no)]
+			if !ok || (why != "" && !trackNever[why]) {
+				// not in the reply, or refused for now (quota, a busy
+				// courier): tried again in an hour
+				if _, err := a.DB.Exec(ctx, `UPDATE parcel_shipments SET track_checked_at=now() WHERE order_id=$1`, r.id); err != nil {
+					return n, err
+				}
 				continue
 			}
 			status := ""
@@ -299,8 +333,9 @@ func (a *App) TrackLastMiles(ctx context.Context) (int, error) {
 	if err != nil {
 		return n, err
 	}
+	got = trackKeys(got)
 	for _, r := range due {
-		res, ok := got[r.no]
+		res, ok := got[trackKey(r.no)]
 		if !ok {
 			// not known to it yet: asked after again later
 			if _, err := a.DB.Exec(ctx, `UPDATE parcel_shipments SET track_checked_at=now() WHERE order_id=$1`, r.id); err != nil {

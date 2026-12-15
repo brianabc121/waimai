@@ -561,6 +561,16 @@ func (a *App) ConfirmPackSale(ctx context.Context, branchID, id int64, in PackCo
 		var status, currency, name string
 		var until time.Time
 		var valid *int
+		// the customer first, then the card: the order StartPackSale,
+		// usePacks, RefundPack and forfeitPack keep (review 5b80f72 B13-9)
+		if err := tx.QueryRow(ctx, `SELECT customer_id FROM customer_packs WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&cust); isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if err := lockCustomer(ctx, tx, cust); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `SELECT c.customer_id, c.price, c.status, c.currency, c.name, c.pending_until, p.valid_days
 			FROM customer_packs c LEFT JOIN pack_plans p ON p.id = c.plan_id
 			WHERE c.id=$1 AND c.branch_id=$2 FOR UPDATE OF c`, id, branchID).Scan(&cust, &price, &status, &currency, &name, &until,

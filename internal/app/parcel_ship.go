@@ -274,6 +274,11 @@ func (a *App) requestPacking(ctx context.Context, tx pgx.Tx, b *Branch, br *Bran
 	if err != nil {
 		return 0, err
 	}
+	// a line of a warehouse the store closed is not offered (review
+	// 5b80f72 B15a-17)
+	if !w.Active {
+		return 0, ErrValidation("choose one of the store's lines")
+	}
 	// the parcels, locked
 	rows, err := tx.Query(ctx, `SELECT id, COALESCE(warehouse_id, 0), goods_type, weight_g, value_cny FROM parcels
 		WHERE id = ANY($1) AND member_id=$2 AND status='stored' ORDER BY id FOR UPDATE`, ids, m.ID)
@@ -846,48 +851,18 @@ func (a *App) ChangeLine(ctx context.Context, orderID, lineID int64, actor Actor
 		if o.Acceptance != "accepted" || s.Status != "quoted" || s.CommittedAt != nil {
 			return ErrInvalidState("only a quote not yet paid can move to another line")
 		}
-		if s.expired(time.Now()) {
-			return Err(http.StatusConflict, "QUOTE_EXPIRED", "the quote expired: ask for a new one")
-		}
-		if lineID == s.LineID {
+		if lineID == s.LineID && !s.expired(time.Now()) {
 			return nil
 		}
-		line, err := lineOf(ctx, tx, s.BranchID, lineID)
-		if err == ErrNotFound || (err == nil && !line.Active) {
-			return ErrValidation("choose one of the store's lines")
-		}
+		line, err := lineFor(ctx, tx, s, lineID)
 		if err != nil {
 			return err
 		}
-		if s.Snap != nil {
-			old, err := lineOf(ctx, tx, s.BranchID, s.LineID)
-			if err != nil {
-				return err
-			}
-			if old.WarehouseID != line.WarehouseID {
-				return Err(http.StatusUnprocessableEntity, "OTHER_WAREHOUSE", "the line leaves from another warehouse")
-			}
-		}
-		var kinds []string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(DISTINCT goods_type), '{}') FROM parcels WHERE shipment_id=$1`, orderID).Scan(&kinds); err != nil {
-			return err
-		}
-		for _, k := range kinds {
-			if !slices.Contains(line.Goods, k) {
-				return Err(http.StatusUnprocessableEntity, "LINE_REFUSES_GOODS", "the line does not take one of the parcels' kind of goods")
-			}
-		}
-		if s.Insure && line.InsureBP == 0 {
-			return Err(http.StatusUnprocessableEntity, "NO_INSURANCE", "this line does not insure")
-		}
-		if line.NeedsID {
-			var has bool
-			if err := tx.QueryRow(ctx, `SELECT id_sealed IS NOT NULL FROM parcel_shipments WHERE order_id=$1`, orderID).Scan(&has); err != nil {
-				return err
-			}
-			if !has {
-				return Err(http.StatusUnprocessableEntity, "ID_NEEDED", "this line needs the receiver's ID: cancel and ask again on it")
-			}
+		if s.expired(time.Now()) {
+			// an expired quote moves by being quoted again on the new line:
+			// its line may have closed, which Requote refuses (review 5b80f72
+			// B15a-4)
+			return a.requote(ctx, tx, s, line, actor)
 		}
 		boxes, err := shipmentBoxes(ctx, tx, orderID)
 		if err != nil {
@@ -941,8 +916,61 @@ func (a *App) ChangeLine(ctx context.Context, orderID, lineID int64, actor Actor
 	})
 }
 
+// lineFor is line lineID if shipment s may move to it: the store's, open,
+// from an open warehouse (review 5b80f72 B15a-17) and the one the boxes
+// are at, taking the parcels' goods, insuring them if they are insured, and
+// with the receiver's ID when it needs it.
+func lineFor(ctx context.Context, tx pgx.Tx, s *shipRow, lineID int64) (*ParcelLine, error) {
+	line, err := lineOf(ctx, tx, s.BranchID, lineID)
+	if err == ErrNotFound || (err == nil && !line.Active) {
+		return nil, ErrValidation("choose one of the store's lines")
+	}
+	if err != nil {
+		return nil, err
+	}
+	w, err := warehouseOf(ctx, tx, s.BranchID, line.WarehouseID)
+	if err != nil {
+		return nil, err
+	}
+	if !w.Active {
+		return nil, ErrValidation("choose one of the store's lines")
+	}
+	if s.Snap != nil {
+		old, err := lineOf(ctx, tx, s.BranchID, s.LineID)
+		if err != nil {
+			return nil, err
+		}
+		if old.WarehouseID != line.WarehouseID {
+			return nil, Err(http.StatusUnprocessableEntity, "OTHER_WAREHOUSE", "the line leaves from another warehouse")
+		}
+	}
+	var kinds []string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(DISTINCT goods_type), '{}') FROM parcels WHERE shipment_id=$1`, s.OrderID).Scan(&kinds); err != nil {
+		return nil, err
+	}
+	for _, k := range kinds {
+		if !slices.Contains(line.Goods, k) {
+			return nil, Err(http.StatusUnprocessableEntity, "LINE_REFUSES_GOODS", "the line does not take one of the parcels' kind of goods")
+		}
+	}
+	if s.Insure && line.InsureBP == 0 {
+		return nil, Err(http.StatusUnprocessableEntity, "NO_INSURANCE", "this line does not insure")
+	}
+	if line.NeedsID {
+		var has bool
+		if err := tx.QueryRow(ctx, `SELECT id_sealed IS NOT NULL FROM parcel_shipments WHERE order_id=$1`, s.OrderID).Scan(&has); err != nil {
+			return nil, err
+		}
+		if !has {
+			return nil, Err(http.StatusUnprocessableEntity, "ID_NEEDED", "this line needs the receiver's ID: cancel and ask again on it")
+		}
+	}
+	return line, nil
+}
+
 // Requote quotes an expired quote again (JY9): today's prices of the line
 // and the extras, storage counted to today, the promotion chosen again.
+// A line closed since is quoted again on another (ChangeLine).
 func (a *App) Requote(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		o, s, err := lockShipment(ctx, tx, orderID)
@@ -955,6 +983,21 @@ func (a *App) Requote(ctx context.Context, orderID int64, actor Actor) (*Order, 
 		if o.Acceptance != "accepted" || !s.expired(time.Now()) {
 			return ErrInvalidState("only an expired quote is quoted again")
 		}
+		line, err := lineOf(ctx, tx, s.BranchID, s.LineID)
+		if err != nil {
+			return err
+		}
+		if !line.Active {
+			return Err(http.StatusConflict, "LINE_CLOSED", "the line is closed: ask the store to choose another")
+		}
+		return a.requote(ctx, tx, s, line, actor)
+	})
+}
+
+// requote quotes shipment s again on line (its own, or the one it moves to).
+func (a *App) requote(ctx context.Context, tx pgx.Tx, s *shipRow, line *ParcelLine, actor Actor) error {
+	orderID := s.OrderID
+	{
 		b, err := readBranch(ctx, tx, s.BranchID)
 		if err != nil {
 			return err
@@ -962,13 +1005,6 @@ func (a *App) Requote(ctx context.Context, orderID int64, actor Actor) (*Order, 
 		set, err := parcelSettings(ctx, tx, s.BranchID)
 		if err != nil {
 			return err
-		}
-		line, err := lineOf(ctx, tx, s.BranchID, s.LineID)
-		if err != nil {
-			return err
-		}
-		if !line.Active {
-			return Err(http.StatusConflict, "LINE_CLOSED", "the line is closed: ask the store to choose another")
 		}
 		w, err := warehouseOf(ctx, tx, s.BranchID, line.WarehouseID)
 		if err != nil {
@@ -983,8 +1019,12 @@ func (a *App) Requote(ctx context.Context, orderID int64, actor Actor) (*Order, 
 		if err != nil {
 			return err
 		}
-		fees, _, err := freightLines(snap, boxes, lv)
+		fees, r, err := freightLines(snap, boxes, lv)
 		if err != nil {
+			return err
+		}
+		// the boxes as charged now: the line's divisor may have changed (B15a-13)
+		if err := writeBoxes(ctx, tx, orderID, boxes, r); err != nil {
 			return err
 		}
 		// the extras at their prices today (one the store took away keeps its own)
@@ -1019,24 +1059,32 @@ func (a *App) Requote(ctx context.Context, orderID int64, actor Actor) (*Order, 
 		if err := moneyEvent(ctx, tx, "parcel_requote", 0, actor); err != nil {
 			return err
 		}
+		// the line first: the promotion is chosen for the line the shipment
+		// is on (B15a-1)
+		snapJSON, _ := json.Marshal(snap)
+		xs, _ := json.Marshal(s.Extras)
+		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET line_id=$6, line_snap=$2, extras=$3, storage_to=$4, quoted_at=now(),
+			quote_until=now() + make_interval(days => $5) WHERE order_id=$1`, orderID, snapJSON, xs, to, set.QuoteDays, line.ID); err != nil {
+			return err
+		}
 		t, err := repriceParcel(ctx, tx, b, orderID, quotePolicy(), true)
 		if err != nil {
 			return err
 		}
-		snapJSON, _ := json.Marshal(snap)
-		xs, _ := json.Marshal(s.Extras)
-		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET line_snap=$2, extras=$3, storage_to=$4, quoted_at=now(),
-			quote_until=now() + make_interval(days => $5) WHERE order_id=$1`, orderID, snapJSON, xs, to, set.QuoteDays); err != nil {
-			return err
+		if line.ID != s.LineID {
+			if err := parcelEvent(ctx, tx, s.BranchID, "order", orderID, "note", "line:"+line.Name, actor); err != nil {
+				return err
+			}
 		}
 		if err := parcelEvent(ctx, tx, s.BranchID, "order", orderID, "note", "requoted", actor); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, s.BranchID, orderID, actor, "parcel.requoted", map[string]any{"total": t.Total, "storage_to": to}); err != nil {
+		if err := audit(ctx, tx, s.BranchID, orderID, actor, "parcel.requoted", map[string]any{"total": t.Total, "storage_to": to,
+			"line": line.ID, "from_line": s.LineID}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: s.BranchID, OrderID: orderID})
-	})
+	}
 }
 
 // CancelShipment cancels a shipment that has not left: its parcels go back
@@ -1350,8 +1398,10 @@ func loadParcelInfo(ctx context.Context, q Querier, byID map[int64]*Order, ids [
 	}
 	erow, err := q.Query(ctx, `SELECT e.order_id, e.node, e.at, e.note FROM parcel_events e WHERE e.order_id = ANY($1)
 		UNION ALL
+		-- the batch's steps written once the shipment left with it, at the
+		-- time they say even if before it left (review 5b80f72 B15a-6)
 		SELECT s.order_id, e.node, e.at, e.note FROM parcel_events e JOIN parcel_shipments s ON s.batch_id = e.batch_id
-		WHERE s.order_id = ANY($1) AND s.departed_at IS NOT NULL AND e.at >= s.departed_at - interval '1 minute'
+		WHERE s.order_id = ANY($1) AND s.departed_at IS NOT NULL AND e.created_at >= s.departed_at - interval '1 minute'
 		ORDER BY 3, 2`, pids)
 	if err != nil {
 		return err

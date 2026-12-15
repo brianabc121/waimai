@@ -121,7 +121,9 @@ const ready = computed(() => {
   }
   return false
 })
-const key = newKey()
+// one key per try; told the last may have gone through, the next is a new
+// one (review 5b80f72 F08-17)
+let key = newKey()
 async function go() {
   if (!ready.value) return
   busy.value = true; error.value = ''
@@ -145,6 +147,7 @@ async function go() {
   } catch (e) {
     if (e instanceof ApiError && e.code === 'SLOT_TAKEN') { error.value = t('bk.taken'); void loadSlots() }
     else if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') error.value = t('bk.changed')
+    else if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { error.value = t('bk.sheet.maybe'); key = newKey() }
     else error.value = errText(e)
   }
   busy.value = false

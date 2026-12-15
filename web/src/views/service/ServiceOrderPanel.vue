@@ -21,8 +21,13 @@ import './venue'
 const props = defineProps<{ id: number; desk: Desk; tz: string }>()
 const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
 const o = ref<Order | null>(null), error = ref(''), busy = ref(false)
+// an answer for an order no longer open is dropped (review 5b80f72 F08-4)
 async function load() {
-  try { o.value = await get<Order>(`/merchant/orders/${props.id}`); error.value = '' } catch (e) { error.value = (e as Error).message }
+  const id = props.id
+  try {
+    const got = await get<Order>(`/merchant/orders/${id}`)
+    if (id === props.id) { o.value = got; error.value = '' }
+  } catch (e) { if (id === props.id) error.value = (e as Error).message }
 }
 watch(() => props.id, () => { o.value = null; void load() }, { immediate: true })
 defineExpose({ load })
@@ -34,16 +39,20 @@ const goods = computed(() => o.value ? goodsLines(o.value) : [])
 const here = computed(() => ['arrived', 'in_service', 'to_pay'].includes(st.value))
 const late = computed(() => st.value === 'booked' && !!o.value?.service && Date.now() > new Date(o.value.service.starts_at).getTime() + 15 * 60000)
 
+// true when it went through: a picker is closed only then (review 5b80f72 F08-23)
 async function act(path: string, body: unknown = {}) {
-  if (!o.value) return
+  if (!o.value) return false
+  const id = o.value.id
   busy.value = true; error.value = ''
   try {
-    o.value = await post<Order>(`/merchant/service-orders/${o.value.id}/${path}`, body)
-    emit('changed', o.value)
+    const got = await post<Order>(`/merchant/service-orders/${id}/${path}`, body)
+    if (id === props.id) o.value = got
+    emit('changed', got)
+    return true
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'TOO_EARLY' ? t('bk.too_early') : (e as Error).message
-  }
-  busy.value = false
+    if (id === props.id) error.value = e instanceof ApiError && e.code === 'TOO_EARLY' ? t('bk.too_early') : (e as Error).message
+    return false
+  } finally { busy.value = false }
 }
 function cancel() {
   const reason = prompt(t('bk.cancel_reason'))
@@ -64,14 +73,14 @@ const swapStaff = computed(() => {
 })
 async function swap() {
   if (!swapping.value || !swapTo.value || !o.value) return
-  await act('move', { lines: [{ line_id: swapping.value.id, staff_id: swapTo.value, reprice: reprice.value }], expected_version: o.value.version })
+  if (!await act('move', { lines: [{ line_id: swapping.value.id, staff_id: swapTo.value, reprice: reprice.value }], expected_version: o.value.version })) return
   swapping.value = null; swapTo.value = 0; reprice.value = false
 }
 // 加钟: one more stretch right after a line, by the same person
 const extending = ref<OrderItem | null>(null)
 async function extend(itemId: number) {
   if (!extending.value || !o.value) return
-  await act('add', { extend_line: extending.value.id, extend_item: itemId, expected_version: o.value.version })
+  if (!await act('add', { extend_line: extending.value.id, extend_item: itemId, expected_version: o.value.version })) return
   extending.value = null
 }
 
@@ -83,8 +92,7 @@ async function checkout() {
   const tb = o.value?.service?.table
   if (tb === 'running' || tb === 'paused') {
     if (!confirm(t('vn.stop_ask'))) return
-    await act('timed', { action: 'stop', expected_version: o.value?.version })
-    if (error.value) return
+    if (!await act('timed', { action: 'stop', expected_version: o.value?.version })) return
   }
   paying.value = true
 }
@@ -132,7 +140,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
           <span class="grow"></span><span class="ox-money">{{ m(it.line_total) }}</span></div>
         <div class="muted small">
           <template v-if="o.service.guests > 1">{{ t('bk.guest_n', { n: it.svc?.guest ?? 1 }) }}<template v-if="it.svc?.guest_name"> {{ it.svc.guest_name }}</template> · </template>
-          <template v-if="it.svc?.shape !== 'timed'">{{ it.svc?.staff_name || t('bk.nobody') }} · {{ chosenText(!!it.svc?.staff_chosen) }} · </template>{{ hm(it.svc?.starts_at, tz) }}–{{ hm(it.svc?.ends_at, tz) }}
+          <template v-if="it.svc?.shape !== 'timed'">{{ it.svc?.staff_name || t('bk.nobody') }}<template v-if="it.svc?.staff2_name"> + {{ it.svc.staff2_name }}</template> · {{ chosenText(!!it.svc?.staff_chosen) }} · </template>{{ hm(it.svc?.starts_at, tz) }}–{{ hm(it.svc?.ends_at, tz) }}
           <template v-if="it.svc?.wait_from"> · {{ t('bk.wait', { from: hm(it.svc.wait_from, tz), to: hm(it.svc.wait_to, tz) }) }}</template>
           <template v-if="it.svc?.resource_name"> · {{ it.svc.resource_name }}</template>
           <template v-if="optText(it)"> · {{ optText(it) }}</template>
@@ -209,7 +217,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
     </template>
     <div v-else-if="!error" class="muted">{{ t('loading') }}</div>
     <StaffBookSheet v-if="sheet && o" :desk="desk" :mode="sheet" :order="o" :tz="tz" :currency="o.currency" @close="sheet = ''" @done="sheetDone" />
-    <ServicePaySheet v-if="paying && o" :order="o" @close="paying = false" @paid="paid" />
+    <ServicePaySheet v-if="paying && o" :order="o" @close="paying = false" @paid="paid" @stale="load()" />
     <RefundSheet v-if="refunding && o" :order="o" :branch-id="o.branch_id" @done="refunded" @close="refunding = false" />
   </aside>
 </template>

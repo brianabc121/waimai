@@ -13,7 +13,7 @@ import { get } from '../../api'
 import { money, t } from '../../i18n'
 import { withTry } from '../../tryMode'
 import { cbm, days, departText, extraName, goodsText, kg, lineName, nextText, perText, refLabel, ruleName, ruleNote, statsText, tierText,
-  type ParcelLine, type ParcelStoreInfo } from '../../parcel'
+  type ParcelLine, type ParcelStoreInfo, GOODS } from '../../parcel'
 
 const props = defineProps<{ slug: string; info?: ParcelStoreInfo | null; join?: boolean }>()
 const loaded = ref<ParcelStoreInfo | null>(null), error = ref('')
@@ -46,7 +46,8 @@ function detail(l: ParcelLine): string {
   return out.join(' · ')
 }
 const open = ref<ParcelLine | null>(null)
-const allGoods = ['general', 'battery', 'liquid', 'food', 'bulky']
+// every kind of goods, so a line that takes powder, brands or medicine shows it (review 5b80f72 F08-21)
+const allGoods = GOODS
 
 // the real times as bars: the median against the most days promised (the dark mark)
 const timed = computed(() => (s.value?.lines ?? []).filter(l => l.stats?.median != null))

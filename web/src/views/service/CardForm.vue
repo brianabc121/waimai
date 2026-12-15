@@ -25,7 +25,9 @@ watch(consent, v => { if (v && err.value === t('bk.pf.need_consent')) err.value 
 function save() {
   err.value = ''
   if (!name.value.trim()) { err.value = t('bk.pf.need_name'); return }
-  const missing = props.form.questions.find(q => q.required && (answers[q.id] === undefined || answers[q.id] === '' || (Array.isArray(answers[q.id]) && !(answers[q.id] as string[]).length)))
+  // empty as the server reads it: spaces only are no answer (review 5b80f72 B14-5)
+  const empty = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length)
+  const missing = props.form.questions.find(q => q.required && empty(answers[q.id]))
   if (missing) { err.value = t('bk.pf.need_answer', { q: pick(missing.text, missing.text_en) }); return }
   if (needConsent.value && !consent.value) { err.value = t('bk.pf.need_consent'); return }
   emit('save', { subject: subject.value, name: name.value.trim(), answers: { ...answers }, consent: consent.value })

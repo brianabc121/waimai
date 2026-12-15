@@ -190,6 +190,8 @@ type deskBusy struct {
 	staff, res, line int64
 	from, to         time.Time
 	kind, note       string
+	// class: the class's name, for a class's time (kind class)
+	class string
 }
 
 // deskState is the board worked out, shared by the board, the line's
@@ -283,16 +285,17 @@ func (st *deskState) loadLines(ctx context.Context, q Querier) error {
 }
 
 func (st *deskState) loadBusy(ctx context.Context, q Querier) error {
-	rows, err := q.Query(ctx, `SELECT COALESCE(staff_id, 0), COALESCE(resource_id, 0), COALESCE(order_item_id, 0),
-		lower(during), upper(during), kind, note FROM service_busy
-		WHERE branch_id=$1 AND during && tstzrange($2, $3) ORDER BY lower(during), id`, st.b.ID, st.day, st.day.AddDate(0, 0, 2))
+	rows, err := q.Query(ctx, `SELECT COALESCE(x.staff_id, 0), COALESCE(x.resource_id, 0), COALESCE(x.order_item_id, 0),
+		lower(x.during), upper(x.during), x.kind, x.note, COALESCE(i.name, '')
+		FROM service_busy x LEFT JOIN class_sessions c ON c.id = x.class_id LEFT JOIN menu_items i ON i.id = c.item_id
+		WHERE x.branch_id=$1 AND x.during && tstzrange($2, $3) ORDER BY lower(x.during), x.id`, st.b.ID, st.day, st.day.AddDate(0, 0, 2))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var x deskBusy
-		if err := rows.Scan(&x.staff, &x.res, &x.line, &x.from, &x.to, &x.kind, &x.note); err != nil {
+		if err := rows.Scan(&x.staff, &x.res, &x.line, &x.from, &x.to, &x.kind, &x.note, &x.class); err != nil {
 			return err
 		}
 		st.busy = append(st.busy, x)
@@ -427,6 +430,17 @@ func (st *deskState) place(ds *DeskStaff) {
 				if r := st.bk.byRes[*l.resID]; r != nil {
 					ds.Room = r.Name
 				}
+			}
+		}
+	}
+	// teaching a class now: the class's lines are not the desk's, but the
+	// person is taken all the same (review 5b80f72 B13-6)
+	if ds.State == "" {
+		for _, x := range st.busy {
+			if x.staff == ds.ID && x.kind == "class" && !x.from.After(now) && x.to.After(now) {
+				to := x.to
+				ds.State, ds.Until, ds.Guest = "serving", &to, x.class
+				break
 			}
 		}
 	}
@@ -581,6 +595,12 @@ func (st *deskState) loadRooms() {
 					dr.State, dr.Until = "tidy", &to
 				case "lock":
 					dr.State, dr.Until, dr.Note = "off", &to, x.note
+				case "class":
+					// a class in the room now (B13-6)
+					dr.State, dr.Until, dr.Guest = "serving", &to, x.class
+					if s := st.byStaff[x.staff]; s != nil {
+						dr.Staff = s.Name
+					}
 				case "stay":
 					if l := st.line(x.line); l != nil && l.status == LineWaiting {
 						dr.State, dr.Until, dr.Guest, dr.OrderID = "held", &to, l.guest, &l.orderID

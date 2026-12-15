@@ -21,29 +21,55 @@ import { NODES, extraName, goodsText, kg, levelText, lineName, nodeText, parcelB
 const props = defineProps<{ id: number; lines: ParcelLine[] }>()
 const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
 const o = ref<Order | null>(null), error = ref(''), busy = ref(false), notice = ref('')
+// an answer for a shipment no longer open is dropped (review 5b80f72
+// F08-4); the boxes being typed stay unless the shipment or its saved boxes
+// changed (F08-18)
+let packedFor = ''
 async function load() {
-  try { o.value = await get<Order>(`${parcelBase()}/shipments/${props.id}`); error.value = ''; resetPack() } catch (e) { error.value = (e as Error).message }
+  const id = props.id
+  try {
+    const got = await get<Order>(`${parcelBase()}/shipments/${id}`)
+    if (id !== props.id) return
+    took(got); error.value = ''
+  } catch (e) { if (id === props.id) error.value = (e as Error).message }
 }
-watch(() => props.id, () => { o.value = null; void load() }, { immediate: true })
+function took(got: Order) {
+  o.value = got
+  const k = `${got.id}:${JSON.stringify(got.parcel?.boxes ?? [])}:${got.parcel?.packed_at ?? ''}`
+  if (k !== packedFor) { packedFor = k; resetPack() }
+}
+// what was typed for one shipment is not carried to the next (review 5b80f72 F08-5)
+function resetForms() {
+  lineTo.value = 0; pay.value = allowedPay(payOpts.value, { type: 'cash', channel_id: 0, note: '' }); step.value = { node: 'note', note: '' }
+  courier.value = { no: '', url: '' }; rs.value = { courier: '', tracking: '' }; filing.value = false; fc.value = { kind: '', note: '' }
+  rid.value = null; notice.value = ''; error.value = ''; packedFor = ''
+}
+watch(() => props.id, () => { o.value = null; resetForms(); void load() })
 const p = computed(() => o.value?.parcel ?? null)
 const m = (v: number) => money(v, o.value?.currency ?? 'PHP')
 const fees = computed(() => (o.value?.items ?? []).filter(i => i.line_kind === 'fee' && i.prep_status !== 'cancelled'))
 const unpaid = computed(() => !!p.value && p.value.status === 'quoted' && !p.value.committed_at)
+// to pay when the boxes come, and paid before a courier takes them: taken
+// here on the way or once here (review 5b80f72 B15a-7)
+const payLater = computed(() => !!p.value && !!p.value.committed_at && !isReturn.value && o.value?.payment_status !== 'paid'
+  && ['ready', 'departed', 'arrived'].includes(p.value.status))
 const isReturn = computed(() => p.value?.kind === 'return')
 const packable = computed(() => !!p.value && !isReturn.value && (p.value.status === 'requested' || unpaid.value) && o.value?.acceptance_status === 'accepted')
 const cancellable = computed(() => !!p.value && ['requested', 'quoted'].includes(p.value.status) && o.value?.payment_status !== 'paid')
 const atPoint = computed(() => o.value?.service_type === 'pickup')
 
+// true when it went through: what was typed for it is cleared only then
+// (review 5b80f72 F08-23)
 async function act(path: string, body: unknown = {}, done = t('jy.o.saved')) {
-  if (!o.value) return
+  if (!o.value) return false
+  const id = o.value.id
   busy.value = true; error.value = ''; notice.value = ''
   try {
-    o.value = await post<Order>(`${parcelBase()}/shipments/${o.value.id}/${path}`, body)
-    notice.value = done
-    resetPack()
-    emit('changed', o.value)
-  } catch (e) { error.value = (e as Error).message }
-  busy.value = false
+    const got = await post<Order>(`${parcelBase()}/shipments/${id}/${path}`, body)
+    emit('changed', got)
+    if (id === props.id) { took(got); notice.value = done }
+    return true
+  } catch (e) { if (id === props.id) error.value = (e as Error).message; return false } finally { busy.value = false }
 }
 
 // ---- packing: the boxes, and the extras done ----
@@ -86,7 +112,7 @@ function cancel() {
 
 // ---- money: the transfer the customer says they made, or paid here ----
 const pay = ref({ type: 'cash', channel_id: 0, note: '' }), payOpts = ref<PayOptions | null>(null)
-watch(unpaid, async on => {
+watch(() => unpaid.value || payLater.value, async on => {
   if (on && !payOpts.value && o.value) payOpts.value = await get<PayOptions>(`/merchant/branches/${o.value.branch_id}/pay-options`).catch(() => null)
   pay.value = allowedPay(payOpts.value, pay.value)
 }, { immediate: true })
@@ -113,7 +139,7 @@ async function setCod(on: boolean) {
 
 // ---- a step on the way, a courier at the end ----
 const step = ref({ node: 'note', note: '' })
-const addStep = () => act('step', { node: step.value.node, note: step.value.note.trim() }).then(() => { step.value.note = '' })
+const addStep = () => act('step', { node: step.value.node, note: step.value.note.trim() }).then(ok => { if (ok) step.value.note = '' })
 const courier = ref({ no: '', url: '' })
 const sendCourier = () => act('courier', { no: courier.value.no.trim(), url: courier.value.url.trim() })
 const waitingDelivery = computed(() => o.value?.service_type === 'delivery' && ['awaiting_rider', 'awaiting_handoff', 'arrived'].includes(o.value.fulfillment_status ?? '') && p.value?.status === 'arrived')
@@ -136,10 +162,13 @@ const mayPack = computed(() => can('parcel.pack', 'warehouse'))
 
 // ---- the receiver's ID, read apart and written down (§8.4) ----
 const rid = ref<ReceiverID | null>(null)
-watch(() => props.id, () => { rid.value = null })
 async function seeID() {
   if (!o.value) return
-  try { rid.value = await get<ReceiverID>(`${parcelBase()}/shipments/${o.value.id}/receiver-id`) } catch (e) { error.value = (e as Error).message }
+  const id = o.value.id
+  try {
+    const got = await get<ReceiverID>(`${parcelBase()}/shipments/${id}/receiver-id`)
+    if (id === props.id) rid.value = got
+  } catch (e) { if (id === props.id) error.value = (e as Error).message }
 }
 
 // ---- a claim noted for the customer (§5.7) ----
@@ -154,6 +183,8 @@ async function fileClaim() {
   catch (e) { error.value = (e as Error).message }
   busy.value = false
 }
+
+void load()
 
 const how = computed(() => !o.value ? '' : atPoint.value ? (p.value?.point?.name ?? t('jy.how.pickup')) : [o.value.address_line, o.value.address_unit].filter(Boolean).join(' · '))
 const tz = computed(() => o.value?.timezone)
@@ -264,14 +295,14 @@ const tz = computed(() => o.value?.timezone)
       </div>
 
       <!-- paid here -->
-      <section v-if="unpaid && !p.expired && mayPickup && !p.pay_claim" class="sub" data-testid="panel-pay">
+      <section v-if="((unpaid && !p.expired) || payLater) && mayPickup && !p.pay_claim" class="sub" data-testid="panel-pay">
         <h3>{{ t('jy.o.take_pay') }}</h3>
         <div class="row wrap">
           <select v-model="pay.type" data-testid="pay-type" @change="pay = allowedPay(payOpts, pay)">
             <option v-if="payOpts?.cash !== false" value="cash">{{ t('jy.a.cash') }}</option>
             <option v-if="payOpts?.card" value="card">{{ t('jy.a.card') }}</option>
             <option v-if="payOpts?.channels.length" value="online">{{ t('jy.a.online') }}</option>
-            <option value="cod">{{ t('jy.o.pay_cod') }}</option>
+            <option v-if="!payLater" value="cod">{{ t('jy.o.pay_cod') }}</option>
           </select>
           <select v-if="pay.type === 'online'" v-model.number="pay.channel_id"><option v-for="c in payOpts?.channels ?? []" :key="c.id" :value="c.id">{{ c.name }}</option></select>
           <input v-model="pay.note" maxlength="200" :placeholder="t('jy.o.pay_note')" class="grow" />

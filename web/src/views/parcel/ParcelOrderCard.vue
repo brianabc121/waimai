@@ -71,12 +71,15 @@ async function withdraw() { if (confirm(t('jy.c.o.cancel_ask'))) await act('canc
 const requote = () => act('requote')
 
 // ---- another line: those of the same warehouse that take these goods ----
-const lines = ref<ParcelLine[] | null>(null), moving = ref(false)
+// the store's lines, read once; the one it is on now left out as it is now,
+// so after a move the line it came from is offered back (review 5b80f72 F08-11)
+const allLines = ref<ParcelLine[] | null>(null), moving = ref(false)
+const lines = computed(() => allLines.value?.filter(l => l.id !== p.value.line_id) ?? null)
 const canMove = computed(() => st.value === 'parcel_quoted' && !p.value.pay_claim && !isReturn.value)
 async function openMove() {
   moving.value = !moving.value
-  if (!moving.value || lines.value || !o.value.store) return
-  try { lines.value = (await get<ParcelStoreInfo>(`/stores/${o.value.store.slug}/parcel`)).lines.filter(l => l.id !== p.value.line_id) }
+  if (!moving.value || allLines.value || !o.value.store) return
+  try { allLines.value = (await get<ParcelStoreInfo>(`/stores/${o.value.store.slug}/parcel`)).lines }
   catch (e) { error.value = errText(e) }
 }
 async function moveTo(l: ParcelLine) {
@@ -145,21 +148,42 @@ function startClaim() {
   cf.value = { kind: claimKinds.value[0], parcel_ids: [], note: '', asked: '', photos: [] }
 }
 function toggleParcel(id: number) { const l = cf.value.parcel_ids, i = l.indexOf(id); i < 0 ? l.push(id) : l.splice(i, 1) }
+// the claim in, the form closes and the order shows it, whatever becomes of
+// the photos: one that did not go up is said apart, and can be added on
+// the claim (review 5b80f72 F08-6)
 async function sendClaim() {
   const x = cf.value
   busy.value = true; error.value = ''
+  let r: Order
   try {
-    let r = await post<Order>(`/customer/orders/${props.token}/parcel/claims`, {
+    r = await post<Order>(`/customer/orders/${props.token}/parcel/claims`, {
       kind: x.kind, parcel_ids: x.kind === 'lost' ? [] : x.parcel_ids, note: x.note.trim(), asked: Math.round(Number(x.asked || 0) * 100),
     })
-    const id = r.parcel?.claim?.id
-    if (id && x.photos.length) {
-      for (const f of x.photos) await upload(`/customer/orders/${props.token}/parcel/claims/${id}/photos`, await shrink(f))
-      r = await get<Order>(`/customer/orders/${props.token}`)
+  } catch (e) { error.value = errText(e); busy.value = false; return }
+  asking.value = false
+  emit('changed', r)
+  const id = r.parcel?.claim?.id
+  if (id && x.photos.length) {
+    let failed = 0
+    for (const f of x.photos) {
+      try { await upload(`/customer/orders/${props.token}/parcel/claims/${id}/photos`, await shrink(f)) } catch { failed++ }
     }
-    asking.value = false
-    emit('changed', r)
-  } catch (e) { error.value = errText(e) } finally { busy.value = false }
+    try { emit('changed', await get<Order>(`/customer/orders/${props.token}`)) } catch { /* the claim stands */ }
+    if (failed) error.value = t('jy.cl.photos_failed', { n: failed })
+  }
+  busy.value = false
+}
+// a photo added to an open claim afterwards
+async function addClaimPhoto(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  ;(e.target as HTMLInputElement).value = ''
+  const c = claim.value
+  if (!f || !c) return
+  busy.value = true; error.value = ''
+  try {
+    await upload(`/customer/orders/${props.token}/parcel/claims/${c.id}/photos`, await shrink(f))
+    emit('changed', await get<Order>(`/customer/orders/${props.token}`))
+  } catch (x) { error.value = errText(x) } finally { busy.value = false }
 }
 async function withdrawClaim() {
   if (claim.value && confirm(t('jy.cl.withdraw_ask'))) await act(`claims/${claim.value.id}/withdraw`)
@@ -258,6 +282,8 @@ const parcelNo = (id: number) => p.value.parcels.find(x => x.id === id)?.trackin
         <template v-if="claim.revoked"> · {{ t('jy.cl.revoked', { amount: money(claim.revoked, cur) }) }}</template></div>
       <div v-if="claim.reason && claim.status !== 'open'" class="small muted">{{ t('jy.cl.reason', { text: claim.reason }) }}</div>
       <div v-if="claim.photos.length" class="phs"><a v-for="ph in claim.photos" :key="ph.id" :href="myPhoto(ph.id)" target="_blank" rel="noopener"><img :src="myPhoto(ph.id)" alt="" loading="lazy" /></a></div>
+      <label v-if="claim.status === 'open' && claim.kind !== 'lost' && claim.photos.length < 6" class="btn act" data-testid="parcel-claim-photo">{{ t('jy.cl.add_photo') }}
+        <input type="file" accept="image/*" hidden :disabled="busy" @change="addClaimPhoto" /></label>
       <button v-if="claim.status === 'open'" class="btn act" :disabled="busy" data-testid="parcel-claim-withdraw" @click="withdrawClaim">{{ t('jy.cl.withdraw') }}</button>
     </section>
 

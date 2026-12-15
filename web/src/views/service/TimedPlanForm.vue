@@ -2,14 +2,20 @@
 // The time price of a kind of table (计时价, docs/SERVICE_DESIGN.md §5.10,
 // rule G6): blocks, standard and peak prices, peak hours by day, grace,
 // at least how many blocks, the fee's name. It edits the plan in place.
-import { computed } from 'vue'
+import { ref, watch } from 'vue'
 import { t, toMinor } from '../../i18n'
 import type { PeakSpan, TimedPlan } from '../../service'
 import { DAYS, dayName, planLine } from './venue'
 
 const props = defineProps<{ plan: TimedPlan; currency: string }>()
-const priceText = computed({ get: () => props.plan.price ? String(props.plan.price / 100) : '', set: v => { props.plan.price = toMinor(v) } })
-const peakText = computed({ get: () => props.plan.peak_price ? String(props.plan.peak_price / 100) : '', set: v => { props.plan.peak_price = toMinor(v) } })
+// what is typed stays as typed ("0", ".5" on the way to 0.50), the plan
+// takes its value (review 5b80f72 F08-22)
+const shown = (v: number) => v ? String(v / 100) : ''
+const priceText = ref(shown(props.plan.price)), peakText = ref(shown(props.plan.peak_price))
+watch(priceText, v => { props.plan.price = toMinor(v) || 0 })
+watch(peakText, v => { props.plan.peak_price = toMinor(v) || 0 })
+// another plan put in: its prices shown
+watch(() => props.plan, p => { priceText.value = shown(p.price); peakText.value = shown(p.peak_price) })
 function addPeak() { props.plan.peaks.push({ days: [1, 2, 3, 4, 5], from: '18:00', to: '02:00' }) }
 function toggleDay(s: PeakSpan, d: number) {
   s.days = s.days.includes(d) ? s.days.filter(x => x !== d) : [...s.days, d].sort()

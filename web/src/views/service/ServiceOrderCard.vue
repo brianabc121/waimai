@@ -10,7 +10,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, post } from '../../api'
 import { mn, t } from '../../i18n'
-import { bookPath } from '../../site'
+import { bookPath, storePath } from '../../site'
 import type { Order } from '../../types'
 import { atZone, chosenText, closedSvc, dayLabel, dayOf, hm, lineName, optText, serviceLines, todayIn, type SlotDay } from '../../service'
 import './svcStrings'
@@ -92,6 +92,8 @@ function errText(e: unknown) {
   return (e as Error).message
 }
 function again() {
+  // a class is booked again on the store's timetable (review 5b80f72 F08-8)
+  if (svc.value.class_id) { void router.push({ path: storePath(o.value.store!.slug), query: { tab: 'classes' } }); return }
   void router.push({ path: bookPath(o.value.store!.slug), query: { s: [...new Set(lines.value.map(l => l.item_id))].join(',') } })
 }
 const hint = computed(() => t('bk.c.hint.' + st.value))
@@ -106,7 +108,8 @@ async function help() {
   if (!confirm(t('hv.help_ask'))) return
   busy.value = true; error.value = ''
   const pos = await here()
-  try { await post(`/customer/orders/${props.token}/booking/help`, { note: '', lat: pos?.[0] ?? 0, lng: pos?.[1] ?? 0 }); helped.value = true }
+  // where the phone is only when it said so: no 0,0 for "not known" (review 5b80f72 F08-26)
+  try { await post(`/customer/orders/${props.token}/booking/help`, { note: '', ...(pos ? { lat: pos[0], lng: pos[1] } : {}) }); helped.value = true }
   catch (e) { error.value = errText(e) }
   busy.value = false
 }

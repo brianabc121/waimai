@@ -93,7 +93,9 @@ func rosterSeat(t *testing.T, c *app.ClassSession, phone string) app.Seat {
 	return app.Seat{}
 }
 
-// rules sets the store's class rules (0: the default).
+// rules sets the store's class rules: the minutes before a class its
+// waitlist closes and a cancel is late (0 is none; the defaults are 120 and
+// 240).
 func (s *classShop) rules(t *testing.T, waitMin, lateMin int, deduct bool) {
 	t.Helper()
 	ctx := context.Background()
@@ -413,7 +415,7 @@ func TestClassLateAndWaitCut(t *testing.T) {
 	// a waitlist past the cut: closed, and the guests waiting are told
 	_, err = s.seat(g[2], id, true)
 	noErr(t, err)
-	s.rules(t, 200, 0, false)
+	s.rules(t, 200, 240, false)
 	_, err = s.seat(onePhone(t), id, true)
 	wantCode(t, err, "CLASS_WAIT_CLOSED")
 	n, err := testApp.ExpireClassWaits(ctx)
@@ -494,7 +496,7 @@ func TestPricingSampleS53_ClassPack(t *testing.T) {
 func TestBalanceSampleClassForfeit(t *testing.T) {
 	s := newClassShop(t)
 	ctx := context.Background()
-	s.rules(t, 0, 0, true)
+	s.rules(t, 120, 240, true)
 	plan := s.plan(t, "瑜伽 3 次", s.yoga, 3, 100000)
 	_, phone := customer(t)
 	p := s.sellPack(t, phone, plan)
@@ -601,7 +603,7 @@ func TestBalanceSampleClassForfeit(t *testing.T) {
 func TestClassForfeitCheckCatchesTampering(t *testing.T) {
 	s := newClassShop(t)
 	ctx := context.Background()
-	s.rules(t, 0, 0, true)
+	s.rules(t, 120, 240, true)
 	_, phone := customer(t)
 	s.sellPack(t, phone, s.plan(t, "瑜伽 3 次", s.yoga, 3, 100000))
 	id := s.schedule(t, "Ana", "A", soon(time.Hour), 15, 12, 1)

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,8 +32,14 @@ func parcelPushLater(ctx context.Context, tx pgx.Tx, customerID int64) error {
 		AND (payload->>'customer_id')::bigint = $1)`, customerID).Scan(&waiting); err != nil || waiting {
 		return err
 	}
-	return enqueueAfter(ctx, tx, "parcel_push", parcelPushJob{CustomerID: customerID, Since: time.Now().Add(-time.Second)},
-		parcelPushAfter)
+	// since the transaction began, by the database's clock: what this
+	// transaction wrote is stamped then, however long it takes, and the
+	// application's clock may not agree (review 5b80f72 B15b-3)
+	var since time.Time
+	if err := tx.QueryRow(ctx, `SELECT now() - interval '1 second'`).Scan(&since); err != nil {
+		return err
+	}
+	return enqueueAfter(ctx, tx, "parcel_push", parcelPushJob{CustomerID: customerID, Since: since}, parcelPushAfter)
 }
 
 // runParcelPush sends the reminder: the one piece of news as it is, or how
@@ -69,7 +76,7 @@ func (a *App) runParcelPush(ctx context.Context, p parcelPushJob) error {
 		for _, n := range news {
 			c, _ := strconv.Atoi(n.args["n"])
 			count += max(c, 1)
-			if s := n.args["store"]; s != "" && !strings.Contains(strings.Join(stores, "\n"), s) {
+			if s := n.args["store"]; s != "" && !slices.Contains(stores, s) { // the whole name (B15b-18)
 				stores = append(stores, s)
 			}
 		}

@@ -4,6 +4,7 @@
 // of paid (or pay-on-delivery) shipments of that line are scanned in by their
 // label; it ships once every box is in; then each step on the way is posted
 // to every shipment in it at once.
+import { storeDay } from '../../storeDay'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
@@ -48,7 +49,8 @@ async function run<T>(fn: () => Promise<T>, done = ''): Promise<T | undefined> {
 }
 // ---- a new batch ----
 const making = ref(false)
-const today = () => new Date().toISOString().slice(0, 10)
+// today on this computer's clock, where the warehouse is, not in UTC (review 5b80f72 F08-13)
+const today = () => storeDay(new Date().toISOString())
 const nb = ref({ line_id: 0, depart_on: today(), carrier: '' })
 async function create() {
   const b = await run(() => post<ParcelBatch>(`${parcelBase()}/batches`, { ...nb.value, carrier: nb.value.carrier.trim() }))

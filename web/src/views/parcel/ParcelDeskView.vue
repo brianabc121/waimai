@@ -52,17 +52,24 @@ function focusFree(from?: HTMLElement) {
 }
 const found = ref<ParcelView | null>(null), looked = ref(false)
 const trackIn = ref<HTMLInputElement>()
+// an answer for a number no longer in the box is dropped, and the number
+// looked up already (Enter, then leaving the box) is not asked again
+// (review 5b80f72 F08-7)
+let asking = ''
 async function lookUp() {
   const tr = f.value.tracking.trim()
-  if (tr.length < 6) return
+  if (tr.length < 6 || looked.value || asking === tr) return
+  asking = tr
   error.value = ''; notice.value = ''
   try {
-    found.value = (await get<{ parcel: ParcelView | null }>(`${parcelBase()}/inbound?tracking=${encodeURIComponent(tr)}`)).parcel
+    const got = (await get<{ parcel: ParcelView | null }>(`${parcelBase()}/inbound?tracking=${encodeURIComponent(tr)}`)).parcel
+    if (f.value.tracking.trim() !== tr) return
+    found.value = got
     looked.value = true
     if (found.value?.goods_type) f.value.goods_type = found.value.goods_type
     if (found.value?.courier) f.value.courier = found.value.courier
     await nextTick(); if (focusFree(trackIn.value)) kgIn.value?.focus()
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (f.value.tracking.trim() === tr) error.value = (e as Error).message } finally { if (asking === tr) asking = '' }
 }
 watch(() => f.value.tracking, () => { looked.value = false; found.value = null })
 const kgIn = ref<HTMLInputElement>()

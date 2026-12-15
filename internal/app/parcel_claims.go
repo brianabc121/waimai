@@ -412,9 +412,20 @@ func (a *App) AddClaimPhoto(ctx context.Context, branchID, claimID int64, kind s
 	if err != nil {
 		return err
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO parcel_photos (branch_id, claim_id, kind, image, object) VALUES ($1,$2,$3,$4,$5)`,
-		branchID, claimID, kind, f.Data, f.Object)
-	return err
+	// counted again under the claim's lock: photos sent at once do not all
+	// get in under the cap (review 5b80f72 B15a-15)
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM parcel_photos f WHERE f.claim_id = c.id)
+			FROM parcel_claims c WHERE c.id=$1 FOR UPDATE`, claimID).Scan(&n); err != nil {
+			return err
+		}
+		if n >= claimPhotosMax {
+			return Err(http.StatusConflict, "TOO_MANY_PHOTOS", "a claim keeps at most 6 photos")
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, claim_id, kind, image, object) VALUES ($1,$2,$3,$4,$5)`,
+			branchID, claimID, kind, f.Data, f.Object)
+		return err
+	})
 }
 
 // CustomerClaimPhoto is AddClaimPhoto for the customer, by their order's link.
@@ -490,6 +501,19 @@ func (a *App) DecideClaim(ctx context.Context, branchID, claimID int64, in Claim
 		var orderID, cust int64
 		var status, kind, currency string
 		var suggested int64
+		// the order first, then the customer's balance: the order every
+		// order's own action keeps, so paying a claim while the order is
+		// refunded does not deadlock (review 5b80f72 B15a-12)
+		if err := tx.QueryRow(ctx, `SELECT order_id FROM parcel_claims WHERE id=$1 AND branch_id=$2`, claimID, branchID).Scan(&orderID); err != nil {
+			if isNoRows(err) {
+				return ErrNotFound
+			}
+			return err
+		}
+		o, err := lockOrder(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `SELECT order_id, COALESCE(customer_id, 0), status, kind, currency, suggested FROM parcel_claims
 			WHERE id=$1 AND branch_id=$2 FOR UPDATE`, claimID, branchID).Scan(&orderID, &cust, &status, &kind, &currency, &suggested); err != nil {
 			if isNoRows(err) {
@@ -546,10 +570,6 @@ func (a *App) DecideClaim(ctx context.Context, branchID, claimID int64, in Claim
 			event = "parcel_claim_paid"
 			// lost before it was paid for: the order ends, nothing to collect
 			if kind == "lost" {
-				o, err := lockOrder(ctx, tx, orderID)
-				if err != nil {
-					return err
-				}
 				if o.Acceptance == "accepted" && o.Payment != "paid" {
 					if err := a.closeOrder(ctx, tx, o, "cancelled", "parcel_lost", actor); err != nil {
 						return err

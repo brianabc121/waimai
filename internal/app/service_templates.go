@@ -228,7 +228,7 @@ func industryIn(businessType, lang string) *ServiceIndustry {
 
 // industryDefaults are the booking rules a new store of the type starts with.
 func industryDefaults(businessType string) BookingSettings {
-	s := BookingSettings{}
+	s := unsetBooking().normalized()
 	if ind := industryByKey(businessType); ind != nil {
 		s.GenderPick, s.RoomPick, s.Rotation, s.MinorsParent = ind.GenderPick, ind.RoomPick, ind.Rotation, ind.Minors
 	}

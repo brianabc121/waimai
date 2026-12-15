@@ -76,6 +76,10 @@ type OrderItem struct {
 type ServiceLine struct {
 	StaffID   *int64 `json:"staff_id"`
 	StaffName string `json:"staff_name"`
+	// Staff2ID and Staff2Name: the second person of a service that takes
+	// two (review 5b80f72 B14-11).
+	Staff2ID   *int64 `json:"staff2_id,omitempty"`
+	Staff2Name string `json:"staff2_name,omitempty"`
 	// StaffChosen: the guest asked for this person (点钟 / 指定).
 	StaffChosen  bool       `json:"staff_chosen"`
 	LevelID      *int64     `json:"level_id"`
@@ -515,7 +519,8 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			WHERE pu.order_item_id = i.id AND pu.returned_at IS NULL), ''),
 		COALESCE((SELECT pu.value FROM pack_uses pu WHERE pu.order_item_id = i.id AND pu.returned_at IS NULL), 0),
 		i.timed_id, CASE WHEN i.line_kind = 'service' THEN COALESCE((SELECT m.book_shape FROM menu_items m WHERE m.id = i.item_id), '')
-			ELSE '' END
+			ELSE '' END,
+		i.staff2_id, COALESCE((SELECT st.name FROM service_staff st WHERE st.id = i.staff2_id), '')
 		FROM order_items i JOIN order_batches b ON b.id = i.batch_id JOIN orders o ON o.id = i.order_id
 		WHERE i.order_id = ANY($1) ORDER BY i.id`, ids)
 	if err != nil {
@@ -535,7 +540,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			&it.LineKind, &sv.StaffID, &sv.StaffName, &sv.StaffChosen, &sv.Guest, &sv.GuestName, &sv.ResourceID,
 			&sv.ResourceName, &sv.RoomKindID, &sv.StartsAt, &sv.WaitFrom, &sv.WaitTo, &sv.EndsAt, &sv.Status,
 			&sv.StartedAt, &sv.FinishedAt, &sv.BookedUnit, &sv.ExtendsID, &sv.LevelID, &sv.TidyTo, &sv.SoldBy,
-			&sv.PackName, &sv.PackValue, &sv.TimedID, &sv.Shape); err != nil {
+			&sv.PackName, &sv.PackValue, &sv.TimedID, &sv.Shape, &sv.Staff2ID, &sv.Staff2Name); err != nil {
 			rows.Close()
 			return nil, err
 		}

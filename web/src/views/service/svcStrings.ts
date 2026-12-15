@@ -47,6 +47,7 @@ extend({
   'bk.add_more': ['加项目 / 卖商品', 'Add services / goods'], 'bk.checkout': ['结账', 'Check out'],
   // booking sheet
   'bk.sheet.new': ['新预约', 'New booking'], 'bk.sheet.walkin': ['直接来开单', 'Walk-in'], 'bk.sheet.move': ['改约', 'Reschedule'], 'bk.sheet.add': ['加项目 / 卖商品', 'Add services / goods'],
+  'bk.sheet.maybe': ['刚才那一单可能已经建好了，先看看预约表；确实没有，再点一次。', 'The last one may have gone through: look at the bookings first, and try again only if it is not there.'],
   'bk.go.new': ['约好', 'Book'], 'bk.go.walkin': ['开单', 'Open order'], 'bk.go.move': ['改到这个时间', 'Move to this time'], 'bk.go.add': ['加上', 'Add'],
   'bk.guest': ['顾客', 'Guest'], 'bk.phone': ['手机号', 'Phone'], 'bk.phone_opt': ['手机号（可不填）', 'Phone (optional)'], 'bk.name': ['称呼', 'Name'],
   'bk.services': ['项目', 'Services'], 'bk.anyone': ['不指定', 'Anyone'], 'bk.add_service': ['＋ 加一个项目', '+ Add a service'],
@@ -141,6 +142,8 @@ extend({
   'bk.c.book': ['约好', 'Book'], 'bk.c.login_book': ['登录并约好', 'Sign in and book'],
   'bk.c.price_changed': ['价格刚变了，已更新，请再确认一下。', 'Prices just changed and were updated. Please check again.'],
   'bk.c.too_many': ['你在这家店已经约了好几个，先等前面的做完再约吧。', 'You already have as many bookings here as the store takes.'],
+  'bk.c.maybe_booked': ['上一次预约可能已经约上了，先到“我的订单”看看；确实没有，再点预约。', 'Your last booking may have gone through: look in your orders first, and book again only if it is not there.'],
+  'bk.c.see_orders': ['我的订单', 'My orders'],
   'bk.c.hint.pending': ['等店里确认', 'Waiting for the store to confirm'], 'bk.c.hint.booked': ['约好了，到点见', 'You\'re booked. See you then'],
   'bk.c.hint.arrived': ['已到店，马上开始', 'You\'re here; it starts soon'], 'bk.c.hint.in_service': ['正在为你服务', 'Being served'],
   'bk.c.hint.to_pay': ['请到前台结账', 'Please pay at the desk'], 'bk.c.hint.done': ['谢谢光临', 'Thanks for coming'],

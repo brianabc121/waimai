@@ -58,6 +58,8 @@ extend({
   'jy.cl.note': ['说明', 'What happened'],
   'jy.cl.asked': ['希望赔多少（可不填）', 'How much you would like (optional)'],
   'jy.cl.photos': ['照片（破损、少件请拍照）', 'Photos (of what is broken or short)'],
+  'jy.cl.photos_failed': ['理赔已提交，有 {n} 张照片没传上去，可以在理赔里再加', 'The claim is in; {n} photos did not go up: add them on the claim'],
+  'jy.cl.add_photo': ['加照片', 'Add a photo'],
   'jy.cl.submit': ['提交理赔', 'Send the claim'],
   'jy.cl.withdraw': ['撤回申请', 'Withdraw'],
   'jy.cl.withdraw_ask': ['确定撤回理赔申请？', 'Withdraw this claim?'],

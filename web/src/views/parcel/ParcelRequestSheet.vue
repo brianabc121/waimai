@@ -31,6 +31,8 @@ onMounted(async () => {
 })
 let hinting = 0
 watch(markQ, m => {
+  // another mark typed: the member chosen and their parcels go (review 5b80f72 F08-15)
+  if (member.value && m.trim() !== member.value.mark) { member.value = null; parcels.value = []; chosen.value = [] }
   clearTimeout(hinting)
   if (m.trim().length < 3) { hints.value = []; return }
   hinting = window.setTimeout(async () => {
@@ -40,6 +42,7 @@ watch(markQ, m => {
 async function choose(h: MarkHint) {
   member.value = h; hints.value = []; markQ.value = h.mark
   const all = (await get<{ parcels: ParcelView[] }>(`${parcelBase()}/parcels?view=stored&q=${encodeURIComponent(h.mark)}`).catch(() => ({ parcels: [] }))).parcels
+  if (member.value !== h) return
   parcels.value = all.filter(p => p.member_id === h.member_id && p.status === 'stored')
   chosen.value = parcels.value.map(p => p.id)
 }
