@@ -231,6 +231,11 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 		}
 		out.Slug, out.Currency = slug, cur
 		bid := out.BranchID
+		// a store that takes parcels is not opened into a wallet shared by
+		// the chain (as SaveModes has it; review 5b80f72 B12b-7)
+		if err := parcelOwnWallet(ctx, tx, bid, in.Modes); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO branch_categories (branch_id, category_id)
 			SELECT $1, category_id FROM branch_categories WHERE branch_id=$2 ON CONFLICT DO NOTHING`, bid, in.From); err != nil {
 			return err
@@ -739,11 +744,16 @@ func (cp *storeCopy) copyItems(ctx context.Context, tx pgx.Tx, from, to int64) (
 // store first; the stock can be sent to another store in one go
 // (HQStockOut).
 type HQCloseBlock struct {
-	Orders   int    `json:"orders"`
-	Credit   int64  `json:"credit"`
-	Staff    bool   `json:"staff"`
-	Supplier int64  `json:"supplier"`
-	Currency string `json:"currency"`
+	Orders   int   `json:"orders"`
+	Credit   int64 `json:"credit"`
+	Staff    bool  `json:"staff"`
+	Supplier int64 `json:"supplier"`
+	// SupplierOver is what suppliers hold of the store's money (paid too
+	// much, or ahead): not taken off what other suppliers are owed. 500.00
+	// owed to one and 500.00 ahead at another are two accounts to settle,
+	// not nothing (review 5b80f72 B10-13).
+	SupplierOver int64  `json:"supplier_over"`
+	Currency     string `json:"currency"`
 	// Transfers on the way to or from the store; LossOpen of its transfers
 	// whose loss on the way is still asked about or disputed
 	Transfers int `json:"transfers"`
@@ -758,11 +768,13 @@ type HQCloseBlock struct {
 }
 
 func (b HQCloseBlock) any() bool {
-	return b.Orders > 0 || b.Credit != 0 || b.Staff || b.Supplier != 0 || b.Transfers > 0 || b.LossOpen > 0 || b.StockItems > 0
+	return b.Orders > 0 || b.Credit != 0 || b.Staff || b.Supplier != 0 || b.SupplierOver != 0 || b.Transfers > 0 || b.LossOpen > 0 ||
+		b.StockItems > 0
 }
 
 func (b HQCloseBlock) details() map[string]any {
-	return map[string]any{"orders": b.Orders, "credit": b.Credit, "staff": b.Staff, "supplier": b.Supplier, "currency": b.Currency,
+	return map[string]any{"orders": b.Orders, "credit": b.Credit, "staff": b.Staff, "supplier": b.Supplier,
+		"supplier_over": b.SupplierOver, "currency": b.Currency,
 		"transfers": b.Transfers, "loss_open": b.LossOpen, "stock_items": b.StockItems, "stock_amount": b.StockAmount,
 		"movable": b.Movable}
 }
@@ -779,8 +791,9 @@ var errLastStore = Err(http.StatusConflict, "LAST_STORE", "a merchant keeps at l
 func closeBlocks(ctx context.Context, q Querier, branchID int64) (HQCloseBlock, error) {
 	var b HQCloseBlock
 	if err := q.QueryRow(ctx, `SELECT b.currency, `+openWork+`,
-			(SELECT COALESCE(sum(balance), 0) FROM wallet_accounts WHERE kind = 'supplier_due' AND branch_id = b.id)
-		FROM branches b WHERE b.id=$1`, branchID).Scan(&b.Currency, &b.Orders, &b.Supplier); err != nil {
+			(SELECT COALESCE(sum(balance) FILTER (WHERE balance > 0), 0) FROM wallet_accounts WHERE kind = 'supplier_due' AND branch_id = b.id),
+			(SELECT COALESCE(-sum(balance) FILTER (WHERE balance < 0), 0) FROM wallet_accounts WHERE kind = 'supplier_due' AND branch_id = b.id)
+		FROM branches b WHERE b.id=$1`, branchID).Scan(&b.Currency, &b.Orders, &b.Supplier, &b.SupplierOver); err != nil {
 		return b, err
 	}
 	var err error

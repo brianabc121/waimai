@@ -41,22 +41,28 @@ CREATE TABLE discipline_countries (
 );
 
 -- ---- 余额账本：奖金和罚款（BALANCE_CHECK.md 第 2 节）----
-ALTER TABLE wallet_accounts DROP CONSTRAINT wallet_accounts_kind_check,
-    ADD CONSTRAINT wallet_accounts_kind_check CHECK (kind IN ('store_credit', 'store_refund', 'store_sales',
-        'stored_principal', 'stored_bonus', 'store_topup', 'store_bonus', 'store_stored_sales',
-        'store_cashout', 'store_clawback', 'store_bonus_void',
-        'platform_balance', 'platform_bonus', 'platform_issued',
-        'pack_principal', 'store_pack_in', 'store_pack_sales', 'store_pack_discount', 'store_pack_cashout', 'store_pack_clawback',
-        'store_pack_forfeit', 'store_claim',
-        'staff_due', 'store_staff_cash', 'store_staff_bank', 'store_staff_cost', 'store_staff_payroll',
-        'store_staff_reward', 'store_staff_fine'));
-ALTER TABLE wallet_journals DROP CONSTRAINT wallet_journals_kind_check,
-    ADD CONSTRAINT wallet_journals_kind_check CHECK (kind IN ('refund', 'spend', 'return', 'revoke',
-        'topup', 'topup_revoke', 'stored_spend', 'stored_return', 'stored_refund', 'stored_cashout',
-        'reclass', 'platform_adjust', 'pack_buy', 'pack_use', 'pack_return', 'pack_cashout',
-        'pack_forfeit', 'pack_unforfeit', 'claim_credit', 'claim_revoke',
-        'staff_advance', 'staff_expense', 'staff_pay', 'staff_receive', 'staff_reverse', 'staff_payroll',
-        'staff_reward', 'staff_fine'));
+-- 种类名单是“读出现有的再追加”，不写死整张名单：这个迁移比 00220（供应商往来）晚合并，
+-- 在已经跑过 00220 的库上补跑时，写死的名单会把供应商的种类丢掉（审查 5b80f72 M3-1；
+-- 已经丢了的库由 00264 补回）。
+-- +goose StatementBegin
+DO $$
+DECLARE
+    r RECORD;
+    have TEXT[];
+BEGIN
+    FOR r IN SELECT * FROM (VALUES ('wallet_accounts', 'wallet_accounts_kind_check', ARRAY['store_staff_reward', 'store_staff_fine']),
+            ('wallet_journals', 'wallet_journals_kind_check', ARRAY['staff_reward', 'staff_fine']))
+            v(tbl, con, more) LOOP
+        SELECT array_agg(m[1]) INTO have
+            FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']*)''', 'g') m
+            WHERE c.conname = r.con AND c.conrelid = r.tbl::regclass;
+        have := ARRAY(SELECT DISTINCT k FROM unnest(have || r.more) k ORDER BY k);
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', r.tbl, r.con);
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (kind IN (%s))', r.tbl, r.con,
+            (SELECT string_agg(quote_literal(k), ', ') FROM unnest(have) k));
+    END LOOP;
+END $$;
+-- +goose StatementEnd
 INSERT INTO wallet_journal_rules (journal_kind, account_kind, legacy) VALUES
     ('staff_reward', 'staff_due', false), ('staff_reward', 'store_staff_reward', false),
     ('staff_fine', 'staff_due', false), ('staff_fine', 'store_staff_fine', false),
@@ -65,20 +71,25 @@ INSERT INTO wallet_journal_rules (journal_kind, account_kind, legacy) VALUES
 -- +goose Down
 DELETE FROM wallet_journal_rules WHERE journal_kind IN ('staff_reward', 'staff_fine')
     OR (journal_kind = 'staff_reverse' AND account_kind IN ('store_staff_reward', 'store_staff_fine'));
-ALTER TABLE wallet_journals DROP CONSTRAINT wallet_journals_kind_check,
-    ADD CONSTRAINT wallet_journals_kind_check CHECK (kind IN ('refund', 'spend', 'return', 'revoke',
-        'topup', 'topup_revoke', 'stored_spend', 'stored_return', 'stored_refund', 'stored_cashout',
-        'reclass', 'platform_adjust', 'pack_buy', 'pack_use', 'pack_return', 'pack_cashout',
-        'pack_forfeit', 'pack_unforfeit', 'claim_credit', 'claim_revoke',
-        'staff_advance', 'staff_expense', 'staff_pay', 'staff_receive', 'staff_reverse', 'staff_payroll'));
-ALTER TABLE wallet_accounts DROP CONSTRAINT wallet_accounts_kind_check,
-    ADD CONSTRAINT wallet_accounts_kind_check CHECK (kind IN ('store_credit', 'store_refund', 'store_sales',
-        'stored_principal', 'stored_bonus', 'store_topup', 'store_bonus', 'store_stored_sales',
-        'store_cashout', 'store_clawback', 'store_bonus_void',
-        'platform_balance', 'platform_bonus', 'platform_issued',
-        'pack_principal', 'store_pack_in', 'store_pack_sales', 'store_pack_discount', 'store_pack_cashout', 'store_pack_clawback',
-        'store_pack_forfeit', 'store_claim',
-        'staff_due', 'store_staff_cash', 'store_staff_bank', 'store_staff_cost', 'store_staff_payroll'));
+-- +goose StatementBegin
+DO $$
+DECLARE
+    r RECORD;
+    have TEXT[];
+BEGIN
+    FOR r IN SELECT * FROM (VALUES ('wallet_accounts', 'wallet_accounts_kind_check', ARRAY['store_staff_reward', 'store_staff_fine']),
+            ('wallet_journals', 'wallet_journals_kind_check', ARRAY['staff_reward', 'staff_fine']))
+            v(tbl, con, more) LOOP
+        SELECT array_agg(m[1]) INTO have
+            FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']*)''', 'g') m
+            WHERE c.conname = r.con AND c.conrelid = r.tbl::regclass;
+        have := ARRAY(SELECT DISTINCT k FROM unnest(have) k WHERE k <> ALL (r.more) ORDER BY k);
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', r.tbl, r.con);
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (kind IN (%s))', r.tbl, r.con,
+            (SELECT string_agg(quote_literal(k), ', ') FROM unnest(have) k));
+    END LOOP;
+END $$;
+-- +goose StatementEnd
 DROP TABLE discipline_countries;
 DROP INDEX staff_money_moves_action;
 ALTER TABLE staff_money_moves DROP COLUMN action_id;

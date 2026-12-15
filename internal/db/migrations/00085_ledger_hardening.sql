@@ -288,9 +288,47 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
+-- The postings written before were numbered above in the order of their ids.
+-- Two written at once on one account can have taken their ids one way round
+-- and moved the balance the other: their balance_after then does not follow,
+-- and the first nightly check would raise the alarm on books that are right.
+-- It is found here instead, before anything else is built on the numbering
+-- (review 5b80f72 M1-7).
+-- +goose StatementBegin
+DO $$
+DECLARE
+    b RECORD;
+BEGIN
+    SELECT * INTO b FROM wallet_chain_breaks(0) LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION '00085: the postings of wallet account % do not follow one another at number % (%): they were written in another order than their ids. Nothing was changed; number that account''s postings in the order its balance moved before upgrading',
+            b.b_account, b.b_seq, b.b_problem;
+    END IF;
+END $$;
+-- +goose StatementEnd
+
 -- ---- H3: the platform's balance and rewards move into the books ----
 -- Every row of customer_wallet_entries becomes a journal, at the time it was
 -- written; the old table is kept as it is and closed.
+-- The old table had no rule against a wallet going below zero; the books
+-- have. A customer whose entries, in their order, ever add up to less than
+-- nothing would stop the upgrade halfway with a constraint's message: it is
+-- said here in words first, with nothing changed. It is not put right here:
+-- what that customer holds is for a person to decide (review 5b80f72 M1-3).
+-- +goose StatementBegin
+DO $$
+DECLARE
+    bad RECORD;
+BEGIN
+    SELECT x.* INTO bad FROM (SELECT e.id, e.customer_id, e.account, e.currency,
+            sum(e.amount) OVER (PARTITION BY e.customer_id, e.account, e.currency ORDER BY e.id) AS held
+        FROM customer_wallet_entries e) x WHERE x.held < 0 ORDER BY x.id LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION '00085: customer % would hold % % in the platform % after entry % of customer_wallet_entries: a wallet in the books does not go below zero. Nothing was changed; decide what this customer holds, then upgrade',
+            bad.customer_id, bad.held, bad.currency, bad.account, bad.id;
+    END IF;
+END $$;
+-- +goose StatementEnd
 -- +goose StatementBegin
 DO $$
 DECLARE
@@ -326,7 +364,10 @@ DO $$
 DECLARE
     c RECORD;
 BEGIN
-    FOR c IN SELECT * FROM stored_cashouts ORDER BY id LOOP
+    -- (a payback of nothing, which the table allows, moved nothing: there is
+    -- nothing of it to split, and a journal of nothing does not balance;
+    -- review 5b80f72 M1-5)
+    FOR c IN SELECT * FROM stored_cashouts WHERE principal <> 0 OR bonus <> 0 ORDER BY id LOOP
         PERFORM wallet_post_journal('reclass', 'reclass_cashout:' || c.id, c.branch_id, c.currency, NULL, NULL, NULL, c.id,
             'system', NULL, NULL, 'payback split into paid out, kept back and void (00085)', NULL,
             ARRAY[wallet_account_id('store_topup', c.branch_id, NULL, c.currency),
@@ -362,9 +403,19 @@ END $$;
 
 -- ---- M6: coupons that came with a top-up name it ----
 ALTER TABLE customer_coupons ADD COLUMN topup_id BIGINT REFERENCES topups(id);
-UPDATE customer_coupons c SET topup_id = t.id FROM topups t
-    WHERE c.source = 'topup' AND c.topup_id IS NULL AND t.status IN ('paid', 'revoked') AND c.customer_id = t.customer_id
-    AND c.branch_id = t.branch_id AND c.issued_at BETWEEN t.paid_at - interval '1 second' AND t.paid_at + interval '1 second';
+-- Each coupon names one top-up: of the customer's top-ups at the store paid
+-- within a second of it that gave coupons of its kind and value, the nearest
+-- in time (the earlier one when two are as near). Without the choice, two
+-- top-ups paid within a second gave all their coupons to whichever the
+-- database came to first (review 5b80f72 M1-10).
+UPDATE customer_coupons c SET topup_id = m.topup_id FROM (
+    SELECT DISTINCT ON (k.id) k.id AS coupon_id, t.id AS topup_id
+    FROM customer_coupons k JOIN topups t ON t.status IN ('paid', 'revoked') AND k.customer_id = t.customer_id
+        AND k.branch_id = t.branch_id AND k.issued_at BETWEEN t.paid_at - interval '1 second' AND t.paid_at + interval '1 second'
+        AND t.coupon_qty > 0 AND t.coupon_kind = k.kind AND t.coupon_value = k.value
+    WHERE k.source = 'topup' AND k.topup_id IS NULL
+    ORDER BY k.id, abs(extract(epoch FROM k.issued_at - t.paid_at)), t.id) m
+    WHERE c.id = m.coupon_id;
 CREATE INDEX customer_coupons_topup ON customer_coupons (topup_id) WHERE topup_id IS NOT NULL;
 
 -- ---- L1: a refund's record keeps what it was ----

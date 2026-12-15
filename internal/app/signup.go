@@ -993,17 +993,8 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 		if tag.RowsAffected() == 0 {
 			return errHireOnlyStore
 		}
-		// a parcel forwarder's store keeps its balances its own (WALLET_PARCEL)
-		if slices.Contains(clean, "parcel") {
-			var cur string
-			if err := tx.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&cur); err != nil {
-				return err
-			}
-			if _, chain, err := walletBook(ctx, tx, branchID, cur); err != nil {
-				return err
-			} else if chain {
-				return errWalletParcel
-			}
+		if err := parcelOwnWallet(ctx, tx, branchID, clean); err != nil {
+			return err
 		}
 		if err := askHome(ctx, tx, branchID, clean); err != nil {
 			return err
@@ -1019,6 +1010,25 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 // errHireOnlyStore: a merchant who only hires has nothing to open; it opens
 // ordering first (OpenOrdering).
 var errHireOnlyStore = Err(http.StatusConflict, "HIRE_ONLY", "this merchant only hires: open ordering first")
+
+// parcelOwnWallet: a parcel forwarder's store keeps its balances its own
+// (claims are paid into them), so a store whose merchant's wallet of its
+// currency is one for all stores cannot take parcels on (WALLET_PARCEL).
+func parcelOwnWallet(ctx context.Context, tx pgx.Tx, branchID int64, modes []string) error {
+	if !slices.Contains(modes, "parcel") {
+		return nil
+	}
+	var cur string
+	if err := tx.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&cur); err != nil {
+		return err
+	}
+	if _, chain, err := walletBook(ctx, tx, branchID, cur); err != nil {
+		return err
+	} else if chain {
+		return errWalletParcel
+	}
+	return nil
+}
 
 // OpenOrdering makes a merchant who only hires a store that sells
 // (docs/OPEN_HIRING_DESIGN.md §4.3, "开通点单"): the ways it will sell take
@@ -1041,6 +1051,10 @@ func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, 
 		}
 		if tag.RowsAffected() == 0 {
 			return Err(http.StatusConflict, "NOT_HIRE_ONLY", "the store sells already")
+		}
+		// as SaveModes has it (review 5b80f72 B12b-7: this way in left it out)
+		if err := parcelOwnWallet(ctx, tx, branchID, clean); err != nil {
+			return err
 		}
 		if err := askHome(ctx, tx, branchID, clean); err != nil {
 			return err

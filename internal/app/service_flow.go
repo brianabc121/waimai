@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -699,6 +700,13 @@ func (a *App) cancelService(ctx context.Context, tx pgx.Tx, s *lockedService, st
 	// goods sold on it since the guest came in go back on the shelf, like a
 	// cancelled goods order's (KC6; codex review 08d6ec0 M03)
 	if err := stockGiveBackOrder(ctx, tx, s.ID, actor); err != nil {
+		return err
+	}
+	// What the order was paid from the customer's balance goes back, all of
+	// it, as a cancelled goods order's does (closeOrder; W4: a closed order
+	// keeps nothing paid from a balance). It stayed taken, on an order that
+	// would never happen (review 5b80f72 B13-1).
+	if err := giveCreditBack(ctx, tx, s.ID, math.MaxInt64, actor, "service order "+status); err != nil {
 		return err
 	}
 	noShow := "NULL"

@@ -83,7 +83,7 @@ BEGIN
     REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON wallet_journals, wallet_postings, wallet_journal_rules,
         customer_wallet_entries, wallet_daily_balances, wallet_days_closed FROM waimai_app;
     REVOKE UPDATE, DELETE, TRUNCATE ON wallet_accounts FROM waimai_app;
-    GRANT UPDATE (frozen, frozen_note, updated_at) ON wallet_accounts TO waimai_app;
+    GRANT UPDATE (frozen, frozen_own, frozen_note, updated_at) ON wallet_accounts TO waimai_app;
     REVOKE ALL ON FUNCTION wallet_post_journal(TEXT, TEXT, BIGINT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TEXT, BIGINT,
         BIGINT, TEXT, BIGINT, BIGINT[], BIGINT[], TIMESTAMPTZ) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION wallet_post_journal(TEXT, TEXT, BIGINT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TEXT, BIGINT,

@@ -354,7 +354,14 @@ END $$;
 -- +goose StatementEnd
 DROP TABLE wallet_merges;
 DELETE FROM wallet_journal_rules WHERE journal_kind IN ('merge_out', 'merge_in');
+-- (the accounts of the merchants' books and of the merges hold no posting,
+-- as checked above: they are the only wallet accounts ever deleted, and the
+-- trigger that keeps accounts steps aside for it. Left on, it refused this
+-- with "wallet_accounts is append-only" although nothing was posted;
+-- review 5b80f72 M3-6)
+ALTER TABLE wallet_accounts DISABLE TRIGGER wallet_accounts_kept;
 DELETE FROM wallet_accounts WHERE kind = 'store_merge' OR merchant_id IS NOT NULL;
+ALTER TABLE wallet_accounts ENABLE TRIGGER wallet_accounts_kept;
 -- +goose StatementBegin
 DO $$
 DECLARE

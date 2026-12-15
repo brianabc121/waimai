@@ -257,11 +257,14 @@ func (a *App) MoveSupplierMoney(ctx context.Context, u *User, branchID int64, in
 	if !mayPaySuppliers(u, branchID) {
 		return nil, errNoPurchasePerm
 	}
-	var key *string
-	if idemKey != "" {
-		k := fmt.Sprintf("%d:supplier:%s", branchID, idemKey)
-		key = &k
+	// A payment has no amount it cannot go over, so nothing but the key
+	// stops the same one from being booked twice: none, and it is refused, as
+	// paying staff is (review 5b80f72 B05-5).
+	if idemKey == "" || len(idemKey) > 100 {
+		return nil, ErrValidation("an Idempotency-Key header (up to 100 characters) is required")
 	}
+	k := fmt.Sprintf("%d:supplier:%s", branchID, idemKey)
+	key := &k
 	var id int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
@@ -451,6 +454,9 @@ type SupplierStatement struct {
 	Paid   int64 `json:"paid"`
 }
 
+// supplierStatementMax is the most entries one statement lists.
+var supplierStatementMax = 20000
+
 // SupplierStatementOf is a supplier's account at a store from one store day
 // to another (both in); with neither, this month so far.
 func (a *App) SupplierStatementOf(ctx context.Context, branchID, supplierID int64, from, to string) (*SupplierStatement, error) {
@@ -481,9 +487,17 @@ func (a *App) SupplierStatementOf(ctx context.Context, branchID, supplierID int6
 		return nil, err
 	}
 	out.Closing = out.Opening
-	es, err := supplierEntries(ctx, a.DB, branchID, supplierID, &f, &end, 1000)
+	// A statement is every entry of its days: opening + the entries = closing,
+	// and the totals are of the entries listed. Days with more than can be
+	// listed are asked for in shorter stretches (review 5b80f72 B05-12: the
+	// latest 1000 were listed and summed, the earliest of a busy year left out).
+	es, err := supplierEntries(ctx, a.DB, branchID, supplierID, &f, &end, supplierStatementMax+1)
 	if err != nil {
 		return nil, err
+	}
+	if len(es) > supplierStatementMax {
+		return nil, ErrD(http.StatusUnprocessableEntity, "STATEMENT_TOO_LONG", "too many entries for one statement: ask for fewer days",
+			map[string]any{"max": supplierStatementMax})
 	}
 	slices.Reverse(es)
 	for _, e := range es {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -70,6 +71,9 @@ type StoreCredit struct {
 	Chain *ChainWallet `json:"chain,omitempty"`
 }
 
+// creditEntriesMax is the most entries the store's balance page lists.
+var creditEntriesMax = 1000
+
 func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([]StoreCredit, error) {
 	rows, err := q.Query(ctx, `SELECT min(w.id), w.branch_id, b.name, b.slug, w.currency,
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind <> 'pack_principal'), 0),
@@ -100,7 +104,8 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_principal'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_bonus'), 0), bool_or(w.frozen),
 			rep.id IS NULL OR rep.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.status = 'suspended',
-			m.id, (SELECT count(*) FROM branches x WHERE x.merchant_id = m.id AND x.currency = w.currency AND x.deleted_at IS NULL)::int
+			m.id, (SELECT count(*) FROM branches x WHERE x.merchant_id = m.id AND x.currency = w.currency AND x.deleted_at IS NULL)::int,
+			COALESCE((SELECT mw.mode = 'chain' FROM merchant_wallets mw WHERE mw.merchant_id = m.id AND mw.currency = w.currency), false)
 		FROM wallet_accounts w JOIN merchants m ON m.id = w.merchant_id
 		LEFT JOIN LATERAL (SELECT x.id, x.slug, x.deleted_at FROM branches x WHERE x.merchant_id = w.merchant_id
 			AND x.currency = w.currency ORDER BY x.deleted_at IS NOT NULL, x.id LIMIT 1) rep ON true
@@ -109,20 +114,31 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 	if err != nil {
 		return nil, err
 	}
+	// shared: the merchant's wallet of this currency is one for all its stores now
+	shared := map[int64]bool{}
 	chains, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StoreCredit, error) {
 		s := StoreCredit{Chain: &ChainWallet{}}
-		return s, r.Scan(&s.AccountID, &s.BranchID, &s.StoreName, &s.Slug, &s.Currency, &s.Balance, &s.Credit, &s.Principal,
-			&s.Bonus, &s.Frozen, &s.Closed, &s.Chain.MerchantID, &s.Chain.Stores)
+		var live bool
+		err := r.Scan(&s.AccountID, &s.BranchID, &s.StoreName, &s.Slug, &s.Currency, &s.Balance, &s.Credit, &s.Principal,
+			&s.Bonus, &s.Frozen, &s.Closed, &s.Chain.MerchantID, &s.Chain.Stores, &live)
+		shared[s.AccountID] = live
+		return s, err
 	})
 	if err != nil {
 		return nil, err
 	}
+	// A shared wallet emptied and the stores given their own wallets back: its
+	// accounts are still there, holding nothing. They are no row of their own
+	// any more, and hide no store's (review 5b80f72 B04-3: the platform's page
+	// showed "chain, 0" in place of the 1,100.00 held at the first store).
+	chains = slices.DeleteFunc(chains, func(c StoreCredit) bool { return c.Balance == 0 && !shared[c.AccountID] })
 	out := []StoreCredit{}
 	for i := range chains {
 		chains[i].Chain.Name = chains[i].StoreName
-		// the cards bought at the store it is shown at go with it
+		// the cards bought at the store it is shown at go with it; a balance
+		// in that store's own book stays a row of its own
 		stores = slices.DeleteFunc(stores, func(s StoreCredit) bool {
-			if s.BranchID != chains[i].BranchID || s.Currency != chains[i].Currency {
+			if s.BranchID != chains[i].BranchID || s.Currency != chains[i].Currency || s.Balance != 0 {
 				return false
 			}
 			chains[i].Packs += s.Packs
@@ -282,19 +298,29 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 		WHERE w.kind='store_credit' AND `+inBook("w", "$1")+` AND w.currency=$2`, branchID, out.Currency).Scan(&out.Owed, &out.Customers); err != nil {
 		return nil, err
 	}
-	rows, err = a.DB.Query(ctx, `SELECT `+creditEntryCols+`, w.customer_id, c.phone,
-			COALESCE((SELECT u.display_name FROM users u WHERE u.id = j.actor_id AND j.actor_type = 'staff'), ''), j.note,
-			j.kind = 'refund' AND r.id IS NOT NULL AND r.to_credit > r.amount - r.cash_part
-				AND NOT EXISTS (SELECT 1 FROM wallet_journals x WHERE x.reverses = j.id)
-		FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+	// the entries of the period, as filtered
+	const entries = ` FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
 			JOIN customers c ON c.id = w.customer_id JOIN branches b ON b.id = j.branch_id
 			LEFT JOIN orders o ON o.id = j.order_id LEFT JOIN order_refunds r ON r.id = j.refund_id
 		WHERE j.branch_id=$1 AND w.kind='store_credit' AND j.kind NOT IN ('merge_out', 'merge_in')
 			AND (j.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
 			AND ($5 = 0 OR (j.actor_type = 'staff' AND j.actor_id = $5))
-			AND ($6 = 0 OR w.customer_id = $6)
-		ORDER BY j.id DESC LIMIT 1000`, branchID, f.From, f.To, f.Brands, f.StaffID, f.Customer)
+			AND ($6 = 0 OR w.customer_id = $6)`
+	// The period's totals are of every entry of it; the list below shows the
+	// latest 1000 (review 5b80f72 B04-5: summed from the list, a busy store's
+	// totals left out everything before those 1000).
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(p.amount) FILTER (WHERE j.kind = 'refund'), 0),
+			COALESCE(-sum(p.amount) FILTER (WHERE j.kind IN ('spend', 'return')), 0),
+			COALESCE(-sum(p.amount) FILTER (WHERE j.kind = 'revoke'), 0)`+entries,
+		branchID, f.From, f.To, f.Brands, f.StaffID, f.Customer).Scan(&out.In, &out.Used, &out.Revoked); err != nil {
+		return nil, err
+	}
+	rows, err = a.DB.Query(ctx, `SELECT `+creditEntryCols+`, w.customer_id, c.phone,
+			COALESCE((SELECT u.display_name FROM users u WHERE u.id = j.actor_id AND j.actor_type = 'staff'), ''), j.note,
+			j.kind = 'refund' AND r.id IS NOT NULL AND r.to_credit > r.amount - r.cash_part
+				AND NOT EXISTS (SELECT 1 FROM wallet_journals x WHERE x.reverses = j.id)`+entries+`
+		ORDER BY j.id DESC LIMIT `+strconv.Itoa(creditEntriesMax), branchID, f.From, f.To, f.Brands, f.StaffID, f.Customer)
 	if err != nil {
 		return nil, err
 	}
@@ -308,14 +334,6 @@ func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) 
 			return nil, err
 		}
 		e.CustomerID, e.Phone, e.By, e.Note, e.Revocable = cust, maskPhone(phone), by, note, revocable
-		switch e.Kind {
-		case "refund":
-			out.In += e.Amount
-		case "spend", "return":
-			out.Used -= e.Amount
-		case "revoke":
-			out.Revoked -= e.Amount
-		}
 		out.Entries = append(out.Entries, e)
 	}
 	rows.Close()
@@ -528,8 +546,14 @@ func (a *App) AdminFreezeCredit(ctx context.Context, actor AdminActor, accountID
 		return ErrValidation("note too long")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		// the refund balance, stored value and cards of the customer at the store go together
-		tag, err := tx.Exec(ctx, `UPDATE wallet_accounts w SET frozen=$2, frozen_note=$3, updated_at=now()
+		// The refund balance, stored value and cards of the customer at the
+		// store go together. Frozen here they are frozen on their own
+		// (frozen_own), which a store's balances being freed does not undo;
+		// freed here they stay frozen while the store's balances are (review
+		// 5b80f72 B04-4).
+		tag, err := tx.Exec(ctx, `UPDATE wallet_accounts w SET frozen_own=$2, updated_at=now(),
+				frozen = $2 OR `+bookFrozen("w")+`,
+				frozen_note = CASE WHEN $2 THEN $3 ELSE '' END
 			FROM wallet_accounts a WHERE a.id=$1 AND a.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')
 			AND w.customer_id = a.customer_id AND w.scope_id = a.scope_id AND w.currency = a.currency
 			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')`, accountID, frozen, note)
@@ -542,6 +566,14 @@ func (a *App) AdminFreezeCredit(ctx context.Context, actor AdminActor, accountID
 		return adminAudit(ctx, tx, actor, map[bool]string{true: "wallet.freeze", false: "wallet.unfreeze"}[frozen],
 			"wallet_account", accountID, map[string]any{"note": note})
 	})
+}
+
+// bookFrozen is the condition that the balances of the book account w is in
+// are frozen as a store's: its own store's, or for a merchant's shared wallet
+// any store's of the currency.
+func bookFrozen(w string) string {
+	return `EXISTS (SELECT 1 FROM branches fb WHERE fb.credit_frozen AND (fb.id = ` + w + `.branch_id
+		OR (fb.merchant_id = ` + w + `.merchant_id AND fb.currency = ` + w + `.currency)))`
 }
 
 // AdminFreezeBranchCredits freezes every balance at a store, for a store
@@ -563,10 +595,14 @@ func (a *App) AdminFreezeBranchCredits(ctx context.Context, actor AdminActor, br
 			return ErrNotFound
 		}
 		// a store's customers' balances in its merchant's shared wallet are
-		// every store's of the currency: they freeze with it (CHAIN_DESIGN §24.17)
-		if err := tx.QueryRow(ctx, `WITH u AS (UPDATE wallet_accounts w SET frozen=$2, frozen_note=$3, updated_at=now()
+		// every store's of the currency: they freeze with it (CHAIN_DESIGN §24.17).
+		// An account the platform froze on its own keeps that, and its reason:
+		// it is not freed with the store (review 5b80f72 B04-4: a balance
+		// frozen for a stolen account could be spent after the store's were freed).
+		if err := tx.QueryRow(ctx, `WITH u AS (UPDATE wallet_accounts w SET frozen = $2 OR w.frozen_own,
+				frozen_note = CASE WHEN w.frozen_own THEN w.frozen_note ELSE $3 END, updated_at=now()
 			WHERE `+inBook("w", "$1")+` AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')
-				AND w.customer_id IS NOT NULL RETURNING w.balance)
+				AND w.customer_id IS NOT NULL AND ($2 OR NOT w.frozen_own) RETURNING w.balance)
 			SELECT count(*) FILTER (WHERE balance > 0) FROM u`, branchID, frozen, note).Scan(&n); err != nil {
 			return err
 		}

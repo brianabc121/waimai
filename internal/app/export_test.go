@@ -481,3 +481,19 @@ func (a *App) CountSnapshot(ctx context.Context, branchID, itemID int64, at *tim
 	s, err := countSnapshot(ctx, a.DB, branchID, itemID, at)
 	return [5]int64{s.book, s.pending, s.making, s.waiting, s.seq}, err
 }
+
+// SetCreditEntriesMax makes the store's balance page list so many entries,
+// until the returned func puts the number back.
+func SetCreditEntriesMax(n int) func() {
+	was := creditEntriesMax
+	creditEntriesMax = n
+	return func() { creditEntriesMax = was }
+}
+
+// SetSupplierStatementMax makes a supplier's statement list so many entries
+// at most, until the returned func puts the number back.
+func SetSupplierStatementMax(n int) func() {
+	was := supplierStatementMax
+	supplierStatementMax = n
+	return func() { supplierStatementMax = was }
+}

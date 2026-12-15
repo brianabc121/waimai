@@ -36,7 +36,7 @@ async function askClose(s: HQStore) {
   closing.value = { store: s, block: null }
   try { closing.value.block = await get<HQCloseBlock>(`/hq/${hq.value.merchant_id}/stores/${s.id}/close`) } catch (e) { closeErr.value = hqError(e) }
 }
-const blocked = (b: HQCloseBlock) => b.orders > 0 || b.credit !== 0 || b.staff || b.supplier !== 0 ||
+const blocked = (b: HQCloseBlock) => b.orders > 0 || b.credit !== 0 || b.staff || b.supplier !== 0 || !!b.supplier_over ||
   !!b.transfers || !!b.loss_open || !!b.stock_items
 // the stock left goes to another store in one go (G2): transfers it takes in
 const moveTo = ref(0)
@@ -187,6 +187,7 @@ async function remove() {
                 <li v-if="closing.block.credit">{{ t('ls.x.credit', { amt: money(closing.block.credit, closing.block.currency) }) }}</li>
                 <li v-if="closing.block.staff">{{ t('ls.x.staff') }}</li>
                 <li v-if="closing.block.supplier">{{ t('ls.x.supplier', { amt: money(closing.block.supplier, closing.block.currency) }) }}</li>
+                <li v-if="closing.block.supplier_over">{{ t('ls.x.supplier_over', { amt: money(closing.block.supplier_over, closing.block.currency) }) }}</li>
                 <li v-if="closing.block.transfers" data-testid="hq-close-transfers">{{ t('ls.x.transfers', { n: closing.block.transfers }) }}</li>
                 <li v-if="closing.block.loss_open">{{ t('ls.x.loss_open', { n: closing.block.loss_open }) }}</li>
                 <li v-if="closing.block.stock_items" data-testid="hq-close-stock">{{ t('ls.x.stock', { n: closing.block.stock_items,

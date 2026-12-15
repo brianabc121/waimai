@@ -80,8 +80,10 @@ func (a *App) ParcelWatch(ctx context.Context) ([]*ParcelWatchRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, b.country_code, b.currency,
 		EXISTS (SELECT 1 FROM branch_licences bl JOIN licence_rules lr ON lr.id = bl.rule_id
 			WHERE bl.branch_id = b.id AND bl.status = 'verified' AND lr.industry = 'parcel' AND lr.active),
-		COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE w.branch_id = b.id
-			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus')), 0),
+		-- what customers hold at the store, as the check on closing one counts it (W45): cards
+		-- of uses too, and in the store's own money only (review 5b80f72 B15b-11)
+		COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE w.branch_id = b.id AND w.currency = b.currency
+			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')), 0),
 		(SELECT count(*) FROM parcels p WHERE p.branch_id = b.id AND p.status IN ('stored', 'problem'))::int,
 		(SELECT count(*) FROM parcels p WHERE p.branch_id = b.id AND p.status IN ('stored', 'problem')
 			AND p.stored_at < now() - make_interval(days => $1))::int,

@@ -569,6 +569,7 @@ extend({
   'kc.err.STOCK_SEMI_LOOP': ['半成品不能用到自己', 'A prepared item cannot be made of itself'],
   'kc.err.INVENTORY_OFF': ['库存还没打开', 'Stock is not on'],
   'kc.err.DOC_UNDONE': ['这张单已经撤销了', 'This document was undone already'],
+  'kc.err.STATEMENT_TOO_LONG': ['这段日子的记录太多，一张对账单列不下，请把日期选短一些', 'Too many entries for one statement: choose fewer days'],
   'kc.err.UNDO_TOO_LATE': ['期初单只能在 7 天内撤销', 'An opening document can be undone for 7 days only'],
   'kc.mv.opening': ['期初', 'Opening stock'],
   'kc.mv.undone': ['撤销', 'Undone'],
