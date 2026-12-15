@@ -197,7 +197,14 @@ func (s *Server) approvalBack(c *gin.Context) {
 }
 
 func staffActor(c *gin.Context) app.Actor {
-	a := app.Actor{Type: "staff", ID: currentUser(c).ID, ApprovedBy: c.GetInt64("approved_by")}
+	u := currentUser(c)
+	a := app.Actor{Type: "staff", ID: u.ID, ApprovedBy: c.GetInt64("approved_by")}
+	// A key is never a person at a station: what it marks is nobody's own
+	// work and clocks nobody on (docs/OPEN_API_DESIGN.md §6.3).
+	if u.Entry == app.EntryAPI {
+		a.Via = "api"
+		return a
+	}
 	// The workbench and the kitchen screen say which of them is asking.
 	if via := c.Query("via"); via == "work" || via == "board" {
 		a.Via = via
@@ -386,7 +393,8 @@ func csrf(c *gin.Context) {
 	switch c.Request.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 	default:
-		if c.GetHeader("X-Requested-With") == "" {
+		// a key is no cookie a page could be tricked into sending
+		if c.GetHeader("X-Requested-With") == "" && keyToken(c) == "" {
 			fail(c, app.Err(http.StatusForbidden, "CSRF", "missing X-Requested-With header"))
 			return
 		}
@@ -431,6 +439,10 @@ func sessionFor(c *gin.Context) (token string, admin bool) {
 }
 
 func (s *Server) requireUser(c *gin.Context) {
+	if key := keyToken(c); key != "" {
+		s.keyAtBackOffice(c, key)
+		return
+	}
 	token, admin := sessionFor(c)
 	var u *app.User
 	var err error

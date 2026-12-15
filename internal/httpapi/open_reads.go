@@ -34,6 +34,7 @@ func (s *Server) openRoutes(r *gin.Engine) {
 	s.openHandle(g, "GET", "/orders/:order", classRead, "orders", "One order with its lines, discounts, taxes and refunds", pOrderRead, s.openOrder)
 	s.openHandle(g, "GET", "/orders/:order/money-events", classRead, "orders", "The order's money ledger", pOrderView, s.openMoneyEvents)
 	s.openMoreRoutes(g)
+	s.openWriteRoutes(g)
 }
 
 // ---- scope ----
@@ -901,6 +902,19 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 				"429": map[string]any{"$ref": "#/components/responses/Error"},
 				"503": map[string]any{"$ref": "#/components/responses/Error"},
 			}}
+		if r.Method != "GET" {
+			// a write: its Idempotency-Key and its body (§6.5)
+			op["parameters"] = append(params, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true,
+				"description": "at most 100 characters; the same key with the same body answers the first result again for 24 hours",
+				"schema":      map[string]any{"type": "string", "maxLength": openIdemMax}})
+			if r.Body != nil {
+				op["requestBody"] = map[string]any{"required": len(r.Body["required"].([]string)) > 0,
+					"content": map[string]any{"application/json": map[string]any{"schema": r.Body}}}
+			}
+			resp := op["responses"].(map[string]any)
+			resp["409"] = map[string]any{"$ref": "#/components/responses/Error"}
+			resp["422"] = map[string]any{"$ref": "#/components/responses/Error"}
+		}
 		if paths[p] == nil {
 			paths[p] = map[string]any{}
 		}

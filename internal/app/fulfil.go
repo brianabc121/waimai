@@ -477,42 +477,103 @@ func (a *App) Pack(ctx context.Context, orderID int64, bags, manifestVersion int
 		if o.Packing != "ready_to_pack" {
 			return Err(http.StatusConflict, "ITEMS_NOT_READY", "some items are not ready yet")
 		}
-		next := "awaiting_handoff"
-		if o.ServiceType == "pickup" {
-			next = "awaiting_pickup"
+		return a.packTx(ctx, tx, o, bags, actor)
+	})
+}
+
+// packTx closes the bags of an order whose live items are all ready, in the
+// caller's transaction.
+func (a *App) packTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, bags int, actor Actor) error {
+	next := "awaiting_handoff"
+	if o.ServiceType == "pickup" {
+		next = "awaiting_pickup"
+	}
+	var who *int64
+	if actor.ID != 0 {
+		who = &actor.ID
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET packing_status='packed', bags=$2, packed_at=now(), packed_by=$4,
+			packed_via=$5, fulfillment_status=$3, version=version+1, updated_at=now() WHERE id=$1`,
+		o.ID, bags, next, who, actor.Via); err != nil {
+		return err
+	}
+	if actor.Type == "staff" && actor.Via == "work" {
+		if err := autoClockOn(ctx, tx, actor.ID, o.BranchID); err != nil {
+			return err
+		}
+	}
+	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.packed", map[string]any{"bags": bags}); err != nil {
+		return err
+	}
+	if o.ServiceType == "pickup" {
+		if err := a.notifyCustomer(ctx, tx, o.ID, "ready_for_pickup"); err != nil {
+			return err
+		}
+	}
+	riders := []int64{}
+	var riderID int64
+	if err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 AND status='assigned'`,
+		o.ID).Scan(&riderID); err == nil {
+		riders = append(riders, riderID)
+		if err := a.pushRider(ctx, tx, riderID, o.ID, "packed"); err != nil {
+			return err
+		}
+	}
+	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
+}
+
+// ReadyAll is the open API's "the order is ready" (docs/OPEN_API_DESIGN.md
+// §6.2): every live item still pending or being made is marked ready and the
+// order is packed in bags, in one transaction, as if the kitchen had tapped
+// each dish and the packing counter had confirmed the list. Already packed
+// is not an error.
+func (a *App) ReadyAll(ctx context.Context, orderID int64, bags int, actor Actor) (*Order, error) {
+	if bags < 1 || bags > 50 {
+		return nil, ErrValidation("bags must be between 1 and 50")
+	}
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if err := notDineIn(o); err != nil {
+			return err
+		}
+		if o.Kind != KindGoods {
+			return ErrInvalidState("only goods orders are made and packed")
+		}
+		if o.Acceptance != "accepted" {
+			return ErrInvalidState("order is not active")
+		}
+		if o.Packing == "packed" {
+			return nil
+		}
+		if o.Packing != "waiting_items" && o.Packing != "ready_to_pack" {
+			return ErrInvalidState("the order has nothing to pack")
 		}
 		var who *int64
 		if actor.ID != 0 {
 			who = &actor.ID
 		}
-		if _, err := tx.Exec(ctx, `UPDATE orders SET packing_status='packed', bags=$2, packed_at=now(), packed_by=$4,
-			packed_via=$5, fulfillment_status=$3, version=version+1, updated_at=now() WHERE id=$1`,
-			o.ID, bags, next, who, actor.Via); err != nil {
+		rows, err := tx.Query(ctx, `UPDATE order_items SET prep_status='ready', ready_at=now(), ready_by=$2, ready_via=$3
+			WHERE order_id=$1 AND prep_status IN ('pending','preparing') RETURNING id`, o.ID, who, actor.Via)
+		if err != nil {
 			return err
 		}
-		if actor.Type == "staff" && actor.Via == "work" {
-			if err := autoClockOn(ctx, tx, actor.ID, o.BranchID); err != nil {
-				return err
-			}
-		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.packed", map[string]any{"bags": bags}); err != nil {
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
 			return err
 		}
-		if o.ServiceType == "pickup" {
-			if err := a.notifyCustomer(ctx, tx, o.ID, "ready_for_pickup"); err != nil {
+		for _, id := range ids {
+			if err := audit(ctx, tx, o.BranchID, o.ID, actor, "item.ready", map[string]any{"item_id": id}); err != nil {
 				return err
 			}
 		}
-		riders := []int64{}
-		var riderID int64
-		if err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 AND status='assigned'`,
-			o.ID).Scan(&riderID); err == nil {
-			riders = append(riders, riderID)
-			if err := a.pushRider(ctx, tx, riderID, o.ID, "packed"); err != nil {
+		if len(ids) > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE orders SET version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 				return err
 			}
 		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
+		if err := recomputePacking(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		return a.packTx(ctx, tx, o, bags, actor)
 	})
 }
 

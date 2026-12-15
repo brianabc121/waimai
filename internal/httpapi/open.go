@@ -52,6 +52,7 @@ const (
 type openRoute struct {
 	Method, Path, Class, Summary, Tag string
 	Perms                             []string
+	Body                              map[string]any // a write's JSON body, for the description
 }
 
 // openGate is the state of the door: the buckets, the counts of calls at
@@ -146,6 +147,8 @@ type openContext struct {
 	caller    *app.OpenCaller
 	layer     string
 	remaining *int
+	replayed  bool
+	done      func()
 }
 
 func openCtx(c *gin.Context) *openContext {
@@ -164,46 +167,78 @@ func openCaller(c *gin.Context) *app.OpenCaller {
 // openDoor is the middleware of /open/v1: record, sign in, limit.
 func (s *Server) openDoor(c *gin.Context) {
 	start := time.Now()
-	oc := &openContext{}
-	c.Set("open", oc)
 	c.Header("Hippo-Api-Version", "v1")
 	c.Header("Cache-Control", "no-store")
 	route := c.FullPath()
 	r, known := s.open.routes[c.Request.Method+" "+route]
-	defer func() {
+	oc := s.openRecord(c, start, route)
+	defer oc.done()
+	if !known || r.Class == classNone {
+		c.Next()
+		return
+	}
+	release, ok := s.openAdmit(c, oc, bearer(c), r.Class, start)
+	if !ok {
+		return
+	}
+	defer release()
+	// a write of the stable API needs its Idempotency-Key (§6.5)
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		finish, ok := s.openIdem(c, oc)
+		if !ok {
+			return
+		}
+		defer finish()
+	}
+	c.Next()
+}
+
+// openRecord starts the record of a call with a key, the stable API's or
+// the back office's (§9.4); done() writes it when the call is over.
+func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *openContext {
+	oc := &openContext{}
+	c.Set("open", oc)
+	oc.done = func() {
 		d := time.Since(start)
 		s.open.latency.observe(start, d)
 		rec := app.OpenRequest{At: start, RequestID: c.GetString("request_id"), Method: c.Request.Method, Route: route,
 			Status: c.Writer.Status(), Code: c.GetString(errorCodeKey), Field: c.GetString(errorFieldKey),
 			DurationMS: int(d.Milliseconds()), IP: c.ClientIP(), IdemKey: truncateRunes(c.GetHeader("Idempotency-Key"), 100),
-			LimitLayer: oc.layer, Remaining: oc.remaining, Message: c.GetString(errorMessageKey), BranchID: c.GetInt64("open_branch")}
+			LimitLayer: oc.layer, Remaining: oc.remaining, Message: c.GetString(errorMessageKey), BranchID: c.GetInt64("open_branch"),
+			Replayed: oc.replayed}
 		if oc.caller != nil {
 			rec.KeyID, rec.MerchantID = oc.caller.Key.ID, oc.caller.Key.MerchantID
 		}
 		if s.OpenStats != nil {
 			s.OpenStats.Record(rec)
 		}
-	}()
-	if !known || r.Class == classNone {
-		c.Next()
-		return
 	}
+	return oc
+}
 
+// bearer is the request's Authorization: Bearer token.
+func bearer(c *gin.Context) string {
+	if h := c.GetHeader("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		return strings.TrimSpace(h[len("Bearer "):])
+	}
+	return ""
+}
+
+// openAdmit signs the call in with its key and takes it from the limits, in
+// the order of §8.1; it answers and returns false when the call may not go
+// on. release ends the call's place among those at work.
+func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string, start time.Time) (release func(), ok bool) {
 	// 1. who: the key, unless this address guessed too often
 	ip := c.ClientIP()
 	if wait := s.open.fails.locked(ip, start); wait > 0 {
 		oc.layer = "auth"
 		openTooMany(c, "auth", wait, "too many wrong keys from this address; try again later")
-		return
-	}
-	token := ""
-	if h := c.GetHeader("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		token = strings.TrimSpace(h[len("Bearer "):])
+		return nil, false
 	}
 	if token == "" {
 		s.open.fails.add(ip, start)
 		fail(c, app.Err(http.StatusUnauthorized, "UNAUTHENTICATED", "send your key as Authorization: Bearer hm_live_…"))
-		return
+		return nil, false
 	}
 	caller, err := s.openCallerFor(c, token)
 	if err != nil {
@@ -212,12 +247,12 @@ func (s *Server) openDoor(c *gin.Context) {
 			s.open.fails.add(ip, start)
 		}
 		fail(c, err)
-		return
+		return nil, false
 	}
 	// 2. its state and where it is called from
 	if !caller.Key.AllowsIP(ip) {
 		fail(c, app.ErrD(http.StatusForbidden, "IP_NOT_ALLOWED", "the key may not be used from this address", map[string]any{"ip": ip}))
-		return
+		return nil, false
 	}
 	oc.caller = caller
 	c.Set("user", caller.User)
@@ -229,25 +264,23 @@ func (s *Server) openDoor(c *gin.Context) {
 		c.Header("Retry-After", strconv.Itoa(openShedWait))
 		fail(c, app.ErrD(http.StatusServiceUnavailable, "SERVER_BUSY", "the server is busy; try again in a few seconds",
 			map[string]any{"retry_after": openShedWait}))
-		return
+		return nil, false
 	}
 	// 3. the limits: quotas, the key's bucket, the merchant's, at once
 	lim := s.limitTable(c).For(caller.Key.ID, caller.Key.MerchantID)
 	if caller.Key.Mode == "test" {
 		lim = lim.Halved()
 	}
-	if !s.openLimit(c, oc, caller, r.Class, lim, start) {
-		return
+	if !s.openLimit(c, oc, caller, class, lim, start) {
+		return nil, false
 	}
-	release, ok := s.openRun(c, oc, caller.Key.ID, lim)
+	running, ok := s.openRun(c, oc, caller.Key.ID, lim)
 	if !ok {
-		return
+		return nil, false
 	}
-	defer release()
 	ctx, cancel := context.WithTimeout(c.Request.Context(), openTimeout)
-	defer cancel()
 	c.Request = c.Request.WithContext(ctx)
-	c.Next()
+	return func() { cancel(); running() }, true
 }
 
 // openCallerFor looks the key up, or takes what was looked up lately.

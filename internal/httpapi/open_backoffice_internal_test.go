@@ -1,0 +1,150 @@
+package httpapi
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/config"
+)
+
+// The back office with a key (docs/OPEN_API_DESIGN.md §6.1, §6.3, §6.6):
+// every write whose name sounds like money is either refused to keys or
+// named here as looked at, so that a new route that moves money cannot slip
+// through unseen.
+
+// moneyish are words in a route that may mean money moves.
+var moneyish = regexp.MustCompile(`refund|topup|stored|/pay|payment|credit|cash|payroll|money|adjust|void|aftersale|close|settle|commission|tip|deduction|fee|charge|wallet|quote|sell|packs|overpaid|claim|correct|undo|bill|checkout|discount|price|cancel|reject|no-show`)
+
+// keyLookedAt are the writes a key may call although their names sound like
+// money, each with what it does.
+var keyLookedAt = map[string]string{
+	"POST /api/v1/merchant/branches/:bid/stock/counts/:id/claim":           "a count sheet taken by someone",
+	"POST /api/v1/merchant/branches/:bid/stock/counts/:id/void":            "a count thrown away, stock only",
+	"POST /api/v1/merchant/branches/:bid/stock/wastes/:id/reject":          "stock only",
+	"POST /api/v1/merchant/branches/:bid/stock/wastes/:id/undo":            "stock only",
+	"POST /api/v1/merchant/branches/:bid/stock/return-requests/:id/reject": "a staff member's return request refused",
+	"POST /api/v1/merchant/branches/:bid/stock/orders/:id/close":           "a purchase order closed, nothing paid",
+	"POST /api/v1/merchant/branches/:bid/stock/openings/:id/undo":          "stock only",
+	"POST /api/v1/merchant/branches/:bid/stock/items/:id/sell":             "a stock item sold as goods on the menu",
+	"POST /api/v1/merchant/branches/:bid/stock/makes/:id/undo":             "stock only",
+	"POST /api/v1/merchant/branches/:bid/stored-campaigns":                 "a top-up plan set up, no money taken",
+	"POST /api/v1/merchant/branches/:bid/stored-campaigns/:id/status":      "a top-up plan on or off",
+	"PUT /api/v1/merchant/branches/:bid/stored-campaigns/:id":              "a top-up plan changed",
+	"POST /api/v1/merchant/branches/:bid/staff-quotes":                     "a price shown, nothing written",
+	"POST /api/v1/merchant/branches/:bid/platform-orders/quote":            "a price shown, nothing written",
+	"POST /api/v1/merchant/orders/:id/append/quote":                        "a price shown, nothing written",
+	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/cancel":      "only a shipment not yet paid",
+	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/claims":      "a claim opened; paying it is decide",
+	"POST /api/v1/merchant/branches/:bid/parcel/claims/:id/revoke":         "a claim withdrawn",
+	"POST /api/v1/merchant/branches/:bid/parcel/claims/:id/photos":         "photos",
+	"POST /api/v1/merchant/branches/:bid/classes/:cid/seats/:sid/cancel":   "a seat cancelled: what the balance paid goes back, as on the desk",
+	"POST /api/v1/merchant/branches/:bid/classes/:cid/cancel":              "a class cancelled: what the balance paid goes back, as on the desk",
+	"POST /api/v1/merchant/branches/:bid/classes/:cid/no-shows":            "missed seats marked",
+	"POST /api/v1/merchant/branches/:bid/group-schedules/:id/cancel":       "a group post not sent",
+	"POST /api/v1/merchant/branches/:bid/hire/applications/:id/reject":     "a job application",
+	"POST /api/v1/merchant/branches/:bid/assistant/kb-runs/:id/undo":       "the assistant's notes",
+	"POST /api/v1/merchant/branches/:bid/leave-adjust":                     "days of leave",
+	"POST /api/v1/merchant/orders/:id/cancel":                              "a stable write too (§6.2): what the balance paid goes back",
+	"POST /api/v1/merchant/orders/:id/reject":                              "a stable write too (§6.2): what the balance paid goes back",
+	"POST /api/v1/merchant/orders/:id/batches/:seq/reject":                 "a customer's add-on refused before it was taken",
+	"POST /api/v1/merchant/service-orders/:id/cancel":                      "a booking cancelled: what the balance paid goes back",
+	"POST /api/v1/merchant/service-orders/:id/no-show":                     "a booking missed: what the balance paid goes back",
+	"POST /api/v1/merchant/service-orders/:id/undo-no-show":                "the booking back, nothing charged",
+	"POST /api/v1/kitchen/voids/:id/ack":                                   "the kitchen saw a dish taken off",
+	"PUT /api/v1/merchant/branches/:bid/pay-settings":                      "which ways of paying the store takes",
+	"PUT /api/v1/merchant/branches/:bid/commission/settings":               "the owner's only: a key never is",
+	"PUT /api/v1/merchant/branches/:bid/credit-limits":                     "the owner's only: a key never is",
+	"PUT /api/v1/merchant/branches/:bid/items/:id/local-price":             "a price changed, like the menu page (§6.2 改价)",
+}
+
+func TestKeyRouteRules(t *testing.T) {
+	s := NewServer(&app.App{}, config.Config{}, NewHub())
+	routes := map[string]bool{}
+	segs := map[string]bool{}
+	var unseen []string
+	for _, r := range s.Router().Routes() {
+		mr := r.Method + " " + r.Path
+		routes[mr] = true
+		if rest, ok := strings.CutPrefix(r.Path, "/api/v1/merchant/branches/:bid/"); ok {
+			seg, _, _ := strings.Cut(rest, "/")
+			segs[seg] = true
+		}
+		rule := keyRouteRule(r.Method, r.Path)
+		if rule != "" || r.Method == "GET" || !moneyish.MatchString(r.Path) {
+			continue
+		}
+		if keyLookedAt[mr] == "" && keyMoneyFields[mr] == nil {
+			unseen = append(unseen, mr)
+		}
+	}
+	if len(unseen) > 0 {
+		t.Fatalf("writes a key may call whose names sound like money: add them to keyMoneyRoutes, or to keyLookedAt with what they do\n  %s",
+			strings.Join(unseen, "\n  "))
+	}
+	// every route named is one there is
+	named := []string{}
+	for _, m := range []map[string]bool{keyMoneyRoutes, keyNeverRoutes, keyNeverAI} {
+		for mr := range m {
+			named = append(named, mr)
+		}
+	}
+	for mr := range keyMoneyFields {
+		named = append(named, mr)
+	}
+	for mr := range keyLookedAt {
+		named = append(named, mr)
+	}
+	for _, mr := range named {
+		if !routes[mr] {
+			t.Errorf("no such route: %s", mr)
+		}
+	}
+	for _, seg := range keyNoContacts {
+		if !segs[seg] {
+			t.Errorf("keyNoContacts names %q, which no store route has", seg)
+		}
+	}
+
+	for _, c := range []struct{ method, route, want string }{
+		{"GET", "/api/v1/merchant/branches/:bid/orders", ""},
+		{"POST", "/api/v1/merchant/orders/:id/accept", ""},
+		{"POST", "/api/v1/kitchen/items/:id/:action", ""},
+		{"POST", "/api/v1/merchant/orders/:id/refunds", keyMoney},
+		{"POST", "/api/v1/merchant/branches/:bid/topups", keyMoney},
+		{"PUT", "/api/v1/merchant/orders/:id/adjust", keyMoney},
+		{"POST", "/api/v1/merchant/table-sessions/:id/close", keyMoney},
+		{"POST", "/api/v1/merchant/orders/:id/overpaid-refunds", keyMoney},
+		{"POST", "/api/v1/merchant/branches/:bid/open-keys", keyNever},
+		{"GET", "/api/v1/merchant/branches/:bid/open-keys", keyNever},
+		{"GET", "/api/v1/merchant/branches/:bid/events", keyNever},
+		{"GET", "/api/v1/merchant/branches/:bid/chats", keyNever},
+		{"POST", "/api/v1/merchant/branches/:bid/staff", keyNever},
+		{"POST", "/api/v1/merchant/branches/:bid/image-imports", keyNever},
+		{"POST", "/api/v1/merchant/branches/:bid/hire/write", keyNever},
+		{"GET", "/api/v1/merchant/branches/:bid/role-perms", keyNever},
+		{"GET", "/api/v1/me", keyNotBackOffice},
+		{"POST", "/api/v1/auth/logout", keyNotBackOffice},
+		{"GET", "/api/v1/hq/merchants/:mid/stores", keyNotBackOffice},
+		{"GET", "/api/v1/admin/merchants", keyNotBackOffice},
+	} {
+		if got := keyRouteRule(c.method, c.route); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.method, c.route, got, c.want)
+		}
+	}
+	for route, want := range map[string]bool{
+		"/api/v1/merchant/branches/:bid":                      false,
+		"/api/v1/merchant/branches/:bid/items/:id":            false,
+		"/api/v1/merchant/branches/:bid/stock/receipts":       false,
+		"/api/v1/merchant/branches/:bid/members":              true,
+		"/api/v1/merchant/branches/:bid/orders":               true,
+		"/api/v1/merchant/orders/:id":                         true,
+		"/api/v1/kitchen/branches/:bid/board":                 true,
+		"/api/v1/merchant/branches/:bid/open-keys-and-others": true,
+	} {
+		if got := keyNeedsContacts(route); got != want {
+			t.Errorf("contacts %s: %v", route, got)
+		}
+	}
+}

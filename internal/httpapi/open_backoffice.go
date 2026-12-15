@@ -1,0 +1,275 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// The back office's own API with a key (docs/OPEN_API_DESIGN.md §6.1, §6.3):
+// a merchant's key may call what the store's back office calls, under
+// /api/v1/merchant/… and /api/v1/kitchen/…, as the key's hidden account
+// with the permissions ticked on it. It goes through the same door as the
+// stable API (sign-in, limits, records) and is refused what a key never
+// does (KEY_NOT_ALLOWED). Writes that move money wait for the key's 动钱
+// switch and daily cap (batch 4) and are refused until then.
+
+// keyBackOffice are the parts of the API a key may call.
+var keyBackOffice = []string{"/api/v1/merchant/", "/api/v1/kitchen/"}
+
+// keyNeverParts: routes with these in them are never a key's (§6.3).
+var keyNeverParts = []string{
+	// the keys themselves and the owner's own
+	"/open-keys", "/open-usage", "/open-requests", "/role-perms",
+	// live updates: a key gets webhooks (batch 3)
+	"/events",
+	// customers' and staff's chats: their words stay out of the API
+	"/chats", "/im/", "/support", "/rider-chats", "/messages", "/typing", "/chat-location", "/chat-order",
+	"/chat-unfurl", "/chat-cards", "/memories", "/assist-cases",
+	// what spends the platform's AI tokens
+	"/assistant/try", "/image-imports", "/translations/retranslate", "/translate",
+	// a person at work: counting the drawer, their own requests
+	"/shift-count", "/requests",
+	// managers' codes
+	"/approvals",
+}
+
+// keyNeverAI are the routes that ask a model on the platform's account:
+// one loop would spend many tokens (§6.3).
+var keyNeverAI = map[string]bool{
+	"POST /api/v1/merchant/branches/:bid/hire/write":                    true,
+	"POST /api/v1/merchant/branches/:bid/post-write":                    true,
+	"POST /api/v1/merchant/branches/:bid/training/bank/ai":              true,
+	"POST /api/v1/merchant/branches/:bid/training/manuals/:id/ai/quiz":  true,
+	"POST /api/v1/merchant/branches/:bid/training/manuals/:id/ai/steps": true,
+	"POST /api/v1/merchant/branches/:bid/parcel/parcels/:pid/label":     true,
+}
+
+// keyNoContacts are the parts of a store's back office that show no
+// customer's phone, address or name: a key without 顾客联系方式 calls these
+// and no others (§6.7), since the back office's answers are what its pages
+// show. The stable API masks contacts instead.
+var keyNoContacts = []string{
+	"attendance", "booking-setup", "brand-code", "brands", "categories", "checklist-manuals", "checklist-marks",
+	"checklist-photos", "checklist-refs", "checklist-runs", "checklist-settings", "checklist-templates", "checklists",
+	"dine-desk", "discipline-settings", "domains", "facts", "images", "items", "leave-adjust", "leave-types",
+	"licences", "location", "mall", "media", "media-order", "meet-spot", "menu", "menu-imports", "menu-langs",
+	"menu-order", "modes", "onboarding", "open", "open-ordering", "option-template-order", "option-templates",
+	"order-numbering", "pack-plans", "pay-options", "pay-settings", "platforms", "promotion-trial", "promotions",
+	"rota", "seo", "service-slots", "service-staff", "service-staff-order", "settings", "site", "staff",
+	"staff-levels", "station-assignments", "stations", "stock", "store-rules", "stored-campaigns", "templates",
+	"training", "uploads", "work-shifts", "zone-batch", "zone-mode", "zone-order", "zones",
+}
+
+// keyNeedsContacts says whether a back-office route can show customers'
+// contacts: everything outside keyNoContacts. Only GET … /branches/:bid
+// itself (the store) is also free.
+func keyNeedsContacts(route string) bool {
+	const base = "/api/v1/merchant/branches/:bid"
+	if route == base {
+		return false
+	}
+	rest, ok := strings.CutPrefix(route, base+"/")
+	if !ok {
+		return true
+	}
+	seg, _, _ := strings.Cut(rest, "/")
+	return !slices.Contains(keyNoContacts, seg)
+}
+
+// keyNeverRoutes: staff accounts are made, removed and given passwords by
+// people (§6.3).
+var keyNeverRoutes = map[string]bool{
+	"POST /api/v1/merchant/branches/:bid/staff":              true,
+	"PATCH /api/v1/merchant/branches/:bid/staff/:id":         true,
+	"DELETE /api/v1/merchant/branches/:bid/staff/:id":        true,
+	"POST /api/v1/merchant/branches/:bid/staff/:id/password": true,
+	"PUT /api/v1/merchant/branches/:bid/staff/:id/brands":    true,
+}
+
+// keyMoneyParts and keyMoneyRoutes are the back office's writes that move
+// money (§6.6): refunds, checkout discounts, payments taken or given back,
+// stored value, cash, the staff's money, suppliers paid, platform charges.
+// A key calls them from batch 4 on, with 动钱 on and within its daily cap.
+var keyMoneyParts = []string{
+	"/topups", "/stored/", "/cash-collections", "/staff-money", "/payroll", "/staff-actions", "/tips/",
+	"/refunds", "/platform-fees", "/platform-deductions", "/platform-commission", "/platform-payouts",
+}
+
+var keyMoneyRoutes = map[string]bool{
+	"POST /api/v1/merchant/orders/:id/overpaid-refunds":                    true,
+	"POST /api/v1/merchant/branches/:bid/parcel/claims/:id/decide":         true,
+	"POST /api/v1/merchant/orders/:id/adjust-preview":                      true,
+	"PUT /api/v1/merchant/orders/:id/adjust":                               true,
+	"PUT /api/v1/merchant/orders/:id/payment":                              true,
+	"POST /api/v1/merchant/orders/:id/aftersale":                           true,
+	"POST /api/v1/merchant/orders/:id/close-failed":                        true,
+	"POST /api/v1/merchant/orders/:id/credit":                              true,
+	"POST /api/v1/merchant/orders/:id/credit-code":                         true,
+	"POST /api/v1/merchant/order-items/:id/void":                           true,
+	"POST /api/v1/merchant/order-items/:id/void-quote":                     true,
+	"POST /api/v1/merchant/table-sessions/:id/close":                       true,
+	"POST /api/v1/merchant/bill-items/:id/:action":                         true,
+	"PUT /api/v1/merchant/branches/:bid/reconcile/cash-count":              true,
+	"POST /api/v1/merchant/branches/:bid/classes/:cid/card-pay":            true,
+	"POST /api/v1/merchant/branches/:bid/packs":                            true,
+	"POST /api/v1/merchant/branches/:bid/packs/:id/confirm":                true,
+	"POST /api/v1/merchant/branches/:bid/packs/:id/refund":                 true,
+	"POST /api/v1/merchant/branches/:bid/packs/:id/cancel":                 true,
+	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/pay":         true,
+	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/confirm-pay": true,
+	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/requote":     true,
+	"POST /api/v1/merchant/service-orders/:id/pay":                         true,
+	"POST /api/v1/merchant/service-orders/:id/to-pay":                      true,
+	"POST /api/v1/merchant/service-orders/:id/checkout-preview":            true,
+	"POST /api/v1/merchant/branches/:bid/stock/suppliers/:id/money":        true,
+	"POST /api/v1/merchant/branches/:bid/stock/supplier-moves/:id/undo":    true,
+	"POST /api/v1/merchant/branches/:bid/stock/receipts/:id/correct":       true,
+}
+
+// keyMoneyFields are writes that move money only with some fields: a
+// manual order or a parcel handed over with a discount at checkout, a stock
+// receipt paid there and then or paying a staff member's purchase, a return
+// the supplier refunded on the spot. Any of these present and not null is
+// money (§6.6).
+var keyMoneyFields = map[string][]string{
+	"POST /api/v1/merchant/branches/:bid/staff-orders":                   {"adjust"},
+	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/hand-over": {"adjust"},
+	"POST /api/v1/merchant/branches/:bid/stock/receipts":                 {"pay", "staff_request_id"},
+	"POST /api/v1/merchant/branches/:bid/stock/returns":                  {"refund"},
+}
+
+// keyBodyMoves reads the body of a route in keyMoneyFields and puts it back.
+func keyBodyMoves(c *gin.Context, fields []string) bool {
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	c.Request.Body = io.NopCloser(bytes.NewReader(body))
+	if err != nil {
+		return false // the handler answers what it cannot read
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(body, &m) != nil {
+		return false
+	}
+	for _, f := range fields {
+		if v, ok := m[f]; ok && strings.TrimSpace(string(v)) != "null" {
+			return true
+		}
+	}
+	return false
+}
+
+// Why a key may not call a route.
+const (
+	keyNotBackOffice = "not_back_office"
+	keyNever         = "never"
+	keyMoney         = "money"
+)
+
+// keyRouteRule says whether a key may call the route, and if not why.
+func keyRouteRule(method, route string) string {
+	in := false
+	for _, p := range keyBackOffice {
+		if strings.HasPrefix(route, p) {
+			in = true
+		}
+	}
+	if !in {
+		return keyNotBackOffice
+	}
+	mr := method + " " + route
+	if keyNeverRoutes[mr] || keyNeverAI[mr] {
+		return keyNever
+	}
+	for _, p := range keyNeverParts {
+		if strings.Contains(route, p) {
+			return keyNever
+		}
+	}
+	if method == http.MethodGet || method == http.MethodHead {
+		return ""
+	}
+	if keyMoneyRoutes[mr] {
+		return keyMoney
+	}
+	for _, p := range keyMoneyParts {
+		if strings.Contains(route, p) {
+			return keyMoney
+		}
+	}
+	return ""
+}
+
+// keyToken is the request's key, when what it signs in with is one.
+func keyToken(c *gin.Context) string {
+	t := bearer(c)
+	if _, ok := app.OpenKeyShape(t); ok {
+		return t
+	}
+	return ""
+}
+
+// keyAtBackOffice is requireUser for a key: the open API's door, then the
+// back office's routes as the key's account.
+func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
+	start := time.Now()
+	route := c.FullPath()
+	oc := s.openRecord(c, start, route)
+	defer oc.done()
+	class := classRead
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		class = classWrite
+	}
+	if strings.Contains(route, "/export") {
+		class = classHeavy
+	}
+	release, ok := s.openAdmit(c, oc, token, class, start)
+	if !ok {
+		return
+	}
+	defer release()
+	if bid, err := strconv.ParseInt(c.Param("bid"), 10, 64); err == nil {
+		c.Set("open_branch", bid)
+	}
+	switch keyRouteRule(c.Request.Method, route) {
+	case keyNotBackOffice:
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key calls the stable API (/open/v1) and the store's back office (/api/v1/merchant, /api/v1/kitchen) only",
+			map[string]any{"route": c.Request.Method + " " + route, "why": keyNotBackOffice}))
+		return
+	case keyNever:
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key may not do this: it is a person's, the owner's, or customers' words",
+			map[string]any{"route": c.Request.Method + " " + route, "why": keyNever}))
+		return
+	case keyMoney:
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this moves money; keys cannot do it yet",
+			map[string]any{"route": c.Request.Method + " " + route, "why": keyMoney}))
+		return
+	}
+	if f := keyMoneyFields[c.Request.Method+" "+route]; f != nil && keyBodyMoves(c, f) {
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this moves money; keys cannot do it yet",
+			map[string]any{"route": c.Request.Method + " " + route, "why": keyMoney, "fields": f}))
+		return
+	}
+	// the back office shows customers' contacts as they are: a key that may
+	// not see them stays where none are (§6.7)
+	if !oc.caller.Key.PII && keyNeedsContacts(route) {
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this part of the back office shows customers' contacts; turn on 顾客联系方式 on the key, or use /open/v1",
+			map[string]any{"route": c.Request.Method + " " + route, "why": "customer_contacts"}))
+		return
+	}
+	// a key has its permissions and nothing more: no manager's code (§6.6)
+	if c.GetHeader("X-Approval") != "" {
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key cannot use a manager's code; the owner ticks the permission on the key instead",
+			map[string]any{"why": "approval"}))
+		return
+	}
+	c.Next()
+}

@@ -195,18 +195,21 @@ func (a *App) KitchenReport(ctx context.Context, branchID int64, from, to, shift
 		}
 	}
 	if len(gone) > 0 {
-		rows, err := a.DB.Query(ctx, `SELECT id, display_name, username FROM users WHERE id = ANY($1)`, gone)
+		rows, err := a.DB.Query(ctx, `SELECT id, display_name, username, kind = 'api' FROM users WHERE id = ANY($1)`, gone)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			var id int64
 			var name, username string
-			if err := rows.Scan(&id, &name, &username); err != nil {
+			var key bool
+			if err := rows.Scan(&id, &name, &username, &key); err != nil {
 				rows.Close()
 				return nil, err
 			}
 			by[id].DisplayName, by[id].Username, by[id].Role = name, username, "staff"
+			// an open API key (接口：…) has not left; it never worked here as a person
+			by[id].Gone = !key
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
