@@ -12,11 +12,7 @@ export function daysText(b: Pick<StockBatch, 'days'>): string {
   return t('kc.ex.left', { n: b.days })
 }
 
-// a write-off of batches as they are (one tap from 临期和过期), with the
-// reason chosen by its code
-export interface WastePrefill { lines: { stock_item_id: number; qty: number; batch_id?: number; expires_on?: string }[]; reason?: string }
-export const writeOff = (bs: StockBatch[]): WastePrefill => ({ reason: bs.some(b => b.days < 0) ? 'expired' : undefined,
-  lines: bs.slice(0, 20).map(b => ({ stock_item_id: b.stock_item_id, qty: b.left, batch_id: b.id, expires_on: b.expires_on })) })
+export * from './writeOff'
 
 extend({
   'kc.ex.on': ['管保质期', 'Track expiry'],
@@ -35,6 +31,7 @@ extend({
   'kc.ex.past': ['过期 {n} 天', 'Expired {n} days ago'],
   'kc.ex.write_off': ['报损', 'Write off'],
   'kc.ex.write_off_all': ['全部过期的一起报损', 'Write off everything expired'],
+  'kc.ex.more': ['一张报损单最多 {max} 行，还有 {n} 批没带进来：这张交了以后再点一次', 'A write-off holds {max} lines: {n} more batches are not on this one. Send it, then tap again for the rest'],
   'kc.ex.batches': ['批次', 'Batches'],
   'kc.ex.no_date': ['没有日期', 'No date'],
   'kc.ex.from': ['来自 {no}', 'From {no}'],

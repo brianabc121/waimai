@@ -20,6 +20,7 @@ import '../notes'
 import OptionTemplates from './OptionTemplates.vue'
 import '../optionTemplates'
 import { BULK_MAX, bulkResultText, bulkWhyText, type BulkAction, type BulkResult } from '../menuPage'
+import { limitInput } from '../limitInput'
 import MenuSaleLog from './MenuSaleLog.vue'
 import MenuStationSale from './MenuStationSale.vue'
 import '../stationSale'
@@ -110,7 +111,9 @@ function setStock(it: Item) {
   if (it.stock_mode === 'recipe' && !it.hq) { alert(t('kc.mx.recipe_edit')); return }
   const v = prompt(`${t('stock')} (${t('unlimited')}: ${t('clear')})`, it.stock_mode === 'count' && it.left != null ? String(it.left) : '')
   if (v === null) return
-  void quick(it, { limit_set: true, limit: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
+  const n = limitInput(v)
+  if (!n.ok) { error.value = t('mx.limit_bad', { typed: v.trim() }); return }
+  void quick(it, { limit_set: true, limit: n.limit })
 }
 
 function archive(it: Item) { if (confirm(t('mx.del_confirm', { name: it.name }))) void bulk('archive', [it.id]) }

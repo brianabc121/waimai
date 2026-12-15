@@ -8,7 +8,11 @@ import type { InvoiceLine } from './stockTools'
 
 // ---- a document not sent, kept on this computer (Q30) ----
 // key: the kind of document, the store and which one (an order's id, 0 none)
-export interface Draft<T> { at: number; data: T }
+// idem: the Idempotency-Key it was (or would have been) sent with. A
+// document sent whose answer was lost is still kept here: taken up again it
+// goes with the same key, so the server gives back the one it has and does
+// not take the goods in (or pay) a second time (review 5b80f72 F05a-5).
+export interface Draft<T> { at: number; data: T; idem?: string }
 const draftKey = (kind: string, branch: number | string, ref: number | string) => `kc.draft.${kind}.${branch}.${ref}`
 export function loadDraft<T>(kind: string, branch: number | string, ref: number | string): Draft<T> | null {
   try {
@@ -20,8 +24,8 @@ export function loadDraft<T>(kind: string, branch: number | string, ref: number 
     return d
   } catch { return null }
 }
-export function saveDraft<T>(kind: string, branch: number | string, ref: number | string, data: T) {
-  try { localStorage.setItem(draftKey(kind, branch, ref), JSON.stringify({ at: Date.now(), data })) } catch { /* full or off */ }
+export function saveDraft<T>(kind: string, branch: number | string, ref: number | string, data: T, idem?: string) {
+  try { localStorage.setItem(draftKey(kind, branch, ref), JSON.stringify({ at: Date.now(), data, idem })) } catch { /* full or off */ }
 }
 export function clearDraft(kind: string, branch: number | string, ref: number | string) {
   try { localStorage.removeItem(draftKey(kind, branch, ref)) } catch { /* off */ }
@@ -71,6 +75,8 @@ extend({
   'kc.gm.paste_in': ['带入表格', 'Put in the grid'],
   'kc.gm.paste_drop': ['去掉', 'Drop'],
   'kc.gm.paste_none': ['没认出能用的行：每行要有名称、编号或条码', 'No row to use: each row needs a name, code or barcode'],
+  'kc.gm.over': ['这张单最多 {max} 行，有 {n} 行放不下、没有带进来：先交这一张，剩下的另开一张', 'One document holds {max} rows: {n} did not fit and were left out. Send this one, then put the rest on another'],
+  'kc.gm.paste_cut': ['一次最多粘贴 {max} 行，后面 {n} 行没有读进来：分几次粘贴', 'A paste takes {max} rows at a time: the last {n} were not read. Paste them in several goes'],
   'kc.gm.m.remembered': ['上次这样对的', 'As last time'],
   'kc.gm.m.name': ['名称一样', 'Same name'],
   'kc.gm.m.code': ['编号', 'Code'],

@@ -15,6 +15,7 @@ import { money, t } from '../../i18n'
 import { haveOf, MILLI, qtyNum, type StockItem, unitLabel } from '../../stock'
 import type { ItemBuying } from '../../stockGridMore'
 import '../../stockGridMore'
+import { parOf } from '../../stockTemplates'
 import '../../stockReceipts'
 
 export interface Watch { i: number; col: string; text: string; kind: string }
@@ -50,6 +51,14 @@ function onKey(e: KeyboardEvent) {
   if (!props.send || props.done || props.busy) return
   if (document.querySelector('.rpage .sheet-mask')) return
   e.preventDefault()
+  trySend()
+}
+// a sum that makes no number is still in a cell of the grid (it is marked
+// there): it is put right first, the document is not sent with the number
+// the cell had before it (review 5b80f72 F05b-20)
+function trySend() {
+  const x = document.querySelector<HTMLElement>('.rpage .sgrid td.bad input')
+  if (x) { x.focus(); return }
   emit('send')
 }
 onMounted(() => { window.addEventListener('keydown', onKey); window.addEventListener('beforeprint', stamp) })
@@ -69,7 +78,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.rem
           @click="emit('cards')">{{ t('kc.gd.cards') }}</button></span>
         <slot name="acts" />
         <button v-if="!done" type="button" class="btn" :data-testid="prefix + '-print'" @click="print">{{ t('kc.gd.print') }}</button>
-        <button v-if="send && !done" type="button" class="btn primary" :disabled="busy" :data-testid="prefix + '-post'" @click="emit('send')">
+        <button v-if="send && !done" type="button" class="btn primary" :disabled="busy" :data-testid="prefix + '-post'" @click="trySend">
           {{ send }} <kbd>Ctrl+Enter</kbd></button>
       </div>
     </header>
@@ -91,7 +100,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.rem
           <slot name="side" />
           <section v-if="item" class="card" data-testid="grid-row-info"><b>{{ t('kc.gd.row', { n: (row ?? 0) + 1 }) }} · {{ item.name }}</b>
             <div class="kv small"><span class="muted">{{ t('kc.gd.r.have') }}</span><span>{{ item.level ? base(haveOf(item.level)) : '—' }}</span></div>
-            <div v-if="item.level?.par_qty" class="kv small"><span class="muted">{{ t('kc.gd.r.par') }}</span><span>{{ base(item.level.par_qty) }}</span></div>
+            <div v-if="parOf(item)" class="kv small" data-testid="grid-row-par"><span class="muted">{{ t('kc.gd.r.par') }}</span><span>{{ base(parOf(item)) }}</span></div>
             <slot name="row" />
             <div v-if="buying?.on_way" class="kv small" data-testid="grid-row-way"><span class="muted">{{ t('kc.gm.r.way') }}</span>
               <span>{{ inUnit(buying.on_way) }}</span></div>

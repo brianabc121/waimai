@@ -13,7 +13,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { get, newKey, post, put } from '../../api'
 import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
-import { writeOff, type WastePrefill } from '../../stockExpiry'
+import { WASTE_LINES, writeOff, type WastePrefill } from '../../stockExpiry'
 import { sendFile } from '../../directUpload'
 import { haveOf, MILLI, qtyNum, qtyText, reasonName, stockError, toMilli, wasteWhat, type StockBatch, type StockItem, type StockOverview, type Waste, type WastePreview, type WasteProduct, type WasteReason, unitLabel } from '../../stock'
 import { CELLS, leftText, type QuickAmount, type QuickCell, type WasteQuick } from '../../stockWaste'
@@ -200,7 +200,9 @@ async function togglePin(x: { stock_item_id?: number; item_id?: number }, name: 
 // ---- from a template or the person's last (docs/INVENTORY_FORM_DESIGN.md §13.5) ----
 const used = ref<TplUsed | null>(null)
 const bar = ref(!props.prefill)
-const notice = ref('')
+// batches that did not fit on this write-off are said (F05a-16)
+const moreText = (p?: WastePrefill | null) => p?.more ? t('kc.ex.more', { max: WASTE_LINES, n: p.more }) : ''
+const notice = ref(moreText(props.prefill))
 const tplKeeper = computed(() => !props.work && can('inventory.manage'))
 function useFill(x: TemplateFill, tpl: StockTemplate | null) {
   if (f.lines.some(l => l.stock_item_id) && !confirm(t('kc.tp.replace'))) return
@@ -289,7 +291,7 @@ async function act(w: Waste, what: 'undo' | 'drop') {
 }
 // a new write-off, blank or of a batch
 function again(p: WastePrefill | null = null) {
-  pre.value = p; doneW.value = null; error.value = ''; notice.value = ''; preview.value = null
+  pre.value = p; doneW.value = null; error.value = ''; notice.value = moreText(p); preview.value = null
   mode.value = 'stock'; active.value = -1; used.value = null; bar.value = !p; keepTpl.value = false
   f.lines = p?.lines.length ? p.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: 0, qty: qtyNum(l.qty), batch_id: l.batch_id, expires_on: l.expires_on })) : [blank()]
   f.item_id = 0; f.choices = []; f.portions = '1'; f.note = ''; photos.value = []
@@ -377,7 +379,7 @@ const tools = useGridTools<Line, Kept>({
   // the row's buying is not shown here
   page: () => false, reload: () => emit('reload'), error,
   draft: {
-    kind: 'waste', ref: () => 0, on: () => page.value && mode.value === 'stock' && !props.prefill,
+    kind: 'waste', ref: () => 0, on: () => page.value && mode.value === 'stock' && !props.prefill, idem: () => key, reidem: k => { key = k },
     snap: () => ({ reason_id: f.reason_id, note: f.note, lines: f.lines }),
     restore: d => { f.reason_id = d.reason_id; f.note = d.note; f.lines = d.lines.slice(0, MAX).map(l => ({ ...blank(), ...l })) },
     fits: d => !!d.lines?.some(l => l.stock_item_id),

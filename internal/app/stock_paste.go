@@ -24,7 +24,7 @@ const pasteRowsMax = receiptLinesMax
 // written). supplierID is the document's supplier, nil for none.
 func (a *App) PasteRows(ctx context.Context, branchID int64, supplierID *int64, rows []InvoiceReadLine) ([]InvoiceLine, error) {
 	if len(rows) == 0 || len(rows) > pasteRowsMax {
-		return nil, ErrValidation("paste 1 to 200 rows")
+		return nil, ErrValidation("paste 1 to 100 rows")
 	}
 	mid, err := merchantOfBranch(ctx, a.DB, branchID)
 	if err != nil {

@@ -14,6 +14,7 @@ extend({
   'kc.cr.calc': ['刚才按的：{expr} {unit} = {sum} {unit}', 'Just typed: {expr} {unit} = {sum} {unit}'],
   'kc.cr.calc_none': ['刚才按的：没有了，记 0', 'Just typed: none left, 0'],
   'kc.cr.calc_bad': ['{expr} 算不出来，重新按', '{expr} does not work out; type it again'],
+  'kc.cr.close_unsaved': ['手上这一格没有存上（原因见上面的提示）。不存了，直接关掉？', 'The box in hand was not saved (see the message above). Close without it?'],
   'kc.cr.total': ['合计 {q}', 'In all {q}'],
   'kc.cr.split_hint': ['店主把这张盘点表按位置分了人，几个人可以同时盘，各盘各的。全部盘完再一起交。', 'The owner gave the places of this count sheet to people: several count at once, each a place. Hand it in when all are counted.'],
   'kc.cr.done': ['盘完', 'Counted'],

@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { del, get, patch, post, put } from '../../api'
 import { money, t } from '../../i18n'
 import { stockError } from '../../stock'
+import { limitInput } from '../../limitInput'
 import type { Category, Item, Station } from '../../types'
 import type { BranchPlatform } from '../../platforms'
 import ItemForm from '../ItemForm.vue'
@@ -81,7 +82,9 @@ function remove(it: AdminItemRow) { if (confirm(t('ad.delete_item_confirm', { na
 function setStock(it: AdminItemRow) {
   const v = prompt(`${t('stock')} (${t('unlimited')}: ${t('clear')})`, it.left == null ? '' : String(it.left))
   if (v === null) return
-  void quick(it, { limit_set: true, limit: v.trim() === '' ? null : Math.max(0, Math.floor(Number(v))) })
+  const n = limitInput(v)
+  if (!n.ok) { error.value = t('mx.limit_bad', { typed: v.trim() }); return }
+  void quick(it, { limit_set: true, limit: n.limit })
 }
 // one request, one transaction, the same rules and reasons as the store's own
 // page; the skipped stay picked (§4.3, §5)

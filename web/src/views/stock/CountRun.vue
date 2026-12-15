@@ -15,7 +15,7 @@
 // a row kept on the phone goes with how long ago it was written, so its book
 // is of then; what wastes waiting and orders being made hold is shown.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { ApiError, get, post, put } from '../../api'
+import { get, post, put } from '../../api'
 import { locale, t } from '../../i18n'
 import { countUnits, joinCount, qtyText, signedQty, splitCount, stockError, type CountPlace, type StockCount, type StockCountLine, unitLabel } from '../../stock'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
@@ -24,7 +24,7 @@ import StockPage, { type Watch } from './StockPage.vue'
 import '../../stockGridMore'
 import { calcQty } from '../../gridCalc'
 import { PAD, hasOp, press, type PadKey } from '../../stockCount'
-import { agoOf, countRows, hintText, otherPlaces, parseKey, scanRow, walkRows, type CountRow } from '../../stockCountLive'
+import { agoOf, countRows, hintText, lostNet, otherPlaces, parseKey, scanRow, walkRows, type CountRow } from '../../stockCountLive'
 
 // a row: a line, or one place of a line kept in several (keyed "item:place")
 type Row = CountRow<StockCountLine>
@@ -214,7 +214,7 @@ async function padNext() {
 }
 const keyText = (k: PadKey) => k === 'none' ? t('kc.cr.none') : k === 'back' ? '⌫' : k
 
-const offline = (e: unknown) => !(e instanceof ApiError)
+const offline = lostNet
 // a row goes with its place (a line kept in several) and how long ago it
 // was written (with no network, its book is of then)
 async function send(key: string, w: Write) {
@@ -241,20 +241,43 @@ function track<T>(p: Promise<T>): Promise<T> {
   p.then(() => sending.delete(p), () => sending.delete(p))
   return p
 }
-async function save(l: Row) {
-  if (!editable(l) || !workOut(l)) return
+// false: the row was not taken (a sum that does not work out, or the server
+// would not have it); kept on the phone with no network counts as taken
+async function save(l: Row): Promise<boolean> {
+  if (!editable(l)) return true
+  if (!workOut(l)) return false
   const w: Write = { ...joinCount(l, boxes[l.key] ?? {}), at: Date.now() }
   const was = queue.value[l.key] ?? { qty: l.qty, typed: l.typed }
-  if (w.qty === was.qty && w.typed === was.typed) return
+  if (w.qty === was.qty && w.typed === was.typed) return true
   try {
     await track(send(l.key, w))
     note.value = ''; error.value = ''
+    return true
   } catch (e) {
-    if (!offline(e)) { error.value = stockError(e); return }
+    if (!offline(e)) { error.value = stockError(e); return false }
     queue.value[l.key] = w
     keepQueue()
     note.value = t('kc.ct.r.offline')
+    return true
   }
+}
+// the box in hand goes first, before handing in, going back to the places
+// or closing: the pad writes the boxes by the program, so no `change` of the
+// input sends it, and only another box, 下一个 or 没有了 did (review 5b80f72
+// F05a-2: a row changed by the pad and handed in went as it was before)
+async function inHand(): Promise<boolean> {
+  if (!act.value) return true
+  while (sending.size) await Promise.allSettled([...sending])
+  const l = act.value ? lineOf(act.value.key) : null
+  return l ? save(l) : true
+}
+async function toPlaces() {
+  if (!(await inHand())) return
+  view.value = null; act.value = null
+}
+async function close() {
+  if (!(await inHand()) && !confirm(t('kc.cr.close_unsaved'))) return
+  emit('close')
 }
 let flushing = false
 async function flush() {
@@ -328,6 +351,7 @@ async function scan() {
 
 async function submit() {
   if (!c.value || busy.value) return
+  if (!(await inHand())) return
   while (sending.size) await Promise.allSettled([...sending])
   await flush()
   if (Object.keys(queue.value).length) { error.value = t('kc.ct.r.offline'); return }
@@ -430,7 +454,7 @@ const alsoText = (l: Row) => t('kc.lv.also', { list: otherPlaces(l).map(p => p.q
   <!-- the back office on a computer: a page with a grid (§14.6) -->
   <StockPage v-if="page" test="count-run" :signs="[t('kc.gd.sign.count'), t('kc.gd.sign.recheck')]" prefix="count" :data-status="c?.status" :title="c?.name ?? ''" :no="c?.no"
     :send="counting ? t('kc.ct.r.submit') : ''" :busy="busy || !done" :error="error" :watch="watchList" cur=""
-    @close="emit('close')" @cards="switchTo(false)" @send="submit" @goto="(i, col) => sheetRef?.focusAt(i, col)">
+    @close="close" @cards="switchTo(false)" @send="submit" @goto="(i, col) => sheetRef?.focusAt(i, col)">
     <template #title><span class="muted small" data-testid="count-progress">{{ done }} / {{ mine.length }}</span></template>
     <template #acts>
       <a v-if="c" class="btn" :href="exportHref" data-testid="count-export">⬇ {{ t('kc.rp.export') }}</a>
@@ -450,11 +474,11 @@ const alsoText = (l: Row) => t('kc.lv.also', { list: otherPlaces(l).map(p => p.q
     </div>
     <StockGrid v-if="c" ref="sheetRef" kind="count" :cols="cols" :rows="rows" :foot="foot" test="count-grid" @submit="submit" />
   </StockPage>
-  <div v-else class="sheet-mask" @click.self="emit('close')">
+  <div v-else class="sheet-mask" @click.self="close">
     <div ref="root" class="sheet countrun" data-testid="count-run" :data-status="c?.status">
       <div class="sheet-head">
         <div class="row between">
-          <button class="btn small link" :aria-label="t('back')" @click="emit('close')">‹</button>
+          <button class="btn small link" :aria-label="t('back')" data-testid="count-back" @click="close">‹</button>
           <b class="grow title">{{ c?.name }} <span v-if="c" class="muted small">{{ c.no }}</span></b>
           <span class="muted small" data-testid="count-progress">{{ done }} / {{ mine.length }}</span>
           <button v-if="counting && !c?.recounting && !(split && view === null)" type="button" class="btn small" :class="{ primary: reordering }"
@@ -491,7 +515,7 @@ const alsoText = (l: Row) => t('kc.lv.also', { list: otherPlaces(l).map(p => p.q
           <small class="muted">{{ t('kc.cr.left_places', { n: placesLeft }) }}</small>
         </template>
         <div v-if="split && view !== null && c" class="ptabs" role="tablist">
-          <button type="button" class="ptab" data-testid="count-places" @click="view = null; act = null">‹ {{ t('kc.cr.places') }}</button>
+          <button type="button" class="ptab" data-testid="count-places" @click="toPlaces">‹ {{ t('kc.cr.places') }}</button>
           <button v-for="p in c.places" :key="p.place_id" type="button" class="ptab" :class="{ on: view === p.place_id, ok: placeDone(p.place_id) >= placeAll(p.place_id) }"
             data-testid="count-place-tab" :data-place="p.name || t('kc.ct.r.no_place')" @click="openPlace(p.place_id)">
             {{ placeDone(p.place_id) >= placeAll(p.place_id) ? '✓ ' : '' }}{{ p.name || t('kc.ct.r.no_place') }} {{ placeDone(p.place_id) }}/{{ placeAll(p.place_id) }}</button>

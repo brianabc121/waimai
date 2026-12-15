@@ -70,3 +70,13 @@ export function otherPlaces(row: { part: number | null; line: LineLike }): { pla
 // how long before now (ms) something written at `at` was, for sending; a
 // write with no time (kept by an older page) is now
 export const agoOf = (at: number | undefined, now: number) => at == null ? undefined : Math.max(0, Math.round(now - at))
+
+// lostNet: the request never got an answer of the server, so the row is kept
+// on the phone and sent later. api() gives a failed fetch as an ApiError of
+// status 0 and code NETWORK (review 5b80f72 F05a-1: only what was no
+// ApiError counted, which a failed fetch never is); anything that is no
+// answer of the server at all counts too.
+export function lostNet(e: unknown): boolean {
+  const x = e as { status?: unknown; code?: unknown } | null
+  return !x || typeof x.status !== 'number' || x.status === 0 || x.code === 'NETWORK'
+}

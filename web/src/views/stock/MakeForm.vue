@@ -41,6 +41,10 @@ const usable = computed(() => props.items.filter(x => x.id !== f.id && !(x.class
 async function save() {
   if (!semi.value) { error.value = t('kc.mk.need_semi'); return }
   if (batches.value <= 0) { error.value = t('kc.mk.need_batches'); return }
+  // 0 written is not "as the recipe says" (blank is): the server takes 0 as
+  // not written and books the whole batch. A batch all spoiled is not made:
+  // what it used is written off (review 5b80f72 F05a-6, brian chose this)
+  if (!blankOut.value && !(out.value > 0)) { error.value = t('kc.mk.out_zero'); return }
   const used = own.value ? lines.value.filter(l => l.stock_item_id && toMilli(l.qty) > 0) : []
   if (own.value && !used.length) { error.value = t('kc.mk.need_used'); return }
   error.value = ''; busy.value = true

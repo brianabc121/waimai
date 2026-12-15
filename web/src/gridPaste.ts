@@ -79,6 +79,8 @@ export function parsePaste(text: string): PastedRow[] {
           const qu = QTY_UNIT.exec(v)
           if (qu) { r.qty = numOf(qu[1]); r.unit = r.unit || qu[2] } else r.qty = numOf(v)
         } else if (k === 'price' || k === 'amount') r[k] = numOf(v)
+        // a blank 单位 cell leaves the unit written with the quantity (3箱)
+        else if (k === 'unit') { if (v) r.unit = v }
         else r[k as keyof PastedRow] = v
       })
       // the code finds it before the name
@@ -86,7 +88,23 @@ export function parsePaste(text: string): PastedRow[] {
     } else r = byLook(cells)
     if (r.name) out.push(r)
   }
-  return out.slice(0, 200)
+  return out
+}
+
+// PASTE_MAX is how many rows the server puts to stock items at a time
+// (pasteRowsMax); cutPaste takes the first so many and says how many were
+// left (review 5b80f72 F05b-6: the rest was cut without a word)
+export const PASTE_MAX = 100
+export function cutPaste(rows: PastedRow[]): { rows: PastedRow[]; cut: number } {
+  return { rows: rows.slice(0, PASTE_MAX), cut: Math.max(0, rows.length - PASTE_MAX) }
+}
+
+// fillRows puts a list into the rows of a document one by one; put says
+// false when no row is free any more (the document is full). It returns how
+// many of the list were left out.
+export function fillRows<T>(list: T[], put: (x: T) => boolean): number {
+  for (let i = 0; i < list.length; i++) if (!put(list[i])) return list.length - i
+  return 0
 }
 
 // several cells (a row of tabs, or lines): a paste for the grid, not for a cell

@@ -30,6 +30,7 @@ extend({
   'kc.mk.batches': ['做了几批', 'Batches'],
   'kc.mk.batch_is': ['1 批出 {qty}', '1 batch makes {qty}'],
   'kc.mk.out': ['实际做出', 'Came out'],
+  'kc.mk.out_zero': ['“实际做出”不能填 0。整批做坏了就不要记这一批，用掉的原料改记报损；按配方做出来的就留空', 'What came out cannot be 0. A batch all spoiled is not recorded as made: write off what it used instead. Leave it blank for what the recipe makes'],
   'kc.mk.out_hint': ['按配方能出 {qty}；少了就写实际的数，出成率跟着算', 'The recipe says {qty}; write what really came out and the yield follows'],
   'kc.mk.used': ['用掉的', 'Used'],
   'kc.mk.edit_used': ['用量和配方不一样', 'Used other amounts'],

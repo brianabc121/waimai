@@ -731,6 +731,7 @@ extend({
   // the workbench
   'kc.wk.count': ['盘点', 'Count'],
   'kc.wk.count_none': ['没有分给你的盘点表', 'No count sheets for you'],
+  'kc.wk.count_handed': ['“{name}”已经交上去了，等核对，现在不能再改', '“{name}” was handed in and waits to be checked; it cannot be changed now'],
   // waste (§11)
   'kc.n.waste': ['损耗', 'Waste'],
   'kc.mv.waste': ['报损', 'Written off'],

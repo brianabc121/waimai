@@ -34,6 +34,7 @@ extend({
   'mx.sold_out': ['售罄', 'Sold out'],
   'mx.more': ['更多', 'More'],
   'mx.stock_set': ['设置限量库存', 'Set limited stock'],
+  'mx.limit_bad': ['“{typed}”不是整数，限量没有改。只填数字（例如 10），留空表示不限量', '“{typed}” is not a whole number: the limit was not changed. Enter digits only (such as 10), or leave it blank for unlimited'],
   'mx.move_up': ['上移', 'Move up'],
   'mx.move_down': ['下移', 'Move down'],
   'mx.rename': ['重命名', 'Rename'],

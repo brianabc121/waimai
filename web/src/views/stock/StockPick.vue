@@ -11,6 +11,7 @@ import { t } from '../../i18n'
 import { calcQty } from '../../gridCalc'
 import { haveOf, MILLI, qtyNum, type StockCategory, type StockItem, unitLabel } from '../../stock'
 import '../../stockGridMore'
+import { fillUp, hasPar, parOf } from '../../stockTemplates'
 
 import type { Picked } from '../../stockGridTools'
 export type { Picked }
@@ -42,7 +43,7 @@ const shown = computed(() => {
       case 'mine': return !!props.first?.has(x.id)
       case 'recent': return !!x.recent
       case 'all': return true
-      case 'par': return x.level?.par_qty != null
+      case 'par': return hasPar(x)
       default: return x.category_id === Number(tab.value.slice(1))
     }
   })
@@ -55,11 +56,11 @@ onMounted(() => {
 })
 function fill() {
   for (const x of shown.value) {
-    const par = x.level?.par_qty
-    if (par == null) continue
-    const need = par - (haveOf(x.level) ?? 0) - (x.level?.on_way ?? 0)
-    const n = need > 0 ? Math.ceil(need / factorOf(x)) : 0
-    qty[x.id] = n > 0 ? String(n) : ''
+    // the usual level in a number or in days of use, as a template fills up
+    // (review 5b80f72 F05b-12: only the number counted here)
+    const n = fillUp(x, factorOf(x))
+    if (n == null) continue
+    qty[x.id] = n > 0 ? String(n / MILLI) : ''
   }
 }
 function put() {
@@ -93,7 +94,7 @@ function key(e: KeyboardEvent) {
                   <option :value="0">{{ unitLabel(x.unit) }}</option>
                   <option v-for="u in x.units" :key="u.id" :value="u.id">{{ unitLabel(u.name) }}</option></select></td>
                 <td class="right small">{{ base(x, haveOf(x.level)) }}</td>
-                <td class="right small">{{ base(x, x.level?.par_qty) }}</td>
+                <td class="right small" data-testid="pick-par">{{ base(x, parOf(x)) }}</td>
                 <td class="right small">{{ x.level?.on_way ? base(x, x.level.on_way) : '' }}</td>
                 <td class="right"><input v-model="qty[x.id]" class="q" inputmode="decimal" autocomplete="off" data-testid="pick-qty" /></td>
               </tr>
