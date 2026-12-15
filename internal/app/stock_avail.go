@@ -307,8 +307,10 @@ func stockOutIDs(ctx context.Context, q Querier, branchID int64, service string)
 
 // countLeftSQL is, for the menu item i, how many are left by the piece when
 // it stops selling at 0 (NULL otherwise): for the lists that ask the
-// database across stores, where a recipe is not worked out.
-const countLeftSQL = `(SELECT CASE WHEN COALESCE(sl.stop, si.stop_default) THEN floor(COALESCE(sl.qty, 0) / 1000.0)::bigint END
+// database across stores, where a recipe is not worked out. What is held
+// for a transfer on its way is not left to sell (levelInfo.Avail).
+const countLeftSQL = `(SELECT CASE WHEN COALESCE(sl.stop, si.stop_default)
+		THEN floor((COALESCE(sl.qty, 0) - COALESCE(sl.held, 0)) / 1000.0)::bigint END
 	FROM menu_item_stock ms JOIN stock_items si ON si.id = ms.stock_item_id
 	LEFT JOIN stock_levels sl ON sl.stock_item_id = ms.stock_item_id AND sl.branch_id = i.branch_id
 	WHERE ms.item_id = i.id AND ms.mode = 'count')`

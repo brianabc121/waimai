@@ -848,7 +848,11 @@ func (a *App) HQStockOut(ctx context.Context, s *HQScope, branchID, toBranch int
 	if err := hqOwnStore(ctx, a.DB, s.MerchantID, toBranch); err != nil {
 		return nil, err
 	}
-	// sent already with this key (a retry): the same transfers
+	// sent already with this key (a retry): those transfers, and what is
+	// still left that can go is sent on after them. The transfers are
+	// written one by one, so a call that failed half way left the first
+	// ones sent: the same key again goes on from there, and says it is done
+	// only when nothing is left (review 5b80f72 B10-6)
 	out := []TransferDoc{}
 	if idemKey != "" {
 		var ids []int64
@@ -869,10 +873,8 @@ func (a *App) HQStockOut(ctx context.Context, s *HQScope, branchID, toBranch int
 			}
 			out = append(out, *d)
 		}
-		if len(out) > 0 {
-			return out, nil
-		}
 	}
+	sent := len(out)
 	var lines []TransferLineInput
 	if err := rowsEach(ctx, a.DB, movableStock+` ORDER BY i.id`, []any{branchID}, func(r pgx.Rows) error {
 		var l TransferLineInput
@@ -883,14 +885,16 @@ func (a *App) HQStockOut(ctx context.Context, s *HQScope, branchID, toBranch int
 		return nil, err
 	}
 	if len(lines) == 0 {
+		if sent > 0 {
+			return out, nil
+		}
 		return nil, ErrValidation("nothing left that can be sent")
 	}
 	actor := Actor{Type: "staff", ID: s.UserID}
-	for i := 0; i < len(lines); i += transferLinesMax {
-		part := lines[i:min(i+transferLinesMax, len(lines))]
+	for n, part := range stockOutParts(lines) {
 		key := ""
 		if idemKey != "" {
-			key = fmt.Sprintf("hq-out:%s:%d", idemKey, i/transferLinesMax)
+			key = fmt.Sprintf("hq-out:%s:%d", idemKey, sent+n)
 		}
 		d, err := a.SendTransfer(ctx, nil, branchID, TransferInput{ToBranch: toBranch, Note: "关店，剩货全部调走", Lines: part}, key, actor)
 		if err != nil {
@@ -899,6 +903,29 @@ func (a *App) HQStockOut(ctx context.Context, s *HQScope, branchID, toBranch int
 		out = append(out, *d)
 	}
 	return out, nil
+}
+
+// stockOutParts cuts all that goes into transfers: up to 100 lines each, a
+// stock item once in each, a line no more than a transfer line holds
+// (stockQtyMax). More of a stock item than one line holds goes on in the
+// next transfers, as many as it takes.
+func stockOutParts(lines []TransferLineInput) [][]TransferLineInput {
+	var parts [][]TransferLineInput
+	for len(lines) > 0 {
+		var now, rest []TransferLineInput
+		for _, l := range lines {
+			if l.UnitQty > stockQtyMax {
+				rest = append(rest, TransferLineInput{StockItemID: l.StockItemID, UnitQty: l.UnitQty - stockQtyMax})
+				l.UnitQty = stockQtyMax
+			}
+			now = append(now, l)
+		}
+		for i := 0; i < len(now); i += transferLinesMax {
+			parts = append(parts, now[i:min(i+transferLinesMax, len(now))])
+		}
+		lines = rest
+	}
+	return parts
 }
 
 // HQCloseCheck tells the head office what still keeps a store from closing.

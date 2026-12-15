@@ -415,6 +415,23 @@ func (a *App) ArchiveSupplier(ctx context.Context, branchID, id int64) error {
 		if owed {
 			return errSupplierOwed
 		}
+		// an order sent and not all in yet can only be taken in from a
+		// supplier in use, and counts as on its way till then: taken in or
+		// closed first (review 5b80f72 B07-7)
+		var nos []string
+		if err := rowsEach(ctx, tx, `SELECT seq FROM stock_docs WHERE supplier_id=$1 AND kind='order' AND status IN ('sent', 'partial')
+			ORDER BY id LIMIT 5`, []any{id}, func(r pgx.Rows) error {
+			var seq int
+			err := r.Scan(&seq)
+			nos = append(nos, docNo("order", seq))
+			return err
+		}); err != nil {
+			return err
+		}
+		if len(nos) > 0 {
+			return ErrD(http.StatusConflict, "SUPPLIER_ORDERS", "orders sent to this supplier are not all in: take them in or close them first",
+				map[string]any{"nos": strings.Join(nos, ", ")})
+		}
 		if _, err := tx.Exec(ctx, `UPDATE stock_docs SET status='voided' WHERE supplier_id=$1 AND kind='order' AND status='draft'`, id); err != nil {
 			return err
 		}

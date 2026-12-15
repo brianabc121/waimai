@@ -83,13 +83,18 @@ func cleanHQStock(ctx context.Context, q Querier, merchantID, id int64, in *HQIt
 	case "count":
 		st.Lines, st.Choices = nil, nil
 		if st.StockItemID != 0 {
-			var ok bool
-			if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived
-				AND for_item IS NULL AND (for_hq_item IS NULL OR for_hq_item=$3))`, st.StockItemID, merchantID, id).Scan(&ok); err != nil {
+			var expand bool
+			err := q.QueryRow(ctx, `SELECT class = 'semi' AND semi_mode = 'expand' FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived
+				AND for_item IS NULL AND (for_hq_item IS NULL OR for_hq_item=$3)`, st.StockItemID, merchantID, id).Scan(&expand)
+			if isNoRows(err) {
+				return ErrValidation("no such stock item")
+			} else if err != nil {
 				return err
 			}
-			if !ok {
-				return ErrValidation("no such stock item")
+			// made as it is used, it has no book at any store to sell from:
+			// as a store's own good is told (itemCount; review 5b80f72 B08-2)
+			if expand {
+				return errSemiExpand
 			}
 		}
 	case "recipe":
@@ -913,13 +918,13 @@ func (a *App) HQStockPicks(ctx context.Context, s *HQScope) ([]StockPick, error)
 	if !s.Can(PermHQItems) {
 		return nil, errHQForbidden
 	}
-	rows, err := a.DB.Query(ctx, `SELECT id, name, unit, class FROM stock_items WHERE merchant_id=$1 AND NOT archived
-		AND for_item IS NULL AND for_hq_item IS NULL ORDER BY class, name, id`, s.MerchantID)
+	rows, err := a.DB.Query(ctx, `SELECT id, name, unit, class, class = 'semi' AND semi_mode = 'expand' FROM stock_items
+		WHERE merchant_id=$1 AND NOT archived AND for_item IS NULL AND for_hq_item IS NULL ORDER BY class, name, id`, s.MerchantID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (StockPick, error) {
 		var x StockPick
-		return x, r.Scan(&x.ID, &x.Name, &x.Unit, &x.Class)
+		return x, r.Scan(&x.ID, &x.Name, &x.Unit, &x.Class, &x.NoPiece)
 	})
 }

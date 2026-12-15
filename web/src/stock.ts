@@ -528,6 +528,7 @@ extend({
   'kc.sl.link': ['挂到商品', 'Sell as an item'],
   'kc.err.STOCK_ITEM_OWN': ['这是别的商品自己的份数，不能拿来扣', 'That one is another item’s own count and cannot be taken from'],
   'kc.err.STOCK_SEMI_EXPAND': ['现做现扣的半成品没有账面，不能按件卖', 'A prepared item made as it is used has no stock level and cannot be sold by the piece'],
+  'kc.err.STOCK_LIMIT_RECIPE': ['这个商品按配方扣库存，在商品的“用料”里改', 'This item takes stock by recipe; change it under its stock settings'],
   'kc.err.ITEM_TAKES_STOCK': ['这个商品已经在扣库存了，到商品的“用料”里改', 'This item already takes stock; change it on the item’s stock settings'],
   'kc.us.recipe_hint': ['卖一份扣这些原料，可以按规格分别写', 'Each portion takes these; write them per size if they differ'],
   'kc.us.recipe_off': ['按配方扣要先打开库存', 'Turn stock on to take by recipe'],

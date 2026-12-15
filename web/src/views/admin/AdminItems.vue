@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { del, get, patch, post, put } from '../../api'
 import { money, t } from '../../i18n'
+import { stockError } from '../../stock'
 import type { Category, Item, Station } from '../../types'
 import type { BranchPlatform } from '../../platforms'
 import ItemForm from '../ItemForm.vue'
@@ -72,7 +73,7 @@ function go(p: number) { page.value = p; void load() }
 
 async function run(fn: () => Promise<unknown>) {
   error.value = ''
-  try { await fn(); await load(); return true } catch (e) { error.value = (e as Error).message; return false }
+  try { await fn(); await load(); return true } catch (e) { error.value = stockError(e); return false }
 }
 const base = (bid: number) => `/admin/branches/${bid}`
 const quick = (it: AdminItemRow, body: Record<string, unknown>) => run(() => patch(`${base(it.branch_id)}/items/${it.id}`, body))

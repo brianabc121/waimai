@@ -40,6 +40,9 @@ const (
 
 var (
 	errAskClosed = Err(http.StatusConflict, "RETURN_ASK_CLOSED", "this ask was decided already")
+	// the goods-in it is of was corrected since: its line, quantity and price
+	// stand no more (review 5b80f72 B07-9)
+	errAskVoided = Err(http.StatusConflict, "RETURN_ASK_VOIDED", "the goods-in this ask is of was corrected: say no to it, and ask again of the new one")
 	errAskMore   = Err(http.StatusUnprocessableEntity, "RETURN_ASK_MORE", "at most what came, less what was asked already")
 	errAskPhoto  = Err(http.StatusUnprocessableEntity, "PHOTO_REQUIRED", "take a photo of what goes back")
 )
@@ -359,15 +362,18 @@ type askLine struct {
 	name                                            string
 }
 
-func returnAskOf(ctx context.Context, q Querier, branchID, id int64) (*askLine, error) {
+// returnAskOf reads a waiting ask. To act on it (acting: back to the
+// supplier, written off) its goods-in must still stand; saying no to it
+// is always open.
+func returnAskOf(ctx context.Context, q Querier, branchID, id int64, acting bool) (*askLine, error) {
 	var x askLine
-	var status string
+	var status, receipt string
 	var asker, sup *int64
 	err := q.QueryRow(ctx, `SELECT a.id, a.status, a.asked_by, l.stock_item_id, d.supplier_id, a.unit_qty, l.unit_qty, l.amount, l.unit_id, l.price,
-			a.note, a.reason, s.name
+			a.note, a.reason, s.name, d.status
 		FROM stock_return_requests a JOIN stock_doc_lines l ON l.id = a.receipt_line JOIN stock_docs d ON d.id = l.doc_id
 		JOIN stock_items s ON s.id = l.stock_item_id WHERE a.id=$1 AND a.branch_id=$2`, id, branchID).
-		Scan(&x.id, &status, &asker, &x.item, &sup, &x.unitQty, &x.got, &x.amount, &x.unitID, &x.price, &x.note, &x.reason, &x.name)
+		Scan(&x.id, &status, &asker, &x.item, &sup, &x.unitQty, &x.got, &x.amount, &x.unitID, &x.price, &x.note, &x.reason, &x.name, &receipt)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -375,6 +381,9 @@ func returnAskOf(ctx context.Context, q Querier, branchID, id int64) (*askLine, 
 	}
 	if status != "pending" {
 		return nil, errAskClosed
+	}
+	if acting && receipt != "posted" {
+		return nil, errAskVoided
 	}
 	if asker != nil {
 		x.asker = *asker
@@ -391,8 +400,11 @@ func returnAskOf(ctx context.Context, q Querier, branchID, id int64) (*askLine, 
 func settleAsk(ctx context.Context, tx pgx.Tx, u *User, branchID, id int64, status string, docID int64, no string) error {
 	var asker *int64
 	var name, was string
-	err := tx.QueryRow(ctx, `SELECT a.status, a.asked_by, s.name FROM stock_return_requests a JOIN stock_doc_lines l ON l.id = a.receipt_line
-		JOIN stock_items s ON s.id = l.stock_item_id WHERE a.id=$1 AND a.branch_id=$2 FOR UPDATE OF a`, id, branchID).Scan(&was, &asker, &name)
+	var receipt string
+	err := tx.QueryRow(ctx, `SELECT a.status, a.asked_by, s.name, d.status FROM stock_return_requests a
+		JOIN stock_doc_lines l ON l.id = a.receipt_line JOIN stock_docs d ON d.id = l.doc_id
+		JOIN stock_items s ON s.id = l.stock_item_id WHERE a.id=$1 AND a.branch_id=$2 FOR UPDATE OF a`, id, branchID).
+		Scan(&was, &asker, &name, &receipt)
 	if isNoRows(err) {
 		return ErrNotFound
 	} else if err != nil {
@@ -400,6 +412,11 @@ func settleAsk(ctx context.Context, tx pgx.Tx, u *User, branchID, id int64, stat
 	}
 	if was != "pending" {
 		return errAskClosed
+	}
+	// corrected between the read and here (the books of what goes out are
+	// locked by now, and a correction takes them too)
+	if receipt != "posted" {
+		return errAskVoided
 	}
 	if _, err := tx.Exec(ctx, `UPDATE stock_return_requests SET status=$2, doc_id=$3, decided_by=$4, decided_at=now() WHERE id=$1`,
 		id, status, docID, nullID(userID(u))); err != nil {
@@ -443,7 +460,7 @@ type AskBackInput struct {
 // ReturnAskBack sends a waiting ask back to the goods-in's supplier: a
 // return (TG-) as any, written by who confirms it.
 func (a *App) ReturnAskBack(ctx context.Context, u *User, branchID, id int64, in AskBackInput, idemKey string, actor Actor) (*ReturnAsk, error) {
-	x, err := returnAskOf(ctx, a.DB, branchID, id)
+	x, err := returnAskOf(ctx, a.DB, branchID, id, true)
 	if err != nil {
 		return nil, err
 	}
@@ -485,7 +502,7 @@ type AskWasteInput struct {
 // ReturnAskWaste writes a waiting ask off: a waste (BS-) as any, written by
 // who decides it (waiting for a manager over the store's line).
 func (a *App) ReturnAskWaste(ctx context.Context, u *User, branchID, id int64, in AskWasteInput, idemKey string, actor Actor) (*ReturnAsk, error) {
-	x, err := returnAskOf(ctx, a.DB, branchID, id)
+	x, err := returnAskOf(ctx, a.DB, branchID, id, true)
 	if err != nil {
 		return nil, err
 	}
@@ -529,7 +546,7 @@ func (a *App) RejectReturnAsk(ctx context.Context, u *User, branchID, id int64, 
 		return nil, ErrValidation("the reason is up to 200 characters")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		x, err := returnAskOf(ctx, tx, branchID, id)
+		x, err := returnAskOf(ctx, tx, branchID, id, false)
 		if err != nil {
 			return err
 		}

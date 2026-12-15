@@ -533,11 +533,23 @@ type importContext struct {
 	// timed: the services whose time is charged by a table kind's plan; their
 	// own price stays 0 as SaveItem has it (review 5b80f72 B11-9)
 	timed map[int64]bool
+	// recipe: the goods taken from stock by their recipe, which the quick
+	// 限量 leaves alone (review 5b80f72 B06-8)
+	recipe map[int64]bool
 }
 
 func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importContext, error) {
 	ic := &importContext{cats: map[string]int64{}, items: map[string]int64{}, prices: map[int64]int64{}, stations: map[string]*int64{},
-		notes: map[string]int64{}, platforms: map[string]int64{}, hq: map[int64]bool{}, timed: map[int64]bool{}}
+		notes: map[string]int64{}, platforms: map[string]int64{}, hq: map[int64]bool{}, timed: map[int64]bool{}, recipe: map[int64]bool{}}
+	if err := rowsEach(ctx, q, `SELECT ms.item_id FROM menu_item_stock ms JOIN menu_items i ON i.id = ms.item_id
+		WHERE i.branch_id=$1 AND ms.mode='recipe'`, []any{branchID}, func(r pgx.Rows) error {
+		var id int64
+		err := r.Scan(&id)
+		ic.recipe[id] = true
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	if err := q.QueryRow(ctx, `SELECT NOT m.local_items FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`,
 		branchID).Scan(&ic.localOff); err != nil && !isNoRows(err) {
 		return nil, err
@@ -662,6 +674,12 @@ func (ic *importContext) resolve(r *ImportRow) int64 {
 		if ic.timed[id] && r.Price != 0 {
 			// what a table's time costs is its kind's plan; a price here would be charged on top
 			r.Action, r.Errors = "", append(r.Errors, "timed_price")
+			return 0
+		}
+		if ic.recipe[id] && r.Stock != nil {
+			// so many left of it is what its recipe makes: a number here would
+			// make it sold by the piece and drop the recipe
+			r.Action, r.Errors = "", append(r.Errors, "stock_recipe")
 			return 0
 		}
 		old := ic.prices[id]

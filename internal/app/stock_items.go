@@ -541,7 +541,7 @@ func (in *StockItemInput) clean() error {
 	}
 	if in.Class != "semi" {
 		in.Parts, in.BatchQty, in.SemiMode = nil, 0, "expand"
-	} else if len(in.Parts) > 0 && in.BatchQty <= 0 {
+	} else if in.BatchQty < 0 || len(in.Parts) > 0 && in.BatchQty <= 0 {
 		return ErrValidation("say how much one batch makes")
 	}
 	if len(in.Parts) > stockPartsMax {
@@ -861,10 +861,35 @@ func saveStockParts(ctx context.Context, tx pgx.Tx, merchantID, id int64, parts 
 	if err != nil {
 		return err
 	}
-	if stock.Loops(id, semis) {
+	// from this one down, and from each one made of it down: a part added
+	// here makes those above it deeper too
+	if stock.Loops(id, semis) || slices.ContainsFunc(semisOver(id, semis), func(up int64) bool { return stock.Loops(up, semis) }) {
 		return Err(http.StatusUnprocessableEntity, "STOCK_SEMI_LOOP", "a semi-finished item cannot be made of itself, and goes two levels deep at most")
 	}
 	return nil
+}
+
+// semisOver are the semi-finished items made of the stock item id, at any
+// depth, in the order of their ids.
+func semisOver(id int64, semis map[int64]stock.Semi) []int64 {
+	over := map[int64]bool{}
+	for grew := true; grew; {
+		grew = false
+		for sid, s := range semis {
+			if over[sid] || sid == id {
+				continue
+			}
+			if slices.ContainsFunc(s.Parts, func(p stock.Part) bool { return p.Stock == id || over[p.Stock] }) {
+				over[sid], grew = true, true
+			}
+		}
+	}
+	out := make([]int64, 0, len(over))
+	for sid := range over {
+		out = append(out, sid)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // loadSemis are the merchant's semi-finished items with their parts; only

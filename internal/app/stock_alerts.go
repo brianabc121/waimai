@@ -104,8 +104,10 @@ func (a *App) refillAt(ctx context.Context, now time.Time) (int, error) {
 				Scan(&to); err != nil || to == nil {
 				return err
 			}
+			// up to so many to sell: what is held for a transfer on its way is
+			// as good as gone (StockLevel.Held)
 			l := levels[d.item]
-			q := *to - l.Qty
+			q := *to - l.Avail()
 			if q <= 0 {
 				return nil
 			}
@@ -139,8 +141,10 @@ func (a *App) refillAt(ctx context.Context, now time.Time) (int, error) {
 
 // dailyUseAt works out once a day, for each store with inventory on, how
 // much of each stock item it used a day: what sales took (less what came
-// back; a return already made stays used) over the last 28 days, or the
-// days since stock was turned on when fewer.
+// back; a return already made stays used), what was written off (less
+// what was undone) and what batches made took (less the batches undone)
+// over the last 28 days, or the days since stock was turned on when fewer.
+// What went to another store is not use (§5.4).
 func (a *App) dailyUseAt(ctx context.Context, now time.Time) (int, error) {
 	type on struct {
 		branch  int64
@@ -176,7 +180,7 @@ func (a *App) dailyUseAt(ctx context.Context, now time.Time) (int, error) {
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `UPDATE stock_levels l SET daily_use = COALESCE((SELECT greatest(0, -sum(m.qty)) / $3
 				FROM stock_moves m WHERE m.branch_id = l.branch_id AND m.stock_item_id = l.stock_item_id
-					AND m.kind IN ('sale', 'sale_back', 'void_waste') AND m.created_at >= $2), 0)
+					AND m.kind IN ('sale', 'sale_back', 'void_waste', 'waste', 'waste_back', 'make_out') AND m.created_at >= $2), 0)
 				WHERE l.branch_id=$1`, x.branch, from, days); err != nil {
 				return err
 			}

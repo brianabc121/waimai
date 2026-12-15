@@ -55,7 +55,9 @@ func loadStockModel(ctx context.Context, q Querier, branchID int64, items []int6
 	if err != nil {
 		return nil, err
 	}
-	var recipe []int64
+	// recipe: the items taken by their recipe; taken: every item taken from
+	// stock, whose choices take what they add (by the piece too, B06-13)
+	var recipe, taken []int64
 	for rows.Next() {
 		var id int64
 		var x itemStockMode
@@ -67,6 +69,7 @@ func loadStockModel(ctx context.Context, q Querier, branchID int64, items []int6
 			continue // a recipe is only taken while the store manages inventory (Q2)
 		}
 		m.modes[id] = x
+		taken = append(taken, id)
 		if x.mode == "recipe" {
 			recipe = append(recipe, id)
 		}
@@ -75,7 +78,9 @@ func loadStockModel(ctx context.Context, q Querier, branchID int64, items []int6
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(recipe) == 0 {
+	// what a choice takes is, like a recipe, only taken while the store
+	// manages inventory
+	if len(taken) == 0 || !m.settings.Enabled {
 		return m, nil
 	}
 	rows, err = q.Query(ctx, `SELECT item_id, stock_item_id, COALESCE(spec_id, 0), qty, channel FROM recipe_lines
@@ -117,7 +122,7 @@ func loadStockModel(ctx context.Context, q Querier, branchID int64, items []int6
 	// the items' own rows for a choice (§6.2 个别商品单独改)
 	rows, err = q.Query(ctx, `SELECT c.item_id, c.template_item_id, o.stock_item_id, o.mode = 'add', o.qty, o.pct, o.channel
 		FROM item_choice_stock c LEFT JOIN option_stock_lines o ON o.item_id = c.item_id AND o.template_item_id = c.template_item_id
-		WHERE c.item_id = ANY($1) ORDER BY o.id`, recipe)
+		WHERE c.item_id = ANY($1) ORDER BY o.id`, taken)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +165,21 @@ func (m *stockModel) need(itemID int64, chosen map[int64]int, takeout bool) map[
 		return nil
 	}
 	if x.mode == "count" {
-		return map[int64]int64{x.stock: stock.Milli}
+		// one of it, and what the choices picked add (加 rows; a 调整 % row
+		// changes a recipe's row, and by the piece there is none): the same
+		// rows avail reads to say a choice has run out (review 5b80f72 B06-13)
+		adds := map[int64]int64{}
+		for c, n := range chosen {
+			if n <= 0 {
+				continue
+			}
+			for id, q := range addsFor(m.choiceLines(itemID, c), takeout) {
+				adds[id] += q * int64(n)
+			}
+		}
+		need := stock.Expand(adds, m.semis)
+		need[x.stock] += stock.Milli
+		return need
 	}
 	var opts []stock.OptLine
 	for c := range chosen {
@@ -713,7 +732,7 @@ func itemCount(ctx context.Context, tx pgx.Tx, branchID, merchantID, itemID int6
 		case archived:
 			return 0, ErrValidation("no such stock item")
 		case expand:
-			return 0, Err(http.StatusConflict, "STOCK_SEMI_EXPAND", "a semi-finished item made as it is used has no book to sell from")
+			return 0, errSemiExpand
 		}
 	}
 	if sid == 0 {
@@ -741,6 +760,10 @@ func itemCount(ctx context.Context, tx pgx.Tx, branchID, merchantID, itemID int6
 	_, err := tx.Exec(ctx, `INSERT INTO stock_levels (branch_id, stock_item_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, branchID, sid)
 	return sid, err
 }
+
+var errSemiExpand = Err(http.StatusConflict, "STOCK_SEMI_EXPAND", "a semi-finished item made as it is used has no book to sell from")
+
+var errLimitRecipe = Err(http.StatusConflict, "STOCK_LIMIT_RECIPE", "the item is taken from stock by its recipe: how many are left is what its parts make")
 
 // setItemLimit is the quick 限量 of the menu list and the Excel import: so
 // many left by the piece, or (nil) not limited any more.
@@ -774,10 +797,19 @@ func setItemLimit(ctx context.Context, tx pgx.Tx, branchID, itemID int64, n *int
 	if err != nil {
 		return err
 	}
+	// an item taken by its recipe keeps the recipe: so many left of it is
+	// what its parts make, and going over to the piece is done in 用料,
+	// where it is seen that the recipe goes (review 5b80f72 B06-8)
 	var sid int64
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT stock_item_id FROM menu_item_stock WHERE item_id=$1 AND mode='count'), 0)`,
-		itemID).Scan(&sid); err != nil {
+	var mode string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(stock_item_id, 0), mode FROM menu_item_stock WHERE item_id=$1`, itemID).Scan(&sid, &mode); err != nil && !isNoRows(err) {
 		return err
+	}
+	if mode == "recipe" {
+		return errLimitRecipe
+	}
+	if mode != "count" {
+		sid = 0
 	}
 	if sid, err = itemCount(ctx, tx, branchID, mid, itemID, name, sid, actor); err != nil {
 		return err
@@ -928,6 +960,9 @@ type StockPick struct {
 	Name  string `json:"name"`
 	Unit  string `json:"unit"`
 	Class string `json:"class"`
+	// NoPiece: a recipe can take it, a good sold by the piece cannot (a
+	// semi-finished item made as it is used has no book); the head office's
+	NoPiece bool `json:"no_piece,omitempty"`
 }
 
 // StockPicks are the merchant's stock items a recipe can take: not the

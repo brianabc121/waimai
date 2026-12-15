@@ -116,6 +116,9 @@ func (a *App) SaveOrder(ctx context.Context, u *User, branchID, id int64, in Ord
 			if x.UnitQty <= 0 || x.UnitQty > 1_000_000_000 || (x.Price != nil && *x.Price < 0) {
 				return ErrValidation("every line needs how many")
 			}
+			if x.Price != nil && *x.Price > moneyMax {
+				return errAmountBig(i)
+			}
 			var unit string
 			if err := tx.QueryRow(ctx, `SELECT unit FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived`, x.StockItemID, mid).
 				Scan(&unit); err != nil {
@@ -143,6 +146,9 @@ func (a *App) SaveOrder(ctx context.Context, u *User, branchID, id int64, in Ord
 				price = levels[x.StockItemID].AtLast(factor)
 			}
 			amt := stock.MulDiv(x.UnitQty, price, stock.Milli)
+			if amt > moneyMax {
+				return errAmountBig(i)
+			}
 			total += amt
 			if _, err := tx.Exec(ctx, `INSERT INTO stock_doc_lines (doc_id, stock_item_id, unit_id, unit_name, unit_qty, qty, amount, price, sort)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, x.StockItemID, x.UnitID, unit, x.UnitQty, qty, amt, price, i); err != nil {
@@ -379,8 +385,15 @@ func (a *App) OrderSuggest(ctx context.Context, u *User, branchID int64, now tim
 		}
 		// whole units, rounded up
 		n := fillUp(target, l.Avail(), transit[s.ID], factor)
-		if has && m.it.MinQty > n {
-			n = m.it.MinQty
+		if has {
+			// the least the supplier takes an order of is in the supplier's
+			// unit: written in the base unit while the line is in the item's
+			// buying unit, it is so many whole buying units
+			least := m.it.MinQty
+			if m.it.UnitID == nil && unitID != nil && factor > 0 {
+				least = (least + factor - 1) / factor * stock.Milli
+			}
+			n = max(n, least)
 		}
 		line := SuggestLine{StockItemID: s.ID, Name: s.Name, Unit: s.Unit, UnitID: unitID, UnitName: unitName, UnitQty: n, Book: l.Avail(),
 			Transit: transit[s.ID], Target: target, Status: l.Status}
