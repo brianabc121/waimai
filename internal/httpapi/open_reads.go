@@ -35,6 +35,9 @@ func (s *Server) openRoutes(r *gin.Engine) {
 	s.openHandle(g, "GET", "/orders/:order/money-events", classRead, "orders", "The order's money ledger", pOrderView, s.openMoneyEvents)
 	s.openMoreRoutes(g)
 	s.openWriteRoutes(g)
+	s.openWriteRoutes2(g)
+	s.openWriteRoutes3(g)
+	s.openStockRoutes(g)
 }
 
 // ---- scope ----
@@ -908,7 +911,9 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 				"description": "at most 100 characters; the same key with the same body answers the first result again for 24 hours",
 				"schema":      map[string]any{"type": "string", "maxLength": openIdemMax}})
 			if r.Body != nil {
-				op["requestBody"] = map[string]any{"required": len(r.Body["required"].([]string)) > 0,
+				// a form sent whole (no properties listed) is always required
+				must, _ := r.Body["required"].([]string)
+				op["requestBody"] = map[string]any{"required": len(must) > 0 || r.Body["properties"] == nil,
 					"content": map[string]any{"application/json": map[string]any{"schema": r.Body}}}
 			}
 			resp := op["responses"].(map[string]any)
