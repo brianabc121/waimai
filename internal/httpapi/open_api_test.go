@@ -130,17 +130,19 @@ func TestOpenKeysAndReads(t *testing.T) {
 	anon := newOpenCall(t, "")
 	anon.want(401, "UNAUTHENTICATED", "GET", "/me")
 	newOpenCall(t, "hm_live_nonsense").want(401, "KEY_INVALID", "GET", "/me")
-	// a key's description is open, and keys never reach /api/v1
+	// a key's description is open; at the back office (batch 2) a key
+	// without customers' contacts stays out of the orders
 	if st, _, doc := anon.do("GET", "/openapi.json"); st != 200 || doc["openapi"] != "3.1.0" {
 		t.Fatalf("openapi.json: %d %v", st, doc)
 	}
 	c := newClient(t)
-	c.want(401, "UNAUTHENTICATED", "GET", "/merchant/branches/"+b+"/orders", nil, "Authorization", "Bearer "+token)
+	c.want(403, "KEY_NOT_ALLOWED", "GET", "/merchant/branches/"+b+"/orders", nil, "Authorization", "Bearer "+token)
 
+	// that call was the key's too: one read gone from its bucket
 	erp := newOpenCall(t, token)
 	h, me := erp.want(200, "", "GET", "/me")
 	if h.Get("X-Request-Id") == "" || h.Get("Hippo-Api-Version") != "v1" ||
-		!strings.Contains(h.Get("RateLimit-Policy"), `"read";q=20;w=2`) || !strings.Contains(h.Get("RateLimit"), `"read";r=19;`) {
+		!strings.Contains(h.Get("RateLimit-Policy"), `"read";q=20;w=2`) || !strings.Contains(h.Get("RateLimit"), `"read";r=18;`) {
 		t.Fatalf("headers: %v", h)
 	}
 	key := me["data"].(map[string]any)["key"].(map[string]any)
