@@ -201,7 +201,7 @@ func TestReviewB10RecallOwnByID(t *testing.T) {
 	// the customer cannot take back the store's
 	_, err = a.ChatSend(ctx, bIM, cIM, &app.ChatStaff{ID: owner.ID, Name: "O"}, app.ChatSendIn{Text: "只有我的", ClientID: "only-store"})
 	noErr(t, err)
-	wantCode(t, a.ChatRecall(ctx, cIM, bIM, "only-store"), "NOT_FOUND")
+	wantCode(t, a.ChatRecall(ctx, cIM, bIM, "only-store"), "FORBIDDEN")
 }
 
 // B19-8: pinning a rider's conversation that went into the archive by itself

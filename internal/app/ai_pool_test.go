@@ -440,10 +440,12 @@ func TestAIRelayPoolFailover(t *testing.T) {
 	const model = "claude-sonnet-5-5"
 	ra, rb := newPoolRelay(t, model, "claude-haiku-5-5"), newPoolRelay(t, model)
 	hook := newHook(t)
-	_, err := a.AdminCreateRelay(ctx, actor, app.AIRelayInput{Name: "主力站", BaseURL: ra.srv.URL, Tier: 1,
+	// both take customers' chats: a model a private use asks for counts only
+	// those lines (review 5b80f72 B23-8), and the problems below are the keys'
+	_, err := a.AdminCreateRelay(ctx, actor, app.AIRelayInput{Name: "主力站", BaseURL: ra.srv.URL, Tier: 1, ChatOK: true,
 		Keys: []app.AIRelayKeyInput{{Key: "key-main-0001"}}})
 	noErr(t, err)
-	v, err := a.AdminCreateRelay(ctx, actor, app.AIRelayInput{Name: "备用站", BaseURL: rb.srv.URL, Tier: 2, PriceRatio: 0.5,
+	v, err := a.AdminCreateRelay(ctx, actor, app.AIRelayInput{Name: "备用站", BaseURL: rb.srv.URL, Tier: 2, PriceRatio: 0.5, ChatOK: true,
 		Keys: []app.AIRelayKeyInput{{Key: "key-back-0002"}}})
 	noErr(t, err)
 	mainRelay, backRelay := relayNamed(t, v, "主力站"), relayNamed(t, v, "备用站")

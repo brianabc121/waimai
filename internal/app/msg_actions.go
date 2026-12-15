@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -91,6 +92,12 @@ func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
 	var branch int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		m, err := a.convMsg(ctx, tx, c, id, true, true)
+		if errors.Is(err, ErrNotFound) {
+			// none of self's own has it: the other side's is not self's to take back
+			if _, other := a.convMsg(ctx, tx, c, id, false, false); other == nil {
+				return errNotYours
+			}
+		}
 		if err != nil {
 			return err
 		}

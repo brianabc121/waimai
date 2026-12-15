@@ -69,7 +69,9 @@ func TestAIRelayPoolOverHTTP(t *testing.T) {
 
 	admin.want(422, "VALIDATION", "POST", "/admin/ai/relays", map[string]any{"name": "缺密钥", "base_url": relay.URL})
 	admin.want(422, "VALIDATION", "POST", "/admin/ai/relays", map[string]any{"name": "X", "base_url": "ftp://x", "keys": []any{map[string]any{"key": "k"}}})
-	v := admin.want(200, "", "POST", "/admin/ai/relays", map[string]any{"name": "主力站", "base_url": relay.URL, "tier": 1,
+	// it takes customers' chats: a model a private use asks for counts only
+	// such lines (review 5b80f72 B23-8), and the problems below are the key's
+	v := admin.want(200, "", "POST", "/admin/ai/relays", map[string]any{"name": "主力站", "base_url": relay.URL, "tier": 1, "chat_ok": true,
 		"keys": []any{map[string]any{"key": "http-key-0001", "note": "一号"}}})
 	relays := v["relays"].([]any)
 	if len(relays) != 1 {
@@ -82,7 +84,7 @@ func TestAIRelayPoolOverHTTP(t *testing.T) {
 		t.Fatalf("the relay, its key masked: %v", r)
 	}
 	admin.want(404, "NOT_FOUND", "PUT", "/admin/ai/relays/999999999", map[string]any{"name": "X", "base_url": relay.URL})
-	v = admin.want(200, "", "PUT", fmt.Sprintf("/admin/ai/relays/%d", id), map[string]any{"name": "主力站", "base_url": relay.URL, "weight": 60})
+	v = admin.want(200, "", "PUT", fmt.Sprintf("/admin/ai/relays/%d", id), map[string]any{"name": "主力站", "base_url": relay.URL, "weight": 60, "chat_ok": true})
 	if w := v["relays"].([]any)[0].(map[string]any)["weight"]; w != 60.0 {
 		t.Fatalf("changed: %v", w)
 	}
