@@ -251,6 +251,8 @@ export const router = createRouter({
         { path: 'rota', component: () => import('./views/rota/RotaView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
         { path: 'settings', component: () => import('./views/SettingsView.vue') },
+        // 设置 → 开放接口 (docs/OPEN_API_DESIGN.md §5.2, §9.6)
+        { path: 'open-api', component: () => import('./views/openapi/OpenApiView.vue') },
         { path: 'membership', component: () => import('./views/MembershipView.vue') },
       ],
     },
@@ -278,6 +280,9 @@ export const router = createRouter({
         { path: '', redirect: '/admin/dashboard' },
         { path: 'dashboard', component: () => import('./views/admin/AdminDashboard.vue'), meta: { title: 'ad.dashboard' } },
         { path: 'api', component: () => import('./views/admin/AdminApi.vue'), meta: { title: 'ad.api' } },
+        // 开放平台 (docs/OPEN_API_DESIGN.md §9.1)
+        { path: 'open-api', component: () => import('./views/admin/AdminOpenApi.vue'), meta: { title: 'ad.oa.nav' } },
+        { path: 'open-limits', component: () => import('./views/admin/AdminOpenLimits.vue'), meta: { title: 'ad.ol.nav' } },
         { path: 'merchants', component: () => import('./views/admin/AdminMerchants.vue'), meta: { title: 'ad.merchants' } },
         { path: 'merchants/:id', component: () => import('./views/admin/AdminMerchantDetail.vue'), props: true, meta: { title: 'ad.merchants' } },
         { path: 'stickers', component: () => import('./views/admin/AdminStickers.vue'), meta: { title: 'ad.stk.nav' } },
