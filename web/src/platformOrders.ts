@@ -56,6 +56,7 @@ extend({
   'po.need_no': ['请填平台单号', "Enter the platform's order number"],
   'po.need_items': ['请先加商品', 'Add items first'],
   'po.need_reason': ['改了佣金要写原因', 'Say why the commission was changed'],
+  'po.bad_amount': ['金额只能填数字，例如 20.50（不要带逗号、符号或负号）', 'Amounts are numbers only, like 20.50 (no commas, signs or symbols)'],
   'po.done': ['已下单，已接单进后厨', 'Placed and sent to the kitchen'],
   'po.print': ['打印后厨小票', 'Print the kitchen ticket'],
   'po.view': ['查看订单', 'View the order'],
@@ -85,4 +86,6 @@ extend({
   'po.o.amount': ['金额', 'Amount'],
   'po.o.save': ['保存', 'Save'],
   'po.o.delete': ['删除', 'Delete'],
+  'po.o.amount_pos': ['金额要大于 0', 'The amount must be more than 0'],
+  'po.o.delete_ask': ['删除这笔费用“{s}”{amt}？删了不能恢复，要再记只能重新添加。', 'Delete the charge "{s}" of {amt}? It cannot be brought back, only added again.'],
 })

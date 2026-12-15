@@ -41,19 +41,32 @@ async function load() {
     desk.value = await deskGroups(bid)
     const g = Number(route.query.g) || 0, from = desk.value.groups.find(x => x.id === g)
     if (from && from.brand_id !== brand.value && brandsHere().some(b => b.id === from.brand_id)) brand.value = from.brand_id
-    chosen.value = from ? [from.id] : groups.value.filter(x => !x.offers?.why).map(x => x.id)
+    chosen.value = toStart()
     await Promise.all([loadGift(), loadPerks()])
   } catch (e) { error.value = groupError(e) }
 }
+// The groups ticked to start with: the one group this page was opened for
+// (?g=), when it is one of the brand shown; else all of the brand's that can
+// still be sent something today. The same on opening the page and on changing
+// the brand: opened for a group of another brand, the brand changes to that
+// group's, which used to tick every group of the brand, the ones that cannot
+// take another perk today too (review 5b80f72 F10b-2).
+function toStart(): number[] {
+  const from = groups.value.find(x => x.id === (Number(route.query.g) || 0))
+  return from ? [from.id] : groups.value.filter(x => !x.offers?.why).map(x => x.id)
+}
 onMounted(load)
-watch(brand, () => { chosen.value = groups.value.map(x => x.id); void loadGift(); void loadPerks() })
+watch(brand, () => { chosen.value = toStart(); void loadGift(); void loadPerks() })
 
 // ---- the joining gift (§10.1) ----
 const gf = reactive({ on: false, kind: 'store_free' as GroupGift['kind'], value: 20, threshold: 0, days: 7, total: '' as number | '' })
+// A gift saved with a value of 0 is free delivery (store_delivery, 0): it
+// reads 0, not the 20 an unset gift starts with (review 5b80f72 F10b-3: it
+// came back as 20, and the next save made it "20 off the delivery fee").
 async function loadGift() {
   try {
     const g = gift.value = await groupGift(bid, brand.value)
-    Object.assign(gf, { on: g.on, kind: g.kind || 'store_free', value: g.value ? toMajor(g.value) : 20, threshold: toMajor(g.threshold), days: g.valid_days || 7, total: g.total ?? '' })
+    Object.assign(gf, { on: g.on, kind: g.kind || 'store_free', value: g.kind ? toMajor(g.value) : 20, threshold: toMajor(g.threshold), days: g.valid_days || 7, total: g.total ?? '' })
   } catch (e) { error.value = groupError(e) }
 }
 async function saveGift() {

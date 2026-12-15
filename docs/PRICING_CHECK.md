@@ -38,7 +38,7 @@ make pricing-check
 |---|---|---|
 | 计价引擎 | `internal/pricing/check.go`、`check_test.go` | 第 4 节手算样例逐分相等；5 万组随机订单全部满足第 2.1 节；第 3 节的“换个写法结果不变”；验算器自己能抓出故意改错的金额 |
 | 真库上的订单 | `internal/app/money_check.go`、`pricecheck_chain_test.go`、`zz_pricecheck_test.go`（以及已有的 `pricing_fix_test.go`、`zz_ledger_test.go`） | app 包所有测试建出来的每一张订单（下单、代客下单、堂食、加单、退菜、退款、结账优惠、券、菜品活动）都满足第 2.2 节，并且**重放**结果和库里存的一分不差；一张订单从下单到全部退款每一步都验 |
-| 前端预估 | `web/tests/dishpromo.test.mjs`、`web/tests/hqprice.test.mjs` | 购物车用的 `web/src/dishPromo.ts` 和后端算法给出一样的数；总部商品编辑页、门店“改价”用的 `web/src/hqPrice.ts` 和 `internal/pricing/chain.go` 给出一样的方案价和范围（LS-S1 的数，选项的本店价范围用 LS-S1b 的数） |
+| 前端预估 | `web/tests/dishpromo.test.mjs`、`web/tests/hqprice.test.mjs` | 购物车用的 `web/src/dishPromo.ts` 和后端算法给出一样的数；总部商品编辑页、门店“改价”用的 `web/src/hqPrice.ts` 和 `internal/pricing/chain.go` 给出一样的方案价和范围（LS-S1 的数，选项的本店价范围用 LS-S1b 的数）；带门槛的商品活动，购物车里的商品合计（打折前）不到门槛就不预估，和后端 `dishOnly` 一样（S69） |
 
 CI（`.github/workflows/ci.yml` 的 backend）每个 PR 都会跑 `go test ./...`，上面的 Go 部分都在里面，失败就不能合并。
 
@@ -118,6 +118,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0   # 全部订单
 | P10 | **已取消的平台单，它的扣款也不进对账**（`liveRefund`，审查 5b80f72 B03-6）：平台单出店前记了平台扣款、随后被取消，这张单已经不在营业额里，扣款也就不算进平台那一行的扣款和预计到账、当天的退款合计、按品牌的退款（`TestCancelledPlatformOrderDeductionLeavesTheReconciliation`）。平台另收的费用和扣款都必须带 `Idempotency-Key`，同一个键只记一次（B03-9）；对账和订单上的应收、预计到账走同一对函数 `platformReceivable`、`platformPayout`（B03-14） |
 | P11 | **在线付款明细列的是渠道实际收到的钱**（`takenSQL`，审查 5b80f72 B05-2）：一张单的金额 = 应收 − 店铺余额、储值、次卡、现金充值付掉的部分，和对账页那个渠道的一行是同一个算式，明细相加 = 那一行（`TestOnlinePaymentListShowsWhatTheChannelTook`） |
 | P12 | **外卖平台自己出的优惠单独一栏**（审查 5b80f72 B05-3，brian 2026-12-15 定）：门店账单里 Grab 这类外卖平台单的 `platform_subsidy` 记在“外卖平台优惠”（`delivery_platform`），不进“平台应补”（`platform_discount` 只算河马平台的券，和月结 P8 一致）；商家实际收入 = 顾客实付 + 平台应补 + 外卖平台优惠。平台后台的门店账单同样只算河马平台的（`TestBillKeepsADeliveryPlatformsDiscountApart`） |
+| P13 | **骑手记的实收是留在手里的现金**（`WorkRider.vue` 的 `deliver`，审查 5b80f72 F03-1，brian 2026-12-15 定）：送达页的金额框和整钞快捷键填的是“顾客给了多少”，只用来算找零；上报的 `collected_amount` = min(顾客给的, 应收)。顾客给得多，找零已经还给顾客，记应收的数；给得少，记实际收到的，差额照旧在核款页处理。改之前递 ₱500 付 ₱379 的单记成实收 500.00，骑手待交回多出 121.00（样例 S69；e2e `flow.cjs`）。核款页的交回金额不能空着、不能是负数或不是数字；交回和实收不一样时先问一句再记差额（F03-13） |
 
 ### 2.3 店铺余额和储值（`checkOrderCredit` 逐单 + `App.CheckWallet` 全账本，编号 W；docs/REFUND_BALANCE_DESIGN.md 第 11 节、docs/STORED_VALUE_DESIGN.md 第 11 节）
 
@@ -373,6 +374,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 54 | 设置下发（连锁店第五批下①，规则 LS14、LS7）：三家店，下发前马卡蒂自取一份 330.00 `checked`；总部锁定税率 12% 含税、包装费 15.00、起送 200.00、只收现金，建议服务费 5%、出餐 20 分钟、全天营业；财务、只管一家店的总部管理员、平台都不能改；预览 3 家 19 处、下发；马卡蒂自取 **361.50** `checked`，下发前的单重放不变；门店改锁定的税率、包装费、付款方式报 `HQ_SETTING`，改建议的服务费 8% 能存；总部改成税另加再下发，马卡蒂的 8% 保留 → **415.97** `checked`；勾“改回门店改过的”再下发 → **404.88** `checked`；拿掉起送、宿务换币种：起送不再下发、宿务全部放开；新开 Ortigas 拿最后一次下发；改库里锁定的税率被 `CheckHQPrices` 查出 | 样例 LS-S4；`TestPricingCheckSamplesChain`、`TestHQSettings`、`TestHQSettingsRoutes`（接口）；e2e `chain_settings.cjs` |
 | 55 | 审查 5b80f72 第 1 批上（规则 D7c、D16、P9–P12）：堂食“满 300 减 30”连加三轮再退一杯，每一步 `checked`，活动都在（S64）；“鸡 8 折满 350”顾客原因退水后不到门槛不再打折、店铺原因保留（S65）；桌台的赠品不看只有外卖才扣的库存（`TestTableGiftIgnoresTakeawayOnlyStock`）；同一张券用在被取消的单上、退回后再用，券统计只算一次（`TestCouponStatsCountAReusedCouponOnce`）；无门槛券存下来的门槛是 0（`TestNoMinimumCouponSavesNoMinimum`）；金额相乘超过 int64 时仍算对（`TestMulDivRoundWide`）；没留手机号的散客不共用“每人限用”的次数（`TestWalkInsDoNotShareAPerCustomerLimit`）；代客下单的报价和下单用同一个规整过的手机号（`TestStaffQuoteKnowsAPhoneTypedWithSpaces`）；工资表只在那笔借款自己还有欠款时才建议从工资扣（`TestPayrollSheetLeavesOutALoanPaidBack`）；售后自动回复的金额按元写（`TestAftersaleReplySaysTheAmountInUnits`）；账单 Excel 的活动一列含商品活动、列出全部订单（`TestBillExportShowsItemPromotions`）；Excel 导入不能给计时台的服务定价（`TestImportDoesNotPriceATimedTable`） |
 | 56 | 审查 5b80f72 第 1 批中（规则 LS1、LS9、LS13、K5、BK2、G5、G6、G8、JY6、JY9、JY10、JY13、SH4）：定时下发到点只带同模板商品上次下发的版本、草稿和没下发过的不带，新店拿上次下发的版本（LS-S1g，`TestHQScheduleLeavesOtherDraftsAtTheHeadOffice`、`TestNewStoreGetsWhatWasHandedDown`）；总部删选项下发前不报 LS9（`TestHQChoiceTakenOutIsNoViolationBeforeTheHandDown`）；价格方案排序不能重复、在用的门店组不能删（`TestHQSortPlansRejectsAPlanListedTwice`、`TestStoreGroupInUseCannotBeDeleted`）；门店自编品牌价守总部规则、下发后不合规的清空（`TestStoreBrandPriceKeepsToTheHeadOfficeRule`，LS-S1f 第 1 步改成 345.00）；服务订单换房只重算那一位、店里换人后到店照预计收、点名原来派的那位收点钟费（S66）；次卡默认每次的价取第一个服务（`TestPackPlanTakesTheFirstPickedServicesPrice`）；小费按人列给出和退回（S50）；计时场地宽限整场一次、两位一张台计一段、约的台只开同类型、暂停着先停表（S67）；集运换线路活动跟新线路、活动名额没了重新算价、等级删了又加不串、估价含超重附加费（S68）；自提点交付改金额要结账打折权限（httpapi `TestParcelHandOverAdjustNeedsTheDiscountPermission`）；集运单付款时归班（`TestParcelOrderIsInTheShiftItIsPaidIn`）；退款的次卡部分不能改、总部行缺数字被数据库拦（`TestRefundKeepsItsPackPart`、`TestHQRowsWithANumberMissingAreRefused`，迁移 00263） | 样例 S66–S68、LS-S1g；`internal/app/review_5b80f72_b1m_test.go` 每一步 `checked`，连锁的测试结尾 `CheckHQPrices` 为空；`TestPricingCheckSamplesTimed`（新增“继续的一段没有宽限”四例）；`TestTimedPauseAndSwitch`（换台后 3 分钟现在收一块） |
+| 57 | 审查 5b80f72 第 1 批下（页面 23 条，规则 D7c、D10、P13；后端算法没有改，改的是页面发给后端的数和页面自己显示的数）：购物车预估带门槛的商品活动不到门槛不预估（F01-2）；“我的优惠”里商品活动写自己的规则、不再写成“免配送费”（F01-1）；抹零填在“其他”里的数再打开还在（F01-3）；退款、退货弹窗在新的试算回来前不能确认（F01-4）；订单页“原 ₱80”只在总价确实是退货退出来的时候写（F01-11）；平台下单的商家优惠、平台优惠、包装费、佣金填了不是数字或负数时不算价、不能下单，报价按屏幕上的行对，过期的报价先重算（F02-5、F02-33）；平台另收的费用、扣款金额要大于 0，删除前先问（F02-34）；代客下单保存会员资料不清掉手改的配送费（F02-11）；骑手记实收 = min(顾客给的, 应收)（F03-1）；商品营销点“编辑”显示这条活动自己的数（F03-2）；活动试算跟着当前标签（堂食、服务、外卖）（F03-3）；平台对账换日期时收起逐单明细和“实际到账”表单（F03-7）；核款页交回金额的检查（F03-13）；对账页刷新不盖掉没保存的点钞数、不是数字不算差额（F03-23）；复购礼券的开关只开关已保存的那一条，表单里没保存的改动有提示（F03-26）；总部商品活动的门槛看得见、改得了（F06-1）；总部设置预览的是屏幕上的内容（先存再预览），预览后又改就收起预览（F06-3）；总部商品价格空着、不是数字不能存，0 元先问（F06-8）；预约页和集运单的估价只认最后一次请求的回答（F08-9）；集运收款的付款方式默认选这家店收的一种（F08-10）；粉丝群福利从某个群进来只勾这一个群、免配送费的进群礼打开还是免配送费（F10b-2、F10b-3） | 样例 S69；`web/tests/dishpromo.test.mjs`、`offertext.test.mjs`、`wastotal.test.mjs`、`paydefault.test.mjs`；e2e `review_b1f.cjs`（商品营销编辑、抹零“其他”、平台下单的金额）、`flow.cjs`（骑手收整钞记应收、核款页空着不能核、堂食标签试算堂食）、`chain_settings.cjs`（没保存直接预览） |
 
 ---
 
@@ -1169,6 +1171,21 @@ S31、S34 的引擎部分（S31 下单和换活动、S34 两杯和三杯）也�
 - **名额用完**：活动“九折，每个手机号限 1 次”。同一位顾客三张空运报价，各 420.00 − 42.00 = **378.00**。第一张店员收现金，付掉。第二张顾客按 378.00 付 → 活动已经用过 1 次，这张马上重新算成不带活动的 **420.00**，接口回 `QUOTE_CHANGED`（新金额 420.00）；顾客按 420.00 再付，成功。第三张店员在柜台收也一样：先 `QUOTE_CHANGED`，再按 420.00 收。活动一共只记 1 次使用。改之前第二、三张一直是 378.00，一直付不了
 - **等级删了又加**：等级 [1 银卡 95%，2 金卡 90%]，会员在金卡上。10.3 kg 的包裹在海运上计费 10.5 kg × 85.00 = 892.50，金卡 × 90% = **803.25**。门店一次保存里删掉金卡、加一个钻石 80%（新等级拿到编号 2）：这位会员变成没等级，估价和报价都是原价 **892.50**（改之前落到钻石上按 714.00，少收 178.50）；银卡的会员不受影响，改名、改比例也不丢会员
 - **估价的附加费**：16 kg 和 15 kg 两个包裹，在空运上按一箱 31 kg 估：300.00 + 60 × 120.00 = 7,500.00，超过 30 kg 加 500.00 → 估价 **8,000.00**（改之前 7,500.00，和比价页同样重量的数差 500.00）；海运没有附加费，31 kg × 75.00 = **2,325.00**。空运改成每箱最多 15 kg 以后，16 kg 的那个包裹自己就超了，空运这条不能选；海运照常
+
+### S69 页面上的数：购物车预估的门槛、骑手实收、抹零“其他”、平台下单的金额、“原 ₱80”（前端测试 `web/tests/dishpromo.test.mjs`、`wastotal.test.mjs`，e2e `review_b1f.cjs`、`flow.cjs`；规则 D7c、D10、P13，审查 5b80f72 F01-2、F03-1、F01-3、F02-5、F01-11）
+
+这一组后端一分没动，订单金额仍然只由后端算。改的是页面：购物车的预估、页面发给后端的数、页面上写的“原价”。
+
+- **购物车预估的门槛**（`dishSavings`）：活动“盐酥鸡 8 折，满 50.00 可用”，盐酥鸡 30.00、奶茶 20.00。
+  - 一份鸡 30.00，不到 50.00 → 预估优惠 **0**（改之前购物车写减 6.00、应付 24.00，到结算页是 30.00）
+  - 两份鸡 60.00 → 60.00 × 20% = **12.00**
+  - 一份鸡 + 一杯奶茶 = 50.00，正好到门槛 → 只有鸡打折，30.00 × 20% = **6.00**
+  - 一份鸡 + 一件 19.99 的 = 49.99 → **0**
+  - 旁边还有“奶茶第二件半价”（没有门槛），一份鸡 + 两杯 9.00 的茶 = 48.00：鸡不到门槛不打折，茶第二杯 9.00 × 50% = **4.50**
+- **骑手实收**：货到付款应收 379.00，顾客给一张 500.00，找零 121.00 → 上报实收 min(500.00, 379.00) = **379.00**，待交回 379.00（改之前记 500.00，核款时多出 121.00）。顾客只给了 300.00 → 记 **300.00**，少的 79.00 在核款页处理。`flow.cjs`：商城单应付 307.00，骑手点一张整钞直接送达，核款页应收 = 实收
+- **抹零“其他”**：自取单应付 169.00，结账优惠选抹零、在“其他”里填 3.00 → **166.00**。再打开弹窗还是“其他”3.00，直接确认还是 **166.00**（改之前再打开时选中的是第一个候选，直接确认就把 3.00 换掉了）
+- **平台下单的金额**：Grab 单顾客实付 191.00。商家优惠填“20,5” → 提示“金额只能填数字”，每行不显示价、不能确认（改之前当成没填，按 191.00 下单，20.50 的商家优惠没记上）；改成 20.5 → 191.00 − 20.50 = **170.50**
+- **“原 ₱80”**（`wasTotal`）：订单 80.00，店铺退掉一件 20.00 → 60.00，写“原 80.00”；顾客再加单 40.00 → **100.00，不写原价**（改之前写“100.00，原 80.00”）；再退一件 30.00 → 70.00，写“原 **100.00**”
 
 ### KC-S1 一杯奶茶扣什么、多少钱（`TestStockCheckSamples`、真库测试 `TestStockSampleKCS1_RecipeSale`，规则 KC4、KC7，docs/INVENTORY_DESIGN.md 第 20.5 节）
 

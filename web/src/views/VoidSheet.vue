@@ -22,13 +22,17 @@ const approving = ref(false)
 const reasons = computed(() => props.reasons?.length ? props.reasons : [...customerReasons(), ...splitList('vd.reasons.store')])
 const reason = computed(() => s.writing ? s.text.trim() : s.reason)
 
+// a quote on its way: the void waits for it, so what is confirmed is what is
+// shown for this many (review 5b80f72 F01-4)
+const pricing = ref(true)
 let seq = 0
 async function requote() {
   const n = ++seq
+  pricing.value = true
   try {
     const q = await post<VoidQuote>(`/merchant/order-items/${props.item.id}/void-quote`, { qty: s.qty, reason_kind: s.kind })
     if (n === seq) { quote.value = q; error.value = '' }
-  } catch (e) { if (n === seq) { quote.value = null; error.value = voidErr(e) } }
+  } catch (e) { if (n === seq) { quote.value = null; error.value = voidErr(e) } } finally { if (n === seq) pricing.value = false }
 }
 onMounted(requote)
 watch(() => [s.qty, s.kind], requote)
@@ -48,7 +52,7 @@ const stage = computed(() => {
 const promoName = (n: string, v?: number) => n && v ? `${n} −${m(v)}` : t('vd.promo_none')
 
 async function go(headers?: Record<string, string>) {
-  if (!reason.value || !quote.value) return
+  if (!reason.value || !quote.value || pricing.value) return
   if (quote.value.needs_approval && !headers) { approving.value = true; return }
   s.busy = true; error.value = ''
   try {
@@ -96,7 +100,7 @@ function approved(token: string) { approving.value = false; void go({ 'X-Approva
       </div>
       <div class="vf">
         <button class="btn" @click="emit('close')">{{ t('vd.cancel') }}</button>
-        <button class="btn danger grow" :disabled="s.busy || !reason || !quote" data-testid="void-ok" @click="go()">
+        <button class="btn danger grow" :disabled="s.busy || !reason || !quote || pricing" data-testid="void-ok" @click="go()">
           {{ quote?.needs_approval ? '🔒 ' + t('vd.ask') : quote ? t('vd.ok_less', { s: m(quote.less) }) : t('vd.ok') }}</button>
       </div>
     </div>

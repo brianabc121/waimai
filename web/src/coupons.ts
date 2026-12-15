@@ -63,6 +63,7 @@ extend({
   'cr.cap': ['每月最多送（张）', 'At most per month'], 'cr.cap_h': ['空着表示不限。送满后暂停，下个月 1 号自动恢复', 'Empty means no limit. Pauses when reached, resumes on the 1st'],
   'cr.tell': ['顾客收到时', 'The customer is told'], 'cr.tell_v': ['站内消息通知顾客，到期前 3 天再提醒一次。', 'A message when given, and a reminder 3 days before it expires.'],
   'cr.saved': ['已保存。改了面额或有效期，只影响以后送出的券。', 'Saved. Changes apply to coupons given from now on.'],
+  'cr.unsaved': ['上面的改动还没保存，点“保存”才生效；开关不会保存它们。', 'The changes above are not saved yet: press Save. The switch does not save them.'],
   'cr.preview': ['顾客看到的样子', 'What the customer sees'],
   'cr.days_valid': ['送出后 {n} 天内有效', 'Valid for {n} days'],
   'cr.month': ['本月效果', 'This month'], 'cr.issued': ['送出', 'Given'], 'cr.used': ['已使用', 'Used'], 'cr.rate': ['用券率', 'Used rate'],

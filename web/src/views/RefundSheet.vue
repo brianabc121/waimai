@@ -47,21 +47,26 @@ const approving = ref('')
 const canCreditDest = computed(() => !!quote.value && props.order.order_type !== 'platform')
 const needCode = computed(() => s.toCredit && !!quote.value && !quote.value.can_credit)
 
+// A quote on its way: the refund waits for it, so what goes is the amount
+// shown for the lines picked now (review 5b80f72 F01-4: two pieces picked a
+// moment before pressing went with the amount suggested for one).
+const pricing = ref(false)
 let seq = 0
 async function dry(keepAmount: boolean) {
   const n = ++seq
-  if (!picked.value.length) { quote.value = null; return }
+  if (!picked.value.length) { quote.value = null; pricing.value = false; return }
+  pricing.value = true
   try {
     const typed = keepAmount && s.amount ? toMinor(s.amount) : 0
     const r = await post<{ quote: RefundQuote }>(`/merchant/orders/${props.order.id}/refunds`,
       { lines: picked.value, reason_kind: s.kind, dry: true, amount: typed > 0 ? typed : undefined })
     if (n === seq) { quote.value = r.quote; if (!keepAmount) s.amount = ''; error.value = '' }
-  } catch (e) { if (n === seq) { quote.value = null; error.value = voidErr(e) } }
+  } catch (e) { if (n === seq) { quote.value = null; error.value = voidErr(e) } } finally { if (n === seq) pricing.value = false }
 }
 watch([picked, () => s.kind], () => dry(false), { deep: true })
 // the split between the money paid and the balance follows the amount typed
 let timer = 0
-watch(() => s.amount, () => { clearTimeout(timer); timer = window.setTimeout(() => dry(true), 300) })
+watch(() => s.amount, () => { if (picked.value.length) pricing.value = true; clearTimeout(timer); timer = window.setTimeout(() => dry(true), 300) })
 
 const amount = computed(() => s.amount ? toMinor(s.amount) : quote.value?.suggested ?? 0)
 const tooMuch = computed(() => !!quote.value && amount.value > quote.value.suggested)
@@ -70,7 +75,7 @@ function tap(r: string) { s.reason = r; s.writing = false; s.kind = kindOf(r) }
 const perm = computed(() => s.toCredit ? 'wallet.refund' : 'order.aftersale')
 // a line a session card paid for gives the use back, with no money (BK6)
 const packPart = computed(() => quote.value?.pack_part ?? 0)
-const ready = computed(() => !!quote.value && !!reason.value && !tooMuch.value && (amount.value > 0 || (amount.value === 0 && packPart.value > 0)) &&
+const ready = computed(() => !pricing.value && !!quote.value && !!reason.value && !tooMuch.value && (amount.value > 0 || (amount.value === 0 && packPart.value > 0)) &&
   (!s.toCredit || (needCode.value ? s.codeID > 0 && /^\d{6}$/.test(s.code) : !!s.consent)))
 
 async function sendCode() {

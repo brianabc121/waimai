@@ -36,7 +36,7 @@ const route = useRoute(), router = useRouter()
 const parcelOnly = computed(() => sellsParcel() && !sellsGoods() && !sellsServices())
 const tab = computed(() => route.query.tab === 'coupons' && !props.items ? 'coupons' : route.query.tab === 'dine' && !parcelOnly.value ? 'dine'
   : route.query.tab === 'svc' && sellsServices() ? 'svc' : !props.items && sellsParcel() && (route.query.tab === 'parcel' || parcelOnly.value) ? 'parcel' : 'promos')
-const setTab = (k: string) => { result.value = null; trial.service_type = k === 'dine' ? 'dine_in' : k === 'svc' ? 'visit' : 'delivery'; router.replace({ query: k === 'promos' ? {} : { tab: k } }) }
+const setTab = (k: string) => { result.value = null; router.replace({ query: k === 'promos' ? {} : { tab: k } }) }
 const scope = computed(() => tab.value === 'dine' ? 'dine_in' : tab.value === 'svc' ? 'service' : tab.value === 'parcel' ? 'parcel' : 'delivery')
 const dine = computed(() => scope.value === 'dine_in')
 // not delivery: no delivery fee, no delivery or pickup to choose
@@ -106,8 +106,12 @@ async function loadMenu() {
   if (menu.value.length) return
   try { menu.value = (await get<{ categories: Category[] }>(`/merchant/branches/${bid}/menu`)).categories } catch (e) { error.value = (e as Error).message }
 }
-watch(() => form.f.kind, (k, old) => {
-  if (!form.open) return
+// The owner changing the kind in the form: not another promotion being put
+// in the form, which edit() does and which keeps the promotion's own numbers
+// (review 5b80f72 F03-2: opening a limit of 5 pieces after a second-one deal
+// showed 2, and saving the name alone made it 2).
+watch(() => [form.f, form.f.kind] as const, ([f, k], [was, old]) => {
+  if (!form.open || f !== was) return
   if (isItemKind(k)) void loadMenu()
   // a percentage makes no sense as a number of pieces, and the other way round
   if (isCount(k) !== isCount(old) || isGift(k) !== isGift(old)) form.f.value = isGift(k) ? 1 : isLimit(k) ? 2 : k === 'dish_second' ? 50 : 0
@@ -198,6 +202,15 @@ const when = (p: Promotion) => {
 // ---- trial calculation ----
 const trial = reactive({ service_type: 'delivery', subtotal: 300, delivery_fee: 49 })
 const result = ref<{ rows: { id: number; name: string; status: string; discount: number; reason: string; wins: boolean }[]; totals: Totals } | null>(null)
+// The trial is of the tab's own set of promotions, however the tab was come
+// to: by its button, a reload or a bookmark (review 5b80f72 F03-3: ?tab=dine
+// opened straight tried the delivery promotions, with a delivery fee).
+watch(scope, sc => {
+  result.value = null
+  if (sc === 'dine_in') trial.service_type = 'dine_in'
+  else if (sc === 'service') trial.service_type = 'visit'
+  else if (trial.service_type !== 'pickup') trial.service_type = 'delivery'
+}, { immediate: true })
 async function runTrial() {
   error.value = ''
   try {

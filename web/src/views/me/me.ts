@@ -6,6 +6,7 @@ import { sendFile } from '../../directUpload'
 import { customer, loadCustomer } from '../../customer'
 import { currencySymbol, extend, has, intlTag, money, pick, t } from '../../i18n'
 import { couponTitle } from '../../coupons'
+import { offerParts as offerSplit } from '../../offerText'
 import { HOME_DIAL, splitPhone } from '../../dial'
 import './messageStrings'
 import type { Promotion } from '../../types'
@@ -272,15 +273,8 @@ extend({
 })
 
 // An offer in two parts: what it gives ("减 ₱20") and when it applies ("满 ₱200 可用"),
-// in the store's currency.
-export function offerParts(p: Promotion, currency: string): { gives: string; when: string } {
-  let gives = t('pr.free_delivery')
-  if (p.kind === 'amount_off') gives = t('pr.amount_off_sp', { amt: money(p.value, currency) })
-  else if (p.kind === 'percent_off') gives = t('pr.percent_off_sp', { pct: p.value / 100, zhe: (100 - p.value / 100) / 10 })
-  let when = p.threshold > 0 ? t('mo.over', { amt: money(p.threshold, currency) }) : t('mo.any')
-  if (p.kind === 'percent_off' && p.max_discount) when += t('pr.cap_sp', { amt: money(p.max_discount, currency) })
-  return { gives, when }
-}
+// in the store's currency (the words are offerText's).
+export const offerParts = (p: Promotion, currency: string) => offerSplit(p, currency, t)
 
 // bare drops spaces and the currency's symbol, so that "满200减20" and
 // "满₱200减₱20" read as the same offer.

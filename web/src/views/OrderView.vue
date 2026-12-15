@@ -24,6 +24,7 @@ import TotalsTable from './TotalsTable.vue'
 import CustomerFrame from './me/CustomerFrame.vue'
 import { couponTitle, lastDay } from '../coupons'
 import '../voids'
+import { wasTotal } from '../wasTotal'
 import ServiceOrderCard from './service/ServiceOrderCard.vue'
 import ParcelOrderCard from './parcel/ParcelOrderCard.vue'
 import OrderCardsBox from './service/OrderCardsBox.vue'
@@ -192,7 +193,7 @@ const stateIcon = computed(() => {
 })
 // what the store took off and gave back (docs/VOID_ITEM_DESIGN.md §8.6)
 const lastVoid = computed(() => (order.value?.voids ?? []).slice(-1)[0] ?? null)
-const firstTotal = computed(() => order.value?.voids?.[0]?.total_before ?? null)
+const firstTotal = computed(() => order.value ? wasTotal(order.value.voids, order.value.totals.total) : null)
 const itemCount = computed(() => order.value?.items.reduce((n, i) => n + i.qty, 0) ?? 0)
 
 // ---- adding dishes (docs/ADD_ON_ORDER_DESIGN.md §8) ----
@@ -388,7 +389,7 @@ async function copyNo() {
             </template>
           </div>
           <div class="od-sums"><TotalsTable :totals="order.totals" :currency="order.currency" :delivery="order.service_type === 'delivery' || order.service_type === 'home'" :discounts="order.discounts" :credit-paid="order.credit_paid" :service="isSvc" :sub-label="isParcel ? t('jy.subtotal') : ''" />
-            <div v-if="firstTotal != null && firstTotal !== order.totals.total" class="od-was" data-testid="od-was">{{ t('vd.c.was', { s: money(firstTotal, order.currency) }) }}</div></div>
+            <div v-if="firstTotal != null" class="od-was" data-testid="od-was">{{ t('vd.c.was', { s: money(firstTotal, order.currency) }) }}</div></div>
         </section>
 
         <section class="od-card od-infocard" data-testid="order-info">

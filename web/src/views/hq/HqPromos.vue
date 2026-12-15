@@ -231,7 +231,8 @@ async function save() {
                 <option value="dish_second">{{ t('kind.dish_second') }}</option><option value="dish_percent">{{ t('kind.dish_percent') }}</option>
                 <option value="dish_gift">{{ t('kind.dish_gift') }}</option><option value="dish_limit_order">{{ t('kind.dish_limit_order') }}</option>
                 <option value="dish_limit_day">{{ t('kind.dish_limit_day') }}</option></optgroup></select></label>
-            <label v-if="!isCount(form.f.kind) && !isDish(form.f.kind)" class="stack">{{ t('promo_threshold') }} ({{ fcur }})<input v-model.number="form.f.threshold" type="number" min="0" step="0.01" data-testid="hq-promo-threshold" /></label>
+            <!-- shown for the item discounts too, as the store's own page does: the stores' copies keep to it, so it is not sent unseen (review 5b80f72 F06-1) -->
+            <label v-if="!isCount(form.f.kind)" class="stack">{{ t('promo_threshold') }} ({{ fcur }})<input v-model.number="form.f.threshold" type="number" min="0" step="0.01" data-testid="hq-promo-threshold" /></label>
             <label v-if="form.f.kind === 'amount_off'" class="stack">{{ t('promo_amount') }} ({{ fcur }})<input v-model.number="form.f.value" type="number" min="0.01" step="0.01" required data-testid="hq-promo-value" /></label>
             <label v-if="pctKind(form.f.kind)" class="stack">{{ form.f.kind === 'dish_second' ? t('promo.second_pct') : t('promo_percent') }}<input v-model.number="form.f.value" type="number" min="1" max="100" step="0.5" required data-testid="hq-promo-pct" /></label>
             <label v-if="form.f.kind === 'percent_off'" class="stack">{{ t('promo_cap') }} ({{ fcur }})<input v-model="form.f.cap" type="number" min="0" step="0.01" :placeholder="t('unlimited')" /></label>

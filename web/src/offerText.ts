@@ -44,6 +44,20 @@ export function promoText(p: PromoRule, currency: string, tr: Tr): string {
   return tr('pr.over', { th, what })
 }
 
+// offerParts is a promotion in two parts, as a customer's offers list shows
+// it: what it gives ("减 ₱20", "第二件半价") and when ("满 ₱200 可用"). A
+// product promotion says its own rule: only a free-delivery promotion reads
+// "免配送费" (review 5b80f72 F01-1: a second-one-half-price promotion used to).
+export function offerParts(p: PromoRule, currency: string, tr: Tr): { gives: string; when: string } {
+  let gives = tr('pr.free_delivery')
+  if (p.kind === 'amount_off') gives = tr('pr.amount_off_sp', { amt: money(p.value, currency) })
+  else if (p.kind === 'percent_off') gives = tr('pr.percent_off_sp', { pct: p.value / 100, zhe: (100 - p.value / 100) / 10 })
+  else if (p.kind !== 'free_delivery') gives = promoText({ ...p, threshold: 0 }, currency, tr)
+  let when = p.threshold > 0 ? tr('mo.over', { amt: money(p.threshold, currency) }) : tr('mo.any')
+  if (p.kind === 'percent_off' && p.max_discount) when += tr('pr.cap_sp', { amt: money(p.max_discount, currency) })
+  return { gives, when }
+}
+
 // dishTag is a product promotion as the product shows it: "8折" says it all
 // on the product itself; "second one half price" stays whole.
 export function dishTag(p: PromoRule, currency: string, tr: Tr): string {

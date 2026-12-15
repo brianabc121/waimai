@@ -17,9 +17,13 @@ function unitsOff(p: Promotion, units: number[]): number {
   return off
 }
 
-// dishSavings is what the dish promotions take off lines in all.
+// dishSavings is what the dish promotions take off lines in all. A promotion
+// with a minimum spend counts only once the lines together cost that much,
+// before any discount, as the server's dishOnly has it (review 5b80f72 F01-2:
+// the cart bar took the discount off below the minimum, the checkout did not).
 export function dishSavings(promos: Promotion[], lines: { item_id: number; unit: number; qty: number }[]): number {
-  const dish = promos.filter(isDishPromo)
+  const sub = lines.reduce((s, l) => s + (l.unit > 0 && l.qty > 0 ? l.unit * l.qty : 0), 0)
+  const dish = promos.filter(p => isDishPromo(p) && !((p.threshold ?? 0) > sub))
   if (!dish.length) return 0
   const units = new Map<number, number[]>()
   for (const l of lines) {

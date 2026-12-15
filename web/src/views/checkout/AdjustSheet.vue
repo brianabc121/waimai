@@ -87,7 +87,18 @@ function setMode(x: '' | 'round' | 'set_total') {
   if (x === 'set_total') { s.pct = 0; s.pctOther = false }
   if (x === 'round' && !s.round && !s.roundOther) s.round = rounds.value[0] ?? 0
 }
-watch(rounds, r => { if (s.mode === 'round' && !s.roundOther && !r.includes(s.round)) s.round = r[0] ?? 0 })
+// A round-off typed under "other" and saved is not among the ones offered: it
+// comes back as typed, under "other", and is not swapped for the first one
+// offered (review 5b80f72 F01-3: opening the sheet again and pressing OK
+// changed an 18.00 round-off into 8.00). Only the saved amount, and only
+// against the first amounts worked out; after that the choice follows them.
+let saved = init?.mode === 'round' ? init.amount : 0
+watch(rounds, r => {
+  const typed = saved
+  if (afterPct.value) saved = 0
+  if (s.mode !== 'round' || s.roundOther || r.includes(s.round)) return
+  if (typed && s.round === typed) { s.roundOther = true; s.roundText = String(typed / 100) } else s.round = r[0] ?? 0
+})
 
 const needReason = computed(() => s.mode === 'set_total')
 const off = computed(() => before.value && now.value ? before.value.total - now.value.total : 0)
@@ -122,7 +133,7 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
         <div v-if="s.mode === 'round'" class="ck-chs">
           <button v-for="r in rounds" :key="r" class="ck-ch" :class="{ on: !s.roundOther && s.round === r }" data-testid="adj-round"
             @click="s.round = r; s.roundOther = false">{{ t('ck.round_to', { to: m((afterPct?.total ?? 0) - r), off: m(r) }) }}</button>
-          <button class="ck-ch" :class="{ on: s.roundOther }" @click="s.roundOther = true">{{ t('ck.other') }}</button>
+          <button class="ck-ch" :class="{ on: s.roundOther }" data-testid="adj-round-other" @click="s.roundOther = true">{{ t('ck.other') }}</button>
           <input v-if="s.roundOther" v-model="s.roundText" class="ck-in" inputmode="decimal" :placeholder="t('ck.round_hint')" data-testid="adj-round-input" />
         </div>
         <div v-if="s.mode === 'set_total'" class="ck-chs">

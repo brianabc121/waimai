@@ -141,6 +141,12 @@ async function save(andPublish: boolean) {
   if (!f.name.trim()) { error.value = t('ls.ie.e.name'); return }
   if (!f.category_id) { error.value = t('ls.ie.e.cat'); return }
   if (!f.all && !f.scope_groups.length && !f.scope_stores.length) { error.value = t('ls.ie.e.scope'); return }
+  // the box left empty is not a price of 0, and a price of 0 is asked about:
+  // every store would sell it for nothing (review 5b80f72 F06-8; the buttons
+  // do not go through the form, so "required" on the box never held)
+  const typed = f.price as number | string | null
+  if (typed === '' || typed == null || !isFinite(Number(typed)) || Number(typed) < 0) { error.value = t('ls.ie.e.price'); return }
+  if (hqPrice.value === 0 && !window.confirm(t('ls.ie.price_zero_q', { name: f.name.trim() }))) return
   busy.value = true
   try {
     if (id.value) await put(`${base.value}/items/${id.value}`, body())

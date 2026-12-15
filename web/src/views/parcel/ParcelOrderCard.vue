@@ -90,13 +90,19 @@ const co = ref<ParcelCheckout | null>(null)
 const picked = ref<number[]>([])
 const pay = ref({ balance: true, way: '' as '' | 'transfer' | 'cod', channel: 0, ref: '' })
 let payKey = newKey()
+// the preview asked for last: coupons tapped one after another, an answer for
+// the choice before does not put that choice back (review 5b80f72 F08-9)
+let previews = 0
 async function preview() {
+  const n = ++previews
   if (!canPay.value) { co.value = null; return }
   try {
-    co.value = await post<ParcelCheckout>(`/customer/orders/${props.token}/parcel/pay-preview`, { coupon_ids: picked.value })
-    picked.value = co.value.applied.map(a => a.id)
-    if (!pay.value.channel && co.value.channels.length) pay.value.channel = co.value.channels[0].id
-  } catch (e) { error.value = errText(e) }
+    const c = await post<ParcelCheckout>(`/customer/orders/${props.token}/parcel/pay-preview`, { coupon_ids: picked.value })
+    if (n !== previews) return
+    co.value = c
+    picked.value = c.applied.map(a => a.id)
+    if (!pay.value.channel && c.channels.length) pay.value.channel = c.channels[0].id
+  } catch (e) { if (n === previews) error.value = errText(e) }
 }
 watch(canPay, on => { if (on) void preview() }, { immediate: true })
 // one coupon of each kind, as at checkout
