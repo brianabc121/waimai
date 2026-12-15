@@ -57,8 +57,8 @@ var keyHQHeavy = []string{"/api/v1/hq/:mid/overview", "/api/v1/hq/:mid/sales", "
 // keyNeverParts: routes with these in them are never a key's (§6.3).
 var keyNeverParts = []string{
 	// the keys themselves and the owner's own
-	"/open-keys", "/open-usage", "/open-requests", "/role-perms",
-	// live updates: a key gets webhooks (batch 3)
+	"/open-keys", "/open-usage", "/open-requests", "/role-perms", "/webhooks",
+	// live updates: a key gets webhooks and GET /open/v1/events
 	"/events",
 	// customers' and staff's chats: their words stay out of the API
 	"/chats", "/im/", "/support", "/rider-chats", "/messages", "/typing", "/chat-location", "/chat-order",

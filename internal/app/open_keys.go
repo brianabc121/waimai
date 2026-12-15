@@ -671,6 +671,10 @@ func (a *App) RevokeOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 			WHERE id=$1 AND revoked_at IS NULL`, k.ID, u.ID, reason); err != nil {
 			return err
 		}
+		// the addresses it made go with it (§6.8)
+		if _, err := tx.Exec(ctx, `UPDATE webhook_endpoints SET deleted_at=now() WHERE key_id=$1 AND deleted_at IS NULL`, k.ID); err != nil {
+			return err
+		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "open_key.revoked",
 			map[string]any{"key_id": k.ID, "reason": reason})
 	})
@@ -722,6 +726,24 @@ func (a *App) OpenCallerByKey(ctx context.Context, token string) (*OpenCaller, e
 	} else if err != nil {
 		return nil, err
 	}
+	return a.openCallerOf(ctx, k)
+}
+
+// OpenCallerByKeyID is the key's caller by its number: what an address it
+// made may be sent (docs/OPEN_API_DESIGN.md §6.8).
+func (a *App) OpenCallerByKeyID(ctx context.Context, id int64) (*OpenCaller, error) {
+	k, err := scanOpenKey(a.DB.QueryRow(ctx, `SELECT `+openKeyCols+` FROM api_keys k WHERE k.id=$1`, id))
+	if isNoRows(err) {
+		return nil, ErrKeyInvalid
+	} else if err != nil {
+		return nil, err
+	}
+	return a.openCallerOf(ctx, k)
+}
+
+// openCallerOf is the account a key acts as: its stores with its
+// permissions, and the head office's work while the merchant is a chain.
+func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error) {
 	switch k.State {
 	case KeyRevoked:
 		return nil, ErrKeyRevoked
