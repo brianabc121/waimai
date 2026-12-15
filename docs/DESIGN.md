@@ -698,7 +698,7 @@ brian 于 2026-11-21 确认按以下推荐做法实现。
 
 ## 27. 审查 5b80f72 第 10 批上改的几处（2026-12-15，聊天、卡片、表情、粉丝群、消息助手、模型接入）
 
-迁移 00273：`chat_messages.quiet`、`support_messages.quiet`（消息助手接手的、打烊自动回复和群发卡片不算未读）；`stickers.sent_ever`（发过一次就不能当没上传过删掉，按已有发送记录回填）；`group_perks.result_posted_at`（投票结果只发一次）；`assist_learn_work` 的阶段多了 `apply`。
+迁移 00275：`chat_messages.quiet`、`support_messages.quiet`（消息助手接手的、打烊自动回复和群发卡片不算未读）；`stickers.sent_ever`（发过一次就不能当没上传过删掉，按已有发送记录回填）；`group_perks.result_posted_at`（投票结果只发一次）；`assist_learn_work` 的阶段多了 `apply`。
 
 **聊天和客服**
 
