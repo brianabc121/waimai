@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -41,12 +42,21 @@ var groupCleanup = []string{
 	`DELETE FROM chat_group_log WHERE at < now() - interval '400 days'`,
 }
 
+// groupLastGone: a message dealt with that was the group's last one is no
+// longer what the lists show of it, as one recalled (review 5b80f72 B21-3).
+func groupLastGone(ctx context.Context, q Querier, msgID int64) error {
+	_, err := q.Exec(ctx, `UPDATE chat_groups g SET last_kind='deleted', last_text='', last_sealed=NULL
+		FROM chat_group_messages m WHERE m.id=$1 AND g.id=m.group_id AND g.last_seq=m.seq`, msgID)
+	return err
+}
+
 // setGroupMsgStatus moves a group's message: out, folded, taken down.
 func setGroupMsgStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
 	extra := ""
 	switch status {
 	case "published":
-		extra = ", gone_at=NULL"
+		// put back as it was: a later delete by its author reads as theirs (B21-13)
+		extra = ", gone_at=NULL, deleted_by=''"
 	case "removed":
 		extra = ", gone_at=now(), deleted_by='platform'"
 	case "deleted":
@@ -56,6 +66,11 @@ func setGroupMsgStatus(ctx context.Context, q Querier, t *modTarget, status stri
 	}
 	if _, err := q.Exec(ctx, `UPDATE chat_group_messages SET status=$2`+extra+` WHERE id=$1`, t.ID, status); err != nil {
 		return err
+	}
+	if status != "published" {
+		if err := groupLastGone(ctx, q, t.ID); err != nil {
+			return err
+		}
 	}
 	t.Status = status
 	return notify(ctx, q, Event{GroupID: t.PostID, GroupBranch: t.BranchID})
@@ -129,18 +144,45 @@ func nextDefault(ctx context.Context, q Querier, brandID int64) error {
 func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform bool) error {
 	var branchID, brandID int64
 	var at time.Time
-	err := q.QueryRow(ctx, `UPDATE chat_groups SET status='active', dissolved_note='' WHERE id=$1 AND status='dissolved'
-		RETURNING branch_id, brand_id, coalesce(dissolved_at, now())`, groupID).Scan(&branchID, &brandID, &at)
+	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, coalesce(dissolved_at, now()) FROM chat_groups WHERE id=$1 AND status='dissolved' FOR UPDATE`,
+		groupID).Scan(&branchID, &brandID, &at)
 	if isNoRows(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := q.Exec(ctx, `UPDATE chat_group_members m SET left_at=NULL, left_how='' WHERE m.group_id=$1 AND m.left_how='dissolved'
+	// within the store's numbers like a new group (review 5b80f72 B21-21):
+	// not past the brand's groups, and back only as many as a group may have
+	rules, err := readGroupRules(ctx, q)
+	if err != nil {
+		return err
+	}
+	limits, err := storeGroupLimits(ctx, q, rules, branchID)
+	if err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' ORDER BY id FOR UPDATE`, brandID); err != nil {
+		return err
+	}
+	var n int
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM chat_groups WHERE brand_id=$1 AND status='active'`, brandID).Scan(&n); err != nil {
+		return err
+	}
+	if n >= limits.MaxGroups {
+		e := Err(http.StatusConflict, "GROUP_LIMIT", "this brand has as many groups as it may have")
+		e.Details = map[string]any{"limit": limits.MaxGroups}
+		return e
+	}
+	if _, err := q.Exec(ctx, `UPDATE chat_groups SET status='active', dissolved_note='' WHERE id=$1`, groupID); err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `UPDATE chat_group_members u SET left_at=NULL, left_how='' WHERE u.group_id=$1 AND u.customer_id IN (
+		SELECT m.customer_id FROM chat_group_members m WHERE m.group_id=$1 AND m.left_how='dissolved'
 		AND m.left_at >= $2::timestamptz - interval '1 minute'
 		AND NOT EXISTS (SELECT 1 FROM chat_group_members o WHERE o.brand_id = m.brand_id AND o.customer_id = m.customer_id AND o.left_at IS NULL)
-		AND NOT EXISTS (SELECT 1 FROM chat_group_bans b WHERE b.brand_id = m.brand_id AND b.customer_id = m.customer_id)`, groupID, at); err != nil {
+		AND NOT EXISTS (SELECT 1 FROM chat_group_bans b WHERE b.brand_id = m.brand_id AND b.customer_id = m.customer_id)
+		ORDER BY m.joined_at, m.customer_id LIMIT $3)`, groupID, at, limits.MaxMembers); err != nil {
 		return err
 	}
 	if _, err := q.Exec(ctx, `UPDATE chat_groups SET members = (SELECT count(*) FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL)

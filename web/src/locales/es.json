@@ -5206,6 +5206,7 @@
  "kb.why.too_long": "Respuesta demasiado larga",
  "kb.why.live_conflict": "No coincide con el panel",
  "kb.why.manual_conflict": "Distinta de tu propia respuesta",
+ "kb.why.paused_conflict": "Parecida a una respuesta que desactivaste",
  "kb.why.trial_failed": "No pasó su prueba",
  "kb.why.trial_wrong": "Su prueba dijo otra cosa que el personal",
  "kb.why.daily_max": "Ya aprendió bastante hoy",

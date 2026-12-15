@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -102,7 +103,8 @@ func sizeOf(u *AssistKBUsage) kbSize {
 func (a *App) kbRuns(ctx context.Context, where string, limit int, args ...any) ([]AssistKBRun, error) {
 	rows, err := a.DB.Query(ctx, `SELECT r.id, r.branch_id, COALESCE(b.name, ''), r.trigger, r.status, r.before, r.after, r.groups, r.cleaned,
 			r.archived, r.replay, r.still_full, r.error, r.started_at, r.done_at, r.undone_at,
-			r.status='done' AND r.done_at > now() - make_interval(days => `+fmt.Sprint(kbUndoDays)+`)
+			(r.status='done' OR (r.status='failed' AND EXISTS (SELECT 1 FROM assist_kb_history h WHERE h.run_id = r.id)))
+				AND COALESCE(r.done_at, r.started_at) > now() - make_interval(days => `+fmt.Sprint(kbUndoDays)+`)
 		FROM assist_kb_runs r LEFT JOIN branches b ON b.id = r.branch_id WHERE `+where+fmt.Sprintf(` ORDER BY r.id DESC LIMIT %d`, limit), args...)
 	if err != nil {
 		return nil, err
@@ -215,17 +217,18 @@ type kbRunPiece struct {
 	used     int
 	items    []int64
 	updated  time.Time
+	brand    int64 // the brand it answers for, 0 for all the store's
 }
 
 func (a *App) kbRunPieces(ctx context.Context, q Querier, branchID int64, where string) ([]kbRunPiece, error) {
-	rows, err := q.Query(ctx, `SELECT id, kind, question, answer, variants, origin, status, used_count, item_ids, updated_at FROM assist_faqs
-		WHERE branch_id=$1 AND `+where+` ORDER BY sort, id`, branchID)
+	rows, err := q.Query(ctx, `SELECT id, kind, question, answer, variants, origin, status, used_count, item_ids, updated_at, COALESCE(brand_id, 0)
+		FROM assist_faqs WHERE branch_id=$1 AND `+where+` ORDER BY sort, id`, branchID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (kbRunPiece, error) {
 		var p kbRunPiece
-		return p, r.Scan(&p.id, &p.kind, &p.q, &p.a, &p.variants, &p.origin, &p.status, &p.used, &p.items, &p.updated)
+		return p, r.Scan(&p.id, &p.kind, &p.q, &p.a, &p.variants, &p.origin, &p.status, &p.used, &p.items, &p.updated, &p.brand)
 	})
 }
 
@@ -400,9 +403,12 @@ func (a *App) kbClean(ctx context.Context, runID, branchID int64, l AssistKBLimi
 		}
 		keep := map[string]int{}
 		for i, p := range ps {
-			key := p.kind + ":" + normQ(p.q)
+			// the same brand's, and alike in force: one in use is never
+			// dropped for one paused, nor one brand's for another's (review
+			// 5b80f72 B22b-2, B22b-3)
+			key := fmt.Sprintf("%d:%s:", p.brand, p.status) + p.kind + ":" + normQ(p.q)
 			if p.kind == "rule" {
-				key = "rule:" + normQ(p.a)
+				key = fmt.Sprintf("%d:%s:", p.brand, p.status) + "rule:" + normQ(p.a)
 			}
 			j, ok := keep[key]
 			if !ok {
@@ -475,8 +481,8 @@ func (a *App) kbClean(ctx context.Context, runID, branchID int64, l AssistKBLimi
 func kbGroupsOf(ps []kbRunPiece) []kbGroup {
 	var groups []kbGroup
 	alike := func(x, y kbRunPiece) bool {
-		if x.kind != y.kind {
-			return false
+		if x.kind != y.kind || x.brand != y.brand {
+			return false // one brand's answers are not merged into another's (B22b-3)
 		}
 		if x.kind == "rule" {
 			return faqScore(x.a, faqTokens(y.a)) >= 0.5 && faqScore(y.a, faqTokens(x.a)) >= 0.5
@@ -634,12 +640,16 @@ func kbArchiveDown(ctx context.Context, tx pgx.Tx, runID, branchID int64, l Assi
 		}
 		var id int64
 		var q, ans string
-		err = tx.QueryRow(ctx, `SELECT f.id, f.question, f.answer FROM assist_faqs f WHERE f.branch_id=$1 AND f.kind=$2 AND f.origin <> 'manual'
-			AND f.status IN `+kbCounted+` ORDER BY `+kbValueSQL+`, f.last_used_at NULLS FIRST, f.id LIMIT 1`, branchID, kind).Scan(&id, &q, &ans)
-		if isNoRows(err) && kind == "rule" {
-			kind = "faq"
-			err = tx.QueryRow(ctx, `SELECT f.id, f.question, f.answer FROM assist_faqs f WHERE f.branch_id=$1 AND f.kind='faq' AND f.origin <> 'manual'
-				AND f.status IN `+kbCounted+` ORDER BY `+kbValueSQL+`, f.last_used_at NULLS FIRST, f.id LIMIT 1`, branchID).Scan(&id, &q, &ans)
+		pick := func(kind string) error {
+			return tx.QueryRow(ctx, `SELECT f.id, f.question, f.answer FROM assist_faqs f WHERE f.branch_id=$1 AND f.kind=$2 AND f.origin <> 'manual'
+				AND f.status IN `+kbCounted+` ORDER BY `+kbValueSQL+`, f.last_used_at NULLS FIRST, f.id LIMIT 1`, branchID, kind).Scan(&id, &q, &ans)
+		}
+		err = pick(kind)
+		// none learnt of that kind: the other kind's learnt ones count too
+		// (review 5b80f72 B22b-26)
+		if isNoRows(err) {
+			kind = map[string]string{"faq": "rule", "rule": "faq"}[kind]
+			err = pick(kind)
 		}
 		if isNoRows(err) {
 			return n, nil // only the owner's are left
@@ -881,7 +891,9 @@ func (a *App) UndoKBRun(ctx context.Context, branchID, runID int64, grp int, use
 		if err != nil {
 			return err
 		}
-		if status != "done" || done == nil || time.Since(*done) > kbUndoDays*24*time.Hour {
+		// a failed run kept what its first step did (kbClean commits on its
+		// own): that is undone as a whole (review 5b80f72 B22b-10)
+		if (status != "done" && (status != "failed" || grp != 0)) || done == nil || time.Since(*done) > kbUndoDays*24*time.Hour {
 			return Err(http.StatusConflict, "KB_UNDO", "this compression can no longer be undone")
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('assist_kb:' || $1::bigint::text, 0))`, bid); err != nil {
@@ -905,21 +917,109 @@ func (a *App) UndoKBRun(ctx context.Context, branchID, runID int64, grp int, use
 		} else if !slices.ContainsFunc(groups, func(g kbGroup) bool { return g.N == grp && g.Merged && !g.Undone }) {
 			return Err(http.StatusConflict, "KB_UNDO", "this group was not merged or was undone")
 		}
-		rows, err := tx.Query(ctx, `SELECT DISTINCT ON ((item->>'id')::bigint) item FROM assist_kb_history WHERE run_id=$1 AND `+which+`
+		rows, err := tx.Query(ctx, `SELECT DISTINCT ON ((item->>'id')::bigint) (item->>'id')::bigint, grp, action,
+				COALESCE((item->>'used_count')::int, 0), item
+			FROM assist_kb_history WHERE run_id=$1 AND `+which+`
 			ORDER BY (item->>'id')::bigint, id`, runID, arg)
 		if err != nil {
 			return err
 		}
-		items, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+		type undoItem struct {
+			id     int64
+			grp    int
+			action string
+			used   int
+			raw    []byte
+		}
+		items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (undoItem, error) {
+			var x undoItem
+			return x, r.Scan(&x.id, &x.grp, &x.action, &x.used, &x.raw)
+		})
 		if err != nil {
 			return err
 		}
-		for _, it := range items {
-			if _, err := tx.Exec(ctx, `DELETE FROM assist_faqs WHERE id = ($1::jsonb->>'id')::bigint`, it); err != nil {
+		if len(items) == 0 && status == "failed" {
+			return Err(http.StatusConflict, "KB_UNDO", "this compression left nothing to undo")
+		}
+		// what became of them since: one changed after the run (the owner's
+		// edit, a pause, a later run) is not overwritten; the undo is refused
+		// and says which (review 5b80f72 B22b-11)
+		ids := make([]int64, len(items))
+		for i, x := range items {
+			ids[i] = x.id
+		}
+		type nowRow struct {
+			updated  time.Time
+			used     int
+			lastUsed *time.Time
+		}
+		cur := map[int64]nowRow{}
+		rows, err = tx.Query(ctx, `SELECT id, updated_at, used_count, last_used_at FROM assist_faqs WHERE id = ANY($1::bigint[]) FOR UPDATE`, ids)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int64
+			var c nowRow
+			if err := rows.Scan(&id, &c.updated, &c.used, &c.lastUsed); err != nil {
+				rows.Close()
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO assist_faqs SELECT * FROM jsonb_populate_record(NULL::assist_faqs, $1::jsonb)`, it); err != nil {
+			cur[id] = c
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		changed := []int64{}
+		groupLeft := map[int]bool{} // a merged group: its merged piece is still there
+		groupUsed := map[int]int{}  // and what its pieces were used before
+		for _, x := range items {
+			c, ok := cur[x.id]
+			if ok && c.updated.After(*done) {
+				changed = append(changed, x.id)
+			}
+			if x.action == "archived" && !ok {
+				changed = append(changed, x.id) // deleted since
+			}
+			if x.action == "merged" {
+				groupLeft[x.grp] = groupLeft[x.grp] || ok
+				groupUsed[x.grp] += x.used
+			}
+		}
+		for _, x := range items {
+			if left, seen := groupLeft[x.grp]; x.action == "merged" && seen && !left {
+				changed = append(changed, x.id) // the merged piece was deleted since
+				groupLeft[x.grp] = true
+			}
+		}
+		if len(changed) > 0 {
+			slices.Sort(changed)
+			return ErrD(http.StatusConflict, "KB_UNDO_CHANGED", "pieces of this compression were changed since; undo them by hand",
+				map[string]any{"ids": slices.Compact(changed)})
+		}
+		for _, x := range items {
+			if _, err := tx.Exec(ctx, `DELETE FROM assist_faqs WHERE id=$1`, x.id); err != nil {
 				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO assist_faqs SELECT * FROM jsonb_populate_record(NULL::assist_faqs, $1::jsonb)`, x.raw); err != nil {
+				return err
+			}
+			// the uses since the run stay counted
+			c, ok := cur[x.id]
+			if !ok {
+				continue
+			}
+			then := x.used
+			if x.action == "merged" {
+				then = groupUsed[x.grp]
+			}
+			if since := c.used - then; since > 0 || c.lastUsed != nil {
+				if _, err := tx.Exec(ctx, `UPDATE assist_faqs SET used_count = used_count + $2,
+						last_used_at = CASE WHEN last_used_at IS NULL OR $3::timestamptz > last_used_at THEN $3 ELSE last_used_at END WHERE id=$1`,
+					x.id, max(since, 0), c.lastUsed); err != nil {
+					return err
+				}
 			}
 		}
 		for i := range groups {
@@ -1019,33 +1119,46 @@ func (a *App) AssistNightly(ctx context.Context) (int, error) {
 }
 
 func (a *App) assistNight(ctx context.Context, branchID int64, now time.Time) error {
+	// last week's report first, and every night until it is made: a step
+	// below that fails, or a Monday the worker did not run, loses no week
+	// (review 5b80f72 B22b-16)
+	werr := a.queueWeekly(ctx, branchID, now)
 	if err := a.kbStale(ctx, branchID); err != nil {
-		return err
+		return errors.Join(err, werr)
 	}
 	// the platform may have lowered how many customers the store remembers
 	if err := a.memoryNight(ctx, branchID); err != nil {
-		return err
+		return errors.Join(err, werr)
 	}
 	u, err := kbUsage(ctx, a.DB, branchID)
 	if err != nil {
-		return err
+		return errors.Join(err, werr)
 	}
 	if u.Pct >= u.Limits.CompressAt {
 		if _, err := a.startKBCompress(ctx, branchID, "auto", 0); err != nil && !isConflict(err) {
-			return err
+			return errors.Join(err, werr)
 		}
 	} else if u.FullSince != nil && !u.over() {
 		if err := a.inTx(ctx, func(tx pgx.Tx) error { return setKBFull(ctx, tx, branchID, false) }); err != nil {
-			return err
+			return errors.Join(err, werr)
 		}
 	}
-	if now.Weekday() == time.Monday {
-		monday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -7)
-		return a.inTx(ctx, func(tx pgx.Tx) error {
-			return enqueue(ctx, tx, "assist_weekly", weeklyJob{Branch: branchID, Week: monday.Format("2006-01-02")})
-		})
-	}
-	return nil
+	return werr
+}
+
+// queueWeekly asks for last week's report unless it is made or asked for.
+func (a *App) queueWeekly(ctx context.Context, branchID int64, now time.Time) error {
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	week := day.AddDate(0, 0, -(int(now.Weekday())+6)%7-7).Format("2006-01-02")
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var have bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assist_weekly WHERE branch_id=$1 AND week=$2::text::date)
+			OR EXISTS (SELECT 1 FROM jobs WHERE kind='assist_weekly' AND status='pending' AND (payload->>'branch')::bigint=$1 AND payload->>'week'=$2::text)`,
+			branchID, week).Scan(&have); err != nil || have {
+			return err
+		}
+		return enqueue(ctx, tx, "assist_weekly", weeklyJob{Branch: branchID, Week: week})
+	})
 }
 
 func isConflict(err error) bool { return isCode(err, "KB_BUSY") }

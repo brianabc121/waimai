@@ -366,6 +366,7 @@ extend({
   'ad.task.news_sweep': ['新闻授权到期', 'News licences ending'], 'ad.count.news_sweep': ['处理 {n} 项', '{n} handled'],
   'ad.task.rider_calls': ['结束没人接或太长的骑手通话', 'End rider calls nobody answered or that ran too long'], 'ad.count.rider_calls': ['结束 {n} 通', '{n} ended'],
   'ad.task.assist_sweep': ['消息助手到时转交和结束', 'Assistant hand-overs and closing by time'], 'ad.count.assist_sweep': ['处理 {n} 条', '{n} moved'],
+  'ad.task.assist_learn_resume': ['消息助手学习中断后接着做', 'Assistant learning picked up after a stop'], 'ad.count.assist_learn_resume': ['接着做 {n} 项', '{n} resumed'],
   'ad.task.ai_batch_poll': ['读取夜间批量结果', 'Read the night batches'], 'ad.count.ai_batch_poll': ['读了 {n} 条', '{n} read'],
   'ad.task.move_files': ['搬迁旧文件到对象存储', 'Move old files to the object store'], 'ad.count.move_files': ['处理 {n} 个', '{n} handled'],
   'ad.task.check_domains': ['检查商家自己的域名', 'Check merchants\' own domains'], 'ad.count.check_domains': ['检查 {n} 个', '{n} checked'],

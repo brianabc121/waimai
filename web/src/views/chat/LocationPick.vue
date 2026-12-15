@@ -30,7 +30,9 @@ const note = ref('')
 interface Row { kind: 'me' | 'pin' | 'place'; label: string; detail?: string; at: LatLng; distance_m?: number }
 const rows = ref<Row[]>([]), chosen = ref<Row | null>(null), looking = ref(false)
 const q = ref(''), typing = ref(false), found = ref<Place[]>([])
-let settle = 0, typeTimer = 0, seq = 0
+// seq for the places around the pin, typeSeq for the search: one does not
+// throw away the other's answer (review 5b80f72 F10a-14)
+let settle = 0, typeTimer = 0, seq = 0, typeSeq = 0
 
 onMounted(async () => {
   key.value = await mapsKey()
@@ -90,12 +92,12 @@ function onType() {
   clearTimeout(typeTimer)
   const text = q.value.trim()
   typing.value = text.length >= 2
-  if (!typing.value) { found.value = []; return }
+  if (!typing.value) { typeSeq++; found.value = []; return }
   typeTimer = window.setTimeout(async () => {
-    const n = ++seq
+    const n = ++typeSeq
     looking.value = true
     const list = await (map.value?.suggest(text) ?? Promise.resolve([] as Place[])).catch(() => [] as Place[])
-    if (n !== seq) return
+    if (n !== typeSeq) return
     looking.value = false; found.value = list
   }, 300)
 }

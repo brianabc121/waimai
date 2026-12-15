@@ -92,6 +92,8 @@ func (m *RiderMessage) seenBy(admin bool) {
 		return
 	}
 	m.Kind, m.Body, m.URL, m.PosterURL, m.Sec, m.Loc, m.Tr, m.Reacts, m.lang = "text", "", "", "", 0, nil, "", nil, ""
+	// what it quoted goes with it, as in the store's chat (review 5b80f72 B19-9)
+	m.Reply = nil
 }
 
 // RiderChatRecall takes back one of the viewer's messages within 15 minutes.

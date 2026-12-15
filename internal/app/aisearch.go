@@ -195,6 +195,10 @@ var geoBotLists = map[string]string{
 	"MistralAI-User":  "https://mistral.ai/mistralai-user-ips.json",
 }
 
+// geoListsRetry: how soon a list never read yet is tried again (review
+// 5b80f72 B23-10); a variable for the tests
+var geoListsRetry = 5 * time.Minute
+
 const (
 	// geoListsEvery: how often the lists are read again
 	geoListsEvery = 24 * time.Hour
@@ -268,8 +272,8 @@ func (g *GeoTally) forBrand(day, what string, brand int64, once string) bool {
 }
 
 // readLists reads the addresses the AIs publish; a list that cannot be read
-// keeps the one read before.
-func (g *GeoTally) readLists(ctx context.Context) {
+// keeps the one read before. It says whether each AI has a list now.
+func (g *GeoTally) readLists(ctx context.Context) bool {
 	// the addresses are ours, not anyone's to give: the ordinary client
 	c := &http.Client{Timeout: 20 * time.Second}
 	defer c.CloseIdleConnections()
@@ -284,6 +288,28 @@ func (g *GeoTally) readLists(ctx context.Context) {
 		}
 		if err := g.Trust(bot, list...); err != nil {
 			g.logf("geo: the addresses of %s: %v", bot, err)
+		}
+	}
+	// each has a list, this time's or one read before
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for bot := range geoBotLists {
+		if len(g.trusted[bot]) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// readListsTillHad reads the lists, and again every few minutes until each
+// was read once: a start while one service is down does not leave the
+// stores without their AI readers for a day.
+func (g *GeoTally) readListsTillHad(ctx context.Context) {
+	for !g.readLists(ctx) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(geoListsRetry):
 		}
 	}
 }
@@ -429,7 +455,7 @@ func (g *GeoTally) Run(ctx context.Context) {
 	defer tick.Stop()
 	lists := time.NewTicker(geoListsEvery)
 	defer lists.Stop()
-	go g.readLists(ctx)
+	go g.readListsTillHad(ctx)
 	for {
 		select {
 		case <-lists.C:

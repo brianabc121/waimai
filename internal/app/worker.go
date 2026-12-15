@@ -37,6 +37,8 @@ var workerTasks = []struct {
 	{"rider_trips", tripInterval},
 	{"jobs", workerTick},
 	{"assist_sweep", workerTick},
+	// a learning's step that stopped half-way (review 5b80f72 B22b-14)
+	{"assist_learn_resume", workerTick},
 	{"ai_batch_poll", aiBatchCheck},
 	{"move_files", workerTick}, // only while files are being moved
 	{"check_domains", tripInterval},
@@ -271,6 +273,7 @@ func (w *Worker) tickOrders(ctx context.Context) {
 func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
+	w.runTask(ctx, "assist_learn_resume", a.AssistLearnResume)
 	// the stores' posts and the news, each at its time (docs/NEWS_DESIGN.md §6.3)
 	w.runTask(ctx, "publish_posts", func(ctx context.Context) (int, error) {
 		n, err := a.PublishDuePosts(ctx)

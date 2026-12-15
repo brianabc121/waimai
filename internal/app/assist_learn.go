@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -133,7 +134,7 @@ func (a *App) keepStyle(ctx context.Context, tx pgx.Tx, branchID, threadID, msgI
 	}
 	var name string
 	_ = tx.QueryRow(ctx, `SELECT c.nickname FROM chat_threads t JOIN customers c ON c.id=t.customer_id WHERE t.id=$1`, threadID).Scan(&name)
-	if r := []rune(strings.TrimSpace(name)); len(r) >= 2 && strings.Contains(text, string(r[:2])) {
+	if namesCustomer(text, name) {
 		return nil
 	}
 	l, err := kbLimits(ctx, tx, branchID)
@@ -164,6 +165,42 @@ func (a *App) learnSoon(ctx context.Context, tx pgx.Tx, kind string, caseID, msg
 var wrongWords = []string{"不对", "不是这样", "错了", "不是的", "瞎说", "乱说", "wrong", "not right", "not true", "that's not", "incorrect",
 	"ไม่ใช่", "ไม่ถูก", "sai rồi", "không đúng", "faux", "incorrecto", "неправильно", "違う", "違います"}
 
+// askWrong: the same words in a question that does not say the answer is
+// wrong ("这样下单对不对？", "what's wrong with…") (review 5b80f72 B22b-23).
+var askWrong = regexp.MustCompile(`对不对|错了吗|错没错|有没有错|不是的话|不是这样吗|what'?s wrong|what is wrong|anything wrong|something wrong|is (it|that|this) (not )?(right|true|wrong)|isn'?t (it|that) (right|true)|wrong with`)
+
+// saysWrong: a customer's line says the answer was wrong ("不对不对" still does).
+func saysWrong(text string) bool {
+	t := strings.ReplaceAll(strings.ToLower(text), "不对不对", "不对，")
+	return containsAny(askWrong.ReplaceAllString(t, " "), wrongWords)
+}
+
+// genericNicks are the names a customer has before choosing one.
+var genericNicks = []string{"微信用户", "用户", "顾客", "客人", "客户", "游客", "匿名用户", "匿名", "customer", "guest", "user", "anonymous", "visitor"}
+
+var asciiName = regexp.MustCompile(`^[a-z0-9 ._'-]+$`)
+
+// namesCustomer: a text names the customer by their nickname, the whole of
+// it; a nickname nobody chose, or one of digits only, names nobody
+// (review 5b80f72 B22b-24).
+func namesCustomer(text, nick string) bool {
+	nick = strings.ToLower(strings.TrimSpace(nick))
+	if utf8.RuneCountInString(nick) < 2 || slices.Contains(genericNicks, nick) ||
+		strings.TrimFunc(nick, func(r rune) bool { return unicode.IsDigit(r) || unicode.IsPunct(r) || unicode.IsSpace(r) }) == "" {
+		return false
+	}
+	for _, g := range genericNicks {
+		if strings.HasPrefix(nick, g) && strings.TrimLeftFunc(nick[len(g):], func(r rune) bool { return unicode.IsDigit(r) || r == '_' || r == '-' }) == "" {
+			return false // 用户123456, user_8812
+		}
+	}
+	text = strings.ToLower(text)
+	if asciiName.MatchString(nick) {
+		return regexp.MustCompile(`(^|[^a-z0-9])` + regexp.QuoteMeta(nick) + `($|[^a-z0-9])`).MatchString(text)
+	}
+	return strings.Contains(text, nick)
+}
+
 // learnBadMarks puts down the code's bad signs for the learnt pieces an
 // inquiry used: the customer said it was wrong or asked for a person after
 // the assistant answered, or the staff rated it "not right".
@@ -178,7 +215,7 @@ func (a *App) learnBadMarks(ctx context.Context, w *assistWorld, rating string) 
 		switch {
 		case l.From == "assistant":
 			answered = true
-		case answered && l.From == "customer" && (containsAny(strings.ToLower(l.Text), wrongWords) || l.act == "staff"):
+		case answered && l.From == "customer" && (saysWrong(l.Text) || l.act == "staff"):
 			why = "customer_wrong"
 		}
 	}
@@ -332,19 +369,133 @@ func (a *App) runAssistLearn(ctx context.Context, j assistJob) error {
 	for i, id := range used {
 		st.Used["k"+strconv.Itoa(i+1)] = id
 	}
+	// the work and "learnt up to here" are written together: a step that
+	// fails later is picked up from the work (AssistLearnResume), not lost
+	// (review 5b80f72 B22b-14)
 	var workID int64
-	if err := a.DB.QueryRow(ctx, `INSERT INTO assist_learn_work (branch_id, case_id, note_by) VALUES ($1,$2,$3) RETURNING id`,
-		c.BranchID, c.ID, nullID(ratedBy)).Scan(&workID); err != nil {
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO assist_learn_work (branch_id, case_id, note_by) VALUES ($1,$2,$3) RETURNING id`,
+			c.BranchID, c.ID, nullID(ratedBy)).Scan(&workID); err != nil {
+			return err
+		}
+		sealed, err := a.sealLearnState(ctx, workID, &st)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE assist_learn_work SET state=$2 WHERE id=$1`, workID, sealed); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE assist_cases SET learned_at=now() WHERE id=$1`, c.ID)
 		return err
-	}
-	if err := a.saveLearnState(ctx, workID, &st); err != nil {
-		return err
-	}
-	if err := done(); err != nil {
+	}); err != nil {
 		return err
 	}
 	ctx = a.learnUse(ctx, c, w.lastCustomerID())
 	return a.learnExtract(ctx, w, workID, &st)
+}
+
+// A learning's step that stopped half-way (the database failed for a moment,
+// the worker stopped) is taken up again after learnResumeAfter, or after
+// learnBatchWait while its batch may still answer; learnResumeTries times,
+// then it is given up (review 5b80f72 B22b-14).
+const (
+	learnResumeAfter = 10 * time.Minute
+	learnBatchWait   = 26 * time.Hour
+	learnResumeTries = 3
+)
+
+// AssistLearnResume is the worker's task that takes the stopped ones up.
+func (a *App) AssistLearnResume(ctx context.Context) (int, error) {
+	rows, err := a.DB.Query(ctx, `SELECT id FROM assist_learn_work WHERE stage NOT IN ('done','failed')
+		AND updated_at < now() - make_interval(secs => $1) ORDER BY updated_at LIMIT 20`, learnResumeAfter.Seconds())
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		ok, err := a.learnResume(ctx, id)
+		if err != nil {
+			log.Printf("assist learn: resume work %d: %v", id, err)
+			continue
+		}
+		if ok {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// learnResume takes one work up again at the step it stopped in.
+func (a *App) learnResume(ctx context.Context, workID int64) (bool, error) {
+	var stage string
+	var caseID int64
+	var st *learnState
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var raw []byte
+		var updated time.Time
+		err := tx.QueryRow(ctx, `SELECT stage, case_id, state, updated_at FROM assist_learn_work WHERE id=$1 FOR UPDATE`, workID).
+			Scan(&stage, &caseID, &raw, &updated)
+		if isNoRows(err) {
+			stage = ""
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if stage == "done" || stage == "failed" || time.Since(updated) < learnResumeAfter {
+			stage = ""
+			return nil
+		}
+		if st, err = a.openLearnState(ctx, workID, raw); err != nil {
+			return err
+		}
+		// its questions are out: a batch may answer within a day
+		if _, asked := st.Asked[stage]; asked && stage != "apply" && slices.Contains(st.Batch, stage) && time.Since(updated) < learnBatchWait {
+			stage = ""
+			return nil
+		}
+		st.Resumed++
+		next := stage
+		if st.Resumed > learnResumeTries {
+			next = "failed"
+		}
+		sealed, err := a.sealLearnState(ctx, workID, st)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE assist_learn_work SET stage=$2, state=$3, updated_at=now() WHERE id=$1`, workID, next, sealed); err != nil {
+			return err
+		}
+		if next == "failed" {
+			log.Printf("assist learn: work %d given up in %s", workID, stage)
+			stage = ""
+		}
+		return nil
+	})
+	if err != nil || stage == "" {
+		return false, err
+	}
+	c, err := a.loadAssistCase(ctx, a.DB, caseID, false)
+	if isNoRows(err) {
+		_, err = a.DB.Exec(ctx, `UPDATE assist_learn_work SET stage='failed' WHERE id=$1`, workID)
+		return false, err
+	}
+	if err != nil {
+		return false, err
+	}
+	ctx = a.learnUse(ctx, c, 0)
+	if stage == "extract" {
+		w, err := a.assistLoad(ctx, c)
+		if err != nil {
+			return false, err
+		}
+		return true, a.learnExtract(ctx, w, workID, st)
+	}
+	return true, a.learnAfter(ctx, workID, learnPrev[stage])
 }
 
 // learnStopped says why a store learns nothing more now: its knowledge is
@@ -459,6 +610,10 @@ type learnState struct {
 	Answers map[string]map[string]learnAnswer `json:"answers"`
 	// TrialAt maps a trial's number to its candidate and question.
 	TrialAt []([2]int) `json:"trial_at,omitempty"`
+	// Batch: the steps whose questions went out as a batch (they may take a
+	// day); Resumed: how often a stopped step was taken up again
+	Batch   []string `json:"batch,omitempty"`
+	Resumed int      `json:"resumed,omitempty"`
 }
 
 // learnAsk is one model call of a step.
@@ -497,12 +652,17 @@ func init() {
 	}
 }
 
-// learnNext is the step after one.
-var learnNext = map[string]string{"extract": "trial", "trial": "judge", "judge": "done"}
+// learnNext is the step after one; "apply" is the judged work being written
+// (done once written).
+var learnNext = map[string]string{"extract": "trial", "trial": "judge", "judge": "apply"}
+
+// learnPrev is the step whose end starts one.
+var learnPrev = map[string]string{"trial": "extract", "judge": "trial", "apply": "judge"}
 
 // learnSend asks a step's questions: as a batch where the step and the
 // service allow it, else now, one after the other.
 func (a *App) learnSend(ctx context.Context, workID int64, stage string, asks []learnAsk) error {
+	batch := len(asks) > 0 && asks[0].step.Batch && !isStubModel(asks[0].step.Model) && a.serviceBatch(ctx, asks[0].step.Model)
 	if err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var raw []byte
 		if err := tx.QueryRow(ctx, `SELECT state FROM assist_learn_work WHERE id=$1 FOR UPDATE`, workID).Scan(&raw); err != nil {
@@ -516,6 +676,12 @@ func (a *App) learnSend(ctx context.Context, workID int64, stage string, asks []
 			st.Asked = map[string]int{}
 		}
 		st.Asked[stage] = len(asks)
+		// a step asked again (AssistLearnResume) waits for its new answers
+		delete(st.Answers, stage)
+		st.Batch = slices.DeleteFunc(st.Batch, func(x string) bool { return x == stage })
+		if batch {
+			st.Batch = append(st.Batch, stage)
+		}
 		sealed, err := a.sealLearnState(ctx, workID, st)
 		if err != nil {
 			return err
@@ -531,8 +697,7 @@ func (a *App) learnSend(ctx context.Context, workID int64, stage string, asks []
 		}
 		return a.learnAfter(ctx, workID, stage)
 	}
-	step := asks[0].step
-	if step.Batch && !isStubModel(step.Model) && a.serviceBatch(ctx, step.Model) {
+	if batch {
 		jobs := make([]aiBatchJob, len(asks))
 		for i, k := range asks {
 			u := aiUseFrom(ctx)
@@ -754,8 +919,31 @@ func (a *App) learnExtract(ctx context.Context, w *assistWorld, workID int64, st
 var oneOffWords = []string{"这次", "这单", "这一单", "今天给你", "今天给您", "你的单", "您的单", "你的订单", "您的订单", "给你免", "给您免", "送你一",
 	"送您一", "马上到", "this time", "this order", "your order", "today only", "for you today", "right away"}
 
-// hoursWords: the question is about the opening hours.
-var hoursWords = []string{"营业", "几点", "开门", "关门", "打烊", "hours", "open", "close", "เปิด", "ปิด", "giờ mở"}
+// openWords say a text is about when the store opens and closes; "几点" alone
+// may ask when to order by, or when a delivery comes (review 5b80f72 B22b-5).
+var openWords = []string{"营业", "开门", "关门", "打烊", "opening hours", "business hours", "open", "close", "เปิด", "ปิด", "giờ mở"}
+
+// hoursConflict says a text about the opening hours names a time that is
+// neither the store's nor its brand's opening or closing time.
+func (k *learnKnownSet) hoursConflict(brand int64, q, ans string) bool {
+	if !containsAny(strings.ToLower(q+" "+ans), openWords) {
+		return false
+	}
+	known := []string{k.open, k.close}
+	if h, ok := k.brandHours[brand]; ok {
+		known = append(known, h[0], h[1])
+	}
+	for _, m := range clockRe.FindAllStringSubmatch(ans, -1) {
+		t := m[1] + ":" + m[2]
+		if len(m[1]) == 1 {
+			t = "0" + t
+		}
+		if !slices.ContainsFunc(known, func(x string) bool { return x != "" && strings.HasPrefix(x, t) }) {
+			return true
+		}
+	}
+	return false
+}
 
 var clockRe = regexp.MustCompile(`([01]?\d|2[0-3])[:：]([0-5]\d)`)
 var numberRe = regexp.MustCompile(`\d+(?:\.\d+)?`)
@@ -770,6 +958,8 @@ func (a *App) learnChecked(ctx context.Context, c *assistCase, workID int64, st 
 		_, err := a.DB.Exec(ctx, `UPDATE assist_learn_work SET stage='failed' WHERE id=$1`, workID)
 		return err
 	}
+	// taken up again, it starts from the model's answer afresh
+	st.Cands, st.Wrong = nil, nil
 	st.candsFrom(out)
 	k, err := a.learnKnown(ctx, c)
 	if err != nil {
@@ -859,7 +1049,9 @@ type learnKnownSet struct {
 	words    []string // the store's own "always to the staff" words
 	open     string
 	close    string
-	maxChars int
+	// brandHours: the brands' own opening and closing times, where they have them
+	brandHours map[int64][2]string
+	maxChars   int
 }
 
 type namedRef struct {
@@ -900,6 +1092,26 @@ func (a *App) learnKnown(ctx context.Context, c *assistCase) (*learnKnownSet, er
 	}
 	k.words = s.HandoffWords
 	_ = a.DB.QueryRow(ctx, `SELECT open_time, close_time FROM branches WHERE id=$1`, c.BranchID).Scan(&k.open, &k.close)
+	k.brandHours = map[int64][2]string{}
+	brows, err := a.DB.Query(ctx, `SELECT DISTINCT b.id, b.open_time, b.close_time FROM brands b
+		WHERE (b.open_time <> '' OR b.close_time <> '') AND (b.branch_id=$1 OR b.id IN (SELECT brand_id FROM assist_faqs WHERE branch_id=$1 AND brand_id IS NOT NULL))`,
+		c.BranchID)
+	if err != nil {
+		return nil, err
+	}
+	for brows.Next() {
+		var id int64
+		var o, cl string
+		if err := brows.Scan(&id, &o, &cl); err != nil {
+			brows.Close()
+			return nil, err
+		}
+		k.brandHours[id] = [2]string{o, cl}
+	}
+	brows.Close()
+	if err := brows.Err(); err != nil {
+		return nil, err
+	}
 	l, err := kbLimits(ctx, a.DB, c.BranchID)
 	if err != nil {
 		return nil, err
@@ -919,13 +1131,21 @@ func (a *App) namedRefs(ctx context.Context, sql string, args ...any) ([]namedRe
 	})
 }
 
-// named finds the products (or promotions) a text names.
+// named finds the products (or promotions) a text names; off: one of the
+// names has none of that name on sale (one deleted with a new one of the
+// same name on sale is not off, review 5b80f72 B22b-4).
 func named(refs []namedRef, text string) (ids []int64, off bool) {
+	t := strings.ToLower(text)
+	onSale := map[string]bool{}
 	for _, r := range refs {
-		if utf8.RuneCountInString(strings.TrimSpace(r.name)) >= 2 && strings.Contains(strings.ToLower(text), strings.ToLower(r.name)) {
+		n := strings.ToLower(strings.TrimSpace(r.name))
+		if utf8.RuneCountInString(n) >= 2 && strings.Contains(t, n) {
 			ids = append(ids, r.id)
-			off = off || !r.ok
+			onSale[n] = onSale[n] || r.ok
 		}
+	}
+	for _, ok := range onSale {
+		off = off || !ok
 	}
 	return ids, off
 }
@@ -997,12 +1217,11 @@ func (a *App) learnCheck(ctx context.Context, c *assistCase, st *learnState, can
 	}
 	all := strings.ToLower(cand.Question + " " + said)
 	// 2. for every customer
-	name := []rune(strings.TrimSpace(k.customer))
 	if cand.Kind == "faq" && (st.Hand == handConfirmed || st.Hand == handNotTaken) {
 		block("one_off", "request")
 		return
 	}
-	if !cand.General || containsAny(all, oneOffWords) || (len(name) >= 2 && strings.Contains(all, strings.ToLower(string(name[:2])))) {
+	if !cand.General || containsAny(all, oneOffWords) || namesCustomer(all, k.customer) {
 		block("one_off", "")
 		return
 	}
@@ -1042,17 +1261,9 @@ func (a *App) learnCheck(ctx context.Context, c *assistCase, st *learnState, can
 		block("live_conflict", "promo_ended")
 		return
 	}
-	if containsAny(strings.ToLower(cand.Question+" "+cand.Answer), hoursWords) {
-		for _, m := range clockRe.FindAllStringSubmatch(said, -1) {
-			t := m[1] + ":" + m[2]
-			if len(m[1]) == 1 {
-				t = "0" + t
-			}
-			if !strings.HasPrefix(k.open, t) && !strings.HasPrefix(k.close, t) {
-				block("live_conflict", "hours")
-				return
-			}
-		}
+	if k.hoursConflict(c.BrandID, cand.Question, said) {
+		block("live_conflict", "hours")
+		return
 	}
 	about := cand.Question
 	if cand.Kind == "rule" {
@@ -1079,6 +1290,11 @@ func (a *App) learnCheck(ctx context.Context, c *assistCase, st *learnState, can
 		case p.origin == "manual":
 			block("manual_conflict", strconv.FormatInt(p.id, 10))
 			return
+		case cand.Kind == "faq" && k.status[p.id] == kbPaused && ownerPaused(k.paused[p.id]):
+			// one the owner paused, or that went wrong twice, is not opened
+			// again by a staff's like answer (review 5b80f72 B22b-15)
+			block("paused_conflict", strconv.FormatInt(p.id, 10))
+			return
 		case cand.Kind == "faq" && sameAnswer(p.a, cand.Answer) && k.status[p.id] != kbPaused:
 			block("known", "")
 			return
@@ -1095,6 +1311,12 @@ func (a *App) learnCheck(ctx context.Context, c *assistCase, st *learnState, can
 		}
 	}
 	pass("matches_store")
+}
+
+// ownerPaused: paused by the owner, or for two bad signs; the learning
+// leaves those to the owner.
+func ownerPaused(reason string) bool {
+	return reason == "owner" || reason == "bad"
 }
 
 // learnQuestions are what a candidate is tried on: the question the
@@ -1317,8 +1539,18 @@ func (a *App) learnApply(ctx context.Context, c *assistCase, workID int64, st *l
 	if err != nil {
 		return err
 	}
+	gone := false
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('assist_kb:' || $1::bigint::text, 0))`, c.BranchID); err != nil {
+			return err
+		}
+		// written once: a second taker finds it done
+		var stage string
+		if err := tx.QueryRow(ctx, `SELECT stage FROM assist_learn_work WHERE id=$1 FOR UPDATE`, workID).Scan(&stage); err != nil || stage != "apply" {
+			gone = err == nil || isNoRows(err)
+			if gone {
+				return nil
+			}
 			return err
 		}
 		for i := range st.Cands {
@@ -1333,7 +1565,7 @@ func (a *App) learnApply(ctx context.Context, c *assistCase, workID int64, st *l
 		_, err = tx.Exec(ctx, `UPDATE assist_learn_work SET stage='done', state=$2, updated_at=now() WHERE id=$1`, workID, sealed)
 		return err
 	})
-	if err != nil {
+	if err != nil || gone {
 		return err
 	}
 	// what the staff said otherwise counts against the pieces it was about
@@ -1377,16 +1609,30 @@ func (a *App) learnPut(ctx context.Context, tx pgx.Tx, c *assistCase, st *learnS
 		status = kbReview
 	}
 	brand := nullID(c.BrandID)
-	// a correction that puts a learnt answer right changes that answer
+	// a correction that puts a learnt answer right changes that answer; one
+	// that could not (the answer was deleted, made the owner's or paused by
+	// them since) is kept as the correction it is (review 5b80f72 B22b-19)
+	fixed := false
 	if cand.Fixes != 0 && cand.NewAnswer != "" {
-		if err := a.learnUpdate(ctx, tx, c, cand.Fixes, "", cand.NewAnswer, "corrected", cand, status, checks, msgs, ev); err != nil {
+		why, err := a.learnUpdate(ctx, tx, c, cand.Fixes, "", cand.NewAnswer, "corrected", cand, status, checks, msgs, ev)
+		if err != nil {
 			return err
 		}
+		fixed = why == ""
 	}
 	if cand.Update != 0 {
-		return a.learnUpdate(ctx, tx, c, cand.Update, cand.Question, cand.Answer, "learned", cand, status, checks, msgs, ev)
+		why, err := a.learnUpdate(ctx, tx, c, cand.Update, cand.Question, cand.Answer, "learned", cand, status, checks, msgs, ev)
+		if err != nil || why == "" {
+			return err
+		}
+		if why != "gone" {
+			// the owner's now: not learnt, and the timeline says why
+			ev.Kind, ev.Reason, ev.Detail = "blocked", why, map[string]any{"checks": cand.Checks, "detail": strconv.FormatInt(cand.Update, 10)}
+			return addLearnEvent(ctx, tx, ev)
+		}
+		// deleted since: learnt as a new one
 	}
-	if cand.Fixes != 0 && cand.NewAnswer != "" && cand.Kind == "rule" {
+	if fixed && cand.Kind == "rule" {
 		return nil // the answer it was about now says it
 	}
 	// room for one more: the learnt piece worth least makes way
@@ -1428,17 +1674,25 @@ func orEmpty(v []int64) []int64 {
 // learnUpdate gives a learnt piece the staff's newer words (the newest is
 // right: a store's rule may change), keeping the old for undo. Changed
 // twice in a week, the question is left to the staff until it settles.
+//
+// It says why it changed nothing: "gone" (deleted since), "manual_conflict"
+// (the owner made it theirs), "paused_conflict" (the owner paused it, or it
+// went wrong twice); "" when it changed it.
 func (a *App) learnUpdate(ctx context.Context, tx pgx.Tx, c *assistCase, id int64, q, ans, origin string, cand *learnCand, status string,
-	checks []byte, msgs []int64, ev learnEvent) error {
+	checks []byte, msgs []int64, ev learnEvent) (string, error) {
 	var oldQ, oldA, oldOrigin, oldStatus, oldReason string
 	var taught *int64
 	err := tx.QueryRow(ctx, `SELECT question, answer, origin, status, paused_reason, taught_by FROM assist_faqs WHERE id=$1 AND branch_id=$2 FOR UPDATE`,
 		id, c.BranchID).Scan(&oldQ, &oldA, &oldOrigin, &oldStatus, &oldReason, &taught)
-	if isNoRows(err) || (err == nil && oldOrigin == "manual") {
-		return nil // gone, or the owner made it theirs
-	}
-	if err != nil {
-		return err
+	switch {
+	case isNoRows(err) || (err == nil && oldStatus == "archived"):
+		return "gone", nil
+	case err != nil:
+		return "", err
+	case oldOrigin == "manual":
+		return "manual_conflict", nil
+	case oldStatus == kbPaused && ownerPaused(oldReason):
+		return "paused_conflict", nil
 	}
 	if q == "" {
 		q = oldQ
@@ -1446,7 +1700,7 @@ func (a *App) learnUpdate(ctx context.Context, tx pgx.Tx, c *assistCase, id int6
 	var flips int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM assist_learn_events WHERE item_id=$1 AND kind='updated' AND at > now() - make_interval(days => $2)`,
 		id, learnFlipDays).Scan(&flips); err != nil {
-		return err
+		return "", err
 	}
 	if oldStatus == kbPaused && oldReason == "flip" && flips > 0 {
 		status = kbPaused // not settled yet
@@ -1461,21 +1715,21 @@ func (a *App) learnUpdate(ctx context.Context, tx pgx.Tx, c *assistCase, id int6
 			watch_until = now() + make_interval(days => $12), item_ids=$13, promo_ids=$14, updated_at=now()
 		WHERE id=$1`, id, q, ans, origin, status, reason, prev, c.ID, msgs, nullID(cand.Staff), checks, learnWatchDays,
 		orEmpty(cand.Items), orEmpty(cand.Promos)); err != nil {
-		return err
+		return "", err
 	}
 	ev.Kind, ev.ItemID, ev.Question, ev.Answer = "updated", id, q, ans
 	ev.Detail = map[string]any{"checks": cand.Checks, "trials": len(cand.Trials), "before": oldA}
 	if err := addLearnEvent(ctx, tx, ev); err != nil {
-		return err
+		return "", err
 	}
 	if status != kbPaused && flips+1 >= learnFlipMax {
 		if _, err := tx.Exec(ctx, `UPDATE assist_faqs SET status='paused', paused_reason='flip', paused_at=now() WHERE id=$1`, id); err != nil {
-			return err
+			return "", err
 		}
-		return addLearnEvent(ctx, tx, learnEvent{BranchID: c.BranchID, BrandID: c.BrandID, Kind: "paused", Reason: "flip", ItemID: id,
+		return "", addLearnEvent(ctx, tx, learnEvent{BranchID: c.BranchID, BrandID: c.BrandID, Kind: "paused", Reason: "flip", ItemID: id,
 			ItemKind: cand.Kind, Question: q, Answer: ans, CaseID: c.ID})
 	}
-	return nil
+	return "", nil
 }
 
 // kbMakeRoom archives the learnt piece of this kind worth least (cost
@@ -1546,16 +1800,9 @@ func (a *App) kbStale(ctx context.Context, branchID int64) error {
 			why = "item_off"
 		case promoEnded:
 			why = "promo_ended"
-		case containsAny(strings.ToLower(text), hoursWords):
-			for _, m := range clockRe.FindAllStringSubmatch(x.ans, -1) {
-				t := m[1] + ":" + m[2]
-				if len(m[1]) == 1 {
-					t = "0" + t
-				}
-				if !strings.HasPrefix(k.open, t) && !strings.HasPrefix(k.close, t) {
-					why = "live_conflict"
-				}
-			}
+		case x.origin != "manual" && k.hoursConflict(x.brand, x.q, x.ans):
+			// the owner's own words are theirs to say (review 5b80f72 B22b-5)
+			why = "live_conflict"
 		}
 		live := kbActive
 		if x.watch != nil && x.watch.After(time.Now()) && x.origin != "manual" {

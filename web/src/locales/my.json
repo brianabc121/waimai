@@ -5206,6 +5206,7 @@
  "kb.why.too_long": "အဖြေ ရှည်လွန်းသည်",
  "kb.why.live_conflict": "နောက်ခန်း အချက်အလက်နှင့် မကိုက်ညီ",
  "kb.why.manual_conflict": "သင်ရေးထားသည့် အဖြေနှင့် မတူ",
+ "kb.why.paused_conflict": "သင်ပိတ်ထားတဲ့ အဖြေနဲ့ ဆင်တူတယ်",
  "kb.why.trial_failed": "စမ်းဖြေမှု မအောင်",
  "kb.why.trial_wrong": "စမ်းဖြေမှုက ဝန်ထမ်းပြောသည်နှင့် မတူ",
  "kb.why.daily_max": "ယနေ့ လုံလောက်အောင် သင်ယူပြီး",

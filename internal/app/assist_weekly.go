@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -265,6 +266,12 @@ func (a *App) runAssistWeekly(ctx context.Context, j weeklyJob) error {
 		return err
 	}
 	if w.Gaps, err = a.weekGaps(ctx, j.Branch, j.Week); err != nil {
+		// tried again later; only the last try keeps the counts without
+		// them, as a report once made is not made again (review 5b80f72 B22b-25)
+		if !lastJobTry(ctx) {
+			return err
+		}
+		log.Printf("assist weekly: store %d week %s: no gaps: %v", j.Branch, j.Week, err)
 		w.Gaps = []AssistGap{} // the counts still stand
 	}
 	// what the customers asked, in their own words, is sealed with the chat

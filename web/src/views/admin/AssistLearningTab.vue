@@ -163,6 +163,7 @@ onMounted(() => {
     <div v-if="error" class="banner bad" data-testid="al-error">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="al-note">{{ note }}</div>
     <div v-if="ev?.alert && ev.last" class="banner bad" data-testid="al-alert">{{ t('al.e.alert', { w: worseText(ev.last.worse) }) }}</div>
+    <div v-if="ev?.late" class="banner warn" data-testid="al-late">{{ t('al.e.late') }}</div>
 
     <template v-if="view && k">
       <div class="al-kpis" data-testid="al-kpis">

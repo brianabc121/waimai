@@ -19,7 +19,7 @@ import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerVi
 import { couponTitle } from '../../coupons'
 import {
   claimGroupPerk, clientId, groupError, groupImageUrl, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup,
-  leaveGroup, reactGroupMsg, recallGroupMsg, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
+  leaveGroup, quoteLine, quoteOf, reactGroupMsg, recallGroupMsg, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
   type GroupView, type PerkView,
 } from '../../groups'
 import CardMessage from '../chat/CardMessage.vue'
@@ -55,9 +55,12 @@ const more = ref(false), error = ref(''), notice = ref(''), ready = ref(false)
 const box = ref<HTMLElement | null>(null)
 const signedIn = ref(false)
 
-// What this page is still sending, or could not send.
-interface Pending { m: GroupMsg; state: 'sending' | 'failed'; again: () => Promise<GroupMsg> }
+// What this page is still sending, or could not send; g is the group it was
+// written in (the page may open another group meanwhile: review 5b80f72
+// F10b-5), gated one the community's first words stopped.
+interface Pending { m: GroupMsg; g: number; state: 'sending' | 'failed'; again: () => Promise<GroupMsg>; gated?: boolean }
 const pending = reactive<Pending[]>([])
+const pendingHere = computed(() => pending.filter(p => p.g === gid.value))
 
 // how the list scrolls (docs/IM_UX_DESIGN.md §6.4): earlier messages come in
 // at the top without a jump; new ones count on the "↓" button while reading above
@@ -138,15 +141,17 @@ function changed(ms: GroupMsg[] | undefined, now: number | undefined) {
 }
 async function load(hint = false) {
   if (!signedIn.value || !gid.value) return
-  const first = !ready.value
+  const first = !ready.value, g = gid.value
   if (hint && !first && state && lastSeq() > 0 && Date.now() - fullAt < 60_000) {
     const n = await groupNews(gid.value, lastSeq(), since)
+    if (g !== gid.value) return // another group opened meanwhile
     add(n.messages)
     takeAway(n.gone)
     changed(n.changed, n.now)
     if (n.state === state) { markRead(); return }
   }
   const v = await groupPage(gid.value, first ? {} : { after: lastSeq(), since })
+  if (g !== gid.value) return
   view.value = v
   if (!first) changed(v.changed, v.now)
   else if (v.now) since = v.now
@@ -188,12 +193,19 @@ onMounted(async () => {
   await fromCache()
   await load().catch(e => { error.value = groupError(e) })
 })
-onBeforeUnmount(() => { clearInterval(tick); clearInterval(rushTimer); markRead(true) })
+let alive = true
+onBeforeUnmount(() => { alive = false; clearInterval(tick); clearInterval(rushTimer); markRead(true) })
 watch(gid, (now, was) => {
   // the words being written, and the message answered, stay with the group they were for (review 58fcf7d L43)
   if (was) { clearTimeout(draftTimer); setDraft(`group:${was}`, draft.value) }
   draft.value = now ? draftOf(`group:${now}`) : ''; answering.value = null; atStore.value = false
-  ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSent = readSeen = readAt = 0; void load().catch(e => { error.value = groupError(e) }) })
+  // nothing of the group before stays: its messages on their way go to it
+  // and are not shown here, its live hints stop (review 5b80f72 F10b-5)
+  more.value = false; newSeq.value = 0; newCount.value = 0; ats.value = []; error.value = ''; notice.value = ''; picked.value = 0; tapped.clear()
+  gateThen = null; countDown(0)
+  ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSent = readSeen = readAt = 0
+  live.reconnect()
+  void load().catch(e => { error.value = groupError(e) }) })
 
 // older reads the page before the first message shown; the scroller keeps
 // what was on screen where it was
@@ -201,8 +213,10 @@ let readingOlder: Promise<void> | null = null
 function older(): Promise<void> {
   return readingOlder ??= (async () => {
     if (!list.value.length || !more.value) return
+    const g = gid.value
     try {
       const v = await groupPage(gid.value, { before: list.value[0].seq })
+      if (g !== gid.value) return
       more.value = v.more
       seedStickers(side, v.messages.flatMap(m => m.sticker ? [m.sticker] : []))
       list.value = [...v.messages.filter(m => !list.value.some(x => x.seq === m.seq)), ...list.value]
@@ -238,34 +252,56 @@ const canSend = computed(() => !!me.value?.member && !!me.value.can_send && view
 async function deliver(p: Pending) {
   p.state = 'sending'
   try {
-    add([await p.again()]); touched()
+    const m = await p.again()
+    if (p.g !== gid.value) { const i = pending.indexOf(p); if (i >= 0) pending.splice(i, 1); return }
+    add([m]); touched()
     const slow = view.value?.me.slow_secs ?? 0
     if (slow > 0) countDown(slow)
   } catch (e) {
     p.state = 'failed'
-    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { gateThen = () => deliver(p); await openGate(); return }
+    if (p.g !== gid.value) return
+    // stopped by the first words: sent again once they are passed, with the
+    // other messages so stopped (review 5b80f72 F10b-8)
+    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { p.gated = true; if (!gate.open) await openGate(); return }
     if (e instanceof ApiError && e.code === 'TOO_SOON') countDown(Number(e.details?.wait_secs ?? 1))
     notice.value = groupError(e)
     void load().catch(() => null) // why it failed may show: muted, left, the group closed
   }
 }
-function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}) {
-  if (!canSend.value) return
-  if (me.value?.gate?.length) { gateThen = () => queue(s, shown); void openGate(); return }
-  const client_id = clientId()
+// The messages go one after the other, in the order written: a caption after
+// its pictures, the words after the cards; in a slow group each waits for
+// the time the group asks between two (review 5b80f72 F10b-4, F10b-9).
+let line: Promise<unknown> = Promise.resolve()
+const sleep = (ms: number) => new Promise(r => window.setTimeout(r, ms))
+function post(p: Pending) {
+  p.state = 'sending'
+  line = line.then(async () => {
+    while (alive && p.g === gid.value && wait.value > 0) await sleep(300)
+    if (alive && pending.includes(p)) await deliver(p)
+  }).catch(() => null)
+}
+// queue says whether it took the message: one the page cannot send yet is
+// left where it was written (review 5b80f72 F10b-7)
+function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}): boolean {
+  if (!canSend.value) return false
+  if (me.value?.gate?.length) { gateThen = () => queue(s, shown); void openGate(); return false }
+  const client_id = clientId(), g = gid.value
   const m: GroupMsg = { id: 0, seq: Number.MAX_SAFE_INTEGER - pending.length, who: { kind: 'customer', name: me.value?.nickname ?? '' }, mine: true, kind: s.kind,
     body: s.body, status: 'published', client_id, sent_at: new Date().toISOString(), at_store: s.at_store, ...shown }
-  const p: Pending = { m, state: 'sending', again: () => sendToGroup(gid.value, { ...s, client_id }) }
+  const p: Pending = { m, g, state: 'sending', again: () => sendToGroup(g, { ...s, client_id }) }
   pending.push(p)
   toBottom()
-  void deliver(pending[pending.length - 1])
+  post(pending[pending.length - 1])
+  return true
 }
 function send() {
   const text = draft.value.trim()
   if (!text || wait.value > 0) return
+  // the first words asked first: the text stays in the box until they are passed
+  if (canSend.value && me.value?.gate?.length) { gateThen = send; void openGate(); return }
   const reply = answering.value
-  queue({ kind: 'text', body: text, reply_to: reply?.seq, at_store: atStore.value },
-    { reply: reply ? { seq: reply.seq, name: reply.who.name, kind: reply.kind, text: reply.body ?? '' } : undefined })
+  if (!queue({ kind: 'text', body: text, reply_to: reply?.seq, at_store: atStore.value },
+    { reply: reply ? quoteOf(reply) : undefined })) return
   draft.value = ''; answering.value = null; atStore.value = false
 }
 function key(e: KeyboardEvent) {
@@ -313,15 +349,15 @@ function sendPhotos(files: File[], caption: string) {
   go()
 }
 function pickFile(file: File, local: string) {
-  const client_id = clientId()
+  const client_id = clientId(), g = gid.value
   const m: GroupMsg = { id: 0, seq: Number.MAX_SAFE_INTEGER - pending.length, who: { kind: 'customer', name: '' }, mine: true, kind: 'image', image: local,
     status: 'published', client_id, sent_at: new Date().toISOString() }
-  pending.push({ m, state: 'sending', again: async () => {
-    const up = await groupPicture(`/customer/groups/${gid.value}/images`, file)
-    return sendToGroup(gid.value, { kind: 'image', image: up.token, client_id })
+  pending.push({ m, g, state: 'sending', again: async () => {
+    const up = await groupPicture(`/customer/groups/${g}/images`, file)
+    return sendToGroup(g, { kind: 'image', image: up.token, client_id })
   } })
   toBottom()
-  void deliver(pending[pending.length - 1])
+  post(pending[pending.length - 1])
 }
 function sendCards(refs: CardRef[], note: string, views: CardView[]) {
   picking.value = false
@@ -344,7 +380,9 @@ async function passGate() {
     if (view.value) view.value.me.gate = []
     const go = gateThen
     gateThen = null
-    pending.splice(0, pending.length, ...pending.filter(p => p.state !== 'failed'))
+    // the messages the first words stopped go again; the others that failed
+    // stay, to be sent again by hand (review 5b80f72 F10b-8)
+    for (const p of pending.filter(x => x.gated && x.g === gid.value)) { p.gated = false; post(p) }
     go?.()
   } catch (e) { gate.error = communityError(e) }
 }
@@ -357,7 +395,10 @@ async function hide(m: GroupMsg) {
   picked.value = 0
   try {
     await hideInGroup(gid.value, m.seq)
-    list.value = list.value.filter(x => x.who.kind !== 'customer' || x.who.handle !== m.who.handle)
+    // a writer with no community name cannot be told from another such one
+    // here: the page is read again (review 5b80f72 F10b-16)
+    if (m.who.handle) list.value = list.value.filter(x => x.who.kind !== 'customer' || x.who.handle !== m.who.handle)
+    else { ready.value = false; state = ''; since = 0; await load() }
     notice.value = t('grp.hide_done')
     void refreshHidden()
   } catch (e) { notice.value = groupError(e) }
@@ -606,8 +647,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
             <router-link v-if="gift.status === 'unused' && view.slug" :to="storePath(view.slug)" data-testid="gc-gift-use">{{ t('cm.use') }}</router-link>
           </div>
         </div>
-        <GroupBubble v-for="p in pending" :key="p.m.client_id" :m="p.m" viewer="customer" :side="side" :brand="brand" :state="p.state"
-          @pick="p.state === 'failed' && deliver(p)" />
+        <GroupBubble v-for="p in pendingHere" :key="p.m.client_id" :m="p.m" viewer="customer" :side="side" :brand="brand" :state="p.state"
+          @pick="p.state === 'failed' && post(p)" />
         <div v-if="canSend && view.me.slow_secs > 0" class="gm-tip gc-slow">{{ t('grp.slow_tip', { n: view.me.slow_secs }) }}</div>
       </div>
       <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
@@ -621,7 +662,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
       </div>
       <template v-else>
         <div v-if="answering || atStore" class="gc-answering" data-testid="gc-answering">
-          <span v-if="answering">{{ t('grp.answering', { name: answering.who.name }) }}：{{ answering.body || t('grp.kind_' + answering.kind) }}</span>
+          <span v-if="answering">{{ t('grp.answering', { name: answering.who.name }) }}：{{ quoteLine(quoteOf(answering)) }}</span>
           <span v-else>{{ t('grp.at_store_on') }}</span>
           <button type="button" class="btn link small" :aria-label="t('close')" @click="answering = null; atStore = false">×</button>
         </div>

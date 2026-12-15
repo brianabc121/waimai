@@ -31,6 +31,8 @@ func anthropicParams(req aiRequest, o reqOpts) anthropic.MessageNewParams {
 			blocks = append(blocks, anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: base64.StdEncoding.EncodeToString(p.Data)}))
 		case p.Data != nil:
 			blocks = append(blocks, anthropic.NewImageBlockBase64(p.MediaType, base64.StdEncoding.EncodeToString(p.Data)))
+		case p.Text == "":
+			// the API turns an empty text block away (review 5b80f72 B23-5)
 		default:
 			tb := anthropic.TextBlockParam{Text: p.Text}
 			if o.cache && p.Cache {
@@ -43,15 +45,18 @@ func anthropicParams(req aiRequest, o reqOpts) anthropic.MessageNewParams {
 	if req.Schema != nil && o.schema == "prompt" {
 		system += jsonInstruction(req.Schema)
 	}
-	sys := anthropic.TextBlockParam{Text: system}
-	if o.cache && req.CacheSystem {
-		sys.CacheControl = anthropic.NewCacheControlEphemeralParam()
-	}
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(req.Model),
 		MaxTokens: int64(o.maxTokens),
-		System:    []anthropic.TextBlockParam{sys},
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(blocks...)},
+	}
+	// no system prompt: none is sent, rather than an empty block
+	if strings.TrimSpace(system) != "" {
+		sys := anthropic.TextBlockParam{Text: system}
+		if o.cache && req.CacheSystem {
+			sys.CacheControl = anthropic.NewCacheControlEphemeralParam()
+		}
+		params.System = []anthropic.TextBlockParam{sys}
 	}
 	if o.effort != "" || o.schema == "native" {
 		var oc anthropic.OutputConfigParam
@@ -131,9 +136,21 @@ func anthropicErr(ctx context.Context, err error) *aiError {
 	return transportError(ctx, err)
 }
 
+// aiCallTimeout is the longest a request waits when its caller set no
+// limit; a variable for the tests.
+var aiCallTimeout = 5 * time.Minute
+
 func (l *relayLine) anthropicOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
 	var meta callMeta
 	params := anthropicParams(req, o)
+	// a caller with no time limit gets the same as an OpenAI call: a relay
+	// that holds the line without answering does not hold the key's place
+	// for ever (review 5b80f72 B23-15)
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, aiCallTimeout)
+		defer cancel()
+	}
 	opts := []option.RequestOption{option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 		res, err := next(r)
 		if res != nil {
@@ -279,10 +296,14 @@ func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*
 		}
 	}
 	body := map[string]any{
-		"model":      req.Model,
-		"max_tokens": o.maxTokens,
-		"stream":     true,
-		"messages":   []map[string]any{{"role": "system", "content": system}, {"role": "user", "content": content}},
+		"model":    req.Model,
+		"stream":   true,
+		"messages": []map[string]any{{"role": "system", "content": system}, {"role": "user", "content": content}},
+	}
+	if o.completionTokens {
+		body["max_completion_tokens"] = o.maxTokens
+	} else {
+		body["max_tokens"] = o.maxTokens
 	}
 	if o.streamUsage {
 		body["stream_options"] = map[string]any{"include_usage": true}
@@ -308,7 +329,7 @@ func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 5*time.Minute)
+		ctx, cancel = context.WithTimeout(ctx, aiCallTimeout)
 		defer cancel()
 	}
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, l.baseURL+"/chat/completions", bytes.NewReader(raw))

@@ -5206,6 +5206,7 @@
  "kb.why.too_long": "Réponse trop longue",
  "kb.why.live_conflict": "Ne correspond pas au back-office",
  "kb.why.manual_conflict": "Diffère de votre propre réponse",
+ "kb.why.paused_conflict": "Proche d'une réponse que vous avez désactivée",
  "kb.why.trial_failed": "Essai échoué",
  "kb.why.trial_wrong": "Son essai disait autre chose que l'équipe",
  "kb.why.daily_max": "Assez appris pour aujourd'hui",

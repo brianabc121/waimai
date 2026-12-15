@@ -8,11 +8,14 @@
 // is a link and Google still finds each page. On an iPad or a computer the
 // red top bar is CustomerNav's, and this bar turns light under it.
 // 新闻 is the fourth channel (docs/NEWS_DESIGN.md §5.1), after 动态.
-// On a computer (from 1024) the place, the channels and "mine" go into a
-// column on the left (PlazaRail, docs/PLAZA_PC_DESIGN.md §5) and the content
-// gets one row on top: the channel's kinds (#tools), the search and its
-// switch (#sort). The page's button to write (#act) is a floating button on
-// a phone and the first button of that column on a computer.
+// On a computer (from 1024) there is no column on the left any more
+// (docs/PLAZA_PC_DESIGN.md §21, brian chose direction A on 2026-12-16): two
+// rows on top. The first (PlazaTop) is where to go: the place, the channels,
+// the search, the page's button to write (#act) and "我的"; the second is how
+// to look at the channel: its switch (#sort), then its kinds or filters
+// (#tools), and at its end what is shown (#info, else the city's circle).
+// The content takes the whole width under them. The button to write is a
+// floating button on a phone and an iPad.
 import { computed, onMounted, watch } from 'vue'
 import { customer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
@@ -22,14 +25,14 @@ import '../../news'
 import { wide } from '../../wide'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
-import PlazaRail from './PlazaRail.vue'
+import PlazaTop from './PlazaTop.vue'
 
 const props = defineProps<{
   channel: 'feed' | 'news' | 'market' | 'jobs'
   where: string; whereId: string
   modelValue: string; query: string; placeholder: string; searchId: string
   country?: string
-  // under the place in the left column: what the city takes in
+  // what the city takes in: at the end of the second row on a computer
   whereNote?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [v: string]; search: []; clear: []; where: [] }>()
@@ -48,21 +51,24 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
   <div v-if="wide" class="pzf pzpc mepage warm" :data-channel="channel">
     <CustomerNav active="plaza" />
     <div class="pz-pc">
-      <PlazaRail :channel="channel" :where="where" :where-id="whereId" :where-note="whereNote" @where="emit('where')">
-        <template v-if="$slots.act" #act><slot name="act" /></template>
-        <template v-if="$slots.rail" #rail><slot name="rail" /></template>
-      </PlazaRail>
-      <main class="pz-body">
-        <div class="pz-bar">
-          <div class="pz-tools"><slot name="tools" /></div>
+      <PlazaTop :channel="channel" :where="where" :where-id="whereId" :where-note="whereNote" @where="emit('where')">
+        <template #search>
           <form class="pz-search" role="search" @submit.prevent="emit('search')">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
             <input :value="modelValue" type="search" enterkeyhint="search" maxlength="60" :placeholder="placeholder" :aria-label="placeholder" :data-testid="searchId"
               @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)" />
             <button v-if="query" type="button" class="pz-x" :aria-label="t('close')" @click="emit('clear')">✕</button>
           </form>
-          <slot name="sort" />
-        </div>
+        </template>
+        <template v-if="$slots.act" #act><slot name="act" /></template>
+      </PlazaTop>
+      <div v-if="$slots.sort || $slots.tools || $slots.info || whereNote" class="pz-row2" data-testid="plaza-row2">
+        <slot name="sort" />
+        <span v-if="$slots.sort && $slots.tools" class="pz-vsep" />
+        <div class="pz-tools"><slot name="tools" /></div>
+        <div class="pz-info"><slot name="info"><small v-if="whereNote" data-testid="plaza-city-note">{{ whereNote }}</small></slot></div>
+      </div>
+      <main class="pz-body">
         <slot />
       </main>
     </div>
@@ -151,17 +157,20 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
   .pz-curve { display: none; }
   .pz-body { padding: 14px 20px 0; gap: 14px; }
 }
-/* a computer: the column on the left, the content beside it, both as wide
-   as the red bar above (docs/PLAZA_PC_DESIGN.md §4) */
-.pz-pc { max-width: 1240px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 24px; align-items: start; }
-.pzpc .pz-body { padding: 0; gap: 14px; max-width: none; margin: 0; }
-.pz-bar { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 40px; }
-.pz-tools { flex: 1 1 auto; min-width: 0; }
-.pzpc .pz-search { flex: 0 1 240px; min-width: 150px; height: 36px; background: var(--paper); border: 1px solid var(--line); }
+/* a computer: the two rows, then the content as wide as the red bar above
+   (docs/PLAZA_PC_DESIGN.md §21) */
+.pz-pc { max-width: 1240px; margin: 0 auto; padding: 10px 24px 0; }
+.pzpc .pz-body { padding: 4px 0 0; gap: 14px; max-width: none; margin: 0; }
+.pz-row2 { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 0; min-width: 0; }
+.pz-vsep { flex: none; width: 1px; height: 22px; background: var(--line); }
+.pz-tools { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pz-info { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 12px; font-size: 13px; color: var(--muted); }
+.pz-info > small, .pz-info > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.pzpc .pz-search { flex: 0 1 320px; min-width: 160px; height: 38px; background: var(--paper); border: 1px solid var(--line); }
 .pzpc .pz-search input { font-size: 14px; }
 @media (max-width: 1279px) {
-  .pz-pc { grid-template-columns: 196px minmax(0, 1fr); gap: 20px; padding: 16px 20px 0; }
-  .pzpc .pz-search { flex-basis: 170px; min-width: 130px; }
+  .pz-pc { padding: 6px 20px 0; }
+  .pzpc .pz-search { flex-basis: 220px; min-width: 130px; }
 }
 </style>
 
@@ -205,32 +214,15 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pzf .btn.gold { background: var(--gold); border-color: var(--gold); color: var(--red-deep); font-weight: 700; }
 .pzf .btn.link { border: 0; min-height: 0; padding: 4px; }
 .pzf .banner { font-size: 13px; }
-/* a channel's filter in the left column on a computer (docs/PLAZA_PC_DESIGN.md
-   §5 item 4): the kinds one under another, then chips, ranges and switches,
-   each taking effect at once */
-.pzf .rl-f { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; }
-.pzf .rl-f h4 { margin: 0 0 2px; padding: 0 12px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.pzf .rl-list { display: grid; gap: 1px; }
-.pzf .rl-list button { text-align: start; border: 0; background: none; min-height: 0; padding: 7px 12px; border-radius: 8px; color: #5d4637; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; cursor: pointer; }
-.pzf .rl-list button:hover { background: rgba(251, 231, 179, .45); }
-.pzf .rl-list button.on { background: var(--gold-soft); color: var(--red-deep); font-weight: 700; }
-.pzf .rl-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px; }
-.pzf .rl-chips button { border: 1px solid #e3d5c0; background: var(--paper); color: #5b4636; border-radius: 999px; min-height: 0; padding: 3px 11px; font-size: 13px; line-height: 1.5; cursor: pointer; }
-.pzf .rl-chips button:hover { border-color: #d2b893; }
-.pzf .rl-chips button.on { border-color: var(--red); color: var(--red); background: #fff3ee; font-weight: 600; }
-.pzf .rl-range { display: flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--muted); }
-.pzf .rl-range input { flex: 1; min-width: 0; width: 0; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--paper); color: var(--ink); }
-.pzf .rl-sw { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; font-size: 14px; color: #5d4637; cursor: pointer; line-height: 1.35; }
-.pzf .rl-sw input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--red); }
-.pzf .rl-more { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin: 0 12px; border: 0; background: none; min-height: 0; padding: 2px 0; color: var(--muted); font-size: 13px; cursor: pointer; }
-.pzf .rl-reset { justify-self: start; margin: 2px 12px 0; border: 0; background: none; min-height: 0; padding: 2px 0; color: var(--red); font-size: 13px; cursor: pointer; }
 @media (min-width: 768px) {
   .pzf .pz-fab { bottom: 32px; inset-inline-end: max(24px, calc((100vw - 1240px) / 2 + 24px)); }
 }
-/* a computer: the button to write is the first of the left column */
-.pzf .rl-act .pz-fab { position: static; justify-content: center; width: 100%; min-height: 44px; padding: 10px 14px; font-size: 15px; box-shadow: 0 4px 12px rgba(143, 37, 27, .22), inset 0 0 0 1.5px rgba(244, 207, 115, .55); }
-.pzf .rl-act .pz-fab:hover { background: var(--red-deep); }
-/* the row on top: the kinds and the switch keep to one line */
-.pzf.pzpc .pz-bar .pz-chips { flex-wrap: nowrap; margin: 0; }
-.pzf.pzpc .pz-bar .pz-seg { flex: none; }
+/* a computer: the button to write sits in the first row, beside the search */
+.pzf .pzt-act .pz-fab { position: static; height: 38px; padding: 0 18px 0 14px; font-size: 15px; box-shadow: 0 3px 10px rgba(143, 37, 27, .22), inset 0 0 0 1.5px rgba(244, 207, 115, .55); white-space: nowrap; }
+.pzf .pzt-act .pz-fab:hover { background: var(--red-deep); }
+/* the second row: the kinds keep to one line beside the switch */
+.pzf.pzpc .pz-row2 .pz-chips { flex-wrap: nowrap; margin: 0; }
+.pzf.pzpc .pz-row2 .pz-seg { flex: none; }
+.pzf.pzpc .pz-tools > .pz-chips { min-width: 0; }
+.pzf .pz-reset { flex: none; border: 0; background: none; min-height: 0; padding: 2px 0; color: var(--red); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
 </style>

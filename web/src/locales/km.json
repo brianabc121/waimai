@@ -5206,6 +5206,7 @@
  "kb.why.too_long": "ចម្លើយវែងពេក",
  "kb.why.live_conflict": "មិនត្រូវនឹងទិន្នន័យក្នុងផ្ទាំងគ្រប់គ្រង",
  "kb.why.manual_conflict": "ខុសពីចម្លើយដែលអ្នកសរសេរ",
+ "kb.why.paused_conflict": "ស្រដៀងនឹងចម្លើយដែលអ្នកបានបិទ",
  "kb.why.trial_failed": "សាកឆ្លើយមិនជាប់",
  "kb.why.trial_wrong": "សាកឆ្លើយខុសពីពាក្យបុគ្គលិក",
  "kb.why.daily_max": "ថ្ងៃនេះរៀនគ្រប់ហើយ",

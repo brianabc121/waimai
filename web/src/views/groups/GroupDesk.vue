@@ -17,7 +17,7 @@ import { noteSent, seedStickers, type StickerSide, type StickerView } from '../.
 import {
   banMember, clientId, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMessages, deskPerks, deskRead, deskReport, deskSend,
   dissolveGroup, endGroupPerk, forever, groupBans, groupError, groupLastLine, groupLink, groupLog, groupMembers, groupPicture, muteAll, muteMember,
-  MUTE_ALL_STEPS, MUTE_STEPS, groupGift, postPollResult, removeMember, resetBrandCode, resetGroupCode, setGroupReceipt, speakLine, unbanMember, updateGroup, whenShort,
+  MUTE_ALL_STEPS, MUTE_STEPS, groupGift, postPollResult, quoteLine, quoteOf, removeMember, resetBrandCode, resetGroupCode, setGroupReceipt, speakLine, unbanMember, updateGroup, whenShort,
   type GroupBan, type GroupDesk, type GroupDeskItem, type GroupLogLine, type GroupMember, type GroupMsg, type GroupSend, type PerkView, type Speak,
 } from '../../groups'
 import { offerLine, perkLine } from './perkWords'
@@ -62,6 +62,9 @@ const brandLogo = computed(() => '')
 async function load() {
   desk.value = await deskGroups(bid)
   if (!selId.value && desk.value.groups.length && window.matchMedia('(min-width: 1200px)').matches) pick(desk.value.groups[0])
+  // opened with the group in the address (a reload, a way back): its
+  // settings, members and log are read once the desk is here (review 5b80f72 F10b-1)
+  if (cur.value && filledFor.value !== cur.value.id) { fillEdit(); void loadMembers(); void loadLog() }
   if (cur.value) await loadMsgs()
 }
 const live = useLive(() => deskLive(bid), async () => { try { await load() } catch (e) { error.value = groupError(e) } })
@@ -100,7 +103,8 @@ async function older() {
   if (!g || !msgs.value.length) return
   const el = box.value, h = el?.scrollHeight ?? 0
   const r = await deskMessages(bid, g.id, { before: msgs.value[0].seq }).catch(e => { note.value = groupError(e); return null })
-  if (!r) return
+  // another group opened meanwhile: this page is not its (review 5b80f72 F10b-14)
+  if (!r || cur.value?.id !== g.id || msgsOf !== g.id) return
   more.value = r.more
   merge(r.messages)
   void nextTick(() => { if (el) el.scrollTop = el.scrollHeight - h })
@@ -108,6 +112,7 @@ async function older() {
 watch(selId, () => {
   picked.value = 0; answering.value = null; mentions.value = []; draft.value = ''; tab.value = 'info'; infoOpen.value = false
   msgsOf = 0; msgs.value = []; pending.splice(0)
+  qr.value = ''; qrFor.value = ''; filledFor.value = 0; members.value = []; log.value = []
   void loadMsgs().catch(e => { note.value = groupError(e) })
   fillEdit(); void loadMembers(); void loadLog()
 })
@@ -140,14 +145,18 @@ function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}, a
     body: s.body, status: 'published', client_id, sent_at: new Date().toISOString(), ...shown }
   pending.push({ m, g: g.id, state: 'sending', again: again ? () => again(client_id) : () => deskSend(bid, g.id, { ...s, client_id }) })
   toBottom()
-  void deliver(pending[pending.length - 1])
+  post(pending[pending.length - 1])
 }
+// one after the other, in the order written: the words after the cards and
+// the pictures they go with (review 5b80f72 F10b-9)
+let line: Promise<unknown> = Promise.resolve()
+function post(p: Pending) { p.state = 'sending'; line = line.then(() => { if (pending.includes(p)) return deliver(p) }).catch(() => null) }
 function send() {
   const text = draft.value.trim()
   if (!text) return
   const reply = answering.value
   queue({ kind: 'text', body: text, reply_to: reply?.seq, mentions: mentions.value.map(x => x.id) },
-    { mentions: mentions.value.map(x => x.name), reply: reply ? { seq: reply.seq, name: reply.who.name, kind: reply.kind, text: reply.body ?? '' } : undefined })
+    { mentions: mentions.value.map(x => x.name), reply: reply ? quoteOf(reply) : undefined })
   draft.value = ''; answering.value = null; mentions.value = []
 }
 function key(e: KeyboardEvent) {
@@ -238,9 +247,13 @@ const edit = reactive({ name: '', intro: '', notice: '', welcome: '', speak: 'or
   notice_cards: [] as CardRef[], welcome_cards: [] as CardRef[] })
 const editViews = ref<Record<string, CardView>>({})
 const saving = ref(false)
+// filledFor: the group the form was filled from; saving waits for it, so an
+// empty form never overwrites a group's settings (review 5b80f72 F10b-1)
+const filledFor = ref(0)
 function fillEdit() {
   const g = cur.value
   if (!g) return
+  filledFor.value = g.id
   Object.assign(edit, { name: g.name, intro: g.intro, notice: g.notice, welcome: g.welcome, speak: g.speak, slow_secs: g.slow_secs, is_default: g.is_default, news_on: g.news_on !== false,
     notice_cards: [...(g.notice_cards ?? [])], welcome_cards: [...(g.welcome_cards ?? [])] })
   const refs = [...edit.notice_cards, ...edit.welcome_cards]
@@ -248,7 +261,7 @@ function fillEdit() {
 }
 async function save() {
   const g = cur.value
-  if (!g || saving.value) return
+  if (!g || saving.value || filledFor.value !== g.id) return
   saving.value = true; note.value = ''
   try {
     await updateGroup(bid, g.id, { ...edit })
@@ -256,8 +269,16 @@ async function save() {
     await load()
   } catch (e) { note.value = groupError(e) } finally { saving.value = false }
 }
-const qr = ref('')
-async function showQr(code: string) { qr.value = qr.value ? '' : await QRCode.toDataURL(groupLink(code), { width: 480, margin: 1 }).catch(() => '') }
+// the picture is of the code it was drawn for: another code's button draws
+// its own, the same button puts it away (review 5b80f72 F10b-12)
+const qr = ref(''), qrFor = ref('')
+async function showQr(code: string) {
+  if (qr.value && qrFor.value === code) { qr.value = ''; qrFor.value = ''; return }
+  const g = selId.value
+  const url = await QRCode.toDataURL(groupLink(code), { width: 480, margin: 1 }).catch(() => '')
+  if (selId.value !== g) return
+  qr.value = url; qrFor.value = url ? code : ''
+}
 async function copy(code: string) {
   try { await navigator.clipboard.writeText(groupLink(code)); note.value = t('grpd.copied') } catch { note.value = groupLink(code) }
 }
@@ -294,11 +315,19 @@ async function toggleReceipt() {
 
 const members = ref<GroupMember[]>([]), mq = ref(''), mfilter = ref<'' | 'left'>(''), openMember = ref(0)
 const bans = ref<GroupBan[] | null>(null)
+// only the latest reading lands: of the group open now, for the words typed now (review 5b80f72 F10b-14)
+let memberSeq = 0
 async function loadMembers() {
   const g = cur.value
   if (!g || !talk.value) return
-  members.value = (await groupMembers(bid, g.id, mq.value.trim(), mfilter.value).catch(() => ({ members: [] }))).members
-  if (bans.value && manage.value) bans.value = (await groupBans(bid, g.brand_id).catch(() => ({ bans: [] }))).bans
+  const n = ++memberSeq
+  const got = (await groupMembers(bid, g.id, mq.value.trim(), mfilter.value).catch(() => ({ members: [] }))).members
+  if (n !== memberSeq || cur.value?.id !== g.id) return
+  members.value = got
+  if (bans.value && manage.value) {
+    const b = (await groupBans(bid, g.brand_id).catch(() => ({ bans: [] }))).bans
+    if (n === memberSeq && cur.value?.id === g.id) bans.value = b
+  }
 }
 let typing = 0
 watch([mq, mfilter], () => { clearTimeout(typing); typing = window.setTimeout(() => void loadMembers(), 250) })
@@ -314,7 +343,12 @@ function memberOf(m: GroupMsg) {
   if (!members.value.some(x => x.customer_id === cid)) { mq.value = ''; mfilter.value = '' }
 }
 const log = ref<GroupLogLine[]>([])
-async function loadLog() { if (cur.value && talk.value) log.value = (await groupLog(bid, cur.value.id).catch(() => ({ log: [] }))).log }
+async function loadLog() {
+  const g = cur.value
+  if (!g || !talk.value) return
+  const got = (await groupLog(bid, g.id).catch(() => ({ log: [] }))).log
+  if (cur.value?.id === g.id) log.value = got
+}
 function logLine(l: GroupLogLine) {
   const by = l.platform ? t('grpd.platform') : l.by || '—'
   return t('grpd.log.' + l.action, { who: l.customer || '—', by, src: l.source ? t('grpd.src.' + l.source) : '—' })
@@ -439,11 +473,11 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             </GroupBubble>
           </template>
           <GroupBubble v-for="p in pending" :key="p.m.client_id" :m="p.m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :state="p.state"
-            @pick="p.state === 'failed' && deliver(p)" />
+            @pick="p.state === 'failed' && post(p)" />
         </div>
         <template v-if="canWrite">
           <div v-if="answering || mentions.length" class="gc-answering" data-testid="gd-answering">
-            <span><b v-for="x in mentions" :key="x.id" class="gm-at">@{{ x.name }}</b><template v-if="answering">{{ t('grpd.answering', { name: answering.who.name }) }}：{{ answering.body || t('grp.kind_' + answering.kind) }}</template></span>
+            <span><b v-for="x in mentions" :key="x.id" class="gm-at">@{{ x.name }}</b><template v-if="answering">{{ t('grpd.answering', { name: answering.who.name }) }}：{{ quoteLine(quoteOf(answering)) }}</template></span>
             <button type="button" class="btn link small" :aria-label="t('close')" @click="answering = null; mentions = []">×</button>
           </div>
           <div v-if="stk" class="cp-stkwrap"><StickerPanel :side="side" @send="sendStk" @emoji="putEmoji" @locked="lockOpen = true" @close="stk = false" /></div>
@@ -503,7 +537,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <label class="chk"><input v-model="edit.is_default" type="checkbox" /> {{ t('grpd.is_default') }}</label>
           <label class="chk"><input v-model="edit.news_on" type="checkbox" data-testid="gd-news-on" /> {{ t('grpd.news_on') }}</label>
           <small class="muted">{{ t('grpd.history', { n: desk?.history_days ?? 3 }) }}</small>
-          <button v-if="manage" class="btn primary" :disabled="saving" data-testid="gd-save">{{ t('grpd.save') }}</button>
+          <button v-if="manage" class="btn primary" :disabled="saving || filledFor !== cur?.id" data-testid="gd-save">{{ t('grpd.save') }}</button>
         </fieldset>
         <template v-if="cur.status === 'active'">
           <h4>{{ t('grpd.code') }}</h4>
@@ -586,7 +620,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <small class="muted">{{ t('grpd.pk.st.' + p.state) }} · {{ p.kind === 'poll' ? t('grp.pk.voters', { n: p.voters ?? 0 }) : t('grp.pk.how', { c: p.claims ?? 0, u: p.used ?? 0 }) }}
               <template v-if="p.gone_secs"> · {{ t('grpd.pk.gone_in', { s: p.gone_secs }) }}</template></small></span>
           <button v-if="p.state !== 'ended'" type="button" class="btn link small" data-testid="gd-perk-end" @click="perkAct(p, 'end')">{{ t(p.kind === 'poll' ? 'grp.pk.end_poll' : 'grp.pk.end') }}</button>
-          <button v-else-if="p.kind === 'poll'" type="button" class="btn link small" data-testid="gd-perk-result" @click="perkAct(p, 'result')">{{ t('grp.pk.post_result') }}</button>
+          <button v-else-if="p.kind === 'poll' && !p.result_sent" type="button" class="btn link small" data-testid="gd-perk-result" @click="perkAct(p, 'result')">{{ t('grp.pk.post_result') }}</button>
         </div>
       </div>
 

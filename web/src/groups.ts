@@ -71,7 +71,7 @@ export interface PerkView {
   total?: number; left?: number; starts_at?: string; claimed?: boolean; mine_id?: number; reminded?: boolean
   question?: string; options?: PollOptionView[]; multi?: boolean; ends_at?: string; voted?: number[]; changes_left?: number; voters?: number
   // the store's: how it went
-  claims?: number; used?: number; spent?: number; gone_secs?: number; groups?: number[]; sent_at?: string; batch_id?: number
+  claims?: number; used?: number; spent?: number; gone_secs?: number; groups?: number[]; sent_at?: string; batch_id?: number; result_sent?: boolean
   // a relay (§10.5): its title is the question, its goods the options; ends_at is the deadline
   service?: 'delivery' | 'pickup'; serve_at?: string; cap?: number; taken?: number; lines?: RelayLine[]; more?: number; joined?: boolean
 }
@@ -289,11 +289,18 @@ export const speakLine = (s: Speak) => t('grp.speak.' + s)
 export function groupLastLine(kind: string, text: string): string {
   if (!kind) return t('grp.none_yet')
   if (kind === 'recalled') return t('ix.recalled_tag')
+  // the last message, taken down by the store or the platform (review 5b80f72 B21-3)
+  if (kind === 'deleted') return t('grp.deleted')
   if (kind.startsWith('sticker')) return stickerLine(kind, text)
   if (kind === 'image') return t('grp.kind_image')
   if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
   if (kind === 'perk') return t('grp.kind_perk') + (text ? ' ' + text : '')
   return text
+}
+// quoteOf is a message as an answer quotes it: a sticker's body is its
+// number, not words (review 5b80f72 F10b-11)
+export function quoteOf(m: GroupMsg): GroupQuote {
+  return { seq: m.seq, name: m.who.name, kind: m.kind, text: m.kind === 'text' ? m.body ?? '' : '' }
 }
 // quoteLine is the answered message in one line
 export function quoteLine(q: GroupQuote): string {

@@ -12,13 +12,17 @@ import CardPicker from '../chat/CardPicker.vue'
 import type { PerkDraft } from './perkDraft'
 import './perkWords'
 
-const props = defineProps<{ kind: PerkKind; bid: number; brand: number; maxPolls?: number }>()
+// tz: the store's time zone; the times here are on its clock (review 5b80f72 F10b-13)
+const props = defineProps<{ kind: PerkKind; bid: number; brand: number; maxPolls?: number; tz?: string }>()
 const f = defineModel<PerkDraft>({ required: true })
 
 const STARTS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
 const HOURS = [1, 3, 6, 12, 24, 48, 72, 168]
 const span = (m: number) => m < 60 ? t('grpd.pk.mins', { n: m }) : t('grpd.pk.hours', { n: m / 60 })
-const opensAt = () => new Date(Date.now() + f.value.starts_in * 60_000).toLocaleString(undefined, { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
+function opensAt() {
+  const at = new Date(Date.now() + f.value.starts_in * 60_000), o: Intl.DateTimeFormatOptions = { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }
+  try { return at.toLocaleString(undefined, { ...o, timeZone: props.tz || undefined }) } catch { return at.toLocaleString(undefined, o) }
+}
 
 // a product as an answer, or the relay's goods (picking is then -2)
 const picking = ref(-1)

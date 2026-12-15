@@ -5206,6 +5206,7 @@
  "kb.why.too_long": "الإجابة طويلة جدًا",
  "kb.why.live_conflict": "لا يطابق بيانات لوحة التحكم",
  "kb.why.manual_conflict": "يختلف عن إجابتك",
+ "kb.why.paused_conflict": "قريب من إجابة أوقفتها",
  "kb.why.trial_failed": "لم يجتز التجربة",
  "kb.why.trial_wrong": "تجربته قالت غير ما قاله الموظف",
  "kb.why.daily_max": "تعلّم ما يكفي اليوم",
