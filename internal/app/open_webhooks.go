@@ -988,3 +988,109 @@ func (a *App) OpenBrief(ctx context.Context, kind string, id, branchID int64) (m
 	}
 	return out, tz, err
 }
+
+// ---- the platform's (开放平台 › Webhook, §9.2) ----
+
+// AdminWebhookRow is an address as the platform lists it.
+type AdminWebhookRow struct {
+	*WebhookEndpoint
+	Merchant string `json:"merchant"`
+}
+
+// AdminWebhookSummary is every address together: how many, how the last 24
+// hours went.
+type AdminWebhookSummary struct {
+	Endpoints int `json:"endpoints"`
+	Active    int `json:"active"`
+	Failing   int `json:"failing"`
+	Disabled  int `json:"disabled"`
+	Sent24    int `json:"sent_24h"`
+	Failed24  int `json:"failed_24h"`
+	AvgMs24   int `json:"avg_ms_24h"`
+	Waiting   int `json:"waiting"`
+}
+
+type AdminWebhookList struct {
+	Items   []AdminWebhookRow   `json:"items"`
+	Total   int                 `json:"total"`
+	Summary AdminWebhookSummary `json:"summary"`
+}
+
+// AdminWebhookFilter: q is a merchant's name or an address; status is
+// active, failing (on, not getting through) or disabled.
+type AdminWebhookFilter struct {
+	Q, Status  string
+	MerchantID int64
+	Page
+}
+
+// AdminWebhooks lists every merchant's addresses, those failing first.
+func (a *App) AdminWebhooks(ctx context.Context, f AdminWebhookFilter) (*AdminWebhookList, error) {
+	cond := ""
+	switch f.Status {
+	case "":
+	case "active":
+		cond = ` AND w.status = 'active' AND w.failing_since IS NULL`
+	case "failing":
+		cond = ` AND w.status = 'active' AND w.failing_since IS NOT NULL`
+	case "disabled":
+		cond = ` AND w.status = 'disabled'`
+	default:
+		return nil, OpenFieldError("status", "active, failing or disabled")
+	}
+	q := ""
+	if s := strings.TrimSpace(f.Q); s != "" {
+		q = like(s)
+	}
+	where := ` JOIN merchants m ON m.id = w.merchant_id WHERE w.deleted_at IS NULL AND ($1::bigint = 0 OR w.merchant_id = $1)
+		AND ($2 = '' OR m.name ILIKE $2 OR w.url ILIKE $2)` + cond
+	out := &AdminWebhookList{Items: []AdminWebhookRow{}}
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM webhook_endpoints w`+where, f.MerchantID, q).Scan(&out.Total); err != nil {
+		return nil, err
+	}
+	limit, offset := f.limitOffset()
+	rows, err := a.DB.Query(ctx, `SELECT `+webhookCols+`, m.name`+webhookFrom+where+`
+		ORDER BY (w.status = 'active' AND w.failing_since IS NOT NULL) DESC, w.status, w.id DESC LIMIT $3 OFFSET $4`,
+		f.MerchantID, q, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		w := &WebhookEndpoint{}
+		var last4, merchant string
+		if err := rows.Scan(&w.ID, &w.MerchantID, &w.KeyID, &w.KeyName, &w.URL, &w.Note, &last4, &w.OldUntil, &w.Types,
+			&w.AllBranches, &w.BranchIDs, &w.PII, &w.Status, &w.DisabledAt, &w.DisabledWhy, &w.FailingFrom, &w.LastOKAt, &w.LastFailAt,
+			&w.CreatedBy, &w.CreatedAt, &w.UpdatedAt, &w.secret, &w.oldSecret, &w.Sent24, &w.Failed24, &w.Waiting, &w.AvgMs24, &merchant); err != nil {
+			return nil, err
+		}
+		w.Hint = "whsec_…" + last4
+		if w.BranchIDs == nil {
+			w.BranchIDs = []int64{}
+		}
+		out.Items = append(out.Items, AdminWebhookRow{WebhookEndpoint: w, Merchant: merchant})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	s := &out.Summary
+	err = a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status = 'active' AND failing_since IS NULL),
+			count(*) FILTER (WHERE status = 'active' AND failing_since IS NOT NULL), count(*) FILTER (WHERE status = 'disabled'),
+			(SELECT count(*) FROM webhook_deliveries d WHERE d.status = 'ok' AND d.done_at > now() - interval '24 hours'),
+			(SELECT count(*) FROM webhook_deliveries d WHERE d.attempts > 0 AND d.status <> 'ok' AND d.last_at > now() - interval '24 hours'),
+			(SELECT COALESCE(round(avg(d.last_ms)), 0)::int FROM webhook_deliveries d WHERE d.status = 'ok' AND d.done_at > now() - interval '24 hours'),
+			(SELECT count(*) FROM webhook_deliveries d WHERE d.status = 'pending')
+		FROM webhook_endpoints WHERE deleted_at IS NULL`).Scan(&s.Endpoints, &s.Active, &s.Failing, &s.Disabled, &s.Sent24, &s.Failed24,
+		&s.AvgMs24, &s.Waiting)
+	return out, err
+}
+
+// AdminResendDelivery sends an event again for the merchant (§9.2), kept
+// in the platform's log.
+func (a *App) AdminResendDelivery(ctx context.Context, actor AdminActor, w *WebhookEndpoint, deliveryID int64) error {
+	if err := a.ResendDelivery(ctx, w, deliveryID); err != nil {
+		return err
+	}
+	return adminAudit(ctx, a.DB, actor, "webhook.resend", "webhook_delivery", deliveryID,
+		map[string]any{"webhook_id": w.ID, "merchant_id": w.MerchantID})
+}

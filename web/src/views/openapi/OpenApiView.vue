@@ -10,6 +10,7 @@ import { currencySymbol, money, t, toMinor, whenText } from '../../i18n'
 import { hqOfStore, reloadUser, session } from '../../session'
 import { togglePerm } from '../../permToggle'
 import TwoStepDialog from '../TwoStepDialog.vue'
+import WebhooksPanel from './WebhooksPanel.vue'
 import './openApiStrings'
 // every module that names permissions (rp.p.*), as the role table loads them
 import '../../perms'
@@ -42,7 +43,9 @@ interface DocRoute { method: string; path: string; summary: string; limit: strin
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
-const tab = ref<'keys' | 'records' | 'docs'>((['keys', 'records', 'docs'] as const).find(x => x === route.query.tab) ?? 'keys')
+const tab = ref<'keys' | 'webhooks' | 'records' | 'docs'>((['keys', 'webhooks', 'records', 'docs'] as const).find(x => x === route.query.tab) ?? 'keys')
+// the Webhook tab's count, before it is opened too
+const hooks = ref<number | null>(null)
 watch(tab, v => router.replace({ query: { ...route.query, tab: v === 'keys' ? undefined : v } }))
 
 const error = ref(''), notice = ref('')
@@ -86,6 +89,7 @@ async function load() {
 }
 onMounted(() => {
   load()
+  get<{ webhooks: unknown[] }>(`/merchant/branches/${bid}/webhooks`).then(r => (hooks.value = r.webhooks.length)).catch(() => {})
   get<{ catalog: PermDef[] }>(`/merchant/branches/${bid}/role-perms`).then(r => (catalog.value = r.catalog)).catch(() => {})
 })
 
@@ -252,6 +256,7 @@ watch(tab, (v, was) => {
     </div>
     <div class="ox-tabs" role="tablist">
       <button type="button" role="tab" :class="{ on: tab === 'keys' }" data-testid="oa-tab-keys" @click="tab = 'keys'">{{ t('oa.tab.keys') }} <span class="muted">{{ working }}</span></button>
+      <button type="button" role="tab" :class="{ on: tab === 'webhooks' }" data-testid="oa-tab-webhooks" @click="tab = 'webhooks'">{{ t('oa.tab.webhooks') }} <span v-if="hooks !== null" class="muted">{{ hooks }}</span></button>
       <button type="button" role="tab" :class="{ on: tab === 'records' }" data-testid="oa-tab-records" @click="tab = 'records'">{{ t('oa.tab.records') }}</button>
       <button type="button" role="tab" :class="{ on: tab === 'docs' }" data-testid="oa-tab-docs" @click="tab = 'docs'">{{ t('oa.tab.docs') }}</button>
     </div>
@@ -320,6 +325,8 @@ watch(tab, (v, was) => {
         <p class="muted small">{{ t('oa.use.hint') }}</p>
       </section>
     </template>
+
+    <WebhooksPanel v-else-if="tab === 'webhooks'" :bid="bid" :stores="ownStores" :two-step="twoStep" @count="n => (hooks = n)" />
 
     <section v-else-if="tab === 'records'" class="ox-panel">
       <div class="ox-tools">

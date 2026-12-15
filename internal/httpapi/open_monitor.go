@@ -19,6 +19,10 @@ func (s *Server) openAdminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/open-api/callers/:kid/:action", s.adminOpenKeyAction) // pause, resume, revoke
 	admin.GET("/open-api/routes", s.adminOpenRoutes)
 	admin.GET("/open-api/requests", s.adminOpenRequests)
+	admin.GET("/open-api/webhooks", s.adminWebhooks)
+	admin.GET("/open-api/webhooks/:wid/deliveries", s.adminWebhookDeliveries)
+	admin.GET("/open-api/webhooks/:wid/deliveries/:did", s.adminWebhookDelivery)
+	admin.POST("/open-api/webhooks/:wid/deliveries/:did/resend", s.adminWebhookResend)
 	admin.GET("/open-limits", s.adminOpenLimits)
 	admin.PUT("/open-limits", s.adminSaveOpenLimit)
 	admin.DELETE("/open-limits", s.adminRemoveOpenLimit)

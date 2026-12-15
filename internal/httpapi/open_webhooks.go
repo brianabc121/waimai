@@ -246,6 +246,81 @@ func (s *Server) testWebhook(c *gin.Context) {
 	reply(c, gin.H{"result": r}, err)
 }
 
+// ---- the platform's: 开放平台 › Webhook (§9.2) ----
+
+func (s *Server) adminWebhooks(c *gin.Context) {
+	l, err := s.App.AdminWebhooks(c, app.AdminWebhookFilter{Q: c.Query("q"), Status: c.Query("status"),
+		MerchantID: queryInt(c, "merchant_id"), Page: queryPage(c)})
+	reply(c, l, err)
+}
+
+func (s *Server) adminWebhook(c *gin.Context) (*app.WebhookEndpoint, bool) {
+	wid, ok := idParam(c, "wid")
+	if !ok {
+		return nil, false
+	}
+	w, err := s.App.WebhookByID(c, wid)
+	if err != nil {
+		fail(c, err)
+		return nil, false
+	}
+	return w, true
+}
+
+func (s *Server) adminWebhookDeliveries(c *gin.Context) {
+	w, ok := s.adminWebhook(c)
+	if !ok {
+		return
+	}
+	l, more, err := s.App.WebhookDeliveries(c, w, c.Query("status"), int(queryInt(c, "page")))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"webhook": w, "deliveries": l, "more": more})
+}
+
+// adminWebhookDelivery: the message as it goes, the customer's contacts
+// always masked here (the platform sees no more than it needs).
+func (s *Server) adminWebhookDelivery(c *gin.Context) {
+	w, ok := s.adminWebhook(c)
+	if !ok {
+		return
+	}
+	did, ok := idParam(c, "did")
+	if !ok {
+		return
+	}
+	d, e, tries, err := s.App.WebhookDeliveryDetail(c, w, did)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	body, err := s.newEventShaper().body(c, e, false)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"delivery": d, "attempts": tries, "message": json.RawMessage(body), "message_id": evtID(e.ID),
+		"retry_waits": webhookWaitMinutes()})
+}
+
+func (s *Server) adminWebhookResend(c *gin.Context) {
+	w, ok := s.adminWebhook(c)
+	if !ok {
+		return
+	}
+	did, ok := idParam(c, "did")
+	if !ok {
+		return
+	}
+	if err := s.App.AdminResendDelivery(c, adminActor(c), w, did); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
+}
+
 // ---- a key's own, through the stable API ----
 
 func (s *Server) openWebhookRoutes(g *gin.RouterGroup) {
