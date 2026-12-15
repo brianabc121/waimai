@@ -1104,10 +1104,18 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 					return err
 				}
 			}
+			// what it was before: overturned, it goes back to that, not into
+			// the plaza when it never was there (over the day's one, or with
+			// no place: review 5b80f72 B24-6)
+			var was string
+			if err := tx.QueryRow(ctx, `SELECT plaza FROM posts WHERE id=$1 FOR UPDATE`, t.ID).Scan(&was); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='out' WHERE id=$1`, t.ID); err != nil {
 				return err
 			}
-			act, err := a.recordAction(ctx, tx, actionIn{CaseID: id, Kind: "plaza_out", Target: t, Rule: in.Rule, Auto: auto, Note: in.Note, By: actor.ID})
+			act, err := a.recordAction(ctx, tx, actionIn{CaseID: id, Kind: "plaza_out", Target: t, Rule: in.Rule, Auto: auto, Note: in.Note, By: actor.ID,
+				Targets: []map[string]any{{"k": "post", "id": t.ID, "plaza_was": was}}})
 			if err != nil {
 				return err
 			}
@@ -1340,8 +1348,10 @@ func (a *App) UnmuteCustomer(ctx context.Context, actor AdminActor, customerID i
 		if tag.RowsAffected() == 0 {
 			return Err(http.StatusConflict, "NOT_MUTED", "this customer is not muted")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE customer_id=$1 AND kind IN ('mute', 'severe')
-			AND lifted_at IS NULL AND (until IS NULL OR until > now())`, customerID); err != nil {
+		// a severe one's mute, not a severe removal with no mute (until NULL):
+		// what it took down stays down (review 5b80f72 B24-23)
+		if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE customer_id=$1 AND lifted_at IS NULL
+			AND ((kind = 'mute' AND (until IS NULL OR until > now())) OR (kind = 'severe' AND until > now()))`, customerID); err != nil {
 			return err
 		}
 		if err := tell(ctx, tx, customerID, Message{Kind: "community", Title: "你的禁言已解除", TitleEn: "You can write in the community again",
@@ -1401,6 +1411,10 @@ func (a *App) CleanupCustomer(ctx context.Context, actor AdminActor, customerID 
 				// what was waiting for a decision has one now
 				if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), closed_by=$3, decision='remove', rule=$4,
 					note='清理' WHERE target_kind=$1 AND target_id=$2 AND status='open'`, k, id, actor.ID, in.Rule); err != nil {
+					return err
+				}
+				// and those who reported it are told (review 5b80f72 B24-19)
+				if err := a.tellReporters(ctx, tx, k, id, "removed"); err != nil {
 					return err
 				}
 			}
@@ -1581,6 +1595,17 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 
 // tellReporters tells those who reported what came of it, without saying
 // what was done to the writer (§11.3).
+// contentGone: what its writer (or the post's) took down has nothing left
+// to decide: its open case is closed with note, and those who reported it
+// are told it is gone (review 5b80f72 B24-19).
+func (a *App) contentGone(ctx context.Context, tx pgx.Tx, kind string, id int64, note string) error {
+	if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note=$3
+		WHERE target_kind=$1 AND target_id=$2 AND status='open'`, kind, id, note); err != nil {
+		return err
+	}
+	return a.tellReporters(ctx, tx, kind, id, "removed")
+}
+
 func (a *App) tellReporters(ctx context.Context, tx pgx.Tx, kind string, id int64, outcome string) error {
 	rows, err := tx.Query(ctx, `UPDATE content_reports SET outcome=$3 WHERE target_kind=$1 AND target_id=$2 AND outcome=''
 		RETURNING coalesce(customer_id, 0)`, kind, id, outcome)
@@ -1640,6 +1665,11 @@ type ModAction struct {
 }
 
 func (a *App) modActions(ctx context.Context, where string, args ...any) ([]ModAction, error) {
+	return a.modActionsBy(ctx, `m.id DESC`, where, args...)
+}
+
+// modActionsBy is modActions in another order.
+func (a *App) modActionsBy(ctx context.Context, order, where string, args ...any) ([]ModAction, error) {
 	rules, err := a.communityRules(ctx)
 	if err != nil {
 		return nil, err
@@ -1649,7 +1679,7 @@ func (a *App) modActions(ctx context.Context, where string, args ...any) ([]ModA
 			coalesce(m.customer_id, 0), coalesce(m.branch_id, 0), coalesce(nullif(c.nickname, ''), b.name, '')
 		FROM moderation_actions m LEFT JOIN users u ON u.id = m.by_admin LEFT JOIN users v ON v.id = m.appeal_by
 			LEFT JOIN customers c ON c.id = m.customer_id LEFT JOIN branches b ON b.id = m.branch_id
-		WHERE `+where+` ORDER BY m.id DESC LIMIT 100`, args...)
+		WHERE `+where+` ORDER BY `+order+` LIMIT 100`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1733,7 +1763,9 @@ func (a *App) Appeal(ctx context.Context, who Reporter, actionID int64, in Appea
 func (a *App) Appeals(ctx context.Context, status string) ([]ModAction, error) {
 	switch status {
 	case "", "open":
-		return a.modActions(ctx, `m.appeal='open'`)
+		// the oldest first: past the list's 100 the newest wait, not the
+		// oldest (review 5b80f72 B24-12)
+		return a.modActionsBy(ctx, `m.appeal_at, m.id`, `m.appeal='open'`)
 	case "done":
 		return a.modActions(ctx, `m.appeal IN ('upheld', 'overturned')`)
 	}
@@ -1804,8 +1836,21 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 			}
 			switch kind {
 			case "plaza_out":
-				if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='in' WHERE id=$1 AND plaza='out'`, tid); err != nil {
-					return err
+				// back to where it was before the decision (review 5b80f72 B24-6)
+				was := "in"
+				var before []struct {
+					PlazaWas *string `json:"plaza_was"`
+				}
+				_ = json.Unmarshal(targetsJSON, &before)
+				for _, x := range before {
+					if x.PlazaWas != nil {
+						was = *x.PlazaWas
+					}
+				}
+				if was != "out" {
+					if _, err := tx.Exec(ctx, `UPDATE posts SET plaza=$2 WHERE id=$1 AND plaza='out'`, tid, was); err != nil {
+						return err
+					}
 				}
 			case "plaza_pause", "hire_off":
 				if kind == "hire_off" && branchID != nil {
@@ -1824,7 +1869,7 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
 					return err
 				}
-				forgetJobsHome()
+				afterCommit(tx, forgetJobsHome)
 			}
 			if kind == "market_off" {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET market_off_until=NULL WHERE customer_id=$1`, customerID); err != nil {
@@ -2071,14 +2116,19 @@ func (a *App) SaveCommunityRules(ctx context.Context, actor AdminActor, r Commun
 	if err := r.check(); err != nil {
 		return r, err
 	}
-	// the switch is turned on and off by itself (SetCommunityPause), never by a page saved before
-	cur, err := readCommunityRules(ctx, a.DB)
-	if err != nil {
-		return r, err
-	}
-	r.Paused, r.PausedAt = cur.Paused, cur.PausedAt
-	b, _ := json.Marshal(r)
-	err = a.inTx(ctx, func(tx pgx.Tx) error {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// the switch is turned on and off by itself (SetCommunityPause), never
+		// by a page saved before: read under the lock it takes too, so a pause
+		// pressed meanwhile is kept (review 5b80f72 B24-8)
+		if err := lockCommunity(ctx, tx); err != nil {
+			return err
+		}
+		cur, err := readCommunityRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		r.Paused, r.PausedAt = cur.Paused, cur.PausedAt
+		b, _ := json.Marshal(r)
 		if _, err := tx.Exec(ctx, `INSERT INTO community_settings (id, rules, updated_at, updated_by) VALUES (true, $1, now(), $2)
 			ON CONFLICT (id) DO UPDATE SET rules=$1, updated_at=now(), updated_by=$2`, b, actor.ID); err != nil {
 			return err
@@ -2201,8 +2251,17 @@ func (a *App) ScanWords(ctx context.Context, actor AdminActor, ids []int64) (int
 	found := 0
 	for _, k := range []string{"post", "comment", "news_comment"} {
 		table := modTable(k)
-		rows, err := a.DB.Query(ctx, `SELECT id, body FROM `+table+` WHERE status IN ('published', 'folded', 'pending')
-			AND created_at > now() - interval '90 days' ORDER BY id DESC LIMIT 20000`)
+		// one the platform kept since it was last written is not asked
+		// about again (review 5b80f72 B24-15)
+		changed := `t.created_at`
+		if k == "post" {
+			changed = `coalesce(t.edited_at, t.created_at)`
+		}
+		rows, err := a.DB.Query(ctx, `SELECT t.id, t.body FROM `+table+` t WHERE t.status IN ('published', 'folded', 'pending')
+			AND t.created_at > now() - interval '90 days'
+			AND NOT EXISTS (SELECT 1 FROM moderation_cases mc WHERE mc.target_kind = $1 AND mc.target_id = t.id AND mc.status = 'closed'
+				AND mc.decision = 'keep' AND mc.closed_at > `+changed+`)
+			ORDER BY t.id DESC LIMIT 20000`, k)
 		if err != nil {
 			return 0, err
 		}
@@ -2244,7 +2303,10 @@ func (a *App) ScanWords(ctx context.Context, actor AdminActor, ids []int64) (int
 					Priority: priority, Words: hits})
 				return err
 			})
-			if err != nil && err != ErrNotFound {
+			if err == ErrNotFound {
+				continue // gone meanwhile: no case, not counted (review 5b80f72 B24-15)
+			}
+			if err != nil {
 				return found, err
 			}
 			found++
@@ -2280,15 +2342,19 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	n := 0
+	// one that fails is left for the next run and the rest go on; counted
+	// once its transaction is in (review 5b80f72 B24-13)
+	n, failed := 0, []int64{}
+	var firstErr error
 	for range 50 {
 		done := false
+		var id int64
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
-			var id, branchID, brandID int64
+			var branchID, brandID int64
 			var body, plaza string
 			var pinned bool
 			err := tx.QueryRow(ctx, `SELECT id, branch_id, brand_id, body, pinned_at IS NOT NULL, plaza FROM posts
-				WHERE status='scheduled' AND publish_at <= now() ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`).
+				WHERE status='scheduled' AND publish_at <= now() AND NOT (id = ANY($1)) ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed).
 				Scan(&id, &branchID, &brandID, &body, &pinned, &plaza)
 			if isNoRows(err) {
 				done = true
@@ -2309,7 +2375,6 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			n++
 			if err := a.afterStorePost(ctx, tx, rules, id, branchID, chk); err != nil {
 				return err
 			}
@@ -2322,9 +2387,19 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			}
 			return a.storeToPlaza(ctx, tx, rules, id, branchID)
 		})
-		if err != nil || done {
+		switch {
+		case done:
+			return n, firstErr
+		case err != nil && id == 0:
 			return n, err
+		case err != nil:
+			failed = append(failed, id)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("post %d: %w", id, err)
+			}
+		default:
+			n++
 		}
 	}
-	return n, nil
+	return n, firstErr
 }

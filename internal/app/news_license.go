@@ -46,6 +46,16 @@ const newsLicenseDays = 14
 
 var newsDayRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
+// newsDay: a day as the pages send it, one the calendar has (2026-13-45 is
+// not; review 5b80f72 B26-16).
+func newsDay(s string) bool {
+	if !newsDayRe.MatchString(s) {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", s)
+	return err == nil
+}
+
 // NewsLicenses lists the licences of a source, or every one in force (source 0).
 func (a *App) NewsLicenses(ctx context.Context, d NewsDesk, sourceID int64) ([]NewsLicense, error) {
 	rows, err := a.DB.Query(ctx, `SELECT l.id, l.source_id, s.name, l.scope, l.starts_on, l.ends_on, l.may_retitle, l.may_index, l.contact, l.note,
@@ -111,7 +121,7 @@ func (a *App) SaveNewsLicense(ctx context.Context, d NewsDesk, id int64, in News
 	switch {
 	case !slices.Contains([]string{"full", "summary", "image"}, in.Scope):
 		return 0, ErrValidation("a licence is of the whole text, a summary or the pictures")
-	case !newsDayRe.MatchString(in.StartsOn) || (in.EndsOn != "" && !newsDayRe.MatchString(in.EndsOn)):
+	case !newsDay(in.StartsOn) || (in.EndsOn != "" && !newsDay(in.EndsOn)):
 		return 0, ErrValidation("a day is written 2026-12-31")
 	case in.EndsOn != "" && in.EndsOn < in.StartsOn:
 		return 0, ErrValidation("a licence ends after it starts")
@@ -283,7 +293,7 @@ func (a *App) SaveNewsTopic(ctx context.Context, d NewsDesk, id int64, in NewsTo
 		return 0, ErrValidation("a topic's address is at most 60 of a-z, 0-9 and -")
 	case runes(in.Intro) > 300:
 		return 0, ErrValidation("a topic's introduction is at most 300 characters")
-	case (in.StartsOn != "" && !newsDayRe.MatchString(in.StartsOn)) || (in.EndsOn != "" && !newsDayRe.MatchString(in.EndsOn)):
+	case (in.StartsOn != "" && !newsDay(in.StartsOn)) || (in.EndsOn != "" && !newsDay(in.EndsOn)):
 		return 0, ErrValidation("a day is written 2026-12-31")
 	}
 	names := map[string]string{}

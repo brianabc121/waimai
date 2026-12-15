@@ -170,10 +170,12 @@ var placeWordOther = addrtext.JS(alt(`
 
 // Words said to the rider, or to the shop: never a name, and a line that
 // starts with one (and is not an address) is a note.
-var noteStartRe = addrtext.JS(`^(?:`+alt(`
-	请 請 麻烦 麻煩 到了 到楼下 到樓下 送到 送上 放在 放到 放门口 放門口 放 别 別 不要 勿 谢谢 謝謝 敲门 敲門 按门铃 按門鈴 打电话 打電話 电话联系 電話聯繫 尽快 盡快 帮忙 幫忙 等我 下楼 下樓
+// (the words of letters as whole words: "Justin" is a name, "Calle Luna"
+// a street; review 5b80f72 B27-2)
+var noteStartRe = addrtext.JS(`^(?:(?:`+alt(`
 	please pls\.? plz kindly call text ring knock leave drop deliver hand bring don['’]?t do\s+not dont thanks thank no\s+need just wait meet
-	merci svp s'il appeler appelez appelle sonner sonnez frapper frappez laisser laissez déposer deposer déposez livrer ne\s+pas
+	merci svp s'il appeler appelez appelle sonner sonnez frapper frappez laisser laissez déposer deposer déposez livrer ne\s+pas`)+`)(?![\p{L}])|`+alt(`
+	请 請 麻烦 麻煩 到了 到楼下 到樓下 送到 送上 放在 放到 放门口 放門口 放 别 別 不要 勿 谢谢 謝謝 敲门 敲門 按门铃 按門鈴 打电话 打電話 电话联系 電話聯繫 尽快 盡快 帮忙 幫忙 等我 下楼 下樓
 	กรุณา รบกวน โทร ฝาก วาง ถึงแล้ว มาถึง ขอบคุณ ไม่ต้อง อย่า ห้าม
 	يرجى الرجاء رجاء من\s+فضلك اتصل اترك ضع سلم شكرا شكراً لا\s+ت
 	ကျေးဇူး ဖုန်းဆက် ရောက်ရင် ရောက်လျှင် ထားခဲ့ ထားပေး မပို့

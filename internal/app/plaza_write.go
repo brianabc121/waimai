@@ -367,7 +367,9 @@ func postTag(ctx context.Context, tx pgx.Tx, customerID, orderID int64, items []
 			continue
 		}
 		var name string
-		err := tx.QueryRow(ctx, `SELECT name FROM order_items WHERE order_id=$1 AND item_id=$2 AND prep_status <> 'cancelled' ORDER BY id LIMIT 1`,
+		// a product of the order: not a line of a fee with no product (item 0),
+		// as TagOrders lists them (review 5b80f72 B24-25)
+		err := tx.QueryRow(ctx, `SELECT name FROM order_items WHERE order_id=$1 AND item_id=$2 AND item_id > 0 AND prep_status <> 'cancelled' ORDER BY id LIMIT 1`,
 			orderID, id).Scan(&name)
 		if isNoRows(err) {
 			return 0, 0, nil, ErrValidation("a product shown is not one of the order")
@@ -559,6 +561,12 @@ var errEditLate = Err(http.StatusConflict, "EDIT_LATE", "a post can be changed w
 // EditCustomerPost changes a customer's post within 15 minutes: its words,
 // pictures and topic; it is checked again as a new one is (Q31).
 func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in CustomerPostIn) (*SavedPost, error) {
+	// a news passed on stays what it was: an edit neither links one nor
+	// lets a plain post be emptied as if it passed one on (review 5b80f72 B24-14)
+	in.NewsID = 0
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(news_id, 0) FROM posts WHERE id=$1 AND customer_id=$2`, postID, customerID).Scan(&in.NewsID); err != nil && !isNoRows(err) {
+		return nil, err
+	}
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
@@ -679,9 +687,7 @@ func (a *App) DeleteMyPost(ctx context.Context, customerID, postID int64) error 
 		if tag.RowsAffected() == 0 {
 			return errPostNotFound
 		}
-		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者已删除'
-			WHERE target_kind='post' AND target_id=$1 AND status='open'`, postID)
-		return err
+		return a.contentGone(ctx, tx, "post", postID, "作者已删除")
 	})
 }
 
@@ -706,8 +712,6 @@ func (a *App) DeleteCommentOnMyPost(ctx context.Context, customerID, commentID i
 		if err := setTargetStatus(ctx, tx, t, "deleted"); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='动态作者已删除'
-			WHERE target_kind='comment' AND target_id=$1 AND status='open'`, commentID)
-		return err
+		return a.contentGone(ctx, tx, "comment", commentID, "动态作者已删除")
 	})
 }

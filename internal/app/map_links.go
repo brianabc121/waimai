@@ -217,7 +217,7 @@ func PlusCode(code string, near *LatLng) *LatLng {
 	if sep == 8 {
 		return olcDecode(c)
 	}
-	if sep < 2 || sep > 8 || sep%2 != 0 || near == nil {
+	if sep < 4 || sep > 8 || sep%2 != 0 || near == nil {
 		return nil
 	}
 	pad := 8 - sep
@@ -247,8 +247,11 @@ func PlusCode(code string, near *LatLng) *LatLng {
 // ---- in a pasted text ----
 
 var (
-	urlRe    = regexp.MustCompile(`(?i)(?:https?://|maps\.app\.goo\.gl|goo\.gl/maps|maps\.google\.|maps\.apple\.com|(?:www\.)?waze\.com)[^\s<>"'，。、）)]*`)
-	plusRe   = regexp.MustCompile(`(?i)[23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{2,3}`)
+	urlRe = regexp.MustCompile(`(?i)(?:https?://|maps\.app\.goo\.gl|goo\.gl/maps|maps\.google\.|maps\.apple\.com|(?:www\.)?waze\.com)[^\s<>"'，。、）)]*`)
+	// a Plus Code: four to eight before the "+" ("H2V8+V9", "7Q63H2V8+V9");
+	// two are a floor or a lot ("GF+2F", "88+89"), not a place (review
+	// 5b80f72 B27-4)
+	plusRe   = regexp.MustCompile(`(?i)[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}`)
 	coordsRe = regexp.MustCompile(`(-?\d{1,2}\.\d{3,})\s*(?:,|，|\s)\s*(-?\d{1,3}\.\d{3,})`)
 	urlTail  = regexp.MustCompile(`[.,;:!?]+$`)
 	// degrees with N S E W, as Google Maps shows them (31°13'39.7"N

@@ -127,16 +127,25 @@ func (a *App) notifyIndexNow(ctx context.Context, rules SEORules) (int, error) {
 	}
 	from, to := seoCursor{cur, allTold}, seoCursor{upTo, allTold}
 	urls, err := a.changedURLs(ctx, cur, upTo)
+	var refused error
 	if err == nil && len(urls) > 0 {
-		err = a.sendIndexNow(ctx, rules.IndexNowKey, urls)
+		err, refused = a.sendIndexNow(ctx, rules.IndexNowKey, urls)
 	}
-	// told: past the stretch; not (or the run cut short), the next run
-	// tries the same stretch again
+	// told, or refused for good by a host (a store's domain without the
+	// key's file): past the stretch, the refusal on the platform's page
+	// (review 5b80f72 B28a-2); not reached (or the run cut short), the
+	// next run tries the same stretch again
 	if err == nil {
 		_, err = a.moveCursor(ctx, "indexnow", from, to)
 	}
-	a.notifyDone(context.WithoutCancel(ctx), "indexnow", len(urls), err)
+	a.notifyDone(context.WithoutCancel(ctx), "indexnow", len(urls), errors.Join(err, refused))
 	return len(urls), err
+}
+
+// notifyAgain says a search engine's answer is one to ask again later (it
+// was not reached, too many asked, it failed), not a refusal for good.
+func notifyAgain(status int) bool {
+	return status == 0 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= 500
 }
 
 // notifyLock lets one run of kind tell search engines at a time, so that
@@ -261,8 +270,9 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 }
 
 // sendIndexNow posts the addresses, a request per host: each host shows
-// the key at /<key>.txt.
-func (a *App) sendIndexNow(ctx context.Context, key string, urls []string) error {
+// the key at /<key>.txt. again is what is to be told again later (not
+// reached, too many asked); refused, the hosts it refused for good.
+func (a *App) sendIndexNow(ctx context.Context, key string, urls []string) (again, refused error) {
 	byHost := map[string][]string{}
 	for _, s := range urls {
 		u, err := url.Parse(s)
@@ -276,7 +286,7 @@ func (a *App) sendIndexNow(ctx context.Context, key string, urls []string) error
 		hosts = append(hosts, h)
 	}
 	sort.Strings(hosts)
-	var errs []error
+	var errs, nos []error
 	for _, h := range hosts {
 		all := byHost[h]
 		scheme := "https"
@@ -292,12 +302,16 @@ func (a *App) sendIndexNow(ctx context.Context, key string, urls []string) error
 			}
 			a.notifyLog(ctx, "indexnow", h, fmt.Sprintf("%d", len(list)), status, err)
 			if err != nil {
-				errs = append(errs, err)
+				if notifyAgain(status) {
+					errs = append(errs, err)
+				} else {
+					nos = append(nos, err)
+				}
 				break
 			}
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(errs...), errors.Join(nos...)
 }
 
 func postJSON(ctx context.Context, to, bearer string, body []byte) (int, error) {
@@ -388,6 +402,7 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 	}
 	// the cursor follows each job told, and passes the stretch once all are
 	sent, told := 0, cur
+	var refused error
 	for _, j := range jobs {
 		lang := j.lang
 		if !IsLang(lang) {
@@ -401,23 +416,31 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 		body, _ := json.Marshal(map[string]string{"url": u, "type": action})
 		status, err := postJSON(ctx, IndexingURL, token, body)
 		a.notifyLog(context.WithoutCancel(ctx), "google_jobs", u, action, status, err)
-		if err != nil {
+		if err != nil && notifyAgain(status) {
 			// this one and the ones after it, next time (out of quota, most likely)
 			a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent, err)
 			return sent, err
 		}
+		if err != nil {
+			// refused for good (an address Google will not take): in the
+			// log, and the ones after it go on (review 5b80f72 B28a-3)
+			refused = errors.Join(refused, err)
+		}
+		if err == nil {
+			sent++
+		}
 		next := seoCursor{j.at, j.id}
 		if ok, err := a.moveCursor(ctx, "google_jobs", told, next); !ok {
-			a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent+1, err)
-			return sent + 1, err
+			a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent, errors.Join(err, refused))
+			return sent, err
 		}
-		sent, told = sent+1, next
+		told = next
 	}
 	if ok, err := a.moveCursor(ctx, "google_jobs", told, to); !ok {
-		a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent, err)
+		a.notifyDone(context.WithoutCancel(ctx), "google_jobs", sent, errors.Join(err, refused))
 		return sent, err
 	}
-	a.notifyDone(ctx, "google_jobs", sent, nil)
+	a.notifyDone(ctx, "google_jobs", sent, refused)
 	return sent, nil
 }
 
@@ -566,6 +589,7 @@ type SEOCityStatus struct {
 
 // SEOStatus is the platform's page of the search engines.
 func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, error) {
+	ctx = withCityMemo(ctx)
 	rules, err := a.seoRules(ctx)
 	if err != nil {
 		return nil, err
@@ -574,7 +598,9 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 	out := &SEOStatus{Rules: rules, NoIndex: a.SiteNoIndex(), IndexingKey: a.indexingAccount() != nil, Sitemaps: map[string]int{}, From: map[string]int{},
 		Notify: []SEONotifyState{}, Log: []SEONotifyLog{}, Cities: []SEOCityStatus{}, Origin: origin, Bots: aiBots,
 		KeyURL: origin + "/" + rules.IndexNowKey + ".txt"}
-	out.NoIndexEnv = out.NoIndex && !rules.NoIndex
+	// the server's settings alone: with the switch on too, turning it off
+	// would not let the site back in
+	out.NoIndexEnv = a.envNoIndex()
 	stores, err := a.storeHomes(ctx, reqOrigin, 0)
 	if err != nil {
 		return nil, err
@@ -615,6 +641,9 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 		out.From[k] = n
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err = a.DB.Query(ctx, `SELECT kind, last_at, last_count, last_error FROM seo_notify_state ORDER BY kind`)
 	if err != nil {
 		return nil, err
@@ -628,6 +657,9 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 		out.Notify = append(out.Notify, s)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err = a.DB.Query(ctx, `SELECT kind, url, action, status, error, at FROM seo_notify_log ORDER BY at DESC, id DESC LIMIT 30`)
 	if err != nil {
 		return nil, err
@@ -641,6 +673,9 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 		out.Log = append(out.Log, l)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	cities, err := a.seoCities(ctx, "")
 	if err != nil {
 		return nil, err

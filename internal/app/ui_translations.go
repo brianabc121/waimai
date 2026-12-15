@@ -168,6 +168,11 @@ func (a *App) FillUITexts(ctx context.Context, actor AdminActor, lang string, sr
 			}
 			continue
 		}
+		// no English to translate from: left for the admin, not the end of
+		// the others (review 5b80f72 B28b-5)
+		if strings.TrimSpace(s.En) == "" {
+			continue
+		}
 		todo = append(todo, s)
 	}
 	if len(todo) > 0 {
@@ -191,16 +196,26 @@ func (a *App) FillUITexts(ctx context.Context, actor AdminActor, lang string, sr
 			}
 		}
 	}
+	// what is saved is what comes back: a text corrected meanwhile keeps
+	// its correction (review 5b80f72 B28b-7)
+	saved := map[string]string{}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		for k, t := range out {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_translations (lang, key, text, status, updated_by)
-				VALUES ($1,$2,$3,'machine',$4) ON CONFLICT (lang, key) DO NOTHING`, lang, k, t, actor.ID); err != nil {
+			tag, err := tx.Exec(ctx, `INSERT INTO ui_translations (lang, key, text, status, updated_by)
+				VALUES ($1,$2,$3,'machine',$4) ON CONFLICT (lang, key) DO NOTHING`, lang, k, t, actor.ID)
+			if err != nil {
 				return err
 			}
+			if tag.RowsAffected() == 1 {
+				saved[k] = t
+			}
 		}
-		return adminAudit(ctx, tx, actor, "ui_text.fill", "ui_text", 0, map[string]any{"lang": lang, "count": len(out)})
+		return adminAudit(ctx, tx, actor, "ui_text.fill", "ui_text", 0, map[string]any{"lang": lang, "count": len(saved)})
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
 
 // translateUI uses the interface prompt where the service takes one.

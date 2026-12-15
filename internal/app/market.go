@@ -92,24 +92,30 @@ var marketBanned = map[int][]string{
 	1: {"毒品", "大麻", "冰毒", "摇头丸", "枪支", "手枪", "子弹", "弹药", "管制刀具", "军刀", "电击器", "防狼喷雾", "文物", "古董盗", "赃物",
 		"marijuana", "cannabis", "cocaine", "shabu", "meth", "handgun", "pistol", "ammo", "ammunition", "bullets", "firearm", "taser"},
 	2: {"处方药", "药品", "抗生素", "安眠药", "减肥药", "壮阳药", "保健品", "医疗器械", "香烟", "烟草", "电子烟", "雪茄", "白酒", "红酒", "洋酒", "啤酒",
-		"prescription", "antibiotic", "sleepingpills", "viagra", "supplement", "cigarette", "tobacco", "vape", "ecig", "cigar", "liquor", "whisky", "vodka", "beer"},
-	3: {"活体", "宠物狗", "宠物猫", "幼犬", "幼猫", "猫咪出售", "狗狗出售", "鹦鹉", "乌龟", "仓鼠", "活鱼", "puppy", "kitten", "liveanimal", "petforsale"},
+		"prescription", "antibiotic", "sleeping pills", "viagra", "supplement", "cigarette", "tobacco", "vape", "ecig", "e cig", "cigar", "liquor", "whisky",
+		"vodka", "beer"},
+	3: {"活体", "宠物狗", "宠物猫", "幼犬", "幼猫", "猫咪出售", "狗狗出售", "鹦鹉", "乌龟", "仓鼠", "活鱼", "puppy", "puppies", "kitten", "live animal", "pet for sale"},
 	4: {"身份证", "护照", "驾照", "银行卡", "信用卡", "电话卡", "手机卡", "sim卡", "靓号", "账号", "游戏号", "微信号出售", "实名",
-		"passport", "idcard", "driverslicense", "bankcard", "creditcard", "simcard", "account"},
-	5: {"礼品卡", "充值卡", "购物卡", "购物券", "代金券", "门票", "演唱会票", "车票", "机票", "船票", "giftcard", "loadcard", "voucher", "ticket", "airfare"},
+		"passport", "id card", "drivers license", "bank card", "credit card", "sim card", "account"},
+	5: {"礼品卡", "充值卡", "购物卡", "购物券", "代金券", "门票", "演唱会票", "车票", "机票", "船票", "gift card", "load card", "voucher", "ticket", "airfare"},
 	6: {"换汇", "兑换", "汇率", "人民币兑", "比索兑", "usdt", "比特币", "虚拟币", "加密货币", "代购", "代付", "签证代办", "办签证", "移民中介", "贷款", "借贷",
-		"moneychange", "forex", "bitcoin", "crypto", "visaassist", "loan"},
+		"money change", "money changer", "forex", "bitcoin", "crypto", "visa assist", "visa assistance", "loan"},
 	7: {"出租", "转租", "合租", "租房", "房屋出租", "二手车", "汽车转让", "摩托车转让", "店铺转让", "门面转让", "代驾", "家政服务",
-		"forrent", "roomforrent", "carforsale", "secondhandcar", "shopfortakeover"},
-	8:  {"自制食品", "手工食品", "家常菜", "便当外卖", "饺子出售", "母乳", "已开封", "homemadefood", "breastmilk", "mealprep"},
-	9:  {"高仿", "仿品", "a货", "复刻", "原单", "假货", "召回", "replica", "fakebrand", "counterfeit", "recalled"},
-	10: {"成人用品", "情趣", "二手内衣", "原味", "sextoy", "adulttoy", "usedunderwear"},
+		"for rent", "room for rent", "car for sale", "secondhand car", "second hand car", "shop for takeover"},
+	8:  {"自制食品", "手工食品", "家常菜", "便当外卖", "饺子出售", "母乳", "已开封", "homemade food", "breast milk", "meal prep"},
+	9:  {"高仿", "仿品", "a货", "复刻", "原单", "假货", "召回", "replica", "fake brand", "counterfeit", "recalled"},
+	10: {"成人用品", "情趣", "二手内衣", "原味", "sex toy", "adult toy", "used underwear"},
 }
 
+// marketBannedOK read like the words above and are something else: the
+// hot pot "shabu shabu" (review 5b80f72 B25-1).
+var marketBannedOK = []string{"shabu shabu"}
+
 // marketBannedIn says which kind of thing not to sell the words are about,
-// and the words found; 0 when none.
+// and the words found; 0 when none. Words in Latin letters are found only
+// as whole words (readList).
 func marketBannedIn(text string) (int, []string) {
-	n := normText(text)
+	n := readList(text).without(marketBannedOK)
 	for _, k := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10} {
 		if w := wordsIn(n, marketBanned[k]); len(w) > 0 {
 			return k, w
@@ -736,7 +742,7 @@ func (a *App) writeListing(ctx context.Context, customerID, id int64, in Listing
 		if err := a.afterListingWrite(ctx, tx, rules, cr, id, customerID, status, chk); err != nil {
 			return err
 		}
-		forgetMarketHome()
+		afterCommit(tx, forgetMarketHome)
 		if idemKey != "" && old.status == "" {
 			return idemSave(ctx, tx, scope, idemKey, out)
 		}
@@ -826,7 +832,7 @@ func (a *App) SetListingPhase(ctx context.Context, customerID, id int64, in List
 				return err
 			}
 		}
-		forgetMarketHome()
+		afterCommit(tx, forgetMarketHome)
 		return nil
 	})
 	return err
@@ -913,7 +919,7 @@ func (a *App) RenewListing(ctx context.Context, customerID, id int64) error {
 		}
 		// its conversations that were to close stay open
 		_, err = tx.Exec(ctx, `UPDATE deal_threads SET closes_at = NULL WHERE listing_id=$1 AND closes_at > now()`, id)
-		forgetMarketHome()
+		afterCommit(tx, forgetMarketHome)
 		return err
 	})
 }
@@ -946,7 +952,7 @@ func (a *App) DeleteListing(ctx context.Context, customerID, id int64) error {
 				return err
 			}
 		}
-		forgetMarketHome()
+		afterCommit(tx, forgetMarketHome)
 		return nil
 	})
 }
@@ -1285,7 +1291,12 @@ func (a *App) MarketHomeOf(ctx context.Context, at *LatLng, country string) (*Ma
 	if ok && time.Since(cell.at) < jobsHomeFor {
 		return cell.out, nil
 	}
-	list, err := a.candidateListings(ctx, 0, nearOf(at, marketNearKm), "")
+	// with no place, the country's: never the whole world's (review 5b80f72 B25-9)
+	where, args := "", []any{}
+	if at == nil {
+		where, args = ` AND l.country_code = $3`, append(args, c.Code)
+	}
+	list, err := a.candidateListings(ctx, 0, nearOf(at, marketNearKm), where, args...)
 	if err != nil {
 		return nil, err
 	}

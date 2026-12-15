@@ -191,6 +191,11 @@ func describeJob(j *JobRow, payload []byte, withMessage bool) {
 				j.Message = orderLinkRe.ReplaceAllString(p.Message, "/o/…")
 			}
 		}
+	case "email":
+		var p mailJob
+		if json.Unmarshal(payload, &p) == nil {
+			j.Subject = maskEmail(p.To)
+		}
 	case "menu_import", "menu_image_read":
 		var p struct {
 			ID int64 `json:"id"`

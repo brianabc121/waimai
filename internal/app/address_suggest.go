@@ -218,7 +218,6 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 		}
 		if h.Mine {
 			h.Kind = "mine"
-			seen[key] = true
 			mine = append(mine, h)
 			mineKeys = append(mineKeys, key)
 		} else {
@@ -235,6 +234,12 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 	}
 	if len(mine) > 4 {
 		mine, mineKeys = mine[:4], mineKeys[:4]
+	}
+	// only the number's own places shown keep the others of the same place
+	// out: one cut off still comes from the book or the store (review
+	// 5b80f72 B27-12)
+	for _, k := range mineKeys {
+		seen[k] = true
 	}
 	if err := a.deskDrops(ctx, brandID, phone, mine, mineKeys); err != nil {
 		return nil, err

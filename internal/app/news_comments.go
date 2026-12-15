@@ -71,9 +71,10 @@ func scanNewsComments(rows pgx.Rows) ([]NewsComment, error) {
 }
 
 // newsCommentSeenSQL: what a reader ($2) sees of a news's comments: those
-// out, and their own waiting; not of those they blocked or who blocked them,
-// nor of an account switched off.
-const newsCommentSeenSQL = `(c.status = 'published' OR (c.status IN ('checking', 'pending') AND $2::bigint <> 0 AND c.customer_id = $2))
+// out, and their own waiting or hidden (an editor's "隐藏" and a fold leave
+// it to its author: review 5b80f72 B26-15); not of those they blocked or
+// who blocked them, nor of an account switched off.
+const newsCommentSeenSQL = `(c.status = 'published' OR (c.status IN ('checking', 'pending', 'folded') AND $2::bigint <> 0 AND c.customer_id = $2))
 	AND (c.customer_id IS NULL OR NOT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = c.customer_id AND cp.off_at IS NOT NULL))
 	AND ($2::bigint = 0 OR c.customer_id IS NULL OR c.customer_id = $2 OR NOT EXISTS (SELECT 1 FROM customer_blocks k
 		WHERE (k.customer_id = $2 AND k.blocked_id = c.customer_id) OR (k.customer_id = c.customer_id AND k.blocked_id = $2)))`
@@ -407,8 +408,12 @@ func (a *App) AddNewsComment(ctx context.Context, customerID, articleID int64, i
 }
 
 // recountNewsComments keeps a news's count of the comments that are out.
+// (an answer counts while the comment it is under shows: one under a
+// comment deleted, folded or taken down shows nowhere, and goes with it at
+// the clean-up; review 5b80f72 B26-10)
 func recountNewsComments(ctx context.Context, q Querier, articleID int64) error {
-	_, err := q.Exec(ctx, `UPDATE news_articles SET comments = (SELECT count(*) FROM news_comments WHERE article_id=$1 AND status='published')
+	_, err := q.Exec(ctx, `UPDATE news_articles SET comments = (SELECT count(*) FROM news_comments c WHERE c.article_id=$1 AND c.status='published'
+			AND (c.parent_id IS NULL OR EXISTS (SELECT 1 FROM news_comments p WHERE p.id = c.parent_id AND p.status = 'published')))
 		WHERE id=$1`, articleID)
 	return err
 }
@@ -434,6 +439,10 @@ func (a *App) newsCommentOut(ctx context.Context, tx pgx.Tx, rules CommunityRule
 // newsCommentNotices tells a customer someone answered them: one message a
 // news an hour, however many.
 func (a *App) newsCommentNotices(ctx context.Context, tx pgx.Tx, id int64) error {
+	// once a comment (review 5b80f72 B24-20)
+	if tag, err := tx.Exec(ctx, `UPDATE news_comments SET noticed_at=now() WHERE id=$1 AND noticed_at IS NULL`, id); err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
 	var articleID, writer, replyTo int64
 	var author string
 	if err := tx.QueryRow(ctx, `SELECT c.article_id, coalesce(c.customer_id, 0), c.author,
@@ -481,9 +490,7 @@ func (a *App) DeleteMyNewsComment(ctx context.Context, customerID, id int64) err
 		if err := setTargetStatus(ctx, tx, t, "deleted"); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者已删除'
-			WHERE target_kind='news_comment' AND target_id=$1 AND status='open'`, id)
-		return err
+		return a.contentGone(ctx, tx, "news_comment", id, "作者已删除")
 	})
 }
 
@@ -556,7 +563,9 @@ type NewsDeskComment struct {
 // NewsDeskComments lists a news's comments for the editors: the waiting
 // first, then the newest; status picks one state.
 func (a *App) NewsDeskComments(ctx context.Context, d NewsDesk, articleID int64, status string) ([]NewsDeskComment, error) {
-	if status != "" && !slices.Contains([]string{"checking", "pending", "published", "folded", "removed", "deleted"}, status) {
+	// what writers deleted is theirs, never on the desk: not a status to ask
+	// for (review 5b80f72 B26-14)
+	if status != "" && !slices.Contains([]string{"checking", "pending", "published", "folded", "removed"}, status) {
 		return nil, ErrValidation("unknown status")
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+newsCommentCols+`, c.held, coalesce(m.sources, '{}'), coalesce(m.id, 0),

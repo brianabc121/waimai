@@ -46,10 +46,16 @@ var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.p
 	` AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = l.plaza_id AND pz.seo_market_off)`
 
 // postSEOSQL: a post (p) search engines are given (§8.7): out and passed;
-// a store's always, a customer's with something in it, from someone who
-// allows it, in a city whose plaza the platform did not keep out (§13.2).
+// a store's while its page is listed (pageBrand.indexable: the brand on,
+// the store not gone nor only being got ready, the merchant not suspended;
+// review 5b80f72 B28a-5), a customer's with something in it, from someone
+// who allows it, in a city whose plaza the platform did not keep out (§13.2).
 var postSEOSQL = `p.status = 'published' AND NOT p.held AND p.publish_at <= now() AND p.news_id IS NULL
-	AND (p.author = 'brand' OR ((char_length(p.body) >= ` + strconv.Itoa(postMinRunes) + ` OR jsonb_array_length(p.media) > 0)
+	AND ((p.author = 'brand' AND EXISTS (SELECT 1 FROM brands pbr JOIN branches pb ON pb.id = pbr.branch_id AND pb.deleted_at IS NULL
+			JOIN merchants pm ON pm.id = pb.merchant_id AND pm.deleted_at IS NULL
+		WHERE (pbr.id = p.brand_id OR (p.brand_id IS NULL AND pbr.branch_id = p.branch_id AND pbr.is_main))
+			AND pbr.status = 'active' AND pm.status <> 'suspended' AND (pb.opened_at IS NOT NULL OR 'hire' = ANY (pb.service_modes))))
+		OR (p.author = 'customer' AND (char_length(p.body) >= ` + strconv.Itoa(postMinRunes) + ` OR jsonb_array_length(p.media) > 0)
 		AND ` + writerOKSQL("p.customer_id") + `
 		AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = p.plaza_id AND pz.seo_plaza_off)))`
 
@@ -482,7 +488,7 @@ func (p *page) listing(id int64) (*PageHead, error) {
 		}
 		var ld []fsLink
 		for _, x := range crumbs {
-			ld = append(ld, fsLink{Text: x.Text, Href: mall + strings.TrimPrefix(x.Href, "/"+p.urlLang)})
+			ld = append(ld, fsLink{Text: x.Text, Href: mall + p.unlocal(x.Href)})
 		}
 		product := map[string]any{"@type": "Product", "name": d.Title, "image": images, "category": p.t("sys.seo.xz.cat." + d.Category),
 			"offers": offer, "url": h.Canonical}
@@ -717,7 +723,7 @@ func (p *page) plaza(cc, slug string) (*PageHead, error) {
 	h.Body = render(fsPlaceTpl, v)
 	var ld []fsLink
 	for _, x := range crumbs {
-		ld = append(ld, fsLink{Text: x.Text, Href: mall + strings.TrimPrefix(x.Href, "/"+p.urlLang)})
+		ld = append(ld, fsLink{Text: x.Text, Href: mall + p.unlocal(x.Href)})
 	}
 	list := map[string]any{"@type": "ItemList", "numberOfItems": len(items)}
 	if len(items) > 0 {

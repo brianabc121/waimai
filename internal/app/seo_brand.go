@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -170,8 +171,13 @@ func (p *page) chainBrand(slug string) (*PageHead, error) {
 
 	// the structured data: the brand, its outlets, where it is in the mall
 	org := map[string]any{"@type": "Organization", "@id": base + "#brand", "name": name, "url": h.Canonical}
-	if alt := firstOf(bp.NameEn, bp.Name); alt != name {
-		org["alternateName"] = alt
+	// the other of its names: the Chinese one on a page in English too
+	// (review 5b80f72 B28a-10)
+	for _, alt := range []string{bp.Name, bp.NameEn} {
+		if alt != "" && alt != name {
+			org["alternateName"] = alt
+			break
+		}
 	}
 	if logo != "" {
 		org["logo"] = logo
@@ -199,13 +205,28 @@ func (p *page) brandParent(sf *Storefront) (*fsFact, map[string]any) {
 	if c == nil || c.Outlets < brandMinOutlets {
 		return nil, nil
 	}
+	// the outlets the brand's page lists, not those selling: with fewer
+	// than it takes, that page is not listed and the store does not point
+	// at it (review 5b80f72 B28a-12)
+	_, outlets, err := p.a.brandOutlets(p.ctx, c.Slug, p.reqOrigin, p.lang)
+	if err != nil {
+		var ae *Error
+		if !errors.As(err, &ae) {
+			log.Printf("seo: the outlets of brand %s: %v", c.Slug, err)
+		}
+		return nil, nil
+	}
+	if len(outlets) < brandMinOutlets {
+		return nil, nil
+	}
+	n := len(outlets)
 	name := c.Name
 	if p.lang != "zh" && p.lang != "zh-Hant" && c.NameEn != "" {
 		name = c.NameEn
 	}
 	base := p.a.brandBase(p.reqOrigin, c.Slug)
 	href := langURL(base, p.urlLang)
-	return &fsFact{Label: p.t("sys.seo.brand_of"), Text: name + " · " + p.t("sys.seo.brand_count", "n", strconv.Itoa(c.Outlets)), Href: template.URL(href)},
+	return &fsFact{Label: p.t("sys.seo.brand_of"), Text: name + " · " + p.t("sys.seo.brand_count", "n", strconv.Itoa(n)), Href: template.URL(href)},
 		map[string]any{"@type": "Organization", "@id": base + "#brand", "name": name, "url": href}
 }
 
@@ -228,8 +249,10 @@ func (a *App) brandURLs(ctx context.Context, reqOrigin string) ([]smURL, error) 
 	var urls []smURL
 	for _, slug := range slugs {
 		_, outlets, err := a.brandOutlets(ctx, slug, reqOrigin, "en")
+		// gone between the two reads; any other trouble is not hidden by
+		// leaving the brand out (review 5b80f72 B28a-16)
 		var ae *Error
-		if errors.As(err, &ae) {
+		if errors.As(err, &ae) && ae.Code == "BRAND_UNKNOWN" {
 			continue
 		}
 		if err != nil {

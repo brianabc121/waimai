@@ -86,7 +86,13 @@ type Config struct {
 	GoogleVisionKey      string
 	// Track17Key is the platform's 17TRACK key for the parcel stores' last
 	// mile (docs/PARCEL_DESIGN.md §20): off without one, stub in tests.
-	Track17Key    string
+	Track17Key string
+	// MailSMTPURL is the mail server the platform's emails go out by
+	// (smtp://user:password@host:587, or smtps:// for TLS from the start);
+	// empty: they are written to the log, not sent. MailFrom is the sender.
+	// Used for the results of news complaints (docs/NEWS_DESIGN.md §6.9).
+	MailSMTPURL   string
+	MailFrom      string
 	EmbedWorker   bool
 	StaticDir     string
 	PublicBaseURL string // customer-facing origin, for order links in SMS
@@ -247,6 +253,8 @@ func Load() Config {
 		MenuVisionDailyLimit: env("MENU_VISION_DAILY_LIMIT", ""),
 		GoogleVisionKey:      env("GOOGLE_VISION_API_KEY", ""),
 		Track17Key:           env("TRACK17_KEY", ""),
+		MailSMTPURL:          env("MAIL_SMTP_URL", ""),
+		MailFrom:             env("MAIL_FROM", ""),
 
 		VAPIDPublicKey:        env("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey:       env("VAPID_PRIVATE_KEY", ""),

@@ -256,6 +256,13 @@ func mergePlazasTx(ctx context.Context, tx pgx.Tx, into int64, from []int64, aut
 		`UPDATE community_profiles SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE news_articles SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE news_sources SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		// and the rest that name a city, which the delete below would empty:
+		// a reader's news city, the pushes, the leads, the AI check's answers
+		// (review 5b80f72 B24-7)
+		`UPDATE news_prefs SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE news_push_log SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE news_leads SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE geo_check_answers SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 	} {
 		if _, err := tx.Exec(ctx, q, into, from); err != nil {
 			return err

@@ -274,11 +274,7 @@ func (a *App) AddDomain(ctx context.Context, branchID int64, in DomainInput) (*B
 	if err != nil {
 		return nil, err
 	}
-	ds, err := a.queryDomains(ctx, a.DB, `d.id=$1`, id)
-	if err != nil {
-		return nil, err
-	}
-	return &ds[0], nil
+	return a.domainOf(ctx, id)
 }
 
 // DeleteDomain stops using a domain, or withdraws a request.
@@ -301,7 +297,8 @@ func (a *App) CheckDomains(ctx context.Context) (int, error) {
 	if a.siteDomain() == "" {
 		return 0, nil
 	}
-	ds, err := a.queryDomains(ctx, a.DB, `d.kind='own' AND d.status IN ('pending','active') AND (d.checked_at IS NULL
+	// one the platform put to use by hand stays so (review 5b80f72 B28a-4)
+	ds, err := a.queryDomains(ctx, a.DB, `d.kind='own' AND d.status IN ('pending','active') AND NOT d.by_hand AND (d.checked_at IS NULL
 		OR d.checked_at < now() - CASE WHEN d.status='active' THEN interval '1 hour' ELSE interval '3 minutes' END)
 		ORDER BY d.checked_at NULLS FIRST LIMIT 50`)
 	if err != nil {
@@ -407,8 +404,11 @@ func (a *App) AdminUpdateDomain(ctx context.Context, actor AdminActor, id int64,
 		return nil, ErrValidation("enter the domain bought")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE branch_domains SET status=$2, domain=$3, admin_note=$4,
-			verified_at = CASE WHEN $2='active' THEN COALESCE(verified_at, now()) ELSE NULL END WHERE id=$1`,
+		// an own domain put to use here is the platform's word: the hourly
+		// look at its CNAME leaves it (review 5b80f72 B28a-4)
+		tag, err := tx.Exec(ctx, `UPDATE branch_domains SET status=$2, domain=$3, admin_note=$4,
+			verified_at = CASE WHEN $2='active' THEN COALESCE(verified_at, now()) ELSE NULL END,
+			by_hand = (kind = 'own' AND $2 = 'active') WHERE id=$1`,
 			id, in.Status, in.Domain, in.AdminNote)
 		if isUnique(err, "branch_domains_domain") {
 			return Err(http.StatusConflict, "DOMAIN_TAKEN", "this domain is already used by a store")
@@ -416,14 +416,25 @@ func (a *App) AdminUpdateDomain(ctx context.Context, actor AdminActor, id int64,
 		if err != nil {
 			return err
 		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound // withdrawn meanwhile (review 5b80f72 B28a-6)
+		}
 		return adminAudit(ctx, tx, actor, "domain.update", "branch_domain", id, map[string]any{"status": in.Status, "domain": in.Domain})
 	})
 	if err != nil {
 		return nil, err
 	}
+	return a.domainOf(ctx, id)
+}
+
+// domainOf reads a domain back; gone meanwhile, not found.
+func (a *App) domainOf(ctx context.Context, id int64) (*BranchDomain, error) {
 	ds, err := a.queryDomains(ctx, a.DB, `d.id=$1`, id)
 	if err != nil {
 		return nil, err
+	}
+	if len(ds) == 0 {
+		return nil, ErrNotFound
 	}
 	return &ds[0], nil
 }

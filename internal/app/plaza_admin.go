@@ -477,6 +477,9 @@ func (a *App) SavePlazaCountry(ctx context.Context, actor AdminActor, code strin
 // customer writes anywhere while it is on; the stores' posts go on.
 func (a *App) SetCommunityPause(ctx context.Context, actor AdminActor, on bool) error {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockCommunity(ctx, tx); err != nil {
+			return err
+		}
 		r, err := readCommunityRules(ctx, tx)
 		if err != nil {
 			return err

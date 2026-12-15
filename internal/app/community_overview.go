@@ -194,6 +194,8 @@ func (a *App) CommunityOverview(ctx context.Context, month string) (*CommunityOv
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// all the city's orders finished in the month, booked whenever: as the
+	// plaza's own, which go by when they finished (review 5b80f72 B24-28)
 	rows, err = a.DB.Query(ctx, `SELECT p.id, p.name, p.country_code,
 		(SELECT count(*) FROM posts x WHERE x.author='customer' AND x.plaza_id = p.id AND x.created_at >= $1 AND x.created_at < $2),
 		(SELECT count(*) FROM posts x WHERE x.author='brand' AND x.plaza = 'in' AND x.plaza_id = p.id AND x.created_at >= $1 AND x.created_at < $2),
@@ -201,8 +203,7 @@ func (a *App) CommunityOverview(ctx context.Context, month string) (*CommunityOv
 		(SELECT count(*) FROM post_orders po JOIN posts x ON x.id = po.post_id
 			WHERE po.plaza AND x.plaza_id = p.id AND po.completed_at >= $1 AND po.completed_at < $2),
 		(SELECT count(*) FROM orders o JOIN branches b ON b.id = o.branch_id JOIN `+plazaCityOf+`
-			WHERE pc.plaza_id = p.id AND o.created_at >= $1::timestamptz - interval '7 days' AND o.created_at < $2
-			  AND o.completed_at >= $1 AND o.completed_at < $2)
+			WHERE pc.plaza_id = p.id AND o.created_at < $2 AND o.completed_at >= $1 AND o.completed_at < $2)
 		FROM plazas p
 		LEFT JOIN (SELECT x.plaza_id, sum(d.pz_views)::int AS views, sum(d.pz_opens)::int AS opens, sum(d.pz_enters)::int AS enters
 			FROM post_stats_daily d JOIN posts x ON x.id = d.post_id WHERE d.day >= $1::date AND d.day < $2::date GROUP BY x.plaza_id) s

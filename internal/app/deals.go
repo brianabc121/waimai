@@ -697,11 +697,14 @@ func closeDeal(ctx context.Context, q Querier, applicationID int64, days int) er
 }
 
 // SweepDeals deletes the conversations past their time: half a year after
-// they opened, unless a report on them is still open (§10).
+// they opened, unless a report on them is still open (§10), or it is the
+// conversation of an application still under way, which the poster still
+// deals with in it (review 5b80f72 B25-12).
 func (a *App) SweepDeals(ctx context.Context) (int, error) {
 	tag, err := a.DB.Exec(ctx, `DELETE FROM deal_threads t WHERE t.delete_at < now()
 		AND NOT EXISTS (SELECT 1 FROM deal_messages m JOIN moderation_cases c ON c.target_kind='deal' AND c.target_id = m.id
-			WHERE m.thread_id = t.id AND (c.status = 'open' OR c.closed_at > now() - interval '90 days'))`)
+			WHERE m.thread_id = t.id AND (c.status = 'open' OR c.closed_at > now() - interval '90 days'))
+		AND NOT EXISTS (SELECT 1 FROM hire_applications x WHERE x.id = t.application_id AND x.status IN ('new', 'seen', 'talking', 'interview'))`)
 	if err != nil {
 		return 0, err
 	}

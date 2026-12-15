@@ -266,7 +266,9 @@ func (p *paster) doubt(r *PasteResult) string {
 // thanks the rules leave unused, not a reason to ask
 const pasteStops = ",，.。!！?？;；、|~～…\t"
 
-var pasteGreetRe = regexp.MustCompile(`(?i)^(?:你好|您好|老板|麻烦|辛苦|谢谢|多谢|感谢|hi|hello|hey|thanks?|thank you|salamat|po|bonjour|merci|สวัสดี|ขอบคุณ|مرحبا|شكرا|မင်္ဂလာပါ|ကျေးဇူး|សួស្តី|អរគុណ)`)
+// (words of letters whole: "Hillcrest", "Poblacion" are places; review
+// 5b80f72 B27-2)
+var pasteGreetRe = regexp.MustCompile(`(?i)^(?:(?:你好|您好|老板|麻烦|辛苦|谢谢|多谢|感谢|สวัสดี|ขอบคุณ|مرحبا|شكرا|မင်္ဂလာပါ|ကျေးဇူး|សួស្តី|អរគុណ)|(?:hi|hello|hey|thanks?|thank you|salamat|po|bonjour|merci)(?:$|[^\p{L}]))`)
 
 // pasteOrRe: the word between two numbers ("0917… or 0918…")
 var pasteOrRe = regexp.MustCompile(`(?i)^(?:or|或|或者|หรือ|أو|ou|သို့မဟုတ်|ឬ)$`)
