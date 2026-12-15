@@ -1,9 +1,11 @@
-// The plaza on a computer (docs/PLAZA_PC_DESIGN.md, first batch): the left
-// column with the city, "发言" and the channels; the posts four to a row; a
+// The plaza on a computer (docs/PLAZA_PC_DESIGN.md, first batch; the top
+// rows since §21): no left column, the city, the channels, the search, "发言"
+// and "我的 ▾" in one row on top, the sort and the topics under it; the posts
+// five to a row at 1440, four at 1024; a
 // post opened from the list opens over it with its own address, ← and → go
 // to the one before and after, Esc closes it and the list is where it was;
 // the browser's back closes it too; the same address opened afresh is the
-// post's page beside the plaza's column, not "个人中心". A person's page has
+// post's page under the plaza's top row, not "个人中心". A person's page has
 // its card on the left. Writing and the news are in the plaza's frame too
 // (third batch), a story 640 wide with a column beside it. On a phone a post
 // is still its own page, and the way back finds the list where it was.
@@ -89,14 +91,34 @@ async function toMakati(p) {
 }
 await pc.goto(BASE + '/plaza')
 await toMakati(pc)
-expect(await pc.locator(tid('plaza-rail')).count() === 1, 'the left column')
-expect(await pc.locator(`${tid('plaza-rail')} ${tid('plaza-write')}`).count() === 1, '"发言" is in the left column')
-expect(await pc.locator(`${tid('plaza-rail')} ${tid('plaza-ch-feed')}.on`).count() === 1, '动态 is lit in the column')
-expect((await pc.locator(tid('rail-city-note')).innerText()).includes('100'), 'under the city: 100 km')
-expect(await pc.locator(`${tid('plaza-cards')} .pcol`).count() === 4, 'four columns at 1440')
-expect(await pc.locator('.pz-bar [data-topic]').count() > 0 && await pc.locator(`.pz-bar ${tid('plaza-search')}`).count() === 1, 'topics, search and tabs in one row')
+expect(await pc.locator('.pz-rail').count() === 0, 'no left column')
+const top = tid('plaza-top')
+for (const id of ['plaza-city', 'plaza-ch-feed', 'plaza-ch-news', 'plaza-search', 'plaza-write', 'plaza-me'])
+  expect(await pc.locator(`${top} ${tid(id)}`).count() === 1, `${id} is in the top row`)
+expect(await pc.locator(`${top} ${tid('plaza-ch-feed')}.on`).count() === 1, '动态 is lit')
+const row2 = tid('plaza-row2')
+expect(await pc.locator(`${row2} [data-tab=new]`).count() === 1 && await pc.locator(`${row2} [data-topic]`).count() > 0, 'the sort and the topics in the second row')
+expect((await pc.locator(tid('plaza-city-note')).innerText()).includes('100'), 'the second row says: 100 km')
+expect(await pc.locator(`${tid('plaza-cards')} .pcol`).count() === 5, 'five columns at 1440')
 await shot(pc, 'pzpc-01-feed')
-step('the left column with the city, "发言" and the channels; four columns; one row on top')
+// "我的 ▾": one menu for every channel; Esc closes it
+await pc.click(tid('plaza-me'))
+await pc.waitForSelector(tid('plaza-me-menu'))
+for (const id of ['plaza-mine', 'market-mine', 'jobs-mine', 'mine-seeker-card', 'mine-my-hiring', 'news-mine', 'mine-blocks', 'mine-privacy', 'mine-rules'])
+  expect(await pc.locator(`${tid('plaza-me-menu')} ${tid(id)}`).count() === 1, `"我的" has ${id}`)
+expect(!/hp\.nav/.test(await pc.locator(tid('plaza-me-menu')).innerText()), '"我的招聘" in words, not its key')
+await shot(pc, 'pzpc-01b-mine')
+await pc.keyboard.press('Escape')
+await pc.waitForSelector(tid('plaza-me-menu'), { state: 'detached' })
+step('no left column: city, channels, search, "发言" and "我的 ▾" on top; sort and topics under it; five columns')
+await pc.setViewportSize({ width: 1024, height: 900 })
+await pc.waitForFunction(() => document.querySelectorAll('[data-testid=plaza-cards] .pcol').length === 4)
+const row1 = await pc.locator(tid('plaza-top')).boundingBox()
+expect(row1 && row1.height < 75, `the top row fits in one line at 1024 (${row1?.height})`)
+await shot(pc, 'pzpc-01c-1024')
+await pc.setViewportSize({ width: 1440, height: 900 })
+await pc.waitForFunction(() => document.querySelectorAll('[data-testid=plaza-cards] .pcol').length === 5)
+step('at 1024 the top row still fits and the posts are four to a row')
 
 // newest first: ids[3], ids[2], ids[1], ids[0]
 await pc.evaluate(() => window.scrollTo(0, 120))
@@ -133,7 +155,7 @@ step('the browser\'s back and ✕ close it too')
 await pc.goto(BASE + `/p/${ids[0]}`)
 await pc.waitForSelector(`${tid('post-panes')}[data-id="${ids[0]}"]`)
 expect(await pc.locator(tid('post-overlay')).count() === 0, 'opened afresh it is a page')
-expect(await pc.locator(tid('plaza-rail')).count() === 1, 'beside the plaza\'s column')
+expect(await pc.locator(tid('plaza-top')).count() === 1 && await pc.locator('.pz-rail').count() === 0, 'under the plaza\'s top row, no left column')
 expect(await pc.locator(`${tid('nav-plaza')}.on`).count() === 1, '"广场" is lit, not "个人中心"')
 await shot(pc, 'pzpc-03-post-page')
 const handle = (await api(pc, 'GET', `/posts/${ids[0]}`)).author.handle
@@ -146,7 +168,7 @@ step('the post\'s own address is a page in the plaza; a person\'s page has its c
 // ---- third batch: writing and the news in the plaza's frame ----
 await pc.goto(BASE + '/plaza/write')
 await pc.waitForSelector(tid('compose-publish'))
-expect(await pc.locator(tid('plaza-rail')).count() === 1, 'writing has the plaza\'s left column')
+expect(await pc.locator(tid('plaza-top')).count() === 1, 'writing has the plaza\'s top row')
 expect(await pc.locator(`${tid('nav-plaza')}.on`).count() === 1, 'writing lights "广场", not "个人中心"')
 const form = await pc.locator('.pzp-body.narrow').boundingBox()
 expect(form && form.width <= 641, `the form is 640 wide (${form?.width})`)
@@ -154,7 +176,7 @@ await shot(pc, 'pzpc-05-write')
 await pc.goto(BASE + '/news')
 await pc.waitForSelector(tid('news-home'))
 await pc.waitForSelector('.nw-side')
-expect(await pc.locator(tid('plaza-rail')).count() === 1, 'the news has the left column')
+expect(await pc.locator(`${tid('plaza-top')} ${tid('plaza-ch-news')}.on`).count() === 1, 'the news has the top row, 新闻 lit')
 await shot(pc, 'pzpc-06-news')
 const story = pc.locator(`${tid('news-item')} a`).first()
 if (await story.count()) {
@@ -176,7 +198,7 @@ step('writing and the news are in the plaza\'s frame; a story is 640 wide with a
 const ph = await open({ width: 390, height: 844 })
 await ph.goto(BASE + '/plaza')
 await toMakati(ph)
-expect(await ph.locator(tid('plaza-rail')).count() === 0, 'no left column on a phone')
+expect(await ph.locator(tid('plaza-top')).count() === 0, 'no computer top row on a phone')
 const card = ph.locator(`${tid('plaza-card')}[data-id="${ids[0]}"]`)
 await card.scrollIntoViewIfNeeded()
 await ph.waitForTimeout(200)

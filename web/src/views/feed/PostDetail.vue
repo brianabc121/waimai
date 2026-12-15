@@ -76,6 +76,7 @@ function card(v: CardView) {
   .pd-bar { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }
   .pd.card { margin-bottom: 0; }
 }
-.pd-two.card { padding: 0; overflow: hidden; height: min(780px, calc(100vh - 120px)); min-height: 520px; display: grid; }
+/* the plaza's page is the whole width now (docs/PLAZA_PC_DESIGN.md §21): the post in the middle */
+.pd-two.card { padding: 0; overflow: hidden; height: min(780px, calc(100vh - 120px)); min-height: 520px; display: grid; width: 100%; max-width: 1120px; justify-self: center; }
 .pd-two.card.solo { max-width: 680px; }
 </style>

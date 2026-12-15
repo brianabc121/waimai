@@ -100,7 +100,8 @@ export function personHireError(e: unknown): string {
 }
 
 extend({
-  'hp.nav': ['我的招聘', 'My hiring'], 'hp.intro': ['家里或个人请人：发职位、看投递、约面试，都在这里。', 'Hiring for your home or a one-off job: post, read applications and set interviews here.'],
+  // 'hp.nav' (我的招聘) is in plaza.ts: the plaza's "我的" menu shows it before this file loads
+  'hp.intro': ['家里或个人请人：发职位、看投递、约面试，都在这里。', 'Hiring for your home or a one-off job: post, read applications and set interviews here.'],
   // the gate (效果图 03)
   'hp.gate': ['发职位前确认几件事', 'Before you post'],
   'hp.gate_sub': ['个人只能给自己招人：家里请人、一次性找帮手。不要求下过单，不上传证件。', 'Only for yourself: help at home or a hand for a day. No order needed, no papers to upload.'],
