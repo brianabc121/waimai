@@ -61,6 +61,7 @@ type liveLine struct {
 	Unit, Total           int64
 	Qty                   int
 	StaffID, LevelID      *int64
+	Staff2ID              *int64 // the second of two (B14-11)
 	Chosen                bool
 	Guest                 int
 	GuestName             string
@@ -77,7 +78,7 @@ type liveLine struct {
 func loadLiveLines(ctx context.Context, q Querier, orderID int64) ([]*liveLine, error) {
 	rows, err := q.Query(ctx, `SELECT id, item_id, batch_id, line_kind, options, note, unit_price, line_total, qty, staff_id,
 		level_id, staff_chosen, guest_no, guest_name, resource_id, resource_kind_id, starts_at, ends_at, tidy_to, wait_from,
-		wait_to, svc_status, booked_unit, extends_id, started_at, finished_at, timed_id
+		wait_to, svc_status, booked_unit, extends_id, started_at, finished_at, timed_id, staff2_id
 		FROM order_items WHERE order_id=$1 AND prep_status <> 'cancelled' ORDER BY guest_no, starts_at NULLS LAST, id`, orderID)
 	if err != nil {
 		return nil, err
@@ -89,7 +90,7 @@ func loadLiveLines(ctx context.Context, q Querier, orderID int64) ([]*liveLine, 
 		var opts []byte
 		if err := rows.Scan(&l.ID, &l.ItemID, &l.BatchID, &l.Kind, &opts, &l.Note, &l.Unit, &l.Total, &l.Qty, &l.StaffID,
 			&l.LevelID, &l.Chosen, &l.Guest, &l.GuestName, &l.ResID, &l.ResKindID, &l.Starts, &l.Ends, &l.Tidy, &l.WaitFrom,
-			&l.WaitTo, &l.Status, &l.BookedUnit, &l.ExtendsID, &l.StartedAt, &l.FinishedAt, &l.TimedID); err != nil {
+			&l.WaitTo, &l.Status, &l.BookedUnit, &l.ExtendsID, &l.StartedAt, &l.FinishedAt, &l.TimedID, &l.Staff2ID); err != nil {
 			return nil, err
 		}
 		l.Options = []LineOption{}
@@ -315,10 +316,13 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 		if _, err := tx.Exec(ctx, q, l.ID); err != nil {
 			return err
 		}
-		var staffID *int64
+		var staffID, staff2 *int64
 		chosen := false
 		if len(p.staff) > 0 {
 			staffID, chosen = &p.staff[0], p.chosen[0]
+		}
+		if len(p.staff) > 1 {
+			staff2 = &p.staff[1] // B14-11
 		}
 		// the money (BK2, G2): the store's change never costs the guest more
 		opts := l.Options
@@ -398,8 +402,9 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 		}
 		if _, err := tx.Exec(ctx, `UPDATE order_items SET staff_id=$2, staff_chosen=$3, resource_id=$4, starts_at=$5, wait_from=$6,
 			wait_to=$7, ends_at=$8, tidy_to=$9, options=$10, unit_price=$11, line_total=$11::bigint * qty, level_id=$12,
-			booked_unit = CASE WHEN booked_unit IS NULL THEN NULL WHEN $13 THEN $11 ELSE LEAST(booked_unit, $11) END
-			WHERE id=$1`, l.ID, staffID, chosen, resID, p.start, waitFrom, waitTo, p.end, p.tidy, raw, unit, levelID, asks); err != nil {
+			booked_unit = CASE WHEN booked_unit IS NULL THEN NULL WHEN $13 THEN $11 ELSE LEAST(booked_unit, $11) END,
+			staff2_id=$14
+			WHERE id=$1`, l.ID, staffID, chosen, resID, p.start, waitFrom, waitTo, p.end, p.tidy, raw, unit, levelID, asks, staff2); err != nil {
 			return err
 		}
 		if err := insertBusy(ctx, tx, b.ID, l.ID, p.busy, bk.force); err != nil {
@@ -885,23 +890,27 @@ func (a *App) retake(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) e
 			continue
 		}
 		var spans []busySpan
-		if l.StaffID != nil && way > 0 {
-			back := *l.Ends
-			if l.Tidy != nil {
-				back = laterOf(back, *l.Tidy)
+		// both people of a service that takes two (review 5b80f72 B14-11)
+		for _, who := range []*int64{l.StaffID, l.Staff2ID} {
+			if who == nil {
+				continue
 			}
-			spans = append(spans, busySpan{staff: *l.StaffID, from: l.Starts.Add(-way), to: *l.Starts, kind: "trip"},
-				busySpan{staff: *l.StaffID, from: back, to: back.Add(way), kind: "trip"})
-		}
-		if l.StaffID != nil {
+			if way > 0 {
+				back := *l.Ends
+				if l.Tidy != nil {
+					back = laterOf(back, *l.Tidy)
+				}
+				spans = append(spans, busySpan{staff: *who, from: l.Starts.Add(-way), to: *l.Starts, kind: "trip"},
+					busySpan{staff: *who, from: back, to: back.Add(way), kind: "trip"})
+			}
 			if l.WaitFrom != nil {
-				spans = append(spans, busySpan{staff: *l.StaffID, from: *l.Starts, to: *l.WaitFrom, kind: "do"},
-					busySpan{staff: *l.StaffID, from: *l.WaitTo, to: *l.Ends, kind: "do"})
+				spans = append(spans, busySpan{staff: *who, from: *l.Starts, to: *l.WaitFrom, kind: "do"},
+					busySpan{staff: *who, from: *l.WaitTo, to: *l.Ends, kind: "do"})
 			} else {
-				spans = append(spans, busySpan{staff: *l.StaffID, from: *l.Starts, to: *l.Ends, kind: "do"})
+				spans = append(spans, busySpan{staff: *who, from: *l.Starts, to: *l.Ends, kind: "do"})
 			}
 			if l.Tidy != nil && l.Tidy.After(*l.Ends) {
-				spans = append(spans, busySpan{staff: *l.StaffID, from: *l.Ends, to: *l.Tidy, kind: "tidy"})
+				spans = append(spans, busySpan{staff: *who, from: *l.Ends, to: *l.Tidy, kind: "tidy"})
 			}
 		}
 		if l.ResID != nil && !seenRoom[*l.ResID] {
@@ -927,6 +936,11 @@ func (a *App) retake(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) e
 // ConfirmService confirms a booking that waited for the store, or turns it
 // down (ok false, with a reason).
 func (a *App) ConfirmService(ctx context.Context, orderID int64, ok bool, reason string, actor Actor) error {
+	// as long as a cancel's reason (review 5b80f72 B13-13)
+	reason = strings.TrimSpace(reason)
+	if len([]rune(reason)) > 200 {
+		return ErrValidation("the reason is at most 200 characters")
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		s, err := lockService(ctx, tx, orderID)
 		if err != nil {
@@ -936,7 +950,7 @@ func (a *App) ConfirmService(ctx context.Context, orderID int64, ok bool, reason
 			return errServiceState("this booking is not waiting for the store")
 		}
 		if !ok {
-			if err := a.cancelService(ctx, tx, s, SvcCancelled, "store", strings.TrimSpace(reason), actor); err != nil {
+			if err := a.cancelService(ctx, tx, s, SvcCancelled, "store", reason, actor); err != nil {
 				return err
 			}
 			if err := a.notifyCustomer(ctx, tx, s.ID, "svc_cancelled"); err != nil {
@@ -1388,6 +1402,21 @@ func (a *App) AddToService(ctx context.Context, orderID int64, in ServiceAddInpu
 			add = append(add, sl...)
 		}
 		if len(in.Goods) > 0 {
+			// only goods are sold this way: a service or a class here would be
+			// a goods line with no one, no time and nothing kept busy (review
+			// 5b80f72 B13-3)
+			ids := make([]int64, 0, len(in.Goods))
+			for _, g := range in.Goods {
+				ids = append(ids, g.ItemID)
+			}
+			var other bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM menu_items WHERE id = ANY($1) AND kind <> 'goods')`,
+				ids).Scan(&other); err != nil {
+				return err
+			}
+			if other {
+				return Err(http.StatusUnprocessableEntity, "NOT_GOODS", "a service is added as a service, not as goods")
+			}
 			ql, _, err := priceLines(ctx, tx, b.ID, "visit", in.Goods)
 			if err != nil {
 				return err

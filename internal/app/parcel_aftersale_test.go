@@ -133,7 +133,9 @@ func TestParcelKeptTooLong(t *testing.T) {
 	_, err := a.DB.Exec(ctx, `UPDATE parcels SET stored_at = now() - interval '89 days' WHERE id=$1`, p)
 	noErr(t, err)
 	noErr(t, a.ParcelClock(ctx))
-	if k, args := lastNews(t, c.id); k != "order.parcel_expiry" || args["days"] != "1" {
+	// told a day before the last: it is let go no sooner than 2 days after
+	// this word, and told so (review 5b80f72 B15a-9)
+	if k, args := lastNews(t, c.id); k != "order.parcel_expiry" || args["days"] != "2" {
 		t.Fatalf("2 days before: %q %v", k, args)
 	}
 	var marks int
@@ -141,7 +143,15 @@ func TestParcelKeptTooLong(t *testing.T) {
 	if marks != 2 {
 		t.Fatalf("reminded mark %d", marks)
 	}
+	// past the days, but told only just now: kept two days from the last
+	// word (review 5b80f72 B15a-9)
 	_, err = a.DB.Exec(ctx, `UPDATE parcels SET stored_at = now() - interval '91 days' WHERE id=$1`, p)
+	noErr(t, err)
+	noErr(t, a.ParcelClock(ctx))
+	if st := parcelStatusOf(t, p); st != "stored" {
+		t.Fatalf("let go the moment it was told: %s", st)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE parcels SET expiry_reminded_at = now() - interval '2 days' WHERE id=$1`, p)
 	noErr(t, err)
 	noErr(t, a.ParcelClock(ctx))
 	if st := parcelStatusOf(t, p); st != "disposed" {

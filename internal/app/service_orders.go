@@ -514,7 +514,7 @@ func insertSvcLines(ctx context.Context, tx pgx.Tx, b *Branch, orderID, batchID 
 		}
 		opts, _ := json.Marshal(l.Options)
 		p := l.plan
-		var staffID *int64
+		var staffID, staff2 *int64
 		chosen := false
 		var starts, waitFrom, waitTo, ends, tidy *time.Time
 		var status *string
@@ -531,6 +531,9 @@ func insertSvcLines(ctx context.Context, tx pgx.Tx, b *Branch, orderID, batchID 
 			if len(p.staff) > 0 {
 				staffID, chosen = &p.staff[0], p.chosen[0]
 			}
+			if len(p.staff) > 1 {
+				staff2 = &p.staff[1] // the second of two (review 5b80f72 B14-11)
+			}
 			starts, ends, tidy = &p.start, &p.end, &p.tidy
 			if !p.waitFrom.IsZero() {
 				waitFrom, waitTo = &p.waitFrom, &p.waitTo
@@ -541,11 +544,11 @@ func insertSvcLines(ctx context.Context, tx pgx.Tx, b *Branch, orderID, batchID 
 		if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
 			unit_price, qty, line_total, options, note, needs_prep, prep_status, name_customer, note_tags, line_kind,
 			staff_id, staff_chosen, level_id, guest_no, guest_name, resource_id, resource_kind_id, starts_at, wait_from,
-			wait_to, ends_at, tidy_to, svc_status, booked_unit, sold_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,'ready',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+			wait_to, ends_at, tidy_to, svc_status, booked_unit, sold_by, staff2_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,'ready',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)
 			RETURNING id`, orderID, b.ID, batchID, itemID, l.Name, l.NameEn, l.UnitPrice, l.Qty, l.LineTotal, opts, l.Note,
 			l.NameTr, noteTagsJSON(l.NoteTags), l.kind, staffID, chosen, l.levelID, guest, guestName, l.resID, l.resKindID,
-			starts, waitFrom, waitTo, ends, tidy, status, bookedUnit, soldBy(l, actor)).Scan(&ids[i]); err != nil {
+			starts, waitFrom, waitTo, ends, tidy, status, bookedUnit, soldBy(l, actor), staff2).Scan(&ids[i]); err != nil {
 			return nil, wrap("insert service line", err)
 		}
 		if l.kind == ItemService {

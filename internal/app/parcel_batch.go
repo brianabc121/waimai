@@ -448,6 +448,14 @@ func (a *App) ShipmentStep(ctx context.Context, branchID, orderID int64, in Step
 	if (in.Node != "note" && in.Node != "customs" && in.Node != "dest") || in.Note == "" || len([]rune(in.Note)) > 200 {
 		return nil, ErrValidation("write the step")
 	}
+	// at the time given, as a batch's step is (review 5b80f72 B15a-14)
+	at := time.Now()
+	if in.At != nil {
+		if in.At.After(at.Add(time.Hour)) || in.At.Before(at.AddDate(0, -6, 0)) {
+			return nil, ErrValidation("invalid time")
+		}
+		at = *in.At
+	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		_, s, err := lockShipment(ctx, tx, orderID)
 		if err != nil {
@@ -459,7 +467,12 @@ func (a *App) ShipmentStep(ctx context.Context, branchID, orderID int64, in Step
 		if s.Kind == shipReturn && in.Node != "note" {
 			return errReturnOnly
 		}
-		if err := parcelEvent(ctx, tx, branchID, "order", orderID, in.Node, in.Note, actor); err != nil {
+		var by *int64
+		if actor.Type == "staff" && actor.ID != 0 {
+			by = &actor.ID
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO parcel_events (branch_id, order_id, node, at, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)`,
+			branchID, orderID, in.Node, at, in.Note, by); err != nil {
 			return err
 		}
 		return bump(ctx, tx, orderID)
@@ -532,11 +545,27 @@ func shipArrived(ctx context.Context, tx pgx.Tx, o *lockedOrder, s *shipRow, act
 	node := "dest"
 	if o.ServiceType == "pickup" {
 		fulfil, node = "awaiting_pickup", "at_point"
-		n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
-		if err != nil {
+		// a code no other shipment waiting at the store has: the counter
+		// finds one shipment by it (review 5b80f72 B15a-11)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, fmt.Sprintf("parcel-code:%d", s.BranchID)); err != nil {
 			return err
 		}
-		code = fmt.Sprintf("%06d", n.Int64())
+		for try := 0; ; try++ {
+			n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+			if err != nil {
+				return err
+			}
+			code = fmt.Sprintf("%06d", n.Int64())
+			var used bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM parcel_shipments ps JOIN orders x ON x.id = ps.order_id
+				WHERE ps.branch_id=$1 AND ps.pickup_code=$2 AND ps.order_id <> $3 AND x.fulfillment_status='awaiting_pickup')`,
+				s.BranchID, code, s.OrderID).Scan(&used); err != nil {
+				return err
+			}
+			if !used || try >= 20 {
+				break
+			}
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET status='arrived', arrived_at=now(), pickup_code=$2 WHERE order_id=$1`,
 		s.OrderID, code); err != nil {
@@ -696,6 +725,31 @@ func (a *App) SendByCourier(ctx context.Context, branchID, orderID int64, in Las
 		if o.Payment != "paid" {
 			return Err(http.StatusConflict, "NOT_PAID", "a courier does not collect: have it paid first")
 		}
+		// a rider given it lets it go (and is told); one who took the boxes
+		// already brings them (review 5b80f72 B15a-10)
+		var riders []int64
+		var taken bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM delivery_tasks WHERE order_id=$1 AND status IN ('picked_up', 'arrived'))`,
+			orderID).Scan(&taken); err != nil {
+			return err
+		}
+		if taken {
+			return Err(http.StatusConflict, "RIDER_HAS_IT", "a rider has taken the boxes")
+		}
+		var riderID int64
+		err = tx.QueryRow(ctx, `UPDATE delivery_tasks SET status='cancelled' WHERE order_id=$1 AND status='assigned' RETURNING rider_id`,
+			orderID).Scan(&riderID)
+		if err == nil {
+			riders = append(riders, riderID)
+			if err := tripDrop(ctx, tx, orderID, "removed", ""); err != nil {
+				return err
+			}
+			if err := a.pushRider(ctx, tx, riderID, orderID, "cancelled"); err != nil {
+				return err
+			}
+		} else if !isNoRows(err) {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET last_mile=$2, last_mile_url=$3,
 			track_at=NULL, track_checked_at=NULL, track_status='', track_events='[]' WHERE order_id=$1`, orderID, in.No, in.URL); err != nil {
 			return err
@@ -710,7 +764,7 @@ func (a *App) SendByCourier(ctx context.Context, branchID, orderID int64, in Las
 		if err := a.notifyCustomer(ctx, tx, orderID, "out_for_delivery"); err != nil {
 			return err
 		}
-		return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID})
+		return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID, RiderIDs: riders})
 	})
 }
 
@@ -795,7 +849,7 @@ func (a *App) ParcelOrdersAs(ctx context.Context, branchID int64, sc ParcelScope
 		}
 		where += ` AND (upper(o.public_no) LIKE '%' || $` + n + ` || '%'` + phone + `
 			OR EXISTS (SELECT 1 FROM store_members m JOIN brands br ON br.id = m.brand_id JOIN branches bb ON bb.id = m.branch_id
-				WHERE m.id = o.member_id AND (CASE WHEN br.is_main THEN bb.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0')) LIKE '%' || $` + n + ` || '%'))`
+				WHERE m.id = o.member_id AND (CASE WHEN br.is_main THEN bb.store_code ELSE br.code END || lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0')) LIKE '%' || $` + n + ` || '%'))`
 	}
 	where += sc.shipmentsWhere(&args)
 	out, err := queryOrders(ctx, a.DB, where+order+` LIMIT 200`, args...)

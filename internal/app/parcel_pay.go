@@ -530,8 +530,38 @@ func (a *App) recordParcelPay(ctx context.Context, branchID, orderID int64, in P
 		if s.BranchID != branchID {
 			return ErrNotFound
 		}
-		if o.Acceptance != "accepted" || s.Status != "quoted" {
+		// paying when the boxes come, paid on the way or once they are here
+		// (transferred before a courier takes them, which does not collect):
+		// the store records it as paid (review 5b80f72 B15a-7)
+		later := s.CommittedAt != nil && o.Payment != "paid" && slices.Contains([]string{"ready", "departed", "arrived"}, s.Status)
+		if o.Acceptance != "accepted" || (s.Status != "quoted" && !later) {
 			return ErrInvalidState("there is no quote to pay")
+		}
+		if later {
+			if in.Type == "" || in.Type == "cod" {
+				return ErrValidation("say how it was paid")
+			}
+			if in.ExpectedTotal != nil && *in.ExpectedTotal != o.Total {
+				return ErrVersion
+			}
+			ch, name, err := resolvePay(ctx, tx, branchID, PayInput{Type: in.Type, ChannelID: in.ChannelID})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid', pay_type=$2, pay_method=$3, pay_channel_id=$4,
+				amount_received = total - credit_paid, payment_note=$5, payment_method='prepaid', version=version+1,
+				updated_at=now() WHERE id=$1`,
+				orderID, in.Type, name, ch, in.Note); err != nil {
+				return err
+			}
+			if err := parcelEvent(ctx, tx, branchID, "order", orderID, "paid", "", actor); err != nil {
+				return err
+			}
+			if err := audit(ctx, tx, branchID, orderID, actor, "parcel.pay_recorded", map[string]any{"type": in.Type,
+				"total": o.Total, "later": true}); err != nil {
+				return err
+			}
+			return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID})
 		}
 		if s.expired(time.Now()) {
 			return Err(http.StatusConflict, "QUOTE_EXPIRED", "the quote expired: quote it again first")

@@ -26,15 +26,21 @@ func (a *App) RemindComebacks(ctx context.Context) (int, error) {
 		name, slug string
 	}
 	var stores []store
+	// a store deleted, suspended or no longer booking services sends none
+	// (review 5b80f72 B14-14)
 	if err := rowsEach(ctx, a.DB, `SELECT b.id, (b.booking_settings->>'comeback_weeks')::int, b.name, b.slug
-		FROM branches b WHERE COALESCE((b.booking_settings->>'comeback_weeks')::int, 0) > 0`, nil, func(r pgx.Rows) error {
-		var s store
-		if err := r.Scan(&s.id, &s.weeks, &s.name, &s.slug); err != nil {
-			return err
-		}
-		stores = append(stores, s)
-		return nil
-	}); err != nil {
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id
+		WHERE COALESCE((b.booking_settings->>'comeback_weeks')::int, 0) > 0
+			AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status <> 'suspended'
+			AND EXISTS (SELECT 1 FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived)`,
+		nil, func(r pgx.Rows) error {
+			var s store
+			if err := r.Scan(&s.id, &s.weeks, &s.name, &s.slug); err != nil {
+				return err
+			}
+			stores = append(stores, s)
+			return nil
+		}); err != nil {
 		return 0, err
 	}
 	sent := 0

@@ -594,10 +594,12 @@ func (a *App) editClass(ctx context.Context, tx pgx.Tx, b *Branch, id int64, in 
 		if err := takeClass(ctx, tx, b.ID, c.ID, in.StaffID, in.ResourceID, c.StartsAt, c.EndsAt, in.Force); err != nil {
 			return err
 		}
-		// the seats not paid yet are the new teacher's and room's
+		// the seats not paid yet are the new teacher's and room's: the
+		// seat's own line only, not a service the guest added after (review
+		// 5b80f72 B13-8)
 		if _, err := tx.Exec(ctx, `UPDATE order_items i SET staff_id=$2, resource_id=$3 FROM orders o
-			WHERE o.id = i.order_id AND o.class_session_id=$1 AND i.line_kind='service'
-				AND o.service_status IN ('pending', 'booked', 'arrived', 'in_service', 'to_pay')`, c.ID, in.StaffID, in.ResourceID); err != nil {
+			WHERE o.id = i.order_id AND o.class_session_id=$1 AND i.line_kind='service' AND i.item_id=$4
+				AND o.service_status IN ('pending', 'booked', 'arrived', 'in_service', 'to_pay')`, c.ID, in.StaffID, in.ResourceID, c.ItemID); err != nil {
 			return err
 		}
 	}
@@ -878,7 +880,7 @@ func (a *App) BookClass(ctx context.Context, slug, phone, idemKey string, sessio
 			return ErrD(http.StatusConflict, "CLASS_FULL", "this class is full", map[string]any{"wait_open": c.waitOpen(set, now)})
 		} else if !c.waitOpen(set, now) {
 			return errClassWaitShut
-		} else if err := a.waitSeat(ctx, tx, b, c, phone, in.CustomerName, nil, true, false, &out); err != nil {
+		} else if err := a.waitSeat(ctx, tx, b, br, c, phone, in.CustomerName, nil, in.Lang, true, false, &out); err != nil {
 			return err
 		}
 		return idemSave(ctx, tx, scope, idemKey, out)
@@ -930,18 +932,26 @@ func (a *App) takeSeat(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, c *
 }
 
 // waitSeat puts a guest on a session's waitlist.
-func (a *App) waitSeat(ctx context.Context, tx pgx.Tx, b *Branch, c *classRow, phone, name string, member *Member,
-	online, byStore bool, out *SeatResult) error {
-	var memberID *int64
+// The brand they joined at and their language are kept for the order made
+// when a seat comes free (review 5b80f72 B13-10).
+func (a *App) waitSeat(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, c *classRow, phone, name string, member *Member,
+	lang string, online, byStore bool, out *SeatResult) error {
+	var memberID, brandID *int64
 	if member != nil {
 		memberID = &member.ID
+	}
+	if br != nil {
+		brandID = &br.ID
+	}
+	if len(lang) > 20 {
+		lang = ""
 	}
 	var seatID int64
 	var no int
 	err := tx.QueryRow(ctx, `INSERT INTO class_seats (session_id, branch_id, phone, name, customer_id, member_id, status, wait_no,
-		online, by_store) VALUES ($1,$2,$3,$4,(SELECT id FROM customers WHERE phone=$3),$5,'waitlist',
-			(SELECT COALESCE(max(wait_no), 0) + 1 FROM class_seats WHERE session_id=$1),$6,$7) RETURNING id, wait_no`,
-		c.ID, b.ID, phone, name, memberID, online, byStore).Scan(&seatID, &no)
+		online, by_store, brand_id, lang) VALUES ($1,$2,$3,$4,(SELECT id FROM customers WHERE phone=$3),$5,'waitlist',
+			(SELECT COALESCE(max(wait_no), 0) + 1 FROM class_seats WHERE session_id=$1),$6,$7,$8,$9) RETURNING id, wait_no`,
+		c.ID, b.ID, phone, name, memberID, online, byStore, brandID, lang).Scan(&seatID, &no)
 	if isUnique(err, "class_seats_one") {
 		return errClassAlready
 	}
@@ -1007,7 +1017,7 @@ func (a *App) StaffAddSeat(ctx context.Context, branchID, sessionID int64, idemK
 			return ErrD(http.StatusConflict, "CLASS_FULL", "this class is full", map[string]any{"wait_open": c.waitOpen(b.booking(), now)})
 		} else if !c.waitOpen(b.booking(), now) {
 			return errClassWaitShut
-		} else if err := a.waitSeat(ctx, tx, b, c, member.Phone, name, member, false, true, &out); err != nil {
+		} else if err := a.waitSeat(ctx, tx, b, brand, c, member.Phone, name, member, "", false, true, &out); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, b.ID, 0, actor, "class.seat_added", map[string]any{"session": c.ID, "seat": out.SeatID,
@@ -1188,31 +1198,49 @@ func (a *App) promoteWait(ctx context.Context, tx pgx.Tx, b *Branch, c *classRow
 			return nil
 		}
 		var seatID int64
-		var phone, name string
-		var memberID *int64
+		var phone, name, lang string
+		var memberID, brandID *int64
 		var online bool
-		err := tx.QueryRow(ctx, `SELECT id, phone, name, member_id, online FROM class_seats WHERE session_id=$1 AND status='waitlist'
+		err := tx.QueryRow(ctx, `SELECT id, phone, name, member_id, online, brand_id, lang FROM class_seats WHERE session_id=$1 AND status='waitlist'
 			AND (NOT online OR $2) ORDER BY wait_no LIMIT 1 FOR UPDATE`, c.ID, c.Online < c.OnlineSeats).
-			Scan(&seatID, &phone, &name, &memberID, &online)
+			Scan(&seatID, &phone, &name, &memberID, &online, &brandID, &lang)
 		if isNoRows(err) {
 			return nil
 		} else if err != nil {
 			return err
 		}
-		br, err := orderBrand(ctx, tx, b.ID, 0)
-		if err != nil {
-			return err
+		// the brand they joined at, the member as kept and their language
+		// (review 5b80f72 B13-10); the store's main brand when that brand
+		// is gone
+		var br *Brand
+		if brandID != nil {
+			if x, err := loadBrand(ctx, tx, b.ID, *brandID); err == nil && x.Status == "active" {
+				br = x
+			} else if err != nil && err != ErrNotFound {
+				return err
+			}
+		}
+		if br == nil {
+			if br, err = orderBrand(ctx, tx, b.ID, 0); err != nil {
+				return err
+			}
 		}
 		var member *Member
 		if memberID != nil {
-			member = &Member{ID: *memberID, Phone: phone, Name: name}
+			m, err := scanMember(tx.QueryRow(ctx, `SELECT `+memberCols+` FROM store_members WHERE id=$1`, *memberID))
+			switch {
+			case err == nil:
+				member = m
+			case err != ErrNotFound:
+				return err
+			}
 		}
 		typ, who := TypeStaff, actor
 		if online {
 			typ, who = TypeMall, Actor{Type: "customer"}
 		}
 		in := BookingInput{Start: c.StartsAt, Lines: []ServiceLineInput{{ItemID: c.ItemID, Guest: 1}}, CustomerName: name,
-			class: &classPlan{classRow: c, promoted: true}}
+			Lang: lang, class: &classPlan{classRow: c, promoted: true}}
 		sp, err := tx.Begin(ctx)
 		if err != nil {
 			return err
@@ -1260,7 +1288,7 @@ func (a *App) ExpireClassWaits(ctx context.Context) (int, error) {
 		if err := rowsEach(ctx, tx, `UPDATE class_seats x SET status='wait_expired', changed_at=now()
 			FROM class_sessions s JOIN branches b ON b.id = s.branch_id
 			WHERE x.session_id = s.id AND x.status = 'waitlist'
-				AND s.starts_at <= now() + make_interval(mins => CASE WHEN COALESCE((b.booking_settings->>'class_wait_min')::int, 0) > 0
+				AND s.starts_at <= now() + make_interval(mins => CASE WHEN COALESCE((b.booking_settings->>'class_wait_min')::int, -1) >= 0
 					THEN (b.booking_settings->>'class_wait_min')::int ELSE 120 END)
 			RETURNING s.branch_id, s.id, COALESCE(x.customer_id, 0)`, nil, func(r pgx.Rows) error {
 			var w wait

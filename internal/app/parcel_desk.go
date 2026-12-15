@@ -111,11 +111,11 @@ func (a *App) MarkHints(ctx context.Context, branchID int64, q string) ([]MarkHi
 	if len(q) < 3 || len(q) > 20 {
 		return out, nil
 	}
-	rows, err := a.DB.Query(ctx, `SELECT m.id, CASE WHEN br.is_main THEN b.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0') mk,
+	rows, err := a.DB.Query(ctx, `SELECT m.id, CASE WHEN br.is_main THEN b.store_code ELSE br.code END || lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0') mk,
 			m.name, right(m.phone, 4)
 		FROM store_members m JOIN brands br ON br.id = m.brand_id JOIN branches b ON b.id = m.branch_id
 		WHERE m.branch_id=$1 AND m.status='active'
-			AND (CASE WHEN br.is_main THEN b.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0')) LIKE '%' || $2 || '%'
+			AND (CASE WHEN br.is_main THEN b.store_code ELSE br.code END || lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0')) LIKE '%' || $2 || '%'
 		ORDER BY m.member_no LIMIT 10`, branchID, q)
 	if err != nil {
 		return nil, err
@@ -151,6 +151,10 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 		case len(in.Keep) > 1 && !slices.Contains(in.Keep, in.WarehouseID):
 			return ErrValidation("choose one of your warehouses")
 		}
+		// a parcel in already moves only to a warehouse given: taken in
+		// again to correct its weight it stays where it is (review 5b80f72
+		// B15b-4)
+		given := in.WarehouseID != 0 || len(in.Keep) > 0
 		if in.WarehouseID == 0 {
 			ws, err := warehousesOf(ctx, tx, branchID, true)
 			if err != nil {
@@ -183,10 +187,10 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 			status = "problem"
 		}
 		var id int64
-		var owner, wasIn *int64
+		var owner, wasIn, claim *int64
 		var was string
-		err = tx.QueryRow(ctx, `SELECT id, member_id, status, warehouse_id FROM parcels WHERE branch_id=$1 AND tracking=$2 FOR UPDATE`,
-			branchID, in.Tracking).Scan(&id, &owner, &was, &wasIn)
+		err = tx.QueryRow(ctx, `SELECT id, member_id, status, warehouse_id, claim_member_id FROM parcels WHERE branch_id=$1 AND tracking=$2 FOR UPDATE`,
+			branchID, in.Tracking).Scan(&id, &owner, &was, &wasIn, &claim)
 		if err == nil && len(in.Keep) > 0 && was != "forecast" && (wasIn == nil || !slices.Contains(in.Keep, *wasIn)) {
 			return errOtherWarehouse
 		}
@@ -239,11 +243,25 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 				return Err(http.StatusConflict, "MARK_MISMATCH", "this parcel is another member's")
 			}
 			if byMark != nil && owner == nil {
+				// given its owner by the mark: they are told, as GiveParcel
+				// tells them, and someone else who asked for it is told no
+				// (review 5b80f72 B15b-10)
 				owner = &byMark.ID
+				if err := a.tellParcel(ctx, tx, b, byMark.ID, "parcel_stored", in.Tracking); err != nil {
+					return err
+				}
+				if claim != nil && *claim != byMark.ID {
+					if err := a.tellParcel(ctx, tx, b, *claim, "parcel_claim_refused", "…"+in.Tracking[max(0, len(in.Tracking)-4):]); err != nil {
+						return err
+					}
+				}
 			}
 			if in.Problem == "" && was == "problem" {
 				status = "problem" // a problem is cleared on its own (ClearProblem)
 				in.Problem = "-"
+			}
+			if !given && wasIn != nil {
+				in.WarehouseID = *wasIn
 			}
 			if _, err := tx.Exec(ctx, `UPDATE parcels SET warehouse_id=$2, member_id=$3, status=$4,
 				problem = CASE WHEN $5 = '-' THEN problem ELSE $5 END,
@@ -421,7 +439,7 @@ func (a *App) DeskParcels(ctx context.Context, branchID int64, f DeskFilter) ([]
 		}
 		where += ` AND (upper(p.tracking) LIKE '%' || $` + strconv.Itoa(n) + ` || '%'` + phone + `
 			OR EXISTS (SELECT 1 FROM brands br JOIN branches bb ON bb.id = br.branch_id WHERE br.id = m.brand_id
-				AND (CASE WHEN br.is_main THEN bb.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0')) LIKE '%' || $` + strconv.Itoa(n) + ` || '%'))`
+				AND (CASE WHEN br.is_main THEN bb.store_code ELSE br.code END || lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0')) LIKE '%' || $` + strconv.Itoa(n) + ` || '%'))`
 	}
 	where += f.Scope.parcelsWhere(&args)
 	out, err := queryParcels(ctx, a.DB, branchID, where+order+` LIMIT 300`, args...)
@@ -564,9 +582,12 @@ func (a *App) addParcelPhoto(ctx context.Context, branchID, parcelID int64, kind
 	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return ErrValidation("the photo must be a JPEG of at most 600 KB")
 	}
+	// a label taken again takes the place of the one before, so retakes do
+	// not fill the parcel's photos (review 5b80f72 B15b-15)
 	var n int
-	err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM parcel_photos f WHERE f.parcel_id = p.id AND f.kind <> 'claim') FROM parcels p
-		WHERE p.id=$1 AND p.branch_id=$2`, parcelID, branchID).Scan(&n)
+	err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM parcel_photos f WHERE f.parcel_id = p.id AND f.kind <> 'claim'
+			AND NOT ($3 = 'label' AND f.kind = 'label')) FROM parcels p
+		WHERE p.id=$1 AND p.branch_id=$2`, parcelID, branchID, kind).Scan(&n)
 	if isNoRows(err) {
 		return ErrNotFound
 	}
@@ -580,9 +601,16 @@ func (a *App) addParcelPhoto(ctx context.Context, branchID, parcelID int64, kind
 	if err != nil {
 		return err
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO parcel_photos (branch_id, parcel_id, kind, image, object) VALUES ($1,$2,$3,$4,$5)`,
-		branchID, parcelID, kind, f.Data, f.Object)
-	return err
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if kind == "label" {
+			if _, err := tx.Exec(ctx, `DELETE FROM parcel_photos WHERE parcel_id=$1 AND branch_id=$2 AND kind='label'`, parcelID, branchID); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, parcel_id, kind, image, object) VALUES ($1,$2,$3,$4,$5)`,
+			branchID, parcelID, kind, f.Data, f.Object)
+		return err
+	})
 }
 
 // AddBoxPhoto keeps a photo of a packed box.

@@ -47,10 +47,12 @@ const peakToday = (k: VenueKind) => {
 
 async function run(fn: () => Promise<unknown>) {
   busy.value = true; error.value = ''
-  try { await fn() } catch (e) { error.value = venueErr(e) }
+  let ok = true
+  try { await fn() } catch (e) { error.value = venueErr(e); ok = false }
   busy.value = false
   await load()
   void panel.value?.load()
+  return ok
 }
 
 // ---- opening a free table (开台) ----
@@ -89,18 +91,20 @@ function openBooking(x: VenueTable) {
 const order = computed(() => selected.value?.order ?? null)
 const switching = ref(false), switchTo = ref(0)
 const freeTables = computed(() => allTables.value.filter(x => x.state === 'free' && x.id !== sel.value))
+// the table chosen goes with every step, so a guest on two tables has the
+// one meant paused, moved or undone (review 5b80f72 B14-7)
 function timed(action: string, extra: Record<string, unknown> = {}) {
   const o = order.value
-  if (!o) return
-  void run(() => post(`/merchant/service-orders/${o.id}/timed`, { action, expected_version: o.version, ...extra }))
+  if (!o) return Promise.resolve(false)
+  return run(() => post(`/merchant/service-orders/${o.id}/timed`, { action, table_id: sel.value, expected_version: o.version, ...extra }))
 }
-function doSwitch() {
+// the table chosen moves only once the switch went through (review 5b80f72 F08-24)
+async function doSwitch() {
   if (!switchTo.value) return
   const to = switchTo.value
-  timed('switch', { resource_id: to })
-  switching.value = false; switchTo.value = 0; sel.value = to
+  if (await timed('switch', { resource_id: to })) { switching.value = false; switchTo.value = 0; sel.value = to }
 }
-function undo() { if (confirm(t('vn.undo_ask'))) timed('undo') }
+function undo() { if (confirm(t('vn.undo_ask'))) void timed('undo') }
 const blockHint = computed(() => {
   const x = selected.value, k = x && kindOf(x)
   if (!k) return ''

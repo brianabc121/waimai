@@ -63,6 +63,8 @@ var rowErrors = map[string]string{
 	"tracking":      "a tracking number is 6 to 40 letters and digits",
 	"mark":          "no member of the store has this mark",
 	"mark_mismatch": "this parcel was forecast by another member: check the label",
+	"other_member":  "this parcel is in already as another member's: check the label",
+	"gone":          "this parcel is packed or gone already",
 	"warehouse":     "this parcel is in another warehouse of the store",
 	"batch":         "no batch of the store has this number",
 	"loading":       "the batch has not been sent off",
@@ -336,7 +338,7 @@ func (a *App) ImportInbound(ctx context.Context, branchID int64, sc ParcelScope,
 		var owner, in *int64
 		var ownerMark, ownerName string
 		err := a.DB.QueryRow(ctx, `SELECT p.status, p.member_id, COALESCE(CASE WHEN br.is_main THEN b.store_code ELSE br.code END
-				|| lpad(m.member_no::text, 6, '0'), ''), COALESCE(m.name, ''), p.warehouse_id
+				|| lpad(m.member_no::text, greatest(6, length(m.member_no::text)), '0'), ''), COALESCE(m.name, ''), p.warehouse_id
 			FROM parcels p LEFT JOIN store_members m ON m.id = p.member_id LEFT JOIN brands br ON br.id = m.brand_id
 			LEFT JOIN branches b ON b.id = m.branch_id WHERE p.branch_id=$1 AND p.tracking=$2`, branchID, r.Tracking).
 			Scan(&status, &owner, &ownerMark, &ownerName, &in)
@@ -368,6 +370,11 @@ func (a *App) ImportInbound(ctx context.Context, branchID int64, sc ParcelScope,
 			} else {
 				r.Result, r.Who = "in", strings.TrimSpace(ownerMark+" "+ownerName)
 			}
+		case status != "stored" && status != "problem":
+			// packed, sent or given out: the desk refuses it (review 5b80f72 B15b-7)
+			r.fail("gone", nil)
+		case member != nil && owner != nil && *owner != member.ID:
+			r.fail("other_member", nil)
 		default:
 			r.Result, r.Who = "update", strings.TrimSpace(ownerMark+" "+ownerName)
 		}
@@ -482,6 +489,13 @@ func (a *App) ImportBatchSteps(ctx context.Context, branchID int64, content []by
 				r.fail("time_range", nil)
 			} else {
 				r.At, r.Result = &at, "step"
+				// a step the batch has already is not written twice
+				// (review 5b80f72 B15b-6)
+				if had, err := stepHad(ctx, a.DB, b.id, &r); err != nil {
+					return nil, err
+				} else if had {
+					r.Result = "had"
+				}
 			}
 		}
 		out.Rows = append(out.Rows, r)
@@ -507,10 +521,24 @@ func (a *App) ImportBatchSteps(ctx context.Context, branchID int64, content []by
 				if actor.ID != 0 {
 					by = &actor.ID
 				}
+				// the newest step on the way the batch had before: an older
+				// one read in now is not news to its customers (review
+				// 5b80f72 B15b-5); the store's own sending off is not a step
+				// on the way
+				var before *time.Time
+				if err := tx.QueryRow(ctx, `SELECT max(at) FROM parcel_events WHERE batch_id=$1 AND node NOT IN ('note', 'departed')`, b.id).Scan(&before); err != nil {
+					return err
+				}
 				var latest *ParcelImportRow
 				for i := range out.Rows {
 					r := &out.Rows[i]
 					if r.Result != "step" || r.Batch != no {
+						continue
+					}
+					if had, err := stepHad(ctx, tx, b.id, r); err != nil {
+						return err
+					} else if had {
+						r.Result = "had"
 						continue
 					}
 					if _, err := tx.Exec(ctx, `INSERT INTO parcel_events (branch_id, batch_id, node, at, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -521,7 +549,7 @@ func (a *App) ImportBatchSteps(ctx context.Context, branchID int64, content []by
 						latest = r
 					}
 				}
-				if latest != nil {
+				if latest != nil && (before == nil || latest.At.After(*before)) {
 					rows, err := tx.Query(ctx, `SELECT DISTINCT ON (o.customer_phone) o.id FROM parcel_shipments s JOIN orders o ON o.id = s.order_id
 						WHERE s.batch_id=$1 AND o.acceptance_status='accepted' ORDER BY o.customer_phone, o.id`, b.id)
 					if err != nil {
@@ -551,6 +579,16 @@ func (a *App) ImportBatchSteps(ctx context.Context, branchID int64, content []by
 	}
 	out.count()
 	return out, nil
+}
+
+// stepHad says whether the batch has this step already: the same step at the
+// same minute, and for a note the same words.
+func stepHad(ctx context.Context, q Querier, batchID int64, r *ParcelImportRow) (bool, error) {
+	var had bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM parcel_events WHERE batch_id=$1 AND node=$2
+		AND date_trunc('minute', at) = date_trunc('minute', $3::timestamptz) AND ($2 <> 'note' OR note = $4))`,
+		batchID, r.Node, *r.At, r.Note).Scan(&had)
+	return had, err
 }
 
 // ParcelImportTemplate is an empty sheet with the columns of an import:

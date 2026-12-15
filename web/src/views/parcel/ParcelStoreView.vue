@@ -8,7 +8,7 @@
 // lines' prices.
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { del, get, newKey, post, put, upload } from '../../api'
+import { ApiError, del, get, newKey, post, put, upload } from '../../api'
 import { loginRoute } from '../../customer'
 import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
@@ -38,7 +38,12 @@ async function load() {
   try {
     if (me.profile) {
       const r = await get<ParcelMine>(at(`/mine`)).catch(() => null)
-      if (r) { store.value = r.store; parcels.value = r.parcels; return }
+      if (r) {
+        store.value = r.store; parcels.value = r.parcels
+        // only parcels still in stock stay chosen (review 5b80f72 F08-16)
+        chosen.value = chosen.value.filter(id => r.parcels.some(p => p.id === id && p.status === 'stored'))
+        return
+      }
     }
     store.value = await get<ParcelStoreInfo>(at())
     if (!store.value.me && tab.value === 'parcels') tab.value = 'lines'
@@ -109,7 +114,7 @@ async function startPack() {
   pk.value.line_id = firstOk?.line_id ?? 0
   pk.value.point_id = store.value?.points[0]?.id ?? 0
   pk.value.how = store.value?.points.length ? 'pickup' : 'delivery'
-  pk.value.declared = Object.fromEntries(chosen.value.map(id => { const p = parcels.value.find(x => x.id === id)!; return [id, { goods: p.goods, value: p.value_cny ? String(p.value_cny / 100) : '' }] }))
+  pk.value.declared = Object.fromEntries(chosen.value.map(id => { const p = parcels.value.find(x => x.id === id); return [id, { goods: p?.goods ?? '', value: p?.value_cny ? String(p.value_cny / 100) : '' }] }))
   packing.value = true
 }
 const est = (id: number) => estimates.value.find(e => e.line_id === id)
@@ -118,8 +123,11 @@ const lineExtras = computed(() => (store.value?.extras ?? []).filter(x => !x.lin
 const packReady = computed(() => !!pk.value.line_id && (pk.value.how === 'pickup' ? !!pk.value.point_id : !!pk.value.address)
   && (!pline.value?.needs_id || (!!pk.value.receiver.name.trim() && !!pk.value.receiver.no.trim())))
 const chosenKg = computed(() => chosen.value.reduce((s, id) => s + (parcels.value.find(p => p.id === id)?.weight_g ?? 0), 0))
-const tooFew = computed(() => !!store.value && (store.value.min_parcels > 0 || store.value.min_weight_g > 0)
-  && chosen.value.length < store.value.min_parcels && chosenKg.value < (store.value.min_weight_g || Infinity))
+// the store's least, as the server holds it: so many parcels and so much
+// weight, each when set (review 5b80f72 F08-3)
+const fewParcels = computed(() => !!store.value && chosen.value.length < store.value.min_parcels)
+const lightParcels = computed(() => !!store.value && chosenKg.value < store.value.min_weight_g)
+const tooFew = computed(() => fewParcels.value || lightParcels.value)
 let packKey = ''
 async function submitPack() {
   if (!packReady.value) return
@@ -136,13 +144,20 @@ async function submitPack() {
     }, { 'Idempotency-Key': packKey })
     packKey = ''
     void router.push(`/o/${r.access_token}`)
-  } catch (e) { error.value = describe(e) }
+  } catch (e) {
+    // the last ask may have gone through with what was chosen then: said so,
+    // and the next try is a new one (review 5b80f72 F08-17)
+    if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { packKey = ''; error.value = t('jy.c.maybe_sent'); void load() }
+    else error.value = describe(e)
+  }
   busy.value = false
 }
 
 // ---- claiming ----
 const unknown = ref<UnknownParcel[]>([]), claiming = ref<UnknownParcel | null>(null), claimNo = ref(''), claimShot = ref<File | null>(null)
 async function loadUnknown() { unknown.value = (await get<{ parcels: UnknownParcel[] }>(at(`/unknown`)).catch(() => ({ parcels: [] }))).parcels }
+// opened on the claim tab (a reload, the way back): its list too (review 5b80f72 F08-2)
+if (tab.value === 'claim') void loadUnknown()
 async function claim() {
   const u = claiming.value
   if (!u || claimNo.value.trim().length < 6) return
@@ -270,7 +285,8 @@ const insurePct = (bp: number) => `${bp / 100}%`
           </div>
         </div>
         <div v-if="ptab === 'stored' && stored.length" class="packbar">
-          <span v-if="tooFew" class="small muted">{{ t('jy.c.p.min', { n: store.min_parcels, kg: kg(store.min_weight_g) }) }}</span>
+          <span v-if="fewParcels" class="small muted" data-testid="ps-min-n">{{ t('jy.c.p.min', { n: store.min_parcels }) }}</span>
+          <span v-if="lightParcels" class="small muted" data-testid="ps-min-kg">{{ t('jy.c.p.min_kg', { kg: kg(store.min_weight_g) }) }}</span>
           <button class="btn primary block" :disabled="!chosen.length || busy || tooFew" data-testid="ps-pack" @click="startPack">{{ t('jy.c.pack_n', { n: chosen.length }) }}</button>
         </div>
       </template>

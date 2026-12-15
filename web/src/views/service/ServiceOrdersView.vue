@@ -35,7 +35,8 @@ async function load() {
   } catch (e) { error.value = (e as Error).message }
 }
 let timer = 0
-onMounted(async () => { await desk.load(); await load(); timer = window.setInterval(load, 30000) })
+// the polling starts before anything is awaited (review 5b80f72 F08-14)
+onMounted(async () => { timer = window.setInterval(load, 30000); await desk.load(); await load() })
 onBeforeUnmount(() => clearInterval(timer))
 let typing = 0
 watch([status, staffId], load)
@@ -110,7 +111,7 @@ const today = computed(() => todayIn(tz.value))
           </table>
           <div class="ox-foot">{{ t('bk.closed_note') }}</div>
         </div>
-        <ServiceOrderPanel v-if="picked" :id="picked" :desk="desk" :tz="tz" @changed="changed" @close="picked = 0" />
+        <ServiceOrderPanel v-if="picked" :id="picked" :key="picked" :desk="desk" :tz="tz" @changed="changed" @close="picked = 0" />
       </div>
     </div>
     <StaffBookSheet v-if="sheet" :desk="desk" :mode="sheet" :tz="tz" :currency="desk.store.value?.branch.currency ?? 'PHP'" @close="sheet = ''" @done="booked" />

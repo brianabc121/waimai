@@ -113,12 +113,15 @@ func (a *App) parcelStore(ctx context.Context, q Querier, slug, try string) (*Br
 }
 
 // parcelMember is the customer's membership of the brand, nil when none.
+// With two numbers for one phone (staff made one too), the one their parcels
+// are under, so the mark does not change under them (review 5b80f72 B15b-13).
 func parcelMember(ctx context.Context, q Querier, b *Branch, br *Brand, phone string) (*Member, error) {
 	if phone == "" {
 		return nil, nil
 	}
 	m, err := scanMember(q.QueryRow(ctx, `SELECT `+memberCols+` FROM store_members
-		WHERE branch_id=$1 AND brand_id=$2 AND phone=$3 AND status='active' ORDER BY member_no LIMIT 1`, b.ID, br.ID, phone))
+		WHERE branch_id=$1 AND brand_id=$2 AND phone=$3 AND status='active'
+		ORDER BY EXISTS (SELECT 1 FROM parcels p WHERE p.member_id = store_members.id) DESC, member_no LIMIT 1`, b.ID, br.ID, phone))
 	if err == ErrNotFound {
 		return nil, nil
 	}
@@ -227,7 +230,21 @@ func (a *App) JoinParcel(ctx context.Context, slug, try, phone, name string) (*P
 					return err
 				}
 			}
-			if m, err = scanMember(tx.QueryRow(ctx, `INSERT INTO store_members (branch_id, brand_id, member_no, status, phone, name, source)
+			// a number staff are holding for this phone becomes theirs,
+			// rather than a second one (review 5b80f72 B15b-13)
+			m, err = scanMember(tx.QueryRow(ctx, `UPDATE store_members SET status='active', expires_at=NULL,
+				name = CASE WHEN name = '' THEN $4 ELSE name END, updated_at=now()
+				WHERE id = (SELECT id FROM store_members WHERE branch_id=$1 AND brand_id=$2 AND phone=$3 AND status='temp'
+					ORDER BY member_no LIMIT 1 FOR UPDATE)
+				RETURNING `+memberCols, b.ID, br.ID, phone, name))
+			if err != nil && err != ErrNotFound {
+				return err
+			}
+			if m != nil {
+				if err := audit(ctx, tx, b.ID, 0, Actor{Type: "customer"}, "parcel.joined", map[string]any{"member": m.ID, "no": m.No, "held": true}); err != nil {
+					return err
+				}
+			} else if m, err = scanMember(tx.QueryRow(ctx, `INSERT INTO store_members (branch_id, brand_id, member_no, status, phone, name, source)
 				VALUES ($1, $2, (SELECT COALESCE(MAX(member_no), 0) + 1 FROM store_members WHERE brand_id=$2), 'active', $3, $4, 'parcel')
 				RETURNING `+memberCols, b.ID, br.ID, phone, name)); err != nil {
 				return err
@@ -614,11 +631,16 @@ func (a *App) Forecast(ctx context.Context, slug, try, phone string, in []Foreca
 				// theirs already: what they say about it now
 				// the kind of goods is the warehouse's once the parcel is in
 				// (R16): lines and packing go by it
-				if _, err := tx.Exec(ctx, `UPDATE parcels SET goods=$2, qty=$3,
+				tag, err := tx.Exec(ctx, `UPDATE parcels SET goods=$2, qty=$3,
 					goods_type = CASE WHEN status = 'forecast' THEN $4 ELSE goods_type END, value_cny=$5, note=$6,
 					want_photo=$7, courier=COALESCE(NULLIF($8, ''), courier), updated_at=now() WHERE id=$1 AND status IN ('forecast', 'stored', 'problem')`,
-					id, f.Goods, f.Qty, f.GoodsType, f.ValueCny, f.Note, f.WantPhoto, f.Courier); err != nil {
+					id, f.Goods, f.Qty, f.GoodsType, f.ValueCny, f.Note, f.WantPhoto, f.Courier)
+				if err != nil {
 					return err
+				}
+				if tag.RowsAffected() == 0 {
+					// packed or sent: what it holds is settled (review 5b80f72 B15b-17)
+					return ErrInvalidState("parcel " + f.Tracking + " is packed or sent already")
 				}
 			default:
 				// one answer whether someone forecast it or it came in without

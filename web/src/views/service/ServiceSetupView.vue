@@ -195,6 +195,7 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
             <input v-model="own.day" type="date" />
             <label><input v-model="own.off" type="checkbox" data-testid="sch-own-off" /> {{ t('bk.day_off') }}</label>
             <input v-if="!own.off" v-model="own.text" placeholder="12:00-20:00" />
+            <input v-model="own.note" maxlength="50" :placeholder="t('bk.sch.own_note')" data-testid="sch-own-note" />
             <button class="btn primary" :disabled="!own.staffId" data-testid="sch-own-save" @click="saveOwn()">{{ t('bk.save') }}</button>
             <button class="btn" :disabled="!own.staffId" @click="saveOwn(true)">{{ t('bk.sch.own_clear') }}</button>
           </div>

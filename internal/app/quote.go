@@ -471,7 +471,9 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 		if line.Qty < 1 || line.Qty > 99 {
 			return nil, 0, ErrValidation("qty must be between 1 and 99")
 		}
-		if len(line.Note) > 200 {
+		// characters, as the pages count them: a service line's note goes
+		// through here too (review 5b80f72 B14-21)
+		if len([]rune(line.Note)) > 200 {
 			return nil, 0, ErrValidation("note too long")
 		}
 		if line.Basket < 0 || line.Basket > maxBaskets {

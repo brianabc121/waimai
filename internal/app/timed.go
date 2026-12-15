@@ -248,18 +248,28 @@ func loadSegs(ctx context.Context, q Querier, orderID int64) ([]*timedSeg, error
 	return out, rows.Err()
 }
 
-// held says the order's last stretch is paused: it keeps its table.
-func held(segs []*timedSeg) *timedSeg {
-	if n := len(segs); n > 0 && segs[n-1].State == TimedEnded && segs[n-1].Reason == "pause" {
-		return segs[n-1]
+// held says table res's last stretch of the order is paused: it keeps the
+// table. An order can have two tables (one added to it), so each is held or
+// timed on its own (review 5b80f72 B14-8); res 0 is the order's last
+// stretch, for an order on one table.
+func held(segs []*timedSeg, res int64) *timedSeg {
+	for i := len(segs) - 1; i >= 0; i-- {
+		s := segs[i]
+		if res != 0 && s.ResID != res {
+			continue
+		}
+		if s.State == TimedEnded && s.Reason == "pause" {
+			return s
+		}
+		return nil
 	}
 	return nil
 }
 
-// running is the order's stretch being timed, nil for none.
-func running(segs []*timedSeg) *timedSeg {
+// running is the order's stretch being timed on table res (0: any), nil for none.
+func running(segs []*timedSeg, res int64) *timedSeg {
 	for _, s := range segs {
-		if s.State == TimedRunning {
+		if s.State == TimedRunning && (res == 0 || s.ResID == res) {
 			return s
 		}
 	}
@@ -294,7 +304,8 @@ func tableFree(ctx context.Context, tx pgx.Tx, resID, orderID int64) error {
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM timed_sessions t JOIN orders o ON o.id = t.order_id
 		WHERE t.resource_id=$1 AND t.order_id <> $2 AND o.service_status IN ('arrived', 'in_service', 'to_pay')
 		AND (t.state='running' OR (t.state='ended' AND t.end_reason='pause'
-			AND NOT EXISTS (SELECT 1 FROM timed_sessions x WHERE x.order_id = t.order_id AND x.id > t.id))))`,
+			AND NOT EXISTS (SELECT 1 FROM timed_sessions x WHERE x.order_id = t.order_id AND x.resource_id = t.resource_id
+				AND x.id > t.id))))`,
 		resID, orderID).Scan(&used)
 	if err != nil {
 		return err
@@ -638,9 +649,12 @@ func cancelSegs(ctx context.Context, tx pgx.Tx, orderID int64) error {
 // (opened by mistake: nothing used beyond the grace, nothing else on the
 // order; the order is cancelled).
 type TimedInput struct {
-	Action          string `json:"action"`
-	ResourceID      int64  `json:"resource_id"`
-	ExpectedVersion int    `json:"expected_version"`
+	Action     string `json:"action"`
+	ResourceID int64  `json:"resource_id"`
+	// TableID is the table paused, resumed, moved from or undone, for an
+	// order on two tables (0: the order's one; review 5b80f72 B14-8).
+	TableID         int64 `json:"table_id"`
+	ExpectedVersion int   `json:"expected_version"`
 }
 
 // TimedAction does a table action on an order.
@@ -668,7 +682,7 @@ func (a *App) TimedAction(ctx context.Context, orderID int64, in TimedInput, act
 			return errNotTimed
 		}
 		now := time.Now()
-		run := running(segs)
+		run := running(segs, in.TableID)
 		wrote := false
 		detail := map[string]any{"action": in.Action}
 		switch in.Action {
@@ -696,7 +710,7 @@ func (a *App) TimedAction(ctx context.Context, orderID int64, in TimedInput, act
 			wrote = true
 			detail["segment"], detail["minutes"] = run.ID, run.Minutes
 		case "resume":
-			h := held(segs)
+			h := held(segs, in.TableID)
 			if run != nil || h == nil || !openService(s.Status) {
 				return errServiceState("the table is not paused")
 			}
@@ -709,7 +723,7 @@ func (a *App) TimedAction(ctx context.Context, orderID int64, in TimedInput, act
 				return err
 			}
 		case "switch":
-			h := held(segs)
+			h := held(segs, in.TableID)
 			if (run == nil && h == nil) || !openService(s.Status) {
 				return errServiceState("the table is not open")
 			}
@@ -760,12 +774,16 @@ func (a *App) TimedAction(ctx context.Context, orderID int64, in TimedInput, act
 			if !openService(s.Status) {
 				return errServiceState("this order is closed")
 			}
-			if run != nil {
-				if err := endSeg(ctx, tx, b, run, now, "end", actor); err != nil {
+			// the bill: every table of the order stops
+			for _, r := range segs {
+				if r.State != TimedRunning {
+					continue
+				}
+				if err := endSeg(ctx, tx, b, r, now, "end", actor); err != nil {
 					return err
 				}
 				wrote = true
-				detail["minutes"] = run.Minutes
+				detail["minutes"] = r.Minutes
 			}
 			if _, err := tx.Exec(ctx, `UPDATE timed_sessions SET end_reason='end' WHERE order_id=$1 AND state='ended' AND end_reason='pause'`,
 				s.ID); err != nil {
@@ -964,7 +982,8 @@ func tablesInUse(ctx context.Context, q Querier, branchID, skip int64) ([]busySp
 		FROM timed_sessions t JOIN orders o ON o.id = t.order_id LEFT JOIN order_items i ON i.id = t.line_id
 		WHERE t.branch_id=$1 AND t.order_id <> $2 AND o.service_status IN ('arrived', 'in_service', 'to_pay')
 			AND (t.state='running' OR (t.state='ended' AND t.end_reason='pause'
-				AND NOT EXISTS (SELECT 1 FROM timed_sessions x WHERE x.order_id = t.order_id AND x.id > t.id)))`, branchID, skip)
+				AND NOT EXISTS (SELECT 1 FROM timed_sessions x WHERE x.order_id = t.order_id AND x.resource_id = t.resource_id
+					AND x.id > t.id)))`, branchID, skip)
 	if err != nil {
 		return nil, err
 	}
@@ -1017,8 +1036,20 @@ func (a *App) OpenVenueTable(ctx context.Context, branchID int64, idemKey string
 	}
 	var out BookedOrder
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if err := tableFree(ctx, tx, r.ID, 0); err != nil {
-			return err
+		// asked again with the key of an open that went through: the table
+		// is taken by that open, which staffBookTx answers with (review
+		// 5b80f72 B14-2)
+		var again bool
+		if idemKey != "" {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM idempotency_records WHERE scope=$1 AND key=$2)`,
+				fmt.Sprintf("staff-book:%d", branchID), idemKey).Scan(&again); err != nil {
+				return err
+			}
+		}
+		if !again {
+			if err := tableFree(ctx, tx, r.ID, 0); err != nil {
+				return err
+			}
 		}
 		if err := a.staffBookTx(ctx, tx, branchID, idemKey, &bi, anon, actor, &out); err != nil {
 			return err
@@ -1136,11 +1167,13 @@ func (a *App) VenueBoardOf(ctx context.Context, branchID int64) (*VenueBoard, er
 			byTable[out.Kinds[i].Tables[j].ID] = &out.Kinds[i].Tables[j]
 		}
 	}
-	// the orders on the tables now: the last stretch of each open order with one
-	rows, err := a.DB.Query(ctx, `SELECT DISTINCT ON (t.order_id) t.order_id, t.resource_id, t.state
+	// the orders on the tables now: the last stretch of each open order on
+	// each of its tables, an order on two tables being on both (review
+	// 5b80f72 B14-7)
+	rows, err := a.DB.Query(ctx, `SELECT DISTINCT ON (t.order_id, t.resource_id) t.order_id, t.resource_id, t.state
 		FROM timed_sessions t JOIN orders o ON o.id = t.order_id
 		WHERE t.branch_id=$1 AND o.service_status IN ('arrived', 'in_service', 'to_pay') AND t.state IN ('running', 'ended')
-		ORDER BY t.order_id, t.id DESC`, branchID)
+		ORDER BY t.order_id, t.resource_id, t.id DESC`, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -1161,25 +1194,28 @@ func (a *App) VenueBoardOf(ctx context.Context, branchID int64) (*VenueBoard, er
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	segsOf := map[int64][]*timedSeg{}
 	for _, x := range on {
 		t := byTable[x.table]
 		if t == nil {
 			continue
 		}
-		segs, err := loadSegs(ctx, a.DB, x.order)
-		if err != nil {
-			return nil, err
+		segs, ok := segsOf[x.order]
+		if !ok {
+			if segs, err = loadSegs(ctx, a.DB, x.order); err != nil {
+				return nil, err
+			}
+			segsOf[x.order] = segs
 		}
-		last := segs[len(segs)-1]
 		switch {
-		case last.State == TimedRunning:
+		case running(segs, x.table) != nil:
 			t.State = "running"
-		case last.Reason == "pause":
+		case held(segs, x.table) != nil:
 			t.State = "paused"
 		default:
-			continue // stopped: the table is free, the bill is at the desk
+			continue // stopped or moved: the table is free, the bill is at the desk
 		}
-		vo, err := a.venueOrder(ctx, b, x.order, segs, now)
+		vo, err := a.venueOrder(ctx, b, x.order, x.table, segs, now)
 		if err != nil {
 			return nil, err
 		}
@@ -1218,7 +1254,9 @@ func endOfDay(t time.Time, loc *time.Location) time.Time {
 // venueOrder is an order on a table as the tables page shows it: the
 // running stretch billed as if it ended now, priced with the rest of the
 // order the way the bill will be (loadMoney → reprice, nothing saved).
-func (a *App) venueOrder(ctx context.Context, b *Branch, orderID int64, segs []*timedSeg, now time.Time) (*VenueOrder, error) {
+// The minutes and blocks are table's (the one it is shown on); what it
+// comes to counts every table of the order timed now.
+func (a *App) venueOrder(ctx context.Context, b *Branch, orderID, table int64, segs []*timedSeg, now time.Time) (*VenueOrder, error) {
 	vo := &VenueOrder{ID: orderID, Blocks: []VenueBlock{}, Live: []QuoteLine{}, Segments: []VenueSegment{}}
 	if err := a.DB.QueryRow(ctx, `SELECT public_no, customer_name, guests, service_status, version,
 		(SELECT count(*) FROM order_items WHERE order_id=$1 AND line_kind='goods' AND prep_status <> 'cancelled' AND void_reason='')
@@ -1233,9 +1271,13 @@ func (a *App) venueOrder(ctx context.Context, b *Branch, orderID int64, segs []*
 		vs := VenueSegment{Table: s.ResName, Start: s.Start, End: s.End, Minutes: s.Minutes, Reason: s.Reason, State: s.State}
 		if s.State == TimedRunning {
 			minutes, blocks, lines := timedQuote(s.Plan, s.Start, now, b.location())
-			vs.Minutes, vo.Minutes, vo.Live = minutes, minutes, lines
-			for _, bl := range blocks {
-				vo.Blocks = append(vo.Blocks, VenueBlock{Start: bl.Start, Peak: bl.Peak, Price: bl.Price})
+			vs.Minutes = minutes
+			vo.Live = append(vo.Live, lines...)
+			if table == 0 || s.ResID == table {
+				vo.Minutes = minutes
+				for _, bl := range blocks {
+					vo.Blocks = append(vo.Blocks, VenueBlock{Start: bl.Start, Peak: bl.Peak, Price: bl.Price})
+				}
 			}
 		}
 		vo.Segments = append(vo.Segments, vs)

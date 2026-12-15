@@ -34,7 +34,9 @@ type ServiceSpec struct {
 	ChosenFee *int64 `json:"chosen_fee"`
 	// LevelPrices are the prices by level (BK2); a level without one is the base price.
 	LevelPrices []LevelPrice `json:"level_prices"`
-	// StaffIDs are who can do it (none = everyone).
+	// StaffIDs are who can do it (none = everyone). A person stopped stays
+	// named, after the others: a service only they did is done by nobody,
+	// not by everyone (review 5b80f72 B14-4).
 	StaffIDs []int64 `json:"staff_ids"`
 	// RoomKinds are the kinds of room it can use, the first taken unless the
 	// guest picks; none = it takes no room.
@@ -118,7 +120,7 @@ func attachServiceSpecs(ctx context.Context, q Querier, branchID int64, byID map
 		return err
 	}
 	rows, err = q.Query(ctx, `SELECT x.item_id, x.staff_id FROM item_staff x JOIN service_staff s ON s.id = x.staff_id
-		WHERE s.branch_id=$1 AND s.active ORDER BY s.sort, s.id`, branchID)
+		WHERE s.branch_id=$1 ORDER BY s.active DESC, s.sort, s.id`, branchID)
 	if err != nil {
 		return err
 	}
@@ -169,6 +171,25 @@ func cleanServiceSpec(s *ServiceSpec) error {
 		return ErrValidation("the fee for asking for someone is out of range")
 	case len(s.LevelPrices) > 10 || len(s.StaffIDs) > 200 || len(s.RoomKinds) > 10:
 		return ErrValidation("too many levels, people or kinds of room")
+	}
+	// the same person, level or kind of room twice is once (review 5b80f72
+	// B14-20); one level at two prices is not said clearly
+	s.StaffIDs = uniqKeep(s.StaffIDs)
+	s.RoomKinds = uniqKeep(s.RoomKinds)
+	seenLevel := map[int64]int64{}
+	levels := s.LevelPrices[:0:0]
+	for _, lp := range s.LevelPrices {
+		if p, ok := seenLevel[lp.LevelID]; ok {
+			if p != lp.Price {
+				return ErrValidation("a level is given two prices")
+			}
+			continue
+		}
+		seenLevel[lp.LevelID] = lp.Price
+		levels = append(levels, lp)
+	}
+	if s.LevelPrices != nil {
+		s.LevelPrices = levels
 	}
 	if s.BookShape == "" {
 		s.BookShape = ShapeSlot
@@ -283,4 +304,20 @@ func clearServiceSpec(ctx context.Context, tx pgx.Tx, itemID int64) error {
 		}
 	}
 	return nil
+}
+
+// uniqKeep is ids without the ones given again, in the order given.
+func uniqKeep(ids []int64) []int64 {
+	if ids == nil {
+		return nil
+	}
+	seen := map[int64]bool{}
+	out := ids[:0:0]
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }

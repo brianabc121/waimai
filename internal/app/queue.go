@@ -412,9 +412,14 @@ func (a *App) SaveQueueGroups(ctx context.Context, branchID int64, in []QueueGro
 
 // ---- the day ----
 
-func (b *Branch) bizDate(t time.Time) string { return t.In(b.location()).Format("2006-01-02") }
+// bizDate is the queue's day: the store's business day, which turns at its
+// reset time (04:00 unless the store set another), so a store open past
+// midnight keeps its line and its numbers until it closes (review 5b80f72
+// B14-3).
+func (b *Branch) bizDate(t time.Time) string { return b.businessDay(t).Format("2006-01-02") }
 
-// voidOldTickets ends yesterday's numbers that were never seated.
+// voidOldTickets ends the numbers of a business day before that were never
+// seated.
 func voidOldTickets(ctx context.Context, q Querier, branchID int64, today string) error {
 	_, err := q.Exec(ctx, `UPDATE queue_tickets SET status='void', closed_at=now()
 		WHERE branch_id=$1 AND biz_date < $2::date AND status IN ('waiting','called','skipped')`, branchID, today)
@@ -1090,7 +1095,7 @@ func (a *App) SeatTicket(ctx context.Context, branchID, id int64, in QueueAction
 			return err
 		}
 		var holder string
-		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT letter || lpad(seq::text, 3, '0') FROM queue_tickets
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT letter || lpad(seq::text, greatest(3, length(seq::text)), '0') FROM queue_tickets
 			WHERE called_table_id=$1 AND status='called' AND id <> $2 AND biz_date=$3::date LIMIT 1), '')`,
 			in.TableID, t.ID, t.bizDate).Scan(&holder); err != nil {
 			return err
@@ -1608,7 +1613,7 @@ func (a *App) CancelByGuest(ctx context.Context, token string) error {
 
 // TableHolds lists the tables held for a called number, for the dine-in desk.
 func (a *App) TableHolds(ctx context.Context, branchID int64) (map[int64]string, error) {
-	rows, err := a.DB.Query(ctx, `SELECT called_table_id, letter || lpad(seq::text, 3, '0') FROM queue_tickets
+	rows, err := a.DB.Query(ctx, `SELECT called_table_id, letter || lpad(seq::text, greatest(3, length(seq::text)), '0') FROM queue_tickets
 		WHERE branch_id=$1 AND status='called' AND called_table_id IS NOT NULL AND biz_date >= current_date - 1`, branchID)
 	if err != nil {
 		return nil, err

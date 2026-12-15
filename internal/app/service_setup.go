@@ -19,7 +19,10 @@ import (
 // people who serve, their hours, and the rooms and beds a service takes.
 
 // BookingSettings are a store's rules for bookings (§7.3). Zero values are
-// the defaults (filled by normalized).
+// the defaults (filled by normalized), except for the minutes where 0 is a
+// rule of its own (no way to a home, book right up to the start): those
+// left out are unset (-1, see UnmarshalJSON) and get the default, a 0 given
+// stays 0 (review 5b80f72 B14-18).
 type BookingSettings struct {
 	// Confirm: a booking waits for the store to confirm it (Q5: off).
 	Confirm bool `json:"confirm"`
@@ -99,19 +102,46 @@ var rotationRules = []string{RotFreeLongest, RotFewestAny, RotFixed, RotOff}
 
 var slotSteps = []int{10, 15, 20, 30, 60}
 
+// UnmarshalJSON reads settings, the minutes that may be 0 left out being
+// unset (-1): the store's settings as first saved ({}), or a page that does
+// not send them, get the defaults, and a 0 saved stays 0 (B14-18).
+func (s *BookingSettings) UnmarshalJSON(b []byte) error {
+	type plain BookingSettings
+	p := plain(unsetBooking())
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*s = BookingSettings(p)
+	return nil
+}
+
+// unsetBooking is settings with nothing set: the minutes that may be 0 are -1.
+func unsetBooking() BookingSettings {
+	return BookingSettings{LeadMin: -1, ChangeMin: -1, HomeTrip: -1, HomeLeadMin: -1, ClassWaitMin: -1, ClassLateMin: -1}
+}
+
+// minutesSet fills in the minutes left unset (-1) with their defaults.
+func (s BookingSettings) minutesSet() BookingSettings {
+	for _, x := range []struct {
+		v   *int
+		def int
+	}{{&s.LeadMin, 30}, {&s.ChangeMin, 120}, {&s.HomeTrip, 30}, {&s.HomeLeadMin, 120}, {&s.ClassWaitMin, 120},
+		{&s.ClassLateMin, 240}} {
+		if *x.v < 0 {
+			*x.v = x.def
+		}
+	}
+	return s
+}
+
 // normalized fills in the defaults.
 func (s BookingSettings) normalized() BookingSettings {
+	s = s.minutesSet()
 	if !slices.Contains(slotSteps, s.SlotMin) {
 		s.SlotMin = 15
 	}
-	if s.LeadMin <= 0 {
-		s.LeadMin = 30
-	}
 	if s.AheadDays <= 0 {
 		s.AheadDays = 30
-	}
-	if s.ChangeMin <= 0 {
-		s.ChangeMin = 120
 	}
 	if s.MaxFuture <= 0 {
 		s.MaxFuture = 3
@@ -128,18 +158,6 @@ func (s BookingSettings) normalized() BookingSettings {
 	if s.TimedLate != "arrival" {
 		s.TimedLate = ""
 	}
-	if s.HomeTrip <= 0 {
-		s.HomeTrip = 30
-	}
-	if s.HomeLeadMin <= 0 {
-		s.HomeLeadMin = 120
-	}
-	if s.ClassWaitMin <= 0 {
-		s.ClassWaitMin = 120
-	}
-	if s.ClassLateMin <= 0 {
-		s.ClassLateMin = 240
-	}
 	return s
 }
 
@@ -149,14 +167,14 @@ func (s BookingSettings) validate() error {
 		return ErrValidation("the step is 10, 15, 20, 30 or 60 minutes")
 	case s.LeadMin > 7*24*60:
 		return ErrValidation("the earliest booking is at most a week away")
-	case s.AheadDays > 180:
-		return ErrValidation("bookings are at most 180 days ahead")
+	case s.AheadDays < 1 || s.AheadDays > 180:
+		return ErrValidation("bookings are 1 to 180 days ahead")
 	case s.ChangeMin > 7*24*60:
 		return ErrValidation("changes close at most a week before")
-	case s.MaxFuture > 20:
-		return ErrValidation("at most 20 bookings ahead per customer")
-	case s.NoShows > 10:
-		return ErrValidation("at most 10 missed bookings")
+	case s.MaxFuture < 1 || s.MaxFuture > 20:
+		return ErrValidation("1 to 20 bookings ahead per customer")
+	case s.NoShows < 1 || s.NoShows > 10:
+		return ErrValidation("1 to 10 missed bookings")
 	case len([]rune(s.StaffWord)) > 10 || len(s.StaffWordEn) > 30:
 		return ErrValidation("the word for the staff is too long")
 	case s.ChosenFee < 0 || s.ChosenFee > 100000000:
@@ -208,6 +226,7 @@ func (a *App) SaveBookingSetup(ctx context.Context, branchID int64, in BookingSe
 	in.Settings.StaffWord = strings.TrimSpace(in.Settings.StaffWord)
 	in.Settings.StaffWordEn = strings.TrimSpace(in.Settings.StaffWordEn)
 	in.Settings.Notice = strings.TrimSpace(in.Settings.Notice)
+	in.Settings = in.Settings.minutesSet()
 	if err := in.Settings.validate(); err != nil {
 		return err
 	}
@@ -660,6 +679,15 @@ func (a *App) SetStaffDay(ctx context.Context, branchID, staffID int64, day stri
 	if _, err := time.Parse("2006-01-02", day); err != nil {
 		return ErrValidation("day is YYYY-MM-DD")
 	}
+	// the day's note is kept with it and shown on the calendar (review
+	// 5b80f72 B14-19); back to the week, the day has none
+	note = strings.TrimSpace(note)
+	if hours == nil {
+		note = ""
+	}
+	if len([]rune(note)) > 50 {
+		return ErrValidation("the day's note is at most 50 characters")
+	}
 	var spans []Span
 	if hours != nil {
 		var err error
@@ -713,8 +741,17 @@ func (a *App) SetStaffDay(ctx context.Context, branchID, staffID int64, day stri
 				return err
 			}
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM service_staff_day_notes WHERE staff_id=$1 AND day=$2::date`, staffID, day); err != nil {
+			return err
+		}
+		if note != "" {
+			if _, err := tx.Exec(ctx, `INSERT INTO service_staff_day_notes (staff_id, day, note) VALUES ($1, $2::date, $3)`,
+				staffID, day, note); err != nil {
+				return err
+			}
+		}
 		if err := audit(ctx, tx, branchID, 0, actor, "booking.staff_day", map[string]any{"staff_id": staffID, "day": day,
-			"hours": spans, "back_to_week": hours == nil, "note": strings.TrimSpace(note)}); err != nil {
+			"hours": spans, "back_to_week": hours == nil, "note": note}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: branchID})
@@ -953,7 +990,29 @@ func (a *App) ArchiveResourceKind(ctx context.Context, branchID, id int64, actor
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
+		// bookings on it, or a table of it in use, are moved or finished
+		// first: they would have nowhere to go (review 5b80f72 B14-15)
+		var used bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM order_items i JOIN orders o ON o.id = i.order_id
+				WHERE o.branch_id=$2 AND o.kind='service' AND i.line_kind='service' AND i.prep_status <> 'cancelled'
+					AND o.service_status IN ('pending', 'booked', 'arrived', 'in_service', 'to_pay')
+					AND (i.resource_kind_id = $1 OR i.resource_id IN (SELECT r.id FROM resources r WHERE r.kind_id = $1)))
+			OR EXISTS (SELECT 1 FROM timed_sessions t JOIN resources r ON r.id = t.resource_id
+				WHERE r.kind_id=$1 AND t.state IN ('planned', 'running'))`, id, branchID).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return Err(http.StatusConflict, "KIND_IN_USE", "this kind has bookings or tables in use: move or finish them first")
+		}
 		if _, err := tx.Exec(ctx, `UPDATE resources SET active=false WHERE kind_id=$1`, id); err != nil {
+			return err
+		}
+		// its tables' own service books nothing without it: it goes too
+		if _, err := tx.Exec(ctx, `UPDATE menu_items i SET archived=true, published=false
+			WHERE i.branch_id=$2 AND i.book_shape='timed' AND NOT i.archived
+				AND EXISTS (SELECT 1 FROM menu_item_resource_kinds x WHERE x.item_id = i.id AND x.kind_id = $1)
+				AND NOT EXISTS (SELECT 1 FROM menu_item_resource_kinds x WHERE x.item_id = i.id AND x.kind_id <> $1)`,
+			id, branchID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM menu_item_resource_kinds WHERE kind_id=$1`, id); err != nil {
@@ -1048,6 +1107,8 @@ var errSlotTaken = Err(http.StatusConflict, "SLOT_TAKEN", "this time was just ta
 // (an exclusion violation).
 func isBusyClash(err error) bool {
 	var pg *pgconn.PgError
+	// the way to a home and back is a third (00171; review 5b80f72 B14-6)
 	return errors.As(err, &pg) && pg.Code == "23P01" &&
-		(pg.ConstraintName == "service_busy_staff" || pg.ConstraintName == "service_busy_resource")
+		(pg.ConstraintName == "service_busy_staff" || pg.ConstraintName == "service_busy_resource" ||
+			pg.ConstraintName == "service_busy_staff_trip")
 }

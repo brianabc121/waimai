@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // What the pages read of a store's services (docs/ORDER_KIND_DESIGN.md §7,
@@ -320,10 +322,24 @@ func (a *App) ServiceBoardOf(ctx context.Context, branchID int64, day, lang stri
 	key := from.Format("2006-01-02")
 	out := &ServiceBoard{Day: key, Timezone: b.Timezone, Open: b.storeSpans(), Staff: []BoardStaff{}, Rooms: bk.kinds, Busy: []BoardBusy{},
 		StaffWord: staffWord(b, lang)}
+	// the day's own notes ("请假", B14-19)
+	notes := map[int64]string{}
+	if err := rowsEach(ctx, a.DB, `SELECT n.staff_id, n.note FROM service_staff_day_notes n JOIN service_staff s ON s.id = n.staff_id
+		WHERE s.branch_id=$1 AND n.day=$2::date`, []any{b.ID, key}, func(r pgx.Rows) error {
+		var id int64
+		var note string
+		if err := r.Scan(&id, &note); err != nil {
+			return err
+		}
+		notes[id] = note
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	for _, s := range bk.staff {
 		hours, own := bk.rota.spans(whoServes(s).key(), from)
 		out.Staff = append(out.Staff, BoardStaff{ID: s.ID, Name: s.Name, Photo: s.Photo, LevelName: s.LevelName, Color: s.Color,
-			Gender: s.Gender, Online: s.Online, Hours: hours, Own: own})
+			Gender: s.Gender, Online: s.Online, Hours: hours, Own: own, Note: notes[s.ID]})
 	}
 	rows, err := a.DB.Query(ctx, `SELECT sb.id, sb.staff_id, sb.resource_id, lower(sb.during), upper(sb.during), sb.kind,
 		oi.order_id, sb.order_item_id, sb.forced,
@@ -418,7 +434,8 @@ func (a *App) MyServiceDayOf(ctx context.Context, userID int64, day string) (*My
 		}
 		out.Day = from.Format("2006-01-02")
 		orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind='service' AND o.service_status NOT IN ('cancelled', 'no_show', 'pending')
-			AND o.class_session_id IS NULL AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.staff_id = ANY($2) AND i.prep_status <> 'cancelled'
+			AND o.class_session_id IS NULL AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id
+				AND (i.staff_id = ANY($2) OR i.staff2_id = ANY($2)) AND i.prep_status <> 'cancelled'
 				AND i.starts_at >= $3 AND i.starts_at < $4) ORDER BY o.starts_at, o.id`, bid, byBranch[bid], from, from.AddDate(0, 0, 1))
 		if err != nil {
 			return nil, err

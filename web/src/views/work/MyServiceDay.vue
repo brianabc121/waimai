@@ -42,7 +42,8 @@ onMounted(() => { void load(); timer = window.setInterval(load, 30000) })
 onBeforeUnmount(() => clearInterval(timer))
 function go(n: number) { day.value = addDays(day.value, n); void load() }
 
-const mine = (o: Order) => serviceLines(o).filter(i => i.svc?.staff_id != null && data.value!.staff_ids.includes(i.svc.staff_id))
+// a line done by two is on both people's day (review 5b80f72 B14-11)
+const mine = (o: Order) => serviceLines(o).filter(i => [i.svc?.staff_id, i.svc?.staff2_id].some(id => id != null && data.value!.staff_ids.includes(id)))
 const rows = computed(() => (data.value?.orders ?? []).flatMap(o => mine(o).map(it => ({ o, it })))
   .sort((a, b) => (a.it.svc?.starts_at ?? '').localeCompare(b.it.svc?.starts_at ?? '')))
 const classes = computed(() => data.value?.classes ?? [])

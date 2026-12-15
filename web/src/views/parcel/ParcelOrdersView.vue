@@ -25,11 +25,13 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
+// the polling starts before anything is awaited, so leaving the page
+// before the first answers stops it too (review 5b80f72 F08-14)
 let timer = 0
 onMounted(async () => {
+  timer = window.setInterval(load, 30000)
   lines.value = (await get<{ lines: ParcelLine[] }>(`${parcelBase()}/lines`).catch(() => ({ lines: [] }))).lines
   await load()
-  timer = window.setInterval(load, 30000)
 })
 onBeforeUnmount(() => clearInterval(timer))
 watch(view, v => { void router.replace({ query: { ...route.query, view: v } }); void load() })
@@ -74,7 +76,7 @@ function asked(id: number) { asking.value = false; view.value = 'requested'; pic
           </tbody>
         </table>
       </div>
-      <ParcelOrderPanel v-if="picked" :id="picked" :lines="lines" @changed="changed" @close="picked = 0" />
+      <ParcelOrderPanel v-if="picked" :id="picked" :key="picked" :lines="lines" @changed="changed" @close="picked = 0" />
     </div>
     <ParcelRequestSheet v-if="asking" :lines="lines" @close="asking = false" @done="asked" />
   </div>

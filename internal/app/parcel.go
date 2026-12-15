@@ -198,6 +198,13 @@ func (a *App) SaveParcelSettings(ctx context.Context, branchID int64, in ParcelS
 		if err != nil {
 			return err
 		}
+		// insured shipments not quoted for good yet need the rate to be
+		// quoted (review 5b80f72 B15a-8)
+		if in.CnyRate == 0 {
+			if err := noInsuredWaiting(ctx, tx, branchID, 0); err != nil {
+				return err
+			}
+		}
 		raw, _ := json.Marshal(in)
 		if _, err := tx.Exec(ctx, `UPDATE branches SET parcel_settings=$2 WHERE id=$1`, branchID, raw); err != nil {
 			return err
@@ -570,6 +577,11 @@ func (a *App) SaveParcelLine(ctx context.Context, branchID, id int64, in ParcelL
 				return err
 			}
 		} else {
+			if in.InsureBP == 0 {
+				if err := noInsuredWaiting(ctx, tx, branchID, id); err != nil {
+					return err
+				}
+			}
 			tag, err := tx.Exec(ctx, `UPDATE parcel_lines SET warehouse_id=$3, name=$4, name_en=$5, mode=$6, days_min=$7,
 				days_max=$8, depart_days=$9, cutoff_days=$10, cutoff_time=$11, tax_included=$12, customs=$13, needs_id=$14,
 				goods=$15, plan=$16, fixed_fee=$17, fixed_name=$18, insure_bp=$19, insure_min=$20, lost_times=$21, active=$22,
@@ -591,6 +603,25 @@ func (a *App) SaveParcelLine(ctx context.Context, branchID, id int64, in ParcelL
 		return audit(ctx, tx, branchID, 0, actor, "parcel.line_saved", out)
 	})
 	return out, err
+}
+
+// noInsuredWaiting refuses to stop insuring (a line's rate, or the store's
+// yuan rate, set to 0) while a shipment asked insured is still to be
+// packed or quoted on it (lineID 0: any line of the store): it could be
+// neither packed nor quoted again, and nobody can take its insurance off
+// (review 5b80f72 B15a-8).
+func noInsuredWaiting(ctx context.Context, tx pgx.Tx, branchID, lineID int64) error {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM parcel_shipments s JOIN orders o ON o.id = s.order_id
+		WHERE s.branch_id=$1 AND ($2 = 0 OR s.line_id = $2) AND s.insure AND o.acceptance_status = 'accepted'
+			AND (s.status = 'requested' OR (s.status = 'quoted' AND s.committed_at IS NULL))`, branchID, lineID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrD(http.StatusConflict, "INSURED_WAITING", "insured shipments are waiting to be packed or paid: pack them first",
+			map[string]any{"shipments": n})
+	}
+	return nil
 }
 
 // FreightTrial is what boxes would cost on a plan, for the line's page (§5.2).

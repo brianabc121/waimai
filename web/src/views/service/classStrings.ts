@@ -33,6 +33,7 @@ extend({
   'cl.d.deduct_off': ['迟取消和缺席不扣卡。', 'A late cancel or a miss takes nothing.'],
   'cl.d.prev': ['上一周', 'Previous week'], 'cl.d.next': ['下一周', 'Next week'],
   'cl.d.plan': ['排课', 'Add a class'], 'cl.d.edit': ['改这节课', 'Change this class'],
+  'cl.d.need_when': ['先填日期和时间', 'Fill in the day and the time first'],
   'cl.d.no_items': ['还没有课程。先在商品里加一个服务，预约方式选“按场次约（课程）”。', 'No classes yet. Add a service and set it to be booked by session (class).'],
   'cl.d.add_item': ['去加课程', 'Add a class service'],
   'cl.d.cancelled': ['已取消', 'Cancelled'], 'cl.d.none': ['没排课', 'No classes'],

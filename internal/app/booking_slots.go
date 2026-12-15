@@ -304,7 +304,7 @@ func (bk *bookBook) checkLines(lines []ServiceLineInput) error {
 		switch {
 		case l.Guest < 1 || l.Guest > 9:
 			return ErrValidation("guests are numbered 1 to 9")
-		case len([]rune(l.GuestName)) > 30 || len(l.Note) > 200:
+		case len([]rune(l.GuestName)) > 30 || len([]rune(l.Note)) > 200: // characters, as the page counts (B14-21)
 			return ErrValidation("text too long")
 		case !slices.Contains([]string{"", "f", "m"}, l.Gender):
 			return ErrValidation("gender is f, m or empty")

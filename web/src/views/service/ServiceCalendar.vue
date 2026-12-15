@@ -34,7 +34,8 @@ async function load() {
 }
 let timer = 0
 const now = ref(Date.now())
-onMounted(async () => { await desk.load(); await load(); timer = window.setInterval(() => { now.value = Date.now(); void load() }, 30000) })
+// the polling starts before anything is awaited (review 5b80f72 F08-14)
+onMounted(async () => { timer = window.setInterval(() => { now.value = Date.now(); void load() }, 30000); await desk.load(); await load() })
 onBeforeUnmount(() => clearInterval(timer))
 watch(day, d => { void router.replace({ query: { ...route.query, day: d } }); void load() })
 watch(view, v => { void router.replace({ query: { ...route.query, view: v === 'rooms' ? 'rooms' : undefined } }) })
@@ -206,7 +207,7 @@ const what = (o: Order) => serviceLines(o).map(i => i.name + (i.svc?.staff_name 
             <span v-for="x in ['booked', 'pending', 'arrived', 'serving', 'done', 'late', 'stay', 'tidy', 'lock']" :key="x"><i class="sw" :class="x"></i>{{ t('bk.cal.lg.' + x) }}</span>
           </div>
         </div>
-        <ServiceOrderPanel v-if="picked" :id="picked" :desk="desk" :tz="tz" @changed="load" @close="picked = 0" />
+        <ServiceOrderPanel v-if="picked" :id="picked" :key="picked" :desk="desk" :tz="tz" @changed="load" @close="picked = 0" />
         <aside v-else class="side">
           <div class="ox-panel"><h3>{{ day === today ? t('bk.today') : dayLabel(day) }}</h3>
             <div class="nums"><span><b>{{ live.length }}</b> {{ t('bk.cal.n_booked') }}</span><span><b>{{ here.length }}</b> {{ t('bk.st.arrived') }}</span>

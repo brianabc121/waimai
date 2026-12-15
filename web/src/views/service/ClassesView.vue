@@ -142,6 +142,8 @@ watch([() => form.value?.item_id, teachers, rooms], () => {
 const clash = ref<string[]>([])
 async function save(force = false) {
   const f = form.value!
+  // a day or time cleared is said, not thrown (review 5b80f72 F08-20)
+  if (!editing.value && (!/^\d{4}-\d{2}-\d{2}$/.test(f.day) || !/^\d{2}:\d{2}/.test(f.time))) { error.value = t('cl.d.need_when'); return }
   const body = { item_id: f.item_id, staff_id: f.staff_id || null, resource_id: f.resource_id || null, seats: f.seats, online_seats: f.online_seats,
     weeks: f.weeks, note: f.note, force, start: editing.value ? undefined : atZone(f.day, f.time, tz.value) }
   busy.value = true; error.value = ''; clash.value = []
@@ -166,9 +168,9 @@ const fill = (c: ClassSession) => t('cl.d.fill', { n: c.booked, of: c.seats }) +
         <p v-if="rules" class="ox-sub">{{ t('cl.d.sub', { wait: hours(rules.wait_min), late: hours(rules.late_min) }) }}
           {{ rules.deduct ? t('cl.d.deduct_on') : t('cl.d.deduct_off') }}</p></div>
       <div class="ox-acts">
-        <button class="btn" :aria-label="t('cl.d.prev')" @click="from = addDays(from, -7)">‹</button>
+        <button class="btn" :aria-label="t('cl.d.prev')" @click="from = addDays(from || todayIn(tz), -7)">‹</button>
         <input v-model="from" type="date" class="day-in" data-testid="cl-day" />
-        <button class="btn" :aria-label="t('cl.d.next')" @click="from = addDays(from, 7)">›</button>
+        <button class="btn" :aria-label="t('cl.d.next')" @click="from = addDays(from || todayIn(tz), 7)">›</button>
         <button v-if="from !== todayIn(tz)" class="btn" @click="from = todayIn(tz)">{{ t('bk.today') }}</button>
         <button v-if="canPlan && items.length" class="btn primary" data-testid="cl-plan" @click="plan()">+ {{ t('cl.d.plan') }}</button>
       </div>

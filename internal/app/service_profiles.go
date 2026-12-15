@@ -458,7 +458,7 @@ func (a *App) withForms(ctx context.Context, q Querier, cards []*ProfileCard) er
 		}
 		c.Form = f
 		if b, err := readBranch(ctx, q, c.branchID); err == nil {
-			c.Expired = c.expiredOn(b.bizDate(time.Now()))
+			c.Expired = c.expiredOn(time.Now().In(b.location()).Format("2006-01-02"))
 		}
 	}
 	return nil
@@ -488,9 +488,16 @@ func cleanAnswers(f *ProfileForm, in map[string]any, lang string) (map[string]an
 	}
 	for _, q := range f.Questions {
 		v, ok := in[q.ID]
-		empty := !ok || v == nil || v == "" || v == false
-		if arr, isArr := v.([]any); isArr && len(arr) == 0 {
-			empty = true
+		// empty by the kind of question: No is an answer to a yes-or-no
+		// question, spaces are not an answer to a text (review 5b80f72 B14-5)
+		empty := !ok || v == nil
+		switch x := v.(type) {
+		case string:
+			empty = strings.TrimSpace(x) == ""
+		case bool:
+			empty = !x && q.Type != "bool"
+		case []any:
+			empty = len(x) == 0
 		}
 		if empty {
 			if q.Required {
