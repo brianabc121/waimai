@@ -760,28 +760,14 @@ func (a *App) ShipCompare(ctx context.Context, in ShipQuery) (*ShipList, error) 
 	if len(goods) == 0 {
 		goods = []string{"general"}
 	}
-	sides := in.L > 0 || in.W > 0 || in.H > 0
-	switch {
-	case in.WeightG < 0 || in.WeightG > 1_000_000:
-		return nil, ErrValidation("the weight is up to 1,000 kg")
-	case sides && (in.L <= 0 || in.W <= 0 || in.H <= 0 || in.L > 300 || in.W > 300 || in.H > 300):
-		return nil, ErrValidation("give all three sides, up to 300 cm")
-	case in.At != nil && !validLatLng(*in.At):
+	if in.At != nil && !validLatLng(*in.At) {
 		in.At = nil
 	}
-	out := &ShipList{Country: in.Country, Offers: []*ShipOffer{}}
-	box := pricing.Box{WeightG: in.WeightG, L: 1, W: 1, H: 1}
-	if sides {
-		box.L, box.W, box.H = in.L, in.W, in.H
+	box, assumed, err := shipBox(in.WeightG, in.L, in.W, in.H)
+	if err != nil {
+		return nil, err
 	}
-	if box.WeightG == 0 {
-		if sides {
-			box.WeightG = 1
-		} else {
-			box.WeightG, out.Assumed = 1000, true
-		}
-	}
-	var err error
+	out := &ShipList{Country: in.Country, Offers: []*ShipOffer{}, Assumed: assumed}
 	if out.Rules, err = parcelRuleSet(ctx, a.DB, in.Country, 0); err != nil {
 		return nil, err
 	}
@@ -852,6 +838,95 @@ func (a *App) ShipCompare(ctx context.Context, in ShipQuery) (*ShipList, error) 
 	return out, nil
 }
 
+// shipBox is the one box the comparison and a store's page price (§4.1):
+// the weight given, with the three sides when given (all three, up to 300
+// cm); nothing given is 1 kg (assumed), sides without a weight weigh 1 g.
+func shipBox(weightG, l, w, h int64) (pricing.Box, bool, error) {
+	sides := l > 0 || w > 0 || h > 0
+	switch {
+	case weightG < 0 || weightG > 1_000_000:
+		return pricing.Box{}, false, ErrValidation("the weight is up to 1,000 kg")
+	case sides && (l <= 0 || w <= 0 || h <= 0 || l > 300 || w > 300 || h > 300):
+		return pricing.Box{}, false, ErrValidation("give all three sides, up to 300 cm")
+	}
+	box := pricing.Box{WeightG: weightG, L: 1, W: 1, H: 1}
+	if sides {
+		box.L, box.W, box.H = l, w, h
+	}
+	assumed := false
+	if box.WeightG == 0 {
+		if sides {
+			box.WeightG = 1
+		} else {
+			box.WeightG, assumed = 1000, true
+		}
+	}
+	return box, assumed, nil
+}
+
+// LineQuote is one line's estimate for a box: the freight with the over-size
+// fee (JY1–JY6), the line's fee a shipment and the two added; not the
+// extras, storage, insurance or the door.
+type LineQuote struct {
+	LineID  int64 `json:"line_id"`
+	ChargeG int64 `json:"charge_g"`
+	CC      int64 `json:"cc,omitempty"`
+	// BoxCC is the box's own volume, before a line by volume rounds it up to
+	// its step and its least (CC), so the page can say "0.03 m³, counted as 0.1 m³"
+	BoxCC   int64 `json:"box_cc,omitempty"`
+	Freight int64 `json:"freight"`
+	Fixed   int64 `json:"fixed"`
+	Total   int64 `json:"total"`
+	TooBig  bool  `json:"too_big,omitempty"`
+}
+
+// lineQuote prices a box on a line as the comparison does, with
+// pricing.Freight as the packing desk; false when the line's plan cannot.
+func lineQuote(l *ParcelLine, box pricing.Box) (LineQuote, bool) {
+	r, err := pricing.Freight(l.Plan, []pricing.Box{box})
+	if err != nil {
+		return LineQuote{}, false
+	}
+	q := LineQuote{LineID: l.ID, ChargeG: r.ChargeG, CC: r.CC, Freight: r.Freight + r.Surcharge, Fixed: l.FixedFee, TooBig: r.TooBig}
+	if r.CC > 0 && len(r.Boxes) == 1 {
+		q.BoxCC = r.Boxes[0].CC
+	}
+	q.Total = q.Freight + q.Fixed
+	return q, true
+}
+
+// StoreQuote is a store's lines priced for a parcel the customer describes
+// on its page (店铺页“自己填重量尺寸”).
+type StoreQuote struct {
+	Assumed bool        `json:"assumed"`
+	Quotes  []LineQuote `json:"quotes"`
+}
+
+// QuoteParcelStore prices one box on each of the store's open lines, the
+// same box and the same function as the comparison (shipBox, lineQuote):
+// list prices, no member level, nothing kept.
+func (a *App) QuoteParcelStore(ctx context.Context, slug, try string, weightG, l, w, h int64) (*StoreQuote, error) {
+	b, _, err := a.parcelStore(ctx, a.DB, slug, try)
+	if err != nil {
+		return nil, err
+	}
+	box, assumed, err := shipBox(weightG, l, w, h)
+	if err != nil {
+		return nil, err
+	}
+	lines, err := linesOf(ctx, a.DB, b.ID, true)
+	if err != nil {
+		return nil, err
+	}
+	out := &StoreQuote{Assumed: assumed, Quotes: []LineQuote{}}
+	for _, ln := range lines {
+		if q, ok := lineQuote(ln, box); ok {
+			out.Quotes = append(out.Quotes, q)
+		}
+	}
+	return out, nil
+}
+
 // storeOffers prices the parcel on each of a forwarder's lines that takes
 // it and passes the customer's filters.
 func (a *App) storeOffers(ctx context.Context, b *Branch, in ShipQuery, goods []string, box pricing.Box, now time.Time) ([]*ShipOffer, error) {
@@ -896,13 +971,12 @@ func (a *App) storeOffers(ctx context.Context, b *Branch, in ShipQuery, goods []
 	}
 	out := []*ShipOffer{}
 	for _, l := range kept {
-		r, err := pricing.Freight(l.Plan, []pricing.Box{box})
-		if err != nil {
+		q, ok := lineQuote(l, box)
+		if !ok {
 			continue
 		}
-		o := &ShipOffer{Line: l, ChargeG: r.ChargeG, CC: r.CC, Freight: r.Freight + r.Surcharge, Fixed: l.FixedFee,
-			TooBig: r.TooBig, Door: door, Covers: covers, Point: point}
-		o.Total = o.Freight + o.Fixed
+		o := &ShipOffer{Line: l, ChargeG: q.ChargeG, CC: q.CC, Freight: q.Freight, Fixed: q.Fixed, Total: q.Total,
+			TooBig: q.TooBig, Door: door, Covers: covers, Point: point}
 		o.days = float64(l.DaysMin+l.DaysMax) / 2
 		if l.Stats != nil && l.Stats.Median != nil {
 			o.days = *l.Stats.Median

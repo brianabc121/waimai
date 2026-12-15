@@ -211,8 +211,11 @@ try {
   await cust.waitForSelector(tid('review-done'))
   await cust.goto(BASE + '/mall/s/parcel')
   await cust.waitForSelector(tid('ph-reviews'))
+  // a member: the mark and the warehouse address come first on the store's page (§23)
+  expect((await cust.locator(tid('ph-mark')).innerText()).trim() === mark, 'the store\'s page shows the member\'s mark')
+  expect((await cust.locator(tid('ph-addr')).innerText()).includes('白云大道北'), 'and the warehouse address to copy')
   await shot(cust, 'parcel-09-reviewed')
-  step('the customer reviewed the shipment; the store\'s parcel page shows the parcel reviews')
+  step('the customer reviewed the shipment; the store\'s parcel page shows the parcel reviews, the mark and the address')
 
   if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
   console.log('parcel e2e passed')

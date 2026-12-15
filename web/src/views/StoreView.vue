@@ -39,6 +39,8 @@ import '../orders'
 import '../media'
 import { shareUrl } from '../share'
 import './parcel/parcelBrief'
+import type { ParcelStoreInfo } from '../parcel'
+import { topLine } from './parcel/parcelPick'
 
 // The "contact store" entry shows only where chat is set up.
 
@@ -80,6 +82,30 @@ const parcelOn = computed(() => modes.value.includes('parcel'))
 const goodsOn = computed(() => !modes.value.length || modes.value.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in'))
 // one that only forwards parcels has no goods to list and no cart: its page leads to the parcels
 const parcelOnly = computed(() => parcelOn.value && !goodsOn.value && !svcOn.value)
+// its page (docs/PARCEL_DESIGN.md §23): the header shows what it is and three
+// numbers, read with the page's lines; the parcel words come with them
+const pinfo = ref<ParcelStoreInfo | null>(null), pfail = ref(false)
+watch(parcelOnly, async on => {
+  if (!on || pinfo.value) return
+  try {
+    const [, info] = await Promise.all([import('../parcel'), get<ParcelStoreInfo>(withTry(props.slug, `/stores/${props.slug}/parcel`))])
+    pinfo.value = info
+  } catch { pfail.value = true }
+})
+const pWarehouses = computed(() => [...new Set((pinfo.value?.lines ?? []).map(l => l.warehouse_name).filter(Boolean))])
+// the line with real times that shipped the most speaks for the store
+const kpis = computed(() => {
+  const p = pinfo.value, out: { v: string; k: string }[] = []
+  if (!p) return out
+  if (p.shipped_90) out.push({ v: String(p.shipped_90), k: t('jy.h.k_shipped') })
+  const top = topLine(p.lines)
+  if (top) {
+    const line = pick(top.name, top.name_en || top.name)
+    out.push({ v: `${top.stats!.on_time ?? 0}%`, k: t('jy.h.k_ontime', { line }) })
+    out.push({ v: t('jy.days_n', { n: Math.round(top.stats!.median! * 10) / 10 }), k: t('jy.h.k_median', { line }) })
+  }
+  return out
+})
 const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'domestic', 'repair', 'fitness', 'tutor', 'service']
 // ?tab=classes (a message about a class) opens the services with the timetable
 const side = ref<'' | 'svc' | 'goods'>(useRoute().query.side === 'goods' ? 'goods' : useRoute().query.side === 'svc' || useRoute().query.tab === 'classes' ? 'svc' : '')
@@ -201,6 +227,9 @@ const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_
 const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
 const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !store.value!.branch.open_now)
+// a forwarder resting or closed: only its people do not answer; joining and
+// forecasting parcels go on (the parcel pages do not look at the hours)
+const csOff = computed(() => parcelOnly.value && !soon.value && (!!store.value?.branch.paused || !store.value?.branch.open_now))
 
 function orderable(it: Item) {
   return !it.sold_out && (cart.service === 'delivery' ? it.delivery_available : it.pickup_available)
@@ -374,7 +403,7 @@ async function sendReport() {
 </script>
 
 <template>
-  <div class="phone wide shop warm" :class="{ solo: tab !== 'menu' || onSvc }">
+  <div class="phone wide shop warm" :class="{ solo: tab !== 'menu' || onSvc, parcel: parcelOnly }">
     <div v-if="error" class="section stack">
       <div class="banner bad">{{ error }}</div>
       <button class="btn" @click="load">{{ t('retry') }}</button>
@@ -399,7 +428,7 @@ async function sendReport() {
           <router-link v-if="!ownSite()" to="/" class="ico" :aria-label="t('ml.back_mall')" :title="t('ml.back_mall')" data-testid="back-mall">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5-7 7 7 7" /></svg><span class="lbl">{{ t('ml.back_mall') }}</span></router-link>
           <span class="grow"></span>
-          <button class="ico" :class="{ on: searching }" :aria-label="t('sf.search')" data-testid="search-toggle" @click="toggleSearch">
+          <button v-if="!parcelOnly" class="ico search" :class="{ on: searching }" :aria-label="t('sf.search')" data-testid="search-toggle" @click="toggleSearch">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg><span class="lbl">{{ t('sf.search') }}</span></button>
           <button v-if="!ownSite()" class="ico" :class="{ fav: favorite }" :aria-label="t(favorite ? 'mf.faved' : 'mf.fav')" :aria-pressed="favorite" data-testid="favorite" @click="toggleFavorite">
             <svg viewBox="0 0 24 24" width="24" height="24" :fill="favorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.500l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.900z" /></svg></button>
@@ -431,14 +460,23 @@ async function sendReport() {
             <div class="meta">
               <span v-if="store.rating.count" class="score" data-testid="score"><i>★</i>{{ one(store.rating.average) }}</span>
               <span v-else class="muted">{{ t('sf.no_rating') }}</span>
-              <span class="muted" data-testid="sales">{{ t('sf.sales', { n: salesText }) }}</span>
-              <span class="state" :class="{ off: !canOrder }">{{ canOrder ? t('open') : soon ? t('sf.soon') : store.branch.paused ? t('paused') : t('closed') }}</span>
+              <span v-if="parcelOnly" class="muted" data-testid="parcel-shipped"><template v-if="pinfo?.shipped_90">{{ t('jy.h.shipped', { n: pinfo.shipped_90 }) }}</template></span>
+              <span v-else class="muted" data-testid="sales">{{ t('sf.sales', { n: salesText }) }}</span>
+              <span v-if="!csOff" class="state" :class="{ off: !canOrder }">{{ canOrder ? t('open') : soon ? t('sf.soon') : store.branch.paused ? t('paused') : t('closed') }}</span>
             </div>
-            <div class="chips">
+            <!-- a forwarder: checked by the platform, its warehouses, pickup points, the door -->
+            <div v-if="parcelOnly" class="chips pchips">
+              <span v-if="pinfo?.checked" class="ok" data-testid="ph-checked">✓ {{ t('jy.h.checked') }}</span>
+              <span v-for="w in pWarehouses" :key="w" class="gd" :title="t('jy.h.warehouse', { name: w })">{{ w }}</span>
+              <span v-if="pinfo?.points.length">{{ t('jy.h.points_n', { n: pinfo.points.length }) }}</span>
+              <span v-if="pinfo?.door">{{ t('jy.h.door_short', { fee: money(pinfo.door.fee_from, cur) }) }}</span>
+            </div>
+            <div v-else class="chips">
               <span v-if="store.branch.delivery_enabled">{{ t('sf.own_delivery') }}</span>
               <span v-if="store.branch.pickup_enabled">{{ t('sf.self_pickup') }}</span>
               <span v-if="store.branch.delivery_enabled">{{ t('sf.cod') }}</span>
             </div>
+            <p v-if="csOff && pinfo" class="cs" data-testid="parcel-cs">{{ t('jy.h.cs_off') }}</p>
           </div>
         </div>
         <div class="promoline" v-if="promos.length">
@@ -458,6 +496,10 @@ async function sendReport() {
         </div>
         </div>
       </header>
+      <!-- a forwarder on a computer: three numbers on the right of its card -->
+      <div v-if="parcelOnly && kpis.length" class="pkpis" data-testid="parcel-kpis">
+        <div v-for="x in kpis" :key="x.k"><b>{{ x.v }}</b><span>{{ x.k }}</span></div>
+      </div>
       </div>
 
       <nav class="shoptabs">
@@ -512,8 +554,8 @@ async function sendReport() {
       <div v-else class="menuwrap">
         <div class="pre" v-if="store.try_mode"><div class="banner info" data-testid="try-mode">{{ t('sf.try_mode') }}</div></div>
         <div class="pre" v-if="soon"><div class="banner warn" data-testid="store-soon"><b>{{ t('sf.soon') }}</b> · {{ t('sf.soon_hint') }}</div></div>
-        <div class="pre" v-else-if="!canOrder"><div class="banner warn">{{ store.branch.paused ? t('paused') : t('closed') }}</div></div>
-        <div class="pre" v-else-if="ahead"><div class="banner info">{{ t('closed_can_schedule') }}</div></div>
+        <div class="pre" v-else-if="!canOrder && !parcelOnly"><div class="banner warn">{{ store.branch.paused ? t('paused') : t('closed') }}</div></div>
+        <div class="pre" v-else-if="ahead && !parcelOnly"><div class="banner info">{{ t('closed_can_schedule') }}</div></div>
         <div class="pre" v-if="searching">
           <input ref="searchBox" v-model="query" type="search" class="searchbox" :placeholder="t('sf.search')" data-testid="search-box" />
         </div>
@@ -522,7 +564,7 @@ async function sendReport() {
           <button type="button" class="linkish" data-testid="mt-toggle" @click="menuOriginal = !menuOriginal">{{ t(menuOriginal ? 'sf.mt_show_tr' : 'sf.mt_show_orig') }}</button>
         </div>
         <!-- a store that only forwards parcels: its lines, rules, real times (docs/PARCEL_DESIGN.md §4.2) -->
-        <div v-if="parcelOnly" class="pre"><ParcelHome :slug="slug" join /></div>
+        <div v-if="parcelOnly" class="pre"><ParcelHome v-if="pinfo || pfail" :slug="slug" :info="pinfo" :chat="`/chat/${store.branch.slug}`" :store-name="name" join @reviews="tab = 'reviews'" /></div>
         <router-link v-else-if="parcelOn" :to="`/me/parcels/${slug}`" class="pre parcel-go" data-testid="store-parcel">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9" /></svg>
           <span class="grow">{{ t('jy.c.store_entry') }}</span><span class="rtl-flip">›</span></router-link>
@@ -876,9 +918,9 @@ async function sendReport() {
   .tools .lbl { display: inline; }
   .tools > a.ico { width: auto; border-radius: 8px; padding: 0 10px 0 4px; gap: 4px; display: inline-flex; font-size: 14px; color: var(--muted); }
   .tools > a.ico svg { width: 20px; height: 20px; }
-  .tools > button.ico:first-of-type { width: auto; height: 34px; border-radius: 9px; padding: 0 12px; gap: 6px; display: inline-flex; background: #f3e6d2; font-size: 13px; color: var(--muted); margin-inline-end: 6px; }
-  .tools > button.ico:first-of-type svg { width: 17px; height: 17px; }
-  .tools > button.ico:first-of-type.on { background: var(--gold-soft); color: var(--ink); }
+  .tools > button.ico.search { width: auto; height: 34px; border-radius: 9px; padding: 0 12px; gap: 6px; display: inline-flex; background: #f3e6d2; font-size: 13px; color: var(--muted); margin-inline-end: 6px; }
+  .tools > button.ico.search svg { width: 17px; height: 17px; }
+  .tools > button.ico.search.on { background: var(--gold-soft); color: var(--ink); }
 
   /* the menu and the cart side by side; the tabs above the menu only */
   .shop-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; margin-top: 14px; }
@@ -922,6 +964,28 @@ async function sendReport() {
   .sidecart .btn.primary { background: var(--red); border-color: var(--red); border-radius: 10px; min-height: 46px; }
   .sidecart .btn.primary:disabled { background: #d9cfc3; border-color: #d9cfc3; opacity: 1; }
   .sidecart .must { background: var(--gold); border-color: var(--gold); color: var(--red-deep); }
+}
+/* a forwarder (docs/PARCEL_DESIGN.md §23): its chips, customer service resting
+   as a small line, its page on the beige; three numbers on a computer */
+.pchips .ok { background: #e3f1ea; color: #1e7b3a; border-color: transparent; }
+.pchips .gd { background: #fff3d6; color: #8a5a00; border-color: #ecc97a; }
+.cs { margin: 6px 0 0; font-size: 12px; color: #b4561a; display: flex; align-items: center; gap: 6px; }
+.cs::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.shop.parcel .menuwrap { background: var(--bg); }
+.pkpis { display: none; }
+@media (max-width: 767.98px) {
+  .shop.parcel:not(.solo) { padding-bottom: calc(var(--tabs) + 12px); }
+}
+@media (min-width: 1024px) {
+  .shop.parcel .shop-cols { grid-template-columns: minmax(0, 1fr); }
+  .shop.parcel .shoptabs { margin-inline-end: var(--gut); }
+  .shop.parcel:not(.solo) .shop-main { background: none; border: 0; overflow: visible; }
+  .pkpis { display: flex; grid-column: 2; grid-row: 2; align-self: center; }
+  .hero.media .pkpis { grid-column: 1 / -1; grid-row: 3; margin-top: 14px; justify-self: start; }
+  .pkpis > div { display: grid; justify-items: center; gap: 2px; padding: 0 22px; border-inline-start: 1px solid #eadfce; text-align: center; }
+  .pkpis > div:first-child { border-inline-start: 0; }
+  .pkpis b { font-size: 24px; font-variant-numeric: tabular-nums; }
+  .pkpis span { font-size: 12px; color: var(--muted); }
 }
 .parcel-go { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--paper, #fff8ee); border: 1px solid #efe2cf; color: var(--red, var(--brand)); font-weight: 600; text-decoration: none; }
 </style>
