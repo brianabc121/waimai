@@ -25,6 +25,7 @@ extend({
   'oa.stores_n': ['{n} 家门店', '{n} stores'],
   'oa.perm_more': ['等 {n} 项', '+{n} more'],
   'oa.money_tag': ['动钱 {cap}/天', 'Money {cap}/day'],
+  'oa.money_used': ['今天已用 {used}', 'Used today: {used}'],
   'oa.pii_tag': ['顾客联系方式', 'Customer contacts'],
   'oa.mode.live': ['正式', 'Live'],
   'oa.mode.test': ['测试', 'Test'],

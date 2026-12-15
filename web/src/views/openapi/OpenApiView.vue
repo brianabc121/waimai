@@ -25,7 +25,7 @@ import '../../hqSettings'
 
 interface Key {
   id: number; merchant_id: number; name: string; mode: string; hint: string; old_hint?: string; old_until?: string
-  all_branches: boolean; branch_ids: number[]; perms: string[]; hq_perms: string[]; money: boolean; money_caps: Record<string, number>; pii: boolean
+  all_branches: boolean; branch_ids: number[]; perms: string[]; hq_perms: string[]; money: boolean; money_caps: Record<string, number>; money_today?: Record<string, number>; pii: boolean
   allowed_ips: string[]; expires_at: string | null; created_by: string; created_at: string; revoked_at?: string; revoke_reason?: string
   paused_at?: string; pause_reason?: string; last_used_at: string | null; last_used_ip: string; state: string; can_manage: boolean
 }
@@ -102,6 +102,8 @@ function permsShort(k: Key): string {
 const storesText = (k: Key) => k.all_branches ? t('oa.all_stores', { n: stores.value.length })
   : k.branch_ids.length <= 2 ? k.branch_ids.map(storeName).join('、') : t('oa.stores_n', { n: k.branch_ids.length })
 const capsText = (k: Key) => Object.entries(k.money_caps).map(([cur, v]) => money(v, cur)).join(' + ')
+// what the key moved today against its caps (KF6)
+const usedText = (k: Key) => Object.keys(k.money_caps).map(cur => money(k.money_today?.[cur] ?? 0, cur)).join(' + ')
 const stateTone: Record<string, string> = { active: 'ok', paused: 'warn', expired: 'plain', revoked: 'bad' }
 const dateOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA')
 
@@ -283,6 +285,7 @@ watch(tab, (v, was) => {
                 <td class="small">{{ storesText(k) }}</td>
                 <td class="small" :title="k.perms.map(permText).join('、')">{{ permsShort(k) }}</td>
                 <td><span v-if="k.money" class="ox-tag gold" data-testid="oa-money">{{ t('oa.money_tag', { cap: capsText(k) }) }}</span>
+                  <div v-if="k.money" class="muted small" data-testid="oa-money-used">{{ t('oa.money_used', { used: usedText(k) }) }}</div>
                   <span v-if="k.pii" class="ox-tag brand" data-testid="oa-pii">{{ t('oa.pii_tag') }}</span>
                   <span v-if="k.hq_perms?.length" class="ox-tag blue" data-testid="oa-hq" :title="hqText(k)">{{ t('ls.hq') }}</span>
                   <span v-if="!k.money && !k.pii && !k.hq_perms?.length" class="muted">—</span></td>

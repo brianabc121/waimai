@@ -16506,5 +16506,7 @@
  "oa.w.t.table.closed": "Đóng bàn",
  "oa.w.t.stock.doc_posted": "Chứng từ kho được ghi sổ",
  "oa.w.t.stock.low": "Hàng tồn dưới mức tối thiểu",
- "oa.w.t.review.created": "Đánh giá mới"
+ "oa.w.t.review.created": "Đánh giá mới",
+ "oa.money_used": "Hôm nay đã dùng {used}",
+ "oa.w.t.order.refunded": "Hoàn tiền đơn (theo cách đã trả, vào số dư hoặc nền tảng trừ lại)"
 }

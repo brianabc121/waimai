@@ -827,7 +827,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 
 **KF-B2 用接口退款到店铺余额**
 
-一张外卖单应付 300.00（已付，没有用余额），顾客原因退一道 120.00 的商品，退到店铺余额；密钥 K 开了“动钱”，当天还没动过钱。
+一张自取单应付 300.00（已付，没有用余额），顾客原因退一道 120.00 的商品，退到店铺余额；密钥 K 开了“动钱”，当天还没动过钱。
 
 - 金额按现有按商品退款（D7a）算出 **120.00**；接口带 `expect: 12000`，和服务器算的一样才退
 - 凭证 `refund`：退款余额 **+120.00**；原本用余额付的那份 s = 0，所以 `store_sales` 不动；现金那份 `store_refund` **−120.00**
@@ -960,7 +960,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 事 | 怎么做的 |
 |---|---|
 | 事件怎么来（发件箱） | 数据库触发器在改动的同一个事务里写 `open_events`（订单新建/状态/商品增减/取消、商品改了/售罄/恢复、会员新建/修改、门店营业状态和营业时间、开台/结账、出入库单生效、库存低于提醒线、新评价），改失败就没有事件。商户有没作废的密钥或者有 Webhook 地址才写，没人听的店一行都不写。每行只记是什么、哪家店、哪个对象、改之前的几个字段（`previous`），对象本身发的时候再读。 |
-| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`、`wallet.changed` 跟第四批，`order.amount_mismatch` 跟第五批，`export.ready` 跟第六批。 |
+| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`（第四批上已加）、`wallet.changed` 跟第四批，`order.amount_mismatch` 跟第五批，`export.ready` 跟第六批。 |
 | 地址 | 商家后台 `/merchant/branches/{店}/webhooks`（只有店主，建、改、换密钥、停用、启用、删除都要再输密码，和密钥一样要两步验证）；稳定接口 `/open/v1/webhooks`（密钥只管自己建的）。每个商户最多 10 个；必须 `https://`、互联网上的地址（IP 不能是内网，`localhost`、`.local`、`.internal`、没点的主机名都不行，不能带用户名密码）；勾事件、勾门店或“全部门店”、备注。 |
 | 签名密钥 | `whsec_` + 24 字节随机数（base64），只在建好/换密钥那次的回答里出现；库里用 `DATA_KEY` 加密存（发的时候要用来算签名）。换密钥后旧的再签 7 天，两个签名空格隔开一起发。稳定接口带幂等键重发建地址/换密钥时，存下来的回答里密钥被换成 `whsec_hidden_when_sent_again`（不在幂等表里留明文），丢了就再换一个。 |
 | 密钥建的地址 | 只能勾密钥能碰的店；只能勾密钥读得到的事件（订单 `order.view`、会员 `member.view`、堂食 `table.use`、库存 `inventory.daily/manage`，商品、门店、评价谁都能读）；顾客联系方式跟密钥的开关走。密钥作废，它建的地址一起删。店主在后台也看得到这些地址（标着哪把密钥建的）。 |
@@ -984,6 +984,23 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 平台“开放平台 › 调用监控 › Webhook” | 新标签：四张数字卡（地址数和正常/重试中/已停用、24 小时送达率、平均耗时、等待发送）；所有商户的地址，失败中的排最前，按商户名或网址、商户编号、状态筛。点一个地址开抽屉：投递记录、每次尝试、消息正文（顾客联系方式一律打码，不管地址开没开）、“替商家重发”（记进平台操作日志 `webhook.resend`）。调用方抽屉加“这家商户的 Webhook”按钮。签名密钥平台也看不到。接口 `GET /admin/open-api/webhooks`、`…/:wid/deliveries`、`…/deliveries/:did`、`POST …/deliveries/:did/resend`。平台作废密钥时，这把密钥建的地址一起删掉（和店主作废一样）。 |
 | 文案 | 商家页 `oa.w.*` 12 种语言；平台页 `ad.oa.w.*` 只有中英（平台后台照旧）。 |
 | 测试 | `TestOpenWebhooks` 加平台那一段（列表和筛选、不露密钥、投递详情打码、重发进日志、平台作废密钥连地址一起删）；e2e `e2e/open_webhooks.cjs`（自己建店，本机起一个接收程序：测试和售罄消息都能用密钥验签、记录和尝试、立刻重发同一个 `webhook-id`、回 503 的地址显示重试中和剩余时间、平台列表失败的排前面并替商家重发、停用再启用补发、换密钥两个签名、删除后不再发），在 `e2e/ci.txt` 第 1 组最后；要 `WEBHOOK_LOCAL=true`（CI 已带）。 |
+
+**第四批上（迁移 00277）**：接口动钱的第一部分：退款、退货、结账优惠、桌台结账和代客下单带的优惠、外卖平台单的费用和扣款，每天上限，事件 `order.refunded`。储值（开始充值、确认收款、撤销、退储值）和 `wallet.changed` 在第四批下。
+
+| 事 | 怎么做的 |
+|---|---|
+| 记数 | 新表 `api_money_moves`：密钥每动一笔钱写一行（密钥、门店、币种、门店的营业日、种类、金额、订单、退款或退货单号），和那笔操作**在同一个事务里、放在事务最后**（`keyMoneyMove` 要锁密钥那一行，最后拿锁才不会和订单锁、钱包锁转圈等）。人在后台点按钮不写。只追加，不改不删 |
+| 记多少 | 退款 = 这次退的金额；平台扣款、平台费用 = 记的金额；退货 = 顾客少付的（`total_before − total_after`，变多记 0，跟着退掉的赠品不另记）；结账优惠 = 比这个事务之前多给的（打折 + 抹零/改实收，和订单上一条不是本事务写的金额流水比），同样的再给一次记 0，拿掉优惠不还额度；报价、售后单、删平台费用不记 |
+| 上限 | 按门店币种、门店当天加起来，加上这笔超过密钥给这个币种的上限（没设 = 0）回 403 `API_MONEY_CAP`（`details`：currency、cap、used、amount），整个事务回滚，没有退款、没有凭证、不记数。没开“动钱”回 403 `KEY_NOT_ALLOWED`（`why: "money_off"`） |
+| 退到余额的门店限制（我定的） | 门店的“一笔超过金额线要经理批”“一个人一天超过上限要店主批”是给人的；密钥拿不到授权（6.6：只看有没有勾那项权限），退到余额要勾“退到余额”，这两条对密钥换成它自己的每天上限（店主设的）。`creditRefundLimits` 认出密钥就不拦 |
+| 稳定接口 | `POST /orders/{order}/refunds/quote`、`/refunds`（`lines` 不给 = 整单；原路退要 `expect`（看到的金额，分）和 `pay_type`，退到余额 `to_credit: true` 加 `consent`；回 201 `{refund, order}`）；`POST /orders/{order}/lines/{line}/void/quote`、`/void`（要 `expected_version`；已做的要 `order.void`）；`POST /orders/{order}/checkout-discount/quote`、`PUT /orders/{order}/checkout-discount`（要 `expect_total`，打折/抹零/改实收和后台一样的规则，要 `checkout.discount`）；`POST /orders/{order}/platform-fees`、`/platform-deductions`（外卖平台单，要 `order.platform`）；`POST /table-sessions/{session}/checkout`（要 `expected_manifest_version` 和打折后的 `expected_total`，带 `adjust` 才算动钱）；代客下单带 `adjust` 也要动钱和 `checkout.discount`。`openapi.json` 里动钱的写标 `x-hippo-money: true`。对不上回 409 `QUOTE_CHANGED`（带服务器算的数）或 `VERSION_CONFLICT`，什么都不写 |
+| 订单多给的 | 订单读多了 `version`（退货、结账优惠要带）、`manifest_version` |
+| 后台同款接口 | 动钱的路由只开清单 `keyMoneyOpen` 上的（退款和报价、退货和报价、按账单行操作、结账优惠预览和设置、代客下单、桌台结账、售后、平台费用增删、平台扣款），清单外的照旧 `why: "money"`；清单内、密钥没开动钱的回 `why: "money_off"`。桌台结账只有带 `adjust` 才算动钱（`keyMoneyFields`），不带优惠只要 `table.use` |
+| 幂等 | 稳定接口门口按响应原文重放；业务函数里的凭证幂等键是 `open:<密钥号>:<键的哈希前 32 位>`，同一个键再发回第一次那笔（同一个退款号），不再记凭证、不再记数 |
+| 商家页 | 密钥列表开了动钱的显示“今天已用 ₱…”（`money_today`，按币种） |
+| 事件 | `order.refunded`（迁移 00277 在 `order_refunds` 上的触发器，原路退、退到余额、平台扣回都发，带 refund_id、amount、pay_type、to_credit），Webhook 事件变成 16 种 |
+| 金额验算 | PRICING_CHECK 第 2.2i 节规则 KF6（检查：订单上每一行接口记数是这张单自己的退款或退货、金额一样）、第 3 节第 60 格；`TestOpenMoneyMoves`（app，每步 `checked`）、`TestOpenMoneyWrites`（httpapi） |
+| 余额验算 | BALANCE_CHECK 第 4 节 KF-B2（`TestOpenMoneyMoves`：自取单 300.00 退茶 120.00 到余额，`refund` 凭证余额 +120.00、`store_refund` −120.00，同一个键再发不再记；`TestOpenKeyRefundIntoBalanceByItsCap`），最后 `walletClean`；没有新凭证种类 |
 
 ---
 

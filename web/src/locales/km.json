@@ -16506,5 +16506,7 @@
 "oa.w.t.table.closed":"បិទតុ",
 "oa.w.t.stock.doc_posted":"ប័ណ្ណស្តុកត្រូវបានកត់ត្រា",
 "oa.w.t.stock.low":"ស្តុកទាបជាងកម្រិតអប្បបរមា",
-"oa.w.t.review.created":"ការវាយតម្លៃថ្មី"
+"oa.w.t.review.created":"ការវាយតម្លៃថ្មី",
+"oa.money_used":"បានប្រើថ្ងៃនេះ {used}",
+"oa.w.t.order.refunded":"សងប្រាក់ការបញ្ជាទិញ (តាមវិធីបង់ប្រាក់ ចូលសមតុល្យ ឬវេទិកាកាត់យកវិញ)"
 }

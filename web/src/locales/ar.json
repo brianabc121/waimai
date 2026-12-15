@@ -16506,5 +16506,7 @@
  "oa.w.t.table.closed": "أُغلقت طاولة",
  "oa.w.t.stock.doc_posted": "رُحّل مستند مخزون",
  "oa.w.t.stock.low": "المخزون أقل من الحد الأدنى",
- "oa.w.t.review.created": "تقييم جديد"
+ "oa.w.t.review.created": "تقييم جديد",
+ "oa.money_used": "المستخدم اليوم: {used}",
+ "oa.w.t.order.refunded": "استرداد مبلغ الطلب (بطريقة الدفع نفسها أو إلى الرصيد أو خصم المنصة)"
 }

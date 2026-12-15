@@ -864,6 +864,12 @@ func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, ac
 				"pay_method": in.PayMethod}); err != nil {
 			return err
 		}
+		// a key's discount at checkout counts against its cap (KF6)
+		if adjusted != nil {
+			if err := keyDiscountMove(ctx, tx, o.ID, adjusted.Totals, actor); err != nil {
+				return err
+			}
+		}
 		return notify(ctx, tx, Event{BranchID: s.BranchID, OrderID: o.ID})
 	})
 	if promoGone {
