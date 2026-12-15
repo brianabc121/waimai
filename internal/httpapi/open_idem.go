@@ -17,6 +17,10 @@ import (
 // openIdemMax is how long an Idempotency-Key may be (§6.5).
 const openIdemMax = 100
 
+// openIdemSecretKey: a secret in the answer (a webhook's, shown once) is
+// not kept in the stored answer; the call sent again gets it hidden.
+const openIdemSecretKey = "open_secret"
+
 // idemWriter keeps a copy of the answer to store it.
 type idemWriter struct {
 	gin.ResponseWriter
@@ -73,7 +77,11 @@ func (s *Server) openIdem(c *gin.Context, oc *openContext) (finish func(), ok bo
 		st := w.Status()
 		// nothing written: it panicked or was cut short, so it may be sent again
 		if w.Written() && (st >= 200 && st < 300 || st == http.StatusConflict) {
-			if err := s.App.OpenIdemSave(ctx, keyID, route, key, st, w.buf.Bytes()); err != nil {
+			body := w.buf.Bytes()
+			if sec := c.GetString(openIdemSecretKey); sec != "" {
+				body = bytes.ReplaceAll(body, []byte(sec), []byte("whsec_hidden_when_sent_again"))
+			}
+			if err := s.App.OpenIdemSave(ctx, keyID, route, key, st, body); err != nil {
 				log.Printf("open idempotency save: %v", err)
 			}
 			return

@@ -40,6 +40,9 @@ type Server struct {
 	OpenStats *app.OpenStats
 	// open is the open API's door: its buckets and what it remembers.
 	open *openGate
+	// Webhooks sends the merchants' events (docs/OPEN_API_DESIGN.md §6.8);
+	// Run sends.
+	Webhooks *WebhookSender
 
 	publicWrites *limiter // quotes, orders
 	reportLimit  *limiter // reports against a store
@@ -76,7 +79,7 @@ type Server struct {
 }
 
 func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
-	return &Server{App: a, Cfg: cfg, Hub: hub,
+	s := &Server{App: a, Cfg: cfg, Hub: hub,
 		publicWrites: newLimiter(60, 30),
 		reportLimit:  newLimiter(3, 3),
 		// a few sends of the website's form, then one a minute
@@ -101,6 +104,8 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		OpenStats:      a.NewOpenStats(log.Printf),
 		open:           newOpenGate(),
 	}
+	s.Webhooks = newWebhookSender(s)
+	return s
 }
 
 // ---- helpers ----
@@ -768,6 +773,7 @@ func (s *Server) Router() *gin.Engine {
 	s.disciplineRoutes(auth)
 	s.rotaRoutes(auth)
 	s.openKeyRoutes(auth)
+	s.webhookRoutes(auth)
 	s.openOwnRoutes(auth)
 	s.seoRoutes(r)
 	// the open API: merchants' programs, with a key (docs/OPEN_API_DESIGN.md)

@@ -81,6 +81,9 @@ type App struct {
 	// NewsFetchLocal lets the news's sources be on this machine or network
 	// (the tests' own feeds); never on a server.
 	NewsFetchLocal bool
+	// WebhookLocal lets the open API's webhook addresses be http and on
+	// this machine or network (the tests' own receivers); never on a server.
+	WebhookLocal bool
 	// CaptchaVerify checks the sign-up's human check; nil asks Cloudflare
 	// Turnstile (tests put their own).
 	CaptchaVerify CaptchaVerifier

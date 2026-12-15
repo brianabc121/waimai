@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -148,16 +149,9 @@ type openBillView struct {
 	Order     *openOrderView `json:"order"`
 }
 
-// openBillBack answers with a table's bill as GET /table-sessions/{id}
-// shows it; created is a sitting just begun.
-func (s *Server) openBillBack(c *gin.Context, id int64, created bool) {
-	b, err := s.App.GetBill(c, id)
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	bid, _ := c.Get("open_branch")
-	loc := storeLoc(s.branchTZ(c, bid.(int64)))
+// openBillOf shapes a table's bill as GET /table-sessions/{id} shows it.
+func (s *Server) openBillOf(ctx context.Context, b *app.Bill, tz string, pii bool) (openBillView, error) {
+	loc := storeLoc(tz)
 	v := openBillView{ID: sid(b.SessionID), TableID: sid(b.TableID), Table: b.TableName, Area: b.Area, Seats: b.Seats,
 		Status: b.Status, Guests: b.Guests, Tags: b.Tags, MovedFrom: b.MovedFrom, OpenedAt: tfmt(loc, b.OpenedAt),
 		ClosedAt: tfmtp(loc, b.ClosedAt)}
@@ -165,13 +159,28 @@ func (s *Server) openBillBack(c *gin.Context, id int64, created bool) {
 		v.Tags = []string{}
 	}
 	if b.Order != nil {
-		o, m, err := s.App.OpenOrder(c, b.Order.ID)
+		o, m, err := s.App.OpenOrder(ctx, b.Order.ID)
 		if err != nil {
-			fail(c, err)
-			return
+			return v, err
 		}
-		ov := openOrderOf(o, m, openCaller(c).Key.PII)
+		ov := openOrderOf(o, m, pii)
 		v.Order = &ov
+	}
+	return v, nil
+}
+
+// openBillBack answers with a table's bill; created is a sitting just begun.
+func (s *Server) openBillBack(c *gin.Context, id int64, created bool) {
+	b, err := s.App.GetBill(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	bid, _ := c.Get("open_branch")
+	v, err := s.openBillOf(c, b, s.branchTZ(c, bid.(int64)), openCaller(c).Key.PII)
+	if err != nil {
+		fail(c, err)
+		return
 	}
 	st := http.StatusOK
 	if created {

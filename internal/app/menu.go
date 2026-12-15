@@ -974,6 +974,9 @@ func (a *App) Cleanup(ctx context.Context) error {
 		purgeUnusedImages,
 		// 上下架记录: the newest 5000 a store (menu_salelog.go)
 		saleLogCleanup,
+		// the open API's events and their sending (docs/OPEN_API_DESIGN.md §6.8)
+		`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`,
+		`DELETE FROM open_events WHERE created_at < now() - interval '30 days'`,
 	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
 		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...)...)...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {

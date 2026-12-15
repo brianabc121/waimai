@@ -11,9 +11,10 @@ import (
 )
 
 // notKeys are variables whose name sounds like a key and that hold none: the
-// halves of a pair that every browser is given, and how many tokens the
-// assistant may use.
-var notKeys = []string{"VAPID_PUBLIC_KEY", "TURNSTILE_SITE_KEY", "ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS"}
+// halves of a pair that every browser is given, how many tokens the
+// assistant may use, and the tests' switch that lets webhooks go to this
+// machine.
+var notKeys = []string{"VAPID_PUBLIC_KEY", "TURNSTILE_SITE_KEY", "ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "WEBHOOK_LOCAL"}
 
 // Review 5b80f72 B33-15: the list of what must not be in the media container
 // names every variable of this system that holds a key. The sources are read

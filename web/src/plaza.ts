@@ -200,6 +200,8 @@ export function plazaError(e: unknown): string {
 
 extend({
   'pz.title': ['附近广场', 'Plaza nearby'],
+  // the plaza's "我的" menu on a computer (docs/PLAZA_PC_DESIGN.md §21); the page itself is personHire.ts
+  'hp.nav': ['我的招聘', 'My hiring'],
   // the top (§7.2)
   'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['最新', 'Latest'], 'pz.t.follow': ['关注', 'Following'],
   'pz.topic.all': ['全部', 'All'], 'pz.topic.show': ['晒单', 'Show & tell'], 'pz.topic.ask': ['求推荐', 'Ask'],
