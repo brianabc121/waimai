@@ -111,14 +111,20 @@ if (first === 'pending') {
 }
 await shot(owner, 'jb-03-jobs')
 
-// ---- on a computer (docs/PLAZA_PC_DESIGN.md §10): the list on the left, the
-// job on the right; picking one changes the address, not the list; a shared
-// link opens the same two halves ----
+// ---- on a computer (docs/PLAZA_PC_DESIGN.md §10, §21): no left column, the
+// filters are buttons under the channels; the list on the left, the job on
+// the right; picking one changes the address, not the list; a shared link
+// opens the same two halves ----
 const pc = await open({ width: 1440, height: 900 }, HERE)
 await pc.goto(BASE + '/jobs')
-await pc.waitForSelector(`${tid('plaza-rail')} ${tid('jobs-rail')}`)
-expect(await pc.locator(`${tid('plaza-rail')} ${tid('jobs-inds')}`).count() === 1, 'the industries are in the left column')
-expect(await pc.locator(`${tid('plaza-rail')} ${tid('jobs-post')}`).count() === 1, '"发招聘" is at the top of the left column')
+await pc.waitForSelector(`${tid('plaza-top')} ${tid('plaza-ch-jobs')}.on`)
+expect(await pc.locator('.pz-rail').count() === 0, 'no left column')
+expect(await pc.locator(`${tid('plaza-top')} ${tid('jobs-post')}`).count() === 1, '"发招聘" is in the top row')
+await pc.click(tid('jobs-f-ind'))
+await pc.waitForSelector(`${tid('jobs-f-ind-panel')} ${tid('jobs-inds')} [data-ind]`)
+expect(await pc.locator(`${tid('jobs-f-ind-panel')} ${tid('jobs-all-inds')}`).count() === 1, 'the industries open from their button, "全部行业" at the end')
+await pc.keyboard.press('Escape')
+await pc.waitForSelector(tid('jobs-f-ind-panel'), { state: 'detached' })
 await pc.fill(tid('jobs-search'), title)
 await pc.press(tid('jobs-search'), 'Enter')
 const pcItem = pc.locator(`${tid('job-item')}[data-id="${jobId}"]`)

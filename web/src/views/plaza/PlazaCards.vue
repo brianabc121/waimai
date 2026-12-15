@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The plaza's waterfall (docs/FEED_PLAZA_DESIGN.md §7.3): two columns on a
-// phone, three on an iPad, four on a computer. Each card goes under the
+// phone, three on an iPad, four or five on a computer. Each card goes under the
 // column that is shortest so far, in the order of the list, so cards added
 // at the end never move the ones above.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -22,8 +22,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => ro?.disconnect())
 
-// by the room the list has, not the window: 4 beside the plaza's column on a computer (docs/PLAZA_PC_DESIGN.md §6)
-const n = computed(() => width.value >= 840 ? 4 : width.value >= 600 ? 3 : 2)
+// by the room the list has, not the window: on a computer the list has the
+// whole width, 5 at 1440 and 4 at 1024 (docs/PLAZA_PC_DESIGN.md §21)
+const n = computed(() => width.value >= 1100 ? 5 : width.value >= 840 ? 4 : width.value >= 600 ? 3 : 2)
 // a card's height, in widths of a column: the picture, or the cream of text, and the lines under it
 const tall = (p: FeedPost) => {
   const c = coverOf(p)
