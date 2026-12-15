@@ -16,7 +16,7 @@ import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA
 import { over, overList } from '../../plazaOverlay'
 import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
-import { fx, note, signedIn } from '../feed/feed'
+import { fx, gonePost, note, signedIn } from '../feed/feed'
 import { loadProfile } from '../me/me'
 import PlazaFrame from './PlazaFrame.vue'
 import PlazaCards from './PlazaCards.vue'
@@ -61,6 +61,7 @@ async function load(reset: boolean) {
   if (n !== seq) return
   state.busy = false
   if (!state.more && !state.error && ask.tab !== 'follow' && !far.on) void loadFar()
+  else if (!state.error) void stillNear()
 }
 async function loadFar() {
   const c = city.value
@@ -72,6 +73,8 @@ async function loadFar() {
     if (n !== seq) return
     far.posts = [...far.posts, ...p.posts.filter(x => !far.posts.some(y => y.id === x.id) && !state.posts.some(y => y.id === x.id))]
     far.more = p.more; far.on = true
+    far.busy = false
+    void stillNear()
   } catch { /* the city's own list stands */ }
   if (n === seq) far.busy = false
 }
@@ -133,6 +136,14 @@ onMounted(async () => {
   watcher.observe(end.value)
 })
 onBeforeUnmount(() => watcher?.disconnect())
+// The watcher only speaks when the end comes into reach: a page that still
+// leaves it in reach (a tall screen) reads the next one itself (F11a-19).
+async function stillNear() {
+  await nextTick()
+  const el = end.value
+  if (!el || !el.isConnected || state.busy || far.busy || !(state.more || far.more)) return
+  if (el.getBoundingClientRect().top < window.innerHeight + 600) void next()
+}
 
 // kept while one looks at a post (App.vue): back here it is as it was. After
 // ten minutes away the first page is read again; what is new is offered on
@@ -160,8 +171,12 @@ onActivated(async () => {
 })
 function showFresh() { fresh.value = 0; window.scrollTo({ top: 0 }); void load(true) }
 
-// someone blocked from a post's sheet goes from the list too
-watch(() => fx.blocked, h => { if (h) state.posts = state.posts.filter(p => p.author.handle !== h) })
+// someone blocked from a post's sheet goes from both lists too, and so do a
+// post deleted and a store hidden from the window over the list (F11a-8)
+watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
+  state.posts = state.posts.filter(p => !gonePost(p))
+  far.posts = far.posts.filter(p => !gonePost(p))
+})
 
 function search() { ask.q = typed.value.trim() }
 function clearSearch() { typed.value = ''; ask.q = '' }

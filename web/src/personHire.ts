@@ -3,7 +3,7 @@
 // people who post. The store's side is hiring.ts; the applicant's jobs.ts.
 import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
-import { extend, t } from './i18n'
+import { extend, intlTag, t } from './i18n'
 import { hireError, type JobCheck, type JobIn, type MinWage, type StoreApplication, type StoreJob } from './hiring'
 import { jobError, type DealSide, type HireCategory, type HireIndustry } from './jobs'
 import type { MeetSpot } from './market'
@@ -85,7 +85,7 @@ export function personHireError(e: unknown): string {
     case 'HIRE_NO_PLACE': return t('hp.e.no_place')
     case 'HIRE_PERSON_OFF': return t('hp.e.off_here')
     case 'HIRE_PAUSED': return t('hp.e.paused')
-    case 'HIRE_OFF': return d.forever ? t('hp.off_forever') : t('hp.off_until', { day: d.until ? new Date(d.until).toLocaleDateString() : '' })
+    case 'HIRE_OFF': return d.forever ? t('hp.off_forever') : t('hp.off_until', { day: d.until ? new Date(d.until).toLocaleDateString(intlTag()) : '' })
     case 'POSTER_NAME': return t('hp.e.name')
     case 'NEED_PLACE': return t('hp.e.place')
     case 'NEED_PLACE_NAME': return t('hp.e.place_name')

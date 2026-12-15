@@ -25,19 +25,33 @@ const open = ref<StoreApplication | null>(null)
 const openId = ref(Number(route.query.app) || 0)
 const error = ref(''), busy = ref(false)
 
+// Each read is numbered: a slow answer for the tab or the person picked before
+// is dropped, so the panel shows the one the buttons act on (F11b-1).
+let listSeq = 0, oneSeq = 0
 async function loadList() {
+  const n = ++listSeq
   try {
     const r = await storeApps(props.bid, tab.value, job.value)
+    if (n !== listSeq) return
     list.value = r.applications; counts.value = r.counts
-  } catch (e) { error.value = hireError(e) }
+  } catch (e) { if (n === listSeq) error.value = hireError(e) }
 }
 async function loadOne() {
-  if (!openId.value) { open.value = null; return }
-  try { open.value = await storeApp(props.bid, openId.value) } catch (e) { error.value = hireError(e); open.value = null }
+  const n = ++oneSeq, id = openId.value
+  if (!id) { open.value = null; return }
+  if (open.value && open.value.id !== id) open.value = null
+  try {
+    const a = await storeApp(props.bid, id)
+    if (n === oneSeq && id === openId.value) open.value = a
+  } catch (e) { if (n === oneSeq) { error.value = hireError(e); open.value = null } }
 }
 async function load() { await Promise.all([loadList(), loadOne()]) }
 watch([tab, job], () => { void router.replace({ query: { ...route.query, status: tab.value, job: job.value || undefined } }); void loadList() })
-watch(openId, id => { void router.replace({ query: { ...route.query, app: id || undefined } }); void loadOne().then(loadList) })
+watch(openId, id => {
+  // no sheet left open from the applicant before
+  iv.open = false; rj.open = false; hiring.value = false
+  void router.replace({ query: { ...route.query, app: id || undefined } }); void loadOne().then(loadList)
+})
 onMounted(load)
 useLive(() => `/merchant/branches/${props.bid}/events`, load)
 
@@ -45,10 +59,15 @@ const at = computed(() => storeDeal(props.bid, openId.value))
 const card = computed(() => open.value?.card ?? null)
 const ended = computed(() => ['hired', 'rejected', 'withdrawn', 'closed'].includes(open.value?.status ?? ''))
 
-async function act(f: () => Promise<unknown>) {
+// act answers whether the step itself went through: a reading after it that
+// fails does not keep the sheet open to send it twice (F11b-16)
+async function act(f: () => Promise<unknown>): Promise<boolean> {
   busy.value = true; error.value = ''
-  try { await f(); await load(); emit('changed') } catch (e) { error.value = hireError(e) }
+  let ok = false
+  try { await f(); ok = true } catch (e) { error.value = hireError(e) }
+  if (ok) { emit('changed'); await load() }
   busy.value = false
+  return ok
 }
 
 // the interview card (§7.4): at the store, always
@@ -61,14 +80,12 @@ function newInterview() {
 }
 async function sendInterview() {
   const id = openId.value
-  await act(() => setInterview(props.bid, id, new Date(iv.at).toISOString(), iv.who.trim(), iv.bring.trim()))
-  if (!error.value) iv.open = false
+  if (await act(() => setInterview(props.bid, id, new Date(iv.at).toISOString(), iv.who.trim(), iv.bring.trim()))) iv.open = false
 }
 const rj = reactive({ open: false, reason: '' })
 async function sendReject() {
   const id = openId.value
-  await act(() => rejectApp(props.bid, id, rj.reason))
-  if (!error.value) rj.open = false
+  if (await act(() => rejectApp(props.bid, id, rj.reason))) rj.open = false
 }
 const hiring = ref(false)
 function hired() { hiring.value = false; void load(); emit('changed') }

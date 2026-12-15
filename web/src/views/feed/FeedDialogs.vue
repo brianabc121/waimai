@@ -23,6 +23,13 @@ const replyName = computed(() => {
   return r ? (r.author.kind === 'brand' ? pick(r.author.name, r.author.name_en || r.author.name) : r.author.name) : ''
 })
 
+// Enter sends; Enter that only picks a word in an input method does not (F11a-3)
+function enterSend(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return
+  e.preventDefault()
+  void sendComment()
+}
+
 async function sendComment(anyway = false) {
   const w = fx.write
   if (!w || busy.value || !body.value.trim()) return
@@ -72,21 +79,30 @@ async function sendReport() {
   try {
     if (r.kind === 'person') await reportPerson(r.handle ?? '', rep.reason, rep.note.trim())
     else await report(r.kind, r.id, rep.reason, rep.note.trim())
-    // "顺便拉黑 TA" (§8.5)
-    if (rep.block && r.handle) await blockPerson(r.handle, true)
-    fx.report = null
+  } catch (e) { rep.error = plazaError(e); rep.busy = false; return }
+  // The report is in: the sheet closes now, so sending again cannot report twice
+  // (F11a-14). "顺便拉黑 TA" (§8.5) goes after; if it fails, a note says so.
+  const block = rep.block && r.handle ? r.handle : ''
+  fx.report = null
+  rep.busy = false
+  if (!block) { note(t('fd.report_done')); return }
+  try {
+    await blockPerson(block, true)
     note(t('fd.report_done'))
-    if (rep.block && r.handle) blocked(r.handle)
-  } catch (e) { rep.error = plazaError(e) } finally { rep.busy = false }
+    blocked(block)
+  } catch (e) { note(t('fd.block_failed', { why: plazaError(e) })) }
 }
 
 // ---- full screen ----
 const strip = ref<HTMLElement | null>(null)
+const viewer = ref<HTMLElement | null>(null)
 const at = ref(0)
 watch(() => fx.view, async v => {
   if (!v) return
   at.value = v.at
   await nextTick()
+  // Esc and the arrow keys work at once, without a click first (F11a-13)
+  viewer.value?.focus({ preventScroll: true })
   const el = strip.value
   if (el) el.scrollLeft = el.clientWidth * v.at * (document.dir === 'rtl' ? -1 : 1)
 })
@@ -114,7 +130,7 @@ function keys(e: KeyboardEvent) {
       <div class="sheet-body">
         <textarea ref="box" v-model="body" rows="3" :maxlength="COMMENT_MAX" data-testid="comment-box"
           :placeholder="fx.write.reply ? t('fd.reply_ph', { name: replyName }) : t('fd.comment_ph')"
-          @keydown.enter.exact.prevent="sendComment()"></textarea>
+          @keydown.enter.exact="enterSend"></textarea>
         <div v-if="error" class="banner bad small" data-testid="comment-error">{{ error }}</div>
         <div class="row">
           <span class="small muted">{{ body.length }} / {{ COMMENT_MAX }}</span>
@@ -171,7 +187,7 @@ function keys(e: KeyboardEvent) {
   </div>
 
   <!-- a picture or the video, full screen -->
-  <div v-if="fx.view" class="fd-view" data-testid="media-view" tabindex="0" @keydown="keys">
+  <div v-if="fx.view" ref="viewer" class="fd-view" data-testid="media-view" tabindex="0" @keydown="keys">
     <button type="button" class="x" :aria-label="t('fd.close')" data-testid="media-close" @click="fx.view = null">✕</button>
     <div ref="strip" class="strip" @scroll.passive="scrolled">
       <div v-for="(m, i) in fx.view.media" :key="i" class="slide" @click.self="fx.view = null">

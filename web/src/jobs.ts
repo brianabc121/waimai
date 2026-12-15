@@ -6,6 +6,7 @@ import { ApiError, get, newKey, post, put } from './api'
 import { extend, has, intlTag, isZh, money, pick, shown, t } from './i18n'
 import type { PostFace, PostMedia } from './posts'
 import { dayRuns, presetOf, startsNow } from './seekerCard'
+import { metresText } from './metres'
 
 export interface JobLang { code: string; level: 'speak' | 'fluent' }
 export interface JobShift { name: string; start: string; end: string }
@@ -301,7 +302,7 @@ export const personArea = (s: JobStore) => {
   return t('jb.p.area', { area })
 }
 export const countText = (n: number) => new Intl.NumberFormat(intlTag(), { notation: n >= 10000 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(n)
-export const distText = (m?: number) => m === undefined ? '' : m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`
+export const distText = (m?: number) => m === undefined ? '' : metresText(m)
 
 // dayAgo: "今天", "昨天", "3 天前"
 export function dayAgo(iso: string, now = new Date()): string {

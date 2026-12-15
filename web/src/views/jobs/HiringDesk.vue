@@ -18,10 +18,22 @@ const emit = defineEmits<{ changed: [] }>()
 const app = ref<StoreApplication | null>(null)
 const error = ref(''), busy = ref(false)
 
+// numbered: an answer for the applicant shown before is dropped (F11b-1)
+let seq = 0
 async function load() {
-  try { app.value = await myHiringApp(props.id); error.value = '' } catch (e) { error.value = personHireError(e) }
+  const n = ++seq, id = props.id
+  try {
+    const a = await myHiringApp(id)
+    if (n === seq && id === props.id) { app.value = a; error.value = '' }
+  } catch (e) { if (n === seq) error.value = personHireError(e) }
 }
-watch(() => props.id, () => { app.value = null; void load() })
+// Another applicant: their own places to meet, and no sheet left open from
+// the one before (F11b-6).
+watch(() => props.id, () => {
+  app.value = null; spots.value = null
+  iv.open = false; rj.open = false; hiring.value = false
+  void load()
+})
 onMounted(load)
 defineExpose({ load })
 
@@ -31,10 +43,15 @@ const ended = computed(() => ['hired', 'rejected', 'withdrawn', 'closed'].includ
 // the applicant asked to meet first at a meeting point
 const wantsMeet = computed(() => app.value?.interview?.reply === 'meet')
 
-async function act(f: () => Promise<unknown>) {
+// act answers whether the step itself went through: a reading after it that
+// fails does not keep the sheet open to send it twice (F11b-16)
+async function act(f: () => Promise<unknown>): Promise<boolean> {
   busy.value = true; error.value = ''
-  try { await f(); await load(); emit('changed') } catch (e) { error.value = personHireError(e) }
+  let ok = false
+  try { await f(); ok = true } catch (e) { error.value = personHireError(e) }
+  if (ok) { emit('changed'); await load() }
   busy.value = false
+  return ok
 }
 
 // the interview: at the place of work, a place to meet near it, or a public place
@@ -45,27 +62,29 @@ async function newInterview() {
   const pad = (n: number) => String(n).padStart(2, '0')
   iv.at = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T15:00`
   iv.who = ''; iv.bring = ''; iv.name = ''; iv.place = wantsMeet.value ? 'meet' : 'work'; iv.spot = 0; iv.open = true
-  if (!spots.value) spots.value = (await myHiringMeetSpots(props.id).catch(() => ({ spots: [] }))).spots
+  const id = props.id
+  if (!spots.value) {
+    const got = (await myHiringMeetSpots(id).catch(() => ({ spots: [] as MeetSpot[] }))).spots
+    if (id !== props.id) return
+    spots.value = got
+  }
   if (iv.place === 'meet' && spots.value.length) iv.spot = spots.value[0].id
 }
 const ivReady = computed(() => !!iv.at && (iv.place === 'work' || (iv.place === 'meet' ? !!iv.spot : !!iv.name.trim())))
 async function sendInterview() {
   if (!ivReady.value) return
-  await act(() => myHiringInterview(props.id, {
+  if (await act(() => myHiringInterview(props.id, {
     at: new Date(iv.at).toISOString(), who: iv.who.trim(), bring: iv.bring.trim(), place: iv.place,
     spot: iv.place === 'meet' ? iv.spot : undefined, place_name: iv.place === 'public' ? iv.name.trim() : undefined,
-  }))
-  if (!error.value) iv.open = false
+  }))) iv.open = false
 }
 const rj = reactive({ open: false, reason: '' })
 async function sendReject() {
-  await act(() => myHiringReject(props.id, rj.reason))
-  if (!error.value) rj.open = false
+  if (await act(() => myHiringReject(props.id, rj.reason))) rj.open = false
 }
 const hiring = ref(false)
 async function hire() {
-  await act(() => myHiringHire(props.id))
-  if (!error.value) hiring.value = false
+  if (await act(() => myHiringHire(props.id))) hiring.value = false
 }
 </script>
 

@@ -24,9 +24,12 @@ export function reloadOnce(target?: string): boolean {
 }
 
 export function watchStaleBuild(router: Router) {
-  // the screen being opened, so that the reload lands on it
+  // The screen being opened, so that the reload lands on it: its whole
+  // address, with the language in front of it (/th/…), which fullPath leaves
+  // out (review 5b80f72 F12-2).
+  const whole = (to: Parameters<Router['resolve']>[0]) => router.resolve(to).href
   let opening: string | undefined
-  router.beforeEach(to => { opening = to.fullPath })
+  router.beforeEach(to => { opening = whole(to.fullPath) })
   router.afterEach(() => { opening = undefined })
   // Vite reports a failed load of a split file here; preventDefault keeps it
   // from also being thrown when the page is being reloaded anyway.
@@ -35,6 +38,6 @@ export function watchStaleBuild(router: Router) {
   })
   // A screen whose file is gone: open that screen again on the new build.
   router.onError((err, to) => {
-    if (isChunkError(err)) reloadOnce(to?.fullPath)
+    if (isChunkError(err)) reloadOnce(to ? whole(to.fullPath) : undefined)
   })
 }

@@ -46,7 +46,9 @@ async function load(reset: boolean) {
     state.items = reset ? h.items : [...state.items, ...h.items.filter(x => !state.items.some(y => y.id === x.id))]
     state.more = h.more; state.done = true
   } catch (e) { if (n === seq) state.error = newsError(e) }
-  if (n === seq) state.busy = false
+  if (n !== seq) return
+  state.busy = false
+  if (!state.error) void stillNear()
 }
 watch(() => [ask.section, ask.kind, ask.q].join('|'), () => {
   window.scrollTo({ top: 0 })
@@ -93,6 +95,14 @@ onMounted(async () => {
   watcher.observe(end.value)
 })
 onBeforeUnmount(() => watcher?.disconnect())
+// The watcher only speaks when the end comes into reach: a page that still
+// leaves it in reach (a tall screen) reads the next one itself (F11a-19).
+async function stillNear() {
+  await nextTick()
+  const el = end.value
+  if (!el || !el.isConnected || state.busy || !state.more) return
+  if (el.getBoundingClientRect().top < window.innerHeight + 600) void load(false)
+}
 
 function search() { ask.q = typed.value.trim() }
 function clearSearch() { typed.value = ''; ask.q = '' }

@@ -5,6 +5,7 @@
 // from its first moments.
 import { uploadImage, sendFile } from '../../directUpload'
 import type { PostMedia } from '../../posts'
+import { knownSecs } from '../../mediaTime'
 
 export const VIDEO_MAX_MB = 20
 export const VIDEO_MAX_SECS = 30
@@ -43,13 +44,22 @@ export async function uploadPostImage(bid: number, file: File): Promise<PostMedi
 }
 
 // videoInfo reads how long a video is and takes its cover at half a second.
-export function videoInfo(file: File): Promise<{ secs: number; w: number; h: number; cover: Blob | null }> {
+// A browser that never seeks a video not yet played gives no cover: after a
+// while it goes on without one. A length the browser cannot tell (Infinity,
+// NaN) is 0, unknown, and the server has the last word (F11a-10).
+export const VIDEO_INFO_WAIT_MS = 8000
+export function videoInfo(file: File, wait = VIDEO_INFO_WAIT_MS): Promise<{ secs: number; w: number; h: number; cover: Blob | null }> {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video'), url = URL.createObjectURL(file)
-    let secs = 0
-    const done = (cover: Blob | null) => { URL.revokeObjectURL(url); resolve({ secs, w: v.videoWidth, h: v.videoHeight, cover }) }
+    let secs = 0, over = false
+    const timer = window.setTimeout(() => done(null), wait)
+    const done = (cover: Blob | null) => {
+      if (over) return
+      over = true; clearTimeout(timer)
+      URL.revokeObjectURL(url); resolve({ secs, w: v.videoWidth, h: v.videoHeight, cover })
+    }
     v.muted = true; v.playsInline = true; v.preload = 'auto'
-    v.onloadedmetadata = () => { secs = v.duration; v.currentTime = Math.min(0.5, (v.duration || 1) / 2) }
+    v.onloadedmetadata = () => { secs = knownSecs(v.duration); v.currentTime = Math.min(0.5, (secs || 1) / 2) }
     v.onseeked = () => {
       const k = Math.min(1, 720 / Math.max(v.videoWidth || 1, v.videoHeight || 1))
       const c = document.createElement('canvas')
@@ -59,7 +69,11 @@ export function videoInfo(file: File): Promise<{ secs: number; w: number; h: num
         c.toBlob(b => done(b), 'image/jpeg', 0.8)
       } catch { done(null) }
     }
-    v.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad video')) }
+    v.onerror = () => {
+      if (over) return
+      over = true; clearTimeout(timer)
+      URL.revokeObjectURL(url); reject(new Error('bad video'))
+    }
     v.src = url
   })
 }

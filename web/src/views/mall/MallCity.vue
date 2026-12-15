@@ -11,6 +11,8 @@ import { cityPage, type CityPage } from '../../cities'
 import { locale, t } from '../../i18n'
 import { mall, type MallCategory } from '../../mall'
 import { canonical, pageTitle } from '../../seo'
+import { ApiError } from '../../api'
+import { goneStatus } from '../../httpStatus'
 import MePage from '../me/MePage.vue'
 import CityRanks from './CityRanks.vue'
 import StoreCard from './StoreCard.vue'
@@ -19,6 +21,8 @@ const props = defineProps<{ cc: string; city?: string; cat?: string }>()
 const route = useRoute(), router = useRouter()
 const page = ref<CityPage | null>(null)
 const missing = ref(false), busy = ref(false)
+// trouble reading it (a dropped line): try again, not "not found" (F11a-23)
+const failed = ref('')
 
 const num = computed(() => Math.max(1, Number(route.query.page) || 1))
 // the kinds named as the cards name them
@@ -35,11 +39,16 @@ async function load() {
     const p = await cityPage('mall', props.cc, props.city ?? '', props.cat ?? '', num.value)
     if (n !== seq) return
     if (p.moved) { void router.replace({ path: p.moved, query: route.query }); return }
-    page.value = p; missing.value = false
+    page.value = p; missing.value = false; failed.value = ''
     const at = p.page > 1 ? ' · ' + words('page') : ''
     pageTitle(`${p.h1}${at} - ${t('ml.brand')}`)
     canonical(location.origin + p.path + (p.page > 1 ? `?page=${p.page}` : ''))
-  } catch { if (n === seq) { missing.value = true; page.value = null } }
+  } catch (e) {
+    if (n === seq) {
+      if (e instanceof ApiError && goneStatus(e.status, e.code)) { missing.value = true; page.value = null; failed.value = '' }
+      else failed.value = t('load_failed')
+    }
+  }
   if (n === seq) busy.value = false
 }
 watch(() => [props.cc, props.city, props.cat, num.value, locale.value].join('|'), () => { void load(); window.scrollTo({ top: 0 }) }, { immediate: true })
@@ -48,6 +57,8 @@ watch(() => [props.cc, props.city, props.cat, num.value, locale.value].join('|')
 <template>
   <MePage :title="page?.city?.name || page?.country_name || t('ml.brand')" open back="/" active="home" layout="one">
     <div v-if="missing" class="card empty" data-testid="city-missing">{{ t('not_found') }}</div>
+    <div v-else-if="failed" class="card empty" data-testid="city-failed">{{ failed }}
+      <button type="button" class="btn small" data-testid="city-retry" @click="failed = ''; load()">{{ t('retry') }}</button></div>
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
     <div v-else class="cityp" :class="{ dim: busy }" data-testid="city-page" :data-total="page.total">
       <nav class="crumbs">

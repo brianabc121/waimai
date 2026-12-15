@@ -12,7 +12,7 @@
 // five to a row, and one opens in a window over the list (§7).
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { customer, loginRoute } from '../../customer'
+import { loadCustomer, loginRoute } from '../../customer'
 import { currencySymbol, t } from '../../i18n'
 import { LISTING_KMS, LISTING_TABS, catName, condName, listings, marketError, type ListingCard } from '../../market'
 import { mall, regionName, shortPlace, start } from '../../mall'
@@ -56,10 +56,13 @@ const asked = (offset: number, isFar = false) => ({
   min_price: minor(ask.min), max_price: minor(ask.max), km: ranged.value ? ask.km : undefined, deliver: ask.deliver, leaving: ask.leaving,
   plaza: city.value?.id, far: isFar ? 1 as const : undefined, offset,
 })
+// what the filter asks, and what the list on the page was read for
+function filterKey() { return [ask.condition, ask.min, ask.max, ask.deliver, ask.leaving].join('|') }
+let listedFilter = ''
 async function load(reset = true) {
   const n = ++seq
   busy.value = true; error.value = ''
-  if (reset) { far.value = []; farMore.value = false }
+  if (reset) { far.value = []; farMore.value = false; listedFilter = filterKey() }
   try {
     const p = await listings(asked(reset ? 0 : list.value?.length ?? 0))
     if (n !== seq) return
@@ -83,8 +86,10 @@ async function loadFar() {
   if (n === seq) busy.value = false
 }
 watch(() => [spot.value?.lat, spot.value?.lng, ask.cat, ask.q, ask.tab, ask.km, city.value?.id].join('|'), () => void load())
-// on a computer a filter takes effect at once (the sheet of a phone waits for "看闲置")
-watch(() => [ask.condition, ask.min, ask.max, ask.deliver, ask.leaving].join('|'), () => { if (wide.value) void load() })
+// On a computer a filter takes effect at once. The sheet of a phone waits
+// for "看闲置", but however it closes (a tap beside it, "重置" on the page),
+// the list is read again when what is asked is not what it shows (F11b-7).
+watch(() => [filterKey(), showFilter.value] as const, ([k, open]) => { if ((wide.value || !open) && k !== listedFilter) void load() })
 // the window over the list goes through it in this order (docs/PLAZA_PC_DESIGN.md §7)
 const listed = () => overList('market', [...(list.value ?? []), ...far.value].map(l => l.id), more.value ? () => load(false) : farMore.value ? loadFar : undefined)
 // the ids themselves: a filter can bring back as many listings as before, in another order
@@ -100,9 +105,11 @@ function pickCity(c: PlazaCity) { pick(c) }
 
 function search() { ask.q = typed.value.trim() }
 function resetFilter() { Object.assign(ask, { condition: '', min: '', max: '', deliver: false, leaving: false }) }
-function applyFilter() { showFilter.value = false; void load() }
+function applyFilter() { showFilter.value = false }
 const kmName = (k: number) => k ? `${k} km` : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city')
-function sell() { void router.push(customer.verified ? '/market/new' : loginRoute('/market/new')) }
+// the session is read first: one signed in is not sent to sign in because it
+// had not come back yet (F11b-26)
+async function sell() { void router.push((await loadCustomer()) ? '/market/new' : loginRoute('/market/new')) }
 
 onMounted(async () => { void start(); if (!(await initCity())) void load() })
 </script>

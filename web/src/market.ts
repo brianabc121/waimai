@@ -136,10 +136,16 @@ export function replyText(mins?: number): string {
   return t('xz.reply_hours', { n: Math.round(mins / 60) })
 }
 // dealLast: the last line of a conversation in a list ("[photo]" is a picture)
+// The server writes "[kind]" for a message that is not words; only those kinds
+// are markers. Anything else in brackets ("[OK]") is what someone wrote (F11b-15).
+const DEAL_KINDS = ['interview', 'hired', 'rejected', 'phone', 'phone_ask', 'review', 'system', 'sticker', 'video', 'cards', 'tip']
 export function dealLast(text: string): string {
   const m = /^\[(\w+)\]$/.exec(text)
   if (!m) return text
-  return m[1] === 'photo' ? t('dl.photo') : m[1] === 'meet' ? t('dl.meet') : m[1] === 'recalled' ? t('ix.recalled_tag') : ''
+  if (m[1] === 'photo') return t('dl.photo')
+  if (m[1] === 'meet') return t('dl.meet')
+  if (m[1] === 'recalled') return t('ix.recalled_tag')
+  return DEAL_KINDS.includes(m[1]) ? '' : text
 }
 // the cover keeps its shape, at most 4:5 tall
 export const coverRatio = (p?: ListingPhoto) => p && p.w && p.h ? Math.max(p.w / p.h, 0.8) : 1
@@ -264,6 +270,7 @@ extend({
   'xz.f_where': ['大约位置', 'Roughly where'], 'xz.f_where_hint': ['别人只看到区名和大约距离', 'Others see only the area and a rough distance'],
   'xz.f_area': ['区名或小区名', 'Area or neighbourhood'], 'xz.f_here': ['用商城当前位置', 'Use the mall\'s place'],
   'xz.f_pick': ['在地图上点', 'Pick on the map'], 'xz.f_leaving': ['回国清仓', 'Moving away'], 'xz.f_leaving_on': ['哪天走', 'Leaving on'],
+  'xz.f_leaving_need': ['选好哪天走才能发布', 'Pick the day you leave to post it'],
   'xz.f_banned': ['看禁售清单', 'The banned list'],
   'xz.banned_list': ['不能卖：违法的东西 · 药品、酒、烟和电子烟 · 活体动物 · 证件、银行卡、手机卡、电话号码和各种账号 · 礼品卡、充值卡、购物券、门票、车票机票 · 换汇、虚拟货币、代购代付、签证移民中介、贷款 · 服务、租房、二手车、店铺转让 · 自己做的食物、开过封的食品 · 假货 · 成人用品和二手内衣',
     'Not allowed: anything illegal · medicine, alcohol, tobacco and vapes · live animals · IDs, bank and SIM cards, phone numbers, accounts · gift and top-up cards, vouchers, tickets · money exchange, crypto, buying for others, visa agents, loans · services, rentals, cars, shops · home-made or opened food · fakes · adult goods and used underwear'],

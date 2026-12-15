@@ -23,13 +23,22 @@ const selling = ref<MyListing | null>(null)
 const renewID = computed(() => Number(route.query.renew) || 0)
 const renewing = ref<MyListing | null>(null)
 
+// numbered: the answer for the tab left a moment ago is dropped (F11b-1)
+let seq = 0
 async function load() {
+  const n = ++seq, at = tab.value
   error.value = ''
   try {
-    if (tab.value === 'wants') { wants.value = (await myWants(mall.loc?.lat ?? undefined, mall.loc?.lng ?? undefined)).listings; return }
-    list.value = (await myListings(tab.value)).listings
-    if (renewID.value && !renewing.value) renewing.value = list.value.find(l => l.id === renewID.value) ?? null
-  } catch (e) { error.value = marketError(e) }
+    if (at === 'wants') {
+      const w = (await myWants(mall.loc?.lat ?? undefined, mall.loc?.lng ?? undefined)).listings
+      if (n === seq) wants.value = w
+      return
+    }
+    const got = (await myListings(at)).listings
+    if (n !== seq) return
+    list.value = got
+    if (renewID.value && !renewing.value) renewing.value = got.find(l => l.id === renewID.value) ?? null
+  } catch (e) { if (n === seq) error.value = marketError(e) }
 }
 onMounted(load)
 watch(tab, v => { list.value = null; void router.replace({ query: { tab: v } }); void load() })
@@ -46,7 +55,13 @@ async function act(f: () => Promise<unknown>, done = '') {
 }
 const reserve = (l: MyListing) => act(() => setPhase(l.id, l.phase === 'reserved' ? 'selling' : 'reserved'))
 const takeOff = (l: MyListing) => { if (confirm(t('xz.off_confirm'))) void act(() => setPhase(l.id, 'off')) }
-const renew = (l: MyListing) => act(async () => { await renewListing(l.id); renewing.value = null }, t('xz.saved'))
+// renewed: the card from the reminder goes, and so does ?renew= in the address,
+// or the reading after it would show it again (F11b-11)
+const renew = (l: MyListing) => act(async () => {
+  await renewListing(l.id)
+  renewing.value = null
+  if (renewID.value) { const q = { ...route.query }; delete q.renew; await router.replace({ query: q }) }
+}, t('xz.saved'))
 const remove = (l: MyListing) => { if (confirm(t('xz.delete_confirm'))) void act(() => deleteListing(l.id)) }
 async function allOff() {
   if (!confirm(t('xz.all_off_confirm'))) return

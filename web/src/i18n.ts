@@ -137,6 +137,7 @@ const dict: Record<string, [string, string]> = {
   offline: ['连接已断开，显示的内容可能不是最新', 'Connection lost. This may be out of date.'],
   logout_failed: ['没有退出成功：网络不通或服务器出错，你现在仍是登录状态。请再试一次', 'Sign-out did not go through (network or server problem). You are still signed in: please try again'],
   synced: ['同步于', 'Synced'], loading: ['加载中…', 'Loading…'], not_found: ['没有找到', 'Not found'], retry: ['重试', 'Retry'],
+  load_failed: ['没能加载，请检查网络后重试', 'Could not load. Check the connection and try again'],
   // display status
   's.pending_acceptance': ['等待商家接单', 'Waiting for the store to accept'], 's.preparing': ['备餐中', 'Preparing'],
   's.awaiting_rider': ['已打包，等待骑手取餐', 'Packed, waiting for the rider'], 's.out_for_delivery': ['配送中', 'Out for delivery'],
