@@ -26,6 +26,8 @@ var (
 	server  *httptest.Server
 	metrics *app.Metrics
 	dbURL   string
+	// httpSrv is the server behind server, for the open API's switches.
+	httpSrv *httpapi.Server
 )
 
 func TestMain(m *testing.M) {
@@ -49,6 +51,7 @@ func TestMain(m *testing.M) {
 	hub := httpapi.NewHub()
 	go hub.Listen(ctx, dbURL)
 	srv := httpapi.NewServer(a, config.Config{}, hub)
+	httpSrv = srv
 	metrics = a.NewMetrics(log.Printf)
 	srv.Metrics = metrics
 	server = httptest.NewServer(srv.Router())

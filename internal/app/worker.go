@@ -101,6 +101,9 @@ var workerTasks = []struct {
 	// (docs/INVENTORY_DESIGN.md §21.3)
 	{"stock_alerts", cleanupInterval},
 	{"stock_daily", cleanupInterval},
+	// the open API's minutes folded into hours and days, the old dropped
+	// (docs/OPEN_API_DESIGN.md §9.3)
+	{"open_api_roll", cleanupInterval},
 }
 
 // checklistInterval is how often the daily checklists' clock runs: their
@@ -365,6 +368,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "rota_open_notice", a.RotaOpenNotice)
 		w.runTask(ctx, "stock_daily", a.StockDaily)
 		w.runTask(ctx, "stock_alerts", a.StockAlerts)
+		w.runTask(ctx, "open_api_roll", func(ctx context.Context) (int, error) { return 0, a.RollOpenStats(ctx) })
 		w.lastCleanup = time.Now()
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {

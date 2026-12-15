@@ -30,6 +30,9 @@ type Config struct {
 	DataKey, DataKeyOld string
 	CookieSecure        bool
 	OTPDevEcho          bool
+	// OpenSandbox: this site is the open API's sandbox, whose keys are
+	// hm_test_ and whose data is made up (docs/OPEN_API_DESIGN.md §10).
+	OpenSandbox bool
 	// GoogleMapsKey is the browser key for the delivery map. Empty turns the
 	// map features off; "stub" serves a tile-less map for tests and demos.
 	GoogleMapsKey string
@@ -216,6 +219,7 @@ func Load() Config {
 		// an https site sends its cookies over https only (SEC-15)
 		CookieSecure:         envBool("COOKIE_SECURE", strings.HasPrefix(strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "https://")),
 		OTPDevEcho:           envBool("OTP_DEV_ECHO", false),
+		OpenSandbox:          envBool("OPEN_SANDBOX", false),
 		EmbedWorker:          envBool("EMBED_WORKER", false),
 		StaticDir:            env("STATIC_DIR", ""),
 		GoogleMapsKey:        env("GOOGLE_MAPS_API_KEY", ""),

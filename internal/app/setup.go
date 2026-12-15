@@ -18,6 +18,7 @@ import (
 func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 	a := New(pool, cfg.AppSecret)
 	a.OTPDevEcho = cfg.OTPDevEcho
+	a.OpenSandbox = cfg.OpenSandbox
 	a.PublicBaseURL = cfg.PublicBaseURL
 	a.SiteURL = strings.TrimRight(cfg.SiteURL, "/")
 	a.SEONoIndex = cfg.SEONoIndex

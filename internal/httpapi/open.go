@@ -1,0 +1,627 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// The open API's door (docs/OPEN_API_DESIGN.md §5.5, §8, §9.4): every call to
+// /open/v1 is signed in with a merchant's key, checked against the key's
+// state, address and stores, limited in five layers and recorded. The
+// handlers behind it call the same functions as the back office.
+
+const (
+	// openAuthFails wrong keys from one address in a minute lock it out for
+	// openAuthLock (§5.5 防猜).
+	openAuthFails = 10
+	openAuthLock  = 15 * time.Minute
+	// openCallerTTL is how long a key's lookup is kept: a key revoked or
+	// paused on another process stops working within it.
+	openCallerTTL = 10 * time.Second
+	// openTimeout stops a call that runs too long (§8.1).
+	openTimeout = 10 * time.Second
+	// openShedWait is what a call turned away while the server is busy is
+	// told to wait (§8.5).
+	openShedWait = 5
+)
+
+// Classes of the open API's routes: what bucket a call takes from.
+const (
+	classRead  = "read"
+	classWrite = "write"
+	classHeavy = "heavy"
+	classNone  = "" // the description of the API itself: no key, no limit
+)
+
+// openRoute is one route of the stable API, for the limits and the
+// description (openapi.json).
+type openRoute struct {
+	Method, Path, Class, Summary, Tag string
+	Perms                             []string
+}
+
+// openGate is the state of the door: the buckets, the counts of calls at
+// work, the wrong keys by address and the keys looked up lately.
+type openGate struct {
+	routes map[string]openRoute // by "METHOD /full/path"
+	list   []openRoute
+
+	buckets *rateBuckets
+	fails   *authFails
+
+	mu      sync.Mutex
+	callers map[[32]byte]openCached
+	touched map[int64]time.Time
+	running map[int64]int
+	total   int
+
+	limits     atomic.Pointer[app.OpenLimitTable]
+	limitsAt   atomic.Int64
+	forceBusy  atomic.Bool
+	latency    *latencyWindow
+	sweepAfter time.Time
+}
+
+type openCached struct {
+	caller *app.OpenCaller
+	err    error
+	at     time.Time
+}
+
+func newOpenGate() *openGate {
+	return &openGate{routes: map[string]openRoute{}, buckets: newRateBuckets(), fails: newAuthFails(),
+		callers: map[[32]byte]openCached{}, touched: map[int64]time.Time{}, running: map[int64]int{},
+		latency: newLatencyWindow()}
+}
+
+// SetOpenBusy makes the door act as if the server were busy (tests).
+func (s *Server) SetOpenBusy(on bool) { s.open.forceBusy.Store(on) }
+
+// ReloadOpenLimits reads the limit rules again at once; the platform's rules
+// page calls it after a change, and every process reads them each minute.
+func (s *Server) ReloadOpenLimits(ctx context.Context) error {
+	t, err := s.App.OpenLimitTable(ctx)
+	if err != nil {
+		return err
+	}
+	s.open.limits.Store(t)
+	s.open.limitsAt.Store(time.Now().UnixNano())
+	return nil
+}
+
+// ForgetOpenKey drops what this process remembers of a key, after its owner
+// changed, renewed or revoked it, or the platform paused it.
+func (s *Server) ForgetOpenKey(keyID int64) {
+	s.open.mu.Lock()
+	defer s.open.mu.Unlock()
+	for h, c := range s.open.callers {
+		if c.caller != nil && c.caller.Key.ID == keyID {
+			delete(s.open.callers, h)
+		}
+	}
+}
+
+// limitTable is the rules, read again when older than a minute.
+func (s *Server) limitTable(ctx context.Context) *app.OpenLimitTable {
+	t := s.open.limits.Load()
+	if t == nil || time.Since(time.Unix(0, s.open.limitsAt.Load())) > time.Minute {
+		if err := s.ReloadOpenLimits(ctx); err != nil {
+			if t == nil {
+				return &app.OpenLimitTable{Defaults: app.DefaultOpenLimits}
+			}
+			return t
+		}
+		t = s.open.limits.Load()
+	}
+	return t
+}
+
+// openRoutes registers the stable API's routes; the class names the bucket
+// a call takes from.
+func (s *Server) openHandle(g *gin.RouterGroup, method, path, class, tag, summary string, perms []string, h gin.HandlerFunc) {
+	r := openRoute{Method: method, Path: "/open/v1" + path, Class: class, Summary: summary, Tag: tag, Perms: perms}
+	s.open.routes[method+" "+r.Path] = r
+	s.open.list = append(s.open.list, r)
+	g.Handle(method, path, h)
+}
+
+// openContext is what the door found out about a call, for its record.
+type openContext struct {
+	caller    *app.OpenCaller
+	layer     string
+	remaining *int
+}
+
+func openCtx(c *gin.Context) *openContext {
+	v, _ := c.Get("open")
+	oc, _ := v.(*openContext)
+	return oc
+}
+
+func openCaller(c *gin.Context) *app.OpenCaller {
+	if oc := openCtx(c); oc != nil {
+		return oc.caller
+	}
+	return nil
+}
+
+// openDoor is the middleware of /open/v1: record, sign in, limit.
+func (s *Server) openDoor(c *gin.Context) {
+	start := time.Now()
+	oc := &openContext{}
+	c.Set("open", oc)
+	c.Header("Hippo-Api-Version", "v1")
+	c.Header("Cache-Control", "no-store")
+	route := c.FullPath()
+	r, known := s.open.routes[c.Request.Method+" "+route]
+	defer func() {
+		d := time.Since(start)
+		s.open.latency.observe(start, d)
+		rec := app.OpenRequest{At: start, RequestID: c.GetString("request_id"), Method: c.Request.Method, Route: route,
+			Status: c.Writer.Status(), Code: c.GetString(errorCodeKey), Field: c.GetString(errorFieldKey),
+			DurationMS: int(d.Milliseconds()), IP: c.ClientIP(), IdemKey: truncateRunes(c.GetHeader("Idempotency-Key"), 100),
+			LimitLayer: oc.layer, Remaining: oc.remaining, Message: c.GetString(errorMessageKey), BranchID: c.GetInt64("open_branch")}
+		if oc.caller != nil {
+			rec.KeyID, rec.MerchantID = oc.caller.Key.ID, oc.caller.Key.MerchantID
+		}
+		if s.OpenStats != nil {
+			s.OpenStats.Record(rec)
+		}
+	}()
+	if !known || r.Class == classNone {
+		c.Next()
+		return
+	}
+
+	// 1. who: the key, unless this address guessed too often
+	ip := c.ClientIP()
+	if wait := s.open.fails.locked(ip, start); wait > 0 {
+		oc.layer = "auth"
+		openTooMany(c, "auth", wait, "too many wrong keys from this address; try again later")
+		return
+	}
+	token := ""
+	if h := c.GetHeader("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		token = strings.TrimSpace(h[len("Bearer "):])
+	}
+	if token == "" {
+		s.open.fails.add(ip, start)
+		fail(c, app.Err(http.StatusUnauthorized, "UNAUTHENTICATED", "send your key as Authorization: Bearer hm_live_…"))
+		return
+	}
+	caller, err := s.openCallerFor(c, token)
+	if err != nil {
+		var ae *app.Error
+		if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+			s.open.fails.add(ip, start)
+		}
+		fail(c, err)
+		return
+	}
+	// 2. its state and where it is called from
+	if !caller.Key.AllowsIP(ip) {
+		fail(c, app.ErrD(http.StatusForbidden, "IP_NOT_ALLOWED", "the key may not be used from this address", map[string]any{"ip": ip}))
+		return
+	}
+	oc.caller = caller
+	c.Set("user", caller.User)
+	s.touchKey(c, caller.Key.ID, ip, start)
+
+	// 5. the server first: when it is busy the open API waits (§8.5)
+	if s.openBusy() {
+		oc.layer = "busy"
+		c.Header("Retry-After", strconv.Itoa(openShedWait))
+		fail(c, app.ErrD(http.StatusServiceUnavailable, "SERVER_BUSY", "the server is busy; try again in a few seconds",
+			map[string]any{"retry_after": openShedWait}))
+		return
+	}
+	// 3. the limits: quotas, the key's bucket, the merchant's, at once
+	lim := s.limitTable(c).For(caller.Key.ID, caller.Key.MerchantID)
+	if caller.Key.Mode == "test" {
+		lim = lim.Halved()
+	}
+	if !s.openLimit(c, oc, caller, r.Class, lim, start) {
+		return
+	}
+	release, ok := s.openRun(c, oc, caller.Key.ID, lim)
+	if !ok {
+		return
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(c.Request.Context(), openTimeout)
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
+	c.Next()
+}
+
+// openCallerFor looks the key up, or takes what was looked up lately.
+func (s *Server) openCallerFor(ctx context.Context, token string) (*app.OpenCaller, error) {
+	h := sha256.Sum256([]byte(token))
+	now := time.Now()
+	s.open.mu.Lock()
+	if cached, ok := s.open.callers[h]; ok && now.Sub(cached.at) < openCallerTTL {
+		s.open.mu.Unlock()
+		return cached.caller, cached.err
+	}
+	s.open.mu.Unlock()
+	caller, err := s.App.OpenCallerByKey(ctx, token)
+	var ae *app.Error
+	if err != nil && !errors.As(err, &ae) {
+		return nil, err // the database, not the key: nothing to remember
+	}
+	s.open.mu.Lock()
+	if now.After(s.open.sweepAfter) {
+		for k, v := range s.open.callers {
+			if now.Sub(v.at) >= openCallerTTL {
+				delete(s.open.callers, k)
+			}
+		}
+		s.open.sweepAfter = now.Add(time.Minute)
+	}
+	if len(s.open.callers) < 10000 {
+		s.open.callers[h] = openCached{caller: caller, err: err, at: now}
+	}
+	s.open.mu.Unlock()
+	return caller, err
+}
+
+// touchKey notes the key's last use, at most once a minute.
+func (s *Server) touchKey(ctx context.Context, keyID int64, ip string, now time.Time) {
+	s.open.mu.Lock()
+	last := s.open.touched[keyID]
+	due := now.Sub(last) >= time.Minute
+	if due {
+		s.open.touched[keyID] = now
+	}
+	s.open.mu.Unlock()
+	if due {
+		_ = s.App.TouchOpenKey(context.WithoutCancel(ctx), keyID, ip)
+	}
+}
+
+// openBusy says the server is busy: the database's connections nearly all
+// in use, or the last minute's calls slow (§8.5).
+func (s *Server) openBusy() bool {
+	if s.open.forceBusy.Load() {
+		return true
+	}
+	st := s.App.DB.Stat()
+	if max := st.MaxConns(); max > 0 && float64(st.AcquiredConns()) >= 0.9*float64(max) {
+		return true
+	}
+	return s.open.latency.p95(time.Now()) > time.Second
+}
+
+// openLimit takes the call from the key's quotas and buckets; it answers 429
+// and returns false when one is used up. It also writes the RateLimit headers.
+func (s *Server) openLimit(c *gin.Context, oc *openContext, caller *app.OpenCaller, class string, lim app.OpenLimits, now time.Time) bool {
+	share := float64(1)
+	if s.OpenStats != nil {
+		share = float64(s.OpenStats.Instances())
+	}
+	keyID, mid := caller.Key.ID, caller.Key.MerchantID
+	// quotas: the key's 15 minutes and the merchant's day (§8.2)
+	quarter, day := 0, 0
+	if s.OpenStats != nil {
+		quarter, day = s.OpenStats.Used(keyID, mid)
+	}
+	quarterLeft := lim.Quarter.Rate - quarter
+	untilQuarter := int(math.Ceil(time.Until(s.openQuarterEnds()).Seconds()))
+	if lim.Quarter.Rate > 0 && quarterLeft <= 0 {
+		oc.layer, oc.remaining = "15m", intp(0)
+		openTooMany(c, "15m", untilQuarter, "this key used its calls of these 15 minutes")
+		return false
+	}
+	if lim.MerchantDaily.Rate > 0 && day >= lim.MerchantDaily.Rate {
+		oc.layer, oc.remaining = "daily", intp(0)
+		openTooMany(c, "daily", secondsToMidnight(caller.Timezone, now), "the merchant used its calls of today")
+		return false
+	}
+	// the key's bucket for the class
+	var b app.OpenLimit
+	perSec := 0.0
+	switch class {
+	case classWrite:
+		b, perSec = lim.Write, float64(lim.Write.Rate)
+	case classHeavy:
+		b, perSec = lim.Heavy, float64(lim.Heavy.Rate)/60
+	default:
+		b, perSec = lim.Read, float64(lim.Read.Rate)
+	}
+	rate, burst := perSec/share, math.Max(1, float64(b.Burst)/share)
+	ok, left, wait, full := s.open.buckets.take(fmt.Sprintf("k%d:%s", keyID, class), rate, burst, now)
+	if !ok {
+		oc.layer, oc.remaining = class, intp(0)
+		openTooMany(c, class, wait, "too many requests, slow down")
+		return false
+	}
+	// the merchant's, all its keys together (§8.1 ③)
+	mrate, mburst := float64(lim.Merchant.Rate)/share, math.Max(1, float64(lim.Merchant.Burst)/share)
+	if ok, _, mwait, _ := s.open.buckets.take(fmt.Sprintf("m%d", mid), mrate, mburst, now); !ok {
+		oc.layer, oc.remaining = "merchant", intp(0)
+		openTooMany(c, "merchant", mwait, "the merchant's keys together call too often, slow down")
+		return false
+	}
+	if class == classHeavy {
+		hrate := float64(lim.MerchantHeavy.Rate) / 60 / share
+		hburst := math.Max(1, float64(lim.MerchantHeavy.Burst)/share)
+		if ok, _, hwait, _ := s.open.buckets.take(fmt.Sprintf("mh%d", mid), hrate, hburst, now); !ok {
+			oc.layer, oc.remaining = "merchant", intp(0)
+			openTooMany(c, "merchant", hwait, "the merchant's keys together run too many reports, slow down")
+			return false
+		}
+	}
+	oc.remaining = intp(left)
+	// RateLimit-Policy: "read";q=20;w=2, "15m";q=5000;w=900 (§8.3)
+	window := 1
+	if rate > 0 {
+		window = max(1, int(math.Ceil(burst/rate)))
+	}
+	policy := fmt.Sprintf(`"%s";q=%d;w=%d`, class, int(burst), window)
+	state := fmt.Sprintf(`"%s";r=%d;t=%d`, class, left, full)
+	if lim.Quarter.Rate > 0 {
+		policy += fmt.Sprintf(`, "15m";q=%d;w=900`, lim.Quarter.Rate)
+		state += fmt.Sprintf(`, "15m";r=%d;t=%d`, max(0, quarterLeft-1), untilQuarter)
+	}
+	c.Header("RateLimit-Policy", policy)
+	c.Header("RateLimit", state)
+	return true
+}
+
+func (s *Server) openQuarterEnds() time.Time {
+	if s.OpenStats != nil {
+		return s.OpenStats.QuarterEnds()
+	}
+	return time.Now().UTC().Truncate(15 * time.Minute).Add(15 * time.Minute)
+}
+
+// openRun counts the call as at work: at most the key's share at once, and
+// the whole open API at most half the database's connections (§8.1 ④).
+func (s *Server) openRun(c *gin.Context, oc *openContext, keyID int64, lim app.OpenLimits) (func(), bool) {
+	share := 1
+	if s.OpenStats != nil {
+		share = s.OpenStats.Instances()
+	}
+	release, full := s.open.enter(keyID, max(1, lim.Concurrent.Rate/share), max(1, int(s.App.DB.Config().MaxConns)/2))
+	switch full {
+	case "concurrent":
+		oc.layer, oc.remaining = "concurrent", intp(0)
+		openTooMany(c, "concurrent", 1, "too many calls of this key at once; wait for one to finish")
+		return nil, false
+	case "busy":
+		oc.layer = "busy"
+		c.Header("Retry-After", "1")
+		fail(c, app.ErrD(http.StatusServiceUnavailable, "SERVER_BUSY", "the server is busy; try again in a second",
+			map[string]any{"retry_after": 1}))
+		return nil, false
+	}
+	return release, true
+}
+
+// enter counts a call of the key as at work, unless the key already has
+// perKey at work ("concurrent") or the open API all ("busy").
+func (g *openGate) enter(keyID int64, perKey, all int) (release func(), full string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.running[keyID] >= perKey {
+		return nil, "concurrent"
+	}
+	if g.total >= all {
+		return nil, "busy"
+	}
+	g.running[keyID]++
+	g.total++
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.running[keyID]--
+		if g.running[keyID] <= 0 {
+			delete(g.running, keyID)
+		}
+		g.total--
+	}, ""
+}
+
+// openTooMany answers 429 naming the layer and how long to wait (§8.3).
+func openTooMany(c *gin.Context, layer string, wait int, msg string) {
+	wait = max(1, wait)
+	c.Header("Retry-After", strconv.Itoa(wait))
+	fail(c, app.ErrD(http.StatusTooManyRequests, "RATE_LIMITED", msg, map[string]any{"limit": layer, "retry_after": wait}))
+}
+
+func intp(n int) *int { return &n }
+
+// secondsToMidnight is how long until the next day starts on a clock.
+func secondsToMidnight(tz string, now time.Time) int {
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		loc = time.UTC
+	}
+	t := now.In(loc)
+	next := time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc)
+	return int(math.Ceil(next.Sub(now).Seconds()))
+}
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// ---- token buckets whose rate each call gives ----
+
+// rateBuckets are token buckets held in memory, like limiter, but each call
+// says the rate: a key's and a merchant's rates come from the rules.
+type rateBuckets struct {
+	mu    sync.Mutex
+	m     map[string]*bucket
+	sweep time.Time
+}
+
+func newRateBuckets() *rateBuckets { return &rateBuckets{m: map[string]*bucket{}} }
+
+// take takes one token. It returns whether it could, the whole tokens left,
+// how many seconds until the next one when it could not, and until full.
+func (r *rateBuckets) take(key string, perSec, burst float64, now time.Time) (ok bool, left, wait, full int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now.Sub(r.sweep) > 5*time.Minute {
+		for k, b := range r.m {
+			if now.Sub(b.last) > 30*time.Minute {
+				delete(r.m, k)
+			}
+		}
+		r.sweep = now
+	}
+	b, found := r.m[key]
+	if !found {
+		b = &bucket{tokens: burst, last: now}
+		r.m[key] = b
+	}
+	if perSec > 0 {
+		b.tokens = math.Min(burst, b.tokens+now.Sub(b.last).Seconds()*perSec)
+	}
+	if b.tokens > burst {
+		b.tokens = burst // the rule was lowered
+	}
+	b.last = now
+	refill := func(need float64) int {
+		if need <= 0 {
+			return 0
+		}
+		if perSec <= 0 {
+			return 3600
+		}
+		return int(math.Ceil(need / perSec))
+	}
+	if b.tokens < 1 {
+		return false, 0, max(1, refill(1-b.tokens)), refill(burst - b.tokens)
+	}
+	b.tokens--
+	return true, int(b.tokens), 0, refill(burst - b.tokens)
+}
+
+// ---- wrong keys by address ----
+
+type authFails struct {
+	mu sync.Mutex
+	m  map[string]*failCount
+}
+
+type failCount struct {
+	from  time.Time // the minute counted
+	n     int
+	until time.Time // locked until
+}
+
+func newAuthFails() *authFails { return &authFails{m: map[string]*failCount{}} }
+
+// locked is how many seconds the address is still locked out, 0 when not.
+func (a *authFails) locked(ip string, now time.Time) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f := a.m[ip]
+	if f == nil || !now.Before(f.until) {
+		return 0
+	}
+	return int(math.Ceil(f.until.Sub(now).Seconds()))
+}
+
+func (a *authFails) add(ip string, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.m) > 50000 {
+		for k, f := range a.m {
+			if now.Sub(f.from) > time.Minute && !now.Before(f.until) {
+				delete(a.m, k)
+			}
+		}
+	}
+	f := a.m[ip]
+	if f == nil || now.Sub(f.from) >= time.Minute {
+		f = &failCount{from: now}
+		a.m[ip] = f
+	}
+	f.n++
+	if f.n >= openAuthFails {
+		f.until = now.Add(openAuthLock)
+	}
+}
+
+// ---- how slow the last minute was ----
+
+// latencyWindow keeps the durations of the last minute's calls, in six
+// slots of ten seconds, as counts by bucket (like the request metrics).
+type latencyWindow struct {
+	mu    sync.Mutex
+	slots [6]latencySlot
+}
+
+type latencySlot struct {
+	at     int64 // the slot's start, unix seconds / 10
+	counts [len(app.LatencyBuckets) + 1]int
+}
+
+func newLatencyWindow() *latencyWindow { return &latencyWindow{} }
+
+func (w *latencyWindow) observe(at time.Time, d time.Duration) {
+	slot := at.Unix() / 10
+	ms := int(d.Milliseconds())
+	i := sort.SearchInts(app.LatencyBuckets[:], ms)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s := &w.slots[slot%6]
+	if s.at != slot {
+		*s = latencySlot{at: slot}
+	}
+	s.counts[i]++
+}
+
+// p95 is the 95th percentile of the last minute, at the upper bound of its
+// bucket; 0 with fewer than 20 calls (too few to say).
+func (w *latencyWindow) p95(now time.Time) time.Duration {
+	cur := now.Unix() / 10
+	var counts [len(app.LatencyBuckets) + 1]int
+	total := 0
+	w.mu.Lock()
+	for _, s := range w.slots {
+		if cur-s.at < 6 {
+			for i, n := range s.counts {
+				counts[i] += n
+				total += n
+			}
+		}
+	}
+	w.mu.Unlock()
+	if total < 20 {
+		return 0
+	}
+	need := int(math.Ceil(0.95 * float64(total)))
+	seen := 0
+	for i, n := range counts {
+		seen += n
+		if seen >= need {
+			if i < len(app.LatencyBuckets) {
+				return time.Duration(app.LatencyBuckets[i]) * time.Millisecond
+			}
+			return time.Duration(2*app.LatencyBuckets[len(app.LatencyBuckets)-1]) * time.Millisecond
+		}
+	}
+	return 0
+}
