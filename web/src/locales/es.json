@@ -16303,5 +16303,7 @@
  "oa.d.limit.none": "Ninguno",
  "oa.d.any": "Cualquier acceso a la tienda",
  "oa.rec.refresh": "Actualizar",
- "oa.rec.lag": "Las llamadas se guardan cada 10 segundos: actualiza en un momento para ver las últimas."
+ "oa.rec.lag": "Las llamadas se guardan cada 10 segundos: actualiza en un momento para ver las últimas.",
+ "oa.f.hq": "Sede central",
+ "oa.f.hq_hint": "Si se marca, la clave también llama a la API de la sede (/api/v1/hq/…), solo para estas partes. El personal, los roles, los permisos de las tiendas, abrir o cerrar tiendas y el monedero nunca son de una clave. Solo el dueño lo concede, y solo el dueño cambia una clave así."
 }

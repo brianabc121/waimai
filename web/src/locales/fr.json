@@ -16303,5 +16303,7 @@
  "oa.d.limit.none": "Aucun",
  "oa.d.any": "Tout accès à la boutique",
  "oa.rec.refresh": "Actualiser",
- "oa.rec.lag": "Les appels sont enregistrés toutes les 10 secondes : actualisez dans un instant pour voir les derniers."
+ "oa.rec.lag": "Les appels sont enregistrés toutes les 10 secondes : actualisez dans un instant pour voir les derniers.",
+ "oa.f.hq": "Siège",
+ "oa.f.hq_hint": "Coché, la clé appelle aussi l’API du siège (/api/v1/hq/…), pour ces parties seulement. Le personnel, les rôles, les permissions des boutiques, l’ouverture ou la fermeture de boutiques et le portefeuille ne sont jamais donnés à une clé. Seul le patron le donne, et seul le patron modifie une telle clé."
 }

@@ -7,7 +7,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../../api'
 import { currencySymbol, money, t, toMinor, whenText } from '../../i18n'
-import { reloadUser, session } from '../../session'
+import { hqOfStore, reloadUser, session } from '../../session'
 import { togglePerm } from '../../permToggle'
 import TwoStepDialog from '../TwoStepDialog.vue'
 import './openApiStrings'
@@ -17,10 +17,14 @@ import '../../credit'
 import '../../checkout'
 import '../../stored'
 import '../../workShifts'
+// the head office's permissions (ls.perm.hq.*)
+import '../../hq'
+import '../../hqPromos'
+import '../../hqSettings'
 
 interface Key {
   id: number; merchant_id: number; name: string; mode: string; hint: string; old_hint?: string; old_until?: string
-  all_branches: boolean; branch_ids: number[]; perms: string[]; money: boolean; money_caps: Record<string, number>; pii: boolean
+  all_branches: boolean; branch_ids: number[]; perms: string[]; hq_perms: string[]; money: boolean; money_caps: Record<string, number>; pii: boolean
   allowed_ips: string[]; expires_at: string | null; created_by: string; created_at: string; revoked_at?: string; revoke_reason?: string
   paused_at?: string; pause_reason?: string; last_used_at: string | null; last_used_ip: string; state: string; can_manage: boolean
 }
@@ -55,6 +59,12 @@ const stores = computed(() => (session.user?.roles ?? []).filter(r => r.merchant
 const ownStores = computed(() => stores.value.filter(r => r.role === 'owner'))
 const storeName = (id: number) => stores.value.find(r => r.branch_id === id)?.branch_name ?? `#${id}`
 const currencyOf = (id: number) => stores.value.find(r => r.branch_id === id)?.currency ?? myRole.value?.currency ?? 'PHP'
+
+// the head office's work a key may have: the chain's boss gives it (§5.2);
+// never people, the stores' roles, opening and closing stores, the wallet
+const HQ_PERMS = ['hq.stores', 'hq.items', 'hq.brands', 'hq.promos', 'hq.finance', 'hq.settings']
+const hqBoss = computed(() => hqOfStore()?.role === 'boss')
+const hqText = (k: Key) => (k.hq_perms ?? []).map(p => t('ls.perm.' + p)).join('、')
 
 const working = computed(() => keys.value.filter(k => k.state === 'active' || k.state === 'paused').length)
 
@@ -92,17 +102,17 @@ const stateTone: Record<string, string> = { active: 'ok', paused: 'warn', expire
 const dateOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA')
 
 // ---- the form ----
-interface Form { id: number; name: string; all: boolean; branches: number[]; perms: string[]; money: boolean; caps: Record<string, string>; pii: boolean
+interface Form { id: number; name: string; all: boolean; branches: number[]; perms: string[]; hq: string[]; money: boolean; caps: Record<string, string>; pii: boolean
   ips: string; expiry: 'year' | 'keep' | 'date' | 'none'; date: string; keptExpiry: string; password: string }
 const form = reactive<{ open: boolean; f: Form; busy: boolean; error: string }>({ open: false, busy: false, error: '', f: blank() })
 function blank(): Form {
-  return { id: 0, name: '', all: false, branches: [bid], perms: [], money: false, caps: {}, pii: false, ips: '', expiry: 'year', date: '', keptExpiry: '', password: '' }
+  return { id: 0, name: '', all: false, branches: [bid], perms: [], hq: [], money: false, caps: {}, pii: false, ips: '', expiry: 'year', date: '', keptExpiry: '', password: '' }
 }
 const yearOn = computed(() => dateOf(new Date(Date.now() + 365 * 86400000).toISOString()))
 function edit(k: Key | null) {
   form.error = ''
   if (!k) { form.f = blank() } else {
-    form.f = { id: k.id, name: k.name, all: k.all_branches, branches: [...k.branch_ids], perms: [...k.perms], money: k.money,
+    form.f = { id: k.id, name: k.name, all: k.all_branches, branches: [...k.branch_ids], perms: [...k.perms], hq: [...(k.hq_perms ?? [])], money: k.money,
       caps: Object.fromEntries(Object.entries(k.money_caps).map(([c, v]) => [c, String(v / 100)])), pii: k.pii,
       ips: k.allowed_ips.join('\n'), expiry: k.expires_at ? 'keep' : 'none', date: '', keptExpiry: k.expires_at ?? '', password: '' }
   }
@@ -117,6 +127,7 @@ const permGroups = computed(() => {
   return out
 })
 function tick(code: string) { form.f.perms = togglePerm(catalog.value, 'manager', form.f.perms, code) }
+function tickHQ(code: string) { const l = form.f.hq; form.f.hq = l.includes(code) ? l.filter(x => x !== code) : [...l, code] }
 function pickStore(id: number) {
   form.f.all = false
   const l = form.f.branches
@@ -129,7 +140,7 @@ async function save() {
   form.busy = true; form.error = ''
   const f = form.f
   const body: Record<string, unknown> = {
-    name: f.name.trim(), all_branches: f.all, branch_ids: f.all ? [] : f.branches, perms: f.perms, money: f.money,
+    name: f.name.trim(), all_branches: f.all, branch_ids: f.all ? [] : f.branches, perms: f.perms, hq_perms: f.hq, money: f.money,
     money_caps: f.money ? Object.fromEntries(capCurrencies.value.map(c => [c, toMinor(f.caps[c] ?? 0)])) : {},
     pii: f.pii, allowed_ips: f.ips.split(/[\s,]+/).map(s => s.trim()).filter(Boolean), password: f.password,
     no_expiry: f.expiry === 'none',
@@ -268,7 +279,8 @@ watch(tab, (v, was) => {
                 <td class="small" :title="k.perms.map(permText).join('、')">{{ permsShort(k) }}</td>
                 <td><span v-if="k.money" class="ox-tag gold" data-testid="oa-money">{{ t('oa.money_tag', { cap: capsText(k) }) }}</span>
                   <span v-if="k.pii" class="ox-tag brand" data-testid="oa-pii">{{ t('oa.pii_tag') }}</span>
-                  <span v-if="!k.money && !k.pii" class="muted">—</span></td>
+                  <span v-if="k.hq_perms?.length" class="ox-tag blue" data-testid="oa-hq" :title="hqText(k)">{{ t('ls.hq') }}</span>
+                  <span v-if="!k.money && !k.pii && !k.hq_perms?.length" class="muted">—</span></td>
                 <td><span class="tag ox-pill" :class="stateTone[k.state]" data-testid="oa-state">{{ t('oa.st.' + k.state) }}</span>
                   <div v-if="k.state === 'paused' && k.pause_reason" class="muted small" data-testid="oa-pause-why">{{ t('oa.paused_why', { why: k.pause_reason }) }}</div>
                   <div v-if="k.state === 'revoked' && k.revoke_reason" class="muted small">{{ t('oa.revoked_why', { why: k.revoke_reason }) }}</div></td>
@@ -401,6 +413,14 @@ watch(tab, (v, was) => {
                 <input type="checkbox" :checked="form.f.perms.includes(d.code)" @change="tick(d.code)" /> {{ permText(d.code) }}</label>
             </div>
           </div>
+        </div>
+        <div v-if="hqBoss || form.f.hq.length" class="stack" data-testid="oa-f-hq">
+          <div class="row between"><b>{{ t('oa.f.hq') }}</b><span class="muted small">{{ t('oa.f.perms_n', { n: form.f.hq.length }) }}</span></div>
+          <div class="oa-perms">
+            <label v-for="p in HQ_PERMS" :key="p" class="oa-perm" :data-hq="p">
+              <input type="checkbox" :checked="form.f.hq.includes(p)" @change="tickHQ(p)" /> {{ t('ls.perm.' + p) }}</label>
+          </div>
+          <span class="muted small">{{ t('oa.f.hq_hint') }}</span>
         </div>
         <div class="oa-switch" :class="{ on: form.f.money }">
           <label class="row"><input v-model="form.f.money" type="checkbox" data-testid="oa-f-money" /> <b>{{ t('oa.f.money') }}</b></label>

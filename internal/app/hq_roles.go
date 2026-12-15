@@ -91,6 +91,9 @@ type HQRole struct {
 	Stores   int     `json:"stores"`
 	// Groups names the area manager's groups, for "总部 · 区域经理（马尼拉区）".
 	Groups []string `json:"groups"`
+	// AllStores: an open API key's (Role "api") that reaches every store
+	// (docs/OPEN_API_DESIGN.md §5.2).
+	AllStores bool `json:"-"`
 }
 
 // loadHQRoles reads a person's head office roles. Only merchants with two or
@@ -204,7 +207,7 @@ var errNoHQ = Err(http.StatusNotFound, "NOT_FOUND", "not found")
 func (a *App) HQScopeFor(ctx context.Context, u *User, merchantID int64) (*HQScope, error) {
 	if h := u.HQRoleOf(merchantID); h != nil {
 		s := &HQScope{MerchantID: merchantID, UserID: u.ID, Role: h.Role, Perms: h.Perms, Branches: h.Branches,
-			All: h.Role == HQBoss || h.Role == HQAdmin || h.Role == HQFinance && len(h.GroupIDs) == 0}
+			All: h.Role == HQBoss || h.Role == HQAdmin || h.Role == HQFinance && len(h.GroupIDs) == 0 || h.Role == RoleAPI && h.AllStores}
 		return s, nil
 	}
 	if !u.PlatformView() {

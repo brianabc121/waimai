@@ -917,6 +917,44 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 金额和余额 | 没有新算法，订单的钱只经过现有函数。场景测试 `TestOpenOrderWrites`（app）：密钥接单、后厨做了一半密钥说出餐、取走、退一部分到余额，再用余额下单被密钥取消、被密钥拒单，余额都回来；每步 `checked`，最后 `walletClean`。接口测试 `TestOpenOrderWritesHTTP` 每步也核一遍订单的钱。 |
 | 测试 | `TestKeyRouteRules`（路由归类）、`TestOpenBackOffice`（密钥调后台：商品页和售罄、各种拦法、权限、别家 404、人的 Cookie 不替密钥撑腰、调用记录）、`TestOpenOrderWritesHTTP`（幂等键各种情况、五个写、`openapi.json`）。 |
 
+**第二批中（没有迁移）**：门店营业、商品目录、会员、活动和券、堂食、代客下单、加单、库存单据的稳定写（6.2 表里“批次 2”的这几行）。原来放在第二批下的堂食、代客下单、加单、库存单据挪到这里一起做（PR #441），第二批下只剩总部密钥。
+
+| 事 | 怎么做的 |
+|---|---|
+| 门店 | `PATCH /stores/{store}`：`paused`（暂停/恢复接单）、`open_time`、`close_time`，没发的不变；要 `settings`。营业执照限的时段和总部锁的营业时间照设置页一样拦（新函数 `PatchStoreOpen` 只改这三项）。别的设置走后台同款接口。 |
+| 商品目录 | `POST/PUT /stores/{store}/categories[/{category}]`；`POST/PUT /stores/{store}/items[/{item}]`（正文就是后台商品表单那份，PUT 是整份替换，改价就在这里）；`PATCH /stores/{store}/items/{item}`（`sold_out`、`published`）；`PUT /stores/{store}/items/{item}/local-price`（连锁门店给总部商品定自己的价，在总部允许的范围里）；`PUT /stores/{store}/catalog-order`（排序，每个分类、每个商品都列一次）。建改要 `menu.edit`；售罄/恢复要 `menu.soldout` 或 `menu.edit`，上下架只认 `menu.edit`（和菜单页一样）；总部下发的商品只能改价、上下架、售罄。上下架记录记在密钥的接口账号名下。 |
+| 会员 | `POST /stores/{store}/members`（新号，手机号必填，来源不填当 `other`）、`PATCH /stores/{store}/members/{no}`（只改发了的字段；`lat`、`lng` 一起发，记成店员点的位置）；品牌用 `?brand_id=`；要 `member.edit` 或 `order.manual`。没开“顾客联系方式”的密钥也能写，但回来的手机号打码；开了的照读详情一样记查看记录。 |
+| 活动和券 | `POST/PUT /stores/{store}/promotions[/{promotion}]`、`POST …/promotions/{promotion}/status`（`active`、`paused`、`ended`）；`POST/PUT /stores/{store}/coupon-batches[/{batch}]`（和页面一样建好就开始领）、`POST …/coupon-batches/{batch}/status`。要 `promo`；品牌、总部活动的限制和后台一样。 |
+| 堂食 | 读：`GET /stores/{store}/tables`（桌台和谁坐着，**不给桌台二维码**，拿到二维码就能在那桌点单）、`GET /table-sessions/{session}`（一桌的账单，里面的订单和订单详情一样）。写：`POST /stores/{store}/tables/{table}/open`（开台，`guests`、`tags`）、`POST /table-sessions/{session}/rounds`（加一轮，和店员在点单页下的一样，`expected_total` 对不上回 409 `QUOTE_CHANGED`）、`PATCH /table-sessions/{session}`（人数、备注）、`POST …/move`（换到本店另一张空桌）、`POST …/release`（退桌，点过单的不能退，回 409 `TABLE_HAS_ORDER`）。都要 `table.use`。结账动钱，第四批。 |
+| 代客下单 | `POST /stores/{store}/manual-orders/quote`（只算价不下单）、`POST /stores/{store}/manual-orders`（下单），正文就是后台“外卖下单/点单”页那份（会员、自取或外卖、配送区、商品、预约时间、改配送费、备注、`accept` 下单即接单、`pay` 顾客已在线付款）；要 `order.manual`。带结账优惠（`adjust`）回 403 `KEY_NOT_ALLOWED`（`why: "money"`），第四批开。订单记“接口：名字”下的单。 |
+| 加单 | `POST /orders/{order}/add-on/quote`（试算：这次加的、加之前和加之后的金额、顾客多付多少）、`POST /orders/{order}/add-on`（加单，配送费不另收，满减只升不降，和后台一样）要 `order.manual`；顾客自己加的，`POST /orders/{order}/add-ons/{seq}/accept`、`/reject` 要 `order.handle`。 |
+| 库存单据 | `POST /stores/{store}/stock/receipts`（收货入库）、`POST …/stock/wastes`（报损，超过门店的线等经理批）、`POST …/stock/wastes/{waste}/approve`、`/reject`、`POST …/stock/counts`（按盘点表开始盘点）、`PUT …/stock/counts/{count}/lines/{stock_item}`（填数，千分之一基本单位，`null` 清掉）、`POST …/counts/{count}/submit`、`/post`（过账）、`POST …/stock/transfers`（调拨到本商户另一家店）、`POST …/stock/transfers/{transfer}/receive`（收调拨）。权限和库存页一样：日常 `inventory.daily` 或 `inventory.manage`，批报损、过账、发调拨要 `inventory.manage`；看不看得到金额、盲盘看不看得到账面也照库存页（按密钥勾没勾 `inventory.cost`、`inventory.manage`）。正文就是库存页那份，回的也是库存页拿到的单据，只是编号都变成字符串（`id`、`…_id`、`…_ids`、`photos`、`corrects`），时间是 UTC。收货当场付钱（`pay`）和员工采购报销（`staff_request_id`）动钱，回 403 `KEY_NOT_ALLOWED`。收货记“欠供应商”和收货页一样（同一个函数，不加凭证）。 |
+| 函数自带的幂等键 | 加一轮、代客下单、加单这三个函数自己也认幂等键（防店员连点），门把调用方的 `Idempotency-Key` 换成“`open:密钥号:`+ 键的哈希前 32 位”再交给它们，不同密钥同一个键不会撞，也不会超过 100 字。 |
+| 回什么 | 新建回 201，其余 200；回的和读接口一样（商品、会员、活动、券批次、门店、订单、桌台账单）。 |
+| 编号 | 读接口的编号是字符串，写的时候正文里 `id`、`…_id` 和 `…_ids` 里的编号可以发字符串也可以发数字（门进来先换成数字再交给后台的表单类型）；`place_id` 是谷歌的，不换。 |
+| 翻译 | 存商品、分类、活动、券以后和后台一样排进自动翻译（只翻改了的字）。6.3 不开放的是“重新翻译”按钮和翻译页（`/translations/retranslate`、`/translate`），这是我定的。 |
+| 金额 | 没有新算法：改价、活动都调后台同一个函数（`SaveItem`、`SetLocalPrice`、`SavePromotion`、`SetPromotionStatus`），下单照常走计价引擎。场景测试 `TestOpenCatalogWrites`（app）：密钥暂停门店、售罄、建并开始“满100减15”，两杯茶 138.00 减 15.00，`checked`；密钥改成减 20 再暂停，已下的单不变、新单原价，每步 `checked`。接口测试 `TestOpenStableWrites2` 里密钥建的活动下单后也核一遍。 |
+| 余额（库存单据） | 收货（月结供应商）会记 `supplier_bill`，和收货页同一个函数 `PostReceipt`，没有新凭证种类。场景测试 `TestOpenStockBooks`（app）：密钥收 24 盒奶 × ₱95，手算欠马尼拉乳业 2,280.00、门店进货 −2,280.00；密钥报损 2 盒，欠款不动；每步 `CheckStock` 和 `walletClean`。 |
+| 金额（堂食、代客、加单） | 同样没有新算法：`PlaceStaffOrder`、`StaffAddon`、`OpenTable`/`AddBatch` 都是后台那几个函数，钱由计价引擎算。场景测试 `TestOpenDeskWrites`（app）：密钥代客下单（1 杯茶 69.00）、加一杯（商品 138.00，包装费不变）、开台加一轮两杯（138.00），每步 `checked`；接口测试 `TestOpenDineInAndDesk` 每步也核一遍。 |
+| 测试 | `TestOpenStableWrites2`：每个写的权限（售罄和上下架分开）、别家 404、幂等键重放（只建一个商品）、字符串编号、会员打码和查看记录、活动和券批次、`openapi.json`。`openapi.json` 里整份表单的正文一律标“必填”。`TestOpenDineInAndDesk`：桌台不给二维码、开台和占用、别家的桌 404、加一轮（价格变了 409、同键重放）、人数、换桌、点过单不能退桌、空桌退桌、代客下单（算价、结账优惠被拒、手机号打码、记在接口账号名下）、加单试算和加单。`TestOpenStockWrites`：收货（同键只收一次、编号是字符串、现场付款被拒、没权限 403）、小报损直接过账、大报损等批（日常权限不能批）、盘点从开始到过账（库存变成数的那个数）、调拨到另一家店再收。 |
+
+**第二批下（迁移 00273）**：总部密钥。
+
+| 事 | 怎么做的 |
+|---|---|
+| 存哪 | `api_keys.hq_perms`（迁移 00273，默认空）。还是在门店“设置 › 开放接口”建：老板（连锁的总部老板）在表单里多一块“总部权限”；总部侧栏“设置”下多一个“开放接口 ›”，点了进第一家店的这一页。 |
+| 能给什么 | 只有这六块：门店和门店组 `hq.stores`、商品库/价格方案/下发 `hq.items`、品牌/分店/会员 `hq.brands`、活动/券/储值方案 `hq.promos`、对账/营业报表/店间往来 `hq.finance`、下发设置 `hq.settings`。人员 `hq.staff`、门店权限表 `hq.perms`、开店关店 `hq.open`、钱包 `hq.wallet` 不能给（422）。 |
+| 谁能给、谁能改 | 只有这个商户总部的老板能给（别人回 403 `BOSS_ONLY`，一家店的商户没有总部也一样）；带总部权限的密钥只有老板能改、换、作废（门店店主就算管着它能碰的每家店，`can_manage` 也是 false）。 |
+| 怎么生效 | 密钥认人时，商户还是连锁（两家店以上，或者关到一家但留着总部）才给它一个总部身份：角色 `api`、权限就是勾的这几块、能碰的店就是密钥选的店（选了“全部门店”就是全部）。商户关到一家店又没留总部，总部权限自动不起作用。 |
+| 能调哪些 | 后台同款接口多了 `/api/v1/hq/{商户}/…`，走同一道门（认人、限流、记录）。没勾的块回 403 `FORBIDDEN`（和总部页面一样）；别的商户 404；没有总部权限的密钥调 `/hq` 还是 403 `KEY_NOT_ALLOWED`（`why = not_back_office`）。 |
+| 永远不开放 | 角色 `/roles`、人员 `/people`、`/staff`、门店权限 `/perms`、开分店 `POST /stores`、关店和关店前查看、清库存 `stock-out`、复制开店预览、图片识别导入 `/image-imports`（花平台的模型）、接受储值条款 `/stored/terms`（是人对条款的确认）：回 403 `KEY_NOT_ALLOWED`（`why = never`）。 |
+| 动钱 | 钱包设置 `POST /wallet` 和店间往来结清 `POST /interstore/settled` 算动钱，第四批前回 `why = money`。 |
+| 顾客联系方式 | 总部这边只有会员列表 `/members` 有顾客手机号，没开“顾客联系方式”回 `why = customer_contacts`；其余（商品、活动、报表、设置）不带顾客。 |
+| 重活 | 总部的首页概览、营业报表、对账、店间往来和任何 `format=xlsx` 导出按“重活”限流（跨所有门店算）。 |
+| 我定的 | 总部的消息助手通用问答 `assist-faqs` 算“下发设置”，可以调（门店的问答密钥也能调）；价格方案、储值方案、取消下发这几个名字像钱的写在 `keyLookedAt` 里写明了不动钱。 |
+| 金额 | 没有新算法：密钥建总部商品、预览、下发都是总部商品页同一套函数。场景：密钥建 ₱120.00 的总部商品，没有价格方案，预览两家店都是 120.00（手算），下发后两家店的商品价都是 12000。 |
+| 测试 | `TestOpenHQKeys`（只有老板能给、不能给的权限、六块里没勾的 403、永远不开放和动钱、会员要联系方式、只选二店的密钥概览只有二店、门店密钥和一家店的商户进不了总部、别家 404、调用记录里是总部路由）、`TestCanManageHQKey`、`TestKeyRouteRules`（总部路由也过一遍“名字像钱”的检查）；e2e/open_api.cjs 最后一段（加第二家店后老板从总部侧栏进开放接口、勾“商品库”建密钥、列表标“总部”、密钥读总部商品、角色 never、活动没勾 403）。 |
+
 ---
 
 ## 15. 要 brian 定的问题
