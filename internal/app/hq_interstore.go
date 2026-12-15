@@ -86,6 +86,12 @@ type HQInterSettled struct {
 }
 
 // HQInterStore is the report.
+// HeldMore is how much more customers hold at the end of the period than at
+// its start; NetAndHeld that and the stores' net together, which is 0 when
+// the books agree (W50).
+func (h *HQInterStore) HeldMore() int64   { return h.HeldTo - h.HeldFrom }
+func (h *HQInterStore) NetAndHeld() int64 { return h.Sum.Net + h.HeldMore() }
+
 type HQInterStore struct {
 	Currencies []HQInterCurrency `json:"currencies"`
 	Currency   string            `json:"currency"`

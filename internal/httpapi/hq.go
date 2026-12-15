@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
-	"github.com/brianabc121/waimai/internal/pricing"
 	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
@@ -390,7 +389,7 @@ func (s *Server) hqFinance(c *gin.Context, sc *app.HQScope) {
 		w("平台佣金", "Platform commission"), w("账单完成单数", "Bill: completed"), w("商品原价", "Goods at full price"),
 		w("店铺优惠", "Store discounts"), w("平台优惠", "Platform discounts"), w("顾客实付", "Customers paid"), w("实收", "Received")}
 	line := func(name, cur string, r app.HQFinRecon, b app.HQFinBill) []any {
-		return []any{name, cur, r.Count, m(r.Total), m(r.Refunds), m(r.Net), m(r.HQDiscounts), m(r.Discounts - r.HQDiscounts), m(r.StoredIn), m(r.StoredSpent),
+		return []any{name, cur, r.Count, m(r.Total), m(r.Refunds), m(r.Net), m(r.HQDiscounts), m(r.StoreDiscounts()), m(r.StoredIn), m(r.StoredSpent),
 			m(r.Commission), b.Orders, m(b.Food), m(b.MerchantDiscount), m(b.PlatformDiscount), m(b.Paid), m(b.Takings)}
 	}
 	rows := [][]any{head}
@@ -427,17 +426,17 @@ func (s *Server) hqSales(c *gin.Context, sc *app.HQScope) {
 	}
 	w := words(c)
 	m := func(v int64) float64 { return float64(v) / 100 }
-	avg := func(total int64, n int) any {
-		if n == 0 {
+	avg := func(r app.HQFinRecon) any {
+		if r.Count == 0 {
 			return ""
 		}
-		return m(pricing.MulDivRound(total, 1, int64(n)))
+		return m(r.Average())
 	}
 	head := []any{w("门店", "Store"), w("币种", "Currency"), w("营业额", "Takings"), w("单数", "Orders"), w("客单价", "Average"),
 		w("优惠 · 总部出", "Discounts · HQ"), w("优惠 · 门店出", "Discounts · store"), w("退款", "Refunds"), w("净收", "Net"), w("平台佣金", "Platform commission"),
 		w("储值收进", "Stored value in"), w("储值用掉", "Stored value spent")}
 	line := func(name, cur string, r app.HQFinRecon) []any {
-		return []any{name, cur, m(r.Total), r.Count, avg(r.Total, r.Count), m(r.HQDiscounts), m(r.Discounts - r.HQDiscounts), m(r.Refunds), m(r.Net), m(r.Commission),
+		return []any{name, cur, m(r.Total), r.Count, avg(r), m(r.HQDiscounts), m(r.StoreDiscounts()), m(r.Refunds), m(r.Net), m(r.Commission),
 			m(r.StoredIn), m(r.StoredSpent)}
 	}
 	stores := [][]any{head}

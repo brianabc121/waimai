@@ -121,11 +121,6 @@ func (a *App) PayrollSheetOf(ctx context.Context, u *User, branchID int64, month
 			ubr.user_id IS NULL OR NOT u.active OR u.deleted_at IS NOT NULL, COALESCE(w.balance, 0),
 			COALESCE((SELECT p.balance_after FROM wallet_postings p JOIN wallet_journals j ON j.id = p.journal_id
 				WHERE p.account_id = w.id AND j.created_at < $4 ORDER BY p.seq DESC LIMIT 1), 0),
-			COALESCE((SELECT sum((r.detail->'advance'->>'per_month')::bigint) FROM staff_requests r
-				WHERE r.branch_id = $1 AND r.user_id = u.id AND r.kind = 'advance' AND r.status = 'approved'
-					AND r.detail->'advance'->>'repay' = 'payroll'
-					AND EXISTS (SELECT 1 FROM staff_money_moves m WHERE m.request_id = r.id AND m.cancelled_at IS NULL
-						AND m.created_at < $4)), 0),
 			l.id, l.deduct, l.with_pay, l.note, COALESCE(lb.display_name, ''), l.created_at
 		FROM users u LEFT JOIN user_branch_roles ubr ON ubr.user_id = u.id AND ubr.branch_id = $1
 		LEFT JOIN wallet_accounts w ON w.kind = 'staff_due' AND w.branch_id = $1 AND w.staff_user_id = u.id AND w.currency = $2
@@ -134,15 +129,13 @@ func (a *App) PayrollSheetOf(ctx context.Context, u *User, branchID int64, month
 		WHERE (ubr.user_id IS NOT NULL AND ubr.role <> 'owner') OR COALESCE(w.balance, 0) <> 0 OR l.id IS NOT NULL
 		ORDER BY u.display_name, u.id`, []any{branchID, cur, first, end}, func(r pgx.Rows) error {
 		x := PayrollLine{}
-		var plan int64
 		var lid *int64
 		var ld, lw *int64
 		var lnote, lby *string
 		var lat *time.Time
-		if err := r.Scan(&x.UserID, &x.Name, &x.Role, &x.Gone, &x.Due, &x.MonthEnd, &plan, &lid, &ld, &lw, &lnote, &lby, &lat); err != nil {
+		if err := r.Scan(&x.UserID, &x.Name, &x.Role, &x.Gone, &x.Due, &x.MonthEnd, &lid, &ld, &lw, &lnote, &lby, &lat); err != nil {
 			return err
 		}
-		x.Deduct = plan
 		if lid != nil {
 			x.Settled = &PayrollSettled{ID: *lid, Deduct: *ld, WithPay: *lw, Note: *lnote, By: *lby, At: *lat}
 			out.Settled++
@@ -197,8 +190,13 @@ func (a *App) PayrollSheetOf(ctx context.Context, u *User, branchID int64, month
 	if err != nil {
 		return nil, err
 	}
+	plan, err := payrollPlan(ctx, a.DB, branchID, cur, end)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out.Lines {
 		x := &out.Lines[i]
+		x.Deduct = plan[x.UserID]
 		m := money[x.UserID]
 		x.Fines, x.Bonuses = m[0], m[1]
 		if net := x.Deduct + x.Fines - x.Bonuses; net >= 0 {
@@ -215,6 +213,51 @@ func (a *App) PayrollSheetOf(ctx context.Context, u *User, branchID int64, month
 		}
 	}
 	return out, nil
+}
+
+// payrollPlan is what the sheet proposes to take from each person's wages for
+// loans agreed to come off them: per loan, its monthly amount, but no more
+// than is still owed of that loan. The account is one balance, so what is
+// owed now is read as the newest debts (what came back paid off the oldest
+// first): a loan paid back long ago proposes nothing when the person owes for
+// something else (review 5b80f72 B05-6). Loans paid out before end count.
+func payrollPlan(ctx context.Context, q Querier, branchID int64, cur string, end time.Time) (map[int64]int64, error) {
+	plan := map[int64]int64{}
+	left := map[int64]int64{}        // what the person owes now, not yet matched to a debt
+	ofLoan := map[[2]int64]int64{}   // person, loan: what is still owed of it
+	perMonth := map[[2]int64]int64{} // person, loan: its monthly amount
+	err := rowsEach(ctx, q, `SELECT a.staff_user_id, -a.balance, -p.amount,
+			COALESCE(r.id, 0), COALESCE((r.detail->'advance'->>'per_month')::bigint, 0)
+		FROM wallet_accounts a JOIN wallet_postings p ON p.account_id = a.id JOIN wallet_journals j ON j.id = p.journal_id
+			LEFT JOIN staff_money_moves m ON m.journal_id = j.id AND m.created_at < $3
+			LEFT JOIN staff_requests r ON r.id = m.request_id AND r.kind = 'advance' AND r.status = 'approved'
+				AND r.detail->'advance'->>'repay' = 'payroll'
+		WHERE a.kind = 'staff_due' AND a.branch_id = $1 AND a.currency = $2 AND a.balance < 0 AND p.amount < 0
+			AND j.reverses IS NULL AND NOT EXISTS (SELECT 1 FROM wallet_journals x WHERE x.reverses = j.id)
+		ORDER BY a.staff_user_id, p.seq DESC`, []any{branchID, cur, end}, func(r pgx.Rows) error {
+		var user, owed, debt, loan, monthly int64
+		if err := r.Scan(&user, &owed, &debt, &loan, &monthly); err != nil {
+			return err
+		}
+		if _, seen := left[user]; !seen {
+			left[user] = owed
+		}
+		part := min(debt, left[user])
+		left[user] -= part
+		if loan != 0 && part > 0 {
+			k := [2]int64{user, loan}
+			ofLoan[k] += part
+			perMonth[k] = monthly
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for k, owed := range ofLoan {
+		plan[k[0]] += min(perMonth[k], owed)
+	}
+	return plan, nil
 }
 
 // PayrollInput is what came off a person's pay, or went with it.

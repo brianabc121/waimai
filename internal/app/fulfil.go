@@ -629,6 +629,12 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 			FROM orders WHERE id=$1`, o.ID).Scan(&due, &fromCredit, &prepaid); err != nil {
 			return err
 		}
+		if o.Payment != "unpaid" {
+			// Paid before it left: nothing is due at the door, and what the
+			// rider typed is no cash taken (none is recorded below); the
+			// audit says so too (review 5b80f72 B02-13).
+			due, collected = 0, 0
+		}
 		if o.Payment == "unpaid" && due <= 0 && prepaid > 0 {
 			// paid in advance, the added dishes from a balance (rule P4):
 			// the order keeps the method it was paid with in advance and

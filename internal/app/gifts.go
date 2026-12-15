@@ -123,6 +123,10 @@ func giftLines(ctx context.Context, q Querier, b *Branch, brandID int64, menu *B
 	}
 	byID := map[int64]*Item{}
 	for _, it := range items {
+		// what its stock allows given this way, as the lines were priced
+		// (KC8): a table's gift is not held back by what only a takeaway
+		// uses up (review 5b80f72 B01-3)
+		it.stockFor(service)
 		byID[it.ID] = it
 	}
 	books, err := newGiftBooks(ctx, q, b.ID, service, lines, ps)

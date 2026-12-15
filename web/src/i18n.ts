@@ -276,6 +276,7 @@ const dict: Record<string, [string, string]> = {
   import_line: ['行', 'Row'], import_result: ['结果', 'Result'], 'act.create': ['新增', 'New'], 'act.create_draft': ['新增（不上架）', 'New (off sale)'], 'act.update': ['更新', 'Update'],
   'ie.category_required': ['缺少分类', 'Category missing'], 'ie.name_required': ['缺少商品名', 'Name missing'],
   'ie.price_required': ['缺少价格', 'Price missing'], 'ie.price_invalid': ['价格格式不对', 'Invalid price'],
+  'ie.timed_price': ['计时台的服务不单独收费，价格要填 0', "A timed table's service is free: enter 0 as its price"],
   'ie.station_unknown': ['工作台不存在或已停用', 'Unknown or disabled station'], 'ie.yes_no_invalid': ['是/否 填写不对', 'Use yes or no'],
   'ie.stock_invalid': ['库存格式不对', 'Invalid stock'], 'ie.text_too_long': ['文字太长', 'Text too long'],
   'ie.duplicate_of_line': ['和第 {n} 行重复', 'Duplicate of row {n}'],

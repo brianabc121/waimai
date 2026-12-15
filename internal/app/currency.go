@@ -24,14 +24,14 @@ var currencyByCountry = map[string]string{
 	"ES": "EUR", "PT": "EUR", "FI": "EUR", "GR": "EUR", "MT": "EUR", "SK": "EUR", "SI": "EUR", "EE": "EUR", "LV": "EUR",
 	"LT": "EUR", "HR": "EUR", "MC": "EUR", "SM": "EUR", "VA": "EUR", "AD": "EUR", "ME": "EUR", "XK": "EUR",
 	"CH": "CHF", "LI": "CHF", "NO": "NOK", "SE": "SEK", "DK": "DKK", "IS": "ISK", "PL": "PLN", "CZ": "CZK", "HU": "HUF",
-	"RO": "RON", "BG": "BGN", "RS": "RSD", "BA": "BAM", "MK": "MKD", "AL": "ALL", "MD": "MDL", "UA": "UAH", "BY": "BYN",
+	"RO": "RON", "BG": "EUR", "RS": "RSD", "BA": "BAM", "MK": "MKD", "AL": "ALL", "MD": "MDL", "UA": "UAH", "BY": "BYN",
 	"RU": "RUB", "GI": "GIP", "FO": "DKK", "GL": "DKK",
 	// Americas
 	"US": "USD", "CA": "CAD", "MX": "MXN", "BR": "BRL", "AR": "ARS", "CL": "CLP", "CO": "COP", "PE": "PEN", "VE": "VES",
 	"EC": "USD", "BO": "BOB", "PY": "PYG", "UY": "UYU", "GY": "GYD", "SR": "SRD", "GT": "GTQ", "HN": "HNL", "SV": "USD",
 	"NI": "NIO", "CR": "CRC", "PA": "PAB", "CU": "CUP", "DO": "DOP", "HT": "HTG", "JM": "JMD", "TT": "TTD", "BS": "BSD",
 	"BB": "BBD", "BZ": "BZD", "PR": "USD", "AG": "XCD", "DM": "XCD", "GD": "XCD", "KN": "XCD", "LC": "XCD", "VC": "XCD",
-	"AW": "AWG", "CW": "ANG", "KY": "KYD", "BM": "BMD", "VI": "USD", "VG": "USD",
+	"AW": "AWG", "CW": "XCG", "KY": "KYD", "BM": "BMD", "VI": "USD", "VG": "USD",
 	// Africa
 	"ZA": "ZAR", "NG": "NGN", "EG": "EGP", "KE": "KES", "MA": "MAD", "DZ": "DZD", "TN": "TND", "LY": "LYD", "GH": "GHS",
 	"ET": "ETB", "TZ": "TZS", "UG": "UGX", "RW": "RWF", "SD": "SDG", "SS": "SSP", "AO": "AOA", "MZ": "MZN", "ZM": "ZMW",

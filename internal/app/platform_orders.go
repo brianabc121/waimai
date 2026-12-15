@@ -692,6 +692,10 @@ func (a *App) AddPlatformFee(ctx context.Context, orderID int64, amount int64, r
 	if reason == "" || len([]rune(reason)) > 200 {
 		return nil, ErrValidation("say what the charge is for")
 	}
+	// recorded once: without a key a second press would be a second charge
+	if idemKey == "" || len(idemKey) > 100 {
+		return nil, ErrValidation("Idempotency-Key header is required")
+	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		scope := fmt.Sprintf("platform-fee:%d", o.ID)
 		req := hashJSON(map[string]any{"amount": amount, "reason": reason})
@@ -758,6 +762,9 @@ func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount
 	}
 	if reason == "" || len([]rune(reason)) > 200 {
 		return nil, ErrValidation("say why the platform took it back")
+	}
+	if idemKey == "" || len(idemKey) > 100 {
+		return nil, ErrValidation("Idempotency-Key header is required")
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		scope := fmt.Sprintf("platform-deduction:%d", o.ID)

@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"slices"
+
+	"github.com/brianabc121/waimai/internal/pricing"
 )
 
 // The head office's reconciliation and bills (docs/CHAIN_DESIGN.md §12.3,
@@ -27,6 +29,18 @@ type HQFinRecon struct {
 	StoredSpent int64 `json:"stored_spent"` // stored value spent: principal and bonus
 	Commission  int64 `json:"commission"`   // the delivery platforms' commission
 	Problems    int   `json:"problems"`     // online payments marked wrong
+}
+
+// StoreDiscounts is the part of Discounts the store pays for. Average is the
+// takings per order (0 without orders). The pages' files read them here, so
+// a sum is written once (review 5b80f72 B31-12).
+func (r HQFinRecon) StoreDiscounts() int64 { return r.Discounts - r.HQDiscounts }
+
+func (r HQFinRecon) Average() int64 {
+	if r.Count == 0 {
+		return 0
+	}
+	return pricing.MulDivRound(r.Total, 1, int64(r.Count))
 }
 
 func (r *HQFinRecon) add(x HQFinRecon) {
@@ -183,7 +197,8 @@ func (a *App) hqFinStore(ctx context.Context, branchID int64, from, to string) (
 	}
 	st := &HQFinStore{BranchID: branchID, Name: name, Currency: r.Currency, Methods: []HQFinMethod{}, Recon: finRecon(r),
 		Bill: HQFinBill{Orders: b.Orders, Cancelled: b.Cancelled, Food: b.Food, MerchantDiscount: b.MerchantDiscount,
-			PlatformDiscount: b.PlatformDiscount, Paid: b.Paid, Takings: b.Takings, Refunded: b.Refunded}}
+			// both platforms' discounts: with what customers paid they make the takings
+			PlatformDiscount: b.PlatformDiscount + b.DeliveryPlatform, Paid: b.Paid, Takings: b.Takings, Refunded: b.Refunded}}
 	for _, row := range r.Rows {
 		// the rows of the store's page: cash, card, each online channel and
 		// platform by name, store balances, stored value, session cards

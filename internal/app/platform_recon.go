@@ -132,7 +132,7 @@ func platformRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 	rows, err = q.Query(ctx, `SELECT br.id, br.name, p.id, p.name, p.names::text, p.prefix, p.color, COALESCE(sum(r.amount), 0)
 		FROM order_refunds r JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = r.branch_id
 			JOIN delivery_platforms p ON p.id = o.platform_id JOIN brands br ON br.id = o.brand_id
-		WHERE r.branch_id = $1 AND r.pay_type = 'platform'
+		WHERE r.branch_id = $1 AND r.pay_type = 'platform' AND `+liveRefund+`
 			AND (r.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
 		GROUP BY br.id, p.id`, branchID, from, to, brands)
@@ -180,8 +180,10 @@ func platformRecon(ctx context.Context, q Querier, branchID int64, brands []int6
 	}
 	for i := range out {
 		x := &out[i]
-		x.Receivable = x.Paid + x.Subsidy
-		x.Payout = x.Receivable - x.Commission - x.OtherFees - x.Deducted
+		// the same sums as on the order (platformReceivable, platformPayout),
+		// only here what the platform took back is its own column
+		x.Receivable = platformReceivable(x.Paid, x.Subsidy, 0)
+		x.Payout = platformPayout(platformReceivable(x.Paid, x.Subsidy, x.Deducted), x.Commission+x.OtherFees)
 		if len(x.Payouts) > 0 {
 			var actual int64
 			for _, p := range x.Payouts {
@@ -206,7 +208,7 @@ func brandRecon(ctx context.Context, q Querier, branchID int64, brands []int64, 
 			SELECT o.brand_id, sum(r.amount) AS refunds
 			FROM order_refunds r JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = r.branch_id
 			WHERE r.branch_id = $1 AND (r.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
-				AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
+				AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4)) AND `+liveRefund+`
 			GROUP BY o.brand_id)
 		SELECT br.id, br.name, br.code, COALESCE(p.n, 0), COALESCE(p.amount, 0), COALESCE(k.refunds, 0),
 			COALESCE(p.platform, 0), COALESCE(p.commission, 0)
@@ -303,8 +305,8 @@ func (a *App) PlatformReconOrders(ctx context.Context, branchID int64, brands []
 			&r.Paid, &r.Commission, &r.OtherFees, &r.Deducted); err != nil {
 			return nil, err
 		}
-		r.Receivable = r.Paid + r.Subsidy
-		r.Payout = r.Receivable - r.Commission - r.OtherFees - r.Deducted
+		r.Receivable = platformReceivable(r.Paid, r.Subsidy, 0)
+		r.Payout = platformPayout(platformReceivable(r.Paid, r.Subsidy, r.Deducted), r.Commission+r.OtherFees)
 		out = append(out, r)
 	}
 	return out, rows.Err()

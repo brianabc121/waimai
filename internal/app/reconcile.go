@@ -71,6 +71,18 @@ func (w reconWin) paidAll() string {
 // paidInPeriod is the orders paid on the store's days $2..$3.
 var paidInPeriod = reconWin{}.paid()
 
+// takenSQL is what an order's payment method took: what the order came to
+// less the parts paid from a balance, stored value, a pack or a top-up in
+// cash. The row of a method and the list of its payments both count it here
+// (review 5b80f72 B05-2).
+const takenSQL = `(` + receivableSQL + ` - o.credit_paid - o.topup_cash - o.pack_paid)`
+
+// liveRefund leaves out what a platform took back on an order cancelled
+// afterwards: paid() no longer counts the order, so its deduction is not
+// among the refunds either (review 5b80f72 B03-6). For queries that name
+// the refund r and its order o.
+const liveRefund = `NOT (r.pay_type = 'platform' AND o.acceptance_status IN ('cancelled', 'rejected'))`
+
 // Brands narrows a page that can be read for the whole store or by brand
 // (docs/MULTI_BRAND_DESIGN.md §12) to some of the store's brands; nil is the
 // whole store, which is the only view that shows the cash drawer, since the
@@ -241,6 +253,15 @@ type CashCount struct {
 	Corrections int `json:"corrections,omitempty"`
 }
 
+// Diff is what the count found more (or, negative, less) than expected.
+func (k CashCount) Diff() int64 { return k.Counted - k.Expected }
+
+// Stored is the cash stored value brought, less stored value paid out in cash.
+func (c ReconCash) Stored() int64 { return c.StoredIn - c.StoredOut }
+
+// Packs is the cash session cards brought, less cards given back in cash.
+func (c ReconCash) Packs() int64 { return c.PacksIn - c.PacksOut }
+
 // ReconDiscounts is what the store gave away in the period.
 type ReconDiscounts struct {
 	Promotion int64 `json:"promotion"`
@@ -339,9 +360,9 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	rows, err := a.DB.Query(ctx, `SELECT `+payTypeSQL+` AS pt, COALESCE(o.pay_channel_id, 0),
 			CASE WHEN `+payTypeSQL+` = 'platform' THEN COALESCE(o.platform_id, 0) ELSE 0 END,
 			COALESCE(max(c.name), max(dp.name), max(o.pay_method), ''), COALESCE(max(c.names::text), max(dp.names::text), '{}'),
-			count(*), COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash - o.pack_paid), 0),
-			COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash - o.pack_paid) FILTER (WHERE o.service_type = 'dine_in'), 0),
-			COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash - o.pack_paid) FILTER (WHERE o.service_type <> 'dine_in'), 0),
+			count(*), COALESCE(sum(`+takenSQL+`), 0),
+			COALESCE(sum(`+takenSQL+`) FILTER (WHERE o.service_type = 'dine_in'), 0),
+			COALESCE(sum(`+takenSQL+`) FILTER (WHERE o.service_type <> 'dine_in'), 0),
 			count(*) FILTER (WHERE pc.status = 'ok'), count(*) FILTER (WHERE pc.status = 'problem'),
 			count(*) FILTER (WHERE pc.status IS NULL), COALESCE(sum(o.topup_cash), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
@@ -495,7 +516,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 			COALESCE(sum(r.to_credit + r.revoked_credit - r.principal_part - r.bonus_part), 0), COALESCE(sum(r.principal_part + r.bonus_part), 0)
 		FROM order_refunds r JOIN branches b ON b.id = r.branch_id JOIN orders o ON o.id = r.order_id
 		WHERE r.branch_id = $1 AND `+w.in("r.created_at")+`
-			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4)) AND `+liveRefund,
 		branchID, from, to, brands).Scan(&out.Refunds.Count, &out.Refunds.Total, &out.Refunds.Cash, &out.Refunds.ToCredit,
 		&out.Refunds.ToStored); err != nil {
 		return nil, err
@@ -747,7 +768,7 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 		return nil, ErrValidation("unknown status")
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.paid_at, o.service_type, o.table_name,
-			COALESCE(o.pay_channel_id, 0), COALESCE(c.name, o.pay_method), COALESCE(c.names::text, '{}'), o.total, `+overpaidSQL+`,
+			COALESCE(o.pay_channel_id, 0), COALESCE(c.name, o.pay_method), COALESCE(c.names::text, '{}'), `+takenSQL+`, `+overpaidSQL+`,
 			COALESCE((SELECT u.display_name FROM delivery_tasks t JOIN users u ON u.id = t.rider_id
 				WHERE t.order_id = o.id AND t.status = 'delivered'), (SELECT u.display_name FROM users u WHERE u.id = o.placed_by), ''),
 			COALESCE(pc.status, ''), COALESCE(pc.note, ''), COALESCE(cu.display_name, ''), pc.checked_at

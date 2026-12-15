@@ -641,7 +641,11 @@ func claimPromotionAs(ctx context.Context, tx pgx.Tx, branchID, promoID, orderID
 			return err
 		}
 	}
-	if limit != nil {
+	// A limit per customer counts by the phone number. A guest who left none
+	// (a walk-in, a table) is not counted with every other such guest: the
+	// bill showed them the promotion, as loadPromotions counts nothing for
+	// them either (review 5b80f72 B01-11).
+	if limit != nil && phone != "" {
 		var used int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM promotion_redemptions
 			WHERE (promotion_id=$1 OR hq_promotion_id=$3) AND phone=$2 AND status='applied'`, promoID, phone, hqID).Scan(&used); err != nil {
