@@ -9,7 +9,7 @@ import type { Post } from '../../types'
 import ExportLink from './ExportLink.vue'
 import StaffTabs from './StaffTabs.vue'
 import WorkShiftPick from './WorkShiftPick.vue'
-import { addDays, clock, dayOf, hm, monthStart, weekday } from './time'
+import { addDays, clock, dayOf, hm, monthStart, stepPeriod, weekday } from './time'
 import '../work/strings'
 import './strings'
 import './report.css'
@@ -56,9 +56,10 @@ function choose(p: Preset) {
 }
 const single = computed(() => from.value === to.value)
 const span = computed(() => Math.round((Date.parse(to.value) - Date.parse(from.value)) / 86400000) + 1)
+// a step never goes past today (stepPeriod, review 5b80f72 F03-20)
 function step(n: number) {
-  const days = span.value * n
-  from.value = addDays(from.value, days); to.value = addDays(to.value, days)
+  const [f, e] = stepPeriod(from.value, to.value, n, today.value)
+  from.value = f; to.value = e
   preset.value = single.value && to.value === today.value ? 'today' : single.value && to.value === addDays(today.value, -1) ? 'yesterday' : 'custom'
 }
 function openDay(d: string) { from.value = to.value = d; preset.value = d === today.value ? 'today' : 'custom' }

@@ -94,8 +94,12 @@ try {
   await page.click(tid('mo-pickup'))
   await page.fill(tid('mo-pick'), 'b1')
   await page.waitForSelector(`${tid('mo-pick-drop')} .it.on:has-text("卤肉饭")`)
+  // the total read once the store has priced it: before that the page shows
+  // its own sum, without a promotion running now (夜宵九折 from 22:00)
+  const priced = page.waitForResponse(r => r.url().includes('/staff-quotes') && r.request().method() === 'POST')
   await page.press(tid('mo-pick'), 'Enter')
-  await page.waitForFunction(() => /₱/.test(document.querySelector('[data-testid=mo-total]')?.textContent || ''))
+  const quoted = (await (await priced).json()).totals.total / 100
+  await page.waitForFunction(v => Math.abs(Number((document.querySelector('[data-testid=mo-total]')?.textContent || '').replace(/[^0-9.]/g, '')) - v) < 0.005, quoted)
   const before = money(await page.locator(tid('mo-total')).innerText())
   await page.click(tid('mo-adj'))
   await page.waitForSelector(tid('adj-sheet'))

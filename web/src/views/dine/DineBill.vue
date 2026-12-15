@@ -40,7 +40,8 @@ function source(it: OrderItem) {
   if (it.batch_source === 'staff') return it.batch_by ? t('dd.src.staff', { name: it.batch_by }) : t('dd.src.staff0')
   return t(`dd.src.${it.batch_source}`)
 }
-const clock = (iso?: string) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+// by the store's clock, as the rest of the bill (review 5b80f72 F02-37)
+const clock = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: props.bill.order.timezone || undefined }) : ''
 function st(it: OrderItem): [string, string] {
   if (it.prep_status === 'cancelled') return ['void', t('dd.st.void')]
   if (it.served_at) return ['served', t('dd.st.served')]
@@ -53,7 +54,7 @@ const detail = (it: OrderItem) => [...it.options.map(o => o.name), ...(it.note_t
 const sel = ref<number | null>(null)
 async function act(it: OrderItem, action: 'serve' | 'rush') {
   error.value = ''
-  try { emit('update', await post<Bill>(`/merchant/bill-items/${it.id}/${action}`, {})) } catch (e) { error.value = (e as Error).message }
+  try { const b = await post<Bill>(`/merchant/bill-items/${it.id}/${action}`, {}); own(b); emit('update', b) } catch (e) { error.value = (e as Error).message }
 }
 // Lines from before options kept their id are matched by name against the menu.
 function again(it: OrderItem) {
@@ -66,7 +67,7 @@ function again(it: OrderItem) {
 const voiding = ref<OrderItem | null>(null)
 const reasons = computed(() => props.presets?.void_reasons?.length ? presetList(props.presets, 'void_reasons') : undefined)
 function startVoid(it: OrderItem) { voiding.value = it }
-function voided(b: Bill) { voiding.value = null; sel.value = null; emit('update', b) }
+function voided(b: Bill) { voiding.value = null; sel.value = null; own(b); emit('update', b) }
 
 // ---- payment ----
 const paying = ref(props.payFirst || !props.phone)
@@ -115,15 +116,24 @@ const adjLabel = computed(() => {
   return parts.join(' · ') + (a.reason ? ` · ${a.reason}` : '')
 })
 
-function resetPay() { pay.digits = ''; pay.manifest = o.value.manifest_version; adjust.value = null; adjTotals.value = null }
+function resetPay(manifest = o.value.manifest_version) { pay.digits = ''; pay.manifest = manifest; adjust.value = null; adjTotals.value = null }
 resetPay()
-watch(() => o.value.manifest_version, v => { if (pay.manifest && v !== pay.manifest) { resetPay(); error.value = t('bill_changed') } })
+// The bill changed under the cashier (another device): what was typed is
+// for the old bill. The cashier's own change (a void, the balance paid) is
+// not "changed" news: its version is taken as it comes (review 5b80f72 F02-31).
+let ownManifest = 0
+function own(b: Bill | Order) { ownManifest = 'order' in b ? b.order.manifest_version : b.manifest_version }
+watch(() => o.value.manifest_version, v => {
+  if (!pay.manifest || v === pay.manifest) return
+  if (v === ownManifest) { pay.manifest = v; return }
+  resetPay(); error.value = t('bill_changed')
+})
 // amounts are typed in major units; the bill is in minor units
 // what is still collected: the bill less what the customer's store balance paid (docs/REFUND_BALANCE_DESIGN.md §5)
 const total = computed(() => tot.value.total)
 const due = computed(() => Math.max(0, tot.value.total - (o.value.credit_paid ?? 0)))
 const spending = ref(false)
-function spent(order: Order) { spending.value = false; emit('update', { ...props.bill, order }); resetPay() }
+function spent(order: Order) { spending.value = false; own(order); emit('update', { ...props.bill, order }); resetPay(order.manifest_version) }
 const received = computed(() => pay.digits ? toMinor(pay.digits) : due.value)
 const change = computed(() => received.value - due.value)
 const canClose = computed(() => !cooking.value && change.value >= 0 && !pay.busy && (choice.value.type !== 'online' || !!choice.value.channel_id))
@@ -159,7 +169,9 @@ async function close() {
     else if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') error.value = t('bill_changed')
     else if (e instanceof ApiError && e.code === 'ITEMS_IN_PROGRESS') error.value = t('dd.cooking_block', { n: e.details?.count ?? '' })
     else error.value = (e as Error).message
-    resetPay()
+    // what was typed is kept for another try, unless the bill is not the one
+    // it was typed for (review 5b80f72 F02-31)
+    if (e instanceof ApiError && (e.code === 'VERSION_CONFLICT' || e.code === 'QUOTE_CHANGED')) resetPay()
   }
   pay.busy = false
 }

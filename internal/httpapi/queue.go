@@ -82,6 +82,7 @@ func (s *Server) takeTicketGuest(c *gin.Context) {
 		return
 	}
 	in.Source, in.Priority, in.Reason = "qr", false, ""
+	in.Key = c.GetHeader("Idempotency-Key") // a lost answer: the same number (F02-19)
 	if in.Lang == "" {
 		in.Lang, _ = c.Cookie("lang")
 	}
@@ -196,6 +197,7 @@ func (s *Server) takeTicketDesk(c *gin.Context, bid int64) {
 		in.Source = "paper"
 	}
 	in.Client = ""
+	in.Key = c.GetHeader("Idempotency-Key") // F02-38
 	if in.Priority && !allowed(c, bid, pQueueJump) {
 		return
 	}
@@ -254,12 +256,12 @@ func (s *Server) ticketAction(c *gin.Context, bid int64) {
 }
 
 func (s *Server) queueLog(c *gin.Context, bid int64) {
-	l, err := s.App.QueueLog(c, bid, c.Query("date"))
+	day, l, err := s.App.QueueLogDay(c, bid, c.Query("date"))
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"events": l})
+	c.JSON(200, gin.H{"events": l, "date": day})
 }
 
 func (s *Server) pauseQueue(c *gin.Context, bid int64) {

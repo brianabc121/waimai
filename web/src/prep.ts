@@ -23,9 +23,13 @@ export interface NewStoreLimits {
 
 export const prep = reactive<{ branch: number; info: StorePrep | null }>({ branch: 0, info: null })
 
+// only the store asked for last sets the bar: a late answer for the store
+// before is dropped (review 5b80f72 F02-35)
+let prepSeq = 0
 export async function loadPrep(branch: number): Promise<StorePrep | null> {
+  const n = ++prepSeq
   const info = await get<StorePrep>(`/merchant/branches/${branch}/prep`).catch(() => null)
-  prep.branch = branch; prep.info = info
+  if (n === prepSeq) { prep.branch = branch; prep.info = info }
   return info
 }
 

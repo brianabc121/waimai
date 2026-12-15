@@ -5,23 +5,34 @@ import { onMounted, ref, watch } from 'vue'
 import { get } from '../../api'
 import { t } from '../../i18n'
 import { qErr } from '../../queue'
+import { latest } from '../../retry'
+import { addDays } from '../staff/time'
 
 interface Entry { id: number; ticket_id: number; number: string; people: number; action: string; actor: string; detail: Record<string, any>; at: string }
 const props = defineProps<{ base: string }>()
 const date = ref('')
+// day: the store's day the list is for, as the server said (the arrows step
+// from it; review 5b80f72 F02-13: a UTC date made in UTC+8 jumped two days back
+// and never got past the 13th going forward).
+const day = ref('')
 const rows = ref<Entry[] | null>(null)
 const error = ref('')
 
+const turn = latest()
 async function load() {
-  try { rows.value = (await get<{ events: Entry[] }>(`${props.base}/log${date.value ? '?date=' + date.value : ''}`)).events; error.value = '' }
-  catch (e) { error.value = qErr(e) }
+  const mine = turn.next()
+  try {
+    const got = await get<{ events: Entry[]; date?: string }>(`${props.base}/log${date.value ? '?date=' + date.value : ''}`)
+    if (!mine()) return
+    rows.value = got.events; day.value = got.date ?? date.value; error.value = ''
+  } catch (e) { if (mine()) error.value = qErr(e) }
 }
 onMounted(load)
 watch(date, load)
 function shift(d: number) {
-  const base = date.value ? new Date(date.value + 'T12:00:00') : new Date()
-  base.setDate(base.getDate() + d)
-  date.value = base.toISOString().slice(0, 10)
+  const from = date.value || day.value
+  if (!from) return
+  date.value = addDays(from, d)
 }
 const action = (a: string) => t('qu.log.a.' + a)
 function detail(e: Entry): string {

@@ -177,7 +177,7 @@ async function setActive(tb: DiningTable, active: boolean) {
             <tr v-for="b in recent" :key="b.session_id">
               <td><b class="ox-strong">{{ b.table_name }}</b></td><td><span class="ox-code">{{ b.order.public_no }}</span></td><td class="num"><span class="ox-money">{{ money(b.order.totals.total, cur) }}</span></td>
               <td class="num">{{ b.order.amount_received != null ? money(b.order.amount_received, cur) : '—' }}<span v-if="b.order.pay_method" class="muted"> · {{ b.order.pay_method }}</span></td>
-              <td>{{ b.closed_at ? new Date(b.closed_at).toLocaleString() : '' }}</td>
+              <td>{{ b.closed_at ? new Date(b.closed_at).toLocaleString(undefined, { timeZone: b.order.timezone || undefined }) : '' }}</td>
               <td class="right"><span class="ox-ops"><button class="op red" @click="bill = b">{{ t('bill') }}</button></span></td>
             </tr>
           </tbody>

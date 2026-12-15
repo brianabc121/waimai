@@ -29,6 +29,7 @@ extend({
   'rc.pf.note_ph': ['备注，如结算单号', 'Note, e.g. statement number'],
   'rc.pf.detail': ['逐单明细', 'Orders'],
   'rc.pf.detail_hint': ['逐单的平台扣款是这张单的全部扣款，不分日期', "Taken back per order is all of that order's deductions, whatever the date"],
+  'rc.pf.del_q': ['删除结算周期 {f} ~ {t} 填的实际到账 {a}？', 'Delete the payout of {a} typed for {f} ~ {t}?'],
 })
 
 interface Payout { id: number; brand_id: number; platform_id: number; from: string; to: string; amount: number; note: string; by: string; at: string }
@@ -68,14 +69,22 @@ const typeTotal = computed(() => props.types.reduce((s, x) => s + x.count, 0))
 // the orders under a brand's shop on a platform
 const open = ref('')
 const orders = ref<POrder[]>([])
+// listErr: what failed in the list itself (opening a shop's orders, deleting
+// a payout); the entry form keeps its own (review 5b80f72 F03-6, F03-25).
+const listErr = ref('')
 let asked = 0
 async function toggle(p: ReconPlatform) {
   const k = shopKey(p), n = ++asked
+  listErr.value = ''
   if (open.value === k) { open.value = ''; return }
   open.value = k; orders.value = []
-  const got = (await get<{ orders: POrder[] }>(`/merchant/branches/${props.bid}/reconcile/platform-orders?from=${props.from}&to=${props.to}` +
-    `&platform=${p.platform_id}&brand=${p.brand_id}`)).orders
-  if (n === asked) orders.value = got
+  try {
+    const got = (await get<{ orders: POrder[] }>(`/merchant/branches/${props.bid}/reconcile/platform-orders?from=${props.from}&to=${props.to}` +
+      `&platform=${p.platform_id}&brand=${p.brand_id}`)).orders
+    if (n === asked) orders.value = got
+  } catch (e) {
+    if (n === asked) { open.value = ''; listErr.value = (e as Error).message }
+  }
 }
 
 // the actual payout, typed in from the platform's statement for the chosen dates
@@ -101,12 +110,14 @@ async function save() {
 // over December's 12,000.00).
 watch(() => [props.from, props.to, props.bid], () => {
   asked++
-  open.value = ''; orders.value = []
+  open.value = ''; orders.value = []; listErr.value = ''
   Object.assign(form, { key: '', amount: '', note: '', error: '' })
 })
 async function drop(x: Payout) {
+  if (!confirm(t('rc.pf.del_q', { f: x.from, t: x.to, a: m(x.amount) }))) return
+  listErr.value = ''
   try { await api('DELETE', `/merchant/branches/${props.bid}/reconcile/platform-payouts/${x.id}`); emit('changed') }
-  catch (e) { form.error = (e as Error).message }
+  catch (e) { listErr.value = (e as Error).message }
 }
 </script>
 
@@ -140,6 +151,7 @@ async function drop(x: Payout) {
   <div v-if="platforms.length" class="ox-panel ox-scroll" data-testid="rc-platforms">
     <div class="ox-panel-h"><h2>{{ t('rc.pf.title') }}</h2></div>
     <p class="muted small" style="margin:0 0 8px">{{ t('rc.pf.hint') }}</p>
+    <div v-if="listErr" class="banner bad small" data-testid="rc-pf-err">{{ listErr }}</div>
     <table class="data pf">
       <thead><tr><th>{{ t('po.platform') }}</th><th class="r">{{ t('rc.pf.orders') }}</th><th class="r">{{ t('rc.pf.subtotal') }}</th>
         <th class="r">{{ t('po.merchant') }}</th><th class="r">{{ t('po.platform_funded') }}</th><th class="r">{{ t('po.receivable') }}</th>

@@ -43,11 +43,16 @@ const close = () => { view.value = null; one.value = null; void load() }
 const one = ref<StaffAction | null>(null)
 const urls = ref<Record<number, string>>({})
 const big = ref<string | null>(null)
+// opened again after a step on it (签收, 公开): the way back stays, and so does
+// a 我的说明 not sent yet (review 5b80f72 F03-29)
 async function openOne(id: number) {
-  error.value = ''; tr.value = null; explain.value = ''
+  const again = view.value === 'one' && one.value?.id === id
+  error.value = ''
+  if (!again) { tr.value = null; explain.value = '' }
   try {
     one.value = await get<StaffAction>(`/work/actions/${id}?lang=${locale.value}`)
-    back.value = view.value === 'list'; view.value = 'one'
+    if (!again) back.value = view.value === 'list'
+    view.value = 'one'
     for (const f of one.value.files ?? []) if (!urls.value[f]) { try { urls.value[f] = await blob(`/staff-action-files/${f}`) } catch { /* gone */ } }
   } catch (e) { error.value = jgError(e) }
 }
@@ -62,7 +67,7 @@ const ack = () => act(() => post(`/work/actions/${one.value!.id}/ack`))
 const setPublic = (on: boolean) => act(() => post(`/work/actions/${one.value!.id}/public`, { on }))
 const monthText = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString(locale.value, { year: 'numeric', month: 'long' })
 const explain = ref('')
-const sendExplain = () => { if (explain.value.trim()) void act(() => post(`/work/actions/${one.value!.id}/explain`, { text: explain.value })) }
+const sendExplain = () => { if (explain.value.trim()) void act(() => post(`/work/actions/${one.value!.id}/explain`, { text: explain.value }).then(() => { explain.value = '' })) }
 // the store's words in my language, by machine, when asked (§13)
 const tr = ref<ActionText | null>(null)
 async function translate() {

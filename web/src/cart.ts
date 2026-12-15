@@ -1,5 +1,6 @@
 import { reactive, watch } from 'vue'
 import type { Item } from './types'
+import { keepSet } from './keep.ts'
 
 // basket is 1 to MAX_BASKETS: a customer may keep the dishes of one order apart (one bowl each, say).
 // option_ids may name one choice more than once (珍珠 ×2).
@@ -42,7 +43,7 @@ export function useCart(slug: string) {
   return cart
 }
 
-watch(cart, c => { if (c.slug) localStorage.setItem('cart:' + c.slug, JSON.stringify(c)) }, { deep: true })
+watch(cart, c => { if (c.slug) keepSet('cart:' + c.slug, JSON.stringify(c)) }, { deep: true })
 
 export const lineKey = (basket: number, itemId: number, ids: number[], note: string, tags: number[] = []) =>
   `${basket}|${itemId}:${ids.join(',')}:${[...tags].sort((a, b) => a - b).join(',')}:${note.trim()}`

@@ -31,6 +31,16 @@ export interface PasteResult {
 }
 
 export const PASTE_MAX = 1000
+
+// lowHalf: the second half of a character written as two UTF-16 units (an emoji)
+const lowHalf = (s: string, i: number) => i > 0 && i < s.length && (s.charCodeAt(i) & 0xfc00) === 0xdc00
+
+// cutText keeps at most max units of the text, never half an emoji: a cut
+// that would fall inside one comes before it (review 5b80f72 F02-41).
+export function cutText(s: string, max: number): string {
+  if (s.length <= max) return s
+  return s.slice(0, lowHalf(s, max) ? max - 1 : max)
+}
 export const KINDS: PasteKind[] = ['name', 'phone', 'address', 'unit', 'note', 'none']
 
 export interface Part { s: string; from: number; to: number; kind: PartKind; unsure?: boolean }
@@ -60,8 +70,8 @@ export function parts(text: string, r: PasteResult | null, kinds: PasteForce[] =
   const out: Part[] = []
   for (let i = 0; i < n;) {
     let j = i + 1
-    while (j < n && kind[j] === kind[i] && unsure[j] === unsure[i]) j++
-    // a pair of UTF-16 halves is never cut in two
+    // a pair of UTF-16 halves is never cut in two (review 5b80f72 F02-41)
+    while (j < n && ((kind[j] === kind[i] && unsure[j] === unsure[i]) || lowHalf(text, j))) j++
     out.push({ s: text.slice(i, j), from: i, to: j, kind: kind[i], ...(unsure[i] && kind[i] ? { unsure: true } : {}) })
     i = j
   }

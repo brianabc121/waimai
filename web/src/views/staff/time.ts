@@ -27,7 +27,12 @@ export function fromInput(local: string, tz: string): string | null {
 /** hours since midnight of `day` in the zone, may be below 0 or above 24 */
 export const hoursInto = (iso: string | number, day: string, tz: string) =>
   ((typeof iso === 'number' ? iso : Date.parse(iso)) - Date.parse(fromInput(day + 'T00:00', tz)!)) / 3600000
-export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+export const addDays = (day: string, n: number) => {
+  const at = Date.parse(day + 'T00:00:00Z')
+  // an empty or broken date stays as it is: the arrows do nothing on it,
+  // rather than throw (review 5b80f72 F03-16)
+  return Number.isNaN(at) ? day : new Date(at + n * 86400000).toISOString().slice(0, 10)
+}
 export const monthStart = (day: string) => day.slice(0, 8) + '01'
 export const monthEnd = (day: string) => { const [y, m] = day.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) }
 export const addMonths = (day: string, n: number) => { const [y, m] = day.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10) }
@@ -35,3 +40,22 @@ export const weekday = (day: string) => new Date(day + 'T00:00:00Z').getUTCDay()
 /** minutes as "4:12" */
 export const hm = (min: number) => { const r = Math.round(min); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}` }
 export const metres = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`
+
+// stepPeriod moves a period of days by n of its own lengths, never past
+// today: it then stops at today and keeps its length (review 5b80f72 F03-20)
+export function stepPeriod(from: string, to: string, n: number, today: string): [string, string] {
+  const len = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1
+  let f = addDays(from, len * n), e = addDays(to, len * n)
+  if (e > today) { e = today; f = addDays(e, 1 - len) }
+  return [f, e]
+}
+
+// startAt: a time of day [start, end) in minutes (end past 1440 is past
+// midnight) with its start moved to x. The end stays where it was, past
+// midnight if it was, unless the start passes a same-day end: then the time
+// keeps its length (review 5b80f72 F03-19: 09:00–12:00 started at 13:00 was
+// 13:00–12:00).
+export function startAt(start: number, end: number, x: number): [number, number] {
+  const len = end - start, endAt = end % 1440, overnight = end >= 1440
+  return [x, endAt > x ? endAt : overnight ? endAt + 1440 : x + (len > 0 && len < 1440 ? len : 60)]
+}

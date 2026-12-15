@@ -31,7 +31,7 @@ const leaves = (n: PickupNumber) => n.leaves_at ? Math.max(0, Math.ceil((new Dat
     <section class="ox-panel">
       <div class="ox-panel-h"><h2>{{ t('qu.pk.ready') }} <span class="n">{{ board?.ready.length ?? 0 }}</span></h2></div>
       <div v-if="board && !board.ready.length" class="ox-empty">{{ t('qu.pk.empty') }}</div>
-      <div v-for="(n, i) in board?.ready ?? []" :key="n.order_id" class="rd" :class="{ new: i === 0 && minsSince(n.stamp, now) < 2 }" :data-code="n.code" data-testid="qp-ready">
+      <div v-for="(n, i) in board?.ready ?? []" :key="n.order_id" class="rd" :class="{ new: i === 0 && !!n.stamp && minsSince(n.stamp, now) < 2 }" :data-code="n.code" data-testid="qp-ready">
         <div class="no">{{ n.code }}</div>
         <div class="tx">
           <b>{{ n.items || '—' }}</b>

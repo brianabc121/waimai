@@ -290,8 +290,21 @@ function device(): string {
 // A field nobody sees: robots fill it in (§8.5).
 const website = ref('')
 
+// made: the store /signup opened. Signing in after it is its own step: when
+// only that failed, pressing again signs in and does not ask for a second
+// store, which the server refuses as 手机号已注册 (review 5b80f72 F03-11).
+const made = ref(0)
+async function enter(branchId: number) {
+  busy.value = true; error.value = ''
+  try {
+    await signedUp(branchId)
+    router.replace('/merchant/start')
+  } catch { error.value = t('su.made_retry') }
+  finally { busy.value = false }
+}
 async function create() {
   if (busy.value) return
+  if (made.value) return enter(made.value)
   error.value = check3()
   if (error.value) return
   busy.value = true
@@ -309,8 +322,7 @@ async function create() {
       place: where3, agree: agreed.value, from: from || 'other', device: device(), lang: locale.value,
       website: website.value, elapsed_ms: Date.now() - opened,
     })
-    await signedUp(out.branch_id)
-    router.replace('/merchant/start')
+    made.value = out.branch_id
   } catch (e) {
     error.value = describe(e)
     // The number or its code was the trouble: back to where they are typed.
@@ -319,6 +331,7 @@ async function create() {
       if (e.code === 'OTP_INVALID') code.value = ''
     }
   } finally { busy.value = false }
+  if (made.value) await enter(made.value)
 }
 
 onMounted(async () => {

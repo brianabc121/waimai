@@ -29,9 +29,15 @@ const showActual = ref(true)
 const at = ref(0) // seconds since the start, for the slider
 const playing = ref(false)
 
+// the slider follows the trip only when it was at the end (or on the first
+// read): one dragged back to look at ten minutes ago stays there through the
+// 30-second refresh (review 5b80f72 F03-34)
 async function load() {
-  try { d.value = await get<Detail>(`/merchant/branches/${bid}/trips/${route.params.id}`); error.value = ''; at.value = duration.value }
-  catch (e) { error.value = (e as Error).message }
+  try {
+    const follow = !d.value || at.value >= duration.value
+    d.value = await get<Detail>(`/merchant/branches/${bid}/trips/${route.params.id}`); error.value = ''
+    if (follow && !playing.value) at.value = duration.value
+  } catch (e) { error.value = (e as Error).message }
 }
 void load()
 void loadMapsKey().then(k => (key.value = k))

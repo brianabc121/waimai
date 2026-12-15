@@ -39,6 +39,10 @@ type Tab = 'orders' | 'dishes' | 'done'
 const tab = ref<Tab>((['orders', 'dishes', 'done'] as const).find(x => x === route.query.tab) ?? 'orders')
 const type = ref<'all' | 'delivery' | 'pickup' | 'dine_in'>('all')
 const station = ref<string>('all')
+// the station is picked on the orders tab and counts only there: the dishes
+// tab and the counts on top, which show no such choice, see every station
+// (review 5b80f72 F02-17)
+const onStation = computed(() => tab.value === 'orders' ? station.value : 'all')
 const sort = ref<'wait' | 'placed'>('wait')
 const onlyLate = ref(false)
 const split = ref(true)
@@ -99,8 +103,8 @@ interface Card { o: Order; lines: OrderItem[]; col: Column; minutes: number; fre
 function card(o: Order): Card | null {
   const all = kitchenLines(o)
   if (o.service_type === 'dine_in' && !all.length) return null // everything is at the table
-  const lines = station.value === 'all' ? all : all.filter(i => stationKey(i) === station.value)
-  if (station.value !== 'all' && !lines.length) return null
+  const lines = onStation.value === 'all' ? all : all.filter(i => stationKey(i) === onStation.value)
+  if (onStation.value !== 'all' && !lines.length) return null
   const starts = (lines.length ? lines : all).map(i => i.kitchen_at).filter(Boolean) as string[]
   const start = starts.sort()[0] ?? o.release_at ?? o.accepted_at ?? o.created_at
   const free = o.items.filter(i => !i.needs_prep && i.prep_status !== 'cancelled' && !i.served_at).reduce((n, i) => n + i.qty, 0)
@@ -142,7 +146,7 @@ function outStatus(o: Order): string {
 // the card's dishes by batch; the original order has no header unless it has add-ons
 function groups(c: Card) {
   const ids = new Set(c.lines.map(i => i.id))
-  const free = station.value === 'all' ? c.o.items.filter(i => !i.needs_prep && i.prep_status !== 'cancelled' && !i.served_at) : []
+  const free = onStation.value === 'all' ? c.o.items.filter(i => !i.needs_prep && i.prep_status !== 'cancelled' && !i.served_at) : []
   const keep = (i: OrderItem) => ids.has(i.id) || free.includes(i)
   return itemsByBatch(c.o).map(g => ({ ...g, items: g.items.filter(keep) })).filter(g => g.items.length)
 }

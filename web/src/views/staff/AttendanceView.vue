@@ -89,7 +89,11 @@ const wsNames = computed(() => {
   for (const s of data.value?.shifts ?? []) for (const x of s.work_shifts ?? []) if (!names.includes(x.name)) names.push(x.name)
   return names
 })
-const inFilter = (s: Shift) => !wsFilter.value || (s.work_shifts ?? []).some(x => x.name === wsFilter.value)
+// The shift filter is the day view's: the month (which shows no such choice)
+// counts every shift, and the day's numbers on top count the same shifts as
+// the rows under them (review 5b80f72 F03-5).
+const filtering = computed(() => mode.value === 'day' && !!wsFilter.value)
+const inFilter = (s: Shift) => !filtering.value || (s.work_shifts ?? []).some(x => x.name === wsFilter.value)
 const byUser = computed(() => {
   const m = new Map<number, Shift[]>()
   for (const s of (data.value?.shifts ?? []).filter(inFilter)) (m.get(s.user_id) ?? m.set(s.user_id, []).get(s.user_id)!).push(s)
@@ -103,14 +107,14 @@ const colors = ['#d9480f', '#1d4ed8', '#18794e', '#7c3aed', '#b45309', '#0e7490'
 // ---- by day ----
 const rows = computed(() => {
   const all = (data.value?.staff ?? []).map(p => ({ p, shifts: byUser.value.get(p.id) ?? [] }))
-  if (wsFilter.value) return all.filter(r => r.shifts.length)
+  if (filtering.value) return all.filter(r => r.shifts.length)
   return [...all.filter(r => r.shifts.length), ...all.filter(r => !r.shifts.length && r.p.active && !r.p.gone)]
 })
 const worked = computed(() => rows.value.filter(r => live(r.shifts).length))
 const absent = computed(() => rows.value.filter(r => !live(r.shifts).length && !leaveOn(r.p.id, day.value)).map(r => r.p.display_name))
-const onNow = computed(() => (data.value?.shifts ?? []).filter(s => !s.voided && !s.ended_at).length)
+const onNow = computed(() => allShifts.value.filter(s => !s.voided && !s.ended_at).length)
 const activeCount = computed(() => (data.value?.staff ?? []).filter(p => p.active && !p.gone).length)
-const allShifts = computed(() => data.value?.shifts ?? [])
+const allShifts = computed(() => (data.value?.shifts ?? []).filter(inFilter))
 const nowH = computed(() => day.value === today.value && data.value ? hoursInto(data.value.now, day.value, tz.value) : null)
 const pct = (h: number) => Math.max(0, Math.min(100, h / 24 * 100))
 function bar(s: Shift) {

@@ -132,9 +132,15 @@ export function cartTagRows(item: Item | undefined, ids: number[] | undefined, t
 
 // cartTags names the tags of a cart line, flat.
 export function cartTags(item: Item | undefined, ids: number[] | undefined): string[] {
+  return cartTagChips(item, ids).map(x => x.name)
+}
+
+// cartTagChips is cartTags with each tag's id, in the store's order: a chip's
+// ✕ drops its own tag, not the one picked at that place (review 5b80f72 F02-2).
+export function cartTagChips(item: Item | undefined, ids: number[] | undefined): { id: number; name: string }[] {
   if (!item || !ids?.length) return []
-  const out: string[] = []
-  for (const g of item.notes ?? []) for (const x of g.tags) if (ids.includes(x.id)) out.push(mn(x))
+  const out: { id: number; name: string }[] = []
+  for (const g of item.notes ?? []) for (const x of g.tags) if (ids.includes(x.id)) out.push({ id: x.id, name: mn(x) })
   return out
 }
 

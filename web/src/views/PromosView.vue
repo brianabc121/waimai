@@ -72,7 +72,7 @@ function toggleBrand(id: number) {
   const i = form.f.brands.indexOf(id)
   if (i >= 0) { if (form.f.brands.length > 1) form.f.brands.splice(i, 1) } else form.f.brands.push(id)
 }
-onMounted(() => { void load(); void loadMenu() })
+onMounted(() => { void load().catch(e => { error.value = hqErr(e, cur) }); void loadMenu() })
 
 async function run(fn: () => Promise<unknown>) {
   error.value = ''
@@ -179,8 +179,19 @@ async function save() {
     total_quota: isItemKind(f.kind) ? null : num(f.quota), per_phone_limit: dineIn || isItemKind(f.kind) ? null : num(f.per_phone),
     item_ids: isItemKind(f.kind) ? f.items : [], brand_ids: f.brands, gift_item_id: isGift(f.kind) && f.gift !== '' ? Number(f.gift) : null,
     parcel_lines: f.scope === 'parcel' ? f.lines : [] }
-  if (await run(() => f.id ? put(`/merchant/branches/${bid}/promotions/${f.id}`, body) : post(`/merchant/branches/${bid}/promotions`, body))) form.open = false
+  // one save at a time, and a new one is that one from then on: pressing
+  // again, or after the list failed to read, does not add it twice (review
+  // 5b80f72 F03-15)
+  if (saving.value) return
+  saving.value = true
+  try {
+    if (await run(async () => {
+      if (f.id) await put(`/merchant/branches/${bid}/promotions/${f.id}`, body)
+      else f.id = (await post<{ id: number }>(`/merchant/branches/${bid}/promotions`, body)).id
+    })) form.open = false
+  } finally { saving.value = false }
 }
+const saving = ref(false)
 
 function setStatus(p: Promotion, status: string) {
   if (status === 'ended' && !confirm(t('promo_end_confirm'))) return
@@ -401,7 +412,7 @@ async function runTrial() {
         </div>
         <div class="sheet-foot row">
           <button type="button" class="btn grow" @click="form.open = false">{{ t('cancel') }}</button>
-          <button class="btn primary grow">{{ t('save') }}</button>
+          <button class="btn primary grow" :disabled="saving" data-testid="promo-save">{{ t('save') }}</button>
         </div>
       </form>
     </div>

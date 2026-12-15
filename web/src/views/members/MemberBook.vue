@@ -6,6 +6,7 @@ import { addrText } from '../../place'
 import AddrText from '../AddrText.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, put } from '../../api'
+import { latest } from '../../retry'
 import { has, money, t } from '../../i18n'
 import { session, sellsServices } from '../../session'
 import MemberServiceBox from './MemberServiceBox.vue'
@@ -26,7 +27,7 @@ interface Member {
   address_line: string; address_unit: string; address_note: string; lat: number | null; lng: number | null; note: string
   place_name?: string; place_id?: string
   expires_at: string | null; created_at: string
-  branch_id: number; branch_name: string; brand_name: string; brand_code: string; merchant_name: string; currency: string; orders: number; spent: number; last_at: string | null
+  branch_id: number; branch_name: string; brand_name: string; brand_code: string; merchant_name: string; currency: string; timezone?: string; orders: number; spent: number; last_at: string | null
   stats?: Stats
   address_count: number; addresses?: Address[]
 }
@@ -35,7 +36,7 @@ interface MemberOrder {
   id: number; public_no: string; created_at: string; channel: string; order_source: string; service_type: string
   acceptance_status: string; fulfillment_status: string; total: number; currency: string; items: string; address_line: string; linked: boolean
   // the store it was at: a head office brand's member orders at its every outlet (docs/CHAIN_DESIGN.md §9.1)
-  branch_id?: number; store_name?: string
+  branch_id?: number; store_name?: string; timezone?: string
 }
 interface Branch { id: number; name: string; merchant_id: number; merchant_name: string }
 
@@ -50,12 +51,20 @@ const branches = ref<Branch[]>([])
 
 const pad = (n: number) => String(n).padStart(6, '0')
 const two = (n: number) => String(n).padStart(2, '0')
-function when(iso: string | null): string {
+// when writes a time by the store's clock, not the computer's (review
+// 5b80f72 F02-37); a zone the browser does not know falls back to its own.
+function when(iso: string | null, tz?: string): string {
   if (!iso) return '—'
   const d = new Date(iso)
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]))
+    return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`
+  } catch {
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+  }
 }
-const day = (iso: string) => when(iso).slice(0, 10)
+const day = (iso: string, tz?: string) => when(iso, tz).slice(0, 10)
 const srcText = (s: string) => s ? (has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s) : '—'
 const minutesLeft = (m: Member) => Math.max(1, Math.ceil((new Date(m.expires_at ?? 0).getTime() - Date.now()) / 60000))
 const address = (m: Member) => addrText(m)
@@ -80,15 +89,20 @@ function query(extra: Record<string, string | number>) {
   for (const [k, v] of Object.entries(extra)) if (v !== '' && v !== 0) u.set(k, String(v))
   return '?' + u.toString()
 }
+// only the last search and the last member opened fill the page: a late
+// answer for the one before is dropped (review 5b80f72 F02-36)
+const listTurn = latest(), memberTurn = latest(), ordersTurn = latest()
 async function load() {
+  const mine = listTurn.next()
   const q = { q: f.q.trim(), status: f.status, source: f.source, sort: f.sort, page: f.page, page_size: SIZE }
   try {
     const r = props.admin
       ? await get('/admin/members' + query({ ...q, branch_id: f.branch }))
       : await get(base() + '/member-list' + query({ ...q, brand: brandPick.value }))
+    if (!mine()) return
     Object.assign(list, r, { loaded: true })
     error.value = ''
-  } catch (e) { error.value = errText(e) }
+  } catch (e) { if (mine()) error.value = errText(e) }
 }
 function search() { f.page = 1; void load() }
 function go(p: number) { f.page = p; void load() }
@@ -109,15 +123,21 @@ const memberPath = (m: Member, sub = '') => props.admin ? `/admin/members/${m.id
 const withQ = (url: string, extra: Record<string, string | number>) => url + (url.includes('?') ? '&' + query(extra).slice(1) : query(extra))
 const open = reactive({ m: null as Member | null, orders: [] as MemberOrder[], total: 0, page: 1, error: '' })
 async function show(m: Member) {
+  const mine = memberTurn.next()
+  ordersTurn.next() // the last member's orders on their way are not this one's
   Object.assign(open, { m, orders: [], total: 0, page: 1, error: '' })
   try {
-    open.m = await get<Member>(memberPath(m))
+    const one = await get<Member>(memberPath(m))
+    if (!mine()) return
+    open.m = one
     await loadOrders()
-  } catch (e) { open.error = errText(e) }
+  } catch (e) { if (mine()) open.error = errText(e) }
 }
 async function loadOrders() {
   if (!open.m) return
+  const mine = ordersTurn.next()
   const r = await get<{ items: MemberOrder[]; total: number }>(withQ(memberPath(open.m, '/orders'), { page: open.page, page_size: 10 }))
+  if (!mine()) return
   open.orders = r.items; open.total = r.total
 }
 function ordersGo(p: number) { open.page = p; void loadOrders().catch(e => { open.error = errText(e) }) }
@@ -233,7 +253,7 @@ async function save() {
               <td class="mb-addr">{{ address(m) || '—' }}<span v-if="m.address_count > 1" class="tag" :title="t('sm.a.more_title')">{{ t('sm.a.more', { n: m.address_count - 1 }) }}</span></td>
               <td class="num">{{ m.orders }}</td>
               <td class="num"><span class="ox-money">{{ money(m.spent, m.currency) }}</span></td>
-              <td class="nowrap">{{ m.last_at ? when(m.last_at) : t('sm.never') }}</td>
+              <td class="nowrap">{{ m.last_at ? when(m.last_at, m.timezone) : t('sm.never') }}</td>
               <td class="right nowrap"><span class="ox-ops acts">
                 <button class="op red" data-testid="member-view" @click="show(m)">{{ t('sm.view') }}</button>
                 <button class="op" data-testid="member-edit" @click="edit(m)">{{ t('sm.edit') }}</button></span></td>
@@ -267,7 +287,7 @@ async function save() {
             <dt>{{ t('sm.col.source') }}</dt><dd>{{ srcText(open.m.source) }}</dd>
             <template v-if="open.m.contact"><dt>{{ t('sm.d.contact') }}</dt><dd>{{ open.m.contact }}</dd></template>
             <template v-if="open.m.note"><dt>{{ t('sm.d.note') }}</dt><dd class="pre">{{ open.m.note }}</dd></template>
-            <dt>{{ t('sm.col.joined') }}</dt><dd>{{ day(open.m.created_at) }}</dd>
+            <dt>{{ t('sm.col.joined') }}</dt><dd>{{ day(open.m.created_at, open.m.timezone) }}</dd>
           </dl>
 
           <h3>{{ t('sm.a.title', { n: open.m.addresses?.length ?? 0 }) }}</h3>
@@ -281,7 +301,7 @@ async function save() {
               </div>
               <div v-if="a.note" class="small muted">{{ a.note }}</div>
               <div class="row wrap small muted">
-                <span>{{ a.uses ? t('sm.a.uses', { n: a.uses }) : t('sm.a.saved') }}</span><span>· {{ day(a.last_used_at) }}</span>
+                <span>{{ a.uses ? t('sm.a.uses', { n: a.uses }) : t('sm.a.saved') }}</span><span>· {{ day(a.last_used_at, open.m.timezone) }}</span>
                 <a v-if="a.lat != null" :href="mapLink(a)" target="_blank" rel="noopener">{{ t('sm.d.map') }}</a>
                 <span v-else>{{ t('sm.d.no_pin') }}</span>
               </div>
@@ -308,7 +328,7 @@ async function save() {
           <div v-else class="mb-orders">
             <div v-for="o in open.orders" :key="o.id" class="mb-order" data-testid="member-order">
               <div class="row wrap small">
-                <b class="mono">{{ o.public_no }}</b><span class="muted">{{ when(o.created_at) }}</span>
+                <b class="mono">{{ o.public_no }}</b><span class="muted">{{ when(o.created_at, o.timezone) }}</span>
                 <span class="tag">{{ t(o.service_type) }}</span><span class="tag info">{{ orderTag(o) }}</span>
                 <span v-if="!o.linked" class="tag">{{ t('sm.d.by_phone') }}</span>
                 <span v-if="o.branch_id && o.branch_id !== session.branchId && !admin" class="tag gold" data-testid="member-order-store">{{ o.store_name }}</span>

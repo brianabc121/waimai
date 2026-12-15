@@ -6,7 +6,8 @@
 import { onMounted, ref, watch } from 'vue'
 import { get, put } from '../api'
 import { t } from '../i18n'
-import { session } from '../session'
+import { reloadUser, session } from '../session'
+import { latest } from '../retry'
 import { type BranchPlatform, bpToPct, pctToBp, platformName } from '../platforms'
 import { deliveryBrands, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -25,10 +26,17 @@ function fill(list: BranchPlatform[]) {
 }
 // each brand has its own shops on the platforms (docs/MULTI_BRAND_DESIGN.md §10)
 const { pick: brand } = useBrandPick('platforms', deliveryBrands)
+// the brand last picked fills the form: a late answer for the one before is
+// dropped, so its values are not saved as this one's (review 5b80f72 F02-21)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''; ok.value = false
-  try { fill((await get<{ platforms: BranchPlatform[] }>(`/merchant/branches/${props.branchId}/platforms?brand=${brand.value}`)).platforms) } catch (e) { error.value = (e as Error).message }
-  loaded.value = true
+  try {
+    const r = await get<{ platforms: BranchPlatform[] }>(`/merchant/branches/${props.branchId}/platforms?brand=${brand.value}`)
+    if (mine()) fill(r.platforms)
+  } catch (e) { if (mine()) error.value = (e as Error).message }
+  if (mine()) loaded.value = true
 }
 onMounted(load)
 watch(brand, load)
@@ -39,9 +47,11 @@ async function save() {
       own_commission_bp: pctToBp(r.commission), own_markup_bp: pctToBp(r.markup), round_step: r.round_step })) }
     const list = (await put<{ platforms: BranchPlatform[] }>(`/merchant/branches/${props.branchId}/platforms`, body)).platforms
     fill(list)
-    // the 平台下单 menu follows at once
+    // the 平台下单 menu follows at once: on with this brand's shop, and as the
+    // server says once read again (off when no brand is on any, F02-21)
     const role = session.user?.roles.find(r => r.branch_id === props.branchId)
     if (role && list.some(p => p.enabled)) role.platforms = true
+    void reloadUser()
     ok.value = true
   } catch (e) { error.value = (e as Error).message }
 }

@@ -3,7 +3,7 @@
 // (docs/ADDRESS_PASTE_DESIGN.md 5.2). The reading itself is the server's.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changedFields, filled, noteWith, nothing, partKind, parts, pointOf, retype, unsure } from '../src/paste.ts'
+import { changedFields, cutText, filled, noteWith, nothing, partKind, parts, pointOf, retype, unsure } from '../src/paste.ts'
 
 const text = '收货人：林美玲\n手机号码：0917 555 0123\n详细地址：Asten Residences Tower 2, Unit 1203\n备注：到楼下打电话'
 const at = (s) => { const i = text.indexOf(s); return [i, i + s.length] }
@@ -87,4 +87,18 @@ test('changedFields', () => {
   assert.deepEqual(changedFields(pasted, { name: 'Lisa Tan', phone: '+639175550123', unit: 'Unit 5', note: 'gate 2' }, ['name', 'phone', 'unit', 'note']), ['name', 'note'])
   // found nothing, typed in: changed too
   assert.deepEqual(changedFields({ name: '' }, { name: 'Joy' }, ['name']), ['name'])
+})
+
+// review 5b80f72 F02-41: an emoji is two UTF-16 units; neither a cut to
+// length nor a run of one kind leaves half of one.
+test('an emoji is never cut in two', () => {
+  assert.equal(cutText('ab😀', 3), 'ab')
+  assert.equal(cutText('ab😀', 4), 'ab😀')
+  assert.equal(cutText('abc', 2), 'ab')
+  const s = 'x😀y'
+  // the kind changes between the emoji's two halves: the run keeps both
+  const r = { fields: { name: { v: 'x', at: [[0, 2]], sure: true, by: 'rule' } }, alt: null, unused: null, places: null, member: null, cut: false, n: s.length }
+  const ps = parts(s, r)
+  assert.equal(ps.map(p => p.s).join(''), s)
+  for (const p of ps) assert.ok(!/[\uD800-\uDBFF]$/.test(p.s) && !/^[\uDC00-\uDFFF]/.test(p.s), JSON.stringify(ps))
 })

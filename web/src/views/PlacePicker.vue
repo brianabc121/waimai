@@ -232,7 +232,8 @@ function openSearch() {
 }
 function closeSearch() {
   searching.value = false; q.value = ''; found.value = []; searchedFor.value = ''; searchNote.value = ''; qSkip.value = []
-  clearTimeout(typeTimer); findSeq++
+  // the dropped search is not still looking (review 5b80f72 F02-8)
+  clearTimeout(typeTimer); findSeq++; finding.value = false
   input.value?.blur()
 }
 const popular = computed(() => list.value.filter(p => p.popular).slice(0, 5))

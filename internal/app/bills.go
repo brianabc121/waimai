@@ -262,9 +262,12 @@ type BillDay struct {
 }
 
 type BillSummary struct {
-	From             string `json:"from"`
-	To               string `json:"to"`
-	Currency         string `json:"currency"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Currency string `json:"currency"`
+	// Timezone is the store's: its days are the summary's days, and the page's
+	// 今天 / 本月 are taken on it too (review 5b80f72 F03-14)
+	Timezone         string `json:"timezone"`
 	Orders           int    `json:"orders"` // completed
 	Cancelled        int    `json:"cancelled"`
 	Food             int64  `json:"food"`
@@ -328,7 +331,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 	if err != nil {
 		return nil, err
 	}
-	s := &BillSummary{From: from, To: to, Currency: b.Currency, Kinds: []BillKind{}, Days: []BillDay{}, ByKind: []BillOrderKind{}}
+	s := &BillSummary{From: from, To: to, Currency: b.Currency, Timezone: b.Timezone, Kinds: []BillKind{}, Days: []BillDay{}, ByKind: []BillOrderKind{}}
 	in := `o.branch_id = $1 AND ` + billKindsSQL + `
 		AND (` + billAtSQL + ` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
 		AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`

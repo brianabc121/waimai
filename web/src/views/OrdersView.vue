@@ -43,6 +43,7 @@ import { guide } from '../onboarding'
 import './start/startStrings'
 import PostNudge from './feed/PostNudge.vue'
 import { orderNoteText } from '../notes'
+import { tones } from '../tones'
 
 const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 
@@ -140,16 +141,7 @@ let first = true
 // audio file is needed. Browsers allow it after the first click on the page.
 function chime() {
   if (!sound.value) return
-  try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
-    ;[880, 1175].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain()
-      o.frequency.value = f; o.connect(g); g.connect(ctx.destination)
-      g.gain.setValueAtTime(0.25, ctx.currentTime + i * 0.25)
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.25 + 0.4)
-      o.start(ctx.currentTime + i * 0.25); o.stop(ctx.currentTime + i * 0.25 + 0.45)
-    })
-  } catch { /* audio not available */ }
+  tones([[880, 0, 0.45, 0.25], [1175, 0.25, 0.45, 0.25]])
 }
 
 async function load() {
@@ -205,11 +197,29 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {},
   await refreshNow()
 }
 
-function withReason(o: Order, action: 'reject' | 'cancel', headers?: Record<string, string>) {
-  const reason = prompt(t('reason'))
-  if (reason === null) return
-  if (!reason.trim()) { error.value = t('reason_required'); return }
-  void act(o, action, { reason }, headers)
+// reasonOf asks why: null when the person cancelled or left it empty where
+// it is needed.
+function reasonOf(required: boolean, label = 'reason'): string | null {
+  const r = prompt(t(label))
+  if (r === null) return null
+  if (required && !r.trim()) { error.value = t('reason_required'); return null }
+  return r
+}
+function withReason(o: Order, action: 'reject' | 'cancel') {
+  const reason = reasonOf(true)
+  if (reason !== null) void act(o, action, { reason })
+}
+// With a manager's approval: the reason first, then the manager, for the
+// order on screen when asked. A prompt cancelled costs no approval, and an
+// order that left the list meanwhile is still the one done (review 5b80f72
+// F02-29).
+function cancelApproved(o: Order) {
+  const reason = reasonOf(true)
+  if (reason !== null) askApproval('order.cancel', t('cancel_order'), h => void act(o, 'cancel', { reason }, h))
+}
+function aftersaleApproved(o: Order, status: 'resolved' | 'declined') {
+  const reply = reasonOf(status === 'declined', status === 'resolved' ? 'as.d.how' : 'as.d.why')
+  if (reply !== null) askApproval('order.aftersale', t(status === 'resolved' ? 'as.d.resolve' : 'as.d.decline'), h => void act(o, 'aftersale', { status, reply }, h))
 }
 
 // What this role may not do, a manager approves on the spot (docs/STAFF_ACCESS_DESIGN.md §7).
@@ -227,7 +237,10 @@ function approved(token: string, name: string) {
 }
 
 function assign(o: Order, e: Event) {
-  const id = Number((e.target as HTMLSelectElement).value)
+  const el = e.target as HTMLSelectElement, id = Number(el.value)
+  // the list shows who has the order until the server says otherwise: a
+  // refused or failed assignment leaves no other name there (review 5b80f72 F02-28)
+  el.value = String(o.delivery?.rider_id ?? 0)
   if (id) void act(o, 'assign-rider', { rider_id: id })
 }
 
@@ -247,11 +260,9 @@ function closeFailed(o: Order) {
 }
 // The customer's after-sales request: the desk settles it with the customer
 // (orders are paid in cash) and records what was agreed.
-function aftersale(o: Order, status: 'resolved' | 'declined', headers?: Record<string, string>) {
-  const reply = prompt(t(status === 'resolved' ? 'as.d.how' : 'as.d.why'))
-  if (reply === null) return
-  if (status === 'declined' && !reply.trim()) { error.value = t('reason_required'); return }
-  void act(o, 'aftersale', { status, reply }, headers)
+function aftersale(o: Order, status: 'resolved' | 'declined') {
+  const reply = reasonOf(status === 'declined', status === 'resolved' ? 'as.d.how' : 'as.d.why')
+  if (reply !== null) void act(o, 'aftersale', { status, reply })
 }
 const canCancel = (o: Order) => o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
 const canAssign = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff'].includes(o.fulfillment_status)
@@ -308,7 +319,9 @@ const overpaidHead = (o: Order) => t(o.acceptance_status === 'cancelled' ? 'op.o
 // a cancelled or rejected order came to nothing: all that was paid in advance goes back
 const closedOrder = (o: Order) => o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected'
 const prepaidCost = (o: Order) => closedOrder(o) ? 0 : o.totals.total
-watch(() => selected.value?.id, () => { overpaidDone.value = ''; overpaying.value = false })
+// what was done on one order is not shown on the next one opened (review
+// 5b80f72 F02-6: "paid from the balance" stayed on an unpaid order)
+watch(() => selected.value?.id, () => { overpaidDone.value = ''; overpaying.value = false; spentNote.value = ''; refundDone.value = '' })
 async function overpaidBack(o: Order, amount: number) {
   overpaying.value = false
   overpaidDone.value = t('op.done', { s: money(amount, o.currency) })
@@ -416,8 +429,8 @@ const guideCard = computed(() => {
                 <button class="btn danger small" data-testid="aftersale-decline" @click="aftersale(selected, 'declined')">{{ t('as.d.decline') }}</button>
                 </template>
                 <template v-else>
-                  <button class="btn small need" :title="t('rp.need')" data-testid="aftersale-locked" @click="askApproval('order.aftersale', t('as.d.resolve'), h => aftersale(selected!, 'resolved', h))">🔒 {{ t('as.d.resolve') }} · {{ t('ap.ask') }}</button>
-                  <button class="btn small need" :title="t('rp.need')" @click="askApproval('order.aftersale', t('as.d.decline'), h => aftersale(selected!, 'declined', h))">🔒 {{ t('as.d.decline') }} · {{ t('ap.ask') }}</button>
+                  <button class="btn small need" :title="t('rp.need')" data-testid="aftersale-locked" @click="aftersaleApproved(selected, 'resolved')">🔒 {{ t('as.d.resolve') }} · {{ t('ap.ask') }}</button>
+                  <button class="btn small need" :title="t('rp.need')" @click="aftersaleApproved(selected, 'declined')">🔒 {{ t('as.d.decline') }} · {{ t('ap.ask') }}</button>
                 </template>
               </div>
             </template>
@@ -560,7 +573,7 @@ const guideCard = computed(() => {
             <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary" @click="act(selected, 'handoff')">{{ t('handoff_rider') }}</button>
             <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
             <button v-if="canCancel(selected) && can('order.cancel')" class="btn danger" data-testid="cancel-order" data-guide="ord-cancel" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
-            <button v-else-if="canCancel(selected)" class="btn need" :title="t('rp.need')" data-testid="cancel-locked" @click="askApproval('order.cancel', t('cancel_order'), h => withReason(selected!, 'cancel', h))">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
+            <button v-else-if="canCancel(selected)" class="btn need" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
             <template v-if="failed(selected)">
               <div class="banner warn">{{ t('failed_hint') }}</div>
               <div class="row wrap">

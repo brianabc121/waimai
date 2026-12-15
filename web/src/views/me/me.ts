@@ -2,6 +2,7 @@
 import { reactive } from 'vue'
 import { ApiError, del, get, post, put } from '../../api'
 import { cached, keep } from '../../im/local'
+import { keepSet } from '../../keep'
 import { sendFile } from '../../directUpload'
 import { customer, loadCustomer } from '../../customer'
 import { currencySymbol, extend, has, intlTag, money, pick, t } from '../../i18n'
@@ -124,7 +125,8 @@ export interface HomeStore { slug: string; name: string; currency: string; count
 export function homeStore(): HomeStore | null {
   try { const h = JSON.parse(localStorage.getItem('home_store') || 'null'); return h && typeof h.slug === 'string' ? h : null } catch { return null }
 }
-export function rememberStore(h: HomeStore) { localStorage.setItem('home_store', JSON.stringify(h)) }
+// kept when the browser lets it; a store page loads either way (review 5b80f72 F01-6)
+export function rememberStore(h: HomeStore) { keepSet('home_store', JSON.stringify(h)) }
 export const homePath = () => '/'
 
 // +639175550123 -> 0917 *** 0123, +8613800138000 -> +86 138 *** 8000: what

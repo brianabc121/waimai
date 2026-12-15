@@ -10,6 +10,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
 import { intlTag, locale, t, whenText } from '../../i18n'
 import { session } from '../../session'
+import { latest } from '../../retry'
+import { startAt } from '../staff/time'
 import { dayText, leaveName } from '../../requests'
 import { clock, groupName, hoursOf, postName, rotaError, spanClock, spanColor, spanLabel, spanTimes, trimHours, weekFrom,
   type RotaChoice, type RotaGroup, type RotaLeave, type RotaMin, type RotaPerson, type RotaShift, type RotaSpan, type RotaTemplate,
@@ -29,14 +31,21 @@ const say = (e: unknown) => { error.value = rotaError(e); notice.value = '' }
 // ---- the week ----
 const w = ref<RotaWeek | null>(null)
 const day = ref(typeof route.query.week === 'string' ? route.query.week : '')
+// only the last week asked for is shown, and 下一周 pressed twice goes two
+// weeks: it steps from the week asked for, not the one last shown (review
+// 5b80f72 F03-19)
+const weekTurn = latest()
 async function load() {
+  const mine = weekTurn.next()
   try {
-    w.value = await get<RotaWeek>(`${base}?week=${day.value}&lang=${locale.value}`)
-    day.value = w.value.monday; error.value = ''
+    const got = await get<RotaWeek>(`${base}?week=${day.value}&lang=${locale.value}`)
+    if (!mine()) return
+    w.value = got
+    day.value = got.monday; error.value = ''
     if (route.query.week !== day.value) void router.replace({ query: { ...route.query, week: day.value } })
-  } catch (e) { say(e) }
+  } catch (e) { if (mine()) say(e) }
 }
-function move(n: number) { if (w.value) { day.value = weekFrom(w.value.monday, n); notice.value = ''; void load() } }
+function move(n: number) { const from = day.value || w.value?.monday; if (from) { day.value = weekFrom(from, n); notice.value = ''; void load() } }
 const thisWeek = () => { day.value = ''; void load() }
 
 const weekdayName = (wd: number) => new Date(Date.UTC(2026, 0, 4 + wd)).toLocaleDateString(intlTag(), { weekday: 'short', timeZone: 'UTC' })
@@ -116,7 +125,8 @@ function addTimes() {
   const start = minOf(addFrom.value)
   let end = minOf(addTo.value)
   if (end <= start) end += 1440 // past midnight
-  e.spans = [...e.spans, { start, end, label: '', post: addPost.value }].sort((a, b) => a.start - b.start)
+  // a time typed over ones already there takes their place, as a picked one does
+  e.spans = [...e.spans.filter(s => !(s.start < end && start < s.end)), { start, end, label: '', post: addPost.value }].sort((a, b) => a.start - b.start)
 }
 async function saveCell() {
   const e = edit.value
@@ -198,9 +208,10 @@ function rulesFromWeek() { mins.value = (w.value?.mins ?? []).map(m => ({ ...m }
 const addMin = () => mins.value.push({ id: 0, post: postKeys.value[0]?.key ?? '', days: 127, start: 600, end: 1020, label: '', min: 1 })
 const flip = (m: RotaMin, wd: number) => { m.days ^= 1 << wd }
 const timeOf = (m: number) => clock(m % 1440)
+// the start moved: startAt keeps the end in step (review 5b80f72 F03-19)
 function setTime(m: RotaMin, which: 'start' | 'end', v: string) {
   const x = minOf(v)
-  if (which === 'start') m.start = x
+  if (which === 'start') [m.start, m.end] = startAt(m.start, m.end, x)
   else m.end = x <= m.start ? x + 1440 : x
 }
 function useChoice(m: RotaMin, c: RotaChoice) { m.start = c.start; m.end = c.end; m.label = c.label === '@all' ? '' : c.label }

@@ -55,7 +55,8 @@ export const startPackSale = (bid: number, body: { phone: string; plan_id: numbe
 export const confirmPackSale = (bid: number, id: number, body: { pay_type: string; pay_channel_id: number; verify: { id: number; code: string } },
   headers?: Record<string, string>) => post<CustomerPack>(`${B(bid)}/packs/${id}/confirm`, body, headers)
 export const cancelPackSale = (bid: number, id: number) => post(`${B(bid)}/packs/${id}/cancel`)
-export const packRefundQuote = (bid: number, id: number, reason: string) => get<PackRefundQuote>(`${B(bid)}/packs/${id}/refund?reason=${reason}`)
+export const packRefundQuote = (bid: number, id: number, reason: string) =>
+  get<PackRefundQuote>(`${B(bid)}/packs/${id}/refund?reason=${encodeURIComponent(reason)}`) // F01-13
 export const refundPack = (bid: number, id: number, body: { reason: string; pay_type: string; method: string; note: string; expect?: number },
   headers?: Record<string, string>) => post<PackRefundQuote>(`${B(bid)}/packs/${id}/refund`, body, headers)
 export const myPacks = (bid: number) => get<{ items: CustomerPack[] }>(`/customer/store-credits/${bid}/packs`).then(r => r.items)

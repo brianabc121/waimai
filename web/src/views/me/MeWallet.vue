@@ -16,7 +16,8 @@ const totals = computed(() => {
 })
 watch(() => [kind.value, me.profile?.id], async ([, id]) => {
   if (!id) return
-  entries.value = null
+  // a read that works clears what the last one said (review 5b80f72 F01-14)
+  entries.value = null; error.value = ''
   try { entries.value = await walletEntries(kind.value) } catch (e) { error.value = describe(e) }
 }, { immediate: true })
 </script>

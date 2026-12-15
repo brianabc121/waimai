@@ -53,18 +53,23 @@ async function load() {
   error.value = ''
   const q = `from=${from.value}&to=${to.value}` + bq()
   try {
+    // the store's days: read again only when they are other days (the
+    // summary says its time zone too, review 5b80f72 F03-14)
+    const onZone = (zone: string | undefined) => {
+      if (!zone || zone === tz.value) return false
+      tz.value = zone
+      if (preset.value === 'custom') return false
+      choose(preset.value)
+      return `from=${from.value}&to=${to.value}` + bq() !== q
+    }
     if (tab.value === 'orders') {
       const l = await get<BillList>(`/merchant/branches/${bid}/bills?${q}&filter=${filter.value}`)
-      if (!fresh()) return
-      if (l.timezone !== tz.value) {
-        tz.value = l.timezone
-        // the store's days: read again only when they are other days
-        if (preset.value !== 'custom') { choose(preset.value); if (`from=${from.value}&to=${to.value}` + bq() !== q) return }
-      }
+      if (!fresh() || onZone(l.timezone)) return
       list.value = l
     } else {
       const s = await get<BillSummary>(`/merchant/branches/${bid}/bills/summary?${q}`)
-      if (fresh()) sum.value = s
+      if (!fresh() || onZone(s.timezone)) return
+      sum.value = s
     }
   } catch (e) { if (fresh()) error.value = (e as Error).message }
 }

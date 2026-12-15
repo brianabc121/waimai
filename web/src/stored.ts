@@ -66,7 +66,8 @@ export const saveCampaign = (bid: number, id: number, body: unknown) =>
   id ? put<{ id: number }>(`${B(bid)}/stored-campaigns/${id}`, body) : post<{ id: number }>(`${B(bid)}/stored-campaigns`, body)
 export const setCampaignStatus = (bid: number, id: number, status: 'active' | 'paused') => post(`${B(bid)}/stored-campaigns/${id}/status`, { status })
 export const branchTopups = (bid: number, q: { status?: string; code?: string } = {}) =>
-  get<{ items: Topup[] }>(`${B(bid)}/topups?status=${q.status ?? ''}&code=${q.code ?? ''}`).then(r => r.items)
+  // the values are encoded: a "&" in one is not a parameter (review 5b80f72 F01-13)
+  get<{ items: Topup[] }>(`${B(bid)}/topups?${new URLSearchParams({ status: q.status ?? '', code: q.code ?? '' })}`).then(r => r.items)
 export const startStaffTopup = (bid: number, body: { phone: string; tier_id?: number; amount?: number; brand_id?: number }) =>
   post<TopupStarted>(`${B(bid)}/topups`, body)
 export const confirmTopup = (bid: number, id: number, body: { pay_type: string; pay_channel_id: number; verify?: { id: number; code: string } },
@@ -74,7 +75,8 @@ export const confirmTopup = (bid: number, id: number, body: { pay_type: string; 
 export const revokeTopup = (bid: number, id: number, note: string, headers?: Record<string, string>) =>
   post(`${B(bid)}/topups/${id}/revoke`, { note }, headers)
 export const branchStored = (bid: number, customer = 0) => get<BranchStored>(`${B(bid)}/stored${customer ? '?customer=' + customer : ''}`)
-export const cashoutQuote = (bid: number, cid: number, reason: string) => get<CashoutQuote>(`${B(bid)}/stored/${cid}/cashout?reason=${reason}`)
+export const cashoutQuote = (bid: number, cid: number, reason: string) =>
+  get<CashoutQuote>(`${B(bid)}/stored/${cid}/cashout?reason=${encodeURIComponent(reason)}`) // F01-13
 export const storedCashout = (bid: number, cid: number, body: unknown, headers?: Record<string, string>) =>
   post<CashoutQuote>(`${B(bid)}/stored/${cid}/cashout`, body, headers)
 

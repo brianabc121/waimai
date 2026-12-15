@@ -148,6 +148,7 @@ const dict: Record<string, [string, string]> = {
   // staff
   sign_in: ['登录', 'Sign in'], username: ['用户名', 'Username'], password: ['密码', 'Password'], sign_out: ['退出', 'Sign out'],
   shift_on: ['上班中', 'At work'], shift_start: ['上班', 'Clock on'], shift_end: ['点一下下班', 'Click to clock off'],
+  shift_failed: ['上下班没打上：{e}', 'Clocking on or off did not go through: {e}'],
   bad_login: ['用户名或密码不对', 'Wrong username or password'],
   orders: ['订单', 'Orders'], menu_admin: ['商品', 'Items'], settings: ['设置', 'Settings'], cash: ['核款', 'Cash'], kitchen: ['后厨', 'Kitchen'],
   // 点单: the two ordering pages of the back office (dine-in, delivery and pickup)

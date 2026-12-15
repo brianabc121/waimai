@@ -56,6 +56,8 @@ import GuideTips from './start/GuideTips.vue'
 import './start/startStrings'
 import { guide, loadGuide } from '../onboarding'
 import { loadMemberBrief, memberBrief, memberDay } from '../stickers'
+import { tones } from '../tones'
+import { keepGet } from '../keep'
 
 const router = useRouter(), route = useRoute()
 const shell = useShell('store')
@@ -182,9 +184,14 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { clearInterval(ckTimer); window.removeEventListener('requests-changed', countRequests) })
 function onCk(n: number, late: number) { ckLeft.value = n; ckLate.value = late }
+// a clock-on that did not go through says so: the button alone not moving
+// was read as clocked on (review 5b80f72 F03-18)
+const shiftErr = ref('')
 async function toggleShift() {
   if (!shift.value) return
-  shift.value = await post<{ on_duty: boolean }>('/work/shift', { on_duty: !shift.value.on_duty, branch_id: session.branchId }).catch(() => shift.value)
+  shiftErr.value = ''
+  try { shift.value = await post<{ on_duty: boolean }>('/work/shift', { on_duty: !shift.value.on_duty, branch_id: session.branchId }) }
+  catch (e) { shiftErr.value = t('shift_failed', { e: (e as Error).message }) }
 }
 
 // The number on "messages": customers' chat messages nobody at the desk has
@@ -195,30 +202,16 @@ const chatUnread = ref(0), chatNew = ref(false)
 const supportUnread = ref(0)
 let chatTimer = 0, chatKnown = -1, chatSoon = 0, supportKnown = -1
 function tone() {
-  if (localStorage.getItem('order-sound') === 'off') return
-  try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
-    const o = ctx.createOscillator(), g = ctx.createGain()
-    o.frequency.value = 660; o.connect(g); g.connect(ctx.destination)
-    g.gain.setValueAtTime(0.2, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35)
-    o.start(); o.stop(ctx.currentTime + 0.4)
-  } catch { /* no sound on this device */ }
+  if (keepGet('order-sound') === 'off') return
+  tones([[660, 0, 0.4, 0.2]])
 }
 // A request the message assistant wrote up rings its own two notes and says
 // what kind it is, red when urgent (docs/MESSAGE_ASSISTANT_DESIGN.md §7.2).
 const need = ref<{ kind: string; urgent: boolean } | null>(null)
 let needKnown = -1
 function needTone() {
-  if (localStorage.getItem('order-sound') === 'off') return
-  try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
-    for (const [f, at] of [[880, 0], [1175, 0.18]]) {
-      const o = ctx.createOscillator(), g = ctx.createGain()
-      o.frequency.value = f; o.connect(g); g.connect(ctx.destination)
-      g.gain.setValueAtTime(0.18, ctx.currentTime + at); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + at + 0.3)
-      o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + 0.32)
-    }
-  } catch { /* no sound on this device */ }
+  if (keepGet('order-sound') === 'off') return
+  tones([[880, 0, 0.32, 0.18], [1175, 0.18, 0.32, 0.18]])
 }
 async function countChats() {
   if (!can('chat.reply') || !session.branchId || document.visibilityState !== 'visible') return
@@ -247,7 +240,7 @@ const readShifts = () => { if (session.branchId && role.value) void loadWorkShif
 onMounted(() => { readShifts(); shiftTimer = window.setInterval(readShifts, 300000) })
 onBeforeUnmount(() => window.clearInterval(shiftTimer))
 onMounted(() => { void countChats(); chatTimer = window.setInterval(countChats, 20000); window.addEventListener('live-refresh', countSoon) })
-onBeforeUnmount(() => { clearInterval(chatTimer); clearTimeout(chatSoon); window.removeEventListener('live-refresh', countSoon) })
+onBeforeUnmount(() => { clearInterval(chatTimer); clearTimeout(chatSoon); clearTimeout(permSoon); window.removeEventListener('live-refresh', countSoon) })
 watch(() => route.path, p => { if (p === '/merchant/messages') chatNew.value = false })
 // new comments under the store's posts (docs/FEED_PLAZA_DESIGN.md §5.3), looked at every two minutes
 let postTimer = 0
@@ -523,6 +516,8 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <span>{{ t(need.urgent ? 'ast.toast_urgent' : 'ast.toast', { kind: need.kind }) }}</span>
         <router-link :to="{ path: '/merchant/messages', query: { f: 'need' } }" @click="need = null">{{ t('ch.new_msg_go') }}</router-link>
         <button :aria-label="t('close')" @click="need = null">×</button></div>
+      <div v-if="shiftErr" class="chat-toast urgent" data-testid="shift-err"><span>{{ shiftErr }}</span>
+        <button :aria-label="t('close')" @click="shiftErr = ''">×</button></div>
       <div v-if="chatNew" class="chat-toast" data-testid="chat-toast"><span>{{ t('ch.new_msg') }}</span>
         <router-link to="/merchant/messages" @click="chatNew = false">{{ t('ch.new_msg_go') }}</router-link>
         <button :aria-label="t('close')" @click="chatNew = false">×</button></div>

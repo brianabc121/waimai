@@ -6,7 +6,7 @@
 import '../signup/signupStrings'
 import '../start/startStrings'
 import '../start/newStoreStrings'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { guide } from '../../onboarding'
 import { loadPrep, prep, restoreStore } from '../../prep'
@@ -26,11 +26,16 @@ async function restore() {
 
 // opened from the guide: the bar says so for a moment
 const opened = ref(false)
-window.addEventListener('store-opened', () => {
+let openedTimer = 0
+function onOpened() {
   void loadPrep(props.branch)
   opened.value = true
-  setTimeout(() => { opened.value = false }, 6000)
-})
+  clearTimeout(openedTimer)
+  openedTimer = window.setTimeout(() => { opened.value = false }, 6000)
+}
+// listened to while the bar is there, not after (review 5b80f72 F02-35)
+window.addEventListener('store-opened', onOpened)
+onBeforeUnmount(() => { window.removeEventListener('store-opened', onOpened); clearTimeout(openedTimer) })
 </script>
 
 <template>

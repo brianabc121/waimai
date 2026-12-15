@@ -9,6 +9,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, get, post } from '../api'
 import { stableKey } from '../retry'
+import { keeper } from '../keep'
 import { clearLines, moveCart, quoteItems, useCart } from '../cart'
 import { money, mn, pick, t } from '../i18n'
 import { addonErr } from '../addon'
@@ -55,7 +56,7 @@ const confirmMins = computed(() => order.value?.addon?.confirm_minutes ?? 5)
 // dishes only, as the total to expect is worked out again then. The store
 // already has them when it says the key was used for another request (that
 // total).
-const sendKeys = stableKey(localStorage, 'addon-key:' + props.token.slice(0, 10))
+const sendKeys = stableKey(keeper(), 'addon-key:' + props.token.slice(0, 10))
 function sent() {
   sendKeys.done()
   if (cart) clearLines()
@@ -71,9 +72,11 @@ async function send() {
     sent()
   } catch (e) {
     if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { sent(); return }
-    error.value = addonErr(e)
-    if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') void requote()
     closed.value = e instanceof ApiError && e.code === 'ADDON_CLOSED'
+    // the new total first, then why it changed: requote() clears the
+    // message as it starts (review 5b80f72 F01-5)
+    if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') await requote()
+    if (!error.value) error.value = addonErr(e)
   } finally { busy.value = false }
 }
 // The rider took the order meanwhile: the same dishes go into a new order instead.

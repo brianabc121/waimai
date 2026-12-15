@@ -13,6 +13,7 @@ import { sendFile } from '../../directUpload'
 import { locale, t } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { useLive } from '../../live'
+import { latest } from '../../retry'
 import { answerText, ckAttention, ckError, hhmm, markName, outOfRange, rangeText, stateClass, stockItem, tickItem, withUnit, type CkBoard, type CkHow, type CkMark, type CkRun, type WorkDay } from '../../checklist'
 import { stockCan } from '../../stockActs'
 import { here } from './duty'
@@ -67,17 +68,24 @@ onBeforeUnmount(() => clearInterval(timer))
 watch(locale, () => { void refreshNow() })
 watch(() => props.active, on => { if (on) void refreshNow() })
 
+// runTurn: only the last time asked for is shown, and a quiet refresh only
+// writes back into the time still open: one that comes back after 返回 or
+// 全店 does not open the time again (review 5b80f72 F03-9).
+const runTurn = latest()
+function closeRun() { runTurn.next(); run.value = null; sheet.value = null }
 async function openRun(id: number, quiet = false, mark: number | null = null) {
   if (!id) return
+  const mine = runTurn.next()
   try {
     const r = await get<CkRun>(`/work/checklist-runs/${id}?lang=${locale.value}`)
+    if (!mine() || (quiet && run.value?.id !== id)) return
     overlayQueued(r)
     run.value = r; view.value = 'mine'
     if (sheet.value) sheet.value = r.marks?.find(m => m.id === sheet.value!.id) ?? null
     const m = mark ? r.marks?.find(x => x.id === mark) : null
     if (m) openSheet(m)
     if (!quiet) error.value = ''
-  } catch (e) { if (!quiet) error.value = ckError(e) }
+  } catch (e) { if (!quiet && mine()) error.value = ckError(e) }
 }
 // a reminder opens the time it is about; the desk's code an item of it
 watch(() => [props.openRun, props.openMark] as const, ([id, mark]) => { if (id) void openRun(id, false, mark ?? null) }, { immediate: true })
@@ -170,9 +178,12 @@ async function act(fn: () => Promise<CkRun>) {
   busy.value = false
 }
 async function done(m: CkMark, line = '', extra: Record<string, unknown> = {}) {
+  // busy from the tap on: finding the place can take a few seconds, and a
+  // second tap then sent it twice or undid it (review 5b80f72 F03-28)
+  if (busy.value) return
+  busy.value = true; error.value = ''
   const pos = props.desk ? {} as { lat?: number; lng?: number } : await here()
   const body = { text: line, pos: pos.lat !== undefined ? [pos.lat, pos.lng] : null, ...extra }
-  busy.value = true; error.value = ''
   try {
     run.value = await post<CkRun>(`/work/checklist-marks/${m.id}?lang=${locale.value}${via}`, body)
     if (sheet.value) sheet.value = run.value.marks?.find(x => x.id === sheet.value!.id) ?? null
@@ -260,6 +271,7 @@ watch(() => props.desk && sheet.value?.method === 'photo' ? sheet.value : null, 
   qr.value = m && run.value ? await QRCode.toDataURL(`${location.origin}/work?tab=checklist&run=${run.value.id}&mark=${m.id}`, { width: 220, margin: 1 }).catch(() => '') : ''
 })
 function tap(m: CkMark) {
+  if (busy.value) return
   if (m.can_undo) return void undo(m)
   if (!doable(m)) return void openSheet(m)
   if (tickItem(m)) return void done(m)
@@ -310,7 +322,7 @@ const toLook = computed(() => (store.value?.photos ?? []).filter(p => {
 }).filter((p, i, a) => a.findIndex(x => x.mark_id === p.mark_id) === i))
 const notice = ref('')
 async function showStore() {
-  view.value = 'store'; run.value = null; sheet.value = null; notice.value = ''
+  view.value = 'store'; closeRun(); notice.value = ''
   store.value = await get<CkBoard>(`/merchant/branches/${bid}/checklists/today`).catch(e => { error.value = ckError(e); return store.value })
   for (const p of toLook.value) void loadStorePhoto(p.id)
 }
@@ -345,7 +357,8 @@ async function doScan(code: string) {
     const pos = await here()
     const x = await post<{ run_id: number; mark_id: number }>(`/work/checklist-scan?branch=${bid}`, { code, pos: pos.lat !== undefined ? [pos.lat, pos.lng] : null })
     sheet.value = null
-    await openRun(x.run_id, true)
+    // not quiet: the time is not open yet, and a quiet one only refreshes an open one
+    await openRun(x.run_id)
     const m = run.value?.marks?.find(y => y.id === x.mark_id)
     scanNote.value = t('dk.w.scanned', { name: m ? markName(m) : '' })
     void load()
@@ -400,7 +413,7 @@ async function dropPhoto(id: number) {
     <!-- one time -->
     <template v-if="run">
       <div class="subbar ckw-head">
-        <div class="row between"><button class="back" data-testid="ck-back" @click="run = null; sheet = null"><span class="rtl-flip">‹</span> {{ run.icon }} {{ run.name }}</button>
+        <div class="row between"><button class="back" data-testid="ck-back" @click="closeRun"><span class="rtl-flip">‹</span> {{ run.icon }} {{ run.name }}</button>
           <span class="tag" :data-done="run.done">{{ run.done }}/{{ run.total }}</span></div>
         <div class="small muted">{{ t('dk.starts_at', { at: hhmm(run.starts_at, tz) }) }} · <b>{{ t('dk.due_at', { at: hhmm(run.due_at, tz) }) }}</b> · {{ t('dk.split.' + run.split) }}</div>
         <div class="bar"><i :style="{ width: (run.total ? run.done / run.total * 100 : 0) + '%' }"></i></div>
