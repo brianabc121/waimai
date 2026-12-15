@@ -22,7 +22,7 @@ func TestAssistantPlatform(t *testing.T) {
 	assistOn(t, admin, nil)
 	clean := func() {
 		for _, q := range []string{`DELETE FROM assist_hard_cases`, `DELETE FROM assist_model_trials`, `DELETE FROM assist_model_configs`,
-			`DELETE FROM assist_debug_runs`, `DELETE FROM assist_eval_cases`} {
+			`DELETE FROM assist_debug_runs`, `DELETE FROM assist_eval_cases`, `DELETE FROM assist_hard_gone`} {
 			if _, err := a.DB.Exec(ctx, q); err != nil {
 				t.Fatal(err)
 			}
@@ -238,6 +238,11 @@ func TestAssistantPlatform(t *testing.T) {
 		t.Fatalf("the one in the set stays: %v", n)
 	}
 	admin.want(404, "NOT_FOUND", "DELETE", "/admin/assistant/hard-cases/999999999", nil)
+	// what was deleted is not taken again while its inquiry is still in the
+	// two days looked at (review 5b80f72 B22b-22)
+	if back := admin.want(200, "", "POST", "/admin/assistant/hard-cases/collect", nil)["added"].(float64); back != 0 {
+		t.Fatalf("the deleted hard cases came back: %v", back)
+	}
 
 	// 5. an evaluation by hand: the set with the hard case, under the models in use
 	run := admin.want(200, "", "POST", "/admin/assistant/eval", map[string]any{"branch_id": f.branchID})

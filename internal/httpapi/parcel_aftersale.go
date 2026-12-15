@@ -74,7 +74,7 @@ func (s *Server) parcelAftersaleRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.GET(b+"/shipments/:id/receiver-id", s.withBranch(pParcelBatch, func(c *gin.Context, bid int64) {
 		if id, ok := idParam(c, "id"); ok {
 			c.Header("Cache-Control", "no-store")
-			out, err := s.App.ReceiverIDOf(c, bid, id, staffActor(c))
+			out, err := s.App.ReceiverIDOf(c, bid, id, parcelScope(c, bid), staffActor(c))
 			reply(c, out, err)
 		}
 	}))

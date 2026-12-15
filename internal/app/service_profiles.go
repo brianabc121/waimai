@@ -907,7 +907,7 @@ type OrderCardLine struct {
 	Subject string `json:"subject"`
 }
 
-func (a *App) orderCards(ctx context.Context, orderID int64) (*OrderCards, error) {
+func (a *App) orderCards(ctx context.Context, orderID int64, all bool) (*OrderCards, error) {
 	var branchID int64
 	var phone, slug string
 	err := a.DB.QueryRow(ctx, `SELECT o.branch_id, o.customer_phone, b.slug FROM orders o JOIN branches b ON b.id = o.branch_id
@@ -949,20 +949,39 @@ func (a *App) orderCards(ctx context.Context, orderID int64) (*OrderCards, error
 		}
 		out.Lines = append(out.Lines, l)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !all {
+		on := map[int64]bool{}
+		for _, l := range out.Lines {
+			if l.CardID != nil {
+				on[*l.CardID] = true
+			}
+		}
+		out.Cards = slices.DeleteFunc(out.Cards, func(c *ProfileCard) bool { return !on[c.ID] })
+	}
+	return out, nil
 }
 
-// OrderCardsByToken is the order page's cards (the guest's own).
-func (a *App) OrderCardsByToken(ctx context.Context, token string) (*OrderCards, error) {
+// OrderCardsByToken is the order page's cards: those on its lines, or all
+// the guest's cards at the store when the page is open signed in with the
+// order's phone number (signedPhone). A link is passed on and seen by
+// others: the order's link alone read every card the number ever filled in
+// at the store, the answers of a health form among them (review 5b80f72
+// B14-16).
+func (a *App) OrderCardsByToken(ctx context.Context, token, signedPhone string) (*OrderCards, error) {
 	o, err := a.OrderByToken(ctx, token)
 	if err != nil {
 		return nil, err
 	}
-	return a.orderCards(ctx, o.ID)
+	return a.orderCards(ctx, o.ID, signedPhone != "" && signedPhone == o.CustomerPhone)
 }
 
-// SaveOrderCardByToken fills in a card from the order page and puts it on the line.
-func (a *App) SaveOrderCardByToken(ctx context.Context, token string, cardID, lineID int64, in CardInput) (int64, error) {
+// SaveOrderCardByToken fills in a card from the order page and puts it on
+// the line. A card already there is one of the order's own, unless the page
+// is open signed in with the order's number (as OrderCardsByToken).
+func (a *App) SaveOrderCardByToken(ctx context.Context, token, signedPhone string, cardID, lineID int64, in CardInput) (int64, error) {
 	o, err := a.OrderByToken(ctx, token)
 	if err != nil {
 		return 0, err
@@ -970,9 +989,20 @@ func (a *App) SaveOrderCardByToken(ctx context.Context, token string, cardID, li
 	if o.Kind != KindService || o.CustomerPhone == "" {
 		return 0, ErrNotFound
 	}
+	own := signedPhone != "" && signedPhone == o.CustomerPhone
 	var id int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
+		if cardID != 0 && !own {
+			var onOrder bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM order_items WHERE order_id=$1 AND card_id=$2)`,
+				o.ID, cardID).Scan(&onOrder); err != nil {
+				return err
+			}
+			if !onOrder {
+				return ErrNotFound
+			}
+		}
 		if cardID != 0 && in.Name == "" {
 			// only putting an existing card on the line
 			var subject string
@@ -1001,7 +1031,7 @@ func (a *App) SaveOrderCardByToken(ctx context.Context, token string, cardID, li
 
 // StaffOrderCards is the order panel's cards.
 func (a *App) StaffOrderCards(ctx context.Context, orderID int64) (*OrderCards, error) {
-	return a.orderCards(ctx, orderID)
+	return a.orderCards(ctx, orderID, true)
 }
 
 // StaffSaveCard is staff filling in a card for a guest (on the iPad), put

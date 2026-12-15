@@ -71,6 +71,7 @@ extend({
   'bk.tk.see_order': ['看我的预约', 'See my booking'], 'bk.tk.none_today': ['你今天在这家店没有预约。', 'You have no booking here today.'],
   'bk.tk.login': ['登录后签到', 'Log in to check in'],
   'bk.tk.not_confirmed': ['这个预约店里还没确认，请到前台问一下。', 'The store has not confirmed this booking yet. Please ask at the desk.'],
+  'bk.tk.table_at_desk': ['约的是计时场地，请到前台告诉店员，由店员开台计时。', 'This booking is for a timed table. Please tell the staff at the desk, who will open it.'],
 
   // the person on their phone
   'bk.w.break': ['我要休息', 'Take a break'], 'bk.w.break_set': ['已休息 {n} 分钟，排钟板上会看到', 'On a break for {n} min; the board shows it'],

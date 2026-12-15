@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -207,7 +209,7 @@ func TestParcelPartnerScope(t *testing.T) {
 	_, u, err := a.LoginTo(ctx, name, "password1", app.EntryWork)
 	noErr(t, err)
 	sc := u.ParcelScope(s.branchID)
-	if !sc.Warehouse || sc.WarehouseID != w2.ID || !sc.Partner || sc.Point {
+	if !sc.Warehouse || !slices.Equal(sc.WarehouseIDs, []int64{w2.ID}) || !sc.Partner || sc.Point {
 		t.Fatalf("scope: %+v (%+v)", sc, u.Roles)
 	}
 	if u.Roles[0].Posts[0].WarehouseName != "义乌合作仓" {
@@ -216,7 +218,7 @@ func TestParcelPartnerScope(t *testing.T) {
 	// a cashier with the post bound sees the whole store all the same
 	cashier := &app.User{Roles: []app.BranchRole{{BranchID: s.branchID, Role: "cashier",
 		Posts: []app.Post{{Kind: app.PostWarehouse, WarehouseID: &w2.ID, Partner: true}}}}}
-	if full := cashier.ParcelScope(s.branchID); full != (app.ParcelScope{}) {
+	if full := cashier.ParcelScope(s.branchID); !reflect.DeepEqual(full, app.ParcelScope{}) {
 		t.Fatalf("the cashier is kept: %+v", full)
 	}
 
@@ -225,12 +227,12 @@ func TestParcelPartnerScope(t *testing.T) {
 	noErr(t, a.DB.QueryRow(ctx, `SELECT tracking FROM parcels WHERE id=$1`, home).Scan(&homeTracking))
 	// taken in by the partner: into their warehouse whatever was asked
 	mine, err := a.TakeIn(ctx, s.branchID, app.InboundInput{Tracking: uniq("YT"), WarehouseID: s.wh, Mark: c.mark, WeightG: 1200,
-		Keep: sc.WarehouseID}, s.staff)
+		Keep: sc.WarehouseIDs}, s.staff)
 	noErr(t, err)
 	if mine.WarehouseID != w2.ID || mine.MemberID == nil || *mine.MemberID != c.memberID {
 		t.Fatalf("taken in: %+v", mine)
 	}
-	_, err = a.TakeIn(ctx, s.branchID, app.InboundInput{Tracking: homeTracking, WeightG: 800, Keep: sc.WarehouseID}, s.staff)
+	_, err = a.TakeIn(ctx, s.branchID, app.InboundInput{Tracking: homeTracking, WeightG: 800, Keep: sc.WarehouseIDs}, s.staff)
 	wantCode(t, err, "OTHER_WAREHOUSE")
 	if got, err := a.FindInboundAs(ctx, s.branchID, sc, homeTracking); err != nil || got.Parcel != nil {
 		t.Fatalf("another warehouse's parcel: %+v %v", got, err)
@@ -272,7 +274,7 @@ func TestParcelPartnerScope(t *testing.T) {
 	if list, _ := a.ParcelOrdersAs(ctx, s.branchID, sc, "", ""); len(list) != 0 {
 		t.Fatalf("shipments: %+v", list)
 	}
-	atPoint := app.ParcelScope{Point: true, PointID: s.point, Partner: true}
+	atPoint := app.ParcelScope{Point: true, PointIDs: []int64{s.point}, Partner: true}
 	list, err := a.ParcelOrdersAs(ctx, s.branchID, atPoint, "", "")
 	noErr(t, err)
 	if len(list) != 1 || list[0].CustomerName != "" || list[0].CustomerPhone != "" || list[0].Parcel.Mark != c.mark ||
@@ -282,7 +284,7 @@ func TestParcelPartnerScope(t *testing.T) {
 	other, err := a.SaveParcelPoint(ctx, s.branchID, 0, app.ParcelPoint{Name: "宿务自提点", Address: "2 Colon St", KeepDays: 7,
 		Active: true}, s.owner)
 	noErr(t, err)
-	wantCode(t, a.ParcelInScope(ctx, s.branchID, app.ParcelScope{Point: true, PointID: other.ID}, "shipment", placed.OrderID), "NOT_YOURS")
+	wantCode(t, a.ParcelInScope(ctx, s.branchID, app.ParcelScope{Point: true, PointIDs: []int64{other.ID}}, "shipment", placed.OrderID), "NOT_YOURS")
 
 	// the sheet: into their warehouse, the marks only
 	file := sheetOf(t,

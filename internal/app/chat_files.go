@@ -201,17 +201,20 @@ func (a *App) RiderMediaPosterFor(ctx context.Context, token string, v FileViewe
 // one who sent it, before it was posted), the store's staff at the group
 // desk, the platform.
 func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (File, error) {
-	var group, branch int64
+	var group, branch, brand int64
 	var sender *int64
-	err := a.DB.QueryRow(ctx, `SELECT i.group_id, g.branch_id, i.customer_id FROM chat_group_images i JOIN chat_groups g ON g.id = i.group_id
-		WHERE i.token=$1`, token).Scan(&group, &branch, &sender)
+	err := a.DB.QueryRow(ctx, `SELECT i.group_id, g.branch_id, g.brand_id, i.customer_id FROM chat_group_images i JOIN chat_groups g ON g.id = i.group_id
+		WHERE i.token=$1`, token).Scan(&group, &branch, &brand, &sender)
 	if isNoRows(err) {
 		return File{}, ErrNotFound
 	} else if err != nil {
 		return File{}, err
 	}
-	ok := v.Platform || v.staffMay(branch, PermChatReply) || v.staffMay(branch, PermGroupManage) ||
-		(v.CustomerID != 0 && sender != nil && *sender == v.CustomerID)
+	// staff kept to some brands: the groups of those brands (as the groups'
+	// pages, and the rider chats' files: review 5b80f72 B19-13)
+	staff := (v.staffMay(branch, PermChatReply) || v.staffMay(branch, PermGroupManage)) &&
+		(v.Staff.AllBrands(branch) || v.Staff.MayUseBrand(branch, brand))
+	ok := v.Platform || staff || (v.CustomerID != 0 && sender != nil && *sender == v.CustomerID)
 	if !ok && v.CustomerID != 0 {
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL)`,
 			group, v.CustomerID).Scan(&ok); err != nil {

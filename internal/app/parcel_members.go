@@ -441,9 +441,13 @@ func storedDays(tz string, stored, now time.Time) int {
 	return int(warehouseDay(tz, now).Sub(warehouseDay(tz, stored)).Hours() / 24)
 }
 
-// forCustomer leaves out what only the store sees.
+// forCustomer leaves out what only the store sees, the photos the customer
+// may not open among it: the screenshot someone sent to claim the parcel is
+// the store's (CustomerParcelPhoto), and listed it told that someone else
+// had claimed it (review 5b80f72 B15b-16).
 func (p *ParcelView) forCustomer() *ParcelView {
 	p.Shelf, p.MemberID, p.CustomerName, p.CustomerPhone, p.ClaimMark, p.ClaimAt = "", nil, "", "", "", nil
+	p.Photos = slices.DeleteFunc(p.Photos, func(f ParcelPhotoRef) bool { return f.Kind == "claim" })
 	return p
 }
 

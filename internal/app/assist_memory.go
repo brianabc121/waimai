@@ -153,6 +153,9 @@ type memoryRef struct {
 	// Fold are the oldest inquiries' lines folded into the summary.
 	Fold []int64   `json:"fold,omitempty"`
 	Sent time.Time `json:"sent"`
+	// Sealed are the Lines while the reading waits in a batch: the
+	// customer's words are kept sealed there too, with the chat key.
+	Sealed []byte `json:"sealed,omitempty"`
 	// Begun is when the inquiry's first line was written: a "忘掉我的信息"
 	// after it forgets what the inquiry said before it too, learnt or not.
 	Begun time.Time `json:"begun"`
@@ -218,6 +221,14 @@ func init() {
 		var r memoryRef
 		if json.Unmarshal(ref, &r) != nil {
 			return nil
+		}
+		if len(r.Sealed) > 0 {
+			raw, oerr := a.open(ctx, r.what(), r.Sealed)
+			if oerr != nil || json.Unmarshal(raw, &r.Lines) != nil {
+				log.Printf("assist memory: case %d: the lines do not open: %v", r.Case, oerr)
+				return nil
+			}
+			r.Sealed = nil
 		}
 		if err != nil || res == nil {
 			if err != nil {
@@ -372,7 +383,13 @@ func (a *App) runAssistMemory(ctx context.Context, j assistJob) error {
 		}
 		u := aiUseFrom(ctx)
 		u.Step = "memory"
-		return a.aiBatch(ctx, "assist_memory", true, []aiBatchJob{{ID: fmt.Sprintf("m%d-%d", c.ID, latest), Use: u, Ref: r,
+		sealed, err := a.seal(ctx, "chat", r.what(), jsonOf(r.Lines))
+		if err != nil {
+			return err
+		}
+		kept := r
+		kept.Lines, kept.Sealed = nil, sealed
+		return a.aiBatch(ctx, "assist_memory", true, []aiBatchJob{{ID: fmt.Sprintf("m%d-%d", c.ID, latest), Use: u, Ref: kept,
 			Req: aiRequest{Model: step.Model, System: assistMemoryRules, Parts: parts, MaxTokens: step.MaxOut, Schema: assistMemorySchema,
 				SchemaName: "assistant_memory", Effort: step.Effort, CacheSystem: true}}})
 	}
@@ -430,6 +447,11 @@ func numbersFrom(text string, sources ...string) bool {
 		}
 	}
 	return true
+}
+
+// what binds the sealed lines to the reading they are of.
+func (r *memoryRef) what() string {
+	return fmt.Sprintf("ai_batches.assist_memory:%d:%d", r.Case, r.Upto)
 }
 
 // memoryFrom reads the lines a piece names: they must be the customer's own
@@ -741,9 +763,7 @@ func memoryTidy(ctx context.Context, tx pgx.Tx, scope, customerID int64) error {
 // memoryForget deletes all a scope remembers of a customer, every brand,
 // and drops what is being read of them.
 func memoryForget(ctx context.Context, tx pgx.Tx, scope, customerID int64) error {
-	// the lock memoryApply writes under: a reading that was under way either
-	// wrote before this (and is deleted here) or sees the ask and writes nothing
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('assist_memory:' || $1::bigint::text, 0))`, scope); err != nil {
+	if err := memoryLock(ctx, tx, scope); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM assist_memories WHERE COALESCE(branch_id,0)=$1 AND customer_id=$2`, scope, customerID); err != nil {
@@ -752,6 +772,20 @@ func memoryForget(ctx context.Context, tx pgx.Tx, scope, customerID int64) error
 	if _, err := tx.Exec(ctx, `DELETE FROM assist_memory_people WHERE scope=$1 AND customer_id=$2`, scope, customerID); err != nil {
 		return err
 	}
+	return memoryForgotten(ctx, tx, scope, customerID)
+}
+
+// memoryLock is the lock memoryApply writes under: a reading that was under
+// way either wrote before the deleting (and is deleted with the rest) or sees
+// the forgetting and writes nothing.
+func memoryLock(ctx context.Context, tx pgx.Tx, scope int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('assist_memory:' || $1::bigint::text, 0))`, scope)
+	return err
+}
+
+// memoryForgotten notes that a customer's memories of a scope were all
+// deleted: a reading that started before writes none of them back.
+func memoryForgotten(ctx context.Context, tx pgx.Tx, scope, customerID int64) error {
 	_, err := tx.Exec(ctx, `INSERT INTO assist_memory_forgets (scope, customer_id, at) VALUES ($1,$2,clock_timestamp())
 		ON CONFLICT (scope, customer_id) DO UPDATE SET at=clock_timestamp()`, scope, customerID)
 	return err
@@ -866,6 +900,10 @@ func (a *App) assistForget(ctx context.Context, w *assistWorld, upTo int64) erro
 func (a *App) forgetCase(ctx context.Context, tx pgx.Tx, g *assistGate, kind string, threadID, msgID, branchID, brandID, customerID int64, party string) error {
 	caseID, err := startAssistCase(ctx, tx, kind, threadID, branchID, brandID, customerID, party)
 	if err != nil {
+		return err
+	}
+	// it is not one of the day's inquiries (assistMayStart does not count it)
+	if _, err := tx.Exec(ctx, `UPDATE assist_cases SET only_forget=true WHERE id=$1`, caseID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET assist_case_id=$2 WHERE id=$1`, msgTable(kind)), msgID, caseID); err != nil {
@@ -1068,6 +1106,8 @@ func (a *App) DeleteStoreMemory(ctx context.Context, branchID, customerID, id, u
 		if id != 0 {
 			where += ` AND id=$4`
 			args = append(args, id)
+		} else if err := memoryLock(ctx, tx, branchID); err != nil {
+			return err
 		}
 		tag, err := tx.Exec(ctx, `DELETE FROM assist_memories WHERE `+where, args...)
 		if err != nil {
@@ -1077,8 +1117,7 @@ func (a *App) DeleteStoreMemory(ctx context.Context, branchID, customerID, id, u
 			return ErrNotFound
 		}
 		if id == 0 {
-			if _, err := tx.Exec(ctx, `INSERT INTO assist_memory_forgets (scope, customer_id, at) VALUES ($1,$2,now())
-				ON CONFLICT (scope, customer_id) DO UPDATE SET at=now()`, branchID, customerID); err != nil {
+			if err := memoryForgotten(ctx, tx, branchID, customerID); err != nil {
 				return err
 			}
 		}
@@ -1105,6 +1144,8 @@ func (a *App) DeleteSupportMemory(ctx context.Context, actor AdminActor, custome
 		where, args := `branch_id IS NULL AND customer_id=$1`, []any{customerID}
 		if id != 0 {
 			where, args = where+` AND id=$2`, append(args, id)
+		} else if err := memoryLock(ctx, tx, 0); err != nil {
+			return err
 		}
 		tag, err := tx.Exec(ctx, `DELETE FROM assist_memories WHERE `+where, args...)
 		if err != nil {
@@ -1112,6 +1153,12 @@ func (a *App) DeleteSupportMemory(ctx context.Context, actor AdminActor, custome
 		}
 		if id != 0 && tag.RowsAffected() == 0 {
 			return ErrNotFound
+		}
+		// all of them: a reading under way writes none back (as the store's)
+		if id == 0 {
+			if err := memoryForgotten(ctx, tx, 0, customerID); err != nil {
+				return err
+			}
 		}
 		if err := memoryTidy(ctx, tx, 0, customerID); err != nil {
 			return err

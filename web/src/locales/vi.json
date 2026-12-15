@@ -8939,6 +8939,7 @@
  "bk.tk.none_today": "Hôm nay bạn không có lịch hẹn ở tiệm này.",
  "bk.tk.login": "Đăng nhập để check-in",
  "bk.tk.not_confirmed": "Tiệm chưa xác nhận lịch hẹn này. Vui lòng hỏi quầy lễ tân.",
+ "bk.tk.table_at_desk": "Lịch hẹn này là bàn tính giờ. Vui lòng báo nhân viên ở quầy, nhân viên sẽ mở bàn.",
  "bk.w.break": "Nghỉ một chút",
  "bk.w.break_set": "Đang nghỉ {n} phút; bảng điều phối sẽ hiển thị",
  "bk.pf.title": "Phiếu thông tin",

@@ -571,13 +571,55 @@ func (a *App) manualFor(ctx context.Context, q Querier, s *trainingScope, id int
 	return m, nil
 }
 
+// ruleName is a rule's name for the one it names: a person working at a
+// store of the merchant (m.merchant_id), a station of one of its stores. Any
+// other id names no one: by their ids a manager read the names of anyone on
+// the platform and the stations of every store (review 5b80f72 B17b-3).
+const ruleName = `CASE
+			WHEN r.target = 'user' THEN coalesce((SELECT u.display_name FROM users u WHERE u.id::text = r.ref
+				AND EXISTS (SELECT 1 FROM user_branch_roles ur JOIN branches b ON b.id = ur.branch_id
+					WHERE ur.user_id = u.id AND b.merchant_id = m.merchant_id)), '')
+			WHEN r.target = 'post' AND r.ref LIKE 'station:%' THEN coalesce((SELECT k.name FROM kitchen_stations k
+				JOIN branches b ON b.id = k.branch_id WHERE k.id::text = substr(r.ref, 9) AND b.merchant_id = m.merchant_id), '')
+			ELSE '' END`
+
+// checkRuleRefs checks the people and the stations rules name are the
+// merchant's.
+func checkRuleRefs(ctx context.Context, q Querier, merchant int64, rules []TrainingRule) error {
+	var users, stations []int64
+	for _, r := range rules {
+		switch {
+		case r.Target == "user":
+			n, _ := strconv.ParseInt(r.Ref, 10, 64)
+			users = append(users, n)
+		case r.Target == "post" && strings.HasPrefix(r.Ref, "station:"):
+			n, _ := strconv.ParseInt(strings.TrimPrefix(r.Ref, "station:"), 10, 64)
+			stations = append(stations, n)
+		}
+	}
+	if len(users) == 0 && len(stations) == 0 {
+		return nil
+	}
+	var badUser, badStation bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM unnest($2::bigint[]) x WHERE NOT EXISTS (SELECT 1 FROM user_branch_roles ur
+			JOIN branches b ON b.id = ur.branch_id WHERE ur.user_id = x AND b.merchant_id = $1)),
+		EXISTS (SELECT 1 FROM unnest($3::bigint[]) x WHERE NOT EXISTS (SELECT 1 FROM kitchen_stations k
+			JOIN branches b ON b.id = k.branch_id WHERE k.id = x AND b.merchant_id = $1))`,
+		merchant, users, stations).Scan(&badUser, &badStation); err != nil {
+		return err
+	}
+	switch {
+	case badUser:
+		return ErrValidation("unknown person")
+	case badStation:
+		return ErrValidation("unknown post")
+	}
+	return nil
+}
+
 func trainingRules(ctx context.Context, q Querier, manualID int64) ([]TrainingRule, error) {
-	rows, err := q.Query(ctx, `SELECT r.target, r.ref, r.must, r.due_days, to_char(r.due_date, 'YYYY-MM-DD'), CASE
-			WHEN r.target = 'user' THEN coalesce((SELECT display_name FROM users WHERE id::text = r.ref), '')
-			WHEN r.target = 'post' AND r.ref LIKE 'station:%' THEN coalesce((SELECT name FROM kitchen_stations
-				WHERE id::text = substr(r.ref, 9)), '')
-			ELSE '' END
-		FROM training_rules r WHERE r.manual_id=$1 ORDER BY r.id`, manualID)
+	rows, err := q.Query(ctx, `SELECT r.target, r.ref, r.must, r.due_days, to_char(r.due_date, 'YYYY-MM-DD'), `+ruleName+`
+		FROM training_rules r JOIN training_manuals m ON m.id = r.manual_id WHERE r.manual_id=$1 ORDER BY r.id`, manualID)
 	if err != nil {
 		return nil, err
 	}
@@ -1003,6 +1045,9 @@ func (a *App) SaveTrainingManual(ctx context.Context, u *User, branchID, id int6
 	}
 	rules, err := checkRules(in.Rules)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkRuleRefs(ctx, a.DB, s.merchant, rules); err != nil {
 		return nil, err
 	}
 	if !in.AllBranches {

@@ -1338,7 +1338,8 @@ func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
 		}
 		rows, err := a.DB.Query(ctx, `SELECT DISTINCT r.user_id FROM user_branch_roles r JOIN users u ON u.id=r.user_id
 			WHERE r.branch_id=$1 AND u.active AND r.role IN ('owner','manager','cashier')
-			  AND EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id=r.user_id)`, g.BranchID)
+			  AND (r.brand_ids IS NULL OR $2 = ANY(r.brand_ids))
+			  AND EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id=r.user_id)`, g.BranchID, g.BrandID)
 		if err != nil {
 			return err
 		}
@@ -1624,6 +1625,17 @@ func (a *App) ReportInGroup(ctx context.Context, customerID, groupID int64, in G
 	id, _, err := groupMsgBySeq(ctx, a.DB, groupID, in.Seq)
 	if err != nil {
 		return err
+	}
+	if !m.in() {
+		// one who left or was put out may still report the group, and what
+		// they saw while in it: not what was said after (they cannot see it)
+		var before bool
+		if err := a.DB.QueryRow(ctx, `SELECT created_at <= $2 FROM chat_group_messages WHERE id=$1`, id, *m.LeftAt).Scan(&before); err != nil {
+			return err
+		}
+		if !before {
+			return errNotMember
+		}
 	}
 	return a.Report(ctx, Reporter{CustomerID: customerID}, ReportIn{Kind: "gmsg", ID: id, Reason: in.Reason, Note: in.Note})
 }

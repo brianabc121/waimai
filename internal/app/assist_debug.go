@@ -427,9 +427,9 @@ func maskPII(s string, words []string) string {
 }
 
 // customerSecrets are a customer's own names, phone numbers and addresses.
-func (a *App) customerSecrets(ctx context.Context, customerID int64) []string {
+func (a *App) customerSecrets(ctx context.Context, customerID int64) ([]string, error) {
 	if customerID == 0 {
-		return nil
+		return nil, nil
 	}
 	out := []string{}
 	rows, err := a.DB.Query(ctx, `SELECT phone FROM customers WHERE id=$1
@@ -439,18 +439,24 @@ func (a *App) customerSecrets(ctx context.Context, customerID int64) []string {
 		UNION SELECT place_address FROM customer_addresses WHERE customer_id=$1
 		UNION SELECT unit FROM customer_addresses WHERE customer_id=$1`, customerID)
 	if err != nil {
-		return out
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var v string
-		if rows.Scan(&v) == nil && v != "" {
-			out = append(out, v)
+		var v *string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
 		}
+		if v != nil && *v != "" {
+			out = append(out, *v)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	// the longest first, so that a name inside an address goes with it
 	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
-	return out
+	return out, nil
 }
 
 // AssistDebugThread is a real conversation to pick from.
@@ -502,7 +508,11 @@ func (a *App) AdminDebugThreads(ctx context.Context, kind string, branchID int64
 	rows.Close()
 	out := []AssistDebugThread{}
 	for _, r := range list {
-		r.t.Preview = cutText(maskPII(r.t.Preview, a.customerSecrets(ctx, r.cust)), 200)
+		secrets, err := a.customerSecrets(ctx, r.cust)
+		if err != nil {
+			return nil, err
+		}
+		r.t.Preview = cutText(maskPII(r.t.Preview, secrets), 200)
 		out = append(out, r.t)
 	}
 	return out, rows.Err()
@@ -571,7 +581,10 @@ func (a *App) debugCaseLines(ctx context.Context, c *assistCase, upTo int64) ([]
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	secrets := a.customerSecrets(ctx, c.CustomerID)
+	secrets, err := a.customerSecrets(ctx, c.CustomerID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
 		out[i].Text = maskPII(out[i].Text, secrets)
 	}

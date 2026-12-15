@@ -335,11 +335,15 @@ func (a *App) guestNotes(ctx context.Context, q Querier, orders []*Order) (map[i
 	return out, nil
 }
 
-// StaffSaveMyRecord lets the person on a line write its record from the phone.
+// StaffSaveMyRecord lets the person on a line write its record from the phone,
+// while they serve at the store: one taken off the store's people does not
+// rewrite their old records nor take the guests' photos away (saving with
+// photo_consent false drops them; review 5b80f72 B14-13), as they no longer
+// see the photos either (StaffRecordPhoto).
 func (a *App) StaffSaveMyRecord(ctx context.Context, userID, lineID int64, in RecordInput) (*ServiceRecord, error) {
 	var branchID int64
 	err := a.DB.QueryRow(ctx, `SELECT s.branch_id FROM order_items i JOIN service_staff s ON s.id = i.staff_id
-		WHERE i.id=$1 AND s.user_id=$2`, lineID, userID).Scan(&branchID)
+		WHERE i.id=$1 AND s.user_id=$2 AND s.active`, lineID, userID).Scan(&branchID)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -353,7 +357,7 @@ func (a *App) StaffSaveMyRecord(ctx context.Context, userID, lineID int64, in Re
 func (a *App) StaffAddMyRecordPhoto(ctx context.Context, userID, lineID int64, stage string, up Upload) (*ServiceRecord, error) {
 	var branchID int64
 	err := a.DB.QueryRow(ctx, `SELECT s.branch_id FROM order_items i JOIN service_staff s ON s.id = i.staff_id
-		WHERE i.id=$1 AND s.user_id=$2`, lineID, userID).Scan(&branchID)
+		WHERE i.id=$1 AND s.user_id=$2 AND s.active`, lineID, userID).Scan(&branchID)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}

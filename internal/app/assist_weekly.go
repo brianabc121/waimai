@@ -267,8 +267,20 @@ func (a *App) runAssistWeekly(ctx context.Context, j weeklyJob) error {
 	if w.Gaps, err = a.weekGaps(ctx, j.Branch, j.Week); err != nil {
 		w.Gaps = []AssistGap{} // the counts still stand
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO assist_weekly (branch_id, week, data) VALUES ($1, $2::date, $3) ON CONFLICT DO NOTHING`, j.Branch, j.Week, jsonOf(w))
+	// what the customers asked, in their own words, is sealed with the chat
+	// key as the chat is; the counts stay readable
+	gaps, err := a.seal(ctx, "chat", weeklyWhat(j.Branch, j.Week), jsonOf(w.Gaps))
+	if err != nil {
+		return err
+	}
+	w.Gaps = nil
+	_, err = a.DB.Exec(ctx, `INSERT INTO assist_weekly (branch_id, week, data, gaps) VALUES ($1, $2::date, $3, $4) ON CONFLICT DO NOTHING`,
+		j.Branch, j.Week, jsonOf(w), gaps)
 	return err
+}
+
+func weeklyWhat(branchID int64, week string) string {
+	return fmt.Sprintf("assist_weekly.gaps:%d:%s", branchID, week)
 }
 
 // AssistWeeklyOf is a store's report tab.
@@ -283,20 +295,25 @@ func (a *App) AssistWeeklyOf(ctx context.Context, branchID int64) (*AssistWeekly
 	}
 	cur.Live = true
 	out := &AssistWeekly{Current: *cur, Weeks: []AssistWeek{}}
-	rows, err := a.DB.Query(ctx, `SELECT data, made_at FROM assist_weekly WHERE branch_id=$1 ORDER BY week DESC LIMIT 8`, branchID)
+	rows, err := a.DB.Query(ctx, `SELECT data, gaps, to_char(week, 'YYYY-MM-DD'), made_at FROM assist_weekly WHERE branch_id=$1 ORDER BY week DESC LIMIT 8`, branchID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var raw []byte
+		var raw, gaps []byte
+		var week string
 		var at time.Time
-		if err := rows.Scan(&raw, &at); err != nil {
+		if err := rows.Scan(&raw, &gaps, &week, &at); err != nil {
 			return nil, err
 		}
 		var w AssistWeek
 		if json.Unmarshal(raw, &w) == nil {
 			w.MadeAt = &at
+			w.Gaps = []AssistGap{}
+			if plain, err := a.open(ctx, weeklyWhat(branchID, week), gaps); err == nil {
+				_ = json.Unmarshal(plain, &w.Gaps)
+			}
 			out.Weeks = append(out.Weeks, w)
 		}
 	}

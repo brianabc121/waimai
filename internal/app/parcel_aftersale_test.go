@@ -432,11 +432,16 @@ func TestParcelReceiverID(t *testing.T) {
 	if !o.Parcel.HasID {
 		t.Fatal("has an ID")
 	}
-	id, err := a.ReceiverIDOf(ctx, s.branchID, placed.OrderID, s.staff)
+	id, err := a.ReceiverIDOf(ctx, s.branchID, placed.OrderID, app.ParcelScope{}, s.staff)
 	noErr(t, err)
 	if id.Name != "Ida Cruz" || id.No != "P1234567A" {
 		t.Fatalf("read %+v", id)
 	}
+	// a partner's people, and someone kept to another pickup point, read none (review 5b80f72 B15b-2)
+	_, err = a.ReceiverIDOf(ctx, s.branchID, placed.OrderID, app.ParcelScope{Warehouse: true, Partner: true}, s.staff)
+	wantCode(t, err, "NOT_YOURS")
+	_, err = a.ReceiverIDOf(ctx, s.branchID, placed.OrderID, app.ParcelScope{Point: true, PointIDs: []int64{999999999}}, s.staff)
+	wantCode(t, err, "NOT_YOURS")
 	var seen int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE order_id=$1 AND action='parcel.id_viewed'`, placed.OrderID).Scan(&seen))
 	if seen != 1 {
@@ -452,12 +457,12 @@ func TestParcelReceiverID(t *testing.T) {
 	_, err = a.HandOver(ctx, s.branchID, o.ID, app.HandOverInput{Code: o.Parcel.PickupCode}, s.staff)
 	noErr(t, err)
 	noErr(t, a.ForgetReceivers(ctx))
-	_, err = a.ReceiverIDOf(ctx, s.branchID, o.ID, s.staff)
+	_, err = a.ReceiverIDOf(ctx, s.branchID, o.ID, app.ParcelScope{}, s.staff)
 	noErr(t, err) // kept 90 days after
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET completed_at = now() - interval '91 days' WHERE id=$1`, o.ID)
 	noErr(t, err)
 	noErr(t, a.ForgetReceivers(ctx))
-	_, err = a.ReceiverIDOf(ctx, s.branchID, o.ID, s.staff)
+	_, err = a.ReceiverIDOf(ctx, s.branchID, o.ID, app.ParcelScope{}, s.staff)
 	wantCode(t, err, "ID_DELETED")
 	if o := s.shipment(t, placed.AccessToken); o.Parcel.HasID || !o.Parcel.IDDeleted {
 		t.Fatalf("deleted: has %v deleted %v", o.Parcel.HasID, o.Parcel.IDDeleted)

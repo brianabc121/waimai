@@ -101,6 +101,12 @@ func TestAssistantLearns(t *testing.T) {
 	}
 	staffSays(cIM, "可以带宠物，小型猫狗都可以，请牵好绳子")
 	learnDue(t)
+	// the work keeps the conversation sealed, as the chat (review 5b80f72 B22b-13)
+	var works int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM assist_learn_work w WHERE case_id=$1 AND to_jsonb(w)::text NOT LIKE '%宠物%'`,
+		c.id).Scan(&works); err != nil || works == 0 {
+		t.Fatalf("the learning's work keeps the conversation as it is (%d): %v", works, err)
+	}
 	got := learntOf(t, f.branchID)
 	if len(got) != 1 || got[0].kind != "faq" || got[0].origin != "learned" || got[0].status != "watch" ||
 		!strings.Contains(got[0].answer, "牵好绳子") || got[0].taughtBy == nil || *got[0].taughtBy != cashierID {
@@ -626,5 +632,14 @@ func TestAssistantKnowledgeUpkeep(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("what was asked and never answered: %v", gaps)
+	}
+	// the customers' words are kept sealed, as the chat (review 5b80f72 B22b-13)
+	var kept string
+	if err := a.DB.QueryRow(ctx, `SELECT to_jsonb(w)::text FROM assist_weekly w WHERE branch_id=$1 AND week=$2::date`,
+		f.branchID, monday).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(kept, "蛋糕") {
+		t.Fatalf("the weekly report keeps what customers asked as it is: %s", kept)
 	}
 }

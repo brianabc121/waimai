@@ -96,7 +96,8 @@ func (a *App) viewPlatformCoupons(ctx context.Context, v CardViewer, cs []*CardV
 				return err
 			}
 			if len(list) == 0 {
-				continue // not theirs: nothing to show
+				c.unseen() // not theirs: nothing to show
+				continue
 			}
 			cp := list[0]
 			exp := cp.ExpiresAt
@@ -110,6 +111,7 @@ func (a *App) viewPlatformCoupons(ctx context.Context, v CardViewer, cs []*CardV
 				c.State = "ended"
 			}
 		default:
+			c.unseen()
 			continue
 		}
 		c.Text = offerCouponText(c.CouponKind, c.Value, c.Threshold, c.Currency, tr)
