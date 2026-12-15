@@ -212,10 +212,16 @@ func TestMarketListing(t *testing.T) {
 		t.Fatalf("never under half a kilometre: %v", d.DistanceKm)
 	}
 	raw, _ := json.Marshal(d)
-	for _, x := range []string{fmt.Sprint(in.Lat), fmt.Sprint(in.Lng), fmt.Sprintf("%.5f", in.Lat)} {
+	for _, x := range []string{fmt.Sprint(in.Lat), fmt.Sprint(in.Lng)} {
 		if strings.Contains(string(raw), x) {
 			t.Fatalf("the exact place is out: %s in %s", x, raw)
 		}
+	}
+	// rounded, both: a point moved 300–500 m due east or west keeps the
+	// latitude's five places now and then (a CI run's -33.63598), the place
+	// is not out by that alone
+	if lat, lng := fmt.Sprintf("%.5f", in.Lat), fmt.Sprintf("%.5f", in.Lng); strings.Contains(string(raw), lat) && strings.Contains(string(raw), lng) {
+		t.Fatalf("the exact place is out, rounded: %s, %s in %s", lat, lng, raw)
 	}
 	page, err := testApp.Listings(ctx, app.ListingQuery{Viewer: bob, At: m.at(0)})
 	noErr(t, err)
