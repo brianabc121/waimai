@@ -49,10 +49,11 @@ func TestAccountChangeNeedsEveryStore(t *testing.T) {
 		Phone: str(b.Phone), Posts: &[]app.PostInput{{Kind: "packing"}}}, manager))
 	// the person changes their own
 	self := userByLogin(t, xname)
-	noErr(t, a.ResetStaffPassword(ctx, storeA.branchID, x, "password7", self))
+	// (with the password they have now: review 5b80f72 B12a-7)
+	noErr(t, a.ChangeOwnPassword(ctx, storeA.branchID, "password7", app.OwnPassword{Current: "password1"}, self))
 	_, _, err = a.Login(ctx, xname, "password7")
 	noErr(t, err)
-	noErr(t, a.ResetStaffPassword(ctx, storeA.branchID, x, "password1", self))
+	noErr(t, a.ChangeOwnPassword(ctx, storeA.branchID, "password1", app.OwnPassword{Current: "password7"}, self))
 
 	// one who manages them at B too may: as B's manager (a cashier there
 	// is theirs to manage) or as B's owner

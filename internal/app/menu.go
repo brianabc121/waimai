@@ -399,6 +399,19 @@ func (a *App) patchItem(ctx context.Context, branchID, id int64, p ItemPatch, ac
 		if hq && p.Archived != nil {
 			return errHQItem(name)
 		}
+		// a deleted good of the store's own comes back only where the store
+		// may add goods of its own (review 5b80f72 B11-21)
+		if p.Archived != nil && !*p.Archived {
+			var gone bool
+			if err := tx.QueryRow(ctx, `SELECT archived FROM menu_items WHERE id=$1`, id).Scan(&gone); err != nil {
+				return err
+			}
+			if gone {
+				if err := storeItemFree(ctx, tx, branchID, 0); err != nil {
+					return err
+				}
+			}
+		}
 		if hq && mustSell && !hqOff && p.Published != nil && !*p.Published {
 			return errHQMustSell
 		}

@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,15 +22,47 @@ import (
 
 // keys names what must never be in this container: if one is, the compose
 // file passed it the api's environment by mistake, and a bad file that took
-// over ffmpeg would find it.
-var keys = []string{"DATABASE_URL", "DIRECT_DATABASE_URL", "MIGRATE_DATABASE_URL", "APP_SECRET", "DATA_KEY",
-	"DATA_KEY_OLD", "APP_DB_PASSWORD", "S3_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY", "AI_RELAY_API_KEY"}
+// over ffmpeg would find it. It is every variable of this system that holds a
+// key, a password or an address with one in it (the test reads the sources
+// and fails when a new one is missing here).
+var keys = []string{"DATABASE_URL", "DIRECT_DATABASE_URL", "MIGRATE_DATABASE_URL", "LISTEN_DATABASE_URL", "TEST_DATABASE_URL",
+	"APP_SECRET", "DATA_KEY", "DATA_KEY_OLD", "APP_DB_PASSWORD", "ADMIN_PASSWORD",
+	"S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "TEST_S3_KEY", "TEST_S3_SECRET", "CF_PURGE_TOKEN",
+	"ANTHROPIC_API_KEY", "AI_RELAY_API_KEY", "AI_ALERT_WEBHOOK", "WALLET_ALERT_WEBHOOK",
+	"TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "SMS_WEBHOOK_URL", "SMS_WEBHOOK_AUTH",
+	"LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "VAPID_PRIVATE_KEY", "FCM_SERVICE_ACCOUNT", "TURNSTILE_SECRET_KEY",
+	"GOOGLE_INDEXING_ACCOUNT", "GOOGLE_MAPS_API_KEY", "GOOGLE_ROUTES_API_KEY", "GOOGLE_TRANSLATE_API_KEY",
+	"GOOGLE_VISION_API_KEY", "TRACK17_KEY"}
+
+// keyWords are how a key is named anywhere: a variable of another program
+// (a cloud's token, a database's password) has no place here either.
+var keyWords = []string{"SECRET", "PASSWORD", "PASSWD", "TOKEN", "PRIVATE_KEY", "API_KEY", "ACCESS_KEY", "CREDENTIAL", "DATABASE_URL"}
+
+// keyIn names the first variable of an environment ("NAME=value" lines) that
+// holds a key, "" when there is none. An empty value is no key: compose
+// writes NAME= for what the operator left out.
+func keyIn(environ []string) string {
+	for _, kv := range environ {
+		name, value, _ := strings.Cut(kv, "=")
+		if value == "" {
+			continue
+		}
+		if slices.Contains(keys, name) {
+			return name
+		}
+		up := strings.ToUpper(name)
+		for _, w := range keyWords {
+			if strings.Contains(up, w) {
+				return name
+			}
+		}
+	}
+	return ""
+}
 
 func main() {
-	for _, k := range keys {
-		if os.Getenv(k) != "" {
-			log.Fatalf("media: %s is set; this container must have no database and no key (docs/DEPLOY.md)", k)
-		}
+	if k := keyIn(os.Environ()); k != "" {
+		log.Fatalf("media: %s is set; this container must have no database and no key (docs/DEPLOY.md). Outside a container start it with a clean environment: env -i PATH=\"$PATH\" ADDR=:8090 media", k)
 	}
 	addr := os.Getenv("ADDR")
 	if addr == "" {

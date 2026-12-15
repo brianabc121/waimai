@@ -26,7 +26,7 @@ import '../hqMenu'
 import '../hqItems'
 import '../stock'
 import { can } from '../session'
-import type { Category, OptionTemplate, OrderNoteMode, StarterSet, StarterTemplate, TemplatePurpose } from '../types'
+import type { Category, Item, OptionTemplate, OrderNoteMode, StarterSet, StarterTemplate, TemplatePurpose } from '../types'
 
 const props = defineProps<{ base: string; cats: Category[]; canEdit: boolean; cur: string }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -221,10 +221,16 @@ async function addStarters() {
 // ---- apply to items ----
 const apply = reactive<{ open: boolean; ids: number[]; busy: boolean; error: string }>({ open: false, ids: [], busy: false, error: '' })
 const current = computed(() => list.value.find(x => x.id === form.id) ?? null)
-function startApply() { Object.assign(apply, { open: true, ids: [...(current.value?.item_ids ?? [])], busy: false, error: '' }) }
+// a good of the head office takes the head office's templates only: at a
+// store it is listed and cannot be ticked (review 5b80f72 B11-6)
+const mine = (it: Item) => isHQ || !it.hq
+const theirs = computed(() => new Set(props.cats.flatMap(c => c.items).filter(it => !mine(it)).map(it => it.id)))
+function startApply() {
+  Object.assign(apply, { open: true, ids: (current.value?.item_ids ?? []).filter(id => !theirs.value.has(id)), busy: false, error: '' })
+}
 function toggleItem(id: number) { const i = apply.ids.indexOf(id); if (i >= 0) apply.ids.splice(i, 1); else apply.ids.push(id) }
 function toggleCat(c: Category) {
-  const ids = c.items.map(i => i.id)
+  const ids = c.items.filter(mine).map(i => i.id)
   const all = ids.every(id => apply.ids.includes(id))
   apply.ids = all ? apply.ids.filter(id => !ids.includes(id)) : [...new Set([...apply.ids, ...ids])]
 }
@@ -461,10 +467,11 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
         <div class="sheet-body">
           <p class="muted small" style="margin-top:0">{{ t('ot.apply_hint') }}</p>
           <div v-for="c in cats" :key="c.id" class="tp-cat">
-            <label class="tp-ch head"><input type="checkbox" :checked="c.items.length > 0 && c.items.every(i => apply.ids.includes(i.id))" @change="toggleCat(c)" /><b>{{ c.name }}</b></label>
-            <label v-for="it in c.items" :key="it.id" class="tp-ch" :data-testid="`ot-dish-${it.name}`">
-              <input type="checkbox" :checked="apply.ids.includes(it.id)" @change="toggleItem(it.id)" />
-              <span><em v-if="it.code">{{ it.code }}</em>{{ it.name }}</span></label>
+            <label class="tp-ch head"><input type="checkbox" :disabled="!c.items.some(mine)"
+              :checked="c.items.some(mine) && c.items.filter(mine).every(i => apply.ids.includes(i.id))" @change="toggleCat(c)" /><b>{{ c.name }}</b></label>
+            <label v-for="it in c.items" :key="it.id" class="tp-ch" :class="{ muted: !mine(it) }" :data-testid="`ot-dish-${it.name}`">
+              <input type="checkbox" :disabled="!mine(it)" :checked="mine(it) && apply.ids.includes(it.id)" @change="toggleItem(it.id)" />
+              <span><em v-if="it.code">{{ it.code }}</em>{{ it.name }}<em v-if="!mine(it)" class="tp-hq" data-testid="ot-dish-hq">{{ t('ls.ot.hq') }}</em></span></label>
           </div>
           <div v-if="apply.error" class="banner bad small" data-testid="ot-apply-error">{{ apply.error }}</div>
         </div>

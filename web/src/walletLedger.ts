@@ -52,6 +52,8 @@ extend({
     'One row per change of a balance: which account, by how much, the balance after, the other side, the order and who did it. From the append-only double-entry books.'],
   'wl.tab': ['全部流水', 'Ledger'], 'wl.days': ['日终试算', 'Daily trial balance'],
   'wl.f.phone': ['顾客手机号（可只填尾号）', 'Customer phone (or its last digits)'], 'wl.f.order': ['订单号', 'Order no.'],
+  'wl.f.phone_whole': ['顾客手机号（填完整号码）', 'Customer phone (the whole number)'],
+  'wl.e.phone_whole': ['请填完整的手机号：这里的号码是打码显示的，不能按尾号查', 'Enter the whole phone number: numbers are shown masked here and cannot be searched by their last digits'],
   'wl.f.kind': ['业务', 'Business'], 'wl.f.account': ['账户', 'Account'], 'wl.f.all': ['全部', 'All'],
   'wl.f.store': ['门店 ID', 'Store ID'], 'wl.f.platform': ['只看平台余额', 'Platform balance only'],
   'wl.f.from': ['从', 'From'], 'wl.f.to': ['到', 'To'], 'wl.search': ['查询', 'Search'], 'wl.more': ['更早的', 'Older'],

@@ -423,7 +423,9 @@ func (h trainingHandlers) file(c *gin.Context) {
 		c.Redirect(http.StatusFound, f.URL)
 		return
 	}
-	c.Header("Cache-Control", "private, max-age=300")
+	// not kept either (review 5b80f72 B32-7: five minutes in the browser,
+	// through a manual switched off or a sign-out on a shared tablet)
+	c.Header("Cache-Control", "private, no-store")
 	c.Header("Content-Type", f.Mime)
 	if f.Mime == "application/pdf" {
 		name := f.Name

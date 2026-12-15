@@ -261,7 +261,7 @@ func (s *Server) adminInspectPage(c *gin.Context) {
 		fail(c, app.ErrValidation("an address such as https://order.example.com/mall/ph/makati or /jobs"))
 		return
 	}
-	origin, host := pageOrigin(c), c.Request.Host
+	origin, host := requestOrigin(c), c.Request.Host
 	if u.Host != "" {
 		scheme := u.Scheme
 		if scheme == "" {
@@ -343,7 +343,7 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 	if s.App == nil {
 		return false
 	}
-	origin, lang := pageOrigin(c), visitorLang(c, uri)
+	origin, lang := requestOrigin(c), visitorLang(c, uri)
 	key := origin + "\x00" + c.Request.Host + "\x00" + uri + "\x00" + lang
 	h, ok := s.pages.get(key)
 	if ok && !s.App.PageCurrent(c, h) {
@@ -451,7 +451,7 @@ func pageHeaders(c *gin.Context) {
 }
 
 func (s *Server) robots(c *gin.Context) {
-	txt, err := s.App.Robots(c, c.Request.Host, pageOrigin(c))
+	txt, err := s.App.Robots(c, c.Request.Host, requestOrigin(c))
 	if err != nil {
 		s.Geo.NoteCrawl("robots", http.StatusInternalServerError, c.GetHeader("User-Agent"))
 		fail(c, err)
@@ -467,7 +467,7 @@ func (s *Server) sitemap(c *gin.Context) {
 	if c.Request.URL.RawQuery != "" {
 		path += "?" + c.Request.URL.RawQuery
 	}
-	doc, ok, err := s.App.Sitemap(c, c.Request.Host, pageOrigin(c), path)
+	doc, ok, err := s.App.Sitemap(c, c.Request.Host, requestOrigin(c), path)
 	ua := c.GetHeader("User-Agent")
 	if err != nil {
 		s.Geo.NoteCrawl("sitemap", http.StatusInternalServerError, ua)

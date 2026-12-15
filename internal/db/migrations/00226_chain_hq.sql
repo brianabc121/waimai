@@ -117,7 +117,9 @@ ON CONFLICT (user_id, branch_id) DO NOTHING;
 
 -- +goose Down
 UPDATE user_branch_roles SET role = base_role WHERE base_role IS NOT NULL;
-DELETE FROM user_branch_roles WHERE via IN ('admin', 'area') AND base_role IS NULL;
+-- the rows Up gave a boss at stores where they had no role go too: left
+-- behind, they were plain owner rows once via is dropped (review 5b80f72 M3-4)
+DELETE FROM user_branch_roles WHERE via IN ('admin', 'area', 'boss') AND base_role IS NULL;
 ALTER TABLE user_branch_roles DROP CONSTRAINT user_branch_roles_base, DROP COLUMN via, DROP COLUMN base_role;
 DROP TRIGGER branches_paused_at ON branches;
 DROP FUNCTION branches_paused_at();

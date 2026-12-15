@@ -189,7 +189,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.merchant_id, COALESCE(r.via, ''), b.slug, b.currency, r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
-			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
+			WHERE bp.branch_id = b.id AND bp.enabled), `+ownBrandIDs+`, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
 		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_acts,
 		r.stock_pay_limit
@@ -539,6 +539,46 @@ func (a *App) EnsurePlatformAdmin(ctx context.Context, username, password string
 		ON CONFLICT (username) DO UPDATE SET password_hash=EXCLUDED.password_hash, is_platform_admin=true`,
 		strings.ToLower(username), hash)
 	return err
+}
+
+// ownBrandIDs is the brands a person of a store (row r of user_branch_roles)
+// is kept to: the limit the store set on their own role. An owner works on
+// every brand, and so does whoever is in the store by a head office role
+// (via): a cashier kept to one brand who is made the boss, or an area
+// manager, is not held by the limit of the role they had (review 5b80f72
+// B10-5). The limit stays in the row and holds again when the head office
+// role ends.
+const ownBrandIDs = `CASE WHEN r.role = 'owner' OR r.via IS NOT NULL THEN NULL ELSE r.brand_ids END`
+
+// DemoPlatformAdmin makes the platform account of the demo data (cmd/seed)
+// with a password and an authenticator key that anyone can read in the
+// sources. An account of that name that is already there keeps its password:
+// only a missing one is made, and the key is set only on an account whose
+// password is the demo's (made here, now or by an earlier run) and that has
+// no two steps yet. theirs reports an account that was left as it is
+// (review 5b80f72 B33-1: loading the demo data on a site with a real
+// administrator gave it the public password).
+func (a *App) DemoPlatformAdmin(ctx context.Context, username, password, twoStepKey string) (theirs bool, err error) {
+	username = strings.ToLower(username)
+	hash, err := hashPassword(password)
+	if err != nil {
+		return false, err
+	}
+	tag, err := a.DB.Exec(ctx, `INSERT INTO users (username, password_hash, display_name, is_platform_admin)
+		VALUES ($1,$2,'Platform Admin',true) ON CONFLICT (username) DO NOTHING`, username, hash)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		var have string
+		if err := a.DB.QueryRow(ctx, `SELECT password_hash FROM users WHERE username=$1`, username).Scan(&have); err != nil {
+			return false, err
+		}
+		if bcrypt.CompareHashAndPassword([]byte(have), []byte(password)) != nil {
+			return true, nil
+		}
+	}
+	return false, a.SetTwoStepSecret(ctx, username, twoStepKey)
 }
 
 // ---- customer phone verification ----

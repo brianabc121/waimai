@@ -856,6 +856,18 @@ func (a *App) SetOptionTemplateItems(ctx context.Context, branchID, tplID int64,
 		if n != len(itemIDs) {
 			return ErrValidation("an item was not found")
 		}
+		// a good of the head office takes the head office's templates only,
+		// as its own form says (storeItemFree): a store's priced template on
+		// it would change its choices and prices until the next hand-down
+		// (review 5b80f72 B11-6)
+		var hqName *string
+		if err := tx.QueryRow(ctx, `SELECT (SELECT name FROM menu_items WHERE id = ANY($1) AND branch_id=$2 AND hq_item_id IS NOT NULL
+			ORDER BY id LIMIT 1)`, itemIDs, branchID).Scan(&hqName); err != nil {
+			return err
+		}
+		if hqName != nil {
+			return errHQItem(*hqName)
+		}
 		var gone []int64
 		rows, err := tx.Query(ctx, `DELETE FROM menu_item_option_templates WHERE template_id=$1 AND NOT item_id = ANY($2) RETURNING item_id`,
 			tplID, itemIDs)

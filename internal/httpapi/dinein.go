@@ -328,7 +328,7 @@ func (s *Server) currentTable(c *gin.Context) {
 			fail(c, err)
 			return
 		}
-		hideCooks(bill)
+		guestView(bill)
 	}
 	c.JSON(200, gin.H{"access": acc, "bill": bill})
 }
@@ -351,19 +351,25 @@ func (s *Server) guestBatch(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	bill.Order.Cash, bill.Order.Delivery = nil, nil
-	hideCooks(bill) // as on the table's page (review 58fcf7d L1)
-	c.JSON(200, bill)
+	c.JSON(200, guestView(bill)) // as on the table's page (review 58fcf7d L1)
 }
 
-// hideCooks keeps in the store which cook made each dish.
-func hideCooks(bill *app.Bill) {
-	if bill == nil || bill.Order == nil {
-		return
+// guestView is the bill as the guests at the table see it: the order as a
+// customer sees their own (customerView: no names of the staff who added,
+// took off, approved or cooked, no notes of the store's, no shift), without
+// the drawer's count, the delivery and what the staff noted about the
+// sitting (review 5b80f72 B30-4, B02-4: only the cash, the delivery and the
+// cooks were taken out).
+func guestView(bill *app.Bill) *app.Bill {
+	if bill == nil {
+		return nil
 	}
-	for i := range bill.Order.Items {
-		bill.Order.Items[i].StartedBy, bill.Order.Items[i].ReadyBy = "", ""
+	bill.Tags = []string{}
+	if bill.Order != nil {
+		customerView(bill.Order)
+		bill.Order.Delivery = nil
 	}
+	return bill
 }
 
 // tableEvents streams refresh hints. A phone follows its session's order; a

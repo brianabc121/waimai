@@ -218,51 +218,77 @@ func errLocked(until time.Time) error {
 		map[string]any{"until": until})
 }
 
-// loginLocked refuses while the account is locked.
-func (a *App) loginLocked(ctx context.Context, key string) error {
+// loginTry counts a try at a password or a code before it is looked at, so
+// tries that come at the same moment cannot all be looked at before any of
+// them is counted: ten of them are looked at in 15 minutes, never more
+// (review 5b80f72 B12a-1; counting after the look let 500 codes sent at once
+// all be compared). It refuses while the account is locked, and the try past
+// the tenth, which locks. n is this try's number: a wrong answer says so with
+// loginWrong(n), which locks at the tenth and texts the account's verified
+// number; a right one gives the try back (loginRight) or, signed in, clears
+// the count (loginOK).
+func (a *App) loginTry(ctx context.Context, key string, userID int64) (int, error) {
+	var n int
 	var until *time.Time
-	err := a.DB.QueryRow(ctx, `SELECT locked_until FROM login_failures WHERE key=$1 AND locked_until > now()`, key).Scan(&until)
-	if isNoRows(err) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	return errLocked(*until)
-}
-
-// loginFailed counts a wrong password or code. The tenth in 15 minutes locks
-// the account for 15 minutes and texts its verified number.
-func (a *App) loginFailed(ctx context.Context, key string, userID int64) {
-	var fails int
 	err := a.DB.QueryRow(ctx, `INSERT INTO login_failures AS f (key, fails, since) VALUES ($1, 1, now())
 		ON CONFLICT (key) DO UPDATE SET
-			fails = CASE WHEN f.since < now() - make_interval(secs => $2) THEN 1 ELSE f.fails + 1 END,
-			since = CASE WHEN f.since < now() - make_interval(secs => $2) THEN now() ELSE f.since END
-		RETURNING fails`, key, lockWindow.Seconds()).Scan(&fails)
+			fails = CASE WHEN f.locked_until > now() THEN f.fails
+				WHEN f.since < now() - make_interval(secs => $2) THEN 1 ELSE f.fails + 1 END,
+			since = CASE WHEN f.locked_until > now() THEN f.since
+				WHEN f.since < now() - make_interval(secs => $2) THEN now() ELSE f.since END
+		RETURNING fails, CASE WHEN locked_until > now() THEN locked_until END`, key, lockWindow.Seconds()).Scan(&n, &until)
 	if err != nil {
-		log.Printf("sign-in: count a failure: %v", err)
-		return
+		return 0, err
 	}
-	if fails < lockFails {
-		return
+	if until != nil {
+		return 0, errLocked(*until)
 	}
-	if _, err := a.DB.Exec(ctx, `UPDATE login_failures SET locked_until = now() + make_interval(secs => $2), fails = 0, since = now()
-		WHERE key=$1`, key, lockWindow.Seconds()); err != nil {
+	if n > lockFails {
+		return 0, errLocked(a.lockLogin(ctx, key, userID))
+	}
+	return n, nil
+}
+
+// loginWrong is a wrong password or code, the try numbered n by loginTry.
+// The tenth in 15 minutes locks the account for 15 minutes.
+func (a *App) loginWrong(ctx context.Context, key string, userID int64, n int) {
+	if n >= lockFails {
+		a.lockLogin(ctx, key, userID)
+	}
+}
+
+// loginRight gives back the try of a right answer that does not sign in (the
+// password before a second step, the password asked again).
+func (a *App) loginRight(ctx context.Context, key string) {
+	if _, err := a.DB.Exec(ctx, `UPDATE login_failures SET fails = fails - 1
+		WHERE key=$1 AND fails > 0 AND (locked_until IS NULL OR locked_until <= now())`, key); err != nil {
+		log.Printf("sign-in: give a try back: %v", err)
+	}
+}
+
+// lockLogin locks the account for 15 minutes and texts its verified number,
+// once a lock. It answers when the lock ends.
+func (a *App) lockLogin(ctx context.Context, key string, userID int64) time.Time {
+	until := time.Now().Add(lockWindow)
+	tag, err := a.DB.Exec(ctx, `UPDATE login_failures SET locked_until = now() + make_interval(secs => $2), fails = 0, since = now()
+		WHERE key=$1 AND (locked_until IS NULL OR locked_until <= now())`, key, lockWindow.Seconds())
+	if err != nil {
 		log.Printf("sign-in: lock: %v", err)
-		return
+		return until
 	}
-	if userID == 0 {
-		return
+	if tag.RowsAffected() == 0 || userID == 0 {
+		return until
 	}
 	var phone string
 	if err := a.DB.QueryRow(ctx, `SELECT phone FROM users WHERE id=$1 AND phone_verified_at IS NOT NULL`, userID).Scan(&phone); err != nil {
-		return
+		return until
 	}
 	msg := "你的后台账号 15 分钟内密码或验证码错了 10 次，已锁定 15 分钟。不是你本人在登录的话，请尽快改密码。" +
 		"Your account had 10 wrong sign-in tries in 15 minutes and is locked for 15 minutes. If it was not you, change your password."
 	if err := a.smsSender().Send(ctx, phone, msg); err != nil {
 		log.Printf("sign-in: text the lock: %v", err)
 	}
+	return until
 }
 
 func (a *App) loginOK(ctx context.Context, key string) {
@@ -318,16 +344,17 @@ func (a *App) signIn(ctx context.Context, username, password, kind, entry string
 		return nil, err
 	}
 	key := lockKey(id, username)
-	if err := a.loginLocked(ctx, key); err != nil {
-		return nil, err
+	n, lerr := a.loginTry(ctx, key, id)
+	if lerr != nil {
+		return nil, lerr
 	}
 	if isNoRows(err) {
 		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password))
-		a.loginFailed(ctx, key, 0)
+		a.loginWrong(ctx, key, 0, n)
 		return nil, errBadLogin
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		a.loginFailed(ctx, key, id)
+		a.loginWrong(ctx, key, id, n)
 		return nil, errBadLogin
 	}
 	u, err := a.loadUser(ctx, id)
@@ -336,6 +363,8 @@ func (a *App) signIn(ctx context.Context, username, password, kind, entry string
 	}
 	switch {
 	case (entry == EntryAdmin) != (u.IsPlatformAdmin || u.NewsEditor != nil):
+		// the right password at the wrong door: not a wrong password
+		a.loginRight(ctx, key)
 		return nil, errBadLogin
 	case entry == EntryOffice && !u.InOffice():
 		entry = EntryWork
@@ -345,6 +374,8 @@ func (a *App) signIn(ctx context.Context, username, password, kind, entry string
 		a.loginOK(ctx, key)
 		return a.startSession(ctx, u, kind, entry)
 	}
+	// the password was right; the code is tried on its own
+	a.loginRight(ctx, key)
 	// the second step
 	ticket, th := newToken()
 	out := &SignIn{Step: "code", Ticket: ticket}
@@ -391,35 +422,57 @@ func (a *App) SignInCode(ctx context.Context, ticket, code string) (*SignIn, err
 	var kind, entry string
 	var setup []byte
 	var devCode *string
-	var tries int
-	err := a.DB.QueryRow(ctx, `SELECT user_id, kind, entry, setup_secret, dev_code, tries FROM login_tickets
-		WHERE token_hash=$1 AND expires_at > now()`, th).Scan(&userID, &kind, &entry, &setup, &devCode, &tries)
+	err := a.DB.QueryRow(ctx, `SELECT user_id, kind, entry, setup_secret, dev_code FROM login_tickets
+		WHERE token_hash=$1 AND expires_at > now()`, th).Scan(&userID, &kind, &entry, &setup, &devCode)
 	if isNoRows(err) {
 		return nil, errTicketGone
 	} else if err != nil {
 		return nil, err
 	}
+	// counted before the code is looked at, and the ticket's own tries read
+	// again under its lock: codes sent at the same moment wait there one
+	// after another, and the sixth finds the ticket gone (review 5b80f72
+	// B12a-1: all of them read tries = 0 before any was counted)
 	key := lockKey(userID, "")
-	if err := a.loginLocked(ctx, key); err != nil {
+	n, err := a.loginTry(ctx, key, userID)
+	if err != nil {
 		return nil, err
 	}
 	var codes []string
-	ok := false
+	ok, gone := false, false
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		// the ticket is used once: a second try at the same moment waits here
 		// and finds it gone (codex review 08d6ec0 H01)
-		var live bool
-		if err := tx.QueryRow(ctx, `SELECT true FROM login_tickets WHERE token_hash=$1 AND expires_at > now() FOR UPDATE`,
-			th).Scan(&live); isNoRows(err) {
-			return errTicketGone
+		var tries int
+		if err := tx.QueryRow(ctx, `SELECT tries FROM login_tickets WHERE token_hash=$1 AND expires_at > now() FOR UPDATE`,
+			th).Scan(&tries); isNoRows(err) {
+			gone = true
+			return nil
 		} else if err != nil {
+			return err
+		}
+		if tries >= loginTicketTry {
+			gone = true
+			_, err := tx.Exec(ctx, `DELETE FROM login_tickets WHERE token_hash=$1`, th)
+			return err
+		}
+		// a wrong code: one more try of the ticket's five, the last ends it
+		wrong := func() error {
+			var err error
+			if tries+1 >= loginTicketTry {
+				_, err = tx.Exec(ctx, `DELETE FROM login_tickets WHERE token_hash=$1`, th)
+			} else {
+				_, err = tx.Exec(ctx, `UPDATE login_tickets SET tries = tries + 1 WHERE token_hash=$1`, th)
+			}
 			return err
 		}
 		if setup == nil {
 			if a.OTPDevEcho && devCode != nil && hmac.Equal([]byte(*devCode), []byte(strings.TrimSpace(code))) {
 				ok = true
-			} else if ok, err = a.checkSecondStep(ctx, tx, userID, code); err != nil || !ok {
+			} else if ok, err = a.checkSecondStep(ctx, tx, userID, code); err != nil {
 				return err
+			} else if !ok {
+				return wrong()
 			}
 			_, err = tx.Exec(ctx, `DELETE FROM login_tickets WHERE token_hash=$1`, th)
 			return err
@@ -430,7 +483,7 @@ func (a *App) SignInCode(ctx context.Context, ticket, code string) (*SignIn, err
 		}
 		step, good := totpStep(secret, strings.ReplaceAll(strings.TrimSpace(code), " ", ""), 0, time.Now())
 		if !good {
-			return nil
+			return wrong()
 		}
 		// only an account still without an app takes one: another setup
 		// ticket of the same sign-in cannot replace the app just set up
@@ -452,16 +505,16 @@ func (a *App) SignInCode(ctx context.Context, ticket, code string) (*SignIn, err
 		}
 		return userAudit(ctx, tx, userID, "two_step.on", map[string]any{"at": "sign_in"})
 	})
-	if err != nil {
+	if err != nil || gone {
+		// no code was looked at: the try goes back
+		a.loginRight(ctx, key)
+		if err == nil {
+			err = errTicketGone
+		}
 		return nil, err
 	}
 	if !ok {
-		a.loginFailed(ctx, key, userID)
-		if tries+1 >= loginTicketTry {
-			_, _ = a.DB.Exec(ctx, `DELETE FROM login_tickets WHERE token_hash=$1`, th)
-		} else {
-			_, _ = a.DB.Exec(ctx, `UPDATE login_tickets SET tries = tries + 1 WHERE token_hash=$1`, th)
-		}
+		a.loginWrong(ctx, key, userID, n)
 		return nil, errTwoStepCode
 	}
 	a.loginOK(ctx, key)
@@ -511,17 +564,22 @@ func (a *App) NewTwoStep(u *User) TwoStepSetup {
 // checkPassword is the account's password again, counted like a sign-in.
 func (a *App) checkPassword(ctx context.Context, userID int64, password string) error {
 	key := lockKey(userID, "")
-	if err := a.loginLocked(ctx, key); err != nil {
+	var hash string
+	if err := a.DB.QueryRow(ctx, `SELECT password_hash FROM users WHERE id=$1 AND active`, userID).Scan(&hash); isNoRows(err) {
+		// switched off meanwhile: its sign-in is over, not a server error
+		return Err(http.StatusUnauthorized, "UNAUTHENTICATED", "please sign in")
+	} else if err != nil {
 		return err
 	}
-	var hash string
-	if err := a.DB.QueryRow(ctx, `SELECT password_hash FROM users WHERE id=$1 AND active`, userID).Scan(&hash); err != nil {
+	n, err := a.loginTry(ctx, key, userID)
+	if err != nil {
 		return err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		a.loginFailed(ctx, key, userID)
+		a.loginWrong(ctx, key, userID, n)
 		return errBadPassword
 	}
+	a.loginRight(ctx, key)
 	return nil
 }
 
@@ -535,11 +593,17 @@ func (a *App) TwoStepOn(ctx context.Context, u *User, secretText, code, password
 	if err := a.checkPassword(ctx, u.ID, password); err != nil {
 		return nil, err
 	}
+	key := lockKey(u.ID, "")
+	n, err := a.loginTry(ctx, key, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	step, ok := totpStep(secret, strings.ReplaceAll(strings.TrimSpace(code), " ", ""), 0, time.Now())
 	if !ok {
-		a.loginFailed(ctx, lockKey(u.ID, ""), u.ID)
+		a.loginWrong(ctx, key, u.ID, n)
 		return nil, errTwoStepCode
 	}
+	a.loginRight(ctx, key)
 	sealed, err := a.sealTOTP(ctx, u.ID, secret)
 	if err != nil {
 		return nil, err
@@ -570,14 +634,21 @@ func (a *App) secondStepAgain(ctx context.Context, tx pgx.Tx, u *User, code, pas
 	if err := a.checkPassword(ctx, u.ID, password); err != nil {
 		return err
 	}
-	ok, err := a.checkSecondStep(ctx, tx, u.ID, code)
+	key := lockKey(u.ID, "")
+	n, err := a.loginTry(ctx, key, u.ID)
 	if err != nil {
 		return err
 	}
+	ok, err := a.checkSecondStep(ctx, tx, u.ID, code)
+	if err != nil {
+		a.loginRight(ctx, key)
+		return err
+	}
 	if !ok {
-		a.loginFailed(ctx, lockKey(u.ID, ""), u.ID)
+		a.loginWrong(ctx, key, u.ID, n)
 		return errTwoStepCode
 	}
+	a.loginRight(ctx, key)
 	return nil
 }
 

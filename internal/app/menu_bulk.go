@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -131,9 +132,18 @@ func bulkItemsTx(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64, ac
 		return nil, err
 	}
 	// 恢复: a code comes back only while no good on the list has it (review
-	// 58fcf7d L18), and only once when two deleted goods share it
+	// 58fcf7d L18), and only once when two deleted goods share it. And a
+	// deleted good of the store's own comes back only where the store may
+	// add goods of its own: where the head office lets the stores sell only
+	// its goods, what a store deleted stays deleted (review 5b80f72 B11-21)
 	codes := map[string]string{}
+	localOff := false
 	if action == "restore" {
+		if err := storeItemFree(ctx, tx, branchID, 0); errors.Is(err, errHQLocalOff) {
+			localOff = true
+		} else if err != nil {
+			return nil, err
+		}
 		crow, err := tx.Query(ctx, `SELECT upper(code), name FROM menu_items WHERE branch_id=$1 AND NOT archived AND code <> ''`, branchID)
 		if err != nil {
 			return nil, err
@@ -193,6 +203,10 @@ func bulkItemsTx(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64, ac
 			}
 			if it.hq {
 				skip(id, it, "hq_item", "")
+				continue
+			}
+			if localOff {
+				skip(id, it, "hq_local_off", "")
 				continue
 			}
 			if c := strings.ToUpper(it.code); c != "" {

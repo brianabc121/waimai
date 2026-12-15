@@ -415,7 +415,12 @@ type HQRoles struct {
 	Default []string   `json:"default"`
 }
 
-// ListHQRoles lists the merchant's head office people, bosses first.
+// ListHQRoles lists the merchant's head office people, bosses first. Whoever
+// is kept to some stores (an area manager, finance with groups) reads who
+// they are and what role they have, as on any staff board, but not how to
+// sign in as them or reach them, nor what the boss ticked for each: the
+// user names, the phone numbers and the ticks are for those who reach every
+// store, and one's own line (review 5b80f72 B10-9).
 func (a *App) ListHQRoles(ctx context.Context, s *HQScope) (*HQRoles, error) {
 	out := &HQRoles{People: []HQPerson{}, Catalog: HQPermCatalog, Default: hqAdminDefault}
 	err := rowsEach(ctx, a.DB, `SELECT u.id, u.username, u.display_name, u.phone, u.active, m.role, m.group_ids, m.perms
@@ -428,6 +433,9 @@ func (a *App) ListHQRoles(ctx context.Context, s *HQScope) (*HQRoles, error) {
 			return err
 		}
 		p.Perms = hqPermsFor(p.Role, ticked)
+		if !s.All && p.UserID != s.UserID {
+			p.Username, p.Phone, p.Perms = "", "", []string{}
+		}
 		out.People = append(out.People, p)
 		return nil
 	})

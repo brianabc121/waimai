@@ -16,10 +16,13 @@ func (s *Server) progress(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	// The page needs dishes and timing, not how to reach the customer.
+	// The page needs dishes and timing, not how to reach the customer nor
+	// what was paid: the kitchen's view, which keeps the customer's name
+	// (the one thing more the page shows). Emptying a few fields by hand
+	// left the address, the pin on the map and the amounts to someone who
+	// may only watch the cooking (review 5b80f72 B31-4).
 	for _, o := range p.Orders {
-		o.CustomerPhone, o.AddressUnit, o.AddressNote, o.Cash = "", "", "", nil
-		o.ContactPhone, o.ContactWechat, o.ContactTelegram, o.ContactLine, o.ContactWhatsapp = "", "", "", "", ""
+		kitchenView(o)
 	}
 	c.JSON(200, p)
 }

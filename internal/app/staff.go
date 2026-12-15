@@ -279,7 +279,7 @@ func (a *App) listStaff(ctx context.Context, branchID int64, extra string) ([]St
 			AND sh.ended_at IS NULL AND NOT sh.voided)
 		OR (coalesce((SELECT rs.on_duty FROM rider_status rs WHERE rs.user_id = u.id), false) AND EXISTS (SELECT 1
 			FROM staff_posts p WHERE p.user_id = u.id AND p.branch_id = r.branch_id AND p.kind = 'rider')),
-		r.brand_ids, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), ''), r.stock_acts, COALESCE(r.via, ''), r.stock_pay_limit
+		`+ownBrandIDs+`, COALESCE(to_char(r.hired_on, 'YYYY-MM-DD'), ''), r.stock_acts, COALESCE(r.via, ''), r.stock_pay_limit
 		FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 		WHERE r.branch_id=$1 AND u.deleted_at IS NULL`+extra+` ORDER BY u.active DESC, u.id`, branchID)
 	if err != nil {
@@ -429,6 +429,22 @@ func keepAnOwner(ctx context.Context, tx pgx.Tx, branchID, leaving int64) error 
 var errSeniorElsewhere = Err(http.StatusForbidden, "OWNER_ONLY",
 	"this person is an owner or manager at another store: only that store's owner can change their account")
 
+// errPlatformAccount: the account also signs in to the platform (an
+// administrator, a news editor). Its password, sign-in name, number and
+// whether it works at all are the platform's to change, not a store's: a
+// store's manager who reset it would hold a platform sign-in (review
+// 5b80f72 B12a-8).
+var errPlatformAccount = Err(http.StatusForbidden, "PLATFORM_ACCOUNT",
+	"this account also works for the platform: a store cannot change its sign-in or switch it off")
+
+// platformAccount: the account is a platform administrator or a news editor.
+func platformAccount(ctx context.Context, q Querier, userID int64) (bool, error) {
+	var p bool
+	err := q.QueryRow(ctx, `SELECT u.is_platform_admin OR EXISTS (SELECT 1 FROM news_editors e WHERE e.user_id = u.id)
+		FROM users u WHERE u.id=$1`, userID).Scan(&p)
+	return p, err
+}
+
 // errElsewhere: the account works at another store the actor does not
 // manage, and a change to the account reaches there (review 2e50bcc H01).
 var errElsewhere = Err(http.StatusForbidden, "ELSEWHERE",
@@ -445,6 +461,11 @@ var errElsewhere = Err(http.StatusForbidden, "ELSEWHERE",
 func accountChangeAllowed(ctx context.Context, tx pgx.Tx, branchID, userID int64, by *User, disabling bool) error {
 	if userID == by.ID {
 		return nil
+	}
+	if p, err := platformAccount(ctx, tx, userID); err != nil {
+		return err
+	} else if p {
+		return errPlatformAccount
 	}
 	type held struct {
 		branch int64
@@ -525,11 +546,27 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 					return err
 				}
 			}
-			if _, err := tx.Exec(ctx, `UPDATE user_branch_roles SET role=$3 WHERE branch_id=$1 AND user_id=$2`,
-				branchID, userID, *in.Role); err != nil {
+			// what a workbench person may do with the stock, and the drawer's
+			// line the owner gave them, end with the workbench role: made
+			// staff again later, they start with none, and the line is the
+			// owner's to give again (W53; review 5b80f72 B12a-11: the old
+			// line came back with the role, no owner asked). An owner works
+			// on every brand: the limit of the role they had goes (B10-5).
+			var hadLine bool
+			if err := tx.QueryRow(ctx, `WITH was AS (SELECT stock_pay_limit FROM user_branch_roles WHERE branch_id=$1 AND user_id=$2)
+				UPDATE user_branch_roles r SET role=$3,
+					brand_ids = CASE WHEN $3 = 'owner' THEN NULL ELSE r.brand_ids END,
+					stock_acts = CASE WHEN $3 = 'staff' THEN r.stock_acts ELSE '{}' END,
+					stock_pay_limit = CASE WHEN $3 = 'staff' THEN r.stock_pay_limit END
+				FROM was WHERE r.branch_id=$1 AND r.user_id=$2
+				RETURNING was.stock_pay_limit IS NOT NULL AND r.stock_pay_limit IS NULL`,
+				branchID, userID, *in.Role).Scan(&hadLine); err != nil {
 				return err
 			}
 			changed["role"] = *in.Role
+			if hadLine {
+				changed["stock_pay_limit"] = nil
+			}
 			// a one-store merchant's owners are its bosses
 			if err := oneStoreBosses(ctx, tx, branchID); err != nil {
 				return err
@@ -680,11 +717,42 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 	})
 }
 
-// ResetStaffPassword sets a new password and signs the person out everywhere.
+// OwnPassword is what changing one's own password takes besides the new
+// one: the password now, and the sign-in it is changed from, which stays.
+type OwnPassword struct {
+	Current string
+	Session string
+}
+
+var errOwnPassword = Err(http.StatusUnprocessableEntity, "PASSWORD_NEEDED", "your own password is changed with the password you have now")
+
+// ResetStaffPassword sets a new password for someone else of the store and
+// signs the person out everywhere.
 func (a *App) ResetStaffPassword(ctx context.Context, branchID, userID int64, password string, by *User) error {
+	return a.resetStaffPassword(ctx, branchID, userID, password, by, nil)
+}
+
+// ChangeOwnPassword sets the caller's own new password. The password now is
+// asked for and counted like a sign-in, as the approval code, the way into
+// the back office and two steps ask for it: a back office left open does not
+// let a passer-by take the account. Every other sign-in of the account ends
+// (review 5b80f72 B12a-7).
+func (a *App) ChangeOwnPassword(ctx context.Context, branchID int64, password string, own OwnPassword, by *User) error {
+	return a.resetStaffPassword(ctx, branchID, by.ID, password, by, &own)
+}
+
+func (a *App) resetStaffPassword(ctx context.Context, branchID, userID int64, password string, by *User, own *OwnPassword) error {
 	hash, err := hashPassword(password)
 	if err != nil {
 		return err
+	}
+	if userID == by.ID {
+		if own == nil || own.Current == "" {
+			return errOwnPassword
+		}
+		if err := a.checkPassword(ctx, userID, own.Current); err != nil {
+			return err
+		}
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		cur, err := lockStaff(ctx, tx, branchID, userID)
@@ -700,10 +768,12 @@ func (a *App) ResetStaffPassword(ctx context.Context, branchID, userID int64, pa
 		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash=$2 WHERE id=$1`, userID, hash); err != nil {
 			return err
 		}
-		if userID != by.ID {
-			if err := endAllSessions(ctx, tx, userID); err != nil {
-				return err
-			}
+		var keep []byte
+		if userID == by.ID && own.Session != "" {
+			keep = hashToken(own.Session)
+		}
+		if err := endSessions(ctx, tx, userID, keep); err != nil {
+			return err
 		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: by.ID}, "staff.password", map[string]any{"user_id": userID})
 	})
@@ -803,8 +873,13 @@ func retireStaffTx(ctx context.Context, tx pgx.Tx, b *rqBranch, userID int64, us
 		return err
 	}
 	var elsewhere bool
+	// a platform administrator or a news editor who also worked here keeps
+	// the account: leaving the store does not retire the platform's sign-in
+	// (review 5b80f72 B12a-8)
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles WHERE user_id=$1)
-		OR EXISTS (SELECT 1 FROM merchant_roles WHERE user_id=$1)`, userID).Scan(&elsewhere); err != nil {
+		OR EXISTS (SELECT 1 FROM merchant_roles WHERE user_id=$1)
+		OR EXISTS (SELECT 1 FROM users WHERE id=$1 AND is_platform_admin)
+		OR EXISTS (SELECT 1 FROM news_editors WHERE user_id=$1)`, userID).Scan(&elsewhere); err != nil {
 		return err
 	}
 	if !elsewhere {

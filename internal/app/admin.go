@@ -657,10 +657,22 @@ func (a *App) SuspendMerchant(ctx context.Context, actor AdminActor, id int64, r
 		if deletedAt != nil {
 			return ErrNotFound
 		}
-		if status == "suspended" {
-			return nil
-		}
 		reason = strings.TrimSpace(reason)
+		if status == "suspended" {
+			// stopped already. One the system archived for standing unused
+			// is its owner's to bring back (RestoreArchived): the platform's
+			// stop takes the archive's place, with the platform's reason, so
+			// that the owner cannot undo it (review 5b80f72 B12b-2)
+			tag, err := tx.Exec(ctx, `UPDATE merchants SET archived_at=NULL, suspend_reason=$2, suspended_at=now(), updated_at=now()
+				WHERE id=$1 AND archived_at IS NOT NULL`, id, reason)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err
+			}
+			if err := merchantChanged(ctx, tx, id); err != nil {
+				return err
+			}
+			return adminAudit(ctx, tx, actor, "merchant.suspend", "merchant", id, map[string]any{"reason": reason, "was_archived": true})
+		}
 		if _, err := tx.Exec(ctx, `UPDATE merchants SET status='suspended', suspend_reason=$2, suspended_at=now(),
 			updated_at=now() WHERE id=$1`, id, reason); err != nil {
 			return err
@@ -684,7 +696,12 @@ func (a *App) ResumeMerchant(ctx context.Context, actor AdminActor, id int64) er
 		if status == "active" {
 			return nil
 		}
+		// an archive ends with it, and its days count again from now as when
+		// the owner brings the store back: left on, a later stop by the
+		// platform still read as an archive the owner may undo (review
+		// 5b80f72 B12b-2)
 		if _, err := tx.Exec(ctx, `UPDATE merchants SET status='active', suspend_reason='', suspended_at=NULL,
+			restored_at = CASE WHEN archived_at IS NOT NULL THEN now() ELSE restored_at END, archived_at=NULL,
 			updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
 		}
@@ -992,11 +1009,19 @@ func (a *App) AdminSetUserActive(ctx context.Context, actor AdminActor, id int64
 // passwordAlphabet leaves out characters that are easy to misread.
 const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"
 
+// randomPassword: n characters of the alphabet, each as likely as any other.
+// A byte past the last whole run of the alphabet is thrown away and drawn
+// again (56 does not divide 256: taken modulo 56, the first 32 characters
+// came up 5 times in 256 and the rest 4; review 5b80f72 B12b-23).
 func randomPassword(n int) string {
-	raw := randomBytes(n)
-	out := make([]byte, n)
-	for i, b := range raw {
-		out[i] = passwordAlphabet[int(b)%len(passwordAlphabet)]
+	const whole = 256 - 256%len(passwordAlphabet)
+	out := make([]byte, 0, n)
+	for len(out) < n {
+		for _, b := range randomBytes(n - len(out) + 4) {
+			if int(b) < whole && len(out) < n {
+				out = append(out, passwordAlphabet[int(b)%len(passwordAlphabet)])
+			}
+		}
 	}
 	return string(out)
 }

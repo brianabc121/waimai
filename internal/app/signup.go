@@ -632,18 +632,31 @@ func (a *App) ResetPassword(ctx context.Context, phone, code, password string) (
 // sign-in: the devices registered in them are forgotten and a shift started
 // from one of them ends.
 func endAllSessions(ctx context.Context, tx pgx.Tx, userID int64) error {
+	return endSessions(ctx, tx, userID, nil)
+}
+
+// endSessions is endAllSessions but for the sign-in whose token hash is keep
+// (none when nil): the one a person changes their own password from.
+// Sign-ins half done go too: a ticket for the second step, handed out for
+// the old password, would still open a session for five minutes (review
+// 5b80f72 B12a-9).
+func endSessions(ctx context.Context, tx pgx.Tx, userID int64, keep []byte) error {
 	var onDuty bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rider_status r JOIN sessions s ON s.token_hash = r.duty_session
-			WHERE r.user_id=$1 AND r.on_duty AND s.user_id=$1)
+			WHERE r.user_id=$1 AND r.on_duty AND s.user_id=$1 AND s.token_hash IS DISTINCT FROM $2)
 		OR EXISTS (SELECT 1 FROM staff_shifts f JOIN sessions s ON s.token_hash = f.session
-			WHERE f.user_id=$1 AND f.ended_at IS NULL AND NOT f.voided AND s.user_id=$1)`, userID).Scan(&onDuty); err != nil {
+			WHERE f.user_id=$1 AND f.ended_at IS NULL AND NOT f.voided AND s.user_id=$1 AND s.token_hash IS DISTINCT FROM $2)`,
+		userID, keep).Scan(&onDuty); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM rider_devices WHERE session_hash IN (SELECT token_hash FROM sessions WHERE user_id=$1)`,
-		userID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM rider_devices WHERE session_hash IN
+		(SELECT token_hash FROM sessions WHERE user_id=$1 AND token_hash IS DISTINCT FROM $2)`, userID, keep); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token_hash IS DISTINCT FROM $2`, userID, keep); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM login_tickets WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
 	if !onDuty {

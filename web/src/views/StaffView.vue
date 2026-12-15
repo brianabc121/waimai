@@ -50,6 +50,9 @@ onMounted(() => load().catch(e => (error.value = (e as Error).message)))
 
 const errText = (e: unknown) => {
   const code = e instanceof ApiError ? e.code : ''
+  // one's own password is changed with the one had now, counted like a sign-in
+  if (code === 'BAD_PASSWORD') return t('lg.bad_password')
+  if (code === 'ACCOUNT_LOCKED') return t('ts.locked')
   const k = 'st.e.' + code
   return t(k) !== k ? t(k) : hqError(e)
 }
@@ -99,7 +102,7 @@ const fileOf = ref<number | null>(null)
 
 // ---- drawer ----
 const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], customs: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
-  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[], hired: '', acts: [] as string[], pays: false, payLimit: '' })
+  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', curPw: '', brands: [] as number[], hired: '', acts: [] as string[], pays: false, payLimit: '' })
 const postOf = (m: StaffMember | null, kind: Post['kind']) => m?.posts.find(p => p.kind === kind)
 function edit(m: StaffMember | null) {
   Object.assign(f, { open: true, id: m?.id ?? 0, username: m?.username ?? '', display_name: m?.display_name ?? '', phone: m?.phone ?? '', password: '',
@@ -108,7 +111,7 @@ function edit(m: StaffMember | null) {
     warehouse: !!m && has(m, 'warehouse'), pickup_point: !!m && has(m, 'pickup_point'),
     wh: postOf(m, 'warehouse')?.warehouse_id ?? 0, pt: postOf(m, 'pickup_point')?.point_id ?? 0,
     partner: !!(postOf(m, 'warehouse')?.partner || postOf(m, 'pickup_point')?.partner),
-    active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [], hired: m?.hired_on ?? '',
+    active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', curPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [], hired: m?.hired_on ?? '',
     acts: [...(m?.stock_acts ?? [])], pays: !!m?.stock_pay_limit, payLimit: m?.stock_pay_limit ? String(m.stock_pay_limit / 100) : '2000' })
   notice.value = ''
   void loadPerms()
@@ -206,7 +209,9 @@ const unsettledText = (e: ApiError) => {
   const d = e.details as { due?: number; currency?: string } | undefined
   return !d?.due ? '' : d.due < 0 ? t('rq.rs.owes', { n: money(-d.due, d.currency) }) : t('rq.rs.owed', { n: money(d.due, d.currency) })
 }
-const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/password`, { password: f.newPw }), t('st.pw_done'))
+// one's own: with the password one has now; the other devices are signed out, this one stays
+const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/password`,
+  self.value ? { password: f.newPw, current: f.curPw } : { password: f.newPw }), t(self.value ? 'st.own_pw_done' : 'st.pw_done'))
 </script>
 
 <template>
@@ -281,9 +286,10 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
           <label v-if="!f.id" class="field"><span>{{ t('st.password') }}</span><input v-model="f.password" name="password" type="password" required minlength="8" autocomplete="new-password" /></label>
           <label v-else class="field"><span>{{ t('password') }}</span><button type="button" class="btn block" @click="f.pw = !f.pw">{{ t('st.reset_pw') }}</button></label>
         </div>
-        <div v-if="f.pw" class="row">
-          <input v-model="f.newPw" name="new_password" type="password" minlength="8" autocomplete="new-password" :placeholder="t('st.new_pw')" />
-          <button type="button" class="btn primary" :disabled="f.newPw.length < 8 || f.busy" @click="resetPw">{{ t('st.confirm') }}</button>
+        <div v-if="f.pw" class="row wrap">
+          <input v-if="self" v-model="f.curPw" name="current_password" type="password" autocomplete="current-password" :placeholder="t('st.cur_pw')" data-testid="staff-cur-pw" />
+          <input v-model="f.newPw" name="new_password" type="password" minlength="8" autocomplete="new-password" :placeholder="t('st.new_pw')" data-testid="staff-new-pw" />
+          <button type="button" class="btn primary" :disabled="f.newPw.length < 8 || (self && !f.curPw) || f.busy" data-testid="staff-pw-save" @click="resetPw">{{ t('st.confirm') }}</button>
         </div>
 
         <div class="grp">

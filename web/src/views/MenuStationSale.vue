@@ -5,7 +5,7 @@
 // ones taken off here; untick what to keep and confirm (the goods page's
 // bulk call, marked 按工作台上下架 in 上下架记录).
 import { computed, onMounted, ref, watch } from 'vue'
-import { get, post } from '../api'
+import { ApiError, get, post } from '../api'
 import { mn, t } from '../i18n'
 import { hqErr } from '../hqMenu'
 import { bulkResultText, bulkWhyText, type BulkResult } from '../menuPage'
@@ -59,7 +59,11 @@ async function confirm() {
     await load(true)
     result.value = r
     emit('changed')
-  } catch (e) { error.value = hqErr(e) } finally { busy.value = false }
+  } catch (e) {
+    error.value = hqErr(e)
+    // a good moved to another station meanwhile: the list as it is now
+    if (e instanceof ApiError && e.code === 'STATION_GOODS_CHANGED') await load(true).catch(() => {})
+  } finally { busy.value = false }
 }
 </script>
 

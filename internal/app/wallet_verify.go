@@ -39,21 +39,30 @@ type CreditCodeSent struct {
 
 const creditCodesPerOrder = 5
 
-// A store texts a number a code to sell it a card or top it up at most once
-// a minute and storeCodesPerDay times a day, and storeCodesPerHour codes an
-// hour to all numbers (docs/SECURITY_REVIEW_NEW_MODULES.md R9), so that the
-// button cannot flood someone's phone. A code the customer read out does not
-// count: a second card sold at once is a sale, not a flood.
+// A store texts a number a code (to sell it a card, top it up, spend its
+// balance on an order or refund into it) at most once a minute and
+// storeCodesPerDay times a day, and storeCodesPerHour codes an hour to all
+// numbers (docs/SECURITY_REVIEW_NEW_MODULES.md R9), so that the button
+// cannot flood someone's phone. A code the customer read out does not count:
+// a second card sold at once, or paying from the balance right after topping
+// it up, is a sale, not a flood. The codes of an order count like the rest
+// (review 5b80f72 B04-12): they go to a number the staff type, and five an
+// order over as many table orders as one likes was no limit.
 const (
 	storeCodesPerDay  = 10
 	storeCodesPerHour = 60
 )
 
-// storeCodeAllowed checks those limits; the customer's row is locked first,
-// so that two at once cannot both pass.
+// storeCodeAllowed checks those limits. The store's codes are taken one at
+// a time (a lock of the store until the transaction ends), so that two at
+// once cannot both pass.
 func storeCodeAllowed(ctx context.Context, tx pgx.Tx, branchID int64, phone string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('store_code:' || $1::bigint::text, 0))`, branchID); err != nil {
+		return err
+	}
 	const ofStore = ` FROM wallet_verifications v LEFT JOIN customer_packs p ON p.id = v.pack_id LEFT JOIN topups t ON t.id = v.topup_id
-		WHERE v.purpose IN ('pack', 'topup') AND v.consumed_at IS NULL AND COALESCE(p.branch_id, t.branch_id) = $1`
+		LEFT JOIN orders o ON o.id = v.order_id
+		WHERE v.consumed_at IS NULL AND COALESCE(p.branch_id, t.branch_id, o.branch_id) = $1`
 	var recent bool
 	var today, hour int
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(v.created_at > now() - make_interval(secs => $3)), false), count(*)`+ofStore+`
@@ -141,6 +150,10 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 			if out.Balance = bal; out.Balance <= 0 {
 				return Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
 			}
+		}
+		// the store's and the number's limits, over all the store's orders
+		if err := storeCodeAllowed(ctx, tx, oc.BranchID, phone); err != nil {
+			return err
 		}
 		var by *int64
 		if actor.ID != 0 {

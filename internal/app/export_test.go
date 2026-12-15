@@ -497,3 +497,10 @@ func SetSupplierStatementMax(n int) func() {
 	supplierStatementMax = n
 	return func() { supplierStatementMax = was }
 }
+
+// TypingHeld says a writer's "正在输入…" was told a moment ago and is still
+// held back (typing.go): what a message that went lets go.
+func TypingHeld(key string) bool {
+	v, ok := typingSeen.Load(key)
+	return ok && time.Since(v.(time.Time)) < TypingGap
+}

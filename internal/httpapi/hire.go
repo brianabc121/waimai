@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -459,9 +460,21 @@ func (s *Server) storeApplications(c *gin.Context) {
 	reply(c, out, err)
 }
 
+// noPlatformApplication: the platform's look at a store's back office does
+// not open an application. Opening one is the store reading it: it is marked
+// read, the applicant is told so, and what the two wrote to each other comes
+// with it, with no note of who looked or why (review 5b80f72 B30-3).
+func noPlatformApplication(c *gin.Context, bid int64) bool {
+	if u := currentUser(c); u.RoleIn(bid) == "" && u.PlatformView() {
+		fail(c, app.Err(http.StatusForbidden, "READ_ONLY", "the platform's view of a store does not open an application"))
+		return true
+	}
+	return false
+}
+
 func (s *Server) storeApplication(c *gin.Context) {
 	bid, id, ok := s.hireScope(c)
-	if !ok {
+	if !ok || noPlatformApplication(c, bid) {
 		return
 	}
 	out, err := s.App.StoreApplicationOf(c, bid, currentUser(c).ID, id)
@@ -553,7 +566,7 @@ func (s *Server) askPhone(c *gin.Context) {
 
 func (s *Server) hireDraft(c *gin.Context) {
 	bid, id, ok := s.hireScope(c)
-	if !ok {
+	if !ok || noPlatformApplication(c, bid) {
 		return
 	}
 	out, err := s.App.HireDraftOf(c, bid, id)
@@ -567,9 +580,11 @@ func (s *Server) hireApplicant(c *gin.Context) {
 		return
 	}
 	// adding a member of staff is also the staff page's to give
-	if in.AddStaff && !currentUser(c).Can(bid, app.PermStaffManage) {
-		fail(c, permError(c, bid, []string{app.PermStaffManage}))
-		return
+	if in.AddStaff {
+		if err := permError(c, bid, []string{app.PermStaffManage}); err != nil {
+			fail(c, err)
+			return
+		}
 	}
 	out, err := s.App.Hire(c, bid, currentUser(c), id, in)
 	reply(c, out, err)

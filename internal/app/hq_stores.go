@@ -343,7 +343,9 @@ func (a *App) SaveStoreGroup(ctx context.Context, s *HQScope, id int64, in Store
 }
 
 // DeleteStoreGroup removes a group. An area manager whose only group it is
-// would be left with no stores: give them another group first.
+// would be left with no stores, and finance kept to this group alone would
+// be left with no groups, which for finance is every store (review 5b80f72
+// B10-1): give them another group, or all stores in so many words, first.
 func (a *App) DeleteStoreGroup(ctx context.Context, s *HQScope, id int64) error {
 	if s.ReadOnly || !s.Can(PermHQStores) {
 		return errHQForbidden
@@ -361,7 +363,7 @@ func (a *App) DeleteStoreGroup(ctx context.Context, s *HQScope, id int64) error 
 		}
 		var who []string
 		if err := rowsEach(ctx, tx, `SELECT u.display_name FROM merchant_roles m JOIN users u ON u.id = m.user_id
-			WHERE m.merchant_id=$1 AND m.role='area' AND m.group_ids = ARRAY[$2::bigint]`, []any{s.MerchantID, id}, func(r pgx.Rows) error {
+			WHERE m.merchant_id=$1 AND m.role IN ('area', 'finance') AND m.group_ids = ARRAY[$2::bigint] ORDER BY m.user_id`, []any{s.MerchantID, id}, func(r pgx.Rows) error {
 			var n string
 			if err := r.Scan(&n); err != nil {
 				return err
@@ -372,7 +374,7 @@ func (a *App) DeleteStoreGroup(ctx context.Context, s *HQScope, id int64) error 
 			return err
 		}
 		if len(who) > 0 {
-			return Err(http.StatusConflict, "GROUP_IN_USE", "an area manager runs only this group: "+strings.Join(who, ", "))
+			return Err(http.StatusConflict, "GROUP_IN_USE", "an area manager or finance is kept to this group alone: "+strings.Join(who, ", "))
 		}
 		// what is written for the group goes with it (the price plan, the goods and
 		// promotions only its stores get) and would change those stores' prices and

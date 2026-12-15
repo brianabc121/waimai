@@ -35,8 +35,12 @@ async function send(n: LicenceNeed) {
   try {
     const f = files.value[id]
     if (f) {
-      const q = new URLSearchParams(Object.entries(ans).filter(([, v]) => v.trim()))
-      await sendFile(`${props.base}/licences/${id}/photo?${q}`, 'licence', new File([await shrink(f)], 'licence.jpg', { type: 'image/jpeg' }))
+      // what is filled in goes in a header, not in the address: a licence's
+      // number and its holder's name were in every access log on the way
+      // (review 5b80f72 B32-9)
+      const filled = Object.fromEntries(Object.entries(ans).filter(([, v]) => v.trim()))
+      await sendFile(`${props.base}/licences/${id}/photo`, 'licence', new File([await shrink(f)], 'licence.jpg', { type: 'image/jpeg' }),
+        { 'X-Licence-Answers': encodeURIComponent(JSON.stringify(filled)) })
       files.value[id] = null; delete photos.value[id]
     } else await put(`${props.base}/licences/${id}`, { answers: ans })
     flash.value = t('bk.lc.sent'); setTimeout(() => { flash.value = '' }, 2500)
