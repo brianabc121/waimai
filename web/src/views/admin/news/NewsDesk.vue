@@ -8,6 +8,7 @@ import { t } from '../../../i18n'
 import { fmtDateTime } from '../util'
 import { countryName } from '../../../coupons'
 import { copyArticle, deskError, deskInfo, deskList, KINDS, STATUSES, type NewsDeskInfo, type NewsDeskPage, type NewsDeskRow } from './newsAdmin'
+import { latest } from '../../../retry'
 
 const route = useRoute(), router = useRouter()
 const info = ref<NewsDeskInfo | null>(null)
@@ -16,16 +17,29 @@ const f = reactive({ status: String(route.query.status ?? ''), kind: '', section
 const typed = ref('')
 const error = ref(''), busy = ref(false)
 
+// the last search asked for is the one shown: an answer to an earlier one
+// that comes later is dropped (review 5b80f72 F07b-11)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   busy.value = true; error.value = ''
-  try { page.value = await deskList(f) } catch (e) { error.value = deskError(e) }
-  busy.value = false
+  try {
+    const r = await deskList(f)
+    if (mine()) page.value = r
+  } catch (e) { if (mine()) error.value = deskError(e) }
+  if (mine()) busy.value = false
 }
 onMounted(async () => {
   try { info.value = await deskInfo() } catch (e) { error.value = deskError(e) }
   await load()
 })
-watch(() => [f.status, f.kind, f.section, f.country, f.mine, f.q].join('|'), () => { f.page = 1; void router.replace({ query: { status: f.status || undefined } }); void load() })
+// a filter changed: back to the first page, read once (the page's own watch
+// reads it when the page number moves)
+watch(() => [f.status, f.kind, f.section, f.country, f.mine, f.q].join('|'), () => {
+  void router.replace({ query: { status: f.status || undefined } })
+  if (f.page !== 1) f.page = 1
+  else void load()
+})
 watch(() => f.page, load)
 
 const pages = computed(() => Math.max(1, Math.ceil((page.value?.total ?? 0) / 50)))

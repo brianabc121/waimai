@@ -136,6 +136,21 @@ const imagePriceMax = 10_000_000 * 100
 func parseMenuPrice(text string) (int64, bool) {
 	s := strings.TrimSpace(toHalfWidth(text))
 	s = strings.TrimPrefix(s, "+")
+	// "Rs. 95", "Rp. 25.000", "25.000,-": a dot or comma not between two
+	// digits is part of a currency's short name or the ",-" that says no
+	// cents, not of the number (review 5b80f72 B11-12)
+	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(s), ",-"), ".-"))
+	if rs := []rune(s); len(rs) > 0 {
+		var keep strings.Builder
+		for i, r := range rs {
+			if (r == '.' || r == ',') && !(i > 0 && unicode.IsDigit(rs[i-1]) && i+1 < len(rs) && unicode.IsDigit(rs[i+1])) {
+				keep.WriteRune(' ')
+				continue
+			}
+			keep.WriteRune(r)
+		}
+		s = strings.TrimSpace(keep.String())
+	}
 	// A K right after the number is thousands (12K, 12.5k, 25k đ, 12K VND),
 	// as price lists in Vietnam and Indonesia write it; a word that starts
 	// with K (KRW) is not (review 58fcf7d J11).

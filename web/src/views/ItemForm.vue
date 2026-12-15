@@ -27,7 +27,7 @@ import { hqErr } from '../hqMenu'
 // services: the store sells services, so a new item may be one; kind: what a new item is.
 const props = defineProps<{ item: Item | null; categoryId?: number; cats: { id: number; name: string }[]; stations: Station[]; cur: string; base: string; platforms?: BranchPlatform[]
   services?: boolean; kind?: 'goods' | 'service' }>()
-const emit = defineEmits<{ saved: []; close: []; 'manage-templates': [] }>()
+const emit = defineEmits<{ saved: []; changed: []; close: []; 'manage-templates': [] }>()
 
 interface OptForm { name: string; name_en: string; extra: number; sold_out: boolean }
 interface GroupForm { name: string; name_en: string; min_select: number; max_select: number; options: OptForm[] }
@@ -151,7 +151,9 @@ async function save() {
   try {
     await (f.id ? put(`${props.base}/items/${f.id}`, body) : post(`${props.base}/items`, body))
     // what it takes from stock goes after the item (it may be a service now)
-    if (stockRef.value && !(await stockRef.value.save())) return
+    // the item is saved even when its stock is not: the list reads it again
+    // and the form stays open on the stock's error (review 5b80f72 F04-15)
+    if (stockRef.value && !(await stockRef.value.save())) { emit('changed'); return }
     emit('saved')
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'CODE_TAKEN' ? t('vo.code_taken', { name: e.details?.name ?? '' })

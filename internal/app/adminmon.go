@@ -316,6 +316,33 @@ func (a *App) RetryFailedJobs(ctx context.Context, actor AdminActor, kind string
 	return n, err
 }
 
+// discardJobMarks takes back what a job's last failed try takes back, for a
+// job given up before it: a training file is not "processing" for good, a
+// message's "翻译中" can be tapped again (review 5b80f72 B12b-11).
+func discardJobMarks(ctx context.Context, tx pgx.Tx, kind string, id int64) error {
+	switch {
+	case slices.Contains(trainingJobs, kind):
+		_, err := tx.Exec(ctx, `UPDATE training_files SET state='failed', error='the file could not be processed, upload it again'
+			WHERE id = (SELECT (payload->>'file')::bigint FROM jobs WHERE id=$1) AND state='processing'`, id)
+		return err
+	case kind == "chat_tr":
+		var j chatTrJob
+		if err := tx.QueryRow(ctx, `SELECT payload FROM jobs WHERE id=$1`, id).Scan(&j); err != nil {
+			return err
+		}
+		if len(j.IDs) == 0 || !IsLang(j.Lang) {
+			return nil
+		}
+		table := "chat_messages"
+		if j.Support {
+			table = "support_messages"
+		}
+		_, err := tx.Exec(ctx, `UPDATE `+table+` SET tr = tr - $2::text WHERE id = ANY($1) AND tr->>$2 = ''`, j.IDs, j.Lang)
+		return err
+	}
+	return nil
+}
+
 // DiscardJob gives up on a job that failed or is still waiting. A job that a
 // worker is running right now cannot be discarded.
 func (a *App) DiscardJob(ctx context.Context, actor AdminActor, id int64) error {
@@ -332,6 +359,9 @@ func (a *App) DiscardJob(ctx context.Context, actor AdminActor, id int64) error 
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET status='discarded', finished_at=now(), locked_until=NULL,
 			lease_token=NULL WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if err := discardJobMarks(ctx, tx, kind, id); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "job.discard", "job", id, map[string]any{"kind": kind})

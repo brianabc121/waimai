@@ -87,6 +87,14 @@ func loadPosts(ctx context.Context, q Querier, where string, args ...any) (map[p
 var errHasDeliveries = Err(http.StatusConflict, "STAFF_HAS_DELIVERIES",
 	"this person still has deliveries in progress; reassign them first")
 
+// openDeliveriesAnywhere: the person's deliveries on the way at any store
+func openDeliveriesAnywhere(ctx context.Context, tx pgx.Tx, userID int64) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM delivery_tasks WHERE rider_id=$1
+		AND status IN ('assigned','picked_up','arrived')`, userID).Scan(&n)
+	return n, err
+}
+
 func openDeliveries(ctx context.Context, tx pgx.Tx, userID, branchID int64) (int, error) {
 	var n int
 	err := tx.QueryRow(ctx, `SELECT count(*) FROM delivery_tasks WHERE rider_id=$1 AND branch_id=$2
@@ -413,6 +421,12 @@ func lockStaff(ctx context.Context, tx pgx.Tx, branchID, userID int64) (*lockedS
 
 // keepAnOwner refuses to leave the branch without an active owner.
 func keepAnOwner(ctx context.Context, tx pgx.Tx, branchID, leaving int64) error {
+	// the store's row locked first: two owners taking each other's place at
+	// once count one after the other, and the second finds none left
+	// (review 5b80f72 B12a-6)
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+		return err
+	}
 	var others int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 		WHERE r.branch_id=$1 AND r.role='owner' AND u.active AND u.id <> $2`, branchID, leaving).Scan(&others); err != nil {
@@ -516,11 +530,24 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 		if err := tx.QueryRow(ctx, `SELECT display_name, phone FROM users WHERE id=$1`, userID).Scan(&curName, &curPhone); err != nil {
 			return err
 		}
+		// a number as it is kept (+63…), so the same number typed another
+		// way is no change, and anything that is not a number is refused
+		// (review 5b80f72 B12a-10)
+		var newPhone *string
+		if in.Phone != nil && strings.TrimSpace(*in.Phone) != curPhone {
+			p := strings.TrimSpace(*in.Phone)
+			if p != "" {
+				if p, err = normalizeContactPhone(p); err != nil {
+					return err
+				}
+			}
+			newPhone = &p
+		}
 		disabling := in.Active != nil && !*in.Active && cur.active
 		if disabling || (in.Active != nil && *in.Active != cur.active) ||
 			(in.Username != nil && strings.ToLower(strings.TrimSpace(*in.Username)) != cur.username) ||
 			(in.DisplayName != nil && strings.TrimSpace(*in.DisplayName) != curName) ||
-			(in.Phone != nil && strings.TrimSpace(*in.Phone) != curPhone) {
+			(newPhone != nil && *newPhone != curPhone) {
 			if err := accountChangeAllowed(ctx, tx, branchID, userID, by, disabling); err != nil {
 				return err
 			}
@@ -582,7 +609,9 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 						return err
 					}
 				}
-				if n, err := openDeliveries(ctx, tx, userID, branchID); err != nil {
+				// the account stops at every store: deliveries on the way at
+				// any of them hold it (review 5b80f72 B12a-5)
+				if n, err := openDeliveriesAnywhere(ctx, tx, userID); err != nil {
 					return err
 				} else if n > 0 {
 					return errHasDeliveries
@@ -626,14 +655,19 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 			}
 			changed["display_name"] = name
 		}
-		if in.Phone != nil {
+		if newPhone != nil && *newPhone != curPhone {
 			// A number typed in here is not verified: it cannot sign in or
 			// reset the password until its owner proves it with a code
 			// (BindPhone). Only the same number keeps its check (review
-			// 58fcf7d H1).
+			// 58fcf7d H1). The change goes in the staff log, the number
+			// masked (review 5b80f72 B12a-10).
 			if _, err := tx.Exec(ctx, `UPDATE users SET phone=$2,
-				phone_verified_at = CASE WHEN phone = $2 THEN phone_verified_at END WHERE id=$1`, userID, strings.TrimSpace(*in.Phone)); err != nil {
+				phone_verified_at = CASE WHEN phone = $2 THEN phone_verified_at END WHERE id=$1`, userID, *newPhone); err != nil {
 				return err
+			}
+			changed["phone"] = ""
+			if *newPhone != "" {
+				changed["phone"] = maskPhone(*newPhone)
 			}
 		}
 		if in.Posts != nil {

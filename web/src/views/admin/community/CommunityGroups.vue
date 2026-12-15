@@ -4,7 +4,7 @@
 // first; one group's messages, read only, with what was done to it and the
 // platform's actions; the default numbers, a store's own limits, what
 // each country allows, and joining gifts taken by many new accounts at once.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { seedStickers, type StickerSide } from '../../../stickers'
@@ -18,22 +18,34 @@ import GiftAlerts from './GiftAlerts.vue'
 import { fmtDateTime } from '../util'
 import './groupsAdmin'
 import '../../chat/chatpane.css'
+import { latest } from '../../../retry'
 
 const route = useRoute(), router = useRouter()
 const side: StickerSide = { kind: 'platform' }
 type Tab = 'list' | 'rules' | 'countries' | 'alerts'
-const tab = ref<Tab>((['rules', 'countries', 'alerts'] as Tab[]).includes(route.query.tab as Tab) ? route.query.tab as Tab : 'list')
+const tabOf = (q: unknown): Tab => (['rules', 'countries', 'alerts'] as Tab[]).includes(q as Tab) ? q as Tab : 'list'
+const tab = ref<Tab>(tabOf(route.query.tab))
 watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'list' ? undefined : v } }))
+// the address changed from inside (a group's number in 进群礼异常 opens it
+// in the list): the tab follows (review 5b80f72 F07b-4)
+watch(() => route.query.tab, q => { if (tab.value !== tabOf(q)) tab.value = tabOf(q) })
 const error = ref(''), note = ref('')
 
 // ---- the list ----
 const f = reactive({ country: '', q: '', status: '' })
 const list = ref<AdminGroup[]>([])
 const countries = ref<GroupCountryRow[]>([])
+// the last search asked for is the one shown (review 5b80f72 F07b-11)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
-  try { list.value = (await adminGroups(f)).groups } catch (e) { error.value = groupError(e) }
+  try {
+    const r = (await adminGroups(f)).groups
+    if (mine()) list.value = r
+  } catch (e) { if (mine()) error.value = groupError(e) }
 }
+onUnmounted(() => clearTimeout(typing))
 let typing = 0
 watch(() => [f.country, f.status], () => void load())
 watch(() => f.q, () => { clearTimeout(typing); typing = window.setTimeout(() => void load(), 300) })
@@ -46,26 +58,33 @@ const pct = (n: number) => `${Math.round(n * 1000) / 10}%`
 // ---- one group ----
 const openId = computed(() => Number(route.query.id) || 0)
 const cur = ref<AdminGroupView | null>(null), msgs = ref<GroupMsg[]>([])
+// another group opened meanwhile: what comes back for this one is dropped
+// (review 5b80f72 F07b-5)
 async function read() {
+  const id = openId.value
   cur.value = null; msgs.value = []
-  if (!openId.value) return
+  if (!id) return
   try {
-    const v = await adminGroup(openId.value)
+    const v = await adminGroup(id)
+    if (openId.value !== id) return
     cur.value = v; msgs.value = v.messages_list ?? []
     seedStickers(side, msgs.value.flatMap(m => m.sticker ? [m.sticker] : []))
-  } catch (e) { error.value = groupError(e) }
+  } catch (e) { if (openId.value === id) error.value = groupError(e) }
 }
 watch(openId, read, { immediate: true })
 const show = (id: number) => router.replace({ query: { ...route.query, id: String(id) } })
 async function older() {
   if (!cur.value || !msgs.value.length) return
-  const v = await adminGroup(cur.value.id, msgs.value[0].seq).catch(e => { error.value = groupError(e); return null })
-  if (!v) return
+  const id = cur.value.id
+  const v = await adminGroup(id, msgs.value[0].seq).catch(e => { error.value = groupError(e); return null })
+  if (!v || cur.value?.id !== id) return
   seedStickers(side, v.messages_list.flatMap(m => m.sticker ? [m.sticker] : []))
   msgs.value = [...v.messages_list, ...msgs.value]
   cur.value.more = v.more
 }
 const why = ref(''), busy = ref(false)
+// another group: the reason written for the one before goes (review 5b80f72 F07b-13)
+watch(openId, () => { why.value = '' })
 async function act(action: string, days = 0) {
   const g = cur.value
   if (!g || busy.value) return
@@ -94,18 +113,24 @@ async function saveRules() {
   if (!rules.value) return
   try { rules.value = await saveGroupRules(rules.value); note.value = t('ad.grp.saved') } catch (e) { note.value = groupError(e) }
 }
-const lim = reactive({ bid: 0, loaded: false, max_groups: '' as number | '', max_members: '' as number | '', offers_day: '' as number | '' })
+// the limits shown are the store's they were read for: saved to it, and put
+// away once another number is typed (review 5b80f72 F07b-6)
+const lim = reactive({ bid: 0, at: 0, loaded: false, max_groups: '' as number | '', max_members: '' as number | '', offers_day: '' as number | '' })
+watch(() => lim.bid, b => { if (b !== lim.at) lim.loaded = false })
 async function loadLimits() {
   if (!lim.bid) return
+  const bid = lim.bid
   try {
-    const l = await groupLimits(lim.bid)
-    Object.assign(lim, { loaded: true, max_groups: l.max_groups ?? '', max_members: l.max_members ?? '', offers_day: l.offers_day ?? '' })
+    const l = await groupLimits(bid)
+    if (lim.bid !== bid) return
+    Object.assign(lim, { at: bid, loaded: true, max_groups: l.max_groups ?? '', max_members: l.max_members ?? '', offers_day: l.offers_day ?? '' })
   } catch (e) { note.value = groupError(e) }
 }
 async function saveLimits() {
+  if (!lim.loaded || !lim.at) return
   try {
     const n = (v: number | '') => v === '' ? null : Number(v)
-    await setGroupLimits(lim.bid, { max_groups: n(lim.max_groups), max_members: n(lim.max_members), offers_day: n(lim.offers_day) })
+    await setGroupLimits(lim.at, { max_groups: n(lim.max_groups), max_members: n(lim.max_members), offers_day: n(lim.offers_day) })
     note.value = t('ad.grp.saved')
   } catch (e) { note.value = groupError(e) }
 }

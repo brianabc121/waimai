@@ -34,7 +34,8 @@ type StationSaleBrief struct {
 }
 
 // StationGood is a good made at a picked station. OffHere: the last change
-// of its sale was 下架 from this page, so 上架 offers it ticked.
+// of its sale was 下架 from this page, so 上架 offers it ticked; sold out and
+// back in stock meanwhile do not count (review 5b80f72 B11-17).
 type StationGood struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
@@ -108,7 +109,8 @@ func (a *App) StationGoods(ctx context.Context, branchID int64, picked []int64) 
 	}
 	err := rowsEach(ctx, a.DB, `SELECT i.id, i.name, i.code, COALESCE(c.name, ''), i.station_id, i.published, i.sold_out,
 		i.hq_item_id IS NOT NULL AND i.must_sell, i.hq_off,
-		COALESCE((SELECT l.change = 'off' AND l.via = 'station' FROM item_sale_log l WHERE l.item_id = i.id ORDER BY l.id DESC LIMIT 1), false)
+		COALESCE((SELECT l.change = 'off' AND l.via = 'station' FROM item_sale_log l WHERE l.item_id = i.id
+			AND l.change IN ('new_on', 'new_off', 'on', 'off', 'delete', 'restore') ORDER BY l.id DESC LIMIT 1), false)
 		FROM menu_items i JOIN kitchen_stations s ON s.id = i.station_id AND s.active
 		LEFT JOIN menu_categories c ON c.id = i.category_id
 		WHERE i.branch_id=$1 AND i.station_id = ANY($2) AND i.needs_prep AND NOT i.archived AND i.kind <> 'fee'

@@ -9,7 +9,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { has, money, t } from '../../../i18n'
 import { countryName } from '../../../coupons'
 import { hireError, type HireCategory, type MinWage } from '../../../hiring'
-import { perkName, PAY_UNITS, type HireIndustry } from '../../../jobs'
+import { perkName, PAY_UNITS, treeName, type HireIndustry } from '../../../jobs'
 import { catName as listingCat } from '../../../market'
 import { deleteMinWage, channelSettings, saveChannelCountry, saveChannelRules, saveHireTree, saveMinWage, type ChannelCountry, type ChannelSettings } from './channels'
 
@@ -81,17 +81,27 @@ const saveWage = () => run('wage', async () => {
     currency: w.currency.trim().toUpperCase(), since: w.since, source: w.source.trim(), note: w.note.trim(),
   })
   w.open = false
-  await load()
+  await reload('wages')
 })
 const dropWage = (m: MinWage) => {
   if (!confirm(t('ad.ch.w.delete') + '？')) return
-  void run('wage', async () => { await deleteMinWage(m.id); await load() })
+  void run('wage', async () => { await deleteMinWage(m.id); await reload('wages') })
+}
+// after a wage or the tree is saved, only that part is read again: countries
+// added or changed, numbers and the other part written and not saved stay
+// (review 5b80f72 F07b-7)
+async function reload(part: 'wages' | 'tree') {
+  const x = await channelSettings()
+  if (!s.value) { s.value = x; return }
+  if (part === 'wages') s.value.min_wages = x.min_wages
+  else { s.value.industries = x.industries; s.value.hire_categories = x.hire_categories }
 }
 
 // industries and kinds of job (docs/OPEN_HIRING_DESIGN.md §5.1): the
 // usual name is the pages' text; the platform may call one otherwise
 const usual = (key: string) => has(key) ? t(key) : ''
-const nameOf = (kind: 'ind' | 'cat', code: string, names: Record<string, string>) => usual(`jb.${kind}.${code}`) || names.zh || names.en || code
+// the name the platform gave first, as the pages show it (review 5b80f72 F07b-15)
+const nameOf = (kind: 'ind' | 'cat', code: string, names: Record<string, string>) => treeName(`jb.${kind}.${code}`, names, code)
 const ind = ref('food')
 const indCats = computed(() => s.value?.hire_categories.filter(c => c.industry === ind.value) ?? [])
 const indCount = (code: string) => s.value?.hire_categories.filter(c => c.industry === code).length ?? 0
@@ -111,11 +121,14 @@ function moveCat(c: HireCategory, by: number) {
   const a = all.indexOf(c), b = all.indexOf(other)
   all[a] = other; all[b] = c
 }
-function toggleWho(c: HireCategory, who: string) {
+// the last one ticked cannot go: its box ticks again (review 5b80f72 F07b-14)
+function toggleWho(c: HireCategory, who: string, e?: Event) {
   const next = c.who.includes(who) ? c.who.filter(x => x !== who) : [...c.who, who]
   if (next.length) c.who = next
+  else if (e) (e.target as HTMLInputElement).checked = true
 }
-const CODE = /^[a-z_]{2,20}$/
+// as the server takes it: a small letter first (review 5b80f72 F07b-16)
+const CODE = /^[a-z][a-z_]{1,19}$/
 const addInd = reactive({ code: '', zh: '', en: '' }), addCat = reactive({ code: '', zh: '', en: '' })
 const indOk = computed(() => CODE.test(addInd.code) && !s.value?.industries.some(i => i.code === addInd.code) && !!(addInd.zh.trim() || addInd.en.trim()))
 const catOk = computed(() => CODE.test(addCat.code) && !s.value?.hire_categories.some(c => c.code === addCat.code) && !!(addCat.zh.trim() || addCat.en.trim()))
@@ -138,7 +151,8 @@ const saveTree = () => run('tree', async () => {
   // the kinds of job in the industries' order, each industry's in its own
   const cats = s.value.industries.flatMap(i => s.value!.hire_categories.filter(c => c.industry === i.code))
   await saveHireTree({ industries: s.value.industries, cats })
-  await load()
+  await reload('tree')
+  if (!s.value.industries.some(i => i.code === ind.value)) ind.value = s.value.industries[0]?.code ?? ''
 })
 const wageCat = (code: string) => { const c = s.value?.hire_categories.find(x => x.code === code); return c ? nameOf('cat', c.code, c.names) : code }
 const ROLES = ['staff', 'cashier', 'manager'] as const
@@ -311,8 +325,8 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
                   <td><input v-model="c.active" type="checkbox" :data-testid="'chs-cat-on-' + c.code" /></td>
                   <td><input v-model="c.names.zh" maxlength="20" class="nm" :placeholder="usual('jb.cat.' + c.code)" /></td>
                   <td><input v-model="c.names.en" maxlength="20" class="nm" /></td>
-                  <td><input type="checkbox" :checked="c.who.includes('merchant')" @change="toggleWho(c, 'merchant')" /></td>
-                  <td><input type="checkbox" :checked="c.who.includes('person')" :data-testid="'chs-cat-person-' + c.code" @change="toggleWho(c, 'person')" /></td>
+                  <td><input type="checkbox" :checked="c.who.includes('merchant')" :data-testid="'chs-cat-merchant-' + c.code" @change="toggleWho(c, 'merchant', $event)" /></td>
+                  <td><input type="checkbox" :checked="c.who.includes('person')" :data-testid="'chs-cat-person-' + c.code" @change="toggleWho(c, 'person', $event)" /></td>
                   <td><input v-model="c.prereview" type="checkbox" :data-testid="'chs-cat-pre-' + c.code" /></td>
                   <td><select v-model="c.role"><option v-for="r in ROLES" :key="r" :value="r">{{ t('role.' + r) }}</option></select></td>
                   <td><select v-model="c.post_kind"><option v-for="p in POSTS" :key="p" :value="p">{{ t('ad.ch.c.' + (p || 'none')) }}</option></select></td>

@@ -64,6 +64,11 @@ async function sendLink() {
   })
 }
 const places = computed(() => (info.value?.places ?? []).filter(p => !linking.value?.country || p.country === linking.value.country))
+// another country: a city of the one before is not kept (review 5b80f72 F07b-8)
+watch(() => linking.value?.country, () => {
+  const l = linking.value
+  if (l && info.value && l.plaza_id && !places.value.some(p => p.id === l.plaza_id)) l.plaza_id = 0
+})
 const len = (s: string) => [...s].length
 </script>
 

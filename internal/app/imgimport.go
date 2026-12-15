@@ -1138,7 +1138,7 @@ func latinName(s string) string {
 func (a *App) ApplyImageImport(ctx context.Context, own ImportOwner, id int64, publish bool, actor Actor) (*ImageImport, error) {
 	moved := false
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if err := saleMark(ctx, tx, staffID(actor), "image_import"); err != nil {
+		if err := saleMarkAs(ctx, tx, actor, "image_import"); err != nil {
 			return err
 		}
 		if own.HQ != 0 {
@@ -1193,18 +1193,25 @@ func (a *App) ApplyImageImport(ctx context.Context, own ImportOwner, id int64, p
 				return err
 			}
 		}
+		// only the rows that would change a good: a head office's good
+		// matched by a row skipped or made new is no reason to refuse the
+		// rest, and all of them are named at once (review 5b80f72 B11-1)
 		var matched []int64
 		for _, r := range rows {
-			if r.Match != nil {
+			if r.Match != nil && r.Decision == "update" {
 				matched = append(matched, r.Match.ItemID)
 			}
 		}
-		var hqName string
-		if err := tx.QueryRow(ctx, `SELECT name FROM menu_items WHERE id = ANY($1) AND hq_item_id IS NOT NULL LIMIT 1`, matched).
-			Scan(&hqName); err == nil {
-			return errHQItem(hqName)
-		} else if !isNoRows(err) {
+		hqRows, err := tx.Query(ctx, `SELECT name FROM menu_items WHERE id = ANY($1) AND hq_item_id IS NOT NULL ORDER BY name`, matched)
+		if err != nil {
 			return err
+		}
+		hqNames, err := pgx.CollectRows(hqRows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		if len(hqNames) > 0 {
+			return errHQItem(strings.Join(hqNames, "、"))
 		}
 		byID := make(map[int64]catItem, len(items))
 		for _, it := range items {
@@ -1441,7 +1448,7 @@ func (a *App) UndoImagePreview(ctx context.Context, own ImportOwner, id int64) (
 // they carry their own prices.
 func (a *App) UndoImageImport(ctx context.Context, own ImportOwner, id int64, actor Actor) (*ImageImport, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if err := saleMark(ctx, tx, staffID(actor), "image_import"); err != nil {
+		if err := saleMarkAs(ctx, tx, actor, "image_import"); err != nil {
 			return err
 		}
 		if own.HQ != 0 {

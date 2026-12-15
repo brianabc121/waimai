@@ -30,9 +30,13 @@ async function pickCover(e: Event) {
 async function save() {
   const r = edit.row
   if (!r) return
+  // the address checked here, as the server does: the button is no form's,
+  // the box's pattern is never checked (review 5b80f72 F07b-20)
+  const slug = r.slug.trim().toLowerCase()
+  if (!/^[a-z0-9-]+$/.test(slug)) { error.value = t('ad.nw.tp.slug_hint'); return }
   busy.value = true; error.value = ''
   try {
-    const { id } = await saveTopic({ ...r, name: r.name.trim(), slug: r.slug.trim(), intro: r.intro.trim() })
+    const { id } = await saveTopic({ ...r, name: r.name.trim(), slug, intro: r.intro.trim() })
     saved.value = id; edit.row = null; await load()
   } catch (e) { error.value = deskError(e) }
   busy.value = false

@@ -9,15 +9,24 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { fmtDate, fmtDateTime } from '../util'
 import { deskError, newsStats, type NewsStatsPage } from './newsAdmin'
+import { latest } from '../../../retry'
+import { countryName } from '../../../coupons'
 
 const days = ref(7)
 const page = ref<NewsStatsPage | null>(null)
 const error = ref(''), busy = ref(false)
 
+// the days last picked are the ones shown: an answer for days picked before
+// that comes later is dropped (review 5b80f72 F07b-11)
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   busy.value = true; error.value = ''
-  try { page.value = await newsStats(days.value) } catch (e) { error.value = deskError(e) }
-  busy.value = false
+  try {
+    const r = await newsStats(days.value)
+    if (mine()) page.value = r
+  } catch (e) { if (mine()) error.value = deskError(e) }
+  if (mine()) busy.value = false
 }
 onMounted(load)
 watch(days, load)
@@ -32,7 +41,8 @@ const maxWay = computed(() => Math.max(1, ...ways.value.map(w => w[1])))
 const maxDay = computed(() => Math.max(1, ...(page.value?.days ?? []).map(d => d.reads)))
 const wayName = (w: string) => { const k = 'ad.nw.way.' + w, s = t(k); return s === k ? w : s }
 const waysOf = (m: Record<string, number>) => Object.entries(m).sort((a, b) => b[1] - a[1]).map(([w, c]) => `${wayName(w)} ${c}`).join(' · ')
-const country = (cc: string) => { try { return new Intl.DisplayNames([navigator.language], { type: 'region' }).of(cc) ?? cc } catch { return cc } }
+// in the language the page is in, not the browser's (review 5b80f72 F07b-22)
+const country = (cc: string) => countryName(cc)
 </script>
 
 <template>
@@ -149,7 +159,7 @@ const country = (cc: string) => { try { return new Intl.DisplayNames([navigator.
             <tbody>
               <tr v-for="(p, i) in page.pushes" :key="i" data-testid="stat-push" :data-kind="p.kind">
                 <td><small class="tag" :class="p.kind">{{ t('ad.nw.da.push_kind.' + p.kind) }}</small><br />
-                  <router-link v-if="p.article_id" :to="`/admin/news/${p.article_id}`">{{ p.title }}</router-link></td>
+                  <router-link v-if="p.article_id" :to="`/admin/news/${p.article_id}`">{{ p.title }}</router-link><span v-else>{{ p.title }}</span></td>
                 <td>{{ [p.country ? country(p.country) : '', p.city].filter(Boolean).join(' · ') || '—' }}</td>
                 <td class="num">{{ n(p.sent) }}</td><td>{{ fmtDateTime(p.at) }}</td></tr>
               <tr v-if="!page.pushes.length"><td colspan="4" class="muted">{{ t('ad.nw.da.none') }}</td></tr>

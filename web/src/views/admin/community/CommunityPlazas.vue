@@ -16,6 +16,7 @@ import { fmtDateTime } from '../util'
 import { monitor } from '../monitor'
 import { parseLatLng } from '../../../maps'
 import type { Picked } from '../../../picked'
+import { countryName } from '../../../coupons'
 import { adminPlazas, communityPause, liftPlazaPause, mergePlazas, PLAZA_STATES, savePlaza, savePlazaCircle, savePlazaCountry, setPlazaState, splitPlaza, translatePlazaName,
   type AdminPlaza, type AdminPlazaCountry, type AdminPlazaList, type PlazaMergeHint } from './community'
 
@@ -23,13 +24,31 @@ const PlaceDesk = defineAsyncComponent(() => import('../../PlaceDesk.vue'))
 
 const data = ref<AdminPlazaList | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
-async function load() {
+// a country's row changed and not saved stays when the page is read again
+// after another save; saved is the row just saved (review 5b80f72 F07b-7)
+let given: Record<string, string> = {}
+const rowKey = (c: AdminPlazaCountry) => JSON.stringify([c.mode, c.age_min, c.phone_prefix, c.radius_km, c.merge_km])
+async function load(saved: string | number = '') {
   try {
-    data.value = await adminPlazas()
+    const x = await adminPlazas()
+    const edited = new Map((data.value?.countries ?? []).filter(c => c.code !== saved && given[c.code] !== undefined && rowKey(c) !== given[c.code]).map(c => [c.code, c]))
+    given = Object.fromEntries(x.countries.map(c => [c.code, rowKey(c)]))
+    x.countries = x.countries.map(c => edited.get(c.code) ?? c)
+    const before = new Map((data.value?.plazas ?? []).map(p => [p.id, p.state]))
+    data.value = x
+    // each city's state as the server has it now, unless changed here and
+    // not saved; cities merged away leave the ticked ones (review 5b80f72 F07b-17)
+    const now = new Map(x.plazas.map(p => [p.id, p]))
+    for (const id of Object.keys(states).map(Number)) {
+      const p = now.get(id), st = states[id]
+      if (!p) { delete states[id]; continue }
+      if (id === saved || (st.state === before.get(id) && st.hours === 0)) states[id] = { state: p.state, hours: 0 }
+    }
+    for (const id of [...ticked]) if (!now.has(id)) ticked.delete(id)
     monitor.communityPaused = data.value.paused
   } catch (e) { error.value = communityError(e) }
 }
-onMounted(load)
+onMounted(() => load())
 // the city's address taken, or written wrong
 function plazaError(e: unknown): string {
   if (e instanceof ApiError && e.code === 'PLAZA_SLUG_TAKEN') return t('cy.pz.slug_taken')
@@ -37,9 +56,9 @@ function plazaError(e: unknown): string {
   if (e instanceof ApiError && e.code === 'VALIDATION' && /address/.test(e.message)) return t('cy.pz.slug_bad')
   return communityError(e)
 }
-async function run(fn: () => Promise<unknown>, done = t('cy.pz.saved')) {
+async function run(fn: () => Promise<unknown>, done = t('cy.pz.saved'), saved: string | number = '') {
   busy.value = true; error.value = ''; note.value = ''
-  try { await fn(); note.value = done; await load() } catch (e) { error.value = plazaError(e) } finally { busy.value = false }
+  try { await fn(); note.value = done; await load(saved) } catch (e) { error.value = plazaError(e) } finally { busy.value = false }
 }
 
 // ---- the switch ----
@@ -50,7 +69,7 @@ function pause(on: boolean) {
 
 // ---- countries ----
 const saveCountry = (c: AdminPlazaCountry) => run(() => savePlazaCountry(c.code, { mode: c.mode, age_min: c.age_min, phone_prefix: c.phone_prefix.trim(),
-  radius_km: c.radius_km, merge_km: c.merge_km }))
+  radius_km: c.radius_km, merge_km: c.merge_km }), undefined, c.code)
 const countryOf = (cc: string) => data.value?.countries.find(c => c.code === cc)
 
 // ---- the circle: middle and reach (docs/PLAZA_RADIUS_DESIGN.md §11) ----
@@ -106,7 +125,7 @@ function split(p: AdminPlaza, province: string, city: string) {
 }
 const states = reactive<Record<number, { state: string; hours: number }>>({})
 const stateOf = (p: AdminPlaza) => (states[p.id] ??= { state: p.state, hours: 0 })
-const saveState = (p: AdminPlaza) => run(() => setPlazaState(p.id, stateOf(p).state, stateOf(p).hours))
+const saveState = (p: AdminPlaza) => run(() => setPlazaState(p.id, stateOf(p).state, stateOf(p).hours), undefined, p.id)
 const setOpen = (p: AdminPlaza, open: string) => run(() => savePlaza(p.id, { name: p.name, names: p.names, open }))
 
 // ---- names ----
@@ -126,7 +145,7 @@ function saveNames() {
 }
 
 const lift = (id: number) => run(() => liftPlazaPause(id))
-const countryName = (cc: string) => { try { return new Intl.DisplayNames(['zh'], { type: 'region' }).of(cc) ?? cc } catch { return cc } }
+// in the language the page is in (review 5b80f72 F07b-22): countryName from coupons
 </script>
 
 <template>

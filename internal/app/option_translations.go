@@ -86,6 +86,17 @@ func carryOptionTranslations(ctx context.Context, tx pgx.Tx, itemID int64, befor
 		_, err := tx.Exec(ctx, `UPDATE content_translations SET entity_id=$3 WHERE entity=$1 AND entity_id=$2`, entity, from, to)
 		return err
 	}
+	// a row paired by its place only (its name is another): its old
+	// translation is of something else. It is kept to offer back (the
+	// person's own as prev_text), not shown: “中” must not read “Small”
+	// (review 5b80f72 B11-20)
+	moveRenamed := func(entity string, from, to int64) error {
+		_, err := tx.Exec(ctx, `UPDATE content_translations SET entity_id=$3,
+			prev_text = CASE WHEN status IN ('human', 'stale') THEN text ELSE prev_text END,
+			status = 'machine', source_hash = '', updated_at = now()
+			WHERE entity=$1 AND entity_id=$2`, entity, from, to)
+		return err
+	}
 	var goneGroups, goneOptions []int64
 	groupPair := pairNames(before, after)
 	kept := make([]bool, len(before))
@@ -94,7 +105,11 @@ func carryOptionTranslations(ctx context.Context, tx pgx.Tx, itemID int64, befor
 			continue
 		}
 		kept[j] = true
-		if err := move("group", before[j].id, after[i].id); err != nil {
+		mv := move
+		if before[j].name != after[i].name {
+			mv = moveRenamed
+		}
+		if err := mv("group", before[j].id, after[i].id); err != nil {
 			return err
 		}
 		optPair := pairNames(before[j].options, after[i].options)
@@ -104,7 +119,11 @@ func carryOptionTranslations(ctx context.Context, tx pgx.Tx, itemID int64, befor
 				continue
 			}
 			keptOpt[y] = true
-			if err := move("option", before[j].options[y].id, after[i].options[x].id); err != nil {
+			mv := move
+			if before[j].options[y].name != after[i].options[x].name {
+				mv = moveRenamed
+			}
+			if err := mv("option", before[j].options[y].id, after[i].options[x].id); err != nil {
 				return err
 			}
 		}

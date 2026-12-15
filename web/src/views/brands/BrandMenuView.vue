@@ -90,8 +90,16 @@ function pickAll(on: boolean) { for (const d of shown.value) if (!locked(d.id)) 
 const copyFrom = ref(0)
 async function copy() {
   if (!copyFrom.value) return
-  try { const m = await get<Menu>(`${base}/brands/${copyFrom.value}/menu`); fill({ ...m, own_menu: true }); notice.value = t('bm.copied') }
-  catch (e) { error.value = (e as Error).message }
+  try {
+    const m = await get<Menu>(`${base}/brands/${copyFrom.value}/menu`)
+    // its categories and goods only: this brand's own head office state and
+    // saved names stay, nothing copied is locked (review 5b80f72 F04-12)
+    const was = named.value
+    fill({ own_menu: true, hq: hqMenu.value, outlet_local: localOK.value, published_at: hqAt.value,
+      categories: m.categories.map(c => ({ ...c, hq: false })), items: m.items.map(i => ({ ...i, hq: false })) })
+    named.value = was
+    notice.value = t('bm.copied')
+  } catch (e) { error.value = (e as Error).message }
 }
 
 const pic = ref(0)

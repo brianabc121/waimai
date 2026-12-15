@@ -38,6 +38,18 @@ const vaultV1 = 1
 // is past keeping); the value reads as expired.
 var ErrSealedGone = errors.New("vault: the data key was destroyed")
 
+// errSealBroken: a sealed value or a data key that never opens with the keys
+// this site has (another APP_SECRET or DATA_KEY, bytes changed), unlike a
+// database that did not answer, which a later try gets past
+// (review 5b80f72 B12b-8).
+var errSealBroken = errors.New("vault: does not open with these keys")
+
+// sealUnreadable is whether err says a sealed value can never be opened
+// here, not that reading its key failed for now.
+func sealUnreadable(err error) bool {
+	return errors.Is(err, ErrSealedGone) || errors.Is(err, errSealBroken)
+}
+
 // vaultPurpose is what a purpose's keys are for: monthly, and how many days
 // after its month ends a key is destroyed (0: never).
 type vaultPurpose struct {
@@ -166,19 +178,19 @@ func (v *vault) unwrap(purpose string, month time.Time, wrapped []byte, masterID
 	case v.masterID:
 	case v.oID:
 		if v.old == nil {
-			return nil, errors.New("vault: the data key was sealed with another DATA_KEY")
+			return nil, fmt.Errorf("vault: the data key was sealed with another DATA_KEY (%w)", errSealBroken)
 		}
 		m = v.old
 	default:
-		return nil, errors.New("vault: the data key was sealed with another DATA_KEY")
+		return nil, fmt.Errorf("vault: the data key was sealed with another DATA_KEY (%w)", errSealBroken)
 	}
 	n := m.NonceSize()
 	if len(wrapped) < n {
-		return nil, errors.New("vault: stored data key too short")
+		return nil, fmt.Errorf("vault: stored data key too short (%w)", errSealBroken)
 	}
 	key, err := m.Open(nil, wrapped[:n], wrapped[n:], wrapAAD(purpose, month))
 	if err != nil {
-		return nil, fmt.Errorf("vault: the data key does not open: %w", err)
+		return nil, fmt.Errorf("vault: the data key does not open: %w (%w)", err, errSealBroken)
 	}
 	return gcmOf(key)
 }
@@ -307,7 +319,7 @@ func (a *App) seal(ctx context.Context, purpose, what string, plain []byte) ([]b
 // was destroyed.
 func (a *App) open(ctx context.Context, what string, sealed []byte) ([]byte, error) {
 	if len(sealed) < 5+12+16 || sealed[0] != vaultV1 {
-		return nil, errors.New("vault: not a sealed value")
+		return nil, fmt.Errorf("vault: not a sealed value (%w)", errSealBroken)
 	}
 	aead, err := a.openKey(ctx, int32(binary.BigEndian.Uint32(sealed[1:5])))
 	if err != nil {
@@ -316,7 +328,7 @@ func (a *App) open(ctx context.Context, what string, sealed []byte) ([]byte, err
 	n := aead.NonceSize()
 	plain, err := aead.Open(nil, sealed[5:5+n], sealed[5+n:], sealAAD(what))
 	if err != nil {
-		return nil, fmt.Errorf("vault: %s does not open: %w", what, err)
+		return nil, fmt.Errorf("vault: %s does not open: %w (%w)", what, err, errSealBroken)
 	}
 	return plain, nil
 }
@@ -370,6 +382,12 @@ func (a *App) DataKeyCheck(ctx context.Context) (rewrapped, unknown int, err err
 			continue
 		}
 		n := v.old.NonceSize()
+		// a row cut short (a bad restore) is one not known, not a panic at
+		// start (review 5b80f72 B12a-13)
+		if len(o.wrapped) < n {
+			unknown++
+			continue
+		}
 		key, err := v.old.Open(nil, o.wrapped[:n], o.wrapped[n:], wrapAAD(o.purpose, o.month))
 		if err != nil {
 			unknown++

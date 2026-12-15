@@ -2,7 +2,7 @@
 // A small time-series chart drawn by hand: stacked columns or lines over one
 // shared axis, with a legend, a hover readout for every series, arrow-key
 // navigation and the same numbers as a table for screen readers.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 
 export interface ChartSeries { key: string; label: string; color: string; values: number[] }
@@ -114,12 +114,16 @@ function move(e: PointerEvent) {
 function key(e: KeyboardEvent) {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
   e.preventDefault()
+  // nothing drawn: nothing to read (review 5b80f72 F07b-18)
+  if (!n.value) { at.value = -1; return }
   const start = at.value < 0 ? n.value - 1 : at.value
   at.value = Math.max(0, Math.min(n.value - 1, start + (e.key === 'ArrowLeft' ? -1 : 1)))
 }
+// fewer points now (another range): a point past them is let go
+watch(n, v => { if (at.value >= v) at.value = -1 })
 const tip = computed(() => {
   const i = at.value
-  if (i < 0) return null
+  if (i < 0 || i >= n.value) return null
   const rows = props.series.map(s => ({ key: s.key, label: s.label, color: s.color, value: props.format(s.values[i] ?? 0) }))
   const left = xMid(i)
   return { rows, time: clock(props.times[i], true), left, flip: left > width.value * 0.6 }

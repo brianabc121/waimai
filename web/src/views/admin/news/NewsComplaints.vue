@@ -15,7 +15,12 @@ const doing = reactive<{ c: NewsComplaint | null; action: 'reject' | 'correct' |
 
 async function load() {
   error.value = ''
-  try { const r = await newsComplaints(status.value, pageNo.value); list.value = r.items; total.value = r.total } catch (e) { error.value = deskError(e) }
+  try {
+    const r = await newsComplaints(status.value, pageNo.value); list.value = r.items; total.value = r.total
+    // the last one of the last page handled: that page is gone, the one before is read (review 5b80f72 F07b-23)
+    const last = Math.max(1, Math.ceil(r.total / 50))
+    if (pageNo.value > last) { pageNo.value = last; await load() }
+  } catch (e) { error.value = deskError(e) }
 }
 onMounted(load)
 watch(status, () => { pageNo.value = 1; void load() })

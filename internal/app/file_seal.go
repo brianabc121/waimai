@@ -52,6 +52,21 @@ func pieceAAD(what string, i int64, last bool) []byte {
 // file is one empty piece).
 func filePieces(size int64) int64 { return max(1, (size+filePiece-1)/filePiece) }
 
+// errNotSealedFile and errFileBroken: bytes that will never open, whenever
+// asked (not something that failed on the way, as a bucket out of reach)
+var (
+	errNotSealedFile = errors.New("vault: not a sealed file")
+	errFileBroken    = errors.New("vault: the file does not open")
+)
+
+// fileLost says a file cannot open now nor ever: its key destroyed, its
+// bytes not a sealed file of this key, or nothing left to open (its object
+// or its row gone)
+func fileLost(err error) bool {
+	return errors.Is(err, ErrSealedGone) || errors.Is(err, errNotSealedFile) || errors.Is(err, errFileBroken) ||
+		errors.Is(err, ErrNotFound) || errors.Is(err, storage.ErrNotFound) || isNoRows(err)
+}
+
 // sealedFileSize is the size of a file of size bytes once sealed.
 func sealedFileSize(size int64) int64 { return fileHead + size + filePieces(size)*filePieceOver }
 
@@ -59,13 +74,13 @@ func sealedFileSize(size int64) int64 { return fileHead + size + filePieces(size
 func plainFileSize(n int64) (int64, error) {
 	body := n - fileHead
 	if body < filePieceOver {
-		return 0, errors.New("vault: not a sealed file")
+		return 0, errNotSealedFile
 	}
 	// every piece but the last is whole
 	whole := (body - 1) / (filePiece + filePieceOver)
 	size := whole*filePiece + body - whole*(filePiece+filePieceOver) - filePieceOver
 	if size < 0 || sealedFileSize(size) != n {
-		return 0, errors.New("vault: not a sealed file")
+		return 0, errNotSealedFile
 	}
 	return size, nil
 }
@@ -106,7 +121,7 @@ func (k fileKey) seal(what string, plain []byte) []byte {
 // destroyed.
 func (a *App) openFile(ctx context.Context, what string, sealed []byte) ([]byte, error) {
 	if !isSealedFile(sealed) {
-		return nil, errors.New("vault: not a sealed file")
+		return nil, errNotSealedFile
 	}
 	aead, err := a.openKey(ctx, int32(binary.BigEndian.Uint32(sealed[1:fileHead])))
 	if err != nil {
@@ -129,7 +144,7 @@ func openPieces(aead cipher.AEAD, what string, sealed []byte) ([]byte, error) {
 		piece := sealed[at : at+l]
 		out, err = aead.Open(out, piece[:12], piece[12:], pieceAAD(what, i, i == n-1))
 		if err != nil {
-			return nil, fmt.Errorf("vault: %s does not open: %w", what, err)
+			return nil, fmt.Errorf("vault: %s does not open: %w (%w)", what, errFileBroken, err)
 		}
 		at += l
 	}
@@ -163,7 +178,7 @@ func (a *App) newSealedReader(ctx context.Context, what string, sealedSize int64
 		return nil, err
 	}
 	if len(head) != fileHead || head[0] != fileSealV1 {
-		return nil, errors.New("vault: not a sealed file")
+		return nil, errNotSealedFile
 	}
 	aead, err := a.openKey(ctx, int32(binary.BigEndian.Uint32(head[1:])))
 	if err != nil {
@@ -352,8 +367,9 @@ var chatFilePlaces = []struct {
 // does for words: the files still kept under them (a conversation reported
 // and not dealt with yet, or a while after) are sealed again with this
 // month's evidence key; an object sealed again is a new object, and the old
-// one goes with the uploads no row uses. A file that does not open now never
-// will: its row goes, and the message says the file has expired.
+// one goes with the uploads no row uses. A file that does not open (its key
+// gone, its bytes broken) never will: its row goes, and the message says the
+// file has expired; any other failure stops here, keys kept.
 func (a *App) keepFileSurvivors(ctx context.Context, keys []int32) error {
 	var k *fileKey
 	for _, p := range chatFilePlaces {
@@ -374,6 +390,13 @@ func (a *App) keepFileSurvivors(ctx context.Context, keys []int32) error {
 				k = &ek
 			}
 			set, args, err := a.sealFileAgain(ctx, *k, p.table, p.kind, p.cols, token)
+			// only a file that will never open goes; anything else (the
+			// bucket out of reach for a minute, the database) stops the
+			// keys being destroyed today, to try again tomorrow with them
+			// whole (review 5b80f72 B12a-3)
+			if err != nil && !fileLost(err) {
+				return fmt.Errorf("chat: %s %s not sealed again: %w", p.table, token, err)
+			}
 			if err != nil {
 				log.Printf("chat: %s %s kept as expired: %v", p.table, token, err)
 				if _, err := a.DB.Exec(ctx, `DELETE FROM `+p.table+` WHERE token=$1`, token); err != nil {

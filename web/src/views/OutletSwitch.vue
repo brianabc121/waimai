@@ -14,6 +14,7 @@ import { locale, money, mn, pick, t } from '../i18n'
 import { distanceText, mall, mallSpot } from '../mall'
 import { fromCart } from '../extras'
 import { carryCart, mallBrand, type BrandOutlet, type CarriedLine, type ChainRef } from '../mallBrand'
+import { latest } from '../retry'
 import { storePath } from '../site'
 import type { Item, Storefront } from '../types'
 
@@ -39,18 +40,21 @@ const here = computed(() => outlets.value.find(o => o.slug === props.slug) ?? nu
 const outletName = (o: BrandOutlet) => o.store || o.name_tr || pick(o.name, o.name_en)
 const target = computed(() => outlets.value.find(o => o.slug === to.value) ?? null)
 
+// an outlet picked since: what comes back for the one before, done or
+// failed, is dropped (review 5b80f72 F04-16)
+const turn = latest()
 async function choose(slug: string) {
+  const mine = turn.next()
   to.value = slug; there.value = null; carried.value = []; error.value = ''
-  if (!cart.lines.length) return
+  if (!cart.lines.length) { busy.value = false; return }
   busy.value = true
   try {
     const [c, sf] = await Promise.all([carryCart(props.chain.slug, props.slug, slug, cart.lines),
       get<Storefront>(`/stores/${encodeURIComponent(slug)}?lang=${locale.value}`)])
-    if (to.value !== slug) return
+    if (!mine()) return
     carried.value = c.lines
     there.value = new Map(sf.categories.flatMap(x => x.items).map(i => [i.id, i]))
-  } catch { error.value = t('offline') }
-  busy.value = false
+  } catch { if (mine()) error.value = t('offline') } finally { if (mine()) busy.value = false }
 }
 
 // each line as it is here and as it would be there

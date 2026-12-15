@@ -57,9 +57,13 @@ const save = () => run(async () => {
   editing.value = null
   await load()
 })
+// switched on its row: the body from the row itself, the form being written
+// for another platform left alone (review 5b80f72 F07a-10; the order, sort,
+// is not in the form and goes as it is)
 const toggle = (p: DeliveryPlatform) => run(async () => {
-  edit(p); editing.value = null
-  await put(`/admin/platforms/${p.id}`, body(p, !p.active))
+  await put(`/admin/platforms/${p.id}`, { name: p.name, names: p.names, prefix: p.prefix, color: p.color, logo_url: p.logo_url,
+    countries: p.countries, no_hint: p.no_hint, no_pattern: p.no_pattern, commission_bp: p.commission_bp, commission_base: p.commission_base,
+    markup_bp: p.markup_bp, active: !p.active, sort: p.sort })
   await load()
 })
 </script>

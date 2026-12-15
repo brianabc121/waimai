@@ -36,6 +36,16 @@ func saleMark(ctx context.Context, tx pgx.Tx, by int64, via string) error {
 	return err
 }
 
+// saleMarkAs marks the changes as done by an actor: the platform's admin as
+// the platform (as AdminBulkItems does), a person of the store as who they
+// are, anything else as the system (review 5b80f72 B11-15)
+func saleMarkAs(ctx context.Context, tx pgx.Tx, actor Actor, via string) error {
+	if actor.Type == "admin" {
+		return saleMark(ctx, tx, actor.ID, "platform")
+	}
+	return saleMark(ctx, tx, staffID(actor), via)
+}
+
 // staffID is the person behind an actor, when it is one.
 func staffID(actor Actor) int64 {
 	if actor.Type == "staff" {
@@ -114,13 +124,17 @@ func (a *App) ItemSaleLog(ctx context.Context, branchID int64, f SaleLogFilter) 
 	q := strings.TrimSpace(f.Q)
 	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
 	out := &SaleLog{Rows: []SaleLogRow{}, Page: f.Page, Max: saleLogMax}
+	// each good's newest change worked out once, not once a row (review
+	// 5b80f72 B11-19)
 	const recent = `WITH recent AS (
 			SELECT l.* FROM item_sale_log l WHERE l.branch_id = $1 ORDER BY l.id DESC LIMIT 5000),
+		newest AS (
+			SELECT max(id) AS id FROM recent WHERE $5 GROUP BY item_id),
 		shown AS (
 			SELECT r.* FROM recent r JOIN menu_items i ON i.id = r.item_id
 			WHERE ($2 = '' OR i.name ILIKE $3 OR i.name_en ILIKE $3 OR i.code ILIKE $3)
 				AND (cardinality($4::text[]) = 0 OR r.change = ANY($4))
-				AND (NOT $5 OR r.id = (SELECT max(x.id) FROM recent x WHERE x.item_id = r.item_id)))`
+				AND (NOT $5 OR r.id IN (SELECT id FROM newest)))`
 	args := []any{branchID, q, like, changes, f.Latest}
 	if err := a.DB.QueryRow(ctx, recent+` SELECT count(*) FROM shown`, args...).Scan(&out.Total); err != nil {
 		return nil, err

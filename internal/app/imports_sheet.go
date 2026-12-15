@@ -288,7 +288,9 @@ func (a *App) MenuTemplate(ctx context.Context, branchID int64, withMenu bool) (
 			continue // every item has it
 		}
 		tplName[t.ID] = t.Name
-		notes = append(notes, t.Name)
+		if !t.HQ { // not the store's to put on its own goods (B11-7)
+			notes = append(notes, t.Name)
+		}
 	}
 	// a 平台价 column for each platform the store sells on (§6 of
 	// docs/ORDER_TYPES_DESIGN.md): the hand-set price, blank for the price with the markup

@@ -183,7 +183,8 @@ func truncate(s string, n int) string {
 	// what goes into a text column is valid UTF-8, cut between characters:
 	// one bad message failed the whole metrics write, the heartbeat too
 	// (review 58fcf7d M39)
-	s = strings.ToValidUTF8(s, "\uFFFD")
+	// and has no NUL, which a text column refuses too (review 5b80f72 B12b-17)
+	s = strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 	if len(s) <= n {
 		return s
 	}
@@ -197,15 +198,24 @@ func truncate(s string, n int) string {
 // most n characters. Cutting the bytes split a Chinese character and the
 // database refused the query (review 58fcf7d M40).
 func SearchText(q string, n int) string {
-	return firstRunes(strings.TrimSpace(strings.ToValidUTF8(q, "")), n)
+	// nor a NUL, which PostgreSQL's text refuses (review 5b80f72 B12b-17)
+	return firstRunes(strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(q, ""), "\x00", "")), n)
 }
 
 // Tick runs every task that is due once and then reports the heartbeat.
 func (w *Worker) Tick(ctx context.Context) {
 	w.tickLong(ctx)
 	w.tickMedia(ctx)
+	w.tickJobs(ctx)
 	w.tickSlow(ctx)
 	w.tickOrders(ctx)
+}
+
+// tickJobs is the lane of the quick jobs (texts, pushes, alerts, the
+// assistant's replies): a news source or a courier's tracking that hangs
+// in tickSlow does not hold back a new order's push (review 5b80f72 B12b-22).
+func (w *Worker) tickJobs(ctx context.Context) {
+	w.runTask(ctx, "jobs", w.app.runJobs)
 }
 
 // tickLong is the lane of long jobs (reading images, translating menus, the
@@ -253,11 +263,10 @@ func (w *Worker) tickOrders(ctx context.Context) {
 	}
 }
 
-// tickSlow is the second loop: the quick jobs (texts, pushes, alerts, the
-// assistant's replies) and the housekeeping that may take a while.
+// tickSlow is the loop of the housekeeping that may take a while; the
+// quick jobs have tickJobs.
 func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
-	w.runTask(ctx, "jobs", a.runJobs)
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
 	// the stores' posts and the news, each at its time (docs/NEWS_DESIGN.md §6.3)
 	w.runTask(ctx, "publish_posts", func(ctx context.Context) (int, error) {
@@ -376,12 +385,16 @@ func (w *Worker) Stop() {
 }
 
 // RunWorker loops until ctx is cancelled: the order timers and the heartbeat
-// in one loop, the quick jobs (texts, pushes, alerts) and housekeeping in
-// another, and the long jobs in a third.
+// in one loop, the quick jobs (texts, pushes, alerts) in another, the
+// housekeeping in a third, and the long jobs and the media in their own.
 func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded bool) {
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
-	slow, long, files := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	jobs, slow, long, files := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(jobs)
+		loop(ctx, w.tickJobs)
+	}()
 	go func() {
 		defer close(slow)
 		loop(ctx, w.tickSlow)
@@ -395,6 +408,7 @@ func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded
 		loop(ctx, w.tickMedia)
 	}()
 	loop(ctx, w.tickOrders)
+	<-jobs
 	<-slow
 	<-long
 	<-files

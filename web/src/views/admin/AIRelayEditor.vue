@@ -66,6 +66,9 @@ async function save() {
     if (!r) pool = await post<Pool>('/admin/ai/relays', { ...body, keys })
     else {
       pool = await put<Pool>(`/admin/ai/relays/${r.id}`, body)
+      // the relay is saved even if a key added with it is refused: the pool
+      // behind shows it now (review 5b80f72 F07a-11)
+      emit('saved', pool)
       if (keys.length) pool = await post<Pool>(`/admin/ai/relays/${r.id}/keys`, { keys })
     }
     emit('saved', pool)

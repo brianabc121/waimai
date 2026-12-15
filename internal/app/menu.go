@@ -386,13 +386,19 @@ func (a *App) patchItem(ctx context.Context, branchID, id int64, p ItemPatch, ac
 		if err := saleMark(ctx, tx, by, via); err != nil {
 			return err
 		}
-		var hq, mustSell, hqOff bool
+		// a fee item (房费) is not a good of the catalogue; a deleted good is
+		// only brought back, not put on or off sale (review 5b80f72 B11-16)
+		var hq, mustSell, hqOff, wasGone bool
 		var name string
-		if err := tx.QueryRow(ctx, `SELECT hq_item_id IS NOT NULL, must_sell, hq_off, name FROM menu_items WHERE id=$1 AND branch_id=$2 FOR UPDATE`,
-			id, branchID).Scan(&hq, &mustSell, &hqOff, &name); isNoRows(err) {
+		if err := tx.QueryRow(ctx, `SELECT hq_item_id IS NOT NULL, must_sell, hq_off, name, archived FROM menu_items
+			WHERE id=$1 AND branch_id=$2 AND kind <> 'fee' FOR UPDATE`,
+			id, branchID).Scan(&hq, &mustSell, &hqOff, &name, &wasGone); isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return err
+		}
+		if wasGone && (p.Archived == nil || *p.Archived) && (p.SoldOut != nil || p.Published != nil || p.LimitSet) {
+			return ErrNotFound
 		}
 		// the head office's goods: the store takes them off sale unless it
 		// must sell them, never deletes them (§7.3)
@@ -901,12 +907,16 @@ func (a *App) ReleaseScheduled(ctx context.Context) (int, error) {
 // clerk who is accepting the same order right now.
 func (a *App) ExpirePendingOrders(ctx context.Context) (int, error) {
 	n := 0
+	// an order that cannot be closed is passed over this run and the rest
+	// are closed; the errors come back together (review 5b80f72 B11-8)
+	failed := []int64{}
+	var errs []error
 	for {
 		done := false
+		var id int64
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
-			var id int64
 			err := tx.QueryRow(ctx, `SELECT id FROM orders WHERE acceptance_status='pending' AND accept_deadline < now()
-				ORDER BY accept_deadline LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id)
+				AND NOT (id = ANY($1)) ORDER BY accept_deadline LIMIT 1 FOR UPDATE SKIP LOCKED`, failed).Scan(&id)
 			if isNoRows(err) {
 				done = true
 				return nil
@@ -920,14 +930,22 @@ func (a *App) ExpirePendingOrders(ctx context.Context) (int, error) {
 			if o.Acceptance != "pending" {
 				return nil
 			}
+			if err := a.closeOrder(ctx, tx, o, "cancelled", "accept_timeout", Actor{Type: "system"}); err != nil {
+				return err
+			}
 			n++
-			return a.closeOrder(ctx, tx, o, "cancelled", "accept_timeout", Actor{Type: "system"})
+			return nil
 		})
 		if err != nil {
-			return n, err
+			if id == 0 {
+				return n, errors.Join(append(errs, err)...)
+			}
+			failed = append(failed, id)
+			errs = append(errs, fmt.Errorf("order %d: %w", id, err))
+			continue
 		}
 		if done {
-			return n, nil
+			return n, errors.Join(errs...)
 		}
 	}
 }

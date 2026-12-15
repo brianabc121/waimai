@@ -140,6 +140,13 @@ var errSlugTaken = Err(http.StatusConflict, "SLUG_TAKEN", "this store link is al
 
 func insertBranch(ctx context.Context, tx pgx.Tx, merchantID int64, in BranchInput) (int64, error) {
 	var id int64
+	// a brand's link or a store's old link is taken too, not only a store's
+	// (review 5b80f72 B12b-6)
+	if ok, err := slugFree(ctx, tx, in.Slug); err != nil {
+		return 0, err
+	} else if !ok {
+		return 0, errSlugTaken
+	}
 	// A store the platform opens takes orders at once, unless the platform
 	// lets the owner open it after the opening guide (Preparing).
 	err := tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, name_en, timezone, currency, address, phone, opened_at)
@@ -720,16 +727,32 @@ const openWork = `(SELECT count(*) FROM orders o WHERE o.branch_id = b.id AND o.
 var errOrdersInProgress = Err(http.StatusConflict, "ORDERS_IN_PROGRESS", "there are orders still in progress")
 
 // dropSessions signs out everyone who no longer has a live branch after a delete.
+// Each one is signed out as endAllSessions does, so a shift or a rider's
+// duty begun from that sign-in ends and its device goes (review 5b80f72
+// B12b-13).
 func dropSessions(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, `DELETE FROM sessions s USING users u WHERE u.id = s.user_id AND NOT u.is_platform_admin
+	rows, err := tx.Query(ctx, `SELECT DISTINCT u.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE NOT u.is_platform_admin
 		AND NOT EXISTS (SELECT 1 FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id
 			JOIN merchants m ON m.id = b.merchant_id
 			WHERE r.user_id = u.id AND b.deleted_at IS NULL AND m.deleted_at IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM news_editors e WHERE e.user_id = u.id AND e.active)
 		AND NOT EXISTS (SELECT 1 FROM merchant_roles mr JOIN merchants m ON m.id = mr.merchant_id
 			WHERE mr.user_id = u.id AND m.deleted_at IS NULL AND EXISTS (SELECT 1 FROM branches b
-				WHERE b.merchant_id = m.id AND b.deleted_at IS NULL))`)
-	return err
+				WHERE b.merchant_id = m.id AND b.deleted_at IS NULL))
+		ORDER BY u.id`)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := endAllSessions(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DeleteMerchant soft-deletes a suspended merchant with nothing in progress.
@@ -869,12 +892,13 @@ func (a *App) UpdateBranch(ctx context.Context, actor AdminActor, id int64, in B
 			return err
 		}
 		if in.Slug != before.Slug {
-			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE slug=$1 AND id<>$2)`, in.Slug, id).
-				Scan(&taken); err != nil {
+			// a brand's link or another store's old link is taken too
+			// (review 5b80f72 B12b-6)
+			ok, err := slugFreeFor(ctx, tx, in.Slug, id)
+			if err != nil {
 				return err
 			}
-			if taken {
+			if !ok {
 				return errSlugTaken
 			}
 		}

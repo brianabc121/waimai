@@ -495,10 +495,19 @@ func slugFrom(name string) string {
 }
 
 func slugFree(ctx context.Context, q Querier, slug string) (bool, error) {
+	return slugFreeFor(ctx, q, slug, 0)
+}
+
+// slugFreeFor is slugFree for store branchID's own new link: its own row,
+// its main brand (which follows its link) and its own old links do not
+// count (review 5b80f72 B12b-6).
+func slugFreeFor(ctx context.Context, q Querier, slug string, branchID int64) (bool, error) {
 	var taken bool
 	// an old address of a store still leads there (slug_history)
-	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE slug=$1) OR EXISTS (SELECT 1 FROM brands WHERE slug=$1)
-		OR EXISTS (SELECT 1 FROM slug_history WHERE slug=$1)`, slug).Scan(&taken)
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE slug=$1 AND id<>$2)
+		OR EXISTS (SELECT 1 FROM brands WHERE slug=$1 AND NOT (branch_id=$2 AND is_main))
+		OR EXISTS (SELECT 1 FROM slug_history h JOIN brands br ON br.id = h.brand_id
+			WHERE h.slug=$1 AND NOT (br.branch_id=$2 AND br.is_main))`, slug, branchID).Scan(&taken)
 	return !taken, err
 }
 
@@ -1012,12 +1021,45 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 		if err := askHome(ctx, tx, branchID, clean); err != nil {
 			return err
 		}
+		if err := startModes(ctx, tx, branchID, clean); err != nil {
+			return err
+		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, actor, "store.modes", map[string]any{"modes": clean})
 	})
 	return clean, err
+}
+
+// startModes gives a store that takes bookings or parcels on later what
+// signing up with them gives (review 5b80f72 B12b-14): its industry's
+// booking rules while it has none of its own, its questions about the
+// guest, and the usual parcel extras while it has none.
+func startModes(ctx context.Context, tx pgx.Tx, branchID int64, modes []string) error {
+	var bt string
+	if err := tx.QueryRow(ctx, `SELECT business_type FROM branches WHERE id=$1`, branchID).Scan(&bt); err != nil {
+		return err
+	}
+	if slices.Contains(modes, "visit") || slices.Contains(modes, "home") {
+		if _, err := tx.Exec(ctx, `UPDATE branches SET booking_settings=$2 WHERE id=$1 AND booking_settings = '{}'::jsonb`,
+			branchID, bookingDefaultsJSON(bt)); err != nil {
+			return err
+		}
+		if err := seedForms(ctx, tx, branchID, bt); err != nil {
+			return err
+		}
+	}
+	if slices.Contains(modes, "parcel") {
+		var has bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM parcel_extras WHERE branch_id=$1)`, branchID).Scan(&has); err != nil {
+			return err
+		}
+		if !has {
+			return seedParcelStore(ctx, tx, branchID)
+		}
+	}
+	return nil
 }
 
 // errHireOnlyStore: a merchant who only hires has nothing to open; it opens
@@ -1065,11 +1107,20 @@ func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, 
 		if tag.RowsAffected() == 0 {
 			return Err(http.StatusConflict, "NOT_HIRE_ONLY", "the store sells already")
 		}
+		// the days a store still getting ready has (SweepNewStores) count
+		// from now, not from when it signed up to hire (review 5b80f72 B12b-5)
+		if _, err := tx.Exec(ctx, `UPDATE merchants SET restored_at=now()
+			WHERE id = (SELECT merchant_id FROM branches WHERE id=$1)`, branchID); err != nil {
+			return err
+		}
 		// as SaveModes has it (review 5b80f72 B12b-7: this way in left it out)
 		if err := parcelOwnWallet(ctx, tx, branchID, clean); err != nil {
 			return err
 		}
 		if err := askHome(ctx, tx, branchID, clean); err != nil {
+			return err
+		}
+		if err := startModes(ctx, tx, branchID, clean); err != nil {
 			return err
 		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {

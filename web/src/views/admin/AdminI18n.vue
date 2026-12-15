@@ -31,6 +31,7 @@ const page = ref(1)
 const PER = 100
 
 async function load() {
+  const to = lang.value
   error.value = ''; note.value = ''; editing.value = ''
   try {
     const [src, ship, fx] = await Promise.all([
@@ -39,13 +40,15 @@ async function load() {
         sys.value = m.sys
         return { ...m.default, ...Object.fromEntries(Object.entries(m.sys).map(([k, v]) => [k, { zh: v.zh, en: v.en, file: 'server' }])) }
       }),
-      textsOf(lang.value),
-      get<{ fixes: Fix[] }>(`/admin/i18n/${lang.value}`),
+      textsOf(to),
+      get<{ fixes: Fix[] }>(`/admin/i18n/${to}`),
     ])
     source.value = src
-    shipped.value = { ...ship, ...Object.fromEntries(Object.entries(sys.value).filter(([, v]) => v[lang.value]).map(([k, v]) => [k, v[lang.value]])) }
+    // another language picked meanwhile: these texts are not its (review 5b80f72 F07a-8)
+    if (lang.value !== to) return
+    shipped.value = { ...ship, ...Object.fromEntries(Object.entries(sys.value).filter(([, v]) => v[to]).map(([k, v]) => [k, v[to]])) }
     fixes.value = Object.fromEntries(fx.fixes.map(f => [f.key, f]))
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (lang.value === to) error.value = (e as Error).message }
 }
 onMounted(load)
 watch(lang, l => { try { localStorage.setItem('i18n-lang', l) } catch { /* private mode */ } page.value = 1; void load() })

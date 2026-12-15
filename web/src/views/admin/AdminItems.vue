@@ -257,7 +257,7 @@ function removeCat(c: Category) { if (confirm(t('ad.cat_delete_confirm', { name:
     </template>
 
     <ItemForm v-if="form.open" :item="form.item" :cats="form.cats" :stations="form.stations" :platforms="form.platforms" :cur="form.cur" :base="base(form.bid)"
-      @saved="saved" @close="form.open = false" @manage-templates="form.open = false; openNotes()" />
+      @saved="saved" @changed="load()" @close="form.open = false" @manage-templates="form.open = false; openNotes()" />
 
     <template v-if="cats.open && store">
       <div class="adm-mask" @click="cats.open = false"></div>

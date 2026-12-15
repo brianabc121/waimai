@@ -28,10 +28,20 @@ function take(m: ImgImport) {
   for (const g of m.images) void thumb(g)
   if (m.reading > 0 && !timer) timer = window.setTimeout(poll, 1500)
 }
+// a read sent before an edit was saved, or answered while one is saving, is
+// older than the rows on the page: not taken, read again a moment later
+// (review 5b80f72 F04-13)
+let edits = 0
+async function refresh() {
+  const at = edits
+  const m = await get<ImgImport>(path.value)
+  if (at === edits && saving.value === 0) take(m)
+  else if (alive && !timer) timer = window.setTimeout(poll, 1500)
+}
 async function poll() {
   timer = 0
   if (!alive) return
-  try { take(await get<ImgImport>(path.value)) } catch { if (alive) timer = window.setTimeout(poll, 4000) }
+  try { await refresh() } catch { if (alive && !timer) timer = window.setTimeout(poll, 4000) }
 }
 onMounted(async () => {
   try {
@@ -79,7 +89,7 @@ async function addFiles(list: FileList | File[] | null | undefined) {
       const body = await shrinkPicture(f)
       await upload(`${path.value}/images?filename=${encodeURIComponent(f.name)}`, body)
       sending.value = sending.value.filter(x => x !== line)
-      take(await get<ImgImport>(path.value))
+      await refresh()
     } catch (e) { line.error = upErr(e) }
   }
   busy.value = false
@@ -92,7 +102,7 @@ function dropped(e: DragEvent) { over.value = false; void addFiles(e.dataTransfe
 
 async function act(fn: () => Promise<unknown>) {
   error.value = ''
-  try { await fn(); take(await get<ImgImport>(path.value)) } catch (e) { error.value = hqErr(e) }
+  try { await fn(); await refresh() } catch (e) { error.value = hqErr(e) }
 }
 const retry = (g: ImgPic) => act(() => post(`${path.value}/images/${g.id}/retry`))
 const removePic = (g: ImgPic) => { if (confirm(t('bi.pic_remove_q'))) void act(() => del(`${path.value}/images/${g.id}`)) }
@@ -143,7 +153,7 @@ function pick(r: ImgRow) {
 let chain: Promise<unknown> = Promise.resolve()
 const saving = ref(0)
 function save(patch: Record<string, unknown>) {
-  saving.value++
+  saving.value++; edits++
   chain = chain.then(async () => {
     try { data.value = await put<ImgImport>(`${path.value}/rows`, patch); error.value = '' } catch (e) { error.value = (e as Error).message }
     saving.value--

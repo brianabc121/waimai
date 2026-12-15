@@ -85,7 +85,9 @@ async function act(what: string, fn: () => Promise<Pool>) {
 const relayInput = (r: Relay, change: Partial<Relay> = {}) => {
   const x = { ...r, ...change }
   return { name: x.name, kind: x.kind, protocol: x.protocol, base_url: x.base_url, tier: x.tier, weight: x.weight, models_mode: x.models_mode,
-    models: x.models, model_map: x.model_map, price_ratio: x.price_ratio, enabled: x.enabled, note: x.note }
+    models: x.models, model_map: x.model_map, price_ratio: x.price_ratio, enabled: x.enabled, note: x.note,
+    // the server writes these from the body too: paused and back, they stay (review 5b80f72 F07a-1)
+    web_model: x.web_model ?? '', web_only: !!x.web_only, chat_ok: !!x.chat_ok }
 }
 const toggle = (r: Relay) => act('toggle' + r.id, () => put<Pool>(`/admin/ai/relays/${r.id}`, relayInput(r, { enabled: !r.enabled })))
 function remove(r: Relay) {

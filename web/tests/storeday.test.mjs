@@ -15,3 +15,15 @@ test('a clock it does not know, or a date it cannot read', () => {
   assert.match(storeDay('2026-12-15T12:00:00Z', 'Mars/Olympus'), /^2026-12-1[456]$/)
   assert.equal(storeDay('not a date', 'Asia/Manila'), 'not a date'.slice(0, 10))
 })
+
+// A sticker's 开始显示 day (review 5b80f72 F07b-3): saved as this computer's
+// midnight, read back on this computer's clock, the same day east of UTC.
+test('a day saved as local midnight reads back as that day', () => {
+  const was = process.env.TZ
+  process.env.TZ = 'Asia/Manila'
+  try {
+    const saved = new Date('2026-05-10T00:00:00').toISOString()
+    assert.equal(saved, '2026-05-09T16:00:00.000Z')
+    assert.equal(storeDay(saved), '2026-05-10')
+  } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was }
+})

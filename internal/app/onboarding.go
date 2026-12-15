@@ -30,10 +30,12 @@ const GuidePinnedDays = 30
 var guideAckSteps = []string{"profile", "payments", "translate", "kitchen", "rules"}
 
 // guideSkippable are the steps that may be put off. Every step but the first
-// and the last may: a required one is still asked for before opening.
+// and the last may: a required one is still asked for before opening. The
+// parcel guide's, the daily checklists and the hiring guide's first job are
+// steps too (review 5b80f72 B12b-15).
 var guideSkippable = []string{"profile", "place", "goods", "tables", "images", "payments", "try",
 	"staff", "rider", "app", "platforms", "promo", "post", "group", "translate", "kitchen",
-	"rooms", "services", "people", "rules"}
+	"rooms", "services", "people", "rules", "warehouse", "lines", "handover", "check", "checklist", "job"}
 
 // GuideStep is one line of the guide.
 type GuideStep struct {
@@ -535,9 +537,12 @@ func guideReminderText(store string, missing []string) string {
 func (a *App) RemindPreparing(ctx context.Context) (int, error) {
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, floor(extract(epoch FROM now() - b.created_at) / 86400)::int,
 		coalesce(o.reminded, '{}')
-		FROM branches b LEFT JOIN branch_onboarding o ON o.branch_id = b.id
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id LEFT JOIN branch_onboarding o ON o.branch_id = b.id
 		WHERE b.opened_at IS NULL AND b.deleted_at IS NULL AND b.created_at < now() - interval '1 day'
-			AND b.created_at > now() - interval '30 days' AND NOT 'hire' = ANY (b.service_modes)`)
+			AND b.created_at > now() - interval '30 days' AND NOT 'hire' = ANY (b.service_modes)
+			-- not a store stopped, archived or deleted, nor one that asked to
+			-- open and waits for the platform (review 5b80f72 B12b-20)
+			AND m.status = 'active' AND m.archived_at IS NULL AND m.deleted_at IS NULL AND b.open_requested_at IS NULL`)
 	if err != nil {
 		return 0, err
 	}
@@ -572,27 +577,34 @@ func (a *App) RemindPreparing(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	for _, s := range list {
+		// what to say is read before the days are marked sent, and a store
+		// that cannot be read now waits for the next run without holding
+		// back the others (review 5b80f72 B12b-20)
+		b, err := a.BranchByID(ctx, s.id)
+		if err != nil {
+			log.Printf("opening guide: reminder to store %d: %v", s.id, err)
+			continue
+		}
+		d, err := readGuideData(ctx, a.DB, s.id)
+		if err != nil {
+			log.Printf("opening guide: reminder to store %d: %v", s.id, err)
+			continue
+		}
+		r, err := readOnboarding(ctx, a.DB, s.id)
+		if err != nil {
+			log.Printf("opening guide: reminder to store %d: %v", s.id, err)
+			continue
+		}
 		// mark first: two workers do not both send it
 		tag, err := a.DB.Exec(ctx, `INSERT INTO branch_onboarding (branch_id, reminded) VALUES ($1, $2)
 			ON CONFLICT (branch_id) DO UPDATE SET reminded = (SELECT array_agg(DISTINCT d ORDER BY d) FROM unnest(branch_onboarding.reminded || $2) d)
 			WHERE NOT (branch_onboarding.reminded @> $2)`, s.id, s.days)
 		if err != nil {
-			return 0, err
+			log.Printf("opening guide: reminder to store %d: %v", s.id, err)
+			continue
 		}
 		if tag.RowsAffected() == 0 {
 			continue
-		}
-		b, err := a.BranchByID(ctx, s.id)
-		if err != nil {
-			return 0, err
-		}
-		d, err := readGuideData(ctx, a.DB, s.id)
-		if err != nil {
-			return 0, err
-		}
-		r, err := readOnboarding(ctx, a.DB, s.id)
-		if err != nil {
-			return 0, err
 		}
 		steps, _, _ := guideSteps(b, d, r)
 		if err := a.sendPlatformNote(ctx, s.id, guideReminderText(b.Name, missingSteps(steps))); err != nil {

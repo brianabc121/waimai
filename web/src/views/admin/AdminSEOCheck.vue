@@ -31,10 +31,15 @@ const editing = ref(false)
 const drafts = ref<(Question & { dirty?: boolean })[]>([])
 let timer: number | undefined
 
-function show(v: View) {
+// what comes back (a look again while a run goes on, or another change)
+// leaves what is being written: the cap typed and not saved, the questions
+// changed and not saved; done is the one just saved (review 5b80f72 F07a-3)
+function show(v: View, o: { done?: Question; settings?: boolean } = {}) {
+  const was = view.value
+  if (!was || o.settings || Number(cap.value) === was.settings.cap_usd) cap.value = String(v.settings.cap_usd)
   view.value = v
-  cap.value = String(v.settings.cap_usd)
-  drafts.value = v.questions.map(q => ({ ...q }))
+  const kept = drafts.value.filter(q => q.dirty && q !== o.done)
+  drafts.value = [...v.questions.map(q => ({ ...(kept.find(k => k.id && k.id === q.id) ?? q) })), ...kept.filter(k => !k.id)]
   clearTimeout(timer)
   // while a run goes on, look again
   if (v.run?.status === 'running') timer = window.setTimeout(() => void load(), 4000)
@@ -51,13 +56,13 @@ async function load() {
 onMounted(load)
 onUnmounted(() => clearTimeout(timer))
 
-async function act(fn: () => Promise<View>) {
+async function act(fn: () => Promise<View>, o: { done?: Question; settings?: boolean } = {}) {
   busy.value = true; error.value = ''; saved.value = false
-  try { show(await fn()); saved.value = true } catch (e) { error.value = say(e) }
+  try { show(await fn(), o); saved.value = true } catch (e) { error.value = say(e) }
   busy.value = false
 }
 const saveSettings = (patch: Partial<View['settings']> = {}) => act(() => put<View>('/admin/seo/check', {
-  ...view.value!.settings, cap_usd: Number(cap.value) || 0, ...patch }))
+  ...view.value!.settings, cap_usd: Number(cap.value) || 0, ...patch }), { settings: true })
 const runNow = () => act(() => post<View>('/admin/seo/check/run', {}))
 
 const usd = (n: number) => n.toFixed(2)
@@ -108,7 +113,7 @@ function addQuestion() {
 }
 async function saveQuestion(q: Question & { dirty?: boolean }) {
   const body = { kind: q.kind, lang: q.lang, text: q.text, enabled: q.enabled }
-  await act(() => q.id ? put<View>(`/admin/seo/check/questions/${q.id}`, body) : post<View>('/admin/seo/check/questions', body))
+  await act(() => q.id ? put<View>(`/admin/seo/check/questions/${q.id}`, body) : post<View>('/admin/seo/check/questions', body), { done: q })
 }
 async function deleteQuestion(q: Question) {
   if (!q.id) { drafts.value = drafts.value.filter(x => x !== q); return }

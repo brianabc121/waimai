@@ -415,7 +415,9 @@ func (a *App) AdminOverview(ctx context.Context) (*Overview, error) {
 	}
 
 	// business
-	rows, err := a.DB.Query(ctx, `SELECT b.timezone, b.open_time, b.close_time, b.paused OR m.status <> 'active',
+	// a store still getting ready (or only hiring) does not take orders:
+	// not open, whatever its hours (review 5b80f72 B12b-12)
+	rows, err := a.DB.Query(ctx, `SELECT b.timezone, b.open_time, b.close_time, b.paused OR m.status <> 'active' OR b.opened_at IS NULL,
 		(SELECT count(*) FROM orders o WHERE o.branch_id = b.id AND o.created_at >= `+localDayStart+`)
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL`)
 	if err != nil {

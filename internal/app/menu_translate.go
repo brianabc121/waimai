@@ -370,7 +370,10 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 			// An English name put on the record outside the language window (an
 			// import, the platform's forms) is the writer's own.
 			// The platform's own texts always take the English typed on its forms.
-			if l == "en" && f.En != "" && (owner == nil || !ok || t.Text != f.En) {
+			// name_en only ever holds a person's English: one the same as the
+			// service's translation makes that translation the person's,
+			// rather than clearing what they wrote (review 5b80f72 B11-3)
+			if l == "en" && f.En != "" && (owner == nil || !ok || t.Text != f.En || t.Status != "human") {
 				if !ok || t.Text != f.En || !t.current(from, f.Text) || t.Status != "human" {
 					if err := upsertTranslation(ctx, a.DB, owner, f, "en", f.En, "human", "", "", nil); err != nil {
 						return err

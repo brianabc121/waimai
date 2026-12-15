@@ -568,6 +568,11 @@ func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importC
 		ic.platforms[prefix] = id
 	}
 	prows.Close()
+	// a read broken off half way is an error, not the end of the list
+	// (review 5b80f72 B11-22)
+	if err := prows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err := q.Query(ctx, `SELECT id, name FROM menu_categories WHERE branch_id=$1 AND NOT archived ORDER BY id DESC`, branchID)
 	if err != nil {
 		return nil, err
@@ -582,6 +587,9 @@ func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importC
 		ic.cats[name] = id // oldest wins when names repeat
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err = q.Query(ctx, `SELECT id, category_id, name, price, hq_item_id IS NOT NULL, book_shape = 'timed' FROM menu_items WHERE branch_id=$1 AND NOT archived ORDER BY id DESC`, branchID)
 	if err != nil {
 		return nil, err
@@ -600,6 +608,9 @@ func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importC
 		ic.timed[id] = timed
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err = q.Query(ctx, `SELECT id, name FROM kitchen_stations WHERE branch_id=$1 AND active`, branchID)
 	if err != nil {
 		return nil, err
@@ -617,7 +628,11 @@ func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importC
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = q.Query(ctx, `SELECT id, name FROM option_templates WHERE branch_id=$1 AND purpose IN ('spec','addon','flavor')`, branchID)
+	// the head office's templates are not the store's to put on its goods:
+	// a row naming one is that row's error, not the whole import's
+	// (review 5b80f72 B11-7)
+	rows, err = q.Query(ctx, `SELECT id, name FROM option_templates WHERE branch_id=$1 AND purpose IN ('spec','addon','flavor')
+		AND hq_template_id IS NULL`, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -814,6 +829,92 @@ func writeGroups(ctx context.Context, tx pgx.Tx, itemID int64, groups []OptionGr
 	return carryOptionTranslations(ctx, tx, itemID, before)
 }
 
+// writeSheetGroups writes the 规格 cell of a sheet over an item's own
+// groups. The same as the item has (an exported sheet brought back to change
+// prices) leaves them as they are, sold out and all; changed, an option kept
+// by its group's and its own name stays sold out: a sheet has no column for
+// it (review 5b80f72 B11-4).
+func writeSheetGroups(ctx context.Context, tx pgx.Tx, itemID int64, groups []OptionGroupInput) error {
+	now, err := ownOptionGroups(ctx, tx, itemID)
+	if err != nil {
+		return err
+	}
+	if sameOptionGroups(now, groups) {
+		return nil
+	}
+	soldOut := map[[2]string]bool{}
+	for _, g := range now {
+		for _, o := range g.Options {
+			if o.SoldOut {
+				soldOut[[2]string{g.Name, o.Name}] = true
+			}
+		}
+	}
+	out := make([]OptionGroupInput, len(groups))
+	for i, g := range groups {
+		out[i] = g
+		out[i].Options = append([]OptionInput(nil), g.Options...)
+		for j := range out[i].Options {
+			if soldOut[[2]string{g.Name, out[i].Options[j].Name}] {
+				out[i].Options[j].SoldOut = true
+			}
+		}
+	}
+	return writeGroups(ctx, tx, itemID, out)
+}
+
+// ownOptionGroups: an item's groups of its own (not from a template), in order
+func ownOptionGroups(ctx context.Context, tx pgx.Tx, itemID int64) ([]OptionGroupInput, error) {
+	rows, err := tx.Query(ctx, `SELECT g.id, g.name, g.min_select, g.max_select, o.name, o.price_delta, o.sold_out
+		FROM option_groups g LEFT JOIN options o ON o.group_id = g.id
+		WHERE g.item_id=$1 AND g.template_id IS NULL ORDER BY g.sort, g.id, o.sort, o.id`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OptionGroupInput
+	last := int64(0)
+	for rows.Next() {
+		var gid int64
+		var g OptionGroupInput
+		var oName *string
+		var delta *int64
+		var sold *bool
+		if err := rows.Scan(&gid, &g.Name, &g.MinSelect, &g.MaxSelect, &oName, &delta, &sold); err != nil {
+			return nil, err
+		}
+		if gid != last {
+			out = append(out, g)
+			last = gid
+		}
+		if oName != nil {
+			cur := &out[len(out)-1]
+			cur.Options = append(cur.Options, OptionInput{Name: *oName, PriceDelta: *delta, SoldOut: *sold})
+		}
+	}
+	return out, rows.Err()
+}
+
+// sameOptionGroups: the groups as a sheet writes them (names, how many to
+// pick, the options' names and prices) are the same
+func sameOptionGroups(a, b []OptionGroupInput) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.Name != y.Name || x.MinSelect != y.MinSelect || x.MaxSelect != y.MaxSelect || len(x.Options) != len(y.Options) {
+			return false
+		}
+		for j := range x.Options {
+			if x.Options[j].Name != y.Options[j].Name || x.Options[j].PriceDelta != y.Options[j].PriceDelta {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ApplyMenuImport writes the valid rows of a parsed import. New dishes are
 // created as drafts unless the 上架 column says 是; rows that match an
 // existing dish by category and name update it in place, and a blank cell
@@ -821,7 +922,7 @@ func writeGroups(ctx context.Context, tx pgx.Tx, itemID int64, groups []OptionGr
 // applied once.
 func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Actor) (*MenuImport, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if err := saleMark(ctx, tx, staffID(actor), "import"); err != nil {
+		if err := saleMarkAs(ctx, tx, actor, "import"); err != nil {
 			return err
 		}
 		var status string
@@ -944,7 +1045,7 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 				}
 			}
 			if r.SpecsSet {
-				if err := writeGroups(ctx, tx, itemID, r.Specs); err != nil {
+				if err := writeSheetGroups(ctx, tx, itemID, r.Specs); err != nil {
 					return err
 				}
 			}
