@@ -105,11 +105,15 @@ func (a *App) LogView(ctx context.Context, actor AdminActor, r ViewRef, why View
 }
 
 // viewAlert: once an hour per account that opened more than 50 different
-// conversations in the last hour, to the platform's alert address.
+// conversations in the last hour, to the platform's alert address. The
+// platform's own support desk (kind support) is its daily work and is not
+// counted; a store's or a customer's conversation opened "for support" is:
+// the reason is what the one opening it says, and saying 支持 does not make
+// the count stay 0 (review 5b80f72 B12a-2).
 func (a *App) viewAlert(ctx context.Context, userID int64) error {
 	var n int
 	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT (kind, target_id)) FROM admin_view_logs
-		WHERE user_id=$1 AND reason <> 'support' AND at > now() - interval '1 hour'`, userID).Scan(&n); err != nil || n <= viewAlertHour {
+		WHERE user_id=$1 AND kind <> 'support' AND at > now() - interval '1 hour'`, userID).Scan(&n); err != nil || n <= viewAlertHour {
 		return err
 	}
 	tag, err := a.DB.Exec(ctx, `INSERT INTO admin_view_alerts (user_id, hour, views) VALUES ($1, date_trunc('hour', now()), $2)

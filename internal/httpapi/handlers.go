@@ -41,7 +41,7 @@ func (s *Server) storefront(c *gin.Context) {
 	// the owner's link to try ordering while the store gets ready
 	sf.TryMode = s.App.TryOK(sf.Branch, c.Query("try"))
 	// the address search engines should know the page by (docs/SEO_DESIGN.md §5.2)
-	if sf.Canonical, err = s.App.StoreHome(c, sf.Brand.ID, pageOrigin(c)); err != nil {
+	if sf.Canonical, err = s.App.StoreHome(c, sf.Brand.ID, requestOrigin(c)); err != nil {
 		fail(c, err)
 		return
 	}
@@ -246,7 +246,11 @@ func customerView(o *app.Order) *app.Order {
 	for i := range o.Refunds {
 		o.Refunds[i].By, o.Refunds[i].ApprovedBy = "", ""
 	}
-	o.VoidOpen, o.RefundOpen = false, false
+	// and who gave back what was paid over (review 5b80f72 B30-5)
+	for i := range o.OverpaidRefunds {
+		o.OverpaidRefunds[i].By = ""
+	}
+	o.VoidOpen, o.RefundOpen, o.OverpaidOpen = false, false, false
 	// a parcel's shelf and the store's notes on it stay in the store
 	if o.Parcel != nil {
 		o.Parcel.ForCustomer()
@@ -627,8 +631,11 @@ func kitchenView(o *app.Order) *app.Order {
 	o.Totals = app.Totals{}
 	o.AmountReceived, o.PaymentNote, o.PayMethod, o.PayType, o.PayChannelID = nil, "", "", "", 0
 	o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Due = 0, 0, 0, 0
+	o.PackPaid, o.PackPrincipalPaid, o.PackDiscountPaid, o.Tips = 0, 0, 0, nil
 	o.PayCheck, o.PayCheckNote, o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.AdjAt = "", "", "", "", "", nil
-	o.Discounts, o.Refunds = nil, nil
+	o.Discounts, o.Refunds, o.Refunded, o.RefundOpen = nil, nil, 0, false
+	// what was paid over and given back is money too (review 5b80f72 B30-5)
+	o.Overpaid, o.OverpaidBack, o.OverpaidOwed, o.OverpaidOpen, o.OverpaidRefunds = 0, 0, 0, false, nil
 	o.Platform = nil
 	return o
 }
@@ -739,6 +746,20 @@ func (s *Server) saveItem(c *gin.Context) {
 	c.JSON(200, gin.H{"id": id})
 }
 
+// menuEditError is the stronger check of the two handlers below, which the
+// sold-out permission lets in: putting goods on or off sale or deleting them
+// is the menu editor's, from the back office. Asked as every other handler
+// asks (permError), a workbench sign-in is told to sign in to the back
+// office; the permission alone, whatever the sign-in, let a phone's sign-in
+// delete goods (review 5b80f72 B30-6).
+func menuEditError(c *gin.Context, bid int64, msg string) error {
+	err := permError(c, bid, pMenuEdit)
+	if ae := (*app.Error)(nil); errors.As(err, &ae) && ae.Code == "FORBIDDEN" {
+		return app.Err(http.StatusForbidden, "FORBIDDEN", msg)
+	}
+	return err
+}
+
 // patchItem covers the quick sold-out toggle, which kitchen staff may also use.
 func (s *Server) patchItem(c *gin.Context) {
 	bid, ok := branchScope(c, pSoldOut)
@@ -753,9 +774,11 @@ func (s *Server) patchItem(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	if (in.Published != nil || in.Archived != nil) && !currentUser(c).Can(bid, app.PermMenuEdit) {
-		fail(c, app.Err(http.StatusForbidden, "FORBIDDEN", "only people who may edit the menu can publish or remove items"))
-		return
+	if in.Published != nil || in.Archived != nil {
+		if err := menuEditError(c, bid, "only people who may edit the menu can publish or remove items"); err != nil {
+			fail(c, err)
+			return
+		}
 	}
 	if err := s.App.PatchItem(c, bid, id, in, staffActor(c)); err != nil {
 		fail(c, err)
@@ -779,9 +802,11 @@ func (s *Server) bulkItems(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	if !app.BulkSoldOut(in.Action) && !currentUser(c).Can(bid, app.PermMenuEdit) {
-		fail(c, app.Err(http.StatusForbidden, "FORBIDDEN", "only people who may edit the menu can put goods on or off sale or delete them"))
-		return
+	if !app.BulkSoldOut(in.Action) {
+		if err := menuEditError(c, bid, "only people who may edit the menu can put goods on or off sale or delete them"); err != nil {
+			fail(c, err)
+			return
+		}
 	}
 	res, err := s.App.BulkItems(c, bid, in.IDs, in.Action, staffActor(c))
 	if err != nil {
@@ -1205,11 +1230,21 @@ func (s *Server) resetStaffPassword(c *gin.Context) {
 	}
 	var in struct {
 		Password string `json:"password"`
+		// Current: the password now, for one's own
+		Current string `json:"current"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	if err := s.App.ResetStaffPassword(c, bid, id, in.Password, currentUser(c)); err != nil {
+	u := currentUser(c)
+	var err error
+	if id == u.ID {
+		token, _ := sessionFor(c)
+		err = s.App.ChangeOwnPassword(c, bid, in.Password, app.OwnPassword{Current: in.Current, Session: token}, u)
+	} else {
+		err = s.App.ResetStaffPassword(c, bid, id, in.Password, u)
+	}
+	if err != nil {
 		fail(c, err)
 		return
 	}

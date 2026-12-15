@@ -88,12 +88,34 @@ func histIndex(ms int) int {
 	return histSize - 1
 }
 
-// Observe counts one finished request.
+// metricMethods are the methods counted under their own name; any other is
+// OTHER. metricCellsMax is how many cells are kept between two writes: the
+// requests past it are counted together.
+var metricMethods = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}
+
+const metricCellsMax = 20000
+
+// Observe counts one finished request. What the caller chooses is not a
+// key of its own: a method nobody routes is OTHER, a status outside 100–599
+// is class 0, and past metricCellsMax cells the rest go into one (review
+// 5b80f72 B12b-10: a request with a made-up method was a new cell and a new
+// row kept for 7 days, with no sign-in).
 func (m *Metrics) Observe(at time.Time, method, route string, status int, d time.Duration) {
 	ms := int(d.Milliseconds())
-	k := metricKey{minute: at.Truncate(time.Minute).Unix(), method: method, route: route, class: status / 100}
+	if !metricMethods[method] {
+		method = "OTHER"
+	}
+	class := status / 100
+	if class < 1 || class > 5 {
+		class = 0
+	}
+	k := metricKey{minute: at.Truncate(time.Minute).Unix(), method: method, route: route, class: class}
 	m.mu.Lock()
 	c := m.cells[k]
+	if c == nil && len(m.cells) >= metricCellsMax {
+		k = metricKey{minute: k.minute, method: "OTHER", route: "other", class: class}
+		c = m.cells[k]
+	}
 	if c == nil {
 		c = &metricCell{}
 		m.cells[k] = c

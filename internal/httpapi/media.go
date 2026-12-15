@@ -301,11 +301,23 @@ func (s *Server) adminCompleteUpload(c *gin.Context) { s.completeUpload(c, uploa
 
 // ---- the back office page "object storage and CDN" ----
 
-// pageOrigin is the site the back office page is open on.
+// pageOrigin is the site the back office page is open on. For signed-in
+// pages of the back office only: what anyone may read is built from
+// requestOrigin.
 func pageOrigin(c *gin.Context) string {
 	if o := c.GetHeader("Origin"); o != "" {
 		return o
 	}
+	return requestOrigin(c)
+}
+
+// requestOrigin is the address the request came to: its scheme and Host.
+// What anyone may read (a link's preview, the pages search engines read,
+// robots.txt, the sitemaps, a store's canonical address) is built from it
+// and never from the Origin header, which is the caller's to write: a page
+// built from it and kept by a shared cache sent every later reader to the
+// caller's site (review 5b80f72 B31-5).
+func requestOrigin(c *gin.Context) string {
 	scheme := "http"
 	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
 		scheme = "https"

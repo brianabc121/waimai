@@ -254,12 +254,19 @@ func (a *App) StockOverview(ctx context.Context, u *User, branchID int64) (*Stoc
 	if out.Platforms, err = stockPlatformNames(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	if out.Expiring, err = expiringBatches(ctx, a.DB, branchID, time.Now()); err != nil {
-		return nil, err
-	}
-	out.Expiring = slices.DeleteFunc(out.Expiring, func(b StockBatch) bool { return hide[b.StockItemID] })
-	for _, b := range out.Expiring {
-		out.Counts[b.Status]++
+	// the batches near and past their date, with what is left of each: on
+	// the workbench for those who see how much there is, and for those who
+	// write off, who clear them with one tap (INVENTORY_FORM_DESIGN §12);
+	// nobody else, and no count of them either (review 5b80f72 B07-10)
+	out.Expiring = []StockBatch{}
+	if out.SeeQty || u.StockCan(branchID, "waste") {
+		if out.Expiring, err = expiringBatches(ctx, a.DB, branchID, time.Now()); err != nil {
+			return nil, err
+		}
+		out.Expiring = slices.DeleteFunc(out.Expiring, func(b StockBatch) bool { return hide[b.StockItemID] })
+		for _, b := range out.Expiring {
+			out.Counts[b.Status]++
+		}
 	}
 	b, err := readBranch(ctx, a.DB, branchID)
 	if err != nil {

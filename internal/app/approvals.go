@@ -34,12 +34,10 @@ func (a *App) SetApprovePin(ctx context.Context, userID int64, password, pin str
 	if !pinRe.MatchString(pin) {
 		return ErrValidation("the approval code is 6 digits")
 	}
-	var hash string
-	if err := a.DB.QueryRow(ctx, `SELECT password_hash FROM users WHERE id=$1 AND active`, userID).Scan(&hash); err != nil {
+	// counted like a sign-in: a signed-in page cannot be used to try the
+	// account's passwords without end (review 5b80f72 B12a-4)
+	if err := a.checkPassword(ctx, userID, password); err != nil {
 		return err
-	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		return Err(http.StatusUnauthorized, "BAD_PASSWORD", "wrong password")
 	}
 	ph, err := bcrypt.GenerateFromPassword([]byte(pin), PasswordCost)
 	if err != nil {

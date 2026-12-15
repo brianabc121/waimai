@@ -242,6 +242,11 @@ func expiringBatches(ctx context.Context, q Querier, branchID int64, now time.Ti
 // store, the first to expire first (no date first).
 func (a *App) StockItemBatches(ctx context.Context, u *User, branchID, itemID int64) ([]StockBatch, error) {
 	out := []StockBatch{}
+	// on the workbench what is left of each batch adds up to the book, which
+	// is for those ticked 查库存 (review 5b80f72 B06-12)
+	if u != nil && u.Entry == EntryWork && !u.StockCan(branchID, "view") {
+		return out, nil
+	}
 	// on a blind count being counted: what is left does not show (27.17)
 	hide, err := blindCounted(ctx, a.DB, u, branchID)
 	if err != nil || hide[itemID] {

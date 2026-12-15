@@ -176,9 +176,12 @@ func (a *App) ImageImportStatus(ctx context.Context, own ImportOwner) (*VisionSt
 // visionUsedSQL is how many readings a store's last day took: every picture
 // not answered from an earlier reading, and every second try, also one
 // waiting to be read. Shown, checked on a new picture and on a try again
-// alike (review 58fcf7d L48).
+// alike (review 58fcf7d L48). The readings of pictures that were taken out
+// of their import again count too (menu_vision_spent; review 5b80f72 B11-2:
+// a picture read and taken out freed its place, and the day had no end).
 const visionUsedSQL = `SELECT count(*) + COALESCE(sum(GREATEST(attempts - 1, 0)), 0)
 		+ count(*) FILTER (WHERE status = 'queued' AND attempts > 0)
+		+ (SELECT COALESCE(sum(readings), 0) FROM menu_vision_spent WHERE branch_id=$1 AND spent_at > now() - interval '24 hours')
 	FROM menu_import_images WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`
 
 // lockVision queues a store's new pictures and tries again, so that two at
@@ -849,12 +852,24 @@ func (a *App) RemoveImportImage(ctx context.Context, own ImportOwner, importID, 
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM menu_import_images WHERE id=$1 AND import_id=$2`, imageID, importID)
-		if err != nil {
+		// what the picture cost stays in the day's count: every time the
+		// reader was called for it (none for one answered from an earlier
+		// reading, or taken out before it was read)
+		var branchID int64
+		var readings int
+		var added time.Time
+		err = tx.QueryRow(ctx, `DELETE FROM menu_import_images WHERE id=$1 AND import_id=$2
+			RETURNING branch_id, CASE WHEN cached THEN 0 ELSE attempts END, created_at`, imageID, importID).Scan(&branchID, &readings, &added)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+		if readings > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO menu_vision_spent (branch_id, readings, spent_at) VALUES ($1,$2,$3)`,
+				branchID, readings, added); err != nil {
+				return err
+			}
 		}
 		kept := rows[:0]
 		for _, r := range rows {

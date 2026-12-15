@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
@@ -23,8 +24,27 @@ const demoPassword = "demo1234"
 // code in by itself.
 const demoTwoStep = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 
+// realSiteOK is what SEED_REAL_SITE must say for the demo data to be loaded
+// on a real site.
+const realSiteOK = "yes"
+
+// refuse is why the demo data is not loaded here, "" when it may be. A real
+// site (PUBLIC_BASE_URL is an https address on the internet) does not get
+// accounts whose password everyone can read, unless the operator says so in
+// so many words: a site that only shows the demo (review 5b80f72 B33-1).
+func refuse(cfg config.Config, realSite string) string {
+	if cfg.Production() && realSite != realSiteOK {
+		return "this is a real site (PUBLIC_BASE_URL=" + cfg.PublicBaseURL + "): the demo data makes store accounts with the public password " +
+			demoPassword + " and is not loaded here. For a site that only shows the demo, run it with SEED_REAL_SITE=" + realSiteOK
+	}
+	return ""
+}
+
 func main() {
 	cfg := config.Load()
+	if why := refuse(cfg, os.Getenv("SEED_REAL_SITE")); why != "" {
+		log.Fatalf("seed: %s", why)
+	}
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -34,8 +54,10 @@ func main() {
 	a := app.New(pool, cfg.AppSecret)
 	a.UseDataKey(cfg.DataKey, cfg.DataKeyOld) // the demo admin's two-step secret is sealed with it
 
-	must(a.EnsurePlatformAdmin(ctx, "admin", demoPassword))
-	must(a.SetTwoStepSecret(ctx, "admin", demoTwoStep))
+	// an administrator who is already there keeps the password and the two
+	// steps: only a missing account is made
+	adminTheirs, err := a.DemoPlatformAdmin(ctx, "admin", demoPassword, demoTwoStep)
+	must(err)
 	seedStore(ctx, a, "makati", "马卡蒂小馆", "Makati Kitchen", "owner1", true)
 	seedStore(ctx, a, "bgc", "BGC 面馆", "BGC Noodle House", "owner2", false)
 	seedPictures(ctx, a)
@@ -45,7 +67,11 @@ func main() {
 	seedServiceStores(ctx, a)
 	seedParcelStore(ctx, a)
 	seedParcelStore2(ctx, a)
-	log.Printf("seed done. Demo password for every account: %s; the admin's authenticator key: %s", demoPassword, demoTwoStep)
+	if adminTheirs {
+		log.Printf("seed done. Demo password for every store account: %s; the administrator \"admin\" was already there and keeps its own password and two steps", demoPassword)
+	} else {
+		log.Printf("seed done. Demo password for every account: %s; the admin's authenticator key: %s", demoPassword, demoTwoStep)
+	}
 	log.Print("accounts: admin · owner1 cashier1 kitchen1 rider1 rider2 (store makati) · owner2 (store bgc)" +
 		" · owner10 stylist1 (hair salon) · owner11 therapist1 (foot spa) · owner12 (billiard hall) · owner13 cleaner1 (home cleaning) · owner14 yogi1 (yoga studio) · owner15 warehouse1 point1 (parcel forwarder) · owner16 (second parcel forwarder)")
 }

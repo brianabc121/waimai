@@ -338,9 +338,6 @@ func (a *App) dealText(ctx context.Context, in *DealIn) ([]string, error) {
 
 // SendDeal writes a message in a conversation.
 func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in DealIn) (*SentDeal, error) {
-	// a message ends "正在输入…": the writer's next is news at once (typing.go)
-	typingDone("customerd" + idStr(threadID))
-	typingDone("otherd" + idStr(threadID))
 	tags, err := a.dealText(ctx, &in)
 	if err != nil {
 		return nil, err
@@ -350,6 +347,7 @@ func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in Deal
 		return nil, err
 	}
 	out := &SentDeal{Tips: []string{}}
+	side := ""
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		t, err := loadDealThread(ctx, tx, threadID, true)
 		if err != nil {
@@ -358,11 +356,17 @@ func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in Deal
 		if !t.belongs(p) {
 			return errDealNotFound
 		}
+		side = t.sideOf(p)
 		return a.sendDealIn(ctx, tx, rules, p, t, dealMsg{Kind: "text", Body: in.Body, Lang: in.Lang, Client: in.ClientID, Reply: in.Reply}, tags, out)
 	})
 	if err != nil {
 		return nil, err
 	}
+	// a message that went ends the writer's "正在输入…": their next one is
+	// news at once (typing.go). Only theirs, and only once it is written: a
+	// message that was refused, or one for a conversation the caller is not
+	// in, ends nobody's.
+	typingDone(side + "d" + idStr(threadID))
 	return out, nil
 }
 

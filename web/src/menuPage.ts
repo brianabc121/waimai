@@ -98,6 +98,7 @@ extend({
   'mx.res_skipped': ['跳过 {n} 件：', 'Skipped {n}:'],
   'mx.why_hq_must_sell': ['总部定了每家店都卖，不能下架（可以标记售罄）', 'the head office says every store sells it; it cannot go off sale (you can mark it sold out)'],
   'mx.why_hq_item': ['总部的商品，门店不能删除', 'a head office item; the store cannot delete it'],
+  'mx.why_hq_local_off': ['总部只让卖总部的商品，门店删掉的自建商品不能恢复', 'the head office lets the stores sell only its goods; a store\'s own good that was deleted cannot be brought back'],
   'mx.why_code_taken': ['编号已经被“{other}”用了，先改它的编号再恢复', 'its code is taken by "{other}"; change that code first'],
   'mx.why_gone': ['找不到了（可能刚被删除）', 'not found (it may have just been deleted)'],
   'mx.only_skipped': ['只看跳过的', 'Show only skipped'],

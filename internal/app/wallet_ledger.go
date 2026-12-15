@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -86,6 +87,21 @@ type LedgerTotal struct {
 
 const ledgerPage = 300
 
+// ledgerPhoneMin: a whole phone number has at least this many digits.
+const ledgerPhoneMin = 7
+
+var errLedgerPhone = Err(http.StatusUnprocessableEntity, "PHONE_WHOLE", "type the whole phone number: the numbers here are shown masked")
+
+// phoneDigits is the digits of a number as typed: no +, spaces or dashes.
+func phoneDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, s)
+}
+
 func (f *LedgerFilter) where() (string, []any, error) {
 	if f.From == "" && f.To == "" {
 		now := time.Now()
@@ -107,7 +123,18 @@ func (f *LedgerFilter) where() (string, []any, error) {
 		// the store's own book, and what was done there in its merchant's shared wallet
 		add(`(w.branch_id = ? OR (w.merchant_id IS NOT NULL AND j.branch_id = ?))`, f.BranchID)
 	}
-	if p := strings.TrimSpace(f.Phone); p != "" {
+	if p := strings.TrimSpace(f.Phone); p != "" && f.Mask {
+		// where the numbers are shown masked, only the whole number finds
+		// its rows (as it is kept, or the way it is dialled at home, with
+		// the 0 in front): looked up by any ending, the hidden digits were
+		// found one at a time, ten tries each (review 5b80f72 B32-10)
+		d := phoneDigits(p)
+		if len(d) < ledgerPhoneMin {
+			return "", nil, errLedgerPhone
+		}
+		add(`w.customer_id IN (SELECT c.id FROM customers c, LATERAL (SELECT regexp_replace(c.phone, '\D', '', 'g') AS d) n
+			WHERE n.d = ? OR (left(?, 1) = '0' AND right(n.d, length(?) - 1) = substr(?, 2) AND length(n.d) - length(?) BETWEEN 0 AND 2))`, d)
+	} else if p != "" {
 		add(`w.customer_id IN (SELECT id FROM customers WHERE phone LIKE ?)`, "%"+likeEscape(p))
 	}
 	if o := strings.TrimSpace(f.Order); o != "" {

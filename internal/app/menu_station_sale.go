@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net/http"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -132,8 +133,24 @@ func (a *App) StationSale(ctx context.Context, branchID int64, ids, stationIDs [
 	if len(stationIDs) == 0 || len(stationIDs) > stationSaleMax {
 		return nil, ErrValidation("pick 1 to 50 stations")
 	}
+	stationIDs, ids = uniqueIDs(stationIDs), uniqueIDs(ids)
 	var res *BulkResult
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// the stations are this store's, and every good is one made at them:
+		// this page does not change the rest of the store's goods, and what
+		// it writes down as "by station" is true (review 5b80f72 B11-18)
+		var stations, goods int
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM kitchen_stations WHERE branch_id=$1 AND id = ANY($2)),
+			(SELECT count(*) FROM menu_items WHERE branch_id=$1 AND id = ANY($3) AND needs_prep AND station_id = ANY($2))`,
+			branchID, stationIDs, ids).Scan(&stations, &goods); err != nil {
+			return err
+		}
+		if stations != len(stationIDs) {
+			return ErrNotFound
+		}
+		if goods != len(ids) {
+			return Err(http.StatusConflict, "STATION_GOODS_CHANGED", "some of these goods are not made at these stations any more: open the page again")
+		}
 		if err := saleMark(ctx, tx, staffID(actor), "station"); err != nil {
 			return err
 		}

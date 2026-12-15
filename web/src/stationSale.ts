@@ -28,6 +28,7 @@ extend({
   'mx.sn.off': ['已下架', 'Off sale'],
   'mx.sn.off_here': ['已下架 · 在这里下的', 'Off sale · taken off here'],
   'mx.sn.hq_off': ['总部已在本店下架', 'Taken off sale here by head office'],
+  'ls.e.STATION_GOODS_CHANGED': ['有商品已经不在这几个工作台做了，列表已经刷新，请重新勾选', 'Some items are no longer made at these stations. The list was refreshed: tick again'],
   'mx.sn.must': ['总部要求各店必卖，不能下架', 'Head office has every store sell it, so it cannot be taken off sale'],
   'mx.sn.on_hint': ['在这里下架的默认勾上；之前因为别的原因下架的不勾，要放回去自己勾。', 'Those taken off here are ticked; ones off sale for other reasons are not: tick them yourself to put them back.'],
   'mx.sn.ticked': ['已勾 {n} 件', '{n} ticked'],

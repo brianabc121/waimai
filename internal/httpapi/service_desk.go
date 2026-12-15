@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"net/url"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -155,13 +157,12 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 		if !ok {
 			return
 		}
-		// the photo comes with what is filled in (the query), else with
-		// what was filled in before
-		answers := map[string]string{}
-		for k, v := range c.Request.URL.Query() {
-			if len(v) > 0 && k != "upload" {
-				answers[k] = v[0]
-			}
+		// the photo comes with what is filled in, else with what was
+		// filled in before
+		answers, err := licenceAnswers(c)
+		if err != nil {
+			fail(c, err)
+			return
 		}
 		if len(answers) == 0 {
 			if needs, err := s.App.StoreLicences(c, bid); err == nil {
@@ -460,4 +461,20 @@ func (s *Server) licenceAdminRoutes(admin *gin.RouterGroup) {
 			sendFile(c, f, err, "private, max-age=300", "private, no-store")
 		}
 	})
+}
+
+// licenceAnswers is what is filled in that comes with a licence's photo (a
+// licence's number, its holder's name): in a header, X-Licence-Answers, as
+// JSON percent-encoded, never in the address, which every access log on the
+// way writes down (review 5b80f72 B32-9; a phone number looked up moved to
+// the body for the same reason, R37).
+func licenceAnswers(c *gin.Context) (map[string]string, error) {
+	answers := map[string]string{}
+	if h := c.GetHeader("X-Licence-Answers"); h != "" {
+		raw, err := url.QueryUnescape(h)
+		if err != nil || json.Unmarshal([]byte(raw), &answers) != nil {
+			return nil, app.ErrValidation("X-Licence-Answers is what is filled in, as JSON, percent-encoded")
+		}
+	}
+	return answers, nil
 }

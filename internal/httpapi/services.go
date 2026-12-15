@@ -229,8 +229,10 @@ func (s *Server) myHomeAction(c *gin.Context) {
 	}
 	out, err := s.App.MyServiceDayOf(c, user, c.Query("day"))
 	if err == nil {
+		// as the day itself is given (myServiceDay): by hand only the two
+		// phone numbers were emptied (review 5b80f72 B32-1)
 		for _, o := range out.Orders {
-			o.CustomerPhone, o.ContactPhone = "", ""
+			workerView(o)
 		}
 	}
 	reply(c, out, err)
@@ -609,8 +611,10 @@ func (s *Server) myServiceLine(c *gin.Context) {
 	}
 	out, err := s.App.MyServiceDayOf(c, currentUser(c).ID, c.Query("day"))
 	if err == nil {
+		// as the day itself is given (myServiceDay): by hand only the two
+		// phone numbers were emptied (review 5b80f72 B32-1)
 		for _, o := range out.Orders {
-			o.CustomerPhone, o.ContactPhone = "", ""
+			workerView(o)
 		}
 	}
 	reply(c, out, err)

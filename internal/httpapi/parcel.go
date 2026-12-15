@@ -626,6 +626,11 @@ func (s *Server) parcelRequest(c *gin.Context) {
 	}
 	if slug, phone, ok := s.parcelSignedIn(c); ok {
 		in.Lang = reqLang(c)
+		// the store's own note and where the order came from are the
+		// store's to write when it asks for a customer: sent by the
+		// customer, the note read to the staff as one of their own
+		// (review 5b80f72 B31-3)
+		in.StaffNote, in.Source = "", ""
 		out, err := s.App.RequestPacking(c, slug, c.Query("try"), phone, c.GetHeader("Idempotency-Key"), in)
 		reply(c, out, err)
 	}

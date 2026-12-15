@@ -99,7 +99,7 @@ docker compose run --rm -e ADMIN_PASSWORD='换成你的强密码' admin
 docker compose run --rm admin admin two-step-off admin
 ```
 
-想先看演示数据，可以执行 `docker compose run --rm seed`。它会创建密码都是 `demo1234` 的演示账号，其中包括把 `admin` 的密码也设成 `demo1234`、两步验证密钥设成公开的演示值。**正式环境不要执行**。如果已经执行过，请重新运行上面的 `admin` 命令改密码，并在后台停用演示账号。
+想先看演示数据，可以执行 `docker compose run --rm seed`。它会创建密码都是 `demo1234` 的演示店铺账号；平台管理员 `admin` 只在还没有这个账号时才新建（密码 `demo1234`、两步验证密钥是公开的演示值），已经有的 `admin` 密码和两步验证都不动。**正式环境不要执行**：`PUBLIC_BASE_URL` 是公网 https 地址时 seed 直接拒绝运行；只做演示的站点确实要载入，就加上 `-e SEED_REAL_SITE=yes`。如果正式站点以前执行过，请重新运行上面的 `admin` 命令改密码，并在后台停用演示账号。
 
 ## 5. 配置 HTTPS
 
@@ -264,7 +264,7 @@ DATABASE_URL=postgres://waimai_app:应用角色密码@postgres:5432/waimai?sslmo
 - [ ] 平台后台“余额账本”页显示账本检查没有问题，并且没有安全警告（应用用的是 `waimai_app`）。
 - [ ] 设置了 `WALLET_ALERT_WEBHOOK`，或者每天有人看“余额账本”页。
 - [ ] 防火墙只开放 80 和 443，8000 端口从外网访问不到。
-- [ ] `docker compose ps` 里 media 是 healthy；`docker compose exec media env` 里没有 `DATABASE_URL`、`APP_SECRET`、`DATA_KEY` 等任何密钥（第 1 节）。
+- [ ] `docker compose ps` 里 media 是 healthy；`docker compose exec media env` 里没有 `DATABASE_URL`、`APP_SECRET`、`DATA_KEY` 等任何密钥（第 1 节；有的话 media 自己会拒绝启动，日志里写是哪一个变量）。
 - [ ] “模型接入”里只给官方直连或书面承诺不留数据的中转站勾了“可处理顾客聊天”（第 17 节）。
 
 ## 10. 使用托管数据库
@@ -379,7 +379,7 @@ ADMIN_PASSWORD='换成你的强密码' ./bin/admin
 STATIC_DIR=web/dist EMBED_WORKER=true ./bin/api      # 接口、后台任务和前端都在 :8080
 ```
 
-对外提供服务时同样要在前面放一个 HTTPS 代理，并设置 `COOKIE_SECURE=true` 和 `PUBLIC_BASE_URL`。这时还要单独起 media（装好 ffmpeg，用一个**没有任何密钥环境变量**的普通用户跑，它发现 `DATABASE_URL`、`APP_SECRET`、`DATA_KEY` 等会拒绝启动），再给 api 设 `MEDIA_URL`：
+对外提供服务时同样要在前面放一个 HTTPS 代理，并设置 `COOKIE_SECURE=true` 和 `PUBLIC_BASE_URL`。这时还要单独起 media（装好 ffmpeg，用一个**没有任何密钥环境变量**的普通用户跑，它发现本系统任何一个带密钥的变量（数据库地址、`APP_SECRET`、`DATA_KEY`、短信、通话、推送、对象存储、谷歌、模型接入等的密钥），或者名字里带 SECRET、PASSWORD、TOKEN、API_KEY 之类的其他变量，都会拒绝启动，所以要像下面这样用 `env -i` 给它一个干净的环境），再给 api 设 `MEDIA_URL`：
 
 ```bash
 sudo -u nobody env -i ADDR=127.0.0.1:8090 PATH=/usr/bin:/bin ./bin/media &

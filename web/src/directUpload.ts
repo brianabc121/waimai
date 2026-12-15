@@ -67,7 +67,8 @@ export function ticketPath(target: string): string {
 // ticket, and then the ticket's token to target instead of the file; through
 // the server, as before, when it does not, or when the store cannot be
 // reached from here. Answers what target answers.
-export async function sendFile<T = any>(target: string, kind: string, file: Blob): Promise<T> {
+// headers go with the request to target (what must not be in its address).
+export async function sendFile<T = any>(target: string, kind: string, file: Blob, headers: Record<string, string> = {}): Promise<T> {
   let ticket: Ticket = { mode: 'proxy' }
   try {
     ticket = await post<Ticket>(ticketPath(target), { kind, mime: file.type, size: file.size })
@@ -80,7 +81,7 @@ export async function sendFile<T = any>(target: string, kind: string, file: Blob
     const to = target + (target.includes('?') ? '&' : '?') + 'upload=' + ticket.token
     for (let i = 0; sent; i++) {
       try {
-        return await post<T>(to)
+        return await post<T>(to, undefined, headers)
       } catch (e) {
         if (!(e instanceof ApiError)) throw e
         const again = e.code === 'NETWORK' || e.code === 'UPLOAD_MISSING' || e.status >= 500
@@ -92,5 +93,5 @@ export async function sendFile<T = any>(target: string, kind: string, file: Blob
       }
     }
   }
-  return upload<T>(target, file)
+  return upload<T>(target, file, headers)
 }

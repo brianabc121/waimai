@@ -316,9 +316,12 @@ func (s *Server) doChecklistMark(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	// the back office's drawer ("我的清单") says so; it gives no position
+	// the back office's drawer ("我的清单") says so; it gives no position.
+	// Only a back-office sign-in is believed: said by a workbench sign-in,
+	// "desk" skipped the distance, the "not at the store" mark and the
+	// clocking in (review 5b80f72 B30-7).
 	in.Via = "work"
-	if c.Query("via") == "desk" {
+	if c.Query("via") == "desk" && currentUser(c).Entry == app.EntryOffice {
 		in.Via, in.Pos = "desk", nil
 	}
 	runID, err := s.App.DoChecklistMark(c, currentUser(c), id, in, time.Now())

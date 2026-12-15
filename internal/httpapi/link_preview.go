@@ -30,7 +30,7 @@ func previewLang(c *gin.Context, uri string) string {
 
 func (s *Server) preview(c *gin.Context, uri string) (*app.LinkPreview, string) {
 	lang := previewLang(c, uri)
-	p, err := s.App.LinkPreview(c, pageOrigin(c), c.Request.Host, uri, lang)
+	p, err := s.App.LinkPreview(c, requestOrigin(c), c.Request.Host, uri, lang)
 	if err != nil {
 		return nil, lang
 	}
@@ -49,7 +49,7 @@ func (s *Server) linkPreview(c *gin.Context) {
 	p, lang := s.preview(c, uri)
 	if p == nil {
 		// not a store's page (or one that is gone): the site's own title
-		p = &app.LinkPreview{Title: "外卖点餐", URL: pageOrigin(c) + uri}
+		p = &app.LinkPreview{Title: "外卖点餐", URL: requestOrigin(c) + uri}
 	}
 	c.Header("Cache-Control", "public, max-age=300")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(p.Page(lang)))

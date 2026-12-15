@@ -3,6 +3,7 @@
 // balances (branch set) and the platform (branch null).
 import { onMounted, reactive, ref } from 'vue'
 import { accountKinds, journalKinds, ledgerCSV, loadLedger, type LedgerRow, type LedgerTotal } from '../walletLedger'
+import { ApiError } from '../api'
 import { money, t, whenText } from '../i18n'
 import { latest } from '../retry'
 
@@ -26,6 +27,9 @@ function query(before = 0) {
 // the earlier answer is dropped (review 5b80f72 F01-8: two answers for the
 // same page were both added, every row of it twice).
 const turn = latest()
+// a store reads the numbers masked, so it finds a customer by the whole
+// number only (review 5b80f72 B32-10)
+const errText = (e: unknown) => e instanceof ApiError && e.code === 'PHONE_WHOLE' ? t('wl.e.phone_whole') : (e as Error).message
 async function load() {
   const mine = turn.next()
   error.value = ''; loading.value = true
@@ -33,7 +37,7 @@ async function load() {
     const l = await loadLedger(props.branch, query())
     if (!mine()) return
     rows.value = l.rows; totals.value = l.totals; more.value = l.more
-  } catch (e) { if (mine()) error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = errText(e) }
   if (mine()) loading.value = false
 }
 async function older() {
@@ -45,7 +49,7 @@ async function older() {
     const l = await loadLedger(props.branch, query(last.posting_id))
     if (!mine()) return
     rows.value.push(...l.rows); more.value = l.more
-  } catch (e) { if (mine()) error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = errText(e) }
   if (mine()) loading.value = false
 }
 onMounted(load)
@@ -73,7 +77,7 @@ function csv() {
   <div class="stack" data-testid="wallet-ledger">
     <p class="muted small">{{ t('wl.hint') }}</p>
     <div class="filters">
-      <label class="field"><span>{{ t('wl.f.phone') }}</span><input v-model="f.phone" data-testid="wl-phone" @keyup.enter="load" /></label>
+      <label class="field"><span>{{ t(branch === null ? 'wl.f.phone' : 'wl.f.phone_whole') }}</span><input v-model="f.phone" data-testid="wl-phone" @keyup.enter="load" /></label>
       <label class="field"><span>{{ t('wl.f.order') }}</span><input v-model="f.order" data-testid="wl-order" @keyup.enter="load" /></label>
       <label class="field"><span>{{ t('wl.f.kind') }}</span>
         <select v-model="f.kind" data-testid="wl-kind"><option value="">{{ t('wl.f.all') }}</option>

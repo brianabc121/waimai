@@ -532,9 +532,13 @@ func (a *App) StockCounts(ctx context.Context, u *User, branchID int64) ([]Stock
 	if err != nil {
 		return nil, err
 	}
-	// how many lines of the ones waiting are over the line
+	// how many lines of the ones waiting are over the line: for whoever
+	// checks them. Of a blind count that says how many of the numbers handed
+	// in are off the books, which the one who counted is not to know
+	// (review 5b80f72 B08-11)
+	manage := canManageStock(u, branchID)
 	for i := range out {
-		if out[i].Status != "submitted" {
+		if out[i].Status != "submitted" || (out[i].Blind && !manage) {
 			continue
 		}
 		c, err := a.StockCountOne(ctx, nil, branchID, out[i].ID)
