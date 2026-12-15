@@ -61,17 +61,19 @@ const practiceText = (x: ExamScoreRow['practice']) => [
 
 // a person's tries at an exam
 const sel = ref<{ user: number; exam: number } | null>(null)
+let openSeq = 0
 const person = ref<ExamPerson | null>(null)
 const tryView = ref<ExamTry | null>(null)
 async function open(p: ExamScoreRow, exam: number) {
   const c = cellOf(p, exam)
   if (!c) return
   anal.value = null
-  const want = { user: p.user_id, exam }
-  sel.value = want; person.value = null; tryView.value = null; note.value = ''
+  sel.value = { user: p.user_id, exam }; person.value = null; tryView.value = null; note.value = ''
   // another cell clicked while this one loads: this answer is left (review
-  // 5b80f72 F09a-9, "再给一次" goes by sel)
-  const still = () => sel.value === want
+  // 5b80f72 F09a-9, "再给一次" goes by sel). A number, since sel.value is a
+  // proxy and never the object put in
+  const n = ++openSeq
+  const still = () => n === openSeq
   try {
     const got = await get<ExamPerson>(`${base}/exams/${exam}/people/${p.user_id}`)
     if (!still()) return
