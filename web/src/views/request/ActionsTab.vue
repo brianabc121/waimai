@@ -58,6 +58,9 @@ function fromHint(h: DisciplineHint) {
   const f = form.value!
   f.user_id = h.user_id; f.hint = h.key; f.facts = hintFacts(h)
   if (h.kind === 'late') f.rule_id = h.rule_id
+  // a new form, its person and rule set: the clockings go in (the watch
+  // below is for a change in the same form)
+  void loadHint(true)
 }
 async function dropHint(h: DisciplineHint) {
   await act(async () => { await post(`${base}/staff-actions/hints/drop`, { key: h.key }); hints.value = hints.value.filter(x => x.key !== h.key) })

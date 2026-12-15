@@ -115,7 +115,10 @@ await owner.selectOption('[data-testid=ro-give-to]', wang)
 await owner.click('[data-testid=ro-give]')
 await owner.waitForFunction(([w, d]) => document.querySelector(`[data-who="${w}"] [data-day="${d}"] .ro-chip`)?.textContent?.includes('10–16'), [wang, tue])
 expect(await owner.locator('[data-testid=ro-open-row]').count(), 0, 'no open shift left')
-await owner.waitForSelector(`[data-who="${wang}"] [data-day="${tue}"].changed`)
+// 小王 was told at once and has it in his sent week (review 5b80f72 B16-25):
+// what is left to send is 小张's Tuesday gone
+await owner.waitForSelector(`[data-who="${zhang}"] [data-day="${tue}"].changed`)
+expect(await owner.locator(`[data-who="${wang}"] [data-day="${tue}"].changed`).count(), 0, '小王 has it in his sent week')
 await owner.waitForFunction(() => /发布 \d+ 处改动/.test(document.querySelector('[data-testid=ro-publish]')?.textContent ?? ''))
 await owner.click('[data-testid=ro-publish]')
 await owner.waitForFunction(() => document.querySelector('[data-testid=ro-publish]')?.textContent?.includes('已发布'))
