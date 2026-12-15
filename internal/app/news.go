@@ -584,7 +584,7 @@ func (a *App) SaveNewsSource(ctx context.Context, d NewsDesk, id int64, in NewsS
 		return 0, ErrValidation("not an address of the web")
 	case !slices.Contains(newsSourceKinds, in.Kind), !slices.Contains(newsSourceUses, in.Use), !slices.Contains(newsSourceTrusts, in.Trust):
 		return 0, ErrValidation("unknown kind, use or trust")
-	case in.Country != "" && (len(in.Country) != 2 || in.Country[0] < 'A' || in.Country[0] > 'Z'):
+	case in.Country != "" && !countryRe.MatchString(in.Country):
 		return 0, ErrValidation("not a country code")
 	case in.EveryMin < 5 || in.EveryMin > 120:
 		return 0, ErrValidation("a source is read every 5 to 120 minutes")

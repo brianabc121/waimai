@@ -196,6 +196,11 @@ const mallListedSQL = `b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.statu
 		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled)
 		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `) AND ` + licensedSQL
 
+// mallCardSQL: the store (b) has a card in the mall, a delivery brand it
+// shows there (mallCandidates; review 5b80f72 B28b-6).
+const mallCardSQL = `EXISTS (SELECT 1 FROM brands mbr WHERE mbr.branch_id = b.id AND mbr.status = 'active' AND mbr.delivery
+		AND mbr.mall_visible)`
+
 // mallCandidateCap is how many stores one listing looks at.
 var mallCandidateCap = 1000
 
@@ -515,7 +520,12 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 		}
 	}
 	// the stores the customer knows: an outlet goes by its brand's card, the
-	// brand once (收藏品牌, §8.3)
+	// brand once (收藏品牌, §8.3); only cards the list has, so that one the
+	// kind asked for leaves out does not take a place (review 5b80f72 B28b-8)
+	carded := map[string]bool{}
+	for _, c := range out.Stores {
+		carded[c.Slug] = true
+	}
 	for _, s := range frequent {
 		slug := s.Slug
 		if s.Chain != nil {
@@ -524,6 +534,9 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 				continue
 			}
 			slug = out.Stores[i].Slug
+		}
+		if !carded[slug] {
+			continue
 		}
 		if len(out.Frequent) < 8 && !slices.Contains(out.Frequent, slug) {
 			out.Frequent = append(out.Frequent, slug)
@@ -875,7 +888,7 @@ func (a *App) MallRegions(ctx context.Context) ([]MallCountry, error) {
 	rows, err := a.DB.Query(ctx, `SELECT b.country_code, max(b.country), max(b.province), b.city, b.district, count(*)
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
-		WHERE `+mallListedSQL+` AND b.lat IS NOT NULL AND b.country_code <> '' AND b.city <> ''
+		WHERE `+mallListedSQL+` AND `+mallCardSQL+` AND b.lat IS NOT NULL AND b.country_code <> '' AND b.city <> ''
 		GROUP BY b.country_code, b.city, b.district ORDER BY b.country_code, count(*) DESC, b.city, b.district`)
 	if err != nil {
 		return nil, err

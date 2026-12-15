@@ -133,8 +133,10 @@ type MallAdminStore struct {
 	Hidden     bool     `json:"hidden"`
 	// State is shown (customers can find it), hidden (by the platform), off
 	// (the merchant opted out), suspended, preparing, incomplete (signed up
-	// itself and misses what a listing needs), no_location or no_zones
-	// (shown, but only for pickup and when browsing by city).
+	// itself and misses what a listing needs), unlicensed (a licence the
+	// platform wants is not checked), no_service (neither delivery nor
+	// pickup), no_card (no delivery brand shown in the mall), no_location or
+	// no_zones (shown, but only for pickup and when browsing by city).
 	State string `json:"state"`
 }
 
@@ -162,7 +164,9 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 		coalesce((SELECT array_agg(c.code ORDER BY c.sort, c.id) FROM branch_categories bc JOIN store_categories c ON c.id = bc.category_id WHERE bc.branch_id = b.id), '{}'),
 		b.mall_listed, b.mall_hidden, m.status = 'suspended', b.lat IS NOT NULL,
 		EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
-		b.opened_at IS NULL, m.source = 'self' AND NOT `+selfStoreReadySQL+`
+		b.opened_at IS NULL, m.source = 'self' AND NOT `+selfStoreReadySQL+`,
+		NOT (`+licensedSQL+`), NOT (b.delivery_enabled OR b.pickup_enabled), NOT `+mallCardSQL+`,
+		`+mallListedSQL+` AND `+mallCardSQL+`
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY b.id DESC LIMIT 1000`)
@@ -172,9 +176,9 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var s MallAdminStore
-		var suspended, located, zoned, preparing, incomplete bool
+		var suspended, located, zoned, preparing, incomplete, unlicensed, noService, noCard, shown bool
 		if err := rows.Scan(&s.ID, &s.MerchantID, &s.Slug, &s.Name, &s.NameEn, &s.LogoURL, &s.City, &s.Categories,
-			&s.Listed, &s.Hidden, &suspended, &located, &zoned, &preparing, &incomplete); err != nil {
+			&s.Listed, &s.Hidden, &suspended, &located, &zoned, &preparing, &incomplete, &unlicensed, &noService, &noCard, &shown); err != nil {
 			return nil, err
 		}
 		if s.Categories == nil {
@@ -191,6 +195,16 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 			s.State = "off"
 		case incomplete:
 			s.State = "incomplete"
+		// the mall's own rule, each reason it leaves a store out
+		// (review 5b80f72 B28b-9)
+		case unlicensed:
+			s.State = "unlicensed"
+		case noService:
+			s.State = "no_service"
+		case noCard:
+			s.State = "no_card"
+		case !shown:
+			s.State = "off"
 		case !located:
 			s.State = "no_location"
 		case !zoned:

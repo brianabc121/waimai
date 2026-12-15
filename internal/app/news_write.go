@@ -420,10 +420,15 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 		in.Country, in.PlazaID = "", 0
 	case "country":
 		in.PlazaID = 0
-		if in.Country != "" && (len(in.Country) != 2 || in.Country[0] < 'A' || in.Country[0] > 'Z') {
+		if in.Country != "" && !countryRe.MatchString(in.Country) {
 			return ErrValidation("not a country code")
 		}
 	case "city":
+		// no city picked yet: the country it has is still one (review
+		// 5b80f72 B26-16)
+		if in.PlazaID == 0 && in.Country != "" && !countryRe.MatchString(in.Country) {
+			return ErrValidation("not a country code")
+		}
 		if in.PlazaID != 0 {
 			err := q.QueryRow(ctx, `SELECT country_code FROM plazas WHERE id=$1`, in.PlazaID).Scan(&in.Country)
 			if isNoRows(err) {
@@ -1184,9 +1189,11 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 			if was.Status == "scheduled" && (publishAt == nil) {
 				return ErrValidation("a scheduled news has a time")
 			}
-			// the comments' end moves with the days, from when it went out
+			// the comments' end moves with the days, from when it went out, and
+			// with the mode: opened again, they close when the days say, not
+			// never (review 5b80f72 B26-6)
 			until := was.CommentsUntil
-			if was.PublishedAt != nil && days != was.CommentDays {
+			if was.PublishedAt != nil && (days != was.CommentDays || in.CommentMode != was.CommentMode) {
 				until = commentsUntil(*was.PublishedAt, in.CommentMode, days)
 			}
 			_, err = tx.Exec(ctx, `UPDATE news_articles SET kind=$2, lang=$3, title=$4, dek=$5, body=$6, impact=$7, cover=$8, section_id=$9, scope=$10,
@@ -1472,6 +1479,12 @@ func (a *App) DeleteNewsDraft(ctx context.Context, d NewsDesk, id int64) error {
 			return errNewsMine
 		case n.Status != "draft":
 			return errNewsState
+		}
+		// the leads it was written from are leads again: no news came of
+		// them (review 5b80f72 B26-21)
+		if _, err := tx.Exec(ctx, `UPDATE news_leads SET status='new', article_id=NULL, handled_by=NULL, updated_at=now()
+			WHERE article_id=$1 AND status='written'`, id); err != nil {
+			return err
 		}
 		_, err = tx.Exec(ctx, `DELETE FROM news_articles WHERE id=$1`, id)
 		return err

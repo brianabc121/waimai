@@ -223,7 +223,13 @@ func (a *App) makeCityLists(ctx context.Context, now time.Time, all bool) (int, 
 			continue
 		}
 		live = append(live, c.ID)
-		local := now.In(zones[c.ID])
+		// a city whose last store closed between the two reads has no zone:
+		// its day by UTC, not a panic (review 5b80f72 B27-6)
+		loc := zones[c.ID]
+		if loc == nil {
+			loc = time.UTC
+		}
+		local := now.In(loc)
 		day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 		if d, ok := kept[c.ID]; ok && !all && (!d.Before(day) || local.Hour() < cityListsHour) {
 			continue

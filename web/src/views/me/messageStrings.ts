@@ -81,6 +81,7 @@ extend({
   'msg.any_store': ['全平台通用', 'Any store on the platform'],
   'msg.feedback_reply': ['你的意见反馈有回复了', 'We replied to your feedback'],
   'msg.apply_approved': ['商家入驻申请已通过：{store}', 'Your application was approved: {store}'],
+  'msg.apply_rejected': ['商家入驻申请未通过：{store}', 'Your application was not approved: {store}'],
   'msg.apply_self': ['现在可以直接开店了：{store}', 'You can now open your store yourself: {store}'],
   'msg.apply_self.body': ['不用等平台审核了：注册后马上进商家后台，按开店引导一步步做好，自己点“开始营业”。',
     'No need to wait for the platform: sign up, follow the opening guide in the back office and open when you are ready.'],
@@ -149,6 +150,8 @@ extend({
   'msg.nw.reply': ['{name} 回复了你的新闻评论', '{name} answered your comment on a news'],
   'msg.nw.picked': ['你的新闻评论被编辑精选了', 'The editors picked your comment'],
   'msg.nw.picked.body': ['“{excerpt}”', '“{excerpt}”'],
+  'msg.nw.complaint': ['你的新闻投诉已处理', 'Your complaint about a news was handled'],
+  'msg.nw.complaint.body': ['{result}', '{result}'],
   'msg.community.removed.news_comment': ['你的新闻评论已被删除', 'Your comment on a news was taken down'],
   'msg.community.removed.news_comment.body': ['“{excerpt}” 违反社区规范第 {rule} 条。可以在 {appeal_days} 天内申诉。', '“{excerpt}” breaks rule {rule} of the community. You can appeal within {appeal_days} days.'],
   // customer groups (docs/CUSTOMER_GROUP_DESIGN.md §9.4)

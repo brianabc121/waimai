@@ -217,6 +217,14 @@ func (a *App) loadCommunity(ctx context.Context, force bool) error {
 	}
 }
 
+// lockCommunity: one change of the rules at a time, to the end of tx; the
+// rules saved and the pause switched read what the other wrote (review
+// 5b80f72 B24-8).
+func lockCommunity(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community_settings'))`)
+	return err
+}
+
 func readCommunityRules(ctx context.Context, q Querier) (CommunityRules, error) {
 	r := defaultCommunityRules()
 	var raw []byte
@@ -270,8 +278,10 @@ var (
 	// a link: an address with a scheme or www, a known short link, or a name
 	// with a common ending
 	postLinkRe = regexp.MustCompile(`https?://|www\.|\b(?:t\.me|wa\.me|line\.me|bit\.ly|u\.wechat\.com|weixin\.qq\.com)/|\b[a-z0-9-]{2,}\.(?:com|net|org|cn|me|io|co|ph|my|sg|vn|th|id|kh|mm|info|link|xyz|top|cc|tv|app|shop|site|online)\b`)
-	// a contact of a messaging service: its name, then an account of five or more letters and digits
-	imRe = regexp.MustCompile(`(?:微信|威信|薇信|徽信|v信|vx|wx|weixin|wechat|加v|加微|telegram|tg|电报|飞机|纸飞机|whatsapp|whats app|wa号|line ?id|line号|qq|扣扣|zalo|viber|kakao)\s*(?:号|id|账号|帐号)?\s*[:：=是]?\s*@?[a-z0-9_\-.]{5,}`)
+	// a contact of a messaging service: its name, then an account of five or
+	// more letters and digits. A name in letters starts a word: the "tg" of
+	// "postgraduate" or "outgrowing" is none (review 5b80f72 B24-10).
+	imRe = regexp.MustCompile(`(?:微信|威信|薇信|徽信|v信|加v|加微|电报|飞机|纸飞机|扣扣|\b(?:vx|wx|weixin|wechat|telegram|tg|whatsapp|whats app|wa号|line ?id|line号|qq|zalo|viber|kakao))\s*(?:号|id|账号|帐号)?\s*[:：=是]?\s*@?[a-z0-9_\-.]{5,}`)
 	// seven digits or more, allowing spaces, dashes, dots and brackets between them, and a + in front
 	postPhoneRe = regexp.MustCompile(`\+?\(?\d[\d\s\-.()]{5,}\d`)
 )

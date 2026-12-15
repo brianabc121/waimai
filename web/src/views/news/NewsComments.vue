@@ -96,7 +96,7 @@ const canReply = computed(() => mode.value.open && mode.value.mode !== 'off')
         <p>{{ c.body }}</p>
         <div class="ops">
           <time>{{ newsAgo(c.at) }}</time>
-          <em v-if="c.status !== 'published'" class="wait" data-testid="news-comment-pending">{{ t('nw.c_pending') }}</em>
+          <em v-if="c.status !== 'published'" class="wait" data-testid="news-comment-pending">{{ t(c.status === 'folded' ? 'nw.st_folded' : 'nw.c_pending') }}</em>
           <button v-if="!c.mine && canReply" type="button" class="link" data-testid="news-reply" @click="emit('write', c)">{{ t('fd.reply') }}</button>
           <button v-if="c.mine" type="button" class="link" data-testid="news-comment-delete" @click="remove(c)">{{ t('nw.c_delete') }}</button>
           <button v-else-if="!official(c)" type="button" class="link" data-testid="news-comment-report" @click="reportIt(router, 'news_comment', c.id, '', c.author.handle)">{{ t('fd.report') }}</button>
@@ -109,7 +109,7 @@ const canReply = computed(() => mode.value.open && mode.value.mode !== 'off')
             <template v-if="a.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ a.reply_to }}</b></template>：{{ a.body }}
             <span class="ops">
               <time>{{ newsAgo(a.at) }}</time>
-              <em v-if="a.status !== 'published'" class="wait">{{ t('nw.c_pending') }}</em>
+              <em v-if="a.status !== 'published'" class="wait">{{ t(a.status === 'folded' ? 'nw.st_folded' : 'nw.c_pending') }}</em>
               <button v-if="!a.mine && canReply" type="button" class="link" @click="emit('write', a)">{{ t('fd.reply') }}</button>
               <button v-if="a.mine" type="button" class="link" @click="remove(a)">{{ t('nw.c_delete') }}</button>
               <button v-else-if="!official(a)" type="button" class="link" @click="reportIt(router, 'news_comment', a.id, '', a.author.handle)">{{ t('fd.report') }}</button>

@@ -10,6 +10,7 @@ import (
 	"github.com/brianabc121/waimai/internal/safeurl"
 	"html"
 	"io"
+	"log"
 	"math"
 	"net"
 	"net/http"
@@ -127,16 +128,41 @@ func (r *newsRobots) may(path string) bool {
 	}
 	best, ok := -1, true
 	for _, p := range r.disallow {
-		if p != "" && strings.HasPrefix(path, p) && len(p) > best {
+		if p != "" && robotsMatch(p, path) && len(p) > best {
 			best, ok = len(p), false
 		}
 	}
 	for _, p := range r.allow {
-		if strings.HasPrefix(path, p) && len(p) >= best {
+		if robotsMatch(p, path) && len(p) >= best {
 			best, ok = len(p), true
 		}
 	}
 	return ok
+}
+
+// robotsMatch says a rule matches the path from its start, with "*" for
+// any run of characters and "$" at its end for the end of the path (RFC
+// 9309 §2.2.3; review 5b80f72 B26-17).
+func robotsMatch(rule, path string) bool {
+	end := strings.HasSuffix(rule, "$")
+	rule = strings.TrimSuffix(rule, "$")
+	parts := strings.Split(rule, "*")
+	if !strings.HasPrefix(path, parts[0]) {
+		return false
+	}
+	rest := path[len(parts[0]):]
+	for i, p := range parts[1:] {
+		last := i == len(parts)-2
+		if last && end {
+			return strings.HasSuffix(rest, p)
+		}
+		j := strings.Index(rest, p)
+		if j < 0 {
+			return false
+		}
+		rest = rest[j+len(p):]
+	}
+	return !end || rest == ""
 }
 
 // parseNewsRobots reads the group for us, else the one for everyone.
@@ -361,7 +387,13 @@ func parseNewsFeed(data []byte, base *url.URL) ([]FeedItem, error) {
 		if title == "" {
 			return
 		}
-		u, err := base.Parse(strings.TrimSpace(link))
+		// an item with no link of its own is not the feed's own address
+		// (review 5b80f72 B26-3)
+		link = strings.TrimSpace(link)
+		if link == "" {
+			return
+		}
+		u, err := base.Parse(link)
 		if err != nil {
 			return
 		}
@@ -649,7 +681,10 @@ func (a *App) keepFeedItem(ctx context.Context, s *newsSourceDue, it FeedItem, p
 			}
 		} else if _, err := tx.Exec(ctx, `UPDATE news_leads SET updated_at = now(),
 				first_at = least(first_at, coalesce($2, first_at)),
-				country = CASE WHEN country = '' THEN $3 ELSE country END
+				country = CASE WHEN country = '' THEN $3 ELSE country END,
+				-- one that folded away by itself is back with the new report;
+				-- one an editor ignored stays so (review 5b80f72 B26-20)
+				status = CASE WHEN status = 'ignored' AND handled_by IS NULL THEN 'new' ELSE status END
 			WHERE id = $1`, lead, it.Published, s.Country); err != nil {
 			return err
 		}
@@ -885,7 +920,7 @@ func (a *App) tagNewsLeads(ctx context.Context) (int, error) {
 		ask, _ := json.Marshal(map[string]any{"sections": sb, "leads": leads})
 		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		res, err := a.aiGateway().Call(cctx, aiRequest{Model: model, System: newsTagPrompt, Parts: []aiPart{{Text: string(ask)}},
-			MaxTokens: 200 * len(leads), Schema: newsTagSchema, SchemaName: "news_leads", Retries: 1, CacheSystem: true})
+			MaxTokens: 400 * len(leads), Schema: newsTagSchema, SchemaName: "news_leads", Retries: 1, CacheSystem: true})
 		cancel()
 		if err != nil {
 			// the inbox reads on: they are tried again at the next turn
@@ -894,8 +929,11 @@ func (a *App) tagNewsLeads(ctx context.Context) (int, error) {
 		var out struct {
 			Leads []newsTag `json:"leads"`
 		}
+		// an answer that does not read (cut short, most likely) is a call
+		// that failed: they are tried again, none marked read (review 5b80f72 B26-4)
 		if json.Unmarshal([]byte(replyJSON(res.Text)), &out) != nil {
-			out.Leads = nil
+			log.Printf("news: the tags of %d leads do not read", len(leads))
+			return 0, nil
 		}
 		tags = out.Leads
 	}
@@ -999,8 +1037,11 @@ func (a *App) mergeLead(ctx context.Context, q Querier, from, into, by int64) er
 	if _, err := q.Exec(ctx, `UPDATE news_feed_items SET lead_id = $2 WHERE lead_id = $1`, from, into); err != nil {
 		return err
 	}
+	// one that folded away by itself is back with the reports put into it
+	// (review 5b80f72 B26-20)
 	if _, err := q.Exec(ctx, `UPDATE news_leads t SET first_at = least(t.first_at, f.first_at), updated_at = now(),
-			weight = CASE WHEN f.weight = 'urgent' OR t.weight = 'urgent' THEN 'urgent' WHEN f.weight = 'important' OR t.weight = 'important' THEN 'important' ELSE 'normal' END
+			weight = CASE WHEN f.weight = 'urgent' OR t.weight = 'urgent' THEN 'urgent' WHEN f.weight = 'important' OR t.weight = 'important' THEN 'important' ELSE 'normal' END,
+			status = CASE WHEN t.status = 'ignored' AND t.handled_by IS NULL AND f.status = 'new' THEN 'new' ELSE t.status END
 		FROM news_leads f WHERE t.id = $2 AND f.id = $1`, from, into); err != nil {
 		return err
 	}

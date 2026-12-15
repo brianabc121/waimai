@@ -54,6 +54,9 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # the platform's mail (a news complaint's outcome to whoever sent it), docs/DEPLOY.md
+      MAIL_SMTP_URL: ${MAIL_SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       FCM_SERVICE_ACCOUNT: ${FCM_SERVICE_ACCOUNT:-}
       SMS_PROVIDER: ${SMS_PROVIDER:-log}
       SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}

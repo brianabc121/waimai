@@ -159,9 +159,12 @@ func (a *App) AttributePostOrders(ctx context.Context) (int, error) {
 		if !to.After(from) {
 			return nil
 		}
+		// the customers of every touch still kept (a week, communityCleanup):
+		// an order booked days ahead finishes long after its touch (review
+		// 5b80f72 B24-24)
 		tag, err := tx.Exec(ctx, `INSERT INTO post_orders (order_id, post_id, plaza, completed_at)
 			SELECT o.id, t.post_id, t.plaza, o.completed_at
-			FROM (SELECT DISTINCT customer_id FROM post_touches WHERE at > $1::timestamptz - interval '3 days') c
+			FROM (SELECT DISTINCT customer_id FROM post_touches WHERE at > $1::timestamptz - interval '8 days') c
 			JOIN orders o ON o.customer_id = c.customer_id
 			CROSS JOIN LATERAL (SELECT x.post_id, x.plaza FROM post_touches x
 				WHERE x.customer_id = o.customer_id AND x.brand_id = o.brand_id

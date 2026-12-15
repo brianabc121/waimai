@@ -235,6 +235,12 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.sendPush(ctx, p)
+	case "email":
+		var p mailJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.sendMail(ctx, p)
 	case "card_send":
 		var p cardSendJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

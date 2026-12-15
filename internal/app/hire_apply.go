@@ -329,8 +329,12 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		var gone bool
 		err := tx.QueryRow(ctx, `SELECT coalesce(j.branch_id, 0), coalesce(j.customer_id, 0), j.status, j.phase, j.permit, j.title, j.expires_at,
 				CASE WHEN j.poster = 'person' THEN j.country_code ELSE coalesce(b.country_code, '') END,
-				CASE WHEN j.poster = 'person' THEN pc.hire_off_until ELSE b.hire_off_until END, coalesce(pc.closed_at IS NOT NULL, false)
-			FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id LEFT JOIN customers pc ON pc.id = j.customer_id
+				CASE WHEN j.poster = 'person' THEN pc.hire_off_until ELSE b.hire_off_until END,
+				-- a store gone or a merchant stopped hires no more, as the lists say (review 5b80f72 B25-6)
+				CASE WHEN j.poster = 'person' THEN pc.closed_at IS NOT NULL
+					ELSE b.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.status IS DISTINCT FROM 'active' END
+			FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id LEFT JOIN merchants m ON m.id = b.merchant_id
+				LEFT JOIN customers pc ON pc.id = j.customer_id
 			WHERE j.id=$1 FOR UPDATE OF j`, jobID).
 			Scan(&branchID, &posterID, &status, &phase, &permit, &title, &expires, &country, &off, &gone)
 		if isNoRows(err) {
@@ -404,7 +408,9 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 			phone = ""
 		}
 		var was string
-		err = tx.QueryRow(ctx, `SELECT status FROM hire_applications WHERE post_id=$1 AND customer_id=$2 FOR UPDATE`, jobID, customerID).Scan(&was)
+		var tookBack bool
+		err = tx.QueryRow(ctx, `SELECT status, withdrawn_at IS NOT NULL FROM hire_applications WHERE post_id=$1 AND customer_id=$2 FOR UPDATE`,
+			jobID, customerID).Scan(&was, &tookBack)
 		switch {
 		case isNoRows(err):
 			err = tx.QueryRow(ctx, `INSERT INTO hire_applications (post_id, branch_id, poster_id, customer_id, card, phone, permit_ok, note)
@@ -418,7 +424,9 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 			}
 		case err != nil:
 			return err
-		case was != "withdrawn":
+		// one taken back while the job was closed may be sent again now it is
+		// open (it does not come back by itself: review 5b80f72 B25-7)
+		case was != "withdrawn" && !(was == "closed" && tookBack):
 			return errApplied
 		default:
 			// applying again after taking it back: a new copy, unless the
@@ -433,7 +441,7 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 				return errDealBlocked
 			}
 			if err := tx.QueryRow(ctx, `UPDATE hire_applications SET card=$3, phone=$4, permit_ok=$5, note=$6, status='new', reject_reason='', interview=NULL,
-					created_at=now(), seen_at=NULL, updated_at=now(), nagged_at=NULL WHERE post_id=$1 AND customer_id=$2 RETURNING id`,
+					created_at=now(), seen_at=NULL, updated_at=now(), nagged_at=NULL, withdrawn_at=NULL WHERE post_id=$1 AND customer_id=$2 RETURNING id`,
 				jobID, customerID, cardCopy(card), phone, in.PermitOK && permit == "have", in.Note).Scan(&out.ID); err != nil {
 				return err
 			}
@@ -689,6 +697,28 @@ func lockApplication(ctx context.Context, tx pgx.Tx, id int64, where string, arg
 	return
 }
 
+// applicationThread is the conversation of an application under way to
+// write in. One cleared after its time (an old one, before SweepDeals kept
+// those under way) opens again, so that the application can still be dealt
+// with (review 5b80f72 B25-12).
+func (a *App) applicationThread(ctx context.Context, tx pgx.Tx, id, threadID int64) (*dealThread, error) {
+	if threadID == 0 {
+		rules, err := a.channelRules(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var customerID, branchID, posterID int64
+		if err := tx.QueryRow(ctx, `SELECT customer_id, coalesce(branch_id, 0), coalesce(poster_id, 0) FROM hire_applications WHERE id=$1`, id).
+			Scan(&customerID, &branchID, &posterID); err != nil {
+			return nil, err
+		}
+		if threadID, err = openDealThread(ctx, tx, id, customerID, Poster{BranchID: branchID, CustomerID: posterID}, rules.DealKeepDays); err != nil {
+			return nil, err
+		}
+	}
+	return loadDealThread(ctx, tx, threadID, true)
+}
+
 // WithdrawApplication takes an application back: the store sees "withdrawn", the copy
 // of the card is gone (§7.4).
 func (a *App) WithdrawApplication(ctx context.Context, customerID, id int64) error {
@@ -706,12 +736,13 @@ func (a *App) WithdrawApplication(ctx context.Context, customerID, id int64) err
 		// a store's "no" (or a job that closed) stays: the copy of the card
 		// goes, but the application is not "withdrawn", which could be sent
 		// again as a new one (review 58fcf7d M7)
+		// (withdrawn_at: one closed so does not come back with the job, review 5b80f72 B25-7)
 		next := "withdrawn"
 		if status == "rejected" || status == "closed" {
 			next = status
 		}
-		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status=$2, card='{}', phone='', note='', interview=NULL, updated_at=now()
-			WHERE id=$1`, id, next); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status=$2, card='{}', phone='', note='', interview=NULL, updated_at=now(),
+			withdrawn_at=now() WHERE id=$1`, id, next); err != nil {
 			return err
 		}
 		if next != "withdrawn" {
@@ -772,7 +803,7 @@ func (a *App) ReplyInterview(ctx context.Context, customerID, id int64, in Inter
 			updated_at=now() WHERE id=$1`, id, in.Reply, in.Note); err != nil {
 			return err
 		}
-		t, err := loadDealThread(ctx, tx, threadID, true)
+		t, err := a.applicationThread(ctx, tx, id, threadID)
 		if err != nil {
 			return err
 		}
@@ -799,7 +830,7 @@ func (a *App) SharePhone(ctx context.Context, customerID, id int64) error {
 			WHERE x.id=$1 AND c.id = x.customer_id RETURNING x.phone`, id).Scan(&phone); err != nil {
 			return err
 		}
-		t, err := loadDealThread(ctx, tx, threadID, true)
+		t, err := a.applicationThread(ctx, tx, id, threadID)
 		if err != nil {
 			return err
 		}
@@ -972,7 +1003,7 @@ func (a *App) posterApplicationOf(ctx context.Context, p Poster, id int64) (*Sto
 }
 
 // posterApplicationTx locks an application of the poster that is still going.
-func posterApplicationTx(ctx context.Context, tx pgx.Tx, p Poster, id int64) (string, *dealThread, error) {
+func (a *App) posterApplicationTx(ctx context.Context, tx pgx.Tx, p Poster, id int64) (string, *dealThread, error) {
 	status, threadID, err := lockApplication(ctx, tx, id, p.appCol(), p.id())
 	if err != nil {
 		return "", nil, err
@@ -980,7 +1011,7 @@ func posterApplicationTx(ctx context.Context, tx pgx.Tx, p Poster, id int64) (st
 	if slices.Contains([]string{"withdrawn", "closed", "rejected"}, status) {
 		return "", nil, Err(http.StatusConflict, "APPLICATION_ENDED", "the application has ended")
 	}
-	t, err := loadDealThread(ctx, tx, threadID, true)
+	t, err := a.applicationThread(ctx, tx, id, threadID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1032,7 +1063,7 @@ func (a *App) setInterview(ctx context.Context, p Poster, id int64, in Interview
 			"discrim": len(chk.Discrim) == 0}, Found: map[string][]string{"fee": chk.Fee, "abroad": chk.Abroad, "discrim": chk.Discrim}})
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		status, t, err := posterApplicationTx(ctx, tx, p, id)
+		status, t, err := a.posterApplicationTx(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
@@ -1103,7 +1134,7 @@ func (a *App) rejectApplication(ctx context.Context, p Poster, id int64, reason 
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		status, t, err := posterApplicationTx(ctx, tx, p, id)
+		status, t, err := a.posterApplicationTx(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
@@ -1134,7 +1165,7 @@ func (a *App) AskPhone(ctx context.Context, branchID, userID, id int64) error {
 
 func (a *App) askPhone(ctx context.Context, p Poster, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		_, t, err := posterApplicationTx(ctx, tx, p, id)
+		_, t, err := a.posterApplicationTx(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
@@ -1226,7 +1257,7 @@ func (a *App) Hire(ctx context.Context, branchID int64, by *User, id int64, in H
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
 			return err
 		}
-		status, t, err := posterApplicationTx(ctx, tx, Poster{BranchID: branchID}, id)
+		status, t, err := a.posterApplicationTx(ctx, tx, Poster{BranchID: branchID}, id)
 		if err != nil {
 			return err
 		}
@@ -1316,7 +1347,7 @@ func reopenApplications(ctx context.Context, tx pgx.Tx, jobID int64) error {
 			WHEN x.interview IS NOT NULL THEN 'interview'
 			WHEN EXISTS (SELECT 1 FROM deal_threads t JOIN deal_messages m ON m.thread_id = t.id WHERE t.application_id = x.id AND m.sender = 'other') THEN 'talking'
 			WHEN x.seen_at IS NOT NULL THEN 'seen' ELSE 'new' END
-		WHERE x.post_id=$1 AND x.status='closed' RETURNING x.id`, jobID)
+		WHERE x.post_id=$1 AND x.status='closed' AND x.withdrawn_at IS NULL RETURNING x.id`, jobID)
 	if err != nil {
 		return err
 	}

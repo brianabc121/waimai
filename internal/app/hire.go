@@ -255,6 +255,31 @@ func (in *JobIn) gigEnds(tz string) time.Time {
 	return d.AddDate(0, 0, 1)
 }
 
+// jobGigEnds is gigEnds of a job saved: when a one-off job has no more
+// days; zero for any other (review 5b80f72 B25-5).
+func jobGigEnds(ctx context.Context, q Querier, jobID int64) (time.Time, error) {
+	var in JobIn
+	var gig []byte
+	var tz, country string
+	var lat, lng *float64
+	err := q.QueryRow(ctx, `SELECT j.kind, j.gig_dates, coalesce(b.timezone, ''), j.country_code, j.place_lat, j.place_lng
+		FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id WHERE j.id=$1`, jobID).Scan(&in.Kind, &gig, &tz, &country, &lat, &lng)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if in.Kind != "gig" {
+		return time.Time{}, nil
+	}
+	_ = json.Unmarshal(gig, &in.GigDates)
+	if tz == "" && lat != nil && lng != nil {
+		tz = TimezoneOf(country, *lat, *lng)
+	}
+	return in.gigEnds(tz), nil
+}
+
+// errGigOver: a one-off job whose days are past runs again only with new days.
+var errGigOver = Err(http.StatusConflict, "GIG_OVER", "the job's days are past: give it new days to run it again")
+
 // ---- the store ----
 
 // hireStore is what a job needs of its store.
@@ -1031,8 +1056,22 @@ func (a *App) renewJob(ctx context.Context, p Poster, jobID int64) error {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE hire_posts SET expires_at = now() + make_interval(days => $2), reminded_at=NULL, phase='open',
-			closed_at=NULL, updated_at=now() WHERE id=$1`, jobID, rules.JobDays); err != nil {
+		// a one-off job runs to its last day, never past it (review 5b80f72 B25-5)
+		expires := time.Now().Add(time.Duration(rules.JobDays) * 24 * time.Hour)
+		end, err := jobGigEnds(ctx, tx, jobID)
+		if err != nil {
+			return err
+		}
+		if !end.IsZero() {
+			if !end.After(time.Now()) {
+				return errGigOver
+			}
+			if end.Before(expires) {
+				expires = end
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE hire_posts SET expires_at = $2, reminded_at=NULL, phase='open',
+			closed_at=NULL, updated_at=now() WHERE id=$1`, jobID, expires); err != nil {
 			return err
 		}
 		if phase != "open" {
@@ -1248,6 +1287,10 @@ func (a *App) dressJobs(ctx context.Context, list []*JobCard) error {
 		ratings[id] = r
 	}
 	rows.Close()
+	// a read cut short is an error, not cards without their ratings (review 5b80f72 B25-14)
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	type store struct {
 		since     time.Time
 		preparing bool
@@ -1635,7 +1678,13 @@ func (a *App) JobsHome(ctx context.Context, lat, lng *float64, country string) (
 	if ok && time.Since(cell.at) < jobsHomeFor {
 		return cell.out, nil
 	}
-	list, err := a.candidateJobs(ctx, nearOf(latLngOf(lat, lng), hireNearKm), "")
+	// with no place, the country's: never the whole world's, in its many
+	// currencies (review 5b80f72 B25-9)
+	where, args := "", []any{}
+	if lat == nil || lng == nil {
+		where, args = ` AND `+jobCountrySQL+` = $2`, append(args, c.Code)
+	}
+	list, err := a.candidateJobs(ctx, nearOf(latLngOf(lat, lng), hireNearKm), where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1725,18 +1774,22 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 	var shifts, photos, gig []byte
 	var langs []byte
 	var country string
-	err := a.DB.QueryRow(ctx, `SELECT `+jobCardCols+jobDetailCols+`, `+jobCountrySQL+`
+	var stopped bool
+	err := a.DB.QueryRow(ctx, `SELECT `+jobCardCols+jobDetailCols+`, `+jobCountrySQL+`,
+			coalesce(j.poster = 'store' AND (m.deleted_at IS NOT NULL OR m.status IS DISTINCT FROM 'active' OR b.hire_off_until > now())
+				OR j.poster = 'person' AND (pc.closed_at IS NOT NULL OR pc.hire_off_until > now()), false)
 		`+jobFromSQL+`WHERE j.id=$1 AND j.status <> 'deleted' AND (j.poster = 'person' OR b.deleted_at IS NULL)
 			AND (EXISTS (SELECT 1 FROM hire_applications x WHERE x.post_id = j.id AND x.customer_id = $2)
 				OR j.status = 'published'
 					-- a poster the platform stopped, or a closed account: their jobs are gone
 					-- for all but who applied (docs/SECURITY_REVIEW_NEW_MODULES.md R33)
-					AND (j.poster = 'store' AND (b.hire_off_until IS NULL OR b.hire_off_until <= now())
+					-- (a merchant stopped too: as the lists, review 5b80f72 B25-6)
+					AND (j.poster = 'store' AND m.deleted_at IS NULL AND m.status = 'active' AND (b.hire_off_until IS NULL OR b.hire_off_until <= now())
 						OR j.poster = 'person' AND pc.closed_at IS NULL AND (pc.hire_off_until IS NULL OR pc.hire_off_until <= now())))`, id, customerID).
 		Scan(&d.ID, &d.branchID, &d.brandID, &d.Category, &d.Title, &d.Kind, &d.Headcount, &d.PayMin, &d.PayMax, &d.PayUnit, &d.Currency, &d.PayNote,
 			&d.Perks, &langs, &d.Experience, &d.Permit, &d.At, &d.Phase, &d.Status, &d.lat, &d.lng, &d.Store.Name, &d.Store.Address, &d.Store.District,
 			&d.Store.City, &gig, &d.GigHours, &d.Poster, &d.customerID, &d.LiveIn,
-			&shifts, &d.HoursNote, &d.DaysWeek, &d.HoursWeek, &d.Body, &d.Lang, &photos, &d.Expires, &gig, &d.GigHours, &country)
+			&shifts, &d.HoursNote, &d.DaysWeek, &d.HoursWeek, &d.Body, &d.Lang, &photos, &d.Expires, &gig, &d.GigHours, &country, &stopped)
 	if isNoRows(err) {
 		return nil, errJobNotFound
 	}
@@ -1761,7 +1814,8 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 	if d.Expires.Before(time.Now()) && d.Phase == "open" {
 		d.Phase = "expired"
 	}
-	if d.Status != "published" {
+	// what one who applied still sees of a poster stopped: no longer hiring
+	if d.Status != "published" || stopped && d.Phase == "open" {
 		d.Phase = "closed"
 	}
 	if lat != nil && lng != nil {

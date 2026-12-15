@@ -579,3 +579,35 @@ func (a *App) DropGateway() {
 	defer a.mu.Unlock()
 	a.gateway = nil
 }
+
+// InTxAfterCommit runs fn in a transaction of inTx, with f to run after its
+// commit (review 5b80f72 B25-13); fail rolls it back.
+func (a *App) InTxAfterCommit(ctx context.Context, f func(), fail bool) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		afterCommit(tx, f)
+		if fail {
+			return errors.New("rolled back")
+		}
+		return nil
+	})
+}
+
+// AfterCommitNow is afterCommit outside a transaction.
+func (a *App) AfterCommitNow(f func()) { afterCommit(a.DB, f) }
+
+// SetSitemapMax sets how many addresses a sitemap holds and forgets the
+// counts the index kept (review 5b80f72 B28a-9); the func puts them back.
+func SetSitemapMax(n int) func() {
+	old := sitemapMax
+	forget := func() {
+		sitemapCounts.Lock()
+		sitemapCounts.m = map[string]sitemapCount{}
+		sitemapCounts.Unlock()
+	}
+	sitemapMax = n
+	forget()
+	return func() {
+		sitemapMax = old
+		forget()
+	}
+}

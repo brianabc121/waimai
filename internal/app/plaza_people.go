@@ -132,7 +132,9 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 			}
 		}
 	}
-	if showStores || out.Mine && showStores {
+	// their own page shows them what is hidden from others, as the city
+	// (review 5b80f72 B24-27)
+	if showStores || out.Mine {
 		// "吃过的店": the brands of their last orders, by name only
 		rows, err := a.DB.Query(ctx, `SELECT o.brand_id FROM orders o JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
 			WHERE o.customer_id=$1 AND o.fulfillment_status IN ('delivered', 'picked_up')

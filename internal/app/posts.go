@@ -369,8 +369,13 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 			var pin *time.Time
 			if in.Pin {
 				pin = &at
-				if _, err := tx.Exec(ctx, `UPDATE posts SET pinned_at=NULL WHERE brand_id=$1 AND pinned_at IS NOT NULL`, br.ID); err != nil {
-					return err
+				// one set for later takes the pin when it goes out
+				// (PublishDuePosts), not now: the one pinned stays till then
+				// (review 5b80f72 B24-18)
+				if status == "published" {
+					if _, err := tx.Exec(ctx, `UPDATE posts SET pinned_at=NULL WHERE brand_id=$1 AND pinned_at IS NOT NULL`, br.ID); err != nil {
+						return err
+					}
 				}
 			}
 			var id int64
@@ -484,10 +489,12 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 			s, t := postStatusFor(in.PublishAt)
 			next, at = s, &t
 		}
+		// the language it is written in now, as a customer's edit keeps it
+		// (review 5b80f72 B24-26: rewritten in English, it was still "zh")
 		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, media=$3, cards=$4, comments_on=$5, template=$6, tr='{}',
 				status=$7, publish_at=coalesce($8, publish_at), edited_at = CASE WHEN status='scheduled' THEN NULL ELSE now() END,
-				plaza = CASE WHEN status='scheduled' THEN (CASE WHEN $9 THEN 'ask' ELSE '' END) ELSE plaza END
-			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, next, at, in.toPlaza()); err != nil {
+				plaza = CASE WHEN status='scheduled' THEN (CASE WHEN $9 THEN 'ask' ELSE '' END) ELSE plaza END, lang=$10
+			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, next, at, in.toPlaza(), in.Lang); err != nil {
 			return err
 		}
 		if next == "published" {
@@ -515,9 +522,7 @@ func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
 		if tag.RowsAffected() == 0 {
 			return errPostNotFound
 		}
-		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者已删除'
-			WHERE target_kind='post' AND target_id=$1 AND status='open'`, postID)
-		return err
+		return a.contentGone(ctx, tx, "post", postID, "作者已删除")
 	})
 }
 
@@ -1441,6 +1446,11 @@ func (a *App) commentOut(ctx context.Context, tx pgx.Tx, rules CommunityRules, i
 // their post: one message a post an hour, however many (§16). A store sees
 // its new comments by the dot on its menu instead.
 func (a *App) commentNotices(ctx context.Context, tx pgx.Tx, id int64) error {
+	// once a comment: one put back after an appeal or a keep was told of
+	// when it first came out (review 5b80f72 B24-20)
+	if tag, err := tx.Exec(ctx, `UPDATE post_comments SET noticed_at=now() WHERE id=$1 AND noticed_at IS NULL`, id); err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
 	var postID int64
 	var writer, replyTo, postAuthor int64
 	var brandID int64
@@ -1508,9 +1518,7 @@ func (a *App) DeleteMyComment(ctx context.Context, customerID, id int64) error {
 			return err
 		}
 		// nothing left to decide about it
-		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者已删除'
-			WHERE target_kind='comment' AND target_id=$1 AND status='open'`, id)
-		return err
+		return a.contentGone(ctx, tx, "comment", id, "作者已删除")
 	})
 }
 
@@ -1608,7 +1616,11 @@ func (a *App) DeleteStoreComment(ctx context.Context, branchID, id int64) error 
 		if err != nil {
 			return err
 		}
-		return setTargetStatus(ctx, tx, t, "deleted")
+		if err := setTargetStatus(ctx, tx, t, "deleted"); err != nil {
+			return err
+		}
+		// its case closed, as the store's posts' (review 5b80f72 B24-19)
+		return a.contentGone(ctx, tx, "comment", id, "作者已删除")
 	})
 }
 

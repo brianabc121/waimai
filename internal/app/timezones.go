@@ -59,12 +59,31 @@ var timezoneByCountry = map[string]string{
 // known zone gets the hour of its longitude.
 func TimezoneOf(cc string, lat, lng float64) string {
 	switch cc {
+	// (the lines by longitude with the places they get wrong taken out
+	// first: Arizona, south Idaho, Texas, Alabama and its neighbours; the
+	// Maritimes, Newfoundland, Saskatchewan, the Yukon; review 5b80f72
+	// B27-13. The owner can still change a store's own.)
 	case "US":
 		switch {
 		case lat < 23 && lng < -150:
 			return "Pacific/Honolulu"
 		case lat > 51 && lng < -130:
 			return "America/Anchorage"
+		case lat > 31.3 && lat < 37 && lng > -114.8 && lng < -109.05:
+			return "America/Phoenix" // standard time all year
+		case lat > 42 && lat < 45.5 && lng > -117.25 && lng < -111:
+			return "America/Boise"
+		case lat > 25.8 && lat < 36.5 && lng > -106.7 && lng < -93.5 && !(lat > 32 && lng < -103.05):
+			// Texas: Central but for El Paso and its neighbours
+			if lng < -104.9 {
+				return "America/Denver"
+			}
+			return "America/Chicago"
+		case lat > 30.2 && lat < 35 && lng > -88.5 && lng < -85.2, // Alabama
+			lat > 29.5 && lat < 31 && lng > -87.7 && lng < -85,   // Florida's panhandle
+			lat > 35 && lat < 36.7 && lng > -90.3 && lng < -85.4, // middle Tennessee
+			lat > 36.5 && lat < 37.8 && lng > -89.6 && lng < -86: // west Kentucky
+			return "America/Chicago"
 		case lng > -87:
 			return "America/New_York"
 		case lng > -101:
@@ -75,14 +94,23 @@ func TimezoneOf(cc string, lat, lng float64) string {
 		return "America/Los_Angeles"
 	case "CA":
 		switch {
-		case lng > -61:
-			return "America/Halifax"
+		case lat > 46.5 && lat < 52 && lng > -59.5:
+			return "America/St_Johns"
+		case lat >= 51.5 && lng > -64.5:
+			return "America/Goose_Bay" // Labrador
+		case lat < 48.05 && lng > -69.1 && (lng > -67.5 || lat < 47.5):
+			return "America/Halifax" // the Maritimes
 		case lng > -90:
 			return "America/Toronto"
-		case lng > -102:
+		case lng > -101.5:
 			return "America/Winnipeg"
-		case lng > -120:
+		case lng > -110 && lat < 60:
+			return "America/Regina" // standard time all year
+		case lng > -120 && (lat >= 53.8 || lng > -114.06-(lat-49)*1.23):
+			// Alberta, its border with British Columbia on the Rockies
 			return "America/Edmonton"
+		case lat >= 60 && lng < -124:
+			return "America/Whitehorse"
 		}
 		return "America/Vancouver"
 	case "MX":

@@ -238,6 +238,25 @@ func (a *App) newsPushAt(ctx context.Context, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	// each reader's own day, by the country they read (review 5b80f72
+	// B26-18): a world alert counts on the day of each reader it goes to,
+	// not on the world's (UTC) day, which may be another one of theirs
+	rows, err = a.DB.Query(ctx, `SELECT DISTINCT country FROM news_prefs`)
+	if err != nil {
+		return 0, err
+	}
+	readerCCs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	readerDays := make([]time.Time, len(readerCCs))
+	for i, cc := range readerCCs {
+		readerDays[i], _ = countryDay(cc, now)
+	}
+	type reader struct {
+		id  int64
+		day time.Time
+	}
 	sent := 0
 	for _, p := range pushes {
 		if p.article == 0 || p.status != "published" {
@@ -251,16 +270,21 @@ func (a *App) newsPushAt(ctx context.Context, now time.Time) (int, error) {
 		if p.kind == "daily" {
 			flag, most = "p.daily", 1
 		}
-		rows, err := a.DB.Query(ctx, `SELECT p.customer_id FROM news_prefs p
+		rows, err := a.DB.Query(ctx, `SELECT p.customer_id, coalesce(rd.day, $4::date) FROM news_prefs p
+				LEFT JOIN unnest($8::text[], $9::date[]) AS rd(cc, day) ON rd.cc = p.country
 			WHERE `+flag+` AND ($1 = '' OR p.country = $1) AND ($2::bigint = 0 OR p.plaza_id = $2)
 				AND EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id = p.customer_id)
 				AND NOT EXISTS (SELECT 1 FROM news_push_sent x WHERE x.customer_id = p.customer_id AND x.log_id = $3)
-				AND (SELECT count(*) FROM news_push_sent x WHERE x.customer_id = p.customer_id AND x.day = $4 AND x.kind = $5) < $6
-			ORDER BY p.customer_id LIMIT $7`, p.cc, p.plaza, p.id, p.day, p.kind, most, newsPushTurn)
+				AND (SELECT count(*) FROM news_push_sent x WHERE x.customer_id = p.customer_id
+					AND x.day = coalesce(rd.day, $4::date) AND x.kind = $5) < $6
+			ORDER BY p.customer_id LIMIT $7`, p.cc, p.plaza, p.id, p.day, p.kind, most, newsPushTurn, readerCCs, readerDays)
 		if err != nil {
 			return sent, err
 		}
-		readers, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		readers, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (reader, error) {
+			var x reader
+			return x, r.Scan(&x.id, &x.day)
+		})
 		if err != nil {
 			return sent, err
 		}
@@ -274,16 +298,16 @@ func (a *App) newsPushAt(ctx context.Context, now time.Time) (int, error) {
 		n := 0
 		for _, c := range readers {
 			tag, err := a.DB.Exec(ctx, `INSERT INTO news_push_sent (customer_id, log_id, kind, day) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-				c, p.id, p.kind, p.day)
+				c.id, p.id, p.kind, c.day)
 			if err != nil {
 				return sent, err
 			}
 			if tag.RowsAffected() == 0 {
 				continue
 			}
-			if err := a.pushCustomer(ctx, c, m); err != nil {
+			if err := a.pushCustomer(ctx, c.id, m); err != nil {
 				// a browser that could not be reached is not the others' loss
-				log.Printf("news push %d to customer %d: %v", p.id, c, err)
+				log.Printf("news push %d to customer %d: %v", p.id, c.id, err)
 			}
 			n++
 		}
