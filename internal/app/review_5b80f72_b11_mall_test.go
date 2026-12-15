@@ -201,6 +201,15 @@ func TestReviewB11HelpWhileOn(t *testing.T) {
 	ctx, a := context.Background(), testApp
 	o, err := s.bookAt(t, s.at(1, 10, 0), "home", s.at2(s.staff["Ann"]))
 	noErr(t, err)
+	// the checks at the end of the package read every order: put it back
+	var status string
+	var starts, ends time.Time
+	noErr(t, a.DB.QueryRow(ctx, `SELECT service_status, starts_at, ends_at FROM orders WHERE id=$1`, o.ID).Scan(&status, &starts, &ends))
+	t.Cleanup(func() {
+		ctx := context.Background()
+		_, _ = a.DB.Exec(ctx, `UPDATE orders SET service_status=$2, starts_at=$3, ends_at=$4 WHERE id=$1`, o.ID, status, starts, ends)
+		_, _ = a.DB.Exec(ctx, `UPDATE order_items SET finished_at=NULL WHERE order_id=$1`, o.ID)
+	})
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET service_status='done', starts_at=now() - interval '30 days',
 		ends_at=now() - interval '30 days' + interval '2 hours' WHERE id=$1`, o.ID)
 	noErr(t, err)
