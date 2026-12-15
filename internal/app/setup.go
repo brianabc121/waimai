@@ -23,6 +23,7 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 	a.SiteURL = strings.TrimRight(cfg.SiteURL, "/")
 	a.SEONoIndex = cfg.SEONoIndex
 	a.NewsFetchLocal = cfg.NewsFetchLocal
+	a.WebhookLocal = cfg.WebhookLocal
 	if a.NewsFetchLocal {
 		log.Print("WARNING: NEWS_FETCH_LOCAL is on: the news's sources may be read from this network. For tests only.")
 	}

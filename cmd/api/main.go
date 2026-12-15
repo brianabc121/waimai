@@ -76,9 +76,16 @@ func main() {
 			defer close(openDone)
 			server.OpenStats.Run(ctx)
 		}()
+		// the merchants' webhooks (§6.8): every API server sends a share
+		hookDone := make(chan struct{})
+		go func() {
+			defer close(hookDone)
+			server.Webhooks.Run(ctx)
+		}()
 		server.Metrics.Run(ctx)
 		<-geoDone
 		<-openDone
+		<-hookDone
 	}()
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: server.Router(), ReadHeaderTimeout: 10 * time.Second}

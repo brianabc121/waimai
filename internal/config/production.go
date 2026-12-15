@@ -54,6 +54,9 @@ func (c Config) ProductionProblems() []string {
 	if c.NewsFetchLocal {
 		out = append(out, "NEWS_FETCH_LOCAL=true lets the news reader fetch from this server's own network: tests only")
 	}
+	if c.WebhookLocal {
+		out = append(out, "WEBHOOK_LOCAL=true lets webhooks go to this server's own network: tests only")
+	}
 	if c.GeoTrustLocal {
 		out = append(out, "GEO_TRUST_LOCAL=true counts this machine's requests as the AIs' reads: tests only")
 	}

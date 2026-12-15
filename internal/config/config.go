@@ -106,6 +106,10 @@ type Config struct {
 	// its network: for the browser tests' own feed only, never on a server
 	// (docs/NEWS_DESIGN.md §6.4).
 	NewsFetchLocal bool
+	// WebhookLocal lets the open API's webhook addresses be http and on this
+	// machine or network: for the browser tests' own receiver only, never on
+	// a server (docs/OPEN_API_DESIGN.md §6.8).
+	WebhookLocal bool
 	// GeoTrustLocal counts a request from this machine with the name of an
 	// AI reading for someone as the AI's: for the browser tests only, never
 	// on a server (docs/SECURITY_REVIEW_NEW_MODULES.md R34).
@@ -277,6 +281,7 @@ func Load() Config {
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
 		SEONoIndex:         env("SEO_NOINDEX", ""),
 		NewsFetchLocal:     envBool("NEWS_FETCH_LOCAL", false),
+		WebhookLocal:       envBool("WEBHOOK_LOCAL", false),
 		GeoTrustLocal:      envBool("GEO_TRUST_LOCAL", false),
 		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),
 		PageCacheSeconds:   env("PAGE_CACHE_SECONDS", "60"),
