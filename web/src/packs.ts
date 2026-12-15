@@ -56,7 +56,7 @@ export const confirmPackSale = (bid: number, id: number, body: { pay_type: strin
   headers?: Record<string, string>) => post<CustomerPack>(`${B(bid)}/packs/${id}/confirm`, body, headers)
 export const cancelPackSale = (bid: number, id: number) => post(`${B(bid)}/packs/${id}/cancel`)
 export const packRefundQuote = (bid: number, id: number, reason: string) => get<PackRefundQuote>(`${B(bid)}/packs/${id}/refund?reason=${reason}`)
-export const refundPack = (bid: number, id: number, body: { reason: string; pay_type: string; method: string; note: string },
+export const refundPack = (bid: number, id: number, body: { reason: string; pay_type: string; method: string; note: string; expect?: number },
   headers?: Record<string, string>) => post<PackRefundQuote>(`${B(bid)}/packs/${id}/refund`, body, headers)
 export const myPacks = (bid: number) => get<{ items: CustomerPack[] }>(`/customer/store-credits/${bid}/packs`).then(r => r.items)
 export const refundTip = (bid: number, tip: number, note: string) => post(`${B(bid)}/tips/${tip}/refund`, { note })
@@ -210,5 +210,6 @@ extend({
   'pk.err.PACK_NOT_ACTIVE': ['这张卡不能退', 'This card cannot be given back'],
   'pk.err.PACK_NOT_COOLING': ['已经过了冷静期，或者卡用过了', 'The cooling-off days are over or the card was used'],
   'pk.err.PACK_EMPTY': ['这张卡已经没有可退的了', 'Nothing is left on this card to give back'],
+  'pk.err.PACK_QUOTE_CHANGED': ['应退金额变了，请看清新的金额再确认', 'The amount to pay back changed: check the new amount, then confirm'],
   'pk.err.TIP_TOO_LARGE': ['小费比账单多太多了，请检查金额', 'The tips are much more than the bill: check the amount'],
 })

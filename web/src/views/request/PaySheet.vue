@@ -11,6 +11,7 @@ import { currencySymbol, money, t } from '../../i18n'
 import { rqError, type MoneyWay, type StaffMove, type SupplierPay } from '../../requests'
 import { stableKey } from '../../retry'
 import './moneyStrings'
+import MoneyBox from './MoneyBox.vue'
 
 // actionId: a bonus paid, or a fine handed in (§8.3, §8.4)
 const props = defineProps<{ base: string; mode: 'pay' | 'receive' | 'supplier'; name: string; userId: number; requestId?: number; max: number; currency: string
@@ -22,8 +23,6 @@ const way = ref<MoneyWay>('cash')
 const ref_ = ref(''), note = ref(props.note ?? '')
 const busy = ref(false), error = ref('')
 const key = stableKey()
-const major = (v: number) => v ? String(v / 100) : ''
-const minor = (s: string) => Math.max(0, Math.round(Number(s || 0) * 100))
 const ok = computed(() => amount.value > 0 && amount.value <= props.max)
 async function go() {
   const body = props.mode === 'supplier'
@@ -49,8 +48,7 @@ async function go() {
         <div v-if="error" class="banner bad small" data-testid="pay-error">{{ error }}</div>
         <label class="ps-l">{{ t('jc.f.amount') }}
           <span class="ps-amt"><span>{{ currencySymbol(currency) }}</span>
-            <input :value="major(amount)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="pay-amount"
-              @input="amount = minor(($event.target as HTMLInputElement).value)" /></span>
+            <MoneyBox v-model="amount" data-testid="pay-amount" /></span>
           <span class="small" :class="amount > max ? 'bad' : 'muted'">{{ t('jc.p.max', { n: money(max, currency) }) }}</span></label>
         <label v-if="mode === 'supplier'" class="ps-l">{{ t('jc.c.supplier') }}<input v-model="vendor" maxlength="60" data-testid="pay-vendor" /></label>
         <div class="ps-l">{{ t(mode === 'receive' ? 'jc.p.way_in' : 'jc.p.way') }}

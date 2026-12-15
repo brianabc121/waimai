@@ -7,6 +7,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
+import { stableKey } from '../../retry'
 import { currencySymbol, locale, money, t, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { amountText, dayText, kindIcon, leaveName, leaveWhen, rqError, rqKinds, rqTitle, statusClass, statusText,
@@ -27,6 +28,7 @@ import '../../discipline'
 import '../../officeStrings'
 import './strings'
 import './moneyStrings'
+import MoneyBox from './MoneyBox.vue'
 
 const bid = session.branchId!
 const base = `/merchant/branches/${bid}`
@@ -74,6 +76,11 @@ async function open(id: number) {
   if (Number(route.query.id) !== id) void router.replace({ query: { ...route.query, id } })
 }
 const note = ref('')
+// One key for one press of a button that changes a balance or a state
+// (AGENTS.md, the balance rule): pressed again after a lost answer it is the
+// same press, and the server answers with what the first one did (review
+// 5b80f72 F09b-18).
+const actKey = stableKey()
 async function decide(action: string) {
   const r = one.value
   if (!r) return
@@ -85,7 +92,8 @@ async function decide(action: string) {
     if (shifts.some(x => x.how === 'assign' && !x.who)) { error.value = t('ro.l.pick'); busy.value = false; return }
     const receipts = action === 'approve' ? Object.values(receiptCalls.value) : []
     if (receipts.some(x => !x.ok && !x.note.trim())) { error.value = t('jc.b.refuse_ph'); busy.value = false; return }
-    await post(`${base}/requests/${r.id}/decide`, { action, note: note.value, shifts, receipts })
+    const body = { action, note: note.value, shifts, receipts }
+    await post(`${base}/requests/${r.id}/decide`, body, { 'Idempotency-Key': actKey.for({ decide: r.id, ...body }) }); actKey.done()
     window.dispatchEvent(new Event('requests-changed')) // the number on the menu
     notice.value = t('rq.o.done_' + action, { no: r.no }); note.value = ''
     await loadBox(); await open(r.id)
@@ -105,7 +113,10 @@ async function cancelSupplier(x: SupplierPay) {
   const r = one.value
   if (!r || !confirm(t('jc.c.cancel_confirm'))) return
   busy.value = true; error.value = ''
-  try { await post(`${base}/staff-money/supplier/${x.id}/cancel`); notice.value = t('jc.p.cancelled'); await loadBox(); await open(r.id) } catch (e) { error.value = rqError(e) }
+  try {
+    await post(`${base}/staff-money/supplier/${x.id}/cancel`, {}, { 'Idempotency-Key': actKey.for({ cancel_supplier: x.id }) }); actKey.done()
+    notice.value = t('jc.p.cancelled'); await loadBox(); await open(r.id)
+  } catch (e) { error.value = rqError(e) }
   busy.value = false
 }
 // a purchase that came to more than its line: settled at the receipts
@@ -129,7 +140,10 @@ async function cancelMove(x: StaffMove) {
   const r = one.value
   if (!r || !confirm(t('jc.b.cancel_confirm'))) return
   busy.value = true; error.value = ''
-  try { await post(`${base}/staff-money/${x.id}/cancel`); notice.value = t('jc.p.cancelled'); await loadBox(); await open(r.id) } catch (e) { error.value = rqError(e) }
+  try {
+    await post(`${base}/staff-money/${x.id}/cancel`, {}, { 'Idempotency-Key': actKey.for({ cancel_move: x.id }) }); actKey.done()
+    notice.value = t('jc.p.cancelled'); await loadBox(); await open(r.id)
+  } catch (e) { error.value = rqError(e) }
   busy.value = false
 }
 const mayRevokeAdvance = (r: StaffRequest) => r.status === 'approved' && r.kind === 'advance' && !!r.money && r.money.paid === 0
@@ -205,8 +219,6 @@ async function saveType() {
 }
 const numOrNull = (v: string) => v === '' ? null : Number(v)
 // money typed in the store's units with cents, kept in cents; empty is no line
-const majorOf = (v: number | null) => v === null ? '' : String(v / 100)
-const minorOrNull = (v: string) => v === '' ? null : Math.max(0, Math.round(Number(v) * 100))
 
 // ---- writing one down for a person ----
 const filing = ref(false)
@@ -444,10 +456,10 @@ const fileOk = computed(() => !!fUser.value && (fk.value !== 'other' || !!fTitle
           <label class="rq-setrow">{{ t('rq.o.s.notice') }}<input v-model.number="set.notice_days" type="number" min="0" max="60" :disabled="!owner" data-testid="rq-s-notice" /></label>
           <label class="rq-setrow">{{ t('rq.o.s.day_hours') }}<input v-model.number="set.day_hours" type="number" min="1" max="24" step="0.5" :disabled="!owner" /></label>
           <label class="rq-setrow">{{ t('rq.o.s.punch_flag') }}<input v-model.number="set.punch_flag" type="number" min="0" max="31" :disabled="!owner" /></label>
-          <label class="rq-setrow">{{ t('jc.s.owner_over') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<input :value="majorOf(set.owner_over)" type="number" min="0" step="0.01"
-            :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-owner-over" @input="set.owner_over = minorOrNull(($event.target as HTMLInputElement).value)" /></span></label>
-          <label class="rq-setrow">{{ t('jc.s.advance_cap') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<input :value="majorOf(set.advance_cap)" type="number" min="0" step="0.01"
-            :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-advance-cap" @input="set.advance_cap = minorOrNull(($event.target as HTMLInputElement).value)" /></span></label>
+          <label class="rq-setrow">{{ t('jc.s.owner_over') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<MoneyBox v-model="set.owner_over" open
+            :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-owner-over" /></span></label>
+          <label class="rq-setrow">{{ t('jc.s.advance_cap') }}<span class="rq-money">{{ currencySymbol(box?.currency) }}<MoneyBox v-model="set.advance_cap" open
+            :placeholder="t('jc.s.no_limit')" :disabled="!owner" data-testid="rq-s-advance-cap" /></span></label>
           <label class="rq-setrow">{{ t('jc.s.purchase_over') }}<span class="rq-money"><input v-model.number="set.purchase_over" type="number" min="0" max="100" :disabled="!owner" data-testid="rq-s-purchase-over" />%</span></label>
           <p class="small muted">{{ t('jc.s.hint') }}</p>
           <div class="rq-setrow">{{ t('rq.o.s.proof_days') }}

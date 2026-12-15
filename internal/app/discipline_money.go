@@ -225,6 +225,12 @@ func settleMoney(ctx context.Context, tx pgx.Tx, x *actRow, by *User, now time.T
 // ConfirmStaffAction is the owner's word on a manager's fine or bonus: in
 // effect, or not (revoked, with why).
 func (a *App) ConfirmStaffAction(ctx context.Context, u *User, branchID, id int64, ok bool, note string, now time.Time) (*StaffAction, error) {
+	return a.ConfirmStaffActionKeyed(ctx, u, branchID, id, ok, note, "", now)
+}
+
+// ConfirmStaffActionKeyed is ConfirmStaffAction for a button: sent again
+// with the same Idempotency-Key it answers with the letter as it is.
+func (a *App) ConfirmStaffActionKeyed(ctx context.Context, u *User, branchID, id int64, ok bool, note, idemKey string, now time.Time) (*StaffAction, error) {
 	if err := mayDiscipline(u, branchID); err != nil {
 		return nil, err
 	}
@@ -236,31 +242,33 @@ func (a *App) ConfirmStaffAction(ctx context.Context, u *User, branchID, id int6
 		return nil, ErrValidation("say why")
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		x, err := lockAction(ctx, tx, id)
-		if err != nil || x.branchID != branchID {
-			return orNotFound(err)
-		}
-		if !x.view(u, now, true).CanConfirm {
-			return ErrInvalidState("it is not waiting to be confirmed, or not yours to confirm")
-		}
-		if !ok {
-			if _, err := tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', revoked_by=$2, revoked_at=$3, revoke_note=$4,
+		return idemOnce(ctx, tx, fmt.Sprintf("action_confirm:%d", id), idemKey, map[string]any{"ok": ok, "note": note}, func() error {
+			x, err := lockAction(ctx, tx, id)
+			if err != nil || x.branchID != branchID {
+				return orNotFound(err)
+			}
+			if !x.view(u, now, true).CanConfirm {
+				return ErrInvalidState("it is not waiting to be confirmed, or not yours to confirm")
+			}
+			if !ok {
+				if _, err := tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', revoked_by=$2, revoked_at=$3, revoke_note=$4,
 				updated_at=now() WHERE id=$1`, id, u.ID, now, note); err != nil {
+					return err
+				}
+				if err := pushAction(ctx, tx, x.IssuedByID, x, "sys.push.jg.revoked", []string{"no", x.No}, true); err != nil {
+					return err
+				}
+				if x.Level == "fine" {
+					// the person knew of it: it is off
+					return pushAction(ctx, tx, x.UserID, x, "sys.push.jg.revoked", []string{"no", x.No}, false)
+				}
+				return nil
+			}
+			if _, err := tx.Exec(ctx, `UPDATE staff_actions SET confirmed_by=$2, confirmed_at=$3 WHERE id=$1`, id, u.ID, now); err != nil {
 				return err
 			}
-			if err := pushAction(ctx, tx, x.IssuedByID, x, "sys.push.jg.revoked", []string{"no", x.No}, true); err != nil {
-				return err
-			}
-			if x.Level == "fine" {
-				// the person knew of it: it is off
-				return pushAction(ctx, tx, x.UserID, x, "sys.push.jg.revoked", []string{"no", x.No}, false)
-			}
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET confirmed_by=$2, confirmed_at=$3 WHERE id=$1`, id, u.ID, now); err != nil {
-			return err
-		}
-		return effectAction(ctx, tx, x, u, now)
+			return effectAction(ctx, tx, x, u, now)
+		})
 	})
 	if err != nil {
 		return nil, err

@@ -676,6 +676,13 @@ var reviewResults = []string{"keep", "lessen", "drop"}
 // manager's fines are confirmed).
 func (a *App) ReviewStaffAction(ctx context.Context, u *User, branchID, id int64, result, note string, amount int64,
 	now time.Time) (*StaffAction, error) {
+	return a.ReviewStaffActionKeyed(ctx, u, branchID, id, result, note, amount, "", now)
+}
+
+// ReviewStaffActionKeyed is ReviewStaffAction for a button: sent again with
+// the same Idempotency-Key it answers with the letter as it is, reviewed.
+func (a *App) ReviewStaffActionKeyed(ctx context.Context, u *User, branchID, id int64, result, note string, amount int64,
+	idemKey string, now time.Time) (*StaffAction, error) {
 	if err := mayDiscipline(u, branchID); err != nil {
 		return nil, err
 	}
@@ -698,50 +705,52 @@ func (a *App) ReviewStaffAction(ctx context.Context, u *User, branchID, id int64
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		x, err := lockAction(ctx, tx, id)
-		if err != nil || x.branchID != branchID {
-			return orNotFound(err)
-		}
-		if !x.view(u, now, true).CanReview {
-			return ErrInvalidState("it is not waiting for review, or not yours to review")
-		}
-		switch {
-		case result == "drop":
-			_, err = tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', review='drop', review_note=$2, reviewed_by=$3, reviewed_at=$4,
+		return idemOnce(ctx, tx, fmt.Sprintf("action_review:%d", id), idemKey, map[string]any{"result": result, "note": note, "amount": amount}, func() error {
+			x, err := lockAction(ctx, tx, id)
+			if err != nil || x.branchID != branchID {
+				return orNotFound(err)
+			}
+			if !x.view(u, now, true).CanReview {
+				return ErrInvalidState("it is not waiting for review, or not yours to review")
+			}
+			switch {
+			case result == "drop":
+				_, err = tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', review='drop', review_note=$2, reviewed_by=$3, reviewed_at=$4,
 				revoked_by=$3, revoked_at=$4, updated_at=now() WHERE id=$1`, id, note, u.ID, now)
-		case x.Level == "fine":
-			from := (*int64)(nil)
-			if result == "lessen" {
-				if amount <= 0 || amount >= x.Amount {
-					return ErrValidation("a fine lessened is less than it was, and more than nothing")
+			case x.Level == "fine":
+				from := (*int64)(nil)
+				if result == "lessen" {
+					if amount <= 0 || amount >= x.Amount {
+						return ErrValidation("a fine lessened is less than it was, and more than nothing")
+					}
+					was := x.Amount
+					from, x.Amount = &was, amount
 				}
-				was := x.Amount
-				from, x.Amount = &was, amount
-			}
-			if _, err := tx.Exec(ctx, `UPDATE staff_actions SET amount=$2, from_amount=$3, review=$4, review_note=$5, reviewed_by=$6,
+				if _, err := tx.Exec(ctx, `UPDATE staff_actions SET amount=$2, from_amount=$3, review=$4, review_note=$5, reviewed_by=$6,
 					reviewed_at=$7, updated_at=now() WHERE id=$1`, id, x.Amount, from, result, note, u.ID, now); err != nil {
-				return err
-			}
-			if err := pushAction(ctx, tx, x.UserID, x, "sys.push.jg.reviewed_"+result, []string{"no", x.No}, false); err != nil {
-				return err
-			}
-			return settleMoney(ctx, tx, x, u, now)
-		default:
-			level, from, months := x.Level, "", s.months(x.Level)
-			if x.Months != nil {
-				months = *x.Months
-			}
-			if result == "lessen" {
-				level, from, months = "written", x.Level, s.months("written")
-			}
-			_, err = tx.Exec(ctx, `UPDATE staff_actions SET status='effective', level=$2, from_level=$3, months=$4, review=$5, review_note=$6,
+					return err
+				}
+				if err := pushAction(ctx, tx, x.UserID, x, "sys.push.jg.reviewed_"+result, []string{"no", x.No}, false); err != nil {
+					return err
+				}
+				return settleMoney(ctx, tx, x, u, now)
+			default:
+				level, from, months := x.Level, "", s.months(x.Level)
+				if x.Months != nil {
+					months = *x.Months
+				}
+				if result == "lessen" {
+					level, from, months = "written", x.Level, s.months("written")
+				}
+				_, err = tx.Exec(ctx, `UPDATE staff_actions SET status='effective', level=$2, from_level=$3, months=$4, review=$5, review_note=$6,
 					reviewed_by=$7, reviewed_at=$8, effective_at=$8, expires_on=$9::date, updated_at=now() WHERE id=$1`,
-				id, level, from, months, result, note, u.ID, now, expiresOn(now, b.loc, months))
-		}
-		if err != nil {
-			return err
-		}
-		return pushAction(ctx, tx, x.UserID, x, "sys.push.jg.reviewed_"+result, []string{"no", x.No}, false)
+					id, level, from, months, result, note, u.ID, now, expiresOn(now, b.loc, months))
+			}
+			if err != nil {
+				return err
+			}
+			return pushAction(ctx, tx, x.UserID, x, "sys.push.jg.reviewed_"+result, []string{"no", x.No}, false)
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -752,6 +761,12 @@ func (a *App) ReviewStaffAction(ctx context.Context, u *User, branchID, id int64
 // RevokeStaffAction takes back a warning or praise given wrongly: it stays
 // on file, marked revoked, and does not count.
 func (a *App) RevokeStaffAction(ctx context.Context, u *User, branchID, id int64, note string, now time.Time) (*StaffAction, error) {
+	return a.RevokeStaffActionKeyed(ctx, u, branchID, id, note, "", now)
+}
+
+// RevokeStaffActionKeyed is RevokeStaffAction for a button: sent again with
+// the same Idempotency-Key it answers with the letter as it is, revoked.
+func (a *App) RevokeStaffActionKeyed(ctx context.Context, u *User, branchID, id int64, note, idemKey string, now time.Time) (*StaffAction, error) {
 	if err := mayDiscipline(u, branchID); err != nil {
 		return nil, err
 	}
@@ -763,27 +778,29 @@ func (a *App) RevokeStaffAction(ctx context.Context, u *User, branchID, id int64
 		return nil, ErrValidation("say why")
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		x, err := lockAction(ctx, tx, id)
-		if err != nil || x.branchID != branchID {
-			return orNotFound(err)
-		}
-		if !x.view(u, now, true).CanRevoke {
-			return ErrInvalidState("only what was sent, by who gave it or the owner")
-		}
-		// a fine or bonus in effect: its journal booked back (§8.3)
-		rev, err := reverseMoney(ctx, tx, x, u, note)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', revoked_by=$2, revoked_at=$3, revoke_note=$4, reverse_journal=$5,
+		return idemOnce(ctx, tx, fmt.Sprintf("action_revoke:%d", id), idemKey, map[string]any{"note": note}, func() error {
+			x, err := lockAction(ctx, tx, id)
+			if err != nil || x.branchID != branchID {
+				return orNotFound(err)
+			}
+			if !x.view(u, now, true).CanRevoke {
+				return ErrInvalidState("only what was sent, by who gave it or the owner")
+			}
+			// a fine or bonus in effect: its journal booked back (§8.3)
+			rev, err := reverseMoney(ctx, tx, x, u, note)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE staff_actions SET status='revoked', revoked_by=$2, revoked_at=$3, revoke_note=$4, reverse_journal=$5,
 			updated_at=now() WHERE id=$1`, id, u.ID, now, note, rev); err != nil {
-			return err
-		}
-		if x.Status == "pending_owner" && x.Level == "bonus" {
-			// the person never saw it
-			return nil
-		}
-		return pushAction(ctx, tx, x.UserID, x, "sys.push.jg.revoked", []string{"no", x.No}, false)
+				return err
+			}
+			if x.Status == "pending_owner" && x.Level == "bonus" {
+				// the person never saw it
+				return nil
+			}
+			return pushAction(ctx, tx, x.UserID, x, "sys.push.jg.revoked", []string{"no", x.No}, false)
+		})
 	})
 	if err != nil {
 		return nil, err

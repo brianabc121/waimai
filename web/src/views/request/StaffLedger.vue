@@ -6,6 +6,7 @@
 // taking back and cancelling a payment they did not get.
 import { onMounted, ref } from 'vue'
 import { get, post } from '../../api'
+import { stableKey } from '../../retry'
 import { money, t, whenText } from '../../i18n'
 import { rqError, rqTitle, type LedgerLine, type LedgerOfPerson, type StaffLedger, type StaffMove, type StaffRequest, type SupplierPay } from '../../requests'
 import PaySheet from './PaySheet.vue'
@@ -36,11 +37,13 @@ async function paid(x: StaffMove | SupplierPay) {
   emit('changed')
   await load(); if (one.value) await pick(one.value)
 }
+// the same press sent again is the same cancelling (review 5b80f72 F09b-18)
+const cancelKey = stableKey()
 async function cancel(x: StaffMove) {
   if (!one.value || !confirm(t('jc.b.cancel_confirm'))) return
   busy.value = true; error.value = ''
   try {
-    await post(`${props.base}/staff-money/${x.id}/cancel`)
+    await post(`${props.base}/staff-money/${x.id}/cancel`, {}, { 'Idempotency-Key': cancelKey.for({ cancel_move: x.id }) }); cancelKey.done()
     notice.value = t('jc.p.cancelled'); emit('changed')
     await load(); await pick(one.value)
   } catch (e) { error.value = rqError(e) }

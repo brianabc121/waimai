@@ -150,6 +150,7 @@ func (s *Server) decideRequest(c *gin.Context, bid int64) {
 	if !bind(c, &in) {
 		return
 	}
+	in.IdemKey = c.GetHeader("Idempotency-Key")
 	v, err := s.App.DecideRequestFull(c, currentUser(c), bid, id, in, time.Now())
 	answer(c, v, err)
 }

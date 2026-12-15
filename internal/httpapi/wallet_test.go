@@ -68,6 +68,9 @@ func TestStoreCreditRoutes(t *testing.T) {
 	}
 	limits := fmt.Sprintf("/merchant/branches/%d/credit-limits", f.branchID)
 	desk.want(403, "OWNER_ONLY", "PUT", limits, map[string]any{"approve_over": 1, "daily_limit": 1})
+	// review 5b80f72 F01-10: a limit that is no number is refused, not read as 0
+	owner.want(422, "VALIDATION", "PUT", limits, map[string]any{"approve_over": nil, "daily_limit": 100000})
+	owner.want(422, "VALIDATION", "PUT", limits, map[string]any{"approve_over": 50000})
 	owner.want(200, "", "PUT", limits, map[string]any{"approve_over": 50000, "daily_limit": 100000})
 
 	// the platform freezes it; the store cannot be deleted while it owes it

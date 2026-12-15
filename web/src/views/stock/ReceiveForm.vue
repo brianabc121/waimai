@@ -30,6 +30,7 @@ import { money, t, toMinor } from '../../i18n'
 import { finePrice, haveOf, MILLI, qtyNum, scanned, stockError, toMilli, type StockDoc, type StockItem, type StockOverview, unitLabel } from '../../stock'
 import { leftOf, PAY_WAYS, supplierName, type PayWay, type StaffPurchase, type Supplier } from '../../stockBuy'
 import { dearer, reasonText, REJECT_CODES, unitPrice, type LastPrice } from '../../stockReceive'
+import { ownPrice, priceIn } from '../../receivePrice'
 import StockPhotos from './StockPhotos.vue'
 import StockGrid from './StockGrid.vue'
 import '../../stockExpiry'
@@ -241,14 +242,14 @@ function lineAmount(l: Line): number {
   if (l.byAmount) return toMinor(l.amount)
   // an order line at the note's amount (Q3): for fewer taken in, so much less
   if (l.nAmt != null && l.nQty) return inQty(l) === l.nQty ? l.nAmt : Math.round(inQty(l) * l.nAmt / l.nQty)
-  return Math.round(inQty(l) / MILLI * toMinor(l.price))
+  return Math.round(inQty(l) / MILLI * toMinor(priceIn(byOrder.value, l)))
 }
 const total = computed(() => f.lines.reduce((s, l) => s + (l.stock_item_id && !l.skip ? lineAmount(l) : 0), 0) + toMinor(f.fee) + adjust.value)
 // against an order on the workbench the prices are the order's, unseen
 const showTotal = computed(() => !(props.work && against.value))
 const fine = (cents: number) => finePrice(Math.round(cents * 1000), props.cur)
 // the price per unit a line comes at, cents
-const priceOf = (l: Line) => l.byAmount ? (inQty(l) > 0 ? toMinor(l.amount) * MILLI / inQty(l) : 0) : toMinor(l.price)
+const priceOf = (l: Line) => l.byAmount ? (inQty(l) > 0 ? toMinor(l.amount) * MILLI / inQty(l) : 0) : toMinor(priceIn(byOrder.value, l))
 const alert = computed(() => props.overview.settings.price_alert ?? 10)
 // how far above the last price, when past the store's line
 function upOf(l: Line): number {
@@ -603,7 +604,7 @@ async function save() {
     note_id: note.value?.id ?? null, note_no: note.value ? noteNo.value.trim() : '', adjust: adjust.value, dup_ok: !!note.value && dupOk.value,
     skipped: note.value ? f.lines.filter(l => l.skip && l.nl?.look.includes('choose')).map(l => l.nl!.name.slice(0, 80)) : [],
     lines: lines.map(l => {
-      const own = !order || !l.order_line || l.sub || l.priced || l.noPrice
+      const own = ownPrice(order, l)
       return {
         stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: inQty(l), price: l.gift || !own ? 0 : toMinor(l.price),
         amount: l.gift ? null : l.byAmount ? toMinor(l.amount) : l.nAmt != null && inQty(l) > 0 ? lineAmount(l) : null, order_line: l.order_line ?? null, rejected: toMilli(l.rejected),
@@ -692,7 +693,8 @@ const cols = computed<GridCol[]>(() => {
         text: l => l.reason ? reasonText(l.reason) : '' },
       { key: 'in', label: t('kc.gd.col.in'), kind: 'show', width: '70px', right: true, test: 'grid-in', get: l => qtyNum(inQty(l)) },
       { key: 'price', label: t('kc.gd.col.price'), kind: 'num', width: '96px', right: true, test: 'grid-price', ph: l => l.noPrice ? t('kc.rv.no_price') : '',
-        get: l => l.price, set: (l, v) => { l.price = str(v); l.priced = !l.noPrice && toMinor(l.price) > 0 && l.price !== l.orderPrice; l.bad = false },
+        // an order's line whose box was emptied shows the order's price again: it is what the line costs
+        get: l => priceIn(true, l), set: (l, v) => { l.price = str(v); l.priced = !l.noPrice && toMinor(l.price) > 0 && l.price !== l.orderPrice; l.bad = false },
         mark: l => l.bad ? 'bad' : l.priced ? 'warn' : '' },
       { key: 'amount', label: t('kc.gd.col.amount'), kind: 'show', width: '100px', right: true, test: 'grid-amount', get: l => money(lineAmount(l), props.cur) },
     ]

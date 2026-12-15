@@ -124,11 +124,21 @@ func (s *Server) branchCredit(c *gin.Context) {
 
 func (s *Server) saveCreditLimits(c *gin.Context) {
 	bid, ok := branchScope(c, pOwner)
-	var in app.CreditLimits
+	// Both limits are sent, as numbers: a limit left out, or null (what a
+	// page made of "5oo"), was read as 0, every refund then needing a
+	// manager and the owner (review 5b80f72 F01-10).
+	var in struct {
+		ApproveOver *int64 `json:"approve_over"`
+		DailyLimit  *int64 `json:"daily_limit"`
+	}
 	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.SaveCreditLimits(c, bid, in, staffActor(c)))
+	if in.ApproveOver == nil || in.DailyLimit == nil {
+		fail(c, app.ErrValidation("approve_over and daily_limit are both required, as numbers"))
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SaveCreditLimits(c, bid, app.CreditLimits{ApproveOver: *in.ApproveOver, DailyLimit: *in.DailyLimit}, staffActor(c)))
 }
 
 func (s *Server) revokeCreditRefund(c *gin.Context) {

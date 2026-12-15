@@ -2128,6 +2128,9 @@ type DecideInput struct {
 	Note     string        `json:"note"`
 	Shifts   []ShiftChoice `json:"shifts"`
 	Receipts []ReceiptCall `json:"receipts"`
+	// IdemKey is the button's Idempotency-Key: the same decision sent again
+	// with it answers with the request as it is, and is not made twice.
+	IdemKey string `json:"-"`
 }
 
 // DecideRequestFull decides a request.
@@ -2148,134 +2151,136 @@ func (a *App) DecideRequestFull(ctx context.Context, u *User, branchID, id int64
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		r, err := lockRequestRow(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if r.branchID != branchID {
-			return ErrNotFound
-		}
-		role, err := roleOf(ctx, tx, r.branchID, r.userID)
-		if err != nil {
-			return err
-		}
-		if r.userID == u.ID {
-			return Err(http.StatusForbidden, "OWN_REQUEST", "nobody decides their own request")
-		}
-		if !mayDecide(u, r, role) {
-			return errRqDecide
-		}
-		push := func(key string) error {
-			return pushRequest(ctx, tx, []int64{r.userID}, r, key, u.DisplayName, note, false)
-		}
-		switch action {
-		case "approve", "reject", "return", "forward":
-			if r.status != "pending" {
-				return ErrInvalidState("this request was decided already")
-			}
-		}
-		switch action {
-		case "approve":
-			if r.kind == "expense" {
-				// the receipts' word; above the store's line a manager's
-				// approval goes on to the owner
-				done, err := a.expenseStep(ctx, tx, r, u, in.Receipts, note, now)
-				if err != nil || !done {
-					return err
-				}
-			}
-			if r.kind == "purchase" {
-				// a budget above the store's line goes on to the owner
-				done, err := ownerLineStep(ctx, tx, r, u, r.amount, note, now)
-				if err != nil || !done {
-					return err
-				}
-			}
-			if err := a.approve(ctx, tx, b, r, u, shifts, now); err != nil {
-				return err
-			}
-			if err := addStep(ctx, tx, r.id, &u.ID, "approve", note); err != nil {
-				return err
-			}
-			return push("sys.push.rq.approved")
-		case "reject":
-			if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='rejected', decided_by=$2, decided_at=$3, updated_at=$3 WHERE id=$1`,
-				r.id, u.ID, now); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE staff_leaves SET status='dropped' WHERE request_id=$1`, r.id); err != nil {
-				return err
-			}
-			if err := addStep(ctx, tx, r.id, &u.ID, "reject", note); err != nil {
-				return err
-			}
-			return push("sys.push.rq.rejected")
-		case "return":
-			if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='returned', updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
-				return err
-			}
-			if err := addStep(ctx, tx, r.id, &u.ID, "return", note); err != nil {
-				return err
-			}
-			return push("sys.push.rq.returned")
-		case "forward":
-			if u.RoleIn(branchID) == "owner" || needsOwner(r, role) {
-				return ErrInvalidState("this request is the owner's already")
-			}
-			if _, err := tx.Exec(ctx, `UPDATE staff_requests SET approver='owner', updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
-				return err
-			}
-			if err := addStep(ctx, tx, r.id, &u.ID, "forward", note); err != nil {
-				return err
-			}
-			owners, err := requestApprovers(ctx, tx, r.branchID, r.userID, true)
+		return idemOnce(ctx, tx, fmt.Sprintf("rq_decide:%d", id), in.IdemKey, in, func() error {
+			r, err := lockRequestRow(ctx, tx, id)
 			if err != nil {
 				return err
 			}
-			who, err := userName(ctx, tx, r.userID)
+			if r.branchID != branchID {
+				return ErrNotFound
+			}
+			role, err := roleOf(ctx, tx, r.branchID, r.userID)
 			if err != nil {
 				return err
 			}
-			return pushRequest(ctx, tx, owners, r, "sys.push.rq.forward", who, note, true)
-		case "revoke":
-			if (r.kind == "advance" || r.kind == "purchase" || r.kind == "resign") && r.status == "approved" {
-				// a borrowing or a purchase approved and no money moved on it
-				// yet, a leaving not carried out yet, is called off
-				if err := mayCallOff(ctx, tx, r); err != nil {
+			if r.userID == u.ID {
+				return Err(http.StatusForbidden, "OWN_REQUEST", "nobody decides their own request")
+			}
+			if !mayDecide(u, r, role) {
+				return errRqDecide
+			}
+			push := func(key string) error {
+				return pushRequest(ctx, tx, []int64{r.userID}, r, key, u.DisplayName, note, false)
+			}
+			switch action {
+			case "approve", "reject", "return", "forward":
+				if r.status != "pending" {
+					return ErrInvalidState("this request was decided already")
+				}
+			}
+			switch action {
+			case "approve":
+				if r.kind == "expense" {
+					// the receipts' word; above the store's line a manager's
+					// approval goes on to the owner
+					done, err := a.expenseStep(ctx, tx, r, u, in.Receipts, note, now)
+					if err != nil || !done {
+						return err
+					}
+				}
+				if r.kind == "purchase" {
+					// a budget above the store's line goes on to the owner
+					done, err := ownerLineStep(ctx, tx, r, u, r.amount, note, now)
+					if err != nil || !done {
+						return err
+					}
+				}
+				if err := a.approve(ctx, tx, b, r, u, shifts, now); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='revoked', updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
+				if err := addStep(ctx, tx, r.id, &u.ID, "approve", note); err != nil {
+					return err
+				}
+				return push("sys.push.rq.approved")
+			case "reject":
+				if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='rejected', decided_by=$2, decided_at=$3, updated_at=$3 WHERE id=$1`,
+					r.id, u.ID, now); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE staff_leaves SET status='dropped' WHERE request_id=$1`, r.id); err != nil {
+					return err
+				}
+				if err := addStep(ctx, tx, r.id, &u.ID, "reject", note); err != nil {
+					return err
+				}
+				return push("sys.push.rq.rejected")
+			case "return":
+				if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='returned', updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
+					return err
+				}
+				if err := addStep(ctx, tx, r.id, &u.ID, "return", note); err != nil {
+					return err
+				}
+				return push("sys.push.rq.returned")
+			case "forward":
+				if u.RoleIn(branchID) == "owner" || needsOwner(r, role) {
+					return ErrInvalidState("this request is the owner's already")
+				}
+				if _, err := tx.Exec(ctx, `UPDATE staff_requests SET approver='owner', updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
+					return err
+				}
+				if err := addStep(ctx, tx, r.id, &u.ID, "forward", note); err != nil {
+					return err
+				}
+				owners, err := requestApprovers(ctx, tx, r.branchID, r.userID, true)
+				if err != nil {
+					return err
+				}
+				who, err := userName(ctx, tx, r.userID)
+				if err != nil {
+					return err
+				}
+				return pushRequest(ctx, tx, owners, r, "sys.push.rq.forward", who, note, true)
+			case "revoke":
+				if (r.kind == "advance" || r.kind == "purchase" || r.kind == "resign") && r.status == "approved" {
+					// a borrowing or a purchase approved and no money moved on it
+					// yet, a leaving not carried out yet, is called off
+					if err := mayCallOff(ctx, tx, r); err != nil {
+						return err
+					}
+					if _, err := tx.Exec(ctx, `UPDATE staff_requests SET status='revoked', updated_at=$2 WHERE id=$1`, r.id, now); err != nil {
+						return err
+					}
+					if err := addStep(ctx, tx, r.id, &u.ID, "revoke", note); err != nil {
+						return err
+					}
+					return push("sys.push.rq.revoked")
+				}
+				if r.kind != "leave" || r.status != "approved" {
+					return ErrInvalidState("only an approved leave can be called off")
+				}
+				if err := a.revokeLeave(ctx, tx, b, r, u, now); err != nil {
 					return err
 				}
 				if err := addStep(ctx, tx, r.id, &u.ID, "revoke", note); err != nil {
 					return err
 				}
 				return push("sys.push.rq.revoked")
-			}
-			if r.kind != "leave" || r.status != "approved" {
-				return ErrInvalidState("only an approved leave can be called off")
-			}
-			if err := a.revokeLeave(ctx, tx, b, r, u, now); err != nil {
-				return err
-			}
-			if err := addStep(ctx, tx, r.id, &u.ID, "revoke", note); err != nil {
-				return err
-			}
-			return push("sys.push.rq.revoked")
-		case "revoke_no":
-			if r.status != "approved" || r.revokeAsked == nil {
-				return ErrInvalidState("nobody asked to call this off")
-			}
-			if _, err := tx.Exec(ctx, `UPDATE staff_requests SET revoke_asked_at=NULL, revoke_from=NULL, revoke_note='', updated_at=$2
+			case "revoke_no":
+				if r.status != "approved" || r.revokeAsked == nil {
+					return ErrInvalidState("nobody asked to call this off")
+				}
+				if _, err := tx.Exec(ctx, `UPDATE staff_requests SET revoke_asked_at=NULL, revoke_from=NULL, revoke_note='', updated_at=$2
 				WHERE id=$1`, r.id, now); err != nil {
-				return err
+					return err
+				}
+				if err := addStep(ctx, tx, r.id, &u.ID, "revoke_no", note); err != nil {
+					return err
+				}
+				return push("sys.push.rq.revoke_no")
 			}
-			if err := addStep(ctx, tx, r.id, &u.ID, "revoke_no", note); err != nil {
-				return err
-			}
-			return push("sys.push.rq.revoke_no")
-		}
-		return nil
+			return nil
+		})
 	})
 	if err != nil {
 		return nil, err
