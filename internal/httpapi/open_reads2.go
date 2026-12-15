@@ -447,15 +447,19 @@ func (s *Server) openPromotions(c *gin.Context) {
 	loc := storeLoc(s.branchTZ(c, bid))
 	cur := s.storeCurrency(c, bid)
 	out := make([]gin.H, len(l))
-	for i, p := range l {
-		out[i] = gin.H{"id": sid(p.ID), "name": p.Name, "name_en": p.NameEn, "kind": p.Kind, "status": p.Status,
-			"live_now": p.LiveNow, "scope": p.Scope, "currency": cur, "threshold": p.Threshold, "value": p.Value,
-			"max_discount": p.MaxDiscount, "delivery": p.AppliesDelivery, "pickup": p.AppliesPickup,
-			"starts_at": tfmtp(loc, p.StartsAt), "ends_at": tfmtp(loc, p.EndsAt), "daily_start": p.DailyStart,
-			"daily_end": p.DailyEnd, "total_quota": p.TotalQuota, "per_phone_limit": p.PerPhoneLimit, "used": p.UsedCount,
-			"item_ids": sids(p.ItemIDs), "brand_ids": sids(p.BrandIDs), "head_office": p.HQPromotionID != nil}
+	for i := range l {
+		out[i] = openPromotionOf(&l[i], loc, cur)
 	}
 	c.JSON(200, gin.H{"data": out})
+}
+
+func openPromotionOf(p *app.Promotion, loc *time.Location, cur string) gin.H {
+	return gin.H{"id": sid(p.ID), "name": p.Name, "name_en": p.NameEn, "kind": p.Kind, "status": p.Status,
+		"live_now": p.LiveNow, "scope": p.Scope, "currency": cur, "threshold": p.Threshold, "value": p.Value,
+		"max_discount": p.MaxDiscount, "delivery": p.AppliesDelivery, "pickup": p.AppliesPickup,
+		"starts_at": tfmtp(loc, p.StartsAt), "ends_at": tfmtp(loc, p.EndsAt), "daily_start": p.DailyStart,
+		"daily_end": p.DailyEnd, "total_quota": p.TotalQuota, "per_phone_limit": p.PerPhoneLimit, "used": p.UsedCount,
+		"item_ids": sids(p.ItemIDs), "brand_ids": sids(p.BrandIDs), "head_office": p.HQPromotionID != nil}
 }
 
 func (s *Server) openCouponBatches(c *gin.Context) {
@@ -469,19 +473,23 @@ func (s *Server) openCouponBatches(c *gin.Context) {
 		return
 	}
 	out := make([]gin.H, len(l))
-	for i, b := range l {
-		var brand *string
-		if b.BrandID != nil {
-			x := sid(*b.BrandID)
-			brand = &x
-		}
-		out[i] = gin.H{"id": sid(b.ID), "name": b.Name, "name_en": b.NameEn, "kind": b.Kind, "source": b.Source,
-			"status": b.Status, "brand_id": brand, "currency": b.Currency, "value": b.Value, "threshold": b.Threshold,
-			"valid_days": b.ValidDays, "total_quota": b.TotalQuota, "per_customer": b.PerCustomer,
-			"order_kinds": b.OrderKinds, "issued": b.Stats.Issued, "used": b.Stats.Used, "open": b.Stats.Open,
-			"discount_given": b.Stats.Spent}
+	for i := range l {
+		out[i] = openBatchOf(&l[i])
 	}
 	c.JSON(200, gin.H{"data": out})
+}
+
+func openBatchOf(b *app.BatchRow) gin.H {
+	var brand *string
+	if b.BrandID != nil {
+		x := sid(*b.BrandID)
+		brand = &x
+	}
+	return gin.H{"id": sid(b.ID), "name": b.Name, "name_en": b.NameEn, "kind": b.Kind, "source": b.Source,
+		"status": b.Status, "brand_id": brand, "currency": b.Currency, "value": b.Value, "threshold": b.Threshold,
+		"valid_days": b.ValidDays, "total_quota": b.TotalQuota, "per_customer": b.PerCustomer,
+		"order_kinds": b.OrderKinds, "issued": b.Stats.Issued, "used": b.Stats.Used, "open": b.Stats.Open,
+		"discount_given": b.Stats.Spent}
 }
 
 // ---- staff ----
