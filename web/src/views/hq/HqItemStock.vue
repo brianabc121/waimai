@@ -13,7 +13,7 @@ import { optForm, type HQStockForm } from '../../hqItems'
 import { qtyText, type Channel, type OptionStockRow, unitLabel } from '../../stock'
 import type { OptionTemplate } from '../../types'
 
-interface Pick { id: number; name: string; unit: string; class: string }
+interface Pick { id: number; name: string; unit: string; class: string; no_piece?: boolean }
 const props = defineProps<{ base: string; templates: OptionTemplate[] }>()
 const f = defineModel<HQStockForm>({ required: true })
 
@@ -53,7 +53,7 @@ function back(id: number) { delete f.value.own[id] }
       <label class="field"><span>{{ t('ls.ie.stock_item') }}</span>
         <select v-model.number="f.stock_item_id" data-testid="hq-item-stock-item">
           <option :value="0">{{ t('ls.ie.stock_own') }}</option>
-          <option v-for="x in picks" :key="x.id" :value="x.id">{{ x.name }}</option>
+          <option v-for="x in picks.filter(p => !p.no_piece || p.id === f.stock_item_id)" :key="x.id" :value="x.id">{{ x.name }}</option>
         </select></label>
       <small class="muted">{{ t('ls.ie.stock_count') }}</small>
     </template>

@@ -949,6 +949,12 @@ func (a *App) RecountCount(ctx context.Context, u *User, branchID, docID int64, 
 				return ErrValidation("no such person in the store")
 			}
 		}
+		// only the lines named now: those asked again the last time were
+		// looked at since, and are not open to be changed once more
+		// (review 5b80f72 B08-1)
+		if _, err := tx.Exec(ctx, `UPDATE stock_count_lines SET recount=false, recount_by=NULL WHERE doc_id=$1 AND recount`, docID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE stock_count_lines SET recount=true, recount_by=$3, first_qty=COALESCE(first_qty, qty),
 			qty=NULL, typed='', counted_at=NULL, counted_by=NULL, book=NULL, pending=0, count_seq=NULL, waiting=0, making=0,
 			written_at=NULL, late=false

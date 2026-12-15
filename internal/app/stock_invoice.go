@@ -198,14 +198,23 @@ func matchInvoice(ctx context.Context, q Querier, merchantID int64, supplierID *
 		key := invoiceKey(name)
 		remembered := false
 		if key != "" {
-			var sid int64
+			// the name as it was taken before, in the unit this row is written
+			// in first. Its unit is this row's only when it was kept for the
+			// same unit and one of that is one of it: a row has no room for
+			// "1 kg is 1000 g", so anything else leaves the unit to be found
+			// by its name below, or picked by hand (review 5b80f72 B07-3)
+			var sid, ratio int64
 			var uid *int64
-			err := q.QueryRow(ctx, `SELECT stock_item_id, unit_id FROM stock_vendor_names n
+			var uk string
+			err := q.QueryRow(ctx, `SELECT stock_item_id, unit_id, ratio, unit_key FROM stock_vendor_names n
 				WHERE merchant_id=$1 AND name_key=$2 AND EXISTS (SELECT 1 FROM stock_items s WHERE s.id = n.stock_item_id AND NOT s.archived)
-				ORDER BY (supplier_key = $3) DESC, (unit_key = '') DESC, used_at DESC LIMIT 1`, merchantID, key, sup).Scan(&sid, &uid)
+				ORDER BY (supplier_key = $3) DESC, (unit_key = $4) DESC, used_at DESC LIMIT 1`, merchantID, key, sup, unitKey(x.UnitText)).
+				Scan(&sid, &uid, &ratio, &uk)
 			if err == nil {
-				x.StockItemID, x.Match, remembered = sid, "remembered", true
-				x.UnitID, x.UnitSure = uid, true
+				x.StockItemID, x.Match = sid, "remembered"
+				if uk == unitKey(x.UnitText) && ratio == stock.Milli {
+					x.UnitID, x.UnitSure, remembered = uid, true, true
+				}
 			} else if !isNoRows(err) {
 				return nil, err
 			}

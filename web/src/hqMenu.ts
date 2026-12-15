@@ -147,6 +147,9 @@ export function hqErr(e: unknown, cur = 'PHP'): string {
       return t('ls.mi.lp.over', { low: money(Number(e.details.low), cur), high: money(Number(e.details.high), cur) })
     const k = 'ls.e.' + e.code
     if (has(k)) return t(k)
+    // the quick 限量 of a good taken by recipe, where the list did not know
+    // it (STOCK_LIMIT_RECIPE: stock.ts)
+    if (has('kc.err.' + e.code)) return t('kc.err.' + e.code)
   }
   return (e as Error).message
 }

@@ -227,6 +227,10 @@ func (a *App) MakeBatch(ctx context.Context, u *User, branchID int64, in MakeInp
 	if utf8.RuneCountInString(in.Note) > makeNoteMax {
 		return nil, ErrValidation("the note is up to 200 characters")
 	}
+	// which one was made has to be said: makeSemis reads 0 as "all of them"
+	if in.StockItemID <= 0 {
+		return nil, ErrValidation("which semi-finished item was made")
+	}
 	if in.Batches <= 0 || in.Batches > makeBatchesMax {
 		return nil, ErrValidation("how many batches: more than 0, at most 100")
 	}

@@ -275,8 +275,10 @@ func (a *App) ImportStockOpening(ctx context.Context, u *User, branchID int64, c
 				return err
 			}
 			if r.Qty > 0 {
+				// a row of no price (or worth nothing) comes in as given: the
+				// last price paid stays what it was (KC16)
 				dl = append(dl, docLine{item: r.stockID, unitID: r.unitID, unitName: r.UnitName, unitQty: r.UnitQty, qty: r.Qty,
-					amt: *r.Amount})
+					amt: *r.Amount, gift: *r.Amount == 0})
 			}
 		}
 		if len(dl) > 0 {
@@ -409,11 +411,16 @@ func checkOpeningRows(ctx context.Context, q Querier, branchID, merchantID int64
 		forItem bool
 		units   []StockUnit
 	}
+	// by name: of two in use of one name, the one that stands for no good
+	// first (a good's own cannot be opened here), then the older, always the
+	// same one (as checkRecipeSheet reads them; review 5b80f72 B06-11). By
+	// code: that very stock item, whatever else has its name.
 	items := map[string]known{}
-	byCode := map[string]string{}  // a code (lower case) to its stock item's name
+	byID := map[int64]*known{}
+	byCode := map[string]int64{}   // a code (lower case) to its stock item
 	takenCode := map[string]bool{} // the codes of archived stock items
 	if err := rowsEach(ctx, q, `SELECT id, name, code, unit, for_item IS NOT NULL OR for_hq_item IS NOT NULL, archived FROM stock_items
-		WHERE merchant_id=$1 AND (NOT archived OR code <> '')`,
+		WHERE merchant_id=$1 AND (NOT archived OR code <> '') ORDER BY for_item IS NULL AND for_hq_item IS NULL DESC, id`,
 		[]any{merchantID}, func(r pgx.Rows) error {
 			var k known
 			var archived bool
@@ -424,9 +431,12 @@ func checkOpeningRows(ctx context.Context, q Querier, branchID, merchantID int64
 				takenCode[strings.ToLower(k.code)] = true
 				return nil
 			}
-			items[k.name] = k
+			byID[k.id] = &k
+			if _, has := items[k.name]; !has {
+				items[k.name] = k
+			}
 			if k.code != "" {
-				byCode[strings.ToLower(k.code)] = k.name
+				byCode[strings.ToLower(k.code)] = k.id
 			}
 			return nil
 		}); err != nil {
@@ -439,10 +449,10 @@ func checkOpeningRows(ctx context.Context, q Querier, branchID, merchantID int64
 		if err := r.Scan(&sid, &u.ID, &u.Name, &u.Factor); err != nil {
 			return err
 		}
-		for name, k := range items {
-			if k.id == sid {
-				k.units = append(k.units, u)
-				items[name] = k
+		if k := byID[sid]; k != nil {
+			k.units = append(k.units, u)
+			if n, has := items[k.name]; has && n.id == sid {
+				items[k.name] = *k
 			}
 		}
 		return nil
@@ -468,11 +478,13 @@ func checkOpeningRows(ctx context.Context, q Querier, branchID, merchantID int64
 		// a stock item of its code first, then of its name; a code of no
 		// stock item goes to the one of the name (or the new one)
 		lc := strings.ToLower(r.ItemCode)
-		if name, ok := byCode[lc]; ok && lc != "" {
-			if k, has := items[r.Name]; has && k.name != name {
+		var coded *known // the stock item of the row's code
+		if id, ok := byCode[lc]; ok && lc != "" {
+			if k, has := items[r.Name]; has && k.name != byID[id].name {
 				r.fail("code_taken")
 			} else {
-				r.Name = name
+				coded = byID[id]
+				r.Name = coded.name
 			}
 		} else if lc != "" && takenCode[lc] {
 			r.fail("code_taken")
@@ -486,6 +498,9 @@ func checkOpeningRows(ctx context.Context, q Querier, branchID, merchantID int64
 		}
 		seen[r.Name] = true
 		k, exists := items[r.Name]
+		if coded != nil {
+			k, exists = *coded, true
+		}
 		if exists && lc != "" && k.code != "" && strings.ToLower(k.code) != lc {
 			r.fail("code_differs")
 		}

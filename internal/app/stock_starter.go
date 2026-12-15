@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/stock"
 )
 
 // The starter sets (docs/INVENTORY_DESIGN.md §19, the fifth batch): what a
@@ -320,7 +322,9 @@ func checkStarter(in *StockStarterSet) error {
 		}
 		if it.Class != "semi" {
 			it.Parts, it.Batch = nil, 0
-		} else if len(it.Parts) > 0 && (it.Batch <= 0 || it.Batch > stockQtyMax) {
+		} else if it.Batch < 0 || it.Batch > stockQtyMax || len(it.Parts) > 0 && it.Batch <= 0 {
+			// with no parts too: a batch below 0 fails every merchant's turning
+			// stock on with this set (review 5b80f72 B06-16)
 			return ErrValidation("say how much one batch makes")
 		}
 		if len(it.Parts) > stockPartsMax {
@@ -359,6 +363,29 @@ func checkStarter(in *StockStarterSet) error {
 	for k := range items {
 		if loop(k) {
 			return Err(http.StatusUnprocessableEntity, "STOCK_SEMI_LOOP", "a prepared item cannot be made of itself")
+		}
+	}
+	// nor deeper than a sale takes apart (stock.MaxDepth, as stock.Loops
+	// counts it): a prepared item of prepared items of raw ones, no further
+	var deep func(k string, depth int) bool
+	deep = func(k string, depth int) bool {
+		it := items[k]
+		if it == nil || len(it.Parts) == 0 {
+			return false
+		}
+		if depth >= stock.MaxDepth {
+			return true
+		}
+		for _, p := range it.Parts {
+			if deep(p.Key, depth+1) {
+				return true
+			}
+		}
+		return false
+	}
+	for k := range items {
+		if deep(k, 0) {
+			return Err(http.StatusUnprocessableEntity, "STOCK_SEMI_LOOP", "a prepared item goes two levels deep at most")
 		}
 	}
 	for i := range in.Reasons {

@@ -341,7 +341,9 @@ extend({
   'kc.err.PURCHASE_TAKEN_IN': ['这张采购的东西已经入库了', 'What this purchase bought is in already'],
   'kc.err.BUY_PERSON': ['选店里的员工（不能是店主）', 'Pick someone of the staff (not the owner)'],
   'kc.err.SUPPLIER_OWED': ['还欠这个供应商钱，先结清再停用', 'The store still owes this supplier; settle up first'],
+  'kc.err.SUPPLIER_ORDERS': ['发给这家供应商的订货单还没收完（{nos}），先收货或关闭订货单再停用', 'Orders sent to this supplier are not all in ({nos}); take them in or close them first'],
   'kc.err.STOCK_FIX_LATE': ['入库单只能在 7 天内更正', 'A receipt can be corrected for 7 days only'],
+  'kc.err.STOCK_AMOUNT_BIG': ['第 {n} 行的金额太大了，检查单价和数量', 'Line {n}: the amount is too large; check the price and the quantity'],
 })
 // a price above the last: 15 → "+15%"
 export const pctUp = (n: number) => `+${n}%`

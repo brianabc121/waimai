@@ -243,7 +243,7 @@ func templateCols(currency string) []templateCol {
 		{"自取", 8, false, true, "是 / 否。不填：新商品为“是”，老商品不变。"},
 		{"需要制作", 10, false, true, "是 / 否。瓶装饮料这类不用后厨做的填“否”。"},
 		{"工作台", 12, false, false, "选填。填后厨工作台的名称，要和系统里的一致。"},
-		{"限量库存", 10, false, false, "选填。填数字就是按件扣库存、现在还剩这么多份；填“不限”取消。商品“用料”里选了扣库存里哪一样的，改的就是那一样的账面。按配方扣的商品在商品的“用料”里设；要一次给很多商品挂上原料或进货收的库存品，用后台“库存 → 配方 Excel”。"},
+		{"限量库存", 10, false, false, "选填。填数字就是按件扣库存、现在还剩这么多份；填“不限”取消；留空不动。导出的表这一格是空的（数量一直在变，原样导回不会把库存改回导出那时的数），要改才填。商品“用料”里选了扣库存里哪一样的，改的就是那一样的账面。按配方扣的商品不能在这里填数字，在商品的“用料”里设；要一次给很多商品挂上原料或进货收的库存品，用后台“库存 → 配方 Excel”。"},
 		{"选项模板", 16, false, false, "选填。填店里选项模板的名字，多个用逗号隔开，按顾客选的顺序，最多 10 个，例如：杯型，甜度，加料。模板要先在商品页“选项模板”里建好。每件商品都自带“商品备注”，不用填。更新时填“无”去掉。"},
 	}
 }
@@ -298,24 +298,9 @@ func (a *App) MenuTemplate(ctx context.Context, branchID int64, withMenu bool) (
 			note: "选填。这件商品在 " + p.Name + " 上的价格。不填就按店内价加价 " + strconv.FormatFloat(float64(p.Markup)/100, 'f', -1, 64) +
 				"% 后取整；更新时填“无”改回自动算。"})
 	}
-	// 限量库存: how many are left of an item by the piece (docs/INVENTORY_DESIGN.md §6.4)
-	limits := map[int64]int64{}
-	lrows, err := a.DB.Query(ctx, `SELECT i.id, floor(COALESCE(sl.qty, 0) / 1000.0)::bigint FROM menu_items i
-		JOIN menu_item_stock ms ON ms.item_id = i.id AND ms.mode = 'count'
-		LEFT JOIN stock_levels sl ON sl.stock_item_id = ms.stock_item_id AND sl.branch_id = i.branch_id
-		WHERE i.branch_id=$1`, branchID)
-	if err != nil {
-		return nil, err
-	}
-	for lrows.Next() {
-		var id, n int64
-		if err := lrows.Scan(&id, &n); err != nil {
-			lrows.Close()
-			return nil, err
-		}
-		limits[id] = n
-	}
-	lrows.Close()
+	// 限量库存 stays blank in what is given out: how many are left moves all
+	// day, and a sheet brought back as it is would set every item back to
+	// the number of the moment it was written (review 5b80f72 B11-5)
 	cats := []string{}
 	var rows [][]any
 	yn := func(b bool) string {
@@ -330,12 +315,9 @@ func (a *App) MenuTemplate(ctx context.Context, branchID int64, withMenu bool) (
 			continue
 		}
 		for _, it := range c.Items {
-			station, stock := "", any("")
+			station, stock := "", ""
 			if it.StationID != nil {
 				station = stationName[*it.StationID]
-			}
-			if n, ok := limits[it.ID]; ok {
-				stock = n
 			}
 			price, _ := strconv.ParseFloat(majorText(it.Price), 64)
 			names := []string{}

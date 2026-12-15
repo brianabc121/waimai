@@ -246,6 +246,14 @@ func errPriceRequired(line int) error {
 		map[string]any{"line": line})
 }
 
+// errAmountBig: a line's price or amount beyond what any delivery costs,
+// a slip of the hand (a barcode scanned into the price, review 5b80f72
+// B07-16) that would stand as a receipt and a debt of that size.
+func errAmountBig(line int) error {
+	return ErrD(http.StatusUnprocessableEntity, "STOCK_AMOUNT_BIG", "a price or an amount this large is a slip: look at the line again",
+		map[string]any{"line": line, "n": line + 1})
+}
+
 // stockPayLimit is how much a workbench person may pay a supplier from the
 // drawer at a time when taking its goods in (nil: may not).
 func stockPayLimit(u *User, branchID int64) *int64 {
@@ -568,6 +576,9 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 				(x.Amount != nil && *x.Amount < 0) || x.Short < 0 || x.Short > 1_000_000_000 {
 				return ErrValidation("every line needs how many and a price from 0")
 			}
+			if x.Price > moneyMax || x.Amount != nil && *x.Amount > moneyMax {
+				return errAmountBig(i)
+			}
 			x.RejectReason = strings.TrimSpace(x.RejectReason)
 			if utf8.RuneCountInString(x.RejectReason) > rejectReasonMax || len(x.PhotoIDs) > receiptPhotoMax {
 				return ErrValidation("why goods were refused is up to 40 characters, with up to 3 photos")
@@ -662,6 +673,9 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			if l.qty == 0 && l.amt != 0 {
 				return ErrValidation("a line all refused costs nothing")
 			}
+			if l.amt > moneyMax {
+				return errAmountBig(i)
+			}
 			if l.qty > 0 && l.amt <= 0 && !l.gift {
 				return errPriceRequired(i)
 			}
@@ -707,7 +721,7 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			}
 		}
 		// a price above the last by the store's line is marked
-		ups, err := markPrices(ctx, tx, branchID, dl)
+		ups, err := markPrices(ctx, tx, branchID, dl, fix != nil)
 		if err != nil {
 			return err
 		}
@@ -973,7 +987,7 @@ func receiveBack(ctx context.Context, tx pgx.Tx, branchID, docID int64, no strin
 // markPrices marks the lines whose price per base unit is above the
 // store's last by its line (inventory_settings.price_alert, 10% unless
 // set; 0 never) and says which, for the push.
-func markPrices(ctx context.Context, tx pgx.Tx, branchID int64, lines []docLine) ([]string, error) {
+func markPrices(ctx context.Context, tx pgx.Tx, branchID int64, lines []docLine, corrected bool) ([]string, error) {
 	var pct int
 	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT price_alert FROM inventory_settings WHERE branch_id=$1), 10)`, branchID).Scan(&pct)
 	if err != nil || pct == 0 {
@@ -987,19 +1001,44 @@ func markPrices(ctx context.Context, tx pgx.Tx, branchID int64, lines []docLine)
 	if err != nil {
 		return nil, err
 	}
+	// what was last paid: the book's last purchase. A receipt put right is
+	// not held against the one it replaces (taking that back leaves the
+	// book's last price as it was): against the last purchase still
+	// standing, of no receipt corrected since (review 5b80f72 B07-8)
+	type paid struct{ qty, amt int64 }
+	last := map[int64]paid{}
+	if corrected {
+		if err := rowsEach(ctx, tx, `SELECT DISTINCT ON (m.stock_item_id) m.stock_item_id, m.qty, m.amount FROM stock_moves m
+			LEFT JOIN stock_docs d ON d.id = m.doc_id
+			WHERE m.branch_id=$1 AND m.stock_item_id = ANY($2) AND m.kind IN ('receive', 'make_in', 'transfer_in') AND m.qty > 0 AND NOT m.gift
+				AND NOT (m.kind = 'receive' AND COALESCE(d.status = 'voided', false))
+			ORDER BY m.stock_item_id, m.id DESC`, []any{branchID, ids}, func(r pgx.Rows) error {
+			var id int64
+			var p paid
+			err := r.Scan(&id, &p.qty, &p.amt)
+			last[id] = p
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	} else {
+		for id, lv := range levels {
+			last[id] = paid{lv.LastQty, lv.LastAmt}
+		}
+	}
 	var out []string
 	for i := range lines {
 		l := &lines[i]
-		lv := levels[l.item]
-		if l.qty <= 0 || lv.LastQty <= 0 || lv.LastAmt <= 0 {
+		was := last[l.item]
+		if l.qty <= 0 || was.qty <= 0 || was.amt <= 0 {
 			continue
 		}
 		// what this line's price makes the last purchase's quantity cost
-		at := stock.MulDiv(l.amt, lv.LastQty, l.qty)
-		up := int(stock.MulDiv(at-lv.LastAmt, 100, lv.LastAmt))
+		at := stock.MulDiv(l.amt, was.qty, l.qty)
+		up := int(stock.MulDiv(at-was.amt, 100, was.amt))
 		if up >= pct {
 			l.priceUp = &up
-			out = append(out, fmt.Sprintf("%s +%d%%", lv.Name, up))
+			out = append(out, fmt.Sprintf("%s +%d%%", levels[l.item].Name, up))
 		}
 	}
 	return out, nil

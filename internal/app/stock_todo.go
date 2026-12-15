@@ -269,6 +269,9 @@ func semisDue(ctx context.Context, q Querier, branchID int64, b *ckBranch, now t
 // MakeEnough says a semi-finished item is enough for today (已经够了): it is
 // off the 库存待办 till the store's day is over.
 func (a *App) MakeEnough(ctx context.Context, u *User, branchID, itemID int64) error {
+	if itemID <= 0 {
+		return ErrNotFound
+	}
 	b, err := loadCkBranch(ctx, a.DB, branchID)
 	if err != nil {
 		return err

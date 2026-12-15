@@ -129,8 +129,18 @@ func waitingFor(ctx context.Context, q Querier, branchID int64, itemIDs []int64)
 // what wastes waiting held then (written by then, not approved, refused or
 // dropped by then); how often counts had changed it then (less the counts
 // taken since that changed it: each a 盘盈 or 盘亏 move).
+//
+// Written in a transaction, the book is locked first: a sale or a waste
+// approved takes the same lock before it writes, so what is read below of
+// orders not served, of the book and of wastes waiting is of one moment,
+// not of three with an order come in between (review 5b80f72 B08-3).
 func countSnapshot(ctx context.Context, q Querier, branchID, itemID int64, at *time.Time) (countSnap, error) {
 	var s countSnap
+	if tx, ok := q.(pgx.Tx); ok {
+		if _, err := lockLevels(ctx, tx, branchID, []int64{itemID}); err != nil {
+			return s, err
+		}
+	}
 	ps, err := pendingAt(ctx, q, branchID, []int64{itemID}, at)
 	if err != nil {
 		return s, err
