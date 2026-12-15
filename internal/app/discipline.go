@@ -208,6 +208,15 @@ func scanAction(row pgx.Row) (*actRow, error) {
 	return x, nil
 }
 
+// hiddenFromThePerson says the person it is about does not see it yet: a
+// draft, or a bonus the owner has not confirmed. Signing for it, its photos
+// and its words in another language go by the same as reading it (review
+// 5b80f72 B16-19: an unconfirmed bonus could be marked seen, its photos and
+// its reason read, by its number).
+func hiddenFromThePerson(status, level string) bool {
+	return status == "draft" || status == "pending_owner" && level == "bonus"
+}
+
 func loadAction(ctx context.Context, q Querier, id int64) (*actRow, error) {
 	return scanAction(q.QueryRow(ctx, actionSelect+` WHERE x.id=$1`, id))
 }
@@ -816,7 +825,7 @@ func (a *App) RevokeStaffActionKeyed(ctx context.Context, u *User, branchID, id 
 func (a *App) AckStaffAction(ctx context.Context, u *User, id int64, now time.Time) (*StaffAction, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		x, err := lockAction(ctx, tx, id)
-		if err != nil || x.UserID != u.ID {
+		if err != nil || x.UserID != u.ID || hiddenFromThePerson(x.Status, x.Level) {
 			return orNotFound(err)
 		}
 		if !x.view(u, now, false).CanAck {
@@ -902,7 +911,7 @@ func (a *App) MyStaffActionOf(ctx context.Context, u *User, id int64, lang strin
 		return nil, err
 	}
 	// a bonus the owner has not confirmed is not the person's yet
-	if x.UserID != u.ID || x.Status == "draft" || (x.Status == "pending_owner" && x.Level == "bonus") {
+	if x.UserID != u.ID || hiddenFromThePerson(x.Status, x.Level) {
 		return nil, orNotFound(nil)
 	}
 	v := x.view(u, now, false)
@@ -1221,18 +1230,18 @@ func (a *App) DropStaffActionFile(ctx context.Context, u *User, branchID, fileID
 // warnings in the store.
 func (a *App) StaffActionFileOf(ctx context.Context, u *User, fileID int64) (File, error) {
 	var branchID, owner int64
-	var status string
+	var status, level string
 	var data []byte
 	var object *string
-	err := a.DB.QueryRow(ctx, `SELECT x.branch_id, x.user_id, x.status, f.image, f.object FROM staff_action_files f
-		JOIN staff_actions x ON x.id = f.action_id WHERE f.id=$1`, fileID).Scan(&branchID, &owner, &status, &data, &object)
+	err := a.DB.QueryRow(ctx, `SELECT x.branch_id, x.user_id, x.status, x.level, f.image, f.object FROM staff_action_files f
+		JOIN staff_actions x ON x.id = f.action_id WHERE f.id=$1`, fileID).Scan(&branchID, &owner, &status, &level, &data, &object)
 	if isNoRows(err) {
 		return File{}, ErrNotFound
 	}
 	if err != nil {
 		return File{}, err
 	}
-	if (owner != u.ID || status == "draft") && mayDiscipline(u, branchID) != nil {
+	if (owner != u.ID || hiddenFromThePerson(status, level)) && mayDiscipline(u, branchID) != nil {
 		return File{}, ErrNotFound
 	}
 	return a.fileOf(ctx, data, object)
@@ -1257,7 +1266,7 @@ func (a *App) TranslateStaffAction(ctx context.Context, u *User, id int64, lang 
 	if err != nil {
 		return nil, err
 	}
-	if (x.UserID != u.ID || x.Status == "draft") && mayDiscipline(u, x.branchID) != nil {
+	if (x.UserID != u.ID || hiddenFromThePerson(x.Status, x.Level)) && mayDiscipline(u, x.branchID) != nil {
 		return nil, ErrNotFound
 	}
 	var from string

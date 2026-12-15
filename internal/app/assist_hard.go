@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -142,18 +143,30 @@ func (a *App) AdminHardCaseToEval(ctx context.Context, actor AdminActor, id int6
 	return a.hardCase(ctx, id)
 }
 
-// AdminDeleteHardCase deletes a hard case (one in the set stays there).
+// AdminDeleteHardCase deletes a hard case (one in the set stays there). Its
+// key stays behind: the next collection does not take it again.
 func (a *App) AdminDeleteHardCase(ctx context.Context, actor AdminActor, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM assist_hard_cases WHERE id=$1`, id)
-		if err != nil {
+		// its key, and what it was (the same conversation from another
+		// inquiry of the customer's is no new one either)
+		var key, same string
+		err := tx.QueryRow(ctx, `DELETE FROM assist_hard_cases WHERE id=$1 RETURNING key, `+hardSameKey(`source`, `reason`, `messages`), id).
+			Scan(&key, &same)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+		if _, err := tx.Exec(ctx, `INSERT INTO assist_hard_gone (key) VALUES ($1), ($2) ON CONFLICT (key) DO UPDATE SET at=now()`, key, same); err != nil {
+			return err
 		}
 		return adminAudit(ctx, tx, actor, "assistant.hard_case_delete", "assistant", id, nil)
 	})
+}
+
+// hardSameKey is the SQL of a deleted hard case's other mark: what it was.
+func hardSameKey(source, reason, messages string) string {
+	return fmt.Sprintf(`'same:' || md5(%s || '|' || %s || '|' || (%s)::text)`, source, reason, messages)
 }
 
 // AdminCollectHardCases takes the hard cases of the last two days now,
@@ -182,6 +195,10 @@ type hardCand struct {
 func (a *App) collectHardCases(ctx context.Context, since time.Time) (int, error) {
 	if _, err := a.DB.Exec(ctx, `DELETE FROM assist_hard_cases WHERE eval_case_id IS NULL AND created_at < now() - make_interval(days => $1)`,
 		hardKeepDays); err != nil {
+		return 0, err
+	}
+	// what was deleted is looked for two days back: a week is plenty
+	if _, err := a.DB.Exec(ctx, `DELETE FROM assist_hard_gone WHERE at < now() - interval '7 days'`); err != nil {
 		return 0, err
 	}
 	var cands []hardCand
@@ -229,7 +246,8 @@ func (a *App) collectHardCases(ctx context.Context, since time.Time) (int, error
 		sum := sha256.Sum256(fmt.Appendf(nil, "hard:%d:%s:%s:%d", cand.caseID, cand.source, cand.reason, cand.itemID))
 		key := hex.EncodeToString(sum[:12])
 		var have bool
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assist_hard_cases WHERE key=$1)`, key).Scan(&have); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assist_hard_cases WHERE key=$1)
+				OR EXISTS (SELECT 1 FROM assist_hard_gone WHERE key=$1)`, key).Scan(&have); err != nil {
 			return n, err
 		}
 		if have {
@@ -256,7 +274,8 @@ func (a *App) collectHardCases(ctx context.Context, since time.Time) (int, error
 		// the same conversation from another inquiry (a customer who asked
 		// the same again) is no new hard case
 		var same bool
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assist_hard_cases WHERE source=$1 AND reason=$2 AND messages=$3::jsonb)`,
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assist_hard_cases WHERE source=$1 AND reason=$2 AND messages=$3::jsonb)
+				OR EXISTS (SELECT 1 FROM assist_hard_gone WHERE key = `+hardSameKey(`$1`, `$2`, `$3::jsonb`)+`)`,
 			h.Source, h.Reason, jsonOf(h.Messages)).Scan(&same); err != nil {
 			return n, err
 		}
@@ -279,11 +298,16 @@ func (a *App) collectHardCases(ctx context.Context, since time.Time) (int, error
 
 // hardSecrets are the words that would say which store, brand or person it
 // was: masked along with phone numbers, order numbers and e-mails.
-func (a *App) hardSecrets(ctx context.Context, c *assistCase) []string {
-	out := a.customerSecrets(ctx, c.CustomerID)
+func (a *App) hardSecrets(ctx context.Context, c *assistCase) ([]string, error) {
+	out, err := a.customerSecrets(ctx, c.CustomerID)
+	if err != nil {
+		return nil, err
+	}
 	branch := c.BranchID
 	if c.Kind == "support" {
-		_ = a.DB.QueryRow(ctx, `SELECT COALESCE(branch_id, 0) FROM support_threads WHERE id=$1`, c.ThreadID).Scan(&branch)
+		if err := a.DB.QueryRow(ctx, `SELECT COALESCE(branch_id, 0) FROM support_threads WHERE id=$1`, c.ThreadID).Scan(&branch); err != nil {
+			return nil, err
+		}
 	}
 	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT name FROM branches WHERE id=$1 UNION SELECT name_en FROM branches WHERE id=$1
 		UNION SELECT m.name FROM merchants m JOIN branches b ON b.merchant_id=m.id WHERE b.id=$1
@@ -293,17 +317,23 @@ func (a *App) hardSecrets(ctx context.Context, c *assistCase) []string {
 		UNION SELECT u.username FROM users u WHERE u.id IN (SELECT staff_user_id FROM %[1]s WHERE assist_case_id=$3)`, msgTable(c.Kind)),
 		branch, c.CustomerID, c.ID)
 	if err != nil {
-		return out
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var v string
-		if rows.Scan(&v) == nil && strings.TrimSpace(v) != "" {
-			out = append(out, strings.TrimSpace(v))
+		var v *string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		if v != nil && strings.TrimSpace(*v) != "" {
+			out = append(out, strings.TrimSpace(*v))
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
-	return out
+	return out, nil
 }
 
 // hardFrom makes a hard case of an inquiry; ok is false when there is too
@@ -313,7 +343,13 @@ func (a *App) hardFrom(ctx context.Context, c *assistCase, cand hardCand) (*Assi
 	if err != nil {
 		return nil, false, err
 	}
-	secrets := a.hardSecrets(ctx, c)
+	// a hard case is kept in the clear for the whole platform: without the
+	// names to hide it is not kept at all (the next night tries again)
+	secrets, err := a.hardSecrets(ctx, c)
+	if err != nil {
+		log.Printf("assist: hard case of inquiry %d left out: %v", c.ID, err)
+		return nil, false, nil
+	}
 	mask := func(s string) string { return strings.TrimSpace(maskPII(s, secrets)) }
 	var lines []assistDebugLine
 	for _, m := range msgs {

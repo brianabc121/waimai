@@ -731,9 +731,9 @@ func (a *App) assistMayStart(ctx context.Context, q Querier, kind string, thread
 	var today, storeToday int
 	err := q.QueryRow(ctx, fmt.Sprintf(`SELECT
 		EXISTS (SELECT 1 FROM %s WHERE thread_id=$1 AND %s AND NOT bot AND sent_at > now() - make_interval(secs => $3)),
-		(SELECT count(*) FROM assist_cases WHERE kind=$2 AND thread_id=$1 AND started_at > now() - interval '1 day'),
+		(SELECT count(*) FROM assist_cases WHERE kind=$2 AND thread_id=$1 AND started_at > now() - interval '1 day' AND NOT only_forget),
 		(SELECT count(*) FROM assist_cases WHERE kind=$2 AND branch_id IS NOT DISTINCT FROM $4 AND $4 IS NOT NULL
-			AND started_at > now() - interval '1 day')`, msgs, staff),
+			AND started_at > now() - interval '1 day' AND NOT only_forget)`, msgs, staff),
 		threadID, kind, assistQuietFor.Seconds(), nullID(branchID)).Scan(&staffLately, &today, &storeToday)
 	if err != nil || staffLately || today >= assistPerCustomer || (branchID != 0 && storeToday >= cfg.DailyCases) {
 		return false, err

@@ -721,6 +721,18 @@ func (a *App) LeaveRecord(ctx context.Context, u *User, branchID, userID int64) 
 	if err := mayBoxRequests(u, branchID); err != nil {
 		return nil, err
 	}
+	// someone of this store, and a manager's or the owner's for the owner
+	// only, as their requests are (needsOwner): the record is read by the
+	// merchant, and a store's manager read anyone's of the merchant, the
+	// other stores' and the managers' with the notes on them (review 5b80f72
+	// B16-21)
+	role, err := roleOf(ctx, a.DB, branchID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if role == "" || userID != u.ID && u.RoleIn(branchID) != "owner" && (role == "manager" || role == "owner") {
+		return nil, ErrNotFound
+	}
 	b, err := loadRqBranch(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err

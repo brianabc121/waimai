@@ -340,8 +340,10 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 		}
 	})
 	// the cards of an order, by its link (the booking's page asks for them)
+	// (all the guest's cards at the store only signed in with the order's number)
 	api.GET("/customer/orders/:token/cards", func(c *gin.Context) {
-		out, err := s.App.OrderCardsByToken(c, c.Param("token"))
+		phone, _ := s.customerPhone(c)
+		out, err := s.App.OrderCardsByToken(c, c.Param("token"), phone)
 		reply(c, out, err)
 	})
 	api.PUT("/customer/orders/:token/cards", s.limit(s.publicWrites), func(c *gin.Context) {
@@ -353,12 +355,13 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 		if !bind(c, &in) {
 			return
 		}
-		id, err := s.App.SaveOrderCardByToken(c, c.Param("token"), in.CardID, in.LineID, in.CardInput)
+		phone, _ := s.customerPhone(c)
+		id, err := s.App.SaveOrderCardByToken(c, c.Param("token"), phone, in.CardID, in.LineID, in.CardInput)
 		if err != nil {
 			fail(c, err)
 			return
 		}
-		out, err := s.App.OrderCardsByToken(c, c.Param("token"))
+		out, err := s.App.OrderCardsByToken(c, c.Param("token"), phone)
 		reply(c, gin.H{"card_id": id, "cards": out}, err)
 	})
 

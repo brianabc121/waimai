@@ -174,6 +174,8 @@ func checkRelay(ctx context.Context, q Querier, b *Branch, brandID, relayID int6
 			return ErrD(http.StatusConflict, "RELAY_CHANGED", "a relay's orders are for its own time",
 				map[string]any{"service": r.service, "serve_at": r.serveAt})
 		}
+		// phone is the signed-in customer's own (customerPhone at the quote
+		// and the order): an order has no phone typed in at checkout
 		var in bool
 		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers c JOIN chat_group_members m ON m.customer_id = c.id
 			JOIN chat_groups g ON g.id = m.group_id WHERE c.phone=$1 AND m.left_at IS NULL AND g.status='active' AND m.group_id = ANY($2))`,

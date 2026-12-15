@@ -276,6 +276,13 @@ type CardViewer struct {
 // still be used: ok, off (no longer sold), sold_out, paused (the store takes
 // no orders now), early (not started yet), ended, gone (all claimed),
 // used, expired, or invalid (nothing to show this viewer).
+// unseen takes back what was read of a card the viewer may not see: it is
+// invalid, as one of nothing (review 5b80f72 B20-7: an order's card kept
+// its kind, a platform coupon's its name, value and where it works).
+func (c *CardView) unseen() {
+	*c = CardView{K: c.K, ID: c.ID, B: c.B, D: c.D, State: "invalid"}
+}
+
 type CardView struct {
 	K     string `json:"k"`
 	ID    int64  `json:"id"`
@@ -828,13 +835,13 @@ func (a *App) viewOrders(ctx context.Context, v CardViewer, cs []*CardView, lang
 		switch v.Kind {
 		case "customer":
 			if customer == nil || *customer != v.CustomerID {
-				c.PublicNo, c.Total, c.Currency, c.Slug, c.BrandColor = "", 0, "", "", ""
+				c.unseen()
 				continue
 			}
 			c.Token = a.orderToken(nonce)
 		case "store":
 			if bid != v.BranchID {
-				c.PublicNo, c.Total, c.Currency, c.Slug, c.BrandColor = "", 0, "", "", ""
+				c.unseen()
 				continue
 			}
 		}

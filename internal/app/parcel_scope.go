@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -15,19 +16,23 @@ import (
 // names, phones or addresses. The zero scope is the whole store, as the
 // owner, a manager or a cashier sees it.
 type ParcelScope struct {
-	// Warehouse and Point say the person holds the post; WarehouseID and
-	// PointID the one place it keeps them to (0: every one).
-	Warehouse   bool
-	WarehouseID int64
-	Point       bool
-	PointID     int64
-	Partner     bool
+	// Warehouse and Point say the person holds the post; WarehouseIDs and
+	// PointIDs the places it keeps them to (none: every one).
+	Warehouse    bool
+	WarehouseIDs []int64
+	Point        bool
+	PointIDs     []int64
+	Partner      bool
 }
 
 // ParcelScope reads the user's scope in a parcel store from their posts.
-// Only someone whose role there is staff is kept to anything.
+// Only someone whose role there is staff is kept to anything. Posts at two
+// warehouses keep the person to both, and a post at every warehouse to
+// none, whatever order the posts come in (review 5b80f72 B15b-12: the last
+// post read was the one place).
 func (u *User) ParcelScope(branchID int64) ParcelScope {
 	var sc ParcelScope
+	allWh, allPt := false, false
 	for _, r := range u.Roles {
 		if r.BranchID != branchID || r.Role != "staff" {
 			continue
@@ -36,24 +41,39 @@ func (u *User) ParcelScope(branchID int64) ParcelScope {
 			switch p.Kind {
 			case PostWarehouse:
 				sc.Warehouse = true
-				if p.WarehouseID != nil {
-					sc.WarehouseID = *p.WarehouseID
+				if p.WarehouseID == nil {
+					allWh = true
+				} else if !slices.Contains(sc.WarehouseIDs, *p.WarehouseID) {
+					sc.WarehouseIDs = append(sc.WarehouseIDs, *p.WarehouseID)
 				}
 				sc.Partner = sc.Partner || p.Partner
 			case PostPickup:
 				sc.Point = true
-				if p.PointID != nil {
-					sc.PointID = *p.PointID
+				if p.PointID == nil {
+					allPt = true
+				} else if !slices.Contains(sc.PointIDs, *p.PointID) {
+					sc.PointIDs = append(sc.PointIDs, *p.PointID)
 				}
 				sc.Partner = sc.Partner || p.Partner
 			}
 		}
 	}
+	if allWh {
+		sc.WarehouseIDs = nil
+	}
+	if allPt {
+		sc.PointIDs = nil
+	}
 	return sc
 }
 
-// kept says the scope keeps the person to one warehouse or one point.
-func (sc ParcelScope) kept() bool { return sc.WarehouseID != 0 || sc.PointID != 0 }
+// kept says the scope keeps the person to some warehouses or points.
+func (sc ParcelScope) kept() bool { return len(sc.WarehouseIDs) > 0 || len(sc.PointIDs) > 0 }
+
+// InWarehouse says a warehouse is one the person works in.
+func (sc ParcelScope) InWarehouse(id int64) bool {
+	return len(sc.WarehouseIDs) == 0 || slices.Contains(sc.WarehouseIDs, id)
+}
 
 func (sc ParcelScope) or(parts []string) string {
 	if len(parts) == 0 {
@@ -70,18 +90,18 @@ func (sc ParcelScope) parcelsWhere(args *[]any) string {
 	}
 	var parts []string
 	if sc.Warehouse {
-		if sc.WarehouseID == 0 {
+		if len(sc.WarehouseIDs) == 0 {
 			return ""
 		}
-		*args = append(*args, sc.WarehouseID)
-		parts = append(parts, `p.warehouse_id=$`+strconv.Itoa(len(*args)))
+		*args = append(*args, sc.WarehouseIDs)
+		parts = append(parts, `p.warehouse_id = ANY($`+strconv.Itoa(len(*args))+`)`)
 	}
 	if sc.Point {
-		if sc.PointID == 0 {
+		if len(sc.PointIDs) == 0 {
 			return ""
 		}
-		*args = append(*args, sc.PointID)
-		parts = append(parts, `p.shipment_id IN (SELECT order_id FROM parcel_shipments WHERE point_id=$`+strconv.Itoa(len(*args))+`)`)
+		*args = append(*args, sc.PointIDs)
+		parts = append(parts, `p.shipment_id IN (SELECT order_id FROM parcel_shipments WHERE point_id = ANY($`+strconv.Itoa(len(*args))+`))`)
 	}
 	return sc.or(parts)
 }
@@ -94,19 +114,19 @@ func (sc ParcelScope) shipmentsWhere(args *[]any) string {
 	}
 	var parts []string
 	if sc.Warehouse {
-		if sc.WarehouseID == 0 {
+		if len(sc.WarehouseIDs) == 0 {
 			return ""
 		}
-		*args = append(*args, sc.WarehouseID)
-		parts = append(parts, `o.id IN (SELECT shipment_id FROM parcels WHERE warehouse_id=$`+strconv.Itoa(len(*args))+`
+		*args = append(*args, sc.WarehouseIDs)
+		parts = append(parts, `o.id IN (SELECT shipment_id FROM parcels WHERE warehouse_id = ANY($`+strconv.Itoa(len(*args))+`)
 			AND shipment_id IS NOT NULL)`)
 	}
 	if sc.Point {
-		if sc.PointID == 0 {
+		if len(sc.PointIDs) == 0 {
 			return ""
 		}
-		*args = append(*args, sc.PointID)
-		parts = append(parts, `o.id IN (SELECT order_id FROM parcel_shipments WHERE point_id=$`+strconv.Itoa(len(*args))+`)`)
+		*args = append(*args, sc.PointIDs)
+		parts = append(parts, `o.id IN (SELECT order_id FROM parcel_shipments WHERE point_id = ANY($`+strconv.Itoa(len(*args))+`))`)
 	}
 	return sc.or(parts)
 }

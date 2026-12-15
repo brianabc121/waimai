@@ -82,7 +82,10 @@ async function arrive(b: Arrive) {
   try {
     bookings.value = (await post<{ bookings: Arrive[] }>(`/stores/${encodeURIComponent(props.slug)}/arrive/${b.order_id}`)).bookings
     arrived.value = b.order_id
-  } catch (e) { error.value = e instanceof ApiError && e.code === 'NOT_CONFIRMED' ? t('bk.tk.not_confirmed') : qErr(e) }
+  } catch (e) {
+    error.value = e instanceof ApiError && e.code === 'NOT_CONFIRMED' ? t('bk.tk.not_confirmed')
+      : e instanceof ApiError && e.code === 'TABLE_AT_DESK' ? t('bk.tk.table_at_desk') : qErr(e)
+  }
   busy.value = false
 }
 const hmOf = (iso: string) => new Date(iso).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })

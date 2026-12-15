@@ -224,6 +224,11 @@ func checkSwap(ctx context.Context, q Querier, b *rqBranch, userID int64, in *Sw
 				return ErrValidation("give the shift to someone else")
 			}
 			peer = in.To
+			// a colleague of the store first: who has a shift or a leave then,
+			// and their name, is not told of anyone at all (review 5b80f72 B16-11)
+			if err := swapColleague(rp, peer); err != nil {
+				return err
+			}
 			if err := freeFor(ctx, q, peer, x.starts, x.ends, x.id); err != nil {
 				return err
 			}
@@ -253,9 +258,8 @@ func checkSwap(ctx context.Context, q Querier, b *rqBranch, userID int64, in *Sw
 		return ErrValidation("mode is swap, give or pickup")
 	}
 	if peer != 0 {
-		pk := rotaWho{user: peer}.key()
-		if !rp.has(pk) || slices.ContainsFunc(rp.people, func(p RotaPerson) bool { return p.Who == pk && p.Role == "owner" }) {
-			return ErrValidation("the colleague works in the store, and is not the owner")
+		if err := swapColleague(rp, peer); err != nil {
+			return err
 		}
 		in.PeerID = &peer
 	}
@@ -276,6 +280,16 @@ func checkSwap(ctx context.Context, q Querier, b *rqBranch, userID int64, in *Sw
 	}
 	if asked {
 		return errSwapAsked
+	}
+	return nil
+}
+
+// swapColleague checks the one a shift is swapped with or given to works
+// in the store and is not the owner.
+func swapColleague(rp *rotaPeople, peer int64) error {
+	pk := rotaWho{user: peer}.key()
+	if !rp.has(pk) || slices.ContainsFunc(rp.people, func(p RotaPerson) bool { return p.Who == pk && p.Role == "owner" }) {
+		return ErrValidation("the colleague works in the store, and is not the owner")
 	}
 	return nil
 }

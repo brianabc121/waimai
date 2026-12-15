@@ -930,6 +930,17 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 		if err := addStep(ctx, tx, id, &u.ID, "filed", ""); err != nil {
 			return err
 		}
+		// filled in for someone by a manager where the store has the owner
+		// decide this kind: it waits for the owner, as the person's own
+		// would (review 5b80f72 B16-10: approved at once, the comp hours of
+		// an overtime were given with no owner's look)
+		if role != "owner" && approver == "owner" {
+			approvers, err := requestApprovers(ctx, tx, b.id, who, true)
+			if err != nil {
+				return err
+			}
+			return pushRequest(ctx, tx, approvers, r, "sys.push.rq.new", u.DisplayName, "", true)
+		}
 		if err := a.approve(ctx, tx, b, r, u, nil, now); err != nil {
 			return err
 		}
@@ -2409,10 +2420,13 @@ func (a *App) remindRequestsAt(ctx context.Context, now time.Time) (int, error) 
 	if err != nil {
 		return n, err
 	}
-	// the photos of a leave, kept the store's days once it was decided
+	// the photos of a leave, kept the store's days once it was decided, or
+	// since it was taken back or sent back and left so: those have no
+	// decision's time, and their photos were kept for ever (review 5b80f72
+	// B16-20)
 	tag, err := a.DB.Exec(ctx, `UPDATE staff_request_files f SET image=NULL, object=NULL, purged_at=$1::timestamptz
-		FROM staff_requests r WHERE r.id = f.request_id AND f.purged_at IS NULL AND r.kind='leave' AND r.decided_at IS NOT NULL
-			AND r.status <> 'pending' AND r.decided_at < $1::timestamptz - make_interval(days =>
+		FROM staff_requests r WHERE r.id = f.request_id AND f.purged_at IS NULL AND r.kind='leave' AND r.status <> 'pending'
+			AND COALESCE(r.decided_at, r.updated_at) < $1::timestamptz - make_interval(days =>
 				COALESCE((SELECT s.proof_days FROM request_settings s WHERE s.branch_id = r.branch_id), 90))`, now)
 	if err != nil {
 		return n, err

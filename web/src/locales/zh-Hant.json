@@ -13944,6 +13944,7 @@
 "bk.tk.none_today":"你今天在這家店沒有預約。",
 "bk.tk.login":"登入後簽到",
 "bk.tk.not_confirmed":"這個預約店裡還沒確認，請到前臺問一下。",
+"bk.tk.table_at_desk":"約的是計時場地，請到前臺告訴店員，由店員開台計時。",
 "bk.w.break":"我要休息",
 "bk.w.break_set":"已休息 {n} 分鐘，排鍾板上會看到",
 "bk.pf.title":"資料卡",

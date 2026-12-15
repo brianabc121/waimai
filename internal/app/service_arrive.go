@@ -71,6 +71,8 @@ func (a *App) MyBookingsToday(ctx context.Context, slug string, customerID int64
 	return out, rows.Err()
 }
 
+var errTableAtDesk = Err(http.StatusConflict, "TABLE_AT_DESK", "a booked table is opened by the staff: please tell them you are here")
+
 // CustomerArrive checks a guest's booking in from the door's code.
 func (a *App) CustomerArrive(ctx context.Context, slug string, customerID, orderID int64) error {
 	list, err := a.MyBookingsToday(ctx, slug, customerID)
@@ -91,6 +93,18 @@ func (a *App) CustomerArrive(ctx context.Context, slug string, customerID, order
 	}
 	if mine.Status == SvcArrived {
 		return nil
+	}
+	// A booked table is opened at the desk: checking in starts its time and
+	// its charge, and a tap on the store's public page is no proof the guest
+	// is there (up to three hours early, across another guest's booking of the
+	// same table before theirs: review 5b80f72 B14-12).
+	var table bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM timed_sessions WHERE order_id=$1 AND state=$2)`,
+		orderID, TimedPlanned).Scan(&table); err != nil {
+		return err
+	}
+	if table {
+		return errTableAtDesk
 	}
 	return a.ArriveService(ctx, orderID, Actor{Type: "customer", ID: customerID})
 }

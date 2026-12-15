@@ -152,12 +152,8 @@ func examFor(ctx context.Context, q Querier, s *trainingScope, id int64, lock bo
 }
 
 func examRules(ctx context.Context, q Querier, examID int64) ([]TrainingRule, error) {
-	rows, err := q.Query(ctx, `SELECT r.target, r.ref, CASE
-			WHEN r.target = 'user' THEN coalesce((SELECT display_name FROM users WHERE id::text = r.ref), '')
-			WHEN r.target = 'post' AND r.ref LIKE 'station:%' THEN coalesce((SELECT name FROM kitchen_stations
-				WHERE id::text = substr(r.ref, 9)), '')
-			ELSE '' END
-		FROM training_exam_rules r WHERE r.exam_id=$1 ORDER BY r.id`, examID)
+	rows, err := q.Query(ctx, `SELECT r.target, r.ref, `+ruleName+`
+		FROM training_exam_rules r JOIN training_exams m ON m.id = r.exam_id WHERE r.exam_id=$1 ORDER BY r.id`, examID)
 	if err != nil {
 		return nil, err
 	}
@@ -428,6 +424,9 @@ func cleanExam(ctx context.Context, q Querier, s *trainingScope, in ExamInput) (
 		rules = append(rules, r)
 	}
 	if in.Rules, err = checkRules(rules); err != nil {
+		return in, err
+	}
+	if err := checkRuleRefs(ctx, q, s.merchant, in.Rules); err != nil {
 		return in, err
 	}
 	if !in.AllBranches {

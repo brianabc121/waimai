@@ -333,8 +333,11 @@ func (a *App) runAssistLearn(ctx context.Context, j assistJob) error {
 		st.Used["k"+strconv.Itoa(i+1)] = id
 	}
 	var workID int64
-	if err := a.DB.QueryRow(ctx, `INSERT INTO assist_learn_work (branch_id, case_id, note_by, state) VALUES ($1,$2,$3,$4) RETURNING id`,
-		c.BranchID, c.ID, nullID(ratedBy), jsonOf(st)).Scan(&workID); err != nil {
+	if err := a.DB.QueryRow(ctx, `INSERT INTO assist_learn_work (branch_id, case_id, note_by) VALUES ($1,$2,$3) RETURNING id`,
+		c.BranchID, c.ID, nullID(ratedBy)).Scan(&workID); err != nil {
+		return err
+	}
+	if err := a.saveLearnState(ctx, workID, &st); err != nil {
 		return err
 	}
 	if err := done(); err != nil {
@@ -500,8 +503,26 @@ var learnNext = map[string]string{"extract": "trial", "trial": "judge", "judge":
 // learnSend asks a step's questions: as a batch where the step and the
 // service allow it, else now, one after the other.
 func (a *App) learnSend(ctx context.Context, workID int64, stage string, asks []learnAsk) error {
-	if _, err := a.DB.Exec(ctx, `UPDATE assist_learn_work SET stage=$2, state = jsonb_set(state, '{asked}', state->'asked' || jsonb_build_object($2::text, $3::int)),
-			updated_at=now() WHERE id=$1`, workID, stage, len(asks)); err != nil {
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT state FROM assist_learn_work WHERE id=$1 FOR UPDATE`, workID).Scan(&raw); err != nil {
+			return err
+		}
+		st, err := a.openLearnState(ctx, workID, raw)
+		if err != nil {
+			return err
+		}
+		if st.Asked == nil {
+			st.Asked = map[string]int{}
+		}
+		st.Asked[stage] = len(asks)
+		sealed, err := a.sealLearnState(ctx, workID, st)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE assist_learn_work SET stage=$2, state=$3, updated_at=now() WHERE id=$1`, workID, stage, sealed)
+		return err
+	}); err != nil {
 		return err
 	}
 	if len(asks) == 0 {
@@ -549,8 +570,8 @@ func (a *App) learnGot(ctx context.Context, workID int64, stage string, n int, t
 		if err != nil {
 			return err
 		}
-		var st learnState
-		if err := json.Unmarshal(raw, &st); err != nil {
+		st, err := a.openLearnState(ctx, workID, raw)
+		if err != nil {
 			return err
 		}
 		if st.Answers == nil {
@@ -564,7 +585,11 @@ func (a *App) learnGot(ctx context.Context, workID int64, stage string, n int, t
 		if len(st.Answers[stage]) >= st.Asked[stage] {
 			all, next = true, learnNext[stage]
 		}
-		_, err = tx.Exec(ctx, `UPDATE assist_learn_work SET stage=$2, state=$3, updated_at=now() WHERE id=$1`, workID, next, jsonOf(st))
+		sealed, err := a.sealLearnState(ctx, workID, st)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE assist_learn_work SET stage=$2, state=$3, updated_at=now() WHERE id=$1`, workID, next, sealed)
 		return err
 	})
 	if err != nil || !all {
@@ -580,8 +605,8 @@ func (a *App) learnAfter(ctx context.Context, workID int64, stage string) error 
 	if err := a.DB.QueryRow(ctx, `SELECT branch_id, case_id, state FROM assist_learn_work WHERE id=$1`, workID).Scan(&branchID, &caseID, &raw); err != nil {
 		return err
 	}
-	var st learnState
-	if err := json.Unmarshal(raw, &st); err != nil {
+	st, err := a.openLearnState(ctx, workID, raw)
+	if err != nil {
 		return err
 	}
 	c, err := a.loadAssistCase(ctx, a.DB, caseID, false)
@@ -597,16 +622,43 @@ func (a *App) learnAfter(ctx context.Context, workID int64, stage string) error 
 	}
 	switch stage {
 	case "extract":
-		return a.learnChecked(ctx, c, workID, &st)
+		return a.learnChecked(ctx, c, workID, st)
 	case "trial":
-		return a.learnJudge(ctx, c, workID, &st)
+		return a.learnJudge(ctx, c, workID, st)
 	default:
-		return a.learnApply(ctx, c, workID, &st)
+		return a.learnApply(ctx, c, workID, st)
 	}
 }
 
+// The learning's work holds the conversation's lines and other customers'
+// questions for its trials: sealed with the month's chat key, as the chat
+// itself (docs/SECURITY_DESIGN.md §6.2.3).
+func learnWhat(workID int64) string {
+	return "assist_learn_work.state:" + strconv.FormatInt(workID, 10)
+}
+
+func (a *App) sealLearnState(ctx context.Context, workID int64, st *learnState) ([]byte, error) {
+	return a.seal(ctx, "chat", learnWhat(workID), jsonOf(st))
+}
+
+func (a *App) openLearnState(ctx context.Context, workID int64, sealed []byte) (*learnState, error) {
+	raw, err := a.open(ctx, learnWhat(workID), sealed)
+	if err != nil {
+		return nil, err
+	}
+	var st learnState
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
 func (a *App) saveLearnState(ctx context.Context, workID int64, st *learnState) error {
-	_, err := a.DB.Exec(ctx, `UPDATE assist_learn_work SET state=$2, updated_at=now() WHERE id=$1`, workID, jsonOf(st))
+	sealed, err := a.sealLearnState(ctx, workID, st)
+	if err != nil {
+		return err
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE assist_learn_work SET state=$2, updated_at=now() WHERE id=$1`, workID, sealed)
 	return err
 }
 
@@ -1274,7 +1326,11 @@ func (a *App) learnApply(ctx context.Context, c *assistCase, workID int64, st *l
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE assist_learn_work SET stage='done', state=$2, updated_at=now() WHERE id=$1`, workID, jsonOf(st))
+		sealed, err := a.sealLearnState(ctx, workID, st)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE assist_learn_work SET stage='done', state=$2, updated_at=now() WHERE id=$1`, workID, sealed)
 		return err
 	})
 	if err != nil {

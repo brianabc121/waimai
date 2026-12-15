@@ -55,8 +55,16 @@ func (a *App) sealReceiver(ctx context.Context, tx pgx.Tx, orderID int64, r Rece
 }
 
 // ReceiverIDOf is a shipment's receiver ID for the store's staff: each
-// reading is written down.
-func (a *App) ReceiverIDOf(ctx context.Context, branchID, orderID int64, actor Actor) (*ReceiverID, error) {
+// reading is written down. Someone kept to a warehouse or a point reads only
+// the shipments there, and a partner's people none: they see the marks, not
+// who the parcels are for (review 5b80f72 B15b-2).
+func (a *App) ReceiverIDOf(ctx context.Context, branchID, orderID int64, sc ParcelScope, actor Actor) (*ReceiverID, error) {
+	if sc.Partner {
+		return nil, errOutOfScope
+	}
+	if err := a.ParcelInScope(ctx, branchID, sc, "shipment", orderID); err != nil {
+		return nil, err
+	}
 	var sealed []byte
 	var deleted *time.Time
 	err := a.DB.QueryRow(ctx, `SELECT id_sealed, id_deleted_at FROM parcel_shipments WHERE order_id=$1 AND branch_id=$2`,

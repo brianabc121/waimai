@@ -195,7 +195,7 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		if !bind(c, &in) {
 			return
 		}
-		in.Keep = parcelScope(c, bid).WarehouseID
+		in.Keep = parcelScope(c, bid).WarehouseIDs
 		out, err := s.App.TakeIn(c, bid, in, staffActor(c))
 		replyParcel(c, bid, out, err)
 	}))

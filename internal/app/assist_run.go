@@ -480,16 +480,19 @@ func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
 	if err != nil {
 		return err
 	}
+	var msgID int64
+	if l := w.lastCustomer(); l != nil {
+		msgID = l.msgID
+	}
+	// every call of the card is the case's: the store's route and daily
+	// tokens, the customer's names and phones hidden
+	ctx = a.assistUse(ctx, c, msgID, "summary")
 	if c.Kind == "store" {
 		if w.products, err = a.assistProducts(ctx, w, w.customerText(), nil); err != nil {
 			return err
 		}
 	}
 	w.send = a.assistRolling(ctx, w)
-	var msgID int64
-	if l := w.lastCustomer(); l != nil {
-		msgID = l.msgID
-	}
 	s := &assistSummary{Intent: c.Intent, Urgent: c.Urgent, Fields: c.Fields, Missing: []string{}, Answered: c.Answered, Next: []assistNext{},
 		Lang: w.facts.StoreLang}
 	if s.Answered == nil {
@@ -497,7 +500,7 @@ func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
 	}
 	if len(w.lines) == 0 {
 		s.Inferred = true
-	} else if out, err := a.assistSummaryOf(a.assistUse(ctx, c, msgID, "summary"), w); err != nil {
+	} else if out, err := a.assistSummaryOf(ctx, w); err != nil {
 		log.Printf("assist: case %d: summary: %v", c.ID, err)
 		s.Inferred = true
 	} else {

@@ -32,10 +32,10 @@ type InboundInput struct {
 	// mismatch, confirm) with a note.
 	Problem     string `json:"problem"`
 	ProblemNote string `json:"problem_note"`
-	// Keep is the one warehouse of a member of staff kept to it
-	// (ParcelScope): parcels go in there, and another warehouse's are not
-	// theirs to change.
-	Keep int64 `json:"-"`
+	// Keep are the warehouses of a member of staff kept to some
+	// (ParcelScope): parcels go in one of them (kept to one: that one), and
+	// another warehouse's are not theirs to change.
+	Keep []int64 `json:"-"`
 }
 
 var parcelProblems = []string{"banned", "damaged", "missing", "mismatch", "confirm"}
@@ -145,8 +145,11 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 		if err != nil {
 			return err
 		}
-		if in.Keep != 0 {
-			in.WarehouseID = in.Keep
+		switch {
+		case len(in.Keep) == 1 || len(in.Keep) > 1 && in.WarehouseID == 0:
+			in.WarehouseID = in.Keep[0]
+		case len(in.Keep) > 1 && !slices.Contains(in.Keep, in.WarehouseID):
+			return ErrValidation("choose one of your warehouses")
 		}
 		if in.WarehouseID == 0 {
 			ws, err := warehousesOf(ctx, tx, branchID, true)
@@ -184,7 +187,7 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 		var was string
 		err = tx.QueryRow(ctx, `SELECT id, member_id, status, warehouse_id FROM parcels WHERE branch_id=$1 AND tracking=$2 FOR UPDATE`,
 			branchID, in.Tracking).Scan(&id, &owner, &was, &wasIn)
-		if err == nil && in.Keep != 0 && was != "forecast" && (wasIn == nil || *wasIn != in.Keep) {
+		if err == nil && len(in.Keep) > 0 && was != "forecast" && (wasIn == nil || !slices.Contains(in.Keep, *wasIn)) {
 			return errOtherWarehouse
 		}
 		first := false

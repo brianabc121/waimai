@@ -8939,6 +8939,7 @@
  "bk.tk.none_today": "Vous n’avez pas de réservation ici aujourd’hui.",
  "bk.tk.login": "Connectez-vous pour signaler votre arrivée",
  "bk.tk.not_confirmed": "Le magasin n’a pas encore confirmé cette réservation. Demandez à l’accueil.",
+ "bk.tk.table_at_desk": "Cette réservation concerne une table au temps. Prévenez le personnel à l’accueil, qui l’ouvrira.",
  "bk.w.break": "Faire une pause",
  "bk.w.break_set": "En pause {n} min ; le tableau l’affiche",
  "bk.pf.title": "Fiches",

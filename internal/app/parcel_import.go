@@ -263,8 +263,8 @@ func validPhotoLink(s string) bool {
 // forecast, the mark, or without a name; a partner sees the marks only.
 func (a *App) ImportInbound(ctx context.Context, branchID int64, sc ParcelScope, warehouseID int64, content []byte, apply bool,
 	actor Actor) (*ParcelImport, error) {
-	if sc.WarehouseID != 0 {
-		warehouseID = sc.WarehouseID
+	if len(sc.WarehouseIDs) > 0 && !slices.Contains(sc.WarehouseIDs, warehouseID) {
+		warehouseID = sc.WarehouseIDs[0]
 	}
 	cells, lines, col, err := a.readSheet(ctx, content, parcelInboundCols, "tracking", "kg")
 	if err != nil {
@@ -308,7 +308,7 @@ func (a *App) ImportInbound(ctx context.Context, branchID int64, sc ParcelScope,
 			}
 		}
 		ins[i] = InboundInput{Tracking: r.Tracking, Courier: r.Courier, WarehouseID: warehouseID, Mark: r.Mark, WeightG: r.WeightG,
-			L: r.L, W: r.W, H: r.H, Shelf: r.Shelf, Keep: sc.WarehouseID}
+			L: r.L, W: r.W, H: r.H, Shelf: r.Shelf, Keep: sc.WarehouseIDs}
 		if r.Result == "" {
 			probe := ins[i]
 			if err := probe.clean(); err != nil {
@@ -360,7 +360,7 @@ func (a *App) ImportInbound(ctx context.Context, branchID int64, sc ParcelScope,
 			}
 		case err != nil:
 			return nil, err
-		case status != "forecast" && sc.WarehouseID != 0 && (in == nil || *in != sc.WarehouseID):
+		case status != "forecast" && len(sc.WarehouseIDs) > 0 && (in == nil || !sc.InWarehouse(*in)):
 			r.fail("warehouse", nil)
 		case status == "forecast":
 			if member != nil && owner != nil && *owner != member.ID {

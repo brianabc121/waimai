@@ -276,6 +276,12 @@ func (a *App) SaveGroupSchedule(ctx context.Context, branchID int64, u *User, id
 			if err := groupMayUse(u, branchID, brand); err != nil {
 				return err
 			}
+			// a schedule stays with its brand: its groups and offers are
+			// checked against it, and it runs and is listed under it
+			if in.BrandID != 0 && in.BrandID != brand {
+				return ErrValidation("a schedule stays with its brand")
+			}
+			in.BrandID = brand
 		} else {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM group_schedules WHERE branch_id=$1 AND status='active'`, branchID).Scan(&n); err != nil {
