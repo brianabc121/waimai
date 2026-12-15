@@ -262,10 +262,10 @@ func TestChecklistRecords(t *testing.T) {
 	_, err = a.ChecklistRecords(ctx, f.s.branchID, app.CkRecordFilter{From: "2026-01-01", To: f.day}, now)
 	wantCode(t, err, "VALIDATION")
 	// the export: an item a row
-	rows, err := a.ChecklistExport(ctx, f.s.branchID, app.CkRecordFilter{From: f.day, To: f.day}, now)
+	ex, err := a.ChecklistExport(ctx, f.s.branchID, app.CkRecordFilter{From: f.day, To: f.day}, now)
 	noErr(t, err)
-	if len(rows) != 13+7*2 {
-		t.Fatalf("export rows: %d", len(rows))
+	if len(ex.Rows) != 13+7*2 || ex.From != f.day || ex.To != f.day || ex.More {
+		t.Fatalf("export rows: %d", len(ex.Rows))
 	}
 	// the photo wall
 	wall, err := a.ChecklistWall(ctx, f.s.branchID, app.CkRecordFilter{From: f.day, To: f.day}, 1, now)

@@ -34,7 +34,7 @@ type tplHandlers struct {
 
 // scope reads the store and checks who may do this: on the store's side,
 // reading needs any back-office role and changing needs menu editing.
-func (h tplHandlers) scope(c *gin.Context, write bool, action string) (int64, bool) {
+func (h tplHandlers) scope(c *gin.Context, write bool) (int64, bool) {
 	if !h.admin {
 		perms := pAny
 		if write {
@@ -52,15 +52,30 @@ func (h tplHandlers) scope(c *gin.Context, write bool, action string) (int64, bo
 			return 0, false
 		}
 	}
-	if err := h.s.App.AdminOptionTemplateChange(c, adminActor(c), bid, tid, action); err != nil {
+	// the store is checked here; what was changed is written down once done
+	// (done), with the template it was (review 5b80f72 B31-7)
+	if err := h.s.App.AdminOptionTemplateChange(c, adminActor(c), bid, tid, ""); err != nil {
 		fail(c, err)
 		return 0, false
 	}
 	return bid, true
 }
 
+// done answers a change, and on the platform's pages writes it down when it
+// was made.
+func (h tplHandlers) done(c *gin.Context, bid, tid int64, action string, out any, err error) {
+	if err == nil && h.admin {
+		err = h.s.App.AdminOptionTemplateChange(c, adminActor(c), bid, tid, action)
+	}
+	if out == nil {
+		ok2(c, err)
+		return
+	}
+	reply(c, out, err)
+}
+
 func (h tplHandlers) list(c *gin.Context) {
-	bid, ok := h.scope(c, false, "")
+	bid, ok := h.scope(c, false)
 	if !ok {
 		return
 	}
@@ -69,7 +84,7 @@ func (h tplHandlers) list(c *gin.Context) {
 }
 
 func (h tplHandlers) starters(c *gin.Context) {
-	bid, ok := h.scope(c, false, "")
+	bid, ok := h.scope(c, false)
 	if !ok {
 		return
 	}
@@ -78,7 +93,7 @@ func (h tplHandlers) starters(c *gin.Context) {
 }
 
 func (h tplHandlers) addStarters(c *gin.Context) {
-	bid, ok := h.scope(c, true, "option_template.starters")
+	bid, ok := h.scope(c, true)
 	if !ok {
 		return
 	}
@@ -91,7 +106,7 @@ func (h tplHandlers) addStarters(c *gin.Context) {
 		return
 	}
 	ids, err := h.s.App.AddStarterTemplates(c, bid, in.Keys, in.Set)
-	reply(c, gin.H{"ids": ids}, err)
+	h.done(c, bid, 0, "option_template.starters", gin.H{"ids": ids}, err)
 }
 
 func (h tplHandlers) save(c *gin.Context) {
@@ -99,7 +114,7 @@ func (h tplHandlers) save(c *gin.Context) {
 	if c.Param("id") != "" {
 		action = "option_template.update"
 	}
-	bid, ok := h.scope(c, true, action)
+	bid, ok := h.scope(c, true)
 	if !ok {
 		return
 	}
@@ -112,11 +127,11 @@ func (h tplHandlers) save(c *gin.Context) {
 		return
 	}
 	id, err := h.s.App.SaveOptionTemplate(c, bid, id, in)
-	reply(c, gin.H{"id": id}, err)
+	h.done(c, bid, id, action, gin.H{"id": id}, err)
 }
 
 func (h tplHandlers) remove(c *gin.Context) {
-	bid, ok := h.scope(c, true, "option_template.delete")
+	bid, ok := h.scope(c, true)
 	if !ok {
 		return
 	}
@@ -124,11 +139,11 @@ func (h tplHandlers) remove(c *gin.Context) {
 	if !ok {
 		return
 	}
-	ok2(c, h.s.App.DeleteOptionTemplate(c, bid, id))
+	h.done(c, bid, id, "option_template.delete", nil, h.s.App.DeleteOptionTemplate(c, bid, id))
 }
 
 func (h tplHandlers) reorder(c *gin.Context) {
-	bid, ok := h.scope(c, true, "")
+	bid, ok := h.scope(c, true)
 	if !ok {
 		return
 	}
@@ -138,11 +153,11 @@ func (h tplHandlers) reorder(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	ok2(c, h.s.App.ReorderOptionTemplates(c, bid, in.IDs))
+	h.done(c, bid, 0, "option_template.reorder", nil, h.s.App.ReorderOptionTemplates(c, bid, in.IDs))
 }
 
 func (h tplHandlers) items(c *gin.Context) {
-	bid, ok := h.scope(c, true, "option_template.items")
+	bid, ok := h.scope(c, true)
 	if !ok {
 		return
 	}
@@ -156,7 +171,7 @@ func (h tplHandlers) items(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	ok2(c, h.s.App.SetOptionTemplateItems(c, bid, id, in.ItemIDs))
+	h.done(c, bid, id, "option_template.items", nil, h.s.App.SetOptionTemplateItems(c, bid, id, in.ItemIDs))
 }
 
 // ok2 is ok() for handlers whose own variable is named ok.

@@ -2890,6 +2890,7 @@
  "ck.edit_adj": "Modifier la remise",
  "ck.set_title": "Moyens de paiement",
  "ck.pay_set_hint": "Seuls les moyens activés apparaissent à l'encaissement. La plateforme définit les moyens en ligne par pays ; ils notent seulement comment la note a été payée (pas de QR), vérifiez donc l'arrivée de l'argent sur la page Rapprochement.",
+ "ck.e_pay_none": "Gardez au moins un moyen d'encaissement (espèces, carte ou un moyen en ligne), sinon aucune note ne peut être marquée payée",
  "ck.set_cash": "Espèces",
  "ck.set_card": "Carte",
  "ck.set_online": "Moyens en ligne ({country})",

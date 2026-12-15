@@ -78,13 +78,15 @@ func (s *Server) bills(c *gin.Context) {
 			if n == "" {
 				n = d.Name
 			}
-			if n == "" {
-				n = kindName[d.Kind]
-			}
 			if used != "" {
 				used += "; "
 			}
-			used += fmt.Sprintf("%s %s %.2f", kindName[d.Kind], n, m(d.Amount))
+			if n == "" || n == kindName[d.Kind] {
+				// no name of its own: the kind once (review 5b80f72 B30-13)
+				used += fmt.Sprintf("%s %.2f", kindName[d.Kind], m(d.Amount))
+			} else {
+				used += fmt.Sprintf("%s %s %.2f", kindName[d.Kind], n, m(d.Amount))
+			}
 		}
 		rows = append(rows, []any{o.PublicNo, stamp(&o.At, loc), kind[o.ServiceType], state[o.State], m(o.Food), m(o.DeliveryFee),
 			m(o.Promotion + o.DishPromotion), m(o.StoreFree), m(o.StoreThreshold), m(o.StoreDelivery), m(o.PlatformFree), m(o.DeliveryPlatform), m(o.Paid), m(o.Takings), used})

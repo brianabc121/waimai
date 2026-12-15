@@ -23,8 +23,10 @@ func (s *Server) voidRoutes(auth *gin.RouterGroup) {
 // voidScope checks who may void a line: the table's people for a dine-in
 // line, the order handlers otherwise. It also says whether they may void a
 // dish the kitchen already started: with "void dishes already made", or once
-// with a manager's approval (X-Approval).
-func (s *Server) voidScope(c *gin.Context) (itemID int64, canMade bool, ok bool) {
+// with a manager's approval (X-Approval). spend: the approval is used up
+// here; a quote (spend false) only reads that one was brought, and leaves it
+// for the void itself (review 5b80f72 B32-6).
+func (s *Server) voidScope(c *gin.Context, spend bool) (itemID int64, canMade bool, ok bool) {
 	itemID, ok = idParam(c, "id")
 	if !ok {
 		return 0, false, false
@@ -50,6 +52,9 @@ func (s *Server) voidScope(c *gin.Context) (itemID int64, canMade bool, ok bool)
 		return itemID, true, true
 	}
 	if tok := c.GetHeader("X-Approval"); tok != "" {
+		if !spend {
+			return itemID, true, true
+		}
 		if err := s.useApproval(c, bid, pVoid); err != nil {
 			fail(c, err)
 			return 0, false, false
@@ -60,7 +65,7 @@ func (s *Server) voidScope(c *gin.Context) (itemID int64, canMade bool, ok bool)
 }
 
 func (s *Server) voidQuote(c *gin.Context) {
-	id, canMade, ok := s.voidScope(c)
+	id, canMade, ok := s.voidScope(c, false)
 	var in app.VoidInput
 	if !ok || !bind(c, &in) {
 		return
@@ -70,7 +75,7 @@ func (s *Server) voidQuote(c *gin.Context) {
 }
 
 func (s *Server) voidItem(c *gin.Context) {
-	id, canMade, ok := s.voidScope(c)
+	id, canMade, ok := s.voidScope(c, true)
 	var in app.VoidInput
 	if !ok || !bind(c, &in) {
 		return

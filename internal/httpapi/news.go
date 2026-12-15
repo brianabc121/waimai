@@ -415,7 +415,7 @@ func (s *Server) newsAction(what string) gin.HandlerFunc {
 			Note   string `json:"note"`
 			Reason string `json:"reason"`
 		}
-		if c.Request.ContentLength > 0 && !bind(c, &in) {
+		if c.Request.ContentLength != 0 && !bind(c, &in) { // -1: sent in chunks (B31-9)
 			return
 		}
 		d := newsDesk(c)

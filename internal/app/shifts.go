@@ -614,6 +614,11 @@ func editShiftTx(ctx context.Context, tx pgx.Tx, branchID, shiftID int64, in Shi
 			if err := setDuty(ctx, tx, userID, false, nil); err != nil {
 				return err
 			}
+			// and a trip with nothing left on board ends, as on clocking off
+			// (review 5b80f72 B05-9)
+			if err := tripOffDuty(ctx, tx, userID, *newEnd); err != nil {
+				return err
+			}
 		}
 		endReason := ""
 		if wasOpen && newEnd != nil {

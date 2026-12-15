@@ -131,9 +131,11 @@ func (a *App) ReportLocations(ctx context.Context, userID int64, points []Locati
 	}
 	now := time.Now()
 	kept := points[:0:0]
+	bad := 0
 	for _, p := range points {
 		if p.Lat < -90 || p.Lat > 90 || p.Lng < -180 || p.Lng > 180 || (p.Lat == 0 && p.Lng == 0) {
-			return 0, ErrValidation("invalid coordinates")
+			bad++ // a phone without a fix sends 0,0: drop the point, keep the rest
+			continue
 		}
 		if p.At.IsZero() || p.At.After(now.Add(time.Minute)) {
 			p.At = now
@@ -142,6 +144,9 @@ func (a *App) ReportLocations(ctx context.Context, userID int64, points []Locati
 			continue
 		}
 		kept = append(kept, p)
+	}
+	if bad == len(points) {
+		return 0, ErrValidation("invalid coordinates")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var on bool
@@ -182,6 +187,10 @@ type Device struct {
 	Lang     string `json:"-"`
 }
 
+// deviceTokenMax is the longest device token (a web push subscription is
+// about 200–700 bytes).
+const deviceTokenMax = 2048
+
 // RegisterDevice records where to push for this user. A token that was
 // registered by someone else on the same phone moves to the new user.
 func (a *App) RegisterDevice(ctx context.Context, userID int64, platform, token, version, session string) (*Device, error) {
@@ -189,7 +198,9 @@ func (a *App) RegisterDevice(ctx context.Context, userID int64, platform, token,
 	if platform != "android" && platform != "ios" && platform != "web" {
 		return nil, ErrValidation("platform must be android, ios or web")
 	}
-	if token == "" || len(token) > 4096 || len(version) > 40 {
+	// The token is a unique key in a plain index, which takes up to about
+	// 2700 bytes a row.
+	if token == "" || len(token) > deviceTokenMax || len(version) > 40 {
 		return nil, ErrValidation("invalid device token")
 	}
 	if platform == "web" {

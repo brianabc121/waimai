@@ -370,6 +370,9 @@ func creditAlerts(ctx context.Context, q Querier, branchID int64) ([]CreditAlert
 		out = append(out, al)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	// A refund later paid in cash instead still counts with what it put into
 	// the balance (to_credit + revoked_credit): "refund, revoke, refund again"
 	// is the pattern these look for (review 58fcf7d D3).
@@ -390,6 +393,9 @@ func creditAlerts(ctx context.Context, q Querier, branchID int64) ([]CreditAlert
 		out = append(out, al)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err = q.Query(ctx, `WITH per AS (
 			SELECT r.refunded_by AS uid, count(*) AS n, sum(r.to_credit + r.revoked_credit - (r.amount - r.cash_part)) AS amt
 			FROM order_refunds r WHERE r.branch_id=$1 AND r.refunded_by IS NOT NULL

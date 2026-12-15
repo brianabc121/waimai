@@ -481,9 +481,11 @@ func (a *App) PaySupplier(ctx context.Context, u *User, branchID int64, in Suppl
 		}
 	}
 	var id int64
+	sent := hashJSON(in) // as sent: a retried transaction fills in the supplier on a copy (B05-8)
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		in := in
 		scope := fmt.Sprintf("staff-supplier:%d", branchID)
-		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &id); err != nil || replayed {
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, sent, &id); err != nil || replayed {
 			return err
 		}
 		r, err := lockRequestRow(ctx, tx, in.RequestID)

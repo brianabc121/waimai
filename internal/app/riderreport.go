@@ -300,8 +300,8 @@ func (a *App) tripOrders(ctx context.Context, trips []Trip, full bool) error {
 		at[t.ID], ids[i] = i, t.ID
 	}
 	rows, err := a.DB.Query(ctx, `SELECT x.trip_id, o.id, o.public_no, x.picked_up_at, x.outcome, x.done_at, x.drop_seq,
-			CASE WHEN x.outcome = 'failed' THEN coalesce(d.fail_reason, '') ELSE '' END, o.customer_name, o.address_line, o.dest_lat, o.dest_lng
-		FROM rider_trip_orders x JOIN orders o ON o.id = x.order_id LEFT JOIN delivery_tasks d ON d.order_id = o.id
+			CASE WHEN x.outcome = 'failed' THEN x.fail_reason ELSE '' END, o.customer_name, o.address_line, o.dest_lat, o.dest_lng
+		FROM rider_trip_orders x JOIN orders o ON o.id = x.order_id
 		WHERE x.trip_id = ANY($1) ORDER BY x.drop_seq NULLS LAST, x.id`, ids)
 	if err != nil {
 		return err

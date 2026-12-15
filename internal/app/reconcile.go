@@ -889,9 +889,10 @@ type DiscountEntry struct {
 }
 
 type DiscountByStaff struct {
-	Name   string `json:"name"`
-	Count  int    `json:"count"`
-	Amount int64  `json:"amount"`
+	StaffID *int64 `json:"staff_id"` // nil: not written down who gave it
+	Name    string `json:"name"`
+	Count   int    `json:"count"`
+	Amount  int64  `json:"amount"`
 }
 
 type DiscountByPromo struct {
@@ -917,7 +918,7 @@ func (a *App) Discounts(ctx context.Context, branchID int64, brands []int64, fro
 	}
 	out := &DiscountLog{Entries: []DiscountEntry{}, ByStaff: []DiscountByStaff{}, ByPromo: []DiscountByPromo{}}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.paid_at, o.service_type, o.table_name, o.adj_percent_bp,
-			o.adj_mode, o.staff_discount, o.round_off, o.total, o.adj_reason,
+			o.adj_mode, o.staff_discount, o.round_off, o.total, o.adj_reason, o.adj_by,
 			COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_by), ''),
 			COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_approved_by), '')
 		FROM orders o JOIN branches b ON b.id = o.branch_id
@@ -926,21 +927,28 @@ func (a *App) Discounts(ctx context.Context, branchID int64, brands []int64, fro
 	if err != nil {
 		return nil, err
 	}
-	byStaff := map[string]*DiscountByStaff{}
-	var order []string
+	// by the person, not by the name: two cashiers can share one
+	// (review 5b80f72 B05-14)
+	byStaff := map[int64]*DiscountByStaff{}
+	var order []int64
 	for rows.Next() {
 		var e DiscountEntry
+		var by *int64
 		if err := rows.Scan(&e.OrderID, &e.PublicNo, &e.At, &e.ServiceType, &e.TableName, &e.PercentBP, &e.Mode, &e.Staff,
-			&e.RoundOff, &e.Total, &e.Reason, &e.By, &e.ApprovedBy); err != nil {
+			&e.RoundOff, &e.Total, &e.Reason, &by, &e.By, &e.ApprovedBy); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		out.Entries = append(out.Entries, e)
-		s := byStaff[e.By]
+		var key int64
+		if by != nil {
+			key = *by
+		}
+		s := byStaff[key]
 		if s == nil {
-			s = &DiscountByStaff{Name: e.By}
-			byStaff[e.By] = s
-			order = append(order, e.By)
+			s = &DiscountByStaff{StaffID: by, Name: e.By}
+			byStaff[key] = s
+			order = append(order, key)
 		}
 		s.Count++
 		s.Amount += e.Staff + e.RoundOff

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -109,8 +110,24 @@ func (s *Server) shiftReportDay(c *gin.Context, bid int64) {
 	}
 	otype := map[string]string{"dine_in": w("堂食", "Dine-in"), "staff": w("代客下单", "By staff"), "platform": w("外卖平台", "Delivery platform"),
 		"mall": w("商城", "Mall"), "web": w("网店", "Own link")}
+	// a service order's type is svc_ and where it came from, as the page
+	// writes it; one not known keeps its own name (review 5b80f72 B32-2)
+	typeName := func(t string) string {
+		if src, ok := strings.CutPrefix(t, "svc_"); ok {
+			name := map[string]string{"mall": w("商城预约", "Booked on the marketplace"), "web": w("店铺页预约", "Booked on your page"),
+				"staff": w("店员代约", "Booked by staff"), "walk_in": w("直接来", "Walk-in")}[src]
+			if name == "" {
+				name = src
+			}
+			return w("服务订单", "Service orders") + " · " + name
+		}
+		if name := otype[t]; name != "" {
+			return name
+		}
+		return t
+	}
 	for _, t := range r.Total.Sales.Types {
-		rows = append(rows, line("  "+otype[t.Type], func(x app.ShiftColumn) any {
+		rows = append(rows, line("  "+typeName(t.Type), func(x app.ShiftColumn) any {
 			for _, y := range x.Sales.Types {
 				if y.Type == t.Type {
 					return m(y.Total)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -285,19 +286,35 @@ func (a *App) SaveWorkShifts(ctx context.Context, branchID int64, in WorkShiftIn
 			// Today's shift day by the new times; a running version keeps today.
 			// Switching back on drops an "off" that started today, so that the
 			// shifts are back from now and not from tomorrow.
+			// floor: the new times never take a day already under way. While
+			// running, that is the running version's next shift day (by its
+			// own day start, review 5b80f72 B05-1); after an "off" dropped
+			// here, the day the "off" began (B05-4).
 			base := `((now() AT TIME ZONE $2) - make_interval(mins => $3))::date`
+			var floor *time.Time
 			if running {
 				base += ` + 1`
+				var next time.Time
+				if err := tx.QueryRow(ctx, `SELECT ((now() AT TIME ZONE $2) - make_interval(mins => day_start_min))::date + 1
+					FROM work_shift_plans WHERE id=$1`, cur.ID, tz).Scan(&next); err != nil {
+					return err
+				}
+				floor = &next
 			} else if cur != nil {
-				if _, err := tx.Exec(ctx, `DELETE FROM work_shift_plans WHERE id=$1 AND NOT enabled
-					AND effective_day >= ((now() AT TIME ZONE $2) - make_interval(mins => $3))::date`, cur.ID, tz, dayStart); err != nil {
+				var off time.Time
+				err := tx.QueryRow(ctx, `DELETE FROM work_shift_plans WHERE id=$1 AND NOT enabled
+					AND effective_day >= ((now() AT TIME ZONE $2) - make_interval(mins => $3))::date RETURNING effective_day`,
+					cur.ID, tz, dayStart).Scan(&off)
+				if err == nil {
+					floor = &off
+				} else if !isNoRows(err) {
 					return err
 				}
 			}
 			err = tx.QueryRow(ctx, `INSERT INTO work_shift_plans (branch_id, effective_day, day_start_min, enabled, created_by)
-				VALUES ($1, GREATEST(`+base+`, COALESCE((SELECT max(effective_day) + 1 FROM work_shift_plans WHERE branch_id=$1), `+base+`)),
+				VALUES ($1, GREATEST(`+base+`, COALESCE((SELECT max(effective_day) + 1 FROM work_shift_plans WHERE branch_id=$1), `+base+`), $5::date),
 					$3, true, NULLIF($4::bigint, 0)) RETURNING id, to_char(effective_day, 'YYYY-MM-DD')`,
-				branchID, tz, dayStart, actor.ID).Scan(&planID, &from)
+				branchID, tz, dayStart, actor.ID, floor).Scan(&planID, &from)
 			for i, s := range shifts {
 				if err != nil {
 					break

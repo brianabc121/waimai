@@ -164,6 +164,16 @@ func supplierMoveTx(ctx context.Context, tx pgx.Tx, u *User, branchID int64, in 
 	if err != nil {
 		return 0, err
 	}
+	if idem != nil {
+		// the same key sent twice at once: the second waited on the lock above
+		// while the first wrote it (review 5b80f72 B05-7)
+		err := tx.QueryRow(ctx, `SELECT id FROM supplier_moves WHERE idem=$1`, *idem).Scan(&id)
+		if err == nil {
+			return id, nil
+		} else if !isNoRows(err) {
+			return 0, err
+		}
+	}
 	switch in.Kind {
 	case "discount":
 		_, bought, err := supplierBook(ctx, tx, acctPurchase, branchID, 0, cur)

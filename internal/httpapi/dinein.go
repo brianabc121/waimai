@@ -188,7 +188,7 @@ func (s *Server) billItem(c *gin.Context) {
 	case "void":
 		// The table's void: the desk's people, and a dish already started
 		// needs "void dishes already made" or a manager's approval.
-		_, canMade, ok := s.voidScope(c)
+		_, canMade, ok := s.voidScope(c, true)
 		if !ok {
 			return
 		}
@@ -196,13 +196,11 @@ func (s *Server) billItem(c *gin.Context) {
 		if !bind(c, &in) {
 			return
 		}
+		// a line of another kind of order is refused before the void is
+		// written (review 5b80f72 B30-2)
 		var r *app.VoidResult
-		if r, err = s.App.VoidLine(c, itemID, in, staffActor(c), canMade); err == nil {
-			if r.SessionID == nil {
-				err = app.ErrInvalidState("this is not a dine-in item")
-			} else {
-				bill, err = s.App.GetBill(c, *r.SessionID)
-			}
+		if r, err = s.App.VoidTableLine(c, itemID, in, staffActor(c), canMade); err == nil {
+			bill, err = s.App.GetBill(c, *r.SessionID)
 		}
 	case "rush":
 		if !allowed(c, bid, pTable) {

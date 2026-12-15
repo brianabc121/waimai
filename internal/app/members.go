@@ -217,6 +217,9 @@ func (a *App) SearchMembers(ctx context.Context, branchID, brandID int64, q stri
 	}
 	digits := strings.TrimLeft(q, "+0")
 	n, _ := strconv.Atoi(strings.TrimLeft(q, "0"))
+	if n < 1 || n > 99999999 {
+		n = 0 // a phone number, not a member number (which is an INT)
+	}
 	rows, err := a.DB.Query(ctx, `SELECT `+memberCols+` FROM store_members
 		WHERE brand_id=$1 AND `+liveMember+` AND (
 			lpad(member_no::text, 6, '0') LIKE $2 || '%' OR member_no = $3

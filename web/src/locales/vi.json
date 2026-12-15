@@ -2890,6 +2890,7 @@
  "ck.edit_adj": "Sửa giảm giá",
  "ck.set_title": "Phương thức thanh toán",
  "ck.pay_set_hint": "Chỉ phương thức đang bật mới hiện khi thanh toán. Nền tảng cài đặt phương thức trực tuyến theo quốc gia; chúng chỉ ghi lại khách trả bằng gì (không quét QR), nên hãy kiểm tra tiền về ở trang Đối soát.",
+ "ck.e_pay_none": "Hãy giữ ít nhất một cách nhận tiền (tiền mặt, thẻ hoặc một cách trực tuyến), nếu không sẽ không ghi hóa đơn là đã thanh toán được",
  "ck.set_cash": "Tiền mặt",
  "ck.set_card": "Thẻ",
  "ck.set_online": "Phương thức trực tuyến ({country})",

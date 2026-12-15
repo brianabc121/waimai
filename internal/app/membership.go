@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -680,7 +681,7 @@ func (a *App) RemindMemberships(ctx context.Context) (int, error) {
 		if tag.RowsAffected() == 0 {
 			continue
 		}
-		if err := a.sendPlatformNote(ctx, d.id, membershipReminderText(end, d.tz, days)); err != nil {
+		if err := a.sendPlatformNote(ctx, d.id, membershipReminderText(end, now, d.tz)); err != nil {
 			// not sent: the mark goes, so the next round tries again
 			// (review 58fcf7d L45)
 			log.Printf("membership: reminder to store %d: %v", d.id, err)
@@ -695,13 +696,21 @@ func (a *App) RemindMemberships(ctx context.Context) (int, error) {
 	return sent, nil
 }
 
-func membershipReminderText(end time.Time, tz string, days int) string {
+// membershipReminderText says when the membership ends by the store's
+// calendar: today, tomorrow, or in so many days (the reminder goes out up to
+// 7 days before, not just on the 7th).
+func membershipReminderText(end, now time.Time, tz string) string {
 	if loc, err := time.LoadLocation(tz); err == nil {
-		end = end.In(loc)
+		end, now = end.In(loc), now.In(loc)
 	}
-	when := "7 天后"
-	en := "in 7 days"
-	if days == 1 {
+	ey, em, ed := end.Date()
+	ny, nm, nd := now.Date()
+	n := int(math.Round(time.Date(ey, em, ed, 0, 0, 0, 0, time.UTC).Sub(time.Date(ny, nm, nd, 0, 0, 0, 0, time.UTC)).Hours() / 24))
+	when, en := fmt.Sprintf("%d 天后", n), fmt.Sprintf("in %d days", n)
+	switch {
+	case n <= 0:
+		when, en = "今天", "today"
+	case n == 1:
 		when, en = "明天", "tomorrow"
 	}
 	return fmt.Sprintf("【商家会员】本店的商家会员%s（%s）到期，到期后不能再发动图，已经发出去的照常显示。续期请在“设置 → 商家会员”联系平台。\n"+

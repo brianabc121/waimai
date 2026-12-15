@@ -607,14 +607,17 @@ func (a *App) PlacePlatformOrder(ctx context.Context, branchID int64, actor Acto
 		if err := idemSave(ctx, tx, scope, idemKey, staffPlaced{OrderID: orderID}); err != nil {
 			return err
 		}
-		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: orderID})
+		// Taken on the platform already: straight to the kitchen (§13,
+		// question 15), in the same transaction, so that a saved order is
+		// never left waiting (review 5b80f72 B03-4).
+		o, err := lockOrder(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
+		return a.acceptTx(ctx, tx, o, actor)
 	})
 	if err != nil {
 		return nil, wrap("place platform order", err)
-	}
-	// Taken on the platform already: straight to the kitchen (§13, question 15).
-	if _, err := a.Accept(ctx, orderID, 0, actor); err != nil {
-		return nil, wrap("accept platform order", err)
 	}
 	return loadOrder(ctx, a.DB, orderID)
 }

@@ -56,7 +56,7 @@ func scanPlatform(row interface{ Scan(...any) error }, extra ...any) (*DeliveryP
 // AdminPlatforms is the platform's list, stopped ones included.
 func (a *App) AdminPlatforms(ctx context.Context) ([]DeliveryPlatform, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+platformCols+`,
-		(SELECT count(*) FROM branch_platforms bp WHERE bp.platform_id = p.id AND bp.enabled)
+		(SELECT count(DISTINCT bp.branch_id) FROM branch_platforms bp WHERE bp.platform_id = p.id AND bp.enabled)
 		FROM delivery_platforms p ORDER BY p.sort, p.id`)
 	if err != nil {
 		return nil, err

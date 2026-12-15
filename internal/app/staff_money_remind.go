@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -19,6 +20,9 @@ const (
 	moneyRemindAge = 3 * 24 * time.Hour
 	moneyLateAge   = 7 * 24 * time.Hour
 )
+
+// errRemindLater rolls back a reminder mark that was not sent.
+var errRemindLater = errors.New("not reminded now")
 
 // requestPayers are who pay the staff at a store: the owners and those
 // with the permission.
@@ -120,8 +124,12 @@ func (a *App) remindMoney(ctx context.Context, now time.Time) (int, error) {
 			if err != nil {
 				return err
 			}
-			if _, left := requestToPay(r, paid, due); left <= 0 {
-				return nil
+			if may, left := requestToPay(r, paid, due); may <= 0 {
+				return nil // paid in full: nothing to remind of, ever
+			} else if left <= 0 {
+				// what they owe the store covers it for now: not reminded, so
+				// that a later turn still can be (review 5b80f72 B05-11)
+				return errRemindLater
 			}
 			payers, err := requestPayers(ctx, tx, r.branchID)
 			if err != nil {
@@ -134,6 +142,9 @@ func (a *App) remindMoney(ctx context.Context, now time.Time) (int, error) {
 			n++
 			return pushRequest(ctx, tx, payers, r, "sys.push.jc.unpaid", name, "", true)
 		})
+		if errors.Is(err, errRemindLater) {
+			continue
+		}
 		if err != nil {
 			return n, err
 		}

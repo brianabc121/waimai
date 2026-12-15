@@ -50,7 +50,7 @@ func (s *Server) plazaRoutes(api, admin *gin.RouterGroup) {
 func position(c *gin.Context) *app.LatLng {
 	lat, err1 := strconv.ParseFloat(c.Query("lat"), 64)
 	lng, err2 := strconv.ParseFloat(c.Query("lng"), 64)
-	if err1 != nil || err2 != nil {
+	if err1 != nil || err2 != nil || !latLngOK(lat, lng) { // B31-11
 		return nil
 	}
 	return &app.LatLng{lat, lng}

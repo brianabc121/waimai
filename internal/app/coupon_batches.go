@@ -729,6 +729,11 @@ func (a *App) IssuePlatform(ctx context.Context, actor AdminActor, id int64, in 
 		if status != "active" {
 			return ErrInvalidState("start the batch before giving it out")
 		}
+		// only a manual batch is handed out: a new customer's, a referral's
+		// keep their budget for those they are for (review 5b80f72 B01-9)
+		if source != "manual" {
+			return ErrValidation("only a manual batch is given out by hand")
+		}
 		var ids []int64
 		if in.All {
 			// everyone with a phone number of the batch's country

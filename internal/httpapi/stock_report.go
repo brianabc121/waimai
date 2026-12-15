@@ -199,6 +199,13 @@ func (s *Server) stockBuyReport(c *gin.Context, bid int64) {
 		reply(c, v, err)
 		return
 	}
+	// the times at the store's clock, as the period is (review 5b80f72 B32-3)
+	b, err := s.App.BranchByID(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	loc := zone(b.Timezone)
 	w := words(c)
 	sups := [][]any{{w("供应商", "Supplier"), w("入库单", "Receipts"), w("货款", "Goods"), w("杂费", "Fees"), w("退回", "Returned"),
 		w("退回差价", "Return difference"), w("净进货", "Net")}}
@@ -213,7 +220,7 @@ func (s *Server) stockBuyReport(c *gin.Context, bid int64) {
 		w("每单位进价", "Price per unit")}}
 	for _, r := range v.Items {
 		for _, p := range r.Points {
-			prices = append(prices, []any{r.Name, r.Unit, p.At.Format("2006-01-02 15:04"), p.DocNo, p.Supplier,
+			prices = append(prices, []any{r.Name, r.Unit, p.At.In(loc).Format("2006-01-02 15:04"), p.DocNo, p.Supplier,
 				float64(p.Price) / 100000})
 		}
 	}

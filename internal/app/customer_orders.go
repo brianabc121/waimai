@@ -216,8 +216,11 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 	}
 	rows, err = a.DB.Query(ctx, `SELECT i.order_id, i.name, i.name_en, i.qty, COALESCE(m.image_url, ''), i.name_customer,
 		i.line_kind, COALESCE((SELECT st.name FROM service_staff st WHERE st.id = i.staff_id), '')
-		FROM order_items i LEFT JOIN menu_items m ON m.id = i.item_id
-		WHERE i.order_id = ANY($1) AND i.void_reason = '' AND i.prep_status <> 'cancelled' AND i.line_kind <> 'fee'
+		FROM order_items i JOIN orders o ON o.id = i.order_id LEFT JOIN menu_items m ON m.id = i.item_id
+		WHERE i.order_id = ANY($1) AND i.void_reason = '' AND i.line_kind <> 'fee'
+			-- a closed order's lines are all "cancelled": it still shows what was
+			-- ordered (review 5b80f72 B02-2); a line taken off has its reason
+			AND (i.prep_status <> 'cancelled' OR o.acceptance_status IN ('cancelled', 'rejected'))
 		ORDER BY i.guest_no, i.starts_at NULLS LAST, i.id`, ids)
 	if err != nil {
 		return nil, err
@@ -356,16 +359,26 @@ func (a *App) Reorder(ctx context.Context, token string) (*Reorder, error) {
 		return nil, ErrNotFound
 	}
 	out := &Reorder{ServiceType: o.ServiceType, Lines: []ReorderLine{}, Missing: []ReviewItem{}}
-	if err := a.DB.QueryRow(ctx, `SELECT slug FROM branches WHERE id=$1`, o.BranchID).Scan(&out.Slug); err != nil {
+	// the order's brand: its page, and what it sells now (review 5b80f72
+	// B02-3: another brand's order went to the store's main page)
+	brand, err := loadBrand(ctx, a.DB, o.BranchID, o.BrandID)
+	if err != nil {
+		return nil, err
+	}
+	out.Slug = brand.Slug
+	sold, _, err := brandItems(ctx, a.DB, o.BranchID, brand, true)
+	if err != nil {
 		return nil, err
 	}
 	ids := []int64{}
-	for _, it := range o.Items {
-		ids = append(ids, it.ItemID)
+	for _, it := range sold {
+		if slices.ContainsFunc(o.Items, func(x OrderItem) bool { return x.ItemID == it.ID }) {
+			ids = append(ids, it.ID)
+		}
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, g.name, p.name, p.id FROM menu_items m
 		LEFT JOIN option_groups g ON g.item_id = m.id LEFT JOIN options p ON p.group_id = g.id
-		WHERE m.id = ANY($1) AND m.branch_id = $2 AND m.published`, ids, o.BranchID)
+		WHERE m.id = ANY($1) AND m.branch_id = $2`, ids, o.BranchID)
 	if err != nil {
 		return nil, err
 	}
@@ -481,7 +494,9 @@ func (a *App) RequestAftersale(ctx context.Context, token string, in AftersaleIn
 		if err != nil {
 			return err
 		}
-		if o.Acceptance != "accepted" || service == "dine_in" {
+		// Only goods orders: the store's order desk lists goods orders alone, so
+		// a request on a service or parcel order would sit there unseen.
+		if o.Acceptance != "accepted" || service == "dine_in" || o.Kind != KindGoods {
 			return Err(http.StatusConflict, "AFTERSALE_NOT_ALLOWED", "this order cannot have an after-sales request")
 		}
 		if time.Since(created) > aftersaleWindow {

@@ -99,32 +99,37 @@ func (a *App) Accept(ctx context.Context, orderID int64, expectedVersion int, ac
 		if err := checkVersion(o, expectedVersion); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready' WHERE order_id=$1 AND NOT needs_prep
-			AND prep_status <> 'cancelled'`, o.ID); err != nil {
-			return err
-		}
-		// Dispatch: fix each item's station as configured right now. Items whose
-		// station is missing or inactive stay unassigned and show a warning.
-		if _, err := tx.Exec(ctx, `UPDATE order_items oi SET station_id = s.id, station_name = s.name
-			FROM menu_items m JOIN kitchen_stations s ON s.id = m.station_id AND s.active
-			WHERE oi.order_id=$1 AND oi.needs_prep AND m.id = oi.item_id`, o.ID); err != nil {
-			return err
-		}
-		if err := a.notifyCustomer(ctx, tx, o.ID, "accepted"); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status='accepted', accepted_at=now(),
-			packing_status='waiting_items', version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
-			return err
-		}
-		if err := recomputePacking(ctx, tx, o.ID); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.accepted", nil); err != nil {
-			return err
-		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
+		return a.acceptTx(ctx, tx, o, actor)
 	})
+}
+
+// acceptTx sends a pending order to the kitchen in the caller's transaction.
+func (a *App) acceptTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Actor) error {
+	if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready' WHERE order_id=$1 AND NOT needs_prep
+		AND prep_status <> 'cancelled'`, o.ID); err != nil {
+		return err
+	}
+	// Dispatch: fix each item's station as configured right now. Items whose
+	// station is missing or inactive stay unassigned and show a warning.
+	if _, err := tx.Exec(ctx, `UPDATE order_items oi SET station_id = s.id, station_name = s.name
+		FROM menu_items m JOIN kitchen_stations s ON s.id = m.station_id AND s.active
+		WHERE oi.order_id=$1 AND oi.needs_prep AND m.id = oi.item_id`, o.ID); err != nil {
+		return err
+	}
+	if err := a.notifyCustomer(ctx, tx, o.ID, "accepted"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status='accepted', accepted_at=now(),
+		packing_status='waiting_items', version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
+		return err
+	}
+	if err := recomputePacking(ctx, tx, o.ID); err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.accepted", nil); err != nil {
+		return err
+	}
+	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 }
 
 func (a *App) Reject(ctx context.Context, orderID int64, expectedVersion int, reason string, actor Actor) (*Order, error) {
@@ -690,7 +695,7 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 			completed_at=now(), version=version+1, updated_at=now() WHERE id=$1`, o.ID, paid); err != nil {
 			return err
 		}
-		if err := tripDrop(ctx, tx, o.ID, "delivered"); err != nil {
+		if err := tripDrop(ctx, tx, o.ID, "delivered", ""); err != nil {
 			return err
 		}
 		// the place a customer had this delivered to goes into the address book
@@ -734,7 +739,7 @@ func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, reason strin
 			updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
-		if err := tripDrop(ctx, tx, o.ID, "failed"); err != nil {
+		if err := tripDrop(ctx, tx, o.ID, "failed", reason); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, Actor{Type: "rider", ID: riderID}, "delivery.failed",
@@ -925,6 +930,16 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.redeliver",
 			map[string]any{"rider_id": riderID, "previous_rider_id": prev}); err != nil {
 			return err
+		}
+		// the rider is told on the phone, as when assigned (review 5b80f72
+		// B02-5); the one who failed, when it is someone else, too
+		if err := a.pushRider(ctx, tx, riderID, o.ID, "assigned"); err != nil {
+			return err
+		}
+		if prev != riderID {
+			if err := a.pushRider(ctx, tx, prev, o.ID, "reassigned"); err != nil {
+				return err
+			}
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID, prev}})
 	})

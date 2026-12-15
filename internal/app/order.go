@@ -498,7 +498,10 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		i.options, i.note, i.needs_prep, i.prep_status, i.station_id, i.station_name, b.seq, b.source, i.served_at,
 		i.void_reason, i.basket_no, i.name_customer, i.note_tags, b.created_at, b.round_tags,
 		COALESCE((SELECT u.display_name FROM users u WHERE u.id = b.placed_by), ''), i.rush_at,
-		CASE WHEN o.service_type = 'dine_in' OR b.seq > 1 THEN COALESCE(b.decided_at, b.created_at)
+		-- when the kitchen got it: an add-on of an order not in the kitchen
+		-- yet (booked for later) from when the order is (review 5b80f72 B02-6)
+		CASE WHEN o.service_type = 'dine_in' THEN COALESCE(b.decided_at, b.created_at)
+			WHEN b.seq > 1 THEN GREATEST(COALESCE(b.decided_at, b.created_at), o.accepted_at, o.release_at)
 			ELSE GREATEST(o.accepted_at, o.release_at) END,
 		i.prep_started_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.prep_started_by), ''),
 		i.ready_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.ready_by), ''),
@@ -746,7 +749,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 	if idemKey == "" || len(idemKey) > 100 {
 		return nil, ErrValidation("Idempotency-Key header is required")
 	}
-	if len(in.CustomerName) > 80 {
+	if utf8.RuneCountInString(in.CustomerName) > 80 {
 		return nil, ErrValidation("customer_name is too long")
 	}
 	// in characters, as the address book and the member's addresses count them: a Thai or Khmer
@@ -1042,7 +1045,7 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 		AND status IN ('assigned','picked_up','arrived') RETURNING rider_id`, o.ID).Scan(&riderID)
 	if err == nil {
 		riders = append(riders, riderID)
-		if err := tripDrop(ctx, tx, o.ID, "removed"); err != nil {
+		if err := tripDrop(ctx, tx, o.ID, "removed", ""); err != nil {
 			return err
 		}
 		if err := a.pushRider(ctx, tx, riderID, o.ID, "cancelled"); err != nil {

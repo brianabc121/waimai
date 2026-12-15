@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -91,11 +92,17 @@ func place(c *gin.Context) (lat, lng *float64, ok bool) {
 	}
 	la, e1 := strconv.ParseFloat(c.Query("lat"), 64)
 	ln, e2 := strconv.ParseFloat(c.Query("lng"), 64)
-	if e1 != nil || e2 != nil || la < -90 || la > 90 || ln < -180 || ln > 180 {
+	if e1 != nil || e2 != nil || !latLngOK(la, ln) {
 		fail(c, app.ErrValidation("invalid coordinates"))
 		return nil, nil, false
 	}
 	return &la, &ln, true
+}
+
+// latLngOK says a point is on the map: a number (NaN fails every range
+// test, review 5b80f72 B30-12), within ±90 and ±180.
+func latLngOK(lat, lng float64) bool {
+	return !math.IsNaN(lat) && !math.IsNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
 }
 
 func (s *Server) customerID(c *gin.Context) int64 {
