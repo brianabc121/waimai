@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -67,6 +69,7 @@ func (a *App) orderDueAt(ctx context.Context, now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var errs []error
 	branches := map[int64]*Branch{}
 	for _, d := range list {
 		b := branches[d.branch]
@@ -84,13 +87,16 @@ func (a *App) orderDueAt(ctx context.Context, now time.Time) (int, error) {
 		}
 		did, err := a.orderDueOne(ctx, d, day, cutoff, local)
 		if err != nil {
-			return n, err
+			// the next templates still get their drafts this round
+			log.Printf("stock order due: template %d: %v", d.tpl, err)
+			errs = append(errs, err)
+			continue
 		}
 		if did {
 			n++
 		}
 	}
-	return n, nil
+	return n, errors.Join(errs...)
 }
 
 // orderDueOne writes the day's draft from the template, or tells the owners
@@ -141,6 +147,15 @@ func (a *App) orderDueDraft(ctx context.Context, d orderDue, on string, cutoff t
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
+	// anything failing before the draft is written lets the day go, to be
+	// tried again on the next round; a claim left behind kept the day
+	// without a draft for good (review 5b80f72 B07-11)
+	written := false
+	defer func() {
+		if !written {
+			_, _ = a.DB.Exec(context.WithoutCancel(ctx), `DELETE FROM stock_template_drafts WHERE template_id=$1 AND deliver_on=$2 AND doc_id IS NULL`, d.tpl, on)
+		}
+	}()
 	t, err := stockTemplate(ctx, a.DB, nil, d.branch, d.tpl, false)
 	if err != nil {
 		return false, err
@@ -161,14 +176,14 @@ func (a *App) orderDueDraft(ctx context.Context, d orderDue, on string, cutoff t
 		}
 	}
 	if len(in.Lines) == 0 {
+		written = true // nothing to order: the day stays claimed and empty
 		return false, nil
 	}
 	doc, err := a.SaveOrder(ctx, nil, d.branch, 0, in, Actor{})
 	if err != nil {
-		// the day is let go, to be tried again on the next round
-		_, _ = a.DB.Exec(ctx, `DELETE FROM stock_template_drafts WHERE template_id=$1 AND deliver_on=$2 AND doc_id IS NULL`, d.tpl, on)
 		return false, err
 	}
+	written = true
 	return true, a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE stock_template_drafts SET doc_id=$3 WHERE template_id=$1 AND deliver_on=$2`, d.tpl, on, doc.ID); err != nil {
 			return err

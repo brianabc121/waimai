@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -139,6 +140,11 @@ func scanStarter(r interface{ Scan(...any) error }) (StockStarterSet, error) {
 func (a *App) stockStarter(ctx context.Context, tx pgx.Tx, branchID int64, actor Actor) error {
 	b, err := readBranch(ctx, tx, branchID)
 	if err != nil {
+		return err
+	}
+	// two stores of a merchant turning stock on at once: one writes the
+	// starter, the other then finds it there (review 5b80f72 B06-15)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "stock_starter:"+strconv.FormatInt(b.MerchantID, 10)); err != nil {
 		return err
 	}
 	var has bool

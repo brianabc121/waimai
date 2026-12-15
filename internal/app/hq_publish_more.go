@@ -367,6 +367,11 @@ func applyHQPlan(ctx context.Context, tx pgx.Tx, b *hqBook, p *HQPublishPlan, pu
 		if err := branchChanged(ctx, tx, id); err != nil {
 			return err
 		}
+		// what came down is translated as a store's own change is (review
+		// 5b80f72 B09-3: a store selling only HQ goods was never translated)
+		if err := queueTranslateTx(ctx, tx, id); err != nil {
+			return err
+		}
 		stores = append(stores, id)
 	}
 	if err := dropUnusedCopies(ctx, tx, stores); err != nil {
@@ -1174,6 +1179,10 @@ func (a *App) hqToNewStore(ctx context.Context, tx pgx.Tx, merchantID, branchID,
 		if err := applyHQLine(ctx, tx, b, &p.Lines[i], cats, id); err != nil {
 			return 0, err
 		}
+	}
+	// the new store's goods from the head office are translated too (review 5b80f72 B09-3)
+	if err := queueTranslateTx(ctx, tx, branchID); err != nil {
+		return 0, err
 	}
 	return n, nil
 }

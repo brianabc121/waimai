@@ -632,7 +632,15 @@ func (s *Server) stockSettings(c *gin.Context, bid int64) {
 }
 
 func (s *Server) saveStockSettings(c *gin.Context, bid int64) {
-	var in app.InventorySettings
+	// what the request leaves out stays as it is: it is read over the
+	// settings there now (review 5b80f72 B06-21: left_hint went to 0 and the
+	// takeout extras went away when only {enabled} was sent)
+	in, err := s.App.InventorySettings(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	in.EnabledAt = nil
 	if !bind(c, &in) {
 		return
 	}

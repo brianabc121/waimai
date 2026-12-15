@@ -17,14 +17,16 @@ import (
 // a stock item by hand is remembered for the next time. And the row the
 // grid is on says what the stock item has on the way and its last prices.
 
-// pasteRowsMax is how many rows are pasted at a time.
-const pasteRowsMax = receiptLinesMax
+// pasteRowsMax is how many rows are pasted at a time: 200, as the page
+// cuts them and docs/INVENTORY_FORM_DESIGN.md §14 says (review 5b80f72
+// B07-5: it was a receipt's 100 lines, and 150 rows were refused whole).
+const pasteRowsMax = 200
 
 // PasteRows puts the rows pasted into a grid to stock items (nothing is
 // written). supplierID is the document's supplier, nil for none.
 func (a *App) PasteRows(ctx context.Context, branchID int64, supplierID *int64, rows []InvoiceReadLine) ([]InvoiceLine, error) {
 	if len(rows) == 0 || len(rows) > pasteRowsMax {
-		return nil, ErrValidation("paste 1 to 100 rows")
+		return nil, ErrValidation("paste 1 to 200 rows")
 	}
 	mid, err := merchantOfBranch(ctx, a.DB, branchID)
 	if err != nil {

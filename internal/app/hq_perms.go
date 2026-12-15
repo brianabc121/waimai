@@ -85,16 +85,16 @@ type StorePermsHQ struct {
 // whether the store may change it. A merchant with one store has no head
 // office (Q2): its table is the store's own.
 func storePermsHQ(ctx context.Context, q Querier, branchID int64) (*StorePermsHQ, error) {
-	var set, own bool
+	var set, own, kept bool
 	var stores int
 	var at *time.Time
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hq_role_perms p WHERE p.merchant_id = m.id), m.store_perms_own, m.perms_pushed_at,
-			(SELECT count(*) FROM branches x WHERE x.merchant_id = m.id AND x.deleted_at IS NULL)
-		FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`, branchID).Scan(&set, &own, &at, &stores)
+			(SELECT count(*) FROM branches x WHERE x.merchant_id = m.id AND x.deleted_at IS NULL), m.hq_kept
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`, branchID).Scan(&set, &own, &at, &stores, &kept)
 	if isNoRows(err) {
 		return nil, nil
 	}
-	if err != nil || !set || stores < 2 {
+	if err != nil || !set || stores < 2 && !kept {
 		return nil, err
 	}
 	return &StorePermsHQ{Locked: !own, PushedAt: at}, nil

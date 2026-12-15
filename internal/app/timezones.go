@@ -155,3 +155,13 @@ func TimezoneOf(cc string, lat, lng float64) string {
 	}
 	return fmt.Sprintf("Etc/GMT+%d", min(-h, 12))
 }
+
+// TimezoneNeedsPlace says whether a country's time zone can only be told
+// from where in it a place is: it spans several, or none is known for it.
+func TimezoneNeedsPlace(cc string) bool {
+	switch cc {
+	case "US", "CA", "MX", "BR", "AU", "ID", "RU":
+		return true
+	}
+	return timezoneByCountry[cc] == ""
+}

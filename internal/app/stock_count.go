@@ -407,7 +407,9 @@ func (a *App) dropStaleCounts(ctx context.Context, branchID int64) error {
 	_, err := a.DB.Exec(ctx, `UPDATE stock_docs d SET status='voided', voided_at=now()
 		WHERE d.branch_id=$1 AND d.kind='count' AND d.status='counting'
 			AND GREATEST(d.created_at, COALESCE(d.recount_at, d.created_at),
-				COALESCE((SELECT max(l.counted_at) FROM stock_count_lines l WHERE l.doc_id = d.id), d.created_at)) < now() - $2::interval`,
+				COALESCE((SELECT max(l.counted_at) FROM stock_count_lines l WHERE l.doc_id = d.id), d.created_at),
+				-- a place of a line kept in several written is touching it too (review 5b80f72 B08-4)
+				COALESCE((SELECT max(p.counted_at) FROM stock_count_parts p WHERE p.doc_id = d.id), d.created_at)) < now() - $2::interval`,
 		branchID, fmt.Sprintf("%d seconds", int(countStaleAfter.Seconds())))
 	return err
 }
@@ -498,7 +500,7 @@ func nextDocSeq(ctx context.Context, tx pgx.Tx, branchID int64, kind string) (in
 }
 
 func countBriefs(ctx context.Context, q Querier, branchID int64, where string, limit int, costs bool, args ...any) ([]StockCountBrief, error) {
-	rows, err := q.Query(ctx, `SELECT d.id, d.seq, d.name, d.sheet_id, d.status, d.blind, COALESCE(u.display_name, ''), d.created_at,
+	rows, err := q.Query(ctx, `SELECT d.id, d.seq, d.name, d.sheet_id, d.status, d.blind, COALESCE(NULLIF(u.display_name, ''), u.username, ''), d.created_at,
 		d.submitted_at, d.posted_at,
 		(SELECT count(*) FROM stock_count_lines l WHERE l.doc_id = d.id),
 		(SELECT count(*) FROM stock_count_lines l WHERE l.doc_id = d.id AND l.qty IS NOT NULL),
@@ -589,7 +591,7 @@ func stockCountOne(ctx context.Context, q Querier, u *User, branchID, docID int6
 	}
 	var rs []raw
 	err = rowsEach(ctx, q, `SELECT l.stock_item_id, s.name, s.unit, l.place, COALESCE(l.place_id, 0), l.qty, l.typed, l.counted_at,
-		COALESCE(u.display_name, ''), l.recount, l.recount_by, l.book, l.pending, l.first_qty, l.diff, l.amount,
+		COALESCE(NULLIF(u.display_name, ''), u.username, ''), l.recount, l.recount_by, l.book, l.pending, l.first_qty, l.diff, l.amount,
 		COALESCE(l.count_seq, 0), od.seq, l.making, l.waiting, l.written_at, l.late
 		FROM stock_count_lines l JOIN stock_items s ON s.id = l.stock_item_id LEFT JOIN users u ON u.id = l.counted_by
 		LEFT JOIN stock_docs od ON od.id = l.overtaken_by

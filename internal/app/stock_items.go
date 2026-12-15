@@ -196,14 +196,18 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 				return ErrNotFound
 			}
 		}
-		ex, _ := json.Marshal(extras)
+		// left out (nil), the extras stay as they are (review 5b80f72 B06-21)
+		var ex []byte
+		if in.TakeoutExtras != nil {
+			ex, _ = json.Marshal(extras)
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled, enabled_at, left_hint, takeout_extras, updated_by,
 				count_amount, count_pct, waste_approve, price_alert, reject_reasons)
-			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, $5, $4, COALESCE($6, 50000), COALESCE($7, 10), COALESCE($8, 50000), COALESCE($9, 10),
+			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, COALESCE($5::jsonb, '[]'), $4, COALESCE($6, 50000), COALESCE($7, 10), COALESCE($8, 50000), COALESCE($9, 10),
 				NULLIF($10::text[], '{}'))
 			ON CONFLICT (branch_id) DO UPDATE SET enabled=$2,
 				enabled_at = CASE WHEN $2 AND NOT inventory_settings.enabled THEN now() ELSE inventory_settings.enabled_at END,
-				left_hint=$3, takeout_extras=$5, updated_by=$4, updated_at=now(),
+				left_hint=$3, takeout_extras=COALESCE($5::jsonb, inventory_settings.takeout_extras), updated_by=$4, updated_at=now(),
 				count_amount=COALESCE($6, inventory_settings.count_amount), count_pct=COALESCE($7, inventory_settings.count_pct),
 				waste_approve=COALESCE($8, inventory_settings.waste_approve), price_alert=COALESCE($9, inventory_settings.price_alert),
 				reject_reasons = CASE WHEN $10::text[] IS NULL THEN inventory_settings.reject_reasons ELSE NULLIF($10::text[], '{}') END`,
@@ -688,15 +692,13 @@ func saveStockExpiry(ctx context.Context, tx pgx.Tx, id int64, in StockItemInput
 	if err := tx.QueryRow(ctx, `SELECT expiry FROM stock_items WHERE id=$1`, id).Scan(&was); err != nil {
 		return err
 	}
-	near := 3
-	if in.NearDays != nil {
-		near = *in.NearDays
-	}
 	shelf := in.ShelfDays
 	if !*in.Expiry {
 		shelf = nil
 	}
-	if _, err := tx.Exec(ctx, `UPDATE stock_items SET expiry=$2, shelf_days=$3, near_days=$4 WHERE id=$1`, id, *in.Expiry, shelf, near); err != nil {
+	// near_days left out stays as it was (review 5b80f72 B06-20: it went back to 3)
+	if _, err := tx.Exec(ctx, `UPDATE stock_items SET expiry=$2, shelf_days=$3, near_days=COALESCE($4, near_days) WHERE id=$1`,
+		id, *in.Expiry, shelf, in.NearDays); err != nil {
 		return err
 	}
 	switch {
@@ -1049,6 +1051,10 @@ func stockItems(ctx context.Context, q Querier, branchID int64, ids []int64, cos
 		byID[sid].Units = append(byID[sid].Units, u)
 	}
 	urows.Close()
+	// a read cut off halfway is an error, not items with some units missing (review 5b80f72 B06-22)
+	if err := urows.Err(); err != nil {
+		return nil, err
+	}
 	// the codes: of a unit on the unit, of the base unit on the item
 	if err := rowsEach(ctx, q, `SELECT stock_item_id, unit_id, code FROM stock_barcodes WHERE stock_item_id = ANY($1) ORDER BY id`,
 		[]any{all}, func(r pgx.Rows) error {

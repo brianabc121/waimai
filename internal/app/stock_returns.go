@@ -203,7 +203,8 @@ func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in Return
 			}
 			doc := docID
 			if _, err := supplierMoveTx(ctx, tx, u, branchID, SupplierMoveInput{SupplierID: s.ID, Kind: "refund", Amount: in.Refund.Amount,
-				Way: in.Refund.Way, Ref: in.Refund.Ref}, &doc, rk, actor); err != nil {
+				// the receipt's photo goes with the money, as paying at the door's does (review 5b80f72 B07-15)
+				Way: in.Refund.Way, Ref: in.Refund.Ref, PhotoIDs: in.Refund.PhotoIDs}, &doc, rk, actor); err != nil {
 				return err
 			}
 		}

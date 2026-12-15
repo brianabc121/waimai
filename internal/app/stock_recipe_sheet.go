@@ -88,6 +88,7 @@ var recipeSheetErrors = map[string]string{
 	"stock_code":      "no stock item has this code",
 	"stock_code_name": "the stock item of this code has another name",
 	"many":            "at most 40 rows for one item",
+	"hq":              "a head office good's recipe is set at the head office",
 }
 
 func (r *RecipeSheetRow) fail(code string) {
@@ -136,6 +137,9 @@ func (a *App) RecipeSheetFile(ctx context.Context, branchID int64) ([]byte, erro
 	idx := map[int64]*item{}
 	if err := rowsEach(ctx, a.DB, `SELECT i.id, i.code, i.name FROM menu_items i LEFT JOIN menu_item_stock m ON m.item_id = i.id
 		WHERE i.branch_id=$1 AND NOT i.archived AND COALESCE(m.mode, '') <> 'count'
+			-- a head office good's recipe is the head office's: the sheet sent
+			-- back as it came is taken (review 5b80f72 B06-9)
+			AND i.hq_item_id IS NULL
 			AND (i.kind = 'goods' OR EXISTS (SELECT 1 FROM recipe_lines r WHERE r.item_id = i.id))
 		ORDER BY i.sort, i.id`, []any{branchID}, func(r pgx.Rows) error {
 		it := &item{}
@@ -151,7 +155,7 @@ func (a *App) RecipeSheetFile(ctx context.Context, branchID int64) ([]byte, erro
 	if err := rowsEach(ctx, a.DB, `SELECT r.item_id, COALESCE(x.name, ''), s.name, r.qty, s.unit, r.yield_pct, r.channel, s.code
 		FROM recipe_lines r JOIN menu_items i ON i.id = r.item_id JOIN stock_items s ON s.id = r.stock_item_id
 		LEFT JOIN option_template_items x ON x.id = r.spec_id
-		WHERE i.branch_id=$1 AND NOT i.archived ORDER BY r.item_id, r.sort, r.id`, []any{branchID}, func(r pgx.Rows) error {
+		WHERE i.branch_id=$1 AND NOT i.archived AND i.hq_item_id IS NULL ORDER BY r.item_id, r.sort, r.id`, []any{branchID}, func(r pgx.Rows) error {
 		var id, qty int64
 		var spec, stockName, unit, only, stockCode string
 		var yield *int

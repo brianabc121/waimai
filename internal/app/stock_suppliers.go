@@ -272,6 +272,11 @@ func (in *SupplierInput) clean() error {
 	case len(in.Items) > supplierItemsMax:
 		return ErrValidation("a supplier supplies up to 300 stock items")
 	}
+	// paid on the spot keeps no days of its own: a number left over from
+	// 月结 is not written (review 5b80f72 B07-17: 150 broke the table's check)
+	if in.Terms == "cash" && (in.TermsDays < 1 || in.TermsDays > 120) {
+		in.TermsDays = 0
+	}
 	if in.TermsDays == 0 {
 		in.TermsDays = 30
 	}
@@ -301,8 +306,10 @@ func (a *App) SaveSupplier(ctx context.Context, branchID, id int64, in SupplierI
 	if err != nil {
 		return 0, err
 	}
+	var saved int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if id == 0 {
+		sid := id // a try run again starts from the id asked for
+		if sid == 0 {
 			if in.Name == "" {
 				return ErrValidation("a supplier needs a name")
 			}
@@ -313,44 +320,51 @@ func (a *App) SaveSupplier(ctx context.Context, branchID, id int64, in SupplierI
 			if n >= suppliersMax {
 				return ErrValidation("up to 200 suppliers")
 			}
-			return tx.QueryRow(ctx, `INSERT INTO suppliers (merchant_id, name, contact, phone, chat, chat_id, lang, terms, terms_days,
+			if err := tx.QueryRow(ctx, `INSERT INTO suppliers (merchant_id, name, contact, phone, chat, chat_id, lang, terms, terms_days,
 				deliver_days, order_before, min_amount, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
 				mid, in.Name, in.Contact, in.Phone, in.Chat, in.ChatID, in.Lang, in.Terms, in.TermsDays, in.DeliverDays, in.OrderBefore,
-				in.MinAmount, in.Note, nullID(actor.ID)).Scan(&id)
+				in.MinAmount, in.Note, nullID(actor.ID)).Scan(&sid); err != nil {
+				return err
+			}
+		} else {
+			var market bool
+			err := tx.QueryRow(ctx, `SELECT market FROM suppliers WHERE id=$1 AND merchant_id=$2 AND NOT archived FOR UPDATE`, sid, mid).Scan(&market)
+			if isNoRows(err) {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
+			if market {
+				in.Terms = "cash"
+			} else if in.Name == "" {
+				return ErrValidation("a supplier needs a name")
+			}
+			if _, err = tx.Exec(ctx, `UPDATE suppliers SET name=$2, contact=$3, phone=$4, chat=$5, chat_id=$6, lang=$7, terms=$8, terms_days=$9,
+				deliver_days=$10, order_before=$11, min_amount=$12, note=$13, updated_at=now() WHERE id=$1`,
+				sid, in.Name, in.Contact, in.Phone, in.Chat, in.ChatID, in.Lang, in.Terms, in.TermsDays, in.DeliverDays, in.OrderBefore,
+				in.MinAmount, in.Note); err != nil {
+				return err
+			}
 		}
-		var market bool
-		err := tx.QueryRow(ctx, `SELECT market FROM suppliers WHERE id=$1 AND merchant_id=$2 AND NOT archived FOR UPDATE`, id, mid).Scan(&market)
-		if isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
+		saved = sid
+		if in.Items == nil {
+			return nil
 		}
-		if market {
-			in.Terms = "cash"
-		} else if in.Name == "" {
-			return ErrValidation("a supplier needs a name")
-		}
-		_, err = tx.Exec(ctx, `UPDATE suppliers SET name=$2, contact=$3, phone=$4, chat=$5, chat_id=$6, lang=$7, terms=$8, terms_days=$9,
-			deliver_days=$10, order_before=$11, min_amount=$12, note=$13, updated_at=now() WHERE id=$1`,
-			id, in.Name, in.Contact, in.Phone, in.Chat, in.ChatID, in.Lang, in.Terms, in.TermsDays, in.DeliverDays, in.OrderBefore,
-			in.MinAmount, in.Note)
-		return err
+		// what it supplies is written with it: a list refused leaves no
+		// supplier made or changed behind (review 5b80f72 B07-6: saved again,
+		// it was a second supplier of the same name)
+		return saveSupplierItems(ctx, tx, mid, sid, in.Items)
 	})
 	if err != nil {
 		return 0, err
 	}
-	if in.Items != nil {
-		if err := a.saveSupplierItems(ctx, mid, id, in.Items); err != nil {
-			return 0, err
-		}
-	}
-	return id, nil
+	return saved, nil
 }
 
 // saveSupplierItems replaces what a supplier supplies. An item made this
 // supplier's main one stops being another's.
-func (a *App) saveSupplierItems(ctx context.Context, merchantID, supplierID int64, items []SupplierItemInput) error {
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+func saveSupplierItems(ctx context.Context, tx pgx.Tx, merchantID, supplierID int64, items []SupplierItemInput) error {
+	{
 		for _, it := range items {
 			var ok bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock_items WHERE id=$1 AND merchant_id=$2 AND NOT archived)`,
@@ -385,7 +399,7 @@ func (a *App) saveSupplierItems(ctx context.Context, merchantID, supplierID int6
 			}
 		}
 		return nil
-	})
+	}
 }
 
 // ArchiveSupplier stops a supplier (停用). One that is owed, or owes, at

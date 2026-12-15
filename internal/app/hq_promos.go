@@ -646,7 +646,11 @@ type hqPromoStore struct {
 // takes the head office's status; a store it is no longer for keeps its copy
 // ended. Only what changes is written.
 func syncHQPromos(ctx context.Context, tx pgx.Tx, merchantID int64) error {
-	ps, err := loadHQPromos(ctx, tx, merchantID, "h.status <> 'draft'")
+	// an ended promotion only matters while a copy of it has not ended: the
+	// stores opened since do not get it ended, and the list does not grow
+	// with every promotion there ever was (review 5b80f72 B10-7)
+	ps, err := loadHQPromos(ctx, tx, merchantID, `h.status <> 'draft' AND (h.status <> 'ended'
+		OR EXISTS (SELECT 1 FROM promotions x WHERE x.hq_promotion_id = h.id AND x.status <> 'ended'))`)
 	if err != nil || len(ps) == 0 {
 		return err
 	}
@@ -727,6 +731,9 @@ func syncHQPromos(ctx context.Context, tx pgx.Tx, merchantID int64) error {
 		goods := r.dish || r.limit != "" || r.gift
 		for _, st := range stores {
 			cp := copies[[2]int64{p.ID, st.id}]
+			if cp == nil && p.Status == "ended" {
+				continue // never ran at this store
+			}
 			in := st.currency == p.Currency && (p.Stores.All || slices.Contains(p.Stores.Stores, st.id) ||
 				slices.ContainsFunc(st.groups, func(g int64) bool { return slices.Contains(p.Stores.Groups, g) }))
 			// the store's brands it is for

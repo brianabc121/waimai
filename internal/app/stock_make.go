@@ -255,6 +255,11 @@ func (a *App) MakeBatch(ctx context.Context, u *User, branchID int64, in MakeInp
 	var docID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if key != nil {
+			// the same key sent twice at once: the second waits for the first
+			// and finds its batch, not a unique error (review 5b80f72 B06-18)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "stock_doc:"+*key); err != nil {
+				return err
+			}
 			err := tx.QueryRow(ctx, `SELECT id FROM stock_docs WHERE idem=$1`, *key).Scan(&docID)
 			if err == nil {
 				return nil

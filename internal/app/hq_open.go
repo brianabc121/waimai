@@ -180,11 +180,11 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 		}
 		// the store copied from
 		var from struct {
-			currency, businessType, menuLang string
+			currency, businessType, menuLang, country, timezone string
 		}
-		err = tx.QueryRow(ctx, `SELECT currency, business_type, menu_lang FROM branches
+		err = tx.QueryRow(ctx, `SELECT currency, business_type, menu_lang, country_code, timezone FROM branches
 			WHERE id=$1 AND merchant_id=$2 AND deleted_at IS NULL`, in.From, s.MerchantID).
-			Scan(&from.currency, &from.businessType, &from.menuLang)
+			Scan(&from.currency, &from.businessType, &from.menuLang, &from.country, &from.timezone)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -196,8 +196,20 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 			return errCopyCurrency
 		}
 		lat, lng := 0.0, 0.0
-		if p.Lat != nil {
+		tz := ""
+		switch {
+		case p.Lat != nil:
 			lat, lng = *p.Lat, *p.Lng
+			tz = TimezoneOf(p.CountryCode, lat, lng)
+		case p.CountryCode == from.country:
+			// not on the map: the clock of the store copied from, in the same
+			// country (review 5b80f72 B10-11)
+			tz = from.timezone
+		case TimezoneNeedsPlace(p.CountryCode):
+			return ErrD(http.StatusUnprocessableEntity, "PLACE_NEEDED", "pick the store on the map: the country has more than one time zone",
+				map[string]any{"country": p.CountryCode})
+		default:
+			tz = TimezoneOf(p.CountryCode, 0, 0)
 		}
 		address := p.Address
 		if p.Unit != "" {
@@ -224,7 +236,7 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 			menu_lang, store_code, store_no, business_type, service_modes, opened_at, try_nonce)
 			VALUES ($1,$2,$3,$4,$5,$6,$7, 0, true, 0, 0, 0, '10:00', '22:00', $8, $9, false, $10, $11, $12, $13, $14, $15, $16, $17,
 			$18, $19, $20, $21, $22, NULL, $23) RETURNING id`,
-			s.MerchantID, slug, in.Name, TimezoneOf(p.CountryCode, lat, lng), cur, address, in.Phone, has("delivery"), has("pickup"),
+			s.MerchantID, slug, in.Name, tz, cur, address, in.Phone, has("delivery"), has("pickup"),
 			p.Lat, p.Lng, p.CountryCode, p.Country, p.Province, p.City, p.District, p.PostalCode, from.menuLang, code, storeNo,
 			from.businessType, in.Modes, randomBytes(16)).Scan(&out.BranchID); err != nil {
 			return err
@@ -260,9 +272,23 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 				return err
 			}
 		}
-		if has("parcel") && !in.Copy.Settings {
-			if err := seedParcelStore(ctx, tx, bid); err != nil {
-				return err
+		if has("parcel") {
+			// copying the settings brings the store's extras along; a store
+			// copied from one with none starts with the usual ones (review
+			// 5b80f72 B10-10)
+			copied := int64(0)
+			if in.Copy.Settings {
+				tag, err := tx.Exec(ctx, `INSERT INTO parcel_extras (branch_id, name, name_en, price, per, active, sort)
+					SELECT $1, name, name_en, price, per, active, sort FROM parcel_extras WHERE branch_id=$2 ORDER BY sort, id`, bid, in.From)
+				if err != nil {
+					return err
+				}
+				copied = tag.RowsAffected()
+			}
+			if copied == 0 {
+				if err := seedParcelStore(ctx, tx, bid); err != nil {
+					return err
+				}
 			}
 		}
 		cp := newStoreCopy()
@@ -1004,6 +1030,12 @@ func (a *App) HQCloseStore(ctx context.Context, s *HQScope, branchID int64) erro
 // the store's own staff keep their roles there as its records.
 func storeGone(ctx context.Context, tx pgx.Tx, merchantID, branchID int64) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM store_group_members WHERE branch_id=$1`, branchID); err != nil {
+		return err
+	}
+	// down to one store: the head office stays, or what it locked and handed
+	// down there could not be undone by anyone (review 5b80f72 B10-3)
+	if _, err := tx.Exec(ctx, `UPDATE merchants SET hq_kept = true WHERE id=$1 AND NOT hq_kept
+		AND (SELECT count(*) FROM branches x WHERE x.merchant_id = $1 AND x.deleted_at IS NULL) = 1`, merchantID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM user_branch_roles WHERE branch_id=$1 AND via IS NOT NULL AND base_role IS NULL`,

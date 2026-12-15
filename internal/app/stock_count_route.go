@@ -111,6 +111,9 @@ func countPlaces(ctx context.Context, q Querier, u *User, c *StockCount) error {
 	// a place with nothing to count in it (the first place of a stock item
 	// no longer kept there)
 	c.Places = slices.DeleteFunc(c.Places, func(p CountPlace) bool { return p.Lines == 0 })
+	// numbered again from nothing: a place taken out keeps no old number
+	// (review 5b80f72 B08-5: it pointed past the end, and the count 500'd)
+	clear(at)
 	for i, p := range c.Places {
 		at[p.PlaceID] = i
 	}
@@ -293,6 +296,41 @@ type CountRouteInput struct {
 	PlaceOrder []int64        `json:"place_order"`
 	ItemOrder  []int64        `json:"item_order"`
 	People     *[]PlacePerson `json:"people"`
+	// Part: the orders are of part of the sheet only (one count of a sheet
+	// counted in turns): fitted into the route kept where they were, the
+	// rest kept as it was (review 5b80f72 B08-6: the rest's order was lost)
+	Part bool `json:"part"`
+}
+
+// countRouteItemsMax is how many stock items a route puts in order: a whole
+// store's (review 5b80f72 B08-7: a sheet of 600 could keep no route, nor
+// who counts each place).
+const countRouteItemsMax = 5000
+
+// fitRoute puts part of a route in its new order into the route kept: the
+// part takes the place of the first of it in the route, the others stay
+// where they were; ones new to the route go there too.
+func fitRoute(kept, part []int64) []int64 {
+	in := map[int64]bool{}
+	for _, x := range part {
+		in[x] = true
+	}
+	out := make([]int64, 0, len(kept)+len(part))
+	put := false
+	for _, x := range kept {
+		if !in[x] {
+			out = append(out, x)
+			continue
+		}
+		if !put {
+			out = append(out, part...)
+			put = true
+		}
+	}
+	if !put {
+		out = append(out, part...)
+	}
+	return out
 }
 
 // SaveCountRoute keeps a count sheet's route (and who counts each place).
@@ -308,7 +346,10 @@ func (a *App) SaveCountRoute(ctx context.Context, branchID, sheetID int64, in Co
 		slices.Sort(ys)
 		return len(slices.Compact(ys)) == len(xs)
 	}
-	if len(in.PlaceOrder) > countRouteMax || len(in.ItemOrder) > countRouteMax || !once(in.PlaceOrder) || !once(in.ItemOrder) {
+	if len(in.PlaceOrder) > countRouteMax || len(in.ItemOrder) > countRouteItemsMax {
+		return nil, ErrValidation(fmt.Sprintf("a route has up to %d places and %d stock items", countRouteMax, countRouteItemsMax))
+	}
+	if !once(in.PlaceOrder) || !once(in.ItemOrder) {
 		return nil, ErrValidation("a route names each place and stock item once")
 	}
 	mid, err := merchantOfBranch(ctx, a.DB, branchID)
@@ -344,8 +385,20 @@ func (a *App) SaveCountRoute(ctx context.Context, branchID, sheetID int64, in Co
 		if np != len(in.PlaceOrder) || ni != len(in.ItemOrder) || nq != len(places) || nu != len(users) {
 			return ErrValidation("a place, stock item or person is not this store's")
 		}
+		placeOrder, itemOrder := in.PlaceOrder, in.ItemOrder
+		if in.Part {
+			var keptPlaces, keptItems []int64
+			if err := tx.QueryRow(ctx, `SELECT place_order, item_order FROM count_sheets WHERE id=$1 FOR UPDATE`, sheetID).
+				Scan(&keptPlaces, &keptItems); err != nil {
+				return err
+			}
+			placeOrder, itemOrder = fitRoute(keptPlaces, placeOrder), fitRoute(keptItems, itemOrder)
+			if len(placeOrder) > countRouteMax || len(itemOrder) > countRouteItemsMax {
+				return ErrValidation(fmt.Sprintf("a route has up to %d places and %d stock items", countRouteMax, countRouteItemsMax))
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE count_sheets SET place_order=$2, item_order=$3, updated_at=now() WHERE id=$1`,
-			sheetID, in.PlaceOrder, in.ItemOrder); err != nil {
+			sheetID, placeOrder, itemOrder); err != nil {
 			return err
 		}
 		if in.People == nil {

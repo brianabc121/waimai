@@ -487,6 +487,14 @@ func (a *App) HQApplyMenuImport(ctx context.Context, s *HQScope, by *User, id in
 			if in.Code != "" {
 				hc.byCode[in.Code] = saved
 			}
+			// a later line of the same good starts from what this one wrote,
+			// not from the good before the import (review 5b80f72 B09-11)
+			now := HQItem{ID: saved}
+			if was := hc.items[saved]; was != nil {
+				now = *was
+			}
+			now.HQItemInput = in
+			hc.items[saved] = &now
 			if itemID == 0 {
 				created++
 			} else {

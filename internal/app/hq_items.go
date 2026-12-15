@@ -227,6 +227,10 @@ type hqBook struct {
 	members    map[int64][]int64 // group → stores
 	copies     map[[2]int64]*hqCopyRow
 	locals     map[int64][]hqLocalRow // store → its own goods
+	// taken: the stores' own goods a hand-down being worked out already
+	// takes over, so a second head office good does not take the same one
+	// (review 5b80f72 B09-8)
+	taken map[int64]bool
 	// the head office's option templates, the stores' copies of them (by
 	// head office template and store, and by the copy's id), and the copies
 	// a hand-down has brought in step
@@ -342,12 +346,20 @@ func loadHQBook(ctx context.Context, q Querier, merchantID int64) (*hqBook, erro
 	}); err != nil {
 		return nil, err
 	}
+	// every copy's own option groups in one read, not one each (review 5b80f72 B09-12)
+	ids := make([]int64, 0, len(b.copies))
 	for _, c := range b.copies {
-		g, err := ownGroups(ctx, q, c.ItemID)
-		if err != nil {
-			return nil, err
+		ids = append(ids, c.ItemID)
+	}
+	groups, err := ownGroupsOf(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range b.copies {
+		c.groups = groups[c.ItemID]
+		if c.groups == nil {
+			c.groups = []OptionGroupInput{}
 		}
-		c.groups = g
 	}
 	if b.tplList, err = loadHQTemplates(ctx, q, merchantID); err != nil {
 		return nil, err
@@ -388,31 +400,34 @@ func loadHQBook(ctx context.Context, q Querier, merchantID int64) (*hqBook, erro
 	return b, nil
 }
 
-// ownGroups reads an item's own option groups (not its templates') as the
-// item form writes them.
-func ownGroups(ctx context.Context, q Querier, itemID int64) ([]OptionGroupInput, error) {
-	out := []OptionGroupInput{}
+// ownGroupsOf reads items' own option groups (not their templates') as the
+// item form writes them, by item.
+func ownGroupsOf(ctx context.Context, q Querier, itemIDs []int64) (map[int64][]OptionGroupInput, error) {
+	out := map[int64][]OptionGroupInput{}
+	if len(itemIDs) == 0 {
+		return out, nil
+	}
 	idx := map[int64]int{}
-	err := rowsEach(ctx, q, `SELECT g.id, g.name, g.name_en, g.min_select, g.max_select, o.name, o.name_en, o.price_delta, o.sold_out
+	err := rowsEach(ctx, q, `SELECT g.item_id, g.id, g.name, g.name_en, g.min_select, g.max_select, o.name, o.name_en, o.price_delta, o.sold_out
 		FROM option_groups g LEFT JOIN options o ON o.group_id = g.id
-		WHERE g.item_id=$1 AND g.template_id IS NULL ORDER BY g.sort, g.id, o.sort, o.id`, []any{itemID}, func(r pgx.Rows) error {
-		var gid int64
+		WHERE g.item_id = ANY($1) AND g.template_id IS NULL ORDER BY g.item_id, g.sort, g.id, o.sort, o.id`, []any{itemIDs}, func(r pgx.Rows) error {
+		var item, gid int64
 		var g OptionGroupInput
 		var on, oe *string
 		var od *int64
 		var os *bool
-		if err := r.Scan(&gid, &g.Name, &g.NameEn, &g.MinSelect, &g.MaxSelect, &on, &oe, &od, &os); err != nil {
+		if err := r.Scan(&item, &gid, &g.Name, &g.NameEn, &g.MinSelect, &g.MaxSelect, &on, &oe, &od, &os); err != nil {
 			return err
 		}
 		i, ok := idx[gid]
 		if !ok {
 			g.Options = []OptionInput{}
-			out = append(out, g)
-			i = len(out) - 1
+			out[item] = append(out[item], g)
+			i = len(out[item]) - 1
 			idx[gid] = i
 		}
 		if on != nil {
-			out[i].Options = append(out[i].Options, OptionInput{Name: *on, NameEn: *oe, PriceDelta: *od, SoldOut: *os})
+			out[item][i].Options = append(out[item][i].Options, OptionInput{Name: *on, NameEn: *oe, PriceDelta: *od, SoldOut: *os})
 		}
 		return nil
 	})
@@ -608,9 +623,15 @@ func (b *hqBook) line(it *HQItem, s *HQItemsStore, override bool) HQPublishLine 
 		// a good of the store's own with the same code (or name, without a
 		// code) is taken over instead of a second one (关联, §7.2)
 		for i, l := range b.locals[s.ID] {
+			if b.taken[l.id] {
+				continue
+			}
 			if it.Code != "" && strings.EqualFold(l.code, it.Code) || it.Code == "" && l.name == it.Name {
 				ln.Action, ln.MenuItemID, ln.LinkName = "link", l.id, l.name
 				ln.link = &b.locals[s.ID][i]
+				if b.taken != nil {
+					b.taken[l.id] = true
+				}
 				old := l.price
 				ln.OldPrice = &old
 				if old != a.Price {
@@ -633,7 +654,9 @@ func (b *hqBook) line(it *HQItem, s *HQItemsStore, override bool) HQPublishLine 
 	if cp.name != it.Name {
 		ch("name", cp.name, it.Name)
 	}
-	if cp.nameEn != it.NameEn {
+	// without an English name of the head office's, the store's own English
+	// stays while the name does (review 5b80f72 B09-10)
+	if it.NameEn != "" && cp.nameEn != it.NameEn {
 		ch("name_en", cp.nameEn, it.NameEn)
 	}
 	if !strings.EqualFold(cp.code, it.Code) {
@@ -704,6 +727,8 @@ func (b *hqBook) plan(in HQPublishInput, reach func(int64) bool) *HQPublishPlan 
 	}
 	out := &HQPublishPlan{Lines: []HQPublishLine{}}
 	items, stores := map[int64]bool{}, map[int64]bool{}
+	b.taken = map[int64]bool{}
+	defer func() { b.taken = nil }()
 	picked := b.widen(in.ItemIDs, reach)
 	for i := range b.items {
 		it := &b.items[i]
@@ -775,6 +800,7 @@ func (a *App) HQItems(ctx context.Context, s *HQScope) (*HQItemsView, error) {
 			out.Stores = append(out.Stores, st)
 		}
 	}
+	b.taken = map[int64]bool{} // as the hand-down would take the stores' own goods over
 	for i := range out.Items {
 		it := &out.Items[i]
 		it.Stores = []HQItemStore{}
@@ -1076,13 +1102,21 @@ func (a *App) HQSaveCategory(ctx context.Context, s *HQScope, by *User, id int64
 		return 0, errHQForbidden
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" && !in.Archived {
+	// a new category always has a name, archived or not (review 5b80f72 B09-6)
+	if in.Name == "" && (!in.Archived || id == 0) {
 		return 0, ErrValidation("name is required")
 	}
+	saved := id
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockHQ(ctx, tx, s.MerchantID); err != nil {
+			return err
+		}
 		if id == 0 {
-			return tx.QueryRow(ctx, `INSERT INTO hq_categories (merchant_id, name, name_en, sort) VALUES ($1,$2,$3,$4) RETURNING id`,
-				s.MerchantID, in.Name, in.NameEn, in.Sort).Scan(&id)
+			if err := tx.QueryRow(ctx, `INSERT INTO hq_categories (merchant_id, name, name_en, sort) VALUES ($1,$2,$3,$4) RETURNING id`,
+				s.MerchantID, in.Name, in.NameEn, in.Sort).Scan(&saved); err != nil {
+				return err
+			}
+			return hqLog(ctx, tx, s.MerchantID, by.ID, "items.category", map[string]any{"id": saved, "name": in.Name})
 		}
 		if in.Archived {
 			var n int
@@ -1093,10 +1127,13 @@ func (a *App) HQSaveCategory(ctx context.Context, s *HQScope, by *User, id int64
 				return Err(http.StatusConflict, "NOT_EMPTY", "move or delete the goods in this category first")
 			}
 			tag, err := tx.Exec(ctx, `UPDATE hq_categories SET archived=true WHERE id=$1 AND merchant_id=$2`, id, s.MerchantID)
-			if err == nil && tag.RowsAffected() == 0 {
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
 				return ErrNotFound
 			}
-			return err
+			return hqLog(ctx, tx, s.MerchantID, by.ID, "items.category", map[string]any{"id": id, "archived": true})
 		}
 		tag, err := tx.Exec(ctx, `UPDATE hq_categories SET name=$3, name_en=$4, sort=$5 WHERE id=$1 AND merchant_id=$2 AND NOT archived`,
 			id, s.MerchantID, in.Name, in.NameEn, in.Sort)
@@ -1106,11 +1143,36 @@ func (a *App) HQSaveCategory(ctx context.Context, s *HQScope, by *User, id int64
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		// the stores' copies of the category follow at once: only the name
-		_, err = tx.Exec(ctx, `UPDATE menu_categories SET name=$2, name_en=$3 WHERE hq_category_id=$1`, id, in.Name, in.NameEn)
-		return err
+		// the stores' copies of the category follow at once: only the name.
+		// The stores hear of it and their other languages are done again; an
+		// empty English name of the head office keeps a store's own one while
+		// the name stays the same (review 5b80f72 B09-5).
+		rows, err := tx.Query(ctx, `UPDATE menu_categories SET name=$2,
+			name_en = CASE WHEN $3 <> '' THEN $3 WHEN name = $2 THEN name_en ELSE '' END
+			WHERE hq_category_id=$1 RETURNING branch_id`, id, in.Name, in.NameEn)
+		if err != nil {
+			return err
+		}
+		branches, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		slices.Sort(branches)
+		branches = slices.Compact(branches)
+		for _, b := range branches {
+			if err := branchChanged(ctx, tx, b); err != nil {
+				return err
+			}
+			if err := queueTranslateTx(ctx, tx, b); err != nil {
+				return err
+			}
+		}
+		return hqLog(ctx, tx, s.MerchantID, by.ID, "items.category", map[string]any{"id": id, "name": in.Name, "stores": len(branches)})
 	})
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return saved, nil
 }
 
 // HQItemsSettingsInput: whether the stores may add goods of their own (Q6).
@@ -1368,7 +1430,8 @@ func applyHQLine(ctx context.Context, tx pgx.Tx, b *hqBook, ln *HQPublishLine, c
 			// a copy back in scope is on sale again; one the stores must sell is
 			// on sale; one the head office took off sale at this store stays off
 			// (docs/BULK_OFFSALE_DESIGN.md §6.3), must-sell or not
-			tag, err := tx.Exec(ctx, `UPDATE menu_items SET category_id=$3, name=$4, name_en=$5, description=$6, image_url=$7,
+			tag, err := tx.Exec(ctx, `UPDATE menu_items SET category_id=$3, name=$4,
+					name_en = CASE WHEN $5 <> '' THEN $5 WHEN name = $4 THEN name_en ELSE '' END, description=$6, image_url=$7,
 					price=$8, needs_prep=$9, delivery_available=$10, pickup_available=$11, photos=$12, details=$13, dine_in_available=$14,
 					code=$15, hq_item_id=$16, plan_price=$17, local_price=$18, price_rule=$19, range_bp=$20, must_sell=$21,
 					published = NOT hq_off AND (published OR archived OR $21 OR $22), archived=false, updated_at=now()

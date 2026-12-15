@@ -498,7 +498,11 @@ func (a *App) ReadStockNoteLater(branchID, id int64) {
 func (a *App) ReadStockNote(ctx context.Context, id int64) error {
 	var branchID int64
 	var by, supplierID *int64
-	if err := a.DB.QueryRow(ctx, `SELECT branch_id, created_by, supplier_id FROM stock_notes WHERE id=$1 AND status='reading'`, id).
+	// taken by one reader only: the same note started again (its photos sent
+	// again while it was read) reads nothing (review 5b80f72 B07-4)
+	if err := a.DB.QueryRow(ctx, `UPDATE stock_notes SET read_started_at=now()
+		WHERE id=$1 AND status='reading' AND read_started_at IS NULL
+		RETURNING branch_id, created_by, supplier_id`, id).
 		Scan(&branchID, &by, &supplierID); err != nil {
 		if isNoRows(err) {
 			return nil
@@ -969,8 +973,12 @@ func noteKey(s string) string {
 // StockNoteOne is a note of the store: on the workbench, one's own. A
 // reading that went on far too long (the server went away) is failed.
 func (a *App) StockNoteOne(ctx context.Context, u *User, branchID, id int64) (*StockNote, error) {
+	// timed from when its reading began: one still waiting its turn (3 at
+	// once a store) is not failed while it waits (review 5b80f72 B07-13);
+	// one never begun in 30 minutes is (the server went away)
 	if _, err := a.DB.Exec(ctx, `UPDATE stock_notes SET status='failed', failed='service', read_at=now() WHERE id=$1 AND status='reading'
-		AND created_at < now() - make_interval(secs => $2)`, id, (noteReadFor + time.Minute).Seconds()); err != nil {
+		AND (read_started_at < now() - make_interval(secs => $2)
+			OR read_started_at IS NULL AND created_at < now() - interval '30 minutes')`, id, (noteReadFor + time.Minute).Seconds()); err != nil {
 		return nil, err
 	}
 	notes, err := a.stockNotes(ctx, u, branchID, &id, false)

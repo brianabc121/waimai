@@ -405,6 +405,12 @@ func wasteBuild(ctx context.Context, q Querier, branchID int64, in *WasteInput) 
 			}
 		}
 	}
+	// a made-as-used semi so little that none of what it is made of comes
+	// to anything: nothing goes out, and no empty write-off is posted
+	// (review 5b80f72 B08-9)
+	if len(lines) == 0 {
+		return nil, "", errWasteNoStock
+	}
 	ids := make([]int64, len(lines))
 	for i, l := range lines {
 		ids[i] = l.item
