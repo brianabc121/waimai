@@ -573,7 +573,12 @@ func (a *App) takeDownPerson(ctx context.Context, tx pgx.Tx, customerID int64) e
 	if _, err := tx.Exec(ctx, `DELETE FROM customer_avatars WHERE customer_id=$1`, customerID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE customers SET nickname=$2, avatar_at=NULL WHERE id=$1`, customerID, fmt.Sprintf("食客 %04d", rand.IntN(10000)))
+	if _, err := tx.Exec(ctx, `UPDATE customers SET nickname=$2, avatar_at=NULL WHERE id=$1`, customerID, fmt.Sprintf("食客 %04d", rand.IntN(10000))); err != nil {
+		return err
+	}
+	// the 7 days before the next new name count from here: the name taken
+	// down is not put back a minute later (review 5b80f72 B24-21)
+	_, err := tx.Exec(ctx, `UPDATE community_profiles SET name_at=now() WHERE customer_id=$1`, customerID)
 	return err
 }
 

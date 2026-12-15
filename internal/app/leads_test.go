@@ -9,8 +9,9 @@ import (
 )
 
 // Applications from the company website (docs/WEBSITE_DESIGN.md §8): no
-// customer account, checked fields, the same phone within a day updates the
-// earlier one, a cap per hour, and the platform follows up and decides.
+// customer account, checked fields, the same form sent twice within a day
+// keeps one row (another form with the same phone is a new row, B28a-7), a
+// cap per hour, and the platform follows up and decides.
 func TestWebsiteLeads(t *testing.T) {
 	a := need(t)
 	ctx := context.Background()
@@ -49,14 +50,28 @@ func TestWebsiteLeads(t *testing.T) {
 	id, err := a.SubmitLead(ctx, ok)
 	noErr(t, err)
 
-	// the same phone again within a day: the earlier one is updated
-	again := ok
-	again.StoreName, again.Wants, again.Note = "河马小馆（总店）", []string{"phone"}, ""
-	id2, err := a.SubmitLead(ctx, again)
+	// the same form again within a day: still one
+	id2, err := a.SubmitLead(ctx, ok)
 	noErr(t, err)
 	if id2 != id {
-		t.Fatalf("same phone made a new application: %d then %d", id, id2)
+		t.Fatalf("the same form made a new application: %d then %d", id, id2)
 	}
+	// the same phone with other words: a row of its own, the earlier one as
+	// it was, so whoever knows the phone cannot change it (B28a-7)
+	again := ok
+	again.StoreName, again.Wants, again.Note, again.Email, again.IMHandle = "河马小馆（总店）", []string{"phone"}, "", "x@other.example", "other1"
+	id4, err := a.SubmitLead(ctx, again)
+	noErr(t, err)
+	if id4 == id {
+		t.Fatal("the same phone with other words changed the earlier application")
+	}
+	var name, email, handle string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT store_name, email, im_handle FROM merchant_applications WHERE id=$1`, id).Scan(&name, &email, &handle))
+	if name != "河马小馆" || email != "chen@example.com" || handle != "abc123" {
+		t.Fatalf("the earlier application changed: %s %s %s", name, email, handle)
+	}
+	_, err = a.DB.Exec(ctx, `DELETE FROM merchant_applications WHERE id=$1`, id4)
+	noErr(t, err)
 
 	l, err := a.AdminApplications(ctx, app.ApplicationFilter{Source: "website"}, app.Page{})
 	noErr(t, err)
@@ -64,11 +79,11 @@ func TestWebsiteLeads(t *testing.T) {
 		t.Fatalf("website applications: %+v", l)
 	}
 	got := l.Items[0]
-	if got.StoreName != "河马小馆（总店）" || got.Phone != "+60 12-345 6789" || got.CountryCode != "MY" || got.City != "Kuala Lumpur" ||
+	if got.StoreName != "河马小馆" || got.Phone != "+60 12-345 6789" || got.CountryCode != "MY" || got.City != "Kuala Lumpur" ||
 		got.CustomerID != 0 || got.AccountPhone != "" || got.Status != "pending" || got.Lead == nil {
 		t.Fatalf("application: %+v", got)
 	}
-	if ld := got.Lead; ld.Source != "website" || ld.StoreType != "full" || ld.StoreCount != "2-5" || fmt.Sprint(ld.Wants) != "[phone]" ||
+	if ld := got.Lead; ld.Source != "website" || ld.StoreType != "full" || ld.StoreCount != "2-5" || fmt.Sprint(ld.Wants) != "[dine_in delivery]" ||
 		ld.IMKind != "wechat" || ld.IMHandle != "abc123" || ld.Email != "chen@example.com" || ld.Lang != "zh" ||
 		ld.Page != "/zh/demo/" || ld.FollowUp != "new" {
 		t.Fatalf("lead: %+v", ld)

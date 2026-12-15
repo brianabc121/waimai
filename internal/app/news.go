@@ -263,12 +263,24 @@ func (a *App) SaveNewsEditor(ctx context.Context, actor AdminActor, userID int64
 			return newsSlugTaken(err)
 		}
 		if !admin {
-			if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, active=$3 WHERE id=$1`, userID, in.Name, active); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2 WHERE id=$1`, userID, in.Name); err != nil {
 				return err
 			}
-			if !active {
-				if err := endAllSessions(ctx, tx, userID); err != nil {
+			// the account itself follows only a change of the byline's
+			// switch, and only an account that is an editor alone: saving a
+			// name does not let one stopped elsewhere in again, nor does a
+			// byline stop someone's work at a store (review 5b80f72 B26-9)
+			if active != was {
+				tag, err := tx.Exec(ctx, `UPDATE users SET active=$2 WHERE id=$1
+					AND NOT EXISTS (SELECT 1 FROM user_branch_roles WHERE user_id=$1)
+					AND NOT EXISTS (SELECT 1 FROM merchant_roles WHERE user_id=$1)`, userID, active)
+				if err != nil {
 					return err
+				}
+				if !active && tag.RowsAffected() > 0 {
+					if err := endAllSessions(ctx, tx, userID); err != nil {
+						return err
+					}
 				}
 			}
 		}

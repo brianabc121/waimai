@@ -263,6 +263,11 @@ func (a *App) postImageBytes(ctx context.Context, url string) []byte {
 	if err == nil && object != nil {
 		upload = *object
 	}
+	return a.uploadBytes(ctx, upload)
+}
+
+// uploadBytes reads an upload's picture from the object store (nil: none).
+func (a *App) uploadBytes(ctx context.Context, upload string) []byte {
 	store := a.objects()
 	if store == nil {
 		return nil
@@ -317,7 +322,12 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 			if err := a.DB.QueryRow(ctx, `SELECT poster, poster_object FROM store_media WHERE token=$1`, token).Scan(&data, &object); err != nil {
 				continue
 			}
-			if data != nil {
+			// a cover moved to the object store is read from there (review
+			// 5b80f72 B24-22)
+			if len(data) == 0 && object != nil {
+				data = a.uploadBytes(ctx, *object)
+			}
+			if len(data) > 0 {
 				parts = append(parts, aiPart{Data: data, MediaType: "image/jpeg"})
 				pics++
 			}
@@ -543,6 +553,14 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		if who.CustomerID != 0 {
 			if t.CustomerID == who.CustomerID {
 				return ErrValidation("this is your own")
+			}
+			// a group and its messages: only by its members, and one who left
+			// what was said while they were in it (review 5b80f72 B24-2: a
+			// severe reason folds at once)
+			if in.Kind == "gmsg" || in.Kind == "group" {
+				if err := groupReportable(ctx, tx, who.CustomerID, in.Kind, in.ID); err != nil {
+					return err
+				}
 			}
 			var today, month, kept int
 			var hasOrder bool
@@ -1260,6 +1278,18 @@ func (a *App) mute(ctx context.Context, tx pgx.Tx, actor AdminActor, customerID 
 	return id, a.noticeAction(ctx, tx, rules, id)
 }
 
+// remute sets a customer's mute from the mutes still running, each for its
+// own days from when it was given (a later shorter one kept the longer
+// end in its until): none, and they can write again.
+func remute(ctx context.Context, tx pgx.Tx, customerID, overturned int64) error {
+	_, err := tx.Exec(ctx, `UPDATE community_profiles SET muted_until = (SELECT max(CASE WHEN days < 0 THEN '9999-12-31 00:00:00+00'::timestamptz
+			ELSE created_at + make_interval(days => days) END) FROM moderation_actions
+		WHERE customer_id=$1 AND kind='mute' AND lifted_at IS NULL AND appeal <> 'overturned' AND id <> $2
+			AND (days < 0 OR created_at + make_interval(days => days) > now()))
+		WHERE customer_id=$1`, customerID, overturned)
+	return err
+}
+
 // MuteIn is a mute from a person's page.
 type MuteIn struct {
 	Days int    `json:"days"`
@@ -1732,8 +1762,9 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 		var tid int64
 		var by *int64
 		var targetsJSON []byte
-		err := tx.QueryRow(ctx, `SELECT kind, appeal, customer_id, branch_id, target_kind, target_id, excerpt, by_admin, targets
-			FROM moderation_actions WHERE id=$1 FOR UPDATE`, actionID).Scan(&kind, &appeal, &customerID, &branchID, &tk, &tid, &excerpt, &by, &targetsJSON)
+		var caseID *int64
+		err := tx.QueryRow(ctx, `SELECT kind, appeal, customer_id, branch_id, target_kind, target_id, excerpt, by_admin, targets, case_id
+			FROM moderation_actions WHERE id=$1 FOR UPDATE`, actionID).Scan(&kind, &appeal, &customerID, &branchID, &tk, &tid, &excerpt, &by, &targetsJSON, &caseID)
 		if isNoRows(err) {
 			return ErrNotFound
 		}
@@ -1804,11 +1835,16 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				}
 			}
 			if kind == "mute" || kind == "severe" {
-				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET muted_until=NULL WHERE customer_id=$1`, customerID); err != nil {
+				// this decision's mute goes (a severe one's: the mute of its
+				// case); the others still running stand (review 5b80f72 B24-3)
+				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE (id=$1 OR $2 = 'severe' AND kind='mute'
+					AND case_id = $3) AND lifted_at IS NULL`, actionID, kind, caseID); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
-					return err
+				if customerID != nil {
+					if err := remute(ctx, tx, *customerID, actionID); err != nil {
+						return err
+					}
 				}
 			}
 			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "plaza_out" {

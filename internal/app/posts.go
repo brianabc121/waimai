@@ -1277,6 +1277,14 @@ func replyPlace(ctx context.Context, tx pgx.Tx, postID, replyTo int64) (parent, 
 	return p, &replyTo, c, nil
 }
 
+// blockedEither says whether one of two customers blocked the other.
+func blockedEither(ctx context.Context, q Querier, a, b int64) (bool, error) {
+	var blocked bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
+		a, b).Scan(&blocked)
+	return blocked, err
+}
+
 // SavedComment is a comment just written: Status says whether it is out or waiting.
 type SavedComment struct {
 	ID     int64  `json:"id"`
@@ -1329,6 +1337,12 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		if err != nil {
 			return err
 		}
+		// a customer's post in a city customers do not see (turned off, not
+		// open yet) takes no comments, as it takes no posts; a store's is
+		// on its own page too
+		if author == "customer" && place != nil && !place.shown(rules) {
+			return errPlazaClosedOut
+		}
 		pc, err := a.checkPlace(ctx, tx, rules, w, customerID, place, "comment", author == "customer")
 		if err != nil {
 			return err
@@ -1342,9 +1356,20 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		case chk.Rude && !in.Anyway:
 			return errKindness
 		}
-		parent, to, _, err := replyPlace(ctx, tx, postID, in.ReplyTo)
+		parent, to, who, err := replyPlace(ctx, tx, postID, in.ReplyTo)
 		if err != nil {
 			return err
+		}
+		// nor a reply to someone who blocked them, or whom they blocked: the
+		// one replied to would be told of it (review 5b80f72 B24-11)
+		if who != nil && *who != customerID {
+			blocked, err := blockedEither(ctx, tx, customerID, *who)
+			if err != nil {
+				return err
+			}
+			if blocked {
+				return Err(http.StatusNotFound, "COMMENT_NOT_FOUND", "no such comment")
+			}
 		}
 		key := sameKey(in.Body, commentSameLeast)
 		seen, err := seenBefore(ctx, tx, key, 0)
@@ -1443,6 +1468,12 @@ func (a *App) commentNotices(ctx context.Context, tx pgx.Tx, id int64) error {
 	send := func(to int64, key, zh, en string) error {
 		if to == 0 || to == writer {
 			return nil
+		}
+		// nobody is told of one they blocked, or who blocked them
+		if writer != 0 && brandID == 0 {
+			if blocked, err := blockedEither(ctx, tx, writer, to); err != nil || blocked {
+				return err
+			}
 		}
 		// one message a post an hour: a later one says "and others"
 		tag, err := tx.Exec(ctx, `UPDATE customer_messages SET msg_args = msg_args || '{"more":"1"}', created_at = now()

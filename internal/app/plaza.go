@@ -532,7 +532,10 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if err != nil {
 		return nil, err
 	}
-	if p.Mode == "closed" {
+	// a city the platform closed or turned off is not read by its number
+	// either (review 5b80f72 B24-17); one not open yet for want of stores
+	// still is (the page lands there before the city opens)
+	if (p.Mode == "closed" || p.Open == "off") && !v.Platform {
 		return nil, errPlazaClosedOut
 	}
 	out := &PlazaPage{Posts: []FeedPost{}, City: p.city(rules, q.Lang), Paused: rules.Paused}

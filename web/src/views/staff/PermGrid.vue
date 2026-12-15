@@ -4,6 +4,7 @@
 // head office's table it sends down (docs/CHAIN_DESIGN.md §11.3) share it.
 import { computed } from 'vue'
 import { t } from '../../i18n'
+import { permLocked, pinnedPerms, togglePerm } from '../../permToggle'
 // every module that names permissions (rp.p.*), so the head office, which
 // loads none of the store's pages, shows them all
 import '../../perms'
@@ -28,21 +29,16 @@ const groups = computed(() => {
   }
   return out
 })
-const def = (code: string) => props.catalog.find(d => d.code === code)
-const locked = (r: PermRole, d: PermDef) => r === 'cashier' && !!d.locked_cashier
+// a locked one, and what a locked one needs (F03-21), cannot be unticked
+const pinned = computed(() => ({
+  cashier: pinnedPerms(props.catalog, 'cashier', props.modelValue.cashier),
+  manager: pinnedPerms(props.catalog, 'manager', props.modelValue.manager),
+}))
+const locked = (r: PermRole, d: PermDef) => permLocked(r, d) || pinned.value[r].has(d.code) && props.modelValue[r].includes(d.code)
 
 // Ticking a permission ticks what it needs; unticking one unticks what needs it.
 function toggle(r: PermRole, code: string) {
-  const list = new Set(props.modelValue[r])
-  const on = !list.has(code)
-  const add = (c: string) => { if (list.has(c)) return; list.add(c); def(c)?.requires?.forEach(add) }
-  const drop = (c: string) => {
-    if (!list.has(c) || locked(r, def(c)!)) return
-    list.delete(c)
-    props.catalog.filter(d => d.requires?.includes(c)).forEach(d => drop(d.code))
-  }
-  on ? add(code) : drop(code)
-  emit('update:modelValue', { ...props.modelValue, [r]: props.catalog.map(d => d.code).filter(c => list.has(c)) })
+  emit('update:modelValue', { ...props.modelValue, [r]: togglePerm(props.catalog, r, props.modelValue[r], code) })
 }
 const changed = (r: PermRole, code: string) => !!props.base && props.base[r].includes(code) !== props.modelValue[r].includes(code)
 const colLabel = (r: PermRole) => {

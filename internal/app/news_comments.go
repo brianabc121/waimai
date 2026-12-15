@@ -279,18 +279,30 @@ func (a *App) dressNewsComments(ctx context.Context, v NewsViewer, list []NewsCo
 
 // newsReplyPlace finds where an answer goes: under the comment at the top
 // of its thread (one level), naming the one answered.
-func newsReplyPlace(ctx context.Context, tx pgx.Tx, articleID, replyTo int64) (parent, to *int64, err error) {
+func newsReplyPlace(ctx context.Context, tx pgx.Tx, articleID, replyTo, customerID int64) (parent, to *int64, err error) {
 	if replyTo == 0 {
 		return nil, nil, nil
 	}
-	var p *int64
+	var p, who *int64
 	var status string
-	err = tx.QueryRow(ctx, `SELECT parent_id, status FROM news_comments WHERE id=$1 AND article_id=$2`, replyTo, articleID).Scan(&p, &status)
+	err = tx.QueryRow(ctx, `SELECT parent_id, status, customer_id FROM news_comments WHERE id=$1 AND article_id=$2`, replyTo, articleID).Scan(&p, &status, &who)
 	if isNoRows(err) || err == nil && status != "published" {
 		return nil, nil, errNewsCommentNotFound
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	// a customer's reply to one who blocked them, or whom they blocked: the
+	// one replied to does not see it and would be told of it (review
+	// 5b80f72 B26-8)
+	if customerID != 0 && who != nil && *who != customerID {
+		blocked, err := blockedEither(ctx, tx, customerID, *who)
+		if err != nil {
+			return nil, nil, err
+		}
+		if blocked {
+			return nil, nil, errNewsCommentNotFound
+		}
 	}
 	if p == nil {
 		p = &replyTo
@@ -337,7 +349,7 @@ func (a *App) AddNewsComment(ctx context.Context, customerID, articleID int64, i
 		case chk.Rude && !in.Anyway:
 			return errKindness
 		}
-		parent, to, err := newsReplyPlace(ctx, tx, articleID, in.ReplyTo)
+		parent, to, err := newsReplyPlace(ctx, tx, articleID, in.ReplyTo, customerID)
 		if err != nil {
 			return err
 		}
@@ -375,7 +387,10 @@ func (a *App) AddNewsComment(ctx context.Context, customerID, articleID int64, i
 			if _, err := openCase(ctx, tx, caseIn{Kind: "news_comment", ID: out.ID, CustomerID: customerID, Source: src, Priority: 2, Words: chk.Hits}); err != nil {
 				return err
 			}
-			if a.aiReviewOn(rules) {
+			// held only because the news reads its comments first: the
+			// news' editors read it, the model does not (its "ai" on the
+			// case would leave it to the platform; review 5b80f72 B26-2)
+			if a.aiReviewOn(rules) && src != "news_review" {
 				return enqueue(ctx, tx, "community_review", communityReviewJob{Kind: "news_comment", ID: out.ID})
 			}
 			return nil
@@ -428,6 +443,11 @@ func (a *App) newsCommentNotices(ctx context.Context, tx pgx.Tx, id int64) error
 	}
 	if replyTo == 0 || replyTo == writer {
 		return nil
+	}
+	if writer != 0 {
+		if blocked, err := blockedEither(ctx, tx, writer, replyTo); err != nil || blocked {
+			return err
+		}
 	}
 	name := newsPublisher
 	if author == "customer" {
@@ -592,7 +612,7 @@ func (a *App) ReplyNews(ctx context.Context, d NewsDesk, articleID int64, in Rep
 		if n.Status != "published" {
 			return errNewsState
 		}
-		parent, to, err := newsReplyPlace(ctx, tx, articleID, in.ReplyTo)
+		parent, to, err := newsReplyPlace(ctx, tx, articleID, in.ReplyTo, 0)
 		if err != nil {
 			return err
 		}

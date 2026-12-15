@@ -151,7 +151,4 @@ export interface HQFinSum { currency: string; stores: number; recon: HQFinRecon;
 export interface HQFinance { from: string; to: string; stores: HQFinStore[]; sums: HQFinSum[] }
 
 // a number shown to the head office: the last four digits only
-export function maskPhone(p: string): string {
-  const d = p.replace(/\s+/g, '')
-  return d.length > 6 ? `${d.slice(0, 4)} ••• ${d.slice(-4)}` : d
-}
+export { maskPhone } from './maskPhone'

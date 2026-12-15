@@ -449,7 +449,12 @@ func testStorage(ctx context.Context, s *storage.S3, origins []string) []Storage
 			} else {
 				add("private", "ok", "HTTP %d", code)
 			}
+		} else {
+			// never silently left out (B29-9)
+			add("private", "warn", "cannot sign a link to try the private bucket: %v", err)
 		}
+	} else {
+		add("private", "warn", "cannot write to the private bucket to try it: %v", err)
 	}
 
 	code, got, err := anonymous(ctx, http.MethodGet, s.PublicURL(pub), nil, nil)

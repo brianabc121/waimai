@@ -1626,16 +1626,28 @@ func (a *App) ReportInGroup(ctx context.Context, customerID, groupID int64, in G
 	if err != nil {
 		return err
 	}
-	if !m.in() {
-		// one who left or was put out may still report the group, and what
-		// they saw while in it: not what was said after (they cannot see it)
-		var before bool
-		if err := a.DB.QueryRow(ctx, `SELECT created_at <= $2 FROM chat_group_messages WHERE id=$1`, id, *m.LeftAt).Scan(&before); err != nil {
+	return a.Report(ctx, Reporter{CustomerID: customerID}, ReportIn{Kind: "gmsg", ID: id, Reason: in.Reason, Note: in.Note})
+}
+
+// groupReportable: a customer reports a group, or a message of it, they are
+// or were in. One who left or was put out may still report the group, and
+// what they saw while in it: not what was said after (they cannot see it).
+func groupReportable(ctx context.Context, q Querier, customerID int64, kind string, id int64) error {
+	groupID := id
+	var at time.Time
+	if kind == "gmsg" {
+		if err := q.QueryRow(ctx, `SELECT group_id, created_at FROM chat_group_messages WHERE id=$1`, id).Scan(&groupID, &at); isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
 			return err
 		}
-		if !before {
-			return errNotMember
-		}
 	}
-	return a.Report(ctx, Reporter{CustomerID: customerID}, ReportIn{Kind: "gmsg", ID: id, Reason: in.Reason, Note: in.Note})
+	m, err := loadMember(ctx, q, groupID, customerID)
+	if err != nil {
+		return err
+	}
+	if m == nil || kind == "gmsg" && !m.in() && at.After(*m.LeftAt) {
+		return errNotMember
+	}
+	return nil
 }
