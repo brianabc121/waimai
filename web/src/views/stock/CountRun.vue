@@ -155,7 +155,8 @@ async function endReorder() {
   const lines = c.value.lines
   try {
     await put(`${props.base}/stock/count-sheets/${sheet}/route`, { place_order: [...new Set(lines.map(l => l.place_id))].filter(Boolean),
-      item_order: lines.map(l => l.stock_item_id) })
+      // a count may be only part of the sheet (counted in turns): fitted into the route kept (review 5b80f72 B08-6)
+      item_order: lines.map(l => l.stock_item_id), part: true })
     note.value = t('kc.cr.kept_route')
   } catch (e) { error.value = stockError(e) }
 }

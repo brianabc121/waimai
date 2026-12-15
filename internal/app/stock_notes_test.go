@@ -178,7 +178,14 @@ func TestStockNoteRead(t *testing.T) {
 	}
 	lost, err := stub.TakeStockNote(ctx, b.owner, b.branchID, app.NoteInput{PhotoIDs: []int64{b.photo(t, b.owner, "LINE=z|1||1")}})
 	noErr(t, err)
+	// still waiting its turn (3 at once a store) after 10 minutes: not failed (review 5b80f72 B07-13)
 	_, err = a.DB.Exec(ctx, `UPDATE stock_notes SET created_at = now() - interval '10 minutes' WHERE id=$1`, lost.ID)
+	noErr(t, err)
+	if x, err := stub.StockNoteOne(ctx, b.owner, b.branchID, lost.ID); err != nil || x.Status != "reading" {
+		t.Fatalf("waiting its turn %+v %v", x, err)
+	}
+	// its reading began 10 minutes ago and never came back: the server lost it
+	_, err = a.DB.Exec(ctx, `UPDATE stock_notes SET read_started_at = now() - interval '10 minutes' WHERE id=$1`, lost.ID)
 	noErr(t, err)
 	if x, err := stub.StockNoteOne(ctx, b.owner, b.branchID, lost.ID); err != nil || x.Status != "failed" || x.Failed != "service" {
 		t.Fatalf("lost %+v %v", x, err)

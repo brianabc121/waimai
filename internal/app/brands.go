@@ -226,10 +226,11 @@ type BrandInput struct {
 	Paused      bool   `json:"paused"`
 	MallVisible bool   `json:"mall_visible"`
 	Status      string `json:"status"`
-	Sort        int    `json:"sort"`
-	LogoURL     string `json:"logo_url"`
-	CoverURL    string `json:"cover_url"`
-	Intro       string `json:"intro"`
+	// (no sort: a brand takes the last place when made, and nothing moves it;
+	// a sort sent was taken and thrown away, review 5b80f72 B10-12)
+	LogoURL  string `json:"logo_url"`
+	CoverURL string `json:"cover_url"`
+	Intro    string `json:"intro"`
 }
 
 func (in *BrandInput) clean() error {

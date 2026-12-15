@@ -58,7 +58,8 @@ func ckStockDoc(ctx context.Context, tx pgx.Tx, m *ckMarkRow) (on bool, docID in
 		// a document made from the store's template of that kind and name
 		err = tx.QueryRow(ctx, `SELECT d.id, d.kind, d.seq FROM stock_docs d JOIN stock_templates t ON t.id = d.template_id
 				JOIN checklist_items i ON i.id = $3
-			WHERE d.branch_id=$1 AND d.status <> 'voided' AND d.created_at >= $2 AND t.kind = i.tpl_kind AND t.name = i.tpl_name
+			-- a write-off a manager refused did not get done (review 5b80f72 B08-12)
+			WHERE d.branch_id=$1 AND d.status NOT IN ('voided', 'rejected') AND d.created_at >= $2 AND t.kind = i.tpl_kind AND t.name = i.tpl_name
 			ORDER BY d.created_at DESC LIMIT 1`, m.branchID, m.starts, m.itemID).Scan(&docID, &kind, &seq)
 	} else {
 		err = tx.QueryRow(ctx, `SELECT d.id, d.kind, d.seq FROM stock_docs d

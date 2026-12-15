@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -202,7 +203,9 @@ func (a *App) TemplateSuggestions(ctx context.Context, u *User, branchID int64, 
 // DismissTemplateSuggestion: 不用 — the store is not asked again about
 // this kind of document to this one.
 func (a *App) DismissTemplateSuggestion(ctx context.Context, u *User, branchID int64, kind, target string) error {
-	if !templateKind(kind) || target == "" || len(target) > 80 {
+	// 80 characters, as the table keeps (review 5b80f72 B07-14: bytes, so a
+	// supplier of 27 Chinese characters could never be dismissed)
+	if !templateKind(kind) || target == "" || utf8.RuneCountInString(target) > 80 {
 		return ErrValidation("no such suggestion")
 	}
 	if !mayEditTemplate(u, branchID, kind) {

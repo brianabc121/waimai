@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/brianabc121/waimai/internal/pricing"
 	"github.com/jackc/pgx/v5"
@@ -542,6 +544,9 @@ func sameCopy(c *tplCopy, t *OptionTemplate, rows map[int64][]OptionStockRow) bo
 		return false
 	}
 	h := c.t
+	if !copyNamed(c.Name, t.Name) {
+		return false // renamed at the head office (review 5b80f72 B09-9)
+	}
 	if c.stray || h.Title != t.Title || h.TitleEn != t.TitleEn || h.Icon != t.Icon || h.MinSelect != t.MinSelect || h.MaxSelect != t.MaxSelect ||
 		h.AllowQty != t.AllowQty || h.Priced != t.Priced || h.Timed != t.Timed || len(c.order) != len(t.Items) {
 		return false
@@ -554,6 +559,20 @@ func sameCopy(c *tplCopy, t *OptionTemplate, rows map[int64][]OptionStockRow) bo
 		}
 	}
 	return true
+}
+
+// copyNamed says whether a store's copy is named as ensureCopy names it: the
+// head office's name, or that with a number after.
+func copyNamed(have, hq string) bool {
+	if have == hq {
+		return true
+	}
+	n, ok := strings.CutPrefix(have, hq+" ")
+	if !ok || n == "" {
+		return false
+	}
+	_, err := strconv.Atoi(n)
+	return err == nil
 }
 
 // copyDone is a store's copy as a hand-down left it.

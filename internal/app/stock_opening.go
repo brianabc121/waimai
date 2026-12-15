@@ -259,7 +259,27 @@ func (a *App) ImportStockOpening(ctx context.Context, u *User, branchID int64, c
 		return out, nil
 	}
 	var docID int64
+	var already bool
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		already = false
+		if key != nil {
+			// the same key sent twice at once: the second waits for the first
+			// and finds its goods-in (review 5b80f72 B06-18)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "stock_doc:"+*key); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT id FROM stock_docs WHERE idem=$1`, *key).Scan(&docID); err == nil {
+				already = true
+				return nil
+			} else if !isNoRows(err) {
+				return err
+			}
+		}
+		// a try run again (deadlock, serialization) starts from the sheet:
+		// the ids an undone try gave the rows are not theirs (review 5b80f72 B06-10)
+		for i, c := range cells {
+			out.Rows[i] = readOpeningRow(c, col, lines[i])
+		}
 		if err := run(tx); err != nil {
 			return err
 		}
@@ -294,6 +314,10 @@ func (a *App) ImportStockOpening(ctx context.Context, u *User, branchID int64, c
 			return out, nil
 		}
 		return nil, err
+	}
+	if already {
+		d, err := a.StockDocOne(ctx, u, branchID, docID)
+		return &StockOpening{Rows: []StockOpeningRow{}, Counts: map[string]int{}, Done: true, Doc: d}, err
 	}
 	out.Done = true
 	if docID != 0 {

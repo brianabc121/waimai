@@ -99,15 +99,18 @@ type HQRole struct {
 func loadHQRoles(ctx context.Context, q Querier, userID int64) ([]HQRole, error) {
 	out := []HQRole{}
 	err := rowsEach(ctx, q, `SELECT m.merchant_id, mm.name, m.role, m.perms, m.group_ids,
-			(SELECT count(*) FROM branches b WHERE b.merchant_id = m.merchant_id AND b.deleted_at IS NULL)
+			(SELECT count(*) FROM branches b WHERE b.merchant_id = m.merchant_id AND b.deleted_at IS NULL), mm.hq_kept
 		FROM merchant_roles m JOIN merchants mm ON mm.id = m.merchant_id
 		WHERE m.user_id = $1 AND mm.deleted_at IS NULL ORDER BY m.merchant_id`, []any{userID}, func(r pgx.Rows) error {
 		var h HQRole
 		var ticked []string
-		if err := r.Scan(&h.MerchantID, &h.MerchantName, &h.Role, &ticked, &h.GroupIDs, &h.Stores); err != nil {
+		var kept bool
+		if err := r.Scan(&h.MerchantID, &h.MerchantName, &h.Role, &ticked, &h.GroupIDs, &h.Stores, &kept); err != nil {
 			return err
 		}
-		if h.Stores < 2 {
+		// a chain closed down to one store keeps it: what it locked there is
+		// still its to undo (review 5b80f72 B10-3)
+		if h.Stores < 1 || h.Stores < 2 && !kept {
 			return nil
 		}
 		if h.GroupIDs == nil {
@@ -708,8 +711,10 @@ func (a *App) storePeople(ctx context.Context, merchantID int64, q string, notHQ
 // only. A merchant with one store has no head office to go to (Q2): its own
 // staff page runs everyone, its owners are its bosses (oneStoreBosses).
 func storeMerchant(ctx context.Context, tx pgx.Tx, branchID int64) (merchantID int64, one bool, err error) {
+	// a chain closed down to one store is still a chain (B10-3)
 	err = tx.QueryRow(ctx, `SELECT b.merchant_id, (SELECT count(*) FROM branches x WHERE x.merchant_id = b.merchant_id AND x.deleted_at IS NULL) <= 1
-		FROM branches b WHERE b.id=$1`, branchID).Scan(&merchantID, &one)
+			AND NOT m.hq_kept
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`, branchID).Scan(&merchantID, &one)
 	return
 }
 

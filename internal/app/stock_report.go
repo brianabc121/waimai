@@ -1,10 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
-	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -251,7 +252,12 @@ func (a *App) StockFlowReport(ctx context.Context, u *User, branchID int64, from
 		open, close = open.plus(x.open), close.plus(x.close)
 		out.Rows = append(out.Rows, row)
 	}
-	sort.Slice(out.Rows, func(i, j int) bool { return out.Rows[i].Name < out.Rows[j].Name })
+	slices.SortFunc(out.Rows, func(x, y StockFlowRow) int {
+		if c := strings.Compare(x.Name, y.Name); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.StockItemID, y.StockItemID)
+	})
 	out.Open, out.Close = showAmt(costs, open.a), showAmt(costs, close.a)
 	for _, c := range FlowCols {
 		out.ColTotals[c] = showAmt(costs, cols[c].a)
@@ -743,10 +749,11 @@ func gapRows(ctx context.Context, q Querier, costs bool, g *gapCalc, pairs map[i
 			}
 			return 1
 		}
-		if x.Name < y.Name {
-			return -1
+		// the same order every time: the name, then the stock item (review 5b80f72 B08-10)
+		if c := strings.Compare(x.Name, y.Name); c != 0 {
+			return c
 		}
-		return 1
+		return cmp.Compare(x.StockItemID, y.StockItemID)
 	})
 	out.Theory, out.Actual = showAmt(costs, theory.a), showAmt(costs, actual.a)
 	out.Waste, out.Unknown = showAmt(costs, waste.a), showAmt(costs, unknown.a)
@@ -1026,10 +1033,11 @@ func (a *App) StockMarginReport(ctx context.Context, u *User, branchID int64, fr
 			}
 			return 1
 		}
-		if x.Name < y.Name {
-			return -1
+		// the same order every time: the name, then the stock item (review 5b80f72 B08-10)
+		if c := strings.Compare(x.Name, y.Name); c != 0 {
+			return c
 		}
-		return 1
+		return cmp.Compare(x.ItemID, y.ItemID)
 	})
 	out.Margin = out.Sales - out.SoldCost - out.Extras
 	out.RateBP = bpOf(out.SoldCost+out.Extras, out.Sales)

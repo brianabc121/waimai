@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -198,35 +199,28 @@ func (a *App) dailyUseAt(ctx context.Context, now time.Time) (int, error) {
 func (a *App) StockAlerts(ctx context.Context) (int, error) { return a.stockAlertsAt(ctx, time.Now()) }
 
 func (a *App) stockAlertsAt(ctx context.Context, now time.Time) (int, error) {
-	n, err := a.lowStockAt(ctx, now)
-	if err != nil {
-		return n, err
+	// every look runs: one that fails is reported, and the ones after it
+	// still run this round (review 5b80f72 B07-11: order drafts failing
+	// stopped the batches due and the notes' tidying)
+	steps := []func(context.Context, time.Time) (int, error){
+		a.lowStockAt, a.soldOutChangesAt, a.expiryAlertsAt, a.transitAlertsAt,
+		// order templates on the order day (docs/INVENTORY_FORM_DESIGN.md §13.6)
+		a.orderDueAt,
+		// semi-finished items due to be made (docs/INVENTORY_FORM_DESIGN.md §10)
+		a.makeDueAt,
+		// supplier notes not taken in (docs/INVOICE_SCAN_DESIGN.md §5)
+		a.notesTidyAt,
 	}
-	m, err := a.soldOutChangesAt(ctx, now)
-	if err != nil {
-		return n + m, err
+	n := 0
+	var errs []error
+	for _, step := range steps {
+		k, err := step(ctx, now)
+		n += k
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
-	k, err := a.expiryAlertsAt(ctx, now)
-	if err != nil {
-		return n + m + k, err
-	}
-	t, err := a.transitAlertsAt(ctx, now)
-	if err != nil {
-		return n + m + k + t, err
-	}
-	// order templates on the order day (docs/INVENTORY_FORM_DESIGN.md §13.6)
-	o, err := a.orderDueAt(ctx, now)
-	if err != nil {
-		return n + m + k + t + o, err
-	}
-	// semi-finished items due to be made (docs/INVENTORY_FORM_DESIGN.md §10)
-	d, err := a.makeDueAt(ctx, now)
-	if err != nil {
-		return n + m + k + t + o + d, err
-	}
-	// supplier notes not taken in (docs/INVOICE_SCAN_DESIGN.md §5)
-	x, err := a.notesTidyAt(ctx, now)
-	return n + m + k + t + o + d + x, err
+	return n, errors.Join(errs...)
 }
 
 // stockPeople is who hears of a store's stock: the owners, and the
@@ -293,6 +287,8 @@ func (a *App) lowStockAt(ctx context.Context, now time.Time) (int, error) {
 		JOIN inventory_settings i ON i.branch_id = l.branch_id AND i.enabled
 		JOIN branches b ON b.id = l.branch_id
 		WHERE NOT s.archived AND NOT l.unused
+			-- made as it is used, with no count of its own: never low (review 5b80f72 B06-14)
+			AND NOT (s.class = 'semi' AND s.semi_mode = 'expand')
 			AND ((l.alert_qty IS NOT NULL AND l.qty - l.held < l.alert_qty)
 				OR (l.alert_days IS NOT NULL AND l.daily_use > 0 AND l.qty - l.held < l.alert_days * l.daily_use))
 		ORDER BY l.branch_id, s.name, l.stock_item_id`, nil, func(r pgx.Rows) error {
@@ -348,29 +344,52 @@ type soldOutNow struct {
 	key, name, why string
 }
 
-func storeSoldOut(ctx context.Context, q Querier, branchID int64) ([]soldOutNow, error) {
+// soldOutLook is a store's sold-out keys now (out), and what may be said of
+// a key kept from before that is not among them: live keys are on sale and
+// would show if they were out, so one missing from out is back; kept keys
+// are an item's options while the item itself is out, which say nothing
+// either way until the item is back. Any other key (an item taken off sale,
+// marked sold out by hand or archived, and its options) is only dropped,
+// with nothing told (review 5b80f72 B06-3, B06-4: those were told "back").
+type soldOutLook struct {
+	out        []soldOutNow
+	live, kept map[string]bool
+}
+
+func storeSoldOut(ctx context.Context, q Querier, branchID int64) (*soldOutLook, error) {
 	items, err := loadItems(ctx, q, branchID, false)
 	if err != nil {
 		return nil, err
 	}
-	var out []soldOutNow
+	l := &soldOutLook{live: map[string]bool{}, kept: map[string]bool{}}
 	for _, it := range items {
 		if !it.Published || it.SoldOut {
 			continue
 		}
-		if out1, why := it.outEitherWay(); out1 {
-			out = append(out, soldOutNow{key: fmt.Sprintf("i%d", it.ID), name: it.Name, why: why})
-			continue
+		ik := fmt.Sprintf("i%d", it.ID)
+		l.live[ik] = true
+		itemOut, why := it.outEitherWay()
+		if itemOut {
+			l.out = append(l.out, soldOutNow{key: ik, name: it.Name, why: why})
 		}
 		for _, g := range it.Groups {
 			for _, o := range g.Options {
-				if it.optOutEitherWay(&o) && !o.SoldOut {
-					out = append(out, soldOutNow{key: fmt.Sprintf("o%d", o.ID), name: it.Name + " · " + o.Name})
+				if o.SoldOut {
+					continue
+				}
+				ok := fmt.Sprintf("o%d", o.ID)
+				if itemOut {
+					l.kept[ok] = true
+					continue
+				}
+				l.live[ok] = true
+				if it.optOutEitherWay(&o) {
+					l.out = append(l.out, soldOutNow{key: ok, name: it.Name + " · " + o.Name})
 				}
 			}
 		}
 	}
-	return out, nil
+	return l, nil
 }
 
 // stockPlatformNames are the delivery platforms a store sells on, to switch
@@ -417,10 +436,11 @@ func (a *App) soldOutChangesAt(ctx context.Context, now time.Time) (int, error) 
 				_, err := tx.Exec(ctx, `DELETE FROM stock_sold_out WHERE branch_id=$1`, bid)
 				return err
 			}
-			cur, err := storeSoldOut(ctx, tx, bid)
+			look, err := storeSoldOut(ctx, tx, bid)
 			if err != nil {
 				return err
 			}
+			cur := look.out
 			was := map[string]bool{}
 			if err := rowsEach(ctx, tx, `SELECT key FROM stock_sold_out WHERE branch_id=$1`, []any{bid}, func(r pgx.Rows) error {
 				var k string
@@ -449,17 +469,26 @@ func (a *App) soldOutChangesAt(ctx context.Context, now time.Time) (int, error) 
 			}
 			var backNames []string
 			if len(was) > 0 {
-				gone := make([]string, 0, len(was))
+				var gone, back []string
 				for k := range was {
+					if look.kept[k] {
+						continue // an option of an item out: kept until the item is back
+					}
 					gone = append(gone, k)
+					if look.live[k] {
+						back = append(back, k)
+					}
 				}
 				slices.Sort(gone)
+				slices.Sort(back)
 				if _, err := tx.Exec(ctx, `DELETE FROM stock_sold_out WHERE branch_id=$1 AND key = ANY($2)`, bid, gone); err != nil {
 					return err
 				}
-				backNames, err = soldOutNames(ctx, tx, gone)
-				if err != nil {
-					return err
+				if len(back) > 0 {
+					backNames, err = soldOutNames(ctx, tx, back)
+					if err != nil {
+						return err
+					}
 				}
 			}
 			if len(outNames) == 0 && len(backNames) == 0 {

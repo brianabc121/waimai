@@ -139,7 +139,12 @@ func (a *App) SupplierDeliveries(ctx context.Context, u *User, branchID int64, m
 	docs := map[int64]*doc{}
 	err = rowsEach(ctx, a.DB, `SELECT d.id, s.id, s.name, s.market, d.order_id IS NOT NULL, l.id IS NOT NULL,
 			COALESCE(l.short, 0), COALESCE(l.rejected, 0), l.sub_for IS NOT NULL, COALESCE(l.price_up, 0) > 0,
-			COALESCE(ol.price, 0) > 0 AND l.price IS NOT NULL AND l.price <> ol.price AND l.unit_id IS NOT DISTINCT FROM ol.unit_id AND l.sub_for IS NULL,
+			COALESCE(ol.price, 0) > 0 AND l.unit_id IS NOT DISTINCT FROM ol.unit_id AND l.sub_for IS NULL AND NOT l.gift
+				-- a line taken in by its amount (a note photographed, an amount
+				-- in the grid) is off by its amount, as receive says (review
+				-- 5b80f72 B07-12: it was never another price)
+				AND CASE WHEN l.price IS NOT NULL THEN l.price <> ol.price
+					ELSE l.amount <> round(l.unit_qty::numeric * ol.price / 1000) END,
 			COALESCE(ol.price, 0), COALESCE(ol.unit_qty, 0), COALESCE(ol.qty, 0), COALESCE(l.price, 0), COALESCE(l.unit_qty, 0), COALESCE(l.qty, 0)
 		FROM stock_docs d JOIN suppliers s ON s.id = d.supplier_id
 		LEFT JOIN stock_doc_lines l ON l.doc_id = d.id LEFT JOIN stock_doc_lines ol ON ol.id = l.order_line

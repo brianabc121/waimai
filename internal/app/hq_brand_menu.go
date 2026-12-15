@@ -261,6 +261,10 @@ func (in *HQBrandMenuInput) clean() error {
 		if len([]rune(it.Name)) > 80 || len(it.NameEn) > 160 || len(it.ImageURL) > 500 {
 			return ErrValidation("name or picture too long")
 		}
+		// a picture as a head office good's must be (review 5b80f72 B09-14)
+		if it.ImageURL != "" && !validImageRef(it.ImageURL) {
+			return ErrValidation("picture must be an uploaded image or an https link")
+		}
 		if it.Price != nil && (*it.Price < 0 || *it.Price > 100_000_000) {
 			return ErrValidation("price out of range")
 		}

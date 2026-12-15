@@ -213,7 +213,7 @@ type CountPart struct {
 // the item's places are.
 func countParts(ctx context.Context, q Querier, docID int64) (map[int64][]CountPart, error) {
 	out := map[int64][]CountPart{}
-	err := rowsEach(ctx, q, `SELECT p.stock_item_id, p.place_id, p.place, p.qty, p.typed, p.counted_at, COALESCE(u.display_name, ''),
+	err := rowsEach(ctx, q, `SELECT p.stock_item_id, p.place_id, p.place, p.qty, p.typed, p.counted_at, COALESCE(NULLIF(u.display_name, ''), u.username, ''),
 		p.written_at, p.late FROM stock_count_parts p LEFT JOIN users u ON u.id = p.counted_by
 		WHERE p.doc_id = $1 ORDER BY p.stock_item_id, p.sort, p.place_id`, []any{docID}, func(r pgx.Rows) error {
 		var item int64

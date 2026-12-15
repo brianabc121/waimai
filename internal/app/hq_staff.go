@@ -234,10 +234,15 @@ func (a *App) HQAddToStore(ctx context.Context, s *HQScope, by *User, userID int
 			// the person is someone the asker can see: at a store in reach,
 			// or for the boss and the administrator anyone of the merchant
 			var known bool
+			// (a head office person at no store, for the boss and the
+			// administrator, is one too: review 5b80f72 B10-8)
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles r JOIN users u ON u.id = r.user_id
 					JOIN branches b ON b.id = r.branch_id
 				WHERE r.user_id=$1 AND b.merchant_id=$2 AND b.deleted_at IS NULL AND u.deleted_at IS NULL AND u.active
-				  AND ($4 OR b.id = ANY($3)))`, userID, s.MerchantID, s.Branches, s.All).Scan(&known); err != nil {
+				  AND ($4 OR b.id = ANY($3)))
+				OR $4 AND EXISTS (SELECT 1 FROM merchant_roles m JOIN users u ON u.id = m.user_id
+					WHERE m.user_id=$1 AND m.merchant_id=$2 AND u.deleted_at IS NULL AND u.active)`,
+				userID, s.MerchantID, s.Branches, s.All).Scan(&known); err != nil {
 				return err
 			}
 			if !known {

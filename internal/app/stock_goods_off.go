@@ -219,11 +219,31 @@ func (a *App) GoodsUsing(ctx context.Context, branchID int64, stockIDs []int64) 
 // 下架 (skipping what the head office has every store sell), marked in
 // 上下架记录 as from 库存, the stock items it was for kept in the log.
 func (a *App) GoodsOff(ctx context.Context, branchID int64, ids, stockIDs []int64, actor Actor) (*BulkResult, error) {
+	stockIDs = slices.Compact(slices.Sorted(slices.Values(stockIDs)))
 	if len(stockIDs) == 0 || len(stockIDs) > goodsOffMax {
 		return nil, ErrValidation("pick 1 to 200 stock items")
 	}
+	mid, err := merchantOfBranch(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
 	var res *BulkResult
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		// the log names only the merchant's own stock items (review 5b80f72
+		// B08-13: any number sent was written down as the reason)
+		var own []int64
+		if err := rowsEach(ctx, tx, `SELECT id FROM stock_items WHERE merchant_id=$1 AND id = ANY($2) ORDER BY id`,
+			[]any{mid, stockIDs}, func(r pgx.Rows) error {
+				var id int64
+				err := r.Scan(&id)
+				own = append(own, id)
+				return err
+			}); err != nil {
+			return err
+		}
+		if len(own) == 0 {
+			return ErrValidation("pick 1 to 200 stock items")
+		}
 		if err := saleMark(ctx, tx, staffID(actor), "stock"); err != nil {
 			return err
 		}
@@ -232,7 +252,7 @@ func (a *App) GoodsOff(ctx context.Context, branchID int64, ids, stockIDs []int6
 			return err
 		}
 		d := res.detail(ids)
-		d["stock_item_ids"] = stockIDs
+		d["stock_item_ids"] = own
 		return audit(ctx, tx, branchID, 0, actor, "item.bulk_unpublish", d)
 	})
 	return res, err
