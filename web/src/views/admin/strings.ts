@@ -361,6 +361,7 @@ extend({
   'ad.task.rota_open_notice': ['排班：一天没人回复的换班作废、缺人班推给同岗位', 'Rota: lapse unanswered swaps, tell the post about open shifts'], 'ad.count.rota_open_notice': ['处理 {n} 项', '{n} handled'],
   'ad.task.stock_alerts': ['库存提醒（偏低、自动售罄和恢复）', 'Stock alerts (low, sold out by stock, back)'], 'ad.count.stock_alerts': ['提醒 {n} 样', '{n} told'],
   'ad.task.stock_daily': ['今日限量补货、日均用量', 'Daily refills and daily use'], 'ad.count.stock_daily': ['补货和重算 {n} 处', '{n} refilled or worked out'],
+  'ad.task.open_api_roll': ['开放接口统计归并和清理', 'Open API counts folded and pruned'], 'ad.count.open_api_roll': ['{n} 行', '{n} rows'],
   'ad.task.parcel_watch': ['平台集运监控提醒', 'Parcel store watch reminders'], 'ad.count.parcel_watch': ['提醒 {n} 家', '{n} reminded'],
   'ad.task.news_sweep': ['新闻授权到期', 'News licences ending'], 'ad.count.news_sweep': ['处理 {n} 项', '{n} handled'],
   'ad.task.rider_calls': ['结束没人接或太长的骑手通话', 'End rider calls nobody answered or that ran too long'], 'ad.count.rider_calls': ['结束 {n} 通', '{n} ended'],

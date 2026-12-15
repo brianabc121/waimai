@@ -13,6 +13,8 @@ import (
 const (
 	errorCodeKey    = "error_code"
 	errorMessageKey = "error_message"
+	// errorFieldKey is the field a 422 names, for the open API's request log.
+	errorFieldKey = "error_field"
 )
 
 // streamKind names the kind of event stream a route serves, or "" for an
@@ -57,10 +59,12 @@ func (s *Server) metrics(c *gin.Context) {
 		return
 	}
 	route := c.FullPath()
-	if route == "" && strings.HasPrefix(c.Request.URL.Path, "/api/") {
+	if route == "" && (strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/open/")) {
 		route = "unmatched"
 	}
-	if !strings.HasPrefix(route, "/api/") && route != "unmatched" {
+	// the open API is counted too: the API monitor tells the two apart by
+	// the route (docs/OPEN_API_DESIGN.md §9.1 来源)
+	if !strings.HasPrefix(route, "/api/") && !strings.HasPrefix(route, "/open/") && route != "unmatched" {
 		c.Next()
 		return
 	}

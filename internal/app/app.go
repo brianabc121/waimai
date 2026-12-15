@@ -59,6 +59,9 @@ type App struct {
 	media      media.Worker
 	SMS        SMSSender // read with smsSender()
 	OTPDevEcho bool
+	// OpenSandbox: this is the open API's sandbox site, whose keys are
+	// hm_test_ (docs/OPEN_API_DESIGN.md §10).
+	OpenSandbox bool
 	// Push delivers reminders to riders, by device platform (android, ios,
 	// web). A platform with no sender is skipped.
 	Push map[string]PushSender

@@ -47,6 +47,7 @@ chmod 600 .env
 | `PUBLIC_BASE_URL` | 你的地址，例如 `https://order.example.com`，结尾不带斜杠。**不填的话整站不让搜索引擎收录**（当成测试站，第 24 节） |
 | `COOKIE_SECURE` | 保持 `true`（`PUBLIC_BASE_URL` 是 https 时不填也自动打开） |
 | `OTP_DEV_ECHO` | 保持 `false`。设成 `true` 会把验证码直接显示在页面上，只能用于演示 |
+| `OPEN_SANDBOX` | 保持 `false`。只有单独搭的开放接口沙箱站设 `true`，那里的密钥是 `hm_test_` 开头（docs/OPEN_API_DESIGN.md 第 10 节） |
 | `HTTP_PORT` | 保持 `127.0.0.1:8000`，只让本机的 Caddy 访问。**不要把 8000 端口开到公网**：Nginx 信任本机和 Docker 内网转来的顾客地址，直接开到公网的话别人能伪造地址绕过限流 |
 
 **启动检查**（docs/SECURITY_DESIGN.md Q16）：`PUBLIC_BASE_URL` 是 https 的正式地址时，`api` 和 `worker` 启动前会检查下面几条，任何一条不满足就**不启动**，日志里每条写一行 `REFUSED: …`（`docker compose logs api worker` 能看到）：

@@ -28,6 +28,9 @@ services:
       DATA_KEY_OLD: ${DATA_KEY_OLD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       OTP_DEV_ECHO: ${OTP_DEV_ECHO:-false}
+      # true only on the open API's sandbox site, whose keys are hm_test_
+      # (docs/OPEN_API_DESIGN.md §10)
+      OPEN_SANDBOX: ${OPEN_SANDBOX:-false}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       STORE_SITE_DOMAIN: ${STORE_SITE_DOMAIN:-}
       # The company website's address (the site below): the platform is one

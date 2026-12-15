@@ -32,6 +32,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	if cfg.OpenSandbox {
+		log.Print("open API sandbox: keys are hm_test_ (docs/OPEN_API_DESIGN.md §10)")
+	}
 	if cfg.OTPDevEcho {
 		log.Print("WARNING: OTP_DEV_ECHO is on; verification codes are returned in API responses. Never use in production.")
 	}
@@ -67,8 +70,15 @@ func main() {
 			defer close(geoDone)
 			server.Geo.Run(ctx)
 		}()
+		// the open API's counts and request log (docs/OPEN_API_DESIGN.md §9.4)
+		openDone := make(chan struct{})
+		go func() {
+			defer close(openDone)
+			server.OpenStats.Run(ctx)
+		}()
 		server.Metrics.Run(ctx)
 		<-geoDone
+		<-openDone
 	}()
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: server.Router(), ReadHeaderTimeout: 10 * time.Second}

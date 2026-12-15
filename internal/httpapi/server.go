@@ -35,6 +35,11 @@ type Server struct {
 	// Geo, when set, counts the crawlers' reads of the public pages and the
 	// visits AI assistants send (docs/GEO_DESIGN.md §5).
 	Geo *app.GeoTally
+	// OpenStats counts the open API's calls and keeps its request log
+	// (docs/OPEN_API_DESIGN.md §9.4); Run writes it.
+	OpenStats *app.OpenStats
+	// open is the open API's door: its buckets and what it remembers.
+	open *openGate
 
 	publicWrites *limiter // quotes, orders
 	reportLimit  *limiter // reports against a store
@@ -62,6 +67,9 @@ type Server struct {
 	// pasteLimit: pasted messages read (docs/ADDRESS_PASTE_DESIGN.md section
 	// 14), per customer; deskPasteLimit per store
 	pasteLimit, deskPasteLimit *limiter
+	// openKeyLimit: the owner's changes of open API keys, per address; each
+	// asks the password again, which counts like a sign-in.
+	openKeyLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
 	pages    *pageCache
@@ -87,8 +95,11 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		pasteLimit:   newLimiter(10, 10),
 		// a store's staff, together
 		deskPasteLimit: newLimiter(60, 30),
+		openKeyLimit:   newLimiter(30, 20),
 		template:       &pageTemplate{},
 		pages:          newPageCache(cfg.PageCacheSeconds),
+		OpenStats:      a.NewOpenStats(log.Printf),
+		open:           newOpenGate(),
 	}
 }
 
@@ -99,6 +110,11 @@ func fail(c *gin.Context, err error) {
 	var ae *app.Error
 	if errors.As(err, &ae) {
 		c.Set(errorCodeKey, ae.Code)
+		if d, ok := ae.Details.(map[string]any); ok {
+			if f, ok := d["field"].(string); ok {
+				c.Set(errorFieldKey, f)
+			}
+		}
 		c.AbortWithStatusJSON(ae.Status, gin.H{"error": gin.H{
 			"code": ae.Code, "message": ae.Message, "details": ae.Details, "request_id": rid}})
 		return
@@ -739,7 +755,10 @@ func (s *Server) Router() *gin.Engine {
 	s.requestRoutes(auth)
 	s.disciplineRoutes(auth)
 	s.rotaRoutes(auth)
+	s.openKeyRoutes(auth)
 	s.seoRoutes(r)
+	// the open API: merchants' programs, with a key (docs/OPEN_API_DESIGN.md)
+	s.openRoutes(r)
 
 	s.static(r)
 	return r
@@ -753,7 +772,7 @@ func (s *Server) static(r *gin.Engine) {
 		if s.indexNowKeyFile(c) {
 			return
 		}
-		if dir == "" || strings.HasPrefix(c.Request.URL.Path, "/api/") {
+		if dir == "" || strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/open/") {
 			fail(c, app.ErrNotFound)
 			return
 		}
