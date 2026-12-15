@@ -82,10 +82,49 @@ function useFill(x: TemplateFill, tpl: StockTemplate | null) {
   notice.value = tpl ? t('kc.tp.used', { name: tpl.name }) : x.from ? t('kc.tp.last_from', { no: x.from }) : ''
 }
 const keepTpl = ref(false)
-const tplDiffers = computed(() => !!used.value?.tpl && tplKeeper.value && differs('order', f.lines, used.value.tpl, itemOf))
+// a template this person may not change (the head office's) offers no
+// 下次也这样 (review 5b80f72 F05b-17)
+const tplDiffers = computed(() => !!used.value?.tpl && tplKeeper.value && used.value.tpl.edit !== false && differs('order', f.lines, used.value.tpl, itemOf))
 const blankN = computed(() => f.lines.filter(l => l.stock_item_id && l.tpl && !(toMilli(l.qty) > 0)).length)
 
+// what the form says now, to tell the text for the supplier out of date
+const formKey = () => JSON.stringify([f.supplier_id, f.deliver_on, f.note,
+  f.lines.filter(l => l.stock_item_id && toMilli(l.qty) > 0).map(l => [l.stock_item_id, l.unit_id, toMilli(l.qty), l.price])])
+const savedAs = ref(formKey())
+// the text was made from the draft saved: changed since, it is not copied as
+// it is (review 5b80f72 F05a-8)
+const stale = computed(() => draft.value && !!doc.value && formKey() !== savedAs.value)
+
+// after a save: the lines saved as the server has them, and the lines left
+// empty (a template's) where they were, still a template's; the template is
+// then not "changed" by lines it never lost (review 5b80f72 F05a-4)
+function merged(d: StockDoc): Line[] {
+  const sentN = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0).length
+  const fromDoc = (x: StockDoc['lines'][number], tpl?: boolean): Line => ({ stock_item_id: x.stock_item_id, unit_id: x.unit_id ?? 0,
+    qty: qtyNum(x.unit_qty), price: x.price != null ? String(x.price / 100) : '', ...(tpl ? { tpl } : {}) })
+  if (d.lines.length !== sentN) {
+    // the server put two lines of a stock item together: its lines, then the empty ones
+    const tplIds = new Set(f.lines.filter(l => l.tpl).map(l => l.stock_item_id))
+    const have = new Set(d.lines.map(x => x.stock_item_id))
+    const out = [...d.lines.map(x => fromDoc(x, tplIds.has(x.stock_item_id) || undefined)),
+      ...f.lines.filter(l => l.stock_item_id && !(Number(l.qty) > 0) && !have.has(l.stock_item_id)).map(l => ({ ...l }))]
+    return out.length ? out : [{ stock_item_id: 0, unit_id: 0, qty: '', price: '' }]
+  }
+  let i = 0
+  const out: Line[] = []
+  for (const l of f.lines) {
+    if (l.stock_item_id && Number(l.qty) > 0) out.push(fromDoc(d.lines[i++], l.tpl))
+    else if (l.stock_item_id) out.push({ ...l })
+  }
+  return out.length ? out : [{ stock_item_id: 0, unit_id: 0, qty: '', price: '' }]
+}
+
 async function save(): Promise<StockDoc | null> {
+  // pressed again (Ctrl+Enter twice) while it saves: once (review 5b80f72 F05a-12)
+  if (busy.value) return null
+  return saveNow()
+}
+async function saveNow(): Promise<StockDoc | null> {
   const lines = f.lines.filter(l => l.stock_item_id && Number(l.qty) > 0)
   if (!f.supplier_id || !lines.length) { error.value = t('kc.b.o.need'); return null }
   error.value = ''; busy.value = true
@@ -93,7 +132,12 @@ async function save(): Promise<StockDoc | null> {
     lines: lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: l.unit_id || null, unit_qty: toMilli(l.qty), price: l.price === '' ? null : toMinor(l.price) })) }
   try {
     const d = doc.value ? await put<StockDoc>(`${props.base}/stock/orders/${doc.value.id}`, body) : await post<StockDoc>(`${props.base}/stock/orders`, body)
-    doc.value = d; fill(d); notice.value = t('kc.b.o.saved')
+    const kept = merged(d)
+    doc.value = d
+    f.supplier_id = d.supplier_id ?? 0; f.deliver_on = d.deliver_on ?? ''; f.note = d.note ?? ''
+    f.lines = kept
+    savedAs.value = formKey()
+    notice.value = t('kc.b.o.saved')
     emit('changed', d)
     await loadText()
     return d
@@ -118,11 +162,12 @@ watch(() => doc.value?.id, async id => {
   qr.value = id ? await QRCode.toDataURL(orderLink(location.origin, id), { width: 240, margin: 1 }).catch(() => '') : ''
 }, { immediate: true })
 async function copy() {
+  if (stale.value) return
   try { await navigator.clipboard.writeText(text.value); copied2.value = true; setTimeout(() => { copied2.value = false }, 2000) } catch { /* select it by hand */ }
 }
 
 async function act(what: 'send' | 'close' | 'drop') {
-  if (!doc.value) return
+  if (!doc.value || busy.value) return
   if (what === 'close' && !confirm(t('kc.b.o.close_confirm', { no: doc.value.no }))) return
   if (what === 'drop' && !confirm(t('kc.b.o.drop_confirm', { no: doc.value.no }))) return
   error.value = ''; busy.value = true
@@ -131,7 +176,8 @@ async function act(what: 'send' | 'close' | 'drop') {
     const sent = f.lines.map(l => ({ ...l }))
     const tplNow = used.value?.tpl ?? null
     const keep = keepTpl.value && tplDiffers.value
-    if (what === 'send' && !(await save())) return
+    if (what === 'send' && !(await saveNow())) return
+    busy.value = true // the save let it go
     const d = await post<StockDoc>(`${props.base}/stock/orders/${doc.value.id}/${what}`, {})
     doc.value = d
     let told = t('kc.b.o.st.' + d.status) + ' ' + d.no
@@ -233,7 +279,7 @@ function gridSave() { void save() }
   <StockPage v-if="page" test="order-sheet" :signs="[t('kc.gd.sign.order'), t('kc.gd.sign.check')]" prefix="order" :data-no="doc?.no" :data-status="doc?.status ?? 'new'"
     :title="doc ? t('kc.b.o.title', { no: doc.no }) : t('kc.b.o.new')" :send="t('kc.b.o.save')" :busy="busy" :error="error"
     :watch="watchList" :row="row" :item="rowItem" :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null"
-    :buying="rowBuying" :cur="cur" @close="emit('close')" @cards="switchTo(false)" @send="gridSave" @goto="(i, c) => sheetRef?.focusAt(i, c)">
+    :buying="rowBuying" :cur="cur" :tz="overview.timezone" @close="emit('close')" @cards="switchTo(false)" @send="gridSave" @goto="(i, c) => sheetRef?.focusAt(i, c)">
     <template #acts>
       <button v-if="doc" type="button" class="btn danger" :disabled="busy" data-testid="order-drop" @click="act('drop')">{{ t('kc.b.o.drop') }}</button>
       <button v-if="doc" type="button" class="btn" :disabled="busy" data-testid="order-send" @click="act('send')">{{ t('kc.b.o.send') }}</button>
@@ -266,9 +312,10 @@ function gridSave() { void save() }
           <select v-model="lang" data-testid="order-lang"><option value="">{{ (LANG_CHOICES.find(x => x.code === (supLang || locale))?.name ?? '') + (supLang ? ' ' + t('kc.b.o.lang_sup') : '') }}</option>
             <option v-for="l in LANG_CHOICES" :key="l.code" :value="l.code">{{ l.name }}</option></select></label>
       </div>
-      <pre class="text" data-testid="order-text">{{ text }}</pre>
+      <pre class="text" :class="{ stale }" data-testid="order-text">{{ text }}</pre>
+      <p v-if="stale" class="small warnline" data-testid="order-text-stale">{{ t('kc.b.o.text_stale') }}</p>
       <div class="row between">
-        <button type="button" class="btn small" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
+        <button type="button" class="btn small" :disabled="stale" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
       </div>
       <p class="small muted">{{ t('kc.b.o.send_hint') }}</p>
       <div v-if="qr" class="row oqr" data-testid="order-qr"><img :src="qr" :alt="t('kc.oq.title')" width="96" height="96" />
@@ -346,9 +393,10 @@ function gridSave() { void save() }
               <select v-model="lang" data-testid="order-lang"><option value="">{{ (LANG_CHOICES.find(x => x.code === (supLang || locale))?.name ?? '') + (supLang ? ' ' + t('kc.b.o.lang_sup') : '') }}</option>
                 <option v-for="l in LANG_CHOICES" :key="l.code" :value="l.code">{{ l.name }}</option></select></label>
           </div>
-          <pre class="text" data-testid="order-text">{{ text }}</pre>
+          <pre class="text" :class="{ stale }" data-testid="order-text">{{ text }}</pre>
+          <p v-if="stale" class="small warnline" data-testid="order-text-stale">{{ t('kc.b.o.text_stale') }}</p>
           <div class="row between">
-            <button type="button" class="btn small" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
+            <button type="button" class="btn small" :disabled="stale" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
           </div>
           <p v-if="draft" class="small muted">{{ t('kc.b.o.send_hint') }}</p>
           <div v-if="qr" class="row oqr" data-testid="order-qr"><img :src="qr" :alt="t('kc.oq.title')" width="96" height="96" />
@@ -379,6 +427,8 @@ function gridSave() { void save() }
 .sendbox { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: #fbfdf9; }
 .sendbox .lang { gap: 6px; align-items: center; }
 .text { margin: 0; white-space: pre-wrap; font: inherit; background: #eaf7ea; border-radius: 10px; padding: 10px 12px; }
+.text.stale { opacity: .45; }
+.warnline { color: #9a5b00; margin: 4px 0 0; }
 .sendbox p { margin: 0; }
 .sheet.wide { max-width: 760px; }
 .hd { gap: 8px; align-items: center; }

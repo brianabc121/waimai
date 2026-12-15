@@ -6,6 +6,7 @@ import { ApiError } from './api'
 import { extend, has, t } from './i18n'
 import { moneyShape } from './moneyFmt'
 import type { CountHint, CountPart } from './countRows'
+import { readCount } from './countSplit'
 
 export const MILLI = 1000
 
@@ -70,6 +71,8 @@ export interface StockOverview {
   stores?: number
   // a photo of a delivery note can be read into a receipt (§9.3)
   invoice_read?: boolean
+  // the store's clock (review 5b80f72 F05a-7)
+  timezone?: string
   // a workbench person may pay a cash supplier from the drawer, up to this (cents) a time (docs/INVENTORY_FORM_DESIGN.md §6)
   pay_limit?: number
   // how much is left shows (the workbench person ticked 查库存; docs/INVENTORY_FORM_DESIGN.md §12, Q15): without it no levels
@@ -281,21 +284,18 @@ export function countUnits(l: { unit: string; units: StockUnit[] }): { id: numbe
   return [...[...l.units].sort((a, b) => b.factor - a.factor).map(u => ({ id: u.id, name: u.name, factor: u.factor })),
     { id: 0, name: l.unit, factor: MILLI }]
 }
-// "8 盒 300 ml" back into its boxes: a number before each unit's name; what
-// does not read so goes all in the base unit
+// "8 盒 300 ml" back into its boxes: a number before each unit's name (the
+// longest name that fits, countSplit.ts); what does not read so goes all in
+// the base unit
 export function splitCount(l: { unit: string; units: StockUnit[]; qty: number | null; typed: string }): Record<number, string> {
   const us = countUnits(l)
-  const out: Record<number, string> = {}
-  if (l.qty == null) return out
-  const re = /(\d+(?:\.\d+)?)\s*([^\d\s.]+)/g
-  let sum = 0
-  for (const m of l.typed.matchAll(re)) {
-    const u = us.find(x => x.name === m[2])
-    if (!u || out[u.id] != null) { sum = -1; break }
-    out[u.id] = m[1]
-    sum += Math.round(Number(m[1]) * u.factor)
+  if (l.qty == null) return {}
+  const got = readCount(l.typed, us)
+  if (got) {
+    let sum = 0
+    for (const u of us) if (got[u.id] != null) sum += Math.round(Number(got[u.id]) * u.factor)
+    if (sum === l.qty) return got
   }
-  if (sum === l.qty) return out
   return { 0: qtyNum(l.qty) }
 }
 // what the boxes come to: the quantity and how it was written

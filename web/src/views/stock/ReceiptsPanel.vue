@@ -6,7 +6,7 @@
 // whom, the owner); on the right what is to look at once (知道了), the text
 // with the photos' links to send the supplier, closing an order that will
 // not come; how each supplier delivered this month; the opening stocks.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { blob, get, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { can } from '../../session'
@@ -45,15 +45,38 @@ defineExpose({ load })
 const tab = ref<ReceiptTab>('all')
 const shown = computed(() => docs.value.filter(d => inTab(d, tab.value)))
 const tabN = (x: ReceiptTab) => x === 'all' ? docs.value.length : docs.value.filter(d => inTab(d, x)).length
-const open = ref<StockDoc | null>(null)
+// the receipt shown open, by its id: what it shows is the one in the list
+// now, so a reload after a correction shows the corrected receipt and no
+// 更正 left on it (review 5b80f72 F05a-19)
+const openId = ref(0)
+const open = computed(() => openId.value ? docs.value.find(d => d.id === openId.value) ?? null : null)
+// each photo fetched once (one in flight is waited on, not fetched again)
+// and its object URL let go when the panel goes (F05a-17)
 const pics = ref<Record<number, string>>({})
-async function pictures(d: StockDoc) {
-  for (const id of [...(d.photos ?? []), ...d.lines.flatMap(l => l.photos ?? []), ...(d.pay_photos ?? [])]) {
-    if (!pics.value[id]) try { pics.value[id] = await blob(`${props.base}/stock/photos/${id}`) } catch { /* gone */ }
+const fetching = new Map<number, Promise<void>>()
+let gone = false
+function picture(id: number): Promise<void> {
+  if (pics.value[id]) return Promise.resolve()
+  let p = fetching.get(id)
+  if (!p) {
+    p = blob(`${props.base}/stock/photos/${id}`)
+      .then(u => { if (gone) URL.revokeObjectURL(u); else pics.value[id] = u })
+      .catch(() => { /* gone */ })
+      .finally(() => fetching.delete(id))
+    fetching.set(id, p)
   }
+  return p
 }
+async function pictures(d: StockDoc) {
+  for (const id of [...(d.photos ?? []), ...d.lines.flatMap(l => l.photos ?? []), ...(d.pay_photos ?? [])]) await picture(id)
+}
+onBeforeUnmount(() => {
+  gone = true
+  for (const u of Object.values(pics.value)) URL.revokeObjectURL(u)
+  pics.value = {}
+})
 function show(d: StockDoc) {
-  open.value = open.value?.id === d.id ? null : d
+  openId.value = openId.value === d.id ? 0 : d.id
   if (open.value) void pictures(open.value)
 }
 const canFix = (d: StockDoc) => props.manage && d.status === 'posted' && !!d.fix_until && new Date(d.fix_until).getTime() > Date.now()
@@ -83,7 +106,7 @@ async function send(d: StockDoc) {
     const r = await get<{ links: Record<string, string> }>(`${props.base}/stock/receipts/${d.id}/links`)
     const want = new Set(d.lines.flatMap(l => (l.rejected ?? 0) > 0 ? l.photos ?? [] : []).concat(d.photos ?? []))
     const links = Object.entries(r.links).filter(([id]) => want.has(Number(id))).map(([, p]) => location.origin + p)
-    texts.value[d.id] = supplierText(d, links, !d.order_open)
+    texts.value[d.id] = supplierText(d, links, !d.order_open, props.overview.timezone)
   } catch (e) { error.value = stockError(e) }
 }
 const copied = ref(0)

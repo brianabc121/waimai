@@ -141,6 +141,7 @@ extend({
   'kc.b.o.text': ['发给供应商的文字', 'The text for the supplier'],
   'kc.b.o.copy': ['复制到 WhatsApp / 微信 / LINE', 'Copy for WhatsApp / WeChat / LINE'],
   'kc.b.o.copied': ['已复制', 'Copied'],
+  'kc.b.o.text_stale': ['改过还没保存：先保存，文字才会跟着改，再复制给供应商', 'Changed since it was saved: save it first so the text follows, then copy it'],
   'kc.b.o.save': ['保存草稿', 'Save the draft'],
   'kc.b.o.saved': ['已保存', 'Saved'],
   'kc.b.o.send': ['已发出', 'Sent'],

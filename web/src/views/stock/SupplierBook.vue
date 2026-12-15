@@ -15,8 +15,9 @@ import {
 } from '../../stockBuy'
 import StockPhotos from './StockPhotos.vue'
 import { entryOffText } from '../../stockReceipts'
+import { storeDay } from '../../storeDay'
 
-const props = defineProps<{ base: string; cur: string; supplierId: number }>()
+const props = defineProps<{ base: string; cur: string; supplierId: number; tz?: string }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 const book = ref<SupplierBook | null>(null)
 const error = ref('')
@@ -27,7 +28,8 @@ async function load() {
 onMounted(load)
 const name = computed(() => book.value ? supplierName(book.value.supplier) : '')
 const m = (n: number) => money(n, props.cur)
-const day = (iso: string) => iso ? iso.slice(5, 10) : ''
+// the store's day, not the server's (review 5b80f72 F05b-5)
+const day = (iso: string) => iso ? storeDay(iso, props.tz).slice(5) : ''
 
 // ---- pay, money back, a discount ----
 const form = reactive({ open: false, kind: 'pay' as MoveKind, amount: '', way: 'cash' as PayWay, ref: '', note: '', docs: [] as number[], photos: [] as number[] })

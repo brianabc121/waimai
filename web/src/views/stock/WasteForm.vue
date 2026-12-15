@@ -10,6 +10,7 @@
 // batch, what each costs; the reason, photos and note above it, one for the
 // whole write-off (the server keeps one reason a write-off); at most 20 rows.
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { get, newKey, post, put } from '../../api'
 import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
@@ -100,13 +101,20 @@ const body = computed(() => mode.value === 'item'
 const ready = computed(() => mode.value === 'item' ? !!f.item_id && Number(f.portions) > 0 : (body.value.lines?.length ?? 0) > 0)
 
 // what it takes, asked again a moment after each change
+// (an answer to an older ask is dropped, review 5b80f72 F05b-15)
 let timer = 0
+const previewTurn = latest()
 watch([body, mode], () => {
   clearTimeout(timer)
   preview.value = null
+  const mine = previewTurn.next()
   if (!ready.value) return
   timer = window.setTimeout(async () => {
-    try { preview.value = await post<WastePreview>(`${props.base}/stock/wastes/preview`, body.value); error.value = '' } catch (e) { error.value = stockError(e) }
+    try {
+      const p = await post<WastePreview>(`${props.base}/stock/wastes/preview`, body.value)
+      if (!mine()) return
+      preview.value = p; error.value = ''
+    } catch (e) { if (mine()) error.value = stockError(e) }
   }, 300)
 }, { deep: true })
 const takes = computed(() => (preview.value?.lines ?? []).map(l => `${l.name} ${qtyText(l.qty, l.unit)}`).join(' · '))
@@ -218,7 +226,9 @@ function useFill(x: TemplateFill, tpl: StockTemplate | null) {
     .filter(Boolean).join(' · ')
 }
 const keepTpl = ref(false)
-const tplDiffers = computed(() => mode.value === 'stock' && !!used.value?.tpl && tplKeeper.value && differs('waste', f.lines, used.value.tpl, itemOf))
+// a template this person may not change (the head office's) offers no
+// 下次也这样 (review 5b80f72 F05b-17)
+const tplDiffers = computed(() => mode.value === 'stock' && !!used.value?.tpl && tplKeeper.value && used.value.tpl.edit !== false && differs('waste', f.lines, used.value.tpl, itemOf))
 const blankN = computed(() => mode.value !== 'stock' ? 0 : f.lines.filter(l => l.stock_item_id && l.tpl && !(toMilli(l.qty) > 0)).length)
 
 // a template's with nothing written (§13.3, §13.6): 今天没有

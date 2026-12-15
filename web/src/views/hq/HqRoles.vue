@@ -3,6 +3,7 @@
 // bottom left): the bosses, the administrators with what the boss ticked,
 // the area managers with their groups, finance. Only the boss gives them.
 import { computed, onMounted, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { del, get, post } from '../../api'
 import { t } from '../../i18n'
 import { currentHQ, session } from '../../session'
@@ -18,6 +19,7 @@ async function load() {
   try {
     data.value = await get<HQRoles>(`/hq/${hq.value.merchant_id}/roles`)
     groups.value = (await get<{ groups: HQGroup[] }>(`/hq/${hq.value.merchant_id}/stores`)).groups
+    error.value = '' // (review 5b80f72 F06-15)
   } catch (e) { error.value = hqError(e) }
 }
 onMounted(load)
@@ -57,8 +59,14 @@ function edit(p: HQPerson) {
 }
 let timer = 0
 watch(q, () => { clearTimeout(timer); timer = window.setTimeout(search, 250) })
+// (review 5b80f72 F06-5: an older answer that comes last is dropped)
+const searchTurn = latest()
 async function search() {
-  try { cands.value = (await get<{ people: HQCandidate[] }>(`/hq/${hq.value.merchant_id}/roles/candidates?q=${encodeURIComponent(q.value)}`)).people } catch { cands.value = [] }
+  const mine = searchTurn.next()
+  try {
+    const r = (await get<{ people: HQCandidate[] }>(`/hq/${hq.value.merchant_id}/roles/candidates?q=${encodeURIComponent(q.value)}`)).people
+    if (mine()) cands.value = r
+  } catch { if (mine()) cands.value = [] }
 }
 const where = (c: HQCandidate) => c.where.filter(w => !w.via).map(w => `${w.branch_name} · ${t('role.' + w.role)}`).join('、') || t('ls.r.nowhere')
 function choose(c: HQCandidate) { if (form.value) { form.value.user_id = c.user_id; form.value.name = c.display_name; form.value.fresh = false } }

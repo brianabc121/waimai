@@ -71,7 +71,9 @@ function useFill(x: TemplateFill, tpl: StockTemplate | null) {
     .filter(Boolean).join(' · ')
 }
 const keepTpl = ref(false)
-const tplDiffers = computed(() => !!used.value?.tpl && tplKeeper.value && differs(kind, f.lines, used.value.tpl, itemOf))
+// a template this person may not change (the head office's) offers no
+// 下次也这样 (review 5b80f72 F05b-17)
+const tplDiffers = computed(() => !!used.value?.tpl && tplKeeper.value && used.value.tpl.edit !== false && differs(kind, f.lines, used.value.tpl, itemOf))
 const blankN = computed(() => f.lines.filter(l => l.stock_item_id && l.tpl && !(toMilli(l.qty) > 0)).length)
 
 async function save() {
@@ -191,7 +193,7 @@ const rowItem = computed(() => rowLine.value?.stock_item_id ? itemOf(rowLine.val
   <!-- on a computer: a page with a grid (§14.6) -->
   <StockPage v-if="page" test="transfer-form" :signs="[t('kc.gd.sign.send'), t('kc.gd.sign.receive')]" prefix="transfer" data-kind="transfer" :title="t('kc.tf.new')"
     :send="t('kc.tf.form.send')" :busy="busy" :error="error" :kept-at="kept?.at" drafts :watch="watchList" :row="row"
-    :item="rowItem" :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null" :buying="rowBuying" :cur="cur ?? ''"
+    :item="rowItem" :unit="rowLine && rowItem ? { name: unitName(rowLine), factor: factorOf(rowLine) } : null" :buying="rowBuying" :cur="cur ?? ''" :tz="overview.timezone"
     @close="emit('close')" @cards="switchTo(false)" @send="save" @draft-on="takeDraft" @draft-drop="dropDraft" @goto="(i, c) => sheetRef?.focusAt(i, c)">
     <template #fields>
       <label class="field"><span>{{ t('kc.tf.form.to') }}</span>

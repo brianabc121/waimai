@@ -5,6 +5,7 @@
 // in it. The brand's members are one list at every outlet (§9.1, rule LS5):
 // opening the brand at a store with members of its own merges them in.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { get, post, put } from '../../api'
 import { t, whenText } from '../../i18n'
 import { currentHQ, hqCan, session } from '../../session'
@@ -83,7 +84,8 @@ const takenName = computed(() => {
 })
 const dineTaken = computed(() => !!pickedStore.value?.brands.some(b => b.dine_in && b.status === 'active' && !(of.how === 'main' && b.is_main) && b.id !== of.brandId))
 function openAt(b: ChainBrand) {
-  const s = freeStores.value.find(x => !x.parcel)
+  // the stores free for this brand, not the last one opened (review 5b80f72 F06-4)
+  const s = (data.value?.stores ?? []).find(x => !x.parcel && !b.outlets.some(o => o.branch_id === x.id))
   Object.assign(of, { open: true, brand: b, brandId: 0, branch: s?.id ?? 0, how: 'main', own: false, open_time: '10:00', close_time: '22:00',
     paused: false, status: 'active', is_main: false, busy: false, error: '', preview: null })
   pickStore()
@@ -103,10 +105,16 @@ watch(() => of.how, h => {
   const m = mainOf(pickedStore.value)
   if (!of.brandId) of.dine = h === 'main' ? !!m?.dine_in : false
 })
+// (review 5b80f72 F06-5: an older answer that comes last is dropped)
+const previewTurn = latest()
 async function loadPreview() {
   of.preview = null
+  const mine = previewTurn.next()
   if (!of.brand || !of.branch) return
-  try { of.preview = await get<OutletPreview>(`${base.value}/brands/${of.brand.id}/preview?branch_id=${of.branch}`) } catch { /* shown on save */ }
+  try {
+    const r = await get<OutletPreview>(`${base.value}/brands/${of.brand.id}/preview?branch_id=${of.branch}`)
+    if (mine()) of.preview = r
+  } catch { /* shown on save */ }
 }
 function editOutlet(b: ChainBrand, o: ChainOutlet) {
   Object.assign(of, { open: true, brand: b, brandId: o.brand_id, branch: o.branch_id, how: o.is_main ? 'main' : 'new', name: o.name, name_en: o.name_en,

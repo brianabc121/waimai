@@ -3,6 +3,7 @@
 // overview with what sold out by itself, goods in, the moves and the
 // settings. Amounts show only to who may see costs (inventory.cost).
 import { computed, onMounted, ref, watch } from 'vue'
+import { latest } from '../../retry'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
@@ -246,10 +247,14 @@ watch([tab, () => route.query.new], () => {
 function noneToday() { wasting.value = false; asked.value = { tpl: null, mark: null }; notice.value = t('kc.tp.none_done') }
 
 // ---- moves ----
+const movesTurn = latest()
 async function loadMoves(fresh: boolean) {
   const before = fresh ? 0 : moves.value[moves.value.length - 1]?.id ?? 0
+  const mine = movesTurn.next()
   try {
     const r = await get<{ moves: StockMove[] }>(`${base}/stock/moves?kind=${kind.value}&item=${mvItem.value}&before=${before}&limit=100`)
+    // a filter changed while this was out: its answer is dropped (F05b-15)
+    if (!mine()) return
     moves.value = fresh ? r.moves : [...moves.value, ...r.moves]
     more.value = r.moves.length === 100
   } catch (e) { error.value = stockError(e) }
@@ -275,8 +280,15 @@ const rejects = ref('')
 const rejectsText = (rs: string[]) => rs.map(reasonText).join('\n')
 const rejectsOf = (text: string) => text.split('\n').map(x => x.trim()).filter(Boolean)
   .map(x => REJECT_CODES.find(c => reasonText(c) === x) ?? x)
+// the boxes follow the settings only when those changed: a reload for
+// something else (a category added) keeps what is typed and not saved yet
+// (review 5b80f72 F05b-14)
+let settingsWas = ''
 watch(() => ov.value?.settings, s => {
   if (!s) return
+  const k = JSON.stringify(s)
+  if (k === settingsWas) return
+  settingsWas = k
   set.value = { ...s }
   countAmount.value = s.count_amount != null ? String(s.count_amount / 100) : ''
   wasteApprove.value = s.waste_approve != null ? String(s.waste_approve / 100) : ''
@@ -491,7 +503,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <ReportPanel v-else-if="tab === 'report' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" />
       <MakePanel v-else-if="tab === 'make' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" @changed="load" />
       <TransferPanel v-else-if="tab === 'transfer' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" :manage="manage" :start="tstart"
-        @changed="load" />
+        @changed="load" @taken="tstart = null" />
       <TemplatesPanel v-else-if="tab === 'templates' && ov?.settings.enabled && manage" ref="tpanel" :base="base" :cur="cur" :overview="ov" @count="go('count')" />
       <template v-else-if="tab === 'moves'">
         <div class="ox-tools">

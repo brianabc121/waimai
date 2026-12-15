@@ -16,6 +16,7 @@ import { haveOf, MILLI, qtyNum, type StockItem, unitLabel } from '../../stock'
 import type { ItemBuying } from '../../stockGridMore'
 import '../../stockGridMore'
 import { parOf } from '../../stockTemplates'
+import { storeDay } from '../../storeDay'
 import '../../stockReceipts'
 
 export interface Watch { i: number; col: string; text: string; kind: string }
@@ -28,16 +29,18 @@ const props = defineProps<{
   keptAt?: number | null; drafts?: boolean
   // what to look at; the row and its stock item, its unit (name, so many of the base unit)
   watch?: Watch[]; row?: number; item?: StockItem | null; unit?: { name: string; factor: number } | null
-  buying?: ItemBuying | null; cur: string
+  // the store's clock (its days, review 5b80f72 F05b-5)
+  buying?: ItemBuying | null; cur: string; tz?: string
   // the document done: what came of it instead of the form
   done?: boolean
   // who signs the printed paper (送货人, 收货人, 经手人 by default)
   signs?: string[]
 }>()
 const emit = defineEmits<{ close: []; cards: []; send: []; draftOn: []; draftDrop: []; goto: [number, string] }>()
-const inUnit = (milli: number) => props.unit ? qtyNum(Math.round(milli * MILLI / (props.unit.factor || MILLI))) + ' ' + props.unit.name
-  : qtyNum(milli) + ' ' + (props.item?.unit ?? '')
-const base = (milli?: number | null) => milli == null ? '—' : qtyNum(milli) + ' ' + (props.item?.unit ?? '')
+// units in the reader's language, as the grid shows them (review 5b80f72 F05b-16)
+const inUnit = (milli: number) => props.unit ? qtyNum(Math.round(milli * MILLI / (props.unit.factor || MILLI))) + ' ' + unitLabel(props.unit.name)
+  : qtyNum(milli) + ' ' + unitLabel(props.item?.unit ?? '')
+const base = (milli?: number | null) => milli == null ? '—' : qtyNum(milli) + ' ' + unitLabel(props.item?.unit ?? '')
 const draftTime = (at: number) => new Date(at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 // printed on A4: when it was printed goes on the paper
 const printedAt = ref('')
@@ -106,7 +109,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); window.rem
               <span>{{ inUnit(buying.on_way) }}</span></div>
             <div v-if="buying?.prices.length" class="prices small" data-testid="grid-row-prices"><span class="muted">{{ t('kc.gm.r.prices') }}</span>
               <span v-for="p in buying.prices" :key="p.doc_no" class="pr">{{ money(p.price, cur) }} / {{ unitLabel(p.unit_name) }}
-                <span class="muted">· {{ p.at.slice(5, 10) }}{{ p.supplier ? ' · ' + p.supplier : '' }}</span></span></div>
+                <span class="muted">· {{ storeDay(p.at, tz).slice(5) }}{{ p.supplier ? ' · ' + p.supplier : '' }}</span></span></div>
             <slot name="row-end" />
           </section>
           <p class="small muted keys">{{ t('kc.gd.keys') }}<br />{{ t('kc.gm.keys') }}<template v-if="drafts"><br />{{ t('kc.gm.draft_kept') }}</template></p>

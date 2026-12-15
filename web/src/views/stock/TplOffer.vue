@@ -18,13 +18,15 @@ const busy = ref(false)
 const error = ref('')
 const done = ref('')
 const o = computed(() => tplOffer.value)
+const anyPar = computed(() => !!o.value && o.value.kind !== 'waste' && o.value.lines.some(l => hasPar(o.value!.items.find(x => x.id === l.stock_item_id))))
+// 补到标准量 is the first choice only where it shows: none of the lines has
+// a standard (and not a transfer) starts at 和这次一样 (review 5b80f72 F05b-19)
 watch(o, x => {
   if (!x) return
   name.value = x.name.slice(0, 40)
-  qty.value = x.kind === 'waste' ? 'blank' : x.kind === 'receive' ? 'same' : 'par'
+  qty.value = x.kind === 'waste' ? 'blank' : x.kind === 'receive' ? 'same' : x.kind === 'transfer' || anyPar.value ? 'par' : 'same'
   error.value = ''; done.value = ''
 }, { immediate: true })
-const anyPar = computed(() => !!o.value && o.value.kind !== 'waste' && o.value.lines.some(l => hasPar(o.value!.items.find(x => x.id === l.stock_item_id))))
 function close() { tplOffer.value = null }
 // not asked again on another page later
 onUnmounted(close)

@@ -4,7 +4,8 @@
 // store, and the people. The new store starts getting ready (筹备中) with its
 // opening guide, as a store opened by sign-up does.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { get, post } from '../../api'
+import { latest } from '../../retry'
+import { ApiError, get, post } from '../../api'
 import { countryName } from '../../dial'
 import { intlTag, t } from '../../i18n'
 import { mallSpot } from '../../mall'
@@ -49,7 +50,10 @@ let whereSeq = 0
 watch(() => [countryCode.value, place.lat, place.lng], async () => {
   const cc = countryCode.value
   const seq = ++whereSeq
-  if (!cc) { Object.assign(where, { currency: '', timezone: '' }); return }
+  // the last place's money and clock go first: one that cannot be looked up
+  // shows none rather than the country before (review 5b80f72 F06-12)
+  Object.assign(where, { currency: '', timezone: '' })
+  if (!cc) return
   const q = new URLSearchParams({ cc, lat: String(place.lat ?? 0), lng: String(place.lng ?? 0) })
   const r = await get<{ currency: string; timezone: string }>('/signup/where?' + q).catch(() => null)
   if (seq === whereSeq && r) Object.assign(where, { currency: r.currency, timezone: r.timezone })
@@ -72,14 +76,21 @@ const from = ref(props.data.stores[0]?.id ?? 0)
 const preview = ref<HQCopyFrom | null>(null)
 const copy = reactive({ settings: true, items: true, templates: true, perms: true, tables: false })
 const groups = ref<number[]>([])
+// (review 5b80f72 F06-5: an older answer that comes last is dropped)
+const fromTurn = latest()
 watch(from, async id => {
   preview.value = null
+  const mine = fromTurn.next()
   if (!id) return
-  try { preview.value = await get<HQCopyFrom>(`/hq/${props.mid}/stores/${id}/copy`) } catch (e) { error.value = hqError(e) }
+  try {
+    const r = await get<HQCopyFrom>(`/hq/${props.mid}/stores/${id}/copy`)
+    if (mine()) preview.value = r
+  } catch (e) { if (mine()) error.value = hqError(e) }
 }, { immediate: true })
 // goods, templates and settings carry prices: only between stores of one money
 const curOff = computed(() => !!preview.value && !!where.currency && where.currency !== preview.value.currency)
-const pctText = (bp: number) => (bp / 100).toFixed(bp % 100 ? 1 : 0) + '%'
+// 12.25% as it is, not rounded to 12.3% (review 5b80f72 F06-13)
+const pctText = (bp: number) => String(bp / 100) + '%'
 const settingsLine = computed(() => {
   const p = preview.value
   if (!p) return ''
@@ -147,7 +158,12 @@ async function create() {
     })
     await reloadUser()
     emit('opened')
-  } catch (e) { error.value = hqError(e) }
+  } catch (e) {
+    error.value = hqError(e)
+    // a country of several time zones: back to where the place is picked
+    // (review 5b80f72 B10-11)
+    if (e instanceof ApiError && e.code === 'PLACE_NEEDED') step.value = 1
+  }
   busy.value = false
 }
 function goGuide() {

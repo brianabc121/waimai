@@ -243,6 +243,7 @@ extend({
   'ls.e.SELF_OPEN_OFF': ['平台关掉了“自己开分店”，请联系平台开店', 'The platform opens this merchant’s stores: ask the platform'],
   'ls.e.MAX_STORES': ['门店数到了平台给的上限，请联系平台', 'You have as many stores as the platform allows: ask the platform'],
   'ls.e.COPY_CURRENCY': ['币种不同，店铺设置、模板和商品不能复制', 'Different money: settings, templates and goods cannot be copied'],
+  'ls.e.PLACE_NEEDED': ['这个国家有好几个时区，要在地图上选好店址，才知道新店按哪个时区营业', 'This country has several time zones: pick the store on the map so the store keeps the right clock'],
   'ls.e.CLOSE_BLOCKED': ['还有没结清的，先在门店处理', 'Something is still open: settle it at the store first'],
   'ls.e.LAST_STORE': ['商户至少要留一家店', 'A merchant keeps at least one store'],
   'ls.e.MERCHANT_SUSPENDED': ['平台停用了这个商户', 'The platform has suspended this merchant'],

@@ -4,7 +4,7 @@
 // that is chosen from with the store's own promotions, one on the whole
 // order (LS2). "Who pays" only splits the reports (LS4). On the right, whether
 // the stores may run their own; below, the stores' own, read only.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { money, promoLabel, t, toMajor, toMinor } from '../../i18n'
 import { currentHQ, hqCan, session } from '../../session'
@@ -67,13 +67,18 @@ async function setStatus(p: HQPromotion, status: string) {
   error.value = ''
   try { await post(`${base.value}/promotions/${p.id}/status`, { status }); await load() } catch (e) { error.value = hqErr(e) }
 }
-async function setLocal(on: boolean) {
+async function setLocal(box: HTMLInputElement) {
+  const on = box.checked
   error.value = notice.value = ''
   try {
     const r = await put<{ paused: number }>(`${base.value}/promotion-settings`, { local_promos: on })
     notice.value = on ? t('ls.hp.local_on_ok') : t('ls.hp.local_off_ok', { n: r.paused })
     await load()
-  } catch (e) { error.value = hqErr(e) }
+  } catch (e) {
+    // not saved: the switch goes back to what it is (review 5b80f72 F06-9)
+    box.checked = !on
+    error.value = hqErr(e)
+  }
 }
 
 // the form: amounts in major units, percentages as "10" for 10% off
@@ -105,6 +110,9 @@ function edit(p: HQPromotion | null) {
     stores: [...p.stores.stores], main_brand: p.main_brand, brands: [...p.chain_brand_ids], hq_funded: p.hq_funded } : blank()
   form.open = true
 }
+// a dine-in promotion has no free delivery: the kind goes back to the
+// first one rather than staying unseen (review 5b80f72 F06-10)
+watch(() => form.f.scope, sc => { if (sc === 'dine_in' && form.f.kind === 'free_delivery') { form.f.kind = 'amount_off'; onKind() } })
 function toggle(list: number[], id: number) { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); else list.push(id) }
 function onKind() {
   const k = form.f.kind
@@ -125,7 +133,11 @@ async function save() {
     starts_at: toISO(f.starts), ends_at: toISO(f.ends), daily_start: f.daily_start || '00:00', daily_end: f.daily_end || '00:00',
     total_quota: isItemKind(f.kind) ? null : num(f.quota), per_phone_limit: f.scope === 'dine_in' || isItemKind(f.kind) ? null : num(f.per_phone),
     item_ids: isItemKind(f.kind) ? f.items : [], gift_item_id: isGift(f.kind) && f.gift !== '' ? Number(f.gift) : null,
-    stores: { all: f.all, groups: f.all ? [] : f.groups, stores: f.all ? [] : f.stores }, main_brand: f.main_brand, chain_brand_ids: f.brands, hq_funded: f.hq_funded }
+    // only the boxes shown: a store closed since or of another currency is
+    // not sent back unseen (review 5b80f72 F06-2)
+    stores: { all: f.all, groups: f.all ? [] : f.groups.filter(id => data.value?.groups.some(g => g.id === id)),
+      stores: f.all ? [] : f.stores.filter(id => data.value?.stores.some(x => x.id === id && x.currency === fcur.value)) },
+    main_brand: f.main_brand, chain_brand_ids: f.brands, hq_funded: f.hq_funded }
   try {
     if (f.id) await put(`${base.value}/promotions/${f.id}`, body)
     else await post(`${base.value}/promotions`, body)
@@ -204,7 +216,7 @@ async function save() {
           <div class="ox-panel-h" style="margin:0 0 8px"><h2>{{ t('ls.hp.local') }}</h2></div>
           <label class="hp-switch"><span class="grow"><b>{{ t('ls.hp.local_promos') }}</b><small class="muted">{{ t('ls.hp.local_hint') }}</small></span>
             <input type="checkbox" role="switch" :checked="data.local_promos" :disabled="!may" data-testid="hq-promo-local-switch"
-              @change="setLocal(($event.target as HTMLInputElement).checked)" /></label>
+              @change="setLocal($event.target as HTMLInputElement)" /></label>
           <p class="banner info small" style="margin:12px 0 0">ⓘ {{ t('ls.hp.funder_note') }}</p>
         </section>
       </aside>

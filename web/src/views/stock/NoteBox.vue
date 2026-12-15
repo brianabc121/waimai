@@ -46,7 +46,13 @@ async function add(ev: Event) {
     }
   } catch (e) { fail.value = stockError(e) } finally { setBusy(false) }
 }
-function dropPage(id: number) { pages.value = pages.value.filter(p => p.id !== id) }
+// the pages' previews are let go once they leave (review 5b80f72 F05a-17)
+function setPages(next: typeof pages.value) {
+  const keep = new Set(next.map(p => p.url))
+  for (const p of pages.value) if (!keep.has(p.url)) URL.revokeObjectURL(p.url)
+  pages.value = next
+}
+function dropPage(id: number) { setPages(pages.value.filter(p => p.id !== id)) }
 
 async function start() {
   if (!pages.value.length || busy.value) return
@@ -63,16 +69,18 @@ async function start() {
 }
 function handOver(ids: number[]) {
   emit('photos', ids)
-  pages.value = []
+  setPages([])
 }
 // a note being read: asked again every 2 seconds
 function follow(n: StockNote) {
+  // gone while the note was asked for: no ticking left behind (F05a-18)
+  if (gone) return
   if (n.status === 'ready') { done(n); return }
   if (n.status === 'failed') { failed(n); return }
   // the same pages as a note taken in already (§7.4)
   if (n.status === 'used' || n.status === 'dropped') {
     stop()
-    pages.value = []
+    setPages([])
     fail.value = t('kc.err.NOTE_USED') + (n.doc_no ? ' · ' + n.doc_no : '')
     retake.value = true
     return
@@ -82,7 +90,6 @@ function follow(n: StockNote) {
     secs.value = Math.max(0, Math.round((Date.now() - Date.parse(n.created_at)) / 1000))
     stopTick(); tick = setInterval(() => { secs.value++ }, 1000)
   }
-  if (gone) return
   timer = setTimeout(async () => {
     try { follow(await get<StockNote>(`${props.base}/stock/notes/${n.id}`)) } catch (e) { stop(); fail.value = stockError(e) }
   }, 2000)
@@ -95,7 +102,7 @@ function stop() {
 }
 function done(n: StockNote) {
   stop()
-  pages.value = []
+  setPages([])
   waiting.value = waiting.value.filter(x => x.id !== n.id)
   emit('ready', n)
 }
@@ -104,7 +111,7 @@ function failed(n: StockNote) {
   waiting.value = waiting.value.filter(x => x.id !== n.id)
   fail.value = t('kc.nt.f.' + (n.failed || 'service'))
   retake.value = n.failed === 'unreadable' || n.failed === 'not_invoice'
-  if (retake.value) pages.value = []
+  if (retake.value) setPages([])
   else handOver(n.pages)
 }
 async function resume(n: StockNote) {
@@ -123,7 +130,7 @@ onMounted(async () => {
   const r = waiting.value.find(n => n.status === 'reading')
   if (r) follow(r)
 })
-onBeforeUnmount(() => { gone = true; if (timer) clearTimeout(timer); stopTick() })
+onBeforeUnmount(() => { gone = true; if (timer) clearTimeout(timer); stopTick(); setPages([]) })
 const ready = () => waiting.value.filter(n => n.status === 'ready')
 </script>
 

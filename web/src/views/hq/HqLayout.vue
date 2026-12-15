@@ -37,10 +37,12 @@ const storeCount = computed(() => hq.value ? (hq.value.role === 'boss' || hq.val
 const menu = ref(false)
 const stores = ref<HQStore[] | null>(null)
 const canEnter = computed(() => (session.user?.roles ?? []).some(r => r.role !== 'staff' && hq.value?.branches.includes(r.branch_id)))
+// read each time it opens: a store opened or closed since shows (review
+// 5b80f72 F06-11); one that cannot be read keeps the last list
 async function openMenu() {
   menu.value = !menu.value
-  if (menu.value && !stores.value && hq.value)
-    stores.value = (await get<{ stores: HQStore[] }>(`/hq/${hq.value.merchant_id}/stores`).catch(() => ({ stores: [] }))).stores
+  if (!menu.value || !hq.value) return
+  try { stores.value = (await get<{ stores: HQStore[] }>(`/hq/${hq.value.merchant_id}/stores`)).stores } catch { stores.value ??= [] }
 }
 const enterable = computed(() => (stores.value ?? []).filter(s => (session.user?.roles ?? []).some(r => r.branch_id === s.id && r.role !== 'staff')))
 function go(s: HQStore) {

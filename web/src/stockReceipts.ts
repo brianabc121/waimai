@@ -6,6 +6,7 @@ import { extend, money, t } from './i18n'
 import { qtyNum, unitLabel, type StockDoc, type StockDocLine } from './stock'
 import { reasonText } from './stockReceive'
 import { docSupplier, pctUp, type EntryOff } from './stockBuy'
+import { storeDay } from './storeDay'
 
 export const RECEIPT_TABS = ['all', 'off', 'up', 'gift', 'paid'] as const
 export type ReceiptTab = (typeof RECEIPT_TABS)[number]
@@ -78,13 +79,14 @@ export function lookLines(d: StockDoc, cur: string): { text: string; kind: strin
 
 // what is sent to the supplier (发给供应商): what was short and refused,
 // with links to the photos
-export function supplierText(d: StockDoc, links: string[], closed: boolean): string {
+export function supplierText(d: StockDoc, links: string[], closed: boolean, tz?: string): string {
   const rows = d.lines.flatMap(l => [
     ...(shortL(l) ? [`· ${l.name} ${t('kc.rv.short', { n: inUnit(l.short ?? 0, l) })}`] : []),
     ...(rejL(l) ? [`· ${l.name} ${t('kc.rv.rejected', { n: inUnit(l.rejected ?? 0, l) })}${l.reject_reason ? t('kc.rp.l.why', { why: reasonText(l.reject_reason) }) : ''}`] : []),
     ...(l.sub_for ? [`· ${t('kc.rp.l.sub', { from: l.sub_for_name ?? '', to: l.name })}`] : []),
   ])
-  const day = d.created_at.slice(0, 10)
+  // the store's day it was taken in, not the server's (UTC) one (review 5b80f72 F05a-7)
+  const day = storeDay(d.created_at, tz)
   const head = d.order_no ? t('kc.rp.s.head_order', { name: docSupplier(d), day, no: d.no, order: d.order_no }) : t('kc.rp.s.head', { name: docSupplier(d), day, no: d.no })
   return [head,
     ...rows, ...(links.length ? [t('kc.rp.s.photos'), ...links] : []),

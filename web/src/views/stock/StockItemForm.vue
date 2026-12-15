@@ -120,6 +120,8 @@ async function save() {
     alert_qty: f.alert === '' ? null : toMilli(f.alert), par_qty: f.par === '' ? null : toMilli(f.par),
     alert_days: f.alertDays === '' ? null : Math.round(Number(f.alertDays)), par_days: it?.level?.par_days ?? null,
     places: it?.level?.places ?? [],
+    // 本店不用 has no box here: kept as it is (review 5b80f72 F05b-9)
+    unused: it?.level?.unused ?? false,
     sell_items: !it && sellable.value ? goods.value.filter(g => free(g) && sell[g.id]).map(g => g.id) : [],
   }
   busy.value = true
@@ -196,7 +198,7 @@ function buyDefault(i: number) { f.units.forEach((u, j) => { u.buy_default = i =
             <span>=</span>
             <input v-model="u.factor" type="number" min="0" step="any" :aria-label="t('kc.it.factor', { unit: unitLabel(f.unit) })" data-testid="stock-unit-factor" />
             <span>{{ unitLabel(f.unit) }}</span>
-            <input v-model="u.barcode" class="code" maxlength="32" :placeholder="t('kc.it.unit_code')" :aria-label="t('kc.it.unit_code')" data-testid="stock-unit-code" />
+            <input v-model="u.barcode" class="code" maxlength="32" @keydown.enter.prevent :placeholder="t('kc.it.unit_code')" :aria-label="t('kc.it.unit_code')" data-testid="stock-unit-code" />
             <label class="check small"><input type="radio" :checked="u.buy_default" @change="buyDefault(i)" />{{ t('kc.it.buy_default') }}</label>
             <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.units.splice(i, 1)">×</button>
           </div>

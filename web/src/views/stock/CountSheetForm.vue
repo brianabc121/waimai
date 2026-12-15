@@ -68,9 +68,14 @@ async function save() {
   error.value = ''
   if (!f.name.trim()) { error.value = t('kc.ct.f.name'); return }
   if (!f.full && !f.item_ids.length && !f.place_ids.length && !f.category_ids.length) { error.value = t('kc.ct.f.need'); return }
+  // 轮着盘 with the days box emptied comes as '': said here, not sent
+  // (review 5b80f72 F05a-20)
+  const days = rotate.value ? Number(f.rotate_days) : null
+  if (days != null && (String(f.rotate_days ?? '').trim() === '' || !Number.isInteger(days) || days < 2 || days > 60)) { error.value = t('kc.lv.f.rotate_bad'); return }
   busy.value = true
   try {
-    const v = s ? await put<CountSheet>(`${props.base}/stock/count-sheets/${s.id}`, f) : await post<CountSheet>(`${props.base}/stock/count-sheets`, f)
+    const body = { ...f, rotate_days: days }
+    const v = s ? await put<CountSheet>(`${props.base}/stock/count-sheets/${s.id}`, body) : await post<CountSheet>(`${props.base}/stock/count-sheets`, body)
     await saveRoute()
     emit('saved', v)
   } catch (e) { error.value = stockError(e) } finally { busy.value = false }

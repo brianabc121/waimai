@@ -34,6 +34,7 @@ const shortOf = (id: number, qty: number) => {
 const anyShort = computed(() => props.doc.lines.some(l => shortOf(l.id!, l.qty) > 0))
 
 async function save() {
+  if (busy.value || shooting.value) return
   for (const l of props.doc.lines) {
     const v = String(got[l.id!] ?? '').trim()
     const g = v === '' ? 0 : toMilli(v)

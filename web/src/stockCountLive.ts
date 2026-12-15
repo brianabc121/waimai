@@ -54,6 +54,7 @@ extend({
   'kc.lv.f.rotate': ['轮着盘', 'Count in turn'],
   'kc.lv.f.rotate_hint': ['每天只盘一部分：A 类每次都盘，其他的按上次盘点最早的先盘，几天轮一遍', 'Count part of it a day: the A items every time, the rest longest-not-counted first, all in so many days'],
   'kc.lv.f.rotate_days': ['几天轮一遍', 'Days to go round'],
+  'kc.lv.f.rotate_bad': ['几天轮一遍要填 2 到 60 之间的整数', 'Days to go round: a whole number from 2 to 60'],
   'kc.lv.rotate': ['轮着盘 · {d} 天一遍 · 今天 {n} 样', 'In turn · every {d} days · {n} today'],
   'kc.lv.last': ['上次盘点', 'Last counted'],
   'kc.lv.never': ['没盘过', 'Never'],

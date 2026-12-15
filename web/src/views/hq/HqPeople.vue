@@ -16,8 +16,9 @@ const data = ref<HQStaffList | null>(null)
 const error = ref('')
 const notice = ref('')
 const mayAdd = computed(() => hqCan('hq.staff') && !session.user?.is_platform_admin)
+// a fresh load that works takes an old error away (review 5b80f72 F06-15)
 async function load() {
-  try { data.value = await get<HQStaffList>(`/hq/${hq.value.merchant_id}/staff`) } catch (e) { error.value = hqError(e) }
+  try { data.value = await get<HQStaffList>(`/hq/${hq.value.merchant_id}/staff`); error.value = '' } catch (e) { error.value = hqError(e) }
 }
 onMounted(load)
 
