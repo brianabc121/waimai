@@ -4,6 +4,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { accountKinds, journalKinds, ledgerCSV, loadLedger, type LedgerRow, type LedgerTotal } from '../walletLedger'
 import { money, t, whenText } from '../i18n'
+import { latest } from '../retry'
 
 const props = defineProps<{ branch: number | null }>()
 const rows = ref<LedgerRow[]>([])
@@ -21,17 +22,31 @@ function query(before = 0) {
   if (props.branch === null) { q.branch = f.store.trim(); q.platform = f.platform }
   return q
 }
+// One answer at a time: a search asked again, or "more" pressed twice, and
+// the earlier answer is dropped (review 5b80f72 F01-8: two answers for the
+// same page were both added, every row of it twice).
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''; loading.value = true
-  try { const l = await loadLedger(props.branch, query()); rows.value = l.rows; totals.value = l.totals; more.value = l.more }
-  catch (e) { error.value = (e as Error).message }
-  loading.value = false
+  try {
+    const l = await loadLedger(props.branch, query())
+    if (!mine()) return
+    rows.value = l.rows; totals.value = l.totals; more.value = l.more
+  } catch (e) { if (mine()) error.value = (e as Error).message }
+  if (mine()) loading.value = false
 }
 async function older() {
   const last = rows.value[rows.value.length - 1]
-  if (!last) return
-  try { const l = await loadLedger(props.branch, query(last.posting_id)); rows.value.push(...l.rows); more.value = l.more }
-  catch (e) { error.value = (e as Error).message }
+  if (!last || loading.value) return
+  const mine = turn.next()
+  error.value = ''; loading.value = true
+  try {
+    const l = await loadLedger(props.branch, query(last.posting_id))
+    if (!mine()) return
+    rows.value.push(...l.rows); more.value = l.more
+  } catch (e) { if (mine()) error.value = (e as Error).message }
+  if (mine()) loading.value = false
 }
 onMounted(load)
 
@@ -107,7 +122,7 @@ function csv() {
         </tbody>
       </table>
     </div>
-    <button v-if="more" class="btn" data-testid="wl-more" @click="older">{{ t('wl.more') }}</button>
+    <button v-if="more" class="btn" data-testid="wl-more" :disabled="loading" @click="older">{{ t('wl.more') }}</button>
   </div>
 </template>
 

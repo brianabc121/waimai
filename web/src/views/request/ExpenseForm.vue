@@ -10,6 +10,7 @@ import { receiptCats, type ReceiptDraft } from '../../requests'
 import { session } from '../../session'
 import { watermark } from '../work/proofPhoto'
 import './moneyStrings'
+import MoneyBox from './MoneyBox.vue'
 
 // bare: a purchase's receipts, without the claim's words
 const props = defineProps<{ currency: string; today: string; max?: number; bare?: boolean }>()
@@ -20,9 +21,6 @@ const earliest = computed(() => {
   const d = new Date(props.today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 90)
   return d.toISOString().slice(0, 10)
 })
-const major = (v: number) => v ? String(v / 100) : ''
-const minor = (s: string) => Math.max(0, Math.round(Number(s || 0) * 100))
-const val = (e: Event) => (e.target as HTMLInputElement).value
 const add = () => list.value.push({ amount: 0, day: props.today, vendor: '', category: 'food', file: null, url: '', photo: false })
 function drop(i: number) {
   const x = list.value[i]
@@ -49,7 +47,7 @@ onBeforeUnmount(() => { for (const x of list.value) if (x.url) URL.revokeObjectU
         <button v-if="list.length > 1" type="button" class="btn link small" @click="drop(i)">{{ t('jc.f.remove') }}</button></div>
       <div class="ef-grid">
         <label class="ef-l">{{ t('jc.f.amount') }}<span class="ef-amt"><span>{{ currencySymbol(currency) }}</span>
-          <input :value="major(x.amount)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="exp-amount" @input="x.amount = minor(val($event))" /></span></label>
+          <MoneyBox v-model="x.amount" data-testid="exp-amount" /></span></label>
         <label class="ef-l">{{ t('jc.f.day') }}<input v-model="x.day" type="date" :min="earliest" :max="today" data-testid="exp-day" /></label>
         <label class="ef-l">{{ t('jc.f.vendor') }}<input v-model="x.vendor" maxlength="60" :placeholder="t('jc.f.vendor_ph')" data-testid="exp-vendor" /></label>
         <label class="ef-l">{{ t('jc.f.category') }}<select v-model="x.category" data-testid="exp-cat">

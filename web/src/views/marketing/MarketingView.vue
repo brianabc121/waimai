@@ -4,6 +4,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { money, t, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
+import { stableKey } from '../../retry'
 import '../../officeStrings'
 import ApproveDialog from '../ApproveDialog.vue'
 import SendTo from '../chat/SendTo.vue'
@@ -45,11 +46,18 @@ async function toggle(c: StoredCampaign) {
   error.value = ''
   try { await setCampaignStatus(bid, c.id, c.status === 'active' ? 'paused' : 'active'); await load() } catch (e) { error.value = storedErr(e) }
 }
+// One key for undoing one top-up: asked again after a lost answer, or with
+// the manager's approval, it is the same undoing, and the server answers
+// with what the first try did (review 5b80f72 F03-17, B04-8).
+const revokeKey = stableKey()
 async function revoke(x: Topup, headers?: Record<string, string>) {
   if (!headers && !confirm(t('sv.revoke_ask'))) return
   if (!headers && !can('stored.cashout')) { revoking.value = x; return }
   error.value = ''
-  try { await revokeTopup(bid, x.id, '', headers); notice.value = t('sv.revoked'); await load() } catch (e) { error.value = storedErr(e) }
+  try {
+    await revokeTopup(bid, x.id, '', { ...headers, 'Idempotency-Key': revokeKey.for({ topup: x.id }) }); revokeKey.done()
+    notice.value = t('sv.revoked'); await load()
+  } catch (e) { error.value = storedErr(e) }
 }
 function approved(tok: string) { const x = revoking.value!; revoking.value = null; void revoke(x, { 'X-Approval': tok }) }
 function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); void load() }

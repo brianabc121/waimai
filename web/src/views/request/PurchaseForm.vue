@@ -6,13 +6,11 @@
 import { currencySymbol, t } from '../../i18n'
 import { purchaseHows, type PurchaseAsk } from '../../requests'
 import './moneyStrings'
+import MoneyBox from './MoneyBox.vue'
 
 defineProps<{ currency: string }>()
 const ask = defineModel<PurchaseAsk>({ required: true })
 const what = defineModel<string>('title', { required: true })
-const major = (v: number) => v ? String(v / 100) : ''
-const minor = (s: string) => Math.max(0, Math.round(Number(s || 0) * 100))
-const val = (e: Event) => (e.target as HTMLInputElement).value
 </script>
 
 <template>
@@ -20,7 +18,7 @@ const val = (e: Event) => (e.target as HTMLInputElement).value
     <label class="mf-l">{{ t('jc.c.what') }}<input v-model="what" maxlength="60" :placeholder="t('jc.c.what_ph')" data-testid="buy-what" /></label>
     <label class="mf-l">{{ t('jc.c.budget') }}
       <span class="mf-amt"><span>{{ currencySymbol(currency) }}</span>
-        <input :value="major(ask.amount)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="buy-amount" @input="ask.amount = minor(val($event))" /></span></label>
+        <MoneyBox v-model="ask.amount" data-testid="buy-amount" /></span></label>
     <div class="mf-opts">
       <label v-for="h in purchaseHows" :key="h" class="mf-opt" :class="{ on: ask.how === h }" :data-how="h">
         <input v-model="ask.how" type="radio" :value="h" /><span><b>{{ t('jc.how.' + h) }}</b><br /><small class="muted">{{ t('jc.how.' + h + '_hint') }}</small></span></label>

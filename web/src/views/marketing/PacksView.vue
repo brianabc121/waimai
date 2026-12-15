@@ -5,6 +5,7 @@
 // (点单 → 会员充值 → 买次卡).
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, newKey } from '../../api'
+import { latest } from '../../retry'
 import { currencySymbol, money, pick, t, toMajor, toMinor, whenText } from '../../i18n'
 import { can, session } from '../../session'
 import '../../officeStrings'
@@ -83,27 +84,46 @@ async function cancel(c: CustomerPack) {
 const back = reactive({ card: null as CustomerPack | null, reason: 'customer', quote: null as PackRefundQuote | null, payType: 'cash', note: '', busy: false, err: '' })
 const approving = ref(false)
 let idem = ''
+// The amount on the button is the one for the reason chosen: an answer for
+// another card or reason is dropped, the amount goes while a new one is
+// asked for, and the amount shown is sent along for the server to hold the
+// refund to (review 5b80f72 F03-4: change the reason and confirm at once,
+// and the screen said the old reason's amount while the new one's was paid).
+const quoting = latest()
 async function quote() {
-  if (!back.card) return
-  back.err = ''
-  try { back.quote = await packRefundQuote(bid, back.card.id, back.reason) } catch (e) { back.quote = null; back.err = packErr(e) }
+  const card = back.card
+  if (!card) return
+  const mine = quoting.next()
+  back.err = ''; back.quote = null
+  try {
+    const q = await packRefundQuote(bid, card.id, back.reason)
+    if (mine()) back.quote = q
+  } catch (e) { if (mine()) back.err = packErr(e) }
 }
 function startBack(c: CustomerPack) {
   Object.assign(back, { card: c, reason: 'customer', quote: null, payType: 'cash', note: '', busy: false, err: '' })
   idem = newKey(); void quote()
 }
-function setReason(r: string) { back.reason = r; idem = newKey(); void quote() }
+function setReason(r: string) {
+  if (back.busy || r === back.reason) return
+  back.reason = r; idem = newKey(); void quote()
+}
 async function giveBack(headers?: Record<string, string>) {
-  if (!back.card || !back.quote) return
+  const card = back.card, shown = back.quote
+  if (!card || !shown || shown.reason !== back.reason) return
   if (!headers && !confirm(t('pk.r.ask'))) return
   back.busy = true; back.err = ''
   try {
-    const q = await refundPack(bid, back.card.id, { reason: back.reason, pay_type: back.payType, method: '', note: back.note.trim() },
+    const q = await refundPack(bid, card.id, { reason: shown.reason, pay_type: back.payType, method: '', note: back.note.trim(), expect: shown.paid },
       { ...headers, 'Idempotency-Key': idem })
     notice.value = t('pk.r.done', { amt: m(q.paid) }); back.card = null; await load()
   } catch (e) {
     if (e instanceof ApiError && e.code === 'STORED_NEEDS_APPROVAL') approving.value = true
-    else back.err = packErr(e)
+    else {
+      // the card was used meanwhile: show what it pays back now, and say so
+      if (e instanceof ApiError && e.code === 'PACK_QUOTE_CHANGED') { idem = newKey(); await quote() }
+      back.err = packErr(e)
+    }
   } finally { back.busy = false }
 }
 const payTypes = ['cash', 'transfer', 'online', 'other']

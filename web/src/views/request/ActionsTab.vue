@@ -9,6 +9,7 @@
 // revoked); and the printed letter beside it.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { blob, del, get, post, put } from '../../api'
+import { stableKey } from '../../retry'
 import { sendFile } from '../../directUpload'
 import { LANGS } from '../../langs'
 import { currencySymbol, loadLocale, locale, money, t, whenText, type Locale } from '../../i18n'
@@ -21,6 +22,7 @@ import ActionLetter, { type LetterData } from './ActionLetter.vue'
 import PaySheet from './PaySheet.vue'
 import StaffFile from './StaffFile.vue'
 import './disciplineStrings'
+import MoneyBox from './MoneyBox.vue'
 
 const props = defineProps<{ openId?: number | null }>()
 const emit = defineEmits<{ count: [n: number]; settings: [] }>()
@@ -85,9 +87,6 @@ const country = computed(() => box.value?.law?.country ?? '')
 const cur = computed(() => box.value?.currency ?? '')
 const withMoney = computed(() => form.value?.level === 'fine' || form.value?.level === 'bonus')
 const ways = computed(() => form.value?.level === 'fine' ? (noMoney.value ? ['record'] as const : fineWays) : bonusWays)
-const major = (v: number) => v ? String(v / 100) : ''
-const minor = (s: string) => Math.max(0, Math.round(Number(s || 0) * 100))
-const val = (e: Event) => (e.target as HTMLInputElement).value
 function pickHow(h: ActionInput['how']) { if (form.value) { form.value.how = h; if (h === 'record') form.value.amount = 0 } }
 function startNew(kind: ActKind) {
   one.value = null; draftId.value = null; hint.value = null; levelSet.value = false; tr.value = null; error.value = ''; notice.value = ''
@@ -176,8 +175,14 @@ const reviewOk = computed(() => !!review.value && (review.value.result === 'keep
   (one.value?.kind !== 'fine' || review.value.result !== 'lessen' || (review.value.amount > 0 && review.value.amount < one.value.amount)))
 // a manager's fine or bonus: the owner's word (§8.3, §8.4)
 const confirming = ref<{ ok: boolean; note: string } | null>(null)
+// One key for one press of confirm, review or revoke: pressed again after a
+// lost answer it is the same press, answered with the letter as the first
+// one left it (review 5b80f72 F09b-18).
+const actKey = stableKey()
 const sendConfirm = () => act(async () => {
-  await reopen(await post<StaffAction>(`${base}/staff-actions/${one.value!.id}/confirm`, confirming.value))
+  const id = one.value!.id
+  const x = await post<StaffAction>(`${base}/staff-actions/${id}/confirm`, confirming.value, { 'Idempotency-Key': actKey.for({ confirm: id, ...confirming.value }) })
+  actKey.done(); await reopen(x)
   confirming.value = null
 })
 // money in or out against it: a fine handed in, a bonus paid; a fine revoked
@@ -193,12 +198,16 @@ const sendRefused = () => act(async () => {
   refusing.value = null
 })
 const sendReview = () => act(async () => {
-  await reopen(await post<StaffAction>(`${base}/staff-actions/${one.value!.id}/review`, review.value))
+  const id = one.value!.id
+  const x = await post<StaffAction>(`${base}/staff-actions/${id}/review`, review.value, { 'Idempotency-Key': actKey.for({ review: id, ...review.value }) })
+  actKey.done(); await reopen(x)
   review.value = null
 })
 const sendRevoke = () => act(async () => {
   if (!confirm(t('jg.a.confirm_revoke'))) return
-  await reopen(await post<StaffAction>(`${base}/staff-actions/${one.value!.id}/revoke`, { note: revoking.value }))
+  const id = one.value!.id
+  const x = await post<StaffAction>(`${base}/staff-actions/${id}/revoke`, { note: revoking.value }, { 'Idempotency-Key': actKey.for({ revoke: id, note: revoking.value }) })
+  actKey.done(); await reopen(x)
   revoking.value = null
 })
 // photos: watermarked with the store and the number
@@ -360,7 +369,7 @@ defineExpose({ load })
                 <button v-for="h in ways" :key="h" type="button" :class="{ on: form.how === h }" :data-how="h" @click="pickHow(h)">
                   <b>{{ howText(form.level, h) }}</b><small>{{ t(`jg.how.${form.level}.${h}_hint`) }}</small></button></div>
               <label v-if="form.how && form.how !== 'record'" class="jg-amt">{{ currencySymbol(cur) }}
-                <input :value="major(form.amount)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="jg-amount" @input="form.amount = minor(val($event))" /></label>
+                <MoneyBox v-model="form.amount" data-testid="jg-amount" /></label>
               <span v-if="form.level === 'fine' && noMoney" class="small warn-t" data-testid="jg-no-money">{{ t('jg.f.no_money') }}</span>
               <span v-if="!box?.decides_money && form.how !== 'record' && form.how" class="small warn-t" data-testid="jg-owner-confirms">{{ t('jg.f.owner_confirms') }}</span>
             </span></div>
@@ -439,7 +448,7 @@ defineExpose({ load })
           <div class="seg light"><button v-for="r in (['keep', 'lessen', 'drop'] as const)" :key="r" :class="{ on: review?.result === r }" :data-result="r"
             @click="review = { result: r, note: review?.note ?? '', amount: review?.amount ?? 0 }">{{ one.kind === 'fine' && r === 'lessen' ? t('jg.rv.lessen_fine') : t('jg.rv.' + r) }}</button></div>
           <label v-if="review?.result === 'lessen' && one.kind === 'fine'" class="jg-amt">{{ t('jg.a.lessen_to') }} {{ currencySymbol(one.currency) }}
-            <input :value="major(review.amount)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="jg-review-amount" @input="review.amount = minor(val($event))" /></label>
+            <MoneyBox v-model="review.amount" data-testid="jg-review-amount" /></label>
           <input v-if="review" v-model="review.note" maxlength="500" :placeholder="t('jg.a.note')" data-testid="jg-review-note" />
           <p v-if="review && one.kind === 'fine' && !box?.decides_money && review.result !== 'drop' && one.how !== 'record'" class="small warn-t">{{ t('jg.f.owner_confirms') }}</p>
           <button class="btn primary" :disabled="busy || !reviewOk" data-testid="jg-review-go" @click="sendReview">{{ t('jg.a.review') }}</button>

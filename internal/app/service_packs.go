@@ -1082,6 +1082,11 @@ type PackRefundInput struct {
 	PayType string `json:"pay_type"`
 	Method  string `json:"method"`
 	Note    string `json:"note"`
+	// Expect is what the staff was shown would be paid back. It is worked
+	// out again here, for the reason sent, and a card that would pay back
+	// another amount is not given back: the money handed over is the money
+	// on the screen (review 5b80f72 F03-4).
+	Expect  *int64 `json:"expect"`
 	IdemKey string `json:"-"`
 }
 
@@ -1143,6 +1148,10 @@ func (a *App) RefundPack(ctx context.Context, branchID, packID int64, in PackRef
 		}
 		if q.Principal <= 0 {
 			return Err(http.StatusConflict, "PACK_EMPTY", "nothing is left on this card")
+		}
+		if in.Expect != nil && *in.Expect != q.Paid {
+			return ErrD(http.StatusConflict, "PACK_QUOTE_CHANGED", "the amount to pay back is not the one shown: look again",
+				map[string]any{"paid": q.Paid, "shown": *in.Expect, "currency": currency})
 		}
 		cash, err := walletAccount(ctx, tx, acctPackCashout, branchID, 0, currency)
 		if err != nil {

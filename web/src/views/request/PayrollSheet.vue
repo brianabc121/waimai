@@ -10,9 +10,10 @@ import { computed, onMounted, ref } from 'vue'
 import { get, post } from '../../api'
 import { currencySymbol, locale, money, t, whenText } from '../../i18n'
 import { rqError, type PayrollLine, type PayrollSheet } from '../../requests'
-import { stableKey } from '../../retry'
+import { latest, stableKey } from '../../retry'
 import './moneyStrings'
 import '../rota/strings'
+import MoneyBox from './MoneyBox.vue'
 
 const props = defineProps<{ base: string; today: string }>()
 const month = ref((props.today || new Date().toISOString()).slice(0, 7))
@@ -22,8 +23,22 @@ const m = (v: number) => money(v, sheet.value?.currency)
 const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + m(Math.abs(v))
 const trim = (n: number) => String(Math.round(n * 10) / 10)
 
+// The month whose sheet is on the page. It is not always the month in the
+// box: the box changes first and its sheet comes after, and two months asked
+// for in a row may answer the other way round. What is settled is settled
+// for the month shown (review 5b80f72 F09b-3: October's sheet under a box
+// saying November was settled as November's).
+const shown = ref('')
+const turn = latest()
 async function load() {
-  try { sheet.value = await get<PayrollSheet>(`${props.base}/payroll?month=${month.value}`); error.value = '' } catch (e) { error.value = rqError(e) }
+  const asked = month.value, mine = turn.next()
+  // another month: the line being settled and the sheet are the old month's
+  if (asked !== shown.value) { editing.value = null; sheet.value = null }
+  try {
+    const s = await get<PayrollSheet>(`${props.base}/payroll?month=${asked}`)
+    if (!mine()) return
+    sheet.value = s; shown.value = asked; error.value = ''
+  } catch (e) { if (mine()) error.value = rqError(e) }
 }
 onMounted(load)
 const exportHref = computed(() => `/api/v1${props.base}/payroll?month=${month.value}&format=xlsx&lang=${locale.value}`)
@@ -32,9 +47,6 @@ const exportHref = computed(() => `/api/v1${props.base}/payroll?month=${month.va
 const editing = ref<PayrollLine | null>(null)
 const deduct = ref(0), withPay = ref(0), note = ref('')
 const key = stableKey()
-const major = (v: number) => v ? String(v / 100) : ''
-const minor = (s: string) => Math.max(0, Math.round(Number(s || 0) * 100))
-const val = (e: Event) => (e.target as HTMLInputElement).value
 function start(l: PayrollLine) {
   editing.value = l; deduct.value = l.deduct; withPay.value = l.with_pay; note.value = ''
   error.value = ''; notice.value = ''
@@ -43,12 +55,12 @@ function start(l: PayrollLine) {
 const after = computed(() => editing.value ? editing.value.due + deduct.value - withPay.value : 0)
 const settleOk = computed(() => !!editing.value && (deduct.value > 0 || withPay.value > 0) && !(deduct.value > 0 && withPay.value > 0))
 async function settle() {
-  const l = editing.value
-  if (!l) return
+  const l = editing.value, of = shown.value
+  if (!l || !of) return
   const body = { user_id: l.user_id, deduct: deduct.value, with_pay: withPay.value, note: note.value.trim() }
   busy.value = true; error.value = ''
   try {
-    await post(`${props.base}/payroll/${month.value}/settle`, body, { 'Idempotency-Key': key.for({ month: month.value, ...body }) })
+    await post(`${props.base}/payroll/${of}/settle`, body, { 'Idempotency-Key': key.for({ month: of, ...body }) })
     key.done()
     notice.value = t('jc.m.done', { name: l.name }); editing.value = null
     await load()
@@ -58,7 +70,10 @@ async function settle() {
 async function undo(l: PayrollLine) {
   if (!l.settled || !confirm(t('jc.m.undo_confirm', { name: l.name }))) return
   busy.value = true; error.value = ''
-  try { await post(`${props.base}/payroll/lines/${l.settled.id}/undo`); notice.value = t('jc.m.undone', { name: l.name }); await load() }
+  try {
+    await post(`${props.base}/payroll/lines/${l.settled.id}/undo`, {}, { 'Idempotency-Key': key.for({ undo: l.settled.id }) }); key.done()
+    notice.value = t('jc.m.undone', { name: l.name }); await load()
+  }
   catch (e) { error.value = rqError(e) }
   busy.value = false
 }
@@ -116,20 +131,20 @@ async function undo(l: PayrollLine) {
 
     <div v-if="editing && sheet" class="sheet-mask" @click.self="editing = null">
       <div class="sheet ox-sheet" data-testid="payroll-sheet">
-        <div class="sheet-head row between"><h2>{{ editing.name }} · {{ month }}</h2>
+        <div class="sheet-head row between"><h2 data-testid="payroll-sheet-month">{{ editing.name }} · {{ shown }}</h2>
           <button class="btn link" :aria-label="t('close')" @click="editing = null">×</button></div>
         <div class="sheet-body stack">
           <div v-if="error" class="banner bad small">{{ error }}</div>
           <p class="small">{{ t('jc.b.account') }} <b :class="{ bad: editing.due < 0, ok: editing.due > 0 }">{{ signed(editing.due) }}</b></p>
           <label class="pr-l">{{ t('jc.m.deduct_in') }}
             <span class="pr-amt"><span>{{ currencySymbol(sheet.currency) }}</span>
-              <input :value="major(deduct)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="payroll-deduct-in" @input="deduct = minor(val($event))" /></span>
+              <MoneyBox v-model="deduct" data-testid="payroll-deduct-in" /></span>
             <span v-if="editing.deduct" class="small muted">{{ t('jc.m.suggested', { n: m(editing.deduct) }) }}</span></label>
           <p v-if="editing.fines || editing.bonuses" class="small muted" data-testid="payroll-fb">{{ [editing.fines ? t('jc.m.fines_n', { n: m(editing.fines) }) : '',
             editing.bonuses ? t('jc.m.bonuses_n', { n: m(editing.bonuses) }) : ''].filter(Boolean).join(' · ') }}</p>
           <label class="pr-l">{{ t('jc.m.with_in') }}
             <span class="pr-amt"><span>{{ currencySymbol(sheet.currency) }}</span>
-              <input :value="major(withPay)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="payroll-with-in" @input="withPay = minor(val($event))" /></span>
+              <MoneyBox v-model="withPay" data-testid="payroll-with-in" /></span>
             <span v-if="editing.with_pay" class="small muted">{{ t('jc.m.suggested_with', { n: m(editing.with_pay) }) }}</span></label>
           <label class="pr-l">{{ t('jc.p.note') }}<input v-model="note" maxlength="200" data-testid="payroll-note" /></label>
           <p class="small" :class="{ bad: after < 0 }">{{ t('jc.m.after', { n: signed(after) }) }}</p>

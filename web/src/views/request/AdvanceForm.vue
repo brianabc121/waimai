@@ -5,20 +5,18 @@
 import { currencySymbol, money, t } from '../../i18n'
 import type { AdvanceAsk } from '../../requests'
 import './moneyStrings'
+import MoneyBox from './MoneyBox.vue'
 
 defineProps<{ currency: string; today: string; owed?: number | null; cap?: number | null }>()
 const ask = defineModel<AdvanceAsk>({ required: true })
 // typed in the store's money with cents, kept in cents
-const major = (v: number) => v ? String(v / 100) : ''
-const minor = (s: string) => Math.max(0, Math.round(Number(s || 0) * 100))
-const val = (e: Event) => (e.target as HTMLInputElement).value
 </script>
 
 <template>
   <div class="stack mf" data-testid="adv-form">
     <label class="mf-l">{{ t('jc.f.amount') }}
       <span class="mf-amt"><span>{{ currencySymbol(currency) }}</span>
-        <input :value="major(ask.amount)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="adv-amount" @input="ask.amount = minor(val($event))" /></span></label>
+        <MoneyBox v-model="ask.amount" data-testid="adv-amount" /></span></label>
     <p v-if="owed" class="small bad" data-testid="adv-owed">{{ t('jc.f.owe_now', { n: money(owed, currency) }) }}</p>
     <p v-if="cap" class="small muted">{{ t('jc.f.cap', { n: money(cap, currency) }) }}</p>
     <div class="mf-opts">
@@ -27,7 +25,7 @@ const val = (e: Event) => (e.target as HTMLInputElement).value
     </div>
     <label v-if="ask.repay === 'payroll'" class="mf-l">{{ t('jc.f.per_month') }}
       <span class="mf-amt"><span>{{ currencySymbol(currency) }}</span>
-        <input :value="major(ask.per_month)" type="number" min="0" step="0.01" inputmode="decimal" data-testid="adv-month" @input="ask.per_month = minor(val($event))" /></span></label>
+        <MoneyBox v-model="ask.per_month" data-testid="adv-month" /></span></label>
     <label class="mf-l">{{ t('jc.f.by_day') }}<input v-model="ask.by_day" type="date" :min="today" data-testid="adv-by" /></label>
     <p class="small muted">{{ t('jc.f.no_interest') }}</p>
   </div>

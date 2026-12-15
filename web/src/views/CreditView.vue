@@ -4,8 +4,9 @@
 // owner's limits, and taking back a refund the store then paid in cash.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { branchCredit, creditErr, revokeCredit, saveCreditLimits, type BranchCredit, type CreditAlert } from '../credit'
-import { stableKey } from '../retry'
-import { money, t, toMajor, toMinor, whenText } from '../i18n'
+import { latest, stableKey } from '../retry'
+import { amountMinor } from '../amountText'
+import { money, t, toMajor, whenText } from '../i18n'
 import { currentRole, session } from '../session'
 import '../officeStrings'
 import '../stored'
@@ -27,13 +28,22 @@ const isOwner = computed(() => currentRole()?.role === 'owner')
 const cur = computed(() => data.value?.currency)
 const busy = ref(0)
 
+// The limits' boxes are filled when the page opens and after they are
+// saved; looking at other days, or taking a refund back, leaves what the
+// owner is typing (review 5b80f72 F01-10: every load wrote the saved limits
+// over it).
+let limitsShown = false
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
   try {
-    data.value = await branchCredit(session.branchId!, { from: f.from, to: f.to })
-    f.from = data.value.from; f.to = data.value.to
-    lim.over = String(toMajor(data.value.approve_over)); lim.daily = String(toMajor(data.value.daily_limit))
-  } catch (e) { error.value = creditErr(e) }
+    const d = await branchCredit(session.branchId!, { from: f.from, to: f.to })
+    if (!mine()) return
+    data.value = d
+    f.from = d.from; f.to = d.to
+    if (!limitsShown) { lim.over = String(toMajor(d.approve_over)); lim.daily = String(toMajor(d.daily_limit)); limitsShown = true }
+  } catch (e) { if (mine()) error.value = creditErr(e) }
 }
 onMounted(load)
 
@@ -49,8 +59,16 @@ async function revoke(refundID: number) {
   busy.value = 0
 }
 async function saveLimits() {
-  error.value = ''
-  try { await saveCreditLimits(session.branchId!, toMinor(lim.over), toMinor(lim.daily)); notice.value = t('sc.p.saved') } catch (e) { error.value = creditErr(e) }
+  error.value = ''; notice.value = ''
+  // "5oo" is no limit to save: it went out as null, and the server took it for 0
+  const over = amountMinor(lim.over), daily = amountMinor(lim.daily)
+  if (over === null || daily === null) { error.value = t('sc.p.limit_bad'); return }
+  try {
+    await saveCreditLimits(session.branchId!, over, daily)
+    lim.over = String(toMajor(over)); lim.daily = String(toMajor(daily))
+    if (data.value) { data.value.approve_over = over; data.value.daily_limit = daily }
+    notice.value = t('sc.p.saved')
+  } catch (e) { error.value = creditErr(e) }
 }
 function alertText(a: CreditAlert) {
   return t('sc.p.a.' + a.kind, { p: a.phone ?? '', n: a.count ?? 0, no: a.public_no ?? '', by: a.by ?? '', s: money(a.amount ?? 0, cur.value) })

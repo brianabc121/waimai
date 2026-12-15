@@ -70,8 +70,23 @@ async function go() {
   catch (e) { error.value = storedErr(e) } finally { busy.value = false }
 }
 async function cancel() {
-  if (!pending.value) return
-  await cancelMyTopup(pending.value.id).catch(() => null)
+  const was = pending.value
+  if (!was) return
+  error.value = ''
+  try { await cancelMyTopup(was.id) } catch (e) {
+    // Refused: the staff may have taken the money this very moment. Look at
+    // what became of it before the card goes (review 5b80f72 F01-7: the
+    // card went whatever the answer, and a top-up just paid showed nothing).
+    const x = await myTopup(was.id).catch(() => null)
+    if (pending.value?.id !== was.id) return
+    if (x?.status === 'paid') {
+      clearInterval(timer); paid.value = x; pending.value = null
+      data.value = await storeStored(props.slug).catch(() => data.value)
+    } else if (x && x.status !== 'pending') { clearInterval(timer); pending.value = x }
+    else error.value = storedErr(e)
+    return
+  }
+  if (pending.value?.id !== was.id) return
   clearInterval(timer); pending.value = null
 }
 const chosen = computed(() => camp.value?.tiers.find(x => x.id === pick.value) ?? null)

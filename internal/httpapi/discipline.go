@@ -195,7 +195,7 @@ func (s *Server) reviewStaffAction(c *gin.Context, bid int64) {
 	if !bind(c, &in) {
 		return
 	}
-	v, err := s.App.ReviewStaffAction(c, currentUser(c), bid, id, in.Result, in.Note, in.Amount, time.Now())
+	v, err := s.App.ReviewStaffActionKeyed(c, currentUser(c), bid, id, in.Result, in.Note, in.Amount, c.GetHeader("Idempotency-Key"), time.Now())
 	answer(c, v, err)
 }
 
@@ -212,7 +212,7 @@ func (s *Server) confirmStaffAction(c *gin.Context, bid int64) {
 	if !bind(c, &in) {
 		return
 	}
-	v, err := s.App.ConfirmStaffAction(c, currentUser(c), bid, id, in.OK, in.Note, time.Now())
+	v, err := s.App.ConfirmStaffActionKeyed(c, currentUser(c), bid, id, in.OK, in.Note, c.GetHeader("Idempotency-Key"), time.Now())
 	answer(c, v, err)
 }
 
@@ -245,7 +245,7 @@ func (s *Server) revokeStaffAction(c *gin.Context, bid int64) {
 	if !bind(c, &in) {
 		return
 	}
-	v, err := s.App.RevokeStaffAction(c, currentUser(c), bid, id, in.Note, time.Now())
+	v, err := s.App.RevokeStaffActionKeyed(c, currentUser(c), bid, id, in.Note, c.GetHeader("Idempotency-Key"), time.Now())
 	answer(c, v, err)
 }
 

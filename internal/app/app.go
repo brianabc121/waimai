@@ -370,6 +370,24 @@ func idemSave(ctx context.Context, tx pgx.Tx, scope, key string, resp any) error
 	return err
 }
 
+// idemOnce runs do once for a button's Idempotency-Key: asked again with the
+// same key and the same request — the answer was lost, the button pressed
+// again — do is not run again, and the caller answers with what is there
+// now, as the first time did. For what changes a state once (a request
+// approved, a letter confirmed, reviewed or taken back): done again without
+// the key it is refused as done already, which a person waiting for a lost
+// answer cannot tell from a failure (review 5b80f72 F09b-18).
+func idemOnce(ctx context.Context, tx pgx.Tx, scope, key string, req any, do func() error) error {
+	var done bool
+	if replayed, err := idemBegin(ctx, tx, scope, key, hashJSON(req), &done); err != nil || replayed {
+		return err
+	}
+	if err := do(); err != nil {
+		return err
+	}
+	return idemSave(ctx, tx, scope, key, true)
+}
+
 func hashJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	h := sha256.Sum256(b)

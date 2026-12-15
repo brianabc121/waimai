@@ -86,6 +86,7 @@ extend({
   'sc.p.approve_over': ['单笔超过这个金额要经理授权', 'One refund above this needs a manager'],
   'sc.p.daily_limit': ['每人每天合计超过这个金额要店主授权', 'A person\'s total for the day above this needs the owner'],
   'sc.p.save': ['保存', 'Save'], 'sc.p.saved': ['已保存', 'Saved'],
+  'sc.p.limit_bad': ['限额要填数字，不能是负数', 'A limit is a number, and not below zero'],
   'sc.p.staff': ['操作人', 'By'], 'sc.p.customer': ['顾客', 'Customer'], 'sc.p.balance': ['余额', 'Balance'], 'sc.p.frozen': ['已冻结', 'Frozen'],
   'sc.k.refund': ['退款存入', 'Refund in'], 'sc.k.spend': ['下单使用', 'Spent'], 'sc.k.return': ['订单退回', 'Returned'], 'sc.k.revoke': ['改为现金', 'Paid in cash'],
   'sc.k.claim_credit': ['集运理赔', 'Parcel claim'], 'sc.k.claim_revoke': ['理赔改付现金', 'Claim paid in cash instead'],
