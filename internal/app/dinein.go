@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -86,7 +87,7 @@ func isUnique(err error, constraint string) bool {
 // for its printed QR; the code only locates the table and grants nothing.
 func (a *App) SaveTable(ctx context.Context, branchID, id int64, in TableInput) (int64, error) {
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 20 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 20 {
 		return 0, ErrValidation("table name is required (up to 20 characters)")
 	}
 	in.Area = strings.TrimSpace(in.Area)
@@ -733,7 +734,7 @@ type CloseInput struct {
 // can be opened again for the next guests.
 func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, actor Actor) (*Bill, error) {
 	in.PayMethod = strings.TrimSpace(in.PayMethod)
-	if len(in.Note) > 200 || len([]rune(in.PayMethod)) > 20 {
+	if utf8.RuneCountInString(in.Note) > 200 || utf8.RuneCountInString(in.PayMethod) > 20 {
 		return nil, ErrValidation("note too long")
 	}
 	promoGone := false
@@ -961,7 +962,7 @@ func (a *App) AccessByToken(ctx context.Context, token string) (*TableAccess, er
 // CreateDevicePairing issues a one-time code that binds a tablet to a table.
 func (a *App) CreateDevicePairing(ctx context.Context, tableID int64, name string, actor Actor) (string, error) {
 	name = strings.TrimSpace(name)
-	if len(name) > 40 {
+	if utf8.RuneCountInString(name) > 40 {
 		return "", ErrValidation("name too long")
 	}
 	const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // no look-alikes

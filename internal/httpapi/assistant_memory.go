@@ -99,16 +99,21 @@ func (s *Server) forgetMyMemories(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var id int64
+	var id, branch int64
 	if c.Param("id") != "" {
 		if id, ok = idParam(c, "id"); !ok {
 			return
 		}
-	} else if c.Query("branch") == "" {
-		fail(c, app.ErrValidation("branch is required"))
-		return
+	} else {
+		// 0 is the platform's support: a branch that is not a number is not
+		// taken for it (review 5b80f72 B30-10)
+		var err error
+		if branch, err = strconv.ParseInt(c.Query("branch"), 10, 64); err != nil || branch < 0 {
+			fail(c, app.ErrValidation("branch is required"))
+			return
+		}
 	}
-	reply(c, gin.H{"ok": true}, s.App.ForgetMyMemory(c, cu.ID, id, queryInt(c, "branch")))
+	reply(c, gin.H{"ok": true}, s.App.ForgetMyMemory(c, cu.ID, id, branch))
 }
 
 // ---- the platform's support ----

@@ -16,13 +16,15 @@ const (
 )
 
 // streamKind names the kind of event stream a route serves, or "" for an
-// ordinary request.
-func streamKind(route string) string {
-	if !strings.HasSuffix(route, "/events") {
+// ordinary request. Streams are read (GET): POST /posts/events is the feed's
+// views, an ordinary request (review 5b80f72 B31-6).
+func streamKind(method, route string) string {
+	if method != http.MethodGet || !strings.HasSuffix(route, "/events") {
 		return ""
 	}
 	switch {
-	case strings.Contains(route, "/customer/"):
+	case strings.Contains(route, "/customer/"), strings.HasPrefix(route, "/api/v1/queue/tickets/"):
+		// a guest's queue ticket is the customer's
 		return "customer"
 	case strings.Contains(route, "/table-sessions/"):
 		return "table"
@@ -63,7 +65,7 @@ func (s *Server) metrics(c *gin.Context) {
 		return
 	}
 	start := time.Now()
-	stream := streamKind(route)
+	stream := streamKind(c.Request.Method, route)
 	counted := stream == "" && !selfMonitoring(route)
 	finished := false
 	defer func() {

@@ -28,7 +28,10 @@ async function save() {
   try {
     load(await put<PayOptions>(`/merchant/branches/${props.branchId}/pay-settings`, { cash: f.cash, card: f.card, off: f.off, reasons }))
     saved.value = true
-  } catch (e) { error.value = e instanceof ApiError && e.code === 'HQ_SETTING' ? t('ls.e.HQ_SETTING') : (e as Error).message }
+  } catch (e) {
+    error.value = e instanceof ApiError && e.code === 'HQ_SETTING' ? t('ls.e.HQ_SETTING')
+      : e instanceof ApiError && e.code === 'PAY_NONE' ? t('ck.e_pay_none') : (e as Error).message
+  }
 }
 </script>
 

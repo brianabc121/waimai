@@ -36,7 +36,7 @@ func TestFmtMoneyNegative(t *testing.T) {
 		v         int64
 		cur, want string
 	}{
-		{0, "PHP", "₱0"}, {5, "PHP", "₱0.05"}, {1650, "PHP", "₱16.5"}, {-1650, "PHP", "-₱16.5"},
+		{0, "PHP", "₱0"}, {5, "PHP", "₱0.05"}, {1650, "PHP", "₱16.50"}, {-1650, "PHP", "-₱16.50"}, {1205, "PHP", "₱12.05"},
 		{-5, "PHP", "-₱0.05"}, {-10000, "PHP", "-₱100"}, {-12345, "XYZ", "-XYZ 123.45"},
 	} {
 		if got := fmtMoney(c.v, c.cur); got != c.want {

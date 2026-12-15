@@ -193,6 +193,7 @@ func defaultCountry(code string) ChannelCountry {
 // list and every job reads them.
 type channelCache struct {
 	mu        sync.Mutex
+	gen       int64 // counts forgetChannels: a load begun before a save is not kept
 	at        time.Time
 	rules     ChannelRules
 	countries map[string]ChannelCountry
@@ -203,12 +204,14 @@ var chanCache = &channelCache{}
 func forgetChannels() {
 	chanCache.mu.Lock()
 	chanCache.at = time.Time{}
+	chanCache.gen++
 	chanCache.mu.Unlock()
 }
 
 func (a *App) loadChannels(ctx context.Context) error {
 	chanCache.mu.Lock()
 	fresh := !chanCache.at.IsZero() && time.Since(chanCache.at) < communityCacheFor
+	gen := chanCache.gen
 	chanCache.mu.Unlock()
 	if fresh {
 		return nil
@@ -240,7 +243,13 @@ func (a *App) loadChannels(ctx context.Context) error {
 		m[c.Code] = c
 	}
 	chanCache.mu.Lock()
-	chanCache.rules, chanCache.countries, chanCache.at = r, m, time.Now()
+	if chanCache.gen == gen {
+		chanCache.rules, chanCache.countries, chanCache.at = r, m, time.Now()
+	} else if chanCache.at.IsZero() {
+		// a save came in while reading: answer from what was read this once,
+		// but leave the cache to the next load
+		chanCache.rules, chanCache.countries = r, m
+	}
 	chanCache.mu.Unlock()
 	return nil
 }
@@ -523,7 +532,7 @@ func minWageFor(ctx context.Context, q Querier, country, province, city, categor
 	var m MinWage
 	err := q.QueryRow(ctx, `SELECT id, country_code, region, category, amount, unit, currency, coalesce(to_char(since, 'YYYY-MM-DD'), ''), source, note
 		FROM hire_min_wages WHERE country_code = upper($1) AND region IN ('', $2, $3) AND category IN ('', $4)
-		ORDER BY category = '', region = '' LIMIT 1`, country, province, city, category).
+		ORDER BY category = '', region = '', region = $3 DESC, id LIMIT 1`, country, province, city, category).
 		Scan(&m.ID, &m.Country, &m.Region, &m.Category, &m.Amount, &m.Unit, &m.Currency, &m.Since, &m.Source, &m.Note)
 	if isNoRows(err) || strings.TrimSpace(country) == "" {
 		return nil, nil

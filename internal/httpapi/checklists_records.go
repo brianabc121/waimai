@@ -42,12 +42,12 @@ func recordFilter(c *gin.Context) app.CkRecordFilter {
 func (s *Server) checklistRecords(c *gin.Context, bid int64) {
 	f := recordFilter(c)
 	if wantsXLSX(c) {
-		rows, err := s.App.ChecklistExport(c, bid, f, time.Now())
+		ex, err := s.App.ChecklistExport(c, bid, f, time.Now())
 		if err != nil {
 			fail(c, err)
 			return
 		}
-		checklistXLSX(c, rows)
+		checklistXLSX(c, ex)
 		return
 	}
 	v, err := s.App.ChecklistRecords(c, bid, f, time.Now())
@@ -56,7 +56,8 @@ func (s *Server) checklistRecords(c *gin.Context, bid int64) {
 
 // checklistXLSX is the records, an item a row (§9.3). A photo is a link to
 // the time in the back office, which opens after signing in (§15).
-func checklistXLSX(c *gin.Context, rows []app.CkExportRow) {
+func checklistXLSX(c *gin.Context, ex *app.CkExport) {
+	rows := ex.Rows
 	w := words(c)
 	state := map[string]string{
 		"done": w("完成", "done"), "late_done": w("晚了", "done late"), "abnormal": w("异常", "abnormal"),
@@ -100,7 +101,13 @@ func checklistXLSX(c *gin.Context, rows []app.CkExportRow) {
 		out = append(out, []any{r.Day, r.List, r.Starts, r.Item, st, r.By, r.At, late, a, r.Fix, r.Text, photos,
 			intOrNil(r.Distance), via[r.Via], strings.Join(fl, w("、", ", ")), review[r.Review], r.ReviewNote, link})
 	}
-	sendXLSX(c, "checklists-"+c.Query("from")+"-"+c.Query("to"), xlsx.Sheet{Name: w("每日清单记录", "Checklist records"), Rows: out})
+	if ex.More {
+		// cut short: said in the file, not left to be guessed (review 5b80f72 B30-8)
+		out = append(out, []any{}, []any{fmt.Sprintf(w("只导出了最新的 %d 次，更早的没有导出，请缩短时间段再导出。",
+			"Only the latest %d times are here; earlier ones were left out. Export a shorter range."), ex.Max)})
+	}
+	// the range exported, the default one too (B30-14)
+	sendXLSX(c, "checklists-"+ex.From+"-"+ex.To, xlsx.Sheet{Name: w("每日清单记录", "Checklist records"), Rows: out})
 }
 
 func (s *Server) checklistWall(c *gin.Context, bid int64) {

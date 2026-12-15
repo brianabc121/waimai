@@ -592,7 +592,7 @@ func (s *Server) parcelClaim(c *gin.Context) {
 		return
 	}
 	var photo *app.Upload
-	if c.Query("upload") != "" || c.Request.ContentLength > 0 {
+	if c.Query("upload") != "" || c.Request.ContentLength != 0 { // -1: sent in chunks (B31-9)
 		cu, ok := s.me(c)
 		if !ok {
 			return

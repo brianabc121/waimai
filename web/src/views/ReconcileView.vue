@@ -61,7 +61,7 @@ interface Payment { order_id: number; public_no: string; paid_at: string; servic
   method: string; names: Record<string, string>; amount: number; overpaid?: number; staff: string; status: '' | 'ok' | 'problem'; note: string; checked_by: string; checked_at: string | null }
 interface Entry { order_id: number; public_no: string; at: string; service_type: string; table_name: string; percent_bp: number; mode: string
   staff: number; round_off: number; total: number; reason: string; by: string; approved_by: string }
-interface DiscLog { entries: Entry[]; by_staff: { name: string; count: number; amount: number }[]
+interface DiscLog { entries: Entry[]; by_staff: { staff_id: number | null; name: string; count: number; amount: number }[]
   by_promo: { id: number; name: string; name_en: string; scope: string; count: number; amount: number }[] }
 
 const route = useRoute(), router = useRouter()
@@ -423,7 +423,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
         <div class="stack">
           <div class="ox-panel stack" data-testid="rc-by-staff">
             <h2>{{ t('rc.by_staff') }}</h2>
-            <div v-for="s in disc.by_staff" :key="s.name" class="kv"><span>{{ s.name || t('rc.someone') }}</span><b>{{ t('rc.staff_line', { n: s.count, amt: m(s.amount) }) }}</b></div>
+            <div v-for="s in disc.by_staff" :key="s.staff_id ?? 0" class="kv"><span>{{ s.name || t('rc.someone') }}</span><b>{{ t('rc.staff_line', { n: s.count, amt: m(s.amount) }) }}</b></div>
             <div v-if="!disc.by_staff.length" class="muted small">—</div>
           </div>
           <div class="ox-panel stack" data-testid="rc-by-promo">

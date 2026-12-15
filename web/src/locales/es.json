@@ -2890,6 +2890,7 @@
  "ck.edit_adj": "Cambiar descuento",
  "ck.set_title": "Métodos de pago",
  "ck.pay_set_hint": "Solo aparecen al cobrar los métodos activos. La plataforma define los métodos en línea por país; solo registran cómo se pagó la cuenta (sin escanear QR), así que comprueba que llegó el dinero en la página de Conciliación.",
+ "ck.e_pay_none": "Deja al menos una forma de cobro (efectivo, tarjeta o un medio en línea); si no, ninguna cuenta se puede marcar como pagada",
  "ck.set_cash": "Efectivo",
  "ck.set_card": "Tarjeta",
  "ck.set_online": "Métodos en línea ({country})",

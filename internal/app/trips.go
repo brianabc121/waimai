@@ -204,20 +204,26 @@ func pathJSON(pts []trackPoint, start time.Time) []byte {
 // tripPickup puts an order the rider just collected on their trip, starting
 // a trip when none is under way.
 func tripPickup(ctx context.Context, tx pgx.Tx, riderID, branchID, orderID int64) error {
+	// One rider at a time: with no trip under way there is no row to lock, and
+	// two hand-overs at once would both start one.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('rider_trip:' || $1::bigint::text, 0))`, riderID); err != nil {
+		return err
+	}
 	now := time.Now()
 	var id, tripBranch int64
 	var status string
 	var pending int
-	err := tx.QueryRow(ctx, `SELECT t.id, t.branch_id, t.status,
+	var started time.Time
+	err := tx.QueryRow(ctx, `SELECT t.id, t.branch_id, t.status, t.started_at,
 			(SELECT count(*) FROM rider_trip_orders o WHERE o.trip_id = t.id AND o.outcome = '')
 		FROM rider_trips t WHERE t.rider_id=$1 AND t.status <> 'done' FOR UPDATE OF t`, riderID).
-		Scan(&id, &tripBranch, &status, &pending)
+		Scan(&id, &tripBranch, &status, &started, &pending)
 	switch {
 	case isNoRows(err):
 		id = 0
 	case err != nil:
 		return err
-	case tripBranch == branchID && (status == "loading" || pending > 0):
+	case tripBranch == branchID && (status == "loading" || pending > 0) && now.Sub(started) < tripMaxAge:
 		// still at the store, or back for more with orders still on board
 	default:
 		// Orders are collected at the store, so collecting the next one says
@@ -242,13 +248,20 @@ func tripPickup(ctx context.Context, tx pgx.Tx, riderID, branchID, orderID int64
 		id, orderID, now); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE rider_trips SET order_count = order_count + 1, last_drop_at = NULL WHERE id=$1`, id)
+	// A route planned before this order joined no longer fits: plan it again.
+	_, err = tx.Exec(ctx, `UPDATE rider_trips SET order_count = order_count + 1, last_drop_at = NULL, `+replanCols+` WHERE id=$1`, id)
 	return err
 }
 
+// replanCols clears a trip's planned route so that it is planned again.
+const replanCols = `planned_source = '', planned_tries = 0, planned_distance_m = NULL, planned_duration_s = NULL,
+	planned_path = NULL, planned_order = NULL, planned_mode = '', planned_return_m = NULL`
+
 // tripDrop records how an order left its trip: delivered, failed, or removed
 // (cancelled on the way). An order that is on no trip is left alone.
-func tripDrop(ctx context.Context, tx pgx.Tx, orderID int64, outcome string) error {
+// reason: why a failed drop failed, kept on the trip (the delivery task is
+// reset when the order is sent out again).
+func tripDrop(ctx context.Context, tx pgx.Tx, orderID int64, outcome, reason string) error {
 	var rowID, tripID int64
 	err := tx.QueryRow(ctx, `SELECT id, trip_id FROM rider_trip_orders WHERE order_id=$1 AND outcome=''
 		ORDER BY id DESC LIMIT 1`, orderID).Scan(&rowID, &tripID)
@@ -262,10 +275,16 @@ func tripDrop(ctx context.Context, tx pgx.Tx, orderID int64, outcome string) err
 		return err
 	}
 	now := time.Now()
-	if _, err := tx.Exec(ctx, `UPDATE rider_trip_orders SET outcome=$2, done_at=$3, drop_seq = CASE WHEN $2 = 'removed' THEN NULL
+	if _, err := tx.Exec(ctx, `UPDATE rider_trip_orders SET outcome=$2, done_at=$3, fail_reason=$5, drop_seq = CASE WHEN $2 = 'removed' THEN NULL
 		ELSE (SELECT count(*) + 1 FROM rider_trip_orders x WHERE x.trip_id=$4 AND x.drop_seq IS NOT NULL) END
-		WHERE id=$1`, rowID, outcome, now, tripID); err != nil {
+		WHERE id=$1`, rowID, outcome, now, tripID, reason); err != nil {
 		return err
+	}
+	if outcome == "removed" {
+		// the order left the trip: a route planned with it no longer fits
+		if _, err := tx.Exec(ctx, `UPDATE rider_trips SET `+replanCols+` WHERE id=$1 AND planned_source <> ''`, tripID); err != nil {
+			return err
+		}
 	}
 	var orders, pending int
 	if err := tx.QueryRow(ctx, `UPDATE rider_trips t SET order_count = c.orders, delivered_count = c.delivered,
@@ -424,6 +443,9 @@ func advanceTrip(ctx context.Context, tx pgx.Tx, id int64, now time.Time, straig
 				status = "out" // dropped next door, without ever being seen away
 			case (store == nil || len(fixes) == 0) && now.Sub(since) > tripLoadingWait:
 				status = "out" // nothing to tell by: when they left is not known
+			case now.Sub(lastSeen) > tripSilentWait && now.Sub(since) > tripLoadingWait,
+				now.Sub(started) > tripMaxAge:
+				status = "out" // the phone went quiet at the store: when they left is not known
 			}
 		}
 	}

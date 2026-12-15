@@ -164,14 +164,8 @@ func (s *Server) myCoupons(c *gin.Context) {
 			return
 		}
 		list, err := s.App.MyCoupons(c, cu.ID)
-		if site.OwnSite() { // the store's own page shows its coupons only
-			mine := list[:0]
-			for _, x := range list {
-				if x.BranchID != nil && *x.BranchID == site.Store.ID && x.BrandID != nil && *x.BrandID == site.Store.BrandID {
-					mine = append(mine, x)
-				}
-			}
-			list = mine
+		if err == nil && site.OwnSite() { // the store's own page shows the coupons that work there
+			list, err = s.App.OwnSiteCoupons(c, list, site.Store.ID, site.Store.BrandID)
 		}
 		if err == nil {
 			ids := make([]int64, len(list))

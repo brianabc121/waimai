@@ -150,7 +150,7 @@ func (s *Server) addressSuggest(c *gin.Context) {
 	ask := app.AddressAsk{Q: c.Query("q"), Slug: c.Query("slug")}
 	lat, e1 := strconv.ParseFloat(c.Query("lat"), 64)
 	lng, e2 := strconv.ParseFloat(c.Query("lng"), 64)
-	if e1 == nil && e2 == nil {
+	if e1 == nil && e2 == nil && latLngOK(lat, lng) { // B31-11
 		ask.Near = &app.LatLng{lat, lng}
 	}
 	hs, err := s.App.SuggestAddresses(c, ask)

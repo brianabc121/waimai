@@ -63,9 +63,13 @@ func (s *Server) saveStoreAssistant(c *gin.Context) {
 	}
 	// a save from a page that does not know a setting yet keeps it as it is
 	var in app.AssistSettings
-	if cur, err := s.App.AssistSettingsOf(c, bid); err == nil {
-		in.Promote, in.LearnReview, in.Remember = cur.Promote, cur.LearnReview, cur.Remember
+	cur, err := s.App.AssistSettingsOf(c, bid)
+	if err != nil {
+		// not read: saving would switch off what the page did not send (B30-11)
+		fail(c, err)
+		return
 	}
+	in.Promote, in.LearnReview, in.Remember = cur.Promote, cur.LearnReview, cur.Remember
 	if !bind(c, &in) {
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -142,7 +143,7 @@ func (h trainingHandlers) save(c *gin.Context) {
 func (h trainingHandlers) publish(c *gin.Context) {
 	if bid, id, ok := h.manualScope(c, true); ok {
 		var in app.TrainingPublishInput
-		if c.Request.ContentLength > 0 && !bind(c, &in) {
+		if c.Request.ContentLength != 0 && !bind(c, &in) { // -1: sent in chunks (B32-8)
 			return
 		}
 		m, err := h.s.App.PublishTrainingManualWith(c, currentUser(c), bid, id, in)
@@ -161,7 +162,13 @@ func (h trainingHandlers) progress(c *gin.Context) {
 		reply(c, t, err)
 		return
 	}
-	trainingXLSX(c, t)
+	// the dates at the store's clock, as Today is (review 5b80f72 B32-4)
+	b, err := h.s.App.BranchByID(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	trainingXLSX(c, t, zone(b.Timezone))
 }
 
 func (h trainingHandlers) progressDetail(c *gin.Context) {
@@ -439,7 +446,7 @@ func (h trainingHandlers) file(c *gin.Context) {
 
 // trainingXLSX is the store's table as a workbook (§6.4 "导出 Excel"): a
 // row a person, a column a manual; then a row a manual.
-func trainingXLSX(c *gin.Context, t *app.TrainingBoard) {
+func trainingXLSX(c *gin.Context, t *app.TrainingBoard, loc *time.Location) {
 	w := words(c)
 	head := []any{w("员工", "Staff")}
 	for _, m := range t.Manuals {
@@ -454,11 +461,11 @@ func trainingXLSX(c *gin.Context, t *app.TrainingBoard) {
 			case !ok:
 				row = append(row, nil)
 			case cell.State == "done" && cell.Check == "ok":
-				row = append(row, w("学完并确认 ", "Learned and checked ")+cell.DoneAt.Format("2006-01-02"))
+				row = append(row, w("学完并确认 ", "Learned and checked ")+cell.DoneAt.In(loc).Format("2006-01-02"))
 			case cell.State == "done" && cell.Check == "wait":
-				row = append(row, w("学完，等确认 ", "Learned, to check ")+cell.DoneAt.Format("2006-01-02"))
+				row = append(row, w("学完，等确认 ", "Learned, to check ")+cell.DoneAt.In(loc).Format("2006-01-02"))
 			case cell.State == "done":
-				row = append(row, w("学完 ", "Learned ")+cell.DoneAt.Format("2006-01-02"))
+				row = append(row, w("学完 ", "Learned ")+cell.DoneAt.In(loc).Format("2006-01-02"))
 			case cell.Overdue:
 				row = append(row, w("逾期 ", "Overdue ")+fmt.Sprintf("%d/%d", cell.Seen, m.Steps))
 			case cell.State == "at":

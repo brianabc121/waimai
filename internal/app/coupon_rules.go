@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -83,8 +82,10 @@ func fmtMoney(v int64, currency string) string {
 		return "-" + fmtMoney(-v, currency)
 	}
 	s := strconv.FormatInt(v/100, 10)
+	// whole amounts short, the others with both digits, as the store's
+	// page writes them (review 5b80f72 B01-10)
 	if r := v % 100; r != 0 {
-		s += "." + strings.TrimRight(strconv.FormatInt(100+r, 10)[1:], "0")
+		s += "." + strconv.FormatInt(100+r, 10)[1:]
 	}
 	return sym + s
 }

@@ -49,7 +49,7 @@ func spotOf(c *gin.Context) (*app.LatLng, bool) {
 	}
 	lat, err1 := strconv.ParseFloat(c.Query("lat"), 64)
 	lng, err2 := strconv.ParseFloat(c.Query("lng"), 64)
-	if err1 != nil || err2 != nil {
+	if err1 != nil || err2 != nil || !latLngOK(lat, lng) { // B31-11
 		fail(c, app.ErrValidation("invalid coordinates"))
 		return nil, false
 	}

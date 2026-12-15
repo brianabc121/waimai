@@ -625,10 +625,10 @@ func expiryFor(now time.Time, loc *time.Location, days int) time.Time {
 func (a *App) giftRepurchase(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	var branchID, brandID, subtotal int64
 	var customerID *int64
-	var service, brandName, kind string
-	if err := tx.QueryRow(ctx, `SELECT o.branch_id, o.brand_id, br.name, o.customer_id, o.subtotal, o.service_type, o.kind
+	var service, brandName, brandNameEn, kind string
+	if err := tx.QueryRow(ctx, `SELECT o.branch_id, o.brand_id, br.name, br.name_en, o.customer_id, o.subtotal, o.service_type, o.kind
 		FROM orders o JOIN brands br ON br.id = o.brand_id WHERE o.id=$1`, orderID).
-		Scan(&branchID, &brandID, &brandName, &customerID, &subtotal, &service, &kind); err != nil {
+		Scan(&branchID, &brandID, &brandName, &brandNameEn, &customerID, &subtotal, &service, &kind); err != nil {
 		return err
 	}
 	if customerID == nil || (service != "delivery" && service != "pickup") || kind != KindGoods {
@@ -685,11 +685,12 @@ func (a *App) giftRepurchase(ctx context.Context, tx pgx.Tx, orderID int64) erro
 	}
 	zh, en := couponWords(bt.Kind, bt.Value, bt.Threshold, b.Currency)
 	day := exp.Add(-time.Second).In(b.location())
+	// the coupon is the brand's: its name in both languages (review 5b80f72 B01-8)
 	return tell(ctx, tx, *customerID, Message{Kind: "wallet",
 		Title:   brandName + "送你一张" + zh,
-		TitleEn: pickName(b.NameEn, b.Name) + " sent you a coupon: " + en,
+		TitleEn: pickName(brandNameEn, brandName) + " sent you a coupon: " + en,
 		Body:    day.Format("1月2日") + "前在本店下单可用", BodyEn: "Use it at this store by " + day.Format("2 Jan"),
-		Link: "/me/coupons", Key: "store_coupon", Args: map[string]string{"store": b.Name, "store_en": b.NameEn,
+		Link: "/me/coupons", Key: "store_coupon", Args: map[string]string{"store": brandName, "store_en": brandNameEn,
 			"kind": bt.Kind, "value": strconv.FormatInt(bt.Value, 10), "threshold": strconv.FormatInt(bt.Threshold, 10),
 			"currency": b.Currency, "day": day.Format("2006-01-02")}})
 }
@@ -699,7 +700,8 @@ func couponWords(kind string, value, threshold int64, currency string) (string, 
 	v, th := fmtMoney(value, currency), fmtMoney(threshold, currency)
 	switch kind {
 	case CouponStoreThreshold:
-		return "满" + th + "减" + v + "券", th + " off-" + v + " coupon"
+		// the amount off first, as the delivery ones (review 5b80f72 B01-15)
+		return "满" + th + "减" + v + "券", v + " off over " + th
 	case CouponStoreDelivery:
 		if value == 0 {
 			if threshold > 0 {
@@ -779,6 +781,41 @@ func (a *App) MyCoupons(ctx context.Context, customerID int64) ([]CustomerCoupon
 		(c.status='unused' AND c.expires_at > now()) DESC,
 		CASE WHEN c.status='unused' AND c.expires_at > now() THEN c.expires_at END,
 		COALESCE(c.used_at, c.expires_at) DESC, c.id DESC LIMIT 200`, customerID)
+}
+
+// OwnSiteCoupons keeps, of the customer's coupons, those a store's own page
+// shows: the store's own of this brand, and the head office's that work at
+// this store and brand, as its checkout offers them (walletFor; review
+// 5b80f72 B31-2: a chain coupon claimed at another store was hidden here).
+func (a *App) OwnSiteCoupons(ctx context.Context, list []CustomerCoupon, branchID, brandID int64) ([]CustomerCoupon, error) {
+	var b *Branch
+	isMain, chainBrand := true, (*int64)(nil)
+	out := list[:0]
+	for _, c := range list {
+		switch c.Issuer {
+		case "store":
+			if c.BranchID != nil && *c.BranchID == branchID && c.BrandID != nil && *c.BrandID == brandID {
+				out = append(out, c)
+			}
+		case "hq":
+			if b == nil {
+				var err error
+				if b, err = readBranch(ctx, a.DB, branchID); err != nil {
+					return nil, err
+				}
+				if brandID != 0 {
+					if err := a.DB.QueryRow(ctx, `SELECT is_main, chain_brand_id FROM brands WHERE id=$1`, brandID).
+						Scan(&isMain, &chainBrand); err != nil && !isNoRows(err) {
+						return nil, err
+					}
+				}
+			}
+			if c.worksAt(b) && c.fitsBrand(isMain, chainBrand) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out, nil
 }
 
 // orderGift is the coupon an order earned, if any.

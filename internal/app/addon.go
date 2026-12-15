@@ -389,9 +389,9 @@ func isCode(err error, code string) bool {
 func (a *App) addonOrder(ctx context.Context, q Querier, orderID int64) (*Branch, *lockedOrder, error) {
 	var o lockedOrder
 	err := q.QueryRow(ctx, `SELECT id, branch_id, service_type, acceptance_status, packing_status,
-		fulfillment_status, payment_status, version, manifest_version, total FROM orders WHERE id=$1`, orderID).
+		fulfillment_status, payment_status, version, manifest_version, total, kind FROM orders WHERE id=$1`, orderID).
 		Scan(&o.ID, &o.BranchID, &o.ServiceType, &o.Acceptance, &o.Packing, &o.Fulfillment, &o.Payment,
-			&o.Version, &o.ManifestVersion, &o.Total)
+			&o.Version, &o.ManifestVersion, &o.Total, &o.Kind)
 	if isNoRows(err) {
 		return nil, nil, ErrNotFound
 	} else if err != nil {

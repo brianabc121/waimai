@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -85,6 +86,9 @@ type VoidInput struct {
 	// cascade marks the void of a gift that follows the void of the line
 	// that earned it (gifts.go): the customer and the rider were told once.
 	cascade bool
+	// tableOnly: the table bill's void takes only a dine-in line, refused
+	// before anything is written (review 5b80f72 B02-8, B30-2)
+	tableOnly bool
 }
 
 // VoidQuote is what a void would do, before it is done.
@@ -198,14 +202,18 @@ func (a *App) VoidLine(ctx context.Context, itemID int64, in VoidInput, actor Ac
 // VoidItem is the table bill's void (PR #105): a reason the desk tapped,
 // counted as the store's, by someone who may void anything on the table.
 func (a *App) VoidItem(ctx context.Context, itemID int64, reason string, qty int, actor Actor) (*Bill, error) {
-	r, err := a.VoidLine(ctx, itemID, VoidInput{Qty: qty, Reason: reason, ReasonKind: "store"}, actor, true)
+	r, err := a.VoidTableLine(ctx, itemID, VoidInput{Qty: qty, Reason: reason, ReasonKind: "store"}, actor, true)
 	if err != nil {
 		return nil, err
 	}
-	if r.SessionID == nil {
-		return nil, ErrInvalidState("this is not a dine-in item")
-	}
 	return loadBill(ctx, a.DB, *r.SessionID)
+}
+
+// VoidTableLine is VoidLine for a table's bill: a line of another kind of
+// order is refused before anything is done.
+func (a *App) VoidTableLine(ctx context.Context, itemID int64, in VoidInput, actor Actor, canMade bool) (*VoidResult, error) {
+	in.tableOnly = true
+	return a.VoidLine(ctx, itemID, in, actor, canMade)
 }
 
 func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInput, actor Actor, canMade, dry bool) (*VoidQuote, error) {
@@ -213,7 +221,7 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		return nil, ErrValidation("qty must be positive")
 	}
 	reason := strings.TrimSpace(in.Reason)
-	if !dry && (reason == "" || len(reason) > 200) {
+	if !dry && (reason == "" || utf8.RuneCountInString(reason) > 200) {
 		return nil, ErrValidation("reason is required")
 	}
 	if reason == "" {
@@ -234,6 +242,9 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 			return nil, ErrNotFound
 		}
 		return nil, err
+	}
+	if in.tableOnly && sessionID == nil {
+		return nil, ErrInvalidState("this is not a dine-in item")
 	}
 	if sessionID != nil {
 		s, err := lockSession(ctx, tx, *sessionID)
@@ -338,10 +349,11 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
 			unit_price, qty, line_total, options, note, needs_prep, prep_status, name_customer, note_tags,
 			station_id, station_name, served_at, void_reason, basket_no, prep_started_at, prep_started_by, ready_at, ready_by, base_name,
-			is_gift, gift_promo_id, gift_for, gift_per, gift_value)
+			is_gift, gift_promo_id, gift_for, gift_per, gift_value, ready_via, undo_count, rush_at)
 			SELECT order_id, branch_id, batch_id, item_id, name, name_en, unit_price, $2::int, unit_price * $2::int, options, note,
 			needs_prep, 'cancelled', name_customer, note_tags, station_id, station_name, served_at, $3, basket_no,
-			prep_started_at, prep_started_by, ready_at, ready_by, base_name, is_gift, gift_promo_id, gift_for, gift_per, gift_value
+			prep_started_at, prep_started_by, ready_at, ready_by, base_name, is_gift, gift_promo_id, gift_for, gift_per, gift_value,
+			ready_via, undo_count, rush_at
 			FROM order_items WHERE id=$1 RETURNING id`, itemID, qty, reason).Scan(&voidedLine); err != nil {
 			return nil, wrap("split voided line", err)
 		}
@@ -419,7 +431,10 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	if _, err := tx.Exec(ctx, `UPDATE order_items SET void_id=$2 WHERE id=$1`, voidedLine, voidID); err != nil {
 		return nil, err
 	}
-	if o.ServiceType != "dine_in" {
+	// a table's bill moved on when it was priced again; a gift taken off a
+	// table is not priced again, and the bill changed all the same (review
+	// 5b80f72 B02-10)
+	if o.ServiceType != "dine_in" || isGift {
 		if _, err := tx.Exec(ctx, `UPDATE orders SET version=version+1, manifest_version=manifest_version+1,
 			updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return nil, err
@@ -749,7 +764,7 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 	} else {
 		in.Consent = ""
 	}
-	if !in.Dry && (in.Reason == "" || len(in.Reason) > 200 || in.Method == "" || len([]rune(in.Method)) > 20) {
+	if !in.Dry && (in.Reason == "" || utf8.RuneCountInString(in.Reason) > 200 || in.Method == "" || utf8.RuneCountInString(in.Method) > 20) {
 		return nil, nil, ErrValidation("reason and method are required")
 	}
 	if len(in.Lines) == 0 {

@@ -461,7 +461,9 @@ func (a *App) DeliveryPoints(ctx context.Context, s DeliveryScope, r DeliveryRan
 			sum(g.n) OVER ()::bigint, count(*) FILTER (WHERE po.dest_lat IS NULL OR po.dest_lng IS NULL) OVER (),
 			count(*) FILTER (WHERE po.dest_lat IS NOT NULL AND po.dest_lng IS NOT NULL) OVER ()
 		FROM g LEFT JOIN orders po ON po.id = g.pin_id
-		ORDER BY g.n DESC, g.akey LIMIT `+args.add(mapLimit+1), args...)
+		-- the ones with a position first: those without one are not sent, and
+		-- must not crowd them out of the limit (review 5b80f72 B03-2)
+		ORDER BY (po.dest_lat IS NULL OR po.dest_lng IS NULL), g.n DESC, g.akey LIMIT `+args.add(mapLimit+1), args...)
 	if err != nil {
 		return nil, err
 	}

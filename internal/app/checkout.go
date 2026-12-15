@@ -261,6 +261,13 @@ func (a *App) SavePaySettings(ctx context.Context, branchID int64, in PaySetting
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
+		// at least one way to be paid stays on, or no bill could be paid
+		// (review 5b80f72 B01-13)
+		if opts, err := payOptions(ctx, tx, branchID); err != nil {
+			return err
+		} else if !opts.Cash && !opts.Card && len(opts.Channels) == 0 {
+			return Err(http.StatusUnprocessableEntity, "PAY_NONE", "keep at least one way to be paid")
+		}
 		if err := audit(ctx, tx, branchID, 0, actor, "pay_settings.saved", in); err != nil {
 			return err
 		}
@@ -481,12 +488,17 @@ func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, a
 		if isPlatform {
 			return ErrInvalidState("a platform order is paid on the platform")
 		}
-		var due int64
-		if err := tx.QueryRow(ctx, `SELECT total - credit_paid FROM orders WHERE id=$1`, o.ID).Scan(&due); err != nil {
+		// what was taken in money: not the balance, not a session card
+		// (review 5b80f72 B01-12); an order of nothing took nothing
+		var total, due int64
+		if err := tx.QueryRow(ctx, `SELECT total, total - credit_paid - pack_paid FROM orders WHERE id=$1`, o.ID).Scan(&total, &due); err != nil {
 			return err
 		}
-		if due == 0 {
-			return ErrInvalidState("the order was paid from the store balance")
+		switch {
+		case total == 0:
+			return ErrInvalidState("nothing is paid on this order")
+		case due <= 0:
+			return ErrInvalidState("the order was paid from the store balance or a session card")
 		}
 		ch, name, err := resolvePay(ctx, tx, o.BranchID, in)
 		if err != nil {

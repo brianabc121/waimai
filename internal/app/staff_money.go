@@ -772,9 +772,14 @@ func (a *App) moveMoney(ctx context.Context, u *User, branchID int64, in StaffMo
 		return nil, err
 	}
 	var id int64
+	// the request as sent: a retried transaction fills in who and the money
+	// on copies (review 5b80f72 B05-8)
+	sent := hashJSON([]any{in, receive})
+	branchCur := cur
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		in, cur := in, branchCur
 		scope := fmt.Sprintf("staff-money:%d", branchID)
-		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]any{in, receive}), &id); err != nil || replayed {
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, sent, &id); err != nil || replayed {
 			return err
 		}
 		kind := "pay"
@@ -1037,6 +1042,10 @@ func mayLedger(u *User, branchID int64) error {
 
 // StaffLedgerOf is a store's accounts with its staff: everyone working
 // there, and anyone gone who still has a balance.
+// staffGoneSQL says a person has left the store (u: users, ubr: their role
+// here), the same in the list and on their own page (review 5b80f72 B05-15).
+const staffGoneSQL = `(ubr.user_id IS NULL OR NOT u.active OR u.deleted_at IS NOT NULL)`
+
 func (a *App) StaffLedgerOf(ctx context.Context, u *User, branchID int64) (*StaffLedger, error) {
 	if err := mayLedger(u, branchID); err != nil {
 		return nil, err
@@ -1046,7 +1055,7 @@ func (a *App) StaffLedgerOf(ctx context.Context, u *User, branchID int64) (*Staf
 		return nil, err
 	}
 	out := &StaffLedger{Currency: cur, Lines: []LedgerLine{}, CanPay: mayPay(u, branchID) == nil}
-	err = rowsEach(ctx, a.DB, `SELECT u.id, u.display_name, COALESCE(ubr.role, ''), ubr.user_id IS NULL OR NOT u.active OR u.deleted_at IS NOT NULL,
+	err = rowsEach(ctx, a.DB, `SELECT u.id, u.display_name, COALESCE(ubr.role, ''), `+staffGoneSQL+`,
 			COALESCE(w.balance, 0),
 			COALESCE((SELECT sum(r.amount - COALESCE((SELECT sum(m.amount) FROM staff_money_moves m WHERE m.request_id = r.id
 				AND m.kind IN ('advance', 'pay') AND m.cancelled_at IS NULL), 0)) FROM staff_requests r
@@ -1119,7 +1128,7 @@ func (a *App) ledgerOf(ctx context.Context, u *User, branchID, userID int64, now
 		return nil, err
 	}
 	out := &LedgerOfPerson{LedgerLine: LedgerLine{UserID: userID, Currency: cur}, Entries: []LedgerEntry{}, Open: []StaffRequest{}}
-	if err := a.DB.QueryRow(ctx, `SELECT u.display_name, COALESCE(ubr.role, ''), ubr.user_id IS NULL OR NOT u.active
+	if err := a.DB.QueryRow(ctx, `SELECT u.display_name, COALESCE(ubr.role, ''), `+staffGoneSQL+`
 		FROM users u LEFT JOIN user_branch_roles ubr ON ubr.user_id = u.id AND ubr.branch_id = $1 WHERE u.id = $2`, branchID, userID).
 		Scan(&out.Name, &out.Role, &out.Gone); err != nil {
 		if isNoRows(err) {

@@ -145,8 +145,9 @@ async function cancel() {
 
 const reasons = ['wrong_item', 'missing_item', 'quality', 'late', 'not_received', 'changed_mind', 'other']
 const as = reactive({ open: false, reason: '', detail: '', busy: false, error: '' })
-// The store takes requests on orders it accepted, for 7 days after ordering.
-const canAftersale = computed(() => !!order.value && !isParcel.value && order.value.acceptance_status === 'accepted' && !order.value.aftersale &&
+// The store takes requests on goods orders it accepted, for 7 days after
+// ordering; service and parcel orders have their own pages.
+const canAftersale = computed(() => !!order.value && (order.value.kind ?? 'goods') === 'goods' && order.value.acceptance_status === 'accepted' && !order.value.aftersale &&
   Date.now() - new Date(order.value.created_at).getTime() < 7 * 86400000)
 watch(canAftersale, on => { if (on && route.query.aftersale) as.open = true }, { immediate: true })
 async function sendAftersale() {

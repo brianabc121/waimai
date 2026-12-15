@@ -71,6 +71,7 @@ extend({
   'ck.edit_adj': ['改结账优惠', 'Change discount'],
   // store settings (§6.1)
   'ck.set_title': ['收款方式', 'Payment methods'],
+  'ck.e_pay_none': ['至少要留一种收款方式（现金、刷卡或一种在线方式），不然账单没法记成已付', 'Keep at least one way to be paid (cash, card or one online method), or no bill can be marked paid'],
   'ck.pay_set_hint': ['结账时只出现打开的方式。在线方式由平台按国家配置，只是记录付款类型，不扫码，钱到没到账请在对账页核对。',
     'Only methods that are on show at checkout. The platform sets the online methods per country; they only record how a bill was paid (no QR scanning), so check the money arrived on the Reconciliation page.'],
   'ck.set_cash': ['收现金', 'Cash'],

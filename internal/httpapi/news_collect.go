@@ -94,7 +94,7 @@ func (s *Server) setNewsLead(what string) gin.HandlerFunc {
 		var in struct {
 			Into int64 `json:"into"`
 		}
-		if c.Request.ContentLength > 0 && !bind(c, &in) {
+		if c.Request.ContentLength != 0 && !bind(c, &in) { // -1: sent in chunks (B31-9)
 			return
 		}
 		reply(c, gin.H{"ok": true}, s.App.SetNewsLead(c, newsDesk(c), id, what, in.Into))

@@ -542,11 +542,17 @@ func (pc *pageCache) put(key string, h *app.PageHead) {
 
 // pageTemplate keeps the index.html fetched from the web server for a few
 // seconds, so that the pages are always of the build Nginx is serving.
+// One request fetches at a time, outside the lock; the others serve the copy
+// meanwhile, or wait for it when there is none. A fetch that failed is
+// tried again a period later, not on every page (review 5b80f72 B32-5).
 type pageTemplate struct {
-	mu   sync.Mutex
-	body []byte
-	etag string
-	at   time.Time
+	mu    sync.Mutex
+	body  []byte
+	etag  string
+	at    time.Time     // the copy last confirmed
+	tried time.Time     // the last fetch, whatever came of it
+	err   error         // what the last fetch failed with
+	busy  chan struct{} // closed when the fetch under way is done
 }
 
 const (
@@ -572,22 +578,58 @@ func (s *Server) indexHTML(ctx context.Context) ([]byte, error) {
 	}
 	t := s.template
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.body != nil && time.Since(t.at) < templateFresh {
-		return t.body, nil
+	// fetched a moment ago: that answer stands
+	if !t.tried.IsZero() && time.Since(t.tried) < templateFresh {
+		defer t.mu.Unlock()
+		return t.answer()
 	}
-	body, etag, err := fetchTemplate(ctx, src, t.etag)
+	if wait := t.busy; wait != nil {
+		// another request is fetching: a copy serves, else wait for it
+		if body, err := t.answer(); err == nil {
+			t.mu.Unlock()
+			return body, nil
+		}
+		t.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return t.answer()
+	}
+	done := make(chan struct{})
+	t.busy = done
+	etag := t.etag
+	t.mu.Unlock()
+	// the page that fetches may go away; the others still wait for it
+	body, newTag, err := fetchTemplate(context.WithoutCancel(ctx), src, etag)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.busy, t.tried, t.err = nil, time.Now(), err
+	close(done)
 	switch {
 	case err == nil && body == nil: // not modified
-		t.at = time.Now()
+		t.at = t.tried
 	case err == nil:
-		t.body, t.etag, t.at = body, etag, time.Now()
+		t.body, t.etag, t.at = body, newTag, t.tried
 	case t.body != nil && time.Since(t.at) < templateStale:
 		log.Printf("index.html from %s: %v (an older copy serves)", src, err)
-	default:
-		return nil, err
 	}
-	return t.body, nil
+	return t.answer()
+}
+
+// answer is what the last fetch left: the copy, while the web server answers
+// or it is not too old; else why not.
+func (t *pageTemplate) answer() ([]byte, error) {
+	if t.body != nil && (t.err == nil || time.Since(t.at) < templateStale) {
+		return t.body, nil
+	}
+	if t.err != nil {
+		return nil, t.err
+	}
+	return nil, errors.New("index.html not fetched yet")
 }
 
 // fetchTemplate reads index.html; nil body when it has not changed since etag.

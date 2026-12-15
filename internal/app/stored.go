@@ -1112,13 +1112,19 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 		if replayed, err := idemBegin(ctx, tx, scope, in.IdemKey, hashJSON(in), &done); err != nil || replayed {
 			return err
 		}
+		// the wallet lock first, then the rows: putting the wallets together
+		// takes it first too (review 5b80f72 B04-9)
+		_, chain, err := walletBook(ctx, tx, branchID, b.Currency)
+		if err != nil {
+			return err
+		}
 		var custID, pay, bonus int64
 		var status, source, currency, cKind string
 		var cValue, cMin int64
 		var cDays, cQty int
 		var tierID, brandID *int64
 		var expires time.Time
-		err := tx.QueryRow(ctx, `SELECT customer_id, pay, bonus, status, source, currency, coupon_kind, coupon_value, coupon_min,
+		err = tx.QueryRow(ctx, `SELECT customer_id, pay, bonus, status, source, currency, coupon_kind, coupon_value, coupon_min,
 				coupon_days, coupon_qty, tier_id, brand_id, expires_at
 			FROM topups WHERE id=$1 AND branch_id=$2 FOR UPDATE`, id, branchID).Scan(&custID, &pay, &bonus, &status, &source,
 			&currency, &cKind, &cValue, &cMin, &cDays, &cQty, &tierID, &brandID, &expires)
@@ -1135,10 +1141,6 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 		}
 		// a top-up goes into the wallet its offer is for: the head office's
 		// offers into the shared wallet, a store's into its own (W52)
-		_, chain, err := walletBook(ctx, tx, branchID, currency)
-		if err != nil {
-			return err
-		}
 		var hqOffer bool
 		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT c.merchant_id IS NOT NULL FROM topups t JOIN stored_campaigns c
 			ON c.id = t.campaign_id WHERE t.id=$1), false)`, id).Scan(&hqOffer); err != nil {
@@ -1554,6 +1556,10 @@ func (a *App) StoredCashout(ctx context.Context, branchID, customerID int64, in 
 		} else if replayed {
 			q = &done
 			return nil
+		}
+		// the wallet lock before the customer's row, as everywhere (B04-9)
+		if _, _, err := walletBook(ctx, tx, branchID, b.Currency); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, customerID); err != nil {
 			return err

@@ -107,6 +107,8 @@ func (s *Server) platformCommission(c *gin.Context) {
 }
 
 func (s *Server) addPlatformFee(c *gin.Context) {
+	// a retry with the same key gives back the first answer, approval and all (B31-10)
+	replayable(c)
 	id, ok := s.orderScope(c, pPlatform)
 	var in platformMoney
 	if !ok || !bind(c, &in) {
@@ -134,6 +136,7 @@ func (s *Server) deletePlatformFee(c *gin.Context) {
 }
 
 func (s *Server) platformDeduction(c *gin.Context) {
+	replayable(c) // B31-10
 	id, ok := s.orderScope(c, pPlatform)
 	var in platformMoney
 	if !ok || !bind(c, &in) {
@@ -153,11 +156,15 @@ func (s *Server) adminPlatforms(c *gin.Context) {
 }
 
 func (s *Server) savePlatform(c *gin.Context) {
+	// a PUT whose id is not a number is a 404, not a new platform (B31-8)
+	id, ok := optionalID(c)
+	if !ok {
+		return
+	}
 	var in app.PlatformInput
 	if !bind(c, &in) {
 		return
 	}
-	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 	id, err := s.App.SavePlatform(c, adminActor(c), id, in)
 	reply(c, gin.H{"id": id}, err)
 }

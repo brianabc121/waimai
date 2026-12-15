@@ -37,8 +37,10 @@ const (
 	ckClockSkew  = 2 * time.Minute
 	// the records and the numbers cover at most this many days
 	ckRangeMax = 92
-	// the records list at most this many times
+	// the records list at most this many times; the Excel takes more
+	// (review 5b80f72 B30-8: 92 days of a busy store are well over 500)
 	ckRecordsMax = 500
+	ckExportMax  = 20000
 	// photos per page of the photo wall
 	ckWallPage = 30
 )
@@ -336,6 +338,10 @@ func ckRecordWhere(f CkRecordFilter, branchID int64) (string, []any, error) {
 
 // ChecklistRecords lists the times of a range of days, newest first.
 func (a *App) ChecklistRecords(ctx context.Context, branchID int64, f CkRecordFilter, now time.Time) (*CkRecords, error) {
+	return a.checklistRecords(ctx, branchID, f, now, ckRecordsMax)
+}
+
+func (a *App) checklistRecords(ctx context.Context, branchID int64, f CkRecordFilter, now time.Time, max int) (*CkRecords, error) {
 	b, err := loadCkBranch(ctx, a.DB, branchID)
 	if err != nil {
 		if isNoRows(err) {
@@ -356,8 +362,8 @@ func (a *App) ChecklistRecords(ctx context.Context, branchID int64, f CkRecordFi
 	}
 	out := &CkRecords{From: f.From, To: f.To, Timezone: b.loc.String(), Records: []CkRecord{}, People: []ckPersonRef{}, Lists: []ckListRef{}}
 	slices.Reverse(runs)
-	if len(runs) > ckRecordsMax {
-		runs, out.More = runs[:ckRecordsMax], true
+	if len(runs) > max {
+		runs, out.More = runs[:max], true
 	}
 	idx := map[int64]int{}
 	for i, r := range runs {
@@ -523,12 +529,29 @@ type CkExportRow struct {
 	RunID                                   int64
 }
 
+// CkExport is the Excel of the records: the range it covers (the default
+// one when none was asked) and whether it stopped short (More, at Max times).
+type CkExport struct {
+	From, To string
+	Rows     []CkExportRow
+	More     bool
+	Max      int
+}
+
 // ChecklistExport is the records of a range, an item a row, for Excel.
-func (a *App) ChecklistExport(ctx context.Context, branchID int64, f CkRecordFilter, now time.Time) ([]CkExportRow, error) {
-	recs, err := a.ChecklistRecords(ctx, branchID, f, now)
+func (a *App) ChecklistExport(ctx context.Context, branchID int64, f CkRecordFilter, now time.Time) (*CkExport, error) {
+	recs, err := a.checklistRecords(ctx, branchID, f, now, ckExportMax)
 	if err != nil {
 		return nil, err
 	}
+	rows, err := a.checklistExportRows(ctx, recs, now)
+	if err != nil {
+		return nil, err
+	}
+	return &CkExport{From: recs.From, To: recs.To, Rows: rows, More: recs.More, Max: ckExportMax}, nil
+}
+
+func (a *App) checklistExportRows(ctx context.Context, recs *CkRecords, now time.Time) ([]CkExportRow, error) {
 	runs := make([]*CkRun, 0, len(recs.Records))
 	for _, r := range recs.Records {
 		runs = append(runs, r.CkRun)

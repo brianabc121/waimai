@@ -405,10 +405,21 @@ func (a *App) mayDeal(ctx context.Context, tx pgx.Tx, rules ChannelRules, p Deal
 // sendDealIn writes a side's message in the caller's transaction: the
 // warning under it for the other side, the reminder on their devices.
 func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p DealParty, t *dealThread, m dealMsg, tags []string, out *SentDeal) error {
+	side := t.sideOf(p)
+	// one sent already answers its retry as it was, before the checks of a
+	// new one (the pace, closed, blocked: review 5b80f72 B01-7)
+	if m.Client != "" {
+		err := tx.QueryRow(ctx, `SELECT id FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND client_id=$3`, t.ID, side, m.Client).Scan(&out.ID)
+		if err == nil {
+			return nil
+		}
+		if !isNoRows(err) {
+			return err
+		}
+	}
 	if err := a.mayDeal(ctx, tx, rules, p, t); err != nil {
 		return err
 	}
-	side := t.sideOf(p)
 	tags = dealTagsFor(t.Kind, tags)
 	m.Sender, m.By, m.Risk = side, p.UserID, tags
 	id, err := a.postDeal(ctx, tx, t, m)
