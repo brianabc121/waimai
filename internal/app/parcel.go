@@ -181,22 +181,41 @@ func (a *App) ParcelSettingsOf(ctx context.Context, branchID int64) (ParcelSetti
 
 // SaveParcelSettings changes a store's parcel settings.
 func (a *App) SaveParcelSettings(ctx context.Context, branchID int64, in ParcelSettings, actor Actor) (ParcelSettings, error) {
+	// the levels that came with their number are the store's levels kept; one
+	// that came with none is new, and valid gives it a free number
+	given := map[int]bool{}
+	for _, l := range in.Levels {
+		given[l.No] = l.No != 0
+	}
 	if err := in.valid(); err != nil {
 		return in, err
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+			return err
+		}
+		was, err := parcelSettings(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
 		raw, _ := json.Marshal(in)
 		if _, err := tx.Exec(ctx, `UPDATE branches SET parcel_settings=$2 WHERE id=$1`, branchID, raw); err != nil {
 			return err
 		}
-		// a level taken away is no level for its members (JY13): its number
-		// may be a new level's later
-		nos := []int{}
-		for _, l := range in.Levels {
-			nos = append(nos, l.No)
+		// a level taken away is no level for its members (JY13). Its number may
+		// be a new level's, in this very save too (one level deleted and another
+		// added, which takes the number just freed): the members of the level
+		// that was are not the new level's, so only the levels kept, the store's
+		// own that came back with their number, keep their members (review
+		// 5b80f72 B15a-2).
+		kept := []int{}
+		for _, l := range was.Levels {
+			if given[l.No] {
+				kept = append(kept, l.No)
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE store_members SET parcel_level=0, updated_at=now()
-			WHERE branch_id=$1 AND parcel_level <> 0 AND NOT parcel_level = ANY($2)`, branchID, nos); err != nil {
+			WHERE branch_id=$1 AND parcel_level <> 0 AND NOT parcel_level = ANY($2)`, branchID, kept); err != nil {
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, actor, "parcel.settings_saved", in)

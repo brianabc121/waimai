@@ -391,6 +391,8 @@ extend({
   'jy.c.p.est_note': ['按入库实重估，打包后按实际计费重量算，以报价为准', 'Estimated from the weights at intake; the quote after packing is what you pay'],
   'jy.c.p.est': ['约 {amount}', 'About {amount}'],
   'jy.c.p.not_take': ['这条线路不收你选的货', 'This line does not take these goods'],
+  'jy.c.p.problem.too_big': ['有包裹单件超过这条线路每箱的限重，走不了这条线路', 'A parcel alone is over what this line takes in one box: it cannot go on it'],
+  'jy.c.p.problem.too_large': ['太重了，这条线路估不了价，请联系门店', 'Too heavy to estimate on this line: ask the store'],
   'jy.c.p.how': ['怎么拿', 'How you get it'],
   'jy.c.p.pick_address': ['选地址', 'Choose an address'],
   'jy.c.p.extras': ['增值服务', 'Extra services'],

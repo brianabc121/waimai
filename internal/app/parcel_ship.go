@@ -919,12 +919,15 @@ func (a *App) ChangeLine(ctx context.Context, orderID, lineID int64, actor Actor
 		if err := moneyEvent(ctx, tx, "parcel_line", lineID, actor); err != nil {
 			return err
 		}
-		t, err := repriceParcel(ctx, tx, b, orderID, quotePolicy(), true)
-		if err != nil {
-			return err
-		}
+		// the new line first: the promotion is chosen for the line the shipment is
+		// on (loadMoney reads it), so one for sea lines only comes with a move to
+		// sea and goes with a move to air (JY10; review 5b80f72 B15a-1)
 		snapJSON, _ := json.Marshal(snap)
 		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET line_id=$2, line_snap=$3 WHERE order_id=$1`, orderID, lineID, snapJSON); err != nil {
+			return err
+		}
+		t, err := repriceParcel(ctx, tx, b, orderID, quotePolicy(), true)
+		if err != nil {
 			return err
 		}
 		if err := parcelEvent(ctx, tx, s.BranchID, "order", orderID, "note", "line:"+line.Name, actor); err != nil {

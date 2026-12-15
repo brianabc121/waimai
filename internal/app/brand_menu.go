@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/pricing"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -204,6 +205,15 @@ func (a *App) SaveBrandMenu(ctx context.Context, branchID, brandID int64, actor 
 		if in.OwnMenu && len(ids) == 0 {
 			return Err(http.StatusUnprocessableEntity, "BRAND_MENU_EMPTY", "pick at least one dish")
 		}
+		prices := map[int64]int64{}
+		for _, it := range in.Items {
+			if it.Price != nil {
+				prices[it.ItemID] = *it.Price
+			}
+		}
+		if err := brandPricesAllowed(ctx, tx, branchID, prices); err != nil {
+			return err
+		}
 		catsBefore, err := brandCategoryNames(ctx, tx, brandID)
 		if err != nil {
 			return err
@@ -246,6 +256,85 @@ func (a *App) SaveBrandMenu(ctx context.Context, branchID, brandID int64, actor 
 		return nil, wrap("save brand menu", err)
 	}
 	return backOfficeBrandMenu(ctx, a.DB, brandID)
+}
+
+// brandPriceOK says whether a store may sell a head office good under a
+// brand at price: the good's plan price, or a price the head office lets the
+// store charge for it (LS1's rule for the store's own price: locked, none
+// other; range, within it; free, any). Rule LS13 of docs/PRICING_CHECK.md
+// §2.2h (review 5b80f72 B10-4, brian: 品牌价也守总部的锁价和浮动范围).
+func brandPriceOK(rule string, plan, rangeBP, price int64) bool {
+	return price == plan || pricing.LocalPriceOK(rule, plan, rangeBP, price)
+}
+
+// brandPricesAllowed holds the brand prices a store writes (by the store's
+// good) to brandPriceOK for the goods that are the head office's.
+func brandPricesAllowed(ctx context.Context, q Querier, branchID int64, prices map[int64]int64) error {
+	if len(prices) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(prices))
+	for id := range prices {
+		ids = append(ids, id)
+	}
+	var bad error
+	err := rowsEach(ctx, q, `SELECT id, name, plan_price, price_rule, range_bp::bigint FROM menu_items
+		WHERE branch_id=$1 AND id = ANY($2) AND hq_item_id IS NOT NULL ORDER BY id`, []any{branchID, ids}, func(r pgx.Rows) error {
+		var id, plan, rangeBP int64
+		var name, rule string
+		if err := r.Scan(&id, &name, &plan, &rule, &rangeBP); err != nil {
+			return err
+		}
+		if bad != nil || brandPriceOK(rule, plan, rangeBP, prices[id]) {
+			return nil
+		}
+		if rule == "range" {
+			low, high := pricing.PriceRange(plan, rangeBP)
+			bad = ErrD(http.StatusConflict, "HQ_PRICE_RANGE", "the brand price of "+name+" is outside what the head office allows",
+				map[string]any{"low": low, "high": high, "item_id": id, "item": name})
+		} else {
+			bad = ErrD(http.StatusConflict, "HQ_PRICE_LOCKED", "the head office does not let the stores change the price of "+name,
+				map[string]any{"item_id": id, "item": name})
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return bad
+}
+
+// dropBrandPrices takes away the brand prices these stores wrote for head
+// office goods that a hand-down no longer allows (the rule, the range or the
+// plan price changed): the good sells at the store's price under that brand
+// again, as the store's own price of the good goes back (Q9, LS13).
+func dropBrandPrices(ctx context.Context, tx pgx.Tx, stores []int64) error {
+	if len(stores) == 0 {
+		return nil
+	}
+	var gone [][2]int64
+	if err := rowsEach(ctx, tx, `SELECT bi.brand_id, bi.item_id, bi.price, i.plan_price, i.price_rule, i.range_bp::bigint
+		FROM brand_items bi JOIN menu_items i ON i.id = bi.item_id
+		WHERE i.branch_id = ANY($1) AND i.hq_item_id IS NOT NULL AND NOT bi.hq AND bi.price IS NOT NULL
+		ORDER BY bi.brand_id, bi.item_id`, []any{stores}, func(r pgx.Rows) error {
+		var brand, item, price, plan, rangeBP int64
+		var rule string
+		if err := r.Scan(&brand, &item, &price, &plan, &rule, &rangeBP); err != nil {
+			return err
+		}
+		if !brandPriceOK(rule, plan, rangeBP, price) {
+			gone = append(gone, [2]int64{brand, item})
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, g := range gone {
+		if _, err := tx.Exec(ctx, `UPDATE brand_items SET price=NULL WHERE brand_id=$1 AND item_id=$2`, g[0], g[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // saveOutletOwnRows saves the store's part of an outlet's menu the head

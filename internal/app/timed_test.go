@@ -270,12 +270,15 @@ func TestTimedPauseAndSwitch(t *testing.T) {
 	}
 	// table 1 is free again
 	free := s.open(t, "台球1")
-	// table 2 for 3 minutes: within the grace, nothing more
+	// table 2 for 3 minutes: the grace is the visit's, given once, on its first
+	// stretch, so the table moved to has none: one more block (review 5b80f72
+	// B14-9; this was "within the grace, nothing more" before)
 	backdate(t, o.ID, now.Add(-3*time.Minute))
 	noErr(t, s.timed(t, o, "stop", ""))
 	o = s.order(t, o.ID)
 	checked(t, "stopped", o.ID)
-	if o.Totals.Total != 27000 || o.Service.Status != app.SvcToPay {
+	if !eqStrings(tableLines(o), []string{"台费（30 分钟）×2@9000", "台费（30 分钟）×1@9000", "台费（30 分钟）×1@9000"}) ||
+		o.Totals.Total != 36000 || o.Service.Status != app.SvcToPay {
 		t.Fatalf("stopped: %v %+v %s", tableLines(o), o.Totals, o.Service.Status)
 	}
 	o = s.pay(t, o)

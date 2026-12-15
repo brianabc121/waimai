@@ -185,7 +185,7 @@ func TestHQRoutes(t *testing.T) {
 	hi := owner.want(200, "", "POST", base+"/items", good)
 	hid := hi["id"].(float64)
 	owner.want(409, "CODE_TAKEN", "POST", base+"/items", good)
-	owner.want(200, "", "POST", base+"/price-plans", map[string]any{"group_id": gid, "pct_bp": 1000, "round_to": 100})
+	groupPlan := owner.want(200, "", "POST", base+"/price-plans", map[string]any{"group_id": gid, "pct_bp": 1000, "round_to": 100})["id"]
 	owner.want(409, "PLAN_TAKEN", "POST", base+"/price-plans", map[string]any{"group_id": gid, "pct_bp": 500})
 	pv := owner.want(200, "", "POST", base+"/publish/preview", map[string]any{})
 	if pv["items"].(float64) != 1 || pv["stores"].(float64) != 2 {
@@ -449,5 +449,9 @@ func TestHQRoutes(t *testing.T) {
 	}
 	owner.want(422, "VALIDATION", "DELETE", fmt.Sprintf("%s/roles/%d", base, boss), nil)
 	owner.want(200, "", "DELETE", fmt.Sprintf("%s/roles/%d", base, cashier), nil)
+	// a group with a price plan of its own stays until the plan is gone (review
+	// 5b80f72 B10-2)
+	owner.want(409, "GROUP_HAS_RULES", "DELETE", fmt.Sprintf("%s/groups/%d", base, gid), nil)
+	owner.want(200, "", "DELETE", fmt.Sprintf("%s/price-plans/%v", base, groupPlan), nil)
 	owner.want(200, "", "DELETE", fmt.Sprintf("%s/groups/%d", base, gid), nil)
 }

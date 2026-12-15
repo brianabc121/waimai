@@ -147,12 +147,16 @@ type ReconTips struct {
 	ByStaff      []ReconTipStaff `json:"by_staff"`
 }
 
-// ReconTipStaff is what one person got in tips in the period.
+// ReconTipStaff is what one person got in tips in the period (Count,
+// Amount: the tips given in it, whatever became of them later) and what of
+// their tips was given back in it (Refunded): the people add up to the
+// period's Total and Refunded (review 5b80f72 B13-11).
 type ReconTipStaff struct {
-	StaffID *int64 `json:"staff_id"`
-	Name    string `json:"name"`
-	Count   int    `json:"count"`
-	Amount  int64  `json:"amount"`
+	StaffID  *int64 `json:"staff_id"`
+	Name     string `json:"name"`
+	Count    int    `json:"count"`
+	Amount   int64  `json:"amount"`
+	Refunded int64  `json:"refunded"`
 }
 
 func tipRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w reconWin, out *ReconTips) error {
@@ -169,17 +173,19 @@ func tipRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w 
 		Scan(&out.Count, &out.Total, &out.Cash, &out.Card, &out.Online, &out.Refunded, &out.RefundedCash); err != nil {
 		return err
 	}
-	rows, err := q.Query(ctx, `SELECT t.staff_id, max(t.staff_name), count(*)::int, sum(t.amount)
+	rows, err := q.Query(ctx, `SELECT t.staff_id, max(t.staff_name), (count(*) FILTER (WHERE `+w.in("t.created_at")+`))::int,
+			COALESCE(sum(t.amount) FILTER (WHERE `+w.in("t.created_at")+`), 0),
+			COALESCE(sum(t.amount) FILTER (WHERE t.refunded_at IS NOT NULL AND `+w.in("t.refunded_at")+`), 0)
 		FROM order_tips t JOIN branches b ON b.id = t.branch_id JOIN orders o ON o.id = t.order_id
-		WHERE t.branch_id = $1 AND `+w.in("t.created_at")+` AND t.refunded_at IS NULL
+		WHERE t.branch_id = $1 AND (`+w.in("t.created_at")+` OR t.refunded_at IS NOT NULL AND `+w.in("t.refunded_at")+`)
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))
-		GROUP BY t.staff_id ORDER BY sum(t.amount) DESC`, branchID, w.from, w.to, brands)
+		GROUP BY t.staff_id ORDER BY 4 DESC, 5 DESC, t.staff_id`, branchID, w.from, w.to, brands)
 	if err != nil {
 		return err
 	}
 	staff, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ReconTipStaff, error) {
 		var s ReconTipStaff
-		return s, r.Scan(&s.StaffID, &s.Name, &s.Count, &s.Amount)
+		return s, r.Scan(&s.StaffID, &s.Name, &s.Count, &s.Amount, &s.Refunded)
 	})
 	if err != nil {
 		return err

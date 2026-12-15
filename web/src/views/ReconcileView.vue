@@ -51,7 +51,7 @@ interface Summary { timezone: string; from: string; to: string; currency: string
     // uses late cancels and missed classes took (课包违约, not takings), and those given back
     forfeits?: number; forfeit_amount?: number; unforfeits?: number; unforfeit_amount?: number }
   tips?: { count: number; total: number; cash: number; card: number; online: number; refunded: number; refunded_cash: number
-    by_staff: { staff_id: number | null; name: string; count: number; amount: number }[] }
+    by_staff: { staff_id: number | null; name: string; count: number; amount: number; refunded?: number }[] }
   // parcel claims paid (JY12): into balances (not cash), outside the app, and balance payments turned into cash
   claims?: { count: number; to_balance: number; offline: number; offline_cash: number; revoked: number; revoked_cash: number; total: number }
   discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number; hq?: number }
@@ -231,7 +231,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <span class="l">{{ t('pk.rc.tips', { n: sum.tips.count }) }}</span><b class="v">{{ m(sum.tips.total - sum.tips.refunded) }}</b>
           <small class="s">{{ t('ck.pt.cash') }} {{ m(sum.tips.cash) }} · {{ t('ck.pt.card') }} {{ m(sum.tips.card) }} · {{ t('ck.pt.online') }} {{ m(sum.tips.online) }}<template v-if="sum.tips.refunded">
             · {{ t('tip.refunded') }} -{{ m(sum.tips.refunded) }}</template></small>
-          <small class="s">{{ sum.tips.by_staff.map(x => `${x.name} ${m(x.amount)}`).join(' · ') }}</small>
+          <small class="s" data-testid="rc-tips-staff">{{ sum.tips.by_staff.map(x => `${x.name} ${m(x.amount)}` + (x.refunded ? `（${t('tip.refunded')} -${m(x.refunded)}）` : '')).join(' · ') }}</small>
           <small class="s muted">{{ t('pk.rc.tips_hint') }}</small></div>
         <div v-if="sum.suppliers?.count" class="ox-stat" data-testid="rc-stock-pay">
           <span class="l">{{ t('kc.pr.title') }}</span><b class="v">{{ m(suppliersPaid(sum.suppliers)) }}</b>

@@ -28,6 +28,8 @@ extend({
   'vn.minutes': ['用时 {n} 分钟', '{n} minutes so far'],
   'vn.blocks_hint': ['每块按开始时刻取价：{plain} / 块，高峰 {peak} / 块；最后不满一块，超过宽限 {grace} 分钟才收。', 'Each block costs what it costs when it starts: {plain} a block, {peak} at peak; a last short block counts beyond {grace} minutes of grace.'],
   'vn.blocks_hint_flat': ['每块 {plain}；最后不满一块，超过宽限 {grace} 分钟才收。', '{plain} a block; a last short block counts beyond {grace} minutes of grace.'],
+  'vn.blocks_hint_on': ['每块按开始时刻取价：{plain} / 块，高峰 {peak} / 块；这一段是暂停后继续或换台后的，没有宽限，不满一块也收一块。', 'Each block costs what it costs when it starts: {plain} a block, {peak} at peak; this stretch goes on after a pause or a move, so it has no grace: a short block counts whole.'],
+  'vn.blocks_hint_on_flat': ['每块 {plain}；这一段是暂停后继续或换台后的，没有宽限，不满一块也收一块。', '{plain} a block; this stretch goes on after a pause or a move, so it has no grace: a short block counts whole.'],
   'vn.if_now': ['如果现在结账', 'If billed now'],
   'vn.live_lines': ['这一段（还没写进单）', 'This stretch (not on the bill yet)'],
   'vn.on_bill': ['已在单上：前几段台费、饮料零食', 'On the bill: earlier stretches, drinks and snacks'],
@@ -44,10 +46,12 @@ extend({
   'vn.stop_ask': ['先停表：这张台的用时按块算进单里，再收钱。继续吗？', 'Stop the clock first: the table time goes on the bill in blocks, then payment. Go on?'],
   'vn.undo': ['开错台', 'Opened by mistake'],
   'vn.undo_ask': ['撤销这次开台？只有没用过宽限时间、也没点东西的才能撤销，单子会取消。', 'Undo this table? Only within the grace and with nothing ordered; the order is cancelled.'],
-  'vn.pause_hint': ['暂停：这一段先按块算进单里，台子留给这桌；继续时从新的一段算起。', 'Pause: this stretch goes on the bill in blocks and the table stays theirs; resuming starts a new stretch.'],
+  'vn.pause_hint': ['暂停：这一段先按块算进单里，台子留给这桌；继续时从新的一段算起，不再有宽限时间（宽限整场只算一次）。', 'Pause: this stretch goes on the bill in blocks and the table stays theirs; resuming starts a new stretch with no grace (the grace is given once a visit).'],
+  'vn.switch_hint': ['换到的台从新的一段算起，按那张台自己的价，没有宽限时间（宽限整场只算一次）。', 'The new table starts a new stretch at its own price, with no grace (the grace is given once a visit).'],
   'vn.err.TABLE_BUSY': ['这张台正在用，请换一张', 'This table is in use: pick another'],
   'vn.err.TABLE_USED': ['已经用过宽限时间或点了东西，不能撤销，请结账', 'Used beyond the grace or something was ordered: take the bill'],
-  'vn.err.TIMER_RUNNING': ['这张台还在计时，请先结账停表', 'The table is still timed: stop it first'],
+  'vn.err.TIMER_RUNNING': ['这张台还在计时或暂停着，请先结账停表', 'The table is still timed or paused: stop it first'],
+  'vn.err.TABLE_KIND': ['这张预约约的是另一种场地，请开在同一种的台上；开台以后可以换台', 'This booking is for another kind of table: open it on one of that kind, then move if needed'],
   'vn.err.NOT_TIMED': ['这不是计时的场地', 'This is not a table charged by the time'],
 
   // the plan editor (排班 → 房间和床位)

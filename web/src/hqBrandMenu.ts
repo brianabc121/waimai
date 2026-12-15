@@ -46,6 +46,8 @@ extend({
   'ls.bm.st.hq': ['这个品牌的商品目录由总部定（上次下发 {at}）：总部的商品、分类、名称、图片和价格分店改不了，售罄在门店商品目录里点', 'The head office sets this brand’s catalog (handed down {at}): its goods, categories, names, pictures and prices are locked here; sold out is set in the store catalog'],
   'ls.bm.st.local': ['可以把本店自己的商品加进来，排在总部的后面', 'You may add the store’s own goods, after the head office’s'],
   'ls.bm.st.local_off': ['总部规定分店只卖总部的目录', 'The head office lets outlets sell only its catalog'],
+  'ls.bm.price_over': ['“{name}”是总部的商品，品牌价要在 {low} – {high} 之间（总部允许门店改的范围），或者留空按门店价卖', '“{name}” is a head office good: its brand price must be {low} – {high} (what the head office lets the store charge), or left empty to sell at the store’s price'],
+  'ls.bm.price_locked': ['“{name}”的价格总部定了门店不能改，品牌价留空按门店价卖', 'The head office fixes the price of “{name}”: leave its brand price empty to sell at the store’s price'],
   'ls.e.HQ_BRAND_MENU': ['这个品牌的商品目录由总部定：总部的商品只有总部能放进来', 'The head office sets this brand’s catalog: only it puts its goods in'],
   'ls.e.BRAND_MENU_EMPTY': ['至少挑一件商品', 'Pick at least one good'],
   'ls.e.ITEM_UNKNOWN': ['有商品已经不在商品库里了，刷新再试', 'A good is no longer in the goods list: reload and try again'],
