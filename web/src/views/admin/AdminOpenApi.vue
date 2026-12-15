@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
 import Pager from './Pager.vue'
+import AdminOpenWebhooks from './AdminOpenWebhooks.vue'
 import Chart from './charts/Chart.vue'
 import type { ChartSeries } from './charts/Chart.vue'
 import { poll } from './monitor'
@@ -27,7 +28,7 @@ interface Req { id: number; at: string; request_id: string; key_id: number; key_
   limit_layer: string; remaining: number | null; message?: string }
 interface Limit { rate: number; burst: number }
 type Limits = Record<'read' | 'write' | 'heavy' | 'quarter' | 'concurrent' | 'merchant' | 'merchant_heavy' | 'merchant_daily', Limit>
-interface Key { id: number; name: string; mode: string; hint: string; all_branches: boolean; perms: string[]; money: boolean; money_caps: Record<string, number>
+interface Key { id: number; merchant_id: number; name: string; mode: string; hint: string; all_branches: boolean; perms: string[]; money: boolean; money_caps: Record<string, number>
   pii: boolean; allowed_ips: string[]; expires_at: string | null; created_by: string; created_at: string; state: string; pause_reason?: string; revoke_reason?: string
   last_used_at: string | null; last_used_ip: string }
 interface Detail { caller: { key: Key; merchant: string; stores: { id: number; name: string }[]; step_seconds: number; series: Point[]; totals: Totals
@@ -35,7 +36,7 @@ interface Detail { caller: { key: Key; merchant: string; stores: { id: number; n
   use: { quarter_used: number; quarter_ends: string; merchant_day_used: number; limits: Limits; instances: number } }
 
 const route = useRoute(), router = useRouter()
-const TABS = ['overview', 'callers', 'routes', 'requests'] as const
+const TABS = ['overview', 'callers', 'routes', 'requests', 'webhooks'] as const
 type Tab = typeof TABS[number]
 const tab = computed<Tab>(() => (TABS as readonly string[]).includes(String(route.query.tab)) ? route.query.tab as Tab : 'overview')
 function go(tb: Tab, extra: Record<string, string> = {}) { void router.replace({ query: { tab: tb, ...extra } }) }
@@ -83,6 +84,7 @@ function reqQuery() {
 }
 
 async function load() {
+  if (tab.value === 'webhooks') return // the tab loads its own
   try {
     if (tab.value === 'overview') ov.value = await get<Overview>('/admin/open-api/overview' + qs({ range: range.value }))
     else if (tab.value === 'callers') Object.assign(callers, await get('/admin/open-api/callers' + qs({ range: range.value, q: cf.q.trim(), state: cf.state, page: cf.page, page_size: SIZE })))
@@ -125,6 +127,7 @@ async function act(action: 'pause' | 'resume' | 'revoke') {
   busy.value = false
 }
 const bar = (used: number, limit: number) => limit ? Math.min(100, Math.round(used / limit * 100)) : 0
+function webhooksOf(mid: number) { detail.value = null; go('webhooks', { merchant_id: String(mid) }) }
 function requestsOf(id: number) { detail.value = null; rf.key_id = String(id); go('requests', { key_id: String(id) }) }
 const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy.value) detail.value = null }
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -137,7 +140,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <div class="row wrap">
       <div class="tabs"><button v-for="x in TABS" :key="x" :class="{ on: tab === x }" :data-testid="'oa-tab-' + x" @click="go(x)">{{ t('ad.oa.tab.' + x) }}</button></div>
       <span class="grow"></span>
-      <div v-if="tab !== 'requests'" class="tabs"><button v-for="r in RANGES" :key="r" :class="{ on: range === r }" :data-range="r" @click="pick(r)">{{ t('ad.range.' + r) }}</button></div>
+      <div v-if="tab !== 'requests' && tab !== 'webhooks'" class="tabs"><button v-for="r in RANGES" :key="r" :class="{ on: range === r }" :data-range="r" @click="pick(r)">{{ t('ad.range.' + r) }}</button></div>
     </div>
 
     <template v-if="tab === 'overview' && ov">
@@ -283,7 +286,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       </div>
       <Pager :total="reqs.total" :page="rf.page" :size="SIZE" @go="p => { rf.page = p; void load() }"><span>{{ t('ad.auto_refresh') }}</span></Pager>
     </template>
-    <p class="small muted">{{ t('ad.oa.foot') }}</p>
+    <AdminOpenWebhooks v-else-if="tab === 'webhooks'" />
+    <p v-if="tab !== 'webhooks'" class="small muted">{{ t('ad.oa.foot') }}</p>
 
     <template v-if="detail">
       <div class="adm-mask" @click="!busy && (detail = null)"></div>
@@ -346,6 +350,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <div class="df">
           <router-link class="btn" :to="`/admin/open-limits?scope=key&id=${detail.caller.key.id}`" data-testid="oa-caller-limits">{{ t('ad.oa.d.limits') }}</router-link>
           <button class="btn" @click="requestsOf(detail.caller.key.id)">{{ t('ad.oa.d.requests') }}</button>
+          <button class="btn" data-testid="oa-caller-webhooks" @click="webhooksOf(detail.caller.key.merchant_id)">{{ t('ad.oa.d.webhooks') }}</button>
         </div>
       </aside>
     </template>

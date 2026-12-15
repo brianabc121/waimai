@@ -416,6 +416,64 @@ func TestOpenWebhooks(t *testing.T) {
 	oc.want(422, "VALIDATION", "GET", "/events?types=order.paid")
 	oc.want(404, "NOT_FOUND", "GET", "/events?store_id="+fmt.Sprint(other.branchID))
 
+	// the platform's view (开放平台 › Webhook): every merchant's addresses,
+	// the deliveries, the message as it went (contacts masked), resend kept
+	// in the log
+	adm := adminClient(t)
+	var mid int64
+	_ = a.DB.QueryRow(ctx, `SELECT merchant_id FROM branches WHERE id=$1`, f.branchID).Scan(&mid)
+	al := adm.want(200, "", "GET", fmt.Sprintf("/admin/open-api/webhooks?merchant_id=%d", mid), nil)
+	if items := al["items"].([]any); len(items) != 2 || items[0].(map[string]any)["merchant"] == "" ||
+		al["total"].(float64) != 2 || al["summary"].(map[string]any)["endpoints"].(float64) < 2 {
+		t.Fatalf("platform's list %v", al)
+	}
+	if strings.Contains(fmt.Sprint(al), secret) || strings.Contains(fmt.Sprint(al), ksecret) {
+		t.Fatal("the platform's list shows a secret")
+	}
+	adm.want(422, "VALIDATION", "GET", "/admin/open-api/webhooks?status=odd", nil)
+	if l := adm.want(200, "", "GET", fmt.Sprintf("/admin/open-api/webhooks?merchant_id=%d&status=disabled", mid), nil); l["total"].(float64) != 0 {
+		t.Fatalf("none is off %v", l)
+	}
+	adl := adm.want(200, "", "GET", fmt.Sprintf("/admin/open-api/webhooks/%d/deliveries?status=ok", wid), nil)
+	var orderDel map[string]any
+	for _, x := range adl["deliveries"].([]any) {
+		if m := x.(map[string]any); m["type"] == "order.created" {
+			orderDel = m
+			break
+		}
+	}
+	if orderDel == nil {
+		t.Fatalf("platform's deliveries %v", adl)
+	}
+	adet := adm.want(200, "", "GET", fmt.Sprintf("/admin/open-api/webhooks/%d/deliveries/%v", wid, orderDel["id"]), nil)
+	msg := adet["message"].(map[string]any)
+	if len(adet["attempts"].([]any)) < 1 || msg["type"] != "order.created" ||
+		msg["data"].(map[string]any)["object"].(map[string]any)["customer"].(map[string]any)["masked"] != true {
+		t.Fatalf("platform's delivery %v", adet)
+	}
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/open-api/webhooks", nil)
+	adm.want(200, "", "POST", fmt.Sprintf("/admin/open-api/webhooks/%d/deliveries/%v/resend", wid, orderDel["id"]), nil)
+	var logged int
+	_ = a.DB.QueryRow(ctx, `SELECT count(*) FROM admin_audit_logs WHERE action='webhook.resend' AND target_id=$1`,
+		int64(orderDel["id"].(float64))).Scan(&logged)
+	if logged != 1 {
+		t.Fatal("the platform's resend is not in the log")
+	}
+	tick()
+	onlyOf(t, hook.take(), "order.created")
+
+	// a key the platform revokes takes its addresses too
+	pkey, ptoken := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{"order.view"}})
+	newOpenCall(t, ptoken).write(201, "", "POST", "/webhooks", map[string]any{"url": hook.srv.URL + "/p", "types": []string{"order.created"},
+		"store_ids": []string{b}}, "Idempotency-Key", uniq("w"))
+	if l := owner.want(200, "", "GET", base, nil)["webhooks"].([]any); len(l) != 3 {
+		t.Fatalf("with the platform-revoked key's %d", len(l))
+	}
+	adm.want(200, "", "POST", fmt.Sprintf("/admin/open-api/callers/%d/revoke", pkey), map[string]any{"reason": "leaked"})
+	if l := owner.want(200, "", "GET", base, nil)["webhooks"].([]any); len(l) != 2 {
+		t.Fatalf("after the platform revoked %d", len(l))
+	}
+
 	// the key revoked, its addresses go with it
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%s/open-keys/%d/revoke", b, key),
 		map[string]any{"reason": "done", "password": "password1"})
