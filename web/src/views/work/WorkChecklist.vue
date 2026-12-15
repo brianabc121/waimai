@@ -357,7 +357,8 @@ async function doScan(code: string) {
     const pos = await here()
     const x = await post<{ run_id: number; mark_id: number }>(`/work/checklist-scan?branch=${bid}`, { code, pos: pos.lat !== undefined ? [pos.lat, pos.lng] : null })
     sheet.value = null
-    await openRun(x.run_id, true)
+    // not quiet: the time is not open yet, and a quiet one only refreshes an open one
+    await openRun(x.run_id)
     const m = run.value?.marks?.find(y => y.id === x.mark_id)
     scanNote.value = t('dk.w.scanned', { name: m ? markName(m) : '' })
     void load()
