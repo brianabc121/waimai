@@ -11,12 +11,15 @@ import { t } from '../../i18n'
 import { answerCall, callChat, callResult, calls, endCall, retryMedia, setMuted, watchCalls } from '../../riderCall'
 import { mmss } from '../../riderChat'
 import { session } from '../../session'
+import { popped } from '../../imPop'
 
 const route = useRoute(), router = useRouter()
 
 // Who could be called here: the rider on the workbench, the signed-in
-// customer everywhere else on the customer's side. Nobody in the back office.
+// customer everywhere else on the customer's side. Nobody in the back office,
+// and nobody in the messages' window: the page under it takes the calls (imPop.ts).
 const side = computed(() => {
+  if (popped) return ''
   const p = route.path
   if (p.startsWith('/work')) return session.user ? 'rider' : ''
   if (/^\/(merchant|admin|login|screen|kitchen)(\/|$)/.test(p)) return ''

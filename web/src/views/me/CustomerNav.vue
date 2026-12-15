@@ -1,15 +1,23 @@
 <script setup lang="ts">
 // The customer's top bar on an iPad or a computer, in the marketplace's red:
 // the way home, to the orders and to "me", the messages and the language.
-// A phone has the bottom navigation instead, so it does not show this.
+// A phone has the bottom navigation instead, so it does not show this. On a
+// computer the message button opens the messages in a window over the page
+// (imPop.ts); an iPad, or the messages page itself, goes to the page.
 import LangButton from '../LangButton.vue'
 import { computed } from 'vue'
 import { locale, pick, setLocale, t } from '../../i18n'
 import { avatarUrl, displayName, me } from './me'
 import { ownSite, site } from '../../site'
 import { countText, inboxCount } from '../../inboxBadge'
+import { imPop, openMessages } from '../../imPop'
+import { customer } from '../../customer'
 
-defineProps<{ active?: 'home' | 'plaza' | 'messages' | 'orders' | 'me' }>()
+const props = defineProps<{ active?: 'home' | 'plaza' | 'messages' | 'orders' | 'me' }>()
+function onMessages(e: MouseEvent, navigate: (e?: MouseEvent) => unknown) {
+  if (props.active !== 'messages' && openMessages(e, !!me.profile || customer.verified)) return
+  void navigate(e)
+}
 // on a store's own page the bar is the store's: its name, and the messages kept to it
 const brand = computed(() => ownSite() ? pick(site.store!.name, site.store!.name_en) : t('cn.brand'))
 </script>
@@ -26,9 +34,12 @@ const brand = computed(() => ownSite() ? pick(site.store!.name, site.store!.name
       </nav>
       <span class="grow"></span>
       <LangButton class="lang" />
-      <router-link to="/messages" class="msg" :class="{ on: active === 'messages' }" :aria-label="t('ix.title')" :title="t('ix.title')" data-testid="nav-messages">
+      <router-link v-slot="{ href, navigate }" to="/messages" custom>
+       <a :href="href" class="msg" :class="{ on: active === 'messages' || imPop.open }" :aria-label="t('ix.title')" :title="t('ix.title')" data-im-pop-btn
+        :aria-expanded="imPop.ever ? imPop.open : undefined" data-testid="nav-messages" @click="onMessages($event, navigate)">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.500c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.150-2.9-.400L5 20l.9-3.300C4.400 15.400 3.500 13.600 3.500 11.500c0-3.900 3.800-7 8.500-7z" /><path d="M8.5 11.500h.01M12 11.500h.01M15.5 11.500h.01" /></svg>
         <i v-if="inboxCount">{{ countText(inboxCount) }}</i>
+       </a>
       </router-link>
       <router-link to="/me" class="avatar" :aria-label="t('me.me')">
         <img v-if="me.profile && avatarUrl(me.profile)" :src="avatarUrl(me.profile)" alt="" />

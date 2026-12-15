@@ -16302,5 +16302,7 @@
  "oa.d.limit.none": "Ninguno",
  "oa.d.any": "Cualquier acceso a la tienda",
  "oa.rec.refresh": "Actualizar",
- "oa.rec.lag": "Las llamadas se guardan cada 10 segundos: actualiza en un momento para ver las últimas."
+ "oa.rec.lag": "Las llamadas se guardan cada 10 segundos: actualiza en un momento para ver las últimas.",
+ "ixp.full": "Pantalla completa",
+ "ixp.full_t": "Abrir los mensajes en pantalla completa en una pestaña nueva"
 }

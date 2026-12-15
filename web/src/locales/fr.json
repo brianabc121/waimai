@@ -16302,5 +16302,7 @@
  "oa.d.limit.none": "Aucun",
  "oa.d.any": "Tout accès à la boutique",
  "oa.rec.refresh": "Actualiser",
- "oa.rec.lag": "Les appels sont enregistrés toutes les 10 secondes : actualisez dans un instant pour voir les derniers."
+ "oa.rec.lag": "Les appels sont enregistrés toutes les 10 secondes : actualisez dans un instant pour voir les derniers.",
+ "ixp.full": "Plein écran",
+ "ixp.full_t": "Ouvrir les messages en plein écran dans un nouvel onglet"
 }

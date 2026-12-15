@@ -14,6 +14,7 @@ import {
   type Recording, type RiderChat, type RiderMsg, type RiderQuote,
 } from '../../riderChat'
 import { callResult, calls, startCall } from '../../riderCall'
+import { askPage, popped } from '../../imPop'
 import { locTitle, locWords, myPosition, type ChatLoc } from '../../locations'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import ChatReport from './ChatReport.vue'
@@ -275,7 +276,8 @@ function play(m: RiderMsg) {
 async function call() {
   menu.value = false
   if (!info.value?.can_send || !info.value.calls) return
-  notice.value = await startCall(props.side, base.value)
+  // in the messages' window the call is the page's under it, which outlives the window
+  notice.value = popped ? await askPage({ call: { side: props.side, base: base.value } }) : await startCall(props.side, base.value)
 }
 // a call ending adds its line here
 watch(() => calls.call?.state, s => { if (s === 'ended') void load().catch(() => null) })

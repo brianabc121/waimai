@@ -10,6 +10,7 @@ import LangButton from '../LangButton.vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { customer, loginRoute } from '../../customer'
+import { imPop, openMessages } from '../../imPop'
 import { locale, setLocale, t, sn } from '../../i18n'
 import { bannerSub, bannerTitle, catName, mall, mallHome, mallName, mallStores, regionName, shortPlace, start, type MallBanner, type MallHome, type MallList, type MallStore } from '../../mall'
 import CustomerTabs from '../me/CustomerTabs.vue'
@@ -79,7 +80,11 @@ function search() { ask.q = typed.value.trim(); window.scrollTo({ top: 0 }) }
 function clearSearch() { typed.value = ''; ask.q = '' }
 function clearAll() { clearSearch(); ask.category = ''; ask.filters = [] }
 function toggle(f: string) { ask.filters = ask.filters.includes(f) ? ask.filters.filter(x => x !== f) : [...ask.filters, f] }
-function messages() { void router.push(customer.verified ? '/messages' : loginRoute('/messages')) }
+// on a computer the messages open in a window over the mall (imPop.ts)
+function messages(e: MouseEvent) {
+  if (openMessages(e, customer.verified || !!me.profile)) return
+  void router.push(customer.verified ? '/messages' : loginRoute('/messages'))
+}
 
 // ---- banners ----
 // They play by themselves every five seconds and can be swiped left and right
@@ -180,7 +185,7 @@ onBeforeUnmount(() => clearInterval(timer))
           <router-link to="/plaza" class="txt" :title="t('me.plaza')" data-testid="mall-plaza">{{ t('me.plaza') }}</router-link>
           <router-link to="/orders" class="txt" :title="t('ml.orders')">{{ t('ml.orders') }}</router-link>
           <LangButton class="mlang" />
-          <button class="msg" :aria-label="t('ml.messages')" data-testid="mall-messages" @click="messages">
+          <button class="msg" :class="{ on: imPop.open }" :aria-label="t('ml.messages')" :aria-expanded="imPop.ever ? imPop.open : undefined" data-im-pop-btn data-testid="mall-messages" @click="messages">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.500c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.150-2.9-.400L5 20l.9-3.300C4.4 15.4 3.5 13.6 3.5 11.500c0-3.9 3.8-7 8.5-7z" /><path d="M8.5 11.500h.01M12 11.500h.01M15.5 11.500h.01" /></svg>
             <i v-if="me.profile && me.profile.unread + me.profile.chat_unread" data-testid="mall-unread">{{ me.profile.unread + me.profile.chat_unread > 99 ? '99+' : me.profile.unread + me.profile.chat_unread }}</i>
           </button>
@@ -333,6 +338,7 @@ onBeforeUnmount(() => clearInterval(timer))
 .mlinks { grid-area: links; display: flex; align-items: center; gap: 18px; }
 .mlinks .txt, .mlinks .avatar { display: none; color: #fff; white-space: nowrap; }
 .msg { position: relative; border: 0; background: rgba(255, 255, 255, .16); width: 30px; height: 30px; border-radius: 8px; color: #fff; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.msg.on { background: var(--gold); color: var(--red); }
 .msg i { position: absolute; inset-inline-end: -6px; top: -6px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--gold); color: var(--red); font-style: normal; font-size: 11px; font-weight: 800; display: grid; place-items: center; border: 1.5px solid var(--red); }
 .avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--gold); color: var(--red) !important; font-weight: 800; place-items: center; }
 .msearch { grid-area: search; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 12px; background: var(--paper); border-radius: 12px; color: var(--muted); }
