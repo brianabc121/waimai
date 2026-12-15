@@ -162,7 +162,9 @@ watch(() => doc.value?.id, async id => {
   qr.value = id ? await QRCode.toDataURL(orderLink(location.origin, id), { width: 240, margin: 1 }).catch(() => '') : ''
 }, { immediate: true })
 async function copy() {
-  if (stale.value) return
+  // changed since it was saved: saved first, so what is copied is the order
+  // as it will go (review 5b80f72 F05a-8)
+  if (stale.value && !(await save())) return
   try { await navigator.clipboard.writeText(text.value); copied2.value = true; setTimeout(() => { copied2.value = false }, 2000) } catch { /* select it by hand */ }
 }
 
@@ -315,7 +317,7 @@ function gridSave() { void save() }
       <pre class="text" :class="{ stale }" data-testid="order-text">{{ text }}</pre>
       <p v-if="stale" class="small warnline" data-testid="order-text-stale">{{ t('kc.b.o.text_stale') }}</p>
       <div class="row between">
-        <button type="button" class="btn small" :disabled="stale" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
+        <button type="button" class="btn small" :disabled="busy" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
       </div>
       <p class="small muted">{{ t('kc.b.o.send_hint') }}</p>
       <div v-if="qr" class="row oqr" data-testid="order-qr"><img :src="qr" :alt="t('kc.oq.title')" width="96" height="96" />
@@ -396,7 +398,7 @@ function gridSave() { void save() }
           <pre class="text" :class="{ stale }" data-testid="order-text">{{ text }}</pre>
           <p v-if="stale" class="small warnline" data-testid="order-text-stale">{{ t('kc.b.o.text_stale') }}</p>
           <div class="row between">
-            <button type="button" class="btn small" :disabled="stale" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
+            <button type="button" class="btn small" :disabled="busy" data-testid="order-copy" @click="copy">{{ copied2 ? t('kc.b.o.copied') : t('kc.b.o.copy') }}</button>
           </div>
           <p v-if="draft" class="small muted">{{ t('kc.b.o.send_hint') }}</p>
           <div v-if="qr" class="row oqr" data-testid="order-qr"><img :src="qr" :alt="t('kc.oq.title')" width="96" height="96" />
