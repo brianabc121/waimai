@@ -238,6 +238,23 @@ type CreditFilter struct {
 	Customer int64
 }
 
+// StoreCreditOf is one customer's balance at the store (in the chain's
+// shared wallet when the store is in one), nil when they hold none: what
+// the open API's ?customer_id= and wallet.changed carry, whoever else holds
+// more (review a8647ba B-6). The phone is masked as on the store's page.
+func (a *App) StoreCreditOf(ctx context.Context, branchID, customerID int64) (*CreditHolder, error) {
+	var h CreditHolder
+	err := a.DB.QueryRow(ctx, `SELECT w.customer_id, c.phone, w.balance, w.frozen, w.created_at
+		FROM wallet_accounts w JOIN customers c ON c.id = w.customer_id JOIN branches b ON b.id = $1
+		WHERE w.kind='store_credit' AND `+inBook("w", "$1")+` AND w.currency = b.currency AND w.customer_id = $2 AND w.balance > 0
+		ORDER BY w.id LIMIT 1`, branchID, customerID).Scan(&h.CustomerID, &h.Phone, &h.Balance, &h.Frozen, &h.Since)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	h.Phone = maskPhone(h.Phone)
+	return &h, err
+}
+
 // BranchCredit is the store's balances, and their changes in the period.
 func (a *App) BranchCredit(ctx context.Context, branchID int64, f CreditFilter) (*BranchCredit, error) {
 	if f.From == "" && f.To == "" {

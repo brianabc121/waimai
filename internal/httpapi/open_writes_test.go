@@ -137,6 +137,14 @@ func TestOpenBackOffice(t *testing.T) {
 	notAllowed(deskKey, "POST", "/merchant/branches/"+b+"/staff-orders", map[string]any{"adjust": map[string]any{"percent_bp": 9000}}, "money_off")
 	notAllowed(deskKey, "PUT", "/merchant/orders/"+oid+"/payment", map[string]any{}, "money")
 	notAllowed(menuKey, "POST", "/merchant/branches/"+b+"/stock/receipts", map[string]any{"pay": map[string]any{"way": "cash", "amount": 100}}, "money")
+	// a field is the handler's whatever its case, as the binding reads it
+	// (review a8647ba B-1: "Pay" paid the supplier 100.00 from the till)
+	notAllowed(menuKey, "POST", "/merchant/branches/"+b+"/stock/receipts", map[string]any{"Pay": map[string]any{"way": "cash", "amount": 100}}, "money")
+	notAllowed(menuKey, "POST", "/merchant/branches/"+b+"/stock/receipts", map[string]any{"pay": nil, "PAY": map[string]any{"way": "cash"}}, "money")
+	notAllowed(menuKey, "POST", "/merchant/branches/"+b+"/stock/receipts", map[string]any{"Staff_Request_ID": 1}, "money")
+	notAllowed(menuKey, "POST", "/merchant/branches/"+b+"/stock/returns", map[string]any{"Refund": map[string]any{"way": "cash"}}, "money")
+	notAllowed(menuKey, "POST", "/merchant/branches/"+b+"/parcel/shipments/1/hand-over", map[string]any{"ADJUST": map[string]any{"percent_bp": 9000}}, "money")
+	notAllowed(deskKey, "POST", "/merchant/branches/"+b+"/staff-orders", map[string]any{"Adjust": map[string]any{"percent_bp": 9000}}, "money_off")
 	notAllowed(deskKey, "POST", "/merchant/orders/"+oid+"/accept", map[string]any{}, "approval", "X-Approval", "123456")
 
 	// what the key's permissions allow, and no more; another merchant's

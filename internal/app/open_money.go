@@ -32,7 +32,9 @@ const (
 // keyMoneyMove counts amount against the cap of the key whose account
 // actor is; a person passes untouched. Call it last in the transaction: it
 // locks the key, and a lock taken last never waits in a circle with the
-// order's and the wallet's, which are taken before it everywhere.
+// order's and the wallet's, which are taken before it everywhere. Money of
+// an order is in the order's currency, kept when the store changed its own
+// since (review a8647ba C-2); a top-up or a cash-out in the store's.
 func keyMoneyMove(ctx context.Context, tx pgx.Tx, actor Actor, branchID int64, kind string, amount, orderID, refID int64) error {
 	if actor.ID == 0 || actor.Type != "staff" {
 		return nil
@@ -53,7 +55,8 @@ func keyMoneyMove(ctx context.Context, tx pgx.Tx, actor Actor, branchID int64, k
 	}
 	amount = max(amount, 0)
 	var currency string
-	if err := tx.QueryRow(ctx, `SELECT currency FROM branches WHERE id=$1`, branchID).Scan(&currency); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT o.currency FROM orders o WHERE o.id = $2), b.currency)
+		FROM branches b WHERE b.id=$1`, branchID, orderID).Scan(&currency); err != nil {
 		return err
 	}
 	day, err := storeToday(ctx, tx, branchID, time.Now())
@@ -62,13 +65,13 @@ func keyMoneyMove(ctx context.Context, tx pgx.Tx, actor Actor, branchID int64, k
 	}
 	caps := map[string]int64{}
 	_ = json.Unmarshal(raw, &caps)
-	limit, ok := caps[currency]
+	limit := caps[currency] // none set = 0: nothing more may move, 0 still may (review a8647ba C2-3)
 	var used int64
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0) FROM api_money_moves WHERE key_id=$1 AND currency=$2 AND day=$3`,
 		keyID, currency, day).Scan(&used); err != nil {
 		return err
 	}
-	if !ok || used+amount > limit {
+	if used+amount > limit {
 		return ErrD(http.StatusForbidden, "API_MONEY_CAP", "the key may not move this much money today: the owner sets its daily cap",
 			map[string]any{"currency": currency, "cap": limit, "used": used, "amount": amount})
 	}
@@ -113,6 +116,28 @@ func keyDiscountMove(ctx context.Context, tx pgx.Tx, orderID int64, t Totals, ac
 		WHERE e.order_id = o.id AND e.tx <> txid_current() ORDER BY e.id DESC LIMIT 1), 0)
 		FROM orders o WHERE o.id=$1`, orderID).Scan(&branchID, &before); err != nil {
 		return err
+	}
+	return keyMoneyMove(ctx, tx, actor, branchID, MoveDiscount, t.StaffDiscount+t.RoundOff-before, orderID, 0)
+}
+
+// keyDiscountGrowth counts what an add-on adds to a discount at checkout
+// (KF6): the percentage taken off goes on to the new goods (CHECKOUT_DISCOUNT
+// §5.4), and a key adding them gives that much more. Only the growth beyond
+// what the order took off before this transaction is counted; an add-on
+// that takes nothing more off moves no money and needs no 动钱 (review
+// a8647ba C2-2).
+func keyDiscountGrowth(ctx context.Context, tx pgx.Tx, orderID int64, t Totals, actor Actor) error {
+	if actor.ID == 0 || actor.Type != "staff" {
+		return nil
+	}
+	var branchID, before int64
+	if err := tx.QueryRow(ctx, `SELECT o.branch_id, COALESCE((SELECT e.staff_discount + e.round_off FROM order_money_events e
+		WHERE e.order_id = o.id AND e.tx <> txid_current() ORDER BY e.id DESC LIMIT 1), 0)
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&branchID, &before); err != nil {
+		return err
+	}
+	if t.StaffDiscount+t.RoundOff <= before {
+		return nil
 	}
 	return keyMoneyMove(ctx, tx, actor, branchID, MoveDiscount, t.StaffDiscount+t.RoundOff-before, orderID, 0)
 }

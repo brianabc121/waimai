@@ -53,10 +53,13 @@ function save() {
 const push = () => props.order.platform?.push ?? null
 const owner = () => session.user?.roles.some(r => r.branch_id === session.branchId && r.role === 'owner') ?? false
 const unmatchedNames = () => [...new Set(push()?.unmatched.map(u => u.name) ?? [])].join('、')
-// the deduction form, filled with what the platform paid less
+// what the platform paid less and is not recorded as taken back yet: once a
+// deduction covers it there is nothing more to fill (review a8647ba G-1)
+const diffLeft = () => Math.max(0, (push()?.difference ?? 0) - (props.order.platform?.deducted ?? 0))
+// the deduction form, filled with what is left of it
 function deductDiff() {
   open('deduct')
-  amt.value = String((push()?.difference ?? 0) / 100)
+  amt.value = String(diffLeft() / 100)
 }
 const autoCommission = () => run(() => put(url('platform-commission'), { amount: null }))
 // a charge is taken off only after being asked: there is no undoing it
@@ -74,12 +77,13 @@ function dropFee(f: { id: number; reason: string; amount: number }) {
     <template v-if="order.platform.push">
       <div class="kv small muted" data-testid="pb-push"><span>{{ t('oa.p.o.source', { partner: order.platform.push.partner_name }) }}</span>
         <span v-if="order.platform.push.commission_given">{{ t('oa.p.o.given') }}</span></div>
+      <div v-if="order.platform.push.typed_first" class="banner small" data-testid="pb-typed-first">{{ t('oa.p.o.typed_first') }}</div>
       <div class="kv"><span>{{ t('oa.p.o.paid') }}</span><b data-testid="pb-push-paid">{{ m(order.platform.push.platform_paid) }}
         <span v-if="order.platform.push.amount_check === 'mismatch'" class="tag bad">{{ t('oa.p.diff', { d: m(Math.abs(order.platform.push.difference)) }) }}</span>
         <span v-else class="tag ok">{{ t('oa.p.ok') }}</span></b></div>
       <div v-if="order.platform.push.amount_check === 'mismatch'" class="banner bad small" data-testid="pb-mismatch">
         {{ t('oa.p.o.mismatch', { theirs: m(order.platform.push.platform_paid), ours: m(order.platform.push.our_total), d: m(Math.abs(order.platform.push.difference)) }) }}
-        <button v-if="can('order.platform') && order.platform.push.difference > 0" class="btn link small" data-testid="pb-deduct-diff" @click="deductDiff">{{ t('po.o.deduct') }}</button></div>
+        <button v-if="can('order.platform') && diffLeft() > 0" class="btn link small" data-testid="pb-deduct-diff" @click="deductDiff">{{ t('po.o.deduct') }}</button></div>
       <div v-if="order.platform.push.unmatched.length" class="banner warn small" data-testid="pb-unmatched">
         {{ t('oa.p.o.unmatched', { n: order.platform.push.unmatched.length, names: unmatchedNames() }) }}
         <router-link v-if="owner()" class="btn link small" :to="{ path: '/merchant/open-api', query: { tab: 'platforms' } }" data-testid="pb-go-match">{{ t('oa.p.o.go_match') }}</router-link></div>

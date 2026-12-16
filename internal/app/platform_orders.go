@@ -171,6 +171,9 @@ type PlatformPushInfo struct {
 	RiderName      string     `json:"rider_name"`
 	RiderAt        *time.Time `json:"rider_at"`
 	CancelReason   string     `json:"cancel_reason"`
+	// TypedFirst: staff had typed the order in before it was pushed; the
+	// push hangs on it (review a8647ba E-3)
+	TypedFirst bool `json:"typed_first"`
 	// Unmatched are the lines on 未对应商品 (their order items, a void's
 	// split parts too), for the order desk to mark and match.
 	Unmatched []PushUnmatched `json:"unmatched"`
@@ -302,7 +305,8 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		x.Payout = platformPayout(x.Receivable, x.Commission+x.OtherFees)
 	}
 	rows, err = q.Query(ctx, `SELECT pp.order_id, pp.partner_id, p.name, pp.amount_check, pp.platform_paid, pp.our_total,
-		pp.unmatched_lines, pp.commission_given IS NOT NULL, pp.rider_status, pp.rider_name, pp.rider_at, pp.cancel_reason
+		pp.unmatched_lines, pp.commission_given IS NOT NULL, pp.rider_status, pp.rider_name, pp.rider_at, pp.cancel_reason,
+		pp.typed_first
 		FROM platform_pushes pp JOIN open_partners p ON p.id = pp.partner_id WHERE pp.order_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -312,7 +316,7 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		var oid int64
 		var x PlatformPushInfo
 		if err := rows.Scan(&oid, &x.PartnerID, &x.PartnerName, &x.AmountCheck, &x.PlatformPaid, &x.OurTotal, &x.UnmatchedLines,
-			&x.CommissionSet, &x.RiderStatus, &x.RiderName, &x.RiderAt, &x.CancelReason); err != nil {
+			&x.CommissionSet, &x.RiderStatus, &x.RiderName, &x.RiderAt, &x.CancelReason, &x.TypedFirst); err != nil {
 			return nil, err
 		}
 		x.Difference = x.OurTotal - x.PlatformPaid
@@ -885,43 +889,7 @@ func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, req, &done); err != nil || replayed {
 			return err
 		}
-		var platformID *int64
-		var refunded int64
-		if err := tx.QueryRow(ctx, `SELECT platform_id, COALESCE((SELECT sum(amount) FROM order_refunds r WHERE r.order_id = o.id), 0)
-			FROM orders o WHERE o.id=$1`, o.ID).Scan(&platformID, &refunded); err != nil {
-			return err
-		}
-		if platformID == nil {
-			return ErrInvalidState("not a platform order")
-		}
-		if o.Acceptance == "rejected" || o.Acceptance == "cancelled" {
-			return ErrInvalidState("the order was cancelled")
-		}
-		if amount > o.Total-refunded {
-			return ErrValidation("more than the order's amount")
-		}
-		var by, approvedBy *int64
-		if actor.ID != 0 {
-			by = &actor.ID
-		}
-		if actor.ApprovedBy != 0 {
-			approvedBy = &actor.ApprovedBy
-		}
-		var refundID int64
-		if err := tx.QueryRow(ctx, `INSERT INTO order_refunds (order_id, branch_id, lines, amount, method, reason, reason_kind,
-			refunded_by, approved_by, pay_type) VALUES ($1,$2,'[]',$3,'platform',$4,'store',$5,$6,'platform') RETURNING id`,
-			o.ID, o.BranchID, amount, reason, by, approvedBy).Scan(&refundID); err != nil {
-			return err
-		}
-		if err := bump(ctx, tx, o.ID); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.platform_deduction",
-			map[string]any{"amount": amount, "reason": reason}); err != nil {
-			return err
-		}
-		// a key's record counts against its cap for the day (KF6)
-		if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MovePlatformDeduction, amount, o.ID, refundID); err != nil {
+		if _, err := recordPlatformDeduction(ctx, tx, o, amount, reason, actor); err != nil {
 			return err
 		}
 		if err := idemSave(ctx, tx, scope, idemKey, true); err != nil {
@@ -929,4 +897,51 @@ func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 	})
+}
+
+// recordPlatformDeduction writes what the platform took back on the locked
+// order, in the caller's transaction: an order_refunds row with the method
+// "platform" (D7: no more than the order's amount still kept), counted
+// against a key's cap (KF6). Returns the row.
+func recordPlatformDeduction(ctx context.Context, tx pgx.Tx, o *lockedOrder, amount int64, reason string, actor Actor) (int64, error) {
+	var platformID *int64
+	var refunded int64
+	if err := tx.QueryRow(ctx, `SELECT platform_id, COALESCE((SELECT sum(amount) FROM order_refunds r WHERE r.order_id = o.id), 0)
+		FROM orders o WHERE o.id=$1`, o.ID).Scan(&platformID, &refunded); err != nil {
+		return 0, err
+	}
+	if platformID == nil {
+		return 0, ErrInvalidState("not a platform order")
+	}
+	if o.Acceptance == "rejected" || o.Acceptance == "cancelled" {
+		return 0, ErrInvalidState("the order was cancelled")
+	}
+	if amount > o.Total-refunded {
+		return 0, ErrValidation("more than the order's amount")
+	}
+	var by, approvedBy *int64
+	if actor.ID != 0 {
+		by = &actor.ID
+	}
+	if actor.ApprovedBy != 0 {
+		approvedBy = &actor.ApprovedBy
+	}
+	var refundID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO order_refunds (order_id, branch_id, lines, amount, method, reason, reason_kind,
+		refunded_by, approved_by, pay_type) VALUES ($1,$2,'[]',$3,'platform',$4,'store',$5,$6,'platform') RETURNING id`,
+		o.ID, o.BranchID, amount, reason, by, approvedBy).Scan(&refundID); err != nil {
+		return 0, err
+	}
+	if err := bump(ctx, tx, o.ID); err != nil {
+		return 0, err
+	}
+	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.platform_deduction",
+		map[string]any{"amount": amount, "reason": reason}); err != nil {
+		return 0, err
+	}
+	// a key's record counts against its cap for the day (KF6)
+	if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MovePlatformDeduction, amount, o.ID, refundID); err != nil {
+		return 0, err
+	}
+	return refundID, nil
 }

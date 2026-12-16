@@ -158,6 +158,10 @@ func (s *Server) platformAPIDoc(c *gin.Context) {
 			}
 		}
 		p = strings.Join(segs, "/")
+		if strings.Contains(p, "/orders/{no}") {
+			params = append(params, map[string]any{"name": "platform", "in": "query", "required": false, "schema": map[string]any{"type": "string"},
+				"description": "which of your platforms gave the number, when you push for several: two of them may give the same number"})
+		}
 		op := map[string]any{"summary": r.Summary, "parameters": params, "x-hippo-limit": r.Class,
 			"responses": map[string]any{"200": map[string]any{"description": "OK"}, "401": map[string]any{"$ref": "#/components/responses/Error"},
 				"403": map[string]any{"$ref": "#/components/responses/Error"}, "404": map[string]any{"$ref": "#/components/responses/Error"},
@@ -612,13 +616,20 @@ func (s *Server) platformSandbox(action string) gin.HandlerFunc {
 		if c.Request.ContentLength != 0 && !bind(c, &in) {
 			return
 		}
-		r, err := s.App.SandboxStoreAction(c, partnerOf(c), c.Param("no"), action, in.Reason)
+		r, err := s.App.SandboxStoreAction(c, partnerOf(c), pushRef(c), action, in.Reason)
 		s.pushReply(c, r, err)
 	}
 }
 
+// pushRef is the order a partner names: its number in the path, the
+// platform in ?platform= when two of the partner's platforms gave the same
+// number (review a8647ba E-1).
+func pushRef(c *gin.Context) app.PushRef {
+	return app.PushRef{No: c.Param("no"), Platform: c.Query("platform")}
+}
+
 func (s *Server) pushedOrder(c *gin.Context) {
-	r, err := s.App.PushedOrder(c, partnerOf(c), c.Param("no"))
+	r, err := s.App.PushedOrder(c, partnerOf(c), pushRef(c))
 	s.pushReply(c, r, err)
 }
 
@@ -630,7 +641,7 @@ func (s *Server) platformCancel(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	r, err := s.App.PushCancel(c, partnerOf(c), c.Param("no"), in.Reason, in.OccurredAt)
+	r, err := s.App.PushCancel(c, partnerOf(c), pushRef(c), in.Reason, in.OccurredAt)
 	s.pushReply(c, r, err)
 }
 
@@ -639,7 +650,7 @@ func (s *Server) platformRider(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	r, err := s.App.PushRider(c, partnerOf(c), c.Param("no"), in)
+	r, err := s.App.PushRider(c, partnerOf(c), pushRef(c), in)
 	s.pushReply(c, r, err)
 }
 
@@ -648,7 +659,7 @@ func (s *Server) platformAdjust(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	r, err := s.App.PushAdjust(c, partnerOf(c), c.Param("no"), in)
+	r, err := s.App.PushAdjust(c, partnerOf(c), pushRef(c), in)
 	s.pushReply(c, r, err)
 }
 

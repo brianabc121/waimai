@@ -141,7 +141,7 @@ func TestPartnerCallbacks(t *testing.T) {
 	noErr(t, err)
 	_, err = a.Reject(ctx, id2, 0, "太忙了", staff)
 	noErr(t, err)
-	_, err = a.PushCancel(ctx, f.partner, no3, "顾客取消", nil)
+	_, err = a.PushCancel(ctx, f.partner, app.PushRef{No: no3}, "顾客取消", nil)
 	noErr(t, err)
 	_, err = a.Accept(ctx, id4, 0, staff)
 	noErr(t, err)

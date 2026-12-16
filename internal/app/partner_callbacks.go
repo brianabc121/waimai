@@ -124,17 +124,19 @@ func (a *App) AdminRenewCallbackSecret(ctx context.Context, actor AdminActor, id
 
 // PartnerCatalogDue writes catalog.changed for each connected shop whose
 // catalog changed and then stayed the same for CatalogQuiet, unless one is
-// still waiting to go. Returns how many shops were looked at.
+// still waiting to go. Returns how many shops were looked at. A change is
+// counted (catalog_seq), not compared by time: a transaction's time is its
+// start, which may be before the partner was last told while the change was
+// still to commit (review a8647ba F-2).
 func (a *App) PartnerCatalogDue(ctx context.Context) (int, error) {
 	var n int
 	err := a.DB.QueryRow(ctx, `WITH due AS (
-			SELECT bp.brand_id, bp.platform_id FROM branch_platforms bp
-			WHERE bp.partner_id IS NOT NULL AND bp.catalog_changed_at IS NOT NULL
+			SELECT bp.brand_id, bp.platform_id, bp.catalog_seq FROM branch_platforms bp
+			WHERE bp.partner_id IS NOT NULL AND bp.catalog_seq > bp.catalog_told_seq
 				AND bp.catalog_changed_at <= now() - make_interval(secs => $1)
-				AND (bp.catalog_told_at IS NULL OR bp.catalog_told_at < bp.catalog_changed_at)
 			ORDER BY bp.catalog_changed_at LIMIT 500 FOR UPDATE OF bp SKIP LOCKED),
 		up AS (
-			UPDATE branch_platforms bp SET catalog_told_at = now() FROM due
+			UPDATE branch_platforms bp SET catalog_told_at = now(), catalog_told_seq = due.catalog_seq FROM due
 			WHERE bp.brand_id = due.brand_id AND bp.platform_id = due.platform_id
 			RETURNING bp.partner_id, bp.branch_id, bp.platform_id, bp.shop_ref),
 		ins AS (

@@ -655,9 +655,19 @@ func (a *App) CheckAllBrandViews(ctx context.Context, days int) (int, map[int64]
 }
 
 // checkPushedOrder checks the rules of an order a partner pushed (KF1–KF5).
+// A push that hung on an order staff had typed in already (typed_first,
+// review a8647ba E-3) made nothing: its lines, amounts and commission are
+// the staff's (P/D rules), only KF2 and KF3 look at it.
 func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 	var bad []string
 	fail := func(f string, args ...any) { bad = append(bad, fmt.Sprintf(f, args...)) }
+	var typed bool
+	if err := a.DB.QueryRow(ctx, `SELECT typed_first FROM platform_pushes WHERE order_id=$1`, orderID).Scan(&typed); err != nil {
+		return append(bad, "KF1 "+err.Error())
+	}
+	if typed {
+		return append(bad, a.checkPushKF23(ctx, orderID)...)
+	}
 	// KF1 each line at the platform's unit price as pushed, nothing else:
 	// every line of the order came from the push (a partial void splits a
 	// line, the voided part keeps its price), the quantities add up to
@@ -686,32 +696,7 @@ func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 	if pushedQty != orderQty || pushedPrice != orderPrice {
 		fail("KF1 lines add up to %d pieces for %d, pushed %d pieces for %d", orderQty, orderPrice, pushedQty, pushedPrice)
 	}
-	// KF2 one order a number of a partner (the table's key holds it)
-	var twins int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM platform_pushes x JOIN platform_pushes y
-		ON y.partner_id = x.partner_id AND y.platform_order_no = x.platform_order_no AND y.order_id <> x.order_id
-		WHERE x.order_id=$1`, orderID).Scan(&twins); err != nil {
-		return append(bad, "KF2 "+err.Error())
-	}
-	if twins > 0 {
-		fail("KF2 %d other orders have the same number of the partner", twins)
-	}
-	// KF3 our total is what the order came to when it was made; 金额不符
-	// when and only when it is not what the platform said
-	var ours, paid, placed int64
-	var check string
-	if err := a.DB.QueryRow(ctx, `SELECT pp.our_total, pp.platform_paid, pp.amount_check,
-			(SELECT e.total FROM order_money_events e WHERE e.order_id = pp.order_id AND e.tx = (SELECT f.tx FROM order_money_events f
-				WHERE f.order_id = pp.order_id ORDER BY f.id LIMIT 1) ORDER BY e.id DESC LIMIT 1)
-		FROM platform_pushes pp WHERE pp.order_id=$1`, orderID).Scan(&ours, &paid, &check, &placed); err != nil {
-		return append(bad, "KF3 "+err.Error())
-	}
-	if ours != placed {
-		fail("KF3 our total %d is not what the order came to when it was made, %d", ours, placed)
-	}
-	if (check == "mismatch") != (ours != paid) {
-		fail("KF3 marked %s with ours %d and the platform's %d", check, ours, paid)
-	}
+	bad = append(bad, a.checkPushKF23(ctx, orderID)...)
 	// KF4 a line not matched hangs on the store's 未对应商品, a matched one
 	// on an item of ours; the count on the order is theirs
 	var wrongHang, none, counted int
@@ -739,6 +724,48 @@ func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
 	}
 	if given != nil && !changed && (amount != *given || !manual || reason != PushCommissionReason) {
 		fail("KF5 the platform gave a commission of %d, the order has %d (typed %v, %q)", *given, amount, manual, reason)
+	}
+	return bad
+}
+
+// checkPushKF23 is KF2 and KF3 of a pushed order.
+func (a *App) checkPushKF23(ctx context.Context, orderID int64) []string {
+	var bad []string
+	fail := func(f string, args ...any) { bad = append(bad, fmt.Sprintf(f, args...)) }
+	// KF2 one order a number of a partner on a platform (the table's key
+	// holds it), and one order a platform's number in the store the same
+	// business day, typed in or pushed (review a8647ba E-3)
+	var twins, typedTwins int
+	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM platform_pushes y WHERE y.partner_id = x.partner_id
+			AND y.platform_id = x.platform_id AND y.platform_order_no = x.platform_order_no AND y.order_id <> x.order_id),
+			(SELECT count(*) FROM orders o JOIN orders z ON z.branch_id = o.branch_id AND z.platform_id = o.platform_id
+				AND lower(z.platform_order_no) = lower(o.platform_order_no) AND z.biz_date = o.biz_date AND z.id <> o.id
+				AND z.acceptance_status NOT IN ('rejected', 'cancelled')
+			WHERE o.id = x.order_id AND o.acceptance_status NOT IN ('rejected', 'cancelled'))
+		FROM platform_pushes x WHERE x.order_id=$1`, orderID).Scan(&twins, &typedTwins); err != nil {
+		return append(bad, "KF2 "+err.Error())
+	}
+	if twins > 0 {
+		fail("KF2 %d other orders have the same number of the partner on the platform", twins)
+	}
+	if typedTwins > 0 {
+		fail("KF2 %d other live orders of the store have the platform's number the same day", typedTwins)
+	}
+	// KF3 our total is what the order came to when it was made; 金额不符
+	// when and only when it is not what the platform said
+	var ours, paid, placed int64
+	var check string
+	if err := a.DB.QueryRow(ctx, `SELECT pp.our_total, pp.platform_paid, pp.amount_check,
+			(SELECT e.total FROM order_money_events e WHERE e.order_id = pp.order_id AND e.tx = (SELECT f.tx FROM order_money_events f
+				WHERE f.order_id = pp.order_id ORDER BY f.id LIMIT 1) ORDER BY e.id DESC LIMIT 1)
+		FROM platform_pushes pp WHERE pp.order_id=$1`, orderID).Scan(&ours, &paid, &check, &placed); err != nil {
+		return append(bad, "KF3 "+err.Error())
+	}
+	if ours != placed {
+		fail("KF3 our total %d is not what the order came to when it was made, %d", ours, placed)
+	}
+	if (check == "mismatch") != (ours != paid) {
+		fail("KF3 marked %s with ours %d and the platform's %d", check, ours, paid)
 	}
 	return bad
 }

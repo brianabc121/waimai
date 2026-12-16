@@ -96,6 +96,18 @@ func TestOpenDeveloperDocs(t *testing.T) {
 	if line := m(m(m(push["properties"])["items"])["items"]); len(line["required"].([]any)) != 4 {
 		t.Fatalf("push line: %v", line)
 	}
+	// a number two platforms gave is told apart with ?platform= (review a8647ba E-1)
+	for _, pth := range []string{"/orders/{no}", "/orders/{no}/cancel", "/orders/{no}/rider", "/orders/{no}/adjustments"} {
+		var names []string
+		for _, op := range m(paths[pth]) {
+			for _, prm := range m(op)["parameters"].([]any) {
+				names = append(names, m(prm)["name"].(string)+"@"+m(prm)["in"].(string))
+			}
+		}
+		if !slices.Contains(names, "platform@query") || !slices.Contains(names, "no@path") {
+			t.Fatalf("%s parameters: %v", pth, names)
+		}
+	}
 	callbacks := m(plat["webhooks"])
 	for _, ty := range append(slices.Clone(app.PartnerCallbackTypes), "callback.test") {
 		if callbacks[ty] == nil {

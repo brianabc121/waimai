@@ -215,6 +215,13 @@ await part('the order desk: where it came from, the amount that differs, the lin
   await desk.locator(tid('pb-push')).filter({ hasText: PARTNER }).waitFor()
   await desk.locator(tid('pb-mismatch')).filter({ hasText: '0.50' }).waitFor()
   await shot(desk, 'opf04-order-mismatch')
+  // the difference taken back once: the button goes, nothing to take twice (review a8647ba G-1)
+  await desk.click(tid('pb-deduct-diff'))
+  expect(await desk.locator(tid('pb-amount')).inputValue(), '0.5', 'the form filled with the difference')
+  await desk.fill(tid('pb-reason'), '平台少付')
+  await desk.click(tid('pb-save'))
+  await desk.locator(tid('pb-deducted')).filter({ hasText: '0.50' }).waitFor()
+  expect(await desk.locator(tid('pb-deduct-diff')).count(), 0, 'no difference left to deduct')
   await desk.goto(BASE + `/merchant/orders?order=${orders.unm}`)
   await desk.locator(tid('pb-unmatched')).filter({ hasText: '椰子冻 Coco jelly' }).waitFor()
   await desk.locator(tid('line-unmatched')).first().waitFor()
@@ -222,7 +229,7 @@ await part('the order desk: where it came from, the amount that differs, the lin
   await shot(desk, 'opf05-order-unmatched')
   await desk.click(tid('pb-go-match'))
   await desk.waitForURL(u => u.pathname === '/merchant/open-api' && u.searchParams.get('tab') === 'platforms')
-  step('order desk: 来源 the partner, the platform’s amount and 差 ₱0.50; the line marked 未对应 with 去对上')
+  step('order desk: 来源 the partner, the platform’s amount and 差 ₱0.50, taken back once; the line marked 未对应 with 去对上')
 })
 
 await part('the item matched to ours: the order’s line is ours, the number known', async () => {
