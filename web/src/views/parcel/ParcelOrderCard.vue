@@ -10,6 +10,7 @@ import { computed, ref, watch } from 'vue'
 import { ApiError, get, newKey, post, upload } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { stamp } from '../../orders'
+import { oldAddrText } from '../../orderEdit'
 import { couponTitle } from '../../coupons'
 import { shrink } from '../../photo'
 import type { CouponChoice, Order } from '../../types'
@@ -228,6 +229,7 @@ const parcelNo = (id: number) => p.value.parcels.find(x => x.id === id)?.trackin
         </template>
         <template v-else>
           <span><b>{{ t('jy.c.o.to') }}</b> · {{ o.address_line }}<template v-if="o.address_unit"> · {{ o.address_unit }}</template></span>
+          <span v-if="o.old_address" class="small muted" data-testid="parcel-old-address">{{ t('od.old_address', { s: oldAddrText(o) }) }}</span>
         </template>
         <span v-if="p.last_mile" class="small">{{ p.last_mile }}<a v-if="p.last_mile_url" :href="p.last_mile_url" target="_blank" rel="noopener" data-testid="parcel-follow"> {{ t('jy.c.o.follow') }} ›</a>
           <template v-if="p.track_status && p.track_status !== 'rejected'"> · <b>{{ trackStatusText(p.track_status) }}</b></template></span>

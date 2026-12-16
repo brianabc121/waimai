@@ -146,6 +146,11 @@ await part('two-step sign-in first, then a key shown once', async () => {
 })
 
 await part('the key reads orders, is refused members, and the calls are in the log', async () => {
+  // the limits panel counts the key's calls in this 15 minutes of the clock
+  // (:00, :15, :30, :45); calls made just before a new one are counted in the
+  // last, so start well inside one (the log below takes up to 30 seconds)
+  const quarterLeft = () => 900e3 - Date.now() % 900e3
+  if (quarterLeft() < 90e3) await new Promise(r => setTimeout(r, quarterLeft() + 2000))
   const orders = await call(token, `/stores/${bid}/orders`)
   expect(orders.status, 200, 'orders with the key')
   if (!orders.headers.get('ratelimit')) throw new Error('no RateLimit header')

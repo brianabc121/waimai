@@ -262,6 +262,40 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines: []Line{{Key: "set", Amount: 38000}, {Key: "rice", Amount: 15900}}, Fees: Fees{Delivery: 4900},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
 			want{goods: 3000, total: 55800, disc: []int64{2115, 885}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		// GZ-S10 (GZ11, JY11): a parcel, air freight one box of 2,000 g: 300.00 + 2 × 120.00 = 540.00,
+		// no tax; the home fee of its area: Quezon 150.00 → 690.00, Makati 200.00 → 740.00, Pasay
+		// 100.00 → 640.00; at a pickup point no fee, 540.00.
+		{"GZ-S10 集运单送到 Quezon：运费 540 + 上门费 150", Input{
+			Lines: []Line{{Key: "freight", Amount: 54000}}, Fees: Fees{Delivery: 15000}},
+			want{total: 69000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"GZ-S10 (a) 改到 Makati：上门费 200", Input{
+			Lines: []Line{{Key: "freight", Amount: 54000}}, Fees: Fees{Delivery: 20000}},
+			want{total: 74000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"GZ-S10 (b) 改到 Pasay：上门费 100", Input{
+			Lines: []Line{{Key: "freight", Amount: 54000}}, Fees: Fees{Delivery: 10000}},
+			want{total: 64000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"GZ-S10 (c) 自提点：上门费 0", Input{
+			Lines: []Line{{Key: "freight", Amount: 54000}}},
+			want{total: 54000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// GZ-S11 (GZ12, G7): a home cleaning, 3 hours 1,150.00, 满 900 减 80, 12% tax included,
+		// moved from the 100.00 area to the 150.00 one: 1,150 − 80 + 150 = 1,220.00, tax
+		// 1,070 × 12 / 112 = 114.64 as before (the fee is not taxed); (b) 2 hours 800.00 moved by
+		// its customer: 800 + 150 = 950.00 (the fee does not reach 900), tax 85.71; (c) with
+		// "free home visit": the whole 150.00 off, 1,150.00, tax 1,150 × 12 / 112 = 123.21.
+		{"GZ-S11 (a) 上门保洁 3 小时改到 150 的区", Input{
+			Lines:       []Line{{Key: "clean", Amount: 115000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 15000},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 8000}}},
+			want{goods: 8000, tax: 11464, total: 122000, disc: []int64{8000}, svcs: []int64{0}, taxs: []int64{11464}}},
+		{"GZ-S11 (b) 2 小时顾客自己改到 150 的区", Input{
+			Lines: []Line{{Key: "clean", Amount: 80000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 15000}},
+			want{tax: 8571, total: 95000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{8571}}},
+		{"GZ-S11 (c) 免上门费的单改到 150 的区：全免", Input{
+			Lines:       []Line{{Key: "clean", Amount: 115000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 15000},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageDelivery, Amount: 15000}}},
+			want{ship: 15000, tax: 12321, total: 115000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{12321}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{

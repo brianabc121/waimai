@@ -14,6 +14,9 @@ import StaffBookSheet from './StaffBookSheet.vue'
 import ServicePaySheet from './ServicePaySheet.vue'
 import ServiceNotesBox from './ServiceNotesBox.vue'
 import RefundSheet from '../RefundSheet.vue'
+import OrderEditPanel from '../OrderEditPanel.vue'
+import { oldAddrText } from '../../orderEdit'
+import '../../orders'
 import { packErr, refundTip, type OrderTip } from '../../packs'
 import '../../voids'
 import './venue'
@@ -33,6 +36,13 @@ watch(() => props.id, () => { o.value = null; void load() }, { immediate: true }
 defineExpose({ load })
 const m = (v: number) => money(v, o.value?.currency ?? 'PHP')
 const st = computed(() => o.value?.service?.status ?? '')
+// changing who to reach, the note and, for a home visit, its address (docs/ORDER_EDIT_DESIGN.md §9, GZ12)
+const editing = ref(false)
+function edited(got: Order) {
+  editing.value = false
+  o.value = got
+  emit('changed', got)
+}
 const svc = computed(() => o.value ? serviceLines(o.value) : [])
 const fees = computed(() => o.value ? feeLines(o.value) : [])
 const goods = computed(() => o.value ? goodsLines(o.value) : [])
@@ -123,6 +133,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
         <b class="ox-code no">{{ o.public_no }}</b>
         <span class="ox-pill" :class="svcTone(st)" data-testid="svc-status" :data-status="st">{{ svcStatusText(st) }}</span>
         <span class="grow"></span>
+        <button v-if="['pending', 'booked'].includes(st) && can('order.edit')" class="btn small" data-testid="svc-edit" @click="editing = true">{{ t('oe.btn') }}</button>
         <button v-if="['pending', 'booked'].includes(st)" class="btn small" data-testid="svc-move" @click="sheet = 'move'">{{ t('bk.move') }}</button>
         <button class="btn link" :aria-label="t('bk.close')" @click="emit('close')">✕</button>
       </div>
@@ -131,6 +142,8 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
       <div class="when">{{ hm(o.service.starts_at, tz) }}–{{ hm(o.service.ends_at, tz) }}
         <span v-if="o.service.checked_in_at" class="muted"> · {{ t('bk.arrived_at', { time: hm(o.service.checked_in_at, tz) }) }}</span>
         <span v-if="o.service.guests > 1" class="muted"> · {{ t('bk.guests_n', { n: o.service.guests }) }}</span></div>
+      <div v-if="o.service_type === 'home'" class="small" data-testid="svc-panel-home">🏠 {{ [o.address_line, o.address_unit].filter(Boolean).join(' · ') }}<template v-if="o.zone_name"> · {{ o.zone_name }}</template>
+        <div v-if="o.old_address" style="color:#92400e" data-testid="svc-panel-old-address">{{ t('od.old_address', { s: oldAddrText(o) }) }}</div></div>
       <div v-if="closedSvc(st)" class="ox-tip" data-testid="svc-closed"><b>{{ svcStatusText(st) }}</b>{{ o.service.cancel_reason || '' }} {{ t('bk.closed_no_money') }}</div>
 
       <div v-for="it in svc" :key="it.id" class="ln" data-testid="svc-line" :data-status="it.svc?.status">
@@ -219,6 +232,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
     <StaffBookSheet v-if="sheet && o" :desk="desk" :mode="sheet" :order="o" :tz="tz" :currency="o.currency" @close="sheet = ''" @done="sheetDone" />
     <ServicePaySheet v-if="paying && o" :order="o" @close="paying = false" @paid="paid" @stale="load()" />
     <RefundSheet v-if="refunding && o" :order="o" :branch-id="o.branch_id" @done="refunded" @close="refunding = false" />
+    <OrderEditPanel v-if="editing && o" :key="'oe' + o.id + '.' + o.version" :order="o" @close="editing = false" @saved="edited" />
   </aside>
 </template>
 

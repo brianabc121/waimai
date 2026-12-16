@@ -12,6 +12,8 @@ import { ApiError, post } from '../../api'
 import { mn, t } from '../../i18n'
 import { bookPath, storePath } from '../../site'
 import type { Order } from '../../types'
+import { oldAddrText } from '../../orderEdit'
+import '../../orders'
 import { atZone, chosenText, closedSvc, dayLabel, dayOf, hm, lineName, optText, serviceLines, todayIn, type SlotDay } from '../../service'
 import './svcStrings'
 import './homeStrings'
@@ -132,7 +134,8 @@ function here(): Promise<[number, number] | null> {
       <li v-for="(s, i) in STEPS" :key="s" :class="{ done: i < stepAt, cur: i === stepAt }"><span class="dot"></span><span class="lbl">{{ t('bk.st.' + s) }}</span></li>
     </ol>
     <div class="when" data-testid="svc-when"><b>{{ whenDay }} {{ hm(svc.starts_at, tz) }}</b><small>–{{ hm(svc.ends_at, tz) }}</small></div>
-    <div v-if="home" class="where" data-testid="svc-home"><b>{{ t('hv.at_home') }} · {{ storeName }}</b><span>{{ o.address_line }}<template v-if="o.address_unit"> · {{ o.address_unit }}</template></span></div>
+    <div v-if="home" class="where" data-testid="svc-home"><b>{{ t('hv.at_home') }} · {{ storeName }}</b><span>{{ o.address_line }}<template v-if="o.address_unit"> · {{ o.address_unit }}</template></span>
+      <span v-if="o.old_address" class="small muted" data-testid="svc-old-address">{{ t('od.old_address', { s: oldAddrText(o) }) }}</span></div>
     <div v-else-if="o.store" class="where"><b>{{ storeName }}</b><span>{{ o.store.address }}</span></div>
     <div v-if="home && trips.length" class="trips" data-testid="svc-trips">
       <div v-for="x in trips" :key="x.staff_id" class="trip" :class="{ there: !!x.arrived_at }">

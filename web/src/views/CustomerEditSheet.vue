@@ -23,6 +23,10 @@ const emit = defineEmits<{ close: []; saved: [o: Order, text: string] }>()
 const o = props.order
 const base = `/customer/orders/${props.token}`
 const pickup = o.service_type === 'pickup'
+// a parcel picked up at a point changes its point (GZ11); a home visit its address (GZ12)
+const atPoint = o.kind === 'parcel' && pickup
+const goods = o.kind === 'goods'
+const home = o.kind === 'service'
 
 const win = ref<CustomerEdit | null>(null)
 const error = ref('')
@@ -68,6 +72,14 @@ function picked(a: Address) {
   const p = splitPhone(c.phone)
   if (p && p.dial === dial && open('contact_phone')) f.phone = p.local
 }
+// ---- a parcel's pickup point ----
+const pointNow = o.parcel?.point ?? null
+const pointId = ref<number | null>(pointNow?.id ?? null)
+const points = computed(() => {
+  const list = [...(win.value?.points ?? [])]
+  if (pointNow && !list.some(p => p.id === pointNow.id)) list.unshift(pointNow)
+  return list
+})
 const shopPin = computed(() => {
   const b = shop.value?.branch
   return b && b.lat != null && b.lng != null ? { lat: b.lat, lng: b.lng, name: b.name, country: b.country_code } : null
@@ -87,6 +99,9 @@ const changes = computed(() => {
   if (chosen.value) out.push({ field: 'address_line', from: o.address_line, to: chosen.value.place_name })
   add('address_unit', was.address_unit, f.address_unit)
   add('address_note', was.address_note, f.address_note)
+  if (atPoint && pointId.value !== (pointNow?.id ?? null)) {
+    out.push({ field: 'parcel_point', from: pointNow?.name ?? '', to: points.value.find(p => p.id === pointId.value)?.name ?? '' })
+  }
   add('note', was.note, f.note)
   if (f.scheduled_for !== was.scheduled_for) out.push({ field: 'scheduled_for', from: was.scheduled_for, to: f.scheduled_for })
   return out
@@ -96,6 +111,7 @@ function body(): Record<string, unknown> {
   const b: Record<string, unknown> = {}
   for (const c of changes.value) {
     if (c.field === 'address_line') continue
+    if (c.field === 'parcel_point') { b.point_id = pointId.value; continue }
     b[c.field] = c.to
   }
   if (chosen.value) {
@@ -141,8 +157,8 @@ const cash = (v: number) => money(v, o.currency)
 const m = computed(() => quote.value?.money ?? null)
 const moneyLine = computed(() => {
   const x = m.value
-  if (!x || x.fee_from === x.fee_to) return { fee: t('oe.c.fee_same', { fee: cash(x?.fee_to ?? o.totals.delivery_fee) }), total: t('oe.c.total', { s: cash(x?.total_to ?? o.totals.total) }) }
-  return { fee: `${t(x.fee_to > x.fee_from ? 'oe.c.farther' : 'oe.c.nearer')} ${t('oe.c.fee_move', { from: cash(x.fee_from), to: cash(x.fee_to), t0: cash(x.total_from), t1: cash(x.total_to) })}`, total: '' }
+  if (!x || x.fee_from === x.fee_to) return { fee: t(home ? 'oe.c.fee_same_home' : 'oe.c.fee_same', { fee: cash(x?.fee_to ?? o.totals.delivery_fee) }), total: t('oe.c.total', { s: cash(x?.total_to ?? o.totals.total) }) }
+  return { fee: `${t(x.fee_to > x.fee_from ? 'oe.c.farther' : 'oe.c.nearer')} ${t(home ? 'oe.c.fee_move_home' : 'oe.c.fee_move', { from: cash(x.fee_from), to: cash(x.fee_to), t0: cash(x.total_from), t1: cash(x.total_to) })}`, total: '' }
 })
 
 // ---- save ----
@@ -184,15 +200,15 @@ function problem(e: unknown): string {
 <template>
   <div class="sheet-mask" data-testid="self-edit-sheet" @click.self="!busy && emit('close')">
     <form class="sheet ce" @submit.prevent="save">
-      <div class="sheet-head row between"><h2>{{ t(pickup ? 'oe.c.title_pickup' : 'oe.c.title') }}</h2>
+      <div class="sheet-head row between"><h2>{{ t(atPoint ? 'oe.c.title_point' : pickup ? 'oe.c.title_pickup' : 'oe.c.title') }}</h2>
         <button type="button" class="btn link" :disabled="busy" data-testid="self-edit-close" @click="emit('close')">{{ t('close') }}</button></div>
       <div class="sheet-body stack">
         <div v-if="win && !win.mode" class="banner warn" data-testid="self-edit-closed">{{ fieldWhy(win.why ?? '') }}</div>
         <template v-if="win?.mode">
           <div class="ce-tip" data-testid="self-edit-mode" :data-mode="win.mode">{{ win.mode === 'direct'
-            ? t('oe.c.direct', { max: SELF_EDITS, n: win.left }) : t('oe.c.request', { m: win.confirm_minutes, max: SELF_EDITS, n: win.left }) }}</div>
+            ? t(goods ? 'oe.c.direct' : 'oe.c.direct_now', { max: SELF_EDITS, n: win.left }) : t('oe.c.request', { m: win.confirm_minutes, max: SELF_EDITS, n: win.left }) }}</div>
           <div class="ce-two">
-            <label class="ce-f" :class="{ chg: changed('customer_name') }"><span>{{ t(pickup ? 'oe.c.name_pickup' : 'oe.c.name') }}</span>
+            <label class="ce-f" :class="{ chg: changed('customer_name') }"><span>{{ t(atPoint ? 'oe.c.name_point' : pickup ? 'oe.c.name_pickup' : goods || o.kind === 'parcel' ? 'oe.c.name' : 'oe.c.name_home') }}</span>
               <input v-model="f.customer_name" maxlength="80" :disabled="!open('customer_name')" data-testid="self-edit-name" /></label>
             <label class="ce-f" :class="{ chg: changed('contact_phone') }"><span>{{ t('oe.c.phone') }}</span>
               <span class="ce-phone"><b v-if="split">+{{ dial }}</b><input v-model="f.phone" inputmode="tel" maxlength="24" :disabled="!open('contact_phone')" data-testid="self-edit-phone" /></span></label>
@@ -200,8 +216,14 @@ function problem(e: unknown): string {
           <label v-for="k in IM.filter(k => win!.contact_fields.includes(k))" :key="k" class="ce-f" :class="{ chg: changed('contact_' + k) }">
             <span>{{ t('ad.f.' + k) }}</span><input v-model="f[k]" maxlength="100" :disabled="!open('contact_' + k)" :data-testid="'self-edit-' + k" /></label>
 
+          <label v-if="atPoint" class="ce-f" :class="{ chg: changed('parcel_point') }"><span>{{ t('oe.c.point') }}</span>
+            <select v-model="pointId" :disabled="!open('parcel_point')" data-testid="self-edit-point">
+              <option v-for="p in points" :key="p.id" :value="p.id">{{ p.name }}<template v-if="p.address"> · {{ p.address }}</template></option>
+            </select>
+            <small v-if="why('parcel_point')" class="why" data-testid="self-edit-why-point">{{ fieldWhy(why('parcel_point')) }}</small></label>
+
           <template v-if="!pickup">
-            <div class="ce-f" :class="{ chg: !!chosen }"><span>{{ t('oe.c.where') }}</span>
+            <div class="ce-f" :class="{ chg: !!chosen }"><span>{{ t(o.service_type === 'home' ? 'oe.c.home' : 'oe.c.where') }}</span>
               <div class="ce-where" data-testid="self-edit-where">
                 <div class="grow"><b v-if="chosen">{{ chosen.place_name }}</b><AddrText v-else :o="o" />
                   <small v-if="open('address_line')">{{ t('oe.c.where_hint') }}</small>
@@ -216,10 +238,10 @@ function problem(e: unknown): string {
             </div>
           </template>
 
-          <label class="ce-f" :class="{ chg: changed('note') }"><span>{{ t('oe.c.note') }}</span>
+          <label v-if="goods" class="ce-f" :class="{ chg: changed('note') }"><span>{{ t('oe.c.note') }}</span>
             <input v-model="f.note" maxlength="300" :placeholder="t('oe.c.note_ph')" :disabled="!open('note')" data-testid="self-edit-note" />
             <small v-if="why('note')" class="why">{{ fieldWhy(why('note')) }}</small></label>
-          <label v-if="open('scheduled_for') && (slots.length || was.scheduled_for)" class="ce-f" :class="{ chg: changed('scheduled_for') }">
+          <label v-if="goods && open('scheduled_for') && (slots.length || was.scheduled_for)" class="ce-f" :class="{ chg: changed('scheduled_for') }">
             <span>{{ t(pickup ? 'oe.c.time_pickup' : 'oe.c.time') }}<i v-if="changed('scheduled_for')">{{ t('oe.c.was', { s: valueText('scheduled_for', was.scheduled_for, o.timezone) }) }}</i></span>
             <select v-model="f.scheduled_for" data-testid="self-edit-time">
               <option value="">{{ t('oe.c.asap') }}</option>

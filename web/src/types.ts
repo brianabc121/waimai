@@ -1,4 +1,4 @@
-import type { ParcelInfo } from './parcel'
+import type { ParcelInfo, ParcelPoint } from './parcel'
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
   timezone: string; currency: string; tax_rate_bp: number; tax_inclusive: boolean; service_charge_bp: number
@@ -345,6 +345,8 @@ export interface OrderEdit {
   // the order's delivery fee; fee_typed: the rider set off, a new address takes a fee staff type (GZ9)
   delivery_fee: number; fee_typed: boolean; zones: Zone[]
   contact_fields: string[]; slots: string[]; reasons: string[]
+  // a parcel's pickup point now, and the store's points it can move to (GZ11)
+  point_id?: number | null; points?: ParcelPoint[]
 }
 // What a new address does to the money (docs/ORDER_EDIT_DESIGN.md §6), worked out by the server:
 // the area, the fee and what discounts take off it, the amount to pay, the area's minimum (short:
@@ -368,6 +370,7 @@ export interface ChangeRequest {
 export interface CustomerEdit {
   mode: '' | 'direct' | 'request'; why?: string; fields: Record<string, string>; left: number; confirm_minutes: number
   contact_fields: string[]; slots: string[]; address_id: number | null
+  point_id?: number | null; points?: ParcelPoint[]
 }
 // one line of an order's change log (§5.4): a change of its details, or a step from the audit log
 export interface OrderLogEntry {

@@ -16,10 +16,11 @@ extend({
   'of.address_note': ['怎么走', 'Directions'],
   'of.note': ['订单备注', 'Order note'],
   'of.scheduled_for': ['预约时间', 'Scheduled time'],
+  'of.parcel_point': ['自提点', 'Pickup point'],
 })
 
 export const EDIT_FIELDS = ['customer_name', 'contact_phone', 'contact_wechat', 'contact_telegram', 'contact_line', 'contact_whatsapp',
-  'address_line', 'address_unit', 'address_note', 'note', 'scheduled_for'] as const
+  'address_line', 'address_unit', 'address_note', 'parcel_point', 'note', 'scheduled_for'] as const
 
 // fieldName is one field's name; a field this page does not know shows as it is.
 export const fieldName = (f: string) => (EDIT_FIELDS as readonly string[]).includes(f) ? t('of.' + f) : f

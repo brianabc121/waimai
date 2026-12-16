@@ -8580,5 +8580,19 @@
   "ja": "予約時間",
   "my": "ချိန်းထားသော အချိန်",
   "km": "ពេលវេលាកំណត់"
+ },
+ "sys.order.field.parcel_point": {
+  "zh": "自提点",
+  "en": "Pickup point",
+  "zh-Hant": "自取點",
+  "th": "จุดรับพัสดุ",
+  "vi": "Điểm nhận hàng",
+  "fr": "Point de retrait",
+  "ar": "نقطة الاستلام",
+  "es": "Punto de recogida",
+  "ru": "Пункт выдачи",
+  "ja": "受取場所",
+  "my": "ပစ္စည်းယူရမည့်နေရာ",
+  "km": "ចំណុចទទួលយក"
  }
 }
