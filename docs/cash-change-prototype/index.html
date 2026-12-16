@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>骑手出发后改价和零钱方案效果图</title>
+<link rel="stylesheet" href="cash.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 骑手出发后改价和零钱方案 · 效果图原型。?s=1..7 每一张图（docs/CASH_CHANGE_DESIGN.md）。
+// 店名、人名、单号、地址、金额都是示意数据：马卡蒂小馆（菲律宾，比索 ₱），骑手 Rommel，店员 Anna。金额和第 11 节的手算样例一致。
+const sv = (d, s = 16, w = 2) => `<svg class="ic" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  warn: (s = 15) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2.2),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  ok: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>', s, 2.2),
+  bike: (s = 16) => sv('<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17 9 9h5l4 8M9 9 7 6H5M14 9l1-3h3"/>', s, 2),
+  cash: (s = 15) => sv('<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>', s, 2),
+  back: (s = 18) => sv('<path d="m15 6-6 6 6 6"/>', s, 2.4),
+  x: (s = 16) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  bell: (s = 14) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 2),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+const sb = (t = '19:04') => `<div class="sb"><span>${t}</span><span>5G ▮▮▮ 86%</span></div>`
+const side = (on) => `<div class="side">${[['g', '点单'], ['', '订单'], ['', '配送调度'], ['g', '财务'], ['', '核款'], ['', '对账'], ['g', '配送管理'], ['', '骑手'], ['', '配送地图']].map(([c, t]) => `<div class="${c || (t === on ? 'on' : '')}">${t}</div>`).join('')}</div>`
+const deskTop = (who = '马卡蒂小馆 · Anna（经理）') => `<div class="top"><span class="logo">河马点餐</span><span class="muted">${who}</span></div>`
+
+// ---- 1 店员在骑手出发后改结账优惠 ----
+function s1() {
+  const order = `<div class="col" style="flex:1;gap:12px">
+    <div class="card"><h3>MAK-0123 <span class="tag blue">外卖</span><span class="tag">货到付款</span><span class="tag warn">${I.bike(12)} 骑手已出发 12 分钟</span></h3>
+      <div class="kv"><span class="k">骑手</span><span>Rommel · 18:52 确认取餐</span><span class="k">收货</span><span>Lim 先生 · 萨尔塞多村 Legaspi St 108</span><span class="k">顾客说</span><span>用 ₱1,000 付（第二批起有）</span></div></div>
+    <div class="card"><h3>商品和金额</h3><table class="lines">
+      <tr><td>卤肉饭 × 2</td><td class="r">₱318.00</td></tr><tr><td>无盐地瓜条 × 1</td><td class="r">₱62.00</td></tr>
+      <tr><td class="muted">商品小计</td><td class="r">₱380.00</td></tr><tr><td class="muted">满 300 减 30</td><td class="r">−₱30.00</td></tr>
+      <tr><td class="muted">配送费（49 区）</td><td class="r">₱49.00</td></tr><tr class="tot"><td>应付</td><td class="r">₱399.00</td></tr></table>
+      <div class="row" style="justify-content:flex-start;gap:8px;margin-top:10px"><span class="btn sm ghost">改结账优惠</span><span class="btn sm">改资料</span><span class="btn sm">联系骑手</span></div></div></div>`
+  const sheet = `<div class="sheet">
+    <h3>改结账优惠 <span class="muted">${I.x()}</span></h3>
+    <div class="bar warn">${I.bike()}<span><b>骑手 Rommel 已出发 12 分钟</b>，保存后会马上推给他新的门口要收。只能改低；骑手在门口收过钱就不能改了。</span></div>
+    <div><div class="lbl">怎么改</div><div class="seg"><span class="on">打折</span><span>抹零</span><span>改实收</span></div></div>
+    <div class="chips"><span class="chip">95 折</span><span class="chip on">9 折</span><span class="chip">85 折</span><span class="chip">8 折</span><span class="chip">其他</span></div>
+    <div><div class="lbl">原因 <b>*</b>（骑手出发后必选）</div><div class="chips"><span class="chip on">送晚了</span><span class="chip">商品有问题</span><span class="chip">顾客投诉</span><span class="chip">店里算错了</span><span class="chip">其他</span></div></div>
+    <div class="sum">
+      <div class="r"><span>打折（商品还剩 ₱350.00 × 10%）</span><span class="v">−₱35.00</span></div>
+      <div class="r hl"><span>门口要收</span><span class="num"><span class="strike">₱399.00</span><span class="arrow">→</span><span class="v" style="font-size:18px;color:var(--red)">₱364.00</span></span></div>
+      <div class="r"><span>顾客说用 ₱1,000 付，要找</span><span class="num"><span class="strike">₱601.00</span><span class="arrow">→</span><b>₱636.00</b></span></div>
+      <div class="r"><span>Rommel 手里现金 <span class="muted small">零钱 ₱1,000 + 收了没交回 ₱250</span></span><span class="tag ok">₱1,250 够找</span></div>
+    </div>
+    <div class="bar blue">${I.info()}<span>保存后：推送给 Rommel，任务卡标“金额已改”；顾客收到“商家给你的订单打了 9 折，现在应付 ₱364”；订单页和配送调度这一单标“金额已改”。</span></div>
+    <div class="row" style="justify-content:flex-end;gap:10px"><span class="btn">取消</span><span class="btn pri">保存并推给骑手</span></div>
+    <div class="bar warn" style="margin-top:6px">${I.warn()}<span><b>如果手里现金不够</b>（例：要找 ₱636，手里只有 ₱400）：这里变黄，写“可能找不开，先打电话问顾客有没有零钱，或者让顾客门口扫码付”。只提醒，不拦。</span></div>
+  </div>`
+  return board('图 01 · 骑手出发后，店员在订单页改结账优惠（第一批）',
+    '外卖单骑手确认取餐后到送达前都能改（打折、抹零、改实收，只能改低）；出发后必须选原因；保存前就看到门口要收、顾客要找的钱、骑手手里现金够不够。样例 LQ-S1：₱399 打 9 折 → ₱364。',
+    `<div class="desk">${deskTop()}<div class="body">${side('订单')}<div class="main" style="padding-right:0">${order}${sheet}</div></div></div>`)
+}
+
+// ---- 2 骑手收到推送和黄条 ----
+function s2() {
+  const lock = `<div class="phone lock"><div class="sb" style="background:transparent;color:#fff"><span></span><span>5G ▮▮▮ 86%</span></div>
+    <div class="time">19:04</div><div class="date">12 月 17 日 星期四</div>
+    <div class="push"><div class="app"><span>${I.bell(12)} 河马骑手</span><span>刚刚</span></div>
+      <div class="t">💵 MAK-0123 金额已改</div><div>应收 <b>₱364</b>（原 ₱399）· 顾客用 ₱1,000 付，找 <b>₱636</b></div><div class="muted">原因：送晚了 · 店员 Anna</div></div>
+    <div class="push" style="opacity:.75"><div class="app"><span>${I.bell(12)} 河马骑手</span><span>12 分钟前</span></div><div class="t">取餐成功，出发吧</div><div>MAK-0123、MAK-0125 两单</div></div></div>`
+  const task = `<div class="phone">${sb()}<div class="hd">${I.back()} 配送中 · 2 单</div><div class="ct">
+    <div class="pcard" style="border:2px solid #f6d38a">
+      <div class="bar warn" style="margin:-2px -2px 0">${I.warn()}<span><b>金额已改</b>（19:04 店员 Anna）<br>应收 <span class="strike">₱399.00</span> → <b>₱364.00</b> · 原因：送晚了<br>顾客说用 ₱1,000 付：找 <span class="strike">₱601</span> → <b>₱636</b></span></div>
+      <div class="t1"><span>MAK-0123</span><span class="tag">货到付款</span></div>
+      <div class="small muted">Lim 先生 · 萨尔塞多村 Legaspi St 108 · 1.8 公里</div>
+      <div class="row" style="justify-content:space-between;align-items:center"><span>门口要收</span><span class="amt" style="font-size:24px">₱364.00</span></div>
+      <span class="btn pri big">知道了</span></div>
+    <div class="pcard"><div class="t1"><span>MAK-0125</span><span class="tag">货到付款</span></div><div class="small muted">Reyes 女士 · Poblacion · 2.6 公里</div>
+      <div class="row" style="justify-content:space-between"><span>门口要收</span><b>₱250.00</b></div></div>
+    <div class="pcard" style="background:#f9fafb"><div class="row" style="justify-content:space-between"><span>${I.cash()} 我的零钱</span><b>₱1,000.00</b></div>
+      <div class="row" style="justify-content:space-between"><span class="muted">手里现金（零钱 + 收了没交回）</span><b>₱1,250.00</b></div><div class="small muted">零钱第三批才有</div></div>
+  </div></div>`
+  return board('图 02 · 骑手手机：推送“金额已改”，任务卡黄条，点“知道了”（第一批）',
+    '和改地址共用一套：推送带新的门口要收和要找的钱；黄条写改前改后、原因、谁改的；骑手点“知道了”后，订单页和配送调度显示“骑手已看”。',
+    `<div class="row">${lock}${task}</div>`)
+}
+
+// ---- 3 骑手在门口：凑整、顾客说的面额、快捷键；金额刚改被拦下 ----
+function s3() {
+  const door = `<div class="phone">${sb('19:15')}<div class="hd">${I.back()} MAK-0131 · 到了</div><div class="ct">
+    <div class="pcard"><div class="row" style="justify-content:space-between;align-items:baseline"><span>门口要收（现金）</span><span class="amt">₱363<small>已抹去 ₱0.10</small></span></div>
+      <div class="small muted">应付 ₱363.10，现金收到 ₱1（菲律宾现金表），零头店里出。顾客扫码付就收 ₱363.10。</div>
+      <div class="seg"><span class="on">现金</span><span>在线（GCash 等）</span></div>
+      <div class="bar blue">${I.info()}<span>顾客下单时说用 <b>₱400</b> 付，要找 <b>₱37</b></span></div>
+      <label class="field">顾客给了<span class="input focus">400</span></label>
+      <div class="quick"><span>刚好 ₱363</span><span class="on">₱400</span><span>₱500</span><span>₱1,000</span></div>
+      <div class="small" style="color:var(--ok)">找零 ₱37.00</div></div>
+    <div class="pcard"><div class="row" style="justify-content:space-between"><span>门口照片（可选）</span><span class="btn sm">拍照</span></div></div>
+    <div style="flex:1"></div><span class="btn pri big">确认送达，收 ₱363</span></div></div>`
+  const stale = `<div class="phone">${sb('19:06')}<div class="hd">${I.back()} MAK-0123 · 到了</div><div class="ct">
+    <div class="bar bad">${I.warn()}<span><b>金额刚改了，按新金额收</b><br>门口要收 <span class="strike">₱399.00</span> → <b>₱364.00</b>（19:04 打 9 折，送晚了）。刚才的送达没有记，请重新填顾客给了多少。</span></div>
+    <div class="pcard"><div class="row" style="justify-content:space-between;align-items:baseline"><span>门口要收（现金）</span><span class="amt">₱364</span></div>
+      <div class="bar blue">${I.info()}<span>顾客说用 <b>₱1,000</b> 付，要找 <b>₱636</b></span></div>
+      <label class="field">顾客给了<span class="input focus">1000</span></label>
+      <div class="quick"><span>刚好 ₱364</span><span>₱400</span><span>₱500</span><span class="on">₱1,000</span></div>
+      <div class="small" style="color:var(--ok)">找零 ₱636.00</div></div>
+    <div style="flex:1"></div><span class="btn pri big">确认送达，收 ₱364</span></div></div>`
+  const jp = `<div class="col" style="width:300px;gap:12px">
+    <div class="card"><h3>整钞快捷键按国家</h3><table class="tbl">
+      <tr><th>国家</th><th>门口要收</th><th>快捷键</th></tr>
+      <tr><td>菲律宾</td><td>₱363</td><td>₱400 · ₱500 · ₱1,000</td></tr>
+      <tr><td>日本</td><td>¥2,380</td><td>¥3,000 · ¥5,000 · ¥10,000</td></tr>
+      <tr><td>越南</td><td>₫185,000</td><td>₫200,000 · ₫500,000</td></tr>
+      <tr><td>马来西亚</td><td>RM23.45</td><td>RM30 · RM50 · RM100</td></tr></table>
+      <div class="small muted" style="margin-top:8px">现在写死 100 / 500 / 1000，换国家就不对。堂食结账、自取、服务单、集运交件一起换。</div></div>
+    <div class="card"><h3>为什么要核对</h3><div class="small" style="line-height:1.6">现在送达不核对：页面没刷新时按旧的 ₱399 收、记 ₱399，顾客多付 ₱35，核款也按 ₱399（GZ9 出发后改配送费已经可能发生）。以后送达带上页面的“门口要收”，对不上就拦下（LQ3）。</div></div></div>`
+  return board('图 03 · 骑手在门口：凑整、顾客说的面额、整钞快捷键；金额刚改时点送达被拦下',
+    '左：现金那部分凑到最小现金单位（默认向下，样例 LQ-S3 ₱363.10 → ₱363），顾客说的面额预先填好（第二批）。中：骑手页面还写 ₱399 时点送达，后端回“金额已改”，不记现金，页面刷新成 ₱364（第一批，样例 LQ-S2）。',
+    `<div class="row">${door}${stale}${jp}</div>`)
+}
+
+// ---- 4 顾客结算页 ----
+function s4() {
+  const ph = (cur, items, total, notes, on, foot) => `<div class="phone warm">${sb('12:30')}<div class="hd">${I.back()} 确认订单</div><div class="ct">
+    <div class="wcard"><h4>付款方式</h4>
+      <div class="pay"><span class="radio"></span><span style="flex:1"><b>店铺余额</b><div class="small muted">余额 ${cur}0.00</div></span></div>
+      <div class="pay"><span class="radio on"></span><span style="flex:1"><b>货到付款</b><div class="small muted">现金支付</div></span></div>
+      <div style="padding:10px 0 4px"><div style="font-size:14px;margin-bottom:8px">你会用多少钱付？<span class="muted small">（可不选）</span></div>
+        <div class="chips">${notes.map((n, i) => `<span class="wchip ${i === on ? 'on' : ''}">${n}</span>`).join('')}</div>
+        <div class="small muted" style="margin-top:8px">${foot}</div></div></div>
+    <div class="wcard"><h4>商品</h4>${items.map(([a, b]) => `<div class="row" style="justify-content:space-between;font-size:14px;padding:3px 0"><span>${a}</span><span>${b}</span></div>`).join('')}</div>
+    <div style="flex:1"></div><div class="basket"><span>合计 <b style="font-size:18px">${total}</b></span><span class="go">提交订单</span></div></div></div>`
+  return board('图 04 · 顾客结算页：货到付款时问“你会用多少钱付”（第二批）',
+    '几档按国家的整钞出（刚好、比应付大的最小几档、其他）。不选也能下单。存在订单上只用来算找零、提醒骑手，不进任何金额。代客下单页同样一个小选择。',
+    `<div class="row">${ph('₱', [['卤肉饭 × 2', '₱318.00'], ['无盐地瓜条 × 1', '₱62.00'], ['满 300 减 30', '−₱30.00'], ['配送费', '₱49.00']], '₱399.00', ['刚好 ₱399', '₱500', '₱1,000', '其他'], 2, '骑手会按这个带零钱。你说用 ₱1,000 付，要找 ₱601。')}
+      ${ph('¥', [['唐扬げ弁当 × 2', '¥1,960'], ['味噌汁 × 1', '¥220'], ['配送费', '¥200']], '¥2,380', ['刚好 ¥2,380', '¥3,000', '¥5,000', '¥10,000', '其他'], 3, '日本店：几档是 ¥3,000、¥5,000、¥10,000（日本现金表）。')}</div>`)
+}
+
+// ---- 5 骑手零钱：给零钱、手里现金、一键交回 ----
+function s5() {
+  const riders = `<div class="riders">
+    <div class="rcard"><div class="n"><span class="av" style="background:#0f766e">R</span>Rommel <span class="tag ok">在店</span></div><div>19:31 回店 · 送了 2 单</div>
+      <div class="row" style="justify-content:space-between"><span class="muted">零钱</span><b>₱1,000</b></div><div class="row" style="justify-content:space-between"><span class="muted">手里现金</span><b style="color:var(--red)">₱1,614</b></div>
+      <span class="btn sm pri">骑手回来了 · 交回</span></div>
+    <div class="rcard"><div class="n"><span class="av" style="background:#7c3aed">A</span>Arnel <span class="tag warn">还没领零钱</span></div><div>18:58 上班 · 等派单</div>
+      <span class="btn sm ghost">给零钱 ₱1,000</span></div>
+    <div class="rcard"><div class="n"><span class="av" style="background:#2a78d6">J</span>Jun <span class="tag blue">在路上 3 单</span></div><div>出发 9 分 · 这趟要找 ₱1,240</div>
+      <div class="row" style="justify-content:space-between"><span class="muted">手里现金</span><b>₱1,000</b></div><div class="bar warn" style="padding:5px 8px">${I.warn(13)}<span>要找的比手里多，可能找不开</span></div></div></div>`
+  const back = `<div class="dlg"><h3>Rommel 回来了 · 交回现金</h3>
+    <table class="tbl"><tr><th>项</th><th class="r">金额</th></tr>
+      <tr><td>零钱（10:00 Anna 给的）</td><td class="r">₱1,000.00</td></tr>
+      <tr><td>MAK-0123 收的（顾客给 ₱1,000，找 ₱636）</td><td class="r">₱364.00</td></tr>
+      <tr><td>MAK-0125 收的（刚好）</td><td class="r">₱250.00</td></tr>
+      <tr class="tot"><td>应交回</td><td class="r">₱1,614.00</td></tr></table>
+    <label class="field">实交<span class="input focus">1614.00</span></label>
+    <div class="bar ok">${I.ok()}<span>对上了：两单各核款，零钱记交回。钱箱应有 <b>+₱1,614</b>（其中营业额 ₱614，零钱 ₱1,000 不算营业额）。</span></div>
+    <div class="row" style="justify-content:flex-end;gap:10px"><span class="btn">按单核款</span><span class="btn pri">一键交回</span></div>
+    <div class="bar warn">${I.warn()}<span>实交 ₱1,600 时：不能一键，到核款页按单记；收的钱先核（₱614），零钱记交回 ₱986，“零钱在外”Rommel ₱14，下次给零钱提示（样例 LQ-S7）。</span></div></div>`
+  const give = `<div class="dlg" style="width:420px"><h3>给 Arnel 零钱</h3>
+    <label class="field">金额（店铺设置默认 ₱1,000）<span class="input">1000.00</span></label>
+    <div class="lbl" style="margin:0">建议这样搭配（给数钱的人看，系统只记金额）</div>
+    <div class="mix"><span>₱100 × 4<b>400</b></span><span>₱50 × 6<b>300</b></span><span>₱20 硬币 × 10<b>200</b></span><span>₱10 硬币 × 5<b>50</b></span><span>₱5 硬币 × 6<b>30</b></span><span>₱1 硬币 × 20<b>20</b></span></div>
+    <div class="small muted">从钱箱出，钱箱应有 −₱1,000；下班交回（店铺设置，可改成每趟交回）。</div>
+    <div class="row" style="justify-content:flex-end;gap:10px"><span class="btn">取消</span><span class="btn pri">给零钱</span></div></div>`
+  return board('图 05 · 配送调度和核款：给骑手零钱、手里现金、回店一键交回（第三批）',
+    '零钱像员工借钱：给的时候减钱箱应有，交回时加回，不算营业额。骑手手里现金 = 零钱 + 收了没交回的（后端算）。一键交回 = 零钱 + 收的钱，对上才能点（样例 LQ-S6）。',
+    `<div class="desk">${deskTop()}<div class="body">${side('配送调度')}<div class="main" style="flex-direction:column">${riders}<div class="row" style="justify-content:flex-start">${back}${give}</div></div></div></div>`)
+}
+
+// ---- 6 平台后台：现金和零钱 ----
+function s6() {
+  const list = `<div class="clist">${[['菲律宾 PHP', 'ok', '已核对'], ['马来西亚 MYR', 'ok', '已核对'], ['新加坡 SGD', 'warn', '未核对'], ['泰国 THB', 'warn', '未核对'], ['越南 VND', 'warn', '未核对'], ['日本 JPY', 'warn', '未核对'], ['美国 USD', 'warn', '未核对'], ['柬埔寨 KHR', 'warn', '未核对']].map(([n, c, t], i) => `<div class="${i === 0 ? 'on' : ''}"><span>${n}</span><span class="tag ${c}">${t}</span></div>`).join('')}<div class="muted small">另 140 个国家：未核对，按币种小数位推算</div></div>`
+  const notes = ['20', '50', '100', '200', '500', '1,000'], coins = ['0.25', '1', '5', '10', '20']
+  const form = `<div class="card" style="flex:1"><h3>菲律宾 · 比索 PHP <span class="tag ok">已核对 · 平台 Joy 12-17</span></h3>
+    <div class="grid2">
+      <span class="k">常用纸币</span><span class="chips">${notes.map(n => `<span class="money ${n === '20' ? 'off' : ''}">₱${n}</span>`).join('')}<span class="muted small" style="align-self:center">划掉 = 不常用（20 元纸币在回收）</span></span>
+      <span class="k">常用硬币</span><span class="chips">${coins.map(n => `<span class="money coin ${n === '0.25' ? 'off' : ''}">₱${n}</span>`).join('')}</span>
+      <span class="k">最小现金单位</span><span class="row" style="justify-content:flex-start;gap:8px"><span class="input" style="width:120px">₱1</span><span class="muted small">现金收到哪一位，凑整就凑到它</span></span>
+      <span class="k">凑整方式</span><span class="chips"><span class="chip on">向下（顾客不多付）</span><span class="chip">按当地规则四舍五入</span><span class="chip">不凑整</span></span>
+      <span class="k">顾客常拿的大钞</span><span class="chips"><span class="money">₱1,000</span><span class="money">₱500</span></span>
+      <span class="k">建议骑手零钱</span><span class="row" style="justify-content:flex-start;gap:8px"><span class="input" style="width:120px">₱1,000</span><span class="muted small">新店“骑手零钱”默认填这个，店主能改</span></span>
+      <span class="k">来源</span><span class="small muted">BSP 新一代货币（2018 硬币、2019 年 20 元硬币）；2026-12 核对</span>
+    </div>
+    <div class="bar blue" style="margin-top:14px">${I.info()}<span><b>预览</b>：应付 ₱363.10、余额付 0 → 门口要收 <b>₱363</b>（抹去 ₱0.10）· 快捷键 刚好 ₱363 / ₱400 / ₱500 / ₱1,000 · 顾客结算页几档 ₱400 / ₱500 / ₱1,000</span></div>
+    <div class="row" style="justify-content:flex-end;gap:10px;margin-top:12px"><span class="btn">取消核对</span><span class="btn pri">保存</span></div></div>`
+  const my = `<div class="card" style="width:330px"><h3>马来西亚 · 令吉 MYR</h3><div class="grid2" style="grid-template-columns:96px 1fr;font-size:13px">
+    <span class="k">最小单位</span><span>5 仙</span><span class="k">凑整</span><span>按当地规则四舍五入<br><span class="muted small">1、2、6、7 向下；3、4、8、9 向上（国家银行 2008）</span></span>
+    <span class="k">预览</span><span>RM23.47 → 23.45<br>RM23.48 → 23.50</span></div>
+    <div class="small muted" style="margin-top:8px">推荐默认向下（23.48 → 23.45），平台可按国家改成当地规则（Q10）。</div></div>`
+  return board('图 06 · 平台后台“付款方式 → 现金和零钱”：按国家配（第二批）',
+    '每个国家一张现金表：纸币、硬币、最小现金单位、凑整方式、顾客常拿的大钞、建议骑手零钱。第一版数据见方案第 6 节，平台逐国核对后点“已核对”才生效；没核对的国家不凑整。',
+    `<div class="desk">${deskTop('河马平台后台 · Joy')}<div class="body"><div class="side"><div class="g">系统</div><div>密钥设置</div><div class="on">付款方式</div><div>模型接入</div></div><div class="main">${list}${form}${my}</div></div></div>`)
+}
+
+// ---- 7 流程 ----
+function s7() {
+  const st = (no, h, who, body, m, b) => `<div class="step ${b}"><div class="h"><span class="no">${no}</span>${h}</div><div class="who">${who}</div><div>${body}</div><div class="m">${m}</div></div>`
+  const L = '<div class="link">→</div>'
+  return board('图 07 · 一张货到付款单：零钱和金额怎么走',
+    '颜色是哪一批做：红 = 第一批（出发后改价、送达核对），蓝 = 第二批（现金表、凑整、顾客说面额），绿 = 第三批（骑手零钱）。数字是样例 LQ-S1、LQ-S6。',
+    `<div class="flow">
+      ${st(1, '下单', '顾客 / 店员代客', '选货到付款，说“用 ₱1,000 付”', '应付 ₱399 · 找 ₱601', 'b2')}${L}
+      ${st(2, '出门前', '店员', '给骑手零钱 ₱1,000（上班第一次出发前）', '钱箱应有 −₱1,000 · 不算营业额', 'b3')}${L}
+      ${st(3, '骑手出发后改价', '店员（结账优惠权限）', '打 9 折，原因“送晚了”；推送骑手', '应付 ₱364 · 找 ₱636 · 流水 adjust −₱35', 'b1')}${L}
+      ${st(4, '门口收钱', '骑手', '送达带上页面的门口要收，对不上就拦；现金那部分凑整', '收 ₱364 · 顾客给 ₱1,000 找 ₱636', 'b1')}${L}
+      ${st(5, '回店交回', '店员（核款权限）', '一键交回 = 零钱 + 收的钱，对上才能点', '交回 ₱1,614 · 钱箱应有 +₱1,614', 'b3')}${L}
+      ${st(6, '对账', '店主', '现金营业额只算收的钱；零钱另列；凑整另列', '营业额 ₱614 · 钱箱净 +₱614', 'b2')}
+    </div>
+    <div class="legend"><span><span class="bt b1c">第一批</span> 出发后改价、送达核对</span><span><span class="bt b2c">第二批</span> 现金表、凑整、顾客说面额、快捷键</span><span><span class="bt b3c">第三批</span> 骑手零钱、一键交回</span></div>`)
+}
+
+const scenes = [s1, s2, s3, s4, s5, s6, s7]
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = scenes[n - 1]()
+</script>
+</body>
+</html>
