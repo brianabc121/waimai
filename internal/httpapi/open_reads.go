@@ -965,7 +965,9 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 			"description": "Merchants' API. Ids are strings, money is whole cents with its currency, times are RFC 3339. " +
 				"Lists page with limit (at most 100) and cursor. Every answer carries X-Request-Id and the RateLimit headers.",
 			// this site is the sandbox: keys are hm_test_ and get half (§10)
-			"x-hippo-sandbox": s.App.OpenSandbox},
+			"x-hippo-sandbox": s.App.OpenSandbox,
+			// where the sandbox is, on the live site (OPEN_SANDBOX_URL)
+			"x-hippo-sandbox-url": s.Cfg.OpenSandboxURL},
 		"servers":  []gin.H{{"url": "/open/v1"}},
 		"security": []gin.H{{"key": []string{}}},
 		"paths":    paths,

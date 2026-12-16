@@ -47,7 +47,8 @@ chmod 600 .env
 | `PUBLIC_BASE_URL` | 你的地址，例如 `https://order.example.com`，结尾不带斜杠。**不填的话整站不让搜索引擎收录**（当成测试站，第 24 节） |
 | `COOKIE_SECURE` | 保持 `true`（`PUBLIC_BASE_URL` 是 https 时不填也自动打开） |
 | `OTP_DEV_ECHO` | 保持 `false`。设成 `true` 会把验证码直接显示在页面上，只能用于演示 |
-| `OPEN_SANDBOX` | 保持 `false`。只有单独搭的开放接口沙箱站设 `true`，那里的密钥是 `hm_test_` 开头（docs/OPEN_API_DESIGN.md 第 10 节） |
+| `OPEN_SANDBOX` | 保持 `false`。只有单独搭的开放接口沙箱站设 `true`，那里的密钥是 `hm_test_` 开头（第 27 节） |
+| `OPEN_SANDBOX_URL` | 搭了沙箱站就填它的地址（例如 `https://sandbox.order.example.com`），开发者页 `/developers` 会先请开发者去沙箱试；没搭就空着 |
 | `HTTP_PORT` | 保持 `127.0.0.1:8000`，只让本机的 Caddy 访问。**不要把 8000 端口开到公网**：Nginx 信任本机和 Docker 内网转来的顾客地址，直接开到公网的话别人能伪造地址绕过限流 |
 
 **启动检查**（docs/SECURITY_DESIGN.md Q16）：`PUBLIC_BASE_URL` 是 https 的正式地址时，`api` 和 `worker` 启动前会检查下面几条，任何一条不满足就**不启动**，日志里每条写一行 `REFUSED: …`（`docker compose logs api worker` 能看到）：
@@ -56,7 +57,7 @@ chmod 600 .env
 - `DATA_KEY` 填了、至少 32 个字符、不带 `CHANGE`、和 `APP_SECRET` 不一样；它要能打开数据库里已有的数据钥匙（填错了会写 `REFUSED: DATA_KEY does not open …`）；
 - `COOKIE_SECURE` 没有被设成 `false`；
 - `MEDIA_URL` 填了（Compose 自己会填 `http://media:8090`，不用管；不用 Docker 时见第 12 节）；
-- `OTP_DEV_ECHO`、`NEWS_FETCH_LOCAL` 不是 `true`，`GOOGLE_MAPS_API_KEY`、`GOOGLE_ROUTES_API_KEY`、`MENU_VISION_MODEL`、`TRACK17_KEY`、`ASSISTANT_MODEL`、`TRANSLATE_PROVIDER` 不是测试用的 `stub`；
+- `OTP_DEV_ECHO`、`NEWS_FETCH_LOCAL` 不是 `true`，`GOOGLE_MAPS_API_KEY`、`GOOGLE_ROUTES_API_KEY`、`MENU_VISION_MODEL`、`TRACK17_KEY`、`ASSISTANT_MODEL`、`TRANSLATE_PROVIDER` 不是测试用的 `stub`（开放接口沙箱站 `OPEN_SANDBOX=true` 例外，见第 27 节；沙箱站反过来必须 `SEO_NOINDEX=true`）；
 - 数据库不在本机或 Docker 内网时，连接串用 `sslmode=verify-full`（第 10 节）；
 - `SMS_WEBHOOK_URL`、`AI_ALERT_WEBHOOK`、`WALLET_ALERT_WEBHOOK`、`AI_RELAY_BASE_URL`、`S3_ENDPOINT`、`CDN_BASE_URL` 是 `https://`，`LIVEKIT_URL` 是 `wss://`（只有本机、Docker 内网服务名和内网地址可以用 http/ws）。后台“密钥设置”页和“模型接入”页保存这些地址时也照这条检查。
 
@@ -933,3 +934,64 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - 删除的手册在回收站留 30 天，之后和没人用的文件一起由每天的清理任务删掉；对象存储里的文件按第 21 节的规则回收。
 
 检查：店主建一份手册上传一段手机视频，几分钟内编辑页的“视频转码中”变成可播放；上传一个两页的 PDF，变成两步。media 日志（`docker compose logs media`）里没有 `pdftoppm: not found`。
+
+## 27. 开放接口沙箱站（给开发者试接口）
+
+开放接口（docs/OPEN_API_DESIGN.md）有一个单独的沙箱站，例如 `https://sandbox.order.example.com`：同一套代码、单独的数据库，开发者在那里自己注册商家、建测试密钥（`hm_test_` 开头）、随便下单退款，外卖平台用测试接入方推单、收回调，都不碰正式站的店和钱。**每周日清空重建一次**（每个页面顶上都写着）。不搭也可以，正式站照常用。
+
+### 27.1 和正式站有什么不一样
+
+| | 沙箱站 |
+|---|---|
+| 密钥 | 只认 `hm_test_` 密钥和测试接入方；正式站的在这里不认，反过来也一样；额度是正式站的一半 |
+| 注册 | 验证码直接显示在页面上（`OTP_DEV_ECHO=true`，不发短信）；新注册的店自带 7 个演示商品（带辣度、加料选项）、两张桌、门店周围 3 公里的配送区，马上就能调接口 |
+| 外卖平台 | 平台管理员在沙箱后台另建接入方；接入方可以替门店接单、拒单、出餐、取消（`POST /platform/v1/sandbox/orders/{no}/accept`、`/reject`、`/ready`、`/cancel`），把整个流程和回调走一遍。这几个接口正式站没有 |
+| 地图 | 默认用测试的假地图（`GOOGLE_MAPS_API_KEY=stub`），不用申请谷歌密钥；想显示真地图就填真密钥 |
+| 平台管理员 | 每次重建由脚本按 `.env` 的 `ADMIN_PASSWORD` 重新建；**登录仍要验证器上的码**（页面不会显示验证码）。填了 `ADMIN_TWO_STEP_KEY` 的话每次重建后还是同一个验证器条目，不用重新扫码 |
+| 演示店 | 重建时载入演示数据（第 4 节的 `seed`），演示店铺账号密码都是 `demo1234`，谁都能登录看；不想要就 `SANDBOX_DEMO=no` |
+| 搜索引擎 | 必须 `SEO_NOINDEX=true`，不让收录 |
+
+启动检查（第 3 节）在沙箱站放过 `OTP_DEV_ECHO=true` 和测试用的 `stub`，但要求 `SEO_NOINDEX=true`，少了就不启动。`APP_SECRET`、`DATA_KEY` 照样要填，**和正式站用不一样的**。不要给沙箱配对象存储（第 21 节），文件留在它自己的数据库里，重建时一起清掉。
+
+### 27.2 搭起来
+
+一台小服务器就够（2 核 2 GB，和第 2 节一样；构建时要用内存）。也可以和正式站放在同一台，但要用另一个目录、另一个项目名和端口（下面的 `.env` 已经写好）。
+
+```bash
+git clone https://github.com/brianabc121/waimai.git /srv/waimai-sandbox
+cd /srv/waimai-sandbox
+cp deploy/env.sandbox.example .env
+nano .env    # 填每个 CHANGE：数据库密码、两个密钥、ADMIN_PASSWORD；PUBLIC_BASE_URL 改成沙箱的地址
+./deploy/sandbox-rebuild.sh   # 第一次就是建站
+```
+
+域名：在 DNS 加 `sandbox.order` 指向这台服务器，Caddy 加一段（端口按 `.env` 的 `HTTP_PORT`，默认 8010）：
+
+```
+sandbox.order.example.com {
+    reverse_proxy 127.0.0.1:8010 {
+        flush_interval -1
+    }
+}
+```
+
+打开 `https://sandbox.order.example.com/admin/login`，用 `admin` 和 `ADMIN_PASSWORD` 登录（第一次要用验证器扫码；填了 `ADMIN_TWO_STEP_KEY` 的话先在验证器里手动加这个密钥）。
+
+最后回到**正式站**的 `.env` 填 `OPEN_SANDBOX_URL=https://sandbox.order.example.com`，`docker compose up -d` 重启。正式站的开发者页 `/developers` 会在“快速开始”最上面请开发者先去沙箱试。
+
+### 27.3 每周重建
+
+`deploy/sandbox-rebuild.sh` 会删掉沙箱的数据库和文件（所有店、订单、密钥、接入方、Webhook 地址），重新构建、建库、建平台管理员、载入演示数据，最后看 `/readyz` 通了才算完。它只在沙箱自己的目录里跑：`.env` 不是 `OPEN_SANDBOX=true`、`COMPOSE_PROJECT_NAME` 不带 `sandbox`、或者正在跑的 api 不是沙箱，都直接拒绝，什么都不删，免得在正式站的目录里误跑。
+
+用跑 docker 的那个用户加定时任务（每周日凌晨 3:30，服务器时间）：
+
+```bash
+crontab -e
+# 加一行：
+30 3 * * 0  cd /srv/waimai-sandbox && SANDBOX_PULL=yes ./deploy/sandbox-rebuild.sh >> "$HOME/sandbox-rebuild.log" 2>&1
+```
+
+`SANDBOX_PULL=yes` 是先 `git pull` 拿最新代码，让沙箱和正式站跟着同一版走；不加就一直用目录里现在的代码。
+
+测试接入方、开发者的密钥和 Webhook 地址每周都会清掉，开发者页和每个页面顶上都写明了；外卖平台要长期联调的，请平台管理员重建后再给他们开一次接入方。
+

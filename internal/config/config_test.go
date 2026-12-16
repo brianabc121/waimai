@@ -154,6 +154,25 @@ func TestProductionProblems(t *testing.T) {
 	if p := c.ProductionProblems(); len(p) != 0 {
 		t.Fatalf("verify-full: %v", p)
 	}
+	// the open API's sandbox (docs/OPEN_API_DESIGN.md §10): codes on the
+	// page and the fake maps are what it is, out of search engines it must be
+	c = good
+	c.OpenSandbox, c.OTPDevEcho, c.GoogleMapsKey, c.MenuVisionModel, c.SEONoIndex = true, true, "stub", "stub", "true"
+	if p := c.ProductionProblems(); len(p) != 0 {
+		t.Fatalf("a sandbox: %v", p)
+	}
+	c.SEONoIndex = ""
+	if p := c.ProductionProblems(); len(p) != 1 || !strings.Contains(p[0], "SEO_NOINDEX") {
+		t.Fatalf("a sandbox search engines may list: %v", p)
+	}
+	c.SEONoIndex, c.WebhookLocal = "true", true
+	if p := c.ProductionProblems(); len(p) != 1 || !strings.Contains(p[0], "WEBHOOK_LOCAL") {
+		t.Fatalf("a sandbox's webhooks still stay outside: %v", p)
+	}
+	t.Setenv("OPEN_SANDBOX_URL", " https://sandbox.order.example.com/ ")
+	if u := Load().OpenSandboxURL; u != "https://sandbox.order.example.com" {
+		t.Fatalf("OPEN_SANDBOX_URL: %q", u)
+	}
 	// tests and demos are not checked
 	for _, base := range []string{"", "http://order.example.com", "https://localhost:8443"} {
 		c := good

@@ -16613,5 +16613,7 @@
  "oa.p.r.too_long": "Đã chọn hơn 31 ngày: hãy xem đơn gửi đến theo từng tháng",
  "ixp.full": "Toàn màn hình",
  "ixp.full_t": "Mở tin nhắn toàn màn hình trong thẻ mới",
- "oa.d.devpage": "Tài liệu đầy đủ cho nhà phát triển: mã mẫu, mã lỗi, kiểm tra chữ ký webhook, bộ sưu tập Postman"
+ "oa.d.devpage": "Tài liệu đầy đủ cho nhà phát triển: mã mẫu, mã lỗi, kiểm tra chữ ký webhook, bộ sưu tập Postman",
+ "oa.d.devpage": "Tài liệu đầy đủ cho nhà phát triển: mã mẫu, mã lỗi, kiểm tra chữ ký webhook, bộ sưu tập Postman",
+ "sb.bar": "Sandbox: dữ liệu thử, xóa sạch mỗi Chủ nhật"
 }

@@ -31,4 +31,9 @@ func TestSeedRefusesARealSite(t *testing.T) {
 			t.Errorf("the reason does not say which site and how to go on: %q", why)
 		}
 	}
+	// the open API's sandbox is made up: its demo stores are loaded there
+	// (its administrator is not: main)
+	if why := refuse(config.Config{PublicBaseURL: "https://sandbox.order.example.com", OpenSandbox: true}, ""); why != "" {
+		t.Errorf("the sandbox: %q", why)
+	}
 }

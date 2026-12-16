@@ -20,6 +20,12 @@ const spec = ref<Spec | null>(null)
 const plat = ref<Spec | null>(null)
 const failed = ref('')
 const sandbox = computed(() => !!spec.value?.info?.['x-hippo-sandbox'])
+// the sandbox's address, on the live site when there is one (OPEN_SANDBOX_URL)
+const sandboxURL = computed(() => {
+  const u = String(spec.value?.info?.['x-hippo-sandbox-url'] ?? '')
+  return !sandbox.value && /^https?:\/\//.test(u) ? u : ''
+})
+const keyPrefix = computed(() => sandbox.value ? 'hm_test_' : 'hm_live_')
 
 const lang = ref<Lang>((LANGS as readonly string[]).includes(keepGet('dv-lang') ?? '') ? keepGet('dv-lang') as Lang : 'curl')
 watch(lang, v => keepSet('dv-lang', v))
@@ -102,7 +108,7 @@ const firstCall = computed(() => {
 
 // ---- changelog, newest first ----
 const changes: [string, string][] = [
-  ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
+  ['2026-12-16', 'dv.c.7'], ['2026-12-16', 'dv.c.6'], ['2026-12-16', 'dv.c.5'], ['2026-12-16', 'dv.c.4'],
   ['2026-12-15', 'dv.c.3'], ['2026-12-15', 'dv.c.2'], ['2026-12-15', 'dv.c.1'],
 ]
 
@@ -169,6 +175,9 @@ onMounted(async () => {
 
         <section id="start">
           <h2>{{ t('dv.nav.start') }}</h2>
+          <p v-if="sandboxURL" class="dv-try" data-testid="dv-try">{{ t('dv.s.try') }}
+            <a :href="sandboxURL + '/developers'" rel="noopener">{{ sandboxURL }}</a></p>
+          <p v-if="sandbox" class="dv-try" data-testid="dv-try-here">{{ t('dv.s.try_here') }}</p>
           <h3>{{ t('dv.s.1') }}</h3>
           <p>{{ t('dv.s.1_text') }}</p>
           <h3>{{ t('dv.s.2') }}</h3>
@@ -183,7 +192,7 @@ onMounted(async () => {
           <h2>{{ t('dv.nav.basics') }}</h2>
           <dl class="kv">
             <dt>{{ t('dv.b.base') }}</dt><dd><code data-testid="dv-base">{{ openBase }}</code></dd>
-            <dt>{{ t('dv.b.auth') }}</dt><dd><code>Authorization: Bearer hm_live_…</code><br />{{ t('dv.b.auth_text') }}</dd>
+            <dt>{{ t('dv.b.auth') }}</dt><dd><code>Authorization: Bearer {{ keyPrefix }}…</code><br />{{ t('dv.b.auth_text') }}</dd>
             <dt>{{ t('dv.b.ids') }}</dt><dd>{{ t('dv.b.ids_text') }}</dd>
             <dt>{{ t('dv.b.money') }}</dt><dd>{{ t('dv.b.money_text') }}</dd>
             <dt>{{ t('dv.b.time') }}</dt><dd>{{ t('dv.b.time_text') }}</dd>
@@ -272,6 +281,8 @@ onMounted(async () => {
             <li><b>{{ t('dv.p.3') }}</b> {{ t('dv.p.3_text') }}</li>
             <li><b>{{ t('dv.p.4') }}</b> {{ t('dv.p.4_text') }}</li>
           </ol>
+          <p class="dv-try" data-testid="dv-sim">{{ t('dv.p.sim') }}
+            <a v-if="sandboxURL" :href="sandboxURL + '/developers#platform'" rel="noopener">{{ sandboxURL }}</a></p>
           <h3>{{ t('dv.p.ref') }}</h3>
           <div data-testid="dv-platform-ops">
             <OpBlock v-for="o in platOps" :key="o.method + o.path" :op="o" :base="platBase" env-var="HIPPO_TOKEN" :lang="lang"
@@ -320,6 +331,8 @@ onMounted(async () => {
 .dv-btn { border: 1px solid rgba(255,255,255,.6); background: transparent; color: #fff; padding: 4px 12px; border-radius: 6px;
   font-size: 14px; cursor: pointer; text-decoration: none; white-space: nowrap; }
 .dv-btn.primary { background: #fff; color: var(--dv-accent); border-color: #fff; }
+.dv-try { background: #f3f7ff; border-left: 3px solid #4a7bd0; padding: 8px 12px; border-radius: 4px; }
+.dv-try a { word-break: break-all; }
 .dv-sandbox { background: #fff4d6; color: #7a4b00; padding: 8px 20px; font-size: 14px; border-bottom: 1px solid #f0d58a; }
 .dv-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; }
 .dv-nav { position: sticky; top: 52px; align-self: start; display: flex; flex-direction: column; padding: 24px 12px; gap: 2px; }

@@ -464,6 +464,9 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 		return nil, err
 	}
 	out.User = u
+	// on the open API's sandbox the store starts with goods to call
+	// the API on (docs/OPEN_API_DESIGN.md §10)
+	a.SandboxStarter(ctx, out.BranchID, in.Modes)
 	return out, nil
 }
 

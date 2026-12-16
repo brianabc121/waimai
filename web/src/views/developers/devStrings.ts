@@ -24,6 +24,10 @@ extend({
   'dv.nav.downloads': ['下载', 'Downloads'],
 
   // quick start: make a key, call, hear a webhook
+  'dv.s.try': ['先在沙箱站试：那里注册商家时验证码直接显示在页面上，新店自带商品、桌台和配送区，下单、退款都不碰真钱；密钥是 hm_test_ 开头，每周日清空重建。',
+    'Try it on the sandbox first: signing up there shows the code on the page, a new store comes with goods, tables and a delivery area, and orders and refunds move no real money. Its keys start hm_test_; it is wiped every Sunday.'],
+  'dv.s.try_here': ['在这里注册商家时验证码直接显示在页面上；新店自带商品、桌台和配送区，开好两步验证就能建 hm_test_ 密钥。',
+    'Signing up here shows the code on the page; a new store comes with goods, tables and a delivery area, and once two-step sign-in is on you can make hm_test_ keys.'],
   'dv.s.1': ['1. 建一把密钥', '1. Make a key'],
   'dv.s.1_text': ['店主登录商家后台，打开“设置 › 开放接口”，先打开两步验证，再点“新建密钥”：选门店、勾权限（就是员工权限那张表）；动钱和顾客联系方式默认关着。密钥只显示这一次，存进你服务器的环境变量，不要写进代码，也不要发给别人。',
     "The owner signs in to the back office, opens Settings › Open API, turns on two-step sign-in and makes a key: its stores and permissions (the same list as staff roles); moving money and customers' contacts stay off until you turn them on. The key is shown this once: keep it in your server's environment, never in code or a chat."],
@@ -181,6 +185,8 @@ extend({
   'dv.p.4': ['状态和回调', 'States and callbacks'],
   'dv.p.4_text': ['骑手状态用 POST /orders/{no}/rider，顾客或平台取消用 /cancel，事后扣商家的钱用 /adjustments。商家接单、拒单、出餐、售罄、改商品目录，我们回调你的地址：签名和 Webhook 一样（用回调密钥），失败重试 24 小时。',
     "Send your rider's states with POST /orders/{no}/rider, a cancellation with /cancel and money taken back later with /adjustments. When the store accepts, rejects, finishes an order, sells out or changes its catalog, we call your address: signed as webhooks are (with the callback secret), tried again for 24 hours."],
+  'dv.p.sim': ['在沙箱站还能替门店操作，把整个流程走一遍：POST /platform/v1/sandbox/orders/{no}/accept（接单）、/reject（拒单）、/ready（出餐）、/cancel（门店取消），拒单和取消可以带 reason。回调照常发给你。',
+    'On the sandbox you can also act for the store and walk through the whole flow: POST /platform/v1/sandbox/orders/{no}/accept, /reject, /ready (all made) and /cancel (the store cancels); reject and cancel take a reason. The callbacks come to you as usual.'],
   'dv.p.callbacks': ['回调', 'Callbacks'],
   'dv.p.ref': ['接口', 'Endpoints'],
   'dv.cb.order.accepted': ['商家接单了', 'The store accepted the order'],
@@ -194,6 +200,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.7': ['沙箱站：新注册的商家自带演示商品、桌台和配送区；外卖平台在沙箱可以替门店接单、拒单、出餐、取消（/platform/v1/sandbox/…）。',
+    'The sandbox: a store signed up there comes with goods, tables and a delivery area; delivery platforms can accept, reject, finish and cancel for the store (/platform/v1/sandbox/…).'],
   'dv.c.6': ['开发者页上线；openapi.json 加上查询参数、Webhook 事件和默认额度；外卖平台接口也有 openapi.json（/platform/v1/openapi.json）。', 'This page; openapi.json gains the query parameters, the webhook events and the default limits; the delivery platform API has its own (/platform/v1/openapi.json).'],
   'dv.c.5': ['外卖平台推单接口 /platform/v1：换令牌、绑店、推单、骑手状态、取消、事后扣款、商品目录、营业状态和回调；新事件 order.amount_mismatch。', 'The delivery platform API /platform/v1: tokens, bindings, pushed orders, rider states, cancellations, adjustments, the catalog, store states and callbacks; the event order.amount_mismatch.'],
   'dv.c.4': ['动钱的写：退款、退货、结账优惠、改实收、平台扣款、储值充值和退储值（密钥要开“动钱”，每天有上限）；新事件 order.refunded、wallet.changed。', 'Writes that move money: refunds, returns, checkout discounts, adjusted totals, platform deductions, top-ups and stored value paid back (the key needs Money on; a daily cap); the events order.refunded and wallet.changed.'],

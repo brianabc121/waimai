@@ -14,11 +14,12 @@
 //
 // On a computer the top bar's message button opens the messages in a window
 // over the page (imPop.ts); the window stays, hidden, once opened.
-import { computed, defineAsyncComponent, h, type Component, type VNode } from 'vue'
+import { computed, defineAsyncComponent, h, ref, type Component, type VNode } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { OVER_PATH, overFrom } from './plazaOverlay'
 import { viewAsk } from './viewReason'
 import { imPop, popped } from './imPop'
+import { get } from './api'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
@@ -27,6 +28,10 @@ const MessagesPopup = defineAsyncComponent(() => import('./views/im/MessagesPopu
 const PlazaOverlay = defineAsyncComponent(() => import('./views/plaza/PlazaOverlay.vue'))
 // the platform says why it opens a conversation (docs/SECURITY_DESIGN.md SEC-8)
 const ViewReasonDialog = defineAsyncComponent(() => import('./views/admin/ViewReasonDialog.vue'))
+// the open API's sandbox says so on every page (docs/OPEN_API_DESIGN.md §10)
+const SandboxBar = defineAsyncComponent(() => import('./views/sandbox/SandboxBar.vue'))
+const sandbox = ref(false)
+get<{ sandbox?: boolean }>('/config').then(c => { sandbox.value = !!c.sandbox }, () => {})
 
 // the lists kept: the four channels of the plaza and a person's page
 const KEEP = ['PlazaHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
@@ -78,4 +83,5 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   <ViewReasonDialog v-if="viewAsk.open" />
   <MessagesPopup v-if="imPop.ever && !popped" />
   <CallLayer /><ClipToast /><HomeGuide />
+  <SandboxBar v-if="sandbox" />
 </template>

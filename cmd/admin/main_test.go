@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/brianabc121/waimai/internal/config"
+)
 
 // Review 5b80f72 B33-9: only no argument at all is "set the administrator's
 // password"; a mistyped or unfinished subcommand is an error.
@@ -26,6 +30,31 @@ func TestCommand(t *testing.T) {
 		got, err := command(c.args)
 		if got != c.want || (err != nil) != c.bad {
 			t.Errorf("command(%q) = %q, %v; want %q, error %v", c.args, got, err, c.want, c.bad)
+		}
+	}
+}
+
+// The open API's sandbox is wiped every week: its administrator may keep the
+// authenticator key from ADMIN_TWO_STEP_KEY. A real site refuses it.
+func TestSandboxKey(t *testing.T) {
+	const k = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+	live, sandbox := config.Config{}, config.Config{OpenSandbox: true}
+	for _, c := range []struct {
+		cfg  config.Config
+		key  string
+		want string
+		bad  bool
+	}{
+		{live, "", "", false},
+		{sandbox, "", "", false},
+		{sandbox, "  " + k + " ", k, false},
+		{live, k, "", true},
+		{sandbox, "not a key", "", true},
+		{sandbox, "JBSWY3DP", "", true},
+	} {
+		got, err := sandboxKey(c.cfg, c.key)
+		if got != c.want || (err != nil) != c.bad {
+			t.Errorf("sandbox %v, %q: %q, %v", c.cfg.OpenSandbox, c.key, got, err)
 		}
 	}
 }

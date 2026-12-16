@@ -49,8 +49,15 @@ func (c Config) ProductionProblems() []string {
 	if u, err := url.Parse(strings.TrimSpace(c.MediaURL)); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		out = append(out, "MEDIA_URL must name the media container (http://media:8090): ffmpeg and the uploaded spreadsheets stay out of the process that has the keys")
 	}
-	if c.OTPDevEcho {
-		out = append(out, "OTP_DEV_ECHO=true returns the sign-in codes in the answers: tests only")
+	// The open API's sandbox (docs/OPEN_API_DESIGN.md §10) is made up and
+	// rebuilt every week: anyone signs up there with the code shown on the
+	// page and the maps are the tests' fake; it must stay out of search
+	// engines.
+	if c.OTPDevEcho && !c.OpenSandbox {
+		out = append(out, "OTP_DEV_ECHO=true returns the sign-in codes in the answers: tests only (and the open API's sandbox, OPEN_SANDBOX=true)")
+	}
+	if c.OpenSandbox && strings.TrimSpace(strings.ToLower(c.SEONoIndex)) != "true" {
+		out = append(out, "SEO_NOINDEX must be true on the open API's sandbox (OPEN_SANDBOX=true): its made-up stores stay out of search engines")
 	}
 	if c.NewsFetchLocal {
 		out = append(out, "NEWS_FETCH_LOCAL=true lets the news reader fetch from this server's own network: tests only")
@@ -66,7 +73,7 @@ func (c Config) ProductionProblems() []string {
 		{"MENU_VISION_MODEL", c.MenuVisionModel}, {"TRACK17_KEY", c.Track17Key},
 		{"ASSISTANT_MODEL", c.AssistantModel}, {"TRANSLATE_PROVIDER", c.TranslateProvider},
 	} {
-		if strings.EqualFold(strings.TrimSpace(s.v), "stub") {
+		if strings.EqualFold(strings.TrimSpace(s.v), "stub") && !c.OpenSandbox {
 			out = append(out, s.key+"=stub is the tests' fake service")
 		}
 	}
