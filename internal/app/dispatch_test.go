@@ -96,15 +96,33 @@ func TestDispatchRiderOnlyWhenPacked(t *testing.T) {
 	}
 }
 
+// fakePushOn puts a fake push sender in place for one test. What earlier
+// tests queued runs first, and keys saved since are read now: a job that
+// reads the keys again (freshSettings: translations, menu images) puts the
+// configured senders back in place, and with a stale signature it would do
+// so in the middle of this test, the push then sent to nobody.
+func fakePushOn(t *testing.T, a *app.App) *fakePush {
+	t.Helper()
+	ctx := context.Background()
+	noErr(t, a.RunJobs(ctx))
+	changed, err := a.SettingsChanged(ctx)
+	noErr(t, err)
+	if changed {
+		noErr(t, a.ReloadSettings(ctx))
+	}
+	push := &fakePush{}
+	a.Push = map[string]app.PushSender{"android": push}
+	t.Cleanup(func() { a.Push = nil })
+	return push
+}
+
 // Several packed orders go to one rider in one tap (§7.1): all or none, one
 // push for the lot, a second tap with the same key changes nothing, and an
 // order someone gave away meanwhile stops the batch.
 func TestDispatchBatchAssign(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	s := newStore(t, true)
-	push := &fakePush{}
-	a.Push = map[string]app.PushSender{"android": push}
-	defer func() { a.Push = nil }()
+	push := fakePushOn(t, a)
 	_, err := a.RegisterDevice(ctx, s.rider1, "android", uniq("tok"), "1.0", "")
 	noErr(t, err)
 	_, err = a.RegisterDevice(ctx, s.rider2, "android", uniq("tok"), "1.0", "")
@@ -188,9 +206,7 @@ func TestDispatchBatchAssign(t *testing.T) {
 func TestDispatchTakeBack(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	s := newStore(t, true)
-	push := &fakePush{}
-	a.Push = map[string]app.PushSender{"android": push}
-	defer func() { a.Push = nil }()
+	push := fakePushOn(t, a)
 	_, err := a.RegisterDevice(ctx, s.rider1, "android", uniq("tok"), "1.0", "")
 	noErr(t, err)
 
