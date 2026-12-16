@@ -203,6 +203,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.9': ['改订单资料动钱：开了“动钱”的密钥能把订单改到别的配送区（配送费按新区重算，顾客少付的算进每天上限）；先报价 POST /orders/{order}/details/quote；顾客的申请 POST /orders/{order}/change-requests/{request}/accept、reject，订单详情带 change_request；新事件 order.change_requested。',
+    "Changing an order's details with money: a key with Money on moves an order to another delivery area (the fee as the new area's; what the customer pays less counts against the daily cap); quote first with POST /orders/{order}/details/quote; customers' requests: POST /orders/{order}/change-requests/{request}/accept and reject, the order carries change_request; the event order.change_requested."],
   'dv.c.8': ['改订单资料：POST /orders/{order}/details（联系人、电话、门牌、同一配送区里的地址、备注、预约时间，金额不变），GET /orders/{order}/changes；新事件 order.details_changed。',
     'Changing an order\'s details: POST /orders/{order}/details (the contact, phone, unit, the address within its delivery area, the note, the time; the amount stays), GET /orders/{order}/changes; the event order.details_changed.'],
   'dv.c.7': ['沙箱站：新注册的商家自带演示商品、桌台和配送区；外卖平台在沙箱可以替门店接单、拒单、出餐、取消（/platform/v1/sandbox/…）。',

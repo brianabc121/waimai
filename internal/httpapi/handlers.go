@@ -252,7 +252,7 @@ func customerView(o *app.Order) *app.Order {
 	}
 	o.VoidOpen, o.RefundOpen, o.OverpaidOpen = false, false, false
 	// the store's change of the details: the customer was told which fields
-	o.Changed = nil
+	o.Changed, o.NoteChange = nil, nil
 	// their own request to change it, without the store's areas and people
 	if o.ChangeRequest != nil {
 		o.ChangeRequest.ForCustomer()
@@ -1427,8 +1427,9 @@ func (s *Server) packOrder(c *gin.Context) {
 // contact details once the task is over.
 func riderView(o *app.Order) *app.Order {
 	o.Cash = nil
-	// what the customer asked for counts once the store said yes
-	o.ChangeRequest = nil
+	// what the customer asked for counts once the store said yes; the
+	// kitchen's 备注已改 is the kitchen's
+	o.ChangeRequest, o.NoteChange = nil, nil
 	if o.Delivery != nil && (o.Delivery.Status == "delivered" || o.Delivery.Status == "failed") {
 		o.CustomerPhone, o.AddressUnit, o.AddressNote = "", "", ""
 		o.ContactPhone, o.ContactWechat, o.ContactTelegram, o.AddressPhoto = "", "", "", false

@@ -79,6 +79,8 @@ await desk.waitForSelector('.detail:has-text("10F")')
 const before = amount(await desk.locator(`.ord:has-text("${orderNo}") .price`).innerText())
 await desk.click('.detail button:has-text("接单")')
 await desk.waitForSelector(tid('oe-open'))
+// the customer's page asks once the store has the order: wait for it accepted
+await desk.waitForSelector(`.ord:has-text("${orderNo}"):has-text("已接单")`)
 step(`the desk sees 10F and accepts it (${before})`)
 
 // ---- after: a new address in another area is a request with the money ----

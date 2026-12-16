@@ -582,12 +582,34 @@ type openOrderView struct {
 	// DetailsChangedAt: when the store last changed its details
 	// (docs/ORDER_EDIT_DESIGN.md §10)
 	DetailsChangedAt *string `json:"details_changed_at"`
-	UpdatedAt        string  `json:"updated_at"`
+	// ChangeRequest is the customer's latest request to change the order
+	// (order.change_requested, docs/ORDER_EDIT_DESIGN.md §7, §10)
+	ChangeRequest *openChangeRequestView `json:"change_request,omitempty"`
+	UpdatedAt     string                 `json:"updated_at"`
 	// Version is what a write's expected_version compares (another change
 	// since: 409 VERSION_CONFLICT); ManifestVersion moves with the goods on
 	// it, which a table's checkout compares.
 	Version         int `json:"version"`
 	ManifestVersion int `json:"manifest_version"`
+}
+
+// openChangeRequestView is a customer's request to change their order:
+// what they asked for (the contacts masked without the key's customer
+// contacts), the money as quoted to them, until when it may be answered
+// and how it ended.
+type openChangeRequestView struct {
+	ID           string            `json:"id"`
+	Status       string            `json:"status"`
+	Fields       []app.FieldChange `json:"fields"`
+	ZoneFrom     string            `json:"zone_from,omitempty"`
+	ZoneTo       string            `json:"zone_to,omitempty"`
+	Money        *app.ChangeMoney  `json:"money,omitempty"`
+	RejectReason string            `json:"reject_reason,omitempty"`
+	RejectNote   string            `json:"reject_note,omitempty"`
+	EndReason    string            `json:"end_reason,omitempty"`
+	ExpiresAt    string            `json:"expires_at"`
+	At           string            `json:"at"`
+	DecidedAt    *string           `json:"decided_at"`
 }
 
 type openBrandRef struct {
@@ -620,6 +642,11 @@ func openOrderOf(o *app.Order, m app.OpenOrderMeta, pii bool) openOrderView {
 		Version: o.Version, ManifestVersion: o.ManifestVersion}
 	if o.BrandID != 0 {
 		v.Brand = &openBrandRef{ID: sid(o.BrandID), Name: o.BrandName}
+	}
+	if r := o.ChangeRequest; r != nil {
+		v.ChangeRequest = &openChangeRequestView{ID: sid(r.ID), Status: r.Status, Fields: maskChanges(r.Fields, pii),
+			ZoneFrom: r.ZoneFrom, ZoneTo: r.ZoneTo, Money: r.Money, RejectReason: r.RejectReason, RejectNote: r.RejectNote,
+			EndReason: r.EndReason, ExpiresAt: tfmt(loc, r.ExpiresAt), At: tfmt(loc, r.At), DecidedAt: tfmtp(loc, r.DecidedAt)}
 	}
 	t := o.Totals
 	v.Amounts = openAmounts{Currency: cur, Subtotal: t.Subtotal, PackagingFee: t.PackagingFee, DeliveryFee: t.DeliveryFee,

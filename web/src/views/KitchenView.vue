@@ -16,6 +16,7 @@ import { addonNo, addons } from '../addon'
 import '../voids'
 import '../checklist'
 import { orderNoteText } from '../notes'
+import '../orderEdit'
 import RecipeCard from './training/RecipeCard.vue'
 import './training/itemStrings'
 import { tones } from '../tones'
@@ -225,7 +226,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
             <span v-if="!dine(o)" class="tag" :class="timerClass(waited(o), target)">{{ waited(o) }} {{ t('min') }}</span>
             <span v-else class="small muted">{{ o.public_no }}</span>
           </div>
-          <div v-if="orderNoteText(o)" class="banner warn small" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) }}</div>
+          <div v-if="orderNoteText(o) || o.note_change" class="banner warn small" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) || t('oe.k.note_none') }}<template v-if="o.note_change"> <span class="tag bad" data-testid="kds-note-changed">{{ t('oe.k.note_changed') }}</span><span v-if="o.note_change.from" class="kwas"> {{ t('oe.k.note_was') }}: <s>{{ o.note_change.from }}</s></span></template></div>
           <div v-for="it in lines(o)" :key="it.id" class="kline" :class="it.prep_status">
             <div class="grow">
               <div class="kname"><span v-if="baskets(o)" class="tag info" style="margin-inline-end:4px;vertical-align:middle">{{ t('basket_short', { n: it.basket }) }}</span><span v-if="it.rush_at && it.prep_status !== 'ready'" class="tag bad krush" data-testid="k-rush">{{ t('dd.k.rush') }}</span>{{ it.qty }} × {{ both(it.name, it.name_en) }}<span v-if="it.base_name" class="small muted" style="font-weight:400" data-testid="k-base-name">（{{ it.base_name }}）</span><button v-if="howTo(it)" class="khowto" data-act="how-to" @click="card = it">📖 {{ t('trn.card.' + (howTo(it) === 'none' ? 'recipe' : howTo(it))) }}</button><span v-if="dine(o)" class="small muted" style="font-weight:400"> · {{ t('batch_n', { n: it.batch_seq }) }}</span><span v-else-if="it.batch_seq > 1" class="small kadd" data-testid="k-addon-line"> · {{ t('ao.k', { n: addonNo(it.batch_seq) }) }}</span></div>
@@ -281,7 +282,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
             <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>
           </div>
-          <div v-if="orderNoteText(o)" class="banner warn small" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) }}</div>
+          <div v-if="orderNoteText(o) || o.note_change" class="banner warn small" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) || t('oe.k.note_none') }}<template v-if="o.note_change"> <span class="tag bad" data-testid="kds-note-changed">{{ t('oe.k.note_changed') }}</span><span v-if="o.note_change.from" class="kwas"> {{ t('oe.k.note_was') }}: <s>{{ o.note_change.from }}</s></span></template></div>
 
           <div v-if="addedTo(o) && o.bags && o.packing_status !== 'packed'" class="banner warn small" data-testid="k-repack">{{ t('ao.p.repack') }} · {{ t('bags') }} {{ o.bags }}</div>
           <template v-if="o.packing_status === 'waiting_items'">
