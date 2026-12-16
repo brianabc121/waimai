@@ -27,6 +27,9 @@ const (
 	MoveTopup             = "topup"
 	MoveTopupRevoke       = "topup_revoke"
 	MoveStoredCashout     = "stored_cashout"
+	// MoveAddress: another area of an order's place (docs/ORDER_EDIT_DESIGN.md
+	// §10, GZ13), what the customer pays less
+	MoveAddress = "address"
 )
 
 // keyMoneyMove counts amount against the cap of the key whose account

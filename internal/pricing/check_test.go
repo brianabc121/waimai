@@ -296,6 +296,15 @@ func TestPricingCheckSamples(t *testing.T) {
 			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 15000},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageDelivery, Amount: 15000}}},
 			want{ship: 15000, tax: 12321, total: 115000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{12321}}},
+		// GZ-S12 (GZ13, KF6): a key with 动钱 moves the 380.00 set from 萨尔塞多村 to 马卡蒂 CBD:
+		// 380 + 69 = 449.00 → 380 + 49 = 429.00, the 20.00 less counted against its cap of 25.00
+		// a day; back to 69.00 counts 0; 20.00 less again would make 40.00, over 25.00.
+		{"GZ-S12 密钥改资料前：萨尔塞多村 69", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 6900}},
+			want{total: 44900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"GZ-S12 (a) 密钥换到马卡蒂 CBD 49", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 42900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// LQ-S1 (docs/CASH_CHANGE_DESIGN.md §11, LQ1): the same 399.00 order, the rider on the way,
 		// 10% off: 380 − 30 = 350.00 of goods, 35.00 off them (the fee is not discounted),
 		// 350 − 35 + 49 = 364.00 at the door.

@@ -368,6 +368,9 @@ type Order struct {
 	// OldAddress is where the order went before its address last changed:
 	// every order whose address changed shows it (brian 2026-12-16).
 	OldAddress *OrderOldAddress `json:"old_address,omitempty"`
+	// NoteChange is the latest change of the order's note after it was
+	// placed: the kitchen marks the order out (备注已改, docs/ORDER_EDIT_DESIGN.md §16.6).
+	NoteChange *OrderNoteChange `json:"note_change,omitempty"`
 	// CustomerEdits is how many of their own changes the customer made
 	// (docs/ORDER_EDIT_DESIGN.md §7, Q11); ChangeRequest their latest
 	// request to change it, waiting for the store or answered.

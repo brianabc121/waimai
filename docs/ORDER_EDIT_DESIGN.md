@@ -370,3 +370,22 @@ brian 的要求：
 - **收件人的证件（清关资料）不在这里改**，照集运现有做法另外处理。
 - **地址在“出门派送”就关**，派送失败也不再打开（快递送的，地址已经交给快递）；自提点在包裹到点前都能换。
 - **上门服务改地址不单独推送给出发的人**：他们出发时在任务里看到的就是新地址；店里照样看到“资料已改”和原地址。改约和改地址分开做（改约照旧在“改约”里）。
+
+### 16.6 第二批下②（开放接口动钱、顾客申请的事件、后厨“备注已改”，第 10 节）
+
+- 迁移 `00290_order_edit_keys.sql`：`api_money_moves.kind` 加 `address`；触发器 `open_change_request_events`（顾客每提一张申请发一条 `order.change_requested`，`previous` 只有申请号、字段名、动不动钱、截止时间，不带值）。规则 **GZ13**、KF6 补“改资料换区记顾客少付的”，样例 **GZ-S12**，PRICING_CHECK.md 第 3 节第 87 格；余额样例 **B-S57**。
+- 后端：
+  - `editDetails` 动了钱（`p != nil`）时，在事务最后调 `keyMoneyMove(…, MoveAddress, total_from − total_to, 订单, 改动记录)`：人和顾客直接放过；没开“动钱”的密钥 `KEY_NOT_ALLOWED`；超了上限 `API_MONEY_CAP`，整个改动回滚。同意申请（`AcceptChangeRequest`）走同一段，也算。
+  - 密钥的 `NoMoney` 改成“没开动钱才是”：稳定接口和后台同款接口（`keyMovesNoMoney`）一样。开了的密钥换区、骑手出发后带 `delivery_fee` 手填配送费都和店员一样（GZ1–GZ9）。
+  - 稳定接口新增 `POST /open/v1/orders/{order}/details/quote`（报价，不写、不算额度）、`POST …/change-requests/{request}/accept`（可带 `expected_total`）、`POST …/change-requests/{request}/reject`（`reason` far / on_way / other，`note`）；`details` 加 `zone_id`、`expected_total`、`delivery_fee`。订单详情带 `change_request`（最近一张，没开顾客联系方式的字段打码）。
+  - `money_check.go` 的 KF6：`address` 那一行要是这张单自己的改动记录（`order_changes` 同一个 id、`greatest(total_from − total_to, 0)` 相等）。
+  - 订单带 `note_change`（最近一次改备注的改前改后和时间，`loadChanged` 第三个查询），只给后厨和店里：顾客页、骑手页去掉。
+- 页面：后厨屏的订单备注那一行（做菜和打包两个标签）改过的标红“备注已改”，后面带划掉的原备注，备注删光了写“（已删掉）”（`data-testid=kds-note-changed`）；Webhook 设置页事件名 `order.change_requested`；开发者页更新记录第 9 条；`order.edit` 权限说明改成“地址（换配送区时配送费跟着变）”。12 种语言。
+- 测试：`internal/pricing/check_test.go` 的 GZ-S12；`internal/app/order_edit_keys_test.go`（GZ-S12 每步 `checked`、KF6 认出多记一分、B-S57 `walletClean`）；`internal/httpapi/order_edit_keys_test.go`（`TestOrderEditOpenAPIMoney`：报价、换区、记额度、超上限、后台同款接口、后厨 `note_change`、顾客看不到、申请事件、密钥同意和不同意、打码）。
+
+我定的（brian 没单独说的）：
+
+- **密钥换区记“顾客少付的”**，和退货一样（变多记 0）：上限是防密钥让店里少收钱，多收的会在门口收、不算风险。
+- **开了“动钱”的密钥骑手出发后也能手填配送费**，和店员一样；没开的照旧 `EDIT_CLOSED`。
+- **同意不动钱的申请不用“动钱”**，动钱的申请要（没开回 `ZONE_CHANGE`）。
+- **后厨只看最近一次改备注**，一直标到订单离开后厨屏；顾客和骑手看不到这个标记（骑手照旧在任务卡看改了什么）。
