@@ -41,7 +41,9 @@ async function relocate() {
   if (before?.manual) setLoc({ ...before, manual: false })
   await locate()
   if (mall.loc?.source === 'gps') emit('close')
-  else { tried.value = true; if (before && !mall.loc) setLoc(before) }
+  // not found: the place chosen before comes back as it was, manual too, not
+  // the default address (review 5b80f72 F11a-2)
+  else { tried.value = true; if (before) setLoc(before) }
 }
 function useAddress(a: Address) { setLoc(fromAddress(a, true)); emit('close') }
 function picked(p: Picked) { setLoc({ source: 'place', lat: p.lat, lng: p.lng, name: p.name, manual: true }); emit('close') }

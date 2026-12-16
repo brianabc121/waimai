@@ -22,7 +22,9 @@ const tabs = computed(() => {
 })
 const ofTab = computed(() => {
   const tr = hireTree.value
-  if (!tr) return jobCats.value
+  // no row of industries (one industry or none): every kind on offer, or
+  // some could never be picked (F11b-10)
+  if (!tr || tabs.value.length <= 1) return jobCats.value
   if (!tab.value) {
     const common = COMMON.filter(c => jobCats.value.includes(c))
     return [...common, ...wants.value.filter(w => !common.includes(w))]

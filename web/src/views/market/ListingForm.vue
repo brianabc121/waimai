@@ -8,7 +8,8 @@
 // comes back with what to change.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { currencySymbol, t } from '../../i18n'
+import { currencySymbol, intlTag, t } from '../../i18n'
+import { ymd } from '../../seekerCard'
 import { LISTING_PHOTOS_MAX, catName, condName, createListing, editListing, fillListing, marketError, marketForm, myListing, type ListingIn, type ListingPhoto, type MarketForm } from '../../market'
 import { mall, regionName, shortPlace } from '../../mall'
 import { newKey } from '../../api'
@@ -33,8 +34,11 @@ let key = newKey()
 const gateNeed = computed(() => (form.value?.need ?? []).filter(n => n === 'age' || n === 'rules' || n === 'name'))
 const blocker = computed(() => (form.value?.need ?? []).find(n => n === 'order' || n === 'phone' || n === 'stopped') ?? '')
 const cur = computed(() => currencySymbol(form.value?.currency ?? ''))
-const ready = computed(() => f.photos.length > 0 && f.title.trim() && f.category && f.condition && (f.free || Number(f.price) > 0) && f.lat && f.lng && !uploading.value)
-const today = new Date().toISOString().slice(0, 10)
+// "回国清仓" needs its day, or it would go without a word (F11b-22)
+const ready = computed(() => f.photos.length > 0 && f.title.trim() && f.category && f.condition && (f.free || Number(f.price) > 0) && f.lat && f.lng && !uploading.value &&
+  (!f.leaving || !!f.leaving_on))
+// today on this device, not in UTC (F11b-21)
+const today = ymd(new Date())
 
 function here() {
   const l = mall.loc
@@ -75,11 +79,15 @@ async function join() {
 
 async function addPhotos(e: Event) {
   const input = e.target as HTMLInputElement
-  const files = [...(input.files ?? [])].slice(0, LISTING_PHOTOS_MAX - f.photos.length)
+  // the pictures still going up count too: two quick picks stay within the most (F11b-23)
+  const files = [...(input.files ?? [])].slice(0, Math.max(0, LISTING_PHOTOS_MAX - f.photos.length - uploading.value))
   input.value = ''
+  uploading.value += files.length
   for (const file of files) {
-    uploading.value++
-    try { f.photos.push(await postPhoto(file)) } catch { error.value = t('xz.e.photo') }
+    try {
+      const p = await postPhoto(file)
+      if (f.photos.length < LISTING_PHOTOS_MAX) f.photos.push(p)
+    } catch { error.value = t('xz.e.photo') }
     uploading.value--
   }
 }
@@ -157,7 +165,7 @@ async function publish() {
       <div v-else-if="blocker" class="card empty" data-testid="listing-blocked" :data-need="blocker">
         <template v-if="blocker === 'order'">{{ t('xz.e.need_order') }}<br /><router-link to="/" class="linkish">{{ t('xz.g.no_order') }} ›</router-link></template>
         <template v-else-if="blocker === 'phone'">{{ t('xz.g.phone', { prefix: form.phone_prefix ?? '' }) }}</template>
-        <template v-else>{{ form.stopped_until ? t('xz.e.stopped', { day: new Date(form.stopped_until).toLocaleDateString() }) : t('xz.e.stopped_forever') }}</template>
+        <template v-else>{{ form.stopped_until ? t('xz.e.stopped', { day: new Date(form.stopped_until).toLocaleDateString(intlTag()) }) : t('xz.e.stopped_forever') }}</template>
       </div>
 
       <form v-else class="lform" data-testid="listing-form" @submit.prevent="publish">
@@ -166,7 +174,7 @@ async function publish() {
             <img :src="p.url" alt="" @click="first(i)" />
             <button type="button" class="x" :aria-label="t('xz.delete')" @click="dropPhoto(i)">×</button>
           </div>
-          <label v-if="f.photos.length < LISTING_PHOTOS_MAX" class="ph add" data-testid="listing-photo-add">
+          <label v-if="f.photos.length + uploading < LISTING_PHOTOS_MAX" class="ph add" data-testid="listing-photo-add">
             <input type="file" accept="image/*" multiple hidden data-testid="listing-photo-input" @change="addPhotos" />
             <span>📷</span><small>{{ uploading ? t('loading') : t('xz.photos_n', { n: f.photos.length, max: LISTING_PHOTOS_MAX }) }}</small>
           </label>
@@ -199,7 +207,8 @@ async function publish() {
           <div class="row"><button type="button" class="btn small" data-testid="listing-here" @click="f.area = ''; here()">{{ t('xz.f_here') }}</button>
             <button type="button" class="btn small" @click="picking = true">{{ t('xz.f_pick') }}</button></div></div>
         <div class="fld col"><label class="ck sw"><span>{{ t('xz.f_leaving') }}</span><input v-model="f.leaving" type="checkbox" data-testid="listing-leaving" /></label>
-          <label v-if="f.leaving" class="row"><span class="small muted">{{ t('xz.f_leaving_on') }}</span><input v-model="f.leaving_on" type="date" :min="today" /></label></div>
+          <label v-if="f.leaving" class="row"><span class="small muted">{{ t('xz.f_leaving_on') }}</span><input v-model="f.leaving_on" type="date" :min="today" data-testid="listing-leaving-on" /></label>
+          <small v-if="f.leaving && !f.leaving_on" class="bad small" data-testid="listing-leaving-need">{{ t('xz.f_leaving_need') }}</small></div>
 
         <p class="small muted">{{ t('xz.f_level', { n: Math.max(0, form.today_max - form.today) }) }}<template v-if="form.held && !editing"> · {{ t('xz.held') }}</template>
           · <button type="button" class="linkish" @click="showBanned = !showBanned">{{ t('xz.f_banned') }}</button></p>
@@ -259,4 +268,5 @@ async function publish() {
 .banned { line-height: 1.7; color: #7a4c00; background: #fff8e8 !important; }
 .pickm { z-index: 90; }
 .sheet.tall { height: min(90vh, 720px); display: flex; flex-direction: column; }
+.bad { color: var(--red, #9b1c1c); }
 </style>

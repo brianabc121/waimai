@@ -50,7 +50,9 @@ const dial = ref(a && had ? had.dial : storeDial)
 const prefilled = !a && had?.dial === storeDial
 const asked = computed(() => CONTACT_FIELDS.filter(x => props.fields?.includes(x)))
 const f = reactive<AddressInput>({
-  contact_name: a?.contact_name ?? '', title: a?.title ?? 'mr', phone: had && (a || prefilled) ? had.local : '',
+  // a saved number that does not split into a known code stays in the box as
+  // it was saved, rather than an empty box (review 5b80f72 F12-10)
+  contact_name: a?.contact_name ?? '', title: a?.title ?? 'mr', phone: had && (a || prefilled) ? had.local : a && !had ? (a.phone ?? '') : '',
   place_name: a?.place_name ?? '', place_address: a?.place_address ?? '', place_id: a?.place_id ?? '', lat: a?.lat ?? null, lng: a?.lng ?? null,
   unit: a?.unit ?? '', note: a?.note ?? '', wechat: a?.wechat ?? '', telegram: a?.telegram ?? '', line: a?.line ?? '', whatsapp: a?.whatsapp ?? '',
   label: a?.label ?? '', is_default: a?.is_default ?? false,
@@ -217,7 +219,7 @@ async function choosePhoto(e: Event) {
     const small = await shrink(file)
     if (photo.fresh) URL.revokeObjectURL(photo.url)
     Object.assign(photo, { fresh: small, url: URL.createObjectURL(small), removed: false })
-  } catch { say(t('ad.e.photo'), true) }
+  } catch { say(t('ad.e.photo_read'), true) } // nothing is saved yet: only the picture failed (F12-13)
 }
 function removePhoto() {
   if (photo.fresh) URL.revokeObjectURL(photo.url)

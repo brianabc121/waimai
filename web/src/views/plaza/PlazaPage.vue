@@ -10,7 +10,7 @@
 // first, as with MePage. narrow: a form or a list of one's own, 640 wide in
 // the middle (§11). #right: the page's buttons, in the bar of a phone and an
 // iPad, above the page on a computer.
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loginRoute } from '../../customer'
 import { t } from '../../i18n'
@@ -31,15 +31,21 @@ const route = useRoute(), router = useRouter()
 const HOME = { feed: '/plaza', news: '/news', market: '/market', jobs: '/jobs' } as const
 const city = ref('')
 const ready = ref(props.open)
-onMounted(async () => {
-  if (!tablet.value) return
-  if (!props.open) {
+// Run when the iPad or computer layout shows, also after a window turned or
+// grew past 768 px once the page was open: the sign-in check and the city
+// then, not only on the first look (F11a-12).
+let checked = false, cityRead = false
+watch([tablet, wide], async ([tab, w]) => {
+  if (!tab) return
+  if (!props.open && !checked) {
+    checked = true
     if (!(await loadProfile())) { await router.replace(loginRoute(route.fullPath)); return }
     ready.value = true
   }
-  if (!wide.value) return
+  if (!w || cityRead) return
+  cityRead = true
   try { city.value = (await chosenCity())?.name ?? '' } catch { /* the column goes without the city */ }
-})
+}, { immediate: true })
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace(props.back) }
 </script>
 

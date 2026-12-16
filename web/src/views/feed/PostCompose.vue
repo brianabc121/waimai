@@ -83,7 +83,11 @@ async function addPics(e: Event) {
   for (const file of files) {
     if (!/^image\/(jpeg|png|webp|gif|heic|heif)$/.test(file.type)) { error.value = t('ps.e_type'); continue }
     uploading.value++
-    try { f.media.push(await uploadPostImage(props.bid, file)) } catch (err) { error.value = (err as Error).message } finally { uploading.value-- }
+    try {
+      const m = await uploadPostImage(props.bid, file)
+      // one video or some pictures, never both, and no more than the most (F11a-9)
+      if (!hasVideo.value && pics.value.length < POST_IMAGES_MAX) f.media.push(m)
+    } catch (err) { error.value = (err as Error).message } finally { uploading.value-- }
   }
 }
 async function addVideo(e: Event) {
@@ -97,7 +101,8 @@ async function addVideo(e: Event) {
   try {
     const info = await videoInfo(file)
     if (info.secs > VIDEO_MAX_SECS + 0.5) { error.value = t('ps.e_video_long', { n: VIDEO_MAX_SECS }); return }
-    f.media = [await uploadPostVideo(props.bid, file, info)]
+    const m = await uploadPostVideo(props.bid, file, info)
+    if (!f.media.length) f.media = [m]
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('ps.e_type')
   } finally { uploading.value-- }
@@ -208,8 +213,9 @@ async function save() {
               <span v-if="m.t === 'image' && pics.length > 1" class="mv">
                 <button type="button" :disabled="i === 0" @click="move(m, -1)">‹</button><button type="button" :disabled="i === f.media.length - 1" @click="move(m, 1)">›</button></span>
             </div>
-            <button v-if="!hasVideo && pics.length < POST_IMAGES_MAX" type="button" class="add" data-testid="pc-add-pic" @click="picInput?.click()">＋<small>{{ t('ps.add_pic') }}</small></button>
-            <button v-if="!f.media.length" type="button" class="add" data-testid="pc-add-video" @click="videoInput?.click()">▶<small>{{ t('ps.add_video') }}</small></button>
+            <!-- nothing more while something is still going up (F11a-9) -->
+            <button v-if="!hasVideo && pics.length < POST_IMAGES_MAX" type="button" class="add" data-testid="pc-add-pic" :disabled="uploading > 0" @click="picInput?.click()">＋<small>{{ t('ps.add_pic') }}</small></button>
+            <button v-if="!f.media.length" type="button" class="add" data-testid="pc-add-video" :disabled="uploading > 0" @click="videoInput?.click()">▶<small>{{ t('ps.add_video') }}</small></button>
             <span v-if="uploading" class="muted small up">{{ t('ps.uploading') }}</span>
           </div>
           <input ref="picInput" type="file" accept="image/*" multiple hidden data-testid="pc-pic-input" @change="addPics" />

@@ -29,6 +29,7 @@ async function load() {
   try {
     const [f, j, a] = await Promise.all([hireForm(bid), storeJobList(bid), hireActions(bid).catch(() => ({ actions: [] as ModAction[] }))])
     form.value = f; jobs.value = j.jobs; actions.value = a.actions
+    error.value = '' // a reading that failed before is over (F11b-17)
   } catch (e) { error.value = hireError(e) }
 }
 onMounted(async () => {
@@ -43,8 +44,10 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
 function startNew() { if (form.value) editing.value = { id: 0, job: blankJob(form.value) } }
 function edit(j: StoreJob) { editing.value = { id: j.id, job: jobInOf(j) } }
 async function done(status: string) {
+  // a change to a job (filled or closed, maybe) is saved, not "just posted" (F11b-25)
+  const changed = !!editing.value?.id
   editing.value = null
-  note.value = status === 'pending' ? t('hr.saved_pending') : t('hr.saved_published')
+  note.value = status === 'pending' ? t('hr.saved_pending') : changed ? t('hr.saved') : t('hr.saved_published')
   await load()
 }
 async function act(f: () => Promise<unknown>) {
@@ -54,6 +57,8 @@ async function act(f: () => Promise<unknown>) {
 }
 const remove = (j: StoreJob) => { if (confirm(t('hr.delete_confirm'))) void act(() => deleteJob(bid, j.id)) }
 const full = (j: StoreJob) => { if (confirm(t('hr.full_confirm'))) void act(() => jobPhase(bid, j.id, 'full')) }
+// closing asks too, as a person's page does (F11b-20)
+const closeJob = (j: StoreJob) => { if (confirm(t('hr.close_confirm'))) void act(() => jobPhase(bid, j.id, 'closed')) }
 const expired = (j: StoreJob) => new Date(j.expires_at).getTime() < Date.now()
 function statusOf(j: StoreJob): { text: string; cls: string } {
   if (j.status === 'removed') return { text: t('hr.st.removed'), cls: 'bad' }
@@ -133,7 +138,7 @@ const storeOff = computed(() => actions.value.find(a => a.kind === 'hire_off' &&
             <template v-if="j.status !== 'removed'">
               <button class="op" :disabled="busy || !canPost" data-testid="job-edit" @click="edit(j)">{{ t('hr.edit') }}</button>
               <button v-if="j.phase === 'open' && !expired(j)" class="op" :disabled="busy" data-testid="job-full" @click="full(j)">{{ t('hr.mark_full') }}</button>
-              <button v-if="j.phase === 'open' && !expired(j)" class="op" :disabled="busy" data-testid="job-close" @click="act(() => jobPhase(bid, j.id, 'closed'))">{{ t('hr.close') }}</button>
+              <button v-if="j.phase === 'open' && !expired(j)" class="op" :disabled="busy" data-testid="job-close" @click="closeJob(j)">{{ t('hr.close') }}</button>
               <button v-if="j.phase !== 'open' && !expired(j)" class="op" :disabled="busy || !canPost" data-testid="job-reopen" @click="act(() => jobPhase(bid, j.id, 'open'))">{{ t('hr.reopen') }}</button>
               <button v-if="j.reminded || expired(j) || j.phase === 'expired'" class="op" :disabled="busy || !canPost" data-testid="job-renew" @click="act(() => renewJob(bid, j.id))">{{ t('hr.renew') }}</button>
             </template>

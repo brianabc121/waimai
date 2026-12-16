@@ -77,6 +77,7 @@ extend({
   'ad.f.photo': ['门口照片', 'Door photo'], 'ad.f.photo_hint': ['方便骑手找到门口', 'Helps the rider find your door'],
   'ad.f.photo_add': ['拍照或选图', 'Take or choose a photo'], 'ad.f.photo_change': ['换一张', 'Replace'], 'ad.f.photo_remove': ['删除照片', 'Remove'],
   'ad.e.photo': ['地址已保存，但照片没有传上去，请稍后在“修改地址”里重试', 'The address is saved, but the photo did not upload. Try again from "Edit address".'],
+  'ad.e.photo_read': ['这张照片读不出来，请换一张（JPG 或 PNG）', 'This picture cannot be read. Please pick another (JPG or PNG).'],
   'oc.wechat': ['微信', 'WeChat'], 'oc.telegram': ['Telegram', 'Telegram'], 'oc.line': ['LINE', 'LINE'], 'oc.whatsapp': ['WhatsApp', 'WhatsApp'], 'oc.door_photo': ['门口照片', 'Door photo'], 'oc.view': ['查看', 'View'],
   'oc.ordered_by': ['下单账号', 'Ordered by'],
   'co.add_address': ['添加收货地址', 'Add a delivery address'], 'co.title': ['结算', 'Checkout'],

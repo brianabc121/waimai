@@ -15,7 +15,8 @@ import { postEvent, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
-import { blocked, fresh, fx, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
+import { blocked, dropped, fresh, fx, hidBrand, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
+import { toClipboard } from '../../cardClip'
 
 // src: where the post is shown, for what it brings (§5.3)
 // split: the pictures are shown beside it, large (PostPanes on a computer)
@@ -122,11 +123,15 @@ const link = () => `${location.origin}/p/${p.value.id}`
 async function share() {
   menu.value = false
   const url = link()
-  try {
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ url }); return }
-    await navigator.clipboard.writeText(url)
-    note(t('pz.copied'))
-  } catch { /* the reader closed the sheet */ }
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ url }); return } catch (e) {
+      // the reader closed the sheet; anything else falls back to copying (F11a-20)
+      if (e instanceof DOMException && e.name === 'AbortError') return
+    }
+  }
+  // the clipboard, or the old way where there is none; a note either way
+  if (await toClipboard(url)) note(t('pz.copied'))
+  else note(t('pz.copy_failed', { url }))
 }
 async function block() {
   menu.value = false
@@ -138,13 +143,13 @@ async function hide() {
   menu.value = false
   const b = p.value.brand_id
   if (!b || !(await signedIn(router, props.slug)) || !confirm(t('pz.hide_store_confirm'))) return
-  try { await hideBrand(b, true); note(t('pz.hidden_store')); emit('gone') } catch (e) { note(plazaError(e)) }
+  try { await hideBrand(b, true); note(t('pz.hidden_store')); hidBrand(b); emit('gone') } catch (e) { note(plazaError(e)) }
 }
 function edit() { menu.value = false; void router.push(`/plaza/edit/${p.value.id}`) }
 async function remove() {
   menu.value = false
   if (!confirm(t('pz.delete_confirm'))) return
-  try { await deleteMyPost(p.value.id); note(t('pz.deleted')); emit('gone') } catch (e) { note(plazaError(e)) }
+  try { await deleteMyPost(p.value.id); note(t('pz.deleted')); dropped(p.value.id); emit('gone') } catch (e) { note(plazaError(e)) }
 }
 </script>
 

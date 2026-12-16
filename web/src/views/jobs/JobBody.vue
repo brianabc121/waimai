@@ -7,7 +7,7 @@
 // §10, 效果图 08), it stays in view as the list goes down, scrolls on its
 // own, and "投递" is at its bottom right; another job picked on the left
 // comes into the same pane.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
@@ -19,7 +19,8 @@ import ApplySheet from './ApplySheet.vue'
 import JobReport from './JobReport.vue'
 
 const props = defineProps<{ id: string | number; pane?: boolean }>()
-const emit = defineEmits<{ applied: [id: number] }>()
+// applied: the job's id (the list marks jobs by it), not the application's (F11b-3)
+const emit = defineEmits<{ applied: [jobID: number] }>()
 const route = useRoute(), router = useRouter()
 const job = ref<JobDetail | null>(null)
 const error = ref(''), note = ref('')
@@ -36,6 +37,10 @@ async function load() {
 }
 // another job picked on the left: the pane shows it from its top
 watch(() => props.id, () => { applying.value = false; reporting.value = false; scroller.value?.scrollTo({ top: 0 }); void load() })
+// kept while one looks at something else (the list keeps its pane): read again
+// when it shows, so an application made or withdrawn elsewhere shows (F11b-4)
+let shown = false
+onActivated(() => { if (shown) void load(); shown = true })
 // back from the card page with "回去投递" (?apply=1): the sheet opens again
 onMounted(async () => {
   await load()
@@ -80,7 +85,14 @@ async function share() {
     await navigator.clipboard.writeText(url); say(t('jb.copied'))
   } catch { /* the reader closed the share sheet */ }
 }
-function applied(id: number) { applying.value = false; say(t('jb.apply_done')); emit('applied', id); void router.push(`/me/jobs/${id}`) }
+// The pane says "已投递" at once, whatever page it comes back to (F11b-4);
+// the application's id is only for the page it goes to.
+function applied(appID: number) {
+  applying.value = false; say(t('jb.apply_done'))
+  const j = job.value
+  if (j) { j.applied = { id: appID, status: 'new', thread_id: j.applied?.thread_id ?? 0 }; emit('applied', j.id) }
+  void router.push(`/me/jobs/${appID}`)
+}
 </script>
 
 <template>

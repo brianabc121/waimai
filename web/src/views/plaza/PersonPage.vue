@@ -18,7 +18,7 @@ import { avatarOf } from '../../posts'
 import { vPostSeen } from '../../postStats'
 import { storePath } from '../../site'
 import FeedDialogs from '../feed/FeedDialogs.vue'
-import { fx, note, reportIt, signedIn } from '../feed/feed'
+import { fx, gonePost, note, reportIt, signedIn } from '../feed/feed'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import { personListings, type ListingCard } from '../../market'
@@ -39,14 +39,24 @@ async function loadSells() {
 }
 watch(() => [tab.value, page.value?.selling ?? 0, page.value?.hidden] as const, ([tb, n, hid]) => { if (n && (tb === 'selling' || hid)) void loadSells() })
 
+// Each load knows which person and which turn it was for: an answer for
+// another page, or an older one, is dropped. "更多" that fails keeps the page
+// and says so in a note; the error bar is only for the page itself (F11a-16).
+let seq = 0
 async function load(more = false) {
+  const n = ++seq, who = props.handle
   busy.value = true
+  if (!more) error.value = ''
   try {
-    const p = await personPage(props.handle, more && page.value ? page.value.grid.length : 0)
+    const p = await personPage(who, more && page.value ? page.value.grid.length : 0)
+    if (n !== seq || who !== props.handle) return
     page.value = more && page.value ? { ...p, grid: [...page.value.grid, ...p.grid] } : p
     document.title = p.name
-  } catch (e) { error.value = plazaError(e) }
-  busy.value = false
+  } catch (e) {
+    if (n !== seq) return
+    if (more && page.value) note(plazaError(e))
+    else error.value = plazaError(e)
+  } finally { if (n === seq) busy.value = false }
 }
 onMounted(() => load())
 watch(() => props.handle, () => { page.value = null; sells.value = null; void load() })
@@ -78,6 +88,11 @@ async function block(on: boolean) {
 }
 // blocked from the report sheet: the page says so
 watch(() => fx.blocked, h => { if (h === props.handle) void load() })
+// a post deleted in the window over the page leaves the grid too (F11a-8)
+watch(() => fx.dropped.length, () => {
+  const p = page.value
+  if (p && p.grid.some(x => gonePost(x))) p.grid = p.grid.filter(x => !gonePost(x))
+})
 </script>
 
 <template>
@@ -139,7 +154,8 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
           <h3 class="sellh">{{ t('xz.my.selling') }} {{ page.selling }}</h3>
           <ListingGrid :items="sells" :seller="false" over />
         </div>
-        <template v-else>
+        <!-- the tabs only on a page that is not kept to oneself (F11a-4) -->
+        <template v-if="!page.hidden">
           <nav class="tabs">
             <button type="button" :class="{ on: tab === 'posts' }" data-testid="person-tab-posts" @click="tab = 'posts'">{{ t('pz.posts_n') }} {{ page.posts }}</button>
             <button v-if="page.stores.length" type="button" :class="{ on: tab === 'stores' }" data-testid="person-tab-stores" @click="tab = 'stores'">{{ t('pz.stores_eaten') }} {{ page.stores.length }}</button>

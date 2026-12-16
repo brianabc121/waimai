@@ -86,3 +86,18 @@ test('a name that says Mr or Ms itself', () => {
   assert.equal(saysTitle('陈志明'), false)
   assert.equal(saysTitle('先生'), false) // only a title, no name before it
 })
+
+// review 5b80f72 F12-1: Mr / Ms only as a word of their own
+test('a name that only ends in the letters of a title', () => {
+  assert.deepEqual(who('John Williams', ''), { base: 'john williams', title: '' })
+  assert.deepEqual(who('Adams', 'mr'), { base: 'adams', title: 'mr' })
+  assert.equal(saysTitle('John Williams'), false)
+  assert.equal(saysTitle('Amr'), false)
+  assert.notEqual(personKey('Amr', 'mr'), personKey('A', 'mr'))
+  // the words of their own still count
+  assert.deepEqual(who('Lisa Ms', ''), { base: 'lisa', title: 'ms' })
+  assert.deepEqual(who('Lisa Wong (Ms)', ''), { base: 'lisa wong', title: 'ms' })
+  assert.deepEqual(who('Tom Mr.', ''), { base: 'tom', title: 'mr' })
+  assert.deepEqual(who('Anna Miss', ''), { base: 'anna', title: 'ms' })
+  assert.equal(saysTitle('陈小姐'), true)
+})

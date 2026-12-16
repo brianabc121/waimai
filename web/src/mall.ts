@@ -6,6 +6,7 @@ import { loadCustomer } from './customer'
 import { extend, locale, pick, t } from './i18n'
 import { mapsKey, placeName } from './maps'
 import type { ChainRef } from './mallBrand'
+import { metresText } from './metres'
 
 export interface MallCategory { id: number; code: string; name: string; name_en: string; name_tr?: string; icon: string; sort: number; active: boolean }
 export interface MallBanner { id: number; title: string; title_en: string; subtitle: string; subtitle_en: string; title_tr?: string; subtitle_tr?: string; link_slug: string; link_url: string; image_url: string; sort: number; active: boolean }
@@ -61,7 +62,10 @@ export const mallCountry = () => mall.loc?.region?.country_code || mall.country
 
 export function setLoc(l: MallLoc | null) {
   mall.loc = l
-  if (l) { localStorage.setItem(KEY, JSON.stringify(l)); mall.denied = false } else localStorage.removeItem(KEY)
+  if (l) mall.denied = false
+  // a phone that keeps nothing (a private window, full) still has the place
+  // for this visit (review 5b80f72 F11a-11)
+  try { if (l) localStorage.setItem(KEY, JSON.stringify(l)); else localStorage.removeItem(KEY) } catch { /* kept for this visit only */ }
 }
 // The spot a new address or a map should start from, if one is known.
 export const mallSpot = (): { lat: number; lng: number } | null => {
@@ -159,7 +163,8 @@ export function cartCount(slug: string): number {
   } catch { return 0 }
 }
 
-export const distanceText = (m: number) => m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`
+// rounded first: 996 m is 1.0 km, not "1000 m" (review 5b80f72 F11a-22)
+export const distanceText = (m: number) => metresText(m)
 export const catName = (c: MallCategory) => c.name_tr || pick(c.name, c.name_en)
 export const bannerTitle = (b: MallBanner) => b.title_tr || pick(b.title, b.title_en)
 export const bannerSub = (b: MallBanner) => b.subtitle_tr || pick(b.subtitle, b.subtitle_en)

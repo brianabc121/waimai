@@ -56,7 +56,7 @@ function fitAll() {
   else if (all.value.length === 1) map.value?.setView({ center: all.value[0], zoom: 15 })
 }
 function onReady() { ready.value = true; fitAll(); focusKey(props.focus); void repaint() }
-watch(() => props.data, () => { sel.value = null; fitAll(); void repaint() })
+watch(() => props.data, () => { sel.value = null; stack.value = null; fitAll(); void repaint() })
 watch(() => props.focus, k => focusKey(k))
 function focusKey(k?: string) {
   const p = k ? pts.value.find(x => x.key === k) : undefined
@@ -75,12 +75,20 @@ function dots(px: (l: LatLng) => Pt) {
   const z = map.value?.view.zoom ?? 0
   return cluster(ds, z >= 17 ? 1 : 56)
 }
+// Addresses on the very same spot (or the map as close as it goes) never come
+// apart by zooming: they open as a list to pick one from (review 5b80f72 F12-5).
+const stack = ref<MapPoint[] | null>(null)
 function openCluster(c: { items: Dot[]; x: number; y: number }) {
+  stack.value = null
   if (c.items.length === 1) { sel.value = c.items[0].p; return }
   const m = map.value!
+  const first = c.items[0].p
+  const oneSpot = c.items.every(d => Math.abs(d.p.lat - first.lat) < 1e-6 && Math.abs(d.p.lng - first.lng) < 1e-6)
+  if (oneSpot || m.view.zoom >= 18.5) { sel.value = null; stack.value = c.items.map(d => d.p); return }
   const ls = c.items.map(d => [d.p.lat, d.p.lng] as LatLng)
   m.fit(ls, 19)
 }
+function fromStack(p: MapPoint) { stack.value = null; sel.value = p }
 
 // The heat: painted for the box on screen, after the map settles.
 const heat = ref<{ href: string; x: number; y: number; w: number; h: number; zoom: number } | null>(null)
@@ -103,15 +111,17 @@ onBeforeUnmount(() => clearTimeout(timer))
 const heatShown = computed(() => heat.value && mode.value !== 'pins' && map.value && Math.abs(heat.value.zoom - map.value.view.zoom) < 1e-6)
 
 // Where the open card goes: beside its dot, kept inside the map.
-const card = computed(() => {
-  const m = map.value, p = sel.value
+const card = computed(() => cardBeside(sel.value))
+const stackCard = computed(() => cardBeside(stack.value?.[0] ?? null))
+function cardBeside(p: MapPoint | null) {
+  const m = map.value
   if (!m || !p) return null
   const o = origin(), q = m.px([p.lat, p.lng]), x = q.x - o.x, y = q.y - o.y
   const W = Math.min(260, m.size.w - 24)
   const left = Math.max(12, Math.min(m.size.w - W - 12, x + 18 + W > m.size.w ? x - W - 18 : x + 18))
   const top = Math.max(56, Math.min(m.size.h - 210, y - 90))
   return { left: left + 'px', top: top + 'px', width: W + 'px' }
-})
+}
 const two = (n: number) => String(n).padStart(2, '0')
 function when(iso: string) { const d = new Date(iso); return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}` }
 const gmaps = (p: { lat: number; lng: number }) => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`
@@ -122,7 +132,7 @@ function setType(m: 'roadmap' | 'satellite') { mapType.value = m; map.value?.set
 <template>
   <div class="dm-wrap">
     <div class="dm-map card">
-      <MapCanvas ref="map" :maps-key="mapsKey" :initial="initial" class="dm-canvas" data-testid="delivery-map" @ready="onReady" @click="sel = null">
+      <MapCanvas ref="map" :maps-key="mapsKey" :initial="initial" class="dm-canvas" data-testid="delivery-map" @ready="onReady" @click="sel = null; stack = null">
         <template #default="{ px }">
           <image v-if="heatShown" :href="heat!.href" :x="heat!.x" :y="heat!.y" :width="heat!.w" :height="heat!.h" data-testid="heat-layer" />
           <g v-if="showZones && !admin">
@@ -158,6 +168,10 @@ function setType(m: 'roadmap' | 'satellite') { mapType.value = m; map.value?.set
             <b class="small">{{ t('da.legend') }}</b>
             <div class="dm-grad" :style="{ background: HEAT_GRADIENT }"></div>
             <div class="row between small muted"><span>{{ t('da.less') }}</span><span>{{ t('da.more') }}</span></div>
+          </div>
+          <div v-if="stack && stackCard" class="mapc-float dm-card" :style="stackCard" data-testid="map-stack" @click.stop>
+            <div class="row between"><b class="grow">{{ t('da.same_spot', { n: stack.length }) }}</b><button type="button" class="btn link" :aria-label="t('da.close')" @click="stack = null">✕</button></div>
+            <button v-for="p in stack" :key="p.key" type="button" class="dm-pick row between small" data-testid="map-stack-item" @click="fromStack(p)"><span class="grow ell">{{ p.line }}</span><b>{{ p.n }}</b></button>
           </div>
           <div v-if="sel && card" class="mapc-float dm-card" :style="card" data-testid="map-card" @click.stop>
             <div class="row between"><b class="grow">{{ sel.line }}</b><button type="button" class="btn link" :aria-label="t('da.close')" @click="sel = null">✕</button></div>
@@ -237,4 +251,5 @@ function setType(m: 'roadmap' | 'satellite') { mapType.value = m; map.value?.set
   .dm-seg button { padding: 6px 9px; }
   .dm-legend { width: 150px; }
 }
+.dm-pick { width: 100%; border: 0; border-top: 1px solid #eee; background: none; padding: 6px 0; text-align: start; cursor: pointer; font: inherit; gap: 8px; }
 </style>

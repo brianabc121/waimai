@@ -78,10 +78,13 @@ const asked = (offset: number, isFar = false) => ({
   min_pay: Number(ask.minPay) > 0 ? Math.round(Number(ask.minPay) * 100) : undefined, min_unit: Number(ask.minPay) > 0 ? ask.minUnit : undefined,
   km: ranged.value ? ask.km : undefined, plaza: city.value?.id, far: isFar ? 1 as const : undefined, offset,
 })
+// what the filter asks, and what the list on the page was read for
+function filterKey() { return [ask.kind, ask.poster, ask.perks.join(','), ask.lang, ask.minPay, ask.minUnit].join('|') }
+let listedFilter = ''
 async function load(reset = true) {
   const n = ++seq
   busy.value = true; error.value = ''
-  if (reset) { far.value = []; farMore.value = false }
+  if (reset) { far.value = []; farMore.value = false; listedFilter = filterKey() }
   try {
     const p = await jobs(asked(reset ? 0 : list.value?.length ?? 0))
     if (n !== seq) return
@@ -106,8 +109,10 @@ async function loadFar() {
 }
 watch(() => [spot.value?.lat, spot.value?.lng, ask.ind, ask.cat, ask.q, ask.sort, ask.km, city.value?.id].join('|'), () => void load())
 function pickCity(c: PlazaCity) { pick(c) }
-// on a computer a filter takes effect at once (the sheet of a phone waits for "看职位")
-watch(() => [ask.kind, ask.poster, ask.perks.join(','), ask.lang, ask.minPay, ask.minUnit].join('|'), () => { if (wide.value) void load() })
+// On a computer a filter takes effect at once. The sheet of a phone waits
+// for "看职位", but however it closes (a tap beside it, "重置" on the page),
+// the list is read again when what is asked is not what it shows (F11b-7).
+watch(() => [filterKey(), showFilter.value] as const, ([k, open]) => { if ((wide.value || !open) && k !== listedFilter) void load() })
 // how many of "更多条件" (the least pay, the language) are asked
 const moreN = computed(() => (ask.lang ? 1 : 0) + (Number(ask.minPay) > 0 ? 1 : 0))
 // what is asked, in a few words, at the end of the second row on a computer
@@ -131,7 +136,7 @@ function jobTo(id: number): RouteLocationRaw {
 function search() { ask.q = typed.value.trim() }
 function toggle(list: string[], v: string) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
 function resetFilter() { ask.kind = ''; ask.poster = ''; ask.perks = []; ask.lang = ''; ask.minPay = '' }
-function applyFilter() { showFilter.value = false; void load() }
+function applyFilter() { showFilter.value = false }
 const kmText = (k: number) => k ? `${k} km` : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city')
 
 async function goCard() {

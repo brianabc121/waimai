@@ -18,6 +18,7 @@ import OxPager from '../OxPager.vue'
 import '../../officeStrings'
 import { brandsHere, multiBrand, useBrandPick } from '../../brands'
 import BrandSeg from '../brands/BrandSeg.vue'
+import { latest } from '../../retry'
 import type { BrandRef } from '../../types'
 
 const props = defineProps<{ admin?: boolean }>()
@@ -118,12 +119,16 @@ const period = () => ({ from: range.from, to: range.to })
 const f = reactive({ q: '', source: '', sort: 'recent', page: 1 })
 const list = reactive({ items: [] as Row[], total: 0, customers: 0, addresses: 0, loaded: false, error: '' })
 const pages = computed(() => Math.max(1, Math.ceil(list.total / SIZE)))
+// Each read takes a ticket: an answer for the filters picked before (a slow
+// merchant A after store B) is dropped (review 5b80f72 F12-3).
+const listTurn = latest(), topTurn = latest(), mapTurn = latest(), unitTurn = latest(), ordTurn = latest()
 async function loadList() {
+  const mine = listTurn.next()
   try {
     const r = await get<{ items: Row[]; total: number; customers: number; addresses: number }>(
       listPath() + qs({ q: f.q.trim(), source: f.source, sort: f.sort, page: f.page, page_size: SIZE }))
-    Object.assign(list, r, { loaded: true, error: '' })
-  } catch (e) { list.error = errText(e) }
+    if (mine()) Object.assign(list, r, { loaded: true, error: '' })
+  } catch (e) { if (mine()) { list.error = errText(e); stale.list = true } }
 }
 function search() { f.page = 1; void loadList() }
 function go(p: number) { f.page = p; void loadList() }
@@ -131,6 +136,7 @@ function go(p: number) { f.page = p; void loadList() }
 // orders at one row's address
 const ord = reactive({ row: null as Row | null, items: [] as Order[], total: 0, error: '' })
 async function showOrders(r: Row) {
+  const mine = ordTurn.next()
   Object.assign(ord, { row: r, items: [], total: 0, error: '' })
   try {
     const path = props.admin ? '/admin/delivery-addresses/orders' : base() + '/customer-addresses/orders'
@@ -138,8 +144,8 @@ async function showOrders(r: Row) {
     if (props.admin) q.set('branch_id', String(r.branch_id))
     if (brandQ()) q.set('brand', String(brandQ()))
     const l = await get<{ items: Order[]; total: number }>(path + '?' + q.toString())
-    ord.items = l.items; ord.total = l.total
-  } catch (e) { ord.error = errText(e) }
+    if (mine() && ord.row === r) { ord.items = l.items; ord.total = l.total }
+  } catch (e) { if (mine() && ord.row === r) ord.error = errText(e) }
 }
 function orderState(o: Order) {
   if (o.acceptance_status !== 'accepted') return t('a.' + o.acceptance_status)
@@ -151,17 +157,25 @@ const top = reactive({ items: [] as Top[], orders: 0, addresses: 0, unpinned: 0,
 const openKey = ref(''), units = ref<Unit[]>([])
 async function loadTop() {
   if (!rangeOk.value) return
+  const mine = topTurn.next()
   try {
     const r = await get<{ items: Top[]; orders: number; addresses: number; unpinned: number }>(statPath('top') + qs(period()))
+    if (!mine()) return
     Object.assign(top, r, { loaded: true, error: '' })
     openKey.value = ''
-  } catch (e) { top.error = errText(e) }
+  } catch (e) {
+    // failed: the tab reads again when it is shown or "重试" is pressed (F12-4)
+    if (mine()) { top.error = errText(e); stale.top = true }
+  }
 }
 async function toggle(x: Top) {
   if (openKey.value === x.key) { openKey.value = ''; return }
+  const mine = unitTurn.next()
   openKey.value = x.key; units.value = []
-  try { units.value = (await get<{ items: Unit[] }>(statPath('top-detail') + qs({ ...period(), key: x.key }))).items }
-  catch (e) { top.error = errText(e) }
+  try {
+    const got = (await get<{ items: Unit[] }>(statPath('top-detail') + qs({ ...period(), key: x.key }))).items
+    if (mine() && openKey.value === x.key) units.value = got
+  } catch (e) { if (mine() && openKey.value === x.key) top.error = errText(e) }
 }
 const maxTop = computed(() => top.items[0]?.orders ?? 1)
 const pct = (n: number) => top.orders ? (n / top.orders * 100).toFixed(1) + '%' : '—'
@@ -174,12 +188,17 @@ const mapError = ref('')
 const focus = ref('')
 async function loadMap() {
   if (!rangeOk.value) return
+  const mine = mapTurn.next()
   try {
     key.value ??= await loadMapsKey()
-    mapData.value = await get<MapData>(statPath('points') + qs(period()))
+    const d = await get<MapData>(statPath('points') + qs(period()))
+    if (!mine()) return
+    mapData.value = d
     mapError.value = ''
-  } catch (e) { mapError.value = errText(e) }
+  } catch (e) { if (mine()) { mapError.value = errText(e); stale.map = true } }
 }
+// "重试" on a tab whose reading failed (F12-4)
+function again() { refresh() }
 function onMap(k: string) { focus.value = ''; tab.value = 'map'; setTimeout(() => { focus.value = k }) }
 function onRank(k: string) { tab.value = 'top'; setTimeout(() => { if (top.items.some(x => x.key === k) && openKey.value !== k) void toggle(top.items.find(x => x.key === k)!) }, 300) }
 
@@ -287,7 +306,7 @@ const filtered = computed(() => !!(f.q || f.source))
         </select>
         <button class="btn primary">{{ t('da.search') }}</button>
       </form>
-      <div v-if="list.error" class="banner bad">{{ list.error }}</div>
+      <div v-if="list.error" class="banner bad">{{ list.error }} <button type="button" class="btn small" data-testid="addr-list-retry" @click="again">{{ t('retry') }}</button></div>
       <div class="ox-scroll">
         <table class="data manycols">
           <thead><tr>
@@ -321,7 +340,7 @@ const filtered = computed(() => !!(f.q || f.source))
 
     <!-- the ranking -->
     <template v-if="tab === 'top'">
-      <div v-if="top.error" class="banner bad">{{ top.error }}</div>
+      <div v-if="top.error" class="banner bad">{{ top.error }} <button v-if="stale.top" type="button" class="btn small" data-testid="addr-top-retry" @click="again">{{ t('retry') }}</button></div>
       <div v-if="top.loaded" class="ox-stats dab-kpis" data-testid="dab-kpis">
         <div class="ox-stat"><span class="l">{{ t('da.k.orders') }}</span><b class="v">{{ top.orders.toLocaleString() }}</b></div>
         <div class="ox-stat"><span class="l">{{ t('da.k.addresses') }}</span><b class="v">{{ top.addresses.toLocaleString() }}</b></div>
@@ -369,7 +388,7 @@ const filtered = computed(() => !!(f.q || f.source))
 
     <!-- the map -->
     <template v-if="tab === 'map'">
-      <div v-if="mapError" class="banner bad">{{ mapError }}</div>
+      <div v-if="mapError" class="banner bad">{{ mapError }} <button type="button" class="btn small" data-testid="addr-map-retry" @click="again">{{ t('retry') }}</button></div>
       <div v-if="key === ''" class="banner info" data-testid="dab-no-key">{{ t('da.no_key') }}</div>
       <div v-else-if="mapData?.too_many" class="banner warn" data-testid="dab-too-many">{{ t('da.too_many', { n: '20,000' }) }}</div>
       <DeliveryMap v-else-if="key && mapData" class="dab-map" :maps-key="key" :data="mapData" :focus="focus" :admin="admin && !sc.branch" @rank="onRank" />

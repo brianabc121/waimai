@@ -289,8 +289,11 @@ export function fitView(points: LatLng[], size: Size, maxZoom = 17): View {
   return { center, zoom: 3 }
 }
 
+// Small areas keep their tens (or ones): a 40 m² strip is not "0 m²" (review 5b80f72 F12-19).
 export function fmtArea(m2: number): string {
-  return m2 >= 1e5 ? (m2 / 1e6).toFixed(m2 >= 1e7 ? 0 : 1) + ' km²' : Math.round(m2 / 100) * 100 + ' m²'
+  if (m2 >= 1e5) return (m2 / 1e6).toFixed(m2 >= 1e7 ? 0 : 1) + ' km²'
+  const step = m2 >= 1000 ? 100 : m2 >= 100 ? 10 : 1
+  return Math.round(m2 / step) * step + ' m²'
 }
 export function fmtDist(m: number): string {
   return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m'
@@ -303,4 +306,15 @@ export function northOf(lat: number, px: number, zoom: number): number {
   const world = 256 * 2 ** zoom
   const y = world * (0.5 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / (2 * Math.PI)) - px
   return (2 * Math.atan(Math.exp((0.5 - y / world) * 2 * Math.PI)) - Math.PI / 2) * 180 / Math.PI
+}
+
+// "14.5547, 121.0244" typed into a search box goes straight to that point.
+// Two numbers with only a space between them count only with decimals both:
+// "12 34" is a block and a lot, not a point in Sudan (review 5b80f72 F12-15).
+export function parseLatLng(q: string): LatLng | null {
+  const s = q.trim()
+  const m = s.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,，]\s*(-?\d{1,3}(?:\.\d+)?)$/) ?? s.match(/^(-?\d{1,2}\.\d+)\s+(-?\d{1,3}\.\d+)$/)
+  if (!m) return null
+  const lat = Number(m[1]), lng = Number(m[2])
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null
 }

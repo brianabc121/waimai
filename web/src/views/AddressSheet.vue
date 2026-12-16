@@ -26,13 +26,14 @@ const limit = ref(20)
 const error = ref('')
 const editing = ref<Address | null | undefined>(props.startNew ? null : undefined)   // undefined: the list; null: a new address
 
-async function load() {
+async function load(): Promise<boolean> {
   error.value = ''
   try {
     const r = await listAddresses(props.slug)
     list.value = sorted(r.addresses); limit.value = r.limit
     emit('changed', list.value); emit('limit', r.limit)
-  } catch (e) { error.value = e instanceof ApiError && e.code === 'NETWORK' ? t('offline') : (e as Error).message }
+    return true
+  } catch (e) { error.value = e instanceof ApiError && e.code === 'NETWORK' ? t('offline') : (e as Error).message; return false }
 }
 onMounted(load)
 
@@ -40,7 +41,13 @@ const full = computed(() => (list.value?.length ?? 0) >= limit.value)
 function choose(a: Address) { if (!props.manage && usable(a)) emit('select', a) }
 async function saved(a: Address) {
   editing.value = undefined
-  await load()
+  // The address is saved even when the list cannot be read again just now: the
+  // one the form sent takes its place in the list, rather than the row as it
+  // was before the change, or nothing (review 5b80f72 F12-8).
+  if (!(await load())) {
+    const rest = (list.value ?? []).filter(x => x.id !== a.id)
+    list.value = sorted([...rest, a])
+  }
   // A new or changed address that can be delivered to is what the customer wants now.
   const fresh = list.value?.find(x => x.id === a.id)
   if (fresh && !props.manage && usable(fresh)) emit('select', fresh)

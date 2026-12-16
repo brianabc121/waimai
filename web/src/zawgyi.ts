@@ -30,10 +30,18 @@ function load(): Promise<Tools> {
   })
 }
 
+// Only plain objects and lists are gone through: a Date, or anything else
+// that writes itself out (toJSON), goes as it is, not as {} (review 5b80f72 F12-14).
+function plain(v: unknown): v is Record<string, unknown> {
+  if (!v || typeof v !== 'object') return false
+  const p = Object.getPrototypeOf(v)
+  return p === Object.prototype || p === null
+}
+
 function hasBurmese(body: unknown): boolean {
   if (typeof body === 'string') return burmese.test(body)
   if (Array.isArray(body)) return body.some(hasBurmese)
-  if (body && typeof body === 'object') return Object.values(body).some(hasBurmese)
+  if (plain(body)) return Object.values(body).some(hasBurmese)
   return false
 }
 
@@ -48,7 +56,7 @@ function walk(body: unknown, t: Tools, found: string[]): unknown {
     return u
   }
   if (Array.isArray(body)) return body.map(x => walk(x, t, found))
-  if (body && typeof body === 'object') {
+  if (plain(body)) {
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(body)) out[k] = secret.test(k) ? v : walk(v, t, found)
     return out

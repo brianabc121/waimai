@@ -30,3 +30,13 @@ test('merchant, platform and customer writes are converted, sign-in and secrets 
   assert.equal((await fixZawgyi('/auth/login', 'ျမန္မာ')).body, 'ျမန္မာ')
   assert.deepEqual((await fixZawgyi('/me/password', { password: 'ျမန္မာ' })).body, { password: 'ျမန္မာ' })
 })
+
+// review 5b80f72 F12-14: a Date (or anything with toJSON) in the same body goes as it is
+test('a Date beside Zawgyi words is not flattened', async () => {
+  const at = new Date('2026-12-15T08:00:00Z')
+  const r = await toUnicode({ note: 'ျမန္မာ', at, list: [{ when: at }] })
+  assert.equal(r.body.note, 'မြန်မာ')
+  assert.ok(r.body.at instanceof Date)
+  assert.equal(JSON.stringify(r.body.at), JSON.stringify(at))
+  assert.equal(JSON.stringify(r.body.list[0].when), JSON.stringify(at))
+})

@@ -19,9 +19,19 @@ export const fx = reactive({
   note: '',
   // the last person blocked here: the lists take their posts out
   blocked: '',
+  // posts deleted here, and stores hidden here: the lists kept underneath take
+  // them out too, not only the window over them (F11a-8)
+  dropped: [] as number[],
+  hiddenBrands: [] as number[],
 })
 
 export function blocked(handle: string) { fx.blocked = handle }
+export function dropped(postID: number) { if (!fx.dropped.includes(postID)) fx.dropped.push(postID) }
+export function hidBrand(brandID: number) { if (!fx.hiddenBrands.includes(brandID)) fx.hiddenBrands.push(brandID) }
+// gonePost: whether a list should no longer show the post
+export function gonePost(p: { id: number; brand_id?: number | null; author: { handle?: string } }) {
+  return fx.dropped.includes(p.id) || (!!p.brand_id && fx.hiddenBrands.includes(p.brand_id)) || (!!fx.blocked && p.author.handle === fx.blocked)
+}
 
 let noteTimer = 0
 export function note(s: string) {

@@ -64,7 +64,13 @@ function addGigDay() {
 let timer = 0
 watch(j, () => { clearTimeout(timer); timer = window.setTimeout(runCheck, 500) }, { deep: true, immediate: true })
 onBeforeUnmount(() => clearTimeout(timer))
-async function runCheck() { check.value = await hireCheck(props.bid, j, props.id ?? 0).catch(() => check.value) }
+// numbered: an older check that answers late does not stand over a newer one (F11b-9)
+let checkSeq = 0
+async function runCheck() {
+  const n = ++checkSeq
+  const c = await hireCheck(props.bid, j, props.id ?? 0).catch(() => null)
+  if (n === checkSeq && c) check.value = c
+}
 
 function toggle<T>(list: T[], v: T) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
 const hasShift = (name: string) => j.shifts.some(s => s.name === name)

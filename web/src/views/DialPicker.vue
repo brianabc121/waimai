@@ -3,7 +3,7 @@
 // list of countries to search by name, code or "+86". The countries where most
 // overseas Chinese customers are come first, after the one given as `first`
 // (usually the store's country).
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { CODES, COMMON, countryName } from '../dial'
 import { extend, intlTag, t } from '../i18n'
 
@@ -22,6 +22,9 @@ const open = ref(false), q = ref('')
 const box = ref<HTMLInputElement | null>(null)
 // Which of the countries sharing a code (+1, +7, +44 …) was picked, to tick it.
 const picked = ref('')
+// a code set from outside (a saved number) that is not the picked country's:
+// the pick is forgotten, so the rows of that code are ticked (F12-16)
+watch(() => props.modelValue, d => { if (picked.value && CODES[picked.value] !== d) picked.value = '' })
 
 interface Row { cc: string; dial: string; name: string; en: string }
 const rows = computed<Row[]>(() => {

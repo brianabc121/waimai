@@ -30,7 +30,8 @@ async function load() {
     if (n === seq) list.value = r
   } catch { if (n === seq) failed.value = true }
 }
-watch(() => [props.loc.lat, props.loc.lng, props.loc.region?.city, industry.value].join('|'), load, { immediate: true })
+// the country too: a city of the same name elsewhere is another place (review 5b80f72 F11a-18)
+watch(() => [props.loc.lat, props.loc.lng, props.loc.region?.country_code, props.loc.region?.city, industry.value].join('|'), load, { immediate: true })
 const name = (s: MallService) => s.name_tr || pick(s.name, s.name_en)
 function free(s: MallService) {
   if (!s.next_free) return ''
