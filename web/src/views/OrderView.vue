@@ -37,6 +37,8 @@ import { SELF_EDITS, endText, selfEditState } from '../orderEditCustomer'
 import { fieldName } from '../orderFields'
 import { valueText } from '../orderEdit'
 import { copyCard as copyOrderCard } from '../cardClip'
+import { orderNoText } from '../orderNo'
+import '../orderNoWords'
 import GroupEntry from './groups/GroupEntry.vue'
 
 // The "contact store" entry shows only where chat is set up.
@@ -253,7 +255,8 @@ function copyCard() {
 }
 const copied = ref(false)
 async function copyNo() {
-  try { await navigator.clipboard.writeText(order.value!.public_no); copied.value = true; setTimeout(() => (copied.value = false), 1500) } catch { /* no clipboard */ }
+  // the order number, 20 digits without the spaces (docs/ORDER_NO_DESIGN.md §6.1)
+  try { await navigator.clipboard.writeText(order.value!.order_no || order.value!.public_no); copied.value = true; setTimeout(() => (copied.value = false), 1500) } catch { /* no clipboard */ }
 }
 </script>
 
@@ -457,8 +460,9 @@ async function copyNo() {
           <p v-else-if="selfEdit === 'limit'" class="od-selfedit muted" data-testid="self-edit-limit">{{ t('oe.c.why.limit', { max: SELF_EDITS }) }}
             <router-link v-if="store" class="od-copy" :to="`/chat/${store.slug}`">{{ t('oe.c.contact_store') }}</router-link></p>
           <dl class="od-info">
-            <div><dt>{{ t('od.no') }}</dt>
-              <dd><span data-testid="order-no">{{ order.public_no }}</span><button class="od-copy" @click="copyNo">{{ t(copied ? 'od.copied' : 'od.copy') }}</button><button class="od-copy" data-testid="order-copy-card" @click="copyCard">{{ t('cc.copy') }}</button></dd></div>
+            <div><dt>{{ t('on.id') }}</dt>
+              <dd><span class="od-oid" data-testid="order-id">{{ orderNoText(order.order_no) }}</span><button class="od-copy" data-testid="order-id-copy" @click="copyNo">{{ t(copied ? 'od.copied' : 'od.copy') }}</button><button class="od-copy" data-testid="order-copy-card" @click="copyCard">{{ t('cc.copy') }}</button></dd></div>
+            <div class="od-sub"><dt>{{ t('on.store_no') }}</dt><dd><span data-testid="order-no">{{ order.public_no }}</span></dd></div>
             <div><dt>{{ t('ol.ordered_at') }}</dt><dd>{{ stamp(order.created_at, order.timezone) }}</dd></div>
             <div v-if="order.completed_at && finished"><dt>{{ t('od.done_at') }}</dt><dd>{{ stamp(order.completed_at, order.timezone) }}</dd></div>
             <div v-if="isSvc"><dt>{{ t('bk.c.kind') }}</dt><dd>{{ t('ok.service_orders') }}</dd></div>
@@ -646,6 +650,10 @@ async function copyNo() {
 .od-info > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 44px; padding: 8px 0; border-top: 1px solid var(--line); }
 .od-info > div:first-child { border-top: 0; }
 .od-info dt { color: var(--ink); flex: none; }
+/* the order number first and whole; the store's own number small under it (docs/ORDER_NO_DESIGN.md §6.1) */
+.od-oid { font-weight: 600; letter-spacing: .02em; user-select: all; }
+.od-info > div.od-sub { min-height: 0; padding-top: 0; border-top: 0; font-size: 12px; color: var(--muted); }
+.od-info > div.od-sub dt { color: var(--muted); }
 .od-info dd { margin: 0; text-align: end; overflow-wrap: anywhere; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .od-copy { border: 1px solid var(--red); background: #fff; color: var(--red); border-radius: 6px; padding: 0 10px; font-size: 12px; line-height: 24px; cursor: pointer; }
 .paid { flex: none; font-size: 12px; font-weight: 500; padding: 0 8px; border-radius: 6px; line-height: 22px; white-space: nowrap; }

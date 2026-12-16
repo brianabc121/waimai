@@ -5529,7 +5529,7 @@
 "ot.t.web":"網店",
 "ot.ds.staff":"店員",
 "ot.ds.self":"掃碼",
-"ot.set.title":"訂單編號",
+"ot.set.title":"單號設定",
 "ot.set.code":"商家程式碼",
 "ot.set.code_hint":"2–8 位字母或數字，全平臺唯一；代客單號以它開頭",
 "ot.set.reset":"每日重置時間",
@@ -17114,5 +17114,13 @@
 "cc.mode.nearest":"按當地規則四捨五入",
 "cc.set_round_none":"平台還沒核對本國的現金表，現在收現金不湊整。",
 "ml.k.cash_round":"現金湊整",
-"cc.take":"現金收 {s}"
+"cc.take":"現金收 {s}",
+"on.id":"訂單編號",
+"on.store_no":"店內單號",
+"on.copy":"複製",
+"on.copied":"已複製",
+"on.search":"訂單編號或尾號 6 位",
+"on.wrong":"號碼有誤，請核對",
+"on.none_whole":"本店沒有這個訂單編號",
+"on.none_tail":"本店最近 31 天沒有這個尾號的訂單"
 }

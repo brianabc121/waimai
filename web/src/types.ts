@@ -254,7 +254,8 @@ export interface OrderItem {
 export interface Aftersale { id: number; reason: string; detail: string; status: 'open' | 'resolved' | 'declined'; reply: string; created_at: string; handled_at: string | null }
 export interface OrderStore { slug: string; name: string; name_en: string; name_tr?: string; phone: string; address: string; logo_url: string }
 export interface OrderCard {
-  token: string; public_no: string; store: OrderStore; service_type: 'delivery' | 'pickup'; display_status: string
+  // the platform-wide order number (docs/ORDER_NO_DESIGN.md)
+  token: string; order_no: string; public_no: string; store: OrderStore; service_type: 'delivery' | 'pickup'; display_status: string
   created_at: string; timezone: string; total: number; currency: string; item_count: number
   items: { name: string; name_en: string; name_tr?: string; qty: number; image_url: string }[]
   can_review: boolean; reviewed: boolean; aftersale: '' | 'open' | 'resolved' | 'declined'
@@ -270,6 +271,11 @@ export interface DeliveryTask {
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
   picked_up_at?: string | null; arrived_at?: string | null
 }
+// an order found by its order number or the tail of it (docs/ORDER_NO_DESIGN.md §4.6)
+export interface OrderHit {
+  id: number; order_no: string; public_no: string; kind: string; order_type: string; service_type: string
+  display_status: string; total: number; currency: string; created_at: string; timezone: string
+}
 export interface Cash {
   id: number; order_id: number; public_no: string; rider_name: string; amount_due: number; amount_collected: number
   reconcile_status: string; amount_returned: number | null; note: string; created_at: string
@@ -277,7 +283,8 @@ export interface Cash {
   short?: number; late_cash?: number; waived?: number
 }
 export interface Order {
-  id: number; branch_id: number; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit' | 'home'
+  // order_no: the platform-wide order number, 20 digits (docs/ORDER_NO_DESIGN.md); public_no: the store's own
+  id: number; branch_id: number; order_no: string; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit' | 'home'
   // goods or a service order, and the booking of a service order
   kind?: 'goods' | 'service' | 'parcel'; service?: ServiceInfo
   // a parcel order's shipment (docs/PARCEL_DESIGN.md §4.7)

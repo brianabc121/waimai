@@ -3566,7 +3566,7 @@
  "ot.t.web": "店舗リンク",
  "ot.ds.staff": "スタッフ",
  "ot.ds.self": "QR",
- "ot.set.title": "注文番号",
+ "ot.set.title": "注文番号の設定",
  "ot.set.code": "店舗コード",
  "ot.set.code_hint": "英数字 2〜8 文字、全体で重複不可。代理注文の番号はこのコードで始まります",
  "ot.set.reset": "毎日のリセット時刻",
@@ -17112,5 +17112,13 @@
  "cc.mode.nearest": "現地のルールで四捨五入",
  "cc.set_round_none": "この国の現金表はまだプラットフォームが確認していないため、現在は端数調整しません。",
  "ml.k.cash_round": "現金の端数調整",
- "cc.take": "現金で {s} 受け取る"
+ "cc.take": "現金で {s} 受け取る",
+ "on.id": "注文ID",
+ "on.store_no": "店舗の注文番号",
+ "on.copy": "コピー",
+ "on.copied": "コピーしました",
+ "on.search": "注文IDまたは末尾6桁",
+ "on.wrong": "番号が正しくありません。ご確認ください。",
+ "on.none_whole": "この店舗にこの注文IDの注文はありません",
+ "on.none_tail": "直近31日間に、この末尾番号の注文はありません"
 }

@@ -3,6 +3,7 @@
 // picture 03): who, when, each service line with its person and its own
 // start and finish, goods sold there, the amounts, and the buttons of its
 // state. The services page, the calendar and the workbench open the same.
+import OrderNoLine from '../OrderNoLine.vue'
 import { computed, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
@@ -137,6 +138,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
         <button v-if="['pending', 'booked'].includes(st)" class="btn small" data-testid="svc-move" @click="sheet = 'move'">{{ t('bk.move') }}</button>
         <button class="btn link" :aria-label="t('bk.close')" @click="emit('close')">✕</button>
       </div>
+      <OrderNoLine :no="o.order_no" />
       <div class="who">{{ o.customer_name || t('bk.walkin_guest') }}<span v-if="o.member_no" class="muted"> · {{ t('bk.member_no', { no: o.member_no }) }}</span>
         <span v-if="o.customer_phone" class="muted"> · {{ o.customer_phone }}</span><span class="muted"> · {{ fromWhere }}</span></div>
       <div class="when">{{ hm(o.service.starts_at, tz) }}–{{ hm(o.service.ends_at, tz) }}

@@ -3566,7 +3566,7 @@
  "ot.t.web": "Enlace propio",
  "ot.ds.staff": "personal",
  "ot.ds.self": "escaneo",
- "ot.set.title": "Números de pedido",
+ "ot.set.title": "Ajustes de números de pedido",
  "ot.set.code": "Código de tienda",
  "ot.set.code_hint": "2 a 8 letras o números, único en la plataforma; los pedidos del personal empiezan con él",
  "ot.set.reset": "Hora de reinicio diario",
@@ -17112,5 +17112,13 @@
  "cc.mode.nearest": "al más cercano, según la norma local",
  "cc.set_round_none": "La plataforma aún no ha revisado la tabla de efectivo de este país: por ahora no se redondea.",
  "ml.k.cash_round": "Redondeo en efectivo",
- "cc.take": "Cobrar {s} en efectivo"
+ "cc.take": "Cobrar {s} en efectivo",
+ "on.id": "ID del pedido",
+ "on.store_no": "N.º de pedido de la tienda",
+ "on.copy": "Copiar",
+ "on.copied": "Copiado",
+ "on.search": "ID del pedido o sus 6 últimos dígitos",
+ "on.wrong": "Ese número no es correcto. Revísalo.",
+ "on.none_whole": "Ningún pedido de esta tienda tiene este ID",
+ "on.none_tail": "Ningún pedido de los últimos 31 días termina en estos dígitos"
 }

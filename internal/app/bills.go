@@ -29,6 +29,7 @@ type BillDiscount struct {
 type BillOrder struct {
 	ID             int64     `json:"id"`
 	BrandID        int64     `json:"brand_id"`
+	OrderNo        string    `json:"order_no"` // the platform-wide order number (docs/ORDER_NO_DESIGN.md §6.2)
 	PublicNo       string    `json:"public_no"`
 	CreatedAt      time.Time `json:"created_at"`
 	At             time.Time `json:"at"`   // when it counts: placed, a service order's booked time
@@ -151,7 +152,7 @@ func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, t
 	default:
 		return nil, ErrValidation("unknown filter")
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.public_no, o.created_at, `+billAtSQL+`, o.kind, o.service_type, `+billState+`,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.order_no, o.public_no, o.created_at, `+billAtSQL+`, o.kind, o.service_type, `+billState+`,
 			o.subtotal, o.delivery_fee, o.total, o.platform_subsidy, o.order_type = 'platform'
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE o.branch_id = $1 AND `+billKindsSQL+`
@@ -168,7 +169,7 @@ func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, t
 		var o BillOrder
 		var total, subsidy int64
 		var onPlatform bool
-		if err := rows.Scan(&o.ID, &o.BrandID, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.State, &o.Food, &o.DeliveryFee,
+		if err := rows.Scan(&o.ID, &o.BrandID, &o.OrderNo, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.State, &o.Food, &o.DeliveryFee,
 			&total, &subsidy, &onPlatform); err != nil {
 			rows.Close()
 			return nil, err
@@ -571,7 +572,7 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64, brands [
 	} else if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.created_at, o.completed_at, o.kind, o.service_type, o.subtotal, o.delivery_fee,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.created_at, o.completed_at, o.kind, o.service_type, o.subtotal, o.delivery_fee,
 			o.total, o.platform_subsidy
 		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
 		JOIN orders o ON o.branch_id = s.branch_id AND o.currency = s.currency
@@ -584,7 +585,7 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64, brands [
 	out := []BillOrder{}
 	for rows.Next() {
 		o := BillOrder{State: "completed", Discounts: []BillDiscount{}}
-		if err := rows.Scan(&o.ID, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.Food, &o.DeliveryFee, &o.Paid,
+		if err := rows.Scan(&o.ID, &o.OrderNo, &o.PublicNo, &o.CreatedAt, &o.At, &o.Kind, &o.ServiceType, &o.Food, &o.DeliveryFee, &o.Paid,
 			&o.PlatformFree); err != nil {
 			return nil, err
 		}

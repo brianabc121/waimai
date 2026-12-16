@@ -546,6 +546,21 @@ func (s *Server) logout(c *gin.Context) {
 
 // ---- merchant order desk ----
 
+// orderLookup finds the store's orders by their platform-wide number, whole
+// or its last 6 digits (docs/ORDER_NO_DESIGN.md §4.6, §6.2).
+func (s *Server) orderLookup(c *gin.Context) {
+	bid, ok := branchScope(c, pOrderRead)
+	if !ok {
+		return
+	}
+	hits, err := s.App.LookupOrderNo(c, bid, c.Query("q"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"orders": hits})
+}
+
 func (s *Server) listOrders(c *gin.Context) {
 	bid, ok := branchScope(c, pOrderView)
 	if !ok {
