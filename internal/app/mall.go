@@ -558,7 +558,7 @@ func (s *MallStore) place(at LatLng, zones map[int64][]Zone) float64 {
 		hit, _ = matchZone(zones[b.ID], at, b.ZoneToleranceM)
 	}
 	if hit != nil {
-		s.Delivery = &MallDelivery{Fee: hit.Zone.Fee, MinOrder: max(b.MinOrderAmount, hit.Zone.MinOrder), EtaMinutes: hit.Zone.EtaMinutes}
+		s.Delivery = &MallDelivery{Fee: hit.Zone.Fee, MinOrder: max(b.MinOrderAmount, hit.Zone.MinOrder), EtaMinutes: b.etaFor(hit.Zone.EtaMinutes)}
 	}
 	return d
 }

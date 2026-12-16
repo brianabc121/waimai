@@ -108,6 +108,10 @@ type Branch struct {
 	// service charge too (K4).
 	BookingSettings     BookingSettings `json:"booking_settings"`
 	ServiceFeeOnService bool            `json:"service_fee_on_service"`
+	// BusyAdd is the minutes how busy the store is now adds to the time a
+	// delivery takes (docs/DISPATCH_DESIGN.md Q14): what customers are told
+	// (etaFor). Nothing of the money (PS7).
+	BusyAdd int `json:"-"`
 	// tryNonce makes the link to try ordering while the store gets ready.
 	tryNonce []byte
 }
@@ -200,7 +204,7 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, timezo
 	notice, intro, baskets_enabled, country_code, country, province, city, district, postal_code, contact_fields,
 	menu_lang, menu_langs_off, addon_confirm_minutes, cook_target_minutes, (SELECT m.status = 'suspended' FROM merchants m WHERE m.id = branches.merchant_id),
 	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, meet_spot,
-	booking_settings, service_fee_on_service, home_review`
+	booking_settings, service_fee_on_service, home_review, busy_minutes[busy_level + 1]`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -210,7 +214,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.SchedulingEnabled, &b.PrepMinutes, &b.Lat, &b.Lng, &b.ZoneMode, &b.ZoneToleranceM,
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
 		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
-		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService, &b.HomeReview)
+		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService, &b.HomeReview, &b.BusyAdd)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
@@ -220,6 +224,17 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	b.OpenNow = b.isOpen(time.Now())
 	b.Preparing = b.OpenedAt == nil
 	return &b, nil
+}
+
+// etaFor is the minutes a customer is told a delivery to an area takes: the
+// area's own, and how busy the store is now (Q14), never under 5. An area
+// without minutes tells none.
+func (b *Branch) etaFor(minutes *int) *int {
+	if minutes == nil || b.BusyAdd == 0 {
+		return minutes
+	}
+	m := max(5, *minutes+b.BusyAdd)
+	return &m
 }
 
 // latLng is the store's position, nil until the merchant has set it.
@@ -646,6 +661,9 @@ func (a *App) StorefrontFor(ctx context.Context, slug string, brandID int64, ser
 	zones, err := loadZones(ctx, a.DB, b.ID, true)
 	if err != nil {
 		return nil, err
+	}
+	for i := range zones {
+		zones[i].EtaMinutes = b.etaFor(zones[i].EtaMinutes)
 	}
 	cats, err := brandMenuCategories(ctx, a.DB, b.ID, brand, true)
 	if err != nil {

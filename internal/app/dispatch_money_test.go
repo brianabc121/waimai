@@ -44,6 +44,12 @@ func newPSShop(t *testing.T) *psShop {
 // of an earlier pickup of two sets (760.00, cash at the counter).
 func (p *psShop) withBalance(t *testing.T) (int64, string) {
 	t.Helper()
+	return p.withBalanceOf(t, 10000)
+}
+
+// withBalanceOf is the same with amount refunded into the balance.
+func (p *psShop) withBalanceOf(t *testing.T, amount int64) (int64, string) {
+	t.Helper()
 	ctx, a := context.Background(), mapsOn()
 	cust, phone := customer(t)
 	q, err := a.CreateQuote(ctx, p.slug, app.QuoteInput{ServiceType: "pickup", Items: []app.QuoteLineInput{{ItemID: p.set, Qty: 2}}}, phone)
@@ -54,10 +60,10 @@ func (p *psShop) withBalance(t *testing.T) (int64, string) {
 	noErr(t, err)
 	first = finishPickup(t, first, p.staff)
 	_, _, err = a.Refund(ctx, first.ID, app.RefundInput{Lines: refundLines(itemByName(first, "set").ID, 2), Reason: "x",
-		ToCredit: true, Consent: "phone", Amount: i64(10000)}, p.staff)
+		ToCredit: true, Consent: "phone", Amount: i64(amount)}, p.staff)
 	noErr(t, err)
-	if c := creditAt(t, cust, p.branchID); c != 10000 {
-		t.Fatalf("balance %d, 100.00 given", c)
+	if c := creditAt(t, cust, p.branchID); c != amount {
+		t.Fatalf("balance %d, %d given", c, amount)
 	}
 	return cust, phone
 }

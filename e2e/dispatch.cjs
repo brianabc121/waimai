@@ -6,7 +6,9 @@
 // order; the store reports a delivery failed for the rider and it comes back
 // to the middle; an address changed after a rider has it is marked; on an
 // iPad and a phone. Second batch: a rider back at the store, their orders
-// confirmed at the desk and the cash they hold handed in with one tap.
+// confirmed at the desk and the cash they hold handed in with one tap; a paid
+// order sent with an outside courier (one with cash to collect refused), two
+// orders on the way of each other marked, and how busy the kitchen is.
 // Usage: BASE_URL=http://localhost:8080 node e2e/dispatch.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -193,6 +195,61 @@ const cash = (await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections
 expect(cash && cash.rider_id === tasks[0].delivery.rider_id && cash.reconcile_status === 'reconciled' && cash.amount_returned === cNow.due,
   `${C.public_no}'s cash is rider1's and handed in: ${JSON.stringify(cash)}`)
 step(`rider1 back: ${C.public_no} confirmed delivered at the desk, the cash rider1 held handed in with one tap (counted wrong first: refused)`)
+
+// ---- an outside courier: only an order with nothing to collect at the door (PS5), the fee kept apart ----
+const opts = await api(desk, 'GET', `/merchant/branches/${bid}/pay-options`)
+expect(opts.channels.length, 'the store takes an online payment')
+const E = (await api(desk, 'POST', `/merchant/branches/${bid}/staff-orders`, {
+  member: { phone: `+63918${uniq}`, source: 'wechat', name: 'E2E 跑腿', address_line: `Tower ${uniq}, 6750 Ayala Ave`, address_unit: '12F', lat: 14.5553, lng: 121.0249 },
+  service_type: 'delivery', items: [{ item_id: water.id, qty: 1 }], accept: true, pay: { type: 'online', channel_id: opts.channels[0].id },
+}, { 'Idempotency-Key': `dsp-${uniq}-paid` })).order
+const F = await place(water, 5)
+for (const o of [E, F]) await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
+await row(E).and(desk.locator('[data-col=mid]')).waitFor()
+await row(F).and(desk.locator('[data-col=mid]')).waitFor()
+// two orders a few doors apart, nobody has them yet: marked as on the way of each other
+await row(E).locator(tid('dp-near')).waitFor()
+expect(await desk.locator(tid('dp-courier')).isDisabled(), 'nothing picked: no courier')
+await row(E).locator('input[type=checkbox]').check()
+await row(F).locator('input[type=checkbox]').check()
+await desk.click(tid('dp-courier'))
+const cr = desk.locator(tid('dp-courier-sheet'))
+await cr.locator(`${tid('dp-courier-unpaid')}:has-text("${F.public_no}")`).waitFor()
+await cr.locator('[data-service=Lalamove]').click()
+await cr.locator(tid('dp-courier-ref')).fill(`LLM-${uniq}`)
+await cr.locator(tid('dp-courier-fee')).fill('95')
+await cr.locator(tid('dp-courier-track')).fill('https://share.lalamove.com/e2e')
+await desk.screenshot({ path: `${SHOTS}/dsp-10-courier.png` })
+await cr.locator(tid('dp-courier-go')).click()
+await cr.waitFor({ state: 'detached' })
+await row(E).and(desk.locator('[data-col=right]')).waitFor()
+const crGroup = desk.locator('[data-courier=Lalamove]')
+await crGroup.waitFor()
+await row(E).locator(`${tid('dp-courier-ref')}:has-text("LLM-${uniq}")`).waitFor()
+await row(F).and(desk.locator('[data-col=mid]')).waitFor()
+let b2 = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
+expect(b2.couriers[E.id] && b2.couriers[E.id].fee === 9500 && b2.couriers[E.id].service === 'Lalamove', `the courier and its fee are kept: ${JSON.stringify(b2.couriers)}`)
+await desk.screenshot({ path: `${SHOTS}/dsp-11-courier-road.png` })
+// the courier's app says delivered: tap it, nothing collected, no cash anywhere
+await row(E).locator(tid('dp-courier-done')).click()
+await row(E).waitFor({ state: 'detached' })
+const eDone = await api(desk, 'GET', `/merchant/orders/${E.id}`)
+expect(eDone.fulfillment_status === 'delivered' && eDone.payment_status === 'paid', `${E.public_no} delivered, paid: ${eDone.fulfillment_status} ${eDone.payment_status}`)
+expect(!(await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.some(c => c.order_id === E.id), 'no cash for an order a courier took')
+// cash to collect at the door: refused by the server too
+const refused = await desk.evaluate(async (id) => (await fetch(`/api/v1/merchant/orders/${id}/courier`, { method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e' }, body: JSON.stringify({ service: 'Lalamove', fee: 0 }) })).json(), F.id)
+expect(refused.error?.code === 'NOT_PAID', 'an order with cash to collect never goes with a courier: ' + JSON.stringify(refused))
+step(`${E.public_no} (paid) sent with Lalamove, fee ₱95 kept apart, delivered with one tap; ${F.public_no} (cash at the door) refused`)
+
+// ---- how busy the kitchen is: moves the time customers see, never the money (PS7) ----
+await desk.click(`${tid('dp-busy')} [data-busy="2"]`)
+await desk.locator(`${tid('dp-busy')} [data-busy="2"].on`).waitFor()
+b2 = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
+expect(b2.busy.level === 2, 'busy now: ' + JSON.stringify(b2.busy))
+await desk.screenshot({ path: `${SHOTS}/dsp-12-busy.png` })
+await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/busy`, { level: 1 })
+step('the desk says the kitchen is busy (+15 minutes) with one tap, then back to normal')
 
 // ---- iPad and phone ----
 await desk.setViewportSize({ width: 820, height: 1180 })
