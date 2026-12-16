@@ -32,7 +32,7 @@ func Handler(w Worker) http.Handler {
 	// the training videos and PDFs (docs/TRAINING_DESIGN.md §12) take
 	// minutes: the server's time limits are lifted for them
 	mux.HandleFunc("POST /video", func(rw http.ResponseWriter, r *http.Request) {
-		longer(rw, videoTimeout+10*time.Minute)
+		longer(rw, videoWait+videoTimeout+10*time.Minute)
 		maxSec, _ := strconv.Atoi(r.URL.Query().Get("max"))
 		v, err := w.Video(r.Context(), http.MaxBytesReader(rw, r.Body, TrainingVideoMaxBytes+1), maxSec)
 		if err != nil {

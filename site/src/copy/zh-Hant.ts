@@ -322,6 +322,7 @@ const zhHant: Copy = {
         "顧客看自己的語言"
       ]
     ],
+    "heroAlt": "外賣商城的手機頁面：附近的店",
     "rows": [
       {
         "eyebrow": "店鋪頁和商城",
@@ -379,6 +380,7 @@ const zhHant: Copy = {
         "打折、抹零、退貨由系統統一計算並留記錄"
       ]
     ],
+    "heroAlt": "電腦上的堂食下單：點一張桌開臺",
     "rows": [
       {
         "eyebrow": "桌臺圖",

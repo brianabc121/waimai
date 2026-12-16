@@ -251,9 +251,15 @@ func (a *App) MoveFilesStep(ctx context.Context) (int, error) {
 			n++
 		}
 	}
-	// every source came to its end
+	// every source came to its end. The copy is done when nothing failed;
+	// the watching starts again only when a file was copied since (review
+	// 5b80f72 B29-12): a start with nothing left to copy leaves it.
 	if status == "running" {
-		_, err = a.DB.Exec(ctx, `UPDATE file_move SET status='paused', copied_at=now(), updated_at=now() WHERE id=1 AND status='running'`)
+		_, err = a.DB.Exec(ctx, `UPDATE file_move SET status='paused', updated_at=now(),
+			copied_at = CASE WHEN EXISTS (SELECT 1 FROM file_move_failures) THEN copied_at
+				WHEN copied_at IS NULL OR EXISTS (SELECT 1 FROM uploads WHERE actor_type='move' AND created_at > file_move.copied_at) THEN now()
+				ELSE copied_at END
+			WHERE id=1 AND status='running'`)
 	} else {
 		_, err = a.DB.Exec(ctx, `UPDATE file_move SET status='paused', cleared_at=now(), updated_at=now() WHERE id=1 AND status='clearing'`)
 	}
@@ -362,6 +368,8 @@ func (a *App) AdminStorageMove(ctx context.Context) (*MoveView, error) {
 
 var errStorageOff = Err(http.StatusConflict, "STORAGE_OFF", "files do not go to an object store: switch to it first")
 
+var errMoveState = Err(http.StatusConflict, "MOVE_STATE", "the move is at another step now: nothing was changed")
+
 // AdminMoveFiles starts, pauses or goes on with the copy ("start", "pause"),
 // forgets the failures so that those files are tried again ("retry"), or
 // says where moved files are read from ("read_store", "read_db").
@@ -385,8 +393,15 @@ func (a *App) AdminMoveFiles(ctx context.Context, actor AdminActor, action strin
 		return nil, ErrValidation("unknown action")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, q); err != nil {
+		tag, err := tx.Exec(ctx, q)
+		if err != nil {
 			return err
+		}
+		// a switch the move's step does not allow changes nothing, and says
+		// so (review 5b80f72 B29-11): reading from the database while it is
+		// being emptied, starting what runs, pausing what does not
+		if tag.RowsAffected() == 0 && action != "retry" && action != "read_store" {
+			return errMoveState
 		}
 		return adminAudit(ctx, tx, actor, "storage.move_"+action, "storage", 0, nil)
 	})

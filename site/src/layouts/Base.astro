@@ -18,6 +18,8 @@ const umamiId = import.meta.env.PUBLIC_UMAMI_ID as string | undefined
 // (docs/GEO_DESIGN.md §11.2); a page's own data points at it by its @id
 const ld = [{ '@context': 'https://schema.org', ...orgLd(lang, site) }, ...jsonld]
 const on = (p: string) => (p === page ? 'on' : undefined)
+// Open Graph's language_TERRITORY, not the page's BCP 47 tag (review 5b80f72 X1-12)
+const OG_LOCALE: Record<Lang, string> = { zh: 'zh_CN', 'zh-Hant': 'zh_TW', en: 'en_US' }
 ---
 <!doctype html>
 <html lang={TAG[lang]} data-lang={lang}>
@@ -37,10 +39,13 @@ const on = (p: string) => (p === page ? 'on' : undefined)
   <meta property="og:description" content={f(description)} />
   <meta property="og:url" content={url(lang)} />
   <meta property="og:image" content={new URL('/og.jpg', site).href} />
-  <meta property="og:locale" content={TAG[lang].replace('-', '_')} />
+  <meta property="og:locale" content={OG_LOCALE[lang]} />
   <meta name="twitter:card" content="summary_large_image" />
   {ld.map(x => <script type="application/ld+json" set:html={JSON.stringify(x)} />)}
   {umami && umamiId && <script defer src={umami} data-website-id={umamiId} />}
+  <!-- the ad a visitor came from (?utm_source=) stays known for this visit,
+       for the demo form on a later page (review 5b80f72 X1-11) -->
+  <script is:inline>try { var u = new URLSearchParams(location.search).get('utm_source'); if (u) sessionStorage.setItem('utm_source', u.slice(0, 100)) } catch (e) {}</script>
 </head>
 <body data-page={page}>
   <header class="nav"><div class="wrap">

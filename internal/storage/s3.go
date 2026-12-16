@@ -116,7 +116,16 @@ func (s *S3) Get(ctx context.Context, b Bucket, key string, max int64, match str
 		return nil, notFound(err)
 	}
 	defer o.Close()
-	body, err := io.ReadAll(io.LimitReader(o, max))
+	// max 0 is the whole object, as Mem has it (review 5b80f72 B33-12)
+	var r io.Reader = o
+	if max > 0 {
+		r = io.LimitReader(o, max)
+	}
+	body, err := io.ReadAll(r)
+	if pastEnd(err) {
+		// a range on an empty object: nothing there, as Mem says
+		return []byte{}, nil
+	}
 	return body, notFound(err)
 }
 
@@ -130,11 +139,25 @@ func (s *S3) GetRange(ctx context.Context, b Bucket, key string, off, n int64) (
 	}
 	o, err := s.c.GetObject(ctx, s.bucket(b), key, opts)
 	if err != nil {
+		if pastEnd(err) {
+			return []byte{}, nil
+		}
 		return nil, notFound(err)
 	}
 	defer o.Close()
 	body, err := io.ReadAll(io.LimitReader(o, n))
+	if pastEnd(err) {
+		// From the end of the object on, the service answers 416; the
+		// interface (and Mem) give back what is there: nothing
+		// (review 5b80f72 B33-13).
+		return []byte{}, nil
+	}
 	return body, notFound(err)
+}
+
+// pastEnd is the service's 416 for a range that starts at or after the end.
+func pastEnd(err error) bool {
+	return err != nil && minio.ToErrorResponse(err).Code == "InvalidRange"
 }
 
 func (s *S3) Put(ctx context.Context, b Bucket, key, mime, cacheControl string, body []byte) error {

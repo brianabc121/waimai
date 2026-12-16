@@ -7,6 +7,21 @@ const SHELL = 'work-shell-v1'
 const CUSTOMER = '/__customer'
 // staff pages that are not the workbench are never kept
 const STAFF = /^\/(merchant|admin|screen|rider|kitchen|ipad|login|signup|account)(\/|$)/
+// A page opened in a language keeps it in front of its address (/th/work):
+// the checks look at the address without it (review 5b80f72 X1-4).
+const LANG = /^\/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km)(?=\/|$)/
+const bare = path => path.replace(LANG, '') || '/'
+const langOf = path => (path.match(LANG) || [''])[0]
+const isWork = path => path === '/work' || path.startsWith('/work/')
+// which app a page belongs to: the workbench, a staff page, the customers'
+const appOf = path => isWork(path) ? 'work' : STAFF.test(path) ? 'staff:' + path.split('/')[1] : 'customer'
+// Writing to the cache is never what the page waits for: a full disk
+// (QuotaExceededError) neither fails nor stales a page that came from the
+// network (review 5b80f72 X1-5).
+function later(e, job) {
+  const quiet = Promise.resolve(job).catch(() => {})
+  try { e.waitUntil(quiet) } catch { /* the event is over: it runs anyway */ }
+}
 // built files kept at most; the oldest go first (each build adds its own)
 const MAX_FILES = 400
 
@@ -41,34 +56,48 @@ self.addEventListener('fetch', e => {
   }
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return
   if (req.mode === 'navigate') {
-    const work = url.pathname.startsWith('/work')
-    if (!work && STAFF.test(url.pathname)) return
+    const path = bare(url.pathname)
+    const work = isWork(path)
+    if (!work && STAFF.test(path)) return
     const key = work ? '/work' : CUSTOMER
     // Always the newest page when online; the saved one when not.
     e.respondWith((async () => {
-      const cache = await caches.open(SHELL)
+      let res
       try {
-        const res = await fetch(req)
-        if (res.ok && (res.headers.get('content-type') || '').includes('text/html')) await cache.put(key, res.clone())
-        return res
+        res = await fetch(req)
       } catch (err) {
-        const saved = await cache.match(key)
+        const saved = await caches.open(SHELL).then(c => c.match(key)).catch(() => undefined)
         if (saved) return saved
         throw err
       }
+      // Only the app's own page is kept: not a page of its own such as
+      // /terms.html opened from the app (review 5b80f72 X1-3).
+      if (res.ok && !path.endsWith('.html') && (res.headers.get('content-type') || '').includes('text/html')) {
+        const copy = res.clone()
+        later(e, (async () => {
+          const html = await copy.text()
+          if (!html.includes('<div id="app"')) return
+          const cache = await caches.open(SHELL)
+          await cache.put(key, new Response(html, { status: copy.status, statusText: copy.statusText, headers: copy.headers }))
+        })())
+      }
+      return res
     })())
     return
   }
   if (url.pathname.startsWith('/assets/')) {
     // Built files carry a hash in their name, so a saved copy never goes stale.
     e.respondWith((async () => {
-      const cache = await caches.open(SHELL)
-      const hit = await cache.match(req)
-      if (hit) return hit
+      let cache
+      try {
+        cache = await caches.open(SHELL)
+        const hit = await cache.match(req)
+        if (hit) return hit
+      } catch { /* no cache to read: the network */ }
       const res = await fetch(req)
-      if (res.ok) {
-        await cache.put(req, res.clone())
-        if (Math.random() < 0.05) await prune(cache)
+      if (res.ok && cache) {
+        const copy = res.clone()
+        later(e, cache.put(req, copy).then(() => Math.random() < 0.05 ? prune(cache) : undefined))
       }
       return res
     })())
@@ -78,6 +107,9 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let m = {}
   try { m = e.data.json() } catch { m = { title: e.data ? e.data.text() : '' } }
+  // JSON that is not an object (null, a number) still shows a reminder
+  // (review 5b80f72 X1-10)
+  if (!m || typeof m !== 'object' || Array.isArray(m)) m = {}
   // a customer's reminder carries the hippo and the number for the icon
   const icon = m.icon || '/icons/work-192.png'
   const jobs = [self.registration.showNotification(m.title || '新消息 New message', {
@@ -95,15 +127,23 @@ self.addEventListener('notificationclick', e => {
   const target = e.notification.data && e.notification.data.url || '/work'
   e.waitUntil((async () => {
     const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-    // a page that already shows the place the reminder is about comes forward
-    const path = new URL(target, location.origin).pathname
-    for (const c of open) {
-      if (!new URL(c.url).pathname.startsWith(path)) continue
-      await c.focus()
-      // a chat reminder names the conversation: go to it
-      if (target.includes('?') && !c.url.endsWith(target)) await c.navigate(target).catch(() => {})
-      return
-    }
-    return self.clients.openWindow(target)
+    const want = new URL(target, location.origin)
+    const place = bare(want.pathname) + want.search
+    const app = appOf(bare(want.pathname))
+    // A window that already shows the place the reminder is about comes
+    // forward. Otherwise a window of the same app (the workbench, the store's
+    // back office, the customers' app) goes there, in its own language: the
+    // whole address is compared, so /me/deals/12 is not /me/deals/1 and
+    // /chat/abc-2 not /chat/abc (review 5b80f72 X1-6, X1-4).
+    const shown = c => { const u = new URL(c.url); return bare(u.pathname) + u.search === place }
+    const same = open.find(shown) || open.find(c => appOf(bare(new URL(c.url).pathname)) === app)
+    if (!same) return self.clients.openWindow(target)
+    await same.focus().catch(() => {})
+    if (shown(same)) return
+    // a window this worker does not control cannot be sent on: a new one
+    // opens instead (review 5b80f72 X1-9)
+    const there = langOf(new URL(same.url).pathname) + place + want.hash
+    const went = await same.navigate(there).catch(() => null)
+    if (!went) return self.clients.openWindow(target)
   })())
 })

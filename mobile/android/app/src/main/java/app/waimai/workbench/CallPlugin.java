@@ -2,8 +2,6 @@ package app.waimai.workbench;
 
 import android.content.Intent;
 
-import androidx.core.content.ContextCompat;
-
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -12,11 +10,20 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 /** What the page calls when a voice call starts and ends (see CallService). */
 @CapacitorPlugin(name = "Call")
 public class CallPlugin extends Plugin {
+    /**
+     * The call starts with the app on screen, so the service is started as an
+     * ordinary one and makes itself a foreground one. Started with
+     * startForegroundService instead, Android kills the app when the service
+     * stops before it got to startForeground: when Android refuses the
+     * microphone kind, or when the call ends at once and stop() comes first
+     * (review 5b80f72 X1-1, X1-2). From the background Android refuses the
+     * start: the page goes on without the notice.
+     */
     @PluginMethod
     public void start(PluginCall call) {
         try {
             Intent service = new Intent(getContext(), CallService.class).putExtra("title", call.getString("title"));
-            ContextCompat.startForegroundService(getContext(), service);
+            getContext().startService(service);
             call.resolve();
         } catch (RuntimeException e) {
             call.reject(String.valueOf(e.getMessage()));
@@ -25,7 +32,11 @@ public class CallPlugin extends Plugin {
 
     @PluginMethod
     public void stop(PluginCall call) {
-        getContext().stopService(new Intent(getContext(), CallService.class));
+        try {
+            getContext().stopService(new Intent(getContext(), CallService.class));
+        } catch (RuntimeException e) {
+            // nothing running
+        }
         call.resolve();
     }
 }

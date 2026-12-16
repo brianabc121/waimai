@@ -19,6 +19,9 @@ ALTER TABLE stock_templates
 CREATE INDEX stock_templates_hq ON stock_templates (hq_merchant_id, kind) WHERE hq_merchant_id IS NOT NULL AND NOT archived;
 
 -- +goose Down
+-- the forms made from a head office's template keep themselves, without it
+-- (review 5b80f72 M3-7)
+UPDATE stock_docs SET template_id = NULL WHERE template_id IN (SELECT id FROM stock_templates WHERE hq_merchant_id IS NOT NULL);
 DELETE FROM stock_templates WHERE hq_merchant_id IS NOT NULL;
 DROP INDEX stock_templates_hq;
 ALTER TABLE stock_templates
