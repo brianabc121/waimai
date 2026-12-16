@@ -17024,5 +17024,17 @@
 "dsp.tab.mid":"等騎手 {n}",
 "dsp.tab.right":"在路上 {n}",
 "rp.p.delivery.dispatch":"配送排程",
-"rp.d.delivery.dispatch":"開啟配送排程頁，三欄看外賣單和騎手；派單、出發、撤回還要“接單處理”"
+"rp.d.delivery.dispatch":"開啟配送排程頁，三欄看外賣單和騎手；派單、出發、撤回還要“接單處理”",
+"cc.tender":"你會用多少錢付？",
+"cc.tender_hint":"騎手好準備零錢，不選也可以",
+"cc.tender_staff":"顧客用多少錢付",
+"cc.exact":"剛好 {s}",
+"cc.other":"其他金額",
+"cc.other_ph":"不少於 {s}",
+"cc.none":"不說",
+"cc.short":"不能少於 {s}",
+"cc.says":"顧客說用 {s} 付，要找 {c}",
+"cc.says_exact":"顧客說用 {s} 付，剛好",
+"cc.says_short":"顧客說用 {s} 付，不夠了，還差 {c}，先聯繫顧客",
+"cc.err.TENDER_SHORT":"應付變了，用來付的錢不能少於 {s}"
 }

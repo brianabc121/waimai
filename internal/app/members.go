@@ -414,6 +414,9 @@ type StaffOrderInput struct {
 	// ExpectedTotal is the amount the staff member saw; another amount means
 	// prices or the discount changed meanwhile.
 	ExpectedTotal *int64 `json:"expected_total"`
+	// CashTender is what the customer says they will pay the rider with
+	// (docs/CASH_CHANGE_DESIGN.md §5.3, Q13): a delivery paid at the door only.
+	CashTender *int64 `json:"cash_tender"`
 }
 
 // HasAdjust says whether the order comes with a discount at checkout.
@@ -682,6 +685,9 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 				pay_method=$3, amount_received=total WHERE id=$1`, orderID, *payChannel, payName); err != nil {
 				return err
 			}
+		}
+		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
+			return err
 		}
 		var batchID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq) VALUES ($1, 1) RETURNING id`,

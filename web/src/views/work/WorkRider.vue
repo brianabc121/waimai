@@ -22,6 +22,7 @@ import { askNotifications } from './push'
 import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
+import { cashKeys, cashRule, tenderLine, type CashRule } from '../../cash'
 import { amountLine } from '../../cashChange'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
@@ -109,14 +110,16 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
 const cash = reactive<{ id: number; value: string }>({ id: 0, value: '' })
 // an add-on changes what is due: the box follows the new total
 const cashTotal = ref(0)
-watch(cur, o => { if (o && (cash.id !== o.id || cashTotal.value !== collect(o))) { cash.id = o.id; cashTotal.value = collect(o); cash.value = String(toMajor(collect(o))) } }, { immediate: true })
+// the box starts at what the customer said they pay with, when it covers it (docs/CASH_CHANGE_DESIGN.md §5.3)
+const handed = (o: Order) => o.cash_tender && o.cash_tender >= collect(o) ? o.cash_tender : collect(o)
+watch(cur, o => { if (o && (cash.id !== o.id || cashTotal.value !== collect(o))) { cash.id = o.id; cashTotal.value = collect(o); cash.value = String(toMajor(handed(o))) } }, { immediate: true })
+// the store's country's cash table: the quick amounts (§5.1)
+const rule = ref<CashRule | null>(null)
+watch(() => cur.value?.branch_id, async b => { const r = b ? await cashRule(b) : null; if (cur.value?.branch_id === b) rule.value = r }, { immediate: true })
+const said = (o: Order) => tenderLine(o.cash_tender, due(o) ? collect(o) : 0, o.currency)
 // "was ₱379" next to the amount of an order with dishes added (docs/ADD_ON_ORDER_DESIGN.md §7.3)
 const was = (o: Order) => { const b = totalBefore(o); return b != null && b !== o.totals.total ? t('ao.was', { s: money(b, o.currency) }) : '' }
-const quick = computed(() => {
-  const d = cur.value ? toMajor(collect(cur.value)) : 0
-  const ups = [100, 500, 1000].map(n => Math.ceil((d + 0.001) / n) * n)
-  return [...new Set(ups)].filter(v => v > d).slice(0, 3)
-})
+const quick = computed(() => cur.value ? cashKeys(collect(cur.value), rule.value).map(toMajor) : [])
 const got = computed(() => toMinor(cash.value))
 const diff = computed(() => cur.value ? got.value - collect(cur.value) : 0)
 // a customer may pay the rider online at the door (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.2)
@@ -300,7 +303,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <template v-else>
             <div v-if="due(cur)" class="card stack cash">
               <div class="row between"><span class="k">{{ t('wk.due') }}</span><b class="amt" style="font-size:28px">{{ money(collect(cur), cur.currency) }}</b></div>
-              <div class="seg" data-testid="door-pay">
+              <div v-if="said(cur).text" class="small" :style="{ color: said(cur).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender">{{ said(cur).text }}</div>
+              <div class="seg light" data-testid="door-pay">
                 <button :class="{ on: !door.online }" data-testid="door-cash" @click="door.online = false">{{ t('ck.rider_cash') }}</button>
                 <button :class="{ on: door.online }" data-testid="door-online" @click="payOnline">{{ t('ck.rider_online') }}</button>
               </div>
@@ -381,6 +385,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-if="unseen(o)" class="banner small" :class="addrChanged(o) ? 'bad' : 'warn'" data-testid="rider-changed-card">{{ t('oe.rd.bar', { fields: changedFields(o), time: changeTime(o) }) }}</div>
           <div class="row between small muted"><span>{{ itemsText(o) }}</span>
             <span style="white-space:nowrap">{{ due(o) ? t('wk.cod_short') : t('wk.prepaid') }} <span v-if="due(o) && was(o)" class="small muted">{{ was(o) }} </span><b v-if="due(o)" style="color:var(--brand-dark);font-size:16px">{{ money(collect(o), o.currency) }}</b></span></div>
+          <div v-if="said(o).text" class="small" :style="{ color: said(o).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender-card">{{ said(o).text }}</div>
           <button class="btn block" :class="{ primary: st(o) === 'assigned' }" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
         </div>
       </template>

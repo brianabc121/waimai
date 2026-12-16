@@ -299,6 +299,8 @@ export interface Order {
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
   relay_id?: number; relay_title?: string
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
+  // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
+  cash_tender?: number
   pay_method?: string; table_tags?: string[]
   // how it was paid and who gave the discount at checkout (staff only)
   pay_type?: '' | 'cash' | 'card' | 'online' | 'platform' | 'credit'; pay_channel_id?: number; adj_reason?: string; adj_by?: string; adj_approved_by?: string; adj_at?: string | null

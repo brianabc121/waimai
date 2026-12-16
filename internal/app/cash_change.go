@@ -293,8 +293,14 @@ func (a *App) amountChanged(ctx context.Context, tx pgx.Tx, o *lockedOrder, chan
 			if r := []rune(body); len(r) > 160 {
 				body = string(r[:159]) + "…"
 			}
+			title := "sys.push.rider.amount_changed"
+			if short, err := tenderShort(ctx, tx, o.ID, collect1); err != nil {
+				return 0, err
+			} else if short {
+				title = "sys.push.rider.tender_short" // LQ7
+			}
 			if err := enqueue(ctx, tx, "push", pushJob{UserID: riderID, Message: PushMessage{
-				TitleKey: "sys.push.rider.amount_changed", Body: body, Tag: fmt.Sprintf("order-%d", o.ID), URL: "/work"}}); err != nil {
+				TitleKey: title, Body: body, Tag: fmt.Sprintf("order-%d", o.ID), URL: "/work"}}); err != nil {
 				return 0, err
 			}
 		}

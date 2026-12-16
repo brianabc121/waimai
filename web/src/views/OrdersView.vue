@@ -50,6 +50,7 @@ import OrderChangeLog from './OrderChangeLog.vue'
 import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 import { amountLine } from '../cashChange'
+import { tenderLine } from '../cash'
 // a pushed order's line the platform named and we did not know (mockup 06)
 const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
 
@@ -69,6 +70,8 @@ const svcText = (o: Order) => o.platform ? t('po.pk.' + o.platform.pickup) : t(o
 // before it leaves the store, a delivery also on its way until it is delivered (docs/CASH_CHANGE_DESIGN.md §4)
 // the latest change was the amount on the way: "金额已改", else "资料已改"
 const markText = (o: Order) => o.changed?.amount ? t('lq.tag') : t('oe.tag.details')
+// what the customer said they pay the rider with, against what is left to take (docs/CASH_CHANGE_DESIGN.md §5.3)
+const tenderOf = (o: Order) => tenderLine(o.cash_tender, o.payment_status === 'unpaid' ? o.due ?? o.totals.total : 0, o.currency)
 const canAdjust = (o: Order) => o.service_type !== 'dine_in' && !!o.adjust_open && can('order.handle')
 function adjustOrder(o: Order) {
   if (can('checkout.discount')) { adjToken.value = ''; adjFor.value = o; return }
@@ -519,6 +522,7 @@ const guideCard = computed(() => {
             <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad);margin-top:4px" data-testid="details-rider-unseen">{{ markText(selected) }} · {{ t('oe.rider_unseen') }}</div>
             <div v-if="selected.changed?.amount" class="small" style="margin-top:4px" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
               · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
+            <div v-if="tenderOf(selected).text" class="small" :style="{ marginTop: '4px', color: tenderOf(selected).short ? 'var(--bad)' : '' }" data-testid="order-tender">{{ tenderOf(selected).text }}</div>
           </div>
           <div class="row wrap oe-acts">
             <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>

@@ -17022,5 +17022,17 @@
  "dsp.tab.mid": "配達員待ち {n}",
  "dsp.tab.right": "配達中 {n}",
  "rp.p.delivery.dispatch": "配達指令",
- "rp.d.delivery.dispatch": "配達指令ページを開く：デリバリー注文と配達員を 3 列で表示。割り当て、出発、取り消しには「注文を処理」も必要"
+ "rp.d.delivery.dispatch": "配達指令ページを開く：デリバリー注文と配達員を 3 列で表示。割り当て、出発、取り消しには「注文を処理」も必要",
+ "cc.tender": "いくらで支払いますか？",
+ "cc.tender_hint": "配達員がおつりを用意できます。選ばなくても大丈夫です",
+ "cc.tender_staff": "お客様の支払い額",
+ "cc.exact": "ちょうど {s}",
+ "cc.other": "その他の金額",
+ "cc.other_ph": "{s} 以上",
+ "cc.none": "指定しない",
+ "cc.short": "{s} 以上にしてください",
+ "cc.says": "お客様は {s} で支払い、おつり {c}",
+ "cc.says_exact": "お客様は {s} で支払い、ちょうど",
+ "cc.says_short": "お客様は {s} と言いましたが {c} 足りません。先に連絡してください",
+ "cc.err.TENDER_SHORT": "金額が変わりました。{s} 以上で支払ってください"
 }

@@ -17022,5 +17022,17 @@
  "dsp.tab.mid": "Esperando {n}",
  "dsp.tab.right": "En camino {n}",
  "rp.p.delivery.dispatch": "Despacho de entregas",
- "rp.d.delivery.dispatch": "Abrir la página de despacho: pedidos a domicilio y repartidores en tres columnas; asignar, entregar y quitar también requieren «Gestionar pedidos»"
+ "rp.d.delivery.dispatch": "Abrir la página de despacho: pedidos a domicilio y repartidores en tres columnas; asignar, entregar y quitar también requieren «Gestionar pedidos»",
+ "cc.tender": "¿Con cuánto vas a pagar?",
+ "cc.tender_hint": "Para que el repartidor lleve cambio; puedes omitirlo",
+ "cc.tender_staff": "El cliente paga con",
+ "cc.exact": "Justo {s}",
+ "cc.other": "Otro importe",
+ "cc.other_ph": "Al menos {s}",
+ "cc.none": "Omitir",
+ "cc.short": "Debe ser al menos {s}",
+ "cc.says": "El cliente paga con {s}: dar {c} de cambio",
+ "cc.says_exact": "El cliente paga con {s}: justo",
+ "cc.says_short": "El cliente dijo {s}: ahora faltan {c}, llámalo antes",
+ "cc.err.TENDER_SHORT": "El importe cambió: paga con al menos {s}"
 }

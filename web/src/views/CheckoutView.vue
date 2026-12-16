@@ -7,7 +7,7 @@ import { cartTagRows, lineTagRows, type TagRow } from '../notes'
 import { fromCart, fromLineOptions, type Extras } from '../extras'
 import LineExtras from './LineExtras.vue'
 import NotePicker from './NotePicker.vue'
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { endRelay, relayOf } from '../relay'
 import { listAddresses, sorted, usable, whoLine, type Address } from '../addresses'
@@ -16,13 +16,14 @@ import { latest, stableKey } from '../retry'
 import { keepDrop, keeper, keepGet, keepSet } from '../keep'
 import { clearLines, linePrice, quoteItems, useCart } from '../cart'
 import { customer, loadCustomer, loginRoute, prettyPhone } from '../customer'
-import { locale, money, pick, t, whenText, mn, sn } from '../i18n'
+import { locale, money, pick, t, toMinor, whenText, mn, sn } from '../i18n'
 import { mallAddressId } from '../mall'
 import { cameAI, cameFrom } from '../cameFrom'
 import type { Item, Quote, Storefront } from '../types'
 import { discountLabel, kindBadge } from '../coupons'
 import './storeStrings'
 import '../hqWallet'
+import { cashKeys, cashRule, type CashRule } from '../cash'
 
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
 const CouponSheet = defineAsyncComponent(() => import('./CouponSheet.vue'))
@@ -279,10 +280,25 @@ const useCredit = ref(true)
 const credit = computed(() => useCredit.value ? quote.value?.credit ?? 0 : 0)
 const due = computed(() => quote.value ? quote.value.totals.total - credit.value : subtotal.value)
 
+// what the customer will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3, Q12): only
+// their word, never in the amount; the round notes of the store's country, not asked
+const cashTable = ref<CashRule | null>(null)
+watch(() => store.value?.branch.id, async b => { if (b) cashTable.value = await cashRule(b) }, { immediate: true })
+const tender = ref<number | null>(null)
+const tenderOther = ref(false)
+const tenderText = ref('')
+const tenderKeys = computed(() => cashKeys(due.value, cashTable.value))
+const tenderValue = computed(() => !delivery.value || due.value <= 0 ? null : tenderOther.value ? (tenderText.value.trim() ? toMinor(tenderText.value) : null) : tender.value)
+const tenderShort = computed(() => tenderValue.value != null && tenderValue.value < due.value)
+// a note picked before the amount grew no longer covers it: not said any more
+watch(due, d => { if (tender.value != null && tender.value < d) tender.value = null })
+function pickTender(v: number) { tenderOther.value = false; tender.value = tender.value === v ? null : v }
+
 const ready = computed(() => !!quote.value && !quoting.value && customer.verified && (delivery.value ? !!address.value : cart.name.trim() !== ''))
 
 async function submit() {
   if (!quote.value || busy.value || quoting.value) return
+  if (tenderShort.value) { error.value = t('cc.short', { s: money(due.value, cur.value) }); return }
   busy.value = true
   error.value = ''; notice.value = ''
   const idemKey = keys.for(orderPrint())
@@ -292,6 +308,7 @@ async function submit() {
       // a delivery takes the name and the address from the saved address
       quote_id: quote.value.id, customer_name: delivery.value ? '' : cart.name, note: cart.note, note_tag_ids: orderTagIds.value,
       use_credit: credit.value > 0, credit_expected: credit.value > 0 ? credit.value : undefined,
+      cash_tender: tenderValue.value ?? undefined,
       came_from: cameFrom() || undefined, came_ai: cameAI() || undefined,
     }, { 'Idempotency-Key': idemKey })
     placed(r.access_token)
@@ -300,6 +317,9 @@ async function submit() {
       // Show the new amount first; the customer confirms again.
       await requote()
       notice.value = t(e.code === 'CREDIT_CHANGED' ? 'co.credit_changed' : 'amount_changed')
+    } else if (e instanceof ApiError && e.code === 'TENDER_SHORT') {
+      tender.value = null
+      error.value = t('cc.err.TENDER_SHORT', { s: money((e.details as { due?: number } | undefined)?.due ?? due.value, cur.value) })
     } else if (e instanceof ApiError && e.code === 'PHONE_NOT_VERIFIED') {
       customer.verified = false
       toLogin()
@@ -395,6 +415,16 @@ async function submit() {
           <svg class="ic" viewBox="0 0 32 24" width="36" height="27" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2" y="4" width="28" height="16" rx="2" /><circle cx="16" cy="12" r="3.5" /><path d="M6 8v8M26 8v8" /></svg>
           <span class="grow"><b>{{ t(delivery ? 'co.cod' : 'pay_at_pickup') }}</b><small>{{ t('co.pay_cash') }}</small></span>
           <svg class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </div>
+        <div v-if="delivery && quote && !quoting && due > 0" class="co-tender" data-testid="co-tender">
+          <div><b>{{ t('cc.tender') }}</b> <small>{{ t('cc.tender_hint') }}</small></div>
+          <div class="co-tchips">
+            <button type="button" :class="{ on: !tenderOther && tender === due }" data-testid="co-tender-exact" @click="pickTender(due)">{{ t('cc.exact', { s: money(due, cur) }) }}</button>
+            <button v-for="v in tenderKeys" :key="v" type="button" :class="{ on: !tenderOther && tender === v }" data-testid="co-tender-key" @click="pickTender(v)">{{ money(v, cur) }}</button>
+            <button type="button" :class="{ on: tenderOther }" data-testid="co-tender-other" @click="tenderOther = !tenderOther; tender = null">{{ t('cc.other') }}</button>
+          </div>
+          <input v-if="tenderOther" v-model="tenderText" class="co-tin" inputmode="decimal" :placeholder="t('cc.other_ph', { s: money(due, cur) })" data-testid="co-tender-input" />
+          <small v-if="tenderShort" class="co-tshort" data-testid="co-tender-short">{{ t('cc.short', { s: money(due, cur) }) }}</small>
         </div>
         <label v-if="quote?.store_credit" class="co-credit" data-testid="use-credit">
           <input v-model="useCredit" type="checkbox" />
@@ -574,6 +604,13 @@ async function submit() {
 .co-upsell { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: #fff1d6; border: 1px dashed #e3b766;
   color: #7a3e00; font-size: 13px; text-decoration: none; }
 .co-upsell b { color: var(--red); white-space: nowrap; }
+.co-tender { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.co-tender small { color: var(--muted); }
+.co-tchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.co-tchips button { padding: 6px 12px; border: 1px solid var(--red); border-radius: 999px; background: #fff; color: var(--red); font-size: 13px; cursor: pointer; }
+.co-tchips button.on { background: var(--red); color: #fff; }
+.co-tin { padding: 8px 10px; border: 1px solid #e3d6c6; border-radius: 10px; font-size: 14px; }
+.co-tender .co-tshort { color: var(--red); }
 .co-credit { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--gold, #d9b26b); border-radius: 10px; background: #fff8ea; cursor: pointer; }
 .co-credit input { width: 18px; height: 18px; accent-color: var(--red); flex: none; }
 .co-credit .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
