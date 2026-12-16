@@ -215,7 +215,7 @@ brian 2026-12-16：“订单没有做好前不能派送骑手”。“做好”�
 
 第一批（三栏、派单、撤回、改地址入口、平台单行）**不动钱**：派单、换骑手、撤回派单、撤回出发、平台骑手取走都不写金额、不写现金、不碰余额；页面上显示的“门口要收”是后端现成的数。PR 写明“不涉及金额”，但第一批的“送失败带回”只改状态不记钱，也照现有 `RiderFail`。
 
-第二批动钱：**骑手回来了**（替骑手确认送达，会记骑手收的现金、可能退回多扣的余额、一键交回现金）、**骑手手里现金**、**外部跑腿**。规则前缀 **PS**（“派送”的拼音），实现时写进 PRICING_CHECK.md 第 2 节（新的 2.2k，2.2j 已被改地址 GZ 占了）和第 4 节，`TestPricingCheckSamples` 加 PS-S1–PS-S5，真库场景每一步 `checked`；因为替骑手确认送达走 `returnOverpaid`（可能退回余额），同时按 BALANCE_CHECK 跑 `make balance-check`、加一个余额样例（编号实现时按最新 main 取）。
+第二批动钱：**骑手回来了**（替骑手确认送达，会记骑手收的现金、可能退回多扣的余额、一键交回现金）、**骑手手里现金**、**外部跑腿**。规则前缀 **PS**（“派送”的拼音），实现时写进 PRICING_CHECK.md 第 2 节（实现时是 2.2l：2.2j 是改地址 GZ，2.2k 是零钱方案 LQ）和第 4 节，`TestPricingCheckSamples` 加 PS-S1–PS-S5，真库场景每一步 `checked`；因为替骑手确认送达走 `returnOverpaid`（可能退回余额），同时按 BALANCE_CHECK 跑 `make balance-check`、加一个余额样例（实现时是 B-S59）。
 
 ### 13.1 规则
 
@@ -332,13 +332,13 @@ brian 2026-12-16：“订单没有做好前不能派送骑手”。“做好”�
 
 ## 19. 第二批上实现说明（骑手回来了、一键交回、合计和骑手手里现金；和上面不一样的以这里为准）
 
-第二批拆成上下两个 PR。上（这一节）：PS1–PS4、样例 PS-S1、PS-S2、PS-S3、PS-S5、余额样例 B-S58。下：交给外部跑腿（PS5、PS6、PS-S4）、顺路、忙碌程度（PS7）。规则写在 PRICING_CHECK.md 第 2.2k 节。
+第二批拆成上下两个 PR。上（这一节）：PS1–PS4、样例 PS-S1、PS-S2、PS-S3、PS-S5、余额样例 B-S59。下：交给外部跑腿（PS5、PS6、PS-S4）、顺路、忙碌程度（PS7）。规则写在 PRICING_CHECK.md 第 2.2l 节。
 
 - **接口拆成两个**（第 14 节原来是一个接口带可选的 `returned`）：确认送达和交回现金要的权限不一样，而且“应交回”要等确认完由后端算好再给店员看，所以分开：
   - `POST /merchant/branches/:bid/riders/:rid/back`（要“处理订单”）：`{orders: [{order_id, outcome: delivered|failed, due, collected, pay, reason}]}`，带 `Idempotency-Key`，一批最多 20 单，整批一个事务；回 `{orders, owed, pending}`（确认完骑手手里还没核款的实收合计和条数）。
   - `POST /merchant/branches/:bid/riders/:rid/hand-in`（要“核款”）：`{returned}`，带 `Idempotency-Key`；等于应交回就逐条核款，回 `{owed, returned, count}`；不等回 409 `HAND_IN_DIFF`（`owed`、`returned`、`diff`），什么都不改；骑手手里没有回 `NOTHING_HELD`。
   - 两个都算“动钱”，开放接口的密钥不能调（`keyMoneyRoutes`）。
-- **每单带店员看到的门口要收**（`due`）：确认和弹窗之间订单可能变了（改地址手填配送费、余额退回），和现在的不一样回 409 `AMOUNT_CHANGED`（带哪单、现在的数），整批不记，弹窗刷新再确认。另一个线程的“货到付款零钱”方案（docs/CASH_CHANGE_DESIGN.md，LQ3）以后给骑手送达也加同样的核对。
+- **每单带店员看到的门口要收**（`due`）：确认和弹窗之间订单可能变了（改地址手填配送费、余额退回），和现在的不一样回 409 `AMOUNT_CHANGED`（带哪单、现在的数），整批不记，弹窗刷新再确认。骑手自己点送达也有同样的核对（零钱方案 docs/CASH_CHANGE_DESIGN.md 的 LQ3，`RiderDeliverChecked`），两边用同一个 `doorDue` 算、同一个错误（`expected`、`due`）。
 - **骑手自己已经在手机上点了**同样结果（送到了 / 送失败）的单，店员再确认就跳过，不重复记现金；结果不一样的回 `INVALID_STATE`。
 - **送失败带回**写原因（最多 200 字），走 `failTx`，审计记店员和骑手；骑手人在店里，不推送。
 - **送达点**：店员替骑手确认不跑 `dropPin`（骑手的定位在店里）。门口照片也没有。

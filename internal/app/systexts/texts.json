@@ -8287,6 +8287,34 @@
   "my": "ဆိုင်က သင့်အော်ဒါ အချက်အလက်ကို ပြင်ပေးပါပြီ",
   "km": "ហាងបានកែព័ត៌មានការកម្ម៉ង់របស់អ្នក"
  },
+ "sys.order.amount_changed": {
+  "zh": "商家调整了订单金额",
+  "en": "The store changed your order's amount",
+  "zh-Hant": "商家調整了訂單金額",
+  "th": "ร้านปรับยอดเงินออเดอร์ของคุณแล้ว",
+  "vi": "Cửa hàng đã điều chỉnh số tiền đơn của bạn",
+  "fr": "Le restaurant a modifié le montant de votre commande",
+  "ar": "عدّل المتجر مبلغ طلبك",
+  "es": "La tienda cambió el importe de tu pedido",
+  "ru": "Заведение изменило сумму вашего заказа",
+  "ja": "お店が注文の金額を変更しました",
+  "my": "ဆိုင်က သင့်အော်ဒါ ငွေပမာဏကို ပြင်ပေးပါပြီ",
+  "km": "ហាងបានកែចំនួនទឹកប្រាក់ការកម្ម៉ង់របស់អ្នក"
+ },
+ "sys.order.total_changed": {
+  "zh": "应付 {from} → {to}",
+  "en": "To pay {from} → {to}",
+  "zh-Hant": "應付 {from} → {to}",
+  "th": "ยอดชำระ {from} → {to}",
+  "vi": "Cần trả {from} → {to}",
+  "fr": "À payer {from} → {to}",
+  "ar": "المطلوب {from} ← {to}",
+  "es": "A pagar {from} → {to}",
+  "ru": "К оплате {from} → {to}",
+  "ja": "お支払い {from} → {to}",
+  "my": "ပေးရမည် {from} → {to}",
+  "km": "ត្រូវបង់ {from} → {to}"
+ },
  "sys.sms.order_changed": {
   "zh": "改了：{fields}。有问题请联系商家。",
   "en": "Changed: {fields}. Questions? Contact the store.",
@@ -8426,6 +8454,20 @@
   "ja": "お店が注文の情報を変更しました",
   "my": "ဆိုင်က အော်ဒါ အချက်အလက် ပြင်လိုက်ပါပြီ",
   "km": "ហាងបានកែព័ត៌មានការកម្ម៉ង់"
+ },
+ "sys.push.rider.amount_changed": {
+  "zh": "店里改了订单金额，按新金额收",
+  "en": "The store changed an order's amount: collect the new amount",
+  "zh-Hant": "店裡改了訂單金額，按新金額收",
+  "th": "ร้านเปลี่ยนยอดเงินของออเดอร์ เก็บเงินตามยอดใหม่",
+  "vi": "Cửa hàng đã đổi số tiền của đơn: thu theo số tiền mới",
+  "fr": "Le restaurant a changé le montant d'une commande : encaissez le nouveau montant",
+  "ar": "غيّر المتجر مبلغ طلب: حصّل المبلغ الجديد",
+  "es": "La tienda cambió el importe de un pedido: cobra el nuevo importe",
+  "ru": "Заведение изменило сумму заказа: берите новую сумму",
+  "ja": "お店が注文の金額を変更しました。新しい金額で受け取ってください",
+  "my": "ဆိုင်က အော်ဒါ ငွေပမာဏ ပြင်လိုက်ပါပြီ၊ ငွေပမာဏအသစ်အတိုင်း ကောက်ပါ",
+  "km": "ហាងបានប្ដូរចំនួនទឹកប្រាក់នៃការកម្ម៉ង់ សូមប្រមូលតាមចំនួនថ្មី"
  },
  "sys.order.field.customer_name": {
   "zh": "联系人",

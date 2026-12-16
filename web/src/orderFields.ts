@@ -17,13 +17,15 @@ extend({
   'of.note': ['订单备注', 'Order note'],
   'of.scheduled_for': ['预约时间', 'Scheduled time'],
   'of.parcel_point': ['自提点', 'Pickup point'],
+  // a discount after the rider set off (docs/CASH_CHANGE_DESIGN.md §4.3)
+  'of.amount': ['门口要收', 'To collect at the door'],
 })
 
 export const EDIT_FIELDS = ['customer_name', 'contact_phone', 'contact_wechat', 'contact_telegram', 'contact_line', 'contact_whatsapp',
   'address_line', 'address_unit', 'address_note', 'parcel_point', 'note', 'scheduled_for'] as const
 
 // fieldName is one field's name; a field this page does not know shows as it is.
-export const fieldName = (f: string) => (EDIT_FIELDS as readonly string[]).includes(f) ? t('of.' + f) : f
+export const fieldName = (f: string) => (EDIT_FIELDS as readonly string[]).includes(f) || f === 'amount' ? t('of.' + f) : f
 
 // fieldNames lists fields (codes, or one comma-separated string of them) the
 // way the language lists things.

@@ -377,7 +377,15 @@ func TestTenantIsolationAndRoles(t *testing.T) {
 
 	rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", nil)
 	total := o["totals"].(map[string]any)["total"]
-	done := rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/deliver", map[string]any{"collected_amount": total})
+	// the rider's page says what it showed to collect (docs/CASH_CHANGE_DESIGN.md §4.4): none is an
+	// out-of-date app, another amount is refused and nothing is recorded
+	rider.want(422, "UPDATE_APP", "POST", "/rider/tasks/"+taskID+"/deliver", map[string]any{"collected_amount": total})
+	changed := rider.want(409, "AMOUNT_CHANGED", "POST", "/rider/tasks/"+taskID+"/deliver",
+		map[string]any{"collected_amount": total, "expect_due": total.(float64) + 100})
+	if d := changed["error"].(map[string]any)["details"].(map[string]any); d["due"] != total {
+		t.Fatalf("amount changed: %v", d)
+	}
+	done := rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/deliver", map[string]any{"collected_amount": total, "expect_due": total})
 	if done["display_status"] != "delivered" || done["customer_phone"] != "" {
 		t.Fatalf("rider view after delivery: %v %v", done["display_status"], done["customer_phone"])
 	}

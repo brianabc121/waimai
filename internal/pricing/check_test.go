@@ -305,6 +305,21 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"GZ-S12 (a) 密钥换到马卡蒂 CBD 49", Input{
 			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900}},
 			want{total: 42900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S1 (docs/CASH_CHANGE_DESIGN.md §11, LQ1): the same 399.00 order, the rider on the way,
+		// 10% off: 380 − 30 = 350.00 of goods, 35.00 off them (the fee is not discounted),
+		// 350 − 35 + 49 = 364.00 at the door.
+		{"LQ-S1 骑手出发后打 9 折", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "staff_percent", Stage: StageStaff, PercentBP: 9000}}},
+			want{goods: 3000, staff: 3500, total: 36400, disc: []int64{6500}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S8 (LQ11): paid 399.00 from the balance, the rider on the way, 350.00 typed:
+		// 49.00 taken off at the end, 399 − 49 = 350.00.
+		{"LQ-S8 骑手出发后改实收 350", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "set_total", Stage: StageRound, Amount: 35000}}},
+			want{goods: 3000, round: 4900, total: 35000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S1–PS-S3, PS-S5 (docs/DISPATCH_DESIGN.md §13.2; rules PS1–PS4): the dispatch desk
 		// works out no money, the orders are what the engine makes of them, 马卡蒂 CBD 49.00, no
 		// tax: A 330 + 49 = 379.00, B 207 + 49 = 256.00, C 199.50 + 49 = 248.50, F 251 + 49 =

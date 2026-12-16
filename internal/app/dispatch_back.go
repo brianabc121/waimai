@@ -12,21 +12,17 @@ import (
 )
 
 // A rider back at the store (docs/DISPATCH_DESIGN.md §8, Q11; rules PS1–PS4
-// in docs/PRICING_CHECK.md §2.2k): the desk confirms for them, in one go,
+// in docs/PRICING_CHECK.md §2.2l): the desk confirms for them, in one go,
 // the orders they still carry, delivered with what was taken at the door or
 // failed and brought back; and someone who keeps the cash takes in all the
 // cash the rider holds with one tap, when what was counted is exactly that.
 
-// doorDueSQL is what is to be collected at the door of an order, as the desk
-// shows it (the order's Due; nothing once paid): the amount to pay, less
-// what a store balance and session cards paid and what was paid in advance.
-const doorDueSQL = `CASE WHEN payment_status <> 'unpaid' THEN 0
-	ELSE GREATEST(0, total - credit_paid - pack_paid - COALESCE(amount_received, 0)) END`
-
-// doorDue is the same of an order read: what the desk adds up under a
-// column (PS1). A delivery platform's order is the platform's to collect.
-func doorDue(o *Order) int64 {
-	if o.PaymentStatus != "unpaid" || o.OrderType == TypePlatform {
+// boardDue is what is to be collected at the door of an order read for the
+// desk, the same as doorDue (cash_change.go) works it out in a transaction:
+// the order's Due, nothing once paid. The desk adds these up under a column
+// (PS1). A delivery platform's order is the platform's to collect.
+func boardDue(o *Order) int64 {
+	if o.PaymentStatus == "paid" || o.OrderType == TypePlatform {
 		return 0
 	}
 	return o.Due
@@ -159,13 +155,12 @@ func (a *App) backOne(ctx context.Context, tx pgx.Tx, branchID, riderID int64, p
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
 	}
-	var due int64
-	if err := tx.QueryRow(ctx, `SELECT `+doorDueSQL+` FROM orders WHERE id=$1`, o.ID).Scan(&due); err != nil {
+	due, err := doorDue(ctx, tx, o.ID)
+	if err != nil {
 		return err
 	}
 	if due != p.Due {
-		return aboutOrder(ErrD(http.StatusConflict, "AMOUNT_CHANGED", "what is due at the door changed",
-			map[string]any{"due": due}), o.ID, no)
+		return aboutOrder(errAmountChanged(p.Due, due), o.ID, no)
 	}
 	if err := a.deliverTx(ctx, tx, o, taskID, riderID, p.Collected, p.Pay, actor); err != nil {
 		return aboutOrder(err, o.ID, no)

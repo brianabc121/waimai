@@ -329,6 +329,13 @@ type Order struct {
 	RiderChat *RiderChatBrief `json:"rider_chat,omitempty"`
 	// Addon says whether dishes can still be added (delivery and pickup).
 	Addon *AddonState `json:"addon,omitempty"`
+	// AdjustOpen says staff can still change its discount at checkout: before
+	// it leaves the store, a delivery also on its way until it is delivered;
+	// AdjustDeparted that the rider has set off with it, so a reason is
+	// needed, the amount only goes down and the rider is told
+	// (docs/CASH_CHANGE_DESIGN.md §4, LQ1).
+	AdjustOpen     bool `json:"adjust_open"`
+	AdjustDeparted bool `json:"adjust_departed"`
 	// Voids are the dishes taken off the order, Refunds the money given back
 	// by dish once paid (docs/VOID_ITEM_DESIGN.md). VoidOpen says dishes can
 	// still be voided, RefundOpen that they can be refunded; Refunded is the
@@ -650,6 +657,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 	}
 	for _, c := range cash {
 		byID[c.OrderID].Cash = c
+	}
+	for _, o := range orders {
+		setAdjustOpen(o)
 	}
 	rows, err = q.Query(ctx, `SELECT order_id, `+aftersaleCols+` FROM order_aftersales WHERE order_id = ANY($1)`, ids)
 	if err != nil {

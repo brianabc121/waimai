@@ -1278,6 +1278,10 @@ type OrderChanged struct {
 	// Money is the delivery fee and the amount to pay before and after,
 	// when the change moved them (GZ6): the rider collects the new amount.
 	Money *ChangeMoney `json:"money,omitempty"`
+	// Amount is a discount given after the rider set off: what is left to
+	// take at the door and the amount to pay before and after, and why
+	// (docs/CASH_CHANGE_DESIGN.md §4.3).
+	Amount *ChangeAmount `json:"amount,omitempty"`
 }
 
 // OrderOldAddress is the address before the latest change of the order's
@@ -1313,7 +1317,7 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 	}
 	rows, err := q.Query(ctx, `SELECT DISTINCT ON (order_id) order_id, id, created_at, fields, COALESCE(rider_id, 0), rider_seen_at,
 			count(*) OVER (PARTITION BY order_id), fee_from, fee_to, total_from, total_to, fee_typed,
-			count(*) FILTER (WHERE actor_type = 'customer') OVER (PARTITION BY order_id)
+			count(*) FILTER (WHERE actor_type = 'customer') OVER (PARTITION BY order_id), reason, reason_note
 		FROM order_changes WHERE order_id = ANY($1) ORDER BY order_id, id DESC`, ids)
 	if err != nil {
 		return err
@@ -1326,13 +1330,17 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 		var feeFrom, feeTo, totalFrom, totalTo *int64
 		var typed bool
 		var mine int
+		var reason, note string
 		if err := rows.Scan(&orderID, &c.ID, &c.At, &raw, &c.RiderID, &c.RiderSeenAt, &c.Count, &feeFrom, &feeTo, &totalFrom,
-			&totalTo, &typed, &mine); err != nil {
+			&totalTo, &typed, &mine, &reason, &note); err != nil {
 			return err
 		}
 		byID[orderID].CustomerEdits = mine
 		if feeFrom != nil {
 			c.Money = &ChangeMoney{FeeFrom: *feeFrom, FeeTo: *feeTo, FeeTyped: typed, TotalFrom: *totalFrom, TotalTo: *totalTo}
+		}
+		if reason == "discount" {
+			c.Amount = amountChange(raw, totalFrom, totalTo, note)
 		}
 		_ = json.Unmarshal(raw, &c.Diff)
 		c.Fields = make([]string, len(c.Diff))
@@ -1449,6 +1457,9 @@ type OrderChange struct {
 	ZoneFrom string       `json:"zone_from,omitempty"`
 	ZoneTo   string       `json:"zone_to,omitempty"`
 	Money    *ChangeMoney `json:"money,omitempty"`
+	// Amount is a discount given after the rider set off
+	// (docs/CASH_CHANGE_DESIGN.md §4.3).
+	Amount *ChangeAmount `json:"amount,omitempty"`
 }
 
 // ChangeMoney is the money a change of place moved: the delivery fee (typed
@@ -1512,19 +1523,25 @@ func (a *App) OrderChangeLog(ctx context.Context, orderID int64) ([]OrderLogEntr
 		}
 		_ = json.Unmarshal(raw, &ch.Fields)
 		e.Action, e.ByType, e.Change, e.id = "order.details_changed", ch.ByType, ch, ch.ID
+		if ch.Reason == "discount" {
+			// a discount after the rider set off: its own line, not a change of the details
+			ch.Amount = amountChange(raw, totalFrom, totalTo, ch.ReasonNote)
+			e.Action = "order.amount_changed"
+		}
 		out = append(out, e)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// the audit log's own line of each change is the change above
+	// the audit log's own line of each change is the change above (a
+	// discount after the rider set off too)
 	rows, err = a.DB.Query(ctx, `SELECT l.id, l.created_at, l.action, l.actor_type, COALESCE(u.kind, ''),
 			COALESCE(u.display_name, ''), COALESCE(l.actor_role, ''), l.detail,
 			COALESCE((SELECT x.display_name FROM users x WHERE jsonb_typeof(l.detail->'rider_id') = 'number'
 				AND x.id = (l.detail->>'rider_id')::bigint), '')
 		FROM audit_logs l LEFT JOIN users u ON u.id = l.actor_id
-		WHERE l.order_id=$1 AND l.action <> 'order.details_changed'`, orderID)
+		WHERE l.order_id=$1 AND l.action <> 'order.details_changed' AND NOT (l.action = 'order.adjusted' AND l.detail ? 'change_id')`, orderID)
 	if err != nil {
 		return nil, err
 	}

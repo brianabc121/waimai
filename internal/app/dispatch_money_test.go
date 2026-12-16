@@ -9,7 +9,7 @@ import (
 
 // A rider back at the store, the dispatch desk's second batch
 // (docs/DISPATCH_DESIGN.md §8, §13; docs/PRICING_CHECK.md PS1–PS4, samples
-// PS-S1, PS-S2, PS-S3, PS-S5; docs/BALANCE_CHECK.md B-S58). Every number
+// PS-S1, PS-S2, PS-S3, PS-S5; docs/BALANCE_CHECK.md B-S59). Every number
 // here was worked out by hand in those sections; never copy a number from
 // the program's output into this file. Every step is checked.
 
@@ -429,7 +429,7 @@ func TestRiderBackEdges(t *testing.T) {
 	}
 }
 
-// B-S58 (PRICING_CHECK S23's F, delivered): an order the old code took all
+// B-S59 (PRICING_CHECK S23's F, delivered): an order the old code took all
 // 196.62 from the balance for although the tea's 161.34 was paid online in
 // advance. Delivered by the rider, or confirmed by the desk for the rider,
 // the 161.34 too much goes back the same way, and nothing is taken at the
@@ -448,7 +448,7 @@ func TestRiderBackEdges(t *testing.T) {
 //
 // The books: stored sales 35.28 × 2 = 70.56; the customer holds 1,129.44 =
 // 1,200.00 − 70.56.
-func TestBalanceSampleBS58_DeskDeliversForRider(t *testing.T) {
+func TestBalanceSampleBS59_DeskDeliversForRider(t *testing.T) {
 	s := newStoredStore(t)
 	ctx, a := context.Background(), testApp
 	cust, phone := customer(t)
@@ -529,7 +529,7 @@ func TestBalanceSampleBS58_DeskDeliversForRider(t *testing.T) {
 	delivered("H2 confirmed at the desk", res.Orders[0])
 	holds("H2 given back", 94120, 18824)
 
-	wantBooks(t, "B-S58", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+	wantBooks(t, "B-S59", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
 		"store_stored_sales": 7056})
 	walletClean(t)
 }

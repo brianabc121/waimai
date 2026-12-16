@@ -611,9 +611,9 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	for _, o := range orders {
 		switch o.FulfillmentStatus {
 		case "awaiting_handoff", "delivery_failed", "awaiting_pickup":
-			b.DueMid += doorDue(o)
+			b.DueMid += boardDue(o)
 		case "out_for_delivery", "arrived":
-			b.DueRight += doorDue(o)
+			b.DueRight += boardDue(o)
 		}
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, COALESCE(o.scheduled_for,
