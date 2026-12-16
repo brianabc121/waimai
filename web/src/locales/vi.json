@@ -17067,5 +17067,6 @@
  "cc.mode.down": "làm tròn xuống, khách không trả thêm",
  "cc.mode.nearest": "làm tròn theo quy định địa phương",
  "cc.set_round_none": "Nền tảng chưa kiểm tra bảng tiền mặt của nước này: hiện chưa làm tròn tiền mặt.",
- "ml.k.cash_round": "Làm tròn tiền mặt"
+ "ml.k.cash_round": "Làm tròn tiền mặt",
+ "cc.take": "Thu tiền mặt {s}"
 }

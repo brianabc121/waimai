@@ -10,6 +10,7 @@ import { money, t } from '../../i18n'
 import type { Order, PayOptions } from '../../types'
 import { session } from '../../session'
 import { allowedPay } from '../../payDefault'
+import { cashOffLine } from '../../cash'
 import { kg, parcelBase, type ParcelBox } from '../../parcel'
 import { labelSettings, printLabels, shelfLabel } from './labels'
 
@@ -100,6 +101,9 @@ async function hand() {
             <span v-for="b in found.parcel?.boxes ?? []" :key="b.id" class="tag">{{ b.code }}<template v-if="b.shelf"> @{{ b.shelf }}</template> · {{ kg(b.weight_g) }}</span></div>
           <div v-if="due" class="due">
             <b>{{ t('jy.a.due', { amount: money(due, found.currency) }) }}</b>
+            <!-- in cash taken to the smallest unit of the country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4) -->
+            <div v-if="pay.type === 'cash' && found.cash_off && found.cash_due != null" class="small" style="color:#8a5a12" data-testid="pick-cash-due">
+              {{ t('cc.take', { s: money(found.cash_due, found.currency) }) }} · {{ cashOffLine(found.cash_off, found.currency) }}</div>
             <div class="row wrap">
               <span class="muted small">{{ t('jy.a.pay_by') }}</span>
               <select v-model="pay.type" data-testid="pick-pay" @change="pay = allowedPay(payOpts, pay)">

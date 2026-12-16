@@ -211,6 +211,25 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 		if err := returnOverpaid(ctx, tx, o.ID); err != nil {
 			return err
 		}
+		// What is left to pay taken in cash at the counter is rounded to the
+		// smallest unit of the country (LQ4, LQ5); a way recorded before
+		// (a parcel's at its point) counts.
+		if o.Payment == "unpaid" {
+			due, err := doorDue(ctx, tx, o.ID)
+			if err != nil {
+				return err
+			}
+			var payType string
+			if err := tx.QueryRow(ctx, `SELECT CASE WHEN pay_type = '' THEN 'cash' ELSE pay_type END FROM orders WHERE id=$1`,
+				o.ID).Scan(&payType); err != nil {
+				return err
+			}
+			if payType == "cash" && due > 0 {
+				if _, err := takeCash(ctx, tx, o.ID, due, actor); err != nil {
+					return err
+				}
+			}
+		}
 		// Paid at the counter in cash unless recorded otherwise (prepaid, or
 		// corrected on the order page afterwards).
 		// An order paid in advance that dishes were added to: the difference

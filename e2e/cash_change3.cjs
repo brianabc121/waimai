@@ -5,11 +5,13 @@
 // an amount to pay with centavos; the rider's door page says the whole pesos
 // to take and what was rounded off. Delivered, the order is paid that much,
 // its money table and money log have a line 现金凑整, and so does the
-// reconciliation. The table is put back as it came (not checked).
+// reconciliation. A table's bill with centavos is taken in whole pesos too
+// (batch 2 below ②). The table is put back as it came (not checked).
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change3.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
+const { randomUUID } = require('node:crypto')
 
 ;(async () => {
 
@@ -22,6 +24,7 @@ const step = (s) => console.log('✓ ' + s)
 const tid = (id) => `[data-testid=${id}]`
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
 const H = { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' }
+const K = () => ({ ...H, 'Idempotency-Key': randomUUID() })
 // every amount written in a text, in order ("₱196.00 ₱0.60" → [196, 0.6])
 const amounts = (s) => (String(s).match(/\d[\d,]*(\.\d+)?/g) ?? []).map(x => Number(x.replace(/,/g, '')))
 const peso = (c) => c / 100
@@ -172,6 +175,50 @@ try {
   const rc = await desk.locator(tid('rc-cash-round')).innerText()
   expect(rc.includes('现金凑整') && amounts(rc)[0] >= peso(off), `the reconciliation: ${rc}`)
   step('the order\'s money table, its money log and the reconciliation have a line 现金凑整')
+
+  // ---- a table's bill (batch 2 below ②): 0.40 typed off, paid in cash ----
+  const tables = (await (await desk.request.get(`${BASE}/api/v1/merchant/branches/1/tables`, { headers: H })).json()).tables
+  const tbl = tables.find(x => x.active && !x.session)
+  expect(tbl, 'a free table; reseed the database')
+  const opened = await (await desk.request.post(`${BASE}/api/v1/merchant/tables/${tbl.id}/open`, { headers: K(), data: { guests: 2, tags: [] } })).json()
+  const round1 = await desk.request.post(`${BASE}/api/v1/merchant/table-sessions/${opened.session_id}/batches`, { headers: K(),
+    data: { items: [{ item_id: 4, qty: 1 }] } })   // seed: 卤肉饭
+  expect(round1.ok(), `a round: ${round1.status()} ${await round1.text()}`)
+  for (const it of (await round1.json()).order.items) {
+    if (it.needs_prep) expect((await desk.request.post(`${BASE}/api/v1/kitchen/items/${it.id}/ready`, { headers: K(), data: {} })).ok(), 'ready')
+    expect((await desk.request.post(`${BASE}/api/v1/merchant/bill-items/${it.id}/serve`, { headers: K(), data: {} })).ok(), 'served')
+  }
+  await desk.goto(BASE + '/merchant/order/dine')
+  await desk.waitForSelector(tid('dine-desk'))
+  await desk.click(tid(`dd-table-${tbl.name}`))
+  await desk.click(tid('dd-pay')).catch(() => null)
+  await desk.waitForSelector(tid('dd-pay-panel'))
+  const billOf = async () => (await (await desk.request.get(`${BASE}/api/v1/merchant/table-sessions/${opened.session_id}`, { headers: H })).json()).order
+  const b0 = await billOf()
+  const tTyped = b0.totals.total - 40
+  await desk.click(tid('dd-adj'))
+  await desk.waitForSelector(tid('adj-sheet'))
+  await desk.click(tid('adj-mode-set'))
+  await desk.fill(tid('adj-set-input'), String(peso(tTyped)))
+  await desk.locator(tid('adj-reason')).first().click()
+  await desk.waitForFunction(() => /→/.test(document.querySelector('[data-testid=adj-summary]')?.textContent || ''))
+  await desk.click(tid('adj-apply'))
+  const tOff = (tTyped - (b0.credit_paid ?? 0)) % 100, tTake = tTyped - (b0.credit_paid ?? 0) - tOff
+  expect(tOff > 0, `centavos on the bill: ${tTyped}`)
+  await desk.waitForSelector(tid('dd-cash-off'))
+  const tLine = await desk.locator(tid('dd-cash-off')).innerText()
+  expect(tLine.includes('已抹去') && amounts(tLine).includes(peso(tOff)) && amounts(tLine).includes(peso(tTake)),
+    `the bill in cash: ${tLine}; ₱${peso(tTake)}, ₱${peso(tOff)} off`)
+  expect(amounts(await desk.locator(tid('dd-received')).innerText()).includes(peso(tTake)), 'received: the whole pesos')
+  await desk.locator(tid('dd-pay-panel')).screenshot({ path: `${SHOTS}/cash-change3-04-table.png` })
+  await desk.click(tid('dd-close'))
+  await desk.waitForSelector(tid('dd-closed-cash-round'))
+  const closed = await billOf()
+  expect(closed.payment_status === 'paid' && closed.pay_type === 'cash' && closed.totals.total === tTyped - tOff &&
+    closed.totals.cash_round === tOff && closed.amount_received === tTake,
+    `closed: ${closed.payment_status} ${closed.pay_type} total ${closed.totals.total} round ${closed.totals.cash_round} received ${closed.amount_received}`)
+  await desk.click(tid('dd-done'))
+  step(`a table's bill typed ₱${peso(tTyped)}, taken ₱${peso(tTake)} in cash, ₱${peso(tOff)} rounded off`)
 } finally {
   // ---- the table goes back as it came (not checked) ----
   await admin.uncheck(tid('cash-verified'))

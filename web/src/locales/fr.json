@@ -17067,5 +17067,6 @@
  "cc.mode.down": "vers le bas : le client ne paie jamais plus",
  "cc.mode.nearest": "au plus proche, selon la règle locale",
  "cc.set_round_none": "La plateforme n’a pas encore vérifié la table des espèces de ce pays : pas d’arrondi pour l’instant.",
- "ml.k.cash_round": "Arrondi espèces"
+ "ml.k.cash_round": "Arrondi espèces",
+ "cc.take": "Encaisser {s} en espèces"
 }

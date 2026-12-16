@@ -26,3 +26,15 @@ export function cashKeys(due: number, rule: CashRule | null | undefined, n = 3):
   }
   return [...out].sort((a, b) => a - b).slice(0, n)
 }
+
+// cashRound is what cash of due is taken off by, the moment it is taken
+// (docs/CASH_CHANGE_DESIGN.md §5.2, docs/PRICING_CHECK.md LQ4): to the
+// smallest unit of the country's money, down, or to the nearest (a half up),
+// less than 0 when rounded up; 0 for none. The same as pricing.CashRound.
+export function cashRound(due: number, unit: number | null | undefined, mode: string | null | undefined): number {
+  if (due <= 0 || !unit || unit <= 1) return 0
+  const r = due % unit
+  if (mode === 'down') return r
+  if (mode === 'nearest') return 2 * r < unit ? r : r - unit
+  return 0
+}

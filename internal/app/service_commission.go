@@ -185,7 +185,7 @@ type commissionLine struct {
 func orderBases(ctx context.Context, q Querier, orderID int64) ([]commissionLine, error) {
 	var round int64
 	var incl bool
-	if err := q.QueryRow(ctx, `SELECT round_off, tax_inclusive FROM orders WHERE id=$1`, orderID).Scan(&round, &incl); err != nil {
+	if err := q.QueryRow(ctx, `SELECT round_off + cash_round, tax_inclusive FROM orders WHERE id=$1`, orderID).Scan(&round, &incl); err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT i.id, i.line_kind, i.name, COALESCE(i.staff_id, 0), COALESCE(i.sold_by, 0),

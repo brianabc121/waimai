@@ -17069,5 +17069,6 @@
 "cc.mode.down":"向下，顧客不多付",
 "cc.mode.nearest":"按當地規則四捨五入",
 "cc.set_round_none":"平台還沒核對本國的現金表，現在收現金不湊整。",
-"ml.k.cash_round":"現金湊整"
+"ml.k.cash_round":"現金湊整",
+"cc.take":"現金收 {s}"
 }
