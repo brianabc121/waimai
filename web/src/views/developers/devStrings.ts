@@ -205,6 +205,8 @@ extend({
   // changelog, newest first
   'dv.c.9': ['改订单资料动钱：开了“动钱”的密钥能把订单改到别的配送区（配送费按新区重算，顾客少付的算进每天上限）；先报价 POST /orders/{order}/details/quote；顾客的申请 POST /orders/{order}/change-requests/{request}/accept、reject，订单详情带 change_request；新事件 order.change_requested。',
     "Changing an order's details with money: a key with Money on moves an order to another delivery area (the fee as the new area's; what the customer pays less counts against the daily cap); quote first with POST /orders/{order}/details/quote; customers' requests: POST /orders/{order}/change-requests/{request}/accept and reject, the order carries change_request; the event order.change_requested."],
+  'dv.c.10': ['骑手出发后改结账优惠：PUT /orders/{order}/checkout-discount 在骑手出发后、送达前也能用（要写 reason，只能改低，门口收过钱回 COLLECTED）；已付的单也能改低（余额那份自动退回，预付多收的要退给顾客）；新事件 order.amount_changed。',
+    'The checkout discount after the rider set off: PUT /orders/{order}/checkout-discount works on the way too, until delivered (with a reason, only lower, COLLECTED once the rider took money at the door); a paid order takes a lower amount too (the balance gets its part back, what was paid in advance beyond it is owed to the customer); the event order.amount_changed.'],
   'dv.c.8': ['改订单资料：POST /orders/{order}/details（联系人、电话、门牌、同一配送区里的地址、备注、预约时间，金额不变），GET /orders/{order}/changes；新事件 order.details_changed。',
     'Changing an order\'s details: POST /orders/{order}/details (the contact, phone, unit, the address within its delivery area, the note, the time; the amount stays), GET /orders/{order}/changes; the event order.details_changed.'],
   'dv.c.7': ['沙箱站：新注册的商家自带演示商品、桌台和配送区；外卖平台在沙箱可以替门店接单、拒单、出餐、取消（/platform/v1/sandbox/…）。',

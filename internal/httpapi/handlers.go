@@ -653,7 +653,7 @@ func kitchenView(o *app.Order) *app.Order {
 				keep = append(keep, d)
 			}
 		}
-		ch.Diff, ch.Money = keep, nil
+		ch.Diff, ch.Money, ch.Amount = keep, nil, nil
 	}
 	return o
 }
@@ -1436,7 +1436,7 @@ func riderView(o *app.Order) *app.Order {
 		o.ContactLine, o.ContactWhatsapp = "", ""
 		// what a change was before and after, too
 		if o.Changed != nil {
-			o.Changed.Diff, o.Changed.Money = nil, nil
+			o.Changed.Diff, o.Changed.Money, o.Changed.Amount = nil, nil, nil
 		}
 		o.OldAddress = nil
 	}
@@ -1477,6 +1477,9 @@ func (s *Server) riderAction(c *gin.Context) {
 		Reason          string `json:"reason"`
 		// Pay is how the customer paid at the door, nil for cash.
 		Pay *app.PayInput `json:"pay"`
+		// ExpectDue is what the rider's page showed to collect at the door
+		// (docs/CASH_CHANGE_DESIGN.md §4.4, LQ3)
+		ExpectDue *int64 `json:"expect_due"`
 	}
 	if c.Request.ContentLength != 0 && !bind(c, &in) {
 		return
@@ -1490,7 +1493,13 @@ func (s *Server) riderAction(c *gin.Context) {
 	case "arrive":
 		o, err = s.App.RiderArrive(c, taskID, riderID)
 	case "deliver":
-		o, err = s.App.RiderDeliverPaid(c, taskID, riderID, in.CollectedAmount, in.Pay)
+		// a rider app that does not say what it collects is out of date (Q7)
+		if in.ExpectDue == nil {
+			err = app.ErrD(http.StatusUnprocessableEntity, "UPDATE_APP",
+				"update the rider app: it does not say the amount it collects", map[string]any{"field": "expect_due"})
+			break
+		}
+		o, err = s.App.RiderDeliverChecked(c, taskID, riderID, in.CollectedAmount, in.Pay, *in.ExpectDue)
 	case "fail":
 		o, err = s.App.RiderFail(c, taskID, riderID, in.Reason)
 	case "changes-seen":

@@ -88,6 +88,30 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 		fail("GZ6 %d address changes moved money, %d of them in the ledger as written down, %d address lines, %d kept the fee",
 			gzChanges, gzLedgered, gzEvents, gzSameFee)
 	}
+	// LQ2 a discount after the rider set off (docs/CASH_CHANGE_DESIGN.md §4)
+	// is written down as a change of its own with the amount to pay before
+	// and after, and its line in the ledger points at it with those amounts;
+	// no other line of the ledger points at a change of the discount. LQ1 no
+	// discount changes once the rider took money at the door.
+	var lqChanges, lqLedgered, lqEvents, lqAfterCash int
+	if err := a.DB.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM order_changes c WHERE c.order_id = $1 AND c.reason = 'discount'),
+			(SELECT count(*) FROM order_changes c WHERE c.order_id = $1 AND c.reason = 'discount'
+				AND (SELECT count(*) FROM order_money_events e WHERE e.order_id = c.order_id AND e.kind = 'adjust'
+					AND e.ref_id = c.id AND e.total = c.total_to AND e.total - e.delta_total = c.total_from) = 1),
+			(SELECT count(*) FROM order_money_events e WHERE e.order_id = $1 AND e.kind = 'adjust' AND e.ref_id IS NOT NULL),
+			(SELECT count(*) FROM order_money_events e JOIN cash_collections k ON k.order_id = e.order_id
+				WHERE e.order_id = $1 AND e.kind = 'adjust' AND e.created_at > k.created_at)`, orderID).
+		Scan(&lqChanges, &lqLedgered, &lqEvents, &lqAfterCash); err != nil {
+		return nil, err
+	}
+	if lqLedgered != lqChanges || lqEvents != lqChanges {
+		fail("LQ2 %d discounts after the rider set off, %d of them in the ledger as written down, %d ledger lines point at one",
+			lqChanges, lqLedgered, lqEvents)
+	}
+	if lqAfterCash != 0 {
+		fail("LQ1 %d discounts after the rider took money at the door", lqAfterCash)
+	}
 	// W4–W7 the order's store balance (docs/REFUND_BALANCE_DESIGN.md §11)
 	for _, b := range checkOrderCredit(ctx, a.DB, orderID) {
 		fail("%s", b)

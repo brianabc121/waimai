@@ -5,10 +5,14 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { isZh, money, t, toMinor } from '../../i18n'
 import { pctText, reasonList } from '../../checkout'
-import type { Adjust, Totals } from '../../types'
+import { departedText } from '../../cashChange'
+import type { Adjust, AdjustPreview, Totals } from '../../types'
 
+// onlyDown: the rider set off with it or it is paid, so the amount only goes
+// down (docs/CASH_CHANGE_DESIGN.md §4.1, LQ1, LQ11); the preview then says
+// what is left to take at the door before and after (door).
 const props = defineProps<{ currency: string; reasons?: string[] | null; initial?: Adjust | null; bottom?: boolean
-  preview: (a: Adjust) => Promise<Totals> }>()
+  preview: (a: Adjust) => Promise<AdjustPreview>; onlyDown?: boolean }>()
 const emit = defineEmits<{ close: []; apply: [a: Adjust | null, totals: Totals | null] }>()
 const m = (v: number) => money(v, props.currency)
 
@@ -43,7 +47,7 @@ const adj = computed<Adjust>(() => ({ percent_bp: pct.value > 0 && pct.value < 1
 // before: no discount; afterPct: the percentage only (the round-offs are cut from it); now: everything
 const before = ref<Totals | null>(null)
 const afterPct = ref<Totals | null>(null)
-const now = ref<Totals | null>(null)
+const now = ref<AdjustPreview | null>(null)
 const error = ref('')
 // the amount before any discount failing to come is kept on show: without it
 // there is nothing to compare, so nothing can be applied (review 58fcf7d J18)
@@ -100,9 +104,15 @@ watch(rounds, r => {
   if (typed && s.round === typed) { s.roundOther = true; s.roundText = String(typed / 100) } else s.round = r[0] ?? 0
 })
 
-const needReason = computed(() => s.mode === 'set_total')
+// on its way (docs/CASH_CHANGE_DESIGN.md §4): what is left to take at the
+// door now and with the discount, worked out by the server
+const door = computed(() => now.value?.door ?? null)
+const departed = computed(() => !!door.value?.departed)
+// on its way or paid, the amount only goes down
+const up = computed(() => !!door.value && (props.onlyDown || departed.value) && !!now.value && now.value.total > door.value.total_from)
+const needReason = computed(() => s.mode === 'set_total' || (departed.value && !empty.value))
 const off = computed(() => before.value && now.value ? before.value.total - now.value.total : 0)
-const ok = computed(() => !error.value && !beforeError.value && !pricing.value && !!before.value && !!now.value && (!needReason.value || !!reason.value) && (s.mode !== 'set_total' || amount.value >= 0)
+const ok = computed(() => !error.value && !beforeError.value && !pricing.value && !!before.value && !!now.value && (!needReason.value || !!reason.value) && (s.mode !== 'set_total' || amount.value >= 0) && !up.value
   && (s.mode !== 'round' || adj.value.amount > 0) && (!s.pctOther || (typedPct.value > 0 && typedPct.value < 10000)))
 const empty = computed(() => !adj.value.percent_bp && !adj.value.mode)
 function apply() { if (empty.value) emit('apply', null, before.value); else emit('apply', adj.value, now.value) }
@@ -112,6 +122,7 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
   <div class="ck-mask" :class="{ bottom }" @click.self="emit('close')">
     <div class="ck-sheet" data-testid="adj-sheet">
       <div class="ck-h"><h3>{{ t('ck.adj') }}</h3><button class="x" @click="emit('close')">✕</button></div>
+      <div v-if="departed && door" class="ck-onway" data-testid="adj-departed">{{ departedText(door) }}</div>
       <div class="ck-sum" data-testid="adj-summary">
         <template v-if="before && now">{{ t('ck.summary', { from: m(before.total), to: m(now.total), off: m(off) }) }}</template>&nbsp;
       </div>
@@ -148,10 +159,22 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
           <input v-if="s.writing" v-model="s.reasonText" class="ck-in" maxlength="40" :placeholder="t('ck.reason')" />
           <button v-else class="ck-ch add" @click="s.writing = true">＋</button>
         </div>
+        <!-- what is left to take, on its way or paid (mockup 01) -->
+        <div v-if="door && (departed || door.collect_from !== door.collect_to || door.credit_back || door.overpaid_to > door.overpaid_from)" class="ck-door" data-testid="adj-door">
+          <div class="row between"><span>{{ t('lq.collect') }}</span>
+            <b data-testid="adj-collect"><s v-if="door.collect_to !== door.collect_from" class="muted">{{ m(door.collect_from) }}</s> {{ m(door.collect_to) }}</b></div>
+          <div v-if="departed && door.collect_to < door.collect_from" class="small" data-testid="adj-more-change">{{ t('lq.more_change', { s: m(door.collect_from - door.collect_to) }) }}</div>
+          <div v-if="departed && door.collect_from > 0" class="small muted" data-testid="adj-rider-cash">{{ door.rider ? t('lq.rider_cash', { rider: door.rider, s: m(door.rider_cash) }) : t('lq.rider_cash_any', { s: m(door.rider_cash) }) }}
+            · {{ t('lq.cash_hint') }}</div>
+          <div v-if="door.credit_back" class="small" data-testid="adj-credit-back">{{ t('lq.credit_back', { s: m(door.credit_back) }) }}</div>
+          <div v-if="door.overpaid_to > door.overpaid_from" class="small" data-testid="adj-overpaid">{{ t('lq.overpaid', { s: m(door.overpaid_to) }) }}</div>
+          <div v-if="departed" class="small muted">{{ t('lq.tell') }}</div>
+        </div>
+        <div v-if="up" class="banner bad small" data-testid="adj-only-down">{{ t('lq.only_down') }}</div>
         <div v-if="error || beforeError" class="banner bad small" data-testid="adj-error">{{ error || beforeError }}</div>
       </div>
       <div class="ck-f">
-        <button class="ck-btn ghost" data-testid="adj-clear" @click="emit('apply', null, before)">{{ t('ck.clear') }}</button>
+        <button v-if="!onlyDown && !departed" class="ck-btn ghost" data-testid="adj-clear" @click="emit('apply', null, before)">{{ t('ck.clear') }}</button>
         <button class="ck-btn" :disabled="!ok" data-testid="adj-apply" @click="apply">{{ t('ck.apply') }}</button>
       </div>
     </div>
@@ -166,6 +189,9 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
 .ck-h { display: flex; align-items: center; padding: 14px 16px 8px; }
 .ck-h h3 { margin: 0; font-size: 17px; flex: 1; }
 .ck-h .x { border: 0; background: none; font-size: 18px; cursor: pointer; color: #8a7a70; }
+.ck-onway { margin: 0 16px 8px; padding: 8px 12px; border-radius: 10px; background: #fff4d6; color: #8a5a00; font-size: 13px; font-weight: 600; }
+.ck-door { margin-top: 14px; padding: 10px 12px; border: 1px solid #f0e6da; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.ck-door .row { display: flex; justify-content: space-between; align-items: center; }
 .ck-sum { margin: 0 16px; padding: 10px 12px; border-radius: 10px; background: #fbf3e2; color: #8a5a00; font-weight: 600; font-size: 14px; }
 .ck-b { padding: 6px 16px 12px; overflow: auto; }
 .ck-l { font-size: 13px; color: #6b5a50; margin: 14px 0 8px; font-weight: 600; }
