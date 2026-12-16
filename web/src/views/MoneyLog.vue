@@ -19,6 +19,7 @@ extend({
   'ml.k.close': ['结账', 'Bill closed'],
   'ml.k.refund': ['退款', 'Refund'],
   'ml.k.opening': ['记录开始前', 'Before the history'],
+  'ml.k.address': ['改地址', 'New address'],
   'ml.k.change': ['改动', 'Change'],
 })
 
@@ -55,7 +56,7 @@ async function load() {
     if (mine()) error.value = (e as Error).message
   }
 }
-const kind = (k: string) => t(`ml.k.${['placed', 'addon', 'void', 'adjust', 'table', 'close', 'refund', 'opening'].includes(k) ? k : 'change'}`)
+const kind = (k: string) => t(`ml.k.${['placed', 'addon', 'void', 'adjust', 'table', 'close', 'refund', 'opening', 'address'].includes(k) ? k : 'change'}`)
 const delta = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '±') + money(Math.abs(v), props.currency)
 </script>
 

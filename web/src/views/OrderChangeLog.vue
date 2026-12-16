@@ -5,12 +5,12 @@
 import { ref, watch } from 'vue'
 import { get } from '../api'
 import { latest } from '../retry'
-import { t, whenText } from '../i18n'
+import { money, t, whenText } from '../i18n'
 import { fieldName } from '../orderFields'
 import { actionText, valueText } from '../orderEdit'
 import type { OrderLogEntry } from '../types'
 
-const props = defineProps<{ orderId: number; version?: number; count?: number; timezone?: string }>()
+const props = defineProps<{ orderId: number; version?: number; count?: number; timezone?: string; currency?: string }>()
 const open = ref(false)
 const rows = ref<OrderLogEntry[] | null>(null)
 const error = ref('')
@@ -39,6 +39,7 @@ function who(e: OrderLogEntry): string {
   return [t('oe.l.by.' + e.by_type), e.by].filter(Boolean).join(' ')
 }
 const when = (at: string | null) => at ? whenText(at, props.timezone) : ''
+const cash = (v: number) => money(v, props.currency)
 </script>
 
 <template>
@@ -53,6 +54,10 @@ const when = (at: string | null) => at ? whenText(at, props.timezone) : ''
         <template v-if="e.change">
           <div v-for="d in e.change.fields" :key="d.field" data-testid="change-diff">{{ fieldName(d.field) }}:
             <s class="muted">{{ valueText(d.field, d.from, timezone) }}</s> → <b>{{ valueText(d.field, d.to, timezone) }}</b></div>
+          <div v-if="e.change.zone_from || e.change.zone_to" data-testid="change-zone">{{ t('oe.m.zone') }}:
+            <s class="muted">{{ e.change.zone_from || t('oe.m.outside') }}</s> → <b>{{ e.change.zone_to || t('oe.m.outside') }}</b></div>
+          <div v-if="e.change.money" data-testid="change-money">{{ t('oe.l.money', { fee_from: cash(e.change.money.fee_from), fee_to: cash(e.change.money.fee_to),
+            from: cash(e.change.money.total_from), to: cash(e.change.money.total_to) }) }}<template v-if="e.change.money.fee_typed">{{ t('oe.l.typed') }}</template></div>
           <div class="muted">{{ t('oe.l.why', { s: t('oe.r.' + e.change.reason) + (e.change.reason_note ? ' · ' + e.change.reason_note : '') }) }}
             <template v-if="e.change.told_customer"> · {{ t('oe.l.told') }}</template>
             <template v-if="e.change.rider"> · {{ t('oe.l.rider', { name: e.change.rider }) }}

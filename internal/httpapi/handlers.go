@@ -648,7 +648,7 @@ func kitchenView(o *app.Order) *app.Order {
 				keep = append(keep, d)
 			}
 		}
-		ch.Diff = keep
+		ch.Diff, ch.Money = keep, nil
 	}
 	return o
 }
@@ -1428,7 +1428,7 @@ func riderView(o *app.Order) *app.Order {
 		o.ContactLine, o.ContactWhatsapp = "", ""
 		// what a change was before and after, too
 		if o.Changed != nil {
-			o.Changed.Diff = nil
+			o.Changed.Diff, o.Changed.Money = nil, nil
 		}
 		o.OldAddress = nil
 	}

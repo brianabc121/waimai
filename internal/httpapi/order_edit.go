@@ -15,6 +15,11 @@ import (
 // pEdit is who may change an order's details (Q1).
 var pEdit = need(app.PermOrderEdit)
 
+// keyMovesNoMoney: an API key calling the back office's own route changes
+// the details as /open/v1 does, without moving money (§10: another area
+// for a key with 动钱 comes in batch 2 below).
+func keyMovesNoMoney(c *gin.Context) bool { return openCtx(c) != nil }
+
 func (s *Server) orderEditWindow(c *gin.Context) {
 	id, ok := s.orderScope(c, pOrderRead)
 	if !ok {
@@ -37,12 +42,33 @@ func (s *Server) editOrderDetails(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.NoMoney = keyMovesNoMoney(c)
 	o, err := s.App.EditOrderDetails(c, id, c.GetHeader("Idempotency-Key"), in, staffActor(c))
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
+// quoteOrderDetails is what a change would do, the money of a new place
+// with it (§6): nothing is kept.
+func (s *Server) quoteOrderDetails(c *gin.Context) {
+	id, ok := s.orderScope(c, pEdit)
+	if !ok {
+		return
+	}
+	var in app.OrderDetailsInput
+	if !bind(c, &in) {
+		return
+	}
+	in.NoMoney = keyMovesNoMoney(c)
+	q, err := s.App.QuoteOrderDetails(c, id, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, q)
 }
 
 func (s *Server) orderChanges(c *gin.Context) {
@@ -113,6 +139,8 @@ func (s *Server) openEditDetails(c *gin.Context) {
 			return
 		}
 	}
+	// another delivery area moves money: not for a key yet (§10, batch 2)
+	in.NoMoney = true
 	// the door holds the call to its Idempotency-Key
 	if _, err := s.App.EditOrderDetails(c, id, "", in, staffActor(c)); err != nil {
 		fail(c, err)
