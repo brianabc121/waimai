@@ -21,6 +21,7 @@ import { payText, pctText } from '../checkout'
 import { contactApps, contactName, contactPhone } from '../addresses'
 import './work/strings'
 import '../orders'
+import '../dispatch'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
 import ApproveDialog from './ApproveDialog.vue'
@@ -270,7 +271,7 @@ function assign(o: Order, e: Event) {
 }
 
 function unassign(o: Order) {
-  if (confirm(t('dp.unassign_q', { no: o.public_no, name: o.delivery?.rider_name ?? '' }))) void act(o, 'unassign')
+  if (confirm(t('dsp.unassign_q', { no: o.public_no, name: o.delivery?.rider_name ?? '' }))) void act(o, 'unassign')
 }
 
 const failed = (o: Order) => o.acceptance_status === 'accepted' && o.fulfillment_status === 'delivery_failed'
@@ -385,6 +386,7 @@ const guideCard = computed(() => {
       </div>
       <div class="row wrap">
         <label class="check" style="margin:0"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
+        <router-link v-if="can('delivery.dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
         <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
       </div>
     </div>
@@ -617,8 +619,8 @@ const guideCard = computed(() => {
                 <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
               </select>
             </label>
-            <div v-else-if="notPackedYet(selected)" class="muted small" data-testid="assign-after-pack">{{ t('dp.after_pack') }}</div>
-            <button v-if="canUnassign(selected)" class="btn small" style="align-self:flex-start" data-testid="order-unassign" @click="unassign(selected)">{{ t('dp.unassign') }}</button>
+            <div v-else-if="notPackedYet(selected)" class="muted small" data-testid="assign-after-pack">{{ t('dsp.after_pack') }}</div>
+            <button v-if="canUnassign(selected)" class="btn small" style="align-self:flex-start" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
             <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary" @click="act(selected, 'handoff')">{{ t('handoff_rider') }}</button>
             <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
             <button v-if="canCancel(selected) && can('order.cancel')" class="btn danger" data-testid="cancel-order" data-guide="ord-cancel" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
