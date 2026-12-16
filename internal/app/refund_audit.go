@@ -114,7 +114,7 @@ func (a *App) RefundAudit(ctx context.Context, since time.Time) ([]RefundAuditRo
 		if err != nil {
 			return nil, err
 		}
-		should := max(0, min(c.Total-max(0, p.Totals.Total-m.RoundOff), c.received))
+		should := max(0, min(c.Total-m.refundTotal(p.Totals.Total), c.received))
 		if should != c.Refunded {
 			r := c.RefundAuditRow
 			r.Why, r.Should = "split", should

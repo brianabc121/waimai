@@ -237,7 +237,7 @@ func setCashTender(ctx context.Context, tx pgx.Tx, orderID int64, tender *int64)
 	if !delivery {
 		return ErrValidation("cash_tender is for a delivery paid at the door")
 	}
-	due, err := doorDue(ctx, tx, orderID)
+	due, err := cashDoorDue(ctx, tx, orderID)
 	if err != nil || due == 0 {
 		return err
 	}

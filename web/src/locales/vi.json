@@ -17102,5 +17102,14 @@
  "dsp.cr.not_paid": "Giờ phải thu tiền tại cửa mà dịch vụ ngoài không thu hộ: bấm \"Đã hủy\" rồi để shipper của quán giao",
  "dsp.recon.courier": "Phí giao ngoài (tham khảo)",
  "dsp.recon.courier_n": "{n} đơn",
- "dsp.recon.courier_hint": "Quán trả trong app giao hàng: không tính vào tổng nào, không vào két tiền"
+ "dsp.recon.courier_hint": "Quán trả trong app giao hàng: không tính vào tổng nào, không vào két tiền",
+ "cc.off": "Làm tròn tiền mặt: bớt {s}",
+ "cc.up": "Làm tròn theo quy định địa phương: thu thêm {s}",
+ "cc.rc": "Làm tròn tiền mặt",
+ "cc.set_round": "Làm tròn khi thu tiền mặt",
+ "cc.set_round_hint": "Thu tiền mặt làm tròn đến {unit} ({mode}). Phần làm tròn do cửa hàng chịu, hiện riêng một dòng \"Làm tròn tiền mặt\" khi đối soát; quét mã, thẻ, số dư không làm tròn.",
+ "cc.mode.down": "làm tròn xuống, khách không trả thêm",
+ "cc.mode.nearest": "làm tròn theo quy định địa phương",
+ "cc.set_round_none": "Nền tảng chưa kiểm tra bảng tiền mặt của nước này: hiện chưa làm tròn tiền mặt.",
+ "ml.k.cash_round": "Làm tròn tiền mặt"
 }

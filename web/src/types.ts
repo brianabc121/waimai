@@ -188,9 +188,13 @@ export interface Totals {
   // of the dishes still charged (9000 = 10% off), staff_discount what it took off, round_off
   // what the round-off or the typed amount took off what is paid
   adj_percent_bp?: number; staff_discount?: number; adj_mode?: '' | 'round' | 'set_total'; round_off?: number
+  // what the cash was rounded by when it was taken (docs/CASH_CHANGE_DESIGN.md §5.2): off, less than 0 when rounded up
+  cash_round?: number
 }
 export interface PayChannel { id: number; country: string; name: string; names: Record<string, string>; icon_url: string; sort: number; active: boolean; stores?: number; uses?: number }
-export interface PayOptions { cash: boolean; card: boolean; channels: PayChannel[]; all: PayChannel[]; off: number[]; reasons: string[] | null; country: string }
+export interface PayOptions { cash: boolean; card: boolean; channels: PayChannel[]; all: PayChannel[]; off: number[]; reasons: string[] | null; country: string
+  // taking cash to the smallest unit (docs/CASH_CHANGE_DESIGN.md §5.2): the store's switch, the country's rule once checked
+  cash_rounding?: boolean; cash_unit?: number; cash_mode?: 'down' | 'nearest'; currency?: string }
 export interface Adjust { percent_bp: number; mode: '' | 'round' | 'set_total'; amount: number; reason: string }
 export interface PayChoice { type: 'cash' | 'card' | 'online'; channel_id: number }
 export interface LineOption { option_id?: number; group: string; group_en: string; name: string; name_en: string; price_delta: number; group_tr?: string; name_tr?: string; qty?: number; topping?: boolean
@@ -301,6 +305,8 @@ export interface Order {
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
   // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
   cash_tender?: number
+  // what is left to take in cash once rounded to the country's smallest unit, when not due; by how much (docs/CASH_CHANGE_DESIGN.md §5.2)
+  cash_due?: number; cash_off?: number
   pay_method?: string; table_tags?: string[]
   // how it was paid and who gave the discount at checkout (staff only)
   pay_type?: '' | 'cash' | 'card' | 'online' | 'platform' | 'credit'; pay_channel_id?: number; adj_reason?: string; adj_by?: string; adj_approved_by?: string; adj_at?: string | null

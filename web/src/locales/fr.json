@@ -17102,5 +17102,14 @@
  "dsp.cr.not_paid": "Il y a maintenant de l'argent à encaisser et un coursier n'encaisse rien : annulez et envoyez-la avec un livreur",
  "dsp.recon.courier": "Coursiers externes (pour mémoire)",
  "dsp.recon.courier_n": "{n} commandes",
- "dsp.recon.courier_hint": "Payés dans les applis des coursiers : dans aucun total ni dans la caisse"
+ "dsp.recon.courier_hint": "Payés dans les applis des coursiers : dans aucun total ni dans la caisse",
+ "cc.off": "Arrondi espèces : {s} en moins",
+ "cc.up": "Arrondi selon la règle locale : {s} de plus",
+ "cc.rc": "Arrondi espèces",
+ "cc.set_round": "Arrondir les paiements en espèces",
+ "cc.set_round_hint": "Les espèces sont arrondies à {unit} ({mode}). L’arrondi est à la charge du magasin, sur sa propre ligne dans le rapprochement ; paiements en ligne, par carte et par solde non arrondis.",
+ "cc.mode.down": "vers le bas : le client ne paie jamais plus",
+ "cc.mode.nearest": "au plus proche, selon la règle locale",
+ "cc.set_round_none": "La plateforme n’a pas encore vérifié la table des espèces de ce pays : pas d’arrondi pour l’instant.",
+ "ml.k.cash_round": "Arrondi espèces"
 }

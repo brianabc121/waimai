@@ -49,4 +49,21 @@ func TestCashRuleRoutes(t *testing.T) {
 	if r["currency"] != "PHP" || r["verified"] != false || r["verified_by"] != nil || r["stores"] != nil {
 		t.Fatalf("a store's cash table: %v", r)
 	}
+
+	// the store's switch for rounding cash (§5.2, Q11): on unless turned off;
+	// left out, it stays as it is
+	path := fmt.Sprintf("/merchant/branches/%d/pay-settings", f.branchID)
+	opts := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/pay-options", f.branchID), nil)
+	if opts["cash_rounding"] != true || opts["cash_unit"] != float64(0) {
+		t.Fatalf("pay options: %v", opts)
+	}
+	opts = owner.want(200, "", "PUT", path, map[string]any{"cash": true, "card": true, "off": []int64{}, "cash_rounding": false})
+	if opts["cash_rounding"] != false {
+		t.Fatalf("turned off: %v", opts)
+	}
+	opts = owner.want(200, "", "PUT", path, map[string]any{"cash": true, "card": true, "off": []int64{}})
+	if opts["cash_rounding"] != false {
+		t.Fatalf("left out: %v", opts)
+	}
+	owner.want(200, "", "PUT", path, map[string]any{"cash": true, "card": true, "off": []int64{}, "cash_rounding": true})
 }

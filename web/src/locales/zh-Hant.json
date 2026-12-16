@@ -17104,5 +17104,14 @@
 "dsp.cr.not_paid":"門口要收錢了，跑腿不替店裡收：點「取消了」帶回，讓自己的騎手送",
 "dsp.recon.courier":"外部跑腿費（參考）",
 "dsp.recon.courier_n":"{n} 單",
-"dsp.recon.courier_hint":"店裡在跑腿 App 裡付的，不算進任何合計，也不進錢箱"
+"dsp.recon.courier_hint":"店裡在跑腿 App 裡付的，不算進任何合計，也不進錢箱",
+"cc.off":"現金湊整，已抹去 {s}",
+"cc.up":"按當地規則湊整，多收 {s}",
+"cc.rc":"現金湊整",
+"cc.set_round":"現金收款湊整",
+"cc.set_round_hint":"收現金時湊到 {unit}（{mode}）。湊掉的錢由店裡出，對賬裡單獨一行「現金湊整」；掃碼、刷卡、餘額付不湊。",
+"cc.mode.down":"向下，顧客不多付",
+"cc.mode.nearest":"按當地規則四捨五入",
+"cc.set_round_none":"平台還沒核對本國的現金表，現在收現金不湊整。",
+"ml.k.cash_round":"現金湊整"
 }

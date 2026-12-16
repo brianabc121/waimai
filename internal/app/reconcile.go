@@ -277,6 +277,10 @@ type ReconDiscounts struct {
 	Coupon    int64 `json:"coupon"`
 	Staff     int64 `json:"staff"`     // percentage off at checkout
 	RoundOff  int64 `json:"round_off"` // round-offs and typed amounts
+	// CashRound is what cash was rounded by when it was taken (LQ6): the
+	// store's, on its own line, not a discount at checkout; less than 0 when
+	// the local rule rounded up more than down.
+	CashRound int64 `json:"cash_round"`
 	// PlatformMerchant is the store's own offers on delivery platforms;
 	// PlatformSubsidy the platforms' discounts on them, which the platforms pay
 	// and so are not part of Total.
@@ -477,11 +481,11 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 			COALESCE(sum(o.late_cash), 0), COALESCE(sum(o.short_waived), 0),
 			COALESCE(sum(GREATEST(0, o.discount - o.platform_subsidy - COALESCE((SELECT sum(d.amount) FROM order_discounts d
 				WHERE d.order_id = o.id AND d.kind NOT IN ('promotion','dish_promotion') AND d.funded_by = 'store'), 0))), 0),
-			COALESCE(sum(o.staff_discount), 0), COALESCE(sum(o.round_off), 0)
+			COALESCE(sum(o.staff_discount), 0), COALESCE(sum(o.round_off), 0), COALESCE(sum(o.cash_round), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 			LEFT JOIN cash_collections cc ON cc.order_id = o.id
 		WHERE `+paidInPeriod, branchID, from, to, brands).Scan(&out.Cash.Counter, &out.Cash.LateCash, &out.Cash.Waived,
-		&out.Discounts.Promotion, &out.Discounts.Staff, &out.Discounts.RoundOff); err != nil {
+		&out.Discounts.Promotion, &out.Discounts.Staff, &out.Discounts.RoundOff, &out.Discounts.CashRound); err != nil {
 		return nil, err
 	}
 	// What riders took in counts on the day they took it, whether or not it
@@ -586,7 +590,7 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		return nil, err
 	}
 	out.Discounts.Total = out.Discounts.Promotion + out.Discounts.Coupon + out.Discounts.Staff + out.Discounts.RoundOff +
-		out.Discounts.PlatformMerchant
+		out.Discounts.CashRound + out.Discounts.PlatformMerchant
 	if w.shift {
 		if !out.Whole {
 			out.Cash = ReconCash{}
