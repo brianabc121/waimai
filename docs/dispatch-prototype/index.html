@@ -83,14 +83,14 @@ function side(o = {}) {
 const LEFT = [
   { t: '14 分', sub: '18:40 前', cls: 'soon', id: '#1541', no: 'MAK000021', brand: 'mak', zone: 'cbd', p: [3, 5], tags: [['warn', '催了 1 次']] },
   { t: '10 分', sub: '18:48 前', id: '#1543', no: 'Hippo-17', brand: 'mak', zone: 'pob', p: [1, 2], tags: [] },
-  { t: '7 分', sub: '18:52 前', id: '#1544', no: 'Online-8', brand: 'mak', zone: 'cbd', p: [0, 3], tags: [['blue', '已派 Rommel']] },
+  { t: '7 分', sub: '18:52 前', id: '#1544', no: 'Online-8', brand: 'mak', zone: 'cbd', p: [0, 3], tags: [] },
   { t: '4 分', sub: '18:58 前', id: '#1546', no: 'BBQ000045', brand: 'bbq', zone: 'sal', p: [0, 4], tags: [['pur', '加单中']] },
   { t: '2 分', sub: '19:00 前', id: '#1547', no: 'MAK000033', brand: 'mak', zone: 'bgc', p: [0, 2], tags: [['', '有备注']] },
 ]
 function leftCol(o = {}) {
   const rows = LEFT.map(r => `<tr class="${r.cls || ''}"><td>${o.check ? cbx(false) : ''}${timeCell(r.t, r.sub, r.cls)}</td><td>${noCell(r)}</td><td>${zone(r.zone)}<div style="margin-top:3px">${prog(...r.p)}</div>${r.tags.length ? `<div>${r.tags.map(([c, t]) => tg(c, t)).join('')}</div>` : ''}</td></tr>`).join('')
   return `<div class="d-col">
-    <div class="d-ch"><h2>待配送<small>还在做</small></h2><span class="cnt">5</span><span class="sp"></span><span class="d-sub" style="display:inline">按承诺时间</span></div>
+    <div class="d-ch"><h2>待配送<small>还在做</small></h2><span class="cnt">5</span><span class="sp"></span><span class="d-sub" style="display:inline">打包好了才能派骑手</span></div>
     <div class="d-body"><table class="dt"><thead><tr><th>时间</th><th>订单号</th><th>区域 · 进度 · 其他</th></tr></thead><tbody>${rows}</tbody></table>
     <div style="padding:8px 10px;font-size:12px;color:#6b5a4e;display:flex;gap:6px;align-items:center;border-bottom:1px solid #f1e8da">${I.chev(12)} 稍后的预约单 2 <span class="d-sub" style="display:inline">· 19:30 MAK000009 · 20:00 Hippo-18</span></div></div>
     <div class="d-foot"><span>共 <b>5</b> 单</span><span>预约 <b>2</b></span></div></div>`
@@ -122,7 +122,7 @@ function midCol(o = {}) {
       <span class="d-sel" ${o.selOpen ? 'style="border-color:var(--red);box-shadow:0 0 0 2px #f6d3cc"' : ''}>${av('Rommel', 'sm')} Rommel <span class="d-tg dk" style="margin:0">下一个</span><span class="sp"></span>${I.chev(12)}</span>
       <span class="ob sm">下一个骑手 ${I.right(11)}</span><span class="sp" style="flex:1"></span>
       <span class="ob sm line">派单并出发</span><span class="ob sm pri">${I.bike(13)} 派单 ${n}</span></div>
-    ${o.warn ? `<div class="d-alert warn" style="margin:6px 10px 0">${I.warn()}<span><b>Rommel 这趟会有 4 单</b>（已经提前派了 Online-8），超过每趟 3 单。照样能派。</span></div>` : ''}
+    ${o.warn ? `<div class="d-alert warn" style="margin:6px 10px 0">${I.warn()}<span><b>Arnel 这趟会有 4 单</b>（他已有 MAK000012 等取餐），超过每趟 3 单。照样能派。</span></div>` : ''}
     <div class="d-body"><table class="dt"><thead><tr><th></th><th>时间</th><th>订单号</th><th class="r">门口要收</th><th>地址</th><th class="c">改</th><th>骑手</th><th class="c">退回</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="d-foot"><span>共 <b>${(o.rows || MID).length}</b> 单</span><span>没派 <b style="color:var(--d-bad)">${o.unassigned ?? 3}</b></span><span style="margin-left:auto">门口要收合计 <b>${o.total || '₱1,156.50'}</b></span></div>
     ${o.extra || ''}</div>`
@@ -182,15 +182,15 @@ S[1] = () => board('图 01 配送调度：左 待配送（还在做）｜中 等
 S[2] = () => {
   const pop = `<div class="d-pop" style="left:238px;top:92px;width:330px">
     <div class="gp">排队顺序（在店里的按回店先后）</div>
-    <div class="it on">${av('Rommel')}<div style="flex:1"><b>Rommel</b> <span class="d-tg dk">下一个</span><small>在店 · 18:12 回店 · 等了 14 分 · 已提前派 1 单</small><small style="color:#a35c00;font-weight:700">${I.warn(11)} 这趟会有 4 单，超过每趟 3 单（只提醒，照样能派）</small></div>${I.check(13)}</div>
-    <div class="it">${av('Arnel')}<div style="flex:1"><b>Arnel</b><small>在店 · 18:20 回店 · 1 单等他取餐</small></div></div>
+    <div class="it on">${av('Rommel')}<div style="flex:1"><b>Rommel</b> <span class="d-tg dk">下一个</span><small>在店 · 18:12 回店 · 等了 14 分</small></div>${I.check(13)}</div>
+    <div class="it">${av('Arnel')}<div style="flex:1"><b>Arnel</b><small>在店 · 18:20 回店 · 1 单等他取餐</small><small style="color:#a35c00;font-weight:700">${I.warn(11)} 派给他这趟会有 4 单，超过每趟 3 单（只提醒，照样能派）</small></div></div>
     <hr><div class="gp">在路上（按预计回店）</div>
     <div class="it">${av('Jun')}<div style="flex:1"><b>Jun</b><small>3 单 · 预计 18:41 回店</small></div></div>
     <div class="it">${av('Mark')}<div style="flex:1"><b>Mark</b><small>2 单 · 预计 18:52 回店</small></div></div>
     <hr><div class="gp">联系不上 / 没上班</div>
     <div class="it dis">${av('Ben')}<div style="flex:1"><b>Ben</b><small>定位断了 4 分钟，可能看不到推送</small></div></div>
     <div class="it dis"><span class="av2" style="background:#cfc6b8">L</span><div style="flex:1"><b>Leo</b><small>没上班</small></div></div></div>`
-  const calls = `<div class="d-call" style="left:26px;top:618px;max-width:280px"><span class="n">1</span>勾几单。左栏还在做的也能勾，就是提前派</div>
+  const calls = `<div class="d-call" style="left:26px;top:618px;max-width:280px"><span class="n">1</span>勾几单。只有中栏打包好了的单能勾；左栏还在做的不能派骑手</div>
     <div class="d-call" style="left:26px;top:684px;max-width:280px"><span class="n">2</span>骑手默认是排队第一个；“下一个骑手”换下一位，或者点上面骑手条的卡片</div>
     <div class="d-call" style="left:26px;top:768px;max-width:280px"><span class="n">3</span>“派单”：单子留在中栏写“等 Rommel 取餐”，他点“确认取餐”就到右栏。骑手就站在柜台，点“派单并出发”一次做完</div>`
   const toast = `<div class="d-toast" style="top:6px">${I.check(14)} 已派给 <b>Rommel</b> 3 单，推送到他的手机：“派给你 3 单”</div>`
@@ -366,7 +366,7 @@ S[9] = () => {
     '不加新的订单状态：三栏全部按现有的 fulfillment_status 和 delivery_tasks.status 分。红框是新加的动作，金框是动钱的（第二批，按金额和余额验算）。',
     `<div class="frames"><div class="d-flow">
       <div class="d-lanes">
-        <div class="d-lane l"><h3>待配送<small>还在做</small></h3>${st('已接单、后厨在做', '<code>fulfillment = none</code>')}${st('可以提前派骑手', '派了也留在这里，写“已派 Rommel”')}${st('加单了', '打包好的单加了商品，回到这里重新打包')}${st('预约单', '到了该开始做的时间才进来')}</div>
+        <div class="d-lane l"><h3>待配送<small>还在做</small></h3>${st('已接单、后厨在做', '<code>fulfillment = none</code>')}${st('不能派骑手', '打包好了才能派；订单页的骑手下拉也一样（<code>AssignRider</code> 改）')}${st('加单了', '打包好的单加了商品，回到这里重新打包；已派的骑手不变，重新打包好了才能出发')}${st('预约单', '到了该开始做的时间才进来')}</div>
         <div class="d-arr"><span class="a">→</span>打包确认<br><code>Pack</code></div>
         <div class="d-lane m"><h3>等待配送<small>打包好了等骑手</small></h3>${st('没派骑手', '<code>awaiting_handoff</code>，没有 delivery_task；红字“没派”，3 分钟响一声')}${st('派了，等骑手取餐', '<code>delivery_tasks.status = assigned</code>；写骑手看没看')}${st('平台骑手来取（Grab、foodpanda）', '<code>awaiting_pickup</code> 平台单；点“平台骑手已取走”离开')}${st('送失败带回（黄底）', '<code>delivery_failed</code>；重新配送 / 关闭（现有）')}${st('集运单送货上门', '箱子到店后出现，派单同样')}</div>
         <div class="d-arr"><span class="a">→</span>骑手确认取餐<br>或店员“出发”<br><code>handoff</code><br><br><span class="a">←</span>撤回出发<br>（还没离店）</div>
@@ -375,7 +375,7 @@ S[9] = () => {
         <div class="d-lane e"><h3>已送达<small>离开三栏</small></h3>${st('今天已送达', '顶上“今天已送达 42”点开看列表')}${st('现金', '<code>cash_collections</code> → 核款页 / 骑手回来了一键交回')}${st('送失败', '回到中栏黄底')}</div>
       </div>
       <div class="d-acts">
-        ${act('', '派单', '每单 <code>AssignRider</code>（现有），整批一个事务；骑手收到一条“派给你 3 单”')}
+        ${act('d-new', '派单', '每单 <code>AssignRider</code>，改成只有打包好了才能派；整批一个事务；骑手收到一条“派给你 3 单”')}
         ${act('', '派单并出发', '<code>AssignRider</code> + <code>StaffHandoff</code>（都是现有），骑手站在柜台时用')}
         ${act('d-new', '撤回派单（中栏退回）', '新 <code>UnassignRider</code>：删掉骑手，推“这单不用你送了”；不动钱（PS4）')}
         ${act('d-new', '撤回出发（右栏退回）', '新 <code>UndoHandoff</code>：只在骑手还没离店、没收过钱时；回中栏“等取餐”，这一趟去掉这单')}
