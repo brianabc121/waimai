@@ -16,9 +16,13 @@ const props = defineProps<{ base: string }>()
 const emit = defineEmits<{ notice: [string] }>()
 const list = ref<ReturnAskList | null>(null)
 const error = ref('')
-async function load() {
+// the list on its way: 申请退货 tapped before it is here waits for it, so the
+// one goods-in and its one line are picked as they are after it came
+let loading: Promise<void> = Promise.resolve()
+async function fetchList() {
   try { list.value = await get<ReturnAskList>(`${props.base}/stock/return-requests`); error.value = '' } catch (e) { error.value = stockError(e) }
 }
+function load() { loading = fetchList(); return loading }
 onMounted(load)
 const receipts = computed<AskReceipt[]>(() => list.value?.receipts ?? [])
 const mine = computed<ReturnAsk[]>(() => (list.value?.asks ?? []).slice(0, 8))
@@ -31,7 +35,8 @@ const formError = ref('')
 let key = newKey()
 const receipt = computed(() => receipts.value.find(r => r.id === f.value.receipt) ?? null)
 const line = computed(() => receipt.value?.lines.find(l => l.id === f.value.line) ?? null)
-function start() {
+async function start() {
+  await loading
   f.value = { receipt: receipts.value.length === 1 ? receipts.value[0].id : 0, line: 0, qty: '', reason: 'broken', note: '', photos: [] }
   if (receipt.value?.lines.filter(l => l.left > 0).length === 1) pickLine(receipt.value.lines.find(l => l.left > 0)!.id)
   formError.value = ''; key = newKey(); open.value = true
