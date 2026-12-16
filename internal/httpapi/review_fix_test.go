@@ -173,7 +173,7 @@ func TestOrderRetryAfterLostAnswer(t *testing.T) {
 	again := cust.want(200, "", "POST", "/stores/"+f.slug+"/orders",
 		map[string]any{"quote_id": quote(), "customer_name": "Ann", "address_line": "1 Main"}, "Idempotency-Key", key)
 	found := cust.want(200, "", "GET", placed, nil, "Idempotency-Key", key)
-	if first["order_id"] != again["order_id"] || found["order_id"] != first["order_id"] || found["access_token"] != first["access_token"] {
+	if first["order_no"] != again["order_no"] || found["order_no"] != first["order_no"] || found["access_token"] != first["access_token"] {
 		t.Fatalf("retry: %v / %v / %v", first, again, found)
 	}
 	var n int

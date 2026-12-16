@@ -84,7 +84,8 @@ export interface BookingEstimate {
 export interface HomeAt { line: string; unit: string; note: string; fee: number }
 // expired_card: a card's date ran out (a vaccine); block: the store refuses the booking
 export interface BookingWarning { code: string; names?: string[]; block?: boolean }
-export interface BookedOrder { order_id: number; public_no: string; access_token: string; status: string }
+// order_id only for the store's staff; a guest gets the order number (docs/ORDER_NO_DESIGN.md §5.2)
+export interface BookedOrder { order_id?: number; order_no: string; public_no: string; access_token: string; status: string }
 
 // the back office
 export interface ServiceDay { day: string; timezone: string; orders: Order[]; counts: Record<string, number>; waiting: number }

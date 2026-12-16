@@ -135,7 +135,7 @@ async function go() {
         customer_name: guest.name.trim(), expected_total: estimate.value?.totals.total,
         member: phone ? { phone, name: guest.name.trim(), source: guest.source } : { phone: '', name: guest.name.trim(), source: guest.source },
       }, { 'Idempotency-Key': key })
-      emit('done', r.order_id)
+      emit('done', r.order_id!) // the store's staff get our number of the order
     } else if (props.mode === 'move' && props.order) {
       await post(`/merchant/service-orders/${props.order.id}/move`, { start: start.value, force: force.value, expected_version: props.order.version })
       emit('done', props.order.id)

@@ -174,7 +174,9 @@ func samePhotos(ctx context.Context, q Querier, tokens []string, except int64) (
 // TagOrder is an order a customer may tag their post with: the store and
 // the products, never the order's number, total or address (§8.2).
 type TagOrder struct {
-	OrderID int64          `json:"order_id"`
+	// the customer knows their order by its order number (docs/ORDER_NO_DESIGN.md §5.2)
+	OrderID int64          `json:"-"`
+	OrderNo string         `json:"order_no"`
 	Store   PostFace       `json:"store"`
 	BrandID int64          `json:"brand_id"`
 	PlazaID int64          `json:"plaza_id"`
@@ -201,7 +203,7 @@ func (a *App) TagOrders(ctx context.Context, customerID int64) ([]TagOrder, erro
 	if err := a.syncPlazas(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, coalesce(pc.plaza_id, 0), o.created_at FROM orders o
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.brand_id, coalesce(pc.plaza_id, 0), o.created_at FROM orders o
 		JOIN branches b ON b.id = o.branch_id JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
 		LEFT JOIN `+plazaCityOf+`
 		WHERE `+tagOrderSQL+` AND b.deleted_at IS NULL ORDER BY o.created_at DESC LIMIT 30`, customerID)
@@ -210,7 +212,7 @@ func (a *App) TagOrders(ctx context.Context, customerID int64) ([]TagOrder, erro
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (TagOrder, error) {
 		var t TagOrder
-		return t, r.Scan(&t.OrderID, &t.BrandID, &t.PlazaID, &t.At)
+		return t, r.Scan(&t.OrderID, &t.OrderNo, &t.BrandID, &t.PlazaID, &t.At)
 	})
 	if err != nil || len(out) == 0 {
 		return []TagOrder{}, err
@@ -278,8 +280,10 @@ type CustomerPostIn struct {
 	Body   string      `json:"body"`
 	Photos []PostPhoto `json:"photos"`
 	Topic  string      `json:"topic"`
-	// OrderID tags the post with the store of one of their orders, Items the products they had
-	OrderID int64   `json:"order_id"`
+	// OrderNo tags the post with the store of one of their orders (by its
+	// order number), Items the products they had; OrderID is that order
+	OrderNo string  `json:"order_no"`
+	OrderID int64   `json:"-"`
 	Items   []int64 `json:"items"`
 	// At is where they are, PlazaID the city the page shows (§10.4)
 	At      *LatLng `json:"at"`
@@ -310,7 +314,8 @@ func (in *CustomerPostIn) clean() error {
 	if len(in.Items) > plazaTagItems {
 		return ErrValidation(fmt.Sprintf("show at most %d products", plazaTagItems))
 	}
-	if in.OrderID == 0 {
+	in.OrderID = 0
+	if in.OrderNo == "" {
 		in.Items = nil
 	}
 	if in.At != nil && !validLatLng(*in.At) {
@@ -352,14 +357,14 @@ var errTagNotYours = Err(http.StatusUnprocessableEntity, "TAG_NOT_YOURS", "tag a
 
 // postTag reads the store and products a post is tagged with: an order of
 // the customer's, finished within 90 days, and products of it.
-func postTag(ctx context.Context, tx pgx.Tx, customerID, orderID int64, items []int64) (brandID, branchID int64, tag []tagItem, err error) {
-	err = tx.QueryRow(ctx, `SELECT o.brand_id, o.branch_id FROM orders o JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
-		WHERE o.id = $2 AND `+tagOrderSQL, customerID, orderID).Scan(&brandID, &branchID)
+func postTag(ctx context.Context, tx pgx.Tx, customerID int64, orderNo string, items []int64) (orderID, brandID, branchID int64, tag []tagItem, err error) {
+	err = tx.QueryRow(ctx, `SELECT o.id, o.brand_id, o.branch_id FROM orders o JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
+		WHERE o.order_no = $2 AND `+tagOrderSQL, customerID, orderNo).Scan(&orderID, &brandID, &branchID)
 	if isNoRows(err) {
-		return 0, 0, nil, errTagNotYours
+		return 0, 0, 0, nil, errTagNotYours
 	}
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, 0, 0, nil, err
 	}
 	tag = []tagItem{}
 	for _, id := range items {
@@ -372,14 +377,14 @@ func postTag(ctx context.Context, tx pgx.Tx, customerID, orderID int64, items []
 		err := tx.QueryRow(ctx, `SELECT name FROM order_items WHERE order_id=$1 AND item_id=$2 AND item_id > 0 AND prep_status <> 'cancelled' ORDER BY id LIMIT 1`,
 			orderID, id).Scan(&name)
 		if isNoRows(err) {
-			return 0, 0, nil, ErrValidation("a product shown is not one of the order")
+			return 0, 0, 0, nil, ErrValidation("a product shown is not one of the order")
 		}
 		if err != nil {
-			return 0, 0, nil, err
+			return 0, 0, 0, nil, err
 		}
 		tag = append(tag, tagItem{ID: id, Name: name})
 	}
-	return brandID, branchID, tag, nil
+	return orderID, brandID, branchID, tag, nil
 }
 
 // SavedPost is a post a customer just wrote: Status says whether it is out or waiting.
@@ -419,9 +424,9 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		var plazaID int64
 		var pt *LatLng
 		var area string
-		if in.OrderID != 0 {
+		if in.OrderNo != "" {
 			var branchID int64
-			if brandID, branchID, tag, err = postTag(ctx, tx, customerID, in.OrderID, in.Items); err != nil {
+			if in.OrderID, brandID, branchID, tag, err = postTag(ctx, tx, customerID, in.OrderNo, in.Items); err != nil {
 				return err
 			}
 			if plazaID, err = branchPlaza(ctx, tx, branchID); err != nil {

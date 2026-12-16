@@ -26,11 +26,11 @@ import { newsDetail, type NewsView } from '../../news'
 const props = defineProps<{ id?: string }>()
 const route = useRoute(), router = useRouter()
 const editing = computed(() => !!props.id)
-const form = reactive({ body: '', topic: 'show', photos: [] as (PostPhoto & { busy?: boolean; key: number })[], order: 0, items: [] as number[] })
+const form = reactive({ body: '', topic: 'show', photos: [] as (PostPhoto & { busy?: boolean; key: number })[], order: '', items: [] as number[] })
 const state = reactive({ busy: false, error: '', ready: false, kind: false })
 const cities = ref<PlazaCity[]>([])
 const orders = ref<TagOrder[]>([])
-const picking = ref(false), pickOrder = ref(0), pickItems = ref<number[]>([])
+const picking = ref(false), pickOrder = ref(''), pickItems = ref<number[]>([])
 // a post being changed keeps its store: only the words, pictures and topic change (Q31)
 const fixedTag = ref<{ name: string; items: string[] } | null>(null)
 const key = newKey()
@@ -39,11 +39,11 @@ const newsID = editing.value ? 0 : Number(route.query.news) || 0
 const news = ref<NewsView | null>(null)
 
 const cityID = computed(() => {
-  const o = orders.value.find(x => x.order_id === form.order)
+  const o = orders.value.find(x => x.order_no === form.order)
   return o ? o.plaza_id : Number(route.query.city) || 0
 })
 const cityName = computed(() => cities.value.find(c => c.id === cityID.value)?.name ?? '')
-const chosen = computed(() => orders.value.find(x => x.order_id === form.order) ?? null)
+const chosen = computed(() => orders.value.find(x => x.order_no === form.order) ?? null)
 const storeName = (o: TagOrder) => pick(o.store.name, o.store.name_en || o.store.name)
 const uploading = computed(() => form.photos.some(p => p.busy))
 const canSend = computed(() => !state.busy && !uploading.value && (!!form.body.trim() || form.photos.length > 0 || !!news.value))
@@ -73,11 +73,11 @@ onMounted(async () => {
   cities.value = cl?.countries.flatMap(c => c.cities) ?? []
   // a store a customer ordered from more than once: the latest order, or the
   // one "晒一晒" on an order came from, with all it had (§15)
-  const want = Number(route.query.order) || 0
-  const list = want ? [...os.filter(o => o.order_id === want), ...os.filter(o => o.order_id !== want)] : os
+  const want = typeof route.query.order === 'string' ? route.query.order : ''
+  const list = want ? [...os.filter(o => o.order_no === want), ...os.filter(o => o.order_no !== want)] : os
   orders.value = list.filter((o, i) => list.findIndex(x => x.brand_id === o.brand_id) === i)
-  const from = want ? orders.value.find(o => o.order_id === want) : undefined
-  if (from) { form.order = from.order_id; form.items = from.items.slice(0, TAG_ITEMS_MAX).map(it => it.id) }
+  const from = want ? orders.value.find(o => o.order_no === want) : undefined
+  if (from) { form.order = from.order_no; form.items = from.items.slice(0, TAG_ITEMS_MAX).map(it => it.id) }
   void locate()
   if (editing.value) {
     try {
@@ -117,7 +117,7 @@ const removePhoto = (k: number) => { form.photos = form.photos.filter(p => p.key
 function openTag() {
   pickOrder.value = form.order; pickItems.value = [...form.items]; picking.value = true
 }
-function pickIt(o: number) {
+function pickIt(o: string) {
   if (pickOrder.value !== o) { pickOrder.value = o; pickItems.value = [] }
 }
 function toggleItem(id: number) {
@@ -138,7 +138,7 @@ async function publish(anyway = false) {
   state.busy = true; state.error = ''; state.kind = false
   const body = {
     body: form.body.trim(), photos: form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), topic: news.value ? '' : form.topic, news_id: news.value?.id,
-    order_id: form.order, items: form.items, at: spot.value, plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
+    order_no: form.order, items: form.items, at: spot.value, plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
   }
   try {
     const r = editing.value ? await editMyPost(Number(props.id), body) : await createPost(body, key)
@@ -210,13 +210,13 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
       <div class="sheet" data-testid="tag-sheet">
         <div class="sheet-head"><b>{{ t('pz.tag_title') }}</b><small class="muted"> · {{ t('pz.tag_sub') }}</small></div>
         <div class="sheet-body">
-          <label class="ord" :class="{ on: !pickOrder }"><input type="radio" :checked="!pickOrder" @change="pickIt(0)" /> {{ t('pz.tag_none') }}</label>
+          <label class="ord" :class="{ on: !pickOrder }"><input type="radio" :checked="!pickOrder" @change="pickIt('')" /> {{ t('pz.tag_none') }}</label>
           <p v-if="!orders.length" class="muted">{{ t('pz.tag_empty') }}</p>
-          <div v-for="o in orders" :key="o.order_id" class="ord" :class="{ on: pickOrder === o.order_id }" data-testid="tag-order" :data-order="o.order_id">
-            <label class="oh"><input type="radio" :checked="pickOrder === o.order_id" @change="pickIt(o.order_id)" />
+          <div v-for="o in orders" :key="o.order_no" class="ord" :class="{ on: pickOrder === o.order_no }" data-testid="tag-order" :data-order="o.order_no">
+            <label class="oh"><input type="radio" :checked="pickOrder === o.order_no" @change="pickIt(o.order_no)" />
               <span class="lg" :style="o.store.color && !o.store.logo ? { background: o.store.color } : {}"><img v-if="o.store.logo" :src="o.store.logo" alt="" /><template v-else>{{ [...storeName(o)][0] }}</template></span>
               <b>{{ storeName(o) }}</b><small>{{ day(o.at) }} · {{ t('pz.tag_items', { n: o.items.length }) }}</small></label>
-            <div v-if="pickOrder === o.order_id && o.items.length" class="its">
+            <div v-if="pickOrder === o.order_no && o.items.length" class="its">
               <label v-for="it in o.items" :key="it.id"><input type="checkbox" :checked="pickItems.includes(it.id)" :data-item="it.id" @change="toggleItem(it.id)" /> {{ itemName(it) }}</label>
               <small class="muted">{{ t('pz.same_hint') }}</small>
             </div>

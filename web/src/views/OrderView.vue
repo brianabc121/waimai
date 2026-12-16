@@ -121,10 +121,10 @@ watch(finished, async on => {
 const share = ref<TagOrder | null>(null)
 watch(finished, async on => {
   if (!on || !order.value) return
-  const id = order.value.id
-  share.value = (await tagOrders().catch(() => [])).find(o => o.order_id === id && o.open) ?? null
+  const no = order.value.order_no
+  share.value = (await tagOrders().catch(() => [])).find(o => o.order_no === no && o.open) ?? null
 }, { immediate: true })
-const shareIt = () => { if (share.value) void router.push({ path: '/plaza/write', query: { order: String(share.value.order_id), city: String(share.value.plaza_id) } }) }
+const shareIt = () => { if (share.value) void router.push({ path: '/plaza/write', query: { order: share.value.order_no, city: String(share.value.plaza_id) } }) }
 // a shipment is reviewed for speed, packing and service (docs/PARCEL_DESIGN.md §4.8)
 type Score = 'rating' | 'taste' | 'packaging' | 'delivery' | 'speed' | 'service'
 const scores = computed((): Score[] => review.value?.parcel ? ['rating', 'speed', 'packaging', 'service'] : review.value?.service ? ['rating']
@@ -251,7 +251,9 @@ async function withdrawChange() {
 // link in the text is /orders?no=, never this page's own address
 function copyCard() {
   const o = order.value!, name = o.brand_name || storeName.value
-  void copyOrderCard({ card: { k: 'order', id: o.id }, name: '#' + o.public_no, store: name || undefined, slug: store.value?.slug }, t('cc.order', { store: name, no: o.public_no }), o.public_no)
+  // the card goes by the order number (docs/ORDER_NO_DESIGN.md §5.2, §6.1)
+  void copyOrderCard({ card: { k: 'order', id: 0, n: o.order_no }, name: orderNoText(o.order_no), store: name || undefined, slug: store.value?.slug },
+    t('cc.order', { store: name, no: orderNoText(o.order_no) }))
 }
 const copied = ref(false)
 async function copyNo() {

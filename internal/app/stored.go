@@ -1700,7 +1700,7 @@ type StoredEntry struct {
 	Kind      string    `json:"kind"`
 	Principal int64     `json:"principal"`
 	Bonus     int64     `json:"bonus"`
-	OrderID   int64     `json:"order_id"`
+	OrderID   int64     `json:"order_id,omitempty"` // the store's view only (docs/ORDER_NO_DESIGN.md §5.2)
 	PublicNo  string    `json:"public_no"`
 	TopupID   int64     `json:"topup_id"`
 	Phone     string    `json:"phone,omitempty"`
@@ -1815,7 +1815,7 @@ func (a *App) MyStoredEntries(ctx context.Context, customerID, branchID int64) (
 	}
 	out, err := scanStoredEntries(rows, false)
 	for i := range out {
-		out[i].By, out[i].Phone = "", ""
+		out[i].By, out[i].Phone, out[i].OrderID = "", "", 0
 	}
 	return out, err
 }

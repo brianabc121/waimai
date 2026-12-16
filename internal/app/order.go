@@ -183,7 +183,9 @@ type CashCollection struct {
 // Order is the full staff-facing view. Customer and rider views are trimmed
 // from it in views.go.
 type Order struct {
-	ID         int64 `json:"id"`
+	// ID is our database's running number: never on a customer's page
+	// (customerView leaves it out, docs/ORDER_NO_DESIGN.md §5.2)
+	ID         int64 `json:"id,omitempty"`
 	MerchantID int64 `json:"-"`
 	BranchID   int64 `json:"branch_id"`
 	// OrderNo is the platform-wide order number (docs/ORDER_NO_DESIGN.md):
@@ -760,8 +762,11 @@ type PlaceOrderInput struct {
 	CameAI string `json:"came_ai"`
 }
 
+// PlacedOrder is what a customer gets back for their order: its order
+// number, never our running number (docs/ORDER_NO_DESIGN.md §5.2).
 type PlacedOrder struct {
-	OrderID     int64  `json:"order_id"`
+	OrderID     int64  `json:"-"`
+	OrderNo     string `json:"order_no"`
 	PublicNo    string `json:"public_no"`
 	AccessToken string `json:"access_token"`
 }
@@ -780,10 +785,10 @@ func (a *App) PlacedOrder(ctx context.Context, slug, phone, idemKey string) (*Pl
 	}
 	var out PlacedOrder
 	var nonce []byte
-	err = a.DB.QueryRow(ctx, `SELECT o.id, o.public_no, o.token_nonce FROM idempotency_records r
+	err = a.DB.QueryRow(ctx, `SELECT o.id, o.order_no, o.public_no, o.token_nonce FROM idempotency_records r
 		JOIN orders o ON o.id = (r.response->>'order_id')::bigint
 		WHERE r.scope=$1 AND r.key=$2 AND r.response IS NOT NULL`,
-		fmt.Sprintf("place-order:%d:%s", b.ID, phone), idemKey).Scan(&out.OrderID, &out.PublicNo, &nonce)
+		fmt.Sprintf("place-order:%d:%s", b.ID, phone), idemKey).Scan(&out.OrderID, &out.OrderNo, &out.PublicNo, &nonce)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -832,8 +837,8 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		}
 		if replayed {
 			var nonce []byte
-			if err := tx.QueryRow(ctx, `SELECT public_no, token_nonce FROM orders WHERE id=$1`, rec.OrderID).
-				Scan(&out.PublicNo, &nonce); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT order_no, public_no, token_nonce FROM orders WHERE id=$1`, rec.OrderID).
+				Scan(&out.OrderNo, &out.PublicNo, &nonce); err != nil {
 				return err
 			}
 			out.OrderID, out.AccessToken = rec.OrderID, a.orderToken(nonce)
@@ -937,6 +942,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return err
 		}
 		var orderID int64
+		var orderNo string
 		err = tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code,
 			access_token_hash, token_nonce, service_type, customer_name, customer_phone, zone_id, zone_name,
 			address_line, address_unit, address_note, note, currency, subtotal, packaging_fee, delivery_fee,
@@ -948,14 +954,14 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 				now() + make_interval(mins => $27), NULLIF($28, 0), $29, $30,
 				$31::timestamptz, $31::timestamptz - make_interval(mins => $32), $33, $34, $35, $36, $37, $38, $39, $40,
 				$41, $42, $43, NULLIF($44, 0), $45, NULLIF($46, 0), $47)
-			RETURNING id`,
+			RETURNING id, order_no`,
 			b.MerchantID, b.ID, publicNo, pickupCode, hashToken(token), nonce, cur.ServiceType, in.CustomerName,
 			phone, cur.ZoneID, cur.ZoneName, in.AddressLine, in.AddressUnit, in.AddressNote, in.Note, b.Currency,
 			t.Subtotal, t.PackagingFee, t.DeliveryFee, t.ServiceCharge, t.TaxAmount, t.TaxInclusive, t.TaxRateBP,
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,
 			t.PromotionNameEn, cur.ScheduledFor, b.PrepMinutes, destLat, destLng, cur.ZoneDistanceM,
 			addressID, contact.Phone, contact.Title, contact.Wechat, contact.Telegram,
-			contact.Line, contact.Whatsapp, langOrEmpty(cur.Input.Lang), cur.Input.BrandID, placeName, cur.Input.RelayID, placeID).Scan(&orderID)
+			contact.Line, contact.Whatsapp, langOrEmpty(cur.Input.Lang), cur.Input.BrandID, placeName, cur.Input.RelayID, placeID).Scan(&orderID, &orderNo)
 		if err != nil {
 			return wrap("insert order", err)
 		}
@@ -1049,7 +1055,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := idemSave(ctx, tx, scope, idemKey, placedRecord{OrderID: orderID}); err != nil {
 			return err
 		}
-		out = PlacedOrder{OrderID: orderID, PublicNo: publicNo, AccessToken: token}
+		out = PlacedOrder{OrderID: orderID, OrderNo: orderNo, PublicNo: publicNo, AccessToken: token}
 		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: orderID})
 	})
 	if err != nil {

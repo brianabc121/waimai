@@ -173,7 +173,7 @@ func TestCardPromoWindow(t *testing.T) {
 	o := s.place(t, "pickup", []app.QuoteLineInput{{ItemID: s.chicken, Qty: 1, OptionIDs: []int64{s.spiceMild}}})
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET customer_id=$2 WHERE id=$1`, o.ID, cust)
 	noErr(t, err)
-	_, err = chatCards(t, bIM, cIM, []app.CardRef{{K: "order", ID: o.ID}}, staff)
+	_, err = chatCards(t, bIM, cIM, []app.CardRef{{K: "order", N: o.OrderNo}}, staff)
 	noErr(t, err)
 
 	// reporting the store says no more offers too, by default (§8.3)

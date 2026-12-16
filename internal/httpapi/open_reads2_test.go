@@ -175,7 +175,7 @@ func paidPickup(t *testing.T, f *fixture, c *client) int64 {
 		"items": []map[string]any{{"item_id": f.itemID, "qty": 1}}})
 	out := c.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"], "customer_name": "Ann"},
 		"Idempotency-Key", uniq("key"))
-	id := int64(out["order_id"].(float64))
+	id := placedID(t, out)
 	o, err := a.Accept(ctx, id, 0, staff)
 	if err != nil {
 		t.Fatal(err)

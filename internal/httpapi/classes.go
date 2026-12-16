@@ -41,6 +41,9 @@ func (s *Server) classRoutes(api, auth *gin.RouterGroup) {
 		}
 		in.OwnSite = site.OwnSite()
 		out, err := s.App.BookClass(c, c.Param("slug"), phone, c.GetHeader("Idempotency-Key"), id, in)
+		if out != nil {
+			out.Order.ForCustomer() // its order number, not our running number (docs/ORDER_NO_DESIGN.md §5.2)
+		}
 		reply(c, out, err)
 	})
 	api.POST("/stores/:slug/classes/:cid/seats/cancel", s.limit(s.publicWrites), func(c *gin.Context) {

@@ -8,7 +8,7 @@
 // reconciliation. The table is put back as it came (not checked).
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change3.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, deskOrderId } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -85,6 +85,7 @@ try {
   const token = new URL(cust.url()).pathname.split('/').pop()
   const placed = await cust.evaluate(async (tk) => (await fetch('/api/v1/customer/orders/' + tk)).json(), token)
   step(`customer placed ${orderNo} for ₱${peso(placed.totals.total)}`)
+  placed.id = await deskOrderId(desk, BASE, placed)
 
   // ---- taken, made, packed; rider1 sets off and is at the door ----
   await desk.goto(BASE + '/merchant/orders')

@@ -73,7 +73,7 @@ await api(pc, 'POST', '/customer/community/join', { age_ok: true, rules_ok: true
 const words = ['牛肉面', '珍珠奶茶', '卤肉饭', '盐酥鸡']
 const ids = []
 for (const w of words) {
-  const r = await api(pc, 'POST', '/customer/posts', { body: `求推荐 Makati 好吃的${w} pc${stamp}`, photos: [], topic: 'ask', order_id: 0, items: [], plaza_id: makati.id, at: null })
+  const r = await api(pc, 'POST', '/customer/posts', { body: `求推荐 Makati 好吃的${w} pc${stamp}`, photos: [], topic: 'ask', order_no: '', items: [], plaza_id: makati.id, at: null })
   ids.push(r.id)
 }
 for (const id of ids) expect((await api(pc, 'GET', `/posts/${id}`)).status === 'published', `post ${id} is out`)

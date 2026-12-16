@@ -7,7 +7,7 @@
 // by the desk (GZ9, brian 2026-12-16), ₱80, and the rider is told.
 // Usage: BASE_URL=http://localhost:8080 node e2e/order_edit2.cjs   (needs seed data, OTP_DEV_ECHO=true, GOOGLE_MAPS_API_KEY=stub)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, deskOrderId } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -63,12 +63,13 @@ await cust.waitForURL('**/o/**')
 await cust.waitForSelector(tid('status'))
 const orderNo = (await cust.locator(tid('order-no')).innerText()).trim()
 const token = new URL(cust.url()).pathname.split('/').pop()
-const orderId = (await cust.evaluate(async (tk) => (await fetch('/api/v1/customer/orders/' + tk)).json(), token)).id
+const mine = await cust.evaluate(async (tk) => (await fetch('/api/v1/customer/orders/' + tk)).json(), token)
 step(`customer placed ${orderNo}`)
 
 // ---- the desk moves it to 萨尔塞多村: the money shows before saving ----
 const desk = await open({ width: 1440, height: 900 })
 await login(desk, 'owner1')
+const orderId = await deskOrderId(desk, BASE, mine)
 await desk.goto(BASE + '/merchant/orders')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click('.detail button:has-text("接单")')

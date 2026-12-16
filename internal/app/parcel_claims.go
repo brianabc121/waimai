@@ -35,7 +35,7 @@ const claimPhotosMax = 6
 // ParcelClaim is a claim as the customer or the store sees it.
 type ParcelClaim struct {
 	ID        int64   `json:"id"`
-	OrderID   int64   `json:"order_id"`
+	OrderID   int64   `json:"order_id,omitempty"` // the store's only (docs/ORDER_NO_DESIGN.md §5.2)
 	PublicNo  string  `json:"public_no"`
 	Kind      string  `json:"kind"`
 	ParcelIDs []int64 `json:"parcel_ids"`
@@ -128,7 +128,7 @@ func queryClaims(ctx context.Context, q Querier, where string, args ...any) ([]*
 
 // forCustomer leaves out what only the store sees.
 func (c *ParcelClaim) forCustomer() {
-	c.CustomerName, c.CustomerPhone, c.Mark = "", "", ""
+	c.CustomerName, c.CustomerPhone, c.Mark, c.OrderID = "", "", "", 0
 }
 
 // loadClaims puts each shipment's claim on its order: the one being

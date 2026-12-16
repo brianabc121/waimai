@@ -149,11 +149,22 @@ type DeclaredInput struct {
 	ValueCny int64  `json:"value_cny"`
 }
 
-// ParcelPlaced is a shipment just asked for.
+// ParcelPlaced is a shipment just asked for: the customer gets its order
+// number, the store's staff our running number too (ForCustomer,
+// docs/ORDER_NO_DESIGN.md §5.2).
 type ParcelPlaced struct {
-	OrderID     int64  `json:"order_id"`
+	OrderID     int64  `json:"order_id,omitempty"`
+	OrderNo     string `json:"order_no"`
 	PublicNo    string `json:"public_no"`
 	AccessToken string `json:"access_token"`
+}
+
+// ForCustomer leaves our running number of the order out.
+func (p *ParcelPlaced) ForCustomer() *ParcelPlaced {
+	if p != nil {
+		p.OrderID = 0
+	}
+	return p
 }
 
 type parcelPlacedRecord struct {
@@ -233,7 +244,7 @@ func (a *App) StaffRequestPacking(ctx context.Context, branchID, memberID int64,
 func (a *App) placedOut(ctx context.Context, q Querier, orderID int64) (*ParcelPlaced, error) {
 	out := &ParcelPlaced{OrderID: orderID}
 	var nonce []byte
-	if err := q.QueryRow(ctx, `SELECT public_no, token_nonce FROM orders WHERE id=$1`, orderID).Scan(&out.PublicNo, &nonce); err != nil {
+	if err := q.QueryRow(ctx, `SELECT order_no, public_no, token_nonce FROM orders WHERE id=$1`, orderID).Scan(&out.OrderNo, &out.PublicNo, &nonce); err != nil {
 		return nil, err
 	}
 	out.AccessToken = a.orderToken(nonce)

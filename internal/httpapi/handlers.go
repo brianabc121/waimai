@@ -261,6 +261,10 @@ func customerView(o *app.Order) *app.Order {
 	if o.Parcel != nil {
 		o.Parcel.ForCustomer()
 	}
+	// the order's running number in our database would tell anyone how many
+	// orders the platform takes (docs/ORDER_NO_DESIGN.md §5.2, Q9): the
+	// customer knows the order by its order number and its link
+	o.ID = 0
 	return o
 }
 

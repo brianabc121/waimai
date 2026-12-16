@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/brianabc121/waimai/internal/orderno"
 )
 
 // Card messages (docs/CARD_MESSAGE_DESIGN.md). A card message points at
@@ -25,6 +27,9 @@ import (
 type CardRef struct {
 	K  string `json:"k"`
 	ID int64  `json:"id"`
+	// N is an order card's order number: an order goes by it and never by
+	// our running number, which is 0 on its card (docs/ORDER_NO_DESIGN.md §5.2)
+	N string `json:"n,omitempty"`
 	// B is the brand a product or a store is shown as; 0 is the store's main one.
 	B int64 `json:"b,omitempty"`
 	// P is a product's price when the message was sent: kept with the
@@ -38,6 +43,25 @@ type CardRef struct {
 
 // cardDay keeps a booking card's day (and time) when it is one; other
 // cards have none.
+// cardOK says a card names something: an order by its order number, every
+// other card by its id.
+func cardOK(r CardRef) bool {
+	if r.K == "order" {
+		return orderno.Valid(r.N)
+	}
+	return r.ID > 0
+}
+
+// cardTidy keeps only what a card of its kind has: an order card its number,
+// the others no number.
+func cardTidy(r *CardRef) {
+	if r.K == "order" {
+		r.ID, r.B = 0, 0
+	} else {
+		r.N = ""
+	}
+}
+
 func cardDay(r *CardRef) {
 	if r.K != "svc" {
 		r.D = ""
@@ -88,9 +112,10 @@ func readCards(in []CardRef) ([]CardRef, error) {
 	}
 	out := make([]CardRef, 0, len(in))
 	for _, c := range in {
-		if !cardKinds[c.K] || c.ID <= 0 || c.B < 0 {
+		if !cardKinds[c.K] || !cardOK(c) || c.B < 0 {
 			return nil, ErrValidation("unknown card")
 		}
+		cardTidy(&c)
 		if c.K != in[0].K {
 			return nil, ErrValidation("a message holds cards of one kind")
 		}
@@ -99,7 +124,7 @@ func readCards(in []CardRef) ([]CardRef, error) {
 		}
 		c.P = 0
 		cardDay(&c)
-		if slices.ContainsFunc(out, func(x CardRef) bool { return x.K == c.K && x.ID == c.ID && x.B == c.B && x.D == c.D }) {
+		if slices.ContainsFunc(out, func(x CardRef) bool { return x.K == c.K && x.ID == c.ID && x.N == c.N && x.B == c.B && x.D == c.D }) {
 			continue
 		}
 		out = append(out, c)
@@ -204,10 +229,10 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		// a customer's own order; in a store's chat, one placed with that store
 		switch {
 		case s.CustomerID != 0:
-			err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE id=$1 AND customer_id=$2 AND `+branchMatch("branch_id", 3)+`)`,
-				r.ID, s.CustomerID, s.BranchID).Scan(&ok)
+			err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE order_no=$1 AND customer_id=$2 AND `+branchMatch("branch_id", 3)+`)`,
+				r.N, s.CustomerID, s.BranchID).Scan(&ok)
 		case s.BranchID != 0:
-			err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE id=$1 AND branch_id=$2)`, r.ID, s.BranchID).Scan(&ok)
+			err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE order_no=$1 AND branch_id=$2)`, r.N, s.BranchID).Scan(&ok)
 		}
 	case "mycoupon":
 		// only the customer sends their coupon: to the platform, or to a store where it works
@@ -280,12 +305,13 @@ type CardViewer struct {
 // invalid, as one of nothing (review 5b80f72 B20-7: an order's card kept
 // its kind, a platform coupon's its name, value and where it works).
 func (c *CardView) unseen() {
-	*c = CardView{K: c.K, ID: c.ID, B: c.B, D: c.D, State: "invalid"}
+	*c = CardView{K: c.K, ID: c.ID, N: c.N, B: c.B, D: c.D, State: "invalid"}
 }
 
 type CardView struct {
 	K     string `json:"k"`
 	ID    int64  `json:"id"`
+	N     string `json:"n,omitempty"` // an order card's order number (CardRef.N)
 	B     int64  `json:"b,omitempty"`
 	D     string `json:"d,omitempty"` // a booking card's first day (CardRef.D)
 	State string `json:"state"`
@@ -378,9 +404,10 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 	out := make([]CardView, 0, len(refs))
 	idx := map[CardRef]int{}
 	for _, r := range refs {
-		if !cardKinds[r.K] || r.ID <= 0 {
+		if !cardKinds[r.K] || !cardOK(r) {
 			continue
 		}
+		cardTidy(&r)
 		if r.K != "item" && r.K != "store" && r.K != "svc" {
 			r.B = 0
 		}
@@ -390,7 +417,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 			continue
 		}
 		idx[r] = len(out)
-		out = append(out, CardView{K: r.K, ID: r.ID, B: r.B, D: r.D, State: "invalid"})
+		out = append(out, CardView{K: r.K, ID: r.ID, N: r.N, B: r.B, D: r.D, State: "invalid"})
 	}
 	byKind := map[string][]*CardView{}
 	for i := range out {
@@ -822,7 +849,7 @@ func (a *App) viewOrders(ctx context.Context, v CardViewer, cs []*CardView, lang
 				o.kind, o.service_status, o.starts_at,
 				COALESCE((SELECT array_agg(i.name ORDER BY i.id) FROM order_items i WHERE i.order_id = o.id AND o.kind = 'service'
 					AND i.line_kind = 'service' AND i.prep_status <> 'cancelled'), '{}')
-			FROM orders o JOIN branches b ON b.id=o.branch_id LEFT JOIN brands br ON br.id=o.brand_id WHERE o.id=$1`, c.ID).
+			FROM orders o JOIN branches b ON b.id=o.branch_id LEFT JOIN brands br ON br.id=o.brand_id WHERE o.order_no=$1`, c.N).
 			Scan(&bid, &brand, &customer, &c.PublicNo, &acc, &ful, &at, &c.Total, &c.Currency, &nonce, &store, &c.Slug, &c.BrandColor,
 				&c.OrderKind, &svcStatus, &starts, &services)
 		if isNoRows(err) {

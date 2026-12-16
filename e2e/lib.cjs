@@ -123,4 +123,15 @@ async function toPlaza(page) {
   await page.waitForSelector('[data-testid=plaza-channels]')
 }
 
-module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza }
+// deskOrderId is the store's id of an order a customer's page shows: the
+// customer knows it only by its order number (docs/ORDER_NO_DESIGN.md §5.2),
+// the desk finds it with that. mine is the customer's order (branch_id, order_no).
+async function deskOrderId(desk, base, mine) {
+  const r = await desk.request.get(`${base}/api/v1/merchant/branches/${mine.branch_id}/order-lookup?q=${mine.order_no}`,
+    { headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff' } })
+  const hit = r.ok() ? (await r.json()).orders?.[0] : null
+  if (!hit) throw new Error(`the desk does not find order ${mine.order_no}: ${r.status()} ${await r.text()}`)
+  return hit.id
+}
+
+module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId }

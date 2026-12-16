@@ -378,10 +378,57 @@ func TestChatCards(t *testing.T) {
 	if o := list(sc, "orders"); len(o) != 1 || o[0].(map[string]any)["token"] != nil {
 		t.Fatalf("the store sees the order without the customer's link: %v", o)
 	}
+	// the customer's page names orders by their numbers, never by our running
+	// ids (docs/ORDER_NO_DESIGN.md §5.2); the store's keeps the id
+	var orderNo, otherNo string
+	if err := a.DB.QueryRow(context.Background(), `SELECT order_no FROM orders WHERE id=$1`, orderID).Scan(&orderNo); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DB.QueryRow(context.Background(), `SELECT order_no FROM orders WHERE id=$1`, otherOrder).Scan(&otherNo); err != nil {
+		t.Fatal(err)
+	}
+	if o := orders[0].(map[string]any); o["order_no"] != orderNo || o["id"] != nil {
+		t.Fatalf("the customer's order in the chat: %v", o)
+	}
+	if o := list(sc, "orders")[0].(map[string]any); o["order_no"] != orderNo || int64(o["id"].(float64)) != orderID {
+		t.Fatalf("the store's order in the chat: %v", o)
+	}
+	for _, no := range []string{otherNo, "20261215123541482912", "123"} {
+		if why := card(t, cIM, bIM, map[string]any{"t": "order", "no": no}, 0); why != "VALIDATION" {
+			t.Fatalf("an order card naming %s: %q", no, why)
+		}
+	}
+	if why := card(t, cIM, bIM, map[string]any{"t": "order", "no": orderNo[:8] + " " + orderNo[8:]}, 0); why != "" {
+		t.Fatalf("the order card by its number: %q", why)
+	}
+	orderCards := func(self, peer string) []map[string]any {
+		msgs, _, err := a.ChatMessages(context.Background(), self, peer, app.ChatQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []map[string]any
+		for _, m := range msgs {
+			if m.CustomElem == nil {
+				continue
+			}
+			var c map[string]any
+			_ = json.Unmarshal([]byte(m.CustomElem.Data), &c)
+			if c["t"] == "order" {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	if cs := orderCards(cIM, bIM); len(cs) != 2 || cs[0]["no"] != orderNo || cs[1]["no"] != orderNo || cs[0]["order"] != nil || cs[1]["order"] != nil {
+		t.Fatalf("the customer's order cards: %v", cs)
+	}
+	if cs := orderCards(bIM, cIM); len(cs) != 2 || cs[1]["no"] != orderNo || int64(cs[1]["order"].(float64)) != orderID {
+		t.Fatalf("the store's order cards: %v", cs)
+	}
 	admin.want(400, "VIEW_REASON", "GET", fmt.Sprintf("/admin/chats/%d", int64(chat["thread_id"].(float64))), nil)
 	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", int64(chat["thread_id"].(float64))), nil)
 	msgs := list(ac, "messages")
-	if len(msgs) != 3 || msgs[0].(map[string]any)["body"] != "/api/v1/chat-images/"+token || msgs[2].(map[string]any)["order_no"] == "" {
+	if len(msgs) != 4 || msgs[0].(map[string]any)["body"] != "/api/v1/chat-images/"+token || msgs[2].(map[string]any)["order_no"] == "" || msgs[3].(map[string]any)["order_no"] == "" {
 		t.Fatalf("the platform sees the picture and the order: %v", msgs)
 	}
 

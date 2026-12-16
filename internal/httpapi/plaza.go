@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/orderno"
 )
 
 // The plaza (internal/app/plaza*.go, docs/FEED_PLAZA_DESIGN.md §7–§10,
@@ -80,7 +81,7 @@ func (s *Server) postWhere(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.PostWhereOf(c, cu.ID, position(c), queryInt(c, "city"), queryInt(c, "order"), s.viewer(c).Lang)
+	out, err := s.App.PostWhereOf(c, cu.ID, position(c), queryInt(c, "city"), orderno.Digits(c.Query("order")), s.viewer(c).Lang)
 	reply(c, out, err)
 }
 

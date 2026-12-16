@@ -144,7 +144,8 @@ func (a *App) StoreChatLogin(branchID int64) *ChatLogin {
 
 // OrderTag is the order a conversation is about right now.
 type OrderTag struct {
-	ID       int64  `json:"id"`
+	// ID: a customer's lists leave it out (docs/ORDER_NO_DESIGN.md §5.2)
+	ID       int64  `json:"id,omitempty"`
 	PublicNo string `json:"public_no"`
 	Status   string `json:"status"`
 }
@@ -232,6 +233,9 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 		}
 		t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
 		t.Peer, t.Order = branchIM(t.BranchID), orderTag(oid, no, acc, ful)
+		if t.Order != nil {
+			t.Order.ID = 0 // a customer's list: no internal ids
+		}
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -365,7 +369,10 @@ func (a *App) StoreUnread(ctx context.Context, branchID int64) (int, error) {
 
 // ChatOrder is an order shown beside a conversation.
 type ChatOrder struct {
-	ID        int64     `json:"id"`
+	// ID: the store and the platform only; a customer's page knows the
+	// order by OrderNo (docs/ORDER_NO_DESIGN.md §5.2)
+	ID        int64     `json:"id,omitempty"`
+	OrderNo   string    `json:"order_no"`
 	PublicNo  string    `json:"public_no"`
 	Status    string    `json:"status"`
 	Service   string    `json:"service_type"`
@@ -390,7 +397,7 @@ type ChatOrder struct {
 // chatOrders are a customer's latest orders at a store; brands, when not
 // nil, keeps those of these brands only (a person working on some brands).
 func chatOrders(ctx context.Context, q Querier, branchID, customerID int64, limit int, brands []int64) ([]ChatOrder, error) {
-	rows, err := q.Query(ctx, `SELECT id, public_no, acceptance_status, fulfillment_status, service_type, total, currency, created_at,
+	rows, err := q.Query(ctx, `SELECT id, order_no, public_no, acceptance_status, fulfillment_status, service_type, total, currency, created_at,
 			closed_at IS NULL AND acceptance_status IN ('pending','accepted'), token_nonce, closed_at
 		FROM orders WHERE branch_id=$1 AND customer_id=$2 AND channel <> 'dine_in' AND ($4::bigint[] IS NULL OR brand_id = ANY($4))
 		ORDER BY id DESC LIMIT $3`, branchID, customerID, limit, brands)
@@ -402,7 +409,7 @@ func chatOrders(ctx context.Context, q Querier, branchID, customerID int64, limi
 	for rows.Next() {
 		var o ChatOrder
 		var acc, ful string
-		if err := rows.Scan(&o.ID, &o.PublicNo, &acc, &ful, &o.Service, &o.Total, &o.Currency, &o.CreatedAt, &o.Open, &o.nonce, &o.DoneAt); err != nil {
+		if err := rows.Scan(&o.ID, &o.OrderNo, &o.PublicNo, &acc, &ful, &o.Service, &o.Total, &o.Currency, &o.CreatedAt, &o.Open, &o.nonce, &o.DoneAt); err != nil {
 			return nil, err
 		}
 		o.Status = DisplayStatus(acc, ful)
@@ -469,6 +476,7 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 	}
 	for i := range out.Orders {
 		out.Orders[i].Token = a.orderToken(out.Orders[i].nonce)
+		out.Orders[i].ID = 0
 	}
 	err = a.DB.QueryRow(ctx, `SELECT id, store_read_at, customer_quiet OR EXISTS (SELECT 1 FROM inbox_prefs p
 			WHERE p.customer_id=t.customer_id AND p.kind='store' AND p.conv_id=t.id AND p.muted_until > now()), customer_unread

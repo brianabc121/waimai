@@ -559,7 +559,7 @@ func TestBookingCard(t *testing.T) {
 	}
 	cid, phone := customer(t)
 	o := s.book(t, phone, s.at(2, 11, 0), app.ServiceLineInput{Guest: 1, ItemID: s.cut, StaffID: s.staff["Ken"]})
-	views, err = testApp.CardViews(ctx, app.CardViewer{Kind: "customer", CustomerID: cid}, []app.CardRef{{K: "order", ID: o.ID}}, "zh")
+	views, err = testApp.CardViews(ctx, app.CardViewer{Kind: "customer", CustomerID: cid}, []app.CardRef{{K: "order", N: o.OrderNo}}, "zh")
 	noErr(t, err)
 	if v := views[0]; v.OrderKind != "service" || v.StartsAt == nil || v.Name != "男士剪发" || v.Status != "svc_booked" {
 		t.Fatalf("service order card %+v", v)

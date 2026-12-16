@@ -407,7 +407,7 @@ func TestUnseenCardsSayNothing(t *testing.T) {
 	stranger, _ := customer(t)
 	other := newStore(t, false)
 	for _, v := range []app.CardViewer{{Kind: "customer", CustomerID: stranger}, {Kind: "store", BranchID: other.branchID}} {
-		cs, err := a.CardViews(ctx, v, []app.CardRef{{K: "order", ID: o.ID}}, "zh")
+		cs, err := a.CardViews(ctx, v, []app.CardRef{{K: "order", N: o.OrderNo}}, "zh")
 		noErr(t, err)
 		if c := cs[0]; c.State != "invalid" || c.OrderKind != "" || c.PublicNo != "" || c.Total != 0 {
 			t.Fatalf("%s sees someone else's order: %+v", v.Kind, c)
