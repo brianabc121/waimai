@@ -4,7 +4,7 @@ import { reactive } from 'vue'
 import { get } from '../../api'
 import type { WorkerStatus } from './types'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false, openAlerts: 0 })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
@@ -34,6 +34,12 @@ export async function loadWalletCheck() {
 // keys it turned off, models in use that no line serves.
 export async function loadAIProblems() {
   monitor.aiProblems = (await get<{ problems: number }>('/admin/ai/relays/alerts')).problems
+}
+
+// loadOpenAlerts counts the open API's alerts nobody clicked 知道了 on
+// (docs/OPEN_API_DESIGN.md §9.5): the red dot on 开放平台 → 调用监控.
+export async function loadOpenAlerts() {
+  monitor.openAlerts = (await get<{ unread: number }>('/admin/open-api/alerts/unread')).unread
 }
 
 // loadCommunity counts what waits in the community's queue: hidden by

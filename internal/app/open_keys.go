@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"hash/crc32"
 	"math/big"
 	"net/http"
@@ -735,8 +736,25 @@ func (a *App) OpenCallerByKey(ctx context.Context, token string) (*OpenCaller, e
 	} else if err != nil {
 		return nil, err
 	}
-	return a.openCallerOf(ctx, k)
+	c, err := a.openCallerOf(ctx, k)
+	if errors.Is(err, ErrKeyRevoked) || errors.Is(err, ErrKeyExpired) || errors.Is(err, ErrKeyPaused) {
+		var ae *Error
+		errors.As(err, &ae)
+		return nil, &KeyRefusal{Err: ae, KeyID: k.ID, MerchantID: k.MerchantID}
+	}
+	return c, err
 }
+
+// KeyRefusal is a key of ours that may not be used now: the error it is
+// answered with, and which key it was, for the request log — a revoked key
+// still being tried is an alert (docs/OPEN_API_DESIGN.md §9.5).
+type KeyRefusal struct {
+	Err               *Error
+	KeyID, MerchantID int64
+}
+
+func (r *KeyRefusal) Error() string { return r.Err.Error() }
+func (r *KeyRefusal) Unwrap() error { return r.Err }
 
 // OpenCallerByKeyID is the key's caller by its number: what an address it
 // made may be sent (docs/OPEN_API_DESIGN.md §6.8).

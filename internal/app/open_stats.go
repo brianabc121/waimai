@@ -35,6 +35,12 @@ type OpenRequest struct {
 	Remaining  *int
 	// Message is what went wrong inside (5xx), for the platform only.
 	Message string
+	// Country is where the call came from as the CDN in front says
+	// (CF-IPCountry), "" without one (§9.5 密钥异常).
+	Country string
+	// NoQuota: a key that may not be used now (revoked, expired, paused)
+	// was tried; logged under it, its merchant's quotas untouched.
+	NoQuota bool
 }
 
 type openCellKey struct {
@@ -98,7 +104,13 @@ func (s *OpenStats) Record(r OpenRequest) {
 	if !metricMethods[method] {
 		method = "OTHER"
 	}
-	k := openCellKey{minute: r.At.Truncate(time.Minute).Unix(), key: r.KeyID, partner: r.PartnerID, merchant: r.MerchantID,
+	merchant := r.MerchantID
+	if r.NoQuota {
+		// the merchant's day (summed from these counts) is not touched by a
+		// key it can no longer use; the request log still names it
+		merchant = 0
+	}
+	k := openCellKey{minute: r.At.Truncate(time.Minute).Unix(), key: r.KeyID, partner: r.PartnerID, merchant: merchant,
 		method: method, route: r.Route, class: class}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,7 +132,7 @@ func (s *OpenStats) Record(r OpenRequest) {
 		c.maxMS = r.DurationMS
 	}
 	c.hist[histIndex(r.DurationMS)]++
-	if r.Status != 429 {
+	if r.Status != 429 && !r.NoQuota {
 		s.rollQuarter(r.At)
 		if r.KeyID != 0 {
 			s.pendKey[r.KeyID]++
@@ -219,11 +231,11 @@ func (s *OpenStats) Flush(ctx context.Context) error {
 		for i, r := range reqs {
 			rows[i] = []any{r.At, r.RequestID, r.KeyID, r.PartnerID, r.MerchantID, r.BranchID, r.Method, truncate(r.Route, 200),
 				r.Status, truncate(r.Code, 60), truncate(r.Field, 120), r.DurationMS, truncate(r.IP, 60), truncate(r.IdemKey, 100),
-				r.Replayed, r.LimitLayer, r.Remaining, truncate(r.Message, 500)}
+				r.Replayed, r.LimitLayer, r.Remaining, truncate(r.Message, 500), r.Country}
 		}
 		if _, err := s.app.DB.CopyFrom(ctx, pgx.Identifier{"open_api_requests"}, []string{"at", "request_id", "key_id",
 			"partner_id", "merchant_id", "branch_id", "method", "route", "status", "code", "field", "duration_ms", "ip",
-			"idem_key", "replayed", "limit_layer", "remaining", "message"}, pgx.CopyFromRows(rows)); err != nil {
+			"idem_key", "replayed", "limit_layer", "remaining", "message", "country"}, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
 	}

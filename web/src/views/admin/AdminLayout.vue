@@ -20,7 +20,7 @@ import TwoStepDialog from '../TwoStepDialog.vue'
 import '../twoStepStrings'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
-import { loadAIProblems, loadCommunity, loadNewApplications, loadNewStores, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
+import { loadAIProblems, loadCommunity, loadNewApplications, loadNewStores, loadOpenAlerts, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
 import { useShell } from '../../shell'
 import { deskCounts, loadDeskCounts } from './news/newsAdmin'
 
@@ -40,7 +40,7 @@ onMounted(() => {
   // the inbox, its urgent leads and the complaints, for whoever works the news desk
   if (session.user?.is_platform_admin || session.user?.news_editor) stopNews = poll(() => loadDeskCounts().catch(() => {}), 60)
   if (!session.user?.is_platform_admin) return
-  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems()]).catch(() => {}), 60)
+  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems(), loadOpenAlerts()]).catch(() => {}), 60)
   stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications(), loadCommunity()]).catch(() => {}), 20)
 })
 onUnmounted(() => { stop(); stopSupport(); stopNews() })
@@ -60,7 +60,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/api">{{ t('ad.api') }}</router-link>
       <router-link to="/admin/worker">{{ t('ad.worker') }}<span v-if="monitor.failedJobs" class="badge" data-testid="failed-badge">{{ monitor.failedJobs }}</span></router-link>
       <div class="grp">{{ t('ad.g_open') }}</div>
-      <router-link to="/admin/open-api" data-testid="nav-open-api">{{ t('ad.oa.nav') }}</router-link>
+      <router-link to="/admin/open-api" data-testid="nav-open-api">{{ t('ad.oa.nav') }}<span v-if="monitor.openAlerts" class="badge" data-testid="open-alerts-badge">{{ monitor.openAlerts }}</span></router-link>
       <router-link to="/admin/open-partners" data-testid="nav-open-partners">{{ t('ad.op.nav') }}</router-link>
       <router-link to="/admin/open-limits" data-testid="nav-open-limits">{{ t('ad.ol.nav') }}</router-link>
       <div class="grp">{{ t('ad.g_merchants') }}</div>

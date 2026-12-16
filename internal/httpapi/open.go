@@ -164,7 +164,9 @@ type openContext struct {
 	layer     string
 	remaining *int
 	replayed  bool
-	done      func()
+	// refused is the key of ours that may not be used now (revoked, …)
+	refused *app.KeyRefusal
+	done    func()
 }
 
 func openCtx(c *gin.Context) *openContext {
@@ -221,9 +223,13 @@ func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *open
 			Status: c.Writer.Status(), Code: c.GetString(errorCodeKey), Field: c.GetString(errorFieldKey),
 			DurationMS: int(d.Milliseconds()), IP: c.ClientIP(), IdemKey: truncateRunes(c.GetHeader("Idempotency-Key"), 100),
 			LimitLayer: oc.layer, Remaining: oc.remaining, Message: c.GetString(errorMessageKey), BranchID: c.GetInt64("open_branch"),
-			Replayed: oc.replayed}
+			Replayed: oc.replayed, Country: callCountry(c)}
 		if oc.caller != nil {
 			rec.KeyID, rec.MerchantID = oc.caller.Key.ID, oc.caller.Key.MerchantID
+		} else if oc.refused != nil {
+			// a key of ours refused (revoked, expired, paused): logged under
+			// it, though not against its merchant's quotas (§9.5)
+			rec.KeyID, rec.MerchantID, rec.NoQuota = oc.refused.KeyID, oc.refused.MerchantID, true
 		}
 		if oc.partner != nil {
 			rec.PartnerID = oc.partner.ID
@@ -233,6 +239,17 @@ func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *open
 		}
 	}
 	return oc
+}
+
+// callCountry is the country the CDN in front says the call came from
+// (Cloudflare's CF-IPCountry), two letters or "": "XX" (unknown) and "T1"
+// (Tor) say nothing of a place.
+func callCountry(c *gin.Context) string {
+	cc := strings.ToUpper(strings.TrimSpace(c.GetHeader("CF-IPCountry")))
+	if len(cc) != 2 || cc == "XX" || cc == "T1" || cc[0] < 'A' || cc[0] > 'Z' || cc[1] < 'A' || cc[1] > 'Z' {
+		return ""
+	}
+	return cc
 }
 
 // bearer is the request's Authorization: Bearer token.
@@ -261,6 +278,10 @@ func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string,
 	}
 	caller, err := s.openCallerFor(c, token)
 	if err != nil {
+		var kr *app.KeyRefusal
+		if errors.As(err, &kr) {
+			oc.refused = kr
+		}
 		var ae *app.Error
 		if errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
 			s.open.fails.add(ip, start)

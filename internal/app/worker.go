@@ -106,7 +106,13 @@ var workerTasks = []struct {
 	// the open API's minutes folded into hours and days, the old dropped
 	// (docs/OPEN_API_DESIGN.md §9.3)
 	{"open_api_roll", cleanupInterval},
+	// the open API's alerts looked at each minute (§9.5)
+	{"open_alerts", openAlertsInterval},
 }
+
+// openAlertsInterval is how often the open API's alerts are looked at: their
+// windows are 5 minutes.
+const openAlertsInterval = time.Minute
 
 // checklistInterval is how often the daily checklists' clock runs: their
 // reminders are to the minute.
@@ -140,6 +146,7 @@ type Worker struct {
 	lastNewsPush    time.Time
 	lastParcelWatch time.Time
 	lastChecklists  time.Time
+	lastOpenAlerts  time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -315,6 +322,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastRelays) > relayCheckInterval {
 		w.runTask(ctx, "ai_relay_check", a.RelayCheck)
 		w.lastRelays = time.Now()
+	}
+	if time.Since(w.lastOpenAlerts) > openAlertsInterval {
+		w.runTask(ctx, "open_alerts", a.OpenAlertsCheck)
+		w.lastOpenAlerts = time.Now()
 	}
 	if time.Since(w.lastSEO) > seoNotifyInterval {
 		w.runTask(ctx, "seo_notify", a.SEONotify)

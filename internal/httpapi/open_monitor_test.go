@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -159,4 +160,73 @@ func TestOpenMonitor(t *testing.T) {
 	}
 	admin.want(422, "VALIDATION", "GET", "/admin/metrics/api?range=1h&source=nope", nil)
 	admin.want(200, "", "GET", "/admin/metrics/errors?source=open", nil)
+}
+
+// The alerts over HTTP (docs/OPEN_API_DESIGN.md §9.5): a revoked key tried
+// is logged under the key (not against its merchant) with the country the
+// CDN says; the worker's look opens the alert, the platform sees it with its
+// red dot and clicks 知道了.
+func TestOpenAlertsOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	owner := twoStepOwner(t, f)
+	kid, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermOrderView}})
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM open_alerts WHERE key_id=$1`, kid)
+	})
+	erp := newOpenCall(t, token)
+	erp.want(200, "", "GET", "/me", "CF-IPCountry", "sg")
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/open-keys/%d/revoke", f.branchID, kid),
+		map[string]any{"reason": "换了", "password": "password1"})
+	httpSrv.ForgetOpenKey(kid)
+	erp.want(401, "KEY_REVOKED", "GET", "/me", "CF-IPCountry", "T1")
+	if err := httpSrv.OpenStats.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	rows, err := a.DB.Query(ctx, `SELECT code || ':' || country || ':' || merchant_id FROM open_api_requests WHERE key_id=$1 ORDER BY id`, kid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, s)
+	}
+	rows.Close()
+	var mid int64
+	if err := a.DB.QueryRow(ctx, `SELECT merchant_id FROM api_keys WHERE id=$1`, kid).Scan(&mid); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != fmt.Sprintf(":SG:%d,KEY_REVOKED::%d", mid, mid) {
+		t.Fatalf("the log: %v", got)
+	}
+	if _, err := a.OpenAlertsCheck(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	admin := adminClient(t)
+	v := admin.want(200, "", "GET", "/admin/open-api/alerts", nil)
+	var id float64
+	for _, x := range v["open"].([]any) {
+		al := x.(map[string]any)
+		if al["kind"] == app.AlertRevokedTried && al["key_id"] == float64(kid) {
+			id = al["id"].(float64)
+			if al["merchant_id"] != float64(mid) || al["key_name"] == "" || al["facts"].(map[string]any)["tries"] != 1.0 || al["noted_at"] == nil {
+				t.Fatalf("the alert: %v", al)
+			}
+		}
+	}
+	if id == 0 {
+		t.Fatalf("no alert: %v", v["open"])
+	}
+	before := admin.want(200, "", "GET", "/admin/open-api/alerts/unread", nil)["unread"].(float64)
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/open-api/alerts/%d/read", int64(id)), nil)
+	if after := admin.want(200, "", "GET", "/admin/open-api/alerts/unread", nil)["unread"].(float64); after != before-1 {
+		t.Fatalf("unread %v → %v", before, after)
+	}
+	admin.want(404, "NOT_FOUND", "POST", "/admin/open-api/alerts/999999999/read", nil)
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/open-api/alerts", nil)
 }
