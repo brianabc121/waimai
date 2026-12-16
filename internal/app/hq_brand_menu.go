@@ -287,6 +287,13 @@ func (a *App) HQSaveBrandMenu(ctx context.Context, s *HQScope, chainID int64, in
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
+	pics := make([]*string, len(in.Items))
+	for i := range in.Items {
+		pics[i] = &in.Items[i].ImageURL
+	}
+	if err := a.hqImageLinks(ctx, s.MerchantID, pics); err != nil {
+		return nil, err
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := loadChainBrand(ctx, tx, s.MerchantID, chainID, true); err != nil {
 			return err

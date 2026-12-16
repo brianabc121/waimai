@@ -15,6 +15,7 @@ require (
 	github.com/pressly/goose/v3 v3.24.3
 	github.com/xuri/excelize/v2 v2.11.1
 	golang.org/x/crypto v0.60.0
+	golang.org/x/image v0.44.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.44.0
 )

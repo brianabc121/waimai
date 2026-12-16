@@ -512,7 +512,7 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 		return 0, ErrValidation("gender is f, m or empty")
 	case in.Color != "" && !colorRe.MatchString(in.Color):
 		return 0, ErrValidation("the colour is #rrggbb")
-	case len(in.Photo) > 500 || strings.HasPrefix(strings.ToLower(in.Photo), "javascript:"):
+	case len(in.Photo) > 500 || in.Photo != "" && !validImageRef(in.Photo):
 		return 0, ErrValidation("invalid photo")
 	case in.HomeOK && in.UserID == nil:
 		return 0, Err(http.StatusUnprocessableEntity, "HOME_NEEDS_ACCOUNT", "someone sent to homes needs a staff account")
@@ -540,6 +540,9 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 	}
 	if len(certs) > 5 {
 		return 0, ErrValidation("at most 5 certificates")
+	}
+	if err := a.keepImageLinks(ctx, branchID, []*string{&in.Photo}); err != nil {
+		return 0, err
 	}
 	var week [7][]Span
 	if in.Week != nil {

@@ -753,7 +753,9 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 - 切换只影响以后上传的文件。以前存在数据库里的图片照常能看；改回“数据库”后，已经在对象存储里的图片也照常能看，只要这一页的密钥还填着。
 - 文件搬到对象存储后，数据库备份不再包含这些文件。不再使用的文件先进回收站（私有桶的 `trash/`），30 天后才彻底删除。
 - 自建 MinIO：在 `.env` 里填好上面的变量后运行 `./bin/admin buckets` 建两个桶，公开桶允许匿名读取，访问域名可以填 `http(s)://<MinIO 地址>/<公开桶名>`。MinIO 没有按桶的 CORS 规则，测试结果里这一项会一直是黄色，不影响使用。
-- 目前走对象存储的是商品图、店铺头像和封面、品牌图、模板图。宣传物料、聊天图片、送达和门口照片在后面的批次。
+- 切到对象存储后，平台上所有上传的图片、视频、语音和文件都存进对象存储：商品图、店铺和品牌图、宣传物料、商城横幅、广场和新闻图片、表情、聊天和客服的图片/语音/视频、顾客联系骑手会话的图片/语音/视频、送达和门口照片、顾客头像、服务前后照片、证照、集运包裹照片、培训手册文件、每日清单照片、员工申请和奖惩附图、库存照片和供应商票据。聊天、客服、骑手会话的文件和门口照片先加密再存进私有桶，读取都经过服务器。
+- 只有三样始终留在数据库：价目表识别导入的原图（30 天删）、菜品 Excel 导入的表格（解析完就清）、媒体转码时的临时目录（用完就删，在硬盘上）。
+- 商品图、品牌和店铺模板的 logo/封面、服务人员照片填外部图片链接（包括 Excel 的“主图链接”）时，服务器会把图片下载下来、统一转成 JPEG（最长边 1600、1 MB 以内）存进来，以后不再依赖对方网站。链接打不开或不是图片时，单个保存会提示换链接或直接上传；Excel 导入时那一行标“图片链接打不开或不是图片”。下载在 api 进程里做（只连公网 https 地址，最多跟 3 次跳转），解码和转码在 media 容器里做（没设 `MEDIA_URL` 的测试环境在本进程）。外卖平台 logo 和付款方式图标是平台自己填的，只校验必须是 https 链接或本站上传的地址，不下载。
 
 ### 文件和清理
 
@@ -774,7 +776,7 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 清空之后数据库文件不会自己变小，找一个空闲的时间执行一次（会锁表，几分钟）：
 
 ```bash
-docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_images, store_media, chat_images, support_images, delivery_proofs, customer_address_photos, customer_avatars, mall_banners;'
+docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_images, store_media, chat_images, chat_group_images, support_images, chat_media, rider_media, delivery_proofs, customer_address_photos, customer_avatars, mall_banners, post_photos, sticker_files, sticker_originals, news_images, news_licenses, service_record_photos, branch_licences, parcel_photos, training_files, checklist_refs, checklist_photos, staff_request_files, staff_receipts, staff_action_files, stock_photos;'
 ```
 
 注意：文件搬到对象存储以后，数据库备份里就没有图片和视频了。

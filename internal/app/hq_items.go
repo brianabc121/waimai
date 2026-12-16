@@ -939,6 +939,9 @@ func (a *App) HQSaveItem(ctx context.Context, s *HQScope, by *User, id int64, in
 	if err := in.clean(); err != nil {
 		return 0, err
 	}
+	if err := a.hqImageLinks(ctx, s.MerchantID, []*string{&in.ImageURL}, in.Photos); err != nil {
+		return 0, err
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockHQ(ctx, tx, s.MerchantID); err != nil {
 			return err

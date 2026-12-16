@@ -145,6 +145,26 @@ func (r *Remote) Transcode(ctx context.Context, kind string, in []byte) (*Record
 	return out, nil
 }
 
+func (r *Remote) Picture(ctx context.Context, in []byte) (*Picture, error) {
+	res, err := r.post(ctx, "/picture", in)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	p := &Picture{}
+	if p.Data, err = io.ReadAll(io.LimitReader(res.Body, PictureMaxBytes+1)); err != nil {
+		return nil, fmt.Errorf("media: %w", err)
+	}
+	p.W, _ = strconv.Atoi(res.Header.Get("X-Media-Width"))
+	p.H, _ = strconv.Atoi(res.Header.Get("X-Media-Height"))
+	// a JPEG within the limits, and no more
+	if len(p.Data) < 3 || len(p.Data) > PictureMaxBytes || pictureSniff(p.Data) != "jpeg" ||
+		p.W < 1 || p.H < 1 || p.W > PictureMaxSide || p.H > PictureMaxSide {
+		return nil, fmt.Errorf("media: the picture that came back is not one")
+	}
+	return p, nil
+}
+
 func (r *Remote) Sticker(ctx context.Context, kind string, in []byte, stillMS int) (*StickerMedia, error) {
 	if kind != "static" && kind != "gif" {
 		return nil, errStickerKind

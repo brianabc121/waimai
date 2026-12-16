@@ -111,6 +111,9 @@ func (a *App) SavePlatform(ctx context.Context, actor AdminActor, id int64, in P
 	if in.Color == "" {
 		in.Color = "#00b14f"
 	}
+	if in.LogoURL != "" && (len(in.LogoURL) > 500 || !validImageRef(in.LogoURL)) {
+		return 0, ErrValidation("the logo must be uploaded here or an https link")
+	}
 	if !colorRe.MatchString(in.Color) {
 		return 0, ErrValidation("the colour is like #00b14f")
 	}

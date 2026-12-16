@@ -106,6 +106,9 @@ func (a *App) SavePayChannel(ctx context.Context, actor AdminActor, id int64, in
 	if in.Name == "" || len([]rune(in.Name)) > 40 || len(in.IconURL) > 500 {
 		return 0, ErrValidation("name is required (at most 40 characters)")
 	}
+	if in.IconURL = strings.TrimSpace(in.IconURL); in.IconURL != "" && !validImageRef(in.IconURL) {
+		return 0, ErrValidation("the icon must be uploaded here or an https link")
+	}
 	names := map[string]string{}
 	for k, v := range in.Names {
 		v = strings.TrimSpace(v)

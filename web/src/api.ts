@@ -10,6 +10,8 @@ extend({
   'e.INSURED_WAITING': ['还有保价的集运单等着打包或付款，先处理完再关掉保价', 'Insured shipments are waiting to be packed or paid: deal with them first'],
   'e.RIDER_HAS_IT': ['骑手已经取走这单了，不能再改给快递', 'A rider has picked this up already: it cannot go to a courier now'],
   'e.NOT_GOODS': ['这里只能加商品；服务请用“加项目”', 'Only goods can be added here; add services with “Add services”'],
+  // a picture link that gives no picture (internal/app/image_links.go)
+  'e.IMAGE_LINK': ['有图片链接打不开或不是图片，换一个链接或直接上传图片', 'A picture link could not be opened or is not a picture: use another link or upload the picture'],
   'lim.order': ['“{name}”每单限购 {n} 件', '"{name}": at most {n} per order'],
   'lim.day': ['“{name}”每人每天限购 {n} 件，今天还可以买 {left} 件', '"{name}": at most {n} per person per day; {left} more today'],
   // a new store's limits (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
@@ -69,7 +71,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
 
 // limitText is what a purchase limit that refused the order says (ITEM_LIMIT),
 // so that every page shows it without a case of its own.
-const SAID = new Set(['KIND_IN_USE', 'INSURED_WAITING', 'RIDER_HAS_IT', 'NOT_GOODS'])
+const SAID = new Set(['KIND_IN_USE', 'INSURED_WAITING', 'RIDER_HAS_IT', 'NOT_GOODS', 'IMAGE_LINK'])
 function limitText(e: { code?: string; details?: any }): string | undefined {
   if (e.code && SAID.has(e.code)) return t('e.' + e.code)
   if (e.code === 'GIFT_HAS_OPTIONS') return t('gf.has_options')

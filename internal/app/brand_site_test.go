@@ -88,7 +88,7 @@ func TestBrandSites(t *testing.T) {
 	wantCode(t, err, "STORE_CLOSED")
 	_, err = a.CreateQuote(ctx, b.slug, app.QuoteInput{ServiceType: "delivery", ZoneID: &b.zoneID, Items: lines}, phone)
 	noErr(t, err)
-	in.Paused, in.LogoURL, in.Intro = false, "https://example.com/hcd.png", "湘味小炒"
+	in.Paused, in.LogoURL, in.Intro = false, "/demo/hcd.png", "湘味小炒"
 	_, err = a.UpdateBrand(ctx, b.branchID, b.hcd, b.staff, in)
 	noErr(t, err)
 
@@ -116,7 +116,7 @@ func TestBrandSites(t *testing.T) {
 	}
 	mine, err := a.MyStores(ctx, cust, true)
 	noErr(t, err)
-	if len(mine) != 1 || mine[0].Slug != hcd.Slug || mine[0].Name != "好吃党" || mine[0].LogoURL != "https://example.com/hcd.png" {
+	if len(mine) != 1 || mine[0].Slug != hcd.Slug || mine[0].Name != "好吃党" || mine[0].LogoURL != "/demo/hcd.png" {
 		t.Fatalf("my stores: %+v", mine)
 	}
 
@@ -154,7 +154,7 @@ func TestBrandSites(t *testing.T) {
 		cards[s.Slug] = s
 	}
 	hs, ms := cards[hcd.Slug], cards[b.slug]
-	if len(list.Stores) != 2 || hs.Name != "好吃党" || ms.Name != "一品湘" || hs.Tagline != "湘味小炒" || hs.LogoURL != "https://example.com/hcd.png" {
+	if len(list.Stores) != 2 || hs.Name != "好吃党" || ms.Name != "一品湘" || hs.Tagline != "湘味小炒" || hs.LogoURL != "/demo/hcd.png" {
 		t.Fatalf("mall cards: %+v", list.Stores)
 	}
 	if len(hs.Promos) != 1 || hs.Promos[0].Value != 1000 || len(ms.Promos) != 1 || ms.Promos[0].Value != 1500 {
