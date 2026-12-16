@@ -16840,6 +16840,9 @@
 "oe.l.end.timeout":"沒有及時處理",
 "oe.l.end.picked_up":"騎手已取走",
 "oe.l.end.closed":"訂單已結束",
+"oe.k.note_changed":"備註已改",
+"oe.k.note_was":"原來",
+"oe.k.note_none":"（已刪掉）",
 "oe.a.order.details_changed":"改資料",
 "oe.a.order.change_requested":"顧客申請改資料",
 "oe.a.order.change_accepted":"同意顧客的申請",
@@ -16873,6 +16876,7 @@
 "oe.a.other":"其他操作",
 "od.old_address":"原地址：{s}",
 "rp.p.order.edit":"改訂單資料",
-"rp.d.order.edit":"下單後改聯絡人、電話、門牌、同一配送區裡的地址、備註和預約時間（金額不變）",
-"oa.w.t.order.details_changed":"訂單資料改了（聯絡人、電話、地址、備註、時間）"
+"rp.d.order.edit":"下單後改聯絡人、電話、門牌、地址（換配送區時配送費跟著變）、備註和預約時間",
+"oa.w.t.order.details_changed":"訂單資料改了（聯絡人、電話、地址、備註、時間）",
+"oa.w.t.order.change_requested":"顧客申請改訂單資料（等店裡同意）"
 }

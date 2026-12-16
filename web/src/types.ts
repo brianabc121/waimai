@@ -325,6 +325,8 @@ export interface Order {
   // its details changed after it was placed (docs/ORDER_EDIT_DESIGN.md §5.3): when last, that change (not on the customer's
   // page), and the address before its latest change of address (every page that shows the address)
   details_changed_at?: string | null; changed?: OrderChanged; old_address?: OldAddress
+  // the note before and after its latest change: the kitchen's 备注已改
+  note_change?: { from: string; to: string; at: string }
   // the customer's own changes (docs/ORDER_EDIT_DESIGN.md §7, at most 2) and their latest request
   customer_edits?: number; change_request?: ChangeRequest
 }
