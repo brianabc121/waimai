@@ -43,9 +43,12 @@ const riderArchiveAfter = 24 * time.Hour
 // InboxRow is one conversation in the inbox. Exactly one of Store, Rider,
 // Group, Deal, Job and Notice is set: the conversation as its own list has it.
 type InboxRow struct {
-	Kind string    `json:"kind"`
-	ID   int64     `json:"id"`
-	At   time.Time `json:"at"`
+	Kind string `json:"kind"`
+	ID   int64  `json:"id"`
+	// Key names a rider chat: its order's number, the customer knowing no
+	// internal ids (docs/ORDER_NO_DESIGN.md §5.2); ID is then 0
+	Key string    `json:"key,omitempty"`
+	At  time.Time `json:"at"`
 	// Unread is the number shown; Red says it counts in the badge (else it
 	// is grey: a muted conversation, a group's everyday messages).
 	Unread int  `json:"unread"`
@@ -73,7 +76,8 @@ type InboxRow struct {
 	Notice *Message       `json:"notice,omitempty"`
 
 	pinnedAt time.Time
-	red      int // what it adds to the red number
+	red      int   // what it adds to the red number
+	conv     int64 // the conversation as this system keeps it: ID, or a rider chat's order
 }
 
 // Inbox is the customer's list and its numbers.
@@ -211,14 +215,14 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 		if scope != nil && c.BranchID != scope.BranchID {
 			continue
 		}
-		r := &InboxRow{Kind: InboxRider, ID: c.OrderID, At: c.LastAt, Unread: c.Unread, red: c.Unread, Rider: c,
+		r := &InboxRow{Kind: InboxRider, Key: c.OrderNo, conv: c.conv, At: c.LastAt, Unread: c.Unread, red: c.Unread, Rider: c,
 			Active: c.Open, Closed: !c.Open}
 		var archiveAt *time.Time
 		if c.ClosedAt != nil {
 			t := c.ClosedAt.Add(riderArchiveAfter)
 			archiveAt = &t
 		}
-		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, archiveAt, c.LastSender != "customer")
+		in.add(r, prefs[inboxKey(r.Kind, r.conv)], now, archiveAt, c.LastSender != "customer")
 	}
 	for i := range groups {
 		g := &groups[i]
@@ -287,6 +291,9 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 // when a closed conversation goes into the archive by itself; fromThem says
 // the last message came from the other side.
 func (in *Inbox) add(r *InboxRow, p *inboxPref, now time.Time, archiveAt *time.Time, fromThem bool) {
+	if r.Kind != InboxRider {
+		r.conv = r.ID
+	}
 	if p == nil {
 		p = &inboxPref{}
 	}
@@ -422,7 +429,7 @@ func (a *App) SetInboxPref(ctx context.Context, customerID int64, kind string, c
 				}
 				n := 0
 				for _, r := range list.Rows {
-					if r.Pinned && !(r.Kind == kind && r.ID == convID) {
+					if r.Pinned && !(r.Kind == kind && r.conv == convID) {
 						n++
 					}
 				}

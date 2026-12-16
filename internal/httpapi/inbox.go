@@ -38,9 +38,8 @@ func (s *Server) convFind(c *gin.Context) {
 	if !ok {
 		return
 	}
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
-		fail(c, app.ErrValidation("bad id"))
+	id, ok := s.convParam(c, cu.ID)
+	if !ok {
 		return
 	}
 	f := app.ConvFind{Q: c.Query("q"), Type: c.Query("type"), Kind: c.Param("kind"), ID: id, Limit: 300}
@@ -48,6 +47,7 @@ func (s *Server) convFind(c *gin.Context) {
 		f.Limit = 60 // a page of the media
 	}
 	if b := c.Query("before"); b != "" {
+		var err error
 		if f.Before, err = time.Parse(time.RFC3339Nano, b); err != nil {
 			fail(c, app.ErrValidation("bad time"))
 			return
@@ -63,9 +63,8 @@ func (s *Server) convMedia(c *gin.Context) {
 	if !ok {
 		return
 	}
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
-		fail(c, app.ErrValidation("bad id"))
+	id, ok := s.convParam(c, cu.ID)
+	if !ok {
 		return
 	}
 	n, latest, err := s.App.CountInConv(c, cu.ID, c.Param("kind"), id)
@@ -100,9 +99,8 @@ func (s *Server) customerInboxPref(c *gin.Context) {
 	if !ok {
 		return
 	}
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
-		fail(c, app.ErrValidation("bad id"))
+	id, ok := s.convParam(c, cu.ID)
+	if !ok {
 		return
 	}
 	var in app.InboxPrefIn
@@ -114,4 +112,24 @@ func (s *Server) customerInboxPref(c *gin.Context) {
 		return
 	}
 	s.inbox(c, cu.ID)
+}
+
+// convParam is the conversation a customer's page names in :kind/:id: its
+// number, or for a rider chat its order's number, the customer knowing no
+// internal order ids (docs/ORDER_NO_DESIGN.md §5.2).
+func (s *Server) convParam(c *gin.Context, customerID int64) (int64, bool) {
+	if c.Param("kind") == app.InboxRider {
+		id, err := s.App.CustomerOrderOfNo(c, customerID, c.Param("id"))
+		if err != nil {
+			fail(c, err)
+			return 0, false
+		}
+		return id, true
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		fail(c, app.ErrValidation("bad id"))
+		return 0, false
+	}
+	return id, true
 }

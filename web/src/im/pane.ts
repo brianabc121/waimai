@@ -12,7 +12,7 @@ export const inPane = (): Ref<boolean> => inject(IN_PANE, ref(false))
 // beside it, and can be put away; a smaller screen opens it as a page.
 
 // the conversation open on the right, as the inbox names it
-export const openConv = ref<{ kind: string; id: number } | null>(null)
+export const openConv = ref<{ kind: string; id: string } | null>(null)
 // aboutFits: the screen has room for the column (MessagesLayout says)
 export const aboutFits = ref(false)
 const KEY = 'ix-about'
@@ -23,8 +23,8 @@ export function setAboutShown(on: boolean) {
   try { localStorage.setItem(KEY, on ? '1' : '0') } catch { /* private window: for this visit only */ }
 }
 // showAbout is what tapping a conversation's name does
-export const aboutPath = (kind: string, id: number) => `/messages/about/${kind}/${id}`
-export function showAbout(router: Router, kind: string, id: number) {
+export const aboutPath = (kind: string, id: number | string) => `/messages/about/${kind}/${id}`
+export function showAbout(router: Router, kind: string, id: number | string) {
   if (aboutFits.value) setAboutShown(!aboutShown.value)
   else void router.push(aboutPath(kind, id))
 }

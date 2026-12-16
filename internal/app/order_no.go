@@ -73,3 +73,39 @@ func (a *App) LookupOrderNo(ctx context.Context, branchID int64, q string) ([]Or
 	}
 	return out, rows.Err()
 }
+
+// orderNos are the numbers of these orders, by their ids.
+func orderNos(ctx context.Context, q Querier, ids []int64) (map[int64]string, error) {
+	rows, err := q.Query(ctx, `SELECT id, order_no FROM orders WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var no string
+		if err := rows.Scan(&id, &no); err != nil {
+			return nil, err
+		}
+		out[id] = no
+	}
+	return out, rows.Err()
+}
+
+// CustomerOrderOfNo is the id of a customer's own order, named by its
+// number: what a customer's page sends where it once sent the id
+// (docs/ORDER_NO_DESIGN.md §5.2). Someone else's order, a number no order
+// has and something that is no order number are all not found.
+func (a *App) CustomerOrderOfNo(ctx context.Context, customerID int64, no string) (int64, error) {
+	no = orderno.Digits(no)
+	if !orderno.Valid(no) {
+		return 0, ErrNotFound
+	}
+	var id int64
+	err := a.DB.QueryRow(ctx, `SELECT id FROM orders WHERE order_no=$1 AND customer_id=$2`, no, customerID).Scan(&id)
+	if isNoRows(err) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}

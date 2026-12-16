@@ -6,7 +6,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
-import { loadInbox, rowLink } from '../../inbox'
+import { convId, loadInbox, rowLink } from '../../inbox'
 import { findInConv, type ConvHit } from '../../im/find'
 import { cardKey, cardLink, claimFromCard, lookCards, readRefs, type CardRef, type CardView } from '../../cards'
 import MePage from '../me/MePage.vue'
@@ -34,7 +34,7 @@ async function read(next = false) {
   busy.value = true; error.value = ''
   try {
     const before = next && hits.value.length ? hits.value[hits.value.length - 1].at : ''
-    const r = await findInConv(props.kind, Number(props.id), '', which, before)
+    const r = await findInConv(props.kind, props.id, '', which, before)
     if (n !== seq) return
     hits.value = next ? [...hits.value, ...r.hits] : r.hits
     more.value = r.hits.length >= PAGE
@@ -51,7 +51,7 @@ watch(tab, () => { hits.value = []; void read() })
 watch(() => [props.kind, props.id], async () => {
   void read()
   const box = await loadInbox().catch(() => null)
-  const r = box?.rows.find(x => x.kind === props.kind && x.id === Number(props.id))
+  const r = box?.rows.find(x => x.kind === props.kind && convId(x) === props.id)
   chat.value = r ? rowLink(r) : ''
 }, { immediate: true })
 

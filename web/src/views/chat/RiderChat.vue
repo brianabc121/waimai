@@ -47,6 +47,9 @@ import MsgReacts from '../im/MsgReacts.vue'
 import { sendKey } from '../../im/prefs'
 
 const props = defineProps<{ order: string; side: 'customer' | 'rider' }>()
+// the conversation as this side names it: the customer by the order's number,
+// the rider by its id (docs/ORDER_NO_DESIGN.md §5.2)
+const convOf = (v: { order_no: string; order_id?: number }) => props.side === 'customer' ? v.order_no : String(v.order_id ?? 0)
 const route = useRoute(), router = useRouter()
 const base = computed(() => riderChatBase(props.side, props.order))
 
@@ -75,12 +78,12 @@ function add(more: RiderMsg[]) {
     if (i >= 0) pending.splice(i, 1)
   }
   if (!grew) return
-  if (theirs && info.value) heard(`rider:${info.value.order_id}`)
+  if (theirs && info.value) heard(`rider:${convOf(info.value)}`)
   list.value.sort((a, b) => a.id - b.id)
   if (opened) scroll.arrived(!theirs, theirs)
 }
 // "正在输入…" both ways (docs/IM_UX_DESIGN.md §6.14)
-const theyType = typingOf(() => info.value ? `rider:${info.value.order_id}` : null)
+const theyType = typingOf(() => info.value ? `rider:${convOf(info.value)}` : null)
 const ping = pinger(() => typingAt(base.value)())
 function typed() { if (info.value?.can_send) ping(draft.value) }
 const lastId = () => list.value.length ? list.value[list.value.length - 1].id : 0
@@ -104,7 +107,7 @@ async function load() {
     const at = unreadFrom(list.value, v.unread, m => !mine(m) && m.kind !== 'event')
     newId.value = at >= 0 ? list.value[at].id : 0; newCount.value = v.unread
     scroll.openAt(newId.value ? '[data-new]' : undefined)
-    if (props.side === 'customer' && !draft.value) draft.value = draftOf(`rider:${v.order_id}`)
+    if (props.side === 'customer' && !draft.value) draft.value = draftOf(`rider:${convOf(v)}`)
     if (typeof route.query.find === 'string' && route.query.find) { const f = route.query.find; void nextTick(() => locate(f)) }
   }
   // translations are made after the message arrived
@@ -146,7 +149,7 @@ onMounted(async () => {
 let timer = 0
 onBeforeUnmount(() => {
   left = true; clearInterval(timer); clearInterval(recTick); rec?.cancel(); rec = null; player.pause()
-  if (info.value && props.side === 'customer') { clearTimeout(draftTimer); setDraft(`rider:${info.value.order_id}`, draft.value) }
+  if (info.value && props.side === 'customer') { clearTimeout(draftTimer); setDraft(`rider:${convOf(info.value)}`, draft.value) }
 })
 
 // ---- sending ----
@@ -331,7 +334,7 @@ watch(() => route.query.find, f => { if (typeof f === 'string' && f && opened) l
 const lit = ref(0)
 // the words not sent stay on this device (§6.5)
 let draftTimer = 0
-watch(draft, v => { const k = info.value && props.side === 'customer' ? `rider:${info.value.order_id}` : ''; if (!k) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(k, v), 300) })
+watch(draft, v => { const k = info.value && props.side === 'customer' ? `rider:${convOf(info.value)}` : ''; if (!k) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(k, v), 300) })
 const blocked = computed(() => {
   const v = info.value
   return !v || v.can_send ? '' : t(v.why === 'replaced' ? 'rc.replaced' : v.why === 'blocked' ? 'rc.blocked' : 'rc.closed')
@@ -403,8 +406,8 @@ function goBack() {
     <header class="ch-bar">
       <button :aria-label="t('back')" data-testid="rc-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <component :is="side === 'customer' ? 'a' : 'span'" v-if="info" class="ch-who" :href="side === 'customer' ? aboutPath('rider', info.order_id) : undefined"
-        data-testid="chat-who" @click="(e: MouseEvent) => { if (side === 'customer' && info) { e.preventDefault(); showAbout(router, 'rider', info.order_id) } }">
+      <component :is="side === 'customer' ? 'a' : 'span'" v-if="info" class="ch-who" :href="side === 'customer' ? aboutPath('rider', info.order_no) : undefined"
+        data-testid="chat-who" @click="(e: MouseEvent) => { if (side === 'customer' && info) { e.preventDefault(); showAbout(router, 'rider', info.order_no) } }">
         <span class="ch-ava" :class="{ rider: side === 'customer' }" aria-hidden="true">
           <svg v-if="side === 'customer'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3" /><circle cx="18.5" cy="17" r="3" /><path d="M8.5 17h5l3-6h-4l-2-3H8M16.5 11l2 6" /></svg>
           <template v-else>{{ [...peerName][0] || '' }}</template></span>
@@ -429,7 +432,7 @@ function goBack() {
       </div>
     </header>
     <div v-if="menu" class="ch-menu-mask" @click="menu = false"></div>
-    <ConvFindBar v-if="searching && info && side === 'customer'" kind="rider" :id="info.order_id" @go="locate" @close="searching = false" />
+    <ConvFindBar v-if="searching && info && side === 'customer'" kind="rider" :id="info.order_no" @go="locate" @close="searching = false" />
     <div v-if="error || failed" class="banner bad" style="margin:12px" data-testid="rc-error">{{ error || failed }}</div>
     <div v-if="notice" class="banner" style="margin:12px" data-testid="rc-notice" @click="notice = ''">{{ notice }}</div>
     <div v-if="info" class="cpane">

@@ -112,7 +112,7 @@ func TestFindInConvs(t *testing.T) {
 	o, rcid := riderChatOrder(t, s)
 	m, err := a.RiderChatSend(ctx, app.RiderChatViewer{CustomerID: rcid}, o.ID, app.RiderChatInput{Kind: "text", Text: "鱼头放门口就好"})
 	noErr(t, err)
-	if h := find(rcid, app.ConvFind{Q: "门口"}); len(h) != 1 || h[0].Kind != "rider" || h[0].ID != o.ID || h[0].Msg != fmt.Sprint(m.ID) || !h[0].Mine {
+	if h := find(rcid, app.ConvFind{Q: "门口"}); len(h) != 1 || h[0].Kind != "rider" || h[0].ID != 0 || h[0].Key != o.OrderNo || h[0].Msg != fmt.Sprint(m.ID) || !h[0].Mine {
 		t.Fatalf("rider chat: %+v", h)
 	}
 
