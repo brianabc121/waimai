@@ -264,6 +264,7 @@ export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
 export interface DeliveryTask {
   id: number; rider_id: number; rider_name: string; rider_phone: string; assignment_version: number
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
+  picked_up_at?: string | null; arrived_at?: string | null
 }
 export interface Cash {
   id: number; order_id: number; public_no: string; rider_name: string; amount_due: number; amount_collected: number
@@ -303,6 +304,7 @@ export interface Order {
   pay_type?: '' | 'cash' | 'card' | 'online' | 'platform' | 'credit'; pay_channel_id?: number; adj_reason?: string; adj_by?: string; adj_approved_by?: string; adj_at?: string | null
   pay_check?: '' | 'ok' | 'problem'; pay_check_note?: string
   aftersale: Aftersale | null; store?: OrderStore; completed_at?: string | null; accepted_at?: string | null; closed_at?: string | null
+  packed_at?: string | null; handed_off_at?: string | null
   // the promotion and each coupon taken off; the coupon this order earned (customer page only)
   discounts?: OrderDiscount[]; gift?: CustomerCoupon | null
   // orders placed by staff for a customer: the store member, where the customer asked, who placed it, a note for staff
@@ -540,6 +542,19 @@ export interface StaffMember { id: number; username: string; display_name: strin
   stock_pay_limit?: number | null
   // the role comes from the head office (docs/CHAIN_DESIGN.md §11): changed there
   via?: '' | 'boss' | 'admin' | 'area' }
+// A rider as the dispatch desk lines them up (docs/DISPATCH_DESIGN.md §7.2): in (at the store, free), away (far from
+// the store), out (on a trip), lost (no position for a while), off (off duty); since: at the store since; left_at and
+// back_at: on a trip; carrying: on the trip, not dropped yet; waiting: given and not collected; next: first in turn.
+export interface QueuedRider extends RiderInfo {
+  state: 'in' | 'away' | 'out' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
+  carrying: number; waiting: number; next: boolean
+}
+// The dispatch desk (§6, §14): the delivery orders, when each was promised, the riders in turn, the orders handed
+// over whose rider is still at the store, the most a trip holds before it warns, and the counts on top.
+export interface DispatchBoard {
+  orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
+  trip_max: number; pending: number; delivered_today: number; now: string
+}
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean

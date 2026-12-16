@@ -207,10 +207,19 @@ func TestRiderPush(t *testing.T) {
 	o := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
 	o, err = a.Accept(ctx, o.ID, o.Version, s.staff)
 	noErr(t, err)
-	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
+	// A rider is assigned once the order is packed (docs/DISPATCH_DESIGN.md
+	// §7.3); packing an order nobody carries yet tells nobody.
+	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
 	noErr(t, err)
 	noErr(t, a.RunJobs(ctx))
 	got := push.take()
+	if len(got) != 0 {
+		t.Fatalf("packed with no rider: %+v", got)
+	}
+	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
+	noErr(t, err)
+	noErr(t, a.RunJobs(ctx))
+	got = push.take()
 	if len(got) != 2 || got[0].Title != "新配送单" || got[1].Title != "New delivery" || got[0].URL != "/work" || got[0].Body == "" {
 		t.Fatalf("assigned: %+v", got)
 	}
@@ -222,12 +231,25 @@ func TestRiderPush(t *testing.T) {
 		t.Fatalf("a repeat assignment pushed %+v", got)
 	}
 
+	// An add-on sends it back to be packed again; the rider keeps it and
+	// hears when it can be collected.
+	o, err = staffAddon(ctx, o.ID, uniq("k"), app.StaffAddonInput{Items: []app.StaffLine{{ItemID: s.water, Qty: 1}}}, s.staff)
+	noErr(t, err)
+	if o.Delivery == nil || o.Delivery.RiderID != s.rider1 || o.FulfillmentStatus != "none" {
+		t.Fatalf("after an add-on: %+v %s", o.Delivery, o.FulfillmentStatus)
+	}
+	noErr(t, a.RunJobs(ctx))
+	if got = push.take(); len(got) != 2 {
+		t.Fatalf("add-on: %+v", got)
+	}
 	_, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
 	noErr(t, err)
 	noErr(t, a.RunJobs(ctx))
 	if got = push.take(); len(got) != 2 || got[0].Title != "可以取餐了" || got[1].Title != "Ready to collect" {
 		t.Fatalf("packed: %+v", got)
 	}
+	o, err = a.GetOrder(ctx, o.ID)
+	noErr(t, err)
 
 	// The phone changes hands: its token now belongs to the second rider.
 	_, err = a.RegisterDevice(ctx, s.rider2, "android", shared, "1.1", "")
@@ -266,6 +288,8 @@ func TestRiderPush(t *testing.T) {
 	push.err = errors.New("push service is down")
 	o2 := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
 	o2, err = a.Accept(ctx, o2.ID, o2.Version, s.staff)
+	noErr(t, err)
+	o2, err = a.Pack(ctx, o2.ID, 1, o2.ManifestVersion, s.staff)
 	noErr(t, err)
 	_, err = a.AssignRider(ctx, o2.ID, s.rider1, s.staff)
 	noErr(t, err)
@@ -468,6 +492,8 @@ func TestRiderBoardSeenAndTracking(t *testing.T) {
 	noErr(t, err)
 	o, err = a.Accept(ctx, o.ID, o.Version, s.staff)
 	noErr(t, err)
+	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
+	noErr(t, err)
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
 	if o.Delivery.SeenAt != nil {
@@ -499,8 +525,6 @@ func TestRiderBoardSeenAndTracking(t *testing.T) {
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
 
-	_, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
-	noErr(t, err)
 	_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
 	noErr(t, err)
 	tr, err = a.OrderTracking(ctx, p.AccessToken)
@@ -543,6 +567,8 @@ func TestRiderBrands(t *testing.T) {
 	o := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
 	o, err = a.Accept(ctx, o.ID, o.Version, s.staff)
 	noErr(t, err)
+	o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
+	noErr(t, err)
 	_, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
 	noErr(t, a.RunJobs(ctx))
@@ -556,6 +582,8 @@ func TestRiderBrands(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET brand_id=$2, brand_name='好吃党' WHERE id=$1`, o2.ID, hcd.ID)
 	noErr(t, err)
 	o2, err = a.Accept(ctx, o2.ID, o2.Version, s.staff)
+	noErr(t, err)
+	o2, err = a.Pack(ctx, o2.ID, 1, o2.ManifestVersion, s.staff)
 	noErr(t, err)
 	_, err = a.AssignRider(ctx, o2.ID, s.rider1, s.staff)
 	noErr(t, err)

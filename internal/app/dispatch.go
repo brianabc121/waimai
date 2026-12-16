@@ -1,0 +1,651 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The dispatch desk (docs/DISPATCH_DESIGN.md): three columns of delivery
+// orders, still being made, packed and waiting for a rider, on the road;
+// the riders in the order they get the next delivery.
+
+// errNotPacked: a rider is assigned only to an order that is packed
+// (brian 2026-12-16, §7.3).
+var errNotPacked = Err(http.StatusConflict, "ITEMS_NOT_READY", "a rider can be assigned once the order is packed")
+
+// TripMaxOrders bounds the store's "at most this many orders a trip" (§7.1,
+// Q6): going over only warns.
+const (
+	TripMaxDefault = 3
+	tripMaxLimit   = 20
+	// dispatchBatchMax is the most orders one tap gives a rider.
+	dispatchBatchMax = 20
+)
+
+// DispatchPick is an order picked on the desk and the rider it had on the
+// screen (0 none): somebody else giving it away meanwhile is not overruled.
+type DispatchPick struct {
+	ID  int64 `json:"id"`
+	Was int64 `json:"was"`
+}
+
+// DispatchAssign gives the picked orders to one rider; Handoff also hands
+// them over at once, the rider standing at the counter (§7.1).
+type DispatchAssign struct {
+	RiderID int64          `json:"rider_id"`
+	Orders  []DispatchPick `json:"orders"`
+	Handoff bool           `json:"handoff"`
+}
+
+// BatchAssign gives every picked order to the rider in one transaction: one
+// that cannot be is named and none is given (§7.1). The rider hears once for
+// the lot.
+func (a *App) BatchAssign(ctx context.Context, branchID int64, idemKey string, in DispatchAssign, actor Actor) ([]*Order, error) {
+	if in.RiderID == 0 {
+		return nil, ErrValidation("pick a rider")
+	}
+	if len(in.Orders) == 0 || len(in.Orders) > dispatchBatchMax {
+		return nil, ErrValidation(fmt.Sprintf("pick 1 to %d orders", dispatchBatchMax))
+	}
+	picks := slices.Clone(in.Orders)
+	// one lock order for every desk: two batches never wait on each other
+	sort.Slice(picks, func(i, j int) bool { return picks[i].ID < picks[j].ID })
+	for i := 1; i < len(picks); i++ {
+		if picks[i].ID == picks[i-1].ID {
+			return nil, ErrValidation("an order is picked twice")
+		}
+	}
+	ids := make([]int64, len(picks))
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		return idemOnce(ctx, tx, fmt.Sprintf("dispatch-assign:%d", branchID), idemKey, in, func() error {
+			nos := []string{}
+			for i, p := range picks {
+				ids[i] = p.ID
+				o, err := lockOrder(ctx, tx, p.ID)
+				if err != nil {
+					return err
+				}
+				if o.BranchID != branchID {
+					return ErrNotFound
+				}
+				var no string
+				var cur int64
+				if err := tx.QueryRow(ctx, `SELECT o.public_no, COALESCE(t.rider_id, 0) FROM orders o
+					LEFT JOIN delivery_tasks t ON t.order_id = o.id WHERE o.id=$1`, o.ID).Scan(&no, &cur); err != nil {
+					return err
+				}
+				if cur != p.Was {
+					var name string
+					if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT display_name FROM users WHERE id=$1), '')`, cur).Scan(&name); err != nil {
+						return err
+					}
+					return ErrD(http.StatusConflict, "TAKEN", "the order was given to another rider meanwhile",
+						map[string]any{"order_id": o.ID, "public_no": no, "rider_id": cur, "rider_name": name})
+				}
+				changed, err := a.assignTx(ctx, tx, o, in.RiderID, actor, false)
+				if err != nil {
+					return aboutOrder(err, o.ID, no)
+				}
+				if in.Handoff {
+					if err := a.handoff(ctx, tx, o, actor); err != nil {
+						return aboutOrder(err, o.ID, no)
+					}
+				}
+				if changed {
+					nos = append(nos, no)
+				}
+			}
+			return a.pushRiderMany(ctx, tx, in.RiderID, nos)
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return queryOrders(ctx, a.DB, `o.id = ANY($1) ORDER BY o.id`, ids)
+}
+
+// aboutOrder names the order an error of a batch is about.
+func aboutOrder(err error, orderID int64, no string) error {
+	e, ok := err.(*Error)
+	if !ok {
+		return err
+	}
+	out := *e
+	out.Details = map[string]any{"order_id": orderID, "public_no": no, "detail": e.Details}
+	return &out
+}
+
+// pushRiderMany tells the rider about several new deliveries at once.
+func (a *App) pushRiderMany(ctx context.Context, tx pgx.Tx, riderID int64, nos []string) error {
+	if riderID == 0 || len(nos) == 0 {
+		return nil
+	}
+	var has bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rider_devices WHERE user_id=$1)`, riderID).Scan(&has); err != nil || !has {
+		return err
+	}
+	body := strings.Join(nos, " · ")
+	if r := []rune(body); len(r) > 160 {
+		body = string(r[:159]) + "…"
+	}
+	return enqueue(ctx, tx, "push", pushJob{UserID: riderID, Message: PushMessage{
+		TitleKey: "sys.push.rider.assigned", Body: body, Tag: "assigned", URL: "/work"}})
+}
+
+// assignTx gives the locked order to the rider and says whether anything
+// changed. push: the rider hears about this one order on the phone (a batch
+// tells them once for all).
+func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64, actor Actor, push bool) (bool, error) {
+	if err := notDineIn(o); err != nil {
+		return false, err
+	}
+	if o.ServiceType != "delivery" {
+		return false, ErrInvalidState("pickup orders have no rider")
+	}
+	// a parcel goes out once its boxes are at the store (docs/PARCEL_DESIGN.md §5.6)
+	if o.Kind == KindParcel && o.Fulfillment != "awaiting_handoff" {
+		return false, ErrInvalidState("the boxes are not at the store yet")
+	}
+	if o.Acceptance != "accepted" || (o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff") {
+		return false, ErrInvalidState("a rider can only be assigned before handoff")
+	}
+	// brian 2026-12-16: no rider before the order is made, that is packed
+	// (docs/DISPATCH_DESIGN.md §7.3). An order sent back to the kitchen by
+	// an add-on keeps the rider it had, who cannot be changed till it is
+	// packed again (Q19).
+	if o.Fulfillment != "awaiting_handoff" {
+		return false, errNotPacked
+	}
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts p JOIN users u ON u.id = p.user_id
+		WHERE p.user_id=$1 AND p.branch_id=$2 AND p.kind='rider' AND u.active)`, riderID, o.BranchID).Scan(&ok); err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, ErrValidation("rider not found in this branch")
+	}
+	riders := []int64{riderID}
+	var prev int64
+	err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&prev)
+	switch {
+	case isNoRows(err):
+		if _, err := tx.Exec(ctx, `INSERT INTO delivery_tasks (order_id, branch_id, rider_id) VALUES ($1,$2,$3)`,
+			o.ID, o.BranchID, riderID); err != nil {
+			return false, err
+		}
+	case err != nil:
+		return false, err
+	case prev == riderID:
+		return false, nil
+	default:
+		riders = append(riders, prev)
+		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
+			status='assigned', assigned_at=now(), seen_at=NULL WHERE order_id=$1`, o.ID, riderID); err != nil {
+			return false, err
+		}
+	}
+	if err := bump(ctx, tx, o.ID); err != nil {
+		return false, err
+	}
+	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.assigned",
+		map[string]any{"rider_id": riderID, "previous_rider_id": prev}); err != nil {
+		return false, err
+	}
+	if push {
+		if err := a.pushRider(ctx, tx, riderID, o.ID, "assigned"); err != nil {
+			return false, err
+		}
+	}
+	if err := a.pushRider(ctx, tx, prev, o.ID, "reassigned"); err != nil {
+		return false, err
+	}
+	return true, notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
+}
+
+// UnassignRider takes the rider off an order they have not collected (§8,
+// Q9): the order waits for a rider again and the rider is told.
+func (a *App) UnassignRider(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if err := notDineIn(o); err != nil {
+			return err
+		}
+		if o.Acceptance != "accepted" {
+			return ErrInvalidState("order is not active")
+		}
+		var riderID int64
+		var status string
+		err := tx.QueryRow(ctx, `SELECT rider_id, status FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&riderID, &status)
+		if isNoRows(err) {
+			return Err(http.StatusConflict, "NO_RIDER", "no rider has this order")
+		} else if err != nil {
+			return err
+		}
+		if status != "assigned" {
+			return Err(http.StatusConflict, "RIDER_HAS_IT", "the rider collected it already")
+		}
+		// The task goes: assigning again starts a new one, and the rider's
+		// phone finds theirs gone (NOT_ASSIGNED). The conversation with the
+		// customer pauses till the next rider has it.
+		if _, err := tx.Exec(ctx, `DELETE FROM delivery_tasks WHERE order_id=$1`, o.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `WITH t AS (UPDATE rider_threads SET ended_at=now() WHERE order_id=$1 AND ended_at IS NULL RETURNING order_id)
+			INSERT INTO rider_messages (order_id, sender, kind, body) SELECT order_id, 'system', 'event', 'ended' FROM t`, o.ID); err != nil {
+			return err
+		}
+		if err := bump(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.unassigned", map[string]any{"rider_id": riderID}); err != nil {
+			return err
+		}
+		if err := a.pushRider(ctx, tx, riderID, o.ID, "unassigned"); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
+	})
+}
+
+// UndoHandoff takes back an order handed over by mistake while the rider is
+// still at the store (§8, Q10): it waits at the counter again for the same
+// rider, and leaves their trip. Once they left, it can only be reported
+// failed and brought back.
+func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if err := notDineIn(o); err != nil {
+			return err
+		}
+		if o.Acceptance != "accepted" || o.Fulfillment != "out_for_delivery" {
+			return ErrInvalidState("only an order that just went out can be taken back")
+		}
+		var riderID int64
+		var status string
+		err := tx.QueryRow(ctx, `SELECT rider_id, status FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&riderID, &status)
+		if isNoRows(err) {
+			// sent with a courier: nothing of ours to take back
+			return ErrInvalidState("only an order a rider of the store took can be taken back")
+		} else if err != nil {
+			return err
+		}
+		if status != "picked_up" {
+			return ErrInvalidState("only an order that just went out can be taken back")
+		}
+		var trip string
+		err = tx.QueryRow(ctx, `SELECT t.status FROM rider_trip_orders x JOIN rider_trips t ON t.id = x.trip_id
+			WHERE x.order_id=$1 AND x.outcome='' ORDER BY x.id DESC LIMIT 1`, o.ID).Scan(&trip)
+		if err != nil && !isNoRows(err) {
+			return err
+		}
+		if trip != "loading" {
+			return Err(http.StatusConflict, "RIDER_LEFT", "the rider has left the store: report it failed to bring it back")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='assigned', picked_up_at=NULL WHERE order_id=$1`, o.ID); err != nil {
+			return err
+		}
+		if err := tripDrop(ctx, tx, o.ID, "removed", ""); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='awaiting_handoff', handed_off_at=NULL,
+			version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.handoff_undone", map[string]any{"rider_id": riderID}); err != nil {
+			return err
+		}
+		if err := a.pushRider(ctx, tx, riderID, o.ID, "handoff_undone"); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
+	})
+}
+
+// StaffFail reports, for the rider, that an order they carry cannot be
+// delivered (§8): their phone died, they called the store. It is what the
+// rider's own report does, by the person at the desk.
+func (a *App) StaffFail(ctx context.Context, orderID int64, reason string, actor Actor) (*Order, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return nil, ErrValidation("reason is required")
+	}
+	if len([]rune(reason)) > 200 {
+		return nil, ErrValidation("the reason must be at most 200 characters")
+	}
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if err := notDineIn(o); err != nil {
+			return err
+		}
+		var taskID, riderID int64
+		var status string
+		err := tx.QueryRow(ctx, `SELECT id, rider_id, status FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).
+			Scan(&taskID, &riderID, &status)
+		if isNoRows(err) {
+			return Err(http.StatusConflict, "NO_RIDER", "no rider has this order")
+		} else if err != nil {
+			return err
+		}
+		if status == "failed" {
+			return nil
+		}
+		if status != "picked_up" && status != "arrived" {
+			return ErrInvalidState("only an order a rider is carrying can be reported")
+		}
+		if err := failTx(ctx, tx, o, taskID, riderID, reason, actor); err != nil {
+			return err
+		}
+		if err := a.pushRider(ctx, tx, riderID, o.ID, "failed_by_store"); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
+	})
+}
+
+// failTx records that the order the rider carries came back undelivered.
+func failTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID int64, reason string, actor Actor) error {
+	if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='failed', fail_reason=$2 WHERE id=$1`, taskID, reason); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='delivery_failed', version=version+1,
+		updated_at=now() WHERE id=$1`, o.ID); err != nil {
+		return err
+	}
+	if err := tripDrop(ctx, tx, o.ID, "failed", reason); err != nil {
+		return err
+	}
+	detail := map[string]any{"reason": reason}
+	if actor.Type != "rider" {
+		detail["rider_id"] = riderID
+	}
+	return audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.failed", detail)
+}
+
+// ---- the riders in turn (§7.2, Q5) ----
+
+// QueuedRider is a rider as the dispatch desk lines them up.
+type QueuedRider struct {
+	RiderInfo
+	// State: in (at the store, free), away (no trip but far from the
+	// store), out (on a trip), lost (no position for a while), off (off duty).
+	State string `json:"state"`
+	// Since: at the store since (back from the last trip, or on duty).
+	Since *time.Time `json:"since"`
+	// LeftAt and BackAt: on a trip, when they left and when they should be back.
+	LeftAt *time.Time `json:"left_at"`
+	BackAt *time.Time `json:"back_at"`
+	// Carrying: orders on the rider's trip not dropped yet; Waiting:
+	// orders given to them they have not collected.
+	Carrying int `json:"carrying"`
+	Waiting  int `json:"waiting"`
+	// Next marks the first in turn.
+	Next bool `json:"next"`
+}
+
+// awayMeters: a rider without a trip this far from the store is not at it.
+const awayMeters = 300
+
+// RiderQueue lines the branch's riders up for the next delivery: free at the
+// store first, the one waiting longest in front; then those far from the
+// store, those on a trip by when they should be back; out of contact and
+// off duty last. The order desk's list of riders is in the same order.
+func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *LatLng, error) {
+	board, store, err := a.RiderBoard(ctx, branchID)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]int64, len(board))
+	for i, r := range board {
+		ids[i] = r.ID
+	}
+	type tripInfo struct {
+		status          string
+		started, left   *time.Time
+		durationS, dist *int
+		pending         int
+		lastEnd, duty   *time.Time
+		waiting         int
+	}
+	info := map[int64]*tripInfo{}
+	rows, err := a.DB.Query(ctx, `SELECT u.id,
+			t.status, t.started_at, t.left_store_at, t.planned_duration_s, t.planned_distance_m,
+			COALESCE((SELECT count(*) FROM rider_trip_orders x WHERE x.trip_id = t.id AND x.outcome = ''), 0)::int,
+			(SELECT max(COALESCE(d.returned_at, d.ended_at)) FROM rider_trips d WHERE d.rider_id = u.id AND d.branch_id = $1
+				AND d.status = 'done' AND d.ended_at > now() - interval '24 hours'),
+			(SELECT r.duty_since FROM rider_status r WHERE r.user_id = u.id AND r.on_duty),
+			(SELECT count(*) FROM delivery_tasks k WHERE k.rider_id = u.id AND k.branch_id = $1 AND k.status = 'assigned')::int
+		FROM unnest($2::bigint[]) AS u(id)
+		LEFT JOIN rider_trips t ON t.rider_id = u.id AND t.status <> 'done' AND t.branch_id = $1`, branchID, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var status *string
+		ti := &tripInfo{}
+		if err := rows.Scan(&id, &status, &ti.started, &ti.left, &ti.durationS, &ti.dist, &ti.pending, &ti.lastEnd, &ti.duty, &ti.waiting); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		if status != nil {
+			ti.status = *status
+		}
+		info[id] = ti
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	now := time.Now()
+	out := make([]QueuedRider, 0, len(board))
+	for _, r := range board {
+		q := QueuedRider{RiderInfo: r}
+		ti := info[r.ID]
+		if ti == nil {
+			ti = &tripInfo{}
+		}
+		q.Carrying, q.Waiting = ti.pending, ti.waiting
+		switch {
+		case !r.OnDuty:
+			q.State = "off"
+		case r.Contact == "lost":
+			q.State = "lost"
+		case ti.status == "out":
+			q.State = "out"
+		case ti.status == "" && r.DistanceM != nil && *r.DistanceM > awayMeters:
+			q.State = "away"
+		default:
+			q.State = "in"
+		}
+		if r.OnDuty && ti.status == "out" {
+			q.LeftAt = ti.left
+			if q.LeftAt == nil {
+				q.LeftAt = ti.started
+			}
+			q.BackAt = expectBack(q.LeftAt, ti.durationS, ti.dist, ti.pending)
+		}
+		if r.OnDuty && ti.status != "out" {
+			// in the queue (brian 2026-12-17: by this alone): on duty
+			// since or back from the last trip, whichever is later;
+			// collecting now counts from when that began
+			since := ti.duty
+			if ti.lastEnd != nil && (since == nil || ti.lastEnd.After(*since)) {
+				since = ti.lastEnd
+			}
+			if ti.status == "loading" && ti.started != nil && (since == nil || ti.started.Before(*since)) {
+				since = ti.started
+			}
+			if since == nil {
+				since = &now
+			}
+			q.Since = since
+		}
+		out = append(out, q)
+	}
+	// the queue is who has waited longest at the store, nothing else: where
+	// a rider is, the phone's signal and when one on a trip should be back
+	// do not count (brian 2026-12-17). Riders out on a trip come after, in
+	// the order they left, and join the queue when back; off duty last.
+	group := func(q QueuedRider) int {
+		switch {
+		case q.State == "off":
+			return 2
+		case q.Since == nil:
+			return 1
+		}
+		return 0
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		x, y := out[i], out[j]
+		if group(x) != group(y) {
+			return group(x) < group(y)
+		}
+		switch group(x) {
+		case 0:
+			return x.Since.Before(*y.Since)
+		case 1:
+			if (x.LeftAt != nil) != (y.LeftAt != nil) {
+				return x.LeftAt != nil
+			}
+			if x.LeftAt != nil && !x.LeftAt.Equal(*y.LeftAt) {
+				return x.LeftAt.Before(*y.LeftAt)
+			}
+		}
+		return false
+	})
+	if len(out) > 0 && group(out[0]) == 0 {
+		out[0].Next = true
+	}
+	return out, store, nil
+}
+
+// expectBack is when a rider on a trip should be back: the planned round
+// trip from when they left, or riding the planned distance at 20 km/h with
+// two minutes a stop; nil when nothing is known.
+func expectBack(left *time.Time, durationS, distM *int, stops int) *time.Time {
+	if left == nil {
+		return nil
+	}
+	var d time.Duration
+	switch {
+	case durationS != nil && *durationS > 0:
+		d = time.Duration(*durationS) * time.Second
+	case distM != nil && *distM > 0:
+		d = time.Duration(float64(*distM)/(20000.0/3600.0)) * time.Second
+	default:
+		return nil
+	}
+	d += time.Duration(stops) * 2 * time.Minute
+	t := left.Add(d)
+	return &t
+}
+
+// ---- the board ----
+
+// DispatchBoard is what the dispatch desk shows (§6, §14): the delivery
+// orders in the three columns (the page sorts them by their state), when
+// each was promised, the riders in turn and the counts on top.
+type DispatchBoard struct {
+	Orders []*Order `json:"orders"`
+	// Promise is when each order was promised to the customer: the time
+	// asked for, or accepted + preparing + the delivery area's minutes.
+	Promise map[int64]time.Time `json:"promise"`
+	Riders  []QueuedRider       `json:"riders"`
+	Store   *LatLng             `json:"store"`
+	// AtStore: orders handed over whose rider has not left the store yet;
+	// their handover can be taken back (§8, Q10).
+	AtStore []int64 `json:"at_store"`
+	// TripMax: at most this many orders a trip before the desk warns.
+	TripMax int `json:"trip_max"`
+	// Pending: orders not accepted yet; DeliveredToday: delivered since
+	// midnight on the store's clock.
+	Pending        int       `json:"pending"`
+	DeliveredToday int       `json:"delivered_today"`
+	Now            time.Time `json:"now"`
+}
+
+// dispatchWhere picks the orders on the desk: the store's own deliveries from
+// acceptance until they are delivered or closed, parcels once their boxes
+// are at the store, and platform orders a platform rider comes for until
+// they are collected.
+const dispatchWhere = `o.branch_id=$1 AND o.acceptance_status = 'accepted' AND (
+	(o.kind = 'goods' AND o.service_type = 'delivery'
+		AND o.fulfillment_status IN ('none','awaiting_handoff','out_for_delivery','arrived','delivery_failed'))
+	OR (o.kind = 'parcel' AND o.service_type = 'delivery'
+		AND (o.fulfillment_status IN ('awaiting_handoff','delivery_failed')
+			OR (o.fulfillment_status IN ('out_for_delivery','arrived')
+				AND EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status IN ('picked_up','arrived')))))
+	OR (o.kind = 'goods' AND o.order_type = 'platform' AND o.platform_pickup = 'rider'
+		AND o.fulfillment_status IN ('none','awaiting_pickup')))`
+
+// Dispatch reads the board of a branch.
+func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, error) {
+	orders, err := queryOrders(ctx, a.DB, dispatchWhere+` ORDER BY o.created_at`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	b := &DispatchBoard{Orders: orders, Promise: map[int64]time.Time{}, Now: time.Now()}
+	rows, err := a.DB.Query(ctx, `SELECT o.id, COALESCE(o.scheduled_for,
+			COALESCE(o.accepted_at, o.created_at) + make_interval(mins => br.prep_minutes
+				+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) ELSE 0 END))
+		FROM orders o JOIN branches br ON br.id = o.branch_id LEFT JOIN delivery_zones z ON z.id = o.zone_id
+		WHERE `+dispatchWhere, branchID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		b.Promise[id] = at
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = a.DB.Query(ctx, `SELECT x.order_id FROM rider_trip_orders x JOIN rider_trips t ON t.id = x.trip_id
+		WHERE t.branch_id=$1 AND t.status = 'loading' AND x.outcome = ''`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	if b.AtStore, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+		return nil, err
+	}
+	if b.Riders, b.Store, err = a.RiderQueue(ctx, branchID); err != nil {
+		return nil, err
+	}
+	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders,
+			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
+				AND o.kind = 'goods' AND o.service_type <> 'dine_in')::int,
+			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.fulfillment_status = 'delivered'
+				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int
+		FROM branches br WHERE br.id=$1`, branchID).Scan(&b.TripMax, &b.Pending, &b.DeliveredToday)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return b, err
+}
+
+// SetTripMax sets how many orders a trip may have before the desk warns.
+func (a *App) SetTripMax(ctx context.Context, branchID int64, n int, actor Actor) error {
+	if n < 1 || n > tripMaxLimit {
+		return ErrValidation(fmt.Sprintf("a trip holds 1 to %d orders", tripMaxLimit))
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE branches SET trip_max_orders=$2 WHERE id=$1`, branchID, n)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return audit(ctx, tx, branchID, 0, actor, "dispatch.trip_max", map[string]any{"orders": n})
+	})
+}
