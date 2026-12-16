@@ -17,6 +17,8 @@
 //  6. tax
 //  7. what the platform pays for (StagePlatform)
 //  8. a round-off or a typed amount to pay (StageRound)
+//  9. cash taken to the smallest unit of the country, when it is taken
+//     (StageCash, docs/CASH_CHANGE_DESIGN.md §5.2)
 //
 // Every discount on dishes is shared out to the dishes it covers, in
 // proportion to what each still costs, so that a dish can later be refunded
@@ -42,6 +44,7 @@ const (
 	StageDelivery                  // the delivery fee (free delivery, delivery coupons)
 	StagePlatform                  // paid by the platform, off what is left to pay
 	StageRound                     // a round-off or the amount to pay typed in
+	StageCash                      // cash taken to the smallest unit (cash_round): off, or added when rounded up
 )
 
 // Line is one dish line of the order.
@@ -70,7 +73,9 @@ type Adjustment struct {
 	FundedBy string // store or platform
 	Stage    Stage
 	// Amount is a fixed amount off (Stage* except StageRound); for
-	// set_total it is the amount to pay, for round_off the amount taken off.
+	// set_total it is the amount to pay, for round_off the amount taken off;
+	// for cash_round (StageCash) the amount taken off, less than 0 when the
+	// cash was rounded up.
 	Amount int64
 	// PercentBP takes this share off what is left at the stage (2000 =
 	// 20% off). For StageStaff it is instead the share still charged
@@ -116,7 +121,10 @@ type Totals struct {
 	StaffDiscount    int64
 	PlatformDiscount int64
 	RoundOff         int64
-	Total            int64
+	// CashRound is what the cash was rounded by when it was taken (LQ5):
+	// taken off, less than 0 when rounded up.
+	CashRound int64
+	Total     int64
 }
 
 // Input is everything needed to price an order.
@@ -340,6 +348,17 @@ func Price(in Input) (Result, error) {
 		t.Total -= off
 	}
 
+	// stage 9: the cash taken to the smallest unit, either way (LQ5)
+	for _, i := range byStage(StageCash) {
+		off := in.Adjustments[i].Amount
+		if off > t.Total {
+			return res, ErrRoundTooBig
+		}
+		applied[i].Off = off
+		t.CashRound += off
+		t.Total -= off
+	}
+
 	res.Applied = applied
 	res.Totals = t
 	return res, nil
@@ -535,4 +554,26 @@ func GroupBlocks(blocks []Block) []BlockGroup {
 		out[i].Count++
 	}
 	return out
+}
+
+// CashRound is what cash of due is rounded by to the smallest unit of the
+// country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4): down, the part
+// below the unit taken off; nearest, below half of it taken off and from half
+// up the rest added (a negative amount); none (or no unit), nothing.
+// ₱390.10 by ₱1 down → 0.10; RM23.47 by 5 sen nearest → 0.02, RM23.48 → −0.02.
+func CashRound(due, unit int64, mode string) int64 {
+	if due <= 0 || unit <= 1 {
+		return 0
+	}
+	r := due % unit
+	switch mode {
+	case "down":
+		return r
+	case "nearest":
+		if 2*r < unit {
+			return r
+		}
+		return r - unit
+	}
+	return 0
 }

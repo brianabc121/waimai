@@ -336,7 +336,7 @@ func goodsSold(ctx context.Context, q Querier, branchID int64, brands []int64, f
 	}
 	var orders []*ord
 	byID := map[int64]*ord{}
-	if err := rowsEach(ctx, q, `SELECT o.id, o.round_off, o.tax_inclusive, COALESCE(i.item_id, 0), COALESCE(m.hq_item_id, 0),
+	if err := rowsEach(ctx, q, `SELECT o.id, o.round_off + o.cash_round, o.tax_inclusive, COALESCE(i.item_id, 0), COALESCE(m.hq_item_id, 0),
 			COALESCE(h.code, m.code, ''), COALESCE(h.name, m.name, i.name), i.qty, i.line_total - i.discount_share, i.tax_share
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN order_items i ON i.order_id = o.id
 			LEFT JOIN menu_items m ON m.id = i.item_id LEFT JOIN hq_items h ON h.id = m.hq_item_id

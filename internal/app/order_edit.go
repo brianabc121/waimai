@@ -1242,7 +1242,7 @@ func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID i
 	if money {
 		// what to take at the door now, as the rider's page has it (GZ9, LQ3)
 		var err error
-		if collect, err = doorDue(ctx, tx, orderID); err != nil {
+		if collect, err = cashDoorDue(ctx, tx, orderID); err != nil {
 			return err
 		}
 		if short, err := tenderShort(ctx, tx, orderID, collect); err != nil {

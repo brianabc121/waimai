@@ -58,7 +58,7 @@ func Check(in Input, r Result) []string {
 		idx[l.Key] = j
 	}
 	perLine := make([]int64, n)
-	var goods, staff, ship, platf, round int64
+	var goods, staff, ship, platf, round, cash int64
 	order := make([]int, len(in.Adjustments))
 	for i := range order {
 		order[i] = i
@@ -67,7 +67,7 @@ func Check(in Input, r Result) []string {
 	shipLeft := max(in.Fees.Delivery, 0)
 	for _, i := range order {
 		a, ap := in.Adjustments[i], r.Applied[i]
-		if ap.Off < 0 {
+		if ap.Off < 0 && a.Stage != StageCash { // cash rounded up adds (C11)
 			fail("C3 %s took off %d", a.Kind, ap.Off)
 		}
 		switch a.Stage {
@@ -123,6 +123,8 @@ func Check(in Input, r Result) []string {
 			platf += ap.Off
 		case StageRound:
 			round += ap.Off
+		case StageCash:
+			cash += ap.Off
 		}
 	}
 	for j, l := range r.Lines {
@@ -132,10 +134,10 @@ func Check(in Input, r Result) []string {
 	}
 	// C5 the totals are the sums of the adjustments
 	if t.GoodsDiscount != goods || t.StaffDiscount != staff || t.DeliveryDiscount != ship ||
-		t.PlatformDiscount != platf || t.RoundOff != round {
-		fail("C5 totals goods %d staff %d delivery %d platform %d round %d; adjustments %d %d %d %d %d",
-			t.GoodsDiscount, t.StaffDiscount, t.DeliveryDiscount, t.PlatformDiscount, t.RoundOff,
-			goods, staff, ship, platf, round)
+		t.PlatformDiscount != platf || t.RoundOff != round || t.CashRound != cash {
+		fail("C5 totals goods %d staff %d delivery %d platform %d round %d cash %d; adjustments %d %d %d %d %d %d",
+			t.GoodsDiscount, t.StaffDiscount, t.DeliveryDiscount, t.PlatformDiscount, t.RoundOff, t.CashRound,
+			goods, staff, ship, platf, round, cash)
 	}
 	if disc != goods+staff {
 		fail("C5 line discounts %d, goods %d + staff %d", disc, goods, staff)
@@ -173,18 +175,19 @@ func Check(in Input, r Result) []string {
 	if t.PlatformDiscount > beforePlatform {
 		fail("C8 platform pays %d of %d", t.PlatformDiscount, beforePlatform)
 	}
-	if want := beforePlatform - t.PlatformDiscount - t.RoundOff; t.Total != want || t.Total < 0 {
+	if want := beforePlatform - t.PlatformDiscount - t.RoundOff - t.CashRound; t.Total != want || t.Total < 0 {
 		fail("C8 total %d, parts give %d", t.Total, want)
 	}
-	// C9 a typed amount to pay (the last word on the total) is what is paid
+	// C9 a typed amount to pay (the last word on the total, but for the cash
+	// rounded when it is taken) is what is paid
 	last := -1
 	for i, a := range in.Adjustments {
 		if a.Stage == StageRound {
 			last = i
 		}
 	}
-	if last >= 0 && in.Adjustments[last].Kind == "set_total" && t.Total != max(in.Adjustments[last].Amount, 0) {
-		fail("C9 amount to pay typed %d, total %d", in.Adjustments[last].Amount, t.Total)
+	if last >= 0 && in.Adjustments[last].Kind == "set_total" && t.Total+t.CashRound != max(in.Adjustments[last].Amount, 0) {
+		fail("C9 amount to pay typed %d, total %d (cash rounded by %d)", in.Adjustments[last].Amount, t.Total, t.CashRound)
 	}
 	// C10 each of the platform's parts and each round-off takes what its own
 	// rule gives off what is left to pay at its turn, not only all of them
@@ -211,6 +214,20 @@ func Check(in Input, r Result) []string {
 			}
 			pay -= r.Applied[i].Off
 		}
+	}
+	// C11 the cash rounded when it was taken (LQ5): its amount exactly,
+	// either way, never more than what is left to pay
+	for i, a := range in.Adjustments {
+		if a.Stage != StageCash {
+			continue
+		}
+		if a.Kind != "cash_round" {
+			fail("C11 %s at the cash stage", a.Kind)
+		}
+		if off := r.Applied[i].Off; off != a.Amount || off > pay {
+			fail("C11 cash rounded by %d of the %d left to pay, its rule gives %d", off, pay, a.Amount)
+		}
+		pay -= r.Applied[i].Off
 	}
 	return bad
 }

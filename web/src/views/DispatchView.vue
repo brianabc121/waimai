@@ -384,7 +384,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
               <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
                 <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
-              <span class="r"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.due ?? 0, o.currency) }}</b></span>
+              <span class="r"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b></span>
               <span class="d-addr" :title="isPlatform(o) ? undefined : addrText(o)">
                 <template v-if="isPlatform(o)"><span class="d-tg dk">{{ o.platform?.name }}</span> {{ t('dsp.platform_no', { s: o.platform?.order_no || o.public_no }) }}
                   <button v-if="handles" type="button" class="d-bk ok" data-testid="dp-platform-took" @click="act(o, 'handoff')">{{ t('dsp.platform_took') }}</button></template>
@@ -434,7 +434,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'right') }) }}
                   <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
                 <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
-                <span class="r"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.due ?? 0, o.currency) }}</b></span>
+                <span class="r"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b></span>
                 <span class="d-addr" :title="addrText(o)">
                   <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
                   <span class="a2">{{ o.address_line }}</span>

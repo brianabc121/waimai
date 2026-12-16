@@ -18,8 +18,11 @@ const emit = defineEmits<{ close: []; changed: []; done: [msg: string] }>()
 
 const REASONS = ['unreachable', 'not_found', 'refused', 'other'] as const
 type Reason = (typeof REASONS)[number]
-// what the desk shows is due at the door: nothing once paid
-const doorDue = (o: Order): number => (o.due ?? 0) <= 0 || o.payment_status === 'paid' ? 0 : o.due ?? 0
+// what the desk shows is due at the door: nothing once paid; in cash taken to the smallest unit of the
+// country (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4), paid online at the door as it is
+const doorDue = (o: Order, online = false): number => (o.due ?? 0) <= 0 || o.payment_status === 'paid' ? 0
+  : online ? o.due ?? 0 : o.cash_due ?? o.due ?? 0
+const rowDue = (r: Row) => doorDue(r.o, r.pay === 'online')
 interface Row { o: Order; outcome: 'delivered' | 'failed'; pay: 'cash' | 'online'; got: string; channel: number; why: Reason; note: string }
 const rowOf = (o: Order): Row => ({ o, outcome: 'delivered', pay: 'cash', got: String(toMajor(doorDue(o))), channel: 0, why: 'unreachable', note: '' })
 const rows = reactive<Row[]>(props.orders.map(rowOf))
@@ -65,7 +68,7 @@ async function confirmOrders() {
   if (!ready.value || busy.value) return
   const body = {
     orders: rows.map(r => {
-      const due = doorDue(r.o)
+      const due = rowDue(r)
       if (r.outcome === 'failed') return { order_id: r.o.id, outcome: 'failed', reason: reasonOf(r) }
       if (due > 0 && r.pay === 'online') return { order_id: r.o.id, outcome: 'delivered', due, collected: 0, pay: { type: 'online', channel_id: r.channel } }
       return { order_id: r.o.id, outcome: 'delivered', due, collected: due > 0 ? Math.min(gotOf(r), due) : 0 }
@@ -138,7 +141,7 @@ function finish() {
             <b>{{ r.o.public_no }}</b>
             <span class="sp"></span>
             <span v-if="doorDue(r.o) === 0" class="d-paid">{{ t('dsp.paid') }}</span>
-            <span v-else class="muted small">{{ t('dsp.h.due') }} <b class="d-money">{{ money(doorDue(r.o), r.o.currency) }}</b></span>
+            <span v-else class="muted small">{{ t('dsp.h.due') }} <b class="d-money">{{ money(rowDue(r), r.o.currency) }}</b></span>
           </div>
           <div class="seg">
             <button type="button" :class="{ on: r.outcome === 'delivered' }" data-act="delivered" @click="r.outcome = 'delivered'">{{ t('dsp.bk.delivered') }}</button>

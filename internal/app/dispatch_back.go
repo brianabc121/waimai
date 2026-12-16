@@ -18,12 +18,16 @@ import (
 // cash the rider holds with one tap, when what was counted is exactly that.
 
 // boardDue is what is to be collected at the door of an order read for the
-// desk, the same as doorDue (cash_change.go) works it out in a transaction:
-// the order's Due, nothing once paid. The desk adds these up under a column
-// (PS1). A delivery platform's order is the platform's to collect.
+// desk, the same as cashDoorDue (cash_round.go) works it out in a
+// transaction: the order's Due, in cash taken to the smallest unit of the
+// country (CashDue, LQ4), nothing once paid. The desk adds these up under a
+// column (PS1). A delivery platform's order is the platform's to collect.
 func boardDue(o *Order) int64 {
 	if o.PaymentStatus == "paid" || o.OrderType == TypePlatform {
 		return 0
+	}
+	if o.CashDue != nil {
+		return *o.CashDue
 	}
 	return o.Due
 }
@@ -155,7 +159,13 @@ func (a *App) backOne(ctx context.Context, tx pgx.Tx, branchID, riderID int64, p
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
 	}
-	due, err := doorDue(ctx, tx, o.ID)
+	// cash is taken rounded to the country's smallest unit; paid online at
+	// the door, as it is (LQ3, LQ4)
+	at := doorDue
+	if p.Pay == nil || p.Pay.Type == "cash" {
+		at = cashDoorDue
+	}
+	due, err := at(ctx, tx, o.ID)
 	if err != nil {
 		return err
 	}

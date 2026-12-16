@@ -17058,5 +17058,14 @@
  "cc.says": "El cliente paga con {s}: dar {c} de cambio",
  "cc.says_exact": "El cliente paga con {s}: justo",
  "cc.says_short": "El cliente dijo {s}: ahora faltan {c}, llámalo antes",
- "cc.err.TENDER_SHORT": "El importe cambió: paga con al menos {s}"
+ "cc.err.TENDER_SHORT": "El importe cambió: paga con al menos {s}",
+ "cc.off": "Redondeo en efectivo: {s} menos",
+ "cc.up": "Redondeo según la norma local: {s} más",
+ "cc.rc": "Redondeo en efectivo",
+ "cc.set_round": "Redondear los cobros en efectivo",
+ "cc.set_round_hint": "El efectivo se cobra a {unit} ({mode}). Lo redondeado lo paga la tienda y aparece en su propia línea en la conciliación; pagos en línea, con tarjeta o saldo no se redondean.",
+ "cc.mode.down": "hacia abajo: el cliente nunca paga más",
+ "cc.mode.nearest": "al más cercano, según la norma local",
+ "cc.set_round_none": "La plataforma aún no ha revisado la tabla de efectivo de este país: por ahora no se redondea.",
+ "ml.k.cash_round": "Redondeo en efectivo"
 }

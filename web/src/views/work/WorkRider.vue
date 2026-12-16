@@ -22,7 +22,7 @@ import { askNotifications } from './push'
 import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
-import { cashKeys, cashRule, tenderLine, type CashRule } from '../../cash'
+import { cashKeys, cashOffLine, cashRule, tenderLine, type CashRule } from '../../cash'
 import { amountLine } from '../../cashChange'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
@@ -76,8 +76,11 @@ watch([openId, tasks], () => {
 })
 
 // what the rider collects: the total less what the store balance paid (docs/REFUND_BALANCE_DESIGN.md §5)
-const collect = (o: Order) => o.due ?? o.totals.total
-const due = (o: Order) => o.payment_status === 'unpaid' && collect(o) > 0
+// what to take in cash: rounded to the smallest unit of the country's money when the store does
+// (docs/CASH_CHANGE_DESIGN.md §5.2, the server works it out); paid online at the door, as it is
+const collect = (o: Order) => o.cash_due ?? o.due ?? o.totals.total
+const collectOnline = (o: Order) => o.due ?? o.totals.total
+const due = (o: Order) => o.payment_status === 'unpaid' && collectOnline(o) > 0
 const itemsText = (o: Order) => o.items.map(i => `${i.qty}× ${both(i.name, i.name_en)}`).join('、')
 // The customer's pin when there is one: an exact point beats a typed address.
 const mapUrl = (o: Order) => 'https://www.google.com/maps/dir/?api=1&destination=' +
@@ -154,7 +157,7 @@ async function deliver(o: Order) {
   // was recorded as ₱500 collected, ₱121 too much to hand in).
   const kept = Math.min(got.value, collect(o))
   // what the page shows to collect goes with it: another amount now is refused, nothing recorded (LQ3)
-  const expect_due = due(o) ? collect(o) : 0
+  const expect_due = due(o) ? (online ? collectOnline(o) : collect(o)) : 0
   if (await act(o, 'deliver', online ? { collected_amount: 0, pay: { type: 'online', channel_id: door.channel }, expect_due }
     : { collected_amount: due(o) ? kept : 0, expect_due })) void back()
 }
@@ -302,7 +305,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 
           <template v-else>
             <div v-if="due(cur)" class="card stack cash">
-              <div class="row between"><span class="k">{{ t('wk.due') }}</span><b class="amt" style="font-size:28px">{{ money(collect(cur), cur.currency) }}</b></div>
+              <div class="row between"><span class="k">{{ t('wk.due') }}</span><b class="amt" style="font-size:28px" data-testid="rider-due">{{ money(door.online ? collectOnline(cur) : collect(cur), cur.currency) }}</b></div>
+              <div v-if="!door.online && cur.cash_off" class="small muted" data-testid="rider-cash-off">{{ cashOffLine(cur.cash_off, cur.currency) }}</div>
               <div v-if="said(cur).text" class="small" :style="{ color: said(cur).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender">{{ said(cur).text }}</div>
               <div class="seg light" data-testid="door-pay">
                 <button :class="{ on: !door.online }" data-testid="door-cash" @click="door.online = false">{{ t('ck.rider_cash') }}</button>

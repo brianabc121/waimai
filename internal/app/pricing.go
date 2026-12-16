@@ -42,6 +42,10 @@ type Totals struct {
 	StaffDiscount int64  `json:"staff_discount"`
 	AdjMode       string `json:"adj_mode"`
 	RoundOff      int64  `json:"round_off"`
+	// CashRound is what the cash was rounded by when it was taken
+	// (docs/CASH_CHANGE_DESIGN.md §5.2, LQ5): taken off, less than 0 when
+	// rounded up; not a discount at checkout, Total is already less it.
+	CashRound int64 `json:"cash_round,omitempty"`
 	// Total is what the customer pays.
 	Total int64 `json:"total"`
 }

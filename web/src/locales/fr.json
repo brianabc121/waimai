@@ -17058,5 +17058,14 @@
  "cc.says": "Le client paie avec {s} : rendre {c}",
  "cc.says_exact": "Le client paie avec {s} : compte juste",
  "cc.says_short": "Le client a dit {s} : il manque {c}, appelez-le d’abord",
- "cc.err.TENDER_SHORT": "Le montant a changé : payez avec au moins {s}"
+ "cc.err.TENDER_SHORT": "Le montant a changé : payez avec au moins {s}",
+ "cc.off": "Arrondi espèces : {s} en moins",
+ "cc.up": "Arrondi selon la règle locale : {s} de plus",
+ "cc.rc": "Arrondi espèces",
+ "cc.set_round": "Arrondir les paiements en espèces",
+ "cc.set_round_hint": "Les espèces sont arrondies à {unit} ({mode}). L’arrondi est à la charge du magasin, sur sa propre ligne dans le rapprochement ; paiements en ligne, par carte et par solde non arrondis.",
+ "cc.mode.down": "vers le bas : le client ne paie jamais plus",
+ "cc.mode.nearest": "au plus proche, selon la règle locale",
+ "cc.set_round_none": "La plateforme n’a pas encore vérifié la table des espèces de ce pays : pas d’arrondi pour l’instant.",
+ "ml.k.cash_round": "Arrondi espèces"
 }
