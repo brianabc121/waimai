@@ -12,7 +12,7 @@ extend({
   'ot.t.web': ['网店', 'Own link'],
   'ot.ds.staff': ['店员', 'staff'],
   'ot.ds.self': ['扫码', 'scan'],
-  'ot.set.title': ['订单编号', 'Order numbers'],
+  'ot.set.title': ['单号设置', 'Order number settings'],
   'ot.set.code': ['商家代码', 'Store code'],
   'ot.set.code_hint': ['2–8 位字母或数字，全平台唯一；代客单号以它开头', '2–8 letters or digits, unique on the platform; staff order numbers start with it'],
   'ot.set.reset': ['每日重置时间', 'Daily reset time'],

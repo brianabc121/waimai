@@ -6,6 +6,7 @@
 // transfer to check, taking payment here, a step on the way, a courier for
 // the last mile, cancelling; a parcel going back to its seller (§4.9), the
 // receiver's ID read apart (§8.4), the claim (§5.7).
+import OrderNoLine from '../OrderNoLine.vue'
 import { computed, ref, watch } from 'vue'
 import { get, post, put, upload } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
@@ -213,6 +214,7 @@ const tz = computed(() => o.value?.timezone)
           <button v-if="editable" class="btn small" data-testid="parcel-edit" @click="editing = true">{{ t('oe.btn') }}</button>
           <button class="btn link" :aria-label="t('close')" @click="emit('close')">×</button></span>
       </div>
+      <OrderNoLine :no="o.order_no" />
       <div class="small"><b>{{ p.mark }}</b> {{ o.customer_name }} · {{ o.contact_phone || o.customer_phone }}</div>
       <template v-if="isReturn">
         <div class="small"><b>{{ t('jy.as.o.title') }}</b> · {{ t('jy.as.m.return_to') }} {{ p.return_to?.name }} · {{ p.return_to?.phone }}</div>

@@ -147,20 +147,20 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 	if k := r.CashCount; k != nil {
 		sum = append(sum, []any{w("现金盘点", "Cash count"), m(k.Counted), w("应有", "Expected"), m(k.Expected), w("差额", "Difference"), m(k.Diff()), k.Note, k.CountedBy})
 	}
-	on := [][]any{{w("付款时间", "Paid at"), w("订单号", "Order"), w("类型", "Type"), w("桌号", "Table"), w("方式", "Method"), w("金额", "Amount"),
+	on := [][]any{{w("付款时间", "Paid at"), w("订单编号", "Order ID"), w("店内单号", "Store order no."), w("类型", "Type"), w("桌号", "Table"), w("方式", "Method"), w("金额", "Amount"),
 		w("骑手或下单店员", "Rider or staff"), w("核对", "Check"), w("备注", "Note"), w("核对人", "Checked by")}}
 	for _, p := range online {
-		on = append(on, []any{stamp(&p.PaidAt, loc), p.PublicNo, svc[p.ServiceType], p.TableName, p.Method, m(p.Amount), p.Staff, check[p.Status], p.Note, p.CheckedBy})
+		on = append(on, []any{stamp(&p.PaidAt, loc), p.OrderNo, p.PublicNo, svc[p.ServiceType], p.TableName, p.Method, m(p.Amount), p.Staff, check[p.Status], p.Note, p.CheckedBy})
 	}
 	mode := map[string]string{"": "", "round": w("抹零", "Round-off"), "set_total": w("改实收", "Amount set")}
-	dl := [][]any{{w("时间", "Time"), w("订单号", "Order"), w("类型", "Type"), w("打折", "Percentage"), w("打折金额", "Percentage off"),
+	dl := [][]any{{w("时间", "Time"), w("订单编号", "Order ID"), w("店内单号", "Store order no."), w("类型", "Type"), w("打折", "Percentage"), w("打折金额", "Percentage off"),
 		w("抹零/改实收", "Round-off / set"), w("金额", "Amount"), w("实付", "Paid"), w("原因", "Reason"), w("谁设的", "By"), w("谁授权", "Approved by")}}
 	for _, e := range disc.Entries {
 		var pct any
 		if e.PercentBP > 0 {
 			pct = strconv.FormatFloat(float64(10000-e.PercentBP)/100, 'f', -1, 64) + "%"
 		}
-		dl = append(dl, []any{stamp(&e.At, loc), e.PublicNo, svc[e.ServiceType], pct, m(e.Staff), mode[e.Mode], m(e.RoundOff), m(e.Total), e.Reason, e.By, e.ApprovedBy})
+		dl = append(dl, []any{stamp(&e.At, loc), e.OrderNo, e.PublicNo, svc[e.ServiceType], pct, m(e.Staff), mode[e.Mode], m(e.RoundOff), m(e.Total), e.Reason, e.By, e.ApprovedBy})
 	}
 	dl = append(dl, []any{}, []any{w("员工", "Staff"), w("笔数", "Orders"), w("让利", "Amount")})
 	for _, x := range disc.ByStaff {
@@ -207,11 +207,11 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 		pl = append(pl, []any{name, p.Count, m(p.Subtotal), m(p.Merchant), m(p.Subsidy), m(p.Paid), m(p.Receivable), m(p.Commission),
 			m(p.OtherFees), m(p.Deducted), m(p.Payout), actual, diff})
 	}
-	pl = append(pl, []any{}, []any{w("付款时间", "Paid at"), w("订单号", "Order"), w("平台", "Platform"), w("平台价营业额", "Dishes at platform prices"),
+	pl = append(pl, []any{}, []any{w("付款时间", "Paid at"), w("订单编号", "Order ID"), w("店内单号", "Store order no."), w("平台", "Platform"), w("平台价营业额", "Dishes at platform prices"),
 		w("商家出资", "Store-funded"), w("平台出资", "Platform-funded"), w("顾客实付", "Customers paid"), w("商家应收", "Store receives"),
 		w("佣金", "Commission"), w("其他扣费", "Other charges"), w("平台扣款", "Taken back"), w("预计到账", "Expected payout")})
 	for _, o := range porders {
-		pl = append(pl, []any{stamp(&o.PaidAt, loc), o.PublicNo, pname[shop{o.BrandID, o.PlatformID}], m(o.Subtotal), m(o.Merchant), m(o.Subsidy), m(o.Paid),
+		pl = append(pl, []any{stamp(&o.PaidAt, loc), o.OrderNo, o.PublicNo, pname[shop{o.BrandID, o.PlatformID}], m(o.Subtotal), m(o.Merchant), m(o.Subsidy), m(o.Paid),
 			m(o.Receivable), m(o.Commission), m(o.OtherFees), m(o.Deducted), m(o.Payout)})
 	}
 	sendXLSX(c, fmt.Sprintf("reconcile_%s_%s", from, to), xlsx.Sheet{Name: w("收款汇总", "Takings"), Rows: sum},

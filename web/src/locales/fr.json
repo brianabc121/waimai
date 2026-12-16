@@ -3566,7 +3566,7 @@
  "ot.t.web": "Lien boutique",
  "ot.ds.staff": "staff",
  "ot.ds.self": "scan",
- "ot.set.title": "Numéros de commande",
+ "ot.set.title": "Réglages des numéros de commande",
  "ot.set.code": "Code boutique",
  "ot.set.code_hint": "2 à 8 lettres ou chiffres, unique sur la plateforme ; les commandes passées par le staff commencent par ce code",
  "ot.set.reset": "Remise à zéro quotidienne",
@@ -17111,5 +17111,13 @@
  "cc.mode.down": "vers le bas : le client ne paie jamais plus",
  "cc.mode.nearest": "au plus proche, selon la règle locale",
  "cc.set_round_none": "La plateforme n’a pas encore vérifié la table des espèces de ce pays : pas d’arrondi pour l’instant.",
- "ml.k.cash_round": "Arrondi espèces"
+ "ml.k.cash_round": "Arrondi espèces",
+ "on.id": "ID de commande",
+ "on.store_no": "N° de commande du magasin",
+ "on.copy": "Copier",
+ "on.copied": "Copié",
+ "on.search": "ID de commande ou ses 6 derniers chiffres",
+ "on.wrong": "Ce numéro n’est pas correct. Vérifiez-le.",
+ "on.none_whole": "Aucune commande de ce magasin n’a cet ID",
+ "on.none_tail": "Aucune commande des 31 derniers jours ne finit par ces chiffres"
 }

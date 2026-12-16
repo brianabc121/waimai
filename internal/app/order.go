@@ -183,9 +183,12 @@ type CashCollection struct {
 // Order is the full staff-facing view. Customer and rider views are trimmed
 // from it in views.go.
 type Order struct {
-	ID         int64  `json:"id"`
-	MerchantID int64  `json:"-"`
-	BranchID   int64  `json:"branch_id"`
+	ID         int64 `json:"id"`
+	MerchantID int64 `json:"-"`
+	BranchID   int64 `json:"branch_id"`
+	// OrderNo is the platform-wide order number (docs/ORDER_NO_DESIGN.md):
+	// 20 digits, given by the database when the order is made, never changed.
+	OrderNo    string `json:"order_no"`
 	PublicNo   string `json:"public_no"`
 	PickupCode string `json:"pickup_code"`
 	Channel    string `json:"channel"`
@@ -420,7 +423,7 @@ func DisplayStatus(acceptance, fulfillment string) string {
 	return "preparing"
 }
 
-const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code, o.channel, o.service_type,
+const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.pickup_code, o.channel, o.service_type,
 	o.customer_name, o.customer_phone, o.zone_name, o.address_line, o.address_unit, o.address_note, o.note,
 	o.currency, o.subtotal, o.packaging_fee, o.delivery_fee, o.service_charge, o.tax_amount, o.tax_inclusive,
 	o.tax_rate_bp, o.discount, o.total, o.payment_method, o.acceptance_status, o.packing_status,
@@ -457,7 +460,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	var svcStatus *string
 	var svcFrom, svcTo *time.Time
 	svc := ServiceInfo{}
-	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.PublicNo, &o.PickupCode, &o.Channel, &o.ServiceType,
+	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.OrderNo, &o.PublicNo, &o.PickupCode, &o.Channel, &o.ServiceType,
 		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
 		&o.Currency, &t.Subtotal, &t.PackagingFee, &t.DeliveryFee, &t.ServiceCharge, &t.TaxAmount, &t.TaxInclusive,
 		&t.TaxRateBP, &t.Discount, &t.Total, &o.PaymentMethod, &o.AcceptanceStatus, &o.PackingStatus,

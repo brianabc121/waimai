@@ -575,6 +575,7 @@ func (s *Server) Router() *gin.Engine {
 
 	// merchant order desk
 	auth.GET("/merchant/branches/:bid/orders", s.listOrders)
+	auth.GET("/merchant/branches/:bid/order-lookup", s.orderLookup)
 	auth.GET("/merchant/branches/:bid/events", s.branchEvents)
 	auth.GET("/merchant/branches/:bid/riders", s.listRiders)
 	auth.GET("/merchant/orders/:id", s.getOrder)
