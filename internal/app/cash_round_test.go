@@ -355,3 +355,65 @@ func TestCashRoundRefund(t *testing.T) {
 	noErr(t, err)
 	checked(t, "refund: all 506.00 back", o.ID)
 }
+
+// LQ4, LQ5 with the dispatch desk (PS1, PS2): Jun carries PS-S1's three
+// orders; ₱1, down: A 379.00 has no centavos, C's 148.50 at the door (248.50
+// less 100.00 of balance) is 148.00 in cash. The desk's column says 379.00 +
+// 148.00 = 527.00; confirming C at 148.50 is AMOUNT_CHANGED (148.00) and
+// nothing is recorded; at 148.00 C is paid 248.00 (0.50 rounded off) and Jun
+// holds 379.00 + 148.00 = 527.00.
+func TestCashRoundRiderBack(t *testing.T) {
+	p := newPSShop(t)
+	ctx, a := context.Background(), mapsOn()
+	oa, ob, oc, _ := p.threeOut(t)
+	cashRuleOn(t, 100, "down")
+	if _, _, right := boardCash(t, p.branchID, p.rider1); right != 52700 {
+		t.Fatalf("on the road %d; hand-worked 379.00 + 148.00 = 527.00", right)
+	}
+	back := func(dueC int64) error {
+		_, err := a.RiderBack(ctx, p.branchID, p.rider1, uniq("k"), app.RiderBackInput{Orders: []app.BackOrder{
+			{OrderID: oa.ID, Outcome: "delivered", Due: 37900, Collected: 37900},
+			{OrderID: ob.ID, Outcome: "delivered", Due: 0},
+			{OrderID: oc.ID, Outcome: "delivered", Due: dueC, Collected: dueC},
+		}}, p.staff)
+		return err
+	}
+	err := back(14850)
+	wantCode(t, err, "AMOUNT_CHANGED")
+	if d := detailOf(t, err); d["order_id"] != oc.ID || d["detail"].(map[string]any)["due"] != int64(14800) {
+		t.Fatalf("named: %+v; hand-worked C, 148.00", d)
+	}
+	if cashOf(t, p.branchID, oa.ID) != nil || cashOf(t, p.branchID, oc.ID) != nil {
+		t.Fatal("nothing is recorded when one order's amount changed")
+	}
+	noErr(t, back(14800))
+	c, err := a.GetOrder(ctx, oc.ID)
+	noErr(t, err)
+	if c.PaymentStatus != "paid" || c.Totals.Total != 24800 || c.Totals.CashRound != 50 || cashSum(t, oc.ID) != -50 {
+		t.Fatalf("C: %s total %d round %d; hand-worked paid 248.00, 0.50 rounded off", c.PaymentStatus, c.Totals.Total,
+			c.Totals.CashRound)
+	}
+	if cc := cashOf(t, p.branchID, oc.ID); cc == nil || cc.AmountDue != 14800 || cc.AmountCollected != 14800 {
+		t.Fatalf("C's cash: %+v; hand-worked 148.00", cc)
+	}
+	a0, err := a.GetOrder(ctx, oa.ID)
+	noErr(t, err)
+	if a0.Totals.CashRound != 0 || a0.Totals.Total != 37900 {
+		t.Fatalf("A: %d round %d; hand-worked 379.00, nothing to round", a0.Totals.Total, a0.Totals.CashRound)
+	}
+	for _, o := range []*app.Order{oa, ob, oc} {
+		checked(t, "LQ4 rider back at the desk", o.ID)
+	}
+	if held, _, _ := boardCash(t, p.branchID, p.rider1); held != 52700 {
+		t.Fatalf("Jun holds %d; hand-worked 527.00", held)
+	}
+}
+
+// cashSum is what the order's money ledger lines cash_round add up to.
+func cashSum(t *testing.T, orderID int64) int64 {
+	t.Helper()
+	var sum int64
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT COALESCE(sum(delta_total), 0) FROM order_money_events
+		WHERE order_id=$1 AND kind='cash_round'`, orderID).Scan(&sum))
+	return sum
+}

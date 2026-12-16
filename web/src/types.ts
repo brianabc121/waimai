@@ -569,13 +569,20 @@ export interface StaffMember { id: number; username: string; display_name: strin
 export interface QueuedRider extends RiderInfo {
   state: 'in' | 'away' | 'out' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
   carrying: number; waiting: number; next: boolean
+  // the store's cash taken at the door and not handed back yet (PS1)
+  cash_held: number
 }
 // The dispatch desk (§6, §14): the delivery orders, when each was promised, the riders in turn, the orders handed
 // over whose rider is still at the store, the most a trip holds before it warns, and the counts on top.
 export interface DispatchBoard {
   orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
   trip_max: number; pending: number; delivered_today: number; now: string
+  // to collect at the door under the middle and right columns, added up by the server (PS1)
+  due_mid: number; due_right: number
 }
+// A rider back at the store (§19): the orders confirmed, the cash they hold after; a hand-in done.
+export interface RiderBackResult { orders: Order[]; owed: number; pending: number }
+export interface HandInResult { owed: number; returned: number; count: number }
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean

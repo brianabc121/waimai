@@ -19,6 +19,7 @@ import { pendingAddon } from '../addon'
 import { addrText } from '../place'
 import '../orderFields'
 import OrderEditPanel from './OrderEditPanel.vue'
+import DispatchBack from './DispatchBack.vue'
 import '../orders'
 
 const PlatformOrderView = defineAsyncComponent(() => import('./PlatformOrderView.vue'))
@@ -206,6 +207,18 @@ function closeFailed(o: Order) {
   void act(o, 'close-failed', { reason })
 }
 
+// ---- a rider back at the store (§8, Q11, §19): the orders they carried, the cash they hold ----
+const cur = computed(() => orders.value[0]?.currency ?? currentRole()?.currency ?? 'PHP')
+const keepsCash = computed(() => can('cash'))
+const backFor = ref(0)
+const backing = computed(() => {
+  if (!backFor.value) return null
+  const r = riders.value.find(x => x.id === backFor.value)
+  const g = groups.value.find(x => x.id === backFor.value)
+  return { id: backFor.value, name: r?.display_name ?? g?.name ?? '', held: r?.cash_held ?? 0, orders: g?.orders ?? [] }
+})
+function backDone(msg: string) { backFor.value = 0; say(msg); void refreshNow() }
+
 // ---- changing the address (§9): the order edit panel ----
 const editing = ref<Order | null>(null)
 const canEdit = (o: Order) => can('order.edit') && !o.platform && o.kind !== 'parcel'
@@ -295,6 +308,8 @@ const when = (iso: string) => whenText(iso, tz.value)
           <span class="tx">
             <b><i class="d-dot" :class="r.state"></i>{{ r.display_name }}<span v-if="r.next" class="next">{{ t('dsp.r.next') }}</span></b>
             <small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
+            <small v-if="r.cash_held" class="cash" data-testid="dp-rider-cash">{{ t('dsp.r.cash', { s: money(r.cash_held, cur) }) }}
+              <span v-if="keepsCash" class="d-hand" role="button" tabindex="0" data-testid="dp-rider-hand-in" @click.stop="backFor = r.id" @keydown.enter.stop="backFor = r.id">{{ t('dsp.r.hand_in') }}</span></small>
           </span>
         </button>
         <button v-if="offDuty.length" type="button" class="d-more" data-testid="dp-off" @click="showOff = !showOff">{{ t('dsp.r.off_n', { n: offDuty.length }) }} {{ showOff ? '‹' : '›' }}</button>
@@ -369,7 +384,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
               <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
                 <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
-              <span class="r"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.due ?? 0, o.currency) }}</b></span>
+              <span class="r"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b></span>
               <span class="d-addr" :title="isPlatform(o) ? undefined : addrText(o)">
                 <template v-if="isPlatform(o)"><span class="d-tg dk">{{ o.platform?.name }}</span> {{ t('dsp.platform_no', { s: o.platform?.order_no || o.public_no }) }}
                   <button v-if="handles" type="button" class="d-bk ok" data-testid="dp-platform-took" @click="act(o, 'handoff')">{{ t('dsp.platform_took') }}</button></template>
@@ -398,7 +413,7 @@ const when = (iso: string) => whenText(iso, tz.value)
             </div>
             <div v-if="!mid.length" class="d-none">{{ t('dsp.empty') }}</div>
           </div>
-          <div class="d-foot">{{ t('dsp.total', { n: mid.length }) }}<span v-if="unassignedCount" class="bad">{{ t('dsp.unassigned_n', { n: unassignedCount }) }}</span><span v-if="midLate" class="bad">{{ t('dsp.late_n', { n: midLate }) }}</span></div>
+          <div class="d-foot">{{ t('dsp.total', { n: mid.length }) }}<span v-if="board?.due_mid" data-testid="dp-due-mid">{{ t('dsp.due_sum', { s: money(board.due_mid, cur) }) }}</span><span v-if="unassignedCount" class="bad">{{ t('dsp.unassigned_n', { n: unassignedCount }) }}</span><span v-if="midLate" class="bad">{{ t('dsp.late_n', { n: midLate }) }}</span></div>
         </section>
 
         <!-- right: on the road, by rider -->
@@ -413,12 +428,13 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <span class="sp"></span>
                 <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
+                <button v-if="handles && g.id" type="button" class="d-bk ok" data-testid="dp-back" @click="backFor = g.id">{{ t('dsp.bk.btn') }}</button>
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
                 <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'right') }) }}
                   <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
                 <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
-                <span class="r"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.due ?? 0, o.currency) }}</b></span>
+                <span class="r"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b></span>
                 <span class="d-addr" :title="addrText(o)">
                   <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
                   <span class="a2">{{ o.address_line }}</span>
@@ -437,7 +453,7 @@ const when = (iso: string) => whenText(iso, tz.value)
             </template>
             <div v-if="!right.length" class="d-none">{{ t('dsp.empty') }}</div>
           </div>
-          <div class="d-foot">{{ t('dsp.total', { n: right.length }) }}<span v-if="rightLate" class="bad">{{ t('dsp.late_n', { n: rightLate }) }}</span></div>
+          <div class="d-foot">{{ t('dsp.total', { n: right.length }) }}<span v-if="board?.due_right" data-testid="dp-due-right">{{ t('dsp.due_sum', { s: money(board.due_right, cur) }) }}</span><span v-if="rightLate" class="bad">{{ t('dsp.late_n', { n: rightLate }) }}</span></div>
         </section>
       </div>
     </div>
@@ -462,6 +478,9 @@ const when = (iso: string) => whenText(iso, tz.value)
         <PlatformOrderView />
       </div>
     </div>
+
+    <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
+      :held="backing.held" :currency="cur" @close="backFor = 0" @changed="refreshNow" @done="backDone" />
 
     <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
   </div>
@@ -491,6 +510,8 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-rc.on { border-color: var(--brand); box-shadow: 0 0 0 2px #f6d3cc; }
 .d-rc.out { background: #f4f7fb; border-color: #d6e1ee; }
 .d-rc.lost, .d-rc.off { background: #f1efec; opacity: .85; }
+.d-rc small.cash { color: #6b4b00; font-weight: 700; display: flex; gap: 6px; align-items: center; }
+.d-hand { font-size: 11px; font-weight: 800; color: var(--brand); border: 1px solid var(--brand); border-radius: 6px; padding: 0 5px; line-height: 16px; }
 .d-rc .next { font-size: 10.5px; font-weight: 800; background: var(--brand); color: #fff; border-radius: 5px; padding: 0 5px; line-height: 16px; }
 .d-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
 .d-dot.in { background: #2fb05a; } .d-dot.away { background: #d99a1e; } .d-dot.out { background: #3a7bd5; } .d-dot.lost { background: #b9b2a9; } .d-dot.off { background: #d6d0c8; }

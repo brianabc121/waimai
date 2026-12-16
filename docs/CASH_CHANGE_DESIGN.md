@@ -357,7 +357,7 @@ brian 的要求：
 
 - **迁移 `00295_cash_round.sql`**：`orders.cash_round`（收现金那一刻凑掉的钱，向下为正、向上为负，默认 0）；`branches.cash_rounding`（店铺开关“现金收款凑整”，默认开）。
 - **计价引擎**加最后一个阶段 `StageCash`（在抹零、改实收之后）和 `pricing.CashRound(due, unit, mode)`；`pricing.Check` 加 C11，C3、C5、C8、C9 跟着改（PRICING_CHECK 第 2.1 节）。
-- **后端** `internal/app/cash_round.go`：`cashRuleOf`（店铺开着、国家核对过、币种是本国的才有单位）、`cashRoundFor`、`cashDoorDue`（凑过的门口要收）、`takeCash`（骑手选现金点送达时，在写核款记录之前用订单快照重算一遍、存 `cash_round`、流水 `cash_round`）、`refundTotal`（退款时凑掉的钱和抹零一样留在订单上）、`loadCashDue`（外卖单详情 `cash_due`、`cash_off`）。送达核对（LQ3）：选现金按凑过的数、门口扫码付按没凑的数。改价面板、骑手推送、改动记录、顾客说的面额（LQ7）都按凑过的数。金额检查加 LQ5，D2、R2 算进现金凑整。对账“结账优惠”里单列“现金凑整”（LQ6），班次报表、总部销售、库存报表的抹零都加上它。
+- **后端** `internal/app/cash_round.go`：`cashRuleOf`（店铺开着、国家核对过、币种是本国的才有单位）、`cashRoundFor`、`cashDoorDue`（凑过的门口要收）、`takeCash`（骑手选现金点送达时，在写核款记录之前用订单快照重算一遍、存 `cash_round`、流水 `cash_round`）、`refundTotal`（退款时凑掉的钱和抹零一样留在订单上）、`loadCashDue`（外卖单详情 `cash_due`、`cash_off`）。送达核对（LQ3）：选现金按凑过的数、门口扫码付按没凑的数；配送调度（#489 先合并）的每单门口要收、栏底合计、店员替骑手确认送达也按凑过的数，现金在 `deliverTx` 里凑。改价面板、骑手推送、改动记录、顾客说的面额（LQ7）都按凑过的数。金额检查加 LQ5，D2、R2 算进现金凑整。对账“结账优惠”里单列“现金凑整”（LQ6），班次报表、总部销售、库存报表的抹零都加上它。
 - **页面**：骑手送达页门口要收显示凑过的数，下面小字“现金凑整，已抹去 ₱0.10”（选“顾客在线付”时显示没凑的数）；订单金额表多一行“现金凑整”；金额流水认得 `cash_round`；店铺“付款方式”设置多一个“现金收款凑整”开关（平台没核对时只显示一行说明）；对账页优惠卡片多一项“现金凑整”。
 - **测试**：`TestPricingSampleLQS3_CashRound`、`TestPricingSampleLQS4_BalanceThenCash`、`TestPricingSampleLQS5_FiveCents`、`TestCashRoundRefund`；`TestCashRoundSamples` 和 `TestPricingCheckSamples` 的 LQ-S3、LQ-S4、LQ-S5；PRICING_CHECK 第 3 节第 93 格。
 

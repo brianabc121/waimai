@@ -641,11 +641,8 @@ func (a *App) RiderDeliverChecked(ctx context.Context, taskID, riderID, collecte
 }
 
 func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64, pay *PayInput, expectDue *int64) (*Order, error) {
-	if collected < 0 {
-		return nil, ErrValidation("collected_amount must not be negative")
-	}
-	if pay != nil && pay.Type != "online" && pay.Type != "cash" {
-		return nil, ErrValidation("payment type must be cash or online")
+	if err := deliverInput(collected, pay); err != nil {
+		return nil, err
 	}
 	return a.riderCommand(ctx, taskID, riderID, func(tx pgx.Tx, o *lockedOrder, status string) error {
 		if status == "delivered" {
@@ -670,111 +667,136 @@ func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64
 				return errAmountChanged(*expectDue, due)
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
+		return a.deliverTx(ctx, tx, o, taskID, riderID, collected, pay, Actor{Type: "rider", ID: riderID})
+	})
+}
+
+// deliverInput checks what a delivery says was taken at the door.
+func deliverInput(collected int64, pay *PayInput) error {
+	if collected < 0 {
+		return ErrValidation("collected_amount must not be negative")
+	}
+	if pay != nil && pay.Type != "online" && pay.Type != "cash" {
+		return ErrValidation("payment type must be cash or online")
+	}
+	return nil
+}
+
+// deliverTx records the locked order delivered by its rider, and the cash
+// they took at the door, under the rider's name whoever taps it: the rider
+// at the door, or the desk for a rider back at the store (dispatch PS2).
+// Only the rider at the door leaves where they handed it over.
+func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID, collected int64, pay *PayInput, actor Actor) error {
+	if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
+		return err
+	}
+	if err := returnOverpaid(ctx, tx, o.ID); err != nil {
+		return err
+	}
+	paid := o.Payment
+	// what a store balance paid is not collected at the door
+	// nor is what was paid in advance, when dishes were added after
+	// (prepaid > 0 only then, see prepaidDue)
+	var due, fromCredit, prepaid int64
+	if err := tx.QueryRow(ctx, `SELECT total - credit_paid - CASE WHEN payment_status = 'unpaid' THEN COALESCE(amount_received, 0) ELSE 0 END,
+		credit_paid, CASE WHEN payment_status = 'unpaid' THEN COALESCE(amount_received, 0) ELSE 0 END
+		FROM orders WHERE id=$1`, o.ID).Scan(&due, &fromCredit, &prepaid); err != nil {
+		return err
+	}
+	if o.Payment != "unpaid" {
+		// Paid before it left: nothing is due at the door, and what the
+		// rider typed is no cash taken (none is recorded below); the
+		// audit says so too (review 5b80f72 B02-13).
+		due, collected = 0, 0
+	}
+	if o.Payment == "unpaid" && due <= 0 && prepaid > 0 {
+		// paid in advance, the added dishes from a balance (rule P4):
+		// the order keeps the method it was paid with in advance and
+		// what came in that way
+		if _, err := tx.Exec(ctx, `UPDATE orders SET amount_received=GREATEST(0, total - credit_paid) WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
-		if err := returnOverpaid(ctx, tx, o.ID); err != nil {
+		paid, collected = "paid", 0
+	} else if o.Payment == "unpaid" && due == 0 && fromCredit > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='credit', amount_received=0 WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
-		paid := o.Payment
-		// what a store balance paid is not collected at the door
-		// nor is what was paid in advance, when dishes were added after
-		// (prepaid > 0 only then, see prepaidDue)
-		var due, fromCredit, prepaid int64
-		if err := tx.QueryRow(ctx, `SELECT total - credit_paid - CASE WHEN payment_status = 'unpaid' THEN COALESCE(amount_received, 0) ELSE 0 END,
-			credit_paid, CASE WHEN payment_status = 'unpaid' THEN COALESCE(amount_received, 0) ELSE 0 END
-			FROM orders WHERE id=$1`, o.ID).Scan(&due, &fromCredit, &prepaid); err != nil {
+		paid, collected = "paid", 0
+	} else if o.Payment == "unpaid" && pay != nil && pay.Type == "online" {
+		ch, name, err := resolvePay(ctx, tx, o.BranchID, *pay)
+		if err != nil {
 			return err
 		}
-		if o.Payment != "unpaid" {
-			// Paid before it left: nothing is due at the door, and what the
-			// rider typed is no cash taken (none is recorded below); the
-			// audit says so too (review 5b80f72 B02-13).
-			due, collected = 0, 0
+		if prepaid > 0 {
+			// the difference came the way the rest did: the order keeps
+			// the method it was paid with in advance
+			if _, err := tx.Exec(ctx, `UPDATE orders SET amount_received=total - credit_paid WHERE id=$1`, o.ID); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='online', pay_channel_id=$2, pay_method=$3,
+			amount_received=total - credit_paid WHERE id=$1`, o.ID, ch, name); err != nil {
+			return err
 		}
-		if o.Payment == "unpaid" && due <= 0 && prepaid > 0 {
-			// paid in advance, the added dishes from a balance (rule P4):
-			// the order keeps the method it was paid with in advance and
-			// what came in that way
-			if _, err := tx.Exec(ctx, `UPDATE orders SET amount_received=GREATEST(0, total - credit_paid) WHERE id=$1`, o.ID); err != nil {
-				return err
-			}
-			paid, collected = "paid", 0
-		} else if o.Payment == "unpaid" && due == 0 && fromCredit > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='credit', amount_received=0 WHERE id=$1`, o.ID); err != nil {
-				return err
-			}
-			paid, collected = "paid", 0
-		} else if o.Payment == "unpaid" && pay != nil && pay.Type == "online" {
-			ch, name, err := resolvePay(ctx, tx, o.BranchID, *pay)
-			if err != nil {
-				return err
-			}
+		paid, collected = "paid", 0
+	} else if o.Payment == "unpaid" {
+		if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='cash' WHERE id=$1 AND pay_type=''`, o.ID); err != nil {
+			return err
+		}
+		// the cash to the smallest unit, now it is taken (LQ5)
+		var err error
+		if due, err = takeCash(ctx, tx, o.ID, due, actor); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO cash_collections (order_id, branch_id, rider_id, amount_due,
+			amount_collected) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (order_id) DO NOTHING`,
+			o.ID, o.BranchID, riderID, due, collected); err != nil {
+			return err
+		}
+		// more than was due is paid too; the difference shows when the
+		// cash is counted
+		if collected >= due {
+			paid = "paid"
+			// the difference of an order paid in advance came in cash
 			if prepaid > 0 {
-				// the difference came the way the rest did: the order keeps
-				// the method it was paid with in advance
-				if _, err := tx.Exec(ctx, `UPDATE orders SET amount_received=total - credit_paid WHERE id=$1`, o.ID); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE orders SET topup_cash=$2, amount_received=total - credit_paid WHERE id=$1`,
+					o.ID, due); err != nil {
 					return err
 				}
-			} else if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='online', pay_channel_id=$2, pay_method=$3,
-				amount_received=total - credit_paid WHERE id=$1`, o.ID, ch, name); err != nil {
-				return err
-			}
-			paid, collected = "paid", 0
-		} else if o.Payment == "unpaid" {
-			if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='cash' WHERE id=$1 AND pay_type=''`, o.ID); err != nil {
-				return err
-			}
-			// the cash to the smallest unit, now it is taken (LQ5)
-			var err error
-			if due, err = takeCash(ctx, tx, o.ID, due, Actor{Type: "rider", ID: riderID}); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO cash_collections (order_id, branch_id, rider_id, amount_due,
-				amount_collected) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (order_id) DO NOTHING`,
-				o.ID, o.BranchID, riderID, due, collected); err != nil {
-				return err
-			}
-			// more than was due is paid too; the difference shows when the
-			// cash is counted
-			if collected >= due {
-				paid = "paid"
-				// the difference of an order paid in advance came in cash
-				if prepaid > 0 {
-					if _, err := tx.Exec(ctx, `UPDATE orders SET topup_cash=$2, amount_received=total - credit_paid WHERE id=$1`,
-						o.ID, due); err != nil {
-						return err
-					}
-				}
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='delivered', payment_status=$2,
-			completed_at=now(), version=version+1, updated_at=now() WHERE id=$1`, o.ID, paid); err != nil {
-			return err
-		}
-		if err := tripDrop(ctx, tx, o.ID, "delivered", ""); err != nil {
-			return err
-		}
-		// the place a customer had this delivered to goes into the address book
-		if err := rememberDelivered(ctx, tx, o.ID); err != nil {
-			return err
-		}
-		// where the rider handed it over (docs/MANUAL_ADDRESS_DESIGN.md §11)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='delivered', payment_status=$2,
+		completed_at=now(), version=version+1, updated_at=now() WHERE id=$1`, o.ID, paid); err != nil {
+		return err
+	}
+	if err := tripDrop(ctx, tx, o.ID, "delivered", ""); err != nil {
+		return err
+	}
+	// the place a customer had this delivered to goes into the address book
+	if err := rememberDelivered(ctx, tx, o.ID); err != nil {
+		return err
+	}
+	// where the rider handed it over (docs/MANUAL_ADDRESS_DESIGN.md §11);
+	// a rider back at the store is not at the customer's door
+	if actor.Type == "rider" {
 		if err := dropPin(ctx, tx, o.ID, riderID); err != nil {
 			return err
 		}
-		if err := a.giftRepurchase(ctx, tx, o.ID); err != nil {
-			return err
-		}
-		if err := a.tellOrder(ctx, tx, o.ID, "order.delivered", "订单已送达，欢迎评价", "Your order was delivered. Tell us how it was."); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, Actor{Type: "rider", ID: riderID}, "delivery.delivered",
-			map[string]any{"amount_due": due, "amount_collected": collected}); err != nil {
-			return err
-		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
-	})
+	}
+	if err := a.giftRepurchase(ctx, tx, o.ID); err != nil {
+		return err
+	}
+	if err := a.tellOrder(ctx, tx, o.ID, "order.delivered", "订单已送达，欢迎评价", "Your order was delivered. Tell us how it was."); err != nil {
+		return err
+	}
+	detail := map[string]any{"amount_due": due, "amount_collected": collected}
+	if actor.Type != "rider" {
+		detail["rider_id"] = riderID
+	}
+	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.delivered", detail); err != nil {
+		return err
+	}
+	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
 }
 
 func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, reason string) (*Order, error) {
@@ -841,31 +863,7 @@ func (a *App) Reconcile(ctx context.Context, id, amountReturned int64, note stri
 		return nil, ErrValidation("amount_returned must not be negative")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var status string
-		var collected, branchID, orderID int64
-		if err := tx.QueryRow(ctx, `SELECT reconcile_status, amount_collected, branch_id, order_id
-			FROM cash_collections WHERE id=$1 FOR UPDATE`, id).Scan(&status, &collected, &branchID, &orderID); err != nil {
-			if isNoRows(err) {
-				return ErrNotFound
-			}
-			return err
-		}
-		if status != "pending" {
-			return ErrInvalidState("already reconciled")
-		}
-		next := "reconciled"
-		if amountReturned != collected {
-			next = "discrepancy"
-		}
-		if _, err := tx.Exec(ctx, `UPDATE cash_collections SET reconcile_status=$2, amount_returned=$3,
-			reconciled_by=$4, reconciled_at=now(), note=$5 WHERE id=$1`, id, next, amountReturned, actor.ID, note); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, branchID, orderID, actor, "cash."+next,
-			map[string]any{"amount_collected": collected, "amount_returned": amountReturned}); err != nil {
-			return err
-		}
-		return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID})
+		return reconcileTx(ctx, tx, id, amountReturned, note, actor, nil)
 	})
 	if err != nil {
 		return nil, err
@@ -875,6 +873,40 @@ func (a *App) Reconcile(ctx context.Context, id, amountReturned int64, note stri
 		return nil, wrap("load cash", err)
 	}
 	return out[0], nil
+}
+
+// reconcileTx records what the rider handed back for one collection, by
+// itself or in a hand-in of all a rider holds (dispatch PS3); more says so
+// in the audit.
+func reconcileTx(ctx context.Context, tx pgx.Tx, id, amountReturned int64, note string, actor Actor, more map[string]any) error {
+	var status string
+	var collected, branchID, orderID int64
+	if err := tx.QueryRow(ctx, `SELECT reconcile_status, amount_collected, branch_id, order_id
+		FROM cash_collections WHERE id=$1 FOR UPDATE`, id).Scan(&status, &collected, &branchID, &orderID); err != nil {
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if status != "pending" {
+		return ErrInvalidState("already reconciled")
+	}
+	next := "reconciled"
+	if amountReturned != collected {
+		next = "discrepancy"
+	}
+	if _, err := tx.Exec(ctx, `UPDATE cash_collections SET reconcile_status=$2, amount_returned=$3,
+		reconciled_by=$4, reconciled_at=now(), note=$5 WHERE id=$1`, id, next, amountReturned, actor.ID, note); err != nil {
+		return err
+	}
+	detail := map[string]any{"amount_collected": collected, "amount_returned": amountReturned}
+	for k, v := range more {
+		detail[k] = v
+	}
+	if err := audit(ctx, tx, branchID, orderID, actor, "cash."+next, detail); err != nil {
+		return err
+	}
+	return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID})
 }
 
 // SettleShort closes an order the rider collected too little for
