@@ -840,6 +840,12 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 	if _, err := tx.Exec(ctx, `UPDATE orders SET `+strings.Join(sets, ", ")+` WHERE id=$1`, args...); err != nil {
 		return wrap("change order details", err)
 	}
+	// a pre-order moved to another business day takes that day's number (docs/ORDER_SEQ_DESIGN.md §3.3)
+	if slices.ContainsFunc(changes, func(c FieldChange) bool { return c.Field == FieldTime }) {
+		if err := moveDaySeq(ctx, tx, n.b, o.ID); err != nil {
+			return err
+		}
+	}
 	if pointTo != nil {
 		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET point_id=$2 WHERE order_id=$1`, o.ID, *pointTo); err != nil {
 			return err

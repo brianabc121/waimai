@@ -17022,5 +17022,20 @@
  "dsp.tab.mid": "En attente {n}",
  "dsp.tab.right": "En route {n}",
  "rp.p.delivery.dispatch": "Répartition des livraisons",
- "rp.d.delivery.dispatch": "Ouvrir la page de répartition : livraisons et livreurs en trois colonnes ; attribuer, remettre et retirer demandent aussi « Traiter les commandes »"
+ "rp.d.delivery.dispatch": "Ouvrir la page de répartition : livraisons et livreurs en trois colonnes ; attribuer, remettre et retirer demandent aussi « Traiter les commandes »",
+ "sq.seq": "N°",
+ "sq.pickup_no": "Numéro de retrait",
+ "sq.pickup_wait": "Vous aurez un numéro de retrait dès que la boutique accepte",
+ "sq.no_seq": "Pas encore de numéro",
+ "sq.sort_seq": "Par numéro",
+ "sq.sort_new": "Par heure",
+ "sq.search": "Numéro, n° de commande ou téléphone",
+ "sq.biz_day": "Journée {day}",
+ "sq.set.seq_title": "Numéro du jour",
+ "sq.set.seq_hint": "Toutes les commandes de la boutique (chaque marque, plateforme, centre commercial, commande par le personnel et sur place) partagent un même numéro, #1, #2…, attribué à l'acceptation, et repartent à #1 à cette heure chaque jour ; les commandes d'avant comptent pour la veille",
+ "sq.set.next": "À partir du {day}, le compteur repart à {time} ; aujourd'hui c'est encore {now}",
+ "sq.set.saved_next": "Enregistré : la nouvelle heure s'applique à partir de la prochaine journée, les numéros du jour continuent",
+ "sq.set.warn_open": "La boutique est encore ouverte de {from} à {to} : les commandes repartent alors de #1. Mieux vaut remettre à zéro après {to} (08:00 au plus tard)",
+ "sq.set.open": "Ouvert",
+ "sq.set.reset_at": "Remise à zéro {time}"
 }

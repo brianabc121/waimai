@@ -264,7 +264,11 @@ func TestQueueTeaBoard(t *testing.T) {
 
 	b, err := a.TeaBoard(ctx, s.branchID, true)
 	noErr(t, err)
-	if len(b.Wait) != 1 || b.Wait[0].Code != wait.PickupCode || len(b.Cook) != 1 || b.Cook[0].OrderID != cook.ID {
+	// the number on the screen is the store's number of the day (docs/ORDER_SEQ_DESIGN.md §5.2): #1 to #4
+	if wait.DaySeq == nil || *wait.DaySeq != 1 || water.DaySeq == nil || *water.DaySeq != 4 {
+		t.Fatalf("numbers of the day: %v %v", wait.DaySeq, water.DaySeq)
+	}
+	if len(b.Wait) != 1 || b.Wait[0].Code != "1" || len(b.Cook) != 1 || b.Cook[0].OrderID != cook.ID || b.Cook[0].Code != "2" {
 		t.Fatalf("wait/cook: %+v / %+v", b.Wait, b.Cook)
 	}
 	if len(b.Ready) != 2 || b.Ready[0].Calls != 1 || !b.Ready[0].CanHandOver || b.Ready[0].Items == "" {

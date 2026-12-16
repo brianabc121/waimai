@@ -585,7 +585,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		if err != nil {
 			return err
 		}
-		publicNo, pickupCode := no.Public, no.Code
+		publicNo := no.Public
 		nonce := randomBytes(16)
 		token = a.orderToken(nonce)
 		payMethod := "cod"
@@ -620,19 +620,18 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			return err
 		}
 		t := cur.Totals
-		err = tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code,
-			access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, zone_id, zone_name,
+		err = tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, zone_id, zone_name,
 			address_line, address_unit, address_note, note, currency, subtotal, packaging_fee, delivery_fee,
 			service_charge, tax_amount, tax_inclusive, tax_rate_bp, discount, total, payment_method, accept_deadline,
 			promotion_id, promotion_name, promotion_name_en, scheduled_for, release_at, dest_lat, dest_lng,
 			zone_distance_m, contact_phone, contact_wechat, contact_line, contact_whatsapp,
 			member_id, order_source, placed_by, staff_note, brand_id, brand_name, place_name, place_id, pin_source)
-			VALUES ($1,$2,$3,$4,$5,$6,'staff',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
-				now() + make_interval(mins => $27), NULLIF($28, 0), $29, $30,
-				$31::timestamptz, $31::timestamptz - make_interval(mins => $32), $33, $34, $35, $36, $37, $38, $39,
-				$40, $41, NULLIF($42, 0), $43, $44, $45, $46, $47, $48)
+			VALUES ($1,$2,$3,$4,$5,'staff',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,
+				now() + make_interval(mins => $26), NULLIF($27, 0), $28, $29,
+				$30::timestamptz, $30::timestamptz - make_interval(mins => $31), $32, $33, $34, $35, $36, $37, $38,
+				$39, $40, NULLIF($41, 0), $42, $43, $44, $45, $46, $47)
 			RETURNING id`,
-			b.MerchantID, b.ID, publicNo, pickupCode, hashToken(token), nonce, cur.ServiceType, m.Name, phone,
+			b.MerchantID, b.ID, publicNo, hashToken(token), nonce, cur.ServiceType, m.Name, phone,
 			cur.ZoneID, cur.ZoneName, addrLine, addrUnit, addrNote, strings.TrimSpace(in.Note), b.Currency,
 			t.Subtotal, t.PackagingFee, t.DeliveryFee, t.ServiceCharge, t.TaxAmount, t.TaxInclusive, t.TaxRateBP,
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,

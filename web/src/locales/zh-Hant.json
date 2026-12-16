@@ -17024,5 +17024,20 @@
 "dsp.tab.mid":"等騎手 {n}",
 "dsp.tab.right":"在路上 {n}",
 "rp.p.delivery.dispatch":"配送排程",
-"rp.d.delivery.dispatch":"開啟配送排程頁，三欄看外賣單和騎手；派單、出發、撤回還要“接單處理”"
+"rp.d.delivery.dispatch":"開啟配送排程頁，三欄看外賣單和騎手；派單、出發、撤回還要“接單處理”",
+"sq.seq":"序號",
+"sq.pickup_no":"取餐號",
+"sq.pickup_wait":"接單後給你取餐號",
+"sq.no_seq":"還沒有序號",
+"sq.sort_seq":"按序號",
+"sq.sort_new":"按時間",
+"sq.search":"搜序號、訂單號、電話",
+"sq.biz_day":"營業日 {day}",
+"sq.set.seq_title":"每日序號",
+"sq.set.seq_hint":"店裡所有訂單（各品牌、平台、商城、代客、堂食）共用一個序號 #1、#2……，接單時拿號，每天這個時間回到 #1；之前的單算前一天",
+"sq.set.next":"從 {day} 起按 {time} 清零，今天還按 {now}",
+"sq.set.saved_next":"已儲存：改了清零時間從下一個營業日開始生效，今天的序號接著往下排",
+"sq.set.warn_open":"{from}–{to} 還在營業，這段時間下的單會從 #1 重新排，建議改到 {to} 以後（最晚 08:00）",
+"sq.set.open":"營業",
+"sq.set.reset_at":"清零 {time}"
 }

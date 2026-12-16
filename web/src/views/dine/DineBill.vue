@@ -2,6 +2,7 @@
 // A table's bill by round, what can be done to each dish (serve, one more,
 // rush, void with a tapped reason), and taking payment with tapped amounts
 // (docs/DINE_IN_ORDER_DESIGN.md §8, §9).
+import { seqText } from '../../seq'
 import { useNow } from '../../now'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
@@ -183,6 +184,7 @@ const done = ref(false)
     <div class="dd-top">
       <button class="dd-back" data-testid="dd-back" @click="emit('back')"><span class="rtl-flip">‹</span> {{ t('dd.back_tables') }}</button>
       <span class="dd-chip">{{ bill.table_name }}<small>{{ t('dd.guests_n', { n: bill.guests }) }} · {{ sinceText(bill.opened_at, now) }}</small></span>
+      <span v-if="bill.order.day_seq" class="dd-pill seq" data-testid="dd-bill-seq">{{ seqText(bill.order) }}</span>
       <span v-if="!phone" class="dd-pill">{{ bill.order.public_no }}</span>
       <span class="sp"></span>
       <button v-if="bill.status === 'open'" class="dd-topbtn" data-testid="dd-bill-add" @click="emit('add')">{{ t('dd.add') }}</button>

@@ -91,6 +91,10 @@ type Branch struct {
 	// StoreNo names the store's own page: <store_no>.<site domain>.
 	StoreNo      int    `json:"store_no"`
 	DayResetTime string `json:"day_reset_time"`
+	// DayResetNext is a new reset time, taking effect on the business day
+	// DayResetFrom (docs/ORDER_SEQ_DESIGN.md §4.3); empty when none is set.
+	DayResetNext string `json:"day_reset_next,omitempty"`
+	DayResetFrom string `json:"day_reset_from,omitempty"`
 	// OpenedAt is when the owner opened the store to customers; nil while it
 	// is getting ready (docs/MERCHANT_SIGNUP_DESIGN.md §6). Preparing says
 	// the same for the pages.
@@ -200,7 +204,8 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, timezo
 	notice, intro, baskets_enabled, country_code, country, province, city, district, postal_code, contact_fields,
 	menu_lang, menu_langs_off, addon_confirm_minutes, cook_target_minutes, (SELECT m.status = 'suspended' FROM merchants m WHERE m.id = branches.merchant_id),
 	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, meet_spot,
-	booking_settings, service_fee_on_service, home_review`
+	booking_settings, service_fee_on_service, home_review, COALESCE(day_reset_next, ''),
+	COALESCE(to_char(day_reset_from, 'YYYY-MM-DD'), '')`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -210,7 +215,8 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.SchedulingEnabled, &b.PrepMinutes, &b.Lat, &b.Lng, &b.ZoneMode, &b.ZoneToleranceM,
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
 		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
-		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService, &b.HomeReview)
+		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService, &b.HomeReview,
+		&b.DayResetNext, &b.DayResetFrom)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
@@ -219,6 +225,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	}
 	b.OpenNow = b.isOpen(time.Now())
 	b.Preparing = b.OpenedAt == nil
+	b.settleDayReset(time.Now())
 	return &b, nil
 }
 

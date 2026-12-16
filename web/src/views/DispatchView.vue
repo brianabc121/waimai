@@ -4,6 +4,8 @@
 // on the road; the riders in turn on top. A rider is given only a packed
 // order (§7.3). Nothing here works out money: what is due at the door is the
 // order's own "due" from the server.
+import { seqText } from '../seq'
+import '../seqWords'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { money, t, whenText } from '../i18n'
@@ -318,8 +320,9 @@ const when = (iso: string) => whenText(iso, tz.value)
         <section class="d-col c-left" data-testid="dp-left">
           <div class="d-ch"><h2>{{ t('dsp.c.left') }}<small>{{ t('dsp.c.left_sub') }}</small></h2><span class="cnt">{{ left.length }}</span><span class="sp"></span><span class="muted small">{{ t('dsp.c.left_hint') }}</span></div>
           <div class="d-body">
-            <div class="dr hd"><span>{{ t('dsp.h.time') }}</span><span>{{ t('dsp.h.no') }}</span><span>{{ t('dsp.h.zone') }}</span></div>
+            <div class="dr hd"><span>{{ t('sq.seq') }}</span><span>{{ t('dsp.h.time') }}</span><span>{{ t('dsp.h.no') }}</span><span>{{ t('dsp.h.zone') }}</span></div>
             <div v-for="o in left" :key="o.id" class="dr" :class="late(o)" :data-order="o.public_no" data-col="left">
+              <b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b>
               <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'left') }) }}
                 <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
               <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
@@ -362,9 +365,10 @@ const when = (iso: string) => whenText(iso, tz.value)
             <div v-for="(w, i) in warnings" :key="i" class="d-alert warn" data-testid="dp-warn">{{ w }}</div>
           </div>
           <div class="d-body">
-            <div class="dr hd"><span></span><span>{{ t('dsp.h.time') }}</span><span>{{ t('dsp.h.no') }}</span><span class="r">{{ t('dsp.h.due') }}</span><span>{{ t('dsp.h.addr') }}</span><span class="c">{{ t('dsp.h.edit') }}</span><span>{{ t('dsp.h.rider') }}</span><span class="c">{{ t('dsp.h.back') }}</span></div>
+            <div class="dr hd"><span></span><span>{{ t('sq.seq') }}</span><span>{{ t('dsp.h.time') }}</span><span>{{ t('dsp.h.no') }}</span><span class="r">{{ t('dsp.h.due') }}</span><span>{{ t('dsp.h.addr') }}</span><span class="c">{{ t('dsp.h.edit') }}</span><span>{{ t('dsp.h.rider') }}</span><span class="c">{{ t('dsp.h.back') }}</span></div>
             <div v-for="o in mid" :key="o.id" class="dr" :class="[late(o), { sel: picked.includes(o.id), fail: failed(o), chg: addrMarked(o) }]" :data-order="o.public_no" data-col="mid">
               <span><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" @change="togglePick(o)"></span>
+              <b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b>
               <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'mid') }) }}
                 <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
               <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
@@ -409,12 +413,13 @@ const when = (iso: string) => whenText(iso, tz.value)
           <div class="d-body">
             <template v-for="g in shownGroups" :key="g.id">
               <div class="d-gh" :data-group="g.name">
-                <b>{{ g.name }}</b><span class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
+                <b>{{ g.name }}</b><span class="d-gseq" data-testid="dp-group-seq">{{ g.orders.map(seqText).filter(Boolean).join(' ') }}</span><span class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <span class="sp"></span>
                 <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
+                <b class="d-seq" data-testid="dp-seq">{{ seqText(o) }}</b>
                 <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'right') }) }}
                   <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
                 <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
@@ -519,9 +524,12 @@ const when = (iso: string) => whenText(iso, tz.value)
 
 /* rows: a grid a column, cards on a phone */
 .dr { display: grid; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #f1e8da; font-size: 12.8px; align-items: start; }
-.c-left .dr { grid-template-columns: 52px 106px minmax(0, 1fr); }
-.c-mid .dr { grid-template-columns: 18px 50px 106px 64px minmax(0, 1fr) 28px 88px 30px; }
-.c-right .dr { grid-template-columns: 50px 106px 64px minmax(0, 1fr) 28px 70px; }
+.c-left .dr { grid-template-columns: 40px 52px 106px minmax(0, 1fr); }
+.c-mid .dr { grid-template-columns: 18px 40px 50px 106px 64px minmax(0, 1fr) 28px 88px 30px; }
+.c-right .dr { grid-template-columns: 40px 50px 106px 64px minmax(0, 1fr) 28px 70px; }
+/* the store's number of the day, the old system's ID column (docs/ORDER_SEQ_DESIGN.md §5.1) */
+.d-seq { font-size: 15px; font-weight: 800; white-space: nowrap; }
+.d-gseq { font-weight: 800; margin-inline-start: 6px; }
 .dr input[type=checkbox] { margin: 2px 0 0; }
 .dr.hd { font-size: 11.5px; color: var(--muted); font-weight: 700; background: #fffdf9; position: sticky; top: 0; z-index: 1; }
 .dr .r { text-align: end; } .dr .c { text-align: center; }
@@ -581,15 +589,16 @@ const when = (iso: string) => whenText(iso, tz.value)
   .c-left { grid-area: left; } .c-mid { grid-area: mid; } .c-right { grid-area: right; }
   /* a row is a small card: number and money, the address under it, the rider last */
   .c-mid .dr.hd, .c-right .dr.hd { display: none; }
-  .c-mid .dr { grid-template-columns: 18px 50px minmax(0, 1fr) auto 28px; grid-template-areas: "ck t no due ed" ". ad ad ad ad" ". rd rd rd bk"; row-gap: 3px; }
-  .c-mid .dr > :nth-child(1) { grid-area: ck; } .c-mid .dr > :nth-child(2) { grid-area: t; } .c-mid .dr > :nth-child(3) { grid-area: no; }
-  .c-mid .dr > :nth-child(4) { grid-area: due; } .c-mid .dr > :nth-child(5) { grid-area: ad; } .c-mid .dr > :nth-child(6) { grid-area: ed; }
-  .c-mid .dr > :nth-child(7) { grid-area: rd; } .c-mid .dr > :nth-child(8) { grid-area: bk; }
+  .c-mid .dr { grid-template-columns: 18px 40px 50px minmax(0, 1fr) auto 28px; grid-template-areas: "ck sq t no due ed" ". ad ad ad ad ad" ". rd rd rd rd bk"; row-gap: 3px; }
+  .c-mid .dr > :nth-child(1) { grid-area: ck; } .c-mid .dr > :nth-child(2) { grid-area: sq; } .c-mid .dr > :nth-child(3) { grid-area: t; }
+  .c-mid .dr > :nth-child(4) { grid-area: no; } .c-mid .dr > :nth-child(5) { grid-area: due; } .c-mid .dr > :nth-child(6) { grid-area: ad; }
+  .c-mid .dr > :nth-child(7) { grid-area: ed; } .c-mid .dr > :nth-child(8) { grid-area: rd; } .c-mid .dr > :nth-child(9) { grid-area: bk; }
   .c-mid .d-rd small { display: inline; margin-inline-start: 6px; }
   .c-mid .d-fa { display: inline-flex; flex-direction: row; margin: 0 0 0 6px; vertical-align: middle; }
-  .c-right .dr { grid-template-columns: 50px minmax(0, 1fr) auto 28px; grid-template-areas: "t no due ed" ". ad ad ad" ". ac ac ac"; row-gap: 3px; }
-  .c-right .dr > :nth-child(1) { grid-area: t; } .c-right .dr > :nth-child(2) { grid-area: no; } .c-right .dr > :nth-child(3) { grid-area: due; }
-  .c-right .dr > :nth-child(4) { grid-area: ad; } .c-right .dr > :nth-child(5) { grid-area: ed; } .c-right .dr > :nth-child(6) { grid-area: ac; }
+  .c-right .dr { grid-template-columns: 40px 50px minmax(0, 1fr) auto 28px; grid-template-areas: "sq t no due ed" ". ad ad ad ad" ". ac ac ac ac"; row-gap: 3px; }
+  .c-right .dr > :nth-child(1) { grid-area: sq; } .c-right .dr > :nth-child(2) { grid-area: t; } .c-right .dr > :nth-child(3) { grid-area: no; }
+  .c-right .dr > :nth-child(4) { grid-area: due; } .c-right .dr > :nth-child(5) { grid-area: ad; } .c-right .dr > :nth-child(6) { grid-area: ed; }
+  .c-right .dr > :nth-child(7) { grid-area: ac; }
   .c-right .acts { flex-direction: row; justify-content: flex-start; }
   .d-addr .a2, .d-addr .old { white-space: normal; }
   .d-body { max-height: none; }

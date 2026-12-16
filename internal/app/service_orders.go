@@ -982,14 +982,14 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 		checkedIn = &now
 	}
 	var orderID int64
-	if err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code, access_token_hash, token_nonce,
+	if err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce,
 		channel, service_type, kind, customer_name, customer_phone, note, currency, subtotal, packaging_fee, delivery_fee,
 		service_charge, tax_amount, tax_inclusive, tax_rate_bp, total, payment_method, acceptance_status, accepted_at,
 		accept_deadline, service_charge_bp, brand_id, customer_lang, service_status, starts_at, ends_at, guests,
 		checked_in_at, member_id, order_source, placed_by, staff_note, dest_lat, dest_lng)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$26,'service',$8,$9,$10,$11,0,0,$27,0,0,$12,$13,0,'pay_at_counter','accepted',now(),
-			now(),$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$28,$29) RETURNING id`,
-		b.MerchantID, b.ID, publicNo, fmt.Sprint(seq), hashToken(a.orderToken(nonce)), nonce, channel,
+		VALUES ($1,$2,$3,$4,$5,$6,$25,'service',$7,$8,$9,$10,0,0,$26,0,0,$11,$12,0,'pay_at_counter','accepted',now(),
+			now(),$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$27,$28) RETURNING id`,
+		b.MerchantID, b.ID, publicNo, hashToken(a.orderToken(nonce)), nonce, channel,
 		in.CustomerName, phone, in.Note, b.Currency, fees.TaxInclusive, fees.TaxRateBP, fees.ServiceChargeBP, br.ID,
 		langOrEmpty(in.Lang), status, in.Start, ends, guestsOf(in.Lines), checkedIn, memberID, source, placedBy,
 		in.StaffNote, home.serviceType(), home.fee(), home.lat(), home.lng()).Scan(&orderID); err != nil {

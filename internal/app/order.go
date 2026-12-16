@@ -187,8 +187,14 @@ type Order struct {
 	MerchantID int64  `json:"-"`
 	BranchID   int64  `json:"branch_id"`
 	PublicNo   string `json:"public_no"`
-	PickupCode string `json:"pickup_code"`
-	Channel    string `json:"channel"`
+	// DaySeq is the store's number of the day, one count for every brand
+	// and type (#23), taken when the store takes the order on; SeqDay is the
+	// business day it is of, SeqToday whether that is the store's today
+	// (docs/ORDER_SEQ_DESIGN.md). None for service and parcel orders.
+	DaySeq   *int   `json:"day_seq,omitempty"`
+	SeqDay   string `json:"seq_day,omitempty"`
+	SeqToday bool   `json:"seq_today,omitempty"`
+	Channel  string `json:"channel"`
 	// Kind is goods or service (docs/ORDER_KIND_DESIGN.md): fixed when the order is made.
 	Kind string `json:"kind"`
 	// OrderType is dine_in, staff, platform, mall or web (docs/ORDER_TYPES_DESIGN.md);
@@ -411,7 +417,8 @@ func DisplayStatus(acceptance, fulfillment string) string {
 	return "preparing"
 }
 
-const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code, o.channel, o.service_type,
+const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYYY-MM-DD'), ''),
+	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), o.channel, o.service_type,
 	o.customer_name, o.customer_phone, o.zone_name, o.address_line, o.address_unit, o.address_note, o.note,
 	o.currency, o.subtotal, o.packaging_fee, o.delivery_fee, o.service_charge, o.tax_amount, o.tax_inclusive,
 	o.tax_rate_bp, o.discount, o.total, o.payment_method, o.acceptance_status, o.packing_status,
@@ -448,7 +455,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	var svcStatus *string
 	var svcFrom, svcTo *time.Time
 	svc := ServiceInfo{}
-	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.PublicNo, &o.PickupCode, &o.Channel, &o.ServiceType,
+	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.PublicNo, &o.DaySeq, &o.SeqDay, &o.SeqToday, &o.Channel, &o.ServiceType,
 		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
 		&o.Currency, &t.Subtotal, &t.PackagingFee, &t.DeliveryFee, &t.ServiceCharge, &t.TaxAmount, &t.TaxInclusive,
 		&t.TaxRateBP, &t.Discount, &t.Total, &o.PaymentMethod, &o.AcceptanceStatus, &o.PackingStatus,
@@ -891,7 +898,7 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err != nil {
 			return err
 		}
-		publicNo, pickupCode := no.Public, no.Code
+		publicNo := no.Public
 		nonce := randomBytes(16)
 		token := a.orderToken(nonce)
 		payMethod := "cod"
@@ -919,19 +926,18 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return err
 		}
 		var orderID int64
-		err = tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code,
-			access_token_hash, token_nonce, service_type, customer_name, customer_phone, zone_id, zone_name,
+		err = tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce, service_type, customer_name, customer_phone, zone_id, zone_name,
 			address_line, address_unit, address_note, note, currency, subtotal, packaging_fee, delivery_fee,
 			service_charge, tax_amount, tax_inclusive, tax_rate_bp, discount, total, payment_method, accept_deadline,
 			promotion_id, promotion_name, promotion_name_en, scheduled_for, release_at, dest_lat, dest_lng,
 			zone_distance_m, address_id, contact_phone, contact_title, contact_wechat, contact_telegram,
 			contact_line, contact_whatsapp, customer_lang, brand_id, place_name, relay_id, place_id)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
-				now() + make_interval(mins => $27), NULLIF($28, 0), $29, $30,
-				$31::timestamptz, $31::timestamptz - make_interval(mins => $32), $33, $34, $35, $36, $37, $38, $39, $40,
-				$41, $42, $43, NULLIF($44, 0), $45, NULLIF($46, 0), $47)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,
+				now() + make_interval(mins => $26), NULLIF($27, 0), $28, $29,
+				$30::timestamptz, $30::timestamptz - make_interval(mins => $31), $32, $33, $34, $35, $36, $37, $38, $39,
+				$40, $41, $42, NULLIF($43, 0), $44, NULLIF($45, 0), $46)
 			RETURNING id`,
-			b.MerchantID, b.ID, publicNo, pickupCode, hashToken(token), nonce, cur.ServiceType, in.CustomerName,
+			b.MerchantID, b.ID, publicNo, hashToken(token), nonce, cur.ServiceType, in.CustomerName,
 			phone, cur.ZoneID, cur.ZoneName, in.AddressLine, in.AddressUnit, in.AddressNote, in.Note, b.Currency,
 			t.Subtotal, t.PackagingFee, t.DeliveryFee, t.ServiceCharge, t.TaxAmount, t.TaxInclusive, t.TaxRateBP,
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,

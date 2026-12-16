@@ -17,6 +17,8 @@ export interface Branch {
   // order numbers (docs/ORDER_TYPES_DESIGN.md §4)
   store_no?: number
   store_code?: string; day_reset_time?: string
+  // a new reset time and the business day it takes effect on (docs/ORDER_SEQ_DESIGN.md §4.3)
+  day_reset_next?: string; day_reset_from?: string
   kitchen_slow_minutes: number; cook_target_minutes?: number; detour_percent: number; detour_meters: number
   lat: number | null; lng: number | null; zone_mode: 'list' | 'map'; zone_tolerance_m: number
   notice: string; intro: string; baskets_enabled: boolean
@@ -273,7 +275,10 @@ export interface Cash {
   short?: number; late_cash?: number; waived?: number
 }
 export interface Order {
-  id: number; branch_id: number; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit' | 'home'
+  id: number; branch_id: number; public_no: string
+  // the store's number of the day, #23 (docs/ORDER_SEQ_DESIGN.md): seq.ts writes it
+  day_seq?: number; seq_day?: string; seq_today?: boolean
+  service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit' | 'home'
   // goods or a service order, and the booking of a service order
   kind?: 'goods' | 'service' | 'parcel'; service?: ServiceInfo
   // a parcel order's shipment (docs/PARCEL_DESIGN.md §4.7)
@@ -483,7 +488,7 @@ export interface AddressHint { line: string; unit: string; note: string; lat: nu
   // where a rider last handed this number's order over, when that was off the pin (§11.2)
   drop_lat?: number; drop_lng?: number; drop_m?: number }
 export interface TableDevice { id: number; name: string; paired: boolean; paired_at: string | null }
-export interface TableSummary { id: number; order_id: number; public_no: string; guests: number; opened_at: string; total: number; item_count: number; unserved: number
+export interface TableSummary { id: number; order_id: number; public_no: string; day_seq?: number; guests: number; opened_at: string; total: number; item_count: number; unserved: number
   unserved_qty: number; rounds: number; tags: string[] }
 export interface DiningTable { id: number; name: string; qr_token: string; active: boolean; sort: number; area: string; seats: number; session: TableSummary | null; devices: TableDevice[] }
 export interface Bill { session_id: number; table_id: number; table_name: string; status: 'open' | 'closed'; guests: number; opened_at: string; closed_at: string | null; order: Order

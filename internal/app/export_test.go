@@ -646,3 +646,7 @@ func ObjectRefColumns() []string {
 	}
 	return out
 }
+
+// BizDayOf is the store's business day at t (YYYY-MM-DD), for the tests to
+// hold the SQL branch_biz_day to it.
+func (b *Branch) BizDayOf(t time.Time) string { return dateOf(b.businessDay(t)) }

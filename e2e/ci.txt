@@ -95,6 +95,7 @@ open_api.cjs  The open API, batch 1: the owner makes a key after two-step sign-i
 open_developers.cjs  The open API's developers' page /developers, signed in as nobody: limits as openapi.json says them, error codes, webhook events, every endpoint grouped and searchable; one opens with its permission, parameters and the call in curl, Python and Go, copied whole; #op-… opens it; the delivery platforms' endpoints and callbacks; both Postman collections download; English at a click; a phone keeps to its width
 cash_change.cjs  A discount after the rider set off: the sheet says the rider set off, wants a reason and shows the door before and after; 金额已改 on the order and in its change log; the rider told the new amount and why, taps 知道了; the old amount refused at the door (AMOUNT_CHANGED), the new one collected
 dispatch.cjs  The dispatch desk: three columns, no rider before an order is packed, two orders to a rider in one tap, sent out at once and taken back, a rider taken off, a delivery failed for the rider, on an iPad and a phone
+orderseq.cjs  The store's number of the day: a staff pickup accepted at once, one waiting with none until accepted (the customer told it comes then), a Grab order, a table's first round kept on the second, a delivery on the dispatch desk, all one count; found by #n and sorted by number on the orders page, big in the kitchen; a new reset time waiting for the next business day
 
 [3]
 optiontemplates.cjs  Option templates: sizes, extras and flavours written once, the item note on every item, a different note a line of its own

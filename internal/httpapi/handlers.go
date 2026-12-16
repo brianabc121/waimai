@@ -251,6 +251,11 @@ func customerView(o *app.Order) *app.Order {
 		o.OverpaidRefunds[i].By = ""
 	}
 	o.VoidOpen, o.RefundOpen, o.OverpaidOpen = false, false, false
+	// the store's number of the day is a pickup number: a delivery's
+	// customer has no use for it (docs/ORDER_SEQ_DESIGN.md §5.3)
+	if o.ServiceType == "delivery" {
+		o.DaySeq, o.SeqDay, o.SeqToday = nil, "", false
+	}
 	// the store's change of the details: the customer was told which fields
 	o.Changed, o.NoteChange = nil, nil
 	// their own request to change it, without the store's areas and people

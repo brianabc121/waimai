@@ -413,13 +413,13 @@ func (a *App) requestPacking(ctx context.Context, tx pgx.Tx, b *Branch, br *Bran
 		lat, lng, fee = &home.Lat, &home.Lng, home.Fee
 	}
 	var orderID int64
-	if err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code, access_token_hash, token_nonce,
+	if err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, access_token_hash, token_nonce,
 		channel, service_type, kind, customer_name, customer_phone, note, currency, subtotal, packaging_fee, delivery_fee,
 		service_charge, tax_amount, tax_inclusive, tax_rate_bp, total, payment_method, acceptance_status, accepted_at,
 		accept_deadline, service_charge_bp, brand_id, customer_lang, member_id, order_source, placed_by, staff_note, dest_lat, dest_lng)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'parcel',$9,$10,$11,$12,0,0,$13,0,0,$14,$15,$13,$16,'accepted',now(),now(),0,$17,$18,$19,$20,$21,$22,$23,$24)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,'parcel',$8,$9,$10,$11,0,0,$12,0,0,$13,$14,$12,$15,'accepted',now(),now(),0,$16,$17,$18,$19,$20,$21,$22,$23)
 		RETURNING id`,
-		b.MerchantID, b.ID, publicNo, strconv.Itoa(seq), hashToken(a.orderToken(nonce)), nonce, channel, serviceType,
+		b.MerchantID, b.ID, publicNo, hashToken(a.orderToken(nonce)), nonce, channel, serviceType,
 		in.Name, phone, in.Note, b.Currency, fee, tax.TaxInclusive, tax.TaxRateBP, payMethod, br.ID, langOrEmpty(in.Lang),
 		m.ID, source, placedBy, in.StaffNote, lat, lng).Scan(&orderID); err != nil {
 		return 0, wrap("insert parcel order", err)

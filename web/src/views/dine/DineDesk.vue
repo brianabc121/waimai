@@ -268,7 +268,7 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
           <div class="dd-tgrid">
             <button v-for="tb in shown" :key="tb.id" class="dd-tc" :class="[state(tb), { sel: tb.id === sel }]" :data-testid="`dd-table-${tb.name}`" @click="tap(tb)">
               <span v-if="tb.session && tb.session.unserved_qty" class="badge">{{ phone ? tb.session.unserved_qty : t('dd.to_serve', { n: tb.session.unserved_qty }) }}</span>
-              <span class="row1"><b class="nm">{{ tb.name }}</b>
+              <span class="row1"><b class="nm">{{ tb.name }}<template v-if="tb.session?.day_seq"> · <span data-testid="dd-seq">#{{ tb.session.day_seq }}</span></template></b>
                 <span v-if="tb.session" class="g">{{ phone ? t('dd.guests_n', { n: tb.session.guests }) : t('dd.guests', { g: tb.session.guests, s: tb.seats }) }}</span></span>
               <template v-if="tb.session">
                 <span v-if="tb.session.item_count" class="amt">{{ m(tb.session.total) }}</span>

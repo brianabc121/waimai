@@ -23,6 +23,8 @@ import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
 import { amountLine } from '../../cashChange'
+import { seqText } from '../../seq'
+import '../../seqWords'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -234,7 +236,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
     <!-- one delivery -->
     <template v-if="cur">
       <div class="subbar row between" :data-task-page="st(cur)">
-        <button class="back" data-testid="task-back" @click="back">‹ {{ cur.public_no }} <i v-if="brandOf(cur)" class="wbrand" :style="{ background: brandOf(cur)!.color }">{{ brandOf(cur)!.name }}</i></button>
+        <button class="back" data-testid="task-back" @click="back">‹ <template v-if="cur.day_seq">{{ seqText(cur) }} · </template>{{ cur.public_no }} <i v-if="brandOf(cur)" class="wbrand" :style="{ background: brandOf(cur)!.color }">{{ brandOf(cur)!.name }}</i></button>
         <span class="tag" :class="st(cur) === 'assigned' ? 'brand' : 'info'">{{ st(cur) === 'assigned' ? t('wk.to_pickup') : t('f.' + cur.fulfillment_status) }}</span>
       </div>
       <div class="section stack">
@@ -370,7 +372,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
       <template v-if="tab === 'tasks'">
         <div v-if="!current.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
         <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' }" :data-delivery="o.public_no">
-          <div class="row between"><b class="no">{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
+          <div class="row between"><b class="no"><span v-if="o.day_seq" class="rseq" data-testid="rider-seq">{{ seqText(o) }}</span>{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
             <span v-if="addons(o).length" class="tag addon">{{ t('ao.tag') }}</span></b>
             <span class="tag" :class="st(o) === 'assigned' ? 'brand' : 'info'">{{ st(o) === 'assigned' ? t('wk.to_pickup') : t('f.' + o.fulfillment_status) }}</span></div>
           <div v-if="st(o) === 'assigned'" class="line"><span class="pt s"></span><span>{{ branchName }} ·
@@ -392,7 +394,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         </div>
         <div class="muted small">{{ t('wk.today') }}</div>
         <div v-for="o in done" :key="o.id" class="card row between" :data-done="o.public_no">
-          <span><b>{{ o.public_no }}</b> <i v-if="brandOf(o)" class="wbrand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> · {{ o.zone_name }}</span>
+          <span><b><template v-if="o.day_seq">{{ seqText(o) }} · </template>{{ o.public_no }}</b> <i v-if="brandOf(o)" class="wbrand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> · {{ o.zone_name }}</span>
           <span class="row" style="gap:8px">
             <router-link v-if="o.rider_chat" class="btn small" data-testid="rider-chat-done" :to="`/work/chat/${o.id}`">{{ t(o.rider_chat.open ? 'rc.contact_customer' : 'rc.history') }}<i v-if="o.rider_chat.unread" class="wk-num">{{ o.rider_chat.unread > 99 ? '99+' : o.rider_chat.unread }}</i></router-link>
             <span class="tag" :class="st(o) === 'delivered' ? 'ok' : 'bad'">{{ t('f.' + o.fulfillment_status) }}</span></span>
@@ -404,6 +406,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 </template>
 
 <style scoped>
+/* the store's number of the day, what the counter calls the bag (docs/ORDER_SEQ_DESIGN.md §5.1) */
+.rseq { font-size: 1.5em; font-weight: 900; margin-inline-end: 8px; }
 .wbrand { font-style: normal; color: #fff; font-weight: 700; font-size: 12px; border-radius: 5px; padding: 0 6px; line-height: 18px; display: inline-block; vertical-align: 1px; white-space: nowrap; }
 .tag.addon { background: #fff1e0; color: #b45309; border-color: #f5c48a; }
 .wk-changed { gap: 4px; }
