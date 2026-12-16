@@ -86,6 +86,10 @@ type orderMoney struct {
 	StaffBP  int
 	AdjMode  string
 	RoundOff int64
+	// CashRound is what the cash was rounded by when it was taken (LQ5):
+	// taken off, less than 0 when rounded up. Once taken the order is not
+	// priced again but for a refund (refundTotal) or the money check.
+	CashRound int64
 }
 
 func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, error) {
@@ -97,12 +101,12 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 		COALESCE((SELECT s.opened_at FROM dining_sessions s WHERE s.id = o.session_id), o.starts_at, o.created_at),
 		o.tax_rate_bp, o.tax_inclusive, o.service_charge_bp, o.packaging_fee, o.subtotal, o.delivery_fee, o.total,
 		o.promotion_id, o.promotion_kind, o.discount, o.platform_subsidy, o.adj_percent_bp, o.adj_mode, o.round_off,
-		o.order_type = 'platform', o.brand_id, o.kind,
+		o.order_type = 'platform', o.brand_id, o.kind, o.cash_round,
 		COALESCE((SELECT s.line_id FROM parcel_shipments s WHERE s.order_id = o.id), 0)
 		FROM orders o WHERE o.id=$1`, orderID).Scan(&m.BranchID, &m.ServiceType, &m.Phone, &m.Created, &m.Opened,
 		&m.Fees.TaxRateBP, &m.Fees.TaxInclusive, &m.Fees.ServiceChargeBP, &m.Fees.PackagingFee, &m.Subtotal,
 		&m.DeliveryFee, &m.Total, &promoID, &promoKind, &discount, &platform, &m.StaffBP, &m.AdjMode, &m.RoundOff,
-		&m.Platform, &m.BrandID, &m.Kind, &m.ParcelLine); err != nil {
+		&m.Platform, &m.BrandID, &m.Kind, &m.CashRound, &m.ParcelLine); err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT id, line_total, item_id, CASE WHEN qty > 0 THEN line_total / qty ELSE 0 END
@@ -370,6 +374,11 @@ type moneyIn struct {
 	Coupons []orderCoupon
 	StaffBP int
 	Round   *Adjust // mode round or set_total; nil for none
+	// Cash is what the cash was rounded by when it was taken (LQ5), 0 for
+	// none. Like a round-off it is set only where the order is priced to be
+	// saved or replayed: a refund is priced without it and takes it off
+	// after (refundTotal).
+	Cash int64
 }
 
 // priced is an order priced by the engine.
@@ -449,6 +458,9 @@ func engineInput(in moneyIn) pricing.Input {
 		adj = append(adj, pricing.Adjustment{Kind: map[string]string{"round": "round_off", "set_total": "set_total"}[in.Round.Mode],
 			FundedBy: "store", Stage: pricing.StageRound, Amount: in.Round.Amount})
 	}
+	if in.Cash != 0 {
+		adj = append(adj, pricing.Adjustment{Kind: "cash_round", FundedBy: "store", Stage: pricing.StageCash, Amount: in.Cash})
+	}
 	return pricing.Input{Lines: in.Lines, Adjustments: adj, Fees: pricing.Fees{TaxRateBP: in.Fees.TaxRateBP,
 		TaxInclusive: in.Fees.TaxInclusive, ServiceChargeBP: in.Fees.ServiceChargeBP, Packaging: in.Fees.PackagingFee,
 		Delivery: in.Delivery}}
@@ -468,7 +480,7 @@ func priceMoney(in moneyIn) (*priced, error) {
 	t := Totals{Subtotal: tt.Subtotal, PackagingFee: tt.Packaging, DeliveryFee: tt.Delivery, ServiceCharge: tt.ServiceCharge,
 		TaxAmount: tt.Tax, TaxInclusive: tt.TaxInclusive, TaxRateBP: tt.TaxRateBP,
 		MerchantDiscount: tt.GoodsDiscount + tt.DeliveryDiscount, PlatformSubsidy: tt.PlatformDiscount,
-		AdjPercentBP: in.StaffBP, StaffDiscount: tt.StaffDiscount, RoundOff: tt.RoundOff, Total: tt.Total}
+		AdjPercentBP: in.StaffBP, StaffDiscount: tt.StaffDiscount, RoundOff: tt.RoundOff, CashRound: tt.CashRound, Total: tt.Total}
 	t.Discount = t.MerchantDiscount + t.PlatformSubsidy
 	if in.Round != nil {
 		t.AdjMode = in.Round.Mode
@@ -649,10 +661,10 @@ func saveMoney(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, p *pric
 		adj_by = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_by END,
 		adj_approved_by = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_approved_by END,
 		adj_at = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_at END,
-		delivery_fee=$18, version=version+1`+bump+`, updated_at=now() WHERE id=$1`,
+		delivery_fee=$18, cash_round=$19, version=version+1`+bump+`, updated_at=now() WHERE id=$1`,
 		orderID, t.Subtotal, t.ServiceCharge, t.TaxAmount, t.TaxInclusive, t.TaxRateBP, t.Discount, t.MerchantDiscount,
 		t.PlatformSubsidy, t.Total, promoID, t.PromotionName, t.PromotionNameEn, t.AdjPercentBP, t.StaffDiscount,
-		t.AdjMode, t.RoundOff, t.DeliveryFee); err != nil {
+		t.AdjMode, t.RoundOff, t.DeliveryFee, t.CashRound); err != nil {
 		return wrap("save order money", err)
 	}
 	if err := saveLineShares(ctx, tx, orderID, p.Result, p.ids); err != nil {

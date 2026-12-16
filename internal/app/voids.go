@@ -908,7 +908,7 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			if err != nil {
 				return err
 			}
-			before = max(0, pb.Totals.Total-m.RoundOff)
+			before = m.refundTotal(pb.Totals.Total)
 			for id, amt := range less {
 				gone[id] += amt
 			}
@@ -920,7 +920,7 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			return err
 		}
 		after := p.Totals
-		after.Total = max(0, after.Total-m.RoundOff)
+		after.Total = m.refundTotal(after.Total)
 		// Only what was received can be given back (brian, 2026-11-28;
 		// sample S14): a delivery the rider collected less for is refunded
 		// up to what the rider collected and a store balance paid.

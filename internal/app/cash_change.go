@@ -166,7 +166,7 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 		if _, credit0, d.OverpaidFrom, err = paySide(ctx, tx, o.ID); err != nil {
 			return err
 		}
-		if d.CollectFrom, err = doorDue(ctx, tx, o.ID); err != nil {
+		if d.CollectFrom, err = cashDoorDue(ctx, tx, o.ID); err != nil {
 			return err
 		}
 		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, o.BranchID))
@@ -179,7 +179,7 @@ func (a *App) PreviewOrderAdjust(ctx context.Context, orderID int64, j Adjust) (
 		if _, credit1, d.OverpaidTo, err = paySide(ctx, tx, o.ID); err != nil {
 			return err
 		}
-		if d.CollectTo, err = doorDue(ctx, tx, o.ID); err != nil {
+		if d.CollectTo, err = cashDoorDue(ctx, tx, o.ID); err != nil {
 			return err
 		}
 		d.CreditBack = max(0, credit0-credit1)
@@ -242,7 +242,7 @@ func amountChange(raw []byte, totalFrom, totalTo *int64, why string) *ChangeAmou
 // customer's message. collect0 is what was left to take at the door before.
 func (a *App) amountChanged(ctx context.Context, tx pgx.Tx, o *lockedOrder, changeID, collect0, totalTo int64, why string,
 	actor Actor) (int64, error) {
-	collect1, err := doorDue(ctx, tx, o.ID)
+	collect1, err := cashDoorDue(ctx, tx, o.ID)
 	if err != nil {
 		return 0, err
 	}

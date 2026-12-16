@@ -188,7 +188,7 @@ func TestPricingInvariantsOverAllOrders(t *testing.T) {
 	rows, err := testApp.DB.Query(context.Background(), `SELECT o.id, o.discount,
 		COALESCE((SELECT sum(amount) FROM order_discounts d WHERE d.order_id = o.id), 0),
 		EXISTS (SELECT 1 FROM order_discounts d WHERE d.order_id = o.id),
-		o.subtotal + o.packaging_fee + o.delivery_fee + o.service_charge - o.discount - o.staff_discount - o.round_off
+		o.subtotal + o.packaging_fee + o.delivery_fee + o.service_charge - o.discount - o.staff_discount - o.round_off - o.cash_round
 			+ CASE WHEN o.tax_inclusive THEN 0 ELSE o.tax_amount END, o.total,
 		o.merchant_discount + o.platform_subsidy
 		FROM orders o WHERE o.acceptance_status NOT IN ('rejected','cancelled','expired')

@@ -24,7 +24,22 @@ extend({
   'cc.says_exact': ['顾客说用 {s} 付，刚好', 'Customer pays with {s}: exact'],
   'cc.says_short': ['顾客说用 {s} 付，不够了，还差 {c}，先联系顾客', 'Customer said {s}: {c} short now, call them first'],
   'cc.err.TENDER_SHORT': ['应付变了，用来付的钱不能少于 {s}', 'The amount changed: pay with at least {s}'],
+  // cash taken to the smallest unit (§5.2)
+  'cc.off': ['现金凑整，已抹去 {s}', 'Cash rounded: {s} off'],
+  'cc.up': ['按当地规则凑整，多收 {s}', 'Rounded up by the local rule: {s} more'],
+  'cc.rc': ['现金凑整', 'Cash rounding'],
+  // the store's switch (pay settings)
+  'cc.set_round': ['现金收款凑整', 'Round cash payments'],
+  'cc.set_round_hint': ['收现金时凑到 {unit}（{mode}）。凑掉的钱由店里出，对账里单独一行“现金凑整”；扫码、刷卡、余额付不凑。', 'Cash is taken to {unit} ({mode}). What is rounded off is the store\'s, shown on its own line in the reconciliation; online, card and balance payments are not rounded.'],
+  'cc.mode.down': ['向下，顾客不多付', 'down: the customer never pays more'],
+  'cc.mode.nearest': ['按当地规则四舍五入', 'to the nearest, as the local rule says'],
+  'cc.set_round_none': ['平台还没核对本国的现金表，现在收现金不凑整。', 'The platform has not checked this country\'s cash table yet: cash is not rounded for now.'],
 })
+
+// cashOffLine says by how much the cash was (or will be) rounded: off, or more when rounded up
+export function cashOffLine(off: number, currency: string): string {
+  return off > 0 ? t('cc.off', { s: money(off, currency) }) : off < 0 ? t('cc.up', { s: money(-off, currency) }) : ''
+}
 
 
 // a store's table, asked once a page

@@ -71,7 +71,7 @@ const svcText = (o: Order) => o.platform ? t('po.pk.' + o.platform.pickup) : t(o
 // the latest change was the amount on the way: "金额已改", else "资料已改"
 const markText = (o: Order) => o.changed?.amount ? t('lq.tag') : t('oe.tag.details')
 // what the customer said they pay the rider with, against what is left to take (docs/CASH_CHANGE_DESIGN.md §5.3)
-const tenderOf = (o: Order) => tenderLine(o.cash_tender, o.payment_status === 'unpaid' ? o.due ?? o.totals.total : 0, o.currency)
+const tenderOf = (o: Order) => tenderLine(o.cash_tender, o.payment_status === 'unpaid' ? o.cash_due ?? o.due ?? o.totals.total : 0, o.currency)
 const canAdjust = (o: Order) => o.service_type !== 'dine_in' && !!o.adjust_open && can('order.handle')
 function adjustOrder(o: Order) {
   if (can('checkout.discount')) { adjToken.value = ''; adjFor.value = o; return }

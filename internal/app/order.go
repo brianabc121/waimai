@@ -288,6 +288,12 @@ type Order struct {
 	PackDiscountPaid  int64      `json:"pack_discount_paid"`
 	Tips              []OrderTip `json:"tips,omitempty"`
 	Due               int64      `json:"due"`
+	// CashDue is what is left to take in cash once rounded to the smallest
+	// unit of the country's money (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4),
+	// when that is not Due; CashOff is by how much (less than 0 when rounded
+	// up). Paid online or by card, Due is taken as it is.
+	CashDue *int64 `json:"cash_due,omitempty"`
+	CashOff int64  `json:"cash_off,omitempty"`
 	// PayCheck is the owner's check of an online payment on the
 	// reconciliation page: "", ok or problem (with PayCheckNote).
 	PayCheck     string `json:"pay_check"`
@@ -427,7 +433,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	o.merchant_discount, o.platform_subsidy, (SELECT m.member_no FROM store_members m WHERE m.id = o.member_id),
 	o.order_source, COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.placed_by), ''), o.staff_note,
 	o.pay_method, COALESCE((SELECT s.tags FROM dining_sessions s WHERE s.id = o.session_id), '{}'),
-	o.adj_percent_bp, o.staff_discount, o.adj_mode, o.round_off, o.adj_reason,
+	o.adj_percent_bp, o.staff_discount, o.adj_mode, o.round_off, o.cash_round, o.adj_reason,
 	COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_by), ''),
 	COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_approved_by), ''), o.adj_at, o.pay_type,
 	COALESCE(o.pay_channel_id, 0), COALESCE((SELECT pc.status FROM payment_checks pc WHERE pc.order_id = o.id), ''),
@@ -462,7 +468,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.ZoneDistanceM, &o.ContactPhone, &o.ContactTitle, &o.ContactWechat, &o.ContactTelegram, &o.ContactLine,
 		&o.ContactWhatsapp, &o.AddressPhoto, &t.MerchantDiscount, &t.PlatformSubsidy, &o.MemberNo, &o.OrderSource,
 		&o.PlacedBy, &o.StaffNote, &o.PayMethod, &o.TableTags,
-		&t.AdjPercentBP, &t.StaffDiscount, &t.AdjMode, &t.RoundOff, &o.AdjReason, &o.AdjBy, &o.AdjApprovedBy, &o.AdjAt,
+		&t.AdjPercentBP, &t.StaffDiscount, &t.AdjMode, &t.RoundOff, &t.CashRound, &o.AdjReason, &o.AdjBy, &o.AdjApprovedBy, &o.AdjAt,
 		&o.PayType, &o.PayChannelID, &o.PayCheck, &o.PayCheckNote, &o.OrderType, &o.DineSource,
 		&o.BrandID, &o.BrandName, &o.BrandColor, &o.CreditPaid,
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
@@ -629,6 +635,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		return nil, err
 	}
 	if err := loadChanged(ctx, q, byID); err != nil {
+		return nil, err
+	}
+	if err := loadCashDue(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
 	if err := loadChangeRequests(ctx, q, byID, ids); err != nil {

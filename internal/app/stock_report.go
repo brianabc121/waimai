@@ -550,7 +550,7 @@ func salesLines(ctx context.Context, q Querier, branchID int64, start, end time.
 	var orders []*ord
 	byID := map[int64]*ord{}
 	if err := rowsEach(ctx, q, `SELECT i.id, i.order_id, COALESCE(i.item_id, 0), i.name, i.qty, i.line_total - i.discount_share, i.tax_share,
-			o.round_off, o.tax_inclusive
+			o.round_off + o.cash_round, o.tax_inclusive
 		FROM orders o JOIN order_items i ON i.order_id = o.id
 		WHERE o.branch_id = $1 AND o.created_at > $2 AND o.created_at `+cmp+` $3
 			AND o.acceptance_status NOT IN ('cancelled', 'rejected') AND o.kind <> 'parcel' AND ($4 = 0 OR o.brand_id = $4)
