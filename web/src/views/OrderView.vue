@@ -450,7 +450,7 @@ async function copyNo() {
             <div><small><svg class="pin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.bag" /></svg>{{ t('od.pickup_at_store') }}</small><b>{{ storeName }}</b><span>{{ store.address }}</span></div>
           </div>
           <div v-if="selfEdit === 'open'" class="od-selfedit">
-            <button class="od-copy" data-testid="act-self-edit" @click="editing = true">{{ t(order.service_type === 'pickup' ? 'oe.c.btn_pickup' : 'oe.c.btn') }}</button>
+            <button class="od-copy" data-testid="act-self-edit" @click="editing = true">{{ t(isParcel && order.service_type === 'pickup' ? 'oe.c.btn_point' : order.service_type === 'pickup' ? 'oe.c.btn_pickup' : 'oe.c.btn') }}</button>
             <small v-if="(order.customer_edits ?? 0) > 0" class="muted">{{ t('oe.c.left_n', { n: SELF_EDITS - (order.customer_edits ?? 0) }) }}</small></div>
           <p v-else-if="selfEdit === 'rider'" class="od-selfedit muted" data-testid="self-edit-rider">{{ t('oe.c.why.on_the_way') }}
             <router-link v-if="order.rider_chat?.open" class="od-copy" :to="`/chat/rider/${token}`">{{ t('oe.c.contact_rider') }}</router-link></p>
