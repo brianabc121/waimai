@@ -734,7 +734,20 @@ type OrderChanged struct {
 	RiderSeenAt *time.Time    `json:"rider_seen_at"`
 }
 
-// loadChanged puts each changed order's latest change on it.
+// OrderOldAddress is the address before the latest change of the order's
+// place or unit (brian 2026-12-16: every order whose address changed shows
+// the old one). RiderID is set when a rider had the order then: the change
+// is marked out, and the rider has to say they saw it (RiderSeenAt).
+type OrderOldAddress struct {
+	Line        string     `json:"line"`
+	Unit        string     `json:"unit"`
+	At          time.Time  `json:"at"`
+	RiderID     int64      `json:"rider_id,omitempty"`
+	RiderSeenAt *time.Time `json:"rider_seen_at"`
+}
+
+// loadChanged puts each changed order's latest change on it, and the address
+// before its latest change of address.
 func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 	var ids []int64
 	for id, o := range byID {
@@ -765,6 +778,41 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 			c.Fields[i] = d.Field
 		}
 		byID[orderID].Changed = c
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	// the parts the latest change of address left alone are as they are now:
+	// no later change touched them
+	rows, err = q.Query(ctx, `SELECT DISTINCT ON (order_id) order_id, created_at, fields, COALESCE(rider_id, 0), rider_seen_at
+		FROM order_changes WHERE order_id = ANY($1)
+			AND (fields @> '[{"field": "address_line"}]' OR fields @> '[{"field": "address_unit"}]')
+		ORDER BY order_id, id DESC`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var orderID int64
+		var raw []byte
+		var diff []FieldChange
+		old := &OrderOldAddress{}
+		if err := rows.Scan(&orderID, &old.At, &raw, &old.RiderID, &old.RiderSeenAt); err != nil {
+			return err
+		}
+		_ = json.Unmarshal(raw, &diff)
+		o := byID[orderID]
+		old.Line, old.Unit = o.AddressLine, o.AddressUnit
+		for _, d := range diff {
+			switch d.Field {
+			case FieldAddress:
+				old.Line = d.From
+			case FieldUnit:
+				old.Unit = d.From
+			}
+		}
+		o.OldAddress = old
 	}
 	return rows.Err()
 }

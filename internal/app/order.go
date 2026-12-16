@@ -358,7 +358,10 @@ type Order struct {
 	// placed, Changed that change (docs/ORDER_EDIT_DESIGN.md §5.3).
 	DetailsChangedAt *time.Time    `json:"details_changed_at"`
 	Changed          *OrderChanged `json:"changed,omitempty"`
-	tokenNonce       []byte
+	// OldAddress is where the order went before its address last changed:
+	// every order whose address changed shows it (brian 2026-12-16).
+	OldAddress *OrderOldAddress `json:"old_address,omitempty"`
+	tokenNonce []byte
 }
 
 // DisplayStatus derives the single customer-facing status from the four

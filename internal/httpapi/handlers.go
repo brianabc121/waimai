@@ -639,6 +639,7 @@ func kitchenView(o *app.Order) *app.Order {
 	// what was paid over and given back is money too (review 5b80f72 B30-5)
 	o.Overpaid, o.OverpaidBack, o.OverpaidOwed, o.OverpaidOpen, o.OverpaidRefunds = 0, 0, 0, false, nil
 	o.Platform = nil
+	o.OldAddress = nil
 	// of a change of the details, the kitchen sees the note's
 	if ch := o.Changed; ch != nil {
 		var keep []app.FieldChange
@@ -1429,6 +1430,7 @@ func riderView(o *app.Order) *app.Order {
 		if o.Changed != nil {
 			o.Changed.Diff = nil
 		}
+		o.OldAddress = nil
 	}
 	return o
 }

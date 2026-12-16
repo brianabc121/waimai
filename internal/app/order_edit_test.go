@@ -121,6 +121,10 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 		ch.Diff[0].From != phone || ch.Diff[0].To != "+639182223344" || ch.Diff[2].From != "12B" || ch.RiderID != 0 {
 		t.Fatalf("changed: %+v", o2.Changed)
 	}
+	// the old address stays in sight; no rider had it, so nothing is marked out
+	if old := o2.OldAddress; old == nil || old.Line != "Tower A, Ayala Ave" || old.Unit != "12B" || old.RiderID != 0 {
+		t.Fatalf("old address %+v", o2.OldAddress)
+	}
 	var addrID *int64
 	var pin string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT address_id, pin_source FROM orders WHERE id=$1`, o.ID).Scan(&addrID, &pin))
@@ -202,6 +206,21 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 	}
 	_, err = a.RiderChangesSeen(ctx, task, p.rider2)
 	wantCode(t, err, "NOT_ASSIGNED")
+	if old := seen.OldAddress; old == nil || old.Line != "Tower A, Ayala Ave" || old.RiderID != 0 {
+		t.Fatalf("old address after a note %+v", seen.OldAddress)
+	}
+	// the unit while rider1 has it: marked out until the rider says they saw it
+	o, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{AddressUnit: sp("15D"), Reason: "message"}, p.staff)
+	noErr(t, err)
+	if old := o.OldAddress; old == nil || old.Line != "Tower B, Ayala Ave" || old.Unit != "15C" || old.RiderID != p.rider1 ||
+		old.RiderSeenAt != nil {
+		t.Fatalf("old address with a rider %+v", o.OldAddress)
+	}
+	seen, err = a.RiderChangesSeen(ctx, task, p.rider1)
+	noErr(t, err)
+	if seen.OldAddress == nil || seen.OldAddress.RiderSeenAt == nil {
+		t.Fatalf("old address seen %+v", seen.OldAddress)
+	}
 	// written once, and nothing else of a change is ever rewritten
 	_, err = a.DB.Exec(ctx, `UPDATE order_changes SET rider_seen_at=now() + interval '1 minute' WHERE order_id=$1`, o.ID)
 	if err == nil {
@@ -257,12 +276,12 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 			changes++
 		}
 	}
-	if changes != 3 || !slices.Contains(actions, "order.placed_by_staff") || !slices.Contains(actions, "order.accepted") ||
+	if changes != 4 || !slices.Contains(actions, "order.placed_by_staff") || !slices.Contains(actions, "order.accepted") ||
 		assigned == nil || assigned.Rider != "R1" || log[len(log)-1].Action != "order.placed_by_staff" {
 		t.Fatalf("log %v", actions)
 	}
 	for _, e := range log {
-		if e.Action == "order.details_changed" && e.Change.Reason == "message" {
+		if e.Action == "order.details_changed" && e.Change.Reason == "message" && len(e.Change.Fields) == 3 {
 			if e.Change.ByType != "staff" || !slices.Equal(fieldsOf(e.Change.Fields), []string{"contact_phone", "address_line", "address_unit"}) ||
 				e.Change.Fields[1].From != "Tower A, Ayala Ave" || e.Change.Fields[1].To != "Tower B, Ayala Ave" {
 				t.Fatalf("first change in the log %+v", e.Change)
@@ -398,6 +417,8 @@ func TestOrderEditPickupAndClosed(t *testing.T) {
 	}
 	// a platform's order: the platform's customer and address stand
 	o3 := s.placeFor(t, phone, "delivery", nil)
+	var was string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT order_type FROM orders WHERE id=$1`, o3.ID).Scan(&was))
 	_, err = a.DB.Exec(ctx, `UPDATE orders SET order_type='platform' WHERE id=$1`, o3.ID)
 	noErr(t, err)
 	_, err = a.EditOrderDetails(ctx, o3.ID, "", app.OrderDetailsInput{CustomerName: sp("Bea"), Reason: "typo"}, s.staff)
@@ -405,6 +426,11 @@ func TestOrderEditPickupAndClosed(t *testing.T) {
 	if w, err = a.OrderEditWindow(ctx, o3.ID); err != nil || w.Why != "platform" || w.Fields[app.FieldName] != "platform" {
 		t.Fatalf("platform window %+v %v", w, err)
 	}
+	// put back: a platform order's money has rules of its own (D10, D11) that
+	// this one, placed in the store, does not follow
+	_, err = a.DB.Exec(ctx, `UPDATE orders SET order_type=$2 WHERE id=$1`, o3.ID, was)
+	noErr(t, err)
+	checked(t, "put back", o3.ID)
 }
 
 func TestOrderEditService(t *testing.T) {
