@@ -1,0 +1,158 @@
+// The open API's developers' page /developers, batch 6 (docs/OPEN_API_DESIGN.md
+// §6.9, Q16), in a real browser, signed in as nobody:
+//  - quick start, limits as openapi.json says them, error codes, webhook
+//    events, every endpoint grouped and searchable;
+//  - an endpoint opens with its parameters and the call in five languages,
+//    the language kept; copy puts the call on the clipboard; #op-… opens it;
+//  - the delivery platforms' endpoints and callbacks from their own
+//    openapi.json; the two Postman collections download;
+//  - English at a click; on a phone nothing runs off the side.
+// Usage: BASE_URL=http://localhost:8080 node e2e/open_developers.cjs
+const { chromium } = require('playwright')
+const { mkdirSync, readFileSync } = require('node:fs')
+
+;(async () => {
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+const SOFT = process.env.SOFT === '1'
+const failed = []
+let parts = 0
+const part = async (name, fn) => {
+  parts++
+  try { await fn() } catch (e) {
+    if (!SOFT) throw e
+    failed.push(name)
+    console.log(`✗ ${name}: ${String(e.message).split('\n')[0]}`)
+  }
+}
+async function open(viewport, locale = 'zh-CN') {
+  const ctx = await browser.newContext({ viewport, locale, acceptDownloads: true, ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+  const page = await ctx.newPage()
+  if (SOFT) page.setDefaultTimeout(8000)
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource|ERR_/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  return page
+}
+const tid = id => `[data-testid="${id}"]`
+const step = s => console.log('✓ ' + s)
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false })
+function expect(got, want, what) {
+  if (got !== want) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
+}
+const spec = await (await fetch(BASE + '/open/v1/openapi.json')).json()
+const plat = await (await fetch(BASE + '/platform/v1/openapi.json')).json()
+const count = s => Object.values(s.paths).reduce((n, ops) => n + Object.keys(ops).length, 0)
+
+const desk = await open({ width: 1366, height: 900 })
+await desk.goto(BASE + '/developers')
+
+await part('the page: quick start, limits, errors, events, every endpoint', async () => {
+  await desk.locator('h1', { hasText: '开发者文档' }).waitFor()
+  await desk.locator(`${tid('dv-first')}`, { hasText: '/open/v1/stores' }).waitFor()
+  expect(await desk.textContent(tid('dv-base')), BASE + '/open/v1', 'the base URL')
+  const read = spec['x-hippo-limits'].key.read
+  expect((await desk.textContent(`${tid('dv-limits-key')} tr[data-layer="read"] td:last-child`)).trim(),
+    `每秒 ${read.rate} 次，最多连发 ${read.burst} 次`, 'the read limit')
+  const push = spec['x-hippo-limits'].partner.push
+  expect((await desk.textContent(`${tid('dv-limits-partner')} tr[data-layer="push"] td:last-child`)).trim(),
+    `每秒 ${push.rate} 次，最多连发 ${push.burst} 次`, 'the push limit')
+  if (!(await desk.textContent(`${tid('dv-errors')} tr[data-code="KEY_PAUSED"]`)).includes('403')) throw new Error('KEY_PAUSED is not 403')
+  expect(await desk.locator(`${tid('dv-events')} tbody tr`).count(), Object.keys(spec.webhooks).length, 'the events')
+  if (!(await desk.textContent(`${tid('dv-events')} tr[data-type="order.created"]`)).includes('新订单')) throw new Error('order.created has no words')
+  // every endpoint of the description, in its group
+  expect(await desk.locator('#ref .op').count(), count(spec), 'the endpoints')
+  if (!(await desk.textContent('#ref')).includes(`${count(spec)} 个接口`)) throw new Error('no count')
+  await shot(desk, 'dv01-desktop')
+  step('/developers: quick start, limits from openapi.json, error codes, events, every endpoint')
+})
+
+await part('an endpoint opens with the call in five languages; copy', async () => {
+  await desk.fill(tid('dv-search'), 'accept order.handle')
+  const accept = desk.locator('#ref .op[data-op="POST /orders/{order}/accept"]')
+  await accept.waitFor()
+  if (await desk.locator('#ref .op').count() > 4) throw new Error('the search kept too many')
+  await accept.locator('.op-head').click()
+  const code = accept.locator(tid('dv-sample'))
+  await code.waitFor()
+  const curl = await code.textContent()
+  for (const want of ["curl -X POST '" + BASE + "/open/v1/orders/1001/accept'", 'Authorization: Bearer $HIPPO_KEY', 'Idempotency-Key']) {
+    if (!curl.includes(want)) throw new Error('curl lacks ' + want + ': ' + curl)
+  }
+  if (!(await accept.textContent()).includes('order.handle')) throw new Error('no permission shown')
+  await desk.click(`${tid('dv-langs')} [data-lang="python"]`)
+  await code.locator('text=requests.post(').waitFor()
+  await desk.click(`${tid('dv-langs')} [data-lang="go"]`)
+  await code.locator('text=http.NewRequest("POST"').waitFor()
+  await accept.locator(tid('dv-copy-op-post-orders-order-accept')).click()
+  await accept.locator('text=已复制').waitFor()
+  expect(await desk.evaluate(() => navigator.clipboard.readText()), await code.textContent(), 'the clipboard')
+  // the webhook check follows the language too
+  if (!(await desk.textContent(tid('dv-verify'))).includes('hmac.Equal')) throw new Error('the Go signature check is not shown')
+  await shot(desk, 'dv02-endpoint')
+  // the language is kept; an address with #op-… opens that endpoint (a new
+  // load: a change of # alone stays on the page as it is)
+  await desk.goto('about:blank')
+  await desk.goto(BASE + '/developers#op-get-stores')
+  const stores = desk.locator('#ref .op[data-op="GET /stores"]')
+  await stores.locator(tid('dv-sample'), { hasText: 'http.NewRequest("GET"' }).waitFor()
+  const top = await stores.evaluate(e => e.getBoundingClientRect().top)
+  if (top < 0 || top > 300) throw new Error('#op-get-stores is not in view: ' + top)
+  step('an endpoint: permission, parameters, curl/Python/Go; copied; the language kept; #op-… opens it')
+})
+
+await part('the delivery platforms: endpoints, callbacks, the token without a key', async () => {
+  const ops = desk.locator(`${tid('dv-platform-ops')} .op`)
+  expect(await ops.count(), count(plat), 'the platform endpoints')
+  const token = desk.locator(`${tid('dv-platform-ops')} .op[data-op="POST /oauth/token"]`)
+  await token.locator('.op-head').click()
+  const code = await token.locator(tid('dv-sample')).textContent()
+  if (!code.includes('/platform/v1/oauth/token') || !code.includes('client_secret') || code.includes('Authorization')) throw new Error('the token call: ' + code)
+  expect(await desk.locator(`${tid('dv-callbacks')} tbody tr`).count(), Object.keys(plat.webhooks).length, 'the callbacks')
+  step('外卖平台接入: the endpoints and callbacks of /platform/v1/openapi.json')
+})
+
+await part('the Postman collections download', async () => {
+  for (const [id, base, folders] of [['dv-postman-open', '/open/v1', true], ['dv-postman-plat', '/platform/v1', false]]) {
+    const [dl] = await Promise.all([desk.waitForEvent('download'), desk.click(tid(id))])
+    const c = JSON.parse(readFileSync(await dl.path(), 'utf8'))
+    expect(c.info.schema, 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json', id + ' schema')
+    expect(c.variable[0].value, BASE + base, id + ' base')
+    const items = folders ? c.item.flatMap(f => f.item) : c.item
+    expect(items.length, count(folders ? spec : plat), id + ' requests')
+    if (!folders && !items.find(i => i.name === 'POST /oauth/token').event) throw new Error('the token is not saved')
+  }
+  step('both Postman collections download whole')
+})
+
+await part('English at a click; a phone keeps to its width', async () => {
+  await desk.click(tid('dv-lang'))
+  await desk.locator('h1', { hasText: 'Developer docs' }).waitFor()
+  if (!(await desk.textContent(tid('dv-errors'))).includes('The key was revoked')) throw new Error('the errors are not in English')
+  await shot(desk, 'dv03-english')
+  await desk.click(tid('dv-lang'))
+  await desk.locator('h1', { hasText: '开发者文档' }).waitFor()
+
+  const phone = await open({ width: 390, height: 844 })
+  await phone.goto(BASE + '/developers')
+  await phone.locator('#ref .op').first().waitFor()
+  await phone.locator('#ref .op .op-head').first().click()
+  await phone.locator(`#ref ${tid('dv-sample')}`).first().waitFor()
+  const wide = await phone.evaluate(() => document.scrollingElement.scrollWidth - window.innerWidth)
+  if (wide > 1) throw new Error(`the page runs ${wide}px off the side`)
+  await phone.click(tid('dv-nav-errors'))
+  await phone.waitForFunction(() => Math.abs(document.getElementById('errors').getBoundingClientRect().top) < 120)
+  await shot(phone, 'dv04-phone')
+  await phone.context().close()
+  step('English and back; on a phone the page keeps to its width and the contents lead to each part')
+})
+
+await desk.context().close()
+await browser.close()
+if (errors.length) { console.log(errors.join('\n')); process.exit(1) }
+if (failed.length) { console.log(`${failed.length} of ${parts} parts failed`); process.exit(1) }
+console.log('open developers e2e: all passed')
+})().catch(e => { console.error(e); process.exit(1) })

@@ -24,7 +24,7 @@ var pReady = need(app.PermOrderHandle, app.PermKitchenScreen)
 
 func (s *Server) openWriteRoutes(g *gin.RouterGroup) {
 	body := func(props map[string]any, required ...string) map[string]any {
-		return map[string]any{"type": "object", "properties": props, "required": required}
+		return specObj(props, required...)
 	}
 	ver := map[string]any{"type": "integer", "description": "the order's version you saw; another change since answers 409 VERSION_CONFLICT. 0 or absent skips the check"}
 	reason := map[string]any{"type": "string", "description": "why, shown to the customer"}

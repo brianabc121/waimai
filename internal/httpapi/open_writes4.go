@@ -20,7 +20,7 @@ import (
 
 func (s *Server) openStockRoutes(g *gin.RouterGroup) {
 	obj := func(props map[string]any, required ...string) map[string]any {
-		return map[string]any{"type": "object", "properties": props, "required": required}
+		return specObj(props, required...)
 	}
 	str := map[string]any{"type": "string"}
 	form := func(what string) map[string]any {
