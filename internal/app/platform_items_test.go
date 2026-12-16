@@ -74,6 +74,12 @@ func TestPlatformMatchLater(t *testing.T) {
 		t.Fatalf("stock taken for lines on 未对应商品: %d / %d", q, amt)
 	}
 
+	// the order desk marks the lines: B's is its own and the voided part
+	oB, err = a.GetOrder(ctx, idB)
+	noErr(t, err)
+	if u := oB.Platform.Push.Unmatched; len(u) != 1 || u[0].Ref != "g-555" || u[0].Name != "港式奶茶" || len(u[0].ItemIDs) != 2 {
+		t.Fatalf("B's lines not matched: %+v", u)
+	}
 	un, err := a.PlatformUnmatched(ctx, st.branchID)
 	noErr(t, err)
 	var tea *app.PlatformUnmatched
@@ -130,6 +136,9 @@ func TestPlatformMatchLater(t *testing.T) {
 	}
 	if amt, n := lineMoves(idC); amt != 0 || n != 0 {
 		t.Fatalf("C (cancelled) took %d", amt)
+	}
+	if oB, err = a.GetOrder(ctx, idB); err != nil || len(oB.Platform.Push.Unmatched) != 0 || oB.Platform.Push.UnmatchedLines != 0 {
+		t.Fatalf("B matched: %+v %v", oB.Platform.Push, err)
 	}
 	var later int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM platform_push_lines WHERE order_id = ANY($1) AND matched = 'later'

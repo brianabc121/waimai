@@ -4,7 +4,7 @@
 // what it charged and took back, the payout to expect, and what it actually
 // paid as typed in from its statement. Every amount comes from the server.
 import { computed, reactive, ref, watch } from 'vue'
-import { api, get } from '../api'
+import { ApiError, api, get } from '../api'
 import { extend, money, t, toMinor } from '../i18n'
 import { platformName } from '../platforms'
 import '../platformOrders'
@@ -12,6 +12,7 @@ import { typeColor } from '../orderTypes'
 import '../orderKind'
 import { sellsServices } from '../session'
 import { clock, dayOf } from './staff/time'
+import './openapi/platformStrings'
 
 extend({
   'rc.ty.title': ['营业额按类型', 'Takings by order type'],
@@ -113,6 +114,22 @@ watch(() => [props.from, props.to, props.bid], () => {
   open.value = ''; orders.value = []; listErr.value = ''
   Object.assign(form, { key: '', amount: '', note: '', error: '' })
 })
+// orders a platform pushed whose amount is not what it said the customer paid
+// (docs/OPEN_API_DESIGN.md §5.4, KF3): a month at a time, as the list allows
+interface Mismatch { order_id: number; public_no: string; platform: string; brand: string; platform_order_no: string; platform_paid: number
+  our_total: number; difference: number; created_at: string }
+const mismatch = reactive<{ items: Mismatch[]; tooLong: boolean }>({ items: [], tooLong: false })
+let askedMis = 0
+watch(() => [props.from, props.to, props.bid], async () => {
+  const n = ++askedMis
+  try {
+    const got = (await get<{ pushes: Mismatch[] }>(`/merchant/branches/${props.bid}/platform-pushes?what=mismatch&from=${props.from}&to=${props.to}`)).pushes
+    if (n === askedMis) Object.assign(mismatch, { items: got, tooLong: false })
+  } catch (e) {
+    // a store with no pushed orders never sees the list; a range too long says so
+    if (n === askedMis) Object.assign(mismatch, { items: [], tooLong: e instanceof ApiError && e.code === 'RANGE_TOO_LONG' })
+  }
+}, { immediate: true })
 async function drop(x: Payout) {
   if (!confirm(t('rc.pf.del_q', { f: x.from, t: x.to, a: m(x.amount) }))) return
   listErr.value = ''
@@ -199,6 +216,24 @@ async function drop(x: Payout) {
               </tbody>
             </table></td></tr>
         </template>
+      </tbody>
+    </table>
+  </div>
+
+  <div v-if="mismatch.items.length || (mismatch.tooLong && platforms.length)" class="ox-panel ox-scroll" data-testid="rc-push-mismatch">
+    <div class="ox-panel-h"><h2>{{ t('oa.p.r.title') }} <span v-if="mismatch.items.length" class="tag bad">{{ mismatch.items.length }}</span></h2></div>
+    <p class="muted small" style="margin:0 0 8px">{{ mismatch.tooLong ? t('oa.p.r.too_long') : t('oa.p.r.hint') }}</p>
+    <table v-if="mismatch.items.length" class="data">
+      <thead><tr><th>{{ t('rc.col.time') }}</th><th>{{ t('rc.col.order') }}</th><th>{{ t('po.platform') }}</th><th class="r">{{ t('oa.p.col.theirs') }}</th>
+        <th class="r">{{ t('oa.p.col.ours') }}</th><th class="r">{{ t('rc.pf.diff') }}</th></tr></thead>
+      <tbody>
+        <tr v-for="o in mismatch.items" :key="o.order_id" :data-order="o.public_no">
+          <td class="nowrap">{{ dayOf(o.created_at, tz).slice(5) }} {{ clock(o.created_at, tz) }}</td>
+          <td><router-link :to="`/merchant/orders?order=${o.order_id}`">{{ o.public_no }}</router-link> <span class="muted small">{{ o.platform_order_no }}</span></td>
+          <td>{{ several ? o.brand + ' ' : '' }}{{ o.platform }}</td>
+          <td class="r">{{ m(o.platform_paid) }}</td><td class="r">{{ m(o.our_total) }}</td>
+          <td class="r"><b class="neg">{{ signed(-o.difference) }}</b></td>
+        </tr>
       </tbody>
     </table>
   </div>

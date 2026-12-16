@@ -10,6 +10,7 @@ import { get, post } from '../../api'
 import { t } from '../../i18n'
 import Pager from './Pager.vue'
 import AdminOpenWebhooks from './AdminOpenWebhooks.vue'
+import AdminOpenPushes from './AdminOpenPushes.vue'
 import Chart from './charts/Chart.vue'
 import type { ChartSeries } from './charts/Chart.vue'
 import { poll } from './monitor'
@@ -36,7 +37,7 @@ interface Detail { caller: { key: Key; merchant: string; stores: { id: number; n
   use: { quarter_used: number; quarter_ends: string; merchant_day_used: number; limits: Limits; instances: number } }
 
 const route = useRoute(), router = useRouter()
-const TABS = ['overview', 'callers', 'routes', 'requests', 'webhooks'] as const
+const TABS = ['overview', 'callers', 'routes', 'requests', 'webhooks', 'pushes'] as const
 type Tab = typeof TABS[number]
 const tab = computed<Tab>(() => (TABS as readonly string[]).includes(String(route.query.tab)) ? route.query.tab as Tab : 'overview')
 function go(tb: Tab, extra: Record<string, string> = {}) { void router.replace({ query: { tab: tb, ...extra } }) }
@@ -84,7 +85,7 @@ function reqQuery() {
 }
 
 async function load() {
-  if (tab.value === 'webhooks') return // the tab loads its own
+  if (tab.value === 'webhooks' || tab.value === 'pushes') return // the tab loads its own
   try {
     if (tab.value === 'overview') ov.value = await get<Overview>('/admin/open-api/overview' + qs({ range: range.value }))
     else if (tab.value === 'callers') Object.assign(callers, await get('/admin/open-api/callers' + qs({ range: range.value, q: cf.q.trim(), state: cf.state, page: cf.page, page_size: SIZE })))
@@ -140,7 +141,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <div class="row wrap">
       <div class="tabs"><button v-for="x in TABS" :key="x" :class="{ on: tab === x }" :data-testid="'oa-tab-' + x" @click="go(x)">{{ t('ad.oa.tab.' + x) }}</button></div>
       <span class="grow"></span>
-      <div v-if="tab !== 'requests' && tab !== 'webhooks'" class="tabs"><button v-for="r in RANGES" :key="r" :class="{ on: range === r }" :data-range="r" @click="pick(r)">{{ t('ad.range.' + r) }}</button></div>
+      <div v-if="tab !== 'requests' && tab !== 'webhooks' && tab !== 'pushes'" class="tabs"><button v-for="r in RANGES" :key="r" :class="{ on: range === r }" :data-range="r" @click="pick(r)">{{ t('ad.range.' + r) }}</button></div>
     </div>
 
     <template v-if="tab === 'overview' && ov">
@@ -287,7 +288,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       <Pager :total="reqs.total" :page="rf.page" :size="SIZE" @go="p => { rf.page = p; void load() }"><span>{{ t('ad.auto_refresh') }}</span></Pager>
     </template>
     <AdminOpenWebhooks v-else-if="tab === 'webhooks'" />
-    <p v-if="tab !== 'webhooks'" class="small muted">{{ t('ad.oa.foot') }}</p>
+    <AdminOpenPushes v-else-if="tab === 'pushes'" />
+    <p v-if="tab !== 'webhooks' && tab !== 'pushes'" class="small muted">{{ t('ad.oa.foot') }}</p>
 
     <template v-if="detail">
       <div class="adm-mask" @click="!busy && (detail = null)"></div>

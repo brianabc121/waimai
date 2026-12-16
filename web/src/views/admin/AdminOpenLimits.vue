@@ -3,7 +3,7 @@
 // key and merchant gets, and the rules of one merchant or one key. A change
 // applies at once on this server, within a minute on the others.
 import './openAdminStrings'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { del, get, put } from '../../api'
 import { t } from '../../i18n'
@@ -11,20 +11,24 @@ import { count, fmtDateTime, qs } from './util'
 
 interface Limit { rate: number; burst: number }
 interface Rule { scope: string; scope_id: number; layer: string; rate: number; burst: number; note: string; updated_by: string; updated_at: string; name: string }
-interface Page { layers: string[]; design: Record<string, Limit>; defaults: Record<string, Limit>; rules: Rule[]; sandbox: boolean }
+interface Page { layers: string[]; design: Record<string, Limit>; defaults: Record<string, Limit>; rules: Rule[]; sandbox: boolean
+  partner_layers: string[]; partner_design: Record<string, Limit>; partner_defaults: Record<string, Limit> }
 
 const route = useRoute()
 const page = ref<Page | null>(null), error = ref(''), busy = ref(false), saved = ref('')
 // the layers whose bucket is a burst (the others count, or run at once)
-const BUCKETS = ['read', 'write', 'heavy', 'merchant', 'merchant_heavy']
+const BUCKETS = ['read', 'write', 'heavy', 'merchant', 'merchant_heavy', 'push', 'push_store', 'calls', 'catalog']
+// a delivery platform's own layers (§7.9): the defaults of these are set here
+// too; its 15 minutes and at-a-time are a key's unless set for it alone
+const PARTNER_ONLY = ['push', 'push_store', 'calls', 'catalog']
 async function load() {
   try { page.value = await get<Page>('/admin/open-limits'); error.value = '' } catch (e) { error.value = (e as Error).message }
 }
 onMounted(async () => {
   await load()
   // from a caller's "调额度": a rule of that key, ready to fill in
-  if (route.query.scope === 'key' || route.query.scope === 'merchant') {
-    Object.assign(f, { scope: route.query.scope, scope_id: String(route.query.id ?? ''), layer: 'read', rate: '', burst: '', note: '' })
+  if (route.query.scope === 'key' || route.query.scope === 'merchant' || route.query.scope === 'partner') {
+    Object.assign(f, { scope: route.query.scope, scope_id: String(route.query.id ?? ''), layer: route.query.scope === 'partner' ? 'push' : 'read', rate: '', burst: '', note: '' })
     editing.value = true
   }
 })
@@ -33,9 +37,13 @@ const f = reactive({ scope: 'default', scope_id: '', layer: 'read', rate: '', bu
 const editing = ref(false)
 const overrides = computed(() => (page.value?.rules ?? []).filter(r => r.scope !== 'default'))
 const defaultRule = (layer: string) => page.value?.rules.find(r => r.scope === 'default' && r.layer === layer)
+// the layers a rule of this scope may set
+const layersOf = (scope: string) => scope === 'partner' ? page.value?.partner_layers ?? []
+  : scope === 'default' ? [...page.value?.layers ?? [], ...PARTNER_ONLY] : page.value?.layers ?? []
+watch(() => f.scope, sc => { if (!layersOf(sc).includes(f.layer)) f.layer = layersOf(sc)[0] ?? 'read' })
 function edit(scope: string, scopeId: number, layer: string) {
   const r = page.value?.rules.find(x => x.scope === scope && x.scope_id === scopeId && x.layer === layer)
-  const now = scope === 'default' ? page.value?.defaults[layer] : undefined
+  const now = scope === 'default' ? (PARTNER_ONLY.includes(layer) ? page.value?.partner_defaults[layer] : page.value?.defaults[layer]) : undefined
   Object.assign(f, { scope, scope_id: scopeId ? String(scopeId) : '', layer, rate: String(r?.rate ?? now?.rate ?? ''),
     burst: BUCKETS.includes(layer) ? String(r?.burst ?? now?.burst ?? '') : '', note: r?.note ?? '' })
   editing.value = true; saved.value = ''
@@ -83,6 +91,24 @@ const show = (l?: Limit, layer = '') => !l ? '—' : BUCKETS.includes(layer) ? `
       </div>
 
       <div class="card flush">
+        <div class="head"><h2>{{ t('ad.ol.partner_defaults') }}</h2><span class="muted small">{{ t('ad.ol.partner_hint') }}</span></div>
+        <table class="data" data-testid="ol-partner-defaults">
+          <thead><tr><th></th><th class="right">{{ t('ad.ol.design') }}</th><th class="right">{{ t('ad.ol.now') }}</th><th>{{ t('ad.ol.note') }}</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="l in page.partner_layers" :key="l" :data-layer="l">
+              <td>{{ t('ad.ol.layer.' + l) }}</td>
+              <td class="right num muted">{{ show(page.partner_design[l], l) }}</td>
+              <td class="right num"><b v-if="PARTNER_ONLY.includes(l) && defaultRule(l)">{{ show(page.partner_defaults[l], l) }}</b><template v-else>{{ show(page.partner_defaults[l], l) }}</template></td>
+              <td class="small muted"><template v-if="PARTNER_ONLY.includes(l) && defaultRule(l)">{{ defaultRule(l)?.note }} · {{ t('ad.ol.by', { who: defaultRule(l)!.updated_by || '—', at: fmtDateTime(defaultRule(l)!.updated_at) }) }}</template>
+                <template v-else-if="!PARTNER_ONLY.includes(l)">{{ t('ad.ol.partner_own') }}</template></td>
+              <td class="acts"><button v-if="PARTNER_ONLY.includes(l)" class="btn small" :data-testid="'ol-edit-' + l" @click="edit('default', 0, l)">{{ t('ad.ol.edit') }}</button>
+                <button v-if="PARTNER_ONLY.includes(l) && defaultRule(l)" class="btn small" :disabled="busy" @click="remove({ scope: 'default', scope_id: 0, layer: l })">{{ t('ad.ol.remove') }}</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card flush">
         <div class="head"><h2>{{ t('ad.ol.overrides') }}</h2>
           <button class="btn small" data-testid="ol-add" @click="Object.assign(f, { scope: 'key', scope_id: '', layer: 'read', rate: '', burst: '', note: '' }); editing = true">{{ t('ad.ol.add') }}</button></div>
         <table class="data" data-testid="ol-rules">
@@ -109,10 +135,11 @@ const show = (l?: Limit, layer = '') => !l ? '—' : BUCKETS.includes(layer) ? `
         <div class="dh row"><b class="grow">{{ t(f.scope === 'default' ? 'ad.ol.defaults' : 'ad.ol.add') }}</b><button class="btn small" @click="editing = false">×</button></div>
         <form class="db olf" @submit.prevent="save">
           <label v-if="f.scope !== 'default'">{{ t('ad.oa.col.state') }}
-            <select v-model="f.scope" data-testid="ol-scope"><option value="merchant">{{ t('ad.ol.scope.merchant') }}</option><option value="key">{{ t('ad.ol.scope.key') }}</option></select></label>
+            <select v-model="f.scope" data-testid="ol-scope"><option value="merchant">{{ t('ad.ol.scope.merchant') }}</option><option value="key">{{ t('ad.ol.scope.key') }}</option>
+              <option value="partner">{{ t('ad.ol.scope.partner') }}</option></select></label>
           <label v-if="f.scope !== 'default'">{{ t('ad.ol.scope_id') }}<input v-model="f.scope_id" inputmode="numeric" required data-testid="ol-scope-id" /></label>
           <label>{{ t('ad.oa.r.layer') }}
-            <select v-model="f.layer" data-testid="ol-layer"><option v-for="l in page?.layers ?? []" :key="l" :value="l">{{ t('ad.ol.layer.' + l) }}</option></select></label>
+            <select v-model="f.layer" data-testid="ol-layer"><option v-for="l in layersOf(f.scope)" :key="l" :value="l">{{ t('ad.ol.layer.' + l) }}</option></select></label>
           <label>{{ t('ad.ol.rate') }}<input v-model="f.rate" inputmode="numeric" required data-testid="ol-rate" /></label>
           <label v-if="BUCKETS.includes(f.layer)">{{ t('ad.ol.burst') }}<input v-model="f.burst" inputmode="numeric" data-testid="ol-burst" /></label>
           <p class="small muted">{{ t('ad.ol.burst_hint') }}</p>

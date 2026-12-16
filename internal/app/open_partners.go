@@ -483,15 +483,17 @@ func (a *App) TouchPartner(ctx context.Context, id int64, ip string) error {
 
 // PlatformBinding is a brand's shop on a platform and how it is connected.
 type PlatformBinding struct {
-	BrandID      int64      `json:"brand_id"`
-	BrandName    string     `json:"brand_name"`
-	PlatformID   int64      `json:"platform_id"`
-	PlatformName string     `json:"platform_name"`
-	Enabled      bool       `json:"enabled"`
-	ShopRef      string     `json:"shop_ref"`
-	PartnerID    *int64     `json:"partner_id"`
-	PartnerName  string     `json:"partner_name"`
-	BoundAt      *time.Time `json:"bound_at"`
+	BrandID      int64  `json:"brand_id"`
+	BrandName    string `json:"brand_name"`
+	PlatformID   int64  `json:"platform_id"`
+	PlatformName string `json:"platform_name"`
+	Enabled      bool   `json:"enabled"`
+	ShopRef      string `json:"shop_ref"`
+	PartnerID    *int64 `json:"partner_id"`
+	PartnerName  string `json:"partner_name"`
+	// AcceptMode is the partner's: auto (accepted when pushed) or store.
+	AcceptMode string     `json:"accept_mode"`
+	BoundAt    *time.Time `json:"bound_at"`
 	// CodeUntil is when the newest code not used yet stops working.
 	CodeUntil *time.Time `json:"code_until"`
 }
@@ -500,7 +502,7 @@ type PlatformBinding struct {
 // turned on, with what is connected through a partner.
 func (a *App) PlatformBindings(ctx context.Context, branchID int64) ([]PlatformBinding, error) {
 	rows, err := a.DB.Query(ctx, `SELECT bp.brand_id, br.name, bp.platform_id, d.name, bp.enabled, bp.shop_ref, bp.partner_id,
-		COALESCE(p.name, ''), bp.bound_at,
+		COALESCE(p.name, ''), COALESCE(p.accept_mode, ''), bp.bound_at,
 		(SELECT max(c.expires_at) FROM open_binding_codes c WHERE c.branch_id = bp.branch_id AND c.brand_id = bp.brand_id
 			AND c.platform_id = bp.platform_id AND c.used_at IS NULL AND c.expires_at > now())
 		FROM branch_platforms bp JOIN brands br ON br.id = bp.brand_id JOIN delivery_platforms d ON d.id = bp.platform_id
@@ -515,7 +517,7 @@ func (a *App) PlatformBindings(ctx context.Context, branchID int64) ([]PlatformB
 	for rows.Next() {
 		var b PlatformBinding
 		if err := rows.Scan(&b.BrandID, &b.BrandName, &b.PlatformID, &b.PlatformName, &b.Enabled, &b.ShopRef, &b.PartnerID,
-			&b.PartnerName, &b.BoundAt, &b.CodeUntil); err != nil {
+			&b.PartnerName, &b.AcceptMode, &b.BoundAt, &b.CodeUntil); err != nil {
 			return nil, err
 		}
 		out = append(out, b)

@@ -7,12 +7,13 @@
 // a charge and record a deduction. The amounts come from the server.
 import { ref } from 'vue'
 import { del, post, put } from '../api'
-import { money, t, toMinor } from '../i18n'
-import { can } from '../session'
+import { money, t, toMinor, whenText } from '../i18n'
+import { can, session } from '../session'
 import type { Order } from '../types'
 import { bpToPct, platformName } from '../platforms'
 import { stableKey } from '../retry'
 import '../platformOrders'
+import './openapi/platformStrings'
 
 const props = defineProps<{ order: Order }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -47,6 +48,16 @@ function save() {
   const key = keys.for({ order: props.order.id, path, body })
   return run(async () => { await post(url(path), body, { 'Idempotency-Key': key }); keys.done() })
 }
+// a pushed order's banners (mockup 06): the platform's amount when ours is not
+// it, and its lines we did not know; only the owner matches items
+const push = () => props.order.platform?.push ?? null
+const owner = () => session.user?.roles.some(r => r.branch_id === session.branchId && r.role === 'owner') ?? false
+const unmatchedNames = () => [...new Set(push()?.unmatched.map(u => u.name) ?? [])].join('、')
+// the deduction form, filled with what the platform paid less
+function deductDiff() {
+  open('deduct')
+  amt.value = String((push()?.difference ?? 0) / 100)
+}
 const autoCommission = () => run(() => put(url('platform-commission'), { amount: null }))
 // a charge is taken off only after being asked: there is no undoing it
 function dropFee(f: { id: number; reason: string; amount: number }) {
@@ -60,6 +71,22 @@ function dropFee(f: { id: number; reason: string; amount: number }) {
     <div class="ph"><span class="pname">{{ platformName(order.platform) }}</span>
       <span>{{ t('po.o.no') }} <b data-testid="pb-no">{{ order.platform.order_no }}</b></span>
       <span class="tag">{{ t('po.pk.' + order.platform.pickup) }}</span></div>
+    <template v-if="order.platform.push">
+      <div class="kv small muted" data-testid="pb-push"><span>{{ t('oa.p.o.source', { partner: order.platform.push.partner_name }) }}</span>
+        <span v-if="order.platform.push.commission_given">{{ t('oa.p.o.given') }}</span></div>
+      <div class="kv"><span>{{ t('oa.p.o.paid') }}</span><b data-testid="pb-push-paid">{{ m(order.platform.push.platform_paid) }}
+        <span v-if="order.platform.push.amount_check === 'mismatch'" class="tag bad">{{ t('oa.p.diff', { d: m(Math.abs(order.platform.push.difference)) }) }}</span>
+        <span v-else class="tag ok">{{ t('oa.p.ok') }}</span></b></div>
+      <div v-if="order.platform.push.amount_check === 'mismatch'" class="banner bad small" data-testid="pb-mismatch">
+        {{ t('oa.p.o.mismatch', { theirs: m(order.platform.push.platform_paid), ours: m(order.platform.push.our_total), d: m(Math.abs(order.platform.push.difference)) }) }}
+        <button v-if="can('order.platform') && order.platform.push.difference > 0" class="btn link small" data-testid="pb-deduct-diff" @click="deductDiff">{{ t('po.o.deduct') }}</button></div>
+      <div v-if="order.platform.push.unmatched.length" class="banner warn small" data-testid="pb-unmatched">
+        {{ t('oa.p.o.unmatched', { n: order.platform.push.unmatched.length, names: unmatchedNames() }) }}
+        <router-link v-if="owner()" class="btn link small" :to="{ path: '/merchant/open-api', query: { tab: 'platforms' } }" data-testid="pb-go-match">{{ t('oa.p.o.go_match') }}</router-link></div>
+      <div v-if="order.platform.push.rider_status" class="kv small" data-testid="pb-rider"><span>{{ t('oa.p.o.rider') }}</span>
+        <span>{{ order.platform.push.rider_name }} · {{ t('oa.p.o.rider_st.' + order.platform.push.rider_status) }}<template v-if="order.platform.push.rider_at"> · {{ whenText(order.platform.push.rider_at) }}</template></span></div>
+      <div v-if="order.platform.push.cancel_reason" class="banner small" data-testid="pb-cancel-reason">{{ t('oa.p.o.cancelled', { why: order.platform.push.cancel_reason }) }}</div>
+    </template>
     <div class="kv"><span>{{ t('po.receivable') }}</span><b data-testid="pb-receivable">{{ m(order.platform.receivable) }}</b></div>
     <div class="kv"><span>{{ t('po.commission') }}
       <small v-if="commission()" class="muted">{{ commission()!.manual ? t('po.manual') + ' · ' + commission()!.reason : bpToPct(commission()!.rate_bp) + '% × ' + m(commission()!.base) }}</small></span>
