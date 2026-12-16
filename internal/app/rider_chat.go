@@ -696,17 +696,36 @@ func (a *App) addRiderMedia(ctx context.Context, v RiderChatViewer, orderID int6
 	if err != nil {
 		return "", err
 	}
-	sealed := k.seal(fileWhat("rider_media", "file", token), content)
-	var still []byte
+	// refused before the file goes anywhere; checked again when it is kept
+	if err := a.riderChatCanAdd(ctx, v, orderID, kind, perHour); err != nil {
+		return "", err
+	}
+	// in the private bucket when there is one, else in the database
+	var branchID int64
+	if err := a.DB.QueryRow(ctx, `SELECT branch_id FROM orders WHERE id=$1`, orderID).Scan(&branchID); err != nil {
+		return "", err
+	}
+	who := UploadActor{Type: v.side(), ID: v.CustomerID}
+	if v.RiderID != 0 {
+		who.ID = v.RiderID
+	}
+	file, err := a.keepChatFile(ctx, k, "rider_media", Upload{Data: content, By: who}, branchID, fileWhat("rider_media", "file", token))
+	if err != nil {
+		return "", err
+	}
+	still := &placed{}
 	if poster != nil {
-		still = k.seal(fileWhat("rider_media", "poster", token), poster)
+		if still, err = a.keepChatFile(ctx, k, "rider_media", Upload{Data: poster, By: who}, branchID, fileWhat("rider_media", "poster", token)); err != nil {
+			return "", err
+		}
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := a.riderChatMayAdd(ctx, tx, v, orderID, kind, perHour); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, poster, sealed_key)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, token, orderID, v.side(), kind, mime, len(content), sec, sealed, still, k.id)
+		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, object, poster, poster_object, sealed_key)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, token, orderID, v.side(), kind, mime, len(content), sec,
+			file.Data, file.Object, still.Data, still.Object, k.id)
 		return err
 	})
 	return token, err
@@ -735,8 +754,11 @@ func (a *App) riderChatCanAdd(ctx context.Context, v RiderChatViewer, orderID in
 // OpenRiderMedia finds a file of a conversation by the token in its address.
 func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, error) {
 	f := &MediaFile{ctx: ctx, q: a.DB, token: token, table: "rider_media"}
+	var object *string
 	var key *int32
-	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at, sealed_key FROM rider_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created, &key)
+	var here bool
+	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at, object, sealed_key, content IS NOT NULL FROM rider_media WHERE token=$1`, token).
+		Scan(&f.Mime, &f.Size, &f.Created, &object, &key, &here)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -746,7 +768,11 @@ func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, err
 	if key == nil {
 		return nil, errNotSealed
 	}
-	f.sealed, err = a.chatFileReader(ctx, "rider_media", token, nil)
+	// read through here, opened a piece at a time, from wherever it is kept
+	if here && (object == nil || a.readMovedFromDB(ctx)) {
+		object = nil
+	}
+	f.sealed, err = a.chatFileReader(ctx, "rider_media", token, object)
 	if errors.Is(err, ErrSealedGone) {
 		return nil, ErrNotFound
 	}
@@ -755,7 +781,8 @@ func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, err
 
 // RiderMediaPoster is the still picture of a video message.
 func (a *App) RiderMediaPoster(ctx context.Context, token string) ([]byte, error) {
-	f, err := a.chatFileBy(ctx, "poster", `SELECT 'rider_media', token, poster, NULL::text FROM rider_media WHERE token=$1 AND poster IS NOT NULL`, token)
+	f, err := a.chatFileBy(ctx, "poster", `SELECT 'rider_media', token, poster, poster_object FROM rider_media
+		WHERE token=$1 AND (poster IS NOT NULL OR poster_object IS NOT NULL)`, token)
 	return f.Data, err
 }
 

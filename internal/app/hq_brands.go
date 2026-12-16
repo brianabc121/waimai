@@ -321,6 +321,9 @@ func (a *App) SaveChainBrand(ctx context.Context, s *HQScope, id int64, in Chain
 	if err := in.clean(); err != nil {
 		return 0, err
 	}
+	if err := a.hqImageLinks(ctx, s.MerchantID, []*string{&in.LogoURL, &in.CoverURL}); err != nil {
+		return 0, err
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, _, deletedAt, err := lockMerchant(ctx, tx, s.MerchantID); err != nil {
 			return err

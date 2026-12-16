@@ -97,19 +97,11 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 		return "", err
 	}
 	token := hex.EncodeToString(tok)
-	// sealed (file_seal.go): a recording in the database, a video and its
-	// still in the private bucket
+	// sealed (file_seal.go): a voice message in the private bucket when
+	// there is one, else in the database; a video and its still always there
 	k, err := a.fileKeyOf(ctx, "chat")
 	if err != nil {
 		return "", err
-	}
-	if kind == "voice" {
-		_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, content, sealed_key) VALUES ($1,$2,$3,'voice',$4,$5,$6,$7,$8)`,
-			token, self, peer, mime, len(content), sec, k.seal(fileWhat("chat_media", "file", token), content), k.id)
-		return token, err
-	}
-	if a.uploadStore() == nil {
-		return "", errChatNoVideo
 	}
 	who := UploadActor{Type: "customer"}
 	switch k, id := imParty(self); k {
@@ -119,6 +111,19 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 		who.Type = "admin"
 	default:
 		who.Type = "staff"
+	}
+	if kind == "voice" {
+		// in the private bucket when there is one, else in the database
+		file, err := a.keepChatFile(ctx, k, "chat_voice", Upload{Data: content, By: who}, c.branchID, fileWhat("chat_media", "file", token))
+		if err != nil {
+			return "", err
+		}
+		_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, content, object, sealed_key) VALUES ($1,$2,$3,'voice',$4,$5,$6,$7,$8,$9)`,
+			token, self, peer, mime, len(content), sec, file.Data, file.Object, k.id)
+		return token, err
+	}
+	if a.uploadStore() == nil {
+		return "", errChatNoVideo
 	}
 	file, err := a.keepChatFile(ctx, k, "chat_video", Upload{Data: content, By: who}, c.branchID, fileWhat("chat_media", "file", token))
 	if err != nil {

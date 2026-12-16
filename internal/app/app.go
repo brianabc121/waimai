@@ -81,6 +81,9 @@ type App struct {
 	// NewsFetchLocal lets the news's sources be on this machine or network
 	// (the tests' own feeds); never on a server.
 	NewsFetchLocal bool
+	// ImageLinkLocal lets the pictures of links (image_links.go) be http and
+	// on this machine or network (the tests' own server); never on a server.
+	ImageLinkLocal bool
 	// WebhookLocal lets the open API's webhook addresses be http and on
 	// this machine or network (the tests' own receivers); never on a server.
 	WebhookLocal bool

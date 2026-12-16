@@ -37,22 +37,53 @@ type moveSource struct {
 	kind    string // of upload
 	mime    string // an SQL expression
 	branch  string // an SQL expression, 0 for none
+	where   string // which rows, an SQL condition on t; "" for all
+}
+
+// rows is the condition on the source's rows (t) besides the columns'.
+func (s moveSource) rows() string {
+	if s.where == "" {
+		return "true"
+	}
+	return "(" + s.where + ")"
 }
 
 var moveSources = []moveSource{
-	{"image", "store_images", "token", "content", "object", "image", "'image/jpeg'", "branch_id"},
-	{"media", "store_media", "id", "content", "object", "media", "mime", "branch_id"},
-	{"poster", "store_media", "id", "poster", "poster_object", "poster", "'image/jpeg'", "branch_id"},
-	{"banner", "mall_banners", "id", "image", "object", "banner", "'image/jpeg'", "0"},
-	{"chat", "chat_images", "token", "content", "object", "chat", "'" + sealedMime + "'", "branch_id"},
-	{"group", "chat_group_images", "token", "content", "object", "chat", "'" + sealedMime + "'", "(SELECT g.branch_id FROM chat_groups g WHERE g.id = t.group_id)"},
-	{"support", "support_images", "token", "content", "object", "support", "'" + sealedMime + "'", "0"},
-	{"proof", "delivery_proofs", "task_id", "image", "object", "proof", "'image/jpeg'", "branch_id"},
-	{"door", "customer_address_photos", "address_id", "image", "object", "door", "'" + sealedMime + "'", "0"},
-	{"avatar", "customer_avatars", "customer_id", "image", "object", "avatar", "'image/jpeg'", "0"},
-	{"post_photo", "post_photos", "token", "image", "object", "post_photo", "'image/jpeg'", "0"},
-	{"sticker", "sticker_files", "id", "data", "object", "sticker", "mime", "0"},
-	{"sticker_orig", "sticker_originals", "sticker_id", "data", "object", "sticker_orig", "mime", "0"},
+	{"image", "store_images", "token", "content", "object", "image", "'image/jpeg'", "branch_id", ""},
+	{"media", "store_media", "id", "content", "object", "media", "mime", "branch_id", ""},
+	{"poster", "store_media", "id", "poster", "poster_object", "poster", "'image/jpeg'", "branch_id", ""},
+	{"banner", "mall_banners", "id", "image", "object", "banner", "'image/jpeg'", "0", ""},
+	{"chat", "chat_images", "token", "content", "object", "chat", "'" + sealedMime + "'", "branch_id", ""},
+	{"group", "chat_group_images", "token", "content", "object", "chat", "'" + sealedMime + "'", "(SELECT g.branch_id FROM chat_groups g WHERE g.id = t.group_id)", ""},
+	{"support", "support_images", "token", "content", "object", "support", "'" + sealedMime + "'", "0", ""},
+	{"proof", "delivery_proofs", "task_id", "image", "object", "proof", "'image/jpeg'", "branch_id", ""},
+	{"door", "customer_address_photos", "address_id", "image", "object", "door", "'" + sealedMime + "'", "0", ""},
+	{"avatar", "customer_avatars", "customer_id", "image", "object", "avatar", "'image/jpeg'", "0", ""},
+	{"post_photo", "post_photos", "token", "image", "object", "post_photo", "'image/jpeg'", "0", ""},
+	{"sticker", "sticker_files", "id", "data", "object", "sticker", "mime", "0", ""},
+	{"sticker_orig", "sticker_originals", "sticker_id", "data", "object", "sticker_orig", "mime", "0", ""},
+	// the conversations' recordings (a voice message: a video is only ever
+	// in the store) and the rider chat's files, sealed as they are
+	{"chat_voice", "chat_media", "token", "content", "object", "chat_voice", "'" + sealedMime + "'", "0", ""},
+	{"rider_media", "rider_media", "token", "content", "object", "rider_media", "'" + sealedMime + "'",
+		"(SELECT o.branch_id FROM orders o WHERE o.id = t.order_id)", ""},
+	{"rider_poster", "rider_media", "token", "poster", "poster_object", "rider_media", "'" + sealedMime + "'",
+		"(SELECT o.branch_id FROM orders o WHERE o.id = t.order_id)", ""},
+	{"news", "news_images", "token", "image", "object", "news", "'image/jpeg'", "0", ""},
+	{"news_doc", "news_licenses", "id", "file_data", "file_object", "news_doc", "'image/jpeg'", "0", ""},
+	{"svc_photo", "service_record_photos", "id", "image", "object", "svc_photo", "'image/jpeg'",
+		"(SELECT r.branch_id FROM service_records r WHERE r.id = t.record_id)", ""},
+	{"licence", "branch_licences", "id", "photo_image", "photo_object", "licence", "'image/jpeg'", "branch_id", ""},
+	{"parcel_photo", "parcel_photos", "id", "image", "object", "parcel_photo", "'image/jpeg'", "branch_id", ""},
+	// a training file being made is left to its job
+	{"training", "training_files", "id", "data", "object", "training_out", "mime", "branch_id", "t.state <> 'processing'"},
+	{"training_src", "training_files", "id", "src_data", "src_object", "training_out", "src_mime", "branch_id", "t.state <> 'processing'"},
+	{"checklist_ref", "checklist_refs", "id", "image", "object", "checklist_ref", "'image/jpeg'", "branch_id", ""},
+	{"checklist_photo", "checklist_photos", "id", "image", "object", "checklist_photo", "'image/jpeg'", "branch_id", ""},
+	{"staff_proof", "staff_request_files", "id", "image", "object", "staff_proof", "'image/jpeg'", "branch_id", ""},
+	{"staff_receipt", "staff_receipts", "id", "image", "object", "staff_receipt", "'image/jpeg'", "branch_id", ""},
+	{"staff_action", "staff_action_files", "id", "image", "object", "staff_action", "'image/jpeg'", "branch_id", ""},
+	{"stock_photo", "stock_photos", "id", "image", "object", "stock_photo", "'image/jpeg'", "branch_id", ""},
 }
 
 const (
@@ -92,8 +123,8 @@ func (a *App) copyOne(ctx context.Context, store storage.Store, s moveSource) (b
 	var body []byte
 	var branch int64
 	err := a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT t.%s::text, t.%s, %s, COALESCE(%s, 0) FROM %s t
-		WHERE t.%s IS NOT NULL AND t.%s IS NULL AND %s ORDER BY t.%s LIMIT 1`,
-		s.key, s.content, s.mime, s.branch, s.table, s.content, s.object, s.notFailed(), s.key)).Scan(&key, &body, &mime, &branch)
+		WHERE t.%s IS NOT NULL AND t.%s IS NULL AND %s AND %s ORDER BY t.%s LIMIT 1`,
+		s.key, s.content, s.mime, s.branch, s.table, s.content, s.object, s.rows(), s.notFailed(), s.key)).Scan(&key, &body, &mime, &branch)
 	if isNoRows(err) {
 		return false, nil
 	}
@@ -151,8 +182,8 @@ func (a *App) copyOne(ctx context.Context, store storage.Store, s moveSource) (b
 func (a *App) clearSome(ctx context.Context, store storage.Store, s moveSource, max int) (int, error) {
 	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT t.%s::text, octet_length(t.%s), u.bucket, u.key, u.state FROM %s t
 		LEFT JOIN uploads u ON u.token = t.%s
-		WHERE t.%s IS NOT NULL AND t.%s IS NOT NULL AND %s ORDER BY t.%s LIMIT %d`,
-		s.key, s.content, s.table, s.object, s.content, s.object, s.notFailed(), s.key, max))
+		WHERE t.%s IS NOT NULL AND t.%s IS NOT NULL AND %s AND %s ORDER BY t.%s LIMIT %d`,
+		s.key, s.content, s.table, s.object, s.content, s.object, s.rows(), s.notFailed(), s.key, max))
 	if err != nil {
 		return 0, err
 	}
@@ -321,7 +352,7 @@ func (a *App) AdminStorageMove(ctx context.Context) (*MoveView, error) {
 		if err := a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT
 				count(*) FILTER (WHERE %[2]s IS NULL), coalesce(sum(octet_length(%[1]s)) FILTER (WHERE %[2]s IS NULL), 0),
 				count(*) FILTER (WHERE %[2]s IS NOT NULL), coalesce(sum(octet_length(%[1]s)) FILTER (WHERE %[2]s IS NOT NULL), 0)
-			FROM %[3]s WHERE %[1]s IS NOT NULL`, s.content, s.object, s.table)).Scan(&st.ToCopy, &st.ToCopyBytes, &st.Both, &st.BothBytes); err != nil {
+			FROM %[3]s t WHERE %[1]s IS NOT NULL AND %[4]s`, s.content, s.object, s.table, s.rows())).Scan(&st.ToCopy, &st.ToCopyBytes, &st.Both, &st.BothBytes); err != nil {
 			return nil, err
 		}
 		v.Sources = append(v.Sources, st)

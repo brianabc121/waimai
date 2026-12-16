@@ -233,7 +233,7 @@ const sealedMime = "application/octet-stream"
 
 // sealedUploadKinds: the kinds of upload whose files are sealed here; the
 // browser never puts them in the bucket itself (BeginUpload answers proxy).
-var sealedUploadKinds = map[string]bool{"chat": true, "support": true, "chat_video": true, "door": true}
+var sealedUploadKinds = map[string]bool{"chat": true, "support": true, "chat_video": true, "chat_voice": true, "rider_media": true, "door": true}
 
 // errChatFileHere: a file of a conversation is never put in the bucket by
 // the browser (BeginUpload answers proxy for them).
@@ -360,7 +360,7 @@ var chatFilePlaces = []struct {
 	{"support_images", "support", []chatFileCol{{"file", "content", "object"}}},
 	{"chat_group_images", "chat", []chatFileCol{{"file", "content", "object"}}},
 	{"chat_media", "chat_video", []chatFileCol{{"file", "content", "object"}, {"poster", "poster", "poster_object"}}},
-	{"rider_media", "", []chatFileCol{{"file", "content", ""}, {"poster", "poster", ""}}},
+	{"rider_media", "rider_media", []chatFileCol{{"file", "content", "object"}, {"poster", "poster", "poster_object"}}},
 }
 
 // keepFileSurvivors runs before data keys are destroyed, as keepSurvivors

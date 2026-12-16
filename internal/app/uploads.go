@@ -58,6 +58,13 @@ var uploadKinds = map[string]uploadKind{
 	// a video of a store's chat or the support, and its still: turned into an
 	// MP4 by this server (chat_media.go), never through a ticket
 	"chat_video": {storage.Private, RiderVideoMaxBytes, []string{"video/mp4", jpegOnly}, photoTTL, nil, false},
+	// a voice message of a store's chat or the support: recorded, turned
+	// into an M4A and sealed by this server (chat_media.go)
+	"chat_voice": {storage.Private, RiderVoiceMaxBytes, []string{"audio/mp4"}, photoTTL, nil, false},
+	// the pictures, voice messages and videos of the conversation of an order
+	// with its rider (rider_chat.go), and a video's still: sealed by this
+	// server, never through a ticket
+	"rider_media": {storage.Private, RiderVideoMaxBytes, []string{jpegOnly, "audio/mp4", "video/mp4"}, photoTTL, nil, false},
 	// the rider's photo at the door, the customer's photo of their door, their own picture
 	"proof":  {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
 	"door":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
@@ -511,7 +518,9 @@ func (a *App) putObject(ctx context.Context, store storage.Store, kind string, a
 	}
 	// a customer's file is not the store's; a file the move copies from the
 	// database is counted there already (review 5b80f72 B29-1)
-	if actor.Type != "customer" && actor.Type != "move" {
+	// The files of the conversation of an order with its rider are not the
+	// store's either: they are not counted when kept in the database.
+	if actor.Type != "customer" && actor.Type != "move" && kind != "rider_media" {
 		if err := checkNewStoreUpload(ctx, a.DB, branchID, int64(len(body))); err != nil {
 			return "", err
 		}
@@ -689,6 +698,8 @@ var objectRefs = [][2]string{
 	{"support_images", "object"},
 	{"chat_media", "object"},
 	{"chat_media", "poster_object"},
+	{"rider_media", "object"},
+	{"rider_media", "poster_object"},
 	{"delivery_proofs", "object"},
 	{"customer_address_photos", "object"},
 	{"customer_avatars", "object"},

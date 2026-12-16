@@ -625,3 +625,24 @@ func (a *App) UndoMoveSince(ctx context.Context, afterUpload int64) error {
 	_, err := a.DB.Exec(ctx, `UPDATE uploads SET state='deleted', deleted_at=now() WHERE actor_type='move' AND id > $1 AND state <> 'deleted'`, afterUpload)
 	return err
 }
+
+// MoveColumns lists the columns the move to the object store fills, as
+// "table.column", and the kinds of upload of the sources that are not one.
+func MoveColumns() (cols []string, unknownKinds []string) {
+	for _, s := range moveSources {
+		cols = append(cols, s.table+"."+s.object)
+		if uploadKinds[s.kind].bucket == "" {
+			unknownKinds = append(unknownKinds, s.name+": "+s.kind)
+		}
+	}
+	return cols, unknownKinds
+}
+
+// ObjectRefColumns lists the columns that hold the token of an object, as "table.column".
+func ObjectRefColumns() []string {
+	var out []string
+	for _, r := range objectRefs {
+		out = append(out, r[0]+"."+r[1])
+	}
+	return out
+}

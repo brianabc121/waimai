@@ -93,6 +93,22 @@ func Handler(w Worker) http.Handler {
 		}
 		writeJSON(rw, http.StatusOK, m)
 	})
+	mux.HandleFunc("POST /picture", func(rw http.ResponseWriter, r *http.Request) {
+		in, ok := body(rw, r, PictureInMax+1)
+		if !ok {
+			return
+		}
+		p, err := w.Picture(r.Context(), in)
+		if err != nil {
+			answerError(rw, err)
+			return
+		}
+		h := rw.Header()
+		h.Set("Content-Type", "image/jpeg")
+		h.Set("X-Media-Width", strconv.Itoa(p.W))
+		h.Set("X-Media-Height", strconv.Itoa(p.H))
+		_, _ = rw.Write(p.Data)
+	})
 	mux.HandleFunc("POST /sheet", func(rw http.ResponseWriter, r *http.Request) {
 		in, ok := body(rw, r, maxSheet)
 		if !ok {

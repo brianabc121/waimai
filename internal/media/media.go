@@ -36,6 +36,9 @@ type Worker interface {
 	PDF(ctx context.Context, in io.Reader, maxPages int) (*Pages, error)
 	// Documents says whether PDFs can be drawn (poppler is there).
 	Documents(ctx context.Context) bool
+	// Picture draws a picture fetched from a link again as a JPEG
+	// (picture.go).
+	Picture(ctx context.Context, in []byte) (*Picture, error)
 }
 
 // Recording is a transcoded recording: the file (M4A for a voice message,

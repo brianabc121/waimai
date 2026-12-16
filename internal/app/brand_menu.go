@@ -163,7 +163,7 @@ func (a *App) SaveBrandMenu(ctx context.Context, branchID, brandID int64, actor 
 	seen := map[int64]bool{}
 	for i := range in.Items {
 		it := &in.Items[i]
-		it.Name, it.NameEn = strings.TrimSpace(it.Name), strings.TrimSpace(it.NameEn)
+		it.Name, it.NameEn, it.ImageURL = strings.TrimSpace(it.Name), strings.TrimSpace(it.NameEn), strings.TrimSpace(it.ImageURL)
 		if seen[it.ItemID] {
 			return nil, ErrValidation("a dish is on the menu twice")
 		}
@@ -171,12 +171,22 @@ func (a *App) SaveBrandMenu(ctx context.Context, branchID, brandID int64, actor 
 		if len([]rune(it.Name)) > 80 || len(it.NameEn) > 160 || len(it.ImageURL) > 500 {
 			return nil, ErrValidation("dish name or picture too long")
 		}
+		if it.ImageURL != "" && !validImageRef(it.ImageURL) {
+			return nil, ErrValidation("picture must be an uploaded image or an https link")
+		}
 		if it.Price != nil && (*it.Price < 0 || *it.Price > 100_000_000) {
 			return nil, ErrValidation("price out of range")
 		}
 		if it.CategoryKey != "" && !keys[it.CategoryKey] {
 			return nil, ErrValidation("unknown category")
 		}
+	}
+	pics := make([]*string, len(in.Items))
+	for i := range in.Items {
+		pics[i] = &in.Items[i].ImageURL
+	}
+	if err := a.keepImageLinks(ctx, branchID, pics); err != nil {
+		return nil, err
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND id=$2 FOR UPDATE`, branchID, brandID); err != nil {

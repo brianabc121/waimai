@@ -288,6 +288,7 @@ const dict: Record<string, [string, string]> = {
   'ie.platform_unknown': ['没有这个外卖平台：{n}', 'No delivery platform with prefix {n}'],
   'ie.template_unknown': ['没有这个选项模板：{n}', 'No option template named {n}'], 'ie.templates_too_many': ['选项模板最多 {n} 个', 'At most {n} option templates'],
   'ie.image_invalid': ['图片链接不对，要 https:// 开头', 'Picture links must start with https://'],
+  'ie.image_unreachable': ['图片链接打不开或不是图片', 'A picture link could not be opened or is not a picture'],
   'ie.photos_too_many': ['更多图片最多 {n} 张', 'At most {n} more pictures'], 'ie.details_too_long': ['商品详情最多 {n} 字', 'Details: at most {n} characters'],
   'ie.spec_invalid': ['规格“{n}”写法不对', 'Options "{n}" are not in the right form'],
   // dine-in

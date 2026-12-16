@@ -103,7 +103,7 @@ func TestChatFilesSurvivors(t *testing.T) {
 	// a rider's picture, in the database
 	rtok, err := a.AddRiderChatImage(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, pic)
 	noErr(t, err)
-	_, err = a.DB.Exec(ctx, `UPDATE rider_media SET content=$2, sealed_key=$3 WHERE token=$1`, rtok, reseal("rider_media", "file", rtok, pic), key)
+	_, err = a.DB.Exec(ctx, `UPDATE rider_media SET content=$2, object=NULL, sealed_key=$3 WHERE token=$1`, rtok, reseal("rider_media", "file", rtok, pic), key)
 	noErr(t, err)
 	// a store chat's picture, in the bucket
 	ctok, err := a.AddChatImage(ctx, "customer", s.branchID, cid, app.Upload{Data: pic, By: app.UploadActor{Type: "customer", ID: cid}})

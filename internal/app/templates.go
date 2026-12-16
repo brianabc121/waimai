@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -53,10 +52,8 @@ func (t *Template) normalize() error {
 		if u == "" {
 			continue
 		}
-		p, err := url.Parse(u)
 		// A path on this site ("/demo/logo.jpg") is as good as an https address.
-		local := err == nil && p.Scheme == "" && p.Host == "" && strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//")
-		if err != nil || len(u) > 500 || !(local || (p.Scheme == "https" && p.Host != "")) {
+		if len(u) > 500 || !validImageRef(u) {
 			return ErrValidation("image links must be https addresses of at most 500 characters")
 		}
 	}
@@ -139,6 +136,9 @@ func (a *App) SaveTemplateDraft(ctx context.Context, branchID int64, channel str
 		return err
 	}
 	if err := t.normalize(); err != nil {
+		return err
+	}
+	if err := a.keepImageLinks(ctx, branchID, []*string{&t.LogoURL, &t.CoverURL}); err != nil {
 		return err
 	}
 	draft, _ := json.Marshal(t)

@@ -239,6 +239,10 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 			return 0, err
 		}
 	}
+	// pictures on other sites: a copy is kept here (image_links.go)
+	if err := a.keepImageLinks(ctx, branchID, []*string{&in.ImageURL}, photos); err != nil {
+		return 0, err
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		// a good from the head office changes only at the head office; the
 		// store sets its price, on sale and sold out (docs/CHAIN_DESIGN.md §7.3)

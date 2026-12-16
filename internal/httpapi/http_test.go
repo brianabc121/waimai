@@ -921,7 +921,7 @@ func TestTemplatesOverHTTP(t *testing.T) {
 	owner.want(409, "NO_DRAFT", "POST", b1+"/delivery/publish", map[string]any{})
 
 	// a saved draft is not visible to guests
-	owner.want(200, "", "PUT", b1+"/delivery", map[string]any{"layout": "featured", "theme_color": "#0B7285", "cover_url": "https://example.com/c.jpg"})
+	owner.want(200, "", "PUT", b1+"/delivery", map[string]any{"layout": "featured", "theme_color": "#0B7285", "cover_url": "/demo/c.jpg"})
 	if look("delivery")["layout"] != "list" {
 		t.Fatal("draft leaked to the storefront")
 	}
@@ -933,7 +933,7 @@ func TestTemplatesOverHTTP(t *testing.T) {
 	// publishing delivery changes delivery only
 	cashier.want(403, "FORBIDDEN", "POST", b1+"/delivery/publish", map[string]any{})
 	owner.want(200, "", "POST", b1+"/delivery/publish", map[string]any{})
-	if d := look("delivery"); d["layout"] != "featured" || d["theme_color"] != "#0b7285" || d["cover_url"] != "https://example.com/c.jpg" {
+	if d := look("delivery"); d["layout"] != "featured" || d["theme_color"] != "#0b7285" || d["cover_url"] != "/demo/c.jpg" {
 		t.Fatalf("published: %v", d)
 	}
 	if look("qr")["layout"] != "list" || look("ipad")["layout"] != "grid" {
