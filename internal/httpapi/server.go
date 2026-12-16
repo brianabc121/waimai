@@ -609,6 +609,11 @@ func (s *Server) Router() *gin.Engine {
 	// a rider back at the store: the orders they carried, the cash they hold (PS2, PS3)
 	auth.POST("/merchant/branches/:bid/riders/:rid/back", s.riderBack)
 	auth.POST("/merchant/branches/:bid/riders/:rid/hand-in", s.riderHandIn)
+	// an outside courier, how busy the store is (PS5–PS7)
+	auth.PUT("/merchant/branches/:bid/dispatch/busy", s.dispatchBusy)
+	auth.POST("/merchant/orders/:id/courier", s.courierHand)
+	auth.POST("/merchant/orders/:id/courier/done", s.courierDone)
+	auth.POST("/merchant/orders/:id/courier/cancel", s.courierCancel)
 
 	// dine-in: tables, sessions, bills
 	auth.GET("/merchant/branches/:bid/tables", s.listTables)

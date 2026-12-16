@@ -6,7 +6,7 @@
 // order's own "due" from the server.
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
-import { money, t, whenText } from '../i18n'
+import { money, t, toMinor, whenText } from '../i18n'
 import { useLive } from '../live'
 import { useNow } from '../now'
 import { stableKey } from '../retry'
@@ -20,6 +20,7 @@ import { addrText } from '../place'
 import '../orderFields'
 import OrderEditPanel from './OrderEditPanel.vue'
 import DispatchBack from './DispatchBack.vue'
+import DispatchCourier from './DispatchCourier.vue'
 import '../orders'
 
 const PlatformOrderView = defineAsyncComponent(() => import('./PlatformOrderView.vue'))
@@ -59,14 +60,26 @@ const later = computed(() => col('later').sort((a, b) => new Date(a.release_at!)
 const mid = computed(() => col('mid').sort((a, b) => Number(unassigned(b)) - Number(unassigned(a)) || at(a) - at(b)))
 const right = computed(() => col('right'))
 const tripStart = (o: Order) => new Date(o.handed_off_at ?? o.delivery?.picked_up_at ?? o.created_at).getTime()
-// on the road, by rider: the one who left first on top
+// on the road, by rider, or by outside courier (§20; ids below 0): the one who left first on top
+const courierOf = (o: Order) => board.value?.couriers?.[String(o.id)]
+type Group = { id: number; name: string; phone: string; orders: Order[]; courier?: string; fee: number }
 const rightFor = ref(0)
 const groups = computed(() => {
-  const m = new Map<number, { id: number; name: string; phone: string; orders: Order[] }>()
+  const m = new Map<string, Group>(), services: string[] = []
   for (const o of right.value) {
-    const id = o.delivery?.rider_id ?? 0
-    const g = m.get(id) ?? { id, name: o.delivery?.rider_name ?? '', phone: o.delivery?.rider_phone ?? '', orders: [] }
-    g.orders.push(o); m.set(id, g)
+    const c = courierOf(o)
+    let key: string, g: Group
+    if (c) {
+      if (!services.includes(c.service)) services.push(c.service)
+      key = 'c:' + c.service
+      g = m.get(key) ?? { id: -(services.indexOf(c.service) + 1), name: t('dsp.cr.group', { s: c.service }), phone: '', orders: [], courier: c.service, fee: 0 }
+      g.fee += c.fee
+    } else {
+      const id = o.delivery?.rider_id ?? 0
+      key = 'r:' + id
+      g = m.get(key) ?? { id, name: o.delivery?.rider_name ?? '', phone: o.delivery?.rider_phone ?? '', orders: [], fee: 0 }
+    }
+    g.orders.push(o); m.set(key, g)
   }
   const out = [...m.values()]
   for (const g of out) g.orders.sort((a, b) => tripStart(a) - tripStart(b))
@@ -219,6 +232,60 @@ const backing = computed(() => {
 })
 function backDone(msg: string) { backFor.value = 0; say(msg); void refreshNow() }
 
+// ---- an outside courier (§20, Q13, PS5, PS6) ----
+const couriering = ref(false)
+function courierSent(msg: string) { couriering.value = false; picked.value = []; say(msg); void refreshNow() }
+function courierDone(o: Order) {
+  const c = courierOf(o)
+  if (c && confirm(t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }))) void courierAct(o, 'done', {})
+}
+function courierCancel(o: Order) {
+  const c = courierOf(o)
+  if (!c) return
+  const s = prompt(t('dsp.cr.cancel_q', { s: c.service, no: o.public_no }), (c.fee / 100).toFixed(2))
+  if (s === null) return
+  const fee = toMinor(s)
+  if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.need'); return }
+  void courierAct(o, 'cancel', { fee })
+}
+async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string, unknown>) {
+  error.value = ''
+  try {
+    await post(`/merchant/orders/${o.id}/courier/${what}`, body)
+  } catch (e) {
+    error.value = e instanceof ApiError && e.code === 'NOT_PAID' ? `${o.public_no}: ${t('dsp.cr.not_paid')}` : `${o.public_no}: ${(e as Error).message}`
+  }
+  await refreshNow()
+}
+
+// ---- the orders on the same way (Q7): the desk adds them itself ----
+const nearOf = (o: Order) => unassigned(o) ? board.value?.near?.[String(o.id)] : undefined
+const nearText = (o: Order) => {
+  const n = nearOf(o)
+  return !n ? '' : n.zone || !n.m ? t('dsp.near.zone', { no: n.no }) : t('dsp.near.m', { no: n.no, d: km(n.m) })
+}
+
+// ---- how busy the store is (Q14, PS7): the promised times and what customers are told, never money ----
+const busyLevel = computed(() => board.value?.busy?.level ?? 1)
+const busyMinutes = computed(() => board.value?.busy?.minutes ?? [-15, 0, 15, 30])
+const signed = (m: number) => m > 0 ? `+${m}` : m < 0 ? `−${-m}` : '0'
+async function setBusy(level: number) {
+  if (level === busyLevel.value) return
+  error.value = ''
+  try { await api('PUT', `/merchant/branches/${bid}/dispatch/busy`, { level }) } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+}
+async function editBusy() {
+  const s = prompt(t('dsp.busy.edit_q'), busyMinutes.value.join(', '))
+  if (s === null) return
+  const mins = s.split(/[,，\s]+/).filter(Boolean).map(x => Number(x.replace('−', '-')))
+  if (mins.length !== 4 || mins.some((m, i) => !Number.isInteger(m) || m < -60 || m > 120 || (i > 0 && m < mins[i - 1]))) {
+    error.value = t('dsp.busy.bad'); return
+  }
+  try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { busy_minutes: mins }) } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+}
+
 // ---- changing the address (§9): the order edit panel ----
 const editing = ref<Order | null>(null)
 const canEdit = (o: Order) => can('order.edit') && !o.platform && o.kind !== 'parcel'
@@ -295,6 +362,12 @@ const when = (iso: string) => whenText(iso, tz.value)
         <span class="d-st">{{ t('dsp.s.road') }} <b>{{ right.length }}</b></span>
         <span class="d-st" :class="{ bad: lateCount }" data-testid="dp-late">{{ t('dsp.s.late') }} <b>{{ lateCount }}</b></span>
         <span class="d-st">{{ t('dsp.s.done') }} <b>{{ board?.delivered_today ?? 0 }}</b></span>
+        <span class="sp"></span>
+        <span class="d-busy" data-testid="dp-busy" :title="t('dsp.busy.hint')">
+          <span class="l">{{ t('dsp.busy') }}</span>
+          <button v-for="(m, i) in busyMinutes" :key="i" type="button" :class="{ on: busyLevel === i }" :data-busy="i" :disabled="!handles" @click="setBusy(i)">{{ t('dsp.busy.' + i) }} {{ signed(m) }}</button>
+          <button v-if="can('settings')" type="button" class="ed" data-testid="dp-busy-edit" @click="editBusy">{{ t('dsp.busy.edit') }}</button>
+        </span>
       </div>
 
       <div v-if="error" class="banner bad" data-testid="dp-error">{{ error }}</div>
@@ -363,7 +436,8 @@ const when = (iso: string) => whenText(iso, tz.value)
         <!-- middle: packed, waiting for a rider -->
         <section class="d-col c-mid" data-testid="dp-mid">
           <div class="d-ch"><h2>{{ t('dsp.c.mid') }}<small>{{ t('dsp.c.mid_sub') }}</small></h2><span class="cnt">{{ mid.length }}</span><span class="sp"></span>
-            <button v-if="showPlatform" type="button" class="btn small" data-testid="dp-platform" @click="placing = true">＋ {{ t('dsp.platform_order') }}</button></div>
+            <button v-if="showPlatform" type="button" class="btn small" data-testid="dp-platform" @click="placing = true">＋ {{ t('dsp.platform_order') }}</button>
+            <button v-if="handles" type="button" class="btn small" :disabled="!picked.length" :title="t('dsp.cr.hint')" data-testid="dp-courier" @click="couriering = true">{{ t('dsp.cr.btn') }}</button></div>
           <div v-if="handles" class="d-tools" :class="{ act: picked.length }" data-testid="dp-tools">
             <label class="ck"><input type="checkbox" :checked="allPicked" :disabled="!mid.some(pickable)" data-testid="dp-pick-all" @change="toggleAll">{{ t('dsp.picked', { n: picked.length }) }}</label>
             <select v-model.number="riderId" class="d-sel" data-testid="dp-rider">
@@ -396,6 +470,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
                   <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
                   <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}{{ o.delivery?.fail_reason ? ' · ' + o.delivery.fail_reason : '' }}</span>
+                  <span v-if="nearOf(o)" class="d-near" data-testid="dp-near"><i>{{ t('dsp.near') }}</i>{{ nearText(o) }}</span>
                 </template>
               </span>
               <span class="c"><button v-if="canEdit(o)" type="button" class="d-ib" :class="{ red: addrMarked(o) }" :title="t('oe.btn')" :data-edit="o.public_no" @click="editing = o">✎</button></span>
@@ -423,12 +498,13 @@ const when = (iso: string) => whenText(iso, tz.value)
               <button v-for="g in groups" :key="g.id" type="button" :class="{ on: rightFor === g.id }" @click="rightFor = g.id">{{ g.name }} {{ g.orders.length }}</button></span></div>
           <div class="d-body">
             <template v-for="g in shownGroups" :key="g.id">
-              <div class="d-gh" :data-group="g.name">
-                <b>{{ g.name }}</b><span class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
+              <div class="d-gh" :class="{ cr: g.courier }" :data-group="g.name" :data-courier="g.courier">
+                <b>{{ g.name }}</b><span v-if="g.courier" class="m">{{ t('dsp.cr.group_meta', { n: g.orders.length, fee: money(g.fee, cur) }) }}</span>
+                <span v-else class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
                 <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
                 <span class="sp"></span>
                 <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
-                <button v-if="handles && g.id" type="button" class="d-bk ok" data-testid="dp-back" @click="backFor = g.id">{{ t('dsp.bk.btn') }}</button>
+                <button v-if="handles && g.id > 0" type="button" class="d-bk ok" data-testid="dp-back" @click="backFor = g.id">{{ t('dsp.bk.btn') }}</button>
               </div>
               <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
                 <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'right') }) }}
@@ -443,11 +519,16 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
                   <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
                   <span v-if="o.fulfillment_status === 'arrived'" class="d-tg blue">{{ t('dsp.arrived', { n: minsFrom(o.delivery?.arrived_at, now) }) }}</span>
-                  <span v-if="atStore.has(o.id)" class="d-tg">{{ t('dsp.at_store') }}</span></span>
+                  <span v-if="atStore.has(o.id)" class="d-tg">{{ t('dsp.at_store') }}</span>
+                  <span v-if="courierOf(o)" class="d-cr" data-testid="dp-courier-ref">{{ courierOf(o)!.ref }}<a v-if="courierOf(o)!.track_url" :href="courierOf(o)!.track_url" target="_blank" rel="noopener noreferrer"> · {{ t('dsp.cr.track_link') }} ↗</a></span></span>
                 <span class="c"><button v-if="canEdit(o)" type="button" class="d-ib" :class="{ red: addrMarked(o) }" :title="t('oe.btn')" :data-edit="o.public_no" @click="editing = o">✎</button></span>
                 <span class="c acts">
                   <button v-if="handles && atStore.has(o.id)" type="button" class="d-bk" data-testid="dp-undo" @click="undo(o)">↶ {{ t('dsp.undo') }}</button>
                   <button v-if="handles && o.delivery" type="button" class="d-bk" data-testid="dp-fail" @click="openFail(o)">{{ t('dsp.fail') }}</button>
+                  <template v-if="handles && courierOf(o)">
+                    <button type="button" class="d-bk ok" data-testid="dp-courier-done" @click="courierDone(o)">{{ t('dsp.cr.delivered') }}</button>
+                    <button type="button" class="d-bk" data-testid="dp-courier-cancel" @click="courierCancel(o)">{{ t('dsp.cr.cancel') }}</button>
+                  </template>
                 </span>
               </div>
             </template>
@@ -478,6 +559,8 @@ const when = (iso: string) => whenText(iso, tz.value)
         <PlatformOrderView />
       </div>
     </div>
+
+    <DispatchCourier v-if="couriering" :orders="pickedOrders" :currency="cur" @close="couriering = false" @done="courierSent" />
 
     <DispatchBack v-if="backing" :key="'bk' + backing.id" :branch-id="bid" :rider-id="backing.id" :name="backing.name" :orders="backing.orders"
       :held="backing.held" :currency="cur" @close="backFor = 0" @changed="refreshNow" @done="backDone" />
@@ -517,6 +600,17 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-dot.in { background: #2fb05a; } .d-dot.away { background: #d99a1e; } .d-dot.out { background: #3a7bd5; } .d-dot.lost { background: #b9b2a9; } .d-dot.off { background: #d6d0c8; }
 .d-more { display: flex; align-items: center; padding: 0 10px; border: 1px dashed #d9c7ae; border-radius: 11px; color: #6b5a4e; font-size: 12.5px; white-space: nowrap; background: none; cursor: pointer; flex: none; }
 
+.d-busy { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); font-size: 12.5px; }
+.d-busy .l { padding: 4px 9px; color: #6b5a4e; background: #f3ece2; white-space: nowrap; }
+.d-busy button { font: inherit; font-size: 12.5px; border: 0; border-inline-start: 1px solid var(--line); background: none; padding: 4px 9px; color: #4a3a30; cursor: pointer; white-space: nowrap; }
+.d-busy button.on { background: #2f1810; color: #fff; font-weight: 800; }
+.d-busy button:disabled:not(.on) { cursor: default; opacity: .7; }
+.d-busy button.ed { color: var(--d-blue); }
+.d-near { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #1f5e3a; }
+.d-near i { font-style: normal; font-weight: 800; color: #fff; background: #2f8a55; border-radius: 50%; width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; }
+.d-cr { font-size: 11.5px; color: var(--muted); }
+.d-cr a { color: var(--d-blue); }
+.d-gh.cr { background: #f3eee6; }
 .d-ptabs { display: none; }
 .d-cols { display: grid; gap: 10px; grid-template-columns: minmax(0, .8fr) minmax(0, 1.8fr) minmax(0, 1.4fr); align-items: start; }
 .d-col { background: var(--card); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }

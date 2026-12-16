@@ -367,7 +367,7 @@ func TestPricingCheckSamples(t *testing.T) {
 				{Kind: "set_total", Stage: StageRound, Amount: 35050},
 				{Kind: "cash_round", Stage: StageCash, Amount: 50}}},
 			want{goods: 3000, round: 4850, cash: 50, total: 35000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
-		// PS-S1–PS-S3, PS-S5 (docs/DISPATCH_DESIGN.md §13.2; rules PS1–PS4): the dispatch desk
+		// PS-S1–PS-S6 (docs/DISPATCH_DESIGN.md §13.2; rules PS1–PS7): the dispatch desk
 		// works out no money, the orders are what the engine makes of them, 马卡蒂 CBD 49.00, no
 		// tax: A 330 + 49 = 379.00, B 207 + 49 = 256.00, C 199.50 + 49 = 248.50, F 251 + 49 =
 		// 300.00. At the door A 379.00, B 0 (paid when ordered), C 248.50 − 100.00 of the
@@ -399,6 +399,18 @@ func TestPricingCheckSamples(t *testing.T) {
 			Adjustments: []Adjustment{{Kind: "set_total", Stage: StageRound, Amount: 17960},
 				{Kind: "cash_round", Stage: StageCash, Amount: 60}}},
 			want{round: 40, cash: 60, tax: 1929, total: 17900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{1929}}},
+		// PS-S4 (rules PS5, PS6): an outside courier takes D, paid online; E, cash at the door, is refused.
+		// The courier's 95.00 is in no total: what the order costs is the same.
+		{"PS-S4 D 在线付清，交 Lalamove", Input{
+			Lines: []Line{{Key: "d", Amount: 37100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 42000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S4 E 货到付款，不能交跑腿", Input{
+			Lines: []Line{{Key: "e", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S6 (rule PS7): very busy is +30 minutes; the same cart costs the same, 330.00 + 49.00.
+		{"PS-S6 很忙：时间多 30 分钟，钱一样", Input{
+			Lines: []Line{{Key: "a", Amount: 33000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 37900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{

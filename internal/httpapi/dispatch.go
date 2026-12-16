@@ -47,22 +47,103 @@ func (s *Server) dispatchAssign(c *gin.Context) {
 	c.JSON(200, gin.H{"orders": orders})
 }
 
+// dispatchSettings sets the most orders a trip holds before the desk warns
+// and what each level of busy adds (the owner's, Q6, Q14); either or both.
 func (s *Server) dispatchSettings(c *gin.Context) {
 	bid, ok := branchScope(c, pSettings)
 	if !ok {
 		return
 	}
 	var in struct {
-		TripMax int `json:"trip_max"`
+		TripMax     *int  `json:"trip_max"`
+		BusyMinutes []int `json:"busy_minutes"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	if err := s.App.SetTripMax(c, bid, in.TripMax, staffActor(c)); err != nil {
+	if in.TripMax == nil && in.BusyMinutes == nil {
+		fail(c, app.ErrValidation("say trip_max or busy_minutes"))
+		return
+	}
+	if in.TripMax != nil {
+		if err := s.App.SetTripMax(c, bid, *in.TripMax, staffActor(c)); err != nil {
+			fail(c, err)
+			return
+		}
+	}
+	if in.BusyMinutes != nil {
+		if err := s.App.SetBusyMinutes(c, bid, in.BusyMinutes, staffActor(c)); err != nil {
+			fail(c, err)
+			return
+		}
+	}
+	c.JSON(200, gin.H{"trip_max": in.TripMax, "busy_minutes": in.BusyMinutes})
+}
+
+// dispatchBusy says how busy the store is now (Q14): who runs the desk.
+func (s *Server) dispatchBusy(c *gin.Context) {
+	bid, ok := branchScope(c, pDispatchAct)
+	if !ok {
+		return
+	}
+	var in struct {
+		Level *int `json:"level"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if in.Level == nil {
+		fail(c, app.ErrValidation("level is required"))
+		return
+	}
+	out, err := s.App.SetBusy(c, bid, *in.Level, staffActor(c))
+	reply(c, out, err)
+}
+
+// courierHand sends a packed order with an outside courier (PS5).
+func (s *Server) courierHand(c *gin.Context) {
+	id, ok := s.orderScope(c, pDispatchAct)
+	if !ok {
+		return
+	}
+	var in app.CourierInput
+	if !bind(c, &in) {
+		return
+	}
+	o, err := s.App.HandToCourier(c, id, in, staffActor(c))
+	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"trip_max": in.TripMax})
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
+// courierDone: the courier delivered it (PS6).
+func (s *Server) courierDone(c *gin.Context) {
+	s.orderCmd(c, pDispatchAct, func(id int64, _ orderCommand) (*app.Order, error) {
+		return s.App.CourierDone(c, id, staffActor(c))
+	})
+}
+
+// courierCancel: the courier did not take it, or brought it back (PS6).
+func (s *Server) courierCancel(c *gin.Context) {
+	id, ok := s.orderScope(c, pDispatchAct)
+	if !ok {
+		return
+	}
+	var in struct {
+		Fee  *int64 `json:"fee"`
+		Note string `json:"note"`
+	}
+	if c.Request.ContentLength != 0 && !bind(c, &in) {
+		return
+	}
+	o, err := s.App.CourierCancel(c, id, in.Fee, in.Note, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
 }
 
 func (s *Server) unassignRider(c *gin.Context) {

@@ -197,3 +197,77 @@ func TestRiderBackOverHTTP(t *testing.T) {
 	}
 	owner.want(409, "NOTHING_HELD", "POST", handIn, map[string]any{"returned": 0}, "Idempotency-Key", uniq("k"))
 }
+
+// An outside courier and how busy the store is over HTTP
+// (docs/DISPATCH_DESIGN.md §20, PS5–PS7): the order desk hands over, only
+// an order with nothing to collect at the door; the busy level is the
+// desk's, its minutes the owner's; a key never writes a courier down.
+func TestCourierOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
+	board := fmt.Sprintf("/merchant/branches/%d/dispatch", f.branchID)
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code='PH' WHERE id=$1`, f.branchID); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := a.PayOptions(ctx, f.branchID)
+	noErr(t, err)
+	var gcash int64
+	for _, c := range opts.Channels {
+		if c.Name == "GCash" {
+			gcash = c.ID
+		}
+	}
+	var ownerID int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, f.owner).Scan(&ownerID))
+	out, err := a.PlaceStaffOrder(ctx, f.branchID, app.Actor{Type: "staff", ID: ownerID}, uniq("k"), app.StaffOrderInput{
+		Member: app.MemberInput{Phone: "+639181120302", Source: "wechat", AddressLine: "1 Ayala Ave"}, ServiceType: "delivery",
+		ZoneID: &f.zoneID, Accept: true, Items: []app.StaffLine{{ItemID: f.itemID, Qty: 1}},
+		Pay: &app.PayInput{Type: "online", ChannelID: gcash}})
+	noErr(t, err)
+	paid := out.Order.ID
+	packed(t, paid)
+	unpaid, _ := f.order(t, verifiedCustomer(t))
+	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", unpaid), map[string]any{})
+	packed(t, unpaid)
+
+	in := map[string]any{"service": "Lalamove", "ref": "LLM-1", "track_url": "https://share.lalamove.com/1", "fee": 9500}
+	url := func(id int64, s string) string { return fmt.Sprintf("/merchant/orders/%d/courier%s", id, s) }
+	kitchen.want(403, "FORBIDDEN", "POST", url(paid, ""), in)
+	desk.want(409, "NOT_PAID", "POST", url(unpaid, ""), in)
+	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": "Lalamove"})
+	o := desk.want(200, "", "POST", url(paid, ""), in)
+	if o["fulfillment_status"] != "out_for_delivery" {
+		t.Fatalf("handed %v", o["fulfillment_status"])
+	}
+	b := desk.want(200, "", "GET", board, nil)
+	j, _ := b["couriers"].(map[string]any)[fmt.Sprint(paid)].(map[string]any)
+	if j == nil || j["fee"].(float64) != 9500 || j["service"] != "Lalamove" {
+		t.Fatalf("the board's couriers %v", b["couriers"])
+	}
+	o = desk.want(200, "", "POST", url(paid, "/done"), nil)
+	if o["fulfillment_status"] != "delivered" || o["payment_status"] != "paid" {
+		t.Fatalf("done %v %v", o["fulfillment_status"], o["payment_status"])
+	}
+	// a courier gone: the order was delivered; another tap of cancel says so
+	desk.want(409, "NO_COURIER", "POST", url(paid, "/cancel"), map[string]any{"fee": 0})
+
+	// how busy: the desk says so, the owner sets the minutes
+	busy := fmt.Sprintf("/merchant/branches/%d/dispatch/busy", f.branchID)
+	kitchen.want(403, "FORBIDDEN", "PUT", busy, map[string]any{"level": 2})
+	desk.want(422, "VALIDATION", "PUT", busy, map[string]any{})
+	if r := desk.want(200, "", "PUT", busy, map[string]any{"level": 2}); r["level"].(float64) != 2 {
+		t.Fatalf("busy %v", r)
+	}
+	settings := board + "/settings"
+	desk.want(403, "FORBIDDEN", "PUT", settings, map[string]any{"busy_minutes": []int{-10, 0, 20, 40}})
+	owner.want(422, "VALIDATION", "PUT", settings, map[string]any{})
+	owner.want(422, "VALIDATION", "PUT", settings, map[string]any{"busy_minutes": []int{0, 10}})
+	owner.want(200, "", "PUT", settings, map[string]any{"busy_minutes": []int{-10, 0, 20, 40}})
+	owner.want(200, "", "PUT", settings, map[string]any{"trip_max": 4})
+	b = desk.want(200, "", "GET", board, nil)
+	bz := b["busy"].(map[string]any)
+	if bz["level"].(float64) != 2 || bz["minutes"].([]any)[2].(float64) != 20 || b["trip_max"].(float64) != 4 {
+		t.Fatalf("board busy %v trip %v", bz, b["trip_max"])
+	}
+}

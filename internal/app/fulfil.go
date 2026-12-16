@@ -704,10 +704,13 @@ func deliverInput(collected int64, pay *PayInput) error {
 // deliverTx records the locked order delivered by its rider, and the cash
 // they took at the door, under the rider's name whoever taps it: the rider
 // at the door, or the desk for a rider back at the store (dispatch PS2).
-// Only the rider at the door leaves where they handed it over.
+// Only the rider at the door leaves where they handed it over. An outside
+// courier (no task, no rider: PS6) takes no cash at all.
 func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, riderID, collected int64, pay *PayInput, actor Actor) error {
-	if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
-		return err
+	if taskID != 0 {
+		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
+			return err
+		}
 	}
 	if err := returnOverpaid(ctx, tx, o.ID); err != nil {
 		return err
@@ -758,6 +761,10 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		}
 		paid, collected = "paid", 0
 	} else if o.Payment == "unpaid" {
+		if riderID == 0 {
+			// a courier collects nothing for the store (PS5)
+			return errNotPaid
+		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='cash' WHERE id=$1 AND pay_type=''`, o.ID); err != nil {
 			return err
 		}
@@ -809,13 +816,20 @@ func (a *App) deliverTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID, 
 		return err
 	}
 	detail := map[string]any{"amount_due": due, "amount_collected": collected}
-	if actor.Type != "rider" {
+	if actor.Type != "rider" && riderID != 0 {
 		detail["rider_id"] = riderID
+	}
+	if riderID == 0 {
+		detail["courier"] = true
 	}
 	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.delivered", detail); err != nil {
 		return err
 	}
-	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
+	var riders []int64
+	if riderID != 0 {
+		riders = []int64{riderID}
+	}
+	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 }
 
 func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, reason string) (*Order, error) {

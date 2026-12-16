@@ -580,6 +580,12 @@ type DispatchBoard struct {
 	// (PS1): the page adds up no money.
 	DueMid   int64 `json:"due_mid"`
 	DueRight int64 `json:"due_right"`
+	// Couriers: the outside couriers on the way, by order (PS5); Near: the
+	// packed orders nobody has yet that are on the same way as another (Q7);
+	// Busy: how busy the store says it is (Q14).
+	Couriers map[int64]*CourierJob `json:"couriers"`
+	Near     map[int64]NearOrder   `json:"near"`
+	Busy     DispatchBusy          `json:"busy"`
 	// Pending: orders not accepted yet; DeliveredToday: delivered since
 	// midnight on the store's clock.
 	Pending        int       `json:"pending"`
@@ -597,7 +603,8 @@ const dispatchWhere = `o.branch_id=$1 AND o.acceptance_status = 'accepted' AND (
 	OR (o.kind = 'parcel' AND o.service_type = 'delivery'
 		AND (o.fulfillment_status IN ('awaiting_handoff','delivery_failed')
 			OR (o.fulfillment_status IN ('out_for_delivery','arrived')
-				AND EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status IN ('picked_up','arrived')))))
+				AND (EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status IN ('picked_up','arrived'))
+					OR EXISTS (SELECT 1 FROM courier_jobs c WHERE c.order_id = o.id AND c.status = 'active')))))
 	OR (o.kind = 'goods' AND o.order_type = 'platform' AND o.platform_pickup = 'rider'
 		AND o.fulfillment_status IN ('none','awaiting_pickup')))`
 
@@ -616,9 +623,11 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 			b.DueRight += boardDue(o)
 		}
 	}
+	// how busy the store was when it was accepted moves the promise (Q14);
+	// an order asked for a time is promised that time
 	rows, err := a.DB.Query(ctx, `SELECT o.id, COALESCE(o.scheduled_for,
 			COALESCE(o.accepted_at, o.created_at) + make_interval(mins => br.prep_minutes
-				+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) ELSE 0 END))
+				+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) + `+busyAtSQL+` ELSE 0 END))
 		FROM orders o JOIN branches br ON br.id = o.branch_id LEFT JOIN delivery_zones z ON z.id = o.zone_id
 		WHERE `+dispatchWhere, branchID)
 	if err != nil {
@@ -646,6 +655,15 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 		return nil, err
 	}
 	if b.Riders, b.Store, err = a.RiderQueue(ctx, branchID); err != nil {
+		return nil, err
+	}
+	if b.Couriers, err = couriersOn(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	if b.Near, err = nearOrders(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
+	if b.Busy, err = readBusy(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
 	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders,
