@@ -61,6 +61,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/worker">{{ t('ad.worker') }}<span v-if="monitor.failedJobs" class="badge" data-testid="failed-badge">{{ monitor.failedJobs }}</span></router-link>
       <div class="grp">{{ t('ad.g_open') }}</div>
       <router-link to="/admin/open-api" data-testid="nav-open-api">{{ t('ad.oa.nav') }}</router-link>
+      <router-link to="/admin/open-partners" data-testid="nav-open-partners">{{ t('ad.op.nav') }}</router-link>
       <router-link to="/admin/open-limits" data-testid="nav-open-limits">{{ t('ad.ol.nav') }}</router-link>
       <div class="grp">{{ t('ad.g_merchants') }}</div>
       <router-link to="/admin/merchants">{{ t('ad.merchants') }}<span v-if="monitor.newStores" class="badge" data-testid="new-stores-badge">{{ monitor.newStores }}</span></router-link>

@@ -1,0 +1,306 @@
+// The open API's pushed orders, batch 5 (docs/OPEN_API_DESIGN.md §5.3, §5.4,
+// §7, §9.2, mockups 05, 06, 12), in a real browser, at a merchant of its own,
+// with the delivery platform's server played from here (a callback receiver
+// on this machine; the API runs with WEBHOOK_LOCAL=true):
+//  - the platform's 开放平台 › 接入方: a partner made for Grab with its
+//    callback address, the client secret and the callback secret shown once;
+//    测试回调 gets through, signed with that secret;
+//  - the owner's 开放接口 › 外卖平台接入: Grab not connected; a binding code
+//    after the password, 8 characters (ABCD-EFGH), 30 minutes; the partner connects with
+//    it and the shop's number shows;
+//  - three orders pushed: one as priced, one whose customer paid ₱0.50 less
+//    (金额不符), one with an item we do not know (未对应); the list, its
+//    filters and today's numbers; the order desk shows where it came from,
+//    the platform's amount and the difference, the line not matched;
+//  - the item matched to ours: the order's line is ours now, the number known;
+//  - 对账 lists the order whose amount differs;
+//  - the platform's 调用监控 › 平台推单: the partner's numbers, the order as it
+//    came; 接入方 lists the order that differs and the callback sent for an
+//    item sold out; paused with a reason, the push is refused; its own limit
+//    for pushes set from 单独调 on 额度规则.
+// Usage: BASE_URL=http://localhost:8080 node e2e/open_platform.cjs   (API with WEBHOOK_LOCAL=true)
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+const http = require('node:http')
+const crypto = require('node:crypto')
+
+;(async () => {
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+const SOFT = process.env.SOFT === '1'
+const failed = []
+let parts = 0
+const part = async (name, fn) => {
+  parts++
+  try { await fn() } catch (e) {
+    if (!SOFT) throw e
+    failed.push(name)
+    console.log(`✗ ${name}: ${String(e.message).split('\n')[0]}`)
+  }
+}
+
+// ---- the platform's callback receiver ----
+const got = []
+const receiver = http.createServer((req, res) => {
+  const chunks = []
+  req.on('data', c => chunks.push(c))
+  req.on('end', () => {
+    const raw = Buffer.concat(chunks).toString('utf8')
+    got.push({ path: req.url, headers: req.headers, raw, body: JSON.parse(raw || 'null') })
+    res.writeHead(204)
+    res.end()
+  })
+})
+await new Promise(r => receiver.listen(0, '127.0.0.1', r))
+const HOOK = `http://127.0.0.1:${receiver.address().port}/cb`
+function signedBy(g, secret) {
+  const key = Buffer.from(secret.replace(/^whsec_/, ''), 'base64')
+  const want = crypto.createHmac('sha256', key).update(`${g.headers['webhook-id']}.${g.headers['webhook-timestamp']}.${g.raw}`).digest('base64')
+  return String(g.headers['webhook-signature']).split(' ').includes('v1,' + want)
+}
+
+async function open(viewport) {
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  const page = await ctx.newPage()
+  if (SOFT) page.setDefaultTimeout(8000)
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource|ERR_/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept())
+  return page
+}
+async function login(page, user) {
+  await page.goto(BASE + '/login')
+  for (let i = 0; ; i++) {
+    await page.fill('input[autocomplete=username]', user)
+    await page.fill('input[type=password]', 'demo1234')
+    const res = page.waitForResponse(r => r.url().endsWith('/auth/login'))
+    await page.click('button.primary')
+    if ((await res).status() !== 429 || i >= 5) break
+    await page.waitForTimeout(7000)
+  }
+  await page.waitForURL(u => !/\/login/.test(u.pathname))
+}
+const api = (page, method, path, body) => page.evaluate(async ([method, path, body]) => {
+  const r = await fetch('/api/v1' + path, { method, headers: { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined })
+  return { status: r.status, body: await r.json().catch(() => null) }
+}, [method, path, body])
+// the platform's own server, from here
+let token = ''
+async function platform(method, path, body) {
+  const r = await fetch(BASE + '/platform/v1' + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined })
+  return { status: r.status, body: await r.json().catch(() => null) }
+}
+const must = (r, what) => { if (r.status >= 300) throw new Error(`${what}: ${r.status} ${JSON.stringify(r.body)}`); return r.body }
+const tid = (s) => `[data-testid="${s}"]`
+const step = (s) => console.log('✓ ' + s)
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
+const expect = (got, want, what) => { if (got !== want) throw new Error(`${what}: want ${want}, got ${got}`) }
+const until = async (what, fn, ms = 15000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    const v = await fn()
+    if (v) return v
+    if (Date.now() > end) throw new Error('waited for ' + what)
+    await new Promise(r => setTimeout(r, 250))
+  }
+}
+
+const tag = String(Date.now()).slice(-5)
+const OWNER = `e2epf${tag}`
+const PARTNER = `E2E 聚合 ${tag}`
+const SHOP = `GF-${tag}`
+
+// ---- a merchant of its own: a tea with a code, Grab on; the owner signed in with two steps ----
+const admin = await open({ width: 1440, height: 900 })
+await admin.goto(BASE + '/admin/login')
+const first = must(await api(admin, 'POST', '/admin/auth/login', { username: 'admin', password: 'demo1234' }), 'the platform sign-in')
+must(await api(admin, 'POST', '/auth/login/code', { ticket: first.ticket, code: first.dev_code }), 'the second step')
+const m = must(await api(admin, 'POST', '/admin/merchants', { merchant_name: `E2E 推单 ${tag}`, branch_name: '总店', slug: `e2epf-${tag}`,
+  timezone: 'Asia/Manila', currency: 'PHP', owner: { username: OWNER, password: 'demo1234', display_name: '老板' } }), 'the merchant')
+const bid = m.branch_id
+const B = `/merchant/branches/${bid}`
+
+const desk = await open({ width: 1440, height: 900 })
+await login(desk, OWNER)
+await desk.goto(BASE + '/merchant/open-api')
+await desk.click(tid('oa-two-step-open'))
+await desk.click(tid('two-step-start'))
+await until('the code', async () => (await desk.inputValue(tid('two-step-code'))).length === 6)
+await desk.fill(tid('two-step-password'), 'demo1234')
+await desk.click(tid('two-step-save'))
+await desk.click(tid('backup-codes-done'))
+await desk.locator('.drawer-mask').click({ position: { x: 5, y: 5 } })
+await desk.locator(tid('oa-two-step')).waitFor({ state: 'detached' })
+const cat = must(await api(desk, 'POST', `${B}/categories`, { name: '饮品' }), 'a category')
+const tea = must(await api(desk, 'POST', `${B}/items`, { category_id: cat.id, name: '柠檬茶', code: 'T1', price: 6900, published: true,
+  pickup_available: true, delivery_available: true }), 'the tea')
+const jelly = must(await api(desk, 'POST', `${B}/items`, { category_id: cat.id, name: '椰子冻', code: 'J2', price: 4500, published: true,
+  pickup_available: true, delivery_available: true }), 'the jelly')
+const grab = must(await api(desk, 'GET', `${B}/platforms`), 'the platforms').platforms.find(p => p.prefix === 'Grab')
+if (!grab) throw new Error('no Grab for the store')
+must(await api(desk, 'PUT', `${B}/platforms`, { platforms: [{ platform_id: grab.id, enabled: true, round_step: 0 }] }), 'Grab on')
+
+let clientId = '', clientSecret = '', cbSecret = ''
+const orders = {}
+
+await part('the platform makes a partner; both secrets once; 测试回调 comes signed', async () => {
+  await admin.goto(BASE + '/admin/open-partners')
+  await admin.click(tid('op-new'))
+  await admin.fill(tid('op-name'), PARTNER)
+  await admin.fill(tid('op-contact'), 'ops@partner.example')
+  await admin.click(`${tid('op-platforms')} [data-platform="${grab.name}"]`)
+  await admin.fill(tid('op-callback'), HOOK)
+  await admin.click(tid('op-save'))
+  clientSecret = (await admin.locator(tid('op-secret-client')).textContent()).trim()
+  cbSecret = (await admin.locator(tid('op-secret-callback')).textContent()).trim()
+  if (!/^whsec_/.test(cbSecret) || clientSecret.length < 20) throw new Error(`secrets ${clientSecret} ${cbSecret}`)
+  clientId = (await admin.locator(tid('op-client-id')).textContent()).trim()
+  await admin.locator(`${tid('op-list')} [data-partner="${PARTNER}"]`).waitFor()
+  await shot(admin, 'opf01-partner-made')
+  await admin.click(tid('op-shown-done'))
+  await admin.click(tid('op-cb-test'))
+  await admin.locator(`${tid('op-cb-tested')}.ok`).waitFor()
+  const g = await until('callback.test', async () => got.find(x => x.body?.type === 'callback.test'))
+  if (!signedBy(g, cbSecret)) throw new Error('the test is not signed with the callback secret')
+  step('partner made: client and callback secrets shown once, 测试回调 signed')
+})
+
+await part('the owner gives a binding code; the platform connects with it', async () => {
+  token = must(await platform('POST', '/oauth/token', { client_id: clientId, client_secret: clientSecret }), 'the token').access_token
+  await desk.goto(BASE + '/merchant/open-api?tab=platforms')
+  const row = desk.locator(`${tid('pp-shops')} tr[data-platform="${grab.name}"]`)
+  await row.locator(tid('pp-not-bound')).waitFor()
+  await row.locator(tid('pp-code')).click()
+  await desk.fill(tid('pp-password'), 'demo1234')
+  await desk.click(tid('pp-make'))
+  // 8 characters, shown as ABCD-EFGH; the platform may send it either way
+  const code = (await desk.locator(tid('pp-code-shown')).textContent()).trim()
+  if (!/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code)) throw new Error('the code: ' + code)
+  await shot(desk, 'opf02-binding-code')
+  must(await platform('POST', '/bindings', { code, shop_ref: SHOP }), 'the binding')
+  await desk.click(tid('pp-sheet-done'))
+  await desk.reload()
+  await desk.locator(`${tid('pp-shops')} tr[data-platform="${grab.name}"] ${tid('pp-shop-ref')}`).filter({ hasText: SHOP }).waitFor()
+  step('binding code made after the password; the shop connected shows its number')
+})
+
+await part('three orders pushed: as priced, ₱0.50 short, an item we do not know', async () => {
+  const push = (no, items, paid) => platform('POST', '/orders', { platform_order_no: no, shop_ref: SHOP, customer: { name: 'A***' }, items, customer_paid: paid })
+  orders.ok = must(await push(`${SHOP}-1`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 2, unit_price: 8500 }], 17000), 'the first').data.order_id
+  orders.short = must(await push(`${SHOP}-2`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 }], 8450), 'the second').data.order_id
+  orders.unm = must(await push(`${SHOP}-3`, [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 },
+    { ref: 'g-9', name: '椰子冻 Coco jelly', qty: 2, unit_price: 5500 }], 19500), 'the third').data.order_id
+  await desk.reload()
+  const pushes = desk.locator(tid('pp-pushes'))
+  await pushes.locator(`tr[data-no="${SHOP}-3"]`).waitFor()
+  await pushes.locator(`tr[data-no="${SHOP}-2"] ${tid('pp-diff')}`).filter({ hasText: '0.50' }).waitFor()
+  await pushes.locator(`tr[data-no="${SHOP}-3"] ${tid('pp-unm')}`).waitFor()
+  expect(await desk.locator(`${tid('pp-shops')} tr[data-platform="${grab.name}"] ${tid('pp-today')}`).textContent(), '3 张', 'today')
+  await desk.click(`${tid('pp-what')} [data-what="mismatch"]`)
+  await until('only the short one', async () => (await pushes.locator('tbody tr[data-no]').count()) === 1 &&
+    await pushes.locator(`tr[data-no="${SHOP}-2"]`).count() === 1)
+  await desk.click(`${tid('pp-what')} [data-what="all"]`)
+  await desk.locator(`${tid('pp-unmatched')} tr[data-ref="g-9"]`).waitFor()
+  await shot(desk, 'opf03-pushes')
+  step('three pushed: listed with 差 ₱0.50 and 1 行未对应, today 3, 金额不符 filter, the item on 未对应商品')
+})
+
+await part('the order desk: where it came from, the amount that differs, the line not matched', async () => {
+  await desk.goto(BASE + `/merchant/orders?order=${orders.short}`)
+  await desk.locator(tid('pb-push')).filter({ hasText: PARTNER }).waitFor()
+  await desk.locator(tid('pb-mismatch')).filter({ hasText: '0.50' }).waitFor()
+  await shot(desk, 'opf04-order-mismatch')
+  await desk.goto(BASE + `/merchant/orders?order=${orders.unm}`)
+  await desk.locator(tid('pb-unmatched')).filter({ hasText: '椰子冻 Coco jelly' }).waitFor()
+  await desk.locator(tid('line-unmatched')).first().waitFor()
+  expect(await desk.locator(tid('pb-mismatch')).count(), 0, 'no difference on the third')
+  await shot(desk, 'opf05-order-unmatched')
+  await desk.click(tid('pb-go-match'))
+  await desk.waitForURL(u => u.pathname === '/merchant/open-api' && u.searchParams.get('tab') === 'platforms')
+  step('order desk: 来源 the partner, the platform’s amount and 差 ₱0.50; the line marked 未对应 with 去对上')
+})
+
+await part('the item matched to ours: the order’s line is ours, the number known', async () => {
+  const row = desk.locator(`${tid('pp-unmatched')} tr[data-ref="g-9"]`)
+  await row.locator(tid('pp-pick')).selectOption(String(jelly.id))
+  await row.locator(tid('pp-match')).click()
+  await desk.locator(tid('pp-notice')).filter({ hasText: '椰子冻' }).waitFor()
+  await desk.locator(`${tid('pp-maps')} tr[data-ref="g-9"]`).waitFor()
+  expect(await desk.locator(`${tid('pp-unmatched')} tr[data-ref]`).count(), 0, 'nothing left to match')
+  await shot(desk, 'opf06-matched')
+  await desk.goto(BASE + `/merchant/orders?order=${orders.unm}`)
+  await desk.locator(tid('pb-push')).waitFor()
+  expect(await desk.locator(tid('pb-unmatched')).count(), 0, 'the banner gone')
+  expect(await desk.locator(tid('line-unmatched')).count(), 0, 'the line ours')
+  step('matched: 未对应商品 empty, g-9 known, the order’s line is 椰子冻 now')
+})
+
+await part('对账 lists the pushed order whose amount differs', async () => {
+  await desk.goto(BASE + '/merchant/reconcile')
+  const list = desk.locator(tid('rc-push-mismatch'))
+  await list.locator('tr[data-order]').first().waitFor()
+  expect(await list.locator('tr[data-order]').count(), 1, 'one that differs')
+  await shot(desk, 'opf07-reconcile')
+  step('对账: 平台推单金额不符 lists the one order')
+})
+
+await part('the platform: 平台推单 numbers and the order as it came; the partner’s page; a callback; paused', async () => {
+  await admin.goto(BASE + '/admin/open-api?tab=pushes')
+  const row = admin.locator(`${tid('opp-summary')} tr[data-partner="${PARTNER}"]`)
+  await until('3 pushed, 1 differs', async () => {
+    await admin.click(`.tabs [data-hours="24"]`)
+    return (await row.locator(tid('opp-pushed')).textContent()).startsWith('3') && (await row.locator(tid('opp-mismatch')).textContent()).trim() === '1'
+  })
+  await row.click()
+  await admin.locator(`${tid('opp-list')} tr[data-no="${SHOP}-3"]`).click()
+  const drawer = admin.locator(tid('opp-push'))
+  await drawer.locator(`${tid('opp-lines')} tr[data-matched="later"]`).waitFor()
+  await drawer.locator(tid('opp-body')).filter({ hasText: 'Coco jelly' }).waitFor()
+  await shot(admin, 'opf08-admin-push')
+  await admin.keyboard.press('Escape')
+
+  // an item sold out: the partner is told, signed
+  must(await api(desk, 'PATCH', `${B}/items/${tea.id}`, { sold_out: true }), 'sold out')
+  const g = await until('item.sold_out', async () => got.find(x => x.body?.type === 'item.sold_out'), 20000)
+  if (!signedBy(g, cbSecret) || g.body.shop_ref !== SHOP) throw new Error('item.sold_out: ' + g.raw)
+
+  await admin.goto(BASE + '/admin/open-partners')
+  await admin.locator(`${tid('op-list')} tr[data-partner="${PARTNER}"]`).click()
+  await admin.locator(`${tid('op-mismatch')} tr[data-no="${SHOP}-2"]`).waitFor()
+  await admin.locator(`${tid('op-callbacks')} tr[data-type="item.sold_out"][data-status="ok"]`).waitFor()
+  await shot(admin, 'opf09-admin-partner')
+  await admin.fill(tid('op-reason'), '对接方要求暂停')
+  await admin.click(tid('op-pause'))
+  await admin.locator(`${tid('op-list')} tr[data-partner="${PARTNER}"] ${tid('op-state')}`).filter({ hasText: '已暂停' }).waitFor()
+  const r = await platform('POST', '/orders', { platform_order_no: `${SHOP}-4`, shop_ref: SHOP, items: [{ ref: 'g-1', code: 'T1', name: 'Lemon tea', qty: 1, unit_price: 8500 }] })
+  if (r.status < 400) throw new Error('a paused partner pushed: ' + r.status)
+  step('平台推单: 3 pushed, 1 differs, the order as it came with its line matched later; item.sold_out signed and listed; paused, refused')
+})
+
+await part('额度规则: the partner’s own limit for pushes, from its page', async () => {
+  await admin.locator(`${tid('op-list')} tr[data-partner="${PARTNER}"]`).click()
+  const pid = await until('its id', async () => new URL(admin.url()).searchParams.get('id'))
+  await admin.click(tid('op-limits'))
+  await admin.locator(tid('ol-partner-defaults')).locator('tr[data-layer="push"]').waitFor()
+  expect(await admin.inputValue(tid('ol-scope')), 'partner', 'the scope')
+  expect(await admin.inputValue(tid('ol-layer')), 'push', 'the layer')
+  await admin.fill(tid('ol-rate'), '5')
+  await admin.fill(tid('ol-burst'), '10')
+  await admin.fill(tid('ol-note'), '先试 5 单每秒')
+  await admin.click(tid('ol-save'))
+  await admin.locator(`${tid('ol-rules')} tr[data-rule="partner:${pid}:push"]`).filter({ hasText: PARTNER }).waitFor()
+  await shot(admin, 'opf10-partner-limit')
+  step('额度规则: the partner’s defaults listed; its own 推单 5 / 10 from 单独调')
+})
+
+receiver.close()
+await browser.close()
+if (errors.length) { console.log(errors.join('\n')); if (!SOFT) process.exit(1) }
+if (failed.length) { console.log(`${failed.length} of ${parts} parts failed: ${failed.join('; ')}`); process.exit(1) }
+console.log('open platform pushes: all good')
+})().catch(e => { console.error(e); process.exit(1) })

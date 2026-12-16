@@ -171,6 +171,17 @@ type PlatformPushInfo struct {
 	RiderName      string     `json:"rider_name"`
 	RiderAt        *time.Time `json:"rider_at"`
 	CancelReason   string     `json:"cancel_reason"`
+	// Unmatched are the lines on 未对应商品 (their order items, a void's
+	// split parts too), for the order desk to mark and match.
+	Unmatched []PushUnmatched `json:"unmatched"`
+}
+
+// PushUnmatched is a line of the order that hangs on 未对应商品: the
+// platform's number and name of it.
+type PushUnmatched struct {
+	ItemIDs []int64 `json:"order_item_ids"`
+	Ref     string  `json:"ref"`
+	Name    string  `json:"name"`
 }
 
 // platformReceivable is what the platform owes the store for an order: what
@@ -305,11 +316,33 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 			return nil, err
 		}
 		x.Difference = x.OurTotal - x.PlatformPaid
+		x.Unmatched = []PushUnmatched{}
 		if info := out[oid]; info != nil {
 			info.Push = &x
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	// the lines not matched, each with the rows it is now (a partial void
+	// splits a line: same item, name, price and batch)
+	err = rowsEach(ctx, q, `SELECT l.order_id, l.ref, l.name, COALESCE((SELECT array_agg(c.id ORDER BY c.id) FROM order_items c
+			WHERE c.order_id = p.order_id AND c.item_id = p.item_id AND c.name = p.name AND c.unit_price = p.unit_price
+				AND c.batch_id = p.batch_id), '{}')
+		FROM platform_push_lines l JOIN order_items p ON p.id = l.order_item_id
+		WHERE l.order_id = ANY($1) AND l.matched = 'none' ORDER BY l.order_id, l.seq`, []any{ids}, func(r pgx.Rows) error {
+		var oid int64
+		var u PushUnmatched
+		if err := r.Scan(&oid, &u.Ref, &u.Name, &u.ItemIDs); err != nil {
+			return err
+		}
+		if info := out[oid]; info != nil && info.Push != nil {
+			info.Push.Unmatched = append(info.Push.Unmatched, u)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // ---- entering an order ----

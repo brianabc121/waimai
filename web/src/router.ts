@@ -282,6 +282,7 @@ export const router = createRouter({
         { path: 'api', component: () => import('./views/admin/AdminApi.vue'), meta: { title: 'ad.api' } },
         // 开放平台 (docs/OPEN_API_DESIGN.md §9.1)
         { path: 'open-api', component: () => import('./views/admin/AdminOpenApi.vue'), meta: { title: 'ad.oa.nav' } },
+        { path: 'open-partners', component: () => import('./views/admin/AdminOpenPartners.vue'), meta: { title: 'ad.op.nav' } },
         { path: 'open-limits', component: () => import('./views/admin/AdminOpenLimits.vue'), meta: { title: 'ad.ol.nav' } },
         { path: 'merchants', component: () => import('./views/admin/AdminMerchants.vue'), meta: { title: 'ad.merchants' } },
         { path: 'merchants/:id', component: () => import('./views/admin/AdminMerchantDetail.vue'), props: true, meta: { title: 'ad.merchants' } },

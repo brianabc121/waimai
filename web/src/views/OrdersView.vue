@@ -44,6 +44,8 @@ import './start/startStrings'
 import PostNudge from './feed/PostNudge.vue'
 import { orderNoteText } from '../notes'
 import { tones } from '../tones'
+// a pushed order's line the platform named and we did not know (mockup 06)
+const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
 
 const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 
@@ -495,6 +497,7 @@ const guideCard = computed(() => {
               </div>
               <div v-for="it in g.items" :key="it.id" class="row top between" :class="{ voidline: it.prep_status === 'cancelled' }" data-testid="order-line">
                 <div class="grow"><span v-if="baskets(selected)" class="tag info" style="margin-inline-end:4px">{{ t('basket_short', { n: it.basket }) }}</span><b>{{ it.qty }} ×</b> {{ both(it.name, it.name_en) }}
+                  <span v-if="unmatchedLine(selected, it)" class="tag bad" data-testid="line-unmatched">{{ t('oa.p.o.tag') }}</span>
                   <div class="muted small" v-if="it.options.length">{{ it.options.map(o => both(o.name, o.name_en)).join(' · ') }}</div>
                   <KitchenNote :it="it" />
                   <div v-for="v in voidsOf(selected, it)" :key="v.id" class="small voidnote" data-testid="void-note">{{ voidNote(v, selected.timezone) }}

@@ -331,6 +331,15 @@ export interface PlatformInfo {
   platform_id: number; name: string; names: Record<string, string>; prefix: string; color: string; logo_url: string
   order_no: string; pickup: 'rider' | 'customer'; markup_bp: number; fees: PlatformFee[]
   receivable: number; commission: number; other_fees: number; deducted: number; payout: number
+  // pushed by a platform through the open API (docs/OPEN_API_DESIGN.md §5.4, mockup 06)
+  push?: PlatformPush
+}
+// What a platform said when it pushed the order, and what we make of it: the amount check
+// (KF3), the lines on 未对应商品, the platform's rider and why it called the order off.
+export interface PlatformPush {
+  partner_id: number; partner_name: string; amount_check: 'ok' | 'mismatch'; platform_paid: number; our_total: number; difference: number
+  unmatched_lines: number; commission_given: boolean; rider_status: string; rider_name: string; rider_at: string | null; cancel_reason: string
+  unmatched: { order_item_ids: number[]; ref: string; name: string }[]
 }
 export interface PlatformQuote {
   currency: string; lines: QuoteLine[]; totals: Totals; receivable: number
