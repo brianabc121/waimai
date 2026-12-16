@@ -403,6 +403,7 @@ Content-Type: application/json
 | `order.cancelled` | 取消（谁取消的、原因） |
 | `order.refunded` | 退款（退到哪：原路、余额、现金） |
 | `order.amount_mismatch` | 平台推来的单金额和平台说的对不上（第 7.6 节） |
+| `order.details_changed` | 店里或接口改了订单资料（联系人、电话、门牌、同区地址、备注、时间），`previous.fields` 只写改了哪几项（docs/ORDER_EDIT_DESIGN.md 第 10 节） |
 | `table.opened` / `table.closed` | 堂食开台、结账 |
 | `item.updated` / `item.sold_out` / `item.back_in_stock` | 商品改了、售罄、恢复 |
 | `stock.low` / `stock.doc_posted` | 库存低于提醒线、一张出入库单生效 |

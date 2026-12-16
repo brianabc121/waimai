@@ -23,7 +23,7 @@ const props = defineProps<{
   // themselves, three at most, allergies first (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.3)
   remembered?: AssistMemory[]
 }>()
-const emit = defineEmits<{ fill: [text: string]; highlight: [id: string]; order: [id: number, no: string]; changed: [c: AssistCase]; memory: [m: AssistMemory] }>()
+const emit = defineEmits<{ fill: [text: string]; highlight: [id: string]; order: [id: number, no: string, edit: boolean]; changed: [c: AssistCase]; memory: [m: AssistMemory] }>()
 
 const kind = (k: string) => props.intent ? props.intent(k) : intentName(k)
 const c = computed(() => {
@@ -112,7 +112,7 @@ const nextText = (n: { kind: string; order?: string }) => t('ast.n.' + n.kind, {
           <div v-for="a in s.answered ?? []" :key="a" class="ac-said">{{ t('ast.answered', { what: a }) }}</div>
           <div v-for="(n, i) in s.next ?? []" :key="i" class="ac-next" data-testid="assist-next">
             <span>{{ t('ast.next', { what: nextText(n) }) }}</span>
-            <button v-if="n.order_id && !noOrder" type="button" class="btn small" data-testid="assist-open-order" @click="emit('order', n.order_id!, n.order ?? '')">{{ t('ast.open_order') }}</button>
+            <button v-if="n.order_id && !noOrder" type="button" class="btn small" data-testid="assist-open-order" @click="emit('order', n.order_id!, n.order ?? '', n.kind === 'change_address')">{{ n.kind === 'change_address' ? t('ast.edit_order') : t('ast.open_order') }}</button>
           </div>
           <div v-if="s.reply && act && c.status !== 'answered'" class="ac-reply" data-testid="assist-reply">
             <div class="grow"><small>{{ t('ast.suggest') }}</small><p>{{ s.reply }}</p><p v-if="s.reply_store && s.reply_store !== s.reply" class="ac-muted">{{ t('ast.suggest_store', { t: s.reply_store }) }}</p></div>

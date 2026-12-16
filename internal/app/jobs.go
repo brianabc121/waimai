@@ -76,6 +76,36 @@ func enqueue(ctx context.Context, tx pgx.Tx, kind string, payload any) error {
 // language the customer ordered in (docs/I18N_DESIGN.md §10). The message is
 // only sent if the business change commits.
 func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, event string) error {
+	return a.notifyCustomerWith(ctx, tx, orderID, event, nil)
+}
+
+// orderNews is what a message about an order says besides its store and
+// number.
+type orderNews struct {
+	// Fields are the order's details that changed (details_changed,
+	// docs/ORDER_EDIT_DESIGN.md §5.3): named in the reader's language, never
+	// with their values, which may have gone to the wrong person.
+	Fields []string
+}
+
+// fieldNames are the names of an order's fields in lang, as a list.
+func (a *App) fieldNames(ctx context.Context, q Querier, lang string, fields []string) string {
+	names := make([]string, len(fields))
+	for i, f := range fields {
+		names[i] = a.sysTextIn(ctx, q, lang, "sys.order.field."+f)
+	}
+	sep := ", "
+	switch lang {
+	case "zh", "zh-Hant", "ja":
+		sep = "、"
+	case "ar":
+		sep = "، "
+	}
+	return strings.Join(names, sep)
+}
+
+// notifyCustomerWith is notifyCustomer with what the message says besides.
+func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, event string, news *orderNews) error {
 	key := "sys.order." + event
 	if _, ok := sysTexts[key]; !ok {
 		return nil
@@ -130,6 +160,11 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 			m.Body, m.BodyEn = m.Body+" · "+when, m.BodyEn+" · "+when
 			m.Args["time"] = when
 		}
+		if news != nil && len(news.Fields) > 0 {
+			m.Body += " · " + a.fieldNames(ctx, tx, "zh", news.Fields)
+			m.BodyEn += " · " + a.fieldNames(ctx, tx, "en", news.Fields)
+			m.Args["fields"] = strings.Join(news.Fields, ",")
+		}
 		if err := tell(ctx, tx, *customerID, m); err != nil {
 			return err
 		}
@@ -159,6 +194,9 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 	}
 	if when != "" {
 		msg += " " + when
+	}
+	if news != nil && len(news.Fields) > 0 {
+		msg += " " + a.sysTextIn(ctx, tx, lang, "sys.sms.order_changed", "fields", a.fieldNames(ctx, tx, lang, news.Fields))
 	}
 	if a.PublicBaseURL != "" {
 		msg += " " + strings.TrimRight(a.PublicBaseURL, "/") + "/o/" + a.orderToken(nonce)

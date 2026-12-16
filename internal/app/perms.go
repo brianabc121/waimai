@@ -22,6 +22,10 @@ const (
 	PermOrderPlatform  = "order.platform"
 	PermOrderCancel    = "order.cancel"
 	PermOrderAftersale = "order.aftersale"
+	// PermOrderEdit changes who to reach, the address within its delivery
+	// area, the note and the time of an order after it was placed
+	// (docs/ORDER_EDIT_DESIGN.md §5.1).
+	PermOrderEdit = "order.edit"
 	// PermCheckoutDiscount gives a discount, a round-off or a set amount at
 	// checkout (docs/CHECKOUT_DISCOUNT_DESIGN.md §5.3).
 	PermCheckoutDiscount = "checkout.discount"
@@ -125,6 +129,7 @@ var PermCatalog = []PermDef{
 	{Code: PermOrderPlatform, Group: "order", Cashier: true, Manager: true, Requires: []string{PermOrderView}},
 	{Code: PermOrderCancel, Group: "order", Cashier: true, Manager: true, Requires: []string{PermOrderView}},
 	{Code: PermOrderAftersale, Group: "order", Cashier: true, Manager: true, Requires: []string{PermOrderView}},
+	{Code: PermOrderEdit, Group: "order", Cashier: true, Manager: true, Requires: []string{PermOrderView}},
 	{Code: PermOrderVoid, Group: "order", Cashier: false, Manager: true, Requires: []string{PermOrderView}},
 	{Code: PermCheckoutDiscount, Group: "order", Cashier: false, Manager: true},
 	{Code: PermTableUse, Group: "table", Cashier: true, Manager: true},

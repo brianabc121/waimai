@@ -3,6 +3,7 @@
 // (cancel, ask for a refund, call, order again, review), what was paid, and
 // where it goes. Anyone holding the link sees it; the list needs a login.
 import AddrText from './AddrText.vue'
+import { addrText } from '../place'
 import { storePath } from '../site'
 import { lineTagRows, orderNoteText } from '../notes'
 import { fromLineOptions } from '../extras'
@@ -398,6 +399,7 @@ async function copyNo() {
           <div v-if="order.service_type === 'delivery'" class="od-where">
             <div><small><svg class="pin" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2.500a7 7 0 0 0-7 7c0 5.100 7 12 7 12s7-6.900 7-12a7 7 0 0 0-7-7zm0 9.600a2.600 2.600 0 1 1 0-5.200 2.600 2.600 0 0 1 0 5.200z" /></svg>{{ t('od.address') }}</small>
               <AddrText :o="order" />
+              <span v-if="order.old_address" class="od-old" data-testid="od-old-address">{{ t('od.old_address', { s: addrText({ address_line: order.old_address.line, address_unit: order.old_address.unit }) }) }}</span>
               <span>{{ contactName(order) }}<i v-if="contactName(order)" class="gap"></i>{{ prettyPhone(contactPhone(order)) }}</span>
               <span v-if="order.address_note" class="note">{{ order.address_note }}</span></div>
           </div>
@@ -583,6 +585,7 @@ async function copyNo() {
 .od-where span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .od-where .gap { display: inline-block; width: 10px; }
 .od-where .note { color: var(--ink); }
+.od-where .od-old { font-size: 12px; }
 .od-info { margin: 0; display: grid; }
 .od-info > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 44px; padding: 8px 0; border-top: 1px solid var(--line); }
 .od-info > div:first-child { border-top: 0; }

@@ -251,6 +251,8 @@ func customerView(o *app.Order) *app.Order {
 		o.OverpaidRefunds[i].By = ""
 	}
 	o.VoidOpen, o.RefundOpen, o.OverpaidOpen = false, false, false
+	// the store's change of the details: the customer was told which fields
+	o.Changed = nil
 	// a parcel's shelf and the store's notes on it stay in the store
 	if o.Parcel != nil {
 		o.Parcel.ForCustomer()
@@ -637,6 +639,17 @@ func kitchenView(o *app.Order) *app.Order {
 	// what was paid over and given back is money too (review 5b80f72 B30-5)
 	o.Overpaid, o.OverpaidBack, o.OverpaidOwed, o.OverpaidOpen, o.OverpaidRefunds = 0, 0, 0, false, nil
 	o.Platform = nil
+	o.OldAddress = nil
+	// of a change of the details, the kitchen sees the note's
+	if ch := o.Changed; ch != nil {
+		var keep []app.FieldChange
+		for _, d := range ch.Diff {
+			if d.Field == app.FieldNote {
+				keep = append(keep, d)
+			}
+		}
+		ch.Diff = keep
+	}
 	return o
 }
 
@@ -1413,6 +1426,11 @@ func riderView(o *app.Order) *app.Order {
 		o.CustomerPhone, o.AddressUnit, o.AddressNote = "", "", ""
 		o.ContactPhone, o.ContactWechat, o.ContactTelegram, o.AddressPhoto = "", "", "", false
 		o.ContactLine, o.ContactWhatsapp = "", ""
+		// what a change was before and after, too
+		if o.Changed != nil {
+			o.Changed.Diff = nil
+		}
+		o.OldAddress = nil
 	}
 	return o
 }
@@ -1467,6 +1485,9 @@ func (s *Server) riderAction(c *gin.Context) {
 		o, err = s.App.RiderDeliverPaid(c, taskID, riderID, in.CollectedAmount, in.Pay)
 	case "fail":
 		o, err = s.App.RiderFail(c, taskID, riderID, in.Reason)
+	case "changes-seen":
+		// the rider opened the task after the store changed its details
+		o, err = s.App.RiderChangesSeen(c, taskID, riderID)
 	default:
 		err = app.ErrNotFound
 	}

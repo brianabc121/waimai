@@ -587,6 +587,10 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/handoff", s.handoffOrder)
 	auth.POST("/merchant/orders/:id/redeliver", s.redeliverOrder)
 	auth.POST("/merchant/orders/:id/close-failed", s.closeFailedOrder)
+	// changing the details after it was placed (docs/ORDER_EDIT_DESIGN.md §5)
+	auth.GET("/merchant/orders/:id/details", s.orderEditWindow)
+	auth.POST("/merchant/orders/:id/details", s.editOrderDetails)
+	auth.GET("/merchant/orders/:id/changes", s.orderChanges)
 
 	// dine-in: tables, sessions, bills
 	auth.GET("/merchant/branches/:bid/tables", s.listTables)

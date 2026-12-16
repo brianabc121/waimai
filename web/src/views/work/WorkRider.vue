@@ -21,6 +21,7 @@ import { native } from './native'
 import { askNotifications } from './push'
 import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
+import { addrMarked, changedFields, diffLine, oldAddrText } from '../../orderEdit'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
 const emit = defineEmits<{ count: [n: number] }>()
@@ -187,6 +188,22 @@ watch([current, () => props.active], () => {
   post('/rider/seen', { ids }).catch(() => ids.forEach(id => seen.delete(id)))
 }, { immediate: true })
 
+// ---- the store changed the details (docs/ORDER_EDIT_DESIGN.md §5.3) ----
+// The latest change made while this rider had the order, until they tap
+// "got it": the store sees whether they did (brian 2026-12-16: an address
+// changed after a rider was given the order must not be missed).
+const mine = (o: Order) => !!o.changed?.rider_id && o.changed.rider_id === session.user?.id
+const unseen = (o: Order) => mine(o) && !o.changed!.rider_seen_at
+const addrChanged = (o: Order) => addrMarked(o) && o.old_address!.rider_id === session.user?.id
+const changeTime = (o: Order) => o.changed ? whenText(o.changed.at, o.timezone) : ''
+const seeing = ref(false)
+async function gotIt(o: Order) {
+  seeing.value = true; error.value = ''
+  try { await post(`/rider/tasks/${o.delivery!.id}/changes-seen`, {}) } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+  seeing.value = false
+}
+
 // ---- shift and position ----
 // The position is read only on duty and only while the rider identity is in front.
 watch([() => props.active, () => duty.on], ([active, on]) => track(active && on, () => current.value.length > 0), { immediate: true })
@@ -221,6 +238,15 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.500 0 0 1 17 16h-5l-4.500 4v-4H7a2.500 2.500 0 0 1-2.500-2.500z" /></svg>
           {{ t('rc.contact_customer') }}<i v-if="cur.rider_chat.unread" class="wk-num" data-testid="rider-chat-unread">{{ cur.rider_chat.unread > 99 ? '99+' : cur.rider_chat.unread }}</i></router-link>
 
+        <!-- the store changed the details while this was the rider's -->
+        <div v-if="mine(cur)" class="banner stack wk-changed" :class="addrChanged(cur) ? 'bad' : 'warn'" data-testid="rider-changed">
+          <b>{{ t('oe.rd.bar', { fields: changedFields(cur), time: changeTime(cur) }) }}</b>
+          <div v-if="addrChanged(cur)" data-testid="rider-addr-changed">{{ t('oe.rd.addr') }}</div>
+          <div v-for="d in cur.changed!.diff ?? []" :key="d.field" class="small">{{ diffLine(d, cur.timezone) }}</div>
+          <button v-if="unseen(cur)" class="btn primary block" :disabled="seeing" data-testid="rider-changes-ok" @click="gotIt(cur)">{{ t('oe.rd.ok') }}</button>
+          <span v-else class="small" data-testid="rider-changes-seen">✓ {{ t('oe.rd.seen') }}</span>
+        </div>
+
         <!-- pick up at the store -->
         <template v-if="st(cur) === 'assigned'">
           <div v-if="cur.packing_status !== 'packed'" class="banner warn">{{ t('not_packed') }}</div>
@@ -242,6 +268,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div class="wk-addr"><AddrText :o="cur" />
                 <span class="small muted">{{ cur.zone_name }}</span>
                 <span v-if="cur.zone_distance_m" class="tag warn">{{ t('outside_zone', { n: cur.zone_distance_m }) }}</span></div>
+              <div v-if="cur.old_address" class="small wk-old" :class="{ marked: addrChanged(cur) }" data-testid="rider-old-address">
+                <span v-if="addrChanged(cur)" class="tag bad">{{ t('oe.tag.addr') }}</span> {{ t('oe.old_addr') }}: <s>{{ oldAddrText(cur) }}</s></div>
               <div v-if="cur.address_note" class="banner warn small" style="margin-top:6px">{{ t('wk.customer_note') }}：{{ cur.address_note }}</div></div>
             <div class="row">
               <a class="btn grow" :href="mapUrl(cur)" target="_blank" rel="noopener" data-act="navigate">{{ t('navigate') }}</a>
@@ -335,7 +363,10 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <span class="tag" :class="st(o) === 'assigned' ? 'brand' : 'info'">{{ st(o) === 'assigned' ? t('wk.to_pickup') : t('f.' + o.fulfillment_status) }}</span></div>
           <div v-if="st(o) === 'assigned'" class="line"><span class="pt s"></span><span>{{ branchName }} ·
             <b :style="{ color: o.packing_status === 'packed' ? 'var(--ok)' : 'var(--warn)' }">{{ o.packing_status === 'packed' ? `${t('p.packed')} ${o.bags ?? ''} ${t('bags')}` : t('not_packed') }}</b></span></div>
-          <div class="line"><span class="pt"></span><span><AddrText :o="o" :lead="o.zone_name ? o.zone_name + ' · ' : ''" /></span></div>
+          <div class="line"><span class="pt"></span><span><AddrText :o="o" :lead="o.zone_name ? o.zone_name + ' · ' : ''" />
+            <span v-if="addrChanged(o)" class="tag bad" data-testid="rider-addr-tag">{{ t('oe.tag.addr') }}</span>
+            <span v-if="o.old_address" class="small muted wk-old"> {{ t('oe.old_addr') }}: <s>{{ oldAddrText(o) }}</s></span></span></div>
+          <div v-if="unseen(o)" class="banner small" :class="addrChanged(o) ? 'bad' : 'warn'" data-testid="rider-changed-card">{{ t('oe.rd.bar', { fields: changedFields(o), time: changeTime(o) }) }}</div>
           <div class="row between small muted"><span>{{ itemsText(o) }}</span>
             <span style="white-space:nowrap">{{ due(o) ? t('wk.cod_short') : t('wk.prepaid') }} <span v-if="due(o) && was(o)" class="small muted">{{ was(o) }} </span><b v-if="due(o)" style="color:var(--brand-dark);font-size:16px">{{ money(collect(o), o.currency) }}</b></span></div>
           <button class="btn block" :class="{ primary: st(o) === 'assigned' }" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
@@ -363,6 +394,9 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 <style scoped>
 .wbrand { font-style: normal; color: #fff; font-weight: 700; font-size: 12px; border-radius: 5px; padding: 0 6px; line-height: 18px; display: inline-block; vertical-align: 1px; white-space: nowrap; }
 .tag.addon { background: #fff1e0; color: #b45309; border-color: #f5c48a; }
+.wk-changed { gap: 4px; }
+.wk-old { display: block; color: #6b7280; }
+.wk-old.marked { color: inherit; }
 .wk-chat { display: flex; gap: 6px; align-items: center; justify-content: center; }
 .wk-num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5352b; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; margin-inline-start: 6px; }
 </style>

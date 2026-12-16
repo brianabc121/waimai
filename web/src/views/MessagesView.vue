@@ -63,7 +63,8 @@ const talking = computed(() => cases.value[0]?.status === 'active' || cases.valu
 const theyType = typingOf(() => current.value ? `store:${current.value.customer_id}` : null)
 // earlier requests: the ones done, or older than the one on the card
 const history = computed(() => cases.value.filter((c, i) => i > 0 || c.status === 'done'))
-function openOrderId(id: number) { void router.push({ path: '/merchant/orders', query: { order: id } }) }
+// the assistant's "change the address" opens the order's details panel (docs/ORDER_EDIT_DESIGN.md §5.5)
+function openOrderId(id: number, _no = '', edit = false) { void router.push({ path: '/merchant/orders', query: edit ? { order: id, edit: '1' } : { order: id } }) }
 
 // ---- what the assistant remembers of the customer (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.4) ----
 const memories = ref<AssistMemory[]>([]), memOn = ref(true), infoOpen = ref(false)

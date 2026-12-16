@@ -1,0 +1,70 @@
+<script setup lang="ts">
+// An order's change log (docs/ORDER_EDIT_DESIGN.md §5.4, mockup 02): its
+// changes of details with before and after, why, who was told and when the
+// rider saw it, and the steps the order's audit log has, newest first.
+import { ref, watch } from 'vue'
+import { get } from '../api'
+import { latest } from '../retry'
+import { t, whenText } from '../i18n'
+import { fieldName } from '../orderFields'
+import { actionText, valueText } from '../orderEdit'
+import type { OrderLogEntry } from '../types'
+
+const props = defineProps<{ orderId: number; version?: number; count?: number; timezone?: string }>()
+const open = ref(false)
+const rows = ref<OrderLogEntry[] | null>(null)
+const error = ref('')
+
+async function toggle() {
+  open.value = !open.value
+  if (open.value) await load()
+}
+// an open log follows the order as it changes
+watch(() => [props.orderId, props.version], () => { if (open.value) void load() })
+const turn = latest()
+async function load() {
+  const mine = turn.next()
+  error.value = ''
+  try {
+    const r = await get<{ changes: OrderLogEntry[] }>(`/merchant/orders/${props.orderId}/changes`)
+    if (mine()) rows.value = r.changes
+  } catch (e) {
+    if (mine()) error.value = (e as Error).message
+  }
+}
+defineExpose({ show: () => { if (!open.value) void toggle() } })
+
+function who(e: OrderLogEntry): string {
+  if (e.by_type === 'staff' || e.by_type === 'admin') return e.by
+  return [t('oe.l.by.' + e.by_type), e.by].filter(Boolean).join(' ')
+}
+const when = (at: string | null) => at ? whenText(at, props.timezone) : ''
+</script>
+
+<template>
+  <div class="stack ocl" data-testid="change-log">
+    <button class="btn small" style="align-self:flex-start" data-testid="change-log-btn" @click="toggle">{{ count ? t('oe.log_n', { n: count }) : t('oe.log') }}</button>
+    <template v-if="open">
+      <div v-if="error" class="banner bad small">{{ error }}</div>
+      <div v-else-if="rows && !rows.length" class="small muted">{{ t('oe.l.empty') }}</div>
+      <div v-for="(e, i) in rows ?? []" :key="i" class="ocl-row small" :class="{ chg: !!e.change }" :data-action="e.action" data-testid="change-row">
+        <div class="row between wrap"><b>{{ actionText(e.action) }}<template v-if="e.rider"> · {{ e.rider }}</template></b>
+          <span class="muted">{{ when(e.at) }}<template v-if="who(e)"> · {{ who(e) }}</template></span></div>
+        <template v-if="e.change">
+          <div v-for="d in e.change.fields" :key="d.field" data-testid="change-diff">{{ fieldName(d.field) }}:
+            <s class="muted">{{ valueText(d.field, d.from, timezone) }}</s> → <b>{{ valueText(d.field, d.to, timezone) }}</b></div>
+          <div class="muted">{{ t('oe.l.why', { s: t('oe.r.' + e.change.reason) + (e.change.reason_note ? ' · ' + e.change.reason_note : '') }) }}
+            <template v-if="e.change.told_customer"> · {{ t('oe.l.told') }}</template>
+            <template v-if="e.change.rider"> · {{ t('oe.l.rider', { name: e.change.rider }) }}
+              <span :style="{ color: e.change.rider_seen_at ? 'var(--ok)' : 'var(--bad)' }" data-testid="change-rider-seen">{{ e.change.rider_seen_at ? t('oe.l.rider_seen', { time: when(e.change.rider_seen_at) }) : t('oe.l.rider_unseen') }}</span></template></div>
+        </template>
+        <div v-else-if="actionText(e.action) === t('oe.a.other')" class="muted">{{ e.action }}</div>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.ocl-row { border-inline-start: 3px solid var(--line); padding: 4px 0 4px 10px; }
+.ocl-row.chg { border-inline-start-color: #e5b93c; background: #fffbeb; }
+</style>
