@@ -361,6 +361,17 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | LQ11 | **已付清的单也能改低**（出门前、出发后都能；Q4 A）：余额付的那份先退回余额（P4，`settleTenders`，BALANCE_CHECK.md B-S58）；代客记了已付（`payment_method = prepaid`）的，多收 = 预付的 + 余额付的 − 新应付，按 P6 退给顾客，骑手在路上的门口不收也不退（P9），送达后店员按原方式退。别的方式付清的（网上付、门口扫码已付）照旧不能改（`INVALID_STATE`，why `paid`），只能按商品退款 |
 | LQ12 | **送失败再送照旧**：送失败带回后改价，订单没有骑手在路上，不记 `rider_id`；重新出发后骑手门口收新数，送达照 LQ3 核对 |
 
+### 2.2l 配送调度（编号 PS，“派送”的拼音；docs/DISPATCH_DESIGN.md 第 13、19 节）
+
+配送调度第二批上（骑手回来了、一键交回、栏底合计、骑手手里现金）**不改计价引擎、不另算钱**：店员替骑手确认送达和骑手自己点送达走同一段代码（`deliverTx`，从 `RiderDeliverPaid` 抽出来），一键交回逐条走核款的同一段代码（`reconcileTx`，从 `Reconcile` 抽出来）。页面上的合计和骑手手里现金都是后端给的数，前端不加减。
+
+| 编号 | 规则 |
+|---|---|
+| PS1 | **配送页不算钱**（`boardDue`、`doorDue`、`RiderCashHeld`）：每单“门口要收”= 订单的 `due`（应付 − 余额付的 − 次卡付的 − 已预付的），已付的单是 0，外卖平台的单是 0（平台收）；栏底“门口要收合计”：中栏（`awaiting_handoff`、`delivery_failed`、`awaiting_pickup`）和右栏（`out_for_delivery`、`arrived`）各自每单相加（`due_mid`、`due_right`），后端算；“骑手手里现金”= 这个骑手在这家店还没核款（`pending`）的实收相加（`cash_held`），不管哪天收的，和核款页同一张表 |
+| PS2 | **店员替骑手确认送达**（`RiderBack`，`POST /merchant/branches/{bid}/riders/{rid}/back`，要“处理订单”权限）：骑手回到店里，店员一次确认骑手手里还没点送达的单，每单“送到了”（带现金实收或门口在线付）或“送失败带回”（必须写原因，走 `failTx`）。送到了的走 `deliverTx`，和骑手点送达一模一样（P1、P4、P6、P9、P13 照旧，预付单多扣的余额照样退回 `returnOverpaid`），只是：操作人记店员、审计带骑手；**现金记在送这单的骑手名下**（`cash_collections.rider_id` = 任务的骑手），收钱的日子按点的那一刻（P3）；**不记送达点**（骑手在店里，位置不是顾客门口，`dropPin` 不跑）。每单带店员看到的“门口要收”（`due`），和现在的（`doorDue`，同 LQ3）不一样回 409 `AMOUNT_CHANGED`（带这单、`expected` 和现在的 `due`），整批什么都不记；骑手不是这单的骑手回 `NOT_THEIRS`；骑手自己已经在手机上点了同样结果的单跳过，不重复记。整批一个事务，带 `Idempotency-Key` |
+| PS3 | **一键交回**（`HandIn`，`POST /merchant/branches/{bid}/riders/{rid}/hand-in`，要“核款”权限）：应交回 = 这个骑手在这家店所有还没核款的实收相加（PS1 的那个数，包括刚确认的）。店员填实交，**等于应交回才做**：每条记交回 = 实收（`reconciled`），按交回那一刻进钱箱（P3），审计每条带 `hand_in`，另记一条 `cash.hand_in`；**不相等回 409 `HAND_IN_DIFF`（带应交回、实交、差多少），什么都不改**，不自动分摊差额，到核款页一单一单记。少收的单（P2）照样交回实收的那份，差额之后在核款页“补收了 / 差额不收了”。骑手手里没有回 `NOTHING_HELD`。同一个 `Idempotency-Key` 再点回第一次的结果 |
+| PS4 | **撤回派单、撤回出发、改派、平台骑手取走不动钱**：都不写金额、现金、余额。撤回出发只在这单没有 `cash_collections`（还没在门口收过钱）时能做，否则 409 `COLLECTED`；撤回出发后换人送，现金记在最后送达的骑手名下（样例 PS-S5） |
+
 ## 3. 必测场景清单
 
 新功能要说明它落在下面哪几格，并保证这几格都有测试；表里没有的新情况就加一行并写测试。所有在 app 包里建订单的测试，最后都会被 `TestPricingCheckOverAllOrders` 自动按第 2.2 节验一遍，所以**新场景只要在测试里真的建出订单，就自动进了验算**；但每一步的结果还应该在测试里调 `checked(t, "步骤", orderID)` 立刻验。
@@ -456,6 +467,9 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 87 | 开放接口的密钥改资料动钱（改资料第二批下，规则 GZ13、KF6，样例 GZ-S12，BALANCE_CHECK.md B-S57）：店铺余额全付 449.00 的单，密钥（每天 25.00）没开动钱 → `KEY_NOT_ALLOWED`、说不动钱的 → `ZONE_CHANGE`，什么都没改；报价 429.00、余额退回 20.00、不算额度；换到 49.00 的区 → 429.00、余额退回 20.00、流水 −20.00、记 20.00、改动记录 `key`；KF6 认出多记一分的；换回 69.00 的区 → 449.00、门口收 20.00、记 0；再换 → 20.00 + 20.00 > 25.00 → `API_MONEY_CAP`，地址、金额、改动记录都不变；店员同样改不记。接口：列表选区的店 119.00 → 89.00（记 30.00）→ 119.00（记 0）→ 再换 `API_MONEY_CAP`，后台同款接口一样，报价不记；没开动钱的密钥报价 `ZONE_CHANGE`；顾客的申请发 `order.change_requested`（只写申请号、字段名、动不动钱、截止时间），订单详情带 `change_request`（没开顾客联系方式的打码），密钥同意、不同意都不动钱 | `TestPricingSampleGZS12_KeyMovesArea`（BALANCE_CHECK.md B-S57）；httpapi `TestOrderEditOpenAPIMoney` |
 | 88 | 骑手出发后改价、送达核对（零钱方案第一批，规则 LQ1、LQ2、LQ3、LQ11、LQ12，样例 LQ-S1、LQ-S2、LQ-S8）：满 300 减 30 的 399.00 货到付款，骑手出发后预览 9 折 → 364.00、门口要收 399.00 → 364.00、骑手名字，预览不写库；不写原因 → `REASON_REQUIRED`；保存 → 流水 adjust −35.00（`ref_id` = 改动记录）、改动记录 `discount`、骑手推送“💵 ₱399 → ₱364 · 送晚了”、Webhook `order.amount_changed`；去掉折扣 → `AMOUNT_UP`；改动记录页一行、不重复审计；骑手按 399.00 点送达 → `AMOUNT_CHANGED`、什么都没记，按 364.00 → 收 364.00；送达后 `INVALID_STATE`。余额全付的 399.00 出发后改实收 350.00 → 余额退回 49.00、门口收 0、顾客消息“应付 ₱399 → ₱350”（B-S58）；GCash 记已付的同一单 → 多收 49.00，送达后要退。出门前已付的单打 9 折 → 多收 35.00、不记改动记录、去掉折扣 → `AMOUNT_UP`；送失败后抹零 9.00 → 390.00、不记骑手，重新出发送达收 390.00；门口收过钱 → `COLLECTED`；自取单照旧，取走后 `INVALID_STATE`；平台单 `INVALID_STATE`。接口：不带 `expect_due` 送达 → 422 `UPDATE_APP`，带错 → 409 `AMOUNT_CHANGED`（`details.due`） | `TestPricingSampleLQS1_DiscountOnTheWay`、`TestBalanceSampleLQS8_PaidThenLowerOnTheWay`（BALANCE_CHECK.md B-S58）、`TestCashChangeEdges`、`TestStaffOrderDiscountAndPrepaid`；httpapi `TestTenantIsolationAndRoles`（送达三步）；e2e `cash_change.cjs` |
 | 89 | 顾客说用多少钱付（零钱方案第二批上，规则 LQ7，样例 LQ-S9）：代客下单 399.00 说用 ₱390 → `TENDER_SHORT`（`details.due` 39900）；自取单带面额 → `VALIDATION`；网上付清的单带面额 → 不存；说 ₱400 → 存 400.00、应付仍 399.00；骑手出发后改地址手填配送费 80.00 → 430.00、流水 address +31.00、面额仍 400.00、骑手推送标题“顾客说的钱不够”；骑手只收到 400.00 → 收款记录应收 430.00 实收 400.00、订单不算付清。顾客自己下单说 ₱398 → `TENDER_SHORT`，说 ₱1,000 → 存；出发后打 9 折 → 364.00，面额不变，骑手推送照旧“按新金额收”。现金表：没核对的国家店里不给面额、不凑整；核对后才给；店铺币种和国家不一样不用 | `TestPricingSampleLQS9_TenderShort`、`TestCashTenderCustomer`、`TestCashRules`；httpapi `TestCashRuleRoutes`；e2e `cash_change2.cjs` |
+| 90 | 骑手回来了、一键交回（配送调度第二批上，规则 PS1–PS3、P2、P3、P9，样例 PS-S1、PS-S2、PS-S3）：Jun 一趟 3 单都没点送达，A 379.00 货到付款、B 256.00 下单时已付、C 248.50 余额付 100.00 → 右栏门口要收合计 527.50；店员替 Jun 确认，A 收 379.00、C 收 148.50、B 不记现金，现金都在 Jun 名下，余额不动，审计记店员、不记送达点，Jun 手里 527.50；实交 527.50 → 两条都核款，钱箱 +527.50；同一个键再点同样结果，再交 `NOTHING_HELD`。A 只收 350.00 → 少收 29.00 仍未付，Jun 手里 498.50 一键交回，之后核款页“补收了”。实交 500.00 → `HAND_IN_DIFF` 差 27.50，什么都不改 | `TestPricingSamplePSS1_RiderBack`、`TestPricingSamplePSS2_ShortAtTheDoor`、`TestPricingSamplePSS3_CountedDifferent`；httpapi `TestRiderBackOverHTTP` |
+| 91 | 撤回出发后换人送（规则 PS4，样例 PS-S5）：F 300.00 Jun 取了还没离店；有现金记录时撤回出发 → `COLLECTED`；撤回、改派 Mark → 替 Jun 确认 `NOT_THEIRS`，替 Mark 确认收 300.00，现金在 Mark 名下，Jun 手里 0 | `TestPricingSamplePSS5_UndoThenAnotherRider` |
+| 92 | 骑手回来了的边界（规则 PS1、PS2）：没有单、结果不对、送失败没写原因、实收是负数、同一单两次 → `VALIDATION`；A 看到的门口要收是 380.00（其实 379.00）→ `AMOUNT_CHANGED` 带 A 和 379.00，和 C 一起什么都不记；别的店的单 → `NOT_FOUND`；C 骑手自己在手机上点了送达，店员再确认就跳过，现金只记一次；A 送失败带回、审计记店员和骑手，中栏门口要收合计 379.00；B 已付，右栏合计 0。预付单老代码多扣的余额，店员替骑手确认和骑手自己点送达一样退回（BALANCE_CHECK.md B-S59） | `TestRiderBackEdges`、`TestBalanceSampleBS59_DeskDeliversForRider` |
 
 ---
 
@@ -2265,6 +2279,33 @@ GZ-S1 的店（马卡蒂 CBD 49.00、萨尔塞多村 69.00），不设税、服�
 - 代客下单时顾客说用 ₱390 付：少于门口要收 399.00 → `TENDER_SHORT`，`details.due` = **399.00**；说用 **₱400** 付：存 400.00，应付还是 **399.00**（面额不进金额），骑手页面“要找 **1.00**”
 - 骑手出发后改到萨尔塞多村，配送费店员手填 **80.00**（GZ9）：应付 380.00 − 30.00 + 80.00 = **430.00**，流水 address **+31.00**；面额还是 400.00，430.00 − 400.00 = 还差 **30.00**，骑手推送标题“顾客说的钱不够，先联系顾客”，正文“💵 ₱430”
 - 顾客只有 ₱400，骑手照实填 400.00：收款记录应收 **430.00**、实收 **400.00**，订单不算付清（P2），少收的 30.00 在核款时处理
+
+### PS-S1 骑手回来了，三单都收齐（`TestPricingCheckSamples`、真库测试 `TestPricingSamplePSS1_RiderBack`，规则 PS1–PS3、P3、P9，docs/DISPATCH_DESIGN.md 第 13.2 节）
+
+GZ-S1 的店（马卡蒂 CBD 配送费 49.00），不设税、服务费、包装费，没有活动；商品 A 330.00、B 207.00、C 199.50。骑手 Jun 这一趟送 3 单，都还没点送达。
+
+| 单 | 算式 | 门口要收 |
+|---|---|---|
+| A 货到付款没付 | 330 + 49 = 379.00 | **379.00** |
+| B 下单时在线付清 | 207 + 49 = 256.00 | **0**（已付） |
+| C 顾客店铺余额 100.00（之前一单退进余额的），剩下货到付款 | 199.50 + 49 = 248.50，248.50 − 100.00 | **148.50** |
+
+- 配送页右栏“门口要收合计”= 379.00 + 0 + 148.50 = **527.50**（后端给），Jun 手里现金 **0**
+- 店员点“Jun 回来了”，三单默认送到、收齐：A 记现金 **379.00**，C 记现金 **148.50**，B 不记（P9）；都在 Jun 名下；C 的 100.00 下单时已扣，这一步余额不动（这单只有那一张 `spend` 凭证）；Jun 的定位在店里，也不记送达点
+- Jun 手里现金 = 379.00 + 148.50 = **527.50**；右栏合计 **0**
+- 实交填 527.50 → A、C 两条都核款（交回 = 实收），对账“骑手已交回”**527.50**、“未交回”**0**，钱箱应有比交回前多 **527.50**（按交回那一刻）；Jun 手里 **0**
+
+### PS-S2 一单少收（真库测试 `TestPricingSamplePSS2_ShortAtTheDoor`，规则 PS2、PS3、P2）
+
+同 PS-S1，A 的顾客只给了 350.00：A 记实收 **350.00**，少收 379.00 − 350.00 = **29.00**，A 仍“未付”，核款页显示“少收 ₱29.00”。Jun 应交回 = 350.00 + 148.50 = **498.50**；实交 498.50 → 一键核款，A 交回 350.00、仍少收 29.00；之后核款页“补收了”→ A 已付。
+
+### PS-S3 实交对不上，不一键（真库测试 `TestPricingSamplePSS3_CountedDifferent`，规则 PS3）
+
+同 PS-S1，店员数出来 500.00。应交回 527.50，差 527.50 − 500.00 = **27.50** → 409 `HAND_IN_DIFF`（应交回 527.50、实交 500.00、差 27.50），提示到核款页一单一单记；送达已经记了（A 379.00、C 148.50 待核款），两条都还是“待核款”，对账和钱箱一分不变，Jun 手里还是 **527.50**。
+
+### PS-S5 撤回出发后换人送（`TestPricingCheckSamples`、真库测试 `TestPricingSamplePSS5_UndoThenAnotherRider`，规则 PS4、PS2）
+
+同 PS-S1 的店，商品 F 251.00：应付 251 + 49 = **300.00**，货到付款没付，派给 Jun，Jun 点了确认取餐还没离店；店员“撤回出发”，再派给 Mark，Mark 回来店员替 Mark 确认送达、收 300.00。现金 **300.00** 记在 Mark 名下，Jun 手里 **0**；替 Jun 确认这一单回 `NOT_THEIRS`。
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

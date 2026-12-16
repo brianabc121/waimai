@@ -277,6 +277,14 @@ func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Ord
 		if status != "picked_up" {
 			return ErrInvalidState("only an order that just went out can be taken back")
 		}
+		// money taken at the door stays with the rider who took it (PS4)
+		var collected bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cash_collections WHERE order_id=$1)`, o.ID).Scan(&collected); err != nil {
+			return err
+		}
+		if collected {
+			return Err(http.StatusConflict, "COLLECTED", "cash was taken at the door for this order")
+		}
 		var trip string
 		err = tx.QueryRow(ctx, `SELECT t.status FROM rider_trip_orders x JOIN rider_trips t ON t.id = x.trip_id
 			WHERE x.order_id=$1 AND x.outcome='' ORDER BY x.id DESC LIMIT 1`, o.ID).Scan(&trip)
@@ -384,6 +392,9 @@ type QueuedRider struct {
 	Waiting  int `json:"waiting"`
 	// Next marks the first in turn.
 	Next bool `json:"next"`
+	// CashHeld: the store's cash the rider took at the door and has not
+	// handed back yet (PS1), the same as the cash page's.
+	CashHeld int64 `json:"cash_held"`
 }
 
 // awayMeters: a rider without a trip this far from the store is not at it.
@@ -409,6 +420,7 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		pending         int
 		lastEnd, duty   *time.Time
 		waiting         int
+		cash            int64
 	}
 	info := map[int64]*tripInfo{}
 	rows, err := a.DB.Query(ctx, `SELECT u.id,
@@ -417,7 +429,9 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 			(SELECT max(COALESCE(d.returned_at, d.ended_at)) FROM rider_trips d WHERE d.rider_id = u.id AND d.branch_id = $1
 				AND d.status = 'done' AND d.ended_at > now() - interval '24 hours'),
 			(SELECT r.duty_since FROM rider_status r WHERE r.user_id = u.id AND r.on_duty),
-			(SELECT count(*) FROM delivery_tasks k WHERE k.rider_id = u.id AND k.branch_id = $1 AND k.status = 'assigned')::int
+			(SELECT count(*) FROM delivery_tasks k WHERE k.rider_id = u.id AND k.branch_id = $1 AND k.status = 'assigned')::int,
+			(SELECT COALESCE(sum(c.amount_collected), 0) FROM cash_collections c WHERE c.rider_id = u.id AND c.branch_id = $1
+				AND c.reconcile_status = 'pending')::bigint
 		FROM unnest($2::bigint[]) AS u(id)
 		LEFT JOIN rider_trips t ON t.rider_id = u.id AND t.status <> 'done' AND t.branch_id = $1`, branchID, ids)
 	if err != nil {
@@ -427,7 +441,7 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		var id int64
 		var status *string
 		ti := &tripInfo{}
-		if err := rows.Scan(&id, &status, &ti.started, &ti.left, &ti.durationS, &ti.dist, &ti.pending, &ti.lastEnd, &ti.duty, &ti.waiting); err != nil {
+		if err := rows.Scan(&id, &status, &ti.started, &ti.left, &ti.durationS, &ti.dist, &ti.pending, &ti.lastEnd, &ti.duty, &ti.waiting, &ti.cash); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
@@ -448,7 +462,7 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		if ti == nil {
 			ti = &tripInfo{}
 		}
-		q.Carrying, q.Waiting = ti.pending, ti.waiting
+		q.Carrying, q.Waiting, q.CashHeld = ti.pending, ti.waiting, ti.cash
 		switch {
 		case !r.OnDuty:
 			q.State = "off"
@@ -561,6 +575,11 @@ type DispatchBoard struct {
 	AtStore []int64 `json:"at_store"`
 	// TripMax: at most this many orders a trip before the desk warns.
 	TripMax int `json:"trip_max"`
+	// DueMid and DueRight: what is to be collected at the door of the
+	// orders waiting for a rider and of those on the road, added up here
+	// (PS1): the page adds up no money.
+	DueMid   int64 `json:"due_mid"`
+	DueRight int64 `json:"due_right"`
 	// Pending: orders not accepted yet; DeliveredToday: delivered since
 	// midnight on the store's clock.
 	Pending        int       `json:"pending"`
@@ -589,6 +608,14 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 		return nil, err
 	}
 	b := &DispatchBoard{Orders: orders, Promise: map[int64]time.Time{}, Now: time.Now()}
+	for _, o := range orders {
+		switch o.FulfillmentStatus {
+		case "awaiting_handoff", "delivery_failed", "awaiting_pickup":
+			b.DueMid += boardDue(o)
+		case "out_for_delivery", "arrived":
+			b.DueRight += boardDue(o)
+		}
+	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, COALESCE(o.scheduled_for,
 			COALESCE(o.accepted_at, o.created_at) + make_interval(mins => br.prep_minutes
 				+ CASE WHEN o.service_type = 'delivery' THEN COALESCE(z.eta_minutes, 30) ELSE 0 END))
