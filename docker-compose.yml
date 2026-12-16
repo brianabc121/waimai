@@ -2,7 +2,7 @@
 # at a managed PostgreSQL and drop the postgres service.
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: waimai
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-waimai}
