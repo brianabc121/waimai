@@ -343,6 +343,7 @@ func (a *App) RollOpenStats(ctx context.Context) error {
 		`UPDATE platform_pushes SET body = NULL WHERE body IS NOT NULL AND created_at < now() - interval '31 days'`,
 		`DELETE FROM open_partner_tokens WHERE expires_at < now() - interval '1 day'`,
 		`DELETE FROM open_binding_codes WHERE expires_at < now() - interval '30 days'`,
+		`DELETE FROM partner_callbacks WHERE created_at < now() - interval '30 days' AND status <> 'pending'`,
 	} {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
 			return err

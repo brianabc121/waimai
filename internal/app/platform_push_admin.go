@@ -1,0 +1,213 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The platform's 开放平台 → 调用监控 → 平台推单 (docs/OPEN_API_DESIGN.md
+// §9.2): each partner's pushes since a time — taken, refused (by the error
+// that refused them, from the request log), 金额不符, with lines not
+// matched, cancelled by the platform — and how its callbacks went; one
+// pushed order as it came (unsealed, the one who looked left in the
+// platform's records) beside what we made of it.
+
+// PushReason is how many pushes one error refused.
+type PushReason struct {
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+}
+
+// PartnerPushSummary is one partner's line.
+type PartnerPushSummary struct {
+	PartnerID     int64        `json:"partner_id"`
+	Partner       string       `json:"partner"`
+	Status        string       `json:"status"`
+	Pushed        int          `json:"pushed"`
+	Mismatch      int          `json:"mismatch"`
+	Unmatched     int          `json:"unmatched"`
+	Cancelled     int          `json:"cancelled"`
+	Refused       int          `json:"refused"`
+	Reasons       []PushReason `json:"reasons"`
+	CallbacksOK   int          `json:"callbacks_ok"`
+	CallbacksFail int          `json:"callbacks_failed"`
+	CallbacksWait int          `json:"callbacks_pending"`
+}
+
+// AdminPushSummary is every partner's pushes and callbacks since a time.
+func (a *App) AdminPushSummary(ctx context.Context, since time.Time) ([]PartnerPushSummary, error) {
+	out := []PartnerPushSummary{}
+	idx := map[int64]int{}
+	if err := rowsEach(ctx, a.DB, `SELECT p.id, p.name, p.status,
+			(SELECT count(*) FROM platform_pushes x WHERE x.partner_id = p.id AND x.created_at >= $1),
+			(SELECT count(*) FROM platform_pushes x WHERE x.partner_id = p.id AND x.created_at >= $1 AND x.amount_check = 'mismatch'),
+			(SELECT count(*) FROM platform_pushes x WHERE x.partner_id = p.id AND x.created_at >= $1 AND x.unmatched_lines > 0),
+			(SELECT count(*) FROM platform_pushes x WHERE x.partner_id = p.id AND x.created_at >= $1 AND x.cancelled_at IS NOT NULL),
+			(SELECT count(*) FILTER (WHERE c.status = 'ok') FROM partner_callbacks c WHERE c.partner_id = p.id AND c.created_at >= $1),
+			(SELECT count(*) FILTER (WHERE c.status = 'failed') FROM partner_callbacks c WHERE c.partner_id = p.id AND c.created_at >= $1),
+			(SELECT count(*) FILTER (WHERE c.status = 'pending') FROM partner_callbacks c WHERE c.partner_id = p.id AND c.created_at >= $1)
+		FROM open_partners p ORDER BY p.status = 'disabled', p.id`, []any{since}, func(r pgx.Rows) error {
+		var s PartnerPushSummary
+		err := r.Scan(&s.PartnerID, &s.Partner, &s.Status, &s.Pushed, &s.Mismatch, &s.Unmatched, &s.Cancelled, &s.CallbacksOK,
+			&s.CallbacksFail, &s.CallbacksWait)
+		s.Reasons = []PushReason{}
+		idx[s.PartnerID] = len(out)
+		out = append(out, s)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	err := rowsEach(ctx, a.DB, `SELECT partner_id, CASE WHEN code = '' THEN 'HTTP_' || status ELSE code END, count(*)
+		FROM open_api_requests WHERE partner_id <> 0 AND at >= $1 AND method = 'POST' AND route = $2 AND status >= 400
+		GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`, []any{since, PushRoute}, func(r pgx.Rows) error {
+		var id int64
+		var x PushReason
+		if err := r.Scan(&id, &x.Code, &x.Count); err != nil {
+			return err
+		}
+		if i, ok := idx[id]; ok {
+			out[i].Reasons = append(out[i].Reasons, x)
+			out[i].Refused += x.Count
+		}
+		return nil
+	})
+	return out, err
+}
+
+// AdminPushRow is a pushed order on the platform's list.
+type AdminPushRow struct {
+	PlatformPushRow
+	PartnerID int64  `json:"partner_id"`
+	Partner   string `json:"partner"`
+	BranchID  int64  `json:"branch_id"`
+	Store     string `json:"store"`
+}
+
+// AdminPushFilter narrows the platform's list.
+type AdminPushFilter struct {
+	PartnerID int64
+	What      string // mismatch, unmatched, cancelled, "" all
+	Since     time.Time
+	Page      int
+}
+
+// AdminPushes lists pushed orders, the latest first, 50 a page.
+func (a *App) AdminPushes(ctx context.Context, f AdminPushFilter) ([]AdminPushRow, bool, error) {
+	switch f.What {
+	case "", "mismatch", "unmatched", "cancelled":
+	default:
+		return nil, false, ErrValidation("show mismatch, unmatched, cancelled or all")
+	}
+	if f.Page < 1 {
+		f.Page = 1
+	}
+	out := []AdminPushRow{}
+	err := rowsEach(ctx, a.DB, `SELECT pp.order_id, o.public_no, d.name, COALESCE(br.name, ''), pp.platform_order_no, pp.shop_ref,
+			pp.platform_paid, pp.our_total, pp.amount_check, pp.unmatched_lines,
+			COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = pp.order_id), 0),
+			o.acceptance_status, o.fulfillment_status, o.packing_status, o.currency, pp.created_at, pp.partner_id, p.name,
+			pp.branch_id, b.name
+		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id JOIN delivery_platforms d ON d.id = pp.platform_id
+		JOIN open_partners p ON p.id = pp.partner_id JOIN branches b ON b.id = pp.branch_id LEFT JOIN brands br ON br.id = o.brand_id
+		WHERE pp.created_at >= $1 AND ($2 = 0 OR pp.partner_id = $2)
+			AND ($3 = '' OR ($3 = 'mismatch' AND pp.amount_check = 'mismatch') OR ($3 = 'unmatched' AND pp.unmatched_lines > 0)
+				OR ($3 = 'cancelled' AND pp.cancelled_at IS NOT NULL))
+		ORDER BY pp.created_at DESC, pp.order_id DESC LIMIT 51 OFFSET $4`, []any{f.Since, f.PartnerID, f.What, (f.Page - 1) * 50},
+		func(r pgx.Rows) error {
+			var p AdminPushRow
+			var acc, ful, pack string
+			err := r.Scan(&p.OrderID, &p.PublicNo, &p.Platform, &p.Brand, &p.PlatformOrderNo, &p.ShopRef, &p.PlatformPaid,
+				&p.OurTotal, &p.AmountCheck, &p.UnmatchedLines, &p.Deducted, &acc, &ful, &pack, &p.Currency, &p.CreatedAt,
+				&p.PartnerID, &p.Partner, &p.BranchID, &p.Store)
+			p.Difference = p.OurTotal - p.PlatformPaid
+			p.Status = pushStatus(acc, ful, pack)
+			out = append(out, p)
+			return err
+		})
+	more := len(out) > 50
+	if more {
+		out = out[:50]
+	}
+	return out, more, err
+}
+
+// PushedLine is a line as pushed beside the line we made of it.
+type PushedLine struct {
+	Seq       int        `json:"seq"`
+	Ref       string     `json:"ref"`
+	Code      string     `json:"code"`
+	Name      string     `json:"name"`
+	Qty       int        `json:"qty"`
+	UnitPrice int64      `json:"unit_price"`
+	Matched   string     `json:"matched"`
+	MatchedAt *time.Time `json:"matched_at,omitempty"`
+	ItemID    int64      `json:"item_id"`
+	Item      string     `json:"item"`
+}
+
+// AdminPushDetail is a pushed order: what came (Body, nil after 30 days),
+// its lines, and the order as we made it. Reading it is written down: the
+// body has the customer's name.
+type AdminPushDetail struct {
+	AdminPushRow
+	CommissionGiven *int64          `json:"commission_given"`
+	RiderStatus     string          `json:"rider_status"`
+	CancelReason    string          `json:"cancel_reason"`
+	AcceptMode      string          `json:"accept_mode"`
+	Body            json.RawMessage `json:"body"`
+	Lines           []PushedLine    `json:"lines"`
+}
+
+// AdminPushDetail reads one pushed order for the platform's page.
+func (a *App) AdminPushDetail(ctx context.Context, actor AdminActor, orderID int64) (*AdminPushDetail, error) {
+	var d AdminPushDetail
+	var acc, ful, pack string
+	var sealed []byte
+	err := a.DB.QueryRow(ctx, `SELECT pp.order_id, o.public_no, dp.name, COALESCE(br.name, ''), pp.platform_order_no, pp.shop_ref,
+			pp.platform_paid, pp.our_total, pp.amount_check, pp.unmatched_lines,
+			COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = pp.order_id), 0),
+			o.acceptance_status, o.fulfillment_status, o.packing_status, o.currency, pp.created_at, pp.partner_id, p.name,
+			pp.branch_id, b.name, pp.commission_given, pp.rider_status, pp.cancel_reason, pp.accept_mode, pp.body
+		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id JOIN delivery_platforms dp ON dp.id = pp.platform_id
+		JOIN open_partners p ON p.id = pp.partner_id JOIN branches b ON b.id = pp.branch_id LEFT JOIN brands br ON br.id = o.brand_id
+		WHERE pp.order_id=$1`, orderID).Scan(&d.OrderID, &d.PublicNo, &d.Platform, &d.Brand, &d.PlatformOrderNo, &d.ShopRef,
+		&d.PlatformPaid, &d.OurTotal, &d.AmountCheck, &d.UnmatchedLines, &d.Deducted, &acc, &ful, &pack, &d.Currency, &d.CreatedAt,
+		&d.PartnerID, &d.Partner, &d.BranchID, &d.Store, &d.CommissionGiven, &d.RiderStatus, &d.CancelReason, &d.AcceptMode, &sealed)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	d.Difference = d.OurTotal - d.PlatformPaid
+	d.Status = pushStatus(acc, ful, pack)
+	if len(sealed) > 0 {
+		raw, err := a.open(ctx, pushBodyWhat(orderID), sealed)
+		if err != nil && !sealUnreadable(err) {
+			return nil, err
+		}
+		if err == nil && json.Valid(raw) {
+			d.Body = raw
+		}
+	}
+	d.Lines = []PushedLine{}
+	if err := rowsEach(ctx, a.DB, `SELECT l.seq, l.ref, l.code, l.name, l.qty, l.unit_price, l.matched, l.matched_at, i.item_id, i.name
+		FROM platform_push_lines l JOIN order_items i ON i.id = l.order_item_id WHERE l.order_id=$1 ORDER BY l.seq`, []any{orderID},
+		func(r pgx.Rows) error {
+			var l PushedLine
+			err := r.Scan(&l.Seq, &l.Ref, &l.Code, &l.Name, &l.Qty, &l.UnitPrice, &l.Matched, &l.MatchedAt, &l.ItemID, &l.Item)
+			d.Lines = append(d.Lines, l)
+			return err
+		}); err != nil {
+		return nil, err
+	}
+	if d.Body != nil {
+		if err := adminAudit(ctx, a.DB, actor, "open_push.body_read", "order", orderID,
+			map[string]any{"partner_id": d.PartnerID, "platform_order_no": d.PlatformOrderNo}); err != nil {
+			return nil, err
+		}
+	}
+	return &d, nil
+}

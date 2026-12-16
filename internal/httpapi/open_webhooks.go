@@ -1105,6 +1105,11 @@ type webhookTarget struct {
 }
 
 func (w *WebhookSender) turn(ctx context.Context, wg *sync.WaitGroup) {
+	w.turnWebhooks(ctx, wg)
+	w.turnPartners(ctx, wg)
+}
+
+func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 	a := w.s.App
 	if _, err := a.FanOutEvents(ctx); err != nil {
 		if ctx.Err() == nil {
@@ -1170,6 +1175,99 @@ func (w *WebhookSender) turn(ctx context.Context, wg *sync.WaitGroup) {
 	if err := a.ReleaseDeliveries(context.WithoutCancel(ctx), back); err != nil {
 		log.Printf("webhooks: hand back: %v", err)
 	}
+}
+
+// partnerTarget is a partner as one turn sends to it.
+type partnerTarget struct {
+	p       *app.OpenPartner
+	secrets []string
+	err     error
+}
+
+// turnPartners sends the delivery platforms their callbacks (§7.3): the
+// catalogs that settled first, then what is due. A partner is admitted as
+// an address is, under its own number (negative, apart from the
+// merchants' addresses).
+func (w *WebhookSender) turnPartners(ctx context.Context, wg *sync.WaitGroup) {
+	a := w.s.App
+	if _, err := a.PartnerCatalogDue(ctx); err != nil {
+		if ctx.Err() == nil {
+			log.Printf("callbacks: catalogs: %v", err)
+		}
+		return
+	}
+	due, err := a.ClaimPartnerCallbacks(ctx, webhookTake, webhookPerSecond)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("callbacks: take: %v", err)
+		}
+		return
+	}
+	if len(due) == 0 {
+		return
+	}
+	targets := map[int64]*partnerTarget{}
+	back := []int64{}
+	now := time.Now()
+	for _, d := range due {
+		t := targets[d.PartnerID]
+		if t == nil {
+			t = &partnerTarget{}
+			if t.p, t.err = a.AdminOpenPartner(ctx, d.PartnerID); t.err == nil {
+				t.secrets, t.err = a.PartnerCallbackSecrets(ctx, d.PartnerID)
+			}
+			targets[d.PartnerID] = t
+		}
+		switch {
+		case gone(t.err) || t.err == nil && (t.p.Status != "active" || t.p.CallbackURL == "" || len(t.secrets) == 0):
+			_ = a.DropPartnerCallback(ctx, d.ID, "the partner is paused or turned off, or has no callback address")
+			continue
+		case t.err != nil:
+			log.Printf("callbacks: partner %d: %v", d.PartnerID, t.err)
+			back = append(back, d.ID)
+			continue
+		}
+		body, err := a.PartnerCallbackMessage(ctx, t.p, d)
+		if err != nil {
+			log.Printf("callbacks: %d: %v", d.ID, err)
+			back = append(back, d.ID)
+			continue
+		}
+		if !w.admit(-d.PartnerID, now) {
+			back = append(back, d.ID)
+			continue
+		}
+		wg.Add(1)
+		go func(d app.DueCallback, t *partnerTarget, body []byte) {
+			defer wg.Done()
+			defer w.done(-d.PartnerID)
+			r := w.post(ctx, t.p.CallbackURL, app.CallbackMessageID(d.ID), t.secrets, body)
+			if err := a.PartnerCallbackDone(context.WithoutCancel(ctx), d, r); err != nil {
+				log.Printf("callbacks: %d: %v", d.ID, err)
+			}
+		}(d, t, body)
+	}
+	if err := a.ReleasePartnerCallbacks(context.WithoutCancel(ctx), back); err != nil {
+		log.Printf("callbacks: hand back: %v", err)
+	}
+}
+
+// TestPartner posts a callback.test to the partner's address now, outside
+// the records.
+func (w *WebhookSender) TestPartner(ctx context.Context, p *app.OpenPartner) (app.DeliveryResult, error) {
+	secrets, err := w.s.App.PartnerCallbackSecrets(ctx, p.ID)
+	if err != nil {
+		return app.DeliveryResult{}, err
+	}
+	rnd := make([]byte, 6)
+	_, _ = rand.Read(rnd)
+	id := "cb_test_" + hex.EncodeToString(rnd)
+	body, err := json.Marshal(map[string]any{"id": id, "type": "callback.test", "created_at": time.Now().UTC().Format(time.RFC3339),
+		"api_version": "v1", "data": map[string]any{"message": "a test from Hippo Order: the address is reached and the signature can be checked"}})
+	if err != nil {
+		return app.DeliveryResult{}, err
+	}
+	return w.post(ctx, p.CallbackURL, id, secrets, body), nil
 }
 
 // post sends one message and says what came of it.

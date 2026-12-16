@@ -48,6 +48,8 @@ func (s *Server) pushRoutes(r *gin.Engine) {
 	s.platformHandle(g, "POST", "/bindings", classCalls, "Connect your shop to a store with the code its owner gave you", s.platformBind)
 	s.platformHandle(g, "DELETE", "/bindings/:shop", classCalls, "Take your shop off: its orders are no longer taken", s.platformUnbind)
 	s.platformHandle(g, "GET", "/stores/:shop/status", classCalls, "Open, paused or closed", s.platformStoreStatus)
+	s.platformHandle(g, "GET", "/stores/:shop/catalog", classCalls, "The shop's goods at their prices on your platform, with our codes",
+		s.platformCatalog)
 	s.platformHandle(g, "POST", "/orders", classPush, "Push an order your customer placed", s.platformPush)
 	s.platformHandle(g, "GET", "/orders/:no", classCalls, "One of your orders: its state and our amounts", s.pushedOrder)
 	s.platformHandle(g, "POST", "/orders/:no/cancel", classCalls, "The customer or the platform called the order off", s.platformCancel)
@@ -231,21 +233,32 @@ func (s *Server) partnerLimit(c *gin.Context, oc *openContext, p *app.OpenPartne
 // pushStoreLimit takes a pushed order from its store's minute (§7.9): one
 // store far past any real kitchen's orders is a loop on the platform's side.
 func (s *Server) pushStoreLimit(c *gin.Context, p *app.OpenPartner, shopRef string) bool {
-	oc := openCtx(c)
+	lim := s.partnerLimits(c, p)
+	return s.storeMinute(c, p, shopRef, "push_store", "ps", lim.PushStore, "too many orders for one store this minute")
+}
+
+// partnerLimits are the partner's numbers, halved for test credentials.
+func (s *Server) partnerLimits(c *gin.Context, p *app.OpenPartner) app.PartnerLimits {
 	lim := s.limitTable(c).ForPartner(p.ID)
 	if p.Mode == "test" {
 		lim = lim.Halved()
 	}
+	return lim
+}
+
+// storeMinute takes one from a shop's bucket of so many a minute.
+func (s *Server) storeMinute(c *gin.Context, p *app.OpenPartner, shopRef, layer, tag string, l app.OpenLimit, msg string) bool {
+	oc := openCtx(c)
 	share := float64(1)
 	if s.OpenStats != nil {
 		share = float64(s.OpenStats.Instances())
 	}
-	rate := float64(lim.PushStore.Rate) / 60 / share
-	burst := math.Max(1, float64(lim.PushStore.Burst)/share)
+	rate := float64(l.Rate) / 60 / share
+	burst := math.Max(1, float64(l.Burst)/share)
 	h := sha256.Sum256([]byte(shopRef))
-	if ok, _, wait, _ := s.open.buckets.take(fmt.Sprintf("ps%d:%x", p.ID, h[:8]), rate, burst, time.Now()); !ok {
-		oc.layer, oc.remaining = "push_store", intp(0)
-		openTooMany(c, "push_store", wait, "too many orders for one store this minute")
+	if ok, _, wait, _ := s.open.buckets.take(fmt.Sprintf("%s%d:%x", tag, p.ID, h[:8]), rate, burst, time.Now()); !ok {
+		oc.layer, oc.remaining = layer, intp(0)
+		openTooMany(c, layer, wait, msg)
 		return false
 	}
 	return true
@@ -385,6 +398,23 @@ func (s *Server) platformStoreStatus(c *gin.Context) {
 	c.JSON(200, gin.H{"data": st})
 }
 
+// platformCatalog is a shop's catalog on the platform, each shop's a few
+// times a minute (§7.3, Q11): catalog.changed says when to read it again.
+func (s *Server) platformCatalog(c *gin.Context) {
+	p := partnerOf(c)
+	shop := strings.TrimSpace(c.Param("shop"))
+	if !s.storeMinute(c, p, shop, "catalog", "pc", s.partnerLimits(c, p).Catalog,
+		"the catalog of one store is read at most this often; catalog.changed says when it changed") {
+		return
+	}
+	cat, err := s.App.PartnerCatalog(c, p, shop, c.Query("lang"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"data": cat})
+}
+
 // platformPush takes a pushed order: 201 the first time, 200 and the same
 // order when it comes again (§7.7).
 func (s *Server) platformPush(c *gin.Context) {
@@ -469,7 +499,121 @@ func (s *Server) partnerAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/open-api/partners/:pid", s.adminPartner)
 	admin.PUT("/open-api/partners/:pid", s.adminUpdatePartner)
 	admin.POST("/open-api/partners/:pid/secret", s.adminRenewPartnerSecret)
+	admin.POST("/open-api/partners/:pid/callback-secret", s.adminRenewCallbackSecret)
+	admin.POST("/open-api/partners/:pid/callback-test", s.adminTestCallback)
+	admin.GET("/open-api/partners/:pid/callbacks", s.adminPartnerCallbacks)
+	admin.POST("/open-api/partners/:pid/callbacks/:cid/resend", s.adminResendCallback)
 	admin.POST("/open-api/partners/:pid/:action", s.adminPartnerAction) // pause, resume, disable
+	admin.GET("/open-api/pushes/summary", s.adminPushSummary)
+	admin.GET("/open-api/pushes", s.adminPushes)
+	admin.GET("/open-api/pushes/:oid", s.adminPushDetail)
+}
+
+// The callback secret is in the answer this once.
+func (s *Server) adminRenewCallbackSecret(c *gin.Context) {
+	id, ok := idParam(c, "pid")
+	if !ok {
+		return
+	}
+	p, err := s.App.AdminRenewCallbackSecret(c, adminActor(c), id)
+	reply(c, gin.H{"partner": p}, err)
+}
+
+// adminTestCallback posts a callback.test to the partner's address now.
+func (s *Server) adminTestCallback(c *gin.Context) {
+	id, ok := idParam(c, "pid")
+	if !ok {
+		return
+	}
+	p, err := s.App.AdminOpenPartner(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	if p.CallbackURL == "" || p.CallbackHint == "" {
+		fail(c, app.Err(http.StatusConflict, "NO_CALLBACK", "set the callback address and make its secret first"))
+		return
+	}
+	r, err := s.Webhooks.TestPartner(c, p)
+	reply(c, gin.H{"ok": r.OK, "code": r.Code, "error": r.Error, "ms": r.Ms}, err)
+}
+
+func (s *Server) adminPartnerCallbacks(c *gin.Context) {
+	id, ok := idParam(c, "pid")
+	if !ok {
+		return
+	}
+	l, more, err := s.App.AdminPartnerCallbacks(c, id, c.Query("status"), int(queryInt(c, "page")))
+	reply(c, gin.H{"callbacks": l, "more": more, "waits_seconds": partnerWaitSeconds()}, err)
+}
+
+func partnerWaitSeconds() []int {
+	out := []int{}
+	for n := 1; n <= 7; n++ {
+		out = append(out, int(app.PartnerCallbackWait(n).Seconds()))
+	}
+	return out
+}
+
+func (s *Server) adminResendCallback(c *gin.Context) {
+	id, ok := idParam(c, "pid")
+	if !ok {
+		return
+	}
+	cid, ok := idParam(c, "cid")
+	if !ok {
+		return
+	}
+	if err := s.App.AdminResendPartnerCallback(c, adminActor(c), id, cid); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// pushSince is the start of the time asked: hours=1, 24 (the default), 168
+// or 720 back from now.
+func pushSince(c *gin.Context) (time.Time, bool) {
+	h := queryInt(c, "hours")
+	switch h {
+	case 0:
+		h = 24
+	case 1, 24, 168, 720:
+	default:
+		fail(c, app.ErrValidation("hours is 1, 24, 168 or 720"))
+		return time.Time{}, false
+	}
+	return time.Now().Add(-time.Duration(h) * time.Hour), true
+}
+
+func (s *Server) adminPushSummary(c *gin.Context) {
+	since, ok := pushSince(c)
+	if !ok {
+		return
+	}
+	l, err := s.App.AdminPushSummary(c, since)
+	reply(c, gin.H{"partners": l, "since": since}, err)
+}
+
+func (s *Server) adminPushes(c *gin.Context) {
+	since, ok := pushSince(c)
+	if !ok {
+		return
+	}
+	l, more, err := s.App.AdminPushes(c, app.AdminPushFilter{PartnerID: queryInt(c, "partner_id"), What: c.Query("what"),
+		Since: since, Page: int(queryInt(c, "page"))})
+	reply(c, gin.H{"pushes": l, "more": more}, err)
+}
+
+// adminPushDetail shows what the platform pushed (the customer's name in
+// it): the one who read it is written down.
+func (s *Server) adminPushDetail(c *gin.Context) {
+	id, ok := idParam(c, "oid")
+	if !ok {
+		return
+	}
+	d, err := s.App.AdminPushDetail(c, adminActor(c), id)
+	reply(c, gin.H{"push": d}, err)
 }
 
 func (s *Server) adminPartners(c *gin.Context) {
@@ -550,6 +694,67 @@ func (s *Server) platformBindingRoutes(auth *gin.RouterGroup) {
 	auth.GET(base, s.listPlatformBindings)
 	auth.POST(base+"/code", s.limit(s.openKeyLimit), s.newBindingCode)
 	auth.DELETE(base+"/:brand/:platform", s.limit(s.openKeyLimit), s.unbindPlatformShop)
+	// 未对应商品 and what was matched (§7.5); 金额不符 (§7.6)
+	auth.GET("/merchant/branches/:bid/platform-unmatched", s.platformUnmatched)
+	auth.GET("/merchant/branches/:bid/platform-item-maps", s.platformItemMaps)
+	auth.POST("/merchant/branches/:bid/platform-item-maps", s.matchPlatformItem)
+	auth.DELETE("/merchant/branches/:bid/platform-item-maps", s.forgetPlatformItem)
+	auth.GET("/merchant/branches/:bid/platform-pushes", s.platformPushes)
+}
+
+func (s *Server) platformUnmatched(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	l, err := s.App.PlatformUnmatched(c, bid)
+	reply(c, gin.H{"unmatched": l, "days": app.PlatformMatchDays}, err)
+}
+
+func (s *Server) platformItemMaps(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	l, err := s.App.PlatformItemMaps(c, bid)
+	reply(c, gin.H{"maps": l}, err)
+}
+
+func (s *Server) matchPlatformItem(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	var in app.PlatformMatchInput
+	if !bind(c, &in) {
+		return
+	}
+	r, err := s.App.MatchPlatformItem(c, currentUser(c), bid, in)
+	reply(c, r, err)
+}
+
+func (s *Server) forgetPlatformItem(c *gin.Context) {
+	bid, ok := branchScope(c, pMenuEdit)
+	if !ok {
+		return
+	}
+	if err := s.App.ForgetPlatformItemMap(c, currentUser(c), bid, queryInt(c, "brand_id"), queryInt(c, "platform_id"),
+		c.Query("ref")); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// platformPushes lists the store's pushed orders of the days from..to
+// (YYYY-MM-DD, the store's days; the last 7 by default, at most 31).
+func (s *Server) platformPushes(c *gin.Context) {
+	bid, ok := branchScope(c, pReconcile)
+	if !ok {
+		return
+	}
+	l, from, to, err := s.App.PlatformPushes(c, bid, c.Query("what"), c.Query("from"), c.Query("to"))
+	reply(c, gin.H{"pushes": l, "from": from, "to": to}, err)
 }
 
 func (s *Server) listPlatformBindings(c *gin.Context) {
