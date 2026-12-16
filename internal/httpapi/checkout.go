@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"strconv"
+
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/gin-gonic/gin"
 )
@@ -13,6 +15,36 @@ func (s *Server) payChannelRoutes(admin *gin.RouterGroup) {
 	admin.POST("/pay-channels", s.adminSavePayChannel)
 	admin.PUT("/pay-channels/:id", s.adminSavePayChannel)
 	admin.POST("/pay-channels/sort", s.adminSortPayChannels)
+	// the cash tables of the countries (docs/CASH_CHANGE_DESIGN.md §5.1)
+	admin.GET("/cash-rules", s.adminCashRules)
+	admin.PUT("/cash-rules/:country", s.adminSaveCashRule)
+}
+
+func (s *Server) adminCashRules(c *gin.Context) {
+	rs, err := s.App.CashRules(c)
+	reply(c, gin.H{"rules": rs}, err)
+}
+
+func (s *Server) adminSaveCashRule(c *gin.Context) {
+	var in app.CashRuleInput
+	if !bind(c, &in) {
+		return
+	}
+	r, err := s.App.SaveCashRule(c, adminActor(c), c.Param("country"), in)
+	reply(c, r, err)
+}
+
+// cashRule is what counts for a store's cash: its country's table once the
+// platform checked it (the quick amounts of the rider's, the bill's and the
+// customer's cash boxes). Nothing in it is private.
+func (s *Server) cashRule(c *gin.Context) {
+	bid, err := strconv.ParseInt(c.Query("branch_id"), 10, 64)
+	if err != nil || bid <= 0 {
+		fail(c, app.ErrValidation("branch_id is required"))
+		return
+	}
+	r, err := s.App.BranchCashRule(c, bid)
+	reply(c, r, err)
 }
 
 func (s *Server) checkoutRoutes(auth *gin.RouterGroup) {

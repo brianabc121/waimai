@@ -17046,5 +17046,17 @@
  "dsp.bk.no_cash_perm": "Nhận tiền mặt cần quyền \"Đối soát tiền mặt\": hãy đưa cho chủ quán hoặc quản lý.",
  "dsp.bk.handed": "{name} đã nộp {s}, đã đối soát {n} đơn",
  "dsp.bk.nothing": "{name} không giữ tiền mặt nào phải nộp",
- "dsp.bk.need_amount": "Nhập số tiền đếm được"
+ "dsp.bk.need_amount": "Nhập số tiền đếm được",
+ "cc.tender": "Bạn sẽ trả bằng bao nhiêu tiền?",
+ "cc.tender_hint": "Để tài xế chuẩn bị tiền thối, có thể bỏ qua",
+ "cc.tender_staff": "Khách trả bằng",
+ "cc.exact": "Vừa đủ {s}",
+ "cc.other": "Số khác",
+ "cc.other_ph": "Không ít hơn {s}",
+ "cc.none": "Không nói",
+ "cc.short": "Không được ít hơn {s}",
+ "cc.says": "Khách nói trả {s}, thối {c}",
+ "cc.says_exact": "Khách nói trả {s}, vừa đủ",
+ "cc.says_short": "Khách nói trả {s}, giờ thiếu {c}: liên hệ khách trước",
+ "cc.err.TENDER_SHORT": "Số phải trả đã đổi: tiền dùng để trả không được ít hơn {s}"
 }

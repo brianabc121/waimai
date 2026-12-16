@@ -17048,5 +17048,17 @@
 "dsp.bk.no_cash_perm":"交回現金要「核款」權限，請交給店主或經理。",
 "dsp.bk.handed":"{name} 交回 {s}，{n} 單已核款",
 "dsp.bk.nothing":"{name} 手裡沒有要交回的現金",
-"dsp.bk.need_amount":"請填實交金額"
+"dsp.bk.need_amount":"請填實交金額",
+"cc.tender":"你會用多少錢付？",
+"cc.tender_hint":"騎手好準備零錢，不選也可以",
+"cc.tender_staff":"顧客用多少錢付",
+"cc.exact":"剛好 {s}",
+"cc.other":"其他金額",
+"cc.other_ph":"不少於 {s}",
+"cc.none":"不說",
+"cc.short":"不能少於 {s}",
+"cc.says":"顧客說用 {s} 付，要找 {c}",
+"cc.says_exact":"顧客說用 {s} 付，剛好",
+"cc.says_short":"顧客說用 {s} 付，不夠了，還差 {c}，先聯繫顧客",
+"cc.err.TENDER_SHORT":"應付變了，用來付的錢不能少於 {s}"
 }

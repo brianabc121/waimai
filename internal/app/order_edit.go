@@ -1232,13 +1232,24 @@ func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID i
 		return err
 	}
 	var no, brand, currency string
-	var collect int64
 	if err := tx.QueryRow(ctx, `SELECT o.public_no,
 			CASE WHEN (SELECT count(*) FROM brands x WHERE x.branch_id=o.branch_id) > 1 THEN o.brand_name ELSE '' END,
-			o.currency, CASE WHEN o.payment_status = 'paid' THEN 0
-				ELSE GREATEST(0, o.total - o.credit_paid - COALESCE(o.amount_received, 0)) END
-		FROM orders o WHERE o.id=$1`, orderID).Scan(&no, &brand, &currency, &collect); err != nil {
+			o.currency FROM orders o WHERE o.id=$1`, orderID).Scan(&no, &brand, &currency); err != nil {
 		return err
+	}
+	title := "sys.push.rider.details_changed"
+	var collect int64
+	if money {
+		// what to take at the door now, as the rider's page has it (GZ9, LQ3)
+		var err error
+		if collect, err = doorDue(ctx, tx, orderID); err != nil {
+			return err
+		}
+		if short, err := tenderShort(ctx, tx, orderID, collect); err != nil {
+			return err
+		} else if short {
+			title = "sys.push.rider.tender_short" // LQ7, LQ-S9
+		}
 	}
 	parts := []string{strings.TrimSpace(brand + " " + no)}
 	for _, c := range changes {
@@ -1261,7 +1272,7 @@ func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID i
 		body = string(r[:159]) + "…"
 	}
 	return enqueue(ctx, tx, "push", pushJob{UserID: riderID, Message: PushMessage{
-		TitleKey: "sys.push.rider.details_changed", Body: body, Tag: fmt.Sprintf("order-%d", orderID), URL: "/work"}})
+		TitleKey: title, Body: body, Tag: fmt.Sprintf("order-%d", orderID), URL: "/work"}})
 }
 
 // OrderChanged is the order's latest change of its details (§5.3): when,

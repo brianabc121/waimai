@@ -17046,5 +17046,17 @@
  "dsp.bk.no_cash_perm": "現金の精算には「現金照合」権限が必要です。店主か店長に渡してください。",
  "dsp.bk.handed": "{name} が {s} を精算、{n} 件照合済み",
  "dsp.bk.nothing": "{name} に精算する現金はありません",
- "dsp.bk.need_amount": "数えた金額を入力してください"
+ "dsp.bk.need_amount": "数えた金額を入力してください",
+ "cc.tender": "いくらで支払いますか？",
+ "cc.tender_hint": "配達員がおつりを用意できます。選ばなくても大丈夫です",
+ "cc.tender_staff": "お客様の支払い額",
+ "cc.exact": "ちょうど {s}",
+ "cc.other": "その他の金額",
+ "cc.other_ph": "{s} 以上",
+ "cc.none": "指定しない",
+ "cc.short": "{s} 以上にしてください",
+ "cc.says": "お客様は {s} で支払い、おつり {c}",
+ "cc.says_exact": "お客様は {s} で支払い、ちょうど",
+ "cc.says_short": "お客様は {s} と言いましたが {c} 足りません。先に連絡してください",
+ "cc.err.TENDER_SHORT": "金額が変わりました。{s} 以上で支払ってください"
 }

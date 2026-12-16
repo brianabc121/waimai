@@ -17046,5 +17046,17 @@
  "dsp.bk.no_cash_perm": "Recibir el efectivo requiere el permiso de efectivo: entrégalo al dueño o a un encargado.",
  "dsp.bk.handed": "{name} entregó {s}; {n} revisados",
  "dsp.bk.nothing": "{name} no tiene efectivo que entregar",
- "dsp.bk.need_amount": "Escribe lo contado"
+ "dsp.bk.need_amount": "Escribe lo contado",
+ "cc.tender": "¿Con cuánto vas a pagar?",
+ "cc.tender_hint": "Para que el repartidor lleve cambio; puedes omitirlo",
+ "cc.tender_staff": "El cliente paga con",
+ "cc.exact": "Justo {s}",
+ "cc.other": "Otro importe",
+ "cc.other_ph": "Al menos {s}",
+ "cc.none": "Omitir",
+ "cc.short": "Debe ser al menos {s}",
+ "cc.says": "El cliente paga con {s}: dar {c} de cambio",
+ "cc.says_exact": "El cliente paga con {s}: justo",
+ "cc.says_short": "El cliente dijo {s}: ahora faltan {c}, llámalo antes",
+ "cc.err.TENDER_SHORT": "El importe cambió: paga con al menos {s}"
 }

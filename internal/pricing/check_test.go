@@ -320,6 +320,13 @@ func TestPricingCheckSamples(t *testing.T) {
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
 				{Kind: "set_total", Stage: StageRound, Amount: 35000}}},
 			want{goods: 3000, round: 4900, total: 35000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// LQ-S9 (LQ7, GZ9): the customer said they pay with ₱400 for 399.00; on the way the
+		// address moves at a fee of 80.00 typed: 380 − 30 + 80 = 430.00. What they said is no
+		// input of the engine (in no amount): the rider is told 430 − 400 = 30.00 short.
+		{"LQ-S9 顾客说用 400 付，出发后改地址手填配送费 80", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 8000},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 43000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
 		// PS-S1–PS-S3, PS-S5 (docs/DISPATCH_DESIGN.md §13.2; rules PS1–PS4): the dispatch desk
 		// works out no money, the orders are what the engine makes of them, 马卡蒂 CBD 49.00, no
 		// tax: A 330 + 49 = 379.00, B 207 + 49 = 256.00, C 199.50 + 49 = 248.50, F 251 + 49 =
