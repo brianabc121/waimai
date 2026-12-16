@@ -44,6 +44,9 @@ import './start/startStrings'
 import PostNudge from './feed/PostNudge.vue'
 import { orderNoteText } from '../notes'
 import { tones } from '../tones'
+import OrderEditPanel from './OrderEditPanel.vue'
+import OrderChangeLog from './OrderChangeLog.vue'
+import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 // a pushed order's line the platform named and we did not know (mockup 06)
 const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
 
@@ -130,7 +133,8 @@ watch(shiftTabs, l => { if (shiftFilter.value && !l.some(x => x.id === shiftFilt
 const shown = computed(() => shiftFilter.value ? byType.value.filter(o => shiftKey(o) === shiftFilter.value) : byType.value)
 const riders = ref<RiderInfo[]>([])
 // ?order=ID opens that order (from the cooking progress page)
-const selectedId = ref<number | null>(Number(useRoute().query.order) || null)
+const route = useRoute()
+const selectedId = ref<number | null>(Number(route.query.order) || null)
 const error = ref('')
 // storage the browser refuses (a private window, blocked site data) does not stop the page (review 58fcf7d L25)
 const sound = ref((() => { try { return localStorage.getItem('order-sound') !== 'off' } catch { return true } })())
@@ -236,6 +240,25 @@ function approved(token: string, name: string) {
   approving.value = null
   approvedBy.value = t('ap.done', { name })
   a.then({ 'X-Approval': token })
+}
+
+// Changing the details (docs/ORDER_EDIT_DESIGN.md §5): the panel, and what
+// it said once saved. The message assistant's "change the address" opens it
+// with ?edit=1.
+const editing = ref<Order | null>(null)
+const editDone = ref('')
+// what can be changed at all: a platform's order keeps the platform's details,
+// a table is moved instead
+const editable = (o: Order) => !o.platform && o.service_type !== 'dine_in' && o.kind !== 'parcel'
+let editAsked = route.query.edit === '1'
+watch(selected, o => {
+  if (editAsked && o) { editAsked = false; if (editable(o) && can('order.edit')) editing.value = o }
+}, { immediate: true })
+watch(() => selected.value?.id, () => { editDone.value = '' })
+async function edited() {
+  editing.value = null
+  editDone.value = t('oe.saved')
+  await refreshNow()
 }
 
 function assign(o: Order, e: Event) {
@@ -389,6 +412,8 @@ const guideCard = computed(() => {
             <span v-if="o.order_source" class="tag info" data-testid="by-staff-tag">{{ t('vo.tag', { s: srcText(o.order_source) }) }}</span>
             <span class="tag brand" v-if="o.scheduled_for">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
             <span v-if="o.relay_id" class="tag info" data-testid="relay-tag">{{ t('od.relay_tag') }}</span>
+            <span v-if="addrMarked(o)" class="tag bad" data-testid="addr-changed-tag">{{ t('oe.tag.addr') }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
+            <span v-else-if="otherMarked(o)" class="tag warn" data-testid="details-changed-tag">{{ t('oe.tag.details') }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
             <span class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
             <span v-if="unread(o)" class="tag bad" :data-unread="o.public_no">{{ t('rd.unread') }}</span>
             <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
@@ -410,6 +435,7 @@ const guideCard = computed(() => {
             <h2><BrandTag :name="selected.brand_name" :color="selected.brand_color" big /> {{ selected.public_no }}<template v-if="!selected.platform"> · {{ typeLabel(selected) }}</template> · {{ svcText(selected) }}</h2>
             <a class="btn small" :href="`/ticket/${selected.id}`" target="_blank">{{ t('print') }}</a>
           </div>
+          <div v-if="selected.details_changed_at" class="small muted" data-testid="reprint-hint">🖨 {{ t('oe.reprint') }}</div>
           <div class="row wrap" style="gap:6px">
             <span v-if="selected.shift_day" class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span>
             <span class="tag" :class="accTag(selected.acceptance_status)">{{ t('a.' + selected.acceptance_status) }}</span>
@@ -452,6 +478,10 @@ const guideCard = computed(() => {
             <div v-if="selected.service_type === 'delivery'"><AddrText :o="selected" :lead="selected.zone_name ? selected.zone_name + ' · ' : ''" />
               <span v-if="selected.zone_distance_m" class="tag warn" data-testid="outside-zone">{{ t('outside_zone', { n: selected.zone_distance_m }) }}</span>
               <a v-if="selected.dest_lat != null" class="small" target="_blank" rel="noopener" :href="googleMapsLink(selected.dest_lat, selected.dest_lng!, selected.place_id)">{{ t('view_on_map') }}</a></div>
+            <div v-if="selected.old_address" class="oldaddr small" :class="{ marked: addrMarked(selected) }" data-testid="old-address">
+              <span v-if="addrMarked(selected)" class="tag bad">{{ t('oe.tag.addr') }}</span>
+              {{ t('oe.old_addr') }}: <s>{{ oldAddrText(selected) }}</s> <span class="muted">· {{ t('oe.old_at', { time: whenText(selected.old_address.at, selected.timezone) }) }}</span>
+              <template v-if="addrMarked(selected)"> · <b :style="{ color: selected.old_address.rider_seen_at ? 'var(--ok)' : 'var(--bad)' }" data-testid="old-address-rider">{{ selected.old_address.rider_seen_at ? t('oe.rider_seen', { time: whenText(selected.old_address.rider_seen_at, selected.timezone) }) : t('oe.rider_unseen') }}</b></template></div>
             <div v-else-if="!selected.platform">{{ t('pickup_code') }} <b>{{ selected.pickup_code }}</b></div>
             <div v-if="selected.address_note" class="small">{{ t('address_note') }}: {{ selected.address_note }}</div>
             <div v-if="selected.address_photo" class="small" data-testid="door-photo">{{ t('oc.door_photo') }} <a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.view') }}</a></div>
@@ -461,7 +491,13 @@ const guideCard = computed(() => {
               <template v-if="selected.member_no"> · {{ t('vo.member_no') }} <b>{{ String(selected.member_no).padStart(6, '0') }}</b></template>
               <template v-if="selected.placed_by"> · {{ t('vo.placed_by') }} {{ selected.placed_by }}</template></div>
             <div v-if="selected.staff_note" class="banner info small" style="margin-top:6px">{{ t('vo.d.staff_note') }}: {{ selected.staff_note }}</div>
+            <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad);margin-top:4px" data-testid="details-rider-unseen">{{ t('oe.tag.details') }} · {{ t('oe.rider_unseen') }}</div>
           </div>
+          <div class="row wrap oe-acts">
+            <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>
+            <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" />
+          </div>
+          <div v-if="editDone" class="banner ok small" data-testid="oe-done">{{ editDone }}</div>
 
           <div v-if="pendingAddon(selected)" class="banner warn stack" data-testid="addon-pending">
             <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>
@@ -620,10 +656,14 @@ const guideCard = computed(() => {
       </div>
     </div>
     <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
+    <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
   </div>
 </template>
 
 <style scoped>
+.oe-acts { gap: 8px; align-items: flex-start; }
+.oldaddr { margin-top: 4px; color: #6b7280; }
+.oldaddr.marked { color: inherit; background: #fff1f0; border: 1px solid #f5c2bd; border-radius: 8px; padding: 6px 8px; }
 .ord-brands { margin-bottom: 8px; }
 .ottabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .ottabs button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }

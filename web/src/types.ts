@@ -322,6 +322,23 @@ export interface Order {
   overpaid?: number; overpaid_back?: number; overpaid_owed?: number; overpaid_open?: boolean; overpaid_refunds?: OverpaidRefund[]
   // an order from a delivery platform (docs/ORDER_TYPES_DESIGN.md §7, §9): staff pages only
   platform?: PlatformInfo
+  // its details changed after it was placed (docs/ORDER_EDIT_DESIGN.md §5.3): when last, that change (not on the customer's
+  // page), and the address before its latest change of address (every page that shows the address)
+  details_changed_at?: string | null; changed?: OrderChanged; old_address?: OldAddress
+}
+// a field of an order's details, before and after; masked: an API key without the customer's contacts
+export interface FieldChange { field: string; from: string; to: string; masked?: boolean }
+// The latest change of an order's details: how many there were, which fields, before and after (the kitchen gets the
+// note's only, a rider no more once the delivery is over), the rider who had the order then and when they saw it.
+export interface OrderChanged { id: number; at: string; count: number; fields: string[]; diff?: FieldChange[]; rider_id?: number; rider_seen_at: string | null }
+// rider_id: a rider had the order when its address changed, so it is marked out until they say they saw it
+export interface OldAddress { line: string; unit: string; at: string; rider_id?: number; rider_seen_at: string | null }
+// what of an order's details staff can change now; each field "" or why not (docs/ORDER_EDIT_DESIGN.md §4)
+export interface OrderEdit { why?: string; fields: Record<string, string>; map_zone: boolean; zone_name: string; contact_fields: string[]; slots: string[]; reasons: string[] }
+// one line of an order's change log (§5.4): a change of its details, or a step from the audit log
+export interface OrderLogEntry {
+  at: string; action: string; by_type: string; by: string; role?: string; rider?: string; detail?: Record<string, unknown>
+  change?: { id: number; by_type: string; reason: string; reason_note: string; fields: FieldChange[]; rider: string; rider_seen_at: string | null; told_customer: boolean }
 }
 // What the store pays the platform for an order: the commission (worked out, or typed with a reason) and other charges.
 export interface PlatformFee { id: number; kind: 'commission' | 'other'; rate_bp: number; base_kind: string; base: number; amount: number; manual: boolean; reason: string }

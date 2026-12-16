@@ -10,6 +10,7 @@ import { couponTitle } from '../../coupons'
 import { offerParts as offerSplit } from '../../offerText'
 import { HOME_DIAL, splitPhone } from '../../dial'
 import './messageStrings'
+import { fieldNames } from '../../orderFields'
 import type { Promotion } from '../../types'
 import type { ChainRef } from '../../mallBrand'
 
@@ -50,6 +51,8 @@ export function messageText(m: Message): { title: string; body: string } {
   if (a.day) a.day = new Date(a.day + 'T12:00:00').toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
   if (a.until) a.until = new Date(a.until).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   if (a.store_en !== undefined) a.store = pick(a.store, a.store_en)
+  // which of an order's details the store changed, named in the reader's language (docs/ORDER_EDIT_DESIGN.md §5.3)
+  if (m.key === 'order.details_changed') a.fields = fieldNames(a.fields ?? '')
   const bodyKey = a._body ?? 'msg.' + m.key + '.body'
   return { title: t('msg.' + m.key, a), body: has(bodyKey) ? t(bodyKey, a) : plain.body }
 }

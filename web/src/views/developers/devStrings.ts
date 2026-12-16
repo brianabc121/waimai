@@ -203,6 +203,8 @@ extend({
   'dv.cb.callback.test': ['平台管理员测试你的回调地址时发', "Sent when the platform's administrators test your address"],
 
   // changelog, newest first
+  'dv.c.8': ['改订单资料：POST /orders/{order}/details（联系人、电话、门牌、同一配送区里的地址、备注、预约时间，金额不变），GET /orders/{order}/changes；新事件 order.details_changed。',
+    'Changing an order\'s details: POST /orders/{order}/details (the contact, phone, unit, the address within its delivery area, the note, the time; the amount stays), GET /orders/{order}/changes; the event order.details_changed.'],
   'dv.c.7': ['沙箱站：新注册的商家自带演示商品、桌台和配送区；外卖平台在沙箱可以替门店接单、拒单、出餐、取消（/platform/v1/sandbox/…）。',
     'The sandbox: a store signed up there comes with goods, tables and a delivery area; delivery platforms can accept, reject, finish and cancel for the store (/platform/v1/sandbox/…).'],
   'dv.c.6': ['开发者页上线；openapi.json 加上查询参数、Webhook 事件和默认额度；外卖平台接口也有 openapi.json（/platform/v1/openapi.json）。', 'This page; openapi.json gains the query parameters, the webhook events and the default limits; the delivery platform API has its own (/platform/v1/openapi.json).'],
