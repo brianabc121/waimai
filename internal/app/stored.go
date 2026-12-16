@@ -941,6 +941,18 @@ func (a *App) CancelMyTopup(ctx context.Context, customerID, id int64) error {
 }
 
 // BranchTopups is a store's top-ups: waiting at the counter, or the record.
+// BranchTopup is one top-up of the store.
+func (a *App) BranchTopup(ctx context.Context, branchID, id int64) (*Topup, error) {
+	l, err := listTopups(ctx, a.DB, `t.branch_id=$1 AND t.id=$2`, branchID, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(l) == 0 {
+		return nil, ErrNotFound
+	}
+	return &l[0], nil
+}
+
 func (a *App) BranchTopups(ctx context.Context, branchID int64, status, code string) ([]Topup, error) {
 	switch {
 	case code != "":
@@ -1170,7 +1182,12 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 			if err != nil {
 				return err
 			}
-			if !mgr && actor.ApprovedBy == 0 {
+			// a key may if it has the permission a manager approves with
+			_, keyMay, err := isKey(ctx, tx, actor, PermStoredCashout)
+			if err != nil {
+				return err
+			}
+			if !mgr && actor.ApprovedBy == 0 && !keyMay {
 				return ErrD(http.StatusForbidden, "STORED_NEEDS_APPROVAL", "a top-up this large needs a manager",
 					map[string]any{"perm": PermStoredCashout, "limit": approveOver, "currency": b.Currency})
 			}
@@ -1254,6 +1271,10 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 		}
 		if err := audit(ctx, tx, branchID, 0, actor, "stored.topup", map[string]any{"topup": id, "pay": pay, "bonus": bonus,
 			"pay_type": in.PayType, "method": method}); err != nil {
+			return err
+		}
+		// what a key took in counts against its cap for the day (KF6)
+		if err := keyMoneyMove(ctx, tx, actor, branchID, MoveTopup, pay, 0, id); err != nil {
 			return err
 		}
 		if err := idemSave(ctx, tx, scope, in.IdemKey, struct{ ID int64 }{id}); err != nil {
@@ -1416,6 +1437,10 @@ func (a *App) RevokeTopupKeyed(ctx context.Context, branchID, id int64, note, id
 		if err := audit(ctx, tx, branchID, 0, actor, "stored.topup_revoked", map[string]any{"topup": id, "pay": pay, "bonus": bonus, "note": note}); err != nil {
 			return err
 		}
+		// the money goes back out of the drawer: a key's counts (KF6)
+		if err := keyMoneyMove(ctx, tx, actor, branchID, MoveTopupRevoke, pay, 0, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, struct{ ID int64 }{id})
 	})
 }
@@ -1434,6 +1459,8 @@ type CashoutQuote struct {
 	BonusUsed  int64  `json:"bonus_used"`
 	Clawback   int64  `json:"clawback"`
 	PaidOut    int64  `json:"paid_out"`
+	// CashoutID is the payback made (none in a quote)
+	CashoutID int64 `json:"cashout_id,omitempty"`
 }
 
 // cashoutQuote works out the payback (rule W14): for the customer's own
@@ -1590,7 +1617,12 @@ func (a *App) StoredCashout(ctx context.Context, branchID, customerID int64, in 
 			if err != nil {
 				return err
 			}
-			if !owner && !byOwner {
+			// a key is held by its own cap the owner set (KF6)
+			key, _, err := isKey(ctx, tx, actor, "")
+			if err != nil {
+				return err
+			}
+			if !owner && !byOwner && !key {
 				return ErrD(http.StatusForbidden, "STORED_CASHOUT_OWNER", "paying back this much needs the owner",
 					map[string]any{"perm": PermStoredCashout, "limit": line, "owner": true, "currency": b.Currency})
 			}
@@ -1633,6 +1665,10 @@ func (a *App) StoredCashout(ctx context.Context, branchID, customerID int64, in 
 			"reason": in.Reason, "paid_out": q.PaidOut, "clawback": q.Clawback, "bonus_void": q.Bonus}); err != nil {
 			return err
 		}
+		if err := keyMoneyMove(ctx, tx, actor, branchID, MoveStoredCashout, q.PaidOut, 0, cid); err != nil {
+			return err
+		}
+		q.CashoutID = cid
 		if err := idemSave(ctx, tx, scope, in.IdemKey, q); err != nil {
 			return err
 		}

@@ -133,7 +133,7 @@ func TestOpenBackOffice(t *testing.T) {
 	notAllowed(menuKey, "GET", "/merchant/branches/"+b+"/members", nil, "customer_contacts")
 	// money a key may move needs 动钱 on it; the rest it never moves (§6.6)
 	notAllowed(deskKey, "POST", "/merchant/orders/"+oid+"/refunds", map[string]any{}, "money_off")
-	notAllowed(deskKey, "POST", "/merchant/branches/"+b+"/topups", map[string]any{}, "money")
+	notAllowed(deskKey, "POST", "/merchant/branches/"+b+"/topups", map[string]any{}, "money_off")
 	notAllowed(deskKey, "POST", "/merchant/branches/"+b+"/staff-orders", map[string]any{"adjust": map[string]any{"percent_bp": 9000}}, "money_off")
 	notAllowed(deskKey, "PUT", "/merchant/orders/"+oid+"/payment", map[string]any{}, "money")
 	notAllowed(menuKey, "POST", "/merchant/branches/"+b+"/stock/receipts", map[string]any{"pay": map[string]any{"way": "cash", "amount": 100}}, "money")

@@ -410,6 +410,7 @@ var webhookTypePerms = map[string][]string{
 	"member.": pMemberView,
 	"table.":  pTable,
 	"stock.":  pOpenStock,
+	"wallet.": pWalletView,
 }
 
 // keyWebhookTypes are the events a key may have: a key's permissions are
@@ -905,6 +906,14 @@ func (sh *eventShaper) message(ctx context.Context, e app.OpenEvent, pii bool) (
 		if len(l) > 0 {
 			m.Data.Object = openStoreOf(l[0])
 		}
+	case "wallet":
+		// a customer's balance and stored value at the store; never the
+		// phone (§6.8)
+		v, err := sh.s.openWalletOf(ctx, e.BranchID, e.ObjectID)
+		if err != nil {
+			return nil, err
+		}
+		m.Data.Object = v
 	case "table_session":
 		bill, err := a.GetBill(ctx, e.ObjectID)
 		if gone(err) {

@@ -225,3 +225,150 @@ func TestOpenKeyRefundIntoBalanceByItsCap(t *testing.T) {
 	wantBooks(t, "end", storeBooks(t, s.branchID), map[string]int64{"store_refund": -3500})
 	walletClean(t)
 }
+
+// KF-B1 (docs/OPEN_API_DESIGN.md §13.3, BALANCE_CHECK.md §4): a key with
+// 动钱 (₱5,000.00 a day) tops customers up at the store's offer "pay 1,000
+// get 100": the customer reads out the texted code; the same key again
+// books once; the cap counts what was taken in, then what an undone top-up
+// and a payback gave back out. A top-up above the store's approval line
+// needs stored.cashout on the key; a payback above the owner's line is held
+// by the cap. The books are checked after every step.
+func TestOpenStoredMoves(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET country_code='PH', currency='PHP' WHERE id=$1`, s.branchID)
+	noErr(t, err)
+	noErr(t, a.SaveStoredCountry(ctx, app.AdminActor{ID: 1}, app.StoredCountry{CountryCode: "PH", Enabled: true, Cap: 5000000}))
+	owner := ownerOf(t, s.branchID)
+	noErr(t, a.AcceptStoredTerms(ctx, s.branchID, owner))
+	_, err = a.SaveStoredCampaign(ctx, s.branchID, 0, app.StoredCampaignInput{Name: "充 1000 送 100", CustomOK: true, CustomMin: 10000,
+		ApproveOver: i64(200000), Tiers: []app.StoredTierInput{{Pay: 100000, Bonus: 10000}}}, owner)
+	noErr(t, err)
+	ov, err := a.StoredOverview(ctx, s.branchID)
+	noErr(t, err)
+	tier := ov.Campaigns[0].Tiers[0].ID
+	key, keyID := moneyKey(t, s.branchID, 500000)
+	start := func(phone string, in app.TopupInput, by app.Actor) (*app.TopupStarted, *app.CreditVerify) {
+		t.Helper()
+		in.Phone = phone
+		st, err := a.StartStaffTopup(ctx, s.branchID, in, by)
+		noErr(t, err)
+		return st, &app.CreditVerify{ID: st.Verify.ID, Code: st.Verify.DevCode}
+	}
+	books := func(step string, topup, bonus, cashout int64) {
+		t.Helper()
+		wantBooks(t, step, storeBooks(t, s.branchID), map[string]int64{"store_topup": topup, "store_bonus": bonus, "store_cashout": cashout})
+		walletClean(t)
+	}
+	moved := func(step string, want int64) {
+		t.Helper()
+		if _, all := movedToday(t, keyID); all != want {
+			t.Fatalf("%s: the key moved %d today, hand-worked %d", step, all, want)
+		}
+	}
+
+	// 甲 pays 1,000.00 in cash: principal +1,000.00, bonus +100.00
+	custA, phoneA := customer(t)
+	st, v := start(phoneA, app.TopupInput{TierID: tier}, key)
+	in := app.TopupConfirm{PayType: "cash", Verify: v, IdemKey: "open:K:7f3a"}
+	tp, err := a.ConfirmTopup(ctx, s.branchID, st.Topup.ID, in, key)
+	noErr(t, err)
+	if b := storedAt(t, custA, s.branchID); tp.Status != "paid" || b.Principal != 100000 || b.Bonus != 10000 {
+		t.Fatalf("KF-B1 甲 %+v holds %+v, hand-worked 1,000.00 + 100.00", tp, b)
+	}
+	books("KF-B1 甲", -100000, -10000, 0)
+	moved("KF-B1 甲", 100000)
+	var prev map[string]any
+	noErr(t, a.DB.QueryRow(ctx, `SELECT previous FROM open_events WHERE type='wallet.changed' AND object_kind='wallet' AND object_id=$1
+		AND branch_id=$2`, custA, s.branchID).Scan(&prev))
+	if prev["kind"] != "topup" || prev["stored_principal"] != float64(100000) || prev["stored_bonus"] != float64(10000) || prev["balance"] != float64(0) {
+		t.Fatalf("wallet.changed says %v", prev)
+	}
+	// the network dropped: the same key again books nothing more
+	tp2, err := a.ConfirmTopup(ctx, s.branchID, st.Topup.ID, in, key)
+	noErr(t, err)
+	if tp2.ID != tp.ID || storedAt(t, custA, s.branchID).Principal != 100000 {
+		t.Fatalf("the retry %+v", tp2)
+	}
+	books("KF-B1 the same key again", -100000, -10000, 0)
+	moved("KF-B1 the same key again", 100000)
+	in.PayType = "card"
+	_, err = a.ConfirmTopup(ctx, s.branchID, st.Topup.ID, in, key)
+	wantCode(t, err, "IDEMPOTENCY_CONFLICT")
+
+	// 乙 3,500.00 of her own: above the store's 2,000.00 line the key needs
+	// stored.cashout, as a cashier needs a manager
+	custB, phoneB := customer(t)
+	stB, vB := start(phoneB, app.TopupInput{Amount: 350000}, key)
+	_, err = a.ConfirmTopup(ctx, s.branchID, stB.Topup.ID, app.TopupConfirm{PayType: "cash", Verify: vB, IdemKey: "open:K:b1"}, key)
+	wantCode(t, err, "STORED_NEEDS_APPROVAL")
+	_, err = a.DB.Exec(ctx, `UPDATE api_keys SET perms='{stored.cashout}' WHERE id=$1`, keyID)
+	noErr(t, err)
+	_, err = a.ConfirmTopup(ctx, s.branchID, stB.Topup.ID, app.TopupConfirm{PayType: "cash", Verify: vB, IdemKey: "open:K:b1"}, key)
+	noErr(t, err)
+	books("乙 3,500.00", -450000, -10000, 0)
+	moved("乙 3,500.00", 450000)
+
+	// 丙 1,000.00: 4,500.00 + 1,000.00 = 5,500.00 > 5,000.00, nothing booked;
+	// the owner at the back office may
+	custC, phoneC := customer(t)
+	stC, vC := start(phoneC, app.TopupInput{TierID: tier}, key)
+	_, err = a.ConfirmTopup(ctx, s.branchID, stC.Topup.ID, app.TopupConfirm{PayType: "cash", Verify: vC, IdemKey: "open:K:c1"}, key)
+	wantCode(t, err, "API_MONEY_CAP")
+	if b := storedAt(t, custC, s.branchID); b.Principal != 0 {
+		t.Fatalf("over the cap 丙 holds %+v", b)
+	}
+	books("KF-B1 over the cap", -450000, -10000, 0)
+	moved("KF-B1 over the cap", 450000)
+	_, err = a.ConfirmTopup(ctx, s.branchID, stC.Topup.ID, app.TopupConfirm{PayType: "cash", Verify: vC}, owner)
+	noErr(t, err)
+	books("丙 by the owner", -550000, -20000, 0)
+	moved("丙 by the owner", 450000)
+
+	// the owner raises the cap to 20,000.00; the key undoes 乙's top-up
+	// (3,500.00 goes back out: 8,000.00 today) ...
+	_, err = a.DB.Exec(ctx, `UPDATE api_keys SET money_caps='{"PHP": 2000000}' WHERE id=$1`, keyID)
+	noErr(t, err)
+	noErr(t, a.RevokeTopupKeyed(ctx, s.branchID, stB.Topup.ID, "输错了", "open:K:r1", key))
+	noErr(t, a.RevokeTopupKeyed(ctx, s.branchID, stB.Topup.ID, "输错了", "open:K:r1", key))
+	books("乙 undone", -200000, -20000, 0)
+	moved("乙 undone", 800000)
+	// ... and pays back 3,000.00 乙 topped up again with the owner: above
+	// the owner's 2,000.00 line, held by the cap (11,000.00 today)
+	stB2, vB2 := start(phoneB, app.TopupInput{Amount: 300000}, owner)
+	_, err = a.ConfirmTopup(ctx, s.branchID, stB2.Topup.ID, app.TopupConfirm{PayType: "cash", Verify: vB2}, owner)
+	noErr(t, err)
+	books("乙 3,000.00 by the owner", -500000, -20000, 0)
+	out := app.CashoutInput{Reason: "customer", PayType: "cash", Consent: "in_person", Expect: i64(300000), IdemKey: "open:K:p1"}
+	q, err := a.StoredCashout(ctx, s.branchID, custB, out, key)
+	noErr(t, err)
+	if q.PaidOut != 300000 || q.Clawback != 0 || q.CashoutID == 0 {
+		t.Fatalf("payback %+v, hand-worked 3,000.00", q)
+	}
+	q2, err := a.StoredCashout(ctx, s.branchID, custB, out, key)
+	noErr(t, err)
+	if q2.CashoutID != q.CashoutID {
+		t.Fatalf("the retry paid back again: %d, first %d", q2.CashoutID, q.CashoutID)
+	}
+	books("乙 paid back", -500000, -20000, 300000)
+	moved("乙 paid back", 1100000)
+
+	// KF6 catches a count that is not the top-up's
+	_, err = a.DB.Exec(ctx, `UPDATE api_money_moves SET amount = amount + 1 WHERE key_id=$1 AND kind='topup' AND ref_id=$2`, keyID, tp.ID)
+	noErr(t, err)
+	bad, err := a.CheckWallet(ctx)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE api_money_moves SET amount = amount - 1 WHERE key_id=$1 AND kind='topup' AND ref_id=$2`, keyID, tp.ID)
+	noErr(t, err)
+	if len(bad) != 1 || !strings.HasPrefix(bad[0], "KF6 ") {
+		t.Fatalf("a top-up counted 1,000.01 gave %v, want KF6", bad)
+	}
+
+	// 动钱 turned off: the key undoes nothing
+	_, err = a.DB.Exec(ctx, `UPDATE api_keys SET money=false WHERE id=$1`, keyID)
+	noErr(t, err)
+	err = a.RevokeTopupKeyed(ctx, s.branchID, stC.Topup.ID, "x", "open:K:r2", key)
+	wantCode(t, err, "KEY_NOT_ALLOWED")
+	// 甲 1,100.00 + 丙 1,100.00 is what customers hold
+	books("end", -500000, -20000, 300000)
+}

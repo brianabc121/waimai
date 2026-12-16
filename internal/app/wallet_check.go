@@ -309,8 +309,39 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 		return nil, err
 	}
 	bad = append(bad, more...)
+	// what keys moved of stored value (KF6)
+	if more, err = checkKeyStoredMoves(ctx, a.DB); err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
 	more, err = checkWalletDays(ctx, a.DB)
 	return append(bad, more...), err
+}
+
+// checkKeyStoredMoves checks what open API keys counted of stored value
+// against their caps (KF6, docs/PRICING_CHECK.md §2.2i): every count is a
+// top-up the key confirmed, one it undid or a payback it made, for the
+// money that went in or out, at that store in its currency; the function
+// that booked the voucher wrote the count in the same transaction.
+func checkKeyStoredMoves(ctx context.Context, q Querier) ([]string, error) {
+	var bad []string
+	err := rowsEach(ctx, q, `SELECT m.id, m.kind, m.amount FROM api_money_moves m
+		WHERE m.kind IN ('topup', 'topup_revoke', 'stored_cashout') AND NOT CASE m.kind
+			WHEN 'stored_cashout' THEN EXISTS (SELECT 1 FROM stored_cashouts c WHERE c.id = m.ref_id
+				AND c.branch_id = m.branch_id AND c.currency = m.currency AND c.paid_out = m.amount)
+			ELSE EXISTS (SELECT 1 FROM topups t WHERE t.id = m.ref_id AND t.branch_id = m.branch_id
+				AND t.currency = m.currency AND t.pay = m.amount
+				AND t.status IN ('paid', 'revoked') AND (m.kind = 'topup' OR t.status = 'revoked'))
+		END ORDER BY m.id`, nil, func(r pgx.Rows) error {
+		var id, amount int64
+		var kind string
+		if err := r.Scan(&id, &kind, &amount); err != nil {
+			return err
+		}
+		bad = append(bad, fmt.Sprintf("KF6 key move %d (%s %d) is not the top-up or payback it counts", id, kind, amount))
+		return nil
+	})
+	return bad, err
 }
 
 // checkWalletDays checks the closed days (W19): on each store's last closed

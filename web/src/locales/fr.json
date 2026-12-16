@@ -16511,5 +16511,7 @@
  "oa.w.t.stock.low": "Stock bas",
  "oa.w.t.review.created": "Nouvel avis",
  "oa.money_used": "Utilisé aujourd'hui : {used}",
- "oa.w.t.order.refunded": "Commande remboursée (par le moyen de paiement, sur un solde ou reprise par une plateforme)"
+ "oa.w.t.order.refunded": "Commande remboursée (par le moyen de paiement, sur un solde ou reprise par une plateforme)",
+ "oa.w.g.wallet": "Soldes et crédit prépayé",
+ "oa.w.t.wallet.changed": "Le solde ou le crédit prépayé d'un client dans la boutique a changé (sans numéro de téléphone)"
 }

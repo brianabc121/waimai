@@ -84,6 +84,22 @@ func keyMoneyMove(ctx context.Context, tx pgx.Tx, actor Actor, branchID int64, k
 	return err
 }
 
+// isKey says whether the actor is an open API key's account, and whether
+// the key has perm ticked (perm "" asks only the first). A key brings no
+// approval (X-Approval is refused at the door); where a person needs one, a
+// key "only looks at whether it has that permission" and is held by its
+// daily cap, which only the owner sets (docs/OPEN_API_DESIGN.md §6.6).
+func isKey(ctx context.Context, q Querier, actor Actor, perm string) (key, has bool, err error) {
+	if actor.ID == 0 || actor.Type != "staff" {
+		return false, false, nil
+	}
+	err = q.QueryRow(ctx, `SELECT true, $2 = '' OR $2 = ANY(perms) FROM api_keys WHERE user_id=$1`, actor.ID, perm).Scan(&key, &has)
+	if isNoRows(err) {
+		return false, false, nil
+	}
+	return key, has, err
+}
+
 // keyDiscountMove counts a discount at checkout a key gave (KF6): what the
 // order takes off at checkout now (the percentage and the round-off or the
 // typed amount) beyond what it took off before this transaction. Giving the

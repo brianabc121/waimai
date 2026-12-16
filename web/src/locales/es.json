@@ -16511,5 +16511,7 @@
  "oa.w.t.stock.low": "Inventario bajo",
  "oa.w.t.review.created": "Nueva reseña",
  "oa.money_used": "Usado hoy: {used}",
- "oa.w.t.order.refunded": "Pedido reembolsado (por la vía de pago, a un saldo o retenido por una plataforma)"
+ "oa.w.t.order.refunded": "Pedido reembolsado (por la vía de pago, a un saldo o retenido por una plataforma)",
+ "oa.w.g.wallet": "Saldos y saldo prepagado",
+ "oa.w.t.wallet.changed": "Cambió el saldo o el saldo prepagado de un cliente en la tienda (sin número de teléfono)"
 }

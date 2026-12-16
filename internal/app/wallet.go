@@ -613,8 +613,7 @@ func creditRefundLimits(ctx context.Context, tx pgx.Tx, branchID, amount int64, 
 	if err != nil || owner {
 		return err
 	}
-	var key bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM api_keys WHERE user_id=$1)`, actor.ID).Scan(&key); err != nil || key {
+	if key, _, err := isKey(ctx, tx, actor, ""); err != nil || key {
 		return err
 	}
 	// One person's refunds into balances at a store go one at a time: the

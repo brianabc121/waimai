@@ -202,6 +202,11 @@ var keyMoneyOpen = map[string]bool{
 	"POST /api/v1/merchant/orders/:id/platform-fees":        true,
 	"DELETE /api/v1/merchant/orders/:id/platform-fees/:fid": true,
 	"POST /api/v1/merchant/orders/:id/platform-deductions":  true,
+	// stored value (batch 4 下)
+	"POST /api/v1/merchant/branches/:bid/topups":              true,
+	"POST /api/v1/merchant/branches/:bid/topups/:id/confirm":  true,
+	"POST /api/v1/merchant/branches/:bid/topups/:id/revoke":   true,
+	"POST /api/v1/merchant/branches/:bid/stored/:cid/cashout": true,
 }
 
 // keyBodyMoves reads the body of a route in keyMoneyFields and puts it back.

@@ -407,7 +407,7 @@ Content-Type: application/json
 | `item.updated` / `item.sold_out` / `item.back_in_stock` | 商品改了、售罄、恢复 |
 | `stock.low` / `stock.doc_posted` | 库存低于提醒线、一张出入库单生效 |
 | `member.created` / `member.updated` | 会员 |
-| `wallet.changed` | 顾客在本店的余额或储值变了（只给会员编号和变动，不给手机号） |
+| `wallet.changed` | 顾客在本店的余额或储值变了（只给顾客号和变动，不给手机号；落实时改成顾客号，见 14.1“第四批下”） |
 | `review.created` | 新评价 |
 | `store.status_changed` | 营业、暂停、休息 |
 | `export.ready` | 导出做好了 |
@@ -960,7 +960,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 事 | 怎么做的 |
 |---|---|
 | 事件怎么来（发件箱） | 数据库触发器在改动的同一个事务里写 `open_events`（订单新建/状态/商品增减/取消、商品改了/售罄/恢复、会员新建/修改、门店营业状态和营业时间、开台/结账、出入库单生效、库存低于提醒线、新评价），改失败就没有事件。商户有没作废的密钥或者有 Webhook 地址才写，没人听的店一行都不写。每行只记是什么、哪家店、哪个对象、改之前的几个字段（`previous`），对象本身发的时候再读。 |
-| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`（第四批上已加）、`wallet.changed` 跟第四批，`order.amount_mismatch` 跟第五批，`export.ready` 跟第六批。 |
+| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`（第四批上已加）、`wallet.changed`（第四批下已加），`order.amount_mismatch` 跟第五批，`export.ready` 跟第六批。 |
 | 地址 | 商家后台 `/merchant/branches/{店}/webhooks`（只有店主，建、改、换密钥、停用、启用、删除都要再输密码，和密钥一样要两步验证）；稳定接口 `/open/v1/webhooks`（密钥只管自己建的）。每个商户最多 10 个；必须 `https://`、互联网上的地址（IP 不能是内网，`localhost`、`.local`、`.internal`、没点的主机名都不行，不能带用户名密码）；勾事件、勾门店或“全部门店”、备注。 |
 | 签名密钥 | `whsec_` + 24 字节随机数（base64），只在建好/换密钥那次的回答里出现；库里用 `DATA_KEY` 加密存（发的时候要用来算签名）。换密钥后旧的再签 7 天，两个签名空格隔开一起发。稳定接口带幂等键重发建地址/换密钥时，存下来的回答里密钥被换成 `whsec_hidden_when_sent_again`（不在幂等表里留明文），丢了就再换一个。 |
 | 密钥建的地址 | 只能勾密钥能碰的店；只能勾密钥读得到的事件（订单 `order.view`、会员 `member.view`、堂食 `table.use`、库存 `inventory.daily/manage`，商品、门店、评价谁都能读）；顾客联系方式跟密钥的开关走。密钥作废，它建的地址一起删。店主在后台也看得到这些地址（标着哪把密钥建的）。 |
@@ -1001,6 +1001,22 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 事件 | `order.refunded`（迁移 00277 在 `order_refunds` 上的触发器，原路退、退到余额、平台扣回都发，带 refund_id、amount、pay_type、to_credit），Webhook 事件变成 16 种 |
 | 金额验算 | PRICING_CHECK 第 2.2i 节规则 KF6（检查：订单上每一行接口记数是这张单自己的退款或退货、金额一样）、第 3 节第 60 格；`TestOpenMoneyMoves`（app，每步 `checked`）、`TestOpenMoneyWrites`（httpapi） |
 | 余额验算 | BALANCE_CHECK 第 4 节 KF-B2（`TestOpenMoneyMoves`：自取单 300.00 退茶 120.00 到余额，`refund` 凭证余额 +120.00、`store_refund` −120.00，同一个键再发不再记；`TestOpenKeyRefundIntoBalanceByItsCap`），最后 `walletClean`；没有新凭证种类 |
+
+**第四批下（迁移 00278）**：接口动钱的第二部分：储值的开始充值、确认收款、撤销充值、退储值，记进同一个每天上限；事件 `wallet.changed`。第四批到这里做完。
+
+| 事 | 怎么做的 |
+|---|---|
+| 稳定接口 | `GET /stores/{store}/topups`（等收款的 `status=pending`，或顾客报的 `code=`，或最近付过的；要 `stored.topup` 或 `wallet.view`）；`POST /stores/{store}/topups`（按手机号开始，`tier_id` 选档或 `amount` 自定金额，可带 `brand_id`；顾客手机收到验证码，回 201 带 `verify_id`；这一步不收钱、不记数）；`POST /topups/{topup}/confirm`（`pay_type`、`pay_channel_id`、`verify{id, code}`，收了钱才记凭证）；`POST /topups/{topup}/revoke`（当天付的、一分没用过的才能撤，要 `stored.cashout`）；`GET /stores/{store}/customers/{customer}/stored-cashout?reason=`（报价，不退；本金和赠送都是 0 回 409 `STORED_NONE`）；`POST` 同一个地址（`reason`、`expect` 必填，`pay_type`、`consent`；对不上回 409 `STORED_CHANGED`；回 201 带退储值单号）。都标 `x-hippo-money`，没开“动钱”回 `KEY_NOT_ALLOWED`（`why: "money_off"`）。充值单没开“顾客联系方式”时手机号打码，退储值报价不带手机号 |
+| 记多少 | 确认收款 = 顾客付的（不算赠送）；撤销 = 退出去的那笔；退储值 = 实退（扣回的赠送不算）。和第四批上同一张 `api_money_moves`、同一个每天上限，事务最后写；开始充值、报价不记 |
+| 门店的批准线（我定的） | 充值超过门店设的批准线：店员要经理批，密钥要勾了“退储值”（`stored.cashout`，等于让它管大额储值）才能确认，没勾回 `STORED_NEEDS_APPROVAL`；退储值超过店主那条线：密钥不受这条线管，由它的每天上限管（和第四批上“退到余额”同一个道理：6.6 密钥拿不到人的授权） |
+| 幂等 | 稳定接口门口按响应原文重放；业务函数的凭证幂等键 `open:<密钥号>:<键的哈希前 32 位>`：同一个键再确认回同一张充值单，再退回同一张退储值单（`CashoutQuote` 多了 `cashout_id`），不再记凭证、不再记数；同一个键换了内容回 `IDEMPOTENCY_CONFLICT` |
+| 检查 | KF6 加一半：`CheckWallet` 的 `checkKeyStoredMoves`：接口记的充值、撤销、退储值每一行都要对得上同一家店、同币种、同金额的充值单（撤销要是已撤销的）或退储值单，否则报 `KF6` |
+| 事件 | `wallet.changed`：迁移 00278 在 `wallet_journals` 上加**延迟到提交时**的约束触发器，一张凭证按顾客汇总退款余额、储值本金、储值赠送的变动，发一条事件（`previous`：凭证种类、三样各变了多少、订单号、充值单号）；订单用余额付、退到余额、充值、撤销、退储值都发，人在后台操作也发（和别的事件一样，只有商户有密钥或 Webhook 地址才写）。Webhook 事件变成 17 种，订阅要 `wallet.view` |
+| 事件的对象（我定的） | `wallet.changed` 的对象号是**顾客号**（和余额列表、充值单、退储值地址用的是同一个号），不是 6.8 原来写的会员编号：余额和储值按顾客记，一位顾客在同一家店的几个品牌各有会员号；Webhook 推的是这位顾客现在在本店的余额和储值（`balance`、`stored_principal`、`stored_bonus`、`frozen`、`last_topup_at`），不带手机号 |
+| 后台同款接口 | `keyMoneyOpen` 加开始充值、确认收款、撤销充值、退储值四条（这几条后台路由本来就带手机号，所以还要“顾客联系方式”）。总部的钱包设置、店间往来标记已结不开放给密钥（我定的：这是商户级的钱，不是门店日常收银） |
+| 商家页 | Webhook 面板多一组“余额和储值”（`oa.w.g.wallet`、`oa.w.t.wallet.changed`，12 种语言） |
+| 金额验算 | PRICING_CHECK 第 2.2i 节 KF6 补上储值、第 3 节第 61 格；`TestOpenStoredMoves`（app）、`TestOpenStoredWrites`（httpapi） |
+| 余额验算 | BALANCE_CHECK 第 4 节 KF-B1（`TestOpenStoredMoves`：充 1,000 送 100 记 `topup` 本金 +1,000.00、赠送 +100.00，同一个键再发不再记；4,500.00 + 1,000.00 超 5,000.00 回 `API_MONEY_CAP` 不记；撤销 3,500.00、退储值 3,000.00；最后 `store_topup` −5,000.00、`store_bonus` −200.00、`store_cashout` +3,000.00），每步 `walletClean`；没有新凭证种类 |
 
 ---
 
