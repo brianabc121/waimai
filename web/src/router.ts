@@ -252,6 +252,8 @@ export const router = createRouter({
         // the rota (docs/STAFF_REQUEST_DESIGN.md §6.2)
         { path: 'rota', component: () => import('./views/rota/RotaView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
+        // the dispatch desk (docs/DISPATCH_DESIGN.md)
+        { path: 'dispatch', component: () => import('./views/DispatchView.vue') },
         { path: 'settings', component: () => import('./views/SettingsView.vue') },
         // 设置 → 开放接口 (docs/OPEN_API_DESIGN.md §5.2, §9.6)
         { path: 'open-api', component: () => import('./views/openapi/OpenApiView.vue') },

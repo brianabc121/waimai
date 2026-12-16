@@ -1,0 +1,190 @@
+// The dispatch desk (docs/DISPATCH_DESIGN.md, first batch): delivery orders
+// in three columns; an order still being made has no rider (§7.3); two packed
+// orders go to the next rider in one tap, one push; over the most a trip
+// holds only warns; "assign and hand over" sends one out at once and it is
+// taken back while the rider is still at the store; a rider is taken off an
+// order; the store reports a delivery failed for the rider and it comes back
+// to the middle; an address changed after a rider has it is marked; on an
+// iPad and a phone.
+// Usage: BASE_URL=http://localhost:8080 node e2e/dispatch.cjs   (needs seed data)
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+
+;(async () => {
+
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+const step = (s) => console.log('✓ ' + s)
+const tid = (id) => `[data-testid=${id}]`
+const expect = (ok, what) => { if (!ok) throw new Error(what) }
+const uniq = String(Date.now()).slice(-7)
+
+async function open(user, viewport) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: Number(process.env.DPR || 1), locale: 'zh-CN',
+    ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  const page = await ctx.newPage()
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept())
+  await page.goto(BASE + (/^(rider|wang|kitchen)\d/.test(user) ? '/login?next=/work' : '/login'))
+  await page.fill('input[autocomplete=username]', user)
+  await page.fill('input[type=password]', 'demo1234')
+  await page.click('button.primary')
+  await page.waitForURL(u => !/\/login$/.test(u.pathname))
+  return page
+}
+const api = (page, method, path, body, headers = {}) => page.evaluate(async ([method, path, body, headers]) => {
+  const r = await fetch('/api/v1' + path, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e', ...headers },
+    body: body ? JSON.stringify(body) : undefined })
+  const out = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(out)}`)
+  return out
+}, [method, path, body, headers])
+
+// ---- riders on duty at the store, rider1 before rider2 ----
+const STORE = [14.5547, 121.0244]
+const riders = {}
+for (const r of ['rider1', 'rider2']) {
+  riders[r] = await open(r, { width: 390, height: 844 })
+  await api(riders[r], 'POST', '/rider/duty', { on_duty: false })
+  await api(riders[r], 'POST', '/rider/duty', { on_duty: true })
+  await api(riders[r], 'POST', '/rider/locations', { points: [{ lat: STORE[0] + 0.0003, lng: STORE[1], accuracy: 8, at: new Date().toISOString() }] })
+  await riders[r].waitForTimeout(1100)   // rider2 comes on after rider1
+}
+
+// ---- orders: four bottles of water packed, a lemon tea still being made ----
+const desk = await open('owner1', { width: 1680, height: 960 })
+const bid = String((await api(desk, 'GET', '/auth/me')).roles[0].branch_id)
+const menu = await api(desk, 'GET', `/merchant/branches/${bid}/menu`)
+const items = menu.categories.flatMap(c => c.items)
+const water = items.find(i => i.name === '瓶装水'), tea = items.find(i => i.name === '冰柠檬茶')
+const place = async (item, n) => (await api(desk, 'POST', `/merchant/branches/${bid}/staff-orders`, {
+  member: { phone: `+63917${uniq}`, source: 'wechat', name: `E2E 调度 ${n}`, address_line: `Tower ${uniq}, 6750 Ayala Ave`, address_unit: `${n}F`, lat: 14.5551, lng: 121.0248 },
+  service_type: 'delivery', items: [{ item_id: item.id, qty: 1 }], accept: true,
+}, { 'Idempotency-Key': `dsp-${uniq}-${n}` })).order
+const A = await place(water, 1), B = await place(water, 2), C = await place(water, 3), D = await place(tea, 4)
+for (const o of [A, B, C]) await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
+step(`orders ${A.public_no} ${B.public_no} ${C.public_no} packed, ${D.public_no} still being made`)
+
+// ---- the page, from the menu ----
+await desk.goto(BASE + '/merchant/orders')
+await desk.click(tid('nav-dlv'))
+await desk.click(tid('nav-dispatch'))
+await desk.waitForURL(u => u.pathname === '/merchant/dispatch')
+const row = (o) => desk.locator(`[data-order="${o.public_no}"]`)
+await row(D).waitFor()
+expect(await row(D).getAttribute('data-col') === 'left', 'the lemon tea is still being made: left')
+expect(!(await row(D).locator('input[type=checkbox]').count()), 'no rider for an order not packed: no checkbox on the left')
+for (const o of [A, B, C]) {
+  await row(o).waitFor()
+  expect(await row(o).getAttribute('data-col') === 'mid', `${o.public_no} is packed: middle`)
+}
+// other scripts may have left riders on duty: whoever has waited longest is next
+const board = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
+const next = board.riders.find(r => r.next)
+expect(next, 'someone is next in turn')
+await desk.locator(`${tid('dp-riders')} [data-rider=${next.username}] :text("下一个")`).waitFor()
+expect(await desk.locator(tid('dp-rider')).inputValue() === String(next.id), 'the next rider in turn is picked')
+// the queue is how long each has waited, nothing else (brian 2026-12-17)
+const turn = board.riders.map(r => r.username), r1 = board.riders.find(r => r.username === 'rider1')
+if (r1.since && board.riders.find(r => r.username === 'rider2').since)   // neither out on a trip left by another script
+  expect(turn.indexOf('rider1') < turn.indexOf('rider2'), 'rider1 came on before rider2: ahead in the queue')
+const waits = board.riders.filter(r => r.since).map(r => Date.parse(r.since))
+expect(waits.every((w, i) => !i || waits[i - 1] <= w) && board.riders.slice(0, waits.length).every(r => r.since),
+  'those at the store first, longest waiting first')
+await desk.screenshot({ path: `${SHOTS}/dsp-01-overview.png` })
+// the rider standing at the counter is rider1: tap the card
+await desk.click(`${tid('dp-riders')} [data-rider=rider1]`)
+expect(await desk.locator(tid('dp-rider')).inputValue() === String(board.riders.find(r => r.username === 'rider1').id), 'tapping a rider picks them')
+step(`three columns: the order being made on the left without a checkbox, the packed ones in the middle; ${next.username} is next`)
+
+// ---- two orders to rider1 in one tap ----
+await row(A).locator('input[type=checkbox]').check()
+await row(B).locator('input[type=checkbox]').check()
+await desk.locator(`${tid('dp-assign')}:has-text("派单 2")`).waitFor()
+await desk.click(tid('dp-assign'))
+await desk.locator(`${tid('dp-toast')}:has-text("2")`).waitFor()
+await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
+await row(B).locator('.d-rd:has-text("等取餐")').waitFor()
+const tasks = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks
+expect([A, B].every(o => tasks.some(x => x.public_no === o.public_no)), 'rider1 has both on the phone')
+await desk.screenshot({ path: `${SHOTS}/dsp-02-assigned.png` })
+step(`${A.public_no} and ${B.public_no} given to rider1 in one tap`)
+
+// ---- over the most a trip holds: a warning, not a stop ----
+await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { trip_max: 2 })
+await desk.locator(`${tid('dp-trip-max')}:has-text("2")`).waitFor()
+await row(C).locator('input[type=checkbox]').check()
+await desk.locator(`${tid('dp-warn')}:has-text("超过每趟 2 单")`).waitFor()
+await desk.screenshot({ path: `${SHOTS}/dsp-03-trip-warning.png` })
+// the rider is at the counter: assign and hand over at once
+await desk.click(tid('dp-assign-go'))
+await row(C).and(desk.locator('[data-col=right]')).waitFor()
+await desk.locator(`[data-group="${tasks[0].delivery.rider_name}"]`).waitFor()
+step('a third order warns over 2 a trip, and goes out at once with "assign and hand over"')
+
+// ---- the rider has not left: the handover is taken back ----
+await row(C).locator(tid('dp-undo')).click()
+await row(C).and(desk.locator('[data-col=mid]')).waitFor()
+await row(C).locator('.d-rd:has-text("等取餐")').waitFor()
+step(`${C.public_no} taken back to the counter, still rider1's`)
+
+// ---- a rider taken off an order ----
+await row(B).locator(tid('dp-unassign')).click()
+await row(B).locator('.d-rd:has-text("没派")').waitFor()
+expect(!(await api(riders.rider1, 'GET', '/rider/tasks')).tasks.some(x => x.public_no === B.public_no && x.delivery.status === 'assigned'), 'rider1 no longer has it')
+step(`${B.public_no} taken off rider1`)
+
+// ---- an address changed once the rider has it is marked ----
+await api(desk, 'POST', `/merchant/orders/${C.id}/details`, { address_unit: '9F', reason: 'call', expected_version: 0 }, { 'Idempotency-Key': `dsp-${uniq}-edit` })
+await row(C).locator(tid('dp-addr-changed')).waitFor()
+await row(C).locator('.old:has-text("3F")').waitFor()
+step(`${C.public_no}: the unit changed after a rider had it, marked, the old one struck out`)
+
+// ---- on the road, then reported failed by the store for the rider ----
+const taskA = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
+await api(riders.rider1, 'POST', `/rider/tasks/${taskA}/pickup`, {})
+await row(A).and(desk.locator('[data-col=right]')).waitFor()
+await desk.screenshot({ path: `${SHOTS}/dsp-04-on-the-road.png` })
+await row(A).locator(tid('dp-fail')).click()
+await desk.locator(tid('dp-fail-sheet')).waitFor()
+await desk.screenshot({ path: `${SHOTS}/dsp-05-fail-sheet.png` })
+await desk.click(`${tid('dp-fail-sheet')} [data-reason=unreachable]`)
+await desk.click(tid('dp-fail-go'))
+await row(A).and(desk.locator('[data-col=mid]')).waitFor()
+await row(A).locator(tid('dp-redeliver')).waitFor()
+step(`${A.public_no} reported failed for the rider: back in the middle, to send again`)
+
+// ---- iPad and phone ----
+await desk.setViewportSize({ width: 820, height: 1180 })
+await desk.waitForTimeout(300)
+await desk.screenshot({ path: `${SHOTS}/dsp-06-ipad.png` })
+const phone = await open('cashier1', { width: 390, height: 844 })
+await phone.goto(BASE + '/merchant/dispatch')
+await phone.locator(tid('dp-tab-mid')).waitFor()
+expect(await phone.locator(tid('dp-left')).isHidden(), 'one column at a time on a phone')
+await phone.locator(`[data-order="${B.public_no}"] input[type=checkbox]`).check()
+await phone.locator(`${tid('dp-tools')}.act`).waitFor()
+await phone.screenshot({ path: `${SHOTS}/dsp-07-phone.png` })
+await phone.click(tid('dp-tab-left'))
+await phone.locator(`[data-order="${D.public_no}"]`).waitFor()
+expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the phone page fits without scrolling sideways')
+step('an iPad shows two columns, a phone one at a time with the bar to assign at the bottom')
+
+// ---- the kitchen has no such page ----
+const kitchen = await open('kitchen1', { width: 1280, height: 800 })
+const r = await kitchen.evaluate(async (bid) => (await fetch(`/api/v1/merchant/branches/${bid}/dispatch`, { headers: { 'X-Requested-With': 'e2e' } })).status, bid)
+expect(r === 403, 'the kitchen cannot read the dispatch desk: ' + r)
+step('the kitchen cannot open it')
+
+// ---- leave the store as it was ----
+await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { trip_max: 3 })
+for (const r of Object.values(riders)) await api(r, 'POST', '/rider/duty', { on_duty: false })
+
+if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
+console.log('dispatch e2e passed')
+await browser.close()
+})().catch(e => { console.error(e); process.exit(1) })

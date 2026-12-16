@@ -163,9 +163,10 @@ func TestStaffOrderDiscountAndPrepaid(t *testing.T) {
 		o.PayMethod != "GCash" || o.Totals.StaffDiscount == 0 {
 		t.Fatalf("prepaid order: %+v %+v", o, o.Totals)
 	}
-	// a paid order's discount cannot change any more
+	// a paid order's discount only goes down (LQ11, docs/CASH_CHANGE_DESIGN.md
+	// Q4): taking it away would make it cost more
 	_, err = a.SetOrderAdjust(ctx, o.ID, 0, app.Adjust{}, s.staff)
-	wantCode(t, err, "INVALID_STATE")
+	wantCode(t, err, "AMOUNT_UP")
 	// the rider collects nothing
 	o, err = a.Accept(ctx, o.ID, o.Version, s.staff)
 	noErr(t, err)

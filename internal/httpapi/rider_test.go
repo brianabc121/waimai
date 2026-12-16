@@ -95,7 +95,8 @@ func TestRiderBoardAndTrackingOverHTTP(t *testing.T) {
 	if tr := anon.want(200, "", "GET", "/customer/orders/"+token+"/tracking", nil); tr["active"] != false || tr["lat"] != nil {
 		t.Fatalf("tracking before pickup: %v", tr)
 	}
-	o := owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{"expected_version": 1})
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{"expected_version": 1})
+	o := packed(t, id)
 	o = owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/assign-rider", id), map[string]any{"rider_id": f.riderID, "expected_version": o["version"]})
 	task := o["delivery"].(map[string]any)
 	if task["seen_at"] != nil {
@@ -114,7 +115,8 @@ func TestDeliveryProofOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	owner, rider, kitchen := login(t, f.owner), login(t, f.rider), login(t, f.kitchen)
 	id, token := f.order(t, verifiedCustomer(t))
-	o := owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{"expected_version": 1})
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{"expected_version": 1})
+	o := packed(t, id)
 	o = owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/assign-rider", id), map[string]any{"rider_id": f.riderID, "expected_version": o["version"]})
 	task := int64(o["delivery"].(map[string]any)["id"].(float64))
 	proofURL := fmt.Sprintf("/rider/tasks/%d/proof", task)

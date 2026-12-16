@@ -8,6 +8,7 @@ import { latest } from '../retry'
 import { money, t, whenText } from '../i18n'
 import { fieldName } from '../orderFields'
 import { actionText, valueText } from '../orderEdit'
+import '../cashChange'
 import type { OrderLogEntry } from '../types'
 
 const props = defineProps<{ orderId: number; version?: number; count?: number; timezone?: string; currency?: string }>()
@@ -52,7 +53,12 @@ const cash = (v: number) => money(v, props.currency)
         <div class="row between wrap"><b>{{ actionText(e.action) }}<template v-if="e.rider"> · {{ e.rider }}</template></b>
           <span class="muted">{{ when(e.at) }}<template v-if="who(e)"> · {{ who(e) }}</template></span></div>
         <template v-if="e.change">
-          <div v-for="d in e.change.fields" :key="d.field" data-testid="change-diff">{{ fieldName(d.field) }}:
+          <!-- a discount after the rider set off (docs/CASH_CHANGE_DESIGN.md §4.3) -->
+          <template v-if="e.change.amount">
+            <div data-testid="change-amount">{{ t('lq.l.collect', { from: cash(e.change.amount.collect_from), to: cash(e.change.amount.collect_to) }) }}</div>
+            <div>{{ t('lq.l.total', { from: cash(e.change.amount.total_from), to: cash(e.change.amount.total_to) }) }}</div>
+          </template>
+          <div v-for="d in e.change.fields.filter(x => x.field !== 'amount')" :key="d.field" data-testid="change-diff">{{ fieldName(d.field) }}:
             <s class="muted">{{ valueText(d.field, d.from, timezone) }}</s> → <b>{{ valueText(d.field, d.to, timezone) }}</b></div>
           <div v-if="e.change.zone_from || e.change.zone_to" data-testid="change-zone">{{ t('oe.m.zone') }}:
             <s class="muted">{{ e.change.zone_from || t('oe.m.outside') }}</s> → <b>{{ e.change.zone_to || t('oe.m.outside') }}</b></div>

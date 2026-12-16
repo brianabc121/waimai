@@ -182,63 +182,11 @@ func (a *App) StaffCancel(ctx context.Context, orderID int64, expectedVersion in
 
 // AssignRider assigns or reassigns a delivery order. Reassignment bumps
 // assignment_version and changes rider_id, which locks the previous rider out.
+// Only a packed order gets a rider (docs/DISPATCH_DESIGN.md §7.3).
 func (a *App) AssignRider(ctx context.Context, orderID, riderID int64, actor Actor) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
-		if err := notDineIn(o); err != nil {
-			return err
-		}
-		if o.ServiceType != "delivery" {
-			return ErrInvalidState("pickup orders have no rider")
-		}
-		// a parcel goes out once its boxes are at the store (docs/PARCEL_DESIGN.md §5.6)
-		if o.Kind == KindParcel && o.Fulfillment != "awaiting_handoff" {
-			return ErrInvalidState("the boxes are not at the store yet")
-		}
-		if o.Acceptance != "accepted" || (o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff") {
-			return ErrInvalidState("a rider can only be assigned before handoff")
-		}
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts p JOIN users u ON u.id = p.user_id
-			WHERE p.user_id=$1 AND p.branch_id=$2 AND p.kind='rider' AND u.active)`, riderID, o.BranchID).Scan(&ok); err != nil {
-			return err
-		}
-		if !ok {
-			return ErrValidation("rider not found in this branch")
-		}
-		riders := []int64{riderID}
-		var prev int64
-		err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 FOR UPDATE`, o.ID).Scan(&prev)
-		switch {
-		case isNoRows(err):
-			if _, err := tx.Exec(ctx, `INSERT INTO delivery_tasks (order_id, branch_id, rider_id) VALUES ($1,$2,$3)`,
-				o.ID, o.BranchID, riderID); err != nil {
-				return err
-			}
-		case err != nil:
-			return err
-		case prev == riderID:
-			return nil
-		default:
-			riders = append(riders, prev)
-			if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET rider_id=$2, assignment_version=assignment_version+1,
-				status='assigned', assigned_at=now(), seen_at=NULL WHERE order_id=$1`, o.ID, riderID); err != nil {
-				return err
-			}
-		}
-		if err := bump(ctx, tx, o.ID); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.assigned",
-			map[string]any{"rider_id": riderID, "previous_rider_id": prev}); err != nil {
-			return err
-		}
-		if err := a.pushRider(ctx, tx, riderID, o.ID, "assigned"); err != nil {
-			return err
-		}
-		if err := a.pushRider(ctx, tx, prev, o.ID, "reassigned"); err != nil {
-			return err
-		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
+		_, err := a.assignTx(ctx, tx, o, riderID, actor, true)
+		return err
 	})
 }
 
@@ -681,6 +629,18 @@ func (a *App) RiderDeliver(ctx context.Context, taskID, riderID, collected int64
 // online at the door (pay.Type "online"): then no cash is collected and the
 // method is recorded (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.2).
 func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected int64, pay *PayInput) (*Order, error) {
+	return a.riderDeliver(ctx, taskID, riderID, collected, pay, nil)
+}
+
+// RiderDeliverChecked is RiderDeliverPaid with what the rider's page showed
+// to collect at the door (LQ3, docs/CASH_CHANGE_DESIGN.md §4.4): another
+// amount now (the store changed the discount or the fee on the way) answers
+// 409 AMOUNT_CHANGED with the new one, and nothing is recorded.
+func (a *App) RiderDeliverChecked(ctx context.Context, taskID, riderID, collected int64, pay *PayInput, expectDue int64) (*Order, error) {
+	return a.riderDeliver(ctx, taskID, riderID, collected, pay, &expectDue)
+}
+
+func (a *App) riderDeliver(ctx context.Context, taskID, riderID, collected int64, pay *PayInput, expectDue *int64) (*Order, error) {
 	if collected < 0 {
 		return nil, ErrValidation("collected_amount must not be negative")
 	}
@@ -693,6 +653,15 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 		}
 		if status != "picked_up" && status != "arrived" {
 			return ErrInvalidState("confirm pickup first")
+		}
+		if expectDue != nil {
+			due, err := doorDue(ctx, tx, o.ID)
+			if err != nil {
+				return err
+			}
+			if due != *expectDue {
+				return errAmountChanged(*expectDue, due)
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
 			return err
@@ -808,18 +777,7 @@ func (a *App) RiderFail(ctx context.Context, taskID, riderID int64, reason strin
 		if status != "picked_up" && status != "arrived" {
 			return ErrInvalidState("only an order you are carrying can be reported")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='failed', fail_reason=$2 WHERE id=$1`, taskID, reason); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='delivery_failed', version=version+1,
-			updated_at=now() WHERE id=$1`, o.ID); err != nil {
-			return err
-		}
-		if err := tripDrop(ctx, tx, o.ID, "failed", reason); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, Actor{Type: "rider", ID: riderID}, "delivery.failed",
-			map[string]any{"reason": reason}); err != nil {
+		if err := failTx(ctx, tx, o, taskID, riderID, reason, Actor{Type: "rider", ID: riderID}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})

@@ -6,6 +6,9 @@ extend({
   'msg.order.details_changed': ['商家修改了订单资料', "The store changed your order's details"],
   'msg.order.details_changed.body': ['{store} · {no} · 改了：{fields}。有问题请联系商家。', '{store} · {no} · Changed: {fields}. Questions? Contact the store.'],
   'msg.order.details_changed.body_fee': ['{store} · {no} · 改了：{fields}。配送费 {fee_from} → {fee_to}，应付 {total}。有问题请联系商家。', '{store} · {no} · Changed: {fields}. Delivery fee {fee_from} → {fee_to}, to pay {total}. Questions? Contact the store.'],
+  // a new discount after the rider set off (docs/CASH_CHANGE_DESIGN.md §4.3): only the amount, never why
+  'msg.order.amount_changed': ['商家调整了订单金额', "The store changed your order's amount"],
+  'msg.order.amount_changed.body': ['{store} · {no} · 应付 {from} → {to}', '{store} · {no} · To pay {from} → {to}'],
   'msg.order.change_accepted': ['商家同意了你改的订单资料', 'The store accepted the change to your order'],
   'msg.order.change_accepted.body': ['{store} · {no} · 改了：{fields}', '{store} · {no} · Changed: {fields}'],
   'msg.order.change_accepted.body_fee': ['{store} · {no} · 改了：{fields}。配送费 {fee_from} → {fee_to}，应付 {total}', '{store} · {no} · Changed: {fields}. Delivery fee {fee_from} → {fee_to}, to pay {total}'],

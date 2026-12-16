@@ -264,6 +264,7 @@ export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
 export interface DeliveryTask {
   id: number; rider_id: number; rider_name: string; rider_phone: string; assignment_version: number
   status: string; fail_reason: string; assigned_at: string; seen_at: string | null; proof_at: string | null
+  picked_up_at?: string | null; arrived_at?: string | null
 }
 export interface Cash {
   id: number; order_id: number; public_no: string; rider_name: string; amount_due: number; amount_collected: number
@@ -303,12 +304,16 @@ export interface Order {
   pay_type?: '' | 'cash' | 'card' | 'online' | 'platform' | 'credit'; pay_channel_id?: number; adj_reason?: string; adj_by?: string; adj_approved_by?: string; adj_at?: string | null
   pay_check?: '' | 'ok' | 'problem'; pay_check_note?: string
   aftersale: Aftersale | null; store?: OrderStore; completed_at?: string | null; accepted_at?: string | null; closed_at?: string | null
+  packed_at?: string | null; handed_off_at?: string | null
   // the promotion and each coupon taken off; the coupon this order earned (customer page only)
   discounts?: OrderDiscount[]; gift?: CustomerCoupon | null
   // orders placed by staff for a customer: the store member, where the customer asked, who placed it, a note for staff
   member_no?: number | null; order_source?: string; placed_by?: string; staff_note?: string
   // the order, each add-on and the customer's add-ons waiting for the store (docs/ADD_ON_ORDER_DESIGN.md)
   batches?: OrderBatch[]; addon?: AddonState
+  // the discount at checkout can still change: before it leaves, a delivery also on its way
+  // (adjust_departed: a reason is needed, only lower, the rider is told; docs/CASH_CHANGE_DESIGN.md §4)
+  adjust_open?: boolean; adjust_departed?: boolean
   // the conversation between the customer and the rider (docs/RIDER_CHAT_DESIGN.md)
   rider_chat?: { open: boolean; unread: number }
   // dishes taken off and money given back by dish (docs/VOID_ITEM_DESIGN.md)
@@ -338,7 +343,16 @@ export interface OrderChanged {
   id: number; at: string; count: number; fields: string[]; diff?: FieldChange[]; rider_id?: number; rider_seen_at: string | null
   // the delivery fee and the amount to pay before and after, when the change moved them (GZ6)
   money?: { fee_from: number; fee_to: number; fee_typed: boolean; total_from: number; total_to: number }
+  // a discount after the rider set off: left to take at the door and to pay, before and after, and why
+  amount?: ChangeAmount
 }
+export interface ChangeAmount { collect_from: number; collect_to: number; total_from: number; total_to: number; why: string }
+// the order priced with a discount at checkout and what it does to what is left to take (docs/CASH_CHANGE_DESIGN.md §4.3)
+export interface AdjustDoor {
+  departed: boolean; set_off_at?: string; rider?: string; total_from: number
+  collect_from: number; collect_to: number; credit_back: number; overpaid_from: number; overpaid_to: number; rider_cash: number
+}
+export type AdjustPreview = Totals & { door?: AdjustDoor }
 // rider_id: a rider had the order when its address changed, so it is marked out until they say they saw it
 export interface OldAddress { line: string; unit: string; at: string; rider_id?: number; rider_seen_at: string | null }
 // what of an order's details staff can change now; each field "" or why not (docs/ORDER_EDIT_DESIGN.md §4)
@@ -381,6 +395,7 @@ export interface OrderLogEntry {
     id: number; by_type: string; reason: string; reason_note: string; fields: FieldChange[]; rider: string; rider_seen_at: string | null; told_customer: boolean
     // the area and the money before and after, when the address moved them
     zone_from?: string; zone_to?: string; money?: { fee_from: number; fee_to: number; fee_typed: boolean; total_from: number; total_to: number }
+    amount?: ChangeAmount
   }
 }
 // What the store pays the platform for an order: the commission (worked out, or typed with a reason) and other charges.
@@ -540,6 +555,19 @@ export interface StaffMember { id: number; username: string; display_name: strin
   stock_pay_limit?: number | null
   // the role comes from the head office (docs/CHAIN_DESIGN.md §11): changed there
   via?: '' | 'boss' | 'admin' | 'area' }
+// A rider as the dispatch desk lines them up (docs/DISPATCH_DESIGN.md §7.2): in (at the store, free), away (far from
+// the store), out (on a trip), lost (no position for a while), off (off duty); since: at the store since; left_at and
+// back_at: on a trip; carrying: on the trip, not dropped yet; waiting: given and not collected; next: first in turn.
+export interface QueuedRider extends RiderInfo {
+  state: 'in' | 'away' | 'out' | 'lost' | 'off'; since: string | null; left_at: string | null; back_at: string | null
+  carrying: number; waiting: number; next: boolean
+}
+// The dispatch desk (§6, §14): the delivery orders, when each was promised, the riders in turn, the orders handed
+// over whose rider is still at the store, the most a trip holds before it warns, and the counts on top.
+export interface DispatchBoard {
+  orders: Order[]; promise: Record<string, string>; riders: QueuedRider[]; store: [number, number] | null; at_store: number[] | null
+  trip_max: number; pending: number; delivered_today: number; now: string
+}
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean

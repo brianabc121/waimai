@@ -14,13 +14,14 @@ import { ApiError, api, get, post } from '../api'
 import { both, has, minutesSince, money, reasonText, t, whenText } from '../i18n'
 import { useLive } from '../live'
 import { can, session } from '../session'
-import type { Adjust, Order, PayChoice, PayOptions, RiderInfo, Totals } from '../types'
+import type { Adjust, AdjustPreview, Order, PayChoice, PayOptions, RiderInfo } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
 import { contactApps, contactName, contactPhone } from '../addresses'
 import './work/strings'
 import '../orders'
+import '../dispatch'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
 import ApproveDialog from './ApproveDialog.vue'
@@ -48,6 +49,7 @@ import OrderEditPanel from './OrderEditPanel.vue'
 import OrderChangeLog from './OrderChangeLog.vue'
 import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
+import { amountLine } from '../cashChange'
 // a pushed order's line the platform named and we did not know (mockup 06)
 const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
 
@@ -64,12 +66,15 @@ const adjFor = ref<Order | null>(null)
 const adjToken = ref('')
 // a platform order says who collects it: the platform's rider or the customer
 const svcText = (o: Order) => o.platform ? t('po.pk.' + o.platform.pickup) : t(o.service_type)
-const canAdjust = (o: Order) => o.service_type !== 'dine_in' && o.payment_status !== 'paid' && !!o.addon?.open && can('order.handle')
+// before it leaves the store, a delivery also on its way until it is delivered (docs/CASH_CHANGE_DESIGN.md §4)
+// the latest change was the amount on the way: "金额已改", else "资料已改"
+const markText = (o: Order) => o.changed?.amount ? t('lq.tag') : t('oe.tag.details')
+const canAdjust = (o: Order) => o.service_type !== 'dine_in' && !!o.adjust_open && can('order.handle')
 function adjustOrder(o: Order) {
   if (can('checkout.discount')) { adjToken.value = ''; adjFor.value = o; return }
   askApproval('checkout.discount', t('ck.approve_what'), h => { adjToken.value = h['X-Approval']; adjFor.value = o })
 }
-const adjPreview = (a: Adjust) => post<Totals>(`/merchant/orders/${adjFor.value!.id}/adjust-preview`, a)
+const adjPreview = (a: Adjust) => post<AdjustPreview>(`/merchant/orders/${adjFor.value!.id}/adjust-preview`, a)
 const adjInitial = (o: Order): Adjust | null => o.totals.adj_percent_bp || o.totals.adj_mode
   ? { percent_bp: o.totals.adj_percent_bp ?? 0, mode: o.totals.adj_mode ?? '', amount: o.totals.adj_mode === 'round' ? o.totals.round_off ?? 0 : o.totals.adj_mode === 'set_total' ? o.totals.total : 0, reason: o.adj_reason ?? '' }
   : null
@@ -81,7 +86,9 @@ async function saveAdjust(a: Adjust | null) {
       adjToken.value ? { 'X-Approval': adjToken.value } : {})
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'VERSION_CONFLICT' ? t('conflict')
-      : e instanceof ApiError && e.code === 'APPROVAL_INVALID' ? t('ck.approval_used') : (e as Error).message
+      : e instanceof ApiError && e.code === 'APPROVAL_INVALID' ? t('ck.approval_used')
+      : e instanceof ApiError && (e.code === 'REASON_REQUIRED' || e.code === 'COLLECTED') ? t('lq.err.' + e.code)
+      : e instanceof ApiError && e.code === 'AMOUNT_UP' ? t('lq.only_down') : (e as Error).message
   }
   adjToken.value = ''
   await refreshNow()
@@ -165,7 +172,7 @@ async function load() {
     if (!first && [...pending].some(id => !knownPending.has(id))) chime()
     knownPending = pending; first = false
   }
-  // Riders come in the order to pick from: on duty and near the store first.
+  // Riders come in the order to pick from: the next in turn first (docs/DISPATCH_DESIGN.md §7.2).
   riders.value = (await get(`/merchant/branches/${bid}/riders`)).riders
 }
 const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
@@ -276,6 +283,10 @@ function assign(o: Order, e: Event) {
   if (id) void act(o, 'assign-rider', { rider_id: id })
 }
 
+function unassign(o: Order) {
+  if (confirm(t('dsp.unassign_q', { no: o.public_no, name: o.delivery?.rider_name ?? '' }))) void act(o, 'unassign')
+}
+
 const failed = (o: Order) => o.acceptance_status === 'accepted' && o.fulfillment_status === 'delivery_failed'
 const redeliverTo = ref(0)
 // the rider picked for one failed order is not carried to the next (review 58fcf7d L24)
@@ -297,7 +308,11 @@ function aftersale(o: Order, status: 'resolved' | 'declined') {
   if (reply !== null) void act(o, 'aftersale', { status, reply })
 }
 const canCancel = (o: Order) => o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
-const canAssign = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff'].includes(o.fulfillment_status)
+// a rider only once it is packed (brian 2026-12-16, docs/DISPATCH_DESIGN.md §7.3)
+const canAssign = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'awaiting_handoff'
+const notPackedYet = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none'
+// the rider given it, before they collect it, can be taken off (§8)
+const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status === 'accepted' && o.delivery?.status === 'assigned'
 const waited = (o: Order) => { void now.value; return minutesSince(o.created_at) }
 const accTag = (s: string) => ({ pending: 'warn', accepted: 'info', rejected: 'bad', cancelled: 'bad' }[s] ?? '')
 
@@ -384,6 +399,7 @@ const guideCard = computed(() => {
       </div>
       <div class="row wrap">
         <label class="check" style="margin:0"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
+        <router-link v-if="can('delivery.dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
         <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
       </div>
     </div>
@@ -420,7 +436,7 @@ const guideCard = computed(() => {
             <span class="tag brand" v-if="o.scheduled_for">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
             <span v-if="o.relay_id" class="tag info" data-testid="relay-tag">{{ t('od.relay_tag') }}</span>
             <span v-if="addrMarked(o)" class="tag bad" data-testid="addr-changed-tag">{{ t('oe.tag.addr') }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
-            <span v-else-if="otherMarked(o)" class="tag warn" data-testid="details-changed-tag">{{ t('oe.tag.details') }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
+            <span v-else-if="otherMarked(o)" class="tag warn" :data-testid="o.changed?.amount ? 'amount-changed-tag' : 'details-changed-tag'">{{ markText(o) }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
             <span class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
             <span v-if="unread(o)" class="tag bad" :data-unread="o.public_no">{{ t('rd.unread') }}</span>
             <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
@@ -500,7 +516,9 @@ const guideCard = computed(() => {
               <template v-if="selected.member_no"> · {{ t('vo.member_no') }} <b>{{ String(selected.member_no).padStart(6, '0') }}</b></template>
               <template v-if="selected.placed_by"> · {{ t('vo.placed_by') }} {{ selected.placed_by }}</template></div>
             <div v-if="selected.staff_note" class="banner info small" style="margin-top:6px">{{ t('vo.d.staff_note') }}: {{ selected.staff_note }}</div>
-            <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad);margin-top:4px" data-testid="details-rider-unseen">{{ t('oe.tag.details') }} · {{ t('oe.rider_unseen') }}</div>
+            <div v-if="otherMarked(selected) && riderUnseen(selected)" class="small" style="color:var(--bad);margin-top:4px" data-testid="details-rider-unseen">{{ markText(selected) }} · {{ t('oe.rider_unseen') }}</div>
+            <div v-if="selected.changed?.amount" class="small" style="margin-top:4px" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
+              · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
           </div>
           <div class="row wrap oe-acts">
             <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>
@@ -620,6 +638,8 @@ const guideCard = computed(() => {
                 <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
               </select>
             </label>
+            <div v-else-if="notPackedYet(selected)" class="muted small" data-testid="assign-after-pack">{{ t('dsp.after_pack') }}</div>
+            <button v-if="canUnassign(selected)" class="btn small" style="align-self:flex-start" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
             <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary" @click="act(selected, 'handoff')">{{ t('handoff_rider') }}</button>
             <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
             <button v-if="canCancel(selected) && can('order.cancel')" class="btn danger" data-testid="cancel-order" data-guide="ord-cancel" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
@@ -640,6 +660,7 @@ const guideCard = computed(() => {
       <div v-else-if="orders.length" class="detail card muted nopick">{{ t('pick_order') }}</div>
     </div>
     <AdjustSheet v-if="adjFor" :currency="adjFor.currency" :reasons="payOpts?.reasons" :initial="adjInitial(adjFor)" :preview="adjPreview"
+      :only-down="adjFor.adjust_departed || adjFor.payment_status === 'paid'"
       @close="adjFor = null" @apply="saveAdjust" />
     <div v-if="payFor" class="drawer-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:40" @click="payFor = null"></div>
     <div v-if="payFor" class="card stack paybox" data-testid="pay-dialog">

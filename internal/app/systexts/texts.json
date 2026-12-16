@@ -8287,6 +8287,34 @@
   "my": "ဆိုင်က သင့်အော်ဒါ အချက်အလက်ကို ပြင်ပေးပါပြီ",
   "km": "ហាងបានកែព័ត៌មានការកម្ម៉ង់របស់អ្នក"
  },
+ "sys.order.amount_changed": {
+  "zh": "商家调整了订单金额",
+  "en": "The store changed your order's amount",
+  "zh-Hant": "商家調整了訂單金額",
+  "th": "ร้านปรับยอดเงินออเดอร์ของคุณแล้ว",
+  "vi": "Cửa hàng đã điều chỉnh số tiền đơn của bạn",
+  "fr": "Le restaurant a modifié le montant de votre commande",
+  "ar": "عدّل المتجر مبلغ طلبك",
+  "es": "La tienda cambió el importe de tu pedido",
+  "ru": "Заведение изменило сумму вашего заказа",
+  "ja": "お店が注文の金額を変更しました",
+  "my": "ဆိုင်က သင့်အော်ဒါ ငွေပမာဏကို ပြင်ပေးပါပြီ",
+  "km": "ហាងបានកែចំនួនទឹកប្រាក់ការកម្ម៉ង់របស់អ្នក"
+ },
+ "sys.order.total_changed": {
+  "zh": "应付 {from} → {to}",
+  "en": "To pay {from} → {to}",
+  "zh-Hant": "應付 {from} → {to}",
+  "th": "ยอดชำระ {from} → {to}",
+  "vi": "Cần trả {from} → {to}",
+  "fr": "À payer {from} → {to}",
+  "ar": "المطلوب {from} ← {to}",
+  "es": "A pagar {from} → {to}",
+  "ru": "К оплате {from} → {to}",
+  "ja": "お支払い {from} → {to}",
+  "my": "ပေးရမည် {from} → {to}",
+  "km": "ត្រូវបង់ {from} → {to}"
+ },
  "sys.sms.order_changed": {
   "zh": "改了：{fields}。有问题请联系商家。",
   "en": "Changed: {fields}. Questions? Contact the store.",
@@ -8426,6 +8454,20 @@
   "ja": "お店が注文の情報を変更しました",
   "my": "ဆိုင်က အော်ဒါ အချက်အလက် ပြင်လိုက်ပါပြီ",
   "km": "ហាងបានកែព័ត៌មានការកម្ម៉ង់"
+ },
+ "sys.push.rider.amount_changed": {
+  "zh": "店里改了订单金额，按新金额收",
+  "en": "The store changed an order's amount: collect the new amount",
+  "zh-Hant": "店裡改了訂單金額，按新金額收",
+  "th": "ร้านเปลี่ยนยอดเงินของออเดอร์ เก็บเงินตามยอดใหม่",
+  "vi": "Cửa hàng đã đổi số tiền của đơn: thu theo số tiền mới",
+  "fr": "Le restaurant a changé le montant d'une commande : encaissez le nouveau montant",
+  "ar": "غيّر المتجر مبلغ طلب: حصّل المبلغ الجديد",
+  "es": "La tienda cambió el importe de un pedido: cobra el nuevo importe",
+  "ru": "Заведение изменило сумму заказа: берите новую сумму",
+  "ja": "お店が注文の金額を変更しました。新しい金額で受け取ってください",
+  "my": "ဆိုင်က အော်ဒါ ငွေပမာဏ ပြင်လိုက်ပါပြီ၊ ငွေပမာဏအသစ်အတိုင်း ကောက်ပါ",
+  "km": "ហាងបានប្ដូរចំនួនទឹកប្រាក់នៃការកម្ម៉ង់ សូមប្រមូលតាមចំនួនថ្មី"
  },
  "sys.order.field.customer_name": {
   "zh": "联系人",
@@ -8580,6 +8622,48 @@
   "ja": "予約時間",
   "my": "ချိန်းထားသော အချိန်",
   "km": "ពេលវេលាកំណត់"
+ },
+ "sys.push.rider.unassigned": {
+  "zh": "这单不用你送了",
+  "en": "You no longer deliver this order",
+  "zh-Hant": "這單不用你送了",
+  "th": "คุณไม่ต้องส่งออเดอร์นี้แล้ว",
+  "vi": "Bạn không cần giao đơn này nữa",
+  "fr": "Vous ne livrez plus cette commande",
+  "ar": "لم تعد مكلفًا بتوصيل هذا الطلب",
+  "es": "Ya no entregas este pedido",
+  "ru": "Этот заказ доставлять не нужно",
+  "ja": "この注文の配達は不要になりました",
+  "my": "ဤအော်ဒါကို သင် ပို့ရန် မလိုတော့ပါ",
+  "km": "អ្នកមិនបាច់ដឹកការកម្ម៉ង់នេះទៀតទេ"
+ },
+ "sys.push.rider.handoff_undone": {
+  "zh": "这单先不走，放回柜台",
+  "en": "Not yet: put this order back on the counter",
+  "zh-Hant": "這單先不走，放回櫃台",
+  "th": "ยังไม่ส่ง วางออเดอร์นี้คืนที่เคาน์เตอร์",
+  "vi": "Chưa đi: để đơn này lại quầy",
+  "fr": "Pas encore : reposez cette commande au comptoir",
+  "ar": "ليس بعد: أعد هذا الطلب إلى المنضدة",
+  "es": "Todavía no: deja este pedido en el mostrador",
+  "ru": "Пока не везите: верните заказ на стойку",
+  "ja": "まだ出発しません。この注文をカウンターに戻してください",
+  "my": "မထွက်သေးပါ၊ ဤအော်ဒါကို ကောင်တာတွင် ပြန်ထားပါ",
+  "km": "មិនទាន់ទេ៖ ដាក់ការកម្ម៉ង់នេះនៅតុវិញ"
+ },
+ "sys.push.rider.failed_by_store": {
+  "zh": "店里替你点了送失败，请把东西带回店里",
+  "en": "The store reported this delivery failed for you: bring it back",
+  "zh-Hant": "店裡替你點了送失敗，請把東西帶回店裡",
+  "th": "ร้านแจ้งส่งไม่สำเร็จแทนคุณแล้ว โปรดนำของกลับร้าน",
+  "vi": "Cửa hàng đã báo giao thất bại giúp bạn, hãy mang hàng về",
+  "fr": "Le magasin a signalé l’échec de la livraison pour vous : rapportez-la",
+  "ar": "أبلغ المتجر عن تعذّر التوصيل نيابةً عنك: أعد الطلب",
+  "es": "La tienda marcó la entrega como fallida por ti: devuélvela",
+  "ru": "Магазин отметил доставку как неудачную: верните заказ",
+  "ja": "店舗があなたの代わりに配達失敗を登録しました。商品を持ち帰ってください",
+  "my": "ဆိုင်က သင့်ကိုယ်စား ပို့မရကြောင်း မှတ်ထားပါပြီ၊ ပစ္စည်းကို ဆိုင်သို့ ပြန်ယူလာပါ",
+  "km": "ហាងបានរាយការណ៍ថាដឹកមិនបានជំនួសអ្នក សូមយកត្រឡប់មកហាងវិញ"
  },
  "sys.order.field.parcel_point": {
   "zh": "自提点",

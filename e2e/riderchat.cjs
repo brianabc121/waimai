@@ -52,11 +52,17 @@ await cust.waitForSelector(tid('status'))
 const orderNo = (await cust.locator(tid('order-no')).innerText()).trim()
 expect(!(await cust.locator(tid('act-rider-chat')).count()), 'contact rider is offered before a rider has the order')
 
-// ---- the desk accepts and gives it to a rider ----
+// ---- the desk accepts, packs and gives it to a rider (a rider once packed: docs/DISPATCH_DESIGN.md §7.3) ----
 const desk = await open({ width: 1280, height: 800 })
 await login(desk, 'cashier1')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click('.detail button:has-text("接单")')
+await desk.waitForSelector(tid('assign-after-pack'))
+await desk.evaluate(async no => {
+  const h = { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json' }
+  const o = (await (await fetch('/api/v1/merchant/branches/1/orders', { headers: h })).json()).orders.find(x => x.public_no === no)
+  await fetch(`/api/v1/kitchen/orders/${o.id}/pack`, { method: 'POST', headers: h, body: JSON.stringify({ bags: 1, manifest_version: o.manifest_version }) })
+}, orderNo)
 await desk.waitForSelector('.detail select')
 await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
 // the order page learns about it by itself
