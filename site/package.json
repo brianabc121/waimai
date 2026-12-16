@@ -11,9 +11,9 @@
     "hant": "node scripts/hant.mjs"
   },
   "dependencies": {
-    "astro": "7.4.14"
+    "astro": "7.5.1"
   },
   "devDependencies": {
-    "opencc-js": "1.0.5"
+    "opencc-js": "1.4.2"
   }
 }
