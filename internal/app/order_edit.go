@@ -103,6 +103,12 @@ type OrderDetailsInput struct {
 	// NoMoney: the caller may not move money (an API key without it); a
 	// change that would answers ZONE_CHANGE.
 	NoMoney bool `json:"-"`
+	// the customer's own change (§7), never read from a body: byCustomer
+	// says so, request is the request the store accepted, addressID the
+	// customer's saved address the order moves to
+	byCustomer bool
+	request    int64
+	addressID  *int64
 }
 
 // Fields are the fields the input names, whatever their values.
@@ -528,6 +534,9 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 	if win.Why != "" {
 		return ErrD(http.StatusConflict, "EDIT_CLOSED", "this order's details cannot be changed", map[string]any{"why": win.Why})
 	}
+	if in.byCustomer {
+		n.customerFields(win, mapZone)
+	}
 	var changes []FieldChange
 	sets := []string{}
 	args := []any{o.ID}
@@ -597,13 +606,20 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 			put("zone_distance_m", moved.distance)
 			put("zone_id", fm.zoneID)
 			put("zone_name", fm.zoneTo)
-			// the photo of the door was of the old address
-			sets = append(sets, "address_id=NULL")
+			// the photo of the door was of the old address; the customer's
+			// own saved address brings its own (§7)
+			put("address_id", in.addressID)
 		}
 	}
 	if in.DeliveryFee != nil && fm == nil {
 		return ErrD(http.StatusUnprocessableEntity, "VALIDATION", "the delivery fee changes with the address only",
 			map[string]any{"field": "delivery_fee"})
+	}
+	if in.byCustomer && in.request == 0 && fm != nil && fm.zoneTo != fm.zoneFrom && n.subtotal < fm.minOrder {
+		// the customer's own change meets the new area's minimum (GZ4);
+		// staff may still say yes to a request that does not
+		return ErrD(http.StatusUnprocessableEntity, "BELOW_MINIMUM", "order is below the minimum amount",
+			map[string]any{"minimum": fm.minOrder, "subtotal": n.subtotal})
 	}
 	// the money of the new place (§6, §12): priced before anything is written
 	var m *orderMoney
@@ -748,17 +764,32 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 	if p != nil {
 		feeFrom, feeTo, totalFrom, totalTo, typed = &fm.feeFrom, &fm.feeTo, &o.Total, &p.Totals.Total, fm.typed
 	}
+	// the customer's own change is theirs (no account of the store's), and
+	// they are told only when the store said yes to their request
+	event := "details_changed"
+	var by *int64
+	if in.byCustomer {
+		event, told = "", false
+		if in.request != 0 {
+			event, told = "change_accepted", true
+		}
+	} else if actor.ID != 0 {
+		by = &actor.ID
+	}
 	var changeID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO order_changes (order_id, branch_id, actor_type, actor_id, reason, reason_note, fields,
-			rider_id, told_customer, zone_from, zone_to, fee_from, fee_to, total_from, total_to, fee_typed)
-		VALUES ($1, $2, CASE WHEN (SELECT kind FROM users WHERE id = $3) = 'api' THEN 'key' ELSE 'staff' END, $3, $4, $5, $6,
-			NULLIF($7::bigint, 0), $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-		o.ID, o.BranchID, actor.ID, in.Reason, in.ReasonNote, diff, riderID, told, zoneFrom, zoneTo, feeFrom, feeTo,
-		totalFrom, totalTo, typed).Scan(&changeID); err != nil {
+			rider_id, told_customer, zone_from, zone_to, fee_from, fee_to, total_from, total_to, fee_typed, request_id)
+		VALUES ($1, $2, CASE WHEN $16 THEN 'customer' WHEN (SELECT kind FROM users WHERE id = $3) = 'api' THEN 'key' ELSE 'staff' END,
+			$3, $4, $5, $6, NULLIF($7::bigint, 0), $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($17::bigint, 0)) RETURNING id`,
+		o.ID, o.BranchID, by, in.Reason, in.ReasonNote, diff, riderID, told, zoneFrom, zoneTo, feeFrom, feeTo,
+		totalFrom, totalTo, typed, in.byCustomer, in.request).Scan(&changeID); err != nil {
 		return wrap("write order change", err)
 	}
 	news := &orderNews{Fields: fields}
 	detail := map[string]any{"fields": fields, "reason": in.Reason, "change_id": changeID}
+	if in.request != 0 {
+		detail["request_id"] = in.request
+	}
 	if p != nil {
 		// the money moves with the place (GZ6): its own kind in the ledger
 		if err := moneyEvent(ctx, tx, "address", changeID, actor); err != nil {
@@ -777,8 +808,10 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.details_changed", detail); err != nil {
 		return err
 	}
-	if err := a.notifyCustomerWith(ctx, tx, o.ID, "details_changed", news); err != nil {
-		return err
+	if event != "" {
+		if err := a.notifyCustomerWith(ctx, tx, o.ID, event, news); err != nil {
+			return err
+		}
 	}
 	if err := a.pushRiderChange(ctx, tx, riderID, o.ID, n.b, changes, p != nil); err != nil {
 		return err
@@ -911,6 +944,11 @@ func (n *orderNow) feeFor(b *Branch, moved *placeMove, in OrderDetailsInput, win
 	}
 	if in.DeliveryFee != nil && (*in.DeliveryFee < 0 || *in.DeliveryFee > 100000000) {
 		return nil, ErrD(http.StatusUnprocessableEntity, "VALIDATION", "invalid delivery fee", map[string]any{"field": "delivery_fee"})
+	}
+	if in.byCustomer && !moved.stays && (win.FeeTyped || (moved.zone == nil && b.ZoneMode == "map")) {
+		// nobody types a fee for the customer's own change: the place is
+		// one the store delivers to (§7)
+		return nil, Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "this location is outside the delivery area")
 	}
 	switch {
 	case moved.stays:
@@ -1088,7 +1126,8 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 		return nil
 	}
 	rows, err := q.Query(ctx, `SELECT DISTINCT ON (order_id) order_id, id, created_at, fields, COALESCE(rider_id, 0), rider_seen_at,
-			count(*) OVER (PARTITION BY order_id), fee_from, fee_to, total_from, total_to, fee_typed
+			count(*) OVER (PARTITION BY order_id), fee_from, fee_to, total_from, total_to, fee_typed,
+			count(*) FILTER (WHERE actor_type = 'customer') OVER (PARTITION BY order_id)
 		FROM order_changes WHERE order_id = ANY($1) ORDER BY order_id, id DESC`, ids)
 	if err != nil {
 		return err
@@ -1100,10 +1139,12 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 		c := &OrderChanged{}
 		var feeFrom, feeTo, totalFrom, totalTo *int64
 		var typed bool
+		var mine int
 		if err := rows.Scan(&orderID, &c.ID, &c.At, &raw, &c.RiderID, &c.RiderSeenAt, &c.Count, &feeFrom, &feeTo, &totalFrom,
-			&totalTo, &typed); err != nil {
+			&totalTo, &typed, &mine); err != nil {
 			return err
 		}
+		byID[orderID].CustomerEdits = mine
 		if feeFrom != nil {
 			c.Money = &ChangeMoney{FeeFrom: *feeFrom, FeeTo: *feeTo, FeeTyped: typed, TotalFrom: *totalFrom, TotalTo: *totalTo}
 		}

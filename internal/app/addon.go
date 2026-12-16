@@ -720,6 +720,15 @@ func nullID(id int64) *int64 {
 // endPendingAddons closes the order's waiting add-ons when the order leaves
 // the store (expired) or is closed (cancelled). The order is locked.
 func (a *App) endPendingAddons(ctx context.Context, tx pgx.Tx, orderID int64, status string) error {
+	// a waiting request to change the order's details ends with it
+	// (docs/ORDER_EDIT_DESIGN.md §7)
+	why := "picked_up"
+	if status == "cancelled" {
+		why = "closed"
+	}
+	if err := a.endChangeRequests(ctx, tx, orderID, why); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE order_batches SET status=$2, decided_at=now()
 		WHERE order_id=$1 AND status='pending'`, orderID, status)
 	if err != nil || tag.RowsAffected() == 0 || status != "expired" {

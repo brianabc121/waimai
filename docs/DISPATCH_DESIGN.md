@@ -316,7 +316,7 @@ brian 2026-12-16：“订单没有做好前不能派送骑手”。“做好”�
 第一批不涉及金额和余额。
 
 - **派单要打包好**：`AssignRider` 只认 `awaiting_handoff`，否则 409 `ITEMS_NOT_READY`；订单页还没打包时骑手下拉换成一句“打包好了才能派骑手”。现有 Go 测试和 e2e（flow、order_edit、riderchat、duty、android、riderreport）都改成先打包再派，断言没放松。
-- **权限**：看这个页面要 `delivery.dispatch`（迁移 00289：原来有 `order.handle` 的店内角色和总部角色都补上）；派单、派单并出发、撤回派单、撤回出发、送失败带回要 `order.handle`（和订单页同一个权限）；改每趟最多几单要 `settings`。
+- **权限**：看这个页面要 `delivery.dispatch`（迁移 00290：原来有 `order.handle` 的店内角色和总部角色都补上）；派单、派单并出发、撤回派单、撤回出发、送失败带回要 `order.handle`（和订单页同一个权限）；改每趟最多几单要 `settings`。
 - **接口**：`GET /merchant/branches/:bid/dispatch`（三栏的单、承诺时间、骑手排队、“还在店里”的单、待接单数、今天已送达数、每趟最多几单）；`POST /merchant/branches/:bid/dispatch/assign` 的内容是 `{rider_id, orders: [{id, was}], handoff}`，`was` 是店员看到的原骑手（0 = 没派），别人先改了就整批不做、报 409 `TAKEN`（写明哪单、现在是谁）；一批最多 20 单，带 `Idempotency-Key`；只给真改了的单推一条合并推送。`PUT /merchant/branches/:bid/dispatch/settings` `{trip_max}`（1–20）。`POST /merchant/orders/:id/unassign`、`/undo-handoff`、`/staff-fail`（`{reason}`，必填，最多 200 字）。
 - **撤回派单**：只有骑手还没取（任务 `assigned`）能撤，删掉 `delivery_tasks` 这一行；骑手会话照现有规则结束并写一条系统提示；推骑手“这单不用你送了”。骑手已经取了报 `RIDER_HAS_IT`。
 - **撤回出发**：只有这一趟还在装车（`rider_trips.status = loading`）时能撤，否则 `RIDER_LEFT`；任务回 `assigned`，这一趟去掉这单，订单回 `awaiting_handoff`；推骑手“先别走，把这单放回柜台”。

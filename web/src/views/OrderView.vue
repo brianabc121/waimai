@@ -33,6 +33,9 @@ import './service/svcStrings2'
 import '../orderKind'
 import '../riderChat'
 import { addonErr, batchTitle, pendingAddon } from '../addon'
+import { SELF_EDITS, endText, selfEditState } from '../orderEditCustomer'
+import { fieldName } from '../orderFields'
+import { valueText } from '../orderEdit'
 import { copyCard as copyOrderCard } from '../cardClip'
 import GroupEntry from './groups/GroupEntry.vue'
 
@@ -40,6 +43,8 @@ import GroupEntry from './groups/GroupEntry.vue'
 
 // Only customers whose order is on its way download the map.
 const TrackRider = defineAsyncComponent(() => import('./TrackRider.vue'))
+// Only those who change their order download the sheet.
+const CustomerEditSheet = defineAsyncComponent(() => import('./CustomerEditSheet.vue'))
 
 const props = defineProps<{ token: string }>()
 const router = useRouter()
@@ -216,6 +221,30 @@ async function withdraw() {
   catch (e) { error.value = addonErr(e) }
 }
 
+// ---- changing the address or phone (docs/ORDER_EDIT_DESIGN.md §7) ----
+const selfEdit = computed(() => order.value ? selfEditState(order.value) : '')
+const editing = ref(false)
+const editNote = ref('')
+const changeReq = computed(() => order.value?.change_request ?? null)
+const waitingChange = computed(() => changeReq.value?.status === 'pending' ? changeReq.value : null)
+// the latest request the store turned down or that lapsed, said while the order goes on
+const endedChange = computed(() => changeReq.value && ['rejected', 'expired'].includes(changeReq.value.status) && !closed.value && !finished.value ? changeReq.value : null)
+const changeMins = computed(() => waitingChange.value ? Math.max(1, Math.ceil((new Date(waitingChange.value.expires_at).getTime() - Date.now()) / 60000)) : 0)
+const changeAddr = computed(() => !!waitingChange.value?.fields.some(f => f.field === 'address_line'))
+function selfSaved(o: Order, text: string) {
+  editing.value = false
+  if (o.version >= (order.value?.version ?? 0)) order.value = o
+  // a request has its own card; a change that counted at once is said here a moment
+  if (o.change_request?.status === 'pending') return
+  editNote.value = text
+  setTimeout(() => { if (editNote.value === text) editNote.value = '' }, 4000)
+}
+async function withdrawChange() {
+  error.value = ''
+  try { order.value = await api<Order>('DELETE', `/customer/orders/${props.token}/change-request`) }
+  catch (e) { error.value = (e as Error).message }
+}
+
 // "copy card" (docs/CARD_MESSAGE_DESIGN.md §6.6): the order as a card; the
 // link in the text is /orders?no=, never this page's own address
 function copyCard() {
@@ -308,6 +337,20 @@ async function copyNo() {
             <p class="muted small">{{ money(waitingAdd.total_before ?? 0, order.currency) }} → <b>{{ money(waitingAdd.total_after ?? 0, order.currency) }}</b> ·
               {{ t('ao.c.wait_note', { n: addMins }) }}</p>
           </section>
+          <div v-if="editNote" class="banner ok" data-testid="self-edit-done">{{ editNote }}</div>
+          <section v-if="waitingChange" class="od-card od-chwait" data-testid="change-request-card">
+            <div class="od-head"><h2>{{ t(changeAddr ? 'oe.c.rq.head_addr' : 'oe.c.rq.head') }}</h2>
+              <span class="od-left" data-testid="change-request-card-left">⏱ {{ t('oe.c.rq.left', { n: changeMins }) }}</span></div>
+            <p v-for="d in waitingChange.fields" :key="d.field" class="od-chline" data-testid="change-request-card-diff"><span class="muted">{{ fieldName(d.field) }}</span>
+              <b>{{ valueText(d.field, d.to, order.timezone) }}</b></p>
+            <p v-if="waitingChange.money" class="od-chline" data-testid="change-request-card-money">
+              <span class="muted">{{ t(waitingChange.money.fee_to > waitingChange.money.fee_from ? 'oe.c.farther' : 'oe.c.nearer') }}</span>
+              {{ t('oe.c.fee_move', { from: money(waitingChange.money.fee_from, order.currency), to: money(waitingChange.money.fee_to, order.currency),
+                t0: money(waitingChange.money.total_from, order.currency), t1: money(waitingChange.money.total_to, order.currency) }) }}</p>
+            <p class="muted small">{{ t('oe.c.rq.note') }}</p>
+            <div class="od-chfoot"><button class="btn small" data-testid="change-request-withdraw" @click="withdrawChange">{{ t('oe.c.rq.withdraw') }}</button></div>
+          </section>
+          <div v-else-if="endedChange" class="banner warn" data-testid="change-request-ended">{{ t(endedChange.status === 'rejected' ? 'oe.c.rq.rejected' : 'oe.c.rq.expired', { r: endText(endedChange) }) }}</div>
           <div v-else-if="droppedAdd" class="banner warn" data-testid="addon-dropped">{{ batchTitle(droppedAdd.seq) }} · {{ t('ao.st.' + droppedAdd.status) }}<template v-if="droppedAdd.reject_reason">（{{ droppedAdd.reject_reason }}）</template></div>
 
           <div v-if="lastVoid" class="banner warn" data-testid="void-banner">{{ t('vd.c.banner', { n: lastVoid.qty, dish: lastVoid.name, r: lastVoid.reason, s: money(lastVoid.total_before - lastVoid.total_after, order.currency) }) }}</div>
@@ -406,6 +449,13 @@ async function copyNo() {
           <div v-else-if="store && !isSvc && !isParcel" class="od-where">
             <div><small><svg class="pin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.bag" /></svg>{{ t('od.pickup_at_store') }}</small><b>{{ storeName }}</b><span>{{ store.address }}</span></div>
           </div>
+          <div v-if="selfEdit === 'open'" class="od-selfedit">
+            <button class="od-copy" data-testid="act-self-edit" @click="editing = true">{{ t(order.service_type === 'pickup' ? 'oe.c.btn_pickup' : 'oe.c.btn') }}</button>
+            <small v-if="(order.customer_edits ?? 0) > 0" class="muted">{{ t('oe.c.left_n', { n: SELF_EDITS - (order.customer_edits ?? 0) }) }}</small></div>
+          <p v-else-if="selfEdit === 'rider'" class="od-selfedit muted" data-testid="self-edit-rider">{{ t('oe.c.why.on_the_way') }}
+            <router-link v-if="order.rider_chat?.open" class="od-copy" :to="`/chat/rider/${token}`">{{ t('oe.c.contact_rider') }}</router-link></p>
+          <p v-else-if="selfEdit === 'limit'" class="od-selfedit muted" data-testid="self-edit-limit">{{ t('oe.c.why.limit', { max: SELF_EDITS }) }}
+            <router-link v-if="store" class="od-copy" :to="`/chat/${store.slug}`">{{ t('oe.c.contact_store') }}</router-link></p>
           <dl class="od-info">
             <div><dt>{{ t('od.no') }}</dt>
               <dd><span data-testid="order-no">{{ order.public_no }}</span><button class="od-copy" @click="copyNo">{{ t(copied ? 'od.copied' : 'od.copy') }}</button><button class="od-copy" data-testid="order-copy-card" @click="copyCard">{{ t('cc.copy') }}</button></dd></div>
@@ -425,6 +475,7 @@ async function copyNo() {
     </div>
    </CustomerFrame>
 
+    <CustomerEditSheet v-if="editing && order" :order="order" :token="token" @close="editing = false" @saved="selfSaved" />
     <div v-if="as.open" class="sheet-mask" data-testid="aftersale-sheet" @click.self="as.open = false">
       <form class="sheet" @submit.prevent="sendAftersale">
         <div class="sheet-head row between"><h2>{{ t('as.title') }}</h2><button type="button" class="btn link" @click="as.open = false">{{ t('close') }}</button></div>
@@ -522,6 +573,11 @@ async function copyNo() {
 .od-gift .chev { font-size: 20px; }
 
 .od-as { gap: 8px; border-inline-start: 3px solid var(--gold); }
+.od-chwait { gap: 6px; border: 1.5px solid #e9c46a; box-shadow: 0 0 0 3px #fbf1d6; }
+.od-chwait .od-left { color: #b4561c; font-size: 13px; flex: none; }
+.od-chline { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; overflow-wrap: anywhere; }
+.od-chfoot { display: flex; justify-content: flex-end; }
+.od-selfedit { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; font-size: 13px; }
 .od-reply { background: #fbf1e1; border-radius: 10px; padding: 8px 10px; }
 .od-rate .ask { font-weight: 600; }
 .od-share { display: flex; align-items: center; gap: 10px; }

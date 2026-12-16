@@ -52,11 +52,13 @@ export function messageText(m: Message): { title: string; body: string } {
   if (a.until) a.until = new Date(a.until).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   if (a.store_en !== undefined) a.store = pick(a.store, a.store_en)
   // which of an order's details the store changed, named in the reader's language (docs/ORDER_EDIT_DESIGN.md §5.3)
-  if (m.key === 'order.details_changed') {
+  if (m.key === 'order.details_changed' || m.key === 'order.change_accepted') {
     a.fields = fieldNames(a.fields ?? '')
     // a new address moved the delivery fee (GZ6): the amounts come written out
-    if (a.fee_from && !a._body) a._body = 'msg.order.details_changed.body_fee'
+    if (a.fee_from && !a._body) a._body = `msg.${m.key}.body_fee`
   }
+  // why the store said no to the customer's own change, or why it lapsed (§7)
+  if (m.key === 'order.change_rejected' || m.key === 'order.change_expired') a.why = a.reason === 'other' ? a.note ?? '' : a.reason ? t('msg.cr.' + a.reason) : ''
   const bodyKey = a._body ?? 'msg.' + m.key + '.body'
   return { title: t('msg.' + m.key, a), body: has(bodyKey) ? t(bodyKey, a) : plain.body }
 }

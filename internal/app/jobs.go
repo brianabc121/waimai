@@ -89,6 +89,18 @@ type orderNews struct {
 	// Money is what the order costs now when a new place moved the delivery
 	// fee (docs/ORDER_EDIT_DESIGN.md §6).
 	Money *orderNewsMoney
+	// Reason is why the store said no to the customer's request, or why it
+	// ended (docs/ORDER_EDIT_DESIGN.md §7): one of RejectReasons, timeout
+	// or picked_up; ReasonNote says "other" in a word.
+	Reason, ReasonNote string
+}
+
+// reasonText is why a request was turned down or ended, in lang.
+func (a *App) reasonText(ctx context.Context, q Querier, lang string, news *orderNews) string {
+	if news.Reason == "other" {
+		return news.ReasonNote
+	}
+	return a.sysTextIn(ctx, q, lang, "sys.order.change_reason."+news.Reason)
 }
 
 // orderNewsMoney is a delivery fee before and after and the amount to pay.
@@ -181,6 +193,11 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 			m.BodyEn += " · " + a.sysTextIn(ctx, tx, "en", "sys.order.fee_changed", "from", from, "to", to, "total", total)
 			m.Args["fee_from"], m.Args["fee_to"], m.Args["total"] = from, to, total
 		}
+		if news != nil && news.Reason != "" {
+			m.Body += " · " + a.reasonText(ctx, tx, "zh", news)
+			m.BodyEn += " · " + a.reasonText(ctx, tx, "en", news)
+			m.Args["reason"], m.Args["note"] = news.Reason, news.ReasonNote
+		}
 		if err := tell(ctx, tx, *customerID, m); err != nil {
 			return err
 		}
@@ -217,6 +234,9 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 	if news != nil && news.Money != nil {
 		msg += " " + a.sysTextIn(ctx, tx, lang, "sys.order.fee_changed", "from", fmtMoney(news.Money.FeeFrom, news.Money.Currency),
 			"to", fmtMoney(news.Money.FeeTo, news.Money.Currency), "total", fmtMoney(news.Money.Total, news.Money.Currency))
+	}
+	if news != nil && news.Reason != "" {
+		msg += " " + a.reasonText(ctx, tx, lang, news)
 	}
 	if a.PublicBaseURL != "" {
 		msg += " " + strings.TrimRight(a.PublicBaseURL, "/") + "/o/" + a.orderToken(nonce)

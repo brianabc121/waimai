@@ -202,3 +202,84 @@ func TestOrderEditOpenAPI(t *testing.T) {
 		t.Fatal("not a webhook type")
 	}
 }
+
+// The customer's own change over HTTP (docs/ORDER_EDIT_DESIGN.md §7): only
+// the logged-in customer who placed it; at once before the store accepts
+// it, a request after; the desk says yes or no; the kitchen and the rider
+// never see a request, the customer never sees the store's areas or people.
+func TestOrderEditCustomerOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	cust := verifiedCustomer(t)
+	id, token := f.order(t, cust)
+	oid := fmt.Sprint(id)
+	base := "/customer/orders/" + token + "/details"
+	owner, kitchen := login(t, f.owner), login(t, f.kitchen)
+
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "GET", base, nil)
+	verifiedCustomer(t).want(403, "NOT_YOUR_ORDER", "GET", base, nil)
+	w := cust.want(200, "", "GET", base, nil)
+	// the store picks areas from a list: a customer moves no place there
+	if w["mode"] != "direct" || w["left"] != float64(2) || w["fields"].(map[string]any)["address_line"] != "no_map" {
+		t.Fatalf("window %v", w)
+	}
+	cust.want(422, "VALIDATION", "POST", base, map[string]any{"address_unit": "5B"})
+	o := cust.want(200, "", "POST", base, map[string]any{"address_unit": "5B", "contact_phone": "+639185550001"},
+		"Idempotency-Key", uniq("k"))
+	if o["address_unit"] != "5B" || o["changed"] != nil || o["customer_edits"] != float64(1) {
+		t.Fatalf("direct %v %v %v", o["address_unit"], o["changed"], o["customer_edits"])
+	}
+	log := owner.want(200, "", "GET", "/merchant/orders/"+oid+"/changes", nil)["changes"].([]any)
+	if c := log[0].(map[string]any); c["by_type"] != "customer" || c["by"] != "" ||
+		c["change"].(map[string]any)["reason"] != "customer" {
+		t.Fatalf("log %v", c)
+	}
+
+	// accepted: a request, the desk sees it, the kitchen and the rider never
+	owner.want(200, "", "POST", "/merchant/orders/"+oid+"/accept", map[string]any{})
+	o = cust.want(200, "", "POST", base, map[string]any{"address_note": "side door"}, "Idempotency-Key", uniq("k"))
+	cr := o["change_request"].(map[string]any)
+	if o["address_note"] == "side door" || cr["status"] != "pending" || cr["decided_by"] != nil || cr["zone_from"] != nil {
+		t.Fatalf("asked %v %v", o["address_note"], cr)
+	}
+	rid := fmt.Sprint(cr["id"])
+	desk := owner.want(200, "", "GET", "/merchant/orders/"+oid, nil)
+	if desk["change_request"].(map[string]any)["status"] != "pending" {
+		t.Fatalf("desk %v", desk["change_request"])
+	}
+	board := kitchen.want(200, "", "GET", fmt.Sprintf("/kitchen/branches/%d/board", f.branchID), nil)
+	raw, _ := json.Marshal(board)
+	if strings.Contains(string(raw), "side door") || strings.Contains(string(raw), "change_request") {
+		t.Fatalf("kitchen sees the request: %s", raw)
+	}
+	kitchen.want(403, "FORBIDDEN", "POST", "/merchant/orders/"+oid+"/change-requests/"+rid+"/accept", nil)
+	owner.want(422, "REASON_REQUIRED", "POST", "/merchant/orders/"+oid+"/change-requests/"+rid+"/reject",
+		map[string]any{"reason": "nope"})
+	no := owner.want(200, "", "POST", "/merchant/orders/"+oid+"/change-requests/"+rid+"/reject",
+		map[string]any{"reason": "on_way"})
+	if r := no["change_request"].(map[string]any); r["status"] != "rejected" || r["reject_reason"] != "on_way" ||
+		r["decided_by"] == nil {
+		t.Fatalf("no %v", r)
+	}
+	mine := cust.want(200, "", "GET", "/customer/orders/"+token, nil)["change_request"].(map[string]any)
+	if mine["status"] != "rejected" || mine["decided_by"] != nil {
+		t.Fatalf("customer's view of the no %v", mine)
+	}
+
+	// asked again and taken back; asked again and the desk says yes
+	cust.want(200, "", "POST", base, map[string]any{"customer_name": "Ann B"}, "Idempotency-Key", uniq("k"))
+	if back := cust.want(200, "", "DELETE", "/customer/orders/"+token+"/change-request", nil); back["change_request"].(map[string]any)["status"] != "withdrawn" {
+		t.Fatalf("taken back %v", back["change_request"])
+	}
+	o = cust.want(200, "", "POST", base, map[string]any{"customer_name": "Ann B"}, "Idempotency-Key", uniq("k"))
+	rid = fmt.Sprint(o["change_request"].(map[string]any)["id"])
+	yes := owner.want(200, "", "POST", "/merchant/orders/"+oid+"/change-requests/"+rid+"/accept", nil)
+	if yes["customer_name"] != "Ann B" || yes["customer_edits"] != float64(2) ||
+		yes["change_request"].(map[string]any)["status"] != "accepted" {
+		t.Fatalf("yes %v %v", yes["customer_name"], yes["change_request"])
+	}
+	owner.want(409, "REQUEST_DECIDED", "POST", "/merchant/orders/"+oid+"/change-requests/"+rid+"/accept", nil)
+	if w := cust.want(200, "", "GET", base, nil); w["why"] != "limit" {
+		t.Fatalf("spent %v", w)
+	}
+	moneyOK(t, "the customer's own changes", id)
+}

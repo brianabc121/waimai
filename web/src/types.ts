@@ -327,6 +327,8 @@ export interface Order {
   // its details changed after it was placed (docs/ORDER_EDIT_DESIGN.md §5.3): when last, that change (not on the customer's
   // page), and the address before its latest change of address (every page that shows the address)
   details_changed_at?: string | null; changed?: OrderChanged; old_address?: OldAddress
+  // the customer's own changes (docs/ORDER_EDIT_DESIGN.md §7, at most 2) and their latest request
+  customer_edits?: number; change_request?: ChangeRequest
 }
 // a field of an order's details, before and after; masked: an API key without the customer's contacts
 export interface FieldChange { field: string; from: string; to: string; masked?: boolean }
@@ -355,6 +357,20 @@ export interface EditMoney {
   credit_back: number; overpaid_from: number; overpaid_to: number; currency: string
 }
 export interface EditQuote { changes: FieldChange[]; money?: EditMoney }
+// The customer's request to change their order once the store has it (§7): what it asks, the area
+// (store only) and the money as quoted, and how it ended.
+export interface ChangeRequest {
+  id: number; status: 'pending' | 'accepted' | 'rejected' | 'expired' | 'withdrawn'; fields: FieldChange[]
+  zone_from?: string; zone_to?: string; money?: { fee_from: number; fee_to: number; total_from: number; total_to: number }
+  reject_reason?: '' | 'far' | 'on_way' | 'other'; reject_note?: string; end_reason?: '' | 'timeout' | 'picked_up' | 'closed'
+  expires_at: string; at: string; decided_at: string | null; decided_by?: string
+}
+// What the customer can change of their order now (§7): direct before the store accepts it,
+// request after; why when nothing can; left of their 2 own changes.
+export interface CustomerEdit {
+  mode: '' | 'direct' | 'request'; why?: string; fields: Record<string, string>; left: number; confirm_minutes: number
+  contact_fields: string[]; slots: string[]; address_id: number | null
+}
 // one line of an order's change log (§5.4): a change of its details, or a step from the audit log
 export interface OrderLogEntry {
   at: string; action: string; by_type: string; by: string; role?: string; rider?: string; detail?: Record<string, unknown>
