@@ -82,3 +82,47 @@ func (s *Server) staffFail(c *gin.Context) {
 		return s.App.StaffFail(c, id, in.Reason, staffActor(c))
 	})
 }
+
+// riderBack confirms, for a rider back at the store, the orders they carried
+// (§8, Q11, PS2): what the order desk does.
+func (s *Server) riderBack(c *gin.Context) {
+	bid, ok := branchScope(c, pDispatchAct)
+	if !ok {
+		return
+	}
+	rid, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	var in app.RiderBackInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.RiderBack(c, bid, rid, c.GetHeader("Idempotency-Key"), in, staffActor(c))
+	reply(c, out, err)
+}
+
+// riderHandIn takes in all the cash a rider holds with one tap (PS3): what
+// the cash page does, so its permission.
+func (s *Server) riderHandIn(c *gin.Context) {
+	bid, ok := branchScope(c, pCash)
+	if !ok {
+		return
+	}
+	rid, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	var in struct {
+		Returned *int64 `json:"returned"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if in.Returned == nil {
+		fail(c, app.ErrValidation("returned is required"))
+		return
+	}
+	out, err := s.App.HandIn(c, bid, rid, c.GetHeader("Idempotency-Key"), *in.Returned, staffActor(c))
+	reply(c, out, err)
+}

@@ -5,7 +5,8 @@
 // taken back while the rider is still at the store; a rider is taken off an
 // order; the store reports a delivery failed for the rider and it comes back
 // to the middle; an address changed after a rider has it is marked; on an
-// iPad and a phone.
+// iPad and a phone. Second batch: a rider back at the store, their orders
+// confirmed at the desk and the cash they hold handed in with one tap.
 // Usage: BASE_URL=http://localhost:8080 node e2e/dispatch.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -157,6 +158,41 @@ await desk.click(tid('dp-fail-go'))
 await row(A).and(desk.locator('[data-col=mid]')).waitFor()
 await row(A).locator(tid('dp-redeliver')).waitFor()
 step(`${A.public_no} reported failed for the rider: back in the middle, to send again`)
+
+// ---- second batch: rider1 back at the store, the desk confirms for them and takes the cash in ----
+const taskC = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === C.public_no).delivery.id
+await api(riders.rider1, 'POST', `/rider/tasks/${taskC}/pickup`, {})
+await row(C).and(desk.locator('[data-col=right]')).waitFor()
+const cNow = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).orders.find(o => o.id === C.id)
+expect(cNow.payment_status === 'unpaid' && cNow.due > 0, `${C.public_no} is cash on delivery`)
+await desk.locator(tid('dp-due-right')).waitFor()
+const group = desk.locator(`[data-group="${tasks[0].delivery.rider_name}"]`)
+await group.locator(tid('dp-back')).click()
+const sheet = desk.locator(tid('dp-back-sheet'))
+await sheet.locator(`[data-back="${C.public_no}"]`).waitFor()
+expect(Number(await sheet.locator(`[data-back="${C.public_no}"] ${tid('dp-back-got')}`).inputValue()) * 100 === cNow.due,
+  'collected in full by default: what is due at the door')
+await desk.screenshot({ path: `${SHOTS}/dsp-08-back.png` })
+await sheet.locator(tid('dp-back-go')).click()
+await sheet.locator(tid('dp-back-held')).waitFor()
+await row(C).waitFor({ state: 'detached' })
+const held = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held
+expect(held >= cNow.due, `rider1 holds at least ${C.public_no}'s cash: ${held}`)
+// counted wrong: no hand-in, the difference said
+await sheet.locator(tid('dp-back-counted')).fill(((held + 100) / 100).toFixed(2))
+await sheet.locator(tid('dp-back-hand-in')).click()
+await sheet.locator(`${tid("dp-back-diff")}:has-text("差 ₱1，")`).waitFor()
+await desk.screenshot({ path: `${SHOTS}/dsp-09-hand-in-diff.png` })
+await sheet.locator(tid('dp-back-counted')).fill((held / 100).toFixed(2))
+await sheet.locator(tid('dp-back-hand-in')).click()
+await desk.locator(`${tid('dp-toast')}:has-text("交回")`).waitFor()
+await sheet.waitFor({ state: 'detached' })
+expect((await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).riders.find(r => r.username === 'rider1').cash_held === 0,
+  'rider1 holds nothing after the hand-in')
+const cash = (await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.find(c => c.order_id === C.id)
+expect(cash && cash.rider_id === tasks[0].delivery.rider_id && cash.reconcile_status === 'reconciled' && cash.amount_returned === cNow.due,
+  `${C.public_no}'s cash is rider1's and handed in: ${JSON.stringify(cash)}`)
+step(`rider1 back: ${C.public_no} confirmed delivered at the desk, the cash rider1 held handed in with one tap (counted wrong first: refused)`)
 
 // ---- iPad and phone ----
 await desk.setViewportSize({ width: 820, height: 1180 })

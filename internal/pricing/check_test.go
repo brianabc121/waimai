@@ -305,6 +305,24 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"GZ-S12 (a) 密钥换到马卡蒂 CBD 49", Input{
 			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900}},
 			want{total: 42900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S1–PS-S3, PS-S5 (docs/DISPATCH_DESIGN.md §13.2; rules PS1–PS4): the dispatch desk
+		// works out no money, the orders are what the engine makes of them, 马卡蒂 CBD 49.00, no
+		// tax: A 330 + 49 = 379.00, B 207 + 49 = 256.00, C 199.50 + 49 = 248.50, F 251 + 49 =
+		// 300.00. At the door A 379.00, B 0 (paid when ordered), C 248.50 − 100.00 of the
+		// balance = 148.50; Jun holds 379.00 + 148.50 = 527.50 (350.00 + 148.50 = 498.50 when A's
+		// customer gave 350.00, 29.00 short; counted 500.00, 27.50 apart and no hand-in).
+		{"PS-S1 A 货到付款", Input{
+			Lines: []Line{{Key: "a", Amount: 33000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 37900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S1 B 下单时已付", Input{
+			Lines: []Line{{Key: "b", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S1 C 余额付 100，门口收 148.50", Input{
+			Lines: []Line{{Key: "c", Amount: 19950}}, Fees: Fees{Delivery: 4900}},
+			want{total: 24850, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S5 F 撤回出发后换人送", Input{
+			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{

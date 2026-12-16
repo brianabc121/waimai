@@ -605,6 +605,9 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/unassign", s.unassignRider)
 	auth.POST("/merchant/orders/:id/undo-handoff", s.undoHandoff)
 	auth.POST("/merchant/orders/:id/staff-fail", s.staffFail)
+	// a rider back at the store: the orders they carried, the cash they hold (PS2, PS3)
+	auth.POST("/merchant/branches/:bid/riders/:rid/back", s.riderBack)
+	auth.POST("/merchant/branches/:bid/riders/:rid/hand-in", s.riderHandIn)
 
 	// dine-in: tables, sessions, bills
 	auth.GET("/merchant/branches/:bid/tables", s.listTables)
