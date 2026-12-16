@@ -130,12 +130,17 @@ type OpenPartner struct {
 	AcceptMode    string            `json:"accept_mode"`
 	AllowedIPs    []string          `json:"allowed_ips"`
 	CallbackURL   string            `json:"callback_url"`
-	Status        string            `json:"status"`
-	StatusReason  string            `json:"status_reason"`
-	StatusAt      *time.Time        `json:"status_at"`
-	CreatedAt     time.Time         `json:"created_at"`
-	LastUsedAt    *time.Time        `json:"last_used_at"`
-	LastUsedIP    string            `json:"last_used_ip"`
+	// CallbackHint is the end of what signs the callbacks; CallbackSecret
+	// is the whole of it, only in the answer that made it (shown once).
+	CallbackHint     string     `json:"callback_hint"`
+	OldCallbackUntil *time.Time `json:"old_callback_until,omitempty"`
+	CallbackSecret   string     `json:"callback_secret,omitempty"`
+	Status           string     `json:"status"`
+	StatusReason     string     `json:"status_reason"`
+	StatusAt         *time.Time `json:"status_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	LastUsedAt       *time.Time `json:"last_used_at"`
+	LastUsedIP       string     `json:"last_used_ip"`
 	// Shops is how many shops are connected through it now.
 	Shops int `json:"shops"`
 }
@@ -155,19 +160,25 @@ func (p *OpenPartner) HasPlatform(id int64) bool { return slices.Contains(p.Plat
 
 const partnerCols = `p.id, p.name, p.contact, p.platform_ids, p.mode, p.client_id, p.secret_last4, p.old_secret_last4,
 	p.old_until, p.accept_mode, p.allowed_ips, p.callback_url, p.status, p.status_reason, p.status_at, p.created_at,
-	p.last_used_at, p.last_used_ip,
+	p.last_used_at, p.last_used_ip, p.callback_last4, p.old_callback_until,
 	(SELECT count(*) FROM branch_platforms bp WHERE bp.partner_id = p.id),
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id', d.id, 'name', d.name, 'prefix', d.prefix) ORDER BY d.sort, d.id)
 		FROM delivery_platforms d WHERE d.id = ANY(p.platform_ids)), '[]')`
 
 func scanPartner(row pgx.Row) (*OpenPartner, error) {
 	var p OpenPartner
-	var last4, oldLast4 string
+	var last4, oldLast4, cbLast4 string
 	var plats []PartnerPlatform
 	if err := row.Scan(&p.ID, &p.Name, &p.Contact, &p.PlatformIDs, &p.Mode, &p.ClientID, &last4, &oldLast4, &p.OldUntil,
 		&p.AcceptMode, &p.AllowedIPs, &p.CallbackURL, &p.Status, &p.StatusReason, &p.StatusAt, &p.CreatedAt, &p.LastUsedAt,
-		&p.LastUsedIP, &p.Shops, &plats); err != nil {
+		&p.LastUsedIP, &cbLast4, &p.OldCallbackUntil, &p.Shops, &plats); err != nil {
 		return nil, err
+	}
+	if cbLast4 != "" {
+		p.CallbackHint = "whsec_…" + cbLast4
+	}
+	if p.OldCallbackUntil != nil && !p.OldCallbackUntil.After(time.Now()) {
+		p.OldCallbackUntil = nil
 	}
 	p.SecretHint = partnerSecretPrefix + "…" + last4
 	if oldLast4 != "" && p.OldUntil != nil && p.OldUntil.After(time.Now()) {
@@ -257,8 +268,12 @@ func (a *App) checkPartnerInput(ctx context.Context, in *OpenPartnerInput) error
 		return err
 	}
 	in.AllowedIPs = ips
-	if in.CallbackURL != "" && (!strings.HasPrefix(in.CallbackURL, "https://") || len(in.CallbackURL) > 500) {
-		return OpenFieldError("callback_url", "an https:// address of at most 500 characters")
+	if in.CallbackURL != "" {
+		u, err := a.checkWebhookURL(in.CallbackURL)
+		if err != nil {
+			return OpenFieldError("callback_url", "an https:// address on the internet (not this network) of at most 500 characters, with no user name or password")
+		}
+		in.CallbackURL = u
 	}
 	return nil
 }
@@ -270,12 +285,21 @@ func (a *App) AdminCreatePartner(ctx context.Context, actor AdminActor, in OpenP
 	}
 	secret := partnerSecretPrefix + randBase62(40)
 	client := partnerClientPrefix + randBase62(20)
+	cb := newWebhookSecret()
 	var id int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `INSERT INTO open_partners (name, contact, platform_ids, mode, client_id, secret_hash,
-			secret_last4, accept_mode, allowed_ips, callback_url, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+			secret_last4, accept_mode, allowed_ips, callback_url, created_by, callback_last4) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			RETURNING id`,
 			in.Name, in.Contact, in.PlatformIDs, a.OpenKeyMode(), client, a.partnerHash("secret", secret), secret[len(secret)-4:],
-			in.AcceptMode, in.AllowedIPs, in.CallbackURL, actor.ID).Scan(&id); err != nil {
+			in.AcceptMode, in.AllowedIPs, in.CallbackURL, actor.ID, cb[len(cb)-4:]).Scan(&id); err != nil {
+			return err
+		}
+		sealed, err := a.sealString(ctx, "settings", callbackWhat(id, false), cb)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE open_partners SET callback_secret=$2 WHERE id=$1`, id, sealed); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "open_partner.created", "open_partner", id,
@@ -285,6 +309,9 @@ func (a *App) AdminCreatePartner(ctx context.Context, actor AdminActor, in OpenP
 		return nil, "", err
 	}
 	p, err := a.partnerByID(ctx, a.DB, id)
+	if p != nil {
+		p.CallbackSecret = cb
+	}
 	return p, secret, err
 }
 
@@ -310,7 +337,8 @@ func (a *App) AdminUpdatePartner(ctx context.Context, actor AdminActor, id int64
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "open_partner.updated", "open_partner", id,
-			map[string]any{"name": in.Name, "platform_ids": in.PlatformIDs, "accept_mode": in.AcceptMode, "allowed_ips": in.AllowedIPs})
+			map[string]any{"name": in.Name, "platform_ids": in.PlatformIDs, "accept_mode": in.AcceptMode, "allowed_ips": in.AllowedIPs,
+				"callback_url": in.CallbackURL})
 	})
 	if err != nil {
 		return nil, err
@@ -575,6 +603,11 @@ func (a *App) UnbindShop(ctx context.Context, u *User, branchID, brandID, platfo
 		} else if err != nil {
 			return err
 		}
+		// the platform hears it: its orders for the shop are refused from now
+		if _, err := tx.Exec(ctx, `SELECT partner_tell($1, $2, $3, $4, 'store.status_changed', $2, '{"status": "disconnected"}')`,
+			partner, branchID, platformID, ref); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE branch_platforms SET partner_id=NULL, bound_at=NULL WHERE brand_id=$1 AND platform_id=$2`,
 			brand.ID, platformID); err != nil {
 			return err
@@ -597,6 +630,7 @@ type PartnerShop struct {
 	AcceptMode string `json:"accept_mode"`
 
 	branchID, brandID, platformID int64
+	enabled                       bool
 }
 
 // Branch is the store's id, for the request log only.
@@ -674,6 +708,21 @@ func (a *App) PartnerUnbind(ctx context.Context, p *OpenPartner, shopRef string)
 	})
 }
 
+// shopStatus is open, paused or closed (PartnerShopStatus).
+func (a *App) shopStatus(ctx context.Context, shop *PartnerShop) (string, error) {
+	b, err := a.BranchByID(ctx, shop.branchID)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case !b.takesOrders() || !shop.enabled:
+		return "paused", nil
+	case !b.isOpen(time.Now()):
+		return "closed", nil
+	}
+	return "open", nil
+}
+
 // partnerActor is a partner in the records: the system, by way of the platform.
 func partnerActor(p *OpenPartner) Actor { return Actor{Type: "system", Via: "platform"} }
 
@@ -681,13 +730,15 @@ func partnerActor(p *OpenPartner) Actor { return Actor{Type: "system", Via: "pla
 // platform when platformID is not 0. Not connected: STORE_NOT_BOUND.
 func partnerShopIn(ctx context.Context, q Querier, p *OpenPartner, platformID int64, shopRef string) (*PartnerShop, error) {
 	var s PartnerShop
-	err := q.QueryRow(ctx, `SELECT bp.shop_ref, d.name, b.name, br.name, b.currency, b.timezone, bp.branch_id, bp.brand_id, bp.platform_id
+	err := q.QueryRow(ctx, `SELECT bp.shop_ref, d.name, b.name, br.name, b.currency, b.timezone, bp.branch_id, bp.brand_id, bp.platform_id,
+			bp.enabled
 		FROM branch_platforms bp JOIN branches b ON b.id = bp.branch_id JOIN brands br ON br.id = bp.brand_id
 		JOIN delivery_platforms d ON d.id = bp.platform_id
 		WHERE bp.partner_id=$1 AND bp.shop_ref=$2 AND ($3 = 0 OR bp.platform_id = $3) AND bp.platform_id = ANY($4)
 			AND b.deleted_at IS NULL
 		ORDER BY bp.platform_id LIMIT 1`, p.ID, strings.TrimSpace(shopRef), platformID, p.PlatformIDs).
-		Scan(&s.ShopRef, &s.Platform, &s.StoreName, &s.BrandName, &s.Currency, &s.Timezone, &s.branchID, &s.brandID, &s.platformID)
+		Scan(&s.ShopRef, &s.Platform, &s.StoreName, &s.BrandName, &s.Currency, &s.Timezone, &s.branchID, &s.brandID, &s.platformID,
+			&s.enabled)
 	if isNoRows(err) {
 		return nil, ErrStoreNotBound
 	}
@@ -699,23 +750,16 @@ func partnerShopIn(ctx context.Context, q Querier, p *OpenPartner, platformID in
 }
 
 // PartnerShopStatus is a connected store's state for the partner (§7.3):
-// open, paused (not taking orders for a while) or closed (outside its
-// hours, or not open yet).
+// open, paused (not taking orders for a while, or the store stopped selling
+// on the platform) or closed (outside its hours, or not open yet).
 func (a *App) PartnerShopStatus(ctx context.Context, p *OpenPartner, shopRef string) (map[string]any, error) {
 	shop, err := partnerShopIn(ctx, a.DB, p, 0, shopRef)
 	if err != nil {
 		return nil, err
 	}
-	b, err := a.BranchByID(ctx, shop.branchID)
+	status, err := a.shopStatus(ctx, shop)
 	if err != nil {
 		return nil, err
-	}
-	status := "open"
-	switch {
-	case !b.takesOrders():
-		status = "paused"
-	case !b.isOpen(time.Now()):
-		status = "closed"
 	}
 	return map[string]any{"shop_ref": shop.ShopRef, "platform": shop.Platform, "store_name": shop.StoreName,
 		"brand_name": shop.BrandName, "status": status, "currency": shop.Currency, "timezone": shop.Timezone}, nil

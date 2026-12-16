@@ -313,15 +313,23 @@ func matchPushLines(ctx context.Context, tx pgx.Tx, branchID, brandID, platformI
 				lo.Qty = o.Qty
 			}
 			known := false
-			if o.Code != "" && pl.matched != "none" {
-				err := tx.QueryRow(ctx, `SELECT t.title, t.title_en, i.name, i.name_en FROM menu_item_option_templates mt
-					JOIN option_templates t ON t.id = mt.template_id JOIN option_template_items i ON i.template_id = t.id
-					WHERE mt.item_id=$1 AND upper(i.code) = upper($2) AND i.code <> '' ORDER BY i.id LIMIT 1`, id, o.Code).
-					Scan(&lo.Group, &lo.GroupEn, &lo.Name, &lo.NameEn)
+			if pl.matched != "none" && (o.Code != "" || o.Name != "") {
+				// the item's own option: by its code, else by its name (in
+				// either language); its price is in the line's already
+				err := tx.QueryRow(ctx, `SELECT o.id, g.name, g.name_en, o.name, o.name_en FROM options o
+					JOIN option_groups g ON g.id = o.group_id
+					WHERE g.item_id=$1 AND ((o.code <> '' AND upper(o.code) = upper($2))
+						OR ($3 <> '' AND (lower(o.name) = lower($3) OR (o.name_en <> '' AND lower(o.name_en) = lower($3)))))
+					ORDER BY o.code <> '' AND upper(o.code) = upper($2) DESC, g.sort, o.sort, o.id LIMIT 1`,
+					id, o.Code, strings.TrimSpace(o.Name)).Scan(&lo.OptionID, &lo.Group, &lo.GroupEn, &lo.Name, &lo.NameEn)
 				if err == nil {
 					known = true
 				} else if !isNoRows(err) {
 					return nil, err
+				}
+				if known && o.Qty > 1 {
+					lo.Name += " ×" + strconv.Itoa(o.Qty)
+					lo.NameEn += " ×" + strconv.Itoa(o.Qty)
 				}
 			}
 			if !known {
@@ -464,9 +472,9 @@ func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw [
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO platform_pushes (order_id, partner_id, branch_id, platform_id, platform_order_no,
-			shop_ref, platform_paid, our_total, amount_check, unmatched_lines, commission_given, body)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, orderID, p.ID, b.ID, bp.ID, in.PlatformOrderNo, shop.ShopRef,
-			*in.CustomerPaid, cur.Totals.Total, check, unmatched, in.Commission, body); err != nil {
+			shop_ref, platform_paid, our_total, amount_check, unmatched_lines, commission_given, body, accept_mode)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, orderID, p.ID, b.ID, bp.ID, in.PlatformOrderNo, shop.ShopRef,
+			*in.CustomerPaid, cur.Totals.Total, check, unmatched, in.Commission, body, p.AcceptMode); err != nil {
 			return err
 		}
 		for i, l := range pushed {
@@ -598,12 +606,12 @@ func (a *App) PushCancel(ctx context.Context, p *OpenPartner, no, reason string,
 		case o.Fulfillment == "picked_up":
 			return Err(http.StatusConflict, "ALREADY_DELIVERED", "the order was handed over already; take the money back with an adjustment")
 		}
-		if err := a.closeOrder(ctx, tx, o, "cancelled", "平台取消："+reason, actor); err != nil {
+		// first: the platform called it off, it is not told back (order.cancelled_by_store)
+		if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET cancelled_at=COALESCE($2, now()), cancel_reason=$3 WHERE order_id=$1`,
+			id, at, reason); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE platform_pushes SET cancelled_at=COALESCE($2, now()), cancel_reason=$3 WHERE order_id=$1`,
-			id, at, reason)
-		return err
+		return a.closeOrder(ctx, tx, o, "cancelled", "平台取消："+reason, actor)
 	})
 	if err != nil {
 		return nil, err

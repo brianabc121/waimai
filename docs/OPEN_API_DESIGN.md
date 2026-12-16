@@ -1018,7 +1018,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 金额验算 | PRICING_CHECK 第 2.2i 节 KF6 补上储值、第 3 节第 61 格；`TestOpenStoredMoves`（app）、`TestOpenStoredWrites`（httpapi） |
 | 余额验算 | BALANCE_CHECK 第 4 节 KF-B1（`TestOpenStoredMoves`：充 1,000 送 100 记 `topup` 本金 +1,000.00、赠送 +100.00，同一个键再发不再记；4,500.00 + 1,000.00 超 5,000.00 回 `API_MONEY_CAP` 不记；撤销 3,500.00、退储值 3,000.00；最后 `store_topup` −5,000.00、`store_bonus` −200.00、`store_cashout` +3,000.00），每步 `walletClean`；没有新凭证种类 |
 
-**第五批上（迁移 00279）**：外卖平台推单的后端：接入方和令牌、绑定码、推单、查单、取消、骑手、平台扣款，接入方自己的额度；平台后台“接入方”和商家“外卖平台接入”的接口。回调、商品目录、商品对应、页面、e2e 在第五批下。
+**第五批上（迁移 00279）**：外卖平台推单的后端：接入方和令牌、绑定码、推单、查单、取消、骑手、平台扣款，接入方自己的额度；平台后台“接入方”和商家“外卖平台接入”的接口。回调、商品目录、商品对应在第五批中，页面和 e2e 在第五批下。
 
 | 事 | 怎么做的 |
 |---|---|
@@ -1038,6 +1038,31 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 事件 | `order.amount_mismatch`（迁移 00279 在 `platform_pushes` 上的触发器，带 `platform_paid`、`our_total`）；Webhook 18 种；商家 Webhook 面板加这一项（12 种语言） |
 | 金额验算 | PRICING_CHECK 第 2.2i 节 KF1–KF5、第 3 节第 62–66 格、第 4 节 KF-S1、KF-S2、KF-S3；引擎样例在 `TestPricingCheckSamples`、`TestPlatformCommission`（手算，含退货那一步）；真库 `TestPlatformPushAtPlatformPrices`、`TestPlatformPushAmountMismatch`、`TestPlatformPushUnmatchedLine`、`TestPlatformPushGivenCommission`、`TestPlatformPushStoreAccepts`（每步 `checked`，KF1、KF3、KF4、KF5 各有一次改库被认出来）；httpapi `TestPlatformPushAPI` |
 | 余额验算 | 推单不动余额（平台单不收余额、不退到余额），没有新凭证 |
+
+**第五批中（迁移 00281）**：回调、商品目录、未对应商品事后对上和补扣库存、商家的“金额不符 / 有未对应商品”列表、平台的推单监控，都是后端和接口；页面和 e2e 在第五批下。
+
+| 事 | 怎么做的 |
+|---|---|
+| 回调发件箱 | 新表 `partner_callbacks`（接入方、门店、平台、店号、类型、对象、状态 pending/ok/failed、第几次、下次时间、最后一次的状态码/出错/耗时）。数据库触发器写：订单（`acceptance_status`、`packing_status` 变了）、商品（`menu_items` 的 `sold_out`）、库存自动售罄（`stock_sold_out` 加行/删行）、门店（暂停、营业时间、开业、关店）、平台店（`branch_platforms.enabled`）。只有接入方是 active、填了回调地址、有签名密钥才写（`partner_tell`） |
+| 发给谁（我定的） | 订单的回调只发给**推这张单的那个接入方**（店后来断开了也发，单子的事它要知道）；商品、门店的回调发给这家店连着的每个平台店；品牌有自己商品目录的，不卖这个商品的平台店不发 |
+| 八种回调 | `order.accepted`、`order.rejected`（只有“在河马接单”的单，店员接或拒）；`order.ready`（打包好 = 出餐，平台派骑手）；`order.cancelled_by_store`（店里取消，平台自己取消的不回发：先记 `platform_pushes.cancelled_at` 再关单）；`item.sold_out`、`item.back_in_stock`（手动售罄优先：手动售罄着的商品库存再变不发；库存卖完就停也发，对象是商品）；`catalog.changed`；`store.status_changed`（状态现查：open/paused/closed，店主断开发 `disconnected`）。占位商品“未对应商品”不发 |
+| 一条消息 | 照 Standard Webhooks（同商家 Webhook 的签名）：头 `webhook-id`（`cb_编号`，重试同一个）、`webhook-timestamp`、`webhook-signature`。正文 `{id, type, created_at, api_version: "v1", platform, shop_ref, data}`；订单的 data 是 `order_id`、`platform_order_no` 和**发的时候**的 `status`（拒单、店里取消带 `reason`）；商品的是 `item_id`、`code`、`name`、现在 `sold_out` 没有；目录的是 `catalog`（读目录的路径）；门店的是现在的 `status` |
+| 签名密钥 | `whsec_…`，建接入方时生成、只在那次回答里出现（`callback_secret`），库里加密存（`settings` 用途）；平台后台 `POST /admin/open-api/partners/{id}/callback-secret` 换一个，旧的再签 24 小时（两个签名空格隔开） |
+| 重试 | 5 秒、15 秒、1 分钟、5 分钟、15 分钟、1 小时，之后每小时，满 24 小时没送到就放弃（failed）。和商家 Webhook 同一个发送器（每秒一轮，`turnPartners`），每个接入方同时最多 5 条、每秒 20 条，10 秒没回 2xx 算失败 |
+| 接入方暂停、停用、没地址（我定的） | 那一刻起不再写新回调；已经在排队的发的时候直接放弃（failed，出错写原因），恢复后平台在“回调记录”里手动“再发一次”（`POST …/callbacks/{cid}/resend`，只有失败的能重发，重发从现在起再算 24 小时，记平台操作日志） |
+| 目录变了 | 商品、分类、选项、平台价、品牌商品、加价和取整变了只记 `branch_platforms.catalog_changed_at`；**改完静了 30 秒**才写一条 `catalog.changed`（连着改只发一条），还有一条等着发的就不再写（`PartnerCatalogDue`，每轮发送前跑） |
+| 测试回调 | 平台后台 `POST /admin/open-api/partners/{id}/callback-test` 当场发一条 `callback.test`，回对方的状态码和耗时，不进记录 |
+| 商品目录 | `GET /platform/v1/stores/{店号}/catalog?lang=`：这个品牌的商品目录（上架、外卖或自取能点的商品），每个商品带我们的编号、平台价（手设的平台价优先，否则按加价和取整，和推单、手录平台单同一个 `platformPricer`）、选项和选项平台加价、`sold_out`（手动或库存卖完就停）、图片、描述；`lang` 给了带这种语言的译名。编号是字符串。每家店每分钟 1 次（`catalog` 层，按店号），多了 429；`catalog.changed` 告诉它什么时候该再读 |
+| 未对应商品对上（7.5） | 商家 `GET /merchant/branches/{bid}/platform-unmatched`：最近 30 天挂在未对应商品上的平台商品（按平台商品号，没给号的按名字），几行、几份、几张单、最近一次。`POST …/platform-item-maps`（`brand_id`、`platform_id`、`ref` 或 `name`、`item_id`）：有号的记进“平台商品对应”（以后自动认），并把最近 30 天的这些行改到这个商品上（行名跟着改，**单价、金额都不动**，KF1、KF4 照旧成立）；推单行记 `matched = 'later'`、谁、什么时候；订单的未对应行数减掉。`GET` 列已记的对应，`DELETE …?brand_id&platform_id&ref` 忘掉（以前对上的行不动，下次推来又挂未对应）。要“商品编辑”权限 |
+| 事后补扣库存（我定的） | 对上那一刻按这个商品**现在**的配方、按这张单的方式（外卖）给这些行扣一次库存（`sellLines`，账面不够照扣、不拦），记在原来那张单上；拒单、取消了的单不扣；退掉的部分（拆出来的退货行）不扣。样例 KC-S36 |
+| 同一单两行读起来一样（我定的） | 一张单里另一行未对应的行同名同价（拆退货行时认不出哪部分是谁的），这张单这次不动，回 `skipped`，店员自己处理 |
+| 选项（我定的） | 没有“选项以前对上过”的表：推来的选项按编号、再按名字（中文名或英文名）在这个商品自己的选项里找，找到记上选项编号（库存按选项扣），对不上照旧写进行备注 |
+| 金额不符列表 | 商家 `GET /merchant/branches/{bid}/platform-pushes?what=mismatch|unmatched&from&to`（店里的日子，默认最近 7 天，最多 31 天）：推来的单，平台说的实付、我们的合计、差多少、未对应行数、平台扣款、状态。要“对账”权限 |
+| 平台推单监控 | 平台 `GET /admin/open-api/pushes/summary?hours=1|24|168|720`：每个接入方推了几单、金额不符、有未对应、平台取消、被拒几次和原因（请求记录里推单回 4xx/5xx 的错误码）、回调成功/失败/等待；`GET /admin/open-api/pushes?partner_id&what=mismatch|unmatched|cancelled&page`（每页 50）；`GET /admin/open-api/pushes/{order}`：推来的原文（30 天内，有顾客名字，看一次记平台操作日志 `open_push.body_read`）、每一行怎么对上的、接单方式、骑手、取消原因、平台给的佣金 |
+| 保留 | 回调记录留 30 天（每天的清理删掉不在等待的） |
+| 金额验算 | 对上不改任何金额（行的单价、分摊、税、佣金都不动），KF1–KF5 照旧；`TestPlatformMatchLater` 每步 `checked`。库存补扣：PRICING_CHECK 第 3 节第 67 格、第 4 节 KC-S36（`CheckStock` 每步干净） |
+| 余额验算 | 不动余额，没有新凭证 |
+| 测试 | app `TestPartnerCallbacks`（没地址不写、换签名密钥、四种订单回调和平台取消不回发、手动和库存售罄、门店暂停、消息正文、失败重试 5 秒、24 小时放弃、手动重发、目录静 30 秒才发且不重复、断开发 disconnected 之后不再发）、`TestPartnerCallbacksPaused`、`TestPlatformCatalog`（平台价、选项加价、手设平台价、售罄、下架、按件卖完）、`TestPlatformMatchLater`（KC-S36）、`TestAdminPushMonitor`；httpapi `TestPartnerCallbacksAPI`（本机接收程序验签、失败后同一个 `webhook-id` 重发、换密钥两个签名、目录每分钟一次、对上和忘掉的权限、平台监控、暂停时放弃再手动重发） |
 
 ---
 

@@ -26,8 +26,13 @@ type pushFixture struct {
 // water D03, as the platform's catalog would have them.
 func newPushStore(t *testing.T, accept string) *pushFixture {
 	t.Helper()
+	return pushOn(t, newStore(t, false), accept) // tax on top at the store; platform orders include it all the same
+}
+
+// pushOn connects a store made already (stocked, say) the same way.
+func pushOn(t *testing.T, s *store, accept string) *pushFixture {
+	t.Helper()
 	ctx, a := context.Background(), testApp
-	s := newStore(t, false) // tax on top at the store; platform orders include it all the same
 	grab := grabFor(t, s)
 	_, err := a.DB.Exec(ctx, `UPDATE menu_items SET code = CASE id WHEN $1 THEN 'A12' WHEN $2 THEN 'D03' END WHERE id IN ($1, $2)`,
 		s.chicken, s.water)
