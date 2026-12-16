@@ -6,6 +6,7 @@ import { api, get, post } from '../../api'
 import { extend, pick, t } from '../../i18n'
 import { LANGS } from '../../langs'
 import type { PayChannel } from '../../types'
+import AdminCashRules from './AdminCashRules.vue'
 
 extend({
   'ad.pay.hint': ['在线支付只是付款类型：店员结账时点一下记录顾客用什么付的，不扫码、不对接支付接口。停用后老订单照常显示，以后结账不再出现；用过的方式不能删除。',
@@ -27,7 +28,12 @@ extend({
   'ad.pay.down': ['下移', 'Down'],
   'ad.pay.none': ['这个国家还没有在线方式', 'No online methods for this country yet'],
   'ad.pay.dup': ['这个国家已经有同名的方式', 'This country already has a method with that name'],
+  'ad.pay.tab.online': ['在线方式', 'Online methods'],
+  'ad.pay.tab.cash': ['现金和零钱', 'Cash and change'],
 })
+
+// the tabs: online methods, and each country's cash table (docs/CASH_CHANGE_DESIGN.md §5.1)
+const tab = ref<'online' | 'cash'>(new URLSearchParams(location.search).get('tab') === 'cash' ? 'cash' : 'online')
 
 interface Country { country: string; channels: number; stores: number }
 const countries = ref<Country[]>([])
@@ -90,6 +96,12 @@ const cur = computed(() => countries.value.find(x => x.country === cc.value))
 
 <template>
   <div class="adm-page">
+    <div class="pm-tabs" role="tablist">
+      <button role="tab" :class="{ on: tab === 'online' }" data-testid="pay-tab-online" @click="tab = 'online'">{{ t('ad.pay.tab.online') }}</button>
+      <button role="tab" :class="{ on: tab === 'cash' }" data-testid="pay-tab-cash" @click="tab = 'cash'">{{ t('ad.pay.tab.cash') }}</button>
+    </div>
+    <AdminCashRules v-if="tab === 'cash'" />
+    <template v-else>
     <p class="muted small" style="margin-top:0">{{ t('ad.pay.hint') }}</p>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div class="pm">
@@ -141,10 +153,14 @@ const cur = computed(() => countries.value.find(x => x.country === cc.value))
         </form>
       </div>
     </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.pm-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.pm-tabs button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; font: inherit; }
+.pm-tabs button.on { background: var(--brand, #b3261e); border-color: var(--brand, #b3261e); color: #fff; }
 .pm { display: flex; gap: 14px; align-items: flex-start; }
 .pm-side { width: 200px; flex: none; }
 .pm-h { padding: 10px 12px; font-weight: 600; border-bottom: 1px solid var(--line); }

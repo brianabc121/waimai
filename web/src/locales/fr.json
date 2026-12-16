@@ -17022,5 +17022,17 @@
  "dsp.tab.mid": "En attente {n}",
  "dsp.tab.right": "En route {n}",
  "rp.p.delivery.dispatch": "Répartition des livraisons",
- "rp.d.delivery.dispatch": "Ouvrir la page de répartition : livraisons et livreurs en trois colonnes ; attribuer, remettre et retirer demandent aussi « Traiter les commandes »"
+ "rp.d.delivery.dispatch": "Ouvrir la page de répartition : livraisons et livreurs en trois colonnes ; attribuer, remettre et retirer demandent aussi « Traiter les commandes »",
+ "cc.tender": "Avec quel billet allez-vous payer ?",
+ "cc.tender_hint": "Pour que le livreur prévoie la monnaie ; facultatif",
+ "cc.tender_staff": "Le client paie avec",
+ "cc.exact": "Compte juste {s}",
+ "cc.other": "Autre montant",
+ "cc.other_ph": "Au moins {s}",
+ "cc.none": "Ne pas préciser",
+ "cc.short": "Au moins {s}",
+ "cc.says": "Le client paie avec {s} : rendre {c}",
+ "cc.says_exact": "Le client paie avec {s} : compte juste",
+ "cc.says_short": "Le client a dit {s} : il manque {c}, appelez-le d’abord",
+ "cc.err.TENDER_SHORT": "Le montant a changé : payez avec au moins {s}"
 }

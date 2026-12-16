@@ -502,6 +502,7 @@ func (s *Server) Router() *gin.Engine {
 	// customer
 	api.GET("/config", s.publicConfig)
 	api.GET("/stores/:slug", s.cdnImages, s.storefront)
+	api.GET("/cash-rules", s.cashRule)
 	api.POST("/stores/:slug/locate", s.limit(s.publicWrites), s.locate)
 	api.GET("/address-suggest", s.limit(s.mallLimit), s.addressSuggest)
 	api.POST("/address-book/:id/report", s.limit(s.publicWrites), s.reportBookAddress)

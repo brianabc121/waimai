@@ -1,0 +1,50 @@
+// The cash tables of the countries (docs/CASH_CHANGE_DESIGN.md §5.1, batch
+// 2): the quick amounts of every cash box come from the notes of the store's
+// country, once the platform checked its table; before that from the
+// currency (round tens, hundreds). And what the customer says they will pay
+// with (§5.3): only their word, the rider works out the change from it.
+import { get } from './api'
+import { extend, money, t } from './i18n'
+import type { CashRule } from './cashKeys'
+
+export { cashKeys, type CashRule } from './cashKeys'
+
+extend({
+  // the customer's "what will you pay with" (mockup 04), the desk's too
+  'cc.tender': ['你会用多少钱付？', 'What will you pay with?'],
+  'cc.tender_hint': ['骑手好准备零钱，不选也可以', 'So the rider brings change; you can skip it'],
+  'cc.tender_staff': ['顾客用多少钱付', 'Customer pays with'],
+  'cc.exact': ['刚好 {s}', 'Exact {s}'],
+  'cc.other': ['其他金额', 'Other'],
+  'cc.other_ph': ['不少于 {s}', 'At least {s}'],
+  'cc.none': ['不说', 'Skip'],
+  'cc.short': ['不能少于 {s}', 'At least {s}'],
+  // what the rider and the desk see
+  'cc.says': ['顾客说用 {s} 付，要找 {c}', 'Customer pays with {s}: {c} change'],
+  'cc.says_exact': ['顾客说用 {s} 付，刚好', 'Customer pays with {s}: exact'],
+  'cc.says_short': ['顾客说用 {s} 付，不够了，还差 {c}，先联系顾客', 'Customer said {s}: {c} short now, call them first'],
+  'cc.err.TENDER_SHORT': ['应付变了，用来付的钱不能少于 {s}', 'The amount changed: pay with at least {s}'],
+})
+
+
+// a store's table, asked once a page
+const rules = new Map<number, Promise<CashRule | null>>()
+export function cashRule(branchId: number): Promise<CashRule | null> {
+  let r = rules.get(branchId)
+  if (!r) {
+    r = get<CashRule>(`/cash-rules?branch_id=${branchId}`).catch(() => { rules.delete(branchId); return null })
+    rules.set(branchId, r)
+  }
+  return r
+}
+
+
+// tenderLine is what the rider and the desk read of the customer's word, or
+// '' when they said nothing; short when it no longer covers what is due.
+export function tenderLine(tender: number | null | undefined, due: number, currency: string): { text: string; short: boolean } {
+  if (!tender || due <= 0) return { text: '', short: false }
+  const s = money(tender, currency)
+  if (tender < due) return { text: t('cc.says_short', { s, c: money(due - tender, currency) }), short: true }
+  if (tender === due) return { text: t('cc.says_exact', { s }), short: false }
+  return { text: t('cc.says', { s, c: money(tender - due, currency) }), short: false }
+}

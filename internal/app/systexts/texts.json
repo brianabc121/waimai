@@ -8469,6 +8469,20 @@
   "my": "ဆိုင်က အော်ဒါ ငွေပမာဏ ပြင်လိုက်ပါပြီ၊ ငွေပမာဏအသစ်အတိုင်း ကောက်ပါ",
   "km": "ហាងបានប្ដូរចំនួនទឹកប្រាក់នៃការកម្ម៉ង់ សូមប្រមូលតាមចំនួនថ្មី"
  },
+ "sys.push.rider.tender_short": {
+  "zh": "金额变了，顾客说的钱不够，先联系顾客",
+  "en": "The amount changed and the customer's cash is short: call them first",
+  "zh-Hant": "金額變了，顧客說的錢不夠，先聯繫顧客",
+  "th": "ยอดเงินเปลี่ยน เงินที่ลูกค้าบอกไว้ไม่พอ ติดต่อลูกค้าก่อน",
+  "vi": "Số tiền đã đổi, tiền khách nói không đủ: liên hệ khách trước",
+  "fr": "Le montant a changé et l'espèce annoncée ne suffit plus : appelez d'abord le client",
+  "ar": "تغيّر المبلغ ولا يكفي ما قاله العميل: اتصل به أولًا",
+  "es": "El importe cambió y el efectivo del cliente no alcanza: llámalo antes",
+  "ru": "Сумма изменилась, названной клиентом суммы не хватает: сначала позвоните",
+  "ja": "金額が変わり、お客様の言った額では足りません。先に連絡してください",
+  "my": "ငွေပမာဏ ပြောင်းသွားပြီ၊ ဖောက်သည်ပြောထားတဲ့ငွေ မလောက်တော့ပါ၊ အရင်ဆက်သွယ်ပါ",
+  "km": "ចំនួនទឹកប្រាក់បានប្ដូរ លុយដែលអតិថិជនប្រាប់មិនគ្រប់ សូមទាក់ទងអតិថិជនមុន"
+ },
  "sys.order.field.customer_name": {
   "zh": "联系人",
   "en": "Contact name",

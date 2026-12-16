@@ -263,8 +263,11 @@ type Order struct {
 	SessionID      *int64 `json:"session_id"`
 	TableName      string `json:"table_name"`
 	AmountReceived *int64 `json:"amount_received"`
-	PaymentNote    string `json:"payment_note"`
-	PayMethod      string `json:"pay_method"`
+	// CashTender is what the customer said they will pay the rider with
+	// (docs/CASH_CHANGE_DESIGN.md §5.3): their word only, in no amount.
+	CashTender  *int64 `json:"cash_tender,omitempty"`
+	PaymentNote string `json:"payment_note"`
+	PayMethod   string `json:"pay_method"`
 	// PayType is how the order was paid: cash, card or online (PayChannelID
 	// says which method, PayMethod its name then); "" when not recorded.
 	PayType      string `json:"pay_type"`
@@ -439,7 +442,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id, o.details_changed_at`
+	o.class_session_id, o.details_changed_at, o.cash_tender`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -465,7 +468,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender)
 	if err != nil {
 		return nil, err
 	}
@@ -733,6 +736,9 @@ type PlaceOrderInput struct {
 	// checkout page showed: another amount means the balance changed.
 	UseCredit      bool   `json:"use_credit"`
 	CreditExpected *int64 `json:"credit_expected"`
+	// CashTender is what the customer says they will pay the rider with
+	// (docs/CASH_CHANGE_DESIGN.md §5.3, Q12): only their word, in no amount.
+	CashTender *int64 `json:"cash_tender"`
 	// OwnSite: ordered on the store's own page, set by the server.
 	OwnSite bool `json:"-"`
 	// CameFrom is where the customer came from this visit (search, gbp,
@@ -979,6 +985,9 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 				return ErrD(http.StatusConflict, "CREDIT_CHANGED", "your store balance changed, please confirm again",
 					map[string]any{"credit": used})
 			}
+		}
+		if err := setCashTender(ctx, tx, orderID, in.CashTender); err != nil {
+			return err
 		}
 		if addressID != nil {
 			if _, err := tx.Exec(ctx, `UPDATE customer_addresses SET last_used_at=now() WHERE id=$1`, *addressID); err != nil {

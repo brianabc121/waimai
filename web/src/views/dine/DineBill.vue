@@ -20,6 +20,7 @@ import { presetList, sinceText } from './strings'
 import VoidSheet from '../VoidSheet.vue'
 import { session } from '../../session'
 import { voidNote, voidsOf } from '../../voids'
+import { cashKeys, cashRule, type CashRule } from '../../cash'
 
 const props = defineProps<{ bill: Bill; presets: DinePresets | null; currency: string; country: string; phone: boolean; payFirst: boolean; items?: Map<number, Item> }>()
 const emit = defineEmits<{ back: []; update: [bill: Bill]; again: [line: DeskLine]; closed: []; add: [] }>()
@@ -137,15 +138,11 @@ function spent(order: Order) { spending.value = false; own(order); emit('update'
 const received = computed(() => pay.digits ? toMinor(pay.digits) : due.value)
 const change = computed(() => received.value - due.value)
 const canClose = computed(() => !cooking.value && change.value >= 0 && !pay.busy && (choice.value.type !== 'online' || !!choice.value.channel_id))
-// the quick amounts: round numbers just above the bill
-const quick = computed(() => {
-  const due = Math.max(0, tot.value.total - (o.value.credit_paid ?? 0)) / 100
-  const steps = due < 100 ? [10, 50, 100] : due < 1000 ? [50, 100, 500] : [100, 500, 1000]
-  const out: number[] = []
-  for (const s of steps) { const v = Math.ceil(due / s) * s; if (v > due && !out.includes(v)) out.push(v) }
-  for (const v of [due * 2, Math.ceil(due / steps[2]) * steps[2] + steps[2]]) if (out.length < 3 && !out.includes(v)) out.push(Math.ceil(v))
-  return out.slice(0, 3)
-})
+// the quick amounts: the notes of the store's country just above the bill
+// (docs/CASH_CHANGE_DESIGN.md §5.1), in whole units of money
+const rule = ref<CashRule | null>(null)
+watch(() => o.value.branch_id, async b => { rule.value = await cashRule(b) }, { immediate: true })
+const quick = computed(() => cashKeys(Math.max(0, tot.value.total - (o.value.credit_paid ?? 0)), rule.value).map(v => v / 100))
 function key(k: string) {
   if (k === '⌫') { pay.digits = pay.digits.slice(0, -1); return }
   if (pay.digits.length >= 9) return

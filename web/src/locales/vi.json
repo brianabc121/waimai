@@ -17022,5 +17022,17 @@
  "dsp.tab.mid": "Chờ tài xế {n}",
  "dsp.tab.right": "Đang giao {n}",
  "rp.p.delivery.dispatch": "Điều phối giao hàng",
- "rp.d.delivery.dispatch": "Mở trang điều phối giao hàng: xem đơn giao và tài xế theo ba cột; giao việc, xuất phát và rút lại còn cần quyền “Xử lý đơn”"
+ "rp.d.delivery.dispatch": "Mở trang điều phối giao hàng: xem đơn giao và tài xế theo ba cột; giao việc, xuất phát và rút lại còn cần quyền “Xử lý đơn”",
+ "cc.tender": "Bạn sẽ trả bằng bao nhiêu tiền?",
+ "cc.tender_hint": "Để tài xế chuẩn bị tiền thối, có thể bỏ qua",
+ "cc.tender_staff": "Khách trả bằng",
+ "cc.exact": "Vừa đủ {s}",
+ "cc.other": "Số khác",
+ "cc.other_ph": "Không ít hơn {s}",
+ "cc.none": "Không nói",
+ "cc.short": "Không được ít hơn {s}",
+ "cc.says": "Khách nói trả {s}, thối {c}",
+ "cc.says_exact": "Khách nói trả {s}, vừa đủ",
+ "cc.says_short": "Khách nói trả {s}, giờ thiếu {c}: liên hệ khách trước",
+ "cc.err.TENDER_SHORT": "Số phải trả đã đổi: tiền dùng để trả không được ít hơn {s}"
 }
