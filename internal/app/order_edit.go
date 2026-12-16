@@ -17,11 +17,14 @@ import (
 // Changing an order's details after it was placed (docs/ORDER_EDIT_DESIGN.md),
 // batch 1: staff change who to reach, the unit and the way in, the place
 // within the same delivery area, the note and the time, each until its own
-// cut-off (§4). Nothing of the money moves: another delivery area, which
-// changes the delivery fee, is batch 2. The order's account and member stay
-// (Q2). Each change is written down (order_changes, only ever added to) with
-// why; the rider on the order is pushed, the customer is told which fields
-// changed but never their values (Q7).
+// cut-off (§4). Batch 2 above moves the money: another delivery area changes
+// the delivery fee to the area's (GZ1–GZ8), a place outside every area or a
+// new address after the rider set off takes a fee staff type (GZ9, brian
+// 2026-12-16), and an address after a failed delivery is priced by its area
+// before it goes again (Q12). The order's account and member stay (Q2). Each
+// change is written down (order_changes, only ever added to) with why; the
+// rider on the order is pushed, the customer is told which fields changed but
+// never their values (Q7), and what the order costs now when that moved.
 
 // The fields a change can touch, as the order's JSON names them, in the
 // order the store's panel shows them.
@@ -66,10 +69,12 @@ type OrderDetailsInput struct {
 	ContactTelegram *string `json:"contact_telegram"`
 	ContactLine     *string `json:"contact_line"`
 	ContactWhatsapp *string `json:"contact_whatsapp"`
-	// AddressLine is another place in the same delivery area: Lat and Lng its
-	// pin (a store that finds the area on the map needs it), PlaceName and
-	// PlaceID the place it names, PinSource who put the pin (PinSources).
+	// AddressLine is another place: Lat and Lng its pin (a store that finds
+	// the area on the map needs it), PlaceName and PlaceID the place it
+	// names, PinSource who put the pin (PinSources). ZoneID is its delivery
+	// area where the store picks areas from a list (none: the order's).
 	AddressLine *string  `json:"address_line"`
+	ZoneID      *int64   `json:"zone_id"`
 	PlaceName   string   `json:"place_name"`
 	PlaceID     string   `json:"place_id"`
 	Lat         *float64 `json:"lat"`
@@ -88,6 +93,16 @@ type OrderDetailsInput struct {
 	// ExpectedVersion is the order's version the change was made on; another
 	// is VERSION_CONFLICT. 0 skips the check.
 	ExpectedVersion int `json:"expected_version"`
+	// DeliveryFee is the fee staff type for a new address: after the rider
+	// set off (GZ9) or outside every delivery area; elsewhere the fee is the
+	// area's and none may be typed.
+	DeliveryFee *int64 `json:"delivery_fee"`
+	// ExpectedTotal is the amount to pay the quote showed; another answers
+	// 409 QUOTE_CHANGED and changes nothing.
+	ExpectedTotal *int64 `json:"expected_total"`
+	// NoMoney: the caller may not move money (an API key without it); a
+	// change that would answers ZONE_CHANGE.
+	NoMoney bool `json:"-"`
 }
 
 // Fields are the fields the input names, whatever their values.
@@ -120,16 +135,25 @@ type OrderEdit struct {
 	// Fields gives each field "" when it can be changed, otherwise why not:
 	// delivered, picked_up (the rider or the customer has it), packed,
 	// kitchen_started, service_started, departed (the home visit is on its
-	// way), not_delivery (no address on this order), no_zone (the order is
-	// outside the delivery areas: another area is batch 2), failed (a new
-	// address after a failed delivery is batch 2), scheduling_off (the store
-	// takes no orders for later), use_move (a booking is moved instead),
-	// not_yet (a home visit's address: batch 2).
+	// way), not_delivery (no address on this order), scheduling_off (the
+	// store takes no orders for later), use_move (a booking is moved
+	// instead), not_yet (a home visit's address: batch 2 below). A
+	// delivery's address changes until it is delivered: on the way, at a fee
+	// staff type (FeeTyped, GZ9).
 	Fields map[string]string `json:"fields"`
 	// MapZone: the store finds the delivery area from the pin, so a new
-	// address needs one in the order's area (ZoneName).
+	// address needs one; ZoneID and ZoneName are the order's area (none: it
+	// is outside every area, at a fee typed).
 	MapZone  bool   `json:"map_zone"`
+	ZoneID   *int64 `json:"zone_id"`
 	ZoneName string `json:"zone_name"`
+	// DeliveryFee is the order's fee now; FeeTyped says a new address takes
+	// a fee staff type: the rider set off with it (GZ9).
+	DeliveryFee int64 `json:"delivery_fee"`
+	FeeTyped    bool  `json:"fee_typed"`
+	// Zones are the store's delivery areas a new address can be in (with
+	// their fees), while the address can change.
+	Zones []Zone `json:"zones"`
 	// ContactFields are the other ways to reach a customer the store asks
 	// for, with any the order already has.
 	ContactFields []string `json:"contact_fields"`
@@ -154,6 +178,12 @@ type orderNow struct {
 	scheduledFor                                  *time.Time
 	memberID, customerID                          *int64
 	kitchenStarted, departed                      bool
+	// the money: the fee now, the order's currency and its discount at
+	// checkout (a typed amount to pay keeps the area, GZ5); paidAtDoor: the
+	// rider took cash at the door (GZ7)
+	deliveryFee, subtotal int64
+	currency, adjMode     string
+	paidAtDoor            bool
 }
 
 func loadOrderNow(ctx context.Context, q Querier, o *lockedOrder) (*orderNow, error) {
@@ -167,10 +197,13 @@ func loadOrderNow(ctx context.Context, q Querier, o *lockedOrder) (*orderNow, er
 			o.place_name, o.place_id, o.address_unit, o.address_note, o.note, o.dest_lat, o.dest_lng, o.zone_id, o.zone_name,
 			o.scheduled_for, o.member_id, o.customer_id,
 			EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.needs_prep AND i.prep_status IN ('preparing', 'ready')),
-			EXISTS (SELECT 1 FROM service_trips t WHERE t.order_id = o.id AND t.departed_at IS NOT NULL)
+			EXISTS (SELECT 1 FROM service_trips t WHERE t.order_id = o.id AND t.departed_at IS NOT NULL),
+			o.delivery_fee, o.subtotal, o.currency, o.adj_mode,
+			EXISTS (SELECT 1 FROM cash_collections c WHERE c.order_id = o.id)
 		FROM orders o WHERE o.id=$1`, o.ID).Scan(&n.orderType, &n.serviceStatus, &n.closed, &n.name, &n.phone, &n.wechat,
 		&n.telegram, &n.line, &n.whatsapp, &n.address, &n.placeName, &n.placeID, &n.unit, &n.wayIn, &n.note, &n.lat, &n.lng,
-		&n.zoneID, &n.zoneName, &n.scheduledFor, &n.memberID, &n.customerID, &n.kitchenStarted, &n.departed)
+		&n.zoneID, &n.zoneName, &n.scheduledFor, &n.memberID, &n.customerID, &n.kitchenStarted, &n.departed,
+		&n.deliveryFee, &n.subtotal, &n.currency, &n.adjMode, &n.paidAtDoor)
 	return n, err
 }
 
@@ -213,7 +246,8 @@ func timeValue(t *time.Time) string {
 // window is the cut-off of each field (§4.1, §4.2).
 func (n *orderNow) window(mapZone bool) *OrderEdit {
 	o := n.o
-	e := &OrderEdit{Fields: map[string]string{}, MapZone: mapZone, ZoneName: n.zoneName, Reasons: ChangeReasons}
+	e := &OrderEdit{Fields: map[string]string{}, MapZone: mapZone, ZoneID: n.zoneID, ZoneName: n.zoneName,
+		DeliveryFee: n.deliveryFee, Reasons: ChangeReasons}
 	all := func(why string) {
 		for _, f := range EditFields {
 			e.Fields[f] = why
@@ -278,18 +312,12 @@ func (n *orderNow) window(mapZone bool) *OrderEdit {
 	}
 	set(gone, contacts...)
 	if o.ServiceType == "delivery" {
-		set(gone, FieldUnit, FieldWayIn)
-		switch {
-		case o.Fulfillment == "delivery_failed":
-			set("failed", FieldAddress)
-		case o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff":
-			// the rider took it (Q4)
-			set("picked_up", FieldAddress)
-		case mapZone && n.zoneID == nil:
-			set("no_zone", FieldAddress)
-		default:
-			set("", FieldAddress)
-		}
+		// the address too, until delivered: in another area at its fee
+		// (GZ1), outside every area or once the rider set off with it at a
+		// fee staff type (GZ9, brian 2026-12-16), after a failed delivery
+		// before it goes again (Q12)
+		set(gone, FieldUnit, FieldWayIn, FieldAddress)
+		e.FeeTyped = gone == "" && (o.Fulfillment == "out_for_delivery" || o.Fulfillment == "arrived")
 	} else {
 		set("not_delivery", FieldAddress, FieldUnit, FieldWayIn)
 	}
@@ -334,6 +362,12 @@ func (a *App) OrderEditWindow(ctx context.Context, orderID int64) (*OrderEdit, e
 	e.Slots = []time.Time{}
 	if e.Fields[FieldTime] == "" {
 		e.Slots = n.b.Slots(time.Now())
+	}
+	e.Zones = []Zone{}
+	if e.Why == "" && o.ServiceType == "delivery" && o.Kind == KindGoods && e.Fields[FieldAddress] == "" {
+		if e.Zones, err = loadZones(ctx, a.DB, o.BranchID, true); err != nil {
+			return nil, err
+		}
 	}
 	return e, nil
 }
@@ -390,12 +424,100 @@ func (a *App) EditOrderDetails(ctx context.Context, orderID int64, idemKey strin
 			if err := checkVersion(o, in.ExpectedVersion); err != nil {
 				return err
 			}
-			return a.editDetails(ctx, tx, o, in, actor)
+			return a.editDetails(ctx, tx, o, in, actor, nil)
 		})
 	})
 }
 
-func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in OrderDetailsInput, actor Actor) error {
+// OrderEditQuote is what a change would do (§6): the fields before and after
+// and, when the place moves, its area and the money.
+type OrderEditQuote struct {
+	Changes []FieldChange `json:"changes"`
+	Money   *EditMoney    `json:"money,omitempty"`
+}
+
+// EditMoney is the money of a new place, before and after (§6): the area,
+// the delivery fee (typed or the area's) and what discounts take off it, the
+// amount to pay, the area's minimum against the goods (GZ4: Short is what is
+// missing), what is still to collect at the door, what goes back to the
+// customer's store balance (P4) and what was paid in advance beyond the
+// amount (P6).
+type EditMoney struct {
+	ZoneFrom     string `json:"zone_from"`
+	ZoneTo       string `json:"zone_to"`
+	FeeFrom      int64  `json:"fee_from"`
+	FeeTo        int64  `json:"fee_to"`
+	FeeTyped     bool   `json:"fee_typed"`
+	FeeOffFrom   int64  `json:"fee_off_from"`
+	FeeOffTo     int64  `json:"fee_off_to"`
+	TotalFrom    int64  `json:"total_from"`
+	TotalTo      int64  `json:"total_to"`
+	MinOrder     int64  `json:"min_order"`
+	Short        int64  `json:"short"`
+	CollectFrom  int64  `json:"collect_from"`
+	CollectTo    int64  `json:"collect_to"`
+	CreditBack   int64  `json:"credit_back"`
+	OverpaidFrom int64  `json:"overpaid_from"`
+	OverpaidTo   int64  `json:"overpaid_to"`
+	Currency     string `json:"currency"`
+}
+
+// errQuoted ends a quote's transaction: nothing of it is kept.
+var errQuoted = fmt.Errorf("quoted")
+
+// QuoteOrderDetails is what EditOrderDetails would do with in, without doing
+// it: the order is changed in a transaction that is rolled back.
+func (a *App) QuoteOrderDetails(ctx context.Context, orderID int64, in OrderDetailsInput) (*OrderEditQuote, error) {
+	q := &OrderEditQuote{Changes: []FieldChange{}}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		o, err := lockOrder(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
+		if err := a.editDetails(ctx, tx, o, in, Actor{Type: "staff"}, q); err != nil {
+			return err
+		}
+		return errQuoted
+	})
+	if err != nil && err != errQuoted {
+		return nil, err
+	}
+	return q, nil
+}
+
+// paySide is what is still to collect on the order and what it took in
+// advance beyond its amount (P1, P6).
+func paySide(ctx context.Context, tx pgx.Tx, orderID int64) (collect, credit, overpaid int64, err error) {
+	err = tx.QueryRow(ctx, `SELECT CASE WHEN o.payment_status = 'paid' THEN 0
+			ELSE GREATEST(0, o.total - o.credit_paid - COALESCE(o.amount_received, 0)) END, o.credit_paid, `+overpaidSQL+`
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&collect, &credit, &overpaid)
+	return
+}
+
+// withFee is the order priced again at another delivery fee (GZ1): its own
+// lines, dish promotions and checkout discount as they are; its promotion
+// keeps what it took off the goods, and free delivery takes off the new fee
+// whole (C3); a coupon takes off no more than it did (GZ3, Q8 A); a
+// round-off stays (GZ5).
+func (m *orderMoney) withFee(fee int64) (*priced, error) {
+	mm := *m
+	mm.DeliveryFee = fee
+	var promo *Promotion
+	var off Discount
+	if mm.Promo != nil && mm.PromoAmount > 0 {
+		promo, off = mm.Promo, promoOn(mm.Promo.Kind, mm.PromoAmount)
+		if mm.Promo.Kind == "free_delivery" {
+			off = Discount{Delivery: fee}
+		}
+	}
+	in := mm.input(nil, mm.Dish, promo, off)
+	if mm.AdjMode == "round" {
+		in.Round = &Adjust{Mode: "round", Amount: mm.RoundOff}
+	}
+	return priceMoney(in)
+}
+
+func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in OrderDetailsInput, actor Actor, quote *OrderEditQuote) error {
 	n, err := loadOrderNow(ctx, tx, o)
 	if err != nil {
 		return err
@@ -453,13 +575,18 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 			return err
 		}
 	}
-	// the place: the line, its pin and the place it names, all together
+	// the place: the line, its pin and the place it names, all together,
+	// with its area and fee
 	var moved *placeMove
+	var fm *feeMove
 	if in.AddressLine != nil {
 		if moved, err = n.newPlace(ctx, tx, b, in, win); err != nil {
 			return err
 		}
 		if moved != nil {
+			if fm, err = n.feeFor(b, moved, in, win); err != nil {
+				return err
+			}
 			changes = append(changes, FieldChange{Field: FieldAddress, From: n.address, To: moved.line})
 			put("address_line", moved.line)
 			put("place_name", moved.placeName)
@@ -468,8 +595,47 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 			put("dest_lng", moved.lng)
 			put("pin_source", moved.pin)
 			put("zone_distance_m", moved.distance)
+			put("zone_id", fm.zoneID)
+			put("zone_name", fm.zoneTo)
 			// the photo of the door was of the old address
 			sets = append(sets, "address_id=NULL")
+		}
+	}
+	if in.DeliveryFee != nil && fm == nil {
+		return ErrD(http.StatusUnprocessableEntity, "VALIDATION", "the delivery fee changes with the address only",
+			map[string]any{"field": "delivery_fee"})
+	}
+	// the money of the new place (§6, §12): priced before anything is written
+	var m *orderMoney
+	var p *priced
+	if fm.money() {
+		switch {
+		case in.NoMoney:
+			return ErrD(http.StatusConflict, "ZONE_CHANGE",
+				"this location is in another delivery area: changing the area changes the delivery fee",
+				map[string]any{"zone": fm.zoneTo, "from": fm.zoneFrom})
+		case n.adjMode == "set_total":
+			// the amount to pay was typed (GZ5): take it off first
+			return Err(http.StatusConflict, "SET_TOTAL", "the amount to pay was typed: take it off before the delivery fee changes")
+		case n.paidAtDoor:
+			// the rider took the money at the door (GZ7)
+			return Err(http.StatusConflict, "COLLECTED", "the rider already took the money at the door")
+		}
+		if m, err = loadMoney(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		if p, err = m.withFee(fm.feeTo); err != nil {
+			return err
+		}
+	}
+	if in.ExpectedTotal != nil && quote == nil {
+		total := o.Total
+		if p != nil {
+			total = p.Totals.Total
+		}
+		if *in.ExpectedTotal != total {
+			return ErrD(http.StatusConflict, "QUOTE_CHANGED", "the order comes to another amount now",
+				map[string]any{"expected_total": *in.ExpectedTotal, "total": total})
 		}
 	}
 	if err := text(FieldUnit, in.AddressUnit, 100, "address_unit"); err != nil {
@@ -507,11 +673,53 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 		}
 	}
 	if len(changes) == 0 {
+		if quote != nil {
+			return nil
+		}
 		return Err(http.StatusUnprocessableEntity, "NOTHING_CHANGED", "nothing was changed")
+	}
+	var collect0, credit0, over0 int64
+	if fm != nil {
+		if collect0, credit0, over0, err = paySide(ctx, tx, o.ID); err != nil {
+			return err
+		}
 	}
 	sets = append(sets, "details_changed_at=now()", "version=version+1", "updated_at=now()")
 	if _, err := tx.Exec(ctx, `UPDATE orders SET `+strings.Join(sets, ", ")+` WHERE id=$1`, args...); err != nil {
 		return wrap("change order details", err)
+	}
+	if quote != nil {
+		quote.Changes = changes
+		if fm == nil {
+			return nil
+		}
+		em := &EditMoney{ZoneFrom: fm.zoneFrom, ZoneTo: fm.zoneTo, FeeFrom: fm.feeFrom, FeeTo: fm.feeTo, FeeTyped: fm.typed,
+			TotalFrom: o.Total, TotalTo: o.Total, MinOrder: fm.minOrder, Short: max(0, fm.minOrder-n.subtotal),
+			CollectFrom: collect0, CollectTo: collect0, OverpaidFrom: over0, OverpaidTo: over0, Currency: n.currency}
+		if p != nil {
+			before, err := m.withFee(fm.feeFrom)
+			if err != nil {
+				return err
+			}
+			em.FeeOffFrom, em.FeeOffTo = before.Result.Totals.DeliveryDiscount, p.Result.Totals.DeliveryDiscount
+			em.TotalTo = p.Totals.Total
+			if err := saveMoney(ctx, tx, b, o.ID, p, false); err != nil {
+				return err
+			}
+			var credit int64
+			if em.CollectTo, credit, em.OverpaidTo, err = paySide(ctx, tx, o.ID); err != nil {
+				return err
+			}
+			em.CreditBack = credit0 - credit
+		} else if m, err := loadMoney(ctx, tx, o.ID); err != nil {
+			return err
+		} else if now, err := m.withFee(fm.feeFrom); err != nil {
+			return err
+		} else {
+			em.FeeOffFrom, em.FeeOffTo = now.Result.Totals.DeliveryDiscount, now.Result.Totals.DeliveryDiscount
+		}
+		quote.Money = em
+		return nil
 	}
 	if err := n.keepAddress(ctx, tx, changes, moved); err != nil {
 		return err
@@ -530,22 +738,49 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 	}
 	told := n.customerID != nil || n.b.NotifySMS
 	diff, _ := json.Marshal(changes)
+	// the area and the money before and after, when the place moved
+	var zoneFrom, zoneTo string
+	var feeFrom, feeTo, totalFrom, totalTo *int64
+	typed := false
+	if fm != nil {
+		zoneFrom, zoneTo = fm.zoneFrom, fm.zoneTo
+	}
+	if p != nil {
+		feeFrom, feeTo, totalFrom, totalTo, typed = &fm.feeFrom, &fm.feeTo, &o.Total, &p.Totals.Total, fm.typed
+	}
 	var changeID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO order_changes (order_id, branch_id, actor_type, actor_id, reason, reason_note, fields,
-			rider_id, told_customer)
+			rider_id, told_customer, zone_from, zone_to, fee_from, fee_to, total_from, total_to, fee_typed)
 		VALUES ($1, $2, CASE WHEN (SELECT kind FROM users WHERE id = $3) = 'api' THEN 'key' ELSE 'staff' END, $3, $4, $5, $6,
-			NULLIF($7::bigint, 0), $8) RETURNING id`,
-		o.ID, o.BranchID, actor.ID, in.Reason, in.ReasonNote, diff, riderID, told).Scan(&changeID); err != nil {
+			NULLIF($7::bigint, 0), $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+		o.ID, o.BranchID, actor.ID, in.Reason, in.ReasonNote, diff, riderID, told, zoneFrom, zoneTo, feeFrom, feeTo,
+		totalFrom, totalTo, typed).Scan(&changeID); err != nil {
 		return wrap("write order change", err)
 	}
-	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.details_changed",
-		map[string]any{"fields": fields, "reason": in.Reason, "change_id": changeID}); err != nil {
+	news := &orderNews{Fields: fields}
+	detail := map[string]any{"fields": fields, "reason": in.Reason, "change_id": changeID}
+	if p != nil {
+		// the money moves with the place (GZ6): its own kind in the ledger
+		if err := moneyEvent(ctx, tx, "address", changeID, actor); err != nil {
+			return err
+		}
+		if err := saveMoney(ctx, tx, b, o.ID, p, false); err != nil {
+			return err
+		}
+		news.Money = &orderNewsMoney{FeeFrom: fm.feeFrom, FeeTo: fm.feeTo, Total: p.Totals.Total, Currency: n.currency}
+		detail["fee_from"], detail["fee_to"], detail["fee_typed"] = fm.feeFrom, fm.feeTo, fm.typed
+		detail["total_before"], detail["total_after"] = o.Total, p.Totals.Total
+	}
+	if fm != nil && fm.zoneTo != fm.zoneFrom {
+		detail["zone_from"], detail["zone_to"] = fm.zoneFrom, fm.zoneTo
+	}
+	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.details_changed", detail); err != nil {
 		return err
 	}
-	if err := a.notifyCustomerWith(ctx, tx, o.ID, "details_changed", &orderNews{Fields: fields}); err != nil {
+	if err := a.notifyCustomerWith(ctx, tx, o.ID, "details_changed", news); err != nil {
 		return err
 	}
-	if err := a.pushRiderChange(ctx, tx, riderID, o.ID, n.b, changes); err != nil {
+	if err := a.pushRiderChange(ctx, tx, riderID, o.ID, n.b, changes, p != nil); err != nil {
 		return err
 	}
 	ev := Event{BranchID: o.BranchID, OrderID: o.ID}
@@ -560,11 +795,17 @@ type placeMove struct {
 	line, placeName, placeID, pin string
 	lat, lng                      *float64
 	distance                      *int
+	// zone is the new place's delivery area; nil outside every area (a
+	// store that finds areas on the map), where staff type the fee (GZ9)
+	zone *Zone
+	// stays: the pin is the order's, outside every area as the order is
+	// (only its words change): the fee it has stays
+	stays bool
 }
 
 // newPlace is the place the input moves the order to, nil when it is the
-// one it has: in the order's delivery area, where the store finds areas on
-// the map (Q4); another area changes the fee (batch 2, ZONE_CHANGE).
+// one it has, with its delivery area: from the pin where the store finds
+// areas on the map, else the one picked (the order's when none is).
 func (n *orderNow) newPlace(ctx context.Context, tx pgx.Tx, b *Branch, in OrderDetailsInput, win *OrderEdit) (*placeMove, error) {
 	line := strings.TrimSpace(*in.AddressLine)
 	if line == "" {
@@ -591,14 +832,32 @@ func (n *orderNow) newPlace(ctx context.Context, tx pgx.Tx, b *Branch, in OrderD
 		}
 	}
 	samePin := (m.lat == nil && n.lat == nil) || (m.lat != nil && n.lat != nil && *m.lat == *n.lat && *m.lng == *n.lng)
-	if line == n.address && samePin && placeName == n.placeName {
+	sameZone := b.ZoneMode == "map" || in.ZoneID == nil || (n.zoneID != nil && *in.ZoneID == *n.zoneID)
+	if line == n.address && samePin && placeName == n.placeName && sameZone {
 		return nil, nil
 	}
 	if why := win.Fields[FieldAddress]; why != "" {
 		return nil, errEditClosed(FieldAddress, why)
 	}
 	if b.ZoneMode != "map" {
-		// the store picked the area from a list: the order stays in it
+		// the store picks the area from a list: the one named, else the
+		// order's own
+		id := in.ZoneID
+		if id == nil {
+			id = n.zoneID
+		}
+		if id == nil {
+			return m, nil
+		}
+		var z Zone
+		err := tx.QueryRow(ctx, `SELECT id, name, name_en, fee, min_order FROM delivery_zones
+			WHERE id=$1 AND branch_id=$2 AND (active OR id = $3)`, *id, b.ID, n.zoneID).Scan(&z.ID, &z.Name, &z.NameEn, &z.Fee, &z.MinOrder)
+		if isNoRows(err) {
+			return nil, Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "this area is not served")
+		} else if err != nil {
+			return nil, err
+		}
+		m.zone = &z
 		return m, nil
 	}
 	if m.lat == nil {
@@ -608,19 +867,79 @@ func (n *orderNow) newPlace(ctx context.Context, tx pgx.Tx, b *Branch, in OrderD
 	if err != nil {
 		return nil, err
 	}
-	if loc.Zone == nil {
+	if loc.Zone == nil && in.DeliveryFee == nil && samePin && n.zoneID == nil && !win.FeeTyped {
+		// the words of an address outside the areas change, the place
+		// does not: the fee typed for it stays
+		m.stays = true
+		return m, nil
+	}
+	if loc.Zone == nil && in.DeliveryFee == nil {
+		// staff may still deliver outside the areas, at a fee they type
 		return nil, ErrD(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "this location is outside the delivery area",
-			map[string]any{"nearest": loc.Nearest})
+			map[string]any{"nearest": loc.Nearest, "fee_typed": true})
 	}
-	if n.zoneID == nil || loc.Zone.ID != *n.zoneID {
-		return nil, ErrD(http.StatusConflict, "ZONE_CHANGE",
-			"this location is in another delivery area: changing the area changes the delivery fee",
-			map[string]any{"zone": loc.Zone.Name, "zone_en": loc.Zone.NameEn, "from": n.zoneName})
-	}
+	m.zone = loc.Zone
 	if loc.DistanceM > 0 {
 		m.distance = &loc.DistanceM
 	}
 	return m, nil
+}
+
+// feeMove is what a new place does to the order's money: its delivery area
+// and fee before and after.
+type feeMove struct {
+	zoneFrom, zoneTo string
+	zoneID           *int64
+	feeFrom, feeTo   int64
+	typed            bool
+	minOrder         int64
+}
+
+// money says the fee changes, so the order is priced again (GZ2: the same
+// fee moves nothing).
+func (f *feeMove) money() bool { return f != nil && f.feeTo != f.feeFrom }
+
+// feeFor is the fee at the new place (GZ1, GZ9): the area's, or typed by
+// staff after the rider set off with the order or outside every area.
+func (n *orderNow) feeFor(b *Branch, moved *placeMove, in OrderDetailsInput, win *OrderEdit) (*feeMove, error) {
+	f := &feeMove{zoneFrom: n.zoneName, feeFrom: n.deliveryFee, minOrder: b.MinOrderAmount}
+	if moved.zone != nil {
+		f.zoneID, f.zoneTo, f.minOrder = &moved.zone.ID, moved.zone.Name, max(b.MinOrderAmount, moved.zone.MinOrder)
+	} else if b.ZoneMode != "map" {
+		// no area to pick from a list: it stays where it was
+		f.zoneID, f.zoneTo = n.zoneID, n.zoneName
+	}
+	if in.DeliveryFee != nil && (*in.DeliveryFee < 0 || *in.DeliveryFee > 100000000) {
+		return nil, ErrD(http.StatusUnprocessableEntity, "VALIDATION", "invalid delivery fee", map[string]any{"field": "delivery_fee"})
+	}
+	switch {
+	case moved.stays:
+		f.feeTo = n.deliveryFee
+	case win.FeeTyped || (moved.zone == nil && b.ZoneMode == "map"):
+		switch {
+		case in.NoMoney && win.FeeTyped:
+			// a key moves no money yet (§10): the place stays once the
+			// rider has the order
+			return nil, errEditClosed(FieldAddress, "picked_up")
+		case in.NoMoney:
+			return nil, Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "this location is outside the delivery area")
+		}
+		if in.DeliveryFee == nil {
+			return nil, ErrD(http.StatusUnprocessableEntity, "FEE_REQUIRED",
+				"the rider has set off: type the delivery fee for the new address", map[string]any{"fee": n.deliveryFee})
+		}
+		f.feeTo, f.typed = *in.DeliveryFee, true
+	case in.DeliveryFee != nil:
+		return nil, ErrD(http.StatusUnprocessableEntity, "VALIDATION", "the delivery fee follows the delivery area",
+			map[string]any{"field": "delivery_fee"})
+	case moved.zone != nil && (n.zoneID == nil || moved.zone.ID != *n.zoneID):
+		f.feeTo = moved.zone.Fee
+	default:
+		// the same area: the fee the order has, whatever the area costs now
+		// (GZ2)
+		f.feeTo = n.deliveryFee
+	}
+	return f, nil
 }
 
 // newTime reads the time asked for: "" as soon as possible.
@@ -687,7 +1006,7 @@ func (n *orderNow) keepAddress(ctx context.Context, tx pgx.Tx, changes []FieldCh
 
 // pushRiderChange tells the order's rider what changed: the new values, on
 // the order's number (the rider already has the customer's contacts).
-func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID int64, b *Branch, changes []FieldChange) error {
+func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID int64, b *Branch, changes []FieldChange, money bool) error {
 	if riderID == 0 {
 		return nil
 	}
@@ -695,10 +1014,13 @@ func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID i
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rider_devices WHERE user_id=$1)`, riderID).Scan(&has); err != nil || !has {
 		return err
 	}
-	var no, brand string
+	var no, brand, currency string
+	var collect int64
 	if err := tx.QueryRow(ctx, `SELECT o.public_no,
-			CASE WHEN (SELECT count(*) FROM brands x WHERE x.branch_id=o.branch_id) > 1 THEN o.brand_name ELSE '' END
-		FROM orders o WHERE o.id=$1`, orderID).Scan(&no, &brand); err != nil {
+			CASE WHEN (SELECT count(*) FROM brands x WHERE x.branch_id=o.branch_id) > 1 THEN o.brand_name ELSE '' END,
+			o.currency, CASE WHEN o.payment_status = 'paid' THEN 0
+				ELSE GREATEST(0, o.total - o.credit_paid - COALESCE(o.amount_received, 0)) END
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&no, &brand, &currency, &collect); err != nil {
 		return err
 	}
 	parts := []string{strings.TrimSpace(brand + " " + no)}
@@ -712,6 +1034,10 @@ func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID i
 		if v != "" {
 			parts = append(parts, v)
 		}
+	}
+	if money {
+		// what to take at the door now (GZ9): the money moved with the place
+		parts = append(parts, "💵 "+fmtMoney(collect, currency))
 	}
 	body := strings.Join(parts, " · ")
 	if r := []rune(body); len(r) > 160 {
@@ -732,6 +1058,9 @@ type OrderChanged struct {
 	Diff        []FieldChange `json:"diff,omitempty"`
 	RiderID     int64         `json:"rider_id,omitempty"`
 	RiderSeenAt *time.Time    `json:"rider_seen_at"`
+	// Money is the delivery fee and the amount to pay before and after,
+	// when the change moved them (GZ6): the rider collects the new amount.
+	Money *ChangeMoney `json:"money,omitempty"`
 }
 
 // OrderOldAddress is the address before the latest change of the order's
@@ -759,7 +1088,7 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 		return nil
 	}
 	rows, err := q.Query(ctx, `SELECT DISTINCT ON (order_id) order_id, id, created_at, fields, COALESCE(rider_id, 0), rider_seen_at,
-			count(*) OVER (PARTITION BY order_id)
+			count(*) OVER (PARTITION BY order_id), fee_from, fee_to, total_from, total_to, fee_typed
 		FROM order_changes WHERE order_id = ANY($1) ORDER BY order_id, id DESC`, ids)
 	if err != nil {
 		return err
@@ -769,8 +1098,14 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 		var orderID int64
 		var raw []byte
 		c := &OrderChanged{}
-		if err := rows.Scan(&orderID, &c.ID, &c.At, &raw, &c.RiderID, &c.RiderSeenAt, &c.Count); err != nil {
+		var feeFrom, feeTo, totalFrom, totalTo *int64
+		var typed bool
+		if err := rows.Scan(&orderID, &c.ID, &c.At, &raw, &c.RiderID, &c.RiderSeenAt, &c.Count, &feeFrom, &feeTo, &totalFrom,
+			&totalTo, &typed); err != nil {
 			return err
+		}
+		if feeFrom != nil {
+			c.Money = &ChangeMoney{FeeFrom: *feeFrom, FeeTo: *feeTo, FeeTyped: typed, TotalFrom: *totalFrom, TotalTo: *totalTo}
 		}
 		_ = json.Unmarshal(raw, &c.Diff)
 		c.Fields = make([]string, len(c.Diff))
@@ -853,6 +1188,22 @@ type OrderChange struct {
 	Rider        string        `json:"rider"`
 	RiderSeenAt  *time.Time    `json:"rider_seen_at"`
 	ToldCustomer bool          `json:"told_customer"`
+	// ZoneFrom and ZoneTo are the delivery area before and after when the
+	// place moved to another; Money the fee and the amount to pay before and
+	// after when it moved them (§6).
+	ZoneFrom string       `json:"zone_from,omitempty"`
+	ZoneTo   string       `json:"zone_to,omitempty"`
+	Money    *ChangeMoney `json:"money,omitempty"`
+}
+
+// ChangeMoney is the money a change of place moved: the delivery fee (typed
+// by staff or the area's) and the amount to pay, before and after.
+type ChangeMoney struct {
+	FeeFrom   int64 `json:"fee_from"`
+	FeeTo     int64 `json:"fee_to"`
+	FeeTyped  bool  `json:"fee_typed"`
+	TotalFrom int64 `json:"total_from"`
+	TotalTo   int64 `json:"total_to"`
 }
 
 // OrderLogEntry is one line of an order's change log (§5.4): a change of
@@ -882,7 +1233,7 @@ func (a *App) OrderChangeLog(ctx context.Context, orderID int64) ([]OrderLogEntr
 	rows, err := a.DB.Query(ctx, `SELECT c.id, c.created_at, c.actor_type, COALESCE(u.display_name, ''),
 			COALESCE((SELECT role FROM user_branch_roles r WHERE r.user_id = c.actor_id AND r.branch_id = c.branch_id), ''),
 			c.reason, c.reason_note, c.fields, COALESCE((SELECT x.display_name FROM users x WHERE x.id = c.rider_id), ''),
-			c.rider_seen_at, c.told_customer
+			c.rider_seen_at, c.told_customer, c.zone_from, c.zone_to, c.fee_from, c.fee_to, c.total_from, c.total_to, c.fee_typed
 		FROM order_changes c LEFT JOIN users u ON u.id = c.actor_id WHERE c.order_id=$1`, orderID)
 	if err != nil {
 		return nil, err
@@ -891,10 +1242,18 @@ func (a *App) OrderChangeLog(ctx context.Context, orderID int64) ([]OrderLogEntr
 		var e OrderLogEntry
 		ch := &OrderChange{}
 		var raw []byte
+		var feeFrom, feeTo, totalFrom, totalTo *int64
+		var typed bool
 		if err := rows.Scan(&ch.ID, &e.At, &ch.ByType, &e.By, &e.Role, &ch.Reason, &ch.ReasonNote, &raw, &ch.Rider,
-			&ch.RiderSeenAt, &ch.ToldCustomer); err != nil {
+			&ch.RiderSeenAt, &ch.ToldCustomer, &ch.ZoneFrom, &ch.ZoneTo, &feeFrom, &feeTo, &totalFrom, &totalTo, &typed); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if ch.ZoneFrom == ch.ZoneTo {
+			ch.ZoneFrom, ch.ZoneTo = "", ""
+		}
+		if feeFrom != nil {
+			ch.Money = &ChangeMoney{FeeFrom: *feeFrom, FeeTo: *feeTo, FeeTyped: typed, TotalFrom: *totalFrom, TotalTo: *totalTo}
 		}
 		_ = json.Unmarshal(raw, &ch.Fields)
 		e.Action, e.ByType, e.Change, e.id = "order.details_changed", ch.ByType, ch, ch.ID

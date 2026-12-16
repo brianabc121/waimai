@@ -20,6 +20,7 @@ var moneyish = regexp.MustCompile(`refund|topup|stored|/pay|payment|credit|cash|
 // keyLookedAt are the writes a key may call although their names sound like
 // money, each with what it does.
 var keyLookedAt = map[string]string{
+	"POST /api/v1/merchant/orders/:id/details/quote":                       "what a change of the details would do, nothing kept; a key moves no money (ZONE_CHANGE)",
 	"POST /api/v1/merchant/branches/:bid/stock/counts/:id/claim":           "a count sheet taken by someone",
 	"POST /api/v1/merchant/branches/:bid/stock/counts/:id/void":            "a count thrown away, stock only",
 	"POST /api/v1/merchant/branches/:bid/stock/wastes/:id/reject":          "stock only",
@@ -139,6 +140,7 @@ func TestKeyRouteRules(t *testing.T) {
 		{"GET", "/api/v1/merchant/branches/:bid/open-keys", keyNever},
 		{"GET", "/api/v1/merchant/branches/:bid/events", keyNever},
 		{"GET", "/api/v1/merchant/branches/:bid/chats", keyNever},
+		{"GET", "/api/v1/merchant/branches/:bid/phone-account", keyNever},
 		{"POST", "/api/v1/merchant/branches/:bid/staff", keyNever},
 		{"POST", "/api/v1/merchant/branches/:bid/image-imports", keyNever},
 		{"POST", "/api/v1/merchant/branches/:bid/hire/write", keyNever},

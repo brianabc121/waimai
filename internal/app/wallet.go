@@ -510,7 +510,7 @@ func returnOverpaid(ctx context.Context, tx pgx.Tx, orderID int64) error {
 // (a staff order marked as paid, the same orders as prepaidDue's), 0 for
 // any other order.
 const prepaidHeld = `CASE WHEN amount_received IS NOT NULL AND order_type <> 'platform' AND service_type <> 'dine_in'
-	AND acceptance_status IN ('pending', 'accepted') AND fulfillment_status IN ('none', 'awaiting_handoff', 'awaiting_pickup')
+	AND acceptance_status IN ('pending', 'accepted') AND ` + notYetHanded + `
 	THEN amount_received ELSE 0 END`
 
 // creditDue is what is still to be collected on an order besides its store

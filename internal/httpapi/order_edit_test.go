@@ -30,6 +30,23 @@ func TestOrderEditOverHTTP(t *testing.T) {
 		t.Fatalf("window %v", w)
 	}
 	kitchen.want(403, "FORBIDDEN", "POST", "/merchant/orders/"+oid+"/details", map[string]any{"note": "x", "reason": "call"})
+	// the store picks areas from a list: the window lists them with their
+	// fees; a quote of a new address in the same area moves no money and
+	// keeps nothing (docs/ORDER_EDIT_DESIGN.md §6)
+	if zs := w["zones"].([]any); len(zs) == 0 || fmt.Sprint(zs[0].(map[string]any)["id"]) != fmt.Sprint(f.zoneID) {
+		t.Fatalf("zones %v", w["zones"])
+	}
+	q := desk.want(200, "", "POST", "/merchant/orders/"+oid+"/details/quote", map[string]any{"address_line": "9 Quote St",
+		"reason": "call"})
+	if m := q["money"].(map[string]any); m["fee_from"] != m["fee_to"] || m["total_from"] != m["total_to"] ||
+		len(q["changes"].([]any)) != 1 {
+		t.Fatalf("quote %v", q)
+	}
+	kitchen.want(403, "FORBIDDEN", "POST", "/merchant/orders/"+oid+"/details/quote", map[string]any{"address_line": "9 Quote St",
+		"reason": "call"})
+	if again := desk.want(200, "", "GET", "/merchant/orders/"+oid+"/details", nil); again["zone_name"] != w["zone_name"] {
+		t.Fatalf("the quote moved the order: %v", again["zone_name"])
+	}
 
 	// an order taker has it by default; the owner can take it away
 	o := desk.want(200, "", "POST", "/merchant/orders/"+oid+"/details", map[string]any{"contact_phone": "+639181112222",
@@ -131,6 +148,18 @@ func TestOrderEditOpenAPI(t *testing.T) {
 		t.Fatalf("by key %s", raw)
 	}
 	moneyOK(t, "changed by a key", id)
+	// the back office's own route, called with the key, moves no money
+	// either: another area is ZONE_CHANGE, in its quote too
+	far, err := a.SaveZone(ctx, f.branchID, 0, app.ZoneInput{Name: "Far", Fee: 7000, Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	as := []string{"Authorization", "Bearer " + full, "X-Requested-With", ""}
+	bo := keyed(t, full)
+	move := map[string]any{"address_line": "1 Far Rd", "zone_id": far, "reason": "call"}
+	bo.want(409, "ZONE_CHANGE", "POST", "/merchant"+path+"/details/quote", move, as...)
+	bo.want(409, "ZONE_CHANGE", "POST", "/merchant"+path+"/details", move, append(as, "Idempotency-Key", uniq("k"))...)
+	moneyOK(t, "a key at the back office", id)
 
 	// the changes: a key without contacts sees the phone's ends, no unit
 	_, l := newOpenCall(t, blind).want(200, "", "GET", path+"/changes")

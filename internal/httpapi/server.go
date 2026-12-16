@@ -590,6 +590,7 @@ func (s *Server) Router() *gin.Engine {
 	// changing the details after it was placed (docs/ORDER_EDIT_DESIGN.md §5)
 	auth.GET("/merchant/orders/:id/details", s.orderEditWindow)
 	auth.POST("/merchant/orders/:id/details", s.editOrderDetails)
+	auth.POST("/merchant/orders/:id/details/quote", s.quoteOrderDetails)
 	auth.GET("/merchant/orders/:id/changes", s.orderChanges)
 	// the dispatch desk (docs/DISPATCH_DESIGN.md §14)
 	auth.GET("/merchant/branches/:bid/dispatch", s.dispatchBoard)

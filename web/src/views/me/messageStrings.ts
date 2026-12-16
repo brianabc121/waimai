@@ -5,6 +5,7 @@ extend({
   'msg.order.accepted': ['商家已接单，正在备餐', 'The store accepted your order and is preparing it'],
   'msg.order.details_changed': ['商家修改了订单资料', "The store changed your order's details"],
   'msg.order.details_changed.body': ['{store} · {no} · 改了：{fields}。有问题请联系商家。', '{store} · {no} · Changed: {fields}. Questions? Contact the store.'],
+  'msg.order.details_changed.body_fee': ['{store} · {no} · 改了：{fields}。配送费 {fee_from} → {fee_to}，应付 {total}。有问题请联系商家。', '{store} · {no} · Changed: {fields}. Delivery fee {fee_from} → {fee_to}, to pay {total}. Questions? Contact the store.'],
   'msg.order.accepted.body': ['{store} · {no}', '{store} · {no}'],
   'msg.order.out_for_delivery': ['骑手已取餐，正在配送', 'Your order is on the way'],
   'msg.order.out_for_delivery.body': ['{store} · {no}', '{store} · {no}'],

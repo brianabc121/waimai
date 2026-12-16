@@ -1,13 +1,16 @@
 <script setup lang="ts">
 // Changing an order's details after it was placed (docs/ORDER_EDIT_DESIGN.md
-// §5.2, mockup 01): who to reach, the address within its delivery area, the
-// note and the time, and why. What can no longer change is grey with the
-// reason; what was changed is yellow with what it was. The amount never
-// moves in this panel (batch 1).
-import { computed, onMounted, reactive, ref } from 'vue'
+// §5.2, mockup 01): who to reach, the address, the note and the time, and
+// why. What can no longer change is grey with the reason; what was changed is
+// yellow with what it was. A new address in another delivery area, or any
+// new address after the rider set off (at a fee staff type, GZ9), moves the
+// money: the server works it out (POST …/details/quote) and the panel shows
+// it under "the money moves" (§6, mockup 04); the page never works out money.
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../api'
-import { t } from '../i18n'
-import { currentRole, session } from '../session'
+import { money, t } from '../i18n'
+import { amountMinor } from '../amountText'
+import { currentRole } from '../session'
 import { stableKey } from '../retry'
 import { dialOf, e164, splitPhone } from '../dial'
 import { joined } from '../maps'
@@ -16,7 +19,7 @@ import { zoneAt } from '../manualAddress'
 import { contactName } from '../addresses'
 import { fieldName } from '../orderFields'
 import { valueText, whyText } from '../orderEdit'
-import type { Order, OrderEdit, Storefront, Zone } from '../types'
+import type { EditQuote, Order, OrderEdit, Storefront, Zone } from '../types'
 import type { Picked } from '../picked'
 import AddrText from './AddrText.vue'
 import PlaceDesk from './PlaceDesk.vue'
@@ -53,19 +56,24 @@ const f = reactive({ ...was, reason: '', reason_note: '' })
 interface Place { line: string; lat: number | null; lng: number | null; placeName: string; placeId: string; pin: string; zone: Zone | null; picked: boolean }
 const place = ref<Place | null>(null)
 const mapZone = computed(() => !!win.value?.map_zone)
-const zones = ref<Zone[]>([])
+const zones = computed<Zone[]>(() => win.value?.zones ?? [])
+// a store that picks the area from a list: the one picked for the new address
+const zoneId = ref<number | null>(null)
 const shop = ref<Storefront | null>(null)
 const picking = ref(false)
 async function readyMap() {
   const slug = currentRole()?.slug
   if (!shop.value && slug) shop.value = await get<Storefront>(`/stores/${slug}`).catch(() => null)
-  if (mapZone.value && !zones.value.length) {
-    zones.value = await get<{ zones: Zone[] }>(`/merchant/branches/${session.branchId}/desk-zones`).then(r => r.zones).catch(() => [])
-  }
 }
 // "change the address": the line can be fixed where it is, or a new spot picked
 function move() {
   place.value = { line: o.address_line, lat: o.dest_lat, lng: o.dest_lng, placeName: o.place_name ?? '', placeId: o.place_id ?? '', pin: '', zone: null, picked: false }
+  zoneId.value = win.value?.zone_id ?? null
+}
+function keepPlace() {
+  place.value = null
+  feeText.value = ''
+  feeAsk.value = ''
 }
 async function pickOnMap() {
   if (!place.value) move()
@@ -78,16 +86,64 @@ function picked(p: Picked) {
   place.value = { line, lat: p.lat, lng: p.lng, placeName: p.address && keepsName(line, p.name) ? p.name : '', placeId: p.place_id ?? '',
     pin: p.place_id ? 'google' : 'staff', zone: mapZone.value ? zoneAt(zones.value, [p.lat, p.lng]) : null, picked: true }
   if (p.unit && open('address_unit')) f.address_unit = p.unit
+  // a new spot asks again whether a fee is typed
+  if (!win.value?.fee_typed) feeAsk.value = ''
 }
-// a spot in another area changes the delivery fee: not in this batch
-const zoneProblem = computed(() => {
-  const p = place.value
-  if (!p?.picked || !mapZone.value || !zones.value.length) return ''
-  if (!p.zone) return t('oe.out_of_zone')
-  if (p.zone.name !== win.value?.zone_name) return t('oe.zone_change', { zone: p.zone.name, from: win.value?.zone_name ?? '' })
-  return ''
+const placeChanged = computed(() => !!place.value && (place.value.picked || place.value.line.trim() !== o.address_line ||
+  (!mapZone.value && zoneId.value !== (win.value?.zone_id ?? null))))
+
+// ---- the money of the new place (§6, GZ1–GZ9) ----
+// feeAsk says why staff type the fee: the rider set off (GZ9), or the place
+// is outside every area; set by the server's answer, never guessed here
+const feeAsk = ref<'' | 'rider' | 'outside'>('')
+const feeText = ref('')
+const fee = computed(() => amountMinor(feeText.value))
+const quote = ref<EditQuote | null>(null)
+const quoteError = ref('')
+const quoting = ref(false)
+let asked = 0
+function placeBody(): Record<string, unknown> {
+  const p = place.value!
+  const body: Record<string, unknown> = { address_line: p.line.trim(), lat: p.lat, lng: p.lng, pin_source: p.pin || undefined,
+    place_name: keepsName(p.line, p.placeName) ? p.placeName : '', place_id: keepsName(p.line, p.placeName) ? p.placeId : '' }
+  if (!mapZone.value && zoneId.value != null) body.zone_id = zoneId.value
+  if (feeAsk.value && fee.value != null) body.delivery_fee = fee.value
+  return body
+}
+async function askQuote() {
+  const n = ++asked
+  if (!placeChanged.value || !place.value?.line.trim()) { quote.value = null; quoteError.value = ''; return }
+  if (feeAsk.value && fee.value == null) { quote.value = null; quoteError.value = ''; return }
+  quoting.value = true
+  try {
+    const q = await post<EditQuote>(`/merchant/orders/${o.id}/details/quote`, { ...placeBody(), reason: 'call' })
+    if (n !== asked) return
+    quote.value = q; quoteError.value = ''
+  } catch (e) {
+    if (n !== asked) return
+    quote.value = null
+    const d = e instanceof ApiError ? (e.details ?? {}) as Record<string, unknown> : {}
+    if (e instanceof ApiError && (e.code === 'FEE_REQUIRED' || (e.code === 'OUT_OF_ZONE' && d.fee_typed))) {
+      feeAsk.value = e.code === 'FEE_REQUIRED' ? 'rider' : 'outside'
+      quoteError.value = ''
+    } else quoteError.value = problem(e)
+  } finally {
+    if (n === asked) quoting.value = false
+  }
+}
+let timer: ReturnType<typeof setTimeout> | undefined
+watch(() => [place.value?.line, place.value?.lat, place.value?.lng, place.value?.picked, zoneId.value, feeText.value, feeAsk.value], () => {
+  clearTimeout(timer)
+  timer = setTimeout(askQuote, 350)
 })
-const placeChanged = computed(() => !!place.value && (place.value.picked || place.value.line.trim() !== o.address_line))
+// the rider set off: a new address takes a typed fee, said before it is asked
+watch(placeChanged, ch => { if (ch && win.value?.fee_typed) feeAsk.value = 'rider' })
+const cash = (v: number) => money(v, quote.value?.money?.currency || o.currency)
+const moneyMoves = computed(() => {
+  const m = quote.value?.money
+  return !!m && (m.fee_from !== m.fee_to || m.total_from !== m.total_to)
+})
+const zoneName = (z: string) => z || t('oe.m.outside')
 
 // ---- what changed ----
 const phoneValue = () => {
@@ -125,15 +181,17 @@ const told = computed(() => {
 })
 
 const key = stableKey()
-const canSave = computed(() => !busy.value && changes.value.length > 0 && !!f.reason && (f.reason !== 'other' || !!f.reason_note.trim()) && !zoneProblem.value)
+// a new place is saved once the server has worked out what it does
+const placeReady = computed(() => !placeChanged.value || (!!quote.value && !quoting.value && !quoteError.value && (!feeAsk.value || fee.value != null)))
+const canSave = computed(() => !busy.value && changes.value.length > 0 && !!f.reason && (f.reason !== 'other' || !!f.reason_note.trim()) && placeReady.value)
 async function save() {
   if (!canSave.value) return
   const body: Record<string, unknown> = { expected_version: o.version, reason: f.reason, reason_note: f.reason_note.trim() }
   for (const c of changes.value) {
     if (c.field === 'address_line') {
-      const p = place.value!
-      Object.assign(body, { address_line: p.line.trim(), lat: p.lat, lng: p.lng, pin_source: p.pin || undefined,
-        place_name: keepsName(p.line, p.placeName) ? p.placeName : '', place_id: keepsName(p.line, p.placeName) ? p.placeId : '' })
+      Object.assign(body, placeBody())
+      // the amount staff saw: another one now is refused (QUOTE_CHANGED)
+      if (quote.value?.money) body.expected_total = quote.value.money.total_to
     } else body[c.field] = c.to
   }
   busy.value = true; error.value = ''
@@ -151,8 +209,11 @@ function problem(e: unknown): string {
   const d = (e.details ?? {}) as Record<string, string>
   switch (e.code) {
     case 'VERSION_CONFLICT': return t('conflict')
-    case 'ZONE_CHANGE': return t('oe.zone_change', { zone: d.zone ?? '', from: d.from ?? '' })
     case 'OUT_OF_ZONE': return t('oe.out_of_zone')
+    case 'FEE_REQUIRED': return t('oe.m.fee_required')
+    case 'SET_TOTAL': return t('oe.m.set_total')
+    case 'COLLECTED': return t('oe.m.collected')
+    case 'QUOTE_CHANGED': void askQuote(); return t('oe.m.quote_changed')
     case 'EDIT_CLOSED': return d.field ? `${fieldName(d.field)}: ${whyText(o, d.field, d.why ?? '')}` : whyText(o, '', d.why ?? '')
     default: return e.message
   }
@@ -199,13 +260,45 @@ const delivers = o.service_type === 'delivery' || o.service_type === 'home'
               <template v-else>
                 <textarea v-model="place.line" rows="2" maxlength="300" data-testid="oe-line"></textarea>
                 <div class="row wrap" style="gap:8px;margin-top:6px">
-                  <button type="button" class="btn small" data-testid="oe-map" @click="pickOnMap">📍 {{ t('oe.map') }}</button>
-                  <button type="button" class="btn link small" data-testid="oe-move-undo" @click="place = null">{{ t('oe.move_undo') }}</button>
+                  <button v-if="mapZone || o.dest_lat != null" type="button" class="btn small" data-testid="oe-map" @click="pickOnMap">📍 {{ t('oe.map') }}</button>
+                  <select v-if="!mapZone && zones.length" v-model="zoneId" class="oe-zone-pick" data-testid="oe-zone-pick">
+                    <option :value="null" disabled>{{ t('oe.m.pick_zone') }}</option>
+                    <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.name }} · {{ money(z.fee, o.currency) }}</option>
+                  </select>
+                  <button type="button" class="btn link small" data-testid="oe-move-undo" @click="keepPlace">{{ t('oe.move_undo') }}</button>
                 </div>
               </template>
               <small v-if="why('address_line')" class="muted" data-testid="oe-why-address">{{ whyText(o, 'address_line', why('address_line')) }}</small>
-              <small v-else-if="mapZone && win.zone_name" class="muted">{{ t('oe.same_zone', { zone: win.zone_name }) }}</small>
-              <div v-if="zoneProblem" class="banner warn small" data-testid="oe-zone">{{ zoneProblem }}</div>
+              <small v-else-if="win.fee_typed" class="muted" data-testid="oe-fee-hint">{{ t('oe.m.rider_hint') }}</small>
+              <small v-else-if="win.zone_name" class="muted">{{ t('oe.m.zone_hint', { zone: win.zone_name }) }}</small>
+            </div>
+            <!-- the money of the new place (§6, mockup 04) -->
+            <div v-if="placeChanged" class="oe-money" data-testid="oe-money">
+              <label v-if="feeAsk" class="field oe-fee" data-testid="oe-fee">
+                <span>{{ t('oe.m.fee_typed') }}</span>
+                <input v-model="feeText" inputmode="decimal" maxlength="12" :placeholder="t('oe.m.fee_was', { s: money(win.delivery_fee, o.currency) })" data-testid="oe-fee-input" />
+                <small class="muted">{{ feeAsk === 'rider' ? t('oe.m.fee_why_rider') : t('oe.m.fee_why_outside') }}</small>
+              </label>
+              <div v-if="quoteError" class="banner bad small" data-testid="oe-money-error">{{ quoteError }}</div>
+              <div v-else-if="quoting && !quote" class="small muted">…</div>
+              <template v-else-if="quote?.money">
+                <b class="oe-m-head">{{ moneyMoves ? t('oe.m.head') : t('oe.m.same') }}</b>
+                <div v-if="quote.money.zone_from !== quote.money.zone_to" class="oe-m-row" data-testid="oe-m-zone"><span>{{ t('oe.m.zone') }}</span>
+                  <span><s class="muted">{{ zoneName(quote.money.zone_from) }}</s> → <b>{{ zoneName(quote.money.zone_to) }}</b></span></div>
+                <template v-if="moneyMoves">
+                  <div class="oe-m-row" data-testid="oe-m-fee"><span>{{ t('oe.m.fee') }}<em v-if="quote.money.fee_typed">{{ t('oe.m.typed') }}</em></span>
+                    <span><s class="muted">{{ cash(quote.money.fee_from) }}</s> → <b>{{ cash(quote.money.fee_to) }}</b></span></div>
+                  <div v-if="quote.money.fee_off_from || quote.money.fee_off_to" class="oe-m-row" data-testid="oe-m-off"><span>{{ t('oe.m.fee_off') }}</span>
+                    <span><s class="muted">−{{ cash(quote.money.fee_off_from) }}</s> → <b>−{{ cash(quote.money.fee_off_to) }}</b></span></div>
+                  <div class="oe-m-row big" data-testid="oe-m-total"><span>{{ t('oe.m.total') }}</span>
+                    <span><s class="muted">{{ cash(quote.money.total_from) }}</s> → <b>{{ cash(quote.money.total_to) }}</b></span></div>
+                  <div v-if="quote.money.collect_from !== quote.money.collect_to" class="oe-m-row" data-testid="oe-m-collect"><span>{{ t('oe.m.collect') }}</span>
+                    <span><s class="muted">{{ cash(quote.money.collect_from) }}</s> → <b>{{ cash(quote.money.collect_to) }}</b></span></div>
+                  <div v-if="quote.money.credit_back > 0" class="oe-m-row" data-testid="oe-m-credit"><span>{{ t('oe.m.credit_back') }}</span><b>{{ cash(quote.money.credit_back) }}</b></div>
+                  <div v-if="quote.money.overpaid_to > quote.money.overpaid_from" class="oe-m-row warn" data-testid="oe-m-over"><span>{{ t('oe.m.overpaid') }}</span><b>{{ cash(quote.money.overpaid_to - quote.money.overpaid_from) }}</b></div>
+                </template>
+                <div v-if="quote.money.short > 0" class="small" style="color:var(--warn)" data-testid="oe-m-short">{{ t('oe.m.short', { min: cash(quote.money.min_order), short: cash(quote.money.short) }) }}</div>
+              </template>
             </div>
             <label class="field" :class="{ chg: changed('address_unit') }"><span>{{ fieldName('address_unit') }}<i v-if="changed('address_unit')">{{ t('oe.was', { s: valueText('x', was.address_unit) }) }}</i></span>
               <input v-model="f.address_unit" maxlength="100" :disabled="!open('address_unit')" data-testid="oe-unit" />
@@ -242,7 +335,7 @@ const delivers = o.service_type === 'delivery' || o.service_type === 'home'
         <div v-if="error" class="banner bad" data-testid="oe-error">{{ error }}</div>
       </div>
       <div v-if="win && !win.why" class="sheet-foot stack" data-testid="oe-sum">
-        <b>{{ changes.length ? t('oe.sum', { n: changes.length }) : t('oe.sum_none') }}</b>
+        <b>{{ !changes.length ? t('oe.sum_none') : moneyMoves ? t('oe.sum_money', { n: changes.length, s: cash(quote!.money!.total_to) }) : t('oe.sum', { n: changes.length }) }}</b>
         <div v-for="c in changes" :key="c.field" class="small">{{ fieldName(c.field) }}: <s class="muted">{{ valueText(c.field, c.from, o.timezone) }}</s> → <b>{{ valueText(c.field, c.to, o.timezone) }}</b></div>
         <div v-if="changes.length" class="small muted">{{ t('oe.tell', { s: told }) }}</div>
         <div v-if="changes.length && !f.reason" class="small" style="color:var(--warn)">{{ t('oe.r.pick') }}</div>
@@ -269,4 +362,12 @@ const delivers = o.service_type === 'delivery' || o.service_type === 'home'
 .oe-phone { display: flex; align-items: center; gap: 6px; }
 .oe-phone input { flex: 1; }
 .oe-picker { position: fixed; inset: 0; z-index: 70; background: #fff; }
+.oe-zone-pick { width: auto; min-width: 160px; }
+.oe-money { border: 1px solid #e5b93c; background: #fffbeb; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.oe-m-head { font-size: 13px; color: #92400e; }
+.oe-m-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.oe-m-row em { font-style: normal; font-size: 11px; color: #92400e; margin-inline-start: 6px; }
+.oe-m-row.big { font-size: 15px; }
+.oe-m-row.warn b { color: var(--bad, #b91c1c); }
+.oe-fee input { max-width: 160px; }
 </style>

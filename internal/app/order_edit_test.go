@@ -154,10 +154,12 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 		t.Fatalf("member addresses %d, member's own %d", books, current)
 	}
 
-	// another area changes the fee: batch 2; outside every area: no
+	// another area changes the fee: not for an API key yet (batch 2 has
+	// staff move it, order_edit_money_test.go); outside every area only at
+	// a fee typed
 	c := p.at(4500, 0)
 	_, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{AddressLine: sp("Far Tower"), Lat: &c[0], Lng: &c[1],
-		Reason: "call"}, p.staff)
+		Reason: "call", NoMoney: true}, p.staff)
 	wantCode(t, err, "ZONE_CHANGE")
 	out := p.at(20000, 20000)
 	_, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{AddressLine: sp("Nowhere"), Lat: &out[0], Lng: &out[1],
@@ -231,18 +233,22 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 		t.Fatal("a change was rewritten")
 	}
 
-	// the rider took it: the place stays (Q4); the contacts until delivered (Q3)
+	// the rider took it: the place only at a fee typed (GZ9, brian
+	// 2026-12-16; batch 2), never by a key; the contacts until delivered (Q3)
 	_, err = a.RiderPickup(ctx, task, p.rider1)
 	noErr(t, err)
 	_, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{AddressLine: sp("Tower C"), Lat: &b[0], Lng: &b[1],
 		Reason: "call"}, p.staff)
+	wantCode(t, err, "FEE_REQUIRED")
+	_, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{AddressLine: sp("Tower C"), Lat: &b[0], Lng: &b[1],
+		Reason: "call", NoMoney: true}, p.staff)
 	wantCode(t, err, "EDIT_CLOSED")
 	o, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{CustomerName: sp("Ann Cruz"), Reason: "call"}, p.staff)
 	noErr(t, err)
 	checked(t, "name changed on the way", o.ID)
 	w, err = a.OrderEditWindow(ctx, o.ID)
 	noErr(t, err)
-	if w.Fields[app.FieldAddress] != "picked_up" || w.Fields[app.FieldPhone] != "" || w.Fields[app.FieldNote] != "packed" {
+	if w.Fields[app.FieldAddress] != "" || !w.FeeTyped || w.Fields[app.FieldPhone] != "" || w.Fields[app.FieldNote] != "packed" {
 		t.Fatalf("window on the way %+v", w.Fields)
 	}
 	_, err = a.RiderArrive(ctx, task, p.rider1)

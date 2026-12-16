@@ -65,7 +65,11 @@ async function paste(s) {
 
 // 1. Words none of ours know: the card says so, with the map one press away.
 const phoneA = phone('917')
+// a number with no customer account: no warning under the phone box
+const checkedA = page.waitForResponse(r => r.url().includes('/phone-account?'))
 const memberA = await newOrder(phoneA)
+expect((await (await checkedA).json()).account, false, 'a new number has no account')
+expect(await page.locator(tid('mo-phone-account')).count(), 0, 'no warning for a number with no account')
 await addr.click()
 await addr.pressSequentially(`Purok ${run} sitio`, { delay: 15 })
 await page.waitForSelector(tid('mo-new-addr'))
@@ -156,6 +160,9 @@ await api('/customer/chat-locations', { slug: 'makati', lat: 14.5590, lng: 121.0
 await cust.close()
 await newOrder(phoneB)
 await page.waitForSelector(tid('mo-use-chat'))
+// the number is a customer's account: the order will show in their "My orders"
+await page.waitForSelector(tid('mo-phone-account'))
+has(await text(page, tid('mo-phone-account')), '已注册平台账号', 'the warning under the phone box')
 has(await text(page, tid('mo-use-chat')), '聊天里的定位', 'the chat location button')
 await shot('ma5-chat')
 await page.click(tid('mo-use-chat'))

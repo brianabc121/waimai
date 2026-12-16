@@ -629,7 +629,9 @@ func (m *orderMoney) withExtra(extra []QuoteLine) []moneyLine {
 }
 
 // saveMoney writes an order's priced amounts and its discount rows. The
-// discount at checkout's who, why and when are left as they are.
+// discount at checkout's who, why and when are left as they are. The
+// delivery fee is the one priced: the order's own, but for a new address in
+// another area (docs/ORDER_EDIT_DESIGN.md GZ1, GZ9).
 func saveMoney(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, p *priced, manifest bool) error {
 	t := p.Totals
 	var promoID *int64
@@ -647,10 +649,10 @@ func saveMoney(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, p *pric
 		adj_by = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_by END,
 		adj_approved_by = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_approved_by END,
 		adj_at = CASE WHEN $14 = 0 AND $16 = '' THEN NULL ELSE adj_at END,
-		version=version+1`+bump+`, updated_at=now() WHERE id=$1`,
+		delivery_fee=$18, version=version+1`+bump+`, updated_at=now() WHERE id=$1`,
 		orderID, t.Subtotal, t.ServiceCharge, t.TaxAmount, t.TaxInclusive, t.TaxRateBP, t.Discount, t.MerchantDiscount,
 		t.PlatformSubsidy, t.Total, promoID, t.PromotionName, t.PromotionNameEn, t.AdjPercentBP, t.StaffDiscount,
-		t.AdjMode, t.RoundOff); err != nil {
+		t.AdjMode, t.RoundOff, t.DeliveryFee); err != nil {
 		return wrap("save order money", err)
 	}
 	if err := saveLineShares(ctx, tx, orderID, p.Result, p.ids); err != nil {
@@ -681,15 +683,23 @@ func saveMoney(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, p *pric
 // costs more than was received, the difference is owed and the order is
 // unpaid again until the rider (or the counter, for a pickup) collects it
 // (docs/PRICING_CHECK.md P1). Taking the added dishes off again makes it
-// paid as before. amount_received keeps what was paid in advance.
+// paid as before. amount_received keeps what was paid in advance. A delivery
+// whose address changes on the way, or after it failed, may cost more or
+// less too (GZ9, docs/ORDER_EDIT_DESIGN.md §12): the same holds until the
+// customer has it.
 func prepaidDue(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	_, err := tx.Exec(ctx, `UPDATE orders SET payment_status = CASE WHEN total - credit_paid > amount_received THEN 'unpaid' ELSE 'paid' END
 		WHERE id=$1 AND amount_received IS NOT NULL AND order_type <> 'platform' AND service_type <> 'dine_in'
-			AND acceptance_status IN ('pending', 'accepted')
-			AND fulfillment_status IN ('none', 'awaiting_handoff', 'awaiting_pickup')
+			AND acceptance_status IN ('pending', 'accepted') AND `+notYetHanded+`
 			AND payment_status <> CASE WHEN total - credit_paid > amount_received THEN 'unpaid' ELSE 'paid' END`, orderID)
 	return err
 }
+
+// notYetHanded says the order's goods are not yet the customer's: before
+// they leave the store, or a delivery on its way (or failed, to go again),
+// whose address can still change its fee (GZ9).
+const notYetHanded = `(fulfillment_status IN ('none', 'awaiting_handoff', 'awaiting_pickup')
+	OR (kind = 'goods' AND service_type = 'delivery' AND fulfillment_status IN ('out_for_delivery', 'arrived', 'delivery_failed')))`
 
 // saveDiscountRows replaces the order's discount rows: one for the
 // promotion and one per coupon, as priced. A coupon that no longer takes

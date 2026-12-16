@@ -71,6 +71,23 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if o.ledger != o.total {
 		fail("D6 money ledger adds up to %d, total %d", o.ledger, o.total)
 	}
+	// GZ6 a new address that moved the money (docs/ORDER_EDIT_DESIGN.md
+	// §12) has its own line in the ledger, of the amounts its change wrote
+	// down; the fee moved, and no such line is anyone else's
+	var gzChanges, gzLedgered, gzSameFee, gzEvents int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*),
+			count(*) FILTER (WHERE (SELECT count(*) FROM order_money_events e WHERE e.order_id = c.order_id
+				AND e.kind = 'address' AND e.ref_id = c.id AND e.total = c.total_to AND e.total - e.delta_total = c.total_from) = 1),
+			count(*) FILTER (WHERE c.fee_from = c.fee_to),
+			(SELECT count(*) FROM order_money_events e WHERE e.order_id = $1 AND e.kind = 'address')
+		FROM order_changes c WHERE c.order_id = $1 AND c.fee_to IS NOT NULL`, orderID).
+		Scan(&gzChanges, &gzLedgered, &gzSameFee, &gzEvents); err != nil {
+		return nil, err
+	}
+	if gzLedgered != gzChanges || gzEvents != gzChanges || gzSameFee != 0 {
+		fail("GZ6 %d address changes moved money, %d of them in the ledger as written down, %d address lines, %d kept the fee",
+			gzChanges, gzLedgered, gzEvents, gzSameFee)
+	}
 	// W4–W7 the order's store balance (docs/REFUND_BALANCE_DESIGN.md §11)
 	for _, b := range checkOrderCredit(ctx, a.DB, orderID) {
 		fail("%s", b)

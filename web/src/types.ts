@@ -332,15 +332,37 @@ export interface Order {
 export interface FieldChange { field: string; from: string; to: string; masked?: boolean }
 // The latest change of an order's details: how many there were, which fields, before and after (the kitchen gets the
 // note's only, a rider no more once the delivery is over), the rider who had the order then and when they saw it.
-export interface OrderChanged { id: number; at: string; count: number; fields: string[]; diff?: FieldChange[]; rider_id?: number; rider_seen_at: string | null }
+export interface OrderChanged {
+  id: number; at: string; count: number; fields: string[]; diff?: FieldChange[]; rider_id?: number; rider_seen_at: string | null
+  // the delivery fee and the amount to pay before and after, when the change moved them (GZ6)
+  money?: { fee_from: number; fee_to: number; fee_typed: boolean; total_from: number; total_to: number }
+}
 // rider_id: a rider had the order when its address changed, so it is marked out until they say they saw it
 export interface OldAddress { line: string; unit: string; at: string; rider_id?: number; rider_seen_at: string | null }
 // what of an order's details staff can change now; each field "" or why not (docs/ORDER_EDIT_DESIGN.md §4)
-export interface OrderEdit { why?: string; fields: Record<string, string>; map_zone: boolean; zone_name: string; contact_fields: string[]; slots: string[]; reasons: string[] }
+export interface OrderEdit {
+  why?: string; fields: Record<string, string>; map_zone: boolean; zone_id: number | null; zone_name: string
+  // the order's delivery fee; fee_typed: the rider set off, a new address takes a fee staff type (GZ9)
+  delivery_fee: number; fee_typed: boolean; zones: Zone[]
+  contact_fields: string[]; slots: string[]; reasons: string[]
+}
+// What a new address does to the money (docs/ORDER_EDIT_DESIGN.md §6), worked out by the server:
+// the area, the fee and what discounts take off it, the amount to pay, the area's minimum (short:
+// what the goods miss), what the rider collects, what goes back to the store balance, what was paid too much.
+export interface EditMoney {
+  zone_from: string; zone_to: string; fee_from: number; fee_to: number; fee_typed: boolean; fee_off_from: number; fee_off_to: number
+  total_from: number; total_to: number; min_order: number; short: number; collect_from: number; collect_to: number
+  credit_back: number; overpaid_from: number; overpaid_to: number; currency: string
+}
+export interface EditQuote { changes: FieldChange[]; money?: EditMoney }
 // one line of an order's change log (§5.4): a change of its details, or a step from the audit log
 export interface OrderLogEntry {
   at: string; action: string; by_type: string; by: string; role?: string; rider?: string; detail?: Record<string, unknown>
-  change?: { id: number; by_type: string; reason: string; reason_note: string; fields: FieldChange[]; rider: string; rider_seen_at: string | null; told_customer: boolean }
+  change?: {
+    id: number; by_type: string; reason: string; reason_note: string; fields: FieldChange[]; rider: string; rider_seen_at: string | null; told_customer: boolean
+    // the area and the money before and after, when the address moved them
+    zone_from?: string; zone_to?: string; money?: { fee_from: number; fee_to: number; fee_typed: boolean; total_from: number; total_to: number }
+  }
 }
 // What the store pays the platform for an order: the commission (worked out, or typed with a reason) and other charges.
 export interface PlatformFee { id: number; kind: 'commission' | 'other'; rate_bp: number; base_kind: string; base: number; amount: number; manual: boolean; reason: string }
