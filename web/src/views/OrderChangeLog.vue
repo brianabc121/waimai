@@ -63,6 +63,8 @@ const cash = (v: number) => money(v, props.currency)
             <template v-if="e.change.rider"> · {{ t('oe.l.rider', { name: e.change.rider }) }}
               <span :style="{ color: e.change.rider_seen_at ? 'var(--ok)' : 'var(--bad)' }" data-testid="change-rider-seen">{{ e.change.rider_seen_at ? t('oe.l.rider_seen', { time: when(e.change.rider_seen_at) }) : t('oe.l.rider_unseen') }}</span></template></div>
         </template>
+        <div v-else-if="e.action === 'order.change_rejected' && e.detail" class="muted" data-testid="change-row-why">{{ t('oe.l.why', { s: e.detail.reason === 'other' ? String(e.detail.note ?? '') : t('oe.rq.r.' + e.detail.reason) }) }}</div>
+        <div v-else-if="e.action === 'order.change_expired' && e.detail" class="muted" data-testid="change-row-why">{{ t('oe.l.why', { s: t('oe.l.end.' + e.detail.why) }) }}</div>
         <div v-else-if="actionText(e.action) === t('oe.a.other')" class="muted">{{ e.action }}</div>
       </div>
     </template>

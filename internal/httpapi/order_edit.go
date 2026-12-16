@@ -84,6 +84,95 @@ func (s *Server) orderChanges(c *gin.Context) {
 	c.JSON(200, gin.H{"changes": l})
 }
 
+// ---- the customer's own change and the store's answer (§7) ----
+
+func (s *Server) customerEditWindow(c *gin.Context) {
+	phone, _ := s.customerPhone(c)
+	e, err := s.App.CustomerEditWindow(c, c.Param("token"), phone)
+	reply(c, e, err)
+}
+
+func (s *Server) customerQuoteDetails(c *gin.Context) {
+	phone, _ := s.customerPhone(c)
+	var in app.CustomerDetailsInput
+	if !bind(c, &in) {
+		return
+	}
+	q, err := s.App.QuoteCustomerDetails(c, c.Param("token"), phone, in)
+	if err != nil {
+		fail(c, hideZones(err))
+		return
+	}
+	c.JSON(200, q)
+}
+
+func (s *Server) customerEditDetails(c *gin.Context) {
+	phone, _ := s.customerPhone(c)
+	var in app.CustomerDetailsInput
+	if !bind(c, &in) {
+		return
+	}
+	r, err := s.App.CustomerEditDetails(c, c.Param("token"), phone, c.GetHeader("Idempotency-Key"), in)
+	if err != nil {
+		fail(c, hideZones(err))
+		return
+	}
+	s.customerPage(c, r.Order, nil)
+}
+
+func (s *Server) customerWithdrawChange(c *gin.Context) {
+	phone, _ := s.customerPhone(c)
+	o, err := s.App.WithdrawChangeRequest(c, c.Param("token"), phone)
+	s.customerPage(c, o, err)
+}
+
+func (s *Server) acceptChangeRequest(c *gin.Context) {
+	id, ok := s.orderScope(c, pEdit)
+	if !ok {
+		return
+	}
+	rid, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	var in struct {
+		ExpectedTotal *int64 `json:"expected_total"`
+	}
+	if c.Request.ContentLength != 0 && !bind(c, &in) {
+		return
+	}
+	o, err := s.App.AcceptChangeRequest(c, id, rid, in.ExpectedTotal, keyMovesNoMoney(c), staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
+func (s *Server) rejectChangeRequest(c *gin.Context) {
+	id, ok := s.orderScope(c, pEdit)
+	if !ok {
+		return
+	}
+	rid, ok := idParam(c, "rid")
+	if !ok {
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+		Note   string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	o, err := s.App.RejectChangeRequest(c, id, rid, in.Reason, in.Note, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
 // ---- the stable API (§10) ----
 
 func (s *Server) openEditRoutes(g *gin.RouterGroup) {

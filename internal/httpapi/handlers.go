@@ -253,6 +253,10 @@ func customerView(o *app.Order) *app.Order {
 	o.VoidOpen, o.RefundOpen, o.OverpaidOpen = false, false, false
 	// the store's change of the details: the customer was told which fields
 	o.Changed = nil
+	// their own request to change it, without the store's areas and people
+	if o.ChangeRequest != nil {
+		o.ChangeRequest.ForCustomer()
+	}
 	// a parcel's shelf and the store's notes on it stay in the store
 	if o.Parcel != nil {
 		o.Parcel.ForCustomer()
@@ -639,7 +643,7 @@ func kitchenView(o *app.Order) *app.Order {
 	// what was paid over and given back is money too (review 5b80f72 B30-5)
 	o.Overpaid, o.OverpaidBack, o.OverpaidOwed, o.OverpaidOpen, o.OverpaidRefunds = 0, 0, 0, false, nil
 	o.Platform = nil
-	o.OldAddress = nil
+	o.OldAddress, o.ChangeRequest = nil, nil
 	// of a change of the details, the kitchen sees the note's
 	if ch := o.Changed; ch != nil {
 		var keep []app.FieldChange
@@ -1422,6 +1426,8 @@ func (s *Server) packOrder(c *gin.Context) {
 // contact details once the task is over.
 func riderView(o *app.Order) *app.Order {
 	o.Cash = nil
+	// what the customer asked for counts once the store said yes
+	o.ChangeRequest = nil
 	if o.Delivery != nil && (o.Delivery.Status == "delivered" || o.Delivery.Status == "failed") {
 		o.CustomerPhone, o.AddressUnit, o.AddressNote = "", "", ""
 		o.ContactPhone, o.ContactWechat, o.ContactTelegram, o.AddressPhoto = "", "", "", false

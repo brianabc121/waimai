@@ -59,7 +59,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	want := []struct {
 		task string
 		secs int
-	}{{"expire_pending", 5}, {"expire_addons", 5}, {"release_scheduled", 5}, {"rider_calls", 5}, {"rider_trips", 60}, {"jobs", 5},
+	}{{"expire_pending", 5}, {"expire_addons", 5}, {"expire_change_requests", 5}, {"release_scheduled", 5}, {"rider_calls", 5}, {"rider_trips", 60}, {"jobs", 5},
 		{"assist_sweep", 5}, {"assist_learn_resume", 5}, {"ai_batch_poll", 300}, {"move_files", 5}, {"check_domains", 60}, {"cleanup", 600}, {"settlements", 600}, {"wallet_check", 3600},
 		{"opening_reminders", 600}, {"new_stores", 600}, {"ai_relay_check", 60}, {"assist_nightly", 600}, {"membership_reminders", 600}, {"comeback_reminders", 600},
 		{"class_waits", 600},

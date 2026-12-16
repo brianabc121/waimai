@@ -529,6 +529,10 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/customer/orders/:token/append/quote", s.limit(s.publicWrites), s.customerAddonQuote)
 	api.POST("/customer/orders/:token/append", s.limit(s.publicWrites), s.customerAddon)
 	api.DELETE("/customer/orders/:token/append/:seq", s.limit(s.publicWrites), s.customerAddonCancel)
+	api.GET("/customer/orders/:token/details", s.customerEditWindow)
+	api.POST("/customer/orders/:token/details/quote", s.limit(s.publicWrites), s.customerQuoteDetails)
+	api.POST("/customer/orders/:token/details", s.limit(s.publicWrites), s.customerEditDetails)
+	api.DELETE("/customer/orders/:token/change-request", s.limit(s.publicWrites), s.customerWithdrawChange)
 	api.GET("/customer/orders/:token/events", s.customerEvents)
 	api.GET("/customer/orders/:token/tracking", s.customerTracking)
 	api.GET("/images/:token", s.image)
@@ -592,6 +596,8 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/details", s.editOrderDetails)
 	auth.POST("/merchant/orders/:id/details/quote", s.quoteOrderDetails)
 	auth.GET("/merchant/orders/:id/changes", s.orderChanges)
+	auth.POST("/merchant/orders/:id/change-requests/:rid/accept", s.acceptChangeRequest)
+	auth.POST("/merchant/orders/:id/change-requests/:rid/reject", s.rejectChangeRequest)
 
 	// dine-in: tables, sessions, bills
 	auth.GET("/merchant/branches/:bid/tables", s.listTables)

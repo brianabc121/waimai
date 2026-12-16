@@ -361,7 +361,12 @@ type Order struct {
 	// OldAddress is where the order went before its address last changed:
 	// every order whose address changed shows it (brian 2026-12-16).
 	OldAddress *OrderOldAddress `json:"old_address,omitempty"`
-	tokenNonce []byte
+	// CustomerEdits is how many of their own changes the customer made
+	// (docs/ORDER_EDIT_DESIGN.md §7, Q11); ChangeRequest their latest
+	// request to change it, waiting for the store or answered.
+	CustomerEdits int                 `json:"customer_edits"`
+	ChangeRequest *OrderChangeRequest `json:"change_request,omitempty"`
+	tokenNonce    []byte
 }
 
 // DisplayStatus derives the single customer-facing status from the four
@@ -611,6 +616,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		return nil, err
 	}
 	if err := loadChanged(ctx, q, byID); err != nil {
+		return nil, err
+	}
+	if err := loadChangeRequests(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
 	for _, o := range orders {
