@@ -75,6 +75,8 @@ export const router = createRouter({
     { path: '/signup', component: () => import('./views/signup/SignupView.vue') },
     { path: '/login/pick', component: () => import('./views/LoginPick.vue'), meta: { staff: true } },
     { path: '/admin/login', component: () => import('./views/admin/AdminLogin.vue') },
+    // the open API's developers' page (docs/OPEN_API_DESIGN.md §6.9), open to anyone
+    { path: '/developers', component: () => import('./views/developers/DevelopersView.vue') },
     { path: '/account/login', component: () => import('./views/AccountLogin.vue') },
     { path: '/me', component: () => import('./views/me/MeHome.vue') },
     { path: '/me/profile', component: () => import('./views/me/MeProfile.vue') },
@@ -434,8 +436,9 @@ function oldOrderPage(q: LocationQuery) {
   try { return localStorage.getItem('mo-mode') === 'dine' ? dine : delivery } catch { return delivery }
 }
 
-// The platform back office is in Chinese or English only (see i18n.ts).
-router.afterEach(to => { adminScope.value = to.path === '/admin' || to.path.startsWith('/admin/') })
+// The platform back office and the developers' page are in Chinese or
+// English only (see i18n.ts).
+router.afterEach(to => { adminScope.value = to.path === '/admin' || to.path.startsWith('/admin/') || to.path === '/developers' })
 // what each page tells search engines
 watchPages(router)
 

@@ -145,7 +145,7 @@ func TestOpenMonitor(t *testing.T) {
 		t.Fatalf("back to the default: %v", one["use"])
 	}
 
-	// the API monitor: the open API apart from the pages
+	// the API monitor: the open API and the platforms' apart from the pages
 	if err := httpSrv.Metrics.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestOpenMonitor(t *testing.T) {
 		m := admin.want(200, "", "GET", "/admin/metrics/api?range=1h&source="+src, nil)
 		for _, x := range m["routes"].([]any) {
 			route := x.(map[string]any)["route"].(string)
-			if (len(route) > 6 && route[:6] == "/open/") != open {
+			if (strings.HasPrefix(route, "/open/") || strings.HasPrefix(route, "/platform/")) != open {
 				t.Fatalf("source %s: %s", src, route)
 			}
 		}

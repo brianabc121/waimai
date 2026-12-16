@@ -9,6 +9,8 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +42,8 @@ const pushShedP95 = 3 * time.Second
 // platformRoute is one route of the partner's API.
 type platformRoute struct {
 	Method, Path, Class, Summary string
+	// Body is its JSON body, for the description (openapi.json)
+	Body map[string]any
 }
 
 func (s *Server) pushRoutes(r *gin.Engine) {
@@ -55,12 +59,138 @@ func (s *Server) pushRoutes(r *gin.Engine) {
 	s.platformHandle(g, "POST", "/orders/:no/cancel", classCalls, "The customer or the platform called the order off", s.platformCancel)
 	s.platformHandle(g, "POST", "/orders/:no/rider", classCalls, "Your rider: assigned, arrived, picked up, delivered or failed", s.platformRider)
 	s.platformHandle(g, "POST", "/orders/:no/adjustments", classCalls, "Money you took back from the store after the order", s.platformAdjust)
+	s.platformBodies()
+	// the description, read without a token (docs/OPEN_API_DESIGN.md §6.9)
+	r.GET("/platform/v1/openapi.json", s.platformAPIDoc)
 }
 
 func (s *Server) platformHandle(g *gin.RouterGroup, method, path, class, summary string, h gin.HandlerFunc) {
 	full := "/platform/v1" + path
 	s.open.platform[method+" "+full] = platformRoute{Method: method, Path: full, Class: class, Summary: summary}
 	g.Handle(method, path, h)
+}
+
+// platformBodies describes what each write takes, for openapi.json and the
+// developers' page.
+func (s *Server) platformBodies() {
+	obj := specObj
+	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
+	cents := func(d string) map[string]any {
+		return map[string]any{"type": "integer", "description": d + ", in cents"}
+	}
+	when := func(d string) map[string]any {
+		return map[string]any{"type": "string", "format": "date-time", "description": d}
+	}
+	option := obj(map[string]any{"ref": str("your option's id"), "code": str("our option's code, when you have it"),
+		"name": str("as your customer saw it"), "qty": map[string]any{"type": "integer", "default": 1},
+		"price": cents("what it added, already in the line's unit price")}, "name")
+	line := obj(map[string]any{"ref": str("your item's id: matched to ours once, kept"), "code": str("our item's code, from the catalog"),
+		"name": str("as your customer saw it"), "qty": map[string]any{"type": "integer", "minimum": 1},
+		"unit_price": cents("one of it on your platform, its options' prices in it; your price is the order's (§7.4)"),
+		"options":    map[string]any{"type": "array", "items": option}, "note": str("the customer's note on the line")},
+		"ref", "name", "qty", "unit_price")
+	for _, d := range []struct {
+		method, path string
+		body         map[string]any
+	}{
+		{"POST", "/oauth/token", obj(map[string]any{"grant_type": str("client_credentials"), "client_id": str("hp_cli_…"),
+			"client_secret": str("hp_sec_…")}, "client_id", "client_secret")},
+		{"POST", "/bindings", obj(map[string]any{"code": str("the binding code the owner gave you (ABCD-EFGH, 30 minutes)"),
+			"shop_ref": str("your number of the shop, no “/”")}, "code", "shop_ref")},
+		{"POST", "/orders", obj(map[string]any{
+			"platform_order_no": str("your order's number: the same number twice is the same order"),
+			"shop_ref":          str("the shop it is for, as you connected it"),
+			"platform":          str("which of your platforms, when you serve several"),
+			"placed_at":         when("when the customer ordered"),
+			"pickup":            str("platform_rider (default) or customer"),
+			"scheduled_for":     when("for later: when it is wanted"),
+			"currency":          str("the shop's; another is refused"),
+			"customer":          obj(map[string]any{"name": str("as you show it"), "phone": str("masked as you show it")}),
+			"items":             map[string]any{"type": "array", "items": line, "minItems": 1},
+			"packaging_fee":     cents("the store's packaging fee on your platform"),
+			"merchant_promo":    cents("what the store gave off"),
+			"platform_promo":    cents("what your platform gave off"),
+			"customer_paid":     cents("what you say the customer paid: we check our total against it (金额不符)"),
+			"commission":        cents("what you take, when you say it"),
+			"note":              str("the customer's note"),
+		}, "platform_order_no", "shop_ref", "items")},
+		{"POST", "/orders/:no/cancel", obj(map[string]any{"reason": str("why"), "occurred_at": when("when")}, "reason")},
+		{"POST", "/orders/:no/rider", obj(map[string]any{"status": str("assigned, arrived, picked_up, delivered or failed"),
+			"rider_name": str("your rider's name"), "occurred_at": when("when; an older update than the latest is ignored")}, "status")},
+		{"POST", "/orders/:no/adjustments", obj(map[string]any{"amount": cents("what you took back"), "reason": str("why"),
+			"ref": str("your number of it: the same number twice is the same adjustment")}, "amount", "reason", "ref")},
+	} {
+		key := d.method + " /platform/v1" + d.path
+		r := s.open.platform[key]
+		r.Body = d.body
+		s.open.platform[key] = r
+	}
+}
+
+// platformAPIDoc is the delivery platforms' API as OpenAPI 3.1: routes,
+// bodies, the callbacks a partner hears, its default limits.
+func (s *Server) platformAPIDoc(c *gin.Context) {
+	keys := make([]string, 0, len(s.open.platform))
+	for k := range s.open.platform {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	paths := map[string]map[string]any{}
+	for _, k := range keys {
+		r := s.open.platform[k]
+		p := strings.TrimPrefix(r.Path, "/platform/v1")
+		params := []map[string]any{}
+		segs := strings.Split(p, "/")
+		for i, seg := range segs {
+			if strings.HasPrefix(seg, ":") {
+				params = append(params, map[string]any{"name": seg[1:], "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
+				segs[i] = "{" + seg[1:] + "}"
+			}
+		}
+		p = strings.Join(segs, "/")
+		op := map[string]any{"summary": r.Summary, "parameters": params, "x-hippo-limit": r.Class,
+			"responses": map[string]any{"200": map[string]any{"description": "OK"}, "401": map[string]any{"$ref": "#/components/responses/Error"},
+				"403": map[string]any{"$ref": "#/components/responses/Error"}, "404": map[string]any{"$ref": "#/components/responses/Error"},
+				"422": map[string]any{"$ref": "#/components/responses/Error"}, "429": map[string]any{"$ref": "#/components/responses/Error"},
+				"503": map[string]any{"$ref": "#/components/responses/Error"}}}
+		if r.Class == classToken {
+			op["security"] = []any{}
+		}
+		if r.Body != nil {
+			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": r.Body}}}
+		}
+		if paths[p] == nil {
+			paths[p] = map[string]any{}
+		}
+		paths[p][strings.ToLower(r.Method)] = op
+	}
+	hooks := gin.H{}
+	for _, t := range append(slices.Clone(app.PartnerCallbackTypes), "callback.test") {
+		hooks[t] = gin.H{"post": gin.H{"summary": t, "requestBody": gin.H{"content": gin.H{"application/json": gin.H{"schema": gin.H{
+			"$ref": "#/components/schemas/Callback"}}}}, "responses": gin.H{"2XX": gin.H{"description": "received; anything else is tried again for 24 hours"}}}}
+	}
+	c.JSON(200, gin.H{
+		"openapi": "3.1.0",
+		"info": gin.H{"title": "Hippo Order delivery platform API", "version": "v1", "x-hippo-sandbox": s.App.OpenSandbox,
+			"description": "For delivery platforms and aggregators pushing their orders to the stores they connected. " +
+				"Sign in with your client id and secret for a token of an hour; money is whole cents; times are RFC 3339."},
+		"servers":        []gin.H{{"url": "/platform/v1"}},
+		"security":       []gin.H{{"token": []string{}}},
+		"paths":          paths,
+		"webhooks":       hooks,
+		"x-hippo-limits": gin.H{"partner": s.limitTable(c).PartnerDefaultsOr(), "test_partners_halved": true},
+		"components": gin.H{
+			"securitySchemes": gin.H{"token": gin.H{"type": "http", "scheme": "bearer", "description": "hp_tok_… from POST /oauth/token, for an hour"}},
+			"schemas": gin.H{"Callback": gin.H{"type": "object", "description": "Signed as Standard Webhooks with your callback secret (whsec_…)",
+				"properties": gin.H{"id": gin.H{"type": "string"}, "type": gin.H{"type": "string"}, "created_at": gin.H{"type": "string", "format": "date-time"},
+					"api_version": gin.H{"type": "string"}, "platform": gin.H{"type": "string"}, "shop_ref": gin.H{"type": "string"},
+					"data": gin.H{"type": "object"}}}},
+			"responses": gin.H{"Error": gin.H{"description": "An error", "content": gin.H{"application/json": gin.H{"schema": gin.H{
+				"type": "object", "properties": gin.H{"error": gin.H{"type": "object", "properties": gin.H{
+					"code": gin.H{"type": "string"}, "message": gin.H{"type": "string"},
+					"details": gin.H{"type": "object"}, "request_id": gin.H{"type": "string"}}}}}}}}},
+		},
+	})
 }
 
 // partnerOf is the partner signed in for the call.

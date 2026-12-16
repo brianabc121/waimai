@@ -141,6 +141,7 @@ extend({
   'oa.rec.ip': ['来源 IP', 'From IP'],
   'oa.rec.left': ['剩余额度', 'Left'],
 
+  'oa.d.devpage': ['完整的开发者文档：示例代码、错误码、Webhook 验签、Postman 集合', 'Full developer docs: code samples, error codes, webhook signatures, Postman collections'],
   'oa.d.base': ['地址', 'Base URL'],
   'oa.d.auth': ['认证', 'Authentication'],
   'oa.d.auth_hint': ['每个请求带上这一行：', 'Send this header with every request:'],

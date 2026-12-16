@@ -380,6 +380,7 @@ watch(tab, (v, was) => {
     </section>
 
     <section v-else class="ox-panel stack" data-testid="oa-docs">
+      <p><a href="/developers" target="_blank" rel="noopener" data-testid="oa-devpage">{{ t('oa.d.devpage') }} ↗</a></p>
       <dl class="ox-kv">
         <dt>{{ t('oa.d.base') }}</dt><dd><code data-testid="oa-base">{{ origin }}/open/v1</code></dd>
         <dt>{{ t('oa.d.auth') }}</dt><dd>{{ t('oa.d.auth_hint') }} <code>Authorization: Bearer hm_live_…</code></dd>

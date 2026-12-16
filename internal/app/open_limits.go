@@ -182,12 +182,18 @@ func (t *OpenLimitTable) For(keyID, merchantID int64) OpenLimits {
 	return out
 }
 
+// PartnerDefaultsOr is the partners' defaults, the design's until a table
+// with them was read.
+func (t *OpenLimitTable) PartnerDefaultsOr() PartnerLimits {
+	if t.PartnerDefaults == (PartnerLimits{}) {
+		return DefaultPartnerLimits
+	}
+	return t.PartnerDefaults
+}
+
 // ForPartner is what a partner may do: its own rules over the defaults.
 func (t *OpenLimitTable) ForPartner(partnerID int64) PartnerLimits {
-	out := t.PartnerDefaults
-	if out == (PartnerLimits{}) {
-		out = DefaultPartnerLimits
-	}
+	out := t.PartnerDefaultsOr()
 	for n, v := range t.partner[partnerID] {
 		if p := out.layer(n); p != nil {
 			*p = v

@@ -16612,5 +16612,6 @@
  "oa.p.r.hint": "Pedidos en los que lo que la plataforma dice que pagó el cliente no coincide con nuestro cálculo a sus precios. Los importes no cambian; si la plataforma pagó menos, registre un descuento en el pedido.",
  "oa.p.r.too_long": "Eligió más de 31 días: vea los pedidos recibidos de mes en mes",
  "ixp.full": "Pantalla completa",
- "ixp.full_t": "Abrir los mensajes en pantalla completa en una pestaña nueva"
+ "ixp.full_t": "Abrir los mensajes en pantalla completa en una pestaña nueva",
+ "oa.d.devpage": "Documentación completa para desarrolladores: ejemplos de código, códigos de error, firmas de webhooks, colecciones de Postman"
 }

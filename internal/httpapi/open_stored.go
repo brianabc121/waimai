@@ -21,7 +21,7 @@ import (
 
 func (s *Server) openStoredRoutes(g *gin.RouterGroup) {
 	obj := func(props map[string]any, required ...string) map[string]any {
-		return map[string]any{"type": "object", "properties": props, "required": required}
+		return specObj(props, required...)
 	}
 	str := map[string]any{"type": "string"}
 	s.openHandle(g, "GET", "/stores/:store/topups", classRead, "money", "Top-ups waiting to be paid (status=pending, or code= the customer's own code) or paid lately",

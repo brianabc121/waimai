@@ -10,8 +10,9 @@
 //   node scripts/i18n.mjs offers         writes the offer texts and money shapes the server uses
 //                                        (internal/app/systexts/offer_texts.json, src/offerText.ts)
 //
-// The platform back office (src/views/admin) speaks Chinese and English only,
-// so its texts are left out.
+// The platform back office (src/views/admin) and the open API's developers'
+// page (src/views/developers) speak Chinese and English only, so their texts
+// are left out.
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,7 +38,7 @@ export function source() {
   const out = {}
   for (const f of files(root)) {
     const rel = relative(root, f)
-    if (rel.startsWith('views/admin') || rel.startsWith('locales')) continue
+    if (rel.startsWith('views/admin') || rel.startsWith('views/developers') || rel.startsWith('locales')) continue
     const s = readFileSync(f, 'utf8')
     if (rel !== 'i18n.ts' && !s.includes('extend(')) continue
     const body = rel === 'i18n.ts' ? s.slice(s.indexOf('const dict'), s.indexOf('export function extend')) : s

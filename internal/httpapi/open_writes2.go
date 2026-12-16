@@ -16,7 +16,7 @@ import (
 
 func (s *Server) openWriteRoutes2(g *gin.RouterGroup) {
 	obj := func(props map[string]any, required ...string) map[string]any {
-		return map[string]any{"type": "object", "properties": props, "required": required}
+		return specObj(props, required...)
 	}
 	str := map[string]any{"type": "string"}
 	integer := map[string]any{"type": "integer"}

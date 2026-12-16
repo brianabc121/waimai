@@ -10,3 +10,15 @@ var (
 )
 
 func (s *Server) MetricsMiddleware() gin.HandlerFunc { return s.metrics }
+
+// OpenQueryDocRoutes are the routes openapi.json writes query parameters
+// for; OpenRouteKnown says whether one is a route (TestOpenDeveloperDocs).
+func OpenQueryDocRoutes() []string {
+	out := []string{}
+	for k := range openQueryDocs() {
+		out = append(out, k)
+	}
+	return out
+}
+
+func (s *Server) OpenRouteKnown(k string) bool { _, ok := s.open.routes[k]; return ok }

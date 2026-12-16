@@ -260,6 +260,8 @@ await part('a key replaced works on a day; revoked it is refused', async () => {
   const routes = desk.locator(`${tid('oa-routes')} tbody tr`)
   await until('the routes', async () => (await routes.count()) > 10)
   if (!(await desk.textContent(tid('oa-routes'))).includes('/stores/{store}/orders')) throw new Error('no orders route in the docs')
+  // the whole docs are on the developers' page (batch 6)
+  if ((await desk.getAttribute(tid('oa-devpage'), 'href')) !== '/developers') throw new Error('no link to /developers')
   await shot(desk, 'oap10-docs')
   step('开发文档 lists the routes from openapi.json')
 })

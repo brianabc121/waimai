@@ -884,8 +884,19 @@ func (s *Server) openMoneyEvents(c *gin.Context) {
 
 // openAPIDoc describes the stable API as OpenAPI 3.1, from the routes as
 // registered, so that it cannot drift from them (§6.9).
+// specObj is an object's schema for openapi.json; a list of required
+// properties only when there is one (OpenAPI takes no null there).
+func specObj(props map[string]any, required ...string) map[string]any {
+	out := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		out["required"] = required
+	}
+	return out
+}
+
 func (s *Server) openAPIDoc(c *gin.Context) {
 	paths := map[string]map[string]any{}
+	queries := openQueryDocs()
 	for _, r := range s.open.list {
 		p := strings.TrimPrefix(r.Path, "/open/v1")
 		params := []map[string]any{}
@@ -898,6 +909,10 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 			}
 		}
 		p = strings.Join(segs, "/")
+		for _, q := range queries[r.Method+" "+r.Path] {
+			params = append(params, map[string]any{"name": q.Name, "in": "query", "description": q.Description,
+				"schema": map[string]any{"type": q.Type}})
+		}
 		perms := []string{}
 		for _, x := range r.Perms {
 			if x != needAny {
@@ -937,15 +952,35 @@ func (s *Server) openAPIDoc(c *gin.Context) {
 		}
 		paths[p][strings.ToLower(r.Method)] = op
 	}
+	// what an address may hear (§6.8), as OpenAPI 3.1 says webhooks
+	hooks := gin.H{}
+	for _, t := range app.WebhookTypes {
+		hooks[t] = gin.H{"post": gin.H{"summary": t, "requestBody": gin.H{"content": gin.H{"application/json": gin.H{"schema": gin.H{
+			"$ref": "#/components/schemas/Event"}}}}, "responses": gin.H{"2XX": gin.H{"description": "received; anything else is tried again for 3 days"}}}}
+	}
+	tbl := s.limitTable(c)
 	c.JSON(200, gin.H{
 		"openapi": "3.1.0",
 		"info": gin.H{"title": "Hippo Order open API", "version": "v1",
 			"description": "Merchants' API. Ids are strings, money is whole cents with its currency, times are RFC 3339. " +
-				"Lists page with limit (at most 100) and cursor. Every answer carries X-Request-Id and the RateLimit headers."},
+				"Lists page with limit (at most 100) and cursor. Every answer carries X-Request-Id and the RateLimit headers.",
+			// this site is the sandbox: keys are hm_test_ and get half (§10)
+			"x-hippo-sandbox": s.App.OpenSandbox},
 		"servers":  []gin.H{{"url": "/open/v1"}},
 		"security": []gin.H{{"key": []string{}}},
 		"paths":    paths,
+		"webhooks": hooks,
+		// the default limits of a key, as the platform set them now (§8.2)
+		"x-hippo-limits": gin.H{"key": tbl.Defaults, "partner": tbl.PartnerDefaultsOr(), "test_keys_halved": true},
 		"components": gin.H{
+			"schemas": gin.H{"Event": gin.H{"type": "object", "description": "Signed as Standard Webhooks: webhook-id, webhook-timestamp, " +
+				"webhook-signature (v1,base64 HMAC-SHA256 of id.timestamp.body with the address's whsec_ secret)",
+				"properties": gin.H{"id": gin.H{"type": "string"}, "type": gin.H{"type": "string"}, "created_at": gin.H{"type": "string", "format": "date-time"},
+					"store_id": gin.H{"type": "string"}, "brand_id": gin.H{"type": []string{"string", "null"}}, "api_version": gin.H{"type": "string"},
+					"data": gin.H{"type": "object", "properties": gin.H{"object_type": gin.H{"type": "string"}, "object_id": gin.H{"type": "string"},
+						"version":  gin.H{"type": "integer", "description": "drop a message older than the one you have: the order of arrival is not promised"},
+						"object":   gin.H{"type": "object", "description": "the object as the reads show it now"},
+						"previous": gin.H{"type": "object", "description": "what changed, as it was"}}}}}},
 			"securitySchemes": gin.H{"key": gin.H{"type": "http", "scheme": "bearer", "description": "hm_live_… (hm_test_… on the sandbox)"}},
 			"responses": gin.H{"Error": gin.H{"description": "An error", "content": gin.H{"application/json": gin.H{"schema": gin.H{
 				"type": "object", "properties": gin.H{"error": gin.H{"type": "object", "properties": gin.H{

@@ -1090,6 +1090,21 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 接口 | `GET /admin/open-api/alerts`（开着的、7 天内结束的、没读几条、有没有设告警 Webhook）、`GET /admin/open-api/alerts/unread`、`POST /admin/open-api/alerts/:id/read`（记进平台操作记录） |
 | 测试 | app `TestOpenAlerts`：八种各造一份，告警 Webhook 先挂（不算已发）后好（下一分钟发出，文字逐条对），店主只收密钥和地址的，知道了，30 分钟没再看到才结束，6 小时内再来是同一条且不再发；httpapi `TestOpenAlertsOverHTTP`：作废的密钥被试记在密钥和商户下、国家照 `CF-IPCountry`，后台列表、没读数、知道了、非平台 401；`TestWorkerHeartbeatAndTasks`、`TestAdminWorkerAndJobs` 多一个任务；e2e `e2e/open_alerts.cjs`（ci.txt 第 1 组最后，自己建店，等 worker 最多 150 秒）：三个国家调用、作废后再试，两条告警和红点，查看、知道了，店主平台消息里两条，请求记录显示国家 |
 
+**第六批中（没有迁移）**：开发者页（6.9，Q16）。
+
+| 事 | 怎么做的 |
+|---|---|
+| 页面 | `https://order.<域名>/developers`，不用登录；只有中文、英文（和平台后台一样，别的语言看英文），右上角一键切换。左边目录：快速开始（建密钥 → 第一次调用 → 收第一条 Webhook）、认证和约定（地址、认证、编号、金额、时间、翻页、写请求的幂等键、出错的样子、版本承诺、后台同款接口不承诺）、限流、错误码、Webhook、接口参考、外卖平台接入、改动记录、下载。手机上目录变成顶上一行横着滑 |
+| 从哪来 | 页面不写死接口：读 `/open/v1/openapi.json` 和新加的 `/platform/v1/openapi.json`，代码一改页面跟着变。限流表照说明里的 `x-hippo-limits`（平台在“额度规则”改了默认值，这里跟着变）；Webhook 事件表照说明里的 `webhooks`（OpenAPI 3.1 的写法），文字复用商家 Webhook 页的；错误码表是页面里列的（code 和 HTTP 状态照代码核过） |
+| 说明补全 | `/open/v1/openapi.json` 加：列表和报表的**查询参数**（`internal/httpapi/open_docs.go`，订单的 status/kind/updated_since/created_from/created_to、会员的 q/status/sort/brand_id、库存流水、报表的 from/to、充值、退储值、投递记录、事件补拉；测试查每条都是真的路由）、`webhooks`、`x-hippo-limits`、事件的样子 `Event`、`info.x-hippo-sandbox`。`/platform/v1/openapi.json`（新）：10 个接口、推单等写请求的正文（推单每个字段都有说明）、换令牌不用令牌（`security: []`）、回调 9 种、接入方默认额度。**顺带修了**：以前写请求正文没有必填字段时说明里写的是 `"required": null`（OpenAPI 不认，有的生成器会报错），现在不写（`specObj`） |
+| 接口参考 | 按分组（订单、门店、商品目录……）列每个接口：方法、路径、说明、动钱标记；能搜（路径、说明、权限名）。点开看权限、额度种类、参数（路径/查询/请求头、必填）、请求正文样例（按 schema 生成：有 example/default 用它，选项取第一个，数组一行）、**五种语言的调用示例**（curl、JavaScript、Python、Go、PHP；语言选一次全页跟着变，浏览器记住；写请求都先生成一个幂等键、注明重试要用同一个），一键复制。地址带 `#op-…` 直接打开那个接口 |
+| Webhook 验签 | 五种语言的验签代码（Standard Webhooks：`id.timestamp.原始正文`、`whsec_` 后 base64 解码、`v1,` 可能有两个、超过 5 分钟丢掉），一条消息长什么样；JavaScript 和 Python 两段在单元测试里真的跑（对的通过、改一个字节不过、时间差 10 分钟不过） |
+| 外卖平台接入 | 四步（换令牌、绑店、推单、状态和回调）、接口参考（令牌用 `HIPPO_TOKEN`，换令牌那条不带 Authorization）、回调 9 种 |
+| 改动记录 | 第一到第六批每批一行（日期、改了什么）；以后改接口在 `devStrings.ts` 的 `dv.c.*` 加一行 |
+| 下载 | 两份 OpenAPI 原文；两份 **Postman 集合**（v2.1，浏览器里现做现下）：按分组放文件夹，集合变量 `baseUrl`、`token`，写请求 `Idempotency-Key: {{$guid}}` 每次新生成，路径变量带样例值；平台集合里换令牌那条发完自动把令牌存进 `token`。SDK 不做，提示用 OpenAPI 生成器 |
+| 商家后台 | “开放接口 › 开发文档”上面加一行链接到开发者页（12 种语言） |
+| 测试 | httpapi `TestOpenDeveloperDocs`（两份说明：查询参数、webhooks、额度、没有 null 的 required、推单正文、换令牌不用令牌、回调齐全）；`TestOpenMonitor` 的来源判断按设计把 `/platform/` 也算开放接口（以前测试只认 `/open/`，现在开发者页会调平台说明）；web `tests/devcode.test.mjs`（接口排序和编号、示例地址、样例正文、Python 字面量、五种语言的示例、两段验签真跑、Postman 集合）；e2e `e2e/open_developers.cjs`（ci.txt 第 2 组 open_api 后面，不用登录）：限流照说明、错误码、事件、每个接口都在，搜索，点开看 curl/Python/Go，复制，`#op-…` 打开，平台接口和回调，两份 Postman 下载，切英文，手机不出横向滚动；`e2e/open_api.cjs` 多查一条链接 |
+
 
 ---
 
