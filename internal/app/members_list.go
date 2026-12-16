@@ -21,6 +21,10 @@ type MemberFilter struct {
 	BrandID    int64
 	MerchantID int64
 	Q          string
+	// NameOnly finds by the name and the member number only, not the phone,
+	// contacts, address or note: for a key without the customers' contacts,
+	// which could otherwise piece a number together (review a8647ba B-3).
+	NameOnly bool
 	// Status is "active", "temp" or "" for both.
 	Status string
 	Source string
@@ -122,12 +126,15 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 		where = append(where, "m.source = "+arg(f.Source))
 	}
 	if q := SearchText(f.Q, 100); q != "" {
-		cond := []string{"m.name ILIKE " + arg(like(q)), "m.contact ILIKE $" + strconv.Itoa(len(args)),
-			"m.address_line ILIKE $" + strconv.Itoa(len(args)), "m.note ILIKE $" + strconv.Itoa(len(args))}
+		cond := []string{"m.name ILIKE " + arg(like(q))}
+		if !f.NameOnly {
+			n := strconv.Itoa(len(args))
+			cond = append(cond, "m.contact ILIKE $"+n, "m.address_line ILIKE $"+n, "m.note ILIKE $"+n)
+		}
 		if n, err := strconv.Atoi(strings.TrimLeft(q, "0")); err == nil && n > 0 && n <= 99999999 {
 			cond = append(cond, "m.member_no = "+arg(n))
 		}
-		if d := onlyDigits(strings.TrimLeft(strings.NewReplacer(" ", "", "-", "").Replace(q), "+0")); d != "" {
+		if d := onlyDigits(strings.TrimLeft(strings.NewReplacer(" ", "", "-", "").Replace(q), "+0")); d != "" && !f.NameOnly {
 			cond = append(cond, "m.phone LIKE "+arg("%"+d+"%"))
 		}
 		where = append(where, "("+strings.Join(cond, " OR ")+")")
@@ -232,6 +239,13 @@ type MemberOrders struct {
 // A head office brand's member's orders are those at every outlet of it,
 // each with the store it was at (Q14).
 func (a *App) MemberOrderHistory(ctx context.Context, memberID int64, p Page) (*MemberOrders, error) {
+	return a.MemberOrderHistoryIn(ctx, memberID, nil, p)
+}
+
+// MemberOrderHistoryIn is MemberOrderHistory at these stores only (nil:
+// every outlet): a key sees the orders of the stores it reaches, not the
+// chain's others (review a8647ba B-2).
+func (a *App) MemberOrderHistoryIn(ctx context.Context, memberID int64, stores []int64, p Page) (*MemberOrders, error) {
 	var brandID int64
 	var phone string
 	err := a.DB.QueryRow(ctx, `SELECT brand_id, phone FROM store_members WHERE id=$1`, memberID).
@@ -246,9 +260,10 @@ func (a *App) MemberOrderHistory(ctx context.Context, memberID int64, p Page) (*
 	if err != nil {
 		return nil, err
 	}
-	const mine = `o.brand_id = ANY($1) AND (o.member_id=$2 OR ($3 <> '' AND o.customer_phone=$3))`
+	const mine = `o.brand_id = ANY($1) AND (o.member_id=$2 OR ($3 <> '' AND o.customer_phone=$3))
+		AND ($4::bigint[] IS NULL OR o.branch_id = ANY($4))`
 	out := &MemberOrders{Items: []MemberOrder{}}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE `+mine, outlets, memberID, phone).
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE `+mine, outlets, memberID, phone, stores).
 		Scan(&out.Total); err != nil {
 		return nil, err
 	}
@@ -258,8 +273,8 @@ func (a *App) MemberOrderHistory(ctx context.Context, memberID int64, p Page) (*
 			COALESCE(o.member_id = $2, false),
 			COALESCE((SELECT string_agg(i.name || ' ×' || i.qty, '、' ORDER BY i.id) FROM order_items i
 				WHERE i.order_id = o.id AND i.void_reason = ''), ''), o.branch_id, b.name, b.timezone
-		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+mine+` ORDER BY o.created_at DESC, o.id DESC LIMIT $4 OFFSET $5`,
-		outlets, memberID, phone, limit, offset)
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+mine+` ORDER BY o.created_at DESC, o.id DESC LIMIT $5 OFFSET $6`,
+		outlets, memberID, phone, stores, limit, offset)
 	if err != nil {
 		return nil, err
 	}

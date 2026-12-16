@@ -7,7 +7,7 @@
 //  - 查看 opens the key; 知道了 takes the dot off, the alert stays while it holds;
 //  - the owner hears of both in the platform's messages (平台消息);
 //  - the request log shows the country a call came from.
-// Usage: BASE_URL=http://localhost:8080 node e2e/open_alerts.cjs   (API with EMBED_WORKER=true)
+// Usage: BASE_URL=http://localhost:8080 node e2e/open_alerts.cjs   (API with EMBED_WORKER=true CF_IPCOUNTRY_TRUSTED=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 

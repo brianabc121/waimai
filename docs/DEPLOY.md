@@ -49,6 +49,7 @@ chmod 600 .env
 | `OTP_DEV_ECHO` | 保持 `false`。设成 `true` 会把验证码直接显示在页面上，只能用于演示 |
 | `OPEN_SANDBOX` | 保持 `false`。只有单独搭的开放接口沙箱站设 `true`，那里的密钥是 `hm_test_` 开头（第 27 节） |
 | `OPEN_SANDBOX_URL` | 搭了沙箱站就填它的地址（例如 `https://sandbox.order.example.com`），开发者页 `/developers` 会先请开发者去沙箱试；没搭就空着 |
+| `CF_IPCOUNTRY_TRUSTED` | 保持 `false`。只有域名开了 Cloudflare 代理（橙色云朵）、而且服务器只让 Cloudflare 连进来（防火墙只放 Cloudflare 的 IP，或用 Cloudflare Tunnel）时才设 `true`：开放接口这时才把 Cloudflare 给的 `CF-IPCountry` 当成调用国家，用于“密钥 1 小时内从 3 个以上国家调用”告警。源站能被直连时设了 `true`，冒用密钥的人可以自己填国家躲过告警（docs/OPEN_API_DESIGN.md 14.1 审查 a8647ba 第 2 批） |
 | `HTTP_PORT` | 保持 `127.0.0.1:8000`，只让本机的 Caddy 访问。**不要把 8000 端口开到公网**：Nginx 信任本机和 Docker 内网转来的顾客地址，直接开到公网的话别人能伪造地址绕过限流 |
 
 **启动检查**（docs/SECURITY_DESIGN.md Q16）：`PUBLIC_BASE_URL` 是 https 的正式地址时，`api` 和 `worker` 启动前会检查下面几条，任何一条不满足就**不启动**，日志里每条写一行 `REFUSED: …`（`docker compose logs api worker` 能看到）：
@@ -944,7 +945,7 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 | | 沙箱站 |
 |---|---|
 | 密钥 | 只认 `hm_test_` 密钥和测试接入方；正式站的在这里不认，反过来也一样；额度是正式站的一半 |
-| 注册 | 验证码直接显示在页面上（`OTP_DEV_ECHO=true`，不发短信）；新注册的店自带 7 个演示商品（带辣度、加料选项）、两张桌、门店周围 3 公里的配送区，马上就能调接口 |
+| 注册 | 开店注册的验证码直接显示在页面上（`OTP_DEV_ECHO=true`，不发短信）；重设密码、顾客登录、绑手机号的验证码和登录第二步的码**不显示**（只知道手机号的人不能接管别人的沙箱账号），忘了密码就重新注册一个；新注册的店自带 7 个演示商品（带辣度、加料选项）、两张桌、门店周围 3 公里的配送区，马上就能调接口 |
 | 外卖平台 | 平台管理员在沙箱后台另建接入方；接入方可以替门店接单、拒单、出餐、取消（`POST /platform/v1/sandbox/orders/{no}/accept`、`/reject`、`/ready`、`/cancel`），把整个流程和回调走一遍。这几个接口正式站没有 |
 | 地图 | 默认用测试的假地图（`GOOGLE_MAPS_API_KEY=stub`），不用申请谷歌密钥；想显示真地图就填真密钥 |
 | 平台管理员 | 每次重建由脚本按 `.env` 的 `ADMIN_PASSWORD` 重新建；**登录仍要验证器上的码**（页面不会显示验证码）。填了 `ADMIN_TWO_STEP_KEY` 的话每次重建后还是同一个验证器条目，不用重新扫码 |

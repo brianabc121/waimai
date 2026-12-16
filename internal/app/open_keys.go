@@ -125,7 +125,11 @@ type OpenKey struct {
 	OldUntil    *time.Time `json:"old_until,omitempty"`
 	AllBranches bool       `json:"all_branches"`
 	BranchIDs   []int64    `json:"branch_ids"`
-	Perms       []string   `json:"perms"`
+	// Reach is the stores it reaches now: its own list, or for every
+	// store the stores the person who set it owns, those opened later too
+	// (review a8647ba A-7)
+	Reach []int64  `json:"reach"`
+	Perms []string `json:"perms"`
 	// HQPerms is what it may do at the head office (§5.2), none for a key of
 	// the stores only.
 	HQPerms   []string         `json:"hq_perms"`
@@ -175,7 +179,8 @@ func (k *OpenKey) state(now time.Time) string {
 const openKeyCols = `k.id, k.merchant_id, k.name, k.mode, k.last4, k.old_last4, k.old_until, k.all_branches, k.branch_ids,
 	k.perms, k.money, k.money_caps, k.pii, k.allowed_ips, k.expires_at, k.created_by,
 	COALESCE((SELECT u.display_name FROM users u WHERE u.id = k.created_by), ''), k.created_at, k.updated_at,
-	k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip, k.user_id, k.hq_perms`
+	k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip, k.user_id, k.hq_perms,
+	CASE WHEN k.all_branches THEN open_owned_stores(k.scope_by, k.merchant_id) ELSE k.branch_ids END`
 
 func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 	k := &OpenKey{}
@@ -183,7 +188,8 @@ func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 	var caps []byte
 	if err := row.Scan(&k.ID, &k.MerchantID, &k.Name, &k.Mode, &last4, &oldLast4, &k.OldUntil, &k.AllBranches, &k.BranchIDs,
 		&k.Perms, &k.Money, &caps, &k.PII, &k.AllowedIPs, &k.ExpiresAt, &k.createdByID, &k.CreatedBy, &k.CreatedAt,
-		&k.UpdatedAt, &k.RevokedAt, &k.RevokeWhy, &k.PausedAt, &k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP, &k.UserID, &k.HQPerms); err != nil {
+		&k.UpdatedAt, &k.RevokedAt, &k.RevokeWhy, &k.PausedAt, &k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP, &k.UserID, &k.HQPerms,
+		&k.Reach); err != nil {
 		return nil, err
 	}
 	k.Hint = OpenKeyHint(k.Mode, last4)
@@ -197,6 +203,9 @@ func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 	_ = json.Unmarshal(caps, &k.MoneyCaps)
 	if k.BranchIDs == nil {
 		k.BranchIDs = []int64{}
+	}
+	if k.Reach == nil {
+		k.Reach = []int64{}
 	}
 	if k.Perms == nil {
 		k.Perms = []string{}
@@ -263,10 +272,7 @@ func canManageKey(u *User, k *OpenKey, all []int64) bool {
 		}
 	}
 	own := ownerStores(u, k.MerchantID)
-	reach := k.BranchIDs
-	if k.AllBranches {
-		reach = all
-	}
+	reach := k.reachOr(all)
 	if len(reach) == 0 {
 		return false
 	}
@@ -276,6 +282,19 @@ func canManageKey(u *User, k *OpenKey, all []int64) bool {
 		}
 	}
 	return true
+}
+
+// reachOr is the stores the key reaches: for every store, the stores the
+// person who set it owns (Reach, read with the key), or all when it was
+// not read (review a8647ba A-7).
+func (k *OpenKey) reachOr(all []int64) []int64 {
+	switch {
+	case !k.AllBranches:
+		return k.BranchIDs
+	case k.Reach != nil:
+		return k.Reach
+	}
+	return all
 }
 
 // branchMerchant is the merchant of a store.
@@ -313,11 +332,7 @@ func (a *App) OpenKeys(ctx context.Context, u *User, branchID int64) ([]*OpenKey
 		if err != nil {
 			return nil, err
 		}
-		reach := k.BranchIDs
-		if k.AllBranches {
-			reach = all
-		}
-		if !slices.ContainsFunc(reach, func(b int64) bool { return slices.Contains(own, b) }) {
+		if !slices.ContainsFunc(k.reachOr(all), func(b int64) bool { return slices.Contains(own, b) }) {
 			continue
 		}
 		k.CanManage = canManageKey(u, k, all)
@@ -521,13 +536,13 @@ func (a *App) CreateOpenKey(ctx context.Context, u *User, branchID int64, in Ope
 		// no role in any store's staff list
 		var userID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO users (username, password_hash, display_name, kind)
-			VALUES ($1, '!', $2, 'api') RETURNING id`, "api-"+strings.ToLower(token[len(token)-12:])+"-"+hexRand(4),
+			VALUES ($1, '!', $2, 'api') RETURNING id`, "api-"+hexRand(8),
 			"接口："+in.Name).Scan(&userID); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO api_keys (merchant_id, user_id, name, mode, hash, last4, all_branches, branch_ids,
-			perms, money, money_caps, pii, allowed_ips, expires_at, created_by, updated_by, hq_perms)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16) RETURNING id`,
+			perms, money, money_caps, pii, allowed_ips, expires_at, created_by, updated_by, scope_by, hq_perms)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$15,$16) RETURNING id`,
 			mid, userID, in.Name, mode, a.openKeyHash(token), token[len(token)-4:], in.AllBranches, in.BranchIDs, in.Perms,
 			in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID, in.HQPerms).Scan(&id); err != nil {
 			return err
@@ -605,21 +620,51 @@ func (a *App) UpdateOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 		return nil, err
 	}
 	caps, _ := json.Marshal(in.MoneyCaps)
+	now := time.Now()
+	// an expired key given a new date works again: one more working key,
+	// under the same 20 as a new one (review a8647ba A-6)
+	waking := k.ExpiresAt != nil && !now.Before(*k.ExpiresAt) && (in.ExpiresAt == nil || in.ExpiresAt.After(now))
+	var narrowed int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		if waking {
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM merchants WHERE id=$1 FOR UPDATE`, mid); err != nil {
+				return err
+			}
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE merchant_id=$1 AND revoked_at IS NULL
+				AND (expires_at IS NULL OR expires_at > now())`, mid).Scan(&n); err != nil {
+				return err
+			}
+			if n >= OpenKeyMax {
+				return errKeyLimit
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE api_keys SET name=$2, all_branches=$3, branch_ids=$4, perms=$5, money=$6, money_caps=$7,
-			pii=$8, allowed_ips=$9, expires_at=$10, updated_by=$11, updated_at=now(), hq_perms=$12 WHERE id=$1`,
+			pii=$8, allowed_ips=$9, expires_at=$10, updated_by=$11, scope_by=$11, updated_at=now(), hq_perms=$12 WHERE id=$1`,
 			k.ID, in.Name, in.AllBranches, in.BranchIDs, in.Perms, in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID,
 			in.HQPerms); err != nil {
 			return err
 		}
+		// the addresses it made narrow with it: its stores, the customers'
+		// contacts (review a8647ba D-2; what it may read is checked as each
+		// event goes out)
+		tag, err := tx.Exec(ctx, `UPDATE webhook_endpoints w SET pii = w.pii AND $2, all_branches = w.all_branches AND $3,
+			branch_ids = CASE WHEN $3 THEN w.branch_ids WHEN w.all_branches THEN $4::bigint[]
+				ELSE ARRAY(SELECT x FROM unnest(w.branch_ids) x WHERE x = ANY($4::bigint[]) ORDER BY x) END, updated_at = now()
+			WHERE w.key_id = $1 AND w.deleted_at IS NULL AND (w.pii AND NOT $2 OR NOT $3 AND (w.all_branches
+				OR EXISTS (SELECT 1 FROM unnest(w.branch_ids) x WHERE NOT x = ANY($4::bigint[]))))`, k.ID, in.PII, in.AllBranches, in.BranchIDs)
+		if err != nil {
+			return err
+		}
+		narrowed = tag.RowsAffected()
 		if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2 WHERE id=$1`, k.UserID, "接口："+in.Name); err != nil {
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "open_key.updated",
 			map[string]any{"key_id": k.ID, "name": in.Name, "perms": in.Perms, "hq_perms": in.HQPerms, "all_branches": in.AllBranches,
-				"branch_ids": in.BranchIDs, "money": in.Money, "pii": in.PII, "before": map[string]any{
+				"branch_ids": in.BranchIDs, "money": in.Money, "pii": in.PII, "webhooks_narrowed": narrowed, "before": map[string]any{
 					"perms": k.Perms, "hq_perms": k.HQPerms, "all_branches": k.AllBranches, "branch_ids": k.BranchIDs, "money": k.Money,
-					"pii": k.PII}})
+					"pii": k.PII, "expires_at": k.ExpiresAt}})
 	})
 	if err != nil {
 		return nil, err
@@ -783,8 +828,8 @@ func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error)
 	u := &User{ID: k.UserID, DisplayName: "接口：" + k.Name, Entry: EntryAPI, Roles: []BranchRole{}}
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, b.merchant_id, b.slug, b.currency, b.timezone, m.name
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
-		WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND ($2 OR b.id = ANY($3))
-		ORDER BY b.id`, k.MerchantID, k.AllBranches, k.BranchIDs)
+		WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND b.id = ANY($2)
+		ORDER BY b.id`, k.MerchantID, k.Reach)
 	if err != nil {
 		return nil, err
 	}
@@ -821,7 +866,7 @@ func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error)
 		}
 		if n >= 2 || n == 1 && kept {
 			h := HQRole{MerchantID: k.MerchantID, MerchantName: c.MerchantName, Role: RoleAPI, Perms: k.HQPerms,
-				GroupIDs: []int64{}, Branches: []int64{}, Stores: n, Groups: []string{}, AllStores: k.AllBranches}
+				GroupIDs: []int64{}, Branches: []int64{}, Stores: n, Groups: []string{}, AllStores: k.AllBranches && len(u.Roles) == n}
 			for _, r := range u.Roles {
 				h.Branches = append(h.Branches, r.BranchID)
 			}

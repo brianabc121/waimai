@@ -216,7 +216,13 @@ func (s *Server) memberOrders(c *gin.Context) {
 			fail(c, err)
 			return
 		}
-		l, err := s.App.MemberOrderHistory(c, id, queryPage(c))
+		// a key calling the back office's route sees the stores it reaches
+		// (review a8647ba B-2); staff see every outlet (CHAIN_DESIGN Q14)
+		var stores []int64
+		if u := currentUser(c); u.Entry == app.EntryAPI {
+			stores = keyReach(u)
+		}
+		l, err := s.App.MemberOrderHistoryIn(c, id, stores, queryPage(c))
 		reply(c, l, err)
 	}
 }

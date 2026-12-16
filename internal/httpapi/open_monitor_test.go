@@ -174,6 +174,9 @@ func TestOpenAlertsOverHTTP(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = a.DB.Exec(context.Background(), `DELETE FROM open_alerts WHERE key_id=$1`, kid)
 	})
+	// the site says every call comes through Cloudflare (review a8647ba A-12)
+	httpSrv.Cfg.CFCountryTrusted = true
+	t.Cleanup(func() { httpSrv.Cfg.CFCountryTrusted = false })
 	erp := newOpenCall(t, token)
 	erp.want(200, "", "GET", "/me", "CF-IPCountry", "sg")
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/open-keys/%d/revoke", f.branchID, kid),

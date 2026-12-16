@@ -177,10 +177,15 @@ func (s *Server) openBillBack(c *gin.Context, id int64, created bool) {
 		return
 	}
 	bid, _ := c.Get("open_branch")
-	v, err := s.openBillOf(c, b, s.branchTZ(c, bid.(int64)), openCaller(c).Key.PII)
+	k := openCaller(c).Key
+	v, err := s.openBillOf(c, b, s.branchTZ(c, bid.(int64)), k.PII)
 	if err != nil {
 		fail(c, err)
 		return
+	}
+	if k.PII && b.Order != nil {
+		// the table's order carries the customer's contacts (review a8647ba C2-4)
+		_ = s.App.NotePIIReads(c, k.ID, "order", []int64{b.Order.ID})
 	}
 	st := http.StatusOK
 	if created {

@@ -120,6 +120,12 @@ type Config struct {
 	// machine or network: for the browser tests' own receiver only, never on
 	// a server (docs/OPEN_API_DESIGN.md §6.8).
 	WebhookLocal bool
+	// CFCountryTrusted reads the country of an open API call from
+	// Cloudflare's CF-IPCountry: only when the site is behind Cloudflare
+	// and takes no calls that skip it (a tunnel, or a firewall letting only
+	// Cloudflare in); otherwise the caller writes it (review a8647ba A-12,
+	// F-5) and the country is left out.
+	CFCountryTrusted bool
 	// GeoTrustLocal counts a request from this machine with the name of an
 	// AI reading for someone as the AI's: for the browser tests only, never
 	// on a server (docs/SECURITY_REVIEW_NEW_MODULES.md R34).
@@ -295,6 +301,7 @@ func Load() Config {
 		SEONoIndex:         env("SEO_NOINDEX", ""),
 		NewsFetchLocal:     envBool("NEWS_FETCH_LOCAL", false),
 		WebhookLocal:       envBool("WEBHOOK_LOCAL", false),
+		CFCountryTrusted:   envBool("CF_IPCOUNTRY_TRUSTED", false),
 		GeoTrustLocal:      envBool("GEO_TRUST_LOCAL", false),
 		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),
 		PageCacheSeconds:   env("PAGE_CACHE_SECONDS", "60"),

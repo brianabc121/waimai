@@ -774,10 +774,19 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 		}
 		return "", Err(http.StatusBadGateway, "SMS_FAILED", "the code could not be sent")
 	}
-	if a.OTPDevEcho {
+	if a.echoCode(purpose) {
 		return code, nil
 	}
 	return "", nil
+}
+
+// echoCode: a code texted for this purpose is also given back to the caller
+// (OTP_DEV_ECHO: development and demos). On the open API's sandbox, on the
+// internet, only a new store's: a code for an account that is already
+// someone's (a new password, signing in, adding a number) would let anyone
+// who knows the number take it over (review a8647ba F-3).
+func (a *App) echoCode(purpose string) bool {
+	return a.OTPDevEcho && (!a.OpenSandbox || purpose == CodeMerchantSignup)
 }
 
 var errBadCode = Err(http.StatusUnprocessableEntity, "OTP_INVALID", "the code is wrong or expired")

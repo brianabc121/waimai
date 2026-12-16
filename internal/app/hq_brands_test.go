@@ -198,6 +198,12 @@ func TestChainBrands(t *testing.T) {
 	if hist.Total != 5 || stores[tt] != 2 || stores[s] != 2 || stores[u] != 1 || hist.Items[0].StoreName == "" {
 		t.Fatalf("000112's orders at every outlet: %+v", hist)
 	}
+	// a key of one outlet sees the orders there only (review a8647ba B-2)
+	mine, err := a.MemberOrderHistoryIn(ctx, m112.ID, []int64{u}, app.Page{})
+	noErr(t, err)
+	if mine.Total != 1 || len(mine.Items) != 1 || mine.Items[0].BranchID != u {
+		t.Fatalf("000112's orders through a key of Ortigas: %+v", mine)
+	}
 	nm, err := a.NewMember(ctx, u, 0, 0)
 	noErr(t, err)
 	if nm.No != 114 || nm.BrandID != tMain {

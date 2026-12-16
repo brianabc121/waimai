@@ -177,7 +177,8 @@ func (s *Server) openMembers(c *gin.Context) {
 		fail(c, app.OpenFieldError("sort", "new, recent, orders or spent"))
 		return
 	}
-	l, err := s.App.ListMembers(c, app.MemberFilter{BranchID: bid, BrandID: brand, Q: q, Status: c.Query("status"), Sort: sort, Page: p})
+	l, err := s.App.ListMembers(c, app.MemberFilter{BranchID: bid, BrandID: brand, Q: q, NameOnly: !k.PII, Status: c.Query("status"),
+		Sort: sort, Page: p})
 	if err != nil {
 		fail(c, err)
 		return
@@ -252,7 +253,7 @@ func (s *Server) openMemberOrders(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	l, err := s.App.MemberOrderHistory(c, id, p)
+	l, err := s.App.MemberOrderHistoryIn(c, id, keyReach(openCaller(c).User), p)
 	if err != nil {
 		fail(c, err)
 		return
@@ -285,10 +286,21 @@ func (s *Server) openBalances(c *gin.Context) {
 	if !ok {
 		return
 	}
-	credit, stored, out, err := s.openBalanceRows(c, bid, queryInt(c, "customer_id"), openCaller(c).Key.PII)
+	k := openCaller(c).Key
+	credit, stored, out, err := s.openBalanceRows(c, bid, queryInt(c, "customer_id"), k.PII)
 	if err != nil {
 		fail(c, err)
 		return
+	}
+	if k.PII {
+		// the numbers read whole leave a trace (review a8647ba B-8)
+		ids := make([]int64, 0, len(out))
+		for _, r := range out {
+			if id, err := strconv.ParseInt(r.CustomerID, 10, 64); err == nil {
+				ids = append(ids, id)
+			}
+		}
+		_ = s.App.NotePIIReads(c, k.ID, "customer", ids)
 	}
 	c.JSON(200, gin.H{"data": gin.H{"currency": credit.Currency, "balance_owed": credit.Owed,
 		"stored_principal": stored.Principal, "stored_bonus": stored.Bonus, "customers": out}})
@@ -317,27 +329,40 @@ func (s *Server) openBalanceRows(ctx context.Context, bid, cust int64, pii bool)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// the back office's lists mask the numbers already: the open API reads
+	// them as stored and masks them once, its own way (review a8647ba B-4)
+	ids := []int64{}
+	for _, h := range credit.Holders {
+		ids = append(ids, h.CustomerID)
+	}
+	for _, h := range stored.Holders {
+		ids = append(ids, h.CustomerID)
+	}
+	phones, err := s.App.CustomerPhones(ctx, ids)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	loc := storeLoc(s.branchTZ(ctx, bid))
 	rows := map[int64]*openBalanceView{}
 	order := []int64{}
-	row := func(id int64, phone string) *openBalanceView {
+	row := func(id int64) *openBalanceView {
 		if r := rows[id]; r != nil {
 			return r
 		}
-		r := &openBalanceView{CustomerID: sid(id), Phone: app.OpenMaskPhone(phone)}
+		r := &openBalanceView{CustomerID: sid(id), Phone: app.OpenMaskPhone(phones[id])}
 		if pii {
-			r.Phone = phone
+			r.Phone = phones[id]
 		}
 		rows[id] = r
 		order = append(order, id)
 		return r
 	}
 	for _, h := range credit.Holders {
-		r := row(h.CustomerID, h.Phone)
+		r := row(h.CustomerID)
 		r.Balance, r.Frozen = h.Balance, r.Frozen || h.Frozen
 	}
 	for _, h := range stored.Holders {
-		r := row(h.CustomerID, h.Phone)
+		r := row(h.CustomerID)
 		r.Principal, r.Bonus, r.Frozen = h.Principal, h.Bonus, r.Frozen || h.Frozen
 		r.LastTopup = tfmtp(loc, h.LastTopup)
 	}

@@ -79,6 +79,10 @@ type WebhookEndpoint struct {
 	Types       []string   `json:"types"`
 	AllBranches bool       `json:"all_branches"`
 	BranchIDs   []int64    `json:"branch_ids"`
+	// Reach is the stores it reaches now: its list, or for every store
+	// the stores its owner owns, or those of the key that made it (review
+	// a8647ba A-7, D-1)
+	Reach       []int64    `json:"reach"`
 	PII         bool       `json:"pii"`
 	Status      string     `json:"status"`
 	DisabledAt  *time.Time `json:"disabled_at"`
@@ -106,7 +110,9 @@ const webhookCols = `w.id, w.merchant_id, w.key_id, COALESCE(k.name, ''), w.url,
 	(SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id = w.id AND d.attempts > 0 AND d.status <> 'ok' AND d.last_at > now() - interval '24 hours'),
 	(SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id = w.id AND d.status = 'pending'),
 	(SELECT COALESCE(round(avg(d.last_ms)), 0)::int FROM webhook_deliveries d WHERE d.endpoint_id = w.id AND d.status = 'ok'
-		AND d.done_at > now() - interval '24 hours')`
+		AND d.done_at > now() - interval '24 hours'),
+	CASE WHEN NOT w.all_branches THEN w.branch_ids WHEN w.key_id IS NULL THEN open_owned_stores(w.scope_by, w.merchant_id)
+		WHEN k.all_branches THEN open_owned_stores(k.scope_by, k.merchant_id) ELSE k.branch_ids END`
 
 const webhookFrom = ` FROM webhook_endpoints w LEFT JOIN api_keys k ON k.id = w.key_id LEFT JOIN users u ON u.id = w.created_by`
 
@@ -115,12 +121,15 @@ func scanWebhook(row pgx.Row) (*WebhookEndpoint, error) {
 	var last4 string
 	if err := row.Scan(&w.ID, &w.MerchantID, &w.KeyID, &w.KeyName, &w.URL, &w.Note, &last4, &w.OldUntil, &w.Types,
 		&w.AllBranches, &w.BranchIDs, &w.PII, &w.Status, &w.DisabledAt, &w.DisabledWhy, &w.FailingFrom, &w.LastOKAt, &w.LastFailAt,
-		&w.CreatedBy, &w.CreatedAt, &w.UpdatedAt, &w.secret, &w.oldSecret, &w.Sent24, &w.Failed24, &w.Waiting, &w.AvgMs24); err != nil {
+		&w.CreatedBy, &w.CreatedAt, &w.UpdatedAt, &w.secret, &w.oldSecret, &w.Sent24, &w.Failed24, &w.Waiting, &w.AvgMs24, &w.Reach); err != nil {
 		return nil, err
 	}
 	w.Hint = "whsec_…" + last4
 	if w.BranchIDs == nil {
 		w.BranchIDs = []int64{}
+	}
+	if w.Reach == nil {
+		w.Reach = []int64{}
 	}
 	if w.OldUntil != nil && !w.OldUntil.After(time.Now()) {
 		w.OldUntil = nil
@@ -186,8 +195,8 @@ func (a *App) checkWebhookURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
-// tidyWebhook checks the input against the stores in reach (reach nil: the
-// merchant's all) and the events allowed.
+// tidyWebhook checks the input against the stores in reach (a key's, or
+// the stores the owner owns) and the events allowed.
 func (a *App) tidyWebhook(in *WebhookInput, all, reach []int64, allowed []string) error {
 	u, err := a.checkWebhookURL(in.URL)
 	if err != nil {
@@ -216,9 +225,6 @@ func (a *App) tidyWebhook(in *WebhookInput, all, reach []int64, allowed []string
 	}
 	slices.Sort(types)
 	in.Types = types
-	if reach == nil {
-		reach = all
-	}
 	if in.AllBranches {
 		if len(reach) != len(all) {
 			return ErrD(http.StatusForbidden, "FORBIDDEN", "all stores: only for whoever reaches every store", map[string]any{"field": "branch_ids"})
@@ -276,7 +282,7 @@ func (a *App) WebhookSecrets(ctx context.Context, w *WebhookEndpoint) ([]string,
 
 // canManageWebhook: the owner of every store it reaches.
 func canManageWebhook(u *User, w *WebhookEndpoint, all []int64) bool {
-	return canManageKey(u, &OpenKey{MerchantID: w.MerchantID, AllBranches: w.AllBranches, BranchIDs: w.BranchIDs}, all)
+	return canManageKey(u, &OpenKey{MerchantID: w.MerchantID, AllBranches: w.AllBranches, BranchIDs: w.BranchIDs, Reach: w.Reach}, all)
 }
 
 // Webhooks lists a merchant's addresses for the owner at a store.
@@ -296,10 +302,18 @@ func (a *App) Webhooks(ctx context.Context, u *User, branchID int64) ([]*Webhook
 	if err != nil {
 		return nil, err
 	}
+	// only those that reach a store the person owns, as the keys' list
+	// (review a8647ba D-8)
+	own := ownerStores(u, mid)
+	out := []*WebhookEndpoint{}
 	for _, w := range l {
+		if !slices.ContainsFunc(w.Reach, func(b int64) bool { return slices.Contains(own, b) }) {
+			continue
+		}
 		w.CanEdit = canManageWebhook(u, w, all)
+		out = append(out, w)
 	}
-	return l, nil
+	return out, nil
 }
 
 // WebhookByID reads an address of any merchant (the sender, the platform).
@@ -365,11 +379,15 @@ func (a *App) webhookAudit(ctx context.Context, tx pgx.Tx, by WebhookActor, acti
 }
 
 // CreateWebhook adds an address; its secret is returned this once. reach
-// and allowed are a key's stores and events (nil for the owner's).
+// and allowed are a key's stores and events (nil for the owner's: the
+// stores the owner owns, review a8647ba D-1).
 func (a *App) CreateWebhook(ctx context.Context, by WebhookActor, in WebhookInput, reach []int64, allowed []string) (*WebhookEndpoint, string, error) {
 	mid, all, err := a.webhookScope(ctx, by, in.Password)
 	if err != nil {
 		return nil, "", err
+	}
+	if by.Key == nil {
+		reach = ownerStores(by.User, mid)
 	}
 	if err := a.tidyWebhook(&in, all, reach, allowed); err != nil {
 		return nil, "", err
@@ -396,7 +414,7 @@ func (a *App) CreateWebhook(ctx context.Context, by WebhookActor, in WebhookInpu
 			return Err(http.StatusConflict, "TOO_MANY_WEBHOOKS", fmt.Sprintf("a merchant has at most %d addresses", MaxWebhooks))
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO webhook_endpoints (merchant_id, key_id, url, note, secret, secret_last4, types, all_branches,
-			branch_ids, pii, created_by) VALUES ($1,$2,$3,$4,'\x',$5,$6,$7,$8,$9,$10) RETURNING id`,
+			branch_ids, pii, created_by, scope_by) VALUES ($1,$2,$3,$4,'\x',$5,$6,$7,$8,$9,$10,$10) RETURNING id`,
 			mid, keyID, in.URL, in.Note, secret[len(secret)-4:], in.Types, in.AllBranches, in.BranchIDs, in.PII, createdBy).Scan(&id); err != nil {
 			return err
 		}
@@ -430,6 +448,11 @@ func (a *App) UpdateWebhook(ctx context.Context, by WebhookActor, id int64, in W
 	if err != nil {
 		return nil, err
 	}
+	scopeBy := int64(0)
+	if by.Key == nil {
+		// what it is to reach now: the stores the owner owns (review a8647ba D-1)
+		reach, scopeBy = ownerStores(by.User, mid), by.User.ID
+	}
 	if err := a.tidyWebhook(&in, all, reach, allowed); err != nil {
 		return nil, err
 	}
@@ -437,8 +460,9 @@ func (a *App) UpdateWebhook(ctx context.Context, by WebhookActor, id int64, in W
 		in.PII = by.Key.PII
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE webhook_endpoints SET url=$2, note=$3, types=$4, all_branches=$5, branch_ids=$6, pii=$7, updated_at=now()
-			WHERE id=$1`, id, in.URL, in.Note, in.Types, in.AllBranches, in.BranchIDs, in.PII); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE webhook_endpoints SET url=$2, note=$3, types=$4, all_branches=$5, branch_ids=$6, pii=$7,
+			scope_by=CASE WHEN $8::bigint = 0 THEN scope_by ELSE $8 END, updated_at=now()
+			WHERE id=$1`, id, in.URL, in.Note, in.Types, in.AllBranches, in.BranchIDs, in.PII, scopeBy); err != nil {
 			return err
 		}
 		return a.webhookAudit(ctx, tx, by, "webhook.updated", map[string]any{"webhook_id": id, "url": in.URL, "types": in.Types,
@@ -541,7 +565,7 @@ func (a *App) SetWebhookOn(ctx context.Context, by WebhookActor, id int64, on, b
 				if _, err := tx.Exec(ctx, `INSERT INTO webhook_deliveries (endpoint_id, event_id)
 					SELECT w.id, e.id FROM webhook_endpoints w JOIN open_events e ON e.merchant_id = w.merchant_id
 					WHERE w.id=$1 AND e.fanned_at IS NOT NULL AND e.created_at >= $2 AND e.created_at > now() - make_interval(days => $3)
-						AND e.type = ANY(w.types) AND (w.all_branches OR e.branch_id = ANY(w.branch_ids))
+						AND e.type = ANY(w.types) AND (w.all_branches OR e.branch_id = ANY(w.branch_ids)) AND `+webhookReachesSQL("e.branch_id")+`
 					ON CONFLICT DO NOTHING`, id, *from, WebhookResendDays); err != nil {
 					return err
 				}
@@ -748,6 +772,16 @@ func (a *App) ResendDelivery(ctx context.Context, w *WebhookEndpoint, deliveryID
 
 // ---- the sender's side ----
 
+// webhookReachesSQL: an address w gets an event at the store branch (a
+// column) while whoever set it still reaches the store: for every store,
+// the owner who set it owns the store; an address a key made, the key works
+// (not revoked, paused or expired) and reaches the store now (review a8647ba
+// A-7, D-2).
+func webhookReachesSQL(branch string) string {
+	return `(CASE WHEN w.key_id IS NULL THEN (NOT w.all_branches OR open_owner_of(w.scope_by, ` + branch + `))
+		ELSE open_key_reaches(w.key_id, ` + branch + `) END)`
+}
+
 // FanOutEvents hands the events not yet handed to the addresses that want
 // them: their merchant's, on, of their types and stores. Returns how many
 // events it looked at.
@@ -759,6 +793,7 @@ func (a *App) FanOutEvents(ctx context.Context) (int, error) {
 			INSERT INTO webhook_deliveries (endpoint_id, event_id)
 			SELECT w.id, ev.id FROM ev JOIN webhook_endpoints w ON w.merchant_id = ev.merchant_id
 			WHERE w.deleted_at IS NULL AND w.status = 'active' AND ev.type = ANY(w.types) AND (w.all_branches OR ev.branch_id = ANY(w.branch_ids))
+				AND `+webhookReachesSQL("ev.branch_id")+`
 			ON CONFLICT DO NOTHING),
 		up AS (UPDATE open_events SET fanned_at = now() WHERE id IN (SELECT id FROM ev) RETURNING 1)
 		SELECT count(*) FROM up`).Scan(&n)
@@ -1064,12 +1099,15 @@ func (a *App) AdminWebhooks(ctx context.Context, f AdminWebhookFilter) (*AdminWe
 		var last4, merchant string
 		if err := rows.Scan(&w.ID, &w.MerchantID, &w.KeyID, &w.KeyName, &w.URL, &w.Note, &last4, &w.OldUntil, &w.Types,
 			&w.AllBranches, &w.BranchIDs, &w.PII, &w.Status, &w.DisabledAt, &w.DisabledWhy, &w.FailingFrom, &w.LastOKAt, &w.LastFailAt,
-			&w.CreatedBy, &w.CreatedAt, &w.UpdatedAt, &w.secret, &w.oldSecret, &w.Sent24, &w.Failed24, &w.Waiting, &w.AvgMs24, &merchant); err != nil {
+			&w.CreatedBy, &w.CreatedAt, &w.UpdatedAt, &w.secret, &w.oldSecret, &w.Sent24, &w.Failed24, &w.Waiting, &w.AvgMs24, &w.Reach, &merchant); err != nil {
 			return nil, err
 		}
 		w.Hint = "whsec_…" + last4
 		if w.BranchIDs == nil {
 			w.BranchIDs = []int64{}
+		}
+		if w.Reach == nil {
+			w.Reach = []int64{}
 		}
 		out.Items = append(out.Items, AdminWebhookRow{WebhookEndpoint: w, Merchant: merchant})
 	}

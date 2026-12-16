@@ -238,6 +238,29 @@ type CreditFilter struct {
 	Customer int64
 }
 
+// CustomerPhones are customers' numbers as stored, by id: the open API
+// masks them its own way or gives them whole (review a8647ba B-4).
+func (a *App) CustomerPhones(ctx context.Context, ids []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT id, phone FROM customers WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var p string
+		if err := rows.Scan(&id, &p); err != nil {
+			return nil, err
+		}
+		out[id] = p
+	}
+	return out, rows.Err()
+}
+
 // StoreCreditOf is one customer's balance at the store (in the chain's
 // shared wallet when the store is in one), nil when they hold none: what
 // the open API's ?customer_id= and wallet.changed carry, whoever else holds
