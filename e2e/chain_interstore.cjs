@@ -127,8 +127,19 @@ await boss.reload()
 const row = (id) => boss.locator(`${tid('hq-is-panel')} tr[data-store="${id}"]`)
 await row(mainID).waitFor()
 const cell = async (id, f) => (await row(id).locator(`[data-f="${f}"]`).innerText()).replace(/\s+/g, ' ').trim()
-ok((await cell(mainID, 'in')) === '₱1,000' && /−₱1,000/.test(await cell(mainID, 'net')) && /替别的店拿着/.test(await cell(mainID, 'net')),
-  `总店 took ₱1,000 in and holds it: ${await row(mainID).innerText()}`)
+// Opened, the report first asks for the month to today on the browser's clock
+// and then, once it knows the wallet's (Manila), to today on that one. From
+// 16:00 to midnight UTC (CI's clock) Manila is a day ahead and the first
+// answer, without today's entries, is on the page for a moment: the first
+// line is waited for, the same as it is checked, instead of read at once.
+const settled = async (good, what) => {
+  for (const end = Date.now() + 10000; !(await good());) {
+    if (Date.now() > end) ok(false, await what())
+    await boss.waitForTimeout(200)
+  }
+}
+await settled(async () => (await cell(mainID, 'in')) === '₱1,000' && /−₱1,000/.test(await cell(mainID, 'net')) && /替别的店拿着/.test(await cell(mainID, 'net')),
+  async () => `总店 took ₱1,000 in and holds it: ${await row(mainID).innerText()}`)
 ok(/\+₱1,000/.test(await text(boss, `${tid('hq-is-held')} [data-f="more"]`)), 'customers hold ₱1,000 more')
 ok(/₱0\s*✓/.test(await text(boss, `${tid('hq-is-check')} [data-f="check"]`)), 'the check is ₱0 ✓')
 step('店间往来: 总店 收进 ₱1,000、往来 −₱1,000 (替别的店拿着); 顾客手里多 ₱1,000; 合计 ₱0 ✓')
@@ -140,8 +151,8 @@ must(await api(boss, 'POST', `/merchant/branches/${bgcID}/stored/${custID}/casho
   consent: 'in_person', expect: 100000 }), 'the payback at BGC 店')
 await boss.reload()
 await row(bgcID).waitFor()
-ok((await cell(bgcID, 'out')) === '₱1,000' && /\+₱1,000/.test(await cell(bgcID, 'net')) && /别的店欠本店/.test(await cell(bgcID, 'net')),
-  `BGC 店 paid ₱1,000 out and is owed it: ${await row(bgcID).innerText()}`)
+await settled(async () => (await cell(bgcID, 'out')) === '₱1,000' && /\+₱1,000/.test(await cell(bgcID, 'net')) && /别的店欠本店/.test(await cell(bgcID, 'net')),
+  async () => `BGC 店 paid ₱1,000 out and is owed it: ${await row(bgcID).innerText()}`)
 ok(/₱0/.test(await text(boss, `${tid('hq-is-sum')} [data-f="net"]`)), 'the stores together ₱0')
 ok(/₱0\s*✓/.test(await text(boss, `${tid('hq-is-check')} [data-f="check"]`)), 'the check is ₱0 ✓')
 await shot(boss, 'lsi02-report')

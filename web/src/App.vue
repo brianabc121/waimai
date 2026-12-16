@@ -11,14 +11,19 @@
 // computer a post opened from a list opens over it (§7): the list under the
 // window is the page the history entry remembers (plazaOverlay.ts). A job
 // opened from the jobs' list is shown beside it the same way (§10).
+//
+// On a computer the top bar's message button opens the messages in a window
+// over the page (imPop.ts); the window stays, hidden, once opened.
 import { computed, defineAsyncComponent, h, type Component, type VNode } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { OVER_PATH, overFrom } from './plazaOverlay'
 import { viewAsk } from './viewReason'
+import { imPop, popped } from './imPop'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
 const HomeGuide = defineAsyncComponent(() => import('./views/im/HomeGuide.vue'))
+const MessagesPopup = defineAsyncComponent(() => import('./views/im/MessagesPopup.vue'))
 const PlazaOverlay = defineAsyncComponent(() => import('./views/plaza/PlazaOverlay.vue'))
 // the platform says why it opens a conversation (docs/SECURITY_DESIGN.md SEC-8)
 const ViewReasonDialog = defineAsyncComponent(() => import('./views/admin/ViewReasonDialog.vue'))
@@ -71,5 +76,6 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
   </router-view>
   <PlazaOverlay v-if="under && overKind" :kind="overKind" :id="String(route.params.id)" />
   <ViewReasonDialog v-if="viewAsk.open" />
+  <MessagesPopup v-if="imPop.ever && !popped" />
   <CallLayer /><ClipToast /><HomeGuide />
 </template>

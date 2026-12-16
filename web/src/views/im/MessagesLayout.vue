@@ -5,13 +5,18 @@
 // /groups/12 …), so reloading, sharing and the browser's back all work. A
 // phone sees one page at a time, as before. On 1280 or wider the open
 // conversation's information is a third column, which can be put away (§6.16).
-import { computed, onBeforeUnmount, provide, ref } from 'vue'
+// In the window a computer's message button opens (imPop.ts) the window has
+// the red bar's place, and the numbers read here go to the page under it.
+import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
 import { IN_PANE, aboutFits, aboutShown, openConv, setAboutShown } from '../../im/pane'
 import CustomerNav from '../me/CustomerNav.vue'
 import InboxView from './InboxView.vue'
 import ConvAbout from './ConvAbout.vue'
+import { popped, tellPage } from '../../imPop'
+import { inboxCount } from '../../inboxBadge'
+import { me } from '../me/me'
 
 const route = useRoute()
 const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 768px)') : null
@@ -28,13 +33,16 @@ const third = computed(() => aboutFits.value && aboutShown.value && !!openConv.v
 
 // the inbox's own address: nothing is open on the right yet
 const home = computed(() => route.matched[route.matched.length - 1]?.meta.inbox === true)
+
+// a conversation read in the window takes its number off the page's message button
+if (popped) watch([inboxCount, () => me.profile?.unread], ([total, notices]) => tellPage({ unread: { total, notices } }))
 </script>
 
 <template>
   <!-- keyed: one store's or group's page is not reused for the next (review 58fcf7d M29, L43) -->
   <router-view v-if="!wide" :key="route.path" />
   <div v-else class="mlx warm" data-testid="messages-two" :data-open="home ? null : route.path">
-    <CustomerNav active="messages" />
+    <CustomerNav v-if="!popped" active="messages" />
     <div class="mlx-body" :class="{ three: third }">
       <aside class="mlx-list"><InboxView /></aside>
       <section class="mlx-chat" data-testid="messages-pane">

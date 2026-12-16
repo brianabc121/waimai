@@ -16521,5 +16521,7 @@
  "oa.w.t.order.refunded": "Commande remboursée (par le moyen de paiement, sur un solde ou reprise par une plateforme)",
  "oa.w.g.wallet": "Soldes et crédit prépayé",
  "oa.w.t.wallet.changed": "Le solde ou le crédit prépayé d'un client dans la boutique a changé (sans numéro de téléphone)",
- "oa.w.t.order.amount_mismatch": "Une commande envoyée par une plateforme n'a pas le même total que le nôtre (acceptée telle quelle, à vérifier)"
+ "oa.w.t.order.amount_mismatch": "Une commande envoyée par une plateforme n'a pas le même total que le nôtre (acceptée telle quelle, à vérifier)",
+ "ixp.full": "Plein écran",
+ "ixp.full_t": "Ouvrir les messages en plein écran dans un nouvel onglet"
 }
