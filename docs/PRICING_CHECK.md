@@ -314,10 +314,17 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 ### 2.2i 开放接口（编号 KF，“开放”的拼音；docs/OPEN_API_DESIGN.md 第 13 节）
 
-开放接口第四批上（接口动钱：退款、退货、结账优惠、桌台结账、代客下单改实收、外卖平台单的费用和扣款）**不改计价引擎、不另算钱**：稳定接口 `/open/v1` 和后台同款接口（密钥直接调 `/api/v1/merchant/…`）调的都是后台按钮的同一个函数（`Refund`、`VoidLine`、`SetOrderAdjustExpect`、`CloseTable`、`PlaceStaffOrder`、`AddPlatformFee`、`RecordPlatformDeduction`），金额照旧走 `loadMoney → choosePromo → priceMoney → saveMoney`，退款照旧按 D7a 分，退到店铺余额照旧记 `refund` 凭证（BALANCE_CHECK.md W 各条）。第四批下把储值（开始充值、确认收款、撤销充值、退储值）也接上，同样是后台的函数（`StartStaffTopup`、`ConfirmTopup`、`RevokeTopupKeyed`、`StoredCashout`），凭证照旧（BALANCE_CHECK.md 第 2.3 节 `topup`、`topup_revoke`、`stored_cashout`）。多出来的只有三件事，都不改任何金额：**先报价再动**（退款带 `expect`、结账优惠带 `expect_total`、退货带 `expected_version`、桌台结账带 `expected_manifest_version` 和打折后的 `expected_total`，服务器算的和带来的不一样回 409 `QUOTE_CHANGED` / `VERSION_CONFLICT`，什么都不写）；**同一个键只做一次**（接口的 `Idempotency-Key` 在门口按响应原文重放，进业务函数时换成 `open:<密钥号>:<键的哈希>` 当凭证的幂等键，同一个键再发回第一次的结果、不再记凭证）；**每天上限**（KF6）。KF1–KF5（平台推单的单价以平台为准、金额核对等）跟第五批加。
+开放接口第四批上（接口动钱：退款、退货、结账优惠、桌台结账、代客下单改实收、外卖平台单的费用和扣款）**不改计价引擎、不另算钱**：稳定接口 `/open/v1` 和后台同款接口（密钥直接调 `/api/v1/merchant/…`）调的都是后台按钮的同一个函数（`Refund`、`VoidLine`、`SetOrderAdjustExpect`、`CloseTable`、`PlaceStaffOrder`、`AddPlatformFee`、`RecordPlatformDeduction`），金额照旧走 `loadMoney → choosePromo → priceMoney → saveMoney`，退款照旧按 D7a 分，退到店铺余额照旧记 `refund` 凭证（BALANCE_CHECK.md W 各条）。第四批下把储值（开始充值、确认收款、撤销充值、退储值）也接上，同样是后台的函数（`StartStaffTopup`、`ConfirmTopup`、`RevokeTopupKeyed`、`StoredCashout`），凭证照旧（BALANCE_CHECK.md 第 2.3 节 `topup`、`topup_revoke`、`stored_cashout`）。多出来的只有三件事，都不改任何金额：**先报价再动**（退款带 `expect`、结账优惠带 `expect_total`、退货带 `expected_version`、桌台结账带 `expected_manifest_version` 和打折后的 `expected_total`，服务器算的和带来的不一样回 409 `QUOTE_CHANGED` / `VERSION_CONFLICT`，什么都不写）；**同一个键只做一次**（接口的 `Idempotency-Key` 在门口按响应原文重放，进业务函数时换成 `open:<密钥号>:<键的哈希>` 当凭证的幂等键，同一个键再发回第一次的结果、不再记凭证）；**每天上限**（KF6）。
+
+开放接口第五批上（外卖平台推单 `/platform/v1`，OPEN_API_DESIGN 第 7 节）**不改计价引擎**：推来的单照手录平台单（S9、D10、D11）建，`platformQuote` 和推单共用 `platformMoney`（行 → `priceMoney` → 佣金 `pricing.Commission` → 预计到账），建单共用 `insertPlatformOrder`；不同的只有一样——**每行的单价是平台推来的 `unit_price`，不是我们的平台价**（引擎的输入行换了，后面全部照旧）。下面 KF1–KF5 管推单。
 
 | 编号 | 规则 |
 |---|---|
+| KF1 | **推单的单价以平台为准，之后只用快照**（`PushOrder`、`matchPushLines`，表 `platform_push_lines`、`order_items.price_source = 'platform_push'`，检查 `money_check.go` 的 `checkPushedOrder`）：推单建的平台单每一行的单价 = 推单原文那一行的 `unit_price`（一份的价钱，已经含选项加价；选项只写进备注，不另加），行金额 = 单价 × 份数；推来的原样存一份在 `platform_push_lines`（按我们的订单行）。之后退货、取消、重放（R1–R3）都只用订单快照，不读我们的平台价。推单的单不能加单（`addon.go` 回 `INVALID_STATE`，平台那边取消重推）。检查：每一行价钱来源是平台推送、行金额 = 单价 × 份数、（商品，单价）是推来的某一行的；所有行份数和金额合计 = 推来的合计（退货拆出来的行也算） |
+| KF2 | **一个接入方的一个平台单号永远只有一张单**（`platform_pushes` 唯一约束 `(partner_id, platform_order_no)`，推单先拿 advisory 锁）：重推回 200 和第一次的单（`replayed: true`），内容变了也不改单、不改金额。检查：同一个接入方同一个号没有第二张单 |
+| KF3 | **金额核对只做标记，不改金额**（`platform_pushes.platform_paid`、`our_total`、`amount_check`，表上有约束 `(amount_check = 'mismatch') = (our_total <> platform_paid)`）：引擎算出的应付 ≠ 平台说的顾客实付 → 照收、标“金额不符”、发 `order.amount_mismatch`（带两边的数）；订单金额一个不动，商家确认平台少给了用现有的“记平台扣款”补（走 D7、D11）。检查：`our_total` = 建单那个事务最后一条金额流水的应付；标记和两边的数一致 |
+| KF4 | **对不上的行挂“未对应商品”**（`placeholderItem`：每家店一个 `menu_items.placeholder`，下架、在隐藏的“未对应商品”分类里，不进任何商品列表、已删除列表、批量和恢复；平台商品号以前对上过的看 `platform_item_maps`）：名字“椰子冻（Grab）”，单价 = 平台单价，照常分摊优惠和税、照常算佣金，不扣库存（没有配方）；事后对上只改对应表，**不改这张单的金额**。检查：`matched = 'none'` 的行在这家店的占位商品上、对上的行不在；没对上的行数 = 单上记的 `unmatched_lines` |
+| KF5 | **平台取消、平台扣款、平台给的佣金走现有平台单的路**（`PushCancel` → `closeOrder`；`PushAdjust` → `RecordPlatformDeduction`，幂等键按接入方 + 平台的扣款编号；佣金 → 手改佣金）：D7（退款合计 ≤ 应付）、D10、D11 照常；平台给了佣金就记成手改的佣金（原因“平台推送”），比商家应收还多 → 422 不建单（D11 预计到账 ≥ 0）；取消已交给骑手的单 → 409 `ALREADY_DELIVERED`，平台改走扣款。检查：平台给了佣金、店员也没改过（没有 `order.platform_commission` 审计）时，订单的佣金 = 给的、手改、原因“平台推送” |
 | KF6 | **接口动钱算进密钥当天的上限，超了整笔不做**（`keyMoneyMove`、`keyDiscountMove`，表 `api_money_moves`，检查 `money_check.go` 的 KF6，开放接口第四批上）：开了“动钱”的密钥每做一笔，在**同一个事务的最后**记一行：退款记这次退的金额，外卖平台扣款记扣的金额，平台费用记费用金额，退货记顾客少付的（`total_before − total_after`，变多记 0，跟着退掉的赠品不另记），结账优惠只记**比这个事务之前多给的**（打折 + 抹零或改实收，和订单上一条不是本事务写的金额流水比；同样的优惠再给一次记 0，拿掉优惠不还额度）；确认充值记收进来的本金（赠送不算，是店里送的），撤销充值记退出去的本金，退储值记退出去的钱（`paid_out`）；报价、开始充值（还没收钱）、售后单、删平台费用不记。按门店的币种、门店的营业日（门店时区的今天）加起来，加上这一笔超过密钥给这个币种设的上限（没设 = 0）就回 403 `API_MONEY_CAP`（带 currency、cap、used、amount），整个事务回滚：没有退款、没有凭证、不记数。没开“动钱”回 403 `KEY_NOT_ALLOWED`（why `money_off`）；后台同款接口里能动钱的只有清单 `keyMoneyOpen` 上的那些，别的动钱接口回 `KEY_NOT_ALLOWED`（why `money`）。人在后台点按钮不记、不受上限。密钥拿不到经理授权（`X-Approval` 不收），所以退到店铺余额的两条门店限制（一笔超过金额线要经理批、一个人一天超过上限要店主批）对密钥换成它自己的每天上限：退到余额本来就要勾“退到余额”权限，上限是店主设的（OPEN_API_DESIGN 6.6“只看有没有勾那项权限”）；人照旧按那两条。储值同理：充值超过门店的批准线，人要经理批，密钥要勾“退储值”（经理批的就是这项权限）；退储值超过 ₱2,000（老板线），密钥按它自己的上限。检查：订单上每一行 `api_money_moves` 是这张单自己的退款或平台扣款（`order_refunds` 同一个 id、同样的金额）或退货（`order_voids` 同样的少付金额），门店和币种是订单的；储值的每一行（`CheckWallet` 里的 `checkKeyStoredMoves`）是这家店这个币种的一笔充值（确认的记本金 = `topups.pay`，撤销的还要已撤销）或一笔退储值（`stored_cashouts.paid_out`）（样例 KF-B1、KF-B2，`TestOpenMoneyMoves`、`TestOpenStoredMoves` 每步 `checked` / `walletClean`） |
 
 ## 3. 必测场景清单
@@ -387,6 +394,11 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 59 | 集运商家店铺页“先估价”（规则 JY1–JY6，docs/PARCEL_DESIGN.md 第 23 节）：店铺页按重量尺寸估价，和比价页同一个箱子、同一个函数；只是显示，不建订单、不存东西 | 样例 S71；真库测试 `TestParcelStoreQuote`（3.6 kg 40 × 30 × 25、31 kg、什么都不填、和 `ShipCompare` 对数、长宽高只填一个和超过 1,000 kg 拒绝）；`web/tests/parcelpick.test.mjs`（挑数、最便宜最快）；e2e `ship.cjs`（店铺页填 5 kg 40 × 30 × 25 = 比价页的 1,140.00） |
 | 60 | 开放接口动钱（开放接口第四批上，规则 KF6、D7、D7a，BALANCE_CHECK.md 样例 KF-B2）：密钥每天 ₱5,000；自取单 300.00 顾客原因退茶 120.00 到店铺余额，`expect` 不对回 `QUOTE_CHANGED`，同一个键再发回第一次的退款、余额还是 120.00；另一单密钥退掉水（少付 180.00）、改实收 100.00（抹零 20.00，`expect_total` 不对回 `QUOTE_CHANGED`），同样的优惠再给一次不再记，当天合计 320.00；上限降到 400.00 后再退 100.00 → `API_MONEY_CAP`、没有退款；店员自己退不记；关掉“动钱” → `KEY_NOT_ALLOWED`；KF6 检查认出多记一分的退货；门店设“超过 10.00 要经理批、一人一天 30.00”，店员退 20.00 到余额要批，密钥（每天 100.00）退 20.00、再退 15.00 都行，再退 70.00 → `API_MONEY_CAP`。稳定接口和后台同款接口：退款报价和退款、退货报价和退货、结账优惠报价和设置、桌台结账带抹零、代客下单带改实收、平台费用和扣款，超了上限回 `API_MONEY_CAP`、退款还是一笔 | `TestOpenMoneyMoves`、`TestOpenKeyRefundIntoBalanceByItsCap`；httpapi `TestOpenMoneyWrites` |
 | 61 | 开放接口储值（开放接口第四批下，规则 KF6、W9、W14、W20，BALANCE_CHECK.md 样例 KF-B1）：门店“充 1,000 送 100”、可充自定义金额、批准线 2,000.00，密钥每天 5,000.00；甲按短信验证码充 1,000.00（本金 +1,000.00、赠送 +100.00），同一个键再发不再记、同一个键改付款方式 `IDEMPOTENCY_CONFLICT`；乙 3,500.00 超批准线密钥没勾退储值 `STORED_NEEDS_APPROVAL`、勾上就行；丙 1,000.00：4,500.00 + 1,000.00 > 5,000.00 → `API_MONEY_CAP`、没记凭证，老板在后台照样能确认；上限调到 20,000.00 后密钥撤销乙的 3,500.00、给乙退 3,000.00 储值（超老板线，按上限），重发不再退；KF6 认出多记一分的充值；关掉动钱 → `KEY_NOT_ALLOWED`。稳定接口开始/确认/撤销/退储值报价和退储值，后台同款撤销（要顾客联系方式），`wallet.changed` 不带手机号 | `TestOpenStoredMoves`；httpapi `TestOpenStoredWrites` |
+| 62 | 平台推单以平台单价建单（开放接口第五批上，规则 KF1、KF2、KF5、D7、D10、D11，样例 KF-S1）：Grab 推鸡 205.00 × 2（我们的平台价 203.00）+ 水 36.00、商家出资 50.00、平台出资 20.00、实付 376.00 → 应付 376.00、税 42.43、佣金 118.80、预计到账 277.20，金额核对 ok；同样内容重推、改了内容重推都回第一次的单；另一个接入方查不到、推不进；店铺原因退水 → 344.04、佣金 109.21；推单的单不能加单；骑手旧消息不覆盖新的；平台取消剩下的，再取消一次照旧；币种不对 `CURRENCY_MISMATCH` | `TestPlatformPushAtPlatformPrices`；httpapi `TestPlatformPushAPI` |
+| 63 | 平台推单金额不符（规则 KF3、KF5、D7、D11，样例 KF-S2）：平台说实付 375.50 → 照收 376.00、标“金额不符”、差 0.50、发 `order.amount_mismatch`；平台扣 0.50 → 预计到账 276.70；同一个扣款编号再发不再扣；扣得比单还多被拒；表约束不让标 ok，KF3 认出被改成平台数的应付 | `TestPlatformPushAmountMismatch` |
+| 64 | 平台推单有未对应商品（规则 KF4，样例 KF-S3）：鸡 205.00 × 2 + 椰子冻 45.00（g-555 没编号、没对上过）→ 椰子冻挂“未对应商品”、名字“椰子冻（Grab）”、应付 455.00、税 48.75、佣金 136.50；它不在已删除列表、不能恢复；KF4 认出改过的行数；店铺原因退掉这一行 → 410.00、佣金 123.00；g-555 对上茶以后，下一张单直接认成茶、单价还是平台的 | `TestPlatformPushUnmatchedLine` |
+| 65 | 平台推单给了佣金（规则 KF5、KF1、D11）：平台给 100.00 → 手改佣金、原因“平台推送”、预计到账 296.00；KF5 认出改过一分的佣金；给 396.01（比应收多）→ 422 不建单；KF1 认出推来的单价被改 | `TestPlatformPushGivenCommission` |
+| 66 | 在河马接单（OPEN_API_DESIGN 7.8）：推来是待接单，店员接单、出餐，平台骑手取走 → 交接完成；已交接再取消 → `ALREADY_DELIVERED`；店主断开 → `STORE_NOT_BOUND`；平台暂停接入方 | `TestPlatformPushStoreAccepts` |
 
 ---
 
@@ -1969,6 +1981,33 @@ BGC 店，自取，税率 0，没有服务费和包装费。总部活动“满 5
 | 8. 拿掉起送，宿务改成新币种 SGD，下发 | — | 马卡蒂、BGC 起送“不再下发”各 1 处；宿务 7 项全部放开、列在“币种不同，不下发”；之后马卡蒂可以把起送改成 300.00 |
 | 9. 总部开新店 Ortigas | 拿第 8 步那次（最后一次）的设置，没有起送 | 税 12% 另加、包装费 15.00、服务费 5%、出餐 20 分钟；下发记录多一条“新店 Ortigas” 6 项 |
 | 10. 直接改库：BGC 税率改成 0 | — | `CheckHQPrices` 查出 1 行 `LS14 store … tax …`；改回 0 行 |
+
+### KF-S1 平台推单以平台单价为准（`TestPricingCheckSamples`、`TestPlatformCommission`、真库测试 `TestPlatformPushAtPlatformPrices`，规则 KF1、KF2、KF5，docs/OPEN_API_DESIGN.md 第 13.3 节）
+
+门店同 S9：税 12%，平台单一律含税，没有服务费、配送费；Grab 加价 20%、取整到 1、佣金 30%（按商家出资后的商品金额）。我们的平台价：鸡 **203.00**、水 **36.00**。
+
+| 步骤 | 手算 | 结果 |
+|---|---|---|
+| 1. Grab 推来：鸡 × 2 单价 **205.00**（商家在 Grab 后台改过价）、水 × 1 36.00，商家出资 50.00、平台出资 20.00、平台说实付 376.00 | 小计 205.00 × 2 + 36.00 = 446.00；商家出资分摊 50 × 410 / 446 = 45.9641、50 × 36 / 446 = 4.0359，取到分 45.96 + 4.03 = 49.99，差 1 分给小数大的水 → **鸡 45.96 / 水 4.04**；净额 364.04 + 31.96 = 396.00，含税 396.00 × 12 / 112 = 42.4286 → **42.43**，分摊 39.0043、3.4243，差 1 分两行小数一样大给前面的 → **鸡 39.01 / 水 3.42**；应付 446.00 − 50.00 − 20.00 = **376.00**；佣金 30% × 396.00 = **118.80**，预计到账 **277.20** | 金额核对 ok `checked` |
+| 2. 同样内容重推；改了实付和行重推 | — | 都回第一次的单、`replayed`，金额不变 `checked` |
+| 3. 店铺原因退水 | 商家出资留鸡的 45.96；410.00 − 45.96 − 20.00 = **344.04**；税 364.04 × 12 / 112 = 39.0043 → **39.00**；佣金 30% × 364.04 = 109.212 → **109.21**，预计到账 364.04 − 109.21 = **254.83** | `checked` |
+| 4. 平台取消剩下的 | — | 已取消 `checked` |
+
+对比：如果按我们的平台价 203.00 算，应付是 372.00，每张单都会和平台差 4.00（所以单价以平台为准，OPEN_API_DESIGN Q8）。
+
+### KF-S2 金额对不上，照收单（真库测试 `TestPlatformPushAmountMismatch`，规则 KF3、KF5、D7、D11）
+
+同 KF-S1 第 1 步，但平台说实付 **375.50**。我们算的照旧：应付 **376.00**、税 42.43、佣金 118.80、预计到账 277.20（订单金额不改）；标“金额不符”，平台 375.50、我们 376.00，差 **0.50**，发 `order.amount_mismatch`。平台扣 0.50（`POST …/adjustments`，走 `RecordPlatformDeduction`）：退款合计 0.50 ≤ 应付 376.00（D7），预计到账 277.20 − 0.50 = **276.70**（≥ 0，D11）`checked`。
+
+### KF-S3 有一行商品对不上（`TestPricingCheckSamples`、`TestPlatformCommission`、真库测试 `TestPlatformPushUnmatchedLine`，规则 KF4）
+
+Grab 推来：鸡 × 2 单价 205.00；“椰子冻” × 1 单价 45.00（平台商品号 g-555，没有编号、以前没对上过）；没有优惠；平台说实付 455.00。
+
+| 步骤 | 手算 | 结果 |
+|---|---|---|
+| 1. 推来 | 椰子冻挂“未对应商品”、名字“椰子冻（Grab）”；小计 410.00 + 45.00 = **455.00**；税 455.00 × 12 / 112 = **48.75**（正好），分摊 43.9286、4.8214，差 1 分给小数大的鸡 → **鸡 43.93 / 椰子冻 4.82**；佣金 30% × 455.00 = **136.50**，预计到账 **318.50** | 未对应 1 行 `checked` |
+| 2. 店铺原因退掉椰子冻 | 410.00；税 410 × 12 / 112 = 43.9286 → **43.93**；佣金 **123.00**，预计到账 **287.00** | `checked` |
+| 3. 店员把 g-555 对上茶，再推一张只有 g-555 的单（实付 45.00） | 认成茶，单价还是平台的 45.00；税 4.82 | 未对应 0 行 `checked` |
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

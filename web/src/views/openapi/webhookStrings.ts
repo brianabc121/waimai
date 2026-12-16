@@ -132,6 +132,7 @@ extend({
   'oa.w.t.order.items_changed': ['订单商品变了（加单、退货）', 'Order items changed (add-ons, returns)'],
   'oa.w.t.order.cancelled': ['订单取消', 'Order cancelled'],
   'oa.w.t.order.refunded': ['订单退款（原路、余额、平台扣回）', 'Order refunded (back the way paid, to a balance, or taken back by a platform)'],
+  'oa.w.t.order.amount_mismatch': ['外卖平台推来的单金额和我们算的不一样（照收，等你核对）', "A platform's pushed order came to a different sum than ours (taken as it is, for you to check)"],
   'oa.w.t.item.updated': ['商品改了', 'Item changed'],
   'oa.w.t.item.sold_out': ['商品售罄', 'Item sold out'],
   'oa.w.t.item.back_in_stock': ['商品恢复供应', 'Item back in stock'],

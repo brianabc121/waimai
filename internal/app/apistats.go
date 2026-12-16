@@ -95,16 +95,17 @@ var apiRanges = map[string]struct {
 
 // APISources are what the API monitor tells apart by the route
 // (docs/OPEN_API_DESIGN.md §9.1 来源): the pages' API under /api/ (and
-// what matched no route), the open API under /open/; "" is all of it.
+// what matched no route), the open API under /open/ and the delivery
+// platforms' under /platform/; "" is all of it.
 var APISources = []string{"", "pages", "open"}
 
 // sourceSQL keeps the rows of a source; checkSource says it is one.
 func sourceSQL(source string) string {
 	switch source {
 	case "pages":
-		return ` AND route NOT LIKE '/open/%'`
+		return ` AND route NOT LIKE '/open/%' AND route NOT LIKE '/platform/%'`
 	case "open":
-		return ` AND route LIKE '/open/%'`
+		return ` AND (route LIKE '/open/%' OR route LIKE '/platform/%')`
 	}
 	return ""
 }

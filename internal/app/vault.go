@@ -85,6 +85,10 @@ var vaultPurposes = map[string]vaultPurpose{
 	"paste": {monthly: true, keepDays: pasteReportDays},
 	// the platform's cases made from them, numbers made up: kept while they are
 	"paste_case": {},
+	// what a delivery platform pushed, as it came (platform_pushes.body,
+	// docs/OPEN_API_DESIGN.md §9.3): kept 30 days, its month's key 30 days
+	// after the month
+	"platform_push": {monthly: true, keepDays: pushBodyDays},
 }
 
 // noMonth is the month of a purpose's one key.

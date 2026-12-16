@@ -960,7 +960,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 事 | 怎么做的 |
 |---|---|
 | 事件怎么来（发件箱） | 数据库触发器在改动的同一个事务里写 `open_events`（订单新建/状态/商品增减/取消、商品改了/售罄/恢复、会员新建/修改、门店营业状态和营业时间、开台/结账、出入库单生效、库存低于提醒线、新评价），改失败就没有事件。商户有没作废的密钥或者有 Webhook 地址才写，没人听的店一行都不写。每行只记是什么、哪家店、哪个对象、改之前的几个字段（`previous`），对象本身发的时候再读。 |
-| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`（第四批上已加）、`wallet.changed`（第四批下已加），`order.amount_mismatch` 跟第五批，`export.ready` 跟第六批。 |
+| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`（第四批上已加）、`wallet.changed`（第四批下已加），`order.amount_mismatch`（第五批上已加），`export.ready` 跟第六批。 |
 | 地址 | 商家后台 `/merchant/branches/{店}/webhooks`（只有店主，建、改、换密钥、停用、启用、删除都要再输密码，和密钥一样要两步验证）；稳定接口 `/open/v1/webhooks`（密钥只管自己建的）。每个商户最多 10 个；必须 `https://`、互联网上的地址（IP 不能是内网，`localhost`、`.local`、`.internal`、没点的主机名都不行，不能带用户名密码）；勾事件、勾门店或“全部门店”、备注。 |
 | 签名密钥 | `whsec_` + 24 字节随机数（base64），只在建好/换密钥那次的回答里出现；库里用 `DATA_KEY` 加密存（发的时候要用来算签名）。换密钥后旧的再签 7 天，两个签名空格隔开一起发。稳定接口带幂等键重发建地址/换密钥时，存下来的回答里密钥被换成 `whsec_hidden_when_sent_again`（不在幂等表里留明文），丢了就再换一个。 |
 | 密钥建的地址 | 只能勾密钥能碰的店；只能勾密钥读得到的事件（订单 `order.view`、会员 `member.view`、堂食 `table.use`、库存 `inventory.daily/manage`，商品、门店、评价谁都能读）；顾客联系方式跟密钥的开关走。密钥作废，它建的地址一起删。店主在后台也看得到这些地址（标着哪把密钥建的）。 |
@@ -1017,6 +1017,27 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 商家页 | Webhook 面板多一组“余额和储值”（`oa.w.g.wallet`、`oa.w.t.wallet.changed`，12 种语言） |
 | 金额验算 | PRICING_CHECK 第 2.2i 节 KF6 补上储值、第 3 节第 61 格；`TestOpenStoredMoves`（app）、`TestOpenStoredWrites`（httpapi） |
 | 余额验算 | BALANCE_CHECK 第 4 节 KF-B1（`TestOpenStoredMoves`：充 1,000 送 100 记 `topup` 本金 +1,000.00、赠送 +100.00，同一个键再发不再记；4,500.00 + 1,000.00 超 5,000.00 回 `API_MONEY_CAP` 不记；撤销 3,500.00、退储值 3,000.00；最后 `store_topup` −5,000.00、`store_bonus` −200.00、`store_cashout` +3,000.00），每步 `walletClean`；没有新凭证种类 |
+
+**第五批上（迁移 00279）**：外卖平台推单的后端：接入方和令牌、绑定码、推单、查单、取消、骑手、平台扣款，接入方自己的额度；平台后台“接入方”和商家“外卖平台接入”的接口。回调、商品目录、商品对应、页面、e2e 在第五批下。
+
+| 事 | 怎么做的 |
+|---|---|
+| 接入方 | 表 `open_partners`（关联的外卖平台、`client_id`、密钥只存 HMAC 和后 4 位、换密钥后旧的再用 24 小时、接单方式 auto/store、来源 IP、回调地址、状态 active/paused/disabled）。平台后台接口 `/api/v1/admin/open-api/partners`：列表、新建（密钥只回这一次）、改、换密钥、暂停/恢复/停用（要写原因；停用删掉令牌、断开它连的店）。改了、暂停了，各台服务器 10 秒内认（`ForgetPartner` 先清本台） |
+| 令牌 | `POST /platform/v1/oauth/token`（OAuth 2.0 client credentials：表单、JSON、HTTP Basic 都收），1 小时令牌 `hp_tok_…`，表 `open_partner_tokens` 只存 HMAC；错的 client_id/密钥算进“同一个 IP 一分钟错 10 次锁 15 分钟”；同一个 IP 每秒最多 2 次、突发 10 |
+| 绑定码 | 商家接口 `POST /api/v1/merchant/branches/{bid}/platform-bindings/code`（只有老板、开了两步验证、再输一次密码；品牌要先开了这个平台）→ 8 位码 `ABCD-EFGH`，30 分钟、只能用一次，新码让旧码作废；`GET …/platform-bindings` 看各品牌各平台连的谁、店号、什么时候；`DELETE …/platform-bindings/{brand}/{platform}` 断开。平台 `POST /platform/v1/bindings`（码 + 店号）写进 `branch_platforms.shop_ref`，记 `partner_id`、`bound_at`；同一个平台的同一个店号已经连了别的店 → 409 `SHOP_TAKEN`；码是别的平台的 → 403 `PLATFORM_NOT_YOURS`。连上以后门店的“外卖平台”设置页再保存不会改掉店号（`SaveBranchPlatforms`） |
+| 推单 | `POST /platform/v1/orders`：照 7.4 的格式；先按平台单号拿 advisory 锁再查重（KF2）；店号找门店（要已连、要是这个接入方的平台）；币种不对 422 `CURRENCY_MISMATCH`；商品按编号 → 以前对上过（`platform_item_maps`）→ 挂“未对应商品”（KF4）；单价用平台的（KF1）；和手录平台单共用 `platformMoney`、`insertPlatformOrder`；金额核对（KF3）；平台给了佣金记成手改的佣金（KF5），比应收还多回 422；原文加密存 30 天（保险库用途 `platform_push`，每天清理把过期的原文置空）；新建回 201，重推回 200 和 `replayed: true` |
+| 其余接口 | `GET /platform/v1/orders/{no}`（状态 pending/accepted/ready/completed/cancelled/rejected、我们的金额、佣金、扣款、预计到账）；`POST …/cancel`（带原因，已交给骑手 409 `ALREADY_DELIVERED`，取消过的再取消回同样的结果）；`POST …/rider`（assigned/arrived/picked_up/delivered/failed，`occurred_at` 比已记的旧就忽略、回 `ignored: true`；取走或送达时出好餐的单自动交接）；`POST …/adjustments`（金额、原因、平台的扣款编号；同一个编号只记一次）；`GET /platform/v1/stores/{shop}/status`（open/paused/closed）；`DELETE /platform/v1/bindings/{shop}`（平台下线这家店） |
+| 单号里不能有 / （我定的） | 平台单号和店号会放进网址，推单和绑定时不收带 `/` 的，回 422 写明字段 |
+| 未对应商品（我定的） | 每家店一个隐藏商品 `menu_items.placeholder`（下架、在隐藏分类“未对应商品”里，属于这家店）：不进商品列表、已删除列表、批量操作和恢复，不发 `item.*` 事件，不扣库存。行名“椰子冻（Grab）”。选项第五批上只按编号对（对不上写进行备注“未对应选项：大份”），按名字对和页面上对一下在第五批下 |
+| 推单的单不能加单（我定的） | 推来的单是平台的，加单在平台那边取消重推（7.7）；退货照常（拆出来的行保留价钱来源） |
+| 接单方式 | `auto` 推来就接单（`acceptTx`，照手录平台单）；`store` 推来是待接单，店员在订单台接或拒 |
+| 谁做的 | 审计里推单、取消、骑手、扣款、连店记成“系统（经由平台）”，详情带接入方编号和名字；断开记老板 |
+| 额度（7.9、8.2） | 推单单独一个桶：每个接入方每秒 30、突发 60，每家店每分钟 30（`push_store`，按店号）；其余调用每秒 20、突发 40，每 15 分钟 20,000 次（**不算推单**）；同时 20 个；测试凭证减半。额度规则多了 `partner` 范围和 `push`、`push_store`、`calls`、`catalog` 四层（`default` 范围也能改这四层的默认值；接入方的 `quarter`、`concurrent` 默认值不在 `default` 范围里改，按接入方单独设）。`GET /admin/open-limits` 多回 `partner_layers`、`partner_design`、`partner_defaults` |
+| 忙时让路（8.5） | 其余调用和开放接口一样忙时回 503；推单只在**非常忙**（数据库连接全占满，或最近 1 分钟 P95 超过 3 秒）才回 503 + `Retry-After: 5`；同时在跑的推单可以用到数据库连接的四分之三（其余开放接口一半） |
+| 记录和监控 | 每次调用照开放接口记进请求记录和分钟统计，带 `partner_id` 和门店；API 监控的“开放接口”来源包括 `/platform/`；Nginx 加 `location /platform/`（和 `/open/` 一样的总闸、去掉 Cookie、1 MB） |
+| 事件 | `order.amount_mismatch`（迁移 00279 在 `platform_pushes` 上的触发器，带 `platform_paid`、`our_total`）；Webhook 18 种；商家 Webhook 面板加这一项（12 种语言） |
+| 金额验算 | PRICING_CHECK 第 2.2i 节 KF1–KF5、第 3 节第 62–66 格、第 4 节 KF-S1、KF-S2、KF-S3；引擎样例在 `TestPricingCheckSamples`、`TestPlatformCommission`（手算，含退货那一步）；真库 `TestPlatformPushAtPlatformPrices`、`TestPlatformPushAmountMismatch`、`TestPlatformPushUnmatchedLine`、`TestPlatformPushGivenCommission`、`TestPlatformPushStoreAccepts`（每步 `checked`，KF1、KF3、KF4、KF5 各有一次改库被认出来）；httpapi `TestPlatformPushAPI` |
+| 余额验算 | 推单不动余额（平台单不收余额、不退到余额），没有新凭证 |
 
 ---
 

@@ -111,9 +111,10 @@ func bulkItemsTx(ctx context.Context, tx pgx.Tx, branchID int64, ids []int64, ac
 	if len(order) == 0 || len(order) > BulkMax {
 		return nil, ErrValidation("pick 1 to 1000 goods")
 	}
-	// the fees an order carries (服务费, 集运费用) are not goods on the list
+	// the fees an order carries (服务费, 集运费用) are not goods on the list,
+	// nor the hidden 未对应商品 of pushed platform orders
 	rows, err := tx.Query(ctx, `SELECT id, name, code, published, sold_out, archived, hq_item_id IS NOT NULL, must_sell, hq_off
-		FROM menu_items WHERE branch_id=$1 AND id = ANY($2) AND kind <> 'fee' ORDER BY id FOR UPDATE`, branchID, order)
+		FROM menu_items WHERE branch_id=$1 AND id = ANY($2) AND kind <> 'fee' AND NOT placeholder ORDER BY id FOR UPDATE`, branchID, order)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +278,7 @@ func (a *App) DeletedItems(ctx context.Context, branchID int64) ([]DeletedItem, 
 	rows, err := a.DB.Query(ctx, `SELECT i.id, i.category_id, c.name, i.code, i.name, i.name_en, i.image_url, i.price, i.kind,
 			i.archived_at, coalesce(u.display_name, ''), coalesce(u.is_platform_admin, false)
 		FROM menu_items i JOIN menu_categories c ON c.id = i.category_id LEFT JOIN users u ON u.id = i.archived_by
-		WHERE i.branch_id=$1 AND i.archived AND i.hq_item_id IS NULL AND i.kind <> 'fee'
+		WHERE i.branch_id=$1 AND i.archived AND i.hq_item_id IS NULL AND i.kind <> 'fee' AND NOT i.placeholder
 		ORDER BY i.archived_at DESC NULLS LAST, i.id DESC LIMIT $2`, branchID, BulkMax)
 	if err != nil {
 		return nil, err

@@ -186,6 +186,18 @@ func quoteAddon(ctx context.Context, q Querier, b *Branch, o *lockedOrder, in Ad
 		return nil, err
 	}
 	service := o.ServiceType
+	// a pushed platform order is the platform's: its lines are at the
+	// platform's own prices (docs/OPEN_API_DESIGN.md KF1, §7.7), changed only
+	// by cancelling and pushing it again
+	if pp != nil {
+		var pushed bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform_pushes WHERE order_id=$1)`, o.ID).Scan(&pushed); err != nil {
+			return nil, err
+		}
+		if pushed {
+			return nil, ErrInvalidState("a pushed platform order is changed on the platform")
+		}
+	}
 	if pp != nil && !customer {
 		var pickup string
 		if err := q.QueryRow(ctx, `SELECT platform_pickup FROM orders WHERE id=$1`, o.ID).Scan(&pickup); err != nil {

@@ -189,6 +189,14 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if keyMoves > 0 {
 		fail("KF6 %d key money moves that are not the order's own refund or void for the same amount", keyMoves)
 	}
+	// KF1–KF5 a pushed platform order (docs/OPEN_API_DESIGN.md §13.2)
+	var pushed bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform_pushes WHERE order_id=$1)`, orderID).Scan(&pushed); err != nil {
+		return nil, err
+	}
+	if pushed {
+		bad = append(bad, a.checkPushedOrder(ctx, orderID)...)
+	}
 	// D14 a platform order was taken by a shop its brand has on the platform,
 	// and its commission is that platform's (the rate on the row is the
 	// brand's shop's when placed, docs/MULTI_BRAND_DESIGN.md §11.2).
@@ -644,4 +652,93 @@ func (a *App) CheckAllBrandViews(ctx context.Context, days int) (int, map[int64]
 		}
 	}
 	return len(list), bad, nil
+}
+
+// checkPushedOrder checks the rules of an order a partner pushed (KF1–KF5).
+func (a *App) checkPushedOrder(ctx context.Context, orderID int64) []string {
+	var bad []string
+	fail := func(f string, args ...any) { bad = append(bad, fmt.Sprintf(f, args...)) }
+	// KF1 each line at the platform's unit price as pushed, nothing else:
+	// every line of the order came from the push (a partial void splits a
+	// line, the voided part keeps its price), the quantities add up to
+	// what was pushed, no line is at a price or of an item not pushed
+	var lines, badLines int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE i.price_source <> 'platform_push'
+			OR i.line_total <> i.unit_price * i.qty
+			OR NOT EXISTS (SELECT 1 FROM platform_push_lines l JOIN order_items p ON p.id = l.order_item_id
+				WHERE l.order_id = i.order_id AND p.item_id = i.item_id AND l.unit_price = i.unit_price))
+		FROM order_items i WHERE i.order_id=$1`, orderID).Scan(&lines, &badLines); err != nil {
+		return append(bad, "KF1 "+err.Error())
+	}
+	if badLines > 0 {
+		fail("KF1 %d of %d lines are not at the platform's pushed price", badLines, lines)
+	}
+	var pushedQty, orderQty, pushedPrice int64
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(qty), 0), COALESCE(sum(l.unit_price * l.qty), 0) FROM platform_push_lines l WHERE l.order_id=$1`,
+		orderID).Scan(&pushedQty, &pushedPrice); err != nil {
+		return append(bad, "KF1 "+err.Error())
+	}
+	var orderPrice int64
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(qty), 0), COALESCE(sum(line_total), 0) FROM order_items WHERE order_id=$1`,
+		orderID).Scan(&orderQty, &orderPrice); err != nil {
+		return append(bad, "KF1 "+err.Error())
+	}
+	if pushedQty != orderQty || pushedPrice != orderPrice {
+		fail("KF1 lines add up to %d pieces for %d, pushed %d pieces for %d", orderQty, orderPrice, pushedQty, pushedPrice)
+	}
+	// KF2 one order a number of a partner (the table's key holds it)
+	var twins int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM platform_pushes x JOIN platform_pushes y
+		ON y.partner_id = x.partner_id AND y.platform_order_no = x.platform_order_no AND y.order_id <> x.order_id
+		WHERE x.order_id=$1`, orderID).Scan(&twins); err != nil {
+		return append(bad, "KF2 "+err.Error())
+	}
+	if twins > 0 {
+		fail("KF2 %d other orders have the same number of the partner", twins)
+	}
+	// KF3 our total is what the order came to when it was made; 金额不符
+	// when and only when it is not what the platform said
+	var ours, paid, placed int64
+	var check string
+	if err := a.DB.QueryRow(ctx, `SELECT pp.our_total, pp.platform_paid, pp.amount_check,
+			(SELECT e.total FROM order_money_events e WHERE e.order_id = pp.order_id AND e.tx = (SELECT f.tx FROM order_money_events f
+				WHERE f.order_id = pp.order_id ORDER BY f.id LIMIT 1) ORDER BY e.id DESC LIMIT 1)
+		FROM platform_pushes pp WHERE pp.order_id=$1`, orderID).Scan(&ours, &paid, &check, &placed); err != nil {
+		return append(bad, "KF3 "+err.Error())
+	}
+	if ours != placed {
+		fail("KF3 our total %d is not what the order came to when it was made, %d", ours, placed)
+	}
+	if (check == "mismatch") != (ours != paid) {
+		fail("KF3 marked %s with ours %d and the platform's %d", check, ours, paid)
+	}
+	// KF4 a line not matched hangs on the store's 未对应商品, a matched one
+	// on an item of ours; the count on the order is theirs
+	var wrongHang, none, counted int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE (l.matched = 'none') <> m.placeholder OR m.branch_id <> i.branch_id),
+			count(*) FILTER (WHERE l.matched = 'none'), (SELECT unmatched_lines FROM platform_pushes WHERE order_id=$1)
+		FROM platform_push_lines l JOIN order_items i ON i.id = l.order_item_id JOIN menu_items m ON m.id = i.item_id
+		WHERE l.order_id=$1`, orderID).Scan(&wrongHang, &none, &counted); err != nil {
+		return append(bad, "KF4 "+err.Error())
+	}
+	if wrongHang > 0 || none != counted {
+		fail("KF4 %d lines on the wrong item; %d not matched, the order says %d", wrongHang, none, counted)
+	}
+	// KF5 the commission the platform gave is the order's, typed in as
+	// 平台推送, unless staff changed it since
+	var given *int64
+	var amount int64
+	var manual bool
+	var reason string
+	var changed bool
+	if err := a.DB.QueryRow(ctx, `SELECT pp.commission_given, f.amount, f.manual, f.reason,
+			EXISTS (SELECT 1 FROM audit_logs g WHERE g.order_id = pp.order_id AND g.action = 'order.platform_commission')
+		FROM platform_pushes pp JOIN order_platform_fees f ON f.order_id = pp.order_id AND f.kind = 'commission'
+		WHERE pp.order_id=$1`, orderID).Scan(&given, &amount, &manual, &reason, &changed); err != nil {
+		return append(bad, "KF5 "+err.Error())
+	}
+	if given != nil && !changed && (amount != *given || !manual || reason != PushCommissionReason) {
+		fail("KF5 the platform gave a commission of %d, the order has %d (typed %v, %q)", *given, amount, manual, reason)
+	}
+	return bad
 }

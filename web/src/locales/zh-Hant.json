@@ -16520,5 +16520,6 @@
 "oa.money_used":"今天已用 {used}",
 "oa.w.t.order.refunded":"訂單退款（原路、餘額、平臺扣回）",
 "oa.w.g.wallet":"餘額和儲值",
-"oa.w.t.wallet.changed":"顧客在本店的餘額或儲值變了（不帶手機號）"
+"oa.w.t.wallet.changed":"顧客在本店的餘額或儲值變了（不帶手機號）",
+"oa.w.t.order.amount_mismatch":"外賣平臺推來的單金額和我們算的不一樣（照收，等你核對）"
 }
