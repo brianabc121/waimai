@@ -773,6 +773,9 @@ func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 			}
 			return changed()
 		}
+		if err := a.importImageLinks(ctx, branchID, hq, rows); err != nil {
+			return err
+		}
 		var resolve func(*ImportRow)
 		if hq != nil {
 			hc, err := loadHQImportContext(ctx, tx, *hq)

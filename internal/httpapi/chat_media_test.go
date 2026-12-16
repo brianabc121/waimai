@@ -282,4 +282,24 @@ func TestChatVideoSealed(t *testing.T) {
 	if st, _, _ := other.raw("/chat-media/" + token); st != 404 {
 		t.Fatalf("another customer: %d", st)
 	}
+
+	// a voice message goes to the bucket too, sealed, and plays the same
+	voice := recording(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "libopus", "voice.webm")
+	st, up = raw(t, cust, "/customer/im/"+bIM+"/voice", voice)
+	if st != 200 || up["token"] == "" {
+		t.Fatalf("voice: %d %v", st, up)
+	}
+	vtok := up["token"].(string)
+	var vb, vk string
+	if err := a.DB.QueryRow(ctx, `SELECT u.bucket, u.key FROM chat_media c JOIN uploads u ON u.token = c.object
+		WHERE c.token=$1 AND c.content IS NULL AND c.sealed_key IS NOT NULL AND u.kind='chat_voice'`, vtok).Scan(&vb, &vk); err != nil {
+		t.Fatalf("the voice message is not in the bucket: %v", err)
+	}
+	if held, err := m.Get(ctx, storage.Bucket(vb), vk, 4<<20, ""); err != nil || vb != "private" || held[0] != 2 || bytes.Contains(held, []byte("ftyp")) {
+		t.Fatalf("in the bucket %s %s: %d bytes %v", vb, vk, len(held), err)
+	}
+	cust.want(200, "", "POST", "/customer/im/"+bIM+"/messages", map[string]any{"data": fmt.Sprintf(`{"t":"voice","token":%q}`, vtok), "client_id": "vs2"})
+	if st, h, got := owner.raw("/chat-media/" + vtok); st != 200 || h.Get("Content-Type") != "audio/mp4" || len(got) < 8 || string(got[4:8]) != "ftyp" {
+		t.Fatalf("the voice message from the bucket: %d %s, %d bytes", st, h.Get("Content-Type"), len(got))
+	}
 }

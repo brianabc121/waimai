@@ -21,6 +21,7 @@ chat.cjs  Customers and stores chat
 support.cjs  Platform support
 msgactions.cjs  Quote, react and recall
 homeapp.cjs  Home screen, reminders and no signal
+impop.cjs  Messages in a window on a computer: the top bar's button opens the inbox and the chat over the page, 全屏 in a new tab, nothing read while it is put away
 stickers.cjs  Stickers and GIFs in the chats
 cardsends.cjs  Sending cards to customers
 supportcards.cjs  Support sends cards

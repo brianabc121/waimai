@@ -288,7 +288,8 @@ var trainingJobs = []string{"training_video", "training_pdf"}
 
 // trainingSource opens the original of a video or a PDF.
 func (a *App) trainingSource(ctx context.Context, data []byte, object *string) (io.ReadCloser, error) {
-	if object == nil {
+	// one being moved to the object store has both (storage_move.go)
+	if object == nil || (data != nil && a.readMovedFromDB(ctx)) {
 		return io.NopCloser(bytes.NewReader(data)), nil
 	}
 	store := a.objects()
@@ -607,7 +608,8 @@ func (a *App) TrainingFile(ctx context.Context, u *User, id int64, poster bool) 
 	if state != "ready" {
 		return nil, Err(http.StatusConflict, "TRAINING_PROCESSING", "the file is still being processed")
 	}
-	if object == nil {
+	// one being moved to the object store has both (storage_move.go)
+	if object == nil || (data != nil && a.readMovedFromDB(ctx)) {
 		out.Data = data
 		return out, nil
 	}

@@ -256,6 +256,8 @@ func (in *BrandInput) clean() error {
 		return ErrValidation("opening hours are HH:MM")
 	case len(in.LogoURL) > 500 || len(in.CoverURL) > 500 || len([]rune(in.Intro)) > 300:
 		return ErrValidation("picture link or introduction too long")
+	case in.LogoURL != "" && !validImageRef(in.LogoURL), in.CoverURL != "" && !validImageRef(in.CoverURL):
+		return ErrValidation("a picture must be uploaded here or an https link")
 	case in.Status != "active" && in.Status != "disabled":
 		return ErrValidation("invalid status")
 	case !in.DineIn && !in.Delivery:
@@ -293,6 +295,9 @@ func checkBrandLimit(ctx context.Context, tx pgx.Tx, branchID, brandID int64) er
 // CreateBrand adds a brand to the store.
 func (a *App) CreateBrand(ctx context.Context, branchID int64, actor Actor, in BrandInput) (*Brand, error) {
 	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	if err := a.keepImageLinks(ctx, branchID, []*string{&in.LogoURL, &in.CoverURL}); err != nil {
 		return nil, err
 	}
 	in.Status = "active"
@@ -353,6 +358,9 @@ func (a *App) CreateBrand(ctx context.Context, branchID int64, actor Actor, in B
 // brand cannot be switched off.
 func (a *App) UpdateBrand(ctx context.Context, branchID, brandID int64, actor Actor, in BrandInput) (*Brand, error) {
 	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	if err := a.keepImageLinks(ctx, branchID, []*string{&in.LogoURL, &in.CoverURL}); err != nil {
 		return nil, err
 	}
 	var br *Brand

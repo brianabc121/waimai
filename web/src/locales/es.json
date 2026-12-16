@@ -793,6 +793,7 @@
  "ie.text_too_long": "Texto demasiado largo",
  "ie.duplicate_of_line": "Duplicado de la fila {n}",
  "ie.image_invalid": "Los enlaces de imagen deben empezar por https://",
+ "ie.image_unreachable": "El enlace de imagen no se puede abrir o no es una imagen",
  "ie.photos_too_many": "Como máximo {n} imágenes más",
  "ie.details_too_long": "Detalles: como máximo {n} caracteres",
  "ie.spec_invalid": "Las opciones \"{n}\" no tienen el formato correcto",
@@ -4307,6 +4308,7 @@
  "e.INSURED_WAITING": "Hay envíos asegurados esperando embalaje o pago: atiéndelos primero",
  "e.RIDER_HAS_IT": "Un repartidor ya lo recogió: ya no puede ir por mensajería",
  "e.NOT_GOODS": "Aquí solo se añaden productos; añade servicios con «Añadir servicios»",
+ "e.IMAGE_LINK": "Un enlace de imagen no se puede abrir o no es una imagen: usa otro enlace o sube la imagen",
  "lim.day": "«{name}»: como máximo {n} por persona al día; hoy quedan {left}",
  "bi.tab": "Importación masiva",
  "bi.intro": "Añada muchos artículos de una vez: desde una hoja de cálculo o desde fotos de su lista de precios. Usted revisa todo antes de importar.",
@@ -16608,5 +16610,7 @@
  "oa.p.o.given": "comisión indicada por la plataforma",
  "oa.p.r.title": "Pedidos recibidos con importes distintos",
  "oa.p.r.hint": "Pedidos en los que lo que la plataforma dice que pagó el cliente no coincide con nuestro cálculo a sus precios. Los importes no cambian; si la plataforma pagó menos, registre un descuento en el pedido.",
- "oa.p.r.too_long": "Eligió más de 31 días: vea los pedidos recibidos de mes en mes"
+ "oa.p.r.too_long": "Eligió más de 31 días: vea los pedidos recibidos de mes en mes",
+ "ixp.full": "Pantalla completa",
+ "ixp.full_t": "Abrir los mensajes en pantalla completa en una pestaña nueva"
 }

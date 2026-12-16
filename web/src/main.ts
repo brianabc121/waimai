@@ -9,13 +9,17 @@ import { watchStaleBuild } from './stale'
 import { initLocale } from './i18n'
 import { loadSite } from './site'
 import { noteCameFrom } from './cameFrom'
+import { keepToMessages, popped } from './imPop'
 
 watchStaleBuild(router)
 // before the address loses its utm_ part
 noteCameFrom()
+// the messages in the window over a page on a computer keep to the messages (imPop.ts)
+keepToMessages(router)
 // the customers' home screen app (its file, the offer to install, the number
-// on the icon) loads beside the page, not in the entry script (docs/SEO_DESIGN.md §12)
-void import('./homeApp').then(m => m.setupHomeApp(router))
+// on the icon) loads beside the page, not in the entry script (docs/SEO_DESIGN.md §12);
+// in the messages' window the page under it has them
+if (!popped) void import('./homeApp').then(m => m.setupHomeApp(router))
 
 // a language other than Chinese or English loads its texts before the first paint
 // and the site (the mall or a store's own page) is known before the first route

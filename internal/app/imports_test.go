@@ -39,14 +39,17 @@ func TestMenuImportFullDish(t *testing.T) {
 	s := newStore(t, true)
 	ctx := context.Background()
 	a := testApp
+	// the pictures are on another site: copies are kept here (image_links.go)
+	srv, _ := picServer(t)
 	head := []any{"分类 *", "菜名 *", "价格（PHP） *", "规格", "主图链接", "更多图片链接", "商品详情", "上架", "堂食", "外卖", "自取"}
 	m := runImport(t, s.branchID, sheet(t, [][]any{head,
-		{"面", "牛肉面", 180, "辣度：不辣，大辣+5\n加料[多选]：蛋+15，面加量+20", "https://img.example/beef.jpg",
-			"https://img.example/1.jpg\nhttps://img.example/2.jpg", "慢炖六小时", "是", "否", "是", "是"},
+		{"面", "牛肉面", 180, "辣度：不辣，大辣+5\n加料[多选]：蛋+15，面加量+20", srv.URL + "/beef.jpg",
+			srv.URL + "/1.jpg\n" + srv.URL + "/2.jpg", "慢炖六小时", "是", "否", "是", "是"},
 		{"面", "阳春面", 90, "", "javascript:alert(1)", "", "", "", "", "", ""},
 		{"面", "炸酱面", 120, "辣度", "", "", "", "", "", "", ""},
 		{"面", "凉面", 100, "", "", "https://a.example/1 https://a.example/2 https://a.example/3 https://a.example/4 https://a.example/5 https://a.example/6 https://a.example/7 https://a.example/8 https://a.example/9", "", "", "", "", ""},
 		{"C", "chicken", 175, "", "", "", "", "", "", "", ""},
+		{"面", "热干面", 100, "", srv.URL + "/missing.jpg", "", "", "", "", "", ""},
 	}))
 	if m.Status != "parsed" || m.ValidRows != 2 {
 		t.Fatalf("parsed: %s valid=%d %+v", m.Status, m.ValidRows, m.Rows)
@@ -57,7 +60,7 @@ func TestMenuImportFullDish(t *testing.T) {
 			codes[r.Line] = r.Errors[0]
 		}
 	}
-	if codes[3] != "image_invalid" || codes[4] != "spec_invalid:辣度" || codes[5] != "photos_too_many:8" {
+	if codes[3] != "image_invalid" || codes[4] != "spec_invalid:辣度" || codes[5] != "photos_too_many:8" || codes[7] != "image_unreachable" {
 		t.Fatalf("row errors: %v", codes)
 	}
 	if !m.Rows[0].NewCategory || m.Rows[0].Action != "create" || len(m.Rows[0].Specs) != 2 || m.Rows[4].Action != "update" {
@@ -70,8 +73,9 @@ func TestMenuImportFullDish(t *testing.T) {
 	}
 	items := itemsByName(t, s.branchID)
 	beef := items["牛肉面"]
-	if !beef.Published || beef.DineInAvailable || !beef.DeliveryAvailable || beef.ImageURL != "https://img.example/beef.jpg" ||
-		len(beef.Photos) != 2 || beef.Details != "慢炖六小时" || len(beef.Groups) != 2 ||
+	pic := beef.ImageURL
+	if !beef.Published || beef.DineInAvailable || !beef.DeliveryAvailable || !isOwnPicture(pic) ||
+		len(beef.Photos) != 2 || !isOwnPicture(beef.Photos[0]) || beef.Photos[0] == pic || beef.Details != "慢炖六小时" || len(beef.Groups) != 2 ||
 		beef.Groups[0].Options[1].PriceDelta != 500 || beef.Groups[1].MinSelect != 0 || beef.Groups[1].MaxSelect != 2 {
 		t.Fatalf("beef noodles: %+v", beef)
 	}
@@ -91,7 +95,7 @@ func TestMenuImportFullDish(t *testing.T) {
 	items = itemsByName(t, s.branchID)
 	beef, chicken = items["牛肉面"], items["chicken"]
 	if beef.Price != 19000 || beef.Published || len(beef.Groups) != 0 || len(beef.Photos) != 0 ||
-		beef.ImageURL != "https://img.example/beef.jpg" || beef.Details != "慢炖六小时" || beef.DineInAvailable {
+		beef.ImageURL != pic || beef.Details != "慢炖六小时" || beef.DineInAvailable {
 		t.Fatalf("beef after update: %+v", beef)
 	}
 	if chicken.ImageURL != "/api/v1/images/abc" || len(chicken.Groups) != 1 || chicken.Groups[0].MinSelect != 0 ||

@@ -212,6 +212,7 @@
 "e.INSURED_WAITING":"還有保價的集運單等著打包或付款，先處理完再關掉保價",
 "e.RIDER_HAS_IT":"騎手已經取走這單了，不能再改給快遞",
 "e.NOT_GOODS":"這裡只能加商品；服務請用「加項目」",
+"e.IMAGE_LINK":"有圖片連結打不開或不是圖片，換一個連結或直接上傳圖片",
 "lim.day":"“{name}”每人每天限購 {n} 件，今天還可以買 {left} 件",
 "ns.e.staff":"新店期（到 {day}）最多 {n} 個員工賬號。平臺看過沒問題後就不限了。",
 "ns.e.upload":"新店期（到 {day}）上傳的圖片和影片共 {n} MB，已經用完。可以先刪掉不用的。",
@@ -3766,6 +3767,7 @@
 "ie.template_unknown":"沒有這個選項模板：{n}",
 "ie.templates_too_many":"選項模板最多 {n} 個",
 "ie.image_invalid":"圖片連結不對，要 https:// 開頭",
+"ie.image_unreachable":"圖片連結打不開或不是圖片",
 "ie.photos_too_many":"更多圖片最多 {n} 張",
 "ie.details_too_long":"商品詳情最多 {n} 字",
 "ie.spec_invalid":"規格“{n}”寫法不對",
@@ -16608,5 +16610,7 @@
 "oa.p.o.given":"佣金由平臺推來",
 "oa.p.r.title":"平臺推單金額不符",
 "oa.p.r.hint":"平臺說的顧客實付和我們按平臺單價算的不一樣的單。訂單金額不自動改；確認平臺少給了，在訂單裡記一筆平臺扣款。",
-"oa.p.r.too_long":"選的日期超過 31 天，金額不符的單請分開看"
+"oa.p.r.too_long":"選的日期超過 31 天，金額不符的單請分開看",
+"ixp.full":"全螢幕",
+"ixp.full_t":"在新分頁全螢幕開啟訊息"
 }

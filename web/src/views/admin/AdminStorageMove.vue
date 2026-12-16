@@ -19,7 +19,7 @@ interface Move {
 const move = ref<Move | null>(null)
 const error = ref(''), busy = ref(false), confirming = ref(false), typed = ref('')
 const size = (n: number) => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : Math.ceil(n / 1024) + ' KB'
-const kindName = (k: string) => t('ad.sf.kind.' + k)
+const kindName = (k: string) => t('ad.sf.kind.' + k) === 'ad.sf.kind.' + k ? k : t('ad.sf.kind.' + k)
 let timer = 0
 
 async function load() {
