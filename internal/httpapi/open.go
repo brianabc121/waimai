@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -223,7 +224,7 @@ func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *open
 			Status: c.Writer.Status(), Code: c.GetString(errorCodeKey), Field: c.GetString(errorFieldKey),
 			DurationMS: int(d.Milliseconds()), IP: c.ClientIP(), IdemKey: truncateRunes(c.GetHeader("Idempotency-Key"), 100),
 			LimitLayer: oc.layer, Remaining: oc.remaining, Message: c.GetString(errorMessageKey), BranchID: c.GetInt64("open_branch"),
-			Replayed: oc.replayed, Country: callCountry(c)}
+			Replayed: oc.replayed, Country: s.callCountry(c)}
 		if oc.caller != nil {
 			rec.KeyID, rec.MerchantID = oc.caller.Key.ID, oc.caller.Key.MerchantID
 		} else if oc.refused != nil {
@@ -243,13 +244,32 @@ func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *open
 
 // callCountry is the country the CDN in front says the call came from
 // (Cloudflare's CF-IPCountry), two letters or "": "XX" (unknown) and "T1"
-// (Tor) say nothing of a place.
-func callCountry(c *gin.Context) string {
+// (Tor) say nothing of a place. Only when the site says every call comes
+// through Cloudflare (CF_IPCOUNTRY_TRUSTED) and this one came through the
+// proxies in front of us; else the caller could write any country, or
+// none, past the alert of a key used from 3 countries (review a8647ba
+// A-12, F-5).
+func (s *Server) callCountry(c *gin.Context) string {
+	if !s.Cfg.CFCountryTrusted || !fromOurProxy(c) {
+		return ""
+	}
 	cc := strings.ToUpper(strings.TrimSpace(c.GetHeader("CF-IPCountry")))
 	if len(cc) != 2 || cc == "XX" || cc == "T1" || cc[0] < 'A' || cc[0] > 'Z' || cc[1] < 'A' || cc[1] > 'Z' {
 		return ""
 	}
 	return cc
+}
+
+// fromOurProxy: the connection came from the proxies in front (this
+// machine or the private network: nginx, Caddy), as the router trusts
+// their X-Forwarded-For.
+func fromOurProxy(c *gin.Context) bool {
+	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil {
+		host = c.Request.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
 }
 
 // bearer is the request's Authorization: Bearer token.

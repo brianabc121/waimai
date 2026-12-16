@@ -759,8 +759,8 @@ func (s *Server) openEvents(c *gin.Context) {
 			return
 		}
 		out = append(out, b)
-		if caller.Key.PII && (e.ObjectKind == "order" || e.ObjectKind == "member") {
-			pii[e.ObjectKind] = append(pii[e.ObjectKind], e.ObjectID)
+		if kind, id := sh.piiRead(e); caller.Key.PII && id != 0 {
+			pii[kind] = append(pii[kind], id)
 		}
 	}
 	for kind, ids := range pii {
@@ -805,10 +805,29 @@ type eventShaper struct {
 	stores  map[int64]*app.Branch
 	catalog map[int64][]app.Category
 	bodies  map[string][]byte
+	// a table's event carries its order, with the customer's contacts:
+	// the order of each event shaped (review a8647ba C2-4)
+	tableOrder map[int64]int64
 }
 
 func (s *Server) newEventShaper() *eventShaper {
-	return &eventShaper{s: s, stores: map[int64]*app.Branch{}, catalog: map[int64][]app.Category{}, bodies: map[string][]byte{}}
+	return &eventShaper{s: s, stores: map[int64]*app.Branch{}, catalog: map[int64][]app.Category{}, bodies: map[string][]byte{},
+		tableOrder: map[int64]int64{}}
+}
+
+// piiRead is whose contacts an event shaped with them carried, as a key's
+// read is noted (api_pii_reads): the order or member itself, a table's
+// order; 0 for none.
+func (sh *eventShaper) piiRead(e app.OpenEvent) (string, int64) {
+	switch e.ObjectKind {
+	case "order", "member":
+		return e.ObjectKind, e.ObjectID
+	case "table_session":
+		sh.mu.Lock()
+		defer sh.mu.Unlock()
+		return "order", sh.tableOrder[e.ID]
+	}
+	return "", 0
 }
 
 func (sh *eventShaper) store(ctx context.Context, id int64) (*app.Branch, error) {
@@ -924,6 +943,9 @@ func (sh *eventShaper) message(ctx context.Context, e app.OpenEvent, pii bool) (
 		v, err := sh.s.openBillOf(ctx, bill, b.Timezone, pii)
 		if err != nil {
 			return nil, err
+		}
+		if bill.Order != nil {
+			sh.tableOrder[e.ID] = bill.Order.ID
 		}
 		m.Data.Object = v
 	default:
@@ -1102,6 +1124,34 @@ type webhookTarget struct {
 	ep      *app.WebhookEndpoint
 	secrets []string
 	err     error
+	// the key that made it, as it is now (nil: the owner's address), and
+	// why it may send nothing (review a8647ba D-2)
+	key    *app.OpenCaller
+	keyErr error
+}
+
+// keyRefused: the key's own answer (revoked, expired, paused, gone), not
+// the database failing.
+func keyRefused(err error) bool {
+	var ae *app.Error
+	return errors.As(err, &ae)
+}
+
+// keyStops is why an event may not go to an address a key made: the key
+// no longer works, no longer reaches the store, or may no longer read what
+// the event carries (review a8647ba D-2). "" lets it go.
+func keyStops(t *webhookTarget, e app.OpenEvent) string {
+	switch {
+	case t.ep.KeyID == nil:
+		return ""
+	case t.keyErr != nil:
+		return "the key that made the address no longer works"
+	case !slices.Contains(keyReach(t.key.User), e.BranchID):
+		return "the key that made the address no longer reaches the store"
+	case !slices.Contains(keyWebhookTypes(t.key.User), e.Type):
+		return "the key that made the address may no longer read this event"
+	}
+	return ""
 }
 
 func (w *WebhookSender) turn(ctx context.Context, wg *sync.WaitGroup) {
@@ -1138,6 +1188,9 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 			if t.ep, t.err = a.WebhookByID(ctx, d.EndpointID); t.err == nil {
 				t.secrets, t.err = a.WebhookSecrets(ctx, t.ep)
 			}
+			if t.err == nil && t.ep.KeyID != nil {
+				t.key, t.keyErr = a.OpenCallerByKeyID(ctx, *t.ep.KeyID)
+			}
 			targets[d.EndpointID] = t
 		}
 		switch {
@@ -1148,8 +1201,18 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 			log.Printf("webhooks: address %d: %v", d.EndpointID, t.err)
 			back = append(back, d.ID)
 			continue
+		case t.keyErr != nil && !keyRefused(t.keyErr):
+			log.Printf("webhooks: address %d's key: %v", d.EndpointID, t.keyErr)
+			back = append(back, d.ID)
+			continue
 		}
-		body, err := sh.body(ctx, d.Event, t.ep.PII)
+		if why := keyStops(t, d.Event); why != "" {
+			_ = a.DropDelivery(ctx, d.ID, why)
+			continue
+		}
+		// the customers' contacts only while the key may see them now
+		pii := t.ep.PII && (t.key == nil || t.key.Key.PII)
+		body, err := sh.body(ctx, d.Event, pii)
 		if err != nil {
 			log.Printf("webhooks: event %d: %v", d.Event.ID, err)
 			back = append(back, d.ID)
@@ -1159,8 +1222,8 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 			back = append(back, d.ID)
 			continue
 		}
-		if t.ep.PII && t.ep.KeyID != nil && (d.Event.ObjectKind == "order" || d.Event.ObjectKind == "member") {
-			_ = a.NotePIIReads(ctx, *t.ep.KeyID, d.Event.ObjectKind, []int64{d.Event.ObjectID})
+		if kind, id := sh.piiRead(d.Event); pii && t.ep.KeyID != nil && id != 0 {
+			_ = a.NotePIIReads(ctx, *t.ep.KeyID, kind, []int64{id})
 		}
 		wg.Add(1)
 		go func(d app.DueDelivery, t *webhookTarget, body []byte) {

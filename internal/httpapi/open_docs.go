@@ -30,7 +30,7 @@ func openQueryDocs() map[string][]openQueryDoc {
 			{"created_to", "string", "RFC 3339; with created_to alone, the 7 days before it"},
 			limit, cursor},
 		"GET /open/v1/stores/:store/members": {brand,
-			{"q", "string", "a name or member number; a phone number needs the key's customer contacts (403 CUSTOMER_CONTACTS_OFF)"},
+			{"q", "string", "a name or member number; with the key's customer contacts also a phone number, contact, address or note (without them a phone number is 403 CUSTOMER_CONTACTS_OFF)"},
 			{"status", "string", "active or temp; both when left out"},
 			{"sort", "string", "new (the default), recent, orders or spent"},
 			limit, cursor},

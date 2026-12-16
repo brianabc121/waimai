@@ -308,8 +308,7 @@ func (a *App) OpenCallers(ctx context.Context, f OpenCallerFilter) (*OpenCallerL
 	}
 	limit, offset := f.limitOffset()
 	err = rowsEach(ctx, a.DB, with+`SELECT k.id, k.merchant_id, m.name, k.name, k.mode, k.last4, `+keyStateSQL+`, k.pause_reason,
-			CASE WHEN k.all_branches THEN (SELECT count(*) FROM branches b WHERE b.merchant_id = k.merchant_id AND b.deleted_at IS NULL)
-				ELSE cardinality(k.branch_ids) END,
+			CASE WHEN k.all_branches THEN cardinality(open_owned_stores(k.scope_by, k.merchant_id)) ELSE cardinality(k.branch_ids) END,
 			COALESCE(t.calls, 0), COALESCE(t.c4, 0), COALESCE(t.lim, 0), COALESCE(t.c5, 0), COALESCE(t.mx, 0), `+histOf+`,
 			k.last_used_at, k.last_used_ip`+where+`
 		ORDER BY COALESCE(t.calls, 0) DESC, k.id DESC LIMIT $5 OFFSET $6`, append(args, limit, offset), func(rows pgx.Rows) error {
@@ -368,7 +367,7 @@ func (a *App) OpenCallerOf(ctx context.Context, keyID int64) (*OpenCallerDetail,
 		return nil, err
 	}
 	if err := rowsEach(ctx, a.DB, `SELECT id, name FROM branches WHERE merchant_id = $1 AND deleted_at IS NULL
-		AND ($2 OR id = ANY($3)) ORDER BY id`, []any{k.MerchantID, k.AllBranches, k.BranchIDs}, func(rows pgx.Rows) error {
+		AND id = ANY($2) ORDER BY id`, []any{k.MerchantID, k.Reach}, func(rows pgx.Rows) error {
 		var s OpenStoreName
 		if err := rows.Scan(&s.ID, &s.Name); err != nil {
 			return err

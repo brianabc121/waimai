@@ -92,10 +92,24 @@ func (s *Server) openTopups(c *gin.Context) {
 	}
 	loc, pii := storeLoc(s.branchTZ(c, bid)), openCaller(c).Key.PII
 	out := make([]openTopupView, 0, len(l))
+	ids := []int64{}
 	for i := range l {
 		out = append(out, openTopupOf(&l[i], loc, pii))
+		ids = append(ids, l[i].CustomerID)
+	}
+	if pii {
+		s.notedCustomers(c, ids...)
 	}
 	c.JSON(200, gin.H{"data": out})
+}
+
+// notedCustomers leaves the trace of a key with the customers' contacts
+// reading their numbers whole (§6.7, Q5; review a8647ba C2-4): one row a
+// customer a day.
+func (s *Server) notedCustomers(c *gin.Context, ids ...int64) {
+	if k := openCaller(c).Key; k.PII {
+		_ = s.App.NotePIIReads(c, k.ID, "customer", ids)
+	}
 }
 
 // openTopupParam is :topup of the store.
@@ -119,6 +133,7 @@ func (s *Server) openStartTopup(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	// the number is the caller's own, sent with the call: nothing new read
 	v := openTopupOf(r.Topup, storeLoc(s.branchTZ(c, bid)), openCaller(c).Key.PII)
 	v.VerifyID, v.CodeSentTo = sid(r.Verify.ID), r.Verify.Phone
 	if s.App.OTPDevEcho {
@@ -143,6 +158,7 @@ func (s *Server) openConfirmTopup(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	s.notedCustomers(c, t.CustomerID)
 	c.JSON(200, gin.H{"data": openTopupOf(t, storeLoc(s.branchTZ(c, bid)), openCaller(c).Key.PII)})
 }
 
@@ -167,6 +183,7 @@ func (s *Server) openRevokeTopup(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	s.notedCustomers(c, t.CustomerID)
 	c.JSON(200, gin.H{"data": openTopupOf(t, storeLoc(s.branchTZ(c, bid)), openCaller(c).Key.PII)})
 }
 

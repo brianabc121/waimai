@@ -48,6 +48,10 @@ services:
       # machine and private addresses, for the e2e only; never on a live site.
       NEWS_FETCH_LOCAL: ${NEWS_FETCH_LOCAL:-false}
       WEBHOOK_LOCAL: ${WEBHOOK_LOCAL:-false}
+      # true only when every request comes through Cloudflare (a tunnel, or a
+      # firewall letting only Cloudflare in): then the open API records the
+      # caller's country from CF-IPCountry (docs/DEPLOY.md).
+      CF_IPCOUNTRY_TRUSTED: ${CF_IPCOUNTRY_TRUSTED:-false}
       # true counts requests from this machine named as an AI reader (ChatGPT-User…)
       # as that AI's, for the e2e only; never on a live site.
       GEO_TRUST_LOCAL: ${GEO_TRUST_LOCAL:-false}
