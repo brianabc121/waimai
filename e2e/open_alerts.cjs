@@ -115,7 +115,10 @@ await part('a key called from three countries, then revoked and still tried: two
   await admin.goto(BASE + '/admin/open-api')
   const row = (kind) => admin.locator(`${tid('oa-alerts')} ${tid('oa-alert')}[data-kind="${kind}"]`).filter({ hasText: KEY })
   await until('the alerts', async () => {
-    if (await row('key_countries').count() && await row('revoked_tried').count()) return true
+    // the owner is told just after the alerts are written (tellOpenAlerts,
+    // after the alert webhook): wait for that too, not only the rows
+    if (await row('key_countries').count() && await row('revoked_tried').count() &&
+      /已通知店主/.test(await row('key_countries').innerText())) return true
     await admin.reload()
     await admin.locator(tid('oa-alerts')).waitFor()
     return false
