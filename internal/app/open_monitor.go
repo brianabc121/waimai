@@ -196,17 +196,20 @@ func (a *App) OpenOverviewOf(ctx context.Context, rng string) (*OpenOverview, er
 	}
 	var sums []OpenCallerSum
 	merchants := map[int64]bool{}
-	if err := rowsEach(ctx, a.DB, `SELECT s.key_id, COALESCE(k.name, ''), s.merchant_id, COALESCE(m.name, ''), sum(s.count)::bigint,
+	// a key is its merchant's, also for calls counted under none (a revoked key tried)
+	if err := rowsEach(ctx, a.DB, `SELECT s.key_id, COALESCE(k.name, ''), COALESCE(k.merchant_id, max(s.merchant_id)), COALESCE(m.name, ''), sum(s.count)::bigint,
 			(COALESCE(sum(s.count - s.limited) FILTER (WHERE s.class = 4), 0) + COALESCE(sum(s.count) FILTER (WHERE s.class = 5), 0))::bigint,
 			sum(s.limited)::bigint
-		FROM `+openStats(r.hours)+` s LEFT JOIN api_keys k ON k.id = s.key_id LEFT JOIN merchants m ON m.id = s.merchant_id
-		WHERE s.key_id <> 0 GROUP BY s.key_id, k.name, s.merchant_id, m.name`, []any{r.start(time.Now())}, func(rows pgx.Rows) error {
+		FROM `+openStats(r.hours)+` s LEFT JOIN api_keys k ON k.id = s.key_id LEFT JOIN merchants m ON m.id = k.merchant_id
+		WHERE s.key_id <> 0 GROUP BY s.key_id, k.name, k.merchant_id, m.name`, []any{r.start(time.Now())}, func(rows pgx.Rows) error {
 		var x OpenCallerSum
 		if err := rows.Scan(&x.KeyID, &x.Name, &x.MerchantID, &x.Merchant, &x.Calls, &x.Errors, &x.Limited); err != nil {
 			return err
 		}
 		sums = append(sums, x)
-		merchants[x.MerchantID] = true
+		if x.MerchantID != 0 {
+			merchants[x.MerchantID] = true
+		}
 		return nil
 	}); err != nil {
 		return nil, err
@@ -478,6 +481,8 @@ type OpenRequestRow struct {
 	LimitLayer string    `json:"limit_layer"`
 	Remaining  *int      `json:"remaining"`
 	Message    string    `json:"message,omitempty"`
+	// Country is the CDN's word for where it came from (§9.5), "" without one.
+	Country string `json:"country"`
 }
 
 // OpenRequestList is a page of the log. Total stops counting at
@@ -512,7 +517,7 @@ func (a *App) OpenRequests(ctx context.Context, f OpenRequestFilter) (*OpenReque
 	limit, offset := f.limitOffset()
 	err := rowsEach(ctx, a.DB, `SELECT r.id, r.at, r.request_id, r.key_id, COALESCE(k.name, ''), r.merchant_id, COALESCE(m.name, ''),
 			r.branch_id, COALESCE(b.name, ''), r.method, r.route, r.status, r.code, r.field, r.duration_ms, r.ip, r.idem_key,
-			r.replayed, r.limit_layer, r.remaining, r.message
+			r.replayed, r.limit_layer, r.remaining, r.message, r.country
 		FROM (SELECT r.*`+where+` ORDER BY r.at DESC, r.id DESC LIMIT $11 OFFSET $12) r
 		LEFT JOIN api_keys k ON k.id = r.key_id LEFT JOIN merchants m ON m.id = r.merchant_id
 		LEFT JOIN branches b ON b.id = r.branch_id ORDER BY r.at DESC, r.id DESC`, append(args, limit, offset),
@@ -520,7 +525,7 @@ func (a *App) OpenRequests(ctx context.Context, f OpenRequestFilter) (*OpenReque
 			var x OpenRequestRow
 			if err := rows.Scan(&x.ID, &x.At, &x.RequestID, &x.KeyID, &x.KeyName, &x.MerchantID, &x.Merchant, &x.BranchID, &x.Store,
 				&x.Method, &x.Route, &x.Status, &x.Code, &x.Field, &x.DurationMS, &x.IP, &x.IdemKey, &x.Replayed, &x.LimitLayer,
-				&x.Remaining, &x.Message); err != nil {
+				&x.Remaining, &x.Message, &x.Country); err != nil {
 				return err
 			}
 			out.Items = append(out.Items, x)

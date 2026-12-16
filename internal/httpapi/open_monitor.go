@@ -23,6 +23,9 @@ func (s *Server) openAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/open-api/webhooks/:wid/deliveries", s.adminWebhookDeliveries)
 	admin.GET("/open-api/webhooks/:wid/deliveries/:did", s.adminWebhookDelivery)
 	admin.POST("/open-api/webhooks/:wid/deliveries/:did/resend", s.adminWebhookResend)
+	admin.GET("/open-api/alerts", s.adminOpenAlerts)
+	admin.GET("/open-api/alerts/unread", s.adminOpenAlertsUnread)
+	admin.POST("/open-api/alerts/:aid/read", s.adminReadOpenAlert)
 	admin.GET("/open-limits", s.adminOpenLimits)
 	admin.PUT("/open-limits", s.adminSaveOpenLimit)
 	admin.DELETE("/open-limits", s.adminRemoveOpenLimit)
@@ -91,6 +94,27 @@ func (s *Server) adminOpenKeyAction(c *gin.Context) {
 	k, err := s.App.AdminOpenKeyAction(c, adminActor(c), kid, c.Param("action"), in.Reason)
 	s.ForgetOpenKey(kid)
 	reply(c, gin.H{"key": k}, err)
+}
+
+// adminOpenAlerts is the alerts (§9.5): those open, those closed in a week.
+func (s *Server) adminOpenAlerts(c *gin.Context) {
+	v, err := s.App.AdminOpenAlerts(c)
+	reply(c, v, err)
+}
+
+// adminOpenAlertsUnread is the red dot on 调用监控.
+func (s *Server) adminOpenAlertsUnread(c *gin.Context) {
+	n, err := s.App.OpenAlertsUnread(c)
+	reply(c, gin.H{"unread": n}, err)
+}
+
+// adminReadOpenAlert is 知道了.
+func (s *Server) adminReadOpenAlert(c *gin.Context) {
+	aid, ok := idParam(c, "aid")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ReadOpenAlert(c, adminActor(c), aid))
 }
 
 func (s *Server) adminOpenRoutes(c *gin.Context) {

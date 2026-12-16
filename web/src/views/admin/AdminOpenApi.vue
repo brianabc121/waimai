@@ -13,7 +13,7 @@ import AdminOpenWebhooks from './AdminOpenWebhooks.vue'
 import AdminOpenPushes from './AdminOpenPushes.vue'
 import Chart from './charts/Chart.vue'
 import type { ChartSeries } from './charts/Chart.vue'
-import { poll } from './monitor'
+import { monitor, poll } from './monitor'
 import { COLORS, count, fmtDate, fmtDateTime, fmtTime, ms, pct, qs, rate } from './util'
 
 interface Point { t: string; ok: number; c4: number; limited: number; c5: number; p50: number; p95: number }
@@ -26,7 +26,11 @@ interface CallerRow { key_id: number; merchant_id: number; merchant: string; nam
 interface RouteRow { method: string; route: string; calls: number; c4: number; limited: number; c5: number; p50: number; p95: number; max_ms: number; callers: number }
 interface Req { id: number; at: string; request_id: string; key_id: number; key_name: string; merchant_id: number; merchant: string; branch_id: number; store: string
   method: string; route: string; status: number; code: string; field: string; duration_ms: number; ip: string; idem_key: string; replayed: boolean
-  limit_layer: string; remaining: number | null; message?: string }
+  limit_layer: string; remaining: number | null; message?: string; country: string }
+interface Alert { id: number; kind: string; key_id: number; key_name: string; partner_id: number; partner: string; endpoint_id: number; merchant_id: number
+  merchant: string; facts: Record<string, unknown>; opened_at: string; seen_at: string; closed_at: string | null; sent_at: string | null; noted_at: string | null
+  read_at: string | null }
+interface Alerts { open: Alert[]; recent: Alert[]; unread: number; webhook: boolean }
 interface Limit { rate: number; burst: number }
 type Limits = Record<'read' | 'write' | 'heavy' | 'quarter' | 'concurrent' | 'merchant' | 'merchant_heavy' | 'merchant_daily', Limit>
 interface Key { id: number; merchant_id: number; name: string; mode: string; hint: string; all_branches: boolean; perms: string[]; money: boolean; money_caps: Record<string, number>
@@ -65,6 +69,51 @@ const calls = computed(() => callSeries(ov.value?.series ?? [], ov.value?.step_s
 const latency = computed(() => latencySeries(ov.value?.series ?? []))
 const c5Rate = computed(() => ov.value && ov.value.totals.calls ? ov.value.totals.c5 / ov.value.totals.calls : 0)
 
+// ---- the alerts (§9.5) ----
+const alerts = ref<Alerts | null>(null)
+const num = (v: unknown) => typeof v === 'number' ? v : 0
+const share = (part: unknown, whole: unknown) => pct(num(whole) ? num(part) / num(whole) : 0)
+function alertWho(al: Alert): string {
+  if (al.key_id) return t('ad.oa.al.who_key', { m: al.merchant, k: al.key_name })
+  if (al.partner_id) return t('ad.oa.al.who_partner', { p: al.partner })
+  if (al.endpoint_id) return t('ad.oa.al.who_hook', { m: al.merchant })
+  return ''
+}
+function alertWhat(al: Alert): string {
+  const f = al.facts
+  switch (al.kind) {
+    case 'errors': return t('ad.oa.al.d.errors', { n: num(f.c5), share: share(f.c5, f.calls) })
+    case 'limited': return t('ad.oa.al.d.limited', { n: count(num(f.limited)) })
+    case 'push_refused': return t('ad.oa.al.d.push_refused', { n: num(f.refused),
+      codes: ((f.codes as { code: string; count: number }[] | undefined) ?? []).map(c => `${c.code} ×${c.count}`).join(', ') })
+    case 'mismatch': return t('ad.oa.al.d.mismatch', { n: num(f.mismatch), pushed: num(f.pushed), share: share(f.mismatch, f.pushed) })
+    case 'webhook_failing': return t('ad.oa.al.d.webhook_failing', { url: String(f.url ?? ''), since: fmtDateTime(String(f.failing_since ?? '')) })
+    case 'key_countries': return t('ad.oa.al.d.key_countries', { n: ((f.countries as string[] | undefined) ?? []).length,
+      list: ((f.countries as string[] | undefined) ?? []).join(', ') })
+    case 'revoked_tried': return t('ad.oa.al.d.revoked_tried', { n: num(f.tries), ip: String(f.last_ip ?? '') })
+    case 'busy': return t('ad.oa.al.d.busy', { n: num(f.refused) })
+  }
+  return al.kind
+}
+// where to look: the key, the partner's pushes or page, the merchant's webhooks
+const alertGoes = (al: Alert) => !!(al.key_id || al.partner_id || al.endpoint_id)
+function alertOpen(al: Alert) {
+  if (al.key_id) void openCaller(al.key_id)
+  else if (al.kind === 'push_refused' || al.kind === 'mismatch') go('pushes', { partner_id: String(al.partner_id) })
+  else if (al.partner_id) void router.push({ path: '/admin/open-partners', query: { id: String(al.partner_id) } })
+  else if (al.endpoint_id) go('webhooks', { merchant_id: String(al.merchant_id) })
+}
+const alertBusy = ref(0)
+async function alertRead(al: Alert) {
+  alertBusy.value = al.id
+  try {
+    await post(`/admin/open-api/alerts/${al.id}/read`, {})
+    alerts.value = await get<Alerts>('/admin/open-api/alerts')
+    monitor.openAlerts = alerts.value.unread
+  } catch (e) { error.value = (e as Error).message }
+  alertBusy.value = 0
+}
+
 // ---- callers ----
 const SIZE = 20
 const cf = reactive({ q: '', state: '', page: 1 })
@@ -87,7 +136,10 @@ function reqQuery() {
 async function load() {
   if (tab.value === 'webhooks' || tab.value === 'pushes') return // the tab loads its own
   try {
-    if (tab.value === 'overview') ov.value = await get<Overview>('/admin/open-api/overview' + qs({ range: range.value }))
+    if (tab.value === 'overview') {
+      const [o, al] = await Promise.all([get<Overview>('/admin/open-api/overview' + qs({ range: range.value })), get<Alerts>('/admin/open-api/alerts')])
+      ov.value = o; alerts.value = al; monitor.openAlerts = al.unread
+    }
     else if (tab.value === 'callers') Object.assign(callers, await get('/admin/open-api/callers' + qs({ range: range.value, q: cf.q.trim(), state: cf.state, page: cf.page, page_size: SIZE })))
     else if (tab.value === 'routes') routes.value = (await get<{ routes: RouteRow[] }>('/admin/open-api/routes' + qs({ range: range.value }))).routes
     else Object.assign(reqs, await get('/admin/open-api/requests' + reqQuery()))
@@ -145,6 +197,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     </div>
 
     <template v-if="tab === 'overview' && ov">
+      <div v-if="alerts" class="card oa-alerts" :class="{ hot: alerts.open.length }" data-testid="oa-alerts">
+        <div class="head"><h2>{{ t('ad.oa.al.title') }}<span v-if="alerts.unread" class="badge" data-testid="oa-alerts-unread">{{ alerts.unread }}</span></h2>
+          <span v-if="!alerts.webhook" class="small muted" data-testid="oa-alerts-no-hook">{{ t('ad.oa.al.no_hook') }}</span></div>
+        <div v-if="!alerts.open.length" class="muted small" data-testid="oa-alerts-none">{{ t('ad.oa.al.none') }}</div>
+        <div v-for="al in alerts.open" :key="al.id" class="al" :class="{ unread: !al.read_at }" :data-kind="al.kind" data-testid="oa-alert">
+          <div class="al-main">
+            <b>{{ t('ad.oa.al.k.' + al.kind) }}</b><span v-if="alertWho(al)" class="al-who">{{ alertWho(al) }}</span>
+            <div class="small">{{ alertWhat(al) }}</div>
+            <div class="small muted">{{ t('ad.oa.al.since', { t: fmtDateTime(al.opened_at) }) }}<template v-if="al.sent_at"> · {{ t('ad.oa.al.sent') }}</template>
+              <template v-if="al.noted_at"> · {{ t('ad.oa.al.noted') }}</template></div>
+          </div>
+          <button v-if="alertGoes(al)" class="btn small link" data-testid="oa-alert-open" @click="alertOpen(al)">{{ t('ad.oa.al.open') }}</button>
+          <button v-if="!al.read_at" class="btn small" :disabled="alertBusy === al.id" data-testid="oa-alert-read" @click="alertRead(al)">{{ t('ad.oa.al.read') }}</button>
+        </div>
+        <details v-if="alerts.recent.length" class="small" data-testid="oa-alerts-recent">
+          <summary>{{ t('ad.oa.al.recent', { n: alerts.recent.length }) }}</summary>
+          <div v-for="al in alerts.recent" :key="al.id" class="al closed" :data-kind="al.kind">
+            <div class="al-main"><b>{{ t('ad.oa.al.k.' + al.kind) }}</b><span v-if="alertWho(al)" class="al-who">{{ alertWho(al) }}</span>
+              <div class="muted">{{ alertWhat(al) }} · {{ t('ad.oa.al.span', { a: fmtDateTime(al.opened_at), b: fmtDateTime(al.closed_at) }) }}</div></div>
+          </div>
+        </details>
+      </div>
       <div class="adm-grid5 stat" data-testid="oa-cards">
         <div class="card"><div class="muted small">{{ t('ad.oa.calls') }}</div><div class="v" data-testid="oa-calls">{{ count(ov.totals.calls) }}</div>
           <div class="small muted">4xx {{ count(ov.totals.c4) }}</div></div>
@@ -270,7 +344,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
                 <dl class="kv" data-testid="oa-req-detail">
                   <dt>{{ t('ad.oa.r.at') }}</dt><dd class="num">{{ r.at }}</dd>
                   <dt>{{ t('ad.oa.r.took') }}</dt><dd>{{ ms(r.duration_ms) }}</dd>
-                  <dt>{{ t('ad.oa.r.ip') }}</dt><dd class="mono">{{ r.ip || '—' }}</dd>
+                  <dt>{{ t('ad.oa.r.ip') }}</dt><dd class="mono">{{ r.ip || '—' }}<span v-if="r.country"> · {{ r.country }}</span></dd>
                   <dt>{{ t('ad.oa.col.key') }}</dt><dd><a href="#" @click.prevent="openCaller(r.key_id)">{{ r.key_name || '—' }}</a> <span class="muted">#{{ r.key_id }}</span></dd>
                   <dt>{{ t('ad.oa.r.store') }}</dt><dd>{{ r.store || '—' }}</dd>
                   <dt>{{ t('ad.oa.r.field') }}</dt><dd class="mono">{{ r.field || '—' }}</dd>
@@ -368,4 +442,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .track i { display: block; height: 100%; background: var(--brand, #b42318); }
 .oa-req td { background: #fafafa; }
 .head.wrap { flex-wrap: wrap; }
+.oa-alerts { margin-bottom: 12px; }
+.oa-alerts.hot { border-color: var(--bad, #b42318); }
+.oa-alerts .head h2 .badge { margin-left: 6px; }
+.al { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid #eceef0; }
+.al:first-of-type { border-top: 0; }
+.al.unread .al-main > b { color: var(--bad, #b42318); }
+.al-main { flex: 1; min-width: 0; }
+.al-who { margin-left: 8px; }
+.al.closed { padding: 6px 0; }
+details.small summary { cursor: pointer; margin-top: 6px; color: #667085; }
 </style>
