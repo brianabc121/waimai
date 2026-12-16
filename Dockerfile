@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app/ $(go list ./c
 # poppler for the pages of training PDFs (docs/TRAINING_DESIGN.md §12), and
 # the reader of .xlsx files. No database, no key, no internet; docker compose
 # build --target media. /work is where a large video is turned (TMPDIR).
-FROM alpine:3.24 AS media
+FROM alpine:3.25 AS media
 RUN apk add --no-cache ffmpeg poppler-utils && adduser -D -u 10002 media && mkdir /work && chown media /work
 COPY --from=build /out/media /usr/local/bin/media
 USER media
@@ -23,7 +23,7 @@ CMD ["media"]
 
 # api, worker, migrate, seed, admin: no ffmpeg here, the media container
 # does that work (MEDIA_URL).
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 10001 app
 COPY --from=build /out/app/ /usr/local/bin/
 USER app
