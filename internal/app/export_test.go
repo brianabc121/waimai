@@ -611,3 +611,17 @@ func SetSitemapMax(n int) func() {
 		forget()
 	}
 }
+
+// UndoMoveSince takes back what a move into a test's own store did: the rows
+// whose files it copied there are "not copied" again and its uploads are
+// deleted, so that a later move does not look in another store for them.
+func (a *App) UndoMoveSince(ctx context.Context, afterUpload int64) error {
+	for _, s := range moveSources {
+		if _, err := a.DB.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = NULL WHERE %s IN
+			(SELECT token FROM uploads WHERE actor_type='move' AND id > $1)`, s.table, s.object, s.object), afterUpload); err != nil {
+			return err
+		}
+	}
+	_, err := a.DB.Exec(ctx, `UPDATE uploads SET state='deleted', deleted_at=now() WHERE actor_type='move' AND id > $1 AND state <> 'deleted'`, afterUpload)
+	return err
+}

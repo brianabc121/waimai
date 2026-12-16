@@ -275,6 +275,11 @@ func TestReviewB12MoveNewStore(t *testing.T) {
 	a := testApp
 	resetMove(t)
 	t.Cleanup(func() { resetMove(t) })
+	// what this test copies goes to its own store, which is gone after it:
+	// later tests' moves must copy those files again
+	var lastUpload int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM uploads`).Scan(&lastUpload))
+	t.Cleanup(func() { noErr(t, a.UndoMoveSince(context.Background(), lastUpload)) })
 	withSignupSettings(t, func(st *app.SignupSettings) { st.NewUploadMB = 1 })
 	_, err := a.DB.Exec(ctx, `UPDATE merchants SET source='self', reviewed_at=NULL, new_until=now() + interval '20 days'
 		WHERE id=(SELECT merchant_id FROM branches WHERE id=$1)`, s.branchID)
@@ -300,16 +305,9 @@ func TestReviewB12MoveNewStore(t *testing.T) {
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE file_move SET copied_at = now() - interval '10 days'`)
 	noErr(t, err)
-	// the copies' rows too, put back after: the comparison of later tests
-	// would miss their files, which were in this test's store
-	var moved []int64
-	noErr(t, a.DB.QueryRow(ctx, `WITH u AS (UPDATE uploads SET created_at = created_at - interval '10 days'
-		WHERE actor_type='move' AND created_at > now() - interval '1 day' RETURNING id)
-		SELECT coalesce(array_agg(id), '{}') FROM u`).Scan(&moved))
-	t.Cleanup(func() {
-		_, err := a.DB.Exec(ctx, `UPDATE uploads SET created_at = created_at + interval '10 days' WHERE id = ANY($1)`, moved)
-		noErr(t, err)
-	})
+	// the copies' rows too (taken back after the test)
+	_, err = a.DB.Exec(ctx, `UPDATE uploads SET created_at = created_at - interval '10 days' WHERE actor_type='move' AND id > $1`, lastUpload)
+	noErr(t, err)
 	v = runMove(t)
 	if v.CopiedAt == nil || time.Since(*v.CopiedAt) < 9*24*time.Hour {
 		t.Fatalf("the watching started again: %+v", v.CopiedAt)
