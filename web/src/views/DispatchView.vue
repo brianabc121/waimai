@@ -115,11 +115,13 @@ const km = (m: number | null) => m == null ? '' : m < 1000 ? `${Math.round(m / 1
 function riderLine(r: QueuedRider): string[] {
   void now.value
   const n = Date.now()
+  // waiting in the queue: the only thing it is ranked by
+  const wait = r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : r.since ? t('dsp.r.waited', { n: minsFrom(r.since, n) }) : ''
   switch (r.state) {
-    case 'in': return [t('dsp.r.in', { time: hm(r.since, tz.value) }), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : t('dsp.r.waited', { n: minsFrom(r.since, n) })]
-    case 'away': return [t('dsp.r.away', { d: km(r.distance_m) }), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
+    case 'in': return [t('dsp.r.in', { time: hm(r.since, tz.value) }), wait]
+    case 'away': return [t('dsp.r.away', { d: km(r.distance_m) }), wait]
     case 'out': return [t('dsp.r.out', { n: r.carrying, m: minsFrom(r.left_at, n) }), r.back_at ? t('dsp.r.back_at', { time: hm(r.back_at, tz.value) }) : '']
-    case 'lost': return [r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
+    case 'lost': return [r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos'), wait]
     default: return [t('dsp.r.off'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
   }
 }

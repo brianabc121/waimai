@@ -88,8 +88,13 @@ const next = board.riders.find(r => r.next)
 expect(next, 'someone is next in turn')
 await desk.locator(`${tid('dp-riders')} [data-rider=${next.username}] :text("下一个")`).waitFor()
 expect(await desk.locator(tid('dp-rider')).inputValue() === String(next.id), 'the next rider in turn is picked')
-const turn = board.riders.map(r => r.username)
-expect(turn.indexOf('rider1') < turn.indexOf('rider2'), 'rider1 came back before rider2: ahead in the queue')
+// the queue is how long each has waited, nothing else (brian 2026-12-17)
+const turn = board.riders.map(r => r.username), r1 = board.riders.find(r => r.username === 'rider1')
+if (r1.since && board.riders.find(r => r.username === 'rider2').since)   // neither out on a trip left by another script
+  expect(turn.indexOf('rider1') < turn.indexOf('rider2'), 'rider1 came on before rider2: ahead in the queue')
+const waits = board.riders.filter(r => r.since).map(r => Date.parse(r.since))
+expect(waits.every((w, i) => !i || waits[i - 1] <= w) && board.riders.slice(0, waits.length).every(r => r.since),
+  'those at the store first, longest waiting first')
 await desk.screenshot({ path: `${SHOTS}/dsp-01-overview.png` })
 // the rider standing at the counter is rider1: tap the card
 await desk.click(`${tid('dp-riders')} [data-rider=rider1]`)

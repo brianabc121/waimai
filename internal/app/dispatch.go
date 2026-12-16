@@ -456,16 +456,21 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 			q.State = "lost"
 		case ti.status == "out":
 			q.State = "out"
+		case ti.status == "" && r.DistanceM != nil && *r.DistanceM > awayMeters:
+			q.State = "away"
+		default:
+			q.State = "in"
+		}
+		if r.OnDuty && ti.status == "out" {
 			q.LeftAt = ti.left
 			if q.LeftAt == nil {
 				q.LeftAt = ti.started
 			}
 			q.BackAt = expectBack(q.LeftAt, ti.durationS, ti.dist, ti.pending)
-		case ti.status == "" && r.DistanceM != nil && *r.DistanceM > awayMeters:
-			q.State = "away"
-		default:
-			q.State = "in"
-			// back from the last trip or on duty since, whichever is later;
+		}
+		if r.OnDuty && ti.status != "out" {
+			// in the queue (brian 2026-12-17: by this alone): on duty
+			// since or back from the last trip, whichever is later;
 			// collecting now counts from when that began
 			since := ti.duty
 			if ti.lastEnd != nil && (since == nil || ti.lastEnd.After(*since)) {
@@ -481,28 +486,38 @@ func (a *App) RiderQueue(ctx context.Context, branchID int64) ([]QueuedRider, *L
 		}
 		out = append(out, q)
 	}
-	rank := map[string]int{"in": 0, "away": 1, "out": 2, "lost": 3, "off": 4}
+	// the queue is who has waited longest at the store, nothing else: where
+	// a rider is, the phone's signal and when one on a trip should be back
+	// do not count (brian 2026-12-17). Riders out on a trip come after, in
+	// the order they left, and join the queue when back; off duty last.
+	group := func(q QueuedRider) int {
+		switch {
+		case q.State == "off":
+			return 2
+		case q.Since == nil:
+			return 1
+		}
+		return 0
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		x, y := out[i], out[j]
-		if rank[x.State] != rank[y.State] {
-			return rank[x.State] < rank[y.State]
+		if group(x) != group(y) {
+			return group(x) < group(y)
 		}
-		switch x.State {
-		case "in":
+		switch group(x) {
+		case 0:
 			return x.Since.Before(*y.Since)
-		case "away":
-			return *x.DistanceM < *y.DistanceM
-		case "out":
-			if (x.BackAt != nil) != (y.BackAt != nil) {
-				return x.BackAt != nil
+		case 1:
+			if (x.LeftAt != nil) != (y.LeftAt != nil) {
+				return x.LeftAt != nil
 			}
-			if x.BackAt != nil && !x.BackAt.Equal(*y.BackAt) {
-				return x.BackAt.Before(*y.BackAt)
+			if x.LeftAt != nil && !x.LeftAt.Equal(*y.LeftAt) {
+				return x.LeftAt.Before(*y.LeftAt)
 			}
 		}
 		return false
 	})
-	if len(out) > 0 && out[0].State != "off" {
+	if len(out) > 0 && group(out[0]) == 0 {
 		out[0].Next = true
 	}
 	return out, store, nil

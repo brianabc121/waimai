@@ -369,8 +369,14 @@ func TestRiderQueue(t *testing.T) {
 		_, err = a.ReportLocations(ctx, id, []app.LocationPoint{{Lat: p[0], Lng: p[1], At: now}})
 		noErr(t, err)
 	}
-	// Early came on an hour ago; Late came on 40 minutes ago, but was back
-	// from a trip 10 minutes ago, so Early waited longest.
+	// Only how long one has waited counts (brian 2026-12-17): Far came on
+	// 90 minutes ago and is 3 km off, yet first; Early came on an hour ago;
+	// Late came on 40 minutes ago but was back from a trip 10 minutes ago.
+	// Out came on two hours ago but is on a trip: after them all.
+	_, err = a.DB.Exec(ctx, `UPDATE rider_status SET duty_since = now() - interval '90 minutes' WHERE user_id=$1`, far)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE rider_status SET duty_since = now() - interval '120 minutes' WHERE user_id=$1`, out)
+	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE rider_status SET duty_since = now() - interval '60 minutes' WHERE user_id=$1`, early)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE rider_status SET duty_since = now() - interval '40 minutes' WHERE user_id=$1`, late)
@@ -398,12 +404,12 @@ func TestRiderQueue(t *testing.T) {
 		byName[r.DisplayName] = r
 	}
 	// the two off duty come last, in the order of the rider board
-	want := "Early:in Late:in Far:away Out:out"
+	want := "Far:away Early:in Late:in Out:out"
 	if len(names) != 6 || strings.Join(names[:4], " ") != want || byName["R1"].State != "off" || byName["R2"].State != "off" {
 		t.Fatalf("queue %v, want %s", names, want)
 	}
-	if !byName["Early"].Next || byName["Late"].Next {
-		t.Fatal("Early is next")
+	if !byName["Far"].Next || byName["Early"].Next {
+		t.Fatal("Far is next")
 	}
 	if s := byName["Late"].Since; s == nil || time.Since(*s) < 9*time.Minute || time.Since(*s) > 11*time.Minute {
 		t.Fatalf("Late at the store since %v", s)
@@ -414,8 +420,18 @@ func TestRiderQueue(t *testing.T) {
 	if byName["R1"].Waiting != 1 {
 		t.Fatalf("R1 has one to collect: %d", byName["R1"].Waiting)
 	}
+	// only a rider on a trip: nobody is next until one is back
+	for _, id := range []int64{early, late, far} {
+		_, err = a.SetDuty(ctx, id, false, "")
+		noErr(t, err)
+	}
+	q, _, err = a.RiderQueue(ctx, s.branchID)
+	noErr(t, err)
+	if q[0].DisplayName != "Out" || q[0].Next {
+		t.Fatalf("only Out on duty, out on a trip: %s first, next %v", q[0].DisplayName, q[0].Next)
+	}
 	// nobody on duty: nobody is next
-	for _, id := range []int64{early, late, far, out} {
+	for _, id := range []int64{out} {
 		_, err = a.SetDuty(ctx, id, false, "")
 		noErr(t, err)
 	}
