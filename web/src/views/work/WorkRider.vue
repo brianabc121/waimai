@@ -243,6 +243,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <b>{{ t('oe.rd.bar', { fields: changedFields(cur), time: changeTime(cur) }) }}</b>
           <div v-if="addrChanged(cur)" data-testid="rider-addr-changed">{{ t('oe.rd.addr') }}</div>
           <div v-for="d in cur.changed!.diff ?? []" :key="d.field" class="small">{{ diffLine(d, cur.timezone) }}</div>
+          <div v-if="cur.changed!.money" class="small" data-testid="rider-fee-changed"><b>{{ t('oe.rd.money', { from: money(cur.changed!.money.fee_from, cur.currency), to: money(cur.changed!.money.fee_to, cur.currency) }) }}</b></div>
           <button v-if="unseen(cur)" class="btn primary block" :disabled="seeing" data-testid="rider-changes-ok" @click="gotIt(cur)">{{ t('oe.rd.ok') }}</button>
           <span v-else class="small" data-testid="rider-changes-seen">✓ {{ t('oe.rd.seen') }}</span>
         </div>

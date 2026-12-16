@@ -194,6 +194,58 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines:       []Line{{Key: "tea", Amount: 12000}, {Key: "water", Amount: 18000}, {Key: "water60", Amount: 1080000}},
 			Adjustments: []Adjustment{{Kind: "staff_percent", Stage: StageStaff, PercentBP: 5000}}},
 			want{staff: 555000, total: 555000, disc: []int64{6000, 9000, 540000}, svcs: []int64{0, 0, 0}, taxs: []int64{0, 0, 0}}},
+		// GZ-S1 (docs/ORDER_EDIT_DESIGN.md §12.2): 无盐地瓜条 99.00 × 2 + 卤肉饭 159.00 = 357.00,
+		// packaging 10.00, 满 200 减 20, 12% tax included, delivery 49.00 then 69.00 in another area.
+		// The 20.00 off by line, largest remainder: 20 × 198/357 = 11.0924 → 11.09 (rest 8,700),
+		// 20 × 159/357 = 8.9076 → 8.90 (rest 27,000), the cent left to 卤肉饭: 11.09 + 8.91.
+		// Tax on (357 − 20 + 10) = 347.00 × 12/112 = 37.1786 → 37.18 (delivery untaxed, C7); by
+		// weight 186.91 : 150.09 : 10.00 → 20.0268 (rest 23,738), 16.0817 (rest 5,862), 1.0715
+		// (rest 5,100): 20.02 + 16.08 + 1.07 = 37.17, the cent to 地瓜条: 20.03, 16.08.
+		// To pay 357 + 10 + 49 − 20 = 396.00; in the other area 357 + 10 + 69 − 20 = 416.00, the
+		// tax the same.
+		{"GZ-S1 换区前：马卡蒂 CBD 配送费 49", Input{
+			Lines:       []Line{{Key: "potato", Amount: 19800}, {Key: "rice", Amount: 15900}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Packaging: 1000, Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 2000, tax: 3718, total: 39600, disc: []int64{1109, 891}, svcs: []int64{0, 0}, taxs: []int64{2003, 1608}}},
+		{"GZ-S1 换到萨尔塞多村：配送费 69，税不变", Input{
+			Lines:       []Line{{Key: "potato", Amount: 19800}, {Key: "rice", Amount: 15900}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Packaging: 1000, Delivery: 6900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 2000, tax: 3718, total: 41600, disc: []int64{1109, 891}, svcs: []int64{0, 0}, taxs: []int64{2003, 1608}}},
+		// GZ-S2: 380.00 of goods, 满 300 免配送费, in the 69.00 area: the whole new fee off, 380.00.
+		{"GZ-S2 免配送费换到 69 的区：全免", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 6900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageDelivery, Amount: 6900}}},
+			want{ship: 6900, total: 38000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// GZ-S3: a store delivery coupon of 50.00 took 49.00 off; in the 69.00 area it takes no
+		// more than it did (Q8 A): 380 + 69 − 49 = 400.00.
+		{"GZ-S3 配送费券最多减上次减的 49", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 6900},
+			Adjustments: []Adjustment{{Kind: "store_delivery", Stage: StageDelivery, Amount: 4900}}},
+			want{ship: 4900, total: 40000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// GZ-S4, GZ-S5, GZ-S7: 380.00, 满 300 减 30: 380 − 30 + 69 = 419.00 and 380 − 30 + 49 = 399.00.
+		{"GZ-S4 满 300 减 30，配送费 69", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 6900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 41900, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"GZ-S4 换到 49 的区", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 39900, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// GZ-S6: the same order with a round-off of 9.00 (399.00 → 390.00) moves to the 69.00
+		// area: the round-off stays, 380 − 30 + 69 − 9 = 410.00.
+		{"GZ-S6 抹零 9.00 的单换到 69 的区", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 6900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000},
+				{Kind: "round_off", Stage: StageRound, Amount: 900}}},
+			want{goods: 3000, round: 900, total: 41000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
+		// GZ-S8 (GZ9): the rider set off, the address changes and staff type 80.00:
+		// 380 − 30 + 80 = 430.00.
+		{"GZ-S8 骑手出发后改地址，配送费店员手填 80", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 8000},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 43000, disc: []int64{3000}, svcs: []int64{0}, taxs: []int64{0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{

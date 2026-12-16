@@ -495,7 +495,7 @@ const guideCard = computed(() => {
           </div>
           <div class="row wrap oe-acts">
             <button v-if="editable(selected) && can('order.edit')" class="btn small" data-testid="oe-open" @click="editing = selected">{{ t('oe.btn') }}</button>
-            <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" />
+            <OrderChangeLog v-if="can('order.view')" :key="'ocl' + selected.id" :order-id="selected.id" :version="selected.version" :count="selected.changed?.count" :timezone="selected.timezone" :currency="selected.currency" />
           </div>
           <div v-if="editDone" class="banner ok small" data-testid="oe-done">{{ editDone }}</div>
 

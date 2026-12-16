@@ -86,6 +86,15 @@ type orderNews struct {
 	// docs/ORDER_EDIT_DESIGN.md §5.3): named in the reader's language, never
 	// with their values, which may have gone to the wrong person.
 	Fields []string
+	// Money is what the order costs now when a new place moved the delivery
+	// fee (docs/ORDER_EDIT_DESIGN.md §6).
+	Money *orderNewsMoney
+}
+
+// orderNewsMoney is a delivery fee before and after and the amount to pay.
+type orderNewsMoney struct {
+	FeeFrom, FeeTo, Total int64
+	Currency              string
 }
 
 // fieldNames are the names of an order's fields in lang, as a list.
@@ -165,6 +174,13 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 			m.BodyEn += " · " + a.fieldNames(ctx, tx, "en", news.Fields)
 			m.Args["fields"] = strings.Join(news.Fields, ",")
 		}
+		if news != nil && news.Money != nil {
+			from, to, total := fmtMoney(news.Money.FeeFrom, news.Money.Currency), fmtMoney(news.Money.FeeTo, news.Money.Currency),
+				fmtMoney(news.Money.Total, news.Money.Currency)
+			m.Body += " · " + a.sysTextIn(ctx, tx, "zh", "sys.order.fee_changed", "from", from, "to", to, "total", total)
+			m.BodyEn += " · " + a.sysTextIn(ctx, tx, "en", "sys.order.fee_changed", "from", from, "to", to, "total", total)
+			m.Args["fee_from"], m.Args["fee_to"], m.Args["total"] = from, to, total
+		}
 		if err := tell(ctx, tx, *customerID, m); err != nil {
 			return err
 		}
@@ -197,6 +213,10 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 	}
 	if news != nil && len(news.Fields) > 0 {
 		msg += " " + a.sysTextIn(ctx, tx, lang, "sys.sms.order_changed", "fields", a.fieldNames(ctx, tx, lang, news.Fields))
+	}
+	if news != nil && news.Money != nil {
+		msg += " " + a.sysTextIn(ctx, tx, lang, "sys.order.fee_changed", "from", fmtMoney(news.Money.FeeFrom, news.Money.Currency),
+			"to", fmtMoney(news.Money.FeeTo, news.Money.Currency), "total", fmtMoney(news.Money.Total, news.Money.Currency))
 	}
 	if a.PublicBaseURL != "" {
 		msg += " " + strings.TrimRight(a.PublicBaseURL, "/") + "/o/" + a.orderToken(nonce)

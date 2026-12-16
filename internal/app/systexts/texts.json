@@ -8301,6 +8301,20 @@
   "my": "ပြင်ထားသည်: {fields}။ မေးစရာရှိရင် ဆိုင်ကို ဆက်သွယ်ပါ။",
   "km": "បានកែ៖ {fields}។ មានសំណួរ សូមទាក់ទងហាង។"
  },
+ "sys.order.fee_changed": {
+  "zh": "配送费 {from} → {to}，应付 {total}",
+  "en": "Delivery fee {from} → {to}, total {total}",
+  "zh-Hant": "外送費 {from} → {to}，應付 {total}",
+  "th": "ค่าส่ง {from} → {to} ยอดชำระ {total}",
+  "vi": "Phí giao hàng {from} → {to}, tổng {total}",
+  "fr": "Frais de livraison {from} → {to}, total {total}",
+  "ar": "رسوم التوصيل {from} ← {to}، الإجمالي {total}",
+  "es": "Envío {from} → {to}, total {total}",
+  "ru": "Доставка {from} → {to}, итого {total}",
+  "ja": "配送料 {from} → {to}、お支払い {total}",
+  "my": "ပို့ခ {from} → {to}၊ ပေးရန် {total}",
+  "km": "ថ្លៃដឹក {from} → {to} សរុប {total}"
+ },
  "sys.push.rider.details_changed": {
   "zh": "店里改了订单资料",
   "en": "The store changed an order's details",
