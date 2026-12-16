@@ -838,7 +838,7 @@ brian 于 2026-11-21 确认按以下推荐做法实现。
 
 ## 31. 审查 5b80f72 第 12 批改的几处（2026-12-16，文件和对象存储、媒体服务、部署、迁移、手机壳和官网）
 
-新迁移 `00279_review_5b80f72_b12.sql`：`uploads.orig_left`、触发器 `service_busy_over_forced`、`branches_code_free`，重建 `hire_posts_seo`、`seo_page_items_edit` 两个触发器。测试 `internal/app/review_5b80f72_b12_test.go`、`internal/media/review_5b80f72_b12_test.go`、`internal/httpapi/review_5b80f72_b12_internal_test.go`，`web/tests/sw.test.mjs`（离线脚本在模拟浏览器里跑）。
+新迁移 `00280_review_5b80f72_b12.sql`：`uploads.orig_left`、触发器 `service_busy_over_forced`、`branches_code_free`，重建 `hire_posts_seo`、`seo_page_items_edit` 两个触发器。测试 `internal/app/review_5b80f72_b12_test.go`、`internal/media/review_5b80f72_b12_test.go`、`internal/httpapi/review_5b80f72_b12_internal_test.go`，`web/tests/sw.test.mjs`（离线脚本在模拟浏览器里跑）。
 
 **文件和对象存储**
 
