@@ -37,6 +37,7 @@ func (s *Server) openRoutes(r *gin.Engine) {
 	s.openWriteRoutes(g)
 	s.openWriteRoutes2(g)
 	s.openWriteRoutes3(g)
+	s.openEditRoutes(g)
 	s.openStockRoutes(g)
 	s.openMoneyRoutes(g)
 	s.openStoredRoutes(g)
@@ -578,7 +579,10 @@ type openOrderView struct {
 	AcceptedAt    *string            `json:"accepted_at"`
 	CompletedAt   *string            `json:"completed_at"`
 	ClosedAt      *string            `json:"closed_at"`
-	UpdatedAt     string             `json:"updated_at"`
+	// DetailsChangedAt: when the store last changed its details
+	// (docs/ORDER_EDIT_DESIGN.md §10)
+	DetailsChangedAt *string `json:"details_changed_at"`
+	UpdatedAt        string  `json:"updated_at"`
 	// Version is what a write's expected_version compares (another change
 	// since: 409 VERSION_CONFLICT); ManifestVersion moves with the goods on
 	// it, which a table's checkout compares.
@@ -611,7 +615,8 @@ func openOrderOf(o *app.Order, m app.OpenOrderMeta, pii bool) openOrderView {
 		PaymentMethod: o.PaymentMethod, PayType: o.PayType, CloseReason: o.CloseReason, Note: o.Note, Table: o.TableName,
 		ScheduledFor: tfmtp(loc, o.ScheduledFor), BusinessDate: m.BusinessDate, CreatedAt: tfmt(loc, o.CreatedAt),
 		AcceptedAt: tfmtp(loc, o.AcceptedAt), CompletedAt: tfmtp(loc, o.CompletedAt), ClosedAt: tfmtp(loc, o.ClosedAt),
-		UpdatedAt: tfmt(loc, m.UpdatedAt), Discounts: []openDiscountView{}, Lines: []openLineView{}, Refunds: []openRefundView{},
+		DetailsChangedAt: tfmtp(loc, o.DetailsChangedAt),
+		UpdatedAt:        tfmt(loc, m.UpdatedAt), Discounts: []openDiscountView{}, Lines: []openLineView{}, Refunds: []openRefundView{},
 		Version: o.Version, ManifestVersion: o.ManifestVersion}
 	if o.BrandID != 0 {
 		v.Brand = &openBrandRef{ID: sid(o.BrandID), Name: o.BrandName}

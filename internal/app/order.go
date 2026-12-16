@@ -353,8 +353,12 @@ type Order struct {
 	// Service is a service order's booking (docs/ORDER_KIND_DESIGN.md §5).
 	Service *ServiceInfo `json:"service,omitempty"`
 	// Parcel is a parcel order's shipment (docs/PARCEL_DESIGN.md §4.7).
-	Parcel     *ParcelInfo `json:"parcel,omitempty"`
-	tokenNonce []byte
+	Parcel *ParcelInfo `json:"parcel,omitempty"`
+	// DetailsChangedAt is when its details were last changed after it was
+	// placed, Changed that change (docs/ORDER_EDIT_DESIGN.md §5.3).
+	DetailsChangedAt *time.Time    `json:"details_changed_at"`
+	Changed          *OrderChanged `json:"changed,omitempty"`
+	tokenNonce       []byte
 }
 
 // DisplayStatus derives the single customer-facing status from the four
@@ -417,7 +421,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
 	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
 		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), ''),
-	o.class_session_id`
+	o.class_session_id, o.details_changed_at`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -443,7 +447,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -601,6 +605,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		return nil, err
 	}
 	if err := loadParcelInfo(ctx, q, byID, ids); err != nil {
+		return nil, err
+	}
+	if err := loadChanged(ctx, q, byID); err != nil {
 		return nil, err
 	}
 	for _, o := range orders {

@@ -28,9 +28,11 @@ import (
 // (order.refunded) came with batch 4 上, a customer's balance or stored
 // value changing (wallet.changed) with batch 4 下, a pushed platform
 // order's sum not matching the platform's (order.amount_mismatch) with
-// batch 5 上.
+// batch 5 上, the store changing an order's details (order.details_changed)
+// with docs/ORDER_EDIT_DESIGN.md §10.
 var WebhookTypes = []string{
 	"order.created", "order.status_changed", "order.items_changed", "order.cancelled", "order.refunded", "order.amount_mismatch",
+	"order.details_changed",
 	"item.updated", "item.sold_out", "item.back_in_stock",
 	"member.created", "member.updated",
 	"store.status_changed",

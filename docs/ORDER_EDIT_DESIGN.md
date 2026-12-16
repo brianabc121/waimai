@@ -242,3 +242,27 @@ brian 的要求：
 | Q14 | 上门服务改上门地址 | 顾客在能改约的时间内、店员出发前能改，上门费按新区重算 | 不做 |
 | Q15 | 开放接口 | 第一批开“改订单资料”接口（不动钱）和 Webhook；换区要密钥“动钱”权限，第二批 | 只给 Webhook，不开写接口 |
 | Q16 | 骑手能不能改 | 不能，只看；发现不对告诉店里改 | 骑手能改门牌和怎么走 |
+
+## 16. 实现记录
+
+### 16.1 第一批上（后端、接口、测试）
+
+- 迁移 `00287_order_edit.sql`：`orders.details_changed_at`；新表 `order_changes`（只追加：`BEFORE UPDATE` 触发器只许后补一次 `rider_seen_at`，人被删时 `actor_id`、`rider_id` 变空；订单删了跟着删）；`order_changes` 插入时触发 `order.details_changed` 事件；`order.edit` 补进以前存过的经理、接单员权限行（`branch_role_perms`、`hq_role_perms`，要有 `order.view`）。
+- 后端 `internal/app/order_edit.go`：`OrderEditWindow`（每个字段能不能改、为什么）、`EditOrderDetails`、`RiderChangesSeen`、`OrderChangeLog`。顾客消息走 `notifyCustomerWith`（`jobs.go`），骑手推送 `sys.push.rider.details_changed`。
+- 接口：`GET/POST /merchant/orders/:id/details`（POST 要 `order.edit`，带 `expected_version`，可带 `Idempotency-Key`）、`GET /merchant/orders/:id/changes`（能看订单就能看）、骑手 `POST /rider/tasks/:id/changes-seen`；稳定接口 `POST /open/v1/orders/{order}/details`、`GET /open/v1/orders/{order}/changes`；Webhook 加 `order.details_changed`（Webhook 19 种）。
+- 订单 JSON 加 `details_changed_at` 和 `changed`（最近一次：时间、第几次、改了哪几项、改前改后、骑手、骑手几点看的）。顾客看不到 `changed`；后厨只看到改了哪几项和备注的改前改后；骑手送达或送失败后看不到改前改后。
+- 错误码：`EDIT_CLOSED`（`details.field` 和 `why`：delivered、picked_up、packed、kitchen_started、service_started、departed、not_delivery、no_zone、failed、scheduling_off、use_move、not_yet；整单不能改时 `why` 是 platform、dine_in、parcel、closed）、`ZONE_CHANGE`（409，`details.zone` 新区名，第二批才能换区）、`OUT_OF_ZONE`、`NOTHING_CHANGED`、`REASON_REQUIRED`、`PHONE_REQUIRED`、`VERSION_CONFLICT`；密钥没开顾客联系方式改电话、其他联系方式、地址、门牌、怎么走回 403 `CUSTOMER_CONTACTS_OFF`（`details.fields`）。
+- 测试：`internal/app/order_edit_test.go`（代客外卖同区挪图钉、换区和区外被拒、幂等和版本、骑手推送和已看、取走后和送达后截止、改动记录；顾客单站内消息和短信不带号码、预约时间照下单规则、后厨开始后不能改时间；自取、拒单、平台单；服务单开始前能改）、`internal/httpapi/order_edit_test.go`（权限和店主去掉权限、改动记录、顾客页、骑手已看、后厨看不到值；密钥权限、没开联系方式打码、Webhook 事件只写字段名）。每步 `checked`，金额不变。
+
+我定的（brian 没单独说的）：
+
+- **改了位置就不再带原地址的门口照片**（`orders.address_id` 清空），照片是旧地址的。
+- **代客单改地址**：新地址照下单规则存进会员地址（`keepMemberAddress`）；会员当前地址正是这张单的旧地址时，一起改成新的，下次下单直接带出改对的；有图钉的进平台地址库。顾客自己的地址簿不写（第 11 节）。
+- **店里没开地图找配送区时**（按列表选区），换地址不查区，订单留在原来的区。
+- **骑手推送**：标题按骑手手机的语言；正文是单号加新值（“MAK000003 · 15C · +63 918 222 3344”），不带字段名（推送正文不能按手机语言拼字段名），任务卡上写全改前改后。
+- **顾客消息**：站内消息存 `fields`（字段代码），页面按顾客语言写字段名；短信在状态后加“改了：联系电话、门牌。有问题请联系商家。”，短信照旧发到下单账号的号码，不发到新号码。
+- **Webhook** `order.details_changed` 的 `previous` 是 `{"fields": [...]}`，只有字段名；`object` 是改后的整张订单，照密钥的顾客联系方式打码。
+- **稳定接口** `scheduled_for` 传 `""` 是尽快送达。
+- **改动记录**列 `order_changes` 加这张单在 `audit_logs` 里的全部动作（不挑），派骑手、重新配送带骑手名字；顾客做的不写名字。
+- **上门服务**：门牌、怎么走在出发前能改；这一批不推给服务人员（他们打开订单就是新的）。
+- **平台后台只读改动记录**：平台后台现在没有订单详情页，这一批不做；以后加平台订单详情页时接 `OrderChangeLog`。
