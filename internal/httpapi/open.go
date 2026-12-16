@@ -62,21 +62,28 @@ type openRoute struct {
 type openGate struct {
 	routes map[string]openRoute // by "METHOD /full/path"
 	list   []openRoute
+	// platform is the delivery platforms' routes (/platform/v1)
+	platform map[string]platformRoute
 
 	buckets *rateBuckets
 	fails   *authFails
 
-	mu      sync.Mutex
-	callers map[[32]byte]openCached
+	mu       sync.Mutex
+	callers  map[[32]byte]openCached
+	partners map[[32]byte]partnerCached
+	// touched and running are by key, and by partner under its id made
+	// negative
 	touched map[int64]time.Time
 	running map[int64]int
 	total   int
 
-	limits     atomic.Pointer[app.OpenLimitTable]
-	limitsAt   atomic.Int64
-	forceBusy  atomic.Bool
-	latency    *latencyWindow
-	sweepAfter time.Time
+	limits    atomic.Pointer[app.OpenLimitTable]
+	limitsAt  atomic.Int64
+	forceBusy atomic.Bool
+	// forcePushBusy: even pushed orders wait (tests)
+	forcePushBusy atomic.Bool
+	latency       *latencyWindow
+	sweepAfter    time.Time
 }
 
 type openCached struct {
@@ -85,10 +92,16 @@ type openCached struct {
 	at     time.Time
 }
 
+type partnerCached struct {
+	partner *app.OpenPartner
+	err     error
+	at      time.Time
+}
+
 func newOpenGate() *openGate {
-	return &openGate{routes: map[string]openRoute{}, buckets: newRateBuckets(), fails: newAuthFails(),
-		callers: map[[32]byte]openCached{}, touched: map[int64]time.Time{}, running: map[int64]int{},
-		latency: newLatencyWindow()}
+	return &openGate{routes: map[string]openRoute{}, platform: map[string]platformRoute{}, buckets: newRateBuckets(),
+		fails: newAuthFails(), callers: map[[32]byte]openCached{}, partners: map[[32]byte]partnerCached{},
+		touched: map[int64]time.Time{}, running: map[int64]int{}, latency: newLatencyWindow()}
 }
 
 // SetOpenBusy makes the door act as if the server were busy (tests).
@@ -147,6 +160,7 @@ func (s *Server) openHandle(g *gin.RouterGroup, method, path, class, tag, summar
 // openContext is what the door found out about a call, for its record.
 type openContext struct {
 	caller    *app.OpenCaller
+	partner   *app.OpenPartner
 	layer     string
 	remaining *int
 	replayed  bool
@@ -210,6 +224,9 @@ func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *open
 			Replayed: oc.replayed}
 		if oc.caller != nil {
 			rec.KeyID, rec.MerchantID = oc.caller.Key.ID, oc.caller.Key.MerchantID
+		}
+		if oc.partner != nil {
+			rec.PartnerID = oc.partner.ID
 		}
 		if s.OpenStats != nil {
 			s.OpenStats.Record(rec)

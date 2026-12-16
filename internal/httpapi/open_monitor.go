@@ -140,6 +140,7 @@ func (s *Server) adminOpenLimits(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"layers": app.OpenLimitLayers, "design": app.DefaultOpenLimits, "defaults": t.Defaults, "rules": rules,
+		"partner_layers": app.PartnerLimitLayers, "partner_design": app.DefaultPartnerLimits, "partner_defaults": t.PartnerDefaults,
 		"sandbox": s.App.OpenSandbox})
 }
 

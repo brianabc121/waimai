@@ -16520,5 +16520,6 @@
  "oa.money_used": "Usado hoy: {used}",
  "oa.w.t.order.refunded": "Pedido reembolsado (por la vía de pago, a un saldo o retenido por una plataforma)",
  "oa.w.g.wallet": "Saldos y saldo prepagado",
- "oa.w.t.wallet.changed": "Cambió el saldo o el saldo prepagado de un cliente en la tienda (sin número de teléfono)"
+ "oa.w.t.wallet.changed": "Cambió el saldo o el saldo prepagado de un cliente en la tienda (sin número de teléfono)",
+ "oa.w.t.order.amount_mismatch": "Un pedido enviado por una plataforma no coincide con nuestro total (se acepta tal cual, pendiente de que lo revises)"
 }

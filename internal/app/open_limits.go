@@ -84,6 +84,67 @@ func (l OpenLimits) Halved() OpenLimits {
 	return l
 }
 
+// PartnerLimits are a delivery platform's (§7.9, §8.2): its pushed orders
+// have their own bucket, a second, and each store's a minute, apart from
+// everything else it calls; the 15 minutes count everything but pushes, so
+// an order is never turned away for a busy catalog.
+type PartnerLimits struct {
+	Push       OpenLimit `json:"push"`
+	PushStore  OpenLimit `json:"push_store"`
+	Calls      OpenLimit `json:"calls"`
+	Quarter    OpenLimit `json:"quarter"`
+	Concurrent OpenLimit `json:"concurrent"`
+	// Catalog is each store's catalog reads a minute (batch 5下).
+	Catalog OpenLimit `json:"catalog"`
+}
+
+// PartnerLimitLayers are a partner's layers; push, push_store, calls and
+// catalog are also the defaults' (quarter and concurrent there are a key's).
+var PartnerLimitLayers = []string{"push", "push_store", "calls", "quarter", "concurrent", "catalog"}
+
+// partnerOnlyLayers are the layers only partners have.
+var partnerOnlyLayers = []string{"push", "push_store", "calls", "catalog"}
+
+// DefaultPartnerLimits are the design's numbers (§8.2).
+var DefaultPartnerLimits = PartnerLimits{
+	Push:       OpenLimit{30, 60},
+	PushStore:  OpenLimit{30, 30},
+	Calls:      OpenLimit{20, 40},
+	Quarter:    OpenLimit{20000, 0},
+	Concurrent: OpenLimit{20, 0},
+	Catalog:    OpenLimit{1, 1},
+}
+
+func (l *PartnerLimits) layer(name string) *OpenLimit {
+	switch name {
+	case "push":
+		return &l.Push
+	case "push_store":
+		return &l.PushStore
+	case "calls":
+		return &l.Calls
+	case "quarter":
+		return &l.Quarter
+	case "concurrent":
+		return &l.Concurrent
+	case "catalog":
+		return &l.Catalog
+	}
+	return nil
+}
+
+// Halved is a test partner's: half of every layer, at least one.
+func (l PartnerLimits) Halved() PartnerLimits {
+	for _, n := range PartnerLimitLayers {
+		p := l.layer(n)
+		p.Rate = max(1, p.Rate/2)
+		if p.Burst > 0 {
+			p.Burst = max(1, p.Burst/2)
+		}
+	}
+	return l
+}
+
 // OpenLimitRule is one line of the rules page.
 type OpenLimitRule struct {
 	Scope     string    `json:"scope"`
@@ -100,9 +161,11 @@ type OpenLimitRule struct {
 
 // OpenLimitTable is every rule, read at once.
 type OpenLimitTable struct {
-	Defaults OpenLimits
-	merchant map[int64]map[string]OpenLimit
-	key      map[int64]map[string]OpenLimit
+	Defaults        OpenLimits
+	PartnerDefaults PartnerLimits
+	merchant        map[int64]map[string]OpenLimit
+	key             map[int64]map[string]OpenLimit
+	partner         map[int64]map[string]OpenLimit
 }
 
 // For is what a key of a merchant may do: the key's own rules over the
@@ -119,6 +182,20 @@ func (t *OpenLimitTable) For(keyID, merchantID int64) OpenLimits {
 	return out
 }
 
+// ForPartner is what a partner may do: its own rules over the defaults.
+func (t *OpenLimitTable) ForPartner(partnerID int64) PartnerLimits {
+	out := t.PartnerDefaults
+	if out == (PartnerLimits{}) {
+		out = DefaultPartnerLimits
+	}
+	for n, v := range t.partner[partnerID] {
+		if p := out.layer(n); p != nil {
+			*p = v
+		}
+	}
+	return out
+}
+
 // OpenLimitRules reads every rule.
 func (a *App) OpenLimitRules(ctx context.Context) ([]OpenLimitRule, error) {
 	rows, err := a.DB.Query(ctx, `SELECT r.scope, r.scope_id, r.layer, r.rate, r.burst, r.note,
@@ -126,6 +203,7 @@ func (a *App) OpenLimitRules(ctx context.Context) ([]OpenLimitRule, error) {
 		CASE r.scope WHEN 'merchant' THEN COALESCE((SELECT m.name FROM merchants m WHERE m.id = r.scope_id), '')
 			WHEN 'key' THEN COALESCE((SELECT m.name || ' · ' || k.name FROM api_keys k JOIN merchants m ON m.id = k.merchant_id
 				WHERE k.id = r.scope_id), '')
+			WHEN 'partner' THEN COALESCE((SELECT p.name FROM open_partners p WHERE p.id = r.scope_id), '')
 			ELSE '' END
 		FROM api_limit_rules r ORDER BY r.scope, r.scope_id, r.layer`)
 	if err != nil {
@@ -149,14 +227,22 @@ func (a *App) OpenLimitTable(ctx context.Context) (*OpenLimitTable, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &OpenLimitTable{Defaults: DefaultOpenLimits, merchant: map[int64]map[string]OpenLimit{}, key: map[int64]map[string]OpenLimit{}}
+	t := &OpenLimitTable{Defaults: DefaultOpenLimits, PartnerDefaults: DefaultPartnerLimits, merchant: map[int64]map[string]OpenLimit{},
+		key: map[int64]map[string]OpenLimit{}, partner: map[int64]map[string]OpenLimit{}}
 	for _, r := range rules {
 		v := OpenLimit{r.Rate, r.Burst}
 		switch r.Scope {
 		case "default":
-			if p := t.Defaults.layer(r.Layer); p != nil {
+			if slices.Contains(partnerOnlyLayers, r.Layer) {
+				*t.PartnerDefaults.layer(r.Layer) = v
+			} else if p := t.Defaults.layer(r.Layer); p != nil {
 				*p = v
 			}
+		case "partner":
+			if t.partner[r.ScopeID] == nil {
+				t.partner[r.ScopeID] = map[string]OpenLimit{}
+			}
+			t.partner[r.ScopeID][r.Layer] = v
 		case "merchant":
 			if t.merchant[r.ScopeID] == nil {
 				t.merchant[r.ScopeID] = map[string]OpenLimit{}
@@ -176,7 +262,17 @@ func (a *App) OpenLimitTable(ctx context.Context) (*OpenLimitTable, error) {
 // removed, the layer goes back to what is above it. The platform's log keeps
 // who changed what (an actor of 0 is a test or a tool).
 func (a *App) SaveOpenLimitRule(ctx context.Context, actor AdminActor, r OpenLimitRule, remove bool) error {
-	if !slices.Contains([]string{"default", "merchant", "key"}, r.Scope) || !slices.Contains(OpenLimitLayers, r.Layer) {
+	layers := OpenLimitLayers
+	switch r.Scope {
+	case "default":
+		layers = append(slices.Clone(OpenLimitLayers), partnerOnlyLayers...)
+	case "partner":
+		layers = PartnerLimitLayers
+	case "merchant", "key":
+	default:
+		return ErrValidation("unknown scope or layer")
+	}
+	if !slices.Contains(layers, r.Layer) {
 		return ErrValidation("unknown scope or layer")
 	}
 	if r.Scope == "default" {
@@ -184,8 +280,11 @@ func (a *App) SaveOpenLimitRule(ctx context.Context, actor AdminActor, r OpenLim
 	} else {
 		var ok bool
 		q := `SELECT EXISTS (SELECT 1 FROM merchants WHERE id=$1)`
-		if r.Scope == "key" {
+		switch r.Scope {
+		case "key":
 			q = `SELECT EXISTS (SELECT 1 FROM api_keys WHERE id=$1)`
+		case "partner":
+			q = `SELECT EXISTS (SELECT 1 FROM open_partners WHERE id=$1)`
 		}
 		if err := a.DB.QueryRow(ctx, q, r.ScopeID).Scan(&ok); err != nil {
 			return err
@@ -218,7 +317,7 @@ func (a *App) SaveOpenLimitRule(ctx context.Context, actor AdminActor, r OpenLim
 		return Err(http.StatusUnprocessableEntity, "VALIDATION", "the numbers are out of range")
 	}
 	switch r.Layer {
-	case "read", "write", "heavy", "merchant", "merchant_heavy":
+	case "read", "write", "heavy", "merchant", "merchant_heavy", "push", "push_store", "calls", "catalog":
 		// a key to be stopped is paused, not given a rate of nothing
 		if r.Rate < 1 {
 			return Err(http.StatusUnprocessableEntity, "VALIDATION", "at least one call; pause the key to stop it")

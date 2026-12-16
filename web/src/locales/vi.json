@@ -16520,5 +16520,6 @@
  "oa.money_used": "Hôm nay đã dùng {used}",
  "oa.w.t.order.refunded": "Hoàn tiền đơn (theo cách đã trả, vào số dư hoặc nền tảng trừ lại)",
  "oa.w.g.wallet": "Số dư và tiền nạp trước",
- "oa.w.t.wallet.changed": "Số dư hoặc tiền nạp trước của khách tại cửa hàng đã thay đổi (không kèm số điện thoại)"
+ "oa.w.t.wallet.changed": "Số dư hoặc tiền nạp trước của khách tại cửa hàng đã thay đổi (không kèm số điện thoại)",
+ "oa.w.t.order.amount_mismatch": "Đơn do nền tảng đẩy sang có tổng tiền khác với số chúng tôi tính (vẫn nhận đơn, chờ bạn kiểm tra)"
 }

@@ -1,0 +1,718 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Pushed platform orders (docs/OPEN_API_DESIGN.md §7): a partner pushes an
+// order a customer placed and paid on its platform into the store that is
+// connected to the platform's number of the shop. The order is a platform
+// order like one staff copy from the platform's tablet, with two changes:
+// each line is at the platform's own unit price (rule KF1: the platform
+// sold it at that price; ours may differ), and what the platform says the
+// customer paid is kept beside what we work out (KF3), never refused for
+// it. A line whose item we cannot tell hangs on the store's 未对应商品
+// (KF4). The platform's number of an order is one order for ever (KF2).
+
+const (
+	// pushBodyDays is how long what was pushed is kept, sealed (§9.3).
+	pushBodyDays = 30
+	// PushCommissionReason is the reason on a commission the platform gave.
+	PushCommissionReason = "平台推送"
+	pushMaxLines         = 100
+)
+
+// PushInput is a pushed order (§7.4). Amounts are in cents of the store's
+// currency.
+type PushInput struct {
+	PlatformOrderNo string       `json:"platform_order_no"`
+	Platform        string       `json:"platform"`
+	ShopRef         string       `json:"shop_ref"`
+	PlacedAt        *time.Time   `json:"placed_at"`
+	Pickup          string       `json:"pickup"` // platform_rider (default) or customer
+	ScheduledFor    *time.Time   `json:"scheduled_for"`
+	Currency        string       `json:"currency"`
+	Customer        PushCustomer `json:"customer"`
+	Items           []PushLine   `json:"items"`
+	PackagingFee    int64        `json:"packaging_fee"`
+	MerchantPromo   int64        `json:"merchant_promo"`
+	PlatformPromo   int64        `json:"platform_promo"`
+	// CustomerPaid is what the platform says the customer paid (KF3).
+	CustomerPaid *int64 `json:"customer_paid"`
+	// Commission is what the platform takes, when it says (KF5).
+	Commission *int64 `json:"commission"`
+	Note       string `json:"note"`
+}
+
+// PushCustomer is who ordered, as the platform shows them (masked).
+type PushCustomer struct {
+	Name  string `json:"name"`
+	Phone string `json:"phone"`
+}
+
+// PushLine is one line as pushed: UnitPrice is one of it, the options'
+// extra prices in it already.
+type PushLine struct {
+	Ref       string       `json:"ref"`
+	Code      string       `json:"code"`
+	Name      string       `json:"name"`
+	Qty       int          `json:"qty"`
+	UnitPrice *int64       `json:"unit_price"`
+	Options   []PushOption `json:"options"`
+	Note      string       `json:"note"`
+}
+
+// PushOption is a choice on a pushed line; its price only says what it was.
+type PushOption struct {
+	Ref   string `json:"ref"`
+	Code  string `json:"code"`
+	Name  string `json:"name"`
+	Qty   int    `json:"qty"`
+	Price int64  `json:"price"`
+}
+
+// PushResult is what the partner is told of a pushed order.
+type PushResult struct {
+	OrderID         string     `json:"order_id"`
+	PublicNo        string     `json:"public_no"`
+	PlatformOrderNo string     `json:"platform_order_no"`
+	ShopRef         string     `json:"shop_ref"`
+	Status          string     `json:"status"`
+	AmountCheck     string     `json:"amount_check"`
+	PlatformPaid    int64      `json:"platform_paid"`
+	OurTotal        int64      `json:"our_total"`
+	Difference      int64      `json:"difference"`
+	Total           int64      `json:"total"`
+	Currency        string     `json:"currency"`
+	Commission      int64      `json:"commission"`
+	Deducted        int64      `json:"deducted"`
+	Payout          int64      `json:"payout"`
+	UnmatchedLines  int        `json:"unmatched_lines"`
+	RiderStatus     string     `json:"rider_status"`
+	CancelReason    string     `json:"cancel_reason,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	ReadyAt         *time.Time `json:"ready_at"`
+	Replayed        bool       `json:"replayed"`
+	Ignored         bool       `json:"ignored,omitempty"`
+	// BranchID is the store's, for the request log only.
+	BranchID int64 `json:"-"`
+
+	orderID int64
+}
+
+func pushText(s string, max int, field string) (string, error) {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > max {
+		return "", OpenFieldError(field, fmt.Sprintf("at most %d characters", max))
+	}
+	return s, nil
+}
+
+// check puts the pushed order in shape, field by field.
+func (in *PushInput) check() error {
+	in.PlatformOrderNo = strings.TrimSpace(in.PlatformOrderNo)
+	// no / in it: the number is in the address of the order's other calls
+	if !platformNoRe.MatchString(in.PlatformOrderNo) || strings.Contains(in.PlatformOrderNo, "/") {
+		return OpenFieldError("platform_order_no", "the platform's number of the order: 1 to 40 letters, digits or - _ # . and spaces")
+	}
+	in.ShopRef = strings.TrimSpace(in.ShopRef)
+	if in.ShopRef == "" {
+		return OpenFieldError("shop_ref", "the platform's number of the shop")
+	}
+	switch in.Pickup {
+	case "", "platform_rider", "rider":
+		in.Pickup = "rider"
+	case "customer":
+	default:
+		return OpenFieldError("pickup", "platform_rider or customer")
+	}
+	var err error
+	if in.Customer.Name, err = pushText(in.Customer.Name, 60, "customer.name"); err != nil {
+		return err
+	}
+	if in.Note, err = pushText(in.Note, 300, "note"); err != nil {
+		return err
+	}
+	if len(in.Items) == 0 {
+		return OpenFieldError("items", "at least one line")
+	}
+	if len(in.Items) > pushMaxLines {
+		return OpenFieldError("items", fmt.Sprintf("at most %d lines", pushMaxLines))
+	}
+	for i := range in.Items {
+		l := &in.Items[i]
+		f := fmt.Sprintf("items[%d].", i)
+		if l.Ref, err = pushText(l.Ref, 80, f+"ref"); err != nil {
+			return err
+		}
+		if l.Code, err = pushText(l.Code, 40, f+"code"); err != nil {
+			return err
+		}
+		if l.Name, err = pushText(l.Name, 80, f+"name"); err != nil {
+			return err
+		}
+		if l.Name == "" {
+			return OpenFieldError(f+"name", "the line's name")
+		}
+		if l.Note, err = pushText(l.Note, 200, f+"note"); err != nil {
+			return err
+		}
+		if l.Qty < 1 || l.Qty > 999 {
+			return OpenFieldError(f+"qty", "1 to 999")
+		}
+		if l.UnitPrice == nil || *l.UnitPrice < 0 || *l.UnitPrice > 100_000_000 {
+			return OpenFieldError(f+"unit_price", "one of it, options included, in cents: 0 to 100000000")
+		}
+		if len(l.Options) > 30 {
+			return OpenFieldError(f+"options", "at most 30")
+		}
+		for j := range l.Options {
+			o := &l.Options[j]
+			g := fmt.Sprintf("%soptions[%d].", f, j)
+			if o.Code, err = pushText(o.Code, 40, g+"code"); err != nil {
+				return err
+			}
+			if o.Name, err = pushText(o.Name, 80, g+"name"); err != nil {
+				return err
+			}
+			if o.Ref, err = pushText(o.Ref, 80, g+"ref"); err != nil {
+				return err
+			}
+			if o.Name == "" && o.Code == "" {
+				return OpenFieldError(g+"name", "the option's name")
+			}
+			if o.Qty < 0 || o.Qty > 99 {
+				return OpenFieldError(g+"qty", "0 to 99")
+			}
+		}
+	}
+	for f, v := range map[string]int64{"packaging_fee": in.PackagingFee, "merchant_promo": in.MerchantPromo,
+		"platform_promo": in.PlatformPromo} {
+		if v < 0 || v > 100_000_000 {
+			return OpenFieldError(f, "0 to 100000000 cents")
+		}
+	}
+	if in.CustomerPaid == nil || *in.CustomerPaid < 0 || *in.CustomerPaid > 1_000_000_000 {
+		return OpenFieldError("customer_paid", "what the customer paid on the platform, in cents")
+	}
+	if in.Commission != nil && (*in.Commission < 0 || *in.Commission > 100_000_000) {
+		return OpenFieldError("commission", "0 to 100000000 cents")
+	}
+	return nil
+}
+
+// pushPlatform is the platform a push names, of the partner's: by its
+// prefix or name, or the partner's only one when it names none.
+func pushPlatform(ctx context.Context, q Querier, p *OpenPartner, name string) (int64, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		if len(p.PlatformIDs) == 1 {
+			return p.PlatformIDs[0], nil
+		}
+		return 0, OpenFieldError("platform", "say which platform: you push for several")
+	}
+	var id int64
+	err := q.QueryRow(ctx, `SELECT id FROM delivery_platforms WHERE id = ANY($1)
+		AND (lower(prefix) = lower($2) OR lower(name) = lower($2) OR lower(replace(name, ' ', '')) = lower(replace($2, ' ', '')))
+		ORDER BY id LIMIT 1`, p.PlatformIDs, name).Scan(&id)
+	if isNoRows(err) {
+		return 0, OpenFieldError("platform", "not a platform you push orders for: "+name)
+	}
+	return id, err
+}
+
+// placeholderItem is the store's 未对应商品 (§7.5): made the first time.
+func placeholderItem(ctx context.Context, tx pgx.Tx, branchID int64) (int64, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `SELECT id FROM menu_items WHERE branch_id=$1 AND placeholder`, branchID).Scan(&id)
+	if err == nil || !isNoRows(err) {
+		return id, err
+	}
+	var cat int64
+	if err := tx.QueryRow(ctx, `INSERT INTO menu_categories (branch_id, name, name_en, sort, archived)
+		VALUES ($1, '未对应商品', 'Not matched', 9999, true) RETURNING id`, branchID).Scan(&cat); err != nil {
+		return 0, err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO menu_items (branch_id, category_id, name, name_en, price, published, archived, kind,
+		needs_prep, delivery_available, pickup_available, dine_in_available, placeholder)
+		VALUES ($1, $2, '未对应商品', 'Not matched', 0, false, true, 'goods', true, false, false, false, true)
+		ON CONFLICT (branch_id) WHERE placeholder DO NOTHING RETURNING id`, branchID, cat).Scan(&id)
+	if isNoRows(err) {
+		// made at the same moment by another push
+		err = tx.QueryRow(ctx, `SELECT id FROM menu_items WHERE branch_id=$1 AND placeholder`, branchID).Scan(&id)
+	}
+	return id, err
+}
+
+// pushedLine is a pushed line matched to ours.
+type pushedLine struct {
+	in      PushLine
+	matched string // code, map, none
+	line    QuoteLine
+}
+
+// matchPushLines finds our item of each line (§7.5, Q9): by our code, by
+// the platform's number matched before, or the 未对应商品. A line is priced
+// at its unit price as pushed (KF1); its options are what the kitchen
+// reads, priced in the line already.
+func matchPushLines(ctx context.Context, tx pgx.Tx, branchID, brandID, platformID int64, platformName string, items []PushLine) ([]pushedLine, error) {
+	out := make([]pushedLine, 0, len(items))
+	var placeholder int64
+	for _, l := range items {
+		pl := pushedLine{in: l, matched: "none"}
+		var id int64
+		var name, nameEn string
+		var prep bool
+		err := pgx.ErrNoRows
+		if l.Code != "" {
+			err = tx.QueryRow(ctx, `SELECT id, name, name_en, needs_prep FROM menu_items WHERE branch_id=$1
+				AND upper(code) = upper($2) AND code <> '' AND NOT archived AND NOT placeholder AND kind = 'goods'
+				ORDER BY id LIMIT 1`, branchID, l.Code).Scan(&id, &name, &nameEn, &prep)
+			if err == nil {
+				pl.matched = "code"
+			}
+		}
+		if isNoRows(err) && l.Ref != "" {
+			err = tx.QueryRow(ctx, `SELECT i.id, i.name, i.name_en, i.needs_prep FROM platform_item_maps m
+				JOIN menu_items i ON i.id = m.item_id AND NOT i.archived
+				WHERE m.branch_id=$1 AND m.brand_id=$2 AND m.platform_id=$3 AND m.ref=$4`,
+				branchID, brandID, platformID, l.Ref).Scan(&id, &name, &nameEn, &prep)
+			if err == nil {
+				pl.matched = "map"
+			}
+		}
+		if err != nil && !isNoRows(err) {
+			return nil, err
+		}
+		note := l.Note
+		if pl.matched == "none" {
+			if placeholder == 0 {
+				if placeholder, err = placeholderItem(ctx, tx, branchID); err != nil {
+					return nil, err
+				}
+			}
+			id, prep = placeholder, true
+			name = truncateRunes(l.Name+"（"+platformName+"）", 80)
+			nameEn = name
+		}
+		opts := []LineOption{}
+		unknown := []string{}
+		for _, o := range l.Options {
+			lo := LineOption{Name: o.Name, NameEn: o.Name}
+			if o.Qty > 1 {
+				lo.Qty = o.Qty
+			}
+			known := false
+			if o.Code != "" && pl.matched != "none" {
+				err := tx.QueryRow(ctx, `SELECT t.title, t.title_en, i.name, i.name_en FROM menu_item_option_templates mt
+					JOIN option_templates t ON t.id = mt.template_id JOIN option_template_items i ON i.template_id = t.id
+					WHERE mt.item_id=$1 AND upper(i.code) = upper($2) AND i.code <> '' ORDER BY i.id LIMIT 1`, id, o.Code).
+					Scan(&lo.Group, &lo.GroupEn, &lo.Name, &lo.NameEn)
+				if err == nil {
+					known = true
+				} else if !isNoRows(err) {
+					return nil, err
+				}
+			}
+			if !known {
+				n := o.Name
+				if n == "" {
+					n = o.Code
+				}
+				if o.Qty > 1 {
+					n += " ×" + strconv.Itoa(o.Qty)
+				}
+				unknown = append(unknown, n)
+				continue
+			}
+			opts = append(opts, lo)
+		}
+		if len(unknown) > 0 {
+			extra := "未对应选项：" + strings.Join(unknown, "、")
+			if note != "" {
+				note = extra + "；" + note
+			} else {
+				note = extra
+			}
+			note = truncateRunes(note, 300)
+		}
+		unit := *l.UnitPrice
+		pl.line = QuoteLine{ItemID: id, Name: name, NameEn: nameEn, UnitPrice: unit, Qty: l.Qty, LineTotal: unit * int64(l.Qty),
+			Options: opts, Note: note, NoteTags: []LineNoteTag{}, NeedsPrep: prep}
+		out = append(out, pl)
+	}
+	return out, nil
+}
+
+// PushOrder takes a pushed order (§7.2 ①). The same number of the partner
+// again is answered with the order made the first time (replayed), the
+// order unchanged whatever came this time (KF2). raw is what came, kept
+// sealed for 30 days.
+func (a *App) PushOrder(ctx context.Context, p *OpenPartner, in PushInput, raw []byte) (*PushResult, error) {
+	if err := in.check(); err != nil {
+		return nil, err
+	}
+	if raw == nil {
+		raw, _ = json.Marshal(in)
+	}
+	actor := partnerActor(p)
+	var orderID int64
+	replayed := false
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`,
+			fmt.Sprintf("platform-push:%d:%s", p.ID, in.PlatformOrderNo)); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT order_id FROM platform_pushes WHERE partner_id=$1 AND platform_order_no=$2`,
+			p.ID, in.PlatformOrderNo).Scan(&orderID)
+		if err == nil {
+			replayed = true
+			return nil
+		} else if !isNoRows(err) {
+			return err
+		}
+		platformID, err := pushPlatform(ctx, tx, p, in.Platform)
+		if err != nil {
+			return err
+		}
+		shop, err := partnerShopIn(ctx, tx, p, platformID, in.ShopRef)
+		if err != nil {
+			return err
+		}
+		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, shop.branchID))
+		if err != nil {
+			return err
+		}
+		if in.Currency != "" && !strings.EqualFold(in.Currency, b.Currency) {
+			return ErrD(http.StatusUnprocessableEntity, "CURRENCY_MISMATCH", "the store sells in "+b.Currency,
+				map[string]any{"field": "currency", "currency": b.Currency})
+		}
+		brand, err := loadBrand(ctx, tx, b.ID, shop.brandID)
+		if err != nil {
+			return err
+		}
+		list, err := branchPlatforms(ctx, tx, b.ID, brand.ID, false)
+		if err != nil {
+			return err
+		}
+		var bp *BranchPlatform
+		for i := range list {
+			if list[i].ID == shop.platformID {
+				bp = &list[i]
+			}
+		}
+		if bp == nil {
+			return ErrStoreNotBound
+		}
+		pp, err := loadPlatformPricer(ctx, tx, b.ID, bp.ID, bp.Markup, bp.RoundStep, brand.IsMain)
+		if err != nil {
+			return err
+		}
+		pushed, err := matchPushLines(ctx, tx, b.ID, brand.ID, bp.ID, bp.Name, in.Items)
+		if err != nil {
+			return err
+		}
+		lines := make([]QuoteLine, len(pushed))
+		var sub int64
+		unmatched := 0
+		for i, l := range pushed {
+			lines[i] = l.line
+			sub += l.line.LineTotal
+			if l.matched == "none" {
+				unmatched++
+			}
+		}
+		if in.MerchantPromo > sub {
+			return OpenFieldError("merchant_promo", "the store's offer is more than the lines")
+		}
+		po := PlatformOrderInput{PlatformID: bp.ID, BrandID: brand.ID, PlatformNo: in.PlatformOrderNo, Pickup: in.Pickup,
+			ScheduledFor: in.ScheduledFor, CustomerName: in.Customer.Name, Note: in.Note, PackagingFee: in.PackagingFee,
+			MerchantPromo: in.MerchantPromo, PlatformPromo: in.PlatformPromo, Commission: in.Commission}
+		if in.Commission != nil {
+			po.CommissionReason = PushCommissionReason
+		}
+		cur, err := platformMoney(b, bp, brand, pp, po, lines)
+		if err != nil {
+			if ae, ok := err.(*Error); ok && ae.Code == "VALIDATION" && strings.Contains(ae.Message, "platform's discount") {
+				return OpenFieldError("platform_promo", "the platform's discount is more than the order")
+			}
+			return err
+		}
+		if cur.Payout < 0 {
+			return OpenFieldError("commission", "the commission is more than the store receives for this order")
+		}
+		check := "ok"
+		if cur.Totals.Total != *in.CustomerPaid {
+			check = "mismatch"
+		}
+		var lineIDs []int64
+		if orderID, lineIDs, err = insertPlatformOrder(ctx, tx, a, b, actor, cur, po, "platform_push"); err != nil {
+			return err
+		}
+		body, err := a.seal(ctx, "platform_push", pushBodyWhat(orderID), raw)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO platform_pushes (order_id, partner_id, branch_id, platform_id, platform_order_no,
+			shop_ref, platform_paid, our_total, amount_check, unmatched_lines, commission_given, body)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, orderID, p.ID, b.ID, bp.ID, in.PlatformOrderNo, shop.ShopRef,
+			*in.CustomerPaid, cur.Totals.Total, check, unmatched, in.Commission, body); err != nil {
+			return err
+		}
+		for i, l := range pushed {
+			if _, err := tx.Exec(ctx, `INSERT INTO platform_push_lines (order_item_id, order_id, seq, ref, code, name, qty,
+				unit_price, matched) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, lineIDs[i], orderID, i+1, l.in.Ref, l.in.Code, l.in.Name,
+				l.in.Qty, *l.in.UnitPrice, l.matched); err != nil {
+				return err
+			}
+		}
+		if err := audit(ctx, tx, b.ID, orderID, actor, "order.platform_pushed", map[string]any{"partner_id": p.ID,
+			"partner": p.Name, "platform": bp.Name, "platform_no": in.PlatformOrderNo, "total": cur.Totals.Total,
+			"platform_paid": *in.CustomerPaid, "amount_check": check, "unmatched_lines": unmatched,
+			"commission": cur.Commission, "commission_given": in.Commission != nil}); err != nil {
+			return err
+		}
+		// auto: taken on the platform already, straight to the kitchen; store:
+		// staff accept or reject it here (§7.8)
+		if p.AcceptMode == "store" {
+			return nil
+		}
+		o, err := lockOrder(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
+		return a.acceptTx(ctx, tx, o, actor)
+	})
+	if err != nil {
+		return nil, err
+	}
+	r, err := a.pushResult(ctx, a.DB, p, orderID)
+	if err != nil {
+		return nil, err
+	}
+	r.Replayed = replayed
+	return r, nil
+}
+
+func pushBodyWhat(orderID int64) string {
+	return "platform_pushes.body:" + strconv.FormatInt(orderID, 10)
+}
+
+// pushResult is a pushed order as its partner sees it.
+func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID int64) (*PushResult, error) {
+	var r PushResult
+	var acc, ful, pack string
+	err := q.QueryRow(ctx, `SELECT pp.order_id, o.public_no, pp.platform_order_no, pp.shop_ref, pp.amount_check, pp.platform_paid,
+		pp.our_total, o.total, o.currency, pp.unmatched_lines, pp.rider_status, pp.cancel_reason, pp.created_at, o.packed_at,
+		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id
+		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id WHERE pp.order_id=$1 AND pp.partner_id=$2`, orderID, p.ID).
+		Scan(&r.orderID, &r.PublicNo, &r.PlatformOrderNo, &r.ShopRef, &r.AmountCheck, &r.PlatformPaid, &r.OurTotal, &r.Total,
+			&r.Currency, &r.UnmatchedLines, &r.RiderStatus, &r.CancelReason, &r.CreatedAt, &r.ReadyAt, &acc, &ful, &pack, &r.BranchID)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	r.OrderID = strconv.FormatInt(r.orderID, 10)
+	r.Difference = r.OurTotal - r.PlatformPaid
+	r.Status = pushStatus(acc, ful, pack)
+	info, err := platformInfo(ctx, q, []int64{orderID})
+	if err != nil {
+		return nil, err
+	}
+	if x := info[orderID]; x != nil {
+		r.Commission, r.Deducted, r.Payout = x.Commission, x.Deducted, x.Payout
+	}
+	return &r, nil
+}
+
+// pushStatus is an order's state in the partner's words.
+func pushStatus(acceptance, fulfillment, packing string) string {
+	switch {
+	case acceptance == "pending":
+		return "pending"
+	case acceptance == "rejected":
+		return "rejected"
+	case acceptance == "cancelled":
+		return "cancelled"
+	case fulfillment == "picked_up":
+		return "completed"
+	case packing == "packed":
+		return "ready"
+	}
+	return "accepted"
+}
+
+// pushOrderOf is the order of a partner's number.
+func pushOrderOf(ctx context.Context, q Querier, p *OpenPartner, no string) (int64, error) {
+	var id int64
+	err := q.QueryRow(ctx, `SELECT order_id FROM platform_pushes WHERE partner_id=$1 AND platform_order_no=$2`,
+		p.ID, strings.TrimSpace(no)).Scan(&id)
+	if isNoRows(err) {
+		return 0, Err(http.StatusNotFound, "ORDER_NOT_FOUND", "no order of yours has this number")
+	}
+	return id, err
+}
+
+// PushedOrder is the partner's look at one of its orders (§7.2 ⑦).
+func (a *App) PushedOrder(ctx context.Context, p *OpenPartner, no string) (*PushResult, error) {
+	id, err := pushOrderOf(ctx, a.DB, p, no)
+	if err != nil {
+		return nil, err
+	}
+	return a.pushResult(ctx, a.DB, p, id)
+}
+
+// PushCancel is the platform cancelling an order (§7.2 ⑤): the customer
+// or the platform called it off. Already handed over: ALREADY_DELIVERED, the
+// platform takes the money back with an adjustment instead. Cancelled
+// already: the same answer again.
+func (a *App) PushCancel(ctx context.Context, p *OpenPartner, no, reason string, at *time.Time) (*PushResult, error) {
+	reason = strings.TrimSpace(reason)
+	if n := utf8.RuneCountInString(reason); n < 1 || n > 200 {
+		return nil, OpenFieldError("reason", "why, in 1 to 200 characters")
+	}
+	id, err := pushOrderOf(ctx, a.DB, p, no)
+	if err != nil {
+		return nil, err
+	}
+	actor := partnerActor(p)
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		o, err := lockOrder(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case o.Acceptance == "cancelled" || o.Acceptance == "rejected":
+			return nil
+		case o.Fulfillment == "picked_up":
+			return Err(http.StatusConflict, "ALREADY_DELIVERED", "the order was handed over already; take the money back with an adjustment")
+		}
+		if err := a.closeOrder(ctx, tx, o, "cancelled", "平台取消："+reason, actor); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE platform_pushes SET cancelled_at=COALESCE($2, now()), cancel_reason=$3 WHERE order_id=$1`,
+			id, at, reason)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.pushResult(ctx, a.DB, p, id)
+}
+
+// PushRiderInput is what the platform says of its rider (§7.2 ④).
+type PushRiderInput struct {
+	Status     string     `json:"status"` // assigned, arrived, picked_up, delivered, failed
+	RiderName  string     `json:"rider_name"`
+	OccurredAt *time.Time `json:"occurred_at"`
+}
+
+var pushRiderOrder = map[string]int{"assigned": 1, "arrived": 2, "picked_up": 3, "delivered": 4, "failed": 4}
+
+// PushRider notes the platform's rider. An update older than the newest
+// one kept is ignored (§7.7). When the rider took a packed order away the
+// order is handed over, as staff would tap it.
+func (a *App) PushRider(ctx context.Context, p *OpenPartner, no string, in PushRiderInput) (*PushResult, error) {
+	if _, ok := pushRiderOrder[in.Status]; !ok {
+		return nil, OpenFieldError("status", "assigned, arrived, picked_up, delivered or failed")
+	}
+	name, err := pushText(in.RiderName, 60, "rider_name")
+	if err != nil {
+		return nil, err
+	}
+	id, err := pushOrderOf(ctx, a.DB, p, no)
+	if err != nil {
+		return nil, err
+	}
+	at := time.Now()
+	if in.OccurredAt != nil {
+		at = *in.OccurredAt
+	}
+	ignored := false
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		o, err := lockOrder(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		var last *time.Time
+		if err := tx.QueryRow(ctx, `SELECT rider_at FROM platform_pushes WHERE order_id=$1 FOR UPDATE`, id).Scan(&last); err != nil {
+			return err
+		}
+		if last != nil && at.Before(*last) {
+			ignored = true
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE platform_pushes SET rider_status=$2, rider_name=CASE WHEN $3 <> '' THEN $3 ELSE rider_name END,
+			rider_at=$4 WHERE order_id=$1`, id, in.Status, name, at); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, o.BranchID, id, partnerActor(p), "order.platform_rider",
+			map[string]any{"status": in.Status, "rider": name}); err != nil {
+			return err
+		}
+		if (in.Status == "picked_up" || in.Status == "delivered") && o.Acceptance == "accepted" && o.Fulfillment == "awaiting_pickup" {
+			return a.handoff(ctx, tx, o, partnerActor(p))
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: id})
+	})
+	if err != nil {
+		return nil, err
+	}
+	r, err := a.pushResult(ctx, a.DB, p, id)
+	if err != nil {
+		return nil, err
+	}
+	r.Ignored = ignored
+	return r, nil
+}
+
+// PushAdjustInput is money the platform took back from the store after the
+// order (§7.2 ⑥): Ref is the platform's number of it, so that it is
+// recorded once.
+type PushAdjustInput struct {
+	Amount int64  `json:"amount"`
+	Reason string `json:"reason"`
+	Ref    string `json:"ref"`
+}
+
+// PushAdjust records what the platform took back as a platform deduction
+// (KF5: the same RecordPlatformDeduction staff use, D7 and D11 as ever).
+func (a *App) PushAdjust(ctx context.Context, p *OpenPartner, no string, in PushAdjustInput) (*PushResult, error) {
+	ref, err := pushText(in.Ref, 80, "ref")
+	if err != nil {
+		return nil, err
+	}
+	if ref == "" {
+		return nil, OpenFieldError("ref", "your number of the adjustment")
+	}
+	reason, err := pushText(in.Reason, 180, "reason")
+	if err != nil {
+		return nil, err
+	}
+	if reason == "" {
+		return nil, OpenFieldError("reason", "why")
+	}
+	if in.Amount <= 0 || in.Amount > 100_000_000 {
+		return nil, OpenFieldError("amount", "more than 0, in cents")
+	}
+	id, err := pushOrderOf(ctx, a.DB, p, no)
+	if err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("push-adj:%d:%x", p.ID, sha256.Sum256([]byte(ref)))
+	if _, err := a.RecordPlatformDeduction(ctx, id, in.Amount, PushCommissionReason+"："+reason, key, partnerActor(p)); err != nil {
+		return nil, err
+	}
+	return a.pushResult(ctx, a.DB, p, id)
+}
