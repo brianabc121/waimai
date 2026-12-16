@@ -54,7 +54,7 @@ step(`the order card copies "${text}"`)
 // the link finds the order in the customer's own list
 await page.goto(new URL(text.slice(text.indexOf('http'))).href)
 await page.waitForSelector('.ol-card, [data-testid=order-card], [data-testid=orders-empty]')
-expect(await page.locator(`text=${orderNo}`).count() > 0, 'the copied link should find the order')
+expect(await page.locator(`.ol-card[data-order="${orderNo}"]`).count() > 0, 'the copied link should find the order')
 await page.goto(BASE + '/orders?no=NOT-AN-ORDER')
 await page.waitForSelector(tid('orders-empty'))
 expect((await page.textContent(tid('orders-empty'))).includes('只有下单的人'), 'an order that is not yours says it cannot be shown')

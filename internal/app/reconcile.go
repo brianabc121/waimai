@@ -738,6 +738,7 @@ func (a *App) SaveCashCount(ctx context.Context, branchID int64, day string, cou
 // OnlinePayment is one order paid online, with the owner's check.
 type OnlinePayment struct {
 	OrderID     int64             `json:"order_id"`
+	OrderNo     string            `json:"order_no"`
 	PublicNo    string            `json:"public_no"`
 	PaidAt      time.Time         `json:"paid_at"`
 	ServiceType string            `json:"service_type"`
@@ -771,7 +772,7 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 	default:
 		return nil, ErrValidation("unknown status")
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.paid_at, o.service_type, o.table_name,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.paid_at, o.service_type, o.table_name,
 			COALESCE(o.pay_channel_id, 0), COALESCE(c.name, o.pay_method), COALESCE(c.names::text, '{}'), `+takenSQL+`, `+overpaidSQL+`,
 			COALESCE((SELECT u.display_name FROM delivery_tasks t JOIN users u ON u.id = t.rider_id
 				WHERE t.order_id = o.id AND t.status = 'delivered'), (SELECT u.display_name FROM users u WHERE u.id = o.placed_by), ''),
@@ -790,7 +791,7 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 	for rows.Next() {
 		var p OnlinePayment
 		var names string
-		if err := rows.Scan(&p.OrderID, &p.PublicNo, &p.PaidAt, &p.ServiceType, &p.TableName, &p.ChannelID, &p.Method, &names,
+		if err := rows.Scan(&p.OrderID, &p.OrderNo, &p.PublicNo, &p.PaidAt, &p.ServiceType, &p.TableName, &p.ChannelID, &p.Method, &names,
 			&p.Amount, &p.Overpaid, &p.Staff, &p.Status, &p.Note, &p.CheckedBy, &p.CheckedAt); err != nil {
 			return nil, err
 		}
@@ -878,6 +879,7 @@ func (a *App) OrderPaymentCheck(ctx context.Context, orderID int64) (*PaymentChe
 // DiscountEntry is one order's discount at checkout.
 type DiscountEntry struct {
 	OrderID     int64     `json:"order_id"`
+	OrderNo     string    `json:"order_no"`
 	PublicNo    string    `json:"public_no"`
 	At          time.Time `json:"at"`
 	ServiceType string    `json:"service_type"`
@@ -921,7 +923,7 @@ func (a *App) Discounts(ctx context.Context, branchID int64, brands []int64, fro
 		return nil, err
 	}
 	out := &DiscountLog{Entries: []DiscountEntry{}, ByStaff: []DiscountByStaff{}, ByPromo: []DiscountByPromo{}}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.paid_at, o.service_type, o.table_name, o.adj_percent_bp,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.order_no, o.public_no, o.paid_at, o.service_type, o.table_name, o.adj_percent_bp,
 			o.adj_mode, o.staff_discount, o.round_off, o.total, o.adj_reason, o.adj_by,
 			COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_by), ''),
 			COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.adj_approved_by), '')
@@ -938,7 +940,7 @@ func (a *App) Discounts(ctx context.Context, branchID int64, brands []int64, fro
 	for rows.Next() {
 		var e DiscountEntry
 		var by *int64
-		if err := rows.Scan(&e.OrderID, &e.PublicNo, &e.At, &e.ServiceType, &e.TableName, &e.PercentBP, &e.Mode, &e.Staff,
+		if err := rows.Scan(&e.OrderID, &e.OrderNo, &e.PublicNo, &e.At, &e.ServiceType, &e.TableName, &e.PercentBP, &e.Mode, &e.Staff,
 			&e.RoundOff, &e.Total, &e.Reason, &by, &e.By, &e.ApprovedBy); err != nil {
 			rows.Close()
 			return nil, err

@@ -263,6 +263,7 @@ func typeRecon(ctx context.Context, q Querier, branchID int64, brands []int64, f
 type PlatformReconOrder struct {
 	OrderID    int64     `json:"order_id"`
 	BrandID    int64     `json:"brand_id"`
+	OrderNo    string    `json:"order_no"`
 	PublicNo   string    `json:"public_no"`
 	PlatformID int64     `json:"platform_id"`
 	PaidAt     time.Time `json:"paid_at"`
@@ -285,7 +286,7 @@ func (a *App) PlatformReconOrders(ctx context.Context, branchID int64, brands []
 	if err := billDays(from, to); err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.public_no, o.platform_id, o.paid_at, o.acceptance_status, o.subtotal,
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.order_no, o.public_no, o.platform_id, o.paid_at, o.acceptance_status, o.subtotal,
 			COALESCE((SELECT sum(x.amount) FROM order_discounts x WHERE x.order_id = o.id AND x.kind = 'platform_merchant_promo'), 0),
 			o.platform_subsidy, o.total,
 			COALESCE((SELECT sum(x.amount) FROM order_platform_fees x WHERE x.order_id = o.id AND x.kind = 'commission'), 0),
@@ -301,7 +302,7 @@ func (a *App) PlatformReconOrders(ctx context.Context, branchID int64, brands []
 	out := []PlatformReconOrder{}
 	for rows.Next() {
 		var r PlatformReconOrder
-		if err := rows.Scan(&r.OrderID, &r.BrandID, &r.PublicNo, &r.PlatformID, &r.PaidAt, &r.Status, &r.Subtotal, &r.Merchant, &r.Subsidy,
+		if err := rows.Scan(&r.OrderID, &r.BrandID, &r.OrderNo, &r.PublicNo, &r.PlatformID, &r.PaidAt, &r.Status, &r.Subtotal, &r.Merchant, &r.Subsidy,
 			&r.Paid, &r.Commission, &r.OtherFees, &r.Deducted); err != nil {
 			return nil, err
 		}

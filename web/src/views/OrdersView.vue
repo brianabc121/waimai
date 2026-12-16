@@ -9,12 +9,14 @@ import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
 import KitchenNote from './KitchenNote.vue'
+import OrderNoLine from './OrderNoLine.vue'
+import { orderNoText, readOrderNo } from '../orderNo'
 import { computed, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { both, has, minutesSince, money, reasonText, t, whenText } from '../i18n'
 import { useLive } from '../live'
 import { can, session } from '../session'
-import type { Adjust, AdjustPreview, Order, PayChoice, PayOptions, RiderInfo } from '../types'
+import type { Adjust, AdjustPreview, Order, OrderHit, PayChoice, PayOptions, RiderInfo } from '../types'
 import AdjustSheet from './checkout/AdjustSheet.vue'
 import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
@@ -168,6 +170,7 @@ async function load() {
   // the other list's, and must not set what rings (review 58fcf7d M16)
   if (asked !== scope.value) return
   orders.value = r.orders
+  if (found.value && !r.orders.some(o => o.id === found.value!.id)) found.value = await get<Order>(`/merchant/orders/${found.value.id}`).catch(() => found.value)
   if (scope.value === 'active') {
     // a new order, or a customer's add-on waiting to be confirmed, rings
     const pending = new Set([...r.orders.filter(o => o.acceptance_status === 'pending').map(o => o.id),
@@ -193,7 +196,36 @@ function riderLabel(r: RiderInfo) {
 const unread = (o: Order) => !!o.delivery && o.delivery.status === 'assigned' && !o.delivery.seen_at &&
   o.acceptance_status === 'accepted' && now.value - new Date(o.delivery.assigned_at).getTime() > 120000
 
-const selected = computed(() => orders.value.find(o => o.id === selectedId.value) ?? null)
+// Find an order by its order number or the last 6 digits of it, in this store
+// (docs/ORDER_NO_DESIGN.md §4.6): a whole number opens the order even when it
+// is older than the list; 20 digits with a wrong check digit are not looked up.
+const noQ = ref('')
+const noHits = ref<OrderHit[] | null>(null)
+const noKind = ref<'' | 'whole' | 'wrong' | 'tail'>('')
+// an order found by number that is not in the list
+const found = ref<Order | null>(null)
+let noTimer: ReturnType<typeof setTimeout> | undefined
+watch(noQ, v => {
+  clearTimeout(noTimer)
+  const r = readOrderNo(v)
+  noKind.value = r.kind === 'none' ? '' : r.kind
+  noHits.value = null
+  if (r.kind === 'whole' || r.kind === 'tail') noTimer = setTimeout(() => void lookup(v, r.digits, r.kind === 'whole'), 250)
+})
+async function lookup(v: string, digits: string, whole: boolean) {
+  try {
+    const r = await get<{ orders: OrderHit[] }>(`/merchant/branches/${bid}/order-lookup?q=${digits}`)
+    if (noQ.value !== v) return
+    noHits.value = r.orders
+    if (whole && r.orders.length === 1) await openHit(r.orders[0])
+  } catch (e) { error.value = (e as Error).message }
+}
+async function openHit(h: OrderHit) {
+  if (!orders.value.some(o => o.id === h.id)) found.value = await get<Order>(`/merchant/orders/${h.id}`)
+  selectedId.value = h.id
+}
+const selected = computed(() => orders.value.find(o => o.id === selectedId.value) ??
+  (found.value && found.value.id === selectedId.value ? found.value : null))
 const pendingCount = computed(() => orders.value.filter(o => o.acceptance_status === 'pending').length)
 
 function toggleSound() {
@@ -424,6 +456,13 @@ const guideCard = computed(() => {
           <button :class="{ on: !shiftFilter }" @click="shiftFilter = ''">{{ t('ws.all') }} {{ byType.length }}</button>
           <button v-for="x in shiftTabs" :key="x.id" :class="{ on: shiftFilter === x.id }" :data-testid="'ws-tab-' + x.id" @click="shiftFilter = x.id"><i class="wsdot" :style="{ background: x.color }"></i>{{ x.id === '-' ? t('ws.outside') : x.id }} {{ x.n }}</button>
         </div>
+        <div class="onfind">
+          <input v-model="noQ" type="search" inputmode="numeric" maxlength="40" :placeholder="t('on.search')" data-testid="ono-search" />
+          <div v-if="noKind === 'wrong'" class="small" style="color:var(--bad)" data-testid="ono-wrong">{{ t('on.wrong') }}</div>
+          <div v-else-if="noHits && !noHits.length" class="small muted" data-testid="ono-none">{{ t(noKind === 'whole' ? 'on.none_whole' : 'on.none_tail') }}</div>
+          <button v-for="h in noHits ?? []" :key="h.id" type="button" class="onhit" :class="{ sel: h.id === selectedId }" data-testid="ono-hit" @click="openHit(h)">
+            <b>{{ orderNoText(h.order_no) }}</b><span class="muted">{{ h.public_no }} · {{ whenText(h.created_at, h.timezone) }} · {{ money(h.total, h.currency) }}</span></button>
+        </div>
         <div v-if="shown.length === 0" class="card muted">{{ t('no_orders') }}</div>
         <button v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="card ord" :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="selectedId = o.id">
           <div class="row between"><b>{{ o.public_no }}</b><span class="price bold">{{ money(o.totals.total, o.currency) }}</span></div>
@@ -463,6 +502,7 @@ const guideCard = computed(() => {
             <h2><BrandTag :name="selected.brand_name" :color="selected.brand_color" big /> {{ selected.public_no }}<template v-if="!selected.platform"> · {{ typeLabel(selected) }}</template> · {{ svcText(selected) }}</h2>
             <a class="btn small" :href="`/ticket/${selected.id}`" target="_blank">{{ t('print') }}</a>
           </div>
+          <OrderNoLine :no="selected.order_no" />
           <div v-if="selected.details_changed_at" class="small muted" data-testid="reprint-hint">🖨 {{ t('oe.reprint') }}</div>
           <div class="row wrap" style="gap:6px">
             <span v-if="selected.shift_day" class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span>
@@ -721,6 +761,10 @@ const guideCard = computed(() => {
 .desk { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 14px; align-items: start; }
 .list { display: flex; flex-direction: column; gap: 10px; }
 .ord { text-align: start; cursor: pointer; width: 100%; }
+.onfind { display: flex; flex-direction: column; gap: 6px; }
+.onfind input { width: 100%; }
+.onhit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); cursor: pointer; font-variant-numeric: tabular-nums; }
+.onhit.sel { border-color: var(--brand); }
 .ord.sel { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
 .ord.pend { border-inline-start: 5px solid var(--warn); }
 .detail { position: sticky; top: calc(var(--shell-top, 0px) + 14px); max-width: 640px; }

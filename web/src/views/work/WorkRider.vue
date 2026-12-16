@@ -2,6 +2,7 @@
 // Rider identity: the deliveries assigned to this person. A list of task
 // cards, and one page per delivery with a single main button for the next
 // step: pick up, arrived, delivered (with the cash collected).
+import OrderNoLine from '../OrderNoLine.vue'
 import AddrText from '../AddrText.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -247,6 +248,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
         <div v-if="queue.ops.length" class="banner warn" data-testid="ops-waiting">{{ t('wk.ops_waiting', { n: queue.ops.length }) }}</div>
         <div v-if="error" class="banner bad" data-testid="task-error">{{ error }}</div>
+        <OrderNoLine :no="cur.order_no" />
         <!-- write to the customer: from the moment the order is this rider's -->
         <router-link v-if="cur.rider_chat" class="btn block wk-chat" data-testid="rider-chat-open" :to="`/work/chat/${cur.id}`">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.500 0 0 1 17 16h-5l-4.500 4v-4H7a2.500 2.500 0 0 1-2.500-2.500z" /></svg>

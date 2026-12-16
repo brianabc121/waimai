@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/orderno"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -28,8 +29,10 @@ type OrderStore struct {
 
 // OrderCard is one order in the customer's list.
 type OrderCard struct {
-	branchID      int64
-	Token         string     `json:"token"`
+	branchID int64
+	Token    string `json:"token"`
+	// OrderNo is the platform-wide order number (docs/ORDER_NO_DESIGN.md §6.1).
+	OrderNo       string     `json:"order_no"`
 	PublicNo      string     `json:"public_no"`
 	Store         OrderStore `json:"store"`
 	ServiceType   string     `json:"service_type"`
@@ -140,7 +143,15 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		return nil, ErrValidation("search is too long")
 	}
 	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search) + "%"
-	rows, err := a.DB.Query(ctx, `SELECT o.id, o.token_nonce, o.public_no, o.service_type, o.acceptance_status,
+	// the order number, whole or its last 6 digits, in any digits and groups (docs/ORDER_NO_DESIGN.md §4.6)
+	noLike := ""
+	switch kind, d := orderno.Read(search); kind {
+	case orderno.Whole, orderno.Wrong:
+		noLike = d
+	case orderno.Tail:
+		noLike = "%" + d
+	}
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.token_nonce, o.order_no, o.public_no, o.service_type, o.acceptance_status,
 		o.fulfillment_status, o.release_at, o.completed_at, o.created_at, o.total, o.currency,
 		br.slug, br.name, br.name_en, b.phone, b.address, b.timezone, COALESCE(NULLIF(br.logo_url, ''), ct.published->>'logo_url', ''),
 		EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id), COALESCE(s.status, ''), CASE WHEN br.is_main THEN b.id ELSE 0 END,
@@ -149,10 +160,10 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		LEFT JOIN channel_templates ct ON ct.branch_id = b.id AND ct.channel = 'delivery'
 		LEFT JOIN order_aftersales s ON s.order_id = o.id
 		WHERE o.customer_id = $1 AND o.service_type <> 'dine_in' AND (`+cond+`)
-		AND ($2 = '' OR br.name ILIKE $3 OR br.name_en ILIKE $3 OR o.public_no ILIKE $3 OR EXISTS (SELECT 1 FROM order_items i
-			WHERE i.order_id = o.id AND (i.name ILIKE $3 OR i.name_en ILIKE $3)))
+		AND ($2 = '' OR br.name ILIKE $3 OR br.name_en ILIKE $3 OR o.public_no ILIKE $3 OR ($8 <> '' AND o.order_no LIKE $8)
+			OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND (i.name ILIKE $3 OR i.name_en ILIKE $3)))
 		AND ($4 = 0 OR o.id < $4) AND ($6 = 0 OR o.branch_id = $6) AND ($7 = 0 OR o.brand_id = $7) ORDER BY o.id DESC LIMIT $5`,
-		customerID, search, like, before, orderPageSize+1, branchID, brandID)
+		customerID, search, like, before, orderPageSize+1, branchID, brandID, noLike)
 	if err != nil {
 		return nil, wrap("customer orders", err)
 	}
@@ -167,7 +178,7 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		var svcStatus *string
 		var svcFrom, svcTo *time.Time
 		var guests int
-		if err := rows.Scan(&c.id, &nonce, &c.PublicNo, &c.ServiceType, &acceptance, &fulfillment, &releaseAt,
+		if err := rows.Scan(&c.id, &nonce, &c.OrderNo, &c.PublicNo, &c.ServiceType, &acceptance, &fulfillment, &releaseAt,
 			&completedAt, &c.CreatedAt, &c.Total, &c.Currency, &c.Store.Slug, &c.Store.Name, &c.Store.NameEn,
 			&c.Store.Phone, &c.Store.Address, &c.Timezone, &c.Store.LogoURL, &c.Reviewed, &c.Aftersale, &c.branchID,
 			&c.Kind, &svcStatus, &svcFrom, &svcTo, &guests); err != nil {
