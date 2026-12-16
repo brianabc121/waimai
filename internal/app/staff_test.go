@@ -98,8 +98,12 @@ func TestRiderPostGuardsDelivery(t *testing.T) {
 	noErr(t, err)
 
 	o := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.tea, Qty: 1}})
-	_, err = a.Accept(ctx, o.ID, o.Version, s.staff)
+	o, err = a.Accept(ctx, o.ID, o.Version, s.staff)
 	noErr(t, err)
+	// not before it is packed (docs/DISPATCH_DESIGN.md §7.3)
+	_, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)
+	wantCode(t, err, "ITEMS_NOT_READY")
+	o = readyPack(t, o, s.staff)
 	_, err = a.AssignRider(ctx, o.ID, packer, s.staff)
 	wantCode(t, err, "VALIDATION")
 	o, err = a.AssignRider(ctx, o.ID, s.rider1, s.staff)

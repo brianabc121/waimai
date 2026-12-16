@@ -1,0 +1,615 @@
+<script setup lang="ts">
+// The dispatch desk (docs/DISPATCH_DESIGN.md, mockup 01–04, 08): delivery
+// orders in three columns, still being made, packed and waiting for a rider,
+// on the road; the riders in turn on top. A rider is given only a packed
+// order (§7.3). Nothing here works out money: what is due at the door is the
+// order's own "due" from the server.
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { ApiError, api, get, post } from '../api'
+import { money, t, whenText } from '../i18n'
+import { useLive } from '../live'
+import { useNow } from '../now'
+import { stableKey } from '../retry'
+import { can, currentRole, session } from '../session'
+import { tones } from '../tones'
+import type { DispatchBoard, Order, QueuedRider } from '../types'
+import { columnOf, hm, lateness, minsFrom, riderWarnings } from '../dispatch'
+import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
+import { pendingAddon } from '../addon'
+import { addrText } from '../place'
+import '../orderFields'
+import OrderEditPanel from './OrderEditPanel.vue'
+import '../orders'
+
+const PlatformOrderView = defineAsyncComponent(() => import('./PlatformOrderView.vue'))
+
+const bid = session.branchId!
+const board = ref<DispatchBoard | null>(null)
+const error = ref('')
+const toast = ref('')
+let toastTimer: number | undefined
+function say(s: string) {
+  toast.value = s
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => { toast.value = '' }, 5000)
+}
+const now = useNow(15000)
+
+async function load() {
+  board.value = await get<DispatchBoard>(`/merchant/branches/${bid}/dispatch`)
+}
+const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load)
+
+const orders = computed(() => board.value?.orders ?? [])
+const tz = computed(() => orders.value[0]?.timezone)
+const promise = (o: Order) => board.value?.promise[String(o.id)]
+const at = (o: Order) => new Date(promise(o) ?? o.created_at).getTime()
+const late = (o: Order) => { void now.value; return lateness(promise(o), Date.now()) }
+const lateBy = (o: Order) => Math.max(1, Math.ceil((Date.now() - at(o)) / 60000))
+const atStore = computed(() => new Set(board.value?.at_store ?? []))
+
+// ---- the columns (§6) ----
+const col = (c: string) => orders.value.filter(o => { void now.value; return columnOf(o, Date.now()) === c })
+const isPlatform = (o: Order) => o.order_type === 'platform' && o.platform?.pickup === 'rider'
+const unassigned = (o: Order) => !o.delivery && !isPlatform(o) && o.fulfillment_status === 'awaiting_handoff'
+const failed = (o: Order) => o.fulfillment_status === 'delivery_failed'
+const left = computed(() => col('left').sort((a, b) => at(a) - at(b)))
+const later = computed(() => col('later').sort((a, b) => new Date(a.release_at!).getTime() - new Date(b.release_at!).getTime()))
+const mid = computed(() => col('mid').sort((a, b) => Number(unassigned(b)) - Number(unassigned(a)) || at(a) - at(b)))
+const right = computed(() => col('right'))
+const tripStart = (o: Order) => new Date(o.handed_off_at ?? o.delivery?.picked_up_at ?? o.created_at).getTime()
+// on the road, by rider: the one who left first on top
+const rightFor = ref(0)
+const groups = computed(() => {
+  const m = new Map<number, { id: number; name: string; phone: string; orders: Order[] }>()
+  for (const o of right.value) {
+    const id = o.delivery?.rider_id ?? 0
+    const g = m.get(id) ?? { id, name: o.delivery?.rider_name ?? '', phone: o.delivery?.rider_phone ?? '', orders: [] }
+    g.orders.push(o); m.set(id, g)
+  }
+  const out = [...m.values()]
+  for (const g of out) g.orders.sort((a, b) => tripStart(a) - tripStart(b))
+  return out.sort((a, b) => tripStart(a.orders[0]) - tripStart(b.orders[0]))
+})
+const shownGroups = computed(() => rightFor.value ? groups.value.filter(g => g.id === rightFor.value) : groups.value)
+watch(groups, gs => { if (rightFor.value && !gs.some(g => g.id === rightFor.value)) rightFor.value = 0 })
+
+const lateCount = computed(() => [...left.value, ...mid.value, ...right.value].filter(o => late(o) === 'late').length)
+const unassignedCount = computed(() => mid.value.filter(unassigned).length)
+const midLate = computed(() => mid.value.filter(o => late(o) === 'late').length)
+const rightLate = computed(() => right.value.filter(o => late(o) === 'late').length)
+
+// what the row says: time since accepted, packed, left
+const since = (o: Order, c: 'left' | 'mid' | 'right') => {
+  void now.value
+  return minsFrom(c === 'left' ? o.accepted_at : c === 'mid' ? (o.packed_at ?? o.accepted_at) : (o.handed_off_at ?? o.delivery?.picked_up_at), Date.now())
+}
+const live = (o: Order) => o.items.filter(i => i.prep_status !== 'cancelled' && i.prep_status !== 'voided')
+const readyN = (o: Order) => live(o).filter(i => i.prep_status === 'ready').length
+const rushed = (o: Order) => o.items.some(i => i.rush_at)
+const paidUp = (o: Order) => (o.due ?? 0) <= 0 || o.payment_status === 'paid'
+const unseenAssign = (o: Order) => { void now.value; return !!o.delivery && o.delivery.status === 'assigned' && !o.delivery.seen_at && Date.now() - new Date(o.delivery.assigned_at).getTime() > 120000 }
+
+// ---- riders (§6.2, §7.2) ----
+const riders = computed(() => board.value?.riders ?? [])
+const onDuty = computed(() => riders.value.filter(r => r.state !== 'off'))
+const offDuty = computed(() => riders.value.filter(r => r.state === 'off'))
+const showOff = ref(false)
+const riderId = ref(0)
+const rider = computed(() => riders.value.find(r => r.id === riderId.value))
+// the next in turn, unless somebody was picked
+watch(riders, rs => {
+  if (!riderId.value || !rs.some(r => r.id === riderId.value)) riderId.value = rs.find(r => r.next)?.id ?? 0
+}, { immediate: true })
+function nextRider() {
+  const list = onDuty.value
+  if (!list.length) return
+  const i = list.findIndex(r => r.id === riderId.value)
+  riderId.value = list[(i + 1) % list.length].id
+}
+function pickRider(r: QueuedRider) {
+  riderId.value = r.id
+  rightFor.value = groups.value.some(g => g.id === r.id) ? r.id : 0
+}
+const km = (m: number | null) => m == null ? '' : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`
+function riderLine(r: QueuedRider): string[] {
+  void now.value
+  const n = Date.now()
+  // waiting in the queue: the only thing it is ranked by
+  const wait = r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : r.since ? t('dsp.r.waited', { n: minsFrom(r.since, n) }) : ''
+  switch (r.state) {
+    case 'in': return [t('dsp.r.in', { time: hm(r.since, tz.value) }), wait]
+    case 'away': return [t('dsp.r.away', { d: km(r.distance_m) }), wait]
+    case 'out': return [t('dsp.r.out', { n: r.carrying, m: minsFrom(r.left_at, n) }), r.back_at ? t('dsp.r.back_at', { time: hm(r.back_at, tz.value) }) : '']
+    case 'lost': return [r.located_at ? t('dsp.r.lost', { n: minsFrom(r.located_at, n) }) : t('dsp.r.no_pos'), wait]
+    default: return [t('dsp.r.off'), r.waiting ? t('dsp.r.waiting', { n: r.waiting }) : '']
+  }
+}
+const riderOption = (r: QueuedRider) => [r.display_name, r.next ? t('dsp.r.next') : '', riderLine(r)[0]].filter(Boolean).join(' · ')
+
+// ---- giving packed orders to a rider (§7.1) ----
+const handles = computed(() => can('order.handle'))
+const pickable = (o: Order) => handles.value && o.fulfillment_status === 'awaiting_handoff' && !isPlatform(o)
+const picked = ref<number[]>([])
+watch(mid, l => { picked.value = picked.value.filter(id => l.some(o => o.id === id && pickable(o))) })
+const pickedOrders = computed(() => mid.value.filter(o => picked.value.includes(o.id)))
+const allPicked = computed(() => mid.value.some(pickable) && mid.value.filter(pickable).every(o => picked.value.includes(o.id)))
+function togglePick(o: Order) {
+  picked.value = picked.value.includes(o.id) ? picked.value.filter(x => x !== o.id) : [...picked.value, o.id]
+}
+function toggleAll() { picked.value = allPicked.value ? [] : mid.value.filter(pickable).map(o => o.id) }
+// orders already the rider's do not count twice against the trip
+const adding = computed(() => pickedOrders.value.filter(o => o.delivery?.rider_id !== riderId.value).length)
+const warnings = computed(() => riderWarnings(rider.value, adding.value, board.value?.trip_max ?? 3, tz.value))
+const busy = ref(false)
+const assignKey = stableKey()
+async function assign(handoff: boolean) {
+  const r = rider.value
+  if (!r || !pickedOrders.value.length || busy.value) return
+  const body = { rider_id: r.id, handoff, orders: pickedOrders.value.map(o => ({ id: o.id, was: o.delivery?.rider_id ?? 0 })) }
+  busy.value = true; error.value = ''
+  try {
+    await post(`/merchant/branches/${bid}/dispatch/assign`, body, { 'Idempotency-Key': assignKey.for(body) })
+    assignKey.done()
+    say(t(handoff ? 'dsp.done_go' : 'dsp.done', { name: r.display_name, n: body.orders.length }))
+    picked.value = []
+  } catch (e) {
+    assignKey.done()
+    const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
+    if (e instanceof ApiError && e.code === 'TAKEN') {
+      say(d?.rider_name ? t('dsp.taken', { no: String(d.public_no), name: String(d.rider_name) }) : t('dsp.taken_off', { no: String(d?.public_no ?? '') }))
+    } else if (d?.public_no) {
+      error.value = t('dsp.err_no', { no: String(d.public_no), s: (e as Error).message })
+    } else error.value = (e as Error).message
+  }
+  busy.value = false
+  await refreshNow()
+}
+
+// ---- one order: taking back, failed, platform rider (§8) ----
+async function act(o: Order, action: string, body: Record<string, unknown> = {}) {
+  error.value = ''
+  try {
+    await post(`/merchant/orders/${o.id}/${action}`, { expected_version: o.version, ...body })
+  } catch (e) {
+    error.value = e instanceof ApiError && e.code === 'VERSION_CONFLICT' ? t('conflict') : `${o.public_no}: ${(e as Error).message}`
+  }
+  await refreshNow()
+}
+function unassign(o: Order) {
+  if (confirm(t('dsp.unassign_q', { no: o.public_no, name: o.delivery?.rider_name ?? '' }))) void act(o, 'unassign')
+}
+function undo(o: Order) {
+  if (confirm(t('dsp.undo_q', { no: o.public_no, name: o.delivery?.rider_name ?? '' }))) void act(o, 'undo-handoff')
+}
+const REASONS = ['unreachable', 'not_found', 'refused', 'other'] as const
+const failing = ref<Order | null>(null)
+const failWhy = ref<(typeof REASONS)[number]>('unreachable')
+const failNote = ref('')
+function openFail(o: Order) { failing.value = o; failWhy.value = 'unreachable'; failNote.value = '' }
+const failText = computed(() => [failWhy.value === 'other' ? '' : t('dsp.fail_r.' + failWhy.value), failNote.value.trim()].filter(Boolean).join(' · '))
+async function confirmFail() {
+  const o = failing.value
+  if (!o || !failText.value) return
+  failing.value = null
+  await act(o, 'staff-fail', { reason: failText.value })
+}
+// a failed delivery goes out again with the rider picked above, or the one it had
+function redeliver(o: Order) {
+  const id = riderId.value || o.delivery?.rider_id || 0
+  if (id) void act(o, 'redeliver', { rider_id: id })
+}
+function closeFailed(o: Order) {
+  const reason = prompt(t('reason'))
+  if (reason === null) return
+  if (!reason.trim()) { error.value = t('reason_required'); return }
+  void act(o, 'close-failed', { reason })
+}
+
+// ---- changing the address (§9): the order edit panel ----
+const editing = ref<Order | null>(null)
+const canEdit = (o: Order) => can('order.edit') && !o.platform && o.kind !== 'parcel'
+async function edited() { editing.value = null; say(t('oe.saved')); await refreshNow() }
+
+// ---- the most a trip holds (§7.1, Q6) ----
+async function setTripMax() {
+  const s = prompt(t('dsp.trip_max_q'), String(board.value?.trip_max ?? 3))
+  if (s === null) return
+  const n = Number(s)
+  if (!Number.isInteger(n) || n < 1 || n > 20) { error.value = t('dsp.trip_max_bad'); return }
+  try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { trip_max: n }) } catch (e) { error.value = (e as Error).message }
+  await refreshNow()
+}
+
+// ---- a platform's order typed in here (§10, Q12) ----
+const showPlatform = computed(() => can('order.platform') && !!currentRole()?.platforms)
+const placing = ref(false)
+watch(placing, v => { if (!v) void refreshNow() })
+
+// ---- sound (§11): packed and nobody given it for 3 minutes, a rider who
+// did not look at a new delivery or a changed address for 2 ----
+const sound = ref((() => { try { return localStorage.getItem('dispatch-sound') !== 'off' } catch { return true } })())
+function chime() { if (sound.value) tones([[660, 0, 0.4, 0.22], [990, 0.22, 0.4, 0.22]]) }
+function toggleSound() {
+  sound.value = !sound.value
+  try { localStorage.setItem('dispatch-sound', sound.value ? 'on' : 'off') } catch { /* for this visit only */ }
+  if (sound.value) chime()
+}
+const alerts = computed(() => {
+  void now.value
+  const n = Date.now(), out: string[] = []
+  for (const o of mid.value) {
+    if (unassigned(o) && n - new Date(o.packed_at ?? o.created_at).getTime() > 180000) out.push(`u${o.id}`)
+    if (unseenAssign(o)) out.push(`s${o.id}.${o.delivery!.assignment_version}`)
+  }
+  for (const o of [...mid.value, ...right.value]) {
+    if (riderUnseen(o) && o.changed && n - new Date(o.changed.at).getTime() > 120000) out.push(`c${o.id}.${o.changed.id}`)
+  }
+  return out
+})
+let rang: Set<string> | null = null
+watch(alerts, a => {
+  if (!board.value) return
+  if (rang && a.some(k => !rang!.has(k))) chime()
+  rang = new Set([...(rang ?? []), ...a])
+})
+
+// ---- phone: one column at a time (§12) ----
+const tab = ref<'left' | 'mid' | 'right'>('mid')
+const unseenIn = (g: { orders: Order[] }) => g.orders.filter(riderUnseen).length
+const when = (iso: string) => whenText(iso, tz.value)
+</script>
+
+<template>
+  <div class="ox warm dsp" data-testid="dispatch">
+    <div class="page ox-page">
+      <div class="ox-head">
+        <div><h1>{{ t('dsp.title') }}</h1><p class="ox-sub">{{ t('dsp.sub') }}</p></div>
+        <div class="ox-acts">
+          <span class="d-live" :class="{ off: !online }" data-testid="dp-live"><i></i>{{ online ? t('dsp.live') : t('dsp.offline') }}</span>
+          <button type="button" class="btn small" data-testid="dp-sound" @click="toggleSound">{{ sound ? t('dsp.sound_on') : t('dsp.sound_off') }}</button>
+          <button v-if="can('settings')" type="button" class="btn small" data-testid="dp-trip-max" @click="setTripMax">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</button>
+          <span v-else class="muted small">{{ t('dsp.trip_max', { n: board?.trip_max ?? 3 }) }}</span>
+          <router-link class="btn small" to="/merchant/orders">{{ t('dsp.to_orders') }} ›</router-link>
+        </div>
+      </div>
+
+      <!-- the counts on top -->
+      <div class="d-stat" data-testid="dp-stats">
+        <router-link class="d-st link" to="/merchant/orders" data-testid="dp-pending">{{ t('dsp.s.pending') }} <b>{{ board?.pending ?? 0 }}</b> ›</router-link>
+        <span class="d-st">{{ t('dsp.s.making') }} <b>{{ left.length }}</b></span>
+        <span class="d-st">{{ t('dsp.s.waiting') }} <b>{{ mid.length }}</b><em v-if="unassignedCount" class="bad">{{ t('dsp.s.unassigned', { n: unassignedCount }) }}</em></span>
+        <span class="d-st">{{ t('dsp.s.road') }} <b>{{ right.length }}</b></span>
+        <span class="d-st" :class="{ bad: lateCount }" data-testid="dp-late">{{ t('dsp.s.late') }} <b>{{ lateCount }}</b></span>
+        <span class="d-st">{{ t('dsp.s.done') }} <b>{{ board?.delivered_today ?? 0 }}</b></span>
+      </div>
+
+      <div v-if="error" class="banner bad" data-testid="dp-error">{{ error }}</div>
+
+      <!-- the riders in turn -->
+      <div class="d-riders" data-testid="dp-riders">
+        <div v-if="!riders.length" class="muted small">{{ t('dsp.r.none') }}</div>
+        <button v-for="r in onDuty" :key="r.id" type="button" class="d-rc" :class="[r.state, { on: r.id === riderId }]"
+          :data-rider="r.username" :data-state="r.state" @click="pickRider(r)">
+          <span class="av">{{ r.display_name.slice(0, 1) }}</span>
+          <span class="tx">
+            <b><i class="d-dot" :class="r.state"></i>{{ r.display_name }}<span v-if="r.next" class="next">{{ t('dsp.r.next') }}</span></b>
+            <small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small>
+          </span>
+        </button>
+        <button v-if="offDuty.length" type="button" class="d-more" data-testid="dp-off" @click="showOff = !showOff">{{ t('dsp.r.off_n', { n: offDuty.length }) }} {{ showOff ? '‹' : '›' }}</button>
+        <template v-if="showOff">
+          <button v-for="r in offDuty" :key="r.id" type="button" class="d-rc off" :class="{ on: r.id === riderId }" :data-rider="r.username" data-state="off" @click="pickRider(r)">
+            <span class="av">{{ r.display_name.slice(0, 1) }}</span>
+            <span class="tx"><b><i class="d-dot off"></i>{{ r.display_name }}</b><small v-for="(l, i) in riderLine(r).filter(Boolean)" :key="i">{{ l }}</small></span>
+          </button>
+        </template>
+      </div>
+
+      <!-- phone: one column at a time -->
+      <div class="d-ptabs" role="tablist">
+        <button type="button" :class="{ on: tab === 'left' }" data-testid="dp-tab-left" @click="tab = 'left'">{{ t('dsp.tab.left', { n: left.length }) }}</button>
+        <button type="button" :class="{ on: tab === 'mid' }" data-testid="dp-tab-mid" @click="tab = 'mid'">{{ t('dsp.tab.mid', { n: mid.length }) }}</button>
+        <button type="button" :class="{ on: tab === 'right' }" data-testid="dp-tab-right" @click="tab = 'right'">{{ t('dsp.tab.right', { n: right.length }) }}</button>
+      </div>
+
+      <div class="d-cols" :class="{ act: picked.length }" :data-tab="tab">
+        <!-- left: still being made; no rider before it is packed -->
+        <section class="d-col c-left" data-testid="dp-left">
+          <div class="d-ch"><h2>{{ t('dsp.c.left') }}<small>{{ t('dsp.c.left_sub') }}</small></h2><span class="cnt">{{ left.length }}</span><span class="sp"></span><span class="muted small">{{ t('dsp.c.left_hint') }}</span></div>
+          <div class="d-body">
+            <div class="dr hd"><span>{{ t('dsp.h.time') }}</span><span>{{ t('dsp.h.no') }}</span><span>{{ t('dsp.h.zone') }}</span></div>
+            <div v-for="o in left" :key="o.id" class="dr" :class="late(o)" :data-order="o.public_no" data-col="left">
+              <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'left') }) }}
+                <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
+              <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
+                <small v-if="o.scheduled_for" class="d-sub">{{ t('dsp.sched_at', { time: hm(o.scheduled_for, tz) }) }}</small></span>
+              <span class="oth">
+                <span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span>
+                <span class="d-prog-t">{{ t('dsp.ready', { r: readyN(o), n: live(o).length }) }}</span>
+                <span v-if="rushed(o)" class="d-tg warn">{{ t('dsp.rushed1') }}</span>
+                <span v-if="pendingAddon(o)" class="d-tg pur">{{ t('dsp.addon') }}</span>
+                <span v-if="o.note" class="d-tg">{{ t('dsp.has_note') }}</span>
+                <span v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</span>
+                <span v-if="isPlatform(o)" class="d-tg dk">{{ o.platform?.name }}</span>
+                <span v-if="o.delivery" class="d-tg blue" data-testid="dp-rider-kept">{{ t('dsp.rider_kept', { name: o.delivery.rider_name }) }}</span>
+                <button v-if="o.delivery && handles && o.delivery.status === 'assigned'" type="button" class="d-bk" data-testid="dp-unassign" @click="unassign(o)">{{ t('dsp.unassign') }}</button>
+              </span>
+            </div>
+            <div v-if="!left.length" class="d-none">{{ t('dsp.empty') }}</div>
+            <details v-if="later.length" class="d-later" data-testid="dp-later">
+              <summary>{{ t('dsp.later', { n: later.length }) }}</summary>
+              <div v-for="o in later" :key="o.id" class="small">{{ hm(o.scheduled_for, tz) }} · {{ o.public_no }}</div>
+            </details>
+          </div>
+          <div class="d-foot">{{ t('dsp.total', { n: left.length }) }}<span v-if="later.length">{{ t('dsp.sched_n', { n: later.length }) }}</span></div>
+        </section>
+
+        <!-- middle: packed, waiting for a rider -->
+        <section class="d-col c-mid" data-testid="dp-mid">
+          <div class="d-ch"><h2>{{ t('dsp.c.mid') }}<small>{{ t('dsp.c.mid_sub') }}</small></h2><span class="cnt">{{ mid.length }}</span><span class="sp"></span>
+            <button v-if="showPlatform" type="button" class="btn small" data-testid="dp-platform" @click="placing = true">＋ {{ t('dsp.platform_order') }}</button></div>
+          <div v-if="handles" class="d-tools" :class="{ act: picked.length }" data-testid="dp-tools">
+            <label class="ck"><input type="checkbox" :checked="allPicked" :disabled="!mid.some(pickable)" data-testid="dp-pick-all" @change="toggleAll">{{ t('dsp.picked', { n: picked.length }) }}</label>
+            <select v-model.number="riderId" class="d-sel" data-testid="dp-rider">
+              <option :value="0" disabled>{{ t('dsp.pick_rider') }}</option>
+              <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderOption(r) }}</option>
+            </select>
+            <button type="button" class="btn small" :disabled="onDuty.length < 2" data-testid="dp-next" @click="nextRider">{{ t('dsp.next_rider') }} ›</button>
+            <span class="sp"></span>
+            <button type="button" class="btn small danger" :disabled="!picked.length || !riderId || busy" :title="t('dsp.assign_go_hint')" data-testid="dp-assign-go" @click="assign(true)">{{ t('dsp.assign_go') }}</button>
+            <button type="button" class="btn small primary" :disabled="!picked.length || !riderId || busy" data-testid="dp-assign" @click="assign(false)">{{ t('dsp.assign', { n: picked.length }) }}</button>
+            <div v-for="(w, i) in warnings" :key="i" class="d-alert warn" data-testid="dp-warn">{{ w }}</div>
+          </div>
+          <div class="d-body">
+            <div class="dr hd"><span></span><span>{{ t('dsp.h.time') }}</span><span>{{ t('dsp.h.no') }}</span><span class="r">{{ t('dsp.h.due') }}</span><span>{{ t('dsp.h.addr') }}</span><span class="c">{{ t('dsp.h.edit') }}</span><span>{{ t('dsp.h.rider') }}</span><span class="c">{{ t('dsp.h.back') }}</span></div>
+            <div v-for="o in mid" :key="o.id" class="dr" :class="[late(o), { sel: picked.includes(o.id), fail: failed(o), chg: addrMarked(o) }]" :data-order="o.public_no" data-col="mid">
+              <span><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" @change="togglePick(o)"></span>
+              <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'mid') }) }}
+                <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
+              <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
+                <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
+              <span class="r"><span v-if="isPlatform(o)" class="d-paid">{{ t('dsp.platform_due') }}</span><span v-else-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.due ?? 0, o.currency) }}</b></span>
+              <span class="d-addr" :title="isPlatform(o) ? undefined : addrText(o)">
+                <template v-if="isPlatform(o)"><span class="d-tg dk">{{ o.platform?.name }}</span> {{ t('dsp.platform_no', { s: o.platform?.order_no || o.public_no }) }}
+                  <button v-if="handles" type="button" class="d-bk ok" data-testid="dp-platform-took" @click="act(o, 'handoff')">{{ t('dsp.platform_took') }}</button></template>
+                <template v-else>
+                  <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
+                  <span class="a2">{{ o.address_line }}</span>
+                  <span v-if="addrMarked(o)" class="d-chg" data-testid="dp-addr-changed">{{ t('oe.tag.addr') }} {{ o.old_address ? hm(o.old_address.at, tz) : '' }}</span>
+                  <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
+                  <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
+                  <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
+                  <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}{{ o.delivery?.fail_reason ? ' · ' + o.delivery.fail_reason : '' }}</span>
+                </template>
+              </span>
+              <span class="c"><button v-if="canEdit(o)" type="button" class="d-ib" :class="{ red: addrMarked(o) }" :title="t('oe.btn')" :data-edit="o.public_no" @click="editing = o">✎</button></span>
+              <span class="d-rd" :class="{ none: unassigned(o) }">
+                <template v-if="isPlatform(o)">{{ t('dsp.platform_rider') }}</template>
+                <template v-else-if="o.delivery">{{ o.delivery.rider_name }}
+                  <small v-if="!failed(o)">{{ t('dsp.collect', { n: minsFrom(o.delivery.assigned_at, now) }) }} · <span :class="unseenAssign(o) ? 'bad' : o.delivery.seen_at ? 'ok' : ''">{{ o.delivery.seen_at ? t('dsp.seen') : t('dsp.unseen') }}</span></small>
+                  <span v-else-if="handles" class="d-fa">
+                    <button type="button" class="d-bk" data-testid="dp-redeliver" @click="redeliver(o)">{{ t('dsp.redeliver') }}</button>
+                    <button type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
+                  </span></template>
+                <template v-else>{{ t('dsp.no_rider') }}</template>
+              </span>
+              <span class="c"><button v-if="o.delivery?.status === 'assigned' && handles && !isPlatform(o)" type="button" class="d-ib" :title="t('dsp.unassign')" :aria-label="t('dsp.unassign')" data-testid="dp-unassign" @click="unassign(o)">↶</button></span>
+            </div>
+            <div v-if="!mid.length" class="d-none">{{ t('dsp.empty') }}</div>
+          </div>
+          <div class="d-foot">{{ t('dsp.total', { n: mid.length }) }}<span v-if="unassignedCount" class="bad">{{ t('dsp.unassigned_n', { n: unassignedCount }) }}</span><span v-if="midLate" class="bad">{{ t('dsp.late_n', { n: midLate }) }}</span></div>
+        </section>
+
+        <!-- right: on the road, by rider -->
+        <section class="d-col c-right" data-testid="dp-right">
+          <div class="d-ch"><h2>{{ t('dsp.c.right') }}<small>{{ t('dsp.c.right_sub') }}</small></h2><span class="cnt">{{ right.length }}</span><span class="sp"></span>
+            <span class="d-chips"><button type="button" :class="{ on: !rightFor }" @click="rightFor = 0">{{ t('dsp.c.all') }}</button>
+              <button v-for="g in groups" :key="g.id" type="button" :class="{ on: rightFor === g.id }" @click="rightFor = g.id">{{ g.name }} {{ g.orders.length }}</button></span></div>
+          <div class="d-body">
+            <template v-for="g in shownGroups" :key="g.id">
+              <div class="d-gh" :data-group="g.name">
+                <b>{{ g.name }}</b><span class="m">{{ t('dsp.g.meta', { n: g.orders.length, m: since(g.orders[0], 'right') }) }}</span>
+                <span v-if="unseenIn(g)" class="d-chg">{{ t('dsp.unseen_n', { n: unseenIn(g) }) }}</span>
+                <span class="sp"></span>
+                <a v-if="g.phone" class="d-bk" :href="'tel:' + g.phone">{{ t('dsp.call') }}</a>
+              </div>
+              <div v-for="o in g.orders" :key="o.id" class="dr" :class="[late(o), { chg: addrMarked(o) }]" :data-order="o.public_no" data-col="right">
+                <span class="d-t" :class="late(o)">{{ t('dsp.min', { n: since(o, 'right') }) }}
+                  <small>{{ late(o) === 'late' ? t('dsp.over', { n: lateBy(o) }) : t('dsp.before', { time: hm(promise(o), tz) }) }}</small></span>
+                <span class="d-no"><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link></span>
+                <span class="r"><span v-if="paidUp(o)" class="d-paid">{{ t('dsp.paid') }}</span><b v-else class="d-money">{{ money(o.due ?? 0, o.currency) }}</b></span>
+                <span class="d-addr" :title="addrText(o)">
+                  <span v-if="o.zone_name || o.address_unit" class="a1"><span v-if="o.zone_name" class="d-zone">{{ o.zone_name }}</span><b v-if="o.address_unit">{{ t('of.address_unit') }} {{ o.address_unit }}</b></span>
+                  <span class="a2">{{ o.address_line }}</span>
+                  <span v-if="addrMarked(o)" class="d-chg" data-testid="dp-addr-changed">{{ t('oe.tag.addr') }} {{ o.old_address ? hm(o.old_address.at, tz) : '' }}</span>
+                  <span v-else-if="otherMarked(o)" class="d-chg y">{{ t('oe.tag.details') }}</span>
+                  <span v-if="o.old_address" class="old" :title="when(o.old_address.at)">{{ t('oe.old_addr') }}: {{ oldAddrText(o) }}</span>
+                  <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
+                  <span v-if="o.fulfillment_status === 'arrived'" class="d-tg blue">{{ t('dsp.arrived', { n: minsFrom(o.delivery?.arrived_at, now) }) }}</span>
+                  <span v-if="atStore.has(o.id)" class="d-tg">{{ t('dsp.at_store') }}</span></span>
+                <span class="c"><button v-if="canEdit(o)" type="button" class="d-ib" :class="{ red: addrMarked(o) }" :title="t('oe.btn')" :data-edit="o.public_no" @click="editing = o">✎</button></span>
+                <span class="c acts">
+                  <button v-if="handles && atStore.has(o.id)" type="button" class="d-bk" data-testid="dp-undo" @click="undo(o)">↶ {{ t('dsp.undo') }}</button>
+                  <button v-if="handles && o.delivery" type="button" class="d-bk" data-testid="dp-fail" @click="openFail(o)">{{ t('dsp.fail') }}</button>
+                </span>
+              </div>
+            </template>
+            <div v-if="!right.length" class="d-none">{{ t('dsp.empty') }}</div>
+          </div>
+          <div class="d-foot">{{ t('dsp.total', { n: right.length }) }}<span v-if="rightLate" class="bad">{{ t('dsp.late_n', { n: rightLate }) }}</span></div>
+        </section>
+      </div>
+    </div>
+
+    <div v-if="toast" class="d-toast" data-testid="dp-toast">{{ toast }}</div>
+
+    <!-- the store reports the delivery failed for the rider -->
+    <div v-if="failing" class="d-mask" @click.self="failing = null">
+      <div class="d-dlg" data-testid="dp-fail-sheet">
+        <h3>{{ t('dsp.fail_title', { no: failing.public_no }) }}</h3>
+        <p class="muted small">{{ t('dsp.fail_hint') }}</p>
+        <label v-for="r in REASONS" :key="r" class="rad"><input v-model="failWhy" type="radio" :value="r" :data-reason="r">{{ t('dsp.fail_r.' + r) }}</label>
+        <input v-model="failNote" class="input" maxlength="150" :placeholder="t('dsp.fail_note')" data-testid="dp-fail-note">
+        <div class="row"><span class="sp"></span><button type="button" class="btn" @click="failing = null">{{ t('dsp.cancel') }}</button>
+          <button type="button" class="btn primary" :disabled="!failText" data-testid="dp-fail-go" @click="confirmFail">{{ t('dsp.fail_go') }}</button></div>
+      </div>
+    </div>
+
+    <div v-if="placing" class="d-mask" @click.self="placing = false">
+      <div class="d-big" data-testid="dp-platform-sheet">
+        <button type="button" class="x" :title="t('dsp.close')" @click="placing = false">✕</button>
+        <PlatformOrderView />
+      </div>
+    </div>
+
+    <OrderEditPanel v-if="editing" :key="'oe' + editing.id + '.' + editing.version" :order="editing" @close="editing = null" @saved="edited" />
+  </div>
+</template>
+
+<style scoped>
+.dsp { --d-ok: #1f7a35; --d-ok-bg: #e3f4e6; --d-warn: #a35c00; --d-warn-bg: #fdeccb; --d-bad: #b3261e; --d-bad-bg: #fbe0da; --d-blue: #2f5f8a; --d-blue-bg: #e4eef8; }
+.dsp .page { gap: 10px; }
+.d-live { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--d-ok); font-weight: 700; }
+.d-live i { width: 8px; height: 8px; border-radius: 50%; background: #2fb05a; box-shadow: 0 0 0 3px #d7f0de; display: inline-block; }
+.d-live.off { color: var(--muted); } .d-live.off i { background: #b9b2a9; box-shadow: none; }
+.bad { color: var(--d-bad); } .ok { color: var(--d-ok); }
+
+.d-stat { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.d-st { display: inline-flex; align-items: baseline; gap: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 4px 10px; font-size: 12.5px; color: #6b5a4e; white-space: nowrap; text-decoration: none; }
+.d-st b { font-size: 17px; color: #2f1810; font-variant-numeric: tabular-nums; }
+.d-st em { font-style: normal; font-weight: 700; margin-inline-start: 4px; }
+.d-st.bad { background: var(--d-bad-bg); border-color: #efb4a9; } .d-st.bad b { color: var(--d-bad); }
+.d-st.link { color: var(--d-blue); }
+
+.d-riders { display: flex; gap: 8px; align-items: stretch; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.d-rc { background: var(--card); border: 1px solid var(--line); border-radius: 11px; padding: 6px 10px 6px 8px; display: flex; gap: 8px; align-items: center; flex: none; cursor: pointer; font: inherit; text-align: start; color: inherit; }
+.d-rc .av { width: 30px; height: 30px; border-radius: 50%; background: #2f5f8a; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; flex: none; }
+.d-rc .tx { display: grid; }
+.d-rc b { font-size: 13.5px; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.d-rc small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.d-rc.on { border-color: var(--brand); box-shadow: 0 0 0 2px #f6d3cc; }
+.d-rc.out { background: #f4f7fb; border-color: #d6e1ee; }
+.d-rc.lost, .d-rc.off { background: #f1efec; opacity: .85; }
+.d-rc .next { font-size: 10.5px; font-weight: 800; background: var(--brand); color: #fff; border-radius: 5px; padding: 0 5px; line-height: 16px; }
+.d-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.d-dot.in { background: #2fb05a; } .d-dot.away { background: #d99a1e; } .d-dot.out { background: #3a7bd5; } .d-dot.lost { background: #b9b2a9; } .d-dot.off { background: #d6d0c8; }
+.d-more { display: flex; align-items: center; padding: 0 10px; border: 1px dashed #d9c7ae; border-radius: 11px; color: #6b5a4e; font-size: 12.5px; white-space: nowrap; background: none; cursor: pointer; flex: none; }
+
+.d-ptabs { display: none; }
+.d-cols { display: grid; gap: 10px; grid-template-columns: minmax(0, .8fr) minmax(0, 1.8fr) minmax(0, 1.4fr); align-items: start; }
+.d-col { background: var(--card); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.d-ch { padding: 8px 12px 7px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; background: #fbf6ee; flex-wrap: wrap; }
+.d-ch h2 { font-size: 16px; white-space: nowrap; margin: 0; }
+.d-ch h2 small { font-size: 12px; font-weight: 500; color: var(--muted); margin-inline-start: 6px; }
+.d-ch .cnt { font-size: 12px; font-weight: 800; background: #2b211c; color: #f4cf73; border-radius: 9px; padding: 0 8px; line-height: 19px; }
+.sp { flex: 1; }
+.d-tools { padding: 7px 10px; border-bottom: 1px solid var(--line); display: flex; gap: 7px; align-items: center; flex-wrap: wrap; background: #fffdf9; }
+.d-tools .ck { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap; }
+.d-sel { border: 1px solid #d9c7ae; border-radius: 8px; background: #fff; padding: 5px 8px; font-size: 13px; font-weight: 600; max-width: 200px; min-width: 140px; }
+.d-tools .d-alert { flex-basis: 100%; }
+.d-alert { border-radius: 8px; padding: 5px 9px; font-size: 12.5px; line-height: 1.45; }
+.d-alert.warn { background: var(--d-warn-bg); color: #6b3c00; }
+.d-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.d-chips button { font: inherit; font-size: 12px; border: 1px solid #e3d6c3; border-radius: 12px; padding: 1px 9px; background: #fff; white-space: nowrap; color: #5b4636; cursor: pointer; }
+.d-chips button.on { background: #2b211c; color: #f4cf73; border-color: #2b211c; font-weight: 700; }
+.d-body { min-height: 120px; max-height: calc(100vh - var(--shell-top, 0px) - 300px); overflow-y: auto; }
+.d-foot { padding: 7px 12px; border-top: 1px solid var(--line); background: #f6eedf; font-size: 12.5px; color: #5b4636; display: flex; gap: 12px; }
+.d-none { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
+
+/* rows: a grid a column, cards on a phone */
+.dr { display: grid; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #f1e8da; font-size: 12.8px; align-items: start; }
+.c-left .dr { grid-template-columns: 52px 106px minmax(0, 1fr); }
+.c-mid .dr { grid-template-columns: 18px 50px 106px 64px minmax(0, 1fr) 28px 88px 30px; }
+.c-right .dr { grid-template-columns: 50px 106px 64px minmax(0, 1fr) 28px 70px; }
+.dr input[type=checkbox] { margin: 2px 0 0; }
+.dr.hd { font-size: 11.5px; color: var(--muted); font-weight: 700; background: #fffdf9; position: sticky; top: 0; z-index: 1; }
+.dr .r { text-align: end; } .dr .c { text-align: center; }
+.dr.sel { background: #fff6f1; }
+.dr.late { box-shadow: inset 3px 0 #c0392b; } .dr.soon { box-shadow: inset 3px 0 #d99a1e; }
+.dr.chg .d-addr { background: #fff0ed; border-radius: 6px; }
+.dr.fail { background: #fff8e6; }
+.d-t { font-variant-numeric: tabular-nums; font-weight: 800; white-space: nowrap; }
+.d-t small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); }
+.d-t.late { color: var(--d-bad); } .d-t.late small { color: var(--d-bad); font-weight: 700; }
+.d-t.soon { color: var(--d-warn); } .d-t.soon small { color: var(--d-warn); font-weight: 700; }
+.d-no { font-weight: 800; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+.d-no a { color: inherit; text-decoration: none; } .d-no a:hover { text-decoration: underline; }
+.d-bd { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: none; }
+.d-sub { display: block; font-size: 11px; color: var(--muted); font-weight: 500; flex-basis: 100%; }
+.d-money { font-variant-numeric: tabular-nums; font-weight: 800; white-space: nowrap; }
+.d-paid { font-size: 11.5px; font-weight: 700; color: var(--d-ok); background: var(--d-ok-bg); border-radius: 9px; padding: 0 7px; white-space: nowrap; }
+.d-zone { display: inline-block; font-size: 10.5px; font-weight: 800; border-radius: 4px; padding: 0 5px; line-height: 16px; color: #fff; background: #2f5f8a; white-space: nowrap; margin-inline-end: 4px; vertical-align: 1px; }
+.d-addr { line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
+.d-addr .a1 { display: block; } .d-addr .a1 b { font-weight: 800; }
+.d-addr .a2, .d-addr .old { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-addr .old { color: #9b8d82; text-decoration: line-through; font-size: 11.5px; }
+.d-bk.ok { color: var(--d-ok); border-color: #9fd3b4; margin-top: 3px; }
+.d-fa { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; margin-top: 3px; }
+.d-chg { display: inline-block; font-size: 11px; font-weight: 800; color: #fff; background: #c0392b; border-radius: 4px; padding: 0 5px; line-height: 17px; white-space: nowrap; margin-inline-end: 4px; }
+.d-chg.y { background: var(--d-warn-bg); color: #8a5a00; }
+.d-seen { display: block; font-size: 11px; font-weight: 700; } .d-seen.no { color: var(--d-bad); }
+.d-ib { width: 26px; height: 26px; border-radius: 7px; border: 1px solid #e3d6c3; background: #fff; display: inline-grid; place-items: center; color: #5b4636; cursor: pointer; }
+.d-ib.red { border-color: #efb4a9; color: var(--d-bad); }
+.d-bk { font: inherit; font-size: 11.5px; border: 1px solid #e3d6c3; border-radius: 7px; padding: 2px 7px; background: #fff; white-space: nowrap; color: #5b4636; cursor: pointer; text-decoration: none; display: inline-block; }
+.acts { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.d-rd { font-size: 12px; font-weight: 700; min-width: 0; }
+.d-rd small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); }
+.d-rd.none { color: var(--d-bad); }
+.oth { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.d-prog-t { font-size: 11.5px; color: #5b4636; margin-inline-end: 4px; }
+.d-tg { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; line-height: 16px; white-space: nowrap; background: #f3e8d8; color: #6f5a4b; }
+.d-tg.warn { background: var(--d-warn-bg); color: var(--d-warn); } .d-tg.blue { background: var(--d-blue-bg); color: var(--d-blue); }
+.d-tg.pur { background: #efe9ff; color: #5b4b8a; } .d-tg.dk { background: #2b211c; color: #f4cf73; }
+.d-gh { display: flex; align-items: center; gap: 8px; background: #f3eee6; padding: 6px 8px; border-bottom: 1px solid #e6dccd; }
+.d-gh b { font-size: 13.5px; } .d-gh .m { font-size: 11.5px; color: #6b5a4e; }
+.d-later { padding: 8px 12px; font-size: 12.5px; color: #5b4636; }
+.d-later summary { cursor: pointer; }
+
+.d-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #2b211c; color: #fff; border-radius: 10px; padding: 9px 16px; font-size: 13.5px; box-shadow: 0 10px 30px rgba(0,0,0,.3); z-index: 60; max-width: 90vw; }
+.d-mask { position: fixed; inset: 0; background: rgba(30, 20, 14, .45); z-index: 50; display: grid; place-items: center; padding: 16px; }
+.d-dlg { background: var(--card); border-radius: 14px; padding: 16px; width: min(420px, 100%); display: grid; gap: 8px; }
+.d-dlg h3 { margin: 0; font-size: 17px; }
+.d-dlg .rad { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.d-dlg .row { display: flex; gap: 8px; margin-top: 4px; }
+.d-big { background: var(--bg); border-radius: 14px; width: min(1280px, 100%); max-height: 92vh; overflow: auto; position: relative; }
+.d-big .x { position: sticky; top: 8px; float: right; margin: 8px; z-index: 2; border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; }
+
+/* iPad: making and waiting on the left, on the road on the right (§12) */
+@media (max-width: 1279px) {
+  .d-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "left right" "mid right"; }
+  .c-left { grid-area: left; } .c-mid { grid-area: mid; } .c-right { grid-area: right; }
+  /* a row is a small card: number and money, the address under it, the rider last */
+  .c-mid .dr.hd, .c-right .dr.hd { display: none; }
+  .c-mid .dr { grid-template-columns: 18px 50px minmax(0, 1fr) auto 28px; grid-template-areas: "ck t no due ed" ". ad ad ad ad" ". rd rd rd bk"; row-gap: 3px; }
+  .c-mid .dr > :nth-child(1) { grid-area: ck; } .c-mid .dr > :nth-child(2) { grid-area: t; } .c-mid .dr > :nth-child(3) { grid-area: no; }
+  .c-mid .dr > :nth-child(4) { grid-area: due; } .c-mid .dr > :nth-child(5) { grid-area: ad; } .c-mid .dr > :nth-child(6) { grid-area: ed; }
+  .c-mid .dr > :nth-child(7) { grid-area: rd; } .c-mid .dr > :nth-child(8) { grid-area: bk; }
+  .c-mid .d-rd small { display: inline; margin-inline-start: 6px; }
+  .c-mid .d-fa { display: inline-flex; flex-direction: row; margin: 0 0 0 6px; vertical-align: middle; }
+  .c-right .dr { grid-template-columns: 50px minmax(0, 1fr) auto 28px; grid-template-areas: "t no due ed" ". ad ad ad" ". ac ac ac"; row-gap: 3px; }
+  .c-right .dr > :nth-child(1) { grid-area: t; } .c-right .dr > :nth-child(2) { grid-area: no; } .c-right .dr > :nth-child(3) { grid-area: due; }
+  .c-right .dr > :nth-child(4) { grid-area: ad; } .c-right .dr > :nth-child(5) { grid-area: ed; } .c-right .dr > :nth-child(6) { grid-area: ac; }
+  .c-right .acts { flex-direction: row; justify-content: flex-start; }
+  .d-addr .a2, .d-addr .old { white-space: normal; }
+  .d-body { max-height: none; }
+}
+/* phone: one column at a time, rows as cards (§12) */
+@media (max-width: 767px) {
+  .d-ptabs { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .d-ptabs button { flex: 1; border: 0; background: none; padding: 9px 0; font: inherit; font-size: 13.5px; font-weight: 700; color: #6b5a4e; border-bottom: 3px solid transparent; }
+  .d-ptabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
+  .d-cols { grid-template-columns: minmax(0, 1fr); grid-template-areas: none; }
+  .c-left, .c-mid, .c-right { grid-area: auto; }
+  .d-cols[data-tab="left"] .c-mid, .d-cols[data-tab="left"] .c-right,
+  .d-cols[data-tab="mid"] .c-left, .d-cols[data-tab="mid"] .c-right,
+  .d-cols[data-tab="right"] .c-left, .d-cols[data-tab="right"] .c-mid { display: none; }
+  .dr.hd { display: none; }
+  .c-left .dr { grid-template-columns: auto minmax(0, 1fr); }
+  .c-left .dr .oth { grid-column: 1 / -1; }
+  .d-tools.act { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: #2b211c; color: #fff; padding: 9px 12px 14px; }
+  .d-tools.act .d-sel { flex: 1; color: #2b211c; }
+  .d-tools.act .btn:not(.primary):not(.danger) { color: #2b211c; background: #fff; }
+  .d-cols.act { padding-bottom: 110px; }
+}
+</style>

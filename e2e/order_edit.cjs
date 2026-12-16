@@ -37,6 +37,11 @@ async function login(page, user, next = '') {
   await page.waitForURL(u => !/\/login$/.test(u.pathname))
 }
 const shot = (page, name, full = false) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: full })
+const api = (page, method, path, body) => page.evaluate(async ([method, path, body]) => {
+  const r = await fetch('/api/v1' + path, { method, headers: { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined })
+  return r.json()
+}, [method, path, body])
 
 // ---- the customer orders, unit 12F ----
 const cust = await open({ width: 390, height: 844 })
@@ -60,6 +65,9 @@ await login(desk, 'owner1')
 await desk.goto(BASE + '/merchant/orders')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click('.detail button:has-text("接单")')
+// the panel takes the order as the desk has it: wait for the accepted one,
+// or the save is refused as changed meanwhile (VERSION_CONFLICT)
+await desk.waitForSelector(`.ord:has-text("${orderNo}"):has-text("已接单")`)
 await desk.waitForSelector(tid('oe-open'))
 const total = (await desk.locator(`.ord:has-text("${orderNo}") .price`).innerText()).trim()
 await desk.click(tid('oe-open'))
@@ -81,7 +89,13 @@ expect((await desk.locator(`.ord:has-text("${orderNo}") .price`).innerText()).tr
 await desk.waitForSelector(tid('reprint-hint'))
 step('desk changed the unit and the note before a rider: the old address shows, nothing marked out, the amount stays')
 
-// ---- a rider is given the order; the unit changes again ----
+// ---- made and packed, a rider is given the order (docs/DISPATCH_DESIGN.md §7.3); the unit changes again ----
+{
+  let o = (await api(desk, 'GET', '/merchant/branches/1/orders')).orders.find(x => x.public_no === orderNo)
+  for (const it of o.items.filter(i => i.needs_prep)) o = await api(desk, 'POST', `/kitchen/items/${it.id}/ready`, {})
+  await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
+}
+await desk.waitForSelector('.detail select', { timeout: 10000 })
 await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
 await desk.waitForSelector('.detail select option[data-rider=rider1]:checked', { timeout: 10000 }).catch(() => {})
 await desk.click(tid('oe-open'))

@@ -97,13 +97,11 @@ try {
     await cust.close()
     await desk.click(`.ord:has-text("${no}")`)
     await desk.click('.detail button:has-text("接单")')
-    await desk.waitForSelector('.detail select')
-    await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
-    await desk.waitForSelector('.detail :text("小王")')
+    await desk.waitForSelector('[data-testid=assign-after-pack]')
     return no
   }
   const noA = await order('North', A), noB = await order('East', B)
-  step(`orders ${noA} and ${noB} placed with a pin, accepted and assigned to 小王`)
+  step(`orders ${noA} and ${noB} placed with a pin and accepted`)
 
   // ---- 小王 packs both, then takes them out as a rider ----
   const rider = await open({ width: 390, height: 844 })
@@ -115,6 +113,11 @@ try {
     for (const box of await rider.locator('[data-testid=pack-sheet] input[type=checkbox]').all()) await box.check()
     await rider.click('[data-act=confirm-pack]')
     await pack.locator(':text("已打包")').waitFor()
+    // packed: the desk gives it to 小王 (docs/DISPATCH_DESIGN.md §7.3)
+    await desk.click(`.ord:has-text("${no}")`)
+    await desk.waitForSelector('.detail select')
+    await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
+    await desk.waitForSelector('.detail :text("小王")')
   }
   const tasks = (await must(rider, 'GET', '/rider/tasks')).tasks
   const task = (no) => tasks.filter(o => o.public_no === no).sort((p, q) => q.id - p.id)[0].delivery.id

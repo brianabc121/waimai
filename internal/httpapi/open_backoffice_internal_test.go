@@ -55,6 +55,7 @@ var keyLookedAt = map[string]string{
 	"POST /api/v1/merchant/service-orders/:id/no-show":                     "a booking missed: what the balance paid goes back",
 	"POST /api/v1/merchant/service-orders/:id/undo-no-show":                "the booking back, nothing charged",
 	"POST /api/v1/kitchen/voids/:id/ack":                                   "the kitchen saw a dish taken off",
+	"POST /api/v1/merchant/orders/:id/undo-handoff":                        "a delivery taken back to the counter before the rider left, no money (DISPATCH_DESIGN §18)",
 	"PUT /api/v1/merchant/branches/:bid/pay-settings":                      "which ways of paying the store takes",
 	"PUT /api/v1/merchant/branches/:bid/commission/settings":               "the owner's only: a key never is",
 	"PUT /api/v1/merchant/branches/:bid/credit-limits":                     "the owner's only: a key never is",

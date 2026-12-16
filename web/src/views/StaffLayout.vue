@@ -22,6 +22,7 @@ import './rota/strings'
 import '../progress'
 import '../queue'
 import '../voids'
+import '../dispatch'
 import '../approve'
 import ApprovePinDialog from './ApprovePinDialog.vue'
 import { pagePerms } from '../perms'
@@ -81,7 +82,7 @@ const hireOnlyPage = (path: string) => HIRE_ONLY_PAGES.some(x => path === x || p
 // goods orders, the kitchen, tables, delivery. A store that only sells
 // services has none of them; stored value is sold at the desk either way.
 const GOODS_PAGES = ['/merchant/order/dine', '/merchant/order/delivery', '/merchant/order/platform', '/merchant/orders', '/merchant/progress',
-  '/merchant/voids', '/merchant/tables', '/kitchen', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats', '/merchant/addresses', '/merchant/bills']
+  '/merchant/voids', '/merchant/tables', '/kitchen', '/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats', '/merchant/addresses', '/merchant/bills']
 const goodsPage = (path: string) => GOODS_PAGES.some(x => path === x || path.startsWith(x + '/'))
 // and the pages of service orders (§8.2), for a store that sells services
 const SERVICE_PAGES = ['/merchant/service-orders', '/merchant/service-desk', '/merchant/venues', '/merchant/booking', '/merchant/schedule', '/merchant/packs', '/merchant/commission',
@@ -95,7 +96,7 @@ const servicePage = (path: string) => SERVICE_PAGES.some(x => path === x || path
 // that brings boxes to the door keeps its riders and delivery map, and one that
 // only sends parcels has no goods' pages (the goods, the queue)
 const parcelPage = (path: string) => path.startsWith('/merchant/parcel/')
-const PARCEL_DELIVERY = ['/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats']
+const PARCEL_DELIVERY = ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats']
 const parcelOnly = () => sellsParcel() && !sellsGoods() && !sellsServices()
 const show = (path: string) => {
   if (hireOnly.value && !hireOnlyPage(path)) return false
@@ -139,7 +140,7 @@ const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit'],
-  dlv: ['/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
+  dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/delivery-map'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
 }
 const openGrps = ref<Record<string, boolean>>({})
 const isOpen = (g: string) => !!openGrps.value[g]
@@ -480,9 +481,10 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/credit')" to="/merchant/credit" class="navsub" data-testid="nav-credit">{{ t('sc.p.title') }}</router-link>
           </template>
         </template>
-        <template v-if="show('/merchant/riders') || show('/merchant/delivery-map')">
+        <template v-if="show('/merchant/dispatch') || show('/merchant/riders') || show('/merchant/delivery-map')">
           <button class="navgrp" :class="{ open: isOpen('dlv') }" :aria-expanded="isOpen('dlv')" data-testid="nav-dlv" @click="toggleGrp('dlv')"><span class="grow">{{ t('dlv.nav') }}</span><i class="caret"></i></button>
           <template v-if="isOpen('dlv')">
+            <router-link v-if="show('/merchant/dispatch')" to="/merchant/dispatch" class="navsub" data-testid="nav-dispatch">{{ t('dsp.nav') }}</router-link>
             <router-link v-if="show('/merchant/riders')" to="/merchant/riders" class="navsub" data-testid="nav-riders">{{ t('riders') }}</router-link>
             <router-link v-if="show('/merchant/delivery-map')" to="/merchant/delivery-map" class="navsub" data-testid="nav-delivery-map">{{ t('delivery_map') }}</router-link>
           </template>

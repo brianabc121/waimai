@@ -77,12 +77,11 @@ await login(desk, 'cashier1')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await shot(desk, '05-desk')
 await desk.click('.detail button:has-text("接单")')
-await desk.waitForSelector('.detail select')
-// 小王 holds two posts: packing and rider
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
-await desk.waitForSelector('.detail :text("小王")')
+// a rider is given once the order is packed (docs/DISPATCH_DESIGN.md §7.3)
+await desk.waitForSelector('[data-testid=assign-after-pack]')
+if (await desk.locator('.detail select').count()) throw new Error('no rider before the order is packed')
 await expectStatus('备餐中')   // pushed to the customer page over SSE, no reload
-step('cashier accepted; customer page updated live to "preparing"')
+step('cashier accepted; no rider before packing; customer page updated live to "preparing"')
 
 // ---- kitchen ----
 const kitchen = await open({ width: 1280, height: 800 })
@@ -130,7 +129,6 @@ await login(rider, 'wang1')
 await rider.waitForURL('**/work')
 const pack = rider.locator(`[data-pack="${orderNo}"]`)
 await pack.locator(':text("待打包")').waitFor()
-await rider.locator('[data-testid=rider-busy]').waitFor()   // told about the delivery waiting under the other identity
 await pack.locator('[data-act=pack]').click()
 const packBtn = rider.locator('[data-act=confirm-pack]')
 if (!(await packBtn.isDisabled())) throw new Error('packing must need every line ticked')
@@ -140,6 +138,13 @@ await packBtn.click()
 await pack.locator(':text("已打包")').waitFor()
 await expectStatus('等待骑手取餐')
 step('workbench: packed in store; customer sees "waiting for rider", not "out for delivery"')
+
+// packed: now the desk gives it to 小王, who holds two posts, packing and rider
+await desk.waitForSelector('.detail select')
+await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
+await desk.waitForSelector('.detail :text("小王")')
+await rider.locator('[data-testid=rider-busy]').waitFor()   // told about the delivery waiting under the other identity
+step('desk gave the packed order to 小王')
 
 await rider.click('[data-testid=identity]')
 await rider.locator('[data-testid=identity-sheet] [data-id=rider]:has-text("现在有 1 个任务")').waitFor()

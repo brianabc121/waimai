@@ -56,6 +56,8 @@ func TestStaffPostsOverHTTP(t *testing.T) {
 	desk := login(t, f.cashier)
 	o := desk.want(200, "", "GET", fmt.Sprintf("/merchant/orders/%d", id), nil)
 	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{"expected_version": o["version"]})
+	desk.want(409, "ITEMS_NOT_READY", "POST", fmt.Sprintf("/merchant/orders/%d/assign-rider", id), map[string]any{"rider_id": cook})
+	packed(t, id)
 	desk.want(422, "VALIDATION", "POST", fmt.Sprintf("/merchant/orders/%d/assign-rider", id), map[string]any{"rider_id": owner.want(200, "", "GET", "/auth/me", nil)["id"]})
 	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/assign-rider", id), map[string]any{"rider_id": cook})
 	tasks := c.want(200, "", "GET", "/rider/tasks", nil)["tasks"].([]any)

@@ -1,0 +1,166 @@
+// The dispatch desk (docs/DISPATCH_DESIGN.md): its texts, and which column an
+// order is in, when it was promised, how late it is.
+import { extend, t } from './i18n'
+import type { Order, QueuedRider } from './types'
+
+extend({
+  'dsp.nav': ['配送调度', 'Dispatch'],
+  'dsp.title': ['配送调度', 'Dispatch'],
+  'dsp.sub': ['外卖单从做好到送到，一屏看完 · 实时刷新', 'Deliveries from the kitchen to the door, on one screen · live'],
+  'dsp.live': ['实时', 'Live'],
+  'dsp.offline': ['正在重连', 'Reconnecting'],
+  'dsp.sound_on': ['声音开', 'Sound on'],
+  'dsp.sound_off': ['声音关', 'Sound off'],
+  'dsp.to_orders': ['去商品订单', 'Go to orders'],
+  // the counts on top
+  'dsp.s.pending': ['待接单', 'To accept'],
+  'dsp.s.making': ['还在做', 'Being made'],
+  'dsp.s.waiting': ['等骑手', 'Waiting'],
+  'dsp.s.unassigned': ['没派 {n}', '{n} unassigned'],
+  'dsp.s.road': ['在路上', 'On the road'],
+  'dsp.s.late': ['超时', 'Late'],
+  'dsp.s.done': ['今天已送达', 'Delivered today'],
+  // the riders
+  'dsp.r.next': ['下一个', 'Next'],
+  'dsp.r.in': ['在店 · {time} 回店', 'At the store · back {time}'],
+  'dsp.r.waited': ['等了 {n} 分', 'waiting {n} min'],
+  'dsp.r.away': ['不在店 · 离店 {d}', 'Away · {d} from the store'],
+  'dsp.r.out': ['在路上 {n} 单 · 出发 {m} 分', 'Out with {n} · left {m} min ago'],
+  'dsp.r.back_at': ['预计 {time} 回店', 'back about {time}'],
+  'dsp.r.lost': ['定位断了 {n} 分钟', 'No position for {n} min'],
+  'dsp.r.no_pos': ['没有定位', 'No position'],
+  'dsp.r.waiting': ['{n} 单等取餐', '{n} to collect'],
+  'dsp.r.off_n': ['没上班 {n}', 'Off duty {n}'],
+  'dsp.r.off': ['没上班', 'Off duty'],
+  'dsp.r.none': ['还没有骑手。先在“员工”里给员工加上骑手岗位。', 'No riders yet. Give someone the rider post under Staff.'],
+  // the columns
+  'dsp.c.left': ['待配送', 'To deliver'],
+  'dsp.c.left_sub': ['还在做', 'being made'],
+  'dsp.c.left_hint': ['打包好了才能派骑手', 'A rider once it is packed'],
+  'dsp.c.mid': ['等待配送', 'Waiting'],
+  'dsp.c.mid_sub': ['打包好了等骑手', 'packed, for a rider'],
+  'dsp.c.right': ['配送中', 'Out for delivery'],
+  'dsp.c.right_sub': ['骑手在路上', 'riders on the road'],
+  'dsp.c.all': ['全部', 'All'],
+  'dsp.h.time': ['时间', 'Time'],
+  'dsp.h.no': ['订单号', 'Order'],
+  'dsp.h.zone': ['区域 · 进度 · 其他', 'Area · progress · other'],
+  'dsp.h.due': ['门口要收', 'To collect'],
+  'dsp.h.addr': ['地址', 'Address'],
+  'dsp.h.edit': ['改', 'Edit'],
+  'dsp.h.rider': ['骑手', 'Rider'],
+  'dsp.h.back': ['退回', 'Back'],
+  'dsp.min': ['{n} 分', '{n} min'],
+  'dsp.before': ['{time} 前', 'by {time}'],
+  'dsp.over': ['超 {n} 分', '{n} min late'],
+  'dsp.paid': ['已付', 'Paid'],
+  'dsp.ready': ['{r}/{n} 做好', '{r}/{n} ready'],
+  'dsp.addon': ['加单中', 'Add-on pending'],
+  'dsp.has_note': ['有备注', 'Note'],
+  'dsp.rider_kept': ['已派 {name} · 等重新打包', '{name} has it · repacking'],
+  'dsp.later': ['稍后的预约单 {n}', 'Scheduled for later: {n}'],
+  'dsp.no_rider': ['没派', 'Unassigned'],
+  'dsp.collect': ['等取餐 {n} 分', 'to collect · {n} min'],
+  'dsp.seen': ['已看', 'Seen'],
+  'dsp.unseen': ['没看', 'Not seen'],
+  'dsp.platform_rider': ['平台骑手来取', "Platform's rider"],
+  'dsp.platform_due': ['平台单', 'Platform'],
+  'dsp.platform_took': ['平台骑手已取走', 'Platform rider took it'],
+  'dsp.failed': ['送失败带回', 'Came back'],
+  'dsp.redeliver': ['重新配送', 'Send again'],
+  'dsp.close_failed': ['关闭', 'Close'],
+  'dsp.arrived': ['已到门口 {n} 分', 'At the door {n} min'],
+  'dsp.total': ['共 {n} 单', '{n} orders'],
+  'dsp.sched_n': ['预约 {n}', '{n} scheduled'],
+  'dsp.unassigned_n': ['没派 {n}', '{n} unassigned'],
+  'dsp.late_n': ['超时 {n}', '{n} late'],
+  'dsp.empty': ['没有单', 'None'],
+  'dsp.call': ['打电话', 'Call'],
+  'dsp.unseen_n': ['{n} 单改地址没看', '{n} address change not seen'],
+  // giving orders to a rider
+  'dsp.picked': ['已选 {n} 单', '{n} picked'],
+  'dsp.next_rider': ['下一个骑手', 'Next rider'],
+  'dsp.assign': ['派单 {n}', 'Assign {n}'],
+  'dsp.assign_go': ['派单并出发', 'Assign and hand over'],
+  'dsp.assign_go_hint': ['骑手就站在柜台：派单和交给骑手一次做完', 'The rider is at the counter: assign and hand over at once'],
+  'dsp.pick_rider': ['选骑手', 'Pick a rider'],
+  'dsp.w.trip': ['{name} 这趟会有 {n} 单，超过每趟 {max} 单。照样能派。', '{name} would have {n} orders this trip, over {max}. You can still assign.'],
+  'dsp.w.out': ['{name} 还在送，预计 {time} 回店，回来就取。', '{name} is still out, back about {time}; they collect then.'],
+  'dsp.w.out_nt': ['{name} 还在送，回来就取。', '{name} is still out; they collect when back.'],
+  'dsp.w.lost': ['{name} 定位断了，可能看不到推送。', '{name} has no position: they may not see the push.'],
+  'dsp.w.off': ['{name} 没上班，看不到推送。', '{name} is off duty and will not see the push.'],
+  'dsp.done': ['已派给 {name} {n} 单，已推送到骑手手机', '{n} given to {name}; their phone was told'],
+  'dsp.done_go': ['已派给 {name} {n} 单，已出发', '{n} given to {name} and on the way'],
+  'dsp.taken': ['{no} 刚被派给 {name} 了，已刷新', '{no} was just given to {name}; refreshed'],
+  'dsp.taken_off': ['{no} 刚被撤回了派单，已刷新', '{no} was just taken off its rider; refreshed'],
+  'dsp.err_no': ['{no}：{s}', '{no}: {s}'],
+  'dsp.trip_max': ['每趟最多 {n} 单', 'At most {n} a trip'],
+  'dsp.trip_max_q': ['每趟最多几单（超过只提醒，不拦）', 'At most how many orders a trip (going over only warns)'],
+  'dsp.trip_max_bad': ['请填 1 到 20', 'Enter 1 to 20'],
+  // taking back
+  'dsp.after_pack': ['打包好了才能派骑手', 'A rider can be assigned once it is packed'],
+  'dsp.unassign': ['撤回派单', 'Take off the rider'],
+  'dsp.unassign_q': ['把 {no} 从 {name} 手里撤回？骑手会收到“这单不用你送了”。', 'Take {no} off {name}? They are told they no longer deliver it.'],
+  'dsp.undo': ['撤回出发', 'Undo handover'],
+  'dsp.undo_q': ['{name} 还没离店：把 {no} 放回“等待配送”？', '{name} has not left: put {no} back to waiting?'],
+  'dsp.fail': ['送失败带回', 'Report failed'],
+  'dsp.fail_title': ['替骑手点送失败 · {no}', 'Report failed for the rider · {no}'],
+  'dsp.fail_hint': ['骑手手机没电、打电话说送不了时用。单子回到“等待配送”黄底，再重新配送或关闭。', "When the rider's phone died or they called. The order goes back to waiting, to send again or close."],
+  'dsp.fail_r.unreachable': ['联系不上顾客', 'Cannot reach the customer'],
+  'dsp.fail_r.not_found': ['地址找不到', 'Cannot find the address'],
+  'dsp.fail_r.refused': ['顾客不要了', 'The customer refused it'],
+  'dsp.fail_r.other': ['其他', 'Other'],
+  'dsp.fail_note': ['写一句', 'Say what happened'],
+  'dsp.fail_go': ['确认送失败', 'Report failed'],
+  'dsp.cancel': ['取消', 'Cancel'],
+  'dsp.platform_order': ['平台下单', 'Platform order'],
+  'dsp.close': ['关闭', 'Close'],
+  'dsp.sched_at': ['预约 {time}', 'For {time}'],
+  'dsp.rushed1': ['顾客催了', 'Customer chased'],
+  'dsp.parcel': ['集运', 'Parcel'],
+  'dsp.platform_no': ['平台单号 {s}', 'Platform no. {s}'],
+  'dsp.g.meta': ['{n} 单 · 出发 {m} 分', '{n} orders · left {m} min ago'],
+  'dsp.at_store': ['还在店里', 'Still at the store'],
+  'dsp.tab.left': ['还在做 {n}', 'Making {n}'],
+  'dsp.tab.mid': ['等骑手 {n}', 'Waiting {n}'],
+  'dsp.tab.right': ['在路上 {n}', 'Out {n}'],
+})
+
+// which column an order is in (§6): still being made, packed and waiting for
+// a rider (or come back), on the road
+export type Column = 'left' | 'mid' | 'right' | 'later'
+export function columnOf(o: Order, now: number): Column | null {
+  if (o.acceptance_status !== 'accepted') return null
+  const f = o.fulfillment_status
+  if (f === 'none') return o.release_at && new Date(o.release_at).getTime() > now ? 'later' : 'left'
+  if (f === 'awaiting_handoff' || f === 'delivery_failed' || f === 'awaiting_pickup') return 'mid'
+  if (f === 'out_for_delivery' || f === 'arrived') return 'right'
+  return null
+}
+
+// late: past the promised time; soon: within ten minutes of it
+export function lateness(promise: string | undefined, now: number): '' | 'soon' | 'late' {
+  if (!promise) return ''
+  const d = new Date(promise).getTime() - now
+  return d < 0 ? 'late' : d < 10 * 60000 ? 'soon' : ''
+}
+
+// hm is a time of day on the store's clock
+export const hm = (iso: string | null | undefined, tz?: string) =>
+  iso ? new Date(iso).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : ''
+
+export const minsFrom = (iso: string | null | undefined, now: number) =>
+  iso ? Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000)) : 0
+
+// the rider a warning is about, when one is picked (§7.1): over the trip's
+// orders, still out, out of contact, off duty
+export function riderWarnings(r: QueuedRider | undefined, picked: number, tripMax: number, tz?: string): string[] {
+  if (!r) return []
+  const out: string[] = []
+  const n = r.carrying + r.waiting + picked
+  if (picked > 0 && n > tripMax) out.push(t('dsp.w.trip', { name: r.display_name, n, max: tripMax }))
+  if (r.state === 'out') out.push(r.back_at ? t('dsp.w.out', { name: r.display_name, time: hm(r.back_at, tz) }) : t('dsp.w.out_nt', { name: r.display_name }))
+  if (r.state === 'lost') out.push(t('dsp.w.lost', { name: r.display_name }))
+  if (r.state === 'off') out.push(t('dsp.w.off', { name: r.display_name }))
+  return out
+}
