@@ -16,7 +16,17 @@
   <h1>连不上服务器</h1>
   <p>请检查手机的网络，然后重试。</p>
   <p style="color:#777">Cannot reach the server. Check the connection and try again.</p>
-  <button onclick="history.length > 1 ? history.back() : location.reload()">重试 Retry</button>
+  <button id="retry">重试 Retry</button>
 </main>
+<script>
+  // Opens the workbench's address again (MainActivity): reloading this page
+  // would only show it again (review 5b80f72 X1-8). An older app has no
+  // WorkbenchShell: back to the page that failed.
+  document.getElementById('retry').addEventListener('click', function () {
+    if (window.WorkbenchShell) window.WorkbenchShell.retry()
+    else if (history.length > 1) history.back()
+    else location.reload()
+  })
+</script>
 </body>
 </html>

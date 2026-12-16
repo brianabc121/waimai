@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -56,7 +57,7 @@ func (a *App) ReconcileUploads(ctx context.Context) (*ReconcileResult, error) {
 	}
 	// every place a file may rightly be at
 	known := map[string]int64{} // "bucket/key" -> id of the row, when the file should be there
-	rows, err := a.DB.Query(ctx, `SELECT id, bucket, key, state, created_at FROM uploads WHERE state IN ('pending','ready','trashed')`)
+	rows, err := a.DB.Query(ctx, `SELECT id, bucket, key, state, created_at, orig_left FROM uploads WHERE state IN ('pending','ready','trashed')`)
 	if err != nil {
 		return nil, err
 	}
@@ -68,13 +69,18 @@ func (a *App) ReconcileUploads(ctx context.Context) (*ReconcileResult, error) {
 		var id int64
 		var bucket, key, state string
 		var at time.Time
-		if err := rows.Scan(&id, &bucket, &key, &state, &at); err != nil {
+		var left bool
+		if err := rows.Scan(&id, &bucket, &key, &state, &at, &left); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		switch state {
 		case "trashed":
 			known["private/"+storage.TrashPrefix+bucket+"/"+key] = id
+			if left {
+				// its original, which the clean-up deletes again each day
+				known[bucket+"/"+key] = id
+			}
 		default:
 			known[bucket+"/"+key] = id
 			if state == "ready" && time.Since(at) > reconcileGrace {
@@ -86,7 +92,12 @@ func (a *App) ReconcileUploads(ctx context.Context) (*ReconcileResult, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	started := time.Now()
+	// the database's clock, which stamps what is found: the server's may
+	// be ahead and take this run's findings away (review 5b80f72 B29-7)
+	var started time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT now()`).Scan(&started); err != nil {
+		return nil, err
+	}
 	res := &ReconcileResult{}
 	for _, b := range []storage.Bucket{storage.Public, storage.Private} {
 		var orphans []storage.Object
@@ -127,7 +138,7 @@ func (a *App) ReconcileUploads(ctx context.Context) (*ReconcileResult, error) {
 		res.Missing++
 	}
 	// what was found before and is no longer so
-	if _, err := a.DB.Exec(ctx, `DELETE FROM upload_strays WHERE seen_at < $1`, started.Add(-time.Minute)); err != nil {
+	if _, err := a.DB.Exec(ctx, `DELETE FROM upload_strays WHERE seen_at < $1`, started); err != nil {
 		return nil, err
 	}
 	a.noteRun(ctx, uploadRun{kind: "reconcile", orphans: res.Orphans, missing: res.Missing})
@@ -312,10 +323,12 @@ func (a *App) AdminResolveStray(ctx context.Context, actor AdminActor, id int64)
 		return err
 	}
 	if s.Problem == "orphan" {
-		// looked at once more: a row may know the file by now
+		// looked at once more: a row may know the file by now, as its own or
+		// as its copy in the trash (review 5b80f72 B29-3)
 		var known bool
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM uploads WHERE bucket=$1 AND key=$2 AND state IN ('pending','ready'))`,
-			s.Bucket, s.Key).Scan(&known); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM uploads WHERE bucket=$1 AND key=$2 AND state IN ('pending','ready'))
+			OR ($1 = 'private' AND EXISTS (SELECT 1 FROM uploads WHERE state='trashed' AND $3 || bucket || '/' || key = $2))`,
+			s.Bucket, s.Key, storage.TrashPrefix).Scan(&known); err != nil {
 			return err
 		}
 		if !known {
@@ -324,8 +337,20 @@ func (a *App) AdminResolveStray(ctx context.Context, actor AdminActor, id int64)
 			}
 		}
 	}
+	missing := s.Problem == "missing"
+	if missing {
+		// looked at once more: a file moved to the trash and back while the
+		// buckets were listed was not seen, and is there (review 5b80f72 B29-4)
+		_, err := store.Head(ctx, storage.Bucket(s.Bucket), s.Key)
+		switch {
+		case err == nil:
+			missing = false
+		case !errors.Is(err, storage.ErrNotFound):
+			return wrap("look at missing file", err)
+		}
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if s.Problem == "missing" {
+		if missing {
 			if _, err := tx.Exec(ctx, `UPDATE uploads SET state='deleted', deleted_at=now() WHERE bucket=$1 AND key=$2 AND state='ready'`, s.Bucket, s.Key); err != nil {
 				return err
 			}
@@ -333,6 +358,7 @@ func (a *App) AdminResolveStray(ctx context.Context, actor AdminActor, id int64)
 		if _, err := tx.Exec(ctx, `DELETE FROM upload_strays WHERE id=$1`, id); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, "storage.stray", "storage", 0, map[string]any{"problem": s.Problem, "bucket": s.Bucket, "key": s.Key})
+		return adminAudit(ctx, tx, actor, "storage.stray", "storage", 0, map[string]any{"problem": s.Problem, "bucket": s.Bucket, "key": s.Key,
+			"there": s.Problem == "missing" && !missing})
 	})
 }

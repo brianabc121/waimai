@@ -21,6 +21,35 @@ func httpPut(t *testing.T, address, mime string, body []byte) int {
 	return res.StatusCode
 }
 
+// endOfObject: both stores read the whole object for max 0, and nothing (no
+// error) from the end of an object on or from an empty one, as the interface
+// says (review 5b80f72 B33-12, B33-13).
+func endOfObject(t *testing.T, s Store, b Bucket, key string, body []byte) {
+	t.Helper()
+	ctx := context.Background()
+	if got, err := s.Get(ctx, b, key, 0, ""); err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("get with no limit %q %v", got, err)
+	}
+	if got, err := s.GetRange(ctx, b, key, int64(len(body)), 5); err != nil || len(got) != 0 {
+		t.Fatalf("a range from the end %q %v", got, err)
+	}
+	if got, err := s.GetRange(ctx, b, key, int64(len(body))+10, 5); err != nil || len(got) != 0 {
+		t.Fatalf("a range after the end %q %v", got, err)
+	}
+	if err := s.Put(ctx, b, key+"-empty", "image/jpeg", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Get(ctx, b, key+"-empty", 5, ""); err != nil || len(got) != 0 {
+		t.Fatalf("get of an empty object %q %v", got, err)
+	}
+	if got, err := s.GetRange(ctx, b, key+"-empty", 0, 5); err != nil || len(got) != 0 {
+		t.Fatalf("a range of an empty object %q %v", got, err)
+	}
+	if err := s.Delete(ctx, b, key+"-empty"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestS3(t *testing.T) {
 	s := ForTest(t)
 	ctx := context.Background()
@@ -82,6 +111,7 @@ func TestS3(t *testing.T) {
 	if _, err := s.GetRange(ctx, Private, "tmp/none", 0, 5); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a range of nothing: %v", err)
 	}
+	endOfObject(t, s, Private, "tmp/a", body)
 	// Another version is refused (codex review 979ad91 M9).
 	other := "0123456789abcdef0123456789abcdef"
 	if _, err := s.Get(ctx, Private, "tmp/a", 5, other); !errors.Is(err, ErrChanged) {
@@ -220,6 +250,7 @@ func TestMem(t *testing.T) {
 	if got, err := m.GetRange(ctx, Private, "tmp/x", 1, 5); err != nil || string(got) != "bc" {
 		t.Fatalf("a range %q %v", got, err)
 	}
+	endOfObject(t, m, Private, "tmp/x", body)
 	if httpPut(t, address, "image/jpeg", []byte("xyz"))/100 != 2 {
 		t.Fatal("putting again was refused")
 	}

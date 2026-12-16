@@ -1,0 +1,199 @@
+// Run with: node --test tests/sw.test.mjs
+// The service worker (public/sw.js) in a pretend browser: what it keeps for
+// offline, the reminders and where a click on one goes (review 5b80f72 X1-3,
+// X1-4, X1-5, X1-6, X1-9, X1-10; docs/DESIGN.md §31).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+
+const ORIGIN = 'https://order.test'
+const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8')
+
+// a browser just big enough for the worker
+function worker({ net, windows = [], putFails = false } = {}) {
+  const store = new Map()   // cache name -> Map(key -> Response)
+  const shown = []
+  const opened = []
+  const handlers = {}
+  const cacheOf = name => {
+    if (!store.has(name)) store.set(name, new Map())
+    const m = store.get(name)
+    const k = r => typeof r === 'string' ? r : new URL(r.url).pathname
+    return {
+      async match(r) { const hit = m.get(k(r)); return hit && hit.clone() },
+      async put(r, res) {
+        if (putFails) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' })
+        m.set(k(r), res)
+      },
+      async keys() { return [...m.keys()].map(key => ({ url: ORIGIN + key })) },
+      async delete(r) { return m.delete(k(r)) },
+    }
+  }
+  const clients = windows.map(w => ({
+    url: ORIGIN + w.path,
+    focused: 0,
+    went: [],
+    async focus() { this.focused++; return this },
+    async navigate(to) {
+      if (w.uncontrolled) throw new TypeError('not controlled')
+      this.went.push(to); this.url = new URL(to, ORIGIN).href; return this
+    },
+  }))
+  const self = {
+    addEventListener: (type, fn) => { handlers[type] = fn },
+    skipWaiting() {},
+    registration: { async showNotification(title, opts) { shown.push({ title, ...opts }) } },
+    navigator: {},
+    clients: {
+      async matchAll() { return clients },
+      async openWindow(to) { opened.push(to) },
+      async claim() {},
+    },
+  }
+  const ctx = {
+    self, location: { origin: ORIGIN }, URL, Response, Promise, Math,
+    caches: { open: async name => cacheOf(name), keys: async () => [...store.keys()], delete: async n => store.delete(n) },
+    fetch: async req => net(new URL(req.url).pathname),
+  }
+  vm.createContext(ctx)
+  vm.runInContext(source, ctx)
+  const html = path => cacheOf('work-shell-v1').match(path).then(r => r && r.text())
+  return { handlers, clients, shown, opened, html, store }
+}
+
+// dispatch a fetch: the answer, or undefined when the worker leaves it alone
+async function go(w, path, mode = 'navigate') {
+  let answer
+  const waits = []
+  w.handlers.fetch({
+    request: { method: 'GET', url: ORIGIN + path, mode },
+    respondWith(p) { answer = p },
+    waitUntil(p) { waits.push(p) },
+  })
+  const res = answer && await answer
+  await Promise.all(waits)
+  return res
+}
+
+const page = body => new Response(`<!doctype html><html><body>${body}</body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+const APP = '<div id="app"></div><script src="/assets/index-1.js"></script>'
+
+test('X1-3: a page of its own (/terms.html) does not take the place of the saved app', async () => {
+  const w = worker({ net: p => page(p === '/terms.html' ? 'the terms' : APP) })
+  await go(w, '/')
+  assert.match(await w.html('/__customer'), /id="app"/)
+  const res = await go(w, '/terms.html')
+  assert.equal(await res.text(), '<!doctype html><html><body>the terms</body></html>')
+  assert.match(await w.html('/__customer'), /id="app"/, 'still the app')
+  // any page that is not the app, whatever its address
+  const w2 = worker({ net: () => page('a page the api made') })
+  await go(w2, '/legal')
+  assert.equal(await w2.html('/__customer'), undefined)
+})
+
+test('X1-4: in a language, a staff page is not kept and the workbench is the workbench', async () => {
+  const w = worker({ net: () => page(APP) })
+  assert.equal(await go(w, '/th/merchant/orders'), undefined, 'left to the browser')
+  assert.equal(await w.html('/__customer'), undefined)
+  await go(w, '/th/work/tasks')
+  assert.match(await w.html('/work'), /id="app"/)
+  assert.equal(await w.html('/__customer'), undefined)
+  // /workshop is not the workbench, /thai is not a language
+  await go(w, '/workshop')
+  await go(w, '/thai')
+  assert.match(await w.html('/__customer'), /id="app"/)
+})
+
+test('X1-5: a full disk neither fails nor stales a page from the network', async () => {
+  const w = worker({ net: p => p.startsWith('/assets/') ? new Response('js', { headers: { 'content-type': 'text/javascript' } }) : page(APP + 'new'), putFails: true })
+  const res = await go(w, '/work')
+  assert.match(await res.text(), /new/)
+  const js = await go(w, '/assets/index-2.js', 'no-cors')
+  assert.equal(await js.text(), 'js')
+})
+
+test('X1-5: without signal the saved page', async () => {
+  let online = true
+  const w = worker({ net: () => { if (!online) throw new TypeError('offline'); return page(APP + 'saved') } })
+  await go(w, '/work')
+  online = false
+  assert.match(await (await go(w, '/work')).text(), /saved/)
+  await assert.rejects(go(w, '/me'), /offline/)
+})
+
+test('X1-10: a reminder whose JSON is not an object still shows', async () => {
+  for (const json of [null, 7, 'text', [1]]) {
+    const w = worker({ net: () => page(APP) })
+    let waited
+    w.handlers.push({ data: { json: () => json, text: () => String(json) }, waitUntil(p) { waited = p } })
+    await waited
+    assert.equal(w.shown.length, 1)
+    assert.equal(w.shown[0].title, '新消息 New message')
+    assert.equal(w.shown[0].data.url, '/work')
+  }
+})
+
+async function click(w, url) {
+  let waited
+  w.handlers.notificationclick({ notification: { data: { url }, close() {} }, waitUntil(p) { waited = p } })
+  await waited
+}
+
+test('X1-6: a reminder of one deal or chat does not stop at another', async () => {
+  const w = worker({ windows: [{ path: '/me/deals/12' }] })
+  await click(w, '/me/deals/1')
+  assert.deepEqual(w.clients[0].went, ['/me/deals/1'])
+  assert.equal(w.clients[0].focused, 1)
+  const w2 = worker({ windows: [{ path: '/chat/abc-2' }] })
+  await click(w2, '/chat/abc')
+  assert.deepEqual(w2.clients[0].went, ['/chat/abc'])
+  // the window that shows it already only comes forward
+  const w3 = worker({ windows: [{ path: '/merchant/orders' }, { path: '/me/deals/1' }] })
+  await click(w3, '/me/deals/1')
+  assert.deepEqual(w3.clients.map(c => [c.focused, c.went.length]), [[0, 0], [1, 0]])
+  assert.deepEqual(w3.opened, [])
+})
+
+test('X1-4, X1-6: the workbench in a language is found and stays in it', async () => {
+  const w = worker({ windows: [{ path: '/mall' }, { path: '/th/work/training/3' }] })
+  await click(w, '/work?tab=me&ledger=1')
+  assert.deepEqual(w.clients[1].went, ['/th/work?tab=me&ledger=1'])
+  assert.equal(w.clients[0].focused, 0)
+  assert.deepEqual(w.opened, [])
+  // no window of that app: a new one
+  const w2 = worker({ windows: [{ path: '/mall' }] })
+  await click(w2, '/merchant/stock/receive')
+  assert.deepEqual(w2.opened, ['/merchant/stock/receive'])
+})
+
+test('X1-9: a window the worker does not control: a new one opens', async () => {
+  const w = worker({ windows: [{ path: '/chat', uncontrolled: true }] })
+  await click(w, '/chat?c=12')
+  assert.equal(w.clients[0].focused, 1)
+  assert.deepEqual(w.opened, ['/chat?c=12'])
+})
+
+// X1-15: a lang cookie that does not decode (another app's on the parent
+// domain) is no cookie, in the page's first script and in src/langs.ts.
+test('X1-15: a broken lang cookie does not stop the language being picked', async () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  const boot = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+  const h = { lang: '', dir: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v } }
+  const ctx = {
+    location: { pathname: '/mall', search: '' }, URLSearchParams,
+    document: { cookie: 'lang=%E0%A4%A', documentElement: h },
+    localStorage: { getItem: () => null }, navigator: { languages: ['th-TH'] },
+  }
+  vm.runInNewContext(boot, ctx)
+  assert.equal(h.attrs['data-lang'], 'th')
+  assert.equal(h.lang, 'th')
+  globalThis.document = { cookie: 'a=1; lang=%E0%A4%A' }
+  globalThis.location = { pathname: '/mall' }
+  const { readCookie } = await import('../src/langs.ts')
+  assert.equal(readCookie(), null)
+  globalThis.document.cookie = 'lang=th'
+  assert.equal(readCookie(), 'th')
+  delete globalThis.document
+  delete globalThis.location
+})

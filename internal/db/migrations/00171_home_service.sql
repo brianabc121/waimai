@@ -120,6 +120,16 @@ CREATE TRIGGER orders_service_thread_end AFTER UPDATE OF service_status ON order
     FOR EACH ROW EXECUTE FUNCTION service_thread_end();
 
 -- +goose Down
+-- Orders served at home are in the books: once there are any, this cannot
+-- be undone (review 5b80f72 M3-7, as 00173).
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM orders WHERE service_type = 'home') THEN
+        RAISE EXCEPTION '00171 cannot be undone: there are orders served at home; restore the backup taken before upgrading';
+    END IF;
+END $$;
+-- +goose StatementEnd
 DROP TRIGGER orders_service_thread_end ON orders;
 DROP FUNCTION service_thread_end();
 DROP TABLE service_help;

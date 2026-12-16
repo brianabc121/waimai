@@ -9,7 +9,7 @@ interface Props { lang: Lang; which: 'online' | 'dineIn'; path: string; related:
 const { lang, which, path, related } = Astro.props
 const c = copy(lang), p = c[which]
 // the picture at the top, not repeated below
-const hero = which === 'online' ? { img: 'mall-phone', phone: true, alt: c.online.rows[0].alt } : { img: 'dine-desk', phone: false, alt: c.dineIn.rows[0].alt }
+const hero = which === 'online' ? { img: 'mall-phone', phone: true, alt: c.online.heroAlt } : { img: 'dine-desk', phone: false, alt: c.dineIn.heroAlt }
 const links: Record<string, [string, string, string]> = {
   'online-ordering': ['🛵', c.nav.onlineOrdering, c.online.trio.map(t => t[0]).join(' · ')],
   'dine-in': ['🍽️', c.nav.dineIn, c.dineIn.trio.map(t => t[0]).join(' · ')],

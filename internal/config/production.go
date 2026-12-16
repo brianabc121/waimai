@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/brianabc121/waimai/internal/safeurl"
+	"github.com/brianabc121/waimai/internal/storage"
 )
 
 // DevSecret is APP_SECRET when none is set: everybody can read it here.
@@ -81,7 +82,9 @@ func (c Config) ProductionProblems() []string {
 		{"AI_ALERT_WEBHOOK", c.AIAlertWebhook, "https", "http"},
 		{"WALLET_ALERT_WEBHOOK", c.WalletAlertWebhook, "https", "http"},
 		{"AI_RELAY_BASE_URL", c.AIRelayBaseURL, "https", "http"},
-		{"S3_ENDPOINT", c.S3Endpoint, "https", "http"},
+		// as storage reads it: an R2 account id or a bare host name is an
+		// https address (review 5b80f72 B33-3)
+		{"S3_ENDPOINT", storage.Config{Provider: c.S3Provider, Endpoint: c.S3Endpoint}.Normalize().Endpoint, "https", "http"},
 		{"CDN_BASE_URL", c.CDNBaseURL, "https", "http"},
 		{"LIVEKIT_URL", c.LiveKitURL, "wss", "ws"},
 	} {

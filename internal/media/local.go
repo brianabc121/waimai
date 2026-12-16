@@ -141,8 +141,16 @@ func (l Local) Transcode(ctx context.Context, kind string, in []byte) (*Recordin
 		}
 		return nil, fail(CodeBad, "the file could not be read as a recording")
 	}
+	// a length that cannot be read is not a short recording (review
+	// 5b80f72 B33-14): the time ran out, or the file is not one
 	d, err := duration(ctx, dst)
-	if err != nil || d < 0.5 {
+	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, ctx.Err()
+		}
+		return nil, fail(CodeBad, "the file could not be read as a recording")
+	}
+	if d < 0.5 {
 		return nil, fail(CodeShort, "the recording is too short")
 	}
 	if d > float64(limit)+1.5 {

@@ -198,6 +198,18 @@ INSERT INTO wallet_journal_rules (journal_kind, account_kind, legacy) VALUES
 ALTER TABLE branches ADD COLUMN pack_approve_over BIGINT NOT NULL DEFAULT 500000 CHECK (pack_approve_over >= 0);
 
 -- +goose Down
+-- The books only move forward (as 00239): once a pack was sold, its
+-- postings and its refunds of uses stay, and this cannot be undone
+-- (review 5b80f72 M2-7). With none, the columns and kinds go.
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM customer_packs) OR EXISTS (SELECT 1 FROM wallet_journals WHERE kind IN ('pack_buy', 'pack_use', 'pack_return', 'pack_cashout'))
+        OR EXISTS (SELECT 1 FROM order_refunds WHERE amount <= 0) THEN
+        RAISE EXCEPTION '00169 cannot be undone: packs were sold; restore the backup taken before upgrading';
+    END IF;
+END $$;
+-- +goose StatementEnd
 ALTER TABLE branches DROP COLUMN pack_approve_over;
 DELETE FROM wallet_journal_rules WHERE journal_kind IN ('pack_buy', 'pack_use', 'pack_return', 'pack_cashout');
 ALTER TABLE wallet_journals DROP CONSTRAINT wallet_journals_kind_check,

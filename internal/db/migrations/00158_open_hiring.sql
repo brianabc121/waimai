@@ -126,6 +126,16 @@ ALTER TABLE merchants DROP CONSTRAINT merchants_signup_from_check,
     ADD CONSTRAINT merchants_signup_from_check CHECK (signup_from IN ('', 'site', 'login', 'me', 'jobs', 'other'));
 
 -- +goose Down
+-- What only this version could hold goes first, or the narrower checks
+-- below refuse it (review 5b80f72 M2-7): the jobs of the other trades and
+-- the gigs, the minimum wages by trade, the stores that only hire, the
+-- trades of stores, the sign-ups from the jobs.
+DELETE FROM hire_posts WHERE kind = 'gig' OR pay_unit = 'job'
+    OR category IN (SELECT code FROM hire_categories WHERE industry <> 'food');
+DELETE FROM hire_min_wages WHERE category <> '';
+UPDATE branches SET service_modes = array_remove(service_modes, 'hire') WHERE 'hire' = ANY (service_modes);
+UPDATE branches SET business_type = 'other' WHERE business_type NOT IN ('', 'quick', 'full', 'tea', 'bakery', 'mart', 'other');
+UPDATE merchants SET signup_from = 'other' WHERE signup_from = 'jobs';
 ALTER TABLE merchants DROP CONSTRAINT merchants_signup_from_check,
     ADD CONSTRAINT merchants_signup_from_check CHECK (signup_from IN ('', 'site', 'login', 'me', 'other'));
 DROP INDEX branches_hire_only;

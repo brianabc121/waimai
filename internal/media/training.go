@@ -90,6 +90,9 @@ var (
 const (
 	videoTimeout = 40 * time.Minute
 	pdfTimeout   = 10 * time.Minute
+	// videoWait: how long a video waits for the one before it; the caller
+	// waits for the wait and the work (remote.go, server.go)
+	videoWait = 10 * time.Minute
 )
 
 type popplerTools struct {
@@ -118,6 +121,24 @@ func slot(ctx context.Context, ch chan struct{}) (func(), error) {
 		return func() { <-ch }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+}
+
+// errBusy: the work waited too long for its turn. It is no answer about the
+// file (not an *Error): the caller tries again later.
+var errBusy = errors.New("media: busy with other videos, try again later")
+
+// slotWithin takes a turn of ch, waiting at most wait.
+func slotWithin(ctx context.Context, ch chan struct{}, wait time.Duration) (func(), error) {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, errBusy
 	}
 }
 
@@ -206,7 +227,10 @@ func (l Local) Video(ctx context.Context, in io.Reader, maxSec int) (*Video, err
 	if format == "" {
 		return nil, fail(CodeBad, "the file could not be read as a video")
 	}
-	done, err := slot(ctx, videoSlot)
+	// One video at a time. One that waits longer than videoWait is answered
+	// "busy" and tried again later (the job's next try), so that the wait and
+	// the work stay within what the caller waits (review 5b80f72 B33-7).
+	done, err := slotWithin(ctx, videoSlot, videoWait)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +251,7 @@ func (l Local) Video(ctx context.Context, in io.Reader, maxSec int) (*Video, err
 	if _, err := run(ctx, tools.ffmpeg, "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-f", format, "-i", src,
 		"-map_metadata", "-1", "-map", "0:v:0", "-map", "0:a:0?", "-vf", scale, "-r", "30", "-c:v", "libx264", "-preset", "veryfast",
 		"-crf", "26", "-maxrate", "2500k", "-bufsize", "5000k", "-c:a", "aac", "-ac", "2", "-b:a", "96k",
-		"-t", strconv.Itoa(maxSec+2), "-movflags", "+faststart", "-f", "mp4", dst); err != nil {
+		"-t", strconv.Itoa(maxSec+3), "-movflags", "+faststart", "-f", "mp4", dst); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, err
 		}
@@ -237,6 +261,12 @@ func (l Local) Video(ctx context.Context, in io.Reader, maxSec int) (*Video, err
 	d, w, h, err := probeVideo(ctx, dst, "mov")
 	if err != nil || d < 0.5 {
 		return nil, fail(CodeShort, "the video is too short")
+	}
+	// A file that does not say how long it is (a WebM a browser recorded)
+	// passed the look at its length: what came out says it, and one cut at
+	// the limit is refused, not kept as a whole (review 5b80f72 B33-6).
+	if d > float64(maxSec)+2 {
+		return nil, fail(CodeLong, fmt.Sprintf("the video is longer than %d minutes", maxSec/60))
 	}
 	jpg := filepath.Join(dir, "poster.jpg")
 	at := "0"

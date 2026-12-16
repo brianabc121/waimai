@@ -30,6 +30,9 @@ type Remote struct {
 	ok      bool
 	docs    bool
 	checked time.Time
+	asking  bool
+	// ask: one question to /health at a time
+	ask sync.Mutex
 }
 
 // NewRemote is the media container at base (http://media:8090): an http or
@@ -38,9 +41,10 @@ type Remote struct {
 func NewRemote(base string) *Remote {
 	// never through a proxy of the environment: the container is on the inside
 	tr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 4, ResponseHeaderTimeout: 2 * time.Minute}
-	ltr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2, ResponseHeaderTimeout: videoTimeout + 5*time.Minute}
+	// a video may wait its turn there (videoWait) before its work begins
+	ltr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2, ResponseHeaderTimeout: videoWait + videoTimeout + 5*time.Minute}
 	return &Remote{base: mediaBase(base), http: &http.Client{Transport: tr, Timeout: 3 * time.Minute},
-		long: &http.Client{Transport: ltr, Timeout: videoTimeout + 15*time.Minute}}
+		long: &http.Client{Transport: ltr, Timeout: videoWait + videoTimeout + 15*time.Minute}}
 }
 
 // mediaBase is MEDIA_URL as scheme://host[:port], or "" when it is not that.
@@ -156,7 +160,11 @@ func (r *Remote) Sticker(ctx context.Context, kind string, in []byte, stillMS in
 	}
 	// what a sticker's files can be, and no more
 	roles := map[string]bool{"send": true, "panel": true, "still": true, "gif": true}
-	bad := len(m.Files) > 4 || len(m.Problems) > 10 || m.W < 0 || m.H < 0 || m.W > stickerMaxSide || m.H > stickerMaxSide
+	// a picture too large comes back with its size and the problem that
+	// says so (Local.Sticker); one without problems is within the sides
+	// (review 5b80f72 B33-4)
+	bad := len(m.Files) > 4 || len(m.Problems) > 10 || m.W < 0 || m.H < 0 ||
+		(len(m.Problems) == 0 && (m.W > stickerMaxSide || m.H > stickerMaxSide))
 	for i, f := range m.Files {
 		ext := map[string]string{"image/webp": ".webp", "image/gif": ".gif"}[f.Mime]
 		bad = bad || !roles[f.Role] || ext == "" || f.Ext != ext || len(f.Data) == 0 || len(f.Data) > 2<<20 ||
@@ -201,20 +209,51 @@ func (r *Remote) Sheet(ctx context.Context, in []byte, raw bool) ([][]string, er
 	return out.Rows, nil
 }
 
-// Recordings asks the container whether it has ffmpeg, once a minute.
+// Recordings asks the container whether it has ffmpeg, once a minute. The
+// question is the server's own, not the request's that came at the time: a
+// visitor who leaves does not answer "no" for everyone. While one asks, the
+// others take the last answer; nobody waits on a lock while it is asked. A
+// container that cannot be reached is asked again after a few seconds, not
+// a minute (review 5b80f72 B33-5).
 func (r *Remote) Recordings(ctx context.Context) bool {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if time.Since(r.checked) < time.Minute {
-		return r.ok
+	if time.Since(r.checked) < time.Minute || (r.asking && !r.checked.IsZero()) {
+		ok := r.ok
+		r.mu.Unlock()
+		return ok
 	}
-	r.checked = time.Now()
+	r.mu.Unlock()
+	// the first answer is waited for, one asking at a time
+	r.ask.Lock()
+	defer r.ask.Unlock()
+	r.mu.Lock()
+	if time.Since(r.checked) < time.Minute {
+		ok := r.ok
+		r.mu.Unlock()
+		return ok
+	}
+	r.asking = true
+	r.mu.Unlock()
+	ok, docs, err := r.health(context.WithoutCancel(ctx))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asking = false
+	r.ok, r.docs, r.checked = ok, docs, time.Now()
+	if err != nil {
+		r.checked = r.checked.Add(-time.Minute + healthRetry)
+	}
+	return r.ok
+}
+
+// healthRetry: how soon a container that could not be reached is asked again.
+const healthRetry = 5 * time.Second
+
+func (r *Remote) health(ctx context.Context) (ok, docs bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	res, err := r.call(ctx, http.MethodGet, "/health", nil)
 	if err != nil {
-		r.ok = false
-		return false
+		return false, false, err
 	}
 	defer res.Body.Close()
 	var h struct {
@@ -222,8 +261,7 @@ func (r *Remote) Recordings(ctx context.Context) bool {
 		Documents  bool `json:"documents"`
 	}
 	good := res.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(res.Body, 1<<10)).Decode(&h) == nil
-	r.ok, r.docs = good && h.Recordings, good && h.Documents
-	return r.ok
+	return good && h.Recordings, good && h.Documents, nil
 }
 
 // Documents asks the container whether it can draw PDFs, with Recordings.

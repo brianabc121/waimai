@@ -216,6 +216,7 @@ extend({
   'ad.sm.err.MOVE_READS_DB': ['现在是从数据库读，先改为从对象存储读。', 'Files are read from the database; switch to the object store first.'],
   'ad.sm.err.MOVE_FAILURES': ['有文件没搬成功，先“再试一次”。', 'Some files could not be moved; try them again first.'],
   'ad.sm.err.MOVE_BUSY': ['搬迁正在进行，先暂停。', 'The move is at work; pause it first.'],
+  'ad.sm.err.MOVE_STATE': ['搬迁已经到了别的步骤，这次没有改动，页面已刷新。', 'The move is at another step now; nothing was changed. The page shows where it is.'],
   'ad.st.purge': ['下架时清 CDN 缓存（可选）', 'Clear the CDN when a file is taken away (optional)'],
   'ad.st.purge_hint': ['填 Cloudflare 的 Zone ID 和有“清除缓存”权限的令牌。文件进回收站时顺带清掉 CDN 上的缓存。不填的话，删除后的图片在缓存到期前可能还能看到。', 'A Cloudflare zone id and a token that may purge its cache. A file that goes to the trash is cleared from the CDN too. Without them a deleted picture may show until the CDN copy runs out.'],
   'ad.st.purge_token': ['清缓存令牌', 'Purge token'],

@@ -45,7 +45,9 @@ export const withLang = (path: string, l: Locale | null = urlLang) => !l ? path 
 const COOKIE = 'lang'
 export function readCookie(): Locale | null {
   const m = document.cookie.match(/(?:^|;\s*)lang=([^;]+)/)
-  const v = m ? decodeURIComponent(m[1]) : null
+  let v: string | null = null
+  // one that does not decode (another app's on the parent domain) is none (review 5b80f72 X1-15)
+  try { v = m ? decodeURIComponent(m[1]) : null } catch { v = null }
   return isLocale(v) ? v : null
 }
 export function writeCookie(l: Locale | null) {

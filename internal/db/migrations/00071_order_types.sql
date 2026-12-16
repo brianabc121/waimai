@@ -10,14 +10,17 @@ ALTER TABLE branches ADD COLUMN store_code TEXT NOT NULL DEFAULT '',
     ADD COLUMN day_reset_time TEXT NOT NULL DEFAULT '04:00';
 CREATE UNIQUE INDEX branches_store_code ON branches (store_code) WHERE store_code <> '';
 
--- Existing stores: the first letters of the slug, the branch id when taken.
+-- Existing stores: the first letters of the slug, when taken those padded to
+-- three and the branch id. A padded code is longer than any first letters
+-- and its id tells it from every other padded one, so no two are the same
+-- (review 5b80f72 M1-2: AB7 was both "AB" and store 7, and "AB7").
 WITH c AS (
     SELECT id, COALESCE(NULLIF(left(upper(regexp_replace(slug, '[^A-Za-z0-9]', '', 'g')), 3), ''), 'S') AS base
     FROM branches
 ), r AS (
     SELECT id, base, row_number() OVER (PARTITION BY base ORDER BY id) AS n FROM c
 )
-UPDATE branches b SET store_code = CASE WHEN r.n = 1 THEN r.base ELSE r.base || b.id END
+UPDATE branches b SET store_code = CASE WHEN r.n = 1 THEN r.base ELSE rpad(r.base, 3, '0') || b.id END
 FROM r WHERE r.id = b.id;
 
 -- dine_in: tables (dine_source says who opened it); staff: orders staff place
@@ -35,7 +38,10 @@ UPDATE orders o SET order_type = 'dine_in',
         IN ('qr','ipad') THEN 'self' ELSE 'staff' END
 WHERE o.service_type = 'dine_in' OR o.channel = 'dine_in';
 UPDATE orders SET order_type = 'staff' WHERE channel = 'staff' AND order_type <> 'dine_in';
-UPDATE orders o SET biz_date = (o.created_at AT TIME ZONE b.timezone)::date FROM branches b WHERE b.id = o.branch_id;
+-- the business day as businessDay() has it: before the reset time it is
+-- still the day before (review 5b80f72 M1-1)
+UPDATE orders o SET biz_date = ((o.created_at AT TIME ZONE b.timezone) - b.day_reset_time::interval)::date
+FROM branches b WHERE b.id = o.branch_id;
 
 CREATE INDEX orders_branch_type_day ON orders (branch_id, biz_date, order_type);
 

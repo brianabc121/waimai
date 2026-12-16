@@ -21,7 +21,7 @@ import (
 // Pages may be framed only by this site (the language page's preview), never
 // by another site (clickjacking).
 const contentSecurityPolicy = "default-src 'self'; " +
-	"script-src 'self' 'sha256-1DX/wZq6lYBYsts1o+INpZh4kFgmM6TtyswgKEM7ryA=' 'unsafe-eval' blob: " +
+	"script-src 'self' 'sha256-JXupka2D/0NLpbvPyQa9zmYZIGxQmT4+YqY7e/M3h/I=' 'unsafe-eval' blob: " +
 	"https://maps.googleapis.com https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.googleusercontent.com https://challenges.cloudflare.com; " +
 	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
 	"img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; " +

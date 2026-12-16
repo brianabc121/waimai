@@ -99,6 +99,18 @@ INSERT INTO wallet_journal_rules (journal_kind, account_kind, legacy) VALUES
     ('staff_reverse', 'store_staff_payroll', false);
 
 -- +goose Down
+-- The money of a purchase or a leaving is in the staff money moves and the
+-- books, which only move forward: once there is any, this cannot be undone
+-- (review 5b80f72 M3-7).
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM staff_money_moves m JOIN staff_requests r ON r.id = m.request_id WHERE r.kind IN ('purchase', 'resign'))
+        OR EXISTS (SELECT 1 FROM wallet_journals WHERE kind = 'staff_payroll') THEN
+        RAISE EXCEPTION '00204 cannot be undone: purchases or pay were paid; restore the backup taken before upgrading';
+    END IF;
+END $$;
+-- +goose StatementEnd
 DELETE FROM wallet_journal_rules WHERE journal_kind = 'staff_payroll'
     OR (journal_kind = 'staff_reverse' AND account_kind = 'store_staff_payroll');
 DROP TABLE staff_payroll_lines;
