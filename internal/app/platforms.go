@@ -249,7 +249,9 @@ type BranchPlatformInput struct {
 }
 
 // SaveBranchPlatforms stores the store's terms on the platforms listed; the
-// others stay as they are.
+// others stay as they are. The number of a shop connected through a partner
+// (docs/OPEN_API_DESIGN.md §5.4) is the partner's: it stays until the store
+// disconnects it.
 func (a *App) SaveBranchPlatforms(ctx context.Context, branchID, brandID int64, in []BranchPlatformInput) ([]BranchPlatform, error) {
 	brand, err := loadBrand(ctx, a.DB, branchID, brandID)
 	if err == ErrNotFound {
@@ -284,7 +286,8 @@ func (a *App) SaveBranchPlatforms(ctx context.Context, branchID, brandID int64, 
 				return ErrValidation("round_step must be 0, 100, 500 or 1000")
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO branch_platforms (branch_id, platform_id, enabled, shop_ref, commission_bp, markup_bp, round_step, brand_id)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (brand_id, platform_id) DO UPDATE SET enabled=$3, shop_ref=$4,
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (brand_id, platform_id) DO UPDATE SET enabled=$3,
+				shop_ref = CASE WHEN branch_platforms.partner_id IS NULL THEN $4 ELSE branch_platforms.shop_ref END,
 				commission_bp=$5, markup_bp=$6, round_step=$7`,
 				branchID, x.PlatformID, x.Enabled, x.ShopRef, x.OwnCommission, x.OwnMarkup, x.RoundStep, brand.ID); err != nil {
 				return err

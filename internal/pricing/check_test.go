@@ -63,6 +63,14 @@ func TestPlatformCommission(t *testing.T) {
 		// S10a: 好吃党 Grab 25% of 126.00 = 31.50, payout 94.50; 一品湘 Grab 30% of 148.00 = 44.40, payout 103.60
 		{12600, 2500, 3150},
 		{14800, 3000, 4440},
+		// KF-S1: 30% of 396.00 (paid 376.00 + the platform's 20.00) = 118.80, payout 277.20;
+		// KF-S3: 30% of 455.00 = 136.50, payout 318.50
+		{39600, 3000, 11880},
+		{45500, 3000, 13650},
+		// KF-S1 after the water: 30% × 364.04 = 109.212 → 109.21, payout 254.83; KF-S3 after the
+		// 椰子冻: 30% × 410.00 = 123.00, payout 287.00
+		{36404, 3000, 10921},
+		{41000, 3000, 12300},
 	} {
 		if got := Commission(c.base, c.rate); got != c.want {
 			t.Errorf("Commission(%d, %d) = %d, want %d", c.base, c.rate, got, c.want)
@@ -137,6 +145,37 @@ func TestPricingCheckSamples(t *testing.T) {
 				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000}}},
 			want{goods: 4593, tax: 3858, platform: 2000, total: 34007,
 				disc: []int64{4593}, svcs: []int64{0}, taxs: []int64{3858}}},
+		// KF-S1 (docs/OPEN_API_DESIGN.md §13.3): a pushed Grab order at the platform's prices, the
+		// chicken 205.00 × 2 (not our 203.00) and water 36.00; the store's 50.00 is 50 × 410 / 446 =
+		// 45.9641 and 50 × 36 / 446 = 4.0359, 45.96 + 4.03 leaves a cent for the larger fraction,
+		// the water: 45.96 / 4.04. Tax included on 396.00: 42.4286 → 42.43; by line 364.04 × 12 /
+		// 112 = 39.0043 and 31.96 × 12 / 112 = 3.4243, the cent left to the first of a tie: 39.01 /
+		// 3.42. Paid 446.00 − 50.00 − 20.00 = 376.00, as the platform said.
+		{"KF-S1 推单以平台单价为准：商家出资50 + 平台出资20，含税", Input{
+			Lines: []Line{{Key: "chicken", Amount: 41000}, {Key: "water", Amount: 3600}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000},
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 5000}}},
+			want{goods: 5000, tax: 4243, platform: 2000, total: 37600,
+				disc: []int64{4596, 404}, svcs: []int64{0, 0}, taxs: []int64{3901, 342}}},
+		// KF-S1, the store voids the water (its fault): the store's offer keeps the chicken's
+		// 45.96; 410.00 − 45.96 − 20.00 = 344.04, tax 364.04 × 12 / 112 = 39.0043 → 39.00.
+		{"KF-S1 店铺原因退水", Input{
+			Lines: []Line{{Key: "chicken", Amount: 41000}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{
+				{Kind: "platform_merchant_promo", FundedBy: "store", Stage: StageOrder, Amount: 4596},
+				{Kind: "platform_promo", FundedBy: "platform", Stage: StagePlatform, Amount: 2000}}},
+			want{goods: 4596, tax: 3900, platform: 2000, total: 34404,
+				disc: []int64{4596}, svcs: []int64{0}, taxs: []int64{3900}}},
+		// KF-S3: the chicken and an unmatched 椰子冻 45.00 at the platform's price, no offers: tax
+		// 455.00 × 12 / 112 = 48.75 exactly; by line 43.9286 and 4.8214, the cent to the larger
+		// fraction, the chicken: 43.93 / 4.82.
+		{"KF-S3 推单有一行未对应商品", Input{
+			Lines: []Line{{Key: "chicken", Amount: 41000}, {Key: "unmatched", Amount: 4500}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 4875, total: 45500, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{4393, 482}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{

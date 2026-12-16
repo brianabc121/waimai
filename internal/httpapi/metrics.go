@@ -59,12 +59,14 @@ func (s *Server) metrics(c *gin.Context) {
 		return
 	}
 	route := c.FullPath()
-	if route == "" && (strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/open/")) {
+	if route == "" && (strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/open/") ||
+		strings.HasPrefix(c.Request.URL.Path, "/platform/")) {
 		route = "unmatched"
 	}
-	// the open API is counted too: the API monitor tells the two apart by
-	// the route (docs/OPEN_API_DESIGN.md §9.1 来源)
-	if !strings.HasPrefix(route, "/api/") && !strings.HasPrefix(route, "/open/") && route != "unmatched" {
+	// the open API and the platforms' are counted too: the API monitor
+	// tells them apart by the route (docs/OPEN_API_DESIGN.md §9.1 来源)
+	if !strings.HasPrefix(route, "/api/") && !strings.HasPrefix(route, "/open/") && !strings.HasPrefix(route, "/platform/") &&
+		route != "unmatched" {
 		c.Next()
 		return
 	}

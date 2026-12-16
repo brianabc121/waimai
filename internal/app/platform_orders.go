@@ -150,6 +150,27 @@ type PlatformInfo struct {
 	OtherFees  int64 `json:"other_fees"`
 	Deducted   int64 `json:"deducted"`
 	Payout     int64 `json:"payout"`
+	// Push is how the order came when a partner pushed it
+	// (docs/OPEN_API_DESIGN.md §7): nil when staff typed it in.
+	Push *PlatformPushInfo `json:"push,omitempty"`
+}
+
+// PlatformPushInfo is a pushed order's own facts (§7.5, §7.6): who pushed
+// it, what the platform said the customer paid beside what we worked out
+// (KF3), how many lines hang on 未对应商品 (KF4), the platform's rider.
+type PlatformPushInfo struct {
+	PartnerID      int64      `json:"partner_id"`
+	PartnerName    string     `json:"partner_name"`
+	AmountCheck    string     `json:"amount_check"`
+	PlatformPaid   int64      `json:"platform_paid"`
+	OurTotal       int64      `json:"our_total"`
+	Difference     int64      `json:"difference"`
+	UnmatchedLines int        `json:"unmatched_lines"`
+	CommissionSet  bool       `json:"commission_given"`
+	RiderStatus    string     `json:"rider_status"`
+	RiderName      string     `json:"rider_name"`
+	RiderAt        *time.Time `json:"rider_at"`
+	CancelReason   string     `json:"cancel_reason"`
 }
 
 // platformReceivable is what the platform owes the store for an order: what
@@ -262,8 +283,31 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 			}
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
 	for _, x := range out {
 		x.Payout = platformPayout(x.Receivable, x.Commission+x.OtherFees)
+	}
+	rows, err = q.Query(ctx, `SELECT pp.order_id, pp.partner_id, p.name, pp.amount_check, pp.platform_paid, pp.our_total,
+		pp.unmatched_lines, pp.commission_given IS NOT NULL, pp.rider_status, pp.rider_name, pp.rider_at, pp.cancel_reason
+		FROM platform_pushes pp JOIN open_partners p ON p.id = pp.partner_id WHERE pp.order_id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var oid int64
+		var x PlatformPushInfo
+		if err := rows.Scan(&oid, &x.PartnerID, &x.PartnerName, &x.AmountCheck, &x.PlatformPaid, &x.OurTotal, &x.UnmatchedLines,
+			&x.CommissionSet, &x.RiderStatus, &x.RiderName, &x.RiderAt, &x.CancelReason); err != nil {
+			return nil, err
+		}
+		x.Difference = x.OurTotal - x.PlatformPaid
+		if info := out[oid]; info != nil {
+			info.Push = &x
+		}
 	}
 	return out, rows.Err()
 }
@@ -405,12 +449,32 @@ func platformQuote(ctx context.Context, q Querier, b *Branch, in PlatformOrderIn
 		items = append(items, QuoteLineInput{ItemID: l.ItemID, Qty: l.Qty, OptionIDs: l.OptionIDs,
 			Note: strings.TrimSpace(l.Note), NoteTagIDs: l.NoteTagIDs, repeat: true, force: true})
 	}
-	lines, sub, err := priceLinesOn(ctx, q, b.ID, brand, service, items, pp)
+	lines, _, err := priceLinesOn(ctx, q, b.ID, brand, service, items, pp)
 	if err != nil {
 		return nil, err
 	}
+	out, err := platformMoney(b, bp, brand, pp, in, lines)
+	if err != nil {
+		return nil, err
+	}
+	if in.PlatformNo != "" {
+		if out.Duplicate, err = platformDuplicate(ctx, q, b, bp.ID, in.PlatformNo); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// platformMoney prices a platform order's lines: the platform's prices, tax
+// included, no service charge or delivery fee, the store's offer on the
+// whole order, the platform's after tax; and the commission. The lines come
+// at our platform prices (staff typing it in) or at the platform's own
+// (a pushed order, docs/OPEN_API_DESIGN.md rule KF1).
+func platformMoney(b *Branch, bp *BranchPlatform, brand *Brand, pp *platformPricer, in PlatformOrderInput, lines []QuoteLine) (*PlatformQuote, error) {
+	var sub int64
 	for i := range lines {
 		lines[i].Basket = 1
+		sub += lines[i].LineTotal
 	}
 	if in.MerchantPromo > sub {
 		return nil, ErrValidation("the store's offer is more than the dishes")
@@ -447,11 +511,6 @@ func platformQuote(ctx context.Context, q Querier, b *Branch, in PlatformOrderIn
 		out.Commission = *in.Commission
 	}
 	out.Payout = platformPayout(out.Receivable, out.Commission)
-	if in.PlatformNo != "" {
-		if out.Duplicate, err = platformDuplicate(ctx, q, b, bp.ID, in.PlatformNo); err != nil {
-			return nil, err
-		}
-	}
 	return out, nil
 }
 
@@ -532,73 +591,11 @@ func (a *App) PlacePlatformOrder(ctx context.Context, branchID int64, actor Acto
 			return ErrValidation("the commission is more than the store receives for this order")
 		}
 		bp := cur.platform
-		biz := b.businessDay(time.Now()).Format("2006-01-02")
-		no := orderNo{Type: TypePlatform, Public: bp.Prefix + " " + in.PlatformNo, Code: in.PlatformNo, BizDate: biz}
-		nonce := randomBytes(16)
-		if err := moneyEvent(ctx, tx, "placed", 0, actor); err != nil {
-			return err
-		}
 		t := cur.Totals
-		err = tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code,
-			access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, note, currency,
-			subtotal, packaging_fee, delivery_fee, service_charge, service_charge_bp, tax_amount, tax_inclusive, tax_rate_bp,
-			discount, total, payment_method, payment_status, pay_type, amount_received, accept_deadline,
-			scheduled_for, release_at, placed_by, staff_note,
-			platform_id, platform_order_no, platform_pickup, platform_markup_bp, platform_round_step, brand_id)
-			VALUES ($1,$2,$3,$4,$5,$6,'staff','pickup',$7,'',$8,$9,$10,$11,0,0,0,$12,true,$13,$14,$15,'prepaid','paid','platform',$15,
-				now() + make_interval(mins => $16), $17::timestamptz, $17::timestamptz - make_interval(mins => $18),
-				NULLIF($19, 0), $20, $21, $22, $23, $24, $25, $26)
-			RETURNING id`,
-			b.MerchantID, b.ID, no.Public, no.Code, hashToken(a.orderToken(nonce)), nonce, in.CustomerName, in.Note,
-			b.Currency, t.Subtotal, t.PackagingFee, t.TaxAmount, t.TaxRateBP, t.Discount, t.Total,
-			b.AcceptTimeoutMinutes, in.ScheduledFor, b.PrepMinutes, actor.ID, in.StaffNote,
-			bp.ID, in.PlatformNo, in.Pickup, cur.pricer.MarkupBP, cur.pricer.Step, cur.brand.ID).Scan(&orderID)
-		if err != nil {
-			return wrap("insert platform order", err)
-		}
-		if err := stampOrder(ctx, tx, orderID, no, ""); err != nil {
-			return err
-		}
-		var batchID int64
-		if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq) VALUES ($1, 1) RETURNING id`,
-			orderID).Scan(&batchID); err != nil {
-			return err
-		}
-		lineIDs := []int64{}
-		for _, l := range cur.Lines {
-			opts, _ := json.Marshal(l.Options)
-			var lineID int64
-			if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name,
-				name_en, unit_price, qty, line_total, options, note, needs_prep, basket_no, name_customer, note_tags, base_name)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,'',$13,$14) RETURNING id`, orderID, b.ID, batchID, l.ItemID, l.Name,
-				l.NameEn, l.UnitPrice, l.Qty, l.LineTotal, opts, l.Note, l.NeedsPrep, noteTagsJSON(l.NoteTags), l.BaseName).Scan(&lineID); err != nil {
-				return wrap("insert order item", err)
-			}
-			lineIDs = append(lineIDs, lineID)
-		}
-		// a platform's order was sold already: it is taken even past an
-		// empty book (仍然卖), the store sees it below zero
-		if err := stockSell(ctx, tx, batchID, actor, true); err != nil {
+		if orderID, _, err = insertPlatformOrder(ctx, tx, a, b, actor, cur, in, ""); err != nil {
 			return err
 		}
 		manual := in.Commission != nil
-		var by *int64
-		if actor.ID != 0 {
-			by = &actor.ID
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO order_platform_fees (order_id, branch_id, platform_id, kind, rate_bp,
-			base_kind, amount, manual, reason, created_by) VALUES ($1,$2,$3,'commission',$4,$5,$6,$7,$8,$9)`,
-			orderID, b.ID, bp.ID, bp.Commission, bp.CommissionBase, cur.Commission, manual, in.CommissionReason, by); err != nil {
-			return err
-		}
-		p := cur.pr
-		p.ids = map[string]int64{}
-		for i, id := range lineIDs {
-			p.ids[strconv.Itoa(i)] = id
-		}
-		if err := saveMoney(ctx, tx, b, orderID, p, false); err != nil {
-			return err
-		}
 		if err := audit(ctx, tx, b.ID, orderID, actor, "order.platform_placed", map[string]any{"platform": bp.Name,
 			"platform_no": in.PlatformNo, "total": t.Total, "merchant_promo": in.MerchantPromo,
 			"platform_promo": in.PlatformPromo, "commission": cur.Commission, "commission_manual": manual}); err != nil {
@@ -620,6 +617,81 @@ func (a *App) PlacePlatformOrder(ctx context.Context, branchID int64, actor Acto
 		return nil, wrap("place platform order", err)
 	}
 	return loadOrder(ctx, a.DB, orderID)
+}
+
+// insertPlatformOrder writes a priced platform order: the order, its lines
+// (source "platform_push" for a pushed order's, rule KF1), the stock it
+// takes, its commission and its amounts. It is not accepted yet.
+func insertPlatformOrder(ctx context.Context, tx pgx.Tx, a *App, b *Branch, actor Actor, cur *PlatformQuote, in PlatformOrderInput, source string) (int64, []int64, error) {
+	bp := cur.platform
+	biz := b.businessDay(time.Now()).Format("2006-01-02")
+	no := orderNo{Type: TypePlatform, Public: bp.Prefix + " " + in.PlatformNo, Code: in.PlatformNo, BizDate: biz}
+	nonce := randomBytes(16)
+	if err := moneyEvent(ctx, tx, "placed", 0, actor); err != nil {
+		return 0, nil, err
+	}
+	t := cur.Totals
+	var orderID int64
+	err := tx.QueryRow(ctx, `INSERT INTO orders (merchant_id, branch_id, public_no, pickup_code,
+		access_token_hash, token_nonce, channel, service_type, customer_name, customer_phone, note, currency,
+		subtotal, packaging_fee, delivery_fee, service_charge, service_charge_bp, tax_amount, tax_inclusive, tax_rate_bp,
+		discount, total, payment_method, payment_status, pay_type, amount_received, accept_deadline,
+		scheduled_for, release_at, placed_by, staff_note,
+		platform_id, platform_order_no, platform_pickup, platform_markup_bp, platform_round_step, brand_id)
+		VALUES ($1,$2,$3,$4,$5,$6,'staff','pickup',$7,'',$8,$9,$10,$11,0,0,0,$12,true,$13,$14,$15,'prepaid','paid','platform',$15,
+			now() + make_interval(mins => $16), $17::timestamptz, $17::timestamptz - make_interval(mins => $18),
+			NULLIF($19, 0), $20, $21, $22, $23, $24, $25, $26)
+		RETURNING id`,
+		b.MerchantID, b.ID, no.Public, no.Code, hashToken(a.orderToken(nonce)), nonce, in.CustomerName, in.Note,
+		b.Currency, t.Subtotal, t.PackagingFee, t.TaxAmount, t.TaxRateBP, t.Discount, t.Total,
+		b.AcceptTimeoutMinutes, in.ScheduledFor, b.PrepMinutes, actor.ID, in.StaffNote,
+		bp.ID, in.PlatformNo, in.Pickup, cur.pricer.MarkupBP, cur.pricer.Step, cur.brand.ID).Scan(&orderID)
+	if err != nil {
+		return 0, nil, wrap("insert platform order", err)
+	}
+	if err := stampOrder(ctx, tx, orderID, no, ""); err != nil {
+		return 0, nil, err
+	}
+	var batchID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO order_batches (order_id, seq) VALUES ($1, 1) RETURNING id`,
+		orderID).Scan(&batchID); err != nil {
+		return 0, nil, err
+	}
+	lineIDs := []int64{}
+	for _, l := range cur.Lines {
+		opts, _ := json.Marshal(l.Options)
+		var lineID int64
+		if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name,
+			name_en, unit_price, qty, line_total, options, note, needs_prep, basket_no, name_customer, note_tags, base_name, price_source)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,'',$13,$14,$15) RETURNING id`, orderID, b.ID, batchID, l.ItemID, l.Name,
+			l.NameEn, l.UnitPrice, l.Qty, l.LineTotal, opts, l.Note, l.NeedsPrep, noteTagsJSON(l.NoteTags), l.BaseName, source).Scan(&lineID); err != nil {
+			return 0, nil, wrap("insert order item", err)
+		}
+		lineIDs = append(lineIDs, lineID)
+	}
+	// a platform's order was sold already: it is taken even past an
+	// empty book (仍然卖), the store sees it below zero
+	if err := stockSell(ctx, tx, batchID, actor, true); err != nil {
+		return 0, nil, err
+	}
+	var by *int64
+	if actor.ID != 0 {
+		by = &actor.ID
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO order_platform_fees (order_id, branch_id, platform_id, kind, rate_bp,
+		base_kind, amount, manual, reason, created_by) VALUES ($1,$2,$3,'commission',$4,$5,$6,$7,$8,$9)`,
+		orderID, b.ID, bp.ID, bp.Commission, bp.CommissionBase, cur.Commission, in.Commission != nil, in.CommissionReason, by); err != nil {
+		return 0, nil, err
+	}
+	p := cur.pr
+	p.ids = map[string]int64{}
+	for i, id := range lineIDs {
+		p.ids[strconv.Itoa(i)] = id
+	}
+	if err := saveMoney(ctx, tx, b, orderID, p, false); err != nil {
+		return 0, nil, err
+	}
+	return orderID, lineIDs, nil
 }
 
 // ---- after the order ----

@@ -125,6 +125,11 @@ func (s *OpenStats) Record(r OpenRequest) {
 		if r.KeyID != 0 {
 			s.pendKey[r.KeyID]++
 		}
+		// a partner's 15 minutes count everything but its pushed orders
+		// (§8.2), kept beside the keys' under the partner's id made negative
+		if r.PartnerID != 0 && !IsPushRoute(r.Method, r.Route) {
+			s.pendKey[-r.PartnerID]++
+		}
 		if r.MerchantID != 0 {
 			s.pendMerch[r.MerchantID]++
 		}
@@ -144,6 +149,20 @@ func (s *OpenStats) Used(keyID, merchantID int64) (quarter, day int) {
 	return s.baseKey[keyID] + s.flyKey[keyID] + s.pendKey[keyID],
 		s.baseMerch[merchantID] + s.flyMerch[merchantID] + s.pendMerch[merchantID]
 }
+
+// PartnerUsed is what a partner used of its 15 minutes.
+func (s *OpenStats) PartnerUsed(partnerID int64) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rollQuarter(time.Now())
+	return s.baseKey[-partnerID] + s.flyKey[-partnerID] + s.pendKey[-partnerID]
+}
+
+// PushRoute is the route of a pushed order, which no quota counts (§7.9).
+const PushRoute = "/platform/v1/orders"
+
+// IsPushRoute says a call is a pushed order.
+func IsPushRoute(method, route string) bool { return method == "POST" && route == PushRoute }
 
 // Instances is how many api processes share the limits, at least one.
 func (s *OpenStats) Instances() int {
@@ -218,7 +237,11 @@ func (s *OpenStats) refresh(ctx context.Context, quarter time.Time) error {
 	}
 	keys := map[int64]int{}
 	rows, err := s.app.DB.Query(ctx, `SELECT key_id, sum(count - limited) FROM open_api_stats
-		WHERE grain='m' AND key_id <> 0 AND bucket >= $1 GROUP BY key_id`, quarter)
+		WHERE grain='m' AND key_id <> 0 AND bucket >= $1 GROUP BY key_id
+		UNION ALL
+		SELECT -partner_id, sum(count - limited) FROM open_api_stats
+		WHERE grain='m' AND partner_id <> 0 AND bucket >= $1 AND NOT (method = 'POST' AND route = $2) GROUP BY partner_id`,
+		quarter, PushRoute)
 	if err != nil {
 		return err
 	}
@@ -316,6 +339,10 @@ func (a *App) RollOpenStats(ctx context.Context) error {
 		`DELETE FROM open_api_stats WHERE grain='d' AND bucket < now() - interval '400 days'`,
 		`DELETE FROM open_api_requests WHERE at < now() - interval '30 days' OR (status < 400 AND at < now() - interval '7 days')`,
 		`DELETE FROM api_pii_reads WHERE day < current_date - 400`,
+		// what a platform pushed is kept a month (its vault key goes then too)
+		`UPDATE platform_pushes SET body = NULL WHERE body IS NOT NULL AND created_at < now() - interval '31 days'`,
+		`DELETE FROM open_partner_tokens WHERE expires_at < now() - interval '1 day'`,
+		`DELETE FROM open_binding_codes WHERE expires_at < now() - interval '30 days'`,
 	} {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
 			return err

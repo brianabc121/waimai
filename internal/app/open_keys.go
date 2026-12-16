@@ -8,7 +8,6 @@ import (
 	"hash/crc32"
 	"math/big"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -427,26 +426,11 @@ func checkKeyInput(u *User, mid int64, all []int64, in *OpenKeyInput, currencies
 		}
 	}
 	in.MoneyCaps = caps
-	ips := []string{}
-	for _, s := range in.AllowedIPs {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		if p, err := netip.ParsePrefix(s); err == nil {
-			ips = append(ips, p.Masked().String())
-		} else if ad, err := netip.ParseAddr(s); err == nil {
-			ips = append(ips, ad.Unmap().String())
-		} else {
-			return ErrD(http.StatusUnprocessableEntity, "VALIDATION", "not an address or a range: "+s,
-				map[string]any{"field": "allowed_ips"})
-		}
+	ips, err := cleanIPs(in.AllowedIPs, "allowed_ips")
+	if err != nil {
+		return err
 	}
-	if len(ips) > 20 {
-		return ErrValidation("at most 20 addresses")
-	}
-	slices.Sort(ips)
-	in.AllowedIPs = slices.Compact(ips)
+	in.AllowedIPs = ips
 	switch {
 	case in.NoExpiry:
 		in.ExpiresAt = nil
@@ -831,26 +815,7 @@ func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error)
 }
 
 // AllowsIP says whether the key may be used from this address.
-func (k *OpenKey) AllowsIP(ip string) bool {
-	if len(k.AllowedIPs) == 0 {
-		return true
-	}
-	ad, err := netip.ParseAddr(ip)
-	if err != nil {
-		return false
-	}
-	ad = ad.Unmap()
-	for _, s := range k.AllowedIPs {
-		if p, err := netip.ParsePrefix(s); err == nil {
-			if p.Contains(ad) {
-				return true
-			}
-		} else if a2, err := netip.ParseAddr(s); err == nil && a2 == ad {
-			return true
-		}
-	}
-	return false
-}
+func (k *OpenKey) AllowsIP(ip string) bool { return ipAllowed(k.AllowedIPs, ip) }
 
 // TouchOpenKey notes when and from where a key was last used.
 func (a *App) TouchOpenKey(ctx context.Context, keyID int64, ip string) error {

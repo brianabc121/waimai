@@ -773,11 +773,14 @@ func (s *Server) Router() *gin.Engine {
 	s.disciplineRoutes(auth)
 	s.rotaRoutes(auth)
 	s.openKeyRoutes(auth)
+	s.platformBindingRoutes(auth)
 	s.webhookRoutes(auth)
 	s.openOwnRoutes(auth)
 	s.seoRoutes(r)
 	// the open API: merchants' programs, with a key (docs/OPEN_API_DESIGN.md)
 	s.openRoutes(r)
+	// and the delivery platforms' pushed orders, with a partner's token (§7)
+	s.pushRoutes(r)
 
 	s.static(r)
 	return r
@@ -791,7 +794,8 @@ func (s *Server) static(r *gin.Engine) {
 		if s.indexNowKeyFile(c) {
 			return
 		}
-		if dir == "" || strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/open/") {
+		if dir == "" || strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/open/") ||
+			strings.HasPrefix(c.Request.URL.Path, "/platform/") {
 			fail(c, app.ErrNotFound)
 			return
 		}
