@@ -139,6 +139,7 @@ func TestKeyRouteRules(t *testing.T) {
 		{"GET", "/api/v1/merchant/branches/:bid/open-keys", keyNever},
 		{"GET", "/api/v1/merchant/branches/:bid/events", keyNever},
 		{"GET", "/api/v1/merchant/branches/:bid/chats", keyNever},
+		{"GET", "/api/v1/merchant/branches/:bid/phone-account", keyNever},
 		{"POST", "/api/v1/merchant/branches/:bid/staff", keyNever},
 		{"POST", "/api/v1/merchant/branches/:bid/image-imports", keyNever},
 		{"POST", "/api/v1/merchant/branches/:bid/hire/write", keyNever},

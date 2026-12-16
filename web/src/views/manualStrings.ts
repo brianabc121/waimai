@@ -46,6 +46,7 @@ extend({
   'vo.more_weak': ['谷歌“地点搜索”没有开启，下面的结果可能只有街道名，请让平台管理员到“密钥设置”里检测。', 'Google place search is off, so results below may be street names only. Ask the platform admin to run the check in Key settings.'],
   'vo.place_tag': ['地点', 'Place'],
   'vo.unit_ask': ['这是一处有名字的地点（大楼、小区、商场），请问顾客要楼栋、楼层和房号，骑手才找得到。', 'This is a named place (a tower, a compound, a mall): ask the customer for the tower, floor and unit so the rider can find them.'],
+  'vo.phone_account': ['这个号码已注册平台账号，订单会出现在对方的“我的订单”里，请核对号码', 'This number has a customer account: the order will show in its "My orders". Check the number.'],
   'vo.view': ['🔍 查看', '🔍 View'], 'vo.view_short': ['查看', 'View'],
   'vo.view_hint': ['在新窗口打开谷歌地图看这个位置', 'Open this spot in Google Maps in a new window'],
   'vo.view_none': ['这个地址还没有经纬度，先从推荐里选或点“打开谷歌地图”定位', 'No position yet: pick a suggestion or press "Open map"'],

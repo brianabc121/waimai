@@ -119,3 +119,40 @@ func TestDeskChatLocation(t *testing.T) {
 		t.Fatalf("a day old: %+v", l)
 	}
 }
+
+// The order desk says when the number typed is a customer's account: the
+// order goes into that account's "My orders" (brian 2026-12-16 kept that and
+// asked for the warning). Yes or no only, and a closed account is none.
+func TestPhoneIsCustomer(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	for _, c := range []struct {
+		phone string
+		want  bool
+	}{{phone, true}, {" " + phone[:6] + " " + phone[6:] + " ", true}, {"+639170000997", false}, {"x", false}, {"", false}} {
+		has, err := a.PhoneIsCustomer(ctx, c.phone)
+		noErr(t, err)
+		if has != c.want {
+			t.Fatalf("%q: account %v, want %v", c.phone, has, c.want)
+		}
+	}
+	// what the warning says: the order shows in that account's orders
+	out, err := a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), app.StaffOrderInput{
+		Member:      app.MemberInput{Phone: phone, Source: "wechat"},
+		ServiceType: "pickup", Items: []app.StaffLine{{ItemID: s.tea, Qty: 1}}})
+	noErr(t, err)
+	page, err := a.CustomerOrders(ctx, cust, "all", "", 0)
+	noErr(t, err)
+	if len(page.Orders) != 1 || page.Orders[0].PublicNo != out.Order.PublicNo {
+		t.Fatalf("the staff order in the account's orders: %+v", page.Orders)
+	}
+	// a closed account gives its number up
+	_, err = a.DB.Exec(ctx, `UPDATE customers SET phone = 'closed:' || id, closed_at = now() WHERE id=$1`, cust)
+	noErr(t, err)
+	has, err := a.PhoneIsCustomer(ctx, phone)
+	noErr(t, err)
+	if has {
+		t.Fatal("a closed account still has the number")
+	}
+}
