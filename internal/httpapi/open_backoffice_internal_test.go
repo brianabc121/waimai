@@ -21,6 +21,7 @@ var moneyish = regexp.MustCompile(`refund|topup|stored|/pay|payment|credit|cash|
 // money, each with what it does.
 var keyLookedAt = map[string]string{
 	"POST /api/v1/merchant/orders/:id/details/quote":                       "what a change of the details would do, nothing kept; a key moves no money (ZONE_CHANGE)",
+	"POST /api/v1/merchant/orders/:id/change-requests/:rid/reject":         "the customer's request to change their details turned down, the order as it is",
 	"POST /api/v1/merchant/branches/:bid/stock/counts/:id/claim":           "a count sheet taken by someone",
 	"POST /api/v1/merchant/branches/:bid/stock/counts/:id/void":            "a count thrown away, stock only",
 	"POST /api/v1/merchant/branches/:bid/stock/wastes/:id/reject":          "stock only",
