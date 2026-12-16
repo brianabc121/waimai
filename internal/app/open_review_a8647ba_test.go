@@ -330,7 +330,7 @@ func TestReviewA8647bPushToPlatformOff(t *testing.T) {
 	_, err := a.SaveBranchPlatforms(ctx, f.s.branchID, 0, []app.BranchPlatformInput{{PlatformID: f.grab, Enabled: false,
 		ShopRef: f.shop, OwnCommission: &c, OwnMarkup: &m, RoundStep: 100}})
 	noErr(t, err)
-	st, err := a.PartnerShopStatus(ctx, f.partner, f.shop)
+	st, err := a.PartnerShopStatus(ctx, f.partner, app.ShopRef{Ref: f.shop})
 	noErr(t, err)
 	if st["status"] != "paused" {
 		t.Fatalf("status %v", st)
@@ -562,7 +562,7 @@ func (w *catalogWatch) tell(t *testing.T) {
 
 func (w *catalogWatch) price(t *testing.T, item int64) int64 {
 	t.Helper()
-	c, err := testApp.PartnerCatalog(context.Background(), w.p, w.f.shop, "")
+	c, err := testApp.PartnerCatalog(context.Background(), w.p, app.ShopRef{Ref: w.f.shop}, "")
 	noErr(t, err)
 	for _, cat := range c.Categories {
 		for _, it := range cat.Items {

@@ -677,7 +677,11 @@ func (a *App) UpdateOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 }
 
 // RotateOpenKey gives the key a new value; the old one works OpenKeyGrace
-// more, so that the program can be changed before it stops (§5.2).
+// more, so that the program can be changed before it stops (§5.2). Changed
+// again within that day, each value before keeps its own day: the first
+// one, which the program may still use, does not stop at once (review
+// a8647ba A-5). Two values before still working, a third change waits
+// until the oldest one stops (KEY_ROTATING).
 func (a *App) RotateOpenKey(ctx context.Context, u *User, branchID, keyID int64, password string) (*OpenKey, string, error) {
 	mid, err := a.keyGate(ctx, u, branchID, password)
 	if err != nil {
@@ -689,7 +693,18 @@ func (a *App) RotateOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 	}
 	token := newOpenKeyToken(k.Mode)
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE api_keys SET old_hash=hash, old_last4=last4, old_until=now() + $2::interval,
+		var olderUntil *time.Time
+		if err := tx.QueryRow(ctx, `SELECT CASE WHEN older_until > now() THEN older_until END FROM api_keys WHERE id=$1 FOR UPDATE`,
+			k.ID).Scan(&olderUntil); err != nil {
+			return err
+		}
+		if olderUntil != nil {
+			return ErrD(http.StatusConflict, "KEY_ROTATING", "two values before this one still work; change it again once the oldest stops, or revoke the key",
+				map[string]any{"older_until": olderUntil})
+		}
+		if _, err := tx.Exec(ctx, `UPDATE api_keys SET
+				older_hash = CASE WHEN old_until > now() THEN old_hash END, older_until = CASE WHEN old_until > now() THEN old_until END,
+				old_hash=hash, old_last4=last4, old_until=now() + $2::interval,
 			hash=$3, last4=$4, updated_by=$5, updated_at=now() WHERE id=$1`,
 			k.ID, OpenKeyGrace.String(), a.openKeyHash(token), token[len(token)-4:], u.ID); err != nil {
 			return err
@@ -722,7 +737,7 @@ func (a *App) RevokeOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 		return ErrValidation("the reason is at most 200 characters")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE api_keys SET revoked_at=now(), revoked_by=$2, revoke_reason=$3, old_until=NULL
+		if _, err := tx.Exec(ctx, `UPDATE api_keys SET revoked_at=now(), revoked_by=$2, revoke_reason=$3, old_until=NULL, older_until=NULL
 			WHERE id=$1 AND revoked_at IS NULL`, k.ID, u.ID, reason); err != nil {
 			return err
 		}
@@ -775,7 +790,8 @@ func (a *App) OpenCallerByKey(ctx context.Context, token string) (*OpenCaller, e
 	}
 	h := a.openKeyHash(token)
 	k, err := scanOpenKey(a.DB.QueryRow(ctx, `SELECT `+openKeyCols+` FROM api_keys k
-		WHERE k.hash=$1 OR (k.old_hash=$1 AND (k.old_until > now() OR k.revoked_at IS NOT NULL))`, h))
+		WHERE k.hash=$1 OR (k.old_hash=$1 AND (k.old_until > now() OR k.revoked_at IS NOT NULL))
+			OR (k.older_hash=$1 AND (k.older_until > now() OR k.revoked_at IS NOT NULL))`, h))
 	if isNoRows(err) {
 		return nil, ErrKeyInvalid
 	} else if err != nil {

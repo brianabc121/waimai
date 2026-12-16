@@ -158,6 +158,14 @@ watch(tab, () => { loading.value = true; void load() })
 function pick(r: string) { range.value = r; cf.page = 1; loading.value = true; void load() }
 function findCallers() { cf.page = 1; void load() }
 function findReqs() { rf.page = 1; openReq.value = null; void load() }
+// the request log for one caller or one route: a new search from page 1,
+// not the old page or the other filters (review a8647ba G-3)
+function reqsBy(f: { key_id?: string; route?: string }, extra: Record<string, string> = {}) {
+  Object.assign(rf, { request_id: '', key_id: '', merchant_id: '', route: '', code: '', status: '', page: 1 }, f)
+  openReq.value = null
+  if (tab.value === 'requests') { loading.value = true; void load() }
+  go('requests', extra)
+}
 
 // ---- one caller ----
 const detail = ref<Detail | null>(null), dErr = ref(''), busy = ref(false), reason = ref('')
@@ -181,7 +189,7 @@ async function act(action: 'pause' | 'resume' | 'revoke') {
 }
 const bar = (used: number, limit: number) => limit ? Math.min(100, Math.round(used / limit * 100)) : 0
 function webhooksOf(mid: number) { detail.value = null; go('webhooks', { merchant_id: String(mid) }) }
-function requestsOf(id: number) { detail.value = null; rf.key_id = String(id); go('requests', { key_id: String(id) }) }
+function requestsOf(id: number) { detail.value = null; reqsBy({ key_id: String(id) }, { key_id: String(id) }) }
 const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy.value) detail.value = null }
 onMounted(() => window.addEventListener('keydown', onKey))
 onUnmounted(() => window.removeEventListener('keydown', onKey))
@@ -293,7 +301,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <th class="right">429</th><th class="right">5xx</th><th class="right">P50</th><th class="right">P95</th><th class="right">{{ t('ad.r.slowest') }}</th>
             <th class="right">{{ t('ad.oa.col.callers') }}</th></tr></thead>
           <tbody>
-            <tr v-for="r in routes" :key="r.method + r.route" class="click" :data-route="r.method + ' ' + r.route" @click="rf.route = r.route; go('requests')">
+            <tr v-for="r in routes" :key="r.method + r.route" class="click" :data-route="r.method + ' ' + r.route" @click="reqsBy({ route: r.route })">
               <td><span class="tag" :class="r.method === 'GET' ? 'info' : ''">{{ r.method }}</span></td>
               <td class="mono">{{ r.route }}</td>
               <td class="right num">{{ count(r.calls) }}</td><td class="right num">{{ count(r.c4) }}</td><td class="right num">{{ count(r.limited) }}</td>
@@ -315,7 +323,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <input v-model="rf.key_id" :placeholder="t('ad.oa.r.key_id')" inputmode="numeric" style="width:100px" data-testid="oa-req-key" />
             <input v-model="rf.merchant_id" :placeholder="t('ad.oa.r.merchant_id')" inputmode="numeric" style="width:100px" />
             <input v-model="rf.route" :placeholder="t('ad.oa.r.route')" style="width:240px" />
-            <input v-model="rf.code" :placeholder="t('ad.oa.r.code')" style="width:150px" />
+            <input v-model="rf.code" :placeholder="t('ad.oa.r.code')" style="width:150px" data-testid="oa-req-code" />
             <select v-model="rf.status" style="width:140px" data-testid="oa-req-status" @change="findReqs">
               <option value="">{{ t('ad.oa.r.status.all') }}</option>
               <option v-for="s in ['2', '4', '429', '5']" :key="s" :value="s">{{ t('ad.oa.r.status.' + s) }}</option>
@@ -425,7 +433,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         </div>
         <div class="df">
           <router-link class="btn" :to="`/admin/open-limits?scope=key&id=${detail.caller.key.id}`" data-testid="oa-caller-limits">{{ t('ad.oa.d.limits') }}</router-link>
-          <button class="btn" @click="requestsOf(detail.caller.key.id)">{{ t('ad.oa.d.requests') }}</button>
+          <button class="btn" data-testid="oa-caller-requests" @click="requestsOf(detail.caller.key.id)">{{ t('ad.oa.d.requests') }}</button>
           <button class="btn" data-testid="oa-caller-webhooks" @click="webhooksOf(detail.caller.key.merchant_id)">{{ t('ad.oa.d.webhooks') }}</button>
         </div>
       </aside>

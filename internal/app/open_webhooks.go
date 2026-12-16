@@ -784,19 +784,34 @@ func webhookReachesSQL(branch string) string {
 
 // FanOutEvents hands the events not yet handed to the addresses that want
 // them: their merchant's, on, of their types and stores. Returns how many
-// events it looked at.
+// events it looked at. One API server at a time hands out (the others skip
+// the turn), numbering the events it hands out (seq) after every number
+// before was committed: GET /open/v1/events reads in that order, so an
+// event whose transaction committed late comes after those read already,
+// never behind a cursor (review a8647ba D-6).
 func (a *App) FanOutEvents(ctx context.Context) (int, error) {
 	var n int
-	err := a.DB.QueryRow(ctx, `WITH ev AS (
-			SELECT id, merchant_id, branch_id, type FROM open_events WHERE fanned_at IS NULL ORDER BY id LIMIT 2000 FOR UPDATE SKIP LOCKED),
-		ins AS (
-			INSERT INTO webhook_deliveries (endpoint_id, event_id)
-			SELECT w.id, ev.id FROM ev JOIN webhook_endpoints w ON w.merchant_id = ev.merchant_id
-			WHERE w.deleted_at IS NULL AND w.status = 'active' AND ev.type = ANY(w.types) AND (w.all_branches OR ev.branch_id = ANY(w.branch_ids))
-				AND `+webhookReachesSQL("ev.branch_id")+`
-			ON CONFLICT DO NOTHING),
-		up AS (UPDATE open_events SET fanned_at = now() WHERE id IN (SELECT id FROM ev) RETURNING 1)
-		SELECT count(*) FROM up`).Scan(&n)
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var mine bool
+		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtext('open_events_fan_out'))`).Scan(&mine); err != nil {
+			return err
+		}
+		if !mine {
+			return nil
+		}
+		return tx.QueryRow(ctx, `WITH ev AS (
+				SELECT id, merchant_id, branch_id, type FROM open_events WHERE fanned_at IS NULL ORDER BY id LIMIT 2000 FOR UPDATE SKIP LOCKED),
+			ins AS (
+				INSERT INTO webhook_deliveries (endpoint_id, event_id)
+				SELECT w.id, ev.id FROM ev JOIN webhook_endpoints w ON w.merchant_id = ev.merchant_id
+				WHERE w.deleted_at IS NULL AND w.status = 'active' AND ev.type = ANY(w.types) AND (w.all_branches OR ev.branch_id = ANY(w.branch_ids))
+					AND `+webhookReachesSQL("ev.branch_id")+`
+				ON CONFLICT DO NOTHING),
+			top AS (SELECT COALESCE(max(seq), 0) AS s FROM open_events WHERE seq IS NOT NULL),
+			num AS (SELECT ev.id, top.s + row_number() OVER (ORDER BY ev.id) AS seq FROM ev, top),
+			up AS (UPDATE open_events o SET fanned_at = now(), seq = num.seq FROM num WHERE o.id = num.id RETURNING 1)
+			SELECT count(*) FROM up`).Scan(&n)
+	})
 	return n, err
 }
 
@@ -822,13 +837,17 @@ type DueDelivery struct {
 
 // ClaimDeliveries takes up to n deliveries due, at most per of an address
 // (one flooded address does not hold back the others), for a minute:
-// another API server does not take them meanwhile.
+// another API server does not take them meanwhile. A row another server
+// took or finished while this one was looking is checked again on its own
+// conditions when locked, not only on what this one saw (review a8647ba
+// D-5).
 func (a *App) ClaimDeliveries(ctx context.Context, n, per int) ([]DueDelivery, error) {
 	rows, err := a.DB.Query(ctx, `WITH cand AS (
 			SELECT id, row_number() OVER (PARTITION BY endpoint_id ORDER BY next_at, id) AS rn FROM webhook_deliveries
 			WHERE status = 'pending' AND next_at <= now() AND (locked_until IS NULL OR locked_until < now())),
 		due AS (
 			SELECT d.id FROM webhook_deliveries d JOIN cand ON cand.id = d.id WHERE cand.rn <= $2
+				AND d.status = 'pending' AND d.next_at <= now() AND (d.locked_until IS NULL OR d.locked_until < now())
 			ORDER BY d.next_at, d.id LIMIT $1 FOR UPDATE OF d SKIP LOCKED),
 		took AS (UPDATE webhook_deliveries d SET locked_until = now() + interval '1 minute' FROM due WHERE d.id = due.id
 			RETURNING d.id, d.endpoint_id, d.event_id, d.attempts)
@@ -862,9 +881,9 @@ type DeliveryResult struct {
 // WebhookTryDays. An address that got nothing through for WebhookTryDays
 // is turned off and its owner told (§6.8). Returns whether it was.
 func (a *App) DeliveryDone(ctx context.Context, d DueDelivery, r DeliveryResult) (bool, error) {
-	if len(r.Error) > 300 {
-		r.Error = r.Error[:300]
-	}
+	// by characters: half of one would not go into the database, and the
+	// try would never be written (review a8647ba D-3)
+	r.Error = truncateRunes(r.Error, 300)
 	now := time.Now()
 	off := false
 	var branch int64
@@ -929,14 +948,20 @@ func (a *App) DeliveryDone(ctx context.Context, d DueDelivery, r DeliveryResult)
 }
 
 // OpenEventsSince are a merchant's events after since (an event number),
-// of these stores (nil: all) and types (nil: all), oldest first, at most
-// limit, from the last OpenEventDays. The last few seconds wait: a change
-// still being written would come before them.
+// of these stores (nil: all) and types (nil: all), in the order they were
+// published (handed out, FanOutEvents), at most limit, from the last
+// OpenEventDays. An event is read once published: one still being written,
+// whatever its number, comes after those read already (review a8647ba
+// D-6). since is the last event read; one no longer kept counts as the
+// last one published before it.
 func (a *App) OpenEventsSince(ctx context.Context, merchantID int64, stores []int64, types []string, since int64, limit int) ([]OpenEvent, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, merchant_id, branch_id, type, object_kind, object_id, previous, created_at FROM open_events
-		WHERE merchant_id=$1 AND id > $2 AND ($3::bigint[] IS NULL OR branch_id = ANY($3)) AND ($4::text[] IS NULL OR type = ANY($4))
-			AND created_at > now() - make_interval(days => $5) AND created_at < now() - interval '2 seconds'
-		ORDER BY id LIMIT $6`, merchantID, since, stores, types, OpenEventDays, limit)
+	rows, err := a.DB.Query(ctx, `WITH cur AS (SELECT CASE WHEN $2 = 0 THEN 0 ELSE COALESCE(
+			(SELECT seq FROM open_events WHERE id = $2 AND seq IS NOT NULL),
+			(SELECT seq FROM open_events WHERE id < $2 AND seq IS NOT NULL ORDER BY id DESC LIMIT 1), 0) END AS s)
+		SELECT e.id, e.merchant_id, e.branch_id, e.type, e.object_kind, e.object_id, e.previous, e.created_at FROM open_events e, cur
+		WHERE e.merchant_id=$1 AND e.seq > cur.s AND ($3::bigint[] IS NULL OR e.branch_id = ANY($3)) AND ($4::text[] IS NULL OR e.type = ANY($4))
+			AND e.created_at > now() - make_interval(days => $5)
+		ORDER BY e.seq LIMIT $6`, merchantID, since, stores, types, OpenEventDays, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -958,6 +983,16 @@ func (a *App) OpenObjectVersion(ctx context.Context, kind string, id int64) (int
 	var v int64
 	err := a.DB.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM open_events WHERE object_kind=$1 AND object_id=$2`, kind, id).Scan(&v)
 	return v, err
+}
+
+// DeliveryNotMade writes a try that never reached the address: its secret
+// could not be opened, or the message could not be made. It counts as a
+// failed try (waits longer each time, given up after WebhookTryDays), so
+// that it does not come back every second and hold back the address's
+// other deliveries (review a8647ba D-4).
+func (a *App) DeliveryNotMade(ctx context.Context, d DueDelivery, why string) error {
+	_, err := a.DeliveryDone(ctx, d, DeliveryResult{Error: why})
+	return err
 }
 
 // ReleaseDeliveries hands back deliveries taken but not sent now (the

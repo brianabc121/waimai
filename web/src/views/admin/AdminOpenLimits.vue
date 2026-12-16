@@ -141,6 +141,8 @@ const show = (l?: Limit, layer = '') => !l ? '—' : BUCKETS.includes(layer) ? `
           <label>{{ t('ad.oa.r.layer') }}
             <select v-model="f.layer" data-testid="ol-layer"><option v-for="l in layersOf(f.scope)" :key="l" :value="l">{{ t('ad.ol.layer.' + l) }}</option></select></label>
           <label>{{ t('ad.ol.rate') }}<input v-model="f.rate" inputmode="numeric" required data-testid="ol-rate" /></label>
+          <p v-if="f.layer === 'quarter' || f.layer === 'merchant_daily'" class="small muted" data-testid="ol-zero-hint">{{ t('ad.ol.zero_hint') }}</p>
+          <p v-else-if="f.layer === 'concurrent'" class="small muted" data-testid="ol-zero-hint">{{ t('ad.ol.conc_hint') }}</p>
           <label v-if="BUCKETS.includes(f.layer)">{{ t('ad.ol.burst') }}<input v-model="f.burst" inputmode="numeric" data-testid="ol-burst" /></label>
           <p class="small muted">{{ t('ad.ol.burst_hint') }}</p>
           <label>{{ t('ad.ol.note') }}<input v-model="f.note" maxlength="200" data-testid="ol-note" /></label>

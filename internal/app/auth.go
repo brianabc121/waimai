@@ -690,7 +690,8 @@ const (
 
 // RequestOTP texts a 6-digit code to a phone number. ip is the caller's
 // network address, for the daily cap; it is not enforced when OTPDevEcho is
-// on, where every test comes from one address. The code is returned to the
+// on, where every test comes from one address, unless this is the public
+// sandbox (ipCapsOn). The code is returned to the
 // caller only when OTPDevEcho is on (development and demos).
 func (a *App) RequestOTP(ctx context.Context, phone, ip string) (devCode string, err error) {
 	phone, err = normalizeCustomerPhone(phone)
@@ -741,7 +742,7 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 		if recent {
 			return Err(http.StatusTooManyRequests, "OTP_WAIT", "please wait a minute before requesting another code")
 		}
-		if today >= OTPDailyPerPhone || (!a.OTPDevEcho && fromIP >= OTPDailyPerIP) {
+		if today >= OTPDailyPerPhone || (a.ipCapsOn() && fromIP >= OTPDailyPerIP) {
 			return Err(http.StatusTooManyRequests, "OTP_DAILY_LIMIT", "too many codes today, please try again tomorrow")
 		}
 		// A new code ends the ones before it: an older code must not come
@@ -787,6 +788,14 @@ func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check fun
 // who knows the number take it over (review a8647ba F-3).
 func (a *App) echoCode(purpose string) bool {
 	return a.OTPDevEcho && (!a.OpenSandbox || purpose == CodeMerchantSignup)
+}
+
+// ipCapsOn: the daily caps of an address (stores opened, codes sent) hold.
+// Tests and demos with OTPDevEcho come from one address and go without;
+// the sandbox echoes codes too but is on the internet, so it keeps them
+// (review a8647ba F-4).
+func (a *App) ipCapsOn() bool {
+	return !a.OTPDevEcho || a.OpenSandbox
 }
 
 var errBadCode = Err(http.StatusUnprocessableEntity, "OTP_INVALID", "the code is wrong or expired")

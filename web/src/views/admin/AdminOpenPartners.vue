@@ -133,18 +133,28 @@ async function copy(v: string) { try { await navigator.clipboard.writeText(v) } 
 // ---- its 金额不符 today and its callbacks ----
 const mis = ref<Push[]>([])
 const cb = reactive<{ status: string; items: Callback[]; more: boolean; page: number; waits: number[] }>({ status: '', items: [], more: false, page: 1, waits: [] })
+// picking one partner and then another quickly can be answered out of
+// order: only the last request's answer is shown (review a8647ba G-2)
+let askedMine = 0
+let askedCb = 0
 async function loadMine() {
   if (!sel.value) return
+  const n = ++askedMine
   const id = sel.value.id
   try {
-    mis.value = (await get<{ pushes: Push[] }>('/admin/open-api/pushes' + qs({ partner_id: id, what: 'mismatch', hours: 24 }))).pushes
+    const l = (await get<{ pushes: Push[] }>('/admin/open-api/pushes' + qs({ partner_id: id, what: 'mismatch', hours: 24 }))).pushes
+    if (n !== askedMine) return
+    mis.value = l
     await loadCallbacks()
-  } catch (e) { dErr.value = (e as Error).message }
+  } catch (e) { if (n === askedMine) dErr.value = (e as Error).message }
 }
 async function loadCallbacks(more = false) {
   if (!sel.value) return
-  cb.page = more ? cb.page + 1 : 1
-  const r = await get<{ callbacks: Callback[]; more: boolean; waits_seconds: number[] }>(`/admin/open-api/partners/${sel.value.id}/callbacks` + qs({ status: cb.status, page: cb.page }))
+  const n = ++askedCb
+  const page = more ? cb.page + 1 : 1
+  const r = await get<{ callbacks: Callback[]; more: boolean; waits_seconds: number[] }>(`/admin/open-api/partners/${sel.value.id}/callbacks` + qs({ status: cb.status, page }))
+  if (n !== askedCb) return
+  cb.page = page
   cb.items = more ? [...cb.items, ...r.callbacks] : r.callbacks
   cb.more = r.more; cb.waits = r.waits_seconds
 }

@@ -209,17 +209,23 @@ const bar = (n: number, of: number) => `${Math.min(100, of > 0 ? (n / of) * 100 
 
 // ---- the call log ----
 const rec = reactive({ key: 0, status: '', range: '24h', items: [] as Req[], total: 0, more: false, page: 1, busy: false, open: 0 })
+// a quick change of key, status or range can be answered out of order: only
+// the last request's answer is shown (review a8647ba G-2)
+let askedRecords = 0
 async function loadRecords(more = false) {
+  const n = ++askedRecords
   rec.busy = true
-  rec.page = more ? rec.page + 1 : 1
-  const q = new URLSearchParams({ range: rec.range, page: String(rec.page) })
+  const page = more ? rec.page + 1 : 1
+  const q = new URLSearchParams({ range: rec.range, page: String(page) })
   if (rec.key) q.set('key_id', String(rec.key))
   if (rec.status) q.set('status', rec.status)
   try {
     const r = await get<{ items: Req[]; total: number; more: boolean }>(`/merchant/branches/${bid}/open-requests?${q}`)
+    if (n !== askedRecords) return
+    rec.page = page
     rec.items = more ? [...rec.items, ...r.items] : r.items
     rec.total = r.total; rec.more = r.more
-  } catch (e) { error.value = errText(e) } finally { rec.busy = false }
+  } catch (e) { if (n === askedRecords) error.value = errText(e) } finally { if (n === askedRecords) rec.busy = false }
 }
 watch(() => [rec.key, rec.status, rec.range], () => loadRecords())
 const statusTone = (s: number) => s < 300 ? 'ok' : s === 429 ? 'warn' : s < 500 ? 'warn' : 'bad'

@@ -77,6 +77,7 @@ func TestReviewA8647bBalanceOfOne(t *testing.T) {
 	if _, err := a.DB.Exec(ctx, `UPDATE open_events SET created_at = created_at - interval '5 seconds' WHERE branch_id=$1`, f.branchID); err != nil {
 		t.Fatal(err)
 	}
+	publishEvents(t) // read once handed out (review a8647ba D-6)
 	found := false
 	for page, since := 0, ""; page < 20 && !found; page++ {
 		_, ev := m.want(200, "", "GET", "/events?types=wallet.changed&limit=100"+since)

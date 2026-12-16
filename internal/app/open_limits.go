@@ -72,10 +72,15 @@ func (l *OpenLimits) layer(name string) *OpenLimit {
 	return nil
 }
 
-// Halved is a test key's: half of every layer, at least one (§8.2).
+// Halved is a test key's: half of every layer, at least one (§8.2); a
+// layer of 0 (no limit: the 15 minutes and the merchant's day) stays 0
+// (review a8647ba A-9).
 func (l OpenLimits) Halved() OpenLimits {
 	for _, n := range OpenLimitLayers {
 		p := l.layer(n)
+		if p.Rate == 0 {
+			continue
+		}
 		p.Rate = max(1, p.Rate/2)
 		if p.Burst > 0 {
 			p.Burst = max(1, p.Burst/2)
@@ -133,10 +138,14 @@ func (l *PartnerLimits) layer(name string) *OpenLimit {
 	return nil
 }
 
-// Halved is a test partner's: half of every layer, at least one.
+// Halved is a test partner's: half of every layer, at least one; 0 (no
+// limit: the 15 minutes) stays 0.
 func (l PartnerLimits) Halved() PartnerLimits {
 	for _, n := range PartnerLimitLayers {
 		p := l.layer(n)
+		if p.Rate == 0 {
+			continue
+		}
 		p.Rate = max(1, p.Rate/2)
 		if p.Burst > 0 {
 			p.Burst = max(1, p.Burst/2)
@@ -323,6 +332,13 @@ func (a *App) SaveOpenLimitRule(ctx context.Context, actor AdminActor, r OpenLim
 		return Err(http.StatusUnprocessableEntity, "VALIDATION", "the numbers are out of range")
 	}
 	switch r.Layer {
+	case "concurrent":
+		// 0 at a time would be one at a time: say so (review a8647ba A-9);
+		// the 15 minutes and the merchant's day take 0 for no limit
+		if r.Rate < 1 {
+			return Err(http.StatusUnprocessableEntity, "VALIDATION", "at least one at a time; pause the key to stop it")
+		}
+		r.Burst = 0
 	case "read", "write", "heavy", "merchant", "merchant_heavy", "push", "push_store", "calls", "catalog":
 		// a key to be stopped is paused, not given a rate of nothing
 		if r.Rate < 1 {

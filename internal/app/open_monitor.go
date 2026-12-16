@@ -557,7 +557,7 @@ func (a *App) AdminOpenKeyAction(ctx context.Context, actor AdminActor, keyID in
 	case "resume":
 		q = `UPDATE api_keys SET paused_at=NULL, paused_by=NULL, pause_reason='' WHERE id=$1 AND $2::bigint IS NOT NULL AND $3 <> ''`
 	case "revoke":
-		q = `UPDATE api_keys SET revoked_at=now(), revoked_by=$2, revoke_reason=$3, old_until=NULL WHERE id=$1`
+		q = `UPDATE api_keys SET revoked_at=now(), revoked_by=$2, revoke_reason=$3, old_until=NULL, older_until=NULL WHERE id=$1`
 	default:
 		return nil, ErrNotFound
 	}

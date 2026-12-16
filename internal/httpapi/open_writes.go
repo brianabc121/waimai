@@ -157,6 +157,35 @@ func openNumberIDs(c *gin.Context) {
 	}
 }
 
+// openOwnPlaceID turns the body's "place_id" into a number where it is ours
+// (a store's place of stock), not Google's, which openNumberIDs leaves.
+func openOwnPlaceID(c *gin.Context) {
+	if c.Request.Body == nil {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20+1))
+	_ = c.Request.Body.Close()
+	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+	if err != nil || len(raw) > 1<<20 {
+		return
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var v map[string]any
+	if d.Decode(&v) != nil || d.More() {
+		return
+	}
+	s, ok := v["place_id"].(string)
+	if !ok || !openIDRe.MatchString(s) {
+		return
+	}
+	v["place_id"] = json.Number(s)
+	if b, err := json.Marshal(v); err == nil {
+		c.Request.Body = io.NopCloser(bytes.NewReader(b))
+		c.Request.ContentLength = int64(len(b))
+	}
+}
+
 // openIDsAsNumbers turns the ids in v into numbers; it says whether any was.
 func openIDsAsNumbers(v any) bool {
 	changed := false

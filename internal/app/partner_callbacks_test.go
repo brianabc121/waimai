@@ -346,7 +346,7 @@ func TestPlatformCatalog(t *testing.T) {
 	f := newPushStore(t, "auto")
 	ctx, a := context.Background(), testApp
 	read := func() map[int64]app.CatalogItem {
-		c, err := a.PartnerCatalog(ctx, f.partner, f.shop, "")
+		c, err := a.PartnerCatalog(ctx, f.partner, app.ShopRef{Ref: f.shop}, "")
 		noErr(t, err)
 		if c.ShopRef != f.shop || c.Platform != "Grab" || c.Currency != "PHP" || len(c.Categories) == 0 {
 			t.Fatalf("catalog %+v", c)
@@ -390,6 +390,6 @@ func TestPlatformCatalog(t *testing.T) {
 	if l := items[f.s.limited]; !l.SoldOut {
 		t.Fatalf("none left, not sold out: %+v", l)
 	}
-	_, err = a.PartnerCatalog(ctx, f.partner, uniq("GF-"), "")
+	_, err = a.PartnerCatalog(ctx, f.partner, app.ShopRef{Ref: uniq("GF-")}, "")
 	wantCode(t, err, "STORE_NOT_BOUND")
 }

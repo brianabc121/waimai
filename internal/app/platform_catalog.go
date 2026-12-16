@@ -73,8 +73,8 @@ type PlatformCatalog struct {
 
 // PartnerCatalog is the catalog of a shop the partner connected, in lang
 // when set.
-func (a *App) PartnerCatalog(ctx context.Context, p *OpenPartner, shopRef, lang string) (*PlatformCatalog, error) {
-	shop, err := partnerShopIn(ctx, a.DB, p, 0, shopRef)
+func (a *App) PartnerCatalog(ctx context.Context, p *OpenPartner, ref ShopRef, lang string) (*PlatformCatalog, error) {
+	shop, err := partnerShopOf(ctx, a.DB, p, ref)
 	if err != nil {
 		return nil, err
 	}

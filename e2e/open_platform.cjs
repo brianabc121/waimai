@@ -206,8 +206,18 @@ await part('three orders pushed: as priced, ₱0.50 short, an item we do not kno
     await pushes.locator(`tr[data-no="${SHOP}-2"]`).count() === 1)
   await desk.click(`${tid('pp-what')} [data-what="all"]`)
   await desk.locator(`${tid('pp-unmatched')} tr[data-ref="g-9"]`).waitFor()
+  await until('all three', async () => (await pushes.locator('tbody tr[data-no]').count()) === 3)
+  // a slow answer for the filter before does not cover the one picked
+  // after it (review a8647ba G-2)
+  const slow = /platform-pushes\?what=mismatch/
+  await desk.route(slow, async r => { await new Promise(res => setTimeout(res, 1500)); await r.continue() })
+  await desk.click(`${tid('pp-what')} [data-what="mismatch"]`)
+  await desk.click(`${tid('pp-what')} [data-what="all"]`)
+  await desk.waitForTimeout(2500)
+  expect(await pushes.locator('tbody tr[data-no]').count(), 3, 'all three after a slow 金额不符')
+  await desk.unroute(slow)
   await shot(desk, 'opf03-pushes')
-  step('three pushed: listed with 差 ₱0.50 and 1 行未对应, today 3, 金额不符 filter, the item on 未对应商品')
+  step('three pushed: listed with 差 ₱0.50 and 1 行未对应, today 3, 金额不符 filter (a slow answer of it not shown over 全部), the item on 未对应商品')
 })
 
 await part('the order desk: where it came from, the amount that differs, the line not matched', async () => {
