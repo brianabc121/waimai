@@ -149,7 +149,7 @@ extend({
   'rp.p.order.cancel': ['取消订单', 'Cancel orders'],
   'rp.d.order.cancel': ['取消已经接了的单', 'Cancel orders already accepted'],
   'rp.p.order.edit': ['改订单资料', 'Edit order details'],
-  'rp.d.order.edit': ['下单后改联系人、电话、门牌、同一配送区里的地址、备注和预约时间（金额不变）', 'Change the contact, phone, unit, the address within its delivery area, the note and the time after ordering (the amount stays)'],
+  'rp.d.order.edit': ['下单后改联系人、电话、门牌、地址（换配送区时配送费跟着变）、备注和预约时间', 'Change the contact, phone, unit, address (another delivery area changes the fee), note and time after ordering'],
   'rp.p.order.aftersale': ['售后和退款', 'After-sales and refunds'],
   'rp.d.order.aftersale': ['处理顾客的售后申请', "Handle customers' after-sales requests"],
   'rp.p.order.void': ['退已做的商品', 'Void items already made'],

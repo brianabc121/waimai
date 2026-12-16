@@ -119,6 +119,10 @@ extend({
   'oe.l.end.timeout': ['没有及时处理', 'not answered in time'],
   'oe.l.end.picked_up': ['骑手已取走', 'the rider took the order'],
   'oe.l.end.closed': ['订单已结束', 'the order closed'],
+  // the kitchen's board: the note changed after the order was placed (§5.3)
+  'oe.k.note_changed': ['备注已改', 'Note changed'],
+  'oe.k.note_was': ['原来', 'Was'],
+  'oe.k.note_none': ['（已删掉）', '(removed)'],
   'oe.a.order.details_changed': ['改资料', 'Details changed'],
   'oe.a.order.placed': ['下单', 'Placed'],
   'oe.a.order.placed_by_staff': ['代客下单', 'Placed by staff'],

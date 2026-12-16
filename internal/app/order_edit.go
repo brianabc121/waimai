@@ -111,8 +111,9 @@ type OrderDetailsInput struct {
 	// ExpectedTotal is the amount to pay the quote showed; another answers
 	// 409 QUOTE_CHANGED and changes nothing.
 	ExpectedTotal *int64 `json:"expected_total"`
-	// NoMoney: the caller may not move money (an API key without it); a
-	// change that would answers ZONE_CHANGE.
+	// NoMoney: the caller may not move money (an API key without 动钱); a
+	// change that would answers ZONE_CHANGE. A key with it moves money
+	// against its cap for the day (KF6, GZ13).
 	NoMoney bool `json:"-"`
 	// the customer's own change (§7), never read from a body: byCustomer
 	// says so, request is the request the store accepted, addressID the
@@ -956,6 +957,14 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 	if err := a.pushRiderChange(ctx, tx, riderID, o.ID, n.b, changes, p != nil); err != nil {
 		return err
 	}
+	// a key's move of money counts against its cap for the day, last in
+	// the transaction (KF6, GZ13): what the customer pays less, more
+	// counting 0; a person or the customer is never counted
+	if p != nil {
+		if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MoveAddress, o.Total-p.Totals.Total, o.ID, changeID); err != nil {
+			return err
+		}
+	}
 	ev := Event{BranchID: o.BranchID, OrderID: o.ID}
 	if riderID != 0 {
 		ev.RiderIDs = []int64{riderID}
@@ -1283,8 +1292,15 @@ type OrderOldAddress struct {
 	RiderSeenAt *time.Time `json:"rider_seen_at"`
 }
 
-// loadChanged puts each changed order's latest change on it, and the address
-// before its latest change of address.
+// OrderNoteChange is the order's note before and after its latest change.
+type OrderNoteChange struct {
+	From string    `json:"from"`
+	To   string    `json:"to"`
+	At   time.Time `json:"at"`
+}
+
+// loadChanged puts each changed order's latest change on it, the address
+// before its latest change of address and the note's latest change.
 func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 	var ids []int64
 	for id, o := range byID {
@@ -1359,6 +1375,34 @@ func loadChanged(ctx context.Context, q Querier, byID map[int64]*Order) error {
 			}
 		}
 		o.OldAddress = old
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	// the note's latest change, whatever changed after it (备注已改)
+	rows, err = q.Query(ctx, `SELECT DISTINCT ON (order_id) order_id, created_at, fields
+		FROM order_changes WHERE order_id = ANY($1) AND fields @> '[{"field": "note"}]'
+		ORDER BY order_id, id DESC`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var orderID int64
+		var raw []byte
+		var diff []FieldChange
+		nc := &OrderNoteChange{}
+		if err := rows.Scan(&orderID, &nc.At, &raw); err != nil {
+			return err
+		}
+		_ = json.Unmarshal(raw, &diff)
+		for _, d := range diff {
+			if d.Field == FieldNote {
+				nc.From, nc.To = d.From, d.To
+			}
+		}
+		byID[orderID].NoteChange = nc
 	}
 	return rows.Err()
 }

@@ -296,6 +296,15 @@ func TestPricingCheckSamples(t *testing.T) {
 			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 15000},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageDelivery, Amount: 15000}}},
 			want{ship: 15000, tax: 12321, total: 115000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{12321}}},
+		// GZ-S12 (GZ13, KF6): a key with 动钱 moves the 380.00 set from 萨尔塞多村 to 马卡蒂 CBD:
+		// 380 + 69 = 449.00 → 380 + 49 = 429.00, the 20.00 less counted against its cap of 25.00
+		// a day; back to 69.00 counts 0; 20.00 less again would make 40.00, over 25.00.
+		{"GZ-S12 密钥改资料前：萨尔塞多村 69", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 6900}},
+			want{total: 44900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"GZ-S12 (a) 密钥换到马卡蒂 CBD 49", Input{
+			Lines: []Line{{Key: "set", Amount: 38000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 42900, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// docs/MULTI_BRAND_DESIGN.md §11.3: one cart (pork × 2, rice × 2) at two brands of one store,
 		// 12% tax included, delivery 50.00. The engine sees only each brand's prices and promotion.
 		{"S10 一品湘：库价 58.00，满100减15", Input{
