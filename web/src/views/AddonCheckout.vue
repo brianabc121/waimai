@@ -90,32 +90,39 @@ function newOrder() {
 </script>
 
 <template>
-  <div class="phone ac warm" data-testid="addon-checkout">
+  <!-- A phone: one column, the button fixed at the bottom. From 900 wide: the
+       order on the left, the amounts and the button on the right, kept in
+       view (docs/ADD_ON_ORDER_DESIGN.md §8.2). -->
+  <div class="phone wide ac warm" data-testid="addon-checkout">
     <header class="ac-top">
       <button class="ac-back" :aria-label="t('back')" @click="router.back()">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
       <h1>{{ t('ao.c.title') }}</h1><span></span>
     </header>
-    <div class="ac-body stack">
-      <div v-if="error" class="banner bad" data-testid="addon-error">{{ error }}
-        <button v-if="closed && cart?.lines.length" class="btn small" style="margin-inline-start:8px" @click="newOrder">{{ t('ao.c.new_order') }}</button></div>
-      <template v-if="order">
-        <div class="card ac-card">
-          <div class="ac-where">{{ delivery ? t('ao.c.to', { s: addrText(order) }) : t('ao.c.pickup', { s: order.pickup_code }) }}</div>
-          <div class="muted small">{{ order.public_no }} · {{ t(order.payment_method) }}</div>
-        </div>
-        <div class="card ac-card">
-          <div class="ac-row muted"><span>{{ t('ao.c.orig', { n: origCount }) }}</span><span>{{ money(order.totals.subtotal, order.currency) }}</span></div>
-          <div class="ac-sep"></div>
-          <div class="ac-row"><b>{{ t('ao.c.this', { n: count }) }}</b><b>{{ quote ? money(quote.subtotal, quote.currency) : '—' }}</b></div>
-          <div v-for="(l, i) in quote?.lines ?? []" :key="i" class="ac-line" data-testid="addon-line">
-            <span class="grow"><span v-if="l.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(l) }}<small v-if="l.options.length"> · {{ l.options.map(o => mn(o)).join(' · ') }}</small></span>
-            <span>×{{ l.qty }}</span><span class="r">{{ money(l.line_total, order.currency) }}</span>
+    <div class="ac-body">
+      <div class="stack ac-main">
+        <div v-if="error" class="banner bad" data-testid="addon-error">{{ error }}
+          <button v-if="closed && cart?.lines.length" class="btn small" style="margin-inline-start:8px" @click="newOrder">{{ t('ao.c.new_order') }}</button></div>
+        <template v-if="order">
+          <div class="card ac-card">
+            <div class="ac-where">{{ delivery ? t('ao.c.to', { s: addrText(order) }) : t('ao.c.pickup', { s: order.pickup_code }) }}</div>
+            <div class="muted small">{{ order.public_no }} · {{ t(order.payment_method) }}</div>
           </div>
-          <div v-if="!quote && !error" class="muted">{{ t('ao.c.empty') }}</div>
-          <router-link v-if="slug" class="btn small ac-more" :to="{ path: storePath(slug), query: { append: token } }">{{ t('ao.c.more') }}</router-link>
-        </div>
-        <div v-if="quote" class="card ac-card" data-testid="addon-sums">
+          <div class="card ac-card" data-testid="addon-lines">
+            <div class="ac-row muted"><span>{{ t('ao.c.orig', { n: origCount }) }}</span><span>{{ money(order.totals.subtotal, order.currency) }}</span></div>
+            <div class="ac-sep"></div>
+            <div class="ac-row"><b>{{ t('ao.c.this', { n: count }) }}</b><b>{{ quote ? money(quote.subtotal, quote.currency) : '—' }}</b></div>
+            <div v-for="(l, i) in quote?.lines ?? []" :key="i" class="ac-line" data-testid="addon-line">
+              <span class="grow"><span v-if="l.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(l) }}<small v-if="l.options.length"> · {{ l.options.map(o => mn(o)).join(' · ') }}</small></span>
+              <span class="q">×{{ l.qty }}</span><span class="r">{{ money(l.line_total, order.currency) }}</span>
+            </div>
+            <div v-if="!quote && !error" class="muted">{{ t('ao.c.empty') }}</div>
+            <router-link v-if="slug" class="btn small ac-more" :to="{ path: storePath(slug), query: { append: token } }">{{ t('ao.c.more') }}</router-link>
+          </div>
+        </template>
+      </div>
+      <aside class="stack ac-side">
+        <div v-if="order && quote" class="card ac-card" data-testid="addon-sums">
           <div class="ac-row"><span>{{ t('subtotal') }}</span><span>{{ money(quote.after.subtotal, quote.currency) }}</span></div>
           <div v-if="quote.after.packaging_fee" class="ac-row"><span>{{ t('packaging_fee') }}</span><span>{{ money(quote.after.packaging_fee, quote.currency) }}</span></div>
           <div v-if="delivery" class="ac-row"><span>{{ t('delivery_fee') }}</span><span>{{ money(quote.after.delivery_fee, quote.currency) }} · {{ t('ao.c.fee_paid') }}</span></div>
@@ -123,15 +130,15 @@ function newOrder() {
             <span>{{ quote.after.promotion_name ? pick(quote.after.promotion_name, quote.after.promotion_name_en) : t('discount') }}<template v-if="quote.promo_up"> ↑</template></span>
             <span>−{{ money(quote.after.discount, quote.currency) }}</span></div>
           <div class="ac-sep"></div>
-          <div class="ac-row"><span>{{ t('ao.c.total_now') }}</span><span><s class="muted">{{ money(quote.before.total, quote.currency) }}</s> <b>{{ money(quote.after.total, quote.currency) }}</b></span></div>
+          <div class="ac-row ac-total"><span>{{ t('ao.c.total_now') }}</span><span><s class="muted">{{ money(quote.before.total, quote.currency) }}</s> <b>{{ money(quote.after.total, quote.currency) }}</b></span></div>
           <p class="muted small">{{ t('ao.c.no_coupon') }}</p>
           <p class="muted small">{{ waits ? t('ao.c.wait_note', { n: confirmMins }) : t('ao.c.wait_note0') }}</p>
         </div>
-      </template>
-    </div>
-    <div class="ac-bar">
-      <button class="btn primary block big" data-testid="addon-send" :disabled="!quote || busy" @click="send">
-        {{ t('ao.c.confirm', { s: quote ? money(quote.extra, quote.currency) : '—' }) }}</button>
+        <div class="ac-bar">
+          <button class="btn primary block big" data-testid="addon-send" :disabled="!quote || busy" @click="send">
+            {{ t('ao.c.confirm', { s: quote ? money(quote.extra, quote.currency) : '—' }) }}</button>
+        </div>
+      </aside>
     </div>
   </div>
 </template>
@@ -142,6 +149,7 @@ function newOrder() {
 .ac-top h1 { margin: 0; font-size: 17px; text-align: center; }
 .ac-back { background: none; border: 0; color: inherit; cursor: pointer; }
 .ac-body { padding: 12px; max-width: 640px; margin: 0 auto; }
+.ac-side { margin-top: 12px; }
 .ac-card { display: flex; flex-direction: column; gap: 6px; }
 .ac-where { font-weight: 700; }
 .ac-row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
@@ -151,6 +159,35 @@ function newOrder() {
 .ac-sep { border-top: 1px dashed var(--line); margin: 4px 0; }
 .ac-more { align-self: flex-start; }
 .ac-bar { position: fixed; inset-inline: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -2px 10px rgba(0,0,0,.08); }
-.ac-bar .btn { max-width: 640px; margin: 0 auto; display: block; }
+/* the button is as wide as the cards above it: the phone column is 520 wide
+   (640 on an iPad held upright), less the page's 12 on each side */
+.ac-bar .btn { max-width: 496px; margin: 0 auto; display: block; }
 .grow { flex: 1; min-width: 0; }
+@media (min-width: 768px) and (max-width: 899px) {
+  .ac-bar .btn { max-width: 616px; }
+}
+
+/* a computer: the order on the left; the amounts and the button on the
+   right, kept in view; the red bar stays on top as on the checkout page */
+@media (min-width: 900px) {
+  .ac { padding-bottom: 32px; }
+  .ac-top { position: sticky; top: 0; z-index: 25; height: 56px; padding: 0 12px; grid-template-columns: 48px 1fr 48px; }
+  .ac-back { height: 56px; display: grid; place-items: center; }
+  /* less to show than on the checkout page: a narrower page, so the
+     lines on the left do not stretch far apart */
+  .ac.phone.wide > .ac-body { max-width: 1040px; padding: 20px 20px 24px;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: 20px; align-items: start; }
+  .ac-side { position: sticky; top: 76px; margin-top: 0; }
+  .ac-card { gap: 8px; padding: 16px 18px; }
+  .ac-where { font-size: 16px; line-height: 1.5; }
+  .ac-row { font-size: 15px; }
+  .ac-line { font-size: 14.5px; padding: 2px 0; }
+  .ac-line .q { min-width: 40px; text-align: end; color: var(--muted); }
+  .ac-line .r { min-width: 90px; }
+  .ac-total { align-items: baseline; }
+  .ac-total b { font-size: 20px; color: var(--red); }
+  .ac-more { margin-top: 4px; }
+  .ac-bar { position: static; padding: 0; background: none; box-shadow: none; }
+  .ac-bar .btn { max-width: none; }
+}
 </style>

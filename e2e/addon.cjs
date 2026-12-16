@@ -117,6 +117,16 @@ await cust.click('.bottombar .btn.primary')
 await cust.waitForURL('**/append')
 await cust.waitForSelector(tid('addon-sums'))
 await shot(cust, 'addon-07-customer-confirm', true)
+// a computer: the order on the left, the amounts and the button on the right,
+// the button as wide as the amounts card above it
+await cust.setViewportSize({ width: 1440, height: 900 })
+await cust.waitForFunction(() => {
+  const r = s => document.querySelector(`[data-testid=${s}]`)?.getBoundingClientRect()
+  const lines = r('addon-lines'), sums = r('addon-sums'), btn = r('addon-send')
+  return lines && sums && btn && sums.left >= lines.right && Math.abs(btn.left - sums.left) < 1 && Math.abs(btn.width - sums.width) < 1 && btn.top > sums.bottom && btn.bottom < innerHeight
+})
+await shot(cust, 'addon-07b-customer-confirm-pc')
+await cust.setViewportSize({ width: 390, height: 844 })
 await cust.click(tid('addon-send'))
 await cust.waitForURL(u => /^\/o\/[^/]+$/.test(u.pathname))
 await cust.waitForSelector(tid('addon-waiting'))
