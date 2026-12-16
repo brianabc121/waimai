@@ -14,6 +14,9 @@ import { can } from '../../session'
 import { allowedPay } from '../../payDefault'
 import type { Order, PayOptions } from '../../types'
 import TotalsTable from '../TotalsTable.vue'
+import OrderEditPanel from '../OrderEditPanel.vue'
+import { oldAddrText } from '../../orderEdit'
+import '../../orders'
 import ScaleButton from './ScaleButton.vue'
 import { boxLabel, labelSettings, printLabels } from './labels'
 import { NODES, extraName, goodsText, kg, levelText, lineName, nodeText, parcelBase, perText, sides, staffPhoto, trackOf, trackStatusText, type ParcelLevel, type ParcelLine, type ParcelSettings, type ReceiverID } from '../../parcel'
@@ -186,6 +189,15 @@ async function fileClaim() {
 
 void load()
 
+// changing who gets it, the address or the pickup point (docs/ORDER_EDIT_DESIGN.md §9, GZ11)
+const editing = ref(false)
+const editable = computed(() => !!p.value && !isReturn.value && !['cancelled', 'returned'].includes(p.value.status) &&
+  !['delivered', 'picked_up'].includes(o.value?.fulfillment_status ?? '') && o.value?.acceptance_status === 'accepted' && can('order.edit'))
+function edited(got: Order) {
+  editing.value = false
+  emit('changed', got)
+  void load()
+}
 const how = computed(() => !o.value ? '' : atPoint.value ? (p.value?.point?.name ?? t('jy.how.pickup')) : [o.value.address_line, o.value.address_unit].filter(Boolean).join(' · '))
 const tz = computed(() => o.value?.timezone)
 </script>
@@ -197,7 +209,9 @@ const tz = computed(() => o.value?.timezone)
     <template v-else-if="p">
       <div class="row between">
         <h2 class="no">{{ o.public_no }} <span class="ox-pill" :class="p.expired ? 'bad' : p.status === 'cancelled' ? 'bad' : 'info'" data-testid="panel-state">{{ t(p.expired ? 'jy.ss.expired' : p.status === 'returned' ? 'jy.ps.returned' : 'jy.ss.' + p.status) }}</span></h2>
-        <button class="btn link" :aria-label="t('close')" @click="emit('close')">×</button>
+        <span class="row" style="gap:6px">
+          <button v-if="editable" class="btn small" data-testid="parcel-edit" @click="editing = true">{{ t('oe.btn') }}</button>
+          <button class="btn link" :aria-label="t('close')" @click="emit('close')">×</button></span>
       </div>
       <div class="small"><b>{{ p.mark }}</b> {{ o.customer_name }} · {{ o.contact_phone || o.customer_phone }}</div>
       <template v-if="isReturn">
@@ -206,7 +220,8 @@ const tz = computed(() => o.value?.timezone)
         <div v-if="p.return_tracking" class="small">{{ t('jy.as.m.sent', { courier: p.return_courier, tracking: p.return_tracking }) }}</div>
       </template>
       <template v-else>
-        <div class="small muted">{{ t(atPoint ? 'jy.how.pickup' : 'jy.how.delivery') }} · {{ how }}</div>
+        <div class="small muted" data-testid="panel-how">{{ t(atPoint ? 'jy.how.pickup' : 'jy.how.delivery') }} · {{ how }}</div>
+        <div v-if="o.old_address" class="small" style="color:#92400e" data-testid="panel-old-address">{{ t('od.old_address', { s: oldAddrText(o) }) }}</div>
         <div class="small muted">{{ t('jy.line') }}: {{ lineName(p.line) }}<template v-if="p.batch_no"> · {{ t('jy.o.batch', { no: p.batch_no }) }}</template></div>
       </template>
       <div v-if="p.has_id && can('parcel.batch')" class="small" data-testid="panel-id">
@@ -374,6 +389,7 @@ const tz = computed(() => o.value?.timezone)
         <li v-for="(e, i) in trackOf(p)" :key="i"><b>{{ nodeText(e.node) }}</b> <span class="muted small">{{ whenText(e.at, tz) }}</span><div v-if="e.note" class="small">{{ e.note }}</div></li>
       </ol>
     </template>
+    <OrderEditPanel v-if="editing && o" :key="'oe' + o.id + '.' + o.version" :order="o" @close="editing = false" @saved="edited" />
   </aside>
 </template>
 

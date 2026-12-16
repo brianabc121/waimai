@@ -25,6 +25,11 @@ import (
 // change is written down (order_changes, only ever added to) with why; the
 // rider on the order is pushed, the customer is told which fields changed but
 // never their values (Q7), and what the order costs now when that moved.
+// Batch 2 below: a parcel order's address until its boxes go out for
+// delivery, at the home fee of its area (JY11, GZ11), or its pickup point
+// until the boxes are there; a home visit's address until someone sets off,
+// at the fee of its area (G7, GZ12). Neither takes a fee typed: the place is
+// always in one of the store's areas, as when it was booked (findHome).
 
 // The fields a change can touch, as the order's JSON names them, in the
 // order the store's panel shows them.
@@ -40,6 +45,9 @@ const (
 	FieldWayIn    = "address_note"
 	FieldNote     = "note"
 	FieldTime     = "scheduled_for"
+	// FieldPoint is a parcel order's pickup point (GZ11): only a parcel
+	// order picked up at a point has it.
+	FieldPoint = "parcel_point"
 )
 
 // EditFields are the fields of an order's details, in their order.
@@ -82,7 +90,10 @@ type OrderDetailsInput struct {
 	PinSource   string   `json:"pin_source"`
 	AddressUnit *string  `json:"address_unit"`
 	AddressNote *string  `json:"address_note"`
-	Note        *string  `json:"note"`
+	// PointID is another pickup point of the store, for a parcel order
+	// picked up at one (GZ11).
+	PointID *int64  `json:"point_id"`
+	Note    *string `json:"note"`
 	// ScheduledFor is the time asked for: "" as soon as possible, else an
 	// RFC 3339 time.
 	ScheduledFor *string `json:"scheduled_for"`
@@ -128,6 +139,7 @@ func (in *OrderDetailsInput) Fields() []string {
 	add(FieldAddress, in.AddressLine != nil)
 	add(FieldUnit, in.AddressUnit != nil)
 	add(FieldWayIn, in.AddressNote != nil)
+	add(FieldPoint, in.PointID != nil)
 	add(FieldNote, in.Note != nil)
 	add(FieldTime, in.ScheduledFor != nil)
 	return out
@@ -136,14 +148,17 @@ func (in *OrderDetailsInput) Fields() []string {
 // OrderEdit says what of an order's details can be changed now (§4).
 type OrderEdit struct {
 	// Why is set when nothing can: platform (the platform's order), dine_in
-	// (tables are moved instead), parcel (batch 2), closed.
+	// (tables are moved instead), parcel_return (a parcel going back to its
+	// seller), closed.
 	Why string `json:"why,omitempty"`
 	// Fields gives each field "" when it can be changed, otherwise why not:
 	// delivered, picked_up (the rider or the customer has it), packed,
 	// kitchen_started, service_started, departed (the home visit is on its
 	// way), not_delivery (no address on this order), scheduling_off (the
 	// store takes no orders for later), use_move (a booking is moved
-	// instead), not_yet (a home visit's address: batch 2 below). A
+	// instead), parcel (a parcel's note and time), sent_out (a parcel out
+	// for delivery), at_point (a parcel at its pickup point), no_point (no
+	// pickup point on this order). A
 	// delivery's address changes until it is delivered: on the way, at a fee
 	// staff type (FeeTyped, GZ9).
 	Fields map[string]string `json:"fields"`
@@ -167,6 +182,10 @@ type OrderEdit struct {
 	Slots []time.Time `json:"slots"`
 	// Reasons are why a change can be made (ChangeReasons).
 	Reasons []string `json:"reasons"`
+	// PointID is a parcel order's pickup point now; Points the store's
+	// points it can move to, while it can (GZ11).
+	PointID *int64         `json:"point_id,omitempty"`
+	Points  []*ParcelPoint `json:"points,omitempty"`
 }
 
 // orderNow is what an order's details are and what decides their cut-offs.
@@ -190,6 +209,21 @@ type orderNow struct {
 	deliveryFee, subtotal int64
 	currency, adjMode     string
 	paidAtDoor            bool
+	// a parcel order's shipment: ship or return, its status and pickup
+	// point (GZ11)
+	shipKind, shipStatus string
+	pointID              *int64
+	pointName            string
+	// startsAt is a booking's start: the customer changes a home visit up
+	// to the store's ChangeMin before it (Q14)
+	startsAt *time.Time
+}
+
+// homeFee says the order's place always lies in one of the store's areas,
+// whose fee it pays for coming (as when it was booked, findHome): a parcel
+// delivered to the door (JY11) and a home visit (G7). Its fee is never typed.
+func (n *orderNow) homeFee() bool {
+	return n.o.Kind == KindParcel || n.o.Kind == KindService
 }
 
 func loadOrderNow(ctx context.Context, q Querier, o *lockedOrder) (*orderNow, error) {
@@ -205,11 +239,14 @@ func loadOrderNow(ctx context.Context, q Querier, o *lockedOrder) (*orderNow, er
 			EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.needs_prep AND i.prep_status IN ('preparing', 'ready')),
 			EXISTS (SELECT 1 FROM service_trips t WHERE t.order_id = o.id AND t.departed_at IS NOT NULL),
 			o.delivery_fee, o.subtotal, o.currency, o.adj_mode,
-			EXISTS (SELECT 1 FROM cash_collections c WHERE c.order_id = o.id)
-		FROM orders o WHERE o.id=$1`, o.ID).Scan(&n.orderType, &n.serviceStatus, &n.closed, &n.name, &n.phone, &n.wechat,
+			EXISTS (SELECT 1 FROM cash_collections c WHERE c.order_id = o.id),
+			COALESCE(s.kind, ''), COALESCE(s.status, ''), s.point_id, COALESCE(p.name, ''), o.starts_at
+		FROM orders o LEFT JOIN parcel_shipments s ON s.order_id = o.id LEFT JOIN parcel_points p ON p.id = s.point_id
+		WHERE o.id=$1`, o.ID).Scan(&n.orderType, &n.serviceStatus, &n.closed, &n.name, &n.phone, &n.wechat,
 		&n.telegram, &n.line, &n.whatsapp, &n.address, &n.placeName, &n.placeID, &n.unit, &n.wayIn, &n.note, &n.lat, &n.lng,
 		&n.zoneID, &n.zoneName, &n.scheduledFor, &n.memberID, &n.customerID, &n.kitchenStarted, &n.departed,
-		&n.deliveryFee, &n.subtotal, &n.currency, &n.adjMode, &n.paidAtDoor)
+		&n.deliveryFee, &n.subtotal, &n.currency, &n.adjMode, &n.paidAtDoor, &n.shipKind, &n.shipStatus, &n.pointID,
+		&n.pointName, &n.startsAt)
 	return n, err
 }
 
@@ -238,6 +275,8 @@ func (n *orderNow) value(f string) string {
 		return n.note
 	case FieldTime:
 		return timeValue(n.scheduledFor)
+	case FieldPoint:
+		return n.pointName
 	}
 	return ""
 }
@@ -253,7 +292,11 @@ func timeValue(t *time.Time) string {
 func (n *orderNow) window(mapZone bool) *OrderEdit {
 	o := n.o
 	e := &OrderEdit{Fields: map[string]string{}, MapZone: mapZone, ZoneID: n.zoneID, ZoneName: n.zoneName,
-		DeliveryFee: n.deliveryFee, Reasons: ChangeReasons}
+		DeliveryFee: n.deliveryFee, Reasons: ChangeReasons, PointID: n.pointID}
+	if n.homeFee() {
+		// the place is found on the map, as when it was booked (findHome)
+		e.MapZone = true
+	}
 	all := func(why string) {
 		for _, f := range EditFields {
 			e.Fields[f] = why
@@ -265,15 +308,20 @@ func (n *orderNow) window(mapZone bool) *OrderEdit {
 		e.Why = "platform"
 	case o.ServiceType == "dine_in":
 		e.Why = "dine_in"
-	case o.Kind == KindParcel:
-		e.Why = "parcel"
+	case o.Kind == KindParcel && n.shipKind == "return":
+		// a parcel going back to its seller goes where the seller is
+		e.Why = "parcel_return"
 	case o.Acceptance != "pending" && o.Acceptance != "accepted",
 		o.Kind == KindService && slices.Contains([]string{"done", "cancelled", "no_show"}, n.serviceStatus),
+		o.Kind == KindParcel && (n.shipStatus == "cancelled" || n.shipStatus == "returned"),
 		o.Fulfillment == "delivery_failed" && n.closed:
 		e.Why = "closed"
 	}
 	if e.Why != "" {
 		all(e.Why)
+		if o.Kind == KindParcel && o.ServiceType == "pickup" {
+			e.Fields[FieldPoint] = e.Why
+		}
 		return e
 	}
 	contacts := []string{FieldName, FieldPhone, FieldWechat, FieldTelegram, FieldLine, FieldWhatsapp}
@@ -292,21 +340,23 @@ func (n *orderNow) window(mapZone bool) *OrderEdit {
 		set(started, FieldNote)
 		set("use_move", FieldTime)
 		if o.ServiceType == "home" {
-			// the unit and the way in until someone sets off; the address
-			// itself changes the visit's fee (batch 2)
+			// the place until someone sets off, at the fee of its area (G7,
+			// GZ12)
 			switch {
 			case started != "":
-				set(started, FieldUnit, FieldWayIn)
+				set(started, FieldAddress, FieldUnit, FieldWayIn)
 			case n.departed:
-				set("departed", FieldUnit, FieldWayIn)
+				set("departed", FieldAddress, FieldUnit, FieldWayIn)
 			default:
-				set("", FieldUnit, FieldWayIn)
+				set("", FieldAddress, FieldUnit, FieldWayIn)
 			}
-			set("not_yet", FieldAddress)
 		} else {
 			set("not_delivery", FieldAddress, FieldUnit, FieldWayIn)
 		}
 		return e
+	}
+	if o.Kind == KindParcel {
+		return n.parcelWindow(e)
 	}
 	// goods: delivery or pickup
 	gone := "" // the contacts, until the order is the customer's
@@ -347,6 +397,45 @@ func (n *orderNow) window(mapZone bool) *OrderEdit {
 	return e
 }
 
+// parcelWindow is a parcel order's (Q13, GZ11): who gets it until it is
+// theirs; the address until the boxes go out for delivery (the unit and the
+// way in until delivered, as a delivery's); the pickup point until the
+// boxes are there. Its note is what the warehouse packs by and it has no
+// time: neither changes here.
+func (n *orderNow) parcelWindow(e *OrderEdit) *OrderEdit {
+	o := n.o
+	set := func(why string, fields ...string) {
+		for _, f := range fields {
+			e.Fields[f] = why
+		}
+	}
+	gone := ""
+	switch o.Fulfillment {
+	case "delivered":
+		gone = "delivered"
+	case "picked_up":
+		gone = "picked_up"
+	}
+	set(gone, FieldName, FieldPhone, FieldWechat, FieldTelegram, FieldLine, FieldWhatsapp)
+	set("parcel", FieldNote, FieldTime)
+	if o.ServiceType == "delivery" {
+		set(gone, FieldUnit, FieldWayIn)
+		out := gone
+		if out == "" && o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff" {
+			out = "sent_out"
+		}
+		set(out, FieldAddress)
+		return e
+	}
+	set("not_delivery", FieldAddress, FieldUnit, FieldWayIn)
+	at := gone
+	if at == "" && (n.shipStatus == "arrived" || o.Fulfillment != "none") {
+		at = "at_point"
+	}
+	set(at, FieldPoint)
+	return e
+}
+
 // OrderEditWindow says what of the order's details staff can change now.
 func (a *App) OrderEditWindow(ctx context.Context, orderID int64) (*OrderEdit, error) {
 	o, err := peekOrder(ctx, a.DB, orderID)
@@ -370,12 +459,35 @@ func (a *App) OrderEditWindow(ctx context.Context, orderID int64) (*OrderEdit, e
 		e.Slots = n.b.Slots(time.Now())
 	}
 	e.Zones = []Zone{}
-	if e.Why == "" && o.ServiceType == "delivery" && o.Kind == KindGoods && e.Fields[FieldAddress] == "" {
+	if e.Why == "" && (o.ServiceType == "delivery" || o.ServiceType == "home") && e.Fields[FieldAddress] == "" {
 		if e.Zones, err = loadZones(ctx, a.DB, o.BranchID, true); err != nil {
 			return nil, err
 		}
 	}
+	if why, ok := e.Fields[FieldPoint]; ok && why == "" {
+		if e.Points, err = activePoints(ctx, a.DB, o.BranchID); err != nil {
+			return nil, err
+		}
+	}
 	return e, nil
+}
+
+// activePoints are the store's pickup points a parcel can go to.
+func activePoints(ctx context.Context, q Querier, branchID int64) ([]*ParcelPoint, error) {
+	rows, err := q.Query(ctx, `SELECT `+pointCols+` FROM parcel_points WHERE branch_id=$1 AND active ORDER BY sort, id`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*ParcelPoint{}
+	for rows.Next() {
+		p, err := scanPoint(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // peekOrder reads the order's state the way lockOrder does, without holding
@@ -615,6 +727,29 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 		return ErrD(http.StatusUnprocessableEntity, "VALIDATION", "the delivery fee changes with the address only",
 			map[string]any{"field": "delivery_fee"})
 	}
+	// a parcel's pickup point: another of the store's, no money (GZ11)
+	var pointTo *int64
+	if in.PointID != nil {
+		why, has := win.Fields[FieldPoint]
+		if !has {
+			return errEditClosed(FieldPoint, "no_point")
+		}
+		if n.pointID == nil || *in.PointID != *n.pointID {
+			if why != "" {
+				return errEditClosed(FieldPoint, why)
+			}
+			var name string
+			err := tx.QueryRow(ctx, `SELECT name FROM parcel_points WHERE id=$1 AND branch_id=$2 AND active`, *in.PointID,
+				o.BranchID).Scan(&name)
+			if isNoRows(err) {
+				return ErrValidation("choose one of the pickup points")
+			} else if err != nil {
+				return err
+			}
+			changes = append(changes, FieldChange{Field: FieldPoint, From: n.pointName, To: name})
+			pointTo = in.PointID
+		}
+	}
 	if in.byCustomer && in.request == 0 && fm != nil && fm.zoneTo != fm.zoneFrom && n.subtotal < fm.minOrder {
 		// the customer's own change meets the new area's minimum (GZ4);
 		// staff may still say yes to a request that does not
@@ -703,6 +838,11 @@ func (a *App) editDetails(ctx context.Context, tx pgx.Tx, o *lockedOrder, in Ord
 	sets = append(sets, "details_changed_at=now()", "version=version+1", "updated_at=now()")
 	if _, err := tx.Exec(ctx, `UPDATE orders SET `+strings.Join(sets, ", ")+` WHERE id=$1`, args...); err != nil {
 		return wrap("change order details", err)
+	}
+	if pointTo != nil {
+		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET point_id=$2 WHERE order_id=$1`, o.ID, *pointTo); err != nil {
+			return err
+		}
 	}
 	if quote != nil {
 		quote.Changes = changes
@@ -865,12 +1005,36 @@ func (n *orderNow) newPlace(ctx context.Context, tx pgx.Tx, b *Branch, in OrderD
 		}
 	}
 	samePin := (m.lat == nil && n.lat == nil) || (m.lat != nil && n.lat != nil && *m.lat == *n.lat && *m.lng == *n.lng)
-	sameZone := b.ZoneMode == "map" || in.ZoneID == nil || (n.zoneID != nil && *in.ZoneID == *n.zoneID)
+	sameZone := n.homeFee() || b.ZoneMode == "map" || in.ZoneID == nil || (n.zoneID != nil && *in.ZoneID == *n.zoneID)
 	if line == n.address && samePin && placeName == n.placeName && sameZone {
 		return nil, nil
 	}
 	if why := win.Fields[FieldAddress]; why != "" {
 		return nil, errEditClosed(FieldAddress, why)
+	}
+	if n.homeFee() {
+		// a parcel to the door or a home visit: on the map, in one of the
+		// store's areas, at its fee (JY11, G7; findHome)
+		if in.DeliveryFee != nil {
+			return nil, ErrD(http.StatusUnprocessableEntity, "VALIDATION", "the fee follows the delivery area",
+				map[string]any{"field": "delivery_fee"})
+		}
+		if m.lat == nil {
+			return nil, Err(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "locate the address on the map")
+		}
+		loc, err := locate(ctx, tx, b, LatLng{*m.lat, *m.lng})
+		if err != nil {
+			return nil, err
+		}
+		if loc.Zone == nil {
+			return nil, ErrD(http.StatusUnprocessableEntity, "OUT_OF_ZONE", "this address is outside the area the store comes to",
+				map[string]any{"nearest": loc.Nearest})
+		}
+		m.zone = loc.Zone
+		if loc.DistanceM > 0 {
+			m.distance = &loc.DistanceM
+		}
+		return m, nil
 	}
 	if b.ZoneMode != "map" {
 		// the store picks the area from a list: the one named, else the
@@ -942,6 +1106,10 @@ func (n *orderNow) feeFor(b *Branch, moved *placeMove, in OrderDetailsInput, win
 		// no area to pick from a list: it stays where it was
 		f.zoneID, f.zoneTo = n.zoneID, n.zoneName
 	}
+	if n.o.Kind != KindGoods {
+		// a minimum is the goods' (GZ4): a parcel or a visit has none
+		f.minOrder = 0
+	}
 	if in.DeliveryFee != nil && (*in.DeliveryFee < 0 || *in.DeliveryFee > 100000000) {
 		return nil, ErrD(http.StatusUnprocessableEntity, "VALIDATION", "invalid delivery fee", map[string]any{"field": "delivery_fee"})
 	}
@@ -998,7 +1166,9 @@ func (n *orderNow) newTime(s string) (*time.Time, error) {
 // member's address when it was the order's, and with its pin in the
 // platform's address book. A customer's own address book is never written.
 func (n *orderNow) keepAddress(ctx context.Context, tx pgx.Tx, changes []FieldChange, moved *placeMove) error {
-	if n.orderType != TypeStaff || n.memberID == nil || n.o.ServiceType != "delivery" {
+	if n.orderType != TypeStaff || n.memberID == nil || n.o.ServiceType != "delivery" || n.o.Kind != KindGoods {
+		// a parcel's or a visit's address is kept as when it was placed:
+		// on the order only
 		return nil
 	}
 	m := &Member{ID: *n.memberID, AddressLine: n.address, AddressUnit: n.unit, AddressNote: n.wayIn, Lat: n.lat, Lng: n.lng,

@@ -89,6 +89,16 @@ function picked(p: Picked) {
   // a new spot asks again whether a fee is typed
   if (!win.value?.fee_typed) feeAsk.value = ''
 }
+// ---- a parcel's pickup point (GZ11): another of the store's, no money ----
+const hasPoint = computed(() => !!win.value && 'parcel_point' in win.value.fields)
+const pointNow = o.parcel?.point ?? null
+const pointId = ref<number | null>(pointNow?.id ?? null)
+const points = computed(() => {
+  const list = [...(win.value?.points ?? [])]
+  if (pointNow && !list.some(p => p.id === pointNow.id)) list.unshift(pointNow)
+  return list
+})
+const pointName = (id: number | null) => points.value.find(p => p.id === id)?.name ?? ''
 const placeChanged = computed(() => !!place.value && (place.value.picked || place.value.line.trim() !== o.address_line ||
   (!mapZone.value && zoneId.value !== (win.value?.zone_id ?? null))))
 
@@ -159,6 +169,7 @@ const changes = computed(() => {
   if (placeChanged.value) out.push({ field: 'address_line', from: o.address_line, to: place.value!.line.trim() })
   add('address_unit', was.address_unit, f.address_unit)
   add('address_note', was.address_note, f.address_note)
+  if (hasPoint.value && pointId.value !== (pointNow?.id ?? null)) out.push({ field: 'parcel_point', from: pointNow?.name ?? '', to: pointName(pointId.value) })
   add('note', was.note, f.note)
   if (f.scheduled_for !== was.scheduled_for) out.push({ field: 'scheduled_for', from: was.scheduled_for, to: f.scheduled_for })
   return out
@@ -192,7 +203,8 @@ async function save() {
       Object.assign(body, placeBody())
       // the amount staff saw: another one now is refused (QUOTE_CHANGED)
       if (quote.value?.money) body.expected_total = quote.value.money.total_to
-    } else body[c.field] = c.to
+    } else if (c.field === 'parcel_point') body.point_id = pointId.value
+    else body[c.field] = c.to
   }
   busy.value = true; error.value = ''
   try {
@@ -220,6 +232,9 @@ function problem(e: unknown): string {
 }
 const memberNo = o.member_no ? String(o.member_no).padStart(6, '0') : ''
 const delivers = o.service_type === 'delivery' || o.service_type === 'home'
+// a home visit's place is where the person goes, its fee the fee for coming
+const visit = o.kind === 'service'
+const nameOf = (f: string) => visit && f === 'address_line' ? t('oe.home.address') : fieldName(f)
 </script>
 
 <template>
@@ -251,7 +266,7 @@ const delivers = o.service_type === 'delivery' || o.service_type === 'home'
           <section v-if="delivers" class="oe-sec">
             <h3>{{ t('oe.sec.place') }}</h3>
             <div class="field" :class="{ chg: placeChanged }">
-              <span>{{ fieldName('address_line') }}<template v-if="win.zone_name"> · {{ win.zone_name }}</template>
+              <span>{{ nameOf('address_line') }}<template v-if="win.zone_name"> · {{ win.zone_name }}</template>
                 <i v-if="placeChanged">{{ t('oe.was', { s: o.address_line }) }}</i></span>
               <div v-if="!place" class="row between wrap" style="gap:8px">
                 <AddrText :o="o" />
@@ -270,7 +285,7 @@ const delivers = o.service_type === 'delivery' || o.service_type === 'home'
               </template>
               <small v-if="why('address_line')" class="muted" data-testid="oe-why-address">{{ whyText(o, 'address_line', why('address_line')) }}</small>
               <small v-else-if="win.fee_typed" class="muted" data-testid="oe-fee-hint">{{ t('oe.m.rider_hint') }}</small>
-              <small v-else-if="win.zone_name" class="muted">{{ t('oe.m.zone_hint', { zone: win.zone_name }) }}</small>
+              <small v-else-if="win.zone_name" class="muted">{{ t(visit ? 'oe.m.zone_hint_home' : 'oe.m.zone_hint', { zone: win.zone_name }) }}</small>
             </div>
             <!-- the money of the new place (§6, mockup 04) -->
             <div v-if="placeChanged" class="oe-money" data-testid="oe-money">
@@ -286,13 +301,13 @@ const delivers = o.service_type === 'delivery' || o.service_type === 'home'
                 <div v-if="quote.money.zone_from !== quote.money.zone_to" class="oe-m-row" data-testid="oe-m-zone"><span>{{ t('oe.m.zone') }}</span>
                   <span><s class="muted">{{ zoneName(quote.money.zone_from) }}</s> → <b>{{ zoneName(quote.money.zone_to) }}</b></span></div>
                 <template v-if="moneyMoves">
-                  <div class="oe-m-row" data-testid="oe-m-fee"><span>{{ t('oe.m.fee') }}<em v-if="quote.money.fee_typed">{{ t('oe.m.typed') }}</em></span>
+                  <div class="oe-m-row" data-testid="oe-m-fee"><span>{{ t(visit ? 'oe.m.fee_home' : 'oe.m.fee') }}<em v-if="quote.money.fee_typed">{{ t('oe.m.typed') }}</em></span>
                     <span><s class="muted">{{ cash(quote.money.fee_from) }}</s> → <b>{{ cash(quote.money.fee_to) }}</b></span></div>
                   <div v-if="quote.money.fee_off_from || quote.money.fee_off_to" class="oe-m-row" data-testid="oe-m-off"><span>{{ t('oe.m.fee_off') }}</span>
                     <span><s class="muted">−{{ cash(quote.money.fee_off_from) }}</s> → <b>−{{ cash(quote.money.fee_off_to) }}</b></span></div>
                   <div class="oe-m-row big" data-testid="oe-m-total"><span>{{ t('oe.m.total') }}</span>
                     <span><s class="muted">{{ cash(quote.money.total_from) }}</s> → <b>{{ cash(quote.money.total_to) }}</b></span></div>
-                  <div v-if="quote.money.collect_from !== quote.money.collect_to" class="oe-m-row" data-testid="oe-m-collect"><span>{{ t('oe.m.collect') }}</span>
+                  <div v-if="quote.money.collect_from !== quote.money.collect_to" class="oe-m-row" data-testid="oe-m-collect"><span>{{ t(visit ? 'oe.m.collect_home' : 'oe.m.collect') }}</span>
                     <span><s class="muted">{{ cash(quote.money.collect_from) }}</s> → <b>{{ cash(quote.money.collect_to) }}</b></span></div>
                   <div v-if="quote.money.credit_back > 0" class="oe-m-row" data-testid="oe-m-credit"><span>{{ t('oe.m.credit_back') }}</span><b>{{ cash(quote.money.credit_back) }}</b></div>
                   <div v-if="quote.money.overpaid_to > quote.money.overpaid_from" class="oe-m-row warn" data-testid="oe-m-over"><span>{{ t('oe.m.overpaid') }}</span><b>{{ cash(quote.money.overpaid_to - quote.money.overpaid_from) }}</b></div>
@@ -308,8 +323,18 @@ const delivers = o.service_type === 'delivery' || o.service_type === 'home'
               <small v-if="why('address_note')" class="muted">{{ whyText(o, 'address_note', why('address_note')) }}</small></label>
           </section>
 
-          <!-- the order -->
-          <section class="oe-sec">
+          <!-- a parcel's pickup point -->
+          <section v-if="hasPoint" class="oe-sec">
+            <h3>{{ fieldName('parcel_point') }}</h3>
+            <label class="field" :class="{ chg: changed('parcel_point') }"><span>{{ fieldName('parcel_point') }}<i v-if="changed('parcel_point')">{{ t('oe.was', { s: valueText('x', pointNow?.name ?? '') }) }}</i></span>
+              <select v-model="pointId" :disabled="!open('parcel_point')" data-testid="oe-point">
+                <option v-for="p in points" :key="p.id" :value="p.id">{{ p.name }}<template v-if="p.address"> · {{ p.address }}</template></option>
+              </select>
+              <small v-if="why('parcel_point')" class="muted" data-testid="oe-why-point">{{ whyText(o, 'parcel_point', why('parcel_point')) }}</small></label>
+          </section>
+
+          <!-- the order: a parcel keeps its note and has no time -->
+          <section v-if="o.kind !== 'parcel'" class="oe-sec">
             <h3>{{ t('oe.sec.order') }}</h3>
             <label class="field" :class="{ chg: changed('note') }"><span>{{ fieldName('note') }}<i v-if="changed('note')">{{ t('oe.was', { s: valueText('note', was.note) }) }}</i></span>
               <textarea v-model="f.note" rows="2" maxlength="300" :disabled="!open('note')" data-testid="oe-note"></textarea>
@@ -336,7 +361,7 @@ const delivers = o.service_type === 'delivery' || o.service_type === 'home'
       </div>
       <div v-if="win && !win.why" class="sheet-foot stack" data-testid="oe-sum">
         <b>{{ !changes.length ? t('oe.sum_none') : moneyMoves ? t('oe.sum_money', { n: changes.length, s: cash(quote!.money!.total_to) }) : t('oe.sum', { n: changes.length }) }}</b>
-        <div v-for="c in changes" :key="c.field" class="small">{{ fieldName(c.field) }}: <s class="muted">{{ valueText(c.field, c.from, o.timezone) }}</s> → <b>{{ valueText(c.field, c.to, o.timezone) }}</b></div>
+        <div v-for="c in changes" :key="c.field" class="small">{{ nameOf(c.field) }}: <s class="muted">{{ valueText(c.field, c.from, o.timezone) }}</s> → <b>{{ valueText(c.field, c.to, o.timezone) }}</b></div>
         <div v-if="changes.length" class="small muted">{{ t('oe.tell', { s: told }) }}</div>
         <div v-if="changes.length && !f.reason" class="small" style="color:var(--warn)">{{ t('oe.r.pick') }}</div>
         <button class="btn primary block" :disabled="!canSave" data-testid="oe-save" @click="save">{{ t('save') }}</button>

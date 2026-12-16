@@ -46,8 +46,11 @@ type CustomerDetailsInput struct {
 	AddressID       *int64  `json:"address_id"`
 	AddressUnit     *string `json:"address_unit"`
 	AddressNote     *string `json:"address_note"`
-	Note            *string `json:"note"`
-	ScheduledFor    *string `json:"scheduled_for"`
+	// PointID is another of the store's pickup points, for a parcel picked
+	// up at one (GZ11).
+	PointID      *int64  `json:"point_id"`
+	Note         *string `json:"note"`
+	ScheduledFor *string `json:"scheduled_for"`
 	// ExpectedTotal is the amount to pay the quote showed; another answers
 	// 409 QUOTE_CHANGED.
 	ExpectedTotal *int64 `json:"expected_total"`
@@ -55,12 +58,14 @@ type CustomerDetailsInput struct {
 
 // CustomerEdit says what the customer can change of their order now (§7).
 type CustomerEdit struct {
-	// Mode: direct (the store has not accepted the order: a change counts
-	// at once) or request (the store says yes first); "" when nothing can
-	// be changed, Why says why: platform, dine_in, parcel, not_goods,
-	// closed, on_the_way (tell the rider), failed (the store calls),
-	// delivered, picked_up, pending (a request waits), limit (no changes
-	// left: contact the store).
+	// Mode: direct (the store has not accepted the order, or it is a parcel
+	// or a home visit: a change counts at once) or request (the store says
+	// yes first); "" when nothing can be changed, Why says why: platform,
+	// dine_in, parcel_return, not_goods (a visit at the store), too_late (a
+	// home visit within ChangeMin of its start, or on the way), closed,
+	// on_the_way (tell the rider), failed (the store calls), delivered,
+	// picked_up, pending (a request waits), limit (no changes left: contact
+	// the store).
 	Mode string `json:"mode"`
 	Why  string `json:"why,omitempty"`
 	// Fields gives each field "" when it can be changed, otherwise why not
@@ -78,6 +83,10 @@ type CustomerEdit struct {
 	// AddressID is the customer's saved address the order goes to, if it
 	// still is one.
 	AddressID *int64 `json:"address_id"`
+	// PointID is a parcel's pickup point; Points the store's points it can
+	// move to (GZ11).
+	PointID *int64         `json:"point_id,omitempty"`
+	Points  []*ParcelPoint `json:"points,omitempty"`
 }
 
 // customerFields closes what the customer may not change themselves (§4.1):
@@ -91,9 +100,20 @@ func (n *orderNow) customerFields(win *OrderEdit, mapZone bool) {
 			}
 		}
 	}
-	if !mapZone && win.Fields[FieldAddress] == "" {
+	if !mapZone && !n.homeFee() && win.Fields[FieldAddress] == "" {
 		win.Fields[FieldAddress] = "no_map"
 	}
+}
+
+// visitTooLate says a home visit is past what its customer changes
+// themselves: the store's ChangeMin before it starts, or someone set off
+// (Q14).
+func (n *orderNow) visitTooLate(b *Branch) bool {
+	if n.serviceStatus != SvcPending && n.serviceStatus != SvcBooked {
+		return true
+	}
+	return n.departed || n.startsAt == nil ||
+		!time.Now().Add(time.Duration(b.booking().ChangeMin)*time.Minute).Before(*n.startsAt)
 }
 
 // customerEdit is what the customer can change of the order now.
@@ -115,8 +135,11 @@ func (a *App) customerEdit(ctx context.Context, q Querier, n *orderNow) (*Custom
 	switch {
 	case win.Why != "":
 		e.Why = win.Why
-	case o.Kind != KindGoods:
+	case o.Kind == KindService && o.ServiceType != "home", o.Kind != KindGoods && o.Kind != KindParcel && o.Kind != KindService:
+		// a visit at the store has no place to change
 		e.Why = "not_goods"
+	case o.Kind == KindService && n.visitTooLate(b):
+		e.Why = "too_late"
 	case o.ServiceType == "delivery" && (o.Fulfillment == "out_for_delivery" || o.Fulfillment == "arrived"):
 		e.Why = "on_the_way"
 	case o.ServiceType == "delivery" && o.Fulfillment == "delivery_failed":
@@ -134,12 +157,24 @@ func (a *App) customerEdit(ctx context.Context, q Querier, n *orderNow) (*Custom
 		for _, f := range EditFields {
 			e.Fields[f] = e.Why
 		}
+		if _, has := e.Fields[FieldPoint]; has {
+			e.Fields[FieldPoint] = e.Why
+		}
 		return e, nil
 	}
 	n.customerFields(win, mapZone)
 	e.Mode = "request"
-	if o.Acceptance == "pending" {
+	if o.Acceptance == "pending" || o.Kind != KindGoods {
+		// a parcel or a home visit changes at once while it can (Q13, Q14):
+		// nobody cooks it or carries it yet
 		e.Mode = "direct"
+	}
+	e.PointID = n.pointID
+	if e.Fields[FieldPoint] == "" && o.Kind == KindParcel && o.ServiceType == "pickup" {
+		var err error
+		if e.Points, err = activePoints(ctx, q, o.BranchID); err != nil {
+			return nil, err
+		}
 	}
 	have := map[string]string{"wechat": n.wechat, "telegram": n.telegram, "line": n.line, "whatsapp": n.whatsapp}
 	for _, f := range ContactFields {
@@ -197,7 +232,7 @@ func (a *App) CustomerEditWindow(ctx context.Context, token, phone string) (*Cus
 func customerInput(ctx context.Context, q Querier, phone string, in CustomerDetailsInput) (OrderDetailsInput, error) {
 	d := OrderDetailsInput{CustomerName: in.CustomerName, ContactPhone: in.ContactPhone, ContactWechat: in.ContactWechat,
 		ContactTelegram: in.ContactTelegram, ContactLine: in.ContactLine, ContactWhatsapp: in.ContactWhatsapp,
-		AddressUnit: in.AddressUnit, AddressNote: in.AddressNote, Note: in.Note, ScheduledFor: in.ScheduledFor,
+		AddressUnit: in.AddressUnit, AddressNote: in.AddressNote, PointID: in.PointID, Note: in.Note, ScheduledFor: in.ScheduledFor,
 		ExpectedTotal: in.ExpectedTotal, Reason: "customer", byCustomer: true}
 	if in.AddressID == nil {
 		return d, nil

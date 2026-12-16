@@ -218,6 +218,7 @@ brian 的要求：
 - 新表 `order_changes`（只追加）：订单、门店、谁改的（店员 / 顾客 / 接口密钥）、原因、改了哪些字段（改前改后）、配送区和应付改前改后、通知了谁、骑手已看时间（只有这一列能后补）、对应的申请。
 - 新表 `order_change_requests`（第二批）：订单、顾客、新值、报价（配送费和应付改前改后）、状态（待确认 / 同意 / 不同意 / 过时 / 撤回）、原因、到期时间、谁定的。
 - `audit_logs` 照写：`order.details_changed`、`order.change_requested|accepted|rejected|expired|withdrawn`。
+- 改不了的原因（`EDIT_CLOSED` 的 `why`）第二批下①加了：`sent_out`（集运包裹已出门派送）、`at_point`（已到自提点）、`parcel_return`（退回卖家的包裹）、`no_point`（这单没有自提点）、`too_late`（离上门时间太近，顾客）；集运单的备注和时间是 `parcel`。
 - 金额流水种类 `address`（第二批）。顾客消息 `sys.order.details_changed`、`change_accepted`、`change_rejected`、`change_expired`；骑手推送 `sys.push.rider.details_changed`。
 - 商家后台：`POST /merchant/orders/:id/details`（带 `expected_version`、`Idempotency-Key`）、`POST .../details/quote`（第二批）、`GET .../changes`、`POST .../change-requests/:rid/accept|reject`（第二批）。顾客：`POST /customer/orders/:token/details`、`.../details/quote`、`DELETE .../change-request`（第二批）。骑手：任务里带最近的改动，`POST /rider/tasks/:id/changes-seen`。平台：`GET /admin/orders/:id/changes`（只读）。
 - 所有写都在一个事务里：锁订单 → 检查截止 → 写订单 → （第二批）重算金额 → 写改动记录和审计 → 通知（事务提交后推送）。
@@ -345,3 +346,27 @@ brian 的要求：
 - **订单结束（取消、拒单）作废的申请不给顾客发消息**，订单结束的消息已经说了；过时和骑手取走的会发。
 - **顾客自己直接改的不给顾客自己发消息**；店里照样看到“资料已改”。
 - **选了新地址就带上它的联系人和电话**（地址簿那条有的话），顾客可以再改。
+
+### 16.5 第二批下①（集运单改地址和自提点、上门服务改地址，第 9 节）
+
+- 没有迁移。规则 **GZ11**（集运单）、**GZ12**（上门服务），样例 **GZ-S10**、**GZ-S11**，PRICING_CHECK.md 第 3 节第 86 格；余额样例 **B-S56**（BALANCE_CHECK.md）。
+- 后端 `internal/app/order_edit.go`：
+  - 集运单的窗口（`parcelWindow`）：收件人、电话、联系方式到签收 / 取走前；送货上门的地址到“出门派送”（`fulfillment` 不再是没开始 / 等交接）前，门牌和怎么走到签收前；自提单的自提点（新字段 `parcel_point`，接口 `point_id`）到包裹到点（`parcel_shipments.status = arrived`）或开始取件前。备注、时间回 `parcel`（集运单不改）；退回卖家的单整单 `parcel_return`；取消、退回的单 `closed`；商品单带 `point_id` 回 `no_point`。窗口带这家店现在开着的自提点 `points`。
+  - 上门服务：地址、门牌、怎么走都到有人出发（`service_trips.departed`）前（`departed`），开始服务后 `service_started`；去掉了第一批的 `not_yet`。
+  - 集运单和上门服务（`homeFee`）的新地址**一律按地图找区**（窗口 `map_zone = true`），必须有图钉、在店里的某个区里（区外 `OUT_OF_ZONE`，不带 `fee_typed`），上门费按那个区的价（JY11、G7），**不能手填**（带了配送费回 `VALIDATION`），不看起送价。金额照样走 `loadMoney` → `withFee` → `saveMoney`：集运单只有上门费那一行变（运费、附加服务、保价不动）；上门服务的上门费不交税（C7），满减照存下的，免上门费活动全免新费。收钱照 GZ7（P1、P4、P6），流水 `address`。
+  - 换自提点：只能换到这家店开着的自提点（别的店的、停用的回 `VALIDATION`），一样的回 `NOTHING_CHANGED`；改 `parcel_shipments.point_id`，不动钱（自提 0 元）；改动记录写两个自提点的名字。
+- `internal/app/order_change_requests.go`：顾客改集运单和上门服务**都是直接生效**（不走申请）。上门服务顾客能改到店里改约的截止（`ChangeMin`）前，过了 `too_late`；到店的服务单 `not_goods`。集运单的顾客能换自提点、改送货地址（只能从自己的地址簿选）、收件人和电话。
+- 页面：
+  - 商家：集运单详情（`ParcelOrderPanel.vue`）和服务订单详情（`ServiceOrderPanel.vue`）加“改资料”，打开同一个改资料面板（`OrderEditPanel.vue`）；集运单多一个“自提点”下拉，不显示备注和时间；上门服务的地址叫“上门地址”、费叫“上门费”。两个详情都显示“原地址”。服务订单详情加了改资料入口（原来排在下②）。
+  - 顾客：集运单（`ParcelOrderCard.vue`）和上门服务（`ServiceOrderCard.vue`）卡片显示原地址；订单页“换自提点或改电话”（集运自提）、“改地址和电话”（集运送货、上门），面板里“取件人”“到哪个自提点取”“上门地址”“上门费”，提示“改了马上生效”。
+  - 12 种语言（`oe.why.sent_out|at_point|parcel_return|no_point`、`oe.c.*_point|*_home`、`oe.m.*_home`、`of.parcel_point`，系统文案 `sys.order.field.parcel_point`）。
+- 测试：`internal/pricing/check_test.go` 的 GZ-S10、GZ-S11；`internal/app/order_edit_home_test.go`（GZ-S10、GZ-S11 每步 `checked`，B-S56 `walletClean`）；`internal/httpapi/order_edit_parcel_test.go`（店员和顾客按 `point_id` 换自提点、停用和别家的点、到点后两边都关）；e2e `e2e/order_edit4.cjs`（CI 第 3 组）。
+
+我定的（brian 没单独说的）：
+
+- **集运单和上门服务顾客改都直接生效**，不用商家同意：集运单还没出门、上门还没出发，改了店里照着做就行，钱照规则自动算；次数照样算在每单 2 次里。
+- **送货上门和自提不互换**（同外卖不改自取）：要动线路的派送方式和费用，取消重下更清楚。
+- **集运单的备注和时间不在这里改**（集运单没有预约时间，备注是打包要求，打包台已经在用）。
+- **收件人的证件（清关资料）不在这里改**，照集运现有做法另外处理。
+- **地址在“出门派送”就关**，派送失败也不再打开（快递送的，地址已经交给快递）；自提点在包裹到点前都能换。
+- **上门服务改地址不单独推送给出发的人**：他们出发时在任务里看到的就是新地址；店里照样看到“资料已改”和原地址。改约和改地址分开做（改约照旧在“改约”里）。

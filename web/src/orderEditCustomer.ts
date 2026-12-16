@@ -10,13 +10,20 @@ export const SELF_EDITS = 2
 extend({
   'oe.c.btn': ['改地址或电话', 'Change address or phone'],
   'oe.c.btn_pickup': ['改取餐人或电话', 'Change name or phone'],
+  'oe.c.btn_point': ['换自提点或改电话', 'Change pickup point or phone'],
   'oe.c.left_n': ['还能自己改 {n} 次', '{n} change(s) left'],
   'oe.c.title': ['改地址和电话', 'Change address and phone'],
   'oe.c.title_pickup': ['改取餐人和电话', 'Change name and phone'],
+  'oe.c.title_point': ['换自提点和改电话', 'Change pickup point and phone'],
+  'oe.c.point': ['到哪个自提点取', 'Pick up at'],
+  'oe.c.home': ['上门地址', 'Visit address'],
   'oe.c.direct': ['商家还没接单，改了马上生效。每单能自己改 {max} 次，还剩 {n} 次。', 'The store has not accepted the order yet: a change counts at once. You can change an order {max} times yourself; {n} left.'],
+  'oe.c.direct_now': ['改了马上生效。每单能自己改 {max} 次，还剩 {n} 次。', 'A change counts at once. You can change an order {max} times yourself; {n} left.'],
   'oe.c.request': ['商家已接单，改了要等商家同意（{m} 分钟内）。每单能自己改 {max} 次，还剩 {n} 次。', 'The store has your order: it agrees first (within {m} min). You can change an order {max} times yourself; {n} left.'],
   'oe.c.name': ['收货人', 'Recipient'],
   'oe.c.name_pickup': ['取餐人', 'Who picks up'],
+  'oe.c.name_point': ['取件人', 'Who collects it'],
+  'oe.c.name_home': ['联系人', 'Contact'],
   'oe.c.phone': ['电话', 'Phone'],
   'oe.c.where': ['送到哪里', 'Deliver to'],
   'oe.c.where_hint': ['从地址簿选，或在地图上点', 'Pick from your addresses, or on the map'],
@@ -30,10 +37,12 @@ extend({
   'oe.c.asap': ['尽快', 'As soon as possible'],
   'oe.c.was': ['原来 {s}', 'was {s}'],
   'oe.c.fee_same': ['配送费 {fee} 不变', 'Delivery fee {fee}, unchanged'],
+  'oe.c.fee_same_home': ['上门费 {fee} 不变', 'Home visit fee {fee}, unchanged'],
   'oe.c.total': ['应付 {s}', 'To pay {s}'],
   'oe.c.farther': ['远了一点', 'A little farther'],
   'oe.c.nearer': ['近了一点', 'A little nearer'],
   'oe.c.fee_move': ['配送费 {from} → {to}，应付 {t0} → {t1}', 'Delivery fee {from} → {to}; to pay {t0} → {t1}'],
+  'oe.c.fee_move_home': ['上门费 {from} → {to}，应付 {t0} → {t1}', 'Home visit fee {from} → {to}; to pay {t0} → {t1}'],
   'oe.c.credit_back': ['{s} 退回你的店铺余额', '{s} goes back to your store balance'],
   'oe.c.save': ['保存', 'Save'],
   'oe.c.send': ['发给商家确认', 'Send to the store'],
@@ -54,6 +63,9 @@ extend({
   'oe.c.why.accepted': ['商家已接单，备注和时间请联系商家改', 'The store has your order: ask the store to change the note or time'],
   'oe.c.why.no_map': ['地址请联系商家改', 'Ask the store to change the address'],
   'oe.c.why.other': ['现在不能改了', 'This cannot change now'],
+  'oe.c.why.too_late': ['离上门时间太近了，要改地址请联系商家', 'Too close to the visit: contact the store to change the address'],
+  'oe.c.why.sent_out': ['包裹已经派送出门，地址不能改了', 'The parcel is out for delivery: the address cannot change'],
+  'oe.c.why.at_point': ['包裹已经到自提点了，不能换了', 'The parcel is at the pickup point: it cannot move'],
   // the request on the order page
   'oe.c.rq.head': ['改资料申请 · 等商家确认', 'Change request · waiting for the store'],
   'oe.c.rq.head_addr': ['改地址申请 · 等商家确认', 'Address change · waiting for the store'],
@@ -75,11 +87,27 @@ extend({
 const OPEN = ['pending_acceptance', 'scheduled', 'preparing', 'awaiting_rider', 'ready_for_pickup']
 // selfEditState is what the order page offers: the entry, the rider to tell,
 // the store to contact (no changes left), or nothing.
+// A parcel changes until its boxes go out or reach the point (GZ11); a
+// home visit until someone sets off (GZ12; the server also keeps the store's
+// time before the visit).
+const PARCEL_OPEN = ['parcel_requested', 'parcel_quoted', 'parcel_checking', 'parcel_expired', 'parcel_ready', 'parcel_transit', 'parcel_arrived']
 export function selfEditState(o: Order): 'open' | 'rider' | 'limit' | '' {
-  if (o.kind !== 'goods' || o.service_type === 'dine_in' || o.order_type === 'platform') return ''
+  if (o.service_type === 'dine_in' || o.order_type === 'platform') return ''
+  const left = () => (o.customer_edits ?? 0) >= SELF_EDITS ? 'limit' : 'open'
+  if (o.kind === 'parcel') {
+    if (o.parcel?.kind !== 'ship') return ''
+    if (o.delivery && o.display_status === 'parcel_delivering') return 'rider'
+    return PARCEL_OPEN.includes(o.display_status) ? left() : ''
+  }
+  if (o.kind === 'service') {
+    const s = o.service
+    if (o.service_type !== 'home' || !s || !['pending', 'booked'].includes(s.status) || (s.trips ?? []).some(x => x.departed_at)) return ''
+    return left()
+  }
+  if (o.kind !== 'goods') return ''
   if (o.delivery && ['out_for_delivery', 'rider_arrived'].includes(o.display_status)) return 'rider'
   if (!OPEN.includes(o.display_status) || o.change_request?.status === 'pending') return ''
-  return (o.customer_edits ?? 0) >= SELF_EDITS ? 'limit' : 'open'
+  return left()
 }
 
 // why a request ended or was turned down, as the customer reads it
