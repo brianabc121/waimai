@@ -63,6 +63,11 @@ func TestComposePassesConfig(t *testing.T) {
 			t.Errorf("docker-compose.yml does not pass %s on", m[1])
 		}
 	}
+	// Unset, the setting falls back to config.go's default (secure on an
+	// https site), not to a false of compose's own (review 5b80f72 B33-11).
+	if !regexp.MustCompile(`(?m)^      COOKIE_SECURE: \$\{COOKIE_SECURE:-\}$`).Match(compose) {
+		t.Error("docker-compose.yml gives COOKIE_SECURE a default of its own")
+	}
 }
 
 // L61: a DATABASE_URL in the keyword form stays one pgx can read, with the
@@ -112,6 +117,7 @@ func TestProductionProblems(t *testing.T) {
 		"codes echoed":         func(c *Config) { c.OTPDevEcho = true },
 		"news from inside":     func(c *Config) { c.NewsFetchLocal = true },
 		"AIs from inside":      func(c *Config) { c.GeoTrustLocal = true },
+		"webhooks inside":      func(c *Config) { c.WebhookLocal = true },
 		"stub maps":            func(c *Config) { c.GoogleMapsKey = "stub" },
 		"stub 17track":         func(c *Config) { c.Track17Key = "stub" },
 		"stub vision":          func(c *Config) { c.MenuVisionModel = "stub" },
@@ -128,8 +134,22 @@ func TestProductionProblems(t *testing.T) {
 			t.Errorf("%s: %v", name, p)
 		}
 	}
-	// a database elsewhere that checks the certificate is fine
+	// the storage endpoint as storage reads it: an R2 account id or a host
+	// with no scheme is https (review 5b80f72 B33-3)
+	for _, end := range []string{"0123456789abcdef0123456789abcdef", "s3.amazonaws.com", "https://s3.amazonaws.com"} {
+		c := good
+		c.S3Endpoint = end
+		if p := c.ProductionProblems(); len(p) != 0 {
+			t.Errorf("S3_ENDPOINT=%s: %v", end, p)
+		}
+	}
 	c := good
+	c.S3Endpoint = "http://s3.example.com"
+	if p := c.ProductionProblems(); len(p) != 1 {
+		t.Errorf("a plain storage address outside: %v", p)
+	}
+	// a database elsewhere that checks the certificate is fine
+	c = good
 	c.DatabaseURL = "postgres://u:p@db.example.com:5432/w?sslmode=verify-full"
 	if p := c.ProductionProblems(); len(p) != 0 {
 		t.Fatalf("verify-full: %v", p)

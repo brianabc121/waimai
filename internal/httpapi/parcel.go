@@ -50,6 +50,8 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 	api.GET(st+"/unknown", s.parcelUnknown)
 	api.POST(st+"/unknown/:pid/claim", s.limit(s.publicWrites), s.parcelClaim)
 	api.POST(st+"/estimate", s.limit(s.publicWrites), s.parcelEstimate)
+	// the store's page: its lines priced for a parcel the customer describes
+	api.GET(st+"/quote", s.limit(s.publicWrites), s.parcelQuote)
 	api.POST(st+"/request", s.limit(s.publicWrites), s.parcelRequest)
 	api.GET("/me/parcel-stores", s.myParcelStores)
 	api.GET("/me/parcel-photos/:id", s.myParcelPhoto)

@@ -66,11 +66,13 @@ type Store interface {
 	// PresignGet answers an address that reads a private object until ttl passes.
 	PresignGet(ctx context.Context, b Bucket, key string, ttl time.Duration) (string, error)
 	Head(ctx context.Context, b Bucket, key string) (Info, error)
-	// Get reads at most max bytes from the start of the object. With match
-	// (an ETag from Head) it reads that version only, else ErrChanged.
+	// Get reads at most max bytes from the start of the object (max 0: all
+	// of it). With match (an ETag from Head) it reads that version only,
+	// else ErrChanged.
 	Get(ctx context.Context, b Bucket, key string, max int64, match string) ([]byte, error)
-	// GetRange reads n bytes from off (fewer at the end of the object): a
-	// piece of a sealed file of a conversation, read through this server.
+	// GetRange reads n bytes from off (fewer at the end of the object, none
+	// from the end on): a piece of a sealed file of a conversation, read
+	// through this server.
 	GetRange(ctx context.Context, b Bucket, key string, off, n int64) ([]byte, error)
 	Put(ctx context.Context, b Bucket, key, mime, cacheControl string, body []byte) error
 	// Open reads a whole object as it comes, for files too large to hold in

@@ -916,7 +916,7 @@ func geoAnalyze(text string, cites []aiCitation, site *geoSite, brands []geoBran
 		}
 	}
 	for _, n := range geoPlatformNames {
-		if geoFind(text, n) >= 0 {
+		if i, _ := geoFind(text, n); i >= 0 {
 			an.Named = true
 			break
 		}
@@ -926,9 +926,11 @@ func geoAnalyze(text string, cites []aiCitation, site *geoSite, brands []geoBran
 			if !geoNameable(n) {
 				continue
 			}
-			if i := geoFind(text, n); i >= 0 {
+			// the length of what was found, not of the name as kept (it may
+			// have spaces at its ends; review 5b80f72 B27-9)
+			if i, m := geoFind(text, n); i >= 0 {
 				add(b.ID)
-				an.Quotes[strconv.FormatInt(b.ID, 10)] = geoSentence(text, i, len(n))
+				an.Quotes[strconv.FormatInt(b.ID, 10)] = geoSentence(text, i, m)
 				break
 			}
 		}
@@ -954,12 +956,13 @@ func geoNameable(n string) bool {
 	return utf8.RuneCountInString(n) >= 4
 }
 
-// geoFind is where name first is in text (a byte offset), -1 when it is
-// not: letters without regard to case and as whole words, Chinese as it is.
-func geoFind(text, name string) int {
+// geoFind is where name first is in text (a byte offset) and how many
+// bytes of text it takes, -1 when it is not: letters without regard to
+// case and as whole words, Chinese as it is.
+func geoFind(text, name string) (int, int) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return -1
+		return -1, 0
 	}
 	lt, ln := strings.ToLower(text), strings.ToLower(name)
 	if len(lt) != len(text) {
@@ -970,7 +973,7 @@ func geoFind(text, name string) int {
 	for from := 0; from < len(lt); {
 		i := strings.Index(lt[from:], ln)
 		if i < 0 {
-			return -1
+			return -1, 0
 		}
 		i += from
 		before, _ := utf8.DecodeLastRuneInString(lt[:i])
@@ -978,11 +981,11 @@ func geoFind(text, name string) int {
 		first, _ := utf8.DecodeRuneInString(ln)
 		last, _ := utf8.DecodeLastRuneInString(ln)
 		if (i == 0 || !letter(first) || !letter(before)) && (i+len(ln) == len(lt) || !letter(last) || !letter(after)) {
-			return i
+			return i, len(ln)
 		}
 		from = i + len(ln)
 	}
-	return -1
+	return -1, 0
 }
 
 // geoSentence is the sentence of text around the name at [at, at+n), at
@@ -992,6 +995,8 @@ func geoFind(text, name string) int {
 var geoMarks = regexp.MustCompile(`[ \t]*(\[\d+\])+|\*\*|__`)
 
 func geoSentence(text string, at, n int) string {
+	at = max(0, min(at, len(text)))
+	n = max(0, min(n, len(text)-at))
 	start := 0
 	if i := strings.LastIndexAny(text[:at], "。！？!?\n"); i >= 0 {
 		_, w := utf8.DecodeRuneInString(text[i:])
@@ -1009,10 +1014,13 @@ func geoSentence(text string, at, n int) string {
 		end = at + n + i + 1
 	}
 	s := text[start:end]
-	trimmed := strings.TrimLeft(s, " \t*-•#>")
+	// the list's and heading's marks before it, never into the name (a
+	// store called "#1 Burger"; review 5b80f72 B27-1)
+	lead := min(len(s)-len(strings.TrimLeft(s, " \t*-•#>")), at-start)
+	trimmed := s[lead:]
 	// without the answer's marks (bold, the [1] of a cited page), and where
 	// the name is in what is kept, in characters
-	off := at - start - (len(s) - len(trimmed))
+	off := at - start - lead
 	before, after := geoMarks.ReplaceAllString(trimmed[:off], ""), geoMarks.ReplaceAllString(trimmed[off:], "")
 	pos := utf8.RuneCountInString(before)
 	rs := []rune(strings.TrimSpace(before + after))

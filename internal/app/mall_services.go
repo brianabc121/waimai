@@ -98,8 +98,11 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		if q.CountryCode == "" && q.City == "" {
 			return nil, ErrValidation("a position or a city is required")
 		}
-		where = `upper(b.country_code) = upper($2) AND ($3 = '' OR b.city = $3)`
+		// a city alone, as the mall's list takes it (review 5b80f72 B28b-2)
+		where = `($2 = '' OR upper(b.country_code) = upper($2)) AND ($3 = '' OR b.city = $3)`
 		args = append(args, q.CountryCode, q.City)
+		// the most reviewed first, as the list shows them (B28b-3)
+		order = `(SELECT count(*) FROM reviews r WHERE r.branch_id = b.id) DESC, b.id`
 	}
 	rows, err := a.DB.Query(ctx, `SELECT b.id, coalesce(t.published->>'logo_url', ''), coalesce(t.published->>'cover_url', ''), b.tagline,
 		(SELECT min(i.price) FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived
@@ -114,6 +117,11 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.mall_listed AND NOT b.mall_hidden
 			AND b.opened_at IS NOT NULL AND b.service_modes && ARRAY['visit', 'home'] AND `+licensedSQL+`
 			AND ($1 = '' OR b.business_type = $1) AND `+where+`
+			-- something to book and someone to do it, before the 200 are
+			-- taken (review 5b80f72 B28b-3)
+			AND EXISTS (SELECT 1 FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived
+				AND i.online_bookable)
+			AND EXISTS (SELECT 1 FROM service_staff s WHERE s.branch_id = b.id AND s.active AND s.online)
 		ORDER BY `+order+` LIMIT 200`, args...)
 	if err != nil {
 		return nil, err

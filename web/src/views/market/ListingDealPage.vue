@@ -65,6 +65,7 @@ function openMeet() {
   d.setMinutes(0, 0, 0)
   const pad = (n: number) => String(n).padStart(2, '0')
   meet.value = { at: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`, place: '', spot: 0 }
+  meetError.value = ''
   meeting.value = true
   // the stores near that are a place to meet (§6.5): suggested, never required
   meetSpots(id).then(r => { spots.value = r.spots }).catch(() => { spots.value = [] })
@@ -74,11 +75,18 @@ function pickSpot(s: MeetSpot) {
   meet.value.spot = s.id
   meet.value.place = s.name
 }
+// The sheet stays open, with what was filled in, until the server takes it;
+// what it says no to shows in the sheet (F11b-19).
+const meetError = ref(''), meetBusy = ref(false)
 async function sendMeet() {
-  if (!meet.value.at || !meet.value.place.trim()) return
-  meeting.value = false
+  if (!meet.value.at || !meet.value.place.trim() || meetBusy.value) return
   const spot = spots.value.find(s => s.id === meet.value.spot && s.name === meet.value.place.trim()) ? meet.value.spot : 0
-  await act(() => proposeMeet(id, new Date(meet.value.at).toISOString(), meet.value.place.trim(), clientId(), spot))
+  meetBusy.value = true; meetError.value = ''
+  try {
+    await proposeMeet(id, new Date(meet.value.at).toISOString(), meet.value.place.trim(), clientId(), spot)
+    meeting.value = false
+    await load()
+  } catch (e) { meetError.value = marketError(e) } finally { meetBusy.value = false }
 }
 
 // the reviews after the sale (§6.7)
@@ -169,8 +177,9 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
             <small class="muted">{{ t('xz.spot.hint') }}</small>
           </div>
           <p class="small muted">{{ t('xz.m.note') }}</p>
+          <div v-if="meetError" class="banner bad small" data-testid="meet-error">{{ meetError }}</div>
         </div>
-        <div class="sheet-foot"><button class="btn primary block" :disabled="!meet.at || !meet.place.trim()" data-testid="meet-send">{{ t('xz.m.send') }}</button></div>
+        <div class="sheet-foot"><button class="btn primary block" :disabled="!meet.at || !meet.place.trim() || meetBusy" data-testid="meet-send">{{ t('xz.m.send') }}</button></div>
       </form>
     </div>
     <SoldSheet v-if="selling && pin" :id="pin.id" :title="pin.title" @close="selling = false" @done="selling = false; load()" />

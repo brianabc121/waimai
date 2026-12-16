@@ -509,3 +509,119 @@ func TypingHeld(key string) bool {
 func ExpiresOn(now time.Time, loc *time.Location, months int) string {
 	return expiresOn(now, loc, months)
 }
+
+// ---- review 5b80f72, batch 10: the assistant's learning and upkeep (B22b) ----
+
+// MemoryKeepItems keeps a customer's memory to items, as a reading does.
+func (a *App) MemoryKeepItems(ctx context.Context, scope, brand, customerID int64, items int) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error { return memoryKeepItems(ctx, tx, scope, brand, customerID, items) })
+}
+
+// AssistNightFor is one store's night as if it were then.
+func (a *App) AssistNightFor(ctx context.Context, branchID int64, now time.Time) error {
+	return a.assistNight(ctx, branchID, now)
+}
+
+// RunAssistWeekly makes a week's report as the job does; last: its last try.
+func (a *App) RunAssistWeekly(ctx context.Context, branchID int64, week string, last bool) error {
+	if last {
+		ctx = context.WithValue(ctx, jobTryKey{}, jobMaxAttempts)
+	}
+	return a.runAssistWeekly(ctx, weeklyJob{Branch: branchID, Week: week})
+}
+
+// LearnApplyStage is the stage of a judged learning not yet written.
+var LearnApplyStage = "apply"
+
+// PutLearnWork writes a learning's work as it stands at a stage.
+func (a *App) PutLearnWork(ctx context.Context, branchID, caseID int64, stage, state string) (int64, error) {
+	var st learnState
+	if err := json.Unmarshal([]byte(state), &st); err != nil {
+		return 0, err
+	}
+	var id int64
+	if err := a.DB.QueryRow(ctx, `INSERT INTO assist_learn_work (branch_id, case_id, stage) VALUES ($1,$2,$3) RETURNING id`,
+		branchID, caseID, stage).Scan(&id); err != nil {
+		return 0, err
+	}
+	return id, a.saveLearnState(ctx, id, &st)
+}
+
+// LearnApplyWork writes a judged learning, as the end of its judging does.
+func (a *App) LearnApplyWork(ctx context.Context, workID int64) error {
+	return a.learnAfter(ctx, workID, "judge")
+}
+
+// EvalTotals counts an evaluation's items.
+func (a *App) EvalTotals(ctx context.Context, r *AssistDebugRun, items []AssistDebugItem) (*AssistEvalSummary, error) {
+	return a.evalTotals(ctx, r, items)
+}
+
+// DebugJudge grades one item with the model named.
+func (a *App) DebugJudge(ctx context.Context, kind string, branch int64, model string, it AssistDebugItem) error {
+	return a.debugJudge(ctx, kind, branch, AssistStep{Model: model}, it, "test")
+}
+
+// KeyOffAfterSyncRead is this process turning a key off after a sync read
+// the key's row (review 5b80f72 B23-13).
+func (a *App) KeyOffAfterSyncRead(keyID int64, state string) {
+	g := a.aiGateway()
+	g.rt.mu.Lock()
+	defer g.rt.mu.Unlock()
+	k := g.rt.key(keyID)
+	k.state, k.stateReason, k.stateAt = state, state+": test", time.Now().Add(time.Minute)
+}
+
+// DropGateway leaves the app with no model service, as when the settings
+// could not be read.
+func (a *App) DropGateway() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.gateway = nil
+}
+
+// InTxAfterCommit runs fn in a transaction of inTx, with f to run after its
+// commit (review 5b80f72 B25-13); fail rolls it back.
+func (a *App) InTxAfterCommit(ctx context.Context, f func(), fail bool) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		afterCommit(tx, f)
+		if fail {
+			return errors.New("rolled back")
+		}
+		return nil
+	})
+}
+
+// AfterCommitNow is afterCommit outside a transaction.
+func (a *App) AfterCommitNow(f func()) { afterCommit(a.DB, f) }
+
+// SetSitemapMax sets how many addresses a sitemap holds and forgets the
+// counts the index kept (review 5b80f72 B28a-9); the func puts them back.
+func SetSitemapMax(n int) func() {
+	old := sitemapMax
+	forget := func() {
+		sitemapCounts.Lock()
+		sitemapCounts.m = map[string]sitemapCount{}
+		sitemapCounts.Unlock()
+	}
+	sitemapMax = n
+	forget()
+	return func() {
+		sitemapMax = old
+		forget()
+	}
+}
+
+// UndoMoveSince takes back what a move into a test's own store did: the rows
+// whose files it copied there are "not copied" again and its uploads are
+// deleted, so that a later move does not look in another store for them.
+func (a *App) UndoMoveSince(ctx context.Context, afterUpload int64) error {
+	for _, s := range moveSources {
+		if _, err := a.DB.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = NULL WHERE %s IN
+			(SELECT token FROM uploads WHERE actor_type='move' AND id > $1)`, s.table, s.object, s.object), afterUpload); err != nil {
+			return err
+		}
+	}
+	_, err := a.DB.Exec(ctx, `UPDATE uploads SET state='deleted', deleted_at=now() WHERE actor_type='move' AND id > $1 AND state <> 'deleted'`, afterUpload)
+	return err
+}

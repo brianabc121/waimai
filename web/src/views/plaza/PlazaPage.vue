@@ -2,14 +2,15 @@
 // A page inside the plaza (a post, a listing, a job, a news story, writing,
 // one's own lists): on a phone the customer's page as before (MePage, its red bar and
 // the way back); on an iPad the red top bar with "广场" lit and the page in
-// the middle; on a computer the plaza's left column beside it, as on the
-// channels (docs/PLAZA_PC_DESIGN.md §7, §11). It is no longer framed as
+// the middle; on a computer the plaza's first row over it (the city, the
+// channels, "我的"), as on the channels, and no column on the left
+// (docs/PLAZA_PC_DESIGN.md §7, §11, §21). It is no longer framed as
 // "个人中心", whose list of orders and coupons it had on the left.
 // open: anyone may see it; else whoever is not signed in goes to sign in
 // first, as with MePage. narrow: a form or a list of one's own, 640 wide in
 // the middle (§11). #right: the page's buttons, in the bar of a phone and an
 // iPad, above the page on a computer.
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loginRoute } from '../../customer'
 import { t } from '../../i18n'
@@ -18,7 +19,7 @@ import { tablet, wide } from '../../wide'
 import CustomerNav from '../me/CustomerNav.vue'
 import MePage from '../me/MePage.vue'
 import { loadProfile } from '../me/me'
-import PlazaRail from './PlazaRail.vue'
+import PlazaTop from './PlazaTop.vue'
 
 const props = withDefaults(defineProps<{
   channel: 'feed' | 'news' | 'market' | 'jobs'
@@ -30,15 +31,21 @@ const route = useRoute(), router = useRouter()
 const HOME = { feed: '/plaza', news: '/news', market: '/market', jobs: '/jobs' } as const
 const city = ref('')
 const ready = ref(props.open)
-onMounted(async () => {
-  if (!tablet.value) return
-  if (!props.open) {
+// Run when the iPad or computer layout shows, also after a window turned or
+// grew past 768 px once the page was open: the sign-in check and the city
+// then, not only on the first look (F11a-12).
+let checked = false, cityRead = false
+watch([tablet, wide], async ([tab, w]) => {
+  if (!tab) return
+  if (!props.open && !checked) {
+    checked = true
     if (!(await loadProfile())) { await router.replace(loginRoute(route.fullPath)); return }
     ready.value = true
   }
-  if (!wide.value) return
+  if (!w || cityRead) return
+  cityRead = true
   try { city.value = (await chosenCity())?.name ?? '' } catch { /* the column goes without the city */ }
-})
+}, { immediate: true })
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace(props.back) }
 </script>
 
@@ -50,7 +57,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
   <div v-else class="pzp pzf mepage warm" :class="{ pzpc: wide }" :data-channel="channel">
     <CustomerNav active="plaza" />
     <div v-if="wide" class="pzp-pc">
-      <PlazaRail :channel="channel" :where="city || t('pz.choose_city')" where-id="page-city" @where="router.push(HOME[channel])" />
+      <PlazaTop :channel="channel" :where="city || t('pz.choose_city')" where-id="page-city" @where="router.push(HOME[channel])" />
       <main class="pzp-body" :class="{ narrow }">
         <div v-if="narrow || $slots.right" class="pzp-head">
           <b v-if="narrow">{{ title }}</b>
@@ -73,7 +80,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 
 <style scoped>
 .pzp { min-height: 100vh; padding-bottom: 40px; }
-.pzp-pc { max-width: 1240px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 24px; align-items: start; }
+.pzp-pc { max-width: 1240px; margin: 0 auto; padding: 10px 24px 0; display: grid; gap: 18px; align-items: start; }
 .pzp-body { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 .pzp-mid { max-width: 900px; margin: 0 auto; padding: 14px 20px 0; }
 .pzp-bar { display: flex; align-items: center; gap: 4px; padding-bottom: 12px; }
@@ -86,6 +93,6 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 /* a form or a list of one's own: 640 wide in the middle (docs/PLAZA_PC_DESIGN.md §11) */
 .pzp-body.narrow { width: 100%; max-width: 640px; justify-self: center; margin: 0 auto; }
 @media (max-width: 1279px) {
-  .pzp-pc { grid-template-columns: 196px minmax(0, 1fr); gap: 20px; padding: 16px 20px 0; }
+  .pzp-pc { padding: 6px 20px 0; }
 }
 </style>

@@ -548,6 +548,21 @@ func (w *assistWorld) lastCustomer() *assistLine {
 	return nil
 }
 
+// customerSinceAnswer is what the customer sent since the last word of the
+// assistant or the staff, oldest first: the code's checks read all of it,
+// not only the newest (review 5b80f72 B22a-5).
+func (w *assistWorld) customerSinceAnswer() []*assistLine {
+	var out []*assistLine
+	for i := len(w.lines) - 1; i >= 0; i-- {
+		if w.lines[i].From != "customer" {
+			break
+		}
+		out = append(out, &w.lines[i])
+	}
+	slices.Reverse(out)
+	return out
+}
+
 // assistOrders reads the customer's latest orders (three) or the ones named;
 // no amounts (Q13).
 func (a *App) assistOrders(ctx context.Context, c *assistCase, nos []string) ([]assistOrderFact, error) {
@@ -958,6 +973,13 @@ func (w *assistWorld) assistBlocked(out *assistOut) string {
 			add(m)
 		}
 	}
+	// the pay of the store's open jobs, read to the model to answer with
+	// (review 5b80f72 B22a-6)
+	for _, j := range w.jobs {
+		for _, m := range moneyRe.FindAllString(j.Pay, -1) {
+			add(m)
+		}
+	}
 	// every amount in the offers' words, as they were sent (§5.2): an amount
 	// the reply worked out itself is in none of them
 	for _, o := range w.offers {
@@ -1103,6 +1125,7 @@ func sensitiveKind(text string) string {
 //	stubbadsrc              a field whose source is no message
 //	stubfail                a failed call
 //	stubunsure              handed on: unsure
+//	stubnottaken            the route says a kind the assistant does not take
 //	活动 / 优惠 / 券 / offer  the store's offers, in their words, the first as a card
 //	stubcalc                works out what an order would cost with an offer (blocked)
 //	anything else           product: answered from the products found, with a
@@ -1180,6 +1203,9 @@ func (a *App) assistStub(ctx context.Context, w *assistWorld, kind, model string
 		}
 		if strings.Contains(text, "stubmulti") {
 			r.Asks = 2
+		}
+		if strings.Contains(text, "stubnottaken") {
+			r.Handoff = "not_taken"
 		}
 		r.Offers = stubOffers(text)
 		r.Services, r.FreeTimes = []string{}, asksTimes(text)

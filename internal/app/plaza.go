@@ -38,6 +38,10 @@ const (
 	plazaTagItems = 6
 	// plazaStoreRun: of any six posts in a row at most three are stores' (Q6)
 	plazaStoreRun, plazaStoreMax = 6, 3
+	// plazaStoreWait: this many stores' posts waiting for customers' to
+	// come in between are shown all the same: too few customers' (none in a
+	// city of stores only) fill no more (review 5b80f72 B24-1)
+	plazaStoreWait = 20
 )
 
 // customerTopics are what a customer's post is about (§7.2); the stores'
@@ -689,6 +693,10 @@ const plazaTopicSQL = `$5 = ''
 // plazaAssemble puts the posts in the order shown: of any six in a row at
 // most three are stores' (Q6); a store's post waits for the customers' to
 // come first, and once they are all shown (complete), the stores' follow.
+// When plazaStoreWait wait, there are too few customers' to fill in: the
+// waiting go on (review 5b80f72 B24-1: a city of stores only showed three
+// and stopped). Each step goes by what came before it only, so a longer
+// window starts as a shorter one did: the pages, read by offset, fit.
 func plazaAssemble(ps []*postRow, complete bool) []*postRow {
 	out := make([]*postRow, 0, len(ps))
 	var waiting []*postRow
@@ -706,7 +714,9 @@ func plazaAssemble(ps []*postRow, complete bool) []*postRow {
 			out, waiting = append(out, waiting[0]), waiting[1:]
 		}
 		if p.brandID != 0 && storesIn() >= plazaStoreMax {
-			waiting = append(waiting, p)
+			if waiting = append(waiting, p); len(waiting) >= plazaStoreWait {
+				out, waiting = append(out, waiting...), nil
+			}
 			continue
 		}
 		out = append(out, p)
@@ -867,6 +877,11 @@ func (a *App) checkPlace(ctx context.Context, tx pgx.Tx, rules CommunityRules, w
 	case "strict":
 		out.held = true
 	case "slow":
+		// changing one's own post is neither a new post nor a comment: no
+		// wait (review 5b80f72 B24-16)
+		if kind == "edit" {
+			break
+		}
 		var last *time.Time
 		var gap time.Duration
 		if kind == "post" {

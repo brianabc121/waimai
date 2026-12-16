@@ -99,7 +99,10 @@ const TOP = ['PH', 'MY', 'SG', 'TH', 'ID', 'VN', 'KH', 'MM', 'LA', 'US', 'CA', '
   rest.forEach(add)
   // A guess from the browser's language region (zh-SG, en-MY…); the visitor can change it.
   // en-US and zh-CN are many devices' default rather than where the restaurant is, so they suggest nothing.
-  const guess = (navigator.languages ?? []).filter(l => !/^(en-US|zh-CN)$/i.test(l)).map(l => l.split('-').pop()!.toUpperCase()).find(r => r.length === 2 && CODES[r])
+  // Only a tag with a region says where: my (Burmese) is not Malaysia, km
+  // (Khmer) not the Comoros (review 5b80f72 X1-7).
+  const guess = (navigator.languages ?? []).filter(l => !/^(en-US|zh-CN)$/i.test(l))
+    .map(l => l.split('-').slice(1).find(p => /^[a-z]{2}$/i.test(p))?.toUpperCase()).find(r => r && CODES[r])
   if (guess) country.value = guess
   const showDial = () => { dial.textContent = country.value ? '+' + CODES[country.value] : '+' }
   country.addEventListener('change', showDial); showDial()
@@ -130,12 +133,15 @@ const TOP = ['PH', 'MY', 'SG', 'TH', 'ID', 'VN', 'KH', 'MM', 'LA', 'US', 'CA', '
     const box = document.getElementById('formerr')!
     btn.disabled = true; btn.textContent = btn.dataset.sending!; box.hidden = true
     const params = new URLSearchParams(location.search)
+    // this page's ?utm_source=, else the one the visit came in with (Base.astro; review 5b80f72 X1-11)
+    let source = params.get('utm_source')
+    if (!source) try { source = sessionStorage.getItem('utm_source') } catch { source = null }
     const body = {
       store_name: v('store_name'), contact_name: v('contact_name'), country_code: cc, country: name(cc),
       phone: `+${code} ${local}`, city: v('city'), email: v('email'), note: v('note'),
       store_type: v('store_type'), store_count: v('store_count'), wants: d.getAll('wants').map(String),
       im_kind: v('im_kind'), im_handle: v('im_handle'), agree: true,
-      lang: form.dataset.lang, page: location.pathname + (params.get('utm_source') ? `?utm_source=${params.get('utm_source')}` : ''),
+      lang: form.dataset.lang, page: location.pathname + (source ? `?utm_source=${encodeURIComponent(source)}` : ''),
       referrer: document.referrer, website: v('website'), elapsed_ms: Date.now() - opened,
     }
     try {

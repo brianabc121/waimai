@@ -7,7 +7,7 @@
 // whose news they read, and whether this browser gets reminders at all.
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
 import {
   deleteMyNewsComment, myNewsComments, myNewsSaves, newsAgo, newsError, newsPath, newsPrefs, setNewsPrefs, type MyNewsComment, type NewsCard, type NewsPrefs,
 } from '../../news'
@@ -24,21 +24,29 @@ const prefs = ref<NewsPrefs | null>(null)
 const saves = ref<NewsCard[] | null>(null), comments = ref<MyNewsComment[] | null>(null)
 const more = ref(false), busy = ref(false), error = ref('')
 
+// the tab asked for last: a slower answer for the tab before does not set
+// "more" or "busy" for this one (review 5b80f72 F11a-17)
+let seq = 0
 async function load(reset = true) {
+  const my = ++seq
   busy.value = true; error.value = ''
   try {
     if (tab.value === 'push') {
-      prefs.value = await newsPrefs()
+      const p = await newsPrefs()
+      if (my !== seq) return
+      prefs.value = p
       await setupChatPush('customer')
     } else if (tab.value === 'saves') {
       const r = await myNewsSaves(reset ? 0 : saves.value?.length ?? 0)
+      if (my !== seq) return
       saves.value = reset ? r.items : [...saves.value ?? [], ...r.items]; more.value = r.more
     } else {
       const r = await myNewsComments(reset ? 0 : comments.value?.length ?? 0)
+      if (my !== seq) return
       comments.value = reset ? r.items : [...comments.value ?? [], ...r.items]; more.value = r.more
     }
-  } catch (e) { error.value = newsError(e) }
-  busy.value = false
+  } catch (e) { if (my === seq) error.value = newsError(e) }
+  if (my === seq) busy.value = false
 }
 onMounted(() => void load())
 watch(tab, v => { more.value = false; void router.replace({ query: { tab: v === 'saves' ? undefined : v } }); void load() })
@@ -53,7 +61,7 @@ async function remindHere() {
 }
 const placeOf = (p: NewsPrefs) => {
   let c = p.country
-  try { c = p.country ? new Intl.DisplayNames([navigator.language], { type: 'region' }).of(p.country) ?? p.country : '' } catch { /* old browser */ }
+  try { c = p.country ? new Intl.DisplayNames([intlTag()], { type: 'region' }).of(p.country) ?? p.country : '' } catch { /* old browser */ }
   return [c, p.city].filter(Boolean).join(' · ')
 }
 const stateWord = (c: MyNewsComment) => t('nw.st_' + (['published', 'pending', 'checking', 'folded', 'removed'].includes(c.status) ? c.status : 'removed'))

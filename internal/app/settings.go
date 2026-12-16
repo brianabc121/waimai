@@ -75,6 +75,9 @@ var settingDefs = []settingDef{
 	{"MENU_VISION_DAILY_LIMIT", "vision", false, func(c *config.Config) *string { return &c.MenuVisionDailyLimit }},
 	{"GOOGLE_VISION_API_KEY", "vision", true, func(c *config.Config) *string { return &c.GoogleVisionKey }},
 	{"TRACK17_KEY", "parcel_track", true, func(c *config.Config) *string { return &c.Track17Key }},
+	// the platform's emails: the results of news complaints (review 5b80f72 B26-7)
+	{"MAIL_SMTP_URL", "mail", true, func(c *config.Config) *string { return &c.MailSMTPURL }},
+	{"MAIL_FROM", "mail", false, func(c *config.Config) *string { return &c.MailFrom }},
 	{"STORAGE_DRIVER", "storage", false, func(c *config.Config) *string { return &c.StorageDriver }},
 	{"S3_PROVIDER", "storage", false, func(c *config.Config) *string { return &c.S3Provider }},
 	{"S3_ENDPOINT", "storage", false, func(c *config.Config) *string { return &c.S3Endpoint }},
@@ -611,6 +614,8 @@ type SettingsView struct {
 		Indexing bool `json:"indexing"`
 		// Track17: the parcel stores' last mile is tracked (on, stub, off).
 		Track17 string `json:"track17"`
+		// Mail: the platform's emails are sent (a mail server is set up).
+		Mail bool `json:"mail"`
 	} `json:"active"`
 	// WeakSecret: no DATA_KEY is set, so the keys are sealed with one made
 	// from APP_SECRET (tests and demos; a real site does not start so).
@@ -704,6 +709,7 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 		}
 	}
 	out.Active.RiderCalls = liveKitOf(&cfg) != nil
+	out.Active.Mail = mailServerOf(cfg) != nil
 	out.Active.Indexing = cfg.GoogleIndexingAccount != ""
 	out.Active.Translate = "off"
 	if tr := newTranslator(cfg, gw); tr != nil {
@@ -753,6 +759,14 @@ func checkSetting(key, v string) error {
 	case "TRACK17_KEY":
 		if !validTrack17Key(v) {
 			return ErrValidation("TRACK17_KEY must be the 17TRACK API key (letters and digits)")
+		}
+	case "MAIL_SMTP_URL":
+		if _, err := parseMailServer(v); err != nil {
+			return ErrValidation("MAIL_SMTP_URL " + err.Error())
+		}
+	case "MAIL_FROM":
+		if !validEmail(v) {
+			return ErrValidation("MAIL_FROM must be an email address")
 		}
 	case "MENU_VISION_MODEL":
 		if !validVisionModel(v) {

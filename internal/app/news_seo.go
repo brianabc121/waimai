@@ -869,6 +869,11 @@ func (p *page) newsList(place, sub, topic string) (*PageHead, error) {
 	if l.Kind == "country" {
 		enough = len(l.Items) > 0
 	}
+	// a page past the end is empty: not one for a search engine (review
+	// 5b80f72 B26-13)
+	if n > 1 && len(l.Items) == 0 {
+		enough = false
+	}
 	if !enough && h.Robots == "" {
 		h.Robots = robotsNoIndexFollow
 	}
@@ -915,18 +920,22 @@ func (p *page) newsList(place, sub, topic string) (*PageHead, error) {
 
 // newsListURLs are the lists worth listing (§7.4): the countries with news,
 // their sections with three, the cities with three of the last 30 days,
-// China, the world and the topics with three.
+// China, the world and the topics with three; of the countries that show
+// news, with the sections shown there, as NewsList (review 5b80f72 B26-19).
 func (a *App) newsListURLs(ctx context.Context, origin string) ([]smURL, error) {
 	rows, err := a.DB.Query(ctx, `WITH out AS (
-			SELECT n.id, n.country, n.scope, n.plaza_id, n.topic_id, s.code, s.scope AS sscope, n.published_at
+			SELECT n.id, n.country, n.scope, n.plaza_id, n.topic_id, s.code, s.scope AS sscope, n.published_at,
+				(cardinality(s.countries) = 0 OR n.country = ANY(s.countries)) AS shown
 			FROM news_articles n JOIN news_sections s ON s.id = n.section_id WHERE n.status = 'published' AND s.active)
 		SELECT '/news/' || lower(o.country), max(o.published_at) FROM out o LEFT JOIN channel_countries c ON c.country_code = o.country
-			WHERE o.country <> '' AND coalesce(c.news_on, true) GROUP BY o.country
+			WHERE o.country <> '' AND coalesce(c.news_on, true) AND o.shown GROUP BY o.country
 		UNION ALL SELECT '/news/' || lower(o.country) || '/' || o.code, max(o.published_at) FROM out o LEFT JOIN channel_countries c ON c.country_code = o.country
-			WHERE o.country <> '' AND coalesce(c.news_on, true) AND o.sscope = 'country' GROUP BY o.country, o.code HAVING count(*) >= $1
+			WHERE o.country <> '' AND coalesce(c.news_on, true) AND o.sscope = 'country' AND o.shown GROUP BY o.country, o.code HAVING count(*) >= $1
 		UNION ALL SELECT '/news/' || o.code, max(o.published_at) FROM out o WHERE o.code IN ('china', 'world') GROUP BY o.code HAVING count(*) >= $1
 		UNION ALL SELECT '/news/' || lower(p.country_code) || '/' || p.slug, max(o.published_at) FROM out o JOIN plazas p ON p.id = o.plaza_id
-			WHERE o.scope = 'city' AND coalesce(p.slug, '') <> '' AND p.open <> 'off' AND o.published_at > now() - interval '30 days'
+			LEFT JOIN channel_countries c ON c.country_code = p.country_code
+			WHERE o.scope = 'city' AND coalesce(p.slug, '') <> '' AND p.open <> 'off' AND coalesce(c.news_on, true)
+				AND o.published_at > now() - interval '30 days'
 			GROUP BY p.country_code, p.slug HAVING count(*) >= $1
 		UNION ALL SELECT '/news/topic/' || t.slug, max(o.published_at) FROM out o JOIN news_topics t ON t.id = o.topic_id WHERE t.active
 			GROUP BY t.slug HAVING count(*) >= $1

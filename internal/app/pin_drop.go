@@ -41,6 +41,9 @@ type bookEntry struct {
 // own entry for a building of a compound (in the line, or said in the unit:
 // docs/ADDRESS_UNIT_DESIGN.md section 20).
 func bookEntryOf(ctx context.Context, q Querier, branchID int64, line, unit, placeID string) (bookEntry, error) {
+	// the line as remember keeps it: without the unit written in it too
+	// ("4001 Trump Tower", unit 4001; review 5b80f72 B27-11)
+	line = cleanLine(dropUnit(line, unit))
 	bKey := ""
 	if b, ok := findBuilding(line); ok {
 		bKey, line = buildingKey(b.Text), withoutBuilding(line)
@@ -109,15 +112,9 @@ func dropPin(ctx context.Context, tx pgx.Tx, orderID, riderID int64) error {
 		}
 		book = 0
 	}
-	if metresBetween(dest, at) <= dropMatches {
-		if book == 0 {
-			return nil
-		}
-		_, err := tx.Exec(ctx, `UPDATE address_book SET drops = drops + 1 WHERE id=$1`, book)
-		return wrap("count drop", err)
-	}
-	// off the pin: nothing moves by itself
-	if memberID != nil {
+	// off the order's pin: kept on the number's address for staff; nothing
+	// moves by itself
+	if memberID != nil && metresBetween(dest, at) > dropMatches {
 		if _, err := tx.Exec(ctx, `UPDATE store_member_addresses SET drop_lat=$3, drop_lng=$4, drop_at=now()
 			WHERE member_id=$1 AND addr_key(address_line) = addr_key($2)`, *memberID, line, at[0], at[1]); err != nil {
 			return wrap("keep member drop", err)
@@ -125,6 +122,13 @@ func dropPin(ctx context.Context, tx pgx.Tx, orderID, riderID int64) error {
 	}
 	if book == 0 {
 		return nil
+	}
+	// the address book's place is counted or reported by its own pin, not
+	// the order's: an order pinned off a right place is not the place's
+	// fault (review 5b80f72 B27-3)
+	if metresBetween(entry.Pin, at) <= dropMatches {
+		_, err := tx.Exec(ctx, `UPDATE address_book SET drops = drops + 1 WHERE id=$1`, book)
+		return wrap("count drop", err)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO address_book_reports (book_id, rider_id, order_id, reason, note, lat, lng)
 		VALUES ($1, $2, $3, 'drop', '', $4, $5) ON CONFLICT (book_id, order_id) WHERE order_id IS NOT NULL DO NOTHING`,

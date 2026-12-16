@@ -4,7 +4,7 @@
 // clicks, and hold that layer so that it moves with the map. Two adapters:
 //   google - Google Maps JavaScript API, when GOOGLE_MAPS_API_KEY is a real key
 //   stub   - a tile-less grid, when the key is the word "stub" (tests, demos)
-import { fromScreen, toScreen, world, type LatLng, type Pt, type View } from './geo'
+import { fromScreen, parseLatLng, toScreen, world, type LatLng, type Pt, type View } from './geo'
 import { get } from './api'
 
 // A place offered to the customer. `at` is missing on a typed suggestion until
@@ -134,13 +134,8 @@ export function mapsKey(): Promise<string> {
   return keyPromise
 }
 
-// "14.5547, 121.0244" typed into a search box goes straight to that point.
-export function parseLatLng(q: string): LatLng | null {
-  const m = q.trim().match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,，\s]\s*(-?\d{1,3}(?:\.\d+)?)$/)
-  if (!m) return null
-  const lat = Number(m[1]), lng = Number(m[2])
-  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null
-}
+// parseLatLng lives with the other pure geometry, where it is tested
+export { parseLatLng }
 
 // placeName names a point where there is no map on the page: the street or
 // building the geocoder knows there. '' when it knows nothing.
@@ -284,13 +279,26 @@ export function createMap(key: string, el: HTMLElement, view: View, ev: MapEvent
 
 declare global { interface Window { google?: any; __waimaiMapsReady?: () => void; gm_authFailure?: () => void } }
 
+// Google says a key is refused (wrong key, referrer not allowed, billing off)
+// mostly after the script has loaded and the map is drawn: the maps on the
+// page hear it then too, not only a load still waiting (review 5b80f72 F12-12).
+let authFailed = false
+const authHeard = new Set<() => void>()
+export function onMapsAuthFailure(cb: () => void): () => void {
+  if (authFailed) { cb(); return () => {} }
+  authHeard.add(cb)
+  return () => { authHeard.delete(cb) }
+}
 let loading: Promise<any> | null = null
 function loadGoogle(key: string): Promise<any> {
   if (window.google?.maps?.Map) return Promise.resolve(window.google.maps)
   loading ??= new Promise((resolve, reject) => {
     window.__waimaiMapsReady = () => resolve(window.google.maps)
-    // Google calls this when the key is rejected (wrong key, referrer not allowed, billing off).
-    window.gm_authFailure = () => reject(new Error('MAPS_AUTH'))
+    window.gm_authFailure = () => {
+      authFailed = true
+      reject(new Error('MAPS_AUTH'))
+      for (const cb of [...authHeard]) cb()
+    }
     const s = document.createElement('script')
     s.src = 'https://maps.googleapis.com/maps/api/js?v=weekly&loading=async&callback=__waimaiMapsReady&key=' + encodeURIComponent(key)
     s.async = true

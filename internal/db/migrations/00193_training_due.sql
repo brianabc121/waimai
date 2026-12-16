@@ -4,6 +4,9 @@
 -- when someone began working in a store: "new staff" (§6.3) are those who
 -- join after the rule was set, and learn within days of joining
 ALTER TABLE user_branch_roles ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+-- those working before are not new to a rule kept before: they joined when
+-- their account was made, not now (review 5b80f72 M3-5)
+UPDATE user_branch_roles r SET created_at = u.created_at FROM users u WHERE u.id = r.user_id AND u.created_at < r.created_at;
 
 -- when a rule was first set; kept when the manual is saved again
 ALTER TABLE training_rules ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT now();

@@ -10,7 +10,10 @@
 //    1 a second for the key's reads limits the second call (429), removed;
 //    API 监控 shows the open API on its own;
 //  - 换一把新的: the old key works on with its end shown, the new one works;
-//    作废: the key is refused (401); 开发文档 lists the routes.
+//    作废: the key is refused (401); 开发文档 lists the routes;
+//  - a second store makes a head office: 总部 › 开放接口 leads to the
+//    keys, where the boss ticks 商品库 for one (总部 in the list); it reads
+//    /api/v1/hq/…/items, is refused the roles and the promotions (403).
 // Usage: BASE_URL=http://localhost:8080 node e2e/open_api.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -259,6 +262,38 @@ await part('a key replaced works on a day; revoked it is refused', async () => {
   if (!(await desk.textContent(tid('oa-routes'))).includes('/stores/{store}/orders')) throw new Error('no orders route in the docs')
   await shot(desk, 'oap10-docs')
   step('开发文档 lists the routes from openapi.json')
+})
+
+await part('the boss of a chain gives a key head office work', async () => {
+  must(await api(admin, 'POST', `/admin/merchants/${m.merchant_id}/branches`, { name: '二店', slug: `e2eoa2-${tag}` }), 'a second store')
+  // from the second store on there is a head office; its 设置 leads to the keys
+  await desk.goto(BASE + '/hq')
+  await desk.click(tid('hq-nav-open-api'))
+  await desk.waitForURL('**/merchant/open-api')
+  await desk.click(tid('oa-new'))
+  const form = desk.locator(tid('oa-form'))
+  await form.locator(tid('oa-f-hq')).waitFor()
+  await form.locator(tid('oa-f-name')).fill(`${KEY} 总部`)
+  await form.locator('[data-perm="menu.edit"] input').check()
+  await form.locator('[data-hq="hq.items"] input').check()
+  await shot(desk, 'oap11-hq-key')
+  await form.locator(tid('oa-f-password')).fill('demo1234')
+  await form.locator(tid('oa-f-save')).click()
+  await desk.locator(tid('oa-shown')).waitFor()
+  const hqToken = await desk.inputValue(tid('oa-token'))
+  await desk.click(tid('oa-done'))
+  await desk.locator(`${tid('oa-keys')} tr:has-text("${KEY} 总部") ${tid('oa-hq')}`).waitFor()
+  step('总部 › 开放接口: the boss ticks 商品库 for a key, the list marks it 总部')
+
+  const hq = async (path) => {
+    const r = await fetch(`${BASE}/api/v1/hq/${m.merchant_id}${path}`, { headers: { Authorization: 'Bearer ' + hqToken } })
+    return { status: r.status, body: await r.json().catch(() => null) }
+  }
+  expect((await hq('/items')).status, 200, 'the head office goods with the key')
+  const roles = await hq('/roles')
+  expect(`${roles.status} ${roles.body?.error?.details?.why}`, '403 never', 'the head office roles with the key')
+  expect((await hq('/promotions')).status, 403, 'promotions, not ticked')
+  step('the key reads the head office goods; roles never, promotions not ticked (403)')
 })
 
 await browser.close()

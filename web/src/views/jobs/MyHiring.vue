@@ -18,6 +18,7 @@ import {
 import MeIntro from '../me/MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import HiringDesk from './HiringDesk.vue'
+import { wide as wideShared } from '../../wide'
 
 const route = useRoute(), router = useRouter()
 const tab = ref<'jobs' | 'apps'>(route.query.tab === 'apps' ? 'apps' : 'jobs')
@@ -30,15 +31,19 @@ const counts = ref<Record<string, number>>({})
 const actions = ref<ModAction[]>([])
 const openId = ref(0)
 const error = ref(''), busy = ref(false), note = ref('')
-const wide = ref(window.matchMedia('(min-width: 1024px)').matches)
-window.matchMedia('(min-width: 1024px)').addEventListener?.('change', e => { wide.value = e.matches })
+// the shared one: no listener left behind by each visit (F11b-27)
+const wide = wideShared
 
 async function loadJobs() {
   const [f, j, a] = await Promise.all([personHireForm(mall.loc?.lat ?? undefined, mall.loc?.lng ?? undefined), myHiringJobs(), myHiringActions().catch(() => ({ actions: [] }))])
   form.value = f; jobs.value = j.posts; actions.value = a.actions
 }
+// numbered: a slow answer for the status or job picked before is dropped (F11b-1)
+let appsSeq = 0
 async function loadApps() {
+  const n = ++appsSeq
   const r = await myHiringApps(status.value, jobFilter.value)
+  if (n !== appsSeq) return
   apps.value = r.applications; counts.value = r.counts
   if (wide.value && !openId.value && r.applications.length) openId.value = r.applications[0].id
 }
@@ -57,10 +62,15 @@ watch([status, jobFilter], () => {
 const left = computed(() => form.value ? Math.max(0, form.value.today_max - form.value.today) : 0)
 const newApps = computed(() => counts.value.new ?? 0)
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 2600) }
-async function act(f: () => Promise<unknown>, done = '') {
+// act answers whether the step itself went through (the reading after it is
+// apart), so what was written is kept when it did not (F11b-13)
+async function act(f: () => Promise<unknown>, done = ''): Promise<boolean> {
   busy.value = true
-  try { await f(); if (done) say(done); await load() } catch (e) { say(personHireError(e)) }
+  let ok = false
+  try { await f(); ok = true; if (done) say(done) } catch (e) { say(personHireError(e)) }
+  if (ok) await load()
   busy.value = false
+  return ok
 }
 const daysLeft = (iso: string) => Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000)
 // the state of a job: being checked, hiring, filled, closed, expired, taken down
@@ -73,7 +83,8 @@ function stateOf(j: MyHiringJob): string {
 }
 const stateName = (s: string) => ['published', 'pending', 'folded', 'removed'].includes(s) ? t('hr.st.' + s) : t('hr.ph.' + s)
 const markFull = (j: MyHiringJob) => { if (confirm(t('hr.full_confirm'))) void act(() => myJobPhase(j.id, 'full')) }
-const close = (j: MyHiringJob) => { if (confirm(t('hr.full_confirm'))) void act(() => myJobPhase(j.id, 'closed')) }
+// closing asks in its own words, not those of "已招满" (F11b-20)
+const close = (j: MyHiringJob) => { if (confirm(t('hr.close_confirm'))) void act(() => myJobPhase(j.id, 'closed')) }
 const reopen = (j: MyHiringJob) => act(() => myJobPhase(j.id, 'open'))
 const renew = (j: MyHiringJob) => act(() => renewMyJob(j.id), t('hr.saved'))
 const remove = (j: MyHiringJob) => { if (confirm(t('hr.delete_confirm'))) void act(() => deleteMyJob(j.id)) }
@@ -89,10 +100,10 @@ const canAppeal = (a: ModAction) => !a.appeal && !!a.appeal_until && new Date(a.
 const appealing = ref(0), appealText = ref('')
 async function appeal(a: ModAction) {
   if (!appealText.value.trim()) return
-  await act(() => appealMine(a.id, appealText.value.trim()))
+  if (!(await act(() => appealMine(a.id, appealText.value.trim())))) return
   appealing.value = 0; appealText.value = ''
 }
-const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_until).toLocaleDateString() : '')
+const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_until).toLocaleDateString(intlTag()) : '')
 </script>
 
 <template>

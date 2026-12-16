@@ -41,6 +41,7 @@ seed:
 # e2e/seo.cjs needs SEO_NOINDEX=false (a local site keeps out of search engines otherwise).
 # e2e/news2.cjs needs NEWS_FETCH_LOCAL=true (its RSS feed is served on this machine; never on a live site).
 # e2e/geo.cjs needs GEO_TRUST_LOCAL=true (its "ChatGPT-User" reads come from this machine; never on a live site).
+# e2e/open_webhooks.cjs needs WEBHOOK_LOCAL=true (its receiver is on this machine, over http; never on a live site).
 # Single process for local use: API + worker + built frontend on :8080.
 run: build
 	STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true ./bin/api

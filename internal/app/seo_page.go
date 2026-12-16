@@ -151,6 +151,7 @@ type page struct {
 // request's scheme and host; visitorLang the language the visitor reads (for
 // an address without one).
 func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang string) (*PageHead, error) {
+	ctx = withCityMemo(ctx)
 	u, err := url.Parse(uri)
 	if err != nil {
 		return nil, nil
@@ -263,6 +264,25 @@ func (p *page) local(path string) string {
 	return "/" + p.urlLang + path
 }
 
+// unlocal is a path p.local made, without the language again: the one in
+// the structured data, which names the canonical page. With no language in
+// the address, the path is as it is (its "/" stays; review 5b80f72 B28a-1).
+func (p *page) unlocal(href string) string {
+	if p.urlLang == "" {
+		return href
+	}
+	rest, ok := strings.CutPrefix(href, "/"+p.urlLang)
+	switch {
+	case !ok:
+		return href
+	case rest == "":
+		return "/"
+	case rest[0] == '/' || rest[0] == '?':
+		return rest
+	}
+	return href
+}
+
 // query is the address's query with its "?", or "".
 func (p *page) query() string {
 	if p.u.RawQuery == "" {
@@ -311,6 +331,10 @@ func (p *page) store(slug string) (*PageHead, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+		// its main brand switched off: gone, as in the mall (review 5b80f72 B28a-8)
+		if !b.Active {
+			return gonePage(http.StatusGone), nil
 		}
 		return p.storePage(b, offers)
 	}
@@ -457,12 +481,13 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	}
 	tpl := sf.Templates["delivery"]
 	logo, cover := p.abs(tpl.LogoURL), p.abs(tpl.CoverURL)
-	// the picture at the top of the page: the first promotional one, else the cover
+	// the picture at the top of the page: the first promotional picture
+	// (a video before it is not one), else the cover (review 5b80f72 B28a-11)
 	hero := cover
-	if len(sf.Media) > 0 {
-		hero = ""
-		if m := sf.Media[0]; m.Kind == "image" || m.Kind == "gif" {
+	for _, m := range sf.Media {
+		if m.Kind == "image" || m.Kind == "gif" {
 			hero = p.abs(m.URL)
+			break
 		}
 	}
 	h.Preload = hero
@@ -1266,7 +1291,17 @@ func (p *page) post(id int64) (*PageHead, error) {
 	v := fsPost{Author: fsLink{Text: name}, At: fp.At.Format("2006-01-02"), Body: fp.Body,
 		Likes: p.t("sys.seo.fd.like") + " " + strconv.Itoa(fp.Likes), Comments: p.t("sys.seo.ps.comments", "n", strconv.Itoa(fp.Comments))}
 	ldAuthor := map[string]any{"@type": "Person", "name": name}
+	// the same rule as the sitemap and the city's page: a store's while its
+	// page is listed (review 5b80f72 B28a-5), a customer's when they allow
+	// it and it says something
+	var listed bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts p WHERE p.id=$1 AND `+postSEOSQL+`)`, id).Scan(&listed); err != nil {
+		return nil, err
+	}
 	if fp.Author.Kind == "brand" {
+		if !listed {
+			h.Robots = robotsNoIndex
+		}
 		ldAuthor["@type"] = "Organization"
 		if fp.Author.Slug != "" {
 			if pb, err := scanPageBrand(a.DB.QueryRow(ctx, `SELECT `+pageBrandCols+` WHERE br.slug=$1`, fp.Author.Slug)); err == nil {
@@ -1278,12 +1313,7 @@ func (p *page) post(id int64) (*PageHead, error) {
 			}
 		}
 	} else {
-		// a customer's (§8.5, §8.7): the same rule as the sitemap and the
-		// city's page; listed when they allow it and it says something
-		var listed bool
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts p WHERE p.id=$1 AND `+postSEOSQL+`)`, id).Scan(&listed); err != nil {
-			return nil, err
-		}
+		// a customer's (§8.5, §8.7)
 		if !rules.IndexPlaza || !listed {
 			h.Robots = robotsNoIndex
 		}

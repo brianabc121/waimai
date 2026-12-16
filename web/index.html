@@ -35,11 +35,12 @@
             if (!/[?&]i18nfresh=/.test(location.search)) document.cookie = 'lang=' + encodeURIComponent(q) + '; path=/; max-age=31536000; samesite=lax'
           }
         } catch (e) {}
-        if (!l) {
+        // a cookie that does not decode (another app's) is no cookie (review 5b80f72 X1-15)
+        if (!l) try {
           var m = document.cookie.match(/(?:^|;\s*)lang=([^;]+)/)
           var c = m && decodeURIComponent(m[1])
           if (c && codes.indexOf(c) >= 0) l = c
-        }
+        } catch (e) {}
         if (!l) {
           try {
             var old = localStorage.getItem('locale')

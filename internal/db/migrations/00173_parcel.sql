@@ -324,6 +324,17 @@ CREATE INDEX parcel_events_batch ON parcel_events (batch_id, at) WHERE batch_id 
 CREATE INDEX parcel_events_parcel ON parcel_events (parcel_id, at) WHERE parcel_id IS NOT NULL;
 
 -- +goose Down
+-- Parcel orders are in the books (their batches, payments, the wallet's
+-- journal, which is only added to): once there are any, this cannot be
+-- undone, as 00239 and 00241 say (review 5b80f72 M3-7).
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM orders WHERE kind = 'parcel') THEN
+        RAISE EXCEPTION '00173 cannot be undone: there are parcel orders; restore the backup taken before upgrading';
+    END IF;
+END $$;
+-- +goose StatementEnd
 DROP TABLE parcel_events;
 DROP TABLE parcel_photos;
 DROP TABLE parcels;
@@ -337,8 +348,10 @@ DROP TABLE parcel_warehouses;
 DELETE FROM staff_posts WHERE kind IN ('warehouse', 'pickup_point');
 ALTER TABLE staff_posts DROP CONSTRAINT staff_posts_kind_check,
     ADD CONSTRAINT staff_posts_kind_check CHECK (kind IN ('station', 'packing', 'rider'));
-UPDATE coupon_batches SET order_kinds = array_remove(order_kinds, 'parcel');
-UPDATE coupon_batches SET order_kinds = '{goods}' WHERE order_kinds = '{}';
+-- in one statement: a batch of parcels only would be empty in between,
+-- which the check refuses (review 5b80f72 M2-5)
+UPDATE coupon_batches SET order_kinds = CASE WHEN order_kinds = '{parcel}' THEN '{goods}' ELSE array_remove(order_kinds, 'parcel') END
+    WHERE 'parcel' = ANY(order_kinds);
 ALTER TABLE coupon_batches DROP CONSTRAINT coupon_batches_order_kinds_check,
     ADD CONSTRAINT coupon_batches_order_kinds_check CHECK (cardinality(order_kinds) > 0 AND order_kinds <@ ARRAY['goods', 'service']);
 DELETE FROM orders WHERE kind = 'parcel';

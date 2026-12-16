@@ -1,0 +1,289 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// The delivery platforms' API (docs/OPEN_API_DESIGN.md §5.3, §5.4, §7):
+// the platform's admin makes a partner, the owner hands it a binding code,
+// the partner signs in, connects the store and pushes orders; its own
+// limits, the busy door and the request log.
+
+// platformCall calls /platform/v1 from an address with a token.
+type platformCall struct {
+	t     *testing.T
+	ip    string
+	token string
+}
+
+func newPlatformCall(t *testing.T) *platformCall {
+	t.Helper()
+	return &platformCall{t: t, ip: newClient(t).ip}
+}
+
+func (p *platformCall) raw(method, path string, body io.Reader, headers ...string) (int, http.Header, map[string]any) {
+	p.t.Helper()
+	req, _ := http.NewRequest(method, server.URL+"/platform/v1"+path, body)
+	req.Header.Set("X-Forwarded-For", p.ip)
+	if p.token != "" {
+		req.Header.Set("Authorization", "Bearer "+p.token)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	out := map[string]any{}
+	_ = json.Unmarshal(b, &out)
+	return res.StatusCode, res.Header, out
+}
+
+func (p *platformCall) want(status int, code, method, path string, body any) (http.Header, map[string]any) {
+	p.t.Helper()
+	var rd io.Reader = http.NoBody
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	st, h, out := p.raw(method, path, rd, "Content-Type", "application/json")
+	if st != status || errCode(out) != code {
+		p.t.Fatalf("%s %s: want %d %q, got %d %q (%v)", method, path, status, code, st, errCode(out), out)
+	}
+	return h, out
+}
+
+func dataOf(out map[string]any) map[string]any {
+	d, _ := out["data"].(map[string]any)
+	return d
+}
+
+func TestPlatformPushAPI(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	bid := fmt.Sprint(f.branchID)
+	var grab int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM delivery_platforms WHERE prefix='Grab'`).Scan(&grab); err != nil {
+		t.Fatal(err)
+	}
+	c, m := 3000, 2000
+	if _, err := a.SaveBranchPlatforms(ctx, f.branchID, 0, []app.BranchPlatformInput{{PlatformID: grab, Enabled: true,
+		OwnCommission: &c, OwnMarkup: &m, RoundStep: 100}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE menu_items SET code='T1' WHERE id=$1`, f.itemID); err != nil {
+		t.Fatal(err)
+	}
+
+	// the platform's admin makes the partner; the secret is shown once
+	admin := adminClient(t)
+	admin.want(422, "VALIDATION", "POST", "/admin/open-api/partners", map[string]any{"name": "x", "platform_ids": []int64{}})
+	out := admin.want(201, "", "POST", "/admin/open-api/partners", map[string]any{"name": uniq("聚合"), "platform_ids": []int64{grab},
+		"contact": "ops@example.com"})
+	partner := out["partner"].(map[string]any)
+	pid := int64(partner["id"].(float64))
+	clientID, secret := partner["client_id"].(string), out["client_secret"].(string)
+	list := admin.want(200, "", "GET", "/admin/open-api/partners", nil)
+	if b, _ := json.Marshal(list); strings.Contains(string(b), secret) || !strings.Contains(string(b), clientID) {
+		t.Fatal("the list shows the secret, or not the partner")
+	}
+	newClient(t).want(401, "UNAUTHENTICATED", "GET", "/admin/open-api/partners", nil)
+
+	// the token: as a form, as Basic, as JSON; a wrong secret is 401
+	pc := newPlatformCall(t)
+	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {clientID}, "client_secret": {secret}}
+	st, _, tok := pc.raw("POST", "/oauth/token", strings.NewReader(form.Encode()), "Content-Type", "application/x-www-form-urlencoded")
+	if st != 200 || tok["token_type"] != "Bearer" || tok["expires_in"].(float64) != 3600 {
+		t.Fatalf("token: %d %v", st, tok)
+	}
+	pc.token = tok["access_token"].(string)
+	req, _ := http.NewRequest("POST", server.URL+"/platform/v1/oauth/token", strings.NewReader("grant_type=client_credentials"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Forwarded-For", pc.ip)
+	req.SetBasicAuth(clientID, secret)
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
+		t.Fatalf("Basic: %v %v", res, err)
+	} else {
+		res.Body.Close()
+	}
+	bad := newPlatformCall(t)
+	bad.want(401, "CLIENT_INVALID", "POST", "/oauth/token", map[string]any{"client_id": clientID, "client_secret": secret + "x"})
+	bad.want(401, "UNAUTHENTICATED", "GET", "/stores/x/status", nil)
+	bad.token = "hp_tok_" + strings.Repeat("a", 40)
+	bad.want(401, "TOKEN_INVALID", "GET", "/stores/x/status", nil)
+	// a merchant's key is not a partner's token
+	bad.token = "hm_live_x"
+	bad.want(401, "TOKEN_INVALID", "GET", "/stores/x/status", nil)
+
+	// the owner makes a binding code: owner only, two-step, password again
+	code := "/merchant/branches/" + bid + "/platform-bindings/code"
+	login(t, f.cashier).want(403, "OWNER_ONLY", "POST", code, map[string]any{"platform_id": grab, "password": "password1"})
+	owner := twoStepOwner(t, f)
+	owner.want(401, "BAD_PASSWORD", "POST", code, map[string]any{"platform_id": grab, "password": "nope"})
+	out = owner.want(201, "", "POST", code, map[string]any{"platform_id": grab, "password": "password1"})
+	shop := uniq("GF-")
+	pc.want(404, "BINDING_CODE_INVALID", "POST", "/bindings", map[string]any{"code": "ABCD-EFGH", "shop_ref": shop})
+	pc.want(422, "VALIDATION", "POST", "/bindings", map[string]any{"code": out["code"], "shop_ref": "a/b"})
+	_, bound := pc.want(201, "", "POST", "/bindings", map[string]any{"code": out["code"], "shop_ref": shop})
+	if dataOf(bound)["shop_ref"] != shop || dataOf(bound)["platform"] != "Grab" {
+		t.Fatalf("bound: %v", bound)
+	}
+	out = owner.want(200, "", "GET", "/merchant/branches/"+bid+"/platform-bindings", nil)
+	if b, _ := json.Marshal(out); !strings.Contains(string(b), shop) {
+		t.Fatalf("the owner's list: %v", out)
+	}
+	_, status := pc.want(200, "", "GET", "/stores/"+shop+"/status", nil)
+	if dataOf(status)["status"] != "open" {
+		t.Fatalf("status: %v", status)
+	}
+
+	// the push: 201, then 200 and the same order again
+	no := uniq("GF-")
+	push := map[string]any{"platform_order_no": no, "shop_ref": shop, "currency": "PHP",
+		"items":         []map[string]any{{"ref": "g-1", "code": "T1", "name": "tea", "qty": 2, "unit_price": 8500}},
+		"customer_paid": 17000, "customer": map[string]any{"name": "A***"}}
+	_, r1 := pc.want(201, "", "POST", "/orders", push)
+	_, r2 := pc.want(200, "", "POST", "/orders", push)
+	d1, d2 := dataOf(r1), dataOf(r2)
+	if d1["order_id"] != d2["order_id"] || d1["replayed"] != false || d2["replayed"] != true || d1["total"].(float64) != 17000 ||
+		d1["amount_check"] != "ok" || d1["status"] != "accepted" {
+		t.Fatalf("pushed: %v / %v", d1, d2)
+	}
+	// tax included 12%? the fixture has none: 170.00 paid, 30% of it 51.00
+	if d1["commission"].(float64) != 5100 || d1["payout"].(float64) != 11900 {
+		t.Fatalf("commission %v payout %v, hand-worked 5100 11900", d1["commission"], d1["payout"])
+	}
+	pc.want(422, "VALIDATION", "POST", "/orders", map[string]any{"platform_order_no": uniq("GF-"), "shop_ref": shop,
+		"items": []map[string]any{{"name": "tea", "qty": 0, "unit_price": 100}}, "customer_paid": 100})
+	pc.want(403, "STORE_NOT_BOUND", "POST", "/orders", map[string]any{"platform_order_no": uniq("GF-"), "shop_ref": "nope",
+		"items": []map[string]any{{"name": "tea", "qty": 1, "unit_price": 100}}, "customer_paid": 100})
+	_, got := pc.want(200, "", "GET", "/orders/"+no, nil)
+	if dataOf(got)["order_id"] != d1["order_id"] {
+		t.Fatalf("read back: %v", got)
+	}
+	_, got = pc.want(200, "", "POST", "/orders/"+no+"/rider", map[string]any{"status": "assigned", "rider_name": "Ben"})
+	if dataOf(got)["rider_status"] != "assigned" {
+		t.Fatalf("rider: %v", got)
+	}
+	pc.want(422, "VALIDATION", "POST", "/orders/"+no+"/rider", map[string]any{"status": "lost"})
+
+	// another partner of Grab sees none of it
+	out = admin.want(201, "", "POST", "/admin/open-api/partners", map[string]any{"name": uniq("另一家"), "platform_ids": []int64{grab}})
+	other := newPlatformCall(t)
+	_, tok = other.want(200, "", "POST", "/oauth/token", map[string]any{"client_id": out["partner"].(map[string]any)["client_id"],
+		"client_secret": out["client_secret"]})
+	other.token = tok["access_token"].(string)
+	other.want(404, "ORDER_NOT_FOUND", "GET", "/orders/"+no, nil)
+	other.want(404, "ORDER_NOT_FOUND", "POST", "/orders/"+no+"/cancel", map[string]any{"reason": "x"})
+	other.want(403, "STORE_NOT_BOUND", "GET", "/stores/"+shop+"/status", nil)
+
+	// a partner's layers are its own: a key's read is not one, nor a push a merchant's
+	admin.want(422, "VALIDATION", "PUT", "/admin/open-limits", map[string]any{"scope": "partner", "scope_id": pid, "layer": "read", "rate": 1})
+	admin.want(422, "VALIDATION", "PUT", "/admin/open-limits", map[string]any{"scope": "merchant", "scope_id": 1, "layer": "push", "rate": 1})
+	admin.want(404, "NOT_FOUND", "PUT", "/admin/open-limits", map[string]any{"scope": "partner", "scope_id": 999999999, "layer": "push",
+		"rate": 1})
+	// the partner's 15 minutes stop its other calls, never its pushes (§7.9)
+	admin.want(200, "", "PUT", "/admin/open-limits", map[string]any{"scope": "partner", "scope_id": pid, "layer": "quarter", "rate": 1})
+	h, lim := pc.want(429, "RATE_LIMITED", "GET", "/orders/"+no, nil)
+	if d, _ := lim["error"].(map[string]any)["details"].(map[string]any); d["limit"] != "15m" || h.Get("Retry-After") == "" {
+		t.Fatalf("the 15 minutes: %v %v", lim, h)
+	}
+	push["platform_order_no"] = uniq("GF-")
+	h, _ = pc.want(201, "", "POST", "/orders", push)
+	if !strings.Contains(h.Get("RateLimit-Policy"), `"push";q=60`) {
+		t.Fatalf("push policy %q", h.Get("RateLimit-Policy"))
+	}
+	// a store's minute: one push a minute, the second waits
+	admin.want(200, "", "PUT", "/admin/open-limits", map[string]any{"scope": "partner", "scope_id": pid, "layer": "push_store",
+		"rate": 1, "burst": 1})
+	push["platform_order_no"] = uniq("GF-")
+	pc.want(201, "", "POST", "/orders", push)
+	push["platform_order_no"] = uniq("GF-")
+	_, lim = pc.want(429, "RATE_LIMITED", "POST", "/orders", push)
+	if d, _ := lim["error"].(map[string]any)["details"].(map[string]any); d["limit"] != "push_store" {
+		t.Fatalf("the store's minute: %v", lim)
+	}
+	// raised again: the store's bucket fills at the new rate
+	admin.want(200, "", "PUT", "/admin/open-limits", map[string]any{"scope": "partner", "scope_id": pid, "layer": "push_store",
+		"rate": 6000, "burst": 100})
+	admin.want(200, "", "DELETE", "/admin/open-limits?scope=partner&scope_id="+fmt.Sprint(pid)+"&layer=quarter", nil)
+	time.Sleep(100 * time.Millisecond)
+	out = admin.want(200, "", "GET", "/admin/open-limits", nil)
+	if pd, _ := out["partner_defaults"].(map[string]any); pd == nil || pd["push"].(map[string]any)["rate"].(float64) != 30 {
+		t.Fatalf("partner defaults: %v", out["partner_defaults"])
+	}
+
+	// busy: calls wait, pushes still come in; very busy: pushes too
+	httpSrv.SetOpenBusy(true)
+	pc.want(503, "SERVER_BUSY", "GET", "/orders/"+no, nil)
+	push["platform_order_no"] = uniq("GF-")
+	pc.want(201, "", "POST", "/orders", push)
+	httpSrv.SetPushBusy(true)
+	push["platform_order_no"] = uniq("GF-")
+	h, _ = pc.want(503, "SERVER_BUSY", "POST", "/orders", push)
+	httpSrv.SetPushBusy(false)
+	httpSrv.SetOpenBusy(false)
+	if h.Get("Retry-After") != "5" {
+		t.Fatalf("Retry-After %q", h.Get("Retry-After"))
+	}
+
+	// the request log keeps the partner's calls with their store
+	if err := httpSrv.OpenStats.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var pushes, stored int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE branch_id=$2) FROM open_api_requests
+		WHERE partner_id=$1 AND route='/platform/v1/orders' AND method='POST' AND status IN (200, 201)`, pid, f.branchID).
+		Scan(&pushes, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if pushes != 5 || stored != 5 {
+		t.Fatalf("logged %d pushes, %d with the store", pushes, stored)
+	}
+
+	// the platform cancels; then the owner disconnects: STORE_NOT_BOUND
+	_, got = pc.want(200, "", "POST", "/orders/"+no+"/cancel", map[string]any{"reason": "顾客取消"})
+	if dataOf(got)["status"] != "cancelled" {
+		t.Fatalf("cancelled: %v", got)
+	}
+	login(t, f.cashier).want(403, "OWNER_ONLY", "DELETE", fmt.Sprintf("/merchant/branches/%s/platform-bindings/0/%d", bid, grab), nil)
+	var brand int64
+	if err := a.DB.QueryRow(ctx, `SELECT brand_id FROM branch_platforms WHERE branch_id=$1 AND platform_id=$2`, f.branchID, grab).
+		Scan(&brand); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = owner.do("DELETE", fmt.Sprintf("/merchant/branches/%s/platform-bindings/%d/%d", bid, brand, grab), nil)
+	if st != 204 {
+		t.Fatalf("disconnect: %d", st)
+	}
+	push["platform_order_no"] = uniq("GF-")
+	pc.want(403, "STORE_NOT_BOUND", "POST", "/orders", push)
+
+	// paused by the platform: at once, the token too
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/open-api/partners/%d/pause", pid), map[string]any{"reason": "对方系统出错"})
+	pc.want(403, "PARTNER_PAUSED", "GET", "/orders/"+no, nil)
+	pc.want(403, "PARTNER_PAUSED", "POST", "/oauth/token", map[string]any{"client_id": clientID, "client_secret": secret})
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/open-api/partners/%d/resume", pid), map[string]any{"reason": "对方修好了"})
+	pc.want(200, "", "GET", "/orders/"+no, nil)
+	// a new secret: the old one works 24 hours more
+	out = admin.want(200, "", "POST", fmt.Sprintf("/admin/open-api/partners/%d/secret", pid), nil)
+	if out["client_secret"] == secret {
+		t.Fatal("the same secret")
+	}
+	pc.want(200, "", "POST", "/oauth/token", map[string]any{"client_id": clientID, "client_secret": secret})
+	pc.want(200, "", "POST", "/oauth/token", map[string]any{"client_id": clientID, "client_secret": out["client_secret"]})
+}

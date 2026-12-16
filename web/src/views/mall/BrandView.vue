@@ -16,11 +16,15 @@ import { pageTitle } from '../../seo'
 import MePage from '../me/MePage.vue'
 import { isFavorite, setFavorite } from '../me/me'
 import { loadCustomer, loginRoute } from '../../customer'
+import { ApiError } from '../../api'
+import { goneStatus } from '../../httpStatus'
 
 const props = defineProps<{ slug: string }>()
 const router = useRouter()
 const page = ref<MallBrandPage | null>(null)
 const missing = ref(false)
+// trouble reading it (a dropped line): try again, not "no such brand" (F11a-23)
+const failed = ref('')
 const chosen = ref('')
 
 const spot = computed(() => mall.loc?.source === 'region' ? null : mallSpot())
@@ -30,10 +34,14 @@ async function load() {
   try {
     const p = await mallBrand(props.slug, spot.value)
     if (n !== seq) return
-    page.value = p; missing.value = false
+    page.value = p; missing.value = false; failed.value = ''
     if (!p.outlets.some(o => o.slug === chosen.value)) chosen.value = p.pick || p.outlets[0]?.slug || ''
     pageTitle(`${pick(p.name, p.name_en)} - ${t('ml.brand')}`)
-  } catch { if (n === seq) { missing.value = true; page.value = null } }
+  } catch (e) {
+    if (n !== seq) return
+    if (e instanceof ApiError && goneStatus(e.status, e.code)) { missing.value = true; page.value = null; failed.value = '' }
+    else if (!page.value) failed.value = t('load_failed')
+  }
 }
 watch(() => [props.slug, spot.value?.lat, spot.value?.lng, locale.value].join('|'), () => void load(), { immediate: true })
 
@@ -73,6 +81,8 @@ function go() {
 <template>
   <MePage :title="name || t('ml.brand')" open back="/" active="home" layout="one">
     <div v-if="missing" class="card empty" data-testid="brand-missing">{{ t('ls.bp.missing') }}</div>
+    <div v-else-if="failed && !page" class="card empty" data-testid="brand-failed">{{ failed }}
+      <button type="button" class="btn small" data-testid="brand-retry" @click="failed = ''; load()">{{ t('retry') }}</button></div>
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
     <div v-else class="bp" data-testid="brand-page" :data-pick="page.pick">
       <section class="bp-head" :style="{ '--bc': page.color }">

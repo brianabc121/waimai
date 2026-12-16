@@ -81,6 +81,9 @@ type App struct {
 	// NewsFetchLocal lets the news's sources be on this machine or network
 	// (the tests' own feeds); never on a server.
 	NewsFetchLocal bool
+	// WebhookLocal lets the open API's webhook addresses be http and on
+	// this machine or network (the tests' own receivers); never on a server.
+	WebhookLocal bool
 	// CaptchaVerify checks the sign-up's human check; nil asks Cloudflare
 	// Turnstile (tests put their own).
 	CaptchaVerify CaptchaVerifier
@@ -217,10 +220,47 @@ func (a *App) inTxOnce(ctx context.Context, fn func(tx pgx.Tx) error) error {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	hooks := &txHooks{}
+	txAfter.Store(tx, hooks)
+	defer txAfter.Delete(tx)
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	hooks.mu.Lock()
+	fs := hooks.fs
+	hooks.mu.Unlock()
+	for _, f := range fs {
+		f()
+	}
+	return nil
+}
+
+// txHooks are what to do once a transaction of inTx has committed.
+type txHooks struct {
+	mu sync.Mutex
+	fs []func()
+}
+
+var txAfter sync.Map // pgx.Tx → *txHooks
+
+// afterCommit runs f once q's transaction has committed, never when it is
+// rolled back; outside a transaction of inTx, now. A cache is cleared so:
+// cleared before the commit, a reader could fill it again from the rows as
+// they were (review 5b80f72 B25-13).
+func afterCommit(q Querier, f func()) {
+	if tx, ok := q.(pgx.Tx); ok {
+		if v, ok := txAfter.Load(tx); ok {
+			h := v.(*txHooks)
+			h.mu.Lock()
+			h.fs = append(h.fs, f)
+			h.mu.Unlock()
+			return
+		}
+	}
+	f()
 }
 
 // Actor identifies who performed a command, for the audit log.

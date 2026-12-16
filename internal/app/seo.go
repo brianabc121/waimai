@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,13 +24,20 @@ import (
 // demo site, whose data must never be found; §13.2), or the platform turned
 // the switch on its page.
 func (a *App) SiteNoIndex() bool {
+	return a.envNoIndex() || a.seoNoIndexSaved()
+}
+
+// envNoIndex: the server's own settings keep the site out, whatever the
+// platform's switch says (SEO_NOINDEX, or no PUBLIC_BASE_URL when it is
+// not set).
+func (a *App) envNoIndex() bool {
 	switch strings.ToLower(strings.TrimSpace(a.SEONoIndex)) {
 	case "true", "1", "yes", "on":
 		return true
 	case "false", "0", "no", "off":
-		return a.seoNoIndexSaved()
+		return false
 	}
-	return a.PublicBaseURL == "" || a.seoNoIndexSaved()
+	return a.PublicBaseURL == ""
 }
 
 // mallOrigin is the mall's address: PUBLIC_BASE_URL, else the one the
@@ -107,9 +116,11 @@ func (a *App) Robots(ctx context.Context, host, reqOrigin string) (string, error
 }
 
 // robotsPrivate are privatePage as robots.txt writes it.
-var robotsPrivate = []string{"/merchant", "/admin", "/kitchen", "/work", "/rider", "/login", "/signup", "/account/", "/me$", "/me/", "/messages",
-	"/orders", "/checkout", "/mall/s/*/checkout", "/s/*/checkout", "/o/", "/t/", "/q/", "/screen", "/ipad", "/chat/", "/g/", "/groups/",
-	"/ticket/", "/market/new", "/market/*/edit", "/plaza/write", "/plaza/edit/"}
+// A word that is also the start of a public page (/me and /media, /o and
+// /orders) is written twice: the page itself ($) and what is under it (/).
+var robotsPrivate = []string{"/merchant", "/admin", "/kitchen", "/work", "/rider", "/login", "/signup", "/account$", "/account/", "/me$", "/me/", "/messages",
+	"/orders", "/checkout", "/mall/s/*/checkout", "/s/*/checkout", "/o$", "/o/", "/t$", "/t/", "/q$", "/q/", "/screen", "/ipad", "/chat$", "/chat/",
+	"/g$", "/g/", "/groups$", "/groups/", "/ticket$", "/ticket/", "/market/new", "/market/*/edit", "/plaza/write", "/plaza/edit$", "/plaza/edit/"}
 
 // ---- a store's address ----
 
@@ -210,6 +221,7 @@ func (a *App) slugTarget(ctx context.Context, slug string) (p *pageBrand, moved 
 // have. Each address comes in every language search engines are given,
 // with when it last changed.
 func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc string, ok bool, err error) {
+	ctx = withCityMemo(ctx)
 	// the news archive is one sitemap a month: ?m=2026-11 (NEWS_DESIGN §10)
 	path, query, _ := strings.Cut(path, "?")
 	site, err := a.SiteFor(ctx, host)
@@ -248,56 +260,137 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 		q, _ := url.ParseQuery(query)
 		return a.newsSitemaps(ctx, origin, path, q.Get("m"))
 	}
-	switch path {
-	case "/sitemap.xml":
+	if path == "/sitemap.xml" {
 		news, err := a.newsSitemapPaths(ctx)
 		if err != nil {
 			return "", false, err
 		}
-		return sitemapIndex(origin, append([]string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml"}, news...)...), true, nil
+		// a sitemap of more than 50,000 addresses goes on in ?p=2 and on
+		// (review 5b80f72 B28a-9)
+		var paths []string
+		for _, sp := range mallSitemaps {
+			pages, err := a.sitemapPageCount(ctx, sp, origin, reqOrigin)
+			if err != nil {
+				return "", false, err
+			}
+			paths = append(paths, sp)
+			for n := 2; n <= pages; n++ {
+				paths = append(paths, sp+"?p="+strconv.Itoa(n))
+			}
+		}
+		return sitemapIndex(origin, append(paths, news...)...), true, nil
+	}
+	urls, ok, err := a.mallSitemap(ctx, path, origin, reqOrigin)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	q, _ := url.ParseQuery(query)
+	n := 1
+	if v := q.Get("p"); v != "" {
+		if n, err = strconv.Atoi(v); err != nil {
+			return "", false, nil
+		}
+	}
+	pages := sitemapPages(urls)
+	if n < 1 || n > len(pages) {
+		return "", false, nil
+	}
+	return urlset(pages[n-1]), true, nil
+}
+
+// mallSitemaps are the mall's sitemaps but the news's.
+var mallSitemaps = []string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml"}
+
+// mallSitemap is what a sitemap of the mall lists; ok is false for another path.
+func (a *App) mallSitemap(ctx context.Context, path, origin, reqOrigin string) ([]smURL, bool, error) {
+	var urls []smURL
+	var err error
+	switch path {
 	case "/sitemap-mall.xml":
-		urls, err := a.mallURLs(ctx, origin)
-		if err != nil {
-			return "", false, err
-		}
-		return urlset(urls), true, nil
+		urls, err = a.mallURLs(ctx, origin)
 	case "/sitemap-stores.xml":
-		list, err := a.storeHomes(ctx, reqOrigin, 0)
-		if err != nil {
-			return "", false, err
+		var list, brands []smURL
+		if list, err = a.storeHomes(ctx, reqOrigin, 0); err != nil {
+			return nil, true, err
 		}
-		var urls []smURL
 		for _, u := range list {
 			if !u.own {
 				urls = append(urls, u)
 			}
 		}
 		// the head office brands' pages (docs/CHAIN_DESIGN.md §8.3)
-		brands, err := a.brandURLs(ctx, reqOrigin)
-		if err != nil {
-			return "", false, err
-		}
-		return urlset(append(urls, brands...)), true, nil
+		brands, err = a.brandURLs(ctx, reqOrigin)
+		urls = append(urls, brands...)
 	case "/sitemap-jobs.xml":
-		urls, err := a.jobURLs(ctx, origin)
-		if err != nil {
-			return "", false, err
-		}
-		return urlset(urls), true, nil
+		urls, err = a.jobURLs(ctx, origin)
 	case "/sitemap-market.xml":
-		urls, err := a.marketURLs(ctx, origin)
-		if err != nil {
-			return "", false, err
-		}
-		return urlset(urls), true, nil
+		urls, err = a.marketURLs(ctx, origin)
 	case "/sitemap-plaza.xml":
-		urls, err := a.plazaURLs(ctx, origin)
-		if err != nil {
-			return "", false, err
-		}
-		return urlset(urls), true, nil
+		urls, err = a.plazaURLs(ctx, origin)
+	default:
+		return nil, false, nil
 	}
-	return "", false, nil
+	return urls, true, err
+}
+
+// sitemapMax is the most addresses a sitemap has (sitemaps.org).
+var sitemapMax = 50000
+
+// sitemapCounts: how many pages each sitemap had, for the index, which is
+// asked for as often as the sitemaps and need not read them all each time
+// (a page more or less for ten minutes does no harm).
+var sitemapCounts = struct {
+	sync.Mutex
+	m map[string]sitemapCount
+}{m: map[string]sitemapCount{}}
+
+type sitemapCount struct {
+	n  int
+	at time.Time
+}
+
+func (a *App) sitemapPageCount(ctx context.Context, path, origin, reqOrigin string) (int, error) {
+	key := origin + path
+	sitemapCounts.Lock()
+	c, ok := sitemapCounts.m[key]
+	sitemapCounts.Unlock()
+	if ok && time.Since(c.at) < 10*time.Minute {
+		return c.n, nil
+	}
+	urls, _, err := a.mallSitemap(ctx, path, origin, reqOrigin)
+	if err != nil {
+		return 0, err
+	}
+	n := len(sitemapPages(urls))
+	sitemapCounts.Lock()
+	sitemapCounts.m[key] = sitemapCount{n, time.Now()}
+	sitemapCounts.Unlock()
+	return n, nil
+}
+
+// sitemapPages cuts urls into sitemaps of sitemapMax addresses at most,
+// each of an address's languages counted (urlset writes one <url> each);
+// one page at least, empty or not.
+func sitemapPages(urls []smURL) [][]smURL {
+	var pages [][]smURL
+	var cur []smURL
+	n := 0
+	for _, u := range urls {
+		k := 1
+		for _, x := range u.Alts {
+			if x.URL != u.Loc {
+				k++
+			}
+		}
+		if n+k > sitemapMax && len(cur) > 0 {
+			pages, cur, n = append(pages, cur), nil, 0
+		}
+		cur, n = append(cur, u), n+k
+	}
+	if len(cur) > 0 || len(pages) == 0 {
+		pages = append(pages, cur)
+	}
+	return pages
 }
 
 // smURL is a page in a sitemap: its address, when it last changed, and

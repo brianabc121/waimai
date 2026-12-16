@@ -4,7 +4,7 @@
 // `ui` slot holds ordinary HTML floating over the map.
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { fitView, metresPerPixel, world, type LatLng, type Pt, type View } from '../geo'
-import { createMap, CURSORS, layerOf, type Layer, type MapAdapter, type Place, type Region, type Scope, type Spot, type Street } from '../maps'
+import { createMap, CURSORS, layerOf, onMapsAuthFailure, type Layer, type MapAdapter, type Place, type Region, type Scope, type Spot, type Street } from '../maps'
 import { t } from '../i18n'
 
 // cursor: 'pen' while drawing, 'pin' while placing, 'pointer', or '' for the map's own.
@@ -29,23 +29,31 @@ function sync() {
 }
 function measure() { if (root.value) size.value = { w: root.value.clientWidth, h: root.value.clientHeight } }
 
+// A map that finishes loading after the page has gone is taken down at once,
+// not left listening on an element no longer there (review 5b80f72 F12-9).
+let gone = false
+// the key refused after the map was drawn: say so, not Google's grey tiles (F12-12)
+const unheard = onMapsAuthFailure(() => { if (!gone && props.mapsKey !== 'stub') failed.value = t('map_auth_failed') })
 onMounted(async () => {
   measure()
   ro = new ResizeObserver(() => { measure(); sync() })
   ro.observe(root.value!)
   try {
-    adapter.value = await createMap(props.mapsKey, base.value!, props.initial, {
+    const made = await createMap(props.mapsKey, base.value!, props.initial, {
       view: sync, click: at => emit('click', at), dblclick: at => emit('dblclick', at), move: at => emit('move', at),
     })
+    if (gone) { made.destroy(); return }
+    adapter.value = made
     adapter.value.mount(svg.value!)
     adapter.value.setCursor(CURSORS[props.cursor ?? ''] ?? '')
     sync()
     emit('ready')
   } catch (e) {
+    if (gone) return
     failed.value = (e as Error).message === 'MAPS_AUTH' ? t('map_auth_failed') : t('map_load_failed')
   }
 })
-onBeforeUnmount(() => { ro?.disconnect(); adapter.value?.destroy() })
+onBeforeUnmount(() => { gone = true; unheard(); ro?.disconnect(); adapter.value?.destroy() })
 
 watch(() => props.cursor, c => adapter.value?.setCursor(CURSORS[c ?? ''] ?? ''))
 

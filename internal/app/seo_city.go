@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/language"
@@ -79,6 +80,54 @@ func (c *seoCity) marketListed(r SEORules) bool {
 
 // seoCities are the cities of a country ("" for all), the busiest first.
 func (a *App) seoCities(ctx context.Context, country string) ([]*seoCity, error) {
+	// a page, a sitemap reads them once (review 5b80f72 B28a-16)
+	memo, _ := ctx.Value(cityMemoKey{}).(*cityMemo)
+	key := strings.ToUpper(country)
+	if memo != nil {
+		memo.mu.Lock()
+		got, ok := memo.m[key]
+		memo.mu.Unlock()
+		if ok {
+			return copyCities(got), nil
+		}
+	}
+	out, err := a.seoCitiesNow(ctx, country)
+	if err == nil && memo != nil {
+		memo.mu.Lock()
+		memo.m[key] = copyCities(out)
+		memo.mu.Unlock()
+	}
+	return out, err
+}
+
+// cityMemo keeps the cities for one page or sitemap, which asks for them
+// from several places (the store's city, the job's, the listing's).
+type cityMemo struct {
+	mu sync.Mutex
+	m  map[string][]*seoCity
+}
+
+type cityMemoKey struct{}
+
+// withCityMemo is ctx keeping the cities read in it.
+func withCityMemo(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(cityMemoKey{}).(*cityMemo); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, cityMemoKey{}, &cityMemo{m: map[string][]*seoCity{}})
+}
+
+// copyCities: each caller its own (they are changed by some)
+func copyCities(in []*seoCity) []*seoCity {
+	out := make([]*seoCity, len(in))
+	for i, c := range in {
+		x := *c
+		out[i] = &x
+	}
+	return out
+}
+
+func (a *App) seoCitiesNow(ctx context.Context, country string) ([]*seoCity, error) {
 	if err := a.syncPlazas(ctx); err != nil {
 		return nil, err
 	}

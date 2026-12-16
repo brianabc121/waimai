@@ -69,7 +69,7 @@ func (a *App) ChatTranslate(ctx context.Context, self, peer, id, lang string) (C
 	if err != nil {
 		return st, err
 	}
-	m, err := a.convMsg(ctx, a.DB, c, id, false)
+	m, err := a.convMsg(ctx, a.DB, c, id, false, false)
 	if err != nil {
 		return st, err
 	}

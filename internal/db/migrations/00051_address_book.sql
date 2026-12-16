@@ -51,23 +51,27 @@ CREATE UNIQUE INDEX address_book_uniq ON address_book (country_code, province, c
 CREATE INDEX address_book_key_trgm ON address_book USING gin (line_key gin_trgm_ops);
 
 -- What staff already delivered to with a pin: staff orders, then the
--- addresses kept against members.
+-- addresses kept against members. Told apart by the key of the line as it
+-- is kept (300 characters at most), and only with a whole position on the
+-- map (review 5b80f72 M1-11, M1-12).
 INSERT INTO address_book (country_code, country, province, city, line, lat, lng, source, branch_id, uses, created_at, last_used_at)
-SELECT DISTINCT ON (b.country_code, b.province, b.city, addr_key(o.address_line))
+SELECT DISTINCT ON (b.country_code, b.province, b.city, addr_key(left(addr_line(o.address_line), 300)))
     b.country_code, b.country, b.province, b.city, left(addr_line(o.address_line), 300), o.dest_lat, o.dest_lng, 'import', b.id,
     count(*) OVER w, min(o.created_at) OVER w, max(o.created_at) OVER w
 FROM orders o JOIN branches b ON b.id = o.branch_id
-WHERE o.channel = 'staff' AND o.service_type = 'delivery' AND o.dest_lat IS NOT NULL AND addr_key(o.address_line) <> ''
-WINDOW w AS (PARTITION BY b.country_code, b.province, b.city, addr_key(o.address_line))
-ORDER BY b.country_code, b.province, b.city, addr_key(o.address_line), o.created_at DESC;
+WHERE o.channel = 'staff' AND o.service_type = 'delivery' AND o.dest_lat BETWEEN -90 AND 90 AND o.dest_lng BETWEEN -180 AND 180
+    AND addr_key(left(addr_line(o.address_line), 300)) <> ''
+WINDOW w AS (PARTITION BY b.country_code, b.province, b.city, addr_key(left(addr_line(o.address_line), 300)))
+ORDER BY b.country_code, b.province, b.city, addr_key(left(addr_line(o.address_line), 300)), o.created_at DESC
+ON CONFLICT DO NOTHING;
 
 INSERT INTO address_book (country_code, country, province, city, line, lat, lng, source, branch_id, uses, created_at, last_used_at)
-SELECT DISTINCT ON (b.country_code, b.province, b.city, addr_key(a.address_line))
+SELECT DISTINCT ON (b.country_code, b.province, b.city, addr_key(left(addr_line(a.address_line), 300)))
     b.country_code, b.country, b.province, b.city, left(addr_line(a.address_line), 300), a.lat, a.lng, 'import', b.id,
     greatest(a.uses, 1), a.created_at, a.last_used_at
 FROM store_member_addresses a JOIN store_members m ON m.id = a.member_id JOIN branches b ON b.id = m.branch_id
-WHERE a.lat IS NOT NULL AND addr_key(a.address_line) <> ''
-ORDER BY b.country_code, b.province, b.city, addr_key(a.address_line), a.last_used_at DESC
+WHERE a.lat BETWEEN -90 AND 90 AND a.lng BETWEEN -180 AND 180 AND addr_key(left(addr_line(a.address_line), 300)) <> ''
+ORDER BY b.country_code, b.province, b.city, addr_key(left(addr_line(a.address_line), 300)), a.last_used_at DESC
 ON CONFLICT DO NOTHING;
 
 -- +goose Down

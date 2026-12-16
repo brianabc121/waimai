@@ -102,7 +102,8 @@ export async function upload<T = any>(path: string, file: Blob, headers: Record<
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const e = data?.error ?? {}
-    throw new ApiError(res.status, e.code ?? 'UNKNOWN', e.message ?? res.statusText, e.details)
+    // in the customer's words, as api() says it (a new store's upload limit) (F12-11)
+    throw new ApiError(res.status, e.code ?? 'UNKNOWN', limitText(e) ?? e.message ?? res.statusText, e.details)
   }
   return data as T
 }

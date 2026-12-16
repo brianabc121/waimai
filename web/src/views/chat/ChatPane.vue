@@ -353,7 +353,8 @@ const fileIn = ref<HTMLInputElement | null>(null)
 const phone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
 // pictures full screen: every picture of the conversation, one swipe apart
 const viewing = ref(-1)
-const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image' && m.image && m.state !== 'failed')
+// a picture recalled leaves the viewer at once, except for the platform, which still reads it (review 5b80f72 F10a-18)
+const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image' && m.image && m.state !== 'failed' && (!m.recalled || props.self === 'platform'))
   .map(m => ({ key: m.id, src: m.image!, at: m.at, who: m.mine ? t('ix.me') : props.title })))
 function view(m: ChatMsg) { if (m.state === 'failed') { void deliver(m); return } viewing.value = pics.value.findIndex(p => p.key === m.id) }
 function locate(id: string) { viewing.value = -1; void highlight(id) }
@@ -426,17 +427,25 @@ async function claim(m: ChatMsg, v: CardView) {
     await lookUp([v])
   } catch (e) { error.value = (e as Error).message } finally { claiming.value = '' }
 }
-// sendRefs sends cards, then the sentence that goes with them (§5.3 ⑤)
-function sendRefs(refs: CardRef[], note = '', vs: CardView[] = []) {
+// sendRefs sends cards, then the sentence that goes with them (§5.3 ⑤): the
+// sentence only once the cards went, so that it comes after them and never
+// alone (review 5b80f72 F10a-3); cards refused leave it to send by hand
+async function sendRefs(refs: CardRef[], note = '', vs: CardView[] = []) {
   if (props.blocked || !refs.length) return
   seed(vs)
   const peer = props.peer, branch = props.branchId, staff = extra()
   const names = refs.map(r => views.value[cardKey(r)]?.name ?? views.value[cardKey(r)]?.text ?? '')
-  void deliver(local('cards', { refs, retry: () => sendCards(branch, peer, refs, names, staff) }))
+  const cards = local('cards', { refs, retry: () => sendCards(branch, peer, refs, names, staff) })
+  let words: ChatMsg | null = null
   if (note) {
-    list.value.push({ id: 'local-' + Date.now() + Math.random(), mine: true, kind: 'text', text: note, at: Date.now() + 1, state: 'sending', staff: props.staff?.name })
-    void deliver(list.value[list.value.length - 1])
+    list.value.push({ id: 'local-' + Date.now() + Math.random(), mine: true, kind: 'text', text: note, at: Date.now() + 1, state: 'sending', staff: props.staff?.name,
+      retry: () => sendText(branch, peer, note, staff) })
+    words = list.value[list.value.length - 1]
   }
+  await deliver(cards)
+  if (!words) return
+  if (cards.state === 'sent') await deliver(words)
+  else { words.state = 'failed'; words.error = cards.error || t('ch.failed') }
 }
 
 // the "+" panel and the drawer
@@ -599,10 +608,23 @@ let stopOut = () => {}
 // back on line after opening without signal: read what the server has
 const onOnline = () => { if (error.value || chat.state !== 'on') void load() }
 window.addEventListener('online', onOnline)
-onBeforeUnmount(() => { stop(); stopOut(); window.removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVisible); clearInterval(eventsTimer) })
+onBeforeUnmount(() => { stop(); stopOut(); window.removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVisible); clearInterval(eventsTimer); clearTimeout(downTimer) })
 watch(() => props.peer, () => { void endRec(false); pending.value = null; linkCard.value = null; quoting.value = null; menu.value = null; void load(); void checkClip() })
-// back on line after a drop: read again what may have been missed
-watch(() => chat.state, (now, was) => { if (now === 'on' && was === 'down') void load() })
+// a sign-in that failed is tried again by itself, soon first, then once a
+// minute; back on, what may have been missed is read again (the state goes
+// down, connecting, on: review 5b80f72 F10a-12)
+let downTimer = 0, downWait = 0, wasDown = false
+watch(() => chat.state, now => {
+  if (now === 'down') {
+    wasDown = true
+    clearTimeout(downTimer)
+    downWait = Math.min(downWait ? downWait * 2 : 5000, 60000)
+    downTimer = window.setTimeout(() => { void connect(props.branchId).catch(() => null) }, downWait)
+  } else if (now === 'on' && wasDown) {
+    wasDown = false; downWait = 0; clearTimeout(downTimer)
+    void load()
+  }
+})
 
 // the last message of mine the other side has read
 const lastRead = computed(() => {
@@ -760,7 +782,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
   <div class="cpane" data-testid="chat-pane" :data-state="chat.state">
     <div v-if="chat.state === 'down'" class="cp-line" data-testid="chat-down">
       {{ t('ch.down') }}
-      <button class="btn link small" @click="connect(branchId).then(load).catch(() => null)">{{ t('ch.retry') }}</button>
+      <button class="btn link small" @click="connect(branchId).catch(() => null)">{{ t('ch.retry') }}</button>
     </div>
     <div class="ix-wrap">
     <div ref="box" class="cp-list" role="log" :aria-label="title || t('ch.title')" data-testid="chat-list" data-voices>

@@ -53,7 +53,10 @@ public class CallService extends Service {
             int kind = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0;
             ServiceCompat.startForeground(this, NOTICE, notice, kind);
         } catch (RuntimeException e) {
-            // without the microphone permission Android refuses; the call goes on while the app is on screen
+            // Without the microphone permission Android refuses; the call goes
+            // on while the app is on screen. The service was started as an
+            // ordinary one (CallPlugin), so stopping before startForeground is
+            // allowed (review 5b80f72 X1-1).
             stopSelf();
         }
         return START_NOT_STICKY;

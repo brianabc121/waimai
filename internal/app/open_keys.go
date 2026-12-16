@@ -8,7 +8,6 @@ import (
 	"hash/crc32"
 	"math/big"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -121,13 +120,19 @@ type OpenKey struct {
 	Mode       string `json:"mode"`
 	Hint       string `json:"hint"`
 	// OldHint is the key it replaced, which works until OldUntil.
-	OldHint     string           `json:"old_hint,omitempty"`
-	OldUntil    *time.Time       `json:"old_until,omitempty"`
-	AllBranches bool             `json:"all_branches"`
-	BranchIDs   []int64          `json:"branch_ids"`
-	Perms       []string         `json:"perms"`
-	Money       bool             `json:"money"`
-	MoneyCaps   map[string]int64 `json:"money_caps"`
+	OldHint     string     `json:"old_hint,omitempty"`
+	OldUntil    *time.Time `json:"old_until,omitempty"`
+	AllBranches bool       `json:"all_branches"`
+	BranchIDs   []int64    `json:"branch_ids"`
+	Perms       []string   `json:"perms"`
+	// HQPerms is what it may do at the head office (§5.2), none for a key of
+	// the stores only.
+	HQPerms   []string         `json:"hq_perms"`
+	Money     bool             `json:"money"`
+	MoneyCaps map[string]int64 `json:"money_caps"`
+	// MoneyToday is what it moved today against the caps (KF6), by currency;
+	// only the keys' list fills it.
+	MoneyToday  map[string]int64 `json:"money_today,omitempty"`
 	PII         bool             `json:"pii"`
 	AllowedIPs  []string         `json:"allowed_ips"`
 	ExpiresAt   *time.Time       `json:"expires_at"`
@@ -169,7 +174,7 @@ func (k *OpenKey) state(now time.Time) string {
 const openKeyCols = `k.id, k.merchant_id, k.name, k.mode, k.last4, k.old_last4, k.old_until, k.all_branches, k.branch_ids,
 	k.perms, k.money, k.money_caps, k.pii, k.allowed_ips, k.expires_at, k.created_by,
 	COALESCE((SELECT u.display_name FROM users u WHERE u.id = k.created_by), ''), k.created_at, k.updated_at,
-	k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip, k.user_id`
+	k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip, k.user_id, k.hq_perms`
 
 func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 	k := &OpenKey{}
@@ -177,7 +182,7 @@ func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 	var caps []byte
 	if err := row.Scan(&k.ID, &k.MerchantID, &k.Name, &k.Mode, &last4, &oldLast4, &k.OldUntil, &k.AllBranches, &k.BranchIDs,
 		&k.Perms, &k.Money, &caps, &k.PII, &k.AllowedIPs, &k.ExpiresAt, &k.createdByID, &k.CreatedBy, &k.CreatedAt,
-		&k.UpdatedAt, &k.RevokedAt, &k.RevokeWhy, &k.PausedAt, &k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP, &k.UserID); err != nil {
+		&k.UpdatedAt, &k.RevokedAt, &k.RevokeWhy, &k.PausedAt, &k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP, &k.UserID, &k.HQPerms); err != nil {
 		return nil, err
 	}
 	k.Hint = OpenKeyHint(k.Mode, last4)
@@ -204,14 +209,16 @@ func scanOpenKey(row pgx.Row) (*OpenKey, error) {
 
 // OpenKeyInput is what the owner fills in for a key.
 type OpenKeyInput struct {
-	Name        string           `json:"name"`
-	AllBranches bool             `json:"all_branches"`
-	BranchIDs   []int64          `json:"branch_ids"`
-	Perms       []string         `json:"perms"`
-	Money       bool             `json:"money"`
-	MoneyCaps   map[string]int64 `json:"money_caps"`
-	PII         bool             `json:"pii"`
-	AllowedIPs  []string         `json:"allowed_ips"`
+	Name        string   `json:"name"`
+	AllBranches bool     `json:"all_branches"`
+	BranchIDs   []int64  `json:"branch_ids"`
+	Perms       []string `json:"perms"`
+	// HQPerms: of OpenKeyHQPerms, for the boss of a chain only.
+	HQPerms    []string         `json:"hq_perms"`
+	Money      bool             `json:"money"`
+	MoneyCaps  map[string]int64 `json:"money_caps"`
+	PII        bool             `json:"pii"`
+	AllowedIPs []string         `json:"allowed_ips"`
 	// ExpiresAt nil is a year from now; NoExpiry keeps the key until it is revoked.
 	ExpiresAt *time.Time `json:"expires_at"`
 	NoExpiry  bool       `json:"no_expiry"`
@@ -248,6 +255,12 @@ func openStoreIDs(ctx context.Context, q Querier, merchantID int64) ([]int64, er
 
 // canManageKey: the person owns every store the key reaches.
 func canManageKey(u *User, k *OpenKey, all []int64) bool {
+	// one with head office work is the chain's boss's (§5.2)
+	if len(k.HQPerms) > 0 {
+		if h := u.HQRoleOf(k.MerchantID); h == nil || h.Role != HQBoss {
+			return false
+		}
+	}
 	own := ownerStores(u, k.MerchantID)
 	reach := k.BranchIDs
 	if k.AllBranches {
@@ -309,8 +322,37 @@ func (a *App) OpenKeys(ctx context.Context, u *User, branchID int64) ([]*OpenKey
 		k.CanManage = canManageKey(u, k, all)
 		out = append(out, k)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	ids := []int64{}
+	for _, k := range out {
+		if k.Money {
+			ids = append(ids, k.ID)
+		}
+	}
+	today, err := keyMoneyToday(ctx, a.DB, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range out {
+		if k.Money {
+			k.MoneyToday = today[k.ID]
+			if k.MoneyToday == nil {
+				k.MoneyToday = map[string]int64{}
+			}
+		}
+	}
+	return out, nil
 }
+
+// OpenKeyHQPerms are the head office permissions a key may have (§5.2):
+// the goods and their hand-down, brands, promotions, the joint reports, the
+// settings handed down, the stores' groups. Never people (hq.staff), the
+// stores' roles (hq.perms), opening and closing stores (hq.open) or the
+// wallets (hq.wallet, money: batch 4).
+var OpenKeyHQPerms = []string{PermHQStores, PermHQItems, PermHQBrands, PermHQPromos, PermHQFinance, PermHQSettings}
 
 // checkKeyInput tidies the owner's input; all are the merchant's stores.
 func checkKeyInput(u *User, mid int64, all []int64, in *OpenKeyInput, currencies map[int64]string) error {
@@ -353,6 +395,24 @@ func checkKeyInput(u *User, mid int64, all []int64, in *OpenKeyInput, currencies
 	if len(in.Perms) == 0 {
 		return ErrValidation("tick at least one permission")
 	}
+	// the head office's work: the boss's to give, and never people, the
+	// stores' roles, opening and closing stores or the wallets (§5.2, §6.3)
+	hq := []string{}
+	for _, p := range in.HQPerms {
+		if !slices.Contains(OpenKeyHQPerms, p) {
+			return ErrValidation("a key cannot have the head office permission " + p)
+		}
+		if !slices.Contains(hq, p) {
+			hq = append(hq, p)
+		}
+	}
+	if len(hq) > 0 {
+		if h := u.HQRoleOf(mid); h == nil || h.Role != HQBoss {
+			return Err(http.StatusForbidden, "BOSS_ONLY", "only the boss of a chain gives a key head office work")
+		}
+	}
+	slices.Sort(hq)
+	in.HQPerms = hq
 	caps := map[string]int64{}
 	if in.Money {
 		for _, b := range reach {
@@ -366,26 +426,11 @@ func checkKeyInput(u *User, mid int64, all []int64, in *OpenKeyInput, currencies
 		}
 	}
 	in.MoneyCaps = caps
-	ips := []string{}
-	for _, s := range in.AllowedIPs {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		if p, err := netip.ParsePrefix(s); err == nil {
-			ips = append(ips, p.Masked().String())
-		} else if ad, err := netip.ParseAddr(s); err == nil {
-			ips = append(ips, ad.Unmap().String())
-		} else {
-			return ErrD(http.StatusUnprocessableEntity, "VALIDATION", "not an address or a range: "+s,
-				map[string]any{"field": "allowed_ips"})
-		}
+	ips, err := cleanIPs(in.AllowedIPs, "allowed_ips")
+	if err != nil {
+		return err
 	}
-	if len(ips) > 20 {
-		return ErrValidation("at most 20 addresses")
-	}
-	slices.Sort(ips)
-	in.AllowedIPs = slices.Compact(ips)
+	in.AllowedIPs = ips
 	switch {
 	case in.NoExpiry:
 		in.ExpiresAt = nil
@@ -480,14 +525,14 @@ func (a *App) CreateOpenKey(ctx context.Context, u *User, branchID int64, in Ope
 			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO api_keys (merchant_id, user_id, name, mode, hash, last4, all_branches, branch_ids,
-			perms, money, money_caps, pii, allowed_ips, expires_at, created_by, updated_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15) RETURNING id`,
+			perms, money, money_caps, pii, allowed_ips, expires_at, created_by, updated_by, hq_perms)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16) RETURNING id`,
 			mid, userID, in.Name, mode, a.openKeyHash(token), token[len(token)-4:], in.AllBranches, in.BranchIDs, in.Perms,
-			in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID).Scan(&id); err != nil {
+			in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID, in.HQPerms).Scan(&id); err != nil {
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "open_key.created",
-			map[string]any{"key_id": id, "name": in.Name, "perms": in.Perms, "all_branches": in.AllBranches,
+			map[string]any{"key_id": id, "name": in.Name, "perms": in.Perms, "hq_perms": in.HQPerms, "all_branches": in.AllBranches,
 				"branch_ids": in.BranchIDs, "money": in.Money, "pii": in.PII})
 	})
 	if err != nil {
@@ -561,17 +606,19 @@ func (a *App) UpdateOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 	caps, _ := json.Marshal(in.MoneyCaps)
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE api_keys SET name=$2, all_branches=$3, branch_ids=$4, perms=$5, money=$6, money_caps=$7,
-			pii=$8, allowed_ips=$9, expires_at=$10, updated_by=$11, updated_at=now() WHERE id=$1`,
-			k.ID, in.Name, in.AllBranches, in.BranchIDs, in.Perms, in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID); err != nil {
+			pii=$8, allowed_ips=$9, expires_at=$10, updated_by=$11, updated_at=now(), hq_perms=$12 WHERE id=$1`,
+			k.ID, in.Name, in.AllBranches, in.BranchIDs, in.Perms, in.Money, caps, in.PII, in.AllowedIPs, in.ExpiresAt, u.ID,
+			in.HQPerms); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2 WHERE id=$1`, k.UserID, "接口："+in.Name); err != nil {
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "open_key.updated",
-			map[string]any{"key_id": k.ID, "name": in.Name, "perms": in.Perms, "all_branches": in.AllBranches,
+			map[string]any{"key_id": k.ID, "name": in.Name, "perms": in.Perms, "hq_perms": in.HQPerms, "all_branches": in.AllBranches,
 				"branch_ids": in.BranchIDs, "money": in.Money, "pii": in.PII, "before": map[string]any{
-					"perms": k.Perms, "all_branches": k.AllBranches, "branch_ids": k.BranchIDs, "money": k.Money, "pii": k.PII}})
+					"perms": k.Perms, "hq_perms": k.HQPerms, "all_branches": k.AllBranches, "branch_ids": k.BranchIDs, "money": k.Money,
+					"pii": k.PII}})
 	})
 	if err != nil {
 		return nil, err
@@ -633,6 +680,10 @@ func (a *App) RevokeOpenKey(ctx context.Context, u *User, branchID, keyID int64,
 			WHERE id=$1 AND revoked_at IS NULL`, k.ID, u.ID, reason); err != nil {
 			return err
 		}
+		// the addresses it made go with it (§6.8)
+		if _, err := tx.Exec(ctx, `UPDATE webhook_endpoints SET deleted_at=now() WHERE key_id=$1 AND deleted_at IS NULL`, k.ID); err != nil {
+			return err
+		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: u.ID}, "open_key.revoked",
 			map[string]any{"key_id": k.ID, "reason": reason})
 	})
@@ -684,6 +735,24 @@ func (a *App) OpenCallerByKey(ctx context.Context, token string) (*OpenCaller, e
 	} else if err != nil {
 		return nil, err
 	}
+	return a.openCallerOf(ctx, k)
+}
+
+// OpenCallerByKeyID is the key's caller by its number: what an address it
+// made may be sent (docs/OPEN_API_DESIGN.md §6.8).
+func (a *App) OpenCallerByKeyID(ctx context.Context, id int64) (*OpenCaller, error) {
+	k, err := scanOpenKey(a.DB.QueryRow(ctx, `SELECT `+openKeyCols+` FROM api_keys k WHERE k.id=$1`, id))
+	if isNoRows(err) {
+		return nil, ErrKeyInvalid
+	} else if err != nil {
+		return nil, err
+	}
+	return a.openCallerOf(ctx, k)
+}
+
+// openCallerOf is the account a key acts as: its stores with its
+// permissions, and the head office's work while the merchant is a chain.
+func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error) {
 	switch k.State {
 	case KeyRevoked:
 		return nil, ErrKeyRevoked
@@ -723,31 +792,30 @@ func (a *App) OpenCallerByKey(ctx context.Context, token string) (*OpenCaller, e
 	if c.Timezone == "" {
 		c.Timezone = "UTC"
 	}
+	// the head office's work (§5.2): while the merchant is a chain, at the
+	// stores the key reaches
+	if len(k.HQPerms) > 0 {
+		var n int
+		var kept bool
+		if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL),
+			m.hq_kept FROM merchants m WHERE m.id=$1`, k.MerchantID).Scan(&n, &kept); err != nil {
+			return nil, err
+		}
+		if n >= 2 || n == 1 && kept {
+			h := HQRole{MerchantID: k.MerchantID, MerchantName: c.MerchantName, Role: RoleAPI, Perms: k.HQPerms,
+				GroupIDs: []int64{}, Branches: []int64{}, Stores: n, Groups: []string{}, AllStores: k.AllBranches}
+			for _, r := range u.Roles {
+				h.Branches = append(h.Branches, r.BranchID)
+			}
+			u.HQ = []HQRole{h}
+		}
+	}
 	c.User = u
 	return c, nil
 }
 
 // AllowsIP says whether the key may be used from this address.
-func (k *OpenKey) AllowsIP(ip string) bool {
-	if len(k.AllowedIPs) == 0 {
-		return true
-	}
-	ad, err := netip.ParseAddr(ip)
-	if err != nil {
-		return false
-	}
-	ad = ad.Unmap()
-	for _, s := range k.AllowedIPs {
-		if p, err := netip.ParsePrefix(s); err == nil {
-			if p.Contains(ad) {
-				return true
-			}
-		} else if a2, err := netip.ParseAddr(s); err == nil && a2 == ad {
-			return true
-		}
-	}
-	return false
-}
+func (k *OpenKey) AllowsIP(ip string) bool { return ipAllowed(k.AllowedIPs, ip) }
 
 // TouchOpenKey notes when and from where a key was last used.
 func (a *App) TouchOpenKey(ctx context.Context, keyID int64, ip string) error {

@@ -112,6 +112,7 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/metrics/api", s.adminAPIMetrics)
 	admin.GET("/metrics/errors", s.adminAPIErrors)
 	s.openAdminRoutes(admin)
+	s.partnerAdminRoutes(admin)
 	admin.GET("/worker", s.adminWorker)
 	admin.GET("/jobs", s.adminListJobs)
 	admin.POST("/jobs/retry-failed", s.adminRetryFailedJobs)

@@ -411,7 +411,7 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 	}
 	lines, err := a.DB.Query(ctx, `SELECT c.relay_id, c.relay_key_id, max(c.relay_name), max(c.key_hint),
 			CASE WHEN c.relay_key_id IS NULL THEN c.endpoint ELSE '' END, `+aiAgg+`,
-			count(*) FILTER (WHERE c.error_code = 'rate'), count(*) FILTER (WHERE c.switched), COALESCE(avg(c.millis), 0)::int
+			count(*) FILTER (WHERE c.error_code = 'rate'), count(*) FILTER (WHERE c.switched), COALESCE(avg(c.millis) FILTER (WHERE NOT c.batch), 0)::int
 		FROM ai_calls c WHERE `+where+` AND c.source <> 'stub'
 		GROUP BY 1, 2, 5 ORDER BY count(*) DESC LIMIT 200`, args...)
 	if err != nil {

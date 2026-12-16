@@ -44,7 +44,9 @@ export function usePress<T>(open: (m: T, at: DOMRect) => void, quote?: (m: T) =>
       if (held && e?.cancelable) e.preventDefault()
       if (el && msg && quote && pulled >= PULL) quote(msg)
       if (el) { el.style.transition = 'transform .15s'; el.style.transform = '' }
-      el = null; msg = null; pulled = 0
+      // the hold ends with this touch: a later tap on a message that has
+      // no menu (and so no start) is a tap again (review 5b80f72 F10a-1)
+      el = null; msg = null; pulled = 0; held = false
     },
   }
 }

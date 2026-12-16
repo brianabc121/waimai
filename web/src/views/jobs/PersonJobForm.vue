@@ -16,7 +16,10 @@ import PlacePicker from '../PlacePicker.vue'
 import type { Picked } from '../../picked'
 
 const props = defineProps<{ form: PersonHireForm; job: PersonJobIn; id?: number }>()
-const emit = defineEmits<{ done: [id: number, status: string]; place: [lat: number, lng: number]; kind: [] }>()
+// place and kind carry what is filled in so far: the page draws the form again
+// from it, not from the job it started with (F11b-2)
+const emit = defineEmits<{ done: [id: number, status: string]; place: [lat: number, lng: number, draft: PersonJobIn]; kind: [draft: PersonJobIn] }>()
+const draft = (): PersonJobIn => JSON.parse(JSON.stringify(j))
 
 const PHOTOS_MAX = 3
 const LIVE_IN_INDS = ['domestic', 'care']
@@ -29,7 +32,8 @@ const key = newKey()
 
 const cat = computed(() => props.form.categories.find(c => c.code === j.category))
 const liveInOK = computed(() => LIVE_IN_INDS.includes(cat.value?.industry ?? ''))
-watch(liveInOK, ok => { if (!ok) j.live_in = false })
+// also at once: a form drawn again for a kind of job that does not live in (F11b-12)
+watch(liveInOK, ok => { if (!ok) j.live_in = false }, { immediate: true })
 const units = computed(() => PAY_UNITS.filter(u => j.kind === 'gig' ? u !== 'month' : u !== 'job'))
 watch(() => j.kind, k => {
   if (!units.value.includes(j.pay_unit as any)) j.pay_unit = k === 'gig' ? 'job' : 'month'
@@ -59,24 +63,32 @@ function picked(p: Picked) {
   if (p.name) j.area = shortPlace(p.name).slice(0, 60)
   if (!j.addr.trim() && p.address) j.addr = p.address.slice(0, 120)
   picking.value = false
-  if (moved) emit('place', p.lat, p.lng)
+  if (moved) emit('place', p.lat, p.lng, draft())
 }
 
 let timer = 0
 watch(j, () => { clearTimeout(timer); timer = window.setTimeout(runCheck, 500) }, { deep: true, immediate: true })
 onBeforeUnmount(() => clearTimeout(timer))
+// numbered: an older check that answers late does not stand over a newer one (F11b-9)
+let checkSeq = 0
 async function runCheck() {
+  const n = ++checkSeq
   if (!placed.value) { check.value = null; return }
-  check.value = await personHireCheck(j, props.id ?? 0).catch(() => check.value)
+  const c = await personHireCheck(j, props.id ?? 0).catch(() => null)
+  if (n === checkSeq && c) check.value = c
 }
 
 async function addPhotos(e: Event) {
   const input = e.target as HTMLInputElement
-  const files = [...(input.files ?? [])].slice(0, PHOTOS_MAX - j.photos.length)
+  // the pictures still going up count too: two quick picks stay within the most (F11b-23)
+  const files = [...(input.files ?? [])].slice(0, Math.max(0, PHOTOS_MAX - j.photos.length - uploading.value))
   input.value = ''
+  uploading.value += files.length
   for (const f of files) {
-    uploading.value++
-    try { const p = await postPhoto(f); j.photos.push({ t: 'image', url: p.url, w: p.w, h: p.h }) } catch { error.value = t('xz.e.photo') }
+    try {
+      const p = await postPhoto(f)
+      if (j.photos.length < PHOTOS_MAX) j.photos.push({ t: 'image', url: p.url, w: p.w, h: p.h })
+    } catch { error.value = t('xz.e.photo') }
     uploading.value--
   }
 }
@@ -104,7 +116,7 @@ const left = computed(() => Math.max(0, props.form.today_max - props.form.today)
     <div class="fld kindrow">
       <span class="ci"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="catIcon(j.category)" /></svg></span>
       <span class="grow"><small>{{ t('hp.f.kind_of') }}</small><b data-testid="pj-cat">{{ catName(j.category) }}</b></span>
-      <button type="button" class="btn small" data-testid="pj-change-cat" @click="emit('kind')">{{ t('hp.f.change') }}</button>
+      <button type="button" class="btn small" data-testid="pj-change-cat" @click="emit('kind', draft())">{{ t('hp.f.change') }}</button>
     </div>
     <label class="fld col"><span>{{ t('hr.f.title') }}</span>
       <input v-model="j.title" maxlength="20" :placeholder="t('hp.f.title_ph')" data-testid="pj-title" /></label>
@@ -157,7 +169,7 @@ const left = computed(() => Math.max(0, props.form.today_max - props.form.today)
     <div class="fld col"><span>{{ t('hp.f.photos') }}</span>
       <div class="photos">
         <span v-for="(p, i) in j.photos" :key="p.url" class="ph"><img :src="p.url" alt="" /><button type="button" class="x" @click="j.photos.splice(i, 1)">×</button></span>
-        <label v-if="j.photos.length < 3" class="ph add"><input type="file" accept="image/*" multiple hidden @change="addPhotos" /><span>📷</span><small>{{ uploading ? t('loading') : t('hr.f.add_photo') }}</small></label>
+        <label v-if="j.photos.length + uploading < PHOTOS_MAX" class="ph add"><input type="file" accept="image/*" multiple hidden @change="addPhotos" /><span>📷</span><small>{{ uploading ? t('loading') : t('hr.f.add_photo') }}</small></label>
       </div>
       <small class="muted">{{ t('hp.f.photos_hint') }}</small></div>
     <label class="fld col"><span>{{ t('hp.f.name') }}</span>

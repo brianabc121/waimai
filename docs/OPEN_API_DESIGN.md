@@ -407,7 +407,7 @@ Content-Type: application/json
 | `item.updated` / `item.sold_out` / `item.back_in_stock` | 商品改了、售罄、恢复 |
 | `stock.low` / `stock.doc_posted` | 库存低于提醒线、一张出入库单生效 |
 | `member.created` / `member.updated` | 会员 |
-| `wallet.changed` | 顾客在本店的余额或储值变了（只给会员编号和变动，不给手机号） |
+| `wallet.changed` | 顾客在本店的余额或储值变了（只给顾客号和变动，不给手机号；落实时改成顾客号，见 14.1“第四批下”） |
 | `review.created` | 新评价 |
 | `store.status_changed` | 营业、暂停、休息 |
 | `export.ready` | 导出做好了 |
@@ -827,7 +827,7 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 
 **KF-B2 用接口退款到店铺余额**
 
-一张外卖单应付 300.00（已付，没有用余额），顾客原因退一道 120.00 的商品，退到店铺余额；密钥 K 开了“动钱”，当天还没动过钱。
+一张自取单应付 300.00（已付，没有用余额），顾客原因退一道 120.00 的商品，退到店铺余额；密钥 K 开了“动钱”，当天还没动过钱。
 
 - 金额按现有按商品退款（D7a）算出 **120.00**；接口带 `expect: 12000`，和服务器算的一样才退
 - 凭证 `refund`：退款余额 **+120.00**；原本用余额付的那份 s = 0，所以 `store_sales` 不动；现金那份 `store_refund` **−120.00**
@@ -916,6 +916,153 @@ Grab 推来：鸡 × 2 单价 205.00；“椰子冻”× 1 单价 45.00，平台
 | 操作人 | 记密钥的接口账号（“接口：名字”）。密钥标的“做好了”和打包记 `ready_via`/`packed_via = 'api'`，**不会给它自动上班打卡**；后厨报表里它是“接口：名字”一行，不显示成离职的人。 |
 | 金额和余额 | 没有新算法，订单的钱只经过现有函数。场景测试 `TestOpenOrderWrites`（app）：密钥接单、后厨做了一半密钥说出餐、取走、退一部分到余额，再用余额下单被密钥取消、被密钥拒单，余额都回来；每步 `checked`，最后 `walletClean`。接口测试 `TestOpenOrderWritesHTTP` 每步也核一遍订单的钱。 |
 | 测试 | `TestKeyRouteRules`（路由归类）、`TestOpenBackOffice`（密钥调后台：商品页和售罄、各种拦法、权限、别家 404、人的 Cookie 不替密钥撑腰、调用记录）、`TestOpenOrderWritesHTTP`（幂等键各种情况、五个写、`openapi.json`）。 |
+
+**第二批中（没有迁移）**：门店营业、商品目录、会员、活动和券、堂食、代客下单、加单、库存单据的稳定写（6.2 表里“批次 2”的这几行）。原来放在第二批下的堂食、代客下单、加单、库存单据挪到这里一起做（PR #441），第二批下只剩总部密钥。
+
+| 事 | 怎么做的 |
+|---|---|
+| 门店 | `PATCH /stores/{store}`：`paused`（暂停/恢复接单）、`open_time`、`close_time`，没发的不变；要 `settings`。营业执照限的时段和总部锁的营业时间照设置页一样拦（新函数 `PatchStoreOpen` 只改这三项）。别的设置走后台同款接口。 |
+| 商品目录 | `POST/PUT /stores/{store}/categories[/{category}]`；`POST/PUT /stores/{store}/items[/{item}]`（正文就是后台商品表单那份，PUT 是整份替换，改价就在这里）；`PATCH /stores/{store}/items/{item}`（`sold_out`、`published`）；`PUT /stores/{store}/items/{item}/local-price`（连锁门店给总部商品定自己的价，在总部允许的范围里）；`PUT /stores/{store}/catalog-order`（排序，每个分类、每个商品都列一次）。建改要 `menu.edit`；售罄/恢复要 `menu.soldout` 或 `menu.edit`，上下架只认 `menu.edit`（和菜单页一样）；总部下发的商品只能改价、上下架、售罄。上下架记录记在密钥的接口账号名下。 |
+| 会员 | `POST /stores/{store}/members`（新号，手机号必填，来源不填当 `other`）、`PATCH /stores/{store}/members/{no}`（只改发了的字段；`lat`、`lng` 一起发，记成店员点的位置）；品牌用 `?brand_id=`；要 `member.edit` 或 `order.manual`。没开“顾客联系方式”的密钥也能写，但回来的手机号打码；开了的照读详情一样记查看记录。 |
+| 活动和券 | `POST/PUT /stores/{store}/promotions[/{promotion}]`、`POST …/promotions/{promotion}/status`（`active`、`paused`、`ended`）；`POST/PUT /stores/{store}/coupon-batches[/{batch}]`（和页面一样建好就开始领）、`POST …/coupon-batches/{batch}/status`。要 `promo`；品牌、总部活动的限制和后台一样。 |
+| 堂食 | 读：`GET /stores/{store}/tables`（桌台和谁坐着，**不给桌台二维码**，拿到二维码就能在那桌点单）、`GET /table-sessions/{session}`（一桌的账单，里面的订单和订单详情一样）。写：`POST /stores/{store}/tables/{table}/open`（开台，`guests`、`tags`）、`POST /table-sessions/{session}/rounds`（加一轮，和店员在点单页下的一样，`expected_total` 对不上回 409 `QUOTE_CHANGED`）、`PATCH /table-sessions/{session}`（人数、备注）、`POST …/move`（换到本店另一张空桌）、`POST …/release`（退桌，点过单的不能退，回 409 `TABLE_HAS_ORDER`）。都要 `table.use`。结账动钱，第四批。 |
+| 代客下单 | `POST /stores/{store}/manual-orders/quote`（只算价不下单）、`POST /stores/{store}/manual-orders`（下单），正文就是后台“外卖下单/点单”页那份（会员、自取或外卖、配送区、商品、预约时间、改配送费、备注、`accept` 下单即接单、`pay` 顾客已在线付款）；要 `order.manual`。带结账优惠（`adjust`）回 403 `KEY_NOT_ALLOWED`（`why: "money"`），第四批开。订单记“接口：名字”下的单。 |
+| 加单 | `POST /orders/{order}/add-on/quote`（试算：这次加的、加之前和加之后的金额、顾客多付多少）、`POST /orders/{order}/add-on`（加单，配送费不另收，满减只升不降，和后台一样）要 `order.manual`；顾客自己加的，`POST /orders/{order}/add-ons/{seq}/accept`、`/reject` 要 `order.handle`。 |
+| 库存单据 | `POST /stores/{store}/stock/receipts`（收货入库）、`POST …/stock/wastes`（报损，超过门店的线等经理批）、`POST …/stock/wastes/{waste}/approve`、`/reject`、`POST …/stock/counts`（按盘点表开始盘点）、`PUT …/stock/counts/{count}/lines/{stock_item}`（填数，千分之一基本单位，`null` 清掉）、`POST …/counts/{count}/submit`、`/post`（过账）、`POST …/stock/transfers`（调拨到本商户另一家店）、`POST …/stock/transfers/{transfer}/receive`（收调拨）。权限和库存页一样：日常 `inventory.daily` 或 `inventory.manage`，批报损、过账、发调拨要 `inventory.manage`；看不看得到金额、盲盘看不看得到账面也照库存页（按密钥勾没勾 `inventory.cost`、`inventory.manage`）。正文就是库存页那份，回的也是库存页拿到的单据，只是编号都变成字符串（`id`、`…_id`、`…_ids`、`photos`、`corrects`），时间是 UTC。收货当场付钱（`pay`）和员工采购报销（`staff_request_id`）动钱，回 403 `KEY_NOT_ALLOWED`。收货记“欠供应商”和收货页一样（同一个函数，不加凭证）。 |
+| 函数自带的幂等键 | 加一轮、代客下单、加单这三个函数自己也认幂等键（防店员连点），门把调用方的 `Idempotency-Key` 换成“`open:密钥号:`+ 键的哈希前 32 位”再交给它们，不同密钥同一个键不会撞，也不会超过 100 字。 |
+| 回什么 | 新建回 201，其余 200；回的和读接口一样（商品、会员、活动、券批次、门店、订单、桌台账单）。 |
+| 编号 | 读接口的编号是字符串，写的时候正文里 `id`、`…_id` 和 `…_ids` 里的编号可以发字符串也可以发数字（门进来先换成数字再交给后台的表单类型）；`place_id` 是谷歌的，不换。 |
+| 翻译 | 存商品、分类、活动、券以后和后台一样排进自动翻译（只翻改了的字）。6.3 不开放的是“重新翻译”按钮和翻译页（`/translations/retranslate`、`/translate`），这是我定的。 |
+| 金额 | 没有新算法：改价、活动都调后台同一个函数（`SaveItem`、`SetLocalPrice`、`SavePromotion`、`SetPromotionStatus`），下单照常走计价引擎。场景测试 `TestOpenCatalogWrites`（app）：密钥暂停门店、售罄、建并开始“满100减15”，两杯茶 138.00 减 15.00，`checked`；密钥改成减 20 再暂停，已下的单不变、新单原价，每步 `checked`。接口测试 `TestOpenStableWrites2` 里密钥建的活动下单后也核一遍。 |
+| 余额（库存单据） | 收货（月结供应商）会记 `supplier_bill`，和收货页同一个函数 `PostReceipt`，没有新凭证种类。场景测试 `TestOpenStockBooks`（app）：密钥收 24 盒奶 × ₱95，手算欠马尼拉乳业 2,280.00、门店进货 −2,280.00；密钥报损 2 盒，欠款不动；每步 `CheckStock` 和 `walletClean`。 |
+| 金额（堂食、代客、加单） | 同样没有新算法：`PlaceStaffOrder`、`StaffAddon`、`OpenTable`/`AddBatch` 都是后台那几个函数，钱由计价引擎算。场景测试 `TestOpenDeskWrites`（app）：密钥代客下单（1 杯茶 69.00）、加一杯（商品 138.00，包装费不变）、开台加一轮两杯（138.00），每步 `checked`；接口测试 `TestOpenDineInAndDesk` 每步也核一遍。 |
+| 测试 | `TestOpenStableWrites2`：每个写的权限（售罄和上下架分开）、别家 404、幂等键重放（只建一个商品）、字符串编号、会员打码和查看记录、活动和券批次、`openapi.json`。`openapi.json` 里整份表单的正文一律标“必填”。`TestOpenDineInAndDesk`：桌台不给二维码、开台和占用、别家的桌 404、加一轮（价格变了 409、同键重放）、人数、换桌、点过单不能退桌、空桌退桌、代客下单（算价、结账优惠被拒、手机号打码、记在接口账号名下）、加单试算和加单。`TestOpenStockWrites`：收货（同键只收一次、编号是字符串、现场付款被拒、没权限 403）、小报损直接过账、大报损等批（日常权限不能批）、盘点从开始到过账（库存变成数的那个数）、调拨到另一家店再收。 |
+
+**第二批下（迁移 00273）**：总部密钥。
+
+| 事 | 怎么做的 |
+|---|---|
+| 存哪 | `api_keys.hq_perms`（迁移 00273，默认空）。还是在门店“设置 › 开放接口”建：老板（连锁的总部老板）在表单里多一块“总部权限”；总部侧栏“设置”下多一个“开放接口 ›”，点了进第一家店的这一页。 |
+| 能给什么 | 只有这六块：门店和门店组 `hq.stores`、商品库/价格方案/下发 `hq.items`、品牌/分店/会员 `hq.brands`、活动/券/储值方案 `hq.promos`、对账/营业报表/店间往来 `hq.finance`、下发设置 `hq.settings`。人员 `hq.staff`、门店权限表 `hq.perms`、开店关店 `hq.open`、钱包 `hq.wallet` 不能给（422）。 |
+| 谁能给、谁能改 | 只有这个商户总部的老板能给（别人回 403 `BOSS_ONLY`，一家店的商户没有总部也一样）；带总部权限的密钥只有老板能改、换、作废（门店店主就算管着它能碰的每家店，`can_manage` 也是 false）。 |
+| 怎么生效 | 密钥认人时，商户还是连锁（两家店以上，或者关到一家但留着总部）才给它一个总部身份：角色 `api`、权限就是勾的这几块、能碰的店就是密钥选的店（选了“全部门店”就是全部）。商户关到一家店又没留总部，总部权限自动不起作用。 |
+| 能调哪些 | 后台同款接口多了 `/api/v1/hq/{商户}/…`，走同一道门（认人、限流、记录）。没勾的块回 403 `FORBIDDEN`（和总部页面一样）；别的商户 404；没有总部权限的密钥调 `/hq` 还是 403 `KEY_NOT_ALLOWED`（`why = not_back_office`）。 |
+| 永远不开放 | 角色 `/roles`、人员 `/people`、`/staff`、门店权限 `/perms`、开分店 `POST /stores`、关店和关店前查看、清库存 `stock-out`、复制开店预览、图片识别导入 `/image-imports`（花平台的模型）、接受储值条款 `/stored/terms`（是人对条款的确认）：回 403 `KEY_NOT_ALLOWED`（`why = never`）。 |
+| 动钱 | 钱包设置 `POST /wallet` 和店间往来结清 `POST /interstore/settled` 算动钱，第四批前回 `why = money`。 |
+| 顾客联系方式 | 总部这边只有会员列表 `/members` 有顾客手机号，没开“顾客联系方式”回 `why = customer_contacts`；其余（商品、活动、报表、设置）不带顾客。 |
+| 重活 | 总部的首页概览、营业报表、对账、店间往来和任何 `format=xlsx` 导出按“重活”限流（跨所有门店算）。 |
+| 我定的 | 总部的消息助手通用问答 `assist-faqs` 算“下发设置”，可以调（门店的问答密钥也能调）；价格方案、储值方案、取消下发这几个名字像钱的写在 `keyLookedAt` 里写明了不动钱。 |
+| 金额 | 没有新算法：密钥建总部商品、预览、下发都是总部商品页同一套函数。场景：密钥建 ₱120.00 的总部商品，没有价格方案，预览两家店都是 120.00（手算），下发后两家店的商品价都是 12000。 |
+| 测试 | `TestOpenHQKeys`（只有老板能给、不能给的权限、六块里没勾的 403、永远不开放和动钱、会员要联系方式、只选二店的密钥概览只有二店、门店密钥和一家店的商户进不了总部、别家 404、调用记录里是总部路由）、`TestCanManageHQKey`、`TestKeyRouteRules`（总部路由也过一遍“名字像钱”的检查）；e2e/open_api.cjs 最后一段（加第二家店后老板从总部侧栏进开放接口、勾“商品库”建密钥、列表标“总部”、密钥读总部商品、角色 never、活动没勾 403）。 |
+
+**第三批上（迁移 00274）**：Webhook 后端。页面（商家“开放接口 › Webhook”、平台“开放平台 › Webhook”）、e2e 在第三批下。
+
+| 事 | 怎么做的 |
+|---|---|
+| 事件怎么来（发件箱） | 数据库触发器在改动的同一个事务里写 `open_events`（订单新建/状态/商品增减/取消、商品改了/售罄/恢复、会员新建/修改、门店营业状态和营业时间、开台/结账、出入库单生效、库存低于提醒线、新评价），改失败就没有事件。商户有没作废的密钥或者有 Webhook 地址才写，没人听的店一行都不写。每行只记是什么、哪家店、哪个对象、改之前的几个字段（`previous`），对象本身发的时候再读。 |
+| 第一版事件 | 15 种（6.8 表里不动钱的）；`order.refunded`（第四批上已加）、`wallet.changed`（第四批下已加），`order.amount_mismatch`（第五批上已加），`export.ready` 跟第六批。 |
+| 地址 | 商家后台 `/merchant/branches/{店}/webhooks`（只有店主，建、改、换密钥、停用、启用、删除都要再输密码，和密钥一样要两步验证）；稳定接口 `/open/v1/webhooks`（密钥只管自己建的）。每个商户最多 10 个；必须 `https://`、互联网上的地址（IP 不能是内网，`localhost`、`.local`、`.internal`、没点的主机名都不行，不能带用户名密码）；勾事件、勾门店或“全部门店”、备注。 |
+| 签名密钥 | `whsec_` + 24 字节随机数（base64），只在建好/换密钥那次的回答里出现；库里用 `DATA_KEY` 加密存（发的时候要用来算签名）。换密钥后旧的再签 7 天，两个签名空格隔开一起发。稳定接口带幂等键重发建地址/换密钥时，存下来的回答里密钥被换成 `whsec_hidden_when_sent_again`（不在幂等表里留明文），丢了就再换一个。 |
+| 密钥建的地址 | 只能勾密钥能碰的店；只能勾密钥读得到的事件（订单 `order.view`、会员 `member.view`、堂食 `table.use`、库存 `inventory.daily/manage`，商品、门店、评价谁都能读）；顾客联系方式跟密钥的开关走。密钥作废，它建的地址一起删。店主在后台也看得到这些地址（标着哪把密钥建的）。 |
+| 一条消息 | 照 Standard Webhooks：头 `webhook-id`（`evt_编号`，重试和手动重发都是同一个）、`webhook-timestamp`、`webhook-signature`（`v1,` + base64(HMAC-SHA256(密钥, "编号.时间戳.原文"))）。正文 `{id, type, created_at, store_id, brand_id, api_version: "v1", data: {object_type, object_id, version, object, previous}}`；`object` 是**发的时候**用稳定接口同一份代码读出来的样子（订单、商品、会员、门店、堂食账单；评价、出入库单、库存品是简版，库存品不带数量和成本），对象没了是 `null`；`version` 是这个对象最新一条事件的编号，只增不减，收到比手上旧的就丢。没开顾客联系方式的地址，订单和会员里的电话、地址照稳定接口打码。 |
+| 谁来发（我定的） | 发送器跑在每台 API 服务里（对象的样子和稳定接口是同一份代码），每秒一轮：先把新事件按商户的地址分好（`fanned_at` 标记，晚提交的事务也不会漏），再取到期的（`FOR UPDATE SKIP LOCKED`，取走锁 1 分钟，多台服务器不重复发）。每个地址同时最多 5 条、每秒最多 20 条，一轮每个地址最多取 20 条（一个地址堆了很多不挡别人），一台服务器同时最多发 64 条；10 秒没回 2xx 算失败，不跟随跳转，连不到内网地址（`safeurl.DialGuard`）。 |
+| 重试和停用 | 失败后等 1 分钟、5 分钟、30 分钟、2 小时、5 小时、10 小时，之后每 12 小时；事件发生满 3 天还没成功就放弃。一个地址连续 3 天一次都没成功：自动停用、记审计 `webhook.auto_disabled`、平台消息告诉店主。重新启用可以勾“补发”：从开始失败（或停用）那一刻起、15 天内没送到的都再发一遍（包括让它开始失败的那条：事件比 `failing_since` 早一点，按最后一次尝试的时间算）。 |
+| 手动 | 发送记录（最近的在前，每页 50，按成功/失败/等待筛）；点一条看每一次尝试（`webhook_attempts`：第几次、时间、对方回的状态码、出错、耗时）和现在发出去的样子；15 天内的能“再发一次”；“发一条测试”（`webhook.test`，当场告诉你对方回了什么，不进记录）。地址列表带近 24 小时成功、失败、平均耗时和等待中的条数。 |
+| 事件补拉 | `GET /open/v1/events?since=evt_…&types=…&store_id=…&limit=…`：最近 30 天、按编号从小到大、只给密钥读得到的事件和门店，最近 2 秒的先不给（还在写的事务会排在它们前面）。按“重活”限流。正文和 Webhook 一样。 |
+| 保留 | 事件和发送记录留 30 天（每天的清理任务删）。 |
+| 测试用开关 | `WEBHOOK_LOCAL=true` 允许发到 `http://` 和本机（e2e 和测试要），生产环境拒绝启动。 |
+| 测试 | `TestOpenEventTriggers`（没人听不写、13 种触发都写、分给要的地址、每个地址一轮最多取几条、取走的不会再被取）、`TestOpenWebhooks`（只有店主、要密码、地址规则、签名能验、订单打码、版本变大、失败后等 1 分钟、3 天放弃、3 天自动停用和审计、停用期间不发、启用补发、手动重发同一个编号、15 天前的不能重发、换密钥两个签名、测试消息、密钥只能勾读得到的事件和自己的店、幂等重放不带密钥、别家 404、后台同款接口进不了、两个地址各自签名、事件补拉的顺序/权限/since/门店、作废密钥删地址、停用和删除后不发）、`TestWebhookWaits`。 |
+| 金额、余额 | 不动钱：只读订单，不改任何金额和余额。 |
+
+**第三批下（没有迁移）**：Webhook 的页面、平台的 Webhook 视图、e2e。
+
+| 事 | 怎么做的 |
+|---|---|
+| 商家“开放接口 › Webhook” | 照图 04：标签排在“密钥”后面，带地址数。接收地址表（地址、签名密钥末四位、备注、哪把密钥建的；事件一组全勾时写成 `item.*`；门店；近 24 小时送达率、条数、平均耗时，失败中写“从几点起一直失败”；状态 正常 / 重试中·还剩几天几小时停用 / 已停用（手动还是 3 天没送到自动停的））。操作：记录、测试（当场显示送到没有）、改、换密钥、停用 / 重新启用、删除；建、改、换密钥、停用、启用、删除都要再输密码，没开两步验证按钮是灰的。 |
+| 新加 / 改地址 | 网址、备注、事件按组勾（组名一勾全选）、门店（“全部”含以后开的店）、顾客联系方式开关（默认关）、密码。建好和换密钥时签名密钥只显示这一次，附 Node.js 用 `standardwebhooks` 验签的几行。重新启用默认勾“补发停用和失败期间 15 天内没送到的”。 |
+| 投递记录 | 点“记录”在下面展开：按 全部/送到了/失败过/等待发送 筛，每页 50。点一条：左边是这条事件的每一次尝试（时间、第几次、对方回的状态码、耗时、出错原因翻成人话：超时、连不上、找不到网址、对方要跳转）和等待中的下一次；右边是“发出去的样子”（三个头 + 正文，签名不显示，对象按现在的样子造）。15 天内、不在等待的能“立刻重发”。 |
+| 平台“开放平台 › 调用监控 › Webhook” | 新标签：四张数字卡（地址数和正常/重试中/已停用、24 小时送达率、平均耗时、等待发送）；所有商户的地址，失败中的排最前，按商户名或网址、商户编号、状态筛。点一个地址开抽屉：投递记录、每次尝试、消息正文（顾客联系方式一律打码，不管地址开没开）、“替商家重发”（记进平台操作日志 `webhook.resend`）。调用方抽屉加“这家商户的 Webhook”按钮。签名密钥平台也看不到。接口 `GET /admin/open-api/webhooks`、`…/:wid/deliveries`、`…/deliveries/:did`、`POST …/deliveries/:did/resend`。平台作废密钥时，这把密钥建的地址一起删掉（和店主作废一样）。 |
+| 文案 | 商家页 `oa.w.*` 12 种语言；平台页 `ad.oa.w.*` 只有中英（平台后台照旧）。 |
+| 测试 | `TestOpenWebhooks` 加平台那一段（列表和筛选、不露密钥、投递详情打码、重发进日志、平台作废密钥连地址一起删）；e2e `e2e/open_webhooks.cjs`（自己建店，本机起一个接收程序：测试和售罄消息都能用密钥验签、记录和尝试、立刻重发同一个 `webhook-id`、回 503 的地址显示重试中和剩余时间、平台列表失败的排前面并替商家重发、停用再启用补发、换密钥两个签名、删除后不再发），在 `e2e/ci.txt` 第 1 组最后；要 `WEBHOOK_LOCAL=true`（CI 已带）。 |
+
+**第四批上（迁移 00277）**：接口动钱的第一部分：退款、退货、结账优惠、桌台结账和代客下单带的优惠、外卖平台单的费用和扣款，每天上限，事件 `order.refunded`。储值（开始充值、确认收款、撤销、退储值）和 `wallet.changed` 在第四批下。
+
+| 事 | 怎么做的 |
+|---|---|
+| 记数 | 新表 `api_money_moves`：密钥每动一笔钱写一行（密钥、门店、币种、门店的营业日、种类、金额、订单、退款或退货单号），和那笔操作**在同一个事务里、放在事务最后**（`keyMoneyMove` 要锁密钥那一行，最后拿锁才不会和订单锁、钱包锁转圈等）。人在后台点按钮不写。只追加，不改不删 |
+| 记多少 | 退款 = 这次退的金额；平台扣款、平台费用 = 记的金额；退货 = 顾客少付的（`total_before − total_after`，变多记 0，跟着退掉的赠品不另记）；结账优惠 = 比这个事务之前多给的（打折 + 抹零/改实收，和订单上一条不是本事务写的金额流水比），同样的再给一次记 0，拿掉优惠不还额度；报价、售后单、删平台费用不记 |
+| 上限 | 按门店币种、门店当天加起来，加上这笔超过密钥给这个币种的上限（没设 = 0）回 403 `API_MONEY_CAP`（`details`：currency、cap、used、amount），整个事务回滚，没有退款、没有凭证、不记数。没开“动钱”回 403 `KEY_NOT_ALLOWED`（`why: "money_off"`） |
+| 退到余额的门店限制（我定的） | 门店的“一笔超过金额线要经理批”“一个人一天超过上限要店主批”是给人的；密钥拿不到授权（6.6：只看有没有勾那项权限），退到余额要勾“退到余额”，这两条对密钥换成它自己的每天上限（店主设的）。`creditRefundLimits` 认出密钥就不拦 |
+| 稳定接口 | `POST /orders/{order}/refunds/quote`、`/refunds`（`lines` 不给 = 整单；原路退要 `expect`（看到的金额，分）和 `pay_type`，退到余额 `to_credit: true` 加 `consent`；回 201 `{refund, order}`）；`POST /orders/{order}/lines/{line}/void/quote`、`/void`（要 `expected_version`；已做的要 `order.void`）；`POST /orders/{order}/checkout-discount/quote`、`PUT /orders/{order}/checkout-discount`（要 `expect_total`，打折/抹零/改实收和后台一样的规则，要 `checkout.discount`）；`POST /orders/{order}/platform-fees`、`/platform-deductions`（外卖平台单，要 `order.platform`）；`POST /table-sessions/{session}/checkout`（要 `expected_manifest_version` 和打折后的 `expected_total`，带 `adjust` 才算动钱）；代客下单带 `adjust` 也要动钱和 `checkout.discount`。`openapi.json` 里动钱的写标 `x-hippo-money: true`。对不上回 409 `QUOTE_CHANGED`（带服务器算的数）或 `VERSION_CONFLICT`，什么都不写 |
+| 订单多给的 | 订单读多了 `version`（退货、结账优惠要带）、`manifest_version` |
+| 后台同款接口 | 动钱的路由只开清单 `keyMoneyOpen` 上的（退款和报价、退货和报价、按账单行操作、结账优惠预览和设置、代客下单、桌台结账、售后、平台费用增删、平台扣款），清单外的照旧 `why: "money"`；清单内、密钥没开动钱的回 `why: "money_off"`。桌台结账只有带 `adjust` 才算动钱（`keyMoneyFields`），不带优惠只要 `table.use` |
+| 幂等 | 稳定接口门口按响应原文重放；业务函数里的凭证幂等键是 `open:<密钥号>:<键的哈希前 32 位>`，同一个键再发回第一次那笔（同一个退款号），不再记凭证、不再记数 |
+| 商家页 | 密钥列表开了动钱的显示“今天已用 ₱…”（`money_today`，按币种） |
+| 事件 | `order.refunded`（迁移 00277 在 `order_refunds` 上的触发器，原路退、退到余额、平台扣回都发，带 refund_id、amount、pay_type、to_credit），Webhook 事件变成 16 种 |
+| 金额验算 | PRICING_CHECK 第 2.2i 节规则 KF6（检查：订单上每一行接口记数是这张单自己的退款或退货、金额一样）、第 3 节第 60 格；`TestOpenMoneyMoves`（app，每步 `checked`）、`TestOpenMoneyWrites`（httpapi） |
+| 余额验算 | BALANCE_CHECK 第 4 节 KF-B2（`TestOpenMoneyMoves`：自取单 300.00 退茶 120.00 到余额，`refund` 凭证余额 +120.00、`store_refund` −120.00，同一个键再发不再记；`TestOpenKeyRefundIntoBalanceByItsCap`），最后 `walletClean`；没有新凭证种类 |
+
+**第四批下（迁移 00278）**：接口动钱的第二部分：储值的开始充值、确认收款、撤销充值、退储值，记进同一个每天上限；事件 `wallet.changed`。第四批到这里做完。
+
+| 事 | 怎么做的 |
+|---|---|
+| 稳定接口 | `GET /stores/{store}/topups`（等收款的 `status=pending`，或顾客报的 `code=`，或最近付过的；要 `stored.topup` 或 `wallet.view`）；`POST /stores/{store}/topups`（按手机号开始，`tier_id` 选档或 `amount` 自定金额，可带 `brand_id`；顾客手机收到验证码，回 201 带 `verify_id`；这一步不收钱、不记数）；`POST /topups/{topup}/confirm`（`pay_type`、`pay_channel_id`、`verify{id, code}`，收了钱才记凭证）；`POST /topups/{topup}/revoke`（当天付的、一分没用过的才能撤，要 `stored.cashout`）；`GET /stores/{store}/customers/{customer}/stored-cashout?reason=`（报价，不退；本金和赠送都是 0 回 409 `STORED_NONE`）；`POST` 同一个地址（`reason`、`expect` 必填，`pay_type`、`consent`；对不上回 409 `STORED_CHANGED`；回 201 带退储值单号）。都标 `x-hippo-money`，没开“动钱”回 `KEY_NOT_ALLOWED`（`why: "money_off"`）。充值单没开“顾客联系方式”时手机号打码，退储值报价不带手机号 |
+| 记多少 | 确认收款 = 顾客付的（不算赠送）；撤销 = 退出去的那笔；退储值 = 实退（扣回的赠送不算）。和第四批上同一张 `api_money_moves`、同一个每天上限，事务最后写；开始充值、报价不记 |
+| 门店的批准线（我定的） | 充值超过门店设的批准线：店员要经理批，密钥要勾了“退储值”（`stored.cashout`，等于让它管大额储值）才能确认，没勾回 `STORED_NEEDS_APPROVAL`；退储值超过店主那条线：密钥不受这条线管，由它的每天上限管（和第四批上“退到余额”同一个道理：6.6 密钥拿不到人的授权） |
+| 幂等 | 稳定接口门口按响应原文重放；业务函数的凭证幂等键 `open:<密钥号>:<键的哈希前 32 位>`：同一个键再确认回同一张充值单，再退回同一张退储值单（`CashoutQuote` 多了 `cashout_id`），不再记凭证、不再记数；同一个键换了内容回 `IDEMPOTENCY_CONFLICT` |
+| 检查 | KF6 加一半：`CheckWallet` 的 `checkKeyStoredMoves`：接口记的充值、撤销、退储值每一行都要对得上同一家店、同币种、同金额的充值单（撤销要是已撤销的）或退储值单，否则报 `KF6` |
+| 事件 | `wallet.changed`：迁移 00278 在 `wallet_journals` 上加**延迟到提交时**的约束触发器，一张凭证按顾客汇总退款余额、储值本金、储值赠送的变动，发一条事件（`previous`：凭证种类、三样各变了多少、订单号、充值单号）；订单用余额付、退到余额、充值、撤销、退储值都发，人在后台操作也发（和别的事件一样，只有商户有密钥或 Webhook 地址才写）。Webhook 事件变成 17 种，订阅要 `wallet.view` |
+| 事件的对象（我定的） | `wallet.changed` 的对象号是**顾客号**（和余额列表、充值单、退储值地址用的是同一个号），不是 6.8 原来写的会员编号：余额和储值按顾客记，一位顾客在同一家店的几个品牌各有会员号；Webhook 推的是这位顾客现在在本店的余额和储值（`balance`、`stored_principal`、`stored_bonus`、`frozen`、`last_topup_at`），不带手机号 |
+| 后台同款接口 | `keyMoneyOpen` 加开始充值、确认收款、撤销充值、退储值四条（这几条后台路由本来就带手机号，所以还要“顾客联系方式”）。总部的钱包设置、店间往来标记已结不开放给密钥（我定的：这是商户级的钱，不是门店日常收银） |
+| 商家页 | Webhook 面板多一组“余额和储值”（`oa.w.g.wallet`、`oa.w.t.wallet.changed`，12 种语言） |
+| 金额验算 | PRICING_CHECK 第 2.2i 节 KF6 补上储值、第 3 节第 61 格；`TestOpenStoredMoves`（app）、`TestOpenStoredWrites`（httpapi） |
+| 余额验算 | BALANCE_CHECK 第 4 节 KF-B1（`TestOpenStoredMoves`：充 1,000 送 100 记 `topup` 本金 +1,000.00、赠送 +100.00，同一个键再发不再记；4,500.00 + 1,000.00 超 5,000.00 回 `API_MONEY_CAP` 不记；撤销 3,500.00、退储值 3,000.00；最后 `store_topup` −5,000.00、`store_bonus` −200.00、`store_cashout` +3,000.00），每步 `walletClean`；没有新凭证种类 |
+
+**第五批上（迁移 00279）**：外卖平台推单的后端：接入方和令牌、绑定码、推单、查单、取消、骑手、平台扣款，接入方自己的额度；平台后台“接入方”和商家“外卖平台接入”的接口。回调、商品目录、商品对应在第五批中，页面和 e2e 在第五批下。
+
+| 事 | 怎么做的 |
+|---|---|
+| 接入方 | 表 `open_partners`（关联的外卖平台、`client_id`、密钥只存 HMAC 和后 4 位、换密钥后旧的再用 24 小时、接单方式 auto/store、来源 IP、回调地址、状态 active/paused/disabled）。平台后台接口 `/api/v1/admin/open-api/partners`：列表、新建（密钥只回这一次）、改、换密钥、暂停/恢复/停用（要写原因；停用删掉令牌、断开它连的店）。改了、暂停了，各台服务器 10 秒内认（`ForgetPartner` 先清本台） |
+| 令牌 | `POST /platform/v1/oauth/token`（OAuth 2.0 client credentials：表单、JSON、HTTP Basic 都收），1 小时令牌 `hp_tok_…`，表 `open_partner_tokens` 只存 HMAC；错的 client_id/密钥算进“同一个 IP 一分钟错 10 次锁 15 分钟”；同一个 IP 每秒最多 2 次、突发 10 |
+| 绑定码 | 商家接口 `POST /api/v1/merchant/branches/{bid}/platform-bindings/code`（只有老板、开了两步验证、再输一次密码；品牌要先开了这个平台）→ 8 位码 `ABCD-EFGH`，30 分钟、只能用一次，新码让旧码作废；`GET …/platform-bindings` 看各品牌各平台连的谁、店号、什么时候；`DELETE …/platform-bindings/{brand}/{platform}` 断开。平台 `POST /platform/v1/bindings`（码 + 店号）写进 `branch_platforms.shop_ref`，记 `partner_id`、`bound_at`；同一个平台的同一个店号已经连了别的店 → 409 `SHOP_TAKEN`；码是别的平台的 → 403 `PLATFORM_NOT_YOURS`。连上以后门店的“外卖平台”设置页再保存不会改掉店号（`SaveBranchPlatforms`） |
+| 推单 | `POST /platform/v1/orders`：照 7.4 的格式；先按平台单号拿 advisory 锁再查重（KF2）；店号找门店（要已连、要是这个接入方的平台）；币种不对 422 `CURRENCY_MISMATCH`；商品按编号 → 以前对上过（`platform_item_maps`）→ 挂“未对应商品”（KF4）；单价用平台的（KF1）；和手录平台单共用 `platformMoney`、`insertPlatformOrder`；金额核对（KF3）；平台给了佣金记成手改的佣金（KF5），比应收还多回 422；原文加密存 30 天（保险库用途 `platform_push`，每天清理把过期的原文置空）；新建回 201，重推回 200 和 `replayed: true` |
+| 其余接口 | `GET /platform/v1/orders/{no}`（状态 pending/accepted/ready/completed/cancelled/rejected、我们的金额、佣金、扣款、预计到账）；`POST …/cancel`（带原因，已交给骑手 409 `ALREADY_DELIVERED`，取消过的再取消回同样的结果）；`POST …/rider`（assigned/arrived/picked_up/delivered/failed，`occurred_at` 比已记的旧就忽略、回 `ignored: true`；取走或送达时出好餐的单自动交接）；`POST …/adjustments`（金额、原因、平台的扣款编号；同一个编号只记一次）；`GET /platform/v1/stores/{shop}/status`（open/paused/closed）；`DELETE /platform/v1/bindings/{shop}`（平台下线这家店） |
+| 单号里不能有 / （我定的） | 平台单号和店号会放进网址，推单和绑定时不收带 `/` 的，回 422 写明字段 |
+| 未对应商品（我定的） | 每家店一个隐藏商品 `menu_items.placeholder`（下架、在隐藏分类“未对应商品”里，属于这家店）：不进商品列表、已删除列表、批量操作和恢复，不发 `item.*` 事件，不扣库存。行名“椰子冻（Grab）”。选项第五批上只按编号对（对不上写进行备注“未对应选项：大份”），按名字对和页面上对一下在第五批下 |
+| 推单的单不能加单（我定的） | 推来的单是平台的，加单在平台那边取消重推（7.7）；退货照常（拆出来的行保留价钱来源） |
+| 接单方式 | `auto` 推来就接单（`acceptTx`，照手录平台单）；`store` 推来是待接单，店员在订单台接或拒 |
+| 谁做的 | 审计里推单、取消、骑手、扣款、连店记成“系统（经由平台）”，详情带接入方编号和名字；断开记老板 |
+| 额度（7.9、8.2） | 推单单独一个桶：每个接入方每秒 30、突发 60，每家店每分钟 30（`push_store`，按店号）；其余调用每秒 20、突发 40，每 15 分钟 20,000 次（**不算推单**）；同时 20 个；测试凭证减半。额度规则多了 `partner` 范围和 `push`、`push_store`、`calls`、`catalog` 四层（`default` 范围也能改这四层的默认值；接入方的 `quarter`、`concurrent` 默认值不在 `default` 范围里改，按接入方单独设）。`GET /admin/open-limits` 多回 `partner_layers`、`partner_design`、`partner_defaults` |
+| 忙时让路（8.5） | 其余调用和开放接口一样忙时回 503；推单只在**非常忙**（数据库连接全占满，或最近 1 分钟 P95 超过 3 秒）才回 503 + `Retry-After: 5`；同时在跑的推单可以用到数据库连接的四分之三（其余开放接口一半） |
+| 记录和监控 | 每次调用照开放接口记进请求记录和分钟统计，带 `partner_id` 和门店；API 监控的“开放接口”来源包括 `/platform/`；Nginx 加 `location /platform/`（和 `/open/` 一样的总闸、去掉 Cookie、1 MB） |
+| 事件 | `order.amount_mismatch`（迁移 00279 在 `platform_pushes` 上的触发器，带 `platform_paid`、`our_total`）；Webhook 18 种；商家 Webhook 面板加这一项（12 种语言） |
+| 金额验算 | PRICING_CHECK 第 2.2i 节 KF1–KF5、第 3 节第 62–66 格、第 4 节 KF-S1、KF-S2、KF-S3；引擎样例在 `TestPricingCheckSamples`、`TestPlatformCommission`（手算，含退货那一步）；真库 `TestPlatformPushAtPlatformPrices`、`TestPlatformPushAmountMismatch`、`TestPlatformPushUnmatchedLine`、`TestPlatformPushGivenCommission`、`TestPlatformPushStoreAccepts`（每步 `checked`，KF1、KF3、KF4、KF5 各有一次改库被认出来）；httpapi `TestPlatformPushAPI` |
+| 余额验算 | 推单不动余额（平台单不收余额、不退到余额），没有新凭证 |
+
+**第五批中（迁移 00281）**：回调、商品目录、未对应商品事后对上和补扣库存、商家的“金额不符 / 有未对应商品”列表、平台的推单监控，都是后端和接口；页面和 e2e 在第五批下。
+
+| 事 | 怎么做的 |
+|---|---|
+| 回调发件箱 | 新表 `partner_callbacks`（接入方、门店、平台、店号、类型、对象、状态 pending/ok/failed、第几次、下次时间、最后一次的状态码/出错/耗时）。数据库触发器写：订单（`acceptance_status`、`packing_status` 变了）、商品（`menu_items` 的 `sold_out`）、库存自动售罄（`stock_sold_out` 加行/删行）、门店（暂停、营业时间、开业、关店）、平台店（`branch_platforms.enabled`）。只有接入方是 active、填了回调地址、有签名密钥才写（`partner_tell`） |
+| 发给谁（我定的） | 订单的回调只发给**推这张单的那个接入方**（店后来断开了也发，单子的事它要知道）；商品、门店的回调发给这家店连着的每个平台店；品牌有自己商品目录的，不卖这个商品的平台店不发 |
+| 八种回调 | `order.accepted`、`order.rejected`（只有“在河马接单”的单，店员接或拒）；`order.ready`（打包好 = 出餐，平台派骑手）；`order.cancelled_by_store`（店里取消，平台自己取消的不回发：先记 `platform_pushes.cancelled_at` 再关单）；`item.sold_out`、`item.back_in_stock`（手动售罄优先：手动售罄着的商品库存再变不发；库存卖完就停也发，对象是商品）；`catalog.changed`；`store.status_changed`（状态现查：open/paused/closed，店主断开发 `disconnected`）。占位商品“未对应商品”不发 |
+| 一条消息 | 照 Standard Webhooks（同商家 Webhook 的签名）：头 `webhook-id`（`cb_编号`，重试同一个）、`webhook-timestamp`、`webhook-signature`。正文 `{id, type, created_at, api_version: "v1", platform, shop_ref, data}`；订单的 data 是 `order_id`、`platform_order_no` 和**发的时候**的 `status`（拒单、店里取消带 `reason`）；商品的是 `item_id`、`code`、`name`、现在 `sold_out` 没有；目录的是 `catalog`（读目录的路径）；门店的是现在的 `status` |
+| 签名密钥 | `whsec_…`，建接入方时生成、只在那次回答里出现（`callback_secret`），库里加密存（`settings` 用途）；平台后台 `POST /admin/open-api/partners/{id}/callback-secret` 换一个，旧的再签 24 小时（两个签名空格隔开） |
+| 重试 | 5 秒、15 秒、1 分钟、5 分钟、15 分钟、1 小时，之后每小时，满 24 小时没送到就放弃（failed）。和商家 Webhook 同一个发送器（每秒一轮，`turnPartners`），每个接入方同时最多 5 条、每秒 20 条，10 秒没回 2xx 算失败 |
+| 接入方暂停、停用、没地址（我定的） | 那一刻起不再写新回调；已经在排队的发的时候直接放弃（failed，出错写原因），恢复后平台在“回调记录”里手动“再发一次”（`POST …/callbacks/{cid}/resend`，只有失败的能重发，重发从现在起再算 24 小时，记平台操作日志） |
+| 目录变了 | 商品、分类、选项、平台价、品牌商品、加价和取整变了只记 `branch_platforms.catalog_changed_at`；**改完静了 30 秒**才写一条 `catalog.changed`（连着改只发一条），还有一条等着发的就不再写（`PartnerCatalogDue`，每轮发送前跑） |
+| 测试回调 | 平台后台 `POST /admin/open-api/partners/{id}/callback-test` 当场发一条 `callback.test`，回对方的状态码和耗时，不进记录 |
+| 商品目录 | `GET /platform/v1/stores/{店号}/catalog?lang=`：这个品牌的商品目录（上架、外卖或自取能点的商品），每个商品带我们的编号、平台价（手设的平台价优先，否则按加价和取整，和推单、手录平台单同一个 `platformPricer`）、选项和选项平台加价、`sold_out`（手动或库存卖完就停）、图片、描述；`lang` 给了带这种语言的译名。编号是字符串。每家店每分钟 1 次（`catalog` 层，按店号），多了 429；`catalog.changed` 告诉它什么时候该再读 |
+| 未对应商品对上（7.5） | 商家 `GET /merchant/branches/{bid}/platform-unmatched`：最近 30 天挂在未对应商品上的平台商品（按平台商品号，没给号的按名字），几行、几份、几张单、最近一次。`POST …/platform-item-maps`（`brand_id`、`platform_id`、`ref` 或 `name`、`item_id`）：有号的记进“平台商品对应”（以后自动认），并把最近 30 天的这些行改到这个商品上（行名跟着改，**单价、金额都不动**，KF1、KF4 照旧成立）；推单行记 `matched = 'later'`、谁、什么时候；订单的未对应行数减掉。`GET` 列已记的对应，`DELETE …?brand_id&platform_id&ref` 忘掉（以前对上的行不动，下次推来又挂未对应）。要“商品编辑”权限 |
+| 事后补扣库存（我定的） | 对上那一刻按这个商品**现在**的配方、按这张单的方式（外卖）给这些行扣一次库存（`sellLines`，账面不够照扣、不拦），记在原来那张单上；拒单、取消了的单不扣；退掉的部分（拆出来的退货行）不扣。样例 KC-S36 |
+| 同一单两行读起来一样（我定的） | 一张单里另一行未对应的行同名同价（拆退货行时认不出哪部分是谁的），这张单这次不动，回 `skipped`，店员自己处理 |
+| 选项（我定的） | 没有“选项以前对上过”的表：推来的选项按编号、再按名字（中文名或英文名）在这个商品自己的选项里找，找到记上选项编号（库存按选项扣），对不上照旧写进行备注 |
+| 金额不符列表 | 商家 `GET /merchant/branches/{bid}/platform-pushes?what=mismatch|unmatched&from&to`（店里的日子，默认最近 7 天，最多 31 天）：推来的单，平台说的实付、我们的合计、差多少、未对应行数、平台扣款、状态。要“对账”权限 |
+| 平台推单监控 | 平台 `GET /admin/open-api/pushes/summary?hours=1|24|168|720`：每个接入方推了几单、金额不符、有未对应、平台取消、被拒几次和原因（请求记录里推单回 4xx/5xx 的错误码）、回调成功/失败/等待；`GET /admin/open-api/pushes?partner_id&what=mismatch|unmatched|cancelled&page`（每页 50）；`GET /admin/open-api/pushes/{order}`：推来的原文（30 天内，有顾客名字，看一次记平台操作日志 `open_push.body_read`）、每一行怎么对上的、接单方式、骑手、取消原因、平台给的佣金 |
+| 保留 | 回调记录留 30 天（每天的清理删掉不在等待的） |
+| 金额验算 | 对上不改任何金额（行的单价、分摊、税、佣金都不动），KF1–KF5 照旧；`TestPlatformMatchLater` 每步 `checked`。库存补扣：PRICING_CHECK 第 3 节第 67 格、第 4 节 KC-S36（`CheckStock` 每步干净） |
+| 余额验算 | 不动余额，没有新凭证 |
+| 测试 | app `TestPartnerCallbacks`（没地址不写、换签名密钥、四种订单回调和平台取消不回发、手动和库存售罄、门店暂停、消息正文、失败重试 5 秒、24 小时放弃、手动重发、目录静 30 秒才发且不重复、断开发 disconnected 之后不再发）、`TestPartnerCallbacksPaused`、`TestPlatformCatalog`（平台价、选项加价、手设平台价、售罄、下架、按件卖完）、`TestPlatformMatchLater`（KC-S36）、`TestAdminPushMonitor`；httpapi `TestPartnerCallbacksAPI`（本机接收程序验签、失败后同一个 `webhook-id` 重发、换密钥两个签名、目录每分钟一次、对上和忘掉的权限、平台监控、暂停时放弃再手动重发） |
 
 ---
 

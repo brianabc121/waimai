@@ -561,6 +561,12 @@ func (a *App) AdminOpenKeyAction(ctx context.Context, actor AdminActor, keyID in
 		if _, err := tx.Exec(ctx, q, keyID, actor.ID, reason); err != nil {
 			return err
 		}
+		// a key revoked takes the addresses it made with it
+		if action == "revoke" {
+			if _, err := tx.Exec(ctx, `UPDATE webhook_endpoints SET deleted_at=now() WHERE key_id=$1 AND deleted_at IS NULL`, keyID); err != nil {
+				return err
+			}
+		}
 		return adminAudit(ctx, tx, actor, "open_key."+action, "api_key", keyID,
 			map[string]any{"merchant_id": k.MerchantID, "name": k.Name, "reason": reason})
 	}); err != nil {

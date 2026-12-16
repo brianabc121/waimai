@@ -84,19 +84,26 @@ watch(tab, async v => {
   if (v !== 'try' || people.value) return
   people.value = (await storeMemoryPeople(bid).catch(() => null))?.people ?? []
 }, { immediate: true })
-watch(as, () => { lines.value = [] })
+// run: each start over is a conversation of its own; an answer to the one
+// before is dropped, not put into this one (review 5b80f72 F10b-6)
+let run = 0
+function restart() { run++; lines.value = []; trying.value = false; tryError.value = '' }
+watch(as, restart)
 async function tryIt(text = ask.value) {
   text = text.trim()
   if (!text || trying.value) return
   lines.value.push({ from: 'customer', text }); ask.value = ''; tryError.value = ''
   trying.value = true
+  const n = run, asked = lines.value[lines.value.length - 1]
   void nextTick(() => { if (tryBox.value) tryBox.value.scrollTop = tryBox.value.scrollHeight })
   try {
     const out = await storeAssistTry(bid, lines.value.map(l => ({ from: l.from, text: l.text })), '', as.value)
+    if (n !== run) return
     // a pleasantry: the code answers nothing (docs/MESSAGE_ASSISTANT_COST_DESIGN.md §4)
-    if (out.gate) lines.value[lines.value.length - 1].gate = true
+    if (out.gate) asked.gate = true
     else lines.value.push({ from: 'assistant', text: out.reply, out })
-  } catch (e) { tryError.value = (e as Error).message }
+  } catch (e) { if (n === run) tryError.value = (e as Error).message }
+  if (n !== run) return
   trying.value = false
   void nextTick(() => { if (tryBox.value) tryBox.value.scrollTop = tryBox.value.scrollHeight })
 }
@@ -205,7 +212,7 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
     <div v-else-if="set && tab === 'try'" class="as-try-tab">
         <section class="ox-panel as-try" data-testid="as-try">
           <div class="ox-panel-h"><h2>{{ t('ast.s.try') }}</h2><span class="small muted grow">{{ t('ast.s.try_hint') }}</span>
-            <button v-if="lines.length" class="btn link small" @click="lines = []">{{ t('ast.s.try_reset') }}</button></div>
+            <button v-if="lines.length" class="btn link small" @click="restart">{{ t('ast.s.try_reset') }}</button></div>
           <label v-if="people?.length" class="as-try-as" data-testid="as-try-as">{{ t('ast.s.try_as') }}
             <select v-model.number="as" data-testid="as-try-person">
               <option :value="0">{{ t('ast.s.try_nobody') }}</option>

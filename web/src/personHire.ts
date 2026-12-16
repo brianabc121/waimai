@@ -3,7 +3,7 @@
 // people who post. The store's side is hiring.ts; the applicant's jobs.ts.
 import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
-import { extend, t } from './i18n'
+import { extend, intlTag, t } from './i18n'
 import { hireError, type JobCheck, type JobIn, type MinWage, type StoreApplication, type StoreJob } from './hiring'
 import { jobError, type DealSide, type HireCategory, type HireIndustry } from './jobs'
 import type { MeetSpot } from './market'
@@ -85,7 +85,7 @@ export function personHireError(e: unknown): string {
     case 'HIRE_NO_PLACE': return t('hp.e.no_place')
     case 'HIRE_PERSON_OFF': return t('hp.e.off_here')
     case 'HIRE_PAUSED': return t('hp.e.paused')
-    case 'HIRE_OFF': return d.forever ? t('hp.off_forever') : t('hp.off_until', { day: d.until ? new Date(d.until).toLocaleDateString() : '' })
+    case 'HIRE_OFF': return d.forever ? t('hp.off_forever') : t('hp.off_until', { day: d.until ? new Date(d.until).toLocaleDateString(intlTag()) : '' })
     case 'POSTER_NAME': return t('hp.e.name')
     case 'NEED_PLACE': return t('hp.e.place')
     case 'NEED_PLACE_NAME': return t('hp.e.place_name')
@@ -100,7 +100,8 @@ export function personHireError(e: unknown): string {
 }
 
 extend({
-  'hp.nav': ['我的招聘', 'My hiring'], 'hp.intro': ['家里或个人请人：发职位、看投递、约面试，都在这里。', 'Hiring for your home or a one-off job: post, read applications and set interviews here.'],
+  // 'hp.nav' (我的招聘) is in plaza.ts: the plaza's "我的" menu shows it before this file loads
+  'hp.intro': ['家里或个人请人：发职位、看投递、约面试，都在这里。', 'Hiring for your home or a one-off job: post, read applications and set interviews here.'],
   // the gate (效果图 03)
   'hp.gate': ['发职位前确认几件事', 'Before you post'],
   'hp.gate_sub': ['个人只能给自己招人：家里请人、一次性找帮手。不要求下过单，不上传证件。', 'Only for yourself: help at home or a hand for a day. No order needed, no papers to upload.'],

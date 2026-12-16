@@ -16,7 +16,9 @@ const site = Astro.site!
   <link rel="alternate" hreflang="x-default" href={new URL(href(DEFAULT_LANG), site).href} />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <script is:inline define:vars={{ langs: LANGS, fallback: DEFAULT_LANG }}>
-    var m = document.cookie.match(/(?:^|;\s*)lang=([^;]+)/), pick = m && decodeURIComponent(m[1])
+    // a cookie that does not decode (another app's) is no cookie (review 5b80f72 X1-15)
+    var m = document.cookie.match(/(?:^|;\s*)lang=([^;]+)/), pick = null
+    try { pick = m && decodeURIComponent(m[1]) } catch (e) {}
     if (langs.indexOf(pick) < 0) {
       pick = fallback
       for (var t of navigator.languages || [navigator.language]) {
@@ -25,7 +27,8 @@ const site = Astro.site!
         if (t.indexOf('en') === 0) { pick = 'en'; break }
       }
     }
-    location.replace('/' + pick + '/')
+    // the ad's ?utm_source= goes along (review 5b80f72 X1-11)
+    location.replace('/' + pick + '/' + location.search + location.hash)
   </script>
 </head>
 <body style="font-family:sans-serif;padding:40px;text-align:center">

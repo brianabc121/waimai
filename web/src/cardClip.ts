@@ -59,7 +59,7 @@ export function clipLink(card: CardRef, slug: string, publicNo = ''): string {
   return clipLinkFor(location.origin, card, { store: ownSite() ? '/' : `/mall/s/${slug}`, offers: offersPath(slug) }, publicNo)
 }
 
-async function toClipboard(s: string): Promise<boolean> {
+export async function toClipboard(s: string): Promise<boolean> {
   try {
     // in the tap itself: Safari refuses a write that waits for the server
     if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(s); return true }

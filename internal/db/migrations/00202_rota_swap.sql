@@ -32,6 +32,16 @@ ALTER TABLE rota_shifts ADD COLUMN announced_at TIMESTAMPTZ;
 ALTER TABLE rota_settings ADD COLUMN grace_min INT NOT NULL DEFAULT 5 CHECK (grace_min BETWEEN 0 AND 60);
 
 -- +goose Down
+-- Time off given for overtime is in the leave ledger, which is only added
+-- to: once there is any, this cannot be undone (review 5b80f72 M3-7).
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM leave_ledger l JOIN staff_requests r ON r.id = l.request_id WHERE r.kind IN ('swap', 'overtime')) THEN
+        RAISE EXCEPTION '00202 cannot be undone: overtime was given as time off; restore the backup taken before upgrading';
+    END IF;
+END $$;
+-- +goose StatementEnd
 ALTER TABLE rota_settings DROP COLUMN grace_min;
 ALTER TABLE rota_shifts DROP COLUMN announced_at;
 DELETE FROM rota_shifts WHERE source = 'overtime';

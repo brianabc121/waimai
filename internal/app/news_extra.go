@@ -191,9 +191,10 @@ func (a *App) HandleNewsComplaint(ctx context.Context, d NewsDesk, id int64, in 
 		return ErrValidation("write the correction, in at most 300 characters")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var articleID int64
-		var status, reason string
-		err := tx.QueryRow(ctx, `SELECT article_id, status, reason FROM news_complaints WHERE id=$1 FOR UPDATE`, id).Scan(&articleID, &status, &reason)
+		var articleID, customerID int64
+		var status, reason, email string
+		err := tx.QueryRow(ctx, `SELECT article_id, status, reason, email, coalesce(customer_id, 0) FROM news_complaints WHERE id=$1 FOR UPDATE`, id).
+			Scan(&articleID, &status, &reason, &email, &customerID)
 		if isNoRows(err) {
 			return ErrNotFound
 		}
@@ -241,6 +242,25 @@ func (a *App) HandleNewsComplaint(ctx context.Context, d NewsDesk, id int64, in 
 		if _, err := tx.Exec(ctx, `UPDATE news_complaints SET status=$2, result=$3, handled_by=$4, handled_at=now() WHERE id=$1`,
 			id, done, in.Result, d.UserID); err != nil {
 			return err
+		}
+		// who complained is told the result by email (§4.6, §6.9), and in
+		// "我的消息" too when they were signed in (review 5b80f72 B26-7)
+		title := firstRunes(n.Title, 60)
+		head := map[string]string{"rejected": "没有成立", "corrected": "已更正", "removed": "已下架"}[done]
+		headEn := map[string]string{"rejected": "was not upheld", "corrected": "led to a correction", "removed": "led to the news being taken down"}[done]
+		body := fmt.Sprintf("你对新闻《%s》的投诉%s。\n\n处理结果：%s\n\nYour complaint about \"%s\" %s.\n\nWhat was done: %s\n",
+			title, head, in.Result, title, headEn, in.Result)
+		if email != "" {
+			if err := enqueueMail(ctx, tx, email, "新闻投诉的处理结果 / The result of your complaint", body); err != nil {
+				return err
+			}
+		}
+		if customerID != 0 {
+			if err := tell(ctx, tx, customerID, Message{Kind: "community", Title: "你的新闻投诉已处理", TitleEn: "Your complaint about a news was handled",
+				Body: firstRunes(in.Result, 200), BodyEn: firstRunes(in.Result, 200), Link: fmt.Sprintf("/news/%d", articleID),
+				Key: "nw.complaint", Args: map[string]string{"result": firstRunes(in.Result, 200)}}); err != nil {
+				return err
+			}
 		}
 		return adminAudit(ctx, tx, d.actor(), "news.complaint", "news_complaint", id, map[string]any{"action": in.Action, "article": articleID})
 	})
@@ -405,7 +425,11 @@ func (a *App) translateNewsNow(ctx context.Context, tr Translator, n *newsRow, l
 	}
 	t.Impact = append(t.Impact, out[k:]...)
 	b, _ := json.Marshal(t)
-	if _, err := a.DB.Exec(ctx, `UPDATE news_articles SET tr = jsonb_set(tr, ARRAY[$2::text], $3::jsonb) WHERE id=$1`, id, lang, b); err != nil {
+	// kept only if the words are still the ones it read: changed while the
+	// model ran, the reader gets this one and the next asks again (review
+	// 5b80f72 B26-11)
+	if _, err := a.DB.Exec(ctx, `UPDATE news_articles SET tr = jsonb_set(tr, ARRAY[$2::text], $3::jsonb) WHERE id=$1 AND updated_at=$4`,
+		id, lang, b, n.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -431,6 +455,33 @@ func (v *NewsView) toHant() {
 		for j := range b.Items {
 			b.Items[j] = newsHant(b.Items[j])
 		}
+		// a table's head and cells, a bar's name, too (review 5b80f72 B26-12);
+		// new slices: the rows are the news's own
+		if len(b.Head) > 0 {
+			head := make([]string, len(b.Head))
+			for j, h := range b.Head {
+				head[j] = newsHant(h)
+			}
+			b.Head = head
+		}
+		if len(b.Rows) > 0 {
+			rows := make([][]string, len(b.Rows))
+			for j, r := range b.Rows {
+				row := make([]string, len(r))
+				for k, c := range r {
+					if b.T == "bars" && k > 0 {
+						row[k] = c
+					} else {
+						row[k] = newsHant(c)
+					}
+				}
+				rows[j] = row
+			}
+			b.Rows = rows
+		}
+	}
+	for i := range v.Sources {
+		v.Sources[i].Name, v.Sources[i].Title = newsHant(v.Sources[i].Name), newsHant(v.Sources[i].Title)
 	}
 	for i := range v.Impact {
 		v.Impact[i] = newsHant(v.Impact[i])

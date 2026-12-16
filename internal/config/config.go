@@ -86,7 +86,13 @@ type Config struct {
 	GoogleVisionKey      string
 	// Track17Key is the platform's 17TRACK key for the parcel stores' last
 	// mile (docs/PARCEL_DESIGN.md §20): off without one, stub in tests.
-	Track17Key    string
+	Track17Key string
+	// MailSMTPURL is the mail server the platform's emails go out by
+	// (smtp://user:password@host:587, or smtps:// for TLS from the start);
+	// empty: they are written to the log, not sent. MailFrom is the sender.
+	// Used for the results of news complaints (docs/NEWS_DESIGN.md §6.9).
+	MailSMTPURL   string
+	MailFrom      string
 	EmbedWorker   bool
 	StaticDir     string
 	PublicBaseURL string // customer-facing origin, for order links in SMS
@@ -106,6 +112,10 @@ type Config struct {
 	// its network: for the browser tests' own feed only, never on a server
 	// (docs/NEWS_DESIGN.md §6.4).
 	NewsFetchLocal bool
+	// WebhookLocal lets the open API's webhook addresses be http and on this
+	// machine or network: for the browser tests' own receiver only, never on
+	// a server (docs/OPEN_API_DESIGN.md §6.8).
+	WebhookLocal bool
 	// GeoTrustLocal counts a request from this machine with the name of an
 	// AI reading for someone as the AI's: for the browser tests only, never
 	// on a server (docs/SECURITY_REVIEW_NEW_MODULES.md R34).
@@ -247,6 +257,8 @@ func Load() Config {
 		MenuVisionDailyLimit: env("MENU_VISION_DAILY_LIMIT", ""),
 		GoogleVisionKey:      env("GOOGLE_VISION_API_KEY", ""),
 		Track17Key:           env("TRACK17_KEY", ""),
+		MailSMTPURL:          env("MAIL_SMTP_URL", ""),
+		MailFrom:             env("MAIL_FROM", ""),
 
 		VAPIDPublicKey:        env("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey:       env("VAPID_PRIVATE_KEY", ""),
@@ -277,6 +289,7 @@ func Load() Config {
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
 		SEONoIndex:         env("SEO_NOINDEX", ""),
 		NewsFetchLocal:     envBool("NEWS_FETCH_LOCAL", false),
+		WebhookLocal:       envBool("WEBHOOK_LOCAL", false),
 		GeoTrustLocal:      envBool("GEO_TRUST_LOCAL", false),
 		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),
 		PageCacheSeconds:   env("PAGE_CACHE_SECONDS", "60"),

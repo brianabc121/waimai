@@ -200,6 +200,8 @@ export function plazaError(e: unknown): string {
 
 extend({
   'pz.title': ['附近广场', 'Plaza nearby'],
+  // the plaza's "我的" menu on a computer (docs/PLAZA_PC_DESIGN.md §21); the page itself is personHire.ts
+  'hp.nav': ['我的招聘', 'My hiring'],
   // the top (§7.2)
   'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['最新', 'Latest'], 'pz.t.follow': ['关注', 'Following'],
   'pz.topic.all': ['全部', 'All'], 'pz.topic.show': ['晒单', 'Show & tell'], 'pz.topic.ask': ['求推荐', 'Ask'],
@@ -242,6 +244,7 @@ extend({
   'pz.order_now': ['进店点单', 'Order from this store'],
   'pz.report_block': ['顺便拉黑 TA', 'Block them too'],
   'pz.share': ['分享', 'Share'], 'pz.copied': ['链接已复制', 'Link copied'], 'pz.copy_link': ['复制链接', 'Copy the link'],
+  'pz.copy_failed': ['没能复制，请手动复制：{url}', 'Could not copy. Copy it yourself: {url}'],
   'pz.block': ['拉黑 TA', 'Block'], 'pz.unblock': ['移出黑名单', 'Unblock'],
   'pz.block_confirm': ['拉黑后你们互相看不到对方的发言，对方不会收到通知。确定拉黑？', 'You will not see each other\'s posts and comments; they are not told. Block?'],
   'pz.blocked': ['已拉黑', 'Blocked'], 'pz.unblocked': ['已移出黑名单', 'Unblocked'],

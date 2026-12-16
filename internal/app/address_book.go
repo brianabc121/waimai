@@ -669,8 +669,10 @@ func (a *App) SaveBookAddress(ctx context.Context, actor AdminActor, id int64, i
 			tag, err = tx.Exec(ctx, `UPDATE address_book SET country_code=$2, country=$3, province=$4, city=$5,
 				line=left(addr_line($6), 300), lat=$7, lng=$8, updated_at=now(), place_name=$9,
 				building=CASE WHEN $11 = '' THEN '' ELSE addr_line($10) END, building_key=$11,
-				-- the platform put the pin: the building's own (section 20)
-				pin_from=CASE WHEN lat <> $7 OR lng <> $8 THEN '' ELSE pin_from END,
+				-- the platform put the pin: the building's own (section 20); with
+				-- the building taken out of the line, the compound's own entry
+				-- (review 5b80f72 B27-10)
+				pin_from=CASE WHEN lat <> $7 OR lng <> $8 OR $11 = '' THEN '' ELSE pin_from END,
 				-- Google's id belongs to the place the entry was: gone with its name, or when the pin moved
 				place_id=CASE WHEN $9 = '' OR lat <> $7 OR lng <> $8 THEN '' ELSE place_id END WHERE id=$1`,
 				id, in.CountryCode, in.Country, in.Province, in.City, in.Line, in.Lat, in.Lng, in.PlaceName, bText, bKey)

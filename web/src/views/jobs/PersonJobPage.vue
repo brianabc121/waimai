@@ -5,7 +5,7 @@
 // in the back office (Q17); one stopped, paused or muted is told why.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
 import { catIcon, catName, indIcon, indName, loadHireTree } from '../../jobs'
 import { mall } from '../../mall'
 import { blankPersonJob, myHiringJob, personHireError, personHireForm, takeHireRules, type PersonHireForm, type PersonJobIn } from '../../personHire'
@@ -74,19 +74,31 @@ function pick(code: string) {
   formKey.value++
 }
 
-async function placeMoved(lat: number, lng: number) {
+// What was filled in comes back with the place and with "换一个": the form is
+// drawn again from it, and only the kind of job, the money and the perks the
+// new country offers change (F11b-2).
+function changeKind(draft: PersonJobIn) {
+  job.value = draft
+  picking.value = true
+}
+async function placeMoved(lat: number, lng: number, draft: PersonJobIn) {
   const was = form.value?.country
+  job.value = draft
   try {
     await loadForm(lat, lng)
     // another country: its money, perks and minimum wage
-    if (form.value?.country !== was) formKey.value++
+    if (form.value?.country !== was) {
+      const perks = form.value?.perks ?? []
+      job.value = { ...draft, perks: draft.perks.filter(p => perks.includes(p)) }
+      formKey.value++
+    }
   } catch (e) { error.value = personHireError(e) }
 }
 function done(id: number, status: string) {
   sent.value = { id, status }
   window.scrollTo(0, 0)
 }
-const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_until).toLocaleDateString() : '')
+const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_until).toLocaleDateString(intlTag()) : '')
 </script>
 
 <template>
@@ -144,7 +156,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
 
     <template v-else>
       <p v-if="form.foreign" class="banner info small" data-testid="pj-foreign">{{ t('hr.flag.foreign_phone') }}</p>
-      <PersonJobForm :key="formKey" :form="form" :job="job" :id="id ? Number(id) : undefined" @done="done" @place="placeMoved" @kind="picking = true" />
+      <PersonJobForm :key="formKey" :form="form" :job="job" :id="id ? Number(id) : undefined" @done="done" @place="placeMoved" @kind="changeKind" />
     </template>
   </PlazaPage>
 </template>

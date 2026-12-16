@@ -215,6 +215,7 @@ extend({
   'fd.report_note': ['补充说明（可不填）', 'Anything to add (optional)'],
   'fd.report_send': ['提交举报', 'Report'],
   'fd.report_done': ['已收到举报，处理结果会发到“我的 → 消息”', 'Thanks. You will find the outcome in My > Messages.'],
+  'fd.block_failed': ['已收到举报，但拉黑没成功：{why}', 'Report sent, but blocking did not go through: {why}'],
   // my record in the community (§11.4, §11.5)
   'fd.me_title': ['社区记录', 'Community record'],
   'fd.me_none': ['没有处理记录', 'Nothing here'],

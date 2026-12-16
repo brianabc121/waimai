@@ -101,7 +101,7 @@ const relayOn = computed(() => props.p.kind === 'relay' && props.p.state === 'ok
     <small v-if="customer && !shown && !canVote && p.state === 'ok'" class="pk-hint">{{ t('grp.pk.see_after') }}</small>
     <div v-if="viewer === 'store'" class="pk-acts">
       <button v-if="p.state === 'ok'" type="button" class="btn small" data-testid="perk-end" @click="emit('end')">{{ t('grp.pk.end_poll') }}</button>
-      <button v-else type="button" class="btn small" data-testid="perk-result" @click="emit('result')">{{ t('grp.pk.post_result') }}</button>
+      <button v-else-if="!p.result_sent" type="button" class="btn small" data-testid="perk-result" @click="emit('result')">{{ t('grp.pk.post_result') }}</button>
     </div>
   </div>
 

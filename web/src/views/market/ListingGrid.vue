@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The listings in columns, each going to the shorter column so that the
 // order (nearest, newest) reads left to right, top to bottom. Two columns on
-// a phone, three on a tablet, four beside the plaza's column on a computer:
-// by the room the list has, not the window (docs/PLAZA_PC_DESIGN.md §9).
+// a phone, three on a tablet, four or five on a computer (5 at 1440, 4 at
+// 1024): by the room the list has, not the window (docs/PLAZA_PC_DESIGN.md §21).
 // over: on a computer a listing opens in a window over the list (§7).
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { coverRatio, type ListingCard } from '../../market'
@@ -20,7 +20,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => ro?.disconnect())
-const n = computed(() => width.value >= 840 ? 4 : width.value >= 600 ? 3 : 2)
+const n = computed(() => width.value >= 1100 ? 5 : width.value >= 840 ? 4 : width.value >= 600 ? 3 : 2)
 const cols = computed(() => {
   const out: ListingCard[][] = Array.from({ length: n.value }, () => [])
   const h = new Array(n.value).fill(0)

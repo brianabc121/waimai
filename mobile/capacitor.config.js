@@ -11,7 +11,9 @@ const firebase = require('node:fs').existsSync(require('node:path').join(__dirna
 
 /** @type {import('@capacitor/cli').CapacitorConfig} */
 const config = {
-  appId: process.env.WORKBENCH_APP_ID || 'app.waimai.workbench',
+  // fixed, as android/app/build.gradle's applicationId and namespace and
+  // google-services.json have it (review 5b80f72 X1-14)
+  appId: 'app.waimai.workbench',
   appName: process.env.WORKBENCH_APP_NAME || '员工工作台',
   webDir: 'www',
   appendUserAgent: 'WorkbenchApp/1' + (firebase ? ' fcm' : ''),

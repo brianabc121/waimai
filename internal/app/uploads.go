@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	_ "image/jpeg" // pictures are checked by decoding their header
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -508,7 +509,9 @@ func (a *App) putObject(ctx context.Context, store storage.Store, kind string, a
 	if by == "" {
 		by = "system"
 	}
-	if actor.Type != "customer" {
+	// a customer's file is not the store's; a file the move copies from the
+	// database is counted there already (review 5b80f72 B29-1)
+	if actor.Type != "customer" && actor.Type != "move" {
 		if err := checkNewStoreUpload(ctx, a.DB, branchID, int64(len(body))); err != nil {
 			return "", err
 		}
@@ -781,18 +784,24 @@ func (a *App) CleanUploads(ctx context.Context) error {
 	}
 	run := uploadRun{kind: "clean"}
 	defer func() { a.noteRun(ctx, run) }()
+	// A file the store fails on is left for the next day: the others go on,
+	// and the first failure is answered at the end (review 5b80f72 B29-5).
+	var failed error
+	note := func(what string, id int64, err error) {
+		log.Printf("clean uploads: %s %d: %v", what, id, err)
+		if failed == nil {
+			failed = err
+		}
+	}
 	for _, u := range rows {
-		if err := store.Delete(ctx, storage.Private, tmpKey(u.token)); err != nil {
-			return wrap("delete unreported upload", err)
+		done, err := a.expireUpload(ctx, store, u)
+		if err != nil {
+			note("expire", u.id, err)
+			continue
 		}
-		// A file that came through this server may be in place already.
-		if err := store.Delete(ctx, u.bucket, u.key); err != nil {
-			return wrap("delete unreported upload", err)
+		if done {
+			run.expired++
 		}
-		if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='expired' WHERE id=$1 AND state='pending'`, u.id); err != nil {
-			return err
-		}
-		run.expired++
 	}
 	// 2. Count the uses of every file.
 	if _, err := a.DB.Exec(ctx, `WITH used AS (SELECT token, count(*) AS n FROM (`+usedImageTokens+`) t GROUP BY token)
@@ -813,22 +822,34 @@ func (a *App) CleanUploads(ctx context.Context) error {
 	for _, u := range rows {
 		done, err := a.trashUpload(ctx, store, u)
 		if err != nil {
-			return err
+			note("trash", u.id, err)
 		}
 		if done {
 			run.trashed++
 		}
 	}
+	// 3b. Files in the trash whose original the store did not delete then:
+	// a public one would still be read where it was.
+	rows, err = a.uploadsWhere(ctx, `state='trashed' AND orig_left`)
+	if err != nil {
+		return err
+	}
+	for _, u := range rows {
+		if err := a.dropOriginal(ctx, store, u); err != nil {
+			note("delete original", u.id, err)
+		}
+	}
 	// 4. The trash is emptied after 30 days (the store's own rule does the
-	// same), of private files after 7.
-	rows, err = a.uploadsWhere(ctx, `state='trashed' AND trashed_at < now() - make_interval(days =>
+	// same), of private files after 7; not before the original is gone.
+	rows, err = a.uploadsWhere(ctx, `state='trashed' AND NOT orig_left AND trashed_at < now() - make_interval(days =>
 		CASE WHEN bucket='private' THEN $2::int ELSE $1::int END)`, storage.TrashDays, PrivateTrashDays)
 	if err != nil {
 		return err
 	}
 	for _, u := range rows {
 		if err := store.Delete(ctx, storage.Private, trashKey(u)); err != nil {
-			return wrap("empty trash", err)
+			note("empty trash", u.id, wrap("empty trash", err))
+			continue
 		}
 		if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='deleted', deleted_at=now() WHERE id=$1 AND state='trashed'`, u.id); err != nil {
 			return err
@@ -845,7 +866,34 @@ func (a *App) CleanUploads(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return failed
+}
+
+// expireUpload takes a ticket nobody used away, with its row locked: a
+// browser that reports the file at the same moment (finishUpload) holds the
+// row while it puts the file in place, so either it is ready by then and
+// stays, or it finds the ticket expired (review 5b80f72 B29-6).
+func (a *App) expireUpload(ctx context.Context, store storage.Store, u *uploadRow) (bool, error) {
+	done := false
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var state string
+		if err := tx.QueryRow(ctx, `SELECT state FROM uploads WHERE id=$1 FOR UPDATE`, u.id).Scan(&state); err != nil || state != "pending" {
+			return err
+		}
+		if err := store.Delete(ctx, storage.Private, tmpKey(u.token)); err != nil {
+			return wrap("delete unreported upload", err)
+		}
+		// A file that came through this server may be in place already.
+		if err := store.Delete(ctx, u.bucket, u.key); err != nil {
+			return wrap("delete unreported upload", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE uploads SET state='expired' WHERE id=$1`, u.id); err != nil {
+			return err
+		}
+		done = true
+		return nil
+	})
+	return done, err
 }
 
 func (a *App) uploadsWhere(ctx context.Context, where string, args ...any) ([]*uploadRow, error) {
@@ -873,7 +921,9 @@ func (a *App) trashUpload(ctx context.Context, store storage.Store, u *uploadRow
 	if err := store.Copy(ctx, u.bucket, u.key, storage.Private, trashKey(u), u.mime, "", ""); err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return false, wrap("trash upload", err)
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE uploads SET state='trashed', trashed_at=now() WHERE id=$1 AND state='ready'
+	// orig_left until the original is deleted: a store that fails on it
+	// gets asked again the next day (review 5b80f72 B29-5)
+	tag, err := a.DB.Exec(ctx, `UPDATE uploads SET state='trashed', trashed_at=now(), orig_left=true WHERE id=$1 AND state='ready'
 		AND NOT EXISTS (SELECT 1 FROM (`+usedImageTokens+`) t WHERE t.token = $2)`, u.id, u.token)
 	if err != nil {
 		return false, err
@@ -890,24 +940,33 @@ func (a *App) trashUpload(ctx context.Context, store storage.Store, u *uploadRow
 		}
 		return false, store.Delete(ctx, storage.Private, trashKey(u))
 	}
-	// The original goes only while the row still says trashed, with the row
-	// locked: a restore at the same moment locks it too, so it waits for
-	// this or came first and this leaves the file (codex review 08d6ec0 M08).
+	return true, a.dropOriginal(ctx, store, u)
+}
+
+// dropOriginal deletes the original of a file in the trash. It goes only
+// while the row still says trashed, with the row locked: a restore at the
+// same moment locks it too, so it waits for this or came first and this
+// leaves the file (codex review 08d6ec0 M08).
+func (a *App) dropOriginal(ctx context.Context, store storage.Store, u *uploadRow) error {
 	gone := false
 	if err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var state string
 		if err := tx.QueryRow(ctx, `SELECT state FROM uploads WHERE id=$1 FOR UPDATE`, u.id).Scan(&state); err != nil || state != "trashed" {
 			return err
 		}
+		if err := store.Delete(ctx, u.bucket, u.key); err != nil {
+			return err
+		}
 		gone = true
-		return store.Delete(ctx, u.bucket, u.key)
+		_, err := tx.Exec(ctx, `UPDATE uploads SET orig_left=false WHERE id=$1`, u.id)
+		return err
 	}); err != nil {
-		return true, wrap("trash upload", err)
+		return wrap("trash upload", err)
 	}
 	if gone && u.bucket == storage.Public {
 		a.purgeCDN(ctx, store.PublicURL(u.key))
 	}
-	return true, nil
+	return nil
 }
 
 // RestoreUpload brings a file back from the trash.
@@ -932,13 +991,18 @@ func (a *App) RestoreUpload(ctx context.Context, id int64) error {
 			return wrap("restore upload", err)
 		}
 		// used_at: it gets a day to be put to use again
-		_, err = tx.Exec(ctx, `UPDATE uploads SET state='ready', trashed_at=NULL, used_at=now(), refs_at=NULL WHERE id=$1`, u.id)
+		_, err = tx.Exec(ctx, `UPDATE uploads SET state='ready', trashed_at=NULL, used_at=now(), refs_at=NULL, orig_left=false WHERE id=$1`, u.id)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	return wrap("restore upload", store.Delete(ctx, storage.Private, trashKey(u)))
+	// The file is back: a copy left in the trash is only space, which the
+	// weekly comparison finds (review 5b80f72 B29-8).
+	if err := store.Delete(ctx, storage.Private, trashKey(u)); err != nil {
+		log.Printf("restore upload %d: the copy in the trash stays: %v", u.id, err)
+	}
+	return nil
 }
 
 // ImageRefColumns lists the columns that can hold the address of an uploaded

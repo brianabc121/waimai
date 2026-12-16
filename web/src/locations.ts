@@ -32,7 +32,11 @@ export function watchMe(seen: (at: LatLng, acc: number) => void, lost: () => voi
 }
 
 // distance as people say it, rounded: "350 米", "1.2 公里"
-export const distanceWords = (m: number) => m < 1000 ? t('lc.m', { n: Math.max(10, Math.round(m / 10) * 10) }) : t('lc.km', { n: (m / 1000).toFixed(1) })
+// rounded first, then the unit: 996 m is "1.0 公里", not "1000 米" (review 5b80f72 F12-18)
+export const distanceWords = (m: number) => {
+  const r = Math.max(10, Math.round(m / 10) * 10)
+  return r < 1000 ? t('lc.m', { n: r }) : t('lc.km', { n: (m / 1000).toFixed(1) })
+}
 // minutes on foot at an easy 4.5 km/h: a guess in a straight line, never a route (§9.4)
 export const walkMinutes = (m: number) => Math.max(1, Math.round(m / 75))
 

@@ -99,8 +99,12 @@ func TestReviewPinsLeaveArchivedOut(t *testing.T) {
 		return a.SetInboxPref(ctx, cust, kind, id, app.InboxPrefIn{Pin: &on})
 	}
 	noErr(t, pin(app.InboxRider, o1.ID))
-	// the first one closed two days ago: in the archive by itself
+	// the first one closed two days ago: in the archive by itself (it was
+	// pinned while still open, before it closed)
 	_, err = a.DB.Exec(ctx, `UPDATE rider_threads SET ended_at = now() - interval '2 days' WHERE order_id=$1`, o1.ID)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE inbox_prefs SET pinned_at = now() - interval '3 days', kept_at = now() - interval '3 days'
+		WHERE customer_id=$1 AND kind=$2 AND conv_id=$3`, cust, app.InboxRider, o1.ID)
 	noErr(t, err)
 	in, err := a.CustomerInbox(ctx, cust, nil)
 	noErr(t, err)

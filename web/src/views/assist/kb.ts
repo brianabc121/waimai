@@ -111,6 +111,7 @@ extend({
   'kb.why.money': ['有金额或承诺', 'Names money or a promise'], 'kb.why.personal': ['有个人信息', 'Has personal details'],
   'kb.why.sensitive': ['一律交给店员的话题', 'A topic that always goes to the staff'], 'kb.why.too_long': ['答案太长', 'Answer too long'],
   'kb.why.live_conflict': ['和后台资料对不上', 'Does not match the back office'], 'kb.why.manual_conflict': ['和你写的问答不一样', 'Differs from your own answer'],
+  'kb.why.paused_conflict': ['和你停用的问答相近', 'Close to an answer you turned off'],
   'kb.why.trial_failed': ['试答没通过', 'Failed its trial'], 'kb.why.trial_wrong': ['试答和店员说的不一样', 'Its trial said otherwise than the staff'],
   'kb.why.daily_max': ['今天学够了', 'Learnt enough for today'], 'kb.why.kb_full': ['知识库满了', 'The knowledge is full'], 'kb.why.empty': ['没有内容', 'Empty'],
   'kb.why.known': ['已经知道了', 'Already known'], 'kb.why.item_off': ['提到的商品下架了', 'A product it names is off sale'],

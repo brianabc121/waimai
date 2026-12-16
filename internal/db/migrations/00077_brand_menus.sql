@@ -121,6 +121,10 @@ DELETE FROM customer_coupons c USING coupon_batches cb, brands b
     WHERE cb.id = c.batch_id AND b.id = cb.brand_id AND NOT b.is_main AND cb.source = 'repurchase' AND c.order_id IS NULL;
 DELETE FROM coupon_batches c USING brands b WHERE b.id = c.brand_id AND NOT b.is_main AND c.source = 'repurchase'
     AND NOT EXISTS (SELECT 1 FROM customer_coupons cc WHERE cc.batch_id = c.id);
+-- a brand's rule whose coupons were used stays with them, as a rule set by
+-- hand: one repurchase rule a store again (review 5b80f72 M1-13)
+UPDATE coupon_batches c SET source = 'manual' FROM brands b
+    WHERE b.id = c.brand_id AND NOT b.is_main AND c.source = 'repurchase';
 CREATE UNIQUE INDEX coupon_batches_repurchase ON coupon_batches (branch_id) WHERE source = 'repurchase';
 ALTER TABLE customer_coupons DROP COLUMN brand_id;
 ALTER TABLE coupon_batches DROP COLUMN brand_id;

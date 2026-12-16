@@ -6,7 +6,7 @@
 // On an iPad or a computer it is the plaza's page with the post in two
 // halves, pictures on the left (PostPanes, docs/PLAZA_PC_DESIGN.md §7); a
 // computer opening it from a list sees it in a window over the list instead.
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
 import { t } from '../../i18n'
@@ -26,20 +26,30 @@ const route = useRoute()
 const post = ref<FeedPost | null>(null)
 const error = ref('')
 // where it was opened from: the plaza, a person's page, the store's page, or a link
-const from = String(route.query.from ?? '')
-const src: PostSrc = from === 'plaza' || from === 'person' || from === 'store' ? from : 'detail'
-onMounted(async () => {
-  try {
-    post.value = await postDetail(Number(props.id))
-    postEvent(post.value.id, 'open', src)
-  } catch (e) { error.value = communityError(e) }
+const src = computed<PostSrc>(() => {
+  const from = String(route.query.from ?? '')
+  return from === 'plaza' || from === 'person' || from === 'store' ? from : 'detail'
 })
+// The page stays when a link goes from one post to another (/p/1 to /p/2):
+// the post is read again for the new id, and an answer for the old one is
+// dropped (F11a-6).
+let seq = 0
+watch(() => props.id, async id => {
+  const n = ++seq
+  post.value = null; error.value = ''
+  try {
+    const p = await postDetail(Number(id))
+    if (n !== seq) return
+    post.value = p
+    postEvent(p.id, 'open', src.value)
+  } catch (e) { if (n === seq) error.value = communityError(e) }
+}, { immediate: true })
 const slug = computed(() => post.value?.author.slug ?? '')
 // a customer's post comes from the plaza; a store's from its page
 const back = computed(() => post.value?.author.kind === 'customer' ? '/plaza' : slug.value ? storePath(slug.value) : '/')
 // deleted, blocked or hidden: back to where it came from
 function gone() { if (window.history.state?.back) router.back(); else void router.replace(back.value) }
-const order = () => { if (slug.value) { postEvent(Number(props.id), 'enter', src); void router.push(storePath(slug.value)) } }
+const order = () => { if (slug.value && post.value) { postEvent(post.value.id, 'enter', src.value); void router.push(storePath(slug.value)) } }
 function card(v: CardView) {
   const to = cardLink(v)
   if (to) void router.push(to)
@@ -76,6 +86,7 @@ function card(v: CardView) {
   .pd-bar { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }
   .pd.card { margin-bottom: 0; }
 }
-.pd-two.card { padding: 0; overflow: hidden; height: min(780px, calc(100vh - 120px)); min-height: 520px; display: grid; }
+/* the plaza's page is the whole width now (docs/PLAZA_PC_DESIGN.md §21): the post in the middle */
+.pd-two.card { padding: 0; overflow: hidden; height: min(780px, calc(100vh - 120px)); min-height: 520px; display: grid; width: 100%; max-width: 1120px; justify-self: center; }
 .pd-two.card.solo { max-width: 680px; }
 </style>

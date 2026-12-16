@@ -25,23 +25,27 @@ const views = ref<Record<string, CardView>>({})
 const chat = ref('') // the conversation's own address
 const PAGE = 60
 
+// seq: only the latest read lands; a tab picked while one was on its way is
+// read at once, not left with the other tab's hits (review 5b80f72 F10a-5)
+let seq = 0
 async function read(next = false) {
-  if (busy.value) return
+  if (next && busy.value) return
+  const n = ++seq, which = tab.value
   busy.value = true; error.value = ''
   try {
     const before = next && hits.value.length ? hits.value[hits.value.length - 1].at : ''
-    const r = await findInConv(props.kind, Number(props.id), '', tab.value, before)
+    const r = await findInConv(props.kind, Number(props.id), '', which, before)
+    if (n !== seq) return
     hits.value = next ? [...hits.value, ...r.hits] : r.hits
     more.value = r.hits.length >= PAGE
-    if (tab.value === 'card') {
+    if (which === 'card') {
       const refs = r.hits.flatMap(h => refsOf(h)).filter(c => !views.value[cardKey(c)])
       if (refs.length) {
         const got = await lookCards({ kind: 'customer' }, refs, []).catch(() => null)
         for (const v of got?.cards ?? []) views.value[cardKey(v)] = v
       }
     }
-  } catch (e) { error.value = (e as Error).message }
-  busy.value = false
+  } catch (e) { if (n === seq) error.value = (e as Error).message } finally { if (n === seq) busy.value = false }
 }
 watch(tab, () => { hits.value = []; void read() })
 watch(() => [props.kind, props.id], async () => {

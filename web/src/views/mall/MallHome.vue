@@ -71,8 +71,16 @@ async function load() {
   if (n === seq) loading.value = false
 }
 // The list follows the place (not its name) and what is asked of it.
-watch(() => [loc.value?.source, loc.value?.lat, loc.value?.lng, loc.value?.region?.city, loc.value?.region?.district, ask.category, ask.q, ask.sort, ask.filters.join()].join('|'), load)
-watch(byRegion, on => { if (on && (ask.sort === 'distance' || ask.sort === 'fee')) ask.sort = '' })
+// The country too: a city of the same name in another country is another
+// place (review 5b80f72 F11a-18).
+watch(() => [loc.value?.source, loc.value?.lat, loc.value?.lng, loc.value?.region?.country_code, loc.value?.region?.city, loc.value?.region?.district,
+  ask.category, ask.q, ask.sort, ask.filters.join()].join('|'), load)
+// what the new way of choosing has no box for goes (pickup is only by city;
+// review 5b80f72 F11a-7)
+watch(byRegion, on => {
+  if (on && (ask.sort === 'distance' || ask.sort === 'fee')) ask.sort = ''
+  if (ask.filters.some(f => !filters.value.includes(f))) ask.filters = ask.filters.filter(f => filters.value.includes(f))
+})
 // Nobody could say where the customer is: ask them.
 watch(() => mall.denied, d => { if (d && !loc.value) showLoc.value = 'list' })
 

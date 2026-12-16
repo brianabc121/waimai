@@ -349,11 +349,11 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
 			unit_price, qty, line_total, options, note, needs_prep, prep_status, name_customer, note_tags,
 			station_id, station_name, served_at, void_reason, basket_no, prep_started_at, prep_started_by, ready_at, ready_by, base_name,
-			is_gift, gift_promo_id, gift_for, gift_per, gift_value, ready_via, undo_count, rush_at)
+			is_gift, gift_promo_id, gift_for, gift_per, gift_value, ready_via, undo_count, rush_at, price_source)
 			SELECT order_id, branch_id, batch_id, item_id, name, name_en, unit_price, $2::int, unit_price * $2::int, options, note,
 			needs_prep, 'cancelled', name_customer, note_tags, station_id, station_name, served_at, $3, basket_no,
 			prep_started_at, prep_started_by, ready_at, ready_by, base_name, is_gift, gift_promo_id, gift_for, gift_per, gift_value,
-			ready_via, undo_count, rush_at
+			ready_via, undo_count, rush_at, price_source
 			FROM order_items WHERE id=$1 RETURNING id`, itemID, qty, reason).Scan(&voidedLine); err != nil {
 			return nil, wrap("split voided line", err)
 		}
@@ -475,6 +475,13 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 			return nil, err
 		}
 		if err := a.notifyCustomer(ctx, tx, o.ID, "item_voided"); err != nil {
+			return nil, err
+		}
+	}
+	// what a key's void took off the order counts against its cap (KF6);
+	// the gifts that follow change no amount
+	if !in.cascade {
+		if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MoveVoid, q.Less, o.ID, voidID); err != nil {
 			return nil, err
 		}
 	}
@@ -703,6 +710,9 @@ type RefundInput struct {
 	// Verify is a code the customer was texted (§5.3), for an order the
 	// staff entered: it names whose balance takes the refund.
 	Verify *CreditVerify `json:"verify"`
+	// Expect is the amount the caller saw (the open API, §6.6): another
+	// amount now answers 409 QUOTE_CHANGED and refunds nothing.
+	Expect *int64 `json:"expect"`
 	// IdemKey (the Idempotency-Key header) makes a retried refund record nothing twice.
 	IdemKey string `json:"-"`
 }
@@ -975,6 +985,10 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 		if amount < 0 || (amount == 0 && q.PackPart == 0) || amount > q.Suggested {
 			return ErrValidation("the amount must be more than 0 and at most the suggested amount")
 		}
+		if in.Expect != nil && *in.Expect != amount {
+			return ErrD(http.StatusConflict, "QUOTE_CHANGED", "the refund comes to another amount now",
+				map[string]any{"expected": *in.Expect, "amount": amount, "suggested": q.Suggested})
+		}
 		cashPart := refundSplit(q.Received, oc.CreditPaid, paidBack, cashBack, amount)
 		creditPart := amount - cashPart
 		parts := split(amount, cashPart)
@@ -1050,6 +1064,11 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			if err := storedRefund(ctx, tx, o.ID, refundID, creditCustomer, parts, actor); err != nil {
 				return err
 			}
+		}
+		// a key's refund counts against its cap for the day (KF6); over
+		// it, nothing of this refund stays
+		if err := keyMoneyMove(ctx, tx, actor, o.BranchID, MoveRefund, amount, o.ID, refundID); err != nil {
+			return err
 		}
 		if err := idemSave(ctx, tx, scope, in.IdemKey, refundRecord{RefundID: refundID}); err != nil {
 			return err

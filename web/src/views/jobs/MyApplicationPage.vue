@@ -20,8 +20,15 @@ const error = ref(''), busy = ref(false)
 const id = Number(props.id)
 const at = customerDeal(id)
 
+// The copy kept on this device says nothing is unread: the page marks it read
+// as soon as it shows, so the next look starts at the bottom, not on a "新消息"
+// line over what was already read (F11b-8).
 async function load() {
-  try { app.value = await myApplication(id); void keep('japp:' + id, JSON.parse(JSON.stringify(app.value))) } catch (e) { error.value = jobError(e) }
+  try {
+    app.value = await myApplication(id)
+    error.value = '' // a reading that failed before is over (F11b-17)
+    void keep('japp:' + id, { ...JSON.parse(JSON.stringify(app.value)), unread: 0 })
+  } catch (e) { error.value = jobError(e) }
 }
 const ready = ref(false)
 // as this device kept it, at once; then the server's (docs/IM_UX_DESIGN.md §8)

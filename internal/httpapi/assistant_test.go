@@ -517,6 +517,10 @@ func TestAssistantSweepAndSupport(t *testing.T) {
 	if _, err := a.DB.Exec(ctx, `UPDATE assist_cases SET updated_at = now() - interval '11 minutes' WHERE thread_id=$1 AND kind='store'`, thread); err != nil {
 		t.Fatal(err)
 	}
+	// the customer's last word is as old: the clock runs from it too (review 5b80f72 B22a-4)
+	if _, err := a.DB.Exec(ctx, `UPDATE chat_messages SET sent_at = sent_at - interval '11 minutes' WHERE thread_id=$1`, thread); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.AssistSweep(ctx); err != nil {
 		t.Fatal(err)
 	}

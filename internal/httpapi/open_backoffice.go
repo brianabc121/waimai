@@ -20,17 +20,47 @@ import (
 // /api/v1/merchant/… and /api/v1/kitchen/…, as the key's hidden account
 // with the permissions ticked on it. It goes through the same door as the
 // stable API (sign-in, limits, records) and is refused what a key never
-// does (KEY_NOT_ALLOWED). Writes that move money wait for the key's 动钱
-// switch and daily cap (batch 4) and are refused until then.
+// does (KEY_NOT_ALLOWED). Writes that move money need the key's 动钱
+// switch, and only those in keyMoneyOpen are a key's (§6.6, batch 4); what
+// they move counts against the key's daily cap in the functions themselves
+// (app.keyMoneyMove).
 
 // keyBackOffice are the parts of the API a key may call.
 var keyBackOffice = []string{"/api/v1/merchant/", "/api/v1/kitchen/"}
 
+// keyHeadOffice is the head office's API: a key the chain's boss gave head
+// office work (api_keys.hq_perms) calls it too, only what is ticked (§5.2).
+const keyHeadOffice = "/api/v1/hq/"
+
+// keyHQNeverParts and keyHQNeverRoutes: at the head office a key never
+// gives roles, adds people or sets the stores' permissions, opens or closes
+// a store, reads a price list with the platform's model or accepts the
+// stored value terms for the merchant (§6.3).
+var keyHQNeverParts = []string{"/roles", "/people", "/perms", "/staff", "/image-imports", "/stored/terms"}
+
+var keyHQNeverRoutes = map[string]bool{
+	"POST /api/v1/hq/:mid/stores":                true,
+	"GET /api/v1/hq/:mid/stores/:bid/copy":       true,
+	"GET /api/v1/hq/:mid/stores/:bid/close":      true,
+	"POST /api/v1/hq/:mid/stores/:bid/close":     true,
+	"POST /api/v1/hq/:mid/stores/:bid/stock-out": true,
+}
+
+// keyHQMoneyRoutes are the head office's writes that move money: the
+// chain's wallet and the stores' accounts with each other settled (§6.6).
+var keyHQMoneyRoutes = map[string]bool{
+	"POST /api/v1/hq/:mid/wallet":             true,
+	"POST /api/v1/hq/:mid/interstore/settled": true,
+}
+
+// keyHQHeavy are the head office's reports over every store: heavy (§7).
+var keyHQHeavy = []string{"/api/v1/hq/:mid/overview", "/api/v1/hq/:mid/sales", "/api/v1/hq/:mid/finance", "/api/v1/hq/:mid/interstore"}
+
 // keyNeverParts: routes with these in them are never a key's (§6.3).
 var keyNeverParts = []string{
 	// the keys themselves and the owner's own
-	"/open-keys", "/open-usage", "/open-requests", "/role-perms",
-	// live updates: a key gets webhooks (batch 3)
+	"/open-keys", "/open-usage", "/open-requests", "/role-perms", "/webhooks",
+	// live updates: a key gets webhooks and GET /open/v1/events
 	"/events",
 	// customers' and staff's chats: their words stay out of the API
 	"/chats", "/im/", "/support", "/rider-chats", "/messages", "/typing", "/chat-location", "/chat-order",
@@ -72,8 +102,12 @@ var keyNoContacts = []string{
 
 // keyNeedsContacts says whether a back-office route can show customers'
 // contacts: everything outside keyNoContacts. Only GET … /branches/:bid
-// itself (the store) is also free.
+// itself (the store) is also free. At the head office only the members
+// show customers.
 func keyNeedsContacts(route string) bool {
+	if strings.HasPrefix(route, keyHeadOffice) {
+		return route == keyHeadOffice+":mid/members"
+	}
 	const base = "/api/v1/merchant/branches/:bid"
 	if route == base {
 		return false
@@ -99,7 +133,8 @@ var keyNeverRoutes = map[string]bool{
 // keyMoneyParts and keyMoneyRoutes are the back office's writes that move
 // money (§6.6): refunds, checkout discounts, payments taken or given back,
 // stored value, cash, the staff's money, suppliers paid, platform charges.
-// A key calls them from batch 4 on, with 动钱 on and within its daily cap.
+// A key calls those in keyMoneyOpen, with 动钱 on and within its daily cap;
+// never the others.
 var keyMoneyParts = []string{
 	"/topups", "/stored/", "/cash-collections", "/staff-money", "/payroll", "/staff-actions", "/tips/",
 	"/refunds", "/platform-fees", "/platform-deductions", "/platform-commission", "/platform-payouts",
@@ -117,7 +152,6 @@ var keyMoneyRoutes = map[string]bool{
 	"POST /api/v1/merchant/orders/:id/credit-code":                         true,
 	"POST /api/v1/merchant/order-items/:id/void":                           true,
 	"POST /api/v1/merchant/order-items/:id/void-quote":                     true,
-	"POST /api/v1/merchant/table-sessions/:id/close":                       true,
 	"POST /api/v1/merchant/bill-items/:id/:action":                         true,
 	"PUT /api/v1/merchant/branches/:bid/reconcile/cash-count":              true,
 	"POST /api/v1/merchant/branches/:bid/classes/:cid/card-pay":            true,
@@ -137,15 +171,42 @@ var keyMoneyRoutes = map[string]bool{
 }
 
 // keyMoneyFields are writes that move money only with some fields: a
-// manual order or a parcel handed over with a discount at checkout, a stock
-// receipt paid there and then or paying a staff member's purchase, a return
-// the supplier refunded on the spot. Any of these present and not null is
-// money (§6.6).
+// manual order, a table's checkout or a parcel handed over with a discount
+// at checkout, a stock receipt paid there and then or paying a staff
+// member's purchase, a return the supplier refunded on the spot. Any of
+// these present and not null is money (§6.6). A table's checkout without a
+// discount takes the guests' payment: the table's people do that.
 var keyMoneyFields = map[string][]string{
 	"POST /api/v1/merchant/branches/:bid/staff-orders":                   {"adjust"},
+	"POST /api/v1/merchant/table-sessions/:id/close":                     {"adjust"},
 	"POST /api/v1/merchant/branches/:bid/parcel/shipments/:id/hand-over": {"adjust"},
 	"POST /api/v1/merchant/branches/:bid/stock/receipts":                 {"pay", "staff_request_id"},
 	"POST /api/v1/merchant/branches/:bid/stock/returns":                  {"refund"},
+}
+
+// keyMoneyOpen are the money writes a key with 动钱 on may call (§6.6):
+// refunds by dish or of the whole order (to a balance too), voids, the
+// discount at checkout (on an order, a manual order, a table's checkout),
+// answering an after-sales request, and the platform's charges and what it
+// took back. Each counts what it moves against the key's daily cap.
+var keyMoneyOpen = map[string]bool{
+	"POST /api/v1/merchant/orders/:id/refunds":              true,
+	"POST /api/v1/merchant/order-items/:id/void-quote":      true,
+	"POST /api/v1/merchant/order-items/:id/void":            true,
+	"POST /api/v1/merchant/bill-items/:id/:action":          true,
+	"POST /api/v1/merchant/orders/:id/adjust-preview":       true,
+	"PUT /api/v1/merchant/orders/:id/adjust":                true,
+	"POST /api/v1/merchant/branches/:bid/staff-orders":      true,
+	"POST /api/v1/merchant/table-sessions/:id/close":        true,
+	"POST /api/v1/merchant/orders/:id/aftersale":            true,
+	"POST /api/v1/merchant/orders/:id/platform-fees":        true,
+	"DELETE /api/v1/merchant/orders/:id/platform-fees/:fid": true,
+	"POST /api/v1/merchant/orders/:id/platform-deductions":  true,
+	// stored value (batch 4 下)
+	"POST /api/v1/merchant/branches/:bid/topups":              true,
+	"POST /api/v1/merchant/branches/:bid/topups/:id/confirm":  true,
+	"POST /api/v1/merchant/branches/:bid/topups/:id/revoke":   true,
+	"POST /api/v1/merchant/branches/:bid/stored/:cid/cashout": true,
 }
 
 // keyBodyMoves reads the body of a route in keyMoneyFields and puts it back.
@@ -172,10 +233,30 @@ const (
 	keyNotBackOffice = "not_back_office"
 	keyNever         = "never"
 	keyMoney         = "money"
+	// keyMoneyOff: a money write a key may make, with 动钱 on
+	keyMoneyOff = "money_off"
 )
 
-// keyRouteRule says whether a key may call the route, and if not why.
-func keyRouteRule(method, route string) string {
+// keyRouteRule says whether a key may call the route, and if not why; hq
+// says the key has head office work.
+func keyRouteRule(method, route string, hq bool) string {
+	mr := method + " " + route
+	if strings.HasPrefix(route, keyHeadOffice) {
+		switch {
+		case !hq:
+			return keyNotBackOffice
+		case keyHQNeverRoutes[mr]:
+			return keyNever
+		case keyHQMoneyRoutes[mr]:
+			return keyMoney
+		}
+		for _, p := range keyHQNeverParts {
+			if strings.Contains(route, p) {
+				return keyNever
+			}
+		}
+		return ""
+	}
 	in := false
 	for _, p := range keyBackOffice {
 		if strings.HasPrefix(route, p) {
@@ -185,7 +266,6 @@ func keyRouteRule(method, route string) string {
 	if !in {
 		return keyNotBackOffice
 	}
-	mr := method + " " + route
 	if keyNeverRoutes[mr] || keyNeverAI[mr] {
 		return keyNever
 	}
@@ -208,6 +288,28 @@ func keyRouteRule(method, route string) string {
 	return ""
 }
 
+// keyMayMove says whether a key may make this money write (§6.6): one of
+// keyMoneyOpen, with 动钱 on; it answers the refusal itself. fields are the
+// fields that made the write money, if that is why.
+func (s *Server) keyMayMove(c *gin.Context, oc *openContext, route string, fields []string) bool {
+	mr := c.Request.Method + " " + route
+	d := map[string]any{"route": mr}
+	if fields != nil {
+		d["fields"] = fields
+	}
+	switch {
+	case !keyMoneyOpen[mr]:
+		d["why"] = keyMoney
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this moves money in a way a key may not; do it in the back office", d))
+		return false
+	case !oc.caller.Key.Money:
+		d["why"] = keyMoneyOff
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this moves money: the owner turns on 动钱 on the key", d))
+		return false
+	}
+	return true
+}
+
 // keyToken is the request's key, when what it signs in with is one.
 func keyToken(c *gin.Context) string {
 	t := bearer(c)
@@ -228,7 +330,7 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
 		class = classWrite
 	}
-	if strings.Contains(route, "/export") {
+	if strings.Contains(route, "/export") || wantsXLSX(c) || slices.Contains(keyHQHeavy, route) {
 		class = classHeavy
 	}
 	release, ok := s.openAdmit(c, oc, token, class, start)
@@ -239,9 +341,10 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 	if bid, err := strconv.ParseInt(c.Param("bid"), 10, 64); err == nil {
 		c.Set("open_branch", bid)
 	}
-	switch keyRouteRule(c.Request.Method, route) {
+	hq := oc.caller != nil && oc.caller.User != nil && len(oc.caller.User.HQ) > 0
+	switch keyRouteRule(c.Request.Method, route, hq) {
 	case keyNotBackOffice:
-		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key calls the stable API (/open/v1) and the store's back office (/api/v1/merchant, /api/v1/kitchen) only",
+		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "a key calls the stable API (/open/v1), the store's back office (/api/v1/merchant, /api/v1/kitchen) and, with head office work ticked by the chain's boss, the head office (/api/v1/hq) only",
 			map[string]any{"route": c.Request.Method + " " + route, "why": keyNotBackOffice}))
 		return
 	case keyNever:
@@ -249,13 +352,11 @@ func (s *Server) keyAtBackOffice(c *gin.Context, token string) {
 			map[string]any{"route": c.Request.Method + " " + route, "why": keyNever}))
 		return
 	case keyMoney:
-		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this moves money; keys cannot do it yet",
-			map[string]any{"route": c.Request.Method + " " + route, "why": keyMoney}))
-		return
+		if !s.keyMayMove(c, oc, route, nil) {
+			return
+		}
 	}
-	if f := keyMoneyFields[c.Request.Method+" "+route]; f != nil && keyBodyMoves(c, f) {
-		fail(c, app.ErrD(http.StatusForbidden, "KEY_NOT_ALLOWED", "this moves money; keys cannot do it yet",
-			map[string]any{"route": c.Request.Method + " " + route, "why": keyMoney, "fields": f}))
+	if f := keyMoneyFields[c.Request.Method+" "+route]; f != nil && keyBodyMoves(c, f) && !s.keyMayMove(c, oc, route, f) {
 		return
 	}
 	// the back office shows customers' contacts as they are: a key that may

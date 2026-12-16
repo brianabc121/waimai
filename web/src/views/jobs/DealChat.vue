@@ -79,8 +79,11 @@ async function send() {
   try {
     ping.reset()
     // the message it answers (§6.7)
+    const sent = body.value
     const r = await sendDeal(props.at, text, clientId(), locale.value, quoting.value?.id ?? 0)
-    body.value = ''; quoting.value = null
+    // only what was sent goes: words typed while it went stay in the box (F11b-14)
+    if (body.value === sent) body.value = ''
+    quoting.value = null
     if (r.tips?.length) say(t('dl.tip_sent', { tips: r.tips.map(riskText).join(' ') }))
     emit('changed'); touched()
   } catch (e) { error.value = jobError(e) }
@@ -99,8 +102,12 @@ function markRead() { if (document.visibilityState === 'visible') void readDeal(
 const theyType = typingOf(() => props.typingKey)
 const ping = pinger(() => typingAt(props.at.base)())
 function typed() { if (writable.value && props.typingKey) ping(body.value) }
-watch(() => props.deal.messages.length, (n, was) => {
-  const fresh = props.deal.messages.slice(was ?? 0)
+// By the last message's id, not how many there are: the server sends the
+// newest 200, so a long conversation stays at 200 while new ones come (F11b-5).
+const lastId = () => { const ms = props.deal.messages; return ms.length ? ms[ms.length - 1].id : 0 }
+watch(lastId, (id, was) => {
+  if (!id) return
+  const fresh = props.deal.messages.filter(m => m.id > (was ?? 0))
   if (fresh.some(m => !m.mine && m.sender !== 'system')) heard(props.typingKey)
   scroll.arrived(!fresh.some(m => !m.mine && m.sender !== 'system'), fresh.filter(m => !m.mine).length)
   markRead()

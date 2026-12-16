@@ -38,6 +38,8 @@ async function act(action: string, body?: object) {
   try { move.value = await post<Move>('/admin/storage/move/' + action, body) } catch (e) {
     const code = e instanceof ApiError ? e.code : ''
     error.value = t('ad.sm.err.' + code) === 'ad.sm.err.' + code ? (e as Error).message : t('ad.sm.err.' + code)
+    // the step may have moved on: show where it is now
+    if (code === 'MOVE_STATE' || code === 'MOVE_BUSY') await load()
   }
   busy.value = false
 }

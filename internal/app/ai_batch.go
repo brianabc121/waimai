@@ -127,6 +127,13 @@ func (a *App) serviceBatch(ctx context.Context, model string) bool {
 func (a *App) sendBatch(ctx context.Context, l *relayLine, kind string, jobs []aiBatchJob) error {
 	stored := make([]aiBatchStored, len(jobs))
 	reqs := make([]anthropic.MessageBatchNewParamsRequest, len(jobs))
+	for _, j := range jobs {
+		// a batch carries no tools and no fallback: such work is asked one
+		// at a time (review 5b80f72 B23-12)
+		if j.Req.WebSearch || j.Req.Fallback {
+			return fmt.Errorf("a batch takes no web search and no fallback (%s)", j.ID)
+		}
+	}
 	for i, j := range jobs {
 		ref, _ := json.Marshal(j.Ref)
 		u := j.Use
@@ -224,8 +231,12 @@ const aiBatchCheck = 5 * time.Minute
 
 // AIBatchPoll reads the answers of the batches that ended (the worker).
 func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, kind, line, external_id, model, items, created_at, billed_ids, read_ids FROM ai_batches WHERE status='sent'
-		AND (checked_at IS NULL OR checked_at < now() - make_interval(secs => $1)) ORDER BY id LIMIT 5`, aiBatchCheck.Seconds())
+	// taken by one worker for a while: another worker that polls in the
+	// same minute reads (and bills) none of them twice (review 5b80f72 B23-9)
+	rows, err := a.DB.Query(ctx, `UPDATE ai_batches SET checked_at = now() + make_interval(secs => $2)
+		WHERE id IN (SELECT id FROM ai_batches WHERE status='sent'
+			AND (checked_at IS NULL OR checked_at < now() - make_interval(secs => $1)) ORDER BY id LIMIT 5 FOR UPDATE SKIP LOCKED)
+		RETURNING id, kind, line, external_id, model, items, created_at, billed_ids, read_ids`, aiBatchCheck.Seconds(), aiBatchLease.Seconds())
 	if err != nil {
 		return 0, err
 	}
@@ -257,13 +268,20 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 	}
 	g := a.aiGateway()
 	n := 0
+	slices.SortFunc(list, func(x, y open) int { return int(x.id - y.id) })
 	for _, o := range list {
-		done, err := a.readBatch(ctx, g, batchRead{id: o.id, kind: o.kind, line: o.line, ext: o.ext, model: o.model, items: o.items,
-			created: o.created, billed: o.billed, read: o.read})
+		br := batchRead{id: o.id, kind: o.kind, line: o.line, ext: o.ext, model: o.model, items: o.items, created: o.created, billed: o.billed, read: o.read}
+		done, err := a.readBatch(ctx, g, br)
 		status, msg := "sent", ""
 		switch {
-		case err != nil && time.Since(o.created) > 30*time.Hour:
+		case err != nil && (errors.Is(err, errBatchLineGone) || time.Since(o.created) > 30*time.Hour):
+			// given up: what waits for its answers is told they will not
+			// come (review 5b80f72 B23-4)
 			status, msg = "failed", shortError(err.Error())
+			if gerr := a.batchGiveUp(ctx, br, msg); gerr != nil {
+				log.Printf("ai batch %d: giving up: %v", o.id, gerr)
+				status = "sent"
+			}
 		case err != nil:
 			log.Printf("ai batch %d: %v", o.id, err)
 		case done:
@@ -299,8 +317,10 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, o batchRead) (bool
 	} else if g != nil && !g.pooled && len(g.lines) > 0 {
 		l = g.lines[0]
 	}
-	if l == nil || !l.on() || l.protocol != "anthropic" {
-		return false, fmt.Errorf("the line of the batch is gone or off")
+	// a key the administrator turned off still reads what it was paid for
+	// (review 5b80f72 B23-4)
+	if l == nil || l.protocol != "anthropic" {
+		return false, errBatchLineGone
 	}
 	read := aiBatchReaders[o.kind]
 	if read == nil {
@@ -355,11 +375,13 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, o batchRead) (bool
 		}
 		uctx := withAIUse(ctx, it.Use)
 		if !billed[it.ID] {
-			if g.rec != nil {
-				g.rec(uctx, l.record(uctx, callTrace{asked: o.model, route: "batch"}, "", 1, o.created, res, callMeta{status: 200}, rerr))
-			}
+			// marked first: a stop in between leaves one answer unbilled,
+			// never billed twice (review 5b80f72 B23-9)
 			if err := mark("billed_ids", it.ID); err != nil {
 				return false, err
+			}
+			if g.rec != nil {
+				g.rec(uctx, l.record(uctx, callTrace{asked: o.model, route: "batch"}, "", 1, o.created, res, callMeta{status: 200}, rerr))
 			}
 		}
 		if !took[it.ID] {
@@ -385,13 +407,43 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, o batchRead) (bool
 	}
 	for _, it := range o.items {
 		if !seen[it.ID] && !took[it.ID] {
-			_ = read(withAIUse(ctx, it.Use), a, it.Ref, nil, &aiError{Code: "server", Msg: "no answer in the batch"})
+			// a reader that failed is asked again later (review 5b80f72 B23-11)
+			if err := read(withAIUse(ctx, it.Use), a, it.Ref, nil, &aiError{Code: "server", Msg: "no answer in the batch"}); err != nil {
+				return false, err
+			}
 			if err := mark("read_ids", it.ID); err != nil {
 				return false, err
 			}
 		}
 	}
 	return true, nil
+}
+
+// errBatchLineGone: the key a batch went with is no longer in the pool.
+var errBatchLineGone = errors.New("the line of the batch is gone")
+
+// aiBatchLease is how long a worker keeps a batch it reads.
+const aiBatchLease = 25 * time.Minute
+
+// batchGiveUp tells the readers of the answers not read that none will come.
+func (a *App) batchGiveUp(ctx context.Context, o batchRead, why string) error {
+	read := aiBatchReaders[o.kind]
+	if read == nil {
+		return nil
+	}
+	for _, it := range o.items {
+		if slices.Contains(o.read, it.ID) {
+			continue
+		}
+		if err := read(withAIUse(ctx, it.Use), a, it.Ref, nil, &aiError{Code: "server", Msg: "the batch was given up: " + why}); err != nil {
+			return err
+		}
+		if _, err := a.DB.Exec(context.WithoutCancel(ctx), `UPDATE ai_batches SET read_ids = array_append(read_ids, $2) WHERE id=$1`, o.id, it.ID); err != nil {
+			return err
+		}
+		o.read = append(o.read, it.ID)
+	}
+	return nil
 }
 
 // batchShow puts a private request's details back in its answer.

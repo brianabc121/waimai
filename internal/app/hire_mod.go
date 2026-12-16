@@ -96,6 +96,18 @@ func setHireStatus(ctx context.Context, q Querier, t *modTarget, status string) 
 	if _, err := q.Exec(ctx, `UPDATE hire_posts SET status=$2`+extra+` WHERE id=$1`, t.ID, status); err != nil {
 		return err
 	}
+	if status == "published" {
+		// a one-off job held runs to its last day, never past it (review 5b80f72 B25-5)
+		end, err := jobGigEnds(ctx, q, t.ID)
+		if err != nil {
+			return err
+		}
+		if !end.IsZero() {
+			if _, err := q.Exec(ctx, `UPDATE hire_posts SET expires_at = least(expires_at, $2) WHERE id=$1`, t.ID, end); err != nil {
+				return err
+			}
+		}
+	}
 	t.Status = status
 	if status == "removed" {
 		if _, err := q.Exec(ctx, `WITH x AS (UPDATE hire_applications SET status='closed', updated_at=now()
@@ -122,7 +134,7 @@ func (a *App) jobOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 		return nil
 	}
 	if t.CustomerID != 0 {
-		forgetJobsHome()
+		afterCommit(tx, forgetJobsHome)
 		return tell(ctx, tx, t.CustomerID, Message{Kind: "jobs", Title: "你的职位已通过审核", TitleEn: "Your job is up", Body: title, BodyEn: title,
 			Link: "/me/hiring", Key: "jobs.passed", Args: map[string]string{"title": title}})
 	}
@@ -471,7 +483,7 @@ func (a *App) StopHiring(ctx context.Context, actor AdminActor, branchID int64, 
 		if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: branchID, Text: text}); err != nil {
 			return err
 		}
-		forgetJobsHome()
+		afterCommit(tx, forgetJobsHome)
 		return adminAudit(ctx, tx, actor, "hire.off", "branch", branchID, in)
 	})
 }
@@ -492,7 +504,7 @@ func (a *App) ResumeHiring(ctx context.Context, actor AdminActor, branchID int64
 		if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: branchID, Text: "平台已恢复你的门店招聘：在招的职位重新显示，也可以发新职位了。"}); err != nil {
 			return err
 		}
-		forgetJobsHome()
+		afterCommit(tx, forgetJobsHome)
 		return adminAudit(ctx, tx, actor, "hire.on", "branch", branchID, nil)
 	})
 }

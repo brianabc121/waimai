@@ -34,6 +34,7 @@ extend({
   'da.legend': ['送餐次数', 'Deliveries'], 'da.less': ['少', 'Fewer'], 'da.more': ['多', 'More'],
   'da.top5': ['这段时间单数最多', 'Most orders in this period'],
   'da.unpinned': ['有 {n} 个地址没有定位，不在地图上。', '{n} addresses have no position and are not on the map.'],
+  'da.same_spot': ['这里有 {n} 个地址', '{n} addresses here'],
   'da.map_sum': ['地图上 {a} 个地址、{n} 单。点圆点看详情；地图缩小时相邻的点会合并成一个数字。', '{a} addresses and {n} orders on the map. Tap a dot for details; nearby dots merge into one number when zoomed out.'],
   'da.too_many': ['这段时间的地址超过 {n} 个，请缩短时间，或者先选国家、城市。', 'More than {n} addresses: pick a shorter period, or a country or city first.'],
   'da.open_gmaps': ['打开谷歌地图', 'Open Google Maps'], 'da.see_top': ['看排行明细', 'See in ranking'],

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/base64"
 	"net/http"
 	"regexp"
@@ -284,19 +285,27 @@ func (s *Server) openBalances(c *gin.Context) {
 	if !ok {
 		return
 	}
-	cust := queryInt(c, "customer_id")
-	credit, err := s.App.BranchCredit(c, bid, app.CreditFilter{Customer: cust})
+	credit, stored, out, err := s.openBalanceRows(c, bid, queryInt(c, "customer_id"), openCaller(c).Key.PII)
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	stored, err := s.App.BranchStored(c, bid, cust)
+	c.JSON(200, gin.H{"data": gin.H{"currency": credit.Currency, "balance_owed": credit.Owed,
+		"stored_principal": stored.Principal, "stored_bonus": stored.Bonus, "customers": out}})
+}
+
+// openBalanceRows is the store's customers' balances and stored value, one
+// row a customer (cust: only that one).
+func (s *Server) openBalanceRows(ctx context.Context, bid, cust int64, pii bool) (*app.BranchCredit, *app.BranchStored, []openBalanceView, error) {
+	credit, err := s.App.BranchCredit(ctx, bid, app.CreditFilter{Customer: cust})
 	if err != nil {
-		fail(c, err)
-		return
+		return nil, nil, nil, err
 	}
-	k := openCaller(c).Key
-	loc := storeLoc(s.branchTZ(c, bid))
+	stored, err := s.App.BranchStored(ctx, bid, cust)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	loc := storeLoc(s.branchTZ(ctx, bid))
 	rows := map[int64]*openBalanceView{}
 	order := []int64{}
 	row := func(id int64, phone string) *openBalanceView {
@@ -304,7 +313,7 @@ func (s *Server) openBalances(c *gin.Context) {
 			return r
 		}
 		r := &openBalanceView{CustomerID: sid(id), Phone: app.OpenMaskPhone(phone)}
-		if k.PII {
+		if pii {
 			r.Phone = phone
 		}
 		rows[id] = r
@@ -324,12 +333,29 @@ func (s *Server) openBalances(c *gin.Context) {
 	for _, id := range order {
 		out = append(out, *rows[id])
 	}
-	c.JSON(200, gin.H{"data": gin.H{"currency": credit.Currency, "balance_owed": credit.Owed,
-		"stored_principal": stored.Principal, "stored_bonus": stored.Bonus, "customers": out}})
+	return credit, stored, out, nil
+}
+
+// openWalletOf is what wallet.changed carries: one customer's balance and
+// stored value at the store, without the phone (§6.8).
+func (s *Server) openWalletOf(ctx context.Context, bid, cust int64) (map[string]any, error) {
+	credit, _, rows, err := s.openBalanceRows(ctx, bid, cust, false)
+	if err != nil {
+		return nil, err
+	}
+	v := map[string]any{"customer_id": sid(cust), "currency": credit.Currency, "balance": int64(0), "stored_principal": int64(0),
+		"stored_bonus": int64(0), "frozen": false, "last_topup_at": nil}
+	for _, r := range rows {
+		if r.CustomerID == sid(cust) {
+			v["balance"], v["stored_principal"], v["stored_bonus"], v["frozen"], v["last_topup_at"] =
+				r.Balance, r.Principal, r.Bonus, r.Frozen, r.LastTopup
+		}
+	}
+	return v, nil
 }
 
 // branchTZ is the store's time zone.
-func (s *Server) branchTZ(c *gin.Context, bid int64) string {
+func (s *Server) branchTZ(c context.Context, bid int64) string {
 	b, err := s.App.BranchByID(c, bid)
 	if err != nil {
 		return "UTC"
@@ -447,15 +473,19 @@ func (s *Server) openPromotions(c *gin.Context) {
 	loc := storeLoc(s.branchTZ(c, bid))
 	cur := s.storeCurrency(c, bid)
 	out := make([]gin.H, len(l))
-	for i, p := range l {
-		out[i] = gin.H{"id": sid(p.ID), "name": p.Name, "name_en": p.NameEn, "kind": p.Kind, "status": p.Status,
-			"live_now": p.LiveNow, "scope": p.Scope, "currency": cur, "threshold": p.Threshold, "value": p.Value,
-			"max_discount": p.MaxDiscount, "delivery": p.AppliesDelivery, "pickup": p.AppliesPickup,
-			"starts_at": tfmtp(loc, p.StartsAt), "ends_at": tfmtp(loc, p.EndsAt), "daily_start": p.DailyStart,
-			"daily_end": p.DailyEnd, "total_quota": p.TotalQuota, "per_phone_limit": p.PerPhoneLimit, "used": p.UsedCount,
-			"item_ids": sids(p.ItemIDs), "brand_ids": sids(p.BrandIDs), "head_office": p.HQPromotionID != nil}
+	for i := range l {
+		out[i] = openPromotionOf(&l[i], loc, cur)
 	}
 	c.JSON(200, gin.H{"data": out})
+}
+
+func openPromotionOf(p *app.Promotion, loc *time.Location, cur string) gin.H {
+	return gin.H{"id": sid(p.ID), "name": p.Name, "name_en": p.NameEn, "kind": p.Kind, "status": p.Status,
+		"live_now": p.LiveNow, "scope": p.Scope, "currency": cur, "threshold": p.Threshold, "value": p.Value,
+		"max_discount": p.MaxDiscount, "delivery": p.AppliesDelivery, "pickup": p.AppliesPickup,
+		"starts_at": tfmtp(loc, p.StartsAt), "ends_at": tfmtp(loc, p.EndsAt), "daily_start": p.DailyStart,
+		"daily_end": p.DailyEnd, "total_quota": p.TotalQuota, "per_phone_limit": p.PerPhoneLimit, "used": p.UsedCount,
+		"item_ids": sids(p.ItemIDs), "brand_ids": sids(p.BrandIDs), "head_office": p.HQPromotionID != nil}
 }
 
 func (s *Server) openCouponBatches(c *gin.Context) {
@@ -469,19 +499,23 @@ func (s *Server) openCouponBatches(c *gin.Context) {
 		return
 	}
 	out := make([]gin.H, len(l))
-	for i, b := range l {
-		var brand *string
-		if b.BrandID != nil {
-			x := sid(*b.BrandID)
-			brand = &x
-		}
-		out[i] = gin.H{"id": sid(b.ID), "name": b.Name, "name_en": b.NameEn, "kind": b.Kind, "source": b.Source,
-			"status": b.Status, "brand_id": brand, "currency": b.Currency, "value": b.Value, "threshold": b.Threshold,
-			"valid_days": b.ValidDays, "total_quota": b.TotalQuota, "per_customer": b.PerCustomer,
-			"order_kinds": b.OrderKinds, "issued": b.Stats.Issued, "used": b.Stats.Used, "open": b.Stats.Open,
-			"discount_given": b.Stats.Spent}
+	for i := range l {
+		out[i] = openBatchOf(&l[i])
 	}
 	c.JSON(200, gin.H{"data": out})
+}
+
+func openBatchOf(b *app.BatchRow) gin.H {
+	var brand *string
+	if b.BrandID != nil {
+		x := sid(*b.BrandID)
+		brand = &x
+	}
+	return gin.H{"id": sid(b.ID), "name": b.Name, "name_en": b.NameEn, "kind": b.Kind, "source": b.Source,
+		"status": b.Status, "brand_id": brand, "currency": b.Currency, "value": b.Value, "threshold": b.Threshold,
+		"valid_days": b.ValidDays, "total_quota": b.TotalQuota, "per_customer": b.PerCustomer,
+		"order_kinds": b.OrderKinds, "issued": b.Stats.Issued, "used": b.Stats.Used, "open": b.Stats.Open,
+		"discount_given": b.Stats.Spent}
 }
 
 // ---- staff ----

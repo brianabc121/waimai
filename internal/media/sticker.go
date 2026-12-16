@@ -226,11 +226,14 @@ func (l Local) Sticker(ctx context.Context, kind string, in []byte, stillMS int)
 		return os.ReadFile(dst)
 	}
 	// the perceptual hash: a 9×8 grey picture of the still's frame
+	// the still is the first frame that starts at or after at, else the
+	// last one: a moment within the last frame picks it, not none (review
+	// 5b80f72 B33-8)
 	at := 0
 	if kind == "gif" {
 		at = min(max(stillMS, 0), max(m.MS-1, 0))
 	}
-	pick := fmt.Sprintf("select='gte(t\\,%.3f)'", float64(at)/1000)
+	pick := fmt.Sprintf("select='gte(t\\,%.3f)+gte(n\\,%d)'", float64(at)/1000, max(m.Frames-1, 0))
 	if grey, err := encode("hash.gray", "-vf", pick+",scale=9:8:flags=area,format=gray", "-frames:v", "1", "-f", "rawvideo"); err == nil && len(grey) == 72 {
 		m.PHash = dHash(grey)
 	}

@@ -1,6 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"regexp"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -37,7 +43,10 @@ func (s *Server) openWriteRoutes(g *gin.RouterGroup) {
 // openWrite registers a write of the stable API with its body for the
 // description.
 func (s *Server) openWrite(g *gin.RouterGroup, method, path, tag, summary string, perms []string, schema map[string]any, h gin.HandlerFunc) {
-	s.openHandle(g, method, path, classWrite, tag, summary, perms, h)
+	s.openHandle(g, method, path, classWrite, tag, summary, perms, func(c *gin.Context) {
+		openNumberIDs(c)
+		h(c)
+	})
 	key := method + " /open/v1" + path
 	r := s.open.routes[key]
 	r.Body = schema
@@ -114,4 +123,76 @@ func (s *Server) openCancel(c *gin.Context) {
 		_, err := s.App.StaffCancel(c, id, in.ExpectedVersion, in.Reason, actor)
 		return err
 	})
+}
+
+// openIDRe is an id as the reads write it: a string of digits (§6.4).
+var openIDRe = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
+
+// openNumberIDs lets a write's body name things the way the reads answer
+// them: "id", "…_id", "to_branch" and the items of "…_ids" may be strings of digits, and
+// become numbers before the back office's form types read the body. Other
+// strings, and a body that is not a JSON object, are left for bind to judge.
+func openNumberIDs(c *gin.Context) {
+	if c.Request.Body == nil {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20+1))
+	_ = c.Request.Body.Close()
+	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+	if err != nil || len(raw) > 1<<20 {
+		return
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var v map[string]any
+	if d.Decode(&v) != nil || d.More() {
+		return
+	}
+	if !openIDsAsNumbers(v) {
+		return
+	}
+	if b, err := json.Marshal(v); err == nil {
+		c.Request.Body = io.NopCloser(bytes.NewReader(b))
+		c.Request.ContentLength = int64(len(b))
+	}
+}
+
+// openIDsAsNumbers turns the ids in v into numbers; it says whether any was.
+func openIDsAsNumbers(v any) bool {
+	changed := false
+	num := func(x any) (any, bool) {
+		if s, ok := x.(string); ok && openIDRe.MatchString(s) {
+			return json.Number(s), true
+		}
+		return x, false
+	}
+	switch t := v.(type) {
+	case map[string]any:
+		for k, x := range t {
+			switch {
+			case k == "place_id":
+				// Google's, a string of its own
+			case k == "id" || k == "to_branch" || strings.HasSuffix(k, "_id"):
+				if n, ok := num(x); ok {
+					t[k], changed = n, true
+					continue
+				}
+			case strings.HasSuffix(k, "_ids"):
+				if l, ok := x.([]any); ok {
+					for i := range l {
+						if n, ok := num(l[i]); ok {
+							l[i], changed = n, true
+						}
+					}
+					continue
+				}
+			}
+			changed = openIDsAsNumbers(x) || changed
+		}
+	case []any:
+		for _, x := range t {
+			changed = openIDsAsNumbers(x) || changed
+		}
+	}
+	return changed
 }

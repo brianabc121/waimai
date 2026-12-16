@@ -833,7 +833,7 @@ func (a *App) MyHiringHire(ctx context.Context, customerID, id int64) error {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		status, t, err := posterApplicationTx(ctx, tx, Poster{CustomerID: customerID}, id)
+		status, t, err := a.posterApplicationTx(ctx, tx, Poster{CustomerID: customerID}, id)
 		if err != nil {
 			return err
 		}

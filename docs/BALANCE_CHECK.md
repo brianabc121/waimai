@@ -18,6 +18,7 @@
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
+- 开放接口用密钥动钱（`internal/app/open_money.go`、`internal/httpapi/open_money.go`、`open_stored.go`、`open_backoffice.go` 的动钱清单 `keyMoneyOpen`，迁移 00278 账本上的 `wallet.changed` 事件触发器）：退到余额、储值充值和撤销、退储值，和后台按钮同一个函数、同一种凭证，多了每天上限和接口幂等键（PRICING_CHECK.md 规则 KF6）
 - 任何碰 `wallet_*` 表、`order_refunds`、`topups`、`stored_cashouts`、`customer_packs`、`pack_uses`、`pack_forfeits`、`orders.credit_paid / stored_*_paid / pack_*_paid` 的迁移或 SQL
 
 拿不准算不算，就当算。余额的改动几乎都同时碰订单金额，所以 **PRICING_CHECK.md 的流程也要一起走**。
@@ -961,6 +962,32 @@ X 的退款余额 50.00（一份鸡退了 50.00 进余额），Y 充 1,000.00 �
 - 店主罚阿成 500.00，复核减到 200.00：阿成 **−200.00**，`store_staff_fine` **+200.00**；同一个键再复核一次，还是 −200.00。撤销：阿成 **0.00**，`store_staff_fine` 0.00；同一个键再撤销一次，还是 0.00
 - 小林借 1,000.00，店主批准；同一个键再批一次：还是“已批准”，记录里只有一条批准，只通知一次。钱没付以前小林的往来是 0.00
 - 每一步 `staffChecked`
+
+### KF-B1 用接口充值、撤销充值、退储值（`TestOpenStoredMoves`，凭证 `topup`、`topup_revoke`、`stored_cashout`，规则 W8、W14、W20；PRICING_CHECK.md 规则 KF6；开放接口第四批下，docs/OPEN_API_DESIGN.md 第 13.3 节）
+
+菲律宾门店，储值方案“充 1,000 送 100”，可以自定金额（最少 100.00），充值超过 2,000.00 要经理批、退储值超过 2,000.00 要店主批。密钥 K 开了“动钱”，每天上限 ₱5,000.00，当天还没动过钱；K 一开始只勾了“储值充值”。
+
+- 会员甲在收银机上付现金 1,000.00，K 调“开始充值”（选“充 1,000 送 100”那一档）再调“确认收款”，幂等键 `open:K:7f3a`：凭证 `topup`：甲的储值本金 **+1,000.00**、赠送 **+100.00**；`store_topup` **−1,000.00**、`store_bonus` **−100.00**，借贷相加 = 0；K 当天动钱 1,000.00；发事件 `wallet.changed`，`previous` 是这次的变动：种类 `topup`、本金 1,000.00、赠送 100.00、退款余额 0（不带手机号）
+- 网络断了，同一个键再确认一次：回第一次那张充值单，**不再记凭证**，甲还是本金 1,000.00、赠送 100.00，K 还是 1,000.00；同一个键、付款方式改成刷卡再发：`IDEMPOTENCY_CONFLICT`，不记
+- 乙自定 3,500.00：超过门店 2,000.00 的批准线，K 没勾“退储值”（相当于店员没有经理批）：`STORED_NEEDS_APPROVAL`，不记；给 K 勾上“退储值”后再确认：`store_topup` **−4,500.00**，K 当天 1,000.00 + 3,500.00 = **4,500.00**
+- 丙选“充 1,000 送 100”：4,500.00 + 1,000.00 = 5,500.00 > 5,000.00，403 `API_MONEY_CAP`，**这笔不记凭证**，丙的储值还是 0；店主在后台点确认照样可以，不算 K 的：`store_topup` **−5,500.00**、`store_bonus` **−200.00**，K 还是 4,500.00
+- 店主把 K 的上限改成 20,000.00。K 撤销乙那 3,500.00（同一个键发两次）：凭证 `topup_revoke` 只记一张：乙本金 −3,500.00，`store_topup` **−2,000.00**；K 当天 4,500.00 + 3,500.00 = **8,000.00**（撤销也是动钱）
+- 乙又在店主那里充了 3,000.00（`store_topup` **−5,000.00**）。K 给乙退储值，`expect` = 3,000.00、幂等键 `open:K:p1`：超过店主 2,000.00 那条线，密钥不受这条线管、由每天上限管：凭证 `stored_cashout`：乙本金 −3,000.00，`store_cashout` **+3,000.00**，实退 3,000.00、扣回赠送 0；同一个键再发回同一张退储值单（同一个号），不再记；K 当天 8,000.00 + 3,000.00 = **11,000.00** ≤ 20,000.00
+- 有人把甲那笔充值的接口记数改成 1,000.01：检查报一条 `KF6`（接口记的数不是这张充值单的金额）；改回来就干净
+- K 的“动钱”关掉后撤销丙的充值：`KEY_NOT_ALLOWED`，不记
+- 最后账本：`store_topup` **−5,000.00**、`store_bonus` **−200.00**、`store_cashout` **+3,000.00**，合计 −2,200.00 = 甲 1,100.00 + 丙 1,100.00 + 乙 0；每一步 `walletClean`
+- httpapi `TestOpenStoredWrites` 走同样几步的稳定接口（`/open/v1/stores/{store}/topups`、`/topups/{topup}/confirm`、`/revoke`、`/customers/{customer}/stored-cashout`）和后台同款接口，回应逐字重放，最后 `CheckWallet` 干净
+
+### KF-B2 用接口退款到店铺余额（`TestOpenMoneyMoves`、`TestOpenKeyRefundIntoBalanceByItsCap`，凭证 `refund`、规则 W7；PRICING_CHECK.md 规则 KF6；开放接口第四批上，docs/OPEN_API_DESIGN.md 第 13.3 节）
+
+门店不含税、没有服务费和包装费。茶 120.00、水 180.00，自取单 A 应付 **300.00**，在柜台付了、没用余额。密钥 K 开了“动钱”，每天上限 ₱5,000.00，当天还没动过钱。
+
+- 顾客原因退茶 1 份到店铺余额，按 D7a 算 **120.00**。K 带 `expect` = 180.00：409 `QUOTE_CHANGED`，不退、不记凭证、不记数
+- 带 `expect` = 120.00、幂等键 `open:K:7f3a`：凭证 `refund`：退款余额 **+120.00**；原本用余额付的那份 s = 0，`store_sales` 不动；现金那份 `store_refund` **−120.00**；K 当天动钱 120.00 ≤ 5,000.00；发事件 `order.refunded`（120.00）
+- 同一个键再发：回第一次那笔退款（同一个退款号），不再记凭证，余额还是 **120.00**，K 还是 120.00；订单退款合计 120.00 ≤ 应付 300.00（D7）
+- 同一个测试的 B 单：K 退掉水（少付 180.00）、改实收 100.00（抹零 20.00），K 当天 120.00 + 180.00 + 20.00 = **320.00**；同样的优惠再给一次不再记。上限改成 400.00 后 K 再退 B 的茶 100.00：320.00 + 100.00 = 420.00 > 400.00，403 `API_MONEY_CAP`，**没有退款、没有凭证**，还是 320.00；店员自己退 B 的茶（现金）照常、不算 K 的；K 的“动钱”关掉后再退：`KEY_NOT_ALLOWED`
+- 最后账本只有 A 那张：`store_refund` **−120.00**（B 退的是现金，不进账本），`walletClean`
+- 另一个测试 `TestOpenKeyRefundIntoBalanceByItsCap`：门店设“一笔超过 10.00 要经理批、一人一天 30.00”，含税自取单 4 份鸡。店员退 20.00 到余额：`CREDIT_NEEDS_APPROVAL`。密钥（每天上限 100.00）退 20.00、再退 15.00：都记 `refund`，余额 **35.00**，`store_refund` **−35.00**（密钥拿不到经理授权，门店这两条换成它自己的上限）；再退 70.00：35.00 + 70.00 = 105.00 > 100.00，`API_MONEY_CAP`，余额还是 35.00。`walletClean`
 
 ---
 

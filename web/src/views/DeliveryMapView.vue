@@ -274,7 +274,9 @@ function dragVertex(i: number, e: PointerEvent) {
   pressAt = Date.now()
   map.value!.drag(e, at => { const s = snapTo(at, ed.id); ed.polygon[i] = s.at; snapMsg.value = s.msg }, moved => {
     snapMsg.value = ''
-    if (!moved && Date.now() - pressAt > 600) removeVertex(i) // long press on a touch screen
+    // a long press takes the corner away on a touch screen only: a mouse held
+    // still a moment is not asked to delete (it has the right button) (F12-7)
+    if (!moved && e.pointerType === 'touch' && Date.now() - pressAt > 600) removeVertex(i)
     else if (moved) checkShape(ed.polygon)
   })
 }
@@ -335,6 +337,7 @@ async function saveZone() {
     return ids
   })
   if (ok === undefined) return
+  forgetUndo()
   const id = ok[0]
   mode.value = 'browse'; selected.value = id
   const n = gaps.value.filter(g => g.a === id || g.b === id).length
@@ -347,6 +350,9 @@ async function saveZone() {
 // One step back after a cut: every zone it touched gets its outline back and
 // the pieces it split off are removed. The zones overlap again, as before.
 const cutUndo = ref<{ zones: Record<string, unknown>[]; delete: number[] } | null>(null)
+// Any other change saved to the zones ends both steps back: going back then
+// would undo what came after, or reach a zone no longer there (F12-6).
+function forgetUndo() { undo = null; canUndo.value = false; cutUndo.value = null }
 async function undoCut() {
   const u = cutUndo.value
   if (!u) return
@@ -383,12 +389,12 @@ async function removeZone() {
   const z = zones.value.find(x => x.id === ed.id)
   if (!z) return cancelEdit()
   if (!confirm(t('mz.delete_confirm', { name: zname(z) }) + (z.polygon.length >= 3 ? '\n' + t('mz.delete_hole') : ''))) return
-  if (await run(async () => { await del(`/merchant/branches/${bid}/zones/${z.id}`); await load(); return true })) { mode.value = 'browse'; notice.value = '' }
+  if (await run(async () => { await del(`/merchant/branches/${bid}/zones/${z.id}`); await load(); return true })) { forgetUndo(); mode.value = 'browse'; notice.value = '' }
 }
 
 // ---- list: order, mode ----
 async function reorder(ids: number[]) {
-  await run(async () => { await put(`/merchant/branches/${bid}/zone-order`, { ids }); await load() })
+  if (await run(async () => { await put(`/merchant/branches/${bid}/zone-order`, { ids }); await load(); return true })) forgetUndo()
 }
 function nudge(i: number, d: number) {
   const ids = zones.value.map(z => z.id), j = i + d
@@ -464,6 +470,7 @@ const gapReach = computed(() => Math.max(branch.value?.zone_tolerance_m ?? 0, 10
 const gaps = computed(() => geo.findGaps(rings.value.filter(r => r.zone.active), gapReach.value))
 const gapsWide = computed(() => gaps.value.some(g => g.width > (branch.value?.zone_tolerance_m ?? 0)))
 const zoneById = (id: number) => zones.value.find(z => z.id === id)!
+const zoneMaybe = (id: number): Zone | undefined => zones.value.find(z => z.id === id)
 let undo: { id: number; polygon: LatLng[] } | null = null
 const canUndo = ref(false)
 function openGaps() { tol.value = branch.value?.zone_tolerance_m ?? 200; error.value = ''; notice.value = ''; mode.value = 'gaps' }
@@ -481,18 +488,20 @@ async function closeGap(g: geo.Gap) {
   const polygon = fixed.map(p => { const i = high.ring.findIndex(h => geo.dist(h, p) < 1e-6); return i >= 0 ? [...high.zone.polygon[i]] as LatLng : pl().from(p) })
   const old = low.zone.polygon
   if (await run(async () => { await putPolygon(low.zone, polygon); return true })) {
+    forgetUndo()
     undo = { id: low.id, polygon: old }; canUndo.value = true
     notice.value = t('mz.closed', { a: zname(high.zone), b: zname(low.zone) })
   }
 }
 async function undoClose() {
   if (!undo) return
-  const u = undo
-  if (await run(async () => { await putPolygon(zoneById(u.id), u.polygon); return true })) { undo = null; canUndo.value = false; notice.value = '' }
+  const u = undo, z = zoneMaybe(u.id)
+  if (!z) { forgetUndo(); return }
+  if (await run(async () => { await putPolygon(z, u.polygon); return true })) { undo = null; canUndo.value = false; notice.value = '' }
 }
 async function saveTolerance() {
   const b = await run(() => put<Branch>(`/merchant/branches/${bid}/zone-mode`, { zone_mode: 'map', zone_tolerance_m: Math.round(Number(tol.value) || 0) }))
-  if (b) { branch.value = b; notice.value = t('mz.saved') }
+  if (b) { forgetUndo(); branch.value = b; notice.value = t('mz.saved') }
 }
 
 // ---- drawing helpers for the template ----

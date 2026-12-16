@@ -21,6 +21,9 @@ ALTER TABLE profile_cards DROP COLUMN answers, DROP COLUMN alerts,
 -- said again); what went to its models and came back, with the month's log
 -- key. Nothing kept from before (not launched).
 DELETE FROM assist_memories;
+-- and the customers it remembered, who count towards a store's most
+-- (review 5b80f72 M2-10)
+DELETE FROM assist_memory_people;
 ALTER TABLE assist_memories DROP COLUMN text,
     ADD COLUMN sealed BYTEA NOT NULL,
     ADD COLUMN fp TEXT NOT NULL DEFAULT '';
@@ -41,6 +44,7 @@ ALTER TABLE assist_cases DROP COLUMN fields, DROP COLUMN answered, DROP COLUMN s
 ALTER TABLE assist_call_logs DROP COLUMN sealed,
     ADD COLUMN input TEXT NOT NULL DEFAULT '', ADD COLUMN output TEXT NOT NULL DEFAULT '';
 DELETE FROM assist_memories;
+DELETE FROM assist_memory_people;
 DROP INDEX assist_memories_fp;
 ALTER TABLE assist_memories DROP COLUMN sealed, DROP COLUMN fp,
     ADD COLUMN text TEXT NOT NULL;

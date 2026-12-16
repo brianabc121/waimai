@@ -210,7 +210,8 @@ func (a *App) AdminDecideApplication(ctx context.Context, actor AdminActor, id i
 			Title: "商家入驻申请已通过：" + store, TitleEn: "Your application was approved: " + store,
 			Key: "apply_approved", Args: map[string]string{"store": store}}
 		if status == "rejected" {
-			m.Title, m.TitleEn = "商家入驻申请未通过："+store, "Your application was not approved: "+store
+			// its own words in each language too (review 5b80f72 B28b-1)
+			m.Title, m.TitleEn, m.Key = "商家入驻申请未通过："+store, "Your application was not approved: "+store, "apply_rejected"
 		}
 		// From the website there is no customer account to tell: the platform
 		// gets in touch by the phone or chat app the applicant left.

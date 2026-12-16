@@ -67,7 +67,8 @@ const shownStatus = computed(() => {
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 2600) }
 function onScroll(e: Event) {
   const el = e.target as HTMLElement
-  slide.value = Math.round(el.scrollLeft / Math.max(1, el.clientWidth))
+  // right to left (Arabic) scrollLeft runs below zero (F11b-18)
+  slide.value = Math.round(Math.abs(el.scrollLeft) / Math.max(1, el.clientWidth))
 }
 const big = computed(() => it.value?.photo_list[Math.min(slide.value, (it.value?.photo_list.length ?? 1) - 1)])
 

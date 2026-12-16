@@ -1495,10 +1495,27 @@ func (p *paster) finishAddress(addr string, spans [][2]int, sure bool) {
 		p.address = nil
 		return
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].spans[0][0] < all[j].spans[0][0] })
+	// a part with no place in the text (all of it a unit and separators
+	// but for what SplitUnit gave back) is joined first, never read at a
+	// place it has not (review 5b80f72 B27-7)
+	at := func(x field) int {
+		if len(x.spans) == 0 {
+			return -1
+		}
+		return x.spans[0][0]
+	}
+	sort.SliceStable(all, func(i, j int) bool { return at(all[i]) < at(all[j]) })
 	f := field{by: "rule", sure: true}
 	last := -1
 	for _, x := range all {
+		if len(x.spans) == 0 {
+			f.v = joinText(f.v, x.v)
+			f.sure = f.sure && x.sure
+			if x.by == "you" {
+				f.by = "you"
+			}
+			continue
+		}
 		// parts next to each other are joined as written ("4001" marked by the person, "Trump Tower")
 		a := x.spans[0][0]
 		if gap := strings.TrimSpace(p.text(min(max(last, 0), a), a)); last >= 0 && last <= a && a-last <= 3 && (gap == "" || strings.Trim(gap, pieceSeps) == "") && f.v != "" {

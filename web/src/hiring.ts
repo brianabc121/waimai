@@ -137,6 +137,7 @@ extend({
   'hr.renew': ['续期', 'Renew'], 'hr.delete': ['删除', 'Delete'], 'hr.see_apps': ['看投递', 'Applications'],
   'hr.delete_confirm': ['删除后顾客看不到了，还在进行的投递会收到“职位已关闭”。确定删除？', 'Customers will no longer see it and open applications are told it closed. Delete?'],
   'hr.full_confirm': ['标记已招满后，还在进行的投递会收到“职位已关闭”。确定？', 'Open applications will be told the job closed. Mark it filled?'],
+  'hr.close_confirm': ['关闭后不再收新的投递，还在进行的投递会收到“职位已关闭”。确定关闭？', 'No new applications once closed, and open ones will be told the job closed. Close it?'],
   'hr.removed_why': ['违反规范第 {rule} 条', 'Breaks rule {rule}'],
   'hr.held_note': ['新店或 30 天内被处理过的门店，职位要平台先看一眼才上线，一般 1 小时内。', 'For a new store, or one dealt with in the last 30 days, the platform looks at each job before it goes out; usually within an hour.'],
   'hr.flag.low_pay': ['可能低于当地最低工资', 'May be under the local minimum wage'],

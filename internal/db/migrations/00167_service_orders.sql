@@ -263,6 +263,18 @@ CREATE TRIGGER orders_work_shift BEFORE INSERT OR UPDATE OF created_at, service_
     FOR EACH ROW EXECUTE FUNCTION orders_work_shift();
 
 -- +goose Down
+-- Service orders are in the books (their batches, payments, the wallet's
+-- journal, which is only added to), and the narrower checks below would
+-- refuse them: once there are any, this cannot be undone, as 00239 and
+-- 00241 say (review 5b80f72 M2-7, M3-7).
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM orders WHERE kind = 'service' OR order_type = 'walk_in' OR service_type = 'visit') THEN
+        RAISE EXCEPTION '00167 cannot be undone: there are service orders; restore the backup taken before upgrading';
+    END IF;
+END $$;
+-- +goose StatementEnd
 DROP TRIGGER orders_work_shift ON orders;
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION orders_work_shift() RETURNS trigger LANGUAGE plpgsql AS $$

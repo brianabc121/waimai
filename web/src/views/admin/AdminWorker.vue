@@ -18,7 +18,7 @@ const error = ref('')
 const notice = ref('')
 const busy = ref(false)
 const tabs: ('' | JobStatus)[] = ['', 'pending', 'running', 'failed', 'done', 'discarded']
-const kinds = ['sms', 'menu_import']
+const kinds = ['sms', 'email', 'menu_import']
 
 // "now" is the server's clock, so a wrong clock on this computer does not
 // turn "3 seconds ago" into nonsense

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -29,9 +30,15 @@ type convMsg struct {
 	at         time.Time
 	recalled   bool
 	bot        bool
+	// quiet: taken by the assistant, never counted unread (review 5b80f72 B19-7)
+	quiet bool
 }
 
-func (a *App) convMsg(ctx context.Context, q Querier, c *chatConv, id string, lock bool) (*convMsg, error) {
+// convMsg finds a message of the conversation by the id the pages know it
+// by: its server id, else its client id, which either side makes up, so the
+// first with it (a later copy does not stand for it). own: only self's own
+// messages, for taking one back (review 5b80f72 B19-6).
+func (a *App) convMsg(ctx context.Context, q Querier, c *chatConv, id string, lock, own bool) (*convMsg, error) {
 	if !msgIDOK.MatchString(id) {
 		return nil, ErrNotFound
 	}
@@ -45,13 +52,26 @@ func (a *App) convMsg(ctx context.Context, q Querier, c *chatConv, id string, lo
 	if c.support {
 		n = "$2"
 	}
-	sql := `SELECT m.id, m.thread_id, m.sender, m.sent_at, m.recalled_at IS NOT NULL, m.bot FROM ` + from +
-		` WHERE ` + where + ` AND (m.client_msg_id = ` + n + ` OR m.im_msg_id = ` + n + `) LIMIT 1`
+	if own {
+		mine := "m.sender = 'customer'"
+		switch {
+		case c.support && c.self == platformIM:
+			mine = "m.sender = 'platform'"
+		case c.support:
+			mine = "m.sender <> 'platform'"
+		case c.self != customerIM(c.customerID):
+			mine = "m.sender = 'store'"
+		}
+		where += " AND " + mine
+	}
+	sql := `SELECT m.id, m.thread_id, m.sender, m.sent_at, m.recalled_at IS NOT NULL, m.bot, m.quiet FROM ` + from +
+		` WHERE ` + where + ` AND (m.client_msg_id = ` + n + ` OR m.im_msg_id = ` + n + `)
+		ORDER BY (m.im_msg_id = ` + n + `) DESC, m.id LIMIT 1`
 	if lock {
 		sql += " FOR UPDATE OF m"
 	}
 	var m convMsg
-	err := q.QueryRow(ctx, sql, args...).Scan(&m.id, &m.thread, &m.sender, &m.at, &m.recalled, &m.bot)
+	err := q.QueryRow(ctx, sql, args...).Scan(&m.id, &m.thread, &m.sender, &m.at, &m.recalled, &m.bot, &m.quiet)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -71,7 +91,13 @@ func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
 	}
 	var branch int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		m, err := a.convMsg(ctx, tx, c, id, true)
+		m, err := a.convMsg(ctx, tx, c, id, true, true)
+		if errors.Is(err, ErrNotFound) {
+			// none of self's own has it: the other side's is not self's to take back
+			if _, other := a.convMsg(ctx, tx, c, id, false, false); other == nil {
+				return errNotYours
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -96,9 +122,12 @@ func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
 		case m.sender == "store":
 			reader = "customer"
 		}
-		if _, err := tx.Exec(ctx, `UPDATE `+threads+` SET `+reader+`_unread = GREATEST(`+reader+`_unread - 1, 0)
-			WHERE id=$1 AND COALESCE(`+reader+`_read_at, '-infinity') < $2`, m.thread, m.at); err != nil {
-			return err
+		// one the assistant took never counted (review 5b80f72 B19-7)
+		if !m.quiet {
+			if _, err := tx.Exec(ctx, `UPDATE `+threads+` SET `+reader+`_unread = GREATEST(`+reader+`_unread - 1, 0)
+				WHERE id=$1 AND COALESCE(`+reader+`_read_at, '-infinity') < $2`, m.thread, m.at); err != nil {
+				return err
+			}
 		}
 		// the lists' last line says so when it was the last message
 		if err := tx.QueryRow(ctx, `UPDATE `+threads+` t SET last_kind='recalled', last_text='', last_sealed=NULL
@@ -136,7 +165,7 @@ func (a *App) ChatReact(ctx context.Context, self, peer, id, emoji string) error
 	if c.support {
 		kind = "support"
 	}
-	m, err := a.convMsg(ctx, a.DB, c, id, false)
+	m, err := a.convMsg(ctx, a.DB, c, id, false, false)
 	if err != nil {
 		return err
 	}

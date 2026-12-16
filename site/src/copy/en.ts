@@ -115,6 +115,8 @@ const en: Copy = {
     h1: 'Your own delivery store, customers order from you',
     lead: 'Keep the margin delivery platforms take. Customers open your store page or the marketplace to order, fees and minimums follow their location, and riders take jobs in the staff app.',
     trio: [['No commission', 'Every order is yours in full'], ['Your customers', 'Members and addresses stay with you'], ['Their language', 'Customers read their own language']],
+    // the picture at the top, its own words (review 5b80f72 X1-13)
+    heroAlt: 'The delivery marketplace on a phone: stores nearby',
     rows: [
       { eyebrow: 'Store page & marketplace', title: 'Customers find you by location', img: 'store-phone', phone: true, alt: 'A store page on a phone',
         points: ['The marketplace lists the stores that deliver to the customer, with search', 'Your page has categories, photos, sizes, toppings and flavours', 'The cart shows the deal reached and the next one'] },
@@ -131,6 +133,7 @@ const en: Copy = {
     h1: 'Tables, orders, add-ons and checkout on one tablet',
     lead: 'The table map shows which tables are free, waiting for food or ready to pay. Guests scan to order or staff order for them on the tablet, straight to the kitchen.',
     trio: [['No typing', 'Items, flavours and toppings are all taps; new staff learn fast'], ['Nothing missed', 'Each round of items goes to the kitchen on its own'], ['No wrong sums', 'Discounts, rounding and voids are worked out by the system and logged']],
+    heroAlt: 'Dine-in ordering on a computer: tap a table to open it',
     rows: [
       { eyebrow: 'Table map', title: 'Free tables and waiting tables at a glance', img: 'tables', alt: 'Table map',
         points: ['Tables by area; free, eating and ready to pay apart', 'Open a table with the number of guests, move it with a tap', 'Recent bills right below'] },

@@ -57,6 +57,15 @@ var keyLookedAt = map[string]string{
 	"PUT /api/v1/merchant/branches/:bid/commission/settings":               "the owner's only: a key never is",
 	"PUT /api/v1/merchant/branches/:bid/credit-limits":                     "the owner's only: a key never is",
 	"PUT /api/v1/merchant/branches/:bid/items/:id/local-price":             "a price changed, like the menu page (§6.2 改价)",
+	// the head office (§5.2)
+	"POST /api/v1/hq/:mid/stored-campaigns":            "a top-up plan set up for the chain, no money taken",
+	"PUT /api/v1/hq/:mid/stored-campaigns/:id":         "a top-up plan changed",
+	"POST /api/v1/hq/:mid/stored-campaigns/:id/status": "a top-up plan on or off",
+	"POST /api/v1/hq/:mid/publishes/:id/cancel":        "a hand-down of goods not yet done called off",
+	"POST /api/v1/hq/:mid/price-plans":                 "a price plan for store groups, like the goods page",
+	"PUT /api/v1/hq/:mid/price-plans/:id":              "a price plan changed",
+	"PUT /api/v1/hq/:mid/price-plans-order":            "the price plans' order",
+	"DELETE /api/v1/hq/:mid/price-plans/:id":           "a price plan removed",
 }
 
 func TestKeyRouteRules(t *testing.T) {
@@ -71,7 +80,7 @@ func TestKeyRouteRules(t *testing.T) {
 			seg, _, _ := strings.Cut(rest, "/")
 			segs[seg] = true
 		}
-		rule := keyRouteRule(r.Method, r.Path)
+		rule := keyRouteRule(r.Method, r.Path, true)
 		if rule != "" || r.Method == "GET" || !moneyish.MatchString(r.Path) {
 			continue
 		}
@@ -85,7 +94,7 @@ func TestKeyRouteRules(t *testing.T) {
 	}
 	// every route named is one there is
 	named := []string{}
-	for _, m := range []map[string]bool{keyMoneyRoutes, keyNeverRoutes, keyNeverAI} {
+	for _, m := range []map[string]bool{keyMoneyRoutes, keyNeverRoutes, keyNeverAI, keyHQNeverRoutes, keyHQMoneyRoutes, keyMoneyOpen} {
 		for mr := range m {
 			named = append(named, mr)
 		}
@@ -101,6 +110,16 @@ func TestKeyRouteRules(t *testing.T) {
 			t.Errorf("no such route: %s", mr)
 		}
 	}
+	for _, r := range keyHQHeavy {
+		named = append(named, "GET "+r)
+	}
+	// what a key with 动钱 may call is money, and only those (§6.6)
+	for mr := range keyMoneyOpen {
+		method, route, _ := strings.Cut(mr, " ")
+		if keyRouteRule(method, route, false) != keyMoney && keyMoneyFields[mr] == nil {
+			t.Errorf("keyMoneyOpen names %s, which is not money", mr)
+		}
+	}
 	for _, seg := range keyNoContacts {
 		if !segs[seg] {
 			t.Errorf("keyNoContacts names %q, which no store route has", seg)
@@ -114,7 +133,7 @@ func TestKeyRouteRules(t *testing.T) {
 		{"POST", "/api/v1/merchant/orders/:id/refunds", keyMoney},
 		{"POST", "/api/v1/merchant/branches/:bid/topups", keyMoney},
 		{"PUT", "/api/v1/merchant/orders/:id/adjust", keyMoney},
-		{"POST", "/api/v1/merchant/table-sessions/:id/close", keyMoney},
+		{"POST", "/api/v1/merchant/table-sessions/:id/close", ""}, // money with a discount (keyMoneyFields)
 		{"POST", "/api/v1/merchant/orders/:id/overpaid-refunds", keyMoney},
 		{"POST", "/api/v1/merchant/branches/:bid/open-keys", keyNever},
 		{"GET", "/api/v1/merchant/branches/:bid/open-keys", keyNever},
@@ -126,11 +145,35 @@ func TestKeyRouteRules(t *testing.T) {
 		{"GET", "/api/v1/merchant/branches/:bid/role-perms", keyNever},
 		{"GET", "/api/v1/me", keyNotBackOffice},
 		{"POST", "/api/v1/auth/logout", keyNotBackOffice},
-		{"GET", "/api/v1/hq/merchants/:mid/stores", keyNotBackOffice},
+		{"GET", "/api/v1/hq/:mid/items", keyNotBackOffice},
 		{"GET", "/api/v1/admin/merchants", keyNotBackOffice},
 	} {
-		if got := keyRouteRule(c.method, c.route); got != c.want {
+		if got := keyRouteRule(c.method, c.route, false); got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.method, c.route, got, c.want)
+		}
+	}
+	// a key with head office work (§5.2)
+	for _, c := range []struct{ method, route, want string }{
+		{"GET", "/api/v1/hq/:mid/items", ""},
+		{"POST", "/api/v1/hq/:mid/items", ""},
+		{"POST", "/api/v1/hq/:mid/publish", ""},
+		{"GET", "/api/v1/hq/:mid/members", ""},
+		{"POST", "/api/v1/hq/:mid/stored-campaigns", ""},
+		{"GET", "/api/v1/hq/:mid/roles", keyNever},
+		{"POST", "/api/v1/hq/:mid/roles", keyNever},
+		{"GET", "/api/v1/hq/:mid/people", keyNever},
+		{"PUT", "/api/v1/hq/:mid/perms", keyNever},
+		{"POST", "/api/v1/hq/:mid/staff", keyNever},
+		{"POST", "/api/v1/hq/:mid/stores", keyNever},
+		{"POST", "/api/v1/hq/:mid/stores/:bid/close", keyNever},
+		{"POST", "/api/v1/hq/:mid/image-imports", keyNever},
+		{"POST", "/api/v1/hq/:mid/stored/terms", keyNever},
+		{"POST", "/api/v1/hq/:mid/wallet", keyMoney},
+		{"POST", "/api/v1/hq/:mid/interstore/settled", keyMoney},
+		{"GET", "/api/v1/me", keyNotBackOffice},
+	} {
+		if got := keyRouteRule(c.method, c.route, true); got != c.want {
+			t.Errorf("hq %s %s: %q, want %q", c.method, c.route, got, c.want)
 		}
 	}
 	for route, want := range map[string]bool{
@@ -142,6 +185,9 @@ func TestKeyRouteRules(t *testing.T) {
 		"/api/v1/merchant/orders/:id":                         true,
 		"/api/v1/kitchen/branches/:bid/board":                 true,
 		"/api/v1/merchant/branches/:bid/open-keys-and-others": true,
+		"/api/v1/hq/:mid/members":                             true,
+		"/api/v1/hq/:mid/items":                               false,
+		"/api/v1/hq/:mid/sales":                               false,
 	} {
 		if got := keyNeedsContacts(route); got != want {
 			t.Errorf("contacts %s: %v", route, got)

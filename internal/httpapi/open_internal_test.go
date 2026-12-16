@@ -166,7 +166,8 @@ func TestOpenRunAtOnce(t *testing.T) {
 	}
 }
 
-// The Nginx door has the open API's own place and limit (§8.1 ①).
+// The Nginx door has the open API's own place and limit (§8.1 ①), and the
+// delivery platforms' the same (§7).
 func TestOpenNginx(t *testing.T) {
 	conf, err := os.ReadFile("../../deploy/nginx.conf")
 	if err != nil {
@@ -177,6 +178,16 @@ func TestOpenNginx(t *testing.T) {
 		"location /open/ {", "limit_req zone=open_api burst=100 nodelay;", `proxy_set_header Cookie "";`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("deploy/nginx.conf lacks %s", want)
+		}
+	}
+	i := strings.Index(s, "location /platform/ {")
+	if i < 0 {
+		t.Fatal("deploy/nginx.conf lacks location /platform/")
+	}
+	block := s[i : i+strings.Index(s[i:], "}")]
+	for _, want := range []string{"limit_req zone=open_api burst=100 nodelay;", `proxy_set_header Cookie "";`, "client_max_body_size 1m;"} {
+		if !strings.Contains(block, want) {
+			t.Errorf("location /platform/ lacks %s", want)
 		}
 	}
 }

@@ -180,6 +180,91 @@ func TestParcelCompare(t *testing.T) {
 	wantCode(t, err, "VALIDATION")
 }
 
+// A store's page prices a parcel the customer describes (店铺页“自己填重量尺寸”)
+// with the comparison's box and function. Hand-worked on 鹏程's three lines
+// (JY1–JY6, sample S71 in docs/PRICING_CHECK.md):
+//
+//	3.6 kg, 40 × 30 × 25 cm: volume weight ⌈40 × 30 × 25 × 1000 ÷ 6000⌉ = 5,000 g > 3,600 g
+//	  air  300.00 + ⌈(5,000 − 1,000) ÷ 500⌉ × 120.00 = 300.00 + 8 × 120.00 = 1,260.00
+//	  sea  5,000 g, up to 10 kg at 95.00: 5 × 95.00 = 475.00
+//	  bulky 30,000 cm³ = 0.03 m³ < the least 0.10 m³: 0.10 × 9,000.00 = 900.00
+//	31 kg, no sides:
+//	  air  300.00 + 60 × 120.00 = 7,500.00, over 30 kg a box: + 500.00 = 8,000.00
+//	  sea  over 30 kg at 75.00: 31 × 75.00 = 2,325.00
+//	nothing given: 1 kg (assumed): air 300.00, sea the least 3 kg 285.00
+func TestParcelStoreQuote(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	s := newParcelShop(t)
+	q, err := a.QuoteParcelStore(ctx, s.slug, "", 3600, 40, 30, 25)
+	noErr(t, err)
+	by := map[int64]app.LineQuote{}
+	for _, x := range q.Quotes {
+		by[x.LineID] = x
+	}
+	if q.Assumed || len(q.Quotes) != 3 {
+		t.Fatalf("3.6 kg: %+v", q)
+	}
+	if x := by[s.air]; x.ChargeG != 5000 || x.Freight != 126000 || x.Fixed != 0 || x.Total != 126000 || x.TooBig {
+		t.Fatalf("air %+v, hand-worked 5,000 g 1,260.00", x)
+	}
+	if x := by[s.sea]; x.ChargeG != 5000 || x.Total != 47500 {
+		t.Fatalf("sea %+v, hand-worked 5,000 g 475.00", x)
+	}
+	var bulky app.LineQuote
+	for id, x := range by {
+		if id != s.air && id != s.sea {
+			bulky = x
+		}
+	}
+	// the box itself is 40 × 30 × 25 = 30,000 cm³, counted as the least 0.1 m³
+	if bulky.CC != 100000 || bulky.BoxCC != 30000 || bulky.Total != 90000 {
+		t.Fatalf("bulky %+v, hand-worked 0.03 m³ counted as 0.10 m³, 900.00", bulky)
+	}
+
+	q, err = a.QuoteParcelStore(ctx, s.slug, "", 31000, 0, 0, 0)
+	noErr(t, err)
+	for _, x := range q.Quotes {
+		by[x.LineID] = x
+	}
+	if x := by[s.air]; x.ChargeG != 31000 || x.Total != 800000 || x.TooBig {
+		t.Fatalf("31 kg by air %+v, hand-worked 8,000.00", x)
+	}
+	if x := by[s.sea]; x.Total != 232500 {
+		t.Fatalf("31 kg by sea %+v, hand-worked 2,325.00", x)
+	}
+
+	q, err = a.QuoteParcelStore(ctx, s.slug, "", 0, 0, 0, 0)
+	noErr(t, err)
+	for _, x := range q.Quotes {
+		by[x.LineID] = x
+	}
+	if !q.Assumed || by[s.air].Total != 30000 || by[s.sea].Total != 28500 {
+		t.Fatalf("nothing given: %+v", q)
+	}
+	// the store's page and the comparison agree: the same 3.6 kg box on /ship
+	shipCountry(t, "QY")
+	sc := shipShop(t, "QY")
+	l, err := a.ShipCompare(ctx, app.ShipQuery{Country: "QY", WeightG: 3600, L: 40, W: 30, H: 25})
+	noErr(t, err)
+	q, err = a.QuoteParcelStore(ctx, sc.slug, "", 3600, 40, 30, 25)
+	noErr(t, err)
+	for _, x := range q.Quotes {
+		for _, o := range l.Offers {
+			if o.Line.ID == x.LineID && (o.Total != x.Total || o.ChargeG != x.ChargeG) {
+				t.Fatalf("line %d: the page %+v, the comparison %d", x.LineID, x, o.Total)
+			}
+		}
+	}
+	if len(l.Offers) != 3 {
+		t.Fatalf("comparison %v", offerKeys(l))
+	}
+
+	_, err = a.QuoteParcelStore(ctx, s.slug, "", 1000, 40, 0, 0)
+	wantCode(t, err, "VALIDATION")
+	_, err = a.QuoteParcelStore(ctx, s.slug, "", 1_000_001, 0, 0, 0)
+	wantCode(t, err, "VALIDATION")
+}
+
 // No stored value before the platform's check (§6.1): a customer's money
 // waits on a forwarder that is known.
 func TestParcelStoredNeedsCheck(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"io"
 	"net/http"
@@ -81,10 +82,19 @@ func (in *MediaInput) check() error {
 	if in.TrimEnd != nil {
 		e = *in.TrimEnd
 	}
-	if s < 0 || e < 0 || s > 3600 || e > 3600 || (in.TrimStart != nil && in.TrimEnd != nil && e != 0 && e-s < 0.5) {
+	if s < 0 || e < 0 || s > 3600 || e > 3600 || (in.TrimStart != nil && in.TrimEnd != nil && !trimFits(s, e)) {
 		return ErrValidation("the part of the video to play is not valid")
 	}
 	return nil
+}
+
+var errTrim = ErrValidation("the part of the video to play is not valid")
+
+// trimFits: the part of a video that plays ends at least half a second
+// after it starts; an end of 0 is the end of the video. Checked on what is
+// kept, a field left out taking its saved value (review 5b80f72 B29-10).
+func trimFits(start, end float64) bool {
+	return end == 0 || end-start >= 0.5
 }
 
 // sniffMedia tells what a file is from its first bytes; what the browser
@@ -107,9 +117,47 @@ func sniffMedia(b []byte) (kind, mime string) {
 		if strings.HasPrefix(string(b[8:12]), "qt") {
 			return "video", "video/quicktime"
 		}
-		return "video", "video/mp4"
+		if isoVideo(b) {
+			return "video", "video/mp4"
+		}
 	}
 	return "", ""
+}
+
+// isoNotVideo are the brands of ISO files that are pictures or sound: an
+// iPhone's HEIC photo, an AVIF, an M4A. They carry MP4 brands among the
+// others, so they are told by their own first (review 5b80f72 B29-2).
+var isoNotVideo = map[string]bool{"heic": true, "heix": true, "heim": true, "heis": true, "hevc": true, "hevx": true,
+	"mif1": true, "msf1": true, "miaf": true, "avif": true, "avis": true, "M4A ": true, "M4B ": true, "M4P ": true,
+	"F4A ": true, "F4B ": true, "crx ": true}
+
+// isoVideoBrands are the brands of MP4 videos phones, cameras and editors write.
+var isoVideoBrands = map[string]bool{"isom": true, "iso2": true, "iso3": true, "iso4": true, "iso5": true, "iso6": true,
+	"mp41": true, "mp42": true, "mp71": true, "avc1": true, "M4V ": true, "M4VH": true, "M4VP": true, "f4v ": true,
+	"3gp4": true, "3gp5": true, "3gp6": true, "3gp7": true, "3gp8": true, "3gp9": true, "3g2a": true, "3g2b": true, "3g2c": true,
+	"3ge6": true, "3ge7": true, "3gg6": true, "dash": true, "MSNV": true, "XAVC": true, "mmp4": true, "NDAS": true, "kddi": true}
+
+// isoVideo: the ftyp box of b names a video brand, as its own or among
+// those it is compatible with, and its own is not a picture's or sound's.
+func isoVideo(b []byte) bool {
+	major := string(b[8:12])
+	if isoNotVideo[major] {
+		return false
+	}
+	if isoVideoBrands[major] {
+		return true
+	}
+	// the box: its size, "ftyp", the major brand, a version, the compatible brands
+	size := int(binary.BigEndian.Uint32(b[:4]))
+	if size > len(b) {
+		size = len(b)
+	}
+	for i := 16; i+4 <= size; i += 4 {
+		if isoVideoBrands[string(b[i:i+4])] {
+			return true
+		}
+	}
+	return false
 }
 
 var errMediaFull = Err(http.StatusConflict, "MEDIA_FULL", "a store can have at most 8 promotional pictures and videos")
@@ -237,6 +285,9 @@ func (a *App) addMedia(ctx context.Context, branchID int64, up Upload, in MediaI
 		if in.TrimEnd != nil {
 			end = *in.TrimEnd
 		}
+		if !trimFits(start, end) {
+			return nil, errTrim
+		}
 	}
 	tok := make([]byte, 12)
 	if _, err := rand.Read(tok); err != nil {
@@ -282,10 +333,36 @@ func (a *App) UpdateMedia(ctx context.Context, branchID, id int64, in MediaInput
 	if in.Crop != nil {
 		x, y, w, h = &in.Crop.X, &in.Crop.Y, &in.Crop.W, &in.Crop.H
 	}
-	return scanMedia(a.DB.QueryRow(ctx, `UPDATE store_media SET title=coalesce($3, title),
-		crop_x=coalesce($4, crop_x), crop_y=coalesce($5, crop_y), crop_w=coalesce($6, crop_w), crop_h=coalesce($7, crop_h),
-		trim_start=coalesce($8, trim_start), trim_end=coalesce($9, trim_end), active=coalesce($10, active)
-		WHERE id=$1 AND branch_id=$2 AND purpose='carousel' RETURNING `+mediaCols, id, branchID, in.Title, x, y, w, h, in.TrimStart, in.TrimEnd, in.Active))
+	var out *Media
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if in.TrimStart != nil || in.TrimEnd != nil {
+			var start, end float64
+			err := tx.QueryRow(ctx, `SELECT trim_start, trim_end FROM store_media WHERE id=$1 AND branch_id=$2 AND purpose='carousel' FOR UPDATE`,
+				id, branchID).Scan(&start, &end)
+			if isNoRows(err) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if in.TrimStart != nil {
+				start = *in.TrimStart
+			}
+			if in.TrimEnd != nil {
+				end = *in.TrimEnd
+			}
+			if !trimFits(start, end) {
+				return errTrim
+			}
+		}
+		var err error
+		out, err = scanMedia(tx.QueryRow(ctx, `UPDATE store_media SET title=coalesce($3, title),
+			crop_x=coalesce($4, crop_x), crop_y=coalesce($5, crop_y), crop_w=coalesce($6, crop_w), crop_h=coalesce($7, crop_h),
+			trim_start=coalesce($8, trim_start), trim_end=coalesce($9, trim_end), active=coalesce($10, active)
+			WHERE id=$1 AND branch_id=$2 AND purpose='carousel' RETURNING `+mediaCols, id, branchID, in.Title, x, y, w, h, in.TrimStart, in.TrimEnd, in.Active))
+		return err
+	})
+	return out, err
 }
 
 // SetMediaPoster keeps the still picture shown before a video plays.
@@ -381,6 +458,10 @@ func (f *MediaFile) Read(p []byte) (int, error) {
 	if f.sealed != nil {
 		return f.sealed.Read(p)
 	}
+	// nothing asked, nothing read: not the end of the file (review 5b80f72 B29-13)
+	if len(p) == 0 {
+		return 0, nil
+	}
 	if f.pos >= f.Size {
 		return 0, io.EOF
 	}
@@ -407,10 +488,13 @@ func (f *MediaFile) Seek(offset int64, whence int) (int64, error) {
 		return f.sealed.Seek(offset, whence)
 	}
 	switch whence {
+	case io.SeekStart:
 	case io.SeekCurrent:
 		offset += f.pos
 	case io.SeekEnd:
 		offset += f.Size
+	default:
+		return 0, ErrValidation("seek from where?")
 	}
 	if offset < 0 {
 		return 0, ErrValidation("seek before the start")

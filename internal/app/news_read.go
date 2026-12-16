@@ -211,8 +211,11 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 	}
 	rec := q.Section == "" && q.Kind == "" && q.Q == ""
 	var skip int64
-	if rec && q.Offset == 0 {
-		// 头条: the city's first, then the country's, of the last two days
+	var topCard *NewsCard
+	if rec {
+		// 头条: the city's first, then the country's, of the last two days;
+		// left out of every page of the list, not only the first, so that the
+		// pages do not slip by one (review 5b80f72 B26-5)
 		rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+` AND n.weight = 'top'
 			AND n.published_at > now() - interval '48 hours' AND n.section_id = ANY($3)
 			ORDER BY (n.scope = 'city') DESC, (n.scope = 'country') DESC, n.published_at DESC LIMIT 1`, v.Country, v.PlazaID, feedSecs)
@@ -224,9 +227,12 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 			return nil, err
 		}
 		if len(top) > 0 {
-			out.Top, skip = &top[0], top[0].ID
+			topCard, skip = &top[0], top[0].ID
 		}
-		rows, err = a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+` AND n.kind = 'brief'
+	}
+	if rec && q.Offset == 0 {
+		out.Top = topCard
+		rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE `+newsShownSQL+` AND n.kind = 'brief'
 			AND n.published_at > now() - interval '24 hours' AND n.id <> $3 ORDER BY n.published_at DESC LIMIT $4`,
 			v.Country, v.PlazaID, skip, newsFlashMax)
 		if err != nil {

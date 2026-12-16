@@ -386,12 +386,13 @@ func (a *App) patchItem(ctx context.Context, branchID, id int64, p ItemPatch, ac
 		if err := saleMark(ctx, tx, by, via); err != nil {
 			return err
 		}
-		// a fee item (房费) is not a good of the catalogue; a deleted good is
-		// only brought back, not put on or off sale (review 5b80f72 B11-16)
+		// a fee item (房费) is not a good of the catalogue, nor the hidden
+		// 未对应商品; a deleted good is only brought back, not put on or off
+		// sale (review 5b80f72 B11-16)
 		var hq, mustSell, hqOff, wasGone bool
 		var name string
 		if err := tx.QueryRow(ctx, `SELECT hq_item_id IS NOT NULL, must_sell, hq_off, name, archived FROM menu_items
-			WHERE id=$1 AND branch_id=$2 AND kind <> 'fee' FOR UPDATE`,
+			WHERE id=$1 AND branch_id=$2 AND kind <> 'fee' AND NOT placeholder FOR UPDATE`,
 			id, branchID).Scan(&hq, &mustSell, &hqOff, &name, &wasGone); isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -974,6 +975,9 @@ func (a *App) Cleanup(ctx context.Context) error {
 		purgeUnusedImages,
 		// 上下架记录: the newest 5000 a store (menu_salelog.go)
 		saleLogCleanup,
+		// the open API's events and their sending (docs/OPEN_API_DESIGN.md §6.8)
+		`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`,
+		`DELETE FROM open_events WHERE created_at < now() - interval '30 days'`,
 	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
 		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...)...)...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {

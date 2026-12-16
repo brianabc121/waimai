@@ -85,6 +85,9 @@ export interface ParcelView {
 export interface ParcelMine { store: ParcelStoreInfo; parcels: ParcelView[] }
 // no photos: the outside of a parcel mostly shows its label (SEC-4)
 export interface UnknownParcel { id: number; stored_at: string; courier: string; last4: string; weight_g: number; claimed: boolean }
+// a store's lines priced for a parcel the customer describes on its page (GET /stores/:slug/parcel/quote)
+export interface LineQuote { line_id: number; charge_g: number; cc?: number; box_cc?: number; freight: number; fixed: number; total: number; too_big?: boolean }
+export interface StoreQuote { assumed: boolean; quotes: LineQuote[] }
 export interface ParcelEstimate { line_id: number; charge_g: number; freight: number; surcharge: number; fixed: number; storage: number; total: number; takes: boolean; problem?: string }
 export interface ParcelStoreBrief { slug: string; name: string; mark: string; counts: Record<string, number>; shipments: number }
 export interface ForecastInput { tracking: string; courier: string; goods: string; qty: number; goods_type: string; value_cny: number; note: string; want_photo: boolean }

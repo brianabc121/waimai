@@ -248,11 +248,18 @@ func orderWay(ctx context.Context, q Querier, b *Branch, orderID int64) (time.Du
 	return time.Duration(b.booking().HomeTrip) * time.Minute, nil
 }
 
+// wayThereSQL: the trip sb is a way to the home, one that ends where its
+// line's work starts; any other trip of the order is a way back.
+const wayThereSQL = `EXISTS (SELECT 1 FROM service_busy d WHERE d.order_item_id = sb.order_item_id AND d.staff_id = sb.staff_id
+	AND d.kind = 'do' AND lower(d.during) = upper(sb.during))`
+
 // dropWayBack frees the way back from a home (more is being done there; the
-// way back follows it, wayBack), in the books and in bk.
+// way back follows it, wayBack), in the books and in bk. The way there of a
+// person who comes later stays kept (review 5b80f72 B28b-4).
 func dropWayBack(ctx context.Context, tx pgx.Tx, orderID int64, bk *bookBook) error {
 	rows, err := tx.Query(ctx, `DELETE FROM service_busy sb USING order_items i, orders o
 		WHERE sb.order_item_id = i.id AND i.order_id = o.id AND o.id = $1 AND sb.kind = 'trip' AND lower(sb.during) >= o.starts_at
+			AND NOT `+wayThereSQL+`
 		RETURNING sb.staff_id, lower(sb.during), upper(sb.during)`, orderID)
 	if err != nil {
 		return err
@@ -310,7 +317,8 @@ func wayBack(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, forced bo
 	}
 	for _, l := range all {
 		if _, err := tx.Exec(ctx, `DELETE FROM service_busy sb USING order_items i WHERE sb.order_item_id = i.id AND i.order_id=$1
-			AND sb.staff_id=$2 AND sb.kind='trip' AND lower(sb.during) >= (SELECT starts_at FROM orders WHERE id=$1)`, orderID, l.staff); err != nil {
+			AND sb.staff_id=$2 AND sb.kind='trip' AND lower(sb.during) >= (SELECT starts_at FROM orders WHERE id=$1)
+			AND NOT `+wayThereSQL, orderID, l.staff); err != nil {
 			return err
 		}
 		if err := insertBusy(ctx, tx, b.ID, l.line, []busySpan{{staff: l.staff, from: l.at, to: l.at.Add(way), kind: "trip"}}, forced); err != nil {
@@ -546,14 +554,22 @@ func (a *App) callHelp(ctx context.Context, tx pgx.Tx, orderID int64, side strin
 	}
 	var branchID int64
 	var typ string
-	if err := tx.QueryRow(ctx, `SELECT branch_id, service_type FROM orders WHERE id=$1 AND kind='service'`, orderID).
-		Scan(&branchID, &typ); isNoRows(err) {
+	var under bool
+	// while the visit is on: booked, there, being done or paid for, and two
+	// hours after its last service ended (review 5b80f72 B28b-10)
+	if err := tx.QueryRow(ctx, `SELECT branch_id, service_type, service_status IN ('booked', 'arrived', 'in_service', 'to_pay')
+			OR (service_status = 'done' AND coalesce((SELECT max(i.finished_at) FROM order_items i WHERE i.order_id = o.id), o.ends_at)
+				> now() - interval '2 hours')
+		FROM orders o WHERE id=$1 AND kind='service'`, orderID).Scan(&branchID, &typ, &under); isNoRows(err) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
 	}
 	if typ != "home" {
 		return errServiceState("help is for home visits")
+	}
+	if !under {
+		return errServiceState("help is for a visit that is on")
 	}
 	var lat, lng *float64
 	if p := (LatLng{in.Lat, in.Lng}); (in.Lat != 0 || in.Lng != 0) && validLatLng(p) {
@@ -788,7 +804,8 @@ func (a *App) HomeAdminOf(ctx context.Context) (*HomeAdmin, error) {
 // SaveHomeCountry turns home visits on or off in a country.
 func (a *App) SaveHomeCountry(ctx context.Context, in HomeCountry, actor AdminActor) error {
 	in.CountryCode, in.Note = strings.ToUpper(strings.TrimSpace(in.CountryCode)), strings.TrimSpace(in.Note)
-	if len(in.CountryCode) != 2 || len([]rune(in.Note)) > 200 {
+	// two letters, not any two bytes (review 5b80f72 B28b-14)
+	if !countryRe.MatchString(in.CountryCode) || len([]rune(in.Note)) > 200 {
 		return ErrValidation("a two-letter country and a note of up to 200 characters")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {

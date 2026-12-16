@@ -78,6 +78,19 @@ func (s *Server) shipCompare(c *gin.Context) {
 			in.Goods = append(in.Goods, g)
 		}
 	}
+	if in.WeightG, in.L, in.W, in.H, ok = parcelSize(c); !ok {
+		return
+	}
+	out, err := s.App.ShipCompare(c, in)
+	if err == nil {
+		s.ships.put(key, out)
+	}
+	reply(c, out, err)
+}
+
+// parcelSize reads ?kg=2.5&l=40&w=30&h=20 as grams and whole centimetres
+// (each side rounded up), as the comparison and a store's page take them.
+func parcelSize(c *gin.Context) (weightG, l, w, h int64, ok bool) {
 	num := func(k string) (float64, bool) {
 		v := strings.TrimSpace(c.Query(k))
 		if v == "" {
@@ -91,18 +104,36 @@ func (s *Server) shipCompare(c *gin.Context) {
 		return f, true
 	}
 	kg, ok1 := num("kg")
-	l, ok2 := num("l")
-	w, ok3 := num("w")
-	h, ok4 := num("h")
-	if !ok1 || !ok2 || !ok3 || !ok4 {
+	if !ok1 {
+		return 0, 0, 0, 0, false
+	}
+	lf, ok2 := num("l")
+	if !ok2 {
+		return 0, 0, 0, 0, false
+	}
+	wf, ok3 := num("w")
+	if !ok3 {
+		return 0, 0, 0, 0, false
+	}
+	hf, ok4 := num("h")
+	if !ok4 {
+		return 0, 0, 0, 0, false
+	}
+	return int64(math.Round(kg * 1000)), int64(math.Ceil(lf)), int64(math.Ceil(wf)), int64(math.Ceil(hf)), true
+}
+
+// parcelQuote answers /stores/:slug/parcel/quote?kg=3.6&l=40&w=30&h=25: the
+// store's lines priced for that parcel, as the comparison prices them.
+func (s *Server) parcelQuote(c *gin.Context) {
+	slug, ok := s.parcelSlug(c)
+	if !ok {
 		return
 	}
-	in.WeightG = int64(math.Round(kg * 1000))
-	in.L, in.W, in.H = int64(math.Ceil(l)), int64(math.Ceil(w)), int64(math.Ceil(h))
-	out, err := s.App.ShipCompare(c, in)
-	if err == nil {
-		s.ships.put(key, out)
+	g, l, w, h, ok := parcelSize(c)
+	if !ok {
+		return
 	}
+	out, err := s.App.QuoteParcelStore(c, slug, c.Query("try"), g, l, w, h)
 	reply(c, out, err)
 }
 

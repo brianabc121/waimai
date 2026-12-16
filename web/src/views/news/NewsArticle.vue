@@ -19,7 +19,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cameFrom } from '../../cameFrom'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
 import { cardLink } from '../../cards'
 import { ApiError } from '../../api'
 import { communityError, COMMENT_MAX } from '../../posts'
@@ -44,11 +44,17 @@ const sharing = ref(false), sizing = ref(false)
 const size = ref(newsSize())
 const comments = ref<InstanceType<typeof NewsComments> | null>(null)
 
+// only the last asked for is shown: a slower answer for the news before
+// does not take its place (review 5b80f72 F11a-5)
+let seq = 0
 async function load() {
+  const my = ++seq
   error.value = ''
-  tr.value = null; showTr.value = false
+  tr.value = null; showTr.value = false; trBusy.value = false
   try {
-    news.value = await newsDetail(Number(props.id))
+    const n = await newsDetail(Number(props.id))
+    if (my !== seq) return
+    news.value = n
     document.title = news.value.title + ' - ' + t('nw.title')
     markSeen(news.value.id)
     // the code of the link they came by, kept a week in case they sign up (§5.5)
@@ -61,7 +67,7 @@ async function load() {
     await nextTick(); onScroll()
     // "我的新闻" links to the comments
     if (location.hash === '#comments' || location.hash === '#corrections') { await nextTick(); document.querySelector(location.hash)?.scrollIntoView() }
-  } catch (e) { error.value = newsError(e); news.value = null }
+  } catch (e) { if (my === seq) { error.value = newsError(e); news.value = null } }
 }
 onMounted(() => { void load(); window.addEventListener('scroll', onScroll, { passive: true }) })
 // the day's important news, in the column beside the text on a computer
@@ -76,8 +82,10 @@ let readTo = 0
 function onScroll() {
   const n = news.value, el = bodyEl.value
   if (!n || !el || readTo === n.id) return
+  // a link has no text of its own to read to the end (review 5b80f72 F11a-15)
+  if (n.kind === 'link') return
   const r = el.getBoundingClientRect()
-  if (window.innerHeight - r.top >= r.height * 0.75) {
+  if (r.height > 0 && window.innerHeight - r.top >= r.height * 0.75) {
     readTo = n.id
     void viewedNews(n.id, { done: true }).catch(() => null)
   }
@@ -96,8 +104,14 @@ async function translate() {
   if (!n || trBusy.value) return
   if (tr.value) { showTr.value = !showTr.value; return }
   trBusy.value = true
-  try { tr.value = await translateNews(n.id); showTr.value = true } catch (e) { note(newsError(e)) }
-  trBusy.value = false
+  const my = seq
+  try {
+    const got = await translateNews(n.id)
+    // the news changed meanwhile: not this one's translation
+    if (my !== seq) return
+    tr.value = got; showTr.value = true
+  } catch (e) { if (my === seq) note(newsError(e)) }
+  if (my === seq) trBusy.value = false
 }
 
 const title = computed(() => news.value && text.value ? text.value.title + (news.value.unconfirmed ? t('nw.unconfirmed') : '') : '')
@@ -106,7 +120,8 @@ const placeWord = computed(() => {
   const n = news.value
   if (!n) return ''
   if (n.city) return n.city
-  if (n.country) { try { return new Intl.DisplayNames([navigator.language], { type: 'region' }).of(n.country) ?? n.country } catch { return n.country } }
+  // in the app's language, as the lists (review 5b80f72 F11a-21)
+  if (n.country) { try { return new Intl.DisplayNames([intlTag()], { type: 'region' }).of(n.country) ?? n.country } catch { return n.country } }
   return ''
 })
 const deskName = computed(() => t('nw.title'))
@@ -273,7 +288,7 @@ async function send(anyway = false) {
         <router-link v-for="r in news.related" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].join(' · ') }}</small></router-link>
       </section>
 
-      <NewsComments v-if="!isLink" ref="comments" :news="news" @write="write" @count="n => news && (news.comments = n)" />
+      <NewsComments v-if="!isLink" :key="news.id" ref="comments" :news="news" @write="write" @count="n => news && (news.comments = n)" />
 
       <NewsGoogle v-if="!wide" />
 

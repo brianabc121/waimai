@@ -26,7 +26,7 @@ services:
       # (docs/DEPLOY.md §3): empty outside production.
       DATA_KEY: ${DATA_KEY:-}
       DATA_KEY_OLD: ${DATA_KEY_OLD:-}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
       OTP_DEV_ECHO: ${OTP_DEV_ECHO:-false}
       # true only on the open API's sandbox site, whose keys are hm_test_
       # (docs/OPEN_API_DESIGN.md §10)
@@ -45,6 +45,7 @@ services:
       # News (docs/NEWS_DESIGN.md §13.2): true lets the RSS fetcher reach this
       # machine and private addresses, for the e2e only; never on a live site.
       NEWS_FETCH_LOCAL: ${NEWS_FETCH_LOCAL:-false}
+      WEBHOOK_LOCAL: ${WEBHOOK_LOCAL:-false}
       # true counts requests from this machine named as an AI reader (ChatGPT-User…)
       # as that AI's, for the e2e only; never on a live site.
       GEO_TRUST_LOCAL: ${GEO_TRUST_LOCAL:-false}
@@ -53,6 +54,9 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # the platform's mail (a news complaint's outcome to whoever sent it), docs/DEPLOY.md
+      MAIL_SMTP_URL: ${MAIL_SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       FCM_SERVICE_ACCOUNT: ${FCM_SERVICE_ACCOUNT:-}
       SMS_PROVIDER: ${SMS_PROVIDER:-log}
       SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
